@@ -32,7 +32,7 @@ impl PlayerTypes {
         match slot {
             EE_SCREENS_SEET_CHANGE_ACTION => {
                 self.sub(c, cur(), EE_SCREENS_SEET_HIDE);
-                if let Some(s) = c.selection(COMBO, 0) {
+                if let Some(s) = c.choice(0).selected {
                     self.family.current.set(s);
                 }
                 self.sub(c, cur(), EE_SCREENS_SEET_SHOW);
@@ -40,7 +40,7 @@ impl PlayerTypes {
                 self.update_name(c);
             }
             EE_SCREENS_SEET_STORE => {
-                if let Some(s) = c.selection(COMBO, 0) {
+                if let Some(s) = c.choice(0).selected {
                     c.e().mPlayerAction = s as u32;
                     self.family.current.set(s);
                 }
@@ -48,14 +48,13 @@ impl PlayerTypes {
                 c.e().mPlayer = p as u32;
                 self.sub(c, cur(), EE_SCREENS_SEET_HIDE);
                 self.sub(c, cur(), EE_SCREENS_SEET_STORE);
-                c.event_null(COMBO, 0, T_SELECTION);
             }
             EE_SCREENS_SEET_HIDE => {
                 c.hide(LABEL, 0);
                 c.hide(LABEL, 1);
                 c.hide(LABEL, 2);
                 c.display_player(0, false);
-                c.hide(COMBO, 0);
+                c.hide_choice(0);
                 self.sub(c, cur(), EE_SCREENS_SEET_HIDE);
             }
             EE_SCREENS_SEET_LOAD => {
@@ -94,12 +93,12 @@ impl PlayerTypes {
                 let other = c.player(1);
                 detail = player_name(c, other);
                 detail.push(b' ');
-                detail.extend_from_slice(c.choice(1).text());
+                detail.extend_from_slice(c.choice(5).text());
             }
-            ATTRIBUTE => detail = c.choice(1).text().to_vec(),
+            ATTRIBUTE => detail = c.choice(5).text().to_vec(),
             TECH_TREE => {
                 detail.extend_from_slice(if c.checked(RADIO, 2) { b" + " } else { b" - " });
-                detail.extend_from_slice(c.choice(1).text());
+                detail.extend_from_slice(c.choice(5).text());
             }
             CIV_POINTS => detail = c.amount().text.as_bytes().to_vec(),
             _ => {}
@@ -140,7 +139,7 @@ impl PlayerTypes {
         match slot {
             EE_SCREENS_SEET_STORE => {
                 // the original indexes its list with an unset selection when there is none: nothing stored then
-                if let Some(s) = c.choice(1).selected {
+                if let Some(s) = c.choice(5).selected {
                     if let Some(&t) = self.technologies.borrow().get(s as usize) {
                         c.e().mTechnology = t as i32;
                     }
@@ -152,14 +151,14 @@ impl PlayerTypes {
                 c.hide(RADIO, 2);
                 c.hide(RADIO, 3);
                 c.hide(LABEL, 3);
-                c.hide_choice(1);
+                c.hide_choice(5);
             }
             EE_SCREENS_SEET_LOAD => {
                 let p = c.e().mPlayer;
                 c.set_player(0, p as u32);
                 let t = c.e().mTechnology;
                 let found = self.technologies.borrow().iter().position(|&x| x == t as i32);
-                c.select_choice(1, found.map_or(0, |p| p as u32));
+                c.select_choice(5, found.map_or(0, |p| p as u32));
                 let add = c.e().mIsAddTechnology;
                 c.check(if add { 2 } else { 3 });
             }
@@ -178,7 +177,7 @@ impl PlayerTypes {
                     let line = c.tech_line(t);
                     lines.push(line);
                 }
-                c.show_choice(1, [405.0, y], 254, lines);
+                c.show_choice(5, [405.0, y], 254, lines);
                 c.player_flags(0, 0x98);
             }
             _ => {}
@@ -219,7 +218,7 @@ fn diplomacy<H: SeplHost + ?Sized>(c: &mut Fx<H>, slot: u32) {
         EE_SCREENS_SEET_STORE => {
             let other = c.player(1);
             c.e().mDiplomacyPlayer = other as u32;
-            if let Some(s) = c.choice(1).selected {
+            if let Some(s) = c.choice(5).selected {
                 c.e().mDiplomacy = s as u32;
             }
         }
@@ -228,13 +227,13 @@ fn diplomacy<H: SeplHost + ?Sized>(c: &mut Fx<H>, slot: u32) {
             c.hide(LABEL, 4);
             c.display_player(1, false);
             c.hide(LABEL, 5);
-            c.hide_choice(1);
+            c.hide_choice(5);
         }
         EE_SCREENS_SEET_LOAD => {
             let (p, other, stance) = (c.e().mPlayer, c.e().mDiplomacyPlayer, c.e().mDiplomacy);
             c.set_player(0, p as u32);
             c.set_player(1, other as u32);
-            c.select_choice(1, stance as u32);
+            c.select_choice(5, stance as u32);
         }
         EE_SCREENS_SEET_SHOW => {
             c.set_rect(LABEL, 3, 405.0, 666.0, 20.0, 20.0);
@@ -249,7 +248,7 @@ fn diplomacy<H: SeplHost + ?Sized>(c: &mut Fx<H>, slot: u32) {
             let y = c.player_rect(1)[3] + 5.0;
             label(c, 5, IDS_TRIGGER_EDITOR_DIPLOMACY, x, y, 100.0, 20.0);
             let y = c.bottom(LABEL, 5) + 3.0;
-            c.show_choice_ids(1, [x, y], 100, IDS_ALLIED..=IDS_TRIGGER_ENEMY);
+            c.show_choice_ids(5, [x, y], 100, IDS_ALLIED..=IDS_TRIGGER_ENEMY);
             c.player_flags(0, 0x99);
         }
         _ => {}
@@ -264,10 +263,10 @@ const STAT_BASE: u32 = 0x79e0;
 fn attribute<H: SeplHost + ?Sized>(c: &mut Fx<H>, slot: u32) {
     match slot {
         EE_SCREENS_SEET_STORE => {
-            if let Some(s) = c.choice(1).selected {
+            if let Some(s) = c.choice(5).selected {
                 c.e().mPlayerAttribute = s as u32;
             }
-            if let Some(s) = c.selection(COMBO, 2) {
+            if let Some(s) = c.choice(2).selected {
                 c.e().mPlayerAttributeMode = s as u32;
             }
             let n = c.amount().value();
@@ -275,8 +274,8 @@ fn attribute<H: SeplHost + ?Sized>(c: &mut Fx<H>, slot: u32) {
         }
         EE_SCREENS_SEET_HIDE => {
             c.hide(LABEL, 3);
-            c.hide_choice(1);
-            c.hide(COMBO, 2);
+            c.hide_choice(5);
+            c.hide_choice(2);
             c.hide(LABEL, 4);
             c.hide_amount();
         }
@@ -284,12 +283,12 @@ fn attribute<H: SeplHost + ?Sized>(c: &mut Fx<H>, slot: u32) {
             let p = c.e().mPlayer;
             c.set_player(0, p as u32);
             let a = c.e().mPlayerAttribute;
-            if c.choice(1).selected != Some(a as u32) {
-                c.select_choice(1, a as u32);
+            if c.choice(5).selected != Some(a as u32) {
+                c.select_choice(5, a as u32);
             }
             let mode = c.e().mPlayerAttributeMode;
-            if c.selection(COMBO, 2) != Some(mode as u32) {
-                c.select(COMBO, 2, mode as u32);
+            if c.choice(2).selected != Some(mode as u32) {
+                c.select_choice(2, mode as u32);
             }
             let n = c.e().mPlayerAttributeAmount;
             c.set_amount(n as i32);
@@ -324,16 +323,12 @@ fn attribute<H: SeplHost + ?Sized>(c: &mut Fx<H>, slot: u32) {
             for i in 0..=5 {
                 lines.push(c.string(i + IDS_TRIGGER_PLAYER_SETTING_FIRST));
             }
-            c.show_choice(1, [x, 641.0], 125, lines);
+            c.show_choice(5, [x, 641.0], 125, lines);
             let y = c.bottom(LABEL, 3) + 3.0;
-            c.clear(COMBO, 2);
-            c.append_ids(COMBO, 2, IDS_TO_EXACTLY, IDS_TO_DECREASE_BY);
-            c.width(COMBO, 2, 0xa5);
-            c.locate(COMBO, 2, x, y);
-            c.show(COMBO, 2);
-            let y = c.bottom(COMBO, 2) + 5.0;
+            c.show_choice_ids(2, [x, y], 165, IDS_TO_EXACTLY..=IDS_TO_DECREASE_BY);
+            let y = c.choice_rect(2)[3] + 5.0;
             label(c, 4, IDS_AMOUNT, x, y, 75.0, 20.0);
-            let x = c.right(COMBO, 2) - 60.0;
+            let x = c.choice_rect(2)[2] - 60.0;
             c.set_amount(0);
             c.show_amount(x, y);
             c.player_flags(0, 0x98);

@@ -62,8 +62,8 @@ mod real {
     pub fn area_center() -> Option<[f32; 2]> {
         editor_form_ffi::editor_snapshot().trigger_area.center()
     }
-    pub fn seet_event(types: usize, controls: usize, what: u32, a: u32, b: u32) {
-        unsafe { editor_effects_ffi::ee_screens_seet_event(types as *const _, controls as *mut c_void, what, a, b) }
+    pub fn move_military_object(types: usize, controls: usize, add: bool, line: u32) {
+        unsafe { editor_effects_ffi::move_military_object(types as *const _, controls as *mut c_void, add, line) }
     }
     pub fn see_viewport(event: usize, rectangle: &[f32; 4], hidden: bool) {
         if let Some(ev) = editor_whole_ffi::see_from_ui_event(event as *mut c_void) {
@@ -116,7 +116,7 @@ mod real {
     pub(crate) fn area_center() -> Option<[f32; 2]> {
         None
     }
-    pub(crate) fn seet_event(_: usize, _: usize, _: u32, _: u32, _: u32) {}
+    pub(crate) fn move_military_object(_: usize, _: usize, _: bool, _: u32) {}
 
     pub(crate) fn see_viewport(_: usize, _: &[f32; 4], _: bool) {}
 }

@@ -232,7 +232,6 @@ fn make(op: u32, p: [usize; 3], i: &[i32; 4], f: &[f32; 4]) -> Option<usize> {
             let a = [c.number as i64, c.string as u32 as i64];
             shell(COMBO, i[0] as u32, &a, &table(&c), b"", &lines())
         }
-        EE_SCREENS_SEPX_MAKE_PLAIN_COMBO => shell(EE_SCREENS_SHELL_COMBO, 0, &[], &table(&c), b"", &lines()),
         EE_SCREENS_SEPX_MAKE_BUTTON => toolkit(K::Button, &m(c.extra[0] as u32), None),
         EE_SCREENS_SEPX_MAKE_LIST_EFFECT => {
             let mut m = m(2);

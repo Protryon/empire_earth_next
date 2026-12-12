@@ -64,10 +64,6 @@ pub const EE_SCREENS_SEX_SET_DEBUG_IDS: u32 = 1;
 pub const EE_SCREENS_SEX_NEW_CENTER: u32 = 2;
 pub const EE_SCREENS_SEX_CENTER_UNIT: u32 = 3;
 pub const EE_SCREENS_SEX_CENTER_LOCATION: u32 = 4;
-/// `FillPlaceComboBox(i0 != 0, the form's label 0x96d, its combo box 0x999)`; the combo box 0x999's
-/// `SetCurrentSelection(0)`.
-pub const EE_SCREENS_SEX_PLACE_FILL: u32 = 5;
-pub const EE_SCREENS_SEX_PLACE_FIRST: u32 = 6;
 /// `new EESEARust(kSEASave)`, `(kSEATest)`, `(kSEAExit)`.
 pub const EE_SCREENS_SEX_NEW_SAVE_ACTION: u32 = 7;
 pub const EE_SCREENS_SEX_NEW_TEST_ACTION: u32 = 8;
@@ -308,15 +304,25 @@ pub(crate) fn compare_condition_player(form: usize, compare: bool) {
 }
 
 #[cfg(not(test))]
-pub(crate) fn select_effect_choice(form: usize, index: usize, line: usize) {
+pub(crate) fn select_effect_choice(form: usize, (index, line): (usize, usize)) {
+    use crate::screens::editor_subscreens::*;
+    let mut notify = None;
     crate::screens::editor_form_ffi::update_model(form, |m| {
-        if let Some(choice) = m.trigger_draft.effect_choices.get_mut(index) {
-            choice.select(line as u32);
-        }
+        let choices = &mut m.trigger_draft.effect_choices;
+        let Some(field) = choices.get_mut(index) else { return };
+        field.select(line as u32);
+        notify = match index {
+            0 => Some(EE_SCREENS_SESC_CHANGE_ACTION),
+            1 if m.trigger_types.effect == 6 && choices[0].selected == Some(5) => Some(EE_SCREENS_SESC_AI_ATTRIBUTE),
+            4 | 5 => Some(EE_SCREENS_SESC_REFRESH),
+            _ => None,
+        };
     });
-    let tab = tab_of(&mut crate::screens::editor_sefmx::cpp, form, TABSX_TAB_TRIGGERS);
-    if tab != 0 {
-        calls::sets_sub_op(tab, TABSX_SCREEN_EFFECT, crate::screens::editor_subscreens::EE_SCREENS_SESC_REFRESH, 0, 0);
+    if let Some(op) = notify {
+        let tab = tab_of(&mut crate::screens::editor_sefmx::cpp, form, TABSX_TAB_TRIGGERS);
+        if tab != 0 {
+            calls::sets_sub_op(tab, TABSX_SCREEN_EFFECT, op, 0, 0);
+        }
     }
 }
 
@@ -556,8 +562,14 @@ pub fn se(x: &mut Sefmx, y: &mut Sefmx, form: usize, op: u32, a: u32, b: u32) ->
                 0
             }
             EE_SCREENS_SE_OP_PLACE_FILL => {
-                st(y, EE_SCREENS_SEX_PLACE_FILL, [0, form, 0], [(a != 0) as i32, 0, 0, 0], none);
-                on(y, EE_SCREENS_SEX_PLACE_FIRST, 0, form);
+                use crate::screens::editor_subscreens::{EE_SCREENS_SESC_PLACE_AREA, EE_SCREENS_SESC_PLACE_OBJECT};
+                sub(
+                    x,
+                    TABSX_SCREEN_EFFECT,
+                    if a != 0 { EE_SCREENS_SESC_PLACE_AREA } else { EE_SCREENS_SESC_PLACE_OBJECT },
+                    0,
+                    0,
+                );
                 0
             }
             EE_SCREENS_SE_OP_POST_LOAD_EVENT => {
@@ -635,12 +647,7 @@ pub fn see(x: &mut Sefmx, y: &mut Sefmx, op: u32, p: [usize; 3], i: &[i32; 4], f
             }
             EE_SCREENS_SEE_OP_FILL_SCENARIO => st(y, EE_SCREENS_SEEX_FILL_SCENARIO, [c, q, 0], ii, none),
             EE_SCREENS_SEE_OP_CAMG_ADD | EE_SCREENS_SEE_OP_CAMG_REMOVE => {
-                let add = (op == EE_SCREENS_SEE_OP_CAMG_ADD) as u32;
-                seet_event(c, q, 0, add, ii[0] as u32);
-                0
-            }
-            EE_SCREENS_SEE_OP_SAA_SHOW => {
-                seet_event(c, q, 2, 0, ii[0] as u32);
+                move_military_object(c, q, op == EE_SCREENS_SEE_OP_CAMG_ADD, ii[0] as u32);
                 0
             }
             EE_SCREENS_SEE_OP_FILL_AREA_OBJECT => st(y, EE_SCREENS_SEEX_FILL_AREA_OBJECT, [c, 0, 0], ii, none),
@@ -762,15 +769,9 @@ pub fn seelx(op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [f32; 4]) -> i32 
 
 #[cfg(not(test))]
 /// The editor events' statements (once EESEEvents.cpp's `ee_screenscpp_sex`): the debug-ids flag on the scenario
-/// manager's record, the place combo box's fill and first line, the tri-state check box's id and state on the
-/// toolkit's Rust objects; the actions made in C++ and the exit question are the form host's (`EE_SCREENS_SEFMX_SEX`
+/// manager's record. Actions and exit questions use the form host (`EE_SCREENS_SEFMX_SEX`
 /// plus the op).
 pub fn sex(op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [f32; 4]) -> i32 {
-    use ee_ui::comboobj::EeUiComboCall;
-    use ee_ui::direct;
-    let by_id = |id: u32| {
-        direct::form_call(p[1] as direct::Cpp, ee_ui::formobj::EeUiFormCall::ControlById, id as isize, 0) as direct::Cpp
-    };
     match op {
         EE_SCREENS_SEX_DEBUG_IDS | EE_SCREENS_SEX_SET_DEBUG_IDS => {
             use ee_sim::scenario::entry::{element_record, EE_SCENARIO_EN_MANAGER};
@@ -786,15 +787,6 @@ pub fn sex(op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [f32; 4]) -> i32 {
                 }
             })
             .unwrap_or(0)
-        }
-        EE_SCREENS_SEX_PLACE_FILL => {
-            let (label, combo) = (by_id(0x96d), by_id(0x999));
-            super::editor_trigx_ffi::ee_screens_trgx_fill_place(i[0] != 0, label, combo);
-            0
-        }
-        EE_SCREENS_SEX_PLACE_FIRST => {
-            direct::combo_call(by_id(0x999), EeUiComboCall::SetCurrentSelection, 0, 0);
-            0
         }
         _ => cpp(EE_SCREENS_SEFMX_SEX + op, p, i, f),
     }

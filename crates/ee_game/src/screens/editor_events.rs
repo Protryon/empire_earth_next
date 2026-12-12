@@ -25,8 +25,6 @@ pub const EE_SCREENS_SEE_QUICK_SAVE: u32 = 4;
 pub const EE_SCREENS_SEE_USE_OBJECT_AREA: u32 = 7;
 /// `EESETSETCAMGModifyObject` (the effect types `EeScreensSeEffects`, the effect controls: `ee_screens_see_objects`).
 pub const EE_SCREENS_SEE_CAMG_MODIFY_OBJECT: u32 = 8;
-/// `EESETSETSAAAttributeChange` (the effect types, the effect's controls: `ee_screens_see_objects`).
-pub const EE_SCREENS_SEE_SAA_ATTRIBUTE: u32 = 10;
 /// `EESEEUseAreaObject` and `EESEEMoveAreaObject` (one body: ICF folded them): the label 0x96d, the combo box 0x99e,
 /// the area radio 0x988.
 pub const EE_SCREENS_SEE_USE_AREA_OBJECT: u32 = 11;
@@ -75,13 +73,12 @@ pub const EE_SCREENS_SEE_OP_ENTITY_ID: u32 = 15;
 /// -> the list box p's selection, -1 for none.
 pub const EE_SCREENS_SEE_OP_LIST_SELECTION: u32 = 16;
 /// The effect types p's military group `AddObject(i0)` / `RemoveObject(i0)` over the effect controls q
-/// (`ee_screens_seet_event`).
+/// (`move_military_object`).
 pub const EE_SCREENS_SEE_OP_CAMG_ADD: u32 = 17;
 pub const EE_SCREENS_SEE_OP_CAMG_REMOVE: u32 = 18;
 /// -> the combo box p's selection, -1 for none.
+#[cfg(test)]
 pub const EE_SCREENS_SEE_OP_COMBO_SELECTION: u32 = 20;
-/// The effect types p's AI attribute `ShowAttributeRanges(i0)` over the effect controls q.
-pub const EE_SCREENS_SEE_OP_SAA_SHOW: u32 = 21;
 /// The form p's label i0 and scenario combo box i1 refilled with the areas (i2 != 0) or the objects
 /// (`FillAreaObjectComboBox`).
 pub const EE_SCREENS_SEE_OP_FILL_AREA_OBJECT: u32 = 22;
@@ -149,11 +146,6 @@ pub enum SeeKind {
         first: usize,
         second: usize,
     },
-    /// `ty`: the effect types (`EeScreensSeEffects`); `controls`: the effect's `EESETSEffectControls`
-    SaaAttribute {
-        ty: usize,
-        controls: usize,
-    },
     #[cfg(test)]
     MapType {
         map: usize,
@@ -184,7 +176,6 @@ impl SeeKind {
             EE_SCREENS_SEE_CHANGE_VIEWPORT => SeeKind::ChangeViewport { rectangle: [0.0; 4], hidden: false },
             EE_SCREENS_SEE_USE_OBJECT_AREA => SeeKind::UseObjectArea { label: 0, combo: 0, area: 0 },
             EE_SCREENS_SEE_CAMG_MODIFY_OBJECT => SeeKind::CamgModifyObject { ty: 0, first: 0, second: 0 },
-            EE_SCREENS_SEE_SAA_ATTRIBUTE => SeeKind::SaaAttribute { ty: 0, controls: 0 },
             EE_SCREENS_SEE_USE_AREA_OBJECT => SeeKind::AreaObject { label_id: 0x96d, combo_id: 0x99e, area_id: 0x988 },
             EE_SCREENS_SEE_FACE_AREA_OBJECT => SeeKind::AreaObject { label_id: 0x96e, combo_id: 0x99f, area_id: 0x98a },
             #[cfg(test)]
@@ -229,20 +220,12 @@ impl SeeKind {
         }
     }
 
-    /// The effect editors' events' objects (their constructors): the type and its two lists, or the type and the
-    /// effect's controls (`c` unused).
+    /// Associate a military group event with its type and both object lists.
     pub fn set_objects(&mut self, a: usize, b: usize, c: usize) {
-        match self {
-            SeeKind::CamgModifyObject { ty, first, second } => {
-                *ty = a;
-                *first = b;
-                *second = c;
-            }
-            SeeKind::SaaAttribute { ty, controls } => {
-                *ty = a;
-                *controls = b;
-            }
-            _ => {}
+        if let SeeKind::CamgModifyObject { ty, first, second } = self {
+            *ty = a;
+            *first = b;
+            *second = c;
         }
     }
 
@@ -305,12 +288,6 @@ impl SeeKind {
                     EE_SCREENS_SEE_OP_CAMG_REMOVE
                 };
                 call3(h, op, [*ty, *first, *second], [selection, 0, 0, 0], [0.0; 4]);
-                0
-            }
-            SeeKind::SaaAttribute { ty, controls } => {
-                // the original reads the selection whatever the call answered: none passes -1 here
-                let selection = call(h, EE_SCREENS_SEE_OP_COMBO_SELECTION, entity, [0; 2], [0.0; 4]);
-                call2(h, EE_SCREENS_SEE_OP_SAA_SHOW, *ty, *controls, [selection, 0], [0.0; 4]);
                 0
             }
             #[cfg(test)]
@@ -478,16 +455,6 @@ mod tests {
         h.selection = -1;
         e.process(&mut h, 7);
         assert_eq!(h.log, ["17 p16 q32 r48 [2, 0, 0, 0]", "18 p16 q32 r48 [2, 0, 0, 0]"]);
-    }
-
-    #[test]
-    fn attribute_ranges_shown_by_their_type() {
-        let mut h = rec();
-        let mut a = SeeKind::new(&mut h, EE_SCREENS_SEE_SAA_ATTRIBUTE, 0).unwrap();
-        a.set_objects(0x40, 0x20, 0);
-        h.selection = 60;
-        a.process(&mut h, 5);
-        assert_eq!(h.log, ["21 p64 [60, 0] [0.0, 0.0, 0.0, 0.0]"]);
     }
 
     #[test]

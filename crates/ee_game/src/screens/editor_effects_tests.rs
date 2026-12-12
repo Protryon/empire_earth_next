@@ -64,7 +64,6 @@ impl SeplHost for Mock {
                 self.selections.insert(key, i[2]);
                 0
             }
-            EE_SCREENS_SEET_OP_LINE_COUNT => 3,
             EE_SCREENS_SEET_OP_CHECKED => *self.checked.get(&key).unwrap_or(&false) as i32,
             EE_SCREENS_SEET_OP_EVENT_NEW => {
                 self.next_event += 1;
@@ -165,7 +164,7 @@ fn player_diplomacy_names_both_players_and_the_stance() {
         c.player_flags(1, 0x99);
         c.set_player(0, 2);
         c.set_player(1, 8);
-        c.show_choice(1, [435.0, 713.0], 100, vec![b"Allied".to_vec(), b"Enemy".to_vec()]);
+        c.show_choice(5, [435.0, 713.0], 100, vec![b"Allied".to_vec(), b"Enemy".to_vec()]);
     });
     types.player.family.current.set(3);
     run(&mut m, &mut e, |c| types.call(c, 2, EE_SCREENS_SEET_UPDATE_NAME));
@@ -198,9 +197,8 @@ fn task_area_lists_the_actions_then_the_calamities() {
     want.extend([16, 18]);
     assert_eq!(*types.object.to_area.borrow(), want);
     // the stored action 18 (the calamity class 2, id 12) is the last line
-    assert_eq!(m.model.lock().trigger_draft.effect_choices[0].selected, Some(want.len() as u32 - 1));
-    m.model.lock().trigger_draft.effect_choices[0].select(0);
-    m.selections.insert((COMBO as i32, 0), 6);
+    assert_eq!(m.model.lock().trigger_draft.effect_choices[4].selected, Some(want.len() as u32 - 1));
+    m.model.lock().trigger_draft.effect_choices[4].select(0);
     run(&mut m, &mut e, |c| types.call(c, 1, EE_SCREENS_SEET_STORE));
     assert_eq!(e.mTaskAction, want[0] as u32);
 }
@@ -269,22 +267,21 @@ fn loading_stance_selects_the_line_without_a_toolkit_event() {
     m.log.clear();
     run(&mut m, &mut e, |c| types.call(c, 1, EE_SCREENS_SEET_LOAD));
     let draft = &m.model.lock().trigger_draft;
-    assert_eq!(draft.effect_choices[1].selected, Some(2));
-    assert_eq!(draft.effect_choices[1].lines.len(), (IDS_AGGRESSIVE - IDS_TRIGGER_UNIT_BEHAVIOR_FIRST + 1) as usize);
+    assert_eq!(draft.effect_choices[5].selected, Some(2));
+    assert_eq!(draft.effect_choices[5].lines.len(), (IDS_AGGRESSIVE - IDS_TRIGGER_UNIT_BEHAVIOR_FIRST + 1) as usize);
 }
 
 #[test]
-fn the_action_combo_takes_the_familys_event_on_load() {
+fn the_action_menu_loads_and_stores_the_selected_family_action() {
     let (mut m, mut e) = (Mock::default(), EeScenarioEffectFields { mGameAction: 6, ..Default::default() });
     let types = run(&mut m, &mut e, EffectTypes::new);
+    run(&mut m, &mut e, |c| types.call(c, 5, EE_SCREENS_SEET_SHOW));
     run(&mut m, &mut e, |c| types.call(c, 5, EE_SCREENS_SEET_LOAD));
     assert_eq!(types.game.family.current.get(), 6);
-    assert_eq!(m.events[&(COMBO as i32, 0, 0x3eb)], types.game.family.event);
-    // Store removes it and keeps the action
-    m.selections.insert((COMBO as i32, 0), 1);
+    assert_eq!(m.model.lock().trigger_draft.effect_choices[0].selected, Some(6));
+    m.model.lock().trigger_draft.effect_choices[0].select(1);
     run(&mut m, &mut e, |c| types.call(c, 5, EE_SCREENS_SEET_STORE));
     assert_eq!((e.mGameAction, types.game.family.current.get()), (1, 1));
-    assert!(!m.events.contains_key(&(COMBO as i32, 0, 0x3eb)));
 }
 
 #[test]
@@ -308,6 +305,7 @@ fn ambient_weather_uses_the_draft_through_store_hide_and_load() {
     let types = run(&mut m, &mut e, EffectTypes::new);
     e.mGameAction = 6;
     run(&mut m, &mut e, |c| types.call(c, 5, EE_SCREENS_SEET_SHOW));
+    run(&mut m, &mut e, |c| types.call(c, 5, EE_SCREENS_SEET_SHOW));
     run(&mut m, &mut e, |c| types.call(c, 5, EE_SCREENS_SEET_LOAD));
     assert_eq!(m.model.lock().trigger_draft.effect_checks[0].bounds, Some([220, 666, 419, 685]));
     m.model.lock().trigger_draft.effect_checks[0].checked = true;
@@ -316,6 +314,7 @@ fn ambient_weather_uses_the_draft_through_store_hide_and_load() {
     run(&mut m, &mut e, |c| types.call(c, 5, EE_SCREENS_SEET_HIDE));
     assert!(m.model.lock().trigger_draft.effect_checks[0].bounds.is_none());
     m.model.lock().trigger_draft.effect_checks[0].checked = false;
+    run(&mut m, &mut e, |c| types.call(c, 5, EE_SCREENS_SEET_SHOW));
     run(&mut m, &mut e, |c| types.call(c, 5, EE_SCREENS_SEET_LOAD));
     assert!(m.model.lock().trigger_draft.effect_checks[0].checked);
 }

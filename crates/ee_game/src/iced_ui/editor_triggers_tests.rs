@@ -153,11 +153,9 @@ impl FakeTriggersHost {
         h.rows.effects[0].delay = "0".into();
         h.rows.effects[1].delay = "3".into();
         // Live effect actions & object units
-        h.lists.insert(
-            CTL_EFFECT_ACTION_COMBO,
-            vec!["Create Object".into(), "Modify Resource".into(), "Display Text".into()],
-        );
-        h.selections.insert(CTL_EFFECT_ACTION_COMBO, 0);
+        h.draft.effect_choices[0].lines =
+            vec![b"Create Object".to_vec(), b"Modify Resource".to_vec(), b"Display Text".to_vec()].into();
+        h.draft.effect_choices[0].select(0);
         h.object_fields.unit_labels = vec!["Town Center #1".into(), "Citizen #2".into()].into();
         h
     }
@@ -244,7 +242,7 @@ fn check_snapshot(ui: &mut Simulator<'_, Message, Theme, Cpu>, name: &str) -> St
 fn effect_choice_defaults_to_the_first_caption_without_storing_a_selection() {
     let mut h = FakeTriggersHost::sample();
     h.active_sub = Some(2);
-    let choice = &mut h.draft.effect_choices[1];
+    let choice = &mut h.draft.effect_choices[5];
     choice.lines = vec![b"Allied".to_vec(), b"Enemy".to_vec()].into();
     choice.bounds = Some([435, 713, 535, 731]);
     choice.select(u32::MAX);
@@ -255,7 +253,7 @@ fn effect_choice_defaults_to_the_first_caption_without_storing_a_selection() {
     assert_eq!(target.text, "Allied");
     assert_eq!(target.selected, None);
     let mut screen = EditorTriggersScreen::new(synthetic_assets(), snapshot);
-    assert_eq!(screen.update(Message::SelectDetailCombo { control, line: 1 }), vec![Action::SetEffectChoice(1, 1)]);
+    assert_eq!(screen.update(Message::SelectDetailCombo { control, line: 1 }), vec![Action::SetEffectChoice(5, 1)]);
 }
 
 #[test]
@@ -652,10 +650,7 @@ fn update_dispatches_condition_effect_object_and_area_events() {
         screen.update(Message::PropertyChanged(PropertyChange::Toggle(2, true))),
         vec![Action::ScenarioControlEvent { control: CTL_EFFECT_AREA_RADIO, event: EE_SCREENS_SE_CLEAR_ADD_LINE }]
     );
-    assert_eq!(
-        screen.update(Message::SelectAction(9)),
-        vec![Action::ScenarioEvent(EE_SCREENS_SE_CHANGE_EFFECT_ACTION)]
-    );
+    assert_eq!(screen.update(Message::SelectAction(9)), vec![Action::SetEffectChoice(0, 9)]);
     assert_eq!(screen.snapshot().selected_action, Some(9));
     assert!(screen.update(Message::ActionCategory(Some("Media".into()))).is_empty());
     assert!(screen.update(Message::ActionFilter("Display".into())).is_empty());

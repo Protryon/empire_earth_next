@@ -661,11 +661,11 @@ fn control_text(name: &str, index: usize, control: usize) -> String {
 
 /// The condition's or effect's controls (display modes, labels, combos, sliders).
 pub fn controls_digest(condition: bool, out: &mut Vec<String>) {
-    let (labels, radios, combos, scenario, lists) = if condition {
-        (Vec::new(), Vec::new(), Vec::new(), Vec::new(), vec![])
+    let (labels, radios, scenario, lists) = if condition {
+        (Vec::new(), Vec::new(), Vec::new(), vec![])
     } else {
         let t = x::effect_controls();
-        (t.labels.to_vec(), t.radios.to_vec(), t.combos.to_vec(), t.scenario.to_vec(), t.lists.to_vec())
+        (t.labels.to_vec(), t.radios.to_vec(), t.scenario.to_vec(), t.lists.to_vec())
     };
     out.push(if condition { "  condition controls" } else { "  effect controls" }.into());
     for (i, &l) in labels.iter().enumerate() {
@@ -706,8 +706,10 @@ pub fn controls_digest(condition: bool, out: &mut Vec<String>) {
     for (i, &r) in radios.iter().enumerate() {
         out.push(control_text("radio", i, r));
     }
-    for (i, &c) in combos.iter().enumerate() {
-        out.push(format!("{} lines={}", control_text("combo", i, c), x::line_count(h(O::ComboList, c, &[]) as usize)));
+    if !condition {
+        for (i, choice) in x::editor_snapshot().trigger_draft.effect_choices[..4].iter().enumerate() {
+            out.push(format!("  combo{i} mode={} lines={}", u8::from(choice.bounds.is_some()), choice.lines.len()));
+        }
     }
     if condition {
         let model = x::editor_snapshot();

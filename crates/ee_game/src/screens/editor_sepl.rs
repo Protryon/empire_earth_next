@@ -207,7 +207,6 @@ pub const EE_SCREENS_SEPX_MAKE_COMBO: u32 = 123;
 pub const EE_SCREENS_SEPX_MAKE_CHECK: u32 = 126;
 pub const EE_SCREENS_SEPX_MAKE_RADIO: u32 = 135;
 pub const EE_SCREENS_SEPX_MAKE_SCENARIO_COMBO: u32 = 140;
-pub const EE_SCREENS_SEPX_MAKE_PLAIN_COMBO: u32 = 141;
 pub const EE_SCREENS_SEPX_MAKE_BUTTON: u32 = 142;
 pub const EE_SCREENS_SEPX_MAKE_LIST_EFFECT: u32 = 145;
 /// The made control p2: `SetAlignment(i0)`, `SetBgOpacity(f0)`, its text label's `SetBgOpacity(f0)` (a radio),
@@ -328,16 +327,13 @@ unsafe fn make(x: &mut Sepx, p: [usize; 3]) -> i32 {
             h
         }
         EE_SCREENS_SEPL_LIST_COMBO => {
-            let h = if c.extra[0] == EE_SCREENS_SEPL_COMBO_SCENARIO {
-                made(
-                    x,
-                    EE_SCREENS_SEPX_MAKE_SCENARIO_COMBO,
-                    sized(c.w, 20.0),
-                    [EE_SCREENS_SK_SCENARIO_COMBO as i32, 0, 0, 0],
-                )
-            } else {
-                made(x, EE_SCREENS_SEPX_MAKE_PLAIN_COMBO, rect, [0; 4])
-            };
+            debug_assert_eq!(c.extra[0], EE_SCREENS_SEPL_COMBO_SCENARIO);
+            let h = made(
+                x,
+                EE_SCREENS_SEPX_MAKE_SCENARIO_COMBO,
+                sized(c.w, 20.0),
+                [EE_SCREENS_SK_SCENARIO_COMBO as i32, 0, 0, 0],
+            );
             if c.bg2 >= 0.0 {
                 set(x, h, EE_SCREENS_SEPX_COMBO_TEXT_BG, [0; 4], c.bg2);
             }

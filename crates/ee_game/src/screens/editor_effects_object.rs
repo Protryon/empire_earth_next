@@ -24,29 +24,21 @@ const CLASS_ATTRIBUTE: u32 = 12;
 /// The task actions' first string and the value its line stores (`theIndex - 0x72bf`).
 const TASK_ACTION_BASE: u32 = 0x72bf;
 
-/// The object family: its action, the two task types' action lists (`mActions`), the stance type's own event.
+/// The object family: its action, the two task types' action lists (`mActions`).
 #[derive(Debug, Default)]
 pub struct ObjectTypes {
     pub family: Family,
     pub to_object: RefCell<Vec<i32>>,
     pub to_area: RefCell<Vec<i32>>,
-    pub stance_event: usize,
 }
 
 impl ObjectTypes {
-    /// The constructor: the stance type's event (made with the types), then the family's.
-    pub fn new<H: SeplHost + ?Sized>(c: &mut Fx<H>) -> ObjectTypes {
-        let stance_event = c.screen_event(EE_SCREENS_SE_CHANGE_EFFECT_ACTION);
-        let event = c.screen_event(EE_SCREENS_SE_CHANGE_EFFECT_ACTION);
-        ObjectTypes { family: Family { event, ..Default::default() }, stance_event, ..Default::default() }
-    }
-
     pub fn call<H: SeplHost + ?Sized>(&self, c: &mut Fx<H>, slot: u32) {
         let cur = || self.family.current.get();
         match slot {
             EE_SCREENS_SEET_CHANGE_ACTION => {
                 self.sub(c, cur(), EE_SCREENS_SEET_HIDE);
-                if let Some(s) = c.selection(COMBO, 0) {
+                if let Some(s) = c.choice(0).selected {
                     self.family.current.set(s);
                 }
                 self.sub(c, cur(), EE_SCREENS_SEET_SHOW);
@@ -54,7 +46,7 @@ impl ObjectTypes {
                 self.update_name(c);
             }
             EE_SCREENS_SEET_STORE => {
-                if let Some(s) = c.selection(COMBO, 0) {
+                if let Some(s) = c.choice(0).selected {
                     c.e().mObjectAction = s as u32;
                     self.family.current.set(s);
                 }
@@ -63,12 +55,11 @@ impl ObjectTypes {
                 }
                 self.sub(c, cur(), EE_SCREENS_SEET_HIDE);
                 self.sub(c, cur(), EE_SCREENS_SEET_STORE);
-                c.event_null(COMBO, 0, T_SELECTION);
             }
             EE_SCREENS_SEET_HIDE => {
                 c.hide(LABEL, 0);
                 c.hide(LABEL, 1);
-                c.hide(COMBO, 0);
+                c.hide_choice(0);
                 c.hide(LABEL, 2);
                 c.hide(SCEN, 1);
                 self.sub(c, cur(), EE_SCREENS_SEET_HIDE);
@@ -76,12 +67,10 @@ impl ObjectTypes {
             EE_SCREENS_SEET_LOAD => {
                 let action = c.e().mObjectAction;
                 self.family.current.set(action as u32);
-                c.event_null(COMBO, 0, T_SELECTION);
-                c.select(COMBO, 0, action as u32);
+                c.select_choice(0, action as u32);
                 self.sub(c, cur(), EE_SCREENS_SEET_SHOW);
                 let o = c.e().mObject;
                 c.select(SCEN, 1, o as u32);
-                c.event_set(COMBO, 0, T_SELECTION, self.family.event);
                 self.sub(c, cur(), EE_SCREENS_SEET_LOAD);
             }
             EE_SCREENS_SEET_SHOW => {
@@ -113,7 +102,7 @@ impl ObjectTypes {
             Some(n) => n,
             None => c.string(IDS_NONE),
         };
-        let detail = |c: &mut Fx<H>, combo: u32, first: u32| match c.choice(combo).selected {
+        let detail = |c: &mut Fx<H>, combo: u32, first: u32| match c.choice(combo + 4).selected {
             Some(s) => c.string(s.wrapping_add(first)),
             None => Vec::new(),
         };
@@ -175,7 +164,7 @@ fn task<H: SeplHost + ?Sized>(c: &mut Fx<H>, actions: &RefCell<Vec<i32>>, area: 
                 }
             }
             // the original indexes its list with an unset selection when there is none: nothing stored then
-            if let Some(s) = c.choice(combo).selected {
+            if let Some(s) = c.choice(combo + 4).selected {
                 if let Some(&a) = actions.borrow().get(s as usize) {
                     c.e().mTaskAction = a as u32;
                 }
@@ -187,7 +176,7 @@ fn task<H: SeplHost + ?Sized>(c: &mut Fx<H>, actions: &RefCell<Vec<i32>>, area: 
             c.hide(LABEL, 3);
             c.hide(LABEL, 4);
             c.hide(SCEN, scen);
-            c.hide_choice(combo);
+            c.hide_choice(combo + 4);
         }
         EE_SCREENS_SEET_LOAD => {
             let target = if area { c.e().mTaskArea } else { c.e().mTaskObject };
@@ -195,10 +184,10 @@ fn task<H: SeplHost + ?Sized>(c: &mut Fx<H>, actions: &RefCell<Vec<i32>>, area: 
             c.select(SCEN, scen, target as u32);
             let found = actions.borrow().iter().position(|&a| a == value);
             match found {
-                Some(p) => c.select_choice(combo, p as u32),
+                Some(p) => c.select_choice(combo + 4, p as u32),
                 None => {
-                    if !c.choice(combo).lines.is_empty() {
-                        c.select_choice(combo, 0);
+                    if !c.choice(combo + 4).lines.is_empty() {
+                        c.select_choice(combo + 4, 0);
                     }
                 }
             }
@@ -228,7 +217,7 @@ fn task<H: SeplHost + ?Sized>(c: &mut Fx<H>, actions: &RefCell<Vec<i32>>, area: 
                 actions.borrow_mut().push(id.wrapping_add(6) as i32);
                 lines.push(c.string(name));
             }
-            c.show_choice(combo, [x, y], 200, lines);
+            c.show_choice(combo + 4, [x, y], 200, lines);
         }
         _ => {}
     }
@@ -238,25 +227,25 @@ fn task<H: SeplHost + ?Sized>(c: &mut Fx<H>, actions: &RefCell<Vec<i32>>, area: 
 fn stance<H: SeplHost + ?Sized>(c: &mut Fx<H>, slot: u32) {
     match slot {
         EE_SCREENS_SEET_STORE => {
-            if let Some(s) = c.choice(1).selected {
+            if let Some(s) = c.choice(5).selected {
                 c.e().mStance = s as u32;
             }
         }
         EE_SCREENS_SEET_HIDE => {
             c.hide(LABEL, 3);
             c.hide(LABEL, 4);
-            c.hide_choice(1);
+            c.hide_choice(5);
         }
         EE_SCREENS_SEET_LOAD => {
             let s = c.e().mStance;
-            c.select_choice(1, s as u32);
+            c.select_choice(5, s as u32);
         }
         EE_SCREENS_SEET_SHOW => {
             to_label(c, 3);
             let x = c.right(LABEL, 3) + 5.0;
             label(c, 4, IDS_TRIGGER_EDITOR_STANCE, x, 641.0, 200.0, 20.0);
             let y = c.bottom(LABEL, 4) + 5.0;
-            c.show_choice_ids(1, [x, y], 200, IDS_TRIGGER_UNIT_BEHAVIOR_FIRST..=IDS_AGGRESSIVE);
+            c.show_choice_ids(5, [x, y], 200, IDS_TRIGGER_UNIT_BEHAVIOR_FIRST..=IDS_AGGRESSIVE);
         }
         _ => {}
     }
@@ -271,18 +260,18 @@ fn attribute<H: SeplHost + ?Sized>(c: &mut Fx<H>, class: bool, slot: u32) {
             let percent = c.effect_check(0);
             c.e().mUsesPercent = percent;
             // the original stores an unset selection when there is none: kept then
-            if let Some(s) = c.choice(1).selected {
+            if let Some(s) = c.choice(5).selected {
                 c.e().mAttributeMode = s as u32;
             }
-            if let Some(s) = c.choice(0).selected {
+            if let Some(s) = c.choice(4).selected {
                 c.e().mAttribute = if class { s.wrapping_add(0x14) as u32 } else { s as u32 };
             }
             let amount = c.amount().value();
             c.e().mAttributeAmount = amount as u32;
         }
         EE_SCREENS_SEET_HIDE => {
-            c.hide_choice(1);
-            c.hide_choice(0);
+            c.hide_choice(5);
+            c.hide_choice(4);
             c.hide(LABEL, 3);
             c.hide_check(0);
             c.hide_amount();
@@ -291,16 +280,16 @@ fn attribute<H: SeplHost + ?Sized>(c: &mut Fx<H>, class: bool, slot: u32) {
             let (a, mode, amount, percent) =
                 (c.e().mAttribute, c.e().mAttributeMode, c.e().mAttributeAmount, c.e().mUsesPercent);
             if class {
-                c.select_choice(0, a.wrapping_sub(0x14) as u32);
-                if c.choice(0).selected.is_none() {
-                    c.select_choice(0, 0);
+                c.select_choice(4, a.wrapping_sub(0x14) as u32);
+                if c.choice(4).selected.is_none() {
+                    c.select_choice(4, 0);
                 }
-                c.select_choice(1, if mode < 2 { mode as u32 } else { 0 });
+                c.select_choice(5, if mode < 2 { mode as u32 } else { 0 });
                 c.set_amount(amount as i32);
                 c.set_checked(0, percent);
             } else {
-                c.select_choice(0, a as u32);
-                c.select_choice(1, mode as u32);
+                c.select_choice(4, a as u32);
+                c.select_choice(5, mode as u32);
                 c.set_amount(amount as i32);
                 c.set_checked(0, percent);
             }
@@ -312,12 +301,12 @@ fn attribute<H: SeplHost + ?Sized>(c: &mut Fx<H>, class: bool, slot: u32) {
             } else {
                 IDS_TRIGGER_ATTRIBUTE_FIRST..=0x71c0 - 1
             };
-            c.show_choice_ids(0, [430.0, 641.0], 200, ids);
-            let y = c.choice_rect(0)[3] + 10.0;
-            c.show_choice_ids(1, [430.0, y], 100, IDS_INCREASE..=if class { IDS_DECREASE } else { IDS_EXACTLY });
-            let y = c.choice_rect(1)[3] + 5.0;
+            c.show_choice_ids(4, [430.0, 641.0], 200, ids);
+            let y = c.choice_rect(4)[3] + 10.0;
+            c.show_choice_ids(5, [430.0, y], 100, IDS_INCREASE..=if class { IDS_DECREASE } else { IDS_EXACTLY });
+            let y = c.choice_rect(5)[3] + 5.0;
             c.show_check(0, Some(IDS_USE_PERCENT), 430.0, y, 100);
-            let (x, y) = (c.choice_rect(1)[2] + 5.0, c.choice_rect(1)[1]);
+            let (x, y) = (c.choice_rect(5)[2] + 5.0, c.choice_rect(5)[1]);
             c.set_amount(0);
             c.show_amount(x, y);
         }

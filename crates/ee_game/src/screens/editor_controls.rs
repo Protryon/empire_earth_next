@@ -2,10 +2,9 @@
 //! table in constructor order. Each group starts hidden and is freed in destructor order.
 
 use crate::screens::editor_effects::{
-    EE_SCREENS_SEET_A_COMBO, EE_SCREENS_SEET_A_LABEL, EE_SCREENS_SEET_A_LIST, EE_SCREENS_SEET_A_RADIO,
-    EE_SCREENS_SEET_A_SCEN,
+    EE_SCREENS_SEET_A_LABEL, EE_SCREENS_SEET_A_LIST, EE_SCREENS_SEET_A_RADIO, EE_SCREENS_SEET_A_SCEN,
 };
-use crate::screens::editor_object::{EE_SCREENS_SEPL_COMBO_PLAIN, EE_SCREENS_SEPL_COMBO_SCENARIO};
+use crate::screens::editor_object::EE_SCREENS_SEPL_COMBO_SCENARIO;
 use crate::screens::editor_players::{
     display, EeScreensSeplCtl, Maker, SeplHost, EE_SCREENS_SEPL_FG, EE_SCREENS_SEPL_LABEL, EE_SCREENS_SEPL_LIST_COMBO,
     EE_SCREENS_SEPL_OP_DELETE, EE_SCREENS_SEPL_RADIO, EE_SCREENS_SEPL_UNIT_LIST,
@@ -71,15 +70,13 @@ fn radio(id: u32, w: f32, group: u32) -> EeScreensSeplCtl {
     EeScreensSeplCtl::new(EE_SCREENS_SEPL_RADIO, id, 0.0, 0.0, w, 20.0).bg(BG).group(group)
 }
 
-/// `EESETSEffectControls`' constructor as a table, in its order: 13 labels, 4 combo boxes, 4 scenario combo boxes (modes 0, 3, 3, 4), 6 radio buttons (an index skipped after each pair), 4 reserved slider indices, 2
+/// `EESETSEffectControls`' constructor as a table, in its order: 13 labels, 4 scenario combo boxes (modes 0, 3, 3, 4), 6 radio buttons (an index skipped after each pair), 4 reserved slider indices, 2
 /// lists (group 13).
 pub fn effect_controls() -> Vec<ControlSlot> {
     let g = GROUP_EFFECT;
     let mut t = Vec::new();
     t.extend((0..13).map(|k| slot(EE_SCREENS_SEET_A_LABEL, k, label(0x96a + k, g))));
-    t.last_mut().unwrap().skip = 2; // Model-owned checkboxes at 189 and 190.
-    t.extend((0..4).map(|k| slot(EE_SCREENS_SEET_A_COMBO, k, combo(EE_SCREENS_SEPL_COMBO_PLAIN, 0x997 + k, 290.0, g))));
-    t.last_mut().unwrap().skip = 2; // Effect choice indices 195 and 196.
+    t.last_mut().unwrap().skip = 8; // Model-owned checkboxes and six choices (189..196).
     let modes = [0u32, 3, 3, 4];
     t.extend((0..4).map(|k| slot(EE_SCREENS_SEET_A_SCEN, k, scenario(0x99d + k, SCREEN_EFFECT, modes[k as usize], g))));
     t.last_mut().unwrap().skip = 6; // Keep form indices 201..206 reserved for the original edit boxes.
@@ -100,9 +97,8 @@ pub fn effect_controls() -> Vec<ControlSlot> {
 }
 
 /// `EESETSEffectControls`' destructor's order: (array, count).
-pub const EFFECT_DELETE_ORDER: [(u32, u32); 5] = [
+pub const EFFECT_DELETE_ORDER: [(u32, u32); 4] = [
     (EE_SCREENS_SEET_A_LABEL, 13),
-    (EE_SCREENS_SEET_A_COMBO, 4),
     (EE_SCREENS_SEET_A_SCEN, 4),
     (EE_SCREENS_SEET_A_RADIO, 6),
     (EE_SCREENS_SEET_A_LIST, 2),
@@ -166,7 +162,7 @@ mod tests {
     #[test]
     fn effect_table_skips_an_index_after_each_radio_pair() {
         let t = effect_controls();
-        assert_eq!(t.len(), 13 + 4 + 4 + 6 + 2);
+        assert_eq!(t.len(), 13 + 4 + 6 + 2);
         let skips: Vec<u32> = t.iter().filter(|s| s.skip == 1).map(|s| s.c.id).collect();
         assert_eq!(skips, vec![0x989, 0x98b]);
         assert_eq!(t.iter().find(|s| s.c.id == 0x98d).unwrap().skip, 8);
