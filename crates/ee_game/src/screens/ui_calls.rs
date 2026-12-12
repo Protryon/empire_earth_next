@@ -277,7 +277,7 @@ pub(crate) fn ui_game<C: Cpp + ?Sized>(c: &mut C, ui: usize, op: u32, a: i64, b:
             0
         }
         EE_SCREENS_UG_OP_GRAPHICS_START => {
-            c.gfx_set_flag54(false);
+            c.request_redraw();
             c.gfx_post_resume();
             0
         }

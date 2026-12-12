@@ -1,7 +1,6 @@
 //! Original layout readers preserved for replay tests.
 
 use crate::lobbyprv::EE_WON_LOBBY_THROWN as THROWN;
-use ee_won_gui::guiconf as gc;
 /// The host's ops: each one C++ statement (the reads under `WonGuard`).
 #[repr(u32)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -102,60 +101,12 @@ pub enum EeWonLobbyCfgRdOp {
     CreditsAddLine,
 }
 
-/// The calls in: `(key's bytes, its length, the key as a `const std::string*`, d)`.
-#[allow(dead_code)]
-#[repr(u32)]
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum EeWonLobbyCfgRdCall {
-    ChatCtrl = 1,
-    RoomLabel,
-    UserList,
+/// Replay the layout-reader behaviors still covered by the lobby tests.
+#[derive(Clone, Copy)]
+enum EeWonLobbyCfgRdCall {
+    ChatCtrl,
     ServerList,
-    /// `ServerListCtrlConfig::GetNamedValue(key, *(int*)d)`.
-    ServerListNamed,
-    /// `ServerListCtrlConfig::HandleAddColumn()` (no key).
-    ServerListAddColumn,
-    GameBrowser,
-    GameUserList,
-    CrossPromotion,
-    ImageText,
     Credits,
-    /// `Virtual24(key)` of a config of the lobby kind `d` (an `EeWonCfgKind` of `LOBBY_KINDS`).
-    OfKind,
-}
-
-use ee_won_gui::cfgkind::EeWonCfgKind as Kind;
-
-/// The reader of a lobby kind's `Virtual24` (None for another kind).
-fn call_of(kind: isize) -> Option<EeWonLobbyCfgRdCall> {
-    type C = EeWonLobbyCfgRdCall;
-    let k = ee_won_gui::cfgkind::LOBBY_KINDS.into_iter().find(|&k| k as isize == kind)?;
-    Some(match k {
-        Kind::LobbyChat => C::ChatCtrl,
-        Kind::LobbyRoomLabel => C::RoomLabel,
-        Kind::LobbyUserList => C::UserList,
-        Kind::LobbyServerList => C::ServerList,
-        Kind::LobbyGameBrowser => C::GameBrowser,
-        Kind::LobbyGameUserList => C::GameUserList,
-        Kind::LobbyCrossPromotion => C::CrossPromotion,
-        Kind::LobbyImageText => C::ImageText,
-        _ => C::Credits,
-    })
-}
-
-/// The kind whose walk a reader's base call is (the class the original's reader derived from).
-fn base_of(which: EeWonLobbyCfgRdCall) -> Kind {
-    type C = EeWonLobbyCfgRdCall;
-    match which {
-        C::CrossPromotion | C::ImageText => Kind::ImageButton,
-        C::Credits => Kind::Dialog,
-        _ => Kind::Container,
-    }
-}
-
-/// The base kind's walk of the key `k` (a `const std::string*`) for the reader `which`.
-fn base_v24(o: Out, which: EeWonLobbyCfgRdCall, k: isize) -> R<isize> {
-    ok(o(Op::Base, k, base_of(which) as isize, 0))
 }
 
 use EeWonLobbyCfgRdOp as Op;
@@ -205,22 +156,19 @@ fn throw_with<T>(o: Out, message: &std::ffi::CStr, text: &Text) -> R<T> {
     Err(Thrown)
 }
 
-fn key_index(table: i32, key: isize, len: isize) -> i32 {
-    // SAFETY: the key's bytes (the call's contract)
-    unsafe { gc::ee_won_gui_cfg_key(table, key as *const std::ffi::c_char, len as usize) }
-}
-
+// Name-table identifiers used by the original reader's TextNameIndex calls.
+const CHAT_GROUP_NAMES: isize = 92;
+const SERVER_TYPE_NAMES: isize = 101;
 const CHAT_COLORS: [isize; 11] = [0, 5, 6, 1, 3, 2, 4, 7, 8, 9, 10];
 
-fn chat(o: Out, key: i32, k: isize) -> R<bool> {
-    if base_v24(o, EeWonLobbyCfgRdCall::ChatCtrl, k)? != 0 {
+fn chat(o: Out, key: i32) -> R<bool> {
+    if ok(o(Op::Base, 0, 1, 0))? != 0 {
         return Ok(true);
     }
     match key {
         0 => {
             let group = read_string(o)?;
-            let name =
-                o(Op::TextNameIndex, group.data, gc::EE_WON_CFG_NAMES_CHATCTRLCONFIG_VIRTUAL24_GROUP as isize, 0);
+            let name = o(Op::TextNameIndex, group.data, CHAT_GROUP_NAMES, 0);
             if !(0..=2).contains(&name) {
                 return throw_with(o, c"Invalid Group Type: ", &group);
             }
@@ -236,38 +184,13 @@ fn chat(o: Out, key: i32, k: isize) -> R<bool> {
     Ok(true)
 }
 
-fn room_label(o: Out, key: i32, k: isize) -> R<bool> {
-    match key {
-        0 => {
-            op0(o, Op::RoomSetPrefixRead)?;
-        }
-        1 => {
-            let group = read_string(o)?;
-            if o(Op::TextIsNoCase, group.data, c"CHAT".as_ptr() as isize, 0) != 0 {
-                o(Op::RoomSetField, 1, 1, 0);
-            } else if o(Op::TextIsNoCase, group.data, c"GAME".as_ptr() as isize, 0) != 0 {
-                o(Op::RoomSetField, 1, 2, 0);
-            } else {
-                return throw_with(o, c"Invalid Group Type: ", &group);
-            }
-        }
-        2 | 3 => {
-            ok(o(Op::RoomSetFieldBoolRead, key as isize, 0, 0))?;
-        }
-        _ => return Ok(base_v24(o, EeWonLobbyCfgRdCall::RoomLabel, k)? != 0),
-    }
-    Ok(true)
-}
-
-/// EeWonLobbyCtlCfg's values the readers use (lobbyctl.rs).
 use crate::srvlistctl::EeWonLobbyCtlCfg as Cfg;
 
-fn server_list(o: Out, key: i32, k: isize) -> R<bool> {
-    if base_v24(o, EeWonLobbyCfgRdCall::ServerList, k)? != 0 {
+fn server_list(o: Out, key: i32) -> R<bool> {
+    if ok(o(Op::Base, 0, 1, 0))? != 0 {
         return Ok(true);
     }
-    let type_name =
-        |t: &Text| o(Op::TextNameIndex, t.data, gc::EE_WON_CFG_NAMES_SERVERLISTCTRLCONFIG_VIRTUAL24_ATYPE as isize, 0);
+    let type_name = |t: &Text| o(Op::TextNameIndex, t.data, SERVER_TYPE_NAMES, 0);
     match key {
         0 => {
             let t = read_string(o)?;
@@ -358,81 +281,34 @@ fn add_column(o: Out) -> R<()> {
     Ok(())
 }
 
-fn read(which: EeWonLobbyCfgRdCall, key_bytes: isize, len: isize, k: isize, d: isize, o: Out) -> R<isize> {
+fn read(which: EeWonLobbyCfgRdCall, key: &str, o: Out) -> R<isize> {
     type C = EeWonLobbyCfgRdCall;
-    let base = || -> R<isize> { Ok((base_v24(o, which, k)? != 0) as isize) };
+    let index = |table: &[&str]| table.iter().position(|name| *name == key).map_or(-1, |i| i as i32);
     Ok(match which {
-        C::ChatCtrl => {
-            chat(o, key_index(gc::EE_WON_CFG_KEYS_CHATCTRLCONFIG_VIRTUAL24_INKEY, key_bytes, len), k)? as isize
-        }
-        C::RoomLabel => {
-            room_label(o, key_index(gc::EE_WON_CFG_KEYS_ROOMLABELCTRLCONFIG_VIRTUAL24_INKEY, key_bytes, len), k)?
+        C::ChatCtrl => chat(
+            o,
+            index(&[
+                "GROUPTYPE",
+                "CTRLLINKID",
+                "COLOR_DEFAULT",
+                "COLOR_ERROR",
+                "COLOR_HELP",
+                "COLOR_USER",
+                "COLOR_EMOTE",
+                "COLOR_WHISPER",
+                "COLOR_WARNING",
+                "COLOR_GROUP",
+                "COLOR_MESSAGE",
+                "COLOR_ACCEPT",
+                "COLOR_REJECT",
+            ]),
+        )? as isize,
+        C::ServerList => {
+            server_list(o, index(&["LISTID", "ADDCOLUMN", "DEFAULTFILTER", "NUMCOLUMNS", "SETCOLUMNFILTERTYPE"]))?
                 as isize
         }
-        C::UserList => match key_index(gc::EE_WON_CFG_KEYS_USERLISTCTRLCONFIG_VIRTUAL24_INSTRUCTION, key_bytes, len) {
-            0 | 1 => 1,
-            _ => base()?,
-        },
-        C::ServerList => server_list(
-            o,
-            key_index(gc::EE_WON_CFG_KEYS_SERVERLISTCTRLCONFIG_VIRTUAL24_ININSTRUCTION, key_bytes, len),
-            k,
-        )? as isize,
-        C::ServerListNamed => {
-            if key_index(gc::EE_WON_CFG_KEYS_SERVERLISTCTRLCONFIG_GETNAMEDVALUE_INNAME, key_bytes, len) == 0 {
-                let n = o(Op::ServerCfg, Cfg::ColumnCount as isize, 0, 0) as i32;
-                // SAFETY: the caller's int (the call's contract)
-                unsafe { *(d as *mut i32) = n };
-                1
-            } else {
-                (ok(o(Op::ServerNamedBase, k, d, 0))? != 0) as isize
-            }
-        }
-        C::ServerListAddColumn => {
-            add_column(o)?;
-            0
-        }
-        C::GameBrowser => {
-            if base_v24(o, which, k)? != 0 {
-                return Ok(1);
-            }
-            if key_index(gc::EE_WON_CFG_KEYS_GAMEBROWSERCTRLCONFIG_VIRTUAL24_INSTRUCTION, key_bytes, len) != 0 {
-                return Ok(0);
-            }
-            op0(o, Op::BrowserPathRead)?;
-            if o(Op::BrowserPathIsFile, 0, 0, 0) != 0 {
-                op0(o, Op::BrowserPathResolve)?;
-            }
-            op0(o, Op::BrowserSetHome)?;
-            1
-        }
-        C::GameUserList => {
-            match key_index(gc::EE_WON_CFG_KEYS_GAMEUSERLISTCTRLCONFIG_VIRTUAL24_INSTRUCTION, key_bytes, len) {
-                0 => 1,
-                _ => base()?,
-            }
-        }
-        C::CrossPromotion => {
-            match key_index(gc::EE_WON_CFG_KEYS_CROSSPROMOTIONBUTTONCONFIG_VIRTUAL24_KEY, key_bytes, len) {
-                0 => op0(o, Op::CrossDefaultImageRead).map(|_| 1)?,
-                1 => op0(o, Op::CrossDefaultBrowseRead).map(|_| 1)?,
-                _ => base()?,
-            }
-        }
-        C::ImageText => match key_index(gc::EE_WON_CFG_KEYS_IMAGETEXTBUTTONCONFIG_VIRTUAL24_KEY, key_bytes, len) {
-            0 => op0(o, Op::ImageTextFontRead).map(|_| 1)?,
-            1 => op0(o, Op::ImageTextTextRead).map(|_| 1)?,
-            2 => op0(o, Op::ImageTextBrowseRead).map(|_| 1)?,
-            _ => base()?,
-        },
-        C::OfKind => match call_of(d) {
-            Some(c) => return read(c, key_bytes, len, k, 0, o),
-            None => 0,
-        },
+        C::Credits if key != "ADDLINE" => ok(o(Op::Base, 0, 2, 0))?,
         C::Credits => {
-            if key_index(gc::EE_WON_CFG_KEYS_CREDITSDIALOGCONFIG_VIRTUAL24_ININSTRUCTION, key_bytes, len) != 0 {
-                return base();
-            }
             let line = read_string(o)?;
             let mut color: u32 = u32::MAX;
             if op0(o, Op::EndOfString)? == 0 {
@@ -461,7 +337,7 @@ mod tests {
             let _ = a;
             answer(op)
         };
-        let r = read(which, key.as_ptr() as isize, key.len() as isize, 0, 0, &o).unwrap_or(THROWN);
+        let r = read(which, key, &o).unwrap_or(THROWN);
         (r, log.into_inner())
     }
 
@@ -483,10 +359,7 @@ mod tests {
                 }
                 0
             };
-            assert!(matches!(
-                read(EeWonLobbyCfgRdCall::Credits, key.as_ptr() as isize, key.len() as isize, 0, 0, &host),
-                Ok(1)
-            ));
+            assert!(matches!(read(EeWonLobbyCfgRdCall::Credits, key, &host), Ok(1)));
         }
         lanview::ask_input(lanview::LobbyDialogKind::Credits, |_| {});
         let rows = lanview::active_credits();

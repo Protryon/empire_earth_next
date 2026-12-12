@@ -936,8 +936,6 @@ impl EeWonEeGlue {
                 Op::AddRef | Op::Release => return crate::hostops::rc(op == Op::AddRef, a).unwrap_or(0),
                 Op::Config => return crate::lobbyconf::ee_won_lobbyconf_current() as isize,
                 Op::BehindFirewall => return crate::lobbyprv::firewall_flag(true),
-                #[cfg(test)]
-                Op::ListFontHeight => return crate::widgets::list_font_height(a),
                 // `((LobbyClient*)a)->GetPlayer().mPtr` (the shell's member)
                 // SAFETY: the glue passes a live client
                 Op::ClientPlayer => {

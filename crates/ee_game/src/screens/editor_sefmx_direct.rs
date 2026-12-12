@@ -13,7 +13,6 @@ use ee_base::input::hotkey::{HotKey, HotKeyEvent, ScanCode};
 use ee_base::input::hotkeyobj::hotkey;
 use ee_base::math::types::GeTransformation;
 use ee_base::time::EeTimePoll;
-use ee_base::ustring::EeUWideStringObj;
 
 use ee_ui::buttonobj::EeUiButtonCall as B;
 use ee_ui::controlobj::EeUiControlCall;
@@ -130,17 +129,12 @@ pub(crate) fn answer(op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [f32; 4])
             EE_SCREENS_SEFMX_LABEL_GETEXT => {
                 return Some(out(i, direct::label_call(c, L::Text, 0, 0).unwrap_or(0) as usize));
             }
-            EE_SCREENS_SEFMX_BUTTON_GETEXT => {
-                return Some(out(i, direct::button_call(c, B::Text, 0, 0).unwrap_or(0) as usize));
-            }
             EE_SCREENS_SEFMX_TEXT_FG => text_fg(p[0], [f[0], f[1], f[2]]),
             // SAFETY: the live text
             EE_SCREENS_SEFMX_TEXT_TRANSPARENT => {
                 ee_render::ge::smallobj::ee_ge_text_set_transparent(ge_text(p[0]), true)
             }
             EE_SCREENS_SEFMX_BG_OPACITY => direct::control_set_bg(c, false, [f[0], 0.0, 0.0, 0.0]),
-            EE_SCREENS_SEFMX_BG_COLOR => direct::control_set_bg(c, true, [f[0], f[1], f[2], 0.0]),
-            EE_SCREENS_SEFMX_ALWAYS_DIRTY => fields(c, |r| r.mAlwaysDirty = true),
             EE_SCREENS_SEFMX_STRING_ID => fields(c, |r| r.mStringTableID = i[0] as u32),
             EE_SCREENS_SEFMX_SET_TRIGGER => {
                 direct::control_call(c, EeUiControlCall::SetTrigger, i[0] as u32 as isize, p[2] as isize);
@@ -148,9 +142,6 @@ pub(crate) fn answer(op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [f32; 4])
             EE_SCREENS_SEFMX_SET_DIRTY => set_dirty(c),
             EE_SCREENS_SEFMX_LABEL_ALIGN => {
                 direct::label_call(c, L::SetAlignment, i[0] as u32 as isize, 0);
-            }
-            EE_SCREENS_SEFMX_LABEL_FIT => {
-                direct::label_call(c, L::SetFitRectToText, 1, 0);
             }
             EE_SCREENS_SEFMX_FORM_OPEN => {
                 form_base(form, ee_ui::formobj::EeUiFormSlot::Open);
@@ -183,12 +174,6 @@ pub(crate) fn answer(op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [f32; 4])
             EE_SCREENS_SEFMX_SCREEN_EVENT => return Some(out(i, Ffi.screen_event_new(i[0] as u32))),
             EE_SCREENS_SEFMX_EVENT_RELEASE => Ffi.event_dereference(p[0]),
             // ---- the form
-            EE_SCREENS_SEFMX_FORM_TOOL_TIPS => {
-                direct::form_call(form, EeUiFormCall::SetUseToolTips, 1, 0);
-            }
-            EE_SCREENS_SEFMX_FORM_HELP_DELAY => {
-                direct::form_call(form, EeUiFormCall::SetHelpTextTimeDelay, i[0] as u32 as isize, 0);
-            }
             // `SetMouseWheelMoveEvent`, `SetMouseMiddleButtonPressedEvent`, `...UnpressedEvent`: the form's events 12, 5, 6
             EE_SCREENS_SEFMX_FORM_WHEEL_EVENT => {
                 direct::form_call(form, EeUiFormCall::SetEvent, 12, p[0] as isize);
@@ -365,9 +350,7 @@ fn objects(op: u32, p: [usize; 3], i: &mut [i32; 4], f: &[f32; 4]) -> Option<i32
     };
     use crate::screens::editor_whole::{EE_SCREENS_SEW_EXIT, EE_SCREENS_SEW_SAVE, EE_SCREENS_SEW_TEST};
     use crate::screens::fs_direct;
-    use crate::screens::game_actions::{
-        EE_SCREENS_GA_CENTER_CAMERA, EE_SCREENS_GA_EDITOR_REDO, EE_SCREENS_GA_EDITOR_UNDO, EE_SCREENS_GA_SCROLL,
-    };
+    use crate::screens::game_actions::{EE_SCREENS_GA_CENTER_CAMERA, EE_SCREENS_GA_SCROLL};
     use crate::screens::game_cpp::EeScreensShimText as T;
     let sex = |k: u32| EE_SCREENS_SEFMX_SEX + k;
     let ga = |kind: u32| crate::gamecpp::game_actions_cpp_host::ga_new(kind) as usize;
@@ -415,8 +398,6 @@ fn objects(op: u32, p: [usize; 3], i: &mut [i32; 4], f: &[f32; 4]) -> Option<i32
             }
             // ---- the actions and events
             EE_SCREENS_SEFMX_NEW_SCROLL => return Some(out(i, ga(EE_SCREENS_GA_SCROLL))),
-            EE_SCREENS_SEFMX_NEW_UNDO_ACTION => return Some(out(i, ga(EE_SCREENS_GA_EDITOR_UNDO))),
-            EE_SCREENS_SEFMX_NEW_REDO_ACTION => return Some(out(i, ga(EE_SCREENS_GA_EDITOR_REDO))),
             EE_SCREENS_SEFMX_DEREF_SCROLL => Ffi.action_dereference(p[0]),
             EE_SCREENS_SEFMX_GRAB_SCROLL => {
                 crate::screens::camera_ffi::ee_screens_camera_grab_reset(1);
@@ -453,7 +434,6 @@ fn objects(op: u32, p: [usize; 3], i: &mut [i32; 4], f: &[f32; 4]) -> Option<i32
             EE_SCREENS_SEFMX_MUSIC_PAUSE => Ffi.music_pause(),
             // ---- the text (`gSefxText`)
             EE_SCREENS_SEFMX_STRING => get_string(i[0] as i64, &SEFX_TEXT),
-            EE_SCREENS_SEFMX_BUTTON_TEXT => button_text(p[0], &text_of(&SEFX_TEXT), get!(gU531930) as usize),
             EE_SCREENS_SEFMX_MUSIC_TEXT => {
                 let t = text_of(&SEFX_TEXT);
                 direct::form_call(p[1] as Cpp, EeUiFormCall::SetMusicFileName, t.as_ptr() as isize, 0);
@@ -1107,15 +1087,6 @@ fn get_string(id: i64, text: &Mutex<Vec<u8>>) {
             ee_base::error::ee_error_record_native(1814);
         }
     }
-}
-
-/// The button's `SetText(text, font)` (`text` NUL-terminated).
-fn button_text(button: usize, text: &[u8], font: usize) {
-    let mut s = EeUWideStringObj::from_bytes(&text[..text.len().saturating_sub(1)]);
-    let t = core::ptr::from_ref(&s) as isize;
-    direct::button_call(button as Cpp, ee_ui::buttonobj::EeUiButtonCall::SetText, t, font as isize);
-    // SAFETY: the temporary, freed once (the button copied it)
-    unsafe { s.free() };
 }
 
 /// `gSefxText`'s bytes (NUL-terminated; they live until its next string): the editor's exit question

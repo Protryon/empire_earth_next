@@ -7,7 +7,9 @@ use core::cell::Cell;
 use core::ffi::CStr;
 
 use crate::screens::shells::*;
-use crate::screens::shells_editor::EE_SCREENS_SH_BITMAP_RELEASE;
+
+/// Release the group's portrait bitmap.
+pub const EE_SCREENS_SH_BITMAP_RELEASE: u32 = 0x30;
 
 /// `EEUIBSavedGroup` (a button; no args).
 pub const EE_SCREENS_SK_SAVED_GROUP: u32 = 0x80;

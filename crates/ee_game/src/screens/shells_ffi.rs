@@ -44,12 +44,8 @@ impl ShellHost for CppHost {
                 selected_background(ctl, op == crate::screens::shells::EE_SCREENS_SH_SELECTED_COLOR, f);
                 0
             }
-            // the form's control of an id (and a string list's line count by its id)
+            // the form's control of an id
             crate::screens::shells_tech::EE_SCREENS_SH_FORM_CONTROL => form_control(ctl, a) as i64,
-            crate::screens::shells_editor::EE_SCREENS_SH_LIST_COUNT => {
-                ee_ui::direct::list_op(form_control(ctl, a), ee_ui::obj::EeUiOp::ListLineCount, 0, 0, 0)
-                    .map_or(0, |r| r.0 as i64)
-            }
             crate::screens::shells_tech::EE_SCREENS_SH_KIND_OP => {
                 op_of(a as Cpp, (b >> 32) as u32, b & 0xffff_ffff, 0).unwrap_or(0)
             }
@@ -135,9 +131,8 @@ fn cpp_shell(ctl: Cpp, op: u32, a: i64, b: i64, f: &mut [f32; 4]) -> i64 {
     } else if matches!(
         op,
         crate::screens::shells_files::EE_SCREENS_SH_FILE_PATH_RELEASE
-            | crate::screens::shells_editor::EE_SCREENS_SH_BITMAP_RELEASE
+            | crate::screens::shells_saved::EE_SCREENS_SH_BITMAP_RELEASE
             | crate::screens::shells_paint::EE_SCREENS_SH_ACTION_RELEASE
-            | crate::screens::shells_seditor::EE_SCREENS_SH_SE_ACTION_RELEASE
     ) {
         // a path's, a bitmap's or an action's release (UReferenceCounter's: Rust's)
         crate::screens::obj_direct::ref_release(a as usize);

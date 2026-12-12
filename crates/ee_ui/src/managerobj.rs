@@ -7,9 +7,7 @@
 //! The C++ `UIManager` stays the type the game holds and `EEUIManager` derives from: its methods are one-line
 //! forwarders to [`ee_ui_manager_call`], its constructor and destructor make and free this object, and every call out
 //! is an [`EeUiOp`] through its host (`UIManager::HostOp`, UIManager.cpp). The forms, events, bitmaps, texture,
-//! locks, sound instances and the candidate window stay C++ objects held by address. The manager's virtuals that
-//! `EEUIManager` overrides and that the manager calls itself (`UpdateKeyboard`, `UpdateMouse`, from `UpdateUI`) go
-//! through the C++ object (`MgrVirtUpdateKeyboard`, `MgrVirtUpdateMouse`).
+//! locks, sound instances and the candidate window stay C++ objects held by address.
 //!
 //! The algorithms are rounds 4 and 9's: the form stack, the dirty and clip rectangles and the event queue
 //! (`manager.rs`), the music and the IME (`manager_media.rs`); this object is their host.
@@ -89,6 +87,7 @@ pub enum EeUiManagerCall {
     Push = 39,
     #[cfg(test)]
     RedrawAll = 40,
+    #[cfg(test)]
     RelayoutAllForms = 43,
     /// `SetFont(a, font b)`.
     SetFont = 44,
@@ -100,17 +99,21 @@ pub enum EeUiManagerCall {
     StartMusic = 48,
     StopMusic = 49,
     /// `UpdateUI(f[0], f[1])` -> the mouse's result.
+    #[cfg(test)]
     UpdateUi = 50,
     /// `UpdateTranslatedKey(a, repeat b)` -> the form's result.
     UpdateTranslatedKey = 51,
     /// The virtual `UpdateKeyboard()`'s base body.
+    #[cfg(test)]
     UpdateKeyboard = 52,
     /// The virtual `UpdateMouse(f[0], f[1])`'s base body.
+    #[cfg(test)]
     UpdateMouse = 53,
     RemoveAndStopSoundInstance = 54,
     RemoveSoundInstance = 55,
     SetSoundInstance = 56,
     ResetClippedForms = 57,
+    #[cfg(test)]
     ChangeRasterizer = 58,
     ForceUiUpdate = 59,
     /// The constructor's work after `ee_ui_manager_new` (the C++ constructor's, once `mRust` is set: the host's ops
@@ -573,16 +576,41 @@ impl EeUiManager {
         result
     }
 
-    /// `UpdateUI`: the keyboard, the mouse (both virtual), then the queued events and the music under the lock.
+    /// Offer the game's shortcut when a form is active and no control owns the keyboard.
+    /// Even when the shortcut consumes the keyboard, the mouse, events and music still run.
+    pub fn update_input(&self, x: f32, y: f32, shortcut: impl FnOnce() -> bool) {
+        let top = self.top();
+        if top == 0 || self.op(Op::MgrFormKeyboard, top, 0, 0, 0) != 0 || !shortcut() {
+            self.update_keyboard();
+        }
+        self.update_mouse(UiPoint { x, y });
+        self.finish_update();
+    }
+
+    pub fn change_rasterizer(&self, rasterizer: *mut c_void) {
+        self.with(|s| s.rasterizer = rasterizer as isize);
+    }
+
+    pub fn relayout_all_forms(&self) {
+        let size = self.op(Op::MgrWindowSize, 0, 0, 0, 0) as u64;
+        manager::relayout_all_forms(&mut Stack(self), size as u32, (size >> 32) as u32);
+    }
+
+    /// The original virtual calls are only recorded by the manager replay.
+    #[cfg(test)]
     fn update_ui(&self, p: UiPoint) -> isize {
         self.op(Op::MgrVirtUpdateKeyboard, 0, 0, 0, 0);
         let result = self.op_f(Op::MgrVirtUpdateMouse, 0, 0, 0, [p.x, p.y, 0.0, 0.0]);
+        self.finish_update();
+        result
+    }
+
+    fn finish_update(&self) {
         self.with(|s| s.force_update = false);
         self.enter(false);
         manager::process_all_events(&mut Events(self));
         manager_media::update_music(&mut Media { m: self, args: 0 });
         self.leave(false);
-        result
     }
 
     fn bitmap(&self, i: isize) -> isize {
@@ -615,6 +643,7 @@ impl EeUiManager {
         use EeUiManagerCall as C;
         // SAFETY: the contract
         let fl = unsafe { read_buf(f) };
+        #[cfg(test)]
         let point = UiPoint { x: fl[0], y: fl[1] };
         match call {
             C::AddDirtyRectangle => manager::add_dirty_rectangle(&mut Stack(self), buf_rect(&fl), a as Form),
@@ -687,10 +716,8 @@ impl EeUiManager {
                 manager::redraw_all(&mut Stack(self));
                 self.leave(false);
             }
-            C::RelayoutAllForms => {
-                let size = self.op(Op::MgrWindowSize, 0, 0, 0, 0) as u64;
-                manager::relayout_all_forms(&mut Stack(self), (size & 0xffff_ffff) as u32, (size >> 32) as u32);
-            }
+            #[cfg(test)]
+            C::RelayoutAllForms => self.relayout_all_forms(),
             C::SetFont => self.with(|s| {
                 if let Some(slot) = s.fonts.get_mut(a as usize) {
                     *slot = b;
@@ -705,9 +732,12 @@ impl EeUiManager {
                 manager_media::start_music(&mut Media { m: self, args: 0 }, &name);
             }
             C::StopMusic => manager_media::stop_music(&mut Media { m: self, args: 0 }),
+            #[cfg(test)]
             C::UpdateUi => return self.update_ui(point),
             C::UpdateTranslatedKey => return self.update_translated_key(a, b),
+            #[cfg(test)]
             C::UpdateKeyboard => return self.update_keyboard(),
+            #[cfg(test)]
             C::UpdateMouse => return self.update_mouse(point),
             C::RemoveAndStopSoundInstance => {
                 manager_media::remove_and_stop_sound_instance(&mut Media { m: self, args: 0 })
@@ -715,7 +745,8 @@ impl EeUiManager {
             C::RemoveSoundInstance => manager_media::remove_sound_instance(&mut Media { m: self, args: 0 }),
             C::SetSoundInstance => manager_media::set_sound_instance(&mut Media { m: self, args: 0 }, a as Instance),
             C::ResetClippedForms => manager::reset_clipped_forms(&mut Stack(self)),
-            C::ChangeRasterizer => self.with(|s| s.rasterizer = a),
+            #[cfg(test)]
+            C::ChangeRasterizer => self.change_rasterizer(core::ptr::with_exposed_provenance_mut(a as usize)),
             C::ForceUiUpdate => self.with(|s| s.force_update = true),
             C::Init => self.init(),
         }

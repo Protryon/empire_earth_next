@@ -102,25 +102,25 @@ pub(crate) fn manager() -> Option<*mut EeScreensUiManagerFields> {
 
 /// The manager record is the first member of RustUiManager. Look it up for each pass so
 /// teardown leaves no stale manager pointers on the graphics thread.
-fn frame_manager() -> Option<ee_ui::managerobj::ManagerRef> {
+pub(crate) fn live_manager() -> Option<ee_ui::managerobj::ManagerRef> {
     ee_ui::direct::manager(manager()?.cast())
 }
 
 /// Copy any remaining HUD and editor forms under the frame lock.
 pub(crate) fn copy_forms(needs_full_redraw: impl FnOnce() -> bool) {
-    if let Some(m) = frame_manager() {
+    if let Some(m) = live_manager() {
         m.copy_frame(needs_full_redraw);
     }
 }
 
 pub(crate) fn draw_form_polygons() {
-    if let Some(m) = frame_manager() {
+    if let Some(m) = live_manager() {
         m.draw_polygons();
     }
 }
 
 pub(crate) fn draw_form_text() {
-    if let Some(m) = frame_manager() {
+    if let Some(m) = live_manager() {
         m.draw_text();
     }
 }

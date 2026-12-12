@@ -1,13 +1,10 @@
-//! The scenario editor's trigger tab object screen whole in Rust (`EESETSObject`, once `EESETSObject.cpp`): the
-//! controls it makes (records for the shared maker of the player tab, `EeScreensSeplCtl`), its two modes (units
-//! picked on the map, or an object specification), the filter check boxes, the class and action lists, the store
-//! of the controls into the selected scenario object and their load from it, the generated `<...>` names, the
-//! entry list's operations. The controls stay C++ objects; the object holds them as handles and drives them
-//! through the shared control ops (`ee_screenscpp_sepl`, below 100) and its own (`ee_screenscpp_seob`, from 100:
-//! the scenario object, the editor's selection, the unit classes and actions).
+//! The scenario editor's trigger object screen (`EESETSObject`). The shared model owns the mode,
+//! numeric fields, filters and fixed choices. The unit list, selection tool and dynamic combos
+//! still use the editor's control host. Store and load translate between the UI and the scenario
+//! entry, including generated names and the selected unit IDs.
 //!
-//! The shared model owns the mode. Selection callbacks may re-enter the screen, so release any model lock
-//! or borrow of the selected unit IDs before calling the host.
+//! Selection callbacks may re-enter the screen, so release any model lock or borrow of
+//! the selected unit IDs before calling the host.
 
 use crate::screens::editor_form::SharedEditorModel;
 use crate::screens::editor_players::*;
@@ -29,8 +26,6 @@ pub const EE_SCREENS_SEOB_OP_UNIT_SET_SHOWN: u32 = 103;
 pub const EE_SCREENS_SEOB_OP_UNIT_TYPES: u32 = 104;
 /// The combo box p0 emptied, then "Any Class" and the names of the classes p1[1..i0].
 pub const EE_SCREENS_SEOB_OP_CLASS_NAMES: u32 = 105;
-/// The unit action i0's name appended to the combo box p0 (none for an unknown action).
-pub const EE_SCREENS_SEOB_OP_ACTION_APPEND: u32 = 106;
 /// The scenario objects' list: i0 the operation (`EE_SCREENS_SEOB_SM_*`) on the entry i1.
 pub const EE_SCREENS_SEOB_OP_SM: u32 = 107;
 /// The editor's unit selection cleared (the form of the control p0).
@@ -39,8 +34,6 @@ pub const EE_SCREENS_SEOB_OP_CLEAR_SELECTION: u32 = 108;
 pub const EE_SCREENS_SEOB_OP_PLAYER_COUNT: u32 = 109;
 /// The trigger screen's description hidden and its alphabetical sort shown.
 pub const EE_SCREENS_SEOB_OP_TRIGGER_TEXT: u32 = 110;
-/// The player combo p0: i0 the member (`EE_SCREENS_SEOB_PC_*`), i1 its value -> the selected player.
-pub const EE_SCREENS_SEOB_OP_PLAYER_COMBO: u32 = 111;
 /// The scenario's names i0 (`EE_SCREENS_SEOB_NAMES_*`) appended to the combo boxes p0 and p1 (p1 may be none).
 pub const EE_SCREENS_SEOB_OP_APPEND_NAMES: u32 = 112;
 /// The scenario object i0 (1 from the first): its field i1 (`EE_SCREENS_SEOB_F_*`) -> / set to i2.
@@ -54,10 +47,6 @@ pub const EE_SCREENS_SEOB_OP_OBJ_EXISTS: u32 = 118;
 pub const EE_SCREENS_SEOB_OP_NAME_TO_EDIT: u32 = 119;
 /// The scenario object i0's existing units selected in the editor (the form of the control p0).
 pub const EE_SCREENS_SEOB_OP_SELECT_OBJECT_UNITS: u32 = 120;
-/// -> the unit action named by the action combo p0's selected line.
-pub const EE_SCREENS_SEOB_OP_ACTION_ID: u32 = 121;
-/// -> the first line of the action combo p0 naming the action i0 (its line count when none does).
-pub const EE_SCREENS_SEOB_OP_ACTION_INDEX: u32 = 122;
 /// The unit list p0 refilled with the names of the editor's selected units (the form p1) -> their count.
 pub const EE_SCREENS_SEOB_OP_UNIT_LIST_FILL: u32 = 123;
 /// -> the editor's (the form p0) selected unit i0's id / the number of selected units.
@@ -80,12 +69,6 @@ pub const EE_SCREENS_SEOB_SM_UP: i32 = 2;
 pub const EE_SCREENS_SEOB_SM_DELETE: i32 = 3;
 pub const EE_SCREENS_SEOB_SM_DUPLICATE: i32 = 4;
 pub const EE_SCREENS_SEOB_SM_NEW: i32 = 5;
-
-/// The player combo's members: `SetPlayerCount`, `SetFlags`, `GetSelectedPlayer`, `SetSelectedPlayer`.
-pub const EE_SCREENS_SEOB_PC_COUNT: i32 = 0;
-pub const EE_SCREENS_SEOB_PC_FLAGS: i32 = 1;
-pub const EE_SCREENS_SEOB_PC_GET: i32 = 2;
-pub const EE_SCREENS_SEOB_PC_SET: i32 = 3;
 
 /// The scenario's names: the areas and every object.
 pub const EE_SCREENS_SEOB_NAMES_AREAS: i32 = 0;
@@ -153,8 +136,6 @@ const IDS_HAS_ATTRIBUTE: u32 = EE_SCREENS_SEOB_IDS_SELECT_ON_MAP + 12;
 
 /// The unit groups listed before the unit sets in the family combo box.
 pub const EE_SCREENS_SEOB_FAMILIES: u32 = 0x75;
-/// The unit attributes the attribute combo box lists.
-const ATTRIBUTES: i32 = 0x4b;
 
 /// The unit actions the state combo box lists (those with a name), in id order.
 pub const EE_SCREENS_SEOB_ACTIONS: [i32; 24] = [
@@ -281,11 +262,111 @@ impl ObjectFilter {
 /// Both count and attribute ranges use five-digit numeric edits. Keep the empty state until store.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct ObjectFields {
+    pub player_count: u32,
+    pub player_lines: [Option<u32>; 3],
     pub filters: [FilterState; 6],
+    pub proximity: u32,
+    pub attribute: u32,
+    pub state_line: Option<u32>,
     pub counts: ObjectRange,
     pub attributes: ObjectRange,
     pub dynamic: bool,
     pub percent: bool,
+}
+
+/// Each list has a different set of player categories before the numbered players.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ObjectPlayer {
+    Owner,
+    VisibleBy,
+    SelectedBy,
+}
+
+impl ObjectPlayer {
+    pub fn from_id(id: u32) -> Option<Self> {
+        match id {
+            0x841 => Some(Self::Owner),
+            0x84f => Some(Self::VisibleBy),
+            0x853 => Some(Self::SelectedBy),
+            _ => None,
+        }
+    }
+
+    pub(crate) fn list(self, fields: &ObjectFields) -> crate::screens::shells::PlayerList {
+        let flags = match self {
+            Self::Owner => 0xe7,
+            Self::VisibleBy => 0xc6,
+            Self::SelectedBy => 0x82,
+        };
+        crate::screens::shells::PlayerList { flags, count: fields.player_count }
+    }
+
+    pub fn select(self, fields: &mut ObjectFields, line: u32) {
+        if line < self.list(fields).len() {
+            fields.player_lines[self as usize] = Some(line);
+        }
+    }
+
+    fn load(self, fields: &mut ObjectFields, player: i32) {
+        self.select(fields, self.list(fields).line_of(player as u32));
+    }
+
+    fn store(self, fields: &ObjectFields) -> i32 {
+        self.list(fields).player_of(fields.player_lines[self as usize].unwrap_or(NONE)) as i32
+    }
+}
+
+/// The fixed lists use localized string table entries or the simulation action names.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ObjectChoice {
+    Proximity,
+    Attribute,
+    State,
+}
+
+fn action_name(id: i32) -> &'static [u8] {
+    let name = ee_sim::units::script::action_name(id as u32);
+    name.strip_suffix(&[0]).unwrap_or(name)
+}
+
+impl ObjectChoice {
+    pub fn from_id(id: u32) -> Option<Self> {
+        match id {
+            0x849 => Some(Self::Proximity),
+            0x84b => Some(Self::Attribute),
+            0x851 => Some(Self::State),
+            _ => None,
+        }
+    }
+
+    fn count(self) -> u32 {
+        match self {
+            Self::Proximity => 3,
+            Self::Attribute => 75,
+            Self::State => EE_SCREENS_SEOB_ACTIONS.len() as u32,
+        }
+    }
+
+    pub fn labels(self, mut localized: impl FnMut(u32) -> String) -> Vec<String> {
+        (0..self.count())
+            .map(|n| match self {
+                Self::Proximity => localized(EE_SCREENS_SEOB_IDS_TRIGGER_PROXIMITY_FIRST + n),
+                Self::Attribute => localized(EE_SCREENS_SEOB_IDS_TRIGGER_ATTRIBUTE_FIRST + n),
+                Self::State => String::from_utf8_lossy(action_name(EE_SCREENS_SEOB_ACTIONS[n as usize])).into_owned(),
+            })
+            .collect()
+    }
+
+    /// SetCurrentSelection ignores invalid rows, retaining the previous line.
+    pub fn select(self, fields: &mut ObjectFields, line: u32) {
+        if line < self.count() {
+            match self {
+                Self::Proximity => fields.proximity = line,
+                Self::Attribute => fields.attribute = line,
+                Self::State => fields.state_line = Some(line),
+            }
+        }
+    }
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -356,18 +437,12 @@ pub struct Object {
     pub lasso: usize,
     pub select_units: usize,
     model: SharedEditorModel,
-    pub player: usize,
     pub group_combo: usize,
     pub type_combo: usize,
     pub parent_combo: usize,
     pub unit_list: usize,
     pub area_combo: usize,
-    pub near_mode: usize,
     pub near_object: usize,
-    pub attribute_combo: usize,
-    pub player_bc: usize,
-    pub action_combo: usize,
-    pub player_cc: usize,
     /// the unit sets listed after the unit groups (their indexes in the unit set manager)
     pub unit_sets: Vec<i32>,
     /// the units picked on the map (their ids)
@@ -421,10 +496,6 @@ fn obj_set<H: SeplHost + ?Sized>(h: &mut H, entry: u32, field: i32, value: i32) 
     call(h, EE_SCREENS_SEOB_OP_OBJ_SET, [0; 3], [entry as i32, field, value, 0]);
 }
 
-fn player_combo<H: SeplHost + ?Sized>(h: &mut H, combo: usize, member: i32, value: i32) -> i32 {
-    call(h, EE_SCREENS_SEOB_OP_PLAYER_COMBO, [combo, 0, 0], [member, value, 0, 0])
-}
-
 impl Object {
     /// `EESETSObject`'s constructor on the form: the selection tool, then the controls (group 10) from the control
     /// index `*index` (advanced), in the original's order; the specification mode first (`SetDetailMode(true)`:
@@ -445,15 +516,11 @@ impl Object {
         // Counts, their captions and the dynamic flag are model fields.
         m.index += 5;
         // the specification column: owner, family, class, parent
-        const P: i32 = EE_SCREENS_SEPL_COMBO_PLAYER;
         const OB: i32 = EE_SCREENS_SEPL_COMBO_OBJECT;
         const NO: i32 = EE_SCREENS_SEPL_COMBO_LINES_NONE;
-        m.index += 1;
-        let y = 458.0 + font_height;
-        o.player = m.make(combo(P, 0x841, 589.0, y, 200.0, NO, 0, true));
-        let y = rect(m.h, o.player)[3] + 3.0;
-        m.index += 1;
-        let y = y + font_height;
+        // Preserve the owner label and dropdown and the family label.
+        m.index += 3;
+        let y = 480.0 + 2.0 * font_height;
         let count = call(m.h, EE_SCREENS_SEOB_OP_UNIT_SET_COUNT, [0; 3], [0; 4]);
         for j in 0..count {
             if call(m.h, EE_SCREENS_SEOB_OP_UNIT_SET_SHOWN, [0; 3], [j, 0, 0, 0]) != 0 {
@@ -485,25 +552,11 @@ impl Object {
         m.index += 1;
         let c = combo(EE_SCREENS_SEPL_COMBO_SCENARIO, 0x847, 114.0, 616.0, 270.0, NO, 2, true);
         o.area_combo = m.make(c.text(EE_SCREENS_SEPL_TEXT_NONE, SCREEN_AREA, SCREEN_OBJECT));
-        m.index += 1;
-        let x = 27.0;
-        let c =
-            combo(EE_SCREENS_SEPL_COMBO_PLAIN, 0x849, x, 652.0, 80.0, EE_SCREENS_SEPL_COMBO_LINES_STRINGS, 2, false);
-        o.near_mode = m.make(c.text(EE_SCREENS_SEPL_TEXT_NONE, EE_SCREENS_SEOB_IDS_TRIGGER_PROXIMITY_FIRST, 3));
+        // Near check and proximity list.
+        m.index += 2;
         o.near_object = m.make(combo(EE_SCREENS_SEPL_COMBO_PLAIN, 0x849, 114.0, 652.0, 270.0, NO, 2, true));
-        m.index += 1;
-        let c =
-            combo(EE_SCREENS_SEPL_COMBO_PLAIN, 0x84b, 4.0, 708.0, 225.0, EE_SCREENS_SEPL_COMBO_LINES_STRINGS, 2, true);
-        o.attribute_combo =
-            m.make(c.text(EE_SCREENS_SEPL_TEXT_NONE, EE_SCREENS_SEOB_IDS_TRIGGER_ATTRIBUTE_FIRST, ATTRIBUTES));
-        // Attribute range, percent flag and their captions.
-        m.index += 6;
-        m.index += 1;
-        o.player_bc = m.make(combo(P, 0x84f, 508.0, 616.0, 150.0, NO, 2, true));
-        m.index += 1;
-        o.action_combo = m.make(combo(EE_SCREENS_SEPL_COMBO_PLAIN, 0x851, 508.0, 652.0, 150.0, NO, 2, true));
-        m.index += 1;
-        o.player_cc = m.make(combo(P, 0x853, 508.0, 688.0, 150.0, NO, 2, true));
+        // All fields after the near-object list now belong to the model.
+        m.index += 14;
         *index = m.index;
         o.set_mode(ObjectMode::Map);
         o.refresh(m.h);
@@ -515,16 +568,10 @@ impl Object {
         for c in [
             self.near_object,
             self.parent_combo,
-            self.player,
             self.group_combo,
             self.type_combo,
             self.unit_list,
             self.area_combo,
-            self.attribute_combo,
-            self.player_bc,
-            self.action_combo,
-            self.player_cc,
-            self.near_mode,
             self.select_units,
         ] {
             delete(h, c);
@@ -532,8 +579,8 @@ impl Object {
         call(h, EE_SCREENS_SEOB_OP_RELEASE, [self.mouse_click, self.lasso, 0], [0; 4]);
     }
 
-    fn specification(&self) -> [usize; 4] {
-        [self.player, self.type_combo, self.parent_combo, self.group_combo]
+    fn specification(&self) -> [usize; 3] {
+        [self.type_combo, self.parent_combo, self.group_combo]
     }
 
     /// `Refresh`: the unit list in the pick-on-map mode, else the specification column.
@@ -552,7 +599,7 @@ impl Object {
 
     /// `Hide`: the specification column and the unit list.
     pub fn hide<H: SeplHost + ?Sized>(&self, h: &mut H) {
-        for c in [self.player, self.group_combo, self.type_combo, self.parent_combo, self.unit_list] {
+        for c in [self.group_combo, self.type_combo, self.parent_combo, self.unit_list] {
             display(h, c, false);
         }
     }
@@ -562,10 +609,7 @@ impl Object {
         let target = match filter {
             ObjectFilter::Area => self.area_combo,
             ObjectFilter::Near => self.near_object,
-            ObjectFilter::Attribute => self.attribute_combo,
-            ObjectFilter::VisibleBy => self.player_bc,
-            ObjectFilter::HasState => self.action_combo,
-            ObjectFilter::SelectedBy => self.player_cc,
+            _ => return, // Iced reads the remaining filters directly.
         };
         display(h, target, state != FilterState::Off);
     }
@@ -595,13 +639,14 @@ impl Object {
         call(h, EE_SCREENS_SEOB_OP_SM, [0; 3], [op, selection.wrapping_add(1) as i32, 0, 0]);
     }
 
-    /// `Activate`: the player combos' counts and flags, the areas, the class list (the first time), the actions.
+    /// Activate the player and area lists, populate unit classes once, and clear the action selection.
     pub fn activate<H: SeplHost + ?Sized>(&self, h: &mut H) {
         let players = call(h, EE_SCREENS_SEOB_OP_PLAYER_COUNT, [self.select_units, 0, 0], [0; 4]);
         call(h, EE_SCREENS_SEOB_OP_TRIGGER_TEXT, [0; 3], [0; 4]);
-        for (combo, flags) in [(self.player_bc, 0xc6), (self.player_cc, 0x82), (self.player, 0xe7)] {
-            player_combo(h, combo, EE_SCREENS_SEOB_PC_COUNT, players);
-            player_combo(h, combo, EE_SCREENS_SEOB_PC_FLAGS, flags);
+        {
+            let mut model = self.model.lock();
+            model.object_fields.player_count = players.max(0) as u32;
+            model.object_fields.player_lines = [None; 3];
         }
         call(h, EE_SCREENS_SEPL_OP_COMBO_CLEAR, [self.area_combo, 0, 0], [0; 4]);
         call(h, EE_SCREENS_SEOB_OP_APPEND_NAMES, [self.area_combo, 0, 0], [EE_SCREENS_SEOB_NAMES_AREAS, 0, 0, 0]);
@@ -614,10 +659,7 @@ impl Object {
             call(h, EE_SCREENS_SEOB_OP_CLASS_NAMES, p, [types.len() as i32, 0, 0, 0]);
             *self.unit_types.borrow_mut() = types;
         }
-        call(h, EE_SCREENS_SEPL_OP_COMBO_CLEAR, [self.action_combo, 0, 0], [0; 4]);
-        for a in EE_SCREENS_SEOB_ACTIONS {
-            call(h, EE_SCREENS_SEOB_OP_ACTION_APPEND, [self.action_combo, 0, 0], [a, 0, 0, 0]);
-        }
+        self.model.lock().object_fields.state_line = None;
     }
 
     /// `Store`: the controls written into the scenario object of the entry `selection`: its name (the trigger
@@ -635,7 +677,7 @@ impl Object {
         obj_set(h, e, EE_SCREENS_SEOB_F_MAX, max);
         let dynamic = self.model.lock().object_fields.dynamic;
         obj_set(h, e, EE_SCREENS_SEOB_F_DYNAMIC, dynamic as i32);
-        let v = player_combo(h, self.player, EE_SCREENS_SEOB_PC_GET, 0);
+        let v = ObjectPlayer::Owner.store(&self.model.lock().object_fields);
         obj_set(h, e, EE_SCREENS_SEOB_F_OWNER, v);
         let mut family = selection_of(h, self.group_combo);
         if family >= EE_SCREENS_SEOB_FAMILIES {
@@ -663,7 +705,7 @@ impl Object {
         } else {
             obj_set(h, e, EE_SCREENS_SEOB_F_IN_AREA_CHECK, 0);
         }
-        let v = selection_of(h, self.near_mode);
+        let v = self.model.lock().object_fields.proximity;
         obj_set(h, e, EE_SCREENS_SEOB_F_NEAR_MODE, v as i32);
         let near = selection_of(h, self.near_object);
         if near != NONE {
@@ -671,18 +713,19 @@ impl Object {
         } else {
             obj_set(h, e, EE_SCREENS_SEOB_F_NEAR_CHECK, 0);
         }
-        let v = selection_of(h, self.attribute_combo);
+        let v = self.model.lock().object_fields.attribute;
         obj_set(h, e, EE_SCREENS_SEOB_F_ATTRIBUTE, v as i32);
         let (min, max) = self.model.lock().object_fields.attributes.store();
         obj_set(h, e, EE_SCREENS_SEOB_F_ATTRIBUTE_MIN, min);
         obj_set(h, e, EE_SCREENS_SEOB_F_ATTRIBUTE_MAX, max);
         let percent = self.model.lock().object_fields.percent;
         obj_set(h, e, EE_SCREENS_SEOB_F_PERCENT, percent as i32);
-        let v = player_combo(h, self.player_bc, EE_SCREENS_SEOB_PC_GET, 0);
+        let v = ObjectPlayer::VisibleBy.store(&self.model.lock().object_fields);
         obj_set(h, e, EE_SCREENS_SEOB_F_VISIBLE_BY, v);
-        let v = call(h, EE_SCREENS_SEOB_OP_ACTION_ID, [self.action_combo, 0, 0], [0; 4]);
+        let state = self.model.lock().object_fields.state_line;
+        let v = state.map_or(0, |line| EE_SCREENS_SEOB_ACTIONS[line as usize]);
         obj_set(h, e, EE_SCREENS_SEOB_F_STATE, v);
-        let v = player_combo(h, self.player_cc, EE_SCREENS_SEOB_PC_GET, 0);
+        let v = ObjectPlayer::SelectedBy.store(&self.model.lock().object_fields);
         obj_set(h, e, EE_SCREENS_SEOB_F_SELECTED_BY, v);
     }
 
@@ -716,7 +759,7 @@ impl Object {
             model.object_fields.dynamic = value;
         }
         let v = obj_get(h, e, EE_SCREENS_SEOB_F_OWNER);
-        player_combo(h, self.player, EE_SCREENS_SEOB_PC_SET, v);
+        ObjectPlayer::Owner.load(&mut self.model.lock().object_fields, v);
         let family = obj_get(h, e, EE_SCREENS_SEOB_F_FAMILY) as u32;
         let mut group = family;
         if group >= EE_SCREENS_SEOB_FAMILIES {
@@ -740,15 +783,9 @@ impl Object {
         }
         for (combo, field) in [
             (self.area_combo, EE_SCREENS_SEOB_F_AREA),
-            (usize::MAX, EE_SCREENS_SEOB_F_NEAR_MODE),
             (self.near_object, EE_SCREENS_SEOB_F_NEAR_OBJECT),
             (self.parent_combo, EE_SCREENS_SEOB_F_PARENT),
         ] {
-            if combo == usize::MAX {
-                let v = obj_get(h, e, field) as u32;
-                set_selection(h, self.near_mode, v);
-                continue;
-            }
             let v = obj_get(h, e, field) as u32;
             let lines = line_count(h, combo);
             if v < lines {
@@ -757,24 +794,25 @@ impl Object {
                 set_selection(h, combo, 0);
             }
         }
-        let v = obj_get(h, e, EE_SCREENS_SEOB_F_ATTRIBUTE) as u32;
-        set_selection(h, self.attribute_combo, v);
+        let proximity = obj_get(h, e, EE_SCREENS_SEOB_F_NEAR_MODE) as u32;
+        let attribute = obj_get(h, e, EE_SCREENS_SEOB_F_ATTRIBUTE) as u32;
         let min = obj_get(h, e, EE_SCREENS_SEOB_F_ATTRIBUTE_MIN);
         let max = obj_get(h, e, EE_SCREENS_SEOB_F_ATTRIBUTE_MAX);
         let value = obj_get(h, e, EE_SCREENS_SEOB_F_PERCENT) != 0;
         {
             let mut model = self.model.lock();
+            ObjectChoice::Proximity.select(&mut model.object_fields, proximity);
+            ObjectChoice::Attribute.select(&mut model.object_fields, attribute);
             model.object_fields.attributes = ObjectRange::new(min, max);
             model.object_fields.percent = value;
         }
         let v = obj_get(h, e, EE_SCREENS_SEOB_F_VISIBLE_BY);
-        player_combo(h, self.player_bc, EE_SCREENS_SEOB_PC_SET, v);
+        ObjectPlayer::VisibleBy.load(&mut self.model.lock().object_fields, v);
         let state = obj_get(h, e, EE_SCREENS_SEOB_F_STATE);
-        let i = call(h, EE_SCREENS_SEOB_OP_ACTION_INDEX, [self.action_combo, 0, 0], [state, 0, 0, 0]) as u32;
-        let lines = line_count(h, self.action_combo);
-        set_selection(h, self.action_combo, if i < lines { i } else { 0 });
+        let line = EE_SCREENS_SEOB_ACTIONS.iter().position(|&id| id == state).unwrap_or(0);
+        self.model.lock().object_fields.state_line = Some(line as u32);
         let v = obj_get(h, e, EE_SCREENS_SEOB_F_SELECTED_BY);
-        player_combo(h, self.player_cc, EE_SCREENS_SEOB_PC_SET, v);
+        ObjectPlayer::SelectedBy.load(&mut self.model.lock().object_fields, v);
         self.update_selection(h, selection);
     }
 
@@ -826,8 +864,14 @@ impl Object {
                 if s != 0 {
                     type_name = text(h, EE_SCREENS_SEOB_TEXT_LINE, s as i32, combo).unwrap_or_default();
                 } else {
-                    let p = selection_of(h, self.player);
-                    type_name = text(h, EE_SCREENS_SEOB_TEXT_LINE, p as i32, self.player).unwrap_or_default();
+                    let (list, row) = {
+                        let m = self.model.lock();
+                        let fields = &m.object_fields;
+                        (ObjectPlayer::Owner.list(fields), fields.player_lines[ObjectPlayer::Owner as usize])
+                    };
+                    type_name = list.label(row.unwrap_or(NONE), |id| {
+                        text(h, EE_SCREENS_SEOB_TEXT_STRING, id as i32, 0).unwrap_or_default()
+                    });
                     type_name.push(b' ');
                     let units = EE_SCREENS_SEOB_IDS_SE_UNIT_GROUP_UNITS as i32;
                     type_name.extend(text(h, EE_SCREENS_SEOB_TEXT_STRING, units, 0).unwrap_or_default());
@@ -999,8 +1043,8 @@ mod tests {
         let (h, o, index) = made();
         // Preserve the logical slots of the mode controls and labels.
         let retired = [
-            228, 229, 230, 231, 232, 233, 234, 235, 237, 239, 241, 243, 245, 247, 250, 252, 253, 254, 255, 256, 257,
-            258, 260, 262,
+            228, 229, 230, 231, 232, 233, 234, 235, 236, 237, 239, 241, 243, 245, 247, 248, 250, 251, 252, 253, 254,
+            255, 256, 257, 258, 259, 260, 261, 262, 263,
         ];
         assert_eq!(index, 264);
         assert_eq!(
@@ -1018,7 +1062,7 @@ mod tests {
         assert_eq!(list.h, 583.0 + 22.0 - 1.0 - 474.0);
         // the pick-on-map mode shown: the unit list, not the specification
         assert_eq!(h.mode[&o.unit_list], EE_SCREENS_SEPL_SHOWN);
-        assert_eq!(h.mode[&o.player], EE_SCREENS_SEPL_HIDDEN);
+        assert_eq!(h.mode[&o.group_combo], EE_SCREENS_SEPL_HIDDEN);
     }
 
     #[test]
@@ -1031,36 +1075,73 @@ mod tests {
         }
         assert_eq!(h.mode[&o.unit_list], EE_SCREENS_SEPL_HIDDEN);
         o.set_filter(&mut h, ObjectFilter::Attribute, FilterState::Negated);
-        assert_eq!(h.mode[&o.attribute_combo], EE_SCREENS_SEPL_SHOWN);
-        assert_eq!(h.mode.get(&o.player_bc), None);
+        assert_eq!(o.model.lock().object_fields.filters[ObjectFilter::Attribute as usize], FilterState::Negated);
         o.set_filter(&mut h, ObjectFilter::Attribute, FilterState::Off);
-        assert_eq!(h.mode[&o.attribute_combo], EE_SCREENS_SEPL_HIDDEN);
+        assert_eq!(o.model.lock().object_fields.filters[ObjectFilter::Attribute as usize], FilterState::Off);
         o.set_filter(&mut h, ObjectFilter::SelectedBy, FilterState::On);
-        assert_eq!(h.mode[&o.player_cc], EE_SCREENS_SEPL_SHOWN);
+        assert_eq!(o.model.lock().object_fields.filters[ObjectFilter::SelectedBy as usize], FilterState::On);
         o.hide(&mut h);
-        assert_eq!(h.mode[&o.player], EE_SCREENS_SEPL_HIDDEN);
+        assert_eq!(h.mode[&o.group_combo], EE_SCREENS_SEPL_HIDDEN);
     }
 
     #[test]
     fn every_filter_cycles_on_negated_off_and_toggles_its_companion() {
         let (mut h, o, _) = made();
-        for (filter, child) in ObjectFilter::ALL.into_iter().zip([
-            o.area_combo,
-            o.near_object,
-            o.attribute_combo,
-            o.player_bc,
-            o.action_combo,
-            o.player_cc,
-        ]) {
+        for (filter, child) in ObjectFilter::ALL.into_iter().zip([o.area_combo, o.near_object, 0, 0, 0, 0]) {
             for state in [FilterState::On, FilterState::Negated, FilterState::Off] {
                 o.cycle_filter(&mut h, filter);
                 assert_eq!(o.model.lock().object_fields.filters[filter as usize], state);
+                if child == 0 {
+                    continue;
+                }
                 assert_eq!(
                     h.mode[&child],
                     if state == FilterState::Off { EE_SCREENS_SEPL_HIDDEN } else { EE_SCREENS_SEPL_SHOWN }
                 );
             }
         }
+    }
+
+    #[test]
+    fn fixed_choices_round_trip_and_ignore_invalid_rows() {
+        let (mut h, o, _) = made();
+        h.fields.insert((2, EE_SCREENS_SEOB_F_NEAR_MODE), 2);
+        h.fields.insert((2, EE_SCREENS_SEOB_F_ATTRIBUTE), 74);
+        o.load(&mut h, 1, |mode| o.set_mode(mode));
+        {
+            let mut model = o.model.lock();
+            ObjectChoice::Proximity.select(&mut model.object_fields, 3);
+            ObjectChoice::Attribute.select(&mut model.object_fields, u32::MAX);
+        }
+        o.store(&mut h, 2);
+        assert_eq!(h.fields[&(3, EE_SCREENS_SEOB_F_NEAR_MODE)], 2);
+        assert_eq!(h.fields[&(3, EE_SCREENS_SEOB_F_ATTRIBUTE)], 74);
+    }
+
+    #[test]
+    fn the_action_names_lose_their_nul() {
+        assert_eq!(action_name(0), b"Invalid");
+        assert_eq!(action_name(-7), b"");
+    }
+
+    #[test]
+    fn state_choices_round_trip_every_named_action_and_default_unknown_ids_to_the_first_row() {
+        let (mut h, o, _) = made();
+        let labels = ObjectChoice::State.labels(|_| unreachable!());
+        assert_eq!(labels.len(), 24);
+        for (line, (&id, label)) in EE_SCREENS_SEOB_ACTIONS.iter().zip(&labels).enumerate() {
+            assert_eq!(ee_sim::units::script::action_id(label.as_bytes()), id);
+            h.fields.insert((2, EE_SCREENS_SEOB_F_STATE), id);
+            o.load(&mut h, 1, |mode| o.set_mode(mode));
+            assert_eq!(o.model.lock().object_fields.state_line, Some(line as u32));
+            o.store(&mut h, 2);
+            assert_eq!(h.fields[&(3, EE_SCREENS_SEOB_F_STATE)], id);
+        }
+        h.fields.insert((2, EE_SCREENS_SEOB_F_STATE), -1);
+        o.load(&mut h, 1, |mode| o.set_mode(mode));
+        assert_eq!(o.model.lock().object_fields.state_line, Some(0));
+        o.activate(&mut h);
+        assert_eq!(o.model.lock().object_fields.state_line, None);
     }
 
     #[test]
@@ -1071,18 +1152,25 @@ mod tests {
         assert_eq!(*o.unit_types.borrow(), vec![0, 30, 10, 20]);
         let n = h.log.iter().filter(|l| l.0 == EE_SCREENS_SEOB_OP_CLASS_NAMES).count();
         assert_eq!(n, 1);
-        let actions: Vec<i32> =
-            h.log.iter().filter(|l| l.0 == EE_SCREENS_SEOB_OP_ACTION_APPEND).map(|l| l.2[0]).collect();
-        assert_eq!(actions.len(), 48);
-        assert_eq!(&actions[..3], &[1000, 1002, 1003]);
-        let flags: Vec<(usize, i32)> = h
-            .log
-            .iter()
-            .filter(|l| l.0 == EE_SCREENS_SEOB_OP_PLAYER_COMBO && l.2[0] == EE_SCREENS_SEOB_PC_FLAGS)
-            .map(|l| (l.1[0], l.2[1]))
-            .take(3)
-            .collect();
-        assert_eq!(flags, vec![(o.player_bc, 0xc6), (o.player_cc, 0x82), (o.player, 0xe7)]);
+    }
+
+    #[test]
+    fn player_categories_and_numbered_players_round_trip_each_role() {
+        let mut fields = ObjectFields { player_count: 2, ..Default::default() };
+        for (role, ids) in [
+            (ObjectPlayer::Owner, &[0, 1, 2, 5, 6, 7, 8][..]),
+            (ObjectPlayer::VisibleBy, &[1, 2, 6, 7, 8][..]),
+            (ObjectPlayer::SelectedBy, &[1, 7, 8][..]),
+        ] {
+            let list = role.list(&fields);
+            assert_eq!(list.len() as usize, ids.len());
+            for (line, &id) in ids.iter().enumerate() {
+                role.load(&mut fields, id);
+                assert_eq!(fields.player_lines[role as usize], Some(line as u32));
+                assert_eq!(role.store(&fields), id);
+            }
+            assert_eq!(list.label(list.len() - 1, |_| b"Player %ld".to_vec()), b"Player 2");
+        }
     }
 
     #[test]
@@ -1137,7 +1225,6 @@ mod tests {
         h.lines.insert(o.area_combo, 2);
         h.lines.insert(o.parent_combo, 3);
         h.lines.insert(o.near_object, 0);
-        h.lines.insert(o.action_combo, 24);
         h.fields.insert((2, EE_SCREENS_SEOB_F_FAMILY), 3 + EE_SCREENS_SEOB_FAMILIES as i32);
         h.fields.insert((2, EE_SCREENS_SEOB_F_CLASS), 20);
         h.fields.insert((2, EE_SCREENS_SEOB_F_AREA), 5);
@@ -1184,9 +1271,9 @@ mod tests {
         o.update_selection(&mut h, 0);
         assert_eq!(h.names[&1], format!("<L{}.4>", o.group_combo).into_bytes());
         h.sel.insert(o.group_combo, 0);
-        h.sel.insert(o.player, 1);
+        ObjectPlayer::Owner.select(&mut o.model.lock().object_fields, 1);
         o.update_selection(&mut h, 0);
-        let want = format!("<L{}.1 S{}>", o.player, EE_SCREENS_SEOB_IDS_SE_UNIT_GROUP_UNITS);
+        let want = format!("<S29051 S{}>", EE_SCREENS_SEOB_IDS_SE_UNIT_GROUP_UNITS);
         assert_eq!(h.names[&1], want.into_bytes());
         // a name of the person's own: kept
         o.update_selection(&mut h, 1);
@@ -1203,11 +1290,11 @@ mod tests {
         h.log.clear();
         o.destroy(&mut h);
         let deleted: Vec<usize> = h.log.iter().filter(|l| l.0 == EE_SCREENS_SEPL_OP_DELETE).map(|l| l.1[0]).collect();
-        assert_eq!(deleted.len(), 13);
+        assert_eq!(deleted.len(), 7);
         let mut sorted = deleted.clone();
         sorted.sort();
         sorted.dedup();
-        assert_eq!(sorted.len(), 13);
+        assert_eq!(sorted.len(), 7);
         assert_eq!(h.log.last().unwrap().0, EE_SCREENS_SEOB_OP_RELEASE);
     }
 }

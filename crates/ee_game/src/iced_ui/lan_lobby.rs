@@ -9,6 +9,7 @@ use iced_widget::{button, column, container, image, row, scrollable, text, text_
 
 use super::theme::{self, DESIGN};
 use super::toolkit_text::{Face, FontCache};
+use super::won::browser;
 use super::won::fonts::{self as won_fonts, LobbyFontId, LobbyFonts};
 use super::won::skin::{
     self, place_design, EtchedFrame3D, EtchedSeparator, NineSlicePanel, SunkenFrame3D, WonButton, WonCheck, WonCombo,
@@ -126,14 +127,7 @@ pub struct Texts {
     pub choose_network_adapter: String,
     pub reset_filters: String,
     pub restore_defaults: String,
-    /// `GameBrowserCtrl.Forward`, `.Stop`, `.Home`, `.Find`, `.FindNext`, `.FindPrev`, `.CaseSensitive`
-    pub forward: String,
-    pub stop: String,
-    pub home: String,
-    pub find: String,
-    pub find_next: String,
-    pub find_prev: String,
-    pub case_sensitive: String,
+    pub browser: browser::Labels,
 }
 
 impl Texts {
@@ -199,13 +193,7 @@ impl Texts {
             choose_network_adapter: get("LobbyOptions", "ChooseNetworkAdapter"),
             reset_filters: get("LobbyOptions", "ResetFilters"),
             restore_defaults: get("LobbyOptions", "RestoreDefaults"),
-            forward: get("GameBrowserCtrl", "Forward"),
-            stop: get("GameBrowserCtrl", "Stop"),
-            home: get("GameBrowserCtrl", "Home"),
-            find: get("GameBrowserCtrl", "Find"),
-            find_next: get("GameBrowserCtrl", "FindNext"),
-            find_prev: get("GameBrowserCtrl", "FindPrev"),
-            case_sensitive: get("GameBrowserCtrl", "CaseSensitive"),
+            browser: browser::Labels::read(get),
         }
     }
 }
@@ -1064,154 +1052,31 @@ impl LanLobbyScreen {
         sx: f32,
         sy: f32,
     ) {
-        let t = &self.snapshot.texts;
-        let h = &self.snapshot.help;
-        let won = &self.assets.won;
-        let hl = &won.layout.help;
-        let lbl_px = (12.0 * sy).max(9.0);
-
-        // Solid `BORDER_FACE` backdrop covering `bkg_fleet.jpg` (`GameBrowserCtrl.cfg`)
-        layers.push(place_design(
-            hl.backdrop,
-            size,
-            container(Space::new().width(Length::Fill).height(Length::Fill))
-                .width(Length::Fill)
-                .height(Length::Fill)
-                .style(|_| container::Style { background: Some(skin::BORDER_FACE.into()), ..Default::default() }),
-        ));
-
-        // Black help viewer panel with 2px sunken 3D frame displaying the live text from `BrowserComponent`
-        layers.push(place_design(hl.browser, size, SunkenFrame3D { thickness: 2.0, fill: Some(Color::BLACK) }));
-        // the page's text as the lobby's browser lays it out (measured at 1024 x 768): DefaultFont, each paragraph
-        // broken at the browser's width, a line every 15 pixels from 5 in and 7 down
-        let default = self.assets.fonts.get(LobbyFontId::Default);
-        let wrap_width = (hl.browser[2] - hl.browser[0] - 2.0 * 2.0 - 2.0 * 5.0 - 4.0) * sx;
-        let lines: Vec<String> = match self.fonts.get(Face::Sans, default.px(sy), false) {
-            Some(font) => h
-                .text
-                .split('\n')
-                .flat_map(|p| if p.trim().is_empty() { vec![String::new()] } else { font.wrap(p, wrap_width) })
-                .collect(),
-            None => h.text.split('\n').map(str::to_owned).collect(),
+        let page = browser::View {
+            labels: &self.snapshot.texts.browser,
+            state: &self.snapshot.help,
+            fonts: &self.fonts,
+            lobby_fonts: &self.assets.fonts,
+            won: &self.assets.won,
+            query: &self.help_find_query,
+            case_sensitive: self.help_case_sensitive,
+            internet: false,
+            selected: None,
+            status: &self.snapshot.help.status,
         };
-        let pitch = (15.0 * sy).round();
-        let mut page = column![].width(Length::Fill);
-        for line in lines {
-            page = page.push(
-                container(self.lobby_cell(&line, LobbyFontId::Default, Color::WHITE, 0.0, sy))
-                    .width(Length::Fill)
-                    .height(Length::Fixed(pitch)),
-            );
-        }
-        let body = scrollable(
-            container(page)
-                .padding(iced_core::Padding {
-                    left: (5.0 * sx).round(),
-                    top: (7.0 * sy).round(),
-                    ..iced_core::Padding::ZERO
-                })
-                .width(Length::Fill),
-        )
-        .width(Length::Fill)
-        .height(Length::Fill);
-        layers.push(place_design(
-            [hl.browser[0] + 2.0, hl.browser[1] + 2.0, hl.browser[2] - 2.0, hl.browser[3] - 2.0],
-            size,
-            body,
-        ));
-
-        // Bottom navigation toolbar: Back, Forward, Stop, Refresh, Home
-        let nav_buttons: [(&'static str, [f32; 4], &str, bool, Message); 5] = [
-            ("lan_help_back", hl.btn_back, &t.back, h.can_back, Message::HelpBack),
-            ("lan_help_forward", hl.btn_forward, &t.forward, h.can_forward, Message::HelpForward),
-            ("lan_help_stop", hl.btn_stop, &t.stop, h.can_stop, Message::HelpStop),
-            ("lan_help_refresh", hl.btn_refresh, &t.refresh, true, Message::HelpRefresh),
-            ("lan_help_home", hl.btn_home, &t.home, true, Message::HelpHome),
-        ];
-        for (key, rect, label, enabled, msg) in nav_buttons {
-            let btn: Element<'_, Message, R> = self
-                .option_button(label.to_owned(), sx, sy)
-                .translucent(true)
-                .disabled(!enabled)
-                .on_press_maybe(enabled.then_some(msg))
-                .into();
-            layers.push(place_design(rect, size, ProbeWrap::new(key, label.to_owned(), btn)));
-        }
-
-        // Status label and sunken status bar
-        layers.push(place_design(
-            hl.status_label,
-            size,
-            text(t.status.clone()).size(lbl_px).font(normal()).color(Color::WHITE),
-        ));
-        layers.push(place_design(hl.status_box, size, SunkenFrame3D { thickness: 1.0, fill: Some(skin::BORDER_FACE) }));
-        if !h.status.is_empty() {
-            layers.push(place_design(
-                hl.status_box,
-                size,
-                container(text(h.status.clone()).size(lbl_px).font(normal()).color(Color::WHITE))
-                    .padding([0.0, 4.0 * sx])
-                    .width(Length::Fill)
-                    .height(Length::Fill)
-                    .align_y(alignment::Vertical::Center),
-            ));
-        }
-
-        // Find framed group (`FindFrame` `MSEtchedFrameGroup`)
-        layers.push(place_design(hl.find_frame, size, EtchedFrame3D { fill: Some(skin::BORDER_FACE) }));
-        layers.push(place_design(
-            hl.find_title,
-            size,
-            container(text(t.find.clone()).size(lbl_px).font(normal()).color(Color::WHITE))
-                .padding([0.0, 3.0 * sx])
-                .style(|_| container::Style { background: Some(skin::BORDER_FACE.into()), ..Default::default() }),
-        ));
-
-        layers.push(place_design(hl.find_input, size, SunkenFrame3D { thickness: 2.0, fill: Some(Color::BLACK) }));
-        let find_input = text_input("", &self.help_find_query)
-            .on_input(Message::HelpFindChanged)
-            .on_submit(Message::HelpFindNext)
-            .size(lbl_px)
-            .font(normal())
-            .padding([1.0 * sy, 4.0 * sx])
-            .style(black_input_style);
-        layers.push(place_design(
-            [hl.find_input[0] + 2.0, hl.find_input[1] + 2.0, hl.find_input[2] - 2.0, hl.find_input[3] - 2.0],
-            size,
-            ProbeWrap::new("lan_help_find_input", self.help_find_query.clone(), find_input),
-        ));
-
-        let case_chk: Element<'_, Message, R> = WonCheck::new(
-            won.checkbox.clone(),
-            self.help_case_sensitive,
-            t.case_sensitive.clone(),
-            (11.0 * sy).max(8.0),
-            sx,
-            sy,
-        )
-        .on_press_maybe(Some(Message::HelpToggleCaseSensitive))
-        .into();
-        layers.push(place_design(
-            hl.find_case,
-            size,
-            ProbeWrap::new("lan_help_case", t.case_sensitive.clone(), case_chk),
-        ));
-
-        let next_btn: Element<'_, Message, R> =
-            self.option_button(t.find_next.clone(), sx, sy).translucent(true).on_press(Message::HelpFindNext).into();
-        layers.push(place_design(
-            hl.btn_find_next,
-            size,
-            ProbeWrap::new("lan_help_find_next", t.find_next.clone(), next_btn),
-        ));
-
-        let prev_btn: Element<'_, Message, R> =
-            self.option_button(t.find_prev.clone(), sx, sy).translucent(true).on_press(Message::HelpFindPrev).into();
-        layers.push(place_design(
-            hl.btn_find_prev,
-            size,
-            ProbeWrap::new("lan_help_find_prev", t.find_prev.clone(), prev_btn),
-        ));
+        layers.extend(page.layers(size, sx, sy).into_iter().map(|layer| {
+            layer.map(|event| match event {
+                browser::Event::Back => Message::HelpBack,
+                browser::Event::Forward => Message::HelpForward,
+                browser::Event::Stop => Message::HelpStop,
+                browser::Event::Refresh => Message::HelpRefresh,
+                browser::Event::Home => Message::HelpHome,
+                browser::Event::FindChanged(q) => Message::HelpFindChanged(q),
+                browser::Event::FindNext => Message::HelpFindNext,
+                browser::Event::FindPrev => Message::HelpFindPrev,
+                browser::Event::ToggleCaseSensitive => Message::HelpToggleCaseSensitive,
+            })
+        }));
     }
 
     fn view_list_header<'a, R: UiRenderer + 'static>(
@@ -1581,7 +1446,7 @@ impl LanLobbyScreen {
             .size(self.assets.fonts.get(LobbyFontId::Default).px(sy) as f32)
             .font(normal())
             .padding([2.0 * sy, 4.0 * sx])
-            .style(black_input_style);
+            .style(browser::black_input_style);
         layers.push(place_design(
             input_rect,
             size,
@@ -1612,17 +1477,6 @@ fn bold() -> Font {
 
 fn normal() -> Font {
     theme::sans(iced_core::font::Weight::Normal)
-}
-
-fn black_input_style(_theme: &iced_core::Theme, _status: text_input::Status) -> text_input::Style {
-    text_input::Style {
-        background: Color::TRANSPARENT.into(),
-        border: Border::default(),
-        icon: Color::WHITE,
-        placeholder: skin::TEXT_DISABLED,
-        value: Color::WHITE,
-        selection: ROW_SELECTED_BG,
-    }
 }
 
 fn input_style(_theme: &iced_core::Theme, status: text_input::Status) -> text_input::Style {

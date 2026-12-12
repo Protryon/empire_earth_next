@@ -10,11 +10,7 @@ pub(crate) mod account_validation;
 mod chat_golden;
 #[cfg(test)]
 pub(crate) mod chatctl;
-#[cfg(test)]
-pub(crate) mod chatlink;
 pub(crate) mod chatobj;
-#[cfg(test)]
-mod ctlgame;
 pub(crate) mod dialogs;
 pub(crate) mod dirread;
 pub(crate) mod dlglogic;
@@ -79,18 +75,14 @@ mod rootscreen;
 pub(crate) mod routelogic;
 pub(crate) mod routing;
 #[cfg(test)]
-pub(crate) mod rows;
-#[cfg(test)]
 pub(crate) mod scrolltext;
+pub mod server_filter;
 #[cfg(test)]
 pub mod srvlistctl;
 pub(crate) mod staging;
 pub(crate) mod stagingobj;
 pub mod statusstr;
-pub(crate) mod widgets;
-// Historical replay of the superseded front-end controls.
-#[cfg(test)]
-pub mod wonfront;
+mod text_handle;
 pub mod wonnet;
 // R6 WON round 34 (the dialog lane)
 pub use ee_won_net::cfgval; // (ee_won_net's since R6 WON lobby and network round 46)
@@ -108,11 +100,7 @@ pub(crate) mod logicshell;
 /// Bind the lobby runtime before the first network object is created.
 /// Model dispatch needs the game marker even without component layouts.
 pub fn init_runtime() {
-    unsafe extern "C" fn free(object: *mut std::ffi::c_void) {
-        // SAFETY: the network passes the final reference of a registered object.
-        unsafe { ee_won_gui::guistrobj::ee_won_gstr_free(object.cast()) }
-    }
-    ee_won_net::rc::ee_won_rc_set_free(Some(free));
+    ee_won_net::rc::ee_won_rc_set_free(Some(text_handle::free));
     ee_won_core::game::set_game();
     ee_won_net::cfgobject::set_game_base();
 }

@@ -49,8 +49,8 @@ impl hud::HudHost for LiveHudHost<'_> {
         Some(ctl.layout_pixels(self.form_size()))
     }
 
-    fn label_color(&self, control: u32) -> Option<[f32; 3]> {
-        self.model.label_colors.get(&control).copied()
+    fn player_color(&self, control: u32) -> Option<[f32; 3]> {
+        self.model.player_colors.get(&control).copied()
     }
 
     fn status_bar(&mut self, control: u32) -> Option<(i32, i32)> {
@@ -60,6 +60,10 @@ impl hud::HudHost for LiveHudHost<'_> {
     fn status_bar_detail(&mut self, control: u32) -> Option<hud::StatusBarDetail> {
         // Fill sets the range and current value before showing any bar, including garrisons.
         self.model.bar(control)
+    }
+
+    fn command_sprite(&self, control: u32) -> Option<u32> {
+        self.model.command_sprite(control)
     }
 
     fn command_face(&mut self, control: u32) -> hud::CommandFace {
@@ -143,11 +147,21 @@ pub(crate) fn read_hud_snapshot() -> hud::Snapshot {
 pub(crate) fn dispatch_hud_action(form: Cpp, action: hud::Action) {
     match action {
         hud::Action::MainGameEvent(event) => {
-            let mut host = crate::screens::menus_ffi::Form(form, std::ptr::null_mut());
+            use crate::screens::main_game::{
+                EE_SCREENS_MG_CANCEL_UI_MODE, EE_SCREENS_MG_FLARE, EE_SCREENS_MG_TOGGLE_CLOCK,
+            };
+            use crate::screens::menus_ffi::Form;
+            // Only targeting and the clock still use the world input form's own state.
+            let mut host = match event {
+                EE_SCREENS_MG_CANCEL_UI_MODE | EE_SCREENS_MG_FLARE | EE_SCREENS_MG_TOGGLE_CLOCK => {
+                    Form(form, std::ptr::null_mut())
+                }
+                _ => Form::model(),
+            };
             crate::screens::main_game_ffi::dispatch(&mut host, event);
         }
         hud::Action::OptionsEvent(event) => {
-            let mut host = crate::screens::menus_ffi::Form(form, std::ptr::null_mut());
+            let mut host = crate::screens::menus_ffi::Form::model();
             crate::screens::main_game_options_ffi::dispatch(&mut host, event);
         }
         hud::Action::Command { control, right_button, shift } => {
@@ -159,7 +173,7 @@ pub(crate) fn dispatch_hud_action(form: Cpp, action: hud::Action) {
             }
         }
         hud::Action::SelectIdle { unit, shift } => {
-            let mut host = crate::screens::menus_ffi::Form(form, std::ptr::null_mut());
+            let mut host = crate::screens::menus_ffi::Form::model();
             unit.select(&mut host, shift);
         }
         hud::Action::SavedGroup { group, click } => {

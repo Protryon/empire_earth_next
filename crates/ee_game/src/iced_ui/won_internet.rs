@@ -3,7 +3,7 @@
 //!   Options, Credits, Back to Main Menu, MOTD / Server News panel, and connection status indicator.
 //! - **WON Account / Login & Create Account View (`WonLoginView`)**: username, masked password, Remember Password
 //!   toggle, Login button, Create Account sub-view with email/password/TOU validation, scrollable Terms of Use
-//!   (`TOUDialog`) with Accept/Decline, and scrollable Credits (`CreditsDialog`).
+//!   (`TOUDialog`) with Accept/Decline, and rolling Credits (`CreditsDialog`).
 //! - **Internet Lobby Browser & Chat Rooms (`WonInternetLobbyView`)**: Room List sidebar with Create Room modal
 //!   (validated via [`check_name_and_password`]), Game List table with Open/All filtering and Join/Host/Refresh,
 //!   Player List sidebar with Friend/Muted/Ignored/Mod badges + Whisper/Add Friend/Ignore/Admin Action modal +
@@ -11,12 +11,19 @@
 //!
 //! Pure-Rust, 0-`unsafe` state machine over [`WonInternetHost`], wired in `iced_ui/mod.rs`.
 
+mod credits;
 pub mod options;
 mod quick_play;
+
+mod documents;
+use super::won::browser;
+pub use documents::Page;
 use ee_iced::{Element, ProbeWrap, UiRenderer};
+use ee_won_lobby::lanview::InternetDocuments;
 pub use ee_won_lobby::lanview::QuickPlaySkill;
 use iced_core::{alignment, Border, Color, Font, Length, Size};
 use iced_widget::{button, column, container, image, row, scrollable, text, text_input, Space, Stack};
+use std::sync::Arc;
 
 use super::theme::{self, DESIGN};
 use super::toolkit_text::FontCache;
@@ -40,6 +47,7 @@ pub const MAX_PROBED_PLAYERS: usize = 16;
 /// `resource.name`).
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Texts {
+    pub browser: browser::Labels,
     pub settings: options::Labels,
     pub password_help: String,
     pub username_help: String,
@@ -200,6 +208,7 @@ impl Texts {
     pub fn read(lookup: impl Fn(&str, &str) -> Option<String>) -> Texts {
         let get = |r: &str, n: &str| lookup(r, n).unwrap_or_else(|| format!("{r}.{n}"));
         Texts {
+            browser: browser::Labels::read(get),
             settings: options::Labels::read(get),
             quick_play: get("LobbyGlobal", "QuickPlay"),
             welcome: get("InternetQuickPlay", "Welcome"),
@@ -897,6 +906,9 @@ pub trait WonInternetHost {
     fn server_news(&mut self) -> String;
     fn username(&mut self) -> String;
     fn is_logged_in(&mut self) -> bool;
+    fn documents(&mut self) -> Arc<InternetDocuments> {
+        Default::default()
+    }
     fn settings(&mut self) -> options::Settings {
         Default::default()
     }
@@ -926,6 +938,7 @@ pub trait WonInternetHost {
 pub struct WonInternetSnapshot {
     pub texts: Texts,
     pub active_tab: RootTab,
+    pub documents: Arc<InternetDocuments>,
     pub quick_play_selected: bool,
     pub settings: options::Settings,
     pub sub_view: WonSubView,
@@ -958,6 +971,7 @@ impl Default for WonInternetSnapshot {
     fn default() -> Self {
         WonInternetSnapshot {
             texts: Texts::default(),
+            documents: Default::default(),
             quick_play_selected: false,
             settings: Default::default(),
             active_tab: RootTab::Internet,
@@ -1000,6 +1014,7 @@ impl WonInternetSnapshot {
         WonInternetSnapshot {
             texts: host.texts(),
             settings: if is_logged_in { host.settings() } else { Default::default() },
+            documents: if is_logged_in { host.documents() } else { Default::default() },
             quick_play_selected: is_logged_in && host.prefers_quick_play(),
             active_tab: RootTab::Internet,
             sub_view: host_sub_view.unwrap_or(if is_logged_in { WonSubView::InternetLobby } else { WonSubView::Login }),
@@ -1053,6 +1068,8 @@ use ee_won_lobby::lanview::AccountHelp;
 /// Messages produced by WON Internet widgets.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Message {
+    OpenBrowser(Page),
+    Browse(browser::Event),
     OpenQuickPlay,
     Settings(options::Edit),
     SelectSkill(QuickPlaySkill),
@@ -1128,6 +1145,7 @@ pub enum Message {
 pub enum WonInternetAction {
     OpenAccountHelp(AccountHelp),
     RequestHelp(AccountHelp, String),
+    ReloadDocuments,
     QuickPlay(QuickPlaySkill),
     Settings(options::Change),
     SelectRootTab(RootTab),
@@ -1186,6 +1204,7 @@ pub struct WonRootScreen {
     login_form: LoginForm,
     help_input: String,
     quick_play_skill: QuickPlaySkill,
+    reader: documents::Reader,
     options: options::Form,
     create_account_form: CreateAccountForm,
     create_room_form: CreateRoomForm,
@@ -1194,6 +1213,7 @@ pub struct WonRootScreen {
     chat_input: String,
     tou_return_view: WonSubView,
     credits_return_view: WonSubView,
+    credits_started: std::time::Instant,
     /// the toolkit fonts the lobby's texts are laid out and drawn with (`won::fonts::lobby_text`)
     fonts: FontCache,
 }
@@ -1310,6 +1330,7 @@ impl WonRootScreen {
         let mut screen = WonRootScreen {
             fonts: FontCache::default(),
             assets,
+            reader: documents::Reader::for_session(&snapshot),
             options: options::Form::for_session(&snapshot),
             snapshot,
             login_form,
@@ -1322,6 +1343,7 @@ impl WonRootScreen {
             chat_input: String::new(),
             tou_return_view: WonSubView::Login,
             credits_return_view: WonSubView::Login,
+            credits_started: std::time::Instant::now(),
         };
         screen.apply_routing_prompt();
         screen
@@ -1329,10 +1351,12 @@ impl WonRootScreen {
 
     /// Replaces the snapshot on (re)open.
     pub fn set_snapshot(&mut self, snapshot: WonInternetSnapshot) {
+        self.credits_started = std::time::Instant::now();
         self.help_input.clear();
         self.login_form.username = snapshot.username.clone();
         self.login_form.error = None;
         self.quick_play_skill = QuickPlaySkill::default();
+        self.reader = documents::Reader::for_session(&snapshot);
         self.options = options::Form::for_session(&snapshot);
         self.snapshot = snapshot;
         self.lobby_modal = LobbyModal::None;
@@ -1348,14 +1372,16 @@ impl WonRootScreen {
             snapshot.sub_view = self.snapshot.sub_view;
         }
         if snapshot.sub_view != self.snapshot.sub_view {
+            self.credits_started = std::time::Instant::now();
             self.help_input.clear();
         }
         if !snapshot.is_logged_in || !self.snapshot.is_logged_in || self.snapshot.username != snapshot.username {
+            self.reader = documents::Reader::for_session(&snapshot);
             self.options = options::Form::for_session(&snapshot);
         } else if self.options.open && snapshot.settings.account.revision != self.snapshot.settings.account.revision {
             self.options.receive(&snapshot.settings.account);
         }
-        if snapshot.is_logged_in && self.snapshot.is_logged_in {
+        if snapshot.is_logged_in && self.snapshot.is_logged_in && self.snapshot.username == snapshot.username {
             snapshot.quick_play_selected = self.snapshot.quick_play_selected;
         } else {
             self.quick_play_skill = QuickPlaySkill::default();
@@ -1471,11 +1497,14 @@ impl WonRootScreen {
     pub fn update(&mut self, msg: Message) -> Vec<WonInternetAction> {
         match msg {
             Message::Settings(edit) => self.edit_options(edit),
+            Message::OpenBrowser(page) => {
+                self.open_document(page);
+                Vec::new()
+            }
+            Message::Browse(event) => self.browse(event),
             Message::OpenQuickPlay => {
-                if self.snapshot.sub_view == WonSubView::InternetLobby
-                    && self.snapshot.is_logged_in
-                    && self.lobby_modal == LobbyModal::None
-                {
+                if self.can_select_tab() {
+                    self.reader = Default::default();
                     self.options = Default::default();
                     self.snapshot.quick_play_selected = true;
                 }
@@ -1491,6 +1520,7 @@ impl WonRootScreen {
             Message::PlayNow => Vec::new(),
             Message::SelectRootTab(tab) => {
                 self.options = Default::default();
+                self.reader = Default::default();
                 self.snapshot.quick_play_selected = false;
                 self.snapshot.active_tab = tab;
                 if tab == RootTab::Internet {
@@ -1531,6 +1561,7 @@ impl WonRootScreen {
             }
             Message::OpenOptions if self.snapshot.is_logged_in => {
                 if self.snapshot.sub_view == WonSubView::InternetLobby && self.lobby_modal == LobbyModal::None {
+                    self.reader = Default::default();
                     self.snapshot.quick_play_selected = false;
                     if !self.options.open {
                         self.options.receive(&self.snapshot.settings.account);
@@ -1542,6 +1573,7 @@ impl WonRootScreen {
             Message::OpenOptions => vec![WonInternetAction::OpenOptions],
             Message::OpenCredits => {
                 if self.snapshot.sub_view != WonSubView::Credits {
+                    self.credits_started = std::time::Instant::now();
                     self.credits_return_view = self.snapshot.sub_view;
                     self.snapshot.sub_view = WonSubView::Credits;
                 }
@@ -1944,7 +1976,9 @@ impl WonRootScreen {
         let mut content_layers: Vec<Element<'_, Message, R>> = Vec::new();
         if self.snapshot.sub_view == WonSubView::InternetLobby {
             let quick = self.quick_play_active();
-            if self.options_active() {
+            if let Some(page) = self.active_page() {
+                self.push_document(&mut content_layers, page, size, sx, sy);
+            } else if self.options_active() {
                 self.push_options(&mut content_layers, size, sx, sy);
             } else if quick {
                 self.push_quick_play(&mut content_layers, size, sx, sy);
@@ -1959,19 +1993,25 @@ impl WonRootScreen {
                     Some("won_tab_quick_play"),
                     Some("won_tab_internet"),
                     None,
-                    None,
+                    Some("won_tab_news"),
                     Some("won_nav_options"),
-                    Some("won_nav_credits"),
+                    Some("won_tab_help"),
                 ],
                 [
                     Some(Message::OpenQuickPlay),
                     Some(Message::SelectRootTab(RootTab::Internet)),
                     None,
-                    None,
+                    Some(Message::OpenBrowser(Page::News)),
                     Some(Message::OpenOptions),
-                    Some(Message::OpenCredits),
+                    Some(Message::OpenBrowser(Page::Help)),
                 ],
-                if self.options_active() { 4 } else { usize::from(!quick) },
+                if let Some(page) = self.active_page() {
+                    page.index()
+                } else if self.options_active() {
+                    4
+                } else {
+                    usize::from(!quick)
+                },
                 false,
                 t.logout.as_str(),
                 "won_lobby_logout",
@@ -2823,25 +2863,7 @@ impl<'a> WonLoginView<'a> {
 
         let credits_box: Element<'a, Message, R> = Stack::with_children(vec![
             Element::from(SunkenFrame3D { thickness: 1.0, fill: Some(Color::WHITE) }),
-            container(
-                scrollable(column(s.snapshot.credits.iter().map(|line| {
-                    let [_, r, g, b] = line.color.to_be_bytes();
-                    self.screen.paragraph(
-                        &line.text,
-                        LobbyFontId::Default,
-                        sy,
-                        Color::from_rgb8(r, g, b),
-                        261.0 * sx,
-                        true,
-                    )
-                })))
-                .width(Length::Fill)
-                .height(Length::Fill),
-            )
-            .padding([8.0 * sy, 10.0 * sx])
-            .width(Length::Fill)
-            .height(Length::Fill)
-            .into(),
+            s.credits_body(sx, sy, s.credits_started.elapsed()),
         ])
         .width(Length::Fill)
         .height(Length::Fill)

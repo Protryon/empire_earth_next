@@ -554,7 +554,6 @@ pub fn sepl_text(kind: u32, string_id: u32, number: i32) -> Vec<u8> {
         EE_SCREENS_SEPL_TEXT_STRING => s(),
         EE_SCREENS_SEPL_TEXT_NUMBER => number.to_string().into_bytes(),
         EE_SCREENS_SEPL_TEXT_STRING_NUMBER => [s(), b" ".to_vec(), number.to_string().into_bytes()].concat(),
-        EE_SCREENS_SEPL_TEXT_NUMBER_STRING => [number.to_string().into_bytes(), b" ".to_vec(), s()].concat(),
         _ => Vec::new(),
     }
 }
@@ -601,8 +600,6 @@ pub unsafe fn sepl_direct(op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [f32
         EE_SCREENS_SEPL_OP_COMBO_SELECTION => {
             direct::combo_call(c, EeUiComboCall::Selection, 0, 0).unwrap_or(-1) as i32
         }
-        EE_SCREENS_SEPL_OP_LIST_SELECTION => direct::list_op(direct::combo_list(c), EeUiOp::ListSelection, 0, 0, 0)
-            .map_or(0, |(_, f)| f[0].to_bits() as i32),
         EE_SCREENS_SEPL_OP_SET_SELECTION => {
             direct::combo_call(c, EeUiComboCall::SetCurrentSelection, i[0] as u32 as isize, 0);
             0
@@ -730,13 +727,7 @@ pub(crate) fn combo_lines(c: Cpp) -> usize {
     direct::list_op(direct::combo_list(c), EeUiOp::ListLineCount, 0, 0, 0).map_or(0, |(n, _)| n as usize)
 }
 
-/// An action's name without its NUL (`EEUnitAction::GetActionName`; empty for an unknown id).
-fn action_name(id: i32) -> &'static [u8] {
-    let n = ee_sim::units::script::action_name(id as u32 as u32);
-    &n[..n.len().saturating_sub(1)]
-}
-
-/// The object screen's host ops on the toolkit and the action names answered in Rust (`ee_screenscpp_seob`,
+/// The object screen's remaining toolkit operations (`ee_screenscpp_seob`,
 /// `Scenario Editor/EESETSObject.cpp`). `None`: the C++ host's.
 ///
 /// # Safety
@@ -745,24 +736,6 @@ pub unsafe fn seob(op: u32, p: [usize; 3], i: &mut [i32; 4]) -> Option<i32> {
     use crate::screens::editor_object::*;
     let combo = p[0] as Cpp;
     Some(match op {
-        EE_SCREENS_SEOB_OP_ACTION_APPEND => {
-            let name = action_name(i[0]);
-            if !name.is_empty() {
-                combo_append(combo, name);
-            }
-            0
-        }
-        EE_SCREENS_SEOB_OP_ACTION_ID => {
-            // (no selected line: the empty name, as the C++ host's)
-            let line = direct::combo_call(combo, EeUiComboCall::Selection, 0, 0).unwrap_or(-1) as u32 as usize;
-            let name = if line < combo_lines(combo) { combo_line(combo, line as isize) } else { Vec::new() };
-            ee_sim::units::script::action_id(&name)
-        }
-        EE_SCREENS_SEOB_OP_ACTION_INDEX => {
-            let name = action_name(i[0]);
-            let n = combo_lines(combo);
-            (0..n).find(|&k| !name.is_empty() && combo_line(combo, k as isize) == name).unwrap_or(n) as i32
-        }
         EE_SCREENS_SEOB_OP_CLASS_NAMES => {
             // "any class", then the classes p1 holds (i0 of them, the first the "any" slot) by their names
             direct::combo_call(combo, EeUiComboCall::DeleteAllEntries, 0, 0);
@@ -923,19 +896,8 @@ pub unsafe fn sefm(op: u32, p: [usize; 3], i: &[i32; 4]) -> Option<i32> {
             let call = if i[0] != 0 { EeUiFormCall::KeyboardCaptured } else { EeUiFormCall::MouseCaptured };
             (direct::form_call(form, call, 0, 0) != 0) as i32
         }
-        EE_SCREENS_SEFM_OP_HELP_LABEL => {
-            direct::form_call(form, EeUiFormCall::SetHelpTextLabel, p[0] as isize, 0);
-            0
-        }
         EE_SCREENS_SEFM_OP_COMBO_SELECT => {
             direct::combo_call(p[0] as Cpp, EeUiComboCall::SetCurrentSelection, i[0] as u32 as isize, 0);
-            0
-        }
-        EE_SCREENS_SEFM_OP_LABEL_TEXT => {
-            // SAFETY: p1 is a live UWideString (the contract)
-            let text =
-                unsafe { crate::screens::hud_direct::wide_bytes(p[1] as *const crate::screens::hud_direct::CppWide) };
-            label_set_text(p[0] as Cpp, &text);
             0
         }
         _ => return None,

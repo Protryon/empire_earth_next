@@ -100,7 +100,7 @@ pub const EE_SCREENS_UG_OP_LOCALE: u32 = 42;
 pub const EE_SCREENS_UG_OP_CREATE_RENDER_OBJECT: u32 = 43;
 /// `gMousePointer->mThread->Post(a, the primary surface (0x405) or NULL, NULL, true)`.
 pub const EE_SCREENS_UG_OP_POINTER_POST: u32 = 44;
-/// `gGraphics->PostSetFlag54(false)`, `PostResume()`.
+/// Invalidate the first frame before resuming graphics.
 pub const EE_SCREENS_UG_OP_GRAPHICS_START: u32 = 45;
 /// The FPU: a 0 `UMSetFloatingPointPrecision(kFPPrecision53)`; a 1 the precision and rounding put back when they
 /// changed.

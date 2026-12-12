@@ -32,7 +32,9 @@ use crate::screens::editor_ids::{
     EE_SCREENS_SE_TRIGGER_SCREEN_TRIGGER, EE_SCREENS_SE_TRIGGER_TAB_AREA, EE_SCREENS_SE_TRIGGER_TAB_CONDITION,
     EE_SCREENS_SE_TRIGGER_TAB_EFFECT, EE_SCREENS_SE_TRIGGER_TAB_OBJECT, EE_SCREENS_SE_TRIGGER_TAB_TRIGGER,
 };
-use crate::screens::editor_object::{FilterState, ObjectFields, ObjectFilter, ObjectFlag, ObjectMode, ObjectNumber};
+use crate::screens::editor_object::{
+    FilterState, ObjectChoice, ObjectFields, ObjectFilter, ObjectFlag, ObjectMode, ObjectNumber, ObjectPlayer,
+};
 use crate::screens::editor_trigger::{
     ClauseEdit, StatementAction, TriggerFlag, TriggerOptions, TriggerRows, TriggerStatement,
 };
@@ -825,7 +827,7 @@ impl Snapshot {
             host.list_selection(CTL_EFFECT_ACTION_COMBO).filter(|&i| i < action_palette.len()).map(|i| i as u32);
         let effect_props = read_effect_props(host, effect_type);
 
-        let object_props = read_object_props(host, &object_fields);
+        let object_props = read_object_props(host, &object_fields, object_mode.is_some());
         let selected_map_units = host.list_lines(CTL_OBJECT_UNIT_LIST);
 
         let area_props = read_area_props(area.rectangle, area.point, area.flags());
@@ -910,11 +912,9 @@ impl Snapshot {
 /// even when a different set of tabs or options precedes the Object controls.
 pub(crate) fn object_control_binding(id: u32) -> Option<(u32, usize)> {
     Some(match id {
-        CTL_OBJECT_OWNER_COMBO => (0x841, 0),
-        CTL_OBJECT_FAMILY => (0x841, 1),
-        CTL_OBJECT_CLASS => (0x841, 2),
-        CTL_OBJECT_NEAR_MODE => (0x849, 0),
-        CTL_OBJECT_NEAR_OBJECT => (0x849, 1),
+        CTL_OBJECT_FAMILY => (0x841, 0),
+        CTL_OBJECT_CLASS => (0x841, 1),
+        CTL_OBJECT_NEAR_OBJECT => (0x849, 0),
         _ => return None,
     })
 }
@@ -922,9 +922,14 @@ pub(crate) fn object_control_binding(id: u32) -> Option<(u32, usize)> {
 fn object_combo_key(id: u32) -> Option<&'static str> {
     match id {
         CTL_OBJECT_OWNER_COMBO => Some("et_obj_owner"),
+        0x84f => Some("et_obj_visible_player"),
+        0x853 => Some("et_obj_selected_player"),
         CTL_OBJECT_FAMILY => Some("et_obj_family"),
         CTL_OBJECT_CLASS => Some("et_obj_class"),
         CTL_OBJECT_PARENT => Some("et_obj_parent"),
+        CTL_OBJECT_NEAR_MODE => Some("et_obj_proximity"),
+        0x84b => Some("et_obj_attribute_kind"),
+        0x851 => Some("et_obj_action"),
         _ => None,
     }
 }
@@ -939,6 +944,13 @@ fn object_number(id: u32) -> Option<ObjectNumber> {
     }
 }
 
+fn object_players(host: &mut impl EditorTriggersHost, fields: &ObjectFields, role: ObjectPlayer) -> Vec<String> {
+    let list = role.list(fields);
+    (0..list.len())
+        .map(|row| String::from_utf8_lossy(&list.label(row, |id| host.string(id).into_bytes())).into_owned())
+        .collect()
+}
+
 fn append_object_fields(
     host: &mut impl EditorTriggersHost,
     controls: &mut Vec<DetailControl>,
@@ -946,8 +958,59 @@ fn append_object_fields(
     fields: &ObjectFields,
 ) {
     use DetailControlKind as K;
-    let has_attr = controls.iter().any(|c| c.id == 0x84b && c.kind == K::Combo);
-    let font = controls.iter().find(|c| c.id == CTL_OBJECT_OWNER_COMBO).map_or(16.0, |c| c.rect[1] - 458.0);
+    let has_attr = fields.filters[ObjectFilter::Attribute as usize] != FilterState::Off;
+    let font = controls.iter().find(|c| c.id == CTL_OBJECT_FAMILY).map_or(16.0, |c| (c.rect[1] - 480.0) / 2.0);
+    let mut dropdown = |lines: Vec<String>, id, rect, value: Option<u32>| {
+        let selected = value.map(|line| line as usize);
+        controls.push(DetailControl {
+            id,
+            kind: K::Combo,
+            rect,
+            text: selected.and_then(|line| lines.get(line)).cloned().unwrap_or_default(),
+            checked: false,
+            centered: false,
+            lines,
+            selected,
+            thumb: None,
+        });
+    };
+    for (role, id, x, y, width, shown) in [
+        (ObjectPlayer::Owner, CTL_OBJECT_OWNER_COMBO, 589.0, 458.0 + font, 200.0, !on_map),
+        (
+            ObjectPlayer::VisibleBy,
+            0x84f,
+            508.0,
+            616.0,
+            150.0,
+            fields.filters[ObjectFilter::VisibleBy as usize] != FilterState::Off,
+        ),
+        (
+            ObjectPlayer::SelectedBy,
+            0x853,
+            508.0,
+            688.0,
+            150.0,
+            fields.filters[ObjectFilter::SelectedBy as usize] != FilterState::Off,
+        ),
+    ] {
+        if shown {
+            dropdown(
+                object_players(host, fields, role),
+                id,
+                [x, y, x + width - 1.0, y + 19.0],
+                fields.player_lines[role as usize],
+            );
+        }
+    }
+    let mut choice =
+        |field: ObjectChoice, id, rect, value| dropdown(field.labels(|entry| host.string(entry)), id, rect, value);
+    choice(ObjectChoice::Proximity, CTL_OBJECT_NEAR_MODE, [27.0, 652.0, 106.0, 671.0], Some(fields.proximity));
+    if has_attr {
+        choice(ObjectChoice::Attribute, 0x84b, [4.0, 708.0, 228.0, 727.0], Some(fields.attribute));
+    }
+    if fields.filters[ObjectFilter::HasState as usize] != FilterState::Off {
+        choice(ObjectChoice::State, 0x851, [508.0, 652.0, 657.0, 671.0], fields.state_line);
+    }
     let mut add = |id, kind, rect, text, checked| {
         controls.push(DetailControl {
             id,
@@ -1047,7 +1110,7 @@ fn detect_active_sub(host: &mut impl EditorTriggersHost) -> TriggerSubScreen {
         TriggerSubScreen::Conditions
     } else if host.is_visible(CTL_EFFECT_TYPE_COMBO) {
         TriggerSubScreen::Effects
-    } else if host.is_visible(CTL_OBJECT_UNIT_LIST) || host.is_visible(CTL_OBJECT_OWNER_COMBO) {
+    } else if host.is_visible(CTL_OBJECT_UNIT_LIST) || host.is_visible(CTL_OBJECT_FAMILY) {
         TriggerSubScreen::Objects
     } else {
         TriggerSubScreen::Triggers
@@ -1499,9 +1562,16 @@ fn read_effect_props(host: &mut impl EditorTriggersHost, ty: EffectType) -> Vec<
     }
 }
 
-fn read_object_props(host: &mut impl EditorTriggersHost, fields: &ObjectFields) -> Vec<PropertyRow> {
+fn read_object_props(host: &mut impl EditorTriggersHost, fields: &ObjectFields, initialized: bool) -> Vec<PropertyRow> {
     vec![
-        read_combo_row(host, (1, IDS_OWNER, CTL_OBJECT_OWNER_COMBO)),
+        PropertyRow {
+            id: 1,
+            label: tr(host, IDS_OWNER),
+            value: PropertyValue::Cycle {
+                options: if initialized { object_players(host, fields, ObjectPlayer::Owner) } else { Vec::new() },
+                selected: fields.player_lines[ObjectPlayer::Owner as usize].unwrap_or_default() as usize,
+            },
+        },
         PropertyRow {
             id: 3,
             label: tr(host, IDS_MIN),
@@ -1594,6 +1664,8 @@ pub enum Action {
     SetObjectMode(ObjectMode),
     SetObjectNumber(ObjectNumber, String),
     SetObjectFlag(ObjectFlag, bool),
+    SetObjectChoice(ObjectChoice, u32),
+    SetObjectPlayer(ObjectPlayer, u32),
     CycleObjectFilter(ObjectFilter),
     CommitObjectCounts,
     SetAreaMode(AreaMode),
@@ -2038,6 +2110,12 @@ impl EditorTriggersScreen {
                     }
                 }
                 if self.snapshot.active_sub == TriggerSubScreen::Objects {
+                    if let Some(role) = ObjectPlayer::from_id(control) {
+                        return vec![Action::SetObjectPlayer(role, line as u32)];
+                    }
+                    if let Some(choice) = ObjectChoice::from_id(control) {
+                        return vec![Action::SetObjectChoice(choice, line as u32)];
+                    }
                     return vec![Action::CommitObjectCombo { control, line: line as u32 }];
                 }
                 if matches!(control, 0x9ce..=0x9d1 | 0x9d4..=0x9d7) {

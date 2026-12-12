@@ -2025,3 +2025,19 @@ Decided by the owner on 2026-12-10 (recorded by `p3-0`). They override the secti
   matched 106 digests with four lacking a golden, and effects matched 3/3. Offline Internet checks
   covered both account help panels and Novice/Expert selection without sending a request.
   Workspace Clippy and formatting passed after an initializer correction in the Units digest test.
+
+- Linux checkpoint (session). Replaced the WON window manager, component event bridge, popup
+  container and six database forms with model state and typed events. The game no longer depends
+  directly on the GUI crate. Internet Options and profile editing, the editor toolbar, Players
+  pages and technology filters, and further HUD labels are on iced. Adapter lists scroll and their
+  probes follow clipping. Both release profiles linked. The Rust suite passed 7,865 tests with 10
+  ignored after updating the object count for the deleted multiplayer string and rerunning the
+  backtrace check on the rebuilt binary. Workspace Clippy, formatting and the safety
+  ratchet passed. The tour, AI and LAN runs passed, the latter at PT 2670 on both peers. The
+  first editor replay caught a technology-order regression from reading a removed radio button.
+  After switching to the owner's model, two release replays matched through step 1557. Compared
+  with the pre-deletion build, 713 control lines are gone and all 13,815 remaining lines match.
+  The simulation oracle matched 106 available digests with four missing references. The prior
+  checkpoint's paired WON run passed 31/33, with adapter text and the Credits roll still different.
+  A separate summary-return exercise found the lobby could obscure post-game statistics. Its
+  navigation fix and the restored Credits roll are in the following integration batch.

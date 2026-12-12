@@ -3371,72 +3371,9 @@ pub(crate) fn game_lobby_op(op: crate::lobbyhost::EeWonLobbyOp, a: isize, bb: is
     })
 }
 
-/// `GetName()` of the client, game or friend `obj`.
-#[cfg(test)]
-pub(crate) fn name_of(obj: isize, client: bool, game: bool) -> WonText {
-    must(obj).text(if client {
-        ModelText::ClientName
-    } else if game {
-        ModelText::GameName
-    } else {
-        ModelText::FriendName
-    })
-}
-
 /// `((LobbyGame*)game)->GetIsHost()`.
 pub(crate) fn game_is_host(game: isize) -> bool {
     must(game).game().is_host.get()
-}
-
-/// The lobby controls' ops on the games and clients (lobbyctl.rs `EeWonLobbyCtlOp`; LobbyCtrlHost.cpp's).
-#[cfg(test)]
-pub(crate) fn ctl_op(op: crate::lobbyctl::EeWonLobbyCtlOp, a: isize, bb: isize, c: isize) -> Option<isize> {
-    use crate::lobbyctl::EeWonLobbyCtlOp as O;
-    let m = || must(a);
-    Some(match op {
-        // round 13: the controls' generic member reads, writes and methods (their own field and call numbers)
-        // SAFETY: the controls pass a field of this enum
-        O::MGet => m().get(unsafe { std::mem::transmute::<u32, EeWonModelField>(bb as u32) }),
-        O::MSet => {
-            // SAFETY: as MGet; a text or an address the controls pass is live
-            unsafe { m().set(std::mem::transmute::<u32, EeWonModelField>(bb as u32), c) };
-            0
-        }
-        // SAFETY: the controls pass a live address
-        O::AddrValid => b(unsafe { ee_won_net::ipobj::ee_won_ipaddr_valid(a as *const EeWonIpAddr) }),
-        // SAFETY (the addresses): the controls pass live addresses and free their copies once
-        O::AddrEquals => b(unsafe {
-            ee_won_net::ipobj::ee_won_ipaddr_compare(a as *const EeWonIpAddr, bb as *const EeWonIpAddr) == 0
-        }),
-        O::AddrClone => unsafe { ee_won_net::ipobj::ee_won_ipaddr_clone(a as *const EeWonIpAddr) as isize },
-        O::AddrFree => {
-            unsafe { ee_won_net::ipobj::ee_won_ipaddr_free(a as *mut EeWonIpAddr) };
-            0
-        }
-        O::MCall => {
-            // SAFETY: the controls pass a call of this enum and its argument
-            unsafe { dispatch(&m(), std::mem::transmute::<u32, EeWonModelCall>(bb as u32), c, 0, 0) }
-        }
-        O::GameIsHost => b(m().game().is_host.get()),
-        O::GameCanStart => {
-            // SAFETY: a live game
-            unsafe { dispatch(&m(), EeWonModelCall::GameCanStart, 0, 0, 0) }
-        }
-        O::GameCaptainId => m().game().captain.get() as isize,
-        O::GameClients => m().game().clients.get(),
-        O::ClientsCount => m().list().clients.len() as isize,
-        O::ClientId => m().client().id.get() as isize,
-        O::ClientHasPlayer => b(m().client().player.get() != 0),
-        O::ClientPlayer => m().client().player.get(),
-        // WON lobby/net 43 (LobbyCtrlHost.cpp's): the games', lists' and players' reads, the references
-        O::GameCanReady => b(ee_hook(a, crate::eegame::EeWonEeGameCall::CanReadyHook, 0, 0).is_none_or(|r| r != 0)),
-        O::GameMatchesSpec => b(staging::matches_room_spec(bb as i32, m().game().game_type.get() as i32)),
-        O::ClientsAt => m().list().clients.at(bb as usize),
-        O::GameRust => shell_ee(a) as isize,
-        O::PlayerSlot => m().get(EeWonModelField::PlayerSlot),
-        O::AddRef | O::Release => return crate::hostops::rc(op == O::AddRef, a),
-        _ => return None,
-    })
 }
 
 /// The EE lobby game's ops on itself, its clients and the server (eegame.rs `EeWonEeGameOp`; EELobbyGameHost.cpp's).

@@ -325,13 +325,6 @@ impl EeWonChatParser {
         (shells, names)
     }
 
-    /// `SetClientList`: the list held (`mClients = clients`), then the room flags.
-    #[cfg(test)]
-    pub fn set_client_list(&mut self, list: isize, room_flags: i32) {
-        modelobj::assign(&self.clients, list);
-        self.room_flags = room_flags as u32;
-    }
-
     /// The held client list (`which` 0) or target client, no reference added.
     pub fn object(&self, which: i32) -> isize {
         if which == 0 {

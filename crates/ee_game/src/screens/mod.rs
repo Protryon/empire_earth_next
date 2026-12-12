@@ -409,7 +409,6 @@ pub mod shells;
 pub mod shells_chat;
 #[cfg(test)]
 pub mod shells_dialog;
-pub mod shells_editor;
 #[cfg(not(test))]
 pub(crate) mod shells_ffi;
 // the game's list box kinds' overrides (ee_ui listobj.rs EeUiListKind; LLE/UI round 9)

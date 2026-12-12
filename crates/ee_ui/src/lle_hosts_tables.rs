@@ -120,8 +120,6 @@ tables! {
         MgrMouseShouldUpdate => x input::mouse_should_update,
         MgrHotKeyPoll => x polls::hot_key,
         MgrHotKeysDelete => x chains::mgr_hot_keys_delete,
-        MgrVirtUpdateKeyboard => x hook_update_keyboard,
-        MgrVirtUpdateMouse => x hook_update_mouse,
         MgrSetBlending => x crate::lle_cpp::gecalls::mgr_set_blending,
         MgrTextureRelease => x chains::texture_release_a,
         BitmapRelease => x chains::ref_release_a,

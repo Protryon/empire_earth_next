@@ -1,9 +1,4 @@
-//! The control hosts' cases whose statements are Rust (R6 WONLobby round 29): an op the Rust objects send to the
-//! C++ host (LobbyCtrlHost.cpp, LobbyNetCtrlHost.cpp) that was a run of C++ statements with decisions between them is
-//! answered here in the game, its decisions in Rust and each C++ statement a one-statement case of the host. Reached
-//! from lobbyctl.rs's game mode and rows.rs's game host before the C++ host; the drivers' scripted hosts never reach
-//! it, so the controls' and rows' goldens see the ops as before. won_hostops_test runs the deleted cases (as they
-//! were) against these over one stand-in world.
+//! Shared object lifetime operations and scripted tests for historical control behavior.
 
 #[cfg(test)]
 use crate::lobbyctl::{pack, EeWonLobbyCtlOp as Op};
@@ -44,48 +39,6 @@ pub(crate) fn logicmgr_ref(op: crate::logicmgr::EeWonLogicMgrOp, a: isize) -> Op
         O::Release => rc(false, a),
         _ => None,
     }
-}
-
-/// [`ctl_op`] in the game only: while the network core is bound (the game binds it with the lobby's WONAPICore,
-/// before any control exists; the model-mode tests and the drivers' worlds never do).
-#[cfg(test)]
-pub(crate) fn game_ctl_op(op: Op, a: isize, b: isize, c: isize, out: Out) -> Option<isize> {
-    if !ee_won_net::cppnet::bound() {
-        return None;
-    }
-    use crate::lobbyconf::{num_of, EeWonLobbyConfNum as N};
-    use crate::lobbyprv::{logic_call, route_call, staging_call, Logic};
-    use crate::logics::EeWonLogicCall as LC;
-    use crate::routelogic::EeWonRouteLogicCall as RC;
-    use crate::stagingobj::EeWonStagingCall as SC;
-    match op {
-        // the controls' and the rows' references (the rows' went to the C++ host alone: WON lobby/net 43's crash)
-        Op::AddRef | Op::Release => return rc(op == Op::AddRef, a),
-        Op::LobbyConfigGet => return Some(crate::lobbyconf::ee_won_lobbyconf_current() as isize),
-        Op::FirewallTestDone => return Some(crate::lobbyprv::firewall_flag(false)),
-        Op::BehindFirewall => return Some(crate::lobbyprv::firewall_flag(true)),
-        Op::MyPlayer => return crate::netdisp::game_call(crate::netdisp::EeWonNetDispCall::MyPlayer, 0, 0),
-        // the lobby's routing, ping and dialog logics (LobbyServiceSupport.cpp's forwards until R6 WON lobby and
-        // network round 41): the server the player is on, the chat room, the pings
-        Op::CurrentServer => return route_call(RC::Field, 0, 0),
-        Op::ChatGroup => return route_call(RC::Field, 1, 0),
-        Op::PingsToDo => return logic_call(Logic::Ping, LC::PingNumToDo, 0, 0, 0).map(|r| r as i32 as isize),
-        Op::KillPings => return logic_call(Logic::Ping, LC::PingKill, 0, 0, 0).map(|_| 0),
-        // `GetMyLobbyGame()`, `GetMyLobbyClient()` (the staging logic's slots), `LobbyGetServerList()` (the routing's)
-        Op::MyGame => return crate::lobbyprv::my_game(),
-        Op::MyClient => return crate::lobbyprv::my_client(),
-        Op::ServerListGet => return crate::lobbyprv::server_list(),
-        // `LobbyGetChatCommandParser()`
-        Op::ChatParser => return crate::lobbyprv::chat_parser(),
-        // the staging logic's: whether we host the game, whether we are ready, a kick or ban from our game
-        Op::IAmCaptain => return staging_call(SC::IAmCaptain, 0, 0, 0).map(|r| (r != 0) as isize),
-        Op::IAmReady => return staging_call(SC::IAmReady, 0, 0, 0).map(|r| (r != 0) as isize),
-        Op::KickClient => return staging_call(SC::KickClient, 0, a, (b != 0) as isize).map(|_| 0),
-        Op::ConfigPingCeiling => return Some(num_of(a, N::PingCeiling)),
-        Op::ConfigPublic => return Some(num_of(a, N::Public)),
-        _ => {}
-    }
-    ctl_op(op, a, b, c, out)
 }
 
 /// The op answered here (`None`: the C++ host's).
@@ -148,8 +101,8 @@ pub(crate) fn ctl_op(op: Op, a: isize, b: isize, c: isize, out: Out) -> Option<i
         }
         // the room tree's joins and creations: the row's address and room id (rows.rs's)
         Op::DeliverJoinRoom => {
-            let addr = crate::rows::ctl_op(Op::RoomItemAddr, a, 0, 0).unwrap_or(isize::MIN);
-            let id = crate::rows::ctl_op(Op::RoomItemGroupId, a, 0, 0).unwrap_or(isize::MIN);
+            let addr = out(Op::RoomItemAddr, a, 0, 0);
+            let id = out(Op::RoomItemGroupId, a, 0, 0);
             out(Op::DeliverJoinRoomAt, addr, id, 0);
             Some(0)
         }

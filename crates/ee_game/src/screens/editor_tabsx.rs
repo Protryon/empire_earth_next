@@ -472,6 +472,17 @@ pub(crate) fn statement_action(form: usize, action: crate::screens::editor_trigg
     }
 }
 
+/// PlayerCombo::ChangeSelection refreshed the current trigger page. Release the
+/// model lock before refreshing because this callback can read the same form.
+#[cfg(not(test))]
+pub(crate) fn select_object_player(form: usize, role: crate::screens::editor_object::ObjectPlayer, line: u32) {
+    crate::screens::editor_form_ffi::update_model(form, |m| role.select(&mut m.object_fields, line));
+    let tab = tab_of(&mut crate::screens::editor_sefmx::cpp, form, TABSX_TAB_TRIGGERS);
+    if tab != 0 {
+        calls::sets_call(tab, crate::screens::editor_tscreen_ffi::EE_SCREENS_SETS_REFRESH_SCREEN, 0);
+    }
+}
+
 #[cfg(not(test))]
 pub(crate) fn cycle_object_filter(form: usize, filter: crate::screens::editor_object::ObjectFilter) {
     let tab = tab_of(&mut crate::screens::editor_sefmx::cpp, form, TABSX_TAB_TRIGGERS);

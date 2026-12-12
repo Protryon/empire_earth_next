@@ -5,6 +5,7 @@
 use super::ScreenId;
 
 mod banner;
+pub(crate) mod browser;
 pub(crate) mod fonts;
 pub(super) mod layout;
 pub(super) mod skin;
