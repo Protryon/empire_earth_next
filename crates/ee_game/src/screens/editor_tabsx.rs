@@ -544,7 +544,7 @@ pub fn se(x: &mut Sefmx, y: &mut Sefmx, form: usize, op: u32, a: u32) -> Option<
                 0
             }
             EE_SCREENS_SE_OP_LOAD_TRIGGERS => {
-                load_triggers();
+                load_triggers(x);
                 0
             }
             EE_SCREENS_SE_OP_POST_LOAD_EVENT => {
