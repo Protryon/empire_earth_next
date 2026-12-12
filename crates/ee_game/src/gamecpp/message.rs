@@ -845,7 +845,9 @@ pub fn msg_start_loading(m: P) {
     let comms = super::net::global();
     comms.set(EeNetCommsField::NumHumanPlayers, get::<u8>(m, 1) as u32);
     comms.set(EeNetCommsField::IsMultiplayerSession, (get::<u8>(m, 1) > 1) as u32);
-    crate::screens::ui_objects::ui_post_start_loading();
+    if !crate::won_glue::defer_join_loading() {
+        crate::screens::ui_objects::ui_post_start_loading();
+    }
 }
 
 /// The improvement queued for the unit's type if its owner can buy it; otherwise the local owner hears an error
