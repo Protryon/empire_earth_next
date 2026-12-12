@@ -18,25 +18,9 @@
 use ee_base::math::types::GeRectangle;
 use ee_render::ge::cppobj;
 use ee_render::ge::smallobj::{ee_ge_win_os, ee_ge_win_size, EeGeWin};
-use ee_ui::direct::{self, Cpp};
-use ee_ui::formobj::EeUiFormCall as F;
 
 use crate::screens::scratch::{ee_screens_scratch, EeScreensScratch};
 use crate::screens::uit_direct::with_rec;
-
-fn ui(p: usize) -> Cpp {
-    p as Cpp
-}
-
-/// The form's `GetMouseLocation()` (the Rust form's point), (0, 0) for none.
-fn form_mouse(form: Cpp) -> (f32, f32) {
-    let p = direct::form_call(form, F::MouseLocation, 0, 0) as *const f32;
-    if p.is_null() {
-        return (0.0, 0.0);
-    }
-    // SAFETY: the Rust form's GE2DPoint (two floats), live with the form
-    unsafe { (*p, *p.add(1)) }
-}
 
 // ---- the game window (`gGameWindow`, a GEWindow: its only member is its Rust object)
 
@@ -98,10 +82,10 @@ pub(crate) fn game_window_os(w: usize) -> usize {
 // ---- the main game form's (`R(rec)->mForm`)
 
 pub(crate) fn mf_mouse_x(rec: usize) -> f32 {
-    form_mouse(ui(crate::screens::uit_direct::call_form(rec))).0
+    super::uit_direct::sh_form_mouse(core::ptr::with_exposed_provenance_mut(super::uit_direct::call_form(rec))).0
 }
 pub(crate) fn mf_mouse_y(rec: usize) -> f32 {
-    form_mouse(ui(crate::screens::uit_direct::call_form(rec))).1
+    super::uit_direct::sh_form_mouse(core::ptr::with_exposed_provenance_mut(super::uit_direct::call_form(rec))).1
 }
 
 /// `gScreenIndex`.

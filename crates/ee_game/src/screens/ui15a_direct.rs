@@ -2059,8 +2059,10 @@ pub(crate) fn um_load_database(manager: usize) {
             match table {
                 database::Table::Hud => match database::hud_layout(&mut file, EE_SCREENS_UMC_FORM_MAIN_GAME) {
                     Ok(Some(layout)) => {
-                        let hud = super::ui_make::new_hud(manager, layout);
-                        ee_ui::lle_hosts::attach_hud(manager, hud);
+                        let hud = super::ui_make::new_hud(layout);
+                        if let Some(manager) = ee_ui::direct::manager(manager as *mut c_void) {
+                            manager.attach_hud(hud as *mut c_void);
+                        }
                         0
                     }
                     Ok(None) => 0,

@@ -106,10 +106,14 @@ pub(crate) fn live_manager() -> Option<ee_ui::managerobj::ManagerRef> {
     ee_ui::direct::manager(manager()?.cast())
 }
 
-/// Copy any remaining HUD and editor forms under the frame lock.
+/// The render loop holds the frame lock. Release the stack lock before calling
+/// into a form, since its copy handler may change the active screen.
 pub(crate) fn copy_forms() {
-    if let Some(m) = live_manager() {
-        m.copy_frame();
+    ee_base::plat_ui::frame::take_redraw();
+    #[cfg(not(test))]
+    for address in super::world_stack::visible_forms() {
+        let form = core::ptr::with_exposed_provenance_mut(address);
+        super::list_kinds::form_member(form, super::world_form::Slot::CopyData);
     }
 }
 

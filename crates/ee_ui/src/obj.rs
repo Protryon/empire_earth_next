@@ -80,8 +80,6 @@ pub enum EeUiOp {
     FormSurfaces = 218,
     /// Event `a`'s `ProcessEvent(this, NULL)` -> its result.
     FormEventProcess = 275,
-    /// The manager's `ProcessAllEventsForForm(this)`.
-    FormManagerProcessEvents = 277,
     /// `TMGetTime()`.
     FormNow = 303,
 
@@ -91,8 +89,10 @@ pub enum EeUiOp {
     /// *Pure*: form `a`'s `GetFormID()`.
     MgrFormId = 401,
     /// *Pure*: `gISKeyboard->GetShouldUpdate()`.
+    #[cfg(test)]
     MgrKeyboardShouldUpdate = 406,
     /// *Pure*: `gISMouse->GetShouldUpdate()`.
+    #[cfg(test)]
     MgrMouseShouldUpdate = 407,
     /// Form `a`'s call `b`: 0 `Open`, 1 `Close`, 2 `Activate`, 3 `Deactivate`, 4 `ClearAllClipRectangles`,
     /// 5 `SetAllControlsDirty`, 6 `CopyData`, 7 `DrawPolygons`, 8 `DrawTextA`, 9 `UpdateKeyboard`, 10 `UpdateMouse`,
@@ -101,9 +101,8 @@ pub enum EeUiOp {
     /// Form `a`'s call `b` with `f`: 0 `AddDirtyRectangle`, 1 `RedrawIntersectControls`, 2 `AddClipRectangle`,
     /// 3 `RelayoutForm`, 4 `UpdateMouseLocation(f[0], f[1])`.
     MgrFormRectCall = 428,
-    /// Event `a`'s `ProcessEvent(form b, entity c)`.
-    MgrEventProcess = 431,
     /// `UIHotKey::UpdatePressedPollAmount()`.
+    #[cfg(test)]
     MgrHotKeyPoll = 438,
     /// `UIHotKey::DeleteHotKeys()`.
     MgrHotKeysDelete = 439,

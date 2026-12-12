@@ -11,7 +11,6 @@ use core::ffi::c_void;
 
 use crate::direct::{self, Cpp};
 use crate::formobj::EeUiFormCall as F;
-use crate::managerobj::EeUiManagerCall as M;
 use crate::rect::UiRect;
 
 /// A host op of the chains: `o` the host's object, `a`..`d` its numbers, `f` its floats.
@@ -46,15 +45,8 @@ fn put_rect(f: &mut [f32], r: &UiRect) {
     put(f, &[r.bottom, r.left, r.right, r.top]);
 }
 
-/// The form's manager (`GetManager()`).
-fn mgr(form: Cpp) -> Cpp {
-    form_call(form, F::Manager, 0, 0) as Cpp
-}
 fn form_call(form: Cpp, call: F, a: isize, b: isize) -> isize {
     direct::form_call(form, call, a, b)
-}
-fn mgr_call(m: Cpp, call: M, a: isize, b: isize, c: isize) -> isize {
-    direct::manager_call(m, call, a, b, c)
 }
 /// `f[0..4] = form->GetRectangle()`.
 fn form_rect(form: Cpp, f: &mut [f32]) {
@@ -63,8 +55,6 @@ fn form_rect(form: Cpp, f: &mut [f32]) {
     }
 }
 ops! {
-    /// `theForm->GetManager()->ProcessAllEventsForForm(theForm)`.
-    form_manager_process_events => |o, a, b, f| mgr_call(mgr(o), M::ProcessAllEventsForForm, o as isize, 0, 0) * 0;
     // ---- the manager's (o the manager, a the form or control)
     /// `f = a->GetRectangle()` (a form).
     mgr_form_rect => |o, a, b, f| { form_rect(p(a), f); 0 };
@@ -80,13 +70,6 @@ pub(crate) fn form_floats(form: isize, call: F, f: &[f32]) {
         v[3] = 0.0;
     }
     direct::form_call_f(p(form), call, 0, 0, &mut v);
-}
-
-// ---- the typed shims' calls (lle_cpp.rs `shims!`'s `rust:` part)
-
-/// `m->AddForm(form)`.
-pub(crate) fn mgr_add_form(m: usize, form: usize) {
-    mgr_call(m as Cpp, M::AppendForm, form as isize, 0, 0);
 }
 
 // ---- the counted objects (LLE/UI round 12: UReferenceCounter's members are Rust's, ee_base util refcount.rs)

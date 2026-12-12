@@ -15,7 +15,6 @@
 use core::ffi::c_void;
 
 use ee_ui::direct::{self, Cpp as UiCpp};
-use ee_ui::formobj::EeUiFormCall;
 
 use crate::screens::game_cpp::{EeScreensShimOut, EeScreensShimText};
 use crate::screens::ui_ids::EEFormID;
@@ -83,14 +82,7 @@ pub(crate) fn form_set_music(form: u32, t: EeScreensShimText) {
 
 /// `form->GetRectangle().Contains(form->GetMouseLocation())` (edges included).
 pub(crate) fn sc_ch_mouse_inside(form: usize) -> bool {
-    let r = direct::form_call(ui(form), EeUiFormCall::Rectangle, 0, 0) as *const ee_base::plat_ui::rect::UiRect;
-    let m = direct::form_call(ui(form), EeUiFormCall::MouseLocation, 0, 0) as *const [f32; 2];
-    if r.is_null() || m.is_null() {
-        return false;
-    }
-    // SAFETY: the form's rectangle and mouse location (GERectangle's and GE2DPoint's layouts)
-    let (r, [x, y]) = unsafe { (*r, *m) };
-    x >= r.left && x <= r.right && y >= r.top && y <= r.bottom
+    super::world_form::get(ui(form)).is_some_and(|world| world.rectangle().contains(world.mouse_location()))
 }
 
 /// Play Scenario closes the pause overlay before replacing the world with the picker.

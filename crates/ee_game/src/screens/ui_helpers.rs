@@ -85,7 +85,21 @@ pub(crate) fn display_scenario_intro<C: Cpp + ?Sized>(c: &mut C) {
     c.post_pause_information(true);
 }
 
-/// The manager offers shortcuts only when a form is active and no control owns the keyboard.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum WorldInput {
+    Keyboard,
+    Mouse,
+}
+
+impl WorldInput {
+    /// A dialog covers the world pointer only. A captured drag asks for a pass
+    /// even on a frame where the device did not report any motion.
+    pub(crate) fn due(self, covered: bool, forced: bool, changed: bool) -> bool {
+        (self == Self::Keyboard || !covered) && (forced || changed)
+    }
+}
+
+/// A shortcut is offered only while a world form is active.
 /// A saved game load suppresses F9. A screenshot consumes just the keyboard pass.
 pub(crate) fn screenshot_shortcut(c: &mut impl Cpp) -> bool {
     if c.loading_saved_game() || !c.key_just_pressed(ee_base::lle_enums::ISKeyCode::kKeyF9 as u32) {
@@ -115,6 +129,20 @@ pub(crate) fn post_f9<C: Cpp + ?Sized>(c: &mut C) {
 mod tests {
     use super::*;
     use crate::screens::game_cpp::Fake;
+
+    #[test]
+    fn a_cover_blocks_even_a_forced_world_drag_but_leaves_keyboard_shortcuts_active() {
+        use WorldInput::{Keyboard, Mouse};
+        for input in [Keyboard, Mouse] {
+            assert!(!input.due(false, false, false));
+            assert!(input.due(false, false, true));
+            assert!(input.due(false, true, false));
+        }
+        assert!(Keyboard.due(true, false, true));
+        assert!(Keyboard.due(true, true, false));
+        assert!(!Mouse.due(true, true, true));
+        assert!(!Mouse.due(true, false, true));
+    }
 
     #[test]
     fn screenshot_shortcut_skips_loading_and_requires_a_fresh_press() {
