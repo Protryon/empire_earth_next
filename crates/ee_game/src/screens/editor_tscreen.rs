@@ -87,7 +87,10 @@ impl TriggerDraft {
         if description {
             self.description = text.into();
         } else {
-            self.name = text.split(|&b| b == b'\r' || b == b'\n').next().unwrap_or_default().into();
+            // The shared name box (0x7db) accepted 0x1c characters, including for generated names.
+            use ee_base::plat_ui::text::{Mbcs, Platform};
+            let line = text.split(|&b| b == b'\r' || b == b'\n').next().unwrap_or_default();
+            self.name = line[..Platform.ninc(line, 0, 0x1c)].into();
         }
     }
 }
@@ -485,6 +488,18 @@ mod tests {
         let t = TriggerTab::new(7, 8, &mut index, SharedEditorModel::default());
         t.finish(r);
         t
+    }
+
+    #[test]
+    fn draft_names_match_the_single_line_editor_character_limit() {
+        let mut draft = TriggerDraft::default();
+        draft.set(false, b"<Class-Attribute <NONE> PierceArmor+>");
+        assert_eq!(&*draft.name, b"<Class-Attribute <NONE> Pier");
+        let name = format!("{}日本", "A".repeat(27));
+        draft.set(false, name.as_bytes());
+        assert_eq!(&*draft.name, name.strip_suffix('本').unwrap().as_bytes());
+        draft.set(true, name.as_bytes());
+        assert_eq!(&*draft.description, name.as_bytes());
     }
 
     #[test]
