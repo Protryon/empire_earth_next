@@ -1,11 +1,5 @@
-//! `UIBitmap` whole in Rust (R6 ui round 21): the control that shows a `GEBitmap` at the control's top left. Its
-//! members are [`EeUiBitmapFields`], the C++ class's private base (`GetBitmap` reads the record in place), and every
-//! method runs here: the constructor's reference, the destructor's releases, `CopyData`, `DrawPolygons`, `DrawTextA`
-//! and `SetBitmap`. (`UIMovie`, the control that showed a `GEMovie`, left with the movies on 2026-11-17.)
-//!
-//! Every call out is an [`EeUiOp`] on the record's host (`UIBitmap.cpp`'s `UIMediaHost`, whose object is the record):
-//! `UIControl`'s base members and the bitmap ops every whole object shares (`UIObjHost::Base`/`Media`). The GE objects
-//! stay C++, held by address.
+//! Live bitmap controls retain the active bitmap for queries and updates.
+//! The display copy and its location belong only to the original drawing replay.
 
 use core::ffi::c_void;
 
@@ -19,10 +13,12 @@ pub struct EeUiBitmapFields {
     /// The host of the calls out (its object is the record).
     pub mBitmapHost: EeUiHostFn,
     /// The control's top left as of the last `CopyData` (x, y).
+    #[cfg(test)]
     pub mLocation: [f32; 2],
     /// The bitmap (`GEBitmap*`, referenced; NULL for none).
     pub mBitmap: *mut c_void,
     /// The bitmap as of the last `CopyData` (referenced), drawn.
+    #[cfg(test)]
     pub mCopiedBitmap: *mut c_void,
 }
 
@@ -32,9 +28,10 @@ pub struct EeUiBitmapFields {
 pub enum EeUiBitmapCall {
     /// The constructor's part after `UIControl`'s: the bitmap `a` (referenced when not NULL), no copy.
     Init = 1,
-    /// The destructor: the bitmap and its copy released.
+    /// The destructor: release the active bitmap.
     Release = 2,
     /// `CopyData()` -> the base's result.
+    #[cfg(test)]
     CopyData = 3,
     /// `DrawPolygons()` -> the last draw's result.
     #[cfg(test)]
@@ -46,10 +43,10 @@ pub enum EeUiBitmapCall {
     SetBitmap = 6,
 }
 
-fn bitmap(p: *mut EeUiBitmapFields) -> (Host, *mut c_void, *mut c_void) {
+fn read<R>(p: *mut EeUiBitmapFields, get: impl FnOnce(&EeUiBitmapFields) -> R) -> R {
     // SAFETY: a live record (the callers' contract); the copy ends before any call out
     let r = unsafe { &*p };
-    (Host::new(p.cast(), r.mBitmapHost), r.mBitmap, r.mCopiedBitmap)
+    get(r)
 }
 
 /// One of UIBitmap's methods on its record.
@@ -62,34 +59,41 @@ pub unsafe fn bitmap_call(p: *mut EeUiBitmapFields, host: EeUiHostFn, call: EeUi
         // SAFETY: the contract (the record's storage)
         unsafe {
             (*p).mBitmapHost = host;
-            (*p).mLocation = [0.0, 0.0];
             (*p).mBitmap = a as *mut c_void;
-            (*p).mCopiedBitmap = core::ptr::null_mut();
+            #[cfg(test)]
+            {
+                (*p).mLocation = [0.0, 0.0];
+                (*p).mCopiedBitmap = core::ptr::null_mut();
+            }
         }
         if a != 0 {
             Host::new(p.cast(), host).op(Op::BitmapReference, a, 0, 0, 0);
         }
         return 0;
     }
-    let (h, bmp, copied) = bitmap(p);
+    let (h, bmp) = read(p, |r| (Host::new(p.cast(), r.mBitmapHost), r.mBitmap));
+    #[cfg(test)]
+    let copied = read(p, |r| r.mCopiedBitmap);
     match call {
         C::Init => 0,
         C::Release => {
             if !bmp.is_null() {
                 h.op(Op::BitmapRelease, bmp as isize, 0, 0, 0);
             }
+            #[cfg(test)]
             if !copied.is_null() {
                 h.op(Op::BitmapRelease, copied as isize, 0, 0, 0);
             }
             0
         }
+        #[cfg(test)]
         C::CopyData => {
             let r = h.op(Op::BaseCopyData, 0, 0, 0, 0);
-            let copied = bitmap(p).2;
+            let copied = read(p, |r| r.mCopiedBitmap);
             if !copied.is_null() {
                 h.op(Op::BitmapRelease, copied as isize, 0, 0, 0);
             }
-            let bmp = bitmap(p).1;
+            let bmp = read(p, |r| r.mBitmap);
             let next = if !bmp.is_null() {
                 let rect = h.rect();
                 // SAFETY: the contract; no call out holds the record
@@ -108,7 +112,7 @@ pub unsafe fn bitmap_call(p: *mut EeUiBitmapFields, host: EeUiHostFn, call: EeUi
         #[cfg(test)]
         C::DrawPolygons => {
             let mut r = h.op(Op::BaseDrawPolygons, 0, 0, 0, 0);
-            let copied = bitmap(p).2;
+            let copied = read(p, |r| r.mCopiedBitmap);
             if !copied.is_null() {
                 // SAFETY: the contract
                 let loc = unsafe { (*p).mLocation };

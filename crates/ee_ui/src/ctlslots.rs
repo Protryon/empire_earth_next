@@ -17,7 +17,9 @@ use crate::direct::{self, Cpp, Kind};
 use crate::editobj::{ee_ui_edit_call, EeUiEdit, EeUiEditCall as E};
 use crate::labelobj::{ee_ui_label_call, EeUiLabel, EeUiLabelCall as L};
 use crate::listobj::{ee_ui_list_call, ee_ui_list_virtual, EeUiListCall as Li, EeUiListSlot as Lv};
-use crate::mediaobj::{bitmap_call, EeUiBitmapCall as Bm, EeUiBitmapFields};
+use crate::mediaobj::EeUiBitmapFields;
+#[cfg(not(test))]
+use crate::mediaobj::{bitmap_call, EeUiBitmapCall as Bm};
 use crate::scrollbarobj::{ee_ui_scroll_bar_call, EeUiScrollBar, EeUiScrollBarCall as Sb};
 use crate::sliderobj::{ee_ui_slider_call, EeUiSlider, EeUiSliderCall as Sl};
 use crate::statusobj::{ee_ui_status_bar_call, EeUiStatusBar, EeUiStatusBarCall as St};
@@ -289,8 +291,7 @@ unsafe fn toolkit(k: K, r: *mut EeUiControlFields, slot: S, a: isize, b: isize, 
                 if o.is_null() {
                     return None;
                 }
-                let call = match slot {
-                    S::CopyData => Bm::CopyData,
+                match slot {
                     S::UpdateKeyboard
                     | S::MouseLButtonDown
                     | S::MouseLButtonUp
@@ -298,10 +299,9 @@ unsafe fn toolkit(k: K, r: *mut EeUiControlFields, slot: S, a: isize, b: isize, 
                     | S::MouseRButtonDown
                     | S::MouseRButtonUp
                     | S::TabbedTo
-                    | S::TabbedFrom => return zero(),
-                    _ => return None,
-                };
-                Some(bitmap_call(o, (*o).mBitmapHost, call, 0))
+                    | S::TabbedFrom => zero(),
+                    _ => None,
+                }
             }
             K::ListBox => {
                 let o = direct::list(cpp)?;
