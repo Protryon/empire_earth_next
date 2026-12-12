@@ -1577,7 +1577,7 @@ def iced_tour(g, a, summary):
     press(g, cov, CAMPAIGN_SCENARIO, 'start', (SCENARIO_INTRO,), 'scenario intro')
     time.sleep(1.0)
     ms('scenario-intro', SCENARIO_INTRO)
-    # The following three views include help for the selected tab.
+    # Exercise hover on each tab, then move away for the unobstructed page captures.
     previous_pointer = g.pointer_at
     prev_si = 'scenario-intro'
     blank_glyphs = os.environ.get('EE_TEST_BLANK_GLYPHS') == '1'
@@ -1588,10 +1588,10 @@ def iced_tour(g, a, summary):
     ):
         press(g, cov, SCENARIO_INTRO, key, (SCENARIO_INTRO,), name)
         capture_pointer(g, SCENARIO_INTRO, key)
+        editor_pointer_back(g, SCENARIO_INTRO, name, previous_pointer)
         time.sleep(0.5)
         ms(name, SCENARIO_INTRO, differ=None if blank_glyphs else prev_si)
         prev_si = name
-    editor_pointer_back(g, SCENARIO_INTRO, 'scenario intro', previous_pointer)
     st = press(g, cov, SCENARIO_INTRO, 'back', (CAMPAIGN_SCENARIO, PLAY_CAMPAIGN), 'scenario intro closed')
     if st['form'] == CAMPAIGN_SCENARIO:
         press(g, cov, CAMPAIGN_SCENARIO, 'back', (PLAY_CAMPAIGN,), 'campaign scenario closed')
