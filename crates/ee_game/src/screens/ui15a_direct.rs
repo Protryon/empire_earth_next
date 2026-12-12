@@ -24,7 +24,6 @@ use ee_base::ustring::{
 };
 use ee_net::net::ffi_protocol::{ee_net_pr_get, ee_net_pr_reset, ee_net_pr_send_single};
 use ee_net::net::ffi_server::{ee_net_sv_protocol, ee_net_sv_server, ee_net_sv_xfer_file_to_client};
-use ee_render::ge::cppobj;
 use ee_render::ge::rastobj::{ee_ge_rast_screen, EeGeRasterizer};
 use ee_render::ge::texobj::EeGeTextureManager;
 use ee_render::geval::viewport::GeViewport;
