@@ -592,6 +592,9 @@ impl editor_subscreens::EditorSubscreensHost for LiveScenarioEditorHost {
         ]
     }
 
+    fn trigger_entries(&mut self) -> crate::screens::editor_tscreen::TriggerEntries {
+        crate::screens::editor_form_ffi::editor_snapshot().trigger_entries
+    }
     fn area_state(&mut self) -> crate::screens::editor_area::TriggerArea {
         crate::screens::editor_form_ffi::editor_snapshot().trigger_area
     }
@@ -605,6 +608,9 @@ pub(crate) fn read_editor_subscreens_snapshot(form: Cpp) -> editor_subscreens::S
 #[cfg(not(test))]
 pub(crate) fn dispatch_editor_subscreens_action(form: Cpp, action: editor_subscreens::Action) {
     match action {
+        editor_subscreens::Action::ChooseEntry(row) => {
+            crate::screens::editor_tabsx::choose_trigger_entry(form as usize, row);
+        }
         editor_subscreens::Action::SetAreaMode(mode) => {
             crate::screens::editor_tabsx::select_area_mode(form as usize, mode);
         }
@@ -754,6 +760,9 @@ impl editor_triggers::EditorTriggersHost for LiveEditorTriggersHost {
         read_slider_value(self.0, control)
     }
 
+    fn trigger_entries(&mut self) -> crate::screens::editor_tscreen::TriggerEntries {
+        self.1.trigger_entries.clone()
+    }
     fn area_state(&mut self) -> crate::screens::editor_area::TriggerArea {
         self.1.trigger_area
     }
@@ -921,6 +930,9 @@ pub(crate) fn dispatch_editor_triggers_action(form: Cpp, action: editor_triggers
     match action {
         editor_triggers::Action::ShowTab(page) => {
             crate::screens::editor_tabsx::show_trigger_tab(form as usize, page.tab_control_id());
+        }
+        editor_triggers::Action::ChooseEntry(row) => {
+            crate::screens::editor_tabsx::choose_trigger_entry(form as usize, row);
         }
         editor_triggers::Action::SetAreaMode(mode) => {
             crate::screens::editor_tabsx::select_area_mode(form as usize, mode);

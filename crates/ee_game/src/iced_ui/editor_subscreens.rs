@@ -115,7 +115,6 @@ pub const CTL_TECH_DISABLED_LIST: u32 = 0x155;
 pub const CTL_TECH_SELECT_BASE: u32 = 0x156;
 pub const CTL_TECH_DISPLAY_EPOCH: u32 = 0x15e;
 pub const CTL_UNIT_LIST: u32 = 0x3f1;
-pub const CTL_AREA_ENTRY_LIST: u32 = 0x7da;
 pub const CTL_AREA_NAME_EDIT: u32 = 0x7db;
 pub const CTL_AREA_NAME_LABEL: u32 = 0x7dc;
 pub const CTL_INSTR_MAP_LABEL: u32 = 0x44c;
@@ -342,6 +341,9 @@ pub trait EditorSubscreensHost {
     }
     fn player_color_rgb(&mut self, _player_idx: usize) -> [u8; 3] {
         [0, 0, 0]
+    }
+    fn trigger_entries(&mut self) -> crate::screens::editor_tscreen::TriggerEntries {
+        crate::screens::editor_tscreen::TriggerEntries::default()
     }
     fn area_state(&mut self) -> TriggerArea {
         TriggerArea::default()
@@ -882,14 +884,10 @@ impl Snapshot {
         let area_list_labels = [tr(host, IDS_AREA_NEW), tr(host, IDS_AREA_DUPLICATE), tr(host, IDS_AREA_DELETE)];
         let area_sort_labels = [tr(host, IDS_UP), tr(host, IDS_DOWN), tr(host, IDS_SORT)];
         let area_center_label = tr(host, IDS_CENTER_CAMERA_ON_AREA);
-        let areas_tree: Vec<TreeNode> = host
-            .list_lines(CTL_AREA_ENTRY_LIST)
-            .into_iter()
-            .enumerate()
-            .map(|(i, name)| TreeNode::leaf(i as u32 + 1, name))
-            .collect();
-        let selected_area =
-            host.list_selection(CTL_AREA_ENTRY_LIST).filter(|&i| i < areas_tree.len()).map(|i| i as u32 + 1);
+        let entries = host.trigger_entries();
+        let areas_tree: Vec<TreeNode> =
+            entries.names.iter().enumerate().map(|(i, name)| TreeNode::leaf(i as u32 + 1, name.clone())).collect();
+        let selected_area = entries.selected.filter(|&i| (i as usize) < areas_tree.len()).map(|i| i + 1);
         let (area_rect, area_point) = (area.rectangle, area.point);
         let mut area_props = vec![PropertyRow {
             id: 1,
@@ -1157,6 +1155,7 @@ impl Assets {
 /// Actions dispatched from [`EditorSubscreensScreen::update`] to the UI thread (pure safe Rust, never `with_world_mut`).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Action {
+    ChooseEntry(u32),
     SetAreaMode(AreaMode),
     /// Dispatch a scenario editor screen event through `screens::scenario_editor_ffi::dispatch`.
     ScenarioEvent(u32),
@@ -1570,7 +1569,7 @@ impl EditorSubscreensScreen {
             }
             Message::AreaTreeSelect(id) => {
                 self.snapshot.selected_area = Some(id);
-                Vec::new()
+                vec![Action::ChooseEntry(id.saturating_sub(1))]
             }
             Message::AreaTreeToggle(id) => {
                 toggle_tree_node(&mut self.snapshot.areas_tree, id);

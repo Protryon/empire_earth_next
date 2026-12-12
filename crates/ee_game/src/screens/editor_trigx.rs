@@ -25,7 +25,7 @@ use crate::screens::editor_effects::*;
 use crate::screens::editor_instructions::*;
 use crate::screens::editor_object::*;
 use crate::screens::editor_trigger::*;
-use crate::screens::editor_tscreen::{EE_SCREENS_SETS_OP_DRAW, EE_SCREENS_SETS_OP_NAMES, EE_SCREENS_SETS_OP_VIEW};
+use crate::screens::editor_tscreen::{EE_SCREENS_SETS_OP_DRAW, EE_SCREENS_SETS_OP_VIEW};
 use crate::screens::shells::{EE_SCREENS_SKOP_SELECTED_PLAYER, EE_SCREENS_SKOP_SET_FLAGS, EE_SCREENS_SKOP_SET_MODE};
 use crate::screens::shells::{EE_SCREENS_SKOP_SET_PLAYER_COUNT, EE_SCREENS_SKOP_SET_SELECTED_PLAYER};
 
@@ -229,15 +229,7 @@ pub const EE_SCREENS_SETRX_SET_CONDITION: u32 = 340;
 pub const EE_SCREENS_SETRX_SET_EFFECT: u32 = 341;
 
 // ------------------------------------------ the statements (400..): Rust, editor_hosts.rs setsx, editor_shells.rs
-/// The kept names cleared; the sub-screen object p1's names into them (`EE_SCREENS_SETSX_SUB_NAMES + n`: the
-/// trigger, condition, effect, object, area screens' `GetNames`, Rust's); the list p0's `AppendStringArray` of them.
-pub const EE_SCREENS_SETSX_NAMES_CLEAR: u32 = 424;
-pub const EE_SCREENS_SETSX_LIST_APPEND_NAMES: u32 = 425;
-pub const EE_SCREENS_SETSX_SUB_NAMES: u32 = 444;
-/// Control p0's editor (found); the editor p0's control i0 (found); control p0's `SetDisplayMode(i0)`; the editor
-/// p0's `SetGameView(f, false)`; `EESetGameViewRectangle(f)`; the hide-UI event's views (`ee_screens_see_hide_ui_views`
-/// of control p0's checked event: unchecked f, checked the four floats at p1); the check box p0's
-/// `SetChecked(true)`; the editor p0's entity group i0's `Enable()`.
+/// Editor form and view operations.
 pub const EE_SCREENS_SETSX_EDITOR: u32 = 426;
 pub const EE_SCREENS_SETSX_CONTROL_BY_ID: u32 = 427;
 pub const EE_SCREENS_SETSX_SET_DISPLAY: u32 = 428;
@@ -1406,14 +1398,6 @@ pub fn trigger_jump(x: &mut Trgx, kind: u32, selection: u32) {
 /// The trigger tab's host op composed (`ee_screenscpp_sets`), or `None` for the C++ host's.
 pub fn sets(x: &mut Trgx, op: u32, p: [usize; 3], i: &mut [i32; 4], _f: &mut [f32; 4]) -> Option<i32> {
     Some(match op {
-        EE_SCREENS_SETS_OP_NAMES => {
-            // (the trigger, condition, effect, object screens; any other the area screen's)
-            let n = if (0..4).contains(&i[0]) { i[0] as u32 } else { 4 };
-            st(x, EE_SCREENS_SETSX_NAMES_CLEAR, [0; 3], [0; 4]);
-            st(x, EE_SCREENS_SETSX_SUB_NAMES + n, [0, p[1], 0], [0; 4]);
-            st(x, EE_SCREENS_SETSX_LIST_APPEND_NAMES, [p[0], 0, 0], [0; 4]);
-            0
-        }
         EE_SCREENS_SETS_OP_VIEW => {
             let editor = find(x, EE_SCREENS_SETSX_EDITOR, p[0], 0, [0; 4]);
             sets_view(x, editor, i[0] != 0);

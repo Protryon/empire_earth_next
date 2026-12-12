@@ -344,10 +344,6 @@ mod screens_sys {
             p as *mut c_void
         ))
     }
-    pub fn ee_screens_sets_control(tab: usize, what: u32, a: u32) -> usize {
-        let _ = (tab, what, a);
-        fwd_unsafe!(crate::screens::editor_tscreen_ffi::ee_screens_sets_control(tab as *const _, what, a) as usize)
-    }
     pub fn ee_screens_sets_sub(tab: usize, k: u32, selection: Option<&mut i32>, has: Option<&mut bool>) -> usize {
         let _ = (tab, k, &selection, &has);
         fwd_unsafe!({

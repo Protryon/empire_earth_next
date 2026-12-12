@@ -633,6 +633,15 @@ fn tab_of(x: &mut Sefmx, form: usize, tab: u32) -> usize {
     calls::segr_tab(calls::sefm_get(rust, EE_SCREENS_SEFM_GROUP + tab))
 }
 
+/// Choose a row from the shared trigger list without dispatching through a toolkit list box.
+#[cfg(not(test))]
+pub(crate) fn choose_trigger_entry(form: usize, row: u32) {
+    let tab = tab_of(&mut crate::screens::editor_sefmx::cpp, form, TABSX_TAB_TRIGGERS);
+    if tab != 0 {
+        calls::sets_call(tab, crate::screens::editor_tscreen_ffi::EE_SCREENS_SETS_CHOOSE_ENTRY, row);
+    }
+}
+
 /// Select the page by id without a radio button or synthetic event.
 #[cfg(not(test))]
 pub(crate) fn show_trigger_tab(form: usize, id: u32) {

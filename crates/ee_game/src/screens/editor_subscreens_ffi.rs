@@ -93,18 +93,6 @@ pub unsafe fn ee_screens_secd_call(screen: *const EeScreensSeConditionScreen, wh
     s.call(&mut Sepl, &mut Sect, what, selection);
 }
 
-/// `GetNames`: the scenario's user conditions' names into the `std::vector<UWideString>` `names`.
-///
-/// # Safety
-/// `screen` comes from `ee_screens_secd_new` (or is NULL); `names` is a vector.
-pub unsafe fn ee_screens_secd_names(screen: *const EeScreensSeConditionScreen, names: *mut c_void) {
-    if screen.is_null() {
-        return;
-    }
-    let s = unsafe { &(*screen).0 };
-    s.names(&mut Sect, names as usize);
-}
-
 /// The screen's controls (0: `EESETSConditionControls`), type combo box (1) or title (2).
 ///
 /// # Safety
@@ -155,18 +143,6 @@ pub unsafe fn ee_screens_sefx_call(screen: *const EeScreensSeEffectScreen, what:
     // shared: a host call can come back into the screen (the type and action combo boxes' events)
     let s = unsafe { &(*screen).0 };
     s.call(&mut Sepl, &mut Seet, me(s), what, selection);
-}
-
-/// `GetNames`: the scenario's user effects' names into the `std::vector<UWideString>` `names`.
-///
-/// # Safety
-/// `screen` comes from `ee_screens_sefx_new` (or is NULL); `names` is a vector.
-pub unsafe fn ee_screens_sefx_names(screen: *const EeScreensSeEffectScreen, names: *mut c_void) {
-    if screen.is_null() {
-        return;
-    }
-    let s = unsafe { &(*screen).0 };
-    s.names(&mut Seet, names as usize);
 }
 
 /// The screen's controls (0: `EESETSEffectControls`), type combo box (1) or title (2).

@@ -53,6 +53,7 @@ pub(crate) struct EditorModel {
     pub saved_view: [f32; 4],
     /// Selected trigger sub-screen (trigger, condition, effect, object or area) after the tab has been built.
     pub trigger_screen: Option<usize>,
+    pub trigger_entries: crate::screens::editor_tscreen::TriggerEntries,
     pub trigger_toolbar: crate::screens::editor_tscreen::TriggerToolbar,
     pub trigger_area: crate::screens::editor_area::TriggerArea,
     pub panel: [f32; 4],

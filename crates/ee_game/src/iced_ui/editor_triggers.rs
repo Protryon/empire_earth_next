@@ -43,9 +43,9 @@ use crate::screens::scenario_editor::{
     EE_SCREENS_SE_CHANGE_EFFECT_ACTION, EE_SCREENS_SE_CHANGE_EFFECT_TYPE, EE_SCREENS_SE_CLEAR_ADD_LINE,
     EE_SCREENS_SE_CONDITION_PLAYER_RESOURCE, EE_SCREENS_SE_DEC_PRIORITY, EE_SCREENS_SE_DELETE_ENTRY,
     EE_SCREENS_SE_DUPLICATE_ENTRY, EE_SCREENS_SE_INC_PRIORITY, EE_SCREENS_SE_NEW_ENTRY, EE_SCREENS_SE_OBJECT_CHECK,
-    EE_SCREENS_SE_OBJECT_DETAIL, EE_SCREENS_SE_OBJECT_UNIT_SELECT, EE_SCREENS_SE_PLACE, EE_SCREENS_SE_SELECT_ENTRY,
-    EE_SCREENS_SE_SELECT_NAME, EE_SCREENS_SE_SHOW_DEBUG_IDS, EE_SCREENS_SE_TRIGGER_CHANGE_INDEX,
-    EE_SCREENS_SE_TRIGGER_CONDITION_TIMER, EE_SCREENS_SE_TRIGGER_OPERATOR, EE_SCREENS_SE_TRIGGER_REMOVE,
+    EE_SCREENS_SE_OBJECT_DETAIL, EE_SCREENS_SE_OBJECT_UNIT_SELECT, EE_SCREENS_SE_PLACE, EE_SCREENS_SE_SELECT_NAME,
+    EE_SCREENS_SE_SHOW_DEBUG_IDS, EE_SCREENS_SE_TRIGGER_CHANGE_INDEX, EE_SCREENS_SE_TRIGGER_CONDITION_TIMER,
+    EE_SCREENS_SE_TRIGGER_OPERATOR, EE_SCREENS_SE_TRIGGER_REMOVE,
 };
 
 // Toolkit control IDs on `EESETriggerScreen` and its five sub-screens (`editor_tscreen.rs`, `editor_trigger.rs`,
@@ -57,7 +57,6 @@ pub const CTL_TAB_CONDITION: u32 = EE_SCREENS_SE_TRIGGER_TAB_CONDITION as u32;
 pub const CTL_TAB_EFFECT: u32 = EE_SCREENS_SE_TRIGGER_TAB_EFFECT as u32;
 pub const CTL_TAB_OBJECT: u32 = EE_SCREENS_SE_TRIGGER_TAB_OBJECT as u32;
 pub const CTL_TAB_AREA: u32 = EE_SCREENS_SE_TRIGGER_TAB_AREA as u32;
-pub const CTL_ENTRY_LIST: u32 = 0x7da;
 pub const CTL_NAME_EDIT: u32 = 0x7db;
 pub const CTL_TEXT_EDIT: u32 = 0x963;
 pub const CTL_LOAD_TEXT: u32 = 9;
@@ -553,6 +552,9 @@ pub trait EditorTriggersHost {
     fn toolbar(&mut self) -> crate::screens::editor_tscreen::TriggerToolbar {
         crate::screens::editor_tscreen::TriggerToolbar::default()
     }
+    fn trigger_entries(&mut self) -> crate::screens::editor_tscreen::TriggerEntries {
+        crate::screens::editor_tscreen::TriggerEntries::default()
+    }
     fn area_state(&mut self) -> TriggerArea {
         TriggerArea::default()
     }
@@ -731,12 +733,11 @@ impl Snapshot {
         let toolbar = host.toolbar();
         let show_debug_ids = toolbar.show_debug_ids;
 
-        let raw_entries = host.list_lines(CTL_ENTRY_LIST);
-        let has_live_entries = !raw_entries.is_empty();
+        let entries = host.trigger_entries();
+        let has_live_entries = !entries.names.is_empty();
         let entry_tree: Vec<TreeNode> =
-            raw_entries.into_iter().enumerate().map(|(i, label)| TreeNode::leaf(i as u32 + 1, label)).collect();
-        let selected_entry =
-            host.list_selection(CTL_ENTRY_LIST).filter(|&i| i < entry_tree.len()).map(|i| i as u32 + 1);
+            entries.names.iter().enumerate().map(|(i, label)| TreeNode::leaf(i as u32 + 1, label.clone())).collect();
+        let selected_entry = entries.selected.filter(|&i| (i as usize) < entry_tree.len()).map(|i| i + 1);
         let has_sel = has_live_entries && selected_entry.is_some();
         let alpha_sort_visible = toolbar.alpha_sort_visible;
         let duplicate_visible = has_sel;
@@ -1303,6 +1304,7 @@ impl Assets {
 /// safe toolkit control ops, never `with_world_mut`).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Action {
+    ChooseEntry(u32),
     ShowTab(TriggerSubScreen),
     SetAreaMode(AreaMode),
     /// Dispatch a scenario editor screen event with a null entity (`scenario_editor_ffi::dispatch`).
@@ -1586,7 +1588,7 @@ impl EditorTriggersScreen {
             Message::TreeSelect(id) => {
                 self.snapshot.selected_entry = Some(id);
                 let line = id.saturating_sub(1);
-                vec![Action::SelectListLine { control: CTL_ENTRY_LIST, line, event: Some(EE_SCREENS_SE_SELECT_ENTRY) }]
+                vec![Action::ChooseEntry(line)]
             }
             Message::TreeToggle(id) => {
                 toggle_tree_node(&mut self.snapshot.entry_tree, id);
