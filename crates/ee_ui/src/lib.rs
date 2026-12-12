@@ -14,15 +14,9 @@ pub mod direct;
 #[cfg(test)]
 pub(crate) mod draw;
 #[cfg(test)]
-mod event;
-#[cfg(test)]
-mod eventobj;
-#[cfg(test)]
 pub(crate) mod form;
 pub(crate) mod form_state;
 pub mod formobj;
-#[cfg(test)]
-pub(crate) mod replay_file;
 pub(crate) use ee_base::input::hotkey;
 pub(crate) use ee_base::input::hotkeyobj;
 pub mod ids;

@@ -502,32 +502,6 @@ pub enum EeUiOp {
     /// Sound instance `a`'s `Reference()` (`b` 0) or `Dereference()` (1).
     #[cfg(test)]
     MgrInstanceRef = 447,
-
-    /// The file's `Open(kFileAccessRead)`.
-    BgtFileOpen = 597,
-    /// The file's count read -> its result, the count's bits in f[0].
-    BgtFileCount = 598,
-    /// The file's read of `c` bytes into `b` -> its result.
-    BgtFileRead = 599,
-    /// The file's `Close()`.
-    BgtFileClose = 600,
-
-    // 610..614: the movie control's calls on its movie (R6 ui round 21; gone with the movies)
-
-    // ---- the events (R6 ui round 21, eventobj.rs): on the event's record, or on the events file (with the
-    // background table's file ops, 597..600)
-    /// The event's virtual `InitializeEvent()` -> its result.
-    #[cfg(test)]
-    EvInitialize = 630,
-    /// The event's virtual `UninitializeEvent()` -> its result.
-    #[cfg(test)]
-    EvUninitialize = 631,
-    /// The owner `b` of kind `a` (0 `UIControlsTable::GetUIControlsTable(b)`, 1 manager `c`'s `GetFormByID(b)`).
-    #[cfg(test)]
-    EvOwner = 632,
-    /// Owner `b` (of kind `a`)'s `AddEvent` of the event id `c` and type `d`.
-    #[cfg(test)]
-    EvAdd = 633,
 }
 
 impl EeUiOp {
