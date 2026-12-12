@@ -44,7 +44,9 @@ pub(crate) mod replay_file;
 pub(crate) use ee_base::input::hotkey;
 pub(crate) use ee_base::input::hotkeyobj;
 pub mod ids;
-use ee_base::plat_ui::{layout, rect, text};
+#[cfg(test)]
+use ee_base::plat_ui::text;
+use ee_base::plat_ui::{layout, rect};
 pub mod lle_control;
 pub mod lle_cpp;
 pub mod lle_form;
