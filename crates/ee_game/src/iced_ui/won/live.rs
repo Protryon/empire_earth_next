@@ -125,7 +125,15 @@ impl won_internet::WonInternetHost for LiveWonInternetHost {
     }
 
     fn username(&mut self) -> String {
-        ee_won_lobby::gameprv::lan_player_name()
+        if ee_won_lobby::lanview::on_internet_screen() {
+            ee_won_lobby::lanview::internet_user_name()
+        } else {
+            ee_won_lobby::gameprv::lan_player_name()
+        }
+    }
+
+    fn prefers_quick_play(&mut self) -> bool {
+        ee_won_lobby::lanview::internet_prefers_quick_play()
     }
 
     fn is_logged_in(&mut self) -> bool {
@@ -358,6 +366,7 @@ pub(in super::super) fn dispatch_won_internet_action(action: won_internet::Actio
             ee_won_lobby::lanview::internet_retry_init();
         }
         won_internet::Action::RefreshGames => ee_won_lobby::lanview::internet_refresh_games(),
+        won_internet::Action::QuickPlay(skill) => ee_won_lobby::lanview::internet_quick_play(skill),
         won_internet::Action::HostGame => ee_won_lobby::gameprv::lan_host_game(),
         won_internet::Action::Logout => ee_won_lobby::lanview::internet_logout(),
         won_internet::Action::SelectRootTab(tab) => {
