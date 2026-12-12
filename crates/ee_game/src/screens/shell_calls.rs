@@ -21,23 +21,14 @@ use crate::screens::shells_paint::{
     EE_SCREENS_SH_MAP_TILE, EE_SCREENS_SH_MOUSE_AT, EE_SCREENS_SH_MOUSE_BUTTONS, EE_SCREENS_SH_PAINT_AREA,
     EE_SCREENS_SH_PICK, EE_SCREENS_SH_SCREEN_LINE, EE_SCREENS_SH_SPACE, EE_SCREENS_SH_VIEW_RECT,
 };
-use crate::screens::shells_tech::{
-    EE_SCREENS_SH_FORM_CHECKED, EE_SCREENS_SH_LIST_CURRENT, EE_SCREENS_SH_TECH_DEPENDS, EE_SCREENS_SH_TECH_MARK_PLAYER,
-    EE_SCREENS_SH_TECH_NAME_ID, EE_SCREENS_SH_TECH_OBSOLETE, EE_SCREENS_SH_TECH_OBSOLETED,
-};
 use crate::screens::shells_unit::{
-    EE_SCREENS_SH_LIST_INSERT_BYTES, EE_SCREENS_SH_LIST_LINE, EE_SCREENS_SH_UNIT_CLASS, EE_SCREENS_SH_UNIT_NAME_AND_ID,
+    EE_SCREENS_SH_LIST_CURRENT, EE_SCREENS_SH_LIST_INSERT_BYTES, EE_SCREENS_SH_LIST_LINE, EE_SCREENS_SH_UNIT_CLASS,
+    EE_SCREENS_SH_UNIT_NAME_AND_ID,
 };
 
 /// The button sounds (`kSoundButton1`, `kSoundButton2`).
 fn button_sound(second: bool) -> u32 {
     (if second { EE_SCREENS_MF_SOUND_BUTTON2 } else { EE_SCREENS_MF_SOUND_BUTTON1 }) as u32
-}
-
-/// The tech tree of the editor's player (`EEShellTree`: the combo box's selection + 1 indexes the players).
-fn editor_tree<C: Cpp + ?Sized>(c: &mut C) -> usize {
-    let s = c.sh_editor_player();
-    c.sh_player_tree(s)
 }
 
 /// `EEShellRotate`: the ghosts or the editor's selected units that can turn, turned to `angle`.
@@ -194,44 +185,6 @@ pub(crate) fn call<C: Cpp + ?Sized>(c: &mut C, ctl: usize, op: u32, a: i64, b: i
             } else {
                 -1
             }
-        }
-        EE_SCREENS_SH_FORM_CHECKED => {
-            use crate::screens::editor_players::TechFilter;
-            if a == crate::screens::shells_tech::DISPLAY_EPOCH {
-                c.sh_display_epochs(ctl) as i64
-            } else {
-                TechFilter::from_id(a as u32).is_some_and(|filter| c.sh_tech_filter(ctl) == filter as i32) as i64
-            }
-        }
-        EE_SCREENS_SH_TECH_NAME_ID => {
-            if b != 0 {
-                c.sh_tech_name_id(a)
-            } else {
-                c.sh_tech_class_name_id(a)
-            }
-        }
-        EE_SCREENS_SH_TECH_DEPENDS => {
-            // technology a's low word on a's high word (b: the high word is an index, its data's id)
-            let tree = editor_tree(c);
-            let mut on = (a >> 32) as i32 as i64;
-            if b != 0 {
-                on = c.sh_tree_data_id(tree, on);
-            }
-            c.sh_tree_depends(tree, a as u32 as i32 as i64, on)
-        }
-        EE_SCREENS_SH_TECH_OBSOLETE => {
-            let tree = editor_tree(c);
-            c.sh_tree_set_obsoleted(tree, a, b != 0);
-            c.sh_tree_epoch_reached(tree, a) as i64
-        }
-        EE_SCREENS_SH_TECH_OBSOLETED => {
-            let tree = editor_tree(c);
-            c.sh_tree_obsoleted(tree, a)
-        }
-        EE_SCREENS_SH_TECH_MARK_PLAYER => {
-            let tree = editor_tree(c);
-            c.sh_tree_mark_player(tree);
-            0
         }
         EE_SCREENS_SH_UNIT_CLASS => match b {
             0 => c.sh_class_name_id(a),

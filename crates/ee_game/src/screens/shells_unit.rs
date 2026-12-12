@@ -7,10 +7,11 @@ use core::cell::{Cell, RefCell};
 use core::ffi::CStr;
 
 use crate::screens::shells::*;
-use crate::screens::shells_tech::{
-    EE_SCREENS_SH_FORM_CONTROL, EE_SCREENS_SH_KIND_OP, EE_SCREENS_SH_LIST_CURRENT, EE_SCREENS_SH_LIST_DELETE_ALL,
-    EE_SCREENS_SH_LIST_LINE_COUNT,
-};
+pub const EE_SCREENS_SH_LIST_CURRENT: u32 = 0x50;
+pub const EE_SCREENS_SH_LIST_DELETE_ALL: u32 = 0x52;
+pub const EE_SCREENS_SH_LIST_LINE_COUNT: u32 = 0x54;
+pub const EE_SCREENS_SH_FORM_CONTROL: u32 = 0x58;
+pub const EE_SCREENS_SH_KIND_OP: u32 = 0x59;
 
 /// `EEUIFSELBUnitList` (a string list box).
 pub const EE_SCREENS_SK_UNIT_CLASS_LIST: u32 = 0x50;

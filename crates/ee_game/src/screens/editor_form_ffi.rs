@@ -29,6 +29,13 @@ impl EditorFormHost for Host {
 }
 
 impl SeplHost for Host {
+    fn technology_lists(
+        &mut self,
+        request: crate::screens::editor_players::tech::Request,
+    ) -> crate::screens::editor_players::tech::Lists {
+        request.run()
+    }
+
     fn player_changed(&mut self) {
         player_changed();
     }
@@ -215,6 +222,15 @@ pub(crate) fn hover_diplomacy(shell: usize, x: i32, y: i32) {
 
 pub(crate) fn player_counts(shell: usize) -> crate::screens::editor_players::PlayerCounts {
     read_editor(shell, |form| form.model.lock().player_counts).unwrap_or_default()
+}
+
+pub(crate) fn technologies(
+    shell: usize,
+) -> Option<(crate::screens::editor_players::tech::Lists, u32, crate::screens::editor_players::TechFilter, bool)> {
+    read_editor(shell, |form| {
+        let model = form.model.lock();
+        (model.tech_lists.clone(), model.player_selector.index() as u32, model.tech_filter, model.display_epochs)
+    })
 }
 
 pub(crate) fn tech_filter(shell: usize) -> crate::screens::editor_players::TechFilter {
