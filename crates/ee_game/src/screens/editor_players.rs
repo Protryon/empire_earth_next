@@ -489,9 +489,6 @@ const IDS_GAME_CHEAT_CODES: u32 = EE_SCREENS_SEPL_IDS_GAME_GAME_UNIT_LIMIT + 5;
 const IDS_UNIT_IMPROVEMENTS: u32 = EE_SCREENS_SEPL_IDS_GAME_GAME_UNIT_LIMIT + 6;
 const IDS_CPU: u32 = EE_SCREENS_SEPL_IDS_GAME_GAME_UNIT_LIMIT + 7;
 
-/// The yellow texts' background opacity.
-pub(crate) const YELLOW_BG: f32 = 0.4;
-
 /// `kControlTriggerRangeChanged`, `kControlTriggerChecked`, `kControlTriggerUnchecked`,
 /// `kControlTriggerSelectionChanged`.
 pub const EE_SCREENS_SEPL_TRIGGER_RANGE: i32 = 0x3e8;
