@@ -210,21 +210,7 @@ impl ElevationTool {
     }
 }
 
-/// Terrain paint modes (`editor_terrain.rs`, ids 0xc8, 0xca).
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum TerrainPaintMode {
-    Terrain,
-    Bulldozer,
-}
-
-impl TerrainPaintMode {
-    pub const fn control_id(self) -> u32 {
-        match self {
-            TerrainPaintMode::Terrain => CTL_TERRAIN_PAINT,
-            TerrainPaintMode::Bulldozer => CTL_TERRAIN_BULLDOZER,
-        }
-    }
-}
+pub use crate::screens::editor_terrain::TerrainPaintMode;
 
 /// Top-level tabs exposed by the Scenario Editor main shell.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -554,8 +540,7 @@ impl Snapshot {
         let active_player = host.list_selection(CTL_PLAYER_COMBO).filter(|&i| i < players.len()).unwrap_or(0);
         let brush_size = host.brush_size();
         let brush_size_header = tr(host, IDS_BRUSH_SIZE);
-        let brush_size_labels =
-            core::array::from_fn(|i| ctl_or_str(host, CTL_BRUSH_BASE + i as u32, IDS_SE_TINY + i as u32));
+        let brush_size_labels = core::array::from_fn(|i| tr(host, IDS_SE_TINY + i as u32));
 
         let map_mode = host.map_mode();
         let map_mode_labels = [

@@ -91,7 +91,12 @@ pub(crate) fn building_model(shell: usize) -> SharedEditorModel {
 
 /// A radio check can immediately run the elevation file callback. Publish the mode first.
 pub(crate) fn select_map_mode(shell: usize, mode: crate::screens::editor_map::MapMode) {
-    read_editor(shell, |form| form.model.lock().map_mode = mode);
+    update_model(shell, |model| model.map_mode = mode);
+}
+
+/// Edit one form's state without accessing its controls. Do not call the host from the edit.
+pub(crate) fn update_model(shell: usize, edit: impl FnOnce(&mut EditorModel)) {
+    read_editor(shell, |form| edit(&mut form.model.lock()));
 }
 
 pub(crate) fn editor_snapshot() -> EditorModel {

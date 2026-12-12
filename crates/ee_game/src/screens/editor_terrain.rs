@@ -11,14 +11,14 @@
 //! `ee_screenscpp_setn` (ops from 1000, `Scenario Editor/EEUIFSETerrain.cpp`). The list boxes' own draws stay C++.
 //! The mouse and the highlight are the elevation tab's host ops (900..), a control by id the map tab's.
 
-use core::sync::atomic::{AtomicU32, Ordering};
+use crate::screens::editor_form::SharedEditorModel;
 
 use crate::screens::editor_elevation::{EE_SCREENS_SEEL_OP_HIGHLIGHT, EE_SCREENS_SEEL_OP_MOUSE};
 use crate::screens::editor_map::EE_SCREENS_SEMP_OP_CONTROL;
 use crate::screens::editor_players::{
     rect, EeScreensSeplCtl, Maker, SeplHost, EE_SCREENS_SEPL_ALIGN_CENTER, EE_SCREENS_SEPL_FG,
     EE_SCREENS_SEPL_FONT_HEIGHT, EE_SCREENS_SEPL_HIDDEN, EE_SCREENS_SEPL_LABEL, EE_SCREENS_SEPL_OP_DELETE,
-    EE_SCREENS_SEPL_OP_RADIO_IS_CHECKED, EE_SCREENS_SEPL_OP_SET_DISPLAY, EE_SCREENS_SEPL_SHOWN,
+    EE_SCREENS_SEPL_OP_SET_DISPLAY, EE_SCREENS_SEPL_SHOWN,
 };
 
 /// The in-editor tables into the buffer p0 (up to i1 entries; p0 0: none written) -> their count: i0 0 the colour
@@ -131,7 +131,37 @@ const ID_COLOR_LIST: u32 = 0xcf;
 const GROUP: u32 = 3;
 const LOAD: i32 = 0x408;
 const UNLOAD: i32 = 0x409;
-const NONE: u32 = u32::MAX;
+/// Painting mode shared by the editor, its paint area and the legacy radio callbacks.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum TerrainPaintMode {
+    #[default]
+    Terrain,
+    Bulldozer,
+}
+
+impl TerrainPaintMode {
+    pub const fn control_id(self) -> u32 {
+        match self {
+            Self::Terrain => ID_TERRAIN_BUTTON,
+            Self::Bulldozer => ID_MOUNTAINS_BUTTON,
+        }
+    }
+
+    pub(crate) fn from_radio(id: u32) -> Option<Self> {
+        match id {
+            ID_TERRAIN_BUTTON => Some(Self::Terrain),
+            ID_MOUNTAINS_BUTTON => Some(Self::Bulldozer),
+            _ => None,
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(crate) struct TerrainSelection {
+    pub mode: TerrainPaintMode,
+    pub kind: Option<u32>,
+    pub colour: Option<u32>,
+}
 
 fn call<H: SeplHost + ?Sized>(
     h: &mut H,
@@ -185,7 +215,7 @@ pub enum PaintAction {
 
 /// The terrain tab (`EEUIFSETerrain`). Every member but the selected terrain is set by the constructor; the events
 /// run while another member is on the stack (the type list's event fires the colour list's), so they all take `&self`.
-#[derive(Debug, Default)]
+#[derive(Default)]
 pub struct TerrainTab {
     form: usize,
     terrains: Vec<Terrain>,
@@ -200,7 +230,7 @@ pub struct TerrainTab {
     colour_list: usize,
     paint: usize,
     bitmap: usize,
-    selected: AtomicU32,
+    model: SharedEditorModel,
 }
 
 fn tables<H: SeplHost + ?Sized>(h: &mut H, kind: i32) -> Vec<usize> {
@@ -213,15 +243,16 @@ fn tables<H: SeplHost + ?Sized>(h: &mut H, kind: i32) -> Vec<usize> {
 impl TerrainTab {
     /// The constructor on `form` (the C++ tab `tab`, the form's `scroll` and `brushes`) from the control index
     /// `*index` (advanced).
-    pub fn new<H: SeplHost + ?Sized>(
+    pub(crate) fn new<H: SeplHost + ?Sized>(
         h: &mut H,
         tab: usize,
         form: usize,
         scroll: usize,
         brushes: usize,
         index: &mut u32,
+        model: SharedEditorModel,
     ) -> Self {
-        let mut t = TerrainTab { form, ..Default::default() };
+        let mut t = TerrainTab { form, model, ..Default::default() };
         for c in tables(h, 0) {
             let id = op(h, EE_SCREENS_SETN_OP_COLOR_TYPE, [c, 0, 0], [0; 4]);
             t.colours.push((c, id));
@@ -230,7 +261,6 @@ impl TerrainTab {
             let (_, i, _) = call(h, EE_SCREENS_SETN_OP_TERRAIN, [table, 0, 0], [0; 4], [0.0; 4]);
             t.terrains.push(Terrain { table, id: i[0], colour_type: i[1] });
         }
-        t.selected.store(0, Ordering::Relaxed);
 
         let radio = |h: &mut H, id: u32, string: i32, y: f32, ix: u32, on: bool| {
             make(
@@ -302,6 +332,11 @@ impl TerrainTab {
             [r[0], r[3] + 5.0, width(r), 0.0],
         );
         *index += 1;
+        t.model.lock().terrain = TerrainSelection {
+            mode: TerrainPaintMode::Terrain,
+            kind: (!t.terrains.is_empty()).then_some(0),
+            colour: sets.first().copied().map(|set| set as u32),
+        };
         t.sets = sets;
 
         let p2 = [scroll, brushes, tab];
@@ -367,24 +402,26 @@ impl TerrainTab {
                 op(h, EE_SCREENS_SETN_OP_SET_TEXTURE, [self.type_list, preview, 0], [k as i32, 0, 0, 0]);
             }
         }
-        if let Some(s) = selection(h, self.type_list, false) {
+        let selected = self.model.lock().terrain.kind;
+        if let Some(s) = selected {
             if op(h, EE_SCREENS_SETN_OP_LINE_TEXTURE, [self.type_list, 0, 0], [s as i32, 0, 0, 0]) != 0 {
                 op(h, EE_SCREENS_SETN_OP_SHOW_PREVIEW, [self.type_list, self.bitmap, 0], [s as i32, 0, 0, 0]);
-                op(h, EE_SCREENS_SETN_OP_FIRE, [self.colour_list, 0, 0], [0; 4]);
+                let colour = self.model.lock().terrain.colour;
+                if let Some(row) = colour {
+                    op(h, EE_SCREENS_SETN_OP_COLOR_SELECT, [self.colour_list, 0, 0], [row as i32, 0, 0, 0]);
+                    op(h, EE_SCREENS_SETN_OP_FIRE, [self.colour_list, 0, 0], [0; 4]);
+                }
             }
         }
-        match selection(h, self.type_list, false) {
-            Some(s) if (s as usize) < self.terrains.len() => {
-                self.post(h, LOAD, s as usize);
-                self.selected.store(s, Ordering::Relaxed);
-            }
-            _ => self.selected.store(NONE, Ordering::Relaxed),
+        if let Some(s) = selected {
+            self.post(h, LOAD, s as usize);
         }
     }
 
     /// `Leave`: the selected terrain unloaded, every line's preview dropped.
     pub fn leave<H: SeplHost + ?Sized>(&self, h: &mut H) {
-        if let Some(s) = selection(h, self.type_list, false) {
+        let selected = self.model.lock().terrain.kind;
+        if let Some(s) = selected {
             if (s as usize) < self.terrains.len() {
                 self.post(h, UNLOAD, s as usize);
             }
@@ -396,15 +433,29 @@ impl TerrainTab {
 
     /// `SelectTerrain(line)`: the old terrain unloaded, the new one loaded (none out of range).
     pub fn select_terrain<H: SeplHost + ?Sized>(&self, h: &mut H, line: u32) {
-        let old = self.selected.load(Ordering::Relaxed);
-        if (old as usize) < self.terrains.len() {
+        let old = self.model.lock().terrain.kind;
+        if let Some(old) = old {
             self.post(h, UNLOAD, old as usize);
         }
         if (line as usize) < self.terrains.len() {
-            self.selected.store(line, Ordering::Relaxed);
+            self.model.lock().terrain.kind = Some(line);
             self.post(h, LOAD, line as usize);
         } else {
-            self.selected.store(NONE, Ordering::Relaxed);
+            self.model.lock().terrain.kind = None;
+        }
+    }
+
+    /// The iced lists supply the chosen row directly. The type list also selects its default colour.
+    pub(crate) fn pick_type<H: SeplHost + ?Sized>(&self, h: &mut H, row: u32) {
+        if let Some(&set) = self.sets.get(row as usize) {
+            self.model.lock().terrain.colour = Some(set as u32);
+            self.select_terrain(h, row);
+        }
+    }
+
+    pub(crate) fn pick_colour(&self, row: u32) {
+        if (row as usize) < self.colours.len() {
+            self.model.lock().terrain.colour = Some(row);
         }
     }
 
@@ -425,7 +476,9 @@ impl TerrainTab {
     /// The colour list's event: the preview's corners the selected set's first, one-third, two-thirds and last
     /// colours.
     pub fn colour_change<H: SeplHost + ?Sized>(&self, h: &mut H, list: usize) {
-        let Some(s) = selection(h, list, true) else { return };
+        let colour = selection(h, list, true);
+        self.model.lock().terrain.colour = colour;
+        let Some(s) = colour else { return };
         let n = op(h, EE_SCREENS_SETN_OP_COLOR_COUNT, [list, 0, 0], [s as i32, 0, 0, 0]).max(0) as u32;
         if n > 0 {
             let third = if n > 2 { (n - 2) / 3 } else { 0 };
@@ -450,7 +503,7 @@ impl TerrainTab {
     /// `MouseMove(location)`: the brush highlight at the map point under it inside the game view (centred unless
     /// the bulldozer is checked), else hidden.
     pub fn mouse_move<H: SeplHost + ?Sized>(&self, h: &mut H, at: [f32; 2]) {
-        let bulldozer = op(h, EE_SCREENS_SEPL_OP_RADIO_IS_CHECKED, [self.mountains_button, 0, 0], [0; 4]) != 0;
+        let bulldozer = self.model.lock().terrain.mode == TerrainPaintMode::Bulldozer;
         call(
             h,
             EE_SCREENS_SEEL_OP_HIGHLIGHT,
@@ -463,20 +516,21 @@ impl TerrainTab {
     /// `CreatePaintAction`'s choice: the terrain radio checked, a terrain with its colour type (the selected one, else
     /// the terrain's own type used as a line, an id 0 past the list's end; none without a selected terrain), else the
     /// bulldozer.
-    pub fn paint_action<H: SeplHost + ?Sized>(&self, h: &mut H) -> (PaintAction, Option<bool>) {
-        if op(h, EE_SCREENS_SEPL_OP_RADIO_IS_CHECKED, [self.terrain_button, 0, 0], [0; 4]) == 0 {
+    pub fn paint_action(&self) -> (PaintAction, Option<bool>) {
+        let selection = self.model.lock().terrain;
+        if selection.mode == TerrainPaintMode::Bulldozer {
             return (PaintAction::Bulldozer, Some(false));
         }
-        let Some(ty) = selection(h, self.type_list, false) else { return (PaintAction::None, None) };
+        let Some(ty) = selection.kind else { return (PaintAction::None, None) };
         let Some(terrain) = self.terrains.get(ty as usize) else { return (PaintAction::None, None) };
-        let colour = selection(h, self.colour_list, true).unwrap_or(terrain.colour_type as u32);
+        let colour = selection.colour.unwrap_or(terrain.colour_type as u32);
         let colour_id = self.colours.get(colour as usize).map_or(0, |c| c.1);
         (PaintAction::Terrain(terrain.id, colour_id), Some(true))
     }
 
     /// `CreatePaintAction` on the paint area `paint` -> the new action (0: none).
     pub fn create_paint_action<H: SeplHost + ?Sized>(&self, h: &mut H, paint: usize) -> usize {
-        let (action, centred) = self.paint_action(h);
+        let (action, centred) = self.paint_action();
         let (kind, a, b) = match action {
             PaintAction::None => (-1, 0, 0),
             PaintAction::Terrain(t, c) => (0, t, c),
@@ -491,7 +545,7 @@ impl TerrainTab {
     /// The gate's reads (`EE_SCREENS_SETN_GET_*`).
     pub fn get(&self, what: u32, k: u32) -> i32 {
         match what {
-            EE_SCREENS_SETN_GET_SELECTED => self.selected.load(Ordering::Relaxed) as i32,
+            EE_SCREENS_SETN_GET_SELECTED => self.model.lock().terrain.kind.map_or(-1, |s| s as i32),
             EE_SCREENS_SETN_GET_TERRAIN_COUNT => self.terrains.len() as i32,
             EE_SCREENS_SETN_GET_TERRAIN_ID => self.terrains.get(k as usize).map_or(-1, |t| t.id),
             EE_SCREENS_SETN_GET_COLOR_COUNT => self.colours.len() as i32,
@@ -504,10 +558,10 @@ impl TerrainTab {
 /// The paint type radios' `Check` (after `UIRadioButton::Check`): the terrain radio shows the type and colour lists,
 /// their titles and the preview, the bulldozer hides them.
 pub fn paint_type_check<H: SeplHost + ?Sized>(h: &mut H, form: usize, id: u32) {
-    let mode = match id {
-        ID_TERRAIN_BUTTON => EE_SCREENS_SEPL_SHOWN,
-        ID_MOUNTAINS_BUTTON => EE_SCREENS_SEPL_HIDDEN,
-        _ => return,
+    let mode = match TerrainPaintMode::from_radio(id) {
+        Some(TerrainPaintMode::Terrain) => EE_SCREENS_SEPL_SHOWN,
+        Some(TerrainPaintMode::Bulldozer) => EE_SCREENS_SEPL_HIDDEN,
+        None => return,
     };
     for c in [ID_TYPE_LABEL, ID_TYPE_LIST, ID_COLOR_LABEL, ID_COLOR_LIST, ID_BITMAP] {
         let mut control = 0usize;
