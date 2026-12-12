@@ -9,8 +9,6 @@ use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex};
 
 use crate::formobj::{ee_ui_form_call, EeUiFormCall, FormRef};
-#[cfg(test)]
-use crate::groupobj::{EeUiEntityGroup, EeUiEntityGroupCall};
 use crate::managerobj::{ee_ui_manager_call, EeUiManagerCall, ManagerRef};
 #[cfg(test)]
 use crate::obj::EeUiOp;
@@ -22,9 +20,6 @@ pub enum Kind {
     Form,
     /// `UIManager`'s [`EeUiManager`].
     Manager,
-    /// `UIEntityGroup`'s [`EeUiEntityGroup`].
-    #[cfg(test)]
-    Group,
     /// `UIHotKey`'s [`EeUiHotKey`](crate::hotkeyobj::EeUiHotKey).
     HotKey,
 }
@@ -213,12 +208,6 @@ pub fn hotkey(key: Cpp) -> Option<crate::hotkeyobj::HotKeyRef> {
         check(Kind::HotKey, key, found.is_some());
     }
     found
-}
-
-/// One of `UIEntityGroup`'s methods on the group `group`.
-#[cfg(test)]
-pub fn group_call(group: Cpp, call: EeUiEntityGroupCall, a: isize) -> isize {
-    get_ref::<EeUiEntityGroup>(Kind::Group, group).map_or(0, |g| g.call(call, a))
 }
 
 /// `UITextLabel::SetText(long)`'s text: `PlatIToA(value, 10)` (the sign, then the decimal digits).

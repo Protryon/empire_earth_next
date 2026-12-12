@@ -28,7 +28,6 @@ fn unknown_objects_answer_nothing() {
     assert_eq!(manager_call(x, EeUiManagerCall::Pop, 0, 0, 0), 0);
     assert_eq!(form_call(x, EeUiFormCall::FormId, 0, 0), 0);
     assert!(control(x, 3).is_null());
-    assert_eq!(group_call(x, EeUiEntityGroupCall::Enable, 0), 0);
 }
 
 unsafe fn quiet(_: *mut c_void, _: EeUiOp, _: isize, _: isize, _: isize, _: isize, _: *mut f32) -> isize {
