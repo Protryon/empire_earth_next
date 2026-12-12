@@ -307,7 +307,6 @@ pub(crate) fn seetx(op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [f32; 4]) 
     let behavior = |k: i32| ee_data::tables::cp_behavior(k as usize);
     match op {
         EE_SCREENS_SEETX_LIST_GETEXT => out(direct::list_text(p[0] as Cpp, 0)),
-        EE_SCREENS_SEETX_COMBO_LIST_FONT_530 => font(direct::list_text(direct::combo_list(p[0] as Cpp), 0)),
         EE_SCREENS_SEETX_EV_SLIDER => {
             out(slider_change_event_new(ptr::<c_void>(p[0] as usize), f[0], i[0] as i32) as usize);
         }

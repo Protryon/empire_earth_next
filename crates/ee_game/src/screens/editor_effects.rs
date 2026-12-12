@@ -101,7 +101,7 @@ pub const EE_SCREENS_SEET_OP_PAGE_SIZE: u32 = 32;
 pub const EE_SCREENS_SEET_OP_FIRE_RANGE: u32 = 33;
 /// The control's help string set to i2 (`SetStringTableID`).
 pub const EE_SCREENS_SEET_OP_STRING_TABLE: u32 = 34;
-/// The combo box's or edit box's text font set to `gU531930` (i2 = 1: a combo box's list box's too).
+/// The combo box's or edit box's text font set to `gU531930`.
 pub const EE_SCREENS_SEET_OP_FONT_530: u32 = 35;
 /// -> the player picker's player / set to i2 / its flags set to i2 (`SetFlags`: refilled).
 pub const EE_SCREENS_SEET_OP_PLAYER: u32 = 36;
@@ -527,10 +527,6 @@ impl<H: SeplHost + ?Sized, F> Fx<'_, H, F> {
     }
     pub(crate) fn font_530(&mut self, a: u32, k: u32) {
         self.op(EE_SCREENS_SEET_OP_FONT_530, a, k, 0, 0);
-    }
-    /// The combo box's text and list box fonts set to `gU531930`.
-    pub(crate) fn font_530_both(&mut self, a: u32, k: u32) {
-        self.op(EE_SCREENS_SEET_OP_FONT_530, a, k, 1, 0);
     }
     pub(crate) fn player(&mut self, k: u32) -> u32 {
         self.op(EE_SCREENS_SEET_OP_PLAYER, PLAYER, k, 0, 0) as u32

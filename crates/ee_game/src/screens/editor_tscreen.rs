@@ -109,6 +109,33 @@ impl ConditionHour {
     }
 }
 
+/// A condition dropdown retains its options when hidden. The two player attributes share
+/// the same list, with independent selections.
+#[derive(Default, Clone, Debug, PartialEq, Eq)]
+pub struct ConditionChoice {
+    pub lines: std::sync::Arc<[String]>,
+    pub rect: [i32; 4],
+    pub selected: Option<usize>,
+    pub visible: bool,
+}
+
+impl ConditionChoice {
+    pub(crate) fn new(lines: impl IntoIterator<Item = Vec<u8>>, rect: [i32; 4]) -> Self {
+        Self {
+            lines: lines.into_iter().map(|s| String::from_utf8_lossy(&s).into_owned()).collect(),
+            rect,
+            selected: None,
+            visible: true,
+        }
+    }
+
+    pub fn select(&mut self, index: usize) {
+        if index < self.lines.len() {
+            self.selected = Some(index);
+        }
+    }
+}
+
 /// Trigger references preserve the original name bytes used by generated condition names.
 #[derive(Default, Clone, Debug, PartialEq, Eq)]
 pub struct ConditionTrigger {
@@ -137,6 +164,7 @@ impl ConditionTrigger {
 #[derive(Default, Clone, Debug, PartialEq, Eq)]
 pub struct TriggerDraft {
     pub chat: std::sync::Arc<[u8]>,
+    pub choices: [ConditionChoice; 3],
     pub condition_trigger: ConditionTrigger,
     pub condition_captions: crate::screens::editor_conditions::ConditionCaptions,
     pub hour: ConditionHour,
@@ -148,6 +176,14 @@ pub struct TriggerDraft {
 }
 
 impl TriggerDraft {
+    pub(crate) fn show_game_fields(&mut self) {
+        let [difficulty, elapsed, hour] = self.condition_checks;
+        self.choices[0].visible = difficulty;
+        self.condition_captions.items[1].visible = elapsed;
+        self.condition_captions.items[2].visible = elapsed;
+        self.condition_captions.items[3].visible = hour;
+    }
+
     /// The player amount and elapsed times use the same two six-digit fields.
     pub fn set_number(&mut self, index: usize, text: &str) {
         if let Some(field) = self.condition_numbers.get_mut(index) {
