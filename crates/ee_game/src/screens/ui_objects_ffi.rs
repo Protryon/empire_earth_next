@@ -285,10 +285,8 @@ pub(crate) fn ui_message(ui: *mut c_void, op: u32, a: i64, b: i64, c: i64) -> Op
 /// None for the C++'s.
 pub(crate) fn ui_event(op: u32, a: i64) -> Option<i64> {
     use crate::screens::ui_thread::*;
-    let m = direct::manager_of(core::ptr::null_mut());
     Some(match op {
         EE_SCREENS_UI_EV_HAS if a == EE_SCREENS_UI_GLOBAL_USER_INTERFACE => ui_objects::ui().is_some() as i64,
-        EE_SCREENS_UI_EV_HAS if a == EE_SCREENS_UI_GLOBAL_MANAGER => (!m.is_null()) as i64,
         // SAFETY (the two): the live UI object's record
         EE_SCREENS_UI_EV_QUITTING => ui_objects::ui().is_some_and(|u| unsafe { (*u).mIsQuitting }) as i64,
         EE_SCREENS_UI_EV_POST_QUIT => {

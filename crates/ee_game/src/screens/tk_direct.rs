@@ -248,14 +248,6 @@ pub(crate) fn mouse_input_lock_leave() {
     crate::rts::ge_direct::mouse_input_leave();
 }
 
-fn ui_manager() -> Cpp {
-    direct::manager_of(core::ptr::null_mut())
-}
-/// `gUIManager->UpdateTranslatedKey(text, 1)`.
-pub(crate) fn ui_translated_key(t: usize) {
-    direct::manager_call(ui_manager(), ee_ui::managerobj::EeUiManagerCall::UpdateTranslatedKey, t as isize, 1, 0);
-}
-
 // ---- the main group's hot keys (a UIHotKey registered by the input layer)
 
 use ee_base::input::hotkey::{HotKey, HotKeyEvent};

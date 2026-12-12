@@ -39,14 +39,13 @@ pub const EE_SCREENS_SV_GET_TABABLE: u32 = 13;
 /// A button's `ButtonUp()`.
 pub const EE_SCREENS_SV_BUTTON_UP: u32 = 16;
 /// A form's (`EEUIShellForm`): `Activate()`, `Deactivate()`, `RelayoutForm(f[0..4])`,
-/// `UpdateMouse()`, `UpdateTranslatedKey((const char*)a, b)`, `Close()`, `Open()`,
+/// `UpdateMouse()`, `Close()`, `Open()`,
 /// `SetRectangle(f[0..4])` (and the common `CopyData` and `UpdateKeyboard`); rectangles as
 /// left, top, right, bottom.
 pub const EE_SCREENS_SV_ACTIVATE: u32 = 24;
 pub const EE_SCREENS_SV_DEACTIVATE: u32 = 25;
 pub const EE_SCREENS_SV_RELAYOUT: u32 = 27;
 pub const EE_SCREENS_SV_UPDATE_MOUSE: u32 = 29;
-pub const EE_SCREENS_SV_TRANSLATED_KEY: u32 = 30;
 pub const EE_SCREENS_SV_CLOSE: u32 = 31;
 pub const EE_SCREENS_SV_OPEN: u32 = 32;
 pub const EE_SCREENS_SV_SET_RECTANGLE: u32 = 33;

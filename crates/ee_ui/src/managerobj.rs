@@ -114,6 +114,7 @@ pub enum EeUiManagerCall {
     #[cfg(test)]
     UpdateUi = 50,
     /// `UpdateTranslatedKey(a, repeat b)` -> the form's result.
+    #[cfg(test)]
     UpdateTranslatedKey = 51,
     /// The virtual `UpdateKeyboard()`'s base body.
     #[cfg(test)]
@@ -634,6 +635,7 @@ impl EeUiManager {
         result
     }
 
+    #[cfg(test)]
     fn update_translated_key(&self, key: isize, repeat: isize) -> isize {
         let mut result = 0;
         self.enter();
@@ -857,6 +859,7 @@ impl EeUiManager {
             C::StopMusic => manager_media::stop_music(&mut Media { m: self, args: 0 }),
             #[cfg(test)]
             C::UpdateUi => return self.update_ui(point),
+            #[cfg(test)]
             C::UpdateTranslatedKey => return self.update_translated_key(a, b),
             #[cfg(test)]
             C::UpdateKeyboard => return self.update_keyboard(),

@@ -50,6 +50,7 @@ fn pack(low: u64, high: u64) -> isize {
 pub(crate) fn manager_call<C: Cpp + ?Sized>(c: &mut C, h: &HostArgs) -> Option<isize> {
     let m = h.obj;
     Some(match h.op {
+        #[cfg(test)]
         Op::MgrTranslatedKey => {
             c.key_copy(h.pb());
             c.form_translated_key(h.pa(), h.c as i32) as isize

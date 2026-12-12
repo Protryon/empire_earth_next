@@ -3,7 +3,7 @@
 
 use core::ffi::c_void;
 
-use crate::screens::ui_thread::{handle_event, handle_message, plat_utf8_length, EventState, UiHost, WindowEvent};
+use crate::screens::ui_thread::{handle_event, handle_message, EventState, UiHost};
 
 /// cbindgen:ignore
 mod sys {
@@ -51,9 +51,8 @@ pub fn ee_screens_ui_message(ui: *mut c_void, message: u32, p1: i64, p2: i64) {
 
 static SCREENS_UI_EVENT_STATE: EventState = EventState::new();
 
-/// Read the bounded text payload up to its first NUL byte.
-pub fn ee_screens_ui_event(kind: u32, virtual_key: u32, bytes: &[u8]) {
-    let end = bytes.iter().position(|&b| b == 0).unwrap_or(bytes.len());
-    let ev = WindowEvent { kind, virtual_key, text: &bytes[..end] };
-    handle_event(&mut EventHost, &SCREENS_UI_EVENT_STATE, &ev, plat_utf8_length);
+/// Iced receives characters and preedit text in the window pump. Only window
+/// state changes need the game thread handler.
+pub fn ee_screens_ui_event(kind: u32) {
+    handle_event(&mut EventHost, &SCREENS_UI_EVENT_STATE, kind);
 }

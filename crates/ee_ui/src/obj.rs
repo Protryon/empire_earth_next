@@ -711,6 +711,7 @@ pub enum EeUiOp {
     #[cfg(test)]
     MgrFormIme = 429,
     /// Form `a`'s `UpdateTranslatedKey(the one character at b, repeat c)` -> its result.
+    #[cfg(test)]
     MgrTranslatedKey = 430,
     /// Event `a`'s `ProcessEvent(form b, entity c)`.
     MgrEventProcess = 431,

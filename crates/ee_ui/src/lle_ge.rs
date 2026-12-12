@@ -67,49 +67,6 @@ ops! {
     form_ctl_entity_type => |o, a, b, c, d, f| *(a as *const u32) as isize;
 }
 
-// ---- Batch A: remaining toolkit C++ shims moved to Rust (User Interface.cpp) ----
-
-thread_local! {
-    /// `sUIManagerKey`: the UI thread's translated key character.
-    static MANAGER_KEY: core::cell::RefCell<Option<ee_base::ustring::EeUWideStringObj>> =
-        const { core::cell::RefCell::new(None) };
-}
-
-fn with_tl_wstr<R>(
-    cell: &'static std::thread::LocalKey<core::cell::RefCell<Option<ee_base::ustring::EeUWideStringObj>>>,
-    f: impl FnOnce(&mut ee_base::ustring::EeUWideStringObj) -> R,
-) -> R {
-    cell.with(|c| {
-        let mut guard = c.borrow_mut();
-        let obj = guard
-            .get_or_insert_with(|| ee_base::ustring::EeUWideStringObj { rec: ee_base::ustring::ee_uwstring_new() });
-        f(obj)
-    })
-}
-
-// ---- Typed shims moved to `lle_cpp.rs` `rust:` ----
-
-pub(crate) fn key_copy(key: usize) {
-    with_tl_wstr(&MANAGER_KEY, |s| {
-        // SAFETY: live record and C string
-        unsafe { ee_base::ustring::ee_uwstring_copy_text(s.rec, key as *const core::ffi::c_char, 1) };
-    });
-}
-
-pub(crate) fn form_translated_key(form: usize, repeat: i32) -> i32 {
-    let text = with_tl_wstr(&MANAGER_KEY, |s| {
-        // SAFETY: live record
-        unsafe { ee_base::ustring::ee_uwstring_text(s.rec) }
-    });
-    // SAFETY: live form and NUL-terminated text
-    unsafe {
-        crate::formobj::ee_ui_form_virtual(
-            form as *mut c_void,
-            crate::formobj::EeUiFormSlot::UpdateTranslatedKey,
-            text as isize,
-            repeat as i16 as isize,
-            core::ptr::null_mut(),
-        ) as i32
     }
 }
 

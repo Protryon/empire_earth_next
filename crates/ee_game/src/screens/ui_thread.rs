@@ -578,11 +578,13 @@ pub const EE_SCREENS_UI_EV_FULL_SCREEN: u32 = 19;
 /// `PlatWindowMinimize` of the game window.
 pub const EE_SCREENS_UI_EV_MINIMIZE: u32 = 20;
 /// `gUIManager->UpdateTranslatedKey(a, 1)` (a: one character's bytes, zero-padded to 8).
+#[cfg(test)]
 pub const EE_SCREENS_UI_EV_TRANSLATED_KEY: u32 = 25;
 
 /// `gUserInterface` (for `EE_SCREENS_UI_EV_HAS`).
 pub const EE_SCREENS_UI_GLOBAL_USER_INTERFACE: i64 = 0;
 /// `gUIManager`.
+#[cfg(test)]
 pub const EE_SCREENS_UI_GLOBAL_MANAGER: i64 = 1;
 /// `gConductor`.
 pub const EE_SCREENS_UI_GLOBAL_CONDUCTOR: i64 = 2;
@@ -607,9 +609,13 @@ const SCREENS_UI_EVENT_FOCUS_GAINED: u32 = 4;
 const SCREENS_UI_EVENT_FOCUS_LOST: u32 = 5;
 const SCREENS_UI_EVENT_MINIMIZED: u32 = 6;
 const SCREENS_UI_EVENT_RESTORED: u32 = 7;
+#[cfg(test)]
 const SCREENS_UI_EVENT_KEY_DOWN: u32 = 9;
+#[cfg(test)]
 const SCREENS_UI_EVENT_KEY_UP: u32 = 10;
+#[cfg(test)]
 const SCREENS_UI_EVENT_TEXT: u32 = 11;
+#[cfg(test)]
 const SCREENS_UI_EVENT_TEXT_EDITING: u32 = 12;
 
 /// The window events' state (the original's statics), each read and written where the original did: a host call
@@ -619,13 +625,16 @@ pub struct EventState {
     /// The volumes were read (the original's function statics' first-call initialisation).
     pub started: AtomicBool,
     /// An input method composition is open (`sComposing`).
+    #[cfg(test)]
     pub composing: AtomicBool,
     /// The master and music volumes saved while minimised (f32 bits).
     pub master_volume: AtomicU32,
     pub music_volume: AtomicU32,
-    /// `sMinimized`, `sControlDown`, `sAltDown`.
+    /// Whether the window is minimized.
     pub minimized: AtomicBool,
+    #[cfg(test)]
     pub control_down: AtomicBool,
+    #[cfg(test)]
     pub alt_down: AtomicBool,
 }
 
@@ -633,26 +642,32 @@ impl EventState {
     pub const fn new() -> Self {
         EventState {
             started: AtomicBool::new(false),
+            #[cfg(test)]
             composing: AtomicBool::new(false),
             master_volume: AtomicU32::new(0),
             music_volume: AtomicU32::new(0),
             minimized: AtomicBool::new(false),
+            #[cfg(test)]
             control_down: AtomicBool::new(false),
+            #[cfg(test)]
             alt_down: AtomicBool::new(false),
         }
     }
 }
 
-/// A window event left unclaimed by iced. Only translated keys need its text.
+/// The historical replay also exercises the retired translated-key path.
+#[cfg(test)]
 pub struct WindowEvent<'a> {
     pub kind: u32,
     pub virtual_key: u32,
     pub text: &'a [u8],
 }
 
+#[cfg(test)]
 pub type Utf8Length = fn(&[u8]) -> usize;
 
 /// Match the platform decoder's single-byte fallback for malformed or truncated input.
+#[cfg(test)]
 pub fn plat_utf8_length(text: &[u8]) -> usize {
     if text.is_empty() {
         0
@@ -661,18 +676,28 @@ pub fn plat_utf8_length(text: &[u8]) -> usize {
     }
 }
 
+#[cfg(test)]
 fn is_control_key(key: u32) -> bool {
     // VK_CONTROL, VK_LCONTROL, VK_RCONTROL
     key == 0x11 || key == 0xa2 || key == 0xa3
 }
 
+#[cfg(test)]
 fn is_alt_key(key: u32) -> bool {
     // VK_MENU, VK_RMENU
     key == 0x12 || key == 0xa5
 }
 
 /// `EEUserInterface::HandleEvent`: one game window event.
-pub fn handle_event(host: &mut impl UiHost, st: &EventState, ev: &WindowEvent, utf8_length: Utf8Length) {
+pub fn handle_event(
+    host: &mut impl UiHost,
+    st: &EventState,
+    #[cfg(not(test))] kind: u32,
+    #[cfg(test)] ev: &WindowEvent,
+    #[cfg(test)] utf8_length: Utf8Length,
+) {
+    #[cfg(test)]
+    let kind = ev.kind;
     let mut h = Ops(host);
     if !st.started.load(Relaxed) {
         let master = h.o(EE_SCREENS_UI_EV_MASTER_VOLUME) as u32;
@@ -684,7 +709,7 @@ pub fn handle_event(host: &mut impl UiHost, st: &EventState, ev: &WindowEvent, u
     // while the lobby is shown it owns the event loop and passes these on (EELobbyForwardEvent)
     if h.o(EE_SCREENS_UI_EV_LOBBY_SHOWN) != 0
         && !matches!(
-            ev.kind,
+            kind,
             SCREENS_UI_EVENT_MINIMIZED
                 | SCREENS_UI_EVENT_RESTORED
                 | SCREENS_UI_EVENT_RESIZED
@@ -694,7 +719,7 @@ pub fn handle_event(host: &mut impl UiHost, st: &EventState, ev: &WindowEvent, u
     {
         return;
     }
-    match ev.kind {
+    match kind {
         SCREENS_UI_EVENT_QUIT | SCREENS_UI_EVENT_CLOSE => {
             // a shown lobby closes its own window (the event came through it); shut a hidden one down here
             if h.o(EE_SCREENS_UI_EV_LOBBY_OPEN) != 0 && h.o(EE_SCREENS_UI_EV_LOBBY_SHOWN) == 0 {
@@ -776,6 +801,7 @@ pub fn handle_event(host: &mut impl UiHost, st: &EventState, ev: &WindowEvent, u
             }
         }
         // Control, and AltGr (Control + Alt: the one Alt WM_KEYDOWN sees)
+        #[cfg(test)]
         SCREENS_UI_EVENT_KEY_DOWN => {
             if !st.control_down.load(Relaxed) {
                 st.control_down.store(is_control_key(ev.virtual_key), Relaxed);
@@ -784,6 +810,7 @@ pub fn handle_event(host: &mut impl UiHost, st: &EventState, ev: &WindowEvent, u
                 st.alt_down.store(is_alt_key(ev.virtual_key), Relaxed);
             }
         }
+        #[cfg(test)]
         SCREENS_UI_EVENT_KEY_UP => {
             if st.control_down.load(Relaxed) {
                 st.control_down.store(!is_control_key(ev.virtual_key), Relaxed);
@@ -792,6 +819,7 @@ pub fn handle_event(host: &mut impl UiHost, st: &EventState, ev: &WindowEvent, u
                 st.alt_down.store(!is_alt_key(ev.virtual_key), Relaxed);
             }
         }
+        #[cfg(test)]
         SCREENS_UI_EVENT_TEXT_EDITING => {
             if !h.has(EE_SCREENS_UI_GLOBAL_USER_INTERFACE) || !h.has(EE_SCREENS_UI_GLOBAL_MANAGER) {
                 return;
@@ -799,6 +827,7 @@ pub fn handle_event(host: &mut impl UiHost, st: &EventState, ev: &WindowEvent, u
             // Iced already received the preedit. Suppress the following commit as a gameplay shortcut.
             st.composing.store(!ev.text.is_empty(), Relaxed);
         }
+        #[cfg(test)]
         SCREENS_UI_EVENT_TEXT => {
             if st.composing.load(Relaxed)
                 && h.has(EE_SCREENS_UI_GLOBAL_USER_INTERFACE)

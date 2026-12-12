@@ -10,6 +10,7 @@ use crate::lle_manager::new_lock;
 use crate::obj::EeUiOp as Op;
 
 /// `kErrorOK`.
+#[cfg(test)]
 const ERROR_OK: i32 = 0;
 
 /// The form's host's moved cases (`UIForm::HostOp`); `None` for the C++ host's.
@@ -87,6 +88,7 @@ pub fn attach_hud(manager: usize, form: usize) {
 }
 
 /// Pass a translated key to the focused control when there is one.
+#[cfg(test)]
 pub(crate) fn pass_to_keyboard<C: Cpp + ?Sized>(c: &mut C, form: usize, key: usize, repeat: i32) -> i32 {
     let control = c.form_keyboard_captured(form);
     if control == 0 {

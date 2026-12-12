@@ -61,20 +61,6 @@ pub fn slot_long(c: Cpp, slot: S) -> isize {
     slot_of(c, slot, 0, 0, &NO_F) as i32 as isize
 }
 
-// ---- the toolkit's own callers (lle_cpp.rs; once UIControl.cpp's one-statement shims)
-#[cfg_attr(test, allow(dead_code))]
-pub(crate) mod cpp {
-    use super::*;
-
-    fn c(control: usize) -> Cpp {
-        control as Cpp
-    }
-    /// `CTL(control)->UpdateTranslatedKey(key, repeat)`.
-    pub(crate) fn translated_key(control: usize, key: usize, repeat: i32) -> i32 {
-        slot_of(c(control), S::UpdateTranslatedKey, key as isize, repeat as i16 as isize, &NO_F) as i32
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;

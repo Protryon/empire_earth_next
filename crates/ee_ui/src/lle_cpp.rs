@@ -101,6 +101,7 @@ impl HostArgs {
         self.a as usize
     }
     /// `b` as an address.
+    #[cfg(test)]
     pub fn pb(&self) -> usize {
         self.b as usize
     }
@@ -187,6 +188,10 @@ macro_rules! shims {
 
 shims! {
     replay:
+    fn key_copy(key: usize);
+    fn form_translated_key(form: usize, repeat: i32) -> i32;
+    fn control_translated_key(control: usize, key: usize, repeat: i32) -> i32;
+    fn form_keyboard_captured(form: usize) -> usize;
     fn hot_key_set_just_pressed(key: usize, event: usize);
     fn hot_key_set_pressed(key: usize, event: usize);
     fn hot_key_set_just_unpressed(key: usize, event: usize);
@@ -229,8 +234,6 @@ shims! {
     fn mgr_ui_depth(m: usize) -> u32;
     rust:
     // moved from User Interface.cpp to lle_ge.rs
-    fn key_copy(key: usize) = gecalls::key_copy;
-    fn form_translated_key(form: usize, repeat: i32) -> i32 = gecalls::form_translated_key;
     // the Graphics Engine's and the files' objects (UI round 14: lle_ge.rs)
     fn mgr_window(m: usize) -> usize = gecalls::mgr_window;
     fn window_width(w: usize) -> u32 = gecalls::window_width;
@@ -238,13 +241,6 @@ shims! {
     // the counted objects' Reference and Dereference (LLE/UI round 12: ee_base util refcount.rs)
     fn event_reference(event: usize) = crate::lle_hosts::chains::ref_reference;
     fn event_dereference(event: usize) = crate::lle_hosts::chains::ref_release;
-    // UIControl's once-virtual members by the kind (LLE/UI round 11: ctlslots.rs)
-    fn control_translated_key(control: usize, key: usize, repeat: i32) -> i32 = crate::ctlslots::cpp::translated_key;
-    // the forms', managers' and controls' chains of forwarders (LLE/UI round 2 pass 2: lle_chains.rs)
-    fn form_keyboard_captured(form: usize) -> usize = crate::lle_hosts::chains::form_keyboard_captured;
-
-    // UIControl's virtuals that only toolkit classes overrode, by the control's kind (LLE/UI round 3)
-    // the toolkit's parts made by the controls table's makers (LLE/UI round 5: lle_hosts.rs makers)
 }
 
 /// The `rust:` part's calls on the Graphics Engine's and the files' objects (UI round 14).

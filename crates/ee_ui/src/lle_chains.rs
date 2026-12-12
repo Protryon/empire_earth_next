@@ -137,10 +137,6 @@ pub(crate) fn form_floats(form: isize, call: F, f: &[f32]) {
 pub(crate) fn mgr_add_form(m: usize, form: usize) {
     mgr_call(m as Cpp, M::AppendForm, form as isize, 0, 0);
 }
-/// `form->GetKeyboardCaptured()`.
-pub(crate) fn form_keyboard_captured(form: usize) -> usize {
-    form_call(form as Cpp, F::KeyboardCaptured, 0, 0) as usize
-}
 /// `form->GetEntityGroup(0)->Enable()`.
 pub(crate) fn form_enable_group0(form: usize) {
     direct::group_call(form_call(form as Cpp, F::EntityGroup, 0, 0) as Cpp, G::Enable, 0);

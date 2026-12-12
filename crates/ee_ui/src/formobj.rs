@@ -347,8 +347,6 @@ pub enum EeUiFormSlot {
     RelayoutForm = 3,
     UpdateKeyboard = 5,
     UpdateMouse = 6,
-    /// `a` the key (`const char*`), `b` the repeat count.
-    UpdateTranslatedKey = 7,
     Close = 8,
     CopyData = 9,
     Open = 12,
@@ -784,17 +782,6 @@ impl EeUiForm {
             S::UpdateKeyboard => C::UpdateKeyboard,
             #[cfg(test)]
             S::UpdateMouse => C::UpdateMouse,
-            S::UpdateTranslatedKey => {
-                #[cfg(not(test))]
-                return crate::lle_form::pass_to_keyboard(
-                    &mut crate::lle_cpp::Ffi,
-                    self.host.obj_ptr() as usize,
-                    a as usize,
-                    b as i32,
-                ) as isize;
-                #[cfg(test)]
-                return 0;
-            }
             S::Close => C::Close,
             S::CopyData => C::CopyData,
             S::Open => C::Open,

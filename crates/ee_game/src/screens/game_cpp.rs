@@ -809,7 +809,6 @@ shims! {
     fn ui_mute_in_background() -> bool = uit_direct::ui_mute_in_background;
     fn ui_full_screen() -> bool = obj_direct::ui_full_screen;
     fn ui_minimize() = tk_direct::ui_minimize;
-    fn ui_translated_key(text: usize) = tk_direct::ui_translated_key;
     // EEUIFMainGame.cpp's (main_form_calls.rs)
     fn mf_set_ui_state(rec: usize, state: i32) = ui14a_direct::mf_set_ui_state;
     fn mf_has_wall(rec: usize) -> bool = uit_direct::mf_has_wall;

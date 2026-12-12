@@ -115,8 +115,6 @@ pub enum EeUiControlSlot {
     GetTabable = 17,
     /// `UpdateKeyboard()`.
     UpdateKeyboard = 18,
-    /// `UpdateTranslatedKey(a, b)` (the key's bytes, the repeat count).
-    UpdateTranslatedKey = 19,
     /// `SetLocation(f[0], f[1])`.
     SetLocation = 20,
     /// `GetHelpString(*(UWideString*)a)` -> bool.
