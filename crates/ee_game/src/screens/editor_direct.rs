@@ -546,7 +546,7 @@ pub fn sepl_text(kind: u32, string_id: u32, number: i32) -> Vec<u8> {
 /// # Safety
 /// `p` are the host's arguments for `op` (live controls, the buffers the op names).
 pub unsafe fn sepl_direct(op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [f32; 4]) -> Option<i32> {
-    use crate::screens::editor_map::{EE_SCREENS_SEPL_OP_EDIT_BYTES, EE_SCREENS_SEPL_OP_HELP};
+    use crate::screens::editor_map::EE_SCREENS_SEPL_OP_EDIT_BYTES;
     use crate::screens::editor_players::*;
     let c = p[0] as Cpp;
     Some(match op {
@@ -592,10 +592,6 @@ pub unsafe fn sepl_direct(op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [f32
         }
         EE_SCREENS_SEPL_OP_LABEL_TEXT => {
             label_set_text(c, &sepl_text(i[0] as u32, i[1] as u32, i[2] as i32));
-            0
-        }
-        EE_SCREENS_SEPL_OP_HELP => {
-            direct::with_fields(c, |r| r.mStringTableID = i[0] as u32);
             0
         }
         EE_SCREENS_SEPL_OP_EDIT_BYTES => {
