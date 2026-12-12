@@ -1938,3 +1938,37 @@ fn room_picker_will_not_join_full_or_replaced_groups() {
     s.update(Message::CancelLobbyModal);
     assert_eq!(s.snapshot.selected_room, Some(0));
 }
+
+#[test]
+fn splitter_buttons_expand_and_restore_the_active_browser_panes() {
+    theme::load_test_fonts();
+    for size in [SIZE_800, SIZE_1024] {
+        let mut snapshot = sample_lobby_snapshot(false);
+        snapshot.rooms.clear();
+        snapshot.current_room = None;
+        snapshot.selected_room = None;
+        let mut s = WonRootScreen::new(Assets::synthetic(), snapshot);
+        s.update(Message::ChatInputChanged("unfinished".into()));
+        let check = |s: &WonRootScreen, chat: bool, games: bool| {
+            let mut renderer = Cpu::new(iced_core::Font::DEFAULT, iced_core::Pixels(16.0));
+            let widgets = ee_iced::probe::probe(s.view::<Cpu>(size), size, &mut renderer);
+            assert_eq!(widgets.iter().any(|p| p.key == "won_chat_input"), chat);
+            assert_eq!(widgets.iter().any(|p| p.key == "won_game_host"), games);
+            assert_eq!(click_key(s, size, "won_change_room"), [Message::ChangeRoom]);
+            widgets.iter().find(|p| p.key == "won_split_up").unwrap().bounds.y
+        };
+        let press = |s: &mut WonRootScreen, key: &str, pane| {
+            assert_eq!(click_key(s, size, key), [Message::TogglePane(pane)]);
+            assert!(s.update(Message::TogglePane(pane)).is_empty());
+        };
+        let middle = check(&s, true, true);
+        press(&mut s, "won_split_up", LobbyPane::Chat);
+        assert!(check(&s, true, false) < middle);
+        press(&mut s, "won_split_down", LobbyPane::Games);
+        assert!(check(&s, false, true) > middle);
+        assert_eq!(click_key(&s, size, "won_game_host"), [Message::HostGame]);
+        press(&mut s, "won_split_down", LobbyPane::Games);
+        assert_eq!(check(&s, true, true), middle);
+        assert_eq!(s.chat_input(), "unfinished");
+    }
+}
