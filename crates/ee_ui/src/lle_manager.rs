@@ -1,7 +1,6 @@
 //! `UIManager.cpp`'s C++ logic in Rust over one-statement shims (UI lane round 10): the manager's host's cases of
 //! more than one call ([`manager_call`], plugged in as `ee_ui_manager_host` before `UIManager::HostOp`), the UI
-//! texture's load, the events' host ([`event_call`], `ee_ui_event_host`), the database's load and removal, the
-//! shared mouse buttons. The manager's state and methods were already Rust (`managerobj.rs`).
+//! texture's load, the events' host ([`event_call`], `ee_ui_event_host`), and the database's load and removal.
 
 // the logic is the game's hosts (absent from the crate's own tests)
 #![cfg_attr(test, allow(dead_code))]
@@ -246,7 +245,7 @@ pub unsafe fn ee_ui_manager_load_database(
 }
 
 /// The constructor's body after the Rust manager is made: `Init` (its ops read the manager through the C++
-/// forwarders, so `mRust` must be set), then the shared mouse buttons looked up.
+/// forwarders, so `mRust` must be set).
 ///
 /// # Safety
 /// `manager` is the live manager `ee_ui_manager_new` made.
@@ -255,7 +254,6 @@ pub unsafe fn ee_ui_manager_start(manager: &crate::managerobj::EeUiManager) {
     use crate::managerobj::{ee_ui_manager_call, EeUiManagerCall};
     // SAFETY: the contract
     unsafe { ee_ui_manager_call(manager, EeUiManagerCall::Init, 0, 0, 0, core::ptr::null_mut()) };
-    ee_base::input::bindings::fetch_mouse_buttons();
 }
 
 /// The destructor: the Rust manager released and unregistered, then the database's tables deleted.
