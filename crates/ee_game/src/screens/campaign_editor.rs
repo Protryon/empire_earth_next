@@ -177,8 +177,7 @@ pub(crate) fn edit_box_text(control: u32, text: &[u8]) -> Vec<u8> {
         }
         return out;
     }
-    let terminated = ee_base::plat_ui::text::from_bytes(text);
-    let end = ee_base::plat_ui::text::offset(&ee_base::plat_ui::text::Platform, &terminated, EDIT_MAX_CHARS);
+    let end = ee_base::plat_core::utf8::bytes_of_chars(text, EDIT_MAX_CHARS);
     text[..end].to_vec()
 }
 

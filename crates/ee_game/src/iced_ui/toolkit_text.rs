@@ -89,13 +89,10 @@ impl ToolkitFont {
 
     /// `text` broken into the lines a multi-line label `width` pixels wide shows (`UITextLabel::SetText`).
     pub fn wrap(&self, text: &str, width: f32) -> Vec<String> {
-        let mut source = text.as_bytes().to_vec();
-        source.push(0);
         let mut lines = Vec::new();
         ee_base::plat_ui::wrap::split_lines(
-            &ee_base::plat_ui::text::Platform,
             &mut |word: &[u8]| self.measure(&String::from_utf8_lossy(word)) as f32,
-            &source,
+            text.as_bytes(),
             width,
             &mut |line: &[u8]| lines.push(String::from_utf8_lossy(line).into_owned()),
         );

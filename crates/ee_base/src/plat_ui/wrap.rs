@@ -1,121 +1,79 @@
-//! A multi-line `UITextLabel`'s word wrapping (was `UITextLabel::ReadWord`, `ReadLine` and the line loop of
-//! `SetText`): UTF-8 bytes (decision D6; characters are code points) cut into lines that fit the text rectangle,
-//! by whole words, an over-wide first word cut by width.
-//!
-//! Text is bytes with a NUL terminator, stepped through the C runtime's multibyte functions ([`Mbcs`]), as the C++
-//! did with `PlatMbsInc`/`PlatMbsNInc`/`PlatIsMbcSpace`. Widths come from the caller (`GEText`'s extent of a word;
-//! the C++ keeps the text object, whose last measured text is a side effect the label lives with).
-//!
-//! The quirks are kept: a word stops after 256 characters but counts 257 when text follows, so the line skips the
-//! 257th character (the line itself is copied from the source, so only the next line loses it); a line ends after a
-//! newline, which the stored line drops.
+//! Word wrapping for multiline UI labels. Unlike an editable description, a label measures
+//! whole words, drops line endings and stops when no character fits.
 
+use crate::plat_core::utf8;
 use crate::plat_ui::rect::{um_floor, um_floor_unsigned};
-use crate::plat_ui::text::Mbcs;
-use crate::plat_ui::text::{at_end, ends_word, is_line_end};
-#[cfg(test)]
-use crate::plat_ui::text::{Platform, SingleByte};
 
-/// `ReadWord`: the next word of `text` (NUL-terminated), up to and including a space, tab or newline, at most 256
-/// characters -> (the character count, the word's bytes). The count is 257 when the cap stops a word that goes on.
-pub(crate) fn read_word(m: &impl Mbcs, text: &[u8]) -> (u32, Vec<u8>) {
-    let mut count: u32 = 0;
-    let mut at = 0;
-    let mut word = Vec::new();
-    loop {
-        if at_end(text, at) {
+/// A word includes its trailing separator. The original ReadWord counts the 257th
+/// character of a long word but never includes it in the measured text.
+fn read_word(text: &[u8]) -> (usize, &[u8]) {
+    let mut count = 0;
+    let mut end = 0;
+    for (at, cp, len) in utf8::chars(text) {
+        if cp == 0 {
             break;
         }
-        let under = count < 256;
         count += 1;
-        if !under {
+        if count > 256 {
             break;
         }
-        let next = m.inc(text, at);
-        let ch = &text[at..next];
-        word.extend_from_slice(ch);
-        if ends_word(m, ch) {
+        end = at + len;
+        if utf8::is_space(cp) {
             break;
         }
-        at = next;
     }
-    (count, word)
+    (count, &text[..end])
 }
 
-/// NUL-terminated copy.
-fn terminated(bytes: &[u8]) -> Vec<u8> {
-    let mut v = Vec::with_capacity(bytes.len() + 1);
-    v.extend_from_slice(bytes);
-    v.push(0);
-    v
-}
-
-/// `ReadLine`: how many characters of `text` (NUL-terminated) fit `width` by whole words; an over-wide first word is
-/// cut to the longest start narrower than the width. `measure` is the text's width (`GEText::GetTextExtent`).
-pub(crate) fn read_line(m: &impl Mbcs, measure: &mut impl FnMut(&[u8]) -> f32, text: &[u8], width: f32) -> u32 {
-    let mut total: u32 = 0;
-    let mut length: u32 = 0;
-    let mut at = 0;
-    while !at_end(text, at) {
-        let (count, word) = read_word(m, &text[at..]);
-        let mut word_length = count as i32;
-        let mut word = terminated(&word);
-        total = total.wrapping_add(um_floor(measure(&word[..word.len() - 1])) as u32);
+/// Count characters that fit by whole words. Only an oversized first word is
+/// shortened, and its shortened form must be strictly narrower than the row.
+fn read_line(measure: &mut impl FnMut(&[u8]) -> f32, mut text: &[u8], width: f32) -> usize {
+    let mut total = 0u32;
+    let mut length = 0;
+    while !text.is_empty() {
+        let (count, word) = read_word(text);
+        if count == 0 {
+            break;
+        }
+        total = total.wrapping_add(um_floor(measure(word)) as u32);
         if total as f32 > width {
             if length == 0 {
-                while word_length > 0 {
-                    word_length -= 1;
-                    let cut = m.ninc(&word, 0, word_length as usize);
-                    word.truncate(cut);
-                    word.push(0);
+                for n in (0..count).rev() {
+                    let cut = utf8::bytes_of_chars(word, n);
                     if (um_floor(measure(&word[..cut])) as u32) < um_floor_unsigned(width) {
-                        length = word_length as u32;
-                        break;
+                        return n;
                     }
                 }
             }
             break;
         }
-        length = length.wrapping_add(word_length as u32);
-        at = m.ninc(text, at, word_length as usize);
-        let last = m.ninc(&word, 0, (word_length - 1) as usize);
-        if is_line_end(&word, last) {
+        length += count;
+        let end = utf8::bytes_of_chars(text, count);
+        if text[end - 1] == b'\n' {
             break;
         }
+        text = &text[end..];
     }
     length
 }
 
-/// The line loop of `SetText` for a multi-line label: each line [`read_line`] gives, without a final newline, handed
-/// to `line` in order. Stops at the end of the text or at a line of no characters (nothing fits).
-pub fn split_lines(
-    m: &impl Mbcs,
-    measure: &mut impl FnMut(&[u8]) -> f32,
-    text: &[u8],
-    width: f32,
-    line: &mut impl FnMut(&[u8]),
-) {
-    let mut at = 0;
-    while !at_end(text, at) {
-        let length = read_line(m, measure, &text[at..], width);
+/// Visit the original UTF-8 byte slices, excluding line ends. An embedded NUL ends the source.
+pub fn split_lines(measure: &mut impl FnMut(&[u8]) -> f32, text: &[u8], width: f32, line: &mut impl FnMut(&[u8])) {
+    let mut text = text.split(|&b| b == 0).next().unwrap_or_default();
+    while !text.is_empty() {
+        let length = read_line(measure, text, width);
         if length == 0 {
             break;
         }
-        let end = m.ninc(text, at, length as usize);
-        let copy = terminated(&text[at..end]);
-        let mut last = m.ninc(&copy, 0, (length - 1) as usize);
-        if !is_line_end(&copy, last) {
-            last = m.inc(&copy, last);
-        }
-        line(&copy[..last]);
-        at = end;
+        let (row, rest) = text.split_at(utf8::bytes_of_chars(text, length));
+        line(row.strip_suffix(b"\n").unwrap_or(row));
+        text = rest;
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::plat_ui::text::multi_byte_char;
 
     const GOLDEN: &str = include_str!("golden_label.txt");
 
@@ -171,8 +129,7 @@ mod tests {
     }
 
     fn lines_of(m: &mut Meter, text: &[u8], width: f32, into: &mut Vec<Vec<u8>>) {
-        let t = terminated(text);
-        split_lines(&SingleByte, &mut |w: &[u8]| m.measure(w), &t, width, &mut |l: &[u8]| into.push(l.to_vec()));
+        split_lines(&mut |w: &[u8]| m.measure(w), text, width, &mut |l: &[u8]| into.push(l.to_vec()));
     }
 
     fn listing(lines: &[Vec<u8>]) -> String {
@@ -201,17 +158,17 @@ mod tests {
                     out.push(line.to_string());
                     text = unhex(t[1]);
                     // its words, as the driver walked them
-                    let all = terminated(&text);
+                    let all = &text;
                     let mut at = 0;
-                    while all[at] != 0 {
-                        let (count, word) = read_word(&SingleByte, &all[at..]);
-                        out.push(format!("word {} -> {count} {}", hex(&all[at..all.len() - 1]), hex(&word)));
-                        at = SingleByte.ninc(&all, at, count as usize);
+                    while at < all.len() {
+                        let (count, word) = read_word(&all[at..]);
+                        out.push(format!("word {} -> {count} {}", hex(&all[at..]), hex(word)));
+                        at += utf8::bytes_of_chars(&all[at..], count);
                     }
                 }
                 "line" => {
                     out.push(line.to_string());
-                    let n = read_line(&SingleByte, &mut |w: &[u8]| m.measure(w), &terminated(&text), f(t[1]));
+                    let n = read_line(&mut |w: &[u8]| m.measure(w), &text, f(t[1]));
                     out.push(m.take());
                     out.push(format!("  = {n}"));
                 }
@@ -244,144 +201,83 @@ mod tests {
 
     #[test]
     fn a_long_word_counts_257_and_the_next_word_starts_one_later() {
-        let mut text = vec![b'w'; 300];
-        text.push(0);
-        let (count, word) = read_word(&SingleByte, &text);
+        let text = [b'w'; 300];
+        let (count, word) = read_word(&text);
         assert_eq!((count, word.len()), (257, 256));
-        let (count, word) = read_word(&SingleByte, &text[256..]);
+        let (count, word) = read_word(&text[256..]);
         assert_eq!((count, word.len()), (44, 44));
         // with nothing after the 256th character the count is exact
-        let mut exact = vec![b'v'; 256];
-        exact.push(0);
-        assert_eq!(read_word(&SingleByte, &exact).0, 256);
+        let exact = [b'v'; 256];
+        assert_eq!(read_word(&exact).0, 256);
     }
 
     #[test]
     fn a_word_ends_with_its_separator() {
-        let t = b"ab\tcd ef\ngh\0";
-        assert_eq!(read_word(&SingleByte, t), (3, b"ab\t".to_vec()));
-        assert_eq!(read_word(&SingleByte, &t[3..]), (3, b"cd ".to_vec()));
-        assert_eq!(read_word(&SingleByte, &t[6..]), (3, b"ef\n".to_vec()));
-        assert_eq!(read_word(&SingleByte, &t[9..]), (2, b"gh".to_vec()));
-        assert_eq!(read_word(&SingleByte, b"\0"), (0, Vec::new()));
-        // a no-break space (0xa0) is a negative char: never a space
-        assert_eq!(read_word(&SingleByte, b"a\xa0b c\0").1, b"a\xa0b ".to_vec());
+        let t = b"ab\tcd ef\ngh";
+        assert_eq!(read_word(t), (3, &b"ab\t"[..]));
+        assert_eq!(read_word(&t[3..]), (3, &b"cd "[..]));
+        assert_eq!(read_word(&t[6..]), (3, &b"ef\n"[..]));
+        assert_eq!(read_word(&t[9..]), (2, &b"gh"[..]));
+        assert_eq!(read_word(b""), (0, &b""[..]));
+        // A stray byte from a legacy encoding is one character, never a space.
+        assert_eq!(read_word(b"a\xa0b c\0").1, b"a\xa0b ");
+    }
+
+    #[test]
+    fn a_long_word_at_the_measurement_limit_never_splits_a_code_point() {
+        let text = "🍵".repeat(258);
+        let (count, word) = read_word(text.as_bytes());
+        assert_eq!((count, word.len()), (257, 256 * 4));
+        let mut lines = Vec::new();
+        split_lines(&mut |s| utf8::char_len(s) as f32, text.as_bytes(), 256.0, &mut |s| lines.push(s.to_vec()));
+        assert_eq!(lines, [text.as_bytes()[..257 * 4].to_vec(), "🍵".as_bytes().to_vec()]);
     }
 
     #[test]
     fn lines_break_at_newlines_and_drop_them() {
         let mut got = Vec::new();
-        let t = terminated(b"one\n\ntwo three");
-        split_lines(&SingleByte, &mut |w: &[u8]| w.len() as f32, &t, 100.0, &mut |l: &[u8]| got.push(l.to_vec()));
+        let t = b"one\n\ntwo three\0ignored";
+        split_lines(&mut |w: &[u8]| w.len() as f32, t, 100.0, &mut |l: &[u8]| got.push(l.to_vec()));
         assert_eq!(got, [b"one".to_vec(), b"".to_vec(), b"two three".to_vec()]);
     }
 
     #[test]
     fn an_over_wide_first_word_is_cut_by_width() {
-        let t = terminated(b"abcdefgh ij");
+        let t = b"abcdefgh ij";
         // one unit per byte, 5 wide: "abcd" (4 < 5) fits
-        assert_eq!(read_line(&SingleByte, &mut |w: &[u8]| w.len() as f32, &t, 5.0), 4);
+        assert_eq!(read_line(&mut |w: &[u8]| w.len() as f32, t, 5.0), 4);
         let mut got = Vec::new();
-        split_lines(&SingleByte, &mut |w: &[u8]| w.len() as f32, &t, 5.0, &mut |l: &[u8]| got.push(l.to_vec()));
+        split_lines(&mut |w: &[u8]| w.len() as f32, t, 5.0, &mut |l: &[u8]| got.push(l.to_vec()));
         assert_eq!(got, [b"abcd".to_vec(), b"efgh ".to_vec(), b"ij".to_vec()]); // "efgh " is 5 wide: not over 5
-                                                                                // nothing fits a zero width: no lines at all
+                                                                                // Nothing fits a zero width.
         got.clear();
-        split_lines(&SingleByte, &mut |w: &[u8]| w.len() as f32, &t, 0.0, &mut |l: &[u8]| got.push(l.to_vec()));
+        split_lines(&mut |w: &[u8]| w.len() as f32, t, 0.0, &mut |l: &[u8]| got.push(l.to_vec()));
         assert!(got.is_empty());
-    }
-
-    /// A double-byte code page in the shape of Shift-JIS (lead bytes 0x81-0x9f) for the multibyte paths.
-    struct DoubleByte;
-
-    impl Mbcs for DoubleByte {
-        fn inc(&self, s: &[u8], at: usize) -> usize {
-            if self.is_lead(s[at]) && s[at + 1] != 0 {
-                at + 2
-            } else {
-                at + 1
-            }
-        }
-        fn ninc(&self, s: &[u8], at: usize, n: usize) -> usize {
-            let mut at = at;
-            for _ in 0..n {
-                if s[at] == 0 {
-                    break;
-                }
-                at = self.inc(s, at);
-            }
-            at
-        }
-        fn is_space(&self, c: u32) -> bool {
-            c == 0x20 || c == 0xffff_8140 // the ideographic space as GetMultiByteChar gives it
-        }
-        fn is_lead(&self, b: u8) -> bool {
-            (0x81..=0x9f).contains(&b)
-        }
-        fn is_digit(&self, c: u32) -> bool {
-            SingleByte.is_digit(c)
-        }
-        fn compare_no_case(&self, a: &[u8], b: &[u8]) -> i32 {
-            SingleByte.compare_no_case(a, b)
-        }
-    }
-
-    #[test]
-    fn the_platform_steps_ascii_like_a_single_byte_page() {
-        // whatever the test machine's code page, ASCII is single-byte and its spaces are the C locale's
-        let t: Vec<u8> = (1u8..0x80).chain([0u8]).collect();
-        for at in 0..t.len() - 1 {
-            assert_eq!(Platform.inc(&t, at), SingleByte.inc(&t, at));
-            assert_eq!(Platform.ninc(&t, at, 3), SingleByte.ninc(&t, at, 3));
-            assert_eq!(Platform.is_space(t[at] as u32), SingleByte.is_space(t[at] as u32), "{at}");
-            assert!(!Platform.is_lead(t[at]));
-        }
-        assert_eq!(Platform.ninc(&t, 120, 50), t.len() - 1);
-        let s = terminated(b"The quick brown fox jumps");
-        let mut a = Vec::new();
-        let mut b = Vec::new();
-        split_lines(&Platform, &mut |w: &[u8]| w.len() as f32, &s, 10.0, &mut |l: &[u8]| a.push(l.to_vec()));
-        split_lines(&SingleByte, &mut |w: &[u8]| w.len() as f32, &s, 10.0, &mut |l: &[u8]| b.push(l.to_vec()));
-        assert_eq!(a, b);
-    }
-
-    #[test]
-    fn double_byte_characters_stay_whole() {
-        assert_eq!(multi_byte_char(&DoubleByte, b"\x81\x40"), (0x81u8 as i8 as i32) << 8 | 0x40);
-        let t = b"\x82\xa0\x82\xa2\x81\x40x\0";
-        let (count, word) = read_word(&DoubleByte, t);
-        assert_eq!((count, word), (3, t[..6].to_vec()));
-        let mut got = Vec::new();
-        let t = terminated(b"\x82\xa0\x82\xa2\x82\xa4");
-        // two bytes, two units, per character; 5 wide: two characters fit
-        split_lines(&DoubleByte, &mut |w: &[u8]| w.len() as f32, &t, 5.0, &mut |l: &[u8]| got.push(l.to_vec()));
-        assert_eq!(got, [b"\x82\xa0\x82\xa2".to_vec(), b"\x82\xa4".to_vec()]);
     }
 
     #[test]
     fn utf8_words_wrap_by_code_point() {
         // one unit a character: the widths count code points, so a line holds as many accented letters as ASCII ones
-        let chars = |w: &[u8]| crate::plat_ui::text::char_len(&Platform, &terminated(w)) as f32;
-        let t = terminated("ab é€ 😀x\u{a0}y z".as_bytes());
-        let (count, word) = read_word(&Platform, &t);
-        assert_eq!((count, word), (3, b"ab ".to_vec()));
-        let (count, word) = read_word(&Platform, &t[3..]);
-        assert_eq!((count, word), (3, "é€ ".as_bytes().to_vec()), "three characters, six bytes");
+        let chars = |w: &[u8]| utf8::char_len(w) as f32;
+        let t = "ab é€ 😀x\u{a0}y z".as_bytes();
+        let (count, word) = read_word(t);
+        assert_eq!((count, word), (3, &b"ab "[..]));
+        let (count, word) = read_word(&t[3..]);
+        assert_eq!((count, word), (3, "é€ ".as_bytes()), "three characters, six bytes");
         // the lines are those of the same text in ASCII (one letter for each character, the spaces kept) on a
         // single-byte page: the wrap counts code points
         let ascii: Vec<u8> = "ab é€ 😀x\u{a0}y z".chars().map(|c| if c == ' ' { b' ' } else { b'q' }).collect();
         for width in [3.0, 5.0, 6.0, 9.0] {
             let (mut got, mut want) = (Vec::new(), Vec::new());
-            split_lines(&Platform, &mut |w: &[u8]| chars(w), &t, width, &mut |l: &[u8]| got.push(l.to_vec()));
-            split_lines(&SingleByte, &mut |w: &[u8]| w.len() as f32, &terminated(&ascii), width, &mut |l: &[u8]| {
-                want.push(l.len())
-            });
+            split_lines(&mut |w: &[u8]| chars(w), t, width, &mut |l: &[u8]| got.push(l.to_vec()));
+            split_lines(&mut |w: &[u8]| w.len() as f32, &ascii, width, &mut |l: &[u8]| want.push(l.len()));
             let got_chars: Vec<usize> = got.iter().map(|l| std::str::from_utf8(l).unwrap().chars().count()).collect();
             assert_eq!(got_chars, want, "width {width}: {got:?}");
         }
         // an over-wide word is cut between characters, never inside one
         let mut got = Vec::new();
-        let t = terminated("éééééé".as_bytes());
-        split_lines(&Platform, &mut |w: &[u8]| chars(w), &t, 4.0, &mut |l: &[u8]| got.push(l.to_vec()));
+        let t = "éééééé".as_bytes();
+        split_lines(&mut |w: &[u8]| chars(w), t, 4.0, &mut |l: &[u8]| got.push(l.to_vec()));
         assert!(got.iter().all(|l| std::str::from_utf8(l).is_ok()), "{got:?}");
         assert_eq!(got.concat(), "éééééé".as_bytes());
     }

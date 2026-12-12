@@ -475,9 +475,8 @@ impl TriggerDraft {
     }
 
     pub fn chat_line(text: &[u8]) -> &[u8] {
-        use ee_base::plat_ui::text::{Mbcs, Platform};
         let line = text.split(|b| matches!(b, 0 | b'\r' | b'\n')).next().unwrap_or_default();
-        &line[..Platform.ninc(line, 0, 255)]
+        &line[..ee_base::plat_core::utf8::bytes_of_chars(line, 255)]
     }
 
     pub fn set(&mut self, description: bool, text: &[u8]) {
@@ -486,9 +485,8 @@ impl TriggerDraft {
             self.description = text.into();
         } else {
             // The shared name box (0x7db) accepted 0x1c characters, including for generated names.
-            use ee_base::plat_ui::text::{Mbcs, Platform};
             let line = text.split(|&b| b == b'\r' || b == b'\n').next().unwrap_or_default();
-            self.name = line[..Platform.ninc(line, 0, 0x1c)].into();
+            self.name = line[..ee_base::plat_core::utf8::bytes_of_chars(line, 0x1c)].into();
         }
     }
 }
