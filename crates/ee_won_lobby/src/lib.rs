@@ -76,6 +76,7 @@ pub(crate) mod routelogic;
 pub(crate) mod routing;
 #[cfg(test)]
 pub(crate) mod scrolltext;
+pub mod server_filter;
 #[cfg(test)]
 pub mod srvlistctl;
 pub(crate) mod staging;
