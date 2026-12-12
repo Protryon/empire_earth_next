@@ -1723,20 +1723,7 @@ pub(crate) fn mf_start_selection(call: usize) {
 }
 
 pub(crate) fn mf_start_command(call: usize) {
-    let form = fc(call).o.mForm;
-    let (x, y) = crate::screens::uit_direct::sh_form_mouse(form);
-    let ctl = direct::control(form, crate::screens::ui_ids::EEMainGameControl::kMainGameCommandUnits as u32);
-    let fields = direct::with_fields(ctl, |f| f.mKindRecord).unwrap_or(core::ptr::null_mut());
-    // SAFETY: live `EEUICCommandUnits` control and its record
-    unsafe {
-        crate::screens::hud_ctl_ffi::ee_screens_command_units(
-            fields.cast(),
-            ctl,
-            crate::screens::command_units::EE_SCREENS_CU_DO_START,
-            x,
-            y,
-        );
-    }
+    crate::screens::ui14a_direct::update_command(fc(call).o.mForm, true);
 }
 
 pub(crate) fn gate_preview(x: f32, y: f32, direction: EeScreensShimLongOut) {

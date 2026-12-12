@@ -49,6 +49,11 @@ impl Gesture {
         self.facing
     }
 
+    /// A plain right click faces along the vector from group centre to the original world point.
+    pub fn group_facing(&self, centre: Ge2DPoint) -> f32 {
+        um_arctan2(-(self.point.x - centre.x), self.point.y - centre.y)
+    }
+
     pub fn cancel(&mut self) {
         self.active = false;
         self.facing = None;

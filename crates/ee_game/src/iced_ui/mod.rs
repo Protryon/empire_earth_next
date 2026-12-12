@@ -1432,8 +1432,8 @@ pub(crate) fn offer_mouse(event: Event) -> bool {
     let point = Point::new(pointer.x, pointer.y);
     mailbox(|m| {
         let Some(top) = m.stack.last().copied() else { return false };
-        // A lasso that starts on the map keeps its release even if the pointer crosses a panel.
-        if top == ScreenId::Hud && m.hud.selection.active() {
+        // A drag that starts on the map keeps its release even if the pointer crosses a panel.
+        if top == ScreenId::Hud && m.hud.world_capture() {
             return false;
         }
         let over_panel = hud::is_point_in_rects(point, &m.hud_hit_rects);

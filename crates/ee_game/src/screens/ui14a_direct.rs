@@ -1139,6 +1139,63 @@ fn click_execute(click: &mut GaF, x: f32, y: f32) {
     // SAFETY: the selection tool owns the live click action.
     unsafe { gaf::ee_screens_ga_click_execute(click, x, y, true, 1, false, 0.0, false) }
 }
+pub(crate) fn cancel_command() {
+    let mut drag = crate::iced_ui::hud_model::command_drag();
+    if drag.active {
+        drag.cancel();
+        crate::iced_ui::hud_model::publish_drag(drag);
+    }
+}
+
+/// A missed pick still sends the no-target action. A drag retains the original world
+/// height for the arrow and rechecks the target beneath the press on release.
+pub(crate) fn update_command(form: *mut c_void, begin: bool) {
+    use crate::iced_ui::{hud::CTL_COMMAND_UNITS, hud_model};
+    use crate::screens::{command_units::gesture::Gesture, cu_direct as cu, hud_views, input_direct, obj_direct};
+    let at = crate::gamecpp::msg_direct::mouse_position();
+    let mut drag = hud_model::command_drag();
+    let execute = |point, angle, dragged| {
+        cu::execute(
+            objects(form).mMouseClick as usize,
+            point,
+            ee_base::input::ffi::keyboard_modifiers(),
+            angle,
+            dragged,
+        );
+    };
+    if begin {
+        let Some(point) = cu::point_at(at) else {
+            execute(None, None, false);
+            return;
+        };
+        if drag.slot.is_none() {
+            drag = Gesture::new(CTL_COMMAND_UNITS, obj_direct::view_rect());
+        }
+        drag.begin(at, point, hud_views::selection_takes_facing());
+    } else if input_direct::mouse_right_just_unpressed() {
+        let point = cu::point_at(drag.down).map(|p| Ge2DPoint { x: p.x, y: p.y });
+        let dragged = drag.facing.is_some();
+        let angle = drag.facing.or_else(|| {
+            drag.can_face.then(|| {
+                cu::cu_bounds_reset();
+                cu::cu_group_bounds();
+                cu::cu_bounds_center();
+                drag.group_facing(Ge2DPoint { x: cu::cu_center_x(), y: cu::cu_center_y() })
+            })
+        });
+        drag.cancel();
+        hud_model::publish_drag(drag);
+        execute(point, angle, dragged);
+        return;
+    } else if !input_direct::mouse_right_down() {
+        drag.cancel();
+    } else if drag.can_face {
+        let target = cu::ground(at, drag.point.z);
+        drag.update(at, target, obj_direct::window_size(false) as f32);
+    }
+    hud_model::publish_drag(drag);
+}
+
 fn release_bounds() {
     use crate::screens::{obj_direct, tk_direct};
     tk_direct::mouse_set_bounds(0.0, 0.0, obj_direct::window_size(false) as f32, obj_direct::window_size(true) as f32);

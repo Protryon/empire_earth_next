@@ -1390,6 +1390,7 @@ pub fn draw_frame() {
         #[cfg(not(test))]
         {
             let rect = if rt.layers.iter().any(|layer| matches!(layer, Screen::Hud(_))) {
+                super::hud_model::command_drag().draw();
                 super::hud_model::world_selection().outline()
             } else if rt
                 .layers

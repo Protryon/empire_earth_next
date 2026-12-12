@@ -358,7 +358,7 @@ fn skip_model_owned_hud_labels_on_the_world_input_form() {
     }
     assert!(!creates_toolkit_control(FORM_MAIN_GAME, CTL_MINIMAP));
     assert!(!creates_toolkit_control(FORM_MAIN_GAME, CTL_SELECT_UNITS));
-    assert!(creates_toolkit_control(FORM_MAIN_GAME, CTL_COMMAND_UNITS));
+    assert!(!creates_toolkit_control(FORM_MAIN_GAME, CTL_COMMAND_UNITS));
     assert!(!creates_toolkit_control(crate::iced_ui::FORM_SETTINGS, CTL_COMMAND_UNITS));
 }
 
@@ -483,4 +483,30 @@ fn command_counts_and_keyboard_releases_follow_the_current_selection() {
     assert_eq!(panel.queue_op(110, EE_SCREENS_MGR_OP_BUTTON_TECH, 0), EE_SCREENS_MGR_COMMAND);
     panel.bind_command(110, unit);
     assert!(!panel.command_key(110, false));
+}
+
+#[test]
+fn world_gestures_keep_capture_across_panel_edges_until_release_or_cancel() {
+    use crate::screens::editor_object::selection::{Button, Gesture, Pointer};
+    use ee_base::math::types::{Ge2DPoint, GeRectangle};
+    let mut model = HudModel::default();
+    let mut pointer =
+        Pointer { view: GeRectangle::new(0., 0., 160., 100.), press: Some(Button::Left), ..Default::default() };
+    let at = Ge2DPoint { x: 64., y: 60. };
+    assert!(!model.world_capture());
+    assert_eq!(model.selection.update(at, pointer), Some(Gesture::Begin));
+    assert!(model.world_capture());
+    pointer.press = None;
+    pointer.held[0] = true;
+    let panel = Ge2DPoint { x: 100., y: 140. };
+    assert!(model.selection.update(panel, pointer).is_none());
+    assert!(model.world_capture());
+    assert!(model.selection.outline().unwrap().bottom <= pointer.view.bottom);
+    pointer.released[0] = true;
+    assert!(matches!(model.selection.update(panel, pointer), Some(Gesture::Box(Button::Left, _))));
+    assert!(!model.world_capture());
+    model.command_drag.begin(at, Default::default(), true);
+    assert!(model.world_capture());
+    model.command_drag.cancel();
+    assert!(!model.world_capture());
 }

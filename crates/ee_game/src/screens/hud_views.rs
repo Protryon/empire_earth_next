@@ -349,6 +349,16 @@ pub(crate) fn select_units(op: u32, a: i64) -> Option<i64> {
     })
 }
 
+pub(crate) fn selection_takes_facing() -> bool {
+    let t = token();
+    group(&t).is_some_and(|g| {
+        (0..g.len()).any(|i| {
+            unit(&t, g.unit_handle(i as usize) as i64)
+                .is_some_and(|u| super::command_units::FACING_CATEGORIES.contains(&(category(&u) as i64)))
+        })
+    })
+}
+
 /// The right-drag command's reads (`EEUICCommandUnits::RustOp`): the selection's count and its unit `a`'s class
 /// category.
 pub(crate) fn command_units(op: u32, a: i64) -> Option<i64> {

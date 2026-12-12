@@ -250,7 +250,7 @@ pub(crate) unsafe fn main_form(
             0
         }
         // ---- the form
-        EE_SCREENS_MF_OP_MOUSE_CAPTURED if crate::iced_ui::hud_model::world_selection().active() => 1,
+        EE_SCREENS_MF_OP_MOUSE_CAPTURED if crate::iced_ui::hud_model::world_capture() => 1,
         EE_SCREENS_MF_OP_MOUSE_CAPTURED => (direct::form_call(form, EeUiFormCall::MouseCaptured, 0, 0) != 0) as i64,
         EE_SCREENS_MF_OP_ADD_DIRTY => {
             // io.f is (left, top, right, bottom); the manager's call takes a GERectangle's order (bottom, left,
@@ -293,16 +293,19 @@ pub(crate) unsafe fn main_form(
         }
         EE_SCREENS_MF_OP_BASE_COPY_DATA => direct::form_call(form, EeUiFormCall::CopyData, 0, 0) as i32 as i64,
         #[cfg(not(test))]
-        EE_SCREENS_MF_OP_BASE
-            if a == EE_SCREENS_MF_BASE_UPDATE_MOUSE && crate::iced_ui::hud_model::world_selection().active() =>
-        {
-            crate::screens::ui14a_direct::update_selection(form, false);
+        EE_SCREENS_MF_OP_BASE if a == EE_SCREENS_MF_BASE_UPDATE_MOUSE && crate::iced_ui::hud_model::world_capture() => {
+            if crate::iced_ui::hud_model::world_selection().active() {
+                crate::screens::ui14a_direct::update_selection(form, false);
+            } else {
+                crate::screens::ui14a_direct::update_command(form, false);
+            }
             0
         }
         EE_SCREENS_MF_OP_BASE => {
             #[cfg(not(test))]
             if matches!(a, EE_SCREENS_MF_BASE_CLOSE | EE_SCREENS_MF_BASE_DEACTIVATE) {
                 crate::screens::ui14a_direct::cancel_selection();
+                crate::screens::ui14a_direct::cancel_command();
             }
             let call = match a {
                 EE_SCREENS_MF_BASE_ACTIVATE => EeUiFormCall::Activate,

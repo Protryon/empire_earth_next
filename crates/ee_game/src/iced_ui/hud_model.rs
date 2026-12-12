@@ -38,6 +38,7 @@ pub(crate) struct BoxVisuals {
 /// The HUD's model (see the module).
 #[derive(Clone, Debug, Default, PartialEq)]
 pub(crate) struct HudModel {
+    pub(crate) command_drag: crate::screens::command_units::gesture::Gesture,
     pub(crate) selection: crate::screens::editor_object::selection::Selection,
     /// Line zero by form slot. A missing entry uses the database initial value. An empty line is an explicit clear.
     labels: BTreeMap<u32, String>,
@@ -221,6 +222,20 @@ pub(crate) fn with_selection<R>(f: impl FnOnce(&mut crate::screens::editor_objec
     super::mailbox::mailbox(|m| f(&mut m.hud.selection))
 }
 
+pub(crate) fn world_capture() -> bool {
+    super::mailbox::mailbox(|m| m.hud.world_capture())
+}
+
+#[cfg(not(test))]
+pub(crate) fn command_drag() -> crate::screens::command_units::gesture::Gesture {
+    super::mailbox::mailbox(|m| m.hud.command_drag.clone())
+}
+
+#[cfg(not(test))]
+pub(crate) fn publish_drag(drag: crate::screens::command_units::gesture::Gesture) {
+    super::mailbox::mailbox(|m| m.hud.command_drag = drag);
+}
+
 pub(crate) fn world_selection() -> crate::screens::editor_object::selection::Selection {
     super::mailbox::mailbox(|m| m.hud.selection)
 }
@@ -229,7 +244,11 @@ pub(crate) fn owns_control(index: u32) -> bool {
     // Unused statistics, the developer lists and hidden debug overlays have no runtime widgets.
     matches!(
         index,
-        super::hud::CTL_SELECT_UNITS | super::hud::CTL_MINIMAP | super::hud::CTL_ERROR_LOG | 95..=99 | 224 | 254
+        super::hud::CTL_COMMAND_UNITS
+            | super::hud::CTL_SELECT_UNITS
+            | super::hud::CTL_MINIMAP
+            | super::hud::CTL_ERROR_LOG
+            | 95..=99 | 224 | 254
     ) || matches!(
         index,
         super::hud::CTL_DIALOG_PORTRAIT | super::hud::CTL_DIALOG_MESSAGE | super::hud::CTL_UNIT_ICON_BAR
@@ -405,6 +424,10 @@ pub(crate) fn unit_info_contains(x: f32, y: f32) -> bool {
 }
 
 impl HudModel {
+    pub(super) fn world_capture(&self) -> bool {
+        self.selection.active() || self.command_drag.active
+    }
+
     fn unit_info_contains(&self, db: &super::hud::Form11Db, size: (f32, f32), x: f32, y: f32) -> bool {
         let Some(bg) = db.backgrounds.iter().find(|bg| bg.id == super::hud::BG_UNIT_INFO_TRANSLUCENT) else {
             return false;

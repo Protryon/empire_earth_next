@@ -121,6 +121,11 @@ pub(crate) fn mf_mouse_position(x: f32, y: f32) {
 pub(crate) fn manager_update_ui() {
     if let Some(manager) = super::ui_objects::live_manager() {
         let p = msg_direct::mouse_position();
+        // A model-owned drag has no captured toolkit control. Keep sampling it even on
+        // frames without a device notification so movement and release are delivered.
+        if crate::iced_ui::hud_model::world_capture() {
+            manager.request_input_update();
+        }
         manager.update_input(p.x, p.y, || super::ui_helpers::screenshot_shortcut(&mut super::game_cpp::Ffi));
         ee_audio::sound::menu_music::update(get!(gSoundManager) as usize);
     }
