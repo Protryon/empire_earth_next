@@ -110,11 +110,12 @@ fn object_choice(word: &str) -> Option<crate::screens::editor_object::ObjectChoi
     match word.strip_prefix('%').map(strtoul_0) {
         Some(248) => Some(ObjectChoice::Proximity),
         Some(251) => Some(ObjectChoice::Attribute),
+        Some(261) => Some(ObjectChoice::State),
         Some(_) => None,
         // Form::control_by_id searches backwards. ID 0x849 selected the later
         // near-object list, so only the indexed slot selects proximity.
-        None if strtoul_0(word) == 0x84b => Some(ObjectChoice::Attribute),
-        None => None,
+        None if strtoul_0(word) == 0x849 => None,
+        None => ObjectChoice::from_id(strtoul_0(word)),
     }
 }
 
@@ -1434,6 +1435,7 @@ mod tests {
         assert_eq!(object_choice("0x849"), None);
         assert_eq!(object_choice("%251"), object_choice("0x84b"));
         assert_eq!(object_choice("%249"), None);
+        assert_eq!(object_choice("%261"), object_choice("0x851"));
         assert_eq!(object_filter("%250"), Some(crate::screens::editor_object::ObjectFilter::Attribute));
         assert_eq!(object_filter("0x84a"), object_filter("%250"));
         assert_eq!(object_number("%253"), object_number("0x84a"));
