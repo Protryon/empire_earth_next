@@ -1440,6 +1440,7 @@ pub struct HudUnitIconBar<'a, M> {
     width: Length,
     height: Length,
     on_click: Option<Box<dyn Fn(UnitIconClick) -> M + 'a>>,
+    on_shift_release: Option<Box<dyn Fn() -> M + 'a>>,
 }
 
 impl<'a, M> HudUnitIconBar<'a, M> {
@@ -1452,11 +1453,17 @@ impl<'a, M> HudUnitIconBar<'a, M> {
             width: Length::Fill,
             height: Length::Fill,
             on_click: None,
+            on_shift_release: None,
         }
     }
 
     pub fn on_click(mut self, handler: impl Fn(UnitIconClick) -> M + 'a) -> Self {
         self.on_click = Some(Box::new(handler));
+        self
+    }
+
+    pub fn on_shift_release(mut self, handler: impl Fn() -> M + 'a) -> Self {
+        self.on_shift_release = Some(Box::new(handler));
         self
     }
 
@@ -1510,6 +1517,11 @@ impl<M, R: crate::UiRenderer> Widget<M, iced_core::Theme, R> for HudUnitIconBar<
     ) {
         let state = tree.state.downcast_mut::<HudUnitIconBarState>();
         if let Event::Keyboard(keyboard::Event::ModifiersChanged(mods)) = event {
+            if state.modifiers.shift() && !mods.shift() {
+                if let Some(release) = &self.on_shift_release {
+                    shell.publish(release());
+                }
+            }
             state.modifiers = *mods;
         }
         let bounds = layout.bounds();

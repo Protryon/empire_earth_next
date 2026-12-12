@@ -148,7 +148,15 @@ impl hud::HudHost for LiveHudHost {
     }
 
     fn unit_icon_bar(&mut self) -> hud::UnitIconBarSnapshot {
-        mailbox(|m| m.hud.icon_bar.clone())
+        mailbox(|m| {
+            let mut bar = m.hud.icon_bar.clone();
+            for &index in &m.hud.icon_selection.select_icons {
+                if let Some(slot) = bar.slots.get_mut(index as usize) {
+                    slot.marked = true;
+                }
+            }
+            bar
+        })
     }
 
     fn portrait(&mut self) -> hud::PortraitFace {
@@ -246,8 +254,14 @@ pub(crate) fn dispatch_hud_action(form: Cpp, action: hud::Action) {
             unit.select(&mut host, shift);
         }
         hud::Action::SavedGroup { group, click } => {
-            let ctl = direct::control(form, hud::CTL_CONTROL_GROUP_FIRST + group);
-            crate::screens::shells_ffi::with_kind(ctl, |kind, c| kind.hud_saved_group_click(c, group, click));
+            let Some(occupied) = mailbox(|m| m.hud.saved_groups.get(group as usize).copied()) else { return };
+            crate::screens::shells_saved::hud_saved_group_click(
+                &mut crate::screens::game_cpp::Ffi,
+                group,
+                click,
+                occupied,
+                super::super::hud_model::record_saved_group,
+            );
         }
         hud::Action::Upgrade { control, right_button } => {
             let ctl = direct::control(form, control);
@@ -268,8 +282,24 @@ pub(crate) fn dispatch_hud_action(form: Cpp, action: hud::Action) {
             }
         }
         hud::Action::UnitIconClick(click) => {
-            let ctl = direct::control(form, hud::CTL_UNIT_ICON_BAR);
-            crate::screens::shells_ffi::with_kind(ctl, |kind, c| kind.hud_unit_icon_click(c, click));
+            // Game sends can re-enter the UI. Only collecting a mark mutates this input state.
+            let (mut selection, count) = mailbox(|m| (m.hud.icon_selection.clone(), m.hud.icon_count));
+            let before = selection.select_ids.len();
+            selection.hud_click(&mut crate::screens::icon_bar::HudInput, count, click);
+            if selection.select_ids.len() != before {
+                mailbox(|m| m.hud.icon_selection = selection);
+            }
+        }
+        hud::Action::FinishIconSelection => {
+            let mut selection = mailbox(|m| {
+                let selection = &mut m.hud.icon_selection;
+                let show_cargo = selection.show_cargo;
+                std::mem::replace(
+                    selection,
+                    crate::screens::icon_bar::IconSelection { show_cargo, ..Default::default() },
+                )
+            });
+            selection.finish(&mut crate::screens::icon_bar::HudInput);
         }
     }
 }

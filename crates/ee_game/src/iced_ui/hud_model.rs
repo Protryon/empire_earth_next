@@ -32,9 +32,24 @@ pub(crate) struct HudModel {
     /// Line zero by form slot. A missing entry still belongs to the toolkit. An empty line is an explicit clear.
     labels: BTreeMap<u32, String>,
     commands: BTreeMap<u32, CommandFace>,
+    /// Occupancy as of the latest refresh, hotkey or HUD click.
+    pub(crate) saved_groups: [bool; super::hud::CTL_CONTROL_GROUP_COUNT],
     pub(crate) portrait: PortraitFace,
     pub(crate) box_visuals: BoxVisuals,
     pub(crate) icon_bar: UnitIconBarSnapshot,
+    /// Ctrl selects across the whole group, including icons beyond the visible strip.
+    pub(crate) icon_count: usize,
+    pub(crate) icon_selection: crate::screens::icon_bar::IconSelection,
+}
+
+/// A saved group's presence decides whether a left click saves the selection or recalls it.
+#[cfg(not(test))]
+pub(crate) fn record_saved_group(group: u32, occupied: bool) {
+    super::mailbox::mailbox(|m| {
+        if let Some(slot) = m.hud.saved_groups.get_mut(group as usize) {
+            *slot = occupied;
+        }
+    });
 }
 
 /// The colour code a bar has before the status box set one (green).
