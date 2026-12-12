@@ -292,12 +292,7 @@ fn bar(at: UiPoint, len: f32, style: u32, border: u32, log: &mut Vec<String>) ->
     log.push(format!("  button-new {} {} dec 0 bitmaps {inn} {ip}", h(l.increment.x), h(l.increment.y)));
     let mark = 1usize;
     Fake {
-        f: ScrollBarFields {
-            slider: mark,
-            increment_pressed: false,
-            decrement_pressed: false,
-            slider_pressed: false,
-        },
+        f: ScrollBarFields { slider: mark, increment_pressed: false, decrement_pressed: false, slider_pressed: false },
         rect: l.rect,
         parts: [button(l.increment), button(at), l.slider],
         style,

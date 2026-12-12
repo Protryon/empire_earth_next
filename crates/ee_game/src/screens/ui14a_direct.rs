@@ -1275,7 +1275,6 @@ pub(crate) fn cur_t_tile_height(ctx: usize) -> f32 {
         .map_or(0.0, |tile| tile.height())
 }
 
-
 /// `gCommunications != NULL ? gCommunications->GetNumHumanPlayers() : 0`.
 pub(crate) fn ui_humans() -> i64 {
     if crate::gamecpp::globals::have!(gCommunications) {
