@@ -596,7 +596,6 @@ shims! {
     fn texture_mip_point(texture: usize) = obj_direct::texture_mip_point;
     fn texture_mip_bias(texture: usize, bias: f32) = obj_direct::texture_mip_bias;
     fn texture_clamp(texture: usize) = obj_direct::texture_clamp;
-    fn bitmap_new() -> usize = obj_direct::bitmap_new;
     fn bitmap_dereference(bitmap: usize) = obj_direct::ref_release;
     fn control_delete(control: usize) = scr_direct::control_delete;
     fn pgs_campaign_first_from_civ() = es_direct::pgs_campaign_first_from_civ;
@@ -825,9 +824,7 @@ shims! {
     fn unit_class_count() -> u32 = ui14a_direct::unit_class_count;
     fn unit_class_exists(kind: u32) -> bool = ui14a_direct::unit_class_exists;
     fn player_class_has_button(kind: u32) -> bool = tech_direct::player_class_has_button;
-    fn mf_info_set_face(rec: usize, bitmap: usize, portrait: usize) = ui15a_direct::mf_info_set_face;
-    fn ui_bitmap_set_bitmap(control: usize, bitmap: usize) = ui15a_direct::ui_bitmap_set_bitmap;
-    fn control_refresh_opacity(control: usize) = obj_direct::control_refresh_opacity;
+    fn mf_info_portrait_id(rec: usize) -> i64 = ui15a_direct::mf_info_portrait_id;
     fn mf_info_load_sound(rec: usize, sample: EeScreensShimULongOut, length: EeScreensShimULongOut) = ui15a_direct::mf_info_load_sound;
     fn mf_poll_new(rec: usize, milliseconds: u32) = ui14a_direct::mf_poll_new;
     fn mf_poll_start(rec: usize) = ui14a_direct::mf_poll_start;

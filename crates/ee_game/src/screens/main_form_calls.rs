@@ -257,14 +257,8 @@ pub(crate) fn call<C: Cpp + ?Sized>(
             (kind < c.unit_class_count() && c.unit_class_exists(kind) && c.player_class_has_button(kind)) as i64
         }
         EE_SCREENS_MF_OP_INFO_PORTRAIT => {
-            let portrait = c.mf_control(rec, EE_SCREENS_MF_CTL_DIALOG_PORTRAIT as u32);
-            let bitmap = c.bitmap_new();
-            c.mf_info_set_face(rec, bitmap, portrait);
-            c.ui_bitmap_set_bitmap(portrait, bitmap);
-            c.control_set_display_mode(portrait, MODE_SHOWN);
-            crate::iced_ui::hud_model::record_visible(EE_SCREENS_MF_CTL_DIALOG_PORTRAIT as u32, true);
-            c.control_refresh_opacity(portrait);
-            c.bitmap_dereference(bitmap);
+            let id = c.mf_info_portrait_id(rec);
+            crate::iced_ui::hud_model::record_dialog_portrait(id);
             0
         }
         EE_SCREENS_MF_OP_INFO_SOUND => {

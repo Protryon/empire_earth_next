@@ -1973,21 +1973,15 @@ pub(crate) fn gate_preview_at_mouse(direction: EeScreensShimLongOut) {
     );
 }
 
-pub(crate) fn mf_info_set_face(call: usize, bitmap: usize, portrait: usize) {
-    let unit_type = ee_sim::ids::ScenarioMessageId::from_raw(fc(call).o.mMessage as usize as u64)
-        .and_then(|id| ee_sim::scenario::store::with_message(id, |m| m.mFields.mUnitType as u32))
-        .unwrap_or(0);
+/// Use the player's current upgrade, just like the selection portrait.
+pub(crate) fn mf_info_portrait_id(call: usize) -> i64 {
+    let unit_type = crate::screens::uit_direct::mf_info_unit_type(call);
     let upgrade = r::player_upgrade(es_direct::current_player(), unit_type);
     let button = r::stats_links(upgrade).mButton;
-    let rect = direct::with_fields(portrait as Cpp, |f| f.mRectangle).unwrap_or_default();
-    let scr = crate::screens::obj_direct::sh_screen_index(portrait);
-    crate::gamecpp::db_media::ee_gamecpp_db_button_bitmap(
-        button.as_ptr().cast(),
-        true,
-        ptr::<c_void>(bitmap as usize),
-        core::ptr::from_ref(&rect).cast(),
-        scr as u32,
-    );
+    if button.is_null() {
+        return -1;
+    }
+    crate::screens::uit_direct::mg_object_id(button.raw())
 }
 
 pub(crate) fn ui_bitmap_set_bitmap(control: usize, bitmap: usize) {

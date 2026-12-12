@@ -90,6 +90,7 @@ const CTL_RALLY_ATOMIC: u32 = 210;
 pub const CTL_CONTROL_GROUP_FIRST: u32 = 212;
 pub const CTL_CONTROL_GROUP_COUNT: usize = 10;
 pub const CTL_UNIT_ICON_BAR: u32 = 222;
+pub const CTL_DIALOG_PORTRAIT: u32 = crate::screens::main_form::EE_SCREENS_MF_CTL_DIALOG_PORTRAIT as u32;
 pub const CTL_HIDDEN_UNITS: u32 = 225;
 pub const CTL_MINIMAP_FLARE: u32 = 227;
 const CTL_BEHAVIOR_STAND_GROUND: u32 = 228;
@@ -1340,6 +1341,7 @@ impl Snapshot {
             };
             let CommandFace { icon_id: button_icon_id, disabled, queue_count } = match ctl.role {
                 ControlRole::Button => host.command_face(ctl.index),
+                ControlRole::Bitmap if ctl.index == CTL_DIALOG_PORTRAIT => host.command_face(ctl.index),
                 ControlRole::Portrait => {
                     let portrait = host.portrait((rect_frac[2] - rect_frac[0]) * fw);
                     portrait_progress = portrait.progress;
