@@ -321,6 +321,7 @@ fn at(v: &[isize], i: usize) -> isize {
     v.get(i).copied().unwrap_or(0)
 }
 
+#[cfg(test)]
 fn bits2(a: f32, b: f32) -> isize {
     (a.to_bits() as u64 | (b.to_bits() as u64) << 32) as isize
 }
