@@ -1957,3 +1957,17 @@ Decided by the owner on 2026-12-10 (recorded by `p3-0`). They override the secti
   Both Linux builds, unsafe ratchet, Rust gate (7,714 passed, 10 ignored), gameplay tour, AI and LAN passed.
   EE-SIM editor matched all 14,528 pre-change lines. Internet delivery tested offline only. The previous
   checkpoint's WON comparison passed 32/33. The host adapter dialog exceeded its text limit on Linux.
+
+- 2026-12-12, integration d0afcf9e9. HUD now routes 27 database button bindings and nine attribute
+  upgrades through typed commands. Blank-map elevation reads a single input snapshot. Campaign selection
+  fires once and locked campaign editor controls are read-only. Random Map handles long lists, relative
+  end epochs, reverse colour cycling and unavailable AI engines. Settings preserves device order and
+  refreshes defaults. Scenario summaries now show six tabs. The fixture waits for the existing server
+  hold before starting production. Three diplomacy captures agreed and both reference comparisons in
+  the fixture worktree passed diplomacy at 0.0998% non-text drift, with 12 editor views outside limits.
+  Both integrated Linux release builds, unsafe ratchet, Rust gate (7,731 passed, 10 ignored), tour,
+  AI and LAN passed. The 14,528-line editor replay matched its baseline. Seed 2 passed the C++ oracle
+  (106 matching digests, four with no golden) and effects (three matching). Tour visual gate passed.
+  The combined iced exercise completed both 70-milestone captures. Frozen comparison passed 59/70,
+  including diplomacy and editor Players. Eleven editor views still exceeded limits. The real wrong-view
+  region tests passed. WON comparison is running separately.
