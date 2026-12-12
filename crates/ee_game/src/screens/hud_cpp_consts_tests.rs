@@ -16,13 +16,14 @@ use crate::screens::status_button::*;
 use crate::screens::ui_manager_calls::*;
 
 /// The headers the C++ names come from.
-const HEADERS: [&str; 6] = [
+const HEADERS: [&str; 7] = [
     "crates/ee_base/src/string_ids.rs",
     "crates/ee_sim/src/game_ids.rs",
     "crates/ee_sim/src/unit_ids.rs",
     "crates/ee_data/src/world_constants.rs",
     "crates/ee_base/src/lle_enums.rs",
     "crates/ee_ui/src/ids.rs",
+    "crates/ee_base/src/plat_ui/control.rs",
 ];
 
 /// A C++ constant's value: `#define NAME value` or an enumerator `NAME = value,` of the headers.

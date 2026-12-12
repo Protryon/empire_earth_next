@@ -353,7 +353,9 @@ pub(in super::super) fn dispatch_won_internet_action(action: won_internet::Actio
                 won_internet::RootTab::DirectConnect => lanview::open_lan_tab(LanTab::DirectConnect),
             }
         }
-        won_internet::Action::OpenOptions => ee_won_lobby::lanview::open_lan_tab(ee_won_lobby::lanview::LanTab::Options),
+        won_internet::Action::OpenOptions => {
+            ee_won_lobby::lanview::open_lan_tab(ee_won_lobby::lanview::LanTab::Options)
+        }
         won_internet::Action::OpenCreateAccount => ee_won_lobby::lanview::open_create_account(),
         won_internet::Action::OpenTou => ee_won_lobby::lanview::open_tou(),
         won_internet::Action::OpenCredits => ee_won_lobby::lanview::open_credits(),
