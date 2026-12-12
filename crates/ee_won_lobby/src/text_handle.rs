@@ -22,7 +22,7 @@ pub(crate) struct TextHandle {
 }
 
 pub(crate) fn gstr_from_units(units: &[u32]) -> *mut TextHandle {
-    let header = Header { vtable: std::ptr::null(), refs: AtomicI32::new(0), kind: 0 };
+    let header = Header { vtable: std::ptr::null(), refs: AtomicI32::new(0), kind: rckind::EeWonRcKind::Text.raw() };
     // The host protocol carries a 16-bit unit count.
     let value = WonText::from_units(&units[..usize::from(units.len() as u16)]);
     Box::into_raw(Box::new(TextHandle { header, value }))
@@ -67,7 +67,7 @@ pub(crate) unsafe fn gstr_release(p: *const TextHandle) {
 pub(crate) unsafe extern "C" fn free(object: *mut c_void) {
     // SAFETY: all objects given to the network have the shared prefix.
     let kind = unsafe { (*object.cast::<Header>()).kind };
-    if kind == 0 {
+    if kind == rckind::EeWonRcKind::Text.raw() {
         // SAFETY: only text handles use zero.
         unsafe { drop(Box::from_raw(object.cast::<TextHandle>())) };
     } else if rckind::EeWonRcKind::is_net(kind) {
