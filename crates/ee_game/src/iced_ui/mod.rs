@@ -1461,7 +1461,7 @@ pub fn probed_editor_state_ext(probed: &[ee_iced::Probed]) -> Option<(i32, i32, 
         let ui_hidden = i32::from(has("et_chk_hide_ui") && !has("et_entry_tree") && !has("et_btn_new"));
         let sub = if ui_hidden != 0 {
             -1
-        } else if has("et_cond_type_combo") || has("et_condition_props") {
+        } else if has("et_cond_type_combo") {
             1
         } else if has("et_eff_type_combo") || has("et_action_palette") || has("et_effect_props") {
             2

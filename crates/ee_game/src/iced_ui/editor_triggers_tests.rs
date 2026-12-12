@@ -382,13 +382,36 @@ fn condition_chat_uses_the_draft_and_commits_only_on_enter() {
     let field = snap.detail_controls.iter().find(|d| d.id == CTL_CONDITION_CHAT_EDIT).unwrap();
     assert_eq!(field.text, "hello");
     assert_eq!(field.rect, [14.0, 641.0, 304.0, 661.0]);
-    assert_eq!(snap.condition_props[0].value, PropertyValue::Text("hello".into()));
     let mut screen = EditorTriggersScreen::new(synthetic_assets(), snap);
     assert_eq!(
         screen.update(Message::EditText { control: CTL_CONDITION_CHAT_EDIT, text: "a".repeat(256) }),
         vec![Action::SetConditionChat("a".repeat(255))]
     );
     assert_eq!(screen.update(Message::CommitConditionChat), vec![Action::ScenarioEvent(EE_SCREENS_SE_SELECT_NAME)]);
+}
+
+#[test]
+fn the_condition_preview_ends_when_the_host_publishes_the_selected_page() {
+    let mut host = FakeTriggersHost::sample();
+    host.active_sub = Some(2);
+    host.draft.effect_sliders[0].visible = true;
+    let mut screen = EditorTriggersScreen::new(synthetic_assets(), Snapshot::read(&mut host));
+    assert!(screen.snapshot().detail_controls.iter().any(|control| control.id == 0x9a6));
+    screen.update(Message::SelectSubScreen(TriggerSubScreen::Conditions));
+    assert!(screen.snapshot().detail_controls.is_empty());
+    assert!(screen.snapshot().condition_preview.is_some());
+    assert!(screen.update(Message::PropertyChanged(PropertyChange::Toggle(4, false))).is_empty());
+    host.active_sub = Some(1);
+    host.trigger_types.condition = 6;
+    host.draft.condition_checks[2] = true;
+    host.draft.hour.set(14);
+    screen.refresh_snapshot(Snapshot::read(&mut host));
+    assert!(screen.snapshot().condition_preview.is_none());
+    assert!(screen.snapshot().detail_controls.iter().any(|c| c.id == CTL_CONDITION_HOUR_SLIDER));
+    host.entries.selected = None;
+    screen.refresh_snapshot(Snapshot::read(&mut host));
+    assert!(screen.snapshot().detail_controls.is_empty());
+    assert!(screen.snapshot().condition_preview.is_none());
 }
 
 #[test]
@@ -487,9 +510,10 @@ fn snapshot_reads_live_area_coords_hour_slider_status_and_string_table_labels() 
     assert_eq!(snap_empty.status_text, "No Area Selected");
 
     // 2. GameAttribute condition reads live hour slider + min/max edits + string table labels
-    let mut g = FakeTriggersHost::with_strings();
+    let mut g = FakeTriggersHost::sample();
     g.active_sub = Some(1);
     g.trigger_types.condition = 6; // GameAttribute
+    g.draft.condition_checks[1] = true;
     g.draft.condition_checks[2] = true;
     g.draft.condition_numbers = ["60".into(), "300".into()];
     g.draft.hour.set(14);
@@ -498,10 +522,11 @@ fn snapshot_reads_live_area_coords_hour_slider_status_and_string_table_labels() 
     let gsnap = Snapshot::read(&mut g);
     assert_eq!(gsnap.condition_type, ConditionType::GameAttribute);
     assert_eq!(gsnap.new_label, "Neu");
-    assert_eq!(gsnap.condition_props[3].value, PropertyValue::Number { value: 60, min: 0, max: 36000, step: 15 });
-    assert_eq!(gsnap.condition_props[4].value, PropertyValue::Number { value: 300, min: 0, max: 36000, step: 15 });
-    assert_eq!(gsnap.condition_props[6].label, "Stunde mindestens");
-    assert_eq!(gsnap.condition_props[6].value, PropertyValue::Number { value: 14, min: 0, max: 23, step: 1 });
+    let field = |id| gsnap.detail_controls.iter().find(|c| c.id == id).unwrap();
+    assert_eq!(field(CTL_CONDITION_NUM_EDIT).text, "60");
+    assert_eq!(field(CTL_CONDITION_NUM_EDIT_1).text, "300");
+    assert_eq!(field(CTL_CONDITION_CHECK_2).text, "Stunde mindestens");
+    assert_eq!(field(CTL_CONDITION_HOUR_SLIDER).thumb, Some([542, 668, 561, 687]));
 }
 
 #[test]
@@ -628,7 +653,7 @@ fn update_dispatches_condition_effect_object_and_area_events() {
     );
     screen.update(Message::SelectConditionType(ConditionType::PlayerAttribute));
     assert_eq!(
-        screen.update(Message::PropertyChanged(PropertyChange::Toggle(4, false))),
+        screen.update(Message::ClickDetailControl(CTL_CONDITION_USE_ATTR)),
         vec![Action::CompareConditionPlayer(true)]
     );
 

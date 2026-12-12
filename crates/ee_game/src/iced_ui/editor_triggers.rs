@@ -646,7 +646,7 @@ pub struct Snapshot {
     pub first_effect: usize,
     // Condition sub-screen state
     pub condition_type: ConditionType,
-    pub condition_props: Vec<PropertyRow>,
+    condition_preview: Option<Vec<PropertyRow>>,
     // Effect & Action sub-screen state
     pub effect_type: EffectType,
     pub action_palette: Vec<PaletteItem>,
@@ -950,7 +950,8 @@ impl Snapshot {
                 _ => {}
             }
         }
-        let condition_props = read_condition_props(host, condition_type, &draft);
+        let condition_preview =
+            (active_sub != TriggerSubScreen::Conditions).then(|| read_condition_preview(host, condition_type, &draft));
         let effect_type = EffectType::from_combo_index(types.effect.saturating_sub(1) as usize);
         let effect_category = effect_type_labels[effect_type.combo_index() as usize].clone();
         let actions = &draft.effect_choices[0];
@@ -1133,7 +1134,7 @@ impl Snapshot {
             first_condition: 0,
             first_effect: 0,
             condition_type,
-            condition_props,
+            condition_preview,
             effect_type,
             action_palette,
             selected_action,
@@ -1611,7 +1612,9 @@ fn read_trigger_effects(rows: &TriggerRows) -> Vec<TriggerEffectClause> {
         .collect()
 }
 
-fn read_condition_props(
+/// A provisional view while changing tabs. The selected condition supplies its own
+/// controls on the next host refresh, including when it has no editable fields.
+fn read_condition_preview(
     host: &mut impl EditorTriggersHost,
     ty: ConditionType,
     draft: &crate::screens::editor_tscreen::TriggerDraft,
@@ -2205,7 +2208,7 @@ impl EditorTriggersScreen {
         self.snapshot.trigger_conditions = snapshot.trigger_conditions;
         self.snapshot.trigger_effects = snapshot.trigger_effects;
         self.snapshot.condition_type = snapshot.condition_type;
-        self.snapshot.condition_props = snapshot.condition_props;
+        self.snapshot.condition_preview = snapshot.condition_preview;
         self.snapshot.effect_type = snapshot.effect_type;
         self.snapshot.action_palette = snapshot.action_palette;
         self.snapshot.selected_action = snapshot.selected_action;
@@ -2235,6 +2238,9 @@ impl EditorTriggersScreen {
         match msg {
             Message::JumpToEntry(page, target) => vec![Action::JumpToEntry(page, target)],
             Message::SelectSubScreen(sub) => {
+                if sub == TriggerSubScreen::Conditions && self.snapshot.active_sub != sub {
+                    self.snapshot.detail_controls.clear();
+                }
                 self.snapshot.active_sub = sub;
                 self.open_combo = None;
                 vec![Action::ShowTab(sub)]
@@ -2608,7 +2614,7 @@ impl EditorTriggersScreen {
     fn apply_property_change(&mut self, change: PropertyChange) -> Vec<Action> {
         let rows = match self.snapshot.active_sub {
             TriggerSubScreen::Triggers => &mut self.snapshot.trigger_props,
-            TriggerSubScreen::Conditions => &mut self.snapshot.condition_props,
+            TriggerSubScreen::Conditions => return Vec::new(),
             TriggerSubScreen::Effects => &mut self.snapshot.effect_props,
             TriggerSubScreen::Objects => &mut self.snapshot.object_props,
             TriggerSubScreen::Areas => &mut self.snapshot.area_props,
@@ -2645,51 +2651,6 @@ impl EditorTriggersScreen {
                 if matches!(self.snapshot.effect_type, EffectType::Player | EffectType::Ai | EffectType::Game) =>
             {
                 vec![Action::SetEffectPlayer(TriggerPlayer::Primary, *line as u32)]
-            }
-            (TriggerSubScreen::Conditions, PropertyChange::Cycle(1, index))
-                if self.snapshot.condition_type == ConditionType::TriggerAttribute =>
-            {
-                vec![Action::SetConditionTrigger(*index)]
-            }
-            (TriggerSubScreen::Conditions, PropertyChange::Cycle(id, line)) => {
-                let index = match (self.snapshot.condition_type, *id) {
-                    (
-                        ConditionType::PlayerAttribute
-                        | ConditionType::PlayerTechnology
-                        | ConditionType::PlayerDiplomacy,
-                        1,
-                    ) => return vec![Action::SetConditionPlayer(TriggerPlayer::Primary, *line as u32)],
-                    (ConditionType::PlayerDiplomacy, 2) => {
-                        return vec![Action::SetConditionPlayer(TriggerPlayer::Other, *line as u32)]
-                    }
-                    (
-                        ConditionType::PlayerAttribute | ConditionType::PlayerTechnology | ConditionType::GameAttribute,
-                        2,
-                    )
-                    | (ConditionType::PlayerDiplomacy, 3) => 0,
-                    (ConditionType::PlayerAttribute, 3) => 1,
-                    _ => return Vec::new(),
-                };
-                vec![Action::SetConditionChoice(index, *line)]
-            }
-            (TriggerSubScreen::Conditions, PropertyChange::Toggle(id, checked))
-                if matches!(
-                    self.snapshot.condition_type,
-                    ConditionType::TriggerAttribute | ConditionType::GameAttribute
-                ) =>
-            {
-                let index = match (self.snapshot.condition_type, *id) {
-                    (ConditionType::TriggerAttribute, 2) | (ConditionType::GameAttribute, 1) => 0,
-                    (_, 3) => 1,
-                    (ConditionType::GameAttribute, 6) => 2,
-                    _ => return Vec::new(),
-                };
-                vec![Action::SetConditionCheck(index, *checked)]
-            }
-            (TriggerSubScreen::Conditions, PropertyChange::Toggle(4, use_amount))
-                if self.snapshot.condition_type == ConditionType::PlayerAttribute =>
-            {
-                vec![Action::CompareConditionPlayer(!use_amount)]
             }
             (TriggerSubScreen::Effects, PropertyChange::Toggle(id, value))
                 if matches!((self.snapshot.effect_type, *id), (EffectType::Object, 3) | (EffectType::Ai, 2)) =>
@@ -3795,7 +3756,10 @@ impl EditorTriggersScreen {
     ) {
         let detail: Element<'a, Message, R> = match self.snapshot.active_sub {
             TriggerSubScreen::Triggers => self.view_triggers_pane::<R>(sx, sy, skin),
-            TriggerSubScreen::Conditions => self.view_conditions_pane::<R>(sx, sy, skin),
+            TriggerSubScreen::Conditions => {
+                let Some(preview) = self.snapshot.condition_preview.as_deref() else { return };
+                self.view_condition_preview::<R>(preview, sy, skin)
+            }
             TriggerSubScreen::Effects => self.view_effects_pane::<R>(sx, sy, skin),
             TriggerSubScreen::Objects => self.view_objects_pane::<R>(sx, sy, skin),
             TriggerSubScreen::Areas => return,
@@ -3974,21 +3938,16 @@ impl EditorTriggersScreen {
             .into()
     }
 
-    fn view_conditions_pane<R: UiRenderer + 'static>(
-        &self,
-        _sx: f32,
+    fn view_condition_preview<'a, R: UiRenderer + 'static>(
+        &'a self,
+        preview: &'a [PropertyRow],
         sy: f32,
         skin: &EditorWidgetSkin,
-    ) -> Element<'_, Message, R> {
-        let props = PropertyGrid::new(
-            skin.clone(),
-            "et_condition_props",
-            &self.snapshot.condition_props,
-            Message::PropertyChanged,
-        )
-        .width(Length::Fill)
-        .height(Length::Fill)
-        .view::<R>();
+    ) -> Element<'a, Message, R> {
+        let props = PropertyGrid::new(skin.clone(), "et_condition_preview", preview, Message::PropertyChanged)
+            .width(Length::Fill)
+            .height(Length::Fill)
+            .view::<R>();
 
         column![section_heading(self.snapshot.condition_title.as_str(), sy), props]
             .spacing(4.0 * sy)
