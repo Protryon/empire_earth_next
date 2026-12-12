@@ -24,6 +24,8 @@ struct State {
     clipboard: Option<arboard::Clipboard>,
     keyboard: keyboard::Keyboard,
     mouse: mouse::Mouse,
+    #[cfg(windows)]
+    minimized: bool,
 }
 
 type Command = Box<dyn FnOnce(&ActiveEventLoop, &mut State) + Send>;
@@ -67,6 +69,17 @@ struct InputQueue(VecDeque<(u32, PlatEventData)>);
 impl InputQueue {
     fn push(&mut self, event: PlatInputEvent) {
         self.0.push_back((event.event_type, event.data));
+    }
+    #[cfg(any(windows, test))]
+    fn push_minimize_change(&mut self, previous: &mut bool, current: Option<bool>) {
+        let Some(minimized) = current else { return };
+        if *previous == minimized {
+            return;
+        }
+        *previous = minimized;
+        let mut event = PlatInputEvent::zeroed();
+        event.event_type = if minimized { PLAT_EVENT_MINIMIZED } else { PLAT_EVENT_RESTORED };
+        self.push(event);
     }
     fn poll(&mut self) -> Option<PlatInputEvent> {
         let (event_type, data) = self.0.pop_front()?;
@@ -127,7 +140,9 @@ impl ApplicationHandler<UserEvent> for App {
             WindowEvent::CloseRequested => PLAT_EVENT_CLOSE,
             WindowEvent::Focused(true) => PLAT_EVENT_FOCUS_GAINED,
             WindowEvent::Focused(false) => PLAT_EVENT_FOCUS_LOST,
+            #[cfg(not(windows))]
             WindowEvent::Occluded(true) => PLAT_EVENT_MINIMIZED,
+            #[cfg(not(windows))]
             WindowEvent::Occluded(false) => PLAT_EVENT_RESTORED,
             WindowEvent::Resized(size) => {
                 window::resized(size);
@@ -136,12 +151,22 @@ impl ApplicationHandler<UserEvent> for App {
             }
             _ => PLAT_EVENT_NONE,
         };
+        // Win32 delivers WM_SIZE as Resized, including minimize and restore.
+        // Query IsIconic on the window thread before locking the input queue.
+        #[cfg(windows)]
+        let minimized = if out.event_type == PLAT_EVENT_RESIZED {
+            self.state.window.as_ref().and_then(|w| w.is_minimized())
+        } else {
+            None
+        };
         let keys = self.state.keyboard.event(&event);
         let mouse = self.state.mouse.event(&event, self.state.keyboard.modifiers());
         let mut q = INPUT.lock().unwrap();
         if out.event_type != PLAT_EVENT_NONE {
             q.push(out)
         }
+        #[cfg(windows)]
+        q.push_minimize_change(&mut self.state.minimized, minimized);
         for e in keys.into_iter().chain(mouse) {
             q.push(e)
         }
@@ -267,6 +292,32 @@ mod tests {
             assert_eq!(queue.poll().unwrap().event_type, expected);
         }
         assert!(queue.poll().is_none());
+    }
+
+    #[test]
+    fn windows_resize_preserves_size_events_and_emits_each_minimize_and_restore_once() {
+        let mut queue = InputQueue::default();
+        let mut minimized = false;
+        for state in [Some(false), Some(true), Some(true), None, Some(false), Some(false)] {
+            let mut resize = PlatInputEvent::zeroed();
+            resize.event_type = PLAT_EVENT_RESIZED;
+            queue.push(resize);
+            queue.push_minimize_change(&mut minimized, state);
+        }
+        for tag in [
+            PLAT_EVENT_RESIZED,
+            PLAT_EVENT_RESIZED,
+            PLAT_EVENT_MINIMIZED,
+            PLAT_EVENT_RESIZED,
+            PLAT_EVENT_RESIZED,
+            PLAT_EVENT_RESIZED,
+            PLAT_EVENT_RESTORED,
+            PLAT_EVENT_RESIZED,
+        ] {
+            assert_eq!(queue.poll().unwrap().event_type, tag);
+        }
+        assert!(queue.poll().is_none());
+        assert!(!minimized);
     }
 
     #[test]
