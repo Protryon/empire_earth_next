@@ -47739,3 +47739,11 @@ the icons. Fill sets range and value before showing a bar. Refresh can rewrite e
 SetRange resets the current value. Record the resulting value and both lines after each write, even on a
 hidden bar. Clear the records with the status box when the selection changes. A bar that reappears before
 its first write can still be read from its existing control.
+
+## The iced overlay must drop before graphics-thread exit (2026-12-12)
+
+The Linux debug game could pass the fixture's menu assertions, then panic on SIGTERM. The destructor of the
+thread-local iced runtime dropped a wgpu buffer after wgpu's lock-tracking thread local had already gone away.
+The stack included `LockTrace::enter`, `Buffer::unmap_inner` and the iced overlay. Release the runtime on the
+graphics thread before signalling `mThreadDone`. A menu-only Xvfb run reproduced the panic before this change
+and completed without it afterwards. Inspect game.log after the fixture stops the game, even for a PASS.
