@@ -573,22 +573,6 @@ pub(crate) fn make_attribute(
     }
 }
 
-/// `new EEUIFMGAttribute(table.font, form, kScratchUMRect, table.index, table.id, table.text_fg, false, table.border)`.
-pub(crate) fn ct_new_attribute(table: usize, form: usize) -> usize {
-    // SAFETY: live `UIControlsTable`
-    let d = table_data(table);
-    make_attribute(
-        d.font as usize,
-        form,
-        scratch_um_rect(),
-        d.fields.form_index as u32,
-        d.fields.id as u32,
-        [d.text_foreground.red, d.text_foreground.green, d.text_foreground.blue],
-        false,
-        d.fields.border_thickness as u32,
-    )
-}
-
 /// `new EEUIFMGStatusBar(id, index, ..., rect, form, scenario_editor, enabled, arg10)`.
 pub(crate) fn make_status_bar(
     id: u32,

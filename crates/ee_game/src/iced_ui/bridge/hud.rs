@@ -112,6 +112,16 @@ impl hud::HudHost for LiveHudHost<'_> {
         (line.expires > ee_base::plat_core::time::PlatTimeMilliseconds64()).then(|| line.clone())
     }
 
+    fn improvement_help(&mut self, ctl: &hud::ControlDef) -> Option<String> {
+        let improvement = self.model.improvement(ctl.index)?;
+        let [left, top, right, bottom] = ctl.layout_pixels(self.size);
+        let point = crate::gamecpp::msg_direct::mouse_position();
+        if point.x < left || point.x > right || point.y < top || point.y > bottom {
+            return None;
+        }
+        crate::screens::upgrade::hud_help(improvement)
+    }
+
     fn control_help_id(&mut self, control: u32) -> u32 {
         self.model.help_ids.get(&control).copied().unwrap_or_default()
     }
@@ -201,7 +211,7 @@ pub(crate) fn dispatch_hud_action(form: Cpp, action: hud::Action) {
         hud::Action::Upgrade { control, right_button } => {
             let Some(mut improvement) = mailbox(|m| m.hud.improvement(control)) else { return };
             let last = improvement.last_message;
-            crate::screens::upgrade::dispatch_hud(form, &mut improvement, right_button);
+            crate::screens::upgrade::dispatch_hud(&mut improvement, right_button);
             if improvement.last_message != last {
                 mailbox(|m| m.hud.record_refusal(control, improvement.last_message));
             }

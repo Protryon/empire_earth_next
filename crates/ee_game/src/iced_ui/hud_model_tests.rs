@@ -335,7 +335,7 @@ fn skip_model_owned_hud_labels_on_the_world_input_form() {
     ]) {
         assert!(fixed_label(slot));
         assert!(!creates_toolkit_control(FORM_MAIN_GAME, slot));
-        assert!(creates_toolkit_control(9999, slot));
+        assert!(!creates_toolkit_control(9999, slot));
     }
     for slot in (CTL_HELP_INFO..=23).chain([CTL_GAME_CLOCK]) {
         assert!(fits_text(slot));

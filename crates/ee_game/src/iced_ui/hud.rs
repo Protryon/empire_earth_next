@@ -1201,6 +1201,9 @@ pub trait HudHost {
     fn chat_line(&mut self, _control: u32) -> Option<ChatLine> {
         None
     }
+    fn improvement_help(&mut self, _ctl: &ControlDef) -> Option<String> {
+        None
+    }
     /// Dynamic help override. Zero keeps the database string.
     fn control_help_id(&mut self, control: u32) -> u32;
     /// Live minimap pixels/texture and camera viewport trapezoid lines.
@@ -1362,7 +1365,13 @@ impl Snapshot {
                 0 => ctl.help_id,
                 id => id,
             };
-            let help = if help_id != 0 { host.string(help_id) } else { String::new() };
+            let help = host.improvement_help(ctl).unwrap_or_else(|| {
+                if help_id != 0 {
+                    host.string(help_id)
+                } else {
+                    String::new()
+                }
+            });
 
             controls.push(LiveControl {
                 index: ctl.index,
@@ -1816,7 +1825,10 @@ pub(crate) fn status_bar_slot(index: u32) -> Option<usize> {
 
 /// Buttons whose actions, help and visibility no longer need a toolkit widget.
 pub(crate) fn model_button(slot: u32) -> bool {
-    if slot == CTL_PORTRAIT || status_bar_slot(slot).is_some() {
+    if slot == CTL_PORTRAIT
+        || status_bar_slot(slot).is_some()
+        || (CTL_UPGRADE_FIRST..CTL_UPGRADE_FIRST + CTL_UPGRADE_COUNT as u32).contains(&slot)
+    {
         return true;
     }
     if (CTL_CONTROL_GROUP_FIRST..CTL_CONTROL_GROUP_FIRST + CTL_CONTROL_GROUP_COUNT as u32).contains(&slot) {
