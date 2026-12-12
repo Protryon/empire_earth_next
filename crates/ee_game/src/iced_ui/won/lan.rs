@@ -35,7 +35,9 @@ pub(super) fn map_type_text(o: &lanview::GameOptions) -> String {
 
 impl lan_lobby::LanLobbyHost for LiveLanLobbyHost {
     fn texts(&mut self) -> lan_lobby::Texts {
-        lan_lobby::Texts::read(|r, n| lobbystrings::strings().get(r, n).map(str::to_owned))
+        let mut texts = lan_lobby::Texts::read(|r, n| lobbystrings::strings().get(r, n).map(str::to_owned));
+        texts.server_labels.restore_presets(ee_won_lobby::server_filter::presets());
+        texts
     }
 
     fn active_tab(&mut self) -> lanview::LanTab {
@@ -110,6 +112,7 @@ pub(in super::super) fn dispatch_lan_lobby_action(action: lan_lobby::Action) {
             lanview::remove_direct_connect(key);
         }
         A::SetPlayerName(name) => lanview::set_player_name(&name),
+        A::Preset(change) => change.apply(),
         A::Inspect(target, request) => lanview::server::request(target.server, &target.name, request),
         A::RefreshGames => lanview::refresh(),
         A::JoinGame { key, password } => {

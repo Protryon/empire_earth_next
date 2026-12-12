@@ -253,3 +253,29 @@ fn model_preferences_feed_the_routing_and_lobby_hosts() {
     assert_eq!(lobby_op(Some(&q), crate::lobbyhost::EeWonLobbyOp::ShowConfirmations), Some(1));
     assert_eq!(num_call(None, C::ConnectionSpeed, 0, 0), 50);
 }
+
+#[test]
+fn browser_presets_keep_localized_defaults_and_an_explicitly_empty_column() {
+    use crate::server_filter::Field;
+    let mut p = make(false);
+    let mut strings = crate::lobbystrings::LobbyStrings::default();
+    strings.parse("Resource ServerListCtrl\n{\n String: NumPlayersCombo \"Libre, >0 Incomplet, >=2 <6\"\n String: SkillCombo \"4\"\n}\n");
+    p.register_server_filters(&strings);
+    assert_eq!(p.filter_presets()[&Field::Players], ["Libre", ">0 Incomplet", ">=2 <6"]);
+    call(&mut p, C::AddFilterValue, "NumPlayers", "<4", 0, 0);
+    call(&mut p, C::AddFilterValue, "GameName", "Équipe", 0, 0);
+    assert_eq!(p.filter_presets()[&Field::Players], ["Libre", ">0 Incomplet", ">=2 <6", "<4"]);
+    assert_eq!(p.filter_presets()[&Field::Name], ["Équipe"]);
+    call(&mut p, C::RemoveFilterValue, "Skill", "4", 0, 0);
+    assert!(p.filter_presets()[&Field::Skill].is_empty());
+    assert_eq!(call(&mut p, C::Flag, "", "", F::UserDirty as i64, 0), 1);
+    let mut reopened = make(false);
+    reopened.register_server_filters(&strings);
+    let prefs = p.user_prefs();
+    reopened.apply_user(&persist::write_user(&prefs), prefs.lan.is_some());
+    assert_eq!(reopened.filter_presets(), p.filter_presets());
+    assert_eq!(call(&mut reopened, C::Flag, "", "", F::UserDirty as i64, 0), 0);
+    call(&mut p, C::ResetFilters, "", "", 0, 0);
+    assert_eq!(p.filter_presets()[&Field::Skill], ["4"]);
+    assert!(!p.filter_presets().contains_key(&Field::Name));
+}

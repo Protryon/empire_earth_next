@@ -118,7 +118,10 @@ struct LiveWonInternetHost;
 
 impl won_internet::WonInternetHost for LiveWonInternetHost {
     fn texts(&mut self) -> won_internet::Texts {
-        won_internet::Texts::read(|r, n| ee_won_lobby::lobbystrings::strings().get(r, n).map(str::to_owned))
+        let mut texts =
+            won_internet::Texts::read(|r, n| ee_won_lobby::lobbystrings::strings().get(r, n).map(str::to_owned));
+        texts.server_labels.restore_presets(ee_won_lobby::server_filter::presets());
+        texts
     }
 
     fn connection_status(&mut self) -> won_internet::ConnectionStatus {
@@ -467,6 +470,7 @@ pub(in super::super) fn dispatch_won_internet_action(action: won_internet::Actio
                 newsletter,
             })
         }
+        won_internet::Action::Preset(change) => change.apply(),
         won_internet::Action::Inspect(target, request) => {
             ee_won_lobby::lanview::server::request(target.server, &target.name, request)
         }

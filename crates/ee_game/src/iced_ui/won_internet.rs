@@ -1284,6 +1284,7 @@ pub enum Message {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum WonInternetAction {
     Inspect(info::Target, info::Request),
+    Preset(server_list::PresetChange),
     OpenAccountHelp(AccountHelp),
     RequestHelp(AccountHelp, String),
     ReloadDocuments,
@@ -2057,13 +2058,13 @@ impl WonRootScreen {
                 }
             }
             Message::ServerList(edit) => {
-                self.snapshot.server_list.edit(edit);
+                let preset = self.snapshot.server_list.edit(edit);
                 if let Some(i) = self.snapshot.selected_game {
                     if !self.snapshot.games.get(i).is_some_and(|g| self.snapshot.game_visible(g)) {
                         self.snapshot.selected_game = None;
                     }
                 }
-                Vec::new()
+                preset.map(WonInternetAction::Preset).into_iter().collect()
             }
             Message::SelectGame(idx) => {
                 if self.snapshot.games.get(idx).is_some_and(|g| self.snapshot.game_visible(g)) {
@@ -3768,7 +3769,6 @@ impl<'a> WonInternetLobbyView<'a> {
         let lan = &won.layout.lan;
         let header = server_list::Header {
             filters: &s.snapshot.server_list,
-            games: &s.snapshot.games,
             labels: &t.server_labels,
             skin: won,
             scale: [sx, sy],

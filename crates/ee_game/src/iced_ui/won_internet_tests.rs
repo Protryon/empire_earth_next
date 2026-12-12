@@ -610,6 +610,27 @@ fn game_menu_requests_details_for_the_same_room_after_sorting() {
 }
 
 #[test]
+fn browser_preset_actions_target_the_current_filter_after_refresh() {
+    use ee_won_lobby::server_filter::{Field, PresetChange};
+    use server_list::Edit::{Filter, Preset};
+    let mut data = sample_lobby_snapshot(false);
+    data.rooms.clear();
+    let mut screen = WonRootScreen::new(Assets::synthetic(), data.clone());
+    let value = "island".to_string();
+    screen.update(Message::ServerList(Filter(Column::MapType, value.clone())));
+    screen.refresh_snapshot(data);
+    let old = Message::ServerList(Preset(Column::MapType, "forest".into(), true));
+    assert!(screen.update(old).is_empty());
+    for remove in [false, true] {
+        let save = Message::ServerList(Preset(Column::MapType, value.clone(), remove));
+        assert_eq!(
+            screen.update(save),
+            [WonInternetAction::Preset(PresetChange { field: Field::MapType, value: value.clone(), remove })]
+        );
+    }
+}
+
+#[test]
 fn server_columns_keep_network_ids_and_use_ping_quality_and_localized_filters() {
     use server_list::Edit::{Filter, Sort};
     use Column::*;

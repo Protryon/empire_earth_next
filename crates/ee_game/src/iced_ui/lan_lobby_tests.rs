@@ -750,9 +750,9 @@ fn the_column_arrow_opens_a_menu_of_localized_presets() {
     let probes = ee_iced::probe::probe(s.view::<Cpu>(SIZE), SIZE, &mut renderer);
     let input = probes.iter().find(|p| p.key == "won_filter_players").unwrap().bounds;
     let mut ui = simulator(&s);
-    // The menu starts with a blank (clear) row, then the localized Open filter.
+    // The localized Open preset follows No Filter and Add/Remove.
     let arrow = iced_core::Point::new(input.x + input.width + 9., input.center_y());
-    let open = iced_core::Point::new(input.center_x(), input.y + 55.);
+    let open = iced_core::Point::new(input.center_x(), input.y + 77.);
     for point in [arrow, open] {
         ui.point_at(point);
         ui.simulate(ee_iced::events::click_at(point));
@@ -803,4 +803,42 @@ fn game_info_toggles_details_and_context_actions_validate_the_live_target() {
     }
     drop(ui);
     assert_eq!(s.update(Message::GameInfo(Event(direct, Choice::Remove))), [Action::RemoveDirectConnect(key(20))]);
+}
+
+#[test]
+fn lan_filter_menu_saves_and_removes_the_typed_value() {
+    use ee_won_lobby::server_filter::{Field, PresetChange, Presets};
+    use server_list::Edit;
+    theme::load_test_fonts();
+    let mut s = LanLobbyScreen::new(Assets::synthetic(), browser());
+    let click_second = |s: &LanLobbyScreen| {
+        let mut renderer = Cpu::new(iced_core::Font::DEFAULT, iced_core::Pixels(16.));
+        let probes = ee_iced::probe::probe(s.view::<Cpu>(SIZE), SIZE, &mut renderer);
+        let input = probes.iter().find(|p| p.key == "won_filter_name").unwrap().bounds;
+        let mut ui = simulator(s);
+        for point in [
+            iced_core::Point::new(input.x + input.width + 9., input.center_y()),
+            iced_core::Point::new(input.center_x(), input.y + 55.),
+        ] {
+            ui.point_at(point);
+            ui.simulate(ee_iced::events::click_at(point));
+        }
+        ui.into_messages().collect::<Vec<_>>()
+    };
+    s.update(Message::ServerList(Edit::Filter(Column::Name, "Roman".into())));
+    for remove in [false, true] {
+        let messages = click_second(&s);
+        assert_eq!(messages, [Message::ServerList(Edit::Preset(Column::Name, "Roman".into(), remove))]);
+        assert_eq!(
+            s.update(messages[0].clone()),
+            [Action::Preset(PresetChange { field: Field::Name, value: "Roman".into(), remove })]
+        );
+        if !remove {
+            let mut updated = browser();
+            updated.texts.server_labels.restore_presets(Presets::from([(Field::Name, vec!["Roman".into()])]));
+            s.refresh_snapshot(updated);
+            assert_eq!(s.snapshot.visible_games().len(), 1);
+        }
+    }
+    assert_eq!(s.snapshot.visible_games().len(), 3);
 }

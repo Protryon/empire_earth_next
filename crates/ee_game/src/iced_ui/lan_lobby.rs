@@ -407,6 +407,7 @@ pub enum Message {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Action {
     Inspect(info::Target, info::Request),
+    Preset(server_list::PresetChange),
     SelectTab(LanTab),
     AddDirectConnect,
     RemoveDirectConnect(GameKey),
@@ -598,11 +599,11 @@ impl LanLobbyScreen {
             }
             Message::ServerList(edit) => {
                 let tab = usize::from(self.snapshot.active_tab == LanTab::DirectConnect);
-                self.snapshot.server_lists[tab].edit(edit);
+                let preset = self.snapshot.server_lists[tab].edit(edit);
                 if self.snapshot.selected().is_none() {
                     self.snapshot.selected_game = None;
                 }
-                Vec::new()
+                preset.map(Action::Preset).into_iter().collect()
             }
             Message::SelectGame(key) => {
                 if self.snapshot.visible_key(key).is_some() {
@@ -1200,7 +1201,6 @@ impl LanLobbyScreen {
 
         let header = server_list::Header {
             filters: self.snapshot.filters(),
-            games: self.snapshot.active_games(),
             labels: &t.server_labels,
             skin: won,
             scale: [sx, sy],
