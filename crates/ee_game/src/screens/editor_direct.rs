@@ -600,10 +600,6 @@ pub unsafe fn sepl_direct(op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [f32
             direct::combo_call(c, EeUiComboCall::SetCurrentSelection, i[0] as u32 as isize, 0);
             0
         }
-        EE_SCREENS_SEPL_OP_EDIT_COPY => {
-            edit_set_text(c, &edit_line(p[1] as Cpp));
-            0
-        }
         EE_SCREENS_SEPL_OP_EDIT_ATOI => atoi(&edit_line(c)),
         EE_SCREENS_SEPL_OP_SLIDER => {
             direct::slider_call(c, EeUiSliderCall::CurrentRangeValue, 0, 0).unwrap_or(0) as i32 as i32

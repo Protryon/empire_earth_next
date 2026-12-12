@@ -1119,6 +1119,30 @@ pub fn form_digest(first: u32, last: u32, group: i32, out: &mut Vec<String>) {
             continue;
         }
         if let Some(id) = snapshot.player_headings.player_row_id(i) {
+            use crate::screens::editor_players::PlayerIdentity;
+            if let Some(player) = PlayerIdentity::title_row(id) {
+                if group < 0 || group == 4 {
+                    let y = 130 + (player - 1) * 26;
+                    let title = PlayerIdentity::title(player, editor_string);
+                    let mode = u8::from(snapshot.player_identities[player].title_shown);
+                    out.push(format!(
+                        "  c{i} UITextLabel id=0x13d ix={i} g={} r=5,{y},104,{} m={mode} bg=0.4,0,0,0 b=0 h=0 fg=0.996078,0.968627,0.12549 tr=1 fh=16 '' lines=1 '{title}'",
+                        player_groups[0], y+23
+                    ));
+                }
+                continue;
+            }
+            if let Some(player) = PlayerIdentity::name_row(id) {
+                if group < 0 || group == 4 {
+                    let y = 130 + (player - 1) * 26;
+                    let identity = &snapshot.player_identities[player];
+                    out.push(format!(
+                        "  c{i} UIEditBox id=0x{id:x} ix={i} g={} r=145,{y},319,{} m={} bg=0.501961,0,0,0 b=2 h=0 fg=0.996078,0.968627,0.12549 tr=1 fh=16 '' lines=1 '{}'",
+                        player_groups[0], y+19, u8::from(identity.name_shown), identity.text()
+                    ));
+                }
+                continue;
+            }
             if let Some(field) = crate::screens::editor_players::PlayerResource::by_id(id) {
                 if group < 0 || group == 4 {
                     let (x, y) = field.origin();
