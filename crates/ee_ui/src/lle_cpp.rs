@@ -1,31 +1,21 @@
-//! The toolkit host operations share a `Cpp` trait for production and replay.
-//! The `rust:` entries call Rust functions in production. The `replay:` entries
-//! keep retired calls available to the recording fake for the original traces.
-
-// the logic is the game's hosts (absent from the crate's own tests)
-#![cfg_attr(test, allow(dead_code))]
+//! Replay host for historical form, manager and control traces.
 
 use crate::obj::EeUiOp;
 
 /// A shim's answer type (the fake's answers are i64s).
-#[cfg(test)]
 trait ShimRet {
     fn from_fake(v: i64) -> Self;
 }
 
-#[cfg(test)]
 macro_rules! rets {
     ($($t:ty),*) => { $(impl ShimRet for $t { fn from_fake(v: i64) -> Self { v as $t } })* };
 }
-#[cfg(test)]
 rets!(u8, u32, i32, u64, i64, usize, isize, f32);
 
-#[cfg(test)]
 impl ShimRet for () {
     fn from_fake(_: i64) -> Self {}
 }
 
-#[cfg(test)]
 impl ShimRet for bool {
     fn from_fake(v: i64) -> Self {
         v != 0
@@ -33,7 +23,6 @@ impl ShimRet for bool {
 }
 
 /// Log each call and supply recorded answers, defaulting to zero once exhausted.
-#[cfg(test)]
 #[derive(Default)]
 pub(crate) struct Fake {
     pub log: Vec<String>,
@@ -41,7 +30,6 @@ pub(crate) struct Fake {
     pub lock_handle: usize,
 }
 
-#[cfg(test)]
 impl Fake {
     /// The shim `name` answers `values`, one per call.
     pub fn answer(&mut self, name: &'static str, values: &[i64]) -> &mut Self {
@@ -60,113 +48,50 @@ impl Fake {
     }
 }
 
-/// One call of a host (`EeUiHostFn`'s arguments): `obj` the C++ object, `f` its float buffer (four floats, twelve
-/// for a wide op).
-pub struct HostArgs {
+/// Input arguments and the four replayed graphics values.
+pub(crate) struct HostArgs {
     pub obj: usize,
     pub op: EeUiOp,
     pub a: isize,
     pub b: isize,
     pub c: isize,
-    pub d: isize,
-    pub f: *mut f32,
+    f: std::cell::Cell<[f32; 4]>,
 }
 
 impl HostArgs {
-    /// A call over a local buffer (the tests').
-    pub fn new(obj: usize, op: EeUiOp, abcd: [isize; 4], f: &mut [f32]) -> Self {
-        HostArgs { obj, op, a: abcd[0], b: abcd[1], c: abcd[2], d: abcd[3], f: f.as_mut_ptr() }
+    pub fn new(obj: usize, op: EeUiOp, [a, b, c, _]: [isize; 4], f: [f32; 4]) -> Self {
+        HostArgs { obj, op, a, b, c, f: std::cell::Cell::new(f) }
     }
-    /// `f[i]` (0 without a buffer).
-    pub fn f(&self, i: usize) -> f32 {
-        if self.f.is_null() {
-            return 0.0;
-        }
-        // SAFETY: the host's buffer holds the floats its op reads
-        unsafe { *self.f.add(i) }
-    }
-    /// `f[i] = v`.
+
     pub fn set_f(&self, i: usize, v: f32) {
-        if !self.f.is_null() {
-            // SAFETY: the host's buffer holds the floats its op writes
-            unsafe { *self.f.add(i) = v }
-        }
-    }
-    /// `f[i]`'s bits set to `bits` (a number answered in the float buffer).
-    pub fn set_f_bits(&self, i: usize, bits: u32) {
-        self.set_f(i, f32::from_bits(bits));
+        let mut values = self.f.get();
+        values[i] = v;
+        self.f.set(values);
     }
     /// `a` as an address.
     pub fn pa(&self) -> usize {
         self.a as usize
     }
     /// `b` as an address.
-    #[cfg(test)]
     pub fn pb(&self) -> usize {
         self.b as usize
     }
     /// The four floats from `f[0]` (a rectangle: bottom, left, right, top).
-    #[cfg(test)]
     pub fn f4(&self) -> [f32; 4] {
-        [self.f(0), self.f(1), self.f(2), self.f(3)]
+        self.f.get()
     }
 }
-
-/// A host's call (`ee_ui_*_host`, declared for C++ by their modules' generated headers): the moved ops are `call`'s
-/// (`fn(&mut impl Cpp, &HostArgs) -> Option<isize>`), the others the class's tables' (`lle_hosts.rs`: the C++ cases'
-/// one-statement shims).
-///
-/// # Safety
-/// The C++ class's host contract: `obj` its live object, `f` the live floats its op reads and writes.
-#[cfg(not(test))]
-#[allow(clippy::too_many_arguments)]
-pub(crate) unsafe fn host(
-    call: fn(&mut Ffi, &HostArgs) -> Option<isize>,
-    tables: &[crate::lle_hosts::Table],
-    obj: *mut core::ffi::c_void,
-    op: EeUiOp,
-    a: isize,
-    b: isize,
-    c: isize,
-    d: isize,
-    f: *mut f32,
-) -> isize {
-    let args = HostArgs { obj: obj as usize, op, a, b, c, d, f };
-    match call(&mut Ffi, &args) {
-        Some(r) => r,
-        // SAFETY: the host contract, the arguments as given
-        None => unsafe { crate::lle_hosts::chain_raw(tables, obj, op, a, b, c, d, f) },
-    }
-}
-
-/// The FFI implementation of [`Cpp`]: the shims themselves.
-#[cfg(not(test))]
-pub(crate) struct Ffi;
 
 macro_rules! shims {
-    (replay: $( fn $name:ident ( $($arg:ident : $ty:ty),* ) $(-> $ret:ty)? ; )*
-     rust: $( fn $rname:ident ( $($rarg:ident : $rty:ty),* ) $(-> $rret:ty)? = $rsym:path ; )*) => {
-        /// The fake logs replay-only operations and the live Rust calls alike.
+    ($( fn $name:ident ( $($arg:ident : $ty:ty),* ) $(-> $ret:ty)? ; )*) => {
         #[allow(clippy::too_many_arguments)]
         #[cfg_attr(test, allow(dead_code))]
         pub(crate) trait Cpp {
             /// Historical critical-section result and the handle returned through its out parameter.
-            #[cfg(test)]
             fn lock_create(&mut self) -> (bool, usize);
-            $( #[cfg(test)] fn $name(&mut self, $($arg: $ty),*) $(-> $ret)?; )*
-            $( fn $rname(&mut self, $($rarg: $rty),*) $(-> $rret)?; )*
+            $( fn $name(&mut self, $($arg: $ty),*) $(-> $ret)?; )*
         }
 
-        #[cfg(not(test))]
-        impl Cpp for Ffi {
-            $( #[allow(unused_unsafe)]
-            fn $rname(&mut self, $($rarg: $rty),*) $(-> $rret)? {
-                // SAFETY: as the shims': the moved logic's pointers are the live objects the C++ shim had
-                unsafe { $rsym($($rarg),*) }
-            } )*
-        }
-
-        #[cfg(test)]
         impl Cpp for Fake {
             fn lock_create(&mut self) -> (bool, usize) {
                 self.log.push("lock_create(out)".into());
@@ -177,17 +102,11 @@ macro_rules! shims {
                 self.log.push(format!("{}({})", stringify!($name), args.join(", ")));
                 ShimRet::from_fake(self.next(stringify!($name)))
             } )*
-            $( fn $rname(&mut self, $($rarg: $rty),*) $(-> $rret)? {
-                let args: Vec<String> = vec![$(format!("{:?}", $rarg)),*];
-                self.log.push(format!("{}({})", stringify!($rname), args.join(", ")));
-                ShimRet::from_fake(self.next(stringify!($rname)))
-            } )*
         }
     };
 }
 
 shims! {
-    replay:
     fn key_copy(key: usize);
     fn form_translated_key(form: usize, repeat: i32) -> i32;
     fn control_translated_key(control: usize, key: usize, repeat: i32) -> i32;
@@ -230,20 +149,11 @@ shims! {
     fn bitmap_set_opacity(b: usize, opacity: f32);
     fn bitmap_set_uvs(b: usize, u0: f32, v0: f32, u1: f32, v1: f32, u2: f32, v2: f32, u3: f32, v3: f32);
     fn texture_reference(t: usize);
+    fn mgr_window(m: usize) -> usize;
+    fn window_width(w: usize) -> u32;
+    fn window_height(w: usize) -> u32;
     fn mgr_screen(m: usize) -> u32;
     fn mgr_ui_depth(m: usize) -> u32;
-    rust:
-    // moved from User Interface.cpp to lle_ge.rs
-    // the Graphics Engine's and the files' objects (UI round 14: lle_ge.rs)
-    fn mgr_window(m: usize) -> usize = gecalls::mgr_window;
-    fn window_width(w: usize) -> u32 = gecalls::window_width;
-    fn window_height(w: usize) -> u32 = gecalls::window_height;
-    // the counted objects' Reference and Dereference (LLE/UI round 12: ee_base util refcount.rs)
-    fn event_reference(event: usize) = crate::lle_hosts::chains::ref_reference;
-    fn event_dereference(event: usize) = crate::lle_hosts::chains::ref_release;
+    fn event_reference(event: usize);
+    fn event_dereference(event: usize);
 }
-
-/// The `rust:` part's calls on the Graphics Engine's and the files' objects (UI round 14).
-#[cfg(not(test))]
-#[path = "lle_ge.rs"]
-pub mod gecalls;

@@ -1,12 +1,4 @@
-//! The toolkit's C++ hosts as Rust tables (UI lane round 14): each Rust object calls out through a host
-//! (`EeUiHostFn`: the object, the op, four numbers and the float buffer); the host is a chain of tables, each of
-//! which names, per op, the one-statement C++ shim of the op's case (`EE_UI_CASE` / `EE_UI_VOID` in
-//! `lle/UIShims.h`, `ee_uicpp_*` in `src/Low-Level Engine/User Interface`). The C++ op switches (`UIControl::HostOp`,
-//! `UIObjHost::Base`, ...) are gone; a multi-call case is a Rust function over the shims.
-//!
-//! A table answers `None` for an op that is not its; the host answers 0 when no table of its chain has the op (what
-//! the C++ switches' `default` did). The chain's order is the C++ hosts' (`UIObjHost::Base`, then `Media`, then
-//! `Part`, then the class's own cases).
+//! Live operations shared by the gameplay and editor forms and their manager.
 
 #![cfg_attr(test, allow(dead_code, unused_macros, unused_imports))]
 
@@ -14,37 +6,20 @@ use core::ffi::c_void;
 
 use crate::obj::EeUiOp;
 
-/// A table: the op's answer, `None` when the op is not the table's.
-pub(crate) type Table = fn(*mut c_void, EeUiOp, isize, isize, isize, isize, &mut [f32]) -> Option<isize>;
-
-/// The answer of the first table of `tables` that has `op` (0 when none has it).
-#[allow(clippy::too_many_arguments)]
-pub(crate) fn chain(
-    tables: &[Table],
-    o: *mut c_void,
-    op: EeUiOp,
-    a: isize,
-    b: isize,
-    c: isize,
-    d: isize,
-    f: &mut [f32],
-) -> isize {
-    for t in tables {
-        if let Some(r) = t(o, op, a, b, c, d, f) {
-            return r;
-        }
-    }
-    0
+/// Register the gameplay form before binding its shortcuts.
+#[cfg(not(test))]
+pub fn attach_hud(manager: usize, form: usize) {
+    chains::mgr_add_form(manager, form);
 }
 
-/// FFI entry into [`chain`]: turns a raw float pointer into a slice once at the boundary.
+/// Dispatch one operation from the game. Only the manager and form tables remain.
 ///
 /// # Safety
-/// The host contract: `o` the live object of the tables' class, `f` NULL or the op's live floats.
-#[allow(clippy::too_many_arguments)]
-pub(crate) unsafe fn chain_raw(
-    tables: &[Table],
-    o: *mut c_void,
+/// The caller supplies the live object for the selected table and the operation's live
+/// arguments. A non-null float buffer must contain four writable elements.
+#[cfg(not(test))]
+pub unsafe fn dispatch<const MANAGER: bool>(
+    obj: *mut c_void,
     op: EeUiOp,
     a: isize,
     b: isize,
@@ -52,9 +27,20 @@ pub(crate) unsafe fn chain_raw(
     d: isize,
     f: *mut f32,
 ) -> isize {
-    // SAFETY: the host contract
+    if op == EeUiOp::FormEventCall {
+        // The manager retains queued events and a form retains its bindings.
+        // Form-only initialize and uninitialize markers carry no live operation.
+        if b == 1 {
+            chains::ref_release(a as usize);
+        } else if MANAGER || b == 2 {
+            chains::ref_reference(a as usize);
+        }
+        return 0;
+    }
+    // SAFETY: the host supplies four writable floats or no buffer.
     let buf = if f.is_null() { &mut [][..] } else { unsafe { core::slice::from_raw_parts_mut(f, 4) } };
-    chain(tables, o, op, a, b, c, d, buf)
+    let table = if MANAGER { manager } else { form };
+    table(obj, op, a, b, c, d, buf).unwrap_or_default()
 }
 
 /// Tables of shims: `name { Op => r shim, Op => v shim, Op => x rust_fn, }`; `r` answers the shim's number, `v`

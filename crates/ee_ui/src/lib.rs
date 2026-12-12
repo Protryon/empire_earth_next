@@ -57,10 +57,13 @@ use ee_base::plat_ui::text;
 use ee_base::plat_ui::{layout, rect};
 #[cfg(test)]
 pub mod lle_control;
-pub mod lle_cpp;
-pub mod lle_form;
+#[cfg(test)]
+mod lle_cpp;
+#[cfg(test)]
+mod lle_form;
 pub mod lle_hosts;
-pub mod lle_manager;
+#[cfg(test)]
+mod lle_manager;
 pub(crate) mod manager;
 #[cfg(test)]
 pub(crate) mod manager_media;

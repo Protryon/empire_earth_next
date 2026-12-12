@@ -2,7 +2,7 @@ use super::*;
 use crate::lle_cpp::Fake;
 
 fn run(fake: &mut Fake, op: Op, abcd: [isize; 4], f: &mut [f32; 4]) -> Option<isize> {
-    form_call(fake, &HostArgs::new(0x100, op, abcd, f))
+    form_call(fake, &HostArgs::new(0x100, op, abcd, *f))
 }
 
 #[test]

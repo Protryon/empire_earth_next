@@ -14,8 +14,6 @@ tables! {
     }
     /// the form's calls out (a the control, group, background, hot key, event, table or other object)
     form {
-        FormWindowWidth => x crate::lle_cpp::gecalls::form_window_width,
-        FormWindowHeight => x crate::lle_cpp::gecalls::form_window_height,
         FormManagerProcessEvents => x chains::form_manager_process_events,
         FormManagerAddDirty => x chains::form_manager_add_dirty,
         FormNow => x own::now,

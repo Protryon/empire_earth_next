@@ -1655,7 +1655,15 @@ impl LifeHost for Life<'_> {
         self.0.with(|s| s.rect = s.layout.calculate(&screen, false));
     }
     fn window_size(&self) -> (u32, u32) {
-        (self.0.op(Op::FormWindowWidth, 0, 0) as u32, self.0.op(Op::FormWindowHeight, 0, 0) as u32)
+        #[cfg(not(test))]
+        {
+            let manager = self.0.with(|s| s.manager) as crate::direct::Cpp;
+            crate::direct::manager(manager).map_or((0, 0), |manager| manager.window_size())
+        }
+        #[cfg(test)]
+        {
+            (self.0.op(Op::FormWindowWidth, 0, 0) as u32, self.0.op(Op::FormWindowHeight, 0, 0) as u32)
+        }
     }
     fn now(&self) -> u32 {
         self.0.op(Op::FormNow, 0, 0) as u32

@@ -30,7 +30,6 @@ use ee_render::geval::viewport::GeViewport;
 use ee_sim::units::group_obj::EeUnitsGroup;
 use ee_sim::units::player_civ::{ee_civ_upgrades_clear, EeGameCivFields};
 use ee_ui::direct::{self, Cpp};
-use ee_ui::managerobj::EeUiManagerCall as M;
 
 use crate::gamecpp::global_objects::{self as gobj, GameOptionsM};
 use crate::gamecpp::globals::get;
@@ -1578,9 +1577,8 @@ pub(crate) fn mf_ghost_of_calamity(call: usize) {
     sys::ee_units_ghost_create(unit_class, pl, 0.0, 0);
 }
 
-pub(crate) fn mf_fps(call: usize) -> f32 {
-    let mgr = direct::manager_of(fc(call).o.mForm);
-    let scr = direct::manager_call(mgr, M::Screen, 0, 0, 0) as u32;
+pub(crate) fn mf_fps(_call: usize) -> f32 {
+    let scr = super::obj_direct::screen_index();
     let rast = rast_rust(get!(gRasterizer) as usize);
     // SAFETY: live rasterizer and screen index
     unsafe { (*ee_ge_rast_screen(rast, scr)).frames_per_second }
@@ -2062,7 +2060,7 @@ pub(crate) fn um_load_database(manager: usize) {
                 database::Table::Hud => match database::hud_layout(&mut file, EE_SCREENS_UMC_FORM_MAIN_GAME) {
                     Ok(Some(layout)) => {
                         let hud = super::ui_make::new_hud(manager, layout);
-                        ee_ui::lle_form::attach_hud(manager, hud);
+                        ee_ui::lle_hosts::attach_hud(manager, hud);
                         0
                     }
                     Ok(None) => 0,
