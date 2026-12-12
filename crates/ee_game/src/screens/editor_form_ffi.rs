@@ -89,6 +89,11 @@ pub(crate) fn building_model(shell: usize) -> SharedEditorModel {
     read_editor(shell, |form| form.model.clone()).expect("editor registered before building its controls")
 }
 
+/// A radio check can immediately run the elevation file callback. Publish the mode first.
+pub(crate) fn select_map_mode(shell: usize, mode: crate::screens::editor_map::MapMode) {
+    read_editor(shell, |form| form.model.lock().map_mode = mode);
+}
+
 pub(crate) fn editor_snapshot() -> EditorModel {
     read_editor(crate::screens::ui_objects::editor_form() as usize, EditorForm::snapshot).unwrap_or_default()
 }

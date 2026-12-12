@@ -282,7 +282,14 @@ impl scenario_editor::ScenarioEditorHost for LiveScenarioEditorHost {
     }
 
     fn is_checked(&mut self, control: u32) -> bool {
+        if let Some(mode) = crate::screens::editor_map::MapMode::from_radio(control) {
+            return crate::screens::editor_form_ffi::editor_snapshot().map_mode == mode;
+        }
         read_is_checked(self.0, control)
+    }
+
+    fn map_mode(&mut self) -> crate::screens::editor_map::MapMode {
+        crate::screens::editor_form_ffi::editor_snapshot().map_mode
     }
 
     fn is_visible(&mut self, control: u32) -> bool {
@@ -451,6 +458,10 @@ impl editor_subscreens::EditorSubscreensHost for LiveScenarioEditorHost {
 
     fn is_checked(&mut self, control: u32) -> bool {
         <Self as scenario_editor::ScenarioEditorHost>::is_checked(self, control)
+    }
+
+    fn map_mode(&mut self) -> editor_subscreens::MapMode {
+        <Self as scenario_editor::ScenarioEditorHost>::map_mode(self)
     }
 
     fn is_visible(&mut self, control: u32) -> bool {
