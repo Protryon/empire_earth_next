@@ -47791,3 +47791,13 @@ above it. Replacing just that menu left form 11 under the summary (25). Closing 
 reactivated gameplay with no map. The graphics thread crashed in world_render_terrain while queueing
 effects. In leave_map's swap, pop the overlays without activating the form below, then swap out the
 game form. Exercise Pause → Exit → Summary → Exit and check that Single Player or Main Menu is drawn.
+
+### Modal lifetime and loading rows
+
+The manager can call Close on a box when another box covers it. Consuming the first box's request at that
+point loses its callback even though the box reappears. Only finish a request when closing the top box.
+The original message wrapped at a 257-pixel text width before the label grew to fit. Wrapping after resize
+changes the panel height.
+
+The LAN loading hold must check the rows themselves. A count of two and an all() over an empty row list
+can both pass. Check the named host and joiner at 100/100 plus the main bar and its drawn progress widget.

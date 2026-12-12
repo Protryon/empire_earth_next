@@ -1894,3 +1894,37 @@ Decided by the owner on 2026-12-10 (recorded by `p3-0`). They override the secti
   - The fixture reports PASS before the existing wgpu LockTrace thread-local destruction panic at shutdown.
     Both baseline and changed debug builds logged that panic, including the earlier status bar runs.
     Frozen references and Windows gates remain open.
+
+- 2026-12-12, Linux integration and screen lifecycle checks on `p3-linux-check`.
+  - At 2bb7bdb6e the Linux gameplay gate passed the tour, two classic_lua opponents and LAN. The full
+    iced comparison passed 8/8 tour, 57/70 iced and 32/33 WON milestones. All HUD, post-game, loading,
+    modal and save/load views passed. Twelve editor views, diplomacy and the host adapter dialog exceeded
+    limits. The adapter list includes host interfaces, so the Linux capture has different rows. No changes
+    to frozen references or limits. The Linux Rust gate passed (7,687 passed, 10 ignored), as did 106
+    simulation and 3 effects digests. Four simulation digests have no golden.
+  - P3-1 step 7, ce0cb21de. The splash uses its model for progress and colour and derives panel geometry
+    from visible rows. Removed the old toolkit background shim and bar fallback. The original C++ replay
+    and 30 other focused tests passed, one ignored. With ui_iced.splash=false the Linux release test profile
+    reached stack [12, 30, 23] on both peers with zero controls, load 100/100 and both named players at
+    100/100. Both peers entered gameplay and the host opened and closed Pause. The LAN check now requires
+    both rows and the drawn progress widget. The old switch remains for P3-7.
+  - P3-4, a9507dcb1. The screen stack owns form 25. Its game host handles reports, preferences, campaign
+    navigation and rejoining the room. The old handler remains for replay. The seed 2 live exit returned to
+    Single Player with no game form below the summary. The 50 focused tests included the seven pixel
+    snapshots. Live campaign reload and multiplayer reports are still unverified.
+  - P3-3 step 5, 1c4b658da. Selection and refresh publish a portrait snapshot with both progress bars.
+    A Linux probe matched all 525 snapshots on an idle and training capitol. The clean fixture and 98
+    focused tests passed. Improvement progress has unit coverage only. Input, minimap and world-view
+    migration still follow the HUD data work.
+  - P3-1 step 8, fe71e4e07. Iced dialogs now keep the request, captions, button state and password text in
+    one model per dialog. The manager still owns an empty shell, and disabling iced retains toolkit controls.
+    Covering the box no longer consumes its pending answer. All 90 focused tests and both live display paths
+    passed. Four iced panels matched their prior captures pixel for pixel. Cancelling a covering prompt and
+    then choosing No or Yes on the original question preserved or removed the intended scratch save.
+  - Combined Linux verification at 35e8c1a7d. Both release builds passed. Rust gate passed with 7,693 tests
+    passing and 10 ignored, Clippy and rustfmt clean. The unsafe ratchet and gameplay gate passed. The
+    two 70-view runs completed on both the regular and blank-glyph paths. Form 25 had zero controls on
+    stack [12, 6, 25] and returned to Single Player in both. The region rejection test passed. Frozen
+    results were 57/70, the same 12 editor views and diplomacy outside limits. All five HUD, four modal,
+    seven post-game and one splash views passed. No new WON visual comparison on the combined build.
+    Retail data.ssa and the Windows-only selftest remain unavailable here.
