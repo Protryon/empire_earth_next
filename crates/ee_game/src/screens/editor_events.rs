@@ -12,8 +12,7 @@
 //! attribute's ranges shown; `EESEEUseAreaObject`, `EESEEMoveAreaObject`, `EESEEFaceAreaObject`: the form's location
 //! combo box refilled with the areas or the objects by the radio checked); and the editor tabs' own (`EEUIFSEEMapType`:
 //! the elevation boxes shown while an elevation file is picked;
-//! `EESEEChangeStartEpoch`: a player row's end epochs refilled from the start epoch on, keeping the end epoch;
-//! `EESEEGameUnitLimit`: the unit limit per player and the slider's own label).
+//! `EESEEChangeStartEpoch`: a player row's end epochs refilled from the start epoch on, keeping the end epoch).
 
 // ---- the kinds (`EESEERust`'s constructor)
 
@@ -47,17 +46,12 @@ pub const EE_SCREENS_SEE_FACE_AREA_OBJECT: u32 = 12;
 pub const EE_SCREENS_SEE_MAP_TYPE: u32 = 13;
 /// `EESEEChangeStartEpoch` (object: the row's end epoch combo box).
 pub const EE_SCREENS_SEE_START_EPOCH: u32 = 15;
-/// `EESEEGameUnitLimit` (its label, modifier and offset: `ee_screens_see_slider` with the format "%g").
-pub const EE_SCREENS_SEE_UNIT_LIMIT: u32 = 16;
 /// `EEUIETerrainTypeChange` (object: the terrain tab's group, `EeScreensSeGroup`): the tab's type change.
 #[cfg(test)]
 pub const EE_SCREENS_SEE_TERRAIN_TYPE: u32 = 4000;
 /// `EEUIETerrainColorChange` (object: the terrain tab's group): the tab's colour change.
 #[cfg(test)]
 pub const EE_SCREENS_SEE_TERRAIN_COLOR: u32 = 4001;
-
-/// The game page's per-player count label (`kSERBUnitTypesPerPlayerCountLabel`).
-pub const EE_SCREENS_SEE_PER_PLAYER_LABEL_ID: i32 = 0x162;
 
 /// The military group's "to add" list: a click there adds (`EESETSETCAMGModifyObject`).
 pub const EE_SCREENS_SEE_TO_ADD_LIST_ID: u32 = 0x9bf;
@@ -120,10 +114,6 @@ pub const EE_SCREENS_SEE_OP_EPOCH_COUNT: u32 = 25;
 pub const EE_SCREENS_SEE_OP_LINE_COUNT: u32 = 26;
 /// The combo box p emptied and given the epochs' titles from i0 on (one `AppendStringArray`).
 pub const EE_SCREENS_SEE_OP_FILL_EPOCHS: u32 = 27;
-/// -> `gWorld.mMaxPlayers`.
-pub const EE_SCREENS_SEE_OP_MAX_PLAYERS: u32 = 28;
-/// The form p's label i0 set to the number i1 (`SetText(unsigned long)`).
-pub const EE_SCREENS_SEE_OP_LABEL_NUMBER: u32 = 29;
 /// `ee_screenscpp_seex`'s statement for the host's last ops (round 6): whether the editor's form exists (with
 /// `EE_SCREENS_SEEX_EPOCH_COUNT`, editor_tabsx.rs).
 pub const EE_SCREENS_SEEX_HAS_EDITOR: u32 = 4000;
@@ -213,14 +203,6 @@ pub enum SeeKind {
     StartEpoch {
         end_combo: usize,
     },
-    /// the `UIESliderChange` part: `label`, `format` ("%g": no value is mapped to a string), `scale` (its modifier),
-    /// `offset` (its `long` offset as a float, as the original's sum converts it)
-    UnitLimit {
-        label: usize,
-        format: Vec<u8>,
-        scale: f32,
-        offset: f32,
-    },
     /// the form's label and combo box ids and the id of the radio that means areas
     AreaObject {
         label_id: i32,
@@ -263,7 +245,6 @@ impl SeeKind {
             #[cfg(test)]
             EE_SCREENS_SEE_MAP_TYPE => SeeKind::MapType { map: object },
             EE_SCREENS_SEE_START_EPOCH => SeeKind::StartEpoch { end_combo: object },
-            EE_SCREENS_SEE_UNIT_LIMIT => SeeKind::UnitLimit { label: 0, format: vec![0], scale: 0.0, offset: 0.0 },
             #[cfg(test)]
             EE_SCREENS_SEE_TERRAIN_TYPE => SeeKind::TerrainChange {
                 group: object,
@@ -299,9 +280,7 @@ impl SeeKind {
 
     /// The slider event's label, format (up to a NUL), scale and offset (the original's constructor).
     pub fn set_slider(&mut self, to_label: usize, to_format: &[u8], to_scale: f32, to_offset: f32) {
-        if let SeeKind::SliderChange { label, format, scale, offset }
-        | SeeKind::UnitLimit { label, format, scale, offset } = self
-        {
+        if let SeeKind::SliderChange { label, format, scale, offset } = self {
             *label = to_label;
             *format = to_format.iter().copied().take_while(|&b| b != 0).chain(core::iter::once(0)).collect();
             *scale = to_scale;
@@ -453,20 +432,6 @@ impl SeeKind {
                 call(h, EE_SCREENS_SEE_OP_SET_SELECTION, *end_combo, [pick as i32, 0], [0.0; 4]);
                 0
             }
-            SeeKind::UnitLimit { label, format, scale, offset } => {
-                let range = call(h, EE_SCREENS_SEE_OP_RANGE, entity, [0; 2], [0.0; 4]);
-                // the original's unsigned division by the non-gaia players (none: the original divided by zero)
-                let players = (call(h, EE_SCREENS_SEE_OP_MAX_PLAYERS, 0, [0; 2], [0.0; 4]) as u32).wrapping_sub(1);
-                if let Some(per_player) = (range as u32).checked_div(players) {
-                    let ints = [EE_SCREENS_SEE_PER_PLAYER_LABEL_ID, per_player as i32];
-                    call(h, EE_SCREENS_SEE_OP_LABEL_NUMBER, form, ints, [0.0; 4]);
-                }
-                // then UIESliderChange's: the value printed "%g" (no value maps to a string)
-                let value = range as f32 * *scale + *offset;
-                let text = format.as_ptr() as usize;
-                call2(h, EE_SCREENS_SEE_OP_SLIDER_TEXT, *label, text, [0; 2], [value, 0.0, 0.0, 0.0]);
-                0
-            }
             SeeKind::AreaObject { label_id, combo_id, area_id } => {
                 let areas = call(h, EE_SCREENS_SEE_OP_ENTITY_ID, entity, [0; 2], [0.0; 4]) as u32 == *area_id;
                 call3(
@@ -509,7 +474,6 @@ mod tests {
         selection: i32,
         end: i32,
         lines: i32,
-        players: i32,
     }
 
     impl SeeHost for Rec {
@@ -522,7 +486,6 @@ mod tests {
                 }
                 EE_SCREENS_SEE_OP_EPOCH_COUNT => return 15,
                 EE_SCREENS_SEE_OP_LINE_COUNT => return self.lines,
-                EE_SCREENS_SEE_OP_MAX_PLAYERS => return self.players,
                 EE_SCREENS_SEE_OP_CAMG_ADD
                 | EE_SCREENS_SEE_OP_CAMG_REMOVE
                 | EE_SCREENS_SEE_OP_FILL_AREA_OBJECT
@@ -555,17 +518,7 @@ mod tests {
     }
 
     fn rec() -> Rec {
-        Rec {
-            log: Vec::new(),
-            checked: false,
-            editor: true,
-            range: 0,
-            id: 0,
-            selection: 0,
-            end: 0,
-            lines: 15,
-            players: 3,
-        }
+        Rec { log: Vec::new(), checked: false, editor: true, range: 0, id: 0, selection: 0, end: 0, lines: 15 }
     }
 
     #[test]
@@ -755,21 +708,6 @@ mod tests {
                 "14 p224 [0, 0] [0.0, 0.0, 0.0, 0.0]"
             ]
         );
-    }
-
-    #[test]
-    fn unit_limit_shows_per_player_then_the_value() {
-        let mut h = rec();
-        let mut e = SeeKind::new(&mut h, EE_SCREENS_SEE_UNIT_LIMIT, 0).unwrap();
-        e.set_slider(0x30, b"%g", 1.0, 0.0);
-        h.range = 301;
-        e.process_in(&mut h, 0x50, 2);
-        assert_eq!(h.log, ["29 p80 [354, 150] [0.0, 0.0, 0.0, 0.0]", "text p48 \"%g\" 301"]);
-        // one player: no per-player count (the original divided by zero)
-        h.players = 1;
-        h.log.clear();
-        e.process_in(&mut h, 0x50, 2);
-        assert_eq!(h.log, ["text p48 \"%g\" 301"]);
     }
 
     #[test]

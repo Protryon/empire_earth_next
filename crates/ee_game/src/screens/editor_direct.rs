@@ -820,12 +820,6 @@ pub fn see(op: u32, p: [usize; 3], i: &[i32; 4]) -> Option<i32> {
         EE_SCREENS_SEE_OP_LINE_COUNT => {
             direct::list_op(direct::combo_list(c), EeUiOp::ListLineCount, 0, 0, 0).map_or(0, |(n, _)| n as i32)
         }
-        EE_SCREENS_SEE_OP_LABEL_NUMBER => {
-            // (`SetText(long)` of the `unsigned long`)
-            let label = direct::form_call(c, ee_ui::formobj::EeUiFormCall::ControlById, i[0] as u32 as isize, 0);
-            label_set_long(label as Cpp, i[1] as u32 as u32 as i32);
-            0
-        }
         _ => return None,
     })
 }
