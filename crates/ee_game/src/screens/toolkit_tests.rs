@@ -37,6 +37,13 @@ fn retired_settings_operations_stay_out_of_the_toolkit() {
 }
 
 #[test]
+fn debug_sound_reads_its_slider_directly() {
+    for o in [0x2bb, 0x128] {
+        assert_eq!(op(null_mut(), null_mut(), o, 0, 0, 0), None, "{o:#x}");
+    }
+}
+
+#[test]
 fn the_game_ops_go_to_the_host() {
     for o in [EE_SCREENS_OP_POST_EVENT, 0, 0xffff_ffff] {
         assert_eq!(op(p(0x6100), p(0x6200), o, 1, 2, 3), None, "{o:#x}");
@@ -56,7 +63,6 @@ fn unknown_controls_answer_as_missing_ones() {
         EE_SCREENS_OP_RADIO,
         EE_SCREENS_OP_CONTROL_ID,
         EE_SCREENS_OP_LABEL_LINE_COUNT,
-        EE_SCREENS_OP_DSU_SLIDER,
         EE_SCREENS_OP_SHOW,
         EE_SCREENS_OP_PUSH,
     ] {

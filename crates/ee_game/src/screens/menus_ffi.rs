@@ -64,16 +64,6 @@ pub(crate) enum ControlCall<'a> {
     RadioChecked,
     /// an edit box's text (`GetText`)
     EditText,
-    /// a check box's `SetChecked` (the event hung on its check or uncheck fires) and `GetIsChecked`
-    SetChecked(bool),
-    Checked,
-    /// a text label's text as a number (`GetTextAsInt(0)`)
-    LabelNumber,
-    /// diplomacy's tribute buttons: the pending tribute set (what their texts held) and read
-    SetTribute(i32),
-    Tribute,
-    /// the control whose trigger fired the running event (its index; 0 for none)
-    Entity,
     /// the form's map backdrop's `RemoveBackground` (background -2; the control is unused)
     RemoveBackdrop,
     /// a background's `SetVisibility` (the control is the background's id)
@@ -180,15 +170,6 @@ fn apply(m: &mut crate::iced_ui::nav::Model, control: u32, call: ControlCall<'_>
         ControlCall::CheckRadio => (Value(0), m.check_radio(control)),
         ControlCall::RadioChecked => (Value(m.radio_checked(control) as u32), None),
         ControlCall::EditText => (Text(m.edit_text(control)), None),
-        ControlCall::SetChecked(checked) => (Value(0), m.set_checked(control, checked)),
-        ControlCall::Checked => (Value(m.checked(control) as u32), None),
-        ControlCall::LabelNumber => (Value(crate::campaign::atoi(&m.label(control)) as u32), None),
-        ControlCall::SetTribute(amount) => {
-            m.set_tribute(control, amount);
-            (Value(0), None)
-        }
-        ControlCall::Tribute => (Value(m.tribute(control) as u32), None),
-        ControlCall::Entity => (Value(m.entity()), None),
         ControlCall::RemoveBackdrop => {
             m.remove_backdrop();
             (Value(0), None)
@@ -283,18 +264,11 @@ impl Form {
                 EE_SCREENS_OP_CH_SEND_KEYS, EE_SCREENS_OP_CH_TABBED_TO, EE_SCREENS_OP_CH_TAB_STOP,
                 EE_SCREENS_OP_CL_BEGIN, EE_SCREENS_OP_CL_CENTER, EE_SCREENS_OP_CL_END,
             };
-            use crate::screens::diplomacy::{
-                EE_SCREENS_OP_DS_BG, EE_SCREENS_OP_DS_BUTTON_NUMBER, EE_SCREENS_OP_DS_DISABLE, EE_SCREENS_OP_DS_FG,
-                EE_SCREENS_OP_DS_LABEL_NUMBER, EE_SCREENS_OP_DS_UV,
-            };
             use crate::screens::main_game_options::{
                 EE_SCREENS_OP_GO_HOT_KEY, EE_SCREENS_OP_GO_REMOVE_HOT_KEYS, EE_SCREENS_OP_GO_STRING_ID,
             };
             use crate::screens::settings_form::EE_SCREENS_OP_TRIGGER_HERE;
-            use crate::screens::settings_form::{
-                EE_SCREENS_OP_CHECKBOX, EE_SCREENS_OP_CHECK_RADIO, EE_SCREENS_OP_LABEL_NUMBER, EE_SCREENS_OP_RADIO,
-                EE_SCREENS_OP_SET_CHECKBOX,
-            };
+            use crate::screens::settings_form::{EE_SCREENS_OP_CHECK_RADIO, EE_SCREENS_OP_RADIO};
             const LOG: (u32, u32) = (crate::iced_ui::FORM_CHAT_LOG, crate::iced_ui::chat_log::CTL_LOG);
             let top = || crate::iced_ui::nav_top_form();
             let call = match op {
@@ -339,26 +313,6 @@ impl Form {
                 }
                 EE_SCREENS_OP_CHECK_RADIO => top().map(|f| (f, a, ControlCall::CheckRadio)),
                 EE_SCREENS_OP_RADIO => top().map(|f| (f, a, ControlCall::RadioChecked)),
-                // diplomacy's: its check boxes, labels as numbers, the pending tributes and the clicked button
-                EE_SCREENS_OP_SET_CHECKBOX => top().map(|f| (f, a, ControlCall::SetChecked(b != 0))),
-                EE_SCREENS_OP_CHECKBOX => top().map(|f| (f, a, ControlCall::Checked)),
-                EE_SCREENS_OP_LABEL_NUMBER => {
-                    if let Some(f) = top() {
-                        let text = (b as i32).to_string();
-                        return control_call(f, a, ControlCall::SetLabel(text.as_bytes())).value();
-                    }
-                    None
-                }
-                EE_SCREENS_OP_DS_LABEL_NUMBER => top().map(|f| (f, a, ControlCall::LabelNumber)),
-                EE_SCREENS_OP_DS_BUTTON_NUMBER => top().map(|f| (f, a, ControlCall::Tribute)),
-                EE_SCREENS_OP_ENTITY_INDEX => top().map(|f| (f, 0, ControlCall::Entity)),
-                // the status icons' pictures, the rows' colours and the locked teams' disabled boxes: the iced dialog
-                // draws them from the players' records
-                EE_SCREENS_OP_DS_UV | EE_SCREENS_OP_DS_BG | EE_SCREENS_OP_DS_FG | EE_SCREENS_OP_DS_DISABLE
-                    if top().is_some() =>
-                {
-                    return 0
-                }
                 // the keyboard's focus: the iced screen's text input keeps it
                 EE_SCREENS_OP_CH_TABBED_TO
                 | EE_SCREENS_OP_CH_KEYBOARD_EVENT
@@ -510,9 +464,6 @@ impl Form {
                 crate::screens::main_game_options::EE_SCREENS_TEXT_GO_BUTTON | EE_SCREENS_TEXT_LABEL => {
                     crate::iced_ui::nav_top_form().map(|f| (f, arg, ControlCall::SetLabel(text)))
                 }
-                // a tribute button's text: its pending tribute (diplomacy's ledger, typed on the model)
-                crate::screens::diplomacy::EE_SCREENS_TEXT_DS_BUTTON => crate::iced_ui::nav_top_form()
-                    .map(|f| (f, arg, ControlCall::SetTribute(crate::campaign::atoi(text)))),
                 _ => None,
             };
             if let Some((form, control, call)) = call {

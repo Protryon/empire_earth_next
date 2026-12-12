@@ -304,12 +304,11 @@ pub(super) fn run_in_game_action(form: Cpp, action: InGameAction) {
         InGameAction::Diplomacy(act) => match act {
             // the box set on the screen's model, which fires the event its open hung on the check or uncheck
             diplomacy::Action::ToggleCheckbox { control, checked } => {
-                let mut host = crate::screens::menus_ffi::Form(form, std::ptr::null_mut());
-                host.op(crate::screens::settings_form::EE_SCREENS_OP_SET_CHECKBOX, control, checked as u32, 0, 0);
+                crate::screens::diplomacy_ffi::set_checked(control, checked);
             }
             // the clicked button is the event's entity (its index, the model's)
             diplomacy::Action::TributeClick { control, event } => {
-                super::super::with_nav_model(super::super::FORM_DIPLOMACY, |m| m.set_entity(control));
+                diplomacy::with_model(|m| m.set_entity(control));
                 let mut host = crate::screens::menus_ffi::Form(form, std::ptr::null_mut());
                 crate::screens::diplomacy_ffi::dispatch(&mut host, event);
             }
