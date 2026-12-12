@@ -529,11 +529,11 @@ pub fn ee_gamecpp_ro_fn10c036(_ro: *mut c_void) {
         clear(bars.bottom_bar_start, height);
         if step.show_backgrounds {
             super::gfxops_direct::show_all_backgrounds(true);
-            super::ui_manager_call(ee_ui::managerobj::EeUiManagerCall::RedrawAll, 0);
+            ee_base::plat_ui::frame::request_redraw();
         }
         if step.hide_backgrounds {
             super::gfxops_direct::show_all_backgrounds(false);
-            super::ui_manager_call(ee_ui::managerobj::EeUiManagerCall::RedrawAll, 0);
+            ee_base::plat_ui::frame::request_redraw();
         }
     }
     super::globals::set!(gF4BE374, step.zoom);

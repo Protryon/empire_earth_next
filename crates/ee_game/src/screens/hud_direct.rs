@@ -351,7 +351,7 @@ pub(crate) unsafe fn main_form(
             0
         }
         EE_SCREENS_MF_OP_REDRAW_ALL => {
-            direct::manager_call(manager(form), EeUiManagerCall::RedrawAll, 0, 0, 0);
+            ee_base::plat_ui::frame::request_redraw();
             0
         }
         EE_SCREENS_MF_OP_FORM_VISIBLE => {

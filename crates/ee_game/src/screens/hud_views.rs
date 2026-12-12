@@ -684,7 +684,7 @@ pub(crate) fn ui_message_manager(op: u32, a: i64) -> Option<i64> {
         EE_SCREENS_UI_OP_ON_STACK => (call(EeUiManagerCall::IsFormOnStack, a as isize) != 0) as i64,
         EE_SCREENS_UI_OP_VISIBLE => (call(EeUiManagerCall::IsFormVisible, a as isize) != 0) as i64,
         EE_SCREENS_UI_OP_REDRAW => {
-            call(EeUiManagerCall::RedrawAll, 0);
+            ee_base::plat_ui::frame::request_redraw();
             0
         }
         _ => return None,

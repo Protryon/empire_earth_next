@@ -126,8 +126,7 @@ ee_base::cpp_shims! {
     fn lobby_shown() -> bool = crate::won_glue::entry::lobby_shown;
     fn lobby_lock() = crate::won_glue::entry::lobby_lock;
     fn lobby_unlock() = crate::won_glue::entry::lobby_unlock;
-    fn ui_current_form(manager: usize) -> usize = rust::ui_current_form;
-    fn ui_redraw_all(manager: usize) = rust::ui_redraw_all;
+    fn ui_redraw_all() = ee_base::plat_ui::frame::request_redraw;
     fn raster_secondary(rasterizer: usize, screen: u32) -> usize = crate::rts::ge_direct::raster_secondary;
     fn raster_vsync(rasterizer: usize, on: bool, screen: u32) = crate::rts::ge_direct::raster_vsync;
     fn raster_overdraw(rasterizer: usize, on: bool, screen: u32) = crate::rts::ge_direct::raster_debug_mode;
@@ -216,7 +215,6 @@ pub trait GraphicsPlat {
 mod rust {
     use super::*;
     use crate::gamecpp::graphics as game;
-    use ee_ui::managerobj::EeUiManagerCall;
 
     pub fn fields(graphics: usize) -> *mut EeRtsGraphicsFields {
         core::ptr::with_exposed_provenance_mut(graphics)
@@ -268,12 +266,6 @@ mod rust {
     }
     pub fn object_pass(object: usize, which: u32) {
         crate::rts::render_objects::pass(object as u8, which)
-    }
-    pub fn ui_current_form(manager: usize) -> usize {
-        ee_ui::direct::manager_call(manager as _, EeUiManagerCall::CurrentForm, 0, 0, 0) as usize
-    }
-    pub fn ui_redraw_all(manager: usize) {
-        ee_ui::direct::manager_call(manager as _, EeUiManagerCall::RedrawAll, 0, 0, 0);
     }
     pub fn rasterizer(graphics: usize) -> usize {
         g(graphics).mRasterizer as usize
@@ -533,9 +525,8 @@ pub fn handle_message<C: GraphicsCpp>(c: &mut C, graphics: usize, message: u32, 
         0x409 => c.set_ui_manager(graphics, first),
         0x408 => {
             f.mB54 = on;
-            let m = c.ui_manager(graphics);
-            if !f.mB54 && m != 0 && c.ui_current_form(m) != 0 {
-                c.ui_redraw_all(m);
+            if !f.mB54 && c.ui_manager(graphics) != 0 {
+                c.ui_redraw_all();
             }
         }
         0x40a => f.mIsSlowPlayback = on,
@@ -1068,7 +1059,6 @@ mod tests {
         let mut f = record();
         let mut c = fake(&mut f);
         c.answer("ui_manager", &[0x60]);
-        c.answer("ui_current_form", &[0x61]);
         handle_message(&mut c, 1, 0x403, 0, 0);
         handle_message(&mut c, 1, 0x40e, 7, 0);
         handle_message(&mut c, 1, 0x407, 0x71, 5);
@@ -1081,7 +1071,7 @@ mod tests {
         let calls = c.calls();
         assert!(calls.contains("raster_overdraw(112, true, 2)"));
         assert!(calls.contains("set_rasterizer(1, 113)"));
-        assert!(calls.contains("ui_redraw_all(96)"));
+        assert!(calls.contains("ui_redraw_all()"));
     }
 
     #[test]

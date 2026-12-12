@@ -84,6 +84,7 @@ pub enum EeUiManagerCall {
     PopTo = 37,
     ProcessAllEventsForForm = 38,
     Push = 39,
+    #[cfg(test)]
     RedrawAll = 40,
     RelayoutAllForms = 43,
     /// `SetFont(a, font b)`.
@@ -440,7 +441,12 @@ impl EeUiManager {
         0
     }
 
-    fn copy_data(&self) -> isize {
+    fn copy_data(&self, redraw: bool) -> isize {
+        // The frame already owns either the copy and world read locks or the exclusive world lock.
+        // Invalidate the visible controls here so background work never walks the UI stack.
+        if redraw {
+            manager::redraw_all(&mut Stack(self));
+        }
         let mut result = 0;
         self.with(|s| s.copied.clear());
         let mut i = 0;
@@ -617,7 +623,7 @@ impl EeUiManager {
                 return manager_media::close_candidate_window(&mut Media { m: self, args: 0 }) as isize
             }
             C::CloseComposition => return self.ime(ImeCall::CloseComposition, 0),
-            C::CopyData => return self.copy_data(),
+            C::CopyData => return self.copy_data(ee_base::plat_ui::frame::take_redraw()),
             C::ScaledBitmap => return self.scaled_bitmap(a, buf_rect(&fl)),
             C::CreateCandidateWindow => {
                 let w = self.op(Op::MgrCandidateNew, a, 0, 0, 0);
@@ -662,6 +668,7 @@ impl EeUiManager {
             C::PopTo => return self.locked(|h| manager::pop_to(h, a as Form)),
             C::ProcessAllEventsForForm => manager::process_all_events_for_form(&mut Events(self), a as *mut c_void),
             C::Push => return self.locked(|h| manager::push(h, a as Form)),
+            #[cfg(test)]
             C::RedrawAll => {
                 self.enter(false);
                 manager::redraw_all(&mut Stack(self));

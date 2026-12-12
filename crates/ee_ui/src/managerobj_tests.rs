@@ -270,3 +270,39 @@ fn a_covered_top_form_loses_the_mouse_pass() {
     m.release();
     assert_eq!(passes, 2);
 }
+
+#[test]
+fn redraw_dirties_all_visible_forms_before_copying_any() {
+    thread_local! {
+        static CALLS: std::cell::RefCell<Vec<(isize, isize)>> = const { std::cell::RefCell::new(Vec::new()) };
+    }
+    fn record(_: *mut c_void, op: Op, form: isize, action: isize, _: isize, _: isize, _: *mut f32) -> isize {
+        if matches!(op, Op::MgrFormCall | Op::MgrFormRectCall) {
+            CALLS.with_borrow_mut(|calls| calls.push((form, action)));
+        }
+        0
+    }
+    let c = Config { rasterizer: 0, sound: 0, surfaces: 1, depth: 16, string_table: 0, screen: 0 };
+    let m = EeUiManager::new(Host::new(core::ptr::null_mut(), Some(record)), c);
+    m.with(|s| {
+        s.stack.extend([1, 2, 3]);
+        s.visible.extend([2, 3]);
+    });
+    m.copy_data(true);
+    m.copy_data(false);
+    CALLS.with_borrow(|calls| {
+        assert_eq!(
+            calls.as_slice(),
+            [
+                (2, R_ADD_DIRTY),
+                (2, F_ALL_DIRTY),
+                (3, R_ADD_DIRTY),
+                (3, F_ALL_DIRTY),
+                (2, F_COPY),
+                (3, F_COPY),
+                (2, F_COPY),
+                (3, F_COPY),
+            ]
+        )
+    });
+}

@@ -6,12 +6,13 @@
 //!
 //! Only a game with a window runs these (the tour, gates.sh): EE-SIM draws nothing.
 
-#![allow(clippy::unnecessary_cast, clippy::if_same_then_else)]
+#![allow(clippy::unnecessary_cast)]
 
 use std::ffi::{c_void, CString};
 
 use crate::rts::graphics::EeRtsGraphicsFields;
 
+#[cfg(not(test))]
 use super::rast::rast;
 use super::P;
 
@@ -82,19 +83,10 @@ fn post(g: P, message: u32) -> i32 {
     }
 }
 
-/// EEGraphics::FrameStarting: the whole UI redrawn when needed, then the frame's data copied under the world lock
+/// EEGraphics::FrameStarting: the frame's data copied under the world lock
 /// (the read lock and the UI's for modes 0 and 1, the write lock for 2 and 3; 1 and 3 keep it until FrameDone).
 pub fn ee_gamecpp_gfx_frame_starting(g: *mut c_void) {
     let g = g as P;
-    if crate::gamecpp::globals::have!(gUIManager)
-        && super::ui_manager_call(ee_ui::managerobj::EeUiManagerCall::CurrentForm, 0) != 0
-    {
-        if super::global_objects::with_pref(|p| p.mAntiAliasing) {
-            super::ui_manager_call(ee_ui::managerobj::EeUiManagerCall::RedrawAll, 0);
-        } else if !rast().dirty_rectangle_support() {
-            super::ui_manager_call(ee_ui::managerobj::EeUiManagerCall::RedrawAll, 0);
-        }
-    }
     let mode = lock_mode(g);
     if mode == 0 || mode == 1 {
         ee_base::plat_ui::frame::enter();
@@ -151,13 +143,7 @@ pub fn ee_gamecpp_gfx_handle_message(g: *mut c_void, message: u32, p1: *mut c_vo
         0x504 => {
             super::render_object::ee_gamecpp_ro_release_scene();
         }
-        0x50b => {
-            if crate::gamecpp::globals::have!(gUIManager) {
-                ee_base::plat_ui::frame::enter();
-                super::ui_manager_call(ee_ui::managerobj::EeUiManagerCall::RedrawAll, 0);
-                ee_base::plat_ui::frame::leave();
-            }
-        }
+        0x50b => ee_base::plat_ui::frame::request_redraw(),
         0x505 => ee_gamecpp_gfx_screenshot(g as *mut c_void, p1 as *mut c_void),
         0x501 => {}
         _ => {
@@ -199,7 +185,7 @@ pub fn ee_gamecpp_gfx_restore_surfaces(g: *mut c_void) -> i32 {
             ee_base::plat_core::time::PlatSleep(1);
         }
         super::world_write_lock(true);
-        super::ui_manager_call(ee_ui::managerobj::EeUiManagerCall::RedrawAll, 0);
+        ee_base::plat_ui::frame::request_redraw();
         post(g, 0x50b);
         post(g, 0x50b);
         mouse_frame(true);

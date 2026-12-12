@@ -1425,7 +1425,10 @@ fn host(op: Op, a: isize, b: isize, c: isize) -> Option<isize> {
             Op::CurrentForm => direct::manager_call(ui(), M::CurrentForm, 0, 0, 0),
             Op::PopForm => manager(M::Pop, 0),
             Op::PushGameForm => manager(M::Push, game_form()),
-            Op::RedrawAll => manager(M::RedrawAll, 0),
+            Op::RedrawAll => {
+                ee_base::plat_ui::frame::request_redraw();
+                0
+            }
             Op::UiLockCopy => {
                 ee_base::plat_ui::frame::enter();
                 0
