@@ -43,7 +43,7 @@ pub unsafe fn run_from(r: *mut EeUiControlFields, from: K, slot: S, a: isize, b:
             GAME.get().and_then(|g| g(c, r, slot, a, b, v.as_mut_ptr()))
         } else {
             // SAFETY: the contract
-            unsafe { toolkit(c, r, slot, a, b, &mut v) }
+            unsafe { toolkit(c, r, slot, a, &mut v) }
         };
         if let Some(x) = got {
             return x;
@@ -106,7 +106,7 @@ pub fn base_of(c: Cpp, base: K, slot: S, a: isize, b: isize, f: &[f32; 4]) -> is
 ///
 /// # Safety
 /// `r` a live control's record of kind `k` (or a subclass's).
-unsafe fn toolkit(k: K, r: *mut EeUiControlFields, slot: S, a: isize, b: isize, v: &mut [f32; 4]) -> Option<isize> {
+unsafe fn toolkit(k: K, r: *mut EeUiControlFields, slot: S, a: isize, v: &mut [f32; 4]) -> Option<isize> {
     // SAFETY: the contract
     let cpp = unsafe { (*r).mCpp };
     let f = v.as_mut_ptr();

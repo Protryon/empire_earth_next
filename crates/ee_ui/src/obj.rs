@@ -327,18 +327,6 @@ pub enum EeUiOp {
     SetBgRectangle = 156,
     /// The form's `RedrawIntersectControls(f)`.
     RedrawIntersect = 157,
-    /// `new UIScrollBar(GetId(), (f[0], f[1]), f[2], 1, GetForm(), GetIndex(), GetBorderThickness())` -> the bar.
-    CreateScrollBar = 158,
-    /// The scroll bar `a`'s `SetRange(0, b)`.
-    BarSetRange = 159,
-    /// The scroll bar `a`'s `SetPageSize(b)`.
-    BarSetPageSize = 160,
-    /// *Pure*: the scroll bar `a`'s `GetSlider()->GetCurrentRangeValue()`.
-    BarValue = 161,
-    /// The scroll bar `a`'s `IncrementBy(b)`.
-    BarIncrementBy = 162,
-    /// The scroll bar `a`'s `SetCurrentRangeValue(b)`.
-    BarSetValue = 163,
     /// *Pure*: part `a`'s `GetCopiedDrawRectangle()` -> `f`.
     #[cfg(test)]
     PartCopiedDrawRect = 164,
@@ -346,8 +334,6 @@ pub enum EeUiOp {
     PollPause = 165,
     /// Poll `a`'s `Resume()`.
     PollResume = 166,
-    /// The virtual `CheckScrollBar()`.
-    VirtCheckScrollBar = 167,
     /// The virtual `RecomputeDisplayRange()`.
     VirtRecompute = 168,
     /// The virtual `SetLocation(f[0], f[1])`.
@@ -925,7 +911,6 @@ impl EeUiOp {
                 | TextLength
                 | TextExtent
                 | TextFontHeight
-                | BarValue
                 | PartCopiedDrawRect
                 | FormCtlType
                 | FormCtlEntityType

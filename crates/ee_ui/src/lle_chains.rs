@@ -10,7 +10,7 @@
 use core::ffi::c_void;
 
 use crate::controlobj::{EeUiControlCall as C, EeUiControlFields};
-use crate::direct::{self, Cpp, Kind};
+use crate::direct::{self, Cpp};
 use crate::formobj::EeUiFormCall as F;
 use crate::groupobj::EeUiEntityGroupCall as G;
 use crate::managerobj::EeUiManagerCall as M;
@@ -67,11 +67,6 @@ fn mgr(form: Cpp) -> Cpp {
 fn form_call(form: Cpp, call: F, a: isize, b: isize) -> isize {
     direct::form_call(form, call, a, b)
 }
-/// A form call with the op's floats (a copy: the forwarder's rectangle).
-fn form_f(form: Cpp, call: F, a: isize, b: isize, f: &[f32]) -> isize {
-    let mut v = f4(f);
-    direct::form_call_f(form, call, a, b, &mut v)
-}
 fn mgr_call(m: Cpp, call: M, a: isize, b: isize, c: isize) -> isize {
     direct::manager_call(m, call, a, b, c)
 }
@@ -98,12 +93,6 @@ fn form_mouse(form: Cpp, f: &mut [f32]) {
         let p = crate::formobj::form_mouse_of(&o);
         put(f, &[p.x, p.y]);
     }
-}
-/// The form's mouse location's x (`i` 0) or y (1).
-pub(crate) fn form_mouse_at(form: Cpp, i: usize) -> f32 {
-    let mut v = [0.0f32; 4];
-    form_mouse(form, &mut v);
-    v[i]
 }
 /// `UMFloor(GetRectangle().GetWidth() + 1.0f)` of the control `c` (`GetWidth()`).
 fn ctl_width(c: Cpp) -> u32 {
@@ -253,9 +242,6 @@ ops! {
     mgr_part_rect => |o, a, b, f| { ctl(p(a), |r| put_rect(f, &r.mRectangle)); 0 };
     /// `a->SetAllControlsDirty()`.
     mgr_form_all_dirty => |o, a, b, f| form_call(p(a), F::SetAllControlsDirty, 0, 0) * 0;
-    // ---- the labels' and lists' (o the control)
-    /// `l->SetBgRectangle(rect f)`.
-    set_bg_rectangle => |o, a, b, f| ctl_f(o, C::SetBgRectangle, f) * 0;
 }
 
 /// The form `form`'s call `call` with the rectangle or point `f` (the manager's AddDirtyRectangle,
@@ -290,14 +276,6 @@ pub(crate) fn form_keyboard_captured(form: usize) -> usize {
 /// `form->GetEntityGroup(0)->Enable()`.
 pub(crate) fn form_enable_group0(form: usize) {
     direct::group_call(form_call(form as Cpp, F::EntityGroup, 0, 0) as Cpp, G::Enable, 0);
-}
-/// `control->GetMouseLocation().GetX()` (the form's).
-pub(crate) fn control_mouse_x(control: usize) -> f32 {
-    form_mouse_at(form_of(control as Cpp), 0)
-}
-/// `control->GetMouseLocation().GetY()`.
-pub(crate) fn control_mouse_y(control: usize) -> f32 {
-    form_mouse_at(form_of(control as Cpp), 1)
 }
 
 // ---- the hot keys (a `UIHotKey*`: its Arc<EeUiHotKey> found by direct.rs)
@@ -339,11 +317,6 @@ ops! {
     part_ime_enabled => |o, a, b, f| 0;
     /// `a->MouseWheelTurned(b)` (the form's control).
     part_wheel_turned => |o, a, b, f| 9; // kErrorFailed: native controls never consume the wheel.
-}
-
-/// `(long)` of a number answer.
-fn lg(x: isize) -> isize {
-    x as i32 as isize
 }
 
 ops! {
@@ -450,8 +423,6 @@ ops! {
     ctl_form_ctl_set_dirty => |o, a, b, f| { virt_set_dirty(p(a), b != 0); 0 };
     /// `((UIControl*)a)->SetDirty(true)` (a group's control).
     group_set_dirty => |o, a, b, f| { virt_set_dirty(p(a), true); 0 };
-    /// `o->SetRectangle(rect f)`.
-    obj_virt_set_rectangle => |o, a, b, f| { virt_set_rect(o, f); 0 };
     /// `((UIControl*)a)->SetRectangle(rect f)`.
     obj_part_set_rectangle => |o, a, b, f| { virt_set_rect(p(a), f); 0 };
     /// The scroll bar uses the standard slider range handler.
