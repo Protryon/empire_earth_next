@@ -14,6 +14,9 @@
 use std::ffi::c_void;
 use std::sync::atomic::{AtomicPtr, Ordering};
 
+#[cfg(not(test))]
+use ee_won_core::game::is_game;
+#[cfg(test)]
 use ee_won_gui::compobj::{event_rec, is_game, EeWonCompEventRec};
 use ee_won_gui::guistrobj::{
     self as gs, data_units, ee_won_gstr_edit, ee_won_gstr_empty, ee_won_gstr_new, ee_won_gstr_read, gstr_ref,
@@ -312,17 +315,20 @@ fn set_parser_input(p: isize, client: isize) {
 // ---- the events
 
 /// A game event's record (`None` outside the game: the host's world answers).
+#[cfg(test)]
 fn ev(e: isize) -> Option<EeWonCompEventRec> {
     // SAFETY: a live ComponentEvent (the hosts' argument)
     event_rec(e).map(|r| unsafe { *r })
 }
 
 /// A game event's kind (0 outside the game).
+#[cfg(test)]
 pub(crate) fn event_kind(e: isize) -> i32 {
     ev(e).map_or(0, |r| r.kind)
 }
 
 /// `((ComponentEvent*)e)->GetControlId()`: the event's component's control id (compmem.rs, read in place).
+#[cfg(test)]
 pub(crate) fn event_control_id(e: isize) -> Option<isize> {
     Some(ee_won_gui::compmem::control_id(ev(e)?.comp) as isize)
 }
@@ -330,6 +336,7 @@ pub(crate) fn event_control_id(e: isize) -> Option<isize> {
 /// The logic manager's reads of a click and its item (WONLobbyPrv.cpp's LogicMgrHost until R6 WON round 54; `None`:
 /// the host's): the clicked item and button, whether the item is a menu item (its kind: a Rust-made item has no
 /// vtable) and its menu id, the event's control id.
+#[cfg(test)]
 pub(crate) fn logicmgr_op(op: crate::logicmgr::EeWonLogicMgrOp, a: isize) -> Option<isize> {
     use crate::logicmgr::EeWonLogicMgrOp as M;
     if !is_game() {
@@ -353,6 +360,7 @@ fn item_text(item: isize) -> *mut *mut EeWonGstr {
     (item as usize + EE_WON_TEXT_ITEM_TEXT_AT) as *mut *mut EeWonGstr
 }
 
+#[cfg(test)]
 fn item_rec(item: isize) -> &'static mut ee_won_gui::records::EeWonListItemRec {
     // SAFETY: a live game list item (the hosts' argument)
     unsafe { &mut *ee_won_gui::records::list_item(item) }
@@ -721,7 +729,9 @@ pub(crate) fn route_op(op: crate::routelogic::EeWonRouteLogicOp, a: isize, b: is
             }
             u.len() as isize
         }
+        #[cfg(test)]
         R::EventComponent => ev(a)?.comp,
+        #[cfg(test)]
         R::EventType => ev(a)?.kind as isize,
         _ => return None,
     };
@@ -772,6 +782,7 @@ pub(crate) fn lobby_op(op: crate::lobbyhost::EeWonLobbyOp, a: isize, b: isize) -
         0
     };
     let r = match op {
+        #[cfg(test)]
         L::EventComponent => ev(a)?.comp,
         L::LogonSoundStop => is_game().then(|| snd(R::LobbyGlobal_SierraLogon_Sound, SC::Stop, 0))?,
         // `Take(b, LanUtf16(((LobbyClient*)a)->GetName()))`

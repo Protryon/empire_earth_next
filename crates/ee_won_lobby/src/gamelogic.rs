@@ -9,11 +9,10 @@ use crate::dirread::ee_won_lobby_dir_update;
 use crate::eegame::{EeWonEeGameCall, EeWonEeGameOp};
 use crate::flow::save_tou;
 use crate::gameprv::{
-    self, ee_won_lobby_auth_context, ee_won_lobby_bind_udp_port, ee_won_lobby_dispatch_event, ee_won_lobby_exit,
-    ee_won_lobby_game_screen_type, ee_won_lobby_is_cdkey_valid, ee_won_lobby_on_internet_screen,
-    ee_won_lobby_play_sound, ee_won_lobby_reset_room_dir, ee_won_lobby_set_client_ignored,
-    ee_won_lobby_show_internet_screen, ee_won_lobby_show_lan_screen, ee_won_lobby_show_login_page,
-    ee_won_lobby_show_login_screen, ee_won_lobby_staging_bytes, show_lobby_error,
+    self, ee_won_lobby_auth_context, ee_won_lobby_bind_udp_port, ee_won_lobby_exit, ee_won_lobby_game_screen_type,
+    ee_won_lobby_is_cdkey_valid, ee_won_lobby_on_internet_screen, ee_won_lobby_play_sound, ee_won_lobby_reset_room_dir,
+    ee_won_lobby_set_client_ignored, ee_won_lobby_show_internet_screen, ee_won_lobby_show_lan_screen,
+    ee_won_lobby_show_login_page, ee_won_lobby_show_login_screen, ee_won_lobby_staging_bytes, show_lobby_error,
 };
 use crate::hostops::rc;
 use crate::lobbyconf::{self, EeWonLobbyConfNum};
@@ -1008,12 +1007,6 @@ pub(crate) fn game_lobbycpp_host(
                 logic.begin_notice(crate::lanview::LobbyDialog::message(title, sd), true, Box::new(|| {}));
             }
             rc(false, sd);
-            0
-        }
-        O::GameDirectConnect => {
-            let ev =
-                crate::ctlgame::new_event(lobbyids::LobbyEvent_ChangeDirectConnect, EK::ChangeDirectConnect, &[1, a]);
-            ee_won_lobby_dispatch_event(ev as *mut c_void);
             0
         }
         O::PlayerReadFrom => isize::from(modelbuf::game_call(a, EeWonModelBufCall::PlayerReadFrom, b, 0, 0) != 0),

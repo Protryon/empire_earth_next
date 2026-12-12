@@ -128,10 +128,13 @@ pub enum EeWonLobbyOp {
     /// `LobbyPingGame(a, true)` and a `GameChangedEvent(a, 2)`.
     GamePingAndNotify,
     /// `LobbyQueryGameDetails(a)`, `SetShowDetails(true)`, a `GameChangedEvent(a, 2)`.
+    #[cfg(test)]
     GameShowDetails,
     /// `SetShowDetails(false)`, a `GameChangedEvent(a, 2)`.
+    #[cfg(test)]
     GameHideDetails,
     /// `LobbyDispatchEvent(new ChangeDirectConnectEvent(1, a))`.
+    #[cfg(test)]
     GameDirectConnect,
     /// a `GameOptionsPopup` for `a` opened as a standard popup.
     #[cfg(test)]
@@ -172,10 +175,13 @@ pub enum EeWonLobbyOp {
     NetJoinGame,
     NetAdvertiseGame,
     /// `static_cast<JoinGameEvent*>(a)->mGame.get()`.
+    #[cfg(test)]
     EventJoinGame,
     /// `static_cast<GameActionEvent*>(a)->mGame.get()`.
+    #[cfg(test)]
     EventActionGame,
     /// `static_cast<GameActionEvent*>(a)->mAction`.
+    #[cfg(test)]
     EventAction,
     // ---- the lobby
     BroadcastLobbyEvent = 140,
@@ -484,11 +490,13 @@ pub enum EeWonLobbyOp {
     /// `LobbyPingGame(a, true)`.
     LanPingGameNotify,
     /// `LobbyQueryGameDetails(a)`.
+    #[cfg(test)]
     QueryGameDetails,
     /// `g->SetShowDetails(c != 0)`.
+    #[cfg(test)]
     GameSetShowDetails,
     /// `GetLobbyConfig()`.
-    LobbyConfigGet,
+    LobbyConfigGet = 623,
     /// `((LobbyConfig*)a)->mAllowJoinGameWithoutPing`.
     ConfigAllowJoinWithoutPing,
     /// `GetLobbyAuthContext()`.

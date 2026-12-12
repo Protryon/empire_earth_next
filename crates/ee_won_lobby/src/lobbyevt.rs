@@ -52,6 +52,7 @@ pub enum EeWonLobbyEvtKind {
     #[cfg(test)]
     ClientAction = 14,
     GotHttpDocument = 15,
+    #[cfg(test)]
     ChangeDirectConnect = 16,
     ClientChanged = 17,
     ClientModerated = 18,
@@ -202,7 +203,9 @@ pub fn layout(k: K) -> &'static [(F, Ty)] {
         K::FriendChanged => &[(F::ChangeKind, Int), (F::Friend, Ref)],
         #[cfg(test)]
         K::GameAction => &[(F::Action, Int), (F::Game, Ref)],
-        K::GameChanged | K::ChangeDirectConnect => &[(F::ChangeKind, Int), (F::Game, Ref)],
+        K::GameChanged => &[(F::ChangeKind, Int), (F::Game, Ref)],
+        #[cfg(test)]
+        K::ChangeDirectConnect => &[(F::ChangeKind, Int), (F::Game, Ref)],
         #[cfg(test)]
         K::JoinFriendsRoom => &[(F::Friend, Ref)],
         #[cfg(test)]
@@ -668,10 +671,14 @@ pub(crate) fn lobby_op(op: crate::lobbyhost::EeWonLobbyOp, a: isize) -> Option<i
     let r = match op {
         O::EventDirectIsDelete => Read::Kind(1),
         O::EventDirectIsAdd => Read::Kind(0),
-        O::EventDirectGame | O::EventJoinGame | O::EventActionGame => Read::Val(F::Game),
+        O::EventDirectGame => Read::Val(F::Game),
+        #[cfg(test)]
+        O::EventJoinGame | O::EventActionGame => Read::Val(F::Game),
         O::EventClientActionClient => Read::Val(F::Client),
         O::EventClientActionRoomSpec => Read::Val(F::RoomSpec),
-        O::EventClientActionAction | O::EventAction => Read::Val(F::Action),
+        O::EventClientActionAction => Read::Val(F::Action),
+        #[cfg(test)]
+        O::EventAction => Read::Val(F::Action),
         _ => return None,
     };
     read(a, r)

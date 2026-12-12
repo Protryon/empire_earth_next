@@ -13,6 +13,7 @@ pub(crate) mod chatctl;
 #[cfg(test)]
 pub(crate) mod chatlink;
 pub(crate) mod chatobj;
+#[cfg(test)]
 mod ctlgame;
 pub(crate) mod dialogs;
 pub(crate) mod dirread;

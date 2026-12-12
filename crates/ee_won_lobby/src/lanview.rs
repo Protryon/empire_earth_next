@@ -1791,9 +1791,30 @@ pub struct AdapterRow {
     pub address: String,
 }
 
+/// `LobbyGetNetAddresses(aList, true)`: this machine's adapters, each its name and address (host order). TEST ONLY:
+/// in the test profile, `EE_TEST_FAKE_ADAPTER=<name>,<a.b.c.d>` adds one adapter after them (the UI fixture's
+/// adapter dialog shows the same rows on every run and machine; tools/harness/lan_game.py sets it for both ends).
+fn adapter_list() -> Vec<(Vec<u8>, u32)> {
+    #[allow(unused_mut)]
+    let mut list = ee_won_net::ipaddr::local_addresses(true);
+    #[cfg(feature = "test_profile")]
+    if let Some(fake) = std::env::var("EE_TEST_FAKE_ADAPTER").ok().as_deref().and_then(fake_adapter) {
+        list.push(fake);
+    }
+    list
+}
+
+/// `<name>,<a.b.c.d>` -> the adapter's name and host-order address.
+#[cfg(any(test, feature = "test_profile"))]
+fn fake_adapter(spec: &str) -> Option<(Vec<u8>, u32)> {
+    let (name, address) = spec.rsplit_once(',')?;
+    let ip: std::net::Ipv4Addr = address.trim().parse().ok()?;
+    Some((name.trim().as_bytes().to_vec(), u32::from(ip)))
+}
+
 /// Take a single snapshot of the local adapters, including the fixture adapter in the test profile.
 pub(crate) fn ask_adapter() {
-    push_adapter(crate::ctlgame::adapter_list(), ee_won_net::ipobj::ee_won_ipaddr_local_host() as u32);
+    push_adapter(adapter_list(), ee_won_net::ipobj::ee_won_ipaddr_local_host() as u32);
 }
 
 fn push_adapter(adapters: Vec<(Vec<u8>, u32)>, local: u32) {
@@ -2157,8 +2178,15 @@ mod tests {
     }
 
     #[test]
+    fn a_fake_adapter_is_a_name_and_a_dotted_address() {
+        assert_eq!(fake_adapter("Fixture Adapter,10.11.12.13"), Some((b"Fixture Adapter".to_vec(), 0x0a0b_0c0d)));
+        assert_eq!(fake_adapter("no address"), None);
+        assert_eq!(fake_adapter("x,300.1.1.1"), None);
+    }
+
+    #[test]
     fn adapter_prompt_populates_discovered_interfaces_and_the_optional_fixture() {
-        let expected = crate::ctlgame::adapter_list();
+        let expected = adapter_list();
         ask_adapter();
         let (rows, _) = adapter_dialog().unwrap();
         assert_eq!(rows.len(), 1 + expected.len());

@@ -28,8 +28,11 @@ use crate::resource::{self, EeWonLobbyRes};
 use crate::routelogic::EeWonRouteLogicCall;
 use crate::routelogic::RouteLogicRef;
 use crate::stagingobj::{ee_won_staging_call, ee_won_staging_new_model, EeWonStaging, EeWonStagingCall};
+#[cfg(not(test))]
+use ee_won_core::game::is_game as is_real_game;
 use ee_won_core::sound::SoundCall;
-use ee_won_gui::compobj;
+#[cfg(test)]
+use ee_won_gui::compobj::is_real_game;
 use ee_won_gui::guistrobj::{self, EeWonGstr};
 use ee_won_gui::soundobj::{ee_won_sound_call, EeWonSound};
 use ee_won_net::authcpp::{ee_won_authctx_made_new, made_auth_core};
@@ -821,21 +824,6 @@ pub(crate) fn ee_won_lobby_set_network_adapter(address: i32) {
     }
 }
 
-/// A logic command is delivered directly. The caller supplies a newly allocated event.
-pub(crate) fn ee_won_lobby_dispatch_event(event: *mut c_void) {
-    if event.is_null() {
-        return;
-    }
-    rc(true, event as isize);
-    let mgr = lock().prv.as_ref().map_or(0, |p| p.logic_mgr);
-    if mgr != 0 {
-        // SAFETY: the event remains held through dispatch.
-        let kind = compobj::event_rec(event as isize).map_or(0, |r| unsafe { (*r).kind });
-        ee_won_logicmgr_call(mgr, EeWonLogicMgrCall::HandleComponentEvent, event as isize, kind as isize);
-    }
-    rc(false, event as isize);
-}
-
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Screen {
     Login,
@@ -1077,7 +1065,7 @@ pub(crate) fn ee_won_lobby_my_player() -> *mut c_void {
 
 pub(crate) fn run_op(op: crate::lobbyrun::EeWonRunOp, _a: isize) -> Option<isize> {
     use crate::lobbyrun::EeWonRunOp as O;
-    if !compobj::is_real_game() {
+    if !is_real_game() {
         return None;
     }
     Some(match op {
@@ -1108,7 +1096,7 @@ pub(crate) fn run_op(op: crate::lobbyrun::EeWonRunOp, _a: isize) -> Option<isize
 
 pub(crate) fn netdisp_op(op: crate::netdisp::EeWonNetDispOp, a: isize, b: isize, c: isize) -> Option<isize> {
     use crate::netdisp::EeWonNetDispOp as O;
-    if !compobj::is_real_game() {
+    if !is_real_game() {
         return None;
     }
     let lv = |logic: isize, v: EeWonLogicShellV, x: isize, y: isize, z: isize, w: isize| {
@@ -1286,7 +1274,7 @@ pub(crate) fn allow_profile_request(entered: &str) -> bool {
 #[cfg(test)]
 pub(crate) fn ctl_op(op: crate::lobbyctl::EeWonLobbyCtlOp, a: isize, b: isize) -> Option<isize> {
     use crate::lobbyctl::EeWonLobbyCtlOp as O;
-    if !compobj::is_real_game() {
+    if !is_real_game() {
         return None;
     }
     Some(match op {
@@ -1377,7 +1365,7 @@ pub(crate) fn ctl_op(op: crate::lobbyctl::EeWonLobbyCtlOp, a: isize, b: isize) -
 /// `DialogLogicHost` ops answered in Rust (`dlglogic.rs::op` delegates here).
 pub(crate) fn dlglogic_op(op: crate::dlglogic::EeWonDlgLogicOp) -> Option<isize> {
     use crate::dlglogic::EeWonDlgLogicOp as O;
-    if !compobj::is_real_game() {
+    if !is_real_game() {
         return None;
     }
     Some(match op {
