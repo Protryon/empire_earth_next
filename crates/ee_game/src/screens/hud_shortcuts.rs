@@ -81,7 +81,7 @@ pub(crate) mod live {
                 Self::Hud(form) => form.expose_provenance(),
                 Self::Editor(editor) => editor.shell(),
             };
-            let key = direct::hot_key_new();
+            let key = crate::screens::game_event::shortcuts::new();
             let h = lookup(key).expect("freshly registered hot key");
             h.set_form(target);
             h.set_key(scan);
@@ -102,7 +102,7 @@ pub(crate) mod live {
     }
 
     pub(crate) fn copy_command(form: Cpp, key: HotKey) {
-        let key = direct::hot_key_copy(form.expose_provenance(), key);
+        let key = crate::screens::game_event::shortcuts::copy(form.expose_provenance(), key);
         Owner::Hud(form).publish(2, key);
     }
 

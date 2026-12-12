@@ -940,12 +940,16 @@ pub enum EeUiOp {
     // ---- the events (R6 ui round 21, eventobj.rs): on the event's record, or on the events file (with the
     // background table's file ops, 597..600)
     /// The event's virtual `InitializeEvent()` -> its result.
+    #[cfg(test)]
     EvInitialize = 630,
     /// The event's virtual `UninitializeEvent()` -> its result.
+    #[cfg(test)]
     EvUninitialize = 631,
     /// The owner `b` of kind `a` (0 `UIControlsTable::GetUIControlsTable(b)`, 1 manager `c`'s `GetFormByID(b)`).
+    #[cfg(test)]
     EvOwner = 632,
     /// Owner `b` (of kind `a`)'s `AddEvent` of the event id `c` and type `d`.
+    #[cfg(test)]
     EvAdd = 633,
 
     // ---- the entity groups (R6 ui round 21, groupobj.rs): on entity a

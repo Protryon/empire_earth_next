@@ -35,8 +35,8 @@ pub(crate) fn event_args<C: Cpp>(c: &mut C, event: u32, a: usize, b: usize, form
 }
 
 use crate::screens::editor_events::SeeEventRef;
+use crate::screens::game_event::{event_new, Event};
 use core::ffi::c_void;
-use ee_ui::eventobj::{event_new, Event};
 
 #[derive(Debug)]
 struct ScreenEvent {
@@ -108,7 +108,7 @@ mod tests {
             // Read the two diagnostic words exactly as presentation_bridge.c does.
             assert_eq!(raw.cast::<u8>().add(0x14).cast::<u32>().read_unaligned(), 3);
             assert_eq!(raw.cast::<u8>().add(0x18).cast::<u32>().read_unaligned(), EE_SCREENS_EV_HOT_KEY);
-            let fields = &*ee_ui::eventobj::fields_of(raw);
+            let fields = &*raw.cast::<crate::screens::game_event::Record>();
             let event = fields.handler::<ScreenEvent>().unwrap();
             assert_eq!(event.code, EE_SCREENS_EV_HOT_KEY);
             assert_eq!(event.args, [10, 1]);

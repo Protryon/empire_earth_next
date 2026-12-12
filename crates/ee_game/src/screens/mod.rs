@@ -192,6 +192,7 @@ pub mod editor_conditions;
 #[cfg(test)]
 mod editor_cpp_consts_tests;
 pub(crate) mod form_managers;
+pub(crate) mod game_event;
 // the game UI's numbers against the C++ headers' (once its static_asserts)
 mod editor_direct;
 pub mod editor_effects;
@@ -388,16 +389,16 @@ pub(crate) mod settings_form_ffi;
 pub(crate) mod sgvw;
 // the shells' moved host cases (UI lane round 7)
 pub(crate) mod display_modes;
+pub(crate) mod editor_paint;
 pub(crate) mod hud_bodies;
 #[cfg(not(test))]
 pub(crate) mod hud_bodies_ffi;
 pub(crate) mod hud_more;
 #[cfg(not(test))]
 pub(crate) mod hud_more_ffi;
-pub(crate) mod shell_calls;
-pub(crate) mod editor_paint;
 #[cfg(not(test))]
 pub mod list_kinds;
+pub(crate) mod shell_calls;
 #[cfg(test)]
 mod shell_form_slots;
 #[cfg(test)]

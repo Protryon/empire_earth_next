@@ -34,10 +34,14 @@ pub(crate) fn form_call<C: Cpp + ?Sized>(c: &mut C, h: &HostArgs) -> Option<isiz
         }
         Op::FormEventCall => {
             match h.b {
+                #[cfg(test)]
                 0 => c.event_uninitialize(h.pa()),
                 1 => c.event_dereference(h.pa()),
                 2 => c.event_reference(h.pa()),
+                #[cfg(test)]
                 _ => c.event_initialize(h.pa()),
+                #[cfg(not(test))]
+                _ => {}
             }
             0
         }
@@ -80,12 +84,6 @@ pub unsafe fn ee_ui_form_host(
 pub fn attach_hud(manager: usize, form: usize) {
     crate::lle_hosts::chains::mgr_add_form(manager, form);
     crate::lle_hosts::chains::form_enable_group0(form);
-}
-
-/// Register the retail keyboard bindings against the active form.
-#[cfg(not(test))]
-pub fn load_hotkeys(file: &mut ee_base::fs::CppFile) {
-    crate::hotkeyobj::create_all(file, &crate::lle_hosts::FormEvents);
 }
 
 /// Pass a translated key to the focused control when there is one.

@@ -189,29 +189,6 @@ pub unsafe fn ee_ui_control_virt(control: *mut c_void, which: u32, f: *const f32
     }
 }
 
-/// Only event ownership and dispatch still belong to the legacy forms.
-#[cfg(not(test))]
-#[derive(Debug)]
-pub(crate) struct FormEvents;
-
-#[cfg(not(test))]
-impl crate::hotkeyobj::HotKeyHost for FormEvents {
-    fn event_call(&self, _: crate::hotkey::HotKey, event: crate::hotkey::Event, call: crate::hotkey::EventCall) {
-        use crate::hotkey::EventCall;
-        use crate::lle_cpp::Cpp;
-        let mut cpp = crate::lle_cpp::Ffi;
-        match call {
-            EventCall::Uninitialize => cpp.event_uninitialize(event),
-            EventCall::Dereference => cpp.event_dereference(event),
-            EventCall::Reference => cpp.event_reference(event),
-            EventCall::Initialize => cpp.event_initialize(event),
-        }
-    }
-    fn process(&self, key: crate::hotkey::HotKey, event: crate::hotkey::Event) {
-        chains::hk_process(core::ptr::without_provenance_mut(key.0), event as isize, 0, 0, 0, &mut []);
-    }
-}
-
 /// The GE objects a toolkit object owns by address (`GERhombus`, `GELine`, `GEText`), made and freed here (LLE/UI
 /// round 3: their C++ shims were `new` and `delete`): a C++-layout shell of one pointer, the Rust object (the C++
 /// classes' only member, `URust`), so the C++ that draws them or calls their members reads them as its classes. Each

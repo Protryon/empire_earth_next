@@ -22,7 +22,7 @@ static void* ee_sym(const char* name)
 }
 /* member functions are called as plain functions: x64 has one convention (this is the first argument) */
 #ifndef EE_OFF_SCREEN_EVENT_CODE
-#define EE_OFF_SCREEN_EVENT_CODE 0x18   /* RustEvent.fields.code in ee_ui/src/eventobj.rs */
+#define EE_OFF_SCREEN_EVENT_CODE 0x18   /* Record.code in ee_game/src/screens/game_event.rs */
 #endif
 #ifndef EE_SIZE_UWIDESTRING
 #define EE_SIZE_UWIDESTRING 0x14   /* sizeof(UWideString) in the build's layout (presentation_bridge.py) */

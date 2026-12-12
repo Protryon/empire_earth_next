@@ -87,7 +87,7 @@ pub unsafe fn ee_sim_driver_sed_action(action: *mut c_void, state: *mut c_void) 
             }
             let rounds = *rounds;
             drop(Box::from_raw(act));
-            let event = ee_ui::eventobj::event_new(7, 0, StepDone { rounds }) as usize;
+            let event = crate::screens::game_event::event_new(7, 0, StepDone { rounds }) as usize;
             gc::msg_direct::ui_post_event(event);
             crate::screens::obj_direct::ref_release(event);
         }
@@ -111,7 +111,7 @@ struct StepDone {
     rounds: i64,
 }
 
-impl ee_ui::eventobj::Event for StepDone {
+impl crate::screens::game_event::Event for StepDone {
     unsafe fn process(&self, _: *mut c_void, _: *mut c_void) -> i32 {
         match done_step(self.rounds) {
             Some(next) => post(Act::Marker { left: 3, rounds: next }),

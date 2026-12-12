@@ -207,29 +207,6 @@ ops! {
     mgr_hot_keys_delete => |o, a, b, f| { crate::hotkeyobj::delete_all(); 0 };
 }
 
-macro_rules! event_ops {
-    ($( $(#[$m:meta])* $name:ident => |$o:ident, $a:ident, $b:ident, $c:ident| $e:expr; )*) => {$(
-        $(#[$m])*
-        #[allow(unused_variables, unused_unsafe)]
-        pub(crate) fn $name($o: *mut c_void, $a: isize, $b: isize, $c: isize, _d: isize, _f: &mut [f32]) -> isize {
-            // SAFETY: the host contract
-            unsafe { $e }
-        }
-    )*};
-}
-
-event_ops! {
-    /// `((UIEvent*)a)->ProcessEvent(theForm o, NULL)` (the event's kind, eventobj.rs).
-    form_event_process => |o, a, b, c| {
-        crate::eventobj::ee_ui_event_process(crate::eventobj::fields_of(a as *mut c_void), o, core::ptr::null_mut()) as isize
-    };
-    /// `((UIEvent*)a)->ProcessEvent((UIForm*)b, (UIEntity*)c)`.
-    mgr_event_process => |o, a, b, c| {
-        crate::eventobj::ee_ui_event_process(crate::eventobj::fields_of(a as *mut c_void), b as *mut c_void, c as *mut c_void);
-        0
-    };
-}
-
 // ---- the once-virtual members a control's kind answers (LLE/UI round 10: UIControl's family keeps its vtable, but
 // these members ask the kind, controlobj.rs `EeUiControlKind`): the C++ shims that only called them are gone
 
@@ -282,12 +259,4 @@ ops! {
     /// `((UReferenceCounter*)a)->Dereference()`.
     ref_release_a => |o, a, b, f| { ref_release(a as usize); 0 };
 
-}
-ops! {
-    /// The hot key's event `a`: `ProcessEvent(the form, this hot key)` (`o` is the hot key handle).
-    hk_process => |o, a, b, f| {
-        let form = direct::hotkey(o).map_or(core::ptr::null_mut(), |hk| core::ptr::with_exposed_provenance_mut(hk.form()));
-        crate::eventobj::ee_ui_event_process(crate::eventobj::fields_of(a as *mut c_void), form, o);
-        0
-    };
 }

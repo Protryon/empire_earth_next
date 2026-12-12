@@ -28,8 +28,10 @@ pub mod direct;
 #[cfg(test)]
 pub(crate) mod draw;
 pub(crate) mod entity_group;
-pub(crate) mod event;
-pub mod eventobj;
+#[cfg(test)]
+mod event;
+#[cfg(test)]
+mod eventobj;
 #[cfg(test)]
 pub(crate) mod font;
 #[cfg(test)]

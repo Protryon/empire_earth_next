@@ -59,7 +59,7 @@ fn sep_unit(id: i32) -> usize {
 
 /// Wraps an optional [`SeeEventRef`] in a Rust-allocated `UIEvent`.
 pub fn see_wrap(event: Option<crate::screens::editor_events::SeeEventRef>) -> *mut c_void {
-    ee_ui::eventobj::event_new(4, 0, crate::screens::cpp_events::ScenarioEvent(event))
+    crate::screens::game_event::event_new(4, 0, crate::screens::cpp_events::ScenarioEvent(event))
 }
 
 /// `ee_screenscpp_sea_new`: allocates an `EESEARust` (`EE_SCREENS_GA_EDITOR_WHOLE`) and begins its `SewAction`.
