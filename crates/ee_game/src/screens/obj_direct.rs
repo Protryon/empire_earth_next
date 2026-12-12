@@ -1278,13 +1278,10 @@ mod round13 {
     pub(crate) fn shell_op(c: usize, op: u32, a: i64, _b: i64, f: &[f32; 4]) -> Option<i64> {
         // ReleaseCapturedKeyboard's virtual (ee_ui lle_hosts.rs)
         use crate::screens::shells::EE_SCREENS_SH_FOCUSED_TEXT_COLOR;
-        use crate::screens::shells::{
-            EE_SCREENS_SH_BG_COLOR, EE_SCREENS_SH_BG_OPACITY, EE_SCREENS_SH_FIRE, EE_SCREENS_SH_RELEASE_MOUSE,
-        };
+        use crate::screens::shells::{EE_SCREENS_SH_BG_COLOR, EE_SCREENS_SH_FIRE, EE_SCREENS_SH_RELEASE_MOUSE};
         use crate::screens::shells_paint::EE_SCREENS_SH_WINDOW_SIZE;
         use crate::screens::shells_unit::EE_SCREENS_SH_ALWAYS_DIRTY;
         match op {
-            EE_SCREENS_SH_BG_OPACITY => direct::control_set_bg(ui(c), false, [f[0], 0.0, 0.0, 0.0]),
             EE_SCREENS_SH_BG_COLOR => direct::control_set_bg(ui(c), true, [f[0], f[1], f[2], 0.0]),
             EE_SCREENS_SH_RELEASE_MOUSE => {
                 direct::control_call(ui(c), C::ReleaseMouse, 0, 0);

@@ -243,25 +243,6 @@ pub(crate) fn hud_status_button_state(ctl: Cpp) -> HudStatusButtonState {
     HudStatusButtonState { hud_slot, icon_id, draw_icon, available, show_count, count }
 }
 
-/// Reads an editor player-color shell button's current color index (`EE_SCREENS_SKOP_COLOR`).
-#[cfg(not(test))]
-pub(crate) fn editor_color_index(ctl: Cpp) -> usize {
-    if ctl.is_null() {
-        return 0;
-    }
-    // SAFETY: `ctl` is a live scenario-editor color-button `UIControl*`
-    unsafe {
-        crate::screens::shells_ffi::ee_screens_shell_op_at(
-            ctl,
-            crate::screens::shells::EE_SCREENS_SKOP_COLOR,
-            0,
-            0,
-            core::ptr::null_mut(),
-        )
-        .max(0) as usize
-    }
-}
-
 pub(crate) fn sbt_object_clear(button: usize) {
     with_rec!(button, StatusButtonObjects, SboF, |r| r.mButtonObject = core::ptr::null_mut())
 }

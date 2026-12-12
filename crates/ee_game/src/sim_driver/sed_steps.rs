@@ -1095,6 +1095,10 @@ pub fn step(w: &[String]) -> Step {
                     out.push(format!("  {word} mode={} '{title}'", u8::from(identity.title_shown)));
                     continue;
                 }
+                if let Some(player) = row_id.and_then(PlayerIdentity::color_row) {
+                    out.push(format!("  {word} mode={}", u8::from(editor.player_identities[player].title_shown)));
+                    continue;
+                }
                 if let Some(player) = row_id.and_then(PlayerIdentity::name_row) {
                     out.push(format!("  {word} mode={}", u8::from(editor.player_identities[player].name_shown)));
                     continue;

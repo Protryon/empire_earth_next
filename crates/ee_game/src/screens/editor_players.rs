@@ -21,8 +21,6 @@ pub const EE_SCREENS_SEPL_COMBO: u32 = 3;
 pub const EE_SCREENS_SEPL_CHECK: u32 = 5;
 /// `UISlider` (extra: the range's low and high, the page size, the value).
 pub const EE_SCREENS_SEPL_SLIDER: u32 = 6;
-/// `EEUIBColor` (extra: the player).
-pub const EE_SCREENS_SEPL_COLOR: u32 = 12;
 /// `UIRadioButton` (extra: checked).
 pub const EE_SCREENS_SEPL_RADIO: u32 = 14;
 /// A combo box of the trigger screens (extra: the class, the lines, the border, always dirty): its text box's
@@ -158,9 +156,6 @@ pub const EE_SCREENS_SEPL_OP_DISPLAY: u32 = 5;
 pub const EE_SCREENS_SEPL_OP_COMBO_SELECTION: u32 = 10;
 /// The combo box p0's selection set to i0.
 pub const EE_SCREENS_SEPL_OP_SET_SELECTION: u32 = 12;
-/// The colour button p0's colour -> / set to i0.
-pub const EE_SCREENS_SEPL_OP_COLOR: u32 = 19;
-pub const EE_SCREENS_SEPL_OP_SET_COLOR: u32 = 20;
 /// The control group i0 of form p0 enabled (i1) or disabled.
 pub const EE_SCREENS_SEPL_OP_GROUP: u32 = 21;
 /// The game options' rules: -> f-less i0 minimum, i1 maximum, i2 default of the unit limit.
@@ -196,7 +191,7 @@ pub const EE_SCREENS_SEPL_OP_NAME_FROM_EDIT: u32 = 46;
 pub const EE_SCREENS_SEPL_OP_DIPLOMACY_NAME: u32 = 47;
 /// Player i0's tech tree's epoch range reset to i1..i2 (`ResetEpochRange`).
 pub const EE_SCREENS_SEPL_OP_EPOCH_RANGE: u32 = 48;
-/// Player i0's colour set from the colour button p0 -> whether it differed.
+/// Player i0's colour set from palette index i1 -> whether it differed.
 pub const EE_SCREENS_SEPL_OP_APPLY_COLOR: u32 = 49;
 /// -> player i0's `mEnemies[i1]`.
 pub const EE_SCREENS_SEPL_OP_ENEMY: u32 = 50;
@@ -641,10 +636,34 @@ impl PlayerResource {
 pub(crate) struct PlayerIdentity {
     pub title_shown: bool,
     pub name_shown: bool,
+    pub color: u32,
     name: std::sync::Arc<[u8]>,
 }
 
 impl PlayerIdentity {
+    pub(crate) fn color_row(id: u32) -> Option<usize> {
+        let offset = id.checked_sub(428)?;
+        (offset < 16 * 24 && offset.is_multiple_of(24)).then_some(1 + (offset / 24) as usize)
+    }
+
+    fn set_color(&mut self, index: i32) {
+        self.color = match index {
+            -1 => 15,
+            0..16 => index as u32,
+            _ => 0,
+        };
+    }
+
+    pub(crate) fn cycle_color(&mut self, back: bool) {
+        self.set_color(self.color as i32 + if back { -1 } else { 1 });
+    }
+
+    pub(crate) fn rgb(&self) -> [f32; 3] {
+        let mut rgb = [0.0; 3];
+        ee_data::tables::ee_data_player_color(self.color as usize, 0, &mut rgb);
+        rgb
+    }
+
     pub(crate) fn name_row(id: u32) -> Option<usize> {
         let offset = id.checked_sub(427)?;
         (offset < 16 * 24 && offset.is_multiple_of(24)).then_some(1 + (offset / 24) as usize)
@@ -678,7 +697,6 @@ impl PlayerIdentity {
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct Row {
     player: usize,
-    pub color: usize,
     pub control: usize,
 }
 
@@ -1029,6 +1047,9 @@ impl Players {
             let mut model = self.model.lock();
             model.player_page = PlayerPage::Resources;
             model.player_epochs[0].load(0, 14);
+            for (player, identity) in model.player_identities.iter_mut().enumerate() {
+                identity.color = player as u32;
+            }
             for (player, row) in model.player_checks.iter_mut().enumerate() {
                 row.citizens = options::PlayerSlider::citizens(player);
             }
@@ -1095,24 +1116,15 @@ fn make_row<H: SeplHost + ?Sized>(m: &mut Maker<'_, H>, id: &mut u32, y: f32, pl
     m.index += 2;
     row.control = next(m, id, combo(325.0));
     if !global {
-        // Name edit.
-        *id += 1;
-        m.index += 1;
-        let c = EeScreensSeplCtl::new(EE_SCREENS_SEPL_COLOR, 0, 110.0, y, 0.0, 0.0).extra([player as i32, 0, 0, 0]);
-        row.color = next(m, id, c);
-        // CPU only, Shared LOS and AI engine.
-        *id += 3;
-        m.index += 3;
+        // Name, colour, CPU only, Shared LOS and AI engine.
+        *id += 5;
+        m.index += 5;
     }
     *id += EE_SCREENS_SEPL_AI_COUNT as u32;
     m.index += EE_SCREENS_SEPL_AI_COUNT as u32;
     *id += 2; // Citizen percentage slider and its label.
     m.index += 2;
     row
-}
-
-fn color<H: SeplHost + ?Sized>(h: &mut H, button: usize) -> i32 {
-    call(h, EE_SCREENS_SEPL_OP_COLOR, [button, 0, 0], [0; 4])
 }
 
 fn is_computer<H: SeplHost + ?Sized>(h: &mut H, player: u32) -> bool {
@@ -1145,11 +1157,7 @@ impl Row {
             flags.show_los = false;
             flags.show_ai = false;
         }
-        for c in [self.color, self.control] {
-            if c != 0 {
-                display(h, c, false);
-            }
-        }
+        display(h, self.control, false);
     }
 
     /// `Show`: the controls of a page (epochs, colour, resource caps; civilization, name, shared LOS and computer
@@ -1164,20 +1172,13 @@ impl Row {
                 matches!(page, EE_SCREENS_SEPL_PAGE1 | EE_SCREENS_SEPL_PAGE2 | EE_SCREENS_SEPL_AI_SETTINGS);
             identity.name_shown = page == EE_SCREENS_SEPL_PAGE2;
         }
-        let maybe = |h: &mut H, c: usize| {
-            if c != 0 {
-                display(h, c, true);
-            }
-        };
         match page {
             EE_SCREENS_SEPL_PAGE1 => {
-                maybe(h, self.color);
                 let mut state = model.lock();
                 state.player_resources[self.player].shown = true;
                 state.player_epochs[self.player].shown = true;
             }
             EE_SCREENS_SEPL_PAGE2 => {
-                maybe(h, self.color);
                 display(h, self.control, true);
                 if !exists {
                     return;
@@ -1190,7 +1191,6 @@ impl Row {
                 model.lock().player_engines[self.player].shown = true;
             }
             EE_SCREENS_SEPL_AI_SETTINGS => {
-                maybe(h, self.color);
                 if exists && !is_computer(h, player) {
                     return;
                 }
@@ -1202,10 +1202,6 @@ impl Row {
 
     /// `CopyFrom`: another row's settings into this row's shown controls.
     fn copy_from<H: SeplHost + ?Sized>(&self, h: &mut H, from: &Row, model: &SharedEditorModel) {
-        if from.color != 0 && self.color != 0 && is_shown(h, self.color) {
-            let c = color(h, from.color);
-            call(h, EE_SCREENS_SEPL_OP_SET_COLOR, [self.color, 0, 0], [c, 0, 0, 0]);
-        }
         let from_control = selection(h, from.control);
         if from_control != NONE && is_shown(h, self.control) {
             set_selection(h, self.control, from_control);
@@ -1214,6 +1210,9 @@ impl Row {
             let mut state = model.lock();
             if self.player != 0 && from.player != 0 {
                 state.player_identities[self.player].name = state.player_identities[from.player].name.clone();
+                if state.player_identities[self.player].title_shown {
+                    state.player_identities[self.player].color = state.player_identities[from.player].color;
+                }
                 if state.player_engines[self.player].shown {
                     if let Some(choice) = state.player_engines[from.player].to_save() {
                         state.player_engines[self.player].select(choice);
@@ -1254,7 +1253,7 @@ impl Row {
         });
         model.lock().player_resources[self.player].caps = caps;
         let c = player_get(h, player, EE_SCREENS_SEPL_PV_OPTIONS_COLOR, 0);
-        call(h, EE_SCREENS_SEPL_OP_SET_COLOR, [self.color, 0, 0], [c, 0, 0, 0]);
+        model.lock().player_identities[self.player].set_color(c);
         let cpu = player_get(h, player, EE_SCREENS_SEPL_PV_OPTIONS_CPU, 0) != 0;
         model.lock().player_checks[self.player].cpu_only = cpu;
         let los = player_get(h, player, EE_SCREENS_SEPL_PV_SHARED_LOS, 0) != 0;
@@ -1519,10 +1518,10 @@ impl Players {
         for (i, v) in caps.into_iter().enumerate() {
             player_set(h, player, EE_SCREENS_SEPL_PV_CAP, i as i32 + 2, v);
         }
-        if call(h, EE_SCREENS_SEPL_OP_APPLY_COLOR, [row.color, 0, 0], [player as i32, 0, 0, 0]) != 0 {
+        let c = self.model.lock().player_identities[row.player].color as i32;
+        if call(h, EE_SCREENS_SEPL_OP_APPLY_COLOR, [0; 3], [player as i32, c, 0, 0]) != 0 {
             self.dirty.set(true);
         }
-        let c = color(h, row.color);
         player_set(h, player, EE_SCREENS_SEPL_PV_OPTIONS_COLOR, 0, c);
         let flags = self.model.lock().player_checks[row.player];
         let cpu = i32::from(flags.cpu_only);
@@ -1644,9 +1643,7 @@ impl Players {
     /// The destructor: every control deleted in the original's order.
     pub fn destroy<H: SeplHost + ?Sized>(&self, h: &mut H) {
         for row in &self.rows {
-            for c in [row.color, row.control] {
-                delete(h, c);
-            }
+            delete(h, row.control);
         }
     }
 }
@@ -1763,7 +1760,7 @@ mod tests {
         // sliders, 5 boxes
         let player_controls = 1 + 1 + 18 + 16 * 24 + 5;
         let count = 25 + player_controls + 4 + 4 + 2 + 4 + 1 + 45 + 120 + 2 + 6 + 2 + 5;
-        assert_eq!(h.made.len(), 1 + 16 * 2); // Civilizations and player colours.
+        assert_eq!(h.made.len(), 17); // Civilizations only.
         assert_eq!(index, 270 + count as u32);
         let headings = p.model.lock().player_headings;
         let slots: Vec<_> = (270..index)
@@ -1775,6 +1772,7 @@ mod tests {
                         && PlayerResource::by_id(id).is_none()
                         && PlayerIdentity::title_row(id).is_none()
                         && PlayerIdentity::name_row(id).is_none()
+                        && PlayerIdentity::color_row(id).is_none()
                         && citizens_row(id).is_none()
                         && citizens_row(id - 1).is_none();
                 }
@@ -1981,6 +1979,31 @@ mod tests {
         tab.apply_row(&mut h, 2);
         assert_eq!(h.engines[2], 4);
         assert!(!h.log.iter().any(|e| e.0 == EE_SCREENS_SEPL_OP_APPLY_ENGINE));
+    }
+
+    #[test]
+    fn player_colors_wrap_both_ways_and_apply_the_selected_palette_index() {
+        let (mut h, tab, _) = made();
+        let row = tab.rows[2];
+        row.load(&mut h, &tab.model);
+        row.show(&mut h, EE_SCREENS_SEPL_PAGE2, &tab.model);
+        {
+            let identity = &mut tab.model.lock().player_identities[2];
+            identity.set_color(15);
+            identity.cycle_color(false);
+            assert_eq!(identity.color, 0);
+            identity.cycle_color(true);
+            assert_eq!(identity.color, 15);
+            identity.cycle_color(true);
+        }
+        tab.copy_first_to_all(&mut h);
+        row.show(&mut h, EE_SCREENS_SEPL_AI_SETTINGS, &tab.model);
+        tab.apply_row(&mut h, 2);
+        assert!(h.log.contains(&(EE_SCREENS_SEPL_OP_APPLY_COLOR, [0; 3], [2, 14, 0, 0])));
+        assert!(h.log.contains(&(EE_SCREENS_SEPL_OP_PLAYER_SET, [0; 3], [2, EE_SCREENS_SEPL_PV_OPTIONS_COLOR, 0, 14])));
+        assert_eq!(PlayerIdentity::color_row(428), Some(1));
+        assert_eq!(PlayerIdentity::color_row(788), Some(16));
+        assert_eq!(PlayerIdentity::color_row(812), None);
     }
 
     #[test]

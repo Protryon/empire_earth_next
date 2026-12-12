@@ -44,8 +44,7 @@ pub const EE_SCREENS_SEPX_ACTION_RELEASE: u32 = 89;
 pub const EE_SCREENS_SEPX_UNIT_LIMIT_MIN: u32 = 93;
 pub const EE_SCREENS_SEPX_UNIT_LIMIT_MAX: u32 = 94;
 pub const EE_SCREENS_SEPX_UNIT_LIMIT_DEFAULT: u32 = 95;
-/// Player i0's colour differs from p0's (`EEGetPlayerColor` of its colour index); `SetColor` of it.
-pub const EE_SCREENS_SEPX_COLOR_DIFFERS: u32 = 96;
+/// Set player i0's colour to palette index i1, returning whether it changed.
 pub const EE_SCREENS_SEPX_SET_PLAYER_COLOR: u32 = 97;
 /// `gMiniMap != NULL`, `gMiniMap->Redraw()`.
 pub const EE_SCREENS_SEPX_MINIMAP: u32 = 98;
@@ -150,11 +149,7 @@ pub fn compose(x: &mut Sepx, op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [
             i[2] = st(x, EE_SCREENS_SEPX_UNIT_LIMIT_DEFAULT, p, [0; 4]);
             0
         }
-        EE_SCREENS_SEPL_OP_APPLY_COLOR => {
-            let differs = st(x, EE_SCREENS_SEPX_COLOR_DIFFERS, p, ii);
-            st(x, EE_SCREENS_SEPX_SET_PLAYER_COLOR, p, ii);
-            differs
-        }
+        EE_SCREENS_SEPL_OP_APPLY_COLOR => st(x, EE_SCREENS_SEPX_SET_PLAYER_COLOR, p, ii),
         EE_SCREENS_SEPL_OP_APPLY_ENGINE => {
             st(x, EE_SCREENS_SEPX_APPLY_ENGINE, p, [ii[0], 0, 0, ii[1]]);
             0
@@ -207,7 +202,7 @@ pub fn compose(x: &mut Sepx, op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [
 pub const EE_SCREENS_SEPX_FONT_HEIGHT: u32 = 120;
 /// The controls by kind (their handle answered), each with the record's font, text, numbers and the rectangle f:
 /// a label, an edit box, a combo box, a check box, a slider, the unit
-/// types radio, the tech list, colour button, a radio, the
+/// types radio, the tech list, a radio, the
 /// trigger screens' combo boxes (a shell of kind i0, the scenario's with its
 /// arguments, the plain one), a text button, the unit lists (plain, effect, object, the unit tab's).
 pub const EE_SCREENS_SEPX_MAKE_LABEL: u32 = 121;
@@ -215,7 +210,6 @@ pub const EE_SCREENS_SEPX_MAKE_EDIT: u32 = 122;
 pub const EE_SCREENS_SEPX_MAKE_COMBO: u32 = 123;
 pub const EE_SCREENS_SEPX_MAKE_CHECK: u32 = 126;
 pub const EE_SCREENS_SEPX_MAKE_SLIDER: u32 = 127;
-pub const EE_SCREENS_SEPX_MAKE_COLOR: u32 = 133;
 pub const EE_SCREENS_SEPX_MAKE_RADIO: u32 = 135;
 pub const EE_SCREENS_SEPX_MAKE_SHELL_COMBO: u32 = 138;
 pub const EE_SCREENS_SEPX_MAKE_SCENARIO_COMBO: u32 = 140;
@@ -386,7 +380,6 @@ unsafe fn make(x: &mut Sepx, p: [usize; 3]) -> i32 {
             }
             h
         }
-        EE_SCREENS_SEPL_COLOR => made(x, EE_SCREENS_SEPX_MAKE_COLOR, sized(25.0, 25.0), [0; 4]),
         EE_SCREENS_SEPL_LIST_COMBO => {
             let shell = match c.extra[0] {
                 EE_SCREENS_SEPL_COMBO_PLAYER => {

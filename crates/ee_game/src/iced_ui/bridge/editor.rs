@@ -717,12 +717,7 @@ impl editor_subscreens::EditorSubscreensHost for LiveScenarioEditorHost {
     }
 
     fn player_color_rgb(&mut self, player_idx: usize) -> [u8; 3] {
-        let base =
-            editor_subscreens::CTL_PLAYERS_ROW_BASE + (player_idx as u32) * editor_subscreens::CTL_PLAYERS_ROW_STRIDE;
-        let ctl = direct::form_control_by_id(self.0, base + 10);
-        let color_idx = if ctl.is_null() { player_idx } else { crate::screens::uit_direct::editor_color_index(ctl) };
-        let mut rgb = [0.0f32; 3];
-        ee_data::tables::ee_data_player_color(color_idx, 0, &mut rgb);
+        let rgb = crate::screens::editor_form_ffi::player_identity(self.0 as usize, player_idx + 1).rgb();
         [
             (rgb[0].clamp(0.0, 1.0) * 255.0).round() as u8,
             (rgb[1].clamp(0.0, 1.0) * 255.0).round() as u8,
@@ -886,17 +881,10 @@ pub(crate) fn dispatch_editor_subscreens_action(form: Cpp, action: editor_subscr
             });
         }
         editor_subscreens::Action::CycleColor { control, back } => {
-            // `EEUIBColor`'s release: the next colour (left) or the previous (right), wrapping at 16
-            let ctl = direct::form_control_by_id(form, control);
-            if !ctl.is_null() {
-                let color = crate::screens::uit_direct::editor_color_index(ctl) as i64;
-                let to = if back { color - 1 } else { color + 1 };
-                crate::sim_driver::sed_host::shell_op(
-                    ctl as usize,
-                    crate::screens::shells::EE_SCREENS_SKOP_SET_COLOR,
-                    to,
-                    0,
-                );
+            if let Some(row) = crate::screens::editor_players::PlayerIdentity::color_row(control) {
+                crate::screens::editor_form_ffi::update_model(form as usize, |state| {
+                    state.player_identities[row].cycle_color(back)
+                });
             }
         }
         editor_subscreens::Action::ListScroll(call) => {
