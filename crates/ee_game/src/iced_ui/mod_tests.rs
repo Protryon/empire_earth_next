@@ -550,7 +550,7 @@ fn probed_editor_state_reports_rendered_tab_and_trigger_sub_independently_of_too
         fn list_selection(&mut self, _control: u32) -> Option<usize> {
             None
         }
-        fn is_visible(&mut self, _control: u32) -> bool {
+        fn ui_hidden(&mut self) -> bool {
             false
         }
         fn is_checked(&mut self, _control: u32) -> bool {
@@ -702,7 +702,7 @@ fn render_time_font_audit_rejects_unknown_families_and_passes_real_screens() {
         fn list_selection(&mut self, _control: u32) -> Option<usize> {
             Some(0)
         }
-        fn is_visible(&mut self, _control: u32) -> bool {
+        fn ui_hidden(&mut self) -> bool {
             true
         }
         fn is_checked(&mut self, _control: u32) -> bool {
@@ -814,7 +814,7 @@ fn every_iced_screen_string_id_resolves_in_real_string_table() {
         fn list_selection(&mut self, _control: u32) -> Option<usize> {
             None
         }
-        fn is_visible(&mut self, _control: u32) -> bool {
+        fn ui_hidden(&mut self) -> bool {
             false
         }
         fn is_checked(&mut self, _control: u32) -> bool {

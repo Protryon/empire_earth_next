@@ -183,8 +183,11 @@ impl EditorTriggersHost for FakeTriggersHost {
     fn object_mode(&mut self) -> Option<ObjectMode> {
         self.object_mode
     }
-    fn is_visible(&mut self, control: u32) -> bool {
-        self.visible.contains(&control)
+    fn ui_hidden(&mut self) -> bool {
+        scenario_editor::ui_hidden(
+            self.visible.contains(&CTL_HIDE_UI_CHECKBOX),
+            self.checked.contains(&CTL_HIDE_UI_CHECKBOX),
+        )
     }
 
     fn is_checked(&mut self, control: u32) -> bool {
@@ -391,6 +394,8 @@ fn snapshot_reads_host_and_detects_active_sub_screen() {
 
     // Hide-UI checkbox reflects live visible + unchecked state
     let mut hidden_host = FakeTriggersHost::with_strings();
+    hidden_host.labels.insert(CTL_HIDE_UI_CHECKBOX, "retired control".into());
+    assert_eq!(Snapshot::read(&mut hidden_host).hide_ui_label, "Hide UI");
     hidden_host.visible.insert(CTL_HIDE_UI_CHECKBOX);
     assert!(Snapshot::read(&mut hidden_host).ui_hidden);
     hidden_host.checked.insert(CTL_HIDE_UI_CHECKBOX);

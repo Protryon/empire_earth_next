@@ -44,12 +44,6 @@ fn dispatch_toolbar(control: u32) -> bool {
 
 #[cfg(not(test))]
 fn read_control_text(form: Cpp, id: u32) -> String {
-    if id == crate::screens::editor_form::HELP_ID {
-        return crate::screens::editor_form_ffi::editor_snapshot().help.text;
-    }
-    if id == crate::screens::editor_form::STATUS_ID {
-        return crate::screens::editor_form_ffi::editor_snapshot().status.text;
-    }
     let ctl = direct::form_control_by_id(form, id);
     if ctl.is_null() {
         return String::new();
@@ -78,11 +72,6 @@ fn read_control_text(form: Cpp, id: u32) -> String {
 
 #[cfg(not(test))]
 fn read_list_lines(form: Cpp, id: u32) -> Vec<String> {
-    if id == scenario_editor::CTL_TERRAIN_TYPE_LIST {
-        return crate::screens::editor_terrain_ffi::active_tab()
-            .map(|tab| tab.entries.iter().map(|(name, _)| name.clone()).collect())
-            .unwrap_or_default();
-    }
     let ctl = direct::form_control_by_id(form, id);
     if ctl.is_null() {
         return Vec::new();
@@ -100,9 +89,6 @@ fn read_list_lines(form: Cpp, id: u32) -> Vec<String> {
 
 #[cfg(not(test))]
 fn read_list_selection(form: Cpp, id: u32) -> Option<usize> {
-    if id == scenario_editor::CTL_PLAYER_COMBO {
-        return crate::screens::editor_form_ffi::player_selector(form as usize).selected;
-    }
     let ctl = direct::form_control_by_id(form, id);
     if ctl.is_null() {
         return None;
@@ -123,18 +109,6 @@ fn read_is_checked(form: Cpp, id: u32) -> bool {
         return true;
     }
     direct::button_call(ctl, ee_ui::buttonobj::EeUiButtonCall::RadioIsChecked, 0, 0).unwrap_or(0) != 0
-}
-
-#[cfg(not(test))]
-fn read_is_visible(form: Cpp, id: u32) -> bool {
-    if id == scenario_editor::CTL_PLAYER_COMBO {
-        return crate::screens::editor_form_ffi::player_selector(form as usize).visible;
-    }
-    let ctl = direct::form_control_by_id(form, id);
-    if ctl.is_null() {
-        return false;
-    }
-    direct::with_fields(ctl, |f| f.mDisplayMode == 1).unwrap_or(false)
 }
 
 /// Fit once when a hover matures. The popup stays at that position until the hover changes.
@@ -874,6 +848,9 @@ impl editor_triggers::EditorTriggersHost for LiveEditorTriggersHost {
     }
 
     fn label_text(&mut self, control: u32) -> String {
+        if control == editor_triggers::CTL_LOAD_TEXT {
+            return self.1.status.text.clone();
+        }
         read_control_text(self.0, control)
     }
 
@@ -883,13 +860,6 @@ impl editor_triggers::EditorTriggersHost for LiveEditorTriggersHost {
 
     fn list_selection(&mut self, control: u32) -> Option<usize> {
         read_list_selection(self.0, control)
-    }
-
-    fn is_visible(&mut self, control: u32) -> bool {
-        if control == scenario_editor::CTL_HIDE_UI_CHECKBOX {
-            return crate::screens::editor_form_ffi::editor_snapshot().current_tab == 4;
-        }
-        read_is_visible(self.0, control)
     }
 
     fn is_checked(&mut self, control: u32) -> bool {
@@ -1272,7 +1242,7 @@ mod tests {
         fn list_selection(&mut self, _control: u32) -> Option<usize> {
             None
         }
-        fn is_visible(&mut self, _control: u32) -> bool {
+        fn ui_hidden(&mut self) -> bool {
             false
         }
         fn is_checked(&mut self, _control: u32) -> bool {

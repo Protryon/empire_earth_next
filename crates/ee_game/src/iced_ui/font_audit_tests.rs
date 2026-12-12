@@ -350,7 +350,7 @@ impl editor_triggers::EditorTriggersHost for RealAuditHost {
     fn list_selection(&mut self, _control: u32) -> Option<usize> {
         Some(0)
     }
-    fn is_visible(&mut self, _control: u32) -> bool {
+    fn ui_hidden(&mut self) -> bool {
         true
     }
     fn is_checked(&mut self, _control: u32) -> bool {

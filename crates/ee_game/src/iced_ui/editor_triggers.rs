@@ -549,11 +549,8 @@ pub trait EditorTriggersHost {
     fn label_text(&mut self, control: u32) -> String;
     fn list_lines(&mut self, control: u32) -> Vec<String>;
     fn list_selection(&mut self, control: u32) -> Option<usize>;
-    fn is_visible(&mut self, control: u32) -> bool;
     fn is_checked(&mut self, control: u32) -> bool;
-    fn ui_hidden(&mut self) -> bool {
-        scenario_editor::ui_hidden(self.is_visible(CTL_HIDE_UI_CHECKBOX), self.is_checked(CTL_HIDE_UI_CHECKBOX))
-    }
+    fn ui_hidden(&mut self) -> bool;
     fn toolbar(&mut self) -> crate::screens::editor_tscreen::TriggerToolbar {
         crate::screens::editor_tscreen::TriggerToolbar::default()
     }
@@ -728,7 +725,7 @@ impl Snapshot {
         let area_center_label = tr(host, IDS_CENTER_CAMERA);
 
         let ui_hidden = host.ui_hidden();
-        let hide_ui_label = ctl_or_str(host, CTL_HIDE_UI_CHECKBOX, IDS_HIDE_UI);
+        let hide_ui_label = tr(host, IDS_HIDE_UI);
         let palette_all_label = tr(host, IDS_ALL);
         let palette_filter_placeholder = tr(host, IDS_FILTER);
         let palette_empty_label = tr(host, IDS_NONE);
