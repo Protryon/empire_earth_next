@@ -746,6 +746,10 @@ fn pop_screen(activate_below: bool) -> bool {
                 }
             }
             #[cfg(not(test))]
+            if screen == ScreenId::PostGame {
+                crate::screens::post_game_ffi::closed();
+            }
+            #[cfg(not(test))]
             if screen == ScreenId::ScenarioIntro {
                 // its close event: the briefing's blinking and sound stopped, the backdrop dropped
                 let mut host = crate::screens::menus_ffi::Form(std::ptr::null_mut(), std::ptr::null_mut());
@@ -780,6 +784,7 @@ fn row_music(screen: ScreenId) -> Vec<u8> {
         | ScreenId::CampaignScenario
         | ScreenId::CampaignEditor
         | ScreenId::RandomMap => b"sounds\\EEIntro.mp3".to_vec(),
+        ScreenId::PostGame => b"sounds\\Arthurian.mp3".to_vec(),
         ScreenId::CivBuilder => with_civ_builder(|m| m.music.clone()),
         // its events set it while it is open (silent in a game)
         ScreenId::Settings => with_settings(|m| m.music.clone()),

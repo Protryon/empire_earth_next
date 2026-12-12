@@ -710,6 +710,10 @@ pub(crate) fn ui_game(op: u32, a: i64, b: i64) -> Option<i64> {
             0
         }
         EE_SCREENS_UG_OP_SWAP_ID | EE_SCREENS_UG_OP_PUSH_ID => {
+            if op == EE_SCREENS_UG_OP_SWAP_ID && a == EE_SCREENS_UG_FORM_POST_GAME_SUMMARY {
+                // Drop pause/chat overlays first so the swap removes the HUD itself without resuming play.
+                while crate::iced_ui::nav_pop_swapped() {}
+            }
             let screens_op = if op == EE_SCREENS_UG_OP_SWAP_ID {
                 crate::screens::save_load::EE_SCREENS_OP_SWAP_FORM
             } else {

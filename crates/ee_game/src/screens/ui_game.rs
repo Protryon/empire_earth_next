@@ -446,10 +446,10 @@ pub fn leave_map(h: &mut impl UiHost, form: i64, resize: bool) {
     leave_map_to(h, (form != 0).then_some(Back::Form(form)), resize);
 }
 
-/// Where [`leave_map_to`] goes back to: a form (a `UIForm*`), or the loading screen (by its id: a model-backed screen
-/// has no form).
+/// Where [`leave_map_to`] goes back to: a form or a model-backed loading or post-game screen by id.
 enum Back {
     Form(i64),
+    PostGame,
     Splash,
 }
 
@@ -474,6 +474,13 @@ fn leave_map_to(h: &mut impl UiHost, back: Option<Back>, resize: bool) {
             op(h, EE_SCREENS_UG_OP_POP, 0);
         }
         match back {
+            Back::PostGame => {
+                if op(h, EE_SCREENS_UG_OP_ONE_RECORD, 0) != 0 {
+                    op(h, EE_SCREENS_UG_OP_POP, 0);
+                } else {
+                    op(h, EE_SCREENS_UG_OP_SWAP_ID, EE_SCREENS_UG_FORM_POST_GAME_SUMMARY);
+                }
+            }
             Back::Splash => {
                 op(h, EE_SCREENS_UG_OP_SWAP_ID, EE_SCREENS_UG_FORM_SPLASH);
             }
@@ -510,8 +517,7 @@ pub fn cancel_game(h: &mut impl UiHost) {
         leave_map(h, 0, true);
         op(h, EE_SCREENS_UG_OP_BOOT_CLIENT, if lobby { 0 } else { EE_SCREENS_UG_IDS_HOST_GONE });
     } else {
-        let summary = op(h, EE_SCREENS_UG_OP_FORM, EE_SCREENS_UG_FORM_POST_GAME_SUMMARY);
-        leave_map(h, summary, true);
+        leave_map_to(h, Some(Back::PostGame), true);
     }
     op(h, EE_SCREENS_UG_OP_GRAPHICS, 0);
 }

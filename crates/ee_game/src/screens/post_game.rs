@@ -827,14 +827,18 @@ fn player_message(report: &PlayerReport) -> Vec<u8> {
 /// `EEUIEPGSEOpen`: the graphs built, each player's name and bars on every tab, the reports sent to the stats server
 /// (a victory game with several humans, from the server's slot, every player with a result), the victory or defeat
 /// backdrop, the end-game screenshot, the last page's tab checked.
-fn open<H: PostGameHost + ?Sized>(h: &mut H, state: &Mutex<PostGame>) {
-    let mut s = std::mem::take(&mut *state.lock().unwrap());
-    s.graph_index = 0;
-    s.controls.clear();
-    op(h, EE_SCREENS_GAME_PGS_NEW_MANAGER, 0);
-    hide_tabs(h);
-    hide_bars(h);
-    build_graphs(h, &mut s);
+fn open<H: PostGameHost + ?Sized>(h: &mut H, state: Option<&Mutex<PostGame>>) {
+    // The replay's toolkit stores its graphs and controls across events. The iced screen already owns those
+    // values, so its per-game reports only need to live until they are sent below.
+    let mut s = state.map(|s| std::mem::take(&mut *s.lock().unwrap())).unwrap_or_default();
+    if state.is_some() {
+        s.graph_index = 0;
+        s.controls.clear();
+        op(h, EE_SCREENS_GAME_PGS_NEW_MANAGER, 0);
+        hide_tabs(h);
+        hide_bars(h);
+        build_graphs(h, &mut s);
+    }
     let history = h.history();
     // (no records before the game's end: none, where `records - 1` wrapped and the resize aborted)
     let players = history.records.saturating_sub(1) as usize;
@@ -858,6 +862,19 @@ fn open<H: PostGameHost + ?Sized>(h: &mut H, state: &Mutex<PostGame>) {
         report.human = record.human;
         if !counted {
             report.name.extend_from_slice(two_digits(others as i32).as_bytes());
+        }
+        if state.is_none() {
+            // The toolkit read the maxima of the kills and losses graphs. Rebuild just these two series.
+            let mut max = |index| {
+                let mut series = EeUtilSeries::default();
+                for point in h.series(i, index) {
+                    series.add_point(EeUtilPoint { x: point.time as i32, y: point.value as i32 });
+                }
+                series.range().max_y
+            };
+            report.units_killed = max(3);
+            report.units_lost = max(4);
+            continue;
         }
         show_name(h, &record, &name, i);
         show_military(h, &mut s, record.colour, i);
@@ -921,6 +938,14 @@ fn open<H: PostGameHost + ?Sized>(h: &mut H, state: &Mutex<PostGame>) {
             }
         }
     }
+    let Some(state) = state else {
+        // The graphics thread still saves the end-game screenshot. The screenshot backdrop belonged to the
+        // toolkit alone. Iced draws the victory/defeat image and opens the last available tab.
+        let page = op(h, EE_SCREENS_GAME_PGS_PAGE, 0).clamp(1, 7);
+        op(h, EE_SCREENS_GAME_PGS_SET_PAGE, if page == 4 && history.is_scenario { 1 } else { page });
+        op(h, EE_SCREENS_GAME_PGS_SCI_DELETE, 0);
+        return;
+    };
     // (back before the tab's radio button fires its tab event)
     *state.lock().unwrap() = s;
     let result = h.record(history.current_record as u32).result;
@@ -985,6 +1010,27 @@ fn exit<H: PostGameHost + ?Sized>(h: &mut H) {
     op(h, EE_SCREENS_OP_CLOSE_FORM, 0);
 }
 
+/// The screen stack owns the lifetime. Tab selection, player checkboxes and the graph index live in
+/// PostGameScreen. Only preferences, reports and exit navigation need the game host.
+pub(crate) fn dispatch_model(h: &mut impl PostGameHost, event: u32) -> Option<i32> {
+    if !is_post_game_event(event) {
+        return None;
+    }
+    match event {
+        EE_SCREENS_PGS_OPEN => open(h, None),
+        EE_SCREENS_PGS_CLOSE => {
+            op(h, EE_SCREENS_GAME_PGS_SAVE, 0);
+            op(h, EE_SCREENS_GAME_PGS_REJOIN, 0);
+        }
+        EE_SCREENS_PGS_EXIT => exit(h),
+        e if e < EE_SCREENS_PGS_CHECKED => {
+            op(h, EE_SCREENS_GAME_PGS_SET_PAGE, e - EE_SCREENS_PGS_TAB + 1);
+        }
+        _ => {}
+    }
+    Some(0)
+}
+
 /// One of the summary's events; `None` for another form's, else its `ProcessEvent` result (always 0).
 pub fn dispatch<H: PostGameHost + ?Sized>(h: &mut H, state: &Mutex<PostGame>, event: u32) -> Option<i32> {
     if !is_post_game_event(event) {
@@ -992,7 +1038,7 @@ pub fn dispatch<H: PostGameHost + ?Sized>(h: &mut H, state: &Mutex<PostGame>, ev
     }
     match event {
         EE_SCREENS_PGS_EXIT => exit(h),
-        EE_SCREENS_PGS_OPEN => open(h, state),
+        EE_SCREENS_PGS_OPEN => open(h, Some(state)),
         EE_SCREENS_PGS_CLOSE => close(h, state),
         EE_SCREENS_PGS_NEXT_GRAPH => {
             let index = state.lock().unwrap().graph_index;

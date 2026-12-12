@@ -372,6 +372,7 @@ pub(in crate::iced_ui) fn nav_opened(screen: ScreenId) {
             crate::screens::campaign_editor::dispatch(&mut host, EE_SCREENS_CE_OPEN);
         }
         // the game paused, its buttons' texts, visibility, help strings and events, its Escape (the screen's model's)
+        ScreenId::PostGame => crate::screens::post_game_ffi::opened(),
         ScreenId::PauseMenu => crate::screens::main_game_options_ffi::opened(),
         // its hot keys, the player's recipients checked (hidden for an observer), the radios' events (the model's)
         ScreenId::ChatInput => {
