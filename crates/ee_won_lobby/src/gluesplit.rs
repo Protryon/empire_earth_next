@@ -415,18 +415,7 @@ pub mod game {
 
     /// `LobbyFormatString(format, EELobbyStr(data))` (`format` a `GUIString`'s address), one reference.
     pub fn format_held(format: isize, data: isize) -> isize {
-        let arg = if data == 0 { ee_won_gui::guistrobj::ee_won_gstr_empty() as isize } else { data };
-        // SAFETY: a live GUIString and a GUIString view of a live text
-        let t = unsafe {
-            ee_won_gui::localize::ee_won_gui_localize(
-                format as *const std::ffi::c_void,
-                &arg as *const isize as *const std::ffi::c_void,
-                std::ptr::null(),
-                std::ptr::null(),
-                1,
-            )
-        };
-        crate::lobbytext::held(t)
+        crate::lobbytext::format(crate::lobbytext::of(format), data)
     }
 
     /// One reference fewer on a text.

@@ -289,18 +289,7 @@ pub(crate) fn of(g: isize) -> isize {
 
 /// `LobbyFormatString(format, a)`: a new text with one reference (both arguments texts).
 pub(crate) fn format(format: isize, a: isize) -> isize {
-    let (f, x): (*const EeWonGstr, *const EeWonGstr) = (t(format), t(a));
-    // SAFETY: two GUIStrings (each one text pointer)
-    let r = unsafe {
-        ee_won_gui::localize::ee_won_gui_localize(
-            (&f as *const *const EeWonGstr).cast(),
-            (&x as *const *const EeWonGstr).cast(),
-            std::ptr::null(),
-            std::ptr::null(),
-            1,
-        )
-    };
-    held(r)
+    held_units(&ee_won_core::localize::get_str(&units(format), &[Some(units(a))]))
 }
 
 /// `((ChatCommandParser*)p)->SetInput(((LobbyClient*)client)->GetName())` (in the game).
