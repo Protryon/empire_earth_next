@@ -843,12 +843,6 @@ pub(crate) fn player_exists<H: SeplHost + ?Sized>(h: &mut H, player: u32) -> boo
     call(h, EE_SCREENS_SEPL_OP_PLAYER_EXISTS, [0; 3], [player as i32, 0, 0, 0]) != 0
 }
 
-pub(crate) fn delete<H: SeplHost + ?Sized>(h: &mut H, control: usize) {
-    if control != 0 {
-        call(h, EE_SCREENS_SEPL_OP_DELETE, [control, 0, 0], [0; 4]);
-    }
-}
-
 /// The controls' maker: the host, the form, the next control index.
 pub(crate) struct Maker<'a, H: SeplHost + ?Sized> {
     pub(crate) h: &'a mut H,
