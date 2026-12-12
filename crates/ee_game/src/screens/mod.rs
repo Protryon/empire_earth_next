@@ -194,6 +194,7 @@ mod editor_cpp_consts_tests;
 pub(crate) mod form_managers;
 pub(crate) mod game_event;
 pub(crate) mod world_form;
+pub(crate) mod world_stack;
 // the game UI's numbers against the C++ headers' (once its static_asserts)
 mod editor_direct;
 pub mod editor_effects;

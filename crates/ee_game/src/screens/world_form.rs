@@ -56,6 +56,15 @@ pub(crate) struct WorldForm {
 // lock, so a handler may change the stack or release its own form.
 static FORMS: Mutex<BTreeMap<usize, Arc<WorldForm>>> = Mutex::new(BTreeMap::new());
 
+pub(crate) fn by_id(id: u32) -> *mut c_void {
+    FORMS
+        .lock()
+        .unwrap()
+        .values()
+        .find(|form| form.id == id)
+        .map_or(core::ptr::null_mut(), |form| core::ptr::with_exposed_provenance_mut(form.address))
+}
+
 pub(crate) fn get(form: *mut c_void) -> Option<Arc<WorldForm>> {
     FORMS.lock().unwrap().get(&(form as usize)).cloned()
 }
@@ -92,7 +101,9 @@ impl WorldForm {
         self.view.lock().unwrap().rect = rect;
     }
 
-    pub(crate) fn relayout(&self, parent: UiRect) {
+    /// Client rectangles include both endpoints, including after a display-mode change.
+    pub(crate) fn relayout_at(&self, width: u32, height: u32) {
+        let parent = UiRect::new(0., 0., width as f32 - 1., height as f32 - 1.);
         self.set_rectangle(self.layout.calculate(&parent, false));
     }
 
@@ -128,7 +139,7 @@ impl WorldForm {
     }
 
     fn open_at(&self, width: u32, height: u32) {
-        self.relayout(UiRect::new(0.0, 0.0, width as f32 - 1.0, height as f32 - 1.0));
+        self.relayout_at(width, height);
         self.events.fire(0, self.address);
     }
 
@@ -172,6 +183,8 @@ mod tests {
         for (width, height) in [(800, 600), (1280, 960)] {
             form.open_at(width, height);
             assert_eq!(form.rectangle(), UiRect::new(0., 0., (width - 1) as f32, (height - 1) as f32));
+            form.relayout_at(1024, 768);
+            assert_eq!(form.rectangle(), UiRect::new(0., 0., 1023., 767.));
             assert_eq!(form.activation_music(), b"editor.mp3");
             assert!(form.tooltip_shadow());
             assert_eq!(form.mouse_location(), UiPoint { x: 20., y: 40. });
