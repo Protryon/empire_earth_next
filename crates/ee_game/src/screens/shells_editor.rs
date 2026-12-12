@@ -10,8 +10,6 @@ use crate::screens::shells::*;
 
 /// `EESEBSelect` (a button; args: the font).
 pub const EE_SCREENS_SK_SELECT: u32 = 0x21;
-/// `EESETab` (a radio button; args: the font).
-pub const EE_SCREENS_SK_TAB: u32 = 0x22;
 /// `EESERBUnitTypes` (a radio button).
 pub const EE_SCREENS_SK_UNIT_TYPES: u32 = 0x23;
 /// `EESECBMaxPlayer` (a combo box).
@@ -25,8 +23,6 @@ pub const EE_SCREENS_SKOP_CHECK_DIRECT: u32 = 0x20;
 
 /// A button's `SetText(UWideString(a: NUL-terminated bytes), (GEFont*)b)` (`UIButton::SetText`, a radio button's too).
 pub const EE_SCREENS_SH_BUTTON_TEXT_BYTES: u32 = 0x20;
-/// A radio button's four checked and unchecked bitmaps NULL.
-pub const EE_SCREENS_SH_CLEAR_RADIO_BITMAPS: u32 = 0x21;
 /// The form's string list box of id `a`: `GetLineCount()`.
 pub const EE_SCREENS_SH_LIST_COUNT: u32 = 0x22;
 /// The form's string list box of id `a`: `GetCurrentSelection` (-1 when it has none).
@@ -35,8 +31,6 @@ pub const EE_SCREENS_SH_LIST_SELECTION: u32 = 0x23;
 pub const EE_SCREENS_SH_EDITOR_PLAYER: u32 = 0x24;
 /// `EESEARust(kSEATechTree, NULL, a & 0xffffffff, a >> 32, b & 0xffffffff, b >> 32 != 0)`, run and released.
 pub const EE_SCREENS_SH_TECH_TREE_MOVE: u32 = 0x25;
-/// The player tab's `SelectPage(a)`.
-pub const EE_SCREENS_SH_PLAYER_PAGE: u32 = 0x26;
 /// The player tab's `FillTechLists()`.
 pub const EE_SCREENS_SH_FILL_TECH_LISTS: u32 = 0x27;
 /// The player tab's `SetPlayerCount(a)`.
@@ -80,7 +74,6 @@ pub(crate) fn make(kind: u32, args: &[i64]) -> Option<Box<dyn Kind>> {
     let a = |i: usize| args.get(i).copied().unwrap_or(0);
     Some(match kind {
         EE_SCREENS_SK_SELECT => Box::new(Select { font: a(0) }),
-        EE_SCREENS_SK_TAB => Box::new(Tab { font: a(0) }),
         EE_SCREENS_SK_UNIT_TYPES => Box::new(UnitTypes),
         EE_SCREENS_SK_MAX_PLAYER => Box::new(MaxPlayer),
         EE_SCREENS_SK_MAIN_BUTTON => Box::new(MainButton {
@@ -216,42 +209,6 @@ impl Kind for Select {
                 with_polls(|p| unsafe { ee_base::time::ee_time_poll_stop(&mut p[1]) });
             }
             _ => {}
-        }
-        c.base(v, a, b, f)
-    }
-}
-
-/// `EESETab`: the player tab's page tabs (a 150x25 push radio button with no bitmaps); checking one selects its page.
-struct Tab {
-    font: i64,
-}
-
-/// The tabs by id: their string (`IDS_*`) and page (`kPlayerScreen*`).
-const TABS: [(u32, i64, i64); 5] =
-    [(0x170, 20_565, 2), (0x15d, 20_520, 1), (0x15a, 20_546, 4), (0x12d, 20_521, 3), (0x12c, 20_519, 0)];
-
-impl Kind for Tab {
-    fn name(&self) -> &'static CStr {
-        c"EESETab"
-    }
-    fn overrides(&self) -> u64 {
-        1 << EE_SCREENS_SV_CHECK
-    }
-    fn init(&self, c: &Ctx) {
-        let id = id_of(c);
-        c.call(EE_SCREENS_SH_CLEAR_RADIO_BITMAPS, 0, 0);
-        match TABS.iter().find(|t| t.0 == id) {
-            Some(t) => c.call(EE_SCREENS_SH_BUTTON_TEXT, t.1, self.font),
-            None => c.call(EE_SCREENS_SH_BUTTON_TEXT_BYTES, c"".as_ptr() as i64, self.font),
-        };
-        c.call_f(EE_SCREENS_SH_TEXT_FG, 0, [1.0, 1.0, 1.0, 0.0]);
-    }
-    fn virt(&self, c: &Ctx, v: u32, a: i64, b: i64, f: &mut [f32; 4]) -> i64 {
-        if v == EE_SCREENS_SV_CHECK {
-            let id = id_of(c);
-            if let Some(t) = TABS.iter().find(|t| t.0 == id) {
-                c.call(EE_SCREENS_SH_PLAYER_PAGE, t.2, 0);
-            }
         }
         c.base(v, a, b, f)
     }
@@ -414,19 +371,6 @@ mod tests {
         let h = rec(0x156, &[(EE_SCREENS_SH_LIST_SELECTION, 7)]);
         Select { font: 0 }.select(&Ctx { ctl: core::ptr::null_mut(), host: &h });
         assert_eq!(h.calls.borrow().last(), Some(&(EE_SCREENS_SH_TECH_TREE_MOVE, 7 | 7 << 32, 1 | 1 << 32)));
-    }
-
-    #[test]
-    fn the_tabs_pick_their_strings_and_pages() {
-        let h = rec(0x15a, &[]);
-        let c = Ctx { ctl: core::ptr::null_mut(), host: &h };
-        let t = Tab { font: 9 };
-        t.init(&c);
-        assert_eq!(h.calls.borrow()[1], (EE_SCREENS_SH_BUTTON_TEXT, 20_546, 9));
-        t.virt(&c, EE_SCREENS_SV_CHECK, 0, 0, &mut [0.0; 4]);
-        let calls = h.calls.borrow();
-        assert_eq!(calls[calls.len() - 2], (EE_SCREENS_SH_PLAYER_PAGE, 4, 0));
-        assert_eq!(calls[calls.len() - 1], (EE_SCREENS_SH_BASE + EE_SCREENS_SV_CHECK, 0, 0));
     }
 
     #[test]

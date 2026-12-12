@@ -119,6 +119,10 @@ pub(crate) fn set_trigger_text(description: bool, bytes: &[u8]) {
     });
 }
 
+pub(crate) fn player_page(shell: usize) -> crate::screens::editor_players::PlayerPage {
+    read_editor(shell, |form| form.model.lock().player_page).unwrap_or_default()
+}
+
 pub(crate) fn unit_palette(shell: usize) -> crate::screens::editor_unit::UnitPalette {
     read_editor(shell, |form| form.model.lock().unit_palette).unwrap_or_default()
 }

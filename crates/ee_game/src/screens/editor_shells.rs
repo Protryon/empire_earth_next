@@ -276,11 +276,6 @@ fn make(op: u32, p: [usize; 3], i: &[i32; 4], f: &[f32; 4]) -> Option<usize> {
         }
         EE_SCREENS_SEPX_MAKE_TECH_LIST => shell(LIST, EE_SCREENS_SK_TECH_LIST, &[], &m(3), b"", &[]),
         EE_SCREENS_SEPX_MAKE_SELECT => shell(BUTTON, EE_SCREENS_SK_SELECT, &[font as i64], &m(3), b"", &[]),
-        EE_SCREENS_SEPX_MAKE_TAB => {
-            let mut m = m(3);
-            (m.flag_a, m.flag_b) = (true, c.extra[0] != 0);
-            shell(RADIO, EE_SCREENS_SK_TAB, &[font as i64], &m, b"", &[])
-        }
         EE_SCREENS_SEPX_MAKE_SET_PLAYERS => {
             let mut m = m(3);
             m.id = 0x144;

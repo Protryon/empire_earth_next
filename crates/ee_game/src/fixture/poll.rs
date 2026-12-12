@@ -378,26 +378,7 @@ fn poll(dir: &str, last: &mut u64) {
             let state = crate::screens::editor_form_ffi::editor_snapshot();
             let tab = state.current_tab;
             let sub = state.trigger_screen.map_or(-1, |idx| idx as i32);
-            let players_page = if tab == 5 {
-                let mut found = 0i32;
-                let form_ptr = ee_ui::direct::manager_current_form(crate::gamecpp::globals::get!(gUIManager));
-                if !form_ptr.is_null() {
-                    for (i, &ctl_id) in crate::iced_ui::editor_subscreens::CTL_PLAYERS_TABS.iter().enumerate() {
-                        let ctl = ee_ui::direct::form_control_by_id(form_ptr, ctl_id);
-                        if !ctl.is_null()
-                            && ee_ui::direct::button_call(ctl, ee_ui::buttonobj::EeUiButtonCall::RadioIsChecked, 0, 0)
-                                .unwrap_or(0)
-                                != 0
-                        {
-                            found = i as i32;
-                            break;
-                        }
-                    }
-                }
-                found
-            } else {
-                -1
-            };
+            let players_page = if tab == 5 { state.player_page as i32 } else { -1 };
             let ui_hidden = i32::from(state.ui_hidden);
             out.push_str(&format!(
                 "editor tab {tab} trigger_sub {sub} players_page {players_page} ui_hidden {ui_hidden}

@@ -538,7 +538,7 @@ const EPOCHS: [&str; 15] = [
 ];
 
 /// The sample's Players tab with the editor's real combo lines: every epoch, the civilizations, the AI engines.
-fn players_host(page2: bool) -> FakeSubscreensHost {
+fn players_host() -> FakeSubscreensHost {
     let mut h = FakeSubscreensHost::sample(TAB_PLAYERS as usize);
     let epochs: Vec<String> = EPOCHS.iter().map(|s| s.to_string()).collect();
     let civs: Vec<String> = ["None", "Babylonians", "Greeks", "Romans"].iter().map(|s| s.to_string()).collect();
@@ -563,10 +563,24 @@ fn players_host(page2: bool) -> FakeSubscreensHost {
     h.visible.insert(engine);
     h.lists.insert(engine, vec!["Classic".into(), "Classic Lua".into()]);
     h.selections.insert(engine, 1);
-    if page2 {
-        h.checked.insert(CTL_PLAYERS_TABS[1]);
-    }
     h
+}
+
+#[test]
+fn player_pages_dispatch_typed_selections_including_the_tech_tree() {
+    let mut screen = EditorSubscreensScreen::new(synthetic_assets(), Snapshot::read(&mut players_host()));
+    for (shown, target) in [
+        (PlayersPage::General, PlayerPage::Resources),
+        (PlayersPage::Diplomacy, PlayerPage::Players),
+        (PlayersPage::Ai, PlayerPage::Ai),
+        (PlayersPage::GameOptions, PlayerPage::Options),
+    ] {
+        assert_eq!(screen.update(Message::SelectPlayersPage(shown)), vec![Action::SelectPlayerPage(target)]);
+    }
+    assert_eq!(
+        screen.update(Message::SelectSubscreen(SubscreenKind::Tech)),
+        vec![Action::SelectPlayerPage(PlayerPage::Tech)]
+    );
 }
 
 struct PlayersPageHost(FakeSubscreensHost, usize);
@@ -605,7 +619,7 @@ impl EditorSubscreensHost for PlayersPageHost {
 }
 
 fn players_screen(page: usize) -> EditorSubscreensScreen {
-    let mut host = PlayersPageHost(players_host(page == 1), page);
+    let mut host = PlayersPageHost(players_host(), page);
     EditorSubscreensScreen::new(synthetic_assets(), Snapshot::read(&mut host))
 }
 
@@ -873,7 +887,7 @@ const PLAYER2: u32 = CTL_PLAYERS_ROW_BASE + CTL_PLAYERS_ROW_STRIDE;
 
 /// The Players tab on `page` with the AI rows shown (player 2 a computer), sliders and the options page's grid.
 fn live_players_host(page: usize) -> PlayersPageHost {
-    let mut h = players_host(page == 1);
+    let mut h = players_host();
     for k in 0..8 {
         h.visible.insert(PLAYER2 + ROW_AI_FIRST + k);
     }

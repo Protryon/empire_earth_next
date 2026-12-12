@@ -30,8 +30,6 @@ pub const EE_SCREENS_SEPL_UNIT_TYPE: u32 = 7;
 pub const EE_SCREENS_SEPL_TECH_LIST: u32 = 8;
 /// `EESEBSelect`.
 pub const EE_SCREENS_SEPL_SELECT: u32 = 9;
-/// `EESETab` (extra: checked).
-pub const EE_SCREENS_SEPL_TAB: u32 = 10;
 /// `EESEPSSetPlayers`.
 pub const EE_SCREENS_SEPL_SET_PLAYERS: u32 = 11;
 /// `EEUIBColor` (extra: the player).
@@ -216,8 +214,6 @@ pub const EE_SCREENS_SEPL_OP_SET_COLOR: u32 = 20;
 pub const EE_SCREENS_SEPL_OP_GROUP: u32 = 21;
 /// The control p0 moved to (f0, f1).
 pub const EE_SCREENS_SEPL_OP_SET_LOCATION: u32 = 22;
-/// The radio button p0 checked (`Check`: its own events run).
-pub const EE_SCREENS_SEPL_OP_RADIO_CHECK: u32 = 23;
 /// -> whether the unit type button p0 is checked.
 pub const EE_SCREENS_SEPL_OP_RADIO_CHECKED: u32 = 24;
 /// The trigger event i0 of the control p0 set: i1 the event (`EE_SCREENS_SEPL_EVENT_*`) over the control p1.
@@ -354,6 +350,34 @@ pub const EE_SCREENS_SEPL_AI_SETTINGS: u32 = 2;
 pub const EE_SCREENS_SEPL_TECH_TREE: u32 = 3;
 pub const EE_SCREENS_SEPL_OPTIONS: u32 = 4;
 
+/// The player pages in visual order, including the technology sub-screen.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+#[repr(u32)]
+pub enum PlayerPage {
+    #[default]
+    Resources = EE_SCREENS_SEPL_PAGE1,
+    Players = EE_SCREENS_SEPL_PAGE2,
+    Ai = EE_SCREENS_SEPL_AI_SETTINGS,
+    Tech = EE_SCREENS_SEPL_TECH_TREE,
+    Options = EE_SCREENS_SEPL_OPTIONS,
+}
+
+impl PlayerPage {
+    pub const ALL: [Self; 5] = [Self::Resources, Self::Players, Self::Ai, Self::Tech, Self::Options];
+
+    pub(crate) fn id(self) -> u32 {
+        [0x12c, 0x15d, 0x170, 0x12d, 0x15a][self as usize]
+    }
+
+    pub(crate) fn string(self) -> u32 {
+        [20519, 20520, 20565, 20521, 20546][self as usize]
+    }
+
+    pub(crate) fn from_id(id: u32) -> Option<Self> {
+        Self::ALL.into_iter().find(|page| page.id() == id)
+    }
+}
+
 /// The form, its controls and the world.
 pub trait SeplHost {
     fn op(&mut self, op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [f32; 4]) -> i32;
@@ -449,7 +473,6 @@ pub struct GamePage {
 /// The player tab (`EESEPlayerScreen`).
 #[derive(Debug, Default)]
 pub struct Players {
-    pub tabs: [usize; 5],
     model: crate::screens::editor_form::SharedEditorModel,
     pub max_player: usize,
     pub rows: [Row; 17],
@@ -462,7 +485,6 @@ pub struct Players {
     pub selects: [usize; 4],
     pub display_epoch: usize,
     pub game: GamePage,
-    pub page: Cell<u32>,
     /// per player: changed, and a full tech tree reload
     pub changes: [Cell<(bool, bool)>; 17],
     pub dirty: Cell<bool>,
@@ -595,6 +617,11 @@ impl PlayerHeadings {
     const PLAYERS: u32 = 25;
     const TECH: u32 = 4;
 
+    pub(crate) fn tab_at(self, slot: u32) -> Option<PlayerPage> {
+        let first = self.tech?.checked_sub(PlayerPage::ALL.len() as u32)?;
+        PlayerPage::ALL.get(slot.checked_sub(first)? as usize).copied()
+    }
+
     pub(crate) fn at(self, slot: u32) -> Option<PlayerHeading> {
         let (id, string, x, y, width, group, shown) = match slot.checked_sub(self.players?)? {
             0 => (0x12e, EE_SCREENS_SEPL_IDS_LOBBY_RESOURCES, 145, 25, 290, 4, self.page == EE_SCREENS_SEPL_PAGE1),
@@ -675,7 +702,7 @@ impl Players {
     }
 
     fn make_player_controls<H: SeplHost + ?Sized>(&mut self, m: &mut Maker<'_, H>) {
-        self.page.set(EE_SCREENS_SEPL_PAGE1);
+        self.model.lock().player_page = PlayerPage::Resources;
         self.model.lock().player_headings = PlayerHeadings { players: Some(m.index), ..Default::default() };
         m.index += PlayerHeadings::PLAYERS;
         let c = EeScreensSeplCtl::new(EE_SCREENS_SEPL_MAX_PLAYER, 0x15c, 5.0, 47.0, 125.0, 20.0)
@@ -692,18 +719,8 @@ impl Players {
         for i in 1..=16u32 {
             self.rows[i as usize] = make_row(m, &mut id, (i - 1) as f32 * 26.0 + 130.0, i, false);
         }
-        // the page tabs, each right of the one before
-        let mut x = 0.0f32;
-        for (k, tab) in [0x12c, 0x15d, 0x170, 0x12d, 0x15a].into_iter().enumerate() {
-            let c = EeScreensSeplCtl::new(EE_SCREENS_SEPL_TAB, tab, x, 0.0, 0.0, 0.0)
-                .bg(1.0)
-                .group(4)
-                .group(5)
-                .group(8)
-                .extra([(k == 0) as i32, 0, 0, 0]);
-            self.tabs[k] = m.make(c);
-            x = rect(m.h, self.tabs[k])[2] + 1.0;
-        }
+        // Preserve the five page slots for the scripted editor.
+        m.index += PlayerPage::ALL.len() as u32;
     }
 
     fn make_tech_controls<H: SeplHost + ?Sized>(&mut self, m: &mut Maker<'_, H>) {
@@ -1260,8 +1277,9 @@ impl Players {
     /// Player 2, ...), the diplomacy grid, and the world's player count posted as count + 1.
     pub fn set_player_count<H: SeplHost + ?Sized>(&self, h: &mut H, count: u32) {
         call(h, EE_SCREENS_SEPL_OP_COMBO_CLEAR, [self.player_selection, 0, 0], [0; 4]);
+        let page = self.model.lock().player_page as u32;
         for i in 1..=count.min(16) {
-            self.rows[i as usize].show(h, self.page.get(), i);
+            self.rows[i as usize].show(h, page, i);
             if i > 1 {
                 append(
                     h,
@@ -1330,14 +1348,15 @@ impl Players {
         self.game.load(h);
     }
 
-    /// `Enter`: page 1 checked (its tab's own event switches the page), the player pages' controls enabled, the
-    /// player combo moved to (5, 74).
+    /// Reenter on the resources page, even when the previous visit ended on another page.
     pub fn enter<H: SeplHost + ?Sized>(&self, h: &mut H) {
-        self.page.set(EE_SCREENS_SEPL_PAGE1);
-        call(h, EE_SCREENS_SEPL_OP_RADIO_CHECK, [self.tabs[0], 0, 0], [0; 4]);
-        group(h, self.tabs[0], 5, false);
-        group(h, self.tabs[0], 4, true);
-        group(h, self.tabs[0], 8, false);
+        if self.model.lock().player_page == PlayerPage::Resources {
+            group(h, self.max_player, 5, false);
+            group(h, self.max_player, 4, true);
+            group(h, self.max_player, 8, false);
+        } else {
+            self.select_page(h, PlayerPage::Resources);
+        }
         let (mut i, mut f) = ([0i32; 4], [5.0f32, 74.0, 0.0, 0.0]);
         h.op(EE_SCREENS_SEPL_OP_SET_LOCATION, [self.player_selection, 0, 0], &mut i, &mut f);
     }
@@ -1504,12 +1523,17 @@ impl Players {
     }
 
     /// `SelectPage`: the page's control groups enabled, its headers and rows shown; nothing if already there.
-    pub fn select_page<H: SeplHost + ?Sized>(&self, h: &mut H, page: u32) {
-        if self.page.get() == page {
-            return;
+    pub fn select_page<H: SeplHost + ?Sized>(&self, h: &mut H, page: PlayerPage) {
+        {
+            let mut model = self.model.lock();
+            if model.player_page == page {
+                return;
+            }
+            model.player_page = page;
         }
-        self.page.set(page);
-        let form = self.tabs[0];
+        // Group operations use any live control's owning form.
+        let form = self.max_player;
+        let page = page as u32;
         match page {
             EE_SCREENS_SEPL_PAGE1 | EE_SCREENS_SEPL_PAGE2 | EE_SCREENS_SEPL_AI_SETTINGS => {
                 group(h, form, 4, true);
@@ -1540,7 +1564,6 @@ impl Players {
     pub fn destroy<H: SeplHost + ?Sized>(&self, h: &mut H) {
         self.game.destroy(h);
         let mut order = vec![self.max_player];
-        order.extend(self.tabs);
         order.push(self.set_players);
         order.extend(self.type_buttons);
         order.extend([self.tech_list, self.other_tech_list]);
@@ -1672,10 +1695,10 @@ mod tests {
         // sliders, 5 boxes
         let player_controls = 1 + 1 + 18 + 16 * 24 + 5;
         let count = 25 + player_controls + 4 + 4 + 2 + 4 + 1 + 45 + 120 + 2 + 6 + 2 + 5;
-        assert_eq!(h.made.len(), count - 29);
+        assert_eq!(h.made.len(), count - 34);
         assert_eq!(index, 270 + count as u32);
         for (k, c) in h.made.iter().enumerate() {
-            assert_eq!(c.index, 270 + 25 + k as u32 + if k >= player_controls { 4 } else { 0 });
+            assert_eq!(c.index, 270 + 25 + k as u32 + if k >= player_controls - 5 { 9 } else { 0 });
         }
         // the rows' ids from 400: row 0 takes 18, the others 24 (the title keeps 0x13d but takes an id)
         assert_eq!(h.made[p.rows[0].values[0] - 1].id, 400);
@@ -1697,11 +1720,11 @@ mod tests {
         assert_eq!(headings.at(270 + 19).unwrap().font_height, 11);
         assert_eq!(headings.by_id(0x145).unwrap(), headings.at(270 + 25 + player_controls as u32).unwrap());
         assert!(headings.at(270 + 25).is_none());
-        // the tabs in the three page groups, each right of the one before, the first checked
-        let tab = &h.made[p.tabs[1] - 1];
-        assert_eq!(tab.groups, (1 << 4) | (1 << 5) | (1 << 8));
-        assert_eq!(tab.x, 100.0);
-        assert_eq!(h.made[p.tabs[0] - 1].extra[0], 1);
+        for (i, page) in PlayerPage::ALL.into_iter().enumerate() {
+            assert_eq!(headings.tab_at(270 + 25 + player_controls as u32 - 5 + i as u32), Some(page));
+            assert_eq!(PlayerPage::from_id(page.id()), Some(page));
+        }
+        assert_eq!(PlayerPage::Options.string(), 20546);
         // the start epochs' events over their end epochs
         let starts = h.log.iter().filter(|e| e.0 == EE_SCREENS_SEPL_OP_EVENT && e.2[1] == 1).count();
         assert_eq!(starts, 17);
@@ -1711,21 +1734,24 @@ mod tests {
     fn select_page_switches_groups_once() {
         let (mut h, p, _) = made();
         h.log.clear();
-        p.select_page(&mut h, EE_SCREENS_SEPL_PAGE1);
+        p.select_page(&mut h, PlayerPage::Resources);
         assert!(h.log.is_empty(), "already on page 1");
-        p.select_page(&mut h, EE_SCREENS_SEPL_TECH_TREE);
+        p.select_page(&mut h, PlayerPage::Tech);
         let groups: Vec<[i32; 4]> = h.log.iter().filter(|e| e.0 == EE_SCREENS_SEPL_OP_GROUP).map(|e| e.2).collect();
         assert_eq!(groups, vec![[4, 0, 0, 0], [5, 1, 0, 0], [8, 0, 0, 0]]);
         assert_eq!(h.mode[&p.player_selection], EE_SCREENS_SEPL_SHOWN);
-        p.select_page(&mut h, EE_SCREENS_SEPL_PAGE2);
+        p.select_page(&mut h, PlayerPage::Players);
         let headings = p.model.lock().player_headings;
         assert!(headings.by_id(0x13e).unwrap().shown);
         assert!(!headings.by_id(0x12e).unwrap().shown);
         assert!(headings.by_id(0x143).unwrap().shown);
-        p.select_page(&mut h, EE_SCREENS_SEPL_AI_SETTINGS);
+        p.select_page(&mut h, PlayerPage::Ai);
         let headings = p.model.lock().player_headings;
         assert!(!headings.by_id(0x13e).unwrap().shown);
         assert!(headings.by_id(0x175).unwrap().shown);
+        p.enter(&mut h);
+        assert_eq!(p.model.lock().player_page, PlayerPage::Resources);
+        assert!(p.model.lock().player_headings.by_id(0x12e).unwrap().shown);
         assert_eq!(h.mode[&p.player_selection], EE_SCREENS_SEPL_HIDDEN);
     }
 

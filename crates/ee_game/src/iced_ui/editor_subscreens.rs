@@ -31,11 +31,12 @@ use super::toolkit_text::{Align, ControlFont, FontCache, TextLayout};
 use crate::gamecpp::startup::{FONT_ARIAL18, FONT_U531930, FONT_U531934, FONT_U531938};
 use crate::screens::editor_groups::{TAB_INSTRUCTIONS, TAB_MAP, TAB_PLAYERS, TAB_TRIGGERS, TAB_UNITS};
 use crate::screens::editor_players::{
-    EE_SCREENS_SEPL_IDS_ALL_PLAYERS, EE_SCREENS_SEPL_IDS_DISABLE_TECHNOLOGIES, EE_SCREENS_SEPL_IDS_DISPLAY_EPOCHS,
-    EE_SCREENS_SEPL_IDS_ENABLE_TECHNOLOGIES, EE_SCREENS_SEPL_IDS_END_EPOCH, EE_SCREENS_SEPL_IDS_LOBBY_RESOURCES,
-    EE_SCREENS_SEPL_IDS_MAX_PLAYERS, EE_SCREENS_SEPL_IDS_RESOURCE_NAME_FIRST, EE_SCREENS_SEPL_IDS_SE_ACTIVE,
-    EE_SCREENS_SEPL_IDS_SE_CIVILIZATION, EE_SCREENS_SEPL_IDS_SE_HUMAN, EE_SCREENS_SEPL_IDS_SE_PLAYER,
-    EE_SCREENS_SEPL_IDS_SE_UNIT_GROUP_FIRST, EE_SCREENS_SEPL_IDS_START_EPOCH, EE_SCREENS_SEPL_IDS_UNIT_TYPES,
+    PlayerPage, EE_SCREENS_SEPL_IDS_ALL_PLAYERS, EE_SCREENS_SEPL_IDS_DISABLE_TECHNOLOGIES,
+    EE_SCREENS_SEPL_IDS_DISPLAY_EPOCHS, EE_SCREENS_SEPL_IDS_ENABLE_TECHNOLOGIES, EE_SCREENS_SEPL_IDS_END_EPOCH,
+    EE_SCREENS_SEPL_IDS_LOBBY_RESOURCES, EE_SCREENS_SEPL_IDS_MAX_PLAYERS, EE_SCREENS_SEPL_IDS_RESOURCE_NAME_FIRST,
+    EE_SCREENS_SEPL_IDS_SE_ACTIVE, EE_SCREENS_SEPL_IDS_SE_CIVILIZATION, EE_SCREENS_SEPL_IDS_SE_HUMAN,
+    EE_SCREENS_SEPL_IDS_SE_PLAYER, EE_SCREENS_SEPL_IDS_SE_UNIT_GROUP_FIRST, EE_SCREENS_SEPL_IDS_START_EPOCH,
+    EE_SCREENS_SEPL_IDS_UNIT_TYPES,
 };
 use crate::screens::scenario_editor::{
     EE_SCREENS_SE_ALPHA_SORT, EE_SCREENS_SE_CENTER_CAMERA_ON_AREA, EE_SCREENS_SE_DEC_PRIORITY,
@@ -64,7 +65,6 @@ pub const CTL_MAP_LAND_HEIGHT_LABEL: u32 = 0x77;
 pub const CTL_MAP_LAND_HEIGHT: u32 = 0x79;
 pub const CTL_MAP_WATER_DEPTH_LABEL: u32 = 0x7b;
 pub const CTL_MAP_WATER_DEPTH: u32 = 0x7c;
-pub const CTL_PLAYERS_TABS: [u32; 5] = [0x12c, 0x15d, 0x170, 0x12d, 0x15a];
 pub const CTL_PLAYERS_MAX_COMBO: u32 = 0x15c;
 pub const CTL_PLAYERS_ALL_RES_BASE: u32 = 400;
 pub const CTL_PLAYERS_ALL_END_EPOCH: u32 = 405;
@@ -141,7 +141,6 @@ const IDS_SEED: u32 = 20007;
 const IDS_DEFAULT_TERRAIN: u32 = 20008;
 const IDS_CREATE_MAP: u32 = 20012;
 const IDS_MAP_WIDTH: u32 = 20013;
-const IDS_PLAYERS_TABS: [u32; 5] = [20519, 20520, 20565, 20521, 20546];
 const IDS_SET_ALL_PLAYERS: u32 = 20522;
 const IDS_WATER_DEPTH: u32 = 30484;
 const IDS_LAND_HEIGHT: u32 = 30485;
@@ -653,7 +652,7 @@ impl Snapshot {
             },
         ];
 
-        let players_tab_labels = core::array::from_fn(|i| ctl_or_str(host, CTL_PLAYERS_TABS[i], IDS_PLAYERS_TABS[i]));
+        let players_tab_labels = core::array::from_fn(|i| tr(host, PlayerPage::ALL[i].string()));
         let max_players_label = tr(host, EE_SCREENS_SEPL_IDS_MAX_PLAYERS);
         let all_players_label = tr(host, EE_SCREENS_SEPL_IDS_ALL_PLAYERS);
         let set_all_players_label = tr(host, IDS_SET_ALL_PLAYERS);
@@ -1150,6 +1149,7 @@ impl Assets {
 pub enum Action {
     ChooseEntry(u32),
     SetAreaMode(AreaMode),
+    SelectPlayerPage(PlayerPage),
     /// Dispatch a scenario editor screen event through `screens::scenario_editor_ffi::dispatch`.
     ScenarioEvent(u32),
     /// Trigger a toolkit control's `ButtonUp` on the live `EEUIFScenarioEditor` form.
@@ -1476,7 +1476,7 @@ impl EditorSubscreensScreen {
             Message::SelectSubscreen(kind) => {
                 self.snapshot.active_subscreen = kind;
                 if kind == SubscreenKind::Tech {
-                    return vec![Action::TriggerControl(CTL_PLAYERS_TABS[3])];
+                    return vec![Action::SelectPlayerPage(PlayerPage::Tech)];
                 }
                 let mut actions = Vec::new();
                 if let Some(tab) = kind.form_tab_index() {
@@ -1508,13 +1508,13 @@ impl EditorSubscreensScreen {
             Message::SelectPlayersPage(page) => {
                 self.snapshot.active_subscreen = SubscreenKind::Players;
                 self.snapshot.players_page = page;
-                let tab_idx = match page {
-                    PlayersPage::General => 0,
-                    PlayersPage::Diplomacy => 1,
-                    PlayersPage::Ai => 2,
-                    PlayersPage::GameOptions => 4,
+                let selected = match page {
+                    PlayersPage::General => PlayerPage::Resources,
+                    PlayersPage::Diplomacy => PlayerPage::Players,
+                    PlayersPage::Ai => PlayerPage::Ai,
+                    PlayersPage::GameOptions => PlayerPage::Options,
                 };
-                vec![Action::TriggerControl(CTL_PLAYERS_TABS[tab_idx])]
+                vec![Action::SelectPlayerPage(selected)]
             }
             Message::SelectPlayer(id) => {
                 self.snapshot.selected_player = id;

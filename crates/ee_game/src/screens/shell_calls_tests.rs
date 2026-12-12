@@ -175,7 +175,6 @@ fn the_rest_of_the_shells_round_9() {
     run(&mut f, EE_SCREENS_SH_SCREEN_LINE, out.as_mut_ptr() as i64, 0, [1.0, 2.0, 0.0, 0.0]);
     assert_eq!(out[5], 3.0);
     for op in [
-        EE_SCREENS_SH_CLEAR_RADIO_BITMAPS,
         EE_SCREENS_SH_EDITOR_PLAYER,
         EE_SCREENS_SH_TECH_TREE_MOVE,
         EE_SCREENS_SH_LIST_OF_COMBO_SELECTION,

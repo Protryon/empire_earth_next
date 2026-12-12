@@ -547,12 +547,7 @@ impl editor_subscreens::EditorSubscreensHost for LiveScenarioEditorHost {
     }
 
     fn players_page(&mut self) -> usize {
-        for (i, &ctl_id) in editor_subscreens::CTL_PLAYERS_TABS.iter().enumerate() {
-            if read_is_checked(self.0, ctl_id) {
-                return i;
-            }
-        }
-        0
+        crate::screens::editor_form_ffi::player_page(self.0 as usize) as usize
     }
 
     fn active_tab_index(&mut self) -> usize {
@@ -618,6 +613,9 @@ pub(crate) fn read_editor_subscreens_snapshot(form: Cpp) -> editor_subscreens::S
 #[cfg(not(test))]
 pub(crate) fn dispatch_editor_subscreens_action(form: Cpp, action: editor_subscreens::Action) {
     match action {
+        editor_subscreens::Action::SelectPlayerPage(page) => {
+            crate::screens::ui15a_direct::select_player_page(page);
+        }
         editor_subscreens::Action::ChooseEntry(row) => {
             crate::screens::editor_tabsx::choose_trigger_entry(form as usize, row);
         }
@@ -638,16 +636,6 @@ pub(crate) fn dispatch_editor_subscreens_action(form: Cpp, action: editor_subscr
                     0,
                     0,
                 );
-            } else if editor_subscreens::CTL_PLAYERS_TABS.contains(&control) {
-                // the tab's own `Check()` (`EESETab`'s: it selects the page, then checks the radio, as a click on the
-                // tab does; without it the toolkit's page stays, and its hit test and help with it)
-                let ctl = control_by_id(form, control);
-                if !ctl.is_null() {
-                    let check = crate::screens::shells::EE_SCREENS_SV_CHECK;
-                    if crate::screens::shells_ffi::virt_of_f(ctl, check, 0, 0, &mut [0.0; 4]).is_none() {
-                        direct::button_call(ctl, ee_ui::buttonobj::EeUiButtonCall::RadioCheck, 0, 0);
-                    }
-                }
             } else {
                 let ctl = control_by_id(form, control);
                 if !ctl.is_null() {

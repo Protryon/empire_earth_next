@@ -988,7 +988,7 @@ pub fn form_digest(first: u32, last: u32, group: i32, out: &mut Vec<String>) {
     let mut brush_groups = Vec::new();
     use crate::screens::editor_map::MapRow;
     use crate::screens::editor_terrain::TerrainRow;
-    let mut player_groups = [String::new(), String::new()];
+    let mut player_groups = [String::new(), String::new(), String::new()];
     let mut unit_group = String::new();
     let mut terrain_group = String::new();
     let mut map_group = String::new();
@@ -1000,6 +1000,9 @@ pub fn form_digest(first: u32, last: u32, group: i32, out: &mut Vec<String>) {
             continue;
         }
         let enabled = h(O::GroupIsEnabled, gr, &[]) != 0;
+        if gi == 8 {
+            player_groups[2] = format!("{gi}{}", if enabled { "" } else { "d" });
+        }
         if matches!(gi, 4 | 5) {
             player_groups[gi as usize - 4] = format!("{gi}{}", if enabled { "" } else { "d" });
         }
@@ -1036,6 +1039,16 @@ pub fn form_digest(first: u32, last: u32, group: i32, out: &mut Vec<String>) {
         let c = h(O::FormControl, form, &[i as i64]) as usize;
         i += 1;
         let i = i - 1;
+        if let Some(page) = snapshot.player_headings.tab_at(i) {
+            if group < 0 || matches!(group, 4 | 5 | 8) {
+                let x = page as u32 * 150;
+                out.push(format!(
+                    "  c{i} EESETab id=0x{:x} ix={i} g={} r={x},0,{},24 m=1 bg=1,0,0,0 b=3 h=0 k={} label=none btn fg=1,1,1 tr=1 fh=16 '{}'",
+                    page.id(), player_groups.join(","), x+149, u8::from(page == snapshot.player_page), editor_string(page.string())
+                ));
+            }
+            continue;
+        }
         if let Some(heading) = snapshot.player_headings.at(i) {
             if group < 0 || group == heading.group {
                 let [left, top, right, bottom] = heading.rect;

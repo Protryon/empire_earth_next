@@ -2038,10 +2038,6 @@ shims! {
     fn sh_combo_append_text(control: usize) = tk_direct::sh_combo_append_text;
     fn sh_numbered_format(id: i64) = str_direct::sh_numbered_format;
     fn sh_numbered_print(number: u32) = str_direct::sh_numbered_print;
-    fn sh_radio_clear_down_checked(control: usize) = obj_direct::sh_radio_clear_down_checked;
-    fn sh_radio_clear_up_checked(control: usize) = obj_direct::sh_radio_clear_up_checked;
-    fn sh_radio_clear_down_unchecked(control: usize) = obj_direct::sh_radio_clear_down_unchecked;
-    fn sh_radio_clear_up_unchecked(control: usize) = obj_direct::sh_radio_clear_up_unchecked;
     fn sh_form_list_selection(control: usize, id: i64, selection: EeScreensShimULongOut) -> i64 = obj_direct::sh_form_list_selection;
     fn sh_editor_player(selection: EeScreensShimULongOut) = ui15a_direct::sh_editor_player;
     fn sh_tech_tree_move(a: i32, b: i32, c: i32, flag: bool) = ui15a_direct::sh_tech_tree_move;
