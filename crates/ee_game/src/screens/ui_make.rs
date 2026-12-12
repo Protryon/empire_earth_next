@@ -172,12 +172,6 @@ pub(crate) struct RustStatusButton {
     pub objects: EeScreensStatusButtonObjects,
 }
 
-/// Plain `UIForm`: `mRust: Option<FormRef>`.
-#[repr(C)]
-pub(crate) struct RustPlainForm {
-    pub rust: Option<FormRef>,
-}
-
 /// `EEUIShellForm`: `UIForm` + `EEUIShell`.
 #[repr(C)]
 pub(crate) struct RustShellForm {
@@ -1055,7 +1049,7 @@ pub(crate) unsafe fn drop_form(form: *mut c_void) {
             ee_ui_form_free(&r);
         }
         match kind {
-            EeUiFormKind::Plain => drop(Box::from_raw(form as *mut RustPlainForm)),
+            EeUiFormKind::Plain => unreachable!("game forms are tagged by their constructor"),
             EeUiFormKind::Shell => drop(Box::from_raw(form as *mut RustShellForm)),
             EeUiFormKind::MainGame => {
                 let mut boxed = Box::from_raw(form as *mut RustMainGameForm);
@@ -1071,24 +1065,9 @@ pub(crate) unsafe fn drop_form(form: *mut c_void) {
     }
 }
 
-/// Allocates a `UIForm` (`new UIForm(manager, *data, true)`).
-pub(crate) fn um_base_create_form(manager: usize, data: usize) -> usize {
-    let form = Box::into_raw(Box::new(RustPlainForm { rust: None }));
-    // SAFETY: `manager` and `data` are live pointers from `UIManager::CreateForm`
-    unsafe {
-        (*form).rust = Some(ee_ui_form_new_db(
-            form.cast(),
-            Some(ee_ui_form_host),
-            manager as *mut c_void,
-            data as *const c_void,
-            true,
-        ));
-    }
-    form as usize
-}
-
 /// Allocates an `EEUIFMainGame` (`new EEUIFMainGame(manager, *data)`).
-pub(crate) fn um_new_main_game(manager: usize, data: usize) -> usize {
+pub(crate) fn new_hud(manager: usize, data: &ee_ui::formobj::DbForm) -> usize {
+    debug_assert_eq!(data.form_id as u32, crate::iced_ui::FORM_MAIN_GAME);
     // SAFETY: zeroed fields/objects match C++ value-initialization; strings initialized via `ee_uwstring_new`
     let form = Box::into_raw(Box::new(unsafe {
         RustMainGameForm {
@@ -1100,8 +1079,7 @@ pub(crate) fn um_new_main_game(manager: usize, data: usize) -> usize {
     }));
     // SAFETY: `form`, `manager`, and `data` are live
     unsafe {
-        let rust =
-            ee_ui_form_new_db(form.cast(), Some(ee_ui_form_host), manager as *mut c_void, data as *const c_void, true);
+        let rust = ee_ui_form_new_db(form.cast(), Some(ee_ui_form_host), manager as *mut c_void, data, true);
         (*form).rust = Some(rust.clone());
         (*form).objects.mBuildWall = crate::screens::placement_ffi::ee_screens_wall_new(false);
         (*form).objects.mBuildGate = crate::screens::placement_ffi::ee_screens_gate_new(false);

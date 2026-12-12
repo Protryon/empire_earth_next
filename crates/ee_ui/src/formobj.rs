@@ -2090,20 +2090,8 @@ pub fn ee_ui_form_new(
     )
 }
 
-/// A new Rust form from the database record `data` (a `UIDbDataForms*`); its music file name lower-cased
-/// (`PlatMbsLwr`).
-///
-/// # Safety
-/// `data` is a live record.
-pub unsafe fn ee_ui_form_new_db(
-    form: *mut c_void,
-    host: EeUiHostFn,
-    manager: *mut c_void,
-    data: *const c_void,
-    gdi: bool,
-) -> FormRef {
-    // SAFETY: the contract
-    let d = unsafe { &*(data as *const DbForm) };
+/// The game HUD from its typed database record, with the music file name lower-cased.
+pub fn ee_ui_form_new_db(form: *mut c_void, host: EeUiHostFn, manager: *mut c_void, d: &DbForm, gdi: bool) -> FormRef {
     let n = d.music_file.iter().position(|&b| b == 0).unwrap_or(d.music_file.len());
     let mut music = d.music_file[..n].to_vec();
     music.push(0);
