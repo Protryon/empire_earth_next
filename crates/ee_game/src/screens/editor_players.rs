@@ -138,12 +138,6 @@ impl EeScreensSeplCtl {
             max_chars: 0,
         }
     }
-    /// A combo box's list `height` high, its text up to `chars` characters.
-    pub(crate) fn list(mut self, height: i32, chars: i32) -> Self {
-        self.list_height = height;
-        self.max_chars = chars;
-        self
-    }
     pub(crate) fn font(mut self, f: u32) -> Self {
         self.font = f;
         self
