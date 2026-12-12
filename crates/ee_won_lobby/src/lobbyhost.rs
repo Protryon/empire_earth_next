@@ -290,28 +290,37 @@ pub enum EeWonLobbyOp {
     /// `LobbySetLanBroadcastPort(c)`, the lobby event 0x186d2.
     LanSetBroadcastPort = 254,
     /// `a->mComponent`.
+    #[cfg(test)]
     EventComponent,
+    #[cfg(test)]
     EventDirectIsDelete,
+    #[cfg(test)]
     EventDirectIsAdd,
+    #[cfg(test)]
     EventDirectGame,
     /// a saved direct-connect game removed: the saved one, the list's, a `GameChangedEvent(a, 1)`.
-    LanDirectRemove,
+    LanDirectRemove = 259,
     /// HandleChangeDirectConnect's add: the dialog and the address (its DNS check), the game and its event.
     LanDirectAdd,
     /// a ClientOptionsPopup for `a` (room spec `c`).
     #[cfg(test)]
     LanShowClientOptions,
+    #[cfg(test)]
     EventClientActionClient = 262,
+    #[cfg(test)]
     EventClientActionRoomSpec,
+    #[cfg(test)]
     EventClientActionAction,
     /// `LobbySetClientIgnored(a, c, d)`.
-    SetClientIgnored,
+    SetClientIgnored = 265,
     /// `new SetChatInputEvent(2, a's name, c, false)` broadcast.
+    #[cfg(test)]
     LanSetChatInput,
     /// `LobbyKickClient(a, false)`.
+    #[cfg(test)]
     KickClientFromLobby,
     /// `LobbyGetChatCommandParser()`.
-    ChatParser,
+    ChatParser = 268,
     ParserRoomFlags,
     ParserTarget,
     ParserCommand,
@@ -690,6 +699,7 @@ impl Host {
             if let Some(r) = crate::persistobj::game_lobby_op(op) {
                 return r;
             }
+            #[cfg(test)]
             if let Some(r) = crate::lobbyevt::lobby_op(op, a as isize) {
                 return r;
             }

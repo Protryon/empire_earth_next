@@ -122,6 +122,7 @@ pub enum EeWonLobbyEvtKind {
 #[repr(u32)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub enum EeWonLobbyEvtField {
+    #[cfg(test)]
     ChangeKind = 0,
     Client = 1,
     Accepted = 2,
@@ -632,44 +633,20 @@ pub(crate) fn shell_bytes(shell: isize, field: F) -> Vec<u8> {
     with_shell(shell, |e| e.bytes(field).to_vec()).unwrap_or_default()
 }
 
-/// How a receiver's read answers: the member's value (a text's `GUIStringData*` with no reference added, as the
-/// hosts' `Dat` gave it), or a change kind test.
-#[derive(Clone, Copy)]
-enum Read {
-    Val(F),
-    Kind(isize),
-}
-
-/// A read of the event `e` (the shell), when it is a Rust event.
-fn read(e: isize, r: Read) -> Option<isize> {
-    with_shell(e, |evt| match r {
-        Read::Val(f) => evt.get(f),
-        Read::Kind(k) => (evt.get(F::ChangeKind) == k) as isize,
-    })
-}
-
-/// A member's value of the event `e` (the C++ shell; `LobbyEvtGet`), 0 when it is not a Rust event.
-pub(crate) fn value(e: isize, f: F) -> isize {
-    read(e, Read::Val(f)).unwrap_or(0)
-}
-
-/// The lobby logics' event ops (lobbyhost.rs; LanLogicHost.cpp's and LobbyLogicHost.cpp's member reads).
+/// Recorded LAN and staging component events use the old host's change-kind and field reads.
+#[cfg(test)]
 pub(crate) fn lobby_op(op: crate::lobbyhost::EeWonLobbyOp, a: isize) -> Option<isize> {
     use crate::lobbyhost::EeWonLobbyOp as O;
-    let r = match op {
-        O::EventDirectIsDelete => Read::Kind(1),
-        O::EventDirectIsAdd => Read::Kind(0),
-        O::EventDirectGame => Read::Val(F::Game),
-        #[cfg(test)]
-        O::EventJoinGame | O::EventActionGame => Read::Val(F::Game),
-        O::EventClientActionClient => Read::Val(F::Client),
-        O::EventClientActionRoomSpec => Read::Val(F::RoomSpec),
-        O::EventClientActionAction => Read::Val(F::Action),
-        #[cfg(test)]
-        O::EventAction => Read::Val(F::Action),
+    let field = match op {
+        O::EventDirectIsDelete => return with_shell(a, |evt| (evt.get(F::ChangeKind) == 1) as isize),
+        O::EventDirectIsAdd => return with_shell(a, |evt| (evt.get(F::ChangeKind) == 0) as isize),
+        O::EventDirectGame | O::EventJoinGame | O::EventActionGame => F::Game,
+        O::EventClientActionClient => F::Client,
+        O::EventClientActionRoomSpec => F::RoomSpec,
+        O::EventClientActionAction | O::EventAction => F::Action,
         _ => return None,
     };
-    read(a, r)
+    with_shell(a, |evt| evt.get(field))
 }
 
 /// RoutingLogic's `EventNum(e, n)` (routelogic.rs; RoutingLogic.cpp's switch): the member numbered `n`, 1..12.
@@ -691,7 +668,7 @@ pub(crate) fn route_event_num(e: isize, n: isize) -> Option<isize> {
     if !(1..=12).contains(&n) {
         return None;
     }
-    read(e, Read::Val(FIELDS[n as usize - 1]))
+    with_shell(e, |evt| evt.get(FIELDS[n as usize - 1]))
 }
 
 #[cfg(test)]
