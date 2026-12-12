@@ -1,15 +1,4 @@
-//! The UI thread's host calls on objects Rust already owns (LLE/UI lane, round 4 fork E): the calls of
-//! [`Cpp`](crate::screens::game_cpp::Cpp) marked `= obj_direct::name` in game_cpp.rs. Each was a one-statement C++
-//! shim of `EEUserInterface.cpp` or `EEScreens.cpp` whose statement landed on a Rust object:
-//!
-//! - form controls and fields reached through [`ee_ui::direct`]
-//! - a Graphics Engine object whose state is its Rust object (`GEText`, `GEBitmap`, `GETexture`, `GEWindow`: the
-//!   C++ object holds it, read in place by ee_render's `cppobj`), its member pointer read from the game class's
-//!   Rust record (uit_direct.rs `with_rec!`).
-//!
-//! The logic over `Cpp` and its tests on the recording fake are unchanged; only the FFI implementation of these
-//! calls is. As the toolkit's direct calls do, an unknown or NULL object answers 0 (or does nothing) where the C++
-//! would have crashed.
+//! UI input, game window and game object reads.
 
 // (`c_ulong` is `u32` on Windows and `u64` on LP64: the casts between it and the calls' numbers stay)
 #![allow(clippy::unnecessary_cast)]
@@ -162,8 +151,7 @@ use crate::screens::ui_objects::EeScreensUiManagerFields as UmF;
 
 /// `gUIManager->GetMainGameForm()` (NULL before the manager).
 fn main_form() -> usize {
-    // SAFETY: the registered live manager's record
-    crate::screens::ui_objects::manager().map_or(0, |m| unsafe { (*m).mMainGameForm as usize })
+    crate::screens::ui_objects::main_game_form() as usize
 }
 
 pub(crate) fn uim_main_form() -> usize {
