@@ -78,7 +78,6 @@ mod real {
     // (the FFI modules' numbers, which the tests do not build)
     pub(crate) const EE_SCREENS_SEPL_REFRESH: u32 = 5;
     pub(crate) const EE_SCREENS_SEPL_FILL_TECH_LISTS: u32 = 8;
-    pub(crate) const EE_SCREENS_SEPL_REBUILD_TECH_LISTS: u32 = 9;
     pub(crate) const EE_SCREENS_SEPL_PLAYER_COUNT: u32 = 11;
     pub(crate) const EE_SCREENS_SETS_ALPHA_SORT: u32 = 1;
     pub(crate) const EE_SCREENS_SETS_SELECT_ENTRY: u32 = 2;

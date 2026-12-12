@@ -98,7 +98,6 @@ pub const CTL_OPT_CHECKS: [u32; 5] = [0x166, 0x167, 0x168, 0x169, 0x17c];
 pub const CTL_PLAYERS_DIPLOMACY_BASE: u32 = 1245;
 pub const CTL_TECH_ENABLED_LIST: u32 = 0x154;
 pub const CTL_TECH_DISABLED_LIST: u32 = 0x155;
-pub const CTL_TECH_DISPLAY_EPOCH: u32 = 0x15e;
 pub const CTL_UNIT_LIST: u32 = 0x3f1;
 pub const CTL_INSTR_MAP_LABEL: u32 = 0x44c;
 pub const CTL_INSTR_MAP_FILES: u32 = 0x44d;
@@ -309,6 +308,9 @@ pub trait EditorSubscreensHost {
     /// The slider's thumb (the toolkit's thumb rectangle: left, top, right, bottom), if it is a slider.
     fn slider_thumb(&mut self, _control: u32) -> Option<[i32; 4]> {
         None
+    }
+    fn display_epochs(&mut self) -> bool {
+        false
     }
     fn tech_filter(&mut self) -> TechFilter {
         TechFilter::default()
@@ -988,8 +990,8 @@ impl Snapshot {
         let tech_disabled_items = host.list_lines(CTL_TECH_DISABLED_LIST);
         let tech_disabled_selection =
             host.list_selection(CTL_TECH_DISABLED_LIST).filter(|&i| i < tech_disabled_items.len());
-        let tech_display_epochs_label = ctl_or_str(host, CTL_TECH_DISPLAY_EPOCH, EE_SCREENS_SEPL_IDS_DISPLAY_EPOCHS);
-        let tech_display_epochs = host.is_checked(CTL_TECH_DISPLAY_EPOCH);
+        let tech_display_epochs_label = tr(host, EE_SCREENS_SEPL_IDS_DISPLAY_EPOCHS);
+        let tech_display_epochs = host.display_epochs();
 
         // the drop-downs' lines, for the tabs that show combo boxes
         let mut combo_ids = Vec::new();
@@ -1137,6 +1139,7 @@ pub enum Action {
     SelectPlayerPage(PlayerPage),
     SetAllPlayers,
     SelectTechFilter(TechFilter),
+    SetDisplayEpochs(bool),
     MoveTechnology(TechArrow),
     /// Dispatch a scenario editor screen event through `screens::scenario_editor_ffi::dispatch`.
     ScenarioEvent(u32),
@@ -1639,7 +1642,7 @@ impl EditorSubscreensScreen {
             }
             Message::ToggleDisplayEpochs => {
                 self.snapshot.tech_display_epochs = !self.snapshot.tech_display_epochs;
-                vec![Action::TriggerControl(CTL_TECH_DISPLAY_EPOCH)]
+                vec![Action::SetDisplayEpochs(self.snapshot.tech_display_epochs)]
             }
             Message::OpenCivBuilder => vec![Action::ScenarioEvent(EE_SCREENS_SE_OPEN_CIV_BUILDER)],
             Message::ToggleCombo(control) => {

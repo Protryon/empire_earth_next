@@ -625,6 +625,9 @@ pub fn step(w: &[String]) -> Step {
             #[cfg(not(test))]
             {
                 use crate::screens::editor_trigger::{ClauseEdit, TriggerFlag};
+                if x::display_epochs(w1) {
+                    return crate::screens::editor_form_ffi::set_display_epochs(x::editor(), l(2) != 0);
+                }
                 if x::toolbar_row(w1) == Some(crate::screens::editor_form::ToolbarRow::HideUi) {
                     crate::screens::editor_form_ffi::show_panels(l(2) != 0);
                     return;
@@ -941,6 +944,7 @@ pub fn step(w: &[String]) -> Step {
                     continue;
                 }
                 if x::tech_arrow(word).is_some()
+                    || x::display_epochs(word)
                     || x::max_players(word)
                     || x::set_all_players(word)
                     || x::player_page(word).is_some()

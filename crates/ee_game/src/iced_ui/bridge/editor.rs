@@ -618,6 +618,10 @@ impl editor_subscreens::EditorSubscreensHost for LiveScenarioEditorHost {
         read_list_scroll(self.0, control)
     }
 
+    fn display_epochs(&mut self) -> bool {
+        crate::screens::editor_form_ffi::display_epochs(self.0 as usize)
+    }
+
     fn tech_filter(&mut self) -> crate::screens::editor_players::TechFilter {
         crate::screens::editor_form_ffi::tech_filter(self.0 as usize)
     }
@@ -690,6 +694,9 @@ pub(crate) fn dispatch_editor_subscreens_action(form: Cpp, action: editor_subscr
     match action {
         editor_subscreens::Action::MoveTechnology(arrow) => {
             crate::screens::ui15a_direct::move_technology(form as usize, arrow);
+        }
+        editor_subscreens::Action::SetDisplayEpochs(shown) => {
+            crate::screens::editor_form_ffi::set_display_epochs(form as usize, shown);
         }
         editor_subscreens::Action::SelectTechFilter(filter) => {
             crate::screens::editor_form_ffi::select_tech_filter(form as usize, filter);

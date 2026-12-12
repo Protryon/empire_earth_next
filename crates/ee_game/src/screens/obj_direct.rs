@@ -1199,13 +1199,6 @@ pub(crate) fn sb_bar_range(call: usize, c: i64, value: i64) {
     let bar = sba_bar(crate::screens::uit_direct::box_control(call, c));
     direct::status_call(ui(bar), S::SetRange, 0, value as i32 as u32 as isize, &mut [0.0; 4]);
 }
-/// `UICheckBox::GetIsChecked()`.
-fn check_checked(c: usize) -> bool {
-    direct::button_call(ui(c), B::CheckIsChecked, 0, 0).unwrap_or(0) != 0
-}
-pub(crate) fn sh_check_checked(c: usize) -> bool {
-    check_checked(c)
-}
 /// `static_cast<UILBString*>(control)->GetCurrentSelection(*selection)`.
 pub(crate) fn sh_list_current(c: usize, selection: crate::screens::game_cpp::EeScreensShimULongOut) -> i64 {
     list_current(ui(c), selection) as i64

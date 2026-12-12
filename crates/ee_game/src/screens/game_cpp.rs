@@ -2019,9 +2019,8 @@ shims! {
     fn sh_numbered_print(number: u32) = str_direct::sh_numbered_print;
     fn sh_editor_player(selection: EeScreensShimULongOut) = ui15a_direct::sh_editor_player;
     fn sh_list_current(control: usize, selection: EeScreensShimULongOut) -> i64 = obj_direct::sh_list_current;
-    fn sh_form_control(control: usize, id: i64) -> usize = uit_direct::sh_form_control;
     fn sh_tech_filter(control: usize) -> i32 = ui15a_direct::sh_tech_filter;
-    fn sh_check_checked(control: usize) -> bool = obj_direct::sh_check_checked;
+    fn sh_display_epochs(control: usize) -> bool = ui15a_direct::sh_display_epochs;
     fn sh_tech_name_id(technology: i64) -> i64 = tech_direct::sh_tech_name_id;
     fn sh_tech_class_name_id(technology: i64) -> i64 = tech_direct::sh_tech_class_name_id;
     fn sh_player_tree(selection: u32) -> usize = tech_direct::sh_player_tree;
