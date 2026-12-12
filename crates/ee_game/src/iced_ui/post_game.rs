@@ -13,7 +13,7 @@ use iced_core::widget::{tree, Widget};
 use iced_core::{mouse, renderer, Background, Border, Color, ContentFit, Length, Rectangle, Size};
 use iced_widget::{container, image, Space, Stack};
 
-use super::theme::{self, ControlSkins, DESIGN};
+use super::theme::{self, ControlSkins, BEVEL_DARK, BEVEL_LIGHT, DESIGN};
 use super::toolkit_text::{Align, ControlFont, FontCache, TextLayout};
 use super::ui_db::{ScreenFonts, UiDb};
 use crate::screens::menus::EE_SCREENS_TEXT_STRING;
@@ -75,10 +75,6 @@ const GRAPH_BG_COLOR: Color = Color::from_rgba8(100, 100, 20, 0.5);
 const GRAPH_GRID_COLOR: Color = Color::from_rgba(1.0, 1.0, 1.0, 0.25);
 const BAR_OPACITY: f32 = 0.38;
 const EPOCH_BAR_OPACITY_ODD: f32 = 0.19;
-/// Toolkit 1px sunken bevel border colours (`UIBar` / `UIRadioButton` with `border = 1`).
-const BEVEL_DARK: Color = Color::from_rgb8(89, 101, 100);
-const BEVEL_LIGHT: Color = Color::from_rgb8(176, 194, 193);
-
 /// Active post-game summary tab (1-based page indices 1..=7 match `screens::post_game`).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Tab {

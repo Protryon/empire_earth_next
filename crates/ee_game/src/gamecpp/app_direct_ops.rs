@@ -44,7 +44,6 @@ mod stubs {
     pub(crate) fn screen_current_mode(_: u32, _: *mut c_void) {}
     pub(crate) fn screen_mode(_: u32, _: u32, _: *mut c_void) {}
     pub(crate) fn screen_desktop_rect(_: *mut f32) {}
-    pub(crate) fn ui_set_border_colors(_: [f32; 3], _: [f32; 3]) {}
     pub(crate) fn window_client_origin(_: *mut c_void) {}
     pub(crate) fn new_music_manager() {}
     pub(crate) fn music_manager_delete() {}
@@ -195,7 +194,6 @@ mod imp {
         ScreenCurrentMode(u32, *mut c_void),
         ScreenMode(u32, u32, *mut c_void),
         ScreenDesktopRect(*mut f32),
-        UiSetBorderColors([f32; 3], [f32; 3]),
         WindowClientOrigin(*mut c_void),
         NewMusicManager,
         MusicManagerDelete,
@@ -339,12 +337,6 @@ mod imp {
                     let scr = super::super::rast::screen_dx7(super::super::rast::rast_on(sid).screen_object());
                     let rect = ee_render::dx7::scrobj::ee_dx7sc_desktop_rectangle(scr);
                     core::ptr::copy_nonoverlapping(rect, out, 4);
-                    0
-                }
-                AppCmd::UiSetBorderColors(d, l) => {
-                    let dark = [d[0], d[1], d[2], 1.0f32];
-                    let light = [l[0], l[1], l[2], 1.0f32];
-                    ee_ui::lle_control::ee_ui_set_border_colors(dark.as_ptr(), light.as_ptr());
                     0
                 }
                 AppCmd::WindowClientOrigin(out) => {
@@ -692,9 +684,6 @@ mod imp {
     }
     pub(crate) fn screen_desktop_rect(out: *mut f32) {
         exec(AppCmd::ScreenDesktopRect(out));
-    }
-    pub(crate) fn ui_set_border_colors(dark: [f32; 3], light: [f32; 3]) {
-        exec(AppCmd::UiSetBorderColors(dark, light));
     }
     pub(crate) fn window_client_origin(out: *mut c_void) {
         exec(AppCmd::WindowClientOrigin(out));

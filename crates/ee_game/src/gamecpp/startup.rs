@@ -1533,10 +1533,6 @@ pub fn ee_gamecpp_startup_game_objects() {
     ee_ui::lle_manager::ee_ui_mouse_set_left_handed(!super::global_objects::with_pref(|p| {
         p.mRightHandMouseOrientation
     }));
-    super::app_direct_ops::ui_set_border_colors(
-        [0.34765625, 0.39453125, 0.390625],
-        [0.69140625, 0.76171875, 0.7578125],
-    );
     super::globals::set!(gArtificialIntelligence, Box::into_raw(Box::new(0u8)).cast());
     verify(crate::gamecpp::globals::have!(gArtificialIntelligence), 0x514);
     super::globals::set!(gCheatCodes, Box::into_raw(Box::new(super::cheats::ee_gamecpp_cheats_new())).cast());
