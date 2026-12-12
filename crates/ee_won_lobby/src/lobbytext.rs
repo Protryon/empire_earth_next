@@ -591,38 +591,6 @@ pub(crate) fn status_string(status: i32) -> isize {
     r
 }
 
-/// The dialogs' text and event ops (lobbydlg.rs and dlgsplit.rs, in the game; `None`: the host's).
-pub(crate) fn dlg_op(op: crate::lobbydlg::EeWonLobbyDlgOp, a: isize, b: isize) -> Option<isize> {
-    use crate::lobbydlg::EeWonLobbyDlgOp as D;
-    if !is_game() {
-        return None;
-    }
-    let r = match op {
-        D::TextCompare => read(GRead::Compare, a, b, 0, 0),
-        D::TextRecord => held_units(&wide_units(a, b as usize)),
-        D::TextFormatRes => format(res(a), b),
-        D::TitleNew => gstring_new(res(a)),
-        D::TitleAppendSpace => {
-            // SAFETY: a GUIString TitleNew made
-            unsafe { append_str(a as *mut *mut EeWonGstr, " ") };
-            0
-        }
-        // `((GUIString*)a)->append(((LobbyClient*)b)->GetName())` (WONLobbyPrv.cpp's until R6 WON round 54)
-        D::TitleAppendName => {
-            let n = GuiText::new(&crate::modelobj::name_of(b, true, false));
-            // SAFETY: a GUIString TitleNew made; the name's text, live for the call
-            unsafe { append(a as *mut *mut EeWonGstr, n.data()) };
-            0
-        }
-        D::TitleFree => {
-            gstring_free(a);
-            0
-        }
-        _ => return None,
-    };
-    Some(r)
-}
-
 /// The popups' event ops (lobbypopup.rs, in the game).
 pub(crate) fn popup_op(op: crate::lobbypopup::EeWonLobbyPopupOp, a: isize) -> Option<isize> {
     use crate::lobbypopup::EeWonLobbyPopupOp as P;
@@ -694,10 +662,9 @@ pub(crate) fn logic_op(op: crate::logics::EeWonLogicOp, a: isize, b: isize) -> O
 }
 
 /// RoutingLogic's texts and event members (routelogic.rs, in the game, for the shell `logic`): its heap texts
-/// (`new GUIString(..)` of a game's name or password, the parser's text and the dialogs' input texts) are
+/// (`new GUIString(..)` of a game's name or password, or the parser's text) are
 /// [`gstring_new`]'s, which TextFree gives back.
-pub(crate) fn route_op(op: crate::routelogic::EeWonRouteLogicOp, logic: isize, a: isize, b: isize) -> Option<isize> {
-    use crate::lobbydlg::EeWonLobbyDlgCall as C;
+pub(crate) fn route_op(op: crate::routelogic::EeWonRouteLogicOp, a: isize, b: isize) -> Option<isize> {
     use crate::routelogic::EeWonRouteLogicOp as R;
     if !is_game() {
         return None;
@@ -740,13 +707,6 @@ pub(crate) fn route_op(op: crate::routelogic::EeWonRouteLogicOp, logic: isize, a
             set_parser_input(a, b);
             0
         }
-        // (the routing dialogs' slots: 1 admin action, 3 create room)
-        R::DialogText => gstring_new(match a {
-            1 => dialog_input(logic, 3, 0)?,
-            2 => input_text(dlg_call(logic_dialog(logic, 3), C::GetPassword, 0, 0, 0)?),
-            4 => dialog_input(logic, 1, 2)?,
-            _ => return None,
-        }),
         R::TextLength => len(of(a)),
         // the text's units (to `b` when not 0); 0 is the empty text
         R::TextUnits => {
@@ -764,17 +724,11 @@ pub(crate) fn route_op(op: crate::routelogic::EeWonRouteLogicOp, logic: isize, a
     Some(r)
 }
 
-/// `offsetof(RustLogic, mDialog)`, the shell's dialog slots (`SmartPtr<Component>[6]`; DialogLogic.cpp registers it,
-/// 0 in a driver's world).
-static LOGIC_DIALOGS_AT: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
 /// `offsetof(ComboBox, mEdit)`, the combo box's input box (`SmartPtr<InputBox>`).
 static COMBO_EDIT_AT: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
 
-/// Registers `offsetof(RustLogic, mDialog)` and `offsetof(ComboBox, mEdit)` (the game, at static initialisation).
-pub fn ee_won_lobbytext_dialog_at(logic_dialogs: usize, combo_edit: usize) {
-    use std::sync::atomic::Ordering::Release;
-    COMBO_EDIT_AT.store(combo_edit, Release);
-    LOGIC_DIALOGS_AT.store(logic_dialogs, Release);
+pub fn register_combo_edit(combo_edit: usize) {
+    COMBO_EDIT_AT.store(combo_edit, std::sync::atomic::Ordering::Release);
 }
 
 /// A combo box's `mEdit.get()` (0 outside the game).
@@ -787,45 +741,12 @@ pub(crate) fn combo_edit(combo: isize) -> isize {
     of(combo + at as isize)
 }
 
-/// The shell `logic`'s dialog in slot `k` (`L->mDialog[k].get()`; 0 outside the game).
-fn logic_dialog(logic: isize, k: usize) -> isize {
-    if crate::logicshell::is_made(logic as *const std::ffi::c_void) {
-        return crate::logicshell::dialog_at(logic as *const std::ffi::c_void, k) as isize;
-    }
-    let at = LOGIC_DIALOGS_AT.load(std::sync::atomic::Ordering::Acquire);
-    if at == 0 || logic == 0 {
-        return 0;
-    }
-    // SAFETY: a live RustLogic: its dialog slots (one pointer each) at the registered offset
-    unsafe { *((logic as usize + at + k * std::mem::size_of::<usize>()) as *const isize) }
-}
-
 /// An input box's `GetText()` (its Rust box's real text; the empty text for NULL or outside the game).
 fn input_text(input: isize) -> isize {
     if input == 0 {
         return ee_won_gstr_empty() as isize;
     }
     ee_won_gui::inputobj::game_real_text(input).unwrap_or_else(|| ee_won_gstr_empty() as isize)
-}
-
-/// `L->mDialog[k]->InputText(member)` (`None` outside the game).
-fn dialog_input(logic: isize, k: usize, member: isize) -> Option<isize> {
-    let input = dlg_call(logic_dialog(logic, k), crate::lobbydlg::EeWonLobbyDlgCall::Slot, member, 0, 0)?;
-    Some(input_text(input))
-}
-
-/// The game's lobby dialog `d`'s Rust object (`None` outside the game, unregistered or not a lobby dialog).
-pub(crate) fn dialog_rust(d: isize) -> Option<crate::lobbydlg::LobbyDlgRef> {
-    if LOGIC_DIALOGS_AT.load(std::sync::atomic::Ordering::Acquire) == 0 || d == 0 || !is_game() {
-        return None;
-    }
-    crate::lobbydlg::ee_won_lobbydlg_of(d as *const std::ffi::c_void)
-}
-
-/// `((LobbyRustDialog*)d)->LCall(call, a, b, c)` on the game's dialog `d` (`None` outside the game).
-fn dlg_call(d: isize, call: crate::lobbydlg::EeWonLobbyDlgCall, a: isize, b: isize, c: isize) -> Option<isize> {
-    let dlg = dialog_rust(d)?;
-    Some(dlg.call(call, a, b, c))
 }
 
 /// The EE game's text comparison (eegame.rs, in the game).

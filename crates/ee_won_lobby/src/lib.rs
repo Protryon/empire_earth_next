@@ -36,6 +36,7 @@ pub mod lobbyalloc;
 pub(crate) mod lobbycfgrd;
 pub(crate) mod lobbyconf;
 pub(crate) mod lobbyctl;
+#[cfg(test)]
 pub(crate) mod lobbydlg;
 pub(crate) mod lobbyevt;
 pub(crate) mod lobbyhost;
@@ -81,6 +82,7 @@ pub(crate) mod eesplit;
 pub(crate) mod errscreen;
 pub(crate) mod lobbyids;
 pub(crate) mod logicmgr;
+#[cfg(test)]
 pub(crate) mod logicsplit;
 // R6 WON lobby and network round 36 (the logic fork)
 pub(crate) mod logicshell;

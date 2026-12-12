@@ -18,14 +18,6 @@ use crate::resource::EeWonLobbyRes as R;
 /// The calls out: a DialogLogic op to the host the logic was made with.
 pub(crate) type Out<'a> = &'a dyn Fn(Op, isize, isize, isize, isize) -> isize;
 
-/// [`dlg_op`] in the game only: while the network core is bound (the drivers' scripted hosts never bind it).
-pub(crate) fn game_dlg_op(op: Op, a: isize, b: isize, c: isize, d: isize, out: Out) -> Option<isize> {
-    if !ee_won_net::cppnet::bound() {
-        return None;
-    }
-    dlg_op(op, a, b, c, d, out)
-}
-
 /// The op answered here (`None`: the host's).
 pub(crate) fn dlg_op(op: Op, a: isize, b: isize, c: isize, d: isize, out: Out) -> Option<isize> {
     #[cfg(not(test))]

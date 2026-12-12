@@ -5,8 +5,8 @@
 //! the original switches over every type).
 
 use crate::lobbyctl::EeWonLobbyCtlEvent as Ev;
-use crate::lobbydlg::EeWonLobbyDlgEvent as Dv;
 use crate::lobbypopup::EeWonLobbyPopupEvent as Pv;
+use EeWonLobbyDlgEvent as Dv;
 
 // WONGUI's `WindowEventType` (ee/wonapi/WONEventTypes.h: the enum's places)
 const BUTTON_PRESSED: i32 = 15;
@@ -78,6 +78,20 @@ pub fn ctl_event_of(t: i32) -> Ev {
         GOT_HTTP_DOCUMENT => Ev::GotHttpDocument,
         _ => Ev::Other,
     }
+}
+
+/// The event an inward `Event` carries (the C++ shell maps the `ComponentEvent`'s type).
+#[repr(u32)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum EeWonLobbyDlgEvent {
+    Other = 0,
+    InputTextChanged = 1,
+    ButtonPressed = 2,
+    ComboSelChanged = 3,
+    /// `LobbyEvent_GotHTTPDocument` (round 3: a `GotHTTPDocumentEvent`, broadcast when a download finished)
+    GotHttpDocument = 4,
+    /// `ComponentEvent_ListItemClicked` (round 6: a `ListItemClickedEvent`)
+    ListItemClicked = 5,
 }
 
 /// `LobbyRustDialog::HandleComponentEvent`'s choice: the dialogs' event kind.

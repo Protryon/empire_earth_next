@@ -880,7 +880,7 @@ impl EeWonRouteLogic {
     fn h(&self, op: Op, args: &[isize]) -> isize {
         let g = |i: usize| args.get(i).copied().unwrap_or(0);
         if self.model {
-            if let Some(r) = crate::lobbytext::route_op(op, self.obj as isize, g(0), g(1)) {
+            if let Some(r) = crate::lobbytext::route_op(op, g(0), g(1)) {
                 return r;
             }
             if let Some(r) = crate::logicshell::route_op(self.obj as *mut c_void, op, g(0), g(1), g(2)) {
@@ -1096,7 +1096,15 @@ impl EeWonRouteLogic {
             return then(self, DialogAnswer { accepted, inputs: Vec::new() });
         }
         let me = self.me();
-        crate::logicshell::ask_route_dialog(self.obj, dialog, move |answer| then(&me, answer));
+        use crate::lanview::LobbyDialogKind;
+        let kind = match dialog {
+            RouteDialog::Password => LobbyDialogKind::Password,
+            RouteDialog::AddFriend => LobbyDialogKind::AddFriend,
+            RouteDialog::CreateRoom | RouteDialog::BadUser | RouteDialog::AdminAction => {
+                return then(self, DialogAnswer::cancel());
+            }
+        };
+        crate::lanview::ask_input(kind, move |answer| then(&me, answer));
     }
     /// The answered dialog's text input (the add friend's name, the password; `DialogText member` in a driver's
     /// world, which reads the dialog), kept.

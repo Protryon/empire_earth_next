@@ -2132,14 +2132,13 @@ mod tests {
 
     #[test]
     fn routing_inputs_do_not_need_a_toolkit_shell() {
-        use crate::routelogic::RouteDialog;
         let (tx, rx) = std::sync::mpsc::channel();
         let friend = tx.clone();
-        crate::logicshell::ask_route_dialog(0, RouteDialog::AddFriend, move |answer| friend.send(answer).unwrap());
+        ask_input(LobbyDialogKind::AddFriend, move |answer| friend.send(answer).unwrap());
         assert!(!submit_password("wrong-dialog"));
         assert!(submit_add_friend("Alice"));
         assert_eq!(rx.try_recv().unwrap(), DialogAnswer::ok(vec!["Alice".into()]));
-        crate::logicshell::ask_route_dialog(0, RouteDialog::Password, move |answer| tx.send(answer).unwrap());
+        ask_input(LobbyDialogKind::Password, move |answer| tx.send(answer).unwrap());
         assert!(!submit_add_friend("wrong-dialog"));
         end_dialog(false);
         assert_eq!(rx.try_recv().unwrap(), DialogAnswer::cancel());

@@ -15,6 +15,7 @@
 
 /// `CreateGameDialog::CheckInput` and `CreateRoomDialog::CheckInput`: a name, and a password when its field
 /// shows.
+#[cfg(test)]
 pub(crate) fn create_enabled(name_len: u32, password_shown: bool, password_len: u32) -> bool {
     name_len != 0 && !(password_shown && password_len == 0)
 }
