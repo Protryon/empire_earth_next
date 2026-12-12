@@ -7,6 +7,22 @@ use crate::lobbyids::{
 };
 use crate::logics::EeWonLogicCall;
 
+/// The login name selector uses the persisted map order and initially highlights the
+/// most recently used name. Neither passwords nor internal user records leave persistence.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct LoginNames {
+    pub names: Vec<String>,
+    pub selected: Option<usize>,
+}
+
+pub fn login_names() -> LoginNames {
+    if super::on_login_screen() {
+        crate::persistobj::login_names()
+    } else {
+        LoginNames::default()
+    }
+}
+
 /// The two assistance panels select different AccountLogic events and text encodings.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum AccountHelp {

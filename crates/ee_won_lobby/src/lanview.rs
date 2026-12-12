@@ -9,7 +9,8 @@ mod account;
 pub mod server;
 pub use crate::account_validation::is_valid_birth_date;
 pub use account::{
-    account_profile, request_profile, submit_account, AccountHelp, AccountProfile, AccountRequest, ProfileUpdate,
+    account_profile, login_names, request_profile, submit_account, AccountHelp, AccountProfile, AccountRequest,
+    LoginNames, ProfileUpdate,
 };
 
 use crate::eegame::{EeGameRef, EeWonEeGameCall as G};

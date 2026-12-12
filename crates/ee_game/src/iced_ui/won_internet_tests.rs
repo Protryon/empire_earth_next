@@ -252,6 +252,7 @@ fn sample_chat() -> Vec<WonChatEntry> {
 fn sample_login_snapshot() -> WonInternetSnapshot {
     WonInternetSnapshot {
         texts: english(),
+        login_names: Default::default(),
         login_help: "Login screen help\n\nChoose an online play mode.".into(),
         documents: Default::default(),
         quick_play_selected: false,
@@ -340,6 +341,47 @@ fn snapshot_read_builds_login_and_lobby_from_host() {
     let logged_in = WonInternetSnapshot::read(&mut host);
     assert_eq!(logged_in.sub_view, WonSubView::InternetLobby);
     assert!(logged_in.is_moderator);
+}
+
+#[test]
+fn saved_names_select_without_submitting_and_outside_click_only_dismisses() {
+    let mut snapshot = sample_login_snapshot();
+    snapshot.login_names = LoginNames { names: vec!["Anna".into(), "Bob".into(), "Charlie".into()], selected: Some(1) };
+    let mut s = WonRootScreen::new(Assets::synthetic(), snapshot.clone());
+    assert_eq!(s.login_form().username, "Bob");
+    s.update(Message::LoginPasswordChanged("draft".into()));
+    s.update(Message::ToggleRememberPassword);
+    assert_eq!(click_key(&s, SIZE_1024, "won_login_names"), [Message::OpenLoginNames]);
+    s.update(Message::OpenLoginNames);
+    assert_eq!(click_key(&s, SIZE_1024, "won_login_overview"), [Message::DismissLoginNames]);
+    s.update(Message::DismissLoginNames);
+    assert_eq!(s.login_form().password, "draft");
+    assert!(s.login_form().remember_password);
+
+    s.update(Message::OpenLoginNames);
+    s.refresh_snapshot(snapshot.clone());
+    crate::iced_ui::golden::assert_layout_at_800x600_and_1920x1080("Login names", |size| s.view(size));
+    let choose = Message::ChooseLoginName("Anna".into());
+    assert_eq!(click_key(&s, SIZE_800, "won_login_name_0"), [choose.clone()]);
+    assert!(s.update(choose).is_empty());
+    assert!(!s.login_names_open);
+    s.refresh_snapshot(snapshot.clone());
+    assert_eq!(s.login_form(), &LoginForm { username: "Anna".into(), ..Default::default() });
+
+    s.update(Message::OpenLoginNames);
+    snapshot.login_names.names.pop();
+    s.refresh_snapshot(snapshot);
+    s.update(Message::ChooseLoginName("Charlie".into()));
+    assert_eq!(s.login_form().username, "Anna");
+    s.update(Message::OpenLoginNames);
+    receive_terms(&mut s);
+    s.update(Message::ChooseLoginName("Bob".into()));
+    assert!(!s.login_names_open);
+    assert_eq!(s.login_form().username, "Anna");
+
+    s.set_snapshot(sample_login_snapshot());
+    s.update(Message::OpenLoginNames);
+    assert!(!s.login_names_open);
 }
 
 #[test]
@@ -879,6 +921,7 @@ fn the_screen_source_has_no_literal_user_facing_text() {
     for (n, line) in code
         .lines()
         .chain(include_str!("won_internet/quick_play.rs").lines())
+        .chain(include_str!("won_internet/usernames.rs").lines())
         .chain(include_str!("won_internet/documents.rs").lines())
         .chain(include_str!("won/browser.rs").lines())
         .enumerate()
