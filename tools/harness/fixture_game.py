@@ -2039,6 +2039,13 @@ def iced_tour(g, a, summary):
         for _ in range(ICED_TRAINED):
             lclick(g, GAME, ICED_CITIZEN_BUTTON[0] * win_w, ICED_CITIZEN_BUTTON[1] * win_h, 'the Citizen button', 1.0)
 
+    # The simulation is halted, but the server still timestamps inputs as its communications ticks advance.
+    # Wait for the existing building halt's lead cap before clicking. The server continues to send inputs with
+    # zero physics ticks there, so the first Citizen starts at the same tick regardless of capture speed.
+    training_start = ICED_HALT_BUILDING_PT + ICED_LEAD_CAP
+    g.wait(lambda s: comm_hold_state() == (training_start, training_start),
+           f'the server at the building lead cap PT {training_start}', 120)
+    g.note(f'HUD Citizen clicks at held server PT {training_start}')
     citizen_clicks()
     check_pt = hold_at(ICED_HALT_TRAINING_CHECK_PT, 'hud-training-queue (the clicks landed)',
                        latest=ICED_HALT_TRAINING_PT - ICED_HALT_CHECK_ROOM)
