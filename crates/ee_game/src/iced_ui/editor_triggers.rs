@@ -13,6 +13,7 @@
 //! - Pure safe Rust: reads through [`EditorTriggersHost`] and dispatches through
 //!   `screens::scenario_editor_ffi` / safe toolkit control ops (never `with_world_mut`).
 
+use crate::screens::editor_form::MINIMAP_SIZE;
 use ee_iced::{
     toggle_tree_node, EditorWidgetSkin, Element, FlatButton, FlatButtonSkin, PaletteItem, PaletteList, ProbeWrap,
     PropertyChange, PropertyGrid, PropertyRow, PropertyValue, TreeNode, UiRenderer,
@@ -903,7 +904,7 @@ impl Snapshot {
             has_live_entries,
             status_text,
             help_popup,
-            minimap: host.minimap(169.84, 169.84),
+            minimap: host.minimap(MINIMAP_SIZE, MINIMAP_SIZE),
         }
     }
 }
@@ -1652,8 +1653,9 @@ impl Assets {
 
 /// Actions dispatched from [`EditorTriggersScreen::update`] to the UI thread (strictly via `scenario_editor_ffi` and
 /// safe toolkit control ops, never `with_world_mut`).
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq)]
 pub enum Action {
+    Minimap(scenario_editor::EditorMinimapInput),
     EditClause(ClauseEdit),
     JumpToEntry(u32, u32),
     Statement(StatementAction),
@@ -1720,8 +1722,9 @@ pub enum Action {
 }
 
 /// Messages produced by the Trigger / Condition / Effect / Action sub-dialog widgets.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq)]
 pub enum Message {
+    Minimap(scenario_editor::EditorMinimapInput),
     JumpToEntry(u32, u32),
     SelectSubScreen(TriggerSubScreen),
     SwitchFormTab(usize),
@@ -2219,6 +2222,7 @@ impl EditorTriggersScreen {
                 self.open_combo = None;
                 vec![Action::SliderDragTo { control, x, y }]
             }
+            Message::Minimap(input) => vec![Action::Minimap(input)],
             Message::PointerMoved { x, y } => vec![Action::PointerAt { x, y }],
             Message::SliderRelease { control, x, y } => {
                 self.open_combo = None;
@@ -2320,7 +2324,11 @@ impl EditorTriggersScreen {
                 Message::BackToEditor,
                 Message::Toolbar,
             ));
-            hidden_layers.push(scenario_editor::view_editor_minimap::<Message, R>(size, self.active_minimap()));
+            hidden_layers.push(scenario_editor::view_editor_minimap::<Message, R>(
+                size,
+                self.active_minimap(),
+                Message::Minimap,
+            ));
             let hide_rect = scenario_editor::editor_rect(RECT_HIDE_UI_CHECKBOX, size);
             let chk = button(
                 image::Image::new(self.assets.chrome.controls.checkbox.unchecked.clone())
@@ -2757,7 +2765,7 @@ impl EditorTriggersScreen {
         ));
 
         // 8. Bottom-right minimap (`854.16..1024, 598.16..768`) + Hide-UI corner checkbox (`849, 718, 20x20`)
-        layers.push(scenario_editor::view_editor_minimap::<Message, R>(size, self.active_minimap()));
+        layers.push(scenario_editor::view_editor_minimap::<Message, R>(size, self.active_minimap(), Message::Minimap));
         let hide_ui_icon = if self.snapshot.ui_hidden {
             &self.assets.chrome.controls.checkbox.unchecked
         } else {

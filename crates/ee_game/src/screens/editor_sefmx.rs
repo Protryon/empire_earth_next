@@ -41,8 +41,6 @@ pub const EE_SCREENS_SEFMX_BITMAP_TEXTURE: u32 = 21;
 pub const EE_SCREENS_SEFMX_SCREEN_INDEX: u32 = 22;
 /// `new UIFullBackground("textures\\Scenfull", 4, 3, form, 1024, 768)`.
 pub const EE_SCREENS_SEFMX_NEW_FULL_BACKGROUND: u32 = 23;
-/// `new EEUIMiniMap(GERectangle(GE2DPoint(f0, f1), f2, f2), form, i0, 8, 3)`.
-pub const EE_SCREENS_SEFMX_NEW_MINI_MAP: u32 = 24;
 /// The form's `AddControl(p0, i0)`; p0's `SetDisplayMode(kDisplayModeHidden)`.
 pub const EE_SCREENS_SEFMX_ADD_CONTROL: u32 = 25;
 pub const EE_SCREENS_SEFMX_HIDE: u32 = 26;
@@ -58,11 +56,10 @@ pub const EE_SCREENS_SEFMX_LABEL_GETEXT: u32 = 31;
 pub const EE_SCREENS_SEFMX_TEXT_FG: u32 = 33;
 pub const EE_SCREENS_SEFMX_TEXT_TRANSPARENT: u32 = 34;
 /// p0's `SetBgOpacity(f0)`, `SetStringTableID(i0)`,
-/// `SetTriggerEvent(i0, p2)`, `SetDirty(true)`.
+/// `SetTriggerEvent(i0, p2)`.
 pub const EE_SCREENS_SEFMX_BG_OPACITY: u32 = 35;
 pub const EE_SCREENS_SEFMX_STRING_ID: u32 = 38;
 pub const EE_SCREENS_SEFMX_SET_TRIGGER: u32 = 39;
-pub const EE_SCREENS_SEFMX_SET_DIRTY: u32 = 40;
 /// `EECreateScreenEvent(i0)`; `new EESEERust(i0, p2)`; the event p0's `Dereference()`.
 pub const EE_SCREENS_SEFMX_SCREEN_EVENT: u32 = 41;
 pub const EE_SCREENS_SEFMX_SEE_EVENT: u32 = 42;
@@ -420,13 +417,6 @@ pub unsafe fn compose(x: &mut Sefmx, op: u32, p: [usize; 3], i: &mut [i32; 4], f
             put(out, 4, mk(x, EE_SCREENS_SEFMX_NEW_FULL_BACKGROUND, [0, form, 0], [0; 4], none));
             0
         },
-        EE_SCREENS_SEFM_OP_MINI_MAP => unsafe {
-            let t = mk(x, EE_SCREENS_SEFMX_NEW_MINI_MAP, [0, form, 0], [ii[0], 0, 0, 0], ff);
-            st(x, EE_SCREENS_SEFMX_ADD_CONTROL, [t, form, 0], [0; 4], none);
-            on(x, EE_SCREENS_SEFMX_HIDE, t, form);
-            put(out, 0, t);
-            0
-        },
         EE_SCREENS_SEFM_OP_PLAYER_COMBO => unsafe {
             let t = mk(x, EE_SCREENS_SEFMX_NEW_PLAYER_COMBO, [0, form, 0], [ii[0], 0, 0, 0], none);
             st(x, EE_SCREENS_SEFMX_COMBO_TEXTBOX_OPACITY, [t, form, 0], [0; 4], [0.4, 0.0, 0.0, 0.0]);
@@ -659,7 +649,6 @@ pub unsafe fn compose(x: &mut Sefmx, op: u32, p: [usize; 3], i: &mut [i32; 4], f
                 r[3] -= 1.0;
                 st(x, EE_SCREENS_SEFMX_ADD_DIRTY, [0, form, 0], [0; 4], r);
             }
-            on(x, EE_SCREENS_SEFMX_SET_DIRTY, out, form);
             0
         }
         EE_SCREENS_SEFM_OP_EDGE_SCROLL => on(x, EE_SCREENS_SEFMX_SCROLL_UPDATE, out, form),

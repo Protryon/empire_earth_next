@@ -1092,6 +1092,15 @@ pub fn form_digest(first: u32, last: u32, group: i32, out: &mut Vec<String>) {
     while i <= last && i < count {
         i += 1;
         let i = i - 1;
+        if i == crate::screens::editor_form::MINIMAP_INDEX {
+            if group <= 0 {
+                use crate::screens::editor_form::{MINIMAP_BORDER, MINIMAP_ID, MINIMAP_RECT};
+                let rect = rect_text(MINIMAP_RECT);
+                let mode = u8::from(snapshot.minimap_visible);
+                out.push(format!("  c{i} EEUIMiniMap id=0x{MINIMAP_ID:x} ix={i} g={toolbar_group} r={rect} m={mode} bg=0,0,0,0 b={MINIMAP_BORDER} h=0"));
+            }
+            continue;
+        }
         if let Some(arrow) = snapshot.player_headings.tech_arrow_at(i) {
             if group < 0 || group == 5 {
                 let y = 240 + arrow as u32 * 31;
@@ -1521,7 +1530,7 @@ pub fn form_state(out: &mut Vec<String>) {
     let mut line = format!(
         "{} mini={} help={} load={} hl={} view={} panel={} edges={}",
         form_header(&state, &units),
-        x::display_mode(s(EE_SCREENS_SEFM_MINI_MAP)),
+        u8::from(state.minimap_visible),
         u8::from(state.help.visible),
         u8::from(state.status.visible),
         u8::from(state.brush.shown),
