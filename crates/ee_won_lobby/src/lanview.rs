@@ -1473,6 +1473,39 @@ struct DialogEntry {
     owner: DialogOwner,
 }
 
+/// A configured credits line with its resolved RGB colour.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct CreditLine {
+    pub text: String,
+    pub color: u32,
+}
+
+thread_local! {
+    static CREDITS: std::cell::RefCell<Vec<CreditLine>> = const { std::cell::RefCell::new(Vec::new()) };
+}
+
+pub(crate) fn reset_credits() {
+    CREDITS.with(|rows| rows.borrow_mut().clear());
+}
+
+pub(crate) fn add_credit(text: String, color: u32) {
+    CREDITS.with(|rows| {
+        let mut rows = rows.borrow_mut();
+        // ScrollingTextComponent::AddLine inherits the previous colour when omitted.
+        let color = if color == u32::MAX { rows.last().map_or(0, |r| r.color) } else { color };
+        rows.push(CreditLine { text, color });
+    });
+}
+
+/// CreditsDialog.cfg and its optional game include, in configuration order.
+pub fn active_credits() -> Vec<CreditLine> {
+    if active_dialog_kind() == Some(LobbyDialogKind::Credits) {
+        CREDITS.with(|rows| rows.borrow().clone())
+    } else {
+        Vec::new()
+    }
+}
+
 thread_local! {
     static DIALOG_STACK: std::cell::RefCell<Vec<DialogEntry>> = const { std::cell::RefCell::new(Vec::new()) };
 }
@@ -2049,6 +2082,27 @@ mod tests {
         cancel_input_dialogs();
         assert_eq!(rx.try_recv().unwrap(), DialogAnswer::cancel());
         assert_eq!(dialog_depth(), 0);
+    }
+
+    #[test]
+    fn credits_keep_blank_rows_and_inherit_colours_until_resource_reload() {
+        reset_credits();
+        add_credit("Intro".into(), u32::MAX);
+        add_credit("Title".into(), 0x80);
+        add_credit(String::new(), u32::MAX);
+        add_credit("Name".into(), 0x800000);
+        add_credit("Next".into(), u32::MAX);
+        assert!(active_credits().is_empty());
+        ask_input(LobbyDialogKind::Credits, |_| {});
+        let rows = active_credits();
+        let lines: Vec<_> = rows.iter().map(|r| (r.text.as_str(), r.color)).collect();
+        assert_eq!(lines, [("Intro", 0), ("Title", 0x80), ("", 0x80), ("Name", 0x800000), ("Next", 0x800000)]);
+        end_dialog(false);
+        assert!(active_credits().is_empty());
+        reset_credits();
+        ask_input(LobbyDialogKind::Credits, |_| {});
+        assert!(active_credits().is_empty());
+        end_dialog(false);
     }
 
     #[test]

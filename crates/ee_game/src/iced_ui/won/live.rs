@@ -148,8 +148,8 @@ impl won_internet::WonInternetHost for LiveWonInternetHost {
         ee_won_lobby::lanview::active_dialog_details(ee_won_lobby::lanview::LobbyDialogKind::TermsOfUse)
     }
 
-    fn credits_text(&mut self) -> String {
-        ee_won_lobby::lanview::active_dialog_details(ee_won_lobby::lanview::LobbyDialogKind::Credits)
+    fn credits(&mut self) -> Vec<ee_won_lobby::lanview::CreditLine> {
+        ee_won_lobby::lanview::active_credits()
     }
 
     fn rooms(&mut self) -> Vec<won_internet::WonRoomRow> {

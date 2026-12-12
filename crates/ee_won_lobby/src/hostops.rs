@@ -27,6 +27,7 @@ pub(crate) fn rc(hold: bool, p: isize) -> Option<isize> {
 pub(crate) fn dlg_ref(op: crate::lobbydlg::EeWonLobbyDlgOp, a: isize) -> Option<isize> {
     use crate::lobbydlg::EeWonLobbyDlgOp as O;
     match op {
+        #[cfg(test)]
         O::AddRef => rc(true, a),
         O::Release => rc(false, a),
         _ => None,

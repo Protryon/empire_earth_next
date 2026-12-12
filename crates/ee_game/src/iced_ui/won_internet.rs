@@ -875,7 +875,7 @@ pub trait WonInternetHost {
     fn is_logged_in(&mut self) -> bool;
     fn is_moderator(&mut self) -> bool;
     fn tou_text(&mut self) -> String;
-    fn credits_text(&mut self) -> String;
+    fn credits(&mut self) -> Vec<ee_won_lobby::lanview::CreditLine>;
     fn rooms(&mut self) -> Vec<WonRoomRow>;
     fn games(&mut self) -> Vec<WonGameRow>;
     fn players(&mut self) -> Vec<WonPlayerRow>;
@@ -901,7 +901,7 @@ pub struct WonInternetSnapshot {
     pub is_logged_in: bool,
     pub is_moderator: bool,
     pub tou_text: String,
-    pub credits_text: String,
+    pub credits: Vec<ee_won_lobby::lanview::CreditLine>,
     pub rooms: Vec<WonRoomRow>,
     pub selected_room: Option<usize>,
     pub games: Vec<WonGameRow>,
@@ -931,7 +931,7 @@ impl Default for WonInternetSnapshot {
             is_logged_in: false,
             is_moderator: false,
             tou_text: String::new(),
-            credits_text: String::new(),
+            credits: Vec::new(),
             rooms: Vec::new(),
             selected_room: None,
             games: Vec::new(),
@@ -969,7 +969,7 @@ impl WonInternetSnapshot {
             is_logged_in,
             is_moderator: host.is_moderator(),
             tou_text: host.tou_text(),
-            credits_text: host.credits_text(),
+            credits: host.credits(),
             rooms,
             selected_room,
             games,
@@ -2561,14 +2561,17 @@ impl<'a> WonLoginView<'a> {
         let credits_box: Element<'a, Message, R> = Stack::with_children(vec![
             Element::from(SunkenFrame3D { thickness: 1.0, fill: Some(Color::WHITE) }),
             container(
-                scrollable(self.screen.paragraph(
-                    &s.snapshot.credits_text,
-                    LobbyFontId::Default,
-                    sy,
-                    Color::BLACK,
-                    261.0 * sx,
-                    true,
-                ))
+                scrollable(column(s.snapshot.credits.iter().map(|line| {
+                    let [_, r, g, b] = line.color.to_be_bytes();
+                    self.screen.paragraph(
+                        &line.text,
+                        LobbyFontId::Default,
+                        sy,
+                        Color::from_rgb8(r, g, b),
+                        261.0 * sx,
+                        true,
+                    )
+                })))
                 .width(Length::Fill)
                 .height(Length::Fill),
             )

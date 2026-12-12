@@ -810,6 +810,7 @@ fn lobby_remove_event_hooks() {
 
 /// Create and initialize the lobby singleton from its resource table.
 pub(crate) fn add_loader(table: *mut c_void) -> bool {
+    crate::lanview::reset_credits();
     let (old_err, old_dlg, old_prv) = {
         let mut g = lock();
         let e = rc_assign(&mut g.init_error, guistrobj::ee_won_gstr_empty() as usize);
@@ -1643,7 +1644,7 @@ pub(crate) fn ctl_op(op: crate::lobbyctl::EeWonLobbyCtlOp, a: isize, b: isize) -
 }
 
 /// Remaining `LobbyDialogHost` ops answered in Rust (`lobbydlg.rs::op` delegates here).
-pub(crate) fn dlg_op(dialog: isize, op: crate::lobbydlg::EeWonLobbyDlgOp, a: isize, b: isize) -> Option<isize> {
+pub(crate) fn dlg_op(op: crate::lobbydlg::EeWonLobbyDlgOp, a: isize, b: isize) -> Option<isize> {
     use crate::lobbydlg::EeWonLobbyDlgOp as O;
     if !compobj::is_real_game() {
         return None;
@@ -1662,24 +1663,6 @@ pub(crate) fn dlg_op(dialog: isize, op: crate::lobbydlg::EeWonLobbyDlgOp, a: isi
                 unsafe { (&mut *(a as *mut Vec<u32>)).push(b as u32) };
             }
             0
-        }
-        O::CreditsPlace => {
-            let parent = ee_won_gui::compmem::parent(b);
-            let left = if parent != 0 { ee_won_gui::compmem::left(parent) } else { 0 };
-            let top = if parent != 0 { ee_won_gui::compmem::top(parent) } else { 0 };
-            ee_won_gui::layoutobj::add_child(dialog, a, 0x5003, b, left, top, 0, 0);
-            0
-        }
-        O::DefaultFontStringWidth => {
-            let wm = gamewin::ee_won_wm_default() as isize;
-            let font = if wm != 0 { gamewin::made::call(wm, EeWonWmCall::GetDefaultFont, 0, 0) } else { 0 };
-            if font == 0 || a == 0 {
-                0
-            } else {
-                // SAFETY: `a` is `const GUIString*` (its first word is `GUIStringData*`)
-                let data = unsafe { *(a as *const isize) };
-                crate::widgets::font_string_width(ee_won_gui::platfont::made_plat_font(font).as_ref(), data)
-            }
         }
         _ => return None,
     })

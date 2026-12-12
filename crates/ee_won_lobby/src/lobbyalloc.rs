@@ -162,7 +162,7 @@ pub(crate) fn prv(op: Op) -> bool {
         Op::AllocAdminActionDialog => ("AdminActionDialog", C::Dialog, Mk::Dialog(D::AdminAction)),
         Op::AllocBadUserDialog => ("BadUserDialog", C::Dialog, Mk::Dialog(D::BadUser)),
         Op::AllocChooseNetworkAdapterDialog => ("ChooseNetworkAdapterDialog", C::Dialog, PLAIN_DIALOG),
-        Op::AllocCreditsDialog => ("CreditsDialog", C::LobbyCredits, Mk::Dialog(D::Credits)),
+        Op::AllocCreditsDialog => ("CreditsDialog", C::LobbyCredits, PLAIN_DIALOG),
         Op::AllocCreateGameDialog => ("CreateGameDialog", C::Dialog, PLAIN_DIALOG),
         Op::AllocCreateRoomDialog => ("CreateRoomDialog", C::Dialog, Mk::Dialog(D::CreateRoom)),
         Op::AllocDirectConnectDialog => ("DirectConnectDialog", C::Dialog, PLAIN_DIALOG),

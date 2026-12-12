@@ -54,21 +54,15 @@ unsafe fn cstr_bytes(p: isize) -> Vec<u8> {
 /// the original's `aComp->Width()` .. `SetPos(b, c)` are the members' block (compmem.rs) and Component's non-virtual
 /// calls, which the C++ made as `ee_won_comp_call(this, the registered component host, ...)` (WONLobbyGUI.h `KCall`).
 /// `a` is the control or the dialog itself (single inheritance: its `Component*` is the same address). `None`: not one.
-pub(crate) fn comp_op(op: EeWonLobbyDlgOp, a: isize, b: isize, c: isize) -> Option<isize> {
+pub(crate) fn comp_op(op: EeWonLobbyDlgOp, a: isize) -> Option<isize> {
     use ee_won_gui::compmem as m;
     use ee_won_gui::compobj::{host, Comp, EeWonCompCall as K};
     use EeWonLobbyDlgOp as O;
     let call = |k: K, x: isize, y: isize| Comp::new(host()).call(a, k, x, y, 0);
     Some(match op {
-        O::Width => m::width(a) as isize,
-        O::Height => m::height(a) as isize,
         O::IsVisible => m::is_visible(a) as isize,
         O::RequestFocus => {
             call(K::RequestFocus, 0, 0);
-            0
-        }
-        O::SetSize => {
-            call(K::SetSize, b as i32 as isize, c as i32 as isize);
             0
         }
         _ => return None,
@@ -110,6 +104,7 @@ pub enum EeWonLobbyDlgKind {
     #[cfg(test)]
     ChooseAdapter = 13,
     /// CreditsDialog (round 3): AccountLogic's credits, with the scrolling text it holds.
+    #[cfg(test)]
     Credits = 14,
     /// EELobbyConnectDialog (round 5): the players' connection wait before a launch.
     #[cfg(test)]
@@ -274,8 +269,10 @@ pub enum EeWonLobbyDlgOp {
     GameSetSkill,
     // ---- round 2: the status and OK/Cancel boxes' sizing (`a` a control or the dialog itself)
     /// `a->Width()`.
+    #[cfg(test)]
     Width,
     /// `a->Height()`.
+    #[cfg(test)]
     Height,
     /// `a->Left()`.
     #[cfg(test)]
@@ -284,6 +281,7 @@ pub enum EeWonLobbyDlgOp {
     #[cfg(test)]
     Top,
     /// `a->SetSize(b, c)`.
+    #[cfg(test)]
     SetSize,
     /// `a->SetSizeAtLeast(b, c)`.
     #[cfg(test)]
@@ -429,21 +427,29 @@ pub enum EeWonLobbyDlgOp {
     AdapterHost,
     // ---- round 3: CreditsDialog
     /// `a->AddRef()` (a `SmartPtr` assignment's).
+    #[cfg(test)]
     AddRef,
     /// `Component* aParent = ((Component*)b)->mParent; this->Fn2F6140((Component*)a, 0x5003, (Component*)b,
     /// aParent->Left(), aParent->Top(), 0, 0, 0)` (the scrolling text `a` in place of the credits button `b`).
+    #[cfg(test)]
     CreditsPlace,
     /// `this->AddChild((Component*)a)`.
+    #[cfg(test)]
     AddChild,
     /// `((ScrollingTextComponent*)a)->Start()`.
+    #[cfg(test)]
     ScrollStart,
     /// `((ScrollingTextComponent*)a)->Stop()`.
+    #[cfg(test)]
     ScrollStop,
     /// `((ScrollingTextComponent*)a)->Reset()`.
+    #[cfg(test)]
     ScrollReset,
     /// `((ScrollingTextComponent*)a)->AddLine(*(const GUIString*)b, (unsigned long)c)`.
+    #[cfg(test)]
     ScrollAddLine,
     /// `this->GetDefaultFont()->GetStringWidth(t, 0, t.length())` of the string `a`.
+    #[cfg(test)]
     DefaultFontStringWidth,
     // ---- round 5: EELobbyConnectDialog
     /// `((EELobbyGame*)a)->GetIsHost()` (0 or 1).
@@ -639,14 +645,19 @@ pub enum EeWonLobbyDlgCall {
     #[cfg(test)]
     SelectedAddress,
     /// CreditsDialog's constructor: `mScrollingText = (ScrollingTextComponent*)a` (held).
+    #[cfg(test)]
     HoldScrollText = 22,
     /// CreditsDialog: `StartScrolling()`.
+    #[cfg(test)]
     StartScrolling,
     /// CreditsDialog: `StopScrolling()`.
+    #[cfg(test)]
     StopScrolling,
     /// CreditsDialog: `ResetScrolling()`.
+    #[cfg(test)]
     ResetScrolling,
     /// CreditsDialog: `AddLine(*(const GUIString*)a, (Component*)b, (unsigned long)c)`.
+    #[cfg(test)]
     AddLine,
     /// EELobbyConnectDialog: `Run((EELobbyGame*)a)` (0 or 1).
     #[cfg(test)]
@@ -758,6 +769,7 @@ static OK_CANCEL: [EeWonLobbyDlgSlot; 7] = [
     slot!(c"Back", c"OkCancelDialog.cpp", 33, Frame),
 ];
 static ROOM: [EeWonLobbyDlgSlot; 0] = [];
+#[cfg(test)]
 static CREDITS: [EeWonLobbyDlgSlot; 2] = [
     slot!(c"CreditsButton", c"CreditsDialog.cpp", 271, Button),
     slot!(c"CancelButton", c"CreditsDialog.cpp", 272, Button),
@@ -831,6 +843,7 @@ pub fn slots(kind: EeWonLobbyDlgKind) -> &'static [EeWonLobbyDlgSlot] {
         EeWonLobbyDlgKind::BadUser => &BAD_USER,
         #[cfg(test)]
         EeWonLobbyDlgKind::ChooseAdapter => &CHOOSE_ADAPTER,
+        #[cfg(test)]
         EeWonLobbyDlgKind::Credits => &CREDITS,
         #[cfg(test)]
         EeWonLobbyDlgKind::Connect => &CONNECT,
@@ -927,6 +940,7 @@ const BU_BOX: usize = 2;
 const BU_SIMPLE_BOX: usize = 3;
 #[cfg(test)]
 const AD_LIST: usize = 0;
+#[cfg(test)]
 const CD_CREDITS: usize = 0;
 #[cfg(test)]
 const CN_LIST: usize = 0;
@@ -975,6 +989,7 @@ pub struct EeWonLobbyDlg {
     /// BadUserDialog's `mIsSimple` (false from its constructor).
     is_simple: SyncCell<bool>,
     /// CreditsDialog's `mScrollingText` (its first member: released after the controls).
+    #[cfg(test)]
     scroll_text: SyncCell<isize>,
     /// EELobbyConnectDialog's `mIsRunning` (false from its constructor).
     #[cfg(test)]
@@ -1040,10 +1055,6 @@ impl LobbyDlgRef {
     pub fn new_model(dialog: *mut c_void, kind: EeWonLobbyDlgKind, host: EeWonLobbyDlgHostFn) -> Self {
         let d = EeWonLobbyDlg::new(dialog, kind, host);
         d.model.set(true);
-        if kind == EeWonLobbyDlgKind::Credits {
-            let text = crate::scrolltext::make();
-            d.call(EeWonLobbyDlgCall::HoldScrollText, text, 0, 0);
-        }
         Self::insert(d)
     }
 
@@ -1089,6 +1100,7 @@ impl EeWonLobbyDlg {
             #[cfg(test)]
             need_gen_html: SyncCell::new(false),
             is_simple: SyncCell::new(false),
+            #[cfg(test)]
             scroll_text: SyncCell::new(0),
             #[cfg(test)]
             running: SyncCell::new(false),
@@ -1110,7 +1122,7 @@ impl EeWonLobbyDlg {
                     return r;
                 }
             }
-            if let Some(r) = comp_op(op, a, b, c) {
+            if let Some(r) = comp_op(op, a) {
                 return r;
             }
             if op == Op::Find && ee_won_core::game::is_game() {
@@ -1139,7 +1151,7 @@ impl EeWonLobbyDlg {
 
     /// An op of the C++ host itself.
     fn host_op(&self, op: Op, a: isize, b: isize, c: isize) -> isize {
-        if let Some(r) = crate::gameprv::dlg_op(self.dialog as isize, op, a, b) {
+        if let Some(r) = crate::gameprv::dlg_op(op, a, b) {
             return r;
         }
         match self.host {
@@ -1203,6 +1215,7 @@ impl EeWonLobbyDlg {
         if self.kind == EeWonLobbyDlgKind::CreateRoom {
             self.check_input();
         }
+        #[cfg(test)]
         if self.kind == EeWonLobbyDlgKind::Credits {
             // the scrolling text in place of the hidden credits button (UpdateCredits was empty)
             self.op(Op::CreditsPlace, self.scroll_text.get(), self.ctl(CD_CREDITS), 0);
@@ -1410,7 +1423,9 @@ impl EeWonLobbyDlg {
             | EeWonLobbyDlgKind::OkCancel
             | EeWonLobbyDlgKind::Connect
             | EeWonLobbyDlgKind::File => {}
-            EeWonLobbyDlgKind::Room | EeWonLobbyDlgKind::BadUser | EeWonLobbyDlgKind::Credits => {}
+            EeWonLobbyDlgKind::Room | EeWonLobbyDlgKind::BadUser => {}
+            #[cfg(test)]
+            EeWonLobbyDlgKind::Credits => {}
         }
     }
 
@@ -1654,6 +1669,7 @@ impl EeWonLobbyDlg {
                     return self.selected_address() as isize;
                 }
             }
+            #[cfg(test)]
             C::HoldScrollText => {
                 // the SmartPtr assignment: nothing for the same pointer, else the old one released, the new one held
                 let old = self.scroll_text.get();
@@ -1667,15 +1683,19 @@ impl EeWonLobbyDlg {
                     }
                 }
             }
+            #[cfg(test)]
             C::StartScrolling => {
                 self.op(Op::ScrollStart, self.scroll_text.get(), 0, 0);
             }
+            #[cfg(test)]
             C::StopScrolling => {
                 self.op(Op::ScrollStop, self.scroll_text.get(), 0, 0);
             }
+            #[cfg(test)]
             C::ResetScrolling => {
                 self.op(Op::ScrollReset, self.scroll_text.get(), 0, 0);
             }
+            #[cfg(test)]
             C::AddLine => self.credits_add_line(a, b, c as u32),
             #[cfg(test)]
             C::ConnectRun => {
@@ -2055,6 +2075,7 @@ impl EeWonLobbyDlg {
 impl EeWonLobbyDlg {
     /// CreditsDialog::AddLine: the component `comp` widened to the line (its default font's width and 20), the line
     /// added to the scrolling text.
+    #[cfg(test)]
     fn credits_add_line(&self, text: isize, comp: isize, color: u32) {
         let width = (self.op(Op::DefaultFontStringWidth, text, 0, 0) as i32).wrapping_add(20);
         if width > self.op(Op::Width, comp, 0, 0) as i32 {
@@ -2073,9 +2094,12 @@ impl EeWonLobbyDlg {
                 self.op(Op::Release, c, 0, 0);
             }
         }
-        let s = self.scroll_text.replace(0);
-        if s != 0 {
-            self.op(Op::Release, s, 0, 0);
+        #[cfg(test)]
+        {
+            let s = self.scroll_text.replace(0);
+            if s != 0 {
+                self.op(Op::Release, s, 0, 0);
+            }
         }
     }
 }

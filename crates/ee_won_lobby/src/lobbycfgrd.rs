@@ -122,7 +122,7 @@ pub enum EeWonLobbyCfgRdOp {
     /// `it->mImageTextButton->mBrowse = c->ReadString(false)`.
     ImageTextBrowseRead,
     // ---- CreditsDialogConfig
-    /// `CreditsAddLine(cr->mCredits, GUIString((GUIStringData*)a), c->Fn386860(std::string("DialogComponent")), b)` (`LCall(AddLine, &line, ...)`).
+    /// Copy the held string into the lobby credits before the reader releases it.
     CreditsAddLine,
 }
 
@@ -564,6 +564,10 @@ fn game_op(config: *mut c_void, op: Op, a: isize, b: isize) -> Option<isize> {
     })
 }
 
+fn add_credit(data: isize, color: u32) {
+    crate::lanview::add_credit(crate::lobbytext::won_text(data).to_string(), color);
+}
+
 /// The game's answers of the other ops (R6 WON round 54: the C++ host, LobbyCfgReadHost, went): the control's
 /// calls on the config's component, the reads into it, the texts' tests, the base walk and the game list's slots.
 /// None outside the game.
@@ -749,18 +753,9 @@ fn game_more(config: *mut c_void, op: Op, a: isize, b: isize, c: isize, key: isi
         Op::ImageTextFontRead => img_text(crate::imgtext::EeWonImgTextField::Font, C::ReadFont),
         Op::ImageTextTextRead => img_text(crate::imgtext::EeWonImgTextField::Text, C::ReadString),
         Op::ImageTextBrowseRead => img_text(crate::imgtext::EeWonImgTextField::Browse, C::ReadString),
-        // `CreditsAddLine(credits, GUIString(a), c->Fn386860("DialogComponent"), b)`
         Op::CreditsAddLine => {
-            let n = b"DialogComponent";
-            match get(C::ChildComponent, n.as_ptr() as isize, n.len() as isize, 0) {
-                Err(t) => t,
-                Ok(dc) => {
-                    let line: isize = a; // the line as a GUIString (its one pointer)
-                    let d = crate::lobbydlg::ee_won_lobbydlg_of(comp as *const c_void);
-                    let add = crate::lobbydlg::EeWonLobbyDlgCall::AddLine;
-                    d.map_or(0, |dlg| dlg.call(add, &line as *const isize as isize, dc, b))
-                }
-            }
+            add_credit(a, b as u32);
+            0
         }
         _ => return None,
     })
@@ -803,6 +798,37 @@ mod tests {
         };
         let r = read(which, key.as_ptr() as isize, key.len() as isize, 0, 0, &o).unwrap_or(THROWN);
         (r, log.into_inner())
+    }
+
+    #[test]
+    fn credits_reader_copies_held_lines_before_release() {
+        use crate::{lanview, lobbytext};
+        lanview::reset_credits();
+        let key = "ADDLINE";
+        for (text, color) in [("Title", Some(0x80)), ("Name", Some(0x800000)), ("Other", None)] {
+            let host = |op: Op, a: isize, b: isize, _: isize| {
+                match op {
+                    Op::ReadString => return lobbytext::held_units(&text.chars().map(u32::from).collect::<Vec<_>>()),
+                    Op::EndOfString => return color.is_none() as isize,
+                    Op::EnsureComma => (),
+                    Op::ReadColor => return color.unwrap(),
+                    Op::CreditsAddLine => add_credit(a, b as u32),
+                    Op::TextRelease => lobbytext::release(a),
+                    _ => panic!("unexpected op {op:?}"),
+                }
+                0
+            };
+            assert!(matches!(
+                read(EeWonLobbyCfgRdCall::Credits, key.as_ptr() as isize, key.len() as isize, 0, 0, &host),
+                Ok(1)
+            ));
+        }
+        lanview::ask_input(lanview::LobbyDialogKind::Credits, |_| {});
+        let rows = lanview::active_credits();
+        lanview::end_dialog(false);
+        lanview::reset_credits();
+        let lines: Vec<_> = rows.iter().map(|r| (r.text.as_str(), r.color)).collect();
+        assert_eq!(lines, [("Title", 0x80), ("Name", 0x800000), ("Other", 0x800000)]);
     }
 
     #[test]

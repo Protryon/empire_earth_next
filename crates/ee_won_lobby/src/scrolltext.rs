@@ -10,8 +10,6 @@
 //! made in the same places and left to right, so the scripted golden sees every read.
 
 use std::ffi::c_void;
-use std::ops::Deref;
-use std::sync::{Arc, Weak};
 
 use ee_won_core::handles::{StateCell, SyncCell};
 
@@ -114,33 +112,6 @@ pub struct EeWonScrollText {
     total_text_height: SyncCell<i32>,
 }
 
-/// Typed shared reference to a scrolling text object.
-#[derive(Clone)]
-pub struct ScrollTextRef(Arc<EeWonScrollText>);
-
-impl Deref for ScrollTextRef {
-    type Target = EeWonScrollText;
-    fn deref(&self) -> &Self::Target {
-        &self.0
-    }
-}
-
-impl ScrollTextRef {
-    /// Creates a new scrolling text for component `comp` and records a weak back-reference.
-    pub fn new(comp: *mut c_void, host: EeWonScrollTextHostFn) -> Self {
-        let arc = Arc::new(EeWonScrollText::new(comp, host));
-        by_comp().insert(comp as usize, Arc::downgrade(&arc));
-        Self(arc)
-    }
-
-    /// Releases every line (front to back) and removes the component back-reference.
-    pub fn free(&self) {
-        let target = Arc::downgrade(&self.0);
-        by_comp().retain(|_, w| !Weak::ptr_eq(w, &target) && w.strong_count() > 0);
-        self.0.free_lines();
-    }
-}
-
 impl EeWonScrollText {
     /// The constructor's members: no line, colour 0, one pixel every 60 ms, at the top.
     pub fn new(comp: *mut c_void, host: EeWonScrollTextHostFn) -> Self {
@@ -158,93 +129,10 @@ impl EeWonScrollText {
 
     #[allow(clippy::too_many_arguments)]
     fn op(&self, op: Op, a: isize, b: isize, x: i32, y: i32, w: i32, h: i32) -> isize {
-        // the game's lines are heap GUIStrings made and freed in Rust (R6 WON GUI round 40: lobbytext.rs)
-        if ee_won_core::game::is_game() {
-            match op {
-                Op::LineNew => return crate::lobbytext::gstring_new(crate::lobbytext::of(a)),
-                Op::LineFree => {
-                    crate::lobbytext::gstring_free(a);
-                    return 0;
-                }
-                _ => {}
-            }
-            if let Some(r) = self.game_op(op, a, b, [x, y, w, h]) {
-                return r;
-            }
-        }
         match self.host {
             Some(f) => f(self.comp as *mut c_void, op, a, b, x, y, w, h),
             None => 0,
         }
-    }
-
-    /// The game's answers (R6 WON lobby/net round 44): the component's members and calls and the paint's Graphics
-    /// calls, as the C++ host made them (`a` the game Graphics, `b` a line's GUIString).
-    fn game_op(&self, op: Op, a: isize, b: isize, r: [i32; 4]) -> Option<isize> {
-        use crate::widgets::gcall;
-        use ee_won_gui::compobj::EeWonCompCall as K;
-        use ee_won_gui::gfxobj::EeWonGfxCall as G;
-        /// `StandardColor_3DHilight`, `StandardColor_3DShadow`
-        const HILIGHT: i32 = 2;
-        const SHADOW: i32 = 3;
-        let c = self.comp as isize;
-        let [x, y, w, h] = r;
-        Some(match op {
-            Op::Width => ee_won_gui::compmem::width(c) as isize,
-            Op::Height => ee_won_gui::compmem::height(c) as isize,
-            Op::Invalidate => {
-                crate::widgets::kcall(c, K::Invalidate, 0, 0);
-                0
-            }
-            Op::RequestTimer => {
-                let comp = ee_won_gui::compobj::Comp::new(ee_won_gui::compobj::host());
-                comp.call(c, K::RequestTimer, (x != 0) as isize, 0, 0);
-                0
-            }
-            Op::BasePaint => {
-                ee_won_gui::compobj::ee_won_comp_base(self.comp as *mut c_void, K::Paint, a, 0, 0);
-                0
-            }
-            Op::SetColor => {
-                gcall(a, G::SetColor, x, 0, 0, 0, 0);
-                0
-            }
-            Op::SysHilight => {
-                gcall(a, G::SetSysColor, HILIGHT, 0, 0, 0, 0);
-                0
-            }
-            Op::SysShadow => {
-                gcall(a, G::SetSysColor, SHADOW, 0, 0, 0, 0);
-                0
-            }
-            Op::FillRect => {
-                gcall(a, G::FillRect, x, y, w, h, 0);
-                0
-            }
-            Op::DrawRect => {
-                gcall(a, G::DrawRect, x, y, w, h, 0);
-                0
-            }
-            Op::DrawString => {
-                let n = crate::lobbytext::len(crate::lobbytext::of(b)) as i32;
-                gcall(a, G::DrawString, x, y, n, 0, b);
-                0
-            }
-            // `g.GetFont()->GetHeight()`, `g.GetFont()->GetStringWidth(*(const GUIString*)b)`
-            Op::FontHeight => crate::widgets::graphics_font_height(a) as i32 as isize,
-            Op::StringWidth => crate::widgets::graphics_string_width(a, b) as i32 as isize,
-            // SAFETY: the game's Graphics (its record first)
-            Op::Color => (unsafe { (*(a as *const ee_won_gui::gfxrun::EeWonGraphics)).st.color }) as isize,
-            // `g.SetFont(GetDefaultFont())`: the root window's manager is the game's one manager
-            Op::SetDefaultFont => {
-                ee_won_gui::gfxrun::ee_won_graphics_set_font(
-                    a as *mut _,
-                    ee_won_gui::gamewin::default_font() as *mut c_void,
-                );
-                0
-            }
-            _ => return None,
-        })
     }
 
     fn me(&self, op: Op) -> i32 {
@@ -373,59 +261,6 @@ impl EeWonScrollText {
             self.op(Op::LineFree, line, 0, 0, 0, 0, 0);
         }
     }
-}
-
-/// Weak back-references to live scrolling texts by their component (the credits dialog's ops on it answered in
-/// Rust, R6 WON lobby/net round 44).
-static BY_COMP: std::sync::Mutex<std::collections::BTreeMap<usize, Weak<EeWonScrollText>>> =
-    std::sync::Mutex::new(std::collections::BTreeMap::new());
-
-fn by_comp() -> std::sync::MutexGuard<'static, std::collections::BTreeMap<usize, Weak<EeWonScrollText>>> {
-    BY_COMP.lock().unwrap_or_else(|e| e.into_inner())
-}
-
-/// The scrolling text of `comp`, or None.
-pub(crate) fn of_comp(comp: isize) -> Option<ScrollTextRef> {
-    let weak = by_comp().get(&(comp as usize))?.clone();
-    weak.upgrade().map(ScrollTextRef)
-}
-
-/// `ComponentFlag_Clip`.
-const FLAG_CLIP: isize = 0x2000;
-
-/// The game's scrolling text's layer: `Paint` and `TimerEvent` (always true), the classes below for the rest.
-fn scroll_layer(
-    _me: isize,
-    st: &EeWonScrollText,
-    k: ee_won_gui::compobj::EeWonCompCall,
-    [a, _b, _c]: [isize; 3],
-    done: &mut bool,
-) -> isize {
-    use ee_won_gui::compobj::EeWonCompCall as K;
-    match k {
-        K::Paint => st.call(EeWonScrollTextCall::Paint, a, 0),
-        K::TimerEvent => st.call(EeWonScrollTextCall::Timer, a, 0),
-        _ => {
-            *done = false;
-            0
-        }
-    }
-}
-
-/// The scrolling text's end with its component: its lines and the object, then its layer popped.
-fn scroll_sub_free(c: isize, st: Arc<EeWonScrollText>) {
-    ScrollTextRef(st).free();
-    ee_won_gui::compkind::pop_arc::<EeWonScrollText>(c);
-}
-
-/// `new ScrollingTextComponent` in the game: a Rust-made Component with its scrolling text and layer, clipped.
-pub(crate) fn make() -> isize {
-    let c = ee_won_gui::compmade::ee_won_comp_made_new(ee_won_gui::compmade::EeWonMadeClass::Component, 0);
-    let st = ScrollTextRef::new(c, None);
-    ee_won_gui::compmade::set_sub_arc(c as isize, Arc::clone(&st.0), scroll_sub_free);
-    ee_won_gui::compkind::push_arc(c as isize, &st.0, scroll_layer);
-    crate::widgets::kcall(c as isize, ee_won_gui::compobj::EeWonCompCall::SetFlags, FLAG_CLIP, 1);
-    c as isize
 }
 
 #[cfg(test)]
