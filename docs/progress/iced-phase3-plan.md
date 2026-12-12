@@ -2100,3 +2100,19 @@ Decided by the owner on 2026-12-10 (recorded by `p3-0`). They override the secti
   checkpoint matched 58/70 iced frames and 29/33 WON frames, or 32/33 after
   accounting for the removed form 30 on the three exact launch paths. The
   remaining WON difference involved the Linux network adapter display.
+
+- Linux checkpoint `89e2e3d4b` moves all 105 HUD command buttons, portrait,
+  icon bar, trigger object picking, effect text, checkboxes and player pickers
+  to models. It adds private replies to WON staging and removes form locks and
+  control drawing callbacks. Both releases linked at `ffe4c0477`. The final
+  Rust gate passed 7,441 tests with eight ignored, including the updated symbol
+  and screen module inventories. The unsafe and strict callback checks passed.
+  The pinned game passed tour, AI to PT 10370 and LAN to PT 2705/2706. All
+  106 available simulation references and all three effects digests matched.
+  Four simulation cases lacked a reference.
+  The editor replay through step 1557 kept 12,117 lines unchanged. The raw
+  comparison differs by 2,410 retired control rows and a continuation line.
+  Previous frozen results for `e201942ff` were 8/8 tour and 58/70 iced.
+  Diplomacy passed. Instructions gained a stale tooltip. All 12 differences
+  were editor frames. The password-protected WON comparison timed out at game
+  creation before capture. The new tour passed 8/8. The rest is in progress.
