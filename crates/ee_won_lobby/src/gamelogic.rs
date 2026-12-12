@@ -5,6 +5,7 @@ use std::ffi::{c_void, CString};
 use std::ptr::{null, null_mut};
 use std::time::{SystemTime, UNIX_EPOCH};
 
+use crate::account_data::with_fields;
 use crate::dirread::ee_won_lobby_dir_update;
 use crate::eegame::{EeWonEeGameCall, EeWonEeGameOp};
 use crate::flow::save_tou;
@@ -16,6 +17,7 @@ use crate::gameprv::{
 };
 use crate::hostops::rc;
 use crate::lobbyconf::{self, EeWonLobbyConfNum};
+#[cfg(test)]
 use crate::lobbyevt::{self, EeWonLobbyEvtField as EF};
 use crate::lobbyhost::{ee_won_lobby_sink, EeWonLobbyOp, EeWonLobbyResult};
 use crate::lobbyprv::{self, ee_won_lobbyprv_my_address, ee_won_lobbyprv_tou_newer};
@@ -128,12 +130,12 @@ fn chat_notice(text: isize) {
     }
 }
 
+#[cfg(test)]
 fn ev_field(ev: isize, f: EF) -> isize {
     lobbyevt::shell_get(ev, f)
 }
 
-fn ev_wide_units(ev: isize, f: EF) -> Vec<u32> {
-    let bytes = lobbyevt::shell_bytes(ev, f);
+fn wide_units(bytes: &[u8]) -> Vec<u32> {
     if bytes.is_empty() {
         return Vec::new();
     }
@@ -142,10 +144,6 @@ fn ev_wide_units(ev: isize, f: EF) -> Vec<u32> {
     } else {
         bytes.as_chunks::<4>().0.iter().map(|&c| u32::from_ne_bytes(c)).collect()
     }
-}
-
-fn ev_bytes(ev: isize, f: EF) -> Vec<u8> {
-    lobbyevt::shell_bytes(ev, f)
 }
 
 fn gstr_ptr(gstring_ptr: isize) -> isize {
@@ -434,9 +432,10 @@ pub(crate) fn game_account_host(_obj: *mut c_void, op: EeWonLogicOp, a: isize, b
             0
         }
         O::UpdateAccountNew => {
-            let pw_units = lobbytext::units(ev_field(c, EF::NewPassword));
-            let email_units = lobbytext::units(ev_field(c, EF::Email));
-            let email = ee_won_core::guistring::narrow(&email_units, EE_WON_GSTR_WCHAR as u32);
+            let Some((password, email)) = with_fields(c, |v| (v.new_password.clone(), v.email.clone())) else {
+                return 0;
+            };
+            let pw_units = password.units();
             // SAFETY: slices are valid; `a` is `ServerContext*`, `b` is `AuthContext*`
             let op_ptr = unsafe {
                 let req = ee_won_reqmake_update_account(
@@ -452,13 +451,11 @@ pub(crate) fn game_account_host(_obj: *mut c_void, op: EeWonLogicOp, a: isize, b
             op_ptr
         }
         O::CreateAccountNew => {
-            let name = ev_bytes(b, EF::UserName);
-            let pw = ev_bytes(b, EF::Password);
-            let email = ev_bytes(b, EF::Email);
-            let nl = ev_field(b, EF::Newsletter) != 0;
-            let month = ev_field(b, EF::Month) as u8;
-            let day = ev_field(b, EF::Day) as u8;
-            let year = ev_field(b, EF::Year) as u16;
+            let Some((name, pw, email, nl, month, day, year)) = with_fields(b, |v| {
+                (v.username.clone(), v.password.clone(), v.email.clone(), v.newsletter, v.month, v.day, v.year)
+            }) else {
+                return 0;
+            };
             // SAFETY: slices are valid; `a` is `ServerContext*`
             let op_ptr = unsafe {
                 let req = ee_won_reqmake_create_account(
@@ -521,7 +518,7 @@ pub(crate) fn game_account_host(_obj: *mut c_void, op: EeWonLogicOp, a: isize, b
         O::AuthSetUserNameOf => {
             let core = made_auth_core(a as *const c_void);
             if !core.is_null() {
-                let bytes = utf16le_from_u32(&ev_wide_units(b, EF::UserName));
+                let Some(bytes) = with_fields(b, |v| utf16le_from_u32(&wide_units(&v.username))) else { return 0 };
                 // SAFETY: `core` is a live auth context, `bytes` holds UTF-16 LE bytes
                 unsafe {
                     ee_won_auth_login_set_wide(
@@ -541,7 +538,7 @@ pub(crate) fn game_account_host(_obj: *mut c_void, op: EeWonLogicOp, a: isize, b
         O::AuthSetPasswordOf => {
             let core = made_auth_core(a as *const c_void);
             if !core.is_null() {
-                let bytes = utf16le_from_u32(&ev_wide_units(b, EF::Password));
+                let Some(bytes) = with_fields(b, |v| utf16le_from_u32(&wide_units(&v.password))) else { return 0 };
                 // SAFETY: `core` is a live auth context, `bytes` holds UTF-16 LE bytes
                 unsafe {
                     ee_won_auth_login_set_wide(

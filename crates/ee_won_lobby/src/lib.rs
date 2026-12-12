@@ -5,6 +5,7 @@
 // only those.
 #![cfg_attr(not(windows), allow(clippy::unnecessary_cast, clippy::useless_conversion))]
 
+mod account_data;
 pub(crate) mod account_validation;
 #[cfg(test)]
 mod chat_golden;
@@ -30,6 +31,7 @@ pub mod lanview;
 mod lobby_data;
 mod lobby_options;
 pub(crate) mod lobbyconf;
+#[cfg(test)]
 pub(crate) mod lobbyevt;
 pub(crate) mod lobbyhost;
 pub(crate) mod lobbymap;

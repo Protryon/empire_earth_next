@@ -20,9 +20,8 @@ use std::sync::Arc;
 
 use ee_won_core::handles::{StateCell, SyncCell};
 
+use crate::account_data::{with_fields, Command, HeldRequest};
 use crate::flow;
-use crate::lobbyevt::EeWonLobbyEvtField as EvtField;
-use crate::lobbyevt::HeldEvent;
 use crate::resource::EeWonLobbyRes;
 use ee_won_net::buffer::EeWonReadBuffer;
 use ee_won_net::rc::WonObj;
@@ -489,9 +488,10 @@ pub enum EeWonLogicCall {
     /// Open the selected account panel after checking the lobby version.
     AcctControl = 20,
     /// `HandleComponentEvent(a)` of type `b`.
+    #[cfg(test)]
     AcctEvent,
     /// `ShowCredits()`.
-    AcctCredits,
+    AcctCredits = 22,
     /// `ShowTOU()`: 0 or 1.
     AcctShowTOU,
     /// `CheckLoginStatus()`: 0 or 1.
@@ -552,14 +552,8 @@ type Res = EeWonLobbyRes;
 const WS_SUCCESS: i64 = 0;
 const WS_NONE: i64 = 100004;
 const WS_DB_OUT_OF_DATE: isize = -2814;
-pub(crate) const LOBBY_EVENT_CREATE_ACCOUNT: isize = 100010;
-pub(crate) const LOBBY_EVENT_LOST_PASSWORD: isize = 100018;
-pub(crate) const LOBBY_EVENT_LOST_USER_NAME: isize = 100019;
-pub(crate) const LOBBY_EVENT_LOGIN: isize = 100035;
 #[cfg(test)]
 const LOBBY_EVENT_PING_GAME: isize = 100037;
-const LOBBY_EVENT_QUERY_ACCOUNT: isize = 100040;
-pub(crate) const LOBBY_EVENT_UPDATE_ACCOUNT: isize = 100060;
 const PING_NONE: u16 = 0xffff;
 const PING_NOT_PINGED: u16 = 0xfffe;
 const PING_QUEUED: u16 = 0xfffd;
@@ -1024,22 +1018,31 @@ impl EeWonLogic {
         }
     }
 
-    fn acct_event(&self, event: isize, kind: isize) {
+    pub(crate) fn submit_account(&self, command: Command, values: crate::account_data::Fields) {
+        let held = HeldRequest::new(values);
+        self.account_command(held.raw(), command);
+    }
+
+    pub(crate) fn query_account(&self) {
+        self.account_command(0, Command::Query);
+    }
+
+    fn account_command(&self, event: isize, kind: Command) {
         match kind {
-            LOBBY_EVENT_CREATE_ACCOUNT => self.create_account(event),
-            LOBBY_EVENT_LOST_PASSWORD | LOBBY_EVENT_LOST_USER_NAME => {
+            Command::Create => self.create_account(event),
+            Command::LostPassword | Command::LostUsername => {
                 let account = self.op0(Op::AccountServers);
                 if account == 0 || !self.check_login_status() {
                     return;
                 }
-                let password = kind == LOBBY_EVENT_LOST_PASSWORD;
+                let password = kind == Command::LostPassword;
                 if in_game() {
                     return self.begin_email(password, event, account);
                 }
                 self.op2(if password { Op::RequestPasswordEmail } else { Op::RequestInfoEmail }, event, account);
             }
-            LOBBY_EVENT_LOGIN => self.login(event),
-            LOBBY_EVENT_QUERY_ACCOUNT => {
+            Command::Login => self.login(event),
+            Command::Query => {
                 let account = self.op0(Op::AccountServers);
                 let auth = self.op0(Op::AuthContext);
                 if account == 0 || auth == 0 {
@@ -1062,15 +1065,14 @@ impl EeWonLogic {
                 }
                 self.op1(Op::Release, op);
             }
-            LOBBY_EVENT_UPDATE_ACCOUNT => {
+            Command::Update => {
                 let account = self.op0(Op::AccountServers);
                 let auth = self.op0(Op::AuthContext);
                 if account == 0 || auth == 0 {
                     return;
                 }
                 if in_game() {
-                    let Some(newsletter) = crate::lobbyevt::with_shell(event, |e| e.get(EvtField::Newsletter) != 0)
-                    else {
+                    let Some(newsletter) = with_fields(event, |v| v.newsletter) else {
                         return;
                     };
                     let op = HeldOp::adopt(self.op(Op::UpdateAccountNew, account, auth, event, 0));
@@ -1083,15 +1085,15 @@ impl EeWonLogic {
                 }
                 self.op(Op::UpdateAccount, account, auth, event, 0);
             }
-            _ => {}
         }
     }
 
     /// The lost password's (`password`) or lost user name's e-mail request of the event `event` on the account
     /// servers `account`, its status wait begun (the game's).
     fn begin_email(&self, password: bool, event: isize, account: isize) {
-        let field = if password { EvtField::UserName } else { EvtField::Email };
-        let Some(bytes) = crate::lobbyevt::with_shell(event, |e| e.bytes(field).to_vec()) else { return };
+        let Some(bytes) = with_fields(event, |v| if password { v.username.clone() } else { v.email.clone() }) else {
+            return;
+        };
         let (op, title, details) = if password {
             // the name's UTF-16 bytes, as WideAppendUtf16LE made them
             let name = crate::netlogicops::utf16le_of_wide_bytes(&bytes);
@@ -1113,7 +1115,7 @@ impl EeWonLogic {
         if !self.need_tou.get() {
             return self.create_account_accepted(event);
         }
-        let held = HeldEvent::retain(event);
+        let held = HeldRequest::retain(event);
         self.ask_tou(move |acct, accepted| {
             if accepted {
                 acct.need_tou.set(false);
@@ -1131,7 +1133,7 @@ impl EeWonLogic {
         }
         if in_game() {
             let op = HeldOp::adopt(self.op(Op::CreateAccountNew, servers, event, 0, 0));
-            let Some(held) = HeldEvent::retain(event) else { return };
+            let Some(held) = HeldRequest::retain(event) else { return };
             let (title, details) =
                 (Res::LobbyContainer_CreateAccountTitle_String, Res::LobbyContainer_CreateAccountDetails_String);
             return begin_account_wait(op, title, details, 0, move |acct, op| {
@@ -1187,7 +1189,7 @@ impl EeWonLogic {
         let login = Login { event, admin, key_mod };
         let differs = wide_compare_no_case(&name, &self.last_user_name.borrow()) != 0;
         if differs && self.op1(Op::UserNeedsTOU, event) != 0 {
-            let held = HeldEvent::retain(event);
+            let held = HeldRequest::retain(event);
             return self.ask_tou(move |acct, accepted| {
                 // the game's lobby AuthContext found again after the dialog (a driver's world answers at once)
                 let auth = if in_game() { acct.op0(Op::AuthContext) } else { auth };
@@ -1225,7 +1227,7 @@ impl EeWonLogic {
         };
         if in_game() {
             let op = HeldOp::adopt(self.op(Op::GetCertNew, auth, 0, 0, 0));
-            let Some(held) = HeldEvent::retain(event) else { return };
+            let Some(held) = HeldRequest::retain(event) else { return };
             let (title, details) = (Res::LobbyContainer_LoginTitle_String, Res::LobbyContainer_LoginDetails_String);
             return begin_account_wait(op, title, details, 1, move |acct, op| {
                 let auth = acct.op0(Op::AuthContext);
@@ -1594,7 +1596,12 @@ impl EeWonLogic {
             C::PingNextId => return self.next_id.get() as isize,
             C::PingPending => return self.pending.borrow().len() as isize,
             C::AcctControl => self.acct_control(a),
-            C::AcctEvent => self.acct_event(a, b),
+            #[cfg(test)]
+            C::AcctEvent => {
+                if let Some(command) = Command::recorded(b) {
+                    self.account_command(a, command);
+                }
+            }
             C::AcctCredits => self.show_credits(),
             C::AcctShowTOU => {
                 // in the game asked, its answer going nowhere (the Internet screen's Terms of Use button)

@@ -9,7 +9,7 @@
 //! The objects a moved case held in a `SmartPtr` local are held references here (the new ops answer them with a
 //! reference added; `Release` gives it back where the local died).
 
-use crate::lobbyevt::EeWonLobbyEvtField as F;
+use crate::account_data::with_fields;
 use crate::logics::EeWonLogicOp as Op;
 use crate::resource::EeWonLobbyRes as Res;
 use crate::routelogic::EeWonRouteLogicOp as ROp;
@@ -270,16 +270,14 @@ pub(crate) fn logic_op(op: Op, a: isize, b: isize, c: isize, d: isize, out: Out)
         }
         Op::LoginName => {
             // the event's own copy, live while the event is
-            let (len, ptr) =
-                crate::lobbyevt::with_shell(a, |e| (e.bytes(F::UserName).len() / WCHAR, e.get(F::UserName)))?;
+            let (len, ptr) = with_fields(a, |v| (v.username.len() / WCHAR, v.username.as_ptr() as isize))?;
             // SAFETY: the caller's slot
             unsafe { *(b as *mut usize) = len };
             ptr
         }
         Op::LoginStripAt => {
-            crate::lobbyevt::with_shell_mut(a, |e| {
-                let rest = e.bytes(F::UserName).get(WCHAR..).unwrap_or(&[]).to_vec();
-                e.set_bytes(F::UserName, &rest);
+            with_fields(a, |v| {
+                v.username.drain(..WCHAR.min(v.username.len()));
             })?;
             0
         }
@@ -309,7 +307,7 @@ pub(crate) fn logic_op(op: Op, a: isize, b: isize, c: isize, d: isize, out: Out)
             0
         }
         Op::LoginSaveUser => {
-            let remember = crate::lobbyevt::with_shell(a, |e| e.get(F::Remember) != 0)?;
+            let remember = with_fields(a, |v| v.remember)?;
             let user = on(if remember { Op::AddUserWithPassword } else { Op::AddUserNoPassword }, a);
             if user != 0 {
                 on(Op::UserSetTOUNow, user);

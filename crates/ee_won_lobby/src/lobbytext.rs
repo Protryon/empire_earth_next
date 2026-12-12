@@ -296,11 +296,10 @@ pub(crate) fn logic_op(op: crate::logics::EeWonLogicOp, a: isize, b: isize) -> O
         // AccountLogic's saved users of a lobby event's name (and password): `LobbyAddUser(name, password, false)`,
         // `LobbyFindUser(name)`
         L::AddUserNamed | L::AddUserNoPassword | L::AddUserWithPassword | L::FindUserOfEvent => {
-            use crate::lobbyevt::EeWonLobbyEvtField as F;
             use crate::persistobj::EeWonPersistCall as P;
-            let (name, password) = crate::lobbyevt::with_shell(a, |e| {
-                let pw = if op == L::AddUserWithPassword { e.bytes(F::Password).to_vec() } else { Vec::new() };
-                (e.bytes(F::UserName).to_vec(), pw)
+            let (name, password) = crate::account_data::with_fields(a, |e| {
+                let pw = if op == L::AddUserWithPassword { e.password.clone() } else { Vec::new() };
+                (e.username.clone(), pw)
             })?;
             let call = if op == L::FindUserOfEvent { P::FindUser } else { P::AddUser };
             crate::persistobj::game_text_call(call, &name, &password, 0)?

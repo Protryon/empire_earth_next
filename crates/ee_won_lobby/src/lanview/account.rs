@@ -1,11 +1,9 @@
 //! Forward the form values to AccountLogic. The account flow owns validation of the server
 //! response, terms, status dialogs and the eventual transition to the Internet lobby.
 
-use crate::lobbyevt::{self, EeWonLobbyEvtField as Field, EeWonLobbyEvtKind as Kind, HeldEvent};
+use crate::account_data::{Command, Fields};
 use crate::logics::EeWonLogicCall;
-use crate::logics::{
-    LOBBY_EVENT_CREATE_ACCOUNT, LOBBY_EVENT_LOGIN, LOBBY_EVENT_LOST_PASSWORD, LOBBY_EVENT_LOST_USER_NAME,
-};
+use ee_won_core::text::WonText;
 
 /// The login name selector uses the persisted map order and initially highlights the
 /// most recently used name. Neither passwords nor internal user records leave persistence.
@@ -76,50 +74,37 @@ fn wide(value: &str) -> Vec<u8> {
 }
 
 impl AccountRequest<'_> {
-    fn event_type(&self) -> (isize, Kind) {
-        match self {
-            Self::Help(AccountHelp::Password, _) => (LOBBY_EVENT_LOST_PASSWORD, Kind::GetLostPassword),
-            Self::Help(AccountHelp::Username, _) => (LOBBY_EVENT_LOST_USER_NAME, Kind::GetLostUserName),
-            Self::Login { .. } => (LOBBY_EVENT_LOGIN, Kind::Login),
-            Self::Create { .. } => (LOBBY_EVENT_CREATE_ACCOUNT, Kind::CreateAccount),
-        }
-    }
-
-    fn fill(&self, event: &mut lobbyevt::EeWonLobbyEvt) {
-        let (username, password) = match *self {
+    fn payload(&self) -> (Command, Fields) {
+        let mut values = Fields::default();
+        let kind = match *self {
             Self::Help(AccountHelp::Password, name) => {
-                event.set_bytes(Field::UserName, &wide(name.trim()));
-                return;
+                values.username = wide(name.trim());
+                Command::LostPassword
             }
             Self::Help(AccountHelp::Username, mail) => {
-                event.set_bytes(
-                    Field::Email,
-                    &ee_won_core::text::WonText::from_utf16(&mail.trim().encode_utf16().collect::<Vec<_>>()).narrow(),
-                );
-                return;
+                values.email = WonText::from_utf16(&mail.trim().encode_utf16().collect::<Vec<_>>()).narrow();
+                Command::LostUsername
             }
             Self::Login { username, password, remember } => {
-                event.set(Field::Remember, remember.into());
-                (username, password)
+                values.username = wide(username);
+                values.password = wide(password);
+                values.remember = remember;
+                Command::Login
             }
             Self::Create { username, password, email, month, day, year, newsletter } => {
-                event.set_bytes(
-                    Field::Email,
-                    &ee_won_core::text::WonText::from_utf16(&email.encode_utf16().collect::<Vec<_>>()).narrow(),
-                );
-                event.set(Field::Month, month.into());
-                event.set(Field::Day, day.into());
-                event.set(Field::Year, year as isize);
-                event.set(Field::Newsletter, newsletter.into());
-                (username, password)
+                values.username = wide(username);
+                values.password = wide(password);
+                values.email = WonText::from_utf16(&email.encode_utf16().collect::<Vec<_>>()).narrow();
+                values.month = month;
+                values.day = day;
+                values.year = year;
+                values.newsletter = newsletter;
+                Command::Create
             }
         };
-        event.set_bytes(Field::UserName, &wide(username));
-        event.set_bytes(Field::Password, &wide(password));
+        (kind, values)
     }
-}
 
-impl AccountRequest<'_> {
     fn allowed(&self, page: crate::gameprv::LoginPage) -> bool {
         use crate::gameprv::LoginPage::*;
         match *self {
@@ -144,11 +129,8 @@ pub fn submit_account(request: AccountRequest<'_>) {
         return;
     }
     let Some(account) = crate::lobbyprv::account() else { return };
-    let (ty, kind) = request.event_type();
-    let held = HeldEvent::create(kind, &[]);
-    if lobbyevt::with_shell_mut(held.raw(), |event| request.fill(event)).is_some() {
-        account.call(EeWonLogicCall::AcctEvent, held.raw(), ty, 0);
-    }
+    let (ty, values) = request.payload();
+    account.submit_account(ty, values);
 }
 
 /// Latest reply from the account server. The revision changes even when two
@@ -179,6 +161,16 @@ impl std::fmt::Debug for ProfileUpdate {
 }
 
 impl ProfileUpdate {
+    fn payload(&self) -> Fields {
+        let text = |value: &str| WonText::from_utf16(&value.encode_utf16().collect::<Vec<_>>());
+        Fields {
+            email: text(&self.email).narrow(),
+            new_password: text(&self.password),
+            newsletter: self.newsletter,
+            ..Fields::default()
+        }
+    }
+
     pub fn valid_password(&self) -> bool {
         self.password.is_empty() || (4..=65).contains(&self.password.chars().count())
     }
@@ -195,27 +187,31 @@ pub fn request_profile(current: &str, update: Option<&ProfileUpdate>) {
     }
     let Some(account) = crate::lobbyprv::account() else { return };
     let Some(update) = update else {
-        account.call(EeWonLogicCall::AcctEvent, 0, 100040, 0);
+        account.query_account();
         return;
     };
     if !update.valid_password() || !update.valid_email() {
         return;
     }
-    let text = |value: &str| {
-        crate::lobbytext::GuiText::new(&ee_won_core::text::WonText::from_utf16(
-            &value.encode_utf16().collect::<Vec<_>>(),
-        ))
-    };
-    let email = text(&update.email);
-    let password = text(&update.password);
-    let ty = crate::logics::LOBBY_EVENT_UPDATE_ACCOUNT;
-    let held = HeldEvent::create(Kind::UpdateAccount, &[email.data(), password.data(), update.newsletter.into()]);
-    account.call(EeWonLogicCall::AcctEvent, held.raw(), ty, 0);
+    account.submit_account(Command::Update, update.payload());
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn profile_payload_owns_the_form_values_without_gui_strings() {
+        let input =
+            ProfileUpdate { email: "example@example.org".into(), password: "example-🌐".into(), newsletter: true };
+        let fields = input.payload();
+        drop(input);
+        assert_eq!(fields.email, b"example@example.org");
+        assert_eq!(fields.new_password.to_string(), "example-🌐");
+        assert!(fields.newsletter);
+        assert_eq!(Command::recorded(100040), Some(Command::Query));
+        assert_eq!(Command::recorded(100060), Some(Command::Update));
+    }
 
     #[test]
     fn profile_changes_allow_blank_fields_and_validate_edits() {
@@ -233,37 +229,36 @@ mod tests {
     #[test]
     fn help_uses_the_current_panel_and_its_event_encoding() {
         use crate::gameprv::LoginPage::*;
-        for (kind, input, page, field, bytes) in [
-            (AccountHelp::Password, "Māra", LostPassword, Field::UserName, wide("Māra")),
-            (AccountHelp::Username, "a@example.org", LostUsername, Field::Email, b"a@example.org".to_vec()),
+        for (kind, input, page, bytes) in [
+            (AccountHelp::Password, "Māra", LostPassword, wide("Māra")),
+            (AccountHelp::Username, "a@example.org", LostUsername, b"a@example.org".to_vec()),
         ] {
             let request = AccountRequest::Help(kind, input);
             assert!(request.allowed(page));
             assert!(!request.allowed(Announcements));
             assert!(!AccountRequest::Help(kind, " ").allowed(page));
-            let (event_id, event) = request.event_type();
-            assert_eq!(event_id, if kind == AccountHelp::Password { 100018 } else { 100019 });
-            let h = lobbyevt::ee_won_lobbyevt_new(event, &[], None);
-            lobbyevt::with_handle_mut(h, |e| request.fill(e)).unwrap();
-            assert_eq!(lobbyevt::ee_won_lobbyevt_bytes(h, field), bytes);
-            lobbyevt::ee_won_lobbyevt_free(h);
+            let (event_id, values) = request.payload();
+            assert_eq!(Some(event_id), Command::recorded(if kind == AccountHelp::Password { 100018 } else { 100019 }));
+            assert_eq!(if kind == AccountHelp::Password { values.username } else { values.email }, bytes);
         }
     }
 
     #[test]
     fn a_pending_request_outlives_submission_and_expires_with_its_last_waiter() {
-        let held = HeldEvent::create(Kind::Login, &[]);
-        let id = held.raw();
+        use crate::account_data::{with_fields, HeldRequest};
         let request = AccountRequest::Login { username: "Player", password: "example", remember: true };
-        lobbyevt::with_shell_mut(id, |e| request.fill(e)).unwrap();
-        let terms = HeldEvent::retain(id).expect("terms dialog");
+        let held = HeldRequest::new(request.payload().1);
+        let id = held.raw();
+        let terms = HeldRequest::retain(id).expect("terms dialog");
         drop(held);
-        let status = HeldEvent::retain(id).expect("status dialog");
+        let status = HeldRequest::retain(id).expect("status dialog");
         drop(terms);
-        assert_eq!(lobbyevt::shell_bytes(status.raw(), Field::UserName), wide("Player"));
+        assert_eq!(with_fields(status.raw(), |v| v.username.clone()), Some(wide("Player")));
         drop(status);
-        assert!(HeldEvent::retain(id).is_none());
-        assert!(lobbyevt::of(id).is_none());
+        let next = HeldRequest::new(Fields::default());
+        assert_ne!(next.raw(), id);
+        assert!(HeldRequest::retain(id).is_none());
+        assert!(with_fields(id, |_| ()).is_none());
     }
 
     #[test]
@@ -277,27 +272,19 @@ mod tests {
             year: 1985,
             newsletter: true,
         };
-        let (ty, kind) = request.event_type();
-        let h = lobbyevt::ee_won_lobbyevt_new(kind, &[], None);
-        assert_eq!(ty, 100010);
-        lobbyevt::with_handle_mut(h, |e| request.fill(e)).unwrap();
-        assert_eq!(lobbyevt::ee_won_lobbyevt_bytes(h, Field::UserName), wide("Māra"));
-        assert_eq!(lobbyevt::ee_won_lobbyevt_bytes(h, Field::Email), b"a@example.org");
-        for (field, value) in [(Field::Month, 9), (Field::Day, 23), (Field::Year, 1985), (Field::Newsletter, 1)] {
-            assert_eq!(lobbyevt::ee_won_lobbyevt_get(h, field), value);
-        }
-        lobbyevt::ee_won_lobbyevt_free(h);
+        let (ty, values) = request.payload();
+        assert_eq!(Some(ty), Command::recorded(100010));
+        assert_eq!(values.username, wide("Māra"));
+        assert_eq!(values.email, b"a@example.org");
+        assert_eq!((values.month, values.day, values.year, values.newsletter), (9, 23, 1985, true));
     }
 
     #[test]
     fn login_values_are_wide_and_remember_is_explicit() {
         let request = AccountRequest::Login { username: "Player", password: "example", remember: true };
-        let (ty, kind) = request.event_type();
-        assert_eq!(ty, 100035);
-        let h = lobbyevt::ee_won_lobbyevt_new(kind, &[], None);
-        lobbyevt::with_handle_mut(h, |e| request.fill(e)).unwrap();
-        assert_eq!(lobbyevt::ee_won_lobbyevt_bytes(h, Field::Password), wide("example"));
-        assert_eq!(lobbyevt::ee_won_lobbyevt_get(h, Field::Remember), 1);
-        lobbyevt::ee_won_lobbyevt_free(h);
+        let (ty, values) = request.payload();
+        assert_eq!(Some(ty), Command::recorded(100035));
+        assert_eq!(values.password, wide("example"));
+        assert!(values.remember);
     }
 }
