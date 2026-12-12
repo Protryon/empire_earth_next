@@ -997,9 +997,14 @@ pub(crate) fn nav_drawn(form: u32) -> bool {
 /// game's form comes) is swapped out, popped from the screen stack, and `form` pushed in its place, as the manager
 /// swapped its top form.
 pub(crate) fn swap_toolkit_form(form: ee_ui::direct::Cpp) {
-    use ee_ui::managerobj::EeUiManagerCall as Call;
-    let call = if nav_pop_swapped() { Call::Push } else { Call::SwapForm };
-    ee_ui::direct::manager_call(ee_ui::direct::manager_of(std::ptr::null_mut()), call, form as isize, 0, 0);
+    let push = nav_pop_swapped();
+    if let Some(m) = ee_ui::direct::manager(ee_ui::direct::manager_of(std::ptr::null_mut())) {
+        if push {
+            m.push(form);
+        } else {
+            m.swap(form);
+        }
+    }
 }
 
 /// The toolkit's top form loses the manager's mouse pass (`UIManager::UpdateMouse`) while a model-backed screen

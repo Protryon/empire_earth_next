@@ -54,7 +54,7 @@ fn text(t: EeScreensShimText) -> &'static [u8] {
 
 /// `gUIManager->GetCurrentForm()`.
 pub(crate) fn cbh_current_form() -> usize {
-    direct::manager_call(manager(), EeUiManagerCall::CurrentForm, 0, 0, 0) as usize
+    direct::manager_current_form(manager()) as usize
 }
 
 /// `gUIManager->GetCurrentForm() != NULL && gUIManager->GetCurrentForm()->GetKind() == EeUiFormKind::MainGame` (the

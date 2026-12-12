@@ -177,8 +177,7 @@ pub(crate) fn ui_game(ui: *mut c_void, op: u32, a: i64, b: i64, c: i64) -> Optio
         }
         EE_SCREENS_UG_OP_NOT_MAIN => {
             let m = direct::manager_of(core::ptr::null_mut());
-            (direct::manager_call(m, EeUiManagerCall::CurrentForm, 0, 0, 0) as *mut c_void
-                != ui_objects::main_game_form()) as i64
+            (direct::manager_current_form(m) != ui_objects::main_game_form()) as i64
         }
         EE_SCREENS_UG_OP_SWAP_MAIN | EE_SCREENS_UG_OP_SWAP_EDITOR => {
             let form =

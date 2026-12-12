@@ -99,12 +99,6 @@ fn form_mouse(form: Cpp, f: &mut [f32]) {
         put(f, &[p.x, p.y]);
     }
 }
-/// The form's mouse location's x (`i` 0) or y (1).
-pub(crate) fn form_mouse_at(form: Cpp, i: usize) -> f32 {
-    let mut v = [0.0f32; 4];
-    form_mouse(form, &mut v);
-    v[i]
-}
 /// `UMFloor(GetRectangle().GetWidth() + 1.0f)` of the control `c` (`GetWidth()`).
 fn ctl_width(c: Cpp) -> u32 {
     ctl(c, |r| um_floor(r.mRectangle.width() + 1.0) as u32)
@@ -121,7 +115,7 @@ ops! {
     /// `theForm->GetEntityGroupById(a)->GetIsEnabled()`.
     ctl_group_enabled => |o, a, b, f| bl(direct::group_call(form_call(form_of(o), F::EntityGroupById, ul(a), 0) as Cpp, G::IsEnabled, 0));
     /// `theForm->GetManager()->GetCurrentForm()`.
-    ctl_current_form => |o, a, b, f| mgr_call(mgr(form_of(o)), M::CurrentForm, 0, 0, 0);
+    ctl_current_form => |o, a, b, f| direct::manager_current_form(mgr(form_of(o))) as isize;
     /// `theForm->GetKeyboardCaptured()`.
     ctl_keyboard_captured => |o, a, b, f| form_call(form_of(o), F::KeyboardCaptured, 0, 0);
     /// `theForm->GetMouseCaptured()`.
@@ -231,7 +225,7 @@ ops! {
     /// `ctl->GetDisplayMode() == kDisplayModeShown`.
     group_shown => |o, a, b, f| (ctl(p(a), |r| r.mDisplayMode) == crate::ids::UIDisplayMode::kDisplayModeShown as u32) as isize;
     /// `ctl->GetForm() == ctl->GetForm()->GetManager()->GetCurrentForm()`.
-    group_on_current_form => |o, a, b, f| (mgr_call(mgr(form_of(p(a))), M::CurrentForm, 0, 0, 0) == form_of(p(a)) as isize) as isize;
+    group_on_current_form => |o, a, b, f| (direct::manager_current_form(mgr(form_of(p(a)))) as isize == form_of(p(a)) as isize) as isize;
     /// `ctl->GetForm()->GetManager()->AddDirtyRectangle(ctl->GetRectangle(), ctl->GetForm())`.
     group_add_dirty => |o, a, b, f| {
         let mut v = [0.0f32; 4];
@@ -296,14 +290,6 @@ pub(crate) fn form_keyboard_captured(form: usize) -> usize {
 /// `form->GetEntityGroup(0)->Enable()`.
 pub(crate) fn form_enable_group0(form: usize) {
     direct::group_call(form_call(form as Cpp, F::EntityGroup, 0, 0) as Cpp, G::Enable, 0);
-}
-/// `control->GetMouseLocation().GetX()` (the form's).
-pub(crate) fn control_mouse_x(control: usize) -> f32 {
-    form_mouse_at(form_of(control as Cpp), 0)
-}
-/// `control->GetMouseLocation().GetY()`.
-pub(crate) fn control_mouse_y(control: usize) -> f32 {
-    form_mouse_at(form_of(control as Cpp), 1)
 }
 
 // ---- the hot keys (a `UIHotKey*`: its Arc<EeUiHotKey> found by direct.rs)

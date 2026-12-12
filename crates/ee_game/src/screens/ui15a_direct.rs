@@ -2209,7 +2209,7 @@ pub(crate) fn um_lobby_player_set_name(call: usize, slot: u32, name: u32) {
 /// `gUIManager->GetCurrentForm() != NULL && (GetKind() == MainGame || GetKind() == ScenarioEditor)`.
 pub(crate) fn uh_in_game_form() -> bool {
     let mgr = get!(gUIManager);
-    let form = direct::manager_call(mgr, M::CurrentForm, 0, 0, 0) as Cpp;
+    let form = direct::manager_current_form(mgr);
     if form.is_null() {
         return false;
     }

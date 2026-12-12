@@ -21,7 +21,6 @@ use ee_ui::direct::{self, Cpp as UiCpp};
 use ee_ui::formobj::EeUiFormCall;
 use ee_ui::groupobj::EeUiEntityGroupCall;
 use ee_ui::labelobj::EeUiLabelCall;
-use ee_ui::managerobj::EeUiManagerCall;
 
 use crate::screens::game_cpp::{EeScreensShimOut, EeScreensShimText};
 use crate::screens::hud_direct::{label_set_text, label_text};
@@ -133,7 +132,9 @@ pub(crate) fn sc_ch_mouse_inside(form: usize) -> bool {
 
 /// `gUIManager->Pop()`.
 pub(crate) fn manager_pop() {
-    direct::manager_call(manager(), EeUiManagerCall::Pop, 0, 0, 0);
+    if let Some(m) = direct::manager(manager()) {
+        m.pop();
+    }
 }
 
 /// `gUIManager->SwapForm(gUIManager->GetFormByID(form))`.
