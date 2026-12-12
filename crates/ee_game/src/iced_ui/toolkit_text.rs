@@ -247,7 +247,7 @@ fn line_at(font: &ToolkitFont, text: &str, x: f32, y: f32) -> Vec<PlacedGlyph> {
     glyphs
 }
 
-/// A one-line text label's glyphs (`UITextLabel::CopyData`, `ee_ui::draw::label_one_line_location`), relative to
+/// A one-line text label's glyphs (`UITextLabel::CopyData`), relative to
 /// its control rectangle `rect` (inclusive pixels): the text rectangle is the control's inset by the border and a
 /// pixel (`label_fit::location_rects`); the line is placed by `align` and centred vertically. A label fitted to its
 /// text (`mFitRectToText`) first takes its text's width plus the margin, placed by the alignment and rounded
@@ -399,7 +399,7 @@ pub fn shadow_color(color: Color) -> Color {
     }
 }
 
-/// `CreateClosestFont`'s size for a pixel height (`ee_ui::font::closest_size`: `height * 72 / 96 + 1`).
+/// The original `CreateClosestFont` converts pixel heights at 96 DPI and adds one point.
 pub fn closest_px(pixel_height: i64) -> u32 {
     (pixel_height.max(0) * 72 / 96 + 1) as u32
 }

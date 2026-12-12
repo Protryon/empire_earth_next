@@ -12,7 +12,7 @@ use super::super::theme;
 use super::super::toolkit_text::{Align, ControlFont, FontCache, TextLayout};
 use crate::gamecpp::startup::FONT_U531934;
 
-/// `kToolTipShadowOpacity` and `TOOL_TIP_SHADOW_OFFSET` (`ee_ui::form_state`).
+/// `kToolTipShadowOpacity` and `TOOL_TIP_SHADOW_OFFSET`.
 const SHADOW_OPACITY: f32 = 0.4;
 const SHADOW_OFFSET: f32 = 3.0;
 

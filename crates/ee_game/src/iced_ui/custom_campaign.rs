@@ -288,7 +288,7 @@ impl CustomCampaignDialog {
         // Description box (`choose_custom_camp_descrip_text_box`, control 1: `bgOp=0.4`)
         let dr = theme::scale_frac_rect(RECT_DESC_BOX, size);
         let box_font = self.fonts.control(font(CTL_DESCRIPTION_BOX), dr, BOX_BORDER, size.height, designed_height);
-        // `UITextLabel` with `label_type == 1` (`ee_ui::labelobj::EeUiLabel::new`) always reserves
+        // `UITextLabel` with `label_type == 1` always reserves
         // the 20 px scrollbar strip on the right (`text_rect.right = r.right - SCROLL_BAR_WIDTH - 1`).
         let inner = iced_core::Rectangle { width: dr.width - BOX_BORDER, height: dr.height - 2.0 * BOX_BORDER, ..dr };
         let desc_text: Element<'_, Message, R> = match &box_font {
