@@ -1424,6 +1424,21 @@ def editor_players_edits(g, form, edits, what):
     time.sleep(1.5)
 
 
+def wait_blank_map_drawn(g, timeout=60):
+    """The editor can draw its panels over an empty viewport while rebuilding the terrain."""
+    end = time.monotonic() + timeout
+    while True:
+        wait_iced_synced(g, 'blank map redraw')
+        width, height, at = bmp_pixels(fixture_driver.capture_frame(g, 'editor-map-ready'))
+        # A patch inside the terrain, away from the panels, cursor and minimap.
+        colors = {at(width * x // 32, height * y // 32) for x in range(11, 15) for y in range(10, 14)}
+        if len(colors) > 1:
+            return
+        if time.monotonic() >= end:
+            raise RuntimeError('blank map terrain never appeared in the editor viewport')
+        time.sleep(0.25)
+
+
 def iced_tour(g, a, summary):
     """--exercise iced: settings, the single-player shells (campaign picker, custom campaign, scenario select / civ
     choice, load game, scenario picker, random map), a deterministic random map game's HUD (unselected and with a unit
@@ -1517,7 +1532,7 @@ def iced_tour(g, a, summary):
     ms('editor-units-tab', form, differ='editor-elevation-tab')
     editor_tab(g, cov, form, 0, ('se_tab_map', 'esub_tab_map'), 'editor-map-tab')
     editor_step(g, form, 'blank 40 40 3')
-    time.sleep(1.5)
+    wait_blank_map_drawn(g)
     ms('editor-map-tab', form, differ='editor')
     seq = g.command(f'screenevent {form} {EXIT_WITHOUT_SAVING}')
     st = g.wait(lambda s: s['command'] >= seq and s['form'] in (MAIN, EDITORS), 'a menu after the editor', 300)
