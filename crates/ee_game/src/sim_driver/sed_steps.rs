@@ -798,8 +798,14 @@ pub fn step(w: &[String]) -> Step {
             let i = l(2) as usize;
             let text = spaced(w.get(3));
             match w1 {
-                "edit" | "text" => {
-                    hs(O::EditSetText, if w1 == "edit" { t.edits[i] } else { t.text_edit }, &text);
+                "edit" => {
+                    hs(O::EditSetText, t.edits[i], &text);
+                }
+                "text" => {
+                    #[cfg(not(test))]
+                    crate::screens::editor_form_ffi::update_model(x::editor(), |m| {
+                        m.trigger_draft.set_chat(text.as_bytes())
+                    });
                 }
                 "player" => {
                     x::shell_op(t.players[i], EE_SCREENS_SKOP_SET_SELECTED_PLAYER, l(3) as u32 as i64, 0);
@@ -1227,6 +1233,13 @@ pub fn step(w: &[String]) -> Step {
                 return;
             }
             #[cfg(not(test))]
+            if w1 == "%165" || strtoul_0(w1) == 0x915 {
+                crate::screens::editor_form_ffi::update_model(x::editor(), |m| {
+                    m.trigger_draft.set_chat(text.as_bytes())
+                });
+                return;
+            }
+            #[cfg(not(test))]
             if let Some(field) = object_number(w1) {
                 crate::screens::editor_form_ffi::update_model(x::editor(), |m| field.edit(&mut m.object_fields, text));
                 return;
@@ -1354,7 +1367,7 @@ pub fn step(w: &[String]) -> Step {
                 crate::screens::editor_tabsx::commit_object_counts(x::editor());
                 return;
             }
-            if strtoul_0(w1) == 0x7db {
+            if w1 == "%165" || matches!(strtoul_0(w1), 0x7db | 0x915) {
                 x::trigger_call(SETS_SELECT_NAME, 0);
             } else {
                 h(O::EditEnter, x::editor_control(w1), &[]);

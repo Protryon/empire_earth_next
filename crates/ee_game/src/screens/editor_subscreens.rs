@@ -146,7 +146,6 @@ fn list_op(what: u32, k: i32) -> Option<(i32, i32)> {
 /// The condition screen (`EESETSCondition`): its controls, types and current type.
 #[derive(Debug, Default)]
 pub struct ConditionScreen {
-    model: SharedEditorModel,
     pub controls: usize,
     pub types: ConditionTypes,
     pub ty: Cell<u32>,
@@ -164,8 +163,8 @@ impl ConditionScreen {
         make_controls(s, h, controls, form, index, &condition_controls());
         // Preserve the form slots of the now model-owned title and selector.
         *index += 2;
-        let types = ConditionTypes::new(&mut at(h, controls, None, 0));
-        ConditionScreen { controls, model, types, ty: Cell::new(C_OBJECT) }
+        let types = ConditionTypes::new(&mut at(h, controls, None, 0), model);
+        ConditionScreen { controls, types, ty: Cell::new(C_OBJECT) }
     }
 
     /// The destructor: the controls, then the types.
@@ -225,7 +224,7 @@ impl ConditionScreen {
                 }
                 if self.ty.get() == C_ALWAYS_TRUE || self.ty.get() == C_OBJECT {
                     self.ty.set(C_PLAYER_ATTRIBUTE);
-                    self.model.lock().trigger_types.condition = C_PLAYER_ATTRIBUTE;
+                    self.types.model.lock().trigger_types.condition = C_PLAYER_ATTRIBUTE;
                 }
                 self.type_call(h, EE_SCREENS_SEET_SHOW, None);
                 self.refresh(h, sel);
@@ -245,7 +244,7 @@ impl ConditionScreen {
             EE_SCREENS_SESC_REFRESH => self.refresh(h, sel),
             EE_SCREENS_SESC_CHANGE_TYPE => {
                 let e = self.entry(h, sel);
-                let ty = self.model.lock().trigger_types.condition;
+                let ty = self.types.model.lock().trigger_types.condition;
                 if ty == self.ty.get() {
                     return;
                 }
@@ -273,7 +272,7 @@ impl ConditionScreen {
         if self.ty.get() != entry_ty as u32 {
             self.type_call(h, EE_SCREENS_SEET_HIDE, None);
             self.ty.set(entry_ty as u32);
-            self.model.lock().trigger_types.condition = entry_ty;
+            self.types.model.lock().trigger_types.condition = entry_ty;
             if entry_ty != C_OBJECT as u32 {
                 self.type_call(h, EE_SCREENS_SEET_SHOW, None);
             }
@@ -303,7 +302,7 @@ impl ConditionScreen {
         match ty {
             C_CHAT_MESSAGE => {
                 name.extend_from_slice(b"=\"");
-                let text = c.get_text(TEXT, 0);
+                let text = self.types.model.lock().trigger_draft.chat.clone();
                 name.extend_from_slice(&text);
                 name.push(b'"');
             }
