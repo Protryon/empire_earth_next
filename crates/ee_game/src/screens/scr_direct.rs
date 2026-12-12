@@ -301,21 +301,6 @@ pub(crate) fn button_set_text(form: usize, control: u32, t: EeScreensShimText, f
     unsafe { w.free() };
 }
 
-/// `EEUIShell::Op(form->GetControl(control), EE_SCREENS_SKOP_SG_SET_UNIT, the current player's first selected unit)`.
-pub(crate) fn sc_hk_group_button(form: usize, control: u32) {
-    let player = crate::screens::es_direct::current_player();
-    if player == 0 {
-        return;
-    }
-    // SAFETY: a live player's objects record and its selected group
-    let unit = unsafe {
-        let g = (*ee_sim::units::player_objects::objects_of(player as u64)).mSelectedGroup;
-        ee_sim::units::group_host::ee_units_group_unit(g.cast(), 0)
-    };
-    let op = crate::screens::shells_saved::EE_SCREENS_SKOP_SG_SET_UNIT;
-    crate::screens::shells_ffi::op_of(ctl(ui(form), control), op, unit as i64, 0);
-}
-
 // ---- the events' members (LLE/UI round 11: a UIEvent's class is its record's kind, ee_ui eventobj.rs)
 
 /// `((UIEvent*)event)->ProcessEvent(NULL, entity)`.

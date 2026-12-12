@@ -177,12 +177,12 @@ pub(crate) fn dispatch_hud_action(form: Cpp, action: hud::Action) {
             unit.select(&mut host, shift);
         }
         hud::Action::SavedGroup { group, click } => {
-            let Some(occupied) = mailbox(|m| m.hud.saved_groups.get(group as usize).copied()) else { return };
+            let Some(saved) = mailbox(|m| m.hud.saved_groups.get(group as usize).copied()) else { return };
             crate::screens::shells_saved::hud_saved_group_click(
                 &mut crate::screens::game_cpp::Ffi,
                 group,
                 click,
-                occupied,
+                saved.occupied,
                 super::super::hud_model::record_saved_group,
             );
         }

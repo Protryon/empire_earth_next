@@ -29,6 +29,7 @@ pub const EE_SCREENS_UMC_CHAT_LINE: u32 = 0x3f2;
 #[cfg(test)]
 pub const EE_SCREENS_UMC_WON_STAT_BOX: u32 = 0x3f5;
 pub const EE_SCREENS_UMC_UNIT_ICON_BAR: u32 = 0x3f6;
+#[cfg(test)]
 pub const EE_SCREENS_UMC_SAVED_GROUP: u32 = 0x3f7;
 #[cfg(test)]
 pub const EE_SCREENS_UMC_PGS_LINE_GRAPH: u32 = 0x3f8;
@@ -181,16 +182,6 @@ pub(crate) fn create_control(c: &mut impl Cpp, m: usize, t: usize) -> usize {
         EE_SCREENS_UMC_COMMAND_UNITS => c.ct_new_command_units(m, t, form),
         EE_SCREENS_UMC_PORTRAIT => c.ct_new_portrait(t, form),
         EE_SCREENS_UMC_CHAT_LINE => crate::screens::shell_factories::chat_line(c, t, form),
-        EE_SCREENS_UMC_SAVED_GROUP => {
-            let button = c.ct_new_saved_group(t, form);
-            let bitmap = c.ct_normal_bitmap(t, form);
-            c.um_button_set_normal(button, bitmap);
-            c.um_bitmap_dereference(bitmap);
-            let bitmap = c.ct_pressed_bitmap(t, form);
-            c.um_button_set_pressed(button, bitmap);
-            c.um_bitmap_dereference(bitmap);
-            c.um_button_control(button)
-        }
         EE_SCREENS_UMC_UNIT_ICON_BAR => crate::screens::shell_factories::icon_bar(c, t, form),
         _ => 0,
     };
