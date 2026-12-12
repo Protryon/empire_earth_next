@@ -6,6 +6,7 @@
 
 use core::ffi::c_void;
 
+use ee_base::input::{bindings::EntityHandle, hotkey::HotKeyEvent};
 use ee_render::ge::texobj::EeGeTextureDescription;
 use ee_ui::direct::{self, Cpp};
 
@@ -255,14 +256,12 @@ pub(crate) fn seunx(op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [f32; 4]) 
             EE_SCREENS_SEUNX_L_DOUBLE => {
                 return Some(crate::screens::input_direct::mouse_left_just_double_pressed() as i32)
             }
-            EE_SCREENS_SEUNX_KEY_DELETE => slot(crate::screens::input_direct::key(0xd3) as usize),
-            EE_SCREENS_SEUNX_KEY_SHIFT => slot(crate::screens::input_direct::key(0xe1) as usize),
+            EE_SCREENS_SEUNX_KEY_DELETE => slot(crate::screens::input_direct::key(0xd3).0),
+            EE_SCREENS_SEUNX_KEY_SHIFT => slot(crate::screens::input_direct::key(0xe1).0),
             EE_SCREENS_SEUNX_KEY_PRESSED => {
-                return Some(ee_base::input::ffi::ee_input_entity_just_pressed(p[1] as *const _) as i32);
+                return Some(EntityHandle(p[1]).test(HotKeyEvent::JustPressed) as i32);
             }
-            EE_SCREENS_SEUNX_KEY_DOWN => {
-                return Some((ee_base::input::ffi::ee_input_entity_value(p[1] as *const _) != 0) as i32)
-            }
+            EE_SCREENS_SEUNX_KEY_DOWN => return Some((EntityHandle(p[1]).value() != 0) as i32),
             EE_SCREENS_SEUNX_CURRENT_PLAYER => {
                 let player = world_current_player(g_world());
                 return Some((*crate::gamecpp::records::pl_rts(player as usize)).mPlayerID as u32 as i32);

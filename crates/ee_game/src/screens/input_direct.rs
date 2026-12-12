@@ -7,11 +7,8 @@
 // (`c_ulong` is `u32` on Windows and `u64` on LP64: the casts between it and the calls' numbers stay)
 #![allow(clippy::unnecessary_cast)]
 
-use ee_base::input::bindings::UiKey;
-use ee_base::input::ffi::{
-    ee_input_entity_just_pressed, ee_input_entity_value, ee_input_keyboard_modifiers, ee_input_keyboard_suspend,
-    keyboard_key, EeInputEntity,
-};
+use ee_base::input::bindings::{EntityHandle, UiKey};
+use ee_base::input::ffi::{ee_input_keyboard_modifiers, ee_input_keyboard_suspend};
 use ee_base::input::hotkey::{HotKeyEvent, ScanCode};
 use ee_base::input::system::{
     ee_input_keyboard_refresh_now, ee_input_keyboard_resume_now, ee_input_mouse_resume_window,
@@ -27,9 +24,9 @@ use crate::gamecpp::msg_direct;
 const KEY_CONTROL: u32 = 0xe0;
 const KEY_SHIFT: u32 = 0xe1;
 
-/// The system keyboard entity, or null before initialization and for an unbound scan code.
-pub(crate) fn key(code: u32) -> *const EeInputEntity {
-    keyboard_key(ScanCode(code)).map_or(core::ptr::null(), core::ptr::from_ref)
+/// The system keyboard entry, or an unbound handle before initialization.
+pub(crate) fn key(code: u32) -> EntityHandle {
+    EntityHandle::keyboard(ScanCode(code))
 }
 
 // ---- the mouse buttons and the keys
@@ -57,19 +54,19 @@ pub(crate) fn mouse_right_just_unpressed() -> bool {
     UiKey::RightMouse.test(HotKeyEvent::JustUnpressed)
 }
 pub(crate) fn key_shift_value() -> i32 {
-    ee_input_entity_value(key(KEY_SHIFT)) as i32
+    key(KEY_SHIFT).value()
 }
 pub(crate) fn uh_control_value() -> i32 {
-    ee_input_entity_value(key(KEY_CONTROL)) as i32
+    key(KEY_CONTROL).value()
 }
 pub(crate) fn key_exists(code: u32) -> bool {
-    !key(code as u32).is_null()
+    key(code).0 != 0
 }
 pub(crate) fn key_value(code: u32) -> bool {
-    ee_input_entity_value(key(code as u32)) != 0
+    key(code).value() != 0
 }
 pub(crate) fn key_just_pressed(code: u32) -> bool {
-    ee_input_entity_just_pressed(key(code as u32))
+    key(code).test(HotKeyEvent::JustPressed)
 }
 /// `gISKeyboard->GetModifierState()`.
 pub(crate) fn mm_modifiers() -> u32 {

@@ -376,14 +376,14 @@ fn form_hot_key_temp(o: *mut c_void, a: isize, _b: isize, _c: isize, _d: isize, 
 /// The keyboard's input entity for key `a` (NULL when it has none).
 #[cfg(not(test))]
 fn form_key_entity(_o: *mut c_void, a: isize, _b: isize, _c: isize, _d: isize, _f: &mut [f32]) -> isize {
-    use ee_base::input::{ffi, hotkey::ScanCode};
-    ffi::keyboard_key(ScanCode(a as u32)).map_or(0, |e| core::ptr::from_ref(e).addr() as isize)
+    use ee_base::input::{bindings::EntityHandle, hotkey::ScanCode};
+    EntityHandle::keyboard(ScanCode(a as u32)).0 as isize
 }
 
 /// The mouse's input entity for button `a` (NULL when it has none).
 #[cfg(not(test))]
 fn form_mouse_entity(_o: *mut c_void, a: isize, _b: isize, _c: isize, _d: isize, _f: &mut [f32]) -> isize {
-    ee_base::input::ffi::mouse_binding(a as u32) as isize
+    ee_base::input::bindings::EntityHandle::mouse(a as u32).0 as isize
 }
 
 /// The edit and list boxes' key questions (`EditKey`, edit_keys.rs' numbering): UIControl's key predicates, Control's

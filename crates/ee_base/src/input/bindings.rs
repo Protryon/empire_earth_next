@@ -8,7 +8,7 @@ use std::sync::RwLock;
 
 /// The shared UI keys (`UIControl`'s statics in the constructor's order: Space, Enter, Control, Alt, End, Home, the
 /// arrows, Delete, Backspace, the keypad's End, Home, arrows, Del and Enter, X, C, V, Insert) by their key codes.
-pub const CONTROL_KEYS: [u32; 24] = [
+const CONTROL_KEYS: [u32; UiKey::Tab as usize] = [
     0x39, 0x1c, 0xe0, 0xe2, 0xcf, 0xc7, 0xcb, 0xcd, 0xc8, 0xd0, 0xd3, 0x0e, 0x4f, 0x47, 0x4b, 0x4d, 0x48, 0x50, 0x53,
     0x9c, 0x2d, 0x2e, 0x2f, 0xd2,
 ];
@@ -58,6 +58,15 @@ impl Bindings {
         Self { slots: [0; COUNT], left_handed: false }
     }
 
+    fn fetch_controls(&mut self, mut lookup: impl FnMut(ScanCode) -> usize) {
+        if self.slots[UiKey::Space as usize] != 0 {
+            return;
+        }
+        for (slot, scan) in self.slots.iter_mut().zip(CONTROL_KEYS) {
+            *slot = lookup(ScanCode(scan));
+        }
+    }
+
     fn fetch_mouse(&mut self, mut lookup: impl FnMut(u32) -> usize) {
         use crate::lle_enums::ISMouseEntity as M;
         if self.slots[UiKey::LeftMouse as usize] != 0 {
@@ -86,10 +95,26 @@ fn write() -> std::sync::RwLockWriteGuard<'static, Bindings> {
     KEYS.write().unwrap_or_else(|e| e.into_inner())
 }
 
-pub fn bind_key(slot: u32, scan: ScanCode) {
-    let handle = ffi::binding(scan).0;
-    // The legacy lookup used the first slot for an out-of-range index.
-    write().slots[if (slot as usize) < COUNT { slot as usize } else { 0 }] = handle;
+/// The first control looks up all shared keys in constructor order.
+pub fn fetch_control_keys() {
+    write().fetch_controls(|scan| ffi::binding(scan).0);
+}
+
+pub fn fetch_tab_key() {
+    write().slots[UiKey::Tab as usize] = ffi::binding(ScanCode(0x0f)).0;
+}
+
+const SHIFT: ScanCode = ScanCode(crate::lle_enums::ISKeyCode::kKeyShift as u32);
+
+pub fn fetch_shift_key() {
+    write().slots[UiKey::Shift as usize] = ffi::binding(SHIFT).0;
+}
+
+/// Physics queries the live keyboard independently of any form bindings.
+/// A missing keyboard or failed lookup must not end the player's Shift mode.
+pub fn shift_key_up() -> bool {
+    let (handle, result) = ffi::binding(SHIFT);
+    result == super::devices::ERROR_OK && EntityHandle(handle).value() == 0
 }
 
 /// The manager's initial left, right and wheel lookup. An absent device can be retried.
@@ -111,17 +136,43 @@ pub fn key(slot: UiKey) -> usize {
     KEYS.read().unwrap_or_else(|e| e.into_inner()).slots[slot as usize]
 }
 
-impl UiKey {
+/// Device table entry shared with legacy callers. Invalid or unbound handles read as released.
+#[derive(Clone, Copy, Default, Debug, PartialEq, Eq)]
+pub struct EntityHandle(pub usize);
+
+impl EntityHandle {
+    pub fn keyboard(scan: ScanCode) -> Self {
+        Self(ffi::binding(scan).0)
+    }
+
+    pub fn mouse(index: u32) -> Self {
+        Self(ffi::mouse_binding(index))
+    }
+
     pub fn value(self) -> i32 {
-        ffi::key_value(key(self))
+        ffi::key_value(self.0)
     }
 
     pub fn normalized_value(self) -> i32 {
-        ffi::normalized_value(key(self))
+        ffi::normalized_value(self.0)
     }
 
     pub fn test(self, event: HotKeyEvent) -> bool {
-        ffi::key_test(key(self), event)
+        ffi::key_test(self.0, event)
+    }
+}
+
+impl UiKey {
+    pub fn value(self) -> i32 {
+        EntityHandle(key(self)).value()
+    }
+
+    pub fn normalized_value(self) -> i32 {
+        EntityHandle(key(self)).normalized_value()
+    }
+
+    pub fn test(self, event: HotKeyEvent) -> bool {
+        EntityHandle(key(self)).test(event)
     }
 }
 
@@ -154,15 +205,15 @@ impl CachedBinding {
     }
 
     pub fn value(&self) -> i32 {
-        ffi::key_value(self.0.load(Ordering::Relaxed))
+        EntityHandle(self.0.load(Ordering::Relaxed)).value()
     }
 
     pub fn normalized_value(&self) -> i32 {
-        ffi::normalized_value(self.0.load(Ordering::Relaxed))
+        EntityHandle(self.0.load(Ordering::Relaxed)).normalized_value()
     }
 
     pub fn test(&self, event: HotKeyEvent) -> bool {
-        ffi::key_test(self.0.load(Ordering::Relaxed), event)
+        EntityHandle(self.0.load(Ordering::Relaxed)).test(event)
     }
 }
 
@@ -238,6 +289,25 @@ mod tests {
     use super::*;
     use Query::*;
     use UiKey::*;
+
+    #[test]
+    fn keys_are_fetched_once_in_the_constructors_order() {
+        let mut bindings = Bindings::empty();
+        let mut scans = Vec::new();
+        bindings.fetch_controls(|scan| {
+            scans.push(scan.0);
+            scan.0 as usize
+        });
+        assert_eq!(
+            scans,
+            [57, 28, 224, 226, 207, 199, 203, 205, 200, 208, 211, 14, 79, 71, 75, 77, 72, 80, 83, 156, 45, 46, 47, 210]
+        );
+        assert_eq!(bindings.slots[Space as usize], 57);
+        assert_eq!(bindings.slots[NumEnter as usize], 156);
+        assert_eq!(bindings.slots[Insert as usize], 210);
+        assert_eq!(bindings.slots[Tab as usize], 0);
+        bindings.fetch_controls(|_| panic!("already bound"));
+    }
 
     #[test]
     fn mouse_buttons_are_fetched_once_and_swapped_on_a_change() {
