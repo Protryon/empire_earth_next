@@ -656,13 +656,26 @@ pub struct WonGameRow {
     pub max_players: u8,
     pub skill_level: u8,
     pub status: GameStatus,
-    pub ping_ms: u16,
+    pub ping_ms: Option<u16>,
+    pub join_allowed: bool,
     pub has_password: bool,
 }
 
 impl WonGameRow {
+    fn ping_label(&self) -> String {
+        self.ping_ms.map(|ms| ms.to_string()).unwrap_or_default()
+    }
+
+    fn players_label(&self) -> String {
+        if self.max_players == 0 {
+            self.players.to_string()
+        } else {
+            format!("{}/{}", self.players, self.max_players)
+        }
+    }
+
     pub fn is_joinable(&self) -> bool {
-        self.status == GameStatus::Open && self.players < self.max_players
+        self.join_allowed && self.status == GameStatus::Open && (self.max_players == 0 || self.players < self.max_players)
     }
 }
 
@@ -2812,13 +2825,13 @@ impl<'a> WonInternetLobbyView<'a> {
                 .width(Length::Fill),
                 Space::new().width(Length::Fixed(300.0 * sx)),
                 container(self.screen.label(
-                    &format!("{}/{}", game.players, game.max_players),
+                    &game.players_label(),
                     LobbyFontId::Default,
                     sy,
                     Color::WHITE
                 ))
                 .width(Length::Fixed(lan.col_players_w * sx)),
-                container(self.screen.label(&game.ping_ms.to_string(), LobbyFontId::Default, sy, MUTED_TEXT))
+                container(self.screen.label(&game.ping_label(), LobbyFontId::Default, sy, MUTED_TEXT))
                     .width(Length::Fixed(lan.col_ping_w * sx)),
             ]
             .align_y(alignment::Vertical::Center)
@@ -3250,7 +3263,7 @@ impl<'a> WonInternetLobbyView<'a> {
                 ))
                 .width(Length::FillPortion(4)),
                 container(self.screen.label(
-                    &format!("{}/{}", game.players, game.max_players),
+                    &game.players_label(),
                     LobbyFontId::Default,
                     sy,
                     Color::WHITE
@@ -3260,7 +3273,7 @@ impl<'a> WonInternetLobbyView<'a> {
                     .width(Length::FillPortion(2)),
                 container(self.screen.label(t.game_status(game.status), LobbyFontId::Bold, sy, game.status.color()))
                     .width(Length::FillPortion(3)),
-                container(self.screen.label(&game.ping_ms.to_string(), LobbyFontId::Default, sy, MUTED_TEXT))
+                container(self.screen.label(&game.ping_label(), LobbyFontId::Default, sy, MUTED_TEXT))
                     .width(Length::FillPortion(1)),
             ]
             .align_y(alignment::Vertical::Center)

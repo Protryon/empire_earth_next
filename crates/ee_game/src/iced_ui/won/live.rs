@@ -169,7 +169,28 @@ impl won_internet::WonInternetHost for LiveWonInternetHost {
     }
 
     fn games(&mut self) -> Vec<won_internet::WonGameRow> {
-        Vec::new()
+        use won_internet::GameStatus;
+        ee_won_lobby::lanview::internet_games()
+            .into_iter()
+            .map(|g| won_internet::WonGameRow {
+                id: g.id.into(),
+                name: g.name,
+                host: g.host,
+                players: g.players,
+                max_players: g.capacity,
+                skill_level: g.skill,
+                status: if g.in_progress {
+                    GameStatus::InProgress
+                } else if g.capacity > 0 && g.players >= g.capacity {
+                    GameStatus::Full
+                } else {
+                    GameStatus::Open
+                },
+                ping_ms: g.ping,
+                join_allowed: g.join_allowed,
+                has_password: g.password,
+            })
+            .collect()
     }
 
     fn players(&mut self) -> Vec<won_internet::WonPlayerRow> {
@@ -335,6 +356,9 @@ pub(in super::super) fn dispatch_won_internet_action(action: won_internet::Actio
         won_internet::Action::DeclineTou | won_internet::Action::CloseCredits => {
             ee_won_lobby::lanview::end_dialog(false);
         }
+        won_internet::Action::JoinGame { game_id, game_name } => {
+            ee_won_lobby::lanview::internet_join_game(game_id, &game_name)
+        }
         won_internet::Action::JoinRoom { room_id, room_name } => {
             ee_won_lobby::lanview::internet_join_room(room_id, &room_name)
         }
@@ -359,7 +383,6 @@ pub(in super::super) fn dispatch_won_internet_action(action: won_internet::Actio
         | won_internet::Action::Login { .. }
         | won_internet::Action::CreateAccount { .. }
         | won_internet::Action::CreateRoom { .. }
-        | won_internet::Action::JoinGame { .. }
         | won_internet::Action::AdminAction { .. }
         | won_internet::Action::RemoveBadUser(_) => {}
     }

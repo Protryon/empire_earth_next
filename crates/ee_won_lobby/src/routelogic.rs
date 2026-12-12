@@ -1237,6 +1237,12 @@ impl EeWonRouteLogic {
         }
         routing::default_server(&picks).map_or(0, |i| list[i])
     }
+    /// The current server and its game list are valid together only after the list refresh.
+    pub(crate) fn current_games(&self) -> Option<(isize, isize)> {
+        let server = self.current.get();
+        (server != 0 && self.have_game_list.get() && self.lists.1 != 0).then_some((server, self.lists.1))
+    }
+
     fn my_client(&self) -> isize {
         let s = self.current.get();
         if s == 0 {
