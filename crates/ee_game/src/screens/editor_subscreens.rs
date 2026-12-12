@@ -162,6 +162,7 @@ impl ConditionScreen {
         model: SharedEditorModel,
     ) -> ConditionScreen {
         let controls = at::<H, ()>(h, 0, None, 0).controls_new(form, index);
+        *index += 5; // Condition captions (151..155).
         make_controls(s, h, controls, form, index, &condition_controls());
         // Preserve the form slots of the now model-owned title and selector.
         *index += 2;

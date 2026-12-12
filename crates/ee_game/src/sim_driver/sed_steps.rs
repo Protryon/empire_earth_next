@@ -853,10 +853,20 @@ pub fn step(w: &[String]) -> Step {
         "areastate" => Box::new(|out: &mut Vec<String>| d::area_digest(out)),
         "align" => Box::new(|out: &mut Vec<String>| {
             // align c|e: the condition's or effect's labels' text alignments
-            let labels =
-                if w1 == "c" { x::condition_controls().labels.to_vec() } else { x::effect_controls().labels.to_vec() };
             let mut s = "  align".to_string();
-            for label in labels {
+            if w1 == "c" {
+                for caption in x::editor_snapshot().trigger_draft.condition_captions.items {
+                    if let Some(value) = caption.alignment {
+                        s += &format!(" {value}");
+                    } else {
+                        s += " -";
+                    }
+                }
+                s += " -"; // The fifth slot was never assigned a label.
+                out.push(s);
+                return;
+            }
+            for label in x::effect_controls().labels {
                 s += &if h(O::AlignmentHas, label, &[]) != 0 {
                     format!(" {}", h(O::AlignmentGet, label, &[]) as u32)
                 } else {

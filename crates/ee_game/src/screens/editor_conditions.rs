@@ -2,7 +2,7 @@
 //! `EESETSConditionType.cpp`): what each condition type shows on the condition screen's shared controls
 //! (`EESETSConditionControls`), stores into the condition and loads from it.
 //!
-//! The remaining labels and dropdowns use an array and index (`EE_SCREENS_SEET_A_*`) through the
+//! The remaining dropdowns use an array and index (`EE_SCREENS_SEET_A_*`) through the
 //! generic host's condition twin, `ee_screenscpp_sect` (`Scenario Editor/EESETSEffect.cpp`, the same control ops);
 //! The shared draft owns chat, numbers, checks, comparison mode and the hour slider.
 //!
@@ -33,6 +33,93 @@ const PLAYER_DIPLOMACY: u32 = 5;
 pub(crate) const GAME_ATTRIBUTE: u32 = 6;
 const CHAT_MESSAGE: u32 = 7;
 
+/// The condition pages reuse caption positions. Hidden captions keep their last text and
+/// alignment for the editor replay, but do not participate in layout.
+#[derive(Default, Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ConditionCaptions {
+    pub items: [ConditionCaption; 4],
+}
+
+#[derive(Default, Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ConditionCaption {
+    pub rect: [i32; 4],
+    pub visible: bool,
+    pub alignment: Option<i32>,
+    text: CaptionText,
+}
+
+#[derive(Default, Clone, Copy, Debug, PartialEq, Eq)]
+enum CaptionText {
+    #[default]
+    Empty,
+    Localized(u32),
+    Hour,
+}
+
+impl ConditionCaption {
+    pub fn text(&self, hour: i32, translate: impl FnOnce(u32) -> String) -> String {
+        match self.text {
+            CaptionText::Empty => String::new(),
+            CaptionText::Localized(id) => translate(id),
+            CaptionText::Hour => hour.to_string(),
+        }
+    }
+}
+
+impl ConditionCaptions {
+    fn hide(&mut self, ty: u32) {
+        for caption in &mut self.items {
+            caption.visible = false;
+        }
+        if matches!(ty, PLAYER_DIPLOMACY | GAME_ATTRIBUTE) {
+            self.items[1].alignment = Some(AL_LEFT);
+            self.items[2].alignment = Some(AL_LEFT);
+        }
+    }
+
+    fn show(&mut self, ty: u32) {
+        use CaptionText::{Hour, Localized};
+        let mut put = |index: usize, text, x: i32, y: i32, width: i32, center: bool| {
+            let caption = &mut self.items[index];
+            caption.rect = [x, y, x + width, y + 20];
+            caption.visible = true;
+            caption.text = text;
+            if center {
+                caption.alignment = Some(AL_CENTER);
+            }
+        };
+        let title = match ty {
+            PLAYER_ATTRIBUTE => {
+                put(2, Localized(IDS_S), 155, 646, 10, true);
+                IDS_PLAYER_ATTRIBUTE_CONDITION_DETAILS
+            }
+            PLAYER_TECHNOLOGY => {
+                put(1, Localized(IDS_HAS_RESEARCHED), 163, 646, 200, false);
+                IDS_PLAYER_CONDITION_DETAILS
+            }
+            TRIGGER_ATTRIBUTE => {
+                put(1, Localized(IDS_TRIGGER_EDITOR_TRIGGER), 14, 641, 290, false);
+                IDS_TRIGGER_CONDITION_ATTRIBUTES
+            }
+            PLAYER_DIPLOMACY => {
+                put(1, Localized(IDS_DIPLOMACY_TOWARDS), 163, 644, 323, true);
+                put(2, Localized(IDS_IS), 314, 666, 20, true);
+                put(3, Localized(IDS_SE_PLAYER), 4, 644, 150, false);
+                IDS_DIPLOMACY_CONDITION_DETAILS
+            }
+            GAME_ATTRIBUTE => {
+                put(1, Localized(IDS_TRIGGER_EDITOR_MIN), 264, 668, 60, true);
+                put(2, Localized(IDS_TRIGGER_EDITOR_MAX), 334, 668, 60, true);
+                put(3, Hour, 594, 668, 20, true);
+                IDS_GAME_CONDITION_DETAILS
+            }
+            CHAT_MESSAGE => IDS_GAME_CHAT,
+            _ => return,
+        };
+        put(0, Localized(title), 4, 616, 300, false);
+    }
+}
+
 /// The shared condition draft and the technologies listed on first display.
 #[derive(Debug, Default)]
 pub struct ConditionTypes {
@@ -54,6 +141,11 @@ impl ConditionTypes {
 
     /// The type `ty`'s slot (`EE_SCREENS_SEET_STORE`, `_HIDE`, `_LOAD`, `_SHOW`).
     pub fn call<H: SeplHost + ?Sized>(&self, c: &mut Cx<H>, ty: u32, slot: u32) {
+        match slot {
+            EE_SCREENS_SEET_SHOW => self.model.lock().trigger_draft.condition_captions.show(ty),
+            EE_SCREENS_SEET_HIDE => self.model.lock().trigger_draft.condition_captions.hide(ty),
+            _ => {}
+        }
         match ty {
             ALWAYS_TRUE => {} // The editor model hides the built-in entry controls.
             PLAYER_ATTRIBUTE => self.player_attribute(c, slot),
@@ -79,9 +171,7 @@ impl ConditionTypes {
                 }
             }
             EE_SCREENS_SEET_HIDE => {
-                c.hide(LABEL, 0);
                 c.hide(PLAYER, 0);
-                c.hide(LABEL, 1);
                 c.hide(COMBO, 0);
             }
             EE_SCREENS_SEET_LOAD => {
@@ -96,14 +186,12 @@ impl ConditionTypes {
                     let techs = c.techs_of(true);
                     *self.techs.borrow_mut() = techs;
                 }
-                label(c, 0, IDS_PLAYER_CONDITION_DETAILS, 4.0, 616.0, 300.0, 20.0);
-                let y = c.bottom(LABEL, 0) + 10.0;
+                let y = 646.0;
                 c.locate(PLAYER, 0, 4.0, y);
                 c.player_flags(0, 0xde);
                 c.show(PLAYER, 0);
                 let x = c.right(PLAYER, 0) + 10.0;
-                label(c, 1, IDS_HAS_RESEARCHED, x, y, 200.0, 20.0);
-                let y = c.bottom(LABEL, 1) + 10.0;
+                let y = y + 30.0;
                 c.clear(COMBO, 0);
                 let techs = snapshot(&self.techs);
                 for t in techs {
@@ -137,7 +225,7 @@ impl ConditionTypes {
                 c.e().mUsesPlayerAttribute = self.model.lock().trigger_draft.compare_player_attribute;
             }
             EE_SCREENS_SEET_HIDE => {
-                for (a, k) in [(LABEL, 0), (PLAYER, 0), (LABEL, 2), (COMBO, 0), (COMBO, 1), (PLAYER, 1), (COMBO, 2)] {
+                for (a, k) in [(PLAYER, 0), (COMBO, 0), (COMBO, 1), (PLAYER, 1), (COMBO, 2)] {
                     c.hide(a, k);
                 }
             }
@@ -153,21 +241,13 @@ impl ConditionTypes {
                 self.show_comparison(c);
             }
             EE_SCREENS_SEET_SHOW => {
-                c.set_rect(LABEL, 0, 4.0, 616.0, 300.0, 20.0);
-                c.text_id(LABEL, 0, IDS_PLAYER_ATTRIBUTE_CONDITION_DETAILS);
-                c.show(LABEL, 0);
-                let y = c.bottom(LABEL, 0) + 10.0;
+                let y = 646.0;
                 c.locate(PLAYER, 0, 4.0, y);
                 c.player_flags(0, 0xde);
                 c.show(PLAYER, 0);
                 let x = c.right(PLAYER, 0) + 2.0;
-                c.set_rect(LABEL, 2, x, y, 10.0, 20.0);
-                c.align(LABEL, 2, AL_CENTER);
-                c.text_id(LABEL, 2, IDS_S);
-                c.show(LABEL, 2);
-
                 let attributes = attribute_names(c);
-                let x = c.right(LABEL, 2) + 2.0;
+                let x = x + 10.0 + 2.0;
                 c.clear(COMBO, 0);
                 c.clear(COMBO, 2);
                 for a in &attributes {
@@ -245,13 +325,11 @@ fn chat<H: SeplHost + ?Sized>(c: &mut Cx<H>, model: &SharedEditorModel, slot: u3
             let text = model.lock().trigger_draft.chat.clone();
             c.set_effect_text(EE_SCREENS_SEET_S_CHAT, &text);
         }
-        EE_SCREENS_SEET_HIDE => c.hide(LABEL, 0),
         EE_SCREENS_SEET_LOAD => {
             let text = c.effect_text(EE_SCREENS_SEET_S_CHAT);
             model.lock().trigger_draft.set_chat(&text);
         }
         EE_SCREENS_SEET_SHOW => {
-            label(c, 0, IDS_GAME_CHAT, 4.0, 616.0, 300.0, 20.0);
             model.lock().trigger_draft.set_chat(b"");
         }
         _ => {}
@@ -269,15 +347,9 @@ fn diplomacy<H: SeplHost + ?Sized>(c: &mut Cx<H>, slot: u32) {
             }
         }
         EE_SCREENS_SEET_HIDE => {
-            c.hide(LABEL, 0);
             c.hide(PLAYER, 0);
-            c.hide(LABEL, 1);
-            c.align(LABEL, 1, AL_LEFT);
             c.hide(PLAYER, 1);
-            c.hide(LABEL, 2);
-            c.align(LABEL, 2, AL_LEFT);
             c.hide(COMBO, 0);
-            c.hide(LABEL, 3);
         }
         EE_SCREENS_SEET_LOAD => {
             let e = *c.e();
@@ -286,30 +358,16 @@ fn diplomacy<H: SeplHost + ?Sized>(c: &mut Cx<H>, slot: u32) {
             c.select(COMBO, 0, e.mDiplomacy as u32);
         }
         EE_SCREENS_SEET_SHOW => {
-            label(c, 0, IDS_DIPLOMACY_CONDITION_DETAILS, 4.0, 616.0, 300.0, 20.0);
-            let y = c.bottom(LABEL, 0) + 8.0;
-            label(c, 3, IDS_SE_PLAYER, 4.0, y, 150.0, 20.0);
-            let y = c.bottom(LABEL, 0) + 30.0;
+            let y = 666.0;
             c.locate(PLAYER, 0, 4.0, y);
             c.player_flags(0, 0xde);
             c.show(PLAYER, 0);
             let x = c.right(PLAYER, 0) + 10.0;
-            let y = c.bottom(LABEL, 0) + 8.0;
-            c.set_rect(LABEL, 1, x, y, 323.0, 20.0);
-            c.text_id(LABEL, 1, IDS_DIPLOMACY_TOWARDS);
-            c.align(LABEL, 1, AL_CENTER);
-            c.show(LABEL, 1);
-            let x = c.right(PLAYER, 0) + 10.0;
-            let y = c.bottom(LABEL, 0) + 30.0;
             c.locate(PLAYER, 1, x, y);
             c.player_flags(1, 0xde);
             c.show(PLAYER, 1);
             let x = c.right(PLAYER, 1) + 2.0;
-            c.set_rect(LABEL, 2, x, y, 20.0, 20.0);
-            c.text_id(LABEL, 2, IDS_IS);
-            c.align(LABEL, 2, AL_CENTER);
-            c.show(LABEL, 2);
-            let x = c.right(LABEL, 2) + 2.0;
+            let x = x + 20.0 + 2.0;
             c.clear(COMBO, 0);
             c.append_ids(COMBO, 0, IDS_ALLIED, IDS_TRIGGER_ENEMY);
             c.width(COMBO, 0, 0x96);
@@ -322,16 +380,16 @@ fn diplomacy<H: SeplHost + ?Sized>(c: &mut Cx<H>, slot: u32) {
 
 /// The remaining native fields follow the same check states as the elapsed time inputs.
 pub(crate) fn show_game_fields<H: SeplHost + ?Sized>(c: &mut Cx<H>, model: &SharedEditorModel) {
-    let ([difficulty, elapsed, hour], value) = {
-        let model = model.lock();
-        let draft = &model.trigger_draft;
-        (draft.condition_checks, draft.hour.value())
+    let difficulty = {
+        let mut model = model.lock();
+        let draft = &mut model.trigger_draft;
+        let [difficulty, elapsed, hour] = draft.condition_checks;
+        draft.condition_captions.items[1].visible = elapsed;
+        draft.condition_captions.items[2].visible = elapsed;
+        draft.condition_captions.items[3].visible = hour;
+        difficulty
     };
     c.display(COMBO, 0, difficulty);
-    c.display(LABEL, 1, elapsed);
-    c.display(LABEL, 2, elapsed);
-    c.number(LABEL, 3, value);
-    c.display(LABEL, 3, hour);
 }
 
 /// `EESETSCTGame`: the difficulty, an elapsed time window and the hour.
@@ -357,12 +415,7 @@ fn game<H: SeplHost + ?Sized>(c: &mut Cx<H>, model: &SharedEditorModel, slot: u3
             c.e().mHour = model.lock().trigger_draft.hour.value() as u32;
         }
         EE_SCREENS_SEET_HIDE => {
-            for (a, k) in [(LABEL, 0), (COMBO, 0), (LABEL, 1), (LABEL, 2)] {
-                c.hide(a, k);
-            }
-            c.align(LABEL, 2, AL_LEFT);
-            c.align(LABEL, 1, AL_LEFT);
-            c.hide(LABEL, 3);
+            c.hide(COMBO, 0);
         }
         EE_SCREENS_SEET_LOAD => {
             let e = *c.e();
@@ -377,32 +430,14 @@ fn game<H: SeplHost + ?Sized>(c: &mut Cx<H>, model: &SharedEditorModel, slot: u3
             show_game_fields(c, model);
         }
         EE_SCREENS_SEET_SHOW => {
-            label(c, 0, IDS_GAME_CONDITION_DETAILS, 4.0, 616.0, 300.0, 20.0);
-            let x = c.left(LABEL, 0) + 10.0;
-            let y = c.bottom(LABEL, 0) + 10.0;
-            // The check boxes occupy 200 by 20 pixels, with inclusive bounds.
-            let y = y + 19.0 + 3.0;
+            let (x, y) = (14.0, 668.0);
             c.clear(COMBO, 0);
             c.append_ids(COMBO, 0, IDS_TRIGGER_EASY, IDS_TRIGGER_HARD);
             c.width(COMBO, 0, 200);
             c.locate(COMBO, 0, x, y);
             c.show(COMBO, 0);
 
-            let elapsed_x = c.right(COMBO, 0) + 10.0;
-            let x = elapsed_x + 40.0;
-            c.set_rect(LABEL, 1, x, y, 60.0, 20.0);
-            c.text_id(LABEL, 1, IDS_TRIGGER_EDITOR_MIN);
-            c.align(LABEL, 1, AL_CENTER);
-            c.show(LABEL, 1);
-            let x = c.right(LABEL, 1) + 10.0;
-            let y = c.top(LABEL, 1);
-            c.set_rect(LABEL, 2, x, y, 60.0, 20.0);
-            c.text_id(LABEL, 2, IDS_TRIGGER_EDITOR_MAX);
-            c.align(LABEL, 2, AL_CENTER);
-            c.show(LABEL, 2);
             model.lock().trigger_draft.condition_numbers = ["0".into(), "0".into()];
-            c.set_rect(LABEL, 3, 594.0, y, 20.0, 20.0);
-            c.align(LABEL, 3, AL_CENTER);
             show_game_fields(c, model);
         }
         _ => {}
@@ -422,8 +457,6 @@ fn trigger_attribute<H: SeplHost + ?Sized>(c: &mut Cx<H>, model: &SharedEditorMo
         }
         EE_SCREENS_SEET_HIDE => {
             c.hide(SCEN, 0);
-            c.hide(LABEL, 0);
-            c.hide(LABEL, 1);
         }
         EE_SCREENS_SEET_LOAD => {
             let e = *c.e();
@@ -431,8 +464,6 @@ fn trigger_attribute<H: SeplHost + ?Sized>(c: &mut Cx<H>, model: &SharedEditorMo
             model.lock().trigger_draft.condition_checks[..2].copy_from_slice(&[e.mIsTriggerOn, e.mHasTriggerFired]);
         }
         EE_SCREENS_SEET_SHOW => {
-            label(c, 0, IDS_TRIGGER_CONDITION_ATTRIBUTES, 4.0, 616.0, 300.0, 20.0);
-            label(c, 1, IDS_TRIGGER_EDITOR_TRIGGER, 14.0, 641.0, 290.0, 20.0);
             c.clear(SCEN, 0);
             c.fill_names(SCEN, 0, NAMES_TRIGGERS, false);
             c.locate(SCEN, 0, 14.0, 666.0);
@@ -495,6 +526,19 @@ mod tests {
     }
 
     #[test]
+    fn changing_page_hides_previous_text_and_resets_alignments() {
+        let mut captions = ConditionCaptions::default();
+        captions.show(GAME_ATTRIBUTE);
+        assert_eq!(captions.items[3].text(12, |_| unreachable!()), "12");
+        captions.hide(GAME_ATTRIBUTE);
+        captions.show(CHAT_MESSAGE);
+        assert_eq!(captions.items.map(|c| c.visible), [true, false, false, false]);
+        assert_eq!(captions.items[1].alignment, Some(AL_LEFT));
+        assert_eq!(captions.items[3].alignment, Some(AL_CENTER));
+        assert_eq!(captions.items[0].text(0, |id| id.to_string()), IDS_GAME_CHAT.to_string());
+    }
+
+    #[test]
     fn game_and_trigger_checks_reload_independently() {
         let types = ConditionTypes::default();
         let mut f = EeScenarioConditionFields {
@@ -510,7 +554,9 @@ mod tests {
             .filter(|(op, _)| *op == EE_SCREENS_SEET_OP_DISPLAY)
             .map(|(_, i)| (i[0], i[1], i[2]))
             .collect::<Vec<_>>();
-        assert_eq!(shown, [(COMBO as i32, 0, 1), (LABEL as i32, 1, 0), (LABEL as i32, 2, 0), (LABEL as i32, 3, 1)]);
+        assert_eq!(shown, [(COMBO as i32, 0, 1)]);
+        let captions = types.model.lock().trigger_draft.condition_captions;
+        assert!(!captions.items[1].visible && !captions.items[2].visible && captions.items[3].visible);
         run(TRIGGER_ATTRIBUTE, EE_SCREENS_SEET_LOAD, &mut f, &types);
         assert_eq!(types.model.lock().trigger_draft.condition_checks, [false, true, true]);
         f.mHasTriggerFired = false;

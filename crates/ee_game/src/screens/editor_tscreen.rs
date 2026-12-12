@@ -113,6 +113,7 @@ impl ConditionHour {
 #[derive(Default, Clone, Debug, PartialEq, Eq)]
 pub struct TriggerDraft {
     pub chat: std::sync::Arc<[u8]>,
+    pub condition_captions: crate::screens::editor_conditions::ConditionCaptions,
     pub hour: ConditionHour,
     pub condition_checks: [bool; 3],
     pub compare_player_attribute: bool,
