@@ -2167,3 +2167,31 @@ Decided by the owner on 2026-12-10 (recorded by `p3-0`). They override the secti
   simulation cases lack references. The frozen tour passed. The remaining
   frozen comparisons are pending. The unsafe ratchet passed at 4,649 total
   occurrences, with 98 C ABI definitions classified (5 foreign, 93 Rust-only).
+
+### Post-deletion checkpoint and E1 handoff
+
+The frozen Linux run on 93c0bf942 finished with tour 8/8, iced 59/70 and
+WON 32/33. Game Tools and all four Scenario Intro views passed. The 11
+remaining iced differences were the editor, Elevation, Hidden UI, Map,
+Terrain, Units and five trigger views. Linux terrain rendering differences
+also occurred before migration. The WON host adapter list reflects the
+machine's interfaces. The frozen comparison still reports failure. None of
+these differences was waived or used to change the reference images or
+thresholds.
+
+The view inventory passed with 112 views (99 milestones, 13 exclusions
+and 111 golden checks). The WON host inventory and its four tests passed.
+The repository census fell from 7,795 to 4,649 non-test unsafe occurrences.
+See the [ee_game inventory](ee-game-unsafe.md) for compiler measurements.
+
+`python3 -I tools/port_metrics.py 371d5a075 2e40b6b4c` reported the
+following totals, including Rust tests.
+
+| Metric | Start of Phase 3 | After toolkit deletion |
+|---|---:|---:|
+| Rust lines | 1,150,019 | 990,953 |
+| Unsafe occurrences | 9,203 | 5,559 |
+| C ABI functions | 371 | 243 |
+| Layout checks | 2,319 | 2,200 |
+
+The [winit loop audit](winit-loop-audit.md) covers the subsequent E1/E2 work.

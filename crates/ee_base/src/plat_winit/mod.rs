@@ -245,3 +245,33 @@ pub mod exports {
         });
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn input_order_survives_ime_fragments_focus_and_close() {
+        let mut queue = InputQueue::default();
+        let mut keyboard = keyboard::Keyboard::default();
+        let commit = WindowEvent::Ime(winit::event::Ime::Commit("界".repeat(22)));
+        for event in keyboard.event(&commit) {
+            queue.push(event);
+        }
+        for tag in [PLAT_EVENT_FOCUS_LOST, PLAT_EVENT_CLOSE] {
+            let mut event = PlatInputEvent::zeroed();
+            event.event_type = tag;
+            queue.push(event);
+        }
+        for expected in [PLAT_EVENT_TEXT, PLAT_EVENT_TEXT, PLAT_EVENT_FOCUS_LOST, PLAT_EVENT_CLOSE] {
+            assert_eq!(queue.poll().unwrap().event_type, expected);
+        }
+        assert!(queue.poll().is_none());
+    }
+
+    #[test]
+    fn headless_dispatch_has_no_window_owner() {
+        assert_eq!(dispatch_main(|| 42), None);
+        assert_eq!(exports::PlatKeyIsToggled(0), 0);
+    }
+}
