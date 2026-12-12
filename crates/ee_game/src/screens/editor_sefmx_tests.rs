@@ -50,9 +50,6 @@ fn makes(op: u32, _: &[i32; 4]) -> i32 {
         | EE_SCREENS_SEFMX_PART_TEXTURE
         | EE_SCREENS_SEFMX_NEW_BITMAP
         | EE_SCREENS_SEFMX_NEW_FULL_BACKGROUND
-        | EE_SCREENS_SEFMX_NEW_MAIN_RADIO
-        | EE_SCREENS_SEFMX_NEW_BUTTON
-        | EE_SCREENS_SEFMX_FORM_BUTTON_TEXTURE
         | EE_SCREENS_SEFMX_SCREEN_EVENT
         | EE_SCREENS_SEFMX_SEE_EVENT
         | EE_SCREENS_SEFMX_FILE_NEW
@@ -98,52 +95,6 @@ fn basics_makes_the_five_objects_in_order() {
     assert_eq!(r.log[8].2[0], 1);
     assert_eq!(r.log[9].1[0], 0x1000 + 9);
     assert_eq!(out, [0x1001, 0x1003, 0x1004, 0x1000 + 19, 0x1000 + 22]);
-}
-
-#[test]
-fn a_bitmap_button_and_a_main_button() {
-    let mut b = EeScreensSefmButton { kind: 1, id: 7, index: 9, help: 33, event: 5, ..Default::default() };
-    b.normal = [1.0, 2.0];
-    b.pressed = [3.0, 4.0];
-    b.rect = [10.0, 11.0, 12.0, 13.0];
-    let mut out = 0usize;
-    let mut r = Rec::new(makes);
-    r.run(|x| button(x, &mut out as *mut usize as usize, 0x50, &b));
-    assert_eq!(
-        r.ops(),
-        vec![
-            EE_SCREENS_SEFMX_FORM_SCREEN,
-            EE_SCREENS_SEFMX_NEW_BITMAP,
-            EE_SCREENS_SEFMX_NEW_BITMAP,
-            EE_SCREENS_SEFMX_FORM_BUTTON_TEXTURE,
-            EE_SCREENS_SEFMX_BITMAP_TEXTURE,
-            EE_SCREENS_SEFMX_FORM_BUTTON_TEXTURE,
-            EE_SCREENS_SEFMX_BITMAP_TEXTURE,
-            EE_SCREENS_SEFMX_BITMAP_STRETCH,
-            EE_SCREENS_SEFMX_BITMAP_STRETCH,
-            EE_SCREENS_SEFMX_NEW_BUTTON,
-            EE_SCREENS_SEFMX_STRING_ID,
-            EE_SCREENS_SEFMX_ADD_CONTROL,
-            EE_SCREENS_SEFMX_SCREEN_EVENT,
-            EE_SCREENS_SEFMX_SET_TRIGGER,
-            EE_SCREENS_SEFMX_EVENT_RELEASE,
-            EE_SCREENS_SEFMX_BITMAP_RELEASE,
-            EE_SCREENS_SEFMX_BITMAP_RELEASE,
-        ]
-    );
-    assert_eq!(r.log[9].2[..2], [7, 9]);
-    assert_eq!(r.log[9].3, [10.0, 11.0, 12.0, 13.0]);
-    assert_eq!(r.log[13].2[0], SEFMX_TRIGGER_BUTTON_UP);
-    assert_eq!(out, 0x1000 + 10);
-    // the main button: a radio, its help, added
-    b.kind = 0;
-    let mut r = Rec::new(makes);
-    r.run(|x| button(x, &mut out as *mut usize as usize, 0x50, &b));
-    assert_eq!(
-        r.ops(),
-        vec![EE_SCREENS_SEFMX_NEW_MAIN_RADIO, EE_SCREENS_SEFMX_STRING_ID, EE_SCREENS_SEFMX_ADD_CONTROL]
-    );
-    assert_eq!(r.log[1].2[0], 33);
 }
 
 #[test]

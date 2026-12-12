@@ -9,21 +9,37 @@ use super::super::{editor_triggers, scenario_editor};
 #[cfg(not(test))]
 use super::hud::live_minimap;
 
-/// How `Action::TriggerControl(control)` is dispatched to the live scenario editor toolkit.
+/// Commands shared by the normal, full-view and trigger panels.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum TriggerControlTarget {
-    /// Tab radio button (0..7) dispatched via `EE_SCREENS_SKOP_CHECK_DIRECT`.
+enum ToolbarCommand {
     Tab(u32),
-    /// Regular button or checkbox (including `CTL_HIDE_UI_CHECKBOX`) dispatched via `EeUiOp::ButtonUp`.
-    ButtonUp(u32),
+    TogglePanels,
+    QuickLoad,
+    QuickSave,
 }
 
-pub(crate) fn classify_trigger_control(control: u32) -> TriggerControlTarget {
-    if (scenario_editor::CTL_TAB_BASE..scenario_editor::CTL_TAB_BASE + 7).contains(&control) {
-        TriggerControlTarget::Tab(control - scenario_editor::CTL_TAB_BASE)
-    } else {
-        TriggerControlTarget::ButtonUp(control)
+fn toolbar_command(control: u32) -> Option<ToolbarCommand> {
+    use scenario_editor::{CTL_HIDE_UI_CHECKBOX, CTL_TAB_BASE, CTL_TOOLBAR_QUICK_LOAD, CTL_TOOLBAR_QUICK_SAVE};
+    Some(match control {
+        CTL_HIDE_UI_CHECKBOX => ToolbarCommand::TogglePanels,
+        CTL_TOOLBAR_QUICK_LOAD => ToolbarCommand::QuickLoad,
+        CTL_TOOLBAR_QUICK_SAVE => ToolbarCommand::QuickSave,
+        id if (CTL_TAB_BASE..CTL_TAB_BASE + 7).contains(&id) => ToolbarCommand::Tab(id - CTL_TAB_BASE),
+        _ => return None,
+    })
+}
+
+#[cfg(not(test))]
+fn dispatch_toolbar(control: u32) -> bool {
+    use crate::screens::editor_form_ffi::{editor_snapshot, quick_file, select_tab, show_panels};
+    match toolbar_command(control) {
+        Some(ToolbarCommand::Tab(index)) => select_tab(index),
+        Some(ToolbarCommand::TogglePanels) => show_panels(editor_snapshot().viewport.hide_requested),
+        Some(ToolbarCommand::QuickLoad) => quick_file(false),
+        Some(ToolbarCommand::QuickSave) => quick_file(true),
+        None => return false,
     }
+    true
 }
 
 #[cfg(not(test))]
@@ -287,6 +303,9 @@ impl scenario_editor::ScenarioEditorHost for LiveScenarioEditorHost {
     }
 
     fn is_checked(&mut self, control: u32) -> bool {
+        if control == scenario_editor::CTL_HIDE_UI_CHECKBOX {
+            return !crate::screens::editor_form_ffi::editor_snapshot().viewport.hide_requested;
+        }
         if let Some(mode) = crate::screens::editor_map::MapMode::from_radio(control) {
             return crate::screens::editor_form_ffi::editor_snapshot().map_mode == mode;
         }
@@ -304,6 +323,9 @@ impl scenario_editor::ScenarioEditorHost for LiveScenarioEditorHost {
     }
 
     fn is_visible(&mut self, control: u32) -> bool {
+        if control == scenario_editor::CTL_HIDE_UI_CHECKBOX {
+            return crate::screens::editor_form_ffi::editor_snapshot().current_tab == 4;
+        }
         read_is_visible(self.0, control)
     }
 
@@ -403,40 +425,32 @@ pub(crate) fn dispatch_scenario_editor_action(form: Cpp, action: scenario_editor
             let mut host = crate::screens::menus_ffi::Form(form, std::ptr::null_mut());
             crate::screens::scenario_editor_ffi::dispatch(&mut host, event);
         }
-        scenario_editor::Action::TriggerControl(control) => match classify_trigger_control(control) {
-            TriggerControlTarget::Tab(tab_idx) => {
-                let btn = crate::screens::editor_form_ffi::tab_button(tab_idx);
-                crate::sim_driver::sed_host::shell_op(
-                    btn,
-                    crate::screens::shells_editor::EE_SCREENS_SKOP_CHECK_DIRECT,
-                    0,
-                    0,
-                );
+        scenario_editor::Action::TriggerControl(control) => {
+            if dispatch_toolbar(control) {
+                return;
             }
-            TriggerControlTarget::ButtonUp(control) => {
-                if let Some(mode) = crate::screens::editor_map::MapMode::from_radio(control) {
-                    crate::screens::editor_form_ffi::select_map_mode(form as usize, mode);
-                    return;
-                }
-                if control == scenario_editor::CTL_MAP_CREATE {
-                    crate::screens::editor_map_ffi::create_from_model();
-                    return;
-                }
-                if let Some(mode) = scenario_editor::TerrainPaintMode::from_radio(control) {
-                    crate::screens::editor_form_ffi::update_model(form as usize, |model| model.terrain.mode = mode);
-                    return;
-                }
-                use crate::screens::editor_brush::BrushRow;
-                if let Some(BrushRow::Preset(size)) = BrushRow::from_id(control) {
-                    crate::screens::editor_form_ffi::update_model(form as usize, |model| model.brush.size = size);
-                    return;
-                }
-                let ctl = control_by_id(form, control);
-                if !ctl.is_null() {
-                    direct::button_virtual_up(ctl);
-                }
+            if let Some(mode) = crate::screens::editor_map::MapMode::from_radio(control) {
+                crate::screens::editor_form_ffi::select_map_mode(form as usize, mode);
+                return;
             }
-        },
+            if control == scenario_editor::CTL_MAP_CREATE {
+                crate::screens::editor_map_ffi::create_from_model();
+                return;
+            }
+            if let Some(mode) = scenario_editor::TerrainPaintMode::from_radio(control) {
+                crate::screens::editor_form_ffi::update_model(form as usize, |model| model.terrain.mode = mode);
+                return;
+            }
+            use crate::screens::editor_brush::BrushRow;
+            if let Some(BrushRow::Preset(size)) = BrushRow::from_id(control) {
+                crate::screens::editor_form_ffi::update_model(form as usize, |model| model.brush.size = size);
+                return;
+            }
+            let ctl = control_by_id(form, control);
+            if !ctl.is_null() {
+                direct::button_virtual_up(ctl);
+            }
+        }
         scenario_editor::Action::SelectListLine { control, line } => {
             if matches!(control, scenario_editor::CTL_TERRAIN_TYPE_LIST | scenario_editor::CTL_TERRAIN_COLOR_LIST) {
                 crate::screens::editor_terrain_ffi::pick_terrain(
@@ -629,16 +643,10 @@ pub(crate) fn dispatch_editor_subscreens_action(form: Cpp, action: editor_subscr
             crate::screens::scenario_editor_ffi::dispatch(&mut host, event);
         }
         editor_subscreens::Action::TriggerControl(control) => {
-            if (editor_subscreens::CTL_TAB_BASE..editor_subscreens::CTL_TAB_BASE + 7).contains(&control) {
-                let tab_idx = control - editor_subscreens::CTL_TAB_BASE;
-                let btn = crate::screens::editor_form_ffi::tab_button(tab_idx);
-                crate::sim_driver::sed_host::shell_op(
-                    btn,
-                    crate::screens::shells_editor::EE_SCREENS_SKOP_CHECK_DIRECT,
-                    0,
-                    0,
-                );
-            } else if editor_subscreens::CTL_PLAYERS_TABS.contains(&control) {
+            if dispatch_toolbar(control) {
+                return;
+            }
+            if editor_subscreens::CTL_PLAYERS_TABS.contains(&control) {
                 // the tab's own `Check()` (`EESETab`'s: it selects the page, then checks the radio, as a click on the
                 // tab does; without it the toolkit's page stays, and its hit test and help with it)
                 let ctl = control_by_id(form, control);
@@ -759,6 +767,9 @@ impl editor_triggers::EditorTriggersHost for LiveEditorTriggersHost {
     }
 
     fn is_visible(&mut self, control: u32) -> bool {
+        if control == scenario_editor::CTL_HIDE_UI_CHECKBOX {
+            return crate::screens::editor_form_ffi::editor_snapshot().current_tab == 4;
+        }
         read_is_visible(self.0, control)
     }
 
@@ -993,23 +1004,15 @@ pub(crate) fn dispatch_editor_triggers_action(form: Cpp, action: editor_triggers
                 crate::screens::scenario_editor_ffi::dispatch(&mut host, ev);
             }
         }
-        editor_triggers::Action::TriggerControl(control) => match classify_trigger_control(control) {
-            TriggerControlTarget::Tab(tab_idx) => {
-                let btn = crate::screens::editor_form_ffi::tab_button(tab_idx);
-                crate::sim_driver::sed_host::shell_op(
-                    btn,
-                    crate::screens::shells_editor::EE_SCREENS_SKOP_CHECK_DIRECT,
-                    0,
-                    0,
-                );
+        editor_triggers::Action::TriggerControl(control) => {
+            if dispatch_toolbar(control) {
+                return;
             }
-            TriggerControlTarget::ButtonUp(control) => {
-                let ctl = control_by_id(form, control);
-                if !ctl.is_null() {
-                    direct::button_virtual_up(ctl);
-                }
+            let ctl = control_by_id(form, control);
+            if !ctl.is_null() {
+                direct::button_virtual_up(ctl);
             }
-        },
+        }
         editor_triggers::Action::PointerAt { x, y } => pointer_at(form, x, y),
         editor_triggers::Action::ClickListLine { control, line } => {
             let ctl = control_by_id(form, control);
@@ -1130,8 +1133,7 @@ mod tests {
     }
 
     #[test]
-    fn hide_ui_dispatches_button_up_and_toggles_sefm_ui_hidden() {
-        // Both ScenarioEditor and EditorTriggers route Hide UI through ButtonUp (not CheckToggle).
+    fn both_panels_issue_the_same_toolbar_commands() {
         let mut ui_host = DummyUiHost;
         let blank = ee_iced::Rgba { width: 1, height: 1, pixels: vec![0, 0, 0, 255] };
         let chrome = scenario_editor::EditorChromeAssets::from_textures(&blank, &blank, &blank);
@@ -1141,10 +1143,7 @@ mod tests {
         );
         let se_actions = se.update(scenario_editor::Message::ToggleHideUi);
         assert_eq!(se_actions, vec![scenario_editor::Action::TriggerControl(scenario_editor::CTL_HIDE_UI_CHECKBOX)]);
-        assert_eq!(
-            classify_trigger_control(scenario_editor::CTL_HIDE_UI_CHECKBOX),
-            TriggerControlTarget::ButtonUp(scenario_editor::CTL_HIDE_UI_CHECKBOX)
-        );
+        assert_eq!(toolbar_command(scenario_editor::CTL_HIDE_UI_CHECKBOX), Some(ToolbarCommand::TogglePanels));
 
         let mut et = editor_triggers::EditorTriggersScreen::new(
             editor_triggers::Assets { chrome },
@@ -1152,15 +1151,16 @@ mod tests {
         );
         let et_actions = et.update(editor_triggers::Message::ToggleHideUi);
         assert_eq!(et_actions, vec![editor_triggers::Action::TriggerControl(editor_triggers::CTL_HIDE_UI_CHECKBOX)]);
-        assert_eq!(
-            classify_trigger_control(editor_triggers::CTL_HIDE_UI_CHECKBOX),
-            TriggerControlTarget::ButtonUp(editor_triggers::CTL_HIDE_UI_CHECKBOX)
-        );
+        assert_eq!(toolbar_command(editor_triggers::CTL_HIDE_UI_CHECKBOX), Some(ToolbarCommand::TogglePanels));
 
-        // Tabs still route via CheckDirect, not ButtonUp.
-        assert_eq!(classify_trigger_control(scenario_editor::CTL_TAB_BASE + 4), TriggerControlTarget::Tab(4));
+        assert_eq!(toolbar_command(scenario_editor::CTL_TAB_BASE + 4), Some(ToolbarCommand::Tab(4)));
+        assert_eq!(toolbar_command(scenario_editor::CTL_TOOLBAR_QUICK_SAVE), Some(ToolbarCommand::QuickSave));
+        assert_eq!(toolbar_command(scenario_editor::CTL_TOOLBAR_QUICK_LOAD), Some(ToolbarCommand::QuickLoad));
+        assert_eq!(toolbar_command(scenario_editor::CTL_MAP_CREATE), None);
+    }
 
-        // Simulate UICheckBox::ButtonUp -> CheckToggle -> SeeKind::HideUi -> ChangeViewport -> EditorForm::set_game_view.
+    #[test]
+    fn historical_hide_ui_event_sets_the_same_viewport() {
         let form = EditorForm::new(0);
         assert_eq!(form.get(EE_SCREENS_SEFM_UI_HIDDEN), 0);
         let mut host = HideUiHost { checked: true, form: &form, posted: None };
