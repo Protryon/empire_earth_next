@@ -241,6 +241,8 @@ impl Default for InitialState {
 /// Localized strings and initial values read on the UI thread when form 5 opens.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Texts {
+    /// A fresh open starts on Video. Confirming Restore Defaults keeps the active tab.
+    pub tab: Tab,
     // Tabs & bottom buttons
     pub video_tab: String,
     pub audio_tab: String,
@@ -436,6 +438,7 @@ impl Texts {
         };
 
         Texts {
+            tab: Tab::Video,
             video_tab: read_str(host, 7006),
             audio_tab: read_str(host, 7007),
             interface_tab: read_str(host, 7008),
@@ -527,6 +530,24 @@ impl Texts {
             initial,
         }
     }
+}
+
+/// The dialog covers Settings without removing it from the stack. Its Yes callback changes the
+/// model on the UI thread, so the graphics thread needs a new snapshot even though the form stayed open.
+#[cfg(not(test))]
+pub(crate) fn defaults_restored(host: &mut impl SettingsHost, in_game: bool) {
+    // Reading the host takes the mailbox lock for individual controls. Publish only after the read.
+    let texts = Texts::read(host, in_game);
+    super::mailbox(|m| queue_restored(m, texts));
+}
+
+fn queue_restored(m: &mut super::mailbox::Mailbox, mut texts: Texts) {
+    texts.tab = match m.settings.groups.iter().find_map(|(&group, &enabled)| enabled.then_some(group)) {
+        Some(2) => Tab::Audio,
+        Some(3) => Tab::Interface,
+        _ => Tab::Video,
+    };
+    m.opened.push(super::mailbox::OpenedTexts::Settings(Box::new(texts)));
 }
 
 /// Pictures loaded once on the graphics thread: collage background, generic panel skin, and control skins.
@@ -626,13 +647,13 @@ impl SettingsScreen {
 
     pub fn new(assets: Assets, texts: Texts) -> SettingsScreen {
         let state = texts.initial.clone();
-        SettingsScreen { assets, texts, tab: Tab::Video, state, help: None, fonts: FontCache::default() }
+        SettingsScreen { assets, tab: texts.tab, texts, state, help: None, fonts: FontCache::default() }
     }
 
     pub fn set_texts(&mut self, texts: Texts) {
         self.state = texts.initial.clone();
+        self.tab = texts.tab;
         self.texts = texts;
-        self.tab = Tab::Video;
         self.help = None;
     }
 

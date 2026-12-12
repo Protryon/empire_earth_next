@@ -285,6 +285,37 @@ fn tab_and_button_events_match_toolkit_form() {
 }
 
 #[test]
+fn confirmed_defaults_replace_all_three_tabs_without_leaving_the_active_one() {
+    use crate::iced_ui::mailbox::{Mailbox, OpenedTexts};
+
+    let mut screen = screen();
+    let mut mailbox = Mailbox::default();
+    for (group, tab) in [(1, Tab::Video), (2, Tab::Audio), (3, Tab::Interface)] {
+        screen.update(Message::SelectTab(tab));
+        screen.update(Message::Shadows(false));
+        screen.update(Message::SoundVolume(2));
+        screen.update(Message::AutosaveMinutes(3));
+        screen.update(Message::RestoreDefaults);
+        // Until the dialog is accepted, the user's edits remain visible.
+        assert_eq!(screen.state.sound_volume, 2);
+        mailbox.settings.groups = (1..=3).map(|i| (i, i == group)).collect();
+        let texts = Texts::read(&mut FakeSettingsHost::default(), true);
+        queue_restored(&mut mailbox, texts);
+        let Some(OpenedTexts::Settings(refreshed)) = mailbox.opened.pop() else {
+            panic!("missing restored settings");
+        };
+        screen.set_texts(*refreshed);
+        assert_eq!(screen.active_tab(), tab);
+        assert!(screen.state.shadows);
+        assert_eq!(screen.state.sound_volume, 80);
+        assert_eq!(screen.state.autosave_minutes, 15);
+        assert_eq!(screen.update(Message::Ok), [Action::Event(EE_SCREENS_GS_IN_GAME_OK)]);
+    }
+    screen.set_texts(sample_texts());
+    assert_eq!(screen.active_tab(), Tab::Video);
+}
+
+#[test]
 fn quality_preset_and_detail_controls_stay_in_sync() {
     let mut s = screen();
     // Choosing Lowest preset (0) turns off shadows/clouds/ambients and sets model/effect to Low

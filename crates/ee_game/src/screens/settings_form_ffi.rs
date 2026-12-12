@@ -55,6 +55,10 @@ pub(crate) fn dispatch(_host: &mut Form, event: u32) -> Option<i32> {
     let mut host = Form(core::ptr::null_mut(), core::ptr::null_mut());
     let result = crate::screens::settings_form::dispatch(&mut host, &SETTINGS, event);
     run_fired(&mut host);
+    if event == EE_SCREENS_GS_RESTORE_YES {
+        crate::iced_ui::settings::defaults_restored(&mut host, is_in_game());
+        crate::screens::uit_direct::mm_redraw_all();
+    }
     result
 }
 
