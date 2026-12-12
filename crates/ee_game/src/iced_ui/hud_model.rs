@@ -1,5 +1,4 @@
-//! The in-game HUD's model (form 11, P3-3 step 5): the HUD's view state that the game's writers keep beside the
-//! toolkit's controls, read by the iced HUD (`bridge::hud::LiveHudHost`) instead of the controls.
+//! The in-game HUD's model (form 11), read by the iced HUD (`bridge::hud::LiveHudHost`).
 //!
 //! It holds the status box's bars, icons and colours, the selected units' icon bar and the main form's dynamic labels.
 //! The command buttons publish their icon, dither and queue count together. The portrait publishes its icon and
@@ -350,7 +349,7 @@ pub(crate) fn command_hot_key(slot: u32, down: bool) -> bool {
 }
 
 #[cfg(not(test))]
-pub(crate) fn dispatch_command(form: ee_ui::direct::Cpp, control: u32, right_button: bool, shift: bool) {
+pub(crate) fn dispatch_command(form: *mut core::ffi::c_void, control: u32, right_button: bool, shift: bool) {
     let Some((target, mut last)) = super::mailbox::mailbox(|m| m.hud.command_input(control)) else { return };
     let previous = last;
     crate::screens::status_button::dispatch_live_click(form, target, &mut last, right_button, shift);

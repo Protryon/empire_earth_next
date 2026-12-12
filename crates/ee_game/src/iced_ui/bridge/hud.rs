@@ -2,7 +2,7 @@
 //! HUD and its dialogs: `run_in_game_action`, lane P3-3).
 
 #[cfg(not(test))]
-use ee_ui::direct::Cpp;
+use core::ffi::c_void;
 
 #[cfg(not(test))]
 use super::super::actions::InGameAction;
@@ -176,7 +176,7 @@ pub(crate) fn read_hud_snapshot() -> hud::Snapshot {
 }
 
 #[cfg(not(test))]
-pub(crate) fn dispatch_hud_action(form: Cpp, action: hud::Action) {
+pub(crate) fn dispatch_hud_action(form: *mut c_void, action: hud::Action) {
     match action {
         hud::Action::MainGameEvent(event) => {
             use crate::screens::main_game::{EE_SCREENS_MG_CANCEL_UI_MODE, EE_SCREENS_MG_FLARE};
@@ -261,14 +261,14 @@ pub(crate) fn dispatch_hud_action(form: Cpp, action: hud::Action) {
 
 /// One in-game action on `form` (the UI's lock held).
 #[cfg(not(test))]
-pub(super) fn run_in_game_action(form: Cpp, action: InGameAction) {
+pub(super) fn run_in_game_action(form: *mut c_void, action: InGameAction) {
     match action {
         InGameAction::PauseMenuEvent(event) => {
-            let mut host = crate::screens::menus_ffi::Form(form, std::ptr::null_mut());
+            let mut host = crate::screens::menus_ffi::Form::model();
             crate::screens::main_game_options_ffi::dispatch(&mut host, event);
         }
         InGameAction::ChatEvent(event) => {
-            let mut host = crate::screens::menus_ffi::Form(form, std::ptr::null_mut());
+            let mut host = crate::screens::menus_ffi::Form::model();
             crate::screens::chat_ffi::dispatch(&mut host, event);
         }
         InGameAction::Hud(act) => dispatch_hud_action(form, act),
@@ -280,11 +280,11 @@ pub(super) fn run_in_game_action(form: Cpp, action: InGameAction) {
             // the clicked button is the event's entity (its index, the model's)
             diplomacy::Action::TributeClick { control, event } => {
                 diplomacy::with_model(|m| m.set_entity(control));
-                let mut host = crate::screens::menus_ffi::Form(form, std::ptr::null_mut());
+                let mut host = crate::screens::menus_ffi::Form::model();
                 crate::screens::diplomacy_ffi::dispatch(&mut host, event);
             }
             diplomacy::Action::Event(event) => {
-                let mut host = crate::screens::menus_ffi::Form(form, std::ptr::null_mut());
+                let mut host = crate::screens::menus_ffi::Form::model();
                 crate::screens::diplomacy_ffi::dispatch(&mut host, event);
             }
         },
@@ -292,17 +292,17 @@ pub(super) fn run_in_game_action(form: Cpp, action: InGameAction) {
         InGameAction::ChatInput(act) => match act {
             chat_input::Action::SetEditText(text) => {
                 use crate::screens::menus::MenuHost;
-                let mut host = crate::screens::menus_ffi::Form(form, std::ptr::null_mut());
+                let mut host = crate::screens::menus_ffi::Form::model();
                 host.set_edit_text(chat_input::CTL_EDIT, text.as_bytes());
             }
             // the radio checked on the screen's model, which fires the event its open hung on the radio's check
             // (the recipients' chat type), as the toolkit's radio did
             chat_input::Action::SelectRecipient(control) => {
-                let mut host = crate::screens::menus_ffi::Form(form, std::ptr::null_mut());
+                let mut host = crate::screens::menus_ffi::Form::model();
                 host.op(crate::screens::settings_form::EE_SCREENS_OP_CHECK_RADIO, control, 0, 0, 0);
             }
             chat_input::Action::Event(event) => {
-                let mut host = crate::screens::menus_ffi::Form(form, std::ptr::null_mut());
+                let mut host = crate::screens::menus_ffi::Form::model();
                 crate::screens::chat_ffi::dispatch(&mut host, event);
             }
         },
