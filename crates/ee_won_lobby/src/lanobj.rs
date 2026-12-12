@@ -632,7 +632,7 @@ impl EeWonLan {
 
     /// Asks for a new LAN player name; [`EeWonLan::lan_name_answered`] saves it.
     fn change_lan_name(&self) {
-        crate::logicshell::ask_lan_name(self.host.logic, |answer| {
+        crate::lanview::ask_input(crate::lanview::LobbyDialogKind::LanName, |answer| {
             if let Some(lan) = crate::gameprv::lan_logic() {
                 lan.lan_name_answered(&answer);
             }
@@ -652,7 +652,7 @@ impl EeWonLan {
     /// Asks for a new LAN broadcast port; [`EeWonLan::lan_port_answered`] takes it.
     fn change_lan_port(&self) {
         let port = self.get(Op::LanBroadcastPort);
-        crate::logicshell::ask_lan_port(self.host.logic, port as i32 as u16, move |answer| {
+        crate::lanview::ask_input(crate::lanview::LobbyDialogKind::LanPort, move |answer| {
             if let Some(lan) = crate::gameprv::lan_logic() {
                 lan.lan_port_answered(port, &answer);
             }
@@ -1136,7 +1136,7 @@ impl EeWonLan {
         };
         let h = self.host;
         match wait {
-            JoinWait::Password => crate::logicshell::ask_lan_password(h.logic, move |answer| {
+            JoinWait::Password => crate::lanview::ask_input(crate::lanview::LobbyDialogKind::Password, move |answer| {
                 resume(JoinEnd::Password(answer.accepted.then_some(answer)))
             }),
             JoinWait::Connect => {

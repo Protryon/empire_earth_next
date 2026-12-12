@@ -1339,7 +1339,7 @@ impl EeWonLobbyDlg {
 
     /// The dialog's answer as its own controls hold it, after a run that gave `result` (the lobby logic's asked
     /// dialogs, `logicshell.rs`'s `ask`; an external UI answers with its own): the inputs the logic reads after the
-    /// run, in order. LanName, LanPort, Password, AddFriend: the input; DirectConnect: the name and the address;
+    /// run, in order.
     /// CreateGame: the name, the password (empty unless its radio is checked), ask to join and invite only ("1" or
     /// "0") and the skill combo's selection.
     pub(crate) fn answer(&self, result: i32) -> crate::lanview::DialogAnswer {
@@ -1350,8 +1350,6 @@ impl EeWonLobbyDlg {
         };
         let checked = |i: usize| if self.flag(i, Op::ButtonIsChecked) { "1" } else { "0" }.to_owned();
         let inputs = match self.kind {
-            K::LanName | K::LanPort | K::Password | K::AddFriend => vec![text(S_INPUT)],
-            K::DirectConnect => vec![text(S_INPUT), text(DC_ADDRESS)],
             K::CreateGame => {
                 let password =
                     if self.flag(CG_PASSWORD_RADIO, Op::ButtonIsChecked) { text(CG_PASSWORD) } else { String::new() };

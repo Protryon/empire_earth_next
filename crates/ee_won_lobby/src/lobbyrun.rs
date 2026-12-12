@@ -227,6 +227,7 @@ pub fn begin_game_run(then: Box<dyn FnOnce(isize) + Send>) {
     set(F::RunMode, 1);
     set(F::Suspended, 0);
     let ended = Box::new(move |_| {
+        crate::lanview::cancel_input_dialogs();
         let has_data = game_run_op(Op::HasData, 0).unwrap_or(0) != 0;
         then(if has_data { get(F::LobbyStatus) as i32 as isize } else { 0 });
     });
