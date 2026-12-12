@@ -30,11 +30,13 @@ fn screen(dialog: WonDialog) -> WonDialogsScreen {
 
 #[test]
 fn initialization_error_is_dismissible_even_without_lobby_assets() {
+    theme::load_test_fonts();
     let error = StartupError { title: "Lobby Error".into(), details: "Missing configuration".into(), ok: "Ok".into() };
     let mut ui =
         Simulator::<_, Theme, Cpu>::with_size(Settings::default(), SIZE_800X600, error.view::<Cpu>(SIZE_800X600));
     ui.find("Lobby Error").expect("title");
     ui.find("Missing configuration").expect("init error");
+    check_golden(&mut ui, "won_dialog_startup_error_800x600");
     ui.click("Ok").expect("dismiss");
     assert_eq!(ui.into_messages().collect::<Vec<_>>(), vec![Message::ErrorBack]);
 }
@@ -425,6 +427,39 @@ fn simulator_password_and_add_friend_and_probes() {
     ui.click("Cancel").expect("Cancel button");
     assert_eq!(ui.into_messages().collect::<Vec<_>>(), vec![Message::AddFriendOk, Message::AddFriendCancel]);
     assert!(probe_keys(&af).contains(&"won_add_friend_input"));
+}
+
+#[test]
+fn adapter_scroll_reaches_the_last_interface_without_reordering() {
+    use iced_core::{mouse, Event};
+
+    theme::load_test_fonts();
+    let long_name = "Virtual Ethernet interface ".repeat(8);
+    let mut adapters: Vec<_> = (1..=14)
+        .rev()
+        .map(|n| NetworkAdapterEntry { host: n, name: format!("NIC {n}"), ip_text: format!("10.0.0.{n}") })
+        .collect();
+    adapters[0].name = long_name.clone();
+    let mut s = screen(WonDialog::ChooseNetworkAdapter(ChooseNetworkAdapterDialog::from_lobby(adapters, Some(0))));
+    let keys = probe_keys(&s);
+    assert!(keys.contains(&"won_adapter_row_0"));
+    assert!(!keys.contains(&"won_adapter_row_13"), "offscreen rows cannot be clicked");
+    assert!(keys.contains(&"won_adapter_ok"));
+    let mut ui = Simulator::<_, Theme, Cpu>::with_size(Settings::default(), DESIGN, s.view::<Cpu>(DESIGN));
+    let name = ui.find(long_name.as_str()).expect("long first name").bounds();
+    let ip = ui.find("10.0.0.14").expect("first IP").bounds();
+    assert!(name.x + name.width <= ip.x);
+    assert_eq!(name.height, ip.height, "name must stay on one line");
+    assert!(ui.find("NIC 1").unwrap().visible_bounds().is_none());
+    ui.point_at(ip.center());
+    ui.simulate([Event::Mouse(mouse::Event::WheelScrolled { delta: mouse::ScrollDelta::Lines { x: 0.0, y: -20.0 } })]);
+    assert!(ui.find("NIC 1").unwrap().visible_bounds().is_some());
+    ui.click("NIC 1").expect("last adapter");
+    ui.click("Activate").expect("activate the scrolled selection");
+    let messages: Vec<_> = ui.into_messages().collect();
+    assert_eq!(messages, [Message::AdapterSelect(13), Message::AdapterConfirm]);
+    assert!(s.update(Message::AdapterSelect(13)).is_empty());
+    assert_eq!(s.update(Message::AdapterConfirm), [Action::SelectNetworkAdapter(1)]);
 }
 
 #[test]

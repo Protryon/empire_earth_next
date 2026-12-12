@@ -1,12 +1,10 @@
-//! Owned restriction records from the routing service. The legacy dialog host,
-//! list rows and file operations are retained for scripted replay tests only.
+//! Owned restriction records from the routing service. The legacy dialog host
+//! and file operations are retained for scripted replay tests only.
 
 #[cfg(test)]
 use std::ffi::c_char;
 use std::ffi::c_void;
 
-#[cfg(test)]
-use crate::lobbyctl::EeWonLobbyCtlOp as COp;
 #[cfg(test)]
 use crate::lobbydlg::{EeWonLobbyDlgHostFn, EeWonLobbyDlgOp as Op};
 #[cfg(test)]
@@ -37,10 +35,6 @@ pub(crate) struct BadUserRec {
     pub name: Vec<u16>,
     pub user_id: u32,
     pub expiration: u32,
-    #[cfg(test)]
-    pub moderator_name: Vec<u16>,
-    #[cfg(test)]
-    pub moderator_id: u32,
     pub comment: Vec<u16>,
 }
 
@@ -62,10 +56,6 @@ impl BadUserRec {
             name: units(r.name, r.name_len),
             user_id: r.user_id,
             expiration: r.expiration,
-            #[cfg(test)]
-            moderator_name: units(r.moderator_name, r.moderator_name_len),
-            #[cfg(test)]
-            moderator_id: r.moderator_id,
             comment: units(r.comment, r.comment_len),
         }
     }
@@ -73,15 +63,8 @@ impl BadUserRec {
 
 /// The op answered here (`None`: the C++ host's).
 #[cfg(test)]
-pub(crate) fn game_op(op: Op, a: isize, b: isize, c: isize, out: Out, host: EeWonLobbyDlgHostFn) -> Option<isize> {
+pub(crate) fn game_op(op: Op, a: isize, b: isize, c: isize, out: Out) -> Option<isize> {
     match op {
-        Op::BadUsersInsert => {
-            let recs = route_bad_users(b as *const c_void);
-            bad_users_insert(a, &recs, c != 0, out, host);
-            Some(0)
-        }
-        // the original read the id (0x7f5ca5) before allocating the list node
-        Op::BadUserId => Some(crate::rows::bad_user_of(a).map_or(0, |s| s.values[1].get() as isize)),
         Op::AdminTitleRes => {
             let title = out(Op::TitleNew, b, 0, 0);
             out(Op::TitleAppendSpace, title, 0, 0);
@@ -155,42 +138,6 @@ pub(crate) fn route_bad_users(op: *const c_void) -> Vec<BadUserRec> {
     recs
 }
 
-/// `aList->InsertItem(new BadUserItem(record, simple), -1)` for each record.
-#[cfg(test)]
-pub(crate) fn bad_users_insert(list: isize, recs: &[BadUserRec], simple: bool, out: Out, host: EeWonLobbyDlgHostFn) {
-    for r in recs {
-        let item = bad_user_new(r, simple, out, host);
-        crate::rows::ctl(COp::ListInsert, list, item, 0);
-    }
-}
-
-/// BadUserItem's constructor: the row made, then its texts and keys in the original's order.
-#[cfg(test)]
-fn bad_user_new(r: &BadUserRec, simple: bool, out: Out, host: EeWonLobbyDlgHostFn) -> isize {
-    let item = crate::rows::bad_user_new(simple, host);
-    let Some(s) = crate::rows::bad_user_of(item) else {
-        return item;
-    };
-    let record = |u: &[u16]| out(Op::TextRecord, u.as_ptr() as isize, u.len() as isize, 0);
-    let number = |n: u32| {
-        let t = format!("{}", n as i32);
-        crate::rows::ctl(COp::TextNew, t.as_ptr() as isize, t.len() as isize, 0)
-    };
-    s.strings[0].set(record(&r.name));
-    s.strings[1].set(number(r.user_id));
-    s.values[1].set(r.user_id);
-    let (count, unit) = expiry(r.expiration);
-    s.values[2].set(r.expiration);
-    let count = number(count);
-    s.strings[2].set(out(Op::TextFormatRes, unit as isize, count, 0));
-    crate::rows::ctl(COp::Release, count, 0, 0);
-    s.strings[3].set(record(&r.moderator_name));
-    s.strings[4].set(number(r.moderator_id));
-    s.values[4].set(r.moderator_id);
-    s.strings[5].set(record(&r.comment));
-    item
-}
-
 /// The expiry as a count and its unit's text: days, hours, minutes or seconds (one or several), or infinite.
 #[cfg(test)]
 pub(crate) fn expiry(seconds: u32) -> (u32, R) {
@@ -229,7 +176,7 @@ pub(crate) fn ee_won_lobbydlg_split_op(
     host: EeWonLobbyDlgHostFn,
 ) -> isize {
     let out = out_of(host);
-    game_op(op, a, b, c, &out, host).unwrap_or(isize::MIN)
+    game_op(op, a, b, c, &out).unwrap_or(isize::MIN)
 }
 
 #[cfg(test)]

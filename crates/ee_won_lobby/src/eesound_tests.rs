@@ -1,5 +1,5 @@
 use super::*;
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 
 thread_local! {
     static LOG: RefCell<Vec<(u32, isize)>> = const { RefCell::new(Vec::new()) };

@@ -124,7 +124,6 @@ impl FakeSubscreensHost {
         h.lists.insert(CTL_TECH_ENABLED_LIST, vec!["Clubman".into(), "Granary".into()]);
         h.selections.insert(CTL_TECH_ENABLED_LIST, 0);
         h.lists.insert(CTL_TECH_DISABLED_LIST, vec!["Catapult".into()]);
-        h.checked.insert(CTL_TECH_UNIT_TYPE_BASE);
         h.player_colors.insert(0, [0, 0, 255]);
         h.player_colors.insert(1, [255, 0, 0]);
         h
@@ -367,7 +366,7 @@ fn players_areas_instructions_groups_tech_dispatch_correctly() {
 
     // Tech subscreen (`screens/editor_players.rs:691-733`)
     screen.update(Message::SelectSubscreen(SubscreenKind::Tech));
-    assert_eq!(screen.update(Message::SelectTechType(2)), vec![Action::TriggerControl(CTL_TECH_UNIT_TYPE_BASE + 2)]);
+    assert_eq!(screen.update(Message::SelectTechType(2)), vec![Action::SelectTechFilter(TechFilter::Heroes)]);
     assert_eq!(screen.snapshot().tech_active_type, 2);
     assert_eq!(
         screen.update(Message::SelectEnabledTech(1)),
@@ -377,8 +376,22 @@ fn players_areas_instructions_groups_tech_dispatch_correctly() {
         screen.update(Message::SelectDisabledTech(0)),
         vec![Action::SelectListLine { control: CTL_TECH_DISABLED_LIST, line: 0 }]
     );
-    assert_eq!(screen.update(Message::TechMoveArrow(0)), vec![Action::TriggerControl(CTL_TECH_SELECT_BASE)]);
-    assert_eq!(screen.update(Message::TechMoveArrow(3)), vec![Action::TriggerControl(CTL_TECH_SELECT_BASE + 3)]);
+    assert_eq!(
+        screen.update(Message::HoldTechnology(TechArrow::Right)),
+        vec![Action::MoveTechnology(TechArrow::Right)]
+    );
+    assert_eq!(screen.repeat_tech_move(100), None);
+    assert_eq!(screen.repeat_tech_move(599), None);
+    assert_eq!(screen.repeat_tech_move(600), Some(Message::MoveTechnology(TechArrow::Right)));
+    assert_eq!(screen.repeat_tech_move(799), None);
+    assert_eq!(screen.repeat_tech_move(800), Some(Message::MoveTechnology(TechArrow::Right)));
+    screen.update(Message::ReleaseTechnology(TechArrow::Right));
+    assert_eq!(screen.repeat_tech_move(1200), None);
+    assert_eq!(
+        screen.update(Message::MoveTechnology(TechArrow::AllLeft)),
+        vec![Action::MoveTechnology(TechArrow::AllLeft)]
+    );
+    assert_eq!(screen.repeat_tech_move(2000), None);
     assert_eq!(screen.update(Message::ToggleDisplayEpochs), vec![Action::TriggerControl(CTL_TECH_DISPLAY_EPOCH)]);
     assert!(screen.snapshot().tech_display_epochs);
     assert_eq!(screen.update(Message::OpenCivBuilder), vec![Action::ScenarioEvent(EE_SCREENS_SE_OPEN_CIV_BUILDER)]);
@@ -538,7 +551,7 @@ const EPOCHS: [&str; 15] = [
 ];
 
 /// The sample's Players tab with the editor's real combo lines: every epoch, the civilizations, the AI engines.
-fn players_host(page2: bool) -> FakeSubscreensHost {
+fn players_host() -> FakeSubscreensHost {
     let mut h = FakeSubscreensHost::sample(TAB_PLAYERS as usize);
     let epochs: Vec<String> = EPOCHS.iter().map(|s| s.to_string()).collect();
     let civs: Vec<String> = ["None", "Babylonians", "Greeks", "Romans"].iter().map(|s| s.to_string()).collect();
@@ -563,10 +576,24 @@ fn players_host(page2: bool) -> FakeSubscreensHost {
     h.visible.insert(engine);
     h.lists.insert(engine, vec!["Classic".into(), "Classic Lua".into()]);
     h.selections.insert(engine, 1);
-    if page2 {
-        h.checked.insert(CTL_PLAYERS_TABS[1]);
-    }
     h
+}
+
+#[test]
+fn player_pages_dispatch_typed_selections_including_the_tech_tree() {
+    let mut screen = EditorSubscreensScreen::new(synthetic_assets(), Snapshot::read(&mut players_host()));
+    for (shown, target) in [
+        (PlayersPage::General, PlayerPage::Resources),
+        (PlayersPage::Diplomacy, PlayerPage::Players),
+        (PlayersPage::Ai, PlayerPage::Ai),
+        (PlayersPage::GameOptions, PlayerPage::Options),
+    ] {
+        assert_eq!(screen.update(Message::SelectPlayersPage(shown)), vec![Action::SelectPlayerPage(target)]);
+    }
+    assert_eq!(
+        screen.update(Message::SelectSubscreen(SubscreenKind::Tech)),
+        vec![Action::SelectPlayerPage(PlayerPage::Tech)]
+    );
 }
 
 struct PlayersPageHost(FakeSubscreensHost, usize);
@@ -605,7 +632,7 @@ impl EditorSubscreensHost for PlayersPageHost {
 }
 
 fn players_screen(page: usize) -> EditorSubscreensScreen {
-    let mut host = PlayersPageHost(players_host(page == 1), page);
+    let mut host = PlayersPageHost(players_host(), page);
     EditorSubscreensScreen::new(synthetic_assets(), Snapshot::read(&mut host))
 }
 
@@ -873,7 +900,7 @@ const PLAYER2: u32 = CTL_PLAYERS_ROW_BASE + CTL_PLAYERS_ROW_STRIDE;
 
 /// The Players tab on `page` with the AI rows shown (player 2 a computer), sliders and the options page's grid.
 fn live_players_host(page: usize) -> PlayersPageHost {
-    let mut h = players_host(page == 1);
+    let mut h = players_host();
     for k in 0..8 {
         h.visible.insert(PLAYER2 + ROW_AI_FIRST + k);
     }
@@ -966,7 +993,7 @@ fn checks_sliders_and_buttons_reach_the_toolkit_controls() {
         screen.update(Message::SliderRelease { control: slider, x: 680, y: 160 }),
         vec![Action::SliderReleaseAt { control: slider, x: 680, y: 160 }]
     );
-    assert_eq!(screen.update(Message::SetAllPlayers), vec![Action::TriggerControl(CTL_PLAYERS_SET_ALL)]);
+    assert_eq!(screen.update(Message::SetAllPlayers), vec![Action::SetAllPlayers]);
     let color = HUMAN + ROW_COLOR;
     assert_eq!(
         screen.update(Message::CycleColor { control: color, back: true }),
@@ -1036,6 +1063,26 @@ fn simulator_clicks_checks_the_slider_set_all_and_the_colour() {
             Message::CycleColor { control: PLAYER2 + ROW_COLOR, back: true },
         ]
     );
+}
+
+#[test]
+fn simulator_transfers_one_or_all_in_both_directions() {
+    theme::load_test_fonts();
+    let mut screen = live_players_screen(3);
+    assert_eq!(screen.snapshot().active_subscreen, SubscreenKind::Tech);
+    for (k, arrow) in TechArrow::ALL.into_iter().enumerate() {
+        let mut ui: Simulator<'_, Message, Theme, Cpu> =
+            Simulator::with_size(Settings::default(), SIZE, screen.view::<Cpu>(SIZE));
+        click_at(&mut ui, iced_core::Point::new(520.0, 252.0 + k as f32 * 31.0));
+        let messages: Vec<_> = ui.into_messages().collect();
+        let actions: Vec<_> = messages
+            .into_iter()
+            .flat_map(|message| screen.update(message))
+            .filter(|a| matches!(a, Action::MoveTechnology(_)))
+            .collect();
+        assert_eq!(actions, vec![Action::MoveTechnology(arrow)]);
+        assert_eq!(screen.held_arrow, None);
+    }
 }
 
 #[test]

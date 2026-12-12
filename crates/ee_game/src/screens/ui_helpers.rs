@@ -85,6 +85,16 @@ pub(crate) fn display_scenario_intro<C: Cpp + ?Sized>(c: &mut C) {
     c.post_pause_information(true);
 }
 
+/// The manager offers shortcuts only when a form is active and no control owns the keyboard.
+/// A saved game load suppresses F9. A screenshot consumes just the keyboard pass.
+pub(crate) fn screenshot_shortcut(c: &mut impl Cpp) -> bool {
+    if c.loading_saved_game() || !c.key_just_pressed(ee_base::lle_enums::ISKeyCode::kKeyF9 as u32) {
+        return false;
+    }
+    post_f9(c);
+    true
+}
+
 /// `EEPostF9Key`: Alt, Control or Shift alone choose the in-game shots (4096 wide, 1024 wide, the screen's size
 /// without the interface) on the game's and the editor's forms; otherwise the plain screen shot.
 pub(crate) fn post_f9<C: Cpp + ?Sized>(c: &mut C) {
@@ -105,6 +115,19 @@ pub(crate) fn post_f9<C: Cpp + ?Sized>(c: &mut C) {
 mod tests {
     use super::*;
     use crate::screens::game_cpp::Fake;
+
+    #[test]
+    fn screenshot_shortcut_skips_loading_and_requires_a_fresh_press() {
+        let mut f = Fake::default();
+        f.answer("loading_saved_game", &[1, 0, 0]).answer("key_just_pressed", &[0, 1]);
+        assert!(!screenshot_shortcut(&mut f));
+        assert_eq!(f.calls(), "loading_saved_game()");
+        assert!(!screenshot_shortcut(&mut f));
+        assert!(!f.calls().contains("uh_post_screen_shot"));
+        assert!(screenshot_shortcut(&mut f));
+        assert_eq!(f.calls().matches("key_just_pressed(67)").count(), 2);
+        assert_eq!(f.calls().matches("uh_post_screen_shot(-1, true)").count(), 1);
+    }
 
     #[test]
     fn references() {

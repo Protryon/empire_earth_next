@@ -73,15 +73,6 @@ pub struct RustLinesView {
     pub which: u32,
 }
 
-/// `UIListBox<T>`: `UIControl` + `mRust` + `mData` + `mCopyLineArray`.
-#[repr(C)]
-pub struct RustListBox {
-    pub head: RustControlHead,
-    pub rust: Option<ListRef>,
-    pub data: RustLinesView,
-    pub copy: RustLinesView,
-}
-
 /// `UILBString`: `UIListBox<UWideString>` + `mText` + `mCopiedText`.
 #[repr(C)]
 pub struct RustLBString {
@@ -359,107 +350,6 @@ pub unsafe fn init_lbstring_in_place<T>(
 }
 
 // ---- Public makers ----
-
-/// Constructs a Rust-allocated `UIListBox<T>` (any custom line type `T` with `ops` and `line_size`).
-///
-/// # Safety
-/// `form` is a live `UIForm*`; `ops` is `'static` or outlives the list; `data` points to `count` contiguous `T`s
-/// (or is null when `count == 0`).
-/// cbindgen:ignore
-#[allow(clippy::too_many_arguments)]
-pub unsafe fn ee_ui_make_list_box_raw(
-    id: u32,
-    ops: *const EeUiLineOps,
-    data: *const c_void,
-    count: usize,
-    line_size: usize,
-    line_height: u32,
-    auto_select: bool,
-    rect: UiRect,
-    form: *mut c_void,
-    index: u32,
-    border: u32,
-    kind: EeUiListKind,
-) -> *mut c_void {
-    // SAFETY: zero-init before in-place construction; `form` is live
-    unsafe {
-        let ctl = Box::into_raw(Box::new(RustListBox {
-            head: core::mem::zeroed(),
-            rust: None,
-            data: RustLinesView { list: None, which: 0 },
-            copy: RustLinesView { list: None, which: 1 },
-        }));
-        init_head::<RustListBox>(
-            ctl.cast(),
-            addr_of_mut!((*ctl).head),
-            UIControlType::kControlTypeListBox,
-            id,
-            rect,
-            form,
-            index,
-            border,
-            0,
-        );
-        let rust = ee_ui_list_new(
-            ctl.cast(),
-            Some(ee_ui_list_host),
-            ops,
-            data,
-            count,
-            line_size,
-            line_height,
-            auto_select,
-            border,
-        );
-        (*ctl).rust = Some(rust.clone());
-        (*ctl).data = RustLinesView { list: Some(rust.clone()), which: 0 };
-        (*ctl).copy = RustLinesView { list: Some(rust.clone()), which: 1 };
-        (*ctl).head.fields.mControlKind = ee_ui_list_control_kind(kind);
-        ee_ui_list_call(&rust, EeUiListCall::CheckScrollBar, 0, 0, ptr::null_mut());
-        ee_ui_list_set_kind(&rust, kind);
-        ctl.cast()
-    }
-}
-
-/// Constructs a Rust-allocated `UITriStateCheckBox`.
-///
-/// # Safety
-/// `text` is a live `UWideString*`, `font` is a live `GEFont*`, `form` is a live `UIForm*`.
-#[allow(clippy::too_many_arguments)]
-pub unsafe fn make_tristate(
-    id: u32,
-    text: *const c_void,
-    font: *mut c_void,
-    rect: UiRect,
-    form: *mut c_void,
-    index: u32,
-    border: u32,
-) -> *mut c_void {
-    // SAFETY: `ctl` is freshly allocated and its zeroed head initialized immediately below
-    unsafe {
-        let ctl = Box::into_raw(Box::new(RustControlObj::<EeUiButton> { head: core::mem::zeroed(), rust: None }));
-        let normal = manager_bitmap(form, 11);
-        let pressed = manager_bitmap(form, 12);
-        let box_rect = ee_ui_button_box_rect(rect, false);
-        init_button_in_place::<RustControlObj<EeUiButton>>(
-            ctl,
-            id,
-            normal,
-            ptr::null_mut(),
-            pressed,
-            box_rect,
-            form,
-            index,
-            border,
-        );
-        (*ctl).head.fields.mControlKind = EeUiControlKind::TriStateCheckBox;
-        let mut f = [rect.height(), 0.0, 0.0, 0.0];
-        if let Some(ref b) = (*ctl).rust {
-            ee_ui_button_call(b, EeUiButtonCall::TriInit, text as isize, font as isize, f.as_mut_ptr());
-        }
-        ctl.cast()
-    }
-}
 
 /// Constructs any of the 18 toolkit `UIControl` kinds described by `m` (`TblMake`).
 ///

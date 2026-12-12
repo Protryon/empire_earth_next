@@ -130,18 +130,6 @@ pub fn raster_create_surface(
 ) -> i32 {
     screen_create_surface(rs(rasterizer, screen).screen as usize, description, slot)
 }
-/// `GetAttachedSurface(inIndex)`.
-pub fn surf_attached(surface: usize, index: u32) -> usize {
-    sf_ref(surface).attached.get(index as usize).copied().unwrap_or(core::ptr::null_mut()) as usize
-}
-/// `GetAttachedSurfaceCount()`.
-pub fn surf_attached_count(surface: usize) -> u32 {
-    sf_ref(surface).attached.len() as u32
-}
-/// `GetType()`.
-pub fn surf_type(surface: usize) -> u32 {
-    desc(surface).mType
-}
 /// The text lock released (`ee_dx7sf_text_lock(mDX7, false)`).
 pub fn surf_text_unlock(surface: usize) {
     sf_ref(surface).text_unlock();

@@ -89,8 +89,6 @@ const fn bit(v: u32) -> u64 {
 
 /// `EEUIBColor` (a button; args: the player colour).
 pub const EE_SCREENS_SK_COLOR: u32 = 1;
-/// `EESEPSSetPlayers` (a button; args: the font).
-pub const EE_SCREENS_SK_SET_PLAYERS: u32 = 2;
 /// `EESETSCComboBox` (a combo box).
 pub const EE_SCREENS_SK_CONDITION_COMBO: u32 = 4;
 /// `EESETSEComboBox` (a combo box).
@@ -145,8 +143,6 @@ pub const EE_SCREENS_SH_TEXT_FG: u32 = 4;
 pub const EE_SCREENS_SH_SELECTED_COLOR: u32 = 5;
 /// A list box's `GetSelectedBackground()->SetOpacity(f[0])`.
 pub const EE_SCREENS_SH_SELECTED_OPACITY: u32 = 6;
-/// A button's `SetText(resource string a, (GEFont*)b)`.
-pub const EE_SCREENS_SH_BUTTON_TEXT: u32 = 7;
 /// A combo box's `GetSelectionIndex()`.
 pub const EE_SCREENS_SH_SELECTION_INDEX: u32 = 8;
 /// A combo box's `SetCurrentSelection(a)`.
@@ -180,8 +176,6 @@ pub const EE_SCREENS_SH_TRIGGER_REFRESH_SCREEN: u32 = 0x41;
 pub const EE_SCREENS_SH_TRIGGER_JUMP: u32 = 0x42;
 /// The object screen's `UpdateSelection()`.
 pub const EE_SCREENS_SH_OBJECT_UPDATE_SELECTION: u32 = 0x43;
-/// The player tab's `CopyFirstPlayerToAll()`.
-pub const EE_SCREENS_SH_COPY_FIRST_TO_ALL: u32 = 0x45;
 /// `kControlTriggerSelectionChanged` (lle/UIControl.h).
 const TRIGGER_SELECTION_CHANGED: i64 = 0x3eb;
 /// `kSETriggerScreenCondition`, `kSETriggerScreenEffect`, `kSETriggerScreenArea` (editor_ids.rs).
@@ -276,7 +270,6 @@ fn arg(args: &[i64], i: usize) -> i64 {
 pub fn make_kind(kind: u32, args: &[i64]) -> Option<Box<dyn Kind>> {
     Some(match kind {
         EE_SCREENS_SK_COLOR => Box::new(Color { color: Cell::new(arg(args, 0) as i32) }),
-        EE_SCREENS_SK_SET_PLAYERS => Box::new(SetPlayers { font: arg(args, 0) }),
         EE_SCREENS_SK_CONDITION_COMBO => {
             Box::new(RefreshCombo { name: c"EESETSCComboBox", screen: SCREEN_CONDITION, refresh_screen: false })
         }
@@ -290,7 +283,7 @@ pub fn make_kind(kind: u32, args: &[i64]) -> Option<Box<dyn Kind>> {
         EE_SCREENS_SK_PLAYER_COMBO => Box::new(PlayerCombo { flags: Cell::new(0), count: Cell::new(0) }),
         EE_SCREENS_SK_ERROR_LOG => Box::new(ErrorLog),
         EE_SCREENS_SK_UNIT_LIST => Box::new(UnitList),
-        _ => return crate::screens::shells_editor::make(kind, args),
+        _ => return crate::screens::shells_tech::make(kind, args),
     })
 }
 
@@ -353,33 +346,6 @@ impl Kind for Color {
             }
             _ => 0,
         }
-    }
-}
-
-/// `EESEPSSetPlayers`: the player tab's 'Set All Players' button.
-struct SetPlayers {
-    font: i64,
-}
-
-/// `IDS_SET_ALL_PLAYERS` (ee/EEStringIDs.h).
-const IDS_SET_ALL_PLAYERS: i64 = 20_522;
-
-impl Kind for SetPlayers {
-    fn name(&self) -> &'static CStr {
-        c"EESEPSSetPlayers"
-    }
-    fn overrides(&self) -> u64 {
-        bit(EE_SCREENS_SV_BUTTON_UP)
-    }
-    fn init(&self, c: &Ctx) {
-        c.call(EE_SCREENS_SH_BUTTON_TEXT, IDS_SET_ALL_PLAYERS, self.font);
-        c.call_f(EE_SCREENS_SH_TEXT_FG, 0, [1.0, 1.0, 1.0, 0.0]);
-    }
-    fn virt(&self, c: &Ctx, v: u32, a: i64, b: i64, f: &mut [f32; 4]) -> i64 {
-        if v == EE_SCREENS_SV_BUTTON_UP {
-            c.call(EE_SCREENS_SH_COPY_FIRST_TO_ALL, 0, 0);
-        }
-        c.base(v, a, b, f)
     }
 }
 
@@ -490,17 +456,24 @@ const PLAYER_LIST_ENTRIES: [(u32, i64); 7] =
 const PLAYER_LIST_PLAYERS: u32 = 0x80;
 const IDS_TRIGGER_PLAYER: i64 = 29_057;
 
-impl PlayerCombo {
+/// Player selection and display order shared by the object model and the remaining player combos.
+#[derive(Clone, Copy)]
+pub(crate) struct PlayerList {
+    pub flags: u32,
+    pub count: u32,
+}
+
+impl PlayerList {
     /// `GetSelectedPlayer`: the player of selection line `selection`.
-    fn player_of(&self, selection: u32) -> u32 {
-        let flags = self.flags.get();
+    pub fn player_of(&self, selection: u32) -> u32 {
+        let flags = self.flags;
         let mut index = 0u32;
         let mut player = 0u32;
         if selection != u32::MAX {
             let mut b = 1u32;
             while b <= 0x80 {
                 if flags & b != 0 {
-                    if b == 0x80 && selection < self.count.get().wrapping_add(index) {
+                    if b == 0x80 && selection < self.count.wrapping_add(index) {
                         player = player.wrapping_add(selection.wrapping_sub(index));
                         break;
                     }
@@ -516,8 +489,8 @@ impl PlayerCombo {
         player
     }
     /// `SetSelectedPlayer`: the line of player `player`.
-    fn line_of(&self, player: u32) -> u32 {
-        let flags = self.flags.get();
+    pub fn line_of(&self, player: u32) -> u32 {
+        let flags = self.flags;
         let mut selection = 0u32;
         let mut p = 0u32;
         let mut b = 1u32;
@@ -526,7 +499,7 @@ impl PlayerCombo {
                 break;
             }
             if flags & b != 0 {
-                if b == 0x80 && selection < self.count.get().wrapping_add(p) {
+                if b == 0x80 && selection < self.count.wrapping_add(p) {
                     selection = selection.wrapping_sub(7).wrapping_add(player);
                     break;
                 }
@@ -540,6 +513,31 @@ impl PlayerCombo {
         }
         selection
     }
+
+    pub fn len(self) -> u32 {
+        (self.flags & 0x7f).count_ones() + if self.flags & PLAYER_LIST_PLAYERS != 0 { self.count } else { 0 }
+    }
+
+    pub fn label(self, line: u32, mut string: impl FnMut(u32) -> Vec<u8>) -> Vec<u8> {
+        use crate::screens::editor_selt::{c_format, EeScreensSeltArg};
+        if line >= self.len() {
+            return Vec::new();
+        }
+        let player = self.player_of(line);
+        if let Some((_, id)) = PLAYER_LIST_ENTRIES.get(player as usize) {
+            string(*id as u32)
+        } else {
+            let format = string(IDS_TRIGGER_PLAYER as u32);
+            c_format(&format, &[EeScreensSeltArg::Number((player - 6) as i64)])
+        }
+    }
+}
+
+impl PlayerCombo {
+    fn choices(&self) -> PlayerList {
+        PlayerList { flags: self.flags.get(), count: self.count.get() }
+    }
+
     /// `FillList`.
     fn fill(&self, c: &Ctx) {
         let flags = self.flags.get();
@@ -572,10 +570,10 @@ impl Kind for PlayerCombo {
     fn op(&self, c: &Ctx, op: u32, a: i64, _b: i64, _f: &mut [f32; 4]) -> i64 {
         match op {
             EE_SCREENS_SKOP_SELECTED_PLAYER => {
-                i64::from(self.player_of(c.call(EE_SCREENS_SH_SELECTION_INDEX, 0, 0) as u32))
+                i64::from(self.choices().player_of(c.call(EE_SCREENS_SH_SELECTION_INDEX, 0, 0) as u32))
             }
             EE_SCREENS_SKOP_SET_SELECTED_PLAYER => {
-                c.call(EE_SCREENS_SH_SET_SELECTION, i64::from(self.line_of(a as u32)), 0);
+                c.call(EE_SCREENS_SH_SET_SELECTION, i64::from(self.choices().line_of(a as u32)), 0);
                 0
             }
             EE_SCREENS_SKOP_SET_FLAGS => {

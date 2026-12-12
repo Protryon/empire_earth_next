@@ -23,15 +23,9 @@ pub struct ManagerHooks {
     /// A form kept for world input may have model-owned controls.
     pub creates_toolkit_control: fn(form: u32, slot: u32) -> bool,
     pub create_control_event: fn(id: u32) -> usize,
-    pub create_form_event: fn(id: u32) -> usize,
     pub create_background: unsafe fn(manager: usize, table: usize) -> usize,
     pub create_control: unsafe fn(manager: usize, table: usize) -> usize,
     pub create_form: unsafe fn(manager: usize, data: usize) -> usize,
-    pub update_keyboard: unsafe fn(manager: usize) -> isize,
-    pub update_mouse: unsafe fn(manager: usize, x: f32, y: f32) -> isize,
-    /// The game's form manager `m` (not the post-game summary's) deleted by its kind (`UIForm::SetFormManager`'s and
-    /// the form's destructor's; ee_game screens form_managers.rs).
-    pub form_manager_delete: unsafe fn(m: usize),
     /// `EEDbFindFile(path, name, out)`: the db table's text form served as a memory file (ee_game gamecpp
     /// db_text.rs; `name` NUL-terminated, `out` the file pointer written).
     pub db_find_file: unsafe fn(path: *mut c_void, name: *const core::ffi::c_char, out: *mut *mut c_void) -> i32,
@@ -64,18 +58,6 @@ pub(crate) fn hook_create_control(o: *mut c_void, _: isize, _: isize, _: isize, 
 pub(crate) fn hook_create_form(m: usize, data: crate::lle_cpp::EeUiShimBytes) -> usize {
     // SAFETY: registered hook and live manager/form-data pointers
     unsafe { (hooks().create_form)(m, data.ptr as usize) }
-}
-
-#[cfg(not(test))]
-pub(crate) fn hook_update_keyboard(o: *mut c_void, _: isize, _: isize, _: isize, _: isize, _: &mut [f32]) -> isize {
-    // SAFETY: registered hook and live manager pointer
-    unsafe { (hooks().update_keyboard)(o as usize) }
-}
-
-#[cfg(not(test))]
-pub(crate) fn hook_update_mouse(o: *mut c_void, _: isize, _: isize, _: isize, _: isize, f: &mut [f32]) -> isize {
-    // SAFETY: registered hook and live manager pointer
-    unsafe { (hooks().update_mouse)(o as usize, f[0], f[1]) }
 }
 
 /// A table: the op's answer, `None` when the op is not the table's.

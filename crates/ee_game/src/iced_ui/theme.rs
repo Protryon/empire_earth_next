@@ -598,6 +598,8 @@ pub fn load_gold_panel_skin() -> Result<PanelSkin, String> {
 #[derive(Clone, Debug)]
 pub struct ControlSkins {
     pub checkbox: ToggleSkin,
+    /// UIManager's CheckNot frame for three-state filters.
+    pub check_not: iced_core::image::Handle,
     pub radio: ToggleSkin,
     pub slider: SliderSkin,
     pub combo: ComboSkin,
@@ -615,6 +617,7 @@ pub fn control_skins(sheet: &Rgba) -> ControlSkins {
     let s = if sheet.width >= 128 && sheet.width.is_multiple_of(128) { sheet.width / 128 } else { 1 };
     let cell = |x0: u32, x1: u32, y0: u32, y1: u32| sheet.cut(x0 * s..x1 * s, y0 * s..y1 * s).handle();
     ControlSkins {
+        check_not: cell(0, 20, 60, 80),
         checkbox: ToggleSkin {
             checked: cell(0, 20, 0, 20),
             checked_pressed: cell(20, 40, 0, 20),

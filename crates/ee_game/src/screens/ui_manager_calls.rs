@@ -1,17 +1,18 @@
 //! The game's UI manager's host cases and members over one-statement C++ shims (UI lane round 8; the shims are
 //! `ee_screenscpp_um_*`, `ct_*`, `bt_*` in `User Interface Thread/EEUIManager.cpp`): the host ops of
-//! `ui_manager.rs` that were more than one call (`EEUIManager::HostOp`), the event factories (`EECreateGameEvent`,
-//! `EECreateFormEvent`, `EECreateWonNetServerSelectEvent`) and the members `CreateScenarioEditor`,
+//! `ui_manager.rs` that were more than one call (`EEUIManager::HostOp`), the control event factory
+//! (`EECreateGameEvent`) and the members `CreateScenarioEditor`,
 //! `DeleteScenarioEditor`, `CreateForm`, `CreateUserDefinedBackground` and `CreateUserDefinedControl`.
 
-use crate::screens::factories::{EE_SCREENS_CPP_LOAD_UNIT, WON_STATS_OPEN};
+use crate::screens::factories::EE_SCREENS_CPP_LOAD_UNIT;
 use crate::screens::game_cpp::Cpp;
 use crate::screens::ui_ids::EEFormID;
 use crate::screens::ui_manager::*;
 
 /// `kFormMainGame` (the form `CreateForm` makes as the game's class).
 pub(crate) const EE_SCREENS_UMC_FORM_MAIN_GAME: u32 = EEFormID::kFormMainGame as u32;
-/// `kControlEventWNSCancel` (WON's server select form's cancel).
+/// `kControlEventWNSCancel` (the retired WON statistics form's cancel).
+#[cfg(test)]
 pub const EE_SCREENS_UMC_WNS_CANCEL: u32 = 106;
 /// `kBackgroundGeneric` (the background table's type the game makes).
 pub const EE_SCREENS_UMC_BACKGROUND_GENERIC: u32 = 101;
@@ -25,6 +26,7 @@ pub const EE_SCREENS_UMC_SELECT_UNITS: u32 = 0x3ef;
 pub const EE_SCREENS_UMC_COMMAND_UNITS: u32 = 0x3f0;
 pub const EE_SCREENS_UMC_PORTRAIT: u32 = 0x3f1;
 pub const EE_SCREENS_UMC_CHAT_LINE: u32 = 0x3f2;
+#[cfg(test)]
 pub const EE_SCREENS_UMC_WON_STAT_BOX: u32 = 0x3f5;
 pub const EE_SCREENS_UMC_UNIT_ICON_BAR: u32 = 0x3f6;
 pub const EE_SCREENS_UMC_SAVED_GROUP: u32 = 0x3f7;
@@ -32,7 +34,9 @@ pub const EE_SCREENS_UMC_SAVED_GROUP: u32 = 0x3f7;
 pub const EE_SCREENS_UMC_PGS_LINE_GRAPH: u32 = 0x3f8;
 #[cfg(test)]
 pub const EE_SCREENS_UMC_PING: u32 = 0x3f9;
+#[cfg(test)]
 pub const EE_SCREENS_UMC_WON_ROOMS_BOX: u32 = 0x3fa;
+#[cfg(test)]
 pub const EE_SCREENS_UMC_WON_GAMES_BOX: u32 = 0x3fb;
 
 /// `EEUIManager::HostOp`'s cases of more than one call on the call record `call`; `None` for the others.
@@ -92,38 +96,18 @@ pub(crate) fn call(c: &mut impl Cpp, call: usize, op: u32, a: i64, cc: i64) -> O
             c.server_set_load_state(true);
             c.comms_start_loading();
         }
-        EE_SCREENS_UM_OP_KEY_PRESSED => {
-            c.um_key_load(a as u32);
-            return Some(c.um_key_just_pressed() as i64);
-        }
-        EE_SCREENS_UM_OP_KEYS_FREE => {
-            let m = c.um_call_manager(call);
-            let form = c.um_current_form(m);
-            return Some((form != 0 && !c.form_keyboard_captured(form) && !c.loading_saved_game()) as i64);
-        }
         _ => return None,
     }
     Some(0)
 }
 
-/// Only the main game and WON stats still allocate toolkit control events.
+/// Only the main game still allocates toolkit control events.
 pub(crate) fn game_event(c: &mut impl Cpp, id: u32) -> usize {
-    if id == EE_SCREENS_UMC_WNS_CANCEL {
-        return c.um_new_wns_cancel();
-    }
     match crate::screens::factories::toolkit_control_event_for(id) {
         0 => 0,
         EE_SCREENS_CPP_LOAD_UNIT => c.um_new_load_unit(),
         code => c.screen_event_new(code),
     }
-}
-
-/// Model-backed forms handle their lifecycle directly. Only WON stats retains an open event.
-pub(crate) fn form_event(c: &mut impl Cpp, id: u32) -> usize {
-    if id == WON_STATS_OPEN {
-        return c.um_new_wns_open();
-    }
-    0
 }
 
 /// `EEUIManager::CreateScenarioEditor`: the editor form on first use.
@@ -197,9 +181,6 @@ pub(crate) fn create_control(c: &mut impl Cpp, m: usize, t: usize) -> usize {
         EE_SCREENS_UMC_COMMAND_UNITS => c.ct_new_command_units(m, t, form),
         EE_SCREENS_UMC_PORTRAIT => c.ct_new_portrait(t, form),
         EE_SCREENS_UMC_CHAT_LINE => crate::screens::shell_factories::chat_line(c, t, form),
-        EE_SCREENS_UMC_WON_ROOMS_BOX => c.ct_new_rooms_box(t, form),
-        EE_SCREENS_UMC_WON_GAMES_BOX => c.ct_new_games_box(t, form),
-        EE_SCREENS_UMC_WON_STAT_BOX => c.ct_new_stat_box(t, form),
         EE_SCREENS_UMC_SAVED_GROUP => {
             let button = c.ct_new_saved_group(t, form);
             let bitmap = c.ct_normal_bitmap(t, form);

@@ -32,21 +32,11 @@ fn is_game() -> bool {
     ee_won_core::game::is_game()
 }
 
-/// The one-call cases answered on the game's Rust objects (R6 WON lobby/net round 44; EELobbyGlueHost.cpp's): a
-/// lobby game's reads, a game list row's game, the paint's colour and font height, a combo box's clear.
-fn game_one(op: Op, a: isize, b: isize) -> Option<isize> {
-    use ee_won_gui::gfxobj::EeWonGfxCall as G;
+/// Direct reads and session setup for the live game.
+fn game_one(op: Op, a: isize) -> Option<isize> {
     Some(match op {
         Op::GameRust => crate::modelobj::shell_ee(a),
         Op::GameIsHost => crate::modelobj::game_is_host(a) as isize,
-        #[cfg(test)]
-        Op::ItemGame => crate::rows::ctl_op(crate::lobbyctl::EeWonLobbyCtlOp::RowGame, a, 0, 0).unwrap_or(isize::MIN),
-        Op::SetColor => {
-            crate::widgets::gcall(a, G::SetColor, b as i32, 0, 0, 0, 0);
-            0
-        }
-        Op::FontHeight => crate::widgets::graphics_font_height(a),
-        Op::ComboClear => crate::widgets::combo_clear(a)?,
         Op::SetProductName => {
             const PROD: [u16; 5] = [b'E' as u16, b'E' as u16, b'A' as u16, b'O' as u16, b'C' as u16];
             crate::gameprv::init_auth(&PROD, None);
@@ -68,7 +58,7 @@ fn text_held(kind: isize, value: isize, out: Out) -> isize {
     if !is_game() {
         return out(Op::TextHeld, kind, value, 0, 0, 0, 0);
     }
-    let empty = || lt::held(ee_won_gui::guistrobj::ee_won_gstr_empty());
+    let empty = || lt::held(crate::text_handle::ee_won_gstr_empty());
     match kind {
         k if k == T::Resource as isize => {
             // SAFETY: the string's GUIString (one text pointer)
@@ -95,7 +85,7 @@ pub(crate) fn game_op(op: Op, v: [isize; 6], out: Out) -> Option<isize> {
             return r;
         }
         if is_game() {
-            if let Some(r) = game_one(op, a, b) {
+            if let Some(r) = game_one(op, a) {
                 return r;
             }
         }
@@ -103,12 +93,13 @@ pub(crate) fn game_op(op: Op, v: [isize; 6], out: Out) -> Option<isize> {
     };
     let [a, b, c, ..] = v;
     if is_game() {
-        if let Some(r) = game_one(op, a, b) {
+        if let Some(r) = game_one(op, a) {
             return Some(r);
         }
     }
     let r = match op {
         // `GUIString aText = GlueText(b, c); return g->mFont->GetStringWidth(aText, 0, aText.length());`
+        #[cfg(test)]
         Op::TextWidth => {
             let t = text_held(b, c, out);
             let w = o(Op::GfxTextWidthHeld, a, t);
@@ -121,31 +112,6 @@ pub(crate) fn game_op(op: Op, v: [isize; 6], out: Out) -> Option<isize> {
                 return None;
             }
             text_held(a, b, out)
-        }
-        // `((Graphics*)a)->DrawString(GlueText(b, c), d, e)`
-        Op::DrawText => {
-            if !is_game() {
-                return None;
-            }
-            let t = text_held(b, c, out);
-            let p = t as *const ee_won_gui::guistrobj::EeWonGstr;
-            // SAFETY: the game's Graphics (its record first); the text a GUIString (one pointer) for the call
-            unsafe {
-                ee_won_gui::gfxrun::ee_won_graphics_call(
-                    a as *mut ee_won_gui::gfxrun::EeWonGraphics,
-                    ee_won_gui::gfxobj::EeWonGfxCall::DrawString,
-                    v[3] as i32,
-                    v[4] as i32,
-                    crate::lobbytext::len(t) as i32,
-                    0,
-                    0,
-                    0,
-                    0,
-                    (&p as *const *const ee_won_gui::guistrobj::EeWonGstr).cast(),
-                )
-            };
-            crate::lobbytext::release(t);
-            0
         }
         // `GlueText(b, c).findNoCase(*(const GUIString*)d, 0)`
         Op::TextFind => {
@@ -181,12 +147,7 @@ pub(crate) fn game_op(op: Op, v: [isize; 6], out: Out) -> Option<isize> {
             crate::lobbytext::release(column);
             0
         }
-        Op::SetFactories => {
-            // (the SDK's game and player factories are LobbyGame::CreateGame's and CreatePlayer's own: R6 WON round 55)
-            #[cfg(test)]
-            crate::rows::ee_won_lobby_rows_ee_details(); // the game list's rows paint the EE game's details
-            0
-        }
+        Op::SetFactories => 0,
         // `gEELobbyRootWindow->SetSoundDecoder(new EELobbySoundDecoder)` (R6 WON GUI round 41: eesound.rs's)
         Op::RootSoundDecoder => {
             crate::eesound::install_decoder();
@@ -374,10 +335,6 @@ fn player_set(f: isize) -> Option<Op> {
 /// The game host layer's lobby calls (ee_game won_host.rs, R6 WON lobby and network round 45: EELobbyGlueHost.cpp's
 /// cases on the lobby's Rust objects).
 pub mod game {
-    /// `g->GetFont()->GetStringWidth(GUIString(data), 0, data->mLength)` on the game's Graphics `g`.
-    pub fn text_width(g: isize, data: isize) -> isize {
-        crate::widgets::graphics_string_width(g, &data as *const isize as isize)
-    }
 
     /// A new text of the UTF-8 bytes (`GUIString(StringToWString(std::string(bytes), -1))`), one reference.
     pub fn held_utf8(bytes: &[u8]) -> isize {
@@ -388,13 +345,7 @@ pub mod game {
     /// A new text of the UTF-8 bytes as [`held_utf8`] makes it, with no reference yet (`NewGUIStringData`).
     pub fn new_utf8(bytes: &[u8]) -> isize {
         let units: Vec<u32> = String::from_utf8_lossy(bytes).chars().map(|c| c as u32).collect();
-        ee_won_gui::guistrobj::gstr_from_units(&units) as isize
-    }
-
-    /// `((ComboBox*)combo)->AddString(text)` (`text` a live text; None for another component).
-    pub fn combo_add(combo: isize, text: isize) -> Option<isize> {
-        let c = crate::widgets::combo(combo)?;
-        Some(c.call(ee_won_gui::comboobj::EeWonComboCall::AddString, &text as *const isize as isize, -1, 0))
+        crate::text_handle::gstr_from_units(&units) as isize
     }
 
     /// `LobbyMessageBox(title, text)` of two `GUIString`s' addresses (the glue's static texts; nothing without the
@@ -418,18 +369,7 @@ pub mod game {
 
     /// `LobbyFormatString(format, EELobbyStr(data))` (`format` a `GUIString`'s address), one reference.
     pub fn format_held(format: isize, data: isize) -> isize {
-        let arg = if data == 0 { ee_won_gui::guistrobj::ee_won_gstr_empty() as isize } else { data };
-        // SAFETY: a live GUIString and a GUIString view of a live text
-        let t = unsafe {
-            ee_won_gui::localize::ee_won_gui_localize(
-                format as *const std::ffi::c_void,
-                &arg as *const isize as *const std::ffi::c_void,
-                std::ptr::null(),
-                std::ptr::null(),
-                1,
-            )
-        };
-        crate::lobbytext::held(t)
+        crate::lobbytext::format(crate::lobbytext::of(format), data)
     }
 
     /// One reference fewer on a text.
@@ -439,7 +379,7 @@ pub mod game {
 
     /// A text's UTF-8 bytes (`WStringToString(GUIString(data), -1)`; 0 is the empty text).
     pub fn utf8_of(data: isize) -> Vec<u8> {
-        let ws = ee_won_gui::guistrobj::EE_WON_GSTR_WCHAR as u32;
+        let ws = crate::text_handle::EE_WON_GSTR_WCHAR as u32;
         ee_won_core::guistring::narrow(&crate::lobbytext::units(data), ws)
     }
 

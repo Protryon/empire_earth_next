@@ -5,6 +5,13 @@ use crate::screens::game_cpp::Fake;
 use crate::screens::ui_thread::EE_SCREENS_UI_EV_MUSIC_VOLUME;
 
 #[test]
+fn graphics_start_requests_redraw_before_resuming() {
+    let mut f = Fake::default();
+    assert_eq!(ui_game(&mut f, 1, EE_SCREENS_UG_OP_GRAPHICS_START, 0, 0), Some(0));
+    assert_eq!(f.calls(), "request_redraw()\ngfx_post_resume()");
+}
+
+#[test]
 fn pause_graphics_waits() {
     let mut f = Fake::default();
     f.answer("gfx_paused", &[0, 0, 1]);
@@ -47,7 +54,7 @@ fn changes_the_rasterizer() {
 }
 
 #[test]
-fn the_motd_and_select_server() {
+fn the_motd() {
     let mut f = Fake::default();
     f.answer("manager_form_visible", &[1]).answer("manager_form_control", &[9]);
     show_message_of_the_day(&mut f, 100, 200);
@@ -59,17 +66,6 @@ fn the_motd_and_select_server() {
     let mut f = Fake::default();
     show_message_of_the_day(&mut f, 100, 200);
     assert_eq!(f.calls(), "manager_lock_for_copy()\nmanager_form_visible(30)\nmanager_unlock_for_copy()");
-    let mut f = Fake::default();
-    f.answer("manager_form_visible", &[1]).answer("select_server_event_new", &[4]);
-    f.answer("manager_form_control", &[10, 11]).answer("check_box_checked", &[1]);
-    open_select_server(&mut f);
-    assert_eq!(
-        f.calls(),
-        "manager_lock_for_copy()\nmanager_form_visible(30)\nselect_server_event_new()\nmanager_form_set_open_event(38, 4)\n\
-         event_dereference(4)\nmanager_form_control(30, 28)\nmanager_form_control(30, 22)\ncheck_box_checked(10)\n\
-         won_password_from_edit(11)\npreferences_save()\nmultiplayer_string_from_edit(11)\nmanager_pop_to(30)\n\
-         manager_push(38)\nmanager_unlock_for_copy()"
-    );
 }
 
 #[test]

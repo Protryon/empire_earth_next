@@ -208,18 +208,6 @@ pub(crate) fn new_rust_simple_action(class: u8, payload: usize) -> usize {
     })) as usize
 }
 
-/// `WonGuiRef`: `AddRef`/`Release` on a `RefCount*`.
-#[cfg(not(test))]
-unsafe extern "C" fn won_gui_ref(p: *mut c_void, hold: i32) {
-    ee_won_net::rc::hold(p, hold != 0);
-}
-
-/// `RefCountFree`: frees a Rust-made `RefCount` whose last reference went (was `ee/EEWonNet.h`).
-#[cfg(not(test))]
-unsafe extern "C" fn won_rc_free(object: *mut c_void) {
-    ee_won_gui::guistrobj::ee_won_gstr_free(object.cast());
-}
-
 /// `WonHooks::Core()`: the game's WON network core table (was `ee/wonapi/WONRouting.h`).
 #[cfg(not(test))]
 const WON_CORE_HOOKS: ee_won_net::cppcore::EeWonCoreHooks = ee_won_net::cppcore::EeWonCoreHooks {
@@ -249,7 +237,7 @@ const WON_CORE_HOOKS: ee_won_net::cppcore::EeWonCoreHooks = ee_won_net::cppcore:
     new_http_conn: Some(ee_won_net::rustref::ee_won_rustref_new_conn),
 };
 
-/// Ensures WON lobby glue & front host are registered once (pure Rust; replaces `EEWonFrontHost.inl` static init).
+/// Ensures WON lobby glue is registered once (pure Rust; replaces `EEWonFrontHost.inl` static init).
 #[cfg_attr(test, allow(dead_code))]
 pub(crate) fn init_won_glue() {
     static ONCE: std::sync::Once = std::sync::Once::new();
@@ -262,14 +250,11 @@ pub(crate) fn init_won_glue() {
 pub fn ee_app_won_glue_init() {
     #[cfg(not(test))]
     {
-        ee_won_net::rc::ee_won_rc_set_free(Some(won_rc_free));
+        ee_won_lobby::init_runtime();
         // SAFETY: `&WON_CORE_HOOKS` is `'static`
         unsafe {
             ee_won_net::netmade::ee_won_netmade_bind(&WON_CORE_HOOKS);
-            ee_won_lobby::wonfront::ee_won_front_set_host(Some(crate::won_front::front_host));
             ee_won_lobby::resource::init_rust_slots();
-            ee_won_gui::compobj::register_game();
-            ee_won_gui::gamewin::ee_won_gui_ref_register(Some(won_gui_ref));
         }
         ee_won_lobby::gluesplit::set_field_layer(field);
         ee_won_lobby::eesound::ee_won_eesound_register(Some(sound_host));
@@ -428,7 +413,15 @@ mod crt {
 /// `EELobbyReturnFromGame` (the action the lobby posts).
 #[cfg(not(test))]
 extern "C" fn return_from_game() {
-    glue(ee_won_lobby::eeglue::EeWonEeGlueCall::ReturnFromGame, 0);
+    if !crate::iced_ui::defer_lobby_return() {
+        glue(ee_won_lobby::eeglue::EeWonEeGlueCall::ReturnFromGame, 0);
+    }
+}
+
+/// Queue the return so it cannot pop a form inside the summary's close handler.
+#[cfg(not(test))]
+pub(crate) fn post_return_from_game() {
+    glue(ee_won_lobby::eeglue::EeWonEeGlueCall::PostAction, return_from_game as *const () as isize);
 }
 
 /// `EELobbyStartHostedGame` (the action the lobby posts).
@@ -1024,21 +1017,16 @@ fn host(op: Op, a: isize, b: isize, c: isize) -> Option<isize> {
             Op::SierraUpdate => glue(GL::RunSierraUpdate, 0),
             Op::Show => glue(GL::Show, 1),
             Op::GlueInit => glue(GL::Init, 0),
-            Op::PostReturnFromGame => glue(GL::PostAction, return_from_game as *const () as isize),
+            Op::PostReturnFromGame => {
+                post_return_from_game();
+                0
+            }
             Op::PostStartHostedGame => glue(GL::PostAction, start_hosted_game as *const () as isize),
             // the random map types
             Op::NumMapTypes => {
                 crate::gamecpp::with_world_read_lock(ee_sim::rmap::object::ee_rmap_generator_count) as isize
             }
             Op::MapTypeTextHeld => map_name(a),
-            Op::ComboAddMapType => {
-                let t = map_name(b);
-                let r = lobby_game::combo_add(a, t);
-                lobby_game::release(t);
-                r?;
-                0
-            }
-            Op::GfxTextWidthHeld => lobby_game::text_width(a, b),
             // the lobby's run functions (lobbyrun.rs over WONLobbyPrv.cpp's host; LobbyRun itself is driven from the
             // game's pump: eeglue's `drive_run`)
             Op::LobbySuspend => {
@@ -1107,10 +1095,12 @@ fn host(op: Op, a: isize, b: isize, c: isize) -> Option<isize> {
             }
             Op::IsLobbyOpen => LOBBY_OPEN.load(Ordering::Acquire) as isize,
             Op::IsShown => LOBBY_SHOWN.load(Ordering::Acquire) as isize,
-            // the game form's open event once a game is done (wonfront.rs's event, EELobbyGameDoneEvent's call)
-            Op::GameDoneEventNew => ee_won_lobby::wonfront::lobby_game_done_event(),
+            // Each match owns a fresh counter. The second open of form 30 returns to the lobby.
+            Op::GameDoneEventNew => {
+                ee_ui::eventobj::event_new(ee_ui::eventobj::EeUiEventKind::LobbyGameDone, 0, 0, 0) as isize
+            }
             Op::EventDereference => {
-                ee_won_lobby::wonfront::event_deref(a);
+                crate::screens::obj_direct::ref_release(a as usize);
                 0
             }
             // the lobby's boxes

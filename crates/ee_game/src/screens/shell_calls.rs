@@ -14,13 +14,8 @@ use crate::screens::game_cpp::{
 use crate::screens::main_form::{EE_SCREENS_MF_SOUND_BUTTON1, EE_SCREENS_MF_SOUND_BUTTON2};
 use crate::screens::shells::EE_SCREENS_SH_APPEND_NUMBERED;
 use crate::screens::shells::EE_SCREENS_SH_FILL;
-use crate::screens::shells::{EE_SCREENS_SH_APPEND_STRING, EE_SCREENS_SH_BUTTON_TEXT, EE_SCREENS_SH_TEXT_FG};
+use crate::screens::shells::{EE_SCREENS_SH_APPEND_STRING, EE_SCREENS_SH_TEXT_FG};
 use crate::screens::shells_chat::EE_SCREENS_SH_CHAT_FREE;
-use crate::screens::shells_editor::{
-    EE_SCREENS_SH_BITMAP_COORDS, EE_SCREENS_SH_CLEAR_RADIO_BITMAPS, EE_SCREENS_SH_EDITOR_PLAYER,
-    EE_SCREENS_SH_LIST_OF_COMBO_SELECTION, EE_SCREENS_SH_LIST_SELECTION, EE_SCREENS_SH_NEW_BITMAP,
-    EE_SCREENS_SH_SELECT_TAB, EE_SCREENS_SH_TECH_TREE_MOVE, EE_SCREENS_SH_TEXTURE_SIZE,
-};
 use crate::screens::shells_files::{EE_SCREENS_SH_FILE_APPEND_LISTED, EE_SCREENS_SH_FILE_FIND_LINE};
 use crate::screens::shells_icon_bar::{EE_SCREENS_SH_IB_FREE, EE_SCREENS_SH_SIZE};
 use crate::screens::shells_paint::{
@@ -101,11 +96,6 @@ pub(crate) fn call<C: Cpp + ?Sized>(c: &mut C, ctl: usize, op: u32, a: i64, b: i
         EE_SCREENS_SH_TEXT_FG => {
             c.shell_text_fg(ctl, a as u32, f[0], f[1], f[2]);
             c.shell_text_transparent(ctl, a as u32);
-            0
-        }
-        EE_SCREENS_SH_BUTTON_TEXT => {
-            let s = string(a as u32);
-            c.shell_button_set_text(ctl, Text::of(&s), b as usize);
             0
         }
         EE_SCREENS_SH_APPEND_STRING => {
@@ -275,60 +265,6 @@ pub(crate) fn call<C: Cpp + ?Sized>(c: &mut C, ctl: usize, op: u32, a: i64, b: i
             }
             0
         }
-        EE_SCREENS_SH_CLEAR_RADIO_BITMAPS => {
-            c.sh_radio_clear_down_checked(ctl);
-            c.sh_radio_clear_up_checked(ctl);
-            c.sh_radio_clear_down_unchecked(ctl);
-            c.sh_radio_clear_up_unchecked(ctl);
-            0
-        }
-        EE_SCREENS_SH_LIST_SELECTION => {
-            let mut s: u32 = 0;
-            if c.sh_form_list_selection(ctl, a, OutUL::of(&mut s)) != 0 {
-                -1
-            } else {
-                s as i64
-            }
-        }
-        EE_SCREENS_SH_EDITOR_PLAYER => editor_player(c) as i64,
-        EE_SCREENS_SH_TECH_TREE_MOVE => {
-            c.sh_tech_tree_move(a as u32 as i32, (a >> 32) as u32 as i32, b as u32 as i32, (b >> 32) != 0);
-            0
-        }
-        EE_SCREENS_SH_LIST_OF_COMBO_SELECTION => {
-            let mut s: u32 = 0;
-            c.sh_combo_list_selection(ctl, OutUL::of(&mut s));
-            s as i64
-        }
-        EE_SCREENS_SH_NEW_BITMAP => {
-            // texture a's picture on the form's screen (b) or the game's
-            let bitmap = c.sh_bitmap_new();
-            if b != 0 {
-                c.sh_bitmap_texture_form(bitmap, a as usize, ctl);
-            } else {
-                c.sh_bitmap_texture_global(bitmap, a as usize);
-            }
-            bitmap as i64
-        }
-        EE_SCREENS_SH_BITMAP_COORDS => {
-            c.sh_bitmap_coords(a as usize, f[0], f[1], f[2], f[3]);
-            0
-        }
-        EE_SCREENS_SH_TEXTURE_SIZE => {
-            f[0] = c.sh_texture_width(a as usize);
-            f[1] = c.sh_texture_height(a as usize);
-            0
-        }
-        EE_SCREENS_SH_SELECT_TAB => {
-            // the editor's tab (b's high word) and page: posted to the UI thread (a == 0, when there is one)
-            let (tab, page) = ((b >> 32) as u8, b as i32);
-            if a == 0 && c.sh_has_user_interface() {
-                c.sh_post_select_tab(tab, page);
-            } else {
-                c.sh_select_tab(ctl, tab, page);
-            }
-            0
-        }
         EE_SCREENS_SH_LIST_CURRENT => {
             let mut s: u32 = 0;
             let r = c.sh_list_current(ctl, OutUL::of(&mut s));
@@ -339,10 +275,12 @@ pub(crate) fn call<C: Cpp + ?Sized>(c: &mut C, ctl: usize, op: u32, a: i64, b: i
             }
         }
         EE_SCREENS_SH_FORM_CHECKED => {
-            let control = c.sh_form_control(ctl, a);
-            if c.sh_is_radio(control) {
-                c.sh_radio_checked(control) as i64
+            use crate::screens::editor_players::TechFilter;
+            if let Some(filter) = TechFilter::from_id(a as u32) {
+                // Tech type radios live in the editor model, including during a scripted list rebuild.
+                (c.sh_tech_filter(ctl) == filter as i32) as i64
             } else {
+                let control = c.sh_form_control(ctl, a);
                 c.sh_check_checked(control) as i64
             }
         }

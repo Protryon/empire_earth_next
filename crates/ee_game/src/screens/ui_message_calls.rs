@@ -92,7 +92,8 @@ pub(crate) fn ui_message<C: Cpp + ?Sized>(c: &mut C, ui: usize, op: u32, a: i64,
             let main = main_form(c);
             c.uim_saved_group(main, a as u64);
         }
-        EE_SCREENS_UI_OP_SELECT_SERVER => c.uim_select_server(ui),
+        // The original server picker (form 38) has no sender in the current lobby.
+        EE_SCREENS_UI_OP_SELECT_SERVER => {}
         EE_SCREENS_UI_OP_MOTD => c.uim_motd(ui, p, b as usize),
         EE_SCREENS_UI_OP_DELETE_WSTRING => c.uim_delete_wstring(p),
         _ => {}
@@ -133,6 +134,13 @@ mod tests {
                  uim_icon_bar_posted_clear(1)"
             )
         );
+    }
+
+    #[test]
+    fn retired_server_picker_message_does_not_touch_the_lobby() {
+        let mut fake = Fake::default();
+        assert_eq!(ui_message(&mut fake, 1, EE_SCREENS_UI_OP_SELECT_SERVER, 0, 0, 0), 0);
+        assert!(fake.log.is_empty());
     }
 
     #[test]

@@ -101,14 +101,8 @@ pub(crate) fn sh_form_control(control: usize, id: i64) -> usize {
 
 // ---- the forms and managers
 
-pub(crate) fn um_current_form(manager: usize) -> usize {
-    mgr(ui(manager), M::CurrentForm, 0) as usize
-}
 pub(crate) fn um_form_by_id(manager: usize, id: u32) -> usize {
     direct::form_by_id(ui(manager), id as u32) as usize
-}
-pub(crate) fn form_keyboard_captured(form: usize) -> bool {
-    direct::form_call(ui(form), F::KeyboardCaptured, 0, 0) != 0
 }
 pub(crate) fn form_manager(form: usize) -> usize {
     direct::form_call(ui(form), F::Manager, 0, 0) as usize
@@ -128,16 +122,6 @@ pub(crate) fn manager_unlock_for_copy() {
 /// `IsFormVisible(GetFormByID(id))`.
 pub(crate) fn manager_form_visible(form: u32) -> bool {
     mgr(manager(), M::IsFormVisible, form_by_id(form) as isize) != 0
-}
-/// `GetFormByID(id)->SetFormOpenEvent(event)` (the Rust form's event 0).
-pub(crate) fn manager_form_set_open_event(form: u32, event: usize) {
-    direct::form_call(form_by_id(form), F::SetEvent, 0, event as isize);
-}
-pub(crate) fn manager_pop_to(form: u32) {
-    mgr(manager(), M::PopTo, form_by_id(form) as isize);
-}
-pub(crate) fn manager_push(form: u32) {
-    mgr(manager(), M::Push, form_by_id(form) as isize);
 }
 pub(crate) fn manager_form(form: u32) -> usize {
     form_by_id(form) as usize

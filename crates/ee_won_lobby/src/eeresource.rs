@@ -169,8 +169,8 @@ pub(crate) fn named_text(name: &CStr) -> String {
     crate::lobbytext::units(data).into_iter().filter_map(char::from_u32).collect()
 }
 
-/// String `index`'s current `EeWonGstr*` (initializing to the empty text if unset).
-pub(crate) fn string_data(index: usize) -> *mut ee_won_gui::guistrobj::EeWonGstr {
+/// String `index`'s current `TextHandle*` (initializing to the empty text if unset).
+pub(crate) fn string_data(index: usize) -> *mut crate::text_handle::TextHandle {
     let Some(slot) = STRINGS.get(index) else {
         eprintln!("EELobbyResource: no string {}", index as u32);
         std::process::abort();
@@ -287,7 +287,7 @@ mod tests {
         assert_eq!(LOG.with(|l| l.take()), reads);
         // the reset: every string the empty text
         ee_won_eeresource_destroy();
-        let empty = ee_won_gui::guistrobj::ee_won_gstr_empty();
+        let empty = crate::text_handle::ee_won_gstr_empty();
         for i in 0..EE_RESOURCES.len() {
             assert_eq!(string_data(i), empty);
         }

@@ -105,6 +105,47 @@ fn object_number(word: &str) -> Option<crate::screens::editor_object::ObjectNumb
     }
 }
 
+fn object_player(word: &str) -> Option<crate::screens::editor_object::ObjectPlayer> {
+    use crate::screens::editor_object::ObjectPlayer;
+    match word.strip_prefix('%').map(strtoul_0) {
+        Some(236) => Some(ObjectPlayer::Owner),
+        Some(259) => Some(ObjectPlayer::VisibleBy),
+        Some(263) => Some(ObjectPlayer::SelectedBy),
+        Some(_) => None,
+        // Owner, family and class shared an ID. A lookup by ID still selects class.
+        None if strtoul_0(word) == 0x841 => None,
+        None => ObjectPlayer::from_id(strtoul_0(word)),
+    }
+}
+
+fn object_choice(word: &str) -> Option<crate::screens::editor_object::ObjectChoice> {
+    use crate::screens::editor_object::ObjectChoice;
+    match word.strip_prefix('%').map(strtoul_0) {
+        Some(248) => Some(ObjectChoice::Proximity),
+        Some(251) => Some(ObjectChoice::Attribute),
+        Some(261) => Some(ObjectChoice::State),
+        Some(_) => None,
+        // Form::control_by_id searches backwards. ID 0x849 selected the later
+        // near-object list, so only the indexed slot selects proximity.
+        None if strtoul_0(word) == 0x849 => None,
+        None => ObjectChoice::from_id(strtoul_0(word)),
+    }
+}
+
+fn object_filter(word: &str) -> Option<crate::screens::editor_object::ObjectFilter> {
+    use crate::screens::editor_object::ObjectFilter;
+    match word.strip_prefix('%').map(strtoul_0) {
+        Some(245) => Some(ObjectFilter::Area),
+        Some(247) => Some(ObjectFilter::Near),
+        Some(250) => Some(ObjectFilter::Attribute),
+        Some(258) => Some(ObjectFilter::VisibleBy),
+        Some(260) => Some(ObjectFilter::HasState),
+        Some(262) => Some(ObjectFilter::SelectedBy),
+        Some(_) => None,
+        None => ObjectFilter::from_id(strtoul_0(word)),
+    }
+}
+
 fn object_flag(word: &str) -> Option<crate::screens::editor_object::ObjectFlag> {
     use crate::screens::editor_object::ObjectFlag;
     match (word, strtoul_0(word)) {
@@ -806,6 +847,17 @@ pub fn step(w: &[String]) -> Step {
                     return;
                 }
             }
+            #[cfg(not(test))]
+            if c == "combo" {
+                if let Some(role) = object_player(w1) {
+                    return crate::screens::editor_tabsx::select_object_player(x::editor(), role, l(2) as u32);
+                }
+                if let Some(choice) = object_choice(w1) {
+                    return crate::screens::editor_form_ffi::update_model(x::editor(), |m| {
+                        choice.select(&mut m.object_fields, l(2) as u32)
+                    });
+                }
+            }
             // The retired area combo now selects the model mode directly, just as the iced dropdown does.
             if c == "combo" && strtoul_0(w1) == 0x898 {
                 let mode = l(2) as u32;
@@ -824,6 +876,12 @@ pub fn step(w: &[String]) -> Step {
             // selection-changed event processed, a slider moved and its range-changed event processed, a radio
             // checked (it fires unless it was checked)
             use crate::screens::editor_elevation::ElevationRow;
+            if let ("radio", Some(filter)) = (c, x::tech_filter(w1)) {
+                return x::select_tech_filter(filter);
+            }
+            if let ("radio", Some(page)) = (c, x::player_page(w1)) {
+                return x::select_player_page(page);
+            }
             if let ("radio", Some(filter)) = (c, x::unit_filter(w1)) {
                 return x::select_unit_filter(filter);
             }
@@ -870,6 +928,7 @@ pub fn step(w: &[String]) -> Step {
         }),
         "controls" => Box::new(|out: &mut Vec<String>| {
             // controls ID...: editor controls' display modes (and a label's first line)
+            let headings = x::editor_snapshot().player_headings;
             for word in &w[1..] {
                 use crate::screens::editor_form::{
                     HELP_ID, HELP_INDEX, MINIMAP_ID, MINIMAP_INDEX, STATUS_ID, STATUS_INDEX,
@@ -879,6 +938,27 @@ pub fn step(w: &[String]) -> Step {
                     .map_or_else(|| strtoul_0(word) == MINIMAP_ID, |i| strtoul_0(i) == MINIMAP_INDEX)
                 {
                     out.push(format!("  {word} mode={}", u8::from(x::editor_snapshot().minimap_visible)));
+                    continue;
+                }
+                if x::tech_arrow(word).is_some()
+                    || x::max_players(word)
+                    || x::set_all_players(word)
+                    || x::player_page(word).is_some()
+                    || x::tech_filter(word).is_some()
+                {
+                    out.push(format!("  {word} mode=1"));
+                    continue;
+                }
+                let heading = match word.strip_prefix('%') {
+                    Some(slot) => headings.at(strtoul_0(slot)),
+                    None => headings.by_id(strtoul_0(word)),
+                };
+                if let Some(heading) = heading {
+                    out.push(format!(
+                        "  {word} mode={} '{}'",
+                        u8::from(heading.shown),
+                        d::editor_string(heading.string)
+                    ));
                     continue;
                 }
                 if word.strip_prefix('%').map_or_else(|| strtoul_0(word) == HELP_ID, |i| strtoul_0(i) == HELP_INDEX) {
@@ -894,6 +974,11 @@ pub fn step(w: &[String]) -> Step {
                 }
                 if let Some(row) = x::toolbar_row(word) {
                     out.push(format!("  {word} mode={}", u8::from(row.visible(&x::editor_snapshot()))));
+                    continue;
+                }
+                if let Some(filter) = object_filter(word) {
+                    let state = x::editor_snapshot().object_fields.filters[filter as usize];
+                    out.push(format!("  {word} mode=1 state={}", state as u32));
                     continue;
                 }
                 if let Some(row) = x::terrain_row(word) {
@@ -944,10 +1029,6 @@ pub fn step(w: &[String]) -> Step {
                         String::new()
                     };
                     s += &format!(" '{first}'");
-                }
-                if kind == 12 {
-                    // kControlTypeTriStateCheckBox
-                    s += &format!(" state={}", h(O::TriStateCheckState, control, &[]) as u32);
                 }
                 out.push(s);
             }
@@ -1096,6 +1177,26 @@ pub fn step(w: &[String]) -> Step {
             hs(O::EditSetText, x::editor_control(w1), text);
         }),
         "buttonup" => Box::new(|_: &mut Vec<String>| {
+            if let Some(filter) = x::tech_filter(w1) {
+                return x::select_tech_filter(filter);
+            }
+            if let Some(arrow) = x::tech_arrow(w1) {
+                // The script sends only ButtonUp. Single transfers start on ButtonDown.
+                if !arrow.single() {
+                    x::move_technology(arrow);
+                }
+                return;
+            }
+            if x::set_all_players(w1) {
+                return x::copy_first_player_to_all();
+            }
+            if let Some(page) = x::player_page(w1) {
+                return x::select_player_page(page);
+            }
+            #[cfg(not(test))]
+            if let Some(filter) = object_filter(w1) {
+                return crate::screens::editor_tabsx::cycle_object_filter(x::editor(), filter);
+            }
             if let Some(filter) = x::unit_filter(w1) {
                 return x::select_unit_filter(filter);
             }
@@ -1108,8 +1209,21 @@ pub fn step(w: &[String]) -> Step {
             h(O::ButtonUp, x::editor_control(w1), &[]);
         }),
         "changesel" => Box::new(|_: &mut Vec<String>| {
+            if x::max_players(w1) {
+                return x::choose_player_count(l(2) as usize);
+            }
             if let Some(row) = x::map_row(w1) {
                 return x::pick_map(row.id, l(2) as usize);
+            }
+            #[cfg(not(test))]
+            if let Some(role) = object_player(w1) {
+                return crate::screens::editor_tabsx::select_object_player(x::editor(), role, l(2) as u32);
+            }
+            #[cfg(not(test))]
+            if let Some(choice) = object_choice(w1) {
+                return crate::screens::editor_form_ffi::update_model(x::editor(), |m| {
+                    choice.select(&mut m.object_fields, l(2) as u32)
+                });
             }
             // changesel ID LINE: the original script called SetCurrentSelection and then
             // ChangeSelection. Both fire the operator event, which may have advanced the rows.
@@ -1366,6 +1480,17 @@ mod tests {
         assert_eq!(object_radio("0x835"), Some(ObjectMode::Specification));
         assert_eq!(object_radio("228"), None);
         assert_eq!(object_radio("%230"), None);
+        assert_eq!(object_choice("%248"), Some(crate::screens::editor_object::ObjectChoice::Proximity));
+        assert_eq!(object_choice("0x849"), None);
+        assert_eq!(object_choice("%251"), object_choice("0x84b"));
+        assert_eq!(object_choice("%249"), None);
+        assert_eq!(object_player("%236"), Some(crate::screens::editor_object::ObjectPlayer::Owner));
+        assert_eq!(object_player("%259"), object_player("0x84f"));
+        assert_eq!(object_player("%263"), object_player("0x853"));
+        assert_eq!(object_player("0x841"), None);
+        assert_eq!(object_choice("%261"), object_choice("0x851"));
+        assert_eq!(object_filter("%250"), Some(crate::screens::editor_object::ObjectFilter::Attribute));
+        assert_eq!(object_filter("0x84a"), object_filter("%250"));
         assert_eq!(object_number("%253"), object_number("0x84a"));
         assert_eq!(object_flag("%234"), Some(crate::screens::editor_object::ObjectFlag::Dynamic));
     }

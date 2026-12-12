@@ -749,9 +749,6 @@ pub(crate) fn ug_update_interface(_ui: usize) {
 pub(crate) fn uim_change_rasterizer(_ui: usize, a: i64, b: i64) {
     uic::ee_screens_ui_change_rasterizer(a as i32, b as i32)
 }
-pub(crate) fn uim_select_server(_ui: usize) {
-    uic::ee_screens_ui_open_select_server()
-}
 pub(crate) fn uim_motd(_ui: usize, a: usize, b: usize) {
     uic::ee_screens_ui_show_motd(a as *const c_void, b as *const c_void)
 }

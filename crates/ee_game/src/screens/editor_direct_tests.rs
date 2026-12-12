@@ -78,9 +78,3 @@ fn the_maker_s_texts_are_sepl_text_s() {
     assert_eq!(sepl_text(EE_SCREENS_SEPL_TEXT_NUMBER, 0, -12), b"-12".to_vec());
     assert_eq!(sepl_text(99, 0, 5), b"".to_vec());
 }
-
-#[test]
-fn the_action_names_lose_their_nul() {
-    assert_eq!(action_name(0), b"Invalid");
-    assert_eq!(action_name(-7), b"");
-}

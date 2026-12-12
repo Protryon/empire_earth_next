@@ -117,12 +117,6 @@ pub struct EeAppSettingsFields {
     pub mGameLog: i32,
     /// port: the audio device's name (empty: the system's default)
     pub mAudioDevice: [c_char; 128],
-    /// port: the scenario editor sub-dialogs (Map/Players/Areas/Instructions/Groups/Tech) drawn by iced
-    /// (config.yaml `ui_iced: editor_subscreens`)
-    pub mIcedEditorSubscreens: bool,
-    /// port: the scenario editor triggers/conditions/effects/actions sub-dialogs drawn by iced (config.yaml
-    /// `ui_iced: editor_triggers`)
-    pub mIcedEditorTriggers: bool,
     /// port: explicit windowed client width in pixels (config.yaml `display: window_width`; 0 = auto 80% of display)
     pub mWindowWidth: i32,
     /// port: explicit windowed client height in pixels (config.yaml `display: window_height`; 0 = auto 80% of display)
@@ -220,8 +214,6 @@ impl Default for EeAppSettingsFields {
             mMaximumZoomOut: 200,
             mGameLog: 1,
             mAudioDevice: [0; 128],
-            mIcedEditorSubscreens: true,
-            mIcedEditorTriggers: true,
             mWindowWidth: 0,
             mWindowHeight: 0,
         }
@@ -419,8 +411,6 @@ fn setting_rows() -> Vec<Row> {
         flag("audio", "ambient_sounds", s_bool!(mAmbientSounds)),
         row("audio", "max_sounds", Percent, s_float!(mMaxNumberOfSounds), 0, ANY_MAXIMUM, true),
         flag("audio", "mute_in_background", s_bool!(mMuteInBackground)),
-        flag("ui_iced", "editor_subscreens", s_bool!(mIcedEditorSubscreens)),
-        flag("ui_iced", "editor_triggers", s_bool!(mIcedEditorTriggers)),
         row("input", "mouse_sensitivity", Percent, s_float!(mMouseSensitivity), 1, ANY_MAXIMUM, true),
         flag("input", "right_hand_mouse", s_bool!(mRightHandMouseOrientation)),
         row("input.scroll", "side_speed", Percent, s_float!(mSideScrollSpeed), 1, ANY_MAXIMUM, true),

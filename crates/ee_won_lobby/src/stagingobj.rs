@@ -28,7 +28,9 @@ const LOBBY_EVENT_ENTERED_STAGING: isize = 0x186bd;
 const LOBBY_EVENT_LEFT_STAGING: isize = 0x186c0;
 const LOBBY_EVENT_STAGING_CHANGED: isize = 0x186dd;
 /// The component event types it handles (LobbyEvent_JoinGame, LobbyEvent_GameAction).
+#[cfg(test)]
 const EVENT_JOIN_GAME: isize = 100027;
+#[cfg(test)]
 const EVENT_GAME_ACTION: isize = 100017;
 
 /// A read buffer's `ReadBufferException` (the original's `HandleMessage` caught it and did nothing more).
@@ -50,9 +52,10 @@ pub enum EeWonStagingCall {
     /// The host (1), leave (2), logout (3) and start/ready (4) buttons (`c`).
     Control = 1,
     /// A component event: `c` its type, `a` the event.
+    #[cfg(test)]
     ComponentEvent,
     /// `HandleMessage(*a, b)`: `c` the bytes from the buffer's position, `d` their length.
-    HandleMessage,
+    HandleMessage = 3,
     SendToCaptain,
     BroadcastToGame,
     /// `SendToClient(b, message)`.
@@ -491,6 +494,7 @@ impl EeWonStaging {
     }
 
     /// Handles join-game and game-action events from the game lists.
+    #[cfg(test)]
     pub fn component_event(&self, kind: isize, event: *mut c_void) {
         match kind {
             EVENT_JOIN_GAME => {
@@ -503,6 +507,7 @@ impl EeWonStaging {
     }
 
     /// Runs a game list action: options, join, ping, show or hide details, direct connect.
+    #[cfg(test)]
     fn handle_game_action(&self, event: *mut c_void) {
         let g = self.h().on_ptr(Op::EventActionGame, event);
         if g.is_null() {
@@ -1220,6 +1225,7 @@ impl EeWonStaging {
         let m = Msg { buffer: a, data: c as *const u8, length: d.max(0) as usize };
         match call {
             EeWonStagingCall::Control => self.control(c),
+            #[cfg(test)]
             EeWonStagingCall::ComponentEvent => self.component_event(c, a),
             // SAFETY: HandleMessage's caller passes valid bytes for the call
             EeWonStagingCall::HandleMessage => unsafe { self.handle_message(a, b, m.data, m.length) },

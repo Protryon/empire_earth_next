@@ -1,6 +1,6 @@
 //! The graphics thread object's engine bodies (LLE round 8, from `src/RTS Engine/Graphics/RTSGraphics.cpp`): the
 //! graphics thread's construction and teardown, one pass of its loop, its messages, the frame (`Render`), the WON
-//! lobby's iced frame, the render objects' passes, the pause and resume handshakes and the surface chain.
+//! lobby's iced frame, the render objects' passes, the pause and resume handshakes and the render target.
 //!
 //! LLE/UI round 8 folded the original's pair (RTSGraphics, the engine's abstract base, and EEGraphics, the game's one
 //! concrete class) into one class with no virtuals, `EEGraphics` (`ee/EEGraphics.h`); its members are the record
@@ -16,7 +16,7 @@
 use core::ffi::{c_char, c_void};
 use core::ptr::{addr_of, addr_of_mut, read_volatile, write_volatile};
 
-use crate::rts::{EeCxxGeRasterizer, EeCxxGeSurface, EeCxxRtsMouse, EeCxxTsEvent, EeCxxTsThread, EeCxxUiManager};
+use crate::rts::{EeCxxGeRasterizer, EeCxxGeSurface, EeCxxRtsMouse, EeCxxTsEvent, EeCxxTsThread};
 
 /// The graphics thread object's members (`ee/EEGraphics.h`: RTSGraphics' then EEGraphics' own), in the class's order:
 /// the class's only base.
@@ -27,9 +27,6 @@ pub struct EeRtsGraphicsFields {
     pub mScreen: u32,
     /// message 0x40e: the overdraw display mode
     pub mShowOverdraw: bool,
-    pub mL50: i32,
-    /// message 0x408 (clearing it redraws the UI)
-    pub mB54: bool,
     /// (= true; volatile)
     pub mIsPaused: bool,
     /// PostResume waits for it to clear (volatile)
@@ -38,14 +35,8 @@ pub struct EeRtsGraphicsFields {
     pub mIsResumePending: bool,
     /// message 0x401: the thread ends
     pub mIsQuitting: bool,
-    pub mIsWindowed: bool,
     /// message 0x40a
     pub mIsSlowPlayback: bool,
-    /// Reserved legacy frame fields preserve the graphics record layout.
-    pub mLobbySerial: u32,
-    pub mLobbySecondaryWidth: u32,
-    pub mLobbySecondaryHeight: u32,
-    pub mLobbyShownTime: u32,
     /// (named by the ctor's asserts)
     pub mThread: *mut EeCxxTsThread,
     pub mRasterizer: *mut EeCxxGeRasterizer,
@@ -56,10 +47,6 @@ pub struct EeRtsGraphicsFields {
     pub mMouse: *mut EeCxxRtsMouse,
     /// the screen's secondary surface
     pub mSurface: *mut EeCxxGeSurface,
-    pub mU38: *mut EeCxxGeSurface,
-    pub mUIManager: *mut EeCxxUiManager,
-    /// Reserved legacy frame pointer. No surface is allocated.
-    pub mLobbyFrame: *mut EeCxxGeSurface,
     /// the render objects' kinds in draw order ([`super::render_objects`]; were a `std::vector<RTSRenderObject*>`,
     /// changed by the messages 0x404..0x406)
     pub mRenderObjects: [u8; 16],
@@ -77,11 +64,8 @@ ee_base::cpp_shims! {
     fn set_rasterizer(graphics: usize, rasterizer: usize) = rust::set_rasterizer;
     fn surface(graphics: usize) -> usize = rust::surface;
     fn set_surface_field(graphics: usize, surface: usize) = rust::set_surface_field;
-    fn set_u38(graphics: usize, surface: usize) = rust::set_u38;
     fn mouse(graphics: usize) -> usize = rust::mouse;
     fn set_mouse(graphics: usize, mouse: usize) = rust::set_mouse;
-    fn ui_manager(graphics: usize) -> usize = rust::ui_manager;
-    fn set_ui_manager(graphics: usize, manager: usize) = rust::set_ui_manager;
     fn thread_name() -> *const c_char = crate::rts::ge_direct::graphics_thread_name;
     fn handle_message(graphics: usize, message: u32, first: usize, second: usize) = rust::game_handle_message;
     fn render(graphics: usize, draw_mouse: bool, show_scene: bool) = rust::render;
@@ -105,7 +89,6 @@ ee_base::cpp_shims! {
     fn lobby_shown() -> bool = crate::won_glue::entry::lobby_shown;
     fn lobby_lock() = crate::won_glue::entry::lobby_lock;
     fn lobby_unlock() = crate::won_glue::entry::lobby_unlock;
-    fn ui_redraw_all() = ee_base::plat_ui::frame::request_redraw;
     fn raster_secondary(rasterizer: usize, screen: u32) -> usize = crate::rts::ge_direct::raster_secondary;
     fn raster_vsync(rasterizer: usize, on: bool, screen: u32) = crate::rts::ge_direct::raster_vsync;
     fn raster_overdraw(rasterizer: usize, on: bool, screen: u32) = crate::rts::ge_direct::raster_debug_mode;
@@ -116,9 +99,6 @@ ee_base::cpp_shims! {
     fn raster_end(rasterizer: usize, screen: u32) -> i32 = crate::rts::ge_direct::raster_end;
     fn raster_show(rasterizer: usize, screen: u32) -> i32 = crate::rts::ge_direct::raster_show;
     fn raster_alpha_ref_zero(rasterizer: usize, screen: u32) = crate::rts::ge_direct::raster_alpha_ref_zero;
-    fn surf_attached(surface: usize, index: u32) -> usize = crate::rts::ge_direct::surf_attached;
-    fn surf_attached_count(surface: usize) -> u32 = crate::rts::ge_direct::surf_attached_count;
-    fn surf_type(surface: usize) -> u32 = crate::rts::ge_direct::surf_type;
     fn surf_text_unlock(surface: usize) = crate::rts::ge_direct::surf_text_unlock;
     fn surf_width(surface: usize) -> u32 = crate::rts::ge_direct::surf_width;
     fn surf_height(surface: usize) -> u32 = crate::rts::ge_direct::surf_height;
@@ -212,45 +192,18 @@ mod rust {
     pub fn set_surface_field(graphics: usize, surface: usize) {
         g(graphics).mSurface = core::ptr::with_exposed_provenance_mut(surface);
     }
-    pub fn set_u38(graphics: usize, surface: usize) {
-        g(graphics).mU38 = core::ptr::with_exposed_provenance_mut(surface);
-    }
     pub fn mouse(graphics: usize) -> usize {
         g(graphics).mMouse as usize
     }
     pub fn set_mouse(graphics: usize, mouse: usize) {
         g(graphics).mMouse = core::ptr::with_exposed_provenance_mut(mouse);
     }
-    pub fn ui_manager(graphics: usize) -> usize {
-        g(graphics).mUIManager as usize
-    }
-    pub fn set_ui_manager(graphics: usize, manager: usize) {
-        g(graphics).mUIManager = core::ptr::with_exposed_provenance_mut(manager);
-    }
 }
 
 const OK: i32 = 0;
 /// `kErrorFailed`: the surfaces were lost.
 const FAILED: i32 = 9;
-/// `kSurfaceZBuffer`.
-const SURFACE_Z_BUFFER: u32 = 3;
 const MESSAGE_QUIT: u32 = 0x401;
-
-/// The surface the mouse restores (`mU38`): the last of the chain before a z-buffer.
-fn surface_chain<C: GraphicsCpp>(c: &mut C, graphics: usize, first: usize) {
-    let mut s = first;
-    while s != 0 {
-        c.set_u38(graphics, s);
-        if c.surf_attached_count(s) == 0 {
-            break;
-        }
-        let next = c.surf_attached(s, 0);
-        if c.surf_type(next) == SURFACE_Z_BUFFER {
-            break;
-        }
-        s = c.surf_attached(s, 0);
-    }
-}
 
 fn gf<'a, C: GraphicsCpp>(c: &mut C, graphics: usize) -> &'a mut EeRtsGraphicsFields {
     crate::gamecpp::records::at_head_mut(c.fields(graphics) as usize, 0)
@@ -264,7 +217,7 @@ fn vol_write<T>(r: &mut T, v: T) {
     unsafe { write_volatile(addr_of_mut!(*r), v) }
 }
 
-/// `RTSGraphics::RTSGraphics`: the events, the members, the surface chain, the thread (waited for).
+/// `RTSGraphics::RTSGraphics`: the events, the members, the thread (waited for).
 #[allow(clippy::too_many_arguments)]
 pub fn construct<C: GraphicsCpp, P: GraphicsPlat>(
     c: &mut C,
@@ -273,8 +226,6 @@ pub fn construct<C: GraphicsCpp, P: GraphicsPlat>(
     rasterizer: usize,
     screen: u32,
     mouse: usize,
-    ui_manager: usize,
-    full_screen: bool,
     priority: i32,
 ) {
     let f = gf(c, graphics);
@@ -289,30 +240,20 @@ pub fn construct<C: GraphicsCpp, P: GraphicsPlat>(
     p.verify(r == OK, 74, b"TSScheduler::CreateEvent(this->mThreadDone) == keseOK");
     c.set_rasterizer(graphics, rasterizer);
     let surface = c.raster_secondary(rasterizer, screen);
-    c.set_surface_field(graphics, surface);
+    set_surface(c, graphics, surface);
     c.set_mouse(graphics, mouse);
-    c.set_ui_manager(graphics, ui_manager);
     f.mScreen = screen;
-    f.mL50 = 0;
-    f.mB54 = false;
     f.mIsPaused = true;
     f.mIsQuitting = false;
     f.mIsPausePending = false;
     f.mIsResumePending = false;
-    f.mIsWindowed = !full_screen;
     f.mIsSlowPlayback = false;
     f.mShowOverdraw = false;
-    f.mLobbySerial = 0;
-    f.mLobbySecondaryWidth = 0;
-    f.mLobbySecondaryHeight = 0;
-    f.mLobbyShownTime = 0;
-    f.mLobbyFrame = core::ptr::null_mut();
     // the render objects' list empty and EEGraphics' own members cleared before the thread starts (the C++
     // object's record is not zeroed; EEGraphics' constructor body, gamecpp render_to.rs, makes the event)
     f.mRenderObjectCount = 0;
     f.mMessageQueueDone = core::ptr::null_mut();
     vol_write(&mut f.mLockMode, 0);
-    surface_chain(c, graphics, surface);
     let r = p.thread_new(&mut f.mThread, graphics);
     let thread = f.mThread.cast();
     p.verify(r == OK, 111, b"TSScheduler::CreateThread(this->mThread, RTSGraphics::Main, (void*)this) == keseOK");
@@ -439,13 +380,6 @@ pub fn handle_message<C: GraphicsCpp>(c: &mut C, graphics: usize, message: u32, 
             c.set_rasterizer(graphics, first);
             f.mScreen = second as u32;
         }
-        0x409 => c.set_ui_manager(graphics, first),
-        0x408 => {
-            f.mB54 = on;
-            if !f.mB54 && c.ui_manager(graphics) != 0 {
-                c.ui_redraw_all();
-            }
-        }
         0x40a => f.mIsSlowPlayback = on,
         0x40e => {
             let r = c.rasterizer(graphics);
@@ -562,11 +496,10 @@ pub fn post_resume<C: GraphicsCpp, P: GraphicsPlat>(c: &mut C, p: &mut P, graphi
     p.thread_post(f.mThread.cast(), 0x403, 0, 0);
 }
 
-/// `RTSGraphics::SetSurface`: the surface drawn on and the mouse's restore surface (the chain's last before the
-/// z-buffer).
+/// Select the render target. The pointer is composited by the renderer, so no secondary
+/// restore target is needed from the attached surfaces.
 pub fn set_surface<C: GraphicsCpp>(c: &mut C, graphics: usize, surface: usize) {
     c.set_surface_field(graphics, surface);
-    surface_chain(c, graphics, surface);
 }
 
 /// The Rust objects' calls.
@@ -690,16 +623,8 @@ use ee_base::shim::ShimFfi as Ffi;
 
 /// `EEGraphics::EEGraphics`: RTSGraphics' construction, then the game's (gamecpp render_to.rs).
 #[cfg(not(test))]
-pub fn construct_direct(
-    graphics: usize,
-    rasterizer: usize,
-    screen: u32,
-    mouse: usize,
-    ui_manager: usize,
-    full_screen: bool,
-    priority: i32,
-) {
-    construct(&mut Ffi, &mut Plat, graphics, rasterizer, screen, mouse, ui_manager, full_screen, priority);
+pub fn construct_direct(graphics: usize, rasterizer: usize, screen: u32, mouse: usize, priority: i32) {
+    construct(&mut Ffi, &mut Plat, graphics, rasterizer, screen, mouse, priority);
     crate::gamecpp::render_to::ee_gamecpp_gfx_construct(graphics as *mut c_void);
 }
 
@@ -791,18 +716,11 @@ mod tests {
         Box::new(EeRtsGraphicsFields {
             mScreen: 2,
             mShowOverdraw: false,
-            mL50: 0,
-            mB54: false,
             mIsPaused: true,
             mIsPausePending: false,
             mIsResumePending: false,
             mIsQuitting: false,
-            mIsWindowed: false,
             mIsSlowPlayback: false,
-            mLobbySerial: 0,
-            mLobbySecondaryWidth: 0,
-            mLobbySecondaryHeight: 0,
-            mLobbyShownTime: 0,
             mThread: core::ptr::null_mut(),
             mRasterizer: core::ptr::null_mut(),
             mRenderNow: core::ptr::null_mut(),
@@ -810,9 +728,6 @@ mod tests {
             mThreadDone: core::ptr::null_mut(),
             mMouse: core::ptr::null_mut(),
             mSurface: core::ptr::null_mut(),
-            mU38: core::ptr::null_mut(),
-            mUIManager: core::ptr::null_mut(),
-            mLobbyFrame: core::ptr::null_mut(),
             mRenderObjects: [0; 16],
             mRenderObjectCount: 0,
             mMessageQueueDone: core::ptr::null_mut(),
@@ -830,16 +745,12 @@ mod tests {
     }
 
     #[test]
-    fn the_surface_chain_stops_before_the_z_buffer() {
+    fn changing_render_targets_only_updates_the_draw_surface() {
         let mut f = record();
         let mut c = fake(&mut f);
-        // 0x10 -> 0x11 (attached: 0x12, a z-buffer)
-        c.answer("surf_attached_count", &[1, 1]);
-        c.answer("surf_attached", &[0x11, 0x11, 0x12]);
-        c.answer("surf_type", &[0, 3]);
         set_surface(&mut c, 1, 0x10);
-        let sets: Vec<_> = c.log.iter().filter(|l| l.starts_with("set_u38")).cloned().collect();
-        assert_eq!(sets, ["set_u38(1, 16)", "set_u38(1, 17)"]);
+        set_surface(&mut c, 1, 0);
+        assert_eq!(c.calls(), "set_surface_field(1, 16)\nset_surface_field(1, 0)");
     }
 
     #[test]
@@ -860,11 +771,9 @@ mod tests {
     fn messages_set_the_flags_and_call_the_rasterizer() {
         let mut f = record();
         let mut c = fake(&mut f);
-        c.answer("ui_manager", &[0x60]);
         handle_message(&mut c, 1, 0x403, 0, 0);
         handle_message(&mut c, 1, 0x40e, 7, 0);
         handle_message(&mut c, 1, 0x407, 0x71, 5);
-        handle_message(&mut c, 1, 0x408, 0, 0);
         handle_message(&mut c, 1, 0x401, 0, 0);
         assert!(!f.mIsPaused);
         assert!(f.mShowOverdraw);
@@ -873,7 +782,6 @@ mod tests {
         let calls = c.calls();
         assert!(calls.contains("raster_overdraw(112, true, 2)"));
         assert!(calls.contains("set_rasterizer(1, 113)"));
-        assert!(calls.contains("ui_redraw_all()"));
     }
 
     #[test]

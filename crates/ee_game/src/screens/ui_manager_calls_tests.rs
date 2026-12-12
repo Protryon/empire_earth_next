@@ -8,7 +8,6 @@ const CALL: usize = 0x30;
 #[test]
 fn not_moved_ops_go_to_the_host() {
     assert_eq!(call(&mut Fake::default(), CALL, EE_SCREENS_UM_OP_CITIZENS, 0, 0), None);
-    assert_eq!(call(&mut Fake::default(), CALL, EE_SCREENS_UM_OP_BASE_MOUSE, 0, 0), None);
 }
 
 #[test]
@@ -55,32 +54,14 @@ fn the_editor_start_cases() {
 }
 
 #[test]
-fn the_keys() {
-    let mut f = Fake::default();
-    f.answer("um_key_just_pressed", &[1]);
-    assert_eq!(call(&mut f, CALL, EE_SCREENS_UM_OP_KEY_PRESSED, EE_SCREENS_UM_KEY_F9, 0), Some(1));
-    assert_eq!(f.calls(), "um_key_load(3)\num_key_just_pressed()");
-    let mut f = Fake::default();
-    f.answer("um_current_form", &[5, 5, 0]).answer("form_keyboard_captured", &[0, 1]);
-    assert_eq!(call(&mut f, CALL, EE_SCREENS_UM_OP_KEYS_FREE, 0, 0), Some(1));
-    assert_eq!(call(&mut f, CALL, EE_SCREENS_UM_OP_KEYS_FREE, 0, 0), Some(0));
-    assert_eq!(call(&mut f, CALL, EE_SCREENS_UM_OP_KEYS_FREE, 0, 0), Some(0));
-    assert_eq!(f.log.iter().filter(|l| l.starts_with("loading_saved_game")).count(), 1);
-}
-
-#[test]
 fn the_event_factories() {
     let mut f = Fake::default();
     for id in [15, 0xffff_ff00] {
         assert_eq!(game_event(&mut f, id), 0);
     }
-    for id in [1, 0xffff_ff00] {
-        assert_eq!(form_event(&mut f, id), 0);
-    }
+    assert_eq!(game_event(&mut f, EE_SCREENS_UMC_WNS_CANCEL), 0);
     assert!(f.log.is_empty());
-    f.answer("um_new_wns_cancel", &[4]).answer("um_new_wns_open", &[5]).answer("um_new_load_unit", &[6]);
-    assert_eq!(game_event(&mut f, EE_SCREENS_UMC_WNS_CANCEL), 4);
-    assert_eq!(form_event(&mut f, 8), 5);
+    f.answer("um_new_load_unit", &[6]);
     assert_eq!(game_event(&mut f, 27), 6);
 }
 
@@ -112,23 +93,40 @@ fn the_editor_form_and_forms() {
         "um_editor_form(1)\num_new_editor(1)\num_editor_form(1)\num_delete_editor(1)\num_clear_editor(1)"
     );
     let mut f = Fake::default();
-    f.answer("um_form_data_id", &[EE_SCREENS_UMC_FORM_MAIN_GAME as i64, 2]);
+    f.answer("um_form_data_id", &[EE_SCREENS_UMC_FORM_MAIN_GAME as i64, 30]);
     create_form(&mut f, 1, 2);
     create_form(&mut f, 1, 2);
     assert_eq!(f.calls(), "um_form_data_id(2)\num_new_main_game(1, 2)\num_form_data_id(2)\num_base_create_form(1, 2)");
 }
 
 #[test]
-fn the_superseded_choose_campaign_record_has_no_runtime_form() {
-    let mut f = Fake::default();
-    f.answer("um_form_data_id", &[10]);
-    assert_eq!(create_form(&mut f, 1, 2), 0);
-    assert_eq!(f.calls(), "um_form_data_id(2)");
-    assert!(crate::iced_ui::nav::model_backed(10).is_none());
+fn retired_test_campaign_and_demo_forms_have_no_runtime_owner() {
     let db = crate::iced_ui::ui_db::UiDb::repo();
-    for control in db.controls_of(10) {
-        assert!(db.control_events_at(10, control.form_index).next().is_none());
+    for id in [2, 10, 14, 39] {
+        let mut f = Fake::default();
+        f.answer("um_form_data_id", &[id as i64]);
+        assert_eq!(create_form(&mut f, 1, 2), 0);
+        assert_eq!(f.calls(), "um_form_data_id(2)");
+        assert!(crate::iced_ui::nav::model_backed(id).is_none());
+        for control in db.controls_of(id) {
+            assert!(db.control_events_at(id, control.form_index).next().is_none());
+        }
     }
+}
+
+#[test]
+fn obsolete_won_forms_are_skipped_but_the_lobby_return_form_is_live() {
+    for id in [21, 31, 32, 36, 37, 38] {
+        let mut f = Fake::default();
+        f.answer("um_form_data_id", &[id]);
+        assert_eq!(create_form(&mut f, 1, 2), 0);
+        assert_eq!(f.calls(), "um_form_data_id(2)");
+        assert!(!crate::iced_ui::creates_toolkit_control(id as u32, 0));
+    }
+    let mut f = Fake::default();
+    f.answer("um_form_data_id", &[30]).answer("um_base_create_form", &[42]);
+    assert_eq!(create_form(&mut f, 1, 2), 42);
+    assert!(crate::iced_ui::creates_toolkit_control(30, 29));
 }
 
 #[test]
@@ -157,6 +155,9 @@ fn retired_database_factories_have_no_toolkit_owners() {
         T::kDbControlVerticalScrollBar as u32,
         T::kDbControlHorizontalSlider as u32,
         T::kDbControlVerticalSlider as u32,
+        EE_SCREENS_UMC_WON_STAT_BOX,
+        EE_SCREENS_UMC_WON_ROOMS_BOX,
+        EE_SCREENS_UMC_WON_GAMES_BOX,
         EE_SCREENS_UMC_PING,
         EE_SCREENS_UMC_PGS_LINE_GRAPH,
     ];
@@ -169,7 +170,7 @@ fn retired_database_factories_have_no_toolkit_owners() {
 
 #[test]
 fn retired_and_model_backed_forms_skip_control_layout_and_background_lookup() {
-    for id in [3, 4, 10, 25, 26] {
+    for id in [2, 3, 4, 10, 14, 25, 26, 39] {
         let mut f = Fake::default();
         f.answer("ct_form_id", &[id])
             .answer("bt_form_id", &[id])

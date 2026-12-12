@@ -566,6 +566,7 @@ pub enum EeUiOp {
     /// The manager's `StartMusic(UWideString((const char*)a))` (the goldens trace the bytes' hash).
     FormMusicStart = 280,
     /// The manager's `CreateFormEvent(a)` -> the event.
+    #[cfg(test)]
     FormCreateFormEvent = 281,
     /// Table `a`'s `CreateControl(the manager)` -> the control.
     FormTableCreateControl = 282,
@@ -574,6 +575,7 @@ pub enum EeUiOp {
     /// Table `a`'s `RelayoutControl(control b, the manager)`.
     FormTableRelayout = 284,
     /// `delete` form manager `a`.
+    #[cfg(test)]
     FormManagerDelete = 285,
     /// `TSScheduler::CreateCriticalSection` -> the lock.
     FormLockNew = 286,
@@ -686,8 +688,10 @@ pub enum EeUiOp {
     /// `UIHotKey::DeleteHotKeys()`.
     MgrHotKeysDelete = 439,
     /// The manager's virtual `UpdateKeyboard()` -> its result.
+    #[cfg(test)]
     MgrVirtUpdateKeyboard = 440,
     /// The manager's virtual `UpdateMouse(f[0], f[1])` -> its result.
+    #[cfg(test)]
     MgrVirtUpdateMouse = 441,
     /// The sound manager's `Stop(instance a, false)`.
     MgrSoundStop = 442,

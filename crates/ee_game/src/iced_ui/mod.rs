@@ -332,21 +332,6 @@ impl ScreenId {
         }
     }
 
-    #[cfg(not(test))]
-    pub(crate) fn is_enabled(self) -> bool {
-        if self.is_model_backed() || won::is_lobby_screen(self) || self == ScreenId::Hud {
-            return true;
-        }
-        let s = crate::gamecpp::records::settings();
-        let flag = match self {
-            ScreenId::ScenarioEditor => return true,
-            ScreenId::EditorSubscreens => s.mIcedEditorSubscreens,
-            ScreenId::EditorTriggers => s.mIcedEditorTriggers,
-            _ => unreachable!("model-backed screens are always enabled"),
-        };
-        flag && !mailbox(|m| m.failed.contains(self))
-    }
-
     /// Whether the screen covers the whole frame (a menu: nothing under it shows, so it is drawn over a cleared
     /// backdrop and a screen before it cannot show through), or lies over the game's frame (the HUD and the in-game
     /// dialogs over the world, the editors over the map, the dialogs over a toolkit form).
@@ -474,17 +459,16 @@ fn toolkit_stack() -> Vec<u32> {
     Vec::new()
 }
 
-/// Model-backed screens have no toolkit form. The obsolete Choose Campaign
-/// layout (10) has no events or opener. Campaign selection uses forms 8 and 33.
+/// Skip model-backed screens and obsolete layouts. The latter are the developer test
+/// (2), old campaign menus (10, 14), original WON front end (21, 31, 32, 36–38)
+/// and demo outro (39). The lobby still needs form 30 to resume after a match.
 pub(crate) fn creates_toolkit_form(id: u32) -> bool {
-    const LEGACY_CHOOSE_CAMPAIGN: u32 = 10;
-    id != LEGACY_CHOOSE_CAMPAIGN && nav::model_backed(id).is_none()
+    !matches!(id, 2 | 10 | 14 | 21 | 31 | 32 | 36..=39) && nav::model_backed(id).is_none()
 }
 
 /// Keep the world input form while omitting HUD controls already owned by its model.
 pub(crate) fn creates_toolkit_control(form: u32, slot: u32) -> bool {
-    creates_toolkit_form(form)
-        && !(form == hud::FORM_MAIN_GAME && (hud_model::fixed_label(slot) || slot == hud::CTL_HELP_INFO))
+    creates_toolkit_form(form) && !(form == hud::FORM_MAIN_GAME && hud_model::owns_control(slot))
 }
 
 /// The screens' push of form `form` (`EE_SCREENS_OP_PUSH`): a model-backed screen goes on the screen stack, over the
@@ -781,6 +765,9 @@ fn pop_screen(activate_below: bool) -> bool {
             #[cfg(not(test))]
             if screen == ScreenId::PostGame {
                 crate::screens::post_game_ffi::closed();
+                if entry.resume_lobby {
+                    crate::won_glue::post_return_from_game();
+                }
             }
             #[cfg(not(test))]
             if screen == ScreenId::ScenarioIntro {
@@ -1004,6 +991,14 @@ pub(crate) fn with_civ_choice<R>(f: impl FnOnce(&mut crate::screens::civ_choice:
     r
 }
 
+/// The UI action runs after a HUD-to-summary swap. The toolkit has already
+/// uncovered form 30, but the player is still looking at the match summary.
+#[cfg(not(test))]
+pub(crate) fn defer_lobby_return() -> bool {
+    let toolkit = toolkit_stack();
+    mailbox(|m| m.nav.defer_lobby_return(&toolkit))
+}
+
 /// The form id of the top screen of all when it is a model-backed one (`EE_SCREENS_OP_CURRENT_FORM_IS`, the
 /// fixture's `form` line).
 pub(crate) fn nav_top_form() -> Option<u32> {
@@ -1105,9 +1100,7 @@ fn pump_pass() {
             let ids: Vec<ScreenId> = stack.iter().map(|&(screen, _)| screen).collect();
             // (the editor's sub-dialogs only while up: on the editing tabs the editor's form is the main shell's or the
             // toolkit's)
-            let drawn = ALL_SCREENS
-                .into_iter()
-                .filter(|s| s.is_enabled() && (*s != ScreenId::EditorSubscreens || ids.contains(s)));
+            let drawn = ALL_SCREENS.into_iter().filter(|s| *s != ScreenId::EditorSubscreens || ids.contains(s));
             ee_ui::iced_forms::replace(iced_drawn_forms(drawn, &toolkit_drawn));
             // (a toolkit form pushed or popped since: whether the toolkit's top is covered)
             sync_top_covered();
@@ -1238,15 +1231,12 @@ fn iced_stack() -> (Vec<(ScreenId, Cpp)>, Vec<u32>) {
 #[cfg(not(test))]
 fn screen_for(id: u32, form: Cpp) -> Option<ScreenId> {
     if id == FORM_SCENARIO_EDITOR {
-        let triggers_tab = ScreenId::EditorTriggers.is_enabled() && bridge::editor::is_editor_triggers_tab_active(form);
+        let triggers_tab = bridge::editor::is_editor_triggers_tab_active(form);
         let tab =
             scenario_editor::ScenarioEditorHost::active_tab_index(&mut bridge::editor::LiveScenarioEditorHost(form));
-        return Some(editor_screen(
-            triggers_tab,
-            ScreenId::EditorSubscreens.is_enabled() && editor_subscreens::is_subscreen_tab(tab),
-        ));
+        return Some(editor_screen(triggers_tab, editor_subscreens::is_subscreen_tab(tab)));
     }
-    ScreenId::from_form(id).filter(|s| s.is_enabled())
+    ScreenId::from_form(id)
 }
 
 /// Map-editing tabs leave clicks over the map to the editor shell.

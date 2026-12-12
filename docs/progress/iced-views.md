@@ -2,10 +2,10 @@
 
 Source of truth: [`docs/progress/iced-views.json`](iced-views.json). Verified by `python3 -I tools/iced_view_coverage.py --check`.
 
-- **Total reachable iced views**: 109
+- **Total reachable iced views**: 111
 - **Covered by live parity milestone**: 99
-- **Explicitly excluded (with reason)**: 10
-- **Backed by snapshot golden**: 105/109
+- **Explicitly excluded (with reason)**: 12
+- **Backed by snapshot golden**: 110/111
 - **`dbuiforms.csv` forms audited**: 38/38
 
 ## Reachable Views
@@ -84,14 +84,16 @@ Source of truth: [`docs/progress/iced-views.json`](iced-views.json). Verified by
 | `editor_hidden_ui` | `editor_triggers` | — | Scenario Editor — Hide UI State | `iced:editor-hidden-ui` | `scenario_editor_hidden_ui` | `scenario_editor_tests::golden_snapshots_for_editor_tabs_and_hidden_ui` |  |
 | `won_internet_root` | `won_internet` | 31 | WON Root / Multiplayer Entry Screen (Init Failed: no WON server reachable) | `won:host-lobby-open` (+ `won:joiner-lobby-open`) | `won_internet_root_1024x768` | `won_internet_tests::pixels_login_and_internet_lobby_800x600_and_1024x768` |  |
 | `won_internet_login` | `won_internet` | 31 | WON Internet — Login Screen | `won:host-internet-login` | `won_internet_login_1024x768` | `won_internet_tests::pixels_login_and_internet_lobby_800x600_and_1024x768` |  |
-| `won_internet_lost_username` | `won_internet` | 31 | WON Internet — Lost Username | — | — | `won_internet_tests::login_help_forms_route_only_valid_input_for_the_visible_panel` | The frozen original login capture shows the sign-in form. No original Lost Username panel was captured before the legacy renderer was removed. |
-| `won_internet_lost_password` | `won_internet` | 31 | WON Internet — Lost Password | — | — | `won_internet_tests::login_help_forms_route_only_valid_input_for_the_visible_panel` | The frozen original login capture shows the sign-in form. No original Lost Password panel was captured before the legacy renderer was removed. |
+| `won_internet_lost_username` | `won_internet` | 31 | WON Internet — Lost Username | — | `won_login_lost_username_1024x768` | `won_internet_tests::login_help_forms_route_only_valid_input_for_the_visible_panel` | The frozen original login capture shows the sign-in form. No original Lost Username panel was captured before the legacy renderer was removed. |
+| `won_internet_lost_password` | `won_internet` | 31 | WON Internet — Lost Password | — | `won_login_lost_password_1024x768` | `won_internet_tests::login_help_forms_route_only_valid_input_for_the_visible_panel` | The frozen original login capture shows the sign-in form. No original Lost Password panel was captured before the legacy renderer was removed. |
 | `won_internet_create_account` | `won_internet` | 36 | WON Internet — Create Account Screen | `won:host-internet-create-account` | `won_internet_create_account_1024x768` | `won_internet_tests::pixels_login_and_internet_lobby_800x600_and_1024x768` |  |
 | `won_internet_tou` | `won_internet` | 31 | WON Internet — Terms of Use Screen | `won:host-internet-tou` | `won_internet_tou_1024x768` | `won_internet_tests::pixels_login_and_internet_lobby_800x600_and_1024x768` |  |
 | `won_internet_credits` | `won_internet` | 31 | WON Internet — Credits Screen | `won:host-internet-credits` | `won_internet_credits_1024x768` | `won_internet_tests::pixels_login_and_internet_lobby_800x600_and_1024x768` |  |
 | `won_internet_lobby` | `won_internet` | 32 | WON Internet — Lobby & Rooms Screen | `won:host-internet-lobby` | `won_internet_lobby_1024x768` | `won_internet_tests::pixels_login_and_internet_lobby_800x600_and_1024x768` |  |
 | `won_internet_quick_play_novice` | `won_internet` | 32 | WON Internet — Quick Play (Novice) | — | `won_internet_quick_play_800x600` | `won_internet_tests::quick_play_preference_keyboard_and_pixels` | The frozen original Internet lobby capture shows Lobby & Rooms. No original Quick Play tab was captured before the legacy renderer was removed. |
 | `won_internet_quick_play_expert` | `won_internet` | 32 | WON Internet — Quick Play (Expert) | — | `won_internet_quick_play_expert_1024x768` | `won_internet_tests::quick_play_preference_keyboard_and_pixels` | The frozen original Internet lobby capture shows Lobby & Rooms. No original Quick Play tab was captured before the legacy renderer was removed. |
+| `won_internet_news` | `won_internet` | 32 | WON Internet — News | — | `won_internet_news_1024x768` | `won_internet_tests::news_and_help_route_and_search_independently` | The frozen original Internet lobby capture shows Lobby & Rooms. No original Internet News tab was captured before the legacy renderer was removed. |
+| `won_internet_help` | `won_internet` | 32 | WON Internet — Help | — | `won_internet_help_1024x768` | `won_internet_tests::news_and_help_route_and_search_independently` | The frozen original Internet lobby capture shows Lobby & Rooms. No original Internet Help tab was captured before the legacy renderer was removed. |
 | `lan_lobby_browser_host` | `lan_lobby` | 30 | LAN Lobby Browser (Empty / Host View) | `won:host-lan-screen` (+ `won:joiner-lan-screen`) | `lan_lobby_browser` | `lan_lobby_tests::pixels_of_the_browser_and_forms` |  |
 | `lan_lobby_browser_listed` | `lan_lobby` | 30 | LAN Lobby Browser (Joiner View With Hosted Game) | `won:joiner-lan-list` | `lan_lobby_browser` | `lan_lobby_tests::the_browser_widgets_send_their_messages` |  |
 | `lan_lobby_create_modal` | `lan_lobby` | 30 | LAN Lobby — Create Game Modal | `won:host-create-dialog` | `lan_lobby_create_modal` | `lan_lobby_tests::pixels_of_the_browser_and_forms` |  |
@@ -107,7 +109,7 @@ Source of truth: [`docs/progress/iced-views.json`](iced-views.json). Verified by
 | `won_dialog_lan_port` | `won_dialogs` | — | WON Dialog — LAN Port Prompt | `won:host-dialog-lan-port` | `won_dialog_lan_port` | `won_dialogs_tests::pixels_message_boxes_and_prompts_golden_hashes` |  |
 | `won_dialog_adapter_select` | `won_dialogs` | — | WON Dialog — Choose Network Adapter | `won:host-dialog-adapter` | `won_dialog_choose_adapter` | `won_dialogs_tests::simulator_choose_network_adapter_and_probes` |  |
 | `won_dialog_password_friend` | `won_dialogs` | — | WON Dialog — Password / Add Friend Prompts | `won:host-dialog-add-friend` | `won_dialog_add_friend` | `won_dialogs_tests::simulator_password_and_add_friend_and_probes` |  |
-| `won_dialog_startup_error` | `won_dialogs` | — | WON Dialog — Lobby Initialization Error | — | — | `won_dialogs_tests::initialization_error_is_dismissible_even_without_lobby_assets` | The fallback renders before the lobby initializes. The original lobby fixture requires successful initialization and captures only in-lobby errors. |
+| `won_dialog_startup_error` | `won_dialogs` | — | WON Dialog — Lobby Initialization Error | — | `won_dialog_startup_error_800x600` | `won_dialogs_tests::initialization_error_is_dismissible_even_without_lobby_assets` | The fallback renders before the lobby initializes. The original lobby fixture requires successful initialization and captures only in-lobby errors. |
 | `won_dialog_error` | `won_dialogs` | — | WON Dialog — Error / Message Box (OK) | `won:joiner-dialog-error` | `won_dialog_error` | `won_dialogs_tests::pixels_message_boxes_and_prompts_golden_hashes` |  |
 | `won_dialog_confirm` | `won_dialogs` | — | WON Dialog — Confirm (Yes / No) | `won:host-dialog-confirm` | `won_dialog_confirm` | `won_dialogs_tests::pixels_message_boxes_and_prompts_golden_hashes` |  |
 | `won_staging_host_options` | `won_staging` | — | WON Staging — Host Game Options | `won:host-staging-host` | `won_staging_host_1024x768` | `won_staging_tests::pixels_host_and_client_at_800x600_and_1024x768` |  |
@@ -129,9 +131,9 @@ Source of truth: [`docs/progress/iced-views.json`](iced-views.json). Verified by
 | 2 | `test_form` | Legacy developer test form; unreachable in normal game flow |
 | 10 | `choose_campaign_screen` | Superseded by play_campaign_form (Form 8) in retail flow |
 | 14 | `campaign_screen` | Superseded by play_campaign_form (Form 8) / campaign_scenario_select_form (Form 33) |
-| 21 | `won_net_stat_screen` | Unreachable legacy EE1 pre-Sierra-WON-GUI form: StatsOpen/StatsCancel live in ee_won_lobby::wonfront (unreachable in AoC; gWonNet is always null per wonnet.rs) and zero callers in the binary push Form 21 |
-| 37 | `update_sierra_account_form` | Unreachable legacy EE1 pre-Sierra-WON-GUI form: only pushed by ar_click_update_account() in ee_won_lobby::wonfront (line 916) which requires ArOpenScreen and non-null gWonNet, never constructed in AoC (wonnet.rs; set!(gWonNet) only writes null_mut()) |
-| 38 | `select_server_form` | Unreachable legacy EE1 pre-Sierra-WON-GUI form: only pushed by ui_calls::open_select_server() (line 123) on UI message 0x441 (ui_thread.rs:480), which nothing in the binary posts, requires Form 30 visible, and reads gWonNet->mServers (always null in AoC) |
+| 21 | `won_net_stat_screen` | Retired WON statistics form. The StatsOpen and StatsCancel handlers remain only in the legacy replay tests. |
+| 37 | `update_sierra_account_form` | Retired WON account form. The Internet lobby now edits accounts through its own session. |
+| 38 | `select_server_form` | Retired WON server picker. No game code posts the old 0x441 request and the UI thread ignores it. |
 | 39 | `demo_outro_form` | Retail demo-only outro screen; unreachable in full game |
 
 ## Not In The Original (removed)

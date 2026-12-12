@@ -1,9 +1,8 @@
 use super::*;
-use std::cell::{Cell, RefCell};
+use std::cell::RefCell;
 
 thread_local! {
     static LOG: RefCell<Vec<String>> = const { RefCell::new(Vec::new()) };
-    static NEXT: Cell<isize> = const { Cell::new(0x7000) };
 }
 
 fn log(s: String) {
@@ -14,55 +13,8 @@ fn take() -> Vec<String> {
     LOG.with(|l| std::mem::take(&mut *l.borrow_mut()))
 }
 
-fn next() -> isize {
-    NEXT.with(|n| {
-        n.set(n.get() + 0x10);
-        n.get()
-    })
-}
-
-// the rows' host: shells, texts and releases logged; the selection off
-fn rows_world(_: *mut c_void, op: COp, a: isize, b: isize, _: isize) -> isize {
-    match op {
-        COp::RowShellNew => {
-            let i = next();
-            log(format!("NewRow {}", b));
-            i
-        }
-        COp::TextNew => {
-            // SAFETY: the caller's bytes
-            let t = unsafe { std::slice::from_raw_parts(a as *const u8, b as usize) };
-            log(format!("TextNew {}", String::from_utf8_lossy(t)));
-            next()
-        }
-        COp::ListInsert => {
-            log(format!("Insert {a:#x} {b:#x}"));
-            0
-        }
-        COp::Release => {
-            log(format!("Release {a:#x}"));
-            0
-        }
-        COp::ItemGet => 0,
-        _ => {
-            log(format!("row op {}", op as i32));
-            0
-        }
-    }
-}
-
 fn dlg_world(_: *mut c_void, op: Op, a: isize, b: isize, c: isize) -> isize {
     match op {
-        Op::TextRecord => {
-            // SAFETY: the caller's units
-            let u = unsafe { std::slice::from_raw_parts(a as *const u16, b as usize) };
-            log(format!("TextRecord {}", String::from_utf16_lossy(u)));
-            next()
-        }
-        Op::TextFormatRes => {
-            log(format!("Format {a} {b:#x}"));
-            next()
-        }
         Op::NameLength => {
             // SAFETY: a NUL-terminated name
             let n = unsafe { std::ffi::CStr::from_ptr(a as *const c_char) }.to_bytes().len() as isize;
@@ -100,33 +52,27 @@ fn expiry_units() {
 }
 
 #[test]
-fn bad_user_rows_texts_and_ids() {
-    crate::rows::ee_won_lobby_rows_host_world(Some(rows_world));
-    take();
-    let r = BadUserRec {
-        name: units("Ann"),
-        user_id: 0xffff_fffe,
-        expiration: 7200,
-        moderator_name: units("Mod"),
-        moderator_id: 7,
-        comment: units("spam"),
+fn restrictions_own_the_routing_records_after_release() {
+    use ee_won_net::routeop::{BadUser, EeWonRouteOp, RouteOp};
+    let records = {
+        let mut route = RouteOp::new(19);
+        route.bad_users.push(BadUser {
+            name: units("Ann"),
+            won_id: 42,
+            expiration: 120,
+            comment: units("spam"),
+            ..Default::default()
+        });
+        let op = EeWonRouteOp(route, 0, Default::default());
+        route_bad_users(std::ptr::from_ref(&op).cast())
     };
-    let out = out_of(Some(dlg_world));
-    bad_users_insert(0x40, std::slice::from_ref(&r), true, &out, Some(dlg_world));
-    let log = take();
-    assert_eq!(log[0], "NewRow 0");
-    assert_eq!(log[1], "TextRecord Ann");
-    assert_eq!(log[2], "TextNew -2");
-    assert_eq!(log[3], "TextNew 2");
-    assert_eq!(log[4], format!("Format {} {:#x}", R::BadUserDialog_XHours_String as isize, 0x7000 + 0x40));
-    assert!(log[5].starts_with("Release"));
-    assert_eq!(&log[6..9], ["TextRecord Mod", "TextNew 7", "TextRecord spam"]);
-    assert!(log[9].starts_with("Insert 0x40"));
-    // the row's WON id, read in Rust
-    let item = 0x7010;
-    assert_eq!(ee_won_lobbydlg_split_op(Op::BadUserId, item, 0, 0, Some(dlg_world)), 0xffff_fffe);
-    assert_eq!(ee_won_lobbydlg_split_op(Op::BadUserId, 0x1234, 0, 0, Some(dlg_world)), 0);
-    crate::rows::ee_won_lobby_rows_host_world(None);
+    assert_eq!(records.len(), 1);
+    let row = &records[0];
+    assert_eq!(row.name, units("Ann"));
+    assert_eq!(row.user_id, 42);
+    assert_eq!(row.expiration, 120);
+    assert_eq!(row.comment, units("spam"));
+    assert!(route_bad_users(std::ptr::null()).is_empty());
 }
 
 #[test]

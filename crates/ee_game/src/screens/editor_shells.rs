@@ -22,11 +22,9 @@ use crate::screens::editor_seplx::{
     EE_SCREENS_SEPX_SET_TEXT,
 };
 use crate::screens::shells::*;
-use crate::screens::shells_editor::*;
 use crate::screens::shells_tech::EE_SCREENS_SK_TECH_LIST;
 
 /// The toolkit controls `ee_screenscpp_shell_new` makes beside the shells (whose bases are `EEUIShell::Base`).
-pub const EE_SCREENS_SHELL_TRISTATE: u32 = 16;
 pub const EE_SCREENS_SHELL_COMBO: u32 = 17;
 pub const EE_SCREENS_SHELL_LIST: u32 = 18;
 
@@ -182,9 +180,7 @@ fn set(op: u32, p: [usize; 3], i: &[i32; 4], f: &[f32; 4]) -> Option<i32> {
         }
         EE_SCREENS_SEPX_COLOR_COMBO => sepl_color(direct::combo_ge_text(h) as isize, i[0]),
         EE_SCREENS_SEPX_COLOR_BUTTON => sepl_color(direct::button_call(h, B::Text, 0, 0).unwrap_or(0), i[0]),
-        EE_SCREENS_SEPX_COLOR_CHECK | EE_SCREENS_SEPX_COLOR_RADIO | EE_SCREENS_SEPX_COLOR_TRISTATE => {
-            sepl_color(label_text(label()), i[0])
-        }
+        EE_SCREENS_SEPX_COLOR_CHECK | EE_SCREENS_SEPX_COLOR_RADIO => sepl_color(label_text(label()), i[0]),
         EE_SCREENS_SEPX_COMBO_TEXT_BG => bg(direct::combo_call(h, C::Part, 0, 0).unwrap_or(0) as Cpp),
         EE_SCREENS_SEPX_COMBO_SELECT => {
             direct::combo_call(h, C::SetCurrentSelection, i[0] as u32 as isize, 0);
@@ -262,36 +258,15 @@ fn make(op: u32, p: [usize; 3], i: &[i32; 4], f: &[f32; 4]) -> Option<usize> {
         }
         EE_SCREENS_SEPX_MAKE_COMBO => shell(EE_SCREENS_SHELL_COMBO, 0, &[], &combo(2, 400, 0), b"", &[]),
         EE_SCREENS_SEPX_MAKE_COMBO_EPOCHS => shell(EE_SCREENS_SHELL_COMBO, 0, &[], &combo(2, 400, 0), b"", &lines()),
-        EE_SCREENS_SEPX_MAKE_MAX_PLAYER => {
-            let h = (crate::screens::editor_hosts::font_height(font as *mut c_void) as u32) << 4;
-            shell(COMBO, EE_SCREENS_SK_MAX_PLAYER, &[], &combo(2, h as i32, 0), b"", &lines())
-        }
         EE_SCREENS_SEPX_MAKE_CHECK => toolkit(K::CheckBox, &m(0), Some(&text)),
         EE_SCREENS_SEPX_MAKE_SLIDER => toolkit(K::Slider, &m(2), None),
-        EE_SCREENS_SEPX_MAKE_UNIT_TYPE => {
-            let mut m = m(0);
-            m.flag_b = c.extra[0] != 0;
-            shell(RADIO, EE_SCREENS_SK_UNIT_TYPES, &[], &m, &text, &[])
-        }
         EE_SCREENS_SEPX_MAKE_TECH_LIST => shell(LIST, EE_SCREENS_SK_TECH_LIST, &[], &m(3), b"", &[]),
-        EE_SCREENS_SEPX_MAKE_SELECT => shell(BUTTON, EE_SCREENS_SK_SELECT, &[font as i64], &m(3), b"", &[]),
-        EE_SCREENS_SEPX_MAKE_TAB => {
-            let mut m = m(3);
-            (m.flag_a, m.flag_b) = (true, c.extra[0] != 0);
-            shell(RADIO, EE_SCREENS_SK_TAB, &[font as i64], &m, b"", &[])
-        }
-        EE_SCREENS_SEPX_MAKE_SET_PLAYERS => {
-            let mut m = m(3);
-            m.id = 0x144;
-            shell(BUTTON, EE_SCREENS_SK_SET_PLAYERS, &[font as i64], &m, b"", &[])
-        }
         EE_SCREENS_SEPX_MAKE_COLOR => shell(BUTTON, EE_SCREENS_SK_COLOR, &[c.extra[0] as i64], &m(3), b"", &[]),
         EE_SCREENS_SEPX_MAKE_RADIO => {
             let mut m = m(0);
             m.flag_b = c.extra[0] != 0;
             toolkit(K::RadioButton, &m, Some(&text))
         }
-        EE_SCREENS_SEPX_MAKE_TRISTATE => shell(EE_SCREENS_SHELL_TRISTATE, 0, &[], &m(0), &text, &[]),
         EE_SCREENS_SEPX_MAKE_SHELL_COMBO => shell(COMBO, i[0] as u32, &[], &table(&c), b"", &lines()),
         EE_SCREENS_SEPX_MAKE_SCENARIO_COMBO => {
             let a = [c.number as i64, c.string as u32 as i64];

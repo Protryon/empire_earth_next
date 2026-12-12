@@ -240,6 +240,7 @@ fn sample_chat() -> Vec<WonChatEntry> {
 fn sample_login_snapshot() -> WonInternetSnapshot {
     WonInternetSnapshot {
         texts: english(),
+        documents: Default::default(),
         quick_play_selected: false,
         settings: Default::default(),
         active_tab: RootTab::Internet,
@@ -759,7 +760,13 @@ fn the_screen_source_has_no_literal_user_facing_text() {
     // id in a lookup
     let source = include_str!("won_internet.rs");
     let code = &source[..source.find("#[cfg(test)]\n#[path").expect("the tests' module")];
-    for (n, line) in code.lines().chain(include_str!("won_internet/quick_play.rs").lines()).enumerate() {
+    for (n, line) in code
+        .lines()
+        .chain(include_str!("won_internet/quick_play.rs").lines())
+        .chain(include_str!("won_internet/documents.rs").lines())
+        .chain(include_str!("won/browser.rs").lines())
+        .enumerate()
+    {
         let line = line.trim();
         if line.starts_with("//") {
             continue;
@@ -1295,6 +1302,7 @@ fn login_help_forms_route_only_valid_input_for_the_visible_panel() {
         let open = Message::OpenAccountHelp(kind);
         assert_eq!(click_key(&s, SIZE_1024, key), std::slice::from_ref(&open));
         assert_eq!(s.update(open), [WonInternetAction::OpenAccountHelp(kind)]);
+        check(&mut simulator_at(&s, SIZE_1024), &format!("{key}_1024x768"));
         assert!(click_key(&s, SIZE_1024, "won_account_help_submit").is_empty());
         s.update(Message::HelpInputChanged(kind, "a".into()));
         assert!(s.update(Message::SubmitHelp(kind)).is_empty());
@@ -1418,4 +1426,84 @@ fn profile_form_preserves_edits_and_only_applies_fresh_replies() {
     assert!(!format!("{actions:?}").contains("sample"));
     screen.refresh_snapshot(sample_login_snapshot());
     assert!(!screen.options_active());
+}
+
+#[test]
+fn default_options_tab_is_applied_once_per_session() {
+    let mut lobby = sample_lobby_snapshot(false);
+    lobby.settings.common.default_tab = lobby.texts.options.clone();
+    let mut screen = WonRootScreen::new(Assets::synthetic(), lobby.clone());
+    assert!(screen.options_active());
+    screen.update(Message::SelectRootTab(RootTab::Internet));
+    screen.refresh_snapshot(lobby.clone());
+    assert!(!screen.options_active());
+    screen.refresh_snapshot(sample_login_snapshot());
+    screen.refresh_snapshot(lobby);
+    assert!(screen.options_active());
+}
+
+#[test]
+fn news_and_help_route_and_search_independently() {
+    theme::load_test_fonts();
+    let mut snap = sample_lobby_snapshot(false);
+    let docs = Arc::make_mut(&mut snap.documents);
+    docs.news.text = "Community news\n\nNew maps\nClassic Maps".into();
+    docs.help.text = "Help\n\nWelcome to the multiplayer lobby.".into();
+    let mut s = WonRootScreen::new(Assets::synthetic(), snap.clone());
+    let click = |s: &mut WonRootScreen, key: &str| {
+        let messages = click_key(s, SIZE_1024, key);
+        assert_eq!(messages.len(), 1, "{key}");
+        s.update(messages.into_iter().next().unwrap())
+    };
+    click(&mut s, "won_tab_quick_play");
+    click(&mut s, "won_tab_news");
+    assert_eq!(s.active_page(), Some(Page::News));
+    assert!(!s.quick_play_active());
+    check(&mut simulator_at(&s, SIZE_1024), "won_internet_news_1024x768");
+    crate::iced_ui::golden::assert_layout_at_800x600_and_1920x1080("News", |size| s.view(size));
+    s.update(Message::Browse(browser::Event::FindChanged("maps".into())));
+    click(&mut s, "won_browser_find_next");
+    s.refresh_snapshot(snap.clone());
+    simulator_at(&s, SIZE_1024).find("1 / 2  New maps").unwrap();
+    click(&mut s, "won_browser_find_prev");
+    simulator_at(&s, SIZE_1024).find("2 / 2  Classic Maps").unwrap();
+    click(&mut s, "won_browser_case");
+    click(&mut s, "won_browser_find_next");
+    simulator_at(&s, SIZE_1024).find("1 / 1  New maps").unwrap();
+    assert_eq!(click(&mut s, "won_browser_refresh"), vec![Action::ReloadDocuments]);
+    click(&mut s, "won_nav_options");
+    assert!(s.options_active());
+    click(&mut s, "won_tab_help");
+    assert!(!s.options_active());
+    assert_eq!(s.active_page(), Some(Page::Help));
+    check(&mut simulator_at(&s, SIZE_1024), "won_internet_help_1024x768");
+    crate::iced_ui::golden::assert_layout_at_800x600_and_1920x1080("Help", |size| s.view(size));
+    assert_eq!(click(&mut s, "won_browser_home"), vec![Action::ReloadDocuments]);
+    assert_eq!(click(&mut s, "won_tab_internet"), vec![Action::SelectRootTab(RootTab::Internet)]);
+    assert_eq!(s.active_page(), None);
+}
+
+#[test]
+fn browser_preference_is_applied_once_per_authenticated_session() {
+    let mut snap = sample_lobby_snapshot(false);
+    snap.settings.common.default_tab = snap.texts.news.clone();
+    let mut s = WonRootScreen::new(Assets::synthetic(), snap.clone());
+    assert_eq!(s.active_page(), Some(Page::News));
+    s.update(Message::OpenQuickPlay);
+    s.refresh_snapshot(snap.clone());
+    assert_eq!(s.active_page(), None);
+    assert!(s.quick_play_active());
+    snap.settings.common.default_tab = snap.texts.help.clone();
+    snap.username = "New player".into();
+    s.refresh_snapshot(snap.clone());
+    assert_eq!(s.active_page(), Some(Page::Help));
+    assert!(!s.quick_play_active());
+    s.update(Message::SelectRootTab(RootTab::Internet));
+    s.update(Message::OpenCreateRoomModal);
+    s.update(Message::OpenBrowser(Page::Help));
+    assert!(s.update(Message::Browse(browser::Event::Home)).is_empty());
+    s.set_snapshot(sample_login_snapshot());
+    s.update(Message::OpenBrowser(Page::News));
+    assert_eq!(s.active_page(), None);
+    assert!(s.update(Message::Browse(browser::Event::Refresh)).is_empty());
 }

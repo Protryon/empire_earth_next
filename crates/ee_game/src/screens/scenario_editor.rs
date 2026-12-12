@@ -20,6 +20,8 @@ pub const EE_SCREENS_SE_SHOW_DEBUG_IDS: u32 = 0x2409;
 pub const EE_SCREENS_SE_SELECT_NAME: u32 = 0x240a;
 /// The object screen (`EESETSObject`): its mode radios, its check boxes, its unit list's pick.
 pub const EE_SCREENS_SE_OBJECT_DETAIL: u32 = 0x240b;
+// Only the historical event replay still dispatches toolkit tri-state changes.
+#[cfg(test)]
 pub const EE_SCREENS_SE_OBJECT_CHECK: u32 = 0x240c;
 pub const EE_SCREENS_SE_OBJECT_UNIT_SELECT: u32 = 0x240d;
 /// The area screen (`EESETSArea`): its mode combo box, its centre button.
@@ -83,6 +85,7 @@ pub const EE_SCREENS_SE_OP_OBJECT_CLEAR_IDS: u32 = 10;
 /// The object screen's `UpdateSelection`.
 pub const EE_SCREENS_SE_OP_OBJECT_UPDATE_SELECTION: u32 = 11;
 /// The object screen's `CheckChanged(entity)`.
+#[cfg(test)]
 pub const EE_SCREENS_SE_OP_OBJECT_CHECK_CHANGED: u32 = 12;
 /// -> the entity's (a string list's) current selection, `u32::MAX` when it has none.
 pub const EE_SCREENS_SE_OP_LIST_SELECTION: u32 = 13;
@@ -231,6 +234,7 @@ pub fn dispatch(h: &mut dyn SeHost, event: u32) -> Option<i32> {
         }
         EE_SCREENS_SE_SELECT_NAME => tab(h, EE_SCREENS_SE_TAB_SELECT_NAME, 0),
         EE_SCREENS_SE_OBJECT_DETAIL => object_detail(h),
+        #[cfg(test)]
         EE_SCREENS_SE_OBJECT_CHECK => {
             h.call(EE_SCREENS_SE_OP_OBJECT_CHECK_CHANGED, 0, 0);
         }

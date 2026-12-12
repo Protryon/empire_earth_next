@@ -127,19 +127,23 @@ impl won_internet::WonInternetHost for LiveWonInternetHost {
         } else if ee_won_lobby::lanview::internet_init_failed() {
             won_internet::ConnectionStatus::Disconnected
         } else if ee_won_lobby::lanview::on_login_screen() {
-            won_internet::ConnectionStatus::Connected
+            if ee_won_lobby::gameprv::login_enabled() {
+                won_internet::ConnectionStatus::Connected
+            } else {
+                won_internet::ConnectionStatus::Connecting
+            }
         } else {
             won_internet::ConnectionStatus::Disconnected
         }
     }
 
-    // the announcements and the community news come from the WON servers (not wired yet: none)
+    // Show initialization diagnostics until the session has a server feed.
     fn motd(&mut self) -> String {
         String::new()
     }
 
     fn server_news(&mut self) -> String {
-        String::new()
+        ee_won_lobby::gameprv::init_detail()
     }
 
     fn username(&mut self) -> String {
@@ -150,6 +154,9 @@ impl won_internet::WonInternetHost for LiveWonInternetHost {
         }
     }
 
+    fn documents(&mut self) -> std::sync::Arc<ee_won_lobby::lanview::InternetDocuments> {
+        ee_won_lobby::lanview::internet_documents()
+    }
     fn settings(&mut self) -> won_internet::options::Settings {
         use ee_won_lobby::lanview;
         won_internet::options::Settings {
@@ -404,6 +411,7 @@ pub(in super::super) fn dispatch_won_internet_action(action: won_internet::Actio
                 won_internet::RootTab::DirectConnect => lanview::open_lan_tab(LanTab::DirectConnect),
             }
         }
+        won_internet::Action::ReloadDocuments => ee_won_lobby::lanview::reload_internet_documents(),
         won_internet::Action::Settings(change) => change.apply(),
         won_internet::Action::OpenOptions => {
             ee_won_lobby::lanview::open_lan_tab(ee_won_lobby::lanview::LanTab::Options)

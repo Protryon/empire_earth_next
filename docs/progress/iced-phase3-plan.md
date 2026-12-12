@@ -2012,3 +2012,32 @@ Decided by the owner on 2026-12-10 (recorded by `p3-0`). They override the secti
   is above the panels in the world viewport. The real wrong-view region test still passed.
   Frozen thresholds and reference files remain unchanged. Account-help and startup-error inventory
   entries and the headless lobby resource loader are being checked separately.
+
+- Linux checkpoint (queue). The game pump now owns lobby input and continuations, and the screen
+  stack draws the lobby without a copied surface. The resource loader reads strings, sound and Credits
+  without a master widget tree. Quick Play choices use routing state. The HUD switch is gone. Units
+  palette, owner, sort order and object selection run on the editor model. The developer sound view
+  uses iced and remains outside the retail menu.
+  Both release profiles linked. Rust tests passed 7,845 with 10 ignored. The unsafe ratchet, tour,
+  AI game and two-client LAN run passed (host PT 2675, joiner PT 2665). Comparing the editor trace
+  against the pre-deletion binary shows only 662 removed control rows, with all 13,866 other lines
+  identical. Raw comparison reports those deletions. The preceding checkpoint's simulation oracle
+  matched 106 digests with four lacking a golden, and effects matched 3/3. Offline Internet checks
+  covered both account help panels and Novice/Expert selection without sending a request.
+  Workspace Clippy and formatting passed after an initializer correction in the Units digest test.
+
+- Linux checkpoint (session). Replaced the WON window manager, component event bridge, popup
+  container and six database forms with model state and typed events. The game no longer depends
+  directly on the GUI crate. Internet Options and profile editing, the editor toolbar, Players
+  pages and technology filters, and further HUD labels are on iced. Adapter lists scroll and their
+  probes follow clipping. Both release profiles linked. The Rust suite passed 7,865 tests with 10
+  ignored after updating the object count for the deleted multiplayer string and rerunning the
+  backtrace check on the rebuilt binary. Workspace Clippy, formatting and the safety
+  ratchet passed. The tour, AI and LAN runs passed, the latter at PT 2670 on both peers. The
+  first editor replay caught a technology-order regression from reading a removed radio button.
+  After switching to the owner's model, two release replays matched through step 1557. Compared
+  with the pre-deletion build, 713 control lines are gone and all 13,815 remaining lines match.
+  The simulation oracle matched 106 available digests with four missing references. The prior
+  checkpoint's paired WON run passed 31/33, with adapter text and the Credits roll still different.
+  A separate summary-return exercise found the lobby could obscure post-game statistics. Its
+  navigation fix and the restored Credits roll are in the following integration batch.

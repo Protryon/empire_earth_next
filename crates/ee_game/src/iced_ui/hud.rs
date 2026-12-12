@@ -66,7 +66,8 @@ pub const CTL_COMMAND_UNITS: u32 = 29;
 pub const CTL_HP_BAR: u32 = 30;
 pub const CTL_MIDDLE_STATUS: u32 = 31;
 pub const CTL_STAT_FIRST: u32 = 32;
-pub const CTL_STAT_COUNT: usize = 6;
+pub const CTL_STAT_COUNT: usize = 9;
+pub const CTL_ARMOR_TITLE: u32 = 41;
 pub const CTL_PORTRAIT: u32 = 42;
 pub const CTL_UNIT_NAME: u32 = 43;
 pub const CTL_SMALL_STATUS_BAR: u32 = 50;
@@ -324,6 +325,7 @@ pub struct ControlDef {
     pub default_visible: bool,
     /// Initial hover-help string from the form's database row.
     pub help_id: u32,
+    pub fit_text: bool,
     pub blocks_world_clicks: bool,
 }
 
@@ -555,6 +557,7 @@ impl Form11Db {
                 // The form installs its help label hidden, even when the row is visible.
                 default_visible: index != CTL_HELP_INFO && csv_col(&ch, row, "mIsVisible") == "1",
                 help_id: csv_col(&ch, row, "mStringTableID").parse().unwrap_or(0),
+                fit_text: csv_col(&ch, row, "mFitRectToText") == "1",
                 blocks_world_clicks: blocks_world_clicks(index, role),
             });
         }
@@ -764,6 +767,7 @@ impl Form11Db {
             group: 0,
             default_visible: false,
             help_id: 0,
+            fit_text: false,
             blocks_world_clicks: true,
         };
         let lbl = |index, rect_frac, align, backdrop, blocks| ControlDef {
@@ -780,6 +784,7 @@ impl Form11Db {
             group: 0,
             default_visible: false,
             help_id: 0,
+            fit_text: false,
             blocks_world_clicks: blocks,
         };
 
@@ -811,6 +816,7 @@ impl Form11Db {
                 group: 0,
                 default_visible: false,
                 help_id: 0,
+                fit_text: false,
                 blocks_world_clicks: true,
             },
             ControlDef {
@@ -827,6 +833,7 @@ impl Form11Db {
                 group: 0,
                 default_visible: false,
                 help_id: 0,
+                fit_text: false,
                 blocks_world_clicks: true,
             },
             ControlDef {
@@ -843,6 +850,7 @@ impl Form11Db {
                 group: 0,
                 default_visible: false,
                 help_id: 0,
+                fit_text: false,
                 blocks_world_clicks: true,
             },
             lbl(CTL_UNIT_NAME, [0.0, 0.7508, 0.16, 0.7733], TextAlign::Left, None, true),
@@ -860,6 +868,7 @@ impl Form11Db {
                 group: 0,
                 default_visible: false,
                 help_id: 0,
+                fit_text: false,
                 blocks_world_clicks: true,
             },
             lbl(CTL_CIV_NAME, [0.0, 0.725, 0.16, 0.748], TextAlign::Center, None, true),
@@ -931,6 +940,7 @@ impl Form11Db {
                 group: 0,
                 default_visible: false,
                 help_id: 0,
+                fit_text: false,
                 blocks_world_clicks: true,
             });
         }
@@ -1125,6 +1135,10 @@ pub trait HudHost {
     fn string(&mut self, id: u32) -> String;
     /// Current text of label control `control` (by `mFormIndex` on form 11).
     fn label_text(&mut self, control: u32) -> String;
+    /// Player colour for a wonder countdown or the corresponding network lag indicator.
+    fn player_color(&self, _control: u32) -> Option<[f32; 3]> {
+        None
+    }
     /// Whether control `control` is currently shown (`mDisplayMode != 0`).
     fn is_visible(&mut self, control: &ControlDef) -> bool;
     /// Live `[left, top, right, bottom]` rectangle of control `control` in form pixels, if present.
@@ -1176,6 +1190,7 @@ pub struct LiveControl {
     /// Normalized `[x0, y0, x1, y1]` in `[0..1]` form coordinates.
     pub rect_frac: [f32; 4],
     pub text: String,
+    pub player_color: Option<[f32; 3]>,
     pub disabled: bool,
     pub queue_count: i32,
     pub button_icon_id: Option<i32>,
@@ -1311,6 +1326,7 @@ impl Snapshot {
                 index: ctl.index,
                 rect_frac,
                 text,
+                player_color: host.player_color(ctl.index),
                 disabled,
                 queue_count,
                 button_icon_id,
@@ -1360,6 +1376,8 @@ pub struct ButtonIconSpec {
 struct ButtonIconCache {
     textures: HashMap<String, Option<Rgba>>,
     handles: HashMap<i32, Option<image::Handle>>,
+    /// One current colour per static network icon, so changing a team frees its old texture.
+    network: HashMap<u32, ([u8; 3], image::Handle)>,
 }
 
 fn load_button_specs(root: &Path) -> Result<HashMap<i32, ButtonIconSpec>, String> {
@@ -1419,6 +1437,25 @@ pub struct Assets {
 }
 
 impl Assets {
+    /// Multiply the database sprite's RGB by the player's colour and retain its alpha.
+    fn network_icon(&self, slot: u32, source: image::Handle, rgb: [f32; 3]) -> image::Handle {
+        let image::Handle::Rgba { width, height, pixels, .. } = &source else { return source };
+        let tint = rgb.map(|v| (v.clamp(0.0, 1.0) * 255.0).round() as u8);
+        let mut cache = self.button_cache.lock().unwrap_or_else(|e| e.into_inner());
+        if let Some((_, handle)) = cache.network.get(&slot).filter(|(color, _)| *color == tint) {
+            return handle.clone();
+        }
+        let mut rgba = pixels.to_vec();
+        for pixel in rgba.chunks_exact_mut(4) {
+            for (channel, multiplier) in pixel.iter_mut().zip(tint) {
+                *channel = ((u16::from(*channel) * u16::from(multiplier) + 127) / 255) as u8;
+            }
+        }
+        let handle = image::Handle::from_rgba(*width, *height, rgba);
+        cache.network.insert(slot, (tint, handle.clone()));
+        handle
+    }
+
     /// Resolves a `dbbuttons.csv` row ID to a cached `image::Handle` (lazy-cutting on first access).
     pub fn button_icon(&self, id: i32) -> Option<image::Handle> {
         let mut cache = self.button_cache.lock().unwrap_or_else(|e| e.into_inner());
@@ -1629,7 +1666,7 @@ pub fn action_for_control(control: u32) -> Option<Action> {
     action_for_control_click(control, ButtonClick::default())
 }
 
-/// Commands, improvements and saved groups handle both buttons. Other form 11 events
+/// Commands, improvements, saved groups and cancel handle both buttons. Other form 11 events
 /// bind only to a left release. A right click on them must not trigger their left action.
 pub fn action_for_control_click(control: u32, click: ButtonClick) -> Option<Action> {
     if let Some(control) = super::hud_model::command_slot(FORM_MAIN_GAME, control) {
@@ -1640,6 +1677,10 @@ pub fn action_for_control_click(control: u32, click: ButtonClick) -> Option<Acti
     }
     if (CTL_UPGRADE_FIRST..CTL_UPGRADE_FIRST + CTL_UPGRADE_COUNT as u32).contains(&control) {
         return Some(Action::Upgrade { control, right_button: click.right_button });
+    }
+    if control == CTL_CANCEL_UI_MODE {
+        // The original main form explicitly bound both releases when it opened.
+        return Some(Action::MainGameEvent(EE_SCREENS_MG_CANCEL_UI_MODE));
     }
     if click.right_button {
         return None;
@@ -1666,7 +1707,6 @@ pub fn action_for_control_click(control: u32, click: ButtonClick) -> Option<Acti
         CTL_CHAT => Action::MainGameEvent(EE_SCREENS_MG_DISPLAY_CHAT),
         CTL_HIDDEN_UNITS => Action::MainGameEvent(EE_SCREENS_MG_TOGGLE_HIDDEN),
         CTL_MINIMAP_FLARE => Action::MainGameEvent(EE_SCREENS_MG_FLARE),
-        CTL_CANCEL_UI_MODE => Action::MainGameEvent(EE_SCREENS_MG_CANCEL_UI_MODE),
         _ => return None,
     })
 }
@@ -1693,9 +1733,20 @@ fn frac_to_rect(frac: [f32; 4], viewport: Size) -> Rectangle {
     theme::scale_frac_rect(frac, viewport)
 }
 
-/// MainGame has an empty SetHelpTextPopupLocation. The help strip stays left aligned in
-/// its database row, fitted to the text by the original control's font and line height.
-fn fitted_help(
+/// RefreshStatus visits player 1 through 8 in descending slot order.
+pub(crate) fn is_lag_icon(slot: u32) -> bool {
+    let first = crate::screens::main_form::EE_SCREENS_MF_CTL_LAG_LAST as u32;
+    (first..first + 8).contains(&slot)
+}
+
+/// Form 11's help, countdowns, result and clock use the database's mFitRectToText.
+pub(crate) fn fits_text(index: u32) -> bool {
+    matches!(index, CTL_HELP_INFO..=23 | CTL_GAME_CLOCK)
+}
+
+/// Size the font from the original row and then fit the text, as label_fit::compute_rect does.
+/// MainGame's SetHelpTextPopupLocation leaves the help strip on its database row.
+fn fitted_label(
     fonts: &FontCache,
     def: &ControlDef,
     text: &str,
@@ -1703,12 +1754,20 @@ fn fitted_help(
     designed_height: f32,
 ) -> Option<[f32; 4]> {
     let [left, top, right, bottom] = def.layout_pixels(size);
-    let rect = Rectangle { x: left, y: top, width: right - left + 1.0, height: bottom - top + 1.0 };
+    // Form 11 uses exclusive coordinates. SetupFont adds a pixel back to the
+    // lower and right edges (controls_table::font_rect) before computing the size.
+    let rect = Rectangle { x: left, y: top, width: right - left + 2.0, height: bottom - top + 2.0 };
     let font = fonts.control(def.font?, rect, def.border_width, size.1 + 1.0, designed_height)?;
     let height = font.line_height() as f32;
     let top = top + (bottom - top - height) * 0.5;
-    let right = left + ee_base::plat_ui::label_fit::TEXT_LABEL_MARGIN + font.measure(text) as f32;
-    Some([left, top.round(), right, (top + height).round()])
+    let width = font.measure(text) as f32;
+    let left = match def.align {
+        TextAlign::Left => left,
+        TextAlign::Center => left + (right - left - width) * 0.5,
+        TextAlign::Right => right - width,
+    };
+    let right = left + ee_base::plat_ui::label_fit::TEXT_LABEL_MARGIN + width;
+    Some([left.round(), top.round(), right.round(), (top + height).round()])
 }
 
 fn rgba_color(c: [u8; 4]) -> Color {
@@ -1801,9 +1860,10 @@ impl HudScreen {
     }
 
     fn control_rect(&self, def: &ControlDef, ctl: &LiveControl, viewport: Size) -> Rectangle {
-        if ctl.index == CTL_HELP_INFO && !ctl.text.is_empty() && viewport.width > 1.0 && viewport.height > 1.0 {
+        if def.fit_text && fits_text(ctl.index) && !ctl.text.is_empty() && viewport.width > 1.0 && viewport.height > 1.0
+        {
             let size = (viewport.width - 1.0, viewport.height - 1.0);
-            if let Some(px) = fitted_help(&self.fonts, def, &ctl.text, size, self.assets.designed_height) {
+            if let Some(px) = fitted_label(&self.fonts, def, &ctl.text, size, self.assets.designed_height) {
                 return frac_to_rect(normalize_rect(px, size.0, size.1, ctl.rect_frac), viewport);
             }
         }
@@ -1901,7 +1961,10 @@ impl HudScreen {
                 .fonts
                 .control_px(ctl_font, rect, def.border_width, viewport.height, self.assets.designed_height)
                 .unwrap_or(ctl_font.px) as f32;
-            let text_color = rgba_color(def.text_color);
+            let text_color = live_ctl
+                .player_color
+                .map(|[r, g, b]| Color::from_rgb(r, g, b))
+                .unwrap_or_else(|| rgba_color(def.text_color));
 
             match def.role {
                 ControlRole::MiniMap => {
@@ -2031,6 +2094,12 @@ impl HudScreen {
                     let sprite =
                         from_button.or_else(|| def.normal.as_ref().and_then(|c| self.assets.sprites.get(c)).cloned());
                     if let Some(h) = sprite {
+                        let h = match live_ctl.player_color {
+                            Some(rgb) if is_lag_icon(live_ctl.index) => {
+                                self.assets.network_icon(live_ctl.index, h, rgb)
+                            }
+                            _ => h,
+                        };
                         let mut widget = TiledSprite::single(h);
                         if is_button_icon {
                             widget = widget.filter_method(image::FilterMethod::Nearest);

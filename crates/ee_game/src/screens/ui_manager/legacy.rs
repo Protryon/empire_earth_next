@@ -1,6 +1,41 @@
-//! Reconstruct the historical settings and lobby edits for the C++ constructor replay.
+//! Reconstruct the historical settings and lobby edits and virtual input calls for the C++ replay.
 
 use super::*;
+
+/// `gISKeyboard->GetEntity(key a)->JustPressed()` (a an `EE_SCREENS_UM_KEY_*`).
+pub const EE_SCREENS_UM_OP_KEY_PRESSED: u32 = 20;
+// (21, 22, 23: the playing movie's test, stop and wait, gone with the movies)
+/// `GetCurrentForm() != NULL && !GetCurrentForm()->GetIsKeyboardCaptured() && !gLoadingSavedGame`.
+pub const EE_SCREENS_UM_OP_KEYS_FREE: u32 = 24;
+/// `EEPostF9Key()`.
+pub const EE_SCREENS_UM_OP_POST_F9: u32 = 25;
+/// `UIManager::UpdateKeyboard()`: its result.
+pub const EE_SCREENS_UM_OP_BASE_KEYBOARD: u32 = 26;
+// (27: the mouse press that stopped a movie)
+/// `UIManager::UpdateMouse(the call's mouse location)`: its result.
+pub const EE_SCREENS_UM_OP_BASE_MOUSE: u32 = 28;
+
+/// The key `UpdateKeyboard` tests (EE_SCREENS_UM_OP_KEY_PRESSED's a; 0..2, Escape, Return and Space, stopped a movie).
+pub const EE_SCREENS_UM_KEY_F9: i64 = 3;
+
+/// `EEUIManager::UpdateKeyboard` (0x6750a9): F9 just pressed outside text entry (and not while a saved game loads)
+/// posts the screenshot and ends the update (0); otherwise the base manager's keyboard update. (The original first
+/// stopped a playing movie on Escape, Return or Space; no movie plays.)
+pub fn update_keyboard(h: &mut impl UiHost) -> i64 {
+    if h.op(EE_SCREENS_UM_OP_KEYS_FREE, 0, 0, 0) != 0
+        && h.op(EE_SCREENS_UM_OP_KEY_PRESSED, EE_SCREENS_UM_KEY_F9, 0, 0) != 0
+    {
+        h.op(EE_SCREENS_UM_OP_POST_F9, 0, 0, 0);
+        return 0;
+    }
+    h.op(EE_SCREENS_UM_OP_BASE_KEYBOARD, 0, 0, 0)
+}
+
+/// `EEUIManager::UpdateMouse` (0x6751ab): the base manager's mouse update. (The original first stopped a playing
+/// movie on a left or right press; no movie plays.)
+pub fn update_mouse(h: &mut impl UiHost) -> i64 {
+    h.op(EE_SCREENS_UM_OP_BASE_MOUSE, 0, 0, 0)
+}
 
 /// `UIControlsTable::AddControlLike(this, ...)` of the [`EeScreensManagerControl`] at c.
 pub const EE_SCREENS_UM_OP_ADD_LIKE: u32 = 3;

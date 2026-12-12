@@ -573,10 +573,20 @@ impl editor_subscreens::EditorSubscreensHost for LiveScenarioEditorHost {
     }
 
     fn list_lines(&mut self, control: u32) -> Vec<String> {
+        if control == editor_subscreens::CTL_PLAYERS_MAX_COMBO {
+            let players = <Self as scenario_editor::ScenarioEditorHost>::string(
+                self,
+                crate::screens::editor_players::EE_SCREENS_SEPL_IDS_SE_PLAYERS,
+            );
+            return crate::screens::editor_form_ffi::player_counts(self.0 as usize).labels(&players);
+        }
         <Self as scenario_editor::ScenarioEditorHost>::list_lines(self, control)
     }
 
     fn list_selection(&mut self, control: u32) -> Option<usize> {
+        if control == editor_subscreens::CTL_PLAYERS_MAX_COMBO {
+            return crate::screens::editor_form_ffi::player_counts(self.0 as usize).selection();
+        }
         <Self as scenario_editor::ScenarioEditorHost>::list_selection(self, control)
     }
 
@@ -608,13 +618,11 @@ impl editor_subscreens::EditorSubscreensHost for LiveScenarioEditorHost {
         read_list_scroll(self.0, control)
     }
 
+    fn tech_filter(&mut self) -> crate::screens::editor_players::TechFilter {
+        crate::screens::editor_form_ffi::tech_filter(self.0 as usize)
+    }
     fn players_page(&mut self) -> usize {
-        for (i, &ctl_id) in editor_subscreens::CTL_PLAYERS_TABS.iter().enumerate() {
-            if read_is_checked(self.0, ctl_id) {
-                return i;
-            }
-        }
-        0
+        crate::screens::editor_form_ffi::player_page(self.0 as usize) as usize
     }
 
     fn active_tab_index(&mut self) -> usize {
@@ -680,6 +688,16 @@ pub(crate) fn read_editor_subscreens_snapshot(form: Cpp) -> editor_subscreens::S
 #[cfg(not(test))]
 pub(crate) fn dispatch_editor_subscreens_action(form: Cpp, action: editor_subscreens::Action) {
     match action {
+        editor_subscreens::Action::MoveTechnology(arrow) => {
+            crate::screens::ui15a_direct::move_technology(form as usize, arrow);
+        }
+        editor_subscreens::Action::SelectTechFilter(filter) => {
+            crate::screens::editor_form_ffi::select_tech_filter(form as usize, filter);
+        }
+        editor_subscreens::Action::SetAllPlayers => crate::screens::ui15a_direct::copy_first_player_to_all(),
+        editor_subscreens::Action::SelectPlayerPage(page) => {
+            crate::screens::ui15a_direct::select_player_page(page);
+        }
         editor_subscreens::Action::ChooseEntry(row) => {
             crate::screens::editor_tabsx::choose_trigger_entry(form as usize, row);
         }
@@ -691,28 +709,10 @@ pub(crate) fn dispatch_editor_subscreens_action(form: Cpp, action: editor_subscr
             crate::screens::scenario_editor_ffi::dispatch(&mut host, event);
         }
         editor_subscreens::Action::TriggerControl(control) => {
-            if dispatch_toolbar(control) {
-                return;
-            }
-            if editor_subscreens::CTL_PLAYERS_TABS.contains(&control) {
-                // the tab's own `Check()` (`EESETab`'s: it selects the page, then checks the radio, as a click on the
-                // tab does; without it the toolkit's page stays, and its hit test and help with it)
-                let ctl = control_by_id(form, control);
-                if !ctl.is_null() {
-                    let check = crate::screens::shells::EE_SCREENS_SV_CHECK;
-                    if crate::screens::shells_ffi::virt_of_f(ctl, check, 0, 0, &mut [0.0; 4]).is_none() {
-                        direct::button_call(ctl, ee_ui::buttonobj::EeUiButtonCall::RadioCheck, 0, 0);
-                    }
-                }
-            } else {
+            if !dispatch_toolbar(control) {
                 let ctl = control_by_id(form, control);
                 if !ctl.is_null() {
                     let mut f = [0.0f32; 4];
-                    if (editor_subscreens::CTL_TECH_SELECT_BASE..editor_subscreens::CTL_TECH_SELECT_BASE + 2)
-                        .contains(&control)
-                    {
-                        direct::control_virtual(ctl, ee_ui::obj::EeUiOp::ButtonDown, 0, 0, &mut f);
-                    }
                     // a button's (a check box's, a shell button's) virtual ButtonUp, as a click ends in: the record's
                     // ButtonUp op does not reach a check box's toggle
                     if direct::control_is(ctl, ee_ui::controlobj::EeUiControlKind::Button) {
@@ -740,6 +740,9 @@ pub(crate) fn dispatch_editor_subscreens_action(form: Cpp, action: editor_subscr
             }
         }
         editor_subscreens::Action::CommitComboLine { control, line } => {
+            if control == editor_subscreens::CTL_PLAYERS_MAX_COMBO {
+                return crate::screens::ui15a_direct::choose_player_count(line as usize);
+            }
             let ctl = control_by_id(form, control);
             if !ctl.is_null() {
                 direct::combo_call(ctl, ee_ui::comboobj::EeUiComboCall::CommitLine, line as isize, 0);
@@ -967,11 +970,8 @@ fn read_detail_controls(form: Cpp, sub: editor_triggers::TriggerSubScreen) -> Ve
         Sub::Triggers => {}
         Sub::Objects => {
             push(0x836, K::List, false);
-            for id in [0x841, 0x842, 0x843, 0x847, 0x849, 0x84b, 0x84f, 0x851, 0x853, 0x854, 0x859] {
+            for id in [0x842, 0x843, 0x847, 0x854, 0x859] {
                 push(id, K::Combo, false);
-            }
-            for id in [0x846, 0x848, 0x84a, 0x84e, 0x850, 0x852] {
-                push(id, K::Check, false);
             }
         }
         Sub::Areas => {}
@@ -1013,6 +1013,15 @@ pub(crate) fn dispatch_editor_triggers_action(form: Cpp, action: editor_triggers
         }
         editor_triggers::Action::SetObjectNumber(field, text) => {
             crate::screens::editor_form_ffi::update_model(form as usize, |m| field.edit(&mut m.object_fields, &text))
+        }
+        editor_triggers::Action::CycleObjectFilter(filter) => {
+            crate::screens::editor_tabsx::cycle_object_filter(form as usize, filter)
+        }
+        editor_triggers::Action::SetObjectPlayer(role, line) => {
+            crate::screens::editor_tabsx::select_object_player(form as usize, role, line)
+        }
+        editor_triggers::Action::SetObjectChoice(choice, line) => {
+            crate::screens::editor_form_ffi::update_model(form as usize, |m| choice.select(&mut m.object_fields, line))
         }
         editor_triggers::Action::SetObjectFlag(flag, value) => {
             crate::screens::editor_form_ffi::update_model(form as usize, |m| flag.set(&mut m.object_fields, value))

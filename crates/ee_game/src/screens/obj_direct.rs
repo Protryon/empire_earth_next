@@ -887,17 +887,6 @@ pub(crate) fn gb_swap_scale(b: usize) {
 pub(crate) fn bitmap_set_texture(b: usize, texture: usize, screen: u32) {
     bitmap_texture(b, texture, screen as u32);
 }
-pub(crate) fn sh_bitmap_texture_global(b: usize, texture: usize) {
-    bitmap_texture(b, texture, screen_index());
-}
-/// `SetTexture(texture, control->GetForm()->GetManager()->GetScreen())`.
-pub(crate) fn sh_bitmap_texture_form(b: usize, texture: usize, c: usize) {
-    let manager = direct::form_call(form(c), F::Manager, 0, 0) as usize;
-    bitmap_texture(b, texture, manager_screen(manager));
-}
-pub(crate) fn sh_bitmap_coords(b: usize, left: f32, top: f32, right: f32, bottom: f32) {
-    bitmap_uvs(b, [[left, top], [right, top], [left, bottom], [right, bottom]]);
-}
 pub(crate) fn sb_bitmap_set_coordinates(icon: i64, u0: f32, v0: f32, u1: f32, v1: f32) {
     bitmap_uvs(icon_bitmap(icon), [[u0, v0], [u1, v0], [u1, v1], [u0, v1]]);
 }
@@ -1166,10 +1155,6 @@ pub(crate) fn uh_object_list_selection(form: usize, selection: crate::screens::g
 pub(crate) fn uh_player_list_selection(form: usize, selection: crate::screens::game_cpp::EeScreensShimULongOut) -> i32 {
     combo_selection(main_control(form, MAIN_GAME_TEMP_PLAYER_LIST), selection)
 }
-/// `static_cast<UIComboBox*>(control)->GetListBox()->GetCurrentSelection(*selection)`.
-pub(crate) fn sh_combo_list_selection(c: usize, selection: crate::screens::game_cpp::EeScreensShimULongOut) {
-    combo_selection(ui(c), selection);
-}
 /// The combo box's `GetListBox()->GetLineCount()`.
 pub(crate) fn shell_combo_line_count(c: usize) -> u32 {
     let list = direct::combo_list(ui(c));
@@ -1218,36 +1203,12 @@ pub(crate) fn sb_bar_range(call: usize, c: i64, value: i64) {
 fn check_checked(c: usize) -> bool {
     direct::button_call(ui(c), B::CheckIsChecked, 0, 0).unwrap_or(0) != 0
 }
-pub(crate) fn check_box_checked(c: usize) -> bool {
-    check_checked(c)
-}
 pub(crate) fn sh_check_checked(c: usize) -> bool {
     check_checked(c)
-}
-pub(crate) fn sh_radio_clear_down_checked(c: usize) {
-    direct::button_call(ui(c), B::RadioSetDownChecked, 0, 0);
-}
-pub(crate) fn sh_radio_clear_up_checked(c: usize) {
-    direct::button_call(ui(c), B::RadioSetUpChecked, 0, 0);
-}
-pub(crate) fn sh_radio_clear_down_unchecked(c: usize) {
-    direct::button_call(ui(c), B::RadioSetDownUnchecked, 0, 0);
-}
-pub(crate) fn sh_radio_clear_up_unchecked(c: usize) {
-    direct::button_call(ui(c), B::RadioSetUpUnchecked, 0, 0);
 }
 /// `static_cast<UILBString*>(control)->GetCurrentSelection(*selection)`.
 pub(crate) fn sh_list_current(c: usize, selection: crate::screens::game_cpp::EeScreensShimULongOut) -> i64 {
     list_current(ui(c), selection) as i64
-}
-/// `GetForm()->GetControlById(id)` as a list: its `GetCurrentSelection(*selection)`.
-pub(crate) fn sh_form_list_selection(
-    c: usize,
-    id: i64,
-    selection: crate::screens::game_cpp::EeScreensShimULongOut,
-) -> i64 {
-    let list = direct::form_call(form(c), F::ControlById, id as u32 as isize, 0) as Cpp;
-    list_current(list, selection) as i64
 }
 /// `UIBlinkingButton::SetIsBlinking(blinking)`.
 pub(crate) fn sci_button_blinking(button: usize, blinking: bool) {
@@ -1277,20 +1238,6 @@ use crate::screens::ui_ids::EEMainGameControl as Mg;
 
 pub(crate) fn mf_control(rec: usize, control: u32) -> usize {
     direct::control(ui(crate::screens::uit_direct::call_form(rec)), control as u32) as usize
-}
-/// The cancel control's `SetTriggerEvent(trigger, event)` (UIControl's non-virtual forwarder).
-fn cancel_trigger(rec: usize, trigger: u32, event: usize) {
-    let c = direct::control(ui(crate::screens::uit_direct::call_form(rec)), Mg::kMainGameCancelUIMode as u32);
-    direct::control_call(c, C::SetTrigger, trigger as isize, event as isize);
-}
-/// `kControlTriggerButtonUp`, `kControlTriggerRightButtonUp` (ui ids.h).
-const TRIGGER_BUTTON_UP: u32 = 1008;
-const TRIGGER_RIGHT_BUTTON_UP: u32 = 1014;
-pub(crate) fn mf_cancel_button_up(rec: usize, event: usize) {
-    cancel_trigger(rec, TRIGGER_BUTTON_UP, event);
-}
-pub(crate) fn mf_cancel_right_button_up(rec: usize, event: usize) {
-    cancel_trigger(rec, TRIGGER_RIGHT_BUTTON_UP, event);
 }
 /// `CR(ctx)->mForm->GetControl(kMainGameCommandUnits)`.
 pub(crate) fn cur_command_units(ctx: usize) -> usize {
@@ -1371,12 +1318,6 @@ pub(crate) fn texture_size(t: usize, height: bool) -> u32 {
         cppobj::surface_logical_size(surface, height)
     }
 }
-pub(crate) fn sh_texture_width(t: usize) -> f32 {
-    texture_size(t, false) as f32
-}
-pub(crate) fn sh_texture_height(t: usize) -> f32 {
-    texture_size(t, true) as f32
-}
 pub(crate) fn mm_texture_width(t: usize) -> u32 {
     texture_size(t, false) as u32
 }
@@ -1416,17 +1357,6 @@ pub(crate) fn sb_bar_stretch(bar: usize, b: usize, rectangle: usize) {
     let screen = manager_screen(ctl_manager(bar));
     bitmap_stretch(b, &i, &i, &d, screen);
 }
-// ---- the kind tests (the shims' `dynamic_cast`s, LLE/UI round 5): the control's Rust record answers
-
-/// `dynamic_cast<UIRadioButton*>(control) != NULL`.
-pub(crate) fn sh_is_radio(control: usize) -> bool {
-    direct::is_radio(ui(control))
-}
-/// `dynamic_cast<UIRadioButton*>(control)->GetIsChecked()`.
-pub(crate) fn sh_radio_checked(control: usize) -> bool {
-    direct::button_call(ui(control), B::RadioIsChecked, 0, 0).unwrap_or(0) != 0
-}
-
 // ---- the toolkit controls the shims made (LLE/UI round 5): the controls table's makers (`direct::make`) over the
 // same constructor arguments
 
@@ -1783,10 +1713,6 @@ mod round13 {
         use crate::screens::shells::{
             EE_SCREENS_SH_BG_COLOR, EE_SCREENS_SH_BG_OPACITY, EE_SCREENS_SH_FIRE, EE_SCREENS_SH_RELEASE_MOUSE,
         };
-        use crate::screens::shells_editor::{
-            EE_SCREENS_SH_BITMAP_OFFSET, EE_SCREENS_SH_BITMAP_SCALE, EE_SCREENS_SH_SET_NORMAL,
-            EE_SCREENS_SH_SET_PRESSED,
-        };
         use crate::screens::shells_paint::EE_SCREENS_SH_WINDOW_SIZE;
         use crate::screens::shells_saved::{
             EE_SCREENS_SH_SG_INDEX, EE_SCREENS_SH_SG_NEW_PORTRAIT, EE_SCREENS_SH_SG_SET_TEXTURE, EE_SCREENS_SH_SG_SHIFT,
@@ -1804,18 +1730,8 @@ mod round13 {
             EE_SCREENS_SH_ALWAYS_DIRTY => sf_set_always_dirty(c, a != 0),
             EE_SCREENS_SH_SG_INDEX => return Some(ctl(c, 0, |r| r.mIndex) as i64),
             EE_SCREENS_SH_SG_SHIFT => return Some(pressed(UiKeyPress::Shift) as i64),
-            EE_SCREENS_SH_SET_NORMAL => um_button_set_normal(c, a as usize),
-            EE_SCREENS_SH_SET_PRESSED => um_button_set_pressed(c, a as usize),
-            EE_SCREENS_SH_BITMAP_OFFSET => {
-                direct::button_call_f(ui(c), B::SetBitmapDrawOffset, 0, 0, &mut [f[0], f[1], 0.0, 0.0]);
-            }
             EE_SCREENS_SH_FOCUSED_TEXT_COLOR => {
                 direct::button_call_f(ui(c), B::SetFocusedTextColor, 0, 0, &mut [f[0], f[1], f[2], 0.0]);
-            }
-            EE_SCREENS_SH_BITMAP_SCALE => {
-                let p = bitmap(a as usize);
-                // SAFETY: a live bitmap
-                unsafe { ee_ge_bmp_set_xy_scale(p, f[0], f[1]) }
             }
             EE_SCREENS_SH_SG_NEW_PORTRAIT => return Some(bitmap_new() as i64),
             EE_SCREENS_SH_SG_SET_TEXTURE => bitmap_texture(a as usize, b as usize, sh_screen_index(c) as u32),

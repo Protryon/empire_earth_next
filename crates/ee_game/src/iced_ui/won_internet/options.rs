@@ -93,6 +93,7 @@ impl std::fmt::Debug for CurrentPassword {
     }
 }
 
+#[cfg(not(test))]
 impl Change {
     pub(crate) fn apply(self) {
         if !lanview::on_internet_screen() {
@@ -141,6 +142,15 @@ pub(super) struct Form {
 }
 
 impl Form {
+    pub(super) fn for_session(s: &WonInternetSnapshot) -> Self {
+        let mut form = Self::default();
+        if s.is_logged_in && !s.texts.options.is_empty() && s.settings.common.default_tab == s.texts.options {
+            form.open = true;
+            form.receive(&s.settings.account);
+        }
+        form
+    }
+
     pub(super) fn receive(&mut self, profile: &lanview::AccountProfile) {
         self.update.email.clone_from(&profile.email);
         self.update.newsletter = profile.newsletter;
@@ -324,10 +334,10 @@ impl WonRootScreen {
                 );
             }
         }
-        place(
-            [608., 514., 968., 567.],
-            check("won_profile_newsletter", &labels.newsletter, form.update.newsletter, Edit::Newsletter),
-        );
+        let newsletter =
+            self.paragraph(&labels.newsletter, LobbyFontId::Default, sy, skin::TEXT_NORMAL, 326. * sx, false);
+        place([640., 510., 968., 592.], newsletter);
+        place([608., 510., 968., 573.], check("won_profile_newsletter", "", form.update.newsletter, Edit::Newsletter));
         for (rect, key, text, edit, enabled) in [
             ([56., 444., 285., 480.], "won_opt_reset", &labels.reset, Edit::Change(Change::ResetFilters), true),
             ([310., 444., 553., 480.], "won_opt_restore", &labels.restore, Edit::Change(Change::Restore), true),

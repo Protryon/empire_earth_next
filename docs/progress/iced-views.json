@@ -1170,8 +1170,7 @@
       "fixture_reach": "lan_game.py --internet-smoke, login screen → Lost Username (host-internet-lost-username)",
       "milestone": null,
       "exercise": null,
-      "golden": null,
-      "golden_exclusion_reason": "The shared help form uses the Lost Username action and email validation. Its test checks empty, invalid and valid input plus the resulting request.",
+      "golden": "won_login_lost_username_1024x768",
       "simulator_test": "won_internet_tests::login_help_forms_route_only_valid_input_for_the_visible_panel",
       "exclusion_reason": "The frozen original login capture shows the sign-in form. No original Lost Username panel was captured before the legacy renderer was removed.",
       "code": [
@@ -1186,8 +1185,7 @@
       "fixture_reach": "lan_game.py --internet-smoke, login screen → Lost Password (host-internet-lost-password)",
       "milestone": null,
       "exercise": null,
-      "golden": null,
-      "golden_exclusion_reason": "The shared help form uses the Lost Password action and username validation. Its test checks empty, invalid and valid input plus the resulting request.",
+      "golden": "won_login_lost_password_1024x768",
       "simulator_test": "won_internet_tests::login_help_forms_route_only_valid_input_for_the_visible_panel",
       "exclusion_reason": "The frozen original login capture shows the sign-in form. No original Lost Password panel was captured before the legacy renderer was removed.",
       "code": [
@@ -1282,6 +1280,36 @@
       "exclusion_reason": "The frozen original Internet lobby capture shows Lobby & Rooms. No original Quick Play tab was captured before the legacy renderer was removed.",
       "code": [
         "won_sub_view:InternetLobby"
+      ]
+    },
+    {
+      "id": "won_internet_news",
+      "screen": "won_internet",
+      "form_id": 32,
+      "view": "WON Internet — News",
+      "fixture_reach": "lan_game.py --internet-smoke, Internet lobby → News (host-internet-news)",
+      "milestone": null,
+      "exercise": null,
+      "golden": "won_internet_news_1024x768",
+      "simulator_test": "won_internet_tests::news_and_help_route_and_search_independently",
+      "exclusion_reason": "The frozen original Internet lobby capture shows Lobby & Rooms. No original Internet News tab was captured before the legacy renderer was removed.",
+      "code": [
+        "won_browser_page:News"
+      ]
+    },
+    {
+      "id": "won_internet_help",
+      "screen": "won_internet",
+      "form_id": 32,
+      "view": "WON Internet — Help",
+      "fixture_reach": "lan_game.py --internet-smoke, Internet lobby → Help (host-internet-help)",
+      "milestone": null,
+      "exercise": null,
+      "golden": "won_internet_help_1024x768",
+      "simulator_test": "won_internet_tests::news_and_help_route_and_search_independently",
+      "exclusion_reason": "The frozen original Internet lobby capture shows Lobby & Rooms. No original Internet Help tab was captured before the legacy renderer was removed.",
+      "code": [
+        "won_browser_page:Help"
       ]
     },
     {
@@ -1534,8 +1562,7 @@
       "fixture_reach": "Start the lobby without its configuration. The fallback dialog must work before lobby assets load.",
       "milestone": null,
       "exercise": null,
-      "golden": null,
-      "golden_exclusion_reason": "Startup fails before normal lobby assets load. The fallback test checks the title, failure details and dismissal without loading any lobby assets.",
+      "golden": "won_dialog_startup_error_800x600",
       "simulator_test": "won_dialogs_tests::initialization_error_is_dismissible_even_without_lobby_assets",
       "exclusion_reason": "The fallback renders before the lobby initializes. The original lobby fixture requires successful initialization and captures only in-lobby errors.",
       "code": [
@@ -1760,17 +1787,17 @@
     {
       "form_id": 21,
       "id": "won_net_stat_screen",
-      "reason": "Unreachable legacy EE1 pre-Sierra-WON-GUI form: StatsOpen/StatsCancel live in ee_won_lobby::wonfront (unreachable in AoC; gWonNet is always null per wonnet.rs) and zero callers in the binary push Form 21"
+      "reason": "Retired WON statistics form. The StatsOpen and StatsCancel handlers remain only in the legacy replay tests."
     },
     {
       "form_id": 37,
       "id": "update_sierra_account_form",
-      "reason": "Unreachable legacy EE1 pre-Sierra-WON-GUI form: only pushed by ar_click_update_account() in ee_won_lobby::wonfront (line 916) which requires ArOpenScreen and non-null gWonNet, never constructed in AoC (wonnet.rs; set!(gWonNet) only writes null_mut())"
+      "reason": "Retired WON account form. The Internet lobby now edits accounts through its own session."
     },
     {
       "form_id": 38,
       "id": "select_server_form",
-      "reason": "Unreachable legacy EE1 pre-Sierra-WON-GUI form: only pushed by ui_calls::open_select_server() (line 123) on UI message 0x441 (ui_thread.rs:480), which nothing in the binary posts, requires Form 30 visible, and reads gWonNet->mServers (always null in AoC)"
+      "reason": "Retired WON server picker. No game code posts the old 0x441 request and the UI thread ignores it."
     },
     {
       "form_id": 39,

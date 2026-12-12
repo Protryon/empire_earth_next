@@ -273,13 +273,10 @@ pub fn needs_prestep(op: u32) -> bool {
         op,
         EE_SCREENS_SEPX_MAKE_LABEL
             | EE_SCREENS_SEPX_MAKE_CHECK
-            | EE_SCREENS_SEPX_MAKE_UNIT_TYPE
             | EE_SCREENS_SEPX_MAKE_RADIO
-            | EE_SCREENS_SEPX_MAKE_TRISTATE
             | EE_SCREENS_SEPX_EDIT_TEXT
             | EE_SCREENS_SEPX_BUTTON_TEXT
             | EE_SCREENS_SEPX_MAKE_COMBO_EPOCHS
-            | EE_SCREENS_SEPX_MAKE_MAX_PLAYER
             | EE_SCREENS_SEPX_MAKE_SHELL_COMBO
             | EE_SCREENS_SEPX_MAKE_SCENARIO_COMBO
             | EE_SCREENS_SEPX_MAKE_PLAIN_COMBO
@@ -310,12 +307,6 @@ pub fn prestep(x: &mut Sepx, op: u32, c: &EeScreensSeplCtl) {
             st(x, EE_SCREENS_SEPX_LINES_CLEAR, 0, [0; 4]);
             for e in 0..ee_sim::tech::tech_ids::ee_tech_epoch_count().max(0) {
                 push(x, &string_or_empty(ee_sim::tech::tech_ids::ee_tech_epoch_title_id(e) as i64));
-            }
-        }
-        EE_SCREENS_SEPX_MAKE_MAX_PLAYER => {
-            st(x, EE_SCREENS_SEPX_LINES_CLEAR, 0, [0; 4]);
-            for n in 2..=16 {
-                push(x, &sepl_text(c.text, c.string, n));
             }
         }
         EE_SCREENS_SEPX_MAKE_SHELL_COMBO | EE_SCREENS_SEPX_MAKE_SCENARIO_COMBO | EE_SCREENS_SEPX_MAKE_PLAIN_COMBO => {

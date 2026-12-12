@@ -79,7 +79,6 @@ use ee_base as _;
 
 // the WON library's leaves (ee_won/src/ffi.rs): the buffers' and text helpers, CRC-16, MD5, Blowfish, ElGamal, the auth
 // blocks and the CD keys behind the C++ forwarders of src/Empire Earth/WONAPI
-use ee_won_gui as _;
 use ee_won_lobby as _;
 use ee_won_net as _;
 
@@ -595,8 +594,6 @@ pub mod continent_host;
 pub mod ai_host;
 // the EE lobby glue's field ops on the game options' records (R6 WON lobby and network round 41)
 pub mod won_glue;
-// the WON front-end screens host (R6 WON round 58; was include/ee/EEWonFrontHost.inl)
-pub mod won_front;
 // direct Rust host ops for the UI test fixture and EE-SIM drivers (TEST ONLY)
 pub mod test_fixture;
 

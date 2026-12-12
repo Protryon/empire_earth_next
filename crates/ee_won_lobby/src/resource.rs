@@ -1141,13 +1141,21 @@ pub(crate) fn ee_won_lobbyres_kind(res: EeWonLobbyRes) -> EeWonResKind {
     RESOURCES[res as usize].kind
 }
 
-// ---- the slots' texts: Rust-owned atomic storage for `gLobbyResources` ([mString, mImage, mSound]).
-
+// ---- The resource slots. Only the legacy text and image values use reference-counted pointers.
+use ee_won_core::sound::{Sound, SoundCall};
+use ee_won_core::soundobj::SoundSlot;
 use std::sync::atomic::{AtomicBool, AtomicIsize, Ordering};
 
+struct ResourceSlot {
+    text: AtomicIsize,
+    image: AtomicIsize,
+    sound: SoundSlot,
+}
+
 static SLOTS_INIT: AtomicBool = AtomicBool::new(false);
-static RUST_SLOTS: [[AtomicIsize; 3]; EE_WON_LOBBYRES_COUNT] =
-    [const { [const { AtomicIsize::new(0) }; 3] }; EE_WON_LOBBYRES_COUNT];
+static RUST_SLOTS: [ResourceSlot; EE_WON_LOBBYRES_COUNT] =
+    [const { ResourceSlot { text: AtomicIsize::new(0), image: AtomicIsize::new(0), sound: SoundSlot::new() } };
+        EE_WON_LOBBYRES_COUNT];
 
 /// Marks Rust-owned storage for the lobby's resource slots as initialized.
 pub fn init_rust_slots() {
@@ -1159,7 +1167,7 @@ pub(crate) fn string_data(row: usize) -> isize {
     if !SLOTS_INIT.load(Ordering::Acquire) || row >= RESOURCES.len() {
         return 0;
     }
-    RUST_SLOTS[row][0].load(Ordering::Acquire)
+    RUST_SLOTS[row].text.load(Ordering::Acquire)
 }
 
 /// Resource `row`'s slot: its `mString`, a `const GUIString*` (0 unbound or out of the table).
@@ -1167,16 +1175,15 @@ pub(crate) fn string_slot(row: usize) -> isize {
     if !SLOTS_INIT.load(Ordering::Acquire) || row >= RESOURCES.len() {
         return 0;
     }
-    &RUST_SLOTS[row][0] as *const AtomicIsize as isize
+    &RUST_SLOTS[row].text as *const AtomicIsize as isize
 }
 
-/// Resource `row`'s sound (its slot's `SmartPtr<Sound>`, after the string and the image; 0 unbound, out of the
-/// table or none).
-pub fn sound(row: usize) -> isize {
-    if !SLOTS_INIT.load(Ordering::Acquire) || row >= RESOURCES.len() {
+/// A missing or uninitialized sound behaves like the original null sound.
+pub(crate) fn sound_call(row: usize, call: SoundCall, arg: isize) -> isize {
+    if !SLOTS_INIT.load(Ordering::Acquire) {
         return 0;
     }
-    RUST_SLOTS[row][2].load(Ordering::Acquire)
+    RUST_SLOTS.get(row).map_or(0, |slot| slot.sound.call(call, arg))
 }
 
 /// Resource `row`'s image (its slot's `SmartPtr<Image>`, after the string; 0 unbound, out of the table or none).
@@ -1184,13 +1191,13 @@ pub fn image(row: usize) -> isize {
     if !SLOTS_INIT.load(Ordering::Acquire) || row >= RESOURCES.len() {
         return 0;
     }
-    RUST_SLOTS[row][1].load(Ordering::Acquire)
+    RUST_SLOTS[row].image.load(Ordering::Acquire)
 }
 
 /// Resource string `row`'s units (none when unbound).
 pub fn text(row: usize) -> Vec<u32> {
     // SAFETY: a slot's string is a live `GUIStringData` (or NULL)
-    unsafe { ee_won_gui::guistrobj::data_units(string_data(row) as *const std::ffi::c_void) }
+    unsafe { crate::text_handle::data_units(string_data(row) as *const std::ffi::c_void) }
 }
 
 /// Releases every image and sound and empties every string in `gLobbyResources` (`LobbyShutdown`).
@@ -1198,31 +1205,26 @@ pub(crate) fn clear_all() {
     if !SLOTS_INIT.load(Ordering::Acquire) {
         return;
     }
-    let empty = ee_won_gui::guistrobj::ee_won_gstr_empty() as isize;
+    let empty = crate::text_handle::ee_won_gstr_empty() as isize;
     for (i, row) in RESOURCES.iter().enumerate() {
         match row.kind {
             EeWonResKind::String => {
-                let old = RUST_SLOTS[i][0].load(Ordering::Acquire);
+                let old = RUST_SLOTS[i].text.load(Ordering::Acquire);
                 if old != empty {
                     crate::hostops::rc(true, empty);
-                    RUST_SLOTS[i][0].store(empty, Ordering::Release);
+                    RUST_SLOTS[i].text.store(empty, Ordering::Release);
                     if old != 0 {
                         crate::hostops::rc(false, old);
                     }
                 }
             }
             EeWonResKind::Image => {
-                let old = RUST_SLOTS[i][1].swap(0, Ordering::AcqRel);
+                let old = RUST_SLOTS[i].image.swap(0, Ordering::AcqRel);
                 if old != 0 {
                     crate::hostops::rc(false, old);
                 }
             }
-            EeWonResKind::Sound => {
-                let old = RUST_SLOTS[i][2].swap(0, Ordering::AcqRel);
-                if old != 0 {
-                    crate::hostops::rc(false, old);
-                }
-            }
+            EeWonResKind::Sound => RUST_SLOTS[i].sound.replace(None),
         }
     }
 }
@@ -1230,14 +1232,16 @@ pub(crate) fn clear_all() {
 // ---- the game's resource loaders (R6 WON round 54: LobbyResource_SafeGlueResources, LobbyResource_Init and
 // EELobbyResource_Load were C++ over the resource table's forwards)
 
-/// Publish one held value only after the whole resource set has been validated.
-pub(crate) fn install(row: usize, value: isize) {
-    let column = match RESOURCES[row].kind {
-        EeWonResKind::String => 0,
-        EeWonResKind::Sound => 2,
-        EeWonResKind::Image => return,
-    };
-    let old = RUST_SLOTS[row][column].swap(value, Ordering::AcqRel);
+/// Publish the validated sound, dropping any previous sample.
+pub(crate) fn install_sound(row: usize, sound: Sound) {
+    debug_assert_eq!(RESOURCES[row].kind, EeWonResKind::Sound);
+    RUST_SLOTS[row].sound.replace(Some(sound));
+}
+
+/// Publish one held string only after the whole resource set has been validated.
+pub(crate) fn install_text(row: usize, value: isize) {
+    debug_assert_eq!(RESOURCES[row].kind, EeWonResKind::String);
+    let old = RUST_SLOTS[row].text.swap(value, Ordering::AcqRel);
     if old != 0 {
         crate::hostops::rc(false, old);
     }
