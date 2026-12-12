@@ -26,7 +26,7 @@ pub(crate) struct BoxVisuals {
     /// The cost label bound to an improvement button for this selection.
     cost_labels: BTreeMap<u32, u32>,
     /// Current selection's improvement IDs, independent of the two sprite indices.
-    improvements: [Option<i32>; super::hud::CTL_UPGRADE_COUNT],
+    improvements: [Option<i32>; IMPROVEMENT_COUNT],
     /// Improvement button (`69..=77`) -> `(normal icon, pressed icon)`.
     pub(crate) attr_icons: BTreeMap<u32, (Option<usize>, Option<usize>)>,
 }
@@ -57,7 +57,7 @@ pub(crate) struct HudModel {
     pub(crate) portrait: PortraitFace,
     pub(crate) box_visuals: BoxVisuals,
     /// The refusal message is throttled by button, across selection changes.
-    refusal_times: [u32; super::hud::CTL_UPGRADE_COUNT],
+    refusal_times: [u32; IMPROVEMENT_COUNT],
     pub(crate) icon_bar: UnitIconBarSnapshot,
     /// Ctrl selects across the whole group, including icons beyond the visible strip.
     pub(crate) icon_count: usize,
@@ -144,6 +144,34 @@ pub(crate) enum BoxWrite {
 #[cfg(not(test))]
 pub(crate) fn record_box(form: u32, slot: i64, write: BoxWrite) {
     super::mailbox::mailbox(|m| m.hud.write_box(form, slot, write));
+}
+
+// Nine icon buttons and four status bars each keep their own refusal timer.
+const IMPROVEMENT_COUNT: usize = super::hud::CTL_UPGRADE_COUNT + 4;
+fn improvement_slot(index: u32) -> Option<usize> {
+    use super::hud::{status_bar_slot, CTL_UPGRADE_COUNT, CTL_UPGRADE_FIRST};
+    if let Some(slot) = status_bar_slot(index) {
+        return Some(CTL_UPGRADE_COUNT + slot);
+    }
+    let slot = index.checked_sub(CTL_UPGRADE_FIRST)? as usize;
+    (slot < CTL_UPGRADE_COUNT).then_some(slot)
+}
+
+#[cfg(not(test))]
+pub(crate) fn bar_attribute(index: u32) -> i64 {
+    super::mailbox::mailbox(|m| {
+        improvement_slot(index).and_then(|slot| m.hud.box_visuals.improvements[slot]).unwrap_or(-1) as i64
+    })
+}
+
+#[cfg(not(test))]
+pub(crate) fn bar_shown(index: u32) -> bool {
+    super::mailbox::mailbox(|m| m.hud.shown.get(&index).copied().unwrap_or(false))
+}
+
+#[cfg(not(test))]
+pub(crate) fn bar_line_changed(index: u32, top: bool, text: &[u8]) -> bool {
+    super::mailbox::mailbox(|m| m.hud.bar_line_changed(index, top, text))
 }
 
 /// The colour code a bar has before the status box set one (green).
@@ -441,23 +469,31 @@ impl HudModel {
         detail.color_code = self.box_visuals.bar_colors.get(&control).copied().unwrap_or(DEFAULT_BAR_COLOR);
     }
 
+    fn bar_line_changed(&self, control: u32, top: bool, text: &[u8]) -> bool {
+        let Some(bar) = self.box_visuals.bars.get(&control) else { return true };
+        let held = if top { &bar.value_top } else { &bar.value_bottom };
+        held.as_bytes() != text
+    }
+
     fn improvement_slot_mut(&mut self, form: u32, slot: i64) -> Option<&mut Option<i32>> {
         if form != super::hud::FORM_MAIN_GAME {
             return None;
         }
-        self.box_visuals.improvements.get_mut(usize::try_from(slot).ok()?)
+        self.box_visuals.improvements.get_mut(improvement_slot(box_index(slot)?)?)
     }
 
     pub(crate) fn improvement(&self, control: u32) -> Option<Improvement> {
-        let slot = control.checked_sub(super::hud::CTL_UPGRADE_FIRST)? as usize;
-        let attribute = (*self.box_visuals.improvements.get(slot)?)?;
+        let slot = improvement_slot(control)?;
+        if self.box_visuals.bars.get(&control).is_some_and(|bar| !bar.enabled) {
+            return None;
+        }
+        let attribute = self.box_visuals.improvements[slot]?;
         Some(Improvement { attribute, last_message: self.refusal_times[slot] })
     }
 
     pub(crate) fn record_refusal(&mut self, control: u32, time: u32) {
-        let Some(slot) = control.checked_sub(super::hud::CTL_UPGRADE_FIRST) else { return };
-        if let Some(value) = self.refusal_times.get_mut(slot as usize) {
-            *value = time;
+        if let Some(slot) = improvement_slot(control) {
+            self.refusal_times[slot] = time;
         }
     }
 

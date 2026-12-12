@@ -1197,10 +1197,30 @@ fn every_visible_form_11_button_up_binding_dispatches_its_database_event() {
 }
 
 #[test]
+fn only_enabled_bars_offer_an_upgrade_action() {
+    for enabled in [false, true] {
+        let mut snapshot = Snapshot::read(&mut FakeHudHost::with_unit_selected());
+        let hp = snapshot.controls.iter_mut().find(|ctl| ctl.index == CTL_HP_BAR).unwrap();
+        hp.status_detail = Some(StatusBarDetail { enabled, ..Default::default() });
+        let screen = HudScreen::new(Assets::synthetic(), snapshot);
+        assert_eq!(collect_probes(&screen, DESIGN).iter().any(|p| p.key == "hud_hp_bar"), enabled);
+        if enabled {
+            assert!(click_key(&screen, DESIGN, "hud_hp_bar")
+                .contains(&Message::ControlClicked(CTL_HP_BAR, ButtonClick::default())));
+        }
+    }
+}
+
+#[test]
 fn upgrade_slots_accept_both_buttons_and_unbound_clicks_are_inert() {
     for right_button in [false, true] {
         let click = ButtonClick { right_button, ..Default::default() };
-        for control in CTL_UPGRADE_FIRST..CTL_UPGRADE_FIRST + CTL_UPGRADE_COUNT as u32 {
+        for control in (CTL_UPGRADE_FIRST..CTL_UPGRADE_FIRST + CTL_UPGRADE_COUNT as u32).chain([
+            CTL_HP_BAR,
+            CTL_MIDDLE_STATUS,
+            CTL_SMALL_STATUS_BAR,
+            CTL_SECONDARY_BAR,
+        ]) {
             assert_eq!(action_for_control_click(control, click), Some(Action::Upgrade { control, right_button }));
         }
         assert_eq!(action_for_control_click(CTL_UPGRADE_FIRST - 1, click), None);

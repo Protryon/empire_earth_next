@@ -173,6 +173,7 @@ fn retired_database_factories_have_no_toolkit_owners() {
         EE_SCREENS_UMC_PING,
         EE_SCREENS_UMC_PGS_LINE_GRAPH,
         EE_SCREENS_UMC_SAVED_GROUP,
+        EE_SCREENS_UMC_MAIN_GAME_STATUS_BAR,
     ];
     for control in db.controls() {
         if retired.contains(&control.control_type) {
@@ -212,7 +213,12 @@ fn the_user_defined_controls() {
          um_parent_set(0.0, 0.0, 799.0, 599.0)\nct_layout_rectangle(2, 6)\nct_strings(1, 2)\nct_type(2)\n\
          ct_new_mini_map(2, 6)\num_strings_clear()"
     );
-    for kind in [EE_SCREENS_UMC_PGS_LINE_GRAPH, EE_SCREENS_UMC_PING, EE_SCREENS_UMC_SAVED_GROUP] {
+    for kind in [
+        EE_SCREENS_UMC_PGS_LINE_GRAPH,
+        EE_SCREENS_UMC_PING,
+        EE_SCREENS_UMC_SAVED_GROUP,
+        EE_SCREENS_UMC_MAIN_GAME_STATUS_BAR,
+    ] {
         let mut f = Fake::default();
         f.answer("um_form_by_id", &[6]).answer("form_exclusive_coords", &[1]).answer("ct_type", &[kind as i64]);
         assert_eq!(create_control(&mut f, 1, 2), 0);

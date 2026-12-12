@@ -2583,20 +2583,13 @@ pub(crate) fn mg_box_queued(group: usize, unit: usize) {
 }
 
 pub(crate) fn mg_box_bind(group: usize, slot: u32, control: u32) {
-    if crate::iced_ui::hud_model::status_label(control) {
-        return;
-    }
-    let h = mg_head(group);
-    let ctl = direct::control(h.m_owner, control as u32);
-    // SAFETY: `EEUIFMGStatusBox` derives solely from `EeScreensStatusBoxFields`
-    let b = unsafe { &mut *(h.m_status_box as *mut crate::screens::main_form_fields::EeScreensStatusBoxFields) };
-    match slot {
-        0 => b.mC8C = ctl,
-        3 => b.mC84 = ctl,
-        4 => b.mC88 = ctl,
-        6 => b.mCAC = ctl,
-        7 => b.mCA8 = ctl,
-        _ => {}
+    // Only the portrait is still bound on the main form.
+    if slot == 0 {
+        let h = mg_head(group);
+        let ctl = direct::control(h.m_owner, control);
+        // SAFETY: `EEUIFMGStatusBox` derives solely from `EeScreensStatusBoxFields`
+        let b = unsafe { &mut *(h.m_status_box as *mut crate::screens::main_form_fields::EeScreensStatusBoxFields) };
+        b.mC8C = ctl;
     }
 }
 

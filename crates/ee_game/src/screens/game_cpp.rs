@@ -985,7 +985,6 @@ shims! {
     fn ct_new_status_button(manager: usize, table: usize) -> usize = ui_make::ct_new_status_button;
     fn ct_new_error_log(table: usize, form: usize) -> usize = ui_make::ct_new_error_log;
     fn ct_new_attribute(table: usize, form: usize) -> usize = ui_make::ct_new_attribute;
-    fn ct_new_status_bar(table: usize, form: usize) -> usize = ui_make::ct_new_status_bar;
     fn ct_new_select_units(manager: usize, table: usize, form: usize) -> usize = ui_make::ct_new_select_units;
     fn ct_new_command_units(manager: usize, table: usize, form: usize) -> usize = ui_make::ct_new_command_units;
     fn ct_new_portrait(table: usize, form: usize) -> usize = ui_make::ct_new_portrait;

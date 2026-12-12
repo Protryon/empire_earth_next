@@ -21,6 +21,7 @@ pub const EE_SCREENS_UMC_STATUS_BUTTON: u32 = 0x3e8;
 pub const EE_SCREENS_UMC_MINI_MAP: u32 = 0x3e9;
 pub const EE_SCREENS_UMC_ERROR_LOG: u32 = 0x3eb;
 pub const EE_SCREENS_UMC_ATTRIBUTE: u32 = 0x3ed;
+#[cfg(test)]
 pub const EE_SCREENS_UMC_MAIN_GAME_STATUS_BAR: u32 = 0x3ee;
 pub const EE_SCREENS_UMC_SELECT_UNITS: u32 = 0x3ef;
 pub const EE_SCREENS_UMC_COMMAND_UNITS: u32 = 0x3f0;
@@ -177,7 +178,6 @@ pub(crate) fn create_control(c: &mut impl Cpp, m: usize, t: usize) -> usize {
         EE_SCREENS_UMC_STATUS_BUTTON => c.ct_new_status_button(m, t),
         EE_SCREENS_UMC_ERROR_LOG => c.ct_new_error_log(t, form),
         EE_SCREENS_UMC_ATTRIBUTE => c.ct_new_attribute(t, form),
-        EE_SCREENS_UMC_MAIN_GAME_STATUS_BAR => c.ct_new_status_bar(t, form),
         EE_SCREENS_UMC_SELECT_UNITS => c.ct_new_select_units(m, t, form),
         EE_SCREENS_UMC_COMMAND_UNITS => c.ct_new_command_units(m, t, form),
         EE_SCREENS_UMC_PORTRAIT => c.ct_new_portrait(t, form),
