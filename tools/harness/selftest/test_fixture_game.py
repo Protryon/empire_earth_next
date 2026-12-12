@@ -47,6 +47,20 @@ class FixtureRoutes(unittest.TestCase):
         self.assertFalse(resumed(hud(90, 0, 240)))  # server has not advanced
         self.assertEqual(result['resumed_server_pt'], 300)
 
+    def test_campaign_wait_dialog_closes_itself_and_only_a_visible_ok_is_clicked(self):
+        g = Mock()
+        stale = state(fg.MESSAGE_BOX, 'ok')
+        stale['iced_top_form'] = fg.CAMPAIGN_EDITOR
+        g.state.side_effect = [state(fg.MESSAGE_BOX), stale, state(fg.MESSAGE_BOX, 'ok'),
+                               state(fg.CAMPAIGN_EDITOR)]
+        g.raw.return_value = 'list 14 sel 0 lines 2 UI Test A|UI Test B'
+        with patch.object(fg.time, 'sleep'), patch.object(fg, 'press') as press, \
+                patch.object(fg, 'milestone', side_effect=RuntimeError('reached campaign editor')):
+            with self.assertRaisesRegex(RuntimeError, 'reached campaign editor'):
+                fg.campaign_editor(g, [], fg.EDITORS)
+        self.assertEqual([(c.args[2], c.args[3]) for c in press.call_args_list],
+                         [(fg.EDITORS, 'campaign_editor'), (fg.MESSAGE_BOX, 'ok')])
+
     def test_blank_map_waits_for_terrain_and_rejects_permanent_clear(self):
         g = Mock()
         g.out = MagicMock()
