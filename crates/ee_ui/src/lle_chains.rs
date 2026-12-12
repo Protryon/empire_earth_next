@@ -605,19 +605,6 @@ pub(crate) fn form_hot_key_set_modifier(
     hot_key(p(a), |k| k.set_modifier(b as u32, c as u8 as usize));
     0
 }
-/// Initialize the game HUD from the forms file.
-pub(crate) fn db_hud(file: usize, manager: usize) -> i32 {
-    let hooks = crate::lle_hosts::hooks();
-    crate::lle_form::load_hud(&mut crate::lle_cpp::Ffi, file, manager, hooks.hud)
-}
-/// `UIHotKey::CreateHotKeys(*file)`.
-///
-/// # Safety
-/// `file` is a live `FSFileSpec`.
-pub(crate) unsafe fn db_hot_keys(file: usize) {
-    let mut file = ee_base::fs::CppFile(file as Cpp);
-    crate::hotkeyobj::create_all(&mut file, &crate::lle_hosts::FormEvents);
-}
 ops! {
     /// `UIHotKey::DeleteHotKeys()` (the manager's).
     mgr_hot_keys_delete => |o, a, b, f| { crate::hotkeyobj::delete_all(); 0 };

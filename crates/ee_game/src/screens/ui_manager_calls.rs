@@ -1,5 +1,7 @@
 //! Game manager host operations and the scenario editor lifecycle.
 
+pub(crate) mod database;
+
 use crate::screens::game_cpp::Cpp;
 use crate::screens::ui_ids::EEFormID;
 use crate::screens::ui_manager::*;

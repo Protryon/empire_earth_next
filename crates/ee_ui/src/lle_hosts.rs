@@ -11,36 +11,8 @@
 #![cfg_attr(test, allow(dead_code, unused_macros, unused_imports))]
 
 use core::ffi::c_void;
-use std::sync::OnceLock;
 
 use crate::obj::EeUiOp;
-
-/// The sole form loaded from dbuiforms. The editor creates its shell on demand.
-#[derive(Copy, Clone)]
-pub struct HudFactory {
-    pub id: u32,
-    pub create: fn(manager: usize, data: &crate::formobj::DbForm) -> usize,
-}
-
-/// Game-layer callbacks registered by `ee_game::screens::ui_manager_ffi` when `UIManager` is constructed.
-#[derive(Copy, Clone)]
-pub struct ManagerHooks {
-    pub hud: HudFactory,
-    /// `EEDbFindFile(path, name, out)`: the db table's text form served as a memory file (ee_game gamecpp
-    /// db_text.rs; `name` NUL-terminated, `out` the file pointer written).
-    pub db_find_file: unsafe fn(path: *mut c_void, name: *const core::ffi::c_char, out: *mut *mut c_void) -> i32,
-}
-
-static MANAGER_HOOKS: OnceLock<ManagerHooks> = OnceLock::new();
-
-/// Registers the game's `UIManager` callbacks (called once on `UIManager` construction).
-pub fn register_manager_hooks(hooks: ManagerHooks) {
-    let _ = MANAGER_HOOKS.set(hooks);
-}
-
-pub(crate) fn hooks() -> &'static ManagerHooks {
-    MANAGER_HOOKS.get().expect("ee_ui manager hooks not registered")
-}
 
 /// A table: the op's answer, `None` when the op is not the table's.
 pub(crate) type Table = fn(*mut c_void, EeUiOp, isize, isize, isize, isize, &mut [f32]) -> Option<isize>;

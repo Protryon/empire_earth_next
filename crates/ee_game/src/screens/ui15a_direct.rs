@@ -67,7 +67,6 @@ mod sys {
     pub(crate) use ee_sim::units::ucp_people::game::ee_units_ucp_can_convert;
     pub(crate) use ee_sim::units::uu_ffi::ee_units_uu_pick_wall_pieces;
     pub(crate) use ee_sim::units::uu_fill::game::ee_units_lf_can_heal;
-    pub(crate) use ee_ui::lle_manager::ee_ui_manager_load_database;
 }
 
 /// `EEScratch<T>(slot)` of a plain type (zeros until written).
@@ -2243,16 +2242,33 @@ pub(crate) fn um_music(_call: *mut c_void) {
     super::scr_direct::rc_ui_music_volume(if s.mMusicEnabled { s.mMusicVolume } else { 0.0 });
 }
 
-/// `UMG(manager)->LoadDatabase(gDataPath, UString())`.
+/// Install the gameplay form before loading the hotkeys it receives.
 pub(crate) fn um_load_database(manager: usize) {
-    let mut empty = EeUStringObj::blank();
-    let path = get!(gDataPath);
-    // SAFETY: live UIManager, gDataPath, and temporary UString
-    unsafe {
-        ee_ustring_init_text(empty.rec, c"".as_ptr());
-        sys::ee_ui_manager_load_database(ptr::<c_void>(manager as usize), path, core::ptr::from_ref(&empty).cast());
-        empty.free();
-    }
+    use crate::gamecpp::db_text;
+    use crate::screens::ui_manager_calls::{database, EE_SCREENS_UMC_FORM_MAIN_GAME};
+    database::load(
+        db_text::find_in_data_path,
+        |table, handle| {
+            let mut file = ee_base::fs::CppFile(ptr(handle));
+            match table {
+                database::Table::Hud => match ee_ui::lle_form::hud_layout(&mut file, EE_SCREENS_UMC_FORM_MAIN_GAME) {
+                    Ok(Some(layout)) => {
+                        let hud = super::ui_make::new_hud(manager, &layout);
+                        ee_ui::lle_form::attach_hud(manager, hud);
+                        0
+                    }
+                    Ok(None) => 0,
+                    Err(status) => status,
+                },
+                database::Table::Hotkeys => {
+                    ee_ui::lle_form::load_hotkeys(&mut file);
+                    0
+                }
+            }
+        },
+        db_text::file_delete,
+        |line, expression| ee_base::error::verify_bytes(b"User Interface.cpp", line, expression),
+    );
 }
 
 /// `gResource->GetString(IDS_SE_HUMAN, UMCALL(call).mNames[0])`.

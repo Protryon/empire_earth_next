@@ -43,25 +43,11 @@ pub fn ee_screens_ui_manager_construct(call: *mut c_void) {
     ui_manager::construct(&mut ManagerHost(call));
 }
 
-/// `EEUIManager`'s constructor body (UI round 16): registers the game's `ee_ui` manager hooks, makes its own members'
-/// record `rec` (the default state, the manager registered), then runs [`ee_screens_ui_manager_construct`].
+/// Register the manager and initialize its members.
 ///
 /// # Safety
 /// `rec` is the live manager's record base.
 pub unsafe fn ee_screens_ui_manager_new(rec: *mut EeScreensUiManagerFields) {
-    #[cfg(not(test))]
-    {
-        unsafe fn db_find_file(path: *mut c_void, name: *const core::ffi::c_char, out: *mut *mut c_void) -> i32 {
-            crate::gamecpp::db_text::ee_gamecpp_db_find_file(path, name, out)
-        }
-        ee_ui::lle_hosts::register_manager_hooks(ee_ui::lle_hosts::ManagerHooks {
-            hud: ee_ui::lle_hosts::HudFactory {
-                id: crate::screens::ui_manager_calls::EE_SCREENS_UMC_FORM_MAIN_GAME,
-                create: crate::screens::ui_make::new_hud,
-            },
-            db_find_file,
-        });
-    }
     // SAFETY: the contract
     unsafe { ui_objects::ee_screens_ui_manager_fields(rec) };
     let mut call = crate::screens::hud_fields::EeScreensManagerCallObjects { mManager: rec.cast() };

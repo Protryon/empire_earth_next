@@ -5,7 +5,7 @@
 #![cfg_attr(test, allow(dead_code))]
 
 use crate::formobj::DbForm;
-use crate::lle_cpp::{Cpp, EeUiShimU8Out as U8Out, EeUiShimULongOut as ULongOut, HostArgs};
+use crate::lle_cpp::{Cpp, HostArgs};
 #[cfg(test)]
 use crate::lle_manager::new_lock;
 use crate::obj::EeUiOp as Op;
@@ -126,27 +126,41 @@ fn read_hud(
     Ok(None)
 }
 
-/// The HUD must be in the manager before loading the controls and hotkeys.
-pub(crate) fn load_hud(c: &mut impl Cpp, file: usize, manager: usize, hud: crate::lle_hosts::HudFactory) -> i32 {
+/// Read the HUD layout before registering the game's hotkeys.
+/// Always close the file, including when a record or its count fails.
+pub fn hud_layout(file: &mut ee_base::fs::CppFile, id: u32) -> Result<Option<DbForm>, i32> {
+    use ee_base::fs::FsFile;
+    const READ: u32 = 1;
+    file.open(READ);
     let mut count = 0;
-    c.file_open(file);
-    let result = c.file_read_count(file, ULongOut::of(&mut count));
-    let record = if result == ERROR_OK {
-        read_hud(count, hud.id, |out| c.file_read(file, U8Out(out.as_mut_ptr()), RECORD_SIZE as u32))
+    let status = file.read_u32(&mut count);
+    let result = if status == ERROR_OK {
+        read_hud(count, id, |record| {
+            let (status, n) = file.read_bytes(record);
+            if status == ERROR_OK && n as usize != RECORD_SIZE {
+                ERROR_FAILED
+            } else {
+                status
+            }
+        })
     } else {
-        Err(result)
+        Err(status)
     };
-    c.file_close(file);
-    match record {
-        Ok(Some(data)) => {
-            let form = (hud.create)(manager, &data);
-            c.mgr_add_form(manager, form);
-            c.form_enable_group0(form);
-            ERROR_OK
-        }
-        Ok(None) => ERROR_OK,
-        Err(error) => error,
-    }
+    file.close();
+    result
+}
+
+/// Make the gameplay form available for hotkey binding.
+#[cfg(not(test))]
+pub fn attach_hud(manager: usize, form: usize) {
+    crate::lle_hosts::chains::mgr_add_form(manager, form);
+    crate::lle_hosts::chains::form_enable_group0(form);
+}
+
+/// Register the retail keyboard bindings against the active form.
+#[cfg(not(test))]
+pub fn load_hotkeys(file: &mut ee_base::fs::CppFile) {
+    crate::hotkeyobj::create_all(file, &crate::lle_hosts::FormEvents);
 }
 
 /// The IME and typed-key passes to the control holding the keyboard (`UIForm::AddIMEResultString`,

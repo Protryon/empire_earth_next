@@ -73,9 +73,7 @@ out_types!(
     /// A `long&`.
     EeUiShimLongOut: i32,
     /// A `float*` (the C++ writes as many floats as the call says: four texture coordinates are eight).
-    EeUiShimF32Out: f32,
-    /// A `uint8_t*` (a record the C++ reads into).
-    EeUiShimU8Out: u8
+    EeUiShimF32Out: f32
 );
 
 /// A shim's argument type (only the fake asks it).
@@ -268,12 +266,11 @@ macro_rules! shims {
 shims! {
     replay:
     fn lock_create(lock: EeUiShimPtrOut) -> bool;
+    fn es_verify(line: u32, expression: EeUiShimText);
     rust:
     // moved from User Interface.cpp to lle_ge.rs
     fn key_copy(key: usize) = gecalls::key_copy;
     fn form_translated_key(form: usize, repeat: i32) -> i32 = gecalls::form_translated_key;
-    fn es_verify(line: u32, expression: EeUiShimText) = gecalls::es_verify;
-    fn db_find(path: usize, directory: usize, name: EeUiShimText, file: EeUiShimPtrOut) -> i32 = gecalls::db_find;
     fn form_help_clear() = gecalls::form_help_clear;
     fn control_help_string(control: usize) -> bool = gecalls::control_help_string;
     fn event_uninitialize(event: usize) = gecalls::event_uninitialize;
@@ -304,11 +301,6 @@ shims! {
     fn bitmap_set_texture(b: usize, t: usize, screen: u32) = gecalls::bitmap_set_texture;
     fn bitmap_set_opacity(b: usize, opacity: f32) = gecalls::bitmap_set_opacity;
     fn bitmap_set_uvs(b: usize, u0: f32, v0: f32, u1: f32, v1: f32, u2: f32, v2: f32, u3: f32, v3: f32) = gecalls::bitmap_set_uvs;
-    fn file_open(file: usize) = gecalls::file_open;
-    fn file_read_count(file: usize, count: EeUiShimULongOut) -> i32 = gecalls::file_read_count;
-    fn file_read(file: usize, data: EeUiShimU8Out, length: u32) -> i32 = gecalls::file_read;
-    fn file_close(file: usize) = gecalls::file_close;
-    fn file_delete(file: usize) = gecalls::file_delete;
     // UIComboBox.cpp's (lle_combo.rs; LLE/UI round 13: Rust writes the member)
     // the counted objects' Reference and Dereference (LLE/UI round 12: ee_base util refcount.rs)
     fn event_reference(event: usize) = crate::lle_hosts::chains::ref_reference;
@@ -366,9 +358,7 @@ shims! {
     fn control_ime_result(control: usize, text: usize) = crate::lle_hosts::chains::control_ime_result;
     fn control_ime_change(control: usize, text: usize, attributes: usize, cursor: u32) -> i32 = crate::lle_hosts::chains::control_ime_change;
     fn mgr_ui_depth(m: usize) -> u32 = crate::lle_hosts::chains::mgr_ui_depth;
-    fn mgr_add_form(m: usize, form: usize) = crate::lle_hosts::chains::mgr_add_form;
     fn form_keyboard_captured(form: usize) -> usize = crate::lle_hosts::chains::form_keyboard_captured;
-    fn form_enable_group0(form: usize) = crate::lle_hosts::chains::form_enable_group0;
     fn control_rect(control: usize, rect: EeUiShimF32Out) = crate::lle_hosts::chains::control_rect;
     fn control_mouse_x(control: usize) -> f32 = crate::lle_hosts::chains::control_mouse_x;
     fn control_mouse_y(control: usize) -> f32 = crate::lle_hosts::chains::control_mouse_y;
@@ -376,8 +366,6 @@ shims! {
     fn edit_form_mouse_x(edit: usize) -> f32 = crate::lle_hosts::chains::control_mouse_x;
     fn edit_form_mouse_y(edit: usize) -> f32 = crate::lle_hosts::chains::control_mouse_y;
 
-    fn db_hud(file: usize, m: usize) -> i32 = crate::lle_hosts::chains::db_hud;
-    fn db_hot_keys(file: usize) = crate::lle_hosts::chains::db_hot_keys;
     fn combo_part(combo: usize, part: u32) -> usize = crate::lle_hosts::chains::combo_part;
     fn combo_base_set_rect(combo: usize, text_box: usize, drop: usize) = crate::lle_hosts::chains::combo_base_set_rect;
     fn list_scroll_bar(list: usize) -> usize = crate::lle_hosts::chains::list_scroll_bar;

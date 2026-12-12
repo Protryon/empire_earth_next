@@ -51,23 +51,26 @@ fn keys_and_lock() {
     assert_eq!(run(&mut fake, Op::FormCtlType, [0; 4], &mut f), None);
 }
 
-const NO_HUD: crate::lle_hosts::HudFactory =
-    crate::lle_hosts::HudFactory { id: 11, create: |_, _| panic!("unexpected HUD creation") };
+fn from_memory(bytes: Vec<u8>) -> Result<Option<DbForm>, i32> {
+    use ee_base::fs::{path_obj, spec::FsFileRef, CppFile, EeFsMemFile};
+    let data = EeFsMemFile::over(bytes.into_boxed_slice(), 1000, true);
+    let mut file = CppFile(path_obj::new_memory_file(Box::into_raw(Box::new(data))));
+    let result = hud_layout(&mut file, 11);
+    let closed = matches!(file.as_file(), FsFileRef::Mem(m) if !m.state().unwrap().is_open());
+    path_obj::delete_found_file_handle(file.0.expose_provenance());
+    assert!(closed);
+    result
+}
 
 #[test]
 fn hud_file_closes_even_when_the_count_fails_or_the_id_is_absent() {
-    let mut fake = Fake::default();
-    fake.out("file_read_count", 2);
-    assert_eq!(load_hud(&mut fake, 1, 2, NO_HUD), 0);
-    // the fake's reads leave the record's id 0: no form
-    assert_eq!(
-        fake.calls(),
-        "file_open(1)\nfile_read_count(1, out)\nfile_read(1, out, 268)\nfile_read(1, out, 268)\nfile_close(1)"
-    );
-    let mut fake = Fake::default();
-    fake.answer("file_read_count", &[3]);
-    assert_eq!(load_hud(&mut fake, 1, 2, NO_HUD), 3);
-    assert_eq!(fake.calls(), "file_open(1)\nfile_read_count(1, out)\nfile_close(1)");
+    assert!(from_memory(vec![0, 1]).is_err());
+    let mut bytes = 2u32.to_le_bytes().to_vec();
+    bytes.resize(4 + 2 * RECORD_SIZE, 0);
+    assert!(from_memory(bytes.clone()).unwrap().is_none());
+    let offset = 4 + RECORD_SIZE + 0xcc;
+    bytes[offset..offset + 4].copy_from_slice(&11u32.to_le_bytes());
+    assert_eq!(from_memory(bytes).unwrap().unwrap().form_id, 11);
 }
 
 #[test]
@@ -124,8 +127,8 @@ fn hud_comes_from_the_first_matching_record_and_retains_world_input_geometry() {
 
 #[test]
 fn a_failed_hud_read_never_installs_a_partial_record() {
-    let mut fake = Fake::default();
-    fake.out("file_read_count", 2).answer("file_read", &[3]);
-    assert_eq!(load_hud(&mut fake, 1, 2, NO_HUD), 3);
-    assert!(fake.calls().ends_with("file_read(1, out, 268)\nfile_close(1)"));
+    let mut bytes = 1u32.to_le_bytes().to_vec();
+    bytes.resize(4 + RECORD_SIZE - 1, 0);
+    bytes[4 + 0xcc] = 11;
+    assert!(from_memory(bytes).is_err());
 }

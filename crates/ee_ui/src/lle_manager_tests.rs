@@ -94,30 +94,3 @@ fn other_ops_are_the_cpp_hosts() {
     assert_eq!(run(&mut fake, Op::BitmapRelease, [0; 4], &mut f), None);
     assert!(fake.log.is_empty());
 }
-
-#[test]
-fn database_loads_hud_and_hotkeys_without_widget_tables() {
-    let mut fake = Fake::default();
-    for _ in 0..2 {
-        fake.out("db_find", 0x60);
-    }
-    load_database(&mut fake, 1, 2, 3);
-    let calls = fake.calls();
-    assert_eq!(
-        calls,
-        "db_find(2, 3, \"DB\\\\dbuiforms.dat\", out)\ndb_hud(96, 1)\nfile_delete(96)\n\
-         db_find(2, 3, \"DB\\\\dbuihotkey.dat\", out)\ndb_hot_keys(96)\nfile_delete(96)"
-    );
-}
-
-#[test]
-fn database_failures_are_verified_at_the_original_lines() {
-    let mut fake = Fake::default();
-    fake.answer("db_find", &[5]).answer("db_hud", &[1]);
-    load_database(&mut fake, 1, 2, 3);
-    let calls = fake.calls();
-    assert!(calls.starts_with(
-        "db_find(2, 3, \"DB\\\\dbuiforms.dat\", out)\nes_verify(1089, \"theResult == keseOK\")\nes_verify(1090, \"theDbFile != NULL\")\n\
-         db_hud(0, 1)\nes_verify(1092, \"theResult == keseOK\")\nfile_delete(0)\n"
-    ));
-}

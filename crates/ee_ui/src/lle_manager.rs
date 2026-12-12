@@ -1,11 +1,13 @@
 //! `UIManager.cpp`'s C++ logic in Rust over one-statement shims (UI lane round 10): the manager's host's cases of
 //! more than one call ([`manager_call`], plugged in as `ee_ui_manager_host` before `UIManager::HostOp`), the UI
-//! texture's load and the database's load and removal.
+//! texture's load and the manager lifecycle.
 
 // the logic is the game's hosts (absent from the crate's own tests)
 #![cfg_attr(test, allow(dead_code))]
 
-use crate::lle_cpp::{Cpp, EeUiShimPtrOut as PtrOut, EeUiShimText as Text, HostArgs};
+#[cfg(test)]
+use crate::lle_cpp::EeUiShimPtrOut as PtrOut;
+use crate::lle_cpp::{Cpp, EeUiShimText as Text, HostArgs};
 use crate::obj::EeUiOp as Op;
 
 /// `kStageOpModulate`.
@@ -126,50 +128,6 @@ pub unsafe fn ee_ui_manager_host(
 ) -> isize {
     // SAFETY: the host contract, the arguments as given
     unsafe { crate::lle_cpp::host(manager_call, &[crate::lle_hosts::manager], obj, op, a, b, c, d, f) }
-}
-
-/// The database's tables in load order: (their file, the find's two assert lines, the create's).
-const DB_TABLES: [(u32, u32, u32); 2] = [(1089, 1090, 1092), (1127, 1128, 0)];
-
-/// The UI database's table files, in load order (once lle/UIManager.h's `gDbUI*FileName` globals).
-const DB_NAMES: [&[u8]; 2] = [b"DB\\dbuiforms.dat", b"DB\\dbuihotkey.dat"];
-
-/// Load the form shell and hotkeys. The model reads the retail HUD layout directly.
-pub(crate) fn load_database<C: Cpp + ?Sized>(c: &mut C, m: usize, path: usize, directory: usize) {
-    for (table, &(find_line, file_line, create_line)) in DB_TABLES.iter().enumerate() {
-        let mut file = 0usize;
-        let found = c.db_find(path, directory, Text::of(DB_NAMES[table]), PtrOut::of(&mut file));
-        if found != 0 {
-            c.es_verify(find_line, Text::of(b"theResult == keseOK"));
-        }
-        if file == 0 {
-            c.es_verify(file_line, Text::of(b"theDbFile != NULL"));
-        }
-        let created: i32 = match table {
-            0 => c.db_hud(file, m),
-            _ => {
-                c.db_hot_keys(file);
-                0
-            }
-        };
-        if create_line != 0 && created != 0 {
-            c.es_verify(create_line, Text::of(b"theResult == keseOK"));
-        }
-        c.file_delete(file);
-    }
-}
-
-/// `UIManager::LoadDatabase` (the C++ member's body).
-///
-/// # Safety
-/// `manager`, `path` and `directory` (a `const UString*`) are the C++ caller's live objects.
-#[cfg(not(test))]
-pub unsafe fn ee_ui_manager_load_database(
-    manager: *mut core::ffi::c_void,
-    path: *mut core::ffi::c_void,
-    directory: *const core::ffi::c_void,
-) {
-    load_database(&mut crate::lle_cpp::Ffi, manager as usize, path as usize, directory as usize);
 }
 
 /// The constructor's body after the Rust manager is made: `Init` (its ops read the manager through the C++

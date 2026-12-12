@@ -1,15 +1,13 @@
-// The toolkit's calls on the Graphics Engine's and the File System's objects (UI round 14): the manager's
-// rasterizer, its screen's window and texture manager, the textures, the bitmaps, the database files. Each was a C++
+// The toolkit's calls on the Graphics Engine's objects (UI round 14): the manager's
+// rasterizer, its screen's window and texture manager, the textures, the bitmaps. Each was a C++
 // shim of one statement (`ee_uicpp_*`, User Interface.cpp) over a header's forwarder to the Rust object, so the call
 // is made here on that object: a `GERasterizer` is its Rust rasterizer then its DX7 one, a `GEWindow` and a
 // `GETextureManager` their Rust object alone, a `GETexture` and a `GEBitmap` reference-counted shells (ee_render
-// cppobj.rs), an `FSFileSpec` its record. Included by lle_cpp.rs as `gecalls` (the typed shims' `rust:` part) and
+// cppobj.rs). Included by lle_cpp.rs as `gecalls` (the typed shims' `rust:` part) and
 // named by lle_hosts_tables.rs (the host ops).
 
 use core::ffi::c_void;
 
-use ee_base::fs::cppfile::{ee_fs_file_close, ee_fs_file_open, ee_fs_file_read, ee_fs_read_ulong};
-use ee_base::fs::spec::EeFsSpec;
 use ee_render::ge::bmpobj::{
     ee_ge_bmp_quad, ee_ge_bmp_set_texture, ee_ge_bmp_set_values, ee_ge_bmp_texture, EeGeBitmap, EeGeBmpQuadCall,
 };
@@ -24,11 +22,8 @@ use ee_render::ge::texobj_tex::{
 use crate::controlobj::EeUiControlFields;
 use crate::direct::{self, Cpp};
 use crate::formobj::EeUiFormCall as F;
-use crate::lle_cpp::{EeUiShimText, EeUiShimU8Out, EeUiShimULongOut};
+use crate::lle_cpp::EeUiShimText;
 use crate::managerobj::EeUiManagerCall as M;
-
-/// `kFileAccessRead`.
-const READ: u32 = 1;
 
 fn mgr_call(m: usize, call: M) -> isize {
     direct::manager_call(m as Cpp, call, 0, 0, 0)
@@ -62,9 +57,6 @@ fn tex(t: usize) -> *mut EeGeTexture {
 fn bmp(b: usize) -> *mut EeGeBitmap {
     // SAFETY: a live GEBitmap (or NULL)
     unsafe { counted(b) }
-}
-fn spec(file: usize) -> *mut EeFsSpec {
-    file as *mut EeFsSpec
 }
 /// The text's bytes up to its first NUL, as a C string (`UIShimString`).
 fn c_text(text: EeUiShimText) -> std::ffi::CString {
@@ -195,40 +187,6 @@ pub(crate) fn bitmap_set_uvs(b: usize, u0: f32, v0: f32, u1: f32, v1: f32, u2: f
     // SAFETY: a live GEBitmap; four texture coordinates
     unsafe { ee_ge_bmp_quad(bmp(b), EeGeBmpQuadCall::SetUvs, at(0), at(1), at(2), at(3)) }
 }
-/// `file->Open(kFileAccessRead)`.
-pub(crate) fn file_open(file: usize) {
-    // SAFETY: a live FSFileSpec
-    unsafe { ee_fs_file_open(spec(file), READ) };
-}
-/// `file->Read(count)` (an `unsigned long`).
-///
-/// # Safety
-/// `count` is writable.
-pub(crate) unsafe fn file_read_count(file: usize, count: EeUiShimULongOut) -> i32 {
-    // SAFETY: the contract; a live FSFileSpec
-    unsafe { ee_fs_read_ulong(file as *mut c_void, count.0) }
-}
-/// `file->Read(data, length, read)` (the byte count unread).
-///
-/// # Safety
-/// `data` holds `length` bytes.
-pub(crate) unsafe fn file_read(file: usize, data: EeUiShimU8Out, length: u32) -> i32 {
-    let mut read: u32 = 0;
-    // SAFETY: the contract; a live FSFileSpec
-    unsafe { ee_fs_file_read(spec(file), data.0, length, &mut read) }
-}
-pub(crate) fn file_close(file: usize) {
-    // SAFETY: a live FSFileSpec
-    unsafe { ee_fs_file_close(spec(file)) };
-}
-/// `FSDeleteFile(file)` (the files' C++ calls table: a path was made before).
-pub(crate) fn file_delete(file: usize) {
-    if file != 0 {
-        // SAFETY: a live C++ file the caller owns, not used again
-        unsafe { ee_base::fs::path_obj::delete_found_file(file as *mut c_void) }
-    }
-}
-
 // ---- the host ops (lle_hosts_tables.rs `x`): o the host's object, a..d its numbers, f its floats
 
 macro_rules! ops {
@@ -364,34 +322,6 @@ pub(crate) fn form_translated_key(form: usize, repeat: i32) -> i32 {
             repeat as i16 as isize,
             core::ptr::null_mut(),
         ) as i32
-    }
-}
-
-pub(crate) fn es_verify(line: u32, expression: EeUiShimText) {
-    let expr = c_text(expression);
-    ee_base::error::verify_bytes(b"User Interface.cpp", line, expr.as_bytes());
-}
-
-/// `ee_gamecpp_db_find_file(path, *directory + name, file)`.
-///
-/// # Safety
-/// `file` is writable; `path` and `directory` are live.
-pub(crate) unsafe fn db_find(
-    path: usize,
-    directory: usize,
-    name: EeUiShimText,
-    file: crate::lle_cpp::EeUiShimPtrOut,
-) -> i32 {
-    // SAFETY: the contract
-    unsafe {
-        let p = str_text(directory);
-        let dir = if p.is_null() { &[] } else { core::ffi::CStr::from_ptr(p).to_bytes() };
-        let tail = c_text(name);
-        let mut combined = Vec::with_capacity(dir.len() + tail.as_bytes().len() + 1);
-        combined.extend_from_slice(dir);
-        combined.extend_from_slice(tail.as_bytes());
-        combined.push(0);
-        (crate::lle_hosts::hooks().db_find_file)(path as *mut c_void, combined.as_ptr().cast(), file.0.cast())
     }
 }
 
