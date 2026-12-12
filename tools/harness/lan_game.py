@@ -716,6 +716,12 @@ def join_password(g):
 def check_browser_filters(g, name):
     """Sort, hide the selected game, then bring it back with a matching name filter."""
     select_joinable_game(g, 'browser sorting')
+    g.iclick('won_game_info', 'request game details')
+    g.iced_widget('won_game_details', 'game detail response from the host', timeout=30)
+    g.capture('lan-game-details')
+    g.iclick('won_game_info', 'hide game details')
+    g.wait_lobby(lambda _: not any(w['key'] == 'won_game_details' for w in g.state()['iced'].values()),
+                 'the expanded game row closed', 10)
     g.iclick('won_sort_name', 'sort by game name')
     if iced_lan(g.raw()) != (1, 1):
         raise RuntimeError('Sorting lost the selected game')
@@ -995,7 +1001,7 @@ def main():
     ap.add_argument('--lobby-only', action='store_true',
                     help='stop with PASS after capturing the LAN/WON lobby and staging screens (for iced_compare --exercise won)')
     ap.add_argument('--browser-filters', action='store_true',
-                    help='sort a selected game, hide and deselect it with a filter, then restore the row and join')
+                    help='query the host details, sort a selected game, hide it with a filter, then restore the row and join')
     ap.add_argument('--password-join', action='store_true',
                     help='host the game with a password; the joiner is asked for it, gives a wrong one first (the '
                          'lobby\'s message box), then the right one (iced_compare --exercise won captures both)')
