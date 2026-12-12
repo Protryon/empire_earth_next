@@ -182,8 +182,13 @@ pub fn pump() {
     }
 }
 
-/// The staging fields retain the original fixture's definitions. In particular the
-/// lobby model decides which players count towards `allready`.
+fn append_dialog_text(text: &mut String, dialog: &ee_won_lobby::lanview::LobbyDialog) {
+    for message in [&dialog.title, &dialog.details].into_iter().filter(|s| !s.is_empty()) {
+        text.push_str(&format!("wontext {}\n", lobby_gui_text(message.encode_utf16())));
+    }
+}
+
+/// Staging fields retain the original fixture definitions. The lobby model decides which players count towards allready.
 fn model_snapshot() -> String {
     use ee_won_lobby::lobbyprv::ee_won_lobbyprv_staging_slot as slot;
     use ee_won_lobby::modelobj::{shell_call, shell_get, EeWonModelCall as Action, EeWonModelField as Field};
@@ -221,6 +226,9 @@ fn model_snapshot() -> String {
         direct.len(),
         if direct.is_empty() { "-".to_owned() } else { direct.join("|") }
     ));
+    if let Some(dialog) = lanview::active_dialog() {
+        append_dialog_text(&mut text, &dialog);
+    }
     text
 }
 
@@ -253,6 +261,24 @@ pub(super) fn snapshot(sink: &mut EeFixtureSink) -> i64 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn model_prompts_emit_the_title_and_message_without_a_toolkit_window() {
+        use ee_won_lobby::lanview::{LobbyDialog, LobbyDialogKind};
+        let mut text = String::new();
+        let mut prompt = LobbyDialog {
+            kind: LobbyDialogKind::StartupError,
+            title: "Lobby Error".into(),
+            details: "Bad | resource\nname".into(),
+        };
+        append_dialog_text(&mut text, &prompt);
+        assert_eq!(text, "wontext Lobby_Error\nwontext Bad___resource_name\n");
+        text.clear();
+        prompt.title.clear();
+        prompt.details.clear();
+        append_dialog_text(&mut text, &prompt);
+        assert!(text.is_empty());
+    }
 
     #[test]
     fn gui_texts_are_ascii_without_spaces_or_bars_and_at_most_sixty() {

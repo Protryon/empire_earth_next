@@ -8,13 +8,8 @@ use ee_won_lobby::lobbyrun;
 use super::super::{won_dialogs, won_internet, ScreenId};
 use super::{lobby_covered, LobbyState};
 
-// ---- the lobby driver (P3-6 step 3): the WON lobby is ticked from the game's window pump, which reads each
-// platform event and offers it to the iced screens first: while an iced screen covers the lobby, through the screen
-// stack's own routing (`offer_mouse` for buttons and the wheel, `deliver_key` for keys, text, the IME and a paste
-// into the focused input), with one difference from a game screen: every key and text event is the screen's, as
-// the lobby's windows under it are not drawn (the pointer's moves still go to them). The rest go to the lobby's
-// window manager. A modal dialog of the lobby's own uncovers it: the stack is emptied, the lobby's frame shown again
-// with the dialog, which gets the input.
+// The game pump offers platform events to the current screen. An open prompt
+// shields the underlying screen until the graphics thread has installed its layer.
 
 /// A platform event the game's pump read while the lobby is driven: its header and its union's members.
 pub struct PumpedEvent<'a> {
@@ -30,19 +25,14 @@ pub struct PumpedEvent<'a> {
 pub fn drive_lobby(event: Option<PumpedEvent<'_>>) {
     use ee_won_lobby::lanview::LobbyDialogKind;
     super::super::pump_begin();
-    let model = ee_won_lobby::lanview::model_dialog_active();
-    let depth = ee_won_lobby::lanview::dialog_depth();
-    let internet_dialog = matches!(
-        ee_won_lobby::lanview::active_dialog_kind(),
-        Some(LobbyDialogKind::TermsOfUse | LobbyDialogKind::Credits)
-    );
-    let owner = if internet_dialog { ScreenId::WonInternet } else { ScreenId::WonDialogs };
-    if !model && depth == 0 && lobby_covered() && lobbyrun::modal_open() {
-        super::super::mailbox(|m| m.stack.clear());
-    }
+    let dialog = ee_won_lobby::lanview::active_dialog_kind();
+    let owner = match dialog {
+        Some(LobbyDialogKind::TermsOfUse | LobbyDialogKind::Credits) => ScreenId::WonInternet,
+        _ => ScreenId::WonDialogs,
+    };
     let rest = event
         .filter(|e| {
-            if model && super::dialog_input(e.input.event_type) {
+            if dialog.is_some() && super::dialog_input(e.input.event_type) {
                 if super::super::mailbox(|m| m.stack.last() == Some(&owner)) {
                     offer_lobby(e);
                 }
@@ -66,9 +56,7 @@ pub(in super::super) fn lobby_screens() -> Option<Vec<ScreenId>> {
         let dlg = ee_won_lobby::lanview::active_dialog_kind();
         let internet_dialog = matches!(dlg, Some(LobbyDialogKind::TermsOfUse | LobbyDialogKind::Credits));
         LobbyState {
-            modal: lobbyrun::modal_open(),
             iced_dialog: dlg.is_some() && !internet_dialog,
-            model_dialog: ee_won_lobby::lanview::model_dialog_active(),
             internet_dialog,
             // the staging screen once the lobby shows its own (the game entered), not during a join's prompts
             in_game: ee_won_lobby::lanview::in_staging(),

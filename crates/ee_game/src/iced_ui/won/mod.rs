@@ -37,13 +37,8 @@ pub fn lobby_covered() -> bool {
 /// What the lobby shows (read on the UI thread).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub(super) struct LobbyState {
-    /// a modal dialog of the lobby's own is up
-    pub modal: bool,
-    /// an active `lobbyops.rs` / `logicshell.rs` modal dialog (`MessageBox`, `YesNo`, `RunOpWithStatus*`,
-    /// `AddFriend`, `Password`) is up for `WonDialogs`
+    /// The top prompt belongs to the dedicated dialog screen.
     pub iced_dialog: bool,
-    /// A prompt owned by the lobby model. It has no underlying toolkit window.
-    pub model_dialog: bool,
     /// an active `AccountLogic` modal dialog (`TOUDialog`, `CreditsDialog`) rendered inside `WonInternet`
     pub internet_dialog: bool,
     /// this player is in a game (hosting or joined): the staging room
@@ -69,13 +64,10 @@ pub(super) fn choose_stack(state: Option<LobbyState>) -> Option<Vec<ScreenId>> {
     if state.internet_dialog {
         return Some(vec![ScreenId::WonInternet]);
     }
-    if state.model_dialog || state.iced_dialog {
+    if state.iced_dialog {
         let mut stack: Vec<ScreenId> = base.into_iter().collect();
         stack.push(ScreenId::WonDialogs);
         return Some(stack);
-    }
-    if state.modal {
-        return Some(Vec::new());
     }
     Some(base.into_iter().collect())
 }
@@ -107,31 +99,25 @@ mod tests {
     }
 
     #[test]
-    fn a_modal_dialog_of_the_lobby_uncovers_it() {
-        let s = LobbyState { modal: true, lan: true, ..Default::default() };
-        assert_eq!(choose_stack(Some(s)), Some(Vec::new()));
-    }
-
-    #[test]
     fn an_iced_dialog_stacks_over_the_base_lobby_screen() {
-        let s = LobbyState { modal: true, iced_dialog: true, lan: true, ..Default::default() };
+        let s = LobbyState { iced_dialog: true, lan: true, ..Default::default() };
         assert_eq!(choose_stack(Some(s)), Some(vec![ScreenId::LanLobby, ScreenId::WonDialogs]));
         // Works over WonStaging too
-        let staging = LobbyState { modal: true, iced_dialog: true, lan: true, in_game: true, ..Default::default() };
+        let staging = LobbyState { iced_dialog: true, lan: true, in_game: true, ..Default::default() };
         assert_eq!(choose_stack(Some(staging)), Some(vec![ScreenId::WonStaging, ScreenId::WonDialogs]));
         // TOU / Credits dialogs stay covered by WonInternet directly
-        let internet_dlg = LobbyState { modal: true, internet_dialog: true, internet: true, ..Default::default() };
+        let internet_dlg = LobbyState { internet_dialog: true, internet: true, ..Default::default() };
         assert_eq!(choose_stack(Some(internet_dlg)), Some(vec![ScreenId::WonInternet]));
     }
 
     #[test]
     fn a_model_prompt_always_covers_the_lobby_and_owns_input() {
         use ee_iced::events::*;
-        let s = LobbyState { model_dialog: true, ..Default::default() };
+        let s = LobbyState { iced_dialog: true, ..Default::default() };
         assert_eq!(choose_stack(Some(s)), Some(vec![ScreenId::WonDialogs]));
-        let terms = LobbyState { model_dialog: true, internet_dialog: true, ..Default::default() };
+        let terms = LobbyState { iced_dialog: true, internet_dialog: true, ..Default::default() };
         assert_eq!(choose_stack(Some(terms)), Some(vec![ScreenId::WonInternet]));
-        let covered = LobbyState { modal: true, lan: true, ..s };
+        let covered = LobbyState { lan: true, ..s };
         assert_eq!(choose_stack(Some(covered)), Some(vec![ScreenId::LanLobby, ScreenId::WonDialogs]));
         for input in [
             PLAT_EVENT_MOUSE_DOWN,
