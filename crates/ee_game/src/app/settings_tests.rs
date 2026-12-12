@@ -96,9 +96,9 @@ fn an_empty_file_gets_every_default_in_the_rows_order() {
     read(&mut f, &mut t, s.records(), d.records(), false);
     read(&mut f, &mut t, s.records(), d.records(), true);
     assert_eq!(s.settings, EeAppSettingsFields::default());
-    assert_eq!(f.writes.len(), 65 + 17);
+    assert_eq!(f.writes.len(), 64 + 17);
     assert_eq!(&f.writes[..3], &["player.name", "player.computer_difficulty", "display.screen"]);
-    assert_eq!(f.writes[65], "game_options.map.size");
+    assert_eq!(f.writes[64], "game_options.map.size");
     assert_eq!(f.get("display", "window_width").unwrap(), "0");
     assert_eq!(f.get("display", "window_height").unwrap(), "0");
     assert_eq!(f.get("player", "name").unwrap(), "Unknown");
@@ -111,7 +111,6 @@ fn an_empty_file_gets_every_default_in_the_rows_order() {
     assert!(f.get("ui_iced", "modal_dialog").is_none());
     assert!(f.get("render", "engine").is_none());
     assert_eq!(f.get("ui_iced", "hud").unwrap(), "true");
-    assert_eq!(f.get("ui_iced", "scenario_editor").unwrap(), "true");
     assert_eq!(f.get("ui_iced", "editor_subscreens").unwrap(), "true");
     assert_eq!(f.get("ui_iced", "editor_triggers").unwrap(), "true");
 
@@ -125,7 +124,7 @@ fn stale_screen_flags_are_ignored_but_the_remaining_controls_still_load() {
     let mut d = Pair::new();
     let mut s = Pair::new();
     let mut f = File::default();
-    let retired = ["settings", "lan_lobby", "won_internet", "won_dialogs", "won_staging"];
+    let retired = ["settings", "scenario_editor", "lan_lobby", "won_internet", "won_dialogs", "won_staging"];
     for key in retired {
         f.put("ui_iced", key, "false");
     }
@@ -212,7 +211,7 @@ fn writes_take_whole_percents_and_flags() {
     // the clamp applies to writes too
     assert_eq!(f.get("audio", "sound_volume").unwrap(), "100");
     assert_eq!(f.get("recent", "game_file").unwrap(), "x.ees");
-    assert_eq!(f.writes.len(), 65);
+    assert_eq!(f.writes.len(), 64);
 }
 
 #[test]

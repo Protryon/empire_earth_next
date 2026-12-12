@@ -119,8 +119,6 @@ pub struct EeAppSettingsFields {
     pub mAudioDevice: [c_char; 128],
     /// port: the in-game HUD drawn by iced (config.yaml `ui_iced: hud`)
     pub mIcedHud: bool,
-    /// port: the scenario editor main shell drawn by iced (config.yaml `ui_iced: scenario_editor`)
-    pub mIcedScenarioEditor: bool,
     /// port: the scenario editor sub-dialogs (Map/Players/Areas/Instructions/Groups/Tech) drawn by iced
     /// (config.yaml `ui_iced: editor_subscreens`)
     pub mIcedEditorSubscreens: bool,
@@ -225,7 +223,6 @@ impl Default for EeAppSettingsFields {
             mGameLog: 1,
             mAudioDevice: [0; 128],
             mIcedHud: true,
-            mIcedScenarioEditor: true,
             mIcedEditorSubscreens: true,
             mIcedEditorTriggers: true,
             mWindowWidth: 0,
@@ -426,7 +423,6 @@ fn setting_rows() -> Vec<Row> {
         row("audio", "max_sounds", Percent, s_float!(mMaxNumberOfSounds), 0, ANY_MAXIMUM, true),
         flag("audio", "mute_in_background", s_bool!(mMuteInBackground)),
         flag("ui_iced", "hud", s_bool!(mIcedHud)),
-        flag("ui_iced", "scenario_editor", s_bool!(mIcedScenarioEditor)),
         flag("ui_iced", "editor_subscreens", s_bool!(mIcedEditorSubscreens)),
         flag("ui_iced", "editor_triggers", s_bool!(mIcedEditorTriggers)),
         row("input", "mouse_sensitivity", Percent, s_float!(mMouseSensitivity), 1, ANY_MAXIMUM, true),

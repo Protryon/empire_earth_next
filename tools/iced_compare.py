@@ -263,7 +263,6 @@ WRONG_VIEW_PEERS = {
 # Model-backed forms always use iced. Only shared screens still have switches.
 ALL_ICED_SWITCHES = (
     'ui_iced.hud',
-    'ui_iced.scenario_editor',
     'ui_iced.editor_subscreens',
     'ui_iced.editor_triggers',
 )

@@ -150,13 +150,10 @@ fn a_covering_screen_takes_every_click_and_the_hud_only_those_on_its_panels() {
 
 #[test]
 fn the_editor_sub_dialogs_cover_only_the_tabs_that_cover_the_game_view() {
-    // (triggers tab, a sub-dialog tab, the main shell on)
-    assert_eq!(editor_screen(true, true, true), Some(ScreenId::EditorTriggers));
-    assert_eq!(editor_screen(false, true, false), Some(ScreenId::EditorSubscreens));
-    assert_eq!(editor_screen(false, true, true), Some(ScreenId::EditorSubscreens));
-    // a map-editing tab (terrain, units): the main shell, or the toolkit's editor, never the sub-dialogs
-    assert_eq!(editor_screen(false, false, true), Some(ScreenId::ScenarioEditor));
-    assert_eq!(editor_screen(false, false, false), None);
+    assert_eq!(editor_screen(true, true), ScreenId::EditorTriggers);
+    assert_eq!(editor_screen(true, false), ScreenId::EditorTriggers);
+    assert_eq!(editor_screen(false, true), ScreenId::EditorSubscreens);
+    assert_eq!(editor_screen(false, false), ScreenId::ScenarioEditor);
     // the tabs that cover the game view (`editor_form.rs`: only Players and Instructions have `full_view: true`)
     use crate::screens::editor_groups::{TAB_INSTRUCTIONS, TAB_MAP, TAB_PLAYERS, TAB_TERRAIN, TAB_UNITS};
     for tab in [TAB_PLAYERS, TAB_INSTRUCTIONS] {
