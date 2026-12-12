@@ -16,18 +16,11 @@ use options::GameOptions;
 pub const EE_SCREENS_SEPL_LABEL: u32 = 1;
 /// `UIComboBox` (extra: the lines (`EE_SCREENS_SEPL_LINES_*`), the first selection or -1).
 pub const EE_SCREENS_SEPL_COMBO: u32 = 3;
-/// `UICheckBox`.
-pub const EE_SCREENS_SEPL_CHECK: u32 = 5;
-/// `UIRadioButton` (extra: checked).
-pub const EE_SCREENS_SEPL_RADIO: u32 = 14;
 /// A combo box of the trigger screens (extra: the class, the lines, the border, always dirty): its text box's
 /// opacity, always dirty, the text colour, the selected line's colour, its opacity, in that order.
 pub const EE_SCREENS_SEPL_LIST_COMBO: u32 = 17;
 /// `EESETSOUnitList` (the object screen's picked units).
 pub const EE_SCREENS_SEPL_UNIT_LIST: u32 = 18;
-/// `UIButton` with a text (extra: the border): its opacity, text in the font, text colour.
-pub const EE_SCREENS_SEPL_BUTTON: u32 = 19;
-
 /// The texts (`EeScreensSeplCtl::text`): none (""), a resource string, the number printed ("%ld"), the resource
 /// string then the number ("%s %ld").
 pub const EE_SCREENS_SEPL_TEXT_NONE: u32 = 0;

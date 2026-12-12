@@ -1,8 +1,6 @@
 //! The generic C++ shells' kinds (UI cluster round 3): the game's control classes whose C++ classes are gone.
 //!
-//! The toolkit's C++ calls a control's virtuals (`MouseLButtonUp`, `ButtonUp`, `ChangeSelection`, ...); a game class
-//! was a C++ subclass for its overrides. Now one C++ shell per toolkit base (`ee/EEUIShell.h`: `EEUIShellButton`,
-//! `EEUIShellRadio`, `EEUIShellCheck`, `EEUIShellCombo`, `EEUIShellList`) holds a
+//! Each remaining combo, list or paint control can hold a
 //! [`Shell`]: the kind (`EE_SCREENS_SK_*`, one per deleted class) with its state and its overrides. A shell's virtual
 //! asks the kind when the kind's mask ([`Kind::overrides`]) has its bit (`EE_SCREENS_SV_*`), else runs the base's;
 //! the kind calls the base's back (`EE_SCREENS_SH_BASE + v`). Everything else the kind needs from C++ (the toolkit's
@@ -52,16 +50,8 @@ pub const EE_SCREENS_SV_SET_DIRTY: u32 = 12;
 pub const EE_SCREENS_SV_GET_TABABLE: u32 = 13;
 /// `GetHelpString(*a)` (a `UWideString*`).
 pub const EE_SCREENS_SV_HELP_STRING: u32 = 14;
-/// A button's `ButtonDown()`.
-pub const EE_SCREENS_SV_BUTTON_DOWN: u32 = 15;
-/// A button's (or a list box's) `ButtonUp()`.
+/// A list box's `ButtonUp()`.
 pub const EE_SCREENS_SV_BUTTON_UP: u32 = 16;
-/// A button's `MouseOver()`.
-pub const EE_SCREENS_SV_MOUSE_OVER: u32 = 17;
-/// A radio button's `Check()`.
-pub const EE_SCREENS_SV_CHECK: u32 = 18;
-/// A radio button's `UnCheck()`.
-pub const EE_SCREENS_SV_UNCHECK: u32 = 19;
 /// A combo box's `ChangeSelection()`.
 pub const EE_SCREENS_SV_CHANGE_SELECTION: u32 = 20;
 /// A list box's `ChangeSelectionIndex(a, b & 1, b & 2)`.

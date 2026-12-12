@@ -24,7 +24,7 @@ pub(crate) fn slot(k: K, r: *mut EeUiControlFields, s: S, a: isize, _b: isize, f
     // SAFETY: ee_ui's contract: the live control's record, four floats
     let (ctl, x, y) = unsafe { ((*r).mCpp, *f, *f.add(1)) };
     if k.is_shell() {
-        return shell(k, ctl, s, a, f);
+        return shell(ctl, s, a, f);
     }
     match k {
         K::RustControl | K::CommandUnits | K::SelectUnits | K::TriggerSelectUnits => rust_control(k, r, ctl, s, x, y),
@@ -67,7 +67,7 @@ pub(crate) fn drop(k: K, r: *mut EeUiControlFields) {
 }
 
 /// A shell's kind's override (its mask's slots).
-fn shell(k: K, ctl: *mut c_void, s: S, a: isize, f: *mut f32) -> Option<isize> {
+fn shell(ctl: *mut c_void, s: S, a: isize, f: *mut f32) -> Option<isize> {
     let v = match s {
         S::MouseLButtonDown => EE_SCREENS_SV_MOUSE_L_DOWN,
         S::MouseLButtonUp => EE_SCREENS_SV_MOUSE_L_UP,
@@ -81,14 +81,6 @@ fn shell(k: K, ctl: *mut c_void, s: S, a: isize, f: *mut f32) -> Option<isize> {
         S::UpdateKeyboard => EE_SCREENS_SV_UPDATE_KEYBOARD,
         S::GetHelpString => EE_SCREENS_SV_HELP_STRING,
         S::CopyData => EE_SCREENS_SV_COPY_DATA,
-        // the button shells' three (the string list's ButtonUp is its list kind's, list_kinds.rs)
-        S::ButtonDown | S::ButtonUp | S::MouseOver if matches!(k, K::ShellButton | K::ShellRadio | K::ShellCheck) => {
-            match s {
-                S::ButtonDown => EE_SCREENS_SV_BUTTON_DOWN,
-                S::ButtonUp => EE_SCREENS_SV_BUTTON_UP,
-                _ => EE_SCREENS_SV_MOUSE_OVER,
-            }
-        }
         _ => return None,
     };
     // SAFETY: ee_ui's four floats
@@ -260,9 +252,6 @@ fn sv_slot(v: u32) -> Option<S> {
         EE_SCREENS_SV_UPDATE_KEYBOARD => S::UpdateKeyboard,
         EE_SCREENS_SV_HELP_STRING => S::GetHelpString,
         EE_SCREENS_SV_COPY_DATA => S::CopyData,
-        EE_SCREENS_SV_BUTTON_DOWN => S::ButtonDown,
-        EE_SCREENS_SV_BUTTON_UP => S::ButtonUp,
-        EE_SCREENS_SV_MOUSE_OVER => S::MouseOver,
         _ => return None,
     })
 }
@@ -270,7 +259,6 @@ fn sv_slot(v: u32) -> Option<S> {
 /// A control shell's base class's virtual `v` (the kind's `EE_SCREENS_SH_BASE + v`; once `EEUIShellOf::BaseCall`):
 /// the toolkit base's body of a control slot, or the base's member a kind overrides.
 pub(crate) fn shell_base(ctl: *mut c_void, v: u32, a: i64, b: i64, f: &mut [f32; 4]) -> i64 {
-    use ee_ui::buttonobj::EeUiButtonCall as Bt;
     use ee_ui::controlobj::{ee_ui_control_call, EeUiControlCall as C};
     use ee_ui::direct;
     let r = direct::fields(ctl);
@@ -279,8 +267,7 @@ pub(crate) fn shell_base(ctl: *mut c_void, v: u32, a: i64, b: i64, f: &mut [f32;
     }
     // SAFETY: a live control's record
     let k = unsafe { (*r).mControlKind };
-    let list = k == K::ShellList;
-    if let Some(s) = sv_slot(v).filter(|&s| !(list && s == S::ButtonUp)) {
+    if let Some(s) = sv_slot(v) {
         let base = k.base().unwrap_or(K::Plain);
         // SAFETY: the live control's record; four floats
         return unsafe { ee_ui::ctlslots::run_from(r, base, s, a as isize, b as isize, f.as_ptr()) } as i64;
@@ -291,8 +278,6 @@ pub(crate) fn shell_base(ctl: *mut c_void, v: u32, a: i64, b: i64, f: &mut [f32;
         EE_SCREENS_SV_SET_DIRTY => {
             Some(unsafe { ee_ui_control_call(r, C::SetDirty, (a != 0) as isize, 0, f.as_mut_ptr()) })
         }
-        EE_SCREENS_SV_CHECK => direct::button_call(ctl, Bt::RadioCheck, 0, 0),
-        EE_SCREENS_SV_UNCHECK => direct::button_call(ctl, Bt::RadioUnCheck, 0, 0),
         EE_SCREENS_SV_CHANGE_SELECTION => {
             direct::combo_call(ctl, ee_ui::comboobj::EeUiComboCall::ChangeSelection, 0, 0)
         }
@@ -301,7 +286,7 @@ pub(crate) fn shell_base(ctl: *mut c_void, v: u32, a: i64, b: i64, f: &mut [f32;
         }
         // the string list's ButtonUp: the trigger event (UIListBox's)
         // SAFETY: the live control's record
-        EE_SCREENS_SV_BUTTON_UP => Some(unsafe {
+        EE_SCREENS_SV_BUTTON_UP if k == K::ShellList => Some(unsafe {
             ee_ui_control_call(
                 r,
                 C::FireTrigger,

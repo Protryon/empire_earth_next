@@ -1,12 +1,8 @@
-//! The editor's controls made in Rust (scenario/RTS round 5): the shells (`EEUIShell*`, ee/EEUIShell.h) and the
-//! toolkit's tri-state check box, combo box and string list through the one C++ maker `ee_screenscpp_shell_new`
-//! (EEUIFScenarioEditor.cpp), the other toolkit controls through the controls table's makers (`direct::make`). The
-//! shared maker's statements (`EE_SCREENS_SEPX_MAKE_*`) are answered here, with its kept text and lines (were the
-//! C++'s `sSepxText`, `sSepxLines` and `sSeplLines`).
+//! Editor controls still owned by the toolkit, including labels, combos, lists and paint areas.
 #![allow(clippy::unnecessary_cast)] // c_long and c_ulong are 32 bits on Windows, 64 on LP64
 
 use core::cell::RefCell;
-use core::ffi::{c_char, c_void};
+use core::ffi::c_void;
 
 use ee_base::ustring::EeUWideStringObj;
 use ee_ui::control_make::{EeUiTableKind as K, EeUiTableMake as Make};
@@ -25,9 +21,6 @@ pub const EE_SCREENS_SHELL_COMBO: u32 = 17;
 pub const EE_SCREENS_SHELL_LIST: u32 = 18;
 
 /// `EEUIShell::Base`.
-pub(crate) const BUTTON: u32 = 0;
-pub(crate) const RADIO: u32 = 1;
-pub(crate) const CHECK: u32 = 2;
 pub(crate) const COMBO: u32 = 3;
 pub(crate) const LIST: u32 = 4;
 pub(crate) const CONTROL: u32 = 7;
@@ -35,7 +28,7 @@ pub(crate) const CONTROL: u32 = 7;
 /// The arguments every control takes (`GERectangle(left, top, right, bottom)`), the rest zero.
 pub(crate) fn args(id: u32, form: usize, index: u32, border: u32, r: [f32; 4]) -> Make {
     let rect = UiRect::new(r[0], r[1], r[2], r[3]);
-    Make::of(K::Button, id as u32, form as *mut c_void, index as u32, border, rect)
+    Make::of(K::TextLabel, id as u32, form as *mut c_void, index as u32, border, rect)
 }
 
 /// `GERectangle(GE2DPoint(x, y), w, h)`: the right and bottom edges inside.
@@ -43,15 +36,11 @@ pub(crate) fn sized(x: f32, y: f32, w: f32, h: f32) -> [f32; 4] {
     [x, y, x + (w - 1.0), y + (h - 1.0)]
 }
 
-/// `new` of the shell over `base` of `kind` with `a` (or the toolkit control `base` names beyond the shells) over the
-/// constructor's arguments `m`, its text `text` and the lines `lines` it starts with: the control (`UIControl*`).
-pub(crate) fn shell(base: u32, kind: u32, a: &[i64], m: &Make, text: &[u8], lines: &[Vec<u8>]) -> usize {
-    let mut m = *m;
-    let t = direct::c_text(text);
-    m.chars = t.as_ptr().cast::<c_char>();
+/// Make a control or shell with its initial list of strings.
+fn shell(base: u32, kind: u32, a: &[i64], m: &Make, lines: &[Vec<u8>]) -> usize {
     let mut v: Vec<EeUWideStringObj> = lines.iter().map(|l| EeUWideStringObj::from_bytes(l)).collect();
     // SAFETY: a record of live arguments, `a` and `v` live for the call (the constructor copies them)
-    let c = unsafe { crate::screens::ui_make::make_shell(&m, base, kind, a, v.as_ptr().cast(), v.len() as u32) };
+    let c = unsafe { crate::screens::ui_make::make_shell(m, base, kind, a, v.as_ptr().cast(), v.len() as u32) };
     for s in v.iter_mut() {
         // SAFETY: each temporary freed once (the control copied it)
         unsafe { s.free() };
@@ -59,19 +48,12 @@ pub(crate) fn shell(base: u32, kind: u32, a: &[i64], m: &Make, text: &[u8], line
     c as usize
 }
 
-/// A toolkit control of the table's `kind` over `m` (`text` its `UWideString` text where it takes one).
-pub(crate) fn toolkit(kind: K, m: &Make, text: Option<&[u8]>) -> usize {
-    let mut m = *m;
-    m.kind = kind;
-    let mut s = text.map(EeUWideStringObj::from_bytes);
-    if let Some(s) = &s {
-        m.text = s as *const EeUWideStringObj as isize;
-    }
+fn label(mut m: Make, text: &[u8]) -> usize {
+    let mut s = EeUWideStringObj::from_bytes(text);
+    m.text = &s as *const EeUWideStringObj as isize;
     let c = direct::make(&m) as usize;
-    if let Some(s) = &mut s {
-        // SAFETY: the temporary, freed once (the control copied it)
-        unsafe { s.free() };
-    }
+    // SAFETY: the label copied its text. Release the sole temporary.
+    unsafe { s.free() };
     c
 }
 
@@ -113,15 +95,6 @@ pub(crate) fn sepx(op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [f32; 4]) -
         }
         EE_SCREENS_SEPX_PENDING_CLEAR => PENDING.with(|l| l.borrow_mut().clear()),
         EE_SCREENS_SEPX_PENDING_PUSH => PENDING.with(|l| l.borrow_mut().push(text_in())),
-        EE_SCREENS_SEPX_BUTTON_TEXT => {
-            // SAFETY: the maker's live record p0
-            let c = unsafe { *(p[0] as *const EeScreensSeplCtl) };
-            let mut s = TEXT.with(|t| EeUWideStringObj::from_bytes(&t.borrow()));
-            let (text, font) = (&s as *const EeUWideStringObj as isize, sepl_font(c.font) as isize);
-            direct::button_call(p[2] as Cpp, ee_ui::buttonobj::EeUiButtonCall::SetText, text, font);
-            // SAFETY: the temporary, freed once (the button copied it)
-            unsafe { s.free() };
-        }
         _ => {
             if let Some(r) = set(op, p, i, f).or_else(|| make(op, p, i, f).map(|c| out(i, c))) {
                 return Some(r);
@@ -135,27 +108,18 @@ pub(crate) fn sepx(op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [f32; 4]) -
 
 /// The maker's settings on the made control p2 (were `ee_screenscpp_sepx` cases; the record p0, the form p1).
 fn set(op: u32, p: [usize; 3], i: &[i32; 4], f: &[f32; 4]) -> Option<i32> {
-    use ee_ui::buttonobj::EeUiButtonCall as B;
     use ee_ui::comboobj::EeUiComboCall as C;
     use ee_ui::labelobj::EeUiLabelCall as L;
     let h = p[2] as Cpp;
     let bg = |c: Cpp| direct::control_set_bg(c, false, [f[0], 0.0, 0.0, 0.0]);
-    // the label of a check box, radio button or tri-state check box (`GetTextLabel()`)
-    let label = || direct::button_call(h, B::TextLabel, 0, 0).unwrap_or(0) as Cpp;
     match op {
         EE_SCREENS_SEPX_ALIGN => {
             direct::label_call(h, L::SetAlignment, i[0] as u32 as isize, 0);
         }
         EE_SCREENS_SEPX_BG => bg(h),
-        EE_SCREENS_SEPX_RADIO_LABEL_BG => bg(label()),
-        EE_SCREENS_SEPX_COLOR_LABEL
-        | EE_SCREENS_SEPX_COLOR_BUTTON
-        | EE_SCREENS_SEPX_COLOR_COMBO
-        | EE_SCREENS_SEPX_COLOR_CHECK
-        | EE_SCREENS_SEPX_COLOR_RADIO => {
+        EE_SCREENS_SEPX_COLOR_LABEL | EE_SCREENS_SEPX_COLOR_COMBO => {
             let target = match op {
                 EE_SCREENS_SEPX_COLOR_COMBO => direct::combo_call(h, C::Part, 0, 0).unwrap_or(0) as Cpp,
-                EE_SCREENS_SEPX_COLOR_CHECK | EE_SCREENS_SEPX_COLOR_RADIO => label(),
                 _ => h,
             };
             crate::screens::editor_seunx::set_control_color(target, i[0] as u32);
@@ -217,24 +181,17 @@ fn make(op: u32, p: [usize; 3], i: &[i32; 4], f: &[f32; 4]) -> Option<usize> {
         EE_SCREENS_SEPX_MAKE_LABEL => {
             let mut m = m(c.extra[0] as u32);
             m.style = 0;
-            toolkit(K::TextLabel, &m, Some(&text))
+            label(m, &text)
         }
-        EE_SCREENS_SEPX_MAKE_COMBO => shell(EE_SCREENS_SHELL_COMBO, 0, &[], &combo(2, 400, 0), b"", &[]),
-        EE_SCREENS_SEPX_MAKE_CHECK => toolkit(K::CheckBox, &m(0), Some(&text)),
-        EE_SCREENS_SEPX_MAKE_RADIO => {
-            let mut m = m(0);
-            m.flag_b = c.extra[0] != 0;
-            toolkit(K::RadioButton, &m, Some(&text))
-        }
+        EE_SCREENS_SEPX_MAKE_COMBO => shell(EE_SCREENS_SHELL_COMBO, 0, &[], &combo(2, 400, 0), &[]),
         EE_SCREENS_SEPX_MAKE_SCENARIO_COMBO => {
             let a = [c.number as i64, c.string as u32 as i64];
-            shell(COMBO, i[0] as u32, &a, &table(&c), b"", &lines())
+            shell(COMBO, i[0] as u32, &a, &table(&c), &lines())
         }
-        EE_SCREENS_SEPX_MAKE_BUTTON => toolkit(K::Button, &m(c.extra[0] as u32), None),
         EE_SCREENS_SEPX_MAKE_LIST_EFFECT => {
             let mut m = m(2);
             m.flag_a = true;
-            shell(EE_SCREENS_SHELL_LIST, 0, &[], &m, b"", &[])
+            shell(EE_SCREENS_SHELL_LIST, 0, &[], &m, &[])
         }
         _ => return None,
     })
@@ -255,7 +212,7 @@ pub(crate) fn sefmx(op: u32, p: [usize; 3], i: &mut [i32; 4], _f: &mut [f32; 4])
             let w = crate::screens::editor_form::editor_width();
             let r = sized(0.0, 0.0, w, 606.0);
             let m = args(EE_SCREENS_SE_ELEVATION_PAINT as u32, form, i[0] as u32, 0, r);
-            shell(CONTROL, EE_SCREENS_SK_PAINT_ELEVATION, &a, &m, b"", &[])
+            shell(CONTROL, EE_SCREENS_SK_PAINT_ELEVATION, &a, &m, &[])
         }
         _ => return None,
     };
@@ -273,7 +230,7 @@ pub(crate) fn setnx(op: u32, p: [usize; 3], i: &[i32; 4], f: &[f32; 4]) -> Optio
     // SAFETY: TerrainTab::add_canvas passes the scroll and tab handles together.
     let a = unsafe { *(p[2] as *const [usize; 2]) }.map(|v| v as i64);
     let m = args(205, p[1], i[0] as u32, 0, *f);
-    let c = shell(CONTROL, EE_SCREENS_SK_TERRAIN_PAINT, &a, &m, b"", &[]);
+    let c = shell(CONTROL, EE_SCREENS_SK_TERRAIN_PAINT, &a, &m, &[]);
     // SAFETY: p0 the statement's out slot
     unsafe { *(p[0] as *mut usize) = c };
     Some(0)

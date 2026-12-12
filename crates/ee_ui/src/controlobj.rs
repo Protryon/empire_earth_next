@@ -122,11 +122,8 @@ pub enum EeUiControlKind {
     Upgrade,
     Attribute,
     MgStatusBar,
-    /// Retain the shell tags after retiring the civilization, terrain and WON lists.
-    ShellButton = 36,
-    ShellRadio,
-    ShellCheck,
-    ShellCombo,
+    // Preserve remaining shell discriminants after retiring the button shells.
+    ShellCombo = 39,
     ShellList,
     // Preserve the discriminant after retiring the edit and slider shells.
     ShellControl = Self::ShellList as u8 + 3,
@@ -141,7 +138,6 @@ impl EeUiControlKind {
             K::Button | K::ComboBox | K::EditBox | K::TextLabel | K::Slider | K::StatusBar => K::Plain,
             K::ScrollBar | K::Bitmap | K::ListBox | K::RustControl => K::Plain,
             K::BlinkingButton | K::CheckBox | K::RadioButton | K::TriStateCheckBox | K::Upgrade => K::Button,
-            K::ShellButton => K::Button,
             K::ShellCombo => K::ComboBox,
             K::TLScrolling => K::TextLabel,
             K::LBString => K::ListBox,
@@ -149,8 +145,6 @@ impl EeUiControlKind {
             K::CommandUnits | K::SelectUnits | K::ShellControl => K::RustControl,
             K::Attribute | K::MgStatusBar => K::Upgrade,
             K::TriggerSelectUnits => K::SelectUnits,
-            K::ShellRadio => K::RadioButton,
-            K::ShellCheck => K::CheckBox,
         })
     }
 
@@ -172,10 +166,10 @@ impl EeUiControlKind {
         use EeUiControlKind as K;
         match self {
             K::Plain => "UIControl",
-            K::Button | K::ShellButton => "UIButton",
+            K::Button => "UIButton",
             K::BlinkingButton => "UIBlinkingButton",
-            K::CheckBox | K::ShellCheck => "UICheckBox",
-            K::RadioButton | K::ShellRadio => "UIRadioButton",
+            K::CheckBox => "UICheckBox",
+            K::RadioButton => "UIRadioButton",
             K::TriStateCheckBox => "UITriStateCheckBox",
             K::ComboBox | K::ShellCombo => "UIComboBox",
             K::EditBox => "UIEditBox",
@@ -203,7 +197,7 @@ impl EeUiControlKind {
 
     /// Whether the control is a shell (`EEUIShell`).
     pub fn is_shell(self) -> bool {
-        self as u8 >= EeUiControlKind::ShellButton as u8
+        self as u8 >= EeUiControlKind::ShellCombo as u8
     }
 }
 
@@ -212,10 +206,6 @@ impl EeUiControlKind {
 #[repr(u32)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum EeUiControlSlot {
-    /// `UIRadioButton::Check()`.
-    Check = 0,
-    /// `UIRadioButton::UnCheck()`.
-    UnCheck = 1,
     /// `UIComboBox::ChangeSelection()`.
     ChangeSelection = 2,
     /// `UIControl::SetDirty(a)` (the upgrade buttons' and the shells').

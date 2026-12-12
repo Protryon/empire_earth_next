@@ -122,14 +122,7 @@ pub(crate) fn civ_apply(x: &mut Sepx, player: i32, selected: Option<&[u8]>) -> b
 /// Whether the making or setting statement `op` takes the maker's text or lines ([`prestep`]).
 pub fn needs_prestep(op: u32) -> bool {
     use crate::screens::editor_sepl::*;
-    matches!(
-        op,
-        EE_SCREENS_SEPX_MAKE_LABEL
-            | EE_SCREENS_SEPX_MAKE_CHECK
-            | EE_SCREENS_SEPX_MAKE_RADIO
-            | EE_SCREENS_SEPX_BUTTON_TEXT
-            | EE_SCREENS_SEPX_MAKE_SCENARIO_COMBO
-    )
+    matches!(op, EE_SCREENS_SEPX_MAKE_LABEL | EE_SCREENS_SEPX_MAKE_SCENARIO_COMBO)
 }
 
 /// Prepare a newly made control's text or pending lines.

@@ -1010,19 +1010,7 @@ pub fn sed_direct(op: EeSimDriverSed, p: usize, a: &[i64; 6], f: &[f32; 4], s: O
                 0
             }
             O::RadioCheck => {
-                let fields = ee_ui::direct::fields(ptr(p));
-                // SAFETY: p is a live UIRadioButton*
-                let handled = !fields.is_null() && {
-                    ee_ui::controlobj::ee_ui_control_kind_virt(
-                        fields,
-                        ptr(p),
-                        ee_ui::controlobj::EeUiControlSlot::Check,
-                        0,
-                    )
-                };
-                if !handled {
-                    ee_ui::direct::button_call(ptr(p), ee_ui::buttonobj::EeUiButtonCall::RadioCheck, 0, 0);
-                }
+                ee_ui::direct::button_call(ptr(p), ee_ui::buttonobj::EeUiButtonCall::RadioCheck, 0, 0);
                 0
             }
             O::ButtonUp => {

@@ -860,20 +860,16 @@ ops! {
         direct::slider_call(o, crate::sliderobj::EeUiSliderCall::ChangeRange, a as u32 as isize, 0);
         0
     };
-    /// `((UIRadioButton*)s)->Check()`: the kind's, else the radio button's.
+    /// `((UIRadioButton*)s)->Check()`.
     button_radio_check => |o, a, b, f| {
-        if !kind_virt(o, Ks::Check, 0) {
-            direct::button_call(o, Bt::RadioCheck, 0, 0);
-        }
+        direct::button_call(o, Bt::RadioCheck, 0, 0);
         0
     };
-    /// `((UIRadioButton*)s->GetForm()->GetControl(a))->UnCheck()`: the kind's, else the radio button's.
+    /// `((UIRadioButton*)s->GetForm()->GetControl(a))->UnCheck()`.
     button_radio_un_check_at => |o, a, b, f| {
         let form = direct::with_fields(o, |r| r.mForm).unwrap_or(core::ptr::null_mut());
         let ctl = direct::control(form, a as u32);
-        if !kind_virt(ctl, Ks::UnCheck, 0) {
-            direct::button_call(ctl, Bt::RadioUnCheck, 0, 0);
-        }
+        direct::button_call(ctl, Bt::RadioUnCheck, 0, 0);
         0
     };
     /// `((UIControl*)a)->GetType()`.

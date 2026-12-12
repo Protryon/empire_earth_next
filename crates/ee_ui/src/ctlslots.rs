@@ -491,10 +491,10 @@ pub(crate) mod cpp {
 mod tests {
     use super::*;
 
-    /// The game's overrides in this test: a shell button answers its help string by
+    /// The game's overrides in this test: a shell control answers its help string by
     /// writing a marker into the out text (the cost tooltip), every other slot falls to its base.
     fn game(k: K, _: *mut EeUiControlFields, slot: S, a: isize, _: isize, _: *mut f32) -> Option<isize> {
-        if k == K::ShellButton && slot == S::GetHelpString {
+        if k == K::ShellControl && slot == S::GetHelpString {
             // SAFETY: the test's out word
             unsafe { *(a as *mut isize) = 0x16 };
             return Some(1);
@@ -512,7 +512,7 @@ mod tests {
         let cpp = 0x16_0000 as *const core::ffi::c_void;
         direct::put_control(cpp, rec);
         // SAFETY: the live record
-        unsafe { (*rec).mControlKind = K::ShellButton };
+        unsafe { (*rec).mControlKind = K::ShellControl };
         let mut out: isize = 0;
         assert!(help_string(cpp as Cpp, &mut out as *mut isize as isize));
         assert_eq!(out, 0x16);

@@ -1,9 +1,6 @@
 //! Scenario editor elevation controls and the world painting canvas.
 use crate::screens::editor_players::{SeplHost, EE_SCREENS_SEPL_OP_DELETE};
 
-/// `EeScreensSeplCtl::flags`: a radio button's or check box's background opacity (`bg`) is its text label's.
-pub const EE_SCREENS_SEPL_LABEL_BG: u32 = 1024;
-
 /// The paint area (`EEUIFSEPaintElevation`, id 0xa1, 0x400 x 0x25e at the top left, over the edge scroll p2) at the index i0; group 2 -> into p0.
 pub const EE_SCREENS_SEEL_OP_PAINT: u32 = 900;
 /// -> whether the form p0 is its manager's current form; the mouse's position into f0, f1.
