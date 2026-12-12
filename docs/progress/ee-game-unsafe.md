@@ -1,12 +1,66 @@
 # Unsafe code in `ee_game` after iced Phase 3
 
+## Second burndown checkpoint
+
+At `b6bc3f9c8`, the Linux compiler found **1,143 distinct unsafe locations
+in 191 files**, down 104 this round and 223 (16.3%) since winit. The
+[per-file CSV](ee-game-unsafe-by-file.csv) includes all four snapshots.
+
+| Measure | Winit | Burndown 1 | Burndown 2 |
+|---|---:|---:|---:|
+| Textual occurrences | 1,425 | 1,305 | 1,199 |
+| Distinct compiler locations | 1,366 | 1,247 | 1,143 |
+| Locations in `screens/` | 1,055 | 940 | 838 |
+| Compiler reports | 3,154 | 1,281 | 1,174 |
+| Global World access sites | 262 | 262 | 262 |
+
+The compiler now checks the lifetime of each screen text input. Vector
+and numeric outputs borrow the caller's storage exclusively. The cursor
+host receives a three-element array, so the size is part of the type.
+An isolated compiler check accepted an append containing an embedded NUL
+and rejected an expired input, two simultaneous mutable borrows, and a
+second use of a moved output.
+
+Lobby option guards pair acquisition and release across 28 transactions.
+The random-map flow still hands the lock to the code that fills the lobby
+or ends setup. Tests cover both exits and reverse-order cleanup when
+unwinding through nested locks. Wall and gate placement release the
+record borrow before a callback can reenter the editor.
+
+The campaign editor shares the host's campaign constructor and accesses
+its string fields by name. The editor record still has a process-lifetime
+handle. Other remaining review areas include raw scratch storage, object
+lifetimes in action callbacks, and UI thread state. Four files reached
+zero locations this round under `screens/`.
+
+- `campaign_model_calls.rs`
+- `game_cpp.rs`
+- `hud_sends.rs`
+- `placement_ffi.rs`
+
+### Verification of the second batch
+
+Both Linux releases built. The workspace gate passed 7,306 tests, with
+8 ignored, plus strict Clippy and formatting. The unsafe ratchet and
+strict callback inventory passed. The two executable entry points still
+had zero compiler reports. Windows cross-Clippy passed both profiles
+with the Lua link override. Native Windows execution remains unverified.
+
+The live iced tour covered 70 milestones across 26 forms with 90 clicks.
+The editor saved and reopened a campaign, and its replay matched 9,358
+retained lines. The gameplay tour, AI match and password-protected lobby
+test passed. The LAN host and joiner both reached physics tick 2,652.
+Seed 2 matched 106 simulation and three effects digests. Four additional
+streams lack references. The live checks do not replace frozen screenshot
+comparisons.
+
 ## First burndown checkpoint
 
 At `7b72c4dc6`, the Linux compiler found **1,247 distinct unsafe locations
 in 195 files**, down 119 (8.7%) from the winit snapshot. Of those remaining,
 940 are in `screens/`. Neither executable entry point produced an unsafe
 diagnostic. The [per-file CSV](ee-game-unsafe-by-file.csv) tracks
-all three snapshots, including zeroes for files cleared in this round.
+the snapshots, including zeroes for files cleared in this round.
 
 | Measure | Winit | Burndown 1 | Removed |
 |---|---:|---:|---:|
