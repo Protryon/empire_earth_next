@@ -148,13 +148,6 @@ fn mgr_form_rect_call(_o: *mut c_void, a: isize, b: isize, _c: isize, _d: isize,
     0
 }
 
-/// The form's temporary hot key (AddHotKey's): made, on the form, its key `a` -> the hot key.
-#[cfg(not(test))]
-fn form_hot_key_temp(o: *mut c_void, a: isize, _b: isize, _c: isize, _d: isize, _f: &mut [f32]) -> isize {
-    crate::hotkeyobj::EeUiHotKey::create_bound(&FormEvents, o.expose_provenance(), crate::hotkey::ScanCode(a as u32)).0
-        as isize
-}
-
 macro_rules! hosts {
     ($( $(#[$m:meta])* $name:ident => [$($t:expr),*]; )*) => {$(
         $(#[$m])*
@@ -354,8 +347,6 @@ mod polls {
 mod own {
     use core::ffi::c_void;
 
-    use ee_base::input::bindings::{key, UiKey};
-
     macro_rules! ops {
         ($( $(#[$m:meta])* $name:ident => |$a:ident, $b:ident, $f:ident| $e:expr; )*) => {$(
             $(#[$m])*
@@ -370,7 +361,5 @@ mod own {
     ops! {
         /// `TMGetTime()`.
         now => |a, b, f| ee_base::time::ee_time_get() as isize;
-        /// The form's keys looked up (`UIControl::Key(Tab) != NULL`).
-        keys_ready => |a, b, f| (key(UiKey::Tab) != 0) as isize;
     }
 }

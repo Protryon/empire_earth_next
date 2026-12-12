@@ -15,6 +15,7 @@ const ERROR_OK: i32 = 0;
 /// The form's host's moved cases (`UIForm::HostOp`); `None` for the C++ host's.
 pub(crate) fn form_call<C: Cpp + ?Sized>(c: &mut C, h: &HostArgs) -> Option<isize> {
     Some(match h.op {
+        #[cfg(test)]
         Op::FormHotKeySetEvent => {
             let (key, event) = (h.pa(), h.c as usize);
             match h.b {
@@ -25,6 +26,7 @@ pub(crate) fn form_call<C: Cpp + ?Sized>(c: &mut C, h: &HostArgs) -> Option<isiz
             }
             0
         }
+        #[cfg(test)]
         Op::FormKeysFetch => {
             c.form_fetch_tab_key();
             c.form_fetch_shift_key();
@@ -97,6 +99,7 @@ pub(crate) fn pass_to_keyboard<C: Cpp + ?Sized>(c: &mut C, form: usize, key: usi
 
 /// The forms' packs (`UIForm::AddHotKey`, `RemoveHotKey`): a key and three modifiers, 16 bits each from the low
 /// end (a code past 0xffff is no key, as `kKeyNone` 0x7fff is).
+#[cfg(test)]
 pub fn ee_ui_form_pack_keys(key: u32, modifier1: u32, modifier2: u32, modifier3: u32) -> isize {
     [key, modifier1, modifier2, modifier3]
         .iter()

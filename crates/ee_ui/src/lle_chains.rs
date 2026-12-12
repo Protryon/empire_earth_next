@@ -199,32 +199,11 @@ ops! {
 }
 
 ops! {
-    // the form's hot key ops (o the form, a the hot key)
-    /// `a->GetAlwaysFire()`.
-    form_hot_key_always => |o, a, b, f| hot_key(p(a), |k| k.always_fire()) as isize;
-    /// `a->GetKeyCount()`.
-    form_hot_key_keys => |o, a, b, f| hot_key(p(a), |k| k.key_count()) as isize;
-    /// `a->mAlwaysFire = b != 0`.
-    form_hot_key_set_always => |o, a, b, f| { hot_key(p(a), |k| k.set_always_fire(b != 0)); 0 };
     /// `static_cast<UIHotKey*>(a)->SetEnabled(b != 0)` (a group's hot key).
     group_set_enabled => |o, a, b, f| { hot_key(p(a), |k| k.set_enabled(b != 0)); 0 };
 }
 
-/// `a->SetModifier(b, (unsigned char)c)` (a hot key).
-pub(crate) fn form_hot_key_set_modifier(
-    _o: *mut c_void,
-    a: isize,
-    b: isize,
-    c: isize,
-    _d: isize,
-    _f: &mut [f32],
-) -> isize {
-    hot_key(p(a), |k| k.set_modifier(b as u32, c as u8 as usize));
-    0
-}
 ops! {
-    form_hot_key_copy => |o, a, b, f| direct::hot_key_copy(o.expose_provenance(), crate::hotkey::HotKey(a as usize)).0 as isize;
-    form_hot_key_delete => |o, a, b, f| { crate::hotkeyobj::EeUiHotKey::destroy(crate::hotkey::HotKey(a as usize)); 0 };
     mgr_hot_keys_delete => |o, a, b, f| { crate::hotkeyobj::delete_all(); 0 };
 }
 

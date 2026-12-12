@@ -187,6 +187,12 @@ macro_rules! shims {
 
 shims! {
     replay:
+    fn hot_key_set_just_pressed(key: usize, event: usize);
+    fn hot_key_set_pressed(key: usize, event: usize);
+    fn hot_key_set_just_unpressed(key: usize, event: usize);
+    fn hot_key_set_double_pressed(key: usize, event: usize);
+    fn form_fetch_tab_key();
+    fn form_fetch_shift_key();
     fn control_mouse_left_double(control: usize) -> i32;
     fn control_mouse_left_up(control: usize) -> i32;
     fn control_mouse_left_down(control: usize) -> i32;
@@ -226,10 +232,6 @@ shims! {
     fn event_uninitialize(event: usize) = gecalls::event_uninitialize;
     fn event_initialize(event: usize) = gecalls::event_initialize;
     // the Graphics Engine's and the files' objects (UI round 14: lle_ge.rs)
-    fn hot_key_set_just_pressed(key: usize, event: usize) = gecalls::hot_key_set_just_pressed;
-    fn hot_key_set_pressed(key: usize, event: usize) = gecalls::hot_key_set_pressed;
-    fn hot_key_set_just_unpressed(key: usize, event: usize) = gecalls::hot_key_set_just_unpressed;
-    fn hot_key_set_double_pressed(key: usize, event: usize) = gecalls::hot_key_set_double_pressed;
     fn mgr_window(m: usize) -> usize = gecalls::mgr_window;
     fn window_width(w: usize) -> u32 = gecalls::window_width;
     fn window_height(w: usize) -> u32 = gecalls::window_height;
@@ -238,9 +240,6 @@ shims! {
     fn event_dereference(event: usize) = crate::lle_hosts::chains::ref_release;
     // UIControl's once-virtual members by the kind (LLE/UI round 11: ctlslots.rs)
     fn control_translated_key(control: usize, key: usize, repeat: i32) -> i32 = crate::ctlslots::cpp::translated_key;
-    // the keyboard's entities into the key slots
-    fn form_fetch_tab_key() = ee_base::input::bindings::fetch_tab_key;
-    fn form_fetch_shift_key() = ee_base::input::bindings::fetch_shift_key;
     // the forms', managers' and controls' chains of forwarders (LLE/UI round 2 pass 2: lle_chains.rs)
     fn form_keyboard_captured(form: usize) -> usize = crate::lle_hosts::chains::form_keyboard_captured;
 

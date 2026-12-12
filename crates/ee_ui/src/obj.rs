@@ -433,8 +433,10 @@ pub enum EeUiOp {
     /// *Pure*: group `a`'s `GetEntityCount()`.
     FormGroupCount = 211,
     /// *Pure*: hot key `a`'s `GetAlwaysFire()`.
+    #[cfg(test)]
     FormHotKeyAlways = 216,
     /// *Pure*: hot key `a`'s `GetKeyCount()`.
+    #[cfg(test)]
     FormHotKeyKeys = 217,
     /// *Pure*: the manager's `GetNumberOfSurfaces()`.
     FormSurfaces = 218,
@@ -473,6 +475,7 @@ pub enum EeUiOp {
     #[cfg(test)]
     FormMouseWheel = 230,
     /// *Pure*: `UIForm::sTabKey != NULL`.
+    #[cfg(test)]
     FormKeysReady = 231,
     /// *Pure*: `gISKeyboard->GetEntity(a)`.
     #[cfg(test)]
@@ -535,8 +538,10 @@ pub enum EeUiOp {
     #[cfg(test)]
     FormHelpSetText = 258,
     /// `new UIHotKey(this, *hot key a)` -> the copy.
+    #[cfg(test)]
     FormHotKeyCopy = 266,
     /// `delete` hot key `a`.
+    #[cfg(test)]
     FormHotKeyDelete = 267,
     /// Hot key `a`'s `mEnabled = b != 0`.
     #[cfg(test)]
@@ -545,12 +550,16 @@ pub enum EeUiOp {
     #[cfg(test)]
     FormHotKeyFire = 269,
     /// `new UIHotKey` for `AddHotKey`: `mForm = this`, `GetEntity(a, mKey)`, `CalculateKeyCount()` -> it.
+    #[cfg(test)]
     FormHotKeyTemp = 270,
     /// Hot key `a`'s `SetModifier(b, slot c)`.
+    #[cfg(test)]
     FormHotKeySetModifier = 271,
     /// Hot key `a`'s event `b` (0 just pressed, 1 pressed, 2 just unpressed, 3 double pressed) set to `c`.
+    #[cfg(test)]
     FormHotKeySetEvent = 272,
     /// Hot key `a`'s `mAlwaysFire = b != 0`.
+    #[cfg(test)]
     FormHotKeySetAlways = 273,
     /// Event `a`'s `b`: 0 `Uninitialize()`, 1 `Dereference()`, 2 `Reference()`, 3 `Initialize()`.
     FormEventCall = 274,
@@ -597,6 +606,7 @@ pub enum EeUiOp {
     #[cfg(test)]
     FormLockLeave = 289,
     /// `gISKeyboard->GetEntity(kKeyTab, sTabKey)`, then `kKeyShift`'s into `sShiftKey`.
+    #[cfg(test)]
     FormKeysFetch = 290,
     /// `sTabKey->JustPressed()`.
     #[cfg(test)]
