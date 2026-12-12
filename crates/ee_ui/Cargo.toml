@@ -10,6 +10,3 @@ crate-type = ["rlib"]
 
 [dependencies]
 ee_base = { path = "../ee_base" }
-
-[dev-dependencies]
-ee_audio = { path = "../ee_audio" }

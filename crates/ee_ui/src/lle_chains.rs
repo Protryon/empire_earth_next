@@ -11,7 +11,6 @@ use core::ffi::c_void;
 
 use crate::direct::{self, Cpp};
 use crate::formobj::EeUiFormCall as F;
-use crate::managerobj::EeUiManagerCall as M;
 use crate::rect::UiRect;
 
 /// A host op of the chains: `o` the host's object, `a`..`d` its numbers, `f` its floats.
@@ -33,6 +32,11 @@ fn p(x: isize) -> Cpp {
 fn ul(x: isize) -> isize {
     x as u32 as isize
 }
+/// The floats `f[0..4]` (a rectangle in GERectangle's order, a point, a colour), copied for the call as the C++
+/// forwarder's `UIF4` was.
+fn f4(f: &[f32]) -> [f32; 4] {
+    [f[0], f[1], f[2], f[3]]
+}
 /// `f[0..n] = v[0..n]`.
 fn put(f: &mut [f32], v: &[f32]) {
     f[..v.len()].copy_from_slice(v);
@@ -41,15 +45,8 @@ fn put_rect(f: &mut [f32], r: &UiRect) {
     put(f, &[r.bottom, r.left, r.right, r.top]);
 }
 
-/// The form's manager (`GetManager()`).
-fn mgr(form: Cpp) -> Cpp {
-    form_call(form, F::Manager, 0, 0) as Cpp
-}
 fn form_call(form: Cpp, call: F, a: isize, b: isize) -> isize {
     direct::form_call(form, call, a, b)
-}
-fn mgr_call(m: Cpp, call: M, a: isize, b: isize, c: isize) -> isize {
-    direct::manager_call(m, call, a, b, c)
 }
 /// `f[0..4] = form->GetRectangle()`.
 fn form_rect(form: Cpp, f: &mut [f32]) {
@@ -58,8 +55,6 @@ fn form_rect(form: Cpp, f: &mut [f32]) {
     }
 }
 ops! {
-    /// `theForm->GetManager()->ProcessAllEventsForForm(theForm)`.
-    form_manager_process_events => |o, a, b, f| mgr_call(mgr(o), M::ProcessAllEventsForForm, o as isize, 0, 0) * 0;
     // ---- the manager's (o the manager, a the form or control)
     /// `f = a->GetRectangle()` (a form).
     mgr_form_rect => |o, a, b, f| { form_rect(p(a), f); 0 };
@@ -67,11 +62,14 @@ ops! {
     mgr_form_id => |o, a, b, f| ul(form_call(p(a), F::FormId, 0, 0));
 }
 
-// ---- the typed shims' calls (lle_cpp.rs `shims!`'s `rust:` part)
-
-/// `m->AddForm(form)`.
-pub(crate) fn mgr_add_form(m: usize, form: usize) {
-    mgr_call(m as Cpp, M::AppendForm, form as isize, 0, 0);
+/// Forward pointer coordinates for a form update.
+pub(crate) fn form_floats(form: isize, call: F, f: &[f32]) {
+    let mut v = f4(f);
+    if call == F::UpdateMouseLocation {
+        v[2] = 0.0;
+        v[3] = 0.0;
+    }
+    direct::form_call_f(p(form), call, 0, 0, &mut v);
 }
 
 // ---- the counted objects (LLE/UI round 12: UReferenceCounter's members are Rust's, ee_base util refcount.rs)
@@ -85,7 +83,4 @@ pub(crate) fn ref_reference(object: usize) {
 pub(crate) fn ref_release(object: usize) {
     // SAFETY: a live counted object the caller holds a reference to
     unsafe { ee_base::util::refcount::release(object as *mut c_void) }
-}
-ops! {
-    mgr_hot_keys_delete => |o, a, b, f| { crate::hotkeyobj::delete_all(); 0 };
 }

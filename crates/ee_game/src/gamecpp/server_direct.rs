@@ -15,6 +15,7 @@ use super::globals::get;
 use super::wstr;
 use super::{records, P};
 use crate::screens::editor_selt::{c_format, EeScreensSeltArg as Arg};
+use crate::screens::world_stack;
 
 /// `gGameVersion`'s text.
 pub(crate) fn game_version() -> Vec<u8> {
@@ -315,12 +316,12 @@ pub(crate) fn error_display_at(
 
 /// `gUIManager->GetFormByID(id)`.
 pub(crate) fn form_by_id(id: i64) -> P {
-    ee_ui::direct::form_by_id(get!(gUIManager), id as u32) as P
+    world_stack::form_by_id(id as u32) as P
 }
 
 /// `gUIManager->GetCurrentForm()`.
 pub fn current_form() -> P {
-    ee_ui::direct::manager_current_form(get!(gUIManager)) as P
+    world_stack::current_form_ptr() as P
 }
 
 /// Whether form `id` is the current form; a model-backed form (`iced_ui::nav`) is current when its screen tops
@@ -334,7 +335,7 @@ pub(crate) fn form_is_current(id: i64) -> bool {
 
 /// `gUIManager->IsFormVisible(gUIManager->GetFormByID(id))`.
 pub(crate) fn form_visible(id: i64) -> bool {
-    ee_ui::direct::manager(get!(gUIManager)).is_some_and(|m| m.is_visible(m.form_by_id(id as u32)))
+    world_stack::is_visible(world_stack::form_by_id(id as u32))
 }
 
 /// `gUIManager->Push(gUIManager->GetFormByID(id))`.
@@ -345,8 +346,9 @@ pub(crate) fn push_form(id: i64) {
         crate::screens::lobby_form_ffi::push();
         return;
     }
-    if let Some(m) = ee_ui::direct::manager(get!(gUIManager)) {
-        m.push(m.form_by_id(id as u32));
+    let form = world_stack::form_by_id(id as u32);
+    if !form.is_null() {
+        world_stack::push(form);
     }
 }
 

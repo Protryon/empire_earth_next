@@ -251,8 +251,8 @@ fn database_slots_and_copies_have_separate_lifetimes() {
             record[4..8].copy_from_slice(&id.to_le_bytes());
             if self.0 == 0 {
                 record[108..112].copy_from_slice(&42_u32.to_le_bytes());
-                record[112..116].copy_from_slice(&hotkey::KEY_NONE.to_le_bytes());
-                record[116..120].copy_from_slice(&hotkey::KEY_NONE.to_le_bytes());
+                record[112..116].copy_from_slice(&keys::KEY_NONE.to_le_bytes());
+                record[116..120].copy_from_slice(&keys::KEY_NONE.to_le_bytes());
                 record[120..].copy_from_slice(&37_u32.to_le_bytes());
             }
             // A short second read updates only the ID. The previous binding must survive.
@@ -325,6 +325,52 @@ fn temporary_key_is_registered_with_its_form_and_binding() {
     let handle = EeUiHotKey::create_bound(&Trace(keyboard), 23, ScanCode(37));
     let key = hotkey(handle).unwrap();
     assert_eq!((key.form(), key.key(), key.key_count()), (23, 1037, 1));
+    assert!(!key.always_fire());
+    key.set_always_fire(true);
+    assert!(key.always_fire());
     EeUiHotKey::destroy(handle);
     assert!(hotkey(handle).is_none());
+    assert!(display_name(handle).is_empty());
+}
+
+/// Exercise the real keyboard through the default host, including modifier and held-key state.
+#[test]
+fn shift_and_a_dispatch_press_then_hold_on_the_system_keyboard() {
+    use super::hotkey::Event;
+    use ee_base::input::ffi::{ee_input_handle_event, ee_input_keyboard_refresh, ee_input_keyboard_resume};
+    use ee_base::plat_ui::event::PLAT_EVENT_KEY_DOWN as KEY_DOWN;
+
+    // SAFETY: a null window selects the headless input path and no window is accessed.
+    assert_eq!(unsafe { system::initialize_globals(core::ptr::null_mut(), false, 0, 250) }, 0);
+    let k = system::system_keyboard();
+    #[derive(Debug)]
+    struct Events(Mutex<Vec<Event>>);
+    impl HotKeyHost for Events {
+        fn event_call(&self, _: HotKey, _: Event, _: EventCall) {}
+        fn process(&self, _: HotKey, event: Event) {
+            self.0.lock().unwrap().push(event);
+        }
+    }
+    static EVENTS: Events = Events(Mutex::new(Vec::new()));
+    let key = EeUiHotKey::new_detached(&EVENTS);
+    key.set_modifier(0xe1, 0);
+    key.set_key(0x1e);
+    key.set_event(HotKeyEvent::JustPressed, 17);
+    key.set_event(HotKeyEvent::Pressed, 18);
+    assert_eq!(key.key_count(), 2);
+    ee_input_keyboard_resume(k, 0);
+    ee_input_handle_event(KEY_DOWN, 0x36, 0, 0, 0, 0.0);
+    ee_input_keyboard_refresh(k, 10);
+    assert!(!key.fire_events());
+    ee_input_handle_event(KEY_DOWN, 0x1e, 0, 0, 0, 0.0);
+    ee_input_keyboard_refresh(k, 20);
+    assert_eq!(EVENTS.value(key.modifier(0)), 1);
+    assert_eq!(EVENTS.value(key.key()), 1);
+    assert_eq!(EVENTS.keyboard_state(), 1);
+    assert!(key.fire_events());
+    ee_input_keyboard_refresh(k, 30);
+    assert!(key.fire_events());
+    assert_eq!(*EVENTS.0.lock().unwrap(), [17, 18]);
+    key.release();
+    system::ee_input_shutdown(false);
 }

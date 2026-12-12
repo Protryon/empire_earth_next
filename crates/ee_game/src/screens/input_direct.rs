@@ -168,17 +168,15 @@ pub(crate) fn manager_update_ui() {
     }
 }
 pub(crate) fn manager_relayout_all() {
-    if let Some(manager) = super::ui_objects::live_manager() {
-        let (width, height) = super::world_form::window_size();
-        let client = ee_base::plat_ui::rect::UiRect::new(0., 0., width as f32 - 1., height as f32 - 1.);
-        // A covered form must also fit the window when it becomes visible again.
-        for (form, _) in manager.stack_snapshot() {
-            if let Some(form) = super::world_form::get(form) {
-                form.relayout(client);
-            }
+    let (width, height) = super::world_form::window_size();
+    // A covered form must also fit the window when it becomes visible again.
+    for address in super::world_stack::stacked_forms() {
+        if let Some(form) = super::world_form::get(core::ptr::with_exposed_provenance_mut(address)) {
+            form.relayout_at(width, height);
         }
     }
 }
+
 pub(crate) fn world_write_lock() {
     crate::sim_driver::sim_host::world_lock(crate::sim_driver::host::EE_SIM_DRIVER_WRITE_LOCK)
 }

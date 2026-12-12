@@ -9,7 +9,7 @@ use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex};
 
 use crate::formobj::{ee_ui_form_call, EeUiFormCall, FormRef};
-use crate::managerobj::{ee_ui_manager_call, EeUiManagerCall, ManagerRef};
+use crate::managerobj::ManagerRef;
 #[cfg(test)]
 use crate::obj::EeUiOp;
 
@@ -20,8 +20,6 @@ pub enum Kind {
     Form,
     /// `UIManager`'s [`EeUiManager`].
     Manager,
-    /// `UIHotKey`'s [`EeUiHotKey`](crate::hotkeyobj::EeUiHotKey).
-    HotKey,
 }
 
 /// The C++ pointer of a toolkit object (`UIForm*`, `UIControl*`, ...).
@@ -85,9 +83,6 @@ pub fn is(kind: Kind, cpp: *const c_void) -> bool {
     if cpp.is_null() {
         return false;
     }
-    if kind == Kind::HotKey {
-        return crate::hotkeyobj::hotkey(crate::hotkey::HotKey(cpp.addr())).is_some();
-    }
     registry().refs.contains_key(&(cpp as usize, kind))
 }
 
@@ -137,23 +132,9 @@ fn buf() -> [f32; 4] {
 
 // ---- the inward calls, by C++ pointer (0 / nothing for an unknown object, where the C++ would have crashed)
 
-/// One of `UIManager`'s methods on the manager `manager`.
-pub fn manager_call(manager: Cpp, call: EeUiManagerCall, a: isize, b: isize, c: isize) -> isize {
-    manager_call_f(manager, call, a, b, c, &mut buf())
-}
-
 /// The Rust `UIManager` for `manager`, if registered.
 pub fn manager(manager: Cpp) -> Option<ManagerRef> {
     get_ref(Kind::Manager, manager)
-}
-
-/// One of `UIManager`'s methods on the manager `manager`, with the float buffer `f`.
-pub fn manager_call_f(manager: Cpp, call: EeUiManagerCall, a: isize, b: isize, c: isize, f: &mut [f32; 4]) -> isize {
-    let Some(m) = self::manager(manager) else {
-        return 0;
-    };
-    // SAFETY: a live manager (registered between its construction and destruction)
-    unsafe { ee_ui_manager_call(&m, call, a, b, c, f.as_mut_ptr()) }
 }
 
 /// The manager's `GetFormByID(id)`.
@@ -190,26 +171,10 @@ pub fn form_call(form: Cpp, call: EeUiFormCall, a: isize, b: isize) -> isize {
     form_call_f(form, call, a, b, &mut buf())
 }
 
-/// The form's `GetControl(index)`.
-#[cfg(test)]
-fn control(form: Cpp, index: u32) -> Cpp {
-    form_call(form, EeUiFormCall::Control, index as isize, 0) as Cpp
-}
-
 /// The form's current mouse location `(x, y)`, if registered.
 pub fn form_mouse_location(form: Cpp) -> Option<(f32, f32)> {
     self::form(form).map(|o| o.mouse_location())
 }
-
-/// The Rust `UIHotKey` for `key`, if registered.
-pub fn hotkey(key: Cpp) -> Option<crate::hotkeyobj::HotKeyRef> {
-    let found = crate::hotkeyobj::hotkey(crate::hotkey::HotKey(key.addr()));
-    if !key.is_null() {
-        check(Kind::HotKey, key, found.is_some());
-    }
-    found
-}
-
 
 /// The NUL-terminated bytes at `p` (none for NULL).
 ///

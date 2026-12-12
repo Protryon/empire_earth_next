@@ -73,11 +73,6 @@ pub(crate) fn atoi(text: &[u8]) -> i32 {
 
 // ------------------------------------------------------------------------------------------------ the toolkit
 
-/// The form's manager (`GetManager()`).
-fn manager(form: Cpp) -> Cpp {
-    direct::manager_of(form)
-}
-
 // ---------------------------------------------------------------------------------------- the main game form
 
 /// The main game form's transient call record. The form is first, followed by the picked
@@ -224,9 +219,7 @@ pub(crate) unsafe fn main_form(
             0
         }
         EE_SCREENS_MF_OP_FORCE_UI_UPDATE => {
-            if let Some(ui) = direct::manager(manager(form)) {
-                ui.request_input_update();
-            }
+            super::world_stack::request_input_update();
             0
         }
         EE_SCREENS_MF_OP_BACKGROUND => {
@@ -237,7 +230,7 @@ pub(crate) unsafe fn main_form(
             ee_base::plat_ui::frame::request_redraw();
             0
         }
-        EE_SCREENS_MF_OP_FORM_VISIBLE => direct::manager(manager(form)).is_some_and(|m| m.is_visible(form)) as i64,
+        EE_SCREENS_MF_OP_FORM_VISIBLE => super::world_stack::is_visible(form) as i64,
         EE_SCREENS_MF_OP_BASE_COPY_DATA => world_form::get(form).map_or(0, |form| i64::from(form.copy_data())),
         #[cfg(not(test))]
         EE_SCREENS_MF_OP_BASE if a == EE_SCREENS_MF_BASE_UPDATE_MOUSE && crate::iced_ui::hud_model::world_capture() => {
