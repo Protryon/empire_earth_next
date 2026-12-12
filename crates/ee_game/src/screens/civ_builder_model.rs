@@ -132,6 +132,22 @@ impl CivBuilderForms {
         }
     }
 
+    /// A scrollable list identified by its form and control.
+    pub fn list(&mut self, form: i64, control: i64) -> Option<&mut CivListBox> {
+        if form == FORM_BUILDER {
+            self.upgrade_list(control as usize)
+        } else {
+            self.file_list(form, control)
+        }
+    }
+
+    /// Edits from iced and from the builder's events target the same two text boxes.
+    pub fn set_edit_text(&mut self, form: i64, control: i64, text: &[u8]) {
+        if EDITS.contains(&(form, control)) {
+            self.edits.insert((form, control), text.to_vec());
+        }
+    }
+
     /// Whether the control `control` (an id) of `form` is shown.
     pub fn is_shown(&self, form: i64, control: i64) -> bool {
         !self.hidden.contains(&(form, control))
@@ -203,7 +219,7 @@ pub fn form_op(
             match op {
                 EE_SCREENS_CBW_EDIT_TEXT => out.text = m.edits.get(&(a, b)).cloned().unwrap_or_default(),
                 EE_SCREENS_CBW_SET_EDIT_TEXT => {
-                    m.edits.insert((a, b), text.to_vec());
+                    m.set_edit_text(a, b, text);
                 }
                 _ => m.focus = Some((a, b)),
             }
