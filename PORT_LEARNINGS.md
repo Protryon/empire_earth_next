@@ -47684,3 +47684,11 @@ bounded path tiles are both restored by `dop_load::live_apply`. In `5e77a1a91`, 
 `SaveHost::op` to a typed `register_live_state` method. The reader and the final callback both implemented their parts,
 but the intervening `ViewLoadHost` and `DopSaveHost` inherited a no-op. Both now forward the state. The reader test
 uses the same two adapters as `ee_units_unit_load` and checks that the saved frame and tile reach the callback once.
+## HUD labels by form slot (P3-3, 2026-12-12)
+
+- The main form writes its title through both the status text op and the UI thread's ShowEpochName.
+  Both use the same form slot. The status box has a separate numbering scheme and the editor uses it too.
+  Translate the name and civilization slots only on form 11.
+- Record the first line after the label lays out its text, before locking the mailbox. A resource at zero may
+  skip its first write because the refresh compares numbers. Keep the initial toolkit text until a writer
+  supplies a line, including when that line is empty. The help strip stays with the toolkit.

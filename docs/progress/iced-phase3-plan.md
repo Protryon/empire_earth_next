@@ -1805,3 +1805,10 @@ Decided by the owner on 2026-12-10 (recorded by `p3-0`). They override the secti
     hud-selected 0.64%, hud-one-unit 0.48%, hud-building 0.56%, hud-training-queue 0.89%, drift 0.00 each) with the
     help-strip stopgap removed; EE-SIM oracle seed 2 equal to `ref` but the AI folder hash and the wall-clock fields
     (time-cap PT 43204); `sim_capture check --profile effects --seeds 2` PASS (3 digests).
+
+- 2026-12-12, `p3-hud-linux` (P3-3 step 5, dynamic labels)
+  - The main form and ShowEpochName publish the first line of each label they set using the writer's form index.
+    The status box translates its name and civilization slots on form 11 only. LiveHudHost reads those lines from
+    the model. Initial values and labels still owned by the toolkit, including the help strip, remain live reads.
+  - Linux checks passed for the 75 HUD tests, changed files' rustfmt and unsafe ratchet against origin/rust.
+    Live parity, frame measurements and Windows gates remain open.

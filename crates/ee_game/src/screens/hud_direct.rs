@@ -132,6 +132,15 @@ pub(crate) fn label_set_long(control: Cpp, value: i32) {
     label_set_text(control, value.to_string().as_bytes());
 }
 
+/// A main form label written by its form slot (resources, clock, title and messages).
+pub(crate) fn set_main_label(form: Cpp, index: i64, text: &[u8]) {
+    let label = ctl(form, index);
+    if !label.is_null() {
+        label_set_text(label, text);
+        crate::iced_ui::hud_model::record_label(index as u32, &label_text(label));
+    }
+}
+
 /// The form's control `index`.
 fn ctl(form: Cpp, index: i64) -> Cpp {
     direct::control(form, index as u32)
@@ -150,9 +159,8 @@ fn rect_of(control: Cpp) -> [f32; 4] {
 
 // ---------------------------------------------------------------------------------------- the main game form
 
-/// `kMainGameTitle`, `kMainGameErrorLog`, `kMainGameDialogMessage` (ee/EEUIManager.h; the portrait is
+/// `kMainGameErrorLog`, `kMainGameDialogMessage` (ee/EEUIManager.h; the portrait is
 /// `EE_SCREENS_MF_CTL_DIALOG_PORTRAIT`).
-const MF_CTL_TITLE: i64 = 25;
 const MF_CTL_ERROR_LOG: i64 = 27;
 const MF_CTL_DIALOG_MESSAGE: i64 = 211;
 
@@ -287,16 +295,16 @@ pub(crate) unsafe fn main_form(
         // ---- the labels
         EE_SCREENS_MF_OP_LABEL_INT => atoi(&label_text(ctl(form, a))) as i64,
         EE_SCREENS_MF_OP_LABEL_SET_LONG => {
-            label_set_long(ctl(form, a), b as i32);
+            set_main_label(form, a, (b as i32).to_string().as_bytes());
             0
         }
         EE_SCREENS_MF_OP_LABEL_DIFFERS => differs(&label_text(ctl(form, a)), &text()) as i64,
         EE_SCREENS_MF_OP_LABEL_SET_TEXT => {
-            label_set_text(ctl(form, a), &text());
+            set_main_label(form, a, &text());
             0
         }
         EE_SCREENS_MF_OP_STATUS_TEXT => {
-            label_set_text(ctl(form, MF_CTL_TITLE), &text());
+            set_main_label(form, EE_SCREENS_MF_CTL_TITLE, &text());
             0
         }
         EE_SCREENS_MF_OP_LOG_APPEND => {
@@ -581,7 +589,14 @@ pub(crate) unsafe fn status_box(call: *mut BoxCallHead, op: u32, a: i64, b: i64,
             0
         }
         EE_SCREENS_BOX_OP_SET_TEXT => {
-            label_set_text(control(a), &text());
+            let label = control(a);
+            label_set_text(label, &text());
+            if let Some(form) = direct::with_fields(label, |fields| fields.mForm) {
+                let id = direct::form_call(form, EeUiFormCall::FormId, 0, 0) as u32;
+                if let Some(index) = crate::iced_ui::hud_model::box_label_index(id, a) {
+                    crate::iced_ui::hud_model::record_label(index, &label_text(label));
+                }
+            }
             0
         }
         EE_SCREENS_BOX_OP_TEXT_DIFFERS => differs(&label_text(control(a)), &text()) as i64,

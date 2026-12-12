@@ -36,3 +36,30 @@ fn an_improvement_buttons_faces_are_set_one_at_a_time() {
     m.set_attr_icon(70, true, 5);
     assert_eq!(m.attr_icons(70), (Some(4), Some(5)));
 }
+
+#[test]
+fn form_slots_keep_independent_lines_and_explicit_clears() {
+    use super::super::hud::{CTL_FOOD, CTL_HELP_INFO, CTL_TITLE, CTL_WOOD};
+
+    let mut model = HudModel::default();
+    assert_eq!(model.label(CTL_FOOD), None);
+    model.set_label(6, "50".into());
+    model.set_label(7, "10".into());
+    model.set_label(25, "Prehistoric Age".into());
+    model.set_label(6, "49".into());
+    model.set_label(25, String::new());
+    assert_eq!(model.label(CTL_FOOD), Some("49"));
+    assert_eq!(model.label(CTL_WOOD), Some("10"));
+    assert_eq!(model.label(CTL_TITLE), Some(""));
+    assert_eq!(model.label(CTL_HELP_INFO), None);
+}
+
+#[test]
+fn status_box_name_slots_translate_only_for_the_main_form() {
+    use crate::screens::status_box::{EE_SCREENS_BOX_CTL_CIV, EE_SCREENS_BOX_CTL_NAME, EE_SCREENS_BOX_CTL_PORTRAIT};
+
+    assert_eq!(box_label_index(11, EE_SCREENS_BOX_CTL_NAME), Some(43));
+    assert_eq!(box_label_index(11, EE_SCREENS_BOX_CTL_CIV), Some(100));
+    assert_eq!(box_label_index(11, EE_SCREENS_BOX_CTL_PORTRAIT), None);
+    assert_eq!(box_label_index(22, EE_SCREENS_BOX_CTL_NAME), None);
+}
