@@ -15,7 +15,7 @@ const SIZE: Size = Size::new(1024.0, 768.0);
 #[derive(Default)]
 struct FakeTriggersHost {
     strings: BTreeMap<u32, String>,
-    labels: BTreeMap<u32, String>,
+    load_status: String,
     visible: BTreeSet<u32>,
     checked: BTreeSet<u32>,
     object_mode: Option<ObjectMode>,
@@ -164,8 +164,8 @@ impl EditorTriggersHost for FakeTriggersHost {
         self.strings.get(&id).cloned().unwrap_or_default()
     }
 
-    fn label_text(&mut self, control: u32) -> String {
-        self.labels.get(&control).cloned().unwrap_or_default()
+    fn load_status(&mut self) -> String {
+        self.load_status.clone()
     }
 
     fn object_mode(&mut self) -> Option<ObjectMode> {
@@ -464,7 +464,7 @@ fn snapshot_reads_host_and_detects_active_sub_screen() {
 
     // Hide-UI checkbox reflects live visible + unchecked state
     let mut hidden_host = FakeTriggersHost::with_strings();
-    hidden_host.labels.insert(CTL_HIDE_UI_CHECKBOX, "retired control".into());
+    hidden_host.load_status = "unrelated status".into();
     assert_eq!(Snapshot::read(&mut hidden_host).hide_ui_label, "Hide UI");
     hidden_host.visible.insert(CTL_HIDE_UI_CHECKBOX);
     assert!(Snapshot::read(&mut hidden_host).ui_hidden);
@@ -484,7 +484,7 @@ fn snapshot_reads_live_area_coords_hour_slider_status_and_string_table_labels() 
     // 1. Live area rectangle coords (no hardcoded 0s)
     let mut h = FakeTriggersHost::with_strings();
     h.area_state = TriggerArea { rectangle: [12.0, 24.0, 96.0, 128.0], has_rectangle: true, ..Default::default() };
-    h.labels.insert(CTL_LOAD_TEXT, "Scenario Ready".into());
+    h.load_status = "Scenario Ready".into();
     let snap = Snapshot::read(&mut h);
     assert_eq!(snap.status_text, "Scenario Ready");
     assert_eq!(snap.area_props.len(), 4);

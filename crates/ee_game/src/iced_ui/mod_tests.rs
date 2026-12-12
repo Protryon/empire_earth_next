@@ -541,7 +541,7 @@ fn probed_editor_state_reports_rendered_tab_and_trigger_sub_independently_of_too
         fn string(&mut self, id: u32) -> String {
             format!("s{id}")
         }
-        fn label_text(&mut self, _control: u32) -> String {
+        fn load_status(&mut self) -> String {
             String::new()
         }
         fn ui_hidden(&mut self) -> bool {
@@ -684,7 +684,7 @@ fn render_time_font_audit_rejects_unknown_families_and_passes_real_screens() {
         fn string(&mut self, id: u32) -> String {
             format!("s{id}")
         }
-        fn label_text(&mut self, _control: u32) -> String {
+        fn load_status(&mut self) -> String {
             "Sample".into()
         }
         fn ui_hidden(&mut self) -> bool {
@@ -787,7 +787,7 @@ fn every_iced_screen_string_id_resolves_in_real_string_table() {
         fn string(&mut self, id: u32) -> String {
             self.resolve(id)
         }
-        fn label_text(&mut self, _control: u32) -> String {
+        fn load_status(&mut self) -> String {
             String::new()
         }
         fn ui_hidden(&mut self) -> bool {
