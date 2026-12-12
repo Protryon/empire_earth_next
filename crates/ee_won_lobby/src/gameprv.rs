@@ -34,7 +34,6 @@ use ee_won_gui::compobj::{self, EeWonCompCall};
 use ee_won_gui::gamewin;
 use ee_won_gui::guistrobj::{self, EeWonGstr};
 use ee_won_gui::listenobj::ee_won_listener_func;
-use ee_won_gui::soundobj::{ee_won_sound_call, EeWonSound};
 use ee_won_gui::wmobj::EeWonWmCall;
 use ee_won_net::authcpp::{ee_won_authctx_made_new, made_auth_core};
 use ee_won_net::authlogin::{ee_won_auth_login_set_wide, EE_WON_AUTH_LOGIN_CDKEY, EE_WON_AUTH_LOGIN_SET_COMMUNITY};
@@ -1082,10 +1081,9 @@ pub(crate) fn ee_won_lobby_is_cdkey_valid() -> bool {
 }
 
 /// `LobbyPlaySound(sound)`.
-pub(crate) fn ee_won_lobby_play_sound(sound: *mut c_void) {
-    if has_prv() && ee_won_lobbyprv_get(EeWonLobbyPrvField::Suspended) == 0 && !sound.is_null() {
-        // SAFETY: `sound` is a live `EeWonSound*`
-        unsafe { ee_won_sound_call(sound as *mut EeWonSound, SoundCall::Play, 0) };
+pub(crate) fn ee_won_lobby_play_sound(row: usize) {
+    if has_prv() && ee_won_lobbyprv_get(EeWonLobbyPrvField::Suspended) == 0 {
+        resource::sound_call(row, SoundCall::Play, 0);
     }
 }
 
@@ -1510,7 +1508,7 @@ pub(crate) fn dlglogic_op(op: crate::dlglogic::EeWonDlgLogicOp) -> Option<isize>
             isize::from(r != 0)
         }
         O::PlayErrorSound => {
-            ee_won_lobby_play_sound(resource::sound(EeWonLobbyRes::LobbyGlobal_Error_Sound as usize) as *mut c_void);
+            ee_won_lobby_play_sound(EeWonLobbyRes::LobbyGlobal_Error_Sound as usize);
             0
         }
         _ => return None,
