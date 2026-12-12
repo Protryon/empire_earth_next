@@ -397,10 +397,6 @@ pub(crate) mod hud_more;
 pub(crate) mod hud_more_ffi;
 pub(crate) mod shell_calls;
 // Historical dialog host retained by its replay tests.
-#[cfg(test)]
-pub mod shells;
-#[cfg(test)]
-pub mod shells_dialog;
 /// UIControl's once-virtual members' game kinds (LLE/UI round 11).
 #[cfg(not(test))]
 pub(crate) mod ctl_slots;
@@ -409,6 +405,10 @@ pub(crate) mod editor_paint;
 pub mod list_kinds;
 #[cfg(test)]
 mod shell_form_slots;
+#[cfg(test)]
+pub mod shells;
+#[cfg(test)]
+pub mod shells_dialog;
 pub mod shells_saved;
 pub mod single_player;
 pub(crate) mod single_player_ffi;
