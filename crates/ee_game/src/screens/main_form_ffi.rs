@@ -206,7 +206,11 @@ pub fn ee_screens_main_form_start(call: *mut c_void, kind: u32, tech: i64) {
 /// `EEUIFMainGame::Rust(which, a)`: the member `which` (`EE_SCREENS_MF_DO_*`) with its argument; `DrawPolygons`'
 /// answer, else 0.
 pub fn ee_screens_main_form_member(call: *mut c_void, which: u32, a: i64) -> i64 {
-    main_form::member(&mut Host(call), which, a)
+    let result = main_form::member(&mut Host(call), which, a);
+    if which == main_form::EE_SCREENS_MF_DO_CLOSE {
+        crate::iced_ui::hud_model::close();
+    }
+    result
 }
 
 /// `EEUIBuildWall::Update(x, y)` over the host's call record (its placement held) and the wall's members.

@@ -1110,6 +1110,16 @@ fn pump_pass() {
                     form_id_of(form)
                 }
             });
+            // The stack already contains each visible form above the HUD in draw order. Only
+            // toolkit forms have a clipping rectangle. Model-backed dialogs supply a null form.
+            if let Some(hud) = ids.iter().position(|&id| id == ScreenId::Hud) {
+                let covers = stack[hud + 1..]
+                    .iter()
+                    .filter_map(|&(_, form)| direct::form_rect(form))
+                    .map(|r| [r.left, r.top, r.right, r.bottom])
+                    .collect();
+                mailbox(|m| m.hud.covering_rects = covers);
+            }
             let (was, modal_changed) = mailbox(|m| (m.stack.clone(), std::mem::take(&mut m.modal_changed)));
             let mut opened = Vec::new();
             for &(screen, form) in &stack {
@@ -1142,9 +1152,6 @@ fn pump_pass() {
             m.hud_mouse_captured = false;
             m.text_focused = false;
             m.focusable_bounds.clear();
-        }
-        if !ids.contains(&ScreenId::Hud) && was.contains(&ScreenId::Hud) {
-            m.hud = hud_model::HudModel::default();
         }
         if ids.is_empty() {
             m.sound_cache.clear();
