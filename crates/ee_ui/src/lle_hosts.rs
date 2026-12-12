@@ -127,7 +127,6 @@ fn mgr_form_rect_call(_o: *mut c_void, a: isize, b: isize, _c: isize, _d: isize,
     // the form a's non-virtual calls (chains.rs), its virtual RelayoutForm a shim
     let call = match b {
         0 => F::AddDirtyRectangle,
-        1 => F::RedrawIntersectControls,
         3 => {
             let ptr = if f.is_empty() { core::ptr::null_mut() } else { f.as_mut_ptr() };
             // SAFETY: the host contract: `a` a live form, `f` its rectangle

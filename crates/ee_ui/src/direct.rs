@@ -23,6 +23,7 @@ use std::sync::{Arc, Mutex};
 use crate::buttonobj::{EeUiButton, EeUiButtonCall};
 use crate::controlobj::{ee_ui_control_call, EeUiControlCall, EeUiControlFields};
 use crate::formobj::{ee_ui_form_call, EeUiFormCall, FormRef};
+#[cfg(test)]
 use crate::groupobj::{EeUiEntityGroup, EeUiEntityGroupCall};
 use crate::managerobj::{ee_ui_manager_call, EeUiManagerCall, ManagerRef};
 #[cfg(test)]
@@ -36,6 +37,7 @@ pub enum Kind {
     /// `UIManager`'s [`EeUiManager`].
     Manager,
     /// `UIEntityGroup`'s [`EeUiEntityGroup`].
+    #[cfg(test)]
     Group,
     /// `UIControl`'s base record ([`EeUiControlFields`]).
     Control,
@@ -351,6 +353,7 @@ pub(crate) fn control_set_bg(control: Cpp, color: bool, mut v: [f32; 4]) {
 }
 
 /// One of `UIEntityGroup`'s methods on the group `group`.
+#[cfg(test)]
 pub fn group_call(group: Cpp, call: EeUiEntityGroupCall, a: isize) -> isize {
     get_ref::<EeUiEntityGroup>(Kind::Group, group).map_or(0, |g| g.call(call, a))
 }

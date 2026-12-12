@@ -246,6 +246,7 @@ const F_UPDATE_MOUSE: isize = 10;
 const F_DELETE: isize = 11;
 // MgrFormRectCall's
 const R_ADD_DIRTY: isize = 0;
+#[cfg(test)]
 const R_REDRAW: isize = 1;
 #[cfg(test)]
 const R_ADD_CLIP: isize = 2;
@@ -963,6 +964,7 @@ impl StackHost for Stack<'_> {
     fn add_dirty(&mut self, form: Form, rect: UiRect) {
         self.0.op_f(Op::MgrFormRectCall, form as isize, R_ADD_DIRTY, 0, rect_buf(rect));
     }
+    #[cfg(test)]
     fn redraw_intersect(&mut self, form: Form, rect: UiRect) {
         self.0.op_f(Op::MgrFormRectCall, form as isize, R_REDRAW, 0, rect_buf(rect));
     }

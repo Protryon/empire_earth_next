@@ -37,10 +37,12 @@ mod eventobj;
 pub(crate) mod font;
 #[cfg(test)]
 pub mod fonttableobj;
+#[cfg(test)]
 pub(crate) mod form;
 pub(crate) mod form_state;
 pub mod formobj;
 mod geometry;
+#[cfg(test)]
 pub mod groupobj;
 #[cfg(test)]
 pub(crate) mod replay_file;

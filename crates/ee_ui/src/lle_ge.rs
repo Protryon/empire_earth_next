@@ -61,33 +61,3 @@ ops! {
     form_window_width => |o, a, b, c, d, f| window_size(form_mgr(o as usize), false);
     form_window_height => |o, a, b, c, d, f| window_size(form_mgr(o as usize), true);
 }
-
-ops! {
-    /// `((UIControl*)a)->UIEntity::GetType()`.
-    form_ctl_entity_type => |o, a, b, c, d, f| *(a as *const u32) as isize;
-}
-
-    }
-}
-
-// ---- Host table ops (`lle_hosts_tables.rs` `x`) ----
-
-ops! {
-    /// `new UIEntityGroup`.
-    form_group_new => |o, a, b, c, d, f| {
-        let g = Box::into_raw(Box::new(None::<crate::groupobj::GroupRef>));
-        *g = Some(crate::groupobj::ee_ui_entity_group_new(g.cast(), None));
-        g as isize
-    };
-    /// `delete (UIEntityGroup*)a`.
-    form_group_delete => |o, a, b, c, d, f| {
-        if a != 0 {
-            let g = Box::from_raw(a as *mut Option<crate::groupobj::GroupRef>);
-            if let Some(ref group) = *g {
-                crate::groupobj::ee_ui_entity_group_free(group);
-            }
-        }
-        0
-    };
-
-}

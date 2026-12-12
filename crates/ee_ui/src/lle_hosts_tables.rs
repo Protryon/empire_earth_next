@@ -17,22 +17,12 @@ tables! {
     }
     /// the form's calls out (a the control, group, background, hot key, event, table or other object)
     form {
-        FormCtlEntityType => x crate::lle_cpp::gecalls::form_ctl_entity_type,
-        FormCtlDisplayMode => x chains::form_ctl_display_mode,
-        FormCtlDirty => x chains::form_ctl_dirty,
         FormCtlIndex => x chains::form_ctl_index,
         PartRect => x chains::form_part_rect,
-        PartCopyData => x chains::part_copy_data,
         FormCtlSetDirty => x chains::ctl_form_ctl_set_dirty,
-        FormCtlHide => x chains::part_hide,
         FormCtlFireTrigger => x chains::form_ctl_fire_trigger,
         FormCtlReleaseMouse => x chains::form_ctl_release_mouse,
         FormCtlReleaseKeyboard => x chains::form_ctl_release_keyboard,
-        FormGroupEnabled => x chains::form_group_enabled,
-        FormGroupCount => x chains::form_group_count,
-        FormGroupEntity => x chains::form_group_entity,
-        FormGroupNew => x crate::lle_cpp::gecalls::form_group_new,
-        FormGroupDelete => x crate::lle_cpp::gecalls::form_group_delete,
         FormWindowWidth => x crate::lle_cpp::gecalls::form_window_width,
         FormWindowHeight => x crate::lle_cpp::gecalls::form_window_height,
         FormManagerProcessEvents => x chains::form_manager_process_events,

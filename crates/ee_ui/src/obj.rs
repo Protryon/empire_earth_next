@@ -152,6 +152,7 @@ pub enum EeUiOp {
     #[cfg(test)]
     DeletePart = 43,
     /// Part `a`'s virtual `CopyData()` -> its result.
+    #[cfg(test)]
     PartCopyData = 44,
     /// Part `a`'s virtual `DrawPolygons()` -> its result.
     #[cfg(test)]
@@ -408,10 +409,13 @@ pub enum EeUiOp {
     #[cfg(test)]
     FormCtlType = 200,
     /// *Pure*: control `a`'s `UIEntity::GetType()`.
+    #[cfg(test)]
     FormCtlEntityType = 201,
     /// *Pure*: control `a`'s `GetDisplayMode()`.
+    #[cfg(test)]
     FormCtlDisplayMode = 202,
     /// *Pure*: control `a`'s `GetIsDirty()`.
+    #[cfg(test)]
     FormCtlDirty = 203,
     /// *Pure*: control `a`'s `GetDrawCount()`.
     #[cfg(test)]
@@ -431,8 +435,10 @@ pub enum EeUiOp {
     #[cfg(test)]
     FormCtlImeEnabled = 209,
     /// *Pure*: group `a`'s `GetIsEnabled()`.
+    #[cfg(test)]
     FormGroupEnabled = 210,
     /// *Pure*: group `a`'s `GetEntityCount()`.
+    #[cfg(test)]
     FormGroupCount = 211,
     /// *Pure*: hot key `a`'s `GetAlwaysFire()`.
     #[cfg(test)]
@@ -495,10 +501,13 @@ pub enum EeUiOp {
     #[cfg(test)]
     FormHotKeyMod2 = 237,
     /// Group `a`'s `GetEntity(b)` as a control.
+    #[cfg(test)]
     FormGroupEntity = 240,
     /// `new UIEntityGroup` -> the group.
+    #[cfg(test)]
     FormGroupNew = 241,
     /// `delete` group `a`.
+    #[cfg(test)]
     FormGroupDelete = 242,
     /// Group `a`'s `AddEntity(control b)`.
     #[cfg(test)]
@@ -512,6 +521,7 @@ pub enum EeUiOp {
     #[cfg(test)]
     FormCtlSetDisplayMode = 246,
     /// Control `a`'s virtual `HideControl()`.
+    #[cfg(test)]
     FormCtlHide = 247,
     /// Control `a`'s `SetStringTableID(b)`.
     #[cfg(test)]

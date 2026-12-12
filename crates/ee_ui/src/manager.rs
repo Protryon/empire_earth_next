@@ -63,6 +63,7 @@ pub trait StackHost {
     /// `form->AddDirtyRectangle(rect)`.
     fn add_dirty(&mut self, form: Form, rect: UiRect);
     /// `form->RedrawIntersectControls(rect)`.
+    #[cfg(test)]
     fn redraw_intersect(&mut self, form: Form, rect: UiRect);
     /// `form->ClearAllClipRectangles()`.
     #[cfg(test)]
@@ -184,6 +185,7 @@ pub(crate) fn add_dirty_rectangle(h: &mut impl StackHost, rect: UiRect, form: Fo
                 let above = h.visible(i);
                 if let Some(cut) = intersection(&h.rect(above), &rect) {
                     h.add_dirty(above, cut);
+                    #[cfg(test)]
                     h.redraw_intersect(above, cut);
                 }
                 i += 1;

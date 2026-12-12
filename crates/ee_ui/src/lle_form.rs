@@ -84,7 +84,6 @@ pub unsafe fn ee_ui_form_host(
 #[cfg(not(test))]
 pub fn attach_hud(manager: usize, form: usize) {
     crate::lle_hosts::chains::mgr_add_form(manager, form);
-    crate::lle_hosts::chains::form_enable_group0(form);
 }
 
 /// Pass a translated key to the focused control when there is one.

@@ -16,10 +16,11 @@ use std::sync::{Arc, Mutex};
 use crate::draw::{self, Clipping, TextDraw};
 #[cfg(test)]
 use crate::form::FormHost;
-use crate::form::{self, HitHost};
-use crate::form_state::{self, intersects, FormEvent, Handle, LifeHost, HIDDEN};
 #[cfg(test)]
-use crate::form_state::{DirtyRect, Lists, SHOWN};
+use crate::form::{self, HitHost};
+use crate::form_state::{self, FormEvent, Handle, LifeHost};
+#[cfg(test)]
+use crate::form_state::{intersects, DirtyRect, Lists, HIDDEN, SHOWN};
 #[cfg(test)]
 use crate::hotkey::{self, HotKey, KeyboardHost};
 use crate::layout::Layout;
@@ -124,6 +125,7 @@ pub enum EeUiFormCall {
     /// `LockDrawBackground` (`a` 1) / `UnlockDrawBackground` (0).
     #[cfg(test)]
     LockDraw = 37,
+    #[cfg(test)]
     RedrawIntersectControls = 38,
     #[cfg(test)]
     RemoveAllHotKeys = 39,
@@ -158,6 +160,7 @@ pub enum EeUiFormCall {
     /// `SetMusicFileName`: `a` the name's NUL-terminated bytes.
     #[cfg(test)]
     SetMusicFileName = 53,
+    #[cfg(test)]
     SetPopup = 54,
     #[cfg(test)]
     SetTabbing = 55,
@@ -192,6 +195,7 @@ pub enum EeUiFormCall {
     ControlGroupCount = 72,
     DesignedHeight = 73,
     DesignedWidth = 74,
+    #[cfg(test)]
     EntityGroup = 75,
     /// -> 0, `f[0]` the opacity.
     FadeOpacity = 76,
@@ -267,6 +271,7 @@ struct State {
     /// NUL-terminated.
     music: Vec<u8>,
     mouse: UiPoint,
+    #[cfg(test)]
     groups: Vec<isize>,
     controls: Vec<isize>,
     #[cfg(test)]
@@ -274,6 +279,7 @@ struct State {
     manager: isize,
     keyboard: isize,
     mouse_captured: isize,
+    #[cfg(test)]
     popup: isize,
     #[cfg(test)]
     copied_popup: isize,
@@ -288,6 +294,7 @@ struct State {
     #[cfg(test)]
     lock: isize,
     control_count: i32,
+    #[cfg(test)]
     group_count: i32,
     #[cfg(test)]
     tab_stop: u32,
@@ -422,6 +429,7 @@ impl EeUiForm {
             rect: UiRect::default(),
             music: vec![0],
             mouse: UiPoint::default(),
+            #[cfg(test)]
             groups: Vec::new(),
             controls: Vec::new(),
             #[cfg(test)]
@@ -429,6 +437,7 @@ impl EeUiForm {
             manager,
             keyboard: 0,
             mouse_captured: 0,
+            #[cfg(test)]
             popup: 0,
             #[cfg(test)]
             copied_popup: 0,
@@ -443,6 +452,7 @@ impl EeUiForm {
             #[cfg(test)]
             lock: 0,
             control_count: 0,
+            #[cfg(test)]
             group_count: 0,
             #[cfg(test)]
             tab_stop: 0,
@@ -469,10 +479,13 @@ impl EeUiForm {
     }
 
     /// The constructor `UIForm(controls, groups, manager, id, gdi)`: tool tips and tabbing off, then `Init`.
-    pub fn new(host: Host, controls: u32, groups: u32, manager: isize, id: u32, gdi: bool) -> Self {
+    pub fn new(host: Host, controls: u32, _groups: u32, manager: isize, id: u32, gdi: bool) -> Self {
         let mut s = Self::blank(manager);
         s.control_count = controls as i32;
-        s.group_count = groups as i32;
+        #[cfg(test)]
+        {
+            s.group_count = _groups as i32;
+        }
         s.form_id = id;
         s.use_gdi = gdi;
         let f = EeUiForm { host, s: Mutex::new(s), kind: Mutex::new(EeUiFormKind::Plain) };
@@ -484,7 +497,10 @@ impl EeUiForm {
     fn with_layout(host: Host, manager: isize, d: FormSpec, gdi: bool) -> Self {
         let mut s = Self::blank(manager);
         s.control_count = d.control_count as i32;
-        s.group_count = d.control_group_count as i32;
+        #[cfg(test)]
+        {
+            s.group_count = d.control_group_count as i32;
+        }
         s.form_id = d.form_id;
         #[cfg(test)]
         {
@@ -555,21 +571,26 @@ impl EeUiForm {
             let poll = self.op(Op::PollCreate, delay as isize, 0);
             self.with(|s| s.help_poll = poll);
         }
-        let groups = self.with(|s| {
+        self.with(|s| {
             let n = s.control_count.max(0) as usize;
             s.controls = vec![0; n];
             #[cfg(test)]
             {
                 s.draws = vec![0; n];
             }
-            s.groups = vec![0; s.group_count.max(0) as usize];
-            s.group_count
+            #[cfg(test)]
+            {
+                s.groups = vec![0; s.group_count.max(0) as usize];
+            }
         });
-        let mut i = groups - 1;
-        while i >= 0 {
-            let g = self.op(Op::FormGroupNew, 0, 0);
-            self.with(|s| s.groups[i as usize] = g);
-            i -= 1;
+        #[cfg(test)]
+        {
+            let mut i = self.with(|s| s.group_count) - 1;
+            while i >= 0 {
+                let g = self.op(Op::FormGroupNew, 0, 0);
+                self.with(|s| s.groups[i as usize] = g);
+                i -= 1;
+            }
         }
         #[cfg(test)]
         {
@@ -610,12 +631,14 @@ impl EeUiForm {
         }
         #[cfg(test)]
         self.remove_all_hot_keys();
-        let groups = self.with(|s| s.group_count);
-        let mut i = groups - 1;
-        while i >= 0 {
-            let g = self.with(|s| core::mem::take(&mut s.groups[i as usize]));
-            self.op(Op::FormGroupDelete, g, 0);
-            i -= 1;
+        #[cfg(test)]
+        {
+            let mut i = self.with(|s| s.group_count) - 1;
+            while i >= 0 {
+                let g = self.with(|s| core::mem::take(&mut s.groups[i as usize]));
+                self.op(Op::FormGroupDelete, g, 0);
+                i -= 1;
+            }
         }
         #[cfg(test)]
         {
@@ -720,6 +743,7 @@ impl EeUiForm {
 
     pub fn deactivate(&self) {
         self.fire(EV_DEACTIVATE);
+        #[cfg(test)]
         self.set_popup(0);
         #[cfg(test)]
         {
@@ -1212,6 +1236,7 @@ impl EeUiForm {
         false
     }
 
+    #[cfg(test)]
     pub fn set_popup(&self, c: isize) {
         form_state::set_popup(&mut Life(self), c as Handle);
     }
@@ -1272,6 +1297,7 @@ impl EeUiForm {
         if captured != 0 && self.ctl_rect(captured).contains(p) {
             found = captured;
         } else {
+            #[cfg(test)]
             if let Some((g, j)) = form::hit(&Life(self), p) {
                 let group = self.with(|s| at(&s.groups, g));
                 found = self.op(Op::FormGroupEntity, group, j as isize);
@@ -1284,6 +1310,7 @@ impl EeUiForm {
                     self.op(Op::PollStop, poll, 0);
                     let label = self.with(|s| s.help_label);
                     self.op(Op::FormCtlSetDisplayMode, label, HIDDEN as isize);
+                    #[cfg(test)]
                     self.set_popup(0);
                 }
             }
@@ -1381,6 +1408,7 @@ impl EeUiForm {
                 let lock = self.with(|s| s.lock);
                 self.op(if a != 0 { Op::FormLockEnter } else { Op::FormLockLeave }, lock, 0);
             }
+            #[cfg(test)]
             C::RedrawIntersectControls => form_state::redraw_intersect_controls(&mut Life(self), rect),
             #[cfg(test)]
             C::RemoveAllHotKeys => self.remove_all_hot_keys(),
@@ -1436,6 +1464,7 @@ impl EeUiForm {
                 let name = unsafe { core::ffi::CStr::from_ptr(a as *const c_char) }.to_bytes();
                 self.set_activation_music(name);
             }
+            #[cfg(test)]
             C::SetPopup => self.set_popup(a),
             #[cfg(test)]
             C::SetTabbing => self.set_tabbing(a != 0),
@@ -1470,7 +1499,9 @@ impl EeUiForm {
             #[cfg(test)]
             C::AddCopyDirtyRectangle => form_state::add_copy_dirty_rectangle(&mut Life(self), rect),
             C::AddDirtyRectangle => {
+                #[cfg(test)]
                 let popup = self.with(|s| s.popup);
+                #[cfg(test)]
                 if popup != 0 && intersects(&rect, &self.ctl_rect(popup)) {
                     self.op(Op::FormCtlSetDirty, popup, 1);
                 }
@@ -1488,6 +1519,7 @@ impl EeUiForm {
             C::ControlGroupCount => return self.with(|s| s.group_count) as isize,
             C::DesignedHeight => return self.with(|s| s.designed_height) as isize,
             C::DesignedWidth => return self.with(|s| s.designed_width) as isize,
+            #[cfg(test)]
             C::EntityGroup => return self.with(|s| at(&s.groups, a as u32 as i32)),
             C::FadeOpacity => {
                 let v = self.with(|s| s.fade);
@@ -1543,12 +1575,15 @@ impl TextDraw for TextOut<'_> {
 struct Life<'a>(&'a EeUiForm);
 
 impl Life<'_> {
+    #[cfg(test)]
     fn group(&self, g: i32) -> isize {
         self.0.with(|s| at(&s.groups, g))
     }
+    #[cfg(test)]
     fn entity_of(&self, g: i32, j: u32) -> isize {
         self.0.op(Op::FormGroupEntity, self.group(g), j as isize)
     }
+    #[cfg(test)]
     fn ctl(&self, op: Op, c: Handle) -> isize {
         self.0.op(op, c as isize, 0)
     }
@@ -1651,21 +1686,27 @@ impl LifeHost for Life<'_> {
             }
         });
     }
+    #[cfg(test)]
     fn group_count(&self) -> i32 {
         self.0.with(|s| s.group_count)
     }
+    #[cfg(test)]
     fn group_enabled(&self, g: i32) -> bool {
         self.0.op(Op::FormGroupEnabled, self.group(g), 0) != 0
     }
+    #[cfg(test)]
     fn entity_count(&self, g: i32) -> u32 {
         self.0.op(Op::FormGroupCount, self.group(g), 0) as u32
     }
+    #[cfg(test)]
     fn entity(&self, g: i32, j: u32) -> Handle {
         self.entity_of(g, j) as Handle
     }
+    #[cfg(test)]
     fn popup(&self) -> Handle {
         self.0.with(|s| s.popup) as Handle
     }
+    #[cfg(test)]
     fn set_popup_field(&mut self, c: Handle) {
         self.0.with(|s| s.popup = c as isize);
     }
@@ -1773,15 +1814,19 @@ impl LifeHost for Life<'_> {
         self.0.set_form_event(kind, e as isize);
         self.0.op(Op::FormEventCall, e as isize, 1);
     }
+    #[cfg(test)]
     fn ctl_entity_type(&self, c: Handle) -> u32 {
         self.ctl(Op::FormCtlEntityType, c) as u32
     }
+    #[cfg(test)]
     fn ctl_mode(&self, c: Handle) -> u32 {
         self.ctl(Op::FormCtlDisplayMode, c) as u32
     }
+    #[cfg(test)]
     fn ctl_dirty(&self, c: Handle) -> bool {
         self.ctl(Op::FormCtlDirty, c) != 0
     }
+    #[cfg(test)]
     fn ctl_rect(&self, c: Handle) -> UiRect {
         self.0.ctl_rect(c as isize)
     }
@@ -1793,6 +1838,7 @@ impl LifeHost for Life<'_> {
     fn ctl_index(&self, c: Handle) -> u32 {
         self.ctl(Op::FormCtlIndex, c) as u32
     }
+    #[cfg(test)]
     fn ctl_copy_data(&mut self, c: Handle) -> i32 {
         self.ctl(Op::PartCopyData, c) as i32
     }
@@ -1803,6 +1849,7 @@ impl LifeHost for Life<'_> {
     fn ctl_set_display_mode(&mut self, c: Handle, mode: u32) {
         self.0.op(Op::FormCtlSetDisplayMode, c as isize, mode as isize);
     }
+    #[cfg(test)]
     fn ctl_hide(&mut self, c: Handle) {
         self.ctl(Op::FormCtlHide, c);
     }
@@ -1844,13 +1891,17 @@ impl FormHost for Life<'_> {
     }
 }
 
+#[cfg(test)]
 impl HitHost for Life<'_> {
+    #[cfg(test)]
     fn group_count(&self) -> i32 {
         self.0.with(|s| s.group_count)
     }
+    #[cfg(test)]
     fn group_enabled(&self, g: i32) -> bool {
         self.0.op(Op::FormGroupEnabled, self.group(g), 0) != 0
     }
+    #[cfg(test)]
     fn entity_count(&self, g: i32) -> u32 {
         self.0.op(Op::FormGroupCount, self.group(g), 0) as u32
     }
@@ -1948,6 +1999,7 @@ impl FormMouseHost for Life<'_> {
     fn wheel_turned(&mut self, c: Control, amount: i32) -> i32 {
         self.0.op(Op::FormCtlWheelTurned, c as isize, amount as isize) as i32
     }
+    #[cfg(test)]
     fn entity(&mut self, e: MouseEntity) -> bool {
         let p = self.0.op(Op::FormMouseEntity, e as isize, 0);
         self.0.with(|s| s.mouse_entities[e as usize] = p);
