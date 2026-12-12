@@ -22,12 +22,14 @@
 use std::collections::BTreeMap;
 use std::sync::Mutex;
 
+#[cfg(test)]
 use ee_won_net::ipobj::EeWonIpAddr;
 
 /// An event's class (one per original class, in WONLobbyEvents.h's order).
 #[repr(u32)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub enum EeWonLobbyEvtKind {
+    #[cfg(test)]
     AcceptClient = 0,
     Alert = 1,
     AnnounceClientLocation = 2,
@@ -36,8 +38,11 @@ pub enum EeWonLobbyEvtKind {
     FriendChanged = 5,
     GameAction = 6,
     GameChanged = 7,
+    #[cfg(test)]
     JoinFriendsRoom = 8,
+    #[cfg(test)]
     JoinGame = 9,
+    #[cfg(test)]
     PingGame = 10,
     PlayerChanged = 11,
     PlayerTeamChanged = 12,
@@ -63,14 +68,20 @@ pub enum EeWonLobbyEvtKind {
     LeftRoom = 31,
     SetChatInput = 32,
     ChatCommandError = 33,
+    #[cfg(test)]
     CreateRoom = 34,
+    #[cfg(test)]
     JoinRoom = 35,
     CreateAccount = 36,
     SyncGameList = 37,
+    #[cfg(test)]
     JumpToRoom = 38,
+    #[cfg(test)]
     QuickPlay = 39,
     SetCrossPromotion = 40,
+    #[cfg(test)]
     UpdateAccount = 41,
+    #[cfg(test)]
     QueryServerGroups = 42,
     /// The EE game's slot changed (`EELobbySyncPlayerEvent`, R6 WON lobby and network round 37: its slot in `Value`).
     EELobbySyncPlayer = 43,
@@ -158,6 +169,7 @@ pub enum Ty {
     /// a `SmartPtr` or `GUIString`: an object referenced while the event lives
     Ref,
     /// an `IPAddr`: a copy
+    #[cfg(test)]
     Addr,
     /// a `std::wstring` / `std::string`: a copy of its bytes (two maker values: the data and the byte count)
     Bytes,
@@ -165,11 +177,14 @@ pub enum Ty {
 
 use EeWonLobbyEvtField as F;
 use EeWonLobbyEvtKind as K;
-use Ty::{Addr, Bytes, Int, Ref};
+#[cfg(test)]
+use Ty::Addr;
+use Ty::{Bytes, Int, Ref};
 
 /// A class's members in declaration order (a `LobbyChangeEvent`'s change kind first).
 pub fn layout(k: K) -> &'static [(F, Ty)] {
     match k {
+        #[cfg(test)]
         K::AcceptClient => &[(F::Client, Ref), (F::Accepted, Int)],
         K::Alert => &[(F::Kind, Int), (F::Value, Int), (F::Severity, Int), (F::Text, Ref)],
         K::EELobbySyncPlayer | K::EELobbySyncOption => &[(F::Value, Int)],
@@ -181,8 +196,11 @@ pub fn layout(k: K) -> &'static [(F, Ty)] {
         K::FriendChanged => &[(F::ChangeKind, Int), (F::Friend, Ref)],
         K::GameAction => &[(F::Action, Int), (F::Game, Ref)],
         K::GameChanged | K::ChangeDirectConnect => &[(F::ChangeKind, Int), (F::Game, Ref)],
+        #[cfg(test)]
         K::JoinFriendsRoom => &[(F::Friend, Ref)],
+        #[cfg(test)]
         K::JoinGame => &[(F::Game, Ref)],
+        #[cfg(test)]
         K::PingGame => &[(F::Game, Ref), (F::Flag, Int)],
         K::PlayerChanged | K::PlayerTeamChanged => &[(F::ChangeKind, Int), (F::Client, Ref)],
         K::ServerChanged => &[(F::ChangeKind, Int), (F::Server, Ref)],
@@ -224,7 +242,9 @@ pub fn layout(k: K) -> &'static [(F, Ty)] {
         K::LeftRoom => &[(F::RoomSpec, Int), (F::Forced, Int), (F::Flag, Int)],
         K::SetChatInput => &[(F::Command, Int), (F::Text, Ref), (F::RoomSpec, Int), (F::Handled, Int)],
         K::ChatCommandError => &[(F::Text, Ref)],
+        #[cfg(test)]
         K::CreateRoom | K::QueryServerGroups => &[(F::Address, Addr)],
+        #[cfg(test)]
         K::JoinRoom => &[(F::Address, Addr), (F::GroupId, Int)],
         K::CreateAccount => &[
             (F::UserName, Bytes),
@@ -236,9 +256,12 @@ pub fn layout(k: K) -> &'static [(F, Ty)] {
             (F::Newsletter, Int),
         ],
         K::SyncGameList => &[(F::Games, Ref)],
+        #[cfg(test)]
         K::JumpToRoom => &[(F::RoomName, Ref), (F::GroupId, Int), (F::Address, Addr)],
+        #[cfg(test)]
         K::QuickPlay => &[(F::GameType, Int)],
         K::SetCrossPromotion => &[(F::Image, Int), (F::Link, Bytes)],
+        #[cfg(test)]
         K::UpdateAccount => &[(F::Email, Ref), (F::NewPassword, Ref), (F::Newsletter, Int)],
     }
 }
@@ -253,6 +276,7 @@ pub(crate) fn arg_count(k: K) -> usize {
 enum Val {
     Int(isize),
     Ref(isize),
+    #[cfg(test)]
     Addr(Box<EeWonIpAddr>),
     Bytes(Vec<u8>),
 }
@@ -298,6 +322,7 @@ impl EeWonLobbyEvt {
     pub fn get(&self, f: F) -> isize {
         match self.slot(f).map(|i| &self.vals[i]) {
             Some(Val::Int(v)) | Some(Val::Ref(v)) => *v,
+            #[cfg(test)]
             Some(Val::Addr(a)) => (&**a as *const EeWonIpAddr) as isize,
             Some(Val::Bytes(b)) => b.as_ptr() as isize,
             None => 0,
@@ -363,6 +388,7 @@ pub(crate) fn ee_won_lobbyevt_new(kind: EeWonLobbyEvtKind, args: &[isize], host:
                 e.refs(EeWonLobbyEvtRef::AddRef, p);
                 Val::Ref(p)
             }
+            #[cfg(test)]
             Addr => {
                 let p = next() as *const EeWonIpAddr;
                 // SAFETY: caller passes null or a live `EeWonIpAddr`
@@ -445,11 +471,13 @@ pub(crate) fn ee_won_lobbyevt_bytes(handle: usize, field: EeWonLobbyEvtField) ->
 }
 
 /// A number member written on an event handle.
+#[cfg(test)]
 pub(crate) fn ee_won_lobbyevt_set(handle: usize, field: EeWonLobbyEvtField, v: isize) {
     with_handle_mut(handle, |e| e.set(field, v));
 }
 
 /// A copied string member written on an event handle.
+#[cfg(test)]
 pub(crate) fn ee_won_lobbyevt_set_bytes(handle: usize, field: EeWonLobbyEvtField, bytes: &[u8]) {
     with_handle_mut(handle, |e| e.set_bytes(field, bytes));
 }
@@ -485,6 +513,7 @@ pub(crate) fn shell_bytes(shell: isize, field: F) -> Vec<u8> {
 enum Read {
     Val(F),
     Kind(isize),
+    #[cfg(test)]
     Bit(F, isize),
 }
 
@@ -493,6 +522,7 @@ fn read(e: isize, r: Read) -> Option<isize> {
     with_shell(e, |evt| match r {
         Read::Val(f) => evt.get(f),
         Read::Kind(k) => (evt.get(F::ChangeKind) == k) as isize,
+        #[cfg(test)]
         Read::Bit(f, m) => (evt.get(f) & m != 0) as isize,
     })
 }
@@ -504,6 +534,7 @@ pub(crate) fn value(e: isize, f: F) -> isize {
 
 /// The controls' event ops (lobbyctl.rs; their C++ was LobbyCtrlHost.cpp's and LobbyNetCtrlHost.cpp's member
 /// reads), answered for a game control: `None` for an op that is not one, or an event that is not a Rust event.
+#[cfg(test)]
 pub(crate) fn ctl_op(op: crate::lobbyctl::EeWonLobbyCtlOp, a: isize, b: isize) -> Option<isize> {
     use crate::lobbyctl::EeWonLobbyCtlEvField as C;
     use crate::lobbyctl::EeWonLobbyCtlOp as O;
@@ -576,6 +607,7 @@ pub(crate) fn ctl_op(op: crate::lobbyctl::EeWonLobbyCtlOp, a: isize, b: isize) -
     read(a, r)
 }
 
+#[cfg(test)]
 fn ctl_field(b: isize) -> Option<crate::lobbyctl::EeWonLobbyCtlEvField> {
     use crate::lobbyctl::EeWonLobbyCtlEvField as C;
     if b < 0 || b > C::GhdOp as isize {

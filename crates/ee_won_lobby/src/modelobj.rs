@@ -3417,6 +3417,7 @@ pub(crate) fn game_is_host(game: isize) -> bool {
 }
 
 /// The lobby controls' ops on the games and clients (lobbyctl.rs `EeWonLobbyCtlOp`; LobbyCtrlHost.cpp's).
+#[cfg(test)]
 pub(crate) fn ctl_op(op: crate::lobbyctl::EeWonLobbyCtlOp, a: isize, bb: isize, c: isize) -> Option<isize> {
     use crate::lobbyctl::EeWonLobbyCtlOp as O;
     let m = || must(a);

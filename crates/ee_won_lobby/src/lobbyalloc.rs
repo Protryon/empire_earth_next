@@ -1,180 +1,136 @@
-//! Register config readers and component makers with the lobby resource table.
-//! The live prompt models use plain dialog containers for layout declarations.
+//! Register the names the master configuration uses. Each screen keeps one
+//! container for switching. The model handles the contents and dialog state.
 
 use crate::eeglue::EeWonEeGlueOp as G;
-use crate::imgtext::EeWonImgTextKind as I;
-use crate::lobbyctl::EeWonLobbyCtlKind as K;
 use crate::lobbyprv::EeWonLobbyPrvOp as Op;
-use ee_won_gui::cfgkind::EeWonCfgKind as C;
-use ee_won_gui::compcfg::Make;
-use ee_won_gui::compmade::EeWonMadeClass as M;
-use std::sync::atomic::{AtomicUsize, Ordering};
+use ee_won_gui::cfgkind::EeWonCfgKind;
+use ee_won_gui::compcfg::{add_allocator, Make};
 
-/// The game's makers.
-pub struct EeWonLobbyAllocHosts {
-    /// The lobby controls' host (`LobbyCtrlHost`).
-    pub ctl: crate::lobbyctl::EeWonLobbyCtlHostFn,
-    /// The caption buttons' browser (`ImgTextBrowse`).
-    pub browse: crate::imgtext::EeWonImgTextHostFn,
+fn placeholder(name: &[u8]) {
+    add_allocator(name, Make::Kind(EeWonCfgKind::Container), Make::Placeholder);
 }
 
-static CTL: AtomicUsize = AtomicUsize::new(0);
-static BROWSE: AtomicUsize = AtomicUsize::new(0);
-
-/// The game gives its makers (once, before the lobby starts).
-///
-/// # Safety
-/// `h` is NULL or a live record.
-pub unsafe fn ee_won_lobby_alloc_hosts(h: *const EeWonLobbyAllocHosts) {
-    // SAFETY: the contract
-    let Some(h) = (unsafe { h.as_ref() }) else { return };
-    CTL.store(h.ctl.map_or(0, |f| f as usize), Ordering::Relaxed);
-    BROWSE.store(h.browse.map_or(0, |f| f as usize), Ordering::Relaxed);
-}
-
-fn in_game() -> bool {
-    BROWSE.load(Ordering::Relaxed) != 0 || CTL.load(Ordering::Relaxed) != 0
-}
-
-/// What a row's component is made with.
-#[derive(Clone, Copy)]
-enum Mk {
-    /// A lobby control of the kind (`LobbyNewCtrl`).
-    Ctl(K),
-    /// A lobby control on a dialog (`DlgCtlFactory`).
-    DlgCtl(K),
-    /// A caption button (`NewImgText`).
-    ImgText(I),
-    /// The EE colour button.
-    Color,
-    /// A shell or Rust-made component (ee_won_gui's own makers).
-    Gui(Make),
-}
-
-// The configuration still declares these dialog classes. Their prompts are owned by
-// lanview, so parsing only needs the standard container and its layout properties.
-const PLAIN_DIALOG: Mk = Mk::Gui(Make::Made(M::Dialog));
-
-const CTL_AT: isize = 0;
-const DLG_CTL_AT: isize = 1;
-const IMG_TEXT_AT: isize = 4;
-const COLOR_AT: isize = 5;
-
-/// The maker of a packed `(what << 32) | kind`.
-fn make(x: isize) -> isize {
-    let kind = x & 0xffff_ffff;
-    let word = |a: &AtomicUsize| a.load(Ordering::Relaxed);
-    // SAFETY (each): the kinds packed by `row` below; the makers the game gave
-    unsafe {
-        match x >> 32 {
-            CTL_AT | DLG_CTL_AT => {
-                let host = std::mem::transmute::<usize, crate::lobbyctl::EeWonLobbyCtlHostFn>(word(&CTL));
-                let k = std::mem::transmute::<u32, K>(kind as u32);
-                if x >> 32 == CTL_AT {
-                    crate::lobbyctl::ee_won_lobbyctl_make(k, host) as isize
-                } else {
-                    crate::lobbyctl::ee_won_lobbyctl_make_dialog(k, host) as isize
-                }
-            }
-            IMG_TEXT_AT => {
-                let host = std::mem::transmute::<usize, crate::imgtext::EeWonImgTextHostFn>(word(&BROWSE));
-                crate::imgtext::ee_won_imgtext_make(std::mem::transmute::<u32, I>(kind as u32), host) as isize
-            }
-            _ => crate::eecolor::ee_won_eecolor_new_button() as isize,
-        }
-    }
-}
-
-/// Adds the row's allocator.
-fn add(name: &str, config: C, mk: Mk) {
-    let ext = |at: isize, kind: isize| Make::Ext(make as fn(isize) -> isize as usize, (at << 32) | kind);
-    let component = match mk {
-        Mk::Ctl(k) => ext(CTL_AT, k as isize),
-        Mk::DlgCtl(k) => ext(DLG_CTL_AT, k as isize),
-        Mk::ImgText(i) => ext(IMG_TEXT_AT, i as isize),
-        Mk::Color => ext(COLOR_AT, 0),
-        Mk::Gui(m) => m,
-    };
-    ee_won_gui::compcfg::add_allocator(name.as_bytes(), Make::Kind(config), component);
-}
-
-/// GetLobbyResourceConfigTable's allocator `op` added in the game (false: the host's, outside the game).
 pub(crate) fn prv(op: Op) -> bool {
-    if !in_game() {
+    if !ee_won_core::game::is_game() {
         return false;
     }
-    let (name, config, mk) = match op {
-        Op::AllocBrowserComponent => ("BrowserComponent", C::Browser, Mk::Gui(Make::Made(M::Browser))),
-        Op::AllocChatCtrl => ("ChatCtrl", C::LobbyChat, Mk::Ctl(K::Chat)),
-        Op::AllocCreateAccountCtrl => ("CreateAccountCtrl", C::Container, Mk::Ctl(K::CreateAccount)),
-        // The external LAN screen never parses either control's config.
-        Op::AllocDirectConnectCtrl | Op::AllocLanOptionsCtrl => return true,
-        Op::AllocFriendsListCtrl => ("FriendsListCtrl", C::Container, Mk::Ctl(K::Friends)),
-        Op::AllocGameBrowserCtrl => ("GameBrowserCtrl", C::LobbyGameBrowser, Mk::Ctl(K::Browser)),
-        Op::AllocGameStagingCtrl => ("GameStagingCtrl", C::Container, Mk::Ctl(K::Staging)),
-        Op::AllocGameUserListCtrl => ("GameUserListCtrl", C::LobbyGameUserList, Mk::Ctl(K::UserList)),
-        Op::AllocInitFailedCtrl => ("InitFailedCtrl", C::Container, Mk::Ctl(K::InitFailed)),
-        Op::AllocInternetOptionsCtrl => ("InternetOptionsCtrl", C::Container, Mk::Ctl(K::NetOptions)),
-        Op::AllocInternetScreen => ("InternetScreen", C::Container, Mk::Gui(Make::Placeholder)),
-        Op::AllocLanScreen => ("LanScreen", C::Container, Mk::Gui(Make::Placeholder)),
-        Op::AllocLoginCtrl => ("LoginCtrl", C::Dialog, Mk::DlgCtl(K::Login)),
-        Op::AllocLoginHelpCtrl => ("LoginHelpCtrl", C::Container, Mk::Ctl(K::LoginHelp)),
-        Op::AllocLoginScreen => ("LoginScreen", C::Container, Mk::Gui(Make::Placeholder)),
-        Op::AllocLoginStatusCtrl => ("LoginStatusCtrl", C::Container, Mk::Ctl(K::LoginStatus)),
-        Op::AllocLostPasswordCtrl => ("LostPasswordCtrl", C::Container, Mk::Ctl(K::LostPassword)),
-        Op::AllocLostUserNameCtrl => ("LostUserNameCtrl", C::Container, Mk::Ctl(K::LostUserName)),
-        Op::AllocMOTDCtrl => ("MOTDCtrl", C::Container, Mk::Ctl(K::Motd)),
-        Op::AllocQuickPlayCtrl => ("QuickPlayCtrl", C::Dialog, Mk::DlgCtl(K::QuickPlay)),
-        Op::AllocRoomCtrl => ("RoomCtrl", C::Container, Mk::Ctl(K::Room)),
-        Op::AllocRoomLabelCtrl => ("RoomLabelCtrl", C::LobbyRoomLabel, Mk::Ctl(K::RoomLabel)),
-        Op::AllocServerListCtrl => ("ServerListCtrl", C::LobbyServerList, Mk::Ctl(K::ServerList)),
-        Op::AllocUpdateAccountCtrl => ("UpdateAccountCtrl", C::Container, Mk::Ctl(K::UpdateAccount)),
-        Op::AllocUserListCtrl => ("UserListCtrl", C::LobbyUserList, Mk::Ctl(K::Users)),
-        Op::AllocAddFriendDialog => ("AddFriendDialog", C::Dialog, PLAIN_DIALOG),
-        Op::AllocAdminActionDialog => ("AdminActionDialog", C::Dialog, PLAIN_DIALOG),
-        Op::AllocBadUserDialog => ("BadUserDialog", C::Dialog, PLAIN_DIALOG),
-        Op::AllocChooseNetworkAdapterDialog => ("ChooseNetworkAdapterDialog", C::Dialog, PLAIN_DIALOG),
-        Op::AllocCreditsDialog => ("CreditsDialog", C::LobbyCredits, PLAIN_DIALOG),
-        Op::AllocCreateGameDialog => ("CreateGameDialog", C::Dialog, PLAIN_DIALOG),
-        Op::AllocCreateRoomDialog => ("CreateRoomDialog", C::Dialog, PLAIN_DIALOG),
-        Op::AllocDirectConnectDialog => ("DirectConnectDialog", C::Dialog, PLAIN_DIALOG),
-        Op::AllocLanNameDialog => ("LanNameDialog", C::Dialog, PLAIN_DIALOG),
-        Op::AllocLanPortDialog => ("LanPortDialog", C::Dialog, PLAIN_DIALOG),
-        Op::AllocOkCancelDialog => ("OkCancelDialog", C::Dialog, PLAIN_DIALOG),
-        Op::AllocPasswordDialog => ("PasswordDialog", C::Dialog, PLAIN_DIALOG),
-        Op::AllocRoomDialog => ("RoomDialog", C::Dialog, PLAIN_DIALOG),
-        Op::AllocStatusDialog => ("StatusDialog", C::Dialog, PLAIN_DIALOG),
-        Op::AllocTOUDialog => ("TOUDialog", C::Dialog, PLAIN_DIALOG),
-        Op::AllocCrossPromotionButton => {
-            ("CrossPromotionButton", C::LobbyCrossPromotion, Mk::ImgText(I::CrossPromotion))
+    let name = match op {
+        Op::AllocInternetScreen => "InternetScreen",
+        Op::AllocLanScreen => "LanScreen",
+        Op::AllocLoginScreen => "LoginScreen",
+        Op::AllocAddFriendDialog => "AddFriendDialog",
+        Op::AllocAdminActionDialog => "AdminActionDialog",
+        Op::AllocBadUserDialog => "BadUserDialog",
+        Op::AllocChooseNetworkAdapterDialog => "ChooseNetworkAdapterDialog",
+        Op::AllocCreditsDialog => {
+            ee_won_gui::compcfg::set_lobby_reader(read_credits);
+            add_allocator(
+                b"CreditsDialog",
+                Make::Kind(EeWonCfgKind::LobbyCredits),
+                Make::Made(ee_won_gui::compmade::EeWonMadeClass::Dialog),
+            );
+            return true;
         }
-        Op::AllocImageTextButton => ("ImageTextButton", C::LobbyImageText, Mk::ImgText(I::Text)),
-        Op::AllocMaxSplitterButton => (
-            "MaxSplitterButton",
-            C::MsArrowButton,
-            Mk::Gui(Make::Shell(ee_won_gui::shell::EeWonShellKind::MaxSplitterButton, [2, 0, 0])),
-        ),
-        Op::AllocGameOptionsCtrl => ("GameOptionsCtrl", C::Container, Mk::Gui(Make::Made(M::Container))),
-        Op::AllocPlayerOptionsCtrl => ("PlayerOptionsCtrl", C::Container, Mk::Gui(Make::Made(M::Container))),
+        Op::AllocCreateGameDialog => "CreateGameDialog",
+        Op::AllocCreateRoomDialog => "CreateRoomDialog",
+        Op::AllocDirectConnectDialog => "DirectConnectDialog",
+        Op::AllocLanNameDialog => "LanNameDialog",
+        Op::AllocLanPortDialog => "LanPortDialog",
+        Op::AllocOkCancelDialog => "OkCancelDialog",
+        Op::AllocPasswordDialog => "PasswordDialog",
+        Op::AllocRoomDialog => "RoomDialog",
+        Op::AllocStatusDialog => "StatusDialog",
+        Op::AllocTOUDialog => "TOUDialog",
+        // These are nested in the layouts owned by the external UI.
+        Op::AllocBrowserComponent
+        | Op::AllocChatCtrl
+        | Op::AllocCreateAccountCtrl
+        | Op::AllocCrossPromotionButton
+        | Op::AllocDirectConnectCtrl
+        | Op::AllocFriendsListCtrl
+        | Op::AllocGameBrowserCtrl
+        | Op::AllocGameOptionsCtrl
+        | Op::AllocGameStagingCtrl
+        | Op::AllocGameUserListCtrl
+        | Op::AllocImageTextButton
+        | Op::AllocInitFailedCtrl
+        | Op::AllocInternetOptionsCtrl
+        | Op::AllocLanOptionsCtrl
+        | Op::AllocLoginCtrl
+        | Op::AllocLoginHelpCtrl
+        | Op::AllocLoginStatusCtrl
+        | Op::AllocLostPasswordCtrl
+        | Op::AllocLostUserNameCtrl
+        | Op::AllocMOTDCtrl
+        | Op::AllocMaxSplitterButton
+        | Op::AllocPlayerOptionsCtrl
+        | Op::AllocQuickPlayCtrl
+        | Op::AllocRoomCtrl
+        | Op::AllocRoomLabelCtrl
+        | Op::AllocServerListCtrl
+        | Op::AllocUpdateAccountCtrl
+        | Op::AllocUserListCtrl => return true,
         _ => return false,
     };
-    add(name, config, mk);
+    placeholder(name.as_bytes());
     true
 }
 
-/// The EE glue's allocator `op` added in the game (false: the host's).
 pub(crate) fn glue(op: G) -> bool {
-    if !in_game() {
+    if !ee_won_core::game::is_game() {
         return false;
     }
-    let (name, config, mk) = match op {
-        G::ResAllocGameOptions => ("GameOptionsCtrl", C::Container, Mk::Ctl(K::GameOptions)),
-        G::ResAllocPlayerOptions => ("PlayerOptionsCtrl", C::Container, Mk::Ctl(K::PlayerOptions)),
-        G::ResAllocColorButton => ("EELobbyColorButton", C::Button, Mk::Color),
-        G::ResAllocFileDialog => ("EELobbyFileDialog", C::Dialog, PLAIN_DIALOG),
-        G::ResAllocConnectDialog => ("EELobbyConnectDialog", C::Dialog, PLAIN_DIALOG),
+    match op {
+        G::ResAllocGameOptions | G::ResAllocPlayerOptions | G::ResAllocColorButton => (),
+        G::ResAllocFileDialog => placeholder(b"EELobbyFileDialog"),
+        G::ResAllocConnectDialog => placeholder(b"EELobbyConnectDialog"),
         _ => return false,
-    };
-    add(name, config, mk);
+    }
     true
+}
+
+/// Credits are data embedded in a layout. Use the normal dialog parser so
+/// resource substitutions and optional colours follow the installed locale.
+fn read_credits(config: *mut std::ffi::c_void, named: bool, key: isize, len: isize, _: isize) -> isize {
+    use ee_won_gui::compcfg::{self, EeWonCcCall as C};
+    use ee_won_gui::guiconf as gc;
+    use ee_won_net::exc::EE_WON_THROWN;
+    if named || compcfg::game_kind(config as isize) != EeWonCfgKind::LobbyCredits as isize {
+        return 0;
+    }
+    let cfg = compcfg::obj_of(config as isize).cast();
+    let call = |op, a, b, c| {
+        let mut out = 0_isize;
+        // SAFETY: the registered reader runs synchronously on a live config.
+        // The result slot is large enough for a bool, colour, or held string.
+        match unsafe { compcfg::game_call(cfg, op, &mut out as *mut isize as isize, a, b, c) } {
+            Some(EE_WON_THROWN) | None => Err(EE_WON_THROWN),
+            Some(_) => Ok(out),
+        }
+    };
+    let read = || {
+        // SAFETY: the parser supplies the instruction key and its byte count.
+        let index = unsafe {
+            gc::ee_won_gui_cfg_key(
+                gc::EE_WON_CFG_KEYS_CREDITSDIALOGCONFIG_VIRTUAL24_ININSTRUCTION,
+                key as *const std::ffi::c_char,
+                len as usize,
+            )
+        };
+        if index != 0 {
+            return call(C::Virtual24, EeWonCfgKind::Dialog as isize, key, len);
+        }
+        let data = call(C::ReadString, 0, 0, 0)?;
+        let text = crate::lobbytext::won_text(data).to_string();
+        crate::lobbytext::release(data);
+        let color = if call(C::EndOfString, 0, 0, 0)? == 0 {
+            call(C::EnsureComma, 0, 0, 0)?;
+            call(C::ReadColor, 0, 0, 0)? as u32
+        } else {
+            u32::MAX
+        };
+        crate::lanview::add_credit(text, color);
+        Ok(1)
+    };
+    read().unwrap_or(EE_WON_THROWN)
 }

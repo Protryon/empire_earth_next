@@ -25,7 +25,9 @@ use crate::logicshell::{self, EeWonLogicShellKind, EeWonLogicShellV};
 use crate::modelobj::{self, EeWonModelField, EeWonModelKind};
 use crate::persistobj::{self, EeWonPersistCall};
 use crate::resource::{self, EeWonLobbyRes};
-use crate::routelogic::{EeWonRouteLogicCall, RouteLogicRef};
+#[cfg(test)]
+use crate::routelogic::EeWonRouteLogicCall;
+use crate::routelogic::RouteLogicRef;
 use crate::stagingobj::{ee_won_staging_call, ee_won_staging_new_model, EeWonStaging, EeWonStagingCall};
 use ee_won_core::sound::SoundCall;
 use ee_won_gui::cfgkind::EeWonCfgKind;
@@ -1046,6 +1048,7 @@ pub(crate) fn ee_won_lobby_root() -> *mut c_void {
     lobby_container() as *mut c_void
 }
 
+#[cfg(test)]
 pub(crate) fn ee_won_lobby_current_screen() -> *mut c_void {
     if ee_won_lobby_on_internet_screen() {
         return screens_call(EeWonLobbyScreensCall::Screen, 1) as *mut c_void;
@@ -1085,6 +1088,7 @@ pub(crate) fn ee_won_lobby_show_login_screen() {
 }
 
 /// `LobbyGetRoomChatParser(flags)`.
+#[cfg(test)]
 pub(crate) fn ee_won_lobby_room_chat_parser(flags: i32) -> *mut c_void {
     let cp = lock().prv.as_ref().map_or(0, |p| p.chat_parser);
     if cp == 0 {
@@ -1253,6 +1257,7 @@ pub(crate) fn ee_won_lobby_exit(status: i32) {
 }
 
 /// `GetMyLobbyPlayer()` C++ entry.
+#[cfg(test)]
 pub(crate) fn ee_won_lobby_my_player() -> *mut c_void {
     crate::netdisp::ee_won_netdisp_call(None, crate::netdisp::EeWonNetDispCall::MyPlayer, 0, 0) as *mut c_void
 }
@@ -1389,6 +1394,7 @@ pub(crate) fn netdisp_op(op: crate::netdisp::EeWonNetDispOp, a: isize, b: isize,
 
 // ---- LobbyCtrlHost, LobbyDialogHost, DialogLogicHost in Rust (R6 WON round 56)
 
+#[cfg(test)]
 static EE_LOBBY_BYTES: Mutex<Vec<u8>> = Mutex::new(Vec::new());
 
 pub(crate) fn host_of(op: isize) -> *mut ee_won_net::hostop::EeWonHostOp {
@@ -1414,6 +1420,7 @@ pub(crate) fn host_bytes(op: isize, field: i32, idx: isize) -> Vec<u8> {
     out
 }
 
+#[cfg(test)]
 unsafe extern "C" fn wide_u32_sink(ctx: *mut c_void, chars: *const c_void, count: usize) {
     if !ctx.is_null() && !chars.is_null() && count > 0 {
         // SAFETY: `ctx` is `&mut Vec<u32>`, `chars` has `count` `u16` units (width 2)
@@ -1423,6 +1430,7 @@ unsafe extern "C" fn wide_u32_sink(ctx: *mut c_void, chars: *const c_void, count
     }
 }
 
+#[cfg(test)]
 fn auth_login_units(auth: isize, which: i32) -> Vec<u32> {
     let core = made_auth_core(auth as *const c_void);
     let mut out = Vec::<u32>::new();
@@ -1442,6 +1450,7 @@ fn auth_login_units(auth: isize, which: i32) -> Vec<u32> {
 }
 
 /// Remaining `LobbyCtrlHost` ops answered in Rust (`ctlgame.rs::ctl_op` delegates here).
+#[cfg(test)]
 pub(crate) fn ctl_op(op: crate::lobbyctl::EeWonLobbyCtlOp, a: isize, b: isize) -> Option<isize> {
     use crate::lobbyctl::EeWonLobbyCtlOp as O;
     if !compobj::is_real_game() {
