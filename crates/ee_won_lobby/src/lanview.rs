@@ -644,20 +644,38 @@ pub fn chat() -> Vec<LanChatLine> {
     crate::gameprv::lan_logic().map(|l| l.chat_lines()).unwrap_or_default()
 }
 
-/// Active bottom tab index of the live staging room's `BottomTabCtrl` (`0` = Game Options, `1` = Team Chat).
-pub fn staging_bottom_tab() -> u8 {
-    use ee_won_gui::tabobj::{EeWonTabCall as T, EeWonTabField as F};
-    let Some(tab) = crate::lobbyctl::active_staging_bottom_tab() else { return 0 };
-    let id = tab.call(T::GetField, F::CurTabId as isize, 0) as i32;
-    u8::try_from(id).unwrap_or(0)
+/// The staging room's bottom tab (`GameStagingCtrl`'s `BottomTabCtrl`, in its tab order).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum StagingBottomTab {
+    #[default]
+    GameOptions = 0,
+    TeamChat = 1,
 }
 
-/// Switches the live staging room's `BottomTabCtrl` to `tab` (`0` = Game Options, `1` = Team Chat).
-pub fn set_staging_bottom_tab(tab: u8) {
-    use ee_won_gui::tabobj::EeWonTabCall as T;
-    if let Some(ctrl) = crate::lobbyctl::active_staging_bottom_tab() {
-        ctrl.call(T::SetCurTab, tab as isize, 1);
+/// The staging room's Game Type (the game options' Game Type combo box, in its line order).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum StagingGameType {
+    #[default]
+    RandomMap = 0,
+    SavedGame = 1,
+    Scenario = 2,
+}
+
+impl StagingGameType {
+    /// The combo box's line.
+    pub const fn raw(self) -> isize {
+        self as isize
     }
+}
+
+/// The staging room's bottom tab: the staging control's model (P3-6 step 5).
+pub fn staging_bottom_tab() -> StagingBottomTab {
+    crate::lobbyctl::staging_bottom_tab()
+}
+
+/// Selects the staging room's bottom tab (the model; the room's `BottomTabCtrl` shows it).
+pub fn set_staging_bottom_tab(tab: StagingBottomTab) {
+    crate::lobbyctl::select_staging_bottom_tab(tab);
 }
 
 /// The current game's eight slots (empty: no game).
@@ -1366,9 +1384,9 @@ pub fn delete_saved_game(index: Option<usize>) -> bool {
 
 /// The game room's Game Type chosen as the lobby's combo box chooses it (`EELobbyGameOptionsCtrl::ChangeGameType`):
 /// a saved game (1) through the lobby's file dialog, the room reverting when it is cancelled. The host's only.
-pub fn choose_game_type(selection: u32) {
+pub fn choose_game_type(choice: StagingGameType) {
     if is_open() && is_captain() {
-        crate::lobbyctl::choose_game_type(selection as isize);
+        crate::lobbyctl::choose_game_type(choice);
     }
 }
 

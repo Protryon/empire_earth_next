@@ -1720,6 +1720,8 @@ pub struct EeWonLobbyCtl {
     home: Cell<isize>,
     /// GameBrowserCtrl's page as a model (P3-6 step 4): what its browser shows, read by the external UI
     page: ee_won_core::handles::StateCell<BrowserPage>,
+    /// GameStagingCtrl's bottom tab as a model (P3-6 step 5; its `BottomTabCtrl` mirrors it)
+    bottom_tab: Cell<crate::lanview::StagingBottomTab>,
 }
 
 /// A browser control's page (GameBrowserCtrl's, P3-6 step 4): its location and its text as the browser shows it.
@@ -1758,7 +1760,7 @@ pub fn lookup(id: isize) -> Option<LobbyCtlRef> {
 
 /// The game room's Game Type set to `selection` as its combo box sets it (`ChangeGameType`: a saved game through
 /// the file dialog), on the options panel of the game this player is in.
-pub(crate) fn choose_game_type(selection: isize) {
+pub(crate) fn choose_game_type(choice: crate::lanview::StagingGameType) {
     let panels: Vec<Arc<EeWonLobbyCtl>> = {
         let guard = BY_ID.lock().unwrap_or_else(|e| e.into_inner());
         let Some(map) = guard.as_ref() else { return };
@@ -1766,37 +1768,51 @@ pub(crate) fn choose_game_type(selection: isize) {
     };
     for panel in panels {
         let combo = panel.option_combo(0);
-        if combo != 0 {
-            panel.op(Op::ComboSetSel, combo, selection, 0);
-            panel.change_game_type();
+        if combo == 0 {
+            continue;
+        }
+        // the choice is the model's (P3-6 step 5): given, not read back from the combo box, which mirrors it
+        let game = panel.op(Op::MyGame, 0, 0, 0);
+        if game == 0 {
             return;
         }
+        let old = panel.game(game, GC::GetOption, 0, 0) as i32;
+        panel.op(Op::ComboSetSel, combo, choice.raw(), 0);
+        panel.game_type_chosen(game, old, choice == crate::lanview::StagingGameType::SavedGame);
+        return;
     }
 }
 
-/// The active staging control's `BottomTabCtrl` (`Game Options` / `Team Chat`), if in a game.
-pub(crate) fn active_staging_bottom_tab() -> Option<Arc<ee_won_gui::tabobj::EeWonTabCtrl>> {
-    let staging_ctls: Vec<Arc<EeWonLobbyCtl>> = {
-        let guard = BY_ID.lock().unwrap_or_else(|e| e.into_inner());
-        guard
-            .as_ref()?
-            .values()
-            .filter_map(Weak::upgrade)
-            .filter(|c| c.kind == Kind::Staging && c.in_game.get())
-            .collect()
+/// The live staging controls in a game.
+fn staging_controls() -> Vec<Arc<EeWonLobbyCtl>> {
+    let guard = BY_ID.lock().unwrap_or_else(|e| e.into_inner());
+    guard
+        .as_ref()
+        .map(|all| {
+            all.values().filter_map(Weak::upgrade).filter(|c| c.kind == Kind::Staging && c.in_game.get()).collect()
+        })
+        .unwrap_or_default()
+}
+
+/// The staging room's bottom tab (`Game Options` / `Team Chat`): the model of the staging control in a game
+/// (P3-6 step 5), Game Options without one.
+pub(crate) fn staging_bottom_tab() -> crate::lanview::StagingBottomTab {
+    staging_controls().first().map_or(Default::default(), |c| c.bottom_tab.get())
+}
+
+/// The staging room's bottom tab selected: the staging control's model, its `BottomTabCtrl` mirroring it.
+pub(crate) fn select_staging_bottom_tab(tab: crate::lanview::StagingBottomTab) {
+    let Some(ctl) = staging_controls().into_iter().next() else { return };
+    ctl.bottom_tab.set(tab);
+    let Some(container) = ee_won_gui::registry::lookup_arc::<ee_won_gui::ctobj::EeWonContainer>(ctl.ctl as isize)
+    else {
+        return;
     };
-    for ctl in staging_ctls {
-        let Some(container) = ee_won_gui::registry::lookup_arc::<ee_won_gui::ctobj::EeWonContainer>(ctl.ctl as isize)
-        else {
-            continue;
-        };
-        for child in container.children() {
-            if let Some(tab) = ee_won_gui::registry::lookup_arc::<ee_won_gui::tabobj::EeWonTabCtrl>(child) {
-                return Some(tab);
-            }
-        }
+    if let Some(ctrl) =
+        container.children().into_iter().find_map(ee_won_gui::registry::lookup_arc::<ee_won_gui::tabobj::EeWonTabCtrl>)
+    {
+        ctrl.call(ee_won_gui::tabobj::EeWonTabCall::SetCurTab, tab as isize, 1);
     }
-    None
 }
 
 /// A lobby options button's control id (LobbyOptionsCtrl.cpp's InitComponent) and the member that shows it.
@@ -1984,6 +2000,7 @@ impl EeWonLobbyCtl {
             is_host: Cell::new(false),
             home: Cell::new(0),
             page: Default::default(),
+            bottom_tab: Cell::new(Default::default()),
             ext: Ext::new(kind),
         }
     }
@@ -2932,7 +2949,16 @@ impl EeWonLobbyCtl {
             return;
         }
         let old = self.game(game, GC::GetOption, 0, 0) as i32;
-        if self.op(Op::ComboGetSel, combo, 0, 0) == 1 {
+        let saved = self.op(Op::ComboGetSel, combo, 0, 0) == 1;
+        self.game_type_chosen(game, old, saved);
+    }
+
+    /// ChangeGameType past its read of the combo box: a saved game chosen (`saved`) through the file dialog, else
+    /// a random map (the combo box shows it, the game's option set, its computer slots opened, the state sent).
+    /// The game `game`'s type was `old`.
+    fn game_type_chosen(&self, game: isize, old: i32, saved: bool) {
+        let combo = self.option_combo(0);
+        if saved {
             self.choose_saved_game(old);
         } else {
             self.op(Op::ComboSetSel, combo, 0, 0);
