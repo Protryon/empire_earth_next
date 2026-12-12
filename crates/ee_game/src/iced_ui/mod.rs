@@ -1558,6 +1558,7 @@ pub fn probed_editor_state(probed: &[ee_iced::Probed]) -> Option<(i32, i32)> {
 
 /// The fixture's `ui-state.txt` lines for the screen: `iced <n> <key> <x> <y> <width> <height>` (the game's pixels),
 /// `iced_lan selected <0|1> joinable <0|1>` while the LAN lobby is the top screen (its selection and Join),
+/// `checked <0|1>` after the bounds for Players page checkboxes,
 /// plus `iced_editor_tab <tab> iced_trigger_sub <sub>` derived from iced's own probed widget tree on editor screens.
 pub fn fixture_lines() -> String {
     #[cfg(not(test))]
@@ -1589,13 +1590,20 @@ pub fn fixture_lines() -> String {
         for (n, p) in m.probed.iter().enumerate() {
             let b = p.bounds;
             out.push_str(&format!(
-                "iced {n} {} {} {} {} {}\n",
+                "iced {n} {} {} {} {} {}",
                 p.key,
                 b.x.round(),
                 b.y.round(),
                 b.width.round(),
                 b.height.round()
             ));
+            if matches!(p.key, "esub_players_ai_check" | "esub_players_option_check")
+                && matches!(p.label.as_str(), "0" | "1")
+            {
+                out.push_str(" checked ");
+                out.push_str(&p.label);
+            }
+            out.push('\n');
         }
         out
     })
