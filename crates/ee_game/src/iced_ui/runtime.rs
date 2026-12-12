@@ -1121,13 +1121,7 @@ pub fn draw_frame() {
         let rt = slot.get_or_insert_with(|| Box::new(Runtime::new()));
         for texts in opened {
             if let Err((id, problem)) = rt.open(texts) {
-                let fallback = if id.iced_setting().is_some() {
-                    mailbox(|m| m.failed.insert(id));
-                    " The toolkit will draw this screen."
-                } else {
-                    ""
-                };
-                debug_out(&format!("iced: failed to load pictures for {} ({problem}).{fallback}\n", id.name()));
+                debug_out(&format!("iced: failed to load pictures for {} ({problem}).\n", id.name()));
             }
         }
         if let Some(snap) = updated_rmap {
