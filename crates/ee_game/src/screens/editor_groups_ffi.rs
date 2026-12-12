@@ -17,6 +17,7 @@ use crate::screens::editor_players_ffi::*;
 use crate::screens::editor_terrain::*;
 use crate::screens::editor_terrain_ffi::*;
 use crate::screens::editor_tscreen_ffi::*;
+use crate::screens::editor_unit::UnitTab;
 use crate::screens::editor_unit_ffi::*;
 
 /// A tab group (opaque handle type; its integer value is 1-based `tab + 1` into [`GROUPS`]).
@@ -29,6 +30,7 @@ enum TabObj {
     Instructions(super::editor_form::SharedEditorModel),
     Elevation(Arc<ElevationTab>),
     Terrain(Arc<TerrainTab>),
+    Units(Arc<UnitTab>),
     Raw(usize),
 }
 
@@ -72,6 +74,17 @@ pub fn terrain_tab(g: usize) -> Option<Arc<TerrainTab>> {
     }
 }
 
+/// Clone the tab before dispatch. Build and cancellation callbacks can reenter
+/// the registry, and the form may already be gone when a queued update arrives.
+pub(crate) fn unit_tab(g: usize) -> Option<Arc<UnitTab>> {
+    let group = get_group(g)?;
+    let guard = group.obj.lock().unwrap_or_else(|e| e.into_inner());
+    match &*guard {
+        TabObj::Units(t) => Some(t.clone()),
+        _ => None,
+    }
+}
+
 /// `CreateTabGroup`: the tab `tab`'s group, its controls made on `form` from the control index `*index` (advanced);
 /// `scroll` the form's edge scroll (the elevation and terrain tabs'), `parts` the unit tab's C++ shell.
 ///
@@ -97,7 +110,7 @@ pub unsafe fn ee_screens_segr_new(
             TAB_MAP => TabObj::Map(ee_screens_semp_new(form, &mut *index)),
             TAB_ELEVATION => TabObj::Elevation(ee_screens_seel_new(form, scroll, &mut *index)),
             TAB_TERRAIN => TabObj::Terrain(ee_screens_setn_new(shell, form, scroll, index)),
-            TAB_UNITS => TabObj::Raw(ee_screens_seun_new(parts, form, index) as usize),
+            TAB_UNITS => TabObj::Units(ee_screens_seun_new(parts as usize, form as usize, &mut *index)),
             TAB_TRIGGERS => TabObj::Raw(ee_screens_sets_new(form, index) as usize),
             TAB_PLAYERS => TabObj::Raw(ee_screens_sepl_new(form, index) as usize),
             TAB_INSTRUCTIONS => TabObj::Instructions(editor_instructions_ffi::create(form as usize, &mut *index)),
@@ -121,7 +134,7 @@ pub fn ee_screens_segr_free(g: *mut EeScreensSeGroup) -> *mut c_void {
     match (group.tab, obj) {
         (TAB_ELEVATION, TabObj::Elevation(t)) => ee_screens_seel_free(&t),
         (TAB_TERRAIN, TabObj::Terrain(t)) => ee_screens_setn_free(&t),
-        (TAB_UNITS, TabObj::Raw(p)) => unsafe { ee_screens_seun_free(p as *mut _) },
+        (TAB_UNITS, TabObj::Units(t)) => ee_screens_seun_free(&t),
         (TAB_TRIGGERS, TabObj::Raw(p)) => unsafe { ee_screens_sets_free(p as *mut _) },
         (TAB_PLAYERS, TabObj::Raw(p)) => unsafe { ee_screens_sepl_free(p as *mut _) },
         _ => {}
@@ -138,7 +151,7 @@ pub fn ee_screens_segr_tab(g: *const EeScreensSeGroup) -> *mut c_void {
     let guard = group.obj.lock().unwrap_or_else(|e| e.into_inner());
     match &*guard {
         TabObj::None => core::ptr::null_mut(),
-        TabObj::Instructions(_) | TabObj::Map(_) | TabObj::Elevation(_) | TabObj::Terrain(_) => {
+        TabObj::Instructions(_) | TabObj::Map(_) | TabObj::Elevation(_) | TabObj::Terrain(_) | TabObj::Units(_) => {
             (group.tab as usize + 1) as *mut c_void
         }
         TabObj::Raw(p) => *p as *mut c_void,
@@ -174,15 +187,15 @@ pub fn ee_screens_segr_call(g: *const EeScreensSeGroup, slot: i32, x: f32, y: f3
             };
             ee_screens_setn_call(&t, what, x, y);
         }
-        (TAB_UNITS, TabObj::Raw(raw)) if raw != 0 => {
-            let what = match slot {
-                EE_SCREENS_SEFM_GROUP_UPDATE => EE_SCREENS_SEUN_UPDATE,
-                EE_SCREENS_SEFM_GROUP_LEAVE => EE_SCREENS_SEUN_LEAVE,
-                EE_SCREENS_SEFM_GROUP_ENTER => EE_SCREENS_SEUN_ENTER,
-                EE_SCREENS_SEFM_GROUP_MOUSE_MOVE => EE_SCREENS_SEUN_MOUSE_MOVE,
-                _ => EE_SCREENS_SEUN_UPDATE_KEYS,
+        (TAB_UNITS, TabObj::Units(t)) => {
+            let event = match slot {
+                EE_SCREENS_SEFM_GROUP_UPDATE => UnitEvent::Update,
+                EE_SCREENS_SEFM_GROUP_LEAVE => UnitEvent::Leave,
+                EE_SCREENS_SEFM_GROUP_ENTER => UnitEvent::Enter,
+                EE_SCREENS_SEFM_GROUP_MOUSE_MOVE => UnitEvent::MouseMove([x, y]),
+                _ => UnitEvent::UpdateKeys,
             };
-            unsafe { ee_screens_seun_call(raw as *const _, what, 0, x, y, p) };
+            dispatch_unit(&t, event);
         }
         (TAB_TRIGGERS, TabObj::Raw(raw)) if raw != 0 => {
             let what = match slot {

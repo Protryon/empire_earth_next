@@ -464,7 +464,7 @@ pub(crate) fn seltx(op: u32, p: [usize; 3], a: [i64; 4]) -> Option<i64> {
                             + crate::screens::editor_ids::EE_SCREENS_SE_EDITOR_TAB_UNITS as u32,
                     );
                     let tab = crate::screens::editor_groups_ffi::ee_screens_segr_tab(group as *const _);
-                    crate::screens::editor_unit_ffi::ee_screens_seun_angle(tab.cast())
+                    crate::screens::editor_unit_ffi::ee_screens_seun_angle(tab as usize)
                 } else {
                     0.0
                 };

@@ -838,21 +838,13 @@ pub unsafe fn ga(op: u32, r: *mut c_void, p: *mut c_void, i: *mut i64, f: *mut f
             #[cfg(not(test))]
             {
                 let se = crate::screens::editor_form_ffi::editor_rust();
-                let grp = crate::screens::editor_form_ffi::ee_screens_sefm_get(
+                let group = crate::screens::editor_form_ffi::ee_screens_sefm_get(
                     se,
                     crate::screens::editor_form::EE_SCREENS_SEFM_GROUP
                         + crate::screens::editor_ids::EE_SCREENS_SE_EDITOR_TAB_UNITS as u32,
-                ) as *const crate::screens::editor_groups_ffi::EeScreensSeGroup;
-                let tab = crate::screens::editor_groups_ffi::ee_screens_segr_tab(grp)
-                    as *const crate::screens::editor_unit_ffi::EeScreensSeUnit;
-                crate::screens::editor_unit_ffi::ee_screens_seun_call(
-                    tab,
-                    crate::screens::editor_unit_ffi::EE_SCREENS_SEUN_SHOW_UNIT,
-                    0,
-                    0.0,
-                    0.0,
-                    p,
                 );
+                use crate::screens::editor_unit_ffi::{send_unit_event, UnitEvent};
+                send_unit_event(group, UnitEvent::ShowUnit(p as usize));
             }
             0
         }

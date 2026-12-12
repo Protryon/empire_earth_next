@@ -106,13 +106,7 @@ pub(crate) unsafe fn more(op: u32, p: usize, q: usize, i: *mut i32) -> Option<is
             0
         }
         UNDER_MOUSE => {
-            // SAFETY: the live unit tab
-            unsafe {
-                crate::screens::editor_unit_ffi::ee_screens_seun_get(
-                    unit_tab() as *const _,
-                    EE_SCREENS_SEUN_GET_UNDER_MOUSE,
-                ) as i32 as i32 as isize
-            }
+            crate::screens::editor_unit_ffi::ee_screens_seun_get(unit_tab(), EE_SCREENS_SEUN_GET_UNDER_MOUSE) as isize
         }
         SELECTED_COUNT => calls::sefm_selected(editor(), -1) as u32 as isize,
         SELECTED => selected(q as u32 as isize),

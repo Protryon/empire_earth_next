@@ -308,26 +308,24 @@ mod screens_sys {
     }
     pub fn ee_screens_seun_call(tab: usize, what: u32, a: i32, x: f32, y: f32, p: usize) {
         let _ = (tab, what, a, x, y, p);
-        fwd_unsafe!(crate::screens::editor_unit_ffi::ee_screens_seun_call(
-            tab as *const _,
-            what,
-            a,
-            x,
-            y,
-            p as *mut c_void
-        ))
+        fwd!({
+            use crate::screens::editor_unit_ffi::{send_unit_event, UnitEvent};
+            if let Some(event) = UnitEvent::decode(what, a != 0, [x, y], p) {
+                send_unit_event(tab, event);
+            }
+        })
     }
     pub fn ee_screens_seun_get(tab: usize, what: u32) -> i32 {
         let _ = (tab, what);
-        fwd_unsafe!(crate::screens::editor_unit_ffi::ee_screens_seun_get(tab as *const _, what))
+        fwd!(crate::screens::editor_unit_ffi::ee_screens_seun_get(tab, what))
     }
     pub fn ee_screens_seun_angle(tab: usize) -> f32 {
         let _ = tab;
-        fwd_unsafe!(crate::screens::editor_unit_ffi::ee_screens_seun_angle(tab as *const _))
+        fwd!(crate::screens::editor_unit_ffi::ee_screens_seun_angle(tab))
     }
     pub fn ee_screens_seun_set_under_mouse(tab: usize, unit: i32) {
         let _ = (tab, unit);
-        fwd_unsafe!(crate::screens::editor_unit_ffi::ee_screens_seun_set_under_mouse(tab as *const _, unit))
+        fwd!(crate::screens::editor_unit_ffi::ee_screens_seun_set_under_mouse(tab, unit))
     }
     pub fn ee_screens_sefx_handle(screen: usize) -> usize {
         let _ = screen;

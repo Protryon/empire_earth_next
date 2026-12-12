@@ -321,8 +321,8 @@ impl SeplHost for Host {
     }
 }
 
-/// The unit tab (opaque to C++).
-pub struct EeScreensSeUnit(UnitTab);
+use crate::screens::editor_groups_ffi::unit_tab;
+use std::sync::Arc;
 
 /// The tab's members without arguments: `Update`, `Leave`, `Enter`, `UpdateKeys`, `PlaceWall`, `EndWall`,
 /// `PlaceGate`, `EndGate`, `ReselectUnitType`, `SelectUnitType`, `UpdateSelection`, `RefreshUnitList`.
@@ -355,119 +355,125 @@ pub const EE_SCREENS_SEUN_GET_LISTED_MODE: u32 = 24;
 pub const EE_SCREENS_SEUN_GET_LISTED_SORT: u32 = 25;
 pub const EE_SCREENS_SEUN_GET_LISTED_LAYER: u32 = 26;
 /// Initialize the Units tab for the live form and reserve its logical replay slots.
-///
-/// # Safety
-/// `index` points at the form's next control index.
-pub unsafe fn ee_screens_seun_new(shell: *mut c_void, form: *mut c_void, index: *mut u32) -> *mut EeScreensSeUnit {
-    let mut next = unsafe { *index };
-    let u = UnitTab::new(
-        &mut Host,
-        shell as usize,
-        form as usize,
-        &mut next,
-        crate::screens::editor_form_ffi::building_model(form as usize),
-    );
-    unsafe { *index = next };
-    Box::into_raw(Box::new(EeScreensSeUnit(u)))
+pub(crate) fn ee_screens_seun_new(shell: usize, form: usize, index: &mut u32) -> Arc<UnitTab> {
+    let model = crate::screens::editor_form_ffi::building_model(form);
+    Arc::new(UnitTab::new(&mut Host, shell, form, index, model))
 }
 
-/// Release the controls, actions and upgrade panel before dropping the tab.
-///
-/// # Safety
-/// `tab` comes from `ee_screens_seun_new` (or is NULL) and is not used again.
-pub unsafe fn ee_screens_seun_free(tab: *mut EeScreensSeUnit) {
-    if tab.is_null() {
-        return;
-    }
-    let b = unsafe { Box::from_raw(tab) };
-    b.0.destroy(&mut Host);
+pub(crate) fn ee_screens_seun_free(tab: &UnitTab) {
+    tab.destroy(&mut Host);
 }
 
-/// One of the tab's members (`EE_SCREENS_SEUN_UPDATE` ...) with its arguments (`a`, `x`, `y`, `p`).
-///
-/// # Safety
-/// `tab` comes from `ee_screens_seun_new` (or is NULL); `p` is what the member takes.
-pub unsafe fn ee_screens_seun_call(tab: *const EeScreensSeUnit, what: u32, a: i32, x: f32, y: f32, p: *mut c_void) {
-    if tab.is_null() {
-        return;
+pub(crate) enum UnitEvent {
+    Update,
+    Leave,
+    Enter,
+    UpdateKeys,
+    PlaceWall,
+    EndWall,
+    PlaceGate,
+    EndGate,
+    Reselect,
+    Select,
+    UpdateSelection,
+    Refresh,
+    ShowCargo(bool),
+    MouseMove([f32; 2]),
+    ShowUnit(usize),
+    CancelGate(usize),
+    CancelWall(usize),
+}
+
+impl UnitEvent {
+    /// Convert replay and legacy shell slots once, before entering the tab.
+    pub(crate) fn decode(slot: u32, show: bool, [x, y]: [f32; 2], target: usize) -> Option<Self> {
+        Some(match slot {
+            EE_SCREENS_SEUN_UPDATE => UnitEvent::Update,
+            EE_SCREENS_SEUN_LEAVE => UnitEvent::Leave,
+            EE_SCREENS_SEUN_ENTER => UnitEvent::Enter,
+            EE_SCREENS_SEUN_UPDATE_KEYS => UnitEvent::UpdateKeys,
+            EE_SCREENS_SEUN_PLACE_WALL => UnitEvent::PlaceWall,
+            EE_SCREENS_SEUN_END_WALL => UnitEvent::EndWall,
+            EE_SCREENS_SEUN_PLACE_GATE => UnitEvent::PlaceGate,
+            EE_SCREENS_SEUN_END_GATE => UnitEvent::EndGate,
+            EE_SCREENS_SEUN_RESELECT => UnitEvent::Reselect,
+            EE_SCREENS_SEUN_SELECT => UnitEvent::Select,
+            EE_SCREENS_SEUN_UPDATE_SELECTION => UnitEvent::UpdateSelection,
+            EE_SCREENS_SEUN_REFRESH => UnitEvent::Refresh,
+            EE_SCREENS_SEUN_SHOW_CARGO => UnitEvent::ShowCargo(show),
+            EE_SCREENS_SEUN_MOUSE_MOVE => UnitEvent::MouseMove([x, y]),
+            EE_SCREENS_SEUN_SHOW_UNIT => UnitEvent::ShowUnit(target),
+            EE_SCREENS_SEUN_CANCEL_GATE => UnitEvent::CancelGate(target),
+            EE_SCREENS_SEUN_CANCEL_WALL => UnitEvent::CancelWall(target),
+            _ => return None,
+        })
     }
-    // shared: a host call can come back into the tab (a build tool's Build or Cancel, a sort radio's event)
-    let u = unsafe { &(*tab).0 };
+}
+
+pub(crate) fn send_unit_event(group: usize, event: UnitEvent) {
+    if let Some(tab) = unit_tab(group) {
+        dispatch_unit(&tab, event);
+    }
+}
+
+pub(crate) fn dispatch_unit(u: &UnitTab, event: UnitEvent) {
     let h = &mut Host;
-    match what {
-        EE_SCREENS_SEUN_UPDATE => u.update(h),
-        EE_SCREENS_SEUN_LEAVE => {
+    match event {
+        UnitEvent::Update => u.update(h),
+        UnitEvent::Leave => {
             rotate(u.form, RotationInput::Cancel);
             u.leave(h);
         }
-        EE_SCREENS_SEUN_ENTER => u.enter(h),
-        EE_SCREENS_SEUN_UPDATE_KEYS => {
+        UnitEvent::Enter => u.enter(h),
+        UnitEvent::UpdateKeys => {
             u.update_keys(h);
             rotation_keys(u.form);
         }
-        EE_SCREENS_SEUN_PLACE_WALL => u.place_wall(h),
-        EE_SCREENS_SEUN_END_WALL => u.end_wall(h),
-        EE_SCREENS_SEUN_PLACE_GATE => u.place_gate(h),
-        EE_SCREENS_SEUN_END_GATE => u.end_gate(h),
-        EE_SCREENS_SEUN_RESELECT => u.reselect_unit_type(h),
-        EE_SCREENS_SEUN_SELECT => u.select_unit_type(h),
-        EE_SCREENS_SEUN_UPDATE_SELECTION => u.update_selection(h),
-        EE_SCREENS_SEUN_REFRESH => u.refresh_unit_list(h),
-        EE_SCREENS_SEUN_SHOW_CARGO => u.show_cargo(a != 0),
-        EE_SCREENS_SEUN_MOUSE_MOVE => u.mouse_move(h, x, y),
-        EE_SCREENS_SEUN_SHOW_UNIT => u.show_unit_status(h, p as usize),
-        EE_SCREENS_SEUN_CANCEL_GATE => u.cancel_gate(h, p as usize),
-        EE_SCREENS_SEUN_CANCEL_WALL => u.cancel_wall(h, p as usize),
-        _ => {}
+        UnitEvent::PlaceWall => u.place_wall(h),
+        UnitEvent::EndWall => u.end_wall(h),
+        UnitEvent::PlaceGate => u.place_gate(h),
+        UnitEvent::EndGate => u.end_gate(h),
+        UnitEvent::Reselect => u.reselect_unit_type(h),
+        UnitEvent::Select => u.select_unit_type(h),
+        UnitEvent::UpdateSelection => u.update_selection(h),
+        UnitEvent::Refresh => u.refresh_unit_list(h),
+        UnitEvent::ShowCargo(show) => u.show_cargo(show),
+        UnitEvent::MouseMove([x, y]) => u.mouse_move(h, x, y),
+        UnitEvent::ShowUnit(target) => u.show_unit_status(h, target),
+        UnitEvent::CancelGate(target) => u.cancel_gate(h, target),
+        UnitEvent::CancelWall(target) => u.cancel_wall(h, target),
     }
 }
 
-/// One of the tab's values (`EE_SCREENS_SEUN_GET_LAYER` ...); `SetUnitUnderMouse` with `EE_SCREENS_SEUN_GET_UNDER_MOUSE`
-/// through `ee_screens_seun_set_under_mouse`.
-///
-/// # Safety
-/// `tab` comes from `ee_screens_seun_new` (or is NULL).
-pub unsafe fn ee_screens_seun_get(tab: *const EeScreensSeUnit, what: u32) -> i32 {
-    if tab.is_null() {
-        return 0;
-    }
-    let u = unsafe { &(*tab).0 };
+/// Read a consistent set of placement flags, including during a build callback.
+pub(crate) fn ee_screens_seun_get(tab: usize, what: u32) -> i32 {
+    let Some(u) = unit_tab(tab) else { return 0 };
+    let state = u.state();
     match what {
         EE_SCREENS_SEUN_GET_LAYER => u.get_layer(),
         EE_SCREENS_SEUN_GET_SORT => u.get_sort_mode(),
-        EE_SCREENS_SEUN_GET_UNDER_MOUSE => u.under_mouse.get(),
+        EE_SCREENS_SEUN_GET_UNDER_MOUSE => state.under_mouse,
         EE_SCREENS_SEUN_GET_FLAGS => {
-            u.placing.get() as i32
-                | (u.placing_wall.get() as i32) << 1
-                | (u.placing_gate.get() as i32) << 2
-                | (u.gate_held.get() as i32) << 3
+            state.placing as i32
+                | (state.placing_wall as i32) << 1
+                | (state.placing_gate as i32) << 2
+                | (state.gate_held as i32) << 3
         }
-        EE_SCREENS_SEUN_GET_LISTED_MODE => u.type_mode.get(),
-        EE_SCREENS_SEUN_GET_LISTED_SORT => u.sort_mode.get(),
-        EE_SCREENS_SEUN_GET_LISTED_LAYER => u.layer.get(),
+        EE_SCREENS_SEUN_GET_LISTED_MODE => state.type_mode,
+        EE_SCREENS_SEUN_GET_LISTED_SORT => state.sort_mode,
+        EE_SCREENS_SEUN_GET_LISTED_LAYER => state.layer,
         _ => 0,
     }
 }
 
-/// `SetUnitUnderMouse`.
-///
-/// # Safety
-/// `tab` comes from `ee_screens_seun_new` (or is NULL).
-pub unsafe fn ee_screens_seun_set_under_mouse(tab: *const EeScreensSeUnit, unit: i32) {
-    if !tab.is_null() {
-        unsafe { &(*tab).0 }.under_mouse.set(unit);
+pub(crate) fn ee_screens_seun_set_under_mouse(tab: usize, unit: i32) {
+    if let Some(u) = unit_tab(tab) {
+        u.set_under_mouse(unit);
     }
 }
 
-/// The placement yaw of this tab's editor.
-///
-/// # Safety
-/// `tab` comes from `ee_screens_seun_new` (or is NULL).
-pub unsafe fn ee_screens_seun_angle(tab: *const EeScreensSeUnit) -> f32 {
-    if tab.is_null() {
-        return 0.0;
-    }
-    // SAFETY: the caller supplies a live tab.
-    let form = unsafe { (*tab).0.form };
+pub(crate) fn ee_screens_seun_angle(tab: usize) -> f32 {
+    let Some(u) = unit_tab(tab) else { return 0. };
+    let form = u.form;
     crate::screens::editor_form_ffi::unit_rotation(form).yaw()
 }

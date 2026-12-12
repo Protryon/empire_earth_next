@@ -10,7 +10,6 @@ pub mod classes;
 pub mod status;
 
 use crate::screens::editor_object::selection::{Button, Gesture, Pointer, Selection};
-use core::cell::Cell;
 
 use crate::screens::editor_players::*;
 
@@ -309,16 +308,22 @@ pub struct UnitTab {
     pub place_wall: usize,
     pub move_unit: usize,
     pub rotate_units: usize,
+}
+
+/// A single snapshot for the placement tools and the list they were built from.
+/// Host callbacks can reenter this tab, so no guard survives a call into the world.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(crate) struct UnitState {
     /// the palette, sort and owner the list was last filled for
-    pub type_mode: Cell<i32>,
-    pub sort_mode: Cell<i32>,
-    pub layer: Cell<i32>,
+    pub type_mode: i32,
+    pub sort_mode: i32,
+    pub layer: i32,
     /// the unit under the mouse while placing (-1: none)
-    pub under_mouse: Cell<i32>,
-    pub placing: Cell<bool>,
-    pub placing_wall: Cell<bool>,
-    pub placing_gate: Cell<bool>,
-    pub gate_held: Cell<bool>,
+    pub under_mouse: i32,
+    pub placing: bool,
+    pub placing_wall: bool,
+    pub placing_gate: bool,
+    pub gate_held: bool,
 }
 
 fn op<H: SeplHost + ?Sized>(h: &mut H, op: u32, p: [usize; 3], ints: [i32; 4], floats: [f32; 4]) -> i32 {
@@ -370,6 +375,14 @@ pub fn placeable(c: i32, layer: i32) -> bool {
 }
 
 impl UnitTab {
+    pub(crate) fn state(&self) -> UnitState {
+        self.model.lock().unit_state
+    }
+
+    pub(crate) fn set_under_mouse(&self, id: i32) {
+        self.model.lock().unit_state.under_mouse = id;
+    }
+
     /// Create the placement tools while preserving the form's logical control slots.
     pub(crate) fn new<H: SeplHost + ?Sized>(
         h: &mut H,
@@ -378,7 +391,6 @@ impl UnitTab {
         index: &mut u32,
         model: crate::screens::editor_form::SharedEditorModel,
     ) -> UnitTab {
-        model.lock().unit_start = Some(*index);
         let mut u = UnitTab { form, model, shell, ..UnitTab::default() };
         // The model owns the first seventeen logical slots, through the rotation arrow.
         // The two gestures retain their logical slots for the replay adapter.
@@ -386,6 +398,9 @@ impl UnitTab {
         let command = crate::screens::command_units::gesture::Gesture::new(*index + 18, view);
         {
             let mut model = u.model.lock();
+            model.unit_start = Some(*index);
+            model.unit_state =
+                UnitState { under_mouse: -1, layer: 2, sort_mode: 3, type_mode: 6, ..Default::default() };
             model.unit_selection = Selection::new(*index + 17, view);
             model.unit_command = command;
         }
@@ -398,10 +413,6 @@ impl UnitTab {
         u.place_wall = action(h, EE_SCREENS_SEUN_ACTION_PLACE_WALL);
         u.move_unit = action(h, EE_SCREENS_SEUN_ACTION_MOVE);
         u.rotate_units = action(h, EE_SCREENS_SEUN_ACTION_ROTATE);
-        u.under_mouse.set(-1);
-        u.layer.set(2);
-        u.sort_mode.set(3);
-        u.type_mode.set(6);
         u.show_cargo(false);
         *index = next + status::SLOTS;
         u
@@ -442,19 +453,23 @@ impl UnitTab {
     /// `EndWall`: the ghosts cleared, the placement ended.
     pub fn end_wall<H: SeplHost + ?Sized>(&self, h: &mut H) {
         clear_ghosts(h, false);
-        self.placing_wall.set(false);
-        self.placing.set(false);
+        {
+            let mut model = self.model.lock();
+            model.unit_state.placing_wall = false;
+            model.unit_state.placing = false;
+        }
     }
 
     /// `Update` (each frame): the unit ghost at the mouse, the wall ghosts, or a gate on the wall under the mouse.
     /// The original's early-out tested the move action, never NULL: it always runs.
     pub fn update<H: SeplHost + ?Sized>(&self, h: &mut H) {
-        if !self.placing.get() && self.move_unit == 0 {
+        let state = self.state();
+        if !state.placing && self.move_unit == 0 {
             return;
         }
-        let what = if !self.placing_wall.get() && !self.placing_gate.get() {
+        let what = if !state.placing_wall && !state.placing_gate {
             0
-        } else if self.placing_wall.get() {
+        } else if state.placing_wall {
             1
         } else {
             2
@@ -471,9 +486,12 @@ impl UnitTab {
     /// `EndGate`: the ghosts cleared, the placement ended, the player's walls' colour restored.
     pub fn end_gate<H: SeplHost + ?Sized>(&self, h: &mut H) {
         clear_ghosts(h, false);
-        self.placing_gate.set(false);
-        self.placing.set(false);
-        self.gate_held.set(false);
+        {
+            let mut model = self.model.lock();
+            model.unit_state.placing_gate = false;
+            model.unit_state.placing = false;
+            model.unit_state.gate_held = false;
+        }
         op(h, EE_SCREENS_SEUN_OP_GATE_HIGHLIGHTS, [self.shell, 0, 0], [0; 4], [0.0; 4]);
     }
 
@@ -495,7 +513,7 @@ impl UnitTab {
 
     /// `ReselectUnitType`: the list's class picked again while placing.
     pub fn reselect_unit_type<H: SeplHost + ?Sized>(&self, h: &mut H) {
-        if self.placing.get() {
+        if self.state().placing {
             self.select_unit_type(h);
         }
     }
@@ -508,11 +526,14 @@ impl UnitTab {
         self.model.lock().player_selector.visible = false;
         op(h, EE_SCREENS_SEUN_OP_REDRAW, [0; 3], [0; 4], [0.0; 4]);
         op(h, EE_SCREENS_SEUN_OP_CLEAR_SELECTION, [0; 3], [0; 4], [0.0; 4]);
-        self.under_mouse.set(-1);
+        self.set_under_mouse(-1);
         if op(h, EE_SCREENS_SEUN_OP_MOVING, [self.move_unit, 0, 0], [0; 4], [0.0; 4]) != 0 {
             op(h, EE_SCREENS_SEUN_OP_CANCEL_MOVE, [self.move_unit, 0, 0], [0; 4], [0.0; 4]);
         }
-        self.placing.set(false);
+        {
+            let mut model = self.model.lock();
+            model.unit_state.placing = false;
+        }
         clear_ghosts(h, false);
     }
 
@@ -564,27 +585,35 @@ impl UnitTab {
         if i[1] == 0 {
             return;
         }
-        self.placing_wall.set(false);
-        self.placing_gate.set(false);
-        self.placing.set(true);
-        if i[2] == EE_SCREENS_SEUN_KIND_WALL {
-            self.placing_wall.set(true);
-            self.placing.set(true);
-            op(h, EE_SCREENS_SEUN_OP_START_BUILD, [self.shell, self.form, 0], [player, line, 0, 0], [0.0; 4]);
-        } else if i[2] == EE_SCREENS_SEUN_KIND_GATE {
-            self.gate_held.set(false);
-            self.placing_gate.set(true);
-            self.placing.set(true);
-            op(h, EE_SCREENS_SEUN_OP_START_BUILD, [self.shell, self.form, 0], [player, line, 1, 0], [0.0; 4]);
+        let wall = i[2] == EE_SCREENS_SEUN_KIND_WALL;
+        let gate = i[2] == EE_SCREENS_SEUN_KIND_GATE;
+        {
+            let mut model = self.model.lock();
+            let state = &mut model.unit_state;
+            state.placing_wall = wall;
+            state.placing_gate = gate;
+            state.placing = true;
+            if gate {
+                state.gate_held = false;
+            }
+        }
+        if wall || gate {
+            op(
+                h,
+                EE_SCREENS_SEUN_OP_START_BUILD,
+                [self.shell, self.form, 0],
+                [player, line, i32::from(gate), 0],
+                [0.0; 4],
+            );
         }
         op(h, EE_SCREENS_SEUN_OP_POST_GHOST, [self.form, self.form, 0], [line, id, 0, 0], [0.0; 4]);
     }
 
     fn cancel_builds<H: SeplHost + ?Sized>(&self, h: &mut H) {
-        if self.placing_gate.get() {
+        if self.state().placing_gate {
             op(h, EE_SCREENS_SEUN_OP_CANCEL_BUILD, [self.shell, 0, 0], [1, 0, 0, 0], [0.0; 4]);
         }
-        if self.placing_wall.get() {
+        if self.state().placing_wall {
             op(h, EE_SCREENS_SEUN_OP_CANCEL_BUILD, [self.shell, 0, 0], [0, 0, 0, 0], [0.0; 4]);
         }
     }
@@ -608,13 +637,13 @@ impl UnitTab {
     /// `RefreshUnitList`: when the palette, owner or sort changed, any placement cancelled and the classes the
     /// editor lists, the owner may place and the palette holds listed (sorted by the list's comparator).
     pub fn refresh_unit_list<H: SeplHost + ?Sized>(&self, h: &mut H) {
-        let (mode, filters) = {
+        let (mode, filters, listed) = {
             let model = self.model.lock();
-            (model.unit_palette as i32, model.unit_filters)
+            (model.unit_palette as i32, model.unit_filters, model.unit_state)
         };
         let sort = filters.sort as i32;
         let layer = i32::from(!filters.world);
-        if mode == self.type_mode.get() && sort == self.sort_mode.get() && layer == self.layer.get() {
+        if (mode, sort, layer) == (listed.type_mode, listed.sort_mode, listed.layer) {
             return;
         }
         self.cancel_builds(h);
@@ -630,10 +659,11 @@ impl UnitTab {
             }
         }
         let list = classes::UnitClasses::new(rows, filters.sort);
-        self.model.lock().unit_classes = list;
-        self.layer.set(layer);
-        self.sort_mode.set(sort);
-        self.type_mode.set(mode);
+        let mut model = self.model.lock();
+        model.unit_classes = list;
+        model.unit_state.layer = layer;
+        model.unit_state.sort_mode = sort;
+        model.unit_state.type_mode = mode;
     }
 
     fn release_gestures<H: SeplHost + ?Sized>(&self, h: &mut H) {
@@ -700,7 +730,7 @@ impl UnitTab {
             return;
         }
         let moving = op(h, EE_SCREENS_SEUN_OP_MOVING, [self.move_unit, 0, 0], [0; 4], [0.0; 4]) != 0;
-        if !self.placing.get() && !moving {
+        if !self.state().placing && !moving {
             if !in_view(h) {
                 return;
             }
@@ -714,9 +744,12 @@ impl UnitTab {
                 if i[1] == 0 {
                     op(h, EE_SCREENS_SEUN_OP_PICK_UP, [self.move_unit, 0, 0], [unit, 0, 0, 0], [0.0; 4]);
                 } else {
-                    self.placing_gate.set(true);
-                    self.placing.set(true);
-                    self.gate_held.set(true);
+                    {
+                        let mut model = self.model.lock();
+                        model.unit_state.placing_gate = true;
+                        model.unit_state.placing = true;
+                        model.unit_state.gate_held = true;
+                    }
                     op(h, EE_SCREENS_SEUN_OP_HOLD_GATE, [self.shell, 0, 0], [unit, 0, 0, 0], [0.0; 4]);
                 }
                 return;
@@ -737,40 +770,47 @@ impl UnitTab {
             }
             return;
         }
-        if !self.placing_wall.get() && !self.placing_gate.get() {
+        let state = self.state();
+        if !state.placing_wall && !state.placing_gate {
             lock(h, true);
             let (mut i, mut f) = ([0i32; 4], xy);
             let unit = h.op(EE_SCREENS_SEUN_OP_PICK, [0; 3], &mut i, &mut f);
-            self.under_mouse.set(unit);
+            self.set_under_mouse(unit);
             if in_view(h) {
                 let buttons = mouse(h);
                 if buttons & EE_SCREENS_SEUN_MOUSE_L_PRESSED != 0 {
                     let player = self.current_player();
-                    if self.placing.get() {
+                    if self.state().placing {
                         op(h, EE_SCREENS_SEUN_OP_PLACE_UNIT, [self.place_unit, 0, 0], [player, 0, 0, 0], [0.0; 4]);
                     } else {
                         op(h, EE_SCREENS_SEUN_OP_PUT_DOWN, [self.move_unit, 0, 0], [0; 4], [0.0; 4]);
-                        self.under_mouse.set(-1);
+                        self.set_under_mouse(-1);
                     }
                 } else if buttons & EE_SCREENS_SEUN_MOUSE_R_RELEASED != 0 {
                     clear_ghosts(h, false);
-                    self.under_mouse.set(-1);
-                    self.placing.set(false);
+                    self.set_under_mouse(-1);
+                    {
+                        let mut model = self.model.lock();
+                        model.unit_state.placing = false;
+                    }
                     op(h, EE_SCREENS_SEUN_OP_CANCEL_MOVE, [self.move_unit, 0, 0], [0; 4], [0.0; 4]);
                 }
             }
             lock(h, false);
-        } else if self.placing_wall.get() {
+        } else if state.placing_wall {
             op(h, EE_SCREENS_SEUN_OP_BUILD_UPDATE, [self.shell, 0, 0], [0; 4], xy);
-        } else if self.placing_gate.get() {
-            if !self.gate_held.get() {
+        } else if state.placing_gate {
+            if !state.gate_held {
                 op(h, EE_SCREENS_SEUN_OP_BUILD_UPDATE, [self.shell, 0, 0], [1, 0, 0, 0], xy);
             } else {
                 let buttons = mouse(h);
                 let held =
                     EE_SCREENS_SEUN_MOUSE_L_RELEASED | EE_SCREENS_SEUN_MOUSE_L_DOWN | EE_SCREENS_SEUN_MOUSE_L_PRESSED;
                 if buttons & held == 0 {
-                    self.gate_held.set(false);
+                    {
+                        let mut model = self.model.lock();
+                        model.unit_state.gate_held = false;
+                    }
                 }
             }
         }
@@ -893,7 +933,7 @@ mod tests {
         assert_eq!(u.model.lock().unit_command.slot, Some(73));
         assert_eq!((u.get_layer(), u.get_sort_mode()), (1, 0));
         assert!(!u.model.lock().cargo.shown);
-        assert_eq!((u.layer.get(), u.sort_mode.get(), u.type_mode.get(), u.under_mouse.get()), (2, 3, 6, -1));
+        assert_eq!((u.state().layer, u.state().sort_mode, u.state().type_mode, u.state().under_mouse), (2, 3, 6, -1));
     }
 
     #[test]
@@ -983,7 +1023,7 @@ mod tests {
         assert_eq!(u.model.lock().unit_classes.ids.as_ref(), [100, 103]);
         assert_eq!(u.model.lock().unit_classes.selected, Some(0));
         assert_eq!(logged(&r, EE_SCREENS_SEUN_OP_CLEAR_GHOSTS), [[1, 0, 0, 0]]);
-        assert_eq!((u.layer.get(), u.sort_mode.get(), u.type_mode.get()), (1, 0, 0));
+        assert_eq!((u.state().layer, u.state().sort_mode, u.state().type_mode), (1, 0, 0));
         r.log.clear();
         u.refresh_unit_list(&mut r);
         assert!(r.log.is_empty());
@@ -1008,7 +1048,7 @@ mod tests {
         let mut r = Rec::default();
         let u = tab(&mut r);
         u.select_unit_type(&mut r);
-        assert!(!u.placing.get());
+        assert!(!u.state().placing);
         {
             let classes = &mut u.model.lock().unit_classes;
             classes.ids = (0..5).collect();
@@ -1016,11 +1056,11 @@ mod tests {
         }
         r.place = (3, 0, 0);
         u.select_unit_type(&mut r);
-        assert!(!u.placing.get());
+        assert!(!u.state().placing);
         r.place = (3, 1, EE_SCREENS_SEUN_KIND_WALL);
         r.log.clear();
         u.select_unit_type(&mut r);
-        assert!(u.placing.get() && u.placing_wall.get() && !u.placing_gate.get());
+        assert!(u.state().placing && u.state().placing_wall && !u.state().placing_gate);
         assert_eq!(logged(&r, EE_SCREENS_SEUN_OP_START_BUILD), [[3, 4, 0, 0]]);
         assert_eq!(logged(&r, EE_SCREENS_SEUN_OP_POST_GHOST), [[4, 3, 0, 0]]);
         // a gate next: the wall tool cancelled first
@@ -1028,9 +1068,9 @@ mod tests {
         r.log.clear();
         u.select_unit_type(&mut r);
         assert_eq!(logged(&r, EE_SCREENS_SEUN_OP_CANCEL_BUILD), [[0, 0, 0, 0]]);
-        assert!(u.placing_gate.get() && !u.placing_wall.get() && !u.gate_held.get());
+        assert!(u.state().placing_gate && !u.state().placing_wall && !u.state().gate_held);
         u.end_gate(&mut r);
-        assert!(!u.placing.get() && !u.placing_gate.get());
+        assert!(!u.state().placing && !u.state().placing_gate);
     }
 
     #[test]
@@ -1135,27 +1175,39 @@ mod tests {
         r.pick = (77, 1);
         r.buttons = EE_SCREENS_SEUN_MOUSE_L_DOUBLE;
         u.mouse_move(&mut r, 300.0, 200.0);
-        assert!(u.placing.get() && u.placing_gate.get() && u.gate_held.get());
+        assert!(u.state().placing && u.state().placing_gate && u.state().gate_held);
         assert_eq!(logged(&r, EE_SCREENS_SEUN_OP_HOLD_GATE), [[77, 0, 0, 0]]);
         r.buttons = EE_SCREENS_SEUN_MOUSE_L_DOWN;
         u.mouse_move(&mut r, 300.0, 200.0);
-        assert!(u.gate_held.get());
+        assert!(u.state().gate_held);
         r.buttons = 0;
         u.mouse_move(&mut r, 300.0, 200.0);
-        assert!(!u.gate_held.get());
+        assert!(!u.state().gate_held);
         u.end_gate(&mut r);
         // placing a unit: the unit under the mouse tracked, a right release cancels
-        u.placing.set(true);
+        u.model.lock().unit_state.placing = true;
         r.buttons = EE_SCREENS_SEUN_MOUSE_L_PRESSED;
         r.log.clear();
         u.mouse_move(&mut r, 300.0, 200.0);
-        assert_eq!(u.under_mouse.get(), 77);
+        assert_eq!(u.state().under_mouse, 77);
         assert_eq!(logged(&r, EE_SCREENS_SEUN_OP_PLACE_UNIT), [[3, 0, 0, 0]]);
         assert_eq!(logged(&r, EE_SCREENS_SEUN_OP_LOCK), [[1, 0, 0, 0], [0, 0, 0, 0]]);
         r.buttons = EE_SCREENS_SEUN_MOUSE_R_RELEASED;
         u.mouse_move(&mut r, 300.0, 200.0);
-        assert!(!u.placing.get());
-        assert_eq!(u.under_mouse.get(), -1);
+        assert!(!u.state().placing);
+        assert_eq!(u.state().under_mouse, -1);
+    }
+
+    #[test]
+    fn placement_snapshot_retains_transport_id_and_clears_on_leave() {
+        fn shared<T: Send + Sync>() {}
+        shared::<UnitTab>();
+        let mut r = Rec::default();
+        let u = tab(&mut r);
+        u.set_under_mouse(73);
+        assert_eq!(u.state().under_mouse, 73);
+        u.leave(&mut r);
+        assert_eq!(u.state().under_mouse, -1);
     }
 
     #[test]

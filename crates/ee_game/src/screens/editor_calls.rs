@@ -36,7 +36,9 @@ mod real {
         editor_groups_ffi::ee_screens_segr_call(g as *const _, slot, x, y, p as *mut c_void)
     }
     pub fn seun_call(tab: usize, what: u32, a: i32, p: usize) {
-        unsafe { editor_unit_ffi::ee_screens_seun_call(tab as *const _, what, a, 0.0, 0.0, p as *mut c_void) }
+        if let Some(event) = editor_unit_ffi::UnitEvent::decode(what, a != 0, [0.; 2], p) {
+            editor_unit_ffi::send_unit_event(tab, event);
+        }
     }
     pub fn sepl_call(tab: usize, what: u32) -> u32 {
         unsafe { editor_players_ffi::ee_screens_sepl_call(tab as *const _, what, 0, 0) }
