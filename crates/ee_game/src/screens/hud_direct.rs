@@ -272,7 +272,7 @@ pub(crate) unsafe fn main_form(
         }
         #[cfg(not(test))]
         EE_SCREENS_MF_OP_BASE if a == EE_SCREENS_MF_BASE_UPDATE_MOUSE => {
-            crate::screens::camera_ffi::hud_pointer();
+            crate::screens::camera_ffi::pointer(super::camera::View::Game);
             0
         }
         EE_SCREENS_MF_OP_BASE if a == EE_SCREENS_MF_BASE_UPDATE_KEYBOARD => {

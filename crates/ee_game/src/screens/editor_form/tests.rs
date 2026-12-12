@@ -131,7 +131,6 @@ fn trigger_report_object_conditions_and_empty() {
 struct Rec {
     log: Vec<String>,
     next: usize,
-    captured: [bool; 2],
     keys: Vec<(i32, i32)>,
     shortcuts: Vec<(u32, i32, [i32; 2], [usize; 3])>,
 }
@@ -177,7 +176,6 @@ impl SeplHost for Rec {
             EE_SCREENS_SEFM_OP_QUICK_ACTION
             | EE_SCREENS_SEFM_OP_SCREEN_EVENT
             | EE_SCREENS_SEFM_OP_SEE_EVENT
-            | EE_SCREENS_SEFM_OP_GRAB_SCROLL
             | EE_SCREENS_SEFM_OP_LOAD_THREAD
                 if p[0] != 0 =>
             {
@@ -190,13 +188,16 @@ impl SeplHost for Rec {
                 out(if i[0] as u32 == u32::MAX { 0 } else { 0x1000 + i[0] as usize });
                 return 0;
             }
+            EE_SCREENS_SEFM_OP_MOUSE => {
+                *f = [71.0, 93.0, 0.0, 0.0];
+                return 0;
+            }
             EE_SCREENS_SEFM_OP_OPEN_WORLD => {
                 *f = [0.0, 25.0, 1382.0, 783.0];
                 return 0;
             }
             EE_SCREENS_SEFM_OP_UNIT_ID => return (p[0] - 0x1000) as i32,
             EE_SCREENS_SEFM_OP_UNIT_CARGO => return i32::from(p[0] >= 0x1000 + 100),
-            EE_SCREENS_SEFM_OP_CAPTURED => return i32::from(self.captured[i[0] as usize]),
             EE_SCREENS_SEFM_OP_KEY => return self.keys.iter().find(|k| k.0 == i[0]).map_or(0, |k| k.1),
             _ => {}
         }
@@ -334,6 +335,19 @@ fn selection_counts_cargo() {
     assert_eq!(form.selected_count(), 1);
     form.clear_selection(&mut h);
     assert_eq!((form.selected_count(), form.get(EE_SCREENS_SEFM_NUM_CARGO_UNITS)), (0, 0));
+}
+
+#[test]
+fn editor_pointers_reach_the_active_tab_and_stop_when_suspended() {
+    let form = EditorForm::new(0x50);
+    form.set(EE_SCREENS_SEFM_GROUP, 0x300);
+    let mut h = Rec::default();
+    assert!(form.update_mouse(&mut h));
+    assert_eq!(h.log, ["821 0x300,0x0,0x0 [8, 0, 0, 0] [71.0, 93.0, 0.0, 0.0]"]);
+    h.log.clear();
+    form.set(EE_SCREENS_SEFM_SUSPENDED, 1);
+    assert!(!form.update_mouse(&mut h));
+    assert!(h.log.is_empty());
 }
 
 /// The keys: `;` quick saves (control 13), Alt+3 picks player 11 when there are as many, the group's keys only

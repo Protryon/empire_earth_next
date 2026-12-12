@@ -4,9 +4,8 @@
 //! each one camera, mouse or settings call (`UI Events/EEScreens.cpp`). The main game form and the scenario editor's
 //! form hang them on their keys, wheel and middle button.
 //!
-//! The grab scroll is the one event with state: per form (the main game form's, the scenario editor's) whether the
-//! middle button is held, a [`CameraGrab`] record here; the mouse move event it saved while held (a C++ event
-//! object) stays with the host, which hands the form's mouse move events to the grab and back.
+//! The game and editor track independent middle-button grabs. The owning view
+//! receives pointer motion until release, including motion outside the viewport.
 
 use std::sync::Mutex;
 
@@ -57,7 +56,9 @@ pub const EE_SCREENS_GAME_CAM_CHANGED: u32 = 0x28c; // SetChanged
 pub const EE_SCREENS_GAME_CAM_SET_ZOOM: u32 = 0x28d; // (zoom) SetZoom
 pub const EE_SCREENS_GAME_CAM_MAX_ZOOM: u32 = 0x28e; // -> gCameraMaxZoom (the port's farther zoom-out)
 pub const EE_SCREENS_GAME_CAM_COS: u32 = 0x28f; // (angle) -> UMCos
+#[cfg(test)]
 pub const EE_SCREENS_OP_CAM_GRAB_BEGIN: u32 = 0x290; // (form) the form's mouse move event saved, the grab's set
+#[cfg(test)]
 pub const EE_SCREENS_OP_CAM_GRAB_END: u32 = 0x291; // (form) the saved one set back and released
 
 /// The mouse's entities (`EE_SCREENS_GAME_CAM_MOUSE_*`).
@@ -82,23 +83,38 @@ pub struct CameraGrab {
     pub grabbing: bool,
 }
 
-/// The game view has no toolkit controls. Deliver motion during a grab, then wheel
+#[derive(Clone, Copy)]
+pub(crate) enum View {
+    Game,
+    Editor,
+}
+
+impl View {
+    fn grab(self) -> u32 {
+        match self {
+            Self::Game => EE_SCREENS_CAM_GRAB_MAIN,
+            Self::Editor => EE_SCREENS_CAM_GRAB_EDITOR,
+        }
+    }
+}
+
+/// Deliver motion during a grab, then wheel
 /// movement, then middle-button transitions in the same order as the form did.
 #[derive(Default)]
-pub(crate) struct HudPointer {
+pub(crate) struct CameraPointer {
     pub moved: bool,
     pub wheel: bool,
     pub pressed: bool,
     pub released: bool,
 }
 
-impl HudPointer {
-    pub(crate) fn events(self, grabbing: bool) -> impl Iterator<Item = u32> {
+impl CameraPointer {
+    pub(crate) fn events(self, view: View, grabbing: bool) -> impl Iterator<Item = u32> {
         [
-            (grabbing && self.moved).then_some(EE_SCREENS_CAM_GRAB_MAIN),
+            (grabbing && self.moved).then_some(view.grab()),
             self.wheel.then_some(EE_SCREENS_CAM_WHEEL_ZOOM),
-            self.pressed.then_some(EE_SCREENS_CAM_GRAB_MAIN),
-            self.released.then_some(EE_SCREENS_CAM_GRAB_MAIN),
+            self.pressed.then_some(view.grab()),
+            self.released.then_some(view.grab()),
         ]
         .into_iter()
         .flatten()
@@ -241,11 +257,13 @@ fn grab_scroll<H: CameraHost + ?Sized>(h: &mut H, grabs: &Mutex<CameraGrabs>, fo
         }
         if value(h, MIDDLE_BUTTON, false) == 0 {
             grabs.lock().unwrap()[form].grabbing = false;
+            #[cfg(test)]
             h.call(EE_SCREENS_OP_CAM_GRAB_END, form as u32, 0);
             h.call(EE_SCREENS_GAME_CAM_FREEZE, 0, 0);
         }
     } else if value(h, MIDDLE_BUTTON, false) == 1 {
         grabs.lock().unwrap()[form].grabbing = true;
+        #[cfg(test)]
         h.call(EE_SCREENS_OP_CAM_GRAB_BEGIN, form as u32, 0);
         h.call(EE_SCREENS_GAME_CAM_FREEZE, 1, 0);
     }
@@ -301,13 +319,19 @@ mod tests {
 
     #[test]
     fn hud_motion_respects_capture_and_preserves_wheel_and_release_order() {
-        let moving = || HudPointer { moved: true, ..Default::default() };
-        assert_eq!(moving().events(false).next(), None);
-        let down = HudPointer { pressed: true, ..moving() };
-        assert_eq!(down.events(false).collect::<Vec<_>>(), [EE_SCREENS_CAM_GRAB_MAIN]);
-        let release = HudPointer { wheel: true, released: true, ..moving() };
+        let moving = || CameraPointer { moved: true, ..Default::default() };
+        assert_eq!(moving().events(View::Game, false).next(), None);
+        let down = CameraPointer { pressed: true, ..moving() };
+        assert_eq!(down.events(View::Game, false).collect::<Vec<_>>(), [EE_SCREENS_CAM_GRAB_MAIN]);
+        assert_eq!(down.events(View::Editor, false).collect::<Vec<_>>(), [EE_SCREENS_CAM_GRAB_EDITOR]);
+        assert_eq!(moving().events(View::Editor, true).collect::<Vec<_>>(), [EE_SCREENS_CAM_GRAB_EDITOR]);
         assert_eq!(
-            release.events(true).collect::<Vec<_>>(),
+            CameraPointer { released: true, ..Default::default() }.events(View::Editor, true).collect::<Vec<_>>(),
+            [EE_SCREENS_CAM_GRAB_EDITOR]
+        );
+        let release = CameraPointer { wheel: true, released: true, ..moving() };
+        assert_eq!(
+            release.events(View::Game, true).collect::<Vec<_>>(),
             [EE_SCREENS_CAM_GRAB_MAIN, EE_SCREENS_CAM_WHEEL_ZOOM, EE_SCREENS_CAM_GRAB_MAIN]
         );
     }

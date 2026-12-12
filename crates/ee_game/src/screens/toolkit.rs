@@ -14,6 +14,7 @@
 #![allow(clippy::unnecessary_cast)]
 
 use core::ffi::c_void;
+#[cfg(test)]
 use std::sync::Mutex;
 
 use ee_ui::controlobj::EeUiControlCall;
@@ -23,6 +24,7 @@ use ee_ui::groupobj::EeUiEntityGroupCall;
 use ee_ui::managerobj::EeUiManagerCall;
 use ee_ui::obj::EeUiOp;
 
+#[cfg(test)]
 use crate::screens::camera::{
     EE_SCREENS_CAM_GRAB_EDITOR, EE_SCREENS_CAM_GRAB_MAIN, EE_SCREENS_OP_CAM_GRAB_BEGIN, EE_SCREENS_OP_CAM_GRAB_END,
 };
@@ -41,6 +43,7 @@ const KEY_NONE: u64 = 0x7fff;
 /// indices.
 const FORM_EVENT_OPEN: isize = 0;
 const FORM_EVENT_CLOSE: isize = 1;
+#[cfg(test)]
 const FORM_EVENT_MOUSE_MOVE: isize = 11;
 const FORM_EVENT_KEYBOARD: isize = 16;
 
@@ -52,7 +55,6 @@ fn event_op(op: u32, event: Cpp, code: u32) -> Cpp {
         0 => {
             return crate::screens::cpp_events::screen_event(code, 0, 0);
         }
-        1 => crate::screens::obj_direct::ref_reference(event as usize),
         _ => crate::screens::obj_direct::ref_release(event as usize),
     }
     core::ptr::null_mut()
@@ -66,6 +68,7 @@ fn event_op(op: u32, event: Cpp, code: u32) -> Cpp {
 fn new_event(code: u32) -> Cpp {
     event_op(0, core::ptr::null_mut(), code)
 }
+#[cfg(test)]
 fn reference(event: Cpp) {
     event_op(1, event, 0);
 }
@@ -93,11 +96,12 @@ fn set_form_event(form: Cpp, index: isize, code: u32) {
 }
 
 /// The camera grabs' saved mouse move events (`sGrabSaved`: the main game form's, the editor's).
+#[cfg(test)]
 static GRAB_SAVED: Mutex<[usize; 2]> = Mutex::new([0; 2]);
 
 /// `EEReleaseGrabScroll`'s first step: the mouse move event the form's grab saved, released.
-#[cfg_attr(test, allow(dead_code))]
-pub(crate) fn release_grab(form: u32) {
+#[cfg(test)]
+fn release_grab(form: u32) {
     let saved = GRAB_SAVED.lock().unwrap_or_else(|e| e.into_inner()).get_mut(form as usize).map(core::mem::take);
     if let Some(saved) = saved.filter(|&s| s != 0) {
         dereference(saved as Cpp);
@@ -162,6 +166,7 @@ fn event_group(form: Cpp, op: u32, a: u32, b: u32, c: u32, d: u32) -> Option<u32
             add_hot_key(form, [a as u64, KEY_NONE, KEY_NONE, KEY_NONE], [event, none, none, none]);
         }
         EE_SCREENS_OP_CH_KEYBOARD_EVENT => set_form_event(form, FORM_EVENT_KEYBOARD, a),
+        #[cfg(test)]
         EE_SCREENS_OP_CAM_GRAB_BEGIN => {
             // the form's mouse move event saved; the grab its mouse move event while the button is down
             let saved = direct::form_call(form, EeUiFormCall::Event, FORM_EVENT_MOUSE_MOVE, 0) as Cpp;
@@ -177,6 +182,7 @@ fn event_group(form: Cpp, op: u32, a: u32, b: u32, c: u32, d: u32) -> Option<u32
                 if a != 0 { EE_SCREENS_CAM_GRAB_EDITOR } else { EE_SCREENS_CAM_GRAB_MAIN },
             );
         }
+        #[cfg(test)]
         EE_SCREENS_OP_CAM_GRAB_END => {
             let saved =
                 GRAB_SAVED.lock().unwrap_or_else(|e| e.into_inner()).get(a as usize).copied().unwrap_or(0) as Cpp;

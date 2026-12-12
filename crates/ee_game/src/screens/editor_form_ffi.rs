@@ -8,7 +8,7 @@ use core::ffi::c_void;
 
 use crate::screens::editor_form::*;
 use crate::screens::editor_players::SeplHost;
-use crate::screens::editor_sefmx::{cpp, EE_SCREENS_SEFMX_BASE_COPY_DATA, EE_SCREENS_SEFMX_BASE_UPDATE_MOUSE};
+use crate::screens::editor_sefmx::{cpp, EE_SCREENS_SEFMX_BASE_COPY_DATA};
 
 struct Host;
 
@@ -51,11 +51,6 @@ impl SeplHost for Host {
     }
 
     fn op(&mut self, op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [f32; 4]) -> i32 {
-        if op == EE_SCREENS_SEFM_OP_CAPTURED {
-            use ee_ui::formobj::EeUiFormCall;
-            let call = if i[0] != 0 { EeUiFormCall::KeyboardCaptured } else { EeUiFormCall::MouseCaptured };
-            return (ee_ui::direct::form_call(p[1] as *mut c_void, call, 0, 0) != 0) as i32;
-        }
         // SAFETY: the editor supplies the live objects and buffers for this operation.
         unsafe {
             if op >= 800 {
@@ -100,6 +95,7 @@ pub unsafe fn ee_screens_sefm_construct(shell: *mut c_void, out: *mut *mut EeScr
         unsafe { *out = form };
         EDITOR.store(form, core::sync::atomic::Ordering::Release);
         editors().insert(shell as usize, form as usize);
+        super::camera_ffi::ee_screens_camera_grab_reset(1);
         unsafe { (*form).0.build(&mut Host) };
     });
 }
@@ -482,6 +478,7 @@ pub unsafe fn ee_screens_sefm_free(form: *mut EeScreensSeForm) {
     }
     let form_state = unsafe { &(*form).0 };
     form_state.destroy(&mut Host);
+    super::camera_ffi::ee_screens_camera_grab_reset(1);
     let shortcuts = core::mem::take(&mut *form_state.shortcuts.lock().unwrap_or_else(|e| e.into_inner()));
     super::hud_shortcuts::live::destroy(shortcuts);
     let _ = EDITOR.compare_exchange(
@@ -582,8 +579,9 @@ pub unsafe fn ee_screens_sefm_call(
             }
         }
         EE_SCREENS_SEFM_UPDATE_MOUSE_WHOLE => {
-            let own = f.update_mouse(h);
-            return whole(&mut cpp, f.shell(), own, EE_SCREENS_SEFMX_BASE_UPDATE_MOUSE);
+            if f.update_mouse(h) {
+                super::camera_ffi::pointer(super::camera::View::Editor);
+            }
         }
         _ => {}
     }

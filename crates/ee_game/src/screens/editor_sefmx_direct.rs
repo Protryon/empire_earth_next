@@ -72,9 +72,6 @@ pub(crate) fn answer(op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [f32; 4])
                 }
                 return Some(form_base(form, ee_ui::formobj::EeUiFormSlot::CopyData));
             }
-            EE_SCREENS_SEFMX_BASE_UPDATE_MOUSE => {
-                return Some(form_base(form, ee_ui::formobj::EeUiFormSlot::UpdateMouse))
-            }
             EE_SCREENS_SEFMX_FORM_RUST => {
                 return Some(out(i, crate::screens::editor_form_ffi::editor_rust() as usize));
             }
@@ -85,21 +82,9 @@ pub(crate) fn answer(op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [f32; 4])
             EE_SCREENS_SEFMX_SCREEN_EVENT => return Some(out(i, Ffi.screen_event_new(i[0] as u32))),
             EE_SCREENS_SEFMX_EVENT_RELEASE => Ffi.event_dereference(p[0]),
             // ---- the form
-            // `SetMouseWheelMoveEvent`, `SetMouseMiddleButtonPressedEvent`, `...UnpressedEvent`: the form's events 12, 5, 6
-            EE_SCREENS_SEFMX_FORM_WHEEL_EVENT => {
-                direct::form_call(form, EeUiFormCall::SetEvent, 12, p[0] as isize);
-            }
-            EE_SCREENS_SEFMX_FORM_MIDDLE_PRESSED => {
-                direct::form_call(form, EeUiFormCall::SetEvent, 5, p[0] as isize);
-            }
-            EE_SCREENS_SEFMX_FORM_MIDDLE_UNPRESSED => {
-                direct::form_call(form, EeUiFormCall::SetEvent, 6, p[0] as isize);
-            }
             EE_SCREENS_SEFMX_MOUSE_X | EE_SCREENS_SEFMX_MOUSE_Y => {
-                // `GetMouseLocation()`: the form's point (x, y)
-                let at = direct::form_call(form, EeUiFormCall::MouseLocation, 0, 0) as *const f32;
-                // SAFETY: the live form's mouse location
-                f[0] = *at.add((op == EE_SCREENS_SEFMX_MOUSE_Y) as usize);
+                let at = crate::gamecpp::msg_direct::mouse_position();
+                f[0] = if op == EE_SCREENS_SEFMX_MOUSE_X { at.x } else { at.y };
             }
             EE_SCREENS_SEFMX_MANAGER_EDITOR => return Some(out(i, crate::screens::ui_objects::editor_form() as usize)),
             EE_SCREENS_SEFMX_REDRAW_ALL => {
@@ -122,7 +107,6 @@ pub(crate) fn answer(op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [f32; 4])
             EE_SCREENS_SEFMX_SIGHT_UPDATES_OFF => set!(gSightUpdatesEnabled, false),
             // ---- the world, the camera and the view
             EE_SCREENS_SEFMX_GAME_VIEW => crate::screens::cpp_direct::set_game_view(f[0], f[1], f[2], f[3]),
-            EE_SCREENS_SEFMX_RELEASE_GRAB_SCROLL => crate::screens::camera_ffi::ee_screens_camera_grab_reset(1),
             EE_SCREENS_SEFMX_REBUILD_ACTIVE_UNITS => {
                 crate::gamecpp::world::ee_gamecpp_world_rebuild_active(crate::gamecpp::records::g_world() as *mut c_void)
             }
@@ -268,10 +252,6 @@ fn objects(op: u32, p: [usize; 3], i: &mut [i32; 4], f: &[f32; 4]) -> Option<i32
             // ---- the actions and events
             EE_SCREENS_SEFMX_NEW_SCROLL => return Some(out(i, ga(EE_SCREENS_GA_SCROLL))),
             EE_SCREENS_SEFMX_DEREF_SCROLL => Ffi.action_dereference(p[0]),
-            EE_SCREENS_SEFMX_GRAB_SCROLL => {
-                crate::screens::camera_ffi::ee_screens_camera_grab_reset(1);
-                return Some(out(i, Ffi.screen_event_new(crate::screens::camera::EE_SCREENS_CAM_GRAB_EDITOR)));
-            }
             EE_SCREENS_SEFMX_NEW_EXIT_ACTION => return Some(out(i, sea_new(EE_SCREENS_SEW_EXIT, [0; 4]))),
             _ if op == sex(EE_SCREENS_SEX_NEW_SAVE_ACTION) => {
                 return Some(out(i, sea_new(EE_SCREENS_SEW_SAVE, [0; 4])))
