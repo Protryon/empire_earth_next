@@ -11,6 +11,7 @@
 //! controls' constructors.
 
 use crate::button::UiColor;
+#[cfg(test)]
 use crate::ids::UIDbControlType as T;
 use crate::layout::{Layout, PROPORTIONAL};
 use crate::rect::{um_floor, UiRect};
@@ -19,17 +20,7 @@ use crate::rect::{um_floor, UiRect};
 /// wingdi's BITMAP).
 #[cfg(test)]
 const BITMAP: u32 = T::kDbControlBitmap as u32;
-const EDITABLE_COMBO_BOX: u32 = T::kDbControlEditableComboBox as u32;
-const COMBO_BOX: u32 = T::kDbControlComboBox as u32;
-const NUMBER_MULTI_LINE_EDIT_BOX: u32 = T::kDbControlNumberMultiLineEditBox as u32;
-const MULTI_LINE_EDIT_BOX: u32 = T::kDbControlMultiLineEditBox as u32;
-const LIST_BOX: u32 = T::kDbControlListBox as u32;
-const AUTO_SELECT_LIST_BOX: u32 = T::kDbControlAutoSelectListBox as u32;
-const MULTI_LINE_TEXT_LABEL: u32 = T::kDbControlMultiLineTextLabel as u32;
-const NUMBER_MULTI_LINE_TEXT_LABEL: u32 = T::kDbControlNumberMultiLineTextLabel as u32;
-const FILE_LIST_BOX: u32 = T::kDbControlFileListBox as u32;
-const MULTI_LINE_HELP_TEXT_LABEL: u32 = T::kDbControlMultiLineHelpTextLabel as u32;
-const SCROLLING_TEXT_LABEL: u32 = T::kDbControlScrollingTextLabel as u32;
+pub use ee_base::plat_ui::control::font_scales_to_window;
 
 /// `kScrollBarWidth`: a combo box's closed height when its font is not scaled to it.
 const SCROLL_BAR_WIDTH: f32 = 20.0;
@@ -395,26 +386,6 @@ pub(crate) fn move_horizontally(
         count += 1;
     }
     count
-}
-
-/// `SetupFont`: a scaled font's size follows the window (not the control) when asked, and always for the controls
-/// with lines of text (combo boxes, multi-line edit boxes and labels, list boxes, the scrolling label).
-pub fn font_scales_to_window(control_type: u32, scale_to_window: bool) -> bool {
-    scale_to_window
-        || matches!(
-            control_type,
-            EDITABLE_COMBO_BOX
-                | COMBO_BOX
-                | NUMBER_MULTI_LINE_EDIT_BOX
-                | MULTI_LINE_EDIT_BOX
-                | LIST_BOX
-                | AUTO_SELECT_LIST_BOX
-                | MULTI_LINE_TEXT_LABEL
-                | NUMBER_MULTI_LINE_TEXT_LABEL
-                | FILE_LIST_BOX
-                | MULTI_LINE_HELP_TEXT_LABEL
-                | SCROLLING_TEXT_LABEL
-        )
 }
 
 /// A font scaled to the control: the control's height less twice the border.
