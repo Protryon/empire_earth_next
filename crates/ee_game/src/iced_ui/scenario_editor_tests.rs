@@ -1057,3 +1057,38 @@ fn the_pointer_is_the_toolkit_forms_mouse_location() {
     screen.update(Message::PointerMoved { x: 1, y: 1 });
     assert_eq!(screen.open_combo(), Some(CTL_PLAYER_COMBO));
 }
+
+#[test]
+fn minimap_drag_and_order_follow_the_inset_on_wide_windows() {
+    use iced_core::{mouse, Event};
+    theme::load_test_fonts();
+    let mut screen = ScenarioEditorScreen::new(synthetic_assets(), Snapshot::read(&mut units_host()));
+    let size = Size::new(1600.0, 768.0);
+    let mut ui: Simulator<'_, Message, Theme, Cpu> =
+        Simulator::with_size(Settings::default(), size, screen.view::<Cpu>(size));
+    let rect = editor_rect(RECT_MINIMAP, size);
+    let p = rect.center();
+    let drag = Point::new(p.x + 40.0, p.y);
+    ui.point_at(p);
+    ui.simulate([
+        Event::Mouse(mouse::Event::ButtonPressed(mouse::Button::Left)),
+        Event::Mouse(mouse::Event::CursorMoved { position: drag }),
+        Event::Mouse(mouse::Event::ButtonReleased(mouse::Button::Left)),
+        Event::Mouse(mouse::Event::ButtonPressed(mouse::Button::Right)),
+    ]);
+    let messages: Vec<_> = ui.into_messages().collect();
+    let events: Vec<_> = messages
+        .into_iter()
+        .flat_map(|msg| screen.update(msg))
+        .filter_map(|a| match a {
+            Action::Minimap(input) => Some(input),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(events.len(), 3, "{events:?}");
+    assert!((events[0].event.u - 0.5).abs() < 0.01);
+    assert!((events[0].size_fraction.0 * size.width - MINIMAP_SIZE).abs() < 0.01);
+    assert!(events[1].event.drag);
+    assert!(((events[1].event.u - events[0].event.u) * MINIMAP_SIZE - 40.0).abs() < 0.5);
+    assert_eq!(events[2].event.button, ee_iced::MinimapButton::Right);
+}

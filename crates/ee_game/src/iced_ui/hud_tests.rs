@@ -194,7 +194,7 @@ impl HudHost for FakeHudHost {
         self.labels.get(&control).cloned().unwrap_or_default()
     }
 
-    fn label_color(&self, control: u32) -> Option<[f32; 3]> {
+    fn player_color(&self, control: u32) -> Option<[f32; 3]> {
         (control == 14).then_some([0.2, 0.3, 0.4])
     }
 
@@ -1254,11 +1254,99 @@ fn fitted_hud_labels_match_the_game_at_1024_by_640() {
     let mut host = FakeHudHost::idle();
     host.visible_ctls.extend([14, 15]);
     let snapshot = Snapshot::read_with_db(&mut host, &db);
-    let color = |i| snapshot.controls.iter().find(|c| c.index == i).unwrap().label_color;
+    let color = |i| snapshot.controls.iter().find(|c| c.index == i).unwrap().player_color;
     assert_eq!(color(14), Some([0.2, 0.3, 0.4]));
     assert_eq!(color(15), None);
     // The original form's final label bounds for an idle citizen, a command and cancel.
     for (text, right) in [("Idle Citizen (Tab)", 105.0), ("Populate (G)", 79.0), ("Cancel Action", 87.0)] {
         assert_eq!(fitted_label(&fonts, help, text, (1023.0, 639.0), 1200.0), Some([0.0, 624.0, right, 639.0]));
+    }
+}
+
+#[test]
+fn cancel_mode_binds_both_button_releases_in_iced() {
+    let mut host = FakeHudHost::with_unit_selected();
+    let mut screen = HudScreen::new(Assets::synthetic(), Snapshot::read(&mut host));
+    let probes = collect_probes(&screen, DESIGN);
+    let pos = probes.iter().find(|p| p.key == "hud_cancel_mode").unwrap().bounds.center();
+    for button in [mouse::Button::Left, mouse::Button::Right] {
+        let mut sim = sim_of(&screen, DESIGN);
+        sim.point_at(pos);
+        sim.simulate([
+            Event::Mouse(mouse::Event::CursorMoved { position: pos }),
+            Event::Mouse(mouse::Event::ButtonPressed(button)),
+            Event::Mouse(mouse::Event::ButtonReleased(button)),
+        ]);
+        let actions: Vec<_> = sim.into_messages().filter_map(|m| screen.update(m)).collect();
+        assert_eq!(actions, [Action::MainGameEvent(EE_SCREENS_MG_CANCEL_UI_MODE)]);
+    }
+}
+
+#[test]
+fn lag_indicators_take_each_players_colour_and_reuse_their_texture() {
+    let assets = Assets::synthetic();
+    let source = image::Handle::from_rgba(1, 1, vec![255, 192, 128, 177]);
+    let make = |slot, rgb| assets.network_icon(slot, source.clone(), rgb);
+    let blue = make(252, [0.0, 0.5, 1.0]);
+    let image::Handle::Rgba { pixels, .. } = &blue else { panic!("missing lag sprite") };
+    assert_eq!(pixels.as_ref(), &[0u8, 96, 128, 177]);
+    assert_eq!(make(252, [0.0, 0.5, 1.0]).id(), blue.id());
+    assert_ne!(make(245, [1.0, 0.0, 0.0]).id(), blue.id());
+    assert_ne!(make(252, [1.0, 0.0, 0.0]).id(), blue.id());
+    assert_eq!(assets.button_cache.lock().unwrap().network.len(), 2);
+    for i in 245..=252 {
+        assert!(is_lag_icon(i));
+        assert!(!crate::iced_ui::creates_toolkit_control(FORM_MAIN_GAME, i));
+    }
+    assert!(!is_lag_icon(244));
+    assert!(!is_lag_icon(253));
+}
+
+#[test]
+fn model_buttons_show_fitted_help_only_after_rest_and_drop_it_on_cover_or_removal() {
+    for slot in [0, 1, 2, 206, 207, 208, 209, 210, 225, 227, 244, 253] {
+        assert!(!crate::iced_ui::creates_toolkit_control(FORM_MAIN_GAME, slot));
+    }
+    let mut host = FakeHudHost::idle();
+    let mut screen = HudScreen::new(Assets::synthetic(), Snapshot::read(&mut host));
+    let point = collect_probes(&screen, DESIGN).into_iter().find(|p| p.key == "hud_diplomacy").unwrap().bounds.center();
+    let help = |s: &HudScreen| s.controls().find(|ctl| ctl.index == CTL_HELP_INFO).map(|ctl| ctl.text.clone());
+    screen.set_pointer(point, true, DESIGN, 1);
+    assert_eq!(help(&screen), None);
+    screen.set_pointer(point, true, DESIGN, 2);
+    assert_eq!(help(&screen).as_deref(), Some("Diplomacy"));
+    screen.set_pointer(point, false, DESIGN, 3);
+    assert!(screen.button_help.is_none());
+    screen.set_pointer(point, true, DESIGN, 4);
+    assert_eq!(help(&screen), None);
+    screen.set_pointer(point, true, DESIGN, 5);
+    assert!(screen.button_help.is_none());
+    let point = Point::new(point.x + 1.0, point.y);
+    screen.set_pointer(point, true, DESIGN, 6);
+    screen.set_pointer(point, true, DESIGN, 7);
+    assert_eq!(help(&screen).as_deref(), Some("Diplomacy"));
+    screen.snapshot.controls.retain(|ctl| ctl.index != CTL_DIPLOMACY);
+    screen.set_pointer(point, true, DESIGN, 8);
+    assert!(screen.button_help.is_none());
+}
+
+#[test]
+fn action_buttons_can_use_both_sprites_of_a_hidden_menu_item() {
+    let mut assets = Assets::synthetic();
+    assets.db = Form11Db::parse_bytes(
+        include_bytes!(concat!(env!("CARGO_MANIFEST_DIR"), "/../../data/db/dbuiback.csv")),
+        include_bytes!(concat!(env!("CARGO_MANIFEST_DIR"), "/../../data/db/dbuicontrols.csv")),
+    )
+    .unwrap();
+    let screen = HudScreen::new(assets, Snapshot::default());
+    let action = &screen.assets.db.controls[screen.ctl_by_index[&CTL_ACTION_FIRST]];
+    for slot in [228, 229, 232, 233].into_iter().chain(236..=243) {
+        assert!(!crate::iced_ui::creates_toolkit_control(FORM_MAIN_GAME, slot));
+        let live = LiveControl { index: CTL_ACTION_FIRST, sprite_source: Some(slot), ..Default::default() };
+        let faces = screen.button_sprites(&live, action);
+        assert_eq!(faces.index, slot);
+        assert!(faces.normal.is_some() && faces.pressed.is_some());
+        assert_ne!(faces.normal, action.normal);
+        assert_ne!(faces.pressed, action.pressed);
     }
 }

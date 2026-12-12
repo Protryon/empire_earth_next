@@ -167,10 +167,7 @@ impl SeplHost for Rec {
                 out(0x200 + self.next);
                 return 0;
             }
-            EE_SCREENS_SEFM_OP_MINI_MAP
-            | EE_SCREENS_SEFM_OP_PLAYER_COMBO
-            | EE_SCREENS_SEFM_OP_LABEL
-            | EE_SCREENS_SEFM_OP_UNDO_REDO
+            EE_SCREENS_SEFM_OP_PLAYER_COMBO
             | EE_SCREENS_SEFM_OP_QUICK_ACTION
             | EE_SCREENS_SEFM_OP_SCREEN_EVENT
             | EE_SCREENS_SEFM_OP_SEE_EVENT
@@ -217,11 +214,11 @@ fn build_makes_the_controls_in_order() {
     let mut h = Rec::default();
     form.build(&mut h);
     let log = h.log.join("\n");
-    assert!(log.contains("801 [0, 0, 0, 0]"), "{log}");
+    assert!(!form.snapshot().minimap_visible);
     assert!(log.contains("802 [1, 0, 0, 0]"));
-    assert!(log.contains("803 [0, 2, 0, 0]") && log.contains("803 [1, 3, 0, 0]"));
+    assert!(!log.contains("803 ["));
     assert_eq!(form.snapshot().brush_start, Some(4));
-    assert!(log.contains("805 [0, 10, 0, 0]") && log.contains("805 [1, 11, 0, 0]"));
+    assert!(!h.log.iter().any(|entry| entry.starts_with("805 ")));
     assert!(log.contains("806 0 at 12") && log.contains("806 6 at 30"));
     let start = form.snapshot().toolbar_start.unwrap();
     assert_eq!(start, 33);
@@ -254,17 +251,17 @@ fn select_tab_switches_groups() {
         form.set(EE_SCREENS_SEFM_GROUP + g, 0x300 + g as usize);
     }
     form.model().brush.shown = true;
-    form.set(EE_SCREENS_SEFM_MINI_MAP, 0x401);
+    form.model().minimap_visible = true;
     form.set(EE_SCREENS_SEFM_ENTITY_GROUP, 1);
     form.set(EE_SCREENS_SEFM_ENTITY_GROUP_ENABLED, 1);
     let mut h = Rec::default();
     form.select_tab(&mut h, 4, 5);
+    assert!(!form.snapshot().minimap_visible);
     assert!(!form.snapshot().brush.shown);
     assert_eq!(
         h.log,
         [
             "822 0x0,0x0,0x0 [1, 0, 0, 0] [0.0, 0.0, 0.0, 0.0]",
-            "4 0x401,0x0,0x0 [0, 0, 0, 0] [0.0, 0.0, 0.0, 0.0]",
             "823 0x0,0x0,0x0 [0, 0, 0, 0] [0.0, 0.0, 0.0, 0.0]",
             "821 0x300,0x0,0x0 [1, 0, 0, 0] [0.0, 0.0, 0.0, 0.0]",
             "810 0x0,0x50,0x0 [1, 0, 0, 0] [0.0, 0.0, 0.0, 0.0]",
@@ -277,6 +274,7 @@ fn select_tab_switches_groups() {
     h.log.clear();
     form.set(EE_SCREENS_SEFM_SWITCHING, 1);
     form.select_tab(&mut h, 3, 2);
+    assert!(form.snapshot().minimap_visible);
     assert_eq!(h.log[0], "822 0x0,0x0,0x0 [0, 0, 0, 0] [0.0, 0.0, 0.0, 0.0]");
     assert!(form.snapshot().brush.shown);
     assert!(!h.log.iter().any(|l| l.starts_with("821 0x305")), "switching: the old group not left");
@@ -396,6 +394,22 @@ fn the_trigger_toolbar_changes_the_viewport_only_on_a_toggle() {
     assert!(!ToolbarRow::HideUi.visible(&form.snapshot()));
 }
 
+#[test]
+fn loading_status_retains_the_last_text_when_hidden() {
+    let form = EditorForm::new(0);
+    assert!(!form.snapshot().status.visible);
+    form.model().status.set("Loading terrain".as_bytes());
+    let loaded = form.snapshot();
+    form.model().status.set(b"");
+    let hidden = form.snapshot();
+    assert!(loaded.status.visible);
+    assert!(!hidden.status.visible);
+    assert_eq!(hidden.status.text, "Loading terrain");
+    form.model().status.set(b"Ready");
+    assert_eq!(form.snapshot().status.text, "Ready");
+    assert_eq!(loaded.status.text, "Loading terrain");
+}
+
 /// The tables keep the original's values (0x4c46d0, 0x4c47b0).
 #[test]
 fn tables() {
@@ -420,6 +434,10 @@ fn editor_model_matches_sim_form_states() {
         use crate::sim_driver::sed_digest::{form_header, rect_text};
         let (prefix, rest) = row.split_once(" sel=[").unwrap();
         let (units, flags) = rest.split_once("] ").unwrap();
+        assert!(row.contains(&format!(" load={} ", u8::from(state.status.visible))));
+        if state.status.visible {
+            assert!(row.ends_with(&format!(" lines=1 '{}'", state.status.text)));
+        }
         assert_eq!(form.selected_count(), units.split(',').filter(|id| !id.is_empty()).count());
         assert_eq!(form_header(&state, ""), format!("{prefix} sel=[] {}", flags.split_once(" mini=").unwrap().0));
         assert_eq!(
@@ -433,8 +451,8 @@ fn editor_model_matches_sim_form_states() {
         form.select_tab(&mut host, EDITOR_TABS[tab].flag, tab);
         check();
     }
-    for empty in [false, true] {
-        form.set_load_text(&mut host, 0, empty);
+    for text in ["Loading the terrain", ""] {
+        form.model().status.set(text.as_bytes());
         check();
     }
     for (bottom, hidden) in [(700.0, true), (606.0, false)] {

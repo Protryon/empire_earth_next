@@ -66,7 +66,8 @@ pub const CTL_COMMAND_UNITS: u32 = 29;
 pub const CTL_HP_BAR: u32 = 30;
 pub const CTL_MIDDLE_STATUS: u32 = 31;
 pub const CTL_STAT_FIRST: u32 = 32;
-pub const CTL_STAT_COUNT: usize = 6;
+pub const CTL_STAT_COUNT: usize = 9;
+pub const CTL_ARMOR_TITLE: u32 = 41;
 pub const CTL_PORTRAIT: u32 = 42;
 pub const CTL_UNIT_NAME: u32 = 43;
 pub const CTL_SMALL_STATUS_BAR: u32 = 50;
@@ -1134,8 +1135,8 @@ pub trait HudHost {
     fn string(&mut self, id: u32) -> String;
     /// Current text of label control `control` (by `mFormIndex` on form 11).
     fn label_text(&mut self, control: u32) -> String;
-    /// Team colour on a wonder countdown. Other text uses the database colour.
-    fn label_color(&self, _control: u32) -> Option<[f32; 3]> {
+    /// Player colour for a wonder countdown or the corresponding network lag indicator.
+    fn player_color(&self, _control: u32) -> Option<[f32; 3]> {
         None
     }
     /// Whether control `control` is currently shown (`mDisplayMode != 0`).
@@ -1146,6 +1147,9 @@ pub trait HudHost {
     fn status_bar(&mut self, control: u32) -> Option<(i32, i32)>;
     /// Detailed status bar state (`EEUIFMGStatusBar`: icon, values, color, enabled) if available.
     fn status_bar_detail(&mut self, _control: u32) -> Option<StatusBarDetail> {
+        None
+    }
+    fn command_sprite(&self, _control: u32) -> Option<u32> {
         None
     }
     fn command_face(&mut self, _control: u32) -> CommandFace {
@@ -1183,16 +1187,18 @@ pub struct LiveBackground {
 }
 
 /// Live state of one visible form 11 control.
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, Default, PartialEq)]
 pub struct LiveControl {
     pub index: u32,
     /// Normalized `[x0, y0, x1, y1]` in `[0..1]` form coordinates.
     pub rect_frac: [f32; 4],
     pub text: String,
-    pub label_color: Option<[f32; 3]>,
+    pub player_color: Option<[f32; 3]>,
     pub disabled: bool,
     pub queue_count: i32,
     pub button_icon_id: Option<i32>,
+    /// Behavior/formation button owning the normal and pressed sprites, even with its menu hidden.
+    pub sprite_source: Option<u32>,
     pub attr_icons: (Option<usize>, Option<usize>),
     pub status: Option<(i32, i32)>,
     pub status_detail: Option<StatusBarDetail>,
@@ -1325,10 +1331,11 @@ impl Snapshot {
                 index: ctl.index,
                 rect_frac,
                 text,
-                label_color: host.label_color(ctl.index),
+                player_color: host.player_color(ctl.index),
                 disabled,
                 queue_count,
                 button_icon_id,
+                sprite_source: host.command_sprite(ctl.index),
                 attr_icons,
                 status,
                 status_detail,
@@ -1375,6 +1382,8 @@ pub struct ButtonIconSpec {
 struct ButtonIconCache {
     textures: HashMap<String, Option<Rgba>>,
     handles: HashMap<i32, Option<image::Handle>>,
+    /// One current colour per static network icon, so changing a team frees its old texture.
+    network: HashMap<u32, ([u8; 3], image::Handle)>,
 }
 
 fn load_button_specs(root: &Path) -> Result<HashMap<i32, ButtonIconSpec>, String> {
@@ -1434,6 +1443,25 @@ pub struct Assets {
 }
 
 impl Assets {
+    /// Multiply the database sprite's RGB by the player's colour and retain its alpha.
+    fn network_icon(&self, slot: u32, source: image::Handle, rgb: [f32; 3]) -> image::Handle {
+        let image::Handle::Rgba { width, height, pixels, .. } = &source else { return source };
+        let tint = rgb.map(|v| (v.clamp(0.0, 1.0) * 255.0).round() as u8);
+        let mut cache = self.button_cache.lock().unwrap_or_else(|e| e.into_inner());
+        if let Some((_, handle)) = cache.network.get(&slot).filter(|(color, _)| *color == tint) {
+            return handle.clone();
+        }
+        let mut rgba = pixels.to_vec();
+        for pixel in rgba.as_chunks_mut::<4>().0 {
+            for (channel, multiplier) in pixel.iter_mut().zip(tint) {
+                *channel = ((u16::from(*channel) * u16::from(multiplier) + 127) / 255) as u8;
+            }
+        }
+        let handle = image::Handle::from_rgba(*width, *height, rgba);
+        cache.network.insert(slot, (tint, handle.clone()));
+        handle
+    }
+
     /// Resolves a `dbbuttons.csv` row ID to a cached `image::Handle` (lazy-cutting on first access).
     pub fn button_icon(&self, id: i32) -> Option<image::Handle> {
         let mut cache = self.button_cache.lock().unwrap_or_else(|e| e.into_inner());
@@ -1644,7 +1672,7 @@ pub fn action_for_control(control: u32) -> Option<Action> {
     action_for_control_click(control, ButtonClick::default())
 }
 
-/// Commands, improvements and saved groups handle both buttons. Other form 11 events
+/// Commands, improvements, saved groups and cancel handle both buttons. Other form 11 events
 /// bind only to a left release. A right click on them must not trigger their left action.
 pub fn action_for_control_click(control: u32, click: ButtonClick) -> Option<Action> {
     if let Some(control) = super::hud_model::command_slot(FORM_MAIN_GAME, control) {
@@ -1655,6 +1683,10 @@ pub fn action_for_control_click(control: u32, click: ButtonClick) -> Option<Acti
     }
     if (CTL_UPGRADE_FIRST..CTL_UPGRADE_FIRST + CTL_UPGRADE_COUNT as u32).contains(&control) {
         return Some(Action::Upgrade { control, right_button: click.right_button });
+    }
+    if control == CTL_CANCEL_UI_MODE {
+        // The original main form explicitly bound both releases when it opened.
+        return Some(Action::MainGameEvent(EE_SCREENS_MG_CANCEL_UI_MODE));
     }
     if click.right_button {
         return None;
@@ -1681,7 +1713,6 @@ pub fn action_for_control_click(control: u32, click: ButtonClick) -> Option<Acti
         CTL_CHAT => Action::MainGameEvent(EE_SCREENS_MG_DISPLAY_CHAT),
         CTL_HIDDEN_UNITS => Action::MainGameEvent(EE_SCREENS_MG_TOGGLE_HIDDEN),
         CTL_MINIMAP_FLARE => Action::MainGameEvent(EE_SCREENS_MG_FLARE),
-        CTL_CANCEL_UI_MODE => Action::MainGameEvent(EE_SCREENS_MG_CANCEL_UI_MODE),
         _ => return None,
     })
 }
@@ -1693,6 +1724,10 @@ pub struct HudScreen {
     /// Optional GPU-composited minimap override from Renderer R3.8 (`Renderer::minimap()`), cached by revision.
     gpu_minimap: Option<(u64, MinimapSnapshot)>,
     hover_help: String,
+    /// The pointer can leave a panel for the world without sending iced a mouse event.
+    last_pointer: Option<Point>,
+    button_hover: Option<(u32, u64)>,
+    button_help: Option<LiveControl>,
     bg_by_id: HashMap<u32, usize>,
     ctl_by_index: HashMap<u32, usize>,
     /// The toolkit's fonts, for the sizes `SetupFont` gives the controls' fonts (`toolkit_text`).
@@ -1706,6 +1741,31 @@ pub fn is_point_in_rects(point: Point, rects: &[Rectangle]) -> bool {
 
 fn frac_to_rect(frac: [f32; 4], viewport: Size) -> Rectangle {
     theme::scale_frac_rect(frac, viewport)
+}
+
+/// The behavior and formation menus supply both faces of the corresponding command button.
+pub(crate) fn command_sprite_source(slot: u32) -> bool {
+    matches!(
+        slot,
+        CTL_BEHAVIOR_STAND_GROUND
+            | CTL_BEHAVIOR_AGGRESSIVE
+            | CTL_BEHAVIOR_SCOUT
+            | CTL_BEHAVIOR_GUARD
+            | CTL_FORMATION_FIRST..=CTL_FORMATION_LAST
+    )
+}
+
+/// Buttons whose actions, help and visibility no longer need a toolkit widget.
+pub(crate) fn model_button(slot: u32) -> bool {
+    command_sprite_source(slot)
+        || matches!(slot, CTL_DIPLOMACY..=CTL_CHAT | CTL_IDLE_CITIZEN..=CTL_RALLY_ATOMIC
+        | CTL_HIDDEN_UNITS | CTL_MINIMAP_FLARE | CTL_CANCEL_UI_MODE | CTL_PREV_MESSAGES)
+}
+
+/// RefreshStatus visits player 1 through 8 in descending slot order.
+pub(crate) fn is_lag_icon(slot: u32) -> bool {
+    let first = crate::screens::main_form::EE_SCREENS_MF_CTL_LAG_LAST as u32;
+    (first..first + 8).contains(&slot)
 }
 
 /// Form 11's help, countdowns, result and clock use the database's mFitRectToText.
@@ -1758,6 +1818,9 @@ impl HudScreen {
             snapshot,
             gpu_minimap: None,
             hover_help: String::new(),
+            last_pointer: None,
+            button_hover: None,
+            button_help: None,
             bg_by_id,
             ctl_by_index,
             fonts: FontCache::default(),
@@ -1800,6 +1863,56 @@ impl HudScreen {
 
     pub fn assets(&self) -> &Assets {
         &self.assets
+    }
+
+    /// Hit-test at draw time, including after a stationary pointer's control disappears.
+    /// Form 11's zero help delay is clamped to one millisecond by UpdateHelpText.
+    pub(super) fn set_pointer(&mut self, point: Point, active: bool, size: Size, now: u64) {
+        // Reactivating the HUD does not synthesize a mouse move over the old button.
+        let moved = self.last_pointer.replace(point) != Some(point);
+        if !moved && self.button_hover.is_none() {
+            return;
+        }
+        let hovered = active.then_some(point).and_then(|point| {
+            self.snapshot.controls.iter().rev().find(|ctl| {
+                model_button(ctl.index) && !ctl.help.is_empty() && frac_to_rect(ctl.rect_frac, size).contains(point)
+            })
+        });
+        let Some(ctl) = hovered else {
+            self.button_hover = None;
+            self.button_help = None;
+            return;
+        };
+        if self.button_hover.map(|(slot, _)| slot) != Some(ctl.index) {
+            self.button_hover = moved.then_some((ctl.index, now));
+            self.button_help = None;
+            return;
+        }
+        if self.button_hover.is_some_and(|(_, start)| now > start)
+            && self.button_help.as_ref().is_none_or(|label| label.text != ctl.help)
+        {
+            self.button_help = self.ctl_by_index.get(&CTL_HELP_INFO).map(|&i| LiveControl {
+                index: CTL_HELP_INFO,
+                rect_frac: self.assets.db.controls[i].rect_frac,
+                text: ctl.help.clone(),
+                ..Default::default()
+            });
+        }
+    }
+
+    fn button_sprites<'a>(&'a self, ctl: &LiveControl, def: &'a ControlDef) -> &'a ControlDef {
+        ctl.sprite_source
+            .and_then(|source| self.ctl_by_index.get(&source))
+            .map(|&i| &self.assets.db.controls[i])
+            .unwrap_or(def)
+    }
+
+    fn controls(&self) -> impl Iterator<Item = &LiveControl> {
+        self.snapshot
+            .controls
+            .iter()
+            .filter(|ctl| ctl.index != CTL_HELP_INFO || self.button_hover.is_none())
+            .chain(self.button_help.iter())
     }
 
     pub fn hover_help(&self) -> &str {
@@ -1849,7 +1962,7 @@ impl HudScreen {
                 rects.push(r);
             }
         }
-        for ctl in &self.snapshot.controls {
+        for ctl in self.controls() {
             let Some(&def_i) = self.ctl_by_index.get(&ctl.index) else { continue };
             let def = &self.assets.db.controls[def_i];
             if !def.blocks_world_clicks {
@@ -1915,7 +2028,7 @@ impl HudScreen {
         let text_clips: Vec<Rectangle> =
             self.snapshot.text_clip_rects.iter().map(|&r| frac_to_rect(r, viewport)).collect();
         let controls_start = items.len();
-        for live_ctl in &self.snapshot.controls {
+        for live_ctl in self.controls() {
             let Some(&def_i) = self.ctl_by_index.get(&live_ctl.index) else { continue };
             let def = &self.assets.db.controls[def_i];
             let rect = self.control_rect(def, live_ctl, viewport);
@@ -1931,7 +2044,7 @@ impl HudScreen {
                 .control_px(ctl_font, rect, def.border_width, viewport.height, self.assets.designed_height)
                 .unwrap_or(ctl_font.px) as f32;
             let text_color = live_ctl
-                .label_color
+                .player_color
                 .map(|[r, g, b]| Color::from_rgb(r, g, b))
                 .unwrap_or_else(|| rgba_color(def.text_color));
 
@@ -1968,14 +2081,15 @@ impl HudScreen {
                     }
                 }
                 ControlRole::Button => {
+                    let faces = self.button_sprites(live_ctl, def);
                     let (normal, pressed) = if let Some(norm_idx) = live_ctl.attr_icons.0 {
                         let n = self.assets.status_icons.get(&norm_idx).cloned();
                         let p = live_ctl.attr_icons.1.and_then(|i| self.assets.status_icons.get(&i)).cloned();
                         (n, p)
                     } else {
                         (
-                            def.normal.as_ref().and_then(|c| self.assets.sprites.get(c)).cloned(),
-                            def.pressed.as_ref().and_then(|c| self.assets.sprites.get(c)).cloned(),
+                            faces.normal.as_ref().and_then(|c| self.assets.sprites.get(c)).cloned(),
+                            faces.pressed.as_ref().and_then(|c| self.assets.sprites.get(c)).cloned(),
                         )
                     };
                     let underlay = live_ctl.button_icon_id.and_then(|id| self.assets.button_icon(id));
@@ -2063,6 +2177,12 @@ impl HudScreen {
                     let sprite =
                         from_button.or_else(|| def.normal.as_ref().and_then(|c| self.assets.sprites.get(c)).cloned());
                     if let Some(h) = sprite {
+                        let h = match live_ctl.player_color {
+                            Some(rgb) if is_lag_icon(live_ctl.index) => {
+                                self.assets.network_icon(live_ctl.index, h, rgb)
+                            }
+                            _ => h,
+                        };
                         let mut widget = TiledSprite::single(h);
                         if is_button_icon {
                             widget = widget.filter_method(image::FilterMethod::Nearest);
@@ -2106,7 +2226,7 @@ impl HudScreen {
                 ControlRole::Label => {
                     // Hover help strip (`12`) displays `self.hover_help` when hovering a HUD button.
                     let content = if live_ctl.index == CTL_HELP_INFO {
-                        if !self.hover_help.is_empty() {
+                        if self.button_hover.is_none() && !self.hover_help.is_empty() {
                             self.hover_help.as_str()
                         } else {
                             live_ctl.text.as_str()

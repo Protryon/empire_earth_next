@@ -1057,32 +1057,12 @@ macro_rules! setters {
 setters! {
     /// `SetFocusedTextColor(GEColor(f))` (a button).
     tbl_set_button_focused_color => |a, c, d, f| button(p(a), Bt::SetFocusedTextColor, 0, 0, rgb(f));
-    /// `SetChecked(c != 0)` (a check box).
-    tbl_set_check_set_checked => |a, c, d, f| button(p(a), Bt::CheckSetChecked, (c != 0) as isize, 0, [0.0; 4]);
     /// `SetListBoxFocusedRectColor(GEColor(f))`: the combo box's list's `SetFocusedRectColor`.
     tbl_set_combo_focused_rect => |a, c, d, f| list(part_of(p(a), 2), Ls::SetFocusedRectColor, 0, 0, rgb(f));
     /// `SetCurrentSelection(c)`.
     tbl_set_combo_selection => |a, c, d, f| combo(p(a), Cb::SetCurrentSelection, ul(c), 0, [0.0; 4]);
     /// `SetListBoxAlwaysDirty(c != 0)`.
     tbl_set_combo_list_always_dirty => |a, c, d, f| combo(p(a), Cb::SetListBoxAlwaysDirty, (c != 0) as isize, 0, [0.0; 4]);
-    /// `SetText((unsigned long)c)` (an edit box: its decimal).
-    tbl_set_edit_number => |a, c, d, f| {
-        if let Some(e) = direct::get_ref::<crate::editobj::EeUiEdit>(Kind::Edit, p(a)) {
-            crate::editobj::ee_ui_edit_set_number(&e, c as u32);
-        }
-    };
-    /// `SetSelectedBgColor(GEColor(f))` (an edit box).
-    tbl_set_edit_selected_bg => |a, c, d, f| {
-        if let Some(e) = direct::get_ref::<crate::editobj::EeUiEdit>(Kind::Edit, p(a)) {
-            crate::editobj::ee_ui_edit_call(&e, crate::editobj::EeUiEditCall::SetSelectedBgColor, 0, 0, 0, 0, rgb(f).as_mut_ptr());
-        }
-    };
-    /// `SetFocusedRectColor(GEColor(f))` (a list box).
-    tbl_set_list_focused_rect => |a, c, d, f| list(p(a), Ls::SetFocusedRectColor, 0, 0, rgb(f));
-    /// `SetScrollBarBgOpacity(f[0])`.
-    tbl_set_list_scroll_opacity => |a, c, d, f| list(p(a), Ls::SetScrollBarBgOpacity, 0, 0, one(f));
-    /// `SetUpUncheckedBitmap(c)` (a radio button).
-    tbl_set_radio_up_unchecked => |a, c, d, f| button(p(a), Bt::RadioSetUpUnchecked, c, 0, [0.0; 4]);
     /// `SetText((long)c)` (a label: its decimal).
     tbl_set_label_number => |a, c, d, f| {
         if let Some(l) = direct::get_ref::<crate::labelobj::EeUiLabel>(Kind::Label, p(a)) {
@@ -1170,12 +1150,6 @@ list_ops! {
     };
 }
 
-/// The bytes of the C++ `UWideString` at `s`.
-unsafe fn wide_text(s: isize) -> isize {
-    // SAFETY: a live UWideString (the caller's), a record handle
-    unsafe { (*(s as *const ee_base::ustring::EeUWideStringObj)).string() as isize }
-}
-
 setters! {
     /// `SetText(*(UWideString*)c, font d)` (a button).
     tbl_set_button_text => |a, c, d, f| button(p(a), Bt::SetText, c, d, [0.0; 4]);
@@ -1193,15 +1167,7 @@ setters! {
     tbl_set_combo_text_box_opacity => |a, c, d, f| virt_bg(part_of(p(a), 0), false, one(f));
     /// `SetTextBoxBgColor(GEColor(f))`: the text box's `SetBgColor`.
     tbl_set_combo_text_box_color => |a, c, d, f| virt_bg(part_of(p(a), 0), true, rgb(f));
-    /// `SetText(*(UWideString*)c)` (an edit box).
-    tbl_set_edit_text => |a, c, d, f| direct::edit_call(p(a), crate::editobj::EeUiEditCall::SetText, wide_text(c), 0);
-    /// `GetSelectedBackground()->SetColor(GEColor(f))` (a list box).
-    tbl_set_list_selected_bg => |a, c, d, f| {
-        let rh = list(p(a), Ls::SelectedBackground, 0, 0, [0.0; 4]);
-        crate::draw2d::rhombus_set_color(rh, [f[0], f[1], f[2]], || 0);
-    };
-    /// `ChangeSelectionIndex(c, false, false)`.
-    tbl_set_list_selection => |a, c, d, f| on_list(p(a), |l| l.change_selection_flags(c as u32, 0));
+
 }
 
 /// A button's sound by name (`UString(c)`, made and freed here).
@@ -1212,11 +1178,6 @@ unsafe fn button_sound(b: Cpp, call: Bt, c: isize) {
     button(b, call, &name as *const _ as isize, 0, [0.0; 4]);
     // SAFETY: made above, no longer used
     unsafe { name.free() };
-}
-
-/// The string list's text (`UILBString::GetGEText()`: the list's first `GEText`).
-pub(crate) fn tbl_text_list(_o: *mut c_void, a: isize, _b: isize, _c: isize, _d: isize, _f: &mut [f32]) -> isize {
-    on_list(p(a), |l| l.text(0) as isize)
 }
 
 /// `list->GetScrollBar()` (lle_combo.rs).
@@ -1242,19 +1203,6 @@ pub(crate) fn list_set_scroll_bg_opacity(l: usize, opacity: f32) {
 pub(crate) fn list_set_scroll_bg_color(l: usize, red: f32, green: f32, blue: f32) {
     list(l as Cpp, Ls::SetScrollBarBgColor, 0, 0, [red, green, blue, 0.0]);
 }
-/// `radio->SetDownUncheckedBitmap(bitmap)` (the table's).
-pub(crate) fn radio_set_down_unchecked(control: usize, bitmap: usize) {
-    button(control as Cpp, Bt::RadioSetDownUnchecked, bitmap as isize, 0, [0.0; 4]);
-}
-/// `radio->SetDownCheckedBitmap(bitmap)`.
-pub(crate) fn radio_set_down_checked(control: usize, bitmap: usize) {
-    button(control as Cpp, Bt::RadioSetDownChecked, bitmap as isize, 0, [0.0; 4]);
-}
-/// `radio->SetUpCheckedBitmap(bitmap)`.
-pub(crate) fn radio_set_up_checked(control: usize, bitmap: usize) {
-    button(control as Cpp, Bt::RadioSetUpChecked, bitmap as isize, 0, [0.0; 4]);
-}
-
 // ---- the made controls' texts (`SetupText`'s, lle_hosts.rs TEXT: `a` the control) and the label's and edit box's text calls
 
 /// The text of the label `l` (`GetGEText()`).
@@ -1269,12 +1217,8 @@ fn edit_text_of(e: Cpp) -> isize {
 ops! {
     /// `static_cast<UIButton*>(a)->GetGEText()`.
     tbl_text_button => |o, a, b, f| button(p(a), Bt::Text, 0, 0, [0.0; 4]);
-    /// `static_cast<UICheckBox*>(a)->GetTextLabel()->GetGEText()` (a radio button's alike).
-    tbl_text_check => |o, a, b, f| label_text_of(button(p(a), Bt::TextLabel, 0, 0, [0.0; 4]) as Cpp);
     /// `static_cast<UIComboBox*>(a)->GetGEText()` (the label's or edit box's).
     tbl_text_combo => |o, a, b, f| direct::combo_ge_text(p(a)) as isize;
-    /// `static_cast<UIEditBox*>(a)->GetGEText()`.
-    tbl_text_edit => |o, a, b, f| edit_text_of(p(a));
     /// `static_cast<UITextLabel*>(a)->GetGEText()`.
     tbl_text_label => |o, a, b, f| label_text_of(p(a));
 }

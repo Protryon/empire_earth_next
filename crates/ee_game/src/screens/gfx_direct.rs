@@ -61,11 +61,6 @@ pub fn post_set_rasterizer(screen: i32) {
     unsafe { crate::rts::graphics::post(graphics, 0x407, rasterizer, screen as u32 as usize) };
 }
 
-/// `gGraphics->PostSetFlag54(flag)` (message 0x408).
-pub fn set_flag54(flag: bool) {
-    ro::post(0x408, flag as usize);
-}
-
 /// `gGraphics->PostReleaseScene()` (message 0x504).
 pub fn release_scene() {
     ro::post(0x504, 0);

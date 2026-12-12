@@ -31,8 +31,8 @@ const STRING_SAVE_GAME_ISNT_VALID: u32 = 7153;
 /// cbindgen:ignore
 const STRING_THERE_WAS_ERROR_TRYING_TO_LOAD: u32 = 10047;
 const FORM_CIV_BUILDER: u32 = 7;
-const FORM_MULTIPLAYER: u32 = 30;
-const MULTIPLAYER_MESSAGE_OF_THE_DAY: u32 = 29;
+const FORM_MULTIPLAYER: u32 = crate::iced_ui::FORM_LAN_LOBBY;
+pub(crate) const MULTIPLAYER_MESSAGE_OF_THE_DAY: u32 = 29;
 /// The mouse pointer thread's hide and show messages.
 const POINTER_HIDE: u32 = 0x402;
 const POINTER_SHOW: u32 = 0x404;
@@ -277,7 +277,7 @@ pub(crate) fn ui_game<C: Cpp + ?Sized>(c: &mut C, ui: usize, op: u32, a: i64, b:
             0
         }
         EE_SCREENS_UG_OP_GRAPHICS_START => {
-            c.gfx_set_flag54(false);
+            c.request_redraw();
             c.gfx_post_resume();
             0
         }

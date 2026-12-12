@@ -133,6 +133,10 @@ pub(crate) fn set_trigger_text(description: bool, bytes: &[u8]) {
     });
 }
 
+pub(crate) fn player_counts(shell: usize) -> crate::screens::editor_players::PlayerCounts {
+    read_editor(shell, |form| form.model.lock().player_counts).unwrap_or_default()
+}
+
 pub(crate) fn tech_filter(shell: usize) -> crate::screens::editor_players::TechFilter {
     read_editor(shell, |form| form.model.lock().tech_filter).unwrap_or_default()
 }
@@ -207,6 +211,15 @@ pub(crate) fn quick_file(save: bool) {
     if owner != 0 {
         crate::screens::editor_whole_ffi::quick_file(owner, save);
     }
+}
+
+pub(crate) fn record_help(bytes: &[u8], delay_ms: u32) {
+    let now = ee_base::plat_core::time::PlatTimeMilliseconds64();
+    update_model(crate::screens::ui_objects::editor_form() as usize, |model| model.help.hover(bytes, delay_ms, now));
+}
+
+pub(crate) fn set_load_text(bytes: &[u8]) {
+    update_model(crate::screens::ui_objects::editor_form() as usize, |model| model.status.set(bytes));
 }
 
 pub(crate) fn show_panels(show: bool) {
@@ -336,7 +349,7 @@ pub unsafe fn ee_screens_sefm_selected(form: *const EeScreensSeForm, index: isiz
 }
 
 /// One of the form's members (`EE_SCREENS_SEFM_BUILD` ...): `a` its number (a flag, the tab's control group | its
-/// tab << 8), `p` its object (a unit, a load event, the load text's `UWideString`), `r` its rectangle (four floats or
+/// tab << 8), `p` its object (a unit, a load event), `r` its rectangle (four floats or
 /// NULL). Returns the member's result (`DrawBackground`'s, the trigger-only save's) or whether the form's own
 /// `UpdateKeyboard` / `UpdateMouse` runs.
 ///
@@ -377,7 +390,6 @@ pub unsafe fn ee_screens_sefm_call(
         EE_SCREENS_SEFM_DESELECT_FIRST => f.deselect_first(h),
         EE_SCREENS_SEFM_CLEAR_SELECTION => f.clear_selection(h),
         EE_SCREENS_SEFM_SET_GAME_VIEW => f.set_game_view(h, rect, a != 0),
-        EE_SCREENS_SEFM_SET_LOAD_TEXT => f.set_load_text(h, p, a == 0),
         EE_SCREENS_SEFM_SAVE_TRIGGERS => return save_triggers(),
         EE_SCREENS_SEFM_COPY_DATA_WHOLE => {
             f.copy_data(h);

@@ -64,6 +64,7 @@ struct GamePrv {
     promotion: Option<std::sync::Arc<crate::lanview::Promotion>>,
     browser: crate::lanview::LanBrowser,
     login_page: LoginPage,
+    login_help: std::sync::Arc<str>,
     profile: crate::lanview::AccountProfile,
     login_community: Vec<u16>,
     sys_tou_path: Vec<u8>,
@@ -717,6 +718,7 @@ pub(crate) fn add_loader() -> bool {
         promotion: None,
         browser: Default::default(),
         login_page: LoginPage::default(),
+        login_help: Default::default(),
         profile: Default::default(),
         login_community: Vec::new(),
         sys_tou_path: Vec::new(),
@@ -854,6 +856,7 @@ pub enum LoginPage {
     CreateAccount,
     LostPassword,
     LostUsername,
+    Help,
 }
 
 impl LoginPage {
@@ -874,6 +877,17 @@ pub(crate) fn ee_won_lobby_show_login_page(page: i32) {
             prv.login_page = page;
         }
     }
+}
+
+pub(crate) fn open_login_help(text: String) {
+    if let Some(session) = lock().prv.as_mut() {
+        session.login_help = text.into();
+        session.login_page = LoginPage::Help;
+    }
+}
+
+pub fn login_help() -> std::sync::Arc<str> {
+    lock().prv.as_ref().map(|session| session.login_help.clone()).unwrap_or_default()
 }
 
 pub fn login_page() -> LoginPage {

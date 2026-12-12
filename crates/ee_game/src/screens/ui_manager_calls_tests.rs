@@ -8,7 +8,6 @@ const CALL: usize = 0x30;
 #[test]
 fn not_moved_ops_go_to_the_host() {
     assert_eq!(call(&mut Fake::default(), CALL, EE_SCREENS_UM_OP_CITIZENS, 0, 0), None);
-    assert_eq!(call(&mut Fake::default(), CALL, EE_SCREENS_UM_OP_BASE_MOUSE, 0, 0), None);
 }
 
 #[test]
@@ -55,20 +54,6 @@ fn the_editor_start_cases() {
 }
 
 #[test]
-fn the_keys() {
-    let mut f = Fake::default();
-    f.answer("um_key_just_pressed", &[1]);
-    assert_eq!(call(&mut f, CALL, EE_SCREENS_UM_OP_KEY_PRESSED, EE_SCREENS_UM_KEY_F9, 0), Some(1));
-    assert_eq!(f.calls(), "um_key_load(3)\num_key_just_pressed()");
-    let mut f = Fake::default();
-    f.answer("um_current_form", &[5, 5, 0]).answer("form_keyboard_captured", &[0, 1]);
-    assert_eq!(call(&mut f, CALL, EE_SCREENS_UM_OP_KEYS_FREE, 0, 0), Some(1));
-    assert_eq!(call(&mut f, CALL, EE_SCREENS_UM_OP_KEYS_FREE, 0, 0), Some(0));
-    assert_eq!(call(&mut f, CALL, EE_SCREENS_UM_OP_KEYS_FREE, 0, 0), Some(0));
-    assert_eq!(f.log.iter().filter(|l| l.starts_with("loading_saved_game")).count(), 1);
-}
-
-#[test]
 fn the_event_factories() {
     let mut f = Fake::default();
     for id in [15, 0xffff_ff00] {
@@ -108,22 +93,24 @@ fn the_editor_form_and_forms() {
         "um_editor_form(1)\num_new_editor(1)\num_editor_form(1)\num_delete_editor(1)\num_clear_editor(1)"
     );
     let mut f = Fake::default();
-    f.answer("um_form_data_id", &[EE_SCREENS_UMC_FORM_MAIN_GAME as i64, 2]);
+    f.answer("um_form_data_id", &[EE_SCREENS_UMC_FORM_MAIN_GAME as i64, 30]);
     create_form(&mut f, 1, 2);
     create_form(&mut f, 1, 2);
     assert_eq!(f.calls(), "um_form_data_id(2)\num_new_main_game(1, 2)\num_form_data_id(2)\num_base_create_form(1, 2)");
 }
 
 #[test]
-fn the_superseded_choose_campaign_record_has_no_runtime_form() {
-    let mut f = Fake::default();
-    f.answer("um_form_data_id", &[10]);
-    assert_eq!(create_form(&mut f, 1, 2), 0);
-    assert_eq!(f.calls(), "um_form_data_id(2)");
-    assert!(crate::iced_ui::nav::model_backed(10).is_none());
+fn retired_test_campaign_and_demo_forms_have_no_runtime_owner() {
     let db = crate::iced_ui::ui_db::UiDb::repo();
-    for control in db.controls_of(10) {
-        assert!(db.control_events_at(10, control.form_index).next().is_none());
+    for id in [2, 10, 14, 39] {
+        let mut f = Fake::default();
+        f.answer("um_form_data_id", &[id as i64]);
+        assert_eq!(create_form(&mut f, 1, 2), 0);
+        assert_eq!(f.calls(), "um_form_data_id(2)");
+        assert!(crate::iced_ui::nav::model_backed(id).is_none());
+        for control in db.controls_of(id) {
+            assert!(db.control_events_at(id, control.form_index).next().is_none());
+        }
     }
 }
 
@@ -139,7 +126,14 @@ fn obsolete_won_forms_are_skipped_but_the_lobby_return_form_is_live() {
     let mut f = Fake::default();
     f.answer("um_form_data_id", &[30]).answer("um_base_create_form", &[42]);
     assert_eq!(create_form(&mut f, 1, 2), 42);
-    assert!(crate::iced_ui::creates_toolkit_control(30, 29));
+    let db = crate::iced_ui::ui_db::UiDb::repo();
+    let slots: Vec<_> = db
+        .controls_of(30)
+        .filter(|c| crate::iced_ui::creates_toolkit_control(30, c.form_index))
+        .map(|c| c.form_index)
+        .collect();
+    assert_eq!(slots, [29]);
+    assert_eq!(db.control("mps_message_of_the_day_text_label").unwrap().form_index, 29);
 }
 
 #[test]
@@ -161,6 +155,15 @@ fn retired_database_factories_have_no_toolkit_owners() {
 
     let db = crate::iced_ui::ui_db::UiDb::repo();
     let retired = [
+        T::kDbControlCheckBox as u32,
+        T::kDbControlRadioButton as u32,
+        T::kDbControlRadioTab as u32,
+        T::kDbControlNumberMultiLineEditBox as u32,
+        T::kDbControlNumberEditBox as u32,
+        T::kDbControlMultiLineEditBox as u32,
+        T::kDbControlEditBox as u32,
+        T::kDbControlListBox as u32,
+        T::kDbControlAutoSelectListBox as u32,
         T::kDbControlFileComboBox as u32,
         T::kDbControlFileListBox as u32,
         T::kDbControlStatusBar as u32,
@@ -176,14 +179,17 @@ fn retired_database_factories_have_no_toolkit_owners() {
     ];
     for control in db.controls() {
         if retired.contains(&control.control_type) {
-            assert!(!crate::iced_ui::creates_toolkit_form(control.form), "toolkit still needs {control:?}");
+            assert!(
+                !crate::iced_ui::creates_toolkit_control(control.form, control.form_index),
+                "toolkit still needs {control:?}"
+            );
         }
     }
 }
 
 #[test]
 fn retired_and_model_backed_forms_skip_control_layout_and_background_lookup() {
-    for id in [3, 4, 10, 25, 26] {
+    for id in [2, 3, 4, 10, 14, 25, 26, 39] {
         let mut f = Fake::default();
         f.answer("ct_form_id", &[id])
             .answer("bt_form_id", &[id])

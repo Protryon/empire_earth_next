@@ -10,7 +10,7 @@ use super::{
     campaign, campaign_editor, campaign_scenario, chat_input, chat_log, civ_builder, civ_choice, custom_campaign,
     diplomacy, editor_subscreens, editor_triggers, file_picker, game_tools, hud, hud_model, lan_lobby, main_menu,
     modal_dialog, nav, pause_menu, post_game, random_map, save_game, scenario_editor, scenario_intro, settings,
-    single_player, splash, theme, won_dialogs, won_internet, won_staging, ScreenId, ScreenSet,
+    single_player, splash, theme, won_dialogs, won_internet, won_staging, ScreenId,
 };
 
 #[cfg_attr(test, allow(dead_code))]
@@ -267,8 +267,6 @@ pub(super) struct Mailbox {
     pub(super) updated_modal_dialog: Option<modal_dialog::Snapshot>,
     #[cfg_attr(test, allow(dead_code))]
     pub(super) last_modal_dialog: Option<modal_dialog::Snapshot>,
-    /// from the graphics thread: the screens whose pictures did not load (the toolkit draws them again)
-    pub(super) failed: ScreenSet,
     /// from the screen: actions for the UI thread
     pub(super) outbox: Vec<ScreenAction>,
     /// from the screen: its probed widgets, as of its last frame

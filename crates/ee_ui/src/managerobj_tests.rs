@@ -307,3 +307,42 @@ fn redraw_dirties_all_visible_forms_before_copying_any() {
         )
     });
 }
+
+#[test]
+fn shortcuts_only_consume_uncaptured_keyboard_input() {
+    thread_local! {
+        static CAPTURED: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+        static PASSES: std::cell::RefCell<Vec<isize>> = const { std::cell::RefCell::new(Vec::new()) };
+    }
+    fn record(_: *mut c_void, op: Op, _: isize, action: isize, _: isize, _: isize, _: *mut f32) -> isize {
+        match op {
+            Op::MgrFormKeyboard => CAPTURED.get() as isize,
+            Op::MgrKeyboardShouldUpdate | Op::MgrMouseShouldUpdate => 1,
+            Op::MgrFormCall if matches!(action, F_UPDATE_KEYBOARD | F_UPDATE_MOUSE) => {
+                PASSES.with_borrow_mut(|calls| calls.push(action));
+                0
+            }
+            Op::MgrVirtUpdateKeyboard | Op::MgrVirtUpdateMouse => panic!("unexpected virtual input dispatch"),
+            _ => 0,
+        }
+    }
+    let c = Config { rasterizer: 0, sound: 0, surfaces: 1, depth: 16, string_table: 0, screen: 0 };
+    let m = EeUiManager::new(Host::new(core::ptr::null_mut(), Some(record)), c);
+    m.update_input(0.0, 0.0, || panic!("no active form"));
+    m.with(|s| {
+        s.stack.push(1);
+        s.force_update = true;
+    });
+    m.update_input(3.0, 4.0, || true);
+    assert!(!m.with(|s| s.force_update));
+    CAPTURED.set(true);
+    m.update_input(3.0, 4.0, || panic!("text entry owns the keyboard"));
+    CAPTURED.set(false);
+    m.update_input(3.0, 4.0, || false);
+    PASSES.with_borrow(|calls| {
+        assert_eq!(
+            calls.as_slice(),
+            [F_UPDATE_MOUSE, F_UPDATE_KEYBOARD, F_UPDATE_MOUSE, F_UPDATE_KEYBOARD, F_UPDATE_MOUSE]
+        );
+    });
+}

@@ -351,46 +351,6 @@ pub unsafe fn init_lbstring_in_place<T>(
 
 // ---- Public makers ----
 
-/// Constructs a Rust-allocated `UITriStateCheckBox`.
-///
-/// # Safety
-/// `text` is a live `UWideString*`, `font` is a live `GEFont*`, `form` is a live `UIForm*`.
-#[allow(clippy::too_many_arguments)]
-pub unsafe fn make_tristate(
-    id: u32,
-    text: *const c_void,
-    font: *mut c_void,
-    rect: UiRect,
-    form: *mut c_void,
-    index: u32,
-    border: u32,
-) -> *mut c_void {
-    // SAFETY: `ctl` is freshly allocated and its zeroed head initialized immediately below
-    unsafe {
-        let ctl = Box::into_raw(Box::new(RustControlObj::<EeUiButton> { head: core::mem::zeroed(), rust: None }));
-        let normal = manager_bitmap(form, 11);
-        let pressed = manager_bitmap(form, 12);
-        let box_rect = ee_ui_button_box_rect(rect, false);
-        init_button_in_place::<RustControlObj<EeUiButton>>(
-            ctl,
-            id,
-            normal,
-            ptr::null_mut(),
-            pressed,
-            box_rect,
-            form,
-            index,
-            border,
-        );
-        (*ctl).head.fields.mControlKind = EeUiControlKind::TriStateCheckBox;
-        let mut f = [rect.height(), 0.0, 0.0, 0.0];
-        if let Some(ref b) = (*ctl).rust {
-            ee_ui_button_call(b, EeUiButtonCall::TriInit, text as isize, font as isize, f.as_mut_ptr());
-        }
-        ctl.cast()
-    }
-}
-
 /// Constructs any of the 18 toolkit `UIControl` kinds described by `m` (`TblMake`).
 ///
 /// # Safety

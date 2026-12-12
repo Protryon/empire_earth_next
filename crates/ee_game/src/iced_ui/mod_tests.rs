@@ -26,24 +26,6 @@ fn every_toolkit_form_names_its_screen_and_the_pseudo_screens_have_none() {
     assert_eq!(ScreenId::from_form(999), None);
 }
 
-#[test]
-fn iced_draws_the_forms_of_the_enabled_screens_unless_the_toolkit_must() {
-    let forms = |enabled: &[ScreenId], toolkit_drawn: &[u32]| {
-        iced_drawn_forms(enabled.iter().copied(), toolkit_drawn).into_iter().collect::<Vec<_>>()
-    };
-    // the scenario editor's form (u32::MAX) with its main shell or with its sub-dialogs on
-    assert_eq!(forms(&[ScreenId::ScenarioEditor], &[]), [FORM_SCENARIO_EDITOR]);
-    assert_eq!(forms(&[ScreenId::EditorSubscreens], &[]), [FORM_SCENARIO_EDITOR]);
-    // the triggers dialog alone: drawn over the toolkit's editor, which stays the toolkit's
-    assert!(forms(&[ScreenId::EditorTriggers], &[]).is_empty());
-    // a form under a toolkit form is the toolkit's
-    assert_eq!(forms(&[ScreenId::Hud, ScreenId::PauseMenu], &[FORM_MAIN_GAME]), [FORM_PAUSE_MENU]);
-    assert_eq!(
-        forms(&ALL_SCREENS, &[]).len(),
-        ALL_SCREENS.iter().filter_map(|s| s.toolkit_form()).collect::<BTreeSet<_>>().len()
-    );
-}
-
 /// A runtime whose main menu and single player pictures are the tests' (no files, no fonts from disk).
 fn runtime_with_menus() -> (Runtime, main_menu::Assets, single_player::Assets) {
     let mut rt = Runtime::new();
@@ -97,34 +79,16 @@ fn the_hud_stays_under_a_dialog_and_comes_back_alone() {
     assert!(rt.layers.is_empty());
 }
 
-/// A visible toolkit form of the tests: its id, and whether its iced screen is on.
-fn screen_of(&(id, on): &(u32, bool)) -> Option<ScreenId> {
-    ScreenId::from_form(id).filter(|_| on)
-}
-
 #[test]
-fn the_iced_layers_are_the_run_of_iced_forms_at_the_top() {
-    // the HUD with the pause menu over it, both iced: both layers, bottom first
-    let split = split_stack(&[(FORM_MAIN_GAME, true), (FORM_PAUSE_MENU, true)], screen_of);
-    assert_eq!(split.iced.iter().map(|l| l.0).collect::<Vec<_>>(), [ScreenId::Hud, ScreenId::PauseMenu]);
-    assert!(split.toolkit_drawn.is_empty());
-
-    // the iced HUD under the toolkit's pause menu: iced draws nothing, the toolkit draws the HUD as well
-    let split = split_stack(&[(FORM_MAIN_GAME, true), (FORM_PAUSE_MENU, false)], screen_of);
-    assert!(split.iced.is_empty());
-    assert_eq!(split.toolkit_drawn, [(FORM_MAIN_GAME, true)]);
-
-    // the toolkit's HUD under the iced pause menu: the pause menu alone
-    let split = split_stack(&[(FORM_MAIN_GAME, false), (FORM_PAUSE_MENU, true)], screen_of);
-    assert_eq!(split.iced.iter().map(|l| l.0).collect::<Vec<_>>(), [ScreenId::PauseMenu]);
-    assert!(split.toolkit_drawn.is_empty());
-
-    // the civilization builder and its name dialog: one layer, named by the top form
-    let split = split_stack(&[(FORM_CIV_BUILDER, true), (FORM_CIV_NAME, true)], screen_of);
-    assert_eq!(split.iced.iter().map(|l| l.0).collect::<Vec<_>>(), [ScreenId::CivName]);
-
-    // nothing up
-    assert!(split_stack(&[], screen_of).iced.is_empty());
+fn visible_layers_keep_stack_order_and_resolve_each_layer_once() {
+    let ids = |forms: &[u32]| {
+        visible_layers(forms, |&id| ScreenId::from_form(id)).into_iter().map(|l| l.0).collect::<Vec<_>>()
+    };
+    assert_eq!(ids(&[FORM_MAIN_GAME, FORM_PAUSE_MENU]), [ScreenId::Hud, ScreenId::PauseMenu]);
+    assert_eq!(ids(&[FORM_CIV_BUILDER, FORM_CIV_NAME]), [ScreenId::CivName]);
+    assert_eq!(ids(&[FORM_SCENARIO_EDITOR]), [ScreenId::ScenarioEditor]);
+    assert_eq!(ids(&[FORM_MAIN_GAME, 999, FORM_PAUSE_MENU]), [ScreenId::PauseMenu]);
+    assert!(ids(&[]).is_empty());
 }
 
 #[test]

@@ -3,11 +3,11 @@
 Verified by `python3 -I tools/port/extern_c_classify.py --check` (uses the same non-test file filter and
 regex as `tools/port/unsafe_census.py`, so totals match `extern_c_fn` 1-to-1).
 
-- **Total `extern "C" fn` definitions:** 172
-- **(a) Foreign callbacks (keep):** 13
-- **(b) Rust-only seams (burn down):** 159
-  - Active core crates (`ee_game` non-screens, `ee_base`, `ee_data`, `ee_sim`, `ee_net`): 29
-  - Legacy UI / WON / render (`ee_game/src/screens/`, `ee_ui`, `ee_won_gui`, `ee_won_lobby`, `ee_won_net`, `ee_render`): 130
+- **Total `extern "C" fn` definitions:** 118
+- **(a) Foreign callbacks (keep):** 12
+- **(b) Rust-only seams (burn down):** 106
+  - Active core crates (`ee_game` non-screens, `ee_base`, `ee_data`, `ee_sim`, `ee_net`): 18
+  - Legacy UI / WON / render (`ee_game/src/screens/`, `ee_ui`, `ee_won_lobby`, `ee_won_net`, `ee_render`): 88
 
 > Note: Win32 `extern "system" fn` callbacks (e.g. `WndProc`, VEH, `timeSetEvent`, `CreateThread` thunk) and
 > C Lua `extern "C-unwind" fn` callbacks are real foreign ABI callbacks not counted under `extern "C" fn`.
@@ -33,26 +33,15 @@ regex as `tools/port/unsafe_census.py`, so totals match `extern_c_fn` 1-to-1).
 
 ### Active core crates
 
-#### `ee_game` (20)
+#### `ee_game` (9)
 
 | File | Function | Note |
 | --- | --- | --- |
-| `ee_game/src/fixture/ffi.rs` | `ee_fixture_lobby_work` | former C++ callback / host seam (only called by Rust) |
 | `ee_game/src/fixture/poll.rs` | `present_hook` | former C++ callback / host seam (only called by Rust) |
 | `ee_game/src/gamecpp/server_direct.rs` | `cancel_game_callback` | former C++ callback / host seam (only called by Rust) |
 | `ee_game/src/preload.rs` | `load_game_error_done` | former C++ callback / host seam (only called by Rust) |
-| `ee_game/src/won_front.rs` | `on_game_password` | former C++ callback / host seam (only called by Rust) |
-| `ee_game/src/won_front.rs` | `collect` | former C++ callback / host seam (only called by Rust) |
-| `ee_game/src/won_front.rs` | `collect` | former C++ callback / host seam (only called by Rust) |
-| `ee_game/src/won_front.rs` | `front_host` | former C++ callback / host seam (only called by Rust) |
-| `ee_game/src/won_glue.rs` | `pack_shift_host` | former C++ callback / host seam (only called by Rust) |
-| `ee_game/src/won_glue.rs` | `won_gui_ref` | former C++ callback / host seam (only called by Rust) |
-| `ee_game/src/won_glue.rs` | `img_text_browse` | former C++ callback / host seam (only called by Rust) |
-| `ee_game/src/won_glue.rs` | `won_rc_free` | former C++ callback / host seam (only called by Rust) |
 | `ee_game/src/won_glue.rs` | `open` | former C++ callback / host seam (only called by Rust) |
-| `ee_game/src/won_glue.rs` | `forward_event` | former C++ callback / host seam (only called by Rust) |
 | `ee_game/src/won_glue.rs` | `glue_host` | former C++ callback / host seam (only called by Rust) |
-| `ee_game/src/won_glue.rs` | `send_connect_status` | former C++ callback / host seam (only called by Rust) |
 | `ee_game/src/won_glue.rs` | `return_from_game` | former C++ callback / host seam (only called by Rust) |
 | `ee_game/src/won_glue.rs` | `start_hosted_game` | former C++ callback / host seam (only called by Rust) |
 | `ee_game/src/won_glue.rs` | `sink` | former C++ callback / host seam (only called by Rust) |
@@ -74,33 +63,22 @@ regex as `tools/port/unsafe_census.py`, so totals match `extern_c_fn` 1-to-1).
 
 ### Legacy UI / WON / render crates
 
-#### `ee_game/screens` (49)
+#### `ee_game/screens` (19)
 
 | File | Function | Note |
 | --- | --- | --- |
+| `ee_game/src/screens/dialog/request.rs` | `callback` | Rust dialog request test callback |
 | `ee_game/src/screens/ae_direct.rs` | `run` | former C++ screen / UI callback seam (slated for iced Phase 3) |
 | `ee_game/src/screens/civ_direct2.rs` | `cb_answer_write` | former C++ screen / UI callback seam (slated for iced Phase 3) |
 | `ee_game/src/screens/civ_direct2.rs` | `cb_answer_delete` | former C++ screen / UI callback seam (slated for iced Phase 3) |
 | `ee_game/src/screens/civ_direct2.rs` | `cb_answer_accept` | former C++ screen / UI callback seam (slated for iced Phase 3) |
 | `ee_game/src/screens/editor_selt_direct.rs` | `main` | `PlatThreadMain` callback (wrapped by Rust `PlatThreadCreate`) |
-| `ee_game/src/screens/editor_setlb_direct.rs` | `terrain_line_make` | former C++ screen / UI callback seam (slated for iced Phase 3) |
-| `ee_game/src/screens/editor_setlb_direct.rs` | `terrain_line_clone` | former C++ screen / UI callback seam (slated for iced Phase 3) |
-| `ee_game/src/screens/editor_setlb_direct.rs` | `terrain_line_free` | former C++ screen / UI callback seam (slated for iced Phase 3) |
-| `ee_game/src/screens/editor_setlb_direct.rs` | `terrain_line_assign` | former C++ screen / UI callback seam (slated for iced Phase 3) |
-| `ee_game/src/screens/editor_setlb_direct.rs` | `null_line_text` | former C++ screen / UI callback seam (slated for iced Phase 3) |
-| `ee_game/src/screens/editor_setlb_direct.rs` | `null_line_from_text` | former C++ screen / UI callback seam (slated for iced Phase 3) |
-| `ee_game/src/screens/editor_setlb_direct.rs` | `color_line_make` | former C++ screen / UI callback seam (slated for iced Phase 3) |
-| `ee_game/src/screens/editor_setlb_direct.rs` | `color_line_clone` | former C++ screen / UI callback seam (slated for iced Phase 3) |
-| `ee_game/src/screens/editor_setlb_direct.rs` | `color_line_free` | former C++ screen / UI callback seam (slated for iced Phase 3) |
-| `ee_game/src/screens/editor_setlb_direct.rs` | `color_line_assign` | former C++ screen / UI callback seam (slated for iced Phase 3) |
-| `ee_game/src/screens/post_game_ffi.rs` | `ee_screens_pgs_format` | former C++ screen / UI callback seam (slated for iced Phase 3) |
 | `ee_game/src/screens/question_answers_ffi.rs` | `seia_export` | former C++ screen / UI callback seam (slated for iced Phase 3) |
 | `ee_game/src/screens/question_answers_ffi.rs` | `seia_import` | former C++ screen / UI callback seam (slated for iced Phase 3) |
 | `ee_game/src/screens/question_answers_ffi.rs` | `ee_screens_save_send` | former C++ screen / UI callback seam (slated for iced Phase 3) |
 | `ee_game/src/screens/question_answers_ffi.rs` | `ee_screens_save_post` | former C++ screen / UI callback seam (slated for iced Phase 3) |
 | `ee_game/src/screens/question_answers_ffi.rs` | `boot_yes` | former C++ screen / UI callback seam (slated for iced Phase 3) |
 | `ee_game/src/screens/question_answers_ffi.rs` | `boot_no` | former C++ screen / UI callback seam (slated for iced Phase 3) |
-| `ee_game/src/screens/scr_direct.rs` | `delete_selected_file` | former C++ screen / UI callback seam (slated for iced Phase 3) |
 | `ee_game/src/screens/scr_direct.rs` | `no_custom_campaigns` | former C++ screen / UI callback seam (slated for iced Phase 3) |
 | `ee_game/src/screens/scr_direct.rs` | `close_campaign` | former C++ screen / UI callback seam (slated for iced Phase 3) |
 | `ee_game/src/screens/scr_direct.rs` | `restore_default_yes` | former C++ screen / UI callback seam (slated for iced Phase 3) |
@@ -108,23 +86,6 @@ regex as `tools/port/unsafe_census.py`, so totals match `extern_c_fn` 1-to-1).
 | `ee_game/src/screens/single_player_ffi.rs` | `ee_screens_join_restart_client` | former C++ screen / UI callback seam (slated for iced Phase 3) |
 | `ee_game/src/screens/str_direct.rs` | `assign_text` | former C++ screen / UI callback seam (slated for iced Phase 3) |
 | `ee_game/src/screens/texts_calls.rs` | `sink` | former C++ screen / UI callback seam (slated for iced Phase 3) |
-| `ee_game/src/screens/ui15a_direct.rs` | `cb` | former C++ screen / UI callback seam (slated for iced Phase 3) |
-| `ee_game/src/screens/ui15a_direct.rs` | `cb` | former C++ screen / UI callback seam (slated for iced Phase 3) |
-| `ee_game/src/screens/ui15a_direct.rs` | `cb` | former C++ screen / UI callback seam (slated for iced Phase 3) |
-| `ee_game/src/screens/ui_make.rs` | `won_null_text` | former C++ screen / UI callback seam (slated for iced Phase 3) |
-| `ee_game/src/screens/ui_make.rs` | `won_null_from_text` | former C++ screen / UI callback seam (slated for iced Phase 3) |
-| `ee_game/src/screens/ui_make.rs` | `won_rooms_make` | former C++ screen / UI callback seam (slated for iced Phase 3) |
-| `ee_game/src/screens/ui_make.rs` | `won_rooms_clone` | former C++ screen / UI callback seam (slated for iced Phase 3) |
-| `ee_game/src/screens/ui_make.rs` | `won_rooms_free` | former C++ screen / UI callback seam (slated for iced Phase 3) |
-| `ee_game/src/screens/ui_make.rs` | `won_rooms_assign` | former C++ screen / UI callback seam (slated for iced Phase 3) |
-| `ee_game/src/screens/ui_make.rs` | `won_games_make` | former C++ screen / UI callback seam (slated for iced Phase 3) |
-| `ee_game/src/screens/ui_make.rs` | `won_games_clone` | former C++ screen / UI callback seam (slated for iced Phase 3) |
-| `ee_game/src/screens/ui_make.rs` | `won_games_free` | former C++ screen / UI callback seam (slated for iced Phase 3) |
-| `ee_game/src/screens/ui_make.rs` | `won_games_assign` | former C++ screen / UI callback seam (slated for iced Phase 3) |
-| `ee_game/src/screens/ui_make.rs` | `won_stat_make` | former C++ screen / UI callback seam (slated for iced Phase 3) |
-| `ee_game/src/screens/ui_make.rs` | `won_stat_clone` | former C++ screen / UI callback seam (slated for iced Phase 3) |
-| `ee_game/src/screens/ui_make.rs` | `won_stat_free` | former C++ screen / UI callback seam (slated for iced Phase 3) |
-| `ee_game/src/screens/ui_make.rs` | `won_stat_assign` | former C++ screen / UI callback seam (slated for iced Phase 3) |
 
 #### `ee_ui` (10)
 
@@ -141,23 +102,11 @@ regex as `tools/port/unsafe_census.py`, so totals match `extern_c_fn` 1-to-1).
 | `ee_ui/src/lle_make.rs` | `wline_text` | former C++ UI callback seam (slated for iced Phase 3) |
 | `ee_ui/src/lle_make.rs` | `wline_from_text` | former C++ UI callback seam (slated for iced Phase 3) |
 
-#### `ee_won_gui` (8)
+#### `ee_won_lobby` (20)
 
 | File | Function | Note |
 | --- | --- | --- |
-| `ee_won_gui/src/clipobj.rs` | `get_text` | former C++ WON GUI callback seam (slated for iced Phase 3) |
-| `ee_won_gui/src/clipobj.rs` | `set_text` | former C++ WON GUI callback seam (slated for iced Phase 3) |
-| `ee_won_gui/src/clipobj.rs` | `free_text` | former C++ WON GUI callback seam (slated for iced Phase 3) |
-| `ee_won_gui/src/compcfg.rs` | `ee_won_cc_append` | former C++ WON GUI callback seam (slated for iced Phase 3) |
-| `ee_won_gui/src/compcfg.rs` | `byte_sink` | former C++ WON GUI callback seam (slated for iced Phase 3) |
-| `ee_won_gui/src/compcfg.rs` | `unit_sink` | former C++ WON GUI callback seam (slated for iced Phase 3) |
-| `ee_won_gui/src/compmade.rs` | `number_sort` | former C++ WON GUI callback seam (slated for iced Phase 3) |
-| `ee_won_gui/src/listenobj.rs` | `seen` | former C++ WON GUI callback seam (slated for iced Phase 3) |
-
-#### `ee_won_lobby` (22)
-
-| File | Function | Note |
-| --- | --- | --- |
+| `ee_won_lobby/src/text_handle.rs` | `free` | Final reference callback for lobby texts and network objects |
 | `ee_won_lobby/src/dlgsplit.rs` | `sink` | former C++ WON lobby callback / host seam |
 | `ee_won_lobby/src/eegamefn.rs` | `host` | former C++ WON lobby callback / host seam |
 | `ee_won_lobby/src/eeresource.rs` | `ee_won_eeresource_destroy` | former C++ WON lobby callback / host seam |
@@ -165,8 +114,6 @@ regex as `tools/port/unsafe_census.py`, so totals match `extern_c_fn` 1-to-1).
 | `ee_won_lobby/src/gamelogic.rs` | `u16_to_u32_sink` | former C++ WON lobby callback / host seam |
 | `ee_won_lobby/src/gamelogic.rs` | `vec_u8_sink` | former C++ WON lobby callback / host seam |
 | `ee_won_lobby/src/gameprv.rs` | `vec_sink` | former C++ WON lobby callback / host seam |
-| `ee_won_lobby/src/gameprv.rs` | `lobby_timer_callback` | former C++ WON lobby callback / host seam |
-| `ee_won_lobby/src/gameprv.rs` | `lobby_logic_event_hook` | former C++ WON lobby callback / host seam |
 | `ee_won_lobby/src/gameprv.rs` | `wide_u32_sink` | former C++ WON lobby callback / host seam |
 | `ee_won_lobby/src/lobbyconf.rs` | `sink_vec` | former C++ WON lobby callback / host seam |
 | `ee_won_lobby/src/logics.rs` | `ping_body_run` | former C++ WON lobby callback / host seam |
@@ -180,7 +127,7 @@ regex as `tools/port/unsafe_census.py`, so totals match `extern_c_fn` 1-to-1).
 | `ee_won_lobby/src/netlogicops.rs` | `take` | former C++ WON lobby callback / host seam |
 | `ee_won_lobby/src/wonnet.rs` | `ee_won_wonnet_call` | former C++ WON lobby callback / host seam |
 
-#### `ee_won_net` (30)
+#### `ee_won_net` (29)
 
 | File | Function | Note |
 | --- | --- | --- |
@@ -214,7 +161,7 @@ regex as `tools/port/unsafe_census.py`, so totals match `extern_c_fn` 1-to-1).
 | `ee_won_net/src/virt.rs` | `ee_won_virt_socket_hook` | former C++ WON net callback / factory / virtual seam |
 | `ee_won_net/src/virt.rs` | `ee_won_virt_route` | former C++ WON net callback / factory / virtual seam |
 
-#### `ee_render` (12)
+#### `ee_render` (10)
 
 | File | Function | Note |
 | --- | --- | --- |
@@ -223,8 +170,6 @@ regex as `tools/port/unsafe_census.py`, so totals match `extern_c_fn` 1-to-1).
 | `ee_render/src/ge/cppobj.rs` | `bitmap_free` | former C++ renderer callback / destructor seam |
 | `ee_render/src/ge/cppobj.rs` | `font_free` | former C++ renderer callback / destructor seam |
 | `ee_render/src/ge/cppobj.rs` | `font_bitmap_free` | former C++ renderer callback / destructor seam |
-| `ee_render/src/ge/cppobj.rs` | `material_free` | former C++ renderer callback / destructor seam |
-| `ee_render/src/ge/cppobj.rs` | `model_free` | former C++ renderer callback / destructor seam |
 | `ee_render/src/ge/cppobj.rs` | `texture_free` | former C++ renderer callback / destructor seam |
 | `ee_render/src/ge/cppobj.rs` | `surface_free` | former C++ renderer callback / destructor seam |
 | `ee_render/src/ge/font_ffi.rs` | `measure` | former C++ renderer callback / destructor seam |

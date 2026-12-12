@@ -294,22 +294,19 @@ pub const EE_SCREENS_SEPL_OP_COMBO_SELECTION_RAW: u32 = 117;
 pub const EE_SCREENS_SEPX_FONT_HEIGHT: u32 = 120;
 /// The controls by kind (their handle answered), each with the record's font, text, numbers and the rectangle f:
 /// a label, an edit box, a combo box (with the epochs' titles), the max player combo, a check box, a slider, the unit
-/// types radio, the tech list, the select, tab, set players, colour and diplomacy buttons, a radio, a tri-state, the
+/// types radio, the tech list, the select, tab, set players, colour and diplomacy buttons, a radio, the
 /// trigger screens' combo boxes (a shell of kind i0, the scenario's with its
 /// arguments, the plain one), a text button, the unit lists (plain, effect, object, the unit tab's).
 pub const EE_SCREENS_SEPX_MAKE_LABEL: u32 = 121;
 pub const EE_SCREENS_SEPX_MAKE_EDIT: u32 = 122;
 pub const EE_SCREENS_SEPX_MAKE_COMBO: u32 = 123;
 pub const EE_SCREENS_SEPX_MAKE_COMBO_EPOCHS: u32 = 124;
-pub const EE_SCREENS_SEPX_MAKE_MAX_PLAYER: u32 = 125;
 pub const EE_SCREENS_SEPX_MAKE_CHECK: u32 = 126;
 pub const EE_SCREENS_SEPX_MAKE_SLIDER: u32 = 127;
 pub const EE_SCREENS_SEPX_MAKE_TECH_LIST: u32 = 129;
-pub const EE_SCREENS_SEPX_MAKE_SELECT: u32 = 130;
 pub const EE_SCREENS_SEPX_MAKE_COLOR: u32 = 133;
 pub const EE_SCREENS_SEPX_MAKE_DIPLOMACY: u32 = 134;
 pub const EE_SCREENS_SEPX_MAKE_RADIO: u32 = 135;
-pub const EE_SCREENS_SEPX_MAKE_TRISTATE: u32 = 136;
 pub const EE_SCREENS_SEPX_MAKE_SHELL_COMBO: u32 = 138;
 pub const EE_SCREENS_SEPX_MAKE_SCENARIO_COMBO: u32 = 140;
 pub const EE_SCREENS_SEPX_MAKE_PLAIN_COMBO: u32 = 141;
@@ -335,7 +332,6 @@ pub const EE_SCREENS_SEPX_COLOR_LIST: u32 = 156;
 pub const EE_SCREENS_SEPX_COLOR_BUTTON: u32 = 157;
 pub const EE_SCREENS_SEPX_COLOR_CHECK: u32 = 158;
 pub const EE_SCREENS_SEPX_COLOR_RADIO: u32 = 159;
-pub const EE_SCREENS_SEPX_COLOR_TRISTATE: u32 = 160;
 pub const EE_SCREENS_SEPX_EDIT_TEXT: u32 = 161;
 pub const EE_SCREENS_SEPX_COMBO_TEXT_BG: u32 = 162;
 pub const EE_SCREENS_SEPX_COMBO_SELECT_BLUE: u32 = 163;
@@ -444,26 +440,13 @@ unsafe fn make(x: &mut Sepx, p: [usize; 3]) -> i32 {
             }
             h
         }
-        EE_SCREENS_SEPL_MAX_PLAYER => {
-            let h = made(x, EE_SCREENS_SEPX_MAKE_MAX_PLAYER, sized(whole(c.w), 20.0), [0; 4]);
-            if fg {
-                set(x, h, EE_SCREENS_SEPX_COLOR_COMBO, [yellow, 0, 0, 0], 0.0);
-            }
-            set(x, h, EE_SCREENS_SEPX_COMBO_SELECT_BLUE, [0; 4], 0.0);
-            if c.bg2 >= 0.0 {
-                set(x, h, EE_SCREENS_SEPX_COMBO_TEXT_BG, [0; 4], c.bg2);
-            }
-            h
-        }
-        EE_SCREENS_SEPL_CHECK | EE_SCREENS_SEPL_TRISTATE => {
-            let tri = c.kind == EE_SCREENS_SEPL_TRISTATE;
-            let h = made(x, if tri { EE_SCREENS_SEPX_MAKE_TRISTATE } else { EE_SCREENS_SEPX_MAKE_CHECK }, rect, [0; 4]);
+        EE_SCREENS_SEPL_CHECK => {
+            let h = made(x, EE_SCREENS_SEPX_MAKE_CHECK, rect, [0; 4]);
             if c.bg >= 0.0 {
                 set(x, h, EE_SCREENS_SEPX_BG, [0; 4], c.bg);
             }
             if fg {
-                let op = if tri { EE_SCREENS_SEPX_COLOR_TRISTATE } else { EE_SCREENS_SEPX_COLOR_CHECK };
-                set(x, h, op, [yellow, 0, 0, 0], 0.0);
+                set(x, h, EE_SCREENS_SEPX_COLOR_CHECK, [yellow, 0, 0, 0], 0.0);
             }
             h
         }
@@ -508,11 +491,6 @@ unsafe fn make(x: &mut Sepx, p: [usize; 3]) -> i32 {
                 set(x, h, EE_SCREENS_SEPX_COLOR_LIST, [yellow, 0, 0, 0], 0.0);
             }
             set(x, h, EE_SCREENS_SEPX_LIST_SCROLL_BG, [0; 4], c.bg2);
-            set(x, h, EE_SCREENS_SEPX_BG, [0; 4], c.bg);
-            h
-        }
-        EE_SCREENS_SEPL_SELECT => {
-            let h = made(x, EE_SCREENS_SEPX_MAKE_SELECT, sized(40.0, 25.0), [0; 4]);
             set(x, h, EE_SCREENS_SEPX_BG, [0; 4], c.bg);
             h
         }

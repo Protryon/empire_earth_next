@@ -11,6 +11,15 @@ use crate::screens::editor_players::SeplHost;
 
 struct Host;
 
+impl ObjectHost for Host {
+    fn scenario_names(&mut self, kind: u32) -> Vec<String> {
+        let manager = crate::screens::editor_trigx_ffi::scenario_manager();
+        let mut names = Vec::new();
+        ee_sim::scenario::entry::ee_scenario_en_list_names(manager, kind, &mut names);
+        names.into_iter().map(|name| String::from_utf8_lossy(&name).into_owned()).collect()
+    }
+}
+
 impl SeplHost for Host {
     fn op(&mut self, op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [f32; 4]) -> i32 {
         let p = p.map(|x| x as *mut c_void);
@@ -82,7 +91,6 @@ pub unsafe fn ee_screens_seob_call(screen: *const EeScreensSeObject, what: u32, 
         EE_SCREENS_SEOB_REFRESH => o.refresh(h),
         EE_SCREENS_SEOB_SHOW => o.show(h),
         EE_SCREENS_SEOB_HIDE => o.hide(h),
-        EE_SCREENS_SEOB_CHECK_CHANGED => o.check_changed(h, a, b as i32),
         EE_SCREENS_SEOB_CLEAR_UNIT_LIST => o.clear_unit_list(h),
         EE_SCREENS_SEOB_DEACTIVATE => o.deactivate(h),
         EE_SCREENS_SEOB_LIST_OP => o.list_op(h, a as i32, b),

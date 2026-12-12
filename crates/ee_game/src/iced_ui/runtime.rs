@@ -1121,11 +1121,7 @@ pub fn draw_frame() {
         let rt = slot.get_or_insert_with(|| Box::new(Runtime::new()));
         for texts in opened {
             if let Err((id, problem)) = rt.open(texts) {
-                debug_out(&format!(
-                    "iced: the {}'s pictures did not load ({problem}); the toolkit draws it\n",
-                    id.name()
-                ));
-                mailbox(|m| m.failed.insert(id));
+                debug_out(&format!("iced: failed to load pictures for {} ({problem}).\n", id.name()));
             }
         }
         if let Some(snap) = updated_rmap {
@@ -1308,10 +1304,25 @@ pub fn draw_frame() {
             ee_base::plat_core::time::PlatTimeMilliseconds64(),
         );
         for screen in rt.layers.iter_mut() {
+            if let Screen::EditorSubscreens(editor) = screen {
+                if stack.last() != Some(&ScreenId::EditorSubscreens) {
+                    editor.cancel_tech_repeat();
+                }
+            }
             screen.set_pointer_rest(rested);
         }
         let help_shown = rt.layers.last().is_some_and(|s| s.help_shown(rested));
+        let mut cancel_tech_repeat = false;
         for (event, at) in events {
+            // Captured or off-widget releases need not reach the transfer button's mouse area.
+            match &event {
+                Event::Mouse(iced_core::mouse::Event::ButtonReleased(iced_core::mouse::Button::Left))
+                | Event::Window(iced_core::window::Event::Unfocused) => cancel_tech_repeat = true,
+                Event::Mouse(iced_core::mouse::Event::ButtonPressed(iced_core::mouse::Button::Left)) => {
+                    cancel_tech_repeat = false
+                }
+                _ => {}
+            }
             match at {
                 Some(point) => rt.overlay.push_at([event], point),
                 None => rt.overlay.push(event),
@@ -1388,10 +1399,19 @@ pub fn draw_frame() {
             };
             // the frame's scale, handed to the screens before they lay out (no ambient state)
             let scale = target.scale();
-            for screen in layers.iter_mut() {
-                screen.set_render_scale(scale);
-            }
             logical_size = Size::new(t.logical.0 as f32, t.logical.1 as f32);
+            let top = layers.len().saturating_sub(1);
+            for (i, screen) in layers.iter_mut().enumerate() {
+                screen.set_render_scale(scale);
+                if let Screen::Hud(hud) = screen {
+                    hud.set_pointer(
+                        Point::new(pointer.x, pointer.y),
+                        i == top,
+                        logical_size,
+                        ee_base::plat_core::time::PlatTimeMilliseconds64(),
+                    );
+                }
+            }
             messages =
                 overlay.frame(&target, Point::new(pointer.x, pointer.y), bottom.backdrop(), &mut clipboard, |size| {
                     layers
@@ -1404,7 +1424,14 @@ pub fn draw_frame() {
         let text_focused = rt.overlay.text_focused();
         let focusable_bounds = rt.overlay.focusable_bounds().to_vec();
         let Some(screen) = rt.layers.last_mut() else { return };
-        let sent: Vec<ScreenAction> = messages.into_iter().flat_map(|m| screen.update(m)).collect();
+        let mut sent: Vec<ScreenAction> = messages.into_iter().flat_map(|m| screen.update(m)).collect();
+        if let Screen::EditorSubscreens(editor) = screen {
+            if cancel_tech_repeat {
+                editor.cancel_tech_repeat();
+            } else if let Some(step) = editor.repeat_tech_move(ee_base::plat_core::time::PlatTimeMilliseconds64()) {
+                sent.extend(screen.update(ScreenMessage::EditorSubscreens(step)));
+            }
+        }
         let hud_hit_rects = match screen {
             Screen::Hud(h) => h.hit_rects(logical_size),
             Screen::ScenarioEditor(se) => se.hit_rects(logical_size),

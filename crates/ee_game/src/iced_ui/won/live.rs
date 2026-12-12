@@ -142,6 +142,9 @@ impl won_internet::WonInternetHost for LiveWonInternetHost {
         String::new()
     }
 
+    fn login_help(&mut self) -> std::sync::Arc<str> {
+        ee_won_lobby::gameprv::login_help()
+    }
     fn server_news(&mut self) -> String {
         ee_won_lobby::gameprv::init_detail()
     }
@@ -154,6 +157,9 @@ impl won_internet::WonInternetHost for LiveWonInternetHost {
         }
     }
 
+    fn documents(&mut self) -> std::sync::Arc<ee_won_lobby::lanview::InternetDocuments> {
+        ee_won_lobby::lanview::internet_documents()
+    }
     fn settings(&mut self) -> won_internet::options::Settings {
         use ee_won_lobby::lanview;
         won_internet::options::Settings {
@@ -223,6 +229,10 @@ impl won_internet::WonInternetHost for LiveWonInternetHost {
             .collect()
     }
 
+    fn friends(&mut self) -> Vec<ee_won_lobby::lanview::InternetFriend> {
+        ee_won_lobby::lanview::internet_friends()
+    }
+
     fn players(&mut self) -> Vec<won_internet::WonPlayerRow> {
         ee_won_lobby::lanview::internet_players()
             .into_iter()
@@ -282,6 +292,7 @@ impl won_internet::WonInternetHost for LiveWonInternetHost {
         } else {
             use ee_won_lobby::{gameprv::LoginPage, lanview::AccountHelp};
             Some(match ee_won_lobby::gameprv::login_page() {
+                LoginPage::Help => won_internet::WonSubView::LoginHelp,
                 LoginPage::Announcements => won_internet::WonSubView::Login,
                 LoginPage::CreateAccount => won_internet::WonSubView::CreateAccount,
                 LoginPage::LostPassword => won_internet::WonSubView::AccountHelp(AccountHelp::Password),
@@ -410,6 +421,7 @@ pub(in super::super) fn dispatch_won_internet_action(action: won_internet::Actio
                 won_internet::RootTab::DirectConnect => lanview::open_lan_tab(LanTab::DirectConnect),
             }
         }
+        won_internet::Action::ReloadDocuments => ee_won_lobby::lanview::reload_internet_documents(),
         won_internet::Action::Settings(change) => change.apply(),
         won_internet::Action::OpenOptions => {
             ee_won_lobby::lanview::open_lan_tab(ee_won_lobby::lanview::LanTab::Options)
@@ -419,7 +431,7 @@ pub(in super::super) fn dispatch_won_internet_action(action: won_internet::Actio
             ee_won_lobby::lanview::submit_account(ee_won_lobby::lanview::AccountRequest::Help(kind, &input));
         }
         won_internet::Action::OpenCreateAccount => ee_won_lobby::lanview::open_create_account(),
-        won_internet::Action::OpenTou => ee_won_lobby::lanview::open_tou(),
+        won_internet::Action::OpenLoginHelp => ee_won_lobby::lanview::open_login_help(),
         won_internet::Action::OpenCredits => ee_won_lobby::lanview::open_credits(),
         won_internet::Action::AcceptTou => ee_won_lobby::lanview::end_dialog(true),
         won_internet::Action::DeclineTou | won_internet::Action::CloseCredits => {
@@ -452,6 +464,7 @@ pub(in super::super) fn dispatch_won_internet_action(action: won_internet::Actio
         won_internet::Action::JoinRoom { room_id, room_name } => {
             ee_won_lobby::lanview::internet_join_room(room_id, &room_name)
         }
+        won_internet::Action::Friend(action) => ee_won_lobby::lanview::internet_friend_action(action),
         won_internet::Action::AddFriend { player_id, player_name } => ee_won_lobby::lanview::internet_player_action(
             ee_won_lobby::lanview::ClientId(player_id),
             &player_name,

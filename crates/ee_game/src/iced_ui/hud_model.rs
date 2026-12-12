@@ -23,6 +23,8 @@ pub(crate) struct BoxVisuals {
     pub(crate) bar_icons: BTreeMap<u32, usize>,
     /// Bar control -> bar colour code (`1` blue, `2` yellow, `3` green).
     pub(crate) bar_colors: BTreeMap<u32, u8>,
+    /// The cost label bound to an improvement button for this selection.
+    cost_labels: BTreeMap<u32, u32>,
     /// Current selection's improvement IDs, independent of the two sprite indices.
     improvements: [Option<i32>; super::hud::CTL_UPGRADE_COUNT],
     /// Improvement button (`69..=77`) -> `(normal icon, pressed icon)`.
@@ -35,7 +37,7 @@ pub(crate) struct HudModel {
     /// Line zero by form slot. A missing entry uses the database initial value. An empty line is an explicit clear.
     labels: BTreeMap<u32, String>,
     help_due: Option<u64>,
-    pub(crate) label_colors: BTreeMap<u32, [f32; 3]>,
+    pub(crate) player_colors: BTreeMap<u32, [f32; 3]>,
     pub(crate) covering_rects: Vec<[f32; 4]>,
     /// Bar help changes independently of the selection's icons and persists until the next write.
     pub(crate) help_ids: BTreeMap<u32, u32>,
@@ -44,6 +46,7 @@ pub(crate) struct HudModel {
     groups: BTreeMap<u32, bool>,
     backgrounds: BTreeMap<u32, bool>,
     commands: BTreeMap<u32, CommandFace>,
+    command_sprites: BTreeMap<u32, u32>,
     targets: BTreeMap<u32, CommandTarget>,
     command_refusals: BTreeMap<u32, u32>,
     /// Occupancy as of the latest refresh, hotkey or HUD click.
@@ -86,7 +89,7 @@ pub(crate) fn box_index(slot: i64) -> Option<u32> {
         EE_SCREENS_BOX_CTL_PORTRAIT => Some(CTL_PORTRAIT),
         EE_SCREENS_BOX_CTL_NAME => Some(CTL_UNIT_NAME),
         EE_SCREENS_BOX_CTL_CIV => Some(CTL_CIV_NAME),
-        EE_SCREENS_BOX_CTL_ARMOR_TITLE => Some(41),
+        EE_SCREENS_BOX_CTL_ARMOR_TITLE => Some(CTL_ARMOR_TITLE),
         _ => crate::screens::status_box_calls::bar_control_index(slot),
     }
 }
@@ -120,6 +123,8 @@ pub(crate) enum BarWrite {
 pub(crate) enum BoxWrite {
     Reset,
     Improvement(i32),
+    CostLabel(i64),
+    Cost(String),
     Icon { pressed: bool, cell: usize },
     Bar(BarWrite),
     BarIcon(usize),
@@ -145,8 +150,8 @@ pub(crate) fn box_label_index(form_id: u32, slot: i64) -> Option<u32> {
 }
 
 pub(crate) fn status_label(index: u32) -> bool {
-    use super::hud::{CTL_CIV_NAME, CTL_UNIT_NAME};
-    matches!(index, 41 | CTL_UNIT_NAME | CTL_CIV_NAME)
+    use super::hud::{CTL_ARMOR_TITLE, CTL_CIV_NAME, CTL_STAT_FIRST, CTL_UNIT_NAME};
+    matches!(index, CTL_STAT_FIRST..=CTL_ARMOR_TITLE | CTL_UNIT_NAME | CTL_CIV_NAME)
 }
 
 /// New hover starts the database delay. Changes to an already-hovered control keep its deadline.
@@ -156,8 +161,21 @@ pub(crate) fn record_help(text: &[u8], delay_ms: u32) {
 }
 
 #[cfg(not(test))]
-pub(crate) fn record_label_color(index: u32, rgb: [f32; 3]) {
-    super::mailbox::mailbox(|m| m.hud.label_colors.insert(index, rgb));
+pub(crate) fn record_player_color(index: u32, rgb: [f32; 3]) {
+    super::mailbox::mailbox(|m| m.hud.player_colors.insert(index, rgb));
+}
+
+pub(crate) fn owns_control(index: u32) -> bool {
+    fixed_label(index)
+        || super::hud::fits_text(index)
+        || super::hud::is_lag_icon(index)
+        || super::hud::model_button(index)
+}
+
+/// Command generation is suppressed while targeting. The cancel button starts hidden.
+#[cfg(not(test))]
+pub(crate) fn cancel_hidden() -> bool {
+    super::mailbox::mailbox(|m| !m.hud.shown.get(&super::hud::CTL_CANCEL_UI_MODE).copied().unwrap_or(false))
 }
 
 /// Resource counters, population, epoch and status labels have fixed bounds.
@@ -209,6 +227,11 @@ pub(crate) fn record_command(state: HudStatusButtonState) {
     super::mailbox::mailbox(|m| m.hud.set_command(state));
 }
 
+/// Applied both while building a command card and on choosing a new behavior or formation.
+pub(crate) fn copy_command_sprites(slot: u32, source: u32) {
+    super::mailbox::mailbox(|m| m.hud.copy_command_sprites(slot, source));
+}
+
 /// ShowCommands releases the old buttons before binding the selection's commands.
 pub(crate) fn clear_commands() {
     super::mailbox::mailbox(|m| m.hud.clear_commands());
@@ -254,8 +277,22 @@ impl HudModel {
         self.backgrounds.get(&bg.id).copied().unwrap_or(bg.default_visible)
     }
 
+    fn copy_command_sprites(&mut self, slot: u32, source: u32) {
+        use super::hud::{command_sprite_source, CTL_ACTION_COUNT, CTL_ACTION_FIRST};
+        if (CTL_ACTION_FIRST..CTL_ACTION_FIRST + CTL_ACTION_COUNT as u32).contains(&slot)
+            && command_sprite_source(source)
+        {
+            self.command_sprites.insert(slot, source);
+        }
+    }
+
+    pub(crate) fn command_sprite(&self, slot: u32) -> Option<u32> {
+        self.command_sprites.get(&slot).copied()
+    }
+
     fn clear_commands(&mut self) {
         self.commands.clear();
+        self.command_sprites.clear();
         self.targets.clear();
     }
 
@@ -304,6 +341,21 @@ impl HudModel {
         let Some(index) = box_index(slot) else { return };
         match write {
             BoxWrite::Reset => self.box_visuals = BoxVisuals::default(),
+            BoxWrite::CostLabel(target) => {
+                use crate::screens::status_box::{EE_SCREENS_BOX_CTL_LABEL, EE_SCREENS_BOX_CTL_LEFT_BAR};
+                if (EE_SCREENS_BOX_CTL_LABEL..EE_SCREENS_BOX_CTL_LEFT_BAR).contains(&target) {
+                    if let Some(label) = box_label_index(form, target) {
+                        self.box_visuals.cost_labels.insert(index, label);
+                    }
+                } else {
+                    self.box_visuals.cost_labels.remove(&index);
+                }
+            }
+            BoxWrite::Cost(text) => {
+                if let Some(label) = self.box_visuals.cost_labels.get(&index) {
+                    self.set_label(*label, text);
+                }
+            }
             BoxWrite::Improvement(id) => {
                 if let Some(binding) = self.improvement_slot_mut(form, slot) {
                     *binding = Some(id);

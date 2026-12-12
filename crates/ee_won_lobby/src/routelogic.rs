@@ -2063,6 +2063,78 @@ impl EeWonRouteLogic {
         let accepted = self.event_num(event, E_ACCEPTED);
         self.h(Op::ConnAccept, &[conn, group, id, accepted]);
     }
+    fn friend_status(&self, f: isize) -> crate::lanview::FriendStatus {
+        use crate::lanview::FriendStatus;
+        use crate::model::{FRIEND_IN_CHAT, FRIEND_IN_GAME, FRIEND_LOCATING};
+
+        let flags = self.fnum(f, F_FLAGS) as u8;
+        if flags & FRIEND_LOCATING != 0 {
+            FriendStatus::Locating
+        } else if self.fnum(f, F_ANONYMOUS) != 0 || !self.b(Op::FriendAddressValid, &[f]) {
+            FriendStatus::Offline
+        } else if flags & FRIEND_IN_GAME != 0 {
+            FriendStatus::InGame
+        } else if flags & FRIEND_IN_CHAT != 0 {
+            FriendStatus::InChat
+        } else {
+            FriendStatus::Online
+        }
+    }
+
+    pub(crate) fn friends(&self) -> Vec<crate::lanview::InternetFriend> {
+        (0..self.h(Op::FriendCount, &[]))
+            .filter_map(|i| {
+                let f = self.h(Op::FriendAt, &[i]);
+                if f == 0 {
+                    return None;
+                }
+                let user_id = self.user_id(f);
+                if user_id == 0 {
+                    return None;
+                }
+                let status = self.friend_status(f);
+                use crate::lanview::FriendStatus;
+                use crate::modelobj::{text, ModelText};
+                let location = match status {
+                    FriendStatus::Offline | FriendStatus::Locating => String::new(),
+                    _ => text(f, ModelText::FriendLocation).to_string(),
+                };
+                Some(crate::lanview::InternetFriend {
+                    user_id,
+                    name: text(f, ModelText::FriendName).to_string(),
+                    status,
+                    location,
+                })
+            })
+            .collect()
+    }
+
+    pub(crate) fn selected_friend_action(&self, action: crate::lanview::InternetFriendAction) {
+        use crate::lanview::{FriendStatus, InternetFriendAction as Action};
+
+        if self.pending.get() != 0 || self.connection() == 0 {
+            return;
+        }
+        let id = match action {
+            Action::Add => return self.add_friend(),
+            Action::Refresh => return self.locate_friends(),
+            Action::Locate(id) | Action::Remove(id) | Action::JoinRoom(id) => id,
+        };
+        if id == 0 {
+            return;
+        }
+        let f = self.h(Op::FindFriend, &[id as isize]);
+        if f == 0 || self.user_id(f) != id {
+            return;
+        }
+        match action {
+            Action::Locate(_) if self.friend_status(f) != FriendStatus::Locating => self.locate_friend(f, 5),
+            Action::Remove(_) => self.remove_friend(f),
+            Action::JoinRoom(_) if self.friend_status(f) == FriendStatus::InChat => self.join_friend(f),
+            _ => {}
+        }
+    }
+
     fn remove_friend(&self, f: isize) {
         if f == 0 {
             return;
@@ -2859,7 +2931,10 @@ impl EeWonRouteLogic {
         if self.pending.get() != 0 {
             return;
         }
-        let f = self.event_num(event, E_JOIN_FRIEND);
+        self.join_friend(self.event_num(event, E_JOIN_FRIEND));
+    }
+
+    fn join_friend(&self, f: isize) {
         if f == 0 {
             return;
         }
@@ -2870,12 +2945,16 @@ impl EeWonRouteLogic {
         if server == 0 {
             return;
         }
+        // The friends list may change while the server connection is pending.
+        let user_id = self.model.then(|| self.user_id(f));
         let done = Self::pending_then(|_, ()| {});
         self.connect_to_server(server, false, move |lg, connected| {
             if !connected {
                 return done(lg, ());
             }
-            let client = lg.h(Op::ServerFindByWonId, &[server, lg.user_id(f) as isize]);
+            // Scripted hosts perform the lookup only after a successful connection.
+            let user_id = user_id.unwrap_or_else(|| lg.user_id(f));
+            let client = lg.h(Op::ServerFindByWonId, &[server, user_id as isize]);
             if client == 0 {
                 return done(lg, ());
             }

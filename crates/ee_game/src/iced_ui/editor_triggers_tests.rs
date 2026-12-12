@@ -63,9 +63,15 @@ impl FakeTriggersHost {
             (30308, "Select On Map"),
             (30309, "Object Specification"),
             (30310, "Owner"),
+            (30375, "Use Object"),
             (30313, "Min"),
             (30314, "Max"),
             (30315, "Dynamic"),
+            (30316, "In Area"),
+            (30317, "Visible By"),
+            (30318, "Has State"),
+            (30319, "Selected By"),
+            (30320, "Has Attribute"),
             (30321, "Object Details"),
             (30323, "Select Area Type"),
             (30325, "Center Camera On Area"),
@@ -501,7 +507,7 @@ fn update_dispatches_condition_effect_object_and_area_events() {
     );
     assert_eq!(
         screen.update(Message::PropertyChanged(PropertyChange::Toggle(4, true))),
-        vec![Action::ScenarioEvent(EE_SCREENS_SE_OBJECT_CHECK)]
+        vec![Action::CycleObjectFilter(ObjectFilter::Area)]
     );
     assert_eq!(
         screen.update(Message::SelectMapUnit(1)),
@@ -1059,12 +1065,8 @@ fn object_mode_radios_follow_selection_and_share_the_model_action() {
 #[test]
 fn object_fields_with_shared_ids_have_distinct_targets_and_captions() {
     let mut h = FakeTriggersHost::sample();
-    let ids =
-        [CTL_OBJECT_OWNER_COMBO, CTL_OBJECT_FAMILY, CTL_OBJECT_CLASS, CTL_OBJECT_NEAR_MODE, CTL_OBJECT_NEAR_OBJECT];
-    assert_eq!(
-        ids.map(|id| object_control_binding(id).unwrap()),
-        [(0x841, 0), (0x841, 1), (0x841, 2), (0x849, 0), (0x849, 1)]
-    );
+    let ids = [CTL_OBJECT_FAMILY, CTL_OBJECT_CLASS];
+    assert_eq!(ids.map(|id| object_control_binding(id).unwrap()), [(0x841, 0), (0x841, 1)]);
     h.strings.insert(20538, "Family".into());
     h.strings.insert(30311, "Class".into());
     let mut controls = Vec::new();
@@ -1118,4 +1120,108 @@ fn object_numeric_edits_and_flags_follow_the_model_and_are_visible_by_mode() {
         vec![Action::SetObjectFlag(ObjectFlag::Dynamic, true)]
     );
     assert_eq!(screen.update(Message::CommitObjectCounts), vec![Action::CommitObjectCounts]);
+}
+
+#[test]
+fn negated_filter_has_a_distinct_visual_state_and_cycles_to_off() {
+    let mut h = FakeTriggersHost::sample();
+    h.active_sub = Some(3);
+    h.object_mode = Some(ObjectMode::Map);
+    let mut screen = EditorTriggersScreen::new(synthetic_assets(), Snapshot::read(&mut h));
+    for filter in ObjectFilter::ALL {
+        for next in [FilterState::On, FilterState::Negated, FilterState::Off] {
+            assert_eq!(
+                screen.update(Message::ClickDetailControl(filter.id())),
+                vec![Action::CycleObjectFilter(filter)]
+            );
+            let c = screen.snapshot.detail_controls.iter().find(|c| c.id == filter.id()).unwrap();
+            assert_eq!(c.kind, DetailControlKind::Filter(next));
+            assert_eq!(c.checked, next != FilterState::Off);
+        }
+    }
+}
+
+#[test]
+fn proximity_is_always_available_and_attribute_choices_follow_the_filter() {
+    let mut host = FakeTriggersHost::sample();
+    host.active_sub = Some(3);
+    host.object_mode = Some(ObjectMode::Map);
+    host.strings.insert(29003, "Near".into());
+    host.strings.insert(29104, "Wood".into());
+    let mut snapshot = Snapshot::read(&mut host);
+    assert!(!snapshot.detail_controls.iter().any(|c| c.id == 0x84b));
+    let mut fields = ObjectFields { proximity: 2, attribute: 4, ..Default::default() };
+    fields.filters[ObjectFilter::Attribute as usize] = FilterState::Negated;
+    fields.filters[ObjectFilter::HasState as usize] = FilterState::On;
+    fields.state_line = Some(3);
+    snapshot.detail_controls.clear();
+    append_object_fields(&mut host, &mut snapshot.detail_controls, true, &fields);
+    for (id, label, count) in [(CTL_OBJECT_NEAR_MODE, "Near", 3), (0x84b, "Wood", 75), (0x851, "Fly", 24)] {
+        let combo = snapshot.detail_controls.iter().find(|c| c.id == id).unwrap();
+        assert_eq!(combo.text, label);
+        assert_eq!(combo.lines.len(), count);
+    }
+    let mut screen = EditorTriggersScreen::new(synthetic_assets(), snapshot);
+    assert_eq!(
+        screen.update(Message::SelectDetailCombo { control: 0x84b, line: 2 }),
+        vec![Action::SetObjectChoice(ObjectChoice::Attribute, 2)]
+    );
+}
+
+#[test]
+fn player_selectors_use_their_own_categories_and_follow_mode_and_filter_visibility() {
+    let mut h = FakeTriggersHost::sample();
+    h.active_sub = Some(3);
+    h.object_mode = Some(ObjectMode::Specification);
+    h.strings.insert(29057, "Player %d".into());
+    let mut snap = Snapshot::read(&mut h);
+    assert!(!snap.detail_controls.iter().any(|c| matches!(c.id, 0x84f | 0x853)));
+    let mut fields = ObjectFields { player_count: 2, player_lines: [Some(5), Some(3), Some(1)], ..Default::default() };
+    fields.filters[ObjectFilter::VisibleBy as usize] = FilterState::On;
+    fields.filters[ObjectFilter::SelectedBy as usize] = FilterState::Negated;
+    snap.detail_controls.clear();
+    append_object_fields(&mut h, &mut snap.detail_controls, false, &fields);
+    let mut screen = EditorTriggersScreen::new(synthetic_assets(), snap);
+    for (control, role, count) in
+        [(0x841, ObjectPlayer::Owner, 7), (0x84f, ObjectPlayer::VisibleBy, 5), (0x853, ObjectPlayer::SelectedBy, 3)]
+    {
+        let c = screen.snapshot.detail_controls.iter().find(|c| c.id == control).unwrap();
+        assert_eq!(c.text, "Player 1");
+        assert_eq!(c.lines.len(), count);
+        assert_eq!(
+            screen.update(Message::SelectDetailCombo { control, line: 2 }),
+            vec![Action::SetObjectPlayer(role, 2)]
+        );
+    }
+}
+
+#[test]
+fn reference_dropdowns_share_names_but_have_distinct_selections() {
+    let mut h = FakeTriggersHost::sample();
+    h.active_sub = Some(3);
+    h.object_mode = Some(ObjectMode::Specification);
+    let mut snap = Snapshot::read(&mut h);
+    snap.detail_controls.clear();
+    let mut fields = ObjectFields {
+        object_names: vec!["None".into(), "caravan".into()].into(),
+        area_names: vec!["off map".into(), "port".into()].into(),
+        references: [Some(1), Some(0), Some(1)],
+        ..Default::default()
+    };
+    fields.filters[ObjectFilter::Area as usize] = FilterState::On;
+    fields.filters[ObjectFilter::Near as usize] = FilterState::Negated;
+    append_object_fields(&mut h, &mut snap.detail_controls, false, &fields);
+    let mut screen = EditorTriggersScreen::new(synthetic_assets(), snap);
+    for (control, role, label) in [
+        (0x847, ObjectReference::Area, "port"),
+        (CTL_OBJECT_NEAR_OBJECT, ObjectReference::Near, "None"),
+        (CTL_OBJECT_PARENT, ObjectReference::Parent, "caravan"),
+    ] {
+        let c = screen.snapshot.detail_controls.iter().find(|c| c.id == control).unwrap();
+        assert_eq!(c.text, label);
+        assert_eq!(
+            screen.update(Message::SelectDetailCombo { control, line: 0 }),
+            vec![Action::SetObjectReference(role, 0)]
+        );
+    }
 }

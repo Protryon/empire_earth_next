@@ -688,8 +688,10 @@ pub enum EeUiOp {
     /// `UIHotKey::DeleteHotKeys()`.
     MgrHotKeysDelete = 439,
     /// The manager's virtual `UpdateKeyboard()` -> its result.
+    #[cfg(test)]
     MgrVirtUpdateKeyboard = 440,
     /// The manager's virtual `UpdateMouse(f[0], f[1])` -> its result.
+    #[cfg(test)]
     MgrVirtUpdateMouse = 441,
     /// The sound manager's `Stop(instance a, false)`.
     MgrSoundStop = 442,
@@ -722,6 +724,7 @@ pub enum EeUiOp {
     /// *Pure*: whether font `a` has its `GetFontBitmap()`.
     TblFontHasBitmap = 467,
     /// *Pure*: string `a`'s `GetLength()`.
+    #[cfg(test)]
     TblStringLength = 468,
     /// File `a`'s `Open(kFileAccessRead)`.
     TblFileOpen = 470,
@@ -1043,6 +1046,7 @@ pub enum EeUiOp {
 
 impl EeUiOp {
     /// Whether the op only reads (the goldens answer those from the world's state).
+    #[cfg(test)]
     pub fn is_pure(self) -> bool {
         use EeUiOp::*;
         matches!(

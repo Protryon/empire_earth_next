@@ -10,6 +10,7 @@ use crate::controls_table as ct;
 use crate::lle_cpp::{Cpp, EeUiShimU8Out as U8Out, EeUiShimULongOut as ULongOut, HostArgs};
 use crate::lle_manager::ui_texture_stages;
 use crate::obj::EeUiOp as Op;
+#[cfg(test)]
 use crate::tableobj::EeUiTableSet as Set;
 
 /// The table's host's moved cases (`UIControlsTable::HostOp`; `d` the manager where the op needs one); `None` for
@@ -56,13 +57,6 @@ pub(crate) fn table_call<C: Cpp + ?Sized>(c: &mut C, h: &HostArgs) -> Option<isi
             if h.a != 0 {
                 c.bitmap_dereference(h.pa());
             }
-            0
-        }
-        Op::TblSet if h.b == Set::RadioPressed as isize => {
-            let bitmap = h.c as usize;
-            c.radio_set_down_unchecked(h.pa(), bitmap);
-            c.radio_set_down_checked(h.pa(), bitmap);
-            c.radio_set_up_checked(h.pa(), bitmap);
             0
         }
         _ => return None,
@@ -214,13 +208,12 @@ mod tests {
         run(&mut fake, Op::TblBitmapRelease, [0, 0, 0, 0], &mut f);
         run(&mut fake, Op::TblBitmapRelease, [8, 0, 0, 0], &mut f);
         assert_eq!(run(&mut fake, Op::TblSet, [5, Set::FileListExtensions as isize, 6, 0], &mut f), None);
-        run(&mut fake, Op::TblSet, [5, Set::RadioPressed as isize, 7, 0], &mut f);
+        assert_eq!(run(&mut fake, Op::TblSet, [5, Set::RadioPressed as isize, 7, 0], &mut f), None);
         assert_eq!(run(&mut fake, Op::TblSet, [5, Set::BgColor as isize, 7, 0], &mut f), None);
         assert_eq!(
             fake.calls(),
             "table_bitmap_normal(256, 9, 1.0, 2.0, 3.0, 4.0)\ntable_bitmap_focused(256, 9, 1.0, 2.0, 3.0, 4.0)\n\
-             bitmap_dereference(8)\n\
-             radio_set_down_unchecked(5, 7)\nradio_set_down_checked(5, 7)\nradio_set_up_checked(5, 7)"
+             bitmap_dereference(8)"
         );
     }
 

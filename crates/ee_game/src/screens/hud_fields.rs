@@ -197,11 +197,11 @@ pub struct EeScreensUpgradeCallObjects {
 }
 
 /// The UI manager's call record's pointers (the C++ `EEUIManagerCall` derives from it; StartScenarioEditor's two
-/// names follow): the `EEUIManager*`, UpdateMouse's location (a `const GE2DPoint*`).
+/// names follow).
+#[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct EeScreensManagerCallObjects {
     pub mManager: *mut c_void,
-    pub mMouse: *const c_void,
 }
 
 /// The status box's call record's pointers (the C++ `EEUIFMGStatusBoxCall` derives from it; the held text and

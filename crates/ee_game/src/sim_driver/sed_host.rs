@@ -23,8 +23,7 @@ pub enum EeSimDriverSed {
     FormGroup,
     SelectedUnit,
     SelectedUnitId,
-    FormSetLoadText,
-    TriggerStoring,
+    TriggerStoring = Self::SelectedUnitId as u32 + 2,
     GroupIsEnabled,
     GroupEntityCount,
     GroupEntity,
@@ -55,8 +54,7 @@ pub enum EeSimDriverSed {
     CheckIsChecked,
     CheckTextLabel,
     CheckSetChecked,
-    TriStateCheckState,
-    ButtonGeText,
+    ButtonGeText = Self::CheckSetChecked as u32 + 2,
     ButtonUp,
     ComboList,
     ComboSelection,
@@ -520,6 +518,14 @@ mod screens_sys {
     pub(crate) fn copy_first_player_to_all() {
         fwd!(crate::screens::ui15a_direct::copy_first_player_to_all())
     }
+    pub(crate) fn move_technology(arrow: crate::screens::editor_players::TechArrow) {
+        let _ = arrow;
+        fwd!(crate::screens::ui15a_direct::move_technology(super::editor(), arrow))
+    }
+    pub(crate) fn choose_player_count(line: usize) {
+        let _ = line;
+        fwd!(crate::screens::ui15a_direct::choose_player_count(line))
+    }
     pub(crate) fn select_player_page(page: crate::screens::editor_players::PlayerPage) {
         let _ = page;
         fwd!(crate::screens::ui15a_direct::select_player_page(page))
@@ -656,7 +662,7 @@ fn direct(op: O, p: usize, a: &[i64; 6], f: &[f32; 4], s: Option<&[u8]>) -> Opti
             button(B::CheckSetChecked, (a[0] != 0) as isize);
             0
         }
-        O::TriStateCheckState => button(B::TriCheckState, 0) as u32 as i64,
+
         O::ButtonGeText => button(B::Text, 0),
         // the combo boxes, lists, edit boxes, sliders and labels
         O::ComboList => ui::combo_list(cpp) as i64,
@@ -1086,11 +1092,28 @@ pub(crate) fn tech_filter(word: &str) -> Option<crate::screens::editor_players::
     }
 }
 
+pub(crate) fn max_players(word: &str) -> bool {
+    use ee_render::gx::cformat::strtoul_0;
+    match word.strip_prefix('%') {
+        Some(n) => editor_snapshot().player_headings.is_max_players(strtoul_0(n)),
+        None => strtoul_0(word) == 0x15c,
+    }
+}
+
 pub(crate) fn set_all_players(word: &str) -> bool {
     use ee_render::gx::cformat::strtoul_0;
     match word.strip_prefix('%') {
         Some(n) => editor_snapshot().player_headings.is_set_all(strtoul_0(n)),
         None => strtoul_0(word) == 0x144,
+    }
+}
+
+pub(crate) fn tech_arrow(word: &str) -> Option<crate::screens::editor_players::TechArrow> {
+    use crate::screens::editor_players::TechArrow;
+    use ee_render::gx::cformat::strtoul_0;
+    match word.strip_prefix('%') {
+        Some(n) => editor_snapshot().player_headings.tech_arrow_at(strtoul_0(n)),
+        None => TechArrow::from_id(strtoul_0(word)),
     }
 }
 

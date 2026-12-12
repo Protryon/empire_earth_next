@@ -33,16 +33,25 @@ mod ty {
     use crate::ids::UIDbControlType as T;
     pub(crate) const BITMAP: u32 = T::kDbControlBitmap as u32;
     pub(crate) const BUTTON: u32 = T::kDbControlButton as u32;
+    #[cfg(test)]
     pub(crate) const CHECK_BOX: u32 = T::kDbControlCheckBox as u32;
     pub(crate) const EDITABLE_COMBO_BOX: u32 = T::kDbControlEditableComboBox as u32;
     pub(crate) const COMBO_BOX: u32 = T::kDbControlComboBox as u32;
+    #[cfg(test)]
     pub(crate) const NUMBER_MULTI_LINE_EDIT_BOX: u32 = T::kDbControlNumberMultiLineEditBox as u32;
+    #[cfg(test)]
     pub(crate) const NUMBER_EDIT_BOX: u32 = T::kDbControlNumberEditBox as u32;
+    #[cfg(test)]
     pub(crate) const MULTI_LINE_EDIT_BOX: u32 = T::kDbControlMultiLineEditBox as u32;
+    #[cfg(test)]
     pub(crate) const EDIT_BOX: u32 = T::kDbControlEditBox as u32;
+    #[cfg(test)]
     pub(crate) const LIST_BOX: u32 = T::kDbControlListBox as u32;
+    #[cfg(test)]
     pub(crate) const AUTO_SELECT_LIST_BOX: u32 = T::kDbControlAutoSelectListBox as u32;
+    #[cfg(test)]
     pub(crate) const RADIO_BUTTON: u32 = T::kDbControlRadioButton as u32;
+    #[cfg(test)]
     pub(crate) const RADIO_TAB: u32 = T::kDbControlRadioTab as u32;
     #[cfg(test)]
     pub(crate) const STATUS_BAR: u32 = T::kDbControlStatusBar as u32;
@@ -218,6 +227,7 @@ pub enum EeUiTableSet {
     /// `SetupGEText` of the control's text: `c` 0 the button's, 1 the check box's label's, 2 the combo box's, 3 the
     /// edit box's, 4 the list box's, 5 the radio button's label's, 6 the text label's, 7 the status bar's.
     SetupText = 4,
+    #[cfg(test)]
     CheckSetChecked = 5,
     ComboFocusedRect = 6,
     ComboSelectedBg = 7,
@@ -225,18 +235,27 @@ pub enum EeUiTableSet {
     ComboTextBoxOpacity = 9,
     ComboTextBoxColor = 10,
     ComboListAlwaysDirty = 11,
+    #[cfg(test)]
     EditNumber = 12,
+    #[cfg(test)]
     EditText = 13,
+    #[cfg(test)]
     EditSelectedBg = 14,
+    #[cfg(test)]
     ListFocusedRect = 15,
+    #[cfg(test)]
     ListSelectedBg = 16,
+    #[cfg(test)]
     ListScrollOpacity = 17,
+    #[cfg(test)]
     ListSelection = 18,
     /// `AddValidExtension` of each of the strings `c`.
     #[cfg(test)]
     FileListExtensions = 19,
+    #[cfg(test)]
     RadioUpUnchecked = 22,
     /// `SetDownUncheckedBitmap`, `SetDownCheckedBitmap`, `SetUpCheckedBitmap` (bitmap `c`).
+    #[cfg(test)]
     RadioPressed = 23,
     #[cfg(test)]
     ScrollRange = 24,
@@ -274,13 +293,17 @@ pub enum EeUiTableSet {
 }
 
 /// [`EeUiTableSet::SetupText`]'s classes.
-const TEXT_BUTTON: isize = 0;
+pub(crate) const TEXT_BUTTON: isize = 0;
+#[cfg(test)]
 const TEXT_CHECK: isize = 1;
-const TEXT_COMBO: isize = 2;
+pub(crate) const TEXT_COMBO: isize = 2;
+#[cfg(test)]
 const TEXT_EDIT: isize = 3;
+#[cfg(test)]
 const TEXT_LIST: isize = 4;
+#[cfg(test)]
 const TEXT_RADIO: isize = 5;
-const TEXT_LABEL: isize = 6;
+pub(crate) const TEXT_LABEL: isize = 6;
 #[cfg(test)]
 const TEXT_STATUS: isize = 7;
 
@@ -590,6 +613,7 @@ impl EeUiControlsTable {
         ctl
     }
 
+    #[cfg(test)]
     fn create_check_box(&self, m: isize, r: UiRect) -> isize {
         let form = self.form(m);
         let f = self.fields();
@@ -653,6 +677,7 @@ impl EeUiControlsTable {
         ctl
     }
 
+    #[cfg(test)]
     fn create_edit_box(&self, m: isize, r: UiRect) -> isize {
         let form = self.form(m);
         let d = self.data();
@@ -679,6 +704,7 @@ impl EeUiControlsTable {
     }
 
     /// The list boxes' colours and scroll bar after the constructor.
+    #[cfg(test)]
     fn list_setup(&self, ctl: isize) {
         let d = self.data();
         self.set(ctl, EeUiTableSet::SetupText, TEXT_LIST, 0);
@@ -687,6 +713,7 @@ impl EeUiControlsTable {
         self.set_float(ctl, EeUiTableSet::ListScrollOpacity, d.fields.scroll_bar_bg_opacity);
     }
 
+    #[cfg(test)]
     fn list_selection(&self, ctl: isize) {
         let sel = self.fields().start_current_selection;
         if sel > 0 {
@@ -706,6 +733,7 @@ impl EeUiControlsTable {
         ctl
     }
 
+    #[cfg(test)]
     fn create_list_box(&self, m: isize, r: UiRect) -> isize {
         let form = self.form(m);
         let strings = self.op(Op::TblStringsNew, 0, 0, 0, m);
@@ -719,6 +747,7 @@ impl EeUiControlsTable {
         ctl
     }
 
+    #[cfg(test)]
     fn create_radio_button(&self, m: isize, r: UiRect) -> isize {
         let form = self.form(m);
         let f = self.fields();
@@ -868,14 +897,18 @@ impl EeUiControlsTable {
         let ctl = match self.fields().control_type {
             ty::BITMAP => self.create_bitmap(m, r),
             ty::BUTTON | ty::BLINKING_BUTTON | ty::SCALABLE_BUTTON | ty::DUAL_BUTTON => self.create_button(m, r),
+            #[cfg(test)]
             ty::CHECK_BOX => self.create_check_box(m, r),
             ty::EDITABLE_COMBO_BOX | ty::COMBO_BOX => self.create_combo_box(m, r),
             // Summary graphs are rendered from statistics by iced.
             ty::LINE_GRAPH => 0,
+            #[cfg(test)]
             ty::NUMBER_MULTI_LINE_EDIT_BOX | ty::NUMBER_EDIT_BOX | ty::MULTI_LINE_EDIT_BOX | ty::EDIT_BOX => {
                 self.create_edit_box(m, r)
             }
+            #[cfg(test)]
             ty::LIST_BOX | ty::AUTO_SELECT_LIST_BOX => self.create_list_box(m, r),
+            #[cfg(test)]
             ty::RADIO_BUTTON | ty::RADIO_TAB => self.create_radio_button(m, r),
             #[cfg(test)]
             ty::STATUS_BAR => self.create_status_bar(m, r),

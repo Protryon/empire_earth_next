@@ -294,7 +294,6 @@ mod tests {
         assert_eq!(op_args(SUB_CONDITION, EE_SCREENS_SESC_CHANGE_TYPE, 1, 9, 5), (5, 0));
         assert_eq!(op_args(SUB_EFFECT, EE_SCREENS_SESC_CHANGE_ACTION, 1, 9, 5), (5, 0));
         assert_eq!(op_args(SUB_OBJECT, EE_SCREENS_SEOB_UPDATE_SELECTION, 1, 9, 5), (5, 0));
-        assert_eq!(op_args(SUB_OBJECT, EE_SCREENS_SEOB_CHECK_CHANGED, 0x846, 2, 5), (0x846, 2));
         assert_eq!(op_args(SUB_OBJECT, EE_SCREENS_SEOB_SET_SELECT_ON_MAP, 1, 0, 5), (1, 0));
         assert_eq!(op_args(SUB_OBJECT, EE_SCREENS_SEOB_LIST_OP, 3, 0, 5), (3, 5));
     }
