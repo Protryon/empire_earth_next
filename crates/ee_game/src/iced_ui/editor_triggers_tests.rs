@@ -22,6 +22,7 @@ struct FakeTriggersHost {
     visible: BTreeSet<u32>,
     checked: BTreeSet<u32>,
     options: TriggerOptions,
+    rows: TriggerRows,
     statement: Option<TriggerStatement>,
     draft: crate::screens::editor_tscreen::TriggerDraft,
     entries: crate::screens::editor_tscreen::TriggerEntries,
@@ -129,33 +130,14 @@ impl FakeTriggersHost {
         h.options = TriggerOptions { duration: "5".into(), on: true, looping: true, ..Default::default() };
         h.visible.insert(CTL_HIDE_UI_CHECKBOX);
         h.checked.insert(CTL_HIDE_UI_CHECKBOX);
-        // Live trigger conditions & effects
-        h.lists.insert(
-            CTL_TRIGGER_COND_COMBO[0],
-            vec!["<Player 1 Food >= 500>".into(), "<Player 1 Researched Bronze>".into()],
-        );
-        h.selections.insert(CTL_TRIGGER_COND_COMBO[0], 0);
-        h.selections.insert(CTL_TRIGGER_COND_OP[0], 1); // AND
-        h.lists.insert(
-            CTL_TRIGGER_COND_COMBO[1],
-            vec!["<Player 1 Food >= 500>".into(), "<Player 1 Researched Bronze>".into()],
-        );
-        h.selections.insert(CTL_TRIGGER_COND_COMBO[1], 1);
-        h.selections.insert(CTL_TRIGGER_COND_OP[1], 0); // End
-        h.lists.insert(
-            CTL_TRIGGER_EFF_COMBO[0],
-            vec!["<Give Player 1 250 Gold>".into(), "<Display Briefing Text>".into()],
-        );
-        h.selections.insert(CTL_TRIGGER_EFF_COMBO[0], 0);
-        h.selections.insert(CTL_TRIGGER_EFF_OP[0], 1); // AND
-        h.labels.insert(CTL_TRIGGER_EFF_DELAY[0], "0".into());
-        h.lists.insert(
-            CTL_TRIGGER_EFF_COMBO[1],
-            vec!["<Give Player 1 250 Gold>".into(), "<Display Briefing Text>".into()],
-        );
-        h.selections.insert(CTL_TRIGGER_EFF_COMBO[1], 1);
-        h.selections.insert(CTL_TRIGGER_EFF_OP[1], 0); // End
-        h.labels.insert(CTL_TRIGGER_EFF_DELAY[1], "3".into());
+        h.rows.condition_names = vec!["<Player 1 Food >= 500>".into(), "<Player 1 Researched Bronze>".into()].into();
+        h.rows.effect_names = vec!["<Give Player 1 250 Gold>".into(), "<Display Briefing Text>".into()].into();
+        h.rows.conditions[0].operator = 1;
+        h.rows.conditions[1].target = 1;
+        h.rows.effects[0].operator = 1;
+        h.rows.effects[1].target = 1;
+        h.rows.effects[0].delay = "0".into();
+        h.rows.effects[1].delay = "3".into();
         // Live effect actions & object units
         h.lists.insert(
             CTL_EFFECT_ACTION_COMBO,
@@ -196,6 +178,9 @@ impl EditorTriggersHost for FakeTriggersHost {
         self.sliders.get(&control).copied()
     }
 
+    fn trigger_rows(&mut self) -> TriggerRows {
+        self.rows.clone()
+    }
     fn trigger_statement(&mut self) -> Option<TriggerStatement> {
         self.statement
     }
@@ -407,14 +392,11 @@ fn update_dispatches_trigger_statement_and_toolbar_events() {
     );
 
     // Trigger statement builder: NOT, operator cycle, step, remove
-    assert_eq!(screen.update(Message::ToggleConditionNot(0)), vec![Action::TriggerControl(0x9cc)]);
+    assert_eq!(screen.update(Message::ToggleConditionNot(0)), vec![Action::EditClause(ClauseEdit::Negate(0, true))]);
     assert!(screen.snapshot().trigger_conditions[0].negated);
     assert_eq!(
         screen.update(Message::CycleConditionOperator(0)),
-        vec![Action::ScenarioControlEvent {
-            control: EE_SCREENS_SETR_FIRST_CONDITION_OPERATOR,
-            event: EE_SCREENS_SE_TRIGGER_OPERATOR,
-        }]
+        vec![Action::EditClause(ClauseEdit::Operator(EE_SCREENS_SETR_FIRST_CONDITION_OPERATOR, 2))]
     );
     assert_eq!(screen.snapshot().trigger_conditions[0].operator, LogicalOp::Or);
     assert_eq!(screen.update(Message::StepConditions(1)), vec![Action::Statement(StatementAction::Step(1))]);
@@ -428,10 +410,7 @@ fn update_dispatches_trigger_statement_and_toolbar_events() {
 
     assert_eq!(
         screen.update(Message::CycleEffectOperator(0)),
-        vec![Action::ScenarioControlEvent {
-            control: EE_SCREENS_SETR_FIRST_EFFECT_OPERATOR,
-            event: EE_SCREENS_SE_TRIGGER_OPERATOR,
-        }]
+        vec![Action::EditClause(ClauseEdit::Operator(EE_SCREENS_SETR_FIRST_EFFECT_OPERATOR, 2))]
     );
     assert_eq!(screen.update(Message::StepEffects(1)), vec![Action::Statement(StatementAction::Step(3))]);
     assert_eq!(screen.update(Message::StepEffects(-1)), vec![Action::Statement(StatementAction::Step(2))]);
@@ -1016,4 +995,37 @@ fn statement_buttons_and_row_names_follow_the_visible_clause_window() {
         screen.update(Message::ClickDetailControl(CTL_TRIGGER_COND_PREV)),
         vec![Action::Statement(StatementAction::Step(0))]
     );
+}
+
+#[test]
+fn statement_edits_use_the_visible_operators_and_targets() {
+    use crate::screens::editor_trigger::ClauseWindow;
+    let mut host = FakeTriggersHost::sample();
+    host.active_sub = Some(0);
+    host.statement = Some(TriggerStatement {
+        conditions: ClauseWindow { first: 1, count: 3 },
+        effects: ClauseWindow { first: 0, count: 1 },
+    });
+    let snap = Snapshot::read(&mut host);
+    let item = |id| snap.detail_controls.iter().find(|d| d.id == id);
+    assert_eq!(item(0x9cf).unwrap().selected, Some(1));
+    assert_eq!(item(0x9d0).unwrap().selected, Some(0));
+    assert_eq!(item(0x9d1).unwrap().selected, None);
+    assert_eq!(item(0x9d1).unwrap().text, "End");
+    assert_eq!(item(0x9d2).unwrap().text, "0");
+    assert!(item(0x9d3).is_none());
+    let mut screen = EditorTriggersScreen::new(synthetic_assets(), snap);
+    assert_eq!(
+        screen.update(Message::SelectDetailCombo { control: 0x9d1, line: 1 }),
+        vec![Action::EditClause(ClauseEdit::Select(0x9d1, 1))]
+    );
+    assert_eq!(
+        screen.update(Message::ClickDetailControl(0x9cd)),
+        vec![Action::EditClause(ClauseEdit::Negate(1, true))]
+    );
+    assert_eq!(
+        screen.update(Message::EditText { control: 0x9d2, text: "8".into() }),
+        vec![Action::EditClause(ClauseEdit::Delay(0, "8".into()))]
+    );
+    assert_eq!(screen.update(Message::JumpToEntry(1, 2)), vec![Action::JumpToEntry(1, 2)]);
 }

@@ -211,8 +211,6 @@ pub const EE_SCREENS_SETRX_CONDITION_IS_OBJECT: u32 = 318;
 pub const EE_SCREENS_SETRX_CONDITION_COUNT: u32 = 319;
 /// The editor form's trigger tab (found).
 pub const EE_SCREENS_SETRX_TRIGGER_TAB: u32 = 320;
-/// The combo box p0's text label's `SetText(the text)`.
-pub const EE_SCREENS_SETRX_COMBO_LABEL_TEXT: u32 = 322;
 /// The trigger p0's value `EE_SCREENS_SETRX_GET + EE_SCREENS_SETR_V_*` (mIsOn, mConditionDuration, mIsLooping,
 /// mIsInCinematic, the condition and effect counts) and its setter `_SET + v` to i0 (`SetIsOn(i0 != 0)`,
 /// `SetConditionDuration((unsigned long)(long)i0)`, `SetIsLooping`, `SetIsInCinematic`); `SetCondition(i0, i1 != 0,
@@ -402,10 +400,9 @@ const SCREEN_OBJECT: i32 = 3;
 const SCREEN_AREA: i32 = 4;
 /// `kControlTriggerSelectionChanged`.
 const TRIGGER_SELECTION: i32 = 0x3eb;
-/// `IDS_TRIGGER_SCREEN_TAB_OBJECT`, `IDS_AREA`, `IDS_TRIGGER_EDITOR_END`.
+/// `IDS_TRIGGER_SCREEN_TAB_OBJECT`, `IDS_AREA`
 const IDS_TRIGGER_SCREEN_TAB_OBJECT: i32 = 30302;
 const IDS_AREA: i32 = 30303;
-const IDS_TRIGGER_EDITOR_END: i32 = 30397;
 /// `kMovementAir`, `kMovementSea`.
 const MOVEMENT_AIR: i32 = 1;
 const MOVEMENT_SEA: i32 = 4;
@@ -1231,7 +1228,7 @@ fn seob_field(o: &mut EeScenarioObjectFields, field: i32) -> &mut u32 {
 // -------------------------------------------------------------------------------------- the trigger screen's host
 
 /// The trigger screen's host op composed (`ee_screenscpp_setr`), or `None` for the C++ host's.
-pub fn setr(x: &mut Trgx, op: u32, p: [usize; 3], i: &mut [i32; 4]) -> Option<i32> {
+pub fn setr(x: &mut Trgx, op: u32, _p: [usize; 3], i: &mut [i32; 4]) -> Option<i32> {
     let trigger_op = (EE_SCREENS_SETR_OP_EXISTS..=EE_SCREENS_SETR_OP_DELETE).contains(&op);
     let t = if trigger_op { find(x, EE_SCREENS_SEETX_TRIGGER, 0, 0, [i[0], 0, 0, 0]) } else { 0 };
     if trigger_op && t == 0 {
@@ -1265,15 +1262,6 @@ pub fn setr(x: &mut Trgx, op: u32, p: [usize; 3], i: &mut [i32; 4]) -> Option<i3
                 EE_SCREENS_SETRX_SET_EFFECT
             };
             st(x, set, [t, 0, 0], [i[1], i[2], i[3], 0]);
-            0
-        }
-        EE_SCREENS_SETR_OP_APPEND_NAMES => {
-            let kind = if i[0] == 0 { EE_SCENARIO_NAMES_CONDITIONS } else { EE_SCENARIO_NAMES_EFFECTS };
-            let names = names(x, NAMES_OWN, kind);
-            for n in &names {
-                put(x, EE_SCREENS_TRGX_R_COMBO_APPEND, p[0], n, [0; 3]);
-                put(x, EE_SCREENS_TRGX_R_COMBO_APPEND, p[1], n, [0; 3]);
-            }
             0
         }
         EE_SCREENS_SETR_OP_SHOW_TEXT => {
@@ -1335,11 +1323,6 @@ pub fn setr(x: &mut Trgx, op: u32, p: [usize; 3], i: &mut [i32; 4]) -> Option<i3
         EE_SCREENS_SETR_OP_DELETE => {
             let del = if i[1] == 0 { EE_SCREENS_SETRX_DELETE_CONDITION } else { EE_SCREENS_SETRX_DELETE_EFFECT };
             st(x, del, [t, 0, 0], [i[2], 0, 0, 0]);
-            0
-        }
-        EE_SCREENS_SETR_OP_END_TEXT => {
-            let end = string_new(x, IDS_TRIGGER_EDITOR_END);
-            put(x, EE_SCREENS_SETRX_COMBO_LABEL_TEXT, p[0], &end, [0; 3]);
             0
         }
         _ => return None,
