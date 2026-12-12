@@ -1,16 +1,13 @@
 use super::*;
 
 #[test]
-fn the_records_layouts_are_the_cpp_classes() {
-    // EESETSEffectControls: mLabels[13] +0, mEditBoxes[2] +13, mEditBoxes2[2] +15, mTextEditBox +17,
-    // mEditBox48 +18, mComboBoxes[4] +19, mEffectComboBoxes[2] +23, mScenarioComboBoxes[4] +25, mPlayers[3] +29,
-    // mRadioButtons[6] +32, mSliders[4] +38, mCheckBoxes[2] +42, mListBoxes[2] +44 (pointers)
+fn the_remaining_controls_have_dense_slots() {
     assert_eq!(slot_index(false, EE_SCREENS_SEET_A_LABEL, 12), Some(12));
     assert_eq!(slot_index(false, EE_SCREENS_SEET_A_LABEL, 13), None);
-    assert_eq!(slot_index(false, EE_SCREENS_SEET_A_TEXT, 5), Some(17));
-    assert_eq!(slot_index(false, EE_SCREENS_SEET_A_EDIT48, 0), Some(18));
-    assert_eq!(slot_index(false, EE_SCREENS_SEET_A_PLAYER, 2), Some(31));
-    assert_eq!(slot_index(false, EE_SCREENS_SEET_A_LIST, 1), Some(45));
+    assert_eq!(slot_index(false, EE_SCREENS_SEET_A_TEXT, 5), Some(15));
+    assert_eq!(slot_index(false, EE_SCREENS_SEET_A_EDIT48, 0), Some(16));
+    assert_eq!(slot_index(false, EE_SCREENS_SEET_A_PLAYER, 2), Some(29));
+    assert_eq!(slot_index(false, EE_SCREENS_SEET_A_LIST, 1), Some(43));
     assert_eq!(slot_index(false, EE_SCREENS_SEET_A_LIST, 1).unwrap() + 1, EE_SCREENS_SEET_EFFECT_SLOTS);
     // EESETSConditionControls: mComboBoxes[3], mPlayers[2]
     assert_eq!(slot_index(true, EE_SCREENS_SEET_A_SCEN, 0), None);
@@ -21,7 +18,6 @@ fn the_records_layouts_are_the_cpp_classes() {
     assert_eq!(slot_index(true, EE_SCREENS_SEET_A_LIST, 0), None);
     assert_eq!(slot_index(true, EE_SCREENS_SEET_A_TEXT, 0), None);
     assert_eq!(slot_index(true, EE_SCREENS_SEET_A_EDIT2, 0), None);
-    assert_eq!(slot_index(true, EE_SCREENS_SEET_A_EDIT, 0), None);
     assert_eq!(slot_index(true, EE_SCREENS_SEET_A_RADIO, 0), None);
 }
 

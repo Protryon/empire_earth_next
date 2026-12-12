@@ -798,9 +798,18 @@ pub fn step(w: &[String]) -> Step {
             let i = l(2) as usize;
             let text = spaced(w.get(3));
             match w1 {
-                "edit" | "edit2" | "text" | "edit48" => {
+                "edit" =>
+                {
+                    #[cfg(not(test))]
+                    if i == 0 {
+                        crate::screens::editor_form_ffi::update_model(x::editor(), |m| {
+                            m.trigger_draft.effect_amount.text =
+                                crate::screens::editor_tscreen::TriggerDraft::number_text(&text).into();
+                        });
+                    }
+                }
+                "edit2" | "text" | "edit48" => {
                     let b = match w1 {
-                        "edit" => t.edits[i],
                         "edit2" => t.edits2[i],
                         "text" => t.text_edit,
                         _ => t.edit48,
@@ -1364,6 +1373,14 @@ pub fn step(w: &[String]) -> Step {
             if let Some(field) = x::player_row_id(w1).and_then(crate::screens::editor_players::PlayerResource::by_id) {
                 crate::screens::editor_form_ffi::update_model(x::editor(), |m| {
                     field.edit(&mut m.player_resources, text)
+                });
+                return;
+            }
+            #[cfg(not(test))]
+            if w1 == "%201" || strtoul_0(w1) == 0x979 {
+                crate::screens::editor_form_ffi::update_model(x::editor(), |m| {
+                    m.trigger_draft.effect_amount.text =
+                        crate::screens::editor_tscreen::TriggerDraft::number_text(text).into();
                 });
                 return;
             }

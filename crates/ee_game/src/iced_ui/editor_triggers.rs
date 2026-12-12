@@ -932,7 +932,20 @@ impl Snapshot {
             .collect();
         let selected_action =
             host.list_selection(CTL_EFFECT_ACTION_COMBO).filter(|&i| i < action_palette.len()).map(|i| i as u32);
-        let effect_props = read_effect_props(host, effect_type);
+        if active_sub == TriggerSubScreen::Effects && has_sel && draft.effect_amount.visible {
+            detail_controls.push(DetailControl {
+                id: CTL_EFFECT_NUM_EDIT,
+                kind: DetailControlKind::Edit,
+                rect: draft.effect_amount.rect(),
+                text: draft.effect_amount.text.to_string(),
+                checked: false,
+                centered: false,
+                lines: Vec::new(),
+                selected: None,
+                thumb: None,
+            });
+        }
+        let effect_props = read_effect_props(host, effect_type, draft.effect_amount.value());
 
         let object_props = read_object_props(host, &object_fields, object_mode.is_some());
         let selected_map_units = object_fields.unit_labels.to_vec();
@@ -1252,10 +1265,6 @@ fn read_combo_row(host: &mut impl EditorTriggersHost, ids: (u32, u32, u32)) -> P
     let options = host.list_lines(control);
     let selected = host.list_selection(control).filter(|&i| i < options.len()).unwrap_or(0);
     PropertyRow { id, label, value: PropertyValue::Cycle { options, selected } }
-}
-
-fn read_number_edit(host: &mut impl EditorTriggersHost, control: u32) -> i32 {
-    host.label_text(control).trim().parse::<i32>().unwrap_or(0)
 }
 
 /// Reproduce the two visible clauses of each kind, including their original geometry.
@@ -1579,7 +1588,7 @@ fn read_condition_props(
     }
 }
 
-fn read_effect_props(host: &mut impl EditorTriggersHost, ty: EffectType) -> Vec<PropertyRow> {
+fn read_effect_props(host: &mut impl EditorTriggersHost, ty: EffectType, amount: i32) -> Vec<PropertyRow> {
     match ty {
         EffectType::Object => vec![
             read_combo_row(host, (1, IDS_TAB_OBJECT, CTL_EFFECT_SCEN_COMBO)),
@@ -1596,12 +1605,7 @@ fn read_effect_props(host: &mut impl EditorTriggersHost, ty: EffectType) -> Vec<
             PropertyRow {
                 id: 4,
                 label: tr(host, IDS_AMOUNT),
-                value: PropertyValue::Number {
-                    value: read_number_edit(host, CTL_EFFECT_NUM_EDIT),
-                    min: -10000,
-                    max: 10000,
-                    step: 25,
-                },
+                value: PropertyValue::Number { value: amount, min: -10000, max: 10000, step: 25 },
             },
         ],
         EffectType::Player => vec![
@@ -1610,12 +1614,7 @@ fn read_effect_props(host: &mut impl EditorTriggersHost, ty: EffectType) -> Vec<
             PropertyRow {
                 id: 3,
                 label: tr(host, IDS_AMOUNT),
-                value: PropertyValue::Number {
-                    value: read_number_edit(host, CTL_EFFECT_NUM_EDIT),
-                    min: -50000,
-                    max: 50000,
-                    step: 50,
-                },
+                value: PropertyValue::Number { value: amount, min: -50000, max: 50000, step: 50 },
             },
         ],
         EffectType::Media => vec![
@@ -1632,12 +1631,7 @@ fn read_effect_props(host: &mut impl EditorTriggersHost, ty: EffectType) -> Vec<
             PropertyRow {
                 id: 3,
                 label: tr(host, IDS_DURATION_SECS),
-                value: PropertyValue::Number {
-                    value: read_number_edit(host, CTL_EFFECT_NUM_EDIT),
-                    min: 0,
-                    max: 120,
-                    step: 1,
-                },
+                value: PropertyValue::Number { value: amount, min: 0, max: 120, step: 1 },
             },
         ],
         EffectType::Game => vec![
@@ -1646,12 +1640,7 @@ fn read_effect_props(host: &mut impl EditorTriggersHost, ty: EffectType) -> Vec<
             PropertyRow {
                 id: 3,
                 label: tr(host, IDS_GAME_SPEED),
-                value: PropertyValue::Number {
-                    value: read_number_edit(host, CTL_EFFECT_NUM_EDIT),
-                    min: 0,
-                    max: 20,
-                    step: 1,
-                },
+                value: PropertyValue::Number { value: amount, min: 0, max: 20, step: 1 },
             },
         ],
         EffectType::Ai => vec![
@@ -1664,12 +1653,7 @@ fn read_effect_props(host: &mut impl EditorTriggersHost, ty: EffectType) -> Vec<
             PropertyRow {
                 id: 3,
                 label: tr(host, IDS_SET_INT_VALUE_1),
-                value: PropertyValue::Number {
-                    value: read_number_edit(host, CTL_EFFECT_NUM_EDIT),
-                    min: 0,
-                    max: 100,
-                    step: 1,
-                },
+                value: PropertyValue::Number { value: amount, min: 0, max: 100, step: 1 },
             },
         ],
         EffectType::Trigger => vec![
@@ -1785,6 +1769,7 @@ pub enum Action {
     SetObjectNumber(ObjectNumber, String),
     SetConditionChat(String),
     SetConditionNumber(usize, String),
+    SetEffectAmount(String),
     CompareConditionPlayer(bool),
     SetConditionCheck(usize, bool),
     SetConditionTrigger(usize),
@@ -2319,6 +2304,10 @@ impl EditorTriggersScreen {
                     }
                     _ => match self.snapshot.detail_controls.iter_mut().find(|d| d.id == control) {
                         Some(dc) if dc.kind == DetailControlKind::Edit => {
+                            if control == CTL_EFFECT_NUM_EDIT {
+                                dc.text = crate::screens::editor_tscreen::TriggerDraft::number_text(&text);
+                                return vec![Action::SetEffectAmount(dc.text.clone())];
+                            }
                             if matches!(control, CTL_CONDITION_NUM_EDIT | CTL_CONDITION_NUM_EDIT_1) {
                                 let index = (control - CTL_CONDITION_NUM_EDIT) as usize;
                                 dc.text = crate::screens::editor_tscreen::TriggerDraft::number_text(&text);

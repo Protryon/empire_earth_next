@@ -588,11 +588,7 @@ pub fn seet(x: &mut Trgx, condition: bool, op: u32, p: [usize; 3], i: &mut [i32;
         }
         EE_SCREENS_SEET_OP_FONT_530 => {
             let ua = a as u32;
-            let edit = if matches!(ua, EE_SCREENS_SEET_A_EDIT | EE_SCREENS_SEET_A_EDIT2 | EE_SCREENS_SEET_A_TEXT) {
-                at(x, ua, k)
-            } else {
-                0
-            };
+            let edit = if matches!(ua, EE_SCREENS_SEET_A_EDIT2 | EE_SCREENS_SEET_A_TEXT) { at(x, ua, k) } else { 0 };
             if edit != 0 {
                 st(x, EE_SCREENS_SEETX_EDIT_FONT_530, [edit, 0, 0], [0; 4]);
             } else {

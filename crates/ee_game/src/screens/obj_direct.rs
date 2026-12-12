@@ -36,7 +36,6 @@ use ee_ui::statusobj::EeUiStatusBarCall as S;
 use ee_ui::tableobj::{EeUiTableKind as K, EeUiTableMake as Make};
 
 use crate::screens::game_cpp::EeScreensShimText;
-use crate::screens::hud_direct::CppWide;
 use crate::screens::hud_fields::{
     EeScreensAttributeFields as AttF, EeScreensPortraitFields as PtF, EeScreensStatusBarFields as SbaF,
 };

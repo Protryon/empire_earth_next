@@ -284,7 +284,7 @@ fn attribute<H: SeplHost + ?Sized>(c: &mut Fx<H>, class: bool, slot: u32) {
             if let Some(s) = c.selection(ECOMBO, 0) {
                 c.e().mAttribute = if class { s.wrapping_add(0x14) as u32 } else { s as u32 };
             }
-            let amount = c.text_int(EDIT, 0);
+            let amount = c.amount().value();
             c.e().mAttributeAmount = amount as u32;
         }
         EE_SCREENS_SEET_HIDE => {
@@ -292,7 +292,7 @@ fn attribute<H: SeplHost + ?Sized>(c: &mut Fx<H>, class: bool, slot: u32) {
             c.hide(ECOMBO, 0);
             c.hide(LABEL, 3);
             c.hide(CHECK, 0);
-            c.hide(EDIT, 0);
+            c.hide_amount();
         }
         EE_SCREENS_SEET_LOAD => {
             let (a, mode, amount, percent) =
@@ -305,12 +305,12 @@ fn attribute<H: SeplHost + ?Sized>(c: &mut Fx<H>, class: bool, slot: u32) {
                 }
                 c.event_restore(ECOMBO, 0, T_SELECTION, held);
                 c.select(ECOMBO, 1, if mode < 2 { mode as u32 } else { 0 });
-                c.number(EDIT, 0, amount as i32);
+                c.set_amount(amount as i32);
                 c.set_checked(0, percent);
             } else {
                 c.select_silent(ECOMBO, 0, a as u32);
                 c.select_silent(ECOMBO, 1, mode as u32);
-                c.number(EDIT, 0, amount as i32);
+                c.set_amount(amount as i32);
                 c.set_checked_if(0, percent);
             }
         }
@@ -337,9 +337,8 @@ fn attribute<H: SeplHost + ?Sized>(c: &mut Fx<H>, class: bool, slot: u32) {
             c.width(CHECK, 0, 100);
             c.show(CHECK, 0);
             let (x, y) = (c.right(ECOMBO, 1) + 5.0, c.top(ECOMBO, 1));
-            c.number(EDIT, 0, 0);
-            c.locate(EDIT, 0, x, y);
-            c.show(EDIT, 0);
+            c.set_amount(0);
+            c.show_amount(x, y);
         }
         _ => {}
     }
@@ -407,7 +406,7 @@ fn class_name<H: SeplHost + ?Sized>(c: &mut Fx<H>, slot: u32) {
 fn face_object<H: SeplHost + ?Sized>(c: &mut Fx<H>, slot: u32) {
     match slot {
         EE_SCREENS_SEET_STORE => {
-            let degrees = c.text_int(EDIT, 0);
+            let degrees = c.amount().value();
             c.e().mAttributeAmount = degrees as u32;
             let snap = c.checked(CHECK, 0);
             c.e().mUsesPercent = snap;
@@ -416,23 +415,22 @@ fn face_object<H: SeplHost + ?Sized>(c: &mut Fx<H>, slot: u32) {
             c.hide(LABEL, 3);
             c.hide(LABEL, 4);
             c.hide(CHECK, 0);
-            c.hide(EDIT, 0);
+            c.hide_amount();
         }
         EE_SCREENS_SEET_LOAD => {
             let (degrees, snap) = (c.e().mAttributeAmount, c.e().mUsesPercent);
-            c.number(EDIT, 0, degrees as i32);
+            c.set_amount(degrees as i32);
             c.set_checked_if(0, snap);
         }
         EE_SCREENS_SEET_SHOW => {
             let x = c.right(SCEN, 1) + 5.0;
             label(c, 3, IDS_DEGREES, x, 641.0, 100.0, 20.0);
             let (x, y) = (c.right(SCEN, 1) + 5.0, c.top(SCEN, 1));
-            c.number(EDIT, 0, 0);
-            c.locate(EDIT, 0, x, y);
-            c.show(EDIT, 0);
-            let x = c.right(EDIT, 0) + 50.0;
+            c.set_amount(0);
+            c.show_amount(x, y);
+            let x = c.amount().rect()[2] + 50.0;
             label(c, 4, IDS_SNAP, x, 641.0, 100.0, 20.0);
-            let (x, y) = (c.right(EDIT, 0) + 50.0, c.top(SCEN, 1));
+            let (x, y) = (c.amount().rect()[2] + 50.0, c.top(SCEN, 1));
             c.locate(CHECK, 0, x, y);
             c.width(CHECK, 0, 0x14);
             c.show(CHECK, 0);

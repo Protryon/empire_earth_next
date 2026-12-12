@@ -137,7 +137,6 @@ fn read_is_visible(form: Cpp, id: u32) -> bool {
     direct::with_fields(ctl, |f| f.mDisplayMode == 1).unwrap_or(false)
 }
 
-
 /// Fit once when a hover matures. The popup stays at that position until the hover changes.
 #[cfg(not(test))]
 fn read_help_popup(form: Cpp) -> Option<editor_subscreens::help::HelpPopup> {
@@ -1066,7 +1065,7 @@ fn read_detail_controls(form: Cpp, sub: editor_triggers::TriggerSubScreen) -> Ve
             for id in [0x992, 0x993, 0x994, 0x997, 0x998, 0x999, 0x99a, 0x99b, 0x99c, 0x99d, 0x99e, 0x99f, 0x9a0] {
                 push(id, K::Combo, false);
             }
-            for id in [0x979, 0x97a, 0x97e, 0x97f, 0x983, 0x9ab] {
+            for id in [0x97e, 0x97f, 0x983, 0x9ab] {
                 push(id, K::Edit, false);
             }
             for id in 0x988..=0x98d {
@@ -1127,6 +1126,11 @@ pub(crate) fn dispatch_editor_triggers_action(form: Cpp, action: editor_triggers
         }
         editor_triggers::Action::CompareConditionPlayer(compare) => {
             crate::screens::editor_tabsx::compare_condition_player(form as usize, compare)
+        }
+        editor_triggers::Action::SetEffectAmount(text) => {
+            crate::screens::editor_form_ffi::update_model(form as usize, |m| {
+                m.trigger_draft.effect_amount.text = text.into()
+            });
         }
         editor_triggers::Action::SetConditionNumber(index, text) => {
             crate::screens::editor_form_ffi::update_model(form as usize, |m| m.trigger_draft.set_number(index, &text));

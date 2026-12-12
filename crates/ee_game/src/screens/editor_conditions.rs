@@ -514,7 +514,7 @@ mod tests {
 
     fn run(ty: u32, slot: u32, fields: &mut EeScenarioConditionFields, types: &ConditionTypes) -> Rec {
         let mut h = Rec::default();
-        let mut c = Cx { h: &mut h, controls: 1, effect: 2, fields, me: 0 };
+        let mut c = Cx { model: types.model.clone(), h: &mut h, controls: 1, effect: 2, fields, me: 0 };
         types.call(&mut c, ty, slot);
         h
     }

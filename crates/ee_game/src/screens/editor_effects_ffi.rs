@@ -29,8 +29,14 @@ impl SeplHost for Host {
 #[repr(transparent)]
 pub struct EeScreensSeEffects(EffectTypes);
 
-fn fx(h: &mut Host, me: *const EeScreensSeEffects, controls: *mut c_void) -> Fx<'_, Host> {
+fn fx(
+    h: &mut Host,
+    model: crate::screens::editor_form::SharedEditorModel,
+    me: *const EeScreensSeEffects,
+    controls: *mut c_void,
+) -> Fx<'_, Host> {
     Fx {
+        model,
         h,
         controls: controls as usize,
         effect: 0,
@@ -57,7 +63,7 @@ pub unsafe fn ee_screens_seet_event(
     }
     let t = unsafe { &(*types).0 };
     let mut h = Host;
-    let mut c = fx(&mut h, types, controls);
+    let mut c = fx(&mut h, t.model.clone(), types, controls);
     match what {
         0 => t.ai.move_object(&mut c, a != 0, b),
         1 => crate::screens::editor_effects_more::show_camera_scroll_speed(&mut c),

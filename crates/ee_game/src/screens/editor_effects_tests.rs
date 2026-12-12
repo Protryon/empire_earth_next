@@ -12,6 +12,7 @@ use crate::screens::editor_players::SeplHost;
 /// "S<id>", a formatted number "F<id>:<n>".
 #[derive(Default)]
 struct Mock {
+    model: crate::screens::editor_form::SharedEditorModel,
     log: Vec<(u32, [i32; 4], Vec<u8>)>,
     rects: HashMap<(i32, i32), [f32; 4]>,
     selections: HashMap<(i32, i32), i32>,
@@ -144,7 +145,7 @@ impl SeplHost for Mock {
 }
 
 fn run<R>(m: &mut Mock, e: &mut EeScenarioEffectFields, f: impl FnOnce(&mut Fx<Mock>) -> R) -> R {
-    let mut c = Fx { h: m, controls: 1, effect: 2, fields: e as *mut _, me: 3 };
+    let mut c = Fx { model: m.model.clone(), h: m, controls: 1, effect: 2, fields: e as *mut _, me: 3 };
     f(&mut c)
 }
 
@@ -286,4 +287,18 @@ fn the_action_combo_takes_the_familys_event_on_load() {
     run(&mut m, &mut e, |c| types.call(c, 5, EE_SCREENS_SEET_STORE));
     assert_eq!((e.mGameAction, types.game.family.current.get()), (1, 1));
     assert!(!m.events.contains_key(&(COMBO as i32, 0, 0x3eb)));
+}
+
+#[test]
+fn civilization_points_round_trip_through_the_effect_draft() {
+    let (mut m, mut e) = (Mock::default(), EeScenarioEffectFields::default());
+    let types = run(&mut m, &mut e, EffectTypes::new);
+    types.player.family.current.set(6);
+    run(&mut m, &mut e, |c| types.call(c, 2, EE_SCREENS_SEET_SHOW));
+    m.model.lock().trigger_draft.effect_amount.text = "300".into();
+    run(&mut m, &mut e, |c| types.call(c, 2, EE_SCREENS_SEET_STORE));
+    assert_eq!(e.mCivPoints, 300);
+    m.model.lock().trigger_draft.effect_amount.text = "".into();
+    run(&mut m, &mut e, |c| types.call(c, 2, EE_SCREENS_SEET_LOAD));
+    assert_eq!(m.model.lock().trigger_draft.effect_amount.value(), 300);
 }

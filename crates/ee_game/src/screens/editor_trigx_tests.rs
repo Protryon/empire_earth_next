@@ -209,7 +209,7 @@ fn font_530_takes_the_edit_box_else_the_combo_and_its_list() {
             false,
             EE_SCREENS_SEET_OP_FONT_530,
             [9, 0, 0],
-            &mut [EE_SCREENS_SEET_A_EDIT as i32, 0, 1, 0],
+            &mut [EE_SCREENS_SEET_A_EDIT2 as i32, 0, 1, 0],
             &mut [0.0; 4],
         )
     });
