@@ -278,8 +278,6 @@ shims! {
     fn hot_key_set_just_unpressed(key: usize, event: usize) = gecalls::hot_key_set_just_unpressed;
     fn hot_key_set_double_pressed(key: usize, event: usize) = gecalls::hot_key_set_double_pressed;
     fn mgr_window(m: usize) -> usize = gecalls::mgr_window;
-    fn window_origin_x(w: usize) -> f32 = gecalls::window_origin_x;
-    fn window_origin_y(w: usize) -> f32 = gecalls::window_origin_y;
     fn window_width(w: usize) -> u32 = gecalls::window_width;
     fn window_height(w: usize) -> u32 = gecalls::window_height;
     // the counted objects' Reference and Dereference (LLE/UI round 12: ee_base util refcount.rs)

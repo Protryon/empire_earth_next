@@ -64,15 +64,6 @@ pub(crate) fn manager_call<C: Cpp + ?Sized>(c: &mut C, h: &HostArgs) -> Option<i
             }
             0
         }
-        Op::MgrWindow => {
-            let window = c.mgr_window(m);
-            if window == 0 {
-                return Some(0);
-            }
-            h.set_f(0, c.window_origin_x(window));
-            h.set_f(1, c.window_origin_y(window));
-            1
-        }
         Op::MgrWindowSize => {
             let window = c.mgr_window(m);
             let width = c.window_width(window);

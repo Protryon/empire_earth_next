@@ -117,6 +117,10 @@ fn golden_ui_thread() {
         let rest: Vec<&str> = parts.collect();
         let event = head[0] == "E";
         let mut recorded = ops(&rest);
+        if event {
+            // IME display and commit now go directly to iced. Keep replaying the shortcut decisions.
+            recorded.retain(|op| !(21..=24).contains(&op[0]));
+        }
         if !event && head[1] == "1031" {
             recorded = current_form_compares(recorded);
         }
@@ -131,14 +135,8 @@ fn golden_ui_thread() {
             let mut text = unhex(head[5]);
             let n = text.len();
             text.push(0);
-            let ev = WindowEvent {
-                kind: head[1].parse().unwrap(),
-                virtual_key: head[2].parse().unwrap(),
-                text_address: -7,
-                text: &text[..n],
-                cursor: head[3].parse().unwrap(),
-                length: head[4].parse().unwrap(),
-            };
+            let ev =
+                WindowEvent { kind: head[1].parse().unwrap(), virtual_key: head[2].parse().unwrap(), text: &text[..n] };
             handle_event(&mut h, &st, &ev, plat_utf8_length);
             events += 1;
         }
@@ -224,7 +222,7 @@ fn unknown_messages_do_nothing() {
 fn control_without_alt_swallows_typed_text() {
     let st = EventState::new();
     let text = b"ab\0";
-    let ev = |kind, vk| WindowEvent { kind, virtual_key: vk, text_address: 0, text: &text[..2], cursor: 0, length: 0 };
+    let ev = |kind, vk| WindowEvent { kind, virtual_key: vk, text: &text[..2] };
     let keys = |h: &Log| h.0.iter().filter(|o| o.0 == EE_SCREENS_UI_EV_TRANSLATED_KEY).count();
     handle_event(&mut Log::default(), &st, &ev(SCREENS_UI_EVENT_KEY_DOWN, 0xa2), plat_utf8_length);
     let mut h = Log::default();
@@ -239,4 +237,19 @@ fn control_without_alt_swallows_typed_text() {
     let mut h = Log::default();
     handle_event(&mut h, &st, &ev(SCREENS_UI_EVENT_KEY_UP, 0x11), plat_utf8_length);
     assert!(!h.0.iter().any(|o| o.0 == EE_SCREENS_UI_EV_MASTER_VOLUME));
+}
+
+#[test]
+fn ime_commit_is_not_replayed_as_shortcuts_and_following_typing_still_works() {
+    let state = EventState::new();
+    state.started.store(true, Relaxed);
+    let mut log = Log(Vec::new(), vec![1; 12]);
+    let event = |kind, text| WindowEvent { kind, virtual_key: 0, text };
+    handle_event(&mut log, &state, &event(SCREENS_UI_EVENT_TEXT_EDITING, b"a"), plat_utf8_length);
+    handle_event(&mut log, &state, &event(SCREENS_UI_EVENT_TEXT, "あ".as_bytes()), plat_utf8_length);
+    assert!(!log.0.iter().any(|op| op.0 == EE_SCREENS_UI_EV_TRANSLATED_KEY));
+    handle_event(&mut log, &state, &event(SCREENS_UI_EVENT_TEXT, "é".as_bytes()), plat_utf8_length);
+    assert_eq!(log.0.iter().filter(|op| op.0 == EE_SCREENS_UI_EV_TRANSLATED_KEY).count(), 1);
+    assert_eq!(plat_utf8_length(&[0xe2, 0x82]), 1);
+    assert_eq!(plat_utf8_length(&[]), 0);
 }

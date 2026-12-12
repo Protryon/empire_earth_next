@@ -183,9 +183,6 @@ pub enum EeUiFormCall {
     UseGdiForText = 92,
     DrawToolTipShadow = 93,
     SetDrawToolTipShadow = 94,
-    /// `UIEMouseWheelScroll::ProcessEvent` (UI round 16): the control under the mouse scrolled by the manager's wheel
-    /// scroll amount -> kErrorOK.
-    WheelScroll = 95,
 }
 
 /// Initial state for a form with a custom layout. The caller resolves the
@@ -243,6 +240,7 @@ struct State {
     help_label: isize,
     help_sink: Option<fn(&[u8], u32)>,
     events: [isize; EVENTS],
+    #[cfg(test)]
     wheel_event: isize,
     help_poll: isize,
     #[cfg(test)]
@@ -392,6 +390,7 @@ impl EeUiForm {
             help_label: 0,
             help_sink: None,
             events: [0; EVENTS],
+            #[cfg(test)]
             wheel_event: 0,
             help_poll: 0,
             #[cfg(test)]
@@ -481,12 +480,14 @@ impl EeUiForm {
 
     // ---- construction and destruction
 
-    /// `Init`: no events or captures, the wheel-scroll event, the input keys, the help-text poll, the control slots,
-    /// and the control groups.
+    /// Initialize the input keys, help poll, control slots and groups.
     fn init(&self) {
-        let wheel = self.op(Op::FormWheelEventNew, 0, 0);
-        self.with(|s| s.wheel_event = wheel);
-        self.set_event(EV_WHEEL, wheel);
+        #[cfg(test)]
+        {
+            let wheel = self.op(Op::FormWheelEventNew, 0, 0);
+            self.with(|s| s.wheel_event = wheel);
+            self.set_event(EV_WHEEL, wheel);
+        }
         if self.op(Op::FormKeysReady, 0, 0) == 0 {
             self.op(Op::FormKeysFetch, 0, 0);
         }
@@ -546,8 +547,11 @@ impl EeUiForm {
         ] {
             self.set_event(ev, 0);
         }
-        let wheel = self.with(|s| s.wheel_event);
-        self.op(Op::FormEventCall, wheel, 1);
+        #[cfg(test)]
+        {
+            let wheel = self.with(|s| s.wheel_event);
+            self.op(Op::FormEventCall, wheel, 1);
+        }
         self.remove_all_hot_keys();
         let groups = self.with(|s| s.group_count);
         let mut i = groups - 1;
@@ -705,16 +709,12 @@ impl EeUiForm {
             S::UpdateMouse => C::UpdateMouse,
             S::UpdateTranslatedKey => {
                 #[cfg(not(test))]
-                // SAFETY: `a` the key (NUL-terminated) or NULL
-                return unsafe {
-                    crate::lle_form::ee_ui_form_pass_to_keyboard(
-                        self.host.obj_ptr(),
-                        4,
-                        a as *const c_void,
-                        core::ptr::null(),
-                        b as i32 as u32,
-                    )
-                } as isize;
+                return crate::lle_form::pass_to_keyboard(
+                    &mut crate::lle_cpp::Ffi,
+                    self.host.obj_ptr() as usize,
+                    a as usize,
+                    b as i32,
+                ) as isize;
                 #[cfg(test)]
                 return 0;
             }
@@ -1289,13 +1289,6 @@ impl EeUiForm {
             C::SetHelpTextPopupLocation => self.set_help_text_popup_location(),
             C::UpdateKeyboard => return hotkey::update_keyboard(&mut Life(self)) as isize,
             C::UpdateMouse => return mouse::form_update_mouse(&mut Life(self)) as isize,
-            C::WheelScroll => {
-                let c = self.with(|s| s.mouse_over);
-                if c != 0 {
-                    let amount = self.op(Op::FormWheelAmount, 0, 0);
-                    self.op(Op::FormCtlWheelTurned, c, amount);
-                }
-            }
             C::SetRectangle => self.with(|s| s.rect = rect),
             #[cfg(test)]
             C::AddClipRectangle => self.with(|s| s.clips.push(rect)),
@@ -1819,8 +1812,16 @@ impl KeyboardHost for Life<'_> {
         self.0.with(|s| s.keyboard) != 0
     }
     fn captured_ime_enabled(&mut self) -> bool {
-        let c = self.0.with(|s| s.keyboard);
-        self.0.op(Op::FormCtlImeEnabled, c, 0) != 0
+        #[cfg(test)]
+        {
+            let c = self.0.with(|s| s.keyboard);
+            self.0.op(Op::FormCtlImeEnabled, c, 0) != 0
+        }
+        #[cfg(not(test))]
+        {
+            // Iced owns all editable controls and their composition.
+            false
+        }
     }
     fn tabbing(&self) -> bool {
         self.0.with(|s| s.tabbing_on)
@@ -1930,30 +1931,6 @@ pub fn ee_ui_form_with_layout(
         form,
         Arc::new(EeUiForm::with_layout(Host::new(form, host), manager as isize, spec, gdi)),
     )
-}
-
-/// `AddHotKey(key, m1, m2, m3, just pressed, pressed, just unpressed, double pressed, group, always)`.
-///
-/// # Safety
-/// The events are NULL or live `UIEvent`s.
-#[allow(clippy::too_many_arguments)]
-pub unsafe fn ee_ui_form_add_hot_key(
-    form: &EeUiForm,
-    key: u32,
-    m1: u32,
-    m2: u32,
-    m3: u32,
-    just_pressed: *mut c_void,
-    pressed: *mut c_void,
-    just_unpressed: *mut c_void,
-    double_pressed: *mut c_void,
-    group: u32,
-    always: bool,
-) {
-    form.with(|s| {
-        s.pending_events = [just_pressed as isize, pressed as isize, just_unpressed as isize, double_pressed as isize]
-    });
-    form.add_hot_key_build(crate::lle_form::ee_ui_form_pack_keys(key, m1, m2, m3), group, always);
 }
 
 /// The destructor: the events, hot keys, groups, backgrounds, database controls, poll, form manager and lock

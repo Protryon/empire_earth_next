@@ -7,7 +7,7 @@ use crate::formobj::EeUiFormCall as F;
 use crate::managerobj::EeUiManagerCall as M;
 use ee_render::ge::cppobj::plain;
 use ee_render::ge::rastobj::{ee_ge_rast_screen, EeGeRastScreen};
-use ee_render::ge::smallobj::{ee_ge_win_origin, ee_ge_win_size};
+use ee_render::ge::smallobj::ee_ge_win_size;
 
 fn mgr_call(m: usize, call: M) -> isize {
     direct::manager_call(m as Cpp, call, 0, 0, 0)
@@ -34,16 +34,6 @@ unsafe fn window_size(m: usize, height: bool) -> isize {
 pub(crate) fn mgr_window(m: usize) -> usize {
     // SAFETY: the manager's rasterizer
     unsafe { (*rast_screen(m)).window as usize }
-}
-/// `w->GetClientOrigin().GetX()`.
-pub(crate) fn window_origin_x(w: usize) -> f32 {
-    // SAFETY: a live GEWindow
-    unsafe { (*ee_ge_win_origin(plain(w))).x }
-}
-/// `w->GetClientOrigin().GetY()`.
-pub(crate) fn window_origin_y(w: usize) -> f32 {
-    // SAFETY: a live GEWindow
-    unsafe { (*ee_ge_win_origin(plain(w))).y }
 }
 pub(crate) fn window_width(w: usize) -> u32 {
     // SAFETY: a live GEWindow
@@ -212,10 +202,6 @@ ops! {
             }
         }
         0
-    };
-    /// Queue a mouse-wheel event for the current form.
-    form_wheel_event_new => |o, a, b, c, d, f| {
-        crate::eventobj::event_new(1, 0, crate::eventobj::WheelScroll) as isize
     };
 
 }

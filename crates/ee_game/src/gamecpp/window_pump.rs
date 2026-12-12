@@ -101,13 +101,7 @@ pub fn pump() -> bool {
                     text: &text,
                 })) {
                     // No text events pass through the lobby's editor.
-                    crate::screens::ui_thread_ffi::ee_screens_ui_event(
-                        event.event_type,
-                        key.virtual_key,
-                        std::ptr::null(),
-                        0,
-                        0,
-                    );
+                    crate::screens::ui_thread_ffi::ee_screens_ui_event(event.event_type, key.virtual_key, &[]);
                 }
                 return true;
             }
@@ -149,13 +143,7 @@ pub fn pump() -> bool {
             mouse.button,
             mouse.wheel,
         );
-        crate::screens::ui_thread_ffi::ee_screens_ui_event(
-            event.event_type,
-            key.virtual_key,
-            event.data.text.text.as_ptr().cast(),
-            text.cursor,
-            text.length,
-        );
+        crate::screens::ui_thread_ffi::ee_screens_ui_event(event.event_type, key.virtual_key, &text.text);
     }
     true
 }

@@ -52,6 +52,7 @@ pub mod lle_form;
 pub mod lle_hosts;
 pub mod lle_manager;
 pub(crate) mod manager;
+#[cfg(test)]
 pub(crate) mod manager_media;
 pub mod managerobj;
 #[cfg(test)]

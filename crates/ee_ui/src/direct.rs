@@ -364,9 +364,11 @@ pub fn group_call(group: Cpp, call: EeUiEntityGroupCall, a: isize) -> isize {
 /// Release a detached control. The caller relinquishes its last reference.
 pub fn control_delete(control: Cpp) {
     #[cfg(not(test))]
-    {
-        // SAFETY: the detached control is null or a live control released exactly once.
-        let _ = unsafe { crate::lle_control::delete_control_rust(control) };
+    if !control.is_null() {
+        if let Some(live) = with_fields(control, |record| record.mCpp) {
+            // SAFETY: the registry supplied the live detached control. No field borrow spans destruction.
+            let _ = unsafe { crate::lle_control::delete_control_rust(live) };
+        }
     }
     #[cfg(test)]
     let _ = control;

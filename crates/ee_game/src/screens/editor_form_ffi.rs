@@ -8,9 +8,7 @@ use core::ffi::c_void;
 
 use crate::screens::editor_form::*;
 use crate::screens::editor_players::SeplHost;
-use crate::screens::editor_sefmx::{
-    cpp, EE_SCREENS_SEFMX_BASE_COPY_DATA, EE_SCREENS_SEFMX_BASE_UPDATE_KEYBOARD, EE_SCREENS_SEFMX_BASE_UPDATE_MOUSE,
-};
+use crate::screens::editor_sefmx::{cpp, EE_SCREENS_SEFMX_BASE_COPY_DATA, EE_SCREENS_SEFMX_BASE_UPDATE_MOUSE};
 
 struct Host;
 
@@ -21,6 +19,18 @@ impl EditorFormHost for Host {
         }
         crate::screens::ui14a_direct::sh_post_select_tab(tab.flag as u8, tab.group as i32);
         true
+    }
+
+    fn shortcut(&mut self, form: &EditorForm, group: u32, key: i32, modifiers: [i32; 2], events: [usize; 3]) {
+        use super::editor_sefmx_direct::sefm_key;
+        let [first, second] = modifiers.map(sefm_key);
+        super::hud_shortcuts::live::Owner::Editor(form).register(
+            group,
+            sefm_key(key),
+            [first, second, ee_base::input::hotkey::KEY_NONE],
+            [events[0], events[1], events[2], 0],
+            false,
+        );
     }
 
     fn quick_file(&mut self, save: bool) {
@@ -471,7 +481,10 @@ pub unsafe fn ee_screens_sefm_free(form: *mut EeScreensSeForm) {
     if form.is_null() {
         return;
     }
-    unsafe { (*form).0.destroy(&mut Host) };
+    let form_state = unsafe { &(*form).0 };
+    form_state.destroy(&mut Host);
+    let shortcuts = core::mem::take(&mut *form_state.shortcuts.lock().unwrap_or_else(|e| e.into_inner()));
+    super::hud_shortcuts::live::destroy(shortcuts);
     let _ = EDITOR.compare_exchange(
         form,
         core::ptr::null_mut(),
@@ -565,8 +578,9 @@ pub unsafe fn ee_screens_sefm_call(
             return whole(&mut cpp, f.shell(), true, EE_SCREENS_SEFMX_BASE_COPY_DATA);
         }
         EE_SCREENS_SEFM_UPDATE_KEYBOARD_WHOLE => {
-            let own = f.update_keyboard(h);
-            return whole(&mut cpp, f.shell(), own, EE_SCREENS_SEFMX_BASE_UPDATE_KEYBOARD);
+            if f.update_keyboard(h) {
+                super::hud_shortcuts::live::Owner::Editor(f).dispatch();
+            }
         }
         EE_SCREENS_SEFM_UPDATE_MOUSE_WHOLE => {
             let own = f.update_mouse(h);

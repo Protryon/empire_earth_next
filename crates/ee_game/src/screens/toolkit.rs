@@ -76,13 +76,11 @@ fn dereference(event: Cpp) {
 /// `UIForm::AddHotKey(key, m1, m2, m3, just pressed, pressed, just unpressed, double pressed, 0, false)` (`UIForm.cpp`'s
 /// three calls; the keys packed 16 bits each, a code past 0xffff as 0xffff). The form keeps the events' references.
 fn add_hot_key(form: Cpp, keys: [u64; 4], events: [Cpp; 4]) {
-    let mut packed = 0u64;
-    for (i, k) in keys.iter().enumerate() {
-        packed |= (*k).min(0xffff) << (16 * i);
-    }
+    let [key, first, second, third] = keys.map(|code| u32::try_from(code).unwrap_or(u32::MAX));
+    let packed = ee_ui::lle_form::ee_ui_form_pack_keys(key, first, second, third);
     direct::form_call(form, EeUiFormCall::AddHotKeyEvents, events[0] as isize, events[1] as isize);
     direct::form_call(form, EeUiFormCall::AddHotKeyEvents2, events[2] as isize, events[3] as isize);
-    direct::form_call(form, EeUiFormCall::AddHotKeyBuild, packed as isize, 0);
+    direct::form_call(form, EeUiFormCall::AddHotKeyBuild, packed, 0);
 }
 
 /// A new event set as one of the form's events (`SetEvent(index, event)`), then released: the form holds it.
