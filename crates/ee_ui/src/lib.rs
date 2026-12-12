@@ -8,10 +8,6 @@
 #![cfg_attr(not(windows), allow(clippy::unnecessary_cast, clippy::useless_conversion))]
 
 pub mod direct;
-#[cfg(test)]
-pub(crate) mod draw;
-#[cfg(test)]
-pub(crate) mod form;
 pub(crate) mod form_state;
 pub mod formobj;
 pub(crate) use ee_base::input::hotkey;
@@ -23,6 +19,4 @@ pub(crate) mod manager;
 #[cfg(test)]
 pub(crate) mod manager_media;
 pub mod managerobj;
-#[cfg(test)]
-pub(crate) mod mouse;
 pub mod obj;

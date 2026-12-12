@@ -190,12 +190,6 @@ pub fn form_call(form: Cpp, call: EeUiFormCall, a: isize, b: isize) -> isize {
     form_call_f(form, call, a, b, &mut buf())
 }
 
-/// The form's `GetControl(index)`.
-#[cfg(test)]
-fn control(form: Cpp, index: u32) -> Cpp {
-    form_call(form, EeUiFormCall::Control, index as isize, 0) as Cpp
-}
-
 /// The form's current mouse location `(x, y)`, if registered.
 pub fn form_mouse_location(form: Cpp) -> Option<(f32, f32)> {
     self::form(form).map(|o| o.mouse_location())
@@ -209,7 +203,6 @@ pub fn hotkey(key: Cpp) -> Option<crate::hotkeyobj::HotKeyRef> {
     }
     found
 }
-
 
 /// The NUL-terminated bytes at `p` (none for NULL).
 ///
