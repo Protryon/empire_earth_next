@@ -378,24 +378,20 @@ fn owner<H: SeplHost + ?Sized>(c: &mut Fx<H>, slot: u32) {
 fn class_name<H: SeplHost + ?Sized>(c: &mut Fx<H>, slot: u32) {
     match slot {
         EE_SCREENS_SEET_STORE => {
-            let name = c.get_text(TEXT, 0);
+            let name = c.edit_text(EffectText::Line);
             c.set_effect_text(EE_SCREENS_SEET_S_NEW_NAME, &name);
         }
         EE_SCREENS_SEET_HIDE => {
-            c.hide(TEXT, 0);
+            c.hide_text(EffectText::Line);
             c.hide(LABEL, 3);
         }
         EE_SCREENS_SEET_LOAD => {
             let name = c.effect_text(EE_SCREENS_SEET_S_NEW_NAME);
-            c.text(TEXT, 0, &name);
+            c.set_edit_text(EffectText::Line, &name);
         }
         EE_SCREENS_SEET_SHOW => {
             label(c, 3, IDS_TRIGGER_EDITOR_NAME, 430.0, 641.0, 150.0, 20.0);
-            c.text(TEXT, 0, b"");
-            c.locate(TEXT, 0, 430.0, 666.0);
-            c.font_530(TEXT, 0);
-            c.width(TEXT, 0, 0x96);
-            c.show(TEXT, 0);
+            c.show_text(EffectText::Line, 430.0, 666.0, 150);
         }
         _ => {}
     }

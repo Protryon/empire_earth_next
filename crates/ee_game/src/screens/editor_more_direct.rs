@@ -308,9 +308,6 @@ pub(crate) fn seetx(op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [f32; 4]) 
             // SAFETY: p2 holds i3 bytes
             return Some(unsafe { write_bytes(p[2], i[3], &text) });
         }
-        EE_SCREENS_SEETX_EDIT_FONT_530 => {
-            font(direct::edit_call(p[0] as Cpp, ee_ui::editobj::EeUiEditCall::Text, 0, 0).unwrap_or(0) as usize)
-        }
         EE_SCREENS_SEETX_COMBO_FONT_530 => font(direct::combo_ge_text(p[0] as Cpp) as usize),
         EE_SCREENS_SEETX_EVENT_ADD_STRING => {
             // SAFETY: p1 the live slider change event; p0 the text's i0 bytes

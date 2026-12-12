@@ -587,8 +587,7 @@ fn seet_op(condition: bool, op: u32, p: [usize; 3], i: &[i32; 4]) -> Option<i32>
             shell_op(at(EE_SCREENS_SEET_A_PLAYER, k), EE_SCREENS_SKOP_SET_PLAYER_COUNT, i[2] as u32 as i64);
         }
         EE_SCREENS_SEET_OP_FORM_DISPLAY => {
-            // the text control's form's control i2 shown as i3 (`SetDisplayMode`)
-            let form = direct::with_fields(at(EE_SCREENS_SEET_A_TEXT, 0), |r| r.mForm as usize).unwrap_or(0) as Cpp;
+            let form = crate::screens::ui_objects::editor_form() as Cpp;
             let c = direct::form_call(form, EeUiFormCall::ControlById, i[2] as u32 as isize, 0) as Cpp;
             direct::control_call(c, EeUiControlCall::SetDisplayMode, i[3] as u32 as isize, 0);
         }

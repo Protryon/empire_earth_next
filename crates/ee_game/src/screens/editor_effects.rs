@@ -24,7 +24,16 @@ use crate::screens::editor_players::SeplHost;
 
 // ---- the control arrays (`EESETSEffectControls`' members)
 
-pub(crate) const EE_SCREENS_SEET_EFFECT_SLOTS: usize = 44;
+pub(crate) const EE_SCREENS_SEET_EFFECT_SLOTS: usize = {
+    let order = crate::screens::editor_controls::EFFECT_DELETE_ORDER;
+    let mut n = 0;
+    let mut i = 0;
+    while i < order.len() {
+        n += order[i].1 as usize;
+        i += 1;
+    }
+    n
+};
 pub const EE_SCREENS_SEET_A_LABEL: u32 = 0;
 pub const EE_SCREENS_SEET_A_CHECK: u32 = 1;
 pub const EE_SCREENS_SEET_A_COMBO: u32 = 2;
@@ -33,9 +42,7 @@ pub const EE_SCREENS_SEET_A_ECOMBO: u32 = 3;
 /// `mScenarioComboBoxes` (`EESETSEScenarioComboBox`).
 pub const EE_SCREENS_SEET_A_SCEN: u32 = 4;
 
-pub const EE_SCREENS_SEET_A_EDIT2: u32 = 6;
-/// `mTextEditBox` (index 0).
-pub const EE_SCREENS_SEET_A_TEXT: u32 = 7;
+pub(crate) use crate::screens::editor_tscreen::EffectText;
 pub const EE_SCREENS_SEET_A_RADIO: u32 = 8;
 pub const EE_SCREENS_SEET_A_SLIDER: u32 = 9;
 /// `mPlayers` (`EESETSUICBPlayer`).
@@ -55,19 +62,18 @@ pub const EE_SCREENS_SEET_OP_SET_RECT: u32 = 3;
 pub const EE_SCREENS_SEET_OP_LOCATION: u32 = 4;
 /// The label's alignment set to i2.
 pub const EE_SCREENS_SEET_OP_ALIGN: u32 = 5;
-/// The label's or edit box's text set to the string i2 / to the i2 bytes at p2.
+/// The label's text set to the string i2 / to the i2 bytes at p2.
 pub const EE_SCREENS_SEET_OP_TEXT_STRING: u32 = 6;
 pub const EE_SCREENS_SEET_OP_TEXT: u32 = 7;
-/// The label's text set to the number i2 (`SetText(long)`), the edit box's (`SetText(unsigned long)`).
+/// The label's text set to the number i2 (`SetText(long)`).
 pub const EE_SCREENS_SEET_OP_NUMBER: u32 = 8;
-/// The label's, edit box's or effect combo box's first line / the edit box's whole text / the list box's line i2,
+/// The label's or effect combo box's first line / the list box's line i2,
 /// into p2 (capacity i3) -> its length.
 pub const EE_SCREENS_SEET_OP_GET_TEXT: u32 = 9;
-pub const EE_SCREENS_SEET_OP_GET_ALL_TEXT: u32 = 10;
 pub const EE_SCREENS_SEET_OP_LIST_DATA: u32 = 11;
-/// -> the label's or edit box's first line as an integer (`GetTextAsInt(0)`).
+/// -> the label's first line as an integer (`GetTextAsInt(0)`).
 pub const EE_SCREENS_SEET_OP_TEXT_INT: u32 = 12;
-/// The control's width changed to i2 (`ChangeWidth`) / -> the edit box's width.
+/// The control's width changed to i2 (`ChangeWidth`).
 pub const EE_SCREENS_SEET_OP_WIDTH: u32 = 13;
 
 /// The combo box or list box emptied / given the string i2 / given the i2 bytes at p2.
@@ -102,7 +108,7 @@ pub const EE_SCREENS_SEET_OP_PAGE_SIZE: u32 = 32;
 pub const EE_SCREENS_SEET_OP_FIRE_RANGE: u32 = 33;
 /// The control's help string set to i2 (`SetStringTableID`).
 pub const EE_SCREENS_SEET_OP_STRING_TABLE: u32 = 34;
-/// The combo box's or edit box's text font set to `gU531930`.
+/// The combo box's text font set to `gU531930`.
 pub const EE_SCREENS_SEET_OP_FONT_530: u32 = 35;
 /// -> the player picker's player / set to i2 / its flags set to i2 (`SetFlags`: refilled).
 pub const EE_SCREENS_SEET_OP_PLAYER: u32 = 36;
@@ -252,8 +258,6 @@ pub(crate) const COMBO: u32 = EE_SCREENS_SEET_A_COMBO;
 pub(crate) const ECOMBO: u32 = EE_SCREENS_SEET_A_ECOMBO;
 pub(crate) const SCEN: u32 = EE_SCREENS_SEET_A_SCEN;
 
-pub(crate) const EDIT2: u32 = EE_SCREENS_SEET_A_EDIT2;
-pub(crate) const TEXT: u32 = EE_SCREENS_SEET_A_TEXT;
 pub(crate) const RADIO: u32 = EE_SCREENS_SEET_A_RADIO;
 pub(crate) const SLIDER: u32 = EE_SCREENS_SEET_A_SLIDER;
 pub(crate) const PLAYER: u32 = EE_SCREENS_SEET_A_PLAYER;
@@ -313,6 +317,27 @@ pub struct Fx<'a, H: SeplHost + ?Sized, F = EeScenarioEffectFields> {
 }
 
 impl<H: SeplHost + ?Sized, F> Fx<'_, H, F> {
+    pub(crate) fn edit_text(&self, field: EffectText) -> std::sync::Arc<[u8]> {
+        self.model.lock().trigger_draft.effect_text[field as usize].text.clone()
+    }
+
+    pub(crate) fn set_edit_text(&self, field: EffectText, text: &[u8]) {
+        self.model.lock().trigger_draft.effect_text[field as usize].text = text.into();
+    }
+
+    pub(crate) fn show_text(&self, field: EffectText, x: f32, y: f32, width: i32) {
+        let (x, y) = (x as i32, y as i32);
+        let height = if field == EffectText::Line { 20 } else { 80 };
+        let edit = &mut self.model.lock().trigger_draft.effect_text[field as usize];
+        edit.rect = [x, y, x + width - 1, y + height - 1];
+        edit.text = Default::default();
+        edit.visible = true;
+    }
+
+    pub(crate) fn hide_text(&self, field: EffectText) {
+        self.model.lock().trigger_draft.effect_text[field as usize].visible = false;
+    }
+
     pub(crate) fn amount(&self) -> crate::screens::editor_tscreen::EffectAmount {
         self.model.lock().trigger_draft.effect_amount.clone()
     }
@@ -423,9 +448,6 @@ impl<H: SeplHost + ?Sized, F> Fx<'_, H, F> {
     }
     pub(crate) fn get_text(&mut self, a: u32, k: u32) -> Vec<u8> {
         self.read(EE_SCREENS_SEET_OP_GET_TEXT, self.effect, [a as i32, k as i32, 0, 0], 3).unwrap_or_default()
-    }
-    pub(crate) fn get_all_text(&mut self, a: u32, k: u32) -> Vec<u8> {
-        self.read(EE_SCREENS_SEET_OP_GET_ALL_TEXT, self.effect, [a as i32, k as i32, 0, 0], 3).unwrap_or_default()
     }
     pub(crate) fn list_data(&mut self, k: u32, line: u32) -> Vec<u8> {
         self.read(EE_SCREENS_SEET_OP_LIST_DATA, self.effect, [LIST as i32, k as i32, line as i32, 0], 3)

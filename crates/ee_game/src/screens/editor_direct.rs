@@ -20,33 +20,27 @@ use ee_ui::buttonobj::EeUiButtonCall;
 use ee_ui::comboobj::EeUiComboCall;
 use ee_ui::controlobj::EeUiControlCall;
 use ee_ui::direct::{self, Cpp};
-use ee_ui::editobj::EeUiEditCall;
 use ee_ui::obj::EeUiOp;
 use ee_ui::sliderobj::EeUiSliderCall;
 
-use crate::screens::editor_controls::EE_SCREENS_SEET_A_EDIT48;
 use crate::screens::editor_controls::EE_SCREENS_SEET_OP_SLOT;
 use crate::screens::editor_effects::*;
 use crate::screens::hud_direct::{atoi, label_set_long, label_set_text, label_text, resource_string};
 
-/// One member array of a control record: its array number, first slot, length (0: a single member, its index
-/// ignored, as the C++'s `mTextEditBox`, `mEditBox48` and the condition's `mSlider`).
+/// Member array, first slot, length.
 type Member = (u32, usize, usize);
 
 /// Effect fields still backed by editor controls.
-const EFFECT: [Member; 12] = [
+const EFFECT: [Member; 9] = [
     (EE_SCREENS_SEET_A_LABEL, 0, 13),
-    (EE_SCREENS_SEET_A_EDIT2, 13, 2),
-    (EE_SCREENS_SEET_A_TEXT, 15, 0),
-    (EE_SCREENS_SEET_A_EDIT48, 16, 0),
-    (EE_SCREENS_SEET_A_COMBO, 17, 4),
-    (EE_SCREENS_SEET_A_ECOMBO, 21, 2),
-    (EE_SCREENS_SEET_A_SCEN, 23, 4),
-    (EE_SCREENS_SEET_A_PLAYER, 27, 3),
-    (EE_SCREENS_SEET_A_RADIO, 30, 6),
-    (EE_SCREENS_SEET_A_SLIDER, 36, 4),
-    (EE_SCREENS_SEET_A_CHECK, 40, 2),
-    (EE_SCREENS_SEET_A_LIST, 42, 2),
+    (EE_SCREENS_SEET_A_COMBO, 13, 4),
+    (EE_SCREENS_SEET_A_ECOMBO, 17, 2),
+    (EE_SCREENS_SEET_A_SCEN, 19, 4),
+    (EE_SCREENS_SEET_A_PLAYER, 23, 3),
+    (EE_SCREENS_SEET_A_RADIO, 26, 6),
+    (EE_SCREENS_SEET_A_SLIDER, 32, 4),
+    (EE_SCREENS_SEET_A_CHECK, 36, 2),
+    (EE_SCREENS_SEET_A_LIST, 38, 2),
 ];
 
 /// Remaining condition controls, in the same order as the replay's CondControls.
@@ -58,9 +52,6 @@ pub const EE_SCREENS_SEET_CONDITION_SLOTS: usize = 2;
 pub fn slot_index(condition: bool, a: u32, k: u32) -> Option<usize> {
     let table: &[Member] = if condition { &CONDITION } else { &EFFECT };
     let &(_, first, len) = table.iter().find(|m| m.0 == a)?;
-    if len == 0 {
-        return Some(first);
-    }
     ((k as usize) < len).then_some(first + k as usize)
 }
 
@@ -143,24 +134,6 @@ fn string(id: i32) -> Vec<u8> {
 /// Whether the array `a` holds combo boxes (`SeetCombo`'s arrays: the effect's own, the scenario and player ones).
 fn is_combo(a: u32) -> bool {
     matches!(a, EE_SCREENS_SEET_A_COMBO | EE_SCREENS_SEET_A_ECOMBO | EE_SCREENS_SEET_A_SCEN | EE_SCREENS_SEET_A_PLAYER)
-}
-
-/// Whether the array `a` holds edit boxes (`SeetEdit`'s arrays; the condition record has no second edit boxes).
-fn is_edit(condition: bool, a: u32) -> bool {
-    !condition && matches!(a, EE_SCREENS_SEET_A_EDIT2 | EE_SCREENS_SEET_A_TEXT)
-}
-
-/// The edit box's line 0 (`GetText(0)`).
-pub(crate) fn edit_line(c: Cpp) -> Vec<u8> {
-    let p = direct::edit_call(c, EeUiEditCall::Line, 0, 0).unwrap_or(0);
-    // SAFETY: the edit box's line bytes (or NULL)
-    unsafe { direct::c_bytes(p as *const c_void) }
-}
-
-/// `UIEditBox::SetText(text)`.
-pub(crate) fn edit_set_text(c: Cpp, text: &[u8]) {
-    let t = direct::c_text(text);
-    direct::edit_call(c, EeUiEditCall::SetText, t.as_ptr() as isize, 0);
 }
 
 /// The combo box's text label's line 0 (`GetTextLabel()->GetText(0)`).
@@ -287,56 +260,28 @@ pub unsafe fn seet(condition: bool, op: u32, p: [usize; 3], i: &mut [i32; 4], f:
                 // SAFETY: p2 holds i2 bytes
                 unsafe { bytes(p[2], i[2]) }
             };
-            if a == EE_SCREENS_SEET_A_LABEL {
-                label_set_text(at(), &text);
-            } else {
-                edit_set_text(at(), &text);
-            }
+            label_set_text(at(), &text);
             0
         }
         EE_SCREENS_SEET_OP_NUMBER => {
-            if a == EE_SCREENS_SEET_A_LABEL {
-                label_set_long(at(), i[2] as i32);
-            } else {
-                // (`SetText(unsigned long)`: `PlatIToA` of it as an `int`)
-                edit_set_text(at(), i[2].to_string().as_bytes());
-            }
+            label_set_long(at(), i[2]);
             0
         }
         EE_SCREENS_SEET_OP_GET_TEXT => {
-            let text = if a == EE_SCREENS_SEET_A_LABEL {
-                label_text(at())
-            } else if is_combo(a) {
-                combo_text(at())
-            } else {
-                edit_line(at())
-            };
+            let text = if is_combo(a) { combo_text(at()) } else { label_text(at()) };
             // SAFETY: p2 holds i3 bytes
             unsafe { write(p[2], i[3], &text) }
-        }
-        EE_SCREENS_SEET_OP_GET_ALL_TEXT => {
-            let t = direct::edit_call(at(), EeUiEditCall::AllText, 0, 0).unwrap_or(0);
-            // SAFETY: the edit box's text bytes (or NULL); p2 holds i3 bytes
-            unsafe { write(p[2], i[3], &direct::c_bytes(t as *const c_void)) }
         }
         EE_SCREENS_SEET_OP_LIST_DATA if !condition => {
             let line = direct::list_line(at(), i[2] as u32 as isize).unwrap_or_default();
             // SAFETY: p2 holds i3 bytes
             unsafe { write(p[2], i[3], &line) }
         }
-        EE_SCREENS_SEET_OP_TEXT_INT => {
-            if a == EE_SCREENS_SEET_A_LABEL {
-                atoi(&label_text(at()))
-            } else {
-                atoi(&edit_line(at()))
-            }
-        }
+        EE_SCREENS_SEET_OP_TEXT_INT => atoi(&label_text(at())),
         EE_SCREENS_SEET_OP_WIDTH => {
             let w = i[2] as u32 as isize;
             if a == EE_SCREENS_SEET_A_CHECK {
                 direct::button_call(at(), EeUiButtonCall::CheckChangeWidth, w, 0);
-            } else if is_edit(condition, a) {
-                direct::edit_call(at(), EeUiEditCall::ChangeWidth, w, 0);
             } else {
                 direct::combo_call(at(), EeUiComboCall::ChangeWidth, w, 0);
             }
@@ -506,7 +451,6 @@ pub fn sepl_text(kind: u32, string_id: u32, number: i32) -> Vec<u8> {
 /// # Safety
 /// `p` are the host's arguments for `op` (live controls, the buffers the op names).
 pub unsafe fn sepl_direct(op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [f32; 4]) -> Option<i32> {
-    use crate::screens::editor_map::EE_SCREENS_SEPL_OP_EDIT_BYTES;
     use crate::screens::editor_players::*;
     let c = p[0] as Cpp;
     Some(match op {
@@ -523,7 +467,6 @@ pub unsafe fn sepl_direct(op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [f32
         }
         EE_SCREENS_SEPL_OP_DISPLAY => direct::with_fields(c, |r| r.mDisplayMode).unwrap_or(0) as i32,
         EE_SCREENS_SEPL_OP_MAX_PLAYERS => crate::gamecpp::records::g_fields().mMaxPlayers as i32,
-        EE_SCREENS_SEPL_OP_EDIT_ATOI => atoi(&edit_line(c)),
         EE_SCREENS_SEPL_OP_LIST_CLEAR => {
             direct::list_op(c, EeUiOp::ListDeleteAll, 0, 0, 0);
             0
@@ -533,11 +476,6 @@ pub unsafe fn sepl_direct(op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [f32
         }
         EE_SCREENS_SEPL_OP_LABEL_TEXT => {
             label_set_text(c, &sepl_text(i[0] as u32, i[1] as u32, i[2] as i32));
-            0
-        }
-        EE_SCREENS_SEPL_OP_EDIT_BYTES => {
-            // SAFETY: p1 holds i0 bytes
-            edit_set_text(c, &unsafe { bytes(p[1], i[0]) });
             0
         }
         _ => return None,

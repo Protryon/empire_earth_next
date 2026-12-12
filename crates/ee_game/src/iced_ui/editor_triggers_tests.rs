@@ -1339,3 +1339,28 @@ fn effect_amount_tracks_the_selected_action_and_accepts_six_digits() {
     host.draft.effect_amount.visible = false;
     assert!(Snapshot::read(&mut host).detail_controls.iter().all(|d| d.id != CTL_EFFECT_NUM_EDIT));
 }
+
+#[test]
+fn effect_text_drafts_keep_line_breaks_only_for_message_boxes() {
+    let mut host = FakeTriggersHost::sample();
+    host.active_sub = Some(2);
+    for field in [EffectText::Dialogue, EffectText::Line] {
+        let edit = &mut host.draft.effect_text[field as usize];
+        edit.visible = true;
+        edit.rect = [405, 639, 629, 718];
+        edit.text = b"sample".as_slice().into();
+    }
+    let snapshot = Snapshot::read(&mut host);
+    let edit = snapshot.detail_controls.iter().find(|dc| dc.id == 0x97f).unwrap();
+    assert_eq!(edit.text, "sample");
+    assert_eq!(edit.rect, [405.0, 639.0, 629.0, 718.0]);
+    let mut screen = EditorTriggersScreen::new(synthetic_assets(), snapshot);
+    for (id, text, expected) in [(0x97f, "a\nb", "a\nb"), (0x983, "abc\r\nnext", "abc")] {
+        assert_eq!(
+            screen.update(Message::EditText { control: id, text: text.into() }),
+            vec![Action::SetEffectText(EffectText::from_id(id).unwrap(), expected.into())]
+        );
+    }
+    assert!(screen.update(Message::EditText { control: 0x97e, text: "hidden".into() }).is_empty());
+    assert_eq!(EffectText::Line.edit(&"é".repeat(128)), "é".repeat(127));
+}

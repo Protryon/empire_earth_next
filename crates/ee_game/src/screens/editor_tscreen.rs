@@ -159,10 +159,52 @@ impl ConditionTrigger {
     }
 }
 
+/// The media message and dialogue editors keep independent drafts. File names,
+/// object names and change-text actions use the single-line field.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum EffectText {
+    Message,
+    Dialogue,
+    Line,
+}
+
+impl EffectText {
+    pub const ALL: [Self; 3] = [Self::Message, Self::Dialogue, Self::Line];
+
+    pub fn id(self) -> u32 {
+        match self {
+            Self::Message => 0x97e,
+            Self::Dialogue => 0x97f,
+            Self::Line => 0x983,
+        }
+    }
+
+    pub fn from_id(id: u32) -> Option<Self> {
+        Self::ALL.into_iter().find(|field| field.id() == id)
+    }
+
+    pub fn edit(self, text: &str) -> &str {
+        if self == Self::Line {
+            let line = text.split(['\r', '\n']).next().unwrap_or_default();
+            &line[..line.floor_char_boundary(255)]
+        } else {
+            text
+        }
+    }
+}
+
+#[derive(Default, Clone, Debug, PartialEq, Eq)]
+pub struct EffectField {
+    pub text: std::sync::Arc<[u8]>,
+    pub rect: [i32; 4],
+    pub visible: bool,
+}
+
 /// The shared trigger entry editors. Keep source bytes intact when an unmodified entry is stored again.
 #[derive(Default, Clone, Debug, PartialEq, Eq)]
 pub struct TriggerDraft {
     pub effect_amount: EffectAmount,
+    pub effect_text: [EffectField; 3],
     pub chat: std::sync::Arc<[u8]>,
     pub choices: [ConditionChoice; 3],
     pub condition_trigger: ConditionTrigger,

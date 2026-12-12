@@ -14,8 +14,6 @@ use options::GameOptions;
 
 /// `UITextLabel`.
 pub const EE_SCREENS_SEPL_LABEL: u32 = 1;
-/// `UIEditBox` (extra: max characters, numeric).
-pub const EE_SCREENS_SEPL_EDIT: u32 = 2;
 /// `UIComboBox` (extra: the lines (`EE_SCREENS_SEPL_LINES_*`), the first selection or -1).
 pub const EE_SCREENS_SEPL_COMBO: u32 = 3;
 /// `UICheckBox`.
@@ -107,10 +105,6 @@ impl EeScreensSeplCtl {
             max_chars: 0,
         }
     }
-    pub(crate) fn font(mut self, f: u32) -> Self {
-        self.font = f;
-        self
-    }
     pub(crate) fn flags(mut self, f: u32) -> Self {
         self.flags |= f;
         self
@@ -194,8 +188,6 @@ pub const EE_SCREENS_SEPL_OP_MINIMAP_RECOLOR: u32 = 56;
 pub const EE_SCREENS_SEPL_OP_LIST_CLEAR: u32 = 60;
 /// -> the combo box p0's line count.
 pub const EE_SCREENS_SEPL_OP_LINE_COUNT: u32 = 61;
-/// -> the edit box p0's first line as `atoi` reads it.
-pub const EE_SCREENS_SEPL_OP_EDIT_ATOI: u32 = 62;
 /// The label p0's text set to a text (i0 as `EE_SCREENS_SEPL_TEXT_*`, i1 the string, i2 the number).
 pub const EE_SCREENS_SEPL_OP_LABEL_TEXT: u32 = 64;
 /// Player i0's engine choice i1 applied to its computer player (resolved from the seed and the slot when random;
@@ -488,9 +480,6 @@ const IDS_TEAMS_LOCKED: u32 = EE_SCREENS_SEPL_IDS_GAME_GAME_UNIT_LIMIT + 4;
 const IDS_GAME_CHEAT_CODES: u32 = EE_SCREENS_SEPL_IDS_GAME_GAME_UNIT_LIMIT + 5;
 const IDS_UNIT_IMPROVEMENTS: u32 = EE_SCREENS_SEPL_IDS_GAME_GAME_UNIT_LIMIT + 6;
 const IDS_CPU: u32 = EE_SCREENS_SEPL_IDS_GAME_GAME_UNIT_LIMIT + 7;
-
-/// The yellow texts' background opacity.
-pub(crate) const YELLOW_BG: f32 = 0.4;
 
 /// `kControlTriggerRangeChanged`, `kControlTriggerChecked`, `kControlTriggerUnchecked`,
 /// `kControlTriggerSelectionChanged`.
@@ -816,7 +805,6 @@ pub(crate) fn display<H: SeplHost + ?Sized>(h: &mut H, control: usize, shown: bo
     let mode = if shown { EE_SCREENS_SEPL_SHOWN } else { EE_SCREENS_SEPL_HIDDEN };
     call(h, EE_SCREENS_SEPL_OP_SET_DISPLAY, [control, 0, 0], [mode, 0, 0, 0]);
 }
-
 
 pub(crate) fn player_get<H: SeplHost + ?Sized>(h: &mut H, player: u32, value: i32, arg: i32) -> i32 {
     call(h, EE_SCREENS_SEPL_OP_PLAYER_GET, [0; 3], [player as i32, value, arg, 0])

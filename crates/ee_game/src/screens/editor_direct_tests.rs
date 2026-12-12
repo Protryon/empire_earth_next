@@ -4,10 +4,8 @@ use super::*;
 fn the_remaining_controls_have_dense_slots() {
     assert_eq!(slot_index(false, EE_SCREENS_SEET_A_LABEL, 12), Some(12));
     assert_eq!(slot_index(false, EE_SCREENS_SEET_A_LABEL, 13), None);
-    assert_eq!(slot_index(false, EE_SCREENS_SEET_A_TEXT, 5), Some(15));
-    assert_eq!(slot_index(false, EE_SCREENS_SEET_A_EDIT48, 0), Some(16));
-    assert_eq!(slot_index(false, EE_SCREENS_SEET_A_PLAYER, 2), Some(29));
-    assert_eq!(slot_index(false, EE_SCREENS_SEET_A_LIST, 1), Some(43));
+    assert_eq!(slot_index(false, EE_SCREENS_SEET_A_PLAYER, 2), Some(25));
+    assert_eq!(slot_index(false, EE_SCREENS_SEET_A_LIST, 1), Some(39));
     assert_eq!(slot_index(false, EE_SCREENS_SEET_A_LIST, 1).unwrap() + 1, EE_SCREENS_SEET_EFFECT_SLOTS);
     // EESETSConditionControls: mPlayers[2]
     assert_eq!(slot_index(true, EE_SCREENS_SEET_A_COMBO, 0), None);
@@ -17,8 +15,6 @@ fn the_remaining_controls_have_dense_slots() {
     assert_eq!(slot_index(true, EE_SCREENS_SEET_A_SLIDER, 0), None);
     assert_eq!(slot_index(true, EE_SCREENS_SEET_A_PLAYER, 1).unwrap() + 1, EE_SCREENS_SEET_CONDITION_SLOTS);
     assert_eq!(slot_index(true, EE_SCREENS_SEET_A_LIST, 0), None);
-    assert_eq!(slot_index(true, EE_SCREENS_SEET_A_TEXT, 0), None);
-    assert_eq!(slot_index(true, EE_SCREENS_SEET_A_EDIT2, 0), None);
     assert_eq!(slot_index(true, EE_SCREENS_SEET_A_RADIO, 0), None);
 }
 
@@ -57,7 +53,6 @@ fn the_texts_are_written_as_the_host_did() {
         assert_eq!(bytes(0, 3), Vec::<u8>::new());
     }
     assert!(is_combo(EE_SCREENS_SEET_A_PLAYER) && !is_combo(EE_SCREENS_SEET_A_LABEL));
-    assert!(is_edit(false, EE_SCREENS_SEET_A_EDIT2) && !is_edit(true, EE_SCREENS_SEET_A_EDIT2));
 }
 
 #[test]

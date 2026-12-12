@@ -15,8 +15,6 @@ use crate::screens::editor_players::SeplHost;
 pub const EE_SCREENS_SEPL_FG_WHITE: u32 = 64;
 /// A combo box's lines (`extra[1]`): the lines pushed before it (`EE_SCREENS_SEPL_OP_LINE_PUSH`), taken.
 pub const EE_SCREENS_SEPL_COMBO_LINES_PENDING: i32 = 3;
-/// The edit box p0's text set to the i0 bytes at p1.
-pub const EE_SCREENS_SEPL_OP_EDIT_BYTES: u32 = 66;
 /// A line (i0 as `EE_SCREENS_SEPL_TEXT_*`, i1 the string, i2 the number) pushed for the next combo box made with
 /// `EE_SCREENS_SEPL_COMBO_LINES_PENDING`.
 pub const EE_SCREENS_SEPL_OP_LINE_PUSH: u32 = 67;
