@@ -669,7 +669,7 @@ fn units_panel_tiles_its_own_art_and_leaves_the_world_clear() {
     let mut screen = ScenarioEditorScreen::new(assets, Snapshot::read(&mut host));
     let pixels = render_rgba(&screen);
     let has_marker = |frame: &[u8], y: usize, x: std::ops::Range<usize>| {
-        frame[(y * 1024 + x.start) * 4..(y * 1024 + x.end) * 4].chunks_exact(4).any(|p| p == marker)
+        frame[(y * 1024 + x.start) * 4..(y * 1024 + x.end) * 4].as_chunks::<4>().0.contains(&marker)
     };
     for y in [40, 295, 550] {
         assert!(has_marker(&pixels, y, 0..224), "missing Units tile at row {y}");
