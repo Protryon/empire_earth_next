@@ -1283,6 +1283,7 @@ enum DialogOwner {
     Toolkit(std::sync::Arc<()>),
     Input { wait: Option<ee_won_net::rc::WonObj>, then: ResumeInput },
     Adapter { rows: Vec<AdapterRow>, selected: Option<usize> },
+    Files(files::SavedGames),
 }
 
 struct DialogEntry {
@@ -1322,8 +1323,7 @@ fn push_dialog(kind: LobbyDialogKind, title_ptr: isize, details_ptr: isize) -> D
 }
 
 /// Pushes the active modal dialog `kind` for the duration of the lobby's run of its dialog `lobby_dialog`: an
-/// external UI reads its rows from that dialog and presses its buttons ([`connect_dialog`],
-/// [`file_dialog`]).
+/// external UI reads its rows from that dialog and presses its buttons ([`connect_dialog`]).
 pub(crate) fn push_dialog_on(kind: LobbyDialogKind, lobby_dialog: Option<crate::lobbydlg::LobbyDlgRef>) -> DialogGuard {
     let dialog = LobbyDialog { kind, title: String::new(), details: String::new() };
     push_toolkit(dialog, lobby_dialog)
@@ -1431,8 +1431,10 @@ pub(crate) fn cancel_input_dialogs() {
         let idx = stack.iter().rposition(|entry| !matches!(entry.owner, DialogOwner::Toolkit(_)))?;
         Some(stack.remove(idx).owner)
     }) {
-        if let DialogOwner::Input { then, .. } = owner {
-            then(DialogAnswer::cancel());
+        match owner {
+            DialogOwner::Input { then, .. } => then(DialogAnswer::cancel()),
+            DialogOwner::Files(files) => (files.then)(false),
+            _ => {}
         }
     }
 }
@@ -1479,7 +1481,7 @@ pub fn dialog_depth() -> usize {
 
 /// Answers the top model prompt or ends the current toolkit dialog (`true` = OK/Yes, `false` = Cancel/No).
 pub fn end_dialog(accepted: bool) {
-    if close_adapter(None) {
+    if close_adapter(None) || files::close(false) {
         return;
     }
     if let Some(kind) = active_dialog_kind() {
@@ -1590,30 +1592,10 @@ pub fn connect_dialog() -> Option<(bool, Vec<ConnectRow>)> {
     Some((is_captain(), rows))
 }
 
-/// The lobby's running file dialog: its entries (the saved games' names) in the list's order and the selected one
-/// (None: no file dialog).
-pub fn file_dialog() -> Option<(Vec<String>, Option<usize>)> {
-    let dlg = top_dialog(LobbyDialogKind::LobbyFile)?;
-    Some(dlg.file_entries())
-}
-
-/// The file dialog's Load with entry `index` selected (none: as selected; the lobby's own load: a file it cannot use
-/// is refused with its message, the dialog stays). Returns `false` without the dialog or that entry.
-pub fn load_saved_game(index: Option<usize>) -> bool {
-    match top_dialog(LobbyDialogKind::LobbyFile) {
-        Some(dlg) => dlg.file_load(index),
-        None => false,
-    }
-}
-
-/// The file dialog's Delete with entry `index` selected (none: as selected; the lobby's question, then the file
-/// removed on a yes). Returns `false` without the dialog or that entry.
-pub fn delete_saved_game(index: Option<usize>) -> bool {
-    match top_dialog(LobbyDialogKind::LobbyFile) {
-        Some(dlg) => dlg.file_delete(index),
-        None => false,
-    }
-}
+#[path = "lanview_files.rs"]
+mod files;
+pub(crate) use files::ask_saved_game;
+pub use files::{delete_saved_game, file_dialog, load_saved_game};
 
 /// The game room's Game Type chosen as the lobby's combo box chooses it (`EELobbyGameOptionsCtrl::ChangeGameType`):
 /// a saved game (1) through the lobby's file dialog, the room reverting when it is cancelled. The host's only.
