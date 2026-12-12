@@ -28,6 +28,7 @@ struct Replay {
     at: usize,
     failed: Option<String>,
     game: EeGameRef,
+    dialogs: [isize; 2],
     running: bool,
     ended: bool,
     options: Vec<Options>,
@@ -66,17 +67,9 @@ fn call_of(n: isize) -> EeWonEeGlueCall {
     use EeWonEeGlueCall::*;
     [
         Init,
-        GetComponents,
         Shutdown,
         FileTransferPort,
-        FileDialog,
-        ConnectDialog,
-        RunConnectDialog,
-        SetSlotConnected,
-        CancelConnectDialog,
-        PostConnectStatus,
         SendConnectStatus,
-        IsConnectDialogRunning,
         SavedGameInfo,
         LoadSavedGame,
         SetDefaultGameOptions,
@@ -172,7 +165,7 @@ fn expect(made: String) -> isize {
         if let Some(rest) = next.strip_prefix("reenter ") {
             next_line();
             let n: Vec<isize> = rest.split(' ').map(|x| x.parse().unwrap()).collect();
-            let got = GLUE.call(call_of(n[0]), n[1], n[2], 0);
+            let got = recorded_call(n[0], n[1], n[2], 0);
             let back = next_line().unwrap_or("-");
             if back != format!("back {got}") {
                 fail(format!("{next}: expected '{back}', the re-entry returned {got}"));
@@ -248,7 +241,21 @@ unsafe extern "C" fn replay_host(
         O::PlayerSet if a == EeWonEeGlueField::Type as isize => with(|r| r.player_type = b),
         _ => {}
     }
-    expect(format!("op {} {a} {b} {c} {d} {e} {f}", op as u32))
+    // The old UI showed the game before suspension and popped form 30 on
+    // return. Verify the archived order without adding form operations to glue.
+    if op == O::LobbySuspend {
+        expect("op 77 0 0 0 0 0 0".into());
+    }
+    let result = expect(format!("op {} {a} {b} {c} {d} {e} {f}", op as u32));
+    if op == O::Show {
+        let form = expect("op 84 0 0 0 0 0 0".into());
+        if expect("op 85 0 0 0 0 0 0".into()) == form {
+            expect("op 86 0 0 0 0 0 0".into());
+        }
+    } else if op == O::ResourceDestroy {
+        record_dialogs(None);
+    }
+    result
 }
 
 fn replay_game_ops(op: EeWonEeGameOp, a: isize, b: isize, c: isize, d: isize) -> isize {
@@ -258,93 +265,117 @@ fn replay_game_ops(op: EeWonEeGameOp, a: isize, b: isize, c: isize, d: isize) ->
 // golden_eeglue.txt also records the old toolkit's connect calls. Keep their
 // wire numbers local to this fixture, without allocating a GUI dialog or
 // reintroducing a second registry of dialogs alongside the game model.
-pub(super) enum ConnectCall {
-    ConnectRun,
-    ConnectEnd,
-    ConnectSetConnected,
-    Field,
+fn record_dialogs(config: Option<isize>) {
+    for i in 0..2 {
+        let new = config.map_or(0, |cfg| expect(format!("op 25 {cfg} {i} 0 0 0 0")));
+        let old = with(|r| std::mem::replace(&mut r.dialogs[i], new));
+        if old != 0 {
+            GLUE.op1(Op::Release, old);
+        }
+    }
 }
 
-pub(super) fn connect(dialog: isize, call: ConnectCall, a: isize, _b: isize) -> isize {
-    use crate::eegame::EeWonEeGameCall as GC;
-    if dialog != CONNECT_DIALOG {
-        return 0;
+fn recorded_call(code: isize, a: isize, b: isize, c: isize) -> isize {
+    match code {
+        10 => record_dialogs(Some(a)),
+        15 => return recorded_connection() as isize,
+        16 => {
+            if with(|r| r.running) {
+                // All recorded asynchronous completions have an empty widget list.
+                if expect("dop 75 0 0 0".into()) != 0 {
+                    fail("unexpected recorded connect items".into());
+                }
+                recorded_end(true);
+            }
+        }
+        17 => {
+            if with(|r| r.dialogs[1] != 0) && GLUE.op1(Op::IAmCaptain, 0) == 0 {
+                recorded_end(false);
+            }
+        }
+        18 => {
+            let window = expect("op 33 0 0 0 0 0 0".into());
+            if window != 0 {
+                expect(format!("op 34 {window} {} 0 0 0 0", isize::from(a != 0)));
+            }
+        }
+        20 => return with(|r| isize::from(r.running)),
+        31 if matches!(a, 0 | 1) => return with(|r| r.dialogs[a as usize]),
+        _ => return GLUE.call(call_of(code), a, b, c),
     }
+    0
+}
+
+fn recorded_end(accepted: bool) {
+    let root = expect(format!("dop 99 {CONNECT_DIALOG} 0 0"));
+    if root != 0 {
+        with(|r| r.ended = true);
+        expect(format!("dop 100 {root} {} 0", if accepted { 100001 } else { 100002 }));
+    }
+}
+
+pub(super) fn recorded_connection() -> bool {
+    let dialog = with(|r| r.dialogs[1]);
+    if dialog == 0 {
+        return false;
+    }
+    if dialog != CONNECT_DIALOG {
+        fail(format!("unexpected recorded dialog {dialog}"));
+        return false;
+    }
+    GLUE.op1(Op::AddRef, dialog);
+    let game = GLUE.op1(Op::MyGame, 0);
+    let accepted = if game == 0 {
+        false
+    } else {
+        let host = GLUE.op1(Op::GameIsHost, game) != 0;
+        GLUE.connect_ended(host, recorded_ready(game), || with(|r| r.ended))
+    };
+    GLUE.op1(Op::Release, dialog);
+    accepted
+}
+
+fn recorded_ready(a: isize) -> bool {
     enum Recorded {
         Focus = 5,
         Button = 19,
         Begin = 62,
         Finish = 63,
         Clear = 64,
-        ItemCount = 75,
         Host = 95,
         Insert = 97,
         Run = 98,
-        Root = 99,
-        End = 100,
     }
     use Recorded::*;
     let dop = |op: Recorded, a: isize, b: isize, c: isize| expect(format!("dop {} {a} {b} {c}", op as u32));
-    let end = |accepted: bool| {
-        let root = dop(Root, CONNECT_DIALOG, 0, 0);
-        if root != 0 {
-            with(|r| r.ended = true);
-            dop(End, root, if accepted { 100001 } else { 100002 }, 0);
-        }
-    };
-    match call {
-        ConnectCall::ConnectRun => {
-            if with(|r| r.running) {
-                return 0;
-            }
-            let game = with(|r| r.game.clone());
-            let host = dop(Host, a, 0, 0) != 0;
-            dop(Button, 0, if host { 10 } else { 11 }, 0);
-            dop(Begin, 0, 0, 0);
-            dop(Clear, 0, 1, 0);
-            let mut ready = true;
-            for slot in 0..8 {
-                if game.call(GC::SlotRawOption, slot, 0, 0, 0) == 3 {
-                    let name = game.call(GC::SlotGetName, slot, 0, 0, 0);
-                    let searching = isize::from(slot != 0);
-                    ready &= dop(Insert, 0, name, slot | (searching << 8)) == 0;
-                }
-            }
-            dop(Finish, 0, 0, 0);
-            if ready {
-                return 1;
-            }
-            dop(Focus, 0, 0, 0);
-            with(|r| {
-                r.ended = false;
-                r.running = true;
-            });
-            let result = dop(Run, CONNECT_DIALOG, 0, 0);
-            with(|r| r.running = false);
-            return isize::from(result == 100001);
-        }
-        ConnectCall::ConnectEnd => end(a != 0),
-        ConnectCall::ConnectSetConnected if with(|r| r.running) => {
-            // All recorded asynchronous completions have an empty widget list.
-            let items = dop(ItemCount, 0, 0, 0);
-            if items != 0 {
-                fail(format!("unexpected connect items {items}"));
-                return 0;
-            }
-            end(true);
-        }
-        ConnectCall::ConnectSetConnected => {}
-        ConnectCall::Field => {
-            return with(|r| {
-                isize::from(match a {
-                    7 => r.running,
-                    8 => r.ended,
-                    _ => false,
-                })
-            })
+    if with(|r| r.running) {
+        return false;
+    }
+    let game = with(|r| r.game.clone());
+    let host = dop(Host, a, 0, 0) != 0;
+    dop(Button, 0, if host { 10 } else { 11 }, 0);
+    dop(Begin, 0, 0, 0);
+    dop(Clear, 0, 1, 0);
+    let mut ready = true;
+    for slot in 0..8 {
+        if game.call(GC::SlotRawOption, slot, 0, 0, 0) == 3 {
+            let name = game.call(GC::SlotGetName, slot, 0, 0, 0);
+            let searching = isize::from(slot != 0);
+            ready &= dop(Insert, 0, name, slot | (searching << 8)) == 0;
         }
     }
-    0
+    dop(Finish, 0, 0, 0);
+    if ready {
+        return true;
+    }
+    dop(Focus, 0, 0, 0);
+    with(|r| {
+        r.ended = false;
+        r.running = true;
+    });
+    let result = dop(Run, CONNECT_DIALOG, 0, 0);
+    with(|r| r.running = false);
+    result == 100001
 }
 
 fn options_of(line: &str) -> Options {
@@ -364,10 +395,9 @@ impl Drop for RestorePalette {
     }
 }
 
-fn replay(golden: &'static str) -> Result<usize, String> {
+fn replay(lines: &[&'static str]) -> Result<usize, String> {
     let _l = testgame::lock();
     let _palette = RestorePalette;
-    let lines = backend_records(golden)?;
     let mut starts: Vec<usize> =
         lines.iter().enumerate().filter(|(_, l)| l.starts_with("seq ")).map(|(i, _)| i).collect();
     starts.push(lines.len());
@@ -379,6 +409,7 @@ fn replay(golden: &'static str) -> Result<usize, String> {
                 at: 0,
                 failed: None,
                 game: game.clone(),
+                dialogs: [0; 2],
                 running: false,
                 ended: false,
                 options: Vec::new(),
@@ -400,9 +431,9 @@ fn replay(golden: &'static str) -> Result<usize, String> {
                     game.call(crate::eegame::EeWonEeGameCall::SlotSetPlayer, n(1), n(2), n(3), 0);
                 }
                 "call" => {
-                    let call = call_of(n(1));
-                    let r = match call {
-                        EeWonEeGlueCall::SavedGameInfo => {
+                    let r = match n(1) {
+                        21 => {
+                            let call = EeWonEeGlueCall::SavedGameInfo;
                             let (mut length, mut checksum) = (7u32, 9u32);
                             let r = GLUE.call(
                                 call,
@@ -416,7 +447,7 @@ fn replay(golden: &'static str) -> Result<usize, String> {
                             }
                             r
                         }
-                        _ => GLUE.call(call, n(2), n(3), n(4)),
+                        _ => recorded_call(n(1), n(2), n(3), n(4)),
                     };
                     let ret = next_line().unwrap_or("-");
                     if ret != format!("ret {r}") {
@@ -430,7 +461,7 @@ fn replay(golden: &'static str) -> Result<usize, String> {
                 }
                 "free" => {}
                 "field" => {
-                    let v = GLUE.call(EeWonEeGlueCall::Field, n(1), 0, 0);
+                    let v = recorded_call(31, n(1), 0, 0);
                     if v != n(2) {
                         fail(format!("{line}: the Rust's is {v}"));
                     }
@@ -458,7 +489,7 @@ const ORIGINAL_PALETTE: [u32; 16] = [
 
 #[test]
 fn golden_replay() {
-    let n = replay(GOLDEN).unwrap();
+    let n = replay(&backend_records(GOLDEN).unwrap()).unwrap();
     assert_eq!(n, 85);
 }
 
@@ -471,12 +502,16 @@ fn retired_draw_calls_cannot_hide_game_operations() {
 
 #[test]
 fn golden_replay_fails_on_a_changed_op() {
-    // A saved game's header read must still request the recorded operation.
-    let a = format!("op {} ", EeWonEeGlueOp::SaveOpen as u32);
-    let b = format!("op {} ", EeWonEeGlueOp::SaveFree as u32);
-    let changed = GOLDEN.replacen(&a, &b, 1);
-    assert_ne!(changed, GOLDEN);
-    assert!(replay(Box::leak(changed.into_boxed_str())).is_err());
+    // A saved game must still open its header, and the successful hosted launch
+    // must request the start before suspension, even with the old form gone.
+    for op in [EeWonEeGlueOp::SaveOpen, EeWonEeGlueOp::PostStartHostedGame] {
+        let mut records = backend_records(GOLDEN).unwrap();
+        let prefix = format!("op {} ", op as u32);
+        let record = records.iter_mut().find(|row| row.starts_with(&prefix)).unwrap();
+        *record = "op 0 0 0 0 0 0 0 = 0";
+        let err = replay(&records).unwrap_err();
+        assert!(err.contains(&format!("Rust made '{prefix}")), "{err}");
+    }
 }
 
 // ---- unit tests
