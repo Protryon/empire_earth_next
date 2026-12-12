@@ -12,20 +12,6 @@ fn not_moved_ops_go_to_the_host() {
 }
 
 #[test]
-fn register_and_save_event() {
-    let mut f = Fake::default();
-    f.answer("um_call_manager", &[7, 7]).answer("screen_event_new", &[9]);
-    call(&mut f, CALL, EE_SCREENS_UM_OP_REGISTER, 0, 0);
-    call(&mut f, CALL, EE_SCREENS_UM_OP_SAVE_EVENT, 0, 0);
-    assert_eq!(
-        f.calls(),
-        "um_call_manager(48)\num_register_game_event(7)\num_register_wns_event(7)\num_register_form_event(7)\n\
-         um_call_manager(48)\num_clear_u138(7)\nscreen_event_new(769)\num_save_form_set_activate(7, 9)\n\
-         event_dereference(9)"
-    );
-}
-
-#[test]
 fn the_editor_start_cases() {
     let mut f = Fake::default();
     f.answer("comms_present", &[1, 0]);
@@ -85,18 +71,34 @@ fn the_keys() {
 #[test]
 fn the_event_factories() {
     let mut f = Fake::default();
-    assert_eq!(wns_event(&mut f, EE_SCREENS_UMC_WNS_CANCEL + 1), 0);
-    f.answer("um_new_wns_cancel", &[4]);
-    assert_eq!(wns_event(&mut f, EE_SCREENS_UMC_WNS_CANCEL), 4);
-    // an id no factory knows: the screen event factory's answer for code 0
-    let mut f = Fake::default();
-    f.answer("form_manager", &[2]).answer("screen_event_new", &[0]);
-    assert_eq!(game_event(&mut f, 1, 0xffff_ff00), 0);
-    assert_eq!(f.log[0], "form_manager(1)");
-    assert!(f.log.last().unwrap().starts_with("screen_event_new("));
-    let mut f = Fake::default();
-    form_event(&mut f, 0xffff_ff00);
-    assert!(f.calls().starts_with("screen_event_new("));
+    for id in [15, 0xffff_ff00] {
+        assert_eq!(game_event(&mut f, id), 0);
+    }
+    for id in [1, 0xffff_ff00] {
+        assert_eq!(form_event(&mut f, id), 0);
+    }
+    assert!(f.log.is_empty());
+    f.answer("um_new_wns_cancel", &[4]).answer("um_new_wns_open", &[5]).answer("um_new_load_unit", &[6]);
+    assert_eq!(game_event(&mut f, EE_SCREENS_UMC_WNS_CANCEL), 4);
+    assert_eq!(form_event(&mut f, 8), 5);
+    assert_eq!(game_event(&mut f, 27), 6);
+}
+
+#[test]
+fn toolkit_events_match_remaining_database_controls() {
+    use crate::screens::factories::{control_event_for, toolkit_control_event_for};
+
+    let db = crate::iced_ui::ui_db::UiDb::repo();
+    for form in 0..40 {
+        for control in db.controls_of(form) {
+            for event in db.control_events_at(form, control.form_index) {
+                let id = event.event_id;
+                let expected =
+                    if crate::iced_ui::creates_toolkit_form(form) { control_event_for(id, false, false) } else { 0 };
+                assert_eq!(toolkit_control_event_for(id), expected, "form {form}, event {id}");
+            }
+        }
+    }
 }
 
 #[test]

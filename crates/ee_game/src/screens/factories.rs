@@ -96,6 +96,14 @@ fn save_load_event_for(id: u32, screen_active: bool, in_editor: bool) -> u32 {
     crate::screens::save_load::save_load_event_for(id, screen_active, in_editor)
 }
 
+/// Control codes still dispatched through toolkit events. WON stats has its own event type.
+pub(crate) fn toolkit_control_event_for(id: u32) -> u32 {
+    match main_game_event_for(id) {
+        0 => crate::screens::debug_sound::event_for_control(id),
+        code => code,
+    }
+}
+
 /// The control-event factories in `EEUIManager`'s registration order (the campaign editor's, the chat log's, the
 /// civilization builder's, the game settings', the save and load forms', the main game form's, the menus', the
 /// post-game summary's, the scenario intro's, the scenario load form's, the single player load form's, the game

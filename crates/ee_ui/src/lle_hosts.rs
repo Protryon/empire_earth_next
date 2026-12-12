@@ -18,6 +18,8 @@ use crate::obj::EeUiOp;
 /// Game-layer callbacks registered by `ee_game::screens::ui_manager_ffi` when `UIManager` is constructed.
 #[derive(Copy, Clone)]
 pub struct ManagerHooks {
+    pub create_control_event: fn(id: u32) -> usize,
+    pub create_form_event: fn(id: u32) -> usize,
     pub create_background: unsafe fn(manager: usize, table: usize) -> usize,
     pub create_control: unsafe fn(manager: usize, table: usize) -> usize,
     pub create_form: unsafe fn(manager: usize, data: usize) -> usize,

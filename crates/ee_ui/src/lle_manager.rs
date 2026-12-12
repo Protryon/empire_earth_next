@@ -62,13 +62,6 @@ pub(crate) fn manager_call<C: Cpp + ?Sized>(c: &mut C, h: &HostArgs) -> Option<i
             }
             0
         }
-        Op::MgrCallback => {
-            if h.b == 0 {
-                c.callback_manager(h.pa(), m, h.c as u32) as isize
-            } else {
-                c.callback_form(h.pa(), h.d as usize, h.c as u32) as isize
-            }
-        }
         Op::MgrWindow => {
             let window = c.mgr_window(m);
             if window == 0 {

@@ -1246,15 +1246,6 @@ pub fn ee_screenscpp_event_new(code: u32) -> *mut c_void {
     }
 }
 
-pub(crate) fn um_new_cancel(form: usize) -> usize {
-    ee_ui::eventobj::event_new(
-        ee_ui::eventobj::EeUiEventKind::Screen,
-        crate::screens::cpp_events::EE_SCREENS_EV_CANCEL as usize,
-        form,
-        0,
-    ) as usize
-}
-
 pub(crate) fn um_new_wns_open() -> usize {
     ee_ui::eventobj::event_new(
         ee_ui::eventobj::EeUiEventKind::WonFront,

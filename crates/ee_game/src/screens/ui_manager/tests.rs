@@ -36,7 +36,8 @@ fn construct_adds_the_port_controls() {
     let combo = &adds[14].3;
     let top = f32::from_bits(combo[6]);
     assert_eq!(f32::from_bits(combo[7]), top + 0.025 + 8.0 * 0.034);
-    assert_eq!(h.ops.last().unwrap().0, EE_SCREENS_UM_OP_SAVE_EVENT);
+    assert_eq!(h.ops.first().unwrap().0, EE_SCREENS_UM_OP_LOAD_DATABASE);
+    assert_eq!(h.ops.last().unwrap().0, EE_SCREENS_UM_OP_MUSIC);
 }
 
 /// F9 posts the screenshot and skips the base update.

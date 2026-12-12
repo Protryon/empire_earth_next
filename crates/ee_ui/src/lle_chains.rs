@@ -303,7 +303,7 @@ ops! {
     /// `TF->ReserveControlIndex(b)`.
     tbl_reserve_index => |o, a, b, f| form_call(p(a), F::ReserveControlIndex, ul(b), 0) * 0;
     /// `TF->GetManager()->CreateControlEvent(TF, b)`.
-    tbl_event_new => |o, a, b, f| mgr_call(mgr(p(a)), M::CreateControlEvent, a, ul(b), 0);
+    tbl_event_new => |o, a, b, f| (crate::lle_hosts::hooks().create_control_event)(b as u32) as isize;
     /// `TF->GetControl(b)`.
     tbl_form_control => |o, a, b, f| form_call(p(a), F::Control, ul(b), 0);
     // ---- the form's (o the form, a the control, group or background)
@@ -357,7 +357,7 @@ ops! {
     /// `theForm->GetManager()->StopMusic()`.
     form_music_stop => |o, a, b, f| mgr_call(mgr(o), M::StopMusic, 0, 0, 0) * 0;
     /// `theForm->GetManager()->CreateFormEvent(a)`.
-    form_create_form_event => |o, a, b, f| mgr_call(mgr(o), M::CreateFormEvent, ul(a), 0, 0);
+    form_create_form_event => |o, a, b, f| (crate::lle_hosts::hooks().create_form_event)(a as u32) as isize;
     // ---- the entity groups' (a the entity, a control)
     /// `ctl->GetDisplayMode() == kDisplayModeShown`.
     group_shown => |o, a, b, f| (ctl(p(a), |r| r.mDisplayMode) == crate::ids::UIDisplayMode::kDisplayModeShown as u32) as isize;
