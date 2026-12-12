@@ -1248,13 +1248,9 @@ def iced_check_tick(pt, due, per_ct):
     return max(pt, due + 2 * per_ct)
 
 
-# The game's ui_iced switches (crates/ee_game/src/app/settings.rs), all on by default since Phase 3
-# (docs/progress/iced-phase3-plan.md): a run draws the toolkit's form only where it pins ui_iced.<screen>=false.
-ICED_SWITCHES = ('main_menu', 'single_player', 'settings', 'random_map', 'campaign', 'load_save', 'scenario_picker',
-                 'pause_menu', 'chat_log', 'post_game', 'civ_builder', 'hud', 'save_game', 'game_tools',
-                 'scenario_intro', 'diplomacy', 'scenario_editor', 'custom_campaign', 'campaign_scenario',
-                 'civ_choice', 'chat_input', 'splash', 'editor_subscreens', 'campaign_editor', 'editor_triggers',
-                 'lan_lobby', 'won_internet', 'won_dialogs', 'won_staging', 'modal_dialog')
+# Only these shared screens still have a toolkit fallback. Keep in sync with app/settings.rs.
+ICED_SWITCHES = ('hud', 'scenario_editor', 'editor_subscreens', 'editor_triggers',
+                 'lan_lobby', 'won_internet', 'won_dialogs', 'won_staging')
 
 
 # The model-backed screens (docs/progress/iced-phase3-plan.md, "The pattern"; crates/ee_game/src/iced_ui/nav.rs): no
@@ -1318,6 +1314,8 @@ def iced_switches(a):
             continue
         key, value = c.split('=', 1)
         key = key.split('.', 1)[1]
+        if key not in ICED_SWITCHES:
+            continue
         if value.lower() in ('true', '1', 'yes'):
             on.add(key)
         else:
