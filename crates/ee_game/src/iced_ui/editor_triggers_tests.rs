@@ -238,6 +238,25 @@ fn check_snapshot(ui: &mut Simulator<'_, Message, Theme, Cpu>, name: &str) -> St
 // =====================================================================================================================
 
 #[test]
+fn trigger_attribute_dropdown_uses_the_draft_for_display_and_selection() {
+    let mut h = FakeTriggersHost::sample();
+    h.active_sub = Some(1);
+    h.trigger_types.condition = 4;
+    h.draft.condition_trigger.names = vec![b"Intro".to_vec(), b"Next".to_vec()].into();
+    h.draft.condition_trigger.select(1);
+    let snapshot = Snapshot::read(&mut h);
+    let target = snapshot.detail_controls.iter().find(|d| d.id == CTL_CONDITION_SCEN_COMBO).unwrap();
+    assert_eq!(target.text, "Next");
+    assert_eq!(target.lines, ["Intro", "Next"]);
+    assert_eq!(target.selected, Some(1));
+    let mut screen = EditorTriggersScreen::new(synthetic_assets(), snapshot);
+    assert_eq!(
+        screen.update(Message::SelectDetailCombo { control: CTL_CONDITION_SCEN_COMBO, line: 0 }),
+        vec![Action::SetConditionTrigger(0)]
+    );
+}
+
+#[test]
 fn the_amount_and_elapsed_time_controls_follow_the_selected_condition() {
     let mut h = FakeTriggersHost::sample();
     h.active_sub = Some(1);

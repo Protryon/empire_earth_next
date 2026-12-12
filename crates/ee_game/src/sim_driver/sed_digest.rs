@@ -663,7 +663,7 @@ fn control_text(name: &str, index: usize, control: usize) -> String {
 pub fn controls_digest(condition: bool, out: &mut Vec<String>) {
     let (labels, sliders, checks, radios, combos, scenario, lists) = if condition {
         let t = x::condition_controls();
-        (Vec::new(), Vec::new(), Vec::new(), Vec::new(), t.combos.to_vec(), t.scenario.to_vec(), vec![])
+        (Vec::new(), Vec::new(), Vec::new(), Vec::new(), t.combos.to_vec(), Vec::new(), vec![])
     } else {
         let t = x::effect_controls();
         (
@@ -711,6 +711,20 @@ pub fn controls_digest(condition: bool, out: &mut Vec<String>) {
     }
     for (i, &c) in combos.iter().enumerate() {
         out.push(format!("{} lines={}", control_text("combo", i, c), x::line_count(h(O::ComboList, c, &[]) as usize)));
+    }
+    if condition {
+        let model = x::editor_snapshot();
+        let target = &model.trigger_draft.condition_trigger;
+        let mode = u8::from(model.trigger_types.condition == 4);
+        out.push(format!(
+            "  scenario0 mode={mode} kind=0 lines={} selection={}",
+            target.names.len(),
+            selection_text(target.selected.map(|i| i as u32))
+        ));
+        // Three reserved rows were never populated.
+        for i in 1..4 {
+            out.push(format!("  scenario{i} mode=0 kind=0 lines=0 selection=none"));
+        }
     }
     for (i, &c) in scenario.iter().enumerate() {
         out.push(format!(

@@ -819,6 +819,20 @@ impl Snapshot {
                     });
                 }
             }
+            if condition_type == ConditionType::TriggerAttribute {
+                let target = &draft.condition_trigger;
+                detail_controls.push(DetailControl {
+                    id: CTL_CONDITION_SCEN_COMBO,
+                    kind: DetailControlKind::Combo,
+                    rect: [14.0, 666.0, 304.0, 684.0],
+                    text: String::from_utf8_lossy(target.name()).into_owned(),
+                    checked: false,
+                    centered: false,
+                    lines: target.lines(),
+                    selected: target.selected,
+                    thumb: None,
+                });
+            }
             let checks: &[(u32, f32, f32, f32)] = match condition_type {
                 ConditionType::TriggerAttribute => {
                     &[(IDS_IS_ON, 314.0, 666.0, 100.0), (IDS_HAS_FIRED, 314.0, 695.0, 100.0)]
@@ -1468,10 +1482,18 @@ fn read_condition_props(
     ty: ConditionType,
     draft: &crate::screens::editor_tscreen::TriggerDraft,
 ) -> Vec<PropertyRow> {
+    let target_row = |label| PropertyRow {
+        id: 1,
+        label,
+        value: PropertyValue::Cycle {
+            options: draft.condition_trigger.lines(),
+            selected: draft.condition_trigger.selected.unwrap_or(0),
+        },
+    };
     match ty {
         ConditionType::AlwaysTrue => Vec::new(),
         ConditionType::Object => vec![
-            read_combo_row(host, (1, IDS_TAB_OBJECT, CTL_CONDITION_SCEN_COMBO)),
+            target_row(tr(host, IDS_TAB_OBJECT)),
             PropertyRow {
                 id: 2,
                 label: tr(host, IDS_MIN),
@@ -1498,7 +1520,7 @@ fn read_condition_props(
             read_combo_row(host, (2, IDS_TECHNOLOGY, CTL_CONDITION_COMBO_0)),
         ],
         ConditionType::TriggerAttribute => vec![
-            read_combo_row(host, (1, IDS_TARGET_TRIGGER, CTL_CONDITION_SCEN_COMBO)),
+            target_row(tr(host, IDS_TARGET_TRIGGER)),
             PropertyRow { id: 2, label: tr(host, IDS_IS_ON), value: PropertyValue::Toggle(draft.condition_checks[0]) },
             PropertyRow {
                 id: 3,
@@ -1765,6 +1787,7 @@ pub enum Action {
     SetConditionNumber(usize, String),
     CompareConditionPlayer(bool),
     SetConditionCheck(usize, bool),
+    SetConditionTrigger(usize),
     SetObjectFlag(ObjectFlag, bool),
     SetObjectChoice(ObjectChoice, u32),
     SetObjectPlayer(ObjectPlayer, u32),
@@ -2204,6 +2227,9 @@ impl EditorTriggersScreen {
                         dc.text = txt.clone();
                     }
                 }
+                if control == CTL_CONDITION_SCEN_COMBO {
+                    return vec![Action::SetConditionTrigger(line)];
+                }
                 if self.snapshot.active_sub == TriggerSubScreen::Objects {
                     if let Some(reference) = ObjectReference::from_id(control) {
                         return vec![Action::SetObjectReference(reference, line as u32)];
@@ -2389,6 +2415,11 @@ impl EditorTriggersScreen {
             }
             (TriggerSubScreen::Triggers, PropertyChange::Number(5, value)) => {
                 vec![Action::SetTriggerDuration(value.to_string())]
+            }
+            (TriggerSubScreen::Conditions, PropertyChange::Cycle(1, index))
+                if self.snapshot.condition_type == ConditionType::TriggerAttribute =>
+            {
+                vec![Action::SetConditionTrigger(*index)]
             }
             (TriggerSubScreen::Conditions, PropertyChange::Toggle(id, checked))
                 if matches!(
@@ -3058,12 +3089,15 @@ impl EditorTriggersScreen {
                         })
                         .on_press(Message::ToggleCombo(dc.id));
                     let page = match dc.id {
+                        CTL_CONDITION_SCEN_COMBO => Some(0),
                         0x9ce | 0x9cf => Some(1),
                         0x9d4 | 0x9d5 => Some(2),
                         0x847 => Some(4),
                         _ => None,
                     };
-                    let combo: Element<'_, Message, R> = if let Some(key) = object_combo_key(dc.id) {
+                    let combo: Element<'_, Message, R> = if dc.id == CTL_CONDITION_SCEN_COMBO {
+                        ProbeWrap::new("et_condition_target", dc.text.as_str(), combo).into()
+                    } else if let Some(key) = object_combo_key(dc.id) {
                         ProbeWrap::new(key, dc.text.as_str(), combo).into()
                     } else {
                         combo.into()
@@ -3350,6 +3384,8 @@ impl EditorTriggersScreen {
                     ProbeWrap::new(key, self.snapshot.area_mode_labels[mode as usize].as_str(), row_button).into()
                 } else if let Some(key) = type_key {
                     ProbeWrap::new(key, "", row_button).into()
+                } else if open_id == CTL_CONDITION_SCEN_COMBO {
+                    ProbeWrap::new("et_condition_target_choice", "", row_button).into()
                 } else if object_combo_key(open_id).is_some() {
                     ProbeWrap::new("et_obj_choice", "", row_button).into()
                 } else {

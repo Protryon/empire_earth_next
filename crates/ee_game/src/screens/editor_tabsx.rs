@@ -520,6 +520,15 @@ pub(crate) fn compare_condition_player(form: usize, compare: bool) {
 }
 
 #[cfg(not(test))]
+pub(crate) fn select_condition_trigger(form: usize, index: usize) {
+    crate::screens::editor_form_ffi::update_model(form, |m| m.trigger_draft.condition_trigger.select(index));
+    let tab = tab_of(&mut crate::screens::editor_sefmx::cpp, form, TABSX_TAB_TRIGGERS);
+    if tab != 0 {
+        calls::sets_call(tab, crate::screens::editor_tscreen_ffi::EE_SCREENS_SETS_REFRESH_SCREEN, 0);
+    }
+}
+
+#[cfg(not(test))]
 pub(crate) fn set_condition_check(form: usize, index: usize, checked: bool) {
     if index >= 3 {
         return;
