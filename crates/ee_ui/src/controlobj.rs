@@ -73,12 +73,12 @@ pub struct EeUiControlFields {
     pub mUnknown9C: bool,
     pub mHasBgOpacity: bool,
     pub mAlwaysDirty: bool,
-    /// The control's class ([`EeUiControlKind`]: the most derived C++ constructor's; LLE/UI round 10), in the
-    /// record's tail padding.
+    /// Original subclass for the virtual help regression test.
+    #[cfg(test)]
     pub mControlKind: EeUiControlKind,
 }
 
-/// Most derived control class assigned by its constructor.
+#[cfg(test)]
 #[repr(u8)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
 pub enum EeUiControlKind {
@@ -88,41 +88,6 @@ pub enum EeUiControlKind {
     /// Synthetic override target for the legacy help-string regression test.
     #[cfg(test)]
     RustControl = 19,
-}
-
-impl EeUiControlKind {
-    /// The class's base class (`None` for `UIControl`).
-    pub fn base(self) -> Option<Self> {
-        use EeUiControlKind as K;
-        match self {
-            K::Plain => None,
-            #[cfg(test)]
-            K::RustControl => Some(K::Plain),
-        }
-    }
-
-    /// Whether a control of this class is a `class_` (the class itself or a subclass: `dynamic_cast`'s answer).
-    pub fn is_a(self, class: Self) -> bool {
-        let mut k = Some(self);
-        while let Some(c) = k {
-            if c == class {
-                return true;
-            }
-            k = c.base();
-        }
-        false
-    }
-
-    /// The C++ class's name (what `typeid(*control).name()` gave without "class " before the family lost its
-    /// vtable; a shell's is its toolkit base's).
-    pub fn class_name(self) -> &'static str {
-        use EeUiControlKind as K;
-        match self {
-            K::Plain => "UIControl",
-            #[cfg(test)]
-            K::RustControl => "EEUIRustControl",
-        }
-    }
 }
 
 /// Input and update operations dispatched to the remaining control types.

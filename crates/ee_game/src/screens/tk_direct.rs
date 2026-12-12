@@ -2,13 +2,8 @@
 //! [`Cpp`](crate::screens::game_cpp::Cpp) marked `= tk_direct::name` in game_cpp.rs, each a one-statement C++ shim of
 //! `EEUserInterface.cpp` whose statement landed on an object whose state is Rust's:
 //!
-//! - a toolkit control (`UITextLabel`, `UIButton`, `UIComboBox`, `UIBitmap`): its Rust object through
-//!   [`ee_ui::direct`], the once-virtual members through its kind's slots ([`ee_ui::ctlslots`]);
 //! - `gMouse` (its record, `EeRtsMouseFields`) and `gUnitPicker` (gamecpp picker.rs);
 //! - the sound manager (ee_audio's, through the UI manager).
-//!
-//! As the toolkit's direct calls do, an unknown or NULL control answers 0 (or does nothing) where the C++ would have
-//! crashed.
 #![cfg_attr(test, allow(dead_code))]
 
 use core::ffi::c_void;

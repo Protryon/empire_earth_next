@@ -1,12 +1,11 @@
-//! Control input and updates dispatch to the registered toolkit object and fall back to its base.
+//! Dispatch the form callbacks that still operate on a registered control.
 
 #[cfg(test)]
 use std::sync::OnceLock;
 
-use crate::controlobj::{
-    ee_ui_control_call, EeUiControlCall as C, EeUiControlFields, EeUiControlKind as K, EeUiControlSlot,
-    EeUiControlSlot as S,
-};
+use crate::controlobj::{EeUiControlCall as C, EeUiControlSlot as S};
+#[cfg(test)]
+use crate::controlobj::{EeUiControlFields, EeUiControlKind as K};
 use crate::direct::{self, Cpp};
 
 /// A game kind's override of a slot (exactly that kind's: its base kinds are asked after it): `(kind, the control's
@@ -23,58 +22,31 @@ pub fn register(f: ControlSlotFn) {
     let _ = GAME.set(f);
 }
 
-/// The slot `slot` on the control (its record `r`), from the kind `from` up its base chain: the first kind that
-/// overrides it answers (`UIControl`'s, the plain kind, answers every slot).
-///
-/// # Safety
-/// `r` a live control's record; `f` NULL or four floats (a point's x and y for the mouse move and the location).
-pub unsafe fn run_from(r: *mut EeUiControlFields, from: K, slot: S, a: isize, b: isize, f: *const f32) -> isize {
-    #[cfg(not(test))]
-    let _ = b;
-    let mut v = [0.0f32; 4];
-    if !f.is_null() {
-        // SAFETY: the contract
-        v = unsafe { [*f, *f.add(1), *f.add(2), *f.add(3)] };
-    }
-    let mut k = Some(from);
-    while let Some(c) = k {
-        #[cfg(test)]
-        if c == K::RustControl {
-            if let Some(x) = GAME.get().and_then(|g| g(c, r, slot, a, b, v.as_mut_ptr())) {
-                return x;
-            }
-        }
-        // SAFETY: the contract
-        let got = unsafe { toolkit(c, r, slot, a, &mut v) };
-        if let Some(x) = got {
-            return x;
-        }
-        k = c.base();
-    }
-    0
-}
-
-/// The slot on the control (its record), by its own kind.
-///
-/// # Safety
-/// As [`run_from`].
-pub unsafe fn run(r: *mut EeUiControlFields, slot: S, a: isize, b: isize, f: *const f32) -> isize {
-    // SAFETY: the contract
-    unsafe { run_from(r, (*r).mControlKind, slot, a, b, f) }
-}
-
 /// No floats (a slot that takes none).
 pub const NO_F: [f32; 4] = [0.0; 4];
 
 /// The slot on the C++ control `c` (0 for an unknown control): a Rust caller's virtual call; `f` the point's x and y
 /// for the mouse move and the location.
-pub fn slot_of(c: Cpp, slot: S, a: isize, b: isize, f: &[f32; 4]) -> isize {
-    let r = direct::fields(c);
-    if r.is_null() {
-        return 0;
+pub fn slot_of(c: Cpp, slot: S, _a: isize, _b: isize, f: &[f32; 4]) -> isize {
+    let mut values = *f;
+    #[cfg(test)]
+    if direct::with_fields(c, |record| record.mControlKind) == Some(K::RustControl) {
+        if let Some(result) =
+            GAME.get().and_then(|g| g(K::RustControl, direct::fields(c), slot, _a, _b, values.as_mut_ptr()))
+        {
+            return result;
+        }
     }
-    // SAFETY: a live control's record; four floats
-    unsafe { run(r, slot, a, b, f.as_ptr()) }
+    let call = match slot {
+        S::GetTabable => return (!direct::fields(c).is_null()) as isize,
+        S::MouseLButtonDoublePressed => C::MouseDoublePressed,
+        S::SetLocation => C::SetLocation,
+        S::CopyData => C::CopyData,
+        #[cfg(test)]
+        S::GetHelpString => return direct::control_call(c, C::HelpString, _a, 0),
+        _ => return 0,
+    };
+    direct::control_call_f(c, call, 0, 0, &mut values)
 }
 
 /// `control->GetHelpString(out)`, the virtual call (`out` a live `UWideString`): the control's own kind answers
@@ -92,55 +64,6 @@ pub fn slot_long(c: Cpp, slot: S) -> isize {
 /// [`slot_of`] with a point (the mouse move, the location), as the C++ member's `long`.
 pub fn slot_point(c: Cpp, slot: S, x: f32, y: f32) -> isize {
     slot_of(c, slot, 0, 0, &[x, y, 0.0, 0.0]) as i32 as isize
-}
-
-/// The base class `base`'s body of the slot on the C++ control `c` (a qualified call: `UIButton::ButtonUp()`).
-pub fn base_of(c: Cpp, base: K, slot: S, a: isize, b: isize, f: &[f32; 4]) -> isize {
-    let r = direct::fields(c);
-    if r.is_null() {
-        return 0;
-    }
-    // SAFETY: a live control's record; four floats
-    unsafe { run_from(r, base, slot, a, b, f.as_ptr()) }
-}
-
-/// A toolkit kind's own body of the slot (`None`: the kind does not override it, its base's runs).
-///
-/// # Safety
-/// `r` a live control's record of kind `k` (or a subclass's).
-unsafe fn toolkit(k: K, r: *mut EeUiControlFields, slot: S, _a: isize, v: &mut [f32; 4]) -> Option<isize> {
-    let f = v.as_mut_ptr();
-    // SAFETY (every arm): the kind's Rust object of this live control
-    unsafe {
-        match k {
-            K::Plain => Some(match slot {
-                S::MouseLButtonDoublePressed => ee_ui_control_call(r, C::MouseDoublePressed, 0, 0, f),
-                S::GetTabable => 1,
-                S::SetLocation => ee_ui_control_call(r, C::SetLocation, 0, 0, f),
-                #[cfg(test)]
-                S::GetHelpString => ee_ui_control_call(r, C::HelpString, _a, 0, f),
-                S::CopyData => ee_ui_control_call(r, C::CopyData, 0, 0, f),
-                _ => 0,
-            }),
-            #[cfg(test)]
-            K::RustControl => None,
-        }
-    }
-}
-
-/// A control's slot (`UIControl`'s once-virtual member) for the C++ members (`UIControl::Slot`).
-///
-/// # Safety
-/// `r` a live control's record; `f` NULL or four floats.
-pub unsafe fn ee_ui_control_slot(
-    r: *mut EeUiControlFields,
-    slot: EeUiControlSlot,
-    a: isize,
-    b: isize,
-    f: *const f32,
-) -> isize {
-    // SAFETY: the contract
-    unsafe { run(r, slot, a, b, f) }
 }
 
 // ---- the toolkit's own callers (lle_cpp.rs; once UIControl.cpp's one-statement shims)

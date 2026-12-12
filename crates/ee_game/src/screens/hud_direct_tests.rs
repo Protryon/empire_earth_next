@@ -116,17 +116,14 @@ fn the_toolkit_ops_answer_zero_without_a_form() {
 }
 
 #[test]
-fn the_controls_base_ops_answer_without_a_control() {
-    use crate::screens::hud_ctl::*;
-    let mut f = [9.0f32; 6];
-    assert_eq!(control(core::ptr::null_mut(), EE_SCREENS_HC_DISPLAY_MODE, 0, &mut f), Some(0));
-    assert_eq!(control(core::ptr::null_mut(), EE_SCREENS_HC_SET_DIRTY, 1, &mut f), Some(0));
-    // a missing control's rectangle goes on to the C++ (which never sees one)
-    assert_eq!(control(core::ptr::null_mut(), EE_SCREENS_HC_RECT, 0, &mut f), None);
-    assert_eq!(f, [9.0; 6]);
-    // the view rectangle is gViewport's, zeros before one is registered
-    assert_eq!(control(core::ptr::null_mut(), EE_SCREENS_HC_VIEW_RECT, 0, &mut f), Some(0));
-    assert_eq!(f[..4], [0.0; 4]);
+fn the_view_rectangle_is_zero_before_the_viewport_is_registered() {
+    let mut h = head("");
+    let mut io = EeScreensMainFormIo::default();
+    io.f[..4].fill(9.0);
+    // SAFETY: h holds a live text record and no form is required for the viewport.
+    assert_eq!(unsafe { main_form(&mut h, EE_SCREENS_MF_OP_VIEW_RECT, 0, 0, &mut io) }, Some(0));
+    assert_eq!(io.f[..4], [0.0; 4]);
+    free(&mut h.text);
 }
 
 #[test]
