@@ -1217,6 +1217,7 @@ pub const EE_SCREENS_MF_OP_SAVED_GROUP_REFRESH: u32 = 147;
 /// The icon bar's (0xde) `Update()` when it exists.
 pub const EE_SCREENS_MF_OP_ICON_BAR_UPDATE: u32 = 148;
 /// The background a's `DrawBackground(its rectangle)`.
+#[cfg(test)]
 pub const EE_SCREENS_MF_OP_DRAW_BACKGROUND: u32 = 149;
 /// `gUIManager->mMainGameForm->mUIState`.
 pub const EE_SCREENS_MF_OP_MAIN_UI_STATE: u32 = 150;
@@ -1228,6 +1229,7 @@ pub const EE_SCREENS_MF_BASE_ACTIVATE: i64 = 0;
 pub const EE_SCREENS_MF_BASE_DEACTIVATE: i64 = 1;
 pub const EE_SCREENS_MF_BASE_OPEN: i64 = 2;
 pub const EE_SCREENS_MF_BASE_CLOSE: i64 = 3;
+#[cfg(test)]
 pub const EE_SCREENS_MF_BASE_DRAW: i64 = 4;
 /// `UIForm::UpdateMouse`, `UIForm::UpdateKeyboard`: their results.
 pub const EE_SCREENS_MF_BASE_UPDATE_MOUSE: i64 = 5;
@@ -1238,6 +1240,7 @@ pub const EE_SCREENS_MF_DO_ACTIVATE: u32 = 1;
 pub const EE_SCREENS_MF_DO_DEACTIVATE: u32 = 2;
 pub const EE_SCREENS_MF_DO_OPEN: u32 = 3;
 pub const EE_SCREENS_MF_DO_CLOSE: u32 = 4;
+#[cfg(test)]
 pub const EE_SCREENS_MF_DO_DRAW: u32 = 5;
 /// `UpdateBackgroundMedia(a != 0)`.
 pub const EE_SCREENS_MF_DO_UPDATE_MEDIA: u32 = 6;
@@ -1276,6 +1279,7 @@ pub fn member(h: &mut impl FormHost, which: u32, a: i64) -> i64 {
         EE_SCREENS_MF_DO_DEACTIVATE => deactivate(h),
         EE_SCREENS_MF_DO_OPEN => open(h),
         EE_SCREENS_MF_DO_CLOSE => close(h),
+        #[cfg(test)]
         EE_SCREENS_MF_DO_DRAW => return draw_polygons(h),
         EE_SCREENS_MF_DO_KEYBOARD => return crate::screens::mouse_modes::update_keyboard(h, a),
         EE_SCREENS_MF_DO_MOUSE => return crate::screens::mouse_modes::update_mouse(h),
@@ -1389,6 +1393,7 @@ pub fn close(h: &mut impl FormHost) {
 
 /// `EEUIFMainGame::DrawPolygons` (0x26550c): the bottom panels (and with a selected unit the unit panels) unless the
 /// main game form is in the no-scroll mode, then the base's drawing.
+#[cfg(test)]
 pub fn draw_polygons(h: &mut impl FormHost) -> i64 {
     if h.a(EE_SCREENS_MF_OP_MAIN_UI_STATE, 0) as i32 != EE_SCREENS_MF_STATE_NO_SCROLL as i32 {
         for id in [0x74, 0x73, 0x72] {

@@ -12,7 +12,6 @@ use std::sync::{Mutex, MutexGuard, OnceLock};
 
 use ee_base::math::types::{GeRectangle, GeTransformation};
 use ee_base::math::um::floor;
-use ee_render::geval::viewport::GeViewport;
 use ee_render::gfx::effect_obj::{ee_gfx_effect_storm_move, EeGfxEffectHead};
 use ee_render::gfx::effect_state::EeGfxEffectRecord;
 use ee_render::gfx::ffi_effect::ee_gfx_storm_bounds;
@@ -31,7 +30,7 @@ use ee_sim::world::map_fields::EeMapColoredRectangle;
 use super::globals;
 use super::rast::{
     frame_viewport, rast, scene, view_rectangle, world_render_terrain_mut, world_terrain, BLEND_INV_SRC_ALPHA,
-    BLEND_SRC_ALPHA, COMPARE_LESS_EQUAL, CULL_NONE, Z_BUFFER_DISABLED, Z_BUFFER_TEST_ONLY,
+    BLEND_SRC_ALPHA, COMPARE_LESS_EQUAL, CULL_NONE, Z_BUFFER_TEST_ONLY,
 };
 use super::render_object::apply_lighting;
 use super::ro_raster::ee_gamecpp_ro_raster as raster;
@@ -100,63 +99,6 @@ pub fn ee_gamecpp_gu_scene_starting() {
     rectangle.right = width * GU_UNIT_PANEL_RIGHT;
     rectangle.bottom = zero.bottom;
     rast().clear_z(0.0, &rectangle);
-}
-
-/// EEROUserInterface::RenderScene: the UI's polygons over the whole render target with fog, lighting, alpha test and
-/// z buffer off, the fog and alpha reference restored (lighting stays off). The states are the rasterizer's (the
-/// polygons' 2D) and the 3D scene's (the command units' arrow drawn among them).
-pub fn ee_gamecpp_gu_render_scene() {
-    let r = rast();
-    let fog = r.fog();
-    let alpha_ref = r.alpha_ref();
-    r.set_fog(0);
-    r.set_shading_color_source(1);
-    r.set_lighting(0);
-    r.set_alpha_ref(0.0);
-    r.set_z_buffer(Z_BUFFER_DISABLED);
-    r.set_culling(CULL_NONE);
-    let (scene_fog, scene_alpha_ref) = scene(|s| {
-        let kept = (s.fog_state, s.alpha_ref);
-        s.fog_state = 0;
-        s.shading_color_source = 1;
-        s.lighting = 0;
-        s.alpha_ref = 0.0;
-        s.z_buffer = Z_BUFFER_DISABLED;
-        s.culling = CULL_NONE;
-        kept
-    });
-    let rectangle = GeRectangle {
-        left: 0.0,
-        top: 0.0,
-        right: super::gfxops_direct::target_size(false) as f32,
-        bottom: super::gfxops_direct::target_size(true) as f32,
-    };
-    let viewport = ui_viewport();
-    // SAFETY: the UI's viewport (graphics thread only); the rectangle outlives the call
-    ee_render::geval::viewport_ffi::ee_ge_viewport_set_view_rectangle(
-        super::records::at_head_mut(viewport as P, 0),
-        &rectangle,
-    );
-    r.set_viewport(viewport);
-    super::rast::scene_viewport(super::records::ref_of(viewport));
-    crate::screens::ui_objects::draw_form_polygons();
-    r.set_fog(fog);
-    r.set_alpha_ref(alpha_ref);
-    scene(|s| {
-        s.fog_state = scene_fog;
-        s.alpha_ref = scene_alpha_ref;
-    });
-}
-
-/// `gUIViewport` (0x529518): the UI's viewport, default-made at its first use (graphics thread only).
-fn ui_viewport() -> *mut GeViewport {
-    static VIEWPORT: OnceLock<usize> = OnceLock::new();
-    *VIEWPORT.get_or_init(|| {
-        let v = Box::into_raw(Box::new(std::mem::MaybeUninit::<GeViewport>::uninit())).cast::<GeViewport>();
-        // SAFETY: room for a viewport, made as GEViewport's default constructor makes it
-        ee_render::geval::viewport_ffi::ee_ge_viewport_default(super::records::at_head_mut(v as P, 0));
-        v as usize
-    }) as *mut GeViewport
 }
 
 // ---- EEROWater

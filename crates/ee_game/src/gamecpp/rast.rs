@@ -172,10 +172,6 @@ impl Rast {
     pub(crate) fn set_fog(self, state: u32) {
         self.dx7_mut().set_fog(state, self.screen);
     }
-    /// `GetFog`.
-    pub(crate) fn fog(self) -> u32 {
-        self.screen_state().fog_state as u32
-    }
     /// `SetFogColor(GEColor(rgb))`.
     pub(crate) fn set_fog_color(self, rgb: &[f32]) {
         let color = EeGeRastColor { red: rgb[0], green: rgb[1], blue: rgb[2] };
@@ -201,10 +197,6 @@ impl Rast {
     /// `SetAlphaTestingRefValue`.
     pub(crate) fn set_alpha_ref(self, value: f32) {
         self.dx7_mut().set_alpha_testing_ref_value(value, self.screen);
-    }
-    /// `GetAlphaTestingRefValue`.
-    pub(crate) fn alpha_ref(self) -> f32 {
-        self.screen_state().alpha_testing_ref_value
     }
     /// `SetLighting`.
     pub(crate) fn set_lighting(self, state: u32) {
@@ -288,10 +280,6 @@ impl Rast {
     /// `SetScreenID`.
     pub(crate) fn set_screen_id(self, id: u32) {
         exec(RastCmd::SetScreenId(self, id));
-    }
-    /// `SetShadingColorSource`.
-    pub(crate) fn set_shading_color_source(self, source: u32) {
-        self.dx7_mut().set_shading_color_source(source, self.screen);
     }
     /// `SetZBuffer`.
     pub(crate) fn set_z_buffer(self, mode: u32) {

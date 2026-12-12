@@ -113,18 +113,6 @@ pub(crate) fn copy_forms(needs_full_redraw: impl FnOnce() -> bool) {
     }
 }
 
-pub(crate) fn draw_form_polygons() {
-    if let Some(m) = live_manager() {
-        m.draw_polygons();
-    }
-}
-
-pub(crate) fn draw_form_text() {
-    if let Some(m) = live_manager() {
-        m.draw_text();
-    }
-}
-
 /// The live UI object's record (`gUserInterface`).
 #[cfg_attr(test, allow(dead_code))]
 pub(crate) fn ui() -> Option<*mut EeScreensUserInterfaceFields> {

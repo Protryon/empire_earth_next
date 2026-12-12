@@ -344,7 +344,6 @@ shims! {
     fn window_origin_y(w: usize) -> f32 = gecalls::window_origin_y;
     fn window_width(w: usize) -> u32 = gecalls::window_width;
     fn window_height(w: usize) -> u32 = gecalls::window_height;
-    fn mgr_blending(m: usize, source: EeUiShimULongOut, destination: EeUiShimULongOut) = gecalls::mgr_blending;
     fn mgr_texture_manager(m: usize) -> usize = gecalls::mgr_texture_manager;
     fn texture_load_ui(manager: usize, name: EeUiShimText, depth: u32, alpha: bool) -> usize = gecalls::texture_load_ui;
     fn texture_load_ui_string(manager: usize, name: usize, depth: u32, alpha: bool) -> usize = gecalls::texture_load_ui_string;
