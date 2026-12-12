@@ -1070,8 +1070,7 @@ impl Snapshot {
 const LIST_BORDER: f32 = 2.0;
 const LIST_LINE_PITCH: f32 = 17.0;
 const LIST_SELECTION: Color = Color::from_rgb(0.0, 0.0, 1.0);
-/// The list's limit (`UIComboBox`'s maximum height, inclusive pixels): 400 for the players' combo boxes
-/// (`editor_shells.rs` `combo(2, 400, 0)`), 16 lines of the screen font for the max players box.
+/// Players lists allow 400 pixels, with a separate 16-line limit for the max players box.
 const LIST_MAX_HEIGHT: f32 = 400.0;
 const LIST_MAX_HEIGHT_MAX_PLAYERS: f32 = 16.0 * LIST_LINE_PITCH;
 /// The Instructions tab's file combo boxes' width.

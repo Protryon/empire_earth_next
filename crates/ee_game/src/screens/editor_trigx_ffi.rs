@@ -442,7 +442,7 @@ fn statement(op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [f32; 4]) -> i32 
                     0..=199 => hosts::seetx(op, p, i, f),
                     200..=299 => hosts::seobx(op, p, i, f),
                     300..=399 => hosts::setrx(op, p, i, f),
-                    400..=499 => hosts::setsx(op, p, i, f),
+                    400..=499 => hosts::setsx(op, f),
                     500..=599 => hosts::searx(op, p, i, f),
                     _ => 0,
                 }

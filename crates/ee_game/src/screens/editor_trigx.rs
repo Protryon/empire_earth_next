@@ -156,11 +156,10 @@ pub const EE_SCREENS_SETRX_SET: u32 = 336;
 pub const EE_SCREENS_SETRX_SET_CONDITION: u32 = 340;
 pub const EE_SCREENS_SETRX_SET_EFFECT: u32 = 341;
 
-// ------------------------------------------ the statements (400..): Rust, editor_hosts.rs setsx, editor_shells.rs
+// ------------------------------------------ the statements (400..): Rust, editor_hosts.rs setsx
 /// Editor form and view operations.
 pub const EE_SCREENS_SETSX_SET_GAME_VIEW: u32 = 429;
 pub const EE_SCREENS_SETSX_GAME_VIEW_RECT: u32 = 430;
-pub const EE_SCREENS_SETSX_GROUP_ENABLE: u32 = 433;
 /// `gB529066 = false`, `gCameraFollowing = false`, `gB529068 = false`; `gMiniMap != NULL`, its `RefreshView()`;
 /// `gUIManager->RedrawAll()`, the current form's `SetAllControlsDirty()`.
 pub const EE_SCREENS_SETSX_CLEAR_529066: u32 = 434;
@@ -896,7 +895,6 @@ fn sets_view(x: &mut Trgx, editor: usize, enter: bool) {
         let view = [0.0, 0.0, width, 447.0];
         stf(x, EE_SCREENS_SETSX_GAME_VIEW_RECT, [0; 3], [0; 4], view);
         stf(x, EE_SCREENS_SETSX_SET_GAME_VIEW, [editor, 0, 0], [0; 4], view);
-        st(x, EE_SCREENS_SETSX_GROUP_ENABLE, [editor, 0, 0], [14, 0, 0, 0]);
     }
     st(x, EE_SCREENS_SETSX_CLEAR_529066, [0; 3], [0; 4]);
     st(x, EE_SCREENS_SETSX_CLEAR_FOLLOWING, [0; 3], [0; 4]);

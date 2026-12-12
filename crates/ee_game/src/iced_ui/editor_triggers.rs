@@ -2935,8 +2935,7 @@ impl EditorTriggersScreen {
         );
         layers.push(place(4.0, 480.0, 300.0, 105.0, entry_box.into()));
 
-        // 4b. Side buttons right of the entry list (`editor_tscreen.rs:183-194`, `editor_shells.rs:536-548`:
-        //     alpha sort at y=480 when visible, priority up at 500, priority down at 520, debug IDs at 540)
+        // Side buttons right of the entry list start at y=480 with a 20-pixel pitch.
         if self.snapshot.alpha_sort_visible {
             let sort_btn = button(
                 image::Image::new(self.assets.chrome.alpha_sort.clone())

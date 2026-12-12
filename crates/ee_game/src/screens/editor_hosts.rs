@@ -268,7 +268,7 @@ pub(crate) fn font_height(font: *mut c_void) -> i32 {
 }
 
 /// The trigger tab's statements (`EE_SCREENS_SETSX_*`, 400..).
-pub(crate) fn setsx(op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [f32; 4]) -> i32 {
+pub(crate) fn setsx(op: u32, f: &[f32; 4]) -> i32 {
     match op {
         EE_SCREENS_SETSX_SET_GAME_VIEW => {
             calls::sefm_call(editor(), EE_SCREENS_SEFM_SET_GAME_VIEW, 0, 0, f.as_ptr());
@@ -285,7 +285,7 @@ pub(crate) fn setsx(op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [f32; 4]) 
             let current = direct::manager_call(m, ee_ui::managerobj::EeUiManagerCall::CurrentForm, 0, 0, 0);
             direct::form_call(current as Cpp, EeUiFormCall::SetAllControlsDirty, 0, 0);
         }
-        _ => return crate::screens::editor_shells::setsx(op, p, i, f).unwrap_or(0),
+        _ => {}
     }
     0
 }
