@@ -23,6 +23,10 @@ impl BoxHost for Host {
             let owner = crate::screens::uit_direct::status_box_form(self.call);
             ee_ui::direct::form_call(owner, ee_ui::formobj::EeUiFormCall::FormId, 0, 0) as u32
         });
+        if form == crate::iced_ui::hud::FORM_MAIN_GAME && op == EE_SCREENS_BOX_OP_COST_LABEL {
+            record_box(form, a, BoxWrite::CostLabel(b));
+            return 0;
+        }
         if let Some(index) = crate::iced_ui::hud_model::box_label_index(form, a) {
             match op {
                 EE_SCREENS_BOX_OP_PRESENT => return 1,
@@ -56,6 +60,11 @@ impl BoxHost for Host {
         let update = match write {
             EE_SCREENS_BOX_OP_NAME | EE_SCREENS_BOX_OP_PORTRAIT if a == 0 => BoxWrite::Reset,
             EE_SCREENS_BOX_OP_SET_MODE => BoxWrite::Visible(b == 1),
+            // The status bars have their own value lines. Only icons carry a separate cost label.
+            EE_SCREENS_BOX_OP_UPDATE_COST if (0..EE_SCREENS_BOX_CTL_LABEL).contains(&a) => {
+                let bytes = crate::screens::tk_direct::box_text(call);
+                BoxWrite::Cost(String::from_utf8_lossy(&bytes).into_owned())
+            }
             EE_SCREENS_BOX_OP_SET_ATTRIBUTE if (0..EE_SCREENS_BOX_CTL_LABEL).contains(&a) => {
                 BoxWrite::Improvement(b as i32)
             }
