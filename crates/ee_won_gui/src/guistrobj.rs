@@ -694,6 +694,7 @@ pub unsafe fn ee_won_gstr_free(p: *mut EeWonGstr) {
     // SAFETY: as above
     let kind = unsafe { (*p).kind };
     // a game ComponentConfig (R6 WON round 55)
+    #[cfg(test)]
     if kind == ee_won_net::rckind::EeWonRcKind::CompCfg.raw() {
         // SAFETY: one compcfg.rs made
         return unsafe { crate::compcfg::free_made(p as *mut c_void) };

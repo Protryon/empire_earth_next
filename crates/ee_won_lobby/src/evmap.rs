@@ -154,6 +154,7 @@ mod tests {
     fn every_control_kind_but_other_has_one_type() {
         for id in (-10..=2000).chain([0x1000, 0x7fff, i32::MAX]) {
             let _ = ctl_event_of(id);
+            let _ = popup_event_of(id);
         }
         let mut seen = std::collections::BTreeMap::new();
         for t in (-10..200).chain(100000..100100) {

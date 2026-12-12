@@ -7,8 +7,37 @@ use crate::{
     resource::{self, EeWonResKind, RESOURCES},
 };
 use ee_won_core::text::WonText;
-use ee_won_gui::compcfg::resource_file;
+
 use std::{collections::HashMap, ffi::CStr};
+
+static RESOURCE_FOLDER: std::sync::Mutex<Vec<u8>> = std::sync::Mutex::new(Vec::new());
+
+/// `SetResourceFolder`: a '/' added unless it ends in a slash or a backslash (an empty folder reads its last byte
+/// as the original's `[length-1]`, past the start: here it gets the '/').
+pub(crate) fn set_resource_folder(folder: &[u8]) {
+    let mut f = folder.to_vec();
+    match f.last() {
+        Some(b'/') | Some(b'\\') => {}
+        _ => f.push(b'/'),
+    }
+    *RESOURCE_FOLDER.lock().unwrap_or_else(|e| e.into_inner()) = f;
+}
+
+/// `GetResourceFile`: a drive path kept, "./" stripped, else the resource folder first (the UNC and "html" tests
+/// only ran for names under two bytes, where they never match).
+pub(crate) fn resource_file(file: &[u8]) -> Vec<u8> {
+    if file.len() >= 2 {
+        if file[1] == b':' {
+            return file.to_vec();
+        }
+        if file[0] == b'.' && (file[1] == b'/' || file[1] == b'\\') {
+            return file[2..].to_vec();
+        }
+    }
+    let mut out = RESOURCE_FOLDER.lock().unwrap_or_else(|e| e.into_inner()).clone();
+    out.extend_from_slice(file);
+    out
+}
 
 fn read(name: &str) -> Option<String> {
     lanview::read_local(resource_file(name.as_bytes())).map(|bytes| decode(&bytes))

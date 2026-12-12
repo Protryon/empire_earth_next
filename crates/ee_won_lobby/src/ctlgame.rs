@@ -239,7 +239,7 @@ fn browser_go(b: isize, data: isize) -> isize {
 /// `ComponentConfig::GetResourceFile(path)`'s bytes.
 #[cfg(test)]
 fn resource_file(path: &str) -> Vec<u8> {
-    ee_won_gui::compcfg::resource_file(path.as_bytes())
+    crate::lobby_data::resource_file(path.as_bytes())
 }
 
 /// The controls' host cases answered in Rust in the game (`ctl` the C++ control, 0 for a row's op).

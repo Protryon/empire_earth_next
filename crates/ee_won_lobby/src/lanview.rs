@@ -1436,7 +1436,7 @@ fn home_location(config: &str) -> &str {
 }
 
 fn help_page() -> String {
-    use ee_won_gui::compcfg::resource_file;
+    use crate::lobby_data::resource_file;
     use ee_won_net::httpget::{url_kind, EE_WON_URL_FTP, EE_WON_URL_HTTP};
     let cfg = read_local(resource_file(b"LanScreen.cfg")).map(|b| crate::lobbystrings::decode(&b)).unwrap_or_default();
     let location = home_location(&cfg);
