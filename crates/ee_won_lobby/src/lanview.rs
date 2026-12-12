@@ -273,7 +273,11 @@ pub fn on_lan_screen() -> bool {
 
 /// The active top tab on the WON LAN screen (`LAN`, `Direct Connect`, `Game`, `Options`, `Help`).
 pub fn active_tab() -> LanTab {
-    crate::lobbyscreens::with_lan(LanBrowser::active)
+    if in_staging() {
+        LanTab::Game
+    } else {
+        crate::gameprv::with_lan(|lan| lan.selected.get())
+    }
 }
 
 /// The LAN browser keeps the selection behind a staging room. Leaving the game
@@ -285,14 +289,6 @@ pub(crate) struct LanBrowser {
 }
 
 impl LanBrowser {
-    pub(crate) fn active(&self) -> LanTab {
-        if in_staging() {
-            LanTab::Game
-        } else {
-            self.selected.get()
-        }
-    }
-
     fn select(&self, tab: LanTab) -> bool {
         tab != LanTab::Game && self.selected.replace(tab) != tab
     }
@@ -313,7 +309,7 @@ impl LanBrowser {
 
 pub(crate) fn enter_browser() {
     let preference = prefs_text(crate::prefsobj::EeWonPrefsText::TabSelect);
-    if crate::lobbyscreens::with_lan(|lan| lan.enter(&preference)) {
+    if crate::gameprv::with_lan(|lan| lan.enter(&preference)) {
         save_browser_preferences();
     }
 }
@@ -324,7 +320,7 @@ fn save_browser_preferences() {
 
 /// Switch the browser tab when the model has enabled it.
 pub fn set_active_tab(tab: LanTab) {
-    if is_open() && !in_staging() && crate::lobbyscreens::with_lan(|lan| lan.select(tab)) {
+    if is_open() && !in_staging() && crate::gameprv::with_lan(|lan| lan.select(tab)) {
         save_browser_preferences();
     }
 }
@@ -1458,7 +1454,7 @@ fn help_page() -> String {
 /// Load the LAN Help home document once per visit. The local reader handles HTML,
 /// text encoding, and the platform's case-insensitive resource paths.
 pub fn help_state() -> HelpBrowserState {
-    crate::lobbyscreens::with_lan(|lan| {
+    crate::gameprv::with_lan(|lan| {
         if lan.selected.get() != LanTab::Help {
             return HelpBrowserState::default();
         }
@@ -1471,7 +1467,7 @@ pub fn help_state() -> HelpBrowserState {
 /// The local viewer has one document and no navigation history.
 pub fn help_action(action: HelpAction) {
     if matches!(action, HelpAction::Home | HelpAction::Refresh) {
-        crate::lobbyscreens::with_lan(|lan| {
+        crate::gameprv::with_lan(|lan| {
             lan.help.borrow_mut().take();
         });
     }
