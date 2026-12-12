@@ -1,12 +1,5 @@
-//! The HUD hosts' calls on the toolkit, the strings and the low-level engine's objects answered in Rust (the UI
-//! cluster lane, round 1) instead of their C++ cases: the main game form's (`EEUIFMainGame::HostOp`), the HUD
-//! controls' base ops (`EEUIRustControl::HostOp`) and the cursor's reads (`ee_screenscpp_cursor`). Every one of
-//! these C++ cases was one call on a C++ shell over a Rust object (a `UIForm`, a control, a `UIManager`, a
-//! `UWideString`, the language strings): the answers here make the same inward call the shell made.
-//!
-//! As in `hud_views.rs`, everything is below the hosts' traits (in the FFI adapters): the replay goldens are
-//! unchanged by construction. An op that is not here goes on to the C++ host (`None`). Where the C++ ran on a NULL
-//! pointer (a missing control) the answers are 0.
+//! HUD adapters for form actions, localized strings, and cursor state.
+//! The viewport comes from the renderer, including before the first view is registered.
 
 // (the casts of `long`s are no-ops on Windows and conversions on LP64)
 #![allow(clippy::unnecessary_cast)]
@@ -19,8 +12,6 @@ use ee_ui::direct::{self, Cpp};
 use ee_ui::formobj::EeUiFormCall;
 use ee_ui::groupobj::EeUiEntityGroupCall;
 use ee_ui::managerobj::EeUiManagerCall;
-#[cfg(test)]
-use ee_ui::obj::EeUiOp;
 
 use crate::screens::main_form::*;
 
@@ -417,97 +408,6 @@ pub(crate) fn main_game(form: Cpp, op: u32, a: u32) -> Option<u32> {
         }
         _ => None,
     }
-}
-
-// ------------------------------------------------------------------------------------------ the HUD controls
-
-/// The control's rectangle record as an op's floats (left, top, right, bottom).
-#[cfg(test)]
-fn put_ltrb(r: &ee_base::plat_ui::rect::UiRect, f: &mut [f32]) {
-    f[..4].copy_from_slice(&[r.left, r.top, r.right, r.bottom]);
-}
-
-/// Any HUD control's base ops (`EEUIRustControl::HostOp`, `EE_SCREENS_HC_*`) on the control's toolkit record:
-/// `ctl` the control (an `EEUIRustControl*`), `f` the op's floats (rectangles left, top, right, bottom).
-#[cfg(test)]
-pub(crate) fn control(ctl: Cpp, op: u32, a: i64, f: &mut [f32]) -> Option<i64> {
-    use crate::screens::hud_ctl::*;
-    let virt = |op: EeUiOp, a: isize, f0: f32| {
-        direct::control_virtual(ctl, op, a, 0, &mut [f0, 0.0, 0.0, 0.0]);
-    };
-    let form = || direct::with_fields(ctl, |r| r.mForm).unwrap_or(core::ptr::null_mut());
-    // a rectangle in a GERectangle's order (bottom, left, right, top: the form's and manager's calls take it)
-    let ge = |f: &[f32]| [f[3], f[0], f[2], f[1]];
-    Some(match op {
-        EE_SCREENS_HC_SET_DIRTY => {
-            virt(EeUiOp::SetDirty, (a != 0) as isize, 0.0);
-            0
-        }
-        EE_SCREENS_HC_SET_DISPLAY_MODE => {
-            virt(EeUiOp::SetDisplayMode, a as u32 as isize, 0.0);
-            // Chat display and expiry run on the line itself. World selection catchers are not HUD controls.
-            if let Some((form, index @ 101..=107)) = direct::with_fields(ctl, |f| (f.mForm, f.mIndex)) {
-                if direct::form_call(form, EeUiFormCall::FormId, 0, 0) as u32 == crate::iced_ui::hud::FORM_MAIN_GAME {
-                    crate::iced_ui::hud_model::record_visible(index, a == 1);
-                }
-            }
-            0
-        }
-        EE_SCREENS_HC_SET_BG_OPACITY => {
-            virt(EeUiOp::SetBgOpacity, 0, f[0]);
-            0
-        }
-        EE_SCREENS_HC_COPY_BASE => {
-            direct::control_call(ctl, ee_ui::controlobj::EeUiControlCall::CopyData, 0, 0) as i32 as i64
-        }
-        EE_SCREENS_HC_DOUBLE_BASE => {
-            direct::control_call(ctl, ee_ui::controlobj::EeUiControlCall::MouseDoublePressed, 0, 0) as i32 as i64
-        }
-        EE_SCREENS_HC_CAPTURE_MOUSE | EE_SCREENS_HC_CAPTURE_KEYBOARD | EE_SCREENS_HC_RELEASE_KEYBOARD => {
-            use ee_ui::controlobj::EeUiControlCall as C;
-            let call = match op {
-                EE_SCREENS_HC_CAPTURE_MOUSE => C::CaptureMouse,
-                EE_SCREENS_HC_CAPTURE_KEYBOARD => C::CaptureKeyboard,
-                // (no HUD control overrides ReleaseCapturedKeyboard: the base's)
-                _ => C::ReleaseKeyboard,
-            };
-            direct::control_call(ctl, call, 0, 0);
-            0
-        }
-        EE_SCREENS_HC_RELEASE_MOUSE => {
-            virt(EeUiOp::ReleaseMouse, 0, 0.0);
-            0
-        }
-        EE_SCREENS_HC_RECT => {
-            let r = direct::with_fields(ctl, |r| r.mRectangle)?;
-            put_ltrb(&r, f);
-            0
-        }
-        EE_SCREENS_HC_COPIED_RECT => {
-            let r = direct::with_fields(ctl, |r| r.mCopiedDrawRectangle)?;
-            put_ltrb(&r, f);
-            0
-        }
-        EE_SCREENS_HC_DISPLAY_MODE => direct::with_fields(ctl, |r| r.mDisplayMode as i64).unwrap_or(0),
-        // gViewport's view rectangle (ee_gfx input_views.rs; zeros before the graphics made it)
-        EE_SCREENS_HC_VIEW_RECT => {
-            let v = ee_render::gfx::input_views::main_viewport().map(|v| v.view_rectangle).unwrap_or_default();
-            f[..4].copy_from_slice(&[v.left, v.top, v.right, v.bottom]);
-            0
-        }
-        EE_SCREENS_HC_MODIFIERS => ee_base::input::ffi::keyboard_modifiers() as i64,
-        EE_SCREENS_HC_FORM_REDRAW => {
-            direct::form_call_f(form(), EeUiFormCall::RedrawIntersectControls, 0, 0, &mut ge(f));
-            0
-        }
-        EE_SCREENS_HC_ADD_DIRTY => {
-            let form = form();
-            let mut r = ge(f);
-            direct::manager_call_f(manager(form), EeUiManagerCall::AddDirtyRectangle, form as isize, 0, 0, &mut r);
-            0
-        }
-        _ => return None,
-    })
 }
 
 // ------------------------------------------------------------------------------------------------ the cursor

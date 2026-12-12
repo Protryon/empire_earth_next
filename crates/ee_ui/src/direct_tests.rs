@@ -31,6 +31,16 @@ fn put_find_forget() {
 }
 
 #[test]
+fn missing_control_has_no_display_mode_or_rectangle() {
+    let missing = core::ptr::null_mut();
+    assert_eq!(with_fields(missing, |r| r.mDisplayMode).unwrap_or_default(), 0);
+    let mut f = [9.0; 4];
+    assert_eq!(control_virtual(missing, EeUiOp::SetDirty, 1, 0, &mut f), 0);
+    assert!(with_fields(missing, |r| r.mRectangle).is_none());
+    assert_eq!(f, [9.0; 4]);
+}
+
+#[test]
 fn unknown_objects_answer_nothing() {
     let x = p(0x7700);
     assert_eq!(manager_call(x, EeUiManagerCall::Pop, 0, 0, 0), 0);

@@ -25,6 +25,7 @@ use crate::controlobj::{ee_ui_control_call, EeUiControlCall, EeUiControlFields};
 use crate::formobj::{ee_ui_form_call, EeUiFormCall, FormRef};
 use crate::groupobj::{EeUiEntityGroup, EeUiEntityGroupCall};
 use crate::managerobj::{ee_ui_manager_call, EeUiManagerCall, ManagerRef};
+#[cfg(test)]
 use crate::obj::EeUiOp;
 
 /// What a registered Rust object is.
@@ -56,6 +57,7 @@ struct ControlRecord {
     fields: usize,
     // Editor labels can be styled before their controls join the form. Keep that
     // state for the lifetime of the registered control, including child labels.
+    #[cfg(test)]
     transparent_text: Mutex<Option<[f32; 3]>>,
 }
 
@@ -131,6 +133,7 @@ pub fn get_ref<T: Any + Send + Sync + 'static>(kind: Kind, cpp: *const c_void) -
 }
 
 /// Looks up the typed Rust object of `kind` for `cpp` without logging a lookup check line.
+#[cfg(test)]
 pub(crate) fn peek_ref<T: Any + Send + Sync + 'static>(kind: Kind, cpp: *const c_void) -> Option<Arc<T>> {
     if cpp.is_null() {
         return None;
@@ -250,7 +253,8 @@ pub fn form_call(form: Cpp, call: EeUiFormCall, a: isize, b: isize) -> isize {
 }
 
 /// The form's `GetControl(index)`.
-pub fn control(form: Cpp, index: u32) -> Cpp {
+#[cfg(test)]
+fn control(form: Cpp, index: u32) -> Cpp {
     form_call(form, EeUiFormCall::Control, index as isize, 0) as Cpp
 }
 
@@ -269,32 +273,34 @@ pub fn hotkey(key: Cpp) -> Option<crate::hotkeyobj::HotKeyRef> {
 }
 
 /// The control's record, or NULL.
-pub fn fields(control: Cpp) -> *mut EeUiControlFields {
+pub(crate) fn fields(control: Cpp) -> *mut EeUiControlFields {
     get_ref::<ControlRecord>(Kind::Control, control)
         .map_or(core::ptr::null_mut(), |r| r.fields as *mut EeUiControlFields)
 }
 
 /// Set the foreground of text with a transparent background on a live control.
-pub fn set_transparent_text_color(control: Cpp, color: [f32; 3]) {
+#[cfg(test)]
+fn set_transparent_text_color(control: Cpp, color: [f32; 3]) {
     if let Some(record) = peek_ref::<ControlRecord>(Kind::Control, control) {
         *record.transparent_text.lock().unwrap_or_else(|e| e.into_inner()) = Some(color);
     }
 }
 
 /// The explicit transparent text style, if the control has one.
-pub fn transparent_text_color(control: Cpp) -> Option<[f32; 3]> {
+#[cfg(test)]
+fn transparent_text_color(control: Cpp) -> Option<[f32; 3]> {
     let record = peek_ref::<ControlRecord>(Kind::Control, control)?;
     let color = *record.transparent_text.lock().unwrap_or_else(|e| e.into_inner());
     color
 }
 
 /// One of `UIControl`'s base methods on `control`.
-pub fn control_call(control: Cpp, call: EeUiControlCall, a: isize, b: isize) -> isize {
+pub(crate) fn control_call(control: Cpp, call: EeUiControlCall, a: isize, b: isize) -> isize {
     control_call_f(control, call, a, b, &mut buf())
 }
 
 /// One of `UIControl`'s base methods on `control`, with the float buffer `f`.
-pub fn control_call_f(control: Cpp, call: EeUiControlCall, a: isize, b: isize, f: &mut [f32; 4]) -> isize {
+pub(crate) fn control_call_f(control: Cpp, call: EeUiControlCall, a: isize, b: isize, f: &mut [f32; 4]) -> isize {
     let r = fields(control);
     if r.is_null() {
         return 0;
@@ -305,7 +311,8 @@ pub fn control_call_f(control: Cpp, call: EeUiControlCall, a: isize, b: isize, f
 
 /// An op on the control's C++ object through its record's host (`UIControl::HostOp`): the virtuals (`SetDirty`,
 /// `SetDisplayMode`, `ReleaseMouse`, `SetBgOpacity`, `CtlTabbedTo`) and the event references (`FormEventCall`).
-pub fn control_virtual(control: Cpp, op: EeUiOp, a: isize, b: isize, f: &mut [f32; 4]) -> isize {
+#[cfg(test)]
+fn control_virtual(control: Cpp, op: EeUiOp, a: isize, b: isize, f: &mut [f32; 4]) -> isize {
     let r = fields(control);
     if r.is_null() {
         return 0;
@@ -320,13 +327,7 @@ pub fn control_virtual(control: Cpp, op: EeUiOp, a: isize, b: isize, f: &mut [f3
 }
 
 /// A field of the control's record (`GetId()`, `GetIndex()`...), read afresh.
-/// `dynamic_cast<T*>(control) != NULL` for `class`'s `T`, by the control's kind (LLE/UI round 10's
-/// [`EeUiControlKind::is_a`]; false for NULL or an unregistered control).
-pub fn control_is(control: Cpp, class: crate::controlobj::EeUiControlKind) -> bool {
-    with_fields(control, |r| r.mControlKind.is_a(class)).unwrap_or(false)
-}
-
-pub fn with_fields<R>(control: Cpp, read: impl FnOnce(&mut EeUiControlFields) -> R) -> Option<R> {
+pub(crate) fn with_fields<R>(control: Cpp, read: impl FnOnce(&mut EeUiControlFields) -> R) -> Option<R> {
     let r = fields(control);
     if r.is_null() {
         return None;
@@ -343,7 +344,8 @@ pub fn button_call_f(control: Cpp, call: EeUiButtonCall, a: isize, b: isize, f: 
 }
 
 /// Set a control's background opacity or color.
-pub fn control_set_bg(control: Cpp, color: bool, mut v: [f32; 4]) {
+#[cfg(not(test))]
+pub(crate) fn control_set_bg(control: Cpp, color: bool, mut v: [f32; 4]) {
     let call = if color { EeUiControlCall::SetBgColor } else { EeUiControlCall::SetBgOpacity };
     control_call_f(control, call, 0, 0, &mut v);
 }
