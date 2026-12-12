@@ -9,6 +9,7 @@
 //! Build and Cancel can reenter the tab. Release the model lock before calling the host.
 
 pub mod classes;
+use crate::screens::editor_object::selection::{Button, Gesture, Pointer, Selection};
 pub mod status;
 use core::cell::Cell;
 
@@ -18,9 +19,6 @@ use crate::screens::editor_players::*;
 
 /// An action made (i0: `EE_SCREENS_SEUN_ACTION_*`) -> its handle in p0.
 pub const EE_SCREENS_SEUN_OP_ACTION: u32 = 305;
-/// The selection tool: p0 -> its handle (`EEUICSelectUnits` on the form p1 at the index i0, the click and the lasso
-/// in p2: two handles), added to group 0.
-pub const EE_SCREENS_SEUN_OP_SELECT_UNITS: u32 = 306;
 /// The command tool: p0 -> its handle (`EESEUICCommandUnits` on the form p1 at the index i0, the click p2), added
 /// to group 0.
 pub const EE_SCREENS_SEUN_OP_COMMAND_UNITS: u32 = 307;
@@ -86,8 +84,7 @@ pub const EE_SCREENS_SEUN_OP_PICK: u32 = 348;
 pub const EE_SCREENS_SEUN_OP_HOLD_GATE: u32 = 349;
 /// The build tool i0 (0 wall, 1 gate) of the shell p0 follows the mouse at f0, f1 (`Update`).
 pub const EE_SCREENS_SEUN_OP_BUILD_UPDATE: u32 = 350;
-/// The selection tool p0 starts a selection / the command tool a command at f0, f1.
-pub const EE_SCREENS_SEUN_OP_START_SELECTION: u32 = 351;
+/// Start a right-button command at f0, f1.
 pub const EE_SCREENS_SEUN_OP_START_COMMAND: u32 = 352;
 /// The ghosts' lock entered (i0 = 1) or left.
 pub const EE_SCREENS_SEUN_OP_LOCK: u32 = 353;
@@ -315,7 +312,6 @@ pub struct UnitTab {
     pub place_gate: usize,
     pub place_wall: usize,
     pub move_unit: usize,
-    pub select_units: usize,
     pub command_units: usize,
     /// the palette, sort and owner the list was last filled for
     pub type_mode: Cell<i32>,
@@ -389,7 +385,10 @@ impl UnitTab {
         model.lock().unit_start = Some(*index);
         let mut u = UnitTab { form, model, shell, ..UnitTab::default() };
         // The model owns the first seventeen logical slots, through the rotation arrow.
-        let mut next = *index + 17;
+        // The selection gesture keeps slot 17 for the replay adapter.
+        let view = h.unit_view();
+        u.model.lock().unit_selection = Selection::new(*index + 17, view);
+        let mut next = *index + 18;
         let action = |h: &mut H, kind: i32| made(h, EE_SCREENS_SEUN_OP_ACTION, 0, 0, [kind, 0, 0, 0], [0.0; 4]);
         u.mouse_click = action(h, EE_SCREENS_SEUN_ACTION_CLICK);
         u.lasso = action(h, EE_SCREENS_SEUN_ACTION_LASSO);
@@ -397,10 +396,6 @@ impl UnitTab {
         u.place_gate = action(h, EE_SCREENS_SEUN_ACTION_PLACE_GATE);
         u.place_wall = action(h, EE_SCREENS_SEUN_ACTION_PLACE_WALL);
         u.move_unit = action(h, EE_SCREENS_SEUN_ACTION_MOVE);
-        let tools = [u.mouse_click, u.lasso];
-        let ints = [next as i32, 0, 0, 0];
-        u.select_units = made(h, EE_SCREENS_SEUN_OP_SELECT_UNITS, form, tools.as_ptr() as usize, ints, [0.0; 4]);
-        next += 1;
         let ints = [next as i32, 0, 0, 0];
         u.command_units = made(h, EE_SCREENS_SEUN_OP_COMMAND_UNITS, form, u.mouse_click, ints, [0.0; 4]);
         next += 1;
@@ -415,9 +410,8 @@ impl UnitTab {
 
     /// Release remaining controls and actions in construction dependency order.
     pub fn destroy<H: SeplHost + ?Sized>(&self, h: &mut H) {
-        for c in [self.select_units, self.command_units] {
-            delete(h, c);
-        }
+        self.release_selection(h);
+        delete(h, self.command_units);
         for a in [self.mouse_click, self.lasso, self.place_unit, self.place_gate, self.place_wall, self.move_unit] {
             op(h, EE_SCREENS_SEUN_OP_RELEASE, [a, 0, 0], [0; 4], [0.0; 4]);
         }
@@ -503,6 +497,7 @@ impl UnitTab {
     /// `Leave`: the full game view, the player combo hidden, the selection cleared, a move cancelled, the
     /// placement ended and its ghosts cleared.
     pub fn leave<H: SeplHost + ?Sized>(&self, h: &mut H) {
+        self.release_selection(h);
         op(h, EE_SCREENS_SEUN_OP_GAME_VIEW, [0; 3], [0; 4], [0.0; 4]);
         self.model.lock().player_selector.visible = false;
         op(h, EE_SCREENS_SEUN_OP_REDRAW, [0; 3], [0; 4], [0.0; 4]);
@@ -635,6 +630,13 @@ impl UnitTab {
         self.type_mode.set(mode);
     }
 
+    fn release_selection<H: SeplHost + ?Sized>(&self, h: &mut H) {
+        let was_active = self.model.lock().unit_selection.cancel();
+        if was_active {
+            h.selection_bounds(None);
+        }
+    }
+
     /// `MouseMove` over the game view at `x`, `y`: without a placement, selects (left), commands (right) or picks
     /// up a unit (a double click; a gate is held for re-placing); while placing a unit, tracks the unit under the
     /// mouse, places (left) or cancels (right release); the wall and gate tools follow the mouse.
@@ -642,6 +644,26 @@ impl UnitTab {
         let xy = [x, y, 0.0, 0.0];
         let in_view = |h: &mut H| op(h, EE_SCREENS_SEUN_OP_IN_VIEW, [0; 3], [0; 4], xy) != 0;
         let mouse = |h: &mut H| op(h, EE_SCREENS_SEUN_OP_MOUSE, [0; 3], [0; 4], [0.0; 4]);
+        let point = ee_base::math::types::Ge2DPoint { x, y };
+        if self.model.lock().unit_selection.active() {
+            let buttons = mouse(h);
+            let input = Pointer {
+                view: h.unit_view(),
+                held: [buttons & EE_SCREENS_SEUN_MOUSE_L_DOWN != 0, false],
+                released: [buttons & EE_SCREENS_SEUN_MOUSE_L_RELEASED != 0, false],
+                ..Default::default()
+            };
+            let gesture = self.model.lock().unit_selection.update(point, input);
+            if let Some(action) = gesture {
+                match action {
+                    Gesture::Click(..) => h.select_world(self.mouse_click, None),
+                    Gesture::Box(_, rect) => h.select_world(self.lasso, Some(rect)),
+                    _ => {}
+                }
+                h.selection_bounds(None);
+            }
+            return;
+        }
         let moving = op(h, EE_SCREENS_SEUN_OP_MOVING, [self.move_unit, 0, 0], [0; 4], [0.0; 4]) != 0;
         if !self.placing.get() && !moving {
             if !in_view(h) {
@@ -665,7 +687,12 @@ impl UnitTab {
                 return;
             }
             if buttons & EE_SCREENS_SEUN_MOUSE_L_PRESSED != 0 {
-                op(h, EE_SCREENS_SEUN_OP_START_SELECTION, [self.select_units, 0, 0], [0; 4], xy);
+                let view = h.unit_view();
+                let input = Pointer { view, press: Some(Button::Left), ..Default::default() };
+                let gesture = self.model.lock().unit_selection.update(point, input);
+                if gesture == Some(Gesture::Begin) {
+                    h.selection_bounds(Some(view));
+                }
                 return;
             }
             if buttons & EE_SCREENS_SEUN_MOUSE_R_PRESSED != 0 {
@@ -733,6 +760,8 @@ mod tests {
         next: usize,
         classes: Vec<i32>,
         place: (i32, i32, i32),
+        capture: bool,
+        selections: Vec<(usize, Option<ee_base::math::types::GeRectangle>)>,
         cargo: Vec<u32>,
         buttons: i32,
         pick: (i32, i32),
@@ -740,13 +769,22 @@ mod tests {
     }
 
     impl SeplHost for Rec {
+        fn unit_view(&mut self) -> ee_base::math::types::GeRectangle {
+            ee_base::math::types::GeRectangle::new(225.0, 0.0, 1024.0, 606.0)
+        }
+        fn selection_bounds(&mut self, rect: Option<ee_base::math::types::GeRectangle>) {
+            self.capture = rect.is_some();
+        }
+        fn select_world(&mut self, action: usize, rect: Option<ee_base::math::types::GeRectangle>) {
+            self.selections.push((action, rect));
+        }
         fn cargo_row(&mut self, carrier: i32, index: i32) -> Option<(u32, Vec<u8>)> {
             Some(((carrier * 10 + index) as u32, if carrier == 2 { b"Archer".to_vec() } else { b"Rider".to_vec() }))
         }
         fn op(&mut self, op: u32, p: [usize; 3], i: &mut [i32; 4], _f: &mut [f32; 4]) -> i32 {
             let out = |v: usize| unsafe { *(p[0] as *mut usize) = v };
             match op {
-                EE_SCREENS_SEUN_OP_ACTION | EE_SCREENS_SEUN_OP_SELECT_UNITS | EE_SCREENS_SEUN_OP_COMMAND_UNITS => {
+                EE_SCREENS_SEUN_OP_ACTION | EE_SCREENS_SEUN_OP_COMMAND_UNITS => {
                     self.next += 1;
                     out(8000 + self.next);
                 }
@@ -792,7 +830,7 @@ mod tests {
     fn the_constructor_makes_the_controls_in_order_at_their_indexes() {
         let mut r = Rec::default();
         let u = tab(&mut r);
-        assert_eq!(logged(&r, EE_SCREENS_SEUN_OP_SELECT_UNITS)[0][0], 72);
+        assert_eq!(logged(&r, EE_SCREENS_SEUN_OP_COMMAND_UNITS)[0][0], 73);
         assert_eq!((u.get_layer(), u.get_sort_mode()), (1, 0));
         assert!(!u.model.lock().cargo.shown);
         assert_eq!((u.layer.get(), u.sort_mode.get(), u.type_mode.get(), u.under_mouse.get()), (2, 3, 6, -1));
@@ -976,6 +1014,31 @@ mod tests {
     }
 
     #[test]
+    fn clicks_and_lassos_release_once_and_leaving_cancels_the_gesture() {
+        let mut r = Rec::default();
+        let u = tab(&mut r);
+        let move_to = |host: &mut Rec, buttons, x, y| {
+            host.buttons = buttons;
+            u.mouse_move(host, x, y);
+        };
+        move_to(&mut r, EE_SCREENS_SEUN_MOUSE_L_PRESSED, 300.0, 80.0);
+        assert!(r.capture);
+        move_to(&mut r, EE_SCREENS_SEUN_MOUSE_L_RELEASED, 301.0, 81.0);
+        assert!(!r.capture);
+        assert_eq!(r.selections, [(u.mouse_click, None)]);
+        move_to(&mut r, EE_SCREENS_SEUN_MOUSE_L_PRESSED, 300.0, 80.0);
+        move_to(&mut r, EE_SCREENS_SEUN_MOUSE_L_DOWN, 100.0, 700.0);
+        assert!(u.model.lock().unit_selection.outline().is_some());
+        move_to(&mut r, EE_SCREENS_SEUN_MOUSE_L_RELEASED, 100.0, 700.0);
+        assert_eq!(r.selections[1].0, u.lasso);
+        assert_eq!(r.selections[1].1.unwrap().left, 225.0);
+        move_to(&mut r, EE_SCREENS_SEUN_MOUSE_L_PRESSED, 300.0, 80.0);
+        u.leave(&mut r);
+        assert!(!r.capture);
+        assert_eq!(r.selections.len(), 2);
+    }
+
+    #[test]
     fn the_mouse_places_cancels_and_holds_gates() {
         let mut r = Rec::default();
         let u = tab(&mut r);
@@ -1011,7 +1074,7 @@ mod tests {
         let u = tab(&mut r);
         r.log.clear();
         u.destroy(&mut r);
-        assert_eq!(logged(&r, EE_SCREENS_SEPL_OP_DELETE).len(), 2);
+        assert_eq!(logged(&r, EE_SCREENS_SEPL_OP_DELETE).len(), 1);
         let released = logged(&r, EE_SCREENS_SEUN_OP_RELEASE);
         assert_eq!(released.len(), 6);
     }

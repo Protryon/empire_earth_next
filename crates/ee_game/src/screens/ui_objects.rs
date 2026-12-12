@@ -209,12 +209,6 @@ pub(crate) fn editor_form() -> *mut c_void {
     manager().map_or(core::ptr::null_mut(), |m| unsafe { (*m).mScenarioEditorForm })
 }
 
-/// `gUIManager->GetScenarioEditorForm()->GetSelectUnits()` (0 without an editor).
-#[cfg(not(test))]
-pub(crate) fn editor_select_units() -> usize {
-    super::editor_form_ffi::manager_editor_select_units()
-}
-
 /// A selection box's record (`EEUICSelectUnits`' fields: the control's kind record).
 #[cfg(not(test))]
 pub(crate) fn select_units_fields(control: usize) -> *const super::select_units::EeScreensSelectUnitsFields {

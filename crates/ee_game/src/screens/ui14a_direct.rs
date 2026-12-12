@@ -1139,6 +1139,14 @@ fn click_execute(click: &mut GaF, x: f32, y: f32) {
     // SAFETY: the selection tool owns the live click action.
     unsafe { gaf::ee_screens_ga_click_execute(click, x, y, true, 1, false, 0.0, false) }
 }
+pub(crate) fn select_world(action: usize, rect: Option<GeRectangle>, mode: u32) {
+    let action = ga(action as *mut c_void);
+    if let Some(rect) = rect {
+        select_in_rect(action, rect, mode as i32)
+    } else {
+        select_at_mouse(action, mode)
+    }
+}
 pub(crate) fn su_click(ctl: usize, mode: u32) {
     select_at_mouse(ga(su(ctl).mClick), mode)
 }

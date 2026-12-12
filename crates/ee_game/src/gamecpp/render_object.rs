@@ -1442,14 +1442,11 @@ pub fn ee_gamecpp_ro_fill_render_lists(ro: *mut c_void) {
             with_pools(|p| p.picked.clear());
         }
     } else {
-        let editor = super::editor_select_units();
         #[cfg(not(test))]
-        let trigger = crate::screens::editor_form_ffi::object_selection_box();
+        let editor = crate::screens::editor_form_ffi::editor_selection_box();
         #[cfg(test)]
-        let trigger = None::<ee_base::math::types::GeRectangle>;
-        if editor != 0 && super::selection_is_drawn(editor) {
-            pick(super::gfxops_direct::selection_rectangle(editor), 0);
-        } else if let Some(rect) = trigger {
+        let editor = None::<ee_base::math::types::GeRectangle>;
+        if let Some(rect) = editor {
             pick(&rect, 0);
         } else {
             with_pools(|p| p.picked.clear());

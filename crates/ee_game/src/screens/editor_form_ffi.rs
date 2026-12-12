@@ -360,9 +360,12 @@ pub(crate) fn unit_rotation(shell: usize) -> crate::screens::editor_unit::UnitRo
     read_editor(shell, |form| form.model.lock().unit_rotation).unwrap_or_default()
 }
 
-pub(crate) fn object_selection_box() -> Option<ee_base::math::types::GeRectangle> {
-    read_editor(crate::screens::ui_objects::editor_form() as usize, |form| form.model.lock().object_selection.outline())
-        .flatten()
+pub(crate) fn editor_selection_box() -> Option<ee_base::math::types::GeRectangle> {
+    read_editor(crate::screens::ui_objects::editor_form() as usize, |form| {
+        let model = form.model.lock();
+        model.unit_selection.outline().or_else(|| model.object_selection.outline())
+    })
+    .flatten()
 }
 
 pub(crate) fn editor_snapshot() -> EditorModel {
@@ -408,22 +411,9 @@ pub(crate) fn show_panels(show: bool) {
     }
 }
 
-/// `gUIManager->GetScenarioEditorForm()->GetSelectUnits()` (the unit tab's selection box; NULL without an editor).
-#[cfg(not(test))]
-pub(crate) fn manager_editor_select_units() -> usize {
-    use crate::screens::editor_form::EE_SCREENS_SEFM_GROUP;
-    // SAFETY: the live form's object (or NULL), its unit tab group's tab (or NULL)
-    unsafe {
-        let group = editor_handle(EE_SCREENS_SEFM_GROUP + 3); // kEditorTabUnits
-        if group == 0 {
-            return 0;
-        }
-        let tab = crate::screens::editor_groups_ffi::ee_screens_segr_tab(group as *const _);
-        crate::screens::editor_unit_ffi::ee_screens_seun_handle(
-            tab as *const _,
-            crate::screens::editor_unit_ffi::EE_SCREENS_SEUN_GET_SELECT_UNITS,
-        ) as usize
-    }
+/// Copy the latest drag while the form remains in the registry.
+pub(crate) fn unit_selection(shell: usize) -> Option<crate::screens::editor_object::selection::Selection> {
+    read_editor(shell, |form| form.model.lock().unit_selection)
 }
 
 /// World actions and the paint area share the live editor's brush.

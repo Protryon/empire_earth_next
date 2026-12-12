@@ -325,7 +325,12 @@ pub fn fixture_direct(c: &mut EeFixtureCall) -> Option<i64> {
                 let control = if form == ui_objects::main_game_form() as usize {
                     scr_direct::form_control(form, EEMainGameControl::kMainGameSelectUnits as u32)
                 } else if form == ui_objects::editor_form() as usize {
-                    ui_objects::editor_select_units()
+                    let Some(selection) = crate::screens::editor_form_ffi::unit_selection(form) else { return Some(0) };
+                    c.i[0] = i64::from(selection.active());
+                    c.i[1] = i64::from(selection.outline().is_some());
+                    c.f[0] = selection.end.x;
+                    c.f[1] = selection.end.y;
+                    return Some(1);
                 } else {
                     return Some(0);
                 };

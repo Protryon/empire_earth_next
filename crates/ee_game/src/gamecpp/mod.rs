@@ -746,16 +746,6 @@ pub(crate) fn new_bitmap() -> P {
     ee_render::ge::cppobj::made::ee_ge_bitmap_make() as P
 }
 
-/// Returns the scenario editor's select-units control handle (0 when absent or under tests).
-pub(crate) fn editor_select_units() -> P {
-    #[cfg(not(test))]
-    {
-        crate::screens::ui_objects::editor_select_units() as P
-    }
-    #[cfg(test)]
-    0
-}
-
 /// Whether a selection control is currently drawn (`mD1`).
 pub(crate) fn selection_is_drawn(p: P) -> bool {
     #[cfg(not(test))]

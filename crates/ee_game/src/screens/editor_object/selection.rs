@@ -39,13 +39,14 @@ struct Press {
 pub(crate) struct Selection {
     pub slot: Option<u32>,
     pub rect: GeRectangle,
+    pub end: Ge2DPoint,
     press: Option<Press>,
 }
 
 impl Selection {
     pub(crate) fn new(slot: u32, view: GeRectangle) -> Self {
         let rect = GeRectangle { left: view.left, top: view.top, right: view.left + 1.0, bottom: view.top + 1.0 };
-        Self { slot: Some(slot), rect, press: None }
+        Self { slot: Some(slot), rect, end: Ge2DPoint::default(), press: None }
     }
 
     pub(crate) fn active(self) -> bool {
@@ -73,11 +74,13 @@ impl Selection {
                 return None;
             }
             let start = select::start_point(at);
+            self.end = start;
             self.rect = select::drag_box(start, start);
             self.press = Some(Press { button, start, dragging: false });
             return Some(Gesture::Begin);
         };
         let end = select::drag_end(at, &view);
+        self.end = end;
         press.dragging |= select::starts_drag(press.start, end);
         self.rect = select::drag_box(press.start, end);
         self.rect.and_in_place(&view);

@@ -539,7 +539,7 @@ pub(crate) fn seunx(op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [f32; 4]) 
         }
         EE_SCREENS_SEUN_OP_IN_VIEW => return Some(Ffi.view_contains(f[0], f[1]) as i32),
         // ---- the statements
-        EE_SCREENS_SEUNX_ADD_SELECT_UNITS | EE_SCREENS_SEUNX_ADD_COMMAND_UNITS => {
+        EE_SCREENS_SEUNX_ADD_COMMAND_UNITS => {
             direct::form_call(o, EeUiFormCall::AddControl, p[2] as isize, 0);
         }
         EE_SCREENS_SEUNX_RELEASE_ACTION => Ffi.action_dereference(p[1]),
