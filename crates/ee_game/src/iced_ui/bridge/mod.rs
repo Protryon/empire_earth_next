@@ -1,10 +1,9 @@
 //! Live toolkit bridge adapters split by domain, each with its domain's executor (`actions/` holds the actions):
-//! `menus` and `dialogs` (the front end, P3-1), `setup` (P3-2), `hud` (in game, P3-3), `post_game` (P3-4),
+//! `menus` (the front end, P3-1), `setup` (P3-2), `hud` (in game, P3-3), `post_game` (P3-4),
 //! `editor` and `campaign_editor` (P3-5); the lobby's run in `won` (P3-6). [`run_action`] hands each action to its
 //! domain.
 
 pub(super) mod campaign_editor;
-pub(super) mod dialogs;
 pub(super) mod editor;
 pub(super) mod hud;
 pub(super) mod menus;

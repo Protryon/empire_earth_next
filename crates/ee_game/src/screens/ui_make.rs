@@ -522,43 +522,6 @@ pub(crate) fn um_new_generic_background(manager: usize, table: usize, form: usiz
     }
 }
 
-/// `new EEUIBGenericBackground(...)` from `EEUIFError` dialog.
-pub(crate) fn dlg_new_background(dialog: usize) -> usize {
-    // SAFETY: `dialog` is a live `UIForm`, scratch layout and floats are live
-    unsafe {
-        let mgr = direct::form_call(dialog as Cpp, EeUiFormCall::Manager, 0, 0) as Cpp;
-        let depth = direct::manager_call(mgr, EeUiManagerCall::TextureBitDepth, 0, 0, 0) as u32;
-        let desc = EeUiTextureDescription {
-            mSurfaceVolatility: 1,
-            mFrameFormat: 0,
-            mPixelDepth: depth,
-            mNumMipLevelsToDrop: 0,
-            mIs3DRenderable: false,
-            mIsTransparencyEnabled: false,
-            mHasAlpha: true,
-            mCreateMIPMaps: true,
-            mUseTexturePack: false,
-        };
-        let layout = &*scratch_plain::<Layout>(S::kScratchDialogLayout);
-        let floats = &*scratch_plain::<[f32; 9]>(S::kScratchDialogFloats);
-        let color = [floats[4], floats[5], floats[6]];
-        make_generic_background(
-            0,
-            c"textures\\EEGenericBack_Gold".as_ptr(),
-            &desc,
-            layout,
-            dialog as *mut c_void,
-            0,
-            color,
-            true,
-            1.0,
-            1.0,
-            1.0,
-            3,
-        )
-    }
-}
-
 // ---- Controls ----
 
 /// `new EEUICPing(table.id, kScratchUMRect.GetTopLeft(), form, table.index)`.
@@ -1205,14 +1168,6 @@ pub(crate) fn make_file_combo(
     unsafe { make_shell(&m, SH_COMBO, EE_SCREENS_SK_FILE_COMBO, &args, ptr::null(), 0) as usize }
 }
 
-/// `new EEUIShellButton(kind, {}, index, NULL, NULL, NULL, GERectangle(0,0,50,20), dialog, index, 1)`.
-pub(crate) fn dlg_new_button(dialog: usize, kind: u32, index: u32) -> usize {
-    let rect = UiRect::new(0.0, 0.0, 49.0, 19.0);
-    let m = EeUiTableMake::of(EeUiTableKind::Button, index as u32, dialog as *mut c_void, index as u32, 1, rect);
-    // SAFETY: live dialog form
-    unsafe { make_shell(&m, SH_BUTTON, kind, &[], ptr::null(), 0) as usize }
-}
-
 /// `new EEUIShellList(EE_SCREENS_SK_ERROR_LOG, {}, table.id, {}, table.font, false, kScratchUMRect, form, table.index, 0)`.
 pub(crate) fn ct_new_error_log(table: usize, form: usize) -> usize {
     // SAFETY: live `UIControlsTable`
@@ -1422,39 +1377,6 @@ pub(crate) fn um_base_create_form(manager: usize, data: usize) -> usize {
         ));
     }
     form as usize
-}
-
-/// Allocate the dialog shell and initialise it with the request belonging to this box.
-///
-/// # Safety
-/// `manager` is a live `UIManager*`.
-pub(crate) unsafe fn make_dialog(
-    manager: *mut c_void,
-    kind: Box<dyn crate::screens::shells::Kind>,
-    controls: u32,
-) -> *mut c_void {
-    use crate::screens::shells_ffi::{ee_screens_shell_init, ee_screens_shell_overrides, register};
-    let form =
-        Box::into_raw(Box::new(RustShellForm { rust: None, shell: RustShellData { state: ptr::null_mut(), over: 0 } }));
-    // SAFETY: `form` is freshly allocated and `manager` is live
-    unsafe {
-        let rust = ee_ui_form_new(
-            form.cast(),
-            Some(ee_ui_form_host),
-            controls,
-            1,
-            manager,
-            crate::iced_ui::FORM_MODAL_DIALOG,
-            true,
-        );
-        let state = register(form.cast(), kind);
-        (*form).shell.state = state;
-        (*form).shell.over = ee_screens_shell_overrides(state);
-        ee_screens_shell_init(state);
-        ee_ui_form_set_kind(&rust, EeUiFormKind::Shell);
-        (*form).rust = Some(rust);
-    }
-    form.cast()
 }
 
 /// Allocates an `EEUIFMainGame` (`new EEUIFMainGame(manager, *data)`).

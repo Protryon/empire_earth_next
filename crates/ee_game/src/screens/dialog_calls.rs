@@ -8,20 +8,13 @@ use crate::screens::dialog::{
     EE_SCREENS_DLG_BACKGROUND, EE_SCREENS_DLG_BUTTON, EE_SCREENS_DLG_CALC, EE_SCREENS_DLG_EDIT_COLORS,
     EE_SCREENS_DLG_FONT, EE_SCREENS_DLG_NEW, EE_SCREENS_DLG_RECT,
 };
-use crate::screens::game_cpp::Cpp;
+use crate::screens::game_cpp::Fake;
 use crate::screens::shells_dialog::{
     EE_SCREENS_DLG_DELETE, EE_SCREENS_DLG_SCALE_BACKGROUND, EE_SCREENS_SK_DIALOG_CANCEL, EE_SCREENS_SK_DIALOG_OK,
 };
 
 /// The host's moved op on the box `dialog` and its slots; `None` for the C++ host's.
-pub(crate) fn call<C: Cpp + ?Sized>(
-    c: &mut C,
-    dialog: usize,
-    slots: &mut [usize; 6],
-    op: u32,
-    a: u32,
-    b: u32,
-) -> Option<u32> {
+pub(crate) fn call(c: &mut Fake, dialog: usize, slots: &mut [usize; 6], op: u32, a: u32, b: u32) -> Option<u32> {
     match op {
         // the layout rectangle's side `a` (left, top, right, bottom) as the float's bits
         EE_SCREENS_DLG_RECT => return Some(c.dlg_rect_side(a).to_bits()),
@@ -97,14 +90,13 @@ pub(crate) fn call<C: Cpp + ?Sized>(
 }
 
 /// The original close order (OK, No, Cancel). A programmatic close has no pressed button.
-pub(crate) fn pressed(c: &mut impl Cpp, slots: &[usize; 6]) -> Option<usize> {
+pub(crate) fn pressed(c: &mut Fake, slots: &[usize; 6]) -> Option<usize> {
     (1..=3).find(|&index| slots[index] != 0 && c.dlg_pressed(slots[index]))
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::screens::game_cpp::Fake;
 
     #[test]
     fn button_text_and_visibility() {

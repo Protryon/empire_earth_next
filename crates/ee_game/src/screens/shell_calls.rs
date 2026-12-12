@@ -13,9 +13,9 @@ use crate::screens::game_cpp::{
 };
 use crate::screens::main_form::{EE_SCREENS_MF_SOUND_BUTTON1, EE_SCREENS_MF_SOUND_BUTTON2};
 use crate::screens::shells::EE_SCREENS_SH_APPEND_NUMBERED;
+use crate::screens::shells::EE_SCREENS_SH_FILL;
 use crate::screens::shells::{EE_SCREENS_SH_APPEND_STRING, EE_SCREENS_SH_BUTTON_TEXT, EE_SCREENS_SH_TEXT_FG};
 use crate::screens::shells_chat::EE_SCREENS_SH_CHAT_FREE;
-use crate::screens::shells_dialog::EE_SCREENS_SH_FILL;
 use crate::screens::shells_editor::{
     EE_SCREENS_SH_BITMAP_COORDS, EE_SCREENS_SH_CLEAR_RADIO_BITMAPS, EE_SCREENS_SH_EDITOR_PLAYER,
     EE_SCREENS_SH_LIST_OF_COMBO_SELECTION, EE_SCREENS_SH_LIST_SELECTION, EE_SCREENS_SH_MAP_CREATE,

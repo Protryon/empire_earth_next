@@ -392,10 +392,10 @@ fn poll(dir: &str, last: &mut u64) {
             ));
         }
         #[cfg(not(test))]
-        if form_id == i64::from(crate::iced_ui::FORM_MODAL_DIALOG) && form_handle != 0 {
-            let mode =
-                crate::iced_ui::fixture_modal_dialog_mode(core::ptr::with_exposed_provenance_mut(form_handle as usize));
-            out.push_str(&super::force::modal_dialog_line(mode));
+        if form_id == i64::from(crate::iced_ui::FORM_MODAL_DIALOG) {
+            if let Some(mode) = crate::iced_ui::fixture_modal_dialog_mode() {
+                out.push_str(&super::force::modal_dialog_line(mode));
+            }
         }
         #[cfg(not(test))]
         if form_id == i64::from(crate::iced_ui::FORM_SPLASH) {

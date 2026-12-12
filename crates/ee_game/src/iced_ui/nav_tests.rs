@@ -273,7 +273,7 @@ fn the_controls_events_of_the_model_backed_screens() {
 #[test]
 fn a_pushed_screen_is_up_over_its_forms() {
     let mut nav = Nav::default();
-    assert_eq!(nav, Nav::default());
+    assert!(nav.entries.is_empty() && nav.open_events.is_empty());
     nav.push(ScreenId::GameTools, &[MAIN]);
     assert_eq!(nav.up(&[MAIN]), vec![ScreenId::GameTools]);
     assert_eq!(nav.top(&[MAIN]), Some(ScreenId::GameTools));
@@ -301,7 +301,7 @@ fn a_pop_closes_the_top_screen() {
     let mut nav = Nav::default();
     nav.push(ScreenId::GameTools, &[MAIN]);
     assert_eq!(nav.pop(&[MAIN]), Some(ScreenId::GameTools));
-    assert_eq!(nav, Nav::default());
+    assert!(nav.entries.is_empty() && nav.open_events.is_empty());
     assert_eq!(nav.pop(&[MAIN]), None);
     assert_eq!(nav.merged(&[MAIN]), vec![MAIN]);
 }
@@ -313,7 +313,7 @@ fn the_screen_goes_with_a_form_under_it() {
     // the main menu closed (a game started from elsewhere): the stack no longer starts with it
     assert_eq!(nav.merged(&[6, 11]), vec![6, 11]);
     nav.prune(&[]);
-    assert_eq!(nav, Nav::default());
+    assert!(nav.entries.is_empty() && nav.open_events.is_empty());
     // and a later main menu does not bring it back
     assert_eq!(nav.top(&[MAIN]), None);
 }
@@ -328,7 +328,7 @@ fn screens_pushed_over_one_another_pop_in_turn() {
     assert_eq!(nav.pop(&[MAIN, CIV_BUILDER]), Some(ScreenId::GameTools));
     assert_eq!(nav.merged(&[MAIN, CIV_BUILDER]), vec![MAIN, FORM_GAME_TOOLS, CIV_BUILDER]);
     assert_eq!(nav.pop(&[MAIN]), Some(ScreenId::GameTools));
-    assert_eq!(nav, Nav::default());
+    assert!(nav.entries.is_empty() && nav.open_events.is_empty());
 }
 
 #[test]
@@ -524,4 +524,48 @@ fn delete_question_tracks_the_original_file_and_screen_instance() {
     assert!(nav.delete_row(&stale).is_none());
     nav.file_deleted(stale);
     assert_eq!(nav.model_mut().unwrap().list_count(4), 1);
+}
+
+#[test]
+fn stacked_modal_dialogs_share_a_layer_but_keep_private_inputs_and_answers() {
+    use super::super::modal_dialog::{Action, CTL_OK};
+    use crate::screens::dialog::{request::Request, Display, EE_SCREENS_DIALOG_PASSWORD};
+    let prompt = |message: &str| {
+        let display = Display { mode: EE_SCREENS_DIALOG_PASSWORD, flag: true };
+        Box::new(Modal::new(Request::new(message.as_bytes().to_vec(), [None, None]), display, |_| "OK".into()))
+    };
+    let mut nav = Nav::default();
+    nav.push(ScreenId::MainMenu, &[]);
+    nav.push_entry(ScreenId::ModalDialog, &[], Some(prompt("first")));
+    assert!(!nav.modal_action(&[], Action::SetEditText("private".into())));
+    nav.push_entry(ScreenId::ModalDialog, &[], Some(prompt("second")));
+    assert_eq!(nav.merged(&[]), [MAIN, FORM_MODAL_DIALOG, FORM_MODAL_DIALOG]);
+    assert_eq!(nav.drawn(&[]), [(ScreenId::MainMenu, 0), (ScreenId::ModalDialog, 0)]);
+    assert_eq!(nav.modal().unwrap().snapshot.message, "second");
+    assert!(nav.modal().unwrap().snapshot.edit_text.is_empty());
+    assert!(!nav.modal_action(&[EDITOR], Action::TriggerButton(CTL_OK)));
+    assert!(nav.modal_action(&[], Action::TriggerButton(CTL_OK)));
+    assert!(!nav.modal_action(&[], Action::TriggerButton(CTL_OK)));
+    assert_eq!(nav.pop(&[]), Some(ScreenId::ModalDialog));
+    assert_eq!(nav.modal().unwrap().snapshot.message, "first");
+    assert_eq!(nav.modal().unwrap().snapshot.edit_text, "private");
+    assert_eq!(nav.pop(&[]), Some(ScreenId::ModalDialog));
+    assert!(nav.modal().is_none());
+    assert_eq!(nav.top(&[]), Some(ScreenId::MainMenu));
+}
+
+#[test]
+fn a_modal_dialog_is_pruned_with_its_toolkit_anchor() {
+    use crate::screens::dialog::{request::Request, Display, EE_SCREENS_DIALOG_MESSAGE};
+    let display = Display { mode: EE_SCREENS_DIALOG_MESSAGE, flag: false };
+    let model = Modal::new(Request::new(Vec::new(), [None, None]), display, |_| String::new());
+    let queued = ScreenRequest::Modal(Box::new(model));
+    assert_eq!(queued.form(), Some(FORM_MODAL_DIALOG));
+    let ScreenRequest::Modal(model) = queued else { unreachable!() };
+    let mut nav = Nav::default();
+    nav.push_entry(ScreenId::ModalDialog, &[EDITOR], Some(model));
+    assert_eq!(nav.merged(&[EDITOR]), [EDITOR, FORM_MODAL_DIALOG]);
+    nav.prune(&[]);
+    assert!(nav.modal().is_none());
+    assert_eq!(nav.merged(&[EDITOR]), [EDITOR]);
 }

@@ -431,10 +431,6 @@ pub(crate) fn pt_format_research() {
 pub(crate) fn pt_format_improvement() {
     get_string(IDS_LEFT_RIGHT_CLICK_TO_CANCEL_IMPROVEMENT as i32, scratch(S::kScratchPTFormat));
 }
-/// `gResource->GetString(ids, EEScratch<UWideString>(kScratchDialogText))`.
-pub(crate) fn dlg_text_load(ids: u32) {
-    get_string(ids as i32, scratch(S::kScratchDialogText));
-}
 /// `gResource->GetString(IDS_TIME_LEFT_UNTIL_WINS_WONDER_VICTORY, EEScratch<UWideString>(kScratchMFFormat))`.
 pub(crate) fn mf_wonder_format() {
     get_string(IDS_TIME_LEFT_UNTIL_WINS_WONDER_VICTORY as i32, scratch(S::kScratchMFFormat));
