@@ -74,10 +74,46 @@ fn op<H: TriggerHost + ?Sized>(h: &mut H, op: u32, p: [usize; 3], ints: [i32; 4]
     h.op(op, p, &mut i, &mut f)
 }
 
+/// The hour slider has 81 pixels of travel. Preserve the exact drag position between
+/// steps even when consecutive pixels map to the same hour.
+#[derive(Default, Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ConditionHour {
+    value: i32,
+    offset: i32,
+}
+
+impl ConditionHour {
+    pub fn value(self) -> i32 {
+        self.value
+    }
+
+    pub fn set(&mut self, value: i32) {
+        self.value = value.clamp(0, 23);
+        self.offset = self.value * 81 / 23;
+    }
+
+    pub fn thumb(self) -> [i32; 4] {
+        let left = 493 + self.offset;
+        [left, 668, left + 19, 687]
+    }
+
+    pub fn drag(&mut self, x: i32) {
+        self.offset = x.clamp(493, 574) - 493;
+        self.value = self.offset * 23 / 81;
+    }
+
+    pub fn page(&mut self, x: i32, y: i32) {
+        if (493..=592).contains(&x) && (668..=687).contains(&y) {
+            self.set(self.value + if x < self.thumb()[0] { -1 } else { 1 });
+        }
+    }
+}
+
 /// The shared trigger entry editors. Keep source bytes intact when an unmodified entry is stored again.
 #[derive(Default, Clone, Debug, PartialEq, Eq)]
 pub struct TriggerDraft {
     pub chat: std::sync::Arc<[u8]>,
+    pub hour: ConditionHour,
     pub condition_checks: [bool; 3],
     pub compare_player_attribute: bool,
     pub condition_numbers: [std::sync::Arc<str>; 2],

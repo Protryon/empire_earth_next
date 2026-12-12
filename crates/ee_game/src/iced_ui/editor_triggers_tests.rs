@@ -18,7 +18,6 @@ struct FakeTriggersHost {
     labels: BTreeMap<u32, String>,
     lists: BTreeMap<u32, Vec<String>>,
     selections: BTreeMap<u32, usize>,
-    sliders: BTreeMap<u32, i32>,
     visible: BTreeSet<u32>,
     checked: BTreeSet<u32>,
     object_mode: Option<ObjectMode>,
@@ -192,10 +191,6 @@ impl EditorTriggersHost for FakeTriggersHost {
         self.checked.contains(&control)
     }
 
-    fn slider_value(&mut self, control: u32) -> Option<i32> {
-        self.sliders.get(&control).copied()
-    }
-
     fn trigger_rows(&mut self) -> TriggerRows {
         self.rows.clone()
     }
@@ -271,6 +266,11 @@ fn the_amount_and_elapsed_time_controls_follow_the_selected_condition() {
     );
     assert!(!game.snapshot.detail_controls.iter().any(|d| d.id == CTL_CONDITION_NUM_EDIT));
     h.draft.condition_checks[1] = true;
+    h.draft.condition_checks[2] = true;
+    h.draft.hour.set(23);
+    let snapshot = Snapshot::read(&mut h);
+    let hour = snapshot.detail_controls.iter().find(|c| c.id == CTL_CONDITION_HOUR_SLIDER).unwrap();
+    assert_eq!(hour.thumb, Some([574, 668, 593, 687]));
     let mut screen = EditorTriggersScreen::new(synthetic_assets(), Snapshot::read(&mut h));
     assert_eq!(
         screen.update(Message::EditText { control: CTL_CONDITION_NUM_EDIT_1, text: "1234567".into() }),
@@ -400,7 +400,7 @@ fn snapshot_reads_live_area_coords_hour_slider_status_and_string_table_labels() 
     g.trigger_types.condition = 6; // GameAttribute
     g.draft.condition_checks[2] = true;
     g.draft.condition_numbers = ["60".into(), "300".into()];
-    g.sliders.insert(CTL_CONDITION_HOUR_SLIDER, 14);
+    g.draft.hour.set(14);
     g.strings.insert(30399, "Stunde mindestens".into());
     g.strings.insert(30304, "Neu".into());
     let gsnap = Snapshot::read(&mut g);

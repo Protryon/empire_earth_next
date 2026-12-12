@@ -663,7 +663,7 @@ fn control_text(name: &str, index: usize, control: usize) -> String {
 pub fn controls_digest(condition: bool, out: &mut Vec<String>) {
     let (labels, sliders, checks, radios, combos, scenario, lists) = if condition {
         let t = x::condition_controls();
-        (t.labels.to_vec(), vec![t.slider], Vec::new(), Vec::new(), t.combos.to_vec(), t.scenario.to_vec(), vec![])
+        (t.labels.to_vec(), Vec::new(), Vec::new(), Vec::new(), t.combos.to_vec(), t.scenario.to_vec(), vec![])
     } else {
         let t = x::effect_controls();
         (
@@ -690,6 +690,8 @@ pub fn controls_digest(condition: bool, out: &mut Vec<String>) {
     if condition {
         let model = x::editor_snapshot();
         let ty = model.trigger_types.condition;
+        let mode = u8::from(ty == 6 && model.trigger_draft.condition_checks[2]);
+        out.push(format!("  slider0 mode={mode} value={}", model.trigger_draft.hour.value()));
         for (i, checked) in model.trigger_draft.condition_checks.iter().enumerate() {
             let mode = u8::from(ty == 6 || (ty == 4 && i < 2));
             out.push(format!("  check{i} mode={mode} checked={}", u8::from(*checked)));

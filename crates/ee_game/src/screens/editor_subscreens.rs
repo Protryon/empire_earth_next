@@ -35,7 +35,7 @@ pub const EE_SCREENS_SESC_REFRESH: u32 = 12;
 pub const EE_SCREENS_SESC_CHANGE_TYPE: u32 = 13;
 pub const EE_SCREENS_SESC_CHANGE_ACTION: u32 = 14;
 pub const EE_SCREENS_SESC_COMPARE_PLAYER: u32 = 15;
-pub const EE_SCREENS_SESC_GAME_CHECK: u32 = 16;
+pub const EE_SCREENS_SESC_GAME_FIELDS: u32 = 16;
 
 /// Scenario type IDs, including the two built-in entries (ID 0) which have no selector.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -243,7 +243,7 @@ impl ConditionScreen {
             }
             EE_SCREENS_SESC_LOAD => self.load(h, sel),
             EE_SCREENS_SESC_REFRESH => self.refresh(h, sel),
-            EE_SCREENS_SESC_GAME_CHECK if self.ty.get() == crate::screens::editor_conditions::GAME_ATTRIBUTE => {
+            EE_SCREENS_SESC_GAME_FIELDS if self.ty.get() == crate::screens::editor_conditions::GAME_ATTRIBUTE => {
                 crate::screens::editor_conditions::show_game_fields(&mut self.cx(h, None), &self.types.model);
             }
             EE_SCREENS_SESC_COMPARE_PLAYER if self.ty.get() == C_PLAYER_ATTRIBUTE => {

@@ -2,10 +2,9 @@
 //! `EESETSConditionType.cpp`): what each condition type shows on the condition screen's shared controls
 //! (`EESETSConditionControls`), stores into the condition and loads from it.
 //!
-//! The same shape as the effect types (`editor_effects.rs`): every control is addressed by its array and index
-//! (`EE_SCREENS_SEET_A_*`; the condition controls' one slider is `(EE_SCREENS_SEET_A_SLIDER, 0)`) through the
+//! The remaining labels and dropdowns use an array and index (`EE_SCREENS_SEET_A_*`) through the
 //! generic host's condition twin, `ee_screenscpp_sect` (`Scenario Editor/EESETSEffect.cpp`, the same control ops);
-//! the condition's numbers are its `EeScenarioConditionFields`, read and written in place, its chat text a host op.
+//! The shared draft owns chat, numbers, checks, comparison mode and the hour slider.
 //!
 //! A host call can come back into the types (a radio button's event): they are used through `&self`, the research
 //! list in a `RefCell` never borrowed across a host call.
@@ -323,11 +322,15 @@ fn diplomacy<H: SeplHost + ?Sized>(c: &mut Cx<H>, slot: u32) {
 
 /// The remaining native fields follow the same check states as the elapsed time inputs.
 pub(crate) fn show_game_fields<H: SeplHost + ?Sized>(c: &mut Cx<H>, model: &SharedEditorModel) {
-    let [difficulty, elapsed, hour] = model.lock().trigger_draft.condition_checks;
+    let ([difficulty, elapsed, hour], value) = {
+        let model = model.lock();
+        let draft = &model.trigger_draft;
+        (draft.condition_checks, draft.hour.value())
+    };
     c.display(COMBO, 0, difficulty);
     c.display(LABEL, 1, elapsed);
     c.display(LABEL, 2, elapsed);
-    c.display(SLIDER, 0, hour);
+    c.number(LABEL, 3, value);
     c.display(LABEL, 3, hour);
 }
 
@@ -351,7 +354,7 @@ fn game<H: SeplHost + ?Sized>(c: &mut Cx<H>, model: &SharedEditorModel, slot: u3
                 c.e().mMaxTime = c.e().mMinTime;
             }
             c.e().mUsesHour = hour;
-            c.e().mHour = c.slider(0) as u32;
+            c.e().mHour = model.lock().trigger_draft.hour.value() as u32;
         }
         EE_SCREENS_SEET_HIDE => {
             for (a, k) in [(LABEL, 0), (COMBO, 0), (LABEL, 1), (LABEL, 2)] {
@@ -359,8 +362,6 @@ fn game<H: SeplHost + ?Sized>(c: &mut Cx<H>, model: &SharedEditorModel, slot: u3
             }
             c.align(LABEL, 2, AL_LEFT);
             c.align(LABEL, 1, AL_LEFT);
-            c.hide(SLIDER, 0);
-            c.event_null(SLIDER, 0, T_RANGE);
             c.hide(LABEL, 3);
         }
         EE_SCREENS_SEET_LOAD => {
@@ -369,10 +370,10 @@ fn game<H: SeplHost + ?Sized>(c: &mut Cx<H>, model: &SharedEditorModel, slot: u3
             {
                 let mut model = model.lock();
                 model.trigger_draft.condition_checks = [e.mUsesDifficulty, e.mUsesElapsedTime, e.mUsesHour];
+                model.trigger_draft.hour.set(e.mHour as i32);
                 model.trigger_draft.set_number(0, &e.mMinTime.to_string());
                 model.trigger_draft.set_number(1, &e.mMaxTime.to_string());
             }
-            c.set_slider(0, e.mHour as i32);
             show_game_fields(c, model);
         }
         EE_SCREENS_SEET_SHOW => {
@@ -400,18 +401,7 @@ fn game<H: SeplHost + ?Sized>(c: &mut Cx<H>, model: &SharedEditorModel, slot: u3
             c.align(LABEL, 2, AL_CENTER);
             c.show(LABEL, 2);
             model.lock().trigger_draft.condition_numbers = ["0".into(), "0".into()];
-            let x = elapsed_x + 199.0 + 10.0 + 60.0;
-            c.range(0, 0, 0x17);
-            c.locate(SLIDER, 0, x, y);
-            c.page_size(0, 1);
-            c.show(SLIDER, 0);
-            let ev = c.event_new(EE_SCREENS_SEET_EV_SLIDER_FORMAT, [3, 0, 0], [1.0, 0.0], 0);
-            c.event_set(SLIDER, 0, T_RANGE, ev);
-            c.release(ev);
-            let x = c.right(SLIDER, 0) + 2.0;
-            c.set_rect(LABEL, 3, x, y, 20.0, 20.0);
-            let v = c.slider(0);
-            c.number(LABEL, 3, v);
+            c.set_rect(LABEL, 3, 594.0, y, 20.0, 20.0);
             c.align(LABEL, 3, AL_CENTER);
             show_game_fields(c, model);
         }
@@ -475,8 +465,6 @@ mod tests {
                 }
                 EE_SCREENS_SEET_OP_SELECTION => 2,
                 EE_SCREENS_SEET_OP_PLAYER => 3,
-                EE_SCREENS_SEET_OP_SLIDER => 9,
-                EE_SCREENS_SEET_OP_CHECKED => 1,
                 EE_SCREENS_SEET_OP_TECHS => 3,
                 EE_SCREENS_SEET_OP_TECH => 100 + i[2],
                 EE_SCREENS_SEET_OP_STRING | EE_SCREENS_SEET_OP_TECH_NAME => {
@@ -522,16 +510,7 @@ mod tests {
             .filter(|(op, _)| *op == EE_SCREENS_SEET_OP_DISPLAY)
             .map(|(_, i)| (i[0], i[1], i[2]))
             .collect::<Vec<_>>();
-        assert_eq!(
-            shown,
-            [
-                (COMBO as i32, 0, 1),
-                (LABEL as i32, 1, 0),
-                (LABEL as i32, 2, 0),
-                (SLIDER as i32, 0, 1),
-                (LABEL as i32, 3, 1)
-            ]
-        );
+        assert_eq!(shown, [(COMBO as i32, 0, 1), (LABEL as i32, 1, 0), (LABEL as i32, 2, 0), (LABEL as i32, 3, 1)]);
         run(TRIGGER_ATTRIBUTE, EE_SCREENS_SEET_LOAD, &mut f, &types);
         assert_eq!(types.model.lock().trigger_draft.condition_checks, [false, true, true]);
         f.mHasTriggerFired = false;
@@ -540,10 +519,38 @@ mod tests {
     }
 
     #[test]
+    fn game_hour_drag_and_page_preserve_thumb_and_clamp_edges() {
+        let types = ConditionTypes::default();
+        let mut f = EeScenarioConditionFields { mHour: 14, ..Default::default() };
+        run(GAME_ATTRIBUTE, EE_SCREENS_SEET_LOAD, &mut f, &types);
+        {
+            let mut m = types.model.lock();
+            let hour = &mut m.trigger_draft.hour;
+            assert_eq!(hour.thumb(), [542, 668, 561, 687]);
+            hour.drag(544);
+            assert_eq!(hour.value(), 14);
+            assert_eq!(hour.thumb()[0], 544);
+            hour.page(543, 670);
+            assert_eq!(hour.value(), 13);
+            hour.page(500, 600);
+            assert_eq!(hour.value(), 13);
+            hour.drag(1);
+            assert_eq!(hour.value(), 0);
+            hour.drag(600);
+            assert_eq!(hour.value(), 23);
+            hour.page(591, 680);
+            assert_eq!(hour.value(), 23);
+        }
+        run(GAME_ATTRIBUTE, EE_SCREENS_SEET_STORE, &mut f, &types);
+        assert_eq!(f.mHour, 23);
+    }
+
+    #[test]
     fn game_store_raises_the_maximum_and_reads_the_hour() {
         let mut f = EeScenarioConditionFields::default();
         let types = ConditionTypes::default();
         types.model.lock().trigger_draft.condition_checks = [true; 3];
+        types.model.lock().trigger_draft.hour.set(9);
         types.model.lock().trigger_draft.condition_numbers = ["7".into(), "3".into()];
         run(GAME_ATTRIBUTE, EE_SCREENS_SEET_STORE, &mut f, &types);
         assert!(f.mUsesDifficulty && f.mUsesElapsedTime && f.mUsesHour);

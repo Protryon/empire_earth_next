@@ -754,14 +754,17 @@ pub fn step(w: &[String]) -> Step {
             let i = l(3) as usize;
             let w2 = w.get(2).map_or("", |s| s.as_str());
             let (check, slider, radio) = if w1 == "c" {
-                let t = x::condition_controls();
                 match w2 {
                     "check" => {
                         #[cfg(not(test))]
                         crate::screens::editor_tabsx::set_condition_check(x::editor(), i, l(4) != 0);
                         return;
                     }
-                    "slide" => (0, t.slider, 0),
+                    "slide" => {
+                        #[cfg(not(test))]
+                        crate::screens::editor_tabsx::update_condition_hour(x::editor(), |hour| hour.set(l(4) as i32));
+                        return;
+                    }
                     _ => {
                         #[cfg(not(test))]
                         if i < 2 {
