@@ -871,7 +871,7 @@ struct ManagerCallHead {
 pub(crate) fn rc_start_editor(manager: usize) {
     let wide = || EeUWideStringObj { rec: ee_uwstring_new() };
     let mut call = ManagerCallHead {
-        o: EeScreensManagerCallObjects { mManager: ptr::<c_void>(manager as usize), mMouse: core::ptr::null() },
+        o: EeScreensManagerCallObjects { mManager: ptr::<c_void>(manager as usize) },
         names: [wide(), wide()],
     };
     crate::screens::ui_manager_ffi::ee_screens_ui_manager_start_editor(core::ptr::from_mut(&mut call).cast());
@@ -3005,29 +3005,11 @@ pub(crate) fn sbt_hot_key_name(rec: usize, hk: usize) {
 /// `EEUIManager::SetMusicVolume(!mMusicEnabled ? 0.0f : mMusicVolume)`.
 pub(crate) fn um_music(call: *mut c_void) {
     // SAFETY: live EEUIManagerCall
-    let mgr = unsafe { (*(call as *const ManagerCallHead)).o.mManager };
+    let mgr = unsafe { (*(call as *const EeScreensManagerCallObjects)).mManager };
     let s = r::settings();
     let vol = if !s.mMusicEnabled { 0.0 } else { s.mMusicVolume };
     let mut f = [vol, 0.0, 0.0, 0.0];
     direct::manager_call_f(mgr, M::SetMusicVolume, 0, 0, 0, &mut f);
-}
-
-/// `UIManager::Call(EeUiManagerCall::UpdateKeyboard)`.
-pub(crate) fn um_base_keyboard(call: *mut c_void) -> i64 {
-    // SAFETY: live EEUIManagerCall
-    let mgr = unsafe { (*(call as *const ManagerCallHead)).o.mManager };
-    direct::manager_call(mgr, M::UpdateKeyboard, 0, 0, 0) as i64
-}
-
-/// `UIManager::CallPoint(EeUiManagerCall::UpdateMouse, m.x, m.y)`.
-pub(crate) fn um_base_mouse(call: *mut c_void) -> i64 {
-    // SAFETY: live EEUIManagerCall with live mouse point
-    let (mgr, pt) = unsafe {
-        let c = &*(call as *const ManagerCallHead);
-        (c.o.mManager, *(c.o.mMouse as *const ee_base::math::types::Ge2DPoint))
-    };
-    let mut f = [pt.x, pt.y, 0.0, 0.0];
-    direct::manager_call_f(mgr, M::UpdateMouse, 0, 0, 0, &mut f) as i64
 }
 
 /// `UMG(manager)->LoadDatabase(gDataPath, UString())`.
@@ -3082,23 +3064,6 @@ pub(crate) fn um_lobby_player_set_name(call: usize, slot: u32, name: u32) {
             *(crate::gamecpp::global_objects::opt_slot_name(o, slot) as *const *mut ee_base::ustring::EeUWideString);
         ee_base::ustring::ee_uwstring_assign(dst, src);
     }
-}
-
-static UM_KEY: CachedBinding = CachedBinding::empty();
-
-pub(crate) fn um_key_load(key: u32) {
-    use ee_base::lle_enums::ISKeyCode;
-    const KEYS: [u32; 4] = [
-        ISKeyCode::kKeyEscape as u32,
-        ISKeyCode::kKeyReturn as u32,
-        ISKeyCode::kKeySpace as u32,
-        ISKeyCode::kKeyF9 as u32,
-    ];
-    UM_KEY.bind_key(ScanCode(KEYS[key as usize]));
-}
-
-pub(crate) fn um_key_just_pressed() -> bool {
-    UM_KEY.test(HotKeyEvent::JustPressed)
 }
 
 /// `gUIManager->GetCurrentForm() != NULL && (GetKind() == MainGame || GetKind() == ScenarioEditor)`.

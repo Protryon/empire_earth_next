@@ -101,14 +101,8 @@ pub(crate) fn sh_form_control(control: usize, id: i64) -> usize {
 
 // ---- the forms and managers
 
-pub(crate) fn um_current_form(manager: usize) -> usize {
-    mgr(ui(manager), M::CurrentForm, 0) as usize
-}
 pub(crate) fn um_form_by_id(manager: usize, id: u32) -> usize {
     direct::form_by_id(ui(manager), id as u32) as usize
-}
-pub(crate) fn form_keyboard_captured(form: usize) -> bool {
-    direct::form_call(ui(form), F::KeyboardCaptured, 0, 0) != 0
 }
 pub(crate) fn form_manager(form: usize) -> usize {
     direct::form_call(ui(form), F::Manager, 0, 0) as usize

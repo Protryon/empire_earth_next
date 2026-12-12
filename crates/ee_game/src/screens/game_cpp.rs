@@ -965,10 +965,6 @@ shims! {
     fn lobby_player_set_local(slot: u32, value: bool) = uit_lobby::lobby_player_set_local;
     fn lobby_player_set_ready(slot: u32, value: bool) = uit_lobby::lobby_player_set_ready;
     fn comms_start_loading() = es_direct::send_scenario_start_loading;
-    fn um_key_load(key: u32) = ui15a_direct::um_key_load;
-    fn um_key_just_pressed() -> bool = ui15a_direct::um_key_just_pressed;
-    fn um_current_form(manager: usize) -> usize = uit_direct::um_current_form;
-    fn form_keyboard_captured(form: usize) -> bool = uit_direct::form_keyboard_captured;
     fn loading_saved_game() -> bool = uit_direct::loading_saved_game;
     fn form_manager(form: usize) -> usize = uit_direct::form_manager;
     fn game_screen_active() -> bool = uit_direct::game_screen_active;
