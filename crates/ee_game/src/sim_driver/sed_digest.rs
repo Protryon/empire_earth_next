@@ -618,14 +618,11 @@ pub fn scenario_list_step(w: &[String], out: &mut Vec<String>) {
 /// The area screen: its state and centre, the brush group's highlight and paint area, every scenario area's name,
 /// text, select mode, rectangle and anchor.
 pub fn area_digest(out: &mut Vec<String>) {
-    let s = x::trigger_sub(4); // kSETriggerScreenArea
-    let mut r = [0f32; 4];
-    let mut p = [0f32; 2];
-    let mut middle = [0f32; 2];
-    let flags = x::ee_screens_sear_state(s, &mut r, &mut p);
-    let center = x::ee_screens_sear_center(s, &mut middle);
-    let brush = x::editor_snapshot().brush;
-    let c = if center { format!("{},{}", f6(middle[0]), f6(middle[1])) } else { "none".into() };
+    let model = x::editor_snapshot();
+    let area = model.trigger_area;
+    let (flags, r, p) = (area.flags(), area.rectangle, area.point);
+    let brush = model.brush;
+    let c = area.center().map_or_else(|| "none".into(), |[x, y]| format!("{},{}", f6(x), f6(y)));
     out.push(format!(
         "  areascreen flags={flags} rect={} point={},{} center={c} highlight={} paint={}",
         rect_text(r),

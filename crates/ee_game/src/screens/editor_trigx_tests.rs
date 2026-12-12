@@ -962,19 +962,24 @@ fn the_area_loads_into_the_screen() {
         });
     assert_eq!(r, Some(1));
     assert_eq!(f, [0.0, 0.0, 7.5, 0.0]);
-    assert_eq!(i[1..], [5, 0, 3]);
+    assert_eq!(i, [1, 5, 0, 3]);
     let ops = fake.ops();
     assert_eq!(
         ops[..4],
         [EE_SCREENS_SEARX_AREA, EE_SCREENS_SEETX_TRIGGER_CALL, EE_SCREENS_SEETX_TRIGGER_BOX, EE_SCREENS_SEARX_NAME]
     );
-    let select = fake.of(EE_SCREENS_TRGX_R_COMBO_SELECT);
-    assert_eq!((select[0].p0, select[0].i[0]), (9, 1));
-    assert_eq!(*ops.last().unwrap(), EE_SCREENS_TRGX_R_COMBO_SELECT);
+    assert_eq!(*ops.last().unwrap(), EE_SCREENS_SEARX_SELECT_MODE);
     let (r, fake) = with(&[(EE_SCREENS_SEARX_AREA, 0)], |x| {
         sear(x, EE_SCREENS_SEAR_OP_LOAD, [9, 0, 0], &mut [2, 0, 0, 0], &mut [0.0; 4])
     });
     assert_eq!((r, fake.ops()), (Some(0), vec![EE_SCREENS_SEARX_AREA]));
+}
+
+#[test]
+fn the_area_stores_the_mode_even_without_a_combo() {
+    let (_, fake) = with(&[], |x| sear(x, EE_SCREENS_SEAR_OP_STORE, [0; 3], &mut [2, 1, 0, 0], &mut [0.0; 4]));
+    let mode = fake.of(EE_SCREENS_SEARX_SET_SELECT_MODE);
+    assert_eq!(mode[0].i[0], 1);
 }
 
 #[test]
