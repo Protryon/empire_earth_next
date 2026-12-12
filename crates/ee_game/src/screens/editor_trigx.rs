@@ -143,15 +143,6 @@ pub const EE_SCREENS_SEETX_CLASS_SELECTABLE_AT: u32 = 100;
 pub const EE_SCREENS_SEETX_CLASS_COUNT: u32 = 101;
 
 // ---------------------------------------------------------------- the statements: ee_screenscpp_seobx (200..)
-/// `new EESETSAMouseClick`, `new EESETSALasso`, `new EESEUICTriggerSelectUnits(form p0, kSETSObjectSelectUnits,
-/// i0, click p1, lasso: the word p2 points at on the way in)`, form p0's `AddControl(p1, i0)`.
-pub const EE_SCREENS_SEOBX_NEW_CLICK: u32 = 200;
-pub const EE_SCREENS_SEOBX_NEW_LASSO: u32 = 201;
-pub const EE_SCREENS_SEOBX_NEW_SELECT: u32 = 202;
-pub const EE_SCREENS_SEOBX_ADD_CONTROL: u32 = 203;
-/// The lasso's and the click's `Dereference()`.
-pub const EE_SCREENS_SEOBX_LASSO_RELEASE: u32 = 204;
-pub const EE_SCREENS_SEOBX_CLICK_RELEASE: u32 = 205;
 /// The kept unit types: cleared, i0 pushed, sorted (`EESETSOUnitTypeNameLess`), their count, type i0.
 pub const EE_SCREENS_SEOBX_TYPES_CLEAR: u32 = 206;
 pub const EE_SCREENS_SEOBX_TYPES_PUSH: u32 = 207;
@@ -173,11 +164,6 @@ pub const EE_SCREENS_SEOBX_WORLD_UNIT: u32 = 221;
 pub const EE_SCREENS_SEOBX_SELECT_UNIT: u32 = 222;
 /// The editor p0's selected unit i0's class's `mNameStringID`.
 pub const EE_SCREENS_SEOBX_SELECTED_NAME_ID: u32 = 224;
-/// `gViewport.GetViewRectangle().Contains(f0, f1)`; the left and right mouse buttons' `JustPressed()`.
-pub const EE_SCREENS_SEOBX_IN_VIEW: u32 = 225;
-pub const EE_SCREENS_SEOBX_LBUTTON_JUST: u32 = 226;
-pub const EE_SCREENS_SEOBX_RBUTTON_JUST: u32 = 227;
-
 // ---------------------------------------------------------------- the statements: ee_screenscpp_setrx (300..)
 /// The trigger p0's `SetName(the text)`, `SetText(the text)`, `mName`, `mText`.
 pub const EE_SCREENS_SETRX_SET_NAME: u32 = 300;
@@ -362,12 +348,7 @@ fn find(x: &mut Trgx, op: u32, p0: usize, p1: usize, a: [i32; 4]) -> usize {
 }
 
 fn find_f(x: &mut Trgx, op: u32, p0: usize, p1: usize, a: [i32; 4], f: [f32; 4]) -> usize {
-    find_in(x, op, p0, p1, 0, a, f)
-}
-
-/// As [`find`], the word p2 points at holding `seed` on the way in.
-fn find_in(x: &mut Trgx, op: u32, p0: usize, p1: usize, seed: usize, a: [i32; 4], f: [f32; 4]) -> usize {
-    let mut out = seed;
+    let mut out = 0usize;
     stf(x, op, [p0, p1, &mut out as *mut usize as usize], a, f);
     out
 }
@@ -878,7 +859,7 @@ unsafe fn write(out: usize, cap: i32, t: &[u8]) -> i32 {
 // --------------------------------------------------------------------------------------- the object screen's host
 
 /// The object screen's host op composed (`ee_screenscpp_seob`), or `None` for the C++ host's.
-pub fn seob(x: &mut Trgx, op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [f32; 4]) -> Option<i32> {
+pub fn seob(x: &mut Trgx, op: u32, p: [usize; 3], i: &mut [i32; 4], _f: &mut [f32; 4]) -> Option<i32> {
     // the ops on a scenario object (the C++'s: nothing for a missing one but the existence test)
     let object_op = matches!(
         op,
@@ -893,26 +874,6 @@ pub fn seob(x: &mut Trgx, op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [f32
         return Some(0);
     }
     Some(match op {
-        EE_SCREENS_SEOB_OP_SELECT_UNITS => {
-            let form = p[2];
-            let click = find(x, EE_SCREENS_SEOBX_NEW_CLICK, 0, 0, [0; 4]);
-            let lasso = find(x, EE_SCREENS_SEOBX_NEW_LASSO, 0, 0, [0; 4]);
-            let select = find_in(x, EE_SCREENS_SEOBX_NEW_SELECT, form, click, lasso, [i[0], 0, 0, 0], [0.0; 4]);
-            st(x, EE_SCREENS_SEOBX_ADD_CONTROL, [form, select, 0], [0; 4]);
-            // SAFETY: p0 holds three out words (the op's contract)
-            unsafe {
-                let w = p[0] as *mut usize;
-                *w = click;
-                *w.add(1) = lasso;
-                *w.add(2) = select;
-            }
-            0
-        }
-        EE_SCREENS_SEOB_OP_RELEASE => {
-            st(x, EE_SCREENS_SEOBX_LASSO_RELEASE, [p[1], 0, 0], [0; 4]);
-            st(x, EE_SCREENS_SEOBX_CLICK_RELEASE, [p[0], 0, 0], [0; 4]);
-            0
-        }
         EE_SCREENS_SEOB_OP_UNIT_TYPES => {
             st(x, EE_SCREENS_SEOBX_TYPES_CLEAR, [0; 3], [0; 4]);
             st(x, EE_SCREENS_SEOBX_TYPES_PUSH, [0; 3], [0; 4]);
@@ -1017,11 +978,6 @@ pub fn seob(x: &mut Trgx, op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [f32
             let t = text(x, EE_SCREENS_SEETX_OBJECT_NAME, o, 0, [0; 3]);
             put(x, EE_SCREENS_TRGX_R_SET_TRIGGER_TEXT, 0, &t, [0; 3]);
             0
-        }
-        EE_SCREENS_SEOB_OP_VIEW_PRESS => {
-            (stf(x, EE_SCREENS_SEOBX_IN_VIEW, [0; 3], [0; 4], *f) != 0
-                && (st(x, EE_SCREENS_SEOBX_LBUTTON_JUST, [0; 3], [0; 4]) != 0
-                    || st(x, EE_SCREENS_SEOBX_RBUTTON_JUST, [0; 3], [0; 4]) != 0)) as i32
         }
         _ => return None,
     })

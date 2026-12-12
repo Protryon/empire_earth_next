@@ -309,12 +309,6 @@ pub(crate) fn seobx(op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [f32; 4]) 
             EE_SCREENS_SEOBX_SELECT_UNIT => {
                 calls::sefm_call(editor(), EE_SCREENS_SEFM_SELECT_UNIT, 0, p[1], core::ptr::null());
             }
-            EE_SCREENS_SEOBX_IN_VIEW => return Ffi.view_contains(f[0], f[1]) as i32,
-            EE_SCREENS_SEOBX_ADD_CONTROL => {
-                direct::form_call(p[0] as Cpp, EeUiFormCall::AddControl, p[1] as isize, 0);
-            }
-            EE_SCREENS_SEOBX_LBUTTON_JUST => return Ffi.mouse_left_just_pressed() as i32,
-            EE_SCREENS_SEOBX_RBUTTON_JUST => return Ffi.mouse_right_just_pressed() as i32,
             _ => return crate::screens::editor_seunx_direct::seobx(op, p, i, f).unwrap_or(0),
         }
     }

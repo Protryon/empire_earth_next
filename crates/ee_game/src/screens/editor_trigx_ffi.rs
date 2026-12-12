@@ -502,7 +502,7 @@ fn statement(op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [f32; 4]) -> i32 
                 0
             }
             // the counted objects' releases (a path, an event, a paint action, a lasso: UReferenceCounter's, Rust's)
-            EE_SCREENS_SEARX_PAINT_RELEASE | EE_SCREENS_SEOBX_LASSO_RELEASE => {
+            EE_SCREENS_SEARX_PAINT_RELEASE => {
                 crate::screens::obj_direct::ref_release(p[0]);
                 0
             }

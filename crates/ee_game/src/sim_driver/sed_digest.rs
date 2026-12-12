@@ -1223,6 +1223,19 @@ pub fn form_digest(first: u32, last: u32, group: i32, out: &mut Vec<String>) {
     while i <= last && i < count {
         i += 1;
         let i = i - 1;
+        if snapshot.object_selection.slot == Some(i) {
+            if group <= 0 {
+                let selection = snapshot.object_selection;
+                let r = selection.rect;
+                let bounds = rect_text([r.left, r.top, r.right, r.bottom]);
+                let id = crate::screens::editor_object::EE_SCREENS_SEOB_SELECT_UNITS;
+                out.push(format!(
+                    "  c{i} EEUICSelectUnits id=0x{id:x} ix={i} g={toolbar_group} r={bounds} m={} bg=0,0,0,0 b=0 h=0",
+                    u8::from(selection.active())
+                ));
+            }
+            continue;
+        }
         if i == crate::screens::editor_form::PLAYER_INDEX {
             if group <= 0 {
                 let selector = snapshot.player_selector;

@@ -1386,6 +1386,15 @@ pub fn draw_frame() {
                 _ => {}
             }
         }
+        // Draw the map lasso above the world but below the editor panels and pointer.
+        #[cfg(not(test))]
+        if rt.layers.iter().any(|layer| matches!(layer, Screen::EditorTriggers(_))) {
+            if let Some(rect) = crate::screens::editor_form_ffi::object_selection_box() {
+                let lines = ee_render::gfx::select::box_lines(&rect);
+                let segments = lines.points.map(|[a, b]| [a.x, a.y, b.x, b.y]);
+                crate::gamecpp::ro_models::record_selection_box(&segments);
+            }
+        }
         let (layers, overlay) = (&mut rt.layers, &mut rt.overlay);
         crate::rts::frame::overlay(&mut |t| {
             let target = ee_iced::Target {

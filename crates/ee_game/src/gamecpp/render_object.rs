@@ -1429,31 +1429,28 @@ pub fn ee_gamecpp_ro_fill_render_lists(ro: *mut c_void) {
     with_pools(|p| p.label_unit = 0);
     let free_camera = crate::gamecpp::globals::get!(gFreeCamera);
     // the units in a drawn selection box (the main game's, else the editor's or its trigger tab's)
-    let pick = |selection: P, player: P| {
-        let rectangle = super::gfxops_direct::selection_rectangle(selection) as *const c_void;
+    let pick = |rectangle: *const ee_base::math::types::GeRectangle, player: P| {
         // SAFETY: the game's picker, the box's rectangle, a live player or none
         let mut ids = Vec::new();
-        exec_ro(RoCmd::PickIds(picker() as P, rectangle, player == 0, player as *mut c_void, &mut ids));
+        exec_ro(RoCmd::PickIds(picker() as P, rectangle.cast(), player == 0, player as *mut c_void, &mut ids));
         with_pools(|p| p.picked = ids.into_iter().map(|id| id as u32).collect());
     };
     if !free_camera {
         if super::selection_is_drawn(selection) {
-            pick(selection, player);
+            pick(super::gfxops_direct::selection_rectangle(selection), player);
         } else {
             with_pools(|p| p.picked.clear());
         }
     } else {
         let editor = super::editor_select_units();
-        let trigger = select_units_of(ee_ui::direct::form_call(
-            crate::screens::ui_objects::editor_form(),
-            ee_ui::formobj::EeUiFormCall::ControlById,
-            crate::screens::editor_ids::EE_SCREENS_SE_TS_OBJECT_SELECT_UNITS as isize,
-            0,
-        ) as *mut c_void);
+        #[cfg(not(test))]
+        let trigger = crate::screens::editor_form_ffi::object_selection_box();
+        #[cfg(test)]
+        let trigger = None::<ee_base::math::types::GeRectangle>;
         if editor != 0 && super::selection_is_drawn(editor) {
-            pick(editor, 0);
-        } else if trigger != 0 && super::selection_is_drawn(trigger) {
-            pick(trigger, 0);
+            pick(super::gfxops_direct::selection_rectangle(editor), 0);
+        } else if let Some(rect) = trigger {
+            pick(&rect, 0);
         } else {
             with_pools(|p| p.picked.clear());
         }

@@ -1164,6 +1164,15 @@ pub fn step(w: &[String]) -> Step {
             let headings = editor.player_headings;
             for word in &w[1..] {
                 use crate::screens::editor_players::PlayerIdentity;
+                if let Some(slot) = editor.object_selection.slot {
+                    if word.strip_prefix('%').map_or_else(
+                        || strtoul_0(word) == crate::screens::editor_object::EE_SCREENS_SEOB_SELECT_UNITS,
+                        |i| strtoul_0(i) == slot,
+                    ) {
+                        out.push(format!("  {word} mode={}", u8::from(editor.object_selection.active())));
+                        continue;
+                    }
+                }
                 let row_id = x::player_row_id(word);
                 if let Some(row) = row_id.and_then(crate::screens::editor_players::civs::Civilization::row) {
                     out.push(format!("  {word} mode={}", u8::from(editor.player_civs[row].shown)));

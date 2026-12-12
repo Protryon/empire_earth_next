@@ -1459,6 +1459,9 @@ pub(crate) fn portrait_improvement_name(u: usize) {
 pub(crate) fn su_lasso_type(ctl: usize, unit: usize, mode: i64) {
     let lasso =
         with_rec!(ctl, SelectUnits, crate::screens::hud_fields::EeScreensSelectUnitsObjects, |f| f.mLasso as usize);
+    select_visible_type(lasso, unit, mode);
+}
+pub(super) fn select_visible_type(lasso: usize, unit: usize, mode: i64) {
     let vp = core::ptr::addr_of!(gobj::gViewport) as *const GeViewport;
     let unit_type = r::uc(r::unit_class(unit)).mUnitType as u32;
     let unit_id = r::rts(unit).mUnitID as i32;
@@ -1476,7 +1479,9 @@ pub(crate) fn su_lasso_type(ctl: usize, unit: usize, mode: i64) {
 
 pub(crate) fn su_point_at(ctl: usize) {
     let (x, y) = crate::screens::uit_direct::sh_form_mouse(crate::screens::uit_direct::sh_control_form(ctl));
-    let p = Ge2DPoint { x, y };
+    selection_point(Ge2DPoint { x, y });
+}
+pub(super) fn selection_point(p: Ge2DPoint) {
     crate::gamecpp::utilities::ee_gamecpp_point_unit_or_tile(
         core::ptr::from_ref(&p).cast(),
         plain::<*mut c_void>(S::kScratchShimTile),

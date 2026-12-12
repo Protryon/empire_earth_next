@@ -54,7 +54,7 @@ use crate::screens::editor_shells::{
 use crate::screens::editor_whole::EE_SCREENS_SEW_ROTATE;
 use crate::screens::hud_ctl::{
     ee_screens_rc_control_kind, EE_SCREENS_RC_COMMAND_UNITS, EE_SCREENS_RC_MINI_MAP, EE_SCREENS_RC_NONE,
-    EE_SCREENS_RC_SELECT_UNITS, EE_SCREENS_RC_TRIGGER_SELECT_UNITS,
+    EE_SCREENS_RC_SELECT_UNITS,
 };
 use crate::screens::hud_ctl_ffi::{ee_screens_command_units, ee_screens_su_construct};
 use crate::screens::hud_fields::{
@@ -333,11 +333,10 @@ pub(crate) fn ct_new_mini_map(table: usize, form: usize) -> usize {
     make_mini_map(scratch_um_rect(), form, d.fields.form_index as u32, d.fields.id as u32, 0)
 }
 
-/// `new EEUICSelectUnits(form, id, index, click, lasso, trigger)`.
-pub(crate) fn make_select_units(form: usize, id: u32, index: u32, click: usize, lasso: usize, trigger: bool) -> usize {
+/// `new EEUICSelectUnits(form, id, index, click, lasso)`.
+pub(crate) fn make_select_units(form: usize, id: u32, index: u32, click: usize, lasso: usize) -> usize {
     let view = crate::screens::obj_direct::view_rect();
     let rect = UiRect::new(view.left, view.top, view.left + 1.0, view.top + 1.0);
-    let rc_kind = if trigger { EE_SCREENS_RC_TRIGGER_SELECT_UNITS } else { EE_SCREENS_RC_SELECT_UNITS };
     // SAFETY: `Box::into_raw` allocates a zeroed `RustSelectUnits`; `mRustFree` pairs with `free_box::<RustSelectUnits>`
     unsafe {
         let ctl = Box::into_raw(Box::new(core::mem::zeroed::<RustSelectUnits>()));
@@ -350,14 +349,10 @@ pub(crate) fn make_select_units(form: usize, id: u32, index: u32, click: usize, 
             form as *mut c_void,
             index as u32,
             0,
-            rc_kind,
+            EE_SCREENS_RC_SELECT_UNITS,
             addr_of_mut!((*ctl).fields) as *mut c_void,
         );
         ee_screens_su_construct(ctl as *mut c_void);
-        if trigger {
-            (*ctl).fields.mTrigger = true;
-            (*ctl).fields.mRightButton = false;
-        }
         ctl as usize
     }
 }
@@ -382,7 +377,6 @@ pub(crate) fn ct_new_select_units(manager: usize, table: usize, form: usize) -> 
             d.fields.form_index as u32,
             objs.mMouseClick as usize,
             objs.mLasso as usize,
-            false,
         )
     }
 }

@@ -12,7 +12,6 @@ use ee_ui::direct::{self, Cpp};
 use crate::gamecpp::globals::get;
 use crate::gamecpp::records::{cx, g_player, g_world, uc_fields, world_current_player};
 use crate::gamecpp::{h, O};
-use crate::screens::game_cpp::{Cpp as _, Ffi};
 
 /// cbindgen:ignore
 mod sys {
@@ -234,7 +233,7 @@ pub(crate) fn seunx(op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [f32; 4]) 
             }
             EE_SCREENS_SEUNX_SELECT_UNITS => {
                 let pair = *(p[2] as *const [usize; 2]);
-                slot(crate::screens::ui_make::make_select_units(p[1], 0x3f6, i[0] as u32, pair[0], pair[1], false));
+                slot(crate::screens::ui_make::make_select_units(p[1], 0x3f6, i[0] as u32, pair[0], pair[1]));
             }
             _ => return crate::screens::editor_more_direct::seunx(op, p, i, f),
         }
@@ -242,39 +241,17 @@ pub(crate) fn seunx(op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [f32; 4]) 
     Some(0)
 }
 
-/// The trigger tab's object screen's statements answered here (were `ee_screenscpp_seobx` cases: p0 the control or
-/// the form, p1 the click, p2 the out slot); None for the C++ host's.
-pub(crate) fn seobx(op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [f32; 4]) -> Option<i32> {
-    use crate::screens::editor_object::*;
+/// Name of a selected unit or an entry in the sorted object list.
+pub(crate) fn seobx(op: u32, _p: [usize; 3], i: &mut [i32; 4], _f: &mut [f32; 4]) -> Option<i32> {
     use crate::screens::editor_trigx::*;
-    use crate::screens::game_actions::{EE_SCREENS_GA_TRIGGER_CLICK, EE_SCREENS_GA_TRIGGER_LASSO};
-    // SAFETY: p2 the statement's out slot where named
-    let out = |v: usize| unsafe { *(p[2] as *mut usize) = v };
     match op {
-        EE_SCREENS_SEOB_OP_START_SELECTION => start(p[0], false, f[0], f[1]),
-        EE_SCREENS_SEOBX_NEW_CLICK => out(ga_new(EE_SCREENS_GA_TRIGGER_CLICK)),
-        EE_SCREENS_SEOBX_NEW_LASSO => out(ga_new(EE_SCREENS_GA_TRIGGER_LASSO)),
-        EE_SCREENS_SEOBX_NEW_SELECT => {
-            // SAFETY: p[2] holds the lasso handle and receives the new select control
-            let lasso = unsafe { *(p[2] as *const usize) };
-            out(crate::screens::ui_make::make_select_units(
-                p[0],
-                crate::screens::editor_ids::EE_SCREENS_SE_TS_OBJECT_SELECT_UNITS as u32,
-                i[0] as u32,
-                p[1],
-                lasso,
-                true,
-            ));
-        }
-        EE_SCREENS_SEOBX_CLICK_RELEASE => Ffi.action_dereference(p[0]),
         EE_SCREENS_SEOBX_SELECTED_NAME_ID => {
             let unit = selected_unit(i[0]);
             // SAFETY: the selected unit and its class are live
-            return Some(unsafe { (*uc_fields(crate::gamecpp::records::unit_class(unit as _))).mNameStringID } as i32);
+            Some(unsafe { (*uc_fields(crate::gamecpp::records::unit_class(unit as _))).mNameStringID } as i32)
         }
-        _ => return crate::screens::editor_sorted::seobx(op, i),
+        _ => crate::screens::editor_sorted::seobx(op, i),
     }
-    Some(0)
 }
 
 // ---- the player tab's shared maker (were `ee_screenscpp_sepx` cases)

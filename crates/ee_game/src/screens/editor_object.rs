@@ -1,30 +1,27 @@
 //! The scenario editor's trigger object screen (`EESETSObject`). The shared model owns the mode,
-//! fields and unit list. The map selection tool still uses the editor's control host.
+//! fields, unit list, and map selection gesture.
 //! Store and load translate between the UI and the scenario
 //! entry, including generated names and the selected unit IDs.
 //!
 //! Selection callbacks may re-enter the screen, so release any model lock or borrow of
 //! the selected unit IDs before calling the host.
 
+pub mod selection;
 use crate::screens::editor_form::SharedEditorModel;
 use crate::screens::editor_players::*;
 use core::cell::RefCell;
+use selection::{Gesture, Pointer};
 
 // ---- the object screen's host ops (`ee_screenscpp_seob`)
 
-/// The selection tool: p0 -> three handles (the click, the lasso, the `EESEUICTriggerSelectUnits` made at the
-/// index i0 on the form p2, added to group 0).
-pub const EE_SCREENS_SEOB_OP_SELECT_UNITS: u32 = 100;
-/// The click p0 and the lasso p1 released (`Dereference`).
-pub const EE_SCREENS_SEOB_OP_RELEASE: u32 = 101;
 /// The class list: the scenario-selectable unit classes (no projectile or missile) after class 0, sorted by name
 /// (the original's `std::sort` and comparator), into the buffer p0 of i0 entries -> their count.
 pub const EE_SCREENS_SEOB_OP_UNIT_TYPES: u32 = 104;
 /// The scenario objects' list: i0 the operation (`EE_SCREENS_SEOB_SM_*`) on the entry i1.
 pub const EE_SCREENS_SEOB_OP_SM: u32 = 107;
-/// The editor's unit selection cleared (the form of the control p0).
+/// The editor's unit selection cleared.
 pub const EE_SCREENS_SEOB_OP_CLEAR_SELECTION: u32 = 108;
-/// -> the player tab's player count (the form of the control p0).
+/// -> the player tab's player count.
 pub const EE_SCREENS_SEOB_OP_PLAYER_COUNT: u32 = 109;
 /// The trigger screen's description hidden and its alphabetical sort shown.
 pub const EE_SCREENS_SEOB_OP_TRIGGER_TEXT: u32 = 110;
@@ -37,7 +34,7 @@ pub const EE_SCREENS_SEOB_OP_OBJ_SET_UNITS: u32 = 117;
 pub const EE_SCREENS_SEOB_OP_OBJ_EXISTS: u32 = 118;
 /// The trigger screen's name box set to the scenario object i0's name.
 pub const EE_SCREENS_SEOB_OP_NAME_TO_EDIT: u32 = 119;
-/// The scenario object i0's existing units selected in the editor (the form of the control p0).
+/// The scenario object i0's existing units selected in the editor.
 pub const EE_SCREENS_SEOB_OP_SELECT_OBJECT_UNITS: u32 = 120;
 /// -> the editor's (the form p0) selected unit i0's id / the number of selected units.
 pub const EE_SCREENS_SEOB_OP_SELECTED_UNIT_ID: u32 = 124;
@@ -47,11 +44,6 @@ pub const EE_SCREENS_SEOB_OP_SELECTED_COUNT: u32 = 125;
 pub const EE_SCREENS_SEOB_OP_TEXT: u32 = 126;
 /// The scenario object i0 named the bytes p0[..i1] (`SetName`), the trigger screen's name box set to it.
 pub const EE_SCREENS_SEOB_OP_OBJ_SET_NAME: u32 = 127;
-/// -> whether the game view holds the point (f0, f1) and a mouse button was just pressed.
-pub const EE_SCREENS_SEOB_OP_VIEW_PRESS: u32 = 128;
-/// The selection tool p0's selection started at (f0, f1).
-pub const EE_SCREENS_SEOB_OP_START_SELECTION: u32 = 129;
-
 /// The scenario list operations: sort, move down, move up, delete, duplicate, new.
 pub const EE_SCREENS_SEOB_SM_SORT: i32 = 0;
 pub const EE_SCREENS_SEOB_SM_DOWN: i32 = 1;
@@ -299,6 +291,9 @@ impl ObjectCategory {
 }
 
 pub trait ObjectHost: SeplHost {
+    fn pointer(&self) -> Pointer;
+    fn gesture(&mut self, gesture: Gesture);
+
     fn unit_sets(&mut self) -> Vec<(u32, Vec<u8>)>;
     fn class_name(&mut self, id: u32) -> Vec<u8>;
     fn scenario_names(&mut self, kind: u32) -> Vec<String>;
@@ -512,9 +507,6 @@ impl ObjectFlag {
 #[derive(Debug, Default)]
 pub struct Object {
     pub form: usize,
-    pub mouse_click: usize,
-    pub lasso: usize,
-    pub select_units: usize,
     model: SharedEditorModel,
     /// the units picked on the map (their ids)
     pub unit_ids: RefCell<Vec<u32>>,
@@ -554,10 +546,9 @@ impl Object {
         model: SharedEditorModel,
         font_height: f32,
     ) -> Object {
-        let mut o = Object { form, model, ..Default::default() };
-        let mut tools = [0usize; 3];
-        call(h, EE_SCREENS_SEOB_OP_SELECT_UNITS, [tools.as_mut_ptr() as usize, 0, form], [*index as i32, 0, 0, 0]);
-        [o.mouse_click, o.lasso, o.select_units] = tools;
+        let o = Object { form, model, ..Default::default() };
+        let view = h.pointer().view;
+        o.model.lock().object_selection = selection::Selection::new(*index, view);
         use crate::screens::editor_selt::{c_format, EeScreensSeltArg};
         use crate::screens::editor_seplx::{EE_SCREENS_SEPX_IDS_SET, EE_SCREENS_SEPX_IDS_UNIT_FAMILY_FIRST};
         let mut families: Vec<_> = (0..EE_SCREENS_SEOB_FAMILIES)
@@ -581,9 +572,15 @@ impl Object {
         o
     }
 
-    pub fn destroy<H: SeplHost + ?Sized>(&self, h: &mut H) {
-        delete(h, self.select_units);
-        call(h, EE_SCREENS_SEOB_OP_RELEASE, [self.mouse_click, self.lasso, 0], [0; 4]);
+    pub fn destroy<H: ObjectHost + ?Sized>(&self, h: &mut H) {
+        self.cancel_selection(h);
+    }
+
+    pub(crate) fn cancel_selection<H: ObjectHost + ?Sized>(&self, h: &mut H) {
+        let active = self.model.lock().object_selection.cancel();
+        if active {
+            h.gesture(Gesture::Cancel);
+        }
     }
 
     pub fn clear_unit_list(&self) {
@@ -593,22 +590,23 @@ impl Object {
     }
 
     /// `Deactivate`: the editor's selection cleared.
-    pub fn deactivate<H: SeplHost + ?Sized>(&self, h: &mut H) {
-        call(h, EE_SCREENS_SEOB_OP_CLEAR_SELECTION, [self.select_units, 0, 0], [0; 4]);
+    pub fn deactivate<H: ObjectHost + ?Sized>(&self, h: &mut H) {
+        self.cancel_selection(h);
+        call(h, EE_SCREENS_SEOB_OP_CLEAR_SELECTION, [self.form, 0, 0], [0; 4]);
     }
 
     /// The scenario objects' list operations (`Sort`, `MoveDown`, `MoveUp`, `Delete` (the editor's selection
     /// cleared first), `Duplicate`, `New`) on the screen's entry `selection`.
     pub fn list_op<H: SeplHost + ?Sized>(&self, h: &mut H, op: i32, selection: u32) {
         if op == EE_SCREENS_SEOB_SM_DELETE {
-            call(h, EE_SCREENS_SEOB_OP_CLEAR_SELECTION, [self.select_units, 0, 0], [0; 4]);
+            call(h, EE_SCREENS_SEOB_OP_CLEAR_SELECTION, [self.form, 0, 0], [0; 4]);
         }
         call(h, EE_SCREENS_SEOB_OP_SM, [0; 3], [op, selection.wrapping_add(1) as i32, 0, 0]);
     }
 
     /// Activate the player and area lists, populate unit classes once, and clear the action selection.
     pub fn activate<H: ObjectHost + ?Sized>(&self, h: &mut H) {
-        let players = call(h, EE_SCREENS_SEOB_OP_PLAYER_COUNT, [self.select_units, 0, 0], [0; 4]);
+        let players = call(h, EE_SCREENS_SEOB_OP_PLAYER_COUNT, [self.form, 0, 0], [0; 4]);
         call(h, EE_SCREENS_SEOB_OP_TRIGGER_TEXT, [0; 3], [0; 4]);
         {
             let mut model = self.model.lock();
@@ -712,9 +710,9 @@ impl Object {
         if self.model.lock().object_mode != mode {
             mode_changed(mode);
         }
-        call(h, EE_SCREENS_SEOB_OP_CLEAR_SELECTION, [self.select_units, 0, 0], [0; 4]);
+        call(h, EE_SCREENS_SEOB_OP_CLEAR_SELECTION, [self.form, 0, 0], [0; 4]);
         self.unit_ids.borrow_mut().clear();
-        call(h, EE_SCREENS_SEOB_OP_SELECT_OBJECT_UNITS, [self.select_units, 0, 0], [e as i32, 0, 0, 0]);
+        call(h, EE_SCREENS_SEOB_OP_SELECT_OBJECT_UNITS, [self.form, 0, 0], [e as i32, 0, 0, 0]);
         let min = obj_get(h, e, EE_SCREENS_SEOB_F_MIN);
         let max = obj_get(h, e, EE_SCREENS_SEOB_F_MAX);
         let value = obj_get(h, e, EE_SCREENS_SEOB_F_DYNAMIC) != 0;
@@ -856,12 +854,16 @@ impl Object {
         self.model.lock().object_mode = mode;
     }
 
-    /// `MouseMove`: a press in the game view starts a selection while units are picked on the map.
-    pub fn mouse_move<H: SeplHost + ?Sized>(&self, h: &mut H, x: f32, y: f32) {
-        let (mut i, mut f) = ([0i32; 4], [x, y, 0.0, 0.0]);
-        if h.op(EE_SCREENS_SEOB_OP_VIEW_PRESS, [0; 3], &mut i, &mut f) != 0 && self.is_select_on_map() {
-            let (mut i, mut f) = ([0i32; 4], [x, y, 0.0, 0.0]);
-            h.op(EE_SCREENS_SEOB_OP_START_SELECTION, [self.select_units, 0, 0], &mut i, &mut f);
+    /// The editor sends pointer samples while the map-selection page is active.
+    pub fn mouse_move<H: ObjectHost + ?Sized>(&self, h: &mut H, x: f32, y: f32) {
+        if !self.is_select_on_map() {
+            self.cancel_selection(h);
+            return;
+        }
+        let input = h.pointer();
+        let gesture = self.model.lock().object_selection.update(ee_base::math::types::Ge2DPoint { x, y }, input);
+        if let Some(gesture) = gesture {
+            h.gesture(gesture);
         }
     }
 }
@@ -888,6 +890,8 @@ mod tests {
     #[derive(Default)]
     struct Rec {
         class_reads: usize,
+        pointer: Pointer,
+        gestures: Vec<Gesture>,
         fields: HashMap<(i32, i32), i32>,
         names: HashMap<i32, Vec<u8>>,
         selected: Vec<(i32, Vec<u8>)>,
@@ -895,6 +899,13 @@ mod tests {
     }
 
     impl ObjectHost for Rec {
+        fn pointer(&self) -> Pointer {
+            self.pointer
+        }
+        fn gesture(&mut self, gesture: Gesture) {
+            self.gestures.push(gesture);
+        }
+
         fn unit_sets(&mut self) -> Vec<(u32, Vec<u8>)> {
             vec![(1, b"Ships".to_vec()), (3, b"Ground".to_vec())]
         }
@@ -914,13 +925,6 @@ mod tests {
     impl SeplHost for Rec {
         fn op(&mut self, op: u32, p: [usize; 3], i: &mut [i32; 4], _f: &mut [f32; 4]) -> i32 {
             match op {
-                EE_SCREENS_SEOB_OP_SELECT_UNITS => {
-                    let out = p[0] as *mut usize;
-                    unsafe { *out = 1000 };
-                    unsafe { *out.add(1) = 1001 };
-                    unsafe { *out.add(2) = 1002 };
-                    0
-                }
                 EE_SCREENS_SEOB_OP_OBJ_GET => *self.fields.get(&(i[0], i[1])).unwrap_or(&0),
                 EE_SCREENS_SEOB_OP_OBJ_SET => {
                     self.fields.insert((i[0], i[1]), i[2]);
@@ -1182,7 +1186,28 @@ mod tests {
     }
 
     #[test]
-    fn delete_clears_the_selection_first_and_the_destructor_deletes_every_control() {
+    fn the_object_screen_owns_map_gestures_only_while_selecting_on_the_map() {
+        use selection::Button;
+        let (mut h, o, _) = made();
+        h.pointer.view.right = 200.;
+        h.pointer.view.bottom = 150.;
+        h.pointer.press = Some(Button::Left);
+        o.set_mode(ObjectMode::Specification);
+        o.mouse_move(&mut h, 30., 40.);
+        assert!(h.gestures.is_empty());
+        o.set_mode(ObjectMode::Map);
+        o.mouse_move(&mut h, 30., 40.);
+        h.pointer.press = None;
+        h.pointer.held[0] = true;
+        o.mouse_move(&mut h, 100., 70.);
+        assert!(o.model.lock().object_selection.outline().is_some());
+        o.deactivate(&mut h);
+        assert_eq!(h.gestures, [Gesture::Begin, Gesture::Cancel]);
+        assert!(!o.model.lock().object_selection.active());
+    }
+
+    #[test]
+    fn delete_clears_the_selection_first_and_destruction_needs_no_control_callbacks() {
         let (mut h, o, _) = made();
         h.log.clear();
         o.list_op(&mut h, EE_SCREENS_SEOB_SM_DELETE, 2);
@@ -1190,8 +1215,6 @@ mod tests {
         assert_eq!((h.log[1].0, h.log[1].2[0], h.log[1].2[1]), (EE_SCREENS_SEOB_OP_SM, EE_SCREENS_SEOB_SM_DELETE, 3));
         h.log.clear();
         o.destroy(&mut h);
-        let deleted: Vec<usize> = h.log.iter().filter(|l| l.0 == EE_SCREENS_SEPL_OP_DELETE).map(|l| l.1[0]).collect();
-        assert_eq!(deleted, [1002]);
-        assert_eq!(h.log.last().unwrap().0, EE_SCREENS_SEOB_OP_RELEASE);
+        assert!(h.log.is_empty());
     }
 }

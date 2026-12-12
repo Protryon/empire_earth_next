@@ -1106,26 +1106,74 @@ pub(crate) fn mf_scroll(rec: usize) {
 fn su<'a>(ctl: usize) -> &'a SuO {
     with_rec!(ctl, SelectUnits, SuO, |r| r)
 }
+/// The trigger editor owns both actions for the lifetime of its object page.
+pub(super) struct SelectionActions {
+    lasso: crate::gamecpp::OwnedPtr,
+    click: crate::gamecpp::OwnedPtr,
+}
+
+impl SelectionActions {
+    pub(super) fn new() -> Self {
+        use crate::screens::game_actions::{EE_SCREENS_GA_TRIGGER_CLICK, EE_SCREENS_GA_TRIGGER_LASSO};
+        let make = |kind| {
+            crate::gamecpp::OwnedPtr::new(
+                crate::screens::editor_seunx_direct::ga_new(kind),
+                crate::screens::obj_direct::ref_release,
+            )
+        };
+        let click = make(EE_SCREENS_GA_TRIGGER_CLICK);
+        let lasso = make(EE_SCREENS_GA_TRIGGER_LASSO);
+        Self { click, lasso }
+    }
+
+    pub(super) fn add_at_mouse(&self) {
+        select_at_mouse(ga(self.click.0 as _), 1)
+    }
+    pub(super) fn remove_at(&self, x: f32, y: f32) {
+        click_execute(ga(self.click.0 as _), x, y)
+    }
+    pub(super) fn add_in(&self, rect: GeRectangle) {
+        select_in_rect(ga(self.lasso.0 as _), rect, 1)
+    }
+    pub(super) fn remove_in(&self, rect: GeRectangle) {
+        deselect_in_rect(ga(self.lasso.0 as _), rect)
+    }
+    pub(super) fn add_visible_type(&self, unit: usize) {
+        crate::screens::ui15a_direct::select_visible_type(self.lasso.0, unit, 1)
+    }
+}
+
 /// `mClick->Execute(x, y, true, 1, false, 0.0f, false)`.
 pub(crate) fn su_click_execute(ctl: usize, x: f32, y: f32) {
-    // SAFETY: the control's live click action
-    unsafe { gaf::ee_screens_ga_click_execute(ga(su(ctl).mClick), x, y, true, 1, false, 0.0, false) }
+    click_execute(ga(su(ctl).mClick), x, y);
+}
+fn click_execute(click: &mut GaF, x: f32, y: f32) {
+    // SAFETY: the selection tool owns the live click action.
+    unsafe { gaf::ee_screens_ga_click_execute(click, x, y, true, 1, false, 0.0, false) }
 }
 pub(crate) fn su_click(ctl: usize, mode: u32) {
-    gaf::ee_screens_ga_select_at_mouse(ga(su(ctl).mClick), mode)
+    select_at_mouse(ga(su(ctl).mClick), mode)
+}
+fn select_at_mouse(click: &mut GaF, mode: u32) {
+    gaf::ee_screens_ga_select_at_mouse(click, mode)
 }
 /// `mLasso->SelectInRectangle(GERectangle(left, top, right, bottom), mode)`.
 pub(crate) fn su_lasso_in_rect(ctl: usize, left: f32, top: f32, right: f32, bottom: f32, _mode: i64) {
     let rect = GeRectangle { bottom, left, right, top };
-    // SAFETY: the control's live lasso action; the rectangle lives for the call
-    unsafe { gaf::ee_screens_ga_select_in_rectangle(ga(su(ctl).mLasso), core::ptr::from_ref(&rect).cast()) }
+    deselect_in_rect(ga(su(ctl).mLasso), rect);
+}
+fn deselect_in_rect(lasso: &mut GaF, rect: GeRectangle) {
+    // SAFETY: the selection tool's live lasso action and a rectangle valid for this call.
+    unsafe { gaf::ee_screens_ga_select_in_rectangle(lasso, core::ptr::from_ref(&rect).cast()) }
 }
 /// The lasso's `SelectUnits` of every type in the rectangle.
 pub(crate) fn su_lasso_box(ctl: usize, left: f32, top: f32, right: f32, bottom: f32, mode: i64) {
     let rect = GeRectangle { bottom, left, right, top };
-    let (rect, mode) = (core::ptr::from_ref(&rect).cast(), mode as i32 as i32);
-    // SAFETY: the control's live lasso action; the rectangle lives for the call (`kAnyUnitType`, no patrol group)
-    unsafe { gaf::ee_screens_ga_select_units(ga(su(ctl).mLasso), rect, mode, 0xffff_ffff, 0) }
+    select_in_rect(ga(su(ctl).mLasso), rect, mode as i32)
+}
+fn select_in_rect(lasso: &mut GaF, rect: GeRectangle, mode: i32) {
+    // SAFETY: the selection tool's live lasso action and a rectangle valid for this call.
+    unsafe { gaf::ee_screens_ga_select_units(lasso, core::ptr::from_ref(&rect).cast(), mode, 0xffff_ffff, 0) }
 }
 /// `ee_screens_ga_paint_set_area(paint, left, top, right, bottom)` (an `EESEAPaint*`: an `EEARust`).
 pub(crate) fn sh_paint_area(paint: usize, left: i32, top: i32, right: i32, bottom: i32) -> i64 {

@@ -34,9 +34,6 @@ const FINDS: &[u32] = &[
     EE_SCREENS_SEETX_TECH_NODE,
     EE_SCREENS_SEETX_EFFECT_ENTRY,
     EE_SCREENS_SEETX_CONDITION_ENTRY,
-    EE_SCREENS_SEOBX_NEW_CLICK,
-    EE_SCREENS_SEOBX_NEW_LASSO,
-    EE_SCREENS_SEOBX_NEW_SELECT,
     EE_SCREENS_SEOBX_WORLD_UNIT,
     EE_SCREENS_SETRX_CONDITION,
     EE_SCREENS_SETRX_EFFECT,
@@ -640,41 +637,6 @@ fn unit_types_skip_projectiles_and_missiles() {
     );
     assert_eq!(r, Some(2));
     assert_eq!(out, [30, 0, 0, 0], "only i0 written");
-}
-
-#[test]
-fn the_view_press_tests_in_order() {
-    let (r, fake) = with(&[], |x| seob(x, EE_SCREENS_SEOB_OP_VIEW_PRESS, [0; 3], &mut [0; 4], &mut [0.0; 4]));
-    assert_eq!(r, Some(0));
-    assert_eq!(fake.ops(), [EE_SCREENS_SEOBX_IN_VIEW]);
-    let (r, fake) = with(&[(EE_SCREENS_SEOBX_IN_VIEW, 1), (EE_SCREENS_SEOBX_LBUTTON_JUST, 1)], |x| {
-        seob(x, EE_SCREENS_SEOB_OP_VIEW_PRESS, [0; 3], &mut [0; 4], &mut [0.0; 4])
-    });
-    assert_eq!(r, Some(1));
-    assert_eq!(fake.ops(), [EE_SCREENS_SEOBX_IN_VIEW, EE_SCREENS_SEOBX_LBUTTON_JUST]);
-}
-
-#[test]
-fn the_select_units_controls() {
-    let mut out = [0usize; 3];
-    let (_, fake) = with(&[], |x| {
-        seob(x, EE_SCREENS_SEOB_OP_SELECT_UNITS, [out.as_mut_ptr() as usize, 0, 66], &mut [12, 0, 0, 0], &mut [0.0; 4])
-    });
-    assert_eq!(
-        fake.ops(),
-        [
-            EE_SCREENS_SEOBX_NEW_CLICK,
-            EE_SCREENS_SEOBX_NEW_LASSO,
-            EE_SCREENS_SEOBX_NEW_SELECT,
-            EE_SCREENS_SEOBX_ADD_CONTROL
-        ]
-    );
-    assert_eq!(fake.seen[2].p0, 66);
-    assert_eq!(fake.seen[2].p1, handle(EE_SCREENS_SEOBX_NEW_CLICK));
-    assert_eq!(
-        out,
-        [handle(EE_SCREENS_SEOBX_NEW_CLICK), handle(EE_SCREENS_SEOBX_NEW_LASSO), handle(EE_SCREENS_SEOBX_NEW_SELECT)]
-    );
 }
 
 // ---- the trigger screen and the trigger tab

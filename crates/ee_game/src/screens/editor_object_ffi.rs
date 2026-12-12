@@ -5,13 +5,65 @@
 
 use core::ffi::c_void;
 
-use crate::screens::editor_object::Object;
+use crate::screens::editor_object::selection::{Button, Gesture, Pointer};
 use crate::screens::editor_object::*;
 use crate::screens::editor_players::SeplHost;
+use crate::screens::game_cpp::{Cpp as _, Ffi};
 
-struct Host;
+use crate::screens::ui14a_direct::SelectionActions;
 
-impl ObjectHost for Host {
+struct Host<'a>(&'a SelectionActions);
+
+impl ObjectHost for Host<'_> {
+    fn pointer(&self) -> Pointer {
+        Pointer {
+            view: crate::screens::obj_direct::view_rect(),
+            press: if Ffi.mouse_left_just_pressed() {
+                Some(Button::Left)
+            } else if Ffi.mouse_right_just_pressed() {
+                Some(Button::Right)
+            } else {
+                None
+            },
+            held: [Ffi.mouse_left_down(), Ffi.mouse_right_down()],
+            released: [Ffi.mouse_left_just_unpressed(), Ffi.mouse_right_just_unpressed()],
+            double: crate::screens::input_direct::mouse_left_just_double_pressed(),
+        }
+    }
+    fn gesture(&mut self, gesture: Gesture) {
+        use crate::screens::ui15a_direct as pick;
+        match gesture {
+            Gesture::Begin => {
+                Ffi.mouse_set_bounds(Ffi.view_left(), Ffi.view_top(), Ffi.view_right(), Ffi.view_bottom());
+                return;
+            }
+            Gesture::Cancel => {}
+            Gesture::Click(Button::Left, _) => self.0.add_at_mouse(),
+            Gesture::Click(Button::Right, at) => {
+                Ffi.uh_point_reset();
+                pick::selection_point(at);
+                self.0.remove_at(Ffi.uh_point_x(), Ffi.uh_point_y());
+            }
+            Gesture::Box(Button::Left, rect) => self.0.add_in(rect),
+            Gesture::Box(Button::Right, rect) => self.0.remove_in(rect),
+            Gesture::SameType => {
+                let unit = Ffi.su_pick();
+                if unit != 0 {
+                    if Ffi.unit_has_complex(unit) {
+                        self.0.add_visible_type(unit);
+                    }
+                    Ffi.su_unit_release(unit);
+                }
+            }
+        }
+        Ffi.mouse_set_bounds(
+            0.,
+            0.,
+            crate::screens::obj_direct::gb_window_width(),
+            crate::screens::obj_direct::gb_window_height(),
+        );
+    }
+
     fn unit_sets(&mut self) -> Vec<(u32, Vec<u8>)> {
         use ee_sim::app::unit_sets;
         (0..unit_sets::ee_unit_sets_count())
@@ -45,7 +97,7 @@ impl ObjectHost for Host {
     }
 }
 
-impl SeplHost for Host {
+impl SeplHost for Host<'_> {
     fn op(&mut self, op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [f32; 4]) -> i32 {
         let p = p.map(|x| x as *mut c_void);
         unsafe {
@@ -67,17 +119,18 @@ impl SeplHost for Host {
 }
 
 /// The object screen (opaque to C++).
-pub struct EeScreensSeObject(Object);
+pub struct EeScreensSeObject(Object, SelectionActions);
 
-/// `EESETSObject`'s constructor: every control made on `form` from the control index `*index` (advanced).
+/// Create the object editor and reserve its logical control slots.
 /// Freed by `ee_screens_seob_free`.
 ///
 /// # Safety
 /// `index` points at the form's next control index.
 pub unsafe fn ee_screens_seob_new(form: *mut c_void, index: *mut u32) -> *mut EeScreensSeObject {
     let mut next = unsafe { *index };
+    let actions = SelectionActions::new();
     let o = Object::new(
-        &mut Host,
+        &mut Host(&actions),
         form as usize,
         &mut next,
         crate::screens::editor_form_ffi::building_model(form as usize),
@@ -86,10 +139,10 @@ pub unsafe fn ee_screens_seob_new(form: *mut c_void, index: *mut u32) -> *mut Ee
         ) as _) as f32,
     );
     unsafe { *index = next };
-    Box::into_raw(Box::new(EeScreensSeObject(o)))
+    Box::into_raw(Box::new(EeScreensSeObject(o, actions)))
 }
 
-/// The destructor: every control deleted (the original's order), the object freed.
+/// Release the selection actions and the object editor.
 ///
 /// # Safety
 /// `screen` comes from `ee_screens_seob_new` (or is NULL) and is not used again.
@@ -98,7 +151,7 @@ pub unsafe fn ee_screens_seob_free(screen: *mut EeScreensSeObject) {
         return;
     }
     let b = unsafe { Box::from_raw(screen) };
-    b.0.destroy(&mut Host);
+    b.0.destroy(&mut Host(&b.1));
 }
 
 /// One of the screen's members (`EE_SCREENS_SEOB_LOAD` ...) with its arguments; `GetIsSelectOnMap`'s answer.
@@ -110,8 +163,8 @@ pub unsafe fn ee_screens_seob_call(screen: *const EeScreensSeObject, what: u32, 
         return 0;
     }
     // shared: a host call can come back into the screen (a mode radio's event refreshes it)
-    let o = unsafe { &(*screen).0 };
-    let h = &mut Host;
+    let EeScreensSeObject(o, actions) = unsafe { &*screen };
+    let h = &mut Host(actions);
     match what {
         EE_SCREENS_SEOB_CLEAR_UNIT_LIST => o.clear_unit_list(),
         EE_SCREENS_SEOB_DEACTIVATE => o.deactivate(h),
@@ -124,6 +177,7 @@ pub unsafe fn ee_screens_seob_call(screen: *const EeScreensSeObject, what: u32, 
         EE_SCREENS_SEOB_UPDATE_SELECTION => o.update_selection(h, a),
         EE_SCREENS_SEOB_IS_SELECT_ON_MAP => return o.is_select_on_map() as u32,
         EE_SCREENS_SEOB_SET_SELECT_ON_MAP => {
+            o.cancel_selection(h);
             o.set_mode(if a != 0 { ObjectMode::Map } else { ObjectMode::Specification })
         }
         EE_SCREENS_SEOB_CLEAR_UNIT_IDS => o.unit_ids.borrow_mut().clear(),
@@ -138,6 +192,7 @@ pub unsafe fn ee_screens_seob_call(screen: *const EeScreensSeObject, what: u32, 
 /// `screen` comes from `ee_screens_seob_new` (or is NULL).
 pub unsafe fn ee_screens_seob_mouse_move(screen: *const EeScreensSeObject, x: f32, y: f32) {
     if !screen.is_null() {
-        unsafe { &(*screen).0 }.mouse_move(&mut Host, x, y);
+        let EeScreensSeObject(o, actions) = unsafe { &*screen };
+        o.mouse_move(&mut Host(actions), x, y);
     }
 }

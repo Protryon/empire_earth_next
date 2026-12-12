@@ -335,6 +335,11 @@ pub(crate) fn unit_rotation(shell: usize) -> crate::screens::editor_unit::UnitRo
     read_editor(shell, |form| form.model.lock().unit_rotation).unwrap_or_default()
 }
 
+pub(crate) fn object_selection_box() -> Option<ee_base::math::types::GeRectangle> {
+    read_editor(crate::screens::ui_objects::editor_form() as usize, |form| form.model.lock().object_selection.outline())
+        .flatten()
+}
+
 pub(crate) fn editor_snapshot() -> EditorModel {
     read_editor(crate::screens::ui_objects::editor_form() as usize, EditorForm::snapshot).unwrap_or_default()
 }
