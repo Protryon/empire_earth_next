@@ -96,9 +96,9 @@ pub fn show_staging_browser(page: Option<StagingBrowser>) {
     }
     if let Some(room) = crate::lobbyprv::staging().filter(|room| room.in_staging()) {
         match page {
-            Some(StagingBrowser::Lan(LanTab::Game)) => return,
-            Some(StagingBrowser::Lan(_)) if !on_lan_screen() => return,
-            Some(StagingBrowser::Internet(_)) if !on_internet_screen() => return,
+            Some(StagingBrowser::Lan(LanTab::Game)) => (),
+            Some(StagingBrowser::Lan(_)) if !on_lan_screen() => (),
+            Some(StagingBrowser::Internet(_)) if !on_internet_screen() => (),
             _ => room.browser.set(page),
         }
     }
