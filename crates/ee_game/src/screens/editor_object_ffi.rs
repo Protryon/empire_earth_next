@@ -34,11 +34,10 @@ impl ObjectHost for Host<'_> {
             let unit = Ffi.world_unit(u64::from(id));
             if unit != 0 {
                 crate::screens::editor_calls::sefm_call(
-                    crate::screens::editor_form_ffi::editor_rust() as usize,
                     crate::screens::editor_form::EE_SCREENS_SEFM_SELECT_UNIT,
                     0,
                     unit,
-                    core::ptr::null(),
+                    None,
                 );
             }
         }

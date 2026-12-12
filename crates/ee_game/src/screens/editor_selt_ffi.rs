@@ -189,7 +189,6 @@ fn world(op: u32, p: [usize; 3], a: [i64; 4]) -> Option<i64> {
         unsafe { crate::screens::ui_objects_ffi::ee_screens_ui_post(ui().cast(), message, null_mut(), null_mut()) };
     };
     let mesh = || crate::gamecpp::rast::render_terrain_of_mut(records::g_rts().mMap as usize);
-    let editor = || crate::screens::editor_form_ffi::editor_rust() as usize;
     // SAFETY: (every arm) the statement's live objects, as the C++ statement used them
     unsafe {
         match op {
@@ -275,7 +274,7 @@ fn world(op: u32, p: [usize; 3], a: [i64; 4]) -> Option<i64> {
                 } else {
                     EE_SCREENS_SEFM_RESUME_GROUP
                 };
-                crate::screens::editor_calls::sefm_call(editor(), what, 0, 0, core::ptr::null());
+                crate::screens::editor_calls::sefm_call(what, 0, 0, None);
             }
             // a new spec, its volume the startup volume, its directory the scenarios'
             EE_SCREENS_SELTX_SPEC_NEW => return Some(h(O::FileSpecNew, 0, &[])),

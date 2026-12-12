@@ -127,9 +127,6 @@ pub const EE_SCREENS_SEFMX_TURN_RESET: u32 = 125;
 pub const EE_SCREENS_SEFMX_TURN_YPR: u32 = 126;
 /// The camera's `SetViewTurn(sSefxTurn, false)`.
 pub const EE_SCREENS_SEFMX_TURN_VIEW: u32 = 221;
-/// The form's `mRust` (an `EeScreensSeForm*`); `gUIManager->GetScenarioEditorForm()`.
-pub const EE_SCREENS_SEFMX_FORM_RUST: u32 = 222;
-pub const EE_SCREENS_SEFMX_MANAGER_EDITOR: u32 = 223;
 /// `gGraphics->PostFadeIn(0)`, `gMusicManager->Pause()`, `gAmbientSoundManager.StopSounds()`, `.Pause()`.
 pub const EE_SCREENS_SEFMX_FADE_IN: u32 = 130;
 pub const EE_SCREENS_SEFMX_MUSIC_PAUSE: u32 = 131;

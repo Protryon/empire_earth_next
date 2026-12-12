@@ -1,7 +1,5 @@
-//! The editor's Rust objects as the composed hosts (`editor_sefmx.rs`, `editor_tabsx.rs`) call them: the tab groups,
-//! the form, the unit, player, trigger, area, effect and map tabs (their `extern "C"` entries, by handle). The unit
-//! tests build without the FFI modules: there every call is a no-op answering 0 (the composers' tests pass NULL
-//! objects, where the entries answer 0 too).
+//! Editor tab and action adapters for the statement hosts. Unit tests use
+//! inert adapters while checking the surrounding sequence of statements.
 
 #![allow(clippy::too_many_arguments)]
 
@@ -48,17 +46,9 @@ mod real {
             editor_unit_ffi::send_unit_event(tab, event);
         }
     }
-    pub fn sefm_get(form: usize, slot: u32) -> usize {
-        unsafe { editor_form_ffi::ee_screens_sefm_get(form as *const _, slot) }
-    }
-    pub fn sefm_set(form: usize, slot: u32, value: usize) {
-        unsafe { editor_form_ffi::ee_screens_sefm_set(form as *const _, slot, value) }
-    }
-    pub fn sefm_call(form: usize, what: u32, a: i32, p: usize, r: *const f32) -> i32 {
-        unsafe { editor_form_ffi::ee_screens_sefm_call(form as *const _, what, a, p as *mut c_void, r) }
-    }
-    pub fn sefm_selected(form: usize, index: isize) -> u32 {
-        unsafe { editor_form_ffi::ee_screens_sefm_selected(form as *const _, index) }
+    pub(crate) use editor_form_ffi::{exit_after_save, sefm_call, tab_group};
+    pub fn sefm_selected_count() -> u32 {
+        editor_form_ffi::selected_unit_count()
     }
     pub fn sets_call(tab: usize, what: u32, a: u32) {
         if let Some(tab) = editor_groups_ffi::trigger_tab(tab) {
@@ -98,14 +88,14 @@ mod real {
     }
     pub(crate) fn segr_call(_: usize, _: i32, _: f32, _: f32) {}
     pub(crate) fn seun_call(_: usize, _: u32, _: i32, _: usize) {}
-    pub(crate) fn sefm_get(_: usize, _: u32) -> usize {
+    pub(crate) fn tab_group(_: usize, _: u32) -> usize {
         0
     }
-    pub(crate) fn sefm_set(_: usize, _: u32, _: usize) {}
-    pub(crate) fn sefm_call(_: usize, _: u32, _: i32, _: usize, _: *const f32) -> i32 {
+    pub(crate) fn exit_after_save() {}
+    pub(crate) fn sefm_call(_: u32, _: i32, _: usize, _: Option<&[f32; 4]>) -> i32 {
         0
     }
-    pub(crate) fn sefm_selected(_: usize, _: isize) -> u32 {
+    pub(crate) fn sefm_selected_count() -> u32 {
         0
     }
     pub(crate) fn sets_call(_: usize, _: u32, _: u32) {}

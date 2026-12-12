@@ -43,9 +43,7 @@ fn pl_gate_media(_player: i32, _unit_class: *mut c_void, _load: bool) {}
 fn se_unit_call(what: u32, arg: *mut c_void) {
     use crate::screens::editor_form::EE_SCREENS_SEFM_GROUP;
     use crate::screens::editor_ids::EE_SCREENS_SE_EDITOR_TAB_UNITS;
-    let editor = crate::screens::editor_form_ffi::editor_rust() as usize;
-    let group =
-        crate::screens::editor_calls::sefm_get(editor, EE_SCREENS_SEFM_GROUP + EE_SCREENS_SE_EDITOR_TAB_UNITS as u32);
+    let group = super::editor_form_ffi::active_handle(EE_SCREENS_SEFM_GROUP + EE_SCREENS_SE_EDITOR_TAB_UNITS as u32);
     crate::screens::editor_calls::seun_call(group, what, 0, arg as usize);
 }
 

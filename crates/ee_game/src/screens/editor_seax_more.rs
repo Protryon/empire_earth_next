@@ -19,15 +19,12 @@ fn terrain<'a>(index: i32) -> &'a EeGameTerrain {
     unsafe { &*(ee_data::db_tables::terrains().at(index as u32 as usize) as *const EeGameTerrain) }
 }
 
-/// `gUIManager->GetScenarioEditorForm()`'s Rust object.
-fn editor() -> usize {
-    crate::screens::editor_form_ffi::editor_rust() as usize
-}
-
 /// The editor's unit tab (`GetUnitTab()`).
 fn unit_tab() -> usize {
     use crate::screens::editor_ids::EE_SCREENS_SE_EDITOR_TAB_UNITS;
-    calls::segr_tab(calls::sefm_get(editor(), EE_SCREENS_SEFM_GROUP + EE_SCREENS_SE_EDITOR_TAB_UNITS as u32))
+    calls::segr_tab(super::editor_form_ffi::active_handle(
+        EE_SCREENS_SEFM_GROUP + EE_SCREENS_SE_EDITOR_TAB_UNITS as u32,
+    ))
 }
 
 /// The statements answered here; None for the C++ host's.
@@ -64,11 +61,12 @@ pub(crate) unsafe fn more(op: u32, p: usize, q: usize, i: *mut i32) -> Option<is
     // SAFETY: the statement's integers
     let n = |k: usize| unsafe { *i.add(k) };
     let form = |what: u32, a: i32, p: usize| {
-        calls::sefm_call(editor(), what, a, p, core::ptr::null());
+        calls::sefm_call(what, a, p, None);
     };
     // the selection's unit `index` (`GetSelectedUnit`: the registry's unit of its id)
-    let selected =
-        |index: isize| crate::rts::units::ee_rts_unit_resolve(calls::sefm_selected(editor(), index)) as usize as isize;
+    let selected = |index: u32| {
+        crate::rts::units::ee_rts_unit_resolve(super::editor_form_ffi::selected_unit_id(index)) as usize as isize
+    };
     Some(match op {
         // ---- the actions posted (`gUserInterface->PostAction`)
         SEW_POST | SEP_POST | SEU_POST | EE_SCREENS_SEAX_POST_ACTION => {
@@ -100,10 +98,10 @@ pub(crate) unsafe fn more(op: u32, p: usize, q: usize, i: *mut i32) -> Option<is
         UNDER_MOUSE => {
             crate::screens::editor_unit_ffi::ee_screens_seun_get(unit_tab(), EE_SCREENS_SEUN_GET_UNDER_MOUSE) as isize
         }
-        SELECTED_COUNT => calls::sefm_selected(editor(), -1) as u32 as isize,
-        SELECTED => selected(q as u32 as isize),
+        SELECTED_COUNT => calls::sefm_selected_count() as isize,
+        SELECTED => selected(q as u32),
         FIRST_SELECTED => {
-            if calls::sefm_selected(editor(), -1) as u32 == 0 {
+            if calls::sefm_selected_count() == 0 {
                 0
             } else {
                 selected(0)

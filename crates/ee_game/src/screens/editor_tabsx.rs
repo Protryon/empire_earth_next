@@ -195,22 +195,14 @@ thread_local! {
     static AREA_CENTER: core::cell::Cell<[f32; 2]> = const { core::cell::Cell::new([0.0; 2]) };
 }
 
-/// The editor form's Rust object (`mRust`) of the C++ form `form`.
-fn form_rust(x: &mut Sefmx, form: usize) -> usize {
-    mk(x, EE_SCREENS_SEFMX_FORM_RUST, [0, form, 0], [0; 4], [0.0; 4])
-}
-
-/// The tab group `tab`'s Rust tab of the form (`GetTab`).
-fn tab_of(x: &mut Sefmx, form: usize, tab: u32) -> usize {
-    use crate::screens::editor_form::EE_SCREENS_SEFM_GROUP;
-    let rust = form_rust(x, form);
-    calls::segr_tab(calls::sefm_get(rust, EE_SCREENS_SEFM_GROUP + tab))
+fn tab_of(form: usize, tab: u32) -> usize {
+    calls::segr_tab(calls::tab_group(form, tab))
 }
 
 /// Choose a row from the shared trigger list without dispatching through a toolkit list box.
 #[cfg(not(test))]
 pub(crate) fn choose_trigger_entry(form: usize, row: u32) {
-    let tab = tab_of(&mut crate::screens::editor_sefmx::cpp, form, TABSX_TAB_TRIGGERS);
+    let tab = tab_of(form, TABSX_TAB_TRIGGERS);
     if tab != 0 {
         calls::sets_call(tab, crate::screens::editor_tscreen_ffi::EE_SCREENS_SETS_CHOOSE_ENTRY, row);
     }
@@ -219,7 +211,7 @@ pub(crate) fn choose_trigger_entry(form: usize, row: u32) {
 /// Select the page by id without a radio button or synthetic event.
 #[cfg(not(test))]
 pub(crate) fn show_trigger_tab(form: usize, id: u32) {
-    let tab = tab_of(&mut crate::screens::editor_sefmx::cpp, form, TABSX_TAB_TRIGGERS);
+    let tab = tab_of(form, TABSX_TAB_TRIGGERS);
     if tab != 0 {
         calls::sets_call(tab, calls::EE_SCREENS_SETS_SHOW_TAB, id);
     }
@@ -227,7 +219,7 @@ pub(crate) fn show_trigger_tab(form: usize, id: u32) {
 
 #[cfg(not(test))]
 pub(crate) fn statement_action(form: usize, action: crate::screens::editor_trigger::StatementAction) {
-    let tab = tab_of(&mut crate::screens::editor_sefmx::cpp, form, TABSX_TAB_TRIGGERS);
+    let tab = tab_of(form, TABSX_TAB_TRIGGERS);
     if tab != 0 {
         let (what, arg) = action.command();
         calls::sets_sub_op(tab, TABSX_SCREEN_TRIGGER, what, arg, 0);
@@ -236,7 +228,7 @@ pub(crate) fn statement_action(form: usize, action: crate::screens::editor_trigg
 
 #[cfg(not(test))]
 fn refresh_trigger_screen(form: usize) {
-    let tab = tab_of(&mut crate::screens::editor_sefmx::cpp, form, TABSX_TAB_TRIGGERS);
+    let tab = tab_of(form, TABSX_TAB_TRIGGERS);
     if tab != 0 {
         calls::sets_call(tab, crate::screens::editor_tscreen_ffi::EE_SCREENS_SETS_REFRESH_SCREEN, 0);
     }
@@ -263,7 +255,7 @@ pub(crate) fn select_object_category(
     line: usize,
 ) {
     crate::screens::editor_form_ffi::update_model(form, |m| category.select(&mut m.object_fields, line));
-    let tab = tab_of(&mut crate::screens::editor_sefmx::cpp, form, TABSX_TAB_TRIGGERS);
+    let tab = tab_of(form, TABSX_TAB_TRIGGERS);
     if tab != 0 {
         calls::sets_sub_op(
             tab,
@@ -296,7 +288,7 @@ pub(crate) fn select_effect_choice(form: usize, (index, line): (usize, usize)) {
         };
     });
     if let Some(op) = notify {
-        let tab = tab_of(&mut crate::screens::editor_sefmx::cpp, form, TABSX_TAB_TRIGGERS);
+        let tab = tab_of(form, TABSX_TAB_TRIGGERS);
         if tab != 0 {
             calls::sets_sub_op(tab, TABSX_SCREEN_EFFECT, op, 0, 0);
         }
@@ -317,7 +309,7 @@ pub(crate) fn select_effect_target(form: usize, (index, line): (usize, usize)) {
     if !selected {
         return;
     }
-    let tab = tab_of(&mut crate::screens::editor_sefmx::cpp, form, TABSX_TAB_TRIGGERS);
+    let tab = tab_of(form, TABSX_TAB_TRIGGERS);
     if tab != 0 {
         let op = if index == 0 { EE_SCREENS_SESC_CHANGE_ACTION } else { EE_SCREENS_SESC_REFRESH };
         calls::sets_sub_op(tab, TABSX_SCREEN_EFFECT, op, 0, 0);
@@ -367,7 +359,7 @@ pub(crate) fn update_condition_hour(
 
 #[cfg(not(test))]
 pub(crate) fn choose_effect_radio(form: usize, index: usize) {
-    let tab = tab_of(&mut crate::screens::editor_sefmx::cpp, form, TABSX_TAB_TRIGGERS);
+    let tab = tab_of(form, TABSX_TAB_TRIGGERS);
     if tab != 0 && index < 6 {
         calls::sets_sub_op(
             tab,
@@ -392,7 +384,7 @@ pub(crate) fn select_trigger_type(form: usize, choice: crate::screens::editor_su
         TypeChoice::Condition(_) => TABSX_SCREEN_CONDITION,
         TypeChoice::Effect(_) => TABSX_SCREEN_EFFECT,
     };
-    let tab = tab_of(&mut crate::screens::editor_sefmx::cpp, form, TABSX_TAB_TRIGGERS);
+    let tab = tab_of(form, TABSX_TAB_TRIGGERS);
     if tab != 0 {
         calls::sets_sub_op(tab, sub, EE_SCREENS_SESC_CHANGE_TYPE, 0, 0);
     }
@@ -410,7 +402,7 @@ pub(crate) fn select_object_reference(
     if reference != ObjectReference::Parent {
         return;
     }
-    let tab = tab_of(&mut crate::screens::editor_sefmx::cpp, form, TABSX_TAB_TRIGGERS);
+    let tab = tab_of(form, TABSX_TAB_TRIGGERS);
     if tab != 0 {
         calls::sets_sub_op(tab, TABSX_SCREEN_OBJECT, EE_SCREENS_SEOB_UPDATE_SELECTION, 0, 0);
     }
@@ -420,7 +412,7 @@ pub(crate) fn select_object_reference(
 #[cfg(not(test))]
 pub(crate) fn commit_object_counts(form: usize) {
     use crate::screens::editor_object::{EE_SCREENS_SEOB_STORE, EE_SCREENS_SEOB_UPDATE_SELECTION};
-    let tab = tab_of(&mut crate::screens::editor_sefmx::cpp, form, TABSX_TAB_TRIGGERS);
+    let tab = tab_of(form, TABSX_TAB_TRIGGERS);
     if tab != 0 {
         calls::sets_sub_op(tab, TABSX_SCREEN_OBJECT, EE_SCREENS_SEOB_STORE, 0, 0);
         calls::sets_sub_op(tab, TABSX_SCREEN_OBJECT, EE_SCREENS_SEOB_UPDATE_SELECTION, 0, 0);
@@ -430,7 +422,7 @@ pub(crate) fn commit_object_counts(form: usize) {
 /// Iced passes the complete mode so the two anchor types remain distinct when the scenario is saved.
 #[cfg(not(test))]
 pub(crate) fn select_area_mode(form: usize, mode: crate::screens::editor_area::AreaMode) {
-    let tab = tab_of(&mut crate::screens::editor_sefmx::cpp, form, TABSX_TAB_TRIGGERS);
+    let tab = tab_of(form, TABSX_TAB_TRIGGERS);
     if tab != 0 {
         calls::sets_sub_op(
             tab,
@@ -448,8 +440,8 @@ pub fn se(x: &mut Sefmx, y: &mut Sefmx, form: usize, op: u32, a: u32) -> Option<
     use crate::screens::editor_form::*;
     use crate::screens::scenario_editor::*;
     let none = [0.0f32; 4];
-    let triggers = |x: &mut Sefmx| tab_of(x, form, TABSX_TAB_TRIGGERS);
-    let sub = |x: &mut Sefmx, screen: u32, what: u32, a: u32, b: u32| sets_sub_op(triggers(x), screen, what, a, b);
+    let triggers = || tab_of(form, TABSX_TAB_TRIGGERS);
+    let sub = |screen: u32, what: u32, a: u32, b: u32| sets_sub_op(triggers(), screen, what, a, b);
     Some({
         match op {
             EE_SCREENS_SE_OP_TAB => {
@@ -463,7 +455,7 @@ pub fn se(x: &mut Sefmx, y: &mut Sefmx, form: usize, op: u32, a: u32) -> Option<
                     EE_SCREENS_SE_TAB_ALPHA_SORT => EE_SCREENS_SETS_ALPHA_SORT,
                     _ => EE_SCREENS_SETS_SELECT_NAME,
                 };
-                sets_call(triggers(x), what, 0);
+                sets_call(triggers(), what, 0);
                 0
             }
             EE_SCREENS_SE_OP_TOGGLE_DEBUG_IDS => {
@@ -473,35 +465,34 @@ pub fn se(x: &mut Sefmx, y: &mut Sefmx, form: usize, op: u32, a: u32) -> Option<
             }
             EE_SCREENS_SE_OP_OBJECT_SET_MAP => {
                 use crate::screens::editor_object::EE_SCREENS_SEOB_SET_SELECT_ON_MAP;
-                sub(x, TABSX_SCREEN_OBJECT, EE_SCREENS_SEOB_SET_SELECT_ON_MAP, (a != 0) as u32, 0);
+                sub(TABSX_SCREEN_OBJECT, EE_SCREENS_SEOB_SET_SELECT_ON_MAP, (a != 0) as u32, 0);
                 0
             }
             EE_SCREENS_SE_OP_OBJECT_IS_MAP => {
-                (sub(x, TABSX_SCREEN_OBJECT, crate::screens::editor_object::EE_SCREENS_SEOB_IS_SELECT_ON_MAP, 0, 0)
-                    != 0) as u32
+                (sub(TABSX_SCREEN_OBJECT, crate::screens::editor_object::EE_SCREENS_SEOB_IS_SELECT_ON_MAP, 0, 0) != 0)
+                    as u32
             }
             EE_SCREENS_SE_OP_MANAGER_CLEAR_SELECTION => {
-                let editor = mk(x, EE_SCREENS_SEFMX_MANAGER_EDITOR, [0; 3], [0; 4], none);
-                sefm_call(form_rust(x, editor), EE_SCREENS_SEFM_CLEAR_SELECTION, 0, 0, core::ptr::null());
+                sefm_call(EE_SCREENS_SEFM_CLEAR_SELECTION, 0, 0, None);
                 0
             }
             EE_SCREENS_SE_OP_OBJECT_CLEAR_UNIT_LIST => {
-                sub(x, TABSX_SCREEN_OBJECT, crate::screens::editor_object::EE_SCREENS_SEOB_CLEAR_UNIT_LIST, 0, 0);
+                sub(TABSX_SCREEN_OBJECT, crate::screens::editor_object::EE_SCREENS_SEOB_CLEAR_UNIT_LIST, 0, 0);
                 0
             }
             EE_SCREENS_SE_OP_FORM_CLEAR_SELECTION => {
-                sefm_call(form_rust(x, form), EE_SCREENS_SEFM_CLEAR_SELECTION, 0, 0, core::ptr::null());
+                sefm_call(EE_SCREENS_SEFM_CLEAR_SELECTION, 0, 0, None);
                 0
             }
             EE_SCREENS_SE_OP_OBJECT_CLEAR_IDS => {
-                sub(x, TABSX_SCREEN_OBJECT, crate::screens::editor_object::EE_SCREENS_SEOB_CLEAR_UNIT_IDS, 0, 0);
+                sub(TABSX_SCREEN_OBJECT, crate::screens::editor_object::EE_SCREENS_SEOB_CLEAR_UNIT_IDS, 0, 0);
                 0
             }
             EE_SCREENS_SE_OP_OBJECT_UPDATE_SELECTION => {
-                sub(x, TABSX_SCREEN_OBJECT, crate::screens::editor_object::EE_SCREENS_SEOB_UPDATE_SELECTION, 0, 0);
+                sub(TABSX_SCREEN_OBJECT, crate::screens::editor_object::EE_SCREENS_SEOB_UPDATE_SELECTION, 0, 0);
                 0
             }
-            EE_SCREENS_SE_OP_SELECTED_UNIT_COUNT => sefm_selected(form_rust(x, form), -1),
+            EE_SCREENS_SE_OP_SELECTED_UNIT_COUNT => sefm_selected_count(),
             EE_SCREENS_SE_OP_CENTER_ON_UNIT => {
                 let action = mk(y, EE_SCREENS_SEX_NEW_CENTER, [0; 3], [0; 4], none);
                 st(y, EE_SCREENS_SEX_CENTER_UNIT, [action, form, 0], [a as i32, 0, 0, 0], none);
@@ -522,15 +513,15 @@ pub fn se(x: &mut Sefmx, y: &mut Sefmx, form: usize, op: u32, a: u32) -> Option<
                 0
             }
             EE_SCREENS_SE_OP_EFFECT_ACTION => {
-                sub(x, TABSX_SCREEN_EFFECT, crate::screens::editor_subscreens::EE_SCREENS_SESC_CHANGE_ACTION, 0, 0);
+                sub(TABSX_SCREEN_EFFECT, crate::screens::editor_subscreens::EE_SCREENS_SESC_CHANGE_ACTION, 0, 0);
                 0
             }
             EE_SCREENS_SE_OP_UNIT_RESELECT => {
-                seun_call(tab_of(x, form, TABSX_TAB_UNITS), EE_SCREENS_SEUN_RESELECT, 0, 0);
+                seun_call(tab_of(form, TABSX_TAB_UNITS), EE_SCREENS_SEUN_RESELECT, 0, 0);
                 0
             }
             EE_SCREENS_SE_OP_PLAYER_FILL_TECH | EE_SCREENS_SE_OP_PLAYER_REBUILD_TECH => {
-                with_players(tab_of(x, form, TABSX_TAB_PLAYERS), |tab, h| {
+                with_players(tab_of(form, TABSX_TAB_PLAYERS), |tab, h| {
                     if op == EE_SCREENS_SE_OP_PLAYER_FILL_TECH {
                         tab.fill_tech_lists(h);
                     } else {
@@ -558,7 +549,7 @@ pub fn se(x: &mut Sefmx, y: &mut Sefmx, form: usize, op: u32, a: u32) -> Option<
             }
             EE_SCREENS_SE_OP_POST_LOAD_EVENT => {
                 let e = mk(x, EE_SCREENS_SEFMX_SCREEN_EVENT, [0; 3], [a as i32, 0, 0, 0], none);
-                sefm_call(form_rust(x, form), EE_SCREENS_SEFM_POST_LOAD_EVENT, 0, e, core::ptr::null());
+                sefm_call(EE_SCREENS_SEFM_POST_LOAD_EVENT, 0, e, None);
                 on(x, EE_SCREENS_SEFMX_EVENT_RELEASE, e, 0);
                 0
             }
@@ -578,8 +569,7 @@ pub fn se(x: &mut Sefmx, y: &mut Sefmx, form: usize, op: u32, a: u32) -> Option<
                 0
             }
             EE_SCREENS_SE_OP_EXIT_AFTER_SAVE => {
-                let editor = mk(x, EE_SCREENS_SEFMX_MANAGER_EDITOR, [0; 3], [0; 4], none);
-                sefm_set(form_rust(x, editor), EE_SCREENS_SEFM_EXIT_AFTER_SAVE, 1);
+                exit_after_save();
                 0
             }
             _ => return None,
@@ -613,14 +603,12 @@ pub fn see(x: &mut Sefmx, y: &mut Sefmx, op: u32, p: [usize; 3], i: &[i32; 4], f
                 r
             }
             EE_SCREENS_SEE_OP_SET_GAME_VIEW => {
-                let editor = mk(x, EE_SCREENS_SEFMX_MANAGER_EDITOR, [0; 3], [0; 4], none);
-                sefm_call(form_rust(x, editor), EE_SCREENS_SEFM_SET_GAME_VIEW, (ii[0] != 0) as i32, 0, f.as_ptr());
+                sefm_call(EE_SCREENS_SEFM_SET_GAME_VIEW, (ii[0] != 0) as i32, 0, Some(f));
                 0
             }
             EE_SCREENS_SEE_OP_REDRAW_ALL => on(x, EE_SCREENS_SEFMX_REDRAW_ALL, 0, 0),
             EE_SCREENS_SEE_OP_SHOW_LOADED => {
-                let editor = mk(x, EE_SCREENS_SEFMX_MANAGER_EDITOR, [0; 3], [0; 4], none);
-                sefm_call(form_rust(x, editor), EE_SCREENS_SEFM_POST_SHOW_LOADED, 0, c, core::ptr::null());
+                sefm_call(EE_SCREENS_SEFM_POST_SHOW_LOADED, 0, c, None);
                 0
             }
             EE_SCREENS_SEE_OP_QUICK_SAVE => {

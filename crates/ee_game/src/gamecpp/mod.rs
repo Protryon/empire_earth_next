@@ -474,13 +474,11 @@ fn exec_host(cmd: HostCmd<'_>) -> isize {
             }
             #[cfg(not(test))]
             HostCmd::UiEditorClearSelection => {
-                let se = crate::screens::editor_form_ffi::editor_rust();
-                crate::screens::editor_form_ffi::ee_screens_sefm_call(
-                    se,
+                crate::screens::editor_form_ffi::sefm_call(
                     crate::screens::editor_form::EE_SCREENS_SEFM_CLEAR_SELECTION,
                     0,
-                    core::ptr::null_mut(),
-                    core::ptr::null(),
+                    0,
+                    None,
                 );
                 0
             }

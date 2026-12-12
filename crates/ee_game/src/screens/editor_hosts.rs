@@ -4,7 +4,7 @@
 use core::cell::RefCell;
 use core::ffi::c_void;
 
-use ee_base::math::types::{Ge2DPoint, Ge3DLine, Ge3DPoint, GeRectangle};
+use ee_base::math::types::{Ge2DPoint, Ge3DLine, Ge3DPoint};
 use ee_sim::scenario::entry::{ee_scenario_en_list_names, EeScenarioNames};
 
 use crate::screens::editor_area::*;
@@ -85,14 +85,9 @@ unsafe fn found(out: usize, v: usize) -> i32 {
     0
 }
 
-/// The live editor form's Rust object (`EEUIFScenarioEditor::mRust`).
-fn editor() -> usize {
-    crate::screens::editor_form_ffi::editor_rust() as usize
-}
-
 /// The editor's tab group `group`'s tab (`GetTab`).
 fn tab(group: i32) -> usize {
-    calls::segr_tab(calls::sefm_get(editor(), EE_SCREENS_SEFM_GROUP + group as u32))
+    calls::segr_tab(super::editor_form_ffi::active_handle(EE_SCREENS_SEFM_GROUP + group as u32))
 }
 
 /// The editor's trigger tab (`GetTriggerTab`).
@@ -188,21 +183,13 @@ pub(crate) fn searx(op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [f32; 4]) 
             EE_SCREENS_SEARX_WINDOW_WIDTH => f[0] = window_size(false),
             EE_SCREENS_SEARX_WINDOW_HEIGHT => f[0] = window_size(true),
             EE_SCREENS_SEARX_SET_EDGES => {
-                let scroll = calls::sefm_get(editor(), EE_SCREENS_SEFM_EDGE_SCROLL) as *mut ScrollAction;
-                (*scroll).edges = GeRectangle { left: f[0], top: f[1], right: f[2], bottom: f[3] };
+                let scroll = super::editor_form_ffi::active_handle(EE_SCREENS_SEFM_EDGE_SCROLL);
+                crate::screens::ui15a_direct::ga_set_edges(scroll, f[0], f[1], f[2], f[3]);
             }
             _ => {}
         }
     }
     0
-}
-
-/// The edge scroll (`EEAScroll`, an `EEARust`, ee/EEARust.h): the action's record, then `mPoint` and `mEdges`.
-#[repr(C)]
-struct ScrollAction {
-    action: crate::screens::actions::RustAction,
-    point: Ge2DPoint,
-    edges: GeRectangle,
 }
 
 /// The game window's width (`height` false) or height as a float (`ee_ge_win_size`).
@@ -218,17 +205,16 @@ fn window_size(height: bool) -> f32 {
 
 /// The object screen's statements (`EE_SCREENS_SEOB_OP_*` from 100, `EE_SCREENS_SEOBX_*` from 200).
 pub(crate) fn seobx(op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [f32; 4]) -> i32 {
-    let selected = |k: isize| calls::sefm_selected(editor(), k);
     match op {
         EE_SCREENS_SEOB_OP_CLEAR_SELECTION => {
-            calls::sefm_call(editor(), EE_SCREENS_SEFM_CLEAR_SELECTION, 0, 0, core::ptr::null());
+            calls::sefm_call(EE_SCREENS_SEFM_CLEAR_SELECTION, 0, 0, None);
         }
         EE_SCREENS_SEOB_OP_PLAYER_COUNT => {
             let players = tab(EE_SCREENS_SE_EDITOR_TAB_PLAYERS);
             return calls::with_players(players, |tab, _| tab.player_count()) as i32;
         }
-        EE_SCREENS_SEOB_OP_SELECTED_UNIT_ID => return selected(i[0] as u32 as isize) as i32,
-        EE_SCREENS_SEOB_OP_SELECTED_COUNT => return selected(-1) as i32,
+        EE_SCREENS_SEOB_OP_SELECTED_UNIT_ID => return super::editor_form_ffi::selected_unit_id(i[0] as u32) as i32,
+        EE_SCREENS_SEOB_OP_SELECTED_COUNT => return calls::sefm_selected_count() as i32,
         _ => return crate::screens::editor_seunx_direct::seobx(op, p, i, f).unwrap_or(0),
     }
     0
@@ -264,7 +250,7 @@ pub(crate) fn font_height(font: *mut c_void) -> i32 {
 pub(crate) fn setsx(op: u32, f: &[f32; 4]) -> i32 {
     match op {
         EE_SCREENS_SETSX_SET_GAME_VIEW => {
-            calls::sefm_call(editor(), EE_SCREENS_SEFM_SET_GAME_VIEW, 0, 0, f.as_ptr());
+            calls::sefm_call(EE_SCREENS_SEFM_SET_GAME_VIEW, 0, 0, Some(f));
         }
         EE_SCREENS_SETSX_GAME_VIEW_RECT => Ffi.set_game_view(f[0], f[1], f[2], f[3]),
         EE_SCREENS_SETSX_CLEAR_529066 => crate::gamecpp::globals::set!(gB529066, false),

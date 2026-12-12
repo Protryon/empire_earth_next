@@ -7,13 +7,9 @@
 //! `ClearSelection`), `SetGameView`, `SetLoadText`, and the trigger-only save's report (Ctrl+S, once
 //! `EEUIESaveScenarioTriggersOnly`) over the scenario's records.
 //!
-//! The form owns the editor model. Graphics reads snapshots while the UI thread updates the model.
-//! The remaining slots are control and event handles. The form keeps its selection as
-//! unit ids (`EEUnitHandle`'s ids, resolved by the host on each read). The world it reads and posts to and the
-//! controls only it makes are the form's host, `ee_screenscpp_sefm` (ops from 800, `Scenario Editor/
-//! EEUIFScenarioEditor.cpp`); the shared control ops (below 100) are `ee_screenscpp_sepl`. The C++ class keeps its
-//! civilization (`EECivilization`, the builder's) and forwards; a host call may come back into the form (a tab
-//! group's `Enter` reading the form's groups, a check box's event), so no lock is held across one.
+//! The UI thread updates the editor model and graphics reads snapshots. The
+//! selection stores unit ids resolved by the host on each read. Host calls can
+//! synchronously change tabs, so release model locks before calling out.
 
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Mutex;
@@ -24,7 +20,7 @@ use ee_sim::scenario::fields::{
 
 use crate::screens::editor_players::SeplHost;
 
-// ---- the form's slots (`ee_screens_sefm_get` / `_set`)
+// ---- Editor handles and model fields
 
 pub const EE_SCREENS_SEFM_EDGE_SCROLL: u32 = 1;
 pub const EE_SCREENS_SEFM_POLL: u32 = 2;
@@ -68,7 +64,7 @@ mod model;
 pub(crate) mod registry;
 pub(crate) use model::{EditorBrush, EditorModel, SharedEditorModel};
 
-// ---- the form's members (`ee_screens_sefm_call`)
+// ---- Editor operations
 
 pub const EE_SCREENS_SEFM_EXIT_EDITOR: u32 = 6;
 pub const EE_SCREENS_SEFM_STORE_GROUP: u32 = 7;
@@ -395,7 +391,7 @@ pub trait EditorFormHost: SeplHost {
 
 /// The editor form.
 pub struct EditorForm {
-    /// the C++ `EEUIFScenarioEditor`
+    /// Stable key of the world form that owns this editor.
     shell: usize,
     handles: [AtomicUsize; HANDLE_SLOTS],
     /// The form owns one quick-save file action, shared by Quick Save and Quick Load.

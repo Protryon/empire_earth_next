@@ -562,12 +562,7 @@ pub fn step(w: &[String]) -> Step {
                 }
             }
         }),
-        "selection" => Box::new(|out: &mut Vec<String>| {
-            let e = x::editor();
-            let ids: String =
-                (0..x::selected_count(e)).map(|i| format!(" {}", h(O::SelectedUnitId, e, &[i]) as u32)).collect();
-            out.push(format!("  selection{ids}"));
-        }),
+        "selection" => Box::new(|out: &mut Vec<String>| out.push(d::selection_line())),
         "rotate" => Box::new(|_: &mut Vec<String>| {
             let a = kept(&ROTATE, SEA_ROTATE);
             // SAFETY: the action's Rust record
@@ -750,8 +745,11 @@ pub fn step(w: &[String]) -> Step {
             }
         }),
         "view" => Box::new(|out: &mut Vec<String>| {
-            let r = x::rect(h(O::ViewportRect, 0, &[]) as usize);
-            out.push(format!("  view {} hidden={}", rect_text(r), (x::slot(52) != 0) as i32));
+            out.push(format!(
+                "  view {} hidden={}",
+                rect_text(x::view_rect()),
+                u8::from(x::editor_snapshot().ui_hidden)
+            ));
         }),
         "click" => Box::new(|_: &mut Vec<String>| {
             #[cfg(not(test))]
@@ -1810,21 +1808,20 @@ pub fn step(w: &[String]) -> Step {
         }),
         "fsel" => Box::new(|_: &mut Vec<String>| {
             // fsel add|remove UNIT | fsel first | fsel clear: the form's selection members
-            let e = x::editor();
             match w1 {
                 "first" => {
-                    x::form_call(e, EE_SCREENS_SEFM_DESELECT_FIRST, 0, 0, None);
+                    x::form_call(EE_SCREENS_SEFM_DESELECT_FIRST, 0, 0, None);
                 }
                 "clear" => {
-                    x::form_call(e, EE_SCREENS_SEFM_CLEAR_SELECTION, 0, 0, None);
+                    x::form_call(EE_SCREENS_SEFM_CLEAR_SELECTION, 0, 0, None);
                 }
                 _ => {
                     let u = crate::rts::units::ee_rts_unit_resolve(unit_ref(w.get(2).map_or("", |s| s.as_str())) as u32)
                         as usize;
                     if u != 0 && w1 == "add" {
-                        x::form_call(e, EE_SCREENS_SEFM_SELECT_UNIT, 0, u, None);
+                        x::form_call(EE_SCREENS_SEFM_SELECT_UNIT, 0, u, None);
                     } else if u != 0 {
-                        x::form_call(e, EE_SCREENS_SEFM_DESELECT_UNIT, 0, u, None);
+                        x::form_call(EE_SCREENS_SEFM_DESELECT_UNIT, 0, u, None);
                     }
                 }
             }
@@ -1832,17 +1829,11 @@ pub fn step(w: &[String]) -> Step {
         "formcall" => Box::new(|_: &mut Vec<String>| {
             // formcall store|resume: the form's RefreshCurrentGroup / ResumeCurrentGroup
             let what = if w1 == "store" { EE_SCREENS_SEFM_STORE_GROUP } else { EE_SCREENS_SEFM_RESUME_GROUP };
-            x::form_call(x::editor(), what, 0, 0, None);
+            x::form_call(what, 0, 0, None);
         }),
         "gameview" => Box::new(|_: &mut Vec<String>| {
             // gameview L T R B HIDDEN: the form's SetGameView
-            x::form_call(
-                x::editor(),
-                EE_SCREENS_SEFM_SET_GAME_VIEW,
-                i32::from(l(5) != 0),
-                0,
-                Some(&[f(1), f(2), f(3), f(4)]),
-            );
+            x::form_call(EE_SCREENS_SEFM_SET_GAME_VIEW, i32::from(l(5) != 0), 0, Some(&[f(1), f(2), f(3), f(4)]));
         }),
         "trigreport" => Box::new(|out: &mut Vec<String>| d::trigger_report(w1 == "setup", out)),
         "terrainstate" => Box::new(|out: &mut Vec<String>| d::terrain_digest(out)),

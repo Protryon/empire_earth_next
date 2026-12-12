@@ -53,13 +53,10 @@ pub(crate) fn answer(op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [f32; 4])
                 form.open();
             }
         }
-        EE_SCREENS_SEFMX_FORM_RUST => {
-            return Some(out(i, crate::screens::editor_form_ffi::editor_rust() as usize));
-        }
         // ---- the events and actions
         EE_SCREENS_SEFMX_SEE_EVENT => return Some(out(i, see_on(i[0] as u32, p[2]))),
         EE_SCREENS_SEFMX_DEREF_ACTION => Ffi.action_dereference(p[0]),
-        EE_SCREENS_SEFMX_POST_ACTION => crate::screens::actions_ffi::ee_screens_actions_post(ptr::<c_void>(p[0])),
+        EE_SCREENS_SEFMX_POST_ACTION => crate::screens::actions_ffi::ee_screens_actions_post(ptr(p[0])),
         EE_SCREENS_SEFMX_SCREEN_EVENT => return Some(out(i, Ffi.screen_event_new(i[0] as u32))),
         EE_SCREENS_SEFMX_EVENT_RELEASE => Ffi.event_dereference(p[0]),
         // ---- the form
@@ -67,7 +64,6 @@ pub(crate) fn answer(op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [f32; 4])
             let at = crate::gamecpp::msg_direct::mouse_position();
             f[0] = if op == EE_SCREENS_SEFMX_MOUSE_X { at.x } else { at.y };
         }
-        EE_SCREENS_SEFMX_MANAGER_EDITOR => return Some(out(i, crate::screens::ui_objects::editor_form() as usize)),
         EE_SCREENS_SEFMX_REDRAW_ALL => {
             crate::frame::request_redraw();
         }
@@ -240,11 +236,7 @@ fn objects(op: u32, p: [usize; 3], i: &mut [i32; 4], f: &[f32; 4]) -> Option<i32
             }
             _ if op == sex(EE_SCREENS_SEX_NEW_CENTER) => return Some(out(i, ga(EE_SCREENS_GA_CENTER_CAMERA))),
             _ if op == sex(EE_SCREENS_SEX_CENTER_UNIT) => {
-                let id = {
-                    let form = crate::screens::editor_form_ffi::editor_rust();
-                    // SAFETY: the live editor's Rust form
-                    crate::screens::editor_form_ffi::ee_screens_sefm_selected(form, i[0] as u32 as isize)
-                };
+                let id = super::editor_form_ffi::selected_unit_id(i[0] as u32);
                 let unit = crate::rts::units::ee_rts_unit_resolve(id);
                 // SAFETY: the live EEARust p0's record
                 crate::screens::game_actions_ffi::ee_screens_ga_set_unit(actions::ga_fields(p[0]), unit);
@@ -390,7 +382,6 @@ mod sys {
 pub(crate) fn seunx(op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [f32; 4]) -> Option<i32> {
     use crate::screens::editor_seunx::*;
     use crate::screens::editor_unit::*;
-    let editor = || crate::screens::editor_form_ffi::editor_rust() as usize;
     // SAFETY: p0 the statement's out slot where named
     let slot = |v: usize| unsafe { *(ptr::<usize>(p[0])) = v };
     match op {
@@ -399,10 +390,10 @@ pub(crate) fn seunx(op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [f32; 4]) 
             crate::frame::request_redraw();
         }
         EE_SCREENS_SEUN_OP_CLEAR_SELECTION => {
-            crate::screens::editor_calls::sefm_call(editor(), EE_SCREENS_SEFM_CLEAR_SELECTION, 0, 0, core::ptr::null());
+            crate::screens::editor_calls::sefm_call(EE_SCREENS_SEFM_CLEAR_SELECTION, 0, 0, None);
         }
         EE_SCREENS_SEUN_OP_SELECTED_COUNT => {
-            return Some(crate::screens::editor_calls::sefm_selected(editor(), -1) as i32);
+            return Some(crate::screens::editor_calls::sefm_selected_count() as i32);
         }
         EE_SCREENS_SEUN_OP_IN_VIEW => return Some(Ffi.view_contains(f[0], f[1]) as i32),
         // ---- the statements
@@ -551,7 +542,7 @@ pub(crate) fn sepx(op: u32, p: [usize; 3]) -> Option<i32> {
     use crate::screens::editor_sepl::*;
     use crate::screens::editor_seplx::*;
     match op {
-        EE_SCREENS_SEPX_POST_ACTION => crate::screens::actions_ffi::ee_screens_actions_post(ptr::<c_void>(p[0])),
+        EE_SCREENS_SEPX_POST_ACTION => crate::screens::actions_ffi::ee_screens_actions_post(ptr(p[0])),
         EE_SCREENS_SEPX_ACTION_RELEASE => Ffi.action_dereference(p[0]),
         EE_SCREENS_SEPX_MINIMAP => return Some(!get!(gMiniMap).is_null() as i32),
         EE_SCREENS_SEPX_MINIMAP_REDRAW => crate::gamecpp::minimap::ee_gamecpp_minimap_redraw(get!(gMiniMap)),

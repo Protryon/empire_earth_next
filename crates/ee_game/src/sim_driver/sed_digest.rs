@@ -164,6 +164,15 @@ pub fn file_digest(name: &str, out: &mut Vec<String>) {
     done(out, &format!("  rest {}", length.wrapping_sub(end as u32)));
 }
 
+/// Preserve the position of a deleted unit in the script's selection line.
+pub fn selection_line() -> String {
+    let mut line = String::from("  selection");
+    for unit in x::selected_units() {
+        line.push_str(&format!(" {}", gc::unit_id(unit) as u32));
+    }
+    line
+}
+
 /// The world as the editor left it: the map's tiles and mesh, every player's units, the editor's selection and paint
 /// area, the save's body. Under the world's write lock (a step).
 pub fn digest(label: &str, out: &mut Vec<String>) {
@@ -171,9 +180,7 @@ pub fn digest(label: &str, out: &mut Vec<String>) {
     if !super::digest::world_digest(h(O::WorldMap, 0, &[]) as usize, out) {
         return;
     }
-    let e = x::editor();
-    let ids: String = (0..x::selected_count(e)).map(|i| format!(" {}", h(O::SelectedUnitId, e, &[i]) as u32)).collect();
-    out.push(format!("  selection{ids}"));
+    out.push(selection_line());
     out.push(format!("  paint area {}", rect_text(x::editor_snapshot().brush.rect)));
     save_digest(out);
 }
@@ -1579,11 +1586,7 @@ pub fn players_digest(out: &mut Vec<String>) {
 /// EEDataPreLoading::WaitForMessageQueue (its 0x40a sets mMessageQueueDone); the digests that read what it loads
 /// (epochs, tech trees, the load text) run after it, so they do not depend on its timing.
 pub fn sync_load_thread() {
-    let thread = x::slot(43); // kSlotLoadThread
-    if h(O::LoadThreadPostDone, thread, &[]) == 0 {
-        h(O::LoadThreadWaitDone, thread, &[]);
-        h(O::LoadThreadClearDone, thread, &[]);
-    }
+    x::sync_load_thread();
 }
 
 /// The terrain tab: its terrains' and colour types' table ids in order, the selected terrain, the type list (each
@@ -1706,12 +1709,9 @@ pub(crate) fn form_header(state: &crate::screens::editor_form::EditorModel, unit
 /// map's, help label's and load text's display modes (the load text's text after the load thread is idle), the
 /// brush highlight, the saved view and panel rectangles, the edge scroll's edges.
 pub fn form_state(out: &mut Vec<String>) {
-    use crate::screens::editor_form::*;
     sync_load_thread();
-    let e = x::editor();
     let mut units = String::new();
-    for i in 0..x::selected_count(e) {
-        let u = h(O::SelectedUnit, e, &[i]) as usize;
+    for (i, u) in x::selected_units().enumerate() {
         units += if i == 0 { "" } else { "," };
         if u == 0 {
             units += "null";
@@ -1721,7 +1721,6 @@ pub fn form_state(out: &mut Vec<String>) {
             units += if gc::records::un_rts_mut(u).mIsEditorSelected { "" } else { "!" };
         }
     }
-    let s = |slot: u32| x::slot(slot);
     let state = x::editor_snapshot();
     let mut line = format!(
         "{} mini={} help={} load={} hl={} view={} panel={} edges={}",
@@ -1732,7 +1731,7 @@ pub fn form_state(out: &mut Vec<String>) {
         u8::from(state.brush.shown),
         rect_text(state.saved_view),
         rect_text(state.panel),
-        rect_text(x::rect(h(O::EdgeScrollEdges, s(EE_SCREENS_SEFM_EDGE_SCROLL), &[]) as usize))
+        rect_text(x::scroll_edges())
     );
     if state.status.visible {
         let text = &state.status.text;
@@ -1785,7 +1784,7 @@ pub fn trigger_report(setup: bool, out: &mut Vec<String>) {
     }
     out.push(format!(
         "  result {}",
-        x::form_call(x::editor(), crate::screens::editor_form::EE_SCREENS_SEFM_SAVE_TRIGGERS, 0, 0, None)
+        x::form_call(crate::screens::editor_form::EE_SCREENS_SEFM_SAVE_TRIGGERS, 0, 0, None)
     ));
     let game_path = ht(O::StartupPath, 0, 0) + "ScenarioTriggers.txt";
     #[cfg(unix)]

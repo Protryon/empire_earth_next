@@ -1,31 +1,17 @@
-//! TEST ONLY: what the scripted scenario editor ([`super::sed_steps`], [`super::sed_digest`]) asks of the game's C++
-//! objects: one host operation per C++ call or member. Those whose C++ forwarded to Rust or read a Rust record are
-//! answered here ([`direct`]: the toolkit's Rust objects by their C++ pointers, the records, the Rust bodies); the
-//! rest are the C++ host's (EETestFixture.cpp `ee_simcpp_sed`, `ee_simcpp_sed_text`: a one-statement case each; was
-//! EESimEditor.cpp). Also the step's run on the UI thread ([`super::sed_run`]) and the editor's Rust objects
-//! (ee_screens) called directly.
+//! Scripted scenario editor operations. Read editor and tab state through the same
+//! live models as the UI. The numbered operations below access world objects and actions.
 
 use crate::gamecpp as gc;
 use std::ffi::{c_void, CStr, CString};
 
-/// The host operations (`p` the object, `a` and `f` the integer and float arguments, `s` a text). A pointer is
-/// answered as an integer (a control as its `UIControl*`, an action as its `EEAction*`).
+/// The host operations (`p` the object, `a` and `f` the integer and float arguments, `s` a text).
 #[repr(u32)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum EeSimDriverSed {
-    // the editor form
-    /// `mRust`
-    FormRust = 1,
-    SelectedUnit = 7,
-    SelectedUnitId,
-    TriggerStoring = Self::SelectedUnitId as u32 + 2,
-    // Preserve fixture operation numbers after retiring the native control and text reads.
-    EdgeScrollEdges = 94,
-    LoadThreadPostDone,
-    LoadThreadWaitDone,
-    LoadThreadClearDone,
+    // Preserve fixture operation numbers after retiring form, selection and load thread queries.
+    TriggerStoring = 10,
     /// `&mBuildWall`, `&mBuildGate` (an EESEUnit)
-    UnitBuildWall,
+    UnitBuildWall = 98,
     UnitBuildGate,
     // the actions and messages
     SeaNew,
@@ -46,8 +32,7 @@ pub enum EeSimDriverSed {
     WorldMap,
     MapGetTile = Self::WorldMap as u32 + 2,
     TerrainColorType,
-    ViewportRect,
-    OptionsPlayerColor,
+    OptionsPlayerColor = Self::TerrainColorType as u32 + 2,
     OptionsPlayerB36,
     PlayerName,
     PlayerCivilizationFile,
@@ -471,25 +456,36 @@ mod screens_sys {
         fwd!(crate::screens::editor_form_ffi::editor_snapshot())
     }
 
-    /// One of the live editor form's handles.
-    pub fn slot(s: u32) -> usize {
-        let _ = s;
-        fwd!(crate::screens::editor_form_ffi::editor_handle(s))
+    pub fn tab_group(group: u32) -> usize {
+        let _ = group;
+        fwd!(crate::screens::editor_form_ffi::editor_handle(crate::screens::editor_form::EE_SCREENS_SEFM_GROUP + group))
     }
 
-    pub fn ee_screens_sefm_selected(form: usize, index: isize) -> u32 {
-        let _ = (form, index);
-        fwd_unsafe!(crate::screens::editor_form_ffi::ee_screens_sefm_selected(form as *const _, index))
+    pub fn view_rect() -> [f32; 4] {
+        fwd!(super::rect(crate::screens::obj_direct::view_rect()))
     }
-    pub fn ee_screens_sefm_call(form: usize, args: (u32, i32, usize), r: Option<&[f32; 4]>) -> i32 {
-        let _ = (form, args, r);
-        fwd_unsafe!(crate::screens::editor_form_ffi::ee_screens_sefm_call(
-            form as *const _,
-            args.0,
-            args.1,
-            args.2 as *mut c_void,
-            r.map_or(std::ptr::null(), |r| r.as_ptr()),
-        ))
+
+    pub fn selected_units() -> impl Iterator<Item = usize> {
+        #[cfg(not(test))]
+        {
+            use crate::screens::ui15a_direct::{sh_editor_selected, sh_editor_selected_count};
+            (0..sh_editor_selected_count()).map(sh_editor_selected)
+        }
+        #[cfg(test)]
+        std::iter::empty()
+    }
+
+    pub fn scroll_edges() -> [f32; 4] {
+        fwd!(crate::screens::ui15a_direct::editor_scroll_edges())
+    }
+
+    pub fn sync_load_thread() {
+        fwd!(crate::screens::editor_selt_direct::drain_editor_queue())
+    }
+
+    pub fn form_call(what: u32, a: i32, p: usize, r: Option<&[f32; 4]>) -> i32 {
+        let _ = (what, a, p, r);
+        fwd!(crate::screens::editor_form_ffi::sefm_call(what, a, p, r))
     }
     pub fn ee_screens_wall_build(wall: usize) {
         let _ = wall;
@@ -803,11 +799,8 @@ pub fn num(v: u32) -> String {
     (v as i32).to_string()
 }
 
-/// A GERectangle's sides at `addr` (left, top, right, bottom; its layout is bottom, left, right, top).
-pub fn rect(addr: usize) -> [f32; 4] {
-    // SAFETY: a live GERectangle (four floats)
-    let r = *gc::records::at_head_mut::<[f32; 4]>(addr, 0);
-    [r[1], r[3], r[2], r[0]]
+fn rect(r: ee_base::math::types::GeRectangle) -> [f32; 4] {
+    [r.left, r.top, r.right, r.bottom]
 }
 
 // ------------------------------------------------------------------------------------------------ the editor
@@ -815,27 +808,6 @@ pub fn rect(addr: usize) -> [f32; 4] {
 /// The editor form (`gUIManager->GetScenarioEditorForm()`).
 pub fn editor() -> usize {
     gc::editor_form()
-}
-
-/// The editor form `e`'s Rust record (`mRust`).
-fn form(e: usize) -> *const c_void {
-    h(O::FormRust, e, &[]) as usize as *const c_void
-}
-
-/// The form `e`'s selected unit count (`GetSelectedUnitCount`).
-pub fn selected_count(e: usize) -> i64 {
-    i64::from(ee_screens_sefm_selected(form(e) as usize, -1))
-}
-
-/// The form `e`'s call `what` (`EEUIFScenarioEditor::Call`: editor_form.rs EE_SCREENS_SEFM_*) with `a`, the object
-/// `p` and the rectangle `r` (left, top, right, bottom).
-pub fn form_call(e: usize, what: u32, a: i32, p: usize, r: Option<&[f32; 4]>) -> i32 {
-    ee_screens_sefm_call(form(e) as usize, (what, a, p), r)
-}
-
-/// A tab group (`GetTabGroup`: kSlotGroup + the group).
-pub fn tab_group(g: u32) -> usize {
-    slot(12 + g)
 }
 
 /// A tab's Rust object (`GetTab`).
@@ -1216,8 +1188,8 @@ mod tests {
 
     #[test]
     fn layouts() {
-        let r = [4.0f32, 1.0, 3.0, 2.0]; // bottom, left, right, top
-        assert_eq!(rect(r.as_ptr() as usize), [1.0, 2.0, 3.0, 4.0]);
+        let r = ee_base::math::types::GeRectangle { bottom: 4.0, left: 1.0, right: 3.0, top: 2.0 };
+        assert_eq!(rect(r), [1.0, 2.0, 3.0, 4.0]);
         assert_eq!(num(u32::MAX), "-1");
         assert_eq!(c_text(b"a\0b").as_bytes(), b"ab");
     }
