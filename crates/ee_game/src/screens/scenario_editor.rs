@@ -32,6 +32,7 @@ pub const EE_SCREENS_SE_CENTER_CAMERA_ON_AREA: u32 = 0x240f;
 #[cfg(test)]
 pub const EE_SCREENS_SE_CHANGE_CONDITION_TYPE: u32 = 0x2410;
 /// The player-attribute condition's radios (`EESETSCTPlayerResource`'s event; its `Load` also runs it).
+#[cfg(test)]
 pub const EE_SCREENS_SE_CONDITION_PLAYER_RESOURCE: u32 = 0x2417;
 #[cfg(test)]
 pub const EE_SCREENS_SE_CHANGE_EFFECT_TYPE: u32 = 0x2411;
@@ -178,9 +179,13 @@ pub const EE_SCREENS_SE_TAB_SELECT_NAME: u32 = 8;
 
 // the editor's control ids (editor_ids.rs)
 const SE_OBJECT_UNITS_RADIO: u32 = 0x834;
+#[cfg(test)]
 const SE_CONDITION_AMOUNT: u32 = 0x910;
+#[cfg(test)]
 const SE_CONDITION_USE_AMOUNT: u32 = 0x91a;
+#[cfg(test)]
 const SE_CONDITION_OTHER_PLAYER: u32 = 0x92f;
+#[cfg(test)]
 const SE_CONDITION_OTHER_ATTRIBUTE: u32 = 0x935;
 const SE_TRIGGER_SECONDS_LABEL: u32 = 0x9cb;
 const SE_TRIGGER_PREV_CONDITIONS: u32 = 0x9dc;
@@ -269,11 +274,12 @@ pub fn dispatch(h: &mut dyn SeHost, event: u32) -> Option<i32> {
         EE_SCREENS_SE_CHANGE_CONDITION_TYPE => {
             h.call(EE_SCREENS_SE_OP_CONDITION_TYPE, 0, 0);
         }
+        #[cfg(test)]
         EE_SCREENS_SE_CONDITION_PLAYER_RESOURCE => {
             // the amount box with 'use amount', else the other player's and attribute's combo boxes
             let amount = h.call(EE_SCREENS_SE_OP_ENTITY_ID, 0, 0) == SE_CONDITION_USE_AMOUNT;
-            let (a, b) = if amount { (SE_SHOWN, SE_HIDDEN) } else { (SE_HIDDEN, SE_SHOWN) };
-            h.call(EE_SCREENS_SE_OP_SHOW, SE_CONDITION_AMOUNT, a);
+            h.call(EE_SCREENS_SE_OP_SHOW, SE_CONDITION_AMOUNT, if amount { SE_SHOWN } else { SE_HIDDEN });
+            let b = if amount { SE_HIDDEN } else { SE_SHOWN };
             h.call(EE_SCREENS_SE_OP_SHOW, SE_CONDITION_OTHER_PLAYER, b);
             h.call(EE_SCREENS_SE_OP_SHOW, SE_CONDITION_OTHER_ATTRIBUTE, b);
         }

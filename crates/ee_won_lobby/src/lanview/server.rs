@@ -54,7 +54,7 @@ pub(super) fn details(game: isize, options: Option<GameOptions>) -> Details {
     }
 }
 
-fn find(server: Server) -> Option<isize> {
+pub(super) fn find(server: Server) -> Option<isize> {
     match server {
         Server::Lan(key) | Server::Direct(key) => {
             let lan = crate::gameprv::lan_logic()?;
@@ -70,6 +70,22 @@ fn find(server: Server) -> Option<isize> {
             let game = modelobj::call(games, MC::GameListGetId, id as isize, 0, 0);
             (game != 0).then_some(game)
         }
+    }
+}
+
+/// The lobby's ping queue is shared across the browsers. A filter can hide games
+/// with outstanding pings, so counting visible rows would underreport the work.
+pub fn pending_pings() -> usize {
+    use crate::lobbyprv::{logic_call, Logic};
+    logic_call(Logic::Ping, crate::logics::EeWonLogicCall::PingNumToDo, 0, 0, 0).unwrap_or_default().max(0) as usize
+}
+
+/// Stop is separate from refresh so that completion between paint and click never
+/// starts a new refresh or clears the discovered LAN games.
+pub fn stop_refresh() {
+    use crate::lobbyprv::{logic_call, Logic};
+    if pending_pings() > 0 {
+        logic_call(Logic::Ping, crate::logics::EeWonLogicCall::PingKill, 0, 0, 0);
     }
 }
 

@@ -1045,6 +1045,25 @@ pub(crate) fn tech_filter(word: &str) -> Option<crate::screens::editor_players::
     }
 }
 
+pub(crate) fn tech_side(word: &str) -> Option<crate::screens::editor_players::tech::Side> {
+    use ee_render::gx::cformat::strtoul_0;
+    match word.strip_prefix('%') {
+        Some(n) => editor_snapshot().player_headings.tech_side_at(strtoul_0(n)),
+        None => crate::screens::editor_players::tech::Side::from_id(strtoul_0(word)),
+    }
+}
+
+pub(crate) fn game_option(word: &str) -> Option<u32> {
+    use ee_render::gx::cformat::strtoul_0;
+    match word.strip_prefix('%') {
+        Some(n) => editor_snapshot().game_options.control_at(strtoul_0(n)),
+        None => {
+            let id = strtoul_0(word);
+            (0x15f..=0x17c).contains(&id).then_some(id).filter(|&id| editor_snapshot().game_options.has_control(id))
+        }
+    }
+}
+
 pub(crate) fn diplomacy_control(word: &str) -> Option<u32> {
     use ee_render::gx::cformat::strtoul_0;
     match word.strip_prefix('%') {
@@ -1252,17 +1271,13 @@ pub fn process_event(event: usize, control: usize) {
     h(O::ProcessEvent, event, &[control as i64]);
 }
 
-/// The trigger tab's condition screen's controls (EESETSConditionControls: 23 pointers).
+/// The trigger tab's condition screen's controls (EESETSConditionControls: 15 pointers).
 #[repr(C)]
 pub struct CondControls {
     pub labels: [usize; 5],
-    pub edits: [usize; 2],
-    pub text_edit: usize,
     pub combos: [usize; 3],
     pub scenario: [usize; 4],
-    pub checks: [usize; 3],
     pub players: [usize; 2],
-    pub radios: [usize; 2],
     pub slider: usize,
 }
 
@@ -1445,7 +1460,7 @@ mod tests {
 
     #[test]
     fn layouts() {
-        assert_eq!(std::mem::size_of::<CondControls>(), 23 * std::mem::size_of::<usize>());
+        assert_eq!(std::mem::size_of::<CondControls>(), 15 * std::mem::size_of::<usize>());
         assert_eq!(std::mem::size_of::<EffControls>(), 46 * std::mem::size_of::<usize>());
         let r = [4.0f32, 1.0, 3.0, 2.0]; // bottom, left, right, top
         assert_eq!(rect(r.as_ptr() as usize), [1.0, 2.0, 3.0, 4.0]);

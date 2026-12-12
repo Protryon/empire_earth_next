@@ -58,22 +58,6 @@ pub(crate) fn mm_rect_bottom(r: usize) -> f32 {
 
 // ---- the outline's lines
 
-pub(crate) fn mm_line_drawn(map: usize, line: u32) -> bool {
-    with_rec!(map, MiniMap, MmF, |r| [r.mDrawLine0, r.mDrawLine1, r.mDrawLine2, r.mDrawLine3][line as usize])
-}
-fn set_line_point(map: usize, line: u32, end: u32, x: f32, y: f32) {
-    let l = with_rec!(map, MiniMap, MmF, |r| r.mLines[line as usize] as usize);
-    let p = Ge2DPoint { x, y };
-    // SAFETY: the control's live GELine (its Rust primitive alone)
-    unsafe { ee_render::ge::prim::ee_ge_prim_set_xy(cppobj::plain(l), end, &p) }
-}
-pub(crate) fn mm_line_start(map: usize, line: u32, x: f32, y: f32) {
-    set_line_point(map, line, 0, x, y)
-}
-pub(crate) fn mm_line_end(map: usize, line: u32, x: f32, y: f32) {
-    set_line_point(map, line, 1, x, y)
-}
-
 // ---- the bitmaps
 
 pub(crate) fn mm_bitmap(i: u32) -> usize {
@@ -159,13 +143,6 @@ mod round13 {
         // SAFETY: the flare's live bitmap; the colour lives for the call
         unsafe { ee_ge_bmp_quad(bitmap(2), Quad::SetColors, c, c, c, c) }
     }
-    /// `GetRasterizer()->Draw(bitmap, gScreenIndex)`.
-    pub(crate) fn mm_draw_bitmap(map: usize, i: u32) -> i64 {
-        let rasterizer = crate::screens::obj_direct::sh_rasterizer(map);
-        // SAFETY: the plain slot
-        let b = unsafe { *slot(i) };
-        crate::gamecpp::rast::rast_of(rasterizer as *mut c_void, screen()).draw_bitmap(b) as i64
-    }
     /// The world bitmap's texture coordinates over `extent` of its texture.
     pub(crate) fn mm_world_coordinates(extent: f32) {
         let uv: [[f32; 2]; 4] = [[0.0, 0.0], [extent, 0.0], [0.0, extent], [extent, extent]];
@@ -195,16 +172,6 @@ mod round13 {
     pub(crate) fn mm_world_texture_set(minimap: usize) {
         // SAFETY: the world's live bitmap; the minimap's texture
         unsafe { ee_ge_bmp_set_texture(bitmap(1), record(minimap).mWorldTexture.cast(), screen()) }
-    }
-    fn corner(c: u32) -> Ge2DPoint {
-        let m = game_minimap();
-        [m.mCorner0, m.mCorner1, m.mCorner2, m.mCorner3][c as usize]
-    }
-    pub(crate) fn mm_corner_x(c: u32) -> f32 {
-        corner(c).x
-    }
-    pub(crate) fn mm_corner_y(c: u32) -> f32 {
-        corner(c).y
     }
     pub(crate) fn mm_map_to_pixel(row: u32, column: u32) -> f32 {
         game_minimap().mMapToPixel.m[row as usize][column as usize]
@@ -252,17 +219,13 @@ mod round13 {
         let _section_guard = TerrainSectionGuard(locked);
         let app_mm = crate::gamecpp::records::ref_of(m.mRust);
         let pixels = app_mm.composite_rgba();
-        let (sx, sy) = ee_render::gfx::minimap::map_scale(window_w, window_h, rect_w, rect_h);
-        let inv_w = if rect_w > 0.0 { sx / rect_w } else { 1.0 / 128.0 };
-        let inv_h = if rect_h > 0.0 { sy / rect_h } else { 1.0 / 128.0 };
-        let pt = |p: Ge2DPoint| [p.x * inv_w, p.y * inv_h];
-        let (c0, c1, c2, c3) = (pt(m.mCorner0), pt(m.mCorner1), pt(m.mCorner2), pt(m.mCorner3));
-        let lines = [
-            [c0[0], c0[1], c2[0], c2[1]],
-            [c2[0], c2[1], c3[0], c3[1]],
-            [c3[0], c3[1], c1[0], c1[1]],
-            [c1[0], c1[1], c0[0], c0[1]],
-        ];
+        let lines = crate::screens::mini_map::camera_outline(
+            [m.mCorner0, m.mCorner1, m.mCorner2, m.mCorner3].map(|p| [p.x, p.y]),
+            window_w,
+            window_h,
+            rect_w,
+            rect_h,
+        );
         Some((128, 128, pixels, lines))
     }
 }

@@ -231,24 +231,9 @@ pub(crate) struct HudStatusButtonState {
     pub count: i32,
 }
 
-/// SetUnit(NULL) releases the button and clears the unit id, but leaves the old button field in place.
-pub(crate) fn hud_portrait_selected(ctl: Cpp) -> bool {
-    with_rec_ptr!(ctl, Portrait, PtF, |r| r.mUnitID != NO_UNIT)
-}
-
-/// Reads the button object icon ID of an `EEUICPortrait` control, if any.
-pub(crate) fn hud_portrait_icon_id(ctl: Cpp) -> Option<i32> {
-    let btn = with_rec_ptr!(ctl, Portrait, PtF, |r| r.mButton);
-    (!btn.is_null()).then(|| with_rec_ptr!(btn, ButtonObject, ButtonF, |r| r.mID))
-}
-
-/// Reads the live training/research (`mShowFirstBar`) and improvement (`mShowSecondBar`) progress fractions
-/// (`0.0..=1.0`) from the latest widths stored on the portrait.
-pub(crate) fn hud_portrait_progress(ctl: Cpp, width: f32) -> (Option<f32>, Option<f32>) {
-    with_rec_ptr!(ctl, Portrait, PtF, |r| {
-        let fraction = |w: f32| (w / width.max(1.0)).clamp(0.0, 1.0);
-        (r.mShowFirstBar.then(|| fraction(r.mBarWidths[0])), r.mShowSecondBar.then(|| fraction(r.mBarWidths[1])))
-    })
+/// A cancellation must target a living unit on the map.
+pub(crate) fn portrait_unit_alive(unit: usize) -> bool {
+    with_unit(unit, false, |u| u.hit_points() > 0 && u.has_tile_node())
 }
 
 pub(crate) fn pt_bar_width(p: usize, bar: usize, width: f32) {
@@ -304,12 +289,6 @@ pub(crate) fn sbt_set_button(button: usize, index: u32) {
 }
 pub(crate) fn sbt_set_unit_id(button: usize, id: u32) {
     with_rec!(button, StatusButton, SbbF, |r| r.mUnitID = id as u32)
-}
-pub(crate) fn sbt_draw_icon(button: usize) -> bool {
-    with_rec!(button, StatusButton, SbbF, |r| r.mDrawIcon)
-}
-pub(crate) fn sbt_available(button: usize) -> bool {
-    with_rec!(button, StatusButton, SbbF, |r| r.mAvailable)
 }
 pub(crate) fn sbt_show_count(button: usize) -> bool {
     with_rec!(button, StatusButton, SbbF, |r| r.mShowCount)
@@ -1077,15 +1056,6 @@ pub(crate) fn sbt_set_f13x(button: usize, value: f32) {
         r.mF138 = value;
     })
 }
-/// The four camera lines' flags.
-pub(crate) fn mm_set_lines(map: usize, draw: bool) {
-    with_rec!(map, MiniMap, MmF, |r| {
-        r.mDrawLine0 = draw;
-        r.mDrawLine1 = draw;
-        r.mDrawLine2 = draw;
-        r.mDrawLine3 = draw;
-    })
-}
 pub(crate) fn mm_action(map: usize) -> usize {
     with_rec!(map, MiniMap, MmF, |r| r.mAction as usize)
 }
@@ -1350,10 +1320,6 @@ pub(crate) fn sf_slot_set(control: usize, slot: u32, value: usize) {
             *p = ui(value);
         }
     })
-}
-/// The slots' address.
-pub(crate) fn sf_slots(control: usize) -> usize {
-    with_rec!(control, ShellSlots, SlotsF, |r| r.mSlots.as_mut_ptr() as usize)
 }
 
 // ---- the status box's icons (hud_fields.rs' `ee_screens_icon_bitmap`),

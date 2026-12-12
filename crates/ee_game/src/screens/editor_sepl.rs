@@ -37,11 +37,10 @@ pub const EE_SCREENS_SEPX_APPLY_ENGINE: u32 = 55;
 pub const EE_SCREENS_SEPX_AI_GET: u32 = 60;
 pub const EE_SCREENS_SEPX_AI_SET: u32 = 70;
 /// The events (their handle answered): `new EESEERust(kSEEStartEpoch, p1)`, `new UIESliderChange(p1, 1, 0)`,
-/// `EESEENewUnitLimit(p1, 1, 0)`, `EECreateScreenEvent(i0)`;
+/// `EECreateScreenEvent(i0)`;
 /// p0's `SetTriggerEvent(i0, p1)`; p1's `Dereference()`.
 pub const EE_SCREENS_SEPX_EVENT_START_EPOCH: u32 = 80;
 pub const EE_SCREENS_SEPX_EVENT_SLIDER: u32 = 81;
-pub const EE_SCREENS_SEPX_EVENT_UNIT_LIMIT: u32 = 82;
 pub const EE_SCREENS_SEPX_EVENT_SCREEN: u32 = 84;
 pub const EE_SCREENS_SEPX_SET_TRIGGER: u32 = 85;
 pub const EE_SCREENS_SEPX_EVENT_RELEASE: u32 = 86;
@@ -49,10 +48,6 @@ pub const EE_SCREENS_SEPX_EVENT_RELEASE: u32 = 86;
 pub const EE_SCREENS_SEPX_COUNT_ACTION: u32 = 87;
 pub const EE_SCREENS_SEPX_POST_ACTION: u32 = 88;
 pub const EE_SCREENS_SEPX_ACTION_RELEASE: u32 = 89;
-/// p0's `EEUIShell::Op(EE_SCREENS_SKOP_TECH_REBUILD)`, `_TECH_CLEAR`, `_TECH_ADD` of list i0's tech i1.
-pub const EE_SCREENS_SEPX_TECH_REBUILD: u32 = 90;
-pub const EE_SCREENS_SEPX_TECH_CLEAR: u32 = 91;
-pub const EE_SCREENS_SEPX_TECH_ADD: u32 = 92;
 /// The rules' unit limit minimum, maximum, default.
 pub const EE_SCREENS_SEPX_UNIT_LIMIT_MIN: u32 = 93;
 pub const EE_SCREENS_SEPX_UNIT_LIMIT_MAX: u32 = 94;
@@ -81,11 +76,6 @@ pub const EE_SCREENS_SEPX_TT_CLASS_EXISTS: u32 = 110;
 pub const EE_SCREENS_SEPX_TT_LAND_BUILDING: u32 = 111;
 pub const EE_SCREENS_SEPX_TT_AI_KIND: u32 = 112;
 pub const EE_SCREENS_SEPX_TT_PUSH: u32 = 113;
-/// List i0's tech count; player i1's node of its tech i2: `mData->mShowInEditor`, `mScenEditorObsoleted`.
-pub const EE_SCREENS_SEPX_FT_COUNT: u32 = 114;
-pub const EE_SCREENS_SEPX_FT_SHOWN: u32 = 115;
-pub const EE_SCREENS_SEPX_FT_OBSOLETED: u32 = 116;
-
 /// The tech type lists (`sSeplV531FB0`, `sSeplBuildingTechs`, `sSeplV531F88`, `sSeplTechnologyTechs`).
 const TT_UNITS: i32 = 0;
 const TT_BUILDINGS: i32 = 1;
@@ -161,7 +151,6 @@ pub fn compose(x: &mut Sepx, op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [
             let make = match i[1] {
                 EE_SCREENS_SEPL_EVENT_START_EPOCH => EE_SCREENS_SEPX_EVENT_START_EPOCH,
                 EE_SCREENS_SEPL_EVENT_SLIDER => EE_SCREENS_SEPX_EVENT_SLIDER,
-                EE_SCREENS_SEPL_EVENT_UNIT_LIMIT => EE_SCREENS_SEPX_EVENT_UNIT_LIMIT,
                 _ => return None,
             };
             let event = mk(x, make, p, ii);
@@ -179,11 +168,6 @@ pub fn compose(x: &mut Sepx, op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [
             let action = mk(x, EE_SCREENS_SEPX_COUNT_ACTION, p, ii);
             st(x, EE_SCREENS_SEPX_POST_ACTION, [action, 0, 0], [0; 4]);
             st(x, EE_SCREENS_SEPX_ACTION_RELEASE, [action, 0, 0], [0; 4]);
-            0
-        }
-        EE_SCREENS_SEPL_OP_REBUILD_TECHS => {
-            st(x, EE_SCREENS_SEPX_TECH_REBUILD, [p[0], 0, 0], [0; 4]);
-            st(x, EE_SCREENS_SEPX_TECH_REBUILD, [p[1], 0, 0], [0; 4]);
             0
         }
         EE_SCREENS_SEPL_OP_UNIT_LIMIT_RULES => {
@@ -239,21 +223,6 @@ pub fn compose(x: &mut Sepx, op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [
             }
             0
         }
-        EE_SCREENS_SEPL_OP_FILL_TECHS => {
-            let player = i[1];
-            st(x, EE_SCREENS_SEPX_TECH_CLEAR, [p[1], 0, 0], [0; 4]);
-            st(x, EE_SCREENS_SEPX_TECH_CLEAR, [p[0], 0, 0], [0; 4]);
-            let count = st(x, EE_SCREENS_SEPX_FT_COUNT, p, [i[0], 0, 0, 0]) as u32;
-            for k in 0..count as i32 {
-                if st(x, EE_SCREENS_SEPX_FT_SHOWN, p, [i[0], player, k, 0]) != 0 {
-                    let obsoleted = st(x, EE_SCREENS_SEPX_FT_OBSOLETED, p, [i[0], player, k, 0]) != 0;
-                    st(x, EE_SCREENS_SEPX_TECH_ADD, [if obsoleted { p[1] } else { p[0] }, 0, 0], [i[0], k, 0, 0]);
-                }
-            }
-            st(x, EE_SCREENS_SEPX_TECH_REBUILD, [p[0], 0, 0], [0; 4]);
-            st(x, EE_SCREENS_SEPX_TECH_REBUILD, [p[1], 0, 0], [0; 4]);
-            0
-        }
         _ => return crate::screens::editor_seplx::compose(x, op, p, i, f),
     })
 }
@@ -273,7 +242,6 @@ pub const EE_SCREENS_SEPX_MAKE_COMBO: u32 = 123;
 pub const EE_SCREENS_SEPX_MAKE_COMBO_EPOCHS: u32 = 124;
 pub const EE_SCREENS_SEPX_MAKE_CHECK: u32 = 126;
 pub const EE_SCREENS_SEPX_MAKE_SLIDER: u32 = 127;
-pub const EE_SCREENS_SEPX_MAKE_TECH_LIST: u32 = 129;
 pub const EE_SCREENS_SEPX_MAKE_COLOR: u32 = 133;
 pub const EE_SCREENS_SEPX_MAKE_RADIO: u32 = 135;
 pub const EE_SCREENS_SEPX_MAKE_SHELL_COMBO: u32 = 138;
@@ -449,15 +417,6 @@ unsafe fn make(x: &mut Sepx, p: [usize; 3]) -> i32 {
             if fg {
                 set(x, h, EE_SCREENS_SEPX_COLOR_RADIO, [yellow, 0, 0, 0], 0.0);
             }
-            h
-        }
-        EE_SCREENS_SEPL_TECH_LIST => {
-            let h = made(x, EE_SCREENS_SEPX_MAKE_TECH_LIST, sized(whole(c.w), whole(c.h)), [0; 4]);
-            if fg {
-                set(x, h, EE_SCREENS_SEPX_COLOR_LIST, [yellow, 0, 0, 0], 0.0);
-            }
-            set(x, h, EE_SCREENS_SEPX_LIST_SCROLL_BG, [0; 4], c.bg2);
-            set(x, h, EE_SCREENS_SEPX_BG, [0; 4], c.bg);
             h
         }
         EE_SCREENS_SEPL_COLOR => made(x, EE_SCREENS_SEPX_MAKE_COLOR, sized(25.0, 25.0), [0; 4]),

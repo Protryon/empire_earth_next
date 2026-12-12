@@ -11,11 +11,14 @@
 //!
 //! Pure-Rust, 0-`unsafe` state machine over [`WonInternetHost`], wired in `iced_ui/mod.rs`.
 
+mod backdrop;
 mod credits;
 pub mod friends;
 pub mod options;
 mod quick_play;
 mod rooms;
+mod splitter;
+pub use splitter::Split;
 pub mod users;
 
 mod documents;
@@ -622,8 +625,7 @@ pub enum LobbyModal {
     ChooseRoom,
     CreateRoom,
     AdminAction {
-        target_id: u16,
-        target_name: String,
+        target: users::Target,
     },
     BadUserList,
 }
@@ -1009,6 +1011,9 @@ pub trait WonInternetHost {
     fn current_room(&mut self) -> Option<ee_won_lobby::lanview::RoomId> {
         None
     }
+    fn pending_pings(&mut self) -> usize {
+        0
+    }
     fn games(&mut self) -> Vec<WonGameRow>;
     fn players(&mut self) -> Vec<WonPlayerRow>;
     fn friends(&mut self) -> Vec<InternetFriend> {
@@ -1050,6 +1055,7 @@ pub struct WonInternetSnapshot {
     pub rooms: Vec<WonRoomRow>,
     pub current_room: Option<ee_won_lobby::lanview::RoomId>,
     pub selected_room: Option<usize>,
+    pub pending_pings: usize,
     pub games: Vec<WonGameRow>,
     pub selected_game: Option<usize>,
     pub game_filter: GameFilter,
@@ -1090,6 +1096,7 @@ impl Default for WonInternetSnapshot {
             current_room: None,
             selected_room: None,
             games: Vec::new(),
+            pending_pings: 0,
             selected_game: None,
             game_filter: GameFilter::All,
             server_list: Default::default(),
@@ -1138,6 +1145,7 @@ impl WonInternetSnapshot {
             current_room,
             selected_room,
             games,
+            pending_pings: host.pending_pings(),
             selected_game,
             game_filter: GameFilter::All,
             server_list: Default::default(),
@@ -1236,11 +1244,12 @@ pub enum Message {
     CancelCreateAccount,
     // Internet Lobby: rooms
     TogglePane(LobbyPane),
+    ResizePanes(Split),
     ChangeRoom,
     RefreshRooms,
     PickRoom(ee_won_lobby::lanview::RoomId, String),
     JoinPickedRoom,
-    SelectRoom(usize),
+    SelectRoom(ee_won_lobby::lanview::RoomId, String),
     OpenCreateRoomModal,
     CreateRoomNameChanged(String),
     ToggleCreateRoomPassword,
@@ -1255,10 +1264,11 @@ pub enum Message {
     JoinSelectedGame,
     HostGame,
     RefreshGames,
+    StopRefresh,
     // Internet Lobby: players & moderation
     Friends(friends::Edit),
     Users(users::Edit),
-    SelectPlayer(usize),
+    SelectPlayer(users::Target),
     PrepareWhisperSelected,
     AddSelectedFriend,
     ToggleIgnoreSelected,
@@ -1280,6 +1290,7 @@ pub enum Message {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum WonInternetAction {
     Inspect(info::Target, info::Request),
+    Preset(server_list::PresetChange),
     OpenAccountHelp(AccountHelp),
     RequestHelp(AccountHelp, String),
     ReloadDocuments,
@@ -1303,13 +1314,14 @@ pub enum WonInternetAction {
     JoinGame { game_id: u32, game_name: String },
     HostGame,
     RefreshGames,
+    StopRefresh,
     SendRoomChat(String),
     SendWhisper { target: String, text: String },
     Friend(InternetFriendAction),
     PlayerMenu { target: users::Target, command: ee_won_lobby::lanview::PlayerCommand },
-    AddFriend { player_id: u16, player_name: String },
-    ToggleIgnore { player_id: u16, player_name: String, ignored: bool },
-    AdminAction { kind: AdminActionKind, target_id: u16, target_name: String, duration_mins: u32, comment: String },
+    AddFriend(users::Target),
+    ToggleIgnore { target: users::Target, ignored: bool },
+    AdminAction { kind: AdminActionKind, target: users::Target, duration_mins: u32, comment: String },
     RefreshBadUsers,
     RemoveBadUser(RestrictionKey),
     Logout,
@@ -1352,7 +1364,7 @@ pub struct WonRootScreen {
     create_room_form: CreateRoomForm,
     admin_form: AdminActionForm,
     friends: friends::Panel,
-    maximized: Option<LobbyPane>,
+    split: Split,
     user_menu: Option<users::Target>,
     lobby_modal: LobbyModal,
     chat_input: String,
@@ -1487,7 +1499,7 @@ impl WonRootScreen {
             create_room_form: CreateRoomForm::default(),
             admin_form: AdminActionForm::default(),
             friends: friends::Panel::default(),
-            maximized: None,
+            split: Split::default(),
             user_menu: None,
             lobby_modal: LobbyModal::None,
             chat_input: String::new(),
@@ -1502,6 +1514,8 @@ impl WonRootScreen {
     /// Replaces the snapshot on (re)open.
     pub fn set_snapshot(&mut self, snapshot: WonInternetSnapshot) {
         self.credits_started = std::time::Instant::now();
+        self.split = Split::default();
+        self.create_room_form = CreateRoomForm::default();
         self.friends = friends::Panel::default();
         self.user_menu = None;
         self.help_input.clear();
@@ -1539,25 +1553,28 @@ impl WonRootScreen {
             }
             self.help_input.clear();
         }
-        if !snapshot.is_logged_in || !self.snapshot.is_logged_in || self.snapshot.username != snapshot.username {
+        let same_session =
+            snapshot.is_logged_in && self.snapshot.is_logged_in && self.snapshot.username == snapshot.username;
+        if !same_session {
+            self.chat_input.clear();
             self.reader = documents::Reader::for_session(&snapshot);
+            self.split = Split::default();
+            self.lobby_modal = LobbyModal::None;
+            self.create_room_form = CreateRoomForm::default();
             self.friends = friends::Panel::default();
             self.user_menu = None;
             self.options = options::Form::for_session(&snapshot);
         } else if self.options.open && snapshot.settings.account.revision != self.snapshot.settings.account.revision {
             self.options.receive(&snapshot.settings.account);
         }
-        if snapshot.is_logged_in && self.snapshot.is_logged_in && self.snapshot.username == snapshot.username {
+        if same_session {
             snapshot.quick_play_selected = self.snapshot.quick_play_selected;
-            if self.snapshot.username == snapshot.username {
-                snapshot.server_list = std::mem::take(&mut self.snapshot.server_list);
-            }
+            snapshot.server_list = std::mem::take(&mut self.snapshot.server_list);
         } else {
             self.quick_play_skill = QuickPlaySkill::default();
         }
         self.game_menu.retain(|target| {
-            snapshot.is_logged_in
-                && snapshot.username == self.snapshot.username
+            same_session
                 && snapshot.games.iter().any(|g| {
                     Server::Internet(g.id) == target.server && g.name == target.name && snapshot.game_visible(g)
                 })
@@ -1565,7 +1582,7 @@ impl WonRootScreen {
         snapshot.active_tab = self.snapshot.active_tab;
         snapshot.game_filter = self.snapshot.game_filter;
         snapshot.chat_filter = self.snapshot.chat_filter;
-        if self.snapshot.current_room != snapshot.current_room {
+        if !same_session || self.snapshot.current_room != snapshot.current_room {
             snapshot.selected_room = snapshot.current_room_index();
         } else if !self.snapshot.rooms.is_empty() {
             snapshot.selected_room = self
@@ -1574,7 +1591,7 @@ impl WonRootScreen {
                 .and_then(|i| self.snapshot.rooms.get(i))
                 .and_then(|old| snapshot.rooms.iter().position(|row| row.id == old.id && row.name == old.name));
         }
-        if !self.snapshot.games.is_empty() {
+        if same_session && !self.snapshot.games.is_empty() {
             snapshot.selected_game =
                 self.snapshot.selected_game.and_then(|i| self.snapshot.games.get(i)).and_then(|old| {
                     snapshot
@@ -1583,12 +1600,16 @@ impl WonRootScreen {
                         .position(|row| row.id == old.id && row.name == old.name && snapshot.game_visible(row))
                 });
         }
-        if !self.snapshot.players.is_empty() {
-            snapshot.selected_player = self
-                .snapshot
-                .selected_player
-                .and_then(|i| self.snapshot.players.get(i))
-                .and_then(|old| snapshot.players.iter().position(|row| row.id == old.id && row.name == old.name));
+        if same_session && !self.snapshot.players.is_empty() {
+            snapshot.selected_player =
+                self.snapshot.selected_player.and_then(|i| self.snapshot.players.get(i)).and_then(|old| {
+                    snapshot.players.iter().position(|row| {
+                        row.id == old.id
+                            && row.name == old.name
+                            && row.options.user_id == old.options.user_id
+                            && row.is_local == old.is_local
+                    })
+                });
         }
         let changed = self.snapshot.routing_prompt != snapshot.routing_prompt;
         self.friends.refresh(&snapshot.friends);
@@ -1601,11 +1622,15 @@ impl WonRootScreen {
         if changed {
             self.apply_routing_prompt();
         }
-        if !self.snapshot.is_moderator
-            && matches!(self.lobby_modal, LobbyModal::AdminAction { .. } | LobbyModal::BadUserList)
-        {
-            self.lobby_modal = LobbyModal::None;
+        match &self.lobby_modal {
+            LobbyModal::AdminAction { target } if !self.can_moderate(target) => self.lobby_modal = LobbyModal::None,
+            LobbyModal::BadUserList if !self.snapshot.is_moderator => self.lobby_modal = LobbyModal::None,
+            _ => {}
         }
+    }
+
+    fn can_moderate(&self, target: &users::Target) -> bool {
+        self.snapshot.is_moderator && self.snapshot.players.iter().any(|p| !p.is_local && target.matches(p))
     }
 
     fn apply_routing_prompt(&mut self) {
@@ -1620,9 +1645,11 @@ impl WonRootScreen {
                 self.lobby_modal = LobbyModal::CreateRoom;
             }
             InternetPrompt::Moderate { id, name, kind } if self.snapshot.is_moderator => {
-                if !self.snapshot.players.iter().any(|p| p.id == id.0 && p.name == *name && !p.is_local) {
+                let Some(player) =
+                    self.snapshot.players.iter().find(|p| p.id == id.0 && p.name == *name && !p.is_local)
+                else {
                     return;
-                }
+                };
                 let kind = match kind {
                     ModerationKind::Warn => AdminActionKind::Warn,
                     ModerationKind::Mute => AdminActionKind::Mute,
@@ -1631,7 +1658,7 @@ impl WonRootScreen {
                     ModerationKind::Ban => AdminActionKind::Ban,
                 };
                 self.admin_form = AdminActionForm { kind, ..Default::default() };
-                self.lobby_modal = LobbyModal::AdminAction { target_id: id.0, target_name: name.clone() };
+                self.lobby_modal = LobbyModal::AdminAction { target: player.into() };
             }
             InternetPrompt::Restrictions if self.snapshot.is_moderator => self.lobby_modal = LobbyModal::BadUserList,
             _ => {}
@@ -1933,17 +1960,23 @@ impl WonRootScreen {
                 self.snapshot.sub_view = WonSubView::Login;
                 vec![WonInternetAction::SelectRootTab(RootTab::Internet)]
             }
+            Message::ResizePanes(split) => {
+                self.split = split;
+                Vec::new()
+            }
             Message::TogglePane(pane) => {
-                self.maximized = (self.maximized != Some(pane)).then_some(pane);
+                self.split.maximized = (self.split.maximized != Some(pane)).then_some(pane);
                 Vec::new()
             }
             Message::ChangeRoom | Message::RefreshRooms | Message::PickRoom(..) | Message::JoinPickedRoom => {
                 self.edit_rooms(msg)
             }
-            Message::SelectRoom(idx) => {
-                let Some(room) = self.snapshot.rooms.get(idx) else { return Vec::new() };
-                self.snapshot.selected_room = Some(idx);
-                vec![WonInternetAction::JoinRoom { room_id: room.id, room_name: room.name.clone() }]
+            Message::SelectRoom(id, name) => {
+                if self.lobby_modal != LobbyModal::None || !self.snapshot.is_logged_in {
+                    return Vec::new();
+                }
+                self.snapshot.selected_room = self.snapshot.rooms.iter().position(|r| r.id == id && r.name == name);
+                self.join_selected_room()
             }
             Message::OpenCreateRoomModal => {
                 self.create_room_form = CreateRoomForm::default();
@@ -1964,11 +1997,17 @@ impl WonRootScreen {
                 Vec::new()
             }
             Message::CreateRoomPasswordChanged(v) => {
+                if self.lobby_modal != LobbyModal::CreateRoom || !self.create_room_form.password_protected {
+                    return Vec::new();
+                }
                 self.create_room_form.password = v.chars().take(24).collect();
                 self.create_room_form.error = None;
                 Vec::new()
             }
             Message::ConfirmCreateRoom => {
+                if self.lobby_modal != LobbyModal::CreateRoom {
+                    return Vec::new();
+                }
                 match check_name_and_password(
                     &self.create_room_form.name,
                     self.create_room_form.password_protected,
@@ -1980,6 +2019,7 @@ impl WonRootScreen {
                             self.create_room_form.password_protected.then(|| self.create_room_form.password.clone());
                         // Wait for the server's group list before displaying or selecting a new room.
                         self.lobby_modal = LobbyModal::None;
+                        self.create_room_form = CreateRoomForm::default();
                         vec![WonInternetAction::CreateRoom { name, password }]
                     }
                     Err(err) => {
@@ -1989,6 +2029,7 @@ impl WonRootScreen {
                 }
             }
             Message::CancelLobbyModal => {
+                self.create_room_form = CreateRoomForm::default();
                 if self.lobby_modal == LobbyModal::ChooseRoom {
                     self.snapshot.selected_room = self.snapshot.current_room_index();
                 }
@@ -2027,7 +2068,7 @@ impl WonRootScreen {
                     return vec![];
                 }
                 match event.1 {
-                    Choice::Join => {
+                    Choice::Join | Choice::Activate => {
                         self.snapshot.selected_game = Some(i);
                         self.update(Message::JoinSelectedGame)
                     }
@@ -2036,13 +2077,13 @@ impl WonRootScreen {
                 }
             }
             Message::ServerList(edit) => {
-                self.snapshot.server_list.edit(edit);
+                let preset = self.snapshot.server_list.edit(edit);
                 if let Some(i) = self.snapshot.selected_game {
                     if !self.snapshot.games.get(i).is_some_and(|g| self.snapshot.game_visible(g)) {
                         self.snapshot.selected_game = None;
                     }
                 }
-                Vec::new()
+                preset.map(WonInternetAction::Preset).into_iter().collect()
             }
             Message::SelectGame(idx) => {
                 if self.snapshot.games.get(idx).is_some_and(|g| self.snapshot.game_visible(g)) {
@@ -2059,6 +2100,7 @@ impl WonRootScreen {
                 vec![WonInternetAction::JoinGame { game_id: game.id, game_name: game.name.clone() }]
             }
             Message::HostGame => vec![WonInternetAction::HostGame],
+            Message::StopRefresh => vec![WonInternetAction::StopRefresh],
             Message::RefreshGames => vec![WonInternetAction::RefreshGames],
             Message::Users(edit) => self.edit_users(edit),
             Message::Friends(edit) => {
@@ -2071,10 +2113,8 @@ impl WonRootScreen {
                 self.user_menu = None;
                 self.friends.update(edit, &self.snapshot.friends).map(WonInternetAction::Friend).into_iter().collect()
             }
-            Message::SelectPlayer(idx) => {
-                if idx < self.snapshot.players.len() {
-                    self.snapshot.selected_player = Some(idx);
-                }
+            Message::SelectPlayer(target) => {
+                self.snapshot.selected_player = self.snapshot.players.iter().position(|p| target.matches(p));
                 Vec::new()
             }
             Message::PrepareWhisperSelected => {
@@ -2098,7 +2138,7 @@ impl WonRootScreen {
                     return Vec::new();
                 }
                 p.is_friend = true;
-                vec![WonInternetAction::AddFriend { player_id: p.id, player_name: p.name.clone() }]
+                vec![WonInternetAction::AddFriend(users::Target::from(&*p))]
             }
             Message::ToggleIgnoreSelected => {
                 let Some(idx) = self.snapshot.selected_player else { return Vec::new() };
@@ -2107,23 +2147,17 @@ impl WonRootScreen {
                     return Vec::new();
                 }
                 p.is_ignored = !p.is_ignored;
-                vec![WonInternetAction::ToggleIgnore {
-                    player_id: p.id,
-                    player_name: p.name.clone(),
-                    ignored: p.is_ignored,
-                }]
+                vec![WonInternetAction::ToggleIgnore { target: users::Target::from(&*p), ignored: p.is_ignored }]
             }
             Message::OpenAdminActionModal => {
                 if !self.snapshot.is_moderator {
                     return Vec::new();
                 }
-                let Some((target_id, target_name)) =
-                    self.selected_player().filter(|p| !p.is_local).map(|p| (p.id, p.name.clone()))
-                else {
+                let Some(target) = self.selected_player().filter(|p| !p.is_local).map(users::Target::from) else {
                     return Vec::new();
                 };
                 self.admin_form = AdminActionForm::default();
-                self.lobby_modal = LobbyModal::AdminAction { target_id, target_name };
+                self.lobby_modal = LobbyModal::AdminAction { target };
                 Vec::new()
             }
             Message::SelectAdminActionKind(kind) => {
@@ -2140,10 +2174,10 @@ impl WonRootScreen {
                 Vec::new()
             }
             Message::ConfirmAdminAction => {
-                let LobbyModal::AdminAction { target_id, target_name } = self.lobby_modal.clone() else {
+                let LobbyModal::AdminAction { target } = self.lobby_modal.clone() else {
                     return Vec::new();
                 };
-                if !self.snapshot.is_moderator {
+                if !self.can_moderate(&target) {
                     self.lobby_modal = LobbyModal::None;
                     return Vec::new();
                 }
@@ -2153,7 +2187,7 @@ impl WonRootScreen {
 
                 // A routing request can fail. Only its server snapshot changes the roster or lists.
                 self.lobby_modal = LobbyModal::None;
-                vec![WonInternetAction::AdminAction { kind, target_id, target_name, duration_mins, comment }]
+                vec![WonInternetAction::AdminAction { kind, target, duration_mins, comment }]
             }
             Message::OpenBadUserList => {
                 if !self.snapshot.is_moderator {
@@ -2209,7 +2243,7 @@ impl WonRootScreen {
                 }
             }
             Message::Logout => {
-                self.maximized = None;
+                self.split = Split::default();
                 self.friends = friends::Panel::default();
                 self.user_menu = None;
                 self.snapshot.is_logged_in = false;
@@ -2524,6 +2558,8 @@ impl<'a> WonLoginView<'a> {
         sy: f32,
         probed: bool,
     ) {
+        // The open list owns the input region, including the controls it covers.
+        let probed = probed && self.screen.login_names_open.is_none();
         let maybe_probe =
             |key: &'static str, label: String, inner: Element<'a, Message, R>| -> Element<'a, Message, R> {
                 if probed {
@@ -2872,11 +2908,12 @@ impl<'a> WonLoginView<'a> {
             .translucent(true)
             .disabled(!kind.valid(&s.help_input) || s.snapshot.connection_status == ConnectionStatus::Disconnected)
             .on_press(Message::SubmitHelp(kind));
-        layers.push(place_design(
-            [567., 445., 822., 475.],
-            size,
-            ProbeWrap::new("won_account_help_submit", submit.clone(), button),
-        ));
+        let submit: Element<'a, Message, R> = if s.login_names_open.is_none() {
+            ProbeWrap::new("won_account_help_submit", submit.clone(), button).into()
+        } else {
+            button.into()
+        };
+        layers.push(place_design([567., 445., 822., 475.], size, submit));
         self.push_login_status_bar(layers, size, sx, sy, true);
     }
 
@@ -3313,12 +3350,15 @@ impl<'a> WonInternetLobbyView<'a> {
         sx: f32,
         sy: f32,
     ) {
+        if self.screen.lobby_modal != LobbyModal::None {
+            layers.push(Element::new(backdrop::Backdrop));
+        }
         match &self.screen.lobby_modal {
             LobbyModal::None => {}
             LobbyModal::ChooseRoom => self.push_room_picker(layers, size, sx, sy),
             LobbyModal::CreateRoom => self.push_create_room_modal(layers, size, sx, sy),
-            LobbyModal::AdminAction { target_name, .. } => {
-                self.push_admin_action_modal(layers, size, sx, sy, target_name);
+            LobbyModal::AdminAction { target } => {
+                self.push_admin_action_modal(layers, size, sx, sy, &target.name);
             }
             LobbyModal::BadUserList => self.push_bad_user_modal(layers, size, sx, sy),
         }
@@ -3337,14 +3377,8 @@ impl<'a> WonInternetLobbyView<'a> {
         let s = self.screen;
         let tab_bg = s.assets.won.layout.root.tab_bg;
         let t = &s.snapshot.texts;
-        // Move the 21px bar against the top or bottom of the tab while preserving
-        // the original split when neither MaxSplitterButton is checked.
-        let dy = match s.maximized {
-            Some(LobbyPane::Chat) => 104.0 - 384.0,
-            Some(LobbyPane::Games) => 687.0 - 405.0,
-            None => 0.0,
-        };
-        if s.maximized != Some(LobbyPane::Chat) {
+        let dy = s.split.dy();
+        if s.split.maximized != Some(LobbyPane::Chat) {
             self.push_main_games(layers, size, sx, sy, dy);
         }
         // 2. Horizontal splitter bar (`y = 384..405`) with `Change Room` button + room label + up/down arrows
@@ -3375,7 +3409,7 @@ impl<'a> WonInternetLobbyView<'a> {
             s.lobby_text(s.current_room_label(), LobbyFontId::Bold, sy, Color::WHITE),
         ));
         let arrow_box = |key: &'static str, glyph: &'static str, pane: LobbyPane| -> Element<'a, Message, R> {
-            let selected = s.maximized == Some(pane);
+            let selected = s.split.maximized == Some(pane);
             let arrow = container(self.screen.label(glyph, LobbyFontId::Bold, sy, Color::from_rgb8(200, 200, 200)))
                 .width(Length::Fill)
                 .height(Length::Fill)
@@ -3406,9 +3440,10 @@ impl<'a> WonInternetLobbyView<'a> {
             arrow_box("won_split_down", "v", LobbyPane::Games),
         ));
 
-        if s.maximized != Some(LobbyPane::Games) {
+        if s.split.maximized != Some(LobbyPane::Games) {
             self.push_main_chat(layers, size, sx, sy, dy);
         }
+        layers.push(place_in_tab_bg(tab_bg, tab_bg, size, Element::new(s.split)));
         self.push_active_lobby_modal(layers, size, sx, sy);
     }
 
@@ -3512,10 +3547,8 @@ impl<'a> WonInternetLobbyView<'a> {
             ]
             .align_y(alignment::Vertical::Center)
             .padding([3.0 * sy, 4.0 * sx]);
-            let btn: Element<'a, Message, R> = button(r)
-                .on_press(Message::SelectGame(*orig_idx))
-                .width(Length::Fill)
-                .padding(0)
+            let btn: Element<'a, Message, R> = info
+                .button(r, Message::SelectGame(*orig_idx), selected)
                 .style(row_button_style(selected, vis_idx % 2 == 1))
                 .into();
             let item: Element<'a, Message, R> = if let Some(&key) = GAME_ROW_KEYS.get(vis_idx) {
@@ -3533,8 +3566,14 @@ impl<'a> WonInternetLobbyView<'a> {
         ));
 
         // Bottom-left `Games: 0 (0)` summary + Join Game / Host Game / Refresh List buttons
-        let count = visible.len().to_string();
-        let summary = ee_won_lobby::lobbystrings::fill(&t.list_summary, &[&count, &s.snapshot.games.len().to_string()]);
+        let pending = s.snapshot.pending_pings;
+        let (refresh, summary) = t.server_labels.status(
+            pending,
+            &t.refresh_list,
+            &t.list_summary,
+            visible.len(),
+            &s.snapshot.games.len().to_string(),
+        );
         // the summary label's text (DefaultFont) 2 below the label's top, as on the LAN screen
         layers.push(place_in_tab_bg(
             [14.0, 360.0 + dy, 180.0, 378.0 + dy],
@@ -3564,11 +3603,12 @@ impl<'a> WonInternetLobbyView<'a> {
         .into();
         let refresh_btn: Element<'a, Message, R> = ProbeWrap::new(
             "won_game_refresh",
-            t.refresh_list.clone(),
-            self.screen
-                .option_button(t.refresh_list.as_str(), sx, sy)
-                .translucent(true)
-                .on_press(Message::RefreshGames),
+            refresh,
+            self.screen.option_button(refresh, sx, sy).translucent(true).on_press(if pending == 0 {
+                Message::RefreshGames
+            } else {
+                Message::StopRefresh
+            }),
         )
         .into();
         layers.push(place_in_tab_bg([545.0, 335.0 + dy, 685.0, 375.0 + dy], tab_bg, size, join_btn));
@@ -3585,6 +3625,7 @@ impl<'a> WonInternetLobbyView<'a> {
         dy: f32,
     ) {
         let s = self.screen;
+        let dx = f32::from(s.split.x);
         let won = &s.assets.won;
         let tab_bg = won.layout.root.tab_bg;
         let t = &s.snapshot.texts;
@@ -3592,7 +3633,7 @@ impl<'a> WonInternetLobbyView<'a> {
 
         // 3. Bottom-left `ChatCtrl`: 2px sunken translucent log + bottom input bar & `Send` button
         layers.push(place_in_tab_bg(
-            [9.0, 410.0 + dy, 758.0, 657.0],
+            [9.0, 410.0 + dy, 758.0 + dx, 657.0],
             tab_bg,
             size,
             SunkenFrame3D { thickness: 2.0, fill: Some(skin::TRANSLUCENT_BG) },
@@ -3608,7 +3649,7 @@ impl<'a> WonInternetLobbyView<'a> {
             lines = lines.push(line);
         }
         layers.push(place_in_tab_bg(
-            [11.0, 412.0 + dy, 756.0, 655.0],
+            [11.0, 412.0 + dy, 756.0 + dx, 655.0],
             tab_bg,
             size,
             container(scrollable(lines).width(Length::Fill).height(Length::Fill))
@@ -3617,7 +3658,7 @@ impl<'a> WonInternetLobbyView<'a> {
                 .height(Length::Fill),
         ));
         layers.push(place_in_tab_bg(
-            [9.0, 662.0, 758.0, 687.0],
+            [9.0, 662.0, 758.0 + dx, 687.0],
             tab_bg,
             size,
             SunkenFrame3D { thickness: 2.0, fill: Some(skin::TRANSLUCENT_BG) },
@@ -3637,7 +3678,7 @@ impl<'a> WonInternetLobbyView<'a> {
                 selection: Color::from_rgb8(49, 106, 197),
             });
         layers.push(place_in_tab_bg(
-            [11.0, 664.0, 695.0, 685.0],
+            [11.0, 664.0, 695.0 + dx, 685.0],
             tab_bg,
             size,
             ProbeWrap::new("won_chat_input", s.chat_input.clone(), chat_edit),
@@ -3653,7 +3694,7 @@ impl<'a> WonInternetLobbyView<'a> {
                 .on_press(Message::SendChat),
         )
         .into();
-        layers.push(place_in_tab_bg([696.0, 664.0, 756.0, 685.0], tab_bg, size, send_btn));
+        layers.push(place_in_tab_bg([696.0 + dx, 664.0, 756.0 + dx, 685.0], tab_bg, size, send_btn));
 
         // 4. Bottom-right `UserListTabCtrl`: `Users` / `Friends` tabs + `tab_border` + user list + `Whisper` / `Ignore`
         //    (measured at 1024 x 768: the tabs 29 tall, the border and the list under them)
@@ -3661,7 +3702,7 @@ impl<'a> WonInternetLobbyView<'a> {
         for active in [false, true] {
             if active {
                 layers.push(place_in_tab_bg(
-                    [768.0, 438.0 + dy, 1015.0, 687.0],
+                    [768.0 + dx, 438.0 + dy, 1015.0, 687.0],
                     tab_bg,
                     size,
                     NineSlicePanel::new(won.tab_border.clone(), sx, sy),
@@ -3670,7 +3711,7 @@ impl<'a> WonInternetLobbyView<'a> {
             let friends = active == selected;
             let (left, right) = if friends { (848.0, 929.0) } else { (768.0, 847.0) };
             layers.push(place_in_tab_bg(
-                [left, if active { 410.0 + dy } else { 412.0 + dy }, right, 439.0 + dy],
+                [left + dx, if active { 410.0 + dy } else { 412.0 + dy }, right + dx, 439.0 + dy],
                 tab_bg,
                 size,
                 self.friend_tab(friends, sx, sy),
@@ -3678,11 +3719,11 @@ impl<'a> WonInternetLobbyView<'a> {
         }
 
         if let Some(panel) = self.side_panel(sx, sy) {
-            layers.push(place_in_tab_bg([773.0, 443.0 + dy, 1009.0, 681.0], tab_bg, size, panel));
+            layers.push(place_in_tab_bg([773.0 + dx, 443.0 + dy, 1009.0, 681.0], tab_bg, size, panel));
             return;
         }
         layers.push(place_in_tab_bg(
-            [773.0, 443.0 + dy, 1009.0, 648.0],
+            [773.0 + dx, 443.0 + dy, 1009.0, 648.0],
             tab_bg,
             size,
             SunkenFrame3D { thickness: 2.0, fill: Some(skin::TRANSLUCENT_BG) },
@@ -3698,7 +3739,7 @@ impl<'a> WonInternetLobbyView<'a> {
             ))]
             .padding([3.0 * sy, 5.0 * sx]);
             let btn: Element<'a, Message, R> = button(p_row)
-                .on_press(Message::SelectPlayer(idx))
+                .on_press(Message::SelectPlayer(p.into()))
                 .width(Length::Fill)
                 .padding(0)
                 .style(row_button_style(selected, idx % 2 == 1))
@@ -3706,7 +3747,7 @@ impl<'a> WonInternetLobbyView<'a> {
             p_col = p_col.push(self.player_target(p, btn));
         }
         layers.push(place_in_tab_bg(
-            [775.0, 445.0 + dy, 1007.0, 646.0],
+            [775.0 + dx, 445.0 + dy, 1007.0, 646.0],
             tab_bg,
             size,
             scrollable(p_col).width(Length::Fill).height(Length::Fill),
@@ -3734,8 +3775,8 @@ impl<'a> WonInternetLobbyView<'a> {
                 .on_press_maybe(has_remote_target.then_some(Message::ToggleIgnoreSelected)),
         )
         .into();
-        layers.push(place_in_tab_bg([803.0, 653.0, 885.0, 681.0], tab_bg, size, whisper_btn));
-        layers.push(place_in_tab_bg([890.0, 653.0, 978.0, 681.0], tab_bg, size, ignore_btn));
+        layers.push(place_in_tab_bg([803.0 + dx * 0.5, 653.0, 885.0 + dx * 0.5, 681.0], tab_bg, size, whisper_btn));
+        layers.push(place_in_tab_bg([890.0 + dx * 0.5, 653.0, 978.0 + dx * 0.5, 681.0], tab_bg, size, ignore_btn));
     }
 
     fn view_main_server_header<R: UiRenderer + 'static>(&self, sx: f32, sy: f32) -> Element<'a, Message, R> {
@@ -3745,7 +3786,6 @@ impl<'a> WonInternetLobbyView<'a> {
         let lan = &won.layout.lan;
         let header = server_list::Header {
             filters: &s.snapshot.server_list,
-            games: &s.snapshot.games,
             labels: &t.server_labels,
             skin: won,
             scale: [sx, sy],
@@ -3814,7 +3854,7 @@ impl<'a> WonInternetLobbyView<'a> {
             .align_y(alignment::Vertical::Center);
 
             let btn: Element<'a, Message, R> = button(r_row)
-                .on_press(Message::SelectRoom(idx))
+                .on_press(Message::SelectRoom(room.id, room.name.clone()))
                 .width(Length::Fill)
                 .padding(0)
                 .style(row_button_style(selected, idx % 2 == 1))
@@ -3876,7 +3916,9 @@ impl<'a> WonInternetLobbyView<'a> {
         };
         let filter_inner =
             filter_name.strip_prefix('(').and_then(|inner| inner.strip_suffix(')')).unwrap_or(filter_name);
-        let summary = ee_won_lobby::lobbystrings::fill(&t.list_summary, &[&visible.len().to_string(), filter_inner]);
+        let pending = s.snapshot.pending_pings;
+        let (refresh, summary) =
+            t.server_labels.status(pending, &t.refresh, &t.list_summary, visible.len(), filter_inner);
         let title_bar = row![
             self.screen.label(&summary, LobbyFontId::Bold, sy, LOGIN_TITLE_COLOR),
             Space::new().width(Length::Fill),
@@ -3960,10 +4002,8 @@ impl<'a> WonInternetLobbyView<'a> {
             .align_y(alignment::Vertical::Center)
             .padding([3.0 * sy, 6.0 * sx]);
 
-            let btn: Element<'a, Message, R> = button(r)
-                .on_press(Message::SelectGame(orig_idx))
-                .width(Length::Fill)
-                .padding(0)
+            let btn: Element<'a, Message, R> = info
+                .button(r, Message::SelectGame(orig_idx), selected)
                 .style(row_button_style(selected, vis_idx % 2 == 1))
                 .into();
             let item: Element<'a, Message, R> = if let Some(&key) = GAME_ROW_KEYS.get(vis_idx) {
@@ -3994,8 +4034,12 @@ impl<'a> WonInternetLobbyView<'a> {
         .into();
         let refresh_btn: Element<'a, Message, R> = ProbeWrap::new(
             "won_game_refresh",
-            t.refresh.clone(),
-            self.screen.option_button(t.refresh.as_str(), sx, sy).translucent(true).on_press(Message::RefreshGames),
+            refresh,
+            self.screen.option_button(refresh, sx, sy).translucent(true).on_press(if pending == 0 {
+                Message::RefreshGames
+            } else {
+                Message::StopRefresh
+            }),
         )
         .into();
 
@@ -4051,7 +4095,7 @@ impl<'a> WonInternetLobbyView<'a> {
             .padding([3.0 * sy, 5.0 * sx]);
 
             let btn: Element<'a, Message, R> = button(p_row)
-                .on_press(Message::SelectPlayer(idx))
+                .on_press(Message::SelectPlayer(p.into()))
                 .width(Length::Fill)
                 .padding(0)
                 .style(row_button_style(selected, idx % 2 == 1))
@@ -4240,7 +4284,6 @@ impl<'a> WonInternetLobbyView<'a> {
         let t = &s.snapshot.texts;
         let font_norm = theme::sans(iced_core::font::Weight::Normal);
 
-        layers.push(modal_backdrop());
         layers.push(place_design(modal_rect, size, NineSlicePanel::new(won.dialog_back.clone(), sx, sy)));
 
         let close_x: Element<'a, Message, R> =
@@ -4274,8 +4317,8 @@ impl<'a> WonInternetLobbyView<'a> {
 
         let pw_in = text_input("", &f.password)
             .secure(true)
-            .on_input(Message::CreateRoomPasswordChanged)
-            .on_submit(Message::ConfirmCreateRoom)
+            .on_input_maybe(f.password_protected.then_some(Message::CreateRoomPasswordChanged))
+            .on_submit_maybe(f.password_protected.then_some(Message::ConfirmCreateRoom))
             .size((12.0 * sy).max(9.0))
             .font(font_norm)
             .padding([4.0 * sy, 6.0 * sx])
@@ -4351,7 +4394,6 @@ impl<'a> WonInternetLobbyView<'a> {
         let t = &s.snapshot.texts;
         let font_norm = theme::sans(iced_core::font::Weight::Normal);
 
-        layers.push(modal_backdrop());
         layers.push(place_design(modal_rect, size, NineSlicePanel::new(won.dialog_back.clone(), sx, sy)));
 
         let close_x: Element<'a, Message, R> =
@@ -4461,7 +4503,6 @@ impl<'a> WonInternetLobbyView<'a> {
         let won = &s.assets.won;
         let modal_rect = won.layout.internet.lobby_modal;
 
-        layers.push(modal_backdrop());
         layers.push(place_design(modal_rect, size, NineSlicePanel::new(won.dialog_back.clone(), sx, sy)));
 
         let close_x: Element<'a, Message, R> =
@@ -4540,14 +4581,6 @@ impl<'a> WonInternetLobbyView<'a> {
 
         layers.push(place_design(modal_rect, size, body));
     }
-}
-
-fn modal_backdrop<'a, R: UiRenderer + 'static>() -> Element<'a, Message, R> {
-    container(Space::new().width(Length::Fill).height(Length::Fill))
-        .width(Length::Fill)
-        .height(Length::Fill)
-        .style(|_| container::Style { background: Some(MODAL_BACKDROP.into()), ..Default::default() })
-        .into()
 }
 
 fn row_button_style(selected: bool, alt: bool) -> impl Fn(&iced_core::Theme, button::Status) -> button::Style {

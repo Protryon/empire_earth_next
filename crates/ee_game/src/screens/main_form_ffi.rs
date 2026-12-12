@@ -113,11 +113,6 @@ pub fn ee_screens_main_form_copy_data(call: *mut c_void) -> i64 {
     main_form::copy_data(&mut Host(call))
 }
 
-/// `EEUIFMainGame::DisplayChatLine` of the host's call record's colour, name, text and flags.
-pub fn ee_screens_main_form_chat_line(call: *mut c_void) {
-    main_form::display_chat_line(&mut Host(call));
-}
-
 /// `EEUIFMainGame::ShowInformation` of the host's call record's dialog message.
 pub fn ee_screens_main_form_show_information(call: *mut c_void) {
     main_form::show_information(&mut Host(call));

@@ -9,7 +9,7 @@ use super::textures::TextureId;
 /// Line endpoint nudge matching `dx7/draw2d.rs` (`kLineOffset = 0.001`).
 pub const LINE_OFFSET: f32 = 0.001;
 
-/// Quad triangle indices matching `dx7/draw2d.rs` (`INDICES_QUAD`: TL, TR, BL, BL, TR, BR).
+/// Quad triangle indices in the original bitmap order (TL, TR, BL, BL, TR, BR).
 pub const QUAD_INDICES: [u32; 6] = [0, 1, 2, 2, 1, 3];
 
 /// Size in bytes of one serialized [`World2dVertex`] (`position: [f32; 2]`, `uv: [f32; 2]`, `color: [f32; 4]`).

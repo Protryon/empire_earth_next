@@ -17,6 +17,8 @@ const KEYS: [&[u8]; 4] = [b"a\0", b"Z\0", b"\xc3\0", b"1\0"];
 /// event. Only the replay needs these handles. The game now uses typed event hooks.
 struct RecordedManager {
     manager: EeUiManager,
+    // Font handles exist only in the recorded sequences. Game fonts are owned by graphics startup.
+    fonts: std::cell::RefCell<Vec<isize>>,
     callbacks: [std::cell::RefCell<Vec<isize>>; 2],
 }
 
@@ -40,7 +42,6 @@ fn recorded_call(id: u32) -> EeUiManagerCall {
         CandidateWindow,
         CurrentForm,
         DrawCandidateWindow,
-        Font,
         FormById,
         FormCount,
         StackedForm,
@@ -62,10 +63,8 @@ fn recorded_call(id: u32) -> EeUiManagerCall {
         Push,
         RedrawAll,
         RelayoutAllForms,
-        SetFont,
         SwapForm,
         SetMusicVolume,
-        SetNumberOfFonts,
         StartMusic,
         StopMusic,
         UpdateUi,
@@ -88,6 +87,17 @@ unsafe fn dispatch(target: *const c_void, call: u32, a: isize, b: isize, f: *mut
     // SAFETY: run keeps the boxed replay target alive for the whole sequence.
     let target = unsafe { &*target.cast::<RecordedManager>() };
     match call {
+        20 => return at(&target.fonts.borrow(), a as usize),
+        44 => {
+            if let Some(font) = target.fonts.borrow_mut().get_mut(a as usize) {
+                *font = b;
+            }
+            return 0;
+        }
+        47 => {
+            target.fonts.borrow_mut().resize(a as usize, 0);
+            return 0;
+        }
         41 | 42 => {
             target.callbacks[usize::from(call == 41)].borrow_mut().push(a);
             return 0;
@@ -147,6 +157,7 @@ fn run(golden: &str) -> usize {
             };
             let b = Box::new(RecordedManager {
                 manager: EeUiManager::new(Host::new(obj, f), c),
+                fonts: Default::default(),
                 callbacks: Default::default(),
             });
             r.target.set(&*b as *const RecordedManager as *const c_void);
@@ -201,11 +212,6 @@ fn a_manager_without_a_host_answers_its_getters() {
         assert_eq!(call(EeUiManagerCall::IsFormOnStack, 0x40, 0), 1);
         assert_eq!(call(EeUiManagerCall::IsFormVisible, 0x40, 0), 1);
         assert_eq!(call(EeUiManagerCall::FormCount, 0, 0), 1);
-        call(EeUiManagerCall::SetNumberOfFonts, 3, 0);
-        call(EeUiManagerCall::SetFont, 2, 0x77);
-        assert_eq!(call(EeUiManagerCall::Font, 2, 0), 0x77);
-        // past the fonts: NULL (the original read past the vector)
-        assert_eq!(call(EeUiManagerCall::Font, 3, 0), 0);
         call(EeUiManagerCall::Pop, 0, 0);
         assert_eq!(call(EeUiManagerCall::FormCount, 0, 0), 0);
         // a pop of an empty stack does nothing

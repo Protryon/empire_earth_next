@@ -21,7 +21,6 @@ pub type LongResult = i32;
 pub(crate) const WAS_STILL_DRAWING: i32 = (0x8876_0000u32 | 540) as i32;
 
 pub(crate) const PT_LINELIST: u32 = 2;
-pub(crate) const PT_TRIANGLELIST: u32 = 4;
 
 /// `UMFloor`: round to nearest, then down when above the input.
 #[inline]

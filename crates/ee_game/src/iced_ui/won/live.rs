@@ -118,7 +118,10 @@ struct LiveWonInternetHost;
 
 impl won_internet::WonInternetHost for LiveWonInternetHost {
     fn texts(&mut self) -> won_internet::Texts {
-        won_internet::Texts::read(|r, n| ee_won_lobby::lobbystrings::strings().get(r, n).map(str::to_owned))
+        let mut texts =
+            won_internet::Texts::read(|r, n| ee_won_lobby::lobbystrings::strings().get(r, n).map(str::to_owned));
+        texts.server_labels.restore_presets(ee_won_lobby::server_filter::presets());
+        texts
     }
 
     fn connection_status(&mut self) -> won_internet::ConnectionStatus {
@@ -209,6 +212,10 @@ impl won_internet::WonInternetHost for LiveWonInternetHost {
                 has_password: room.password,
             })
             .collect()
+    }
+
+    fn pending_pings(&mut self) -> usize {
+        ee_won_lobby::lanview::server::pending_pings()
     }
 
     fn games(&mut self) -> Vec<won_internet::WonGameRow> {
@@ -421,6 +428,7 @@ pub(in super::super) fn dispatch_won_internet_action(action: won_internet::Actio
             ee_won_lobby::lanview::internet_retry_init();
         }
         won_internet::Action::RefreshRooms => ee_won_lobby::lanview::internet_refresh_rooms(),
+        won_internet::Action::StopRefresh => ee_won_lobby::lanview::server::stop_refresh(),
         won_internet::Action::RefreshGames => ee_won_lobby::lanview::internet_refresh_games(),
         won_internet::Action::QuickPlay(skill) => ee_won_lobby::lanview::internet_quick_play(skill),
         won_internet::Action::HostGame => ee_won_lobby::gameprv::lan_host_game(),
@@ -467,6 +475,7 @@ pub(in super::super) fn dispatch_won_internet_action(action: won_internet::Actio
                 newsletter,
             })
         }
+        won_internet::Action::Preset(change) => change.apply(),
         won_internet::Action::Inspect(target, request) => {
             ee_won_lobby::lanview::server::request(target.server, &target.name, request)
         }
@@ -482,26 +491,27 @@ pub(in super::super) fn dispatch_won_internet_action(action: won_internet::Actio
         won_internet::Action::PlayerMenu { target, command } => ee_won_lobby::lanview::internet_player_action(
             ee_won_lobby::lanview::ClientId(target.id),
             &target.name,
+            target.user_id,
             ee_won_lobby::lanview::InternetPlayerAction::Menu { user_id: target.user_id, command },
         ),
         won_internet::Action::Friend(action) => ee_won_lobby::lanview::internet_friend_action(action),
-        won_internet::Action::AddFriend { player_id, player_name } => ee_won_lobby::lanview::internet_player_action(
-            ee_won_lobby::lanview::ClientId(player_id),
-            &player_name,
+        won_internet::Action::AddFriend(target) => ee_won_lobby::lanview::internet_player_action(
+            ee_won_lobby::lanview::ClientId(target.id),
+            &target.name,
+            target.user_id,
             ee_won_lobby::lanview::InternetPlayerAction::AddFriend,
         ),
-        won_internet::Action::ToggleIgnore { player_id, player_name, ignored } => {
-            ee_won_lobby::lanview::internet_player_action(
-                ee_won_lobby::lanview::ClientId(player_id),
-                &player_name,
-                ee_won_lobby::lanview::InternetPlayerAction::Ignore(ignored),
-            )
-        }
+        won_internet::Action::ToggleIgnore { target, ignored } => ee_won_lobby::lanview::internet_player_action(
+            ee_won_lobby::lanview::ClientId(target.id),
+            &target.name,
+            target.user_id,
+            ee_won_lobby::lanview::InternetPlayerAction::Ignore(ignored),
+        ),
         won_internet::Action::SendRoomChat(text) => ee_won_lobby::lanview::internet_send_chat(&text, None),
         won_internet::Action::SendWhisper { target, text } => {
             ee_won_lobby::lanview::internet_send_chat(&text, Some(&target))
         }
-        won_internet::Action::AdminAction { kind, target_id, target_name, duration_mins, comment } => {
+        won_internet::Action::AdminAction { kind, target, duration_mins, comment } => {
             use ee_won_lobby::lanview::{self, Moderation, ModerationKind};
             use won_internet::AdminActionKind;
             let kind = match kind {
@@ -512,8 +522,9 @@ pub(in super::super) fn dispatch_won_internet_action(action: won_internet::Actio
                 AdminActionKind::Unmute => ModerationKind::Unmute,
             };
             lanview::internet_player_action(
-                lanview::ClientId(target_id),
-                &target_name,
+                lanview::ClientId(target.id),
+                &target.name,
+                target.user_id,
                 lanview::InternetPlayerAction::Moderate(Moderation { kind, duration_mins, comment }),
             );
         }

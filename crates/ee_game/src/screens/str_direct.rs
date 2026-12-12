@@ -848,6 +848,13 @@ fn print_into(out: *mut EeUWideString, format: *const EeUWideString, args: &[Pri
     unsafe { ee_uwstring_assign_text(out, text.as_ptr().cast::<c_char>()) };
 }
 
+/// The HUD owns its help text, so formatting does not need a toolkit output string.
+pub(crate) fn portrait_help() -> String {
+    let name = wide_bytes(scratch(S::kScratchPTName));
+    let text = c_print(wide_bytes(scratch(S::kScratchPTFormat)), &[PrintArg::Text(name)]);
+    String::from_utf8_lossy(&text).into_owned()
+}
+
 /// `sprintf(*EEScratch<UWideString*>(kScratchPortraitHelp), EEScratch<UWideString>(kScratchPTFormat),
 /// (const char*)EEScratch<UWideString>(kScratchPTName))`.
 pub(crate) fn pt_help_print() {

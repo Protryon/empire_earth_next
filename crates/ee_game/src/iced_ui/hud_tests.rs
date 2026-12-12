@@ -222,7 +222,7 @@ impl HudHost for FakeHudHost {
         self.minimap.clone()
     }
 
-    fn portrait(&mut self) -> PortraitFace {
+    fn portrait(&mut self, _width: f32) -> PortraitFace {
         self.portrait
     }
 
@@ -1053,6 +1053,26 @@ fn a_portrait_swaps_the_icon_and_both_bars_together_and_hides_them_on_deselectio
 }
 
 #[test]
+fn portrait_halves_dispatch_and_update_help_independently() {
+    assert!(!crate::iced_ui::creates_toolkit_control(FORM_MAIN_GAME, CTL_PORTRAIT));
+    let mut snapshot = Snapshot::read(&mut FakeHudHost::with_building_selected());
+    snapshot.portrait_progress = PortraitProgress { training: Some(0.7), improvement: Some(0.3) };
+    snapshot.portrait_help = ["Cancel training".into(), "Cancel improvement".into()];
+    let mut screen = HudScreen::new(Assets::synthetic(), snapshot);
+    for (key, top, expected) in
+        [("hud_portrait_top", true, "Cancel training"), ("hud_portrait_bottom", false, "Cancel improvement")]
+    {
+        let point = collect_probes(&screen, DESIGN).into_iter().find(|p| p.key == key).unwrap().bounds.center();
+        screen.set_pointer(point, true, DESIGN, 1);
+        screen.set_pointer(point, true, DESIGN, 2);
+        assert_eq!(screen.button_help.as_ref().map(|label| label.text.as_str()), Some(expected));
+        let event = Message::PortraitClicked { top };
+        assert!(click_key(&screen, DESIGN, key).contains(&event));
+        assert_eq!(screen.update(event), Some(Action::CancelPortrait { top }));
+    }
+}
+
+#[test]
 fn portrait_training_progress_overlay_renders_only_when_active() {
     theme::load_test_fonts();
     let idle_snap = Snapshot::read(&mut FakeHudHost::with_unit_selected());
@@ -1197,10 +1217,30 @@ fn every_visible_form_11_button_up_binding_dispatches_its_database_event() {
 }
 
 #[test]
+fn only_enabled_bars_offer_an_upgrade_action() {
+    for enabled in [false, true] {
+        let mut snapshot = Snapshot::read(&mut FakeHudHost::with_unit_selected());
+        let hp = snapshot.controls.iter_mut().find(|ctl| ctl.index == CTL_HP_BAR).unwrap();
+        hp.status_detail = Some(StatusBarDetail { enabled, ..Default::default() });
+        let screen = HudScreen::new(Assets::synthetic(), snapshot);
+        assert_eq!(collect_probes(&screen, DESIGN).iter().any(|p| p.key == "hud_hp_bar"), enabled);
+        if enabled {
+            assert!(click_key(&screen, DESIGN, "hud_hp_bar")
+                .contains(&Message::ControlClicked(CTL_HP_BAR, ButtonClick::default())));
+        }
+    }
+}
+
+#[test]
 fn upgrade_slots_accept_both_buttons_and_unbound_clicks_are_inert() {
     for right_button in [false, true] {
         let click = ButtonClick { right_button, ..Default::default() };
-        for control in CTL_UPGRADE_FIRST..CTL_UPGRADE_FIRST + CTL_UPGRADE_COUNT as u32 {
+        for control in (CTL_UPGRADE_FIRST..CTL_UPGRADE_FIRST + CTL_UPGRADE_COUNT as u32).chain([
+            CTL_HP_BAR,
+            CTL_MIDDLE_STATUS,
+            CTL_SMALL_STATUS_BAR,
+            CTL_SECONDARY_BAR,
+        ]) {
             assert_eq!(action_for_control_click(control, click), Some(Action::Upgrade { control, right_button }));
         }
         assert_eq!(action_for_control_click(CTL_UPGRADE_FIRST - 1, click), None);

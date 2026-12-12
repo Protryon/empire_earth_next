@@ -1,4 +1,4 @@
-//! The game's own HUD controls on Rust records include a chat line (`EEUICChatLine`, [`crate::chat_line`]),
+//! The game's own HUD controls on Rust records include
 //! the box selection (`EEUICSelectUnits`, [`crate::select_units`]) and the right-drag command (`EEUICCommandUnits`,
 //! [`crate::command_units`]). Each C++ class is a `UIControl` (through `EEUIRustControl`, `User Interface
 //! Thread/EEUIRustControl.cpp`) whose own members are a Rust record (`EeScreens*Fields`, the class's protected base,
@@ -283,6 +283,7 @@ impl<T> Rec<T> {
 
 /// The x64 build's float to `unsigned long` conversion (`cvttss2si` to 64 bits, the low 32 kept): NaN and values
 /// outside the 64-bit range give 0, negative values wrap.
+#[cfg(test)]
 pub(crate) fn cvtt_u32(value: f32) -> u32 {
     if value.is_nan() || !(-9.223_372e18..9.223_372e18).contains(&value) {
         0

@@ -42,7 +42,6 @@ pub(crate) fn slot(k: K, r: *mut EeUiControlFields, s: S, a: isize, _b: isize, f
 #[cfg(not(test))]
 pub(crate) fn drop(k: K, r: *mut EeUiControlFields) {
     use crate::screens::game_cpp::{Cpp, Ffi};
-    use crate::screens::hud_fields::EeScreensMiniMapFields as MmF;
     use crate::screens::hud_fields::{EeScreensAttributeFields as AttF, EeScreensCommandUnitsObjects as CuF};
     use crate::screens::uit_direct::with_rec;
     // SAFETY: ee_ui's contract: the live control's record
@@ -69,10 +68,6 @@ pub(crate) fn drop(k: K, r: *mut EeUiControlFields) {
         }
         K::MiniMap => {
             crate::screens::mini_map_calls::ffi::ee_screens_mm_destroy(c);
-            for line in with_rec!(c, MiniMap, MmF, |r| core::mem::take(&mut r.mLines)) {
-                // SAFETY: made by the mini map's constructor (mm_construct), freed once
-                unsafe { ee_ui::lle_hosts::ge_game::prim_delete(line as usize) };
-            }
         }
         K::Attribute => {
             let text = with_rec!(c, Attribute, AttF, |r| core::mem::replace(&mut r.mLevelText, core::ptr::null_mut()));
@@ -323,7 +318,6 @@ fn status_button(r: *mut EeUiControlFields, ctl: *mut c_void, s: S, a: isize, x:
         }
         S::GetHelpString => (member(EE_SCREENS_SB_DO_HELP, a as *mut c_void) != 0) as isize,
         S::MouseRButtonUp => member(EE_SCREENS_SB_DO_RIGHT_UP, core::ptr::null_mut()),
-        S::DrawPolygons => sbt::ee_screens_sbt_draw_polygons(btn) as i32 as isize,
         S::DrawText => sbt::ee_screens_sbt_draw_text(btn) as i32 as isize,
         S::MouseRButtonDown => sbm::ee_screens_sbm_right_down(btn) as i32 as isize,
         S::SetLocation => {

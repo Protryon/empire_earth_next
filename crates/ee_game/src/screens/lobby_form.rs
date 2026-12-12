@@ -1,9 +1,6 @@
-//! The game lobby (form 26: the random map setup and the multiplayer staging screen) and its two load screens (form
-//! 4) whole: the original `EEUIELobbyEvents.cpp` (its 35 event classes, the row, option and load functions the user
-//! interface thread calls) over a host ([`LobbyHost`]) whose methods are each one toolkit or game call
-//! (`UI Events/EEScreens.cpp`). The rows' and the options' decisions are [`crate::lobby`]'s and
-//! [`crate::lobby_options`]'s (rounds 1-3); the lobby options (`gGameOptions`: the slots and options, under their
-//! lock), the save files and headers, the server, the messages stay the game's, behind the host.
+//! Random Map setup (form 26) and its two load screens (form 4). LobbyHost connects the
+//! control model to the game’s slots, options, save headers and messages. The iced screen
+//! draws from the slot state directly. Network staging belongs to the WON lobby.
 //!
 //! The state the original kept in its event objects and statics is a [`LobbyForm`] record: each slot's type menu
 //! (`sPlayerTypeMenus`), each slot's colour button index (the colour events' `mSlot`: the left and right click events
@@ -42,10 +39,9 @@ use crate::screens::save_load::{
     EE_SCREENS_TEXT_SCENARIO_EXTENSION,
 };
 use crate::screens::settings_form::{
-    EE_SCREENS_GAME_IS_SERVER, EE_SCREENS_OP_BACKGROUND, EE_SCREENS_OP_CHECKBOX, EE_SCREENS_OP_CLOSE_FORM,
-    EE_SCREENS_OP_COMBO_CLEAR, EE_SCREENS_OP_COMBO_SELECT, EE_SCREENS_OP_GROUP, EE_SCREENS_OP_RAND,
-    EE_SCREENS_OP_SET_CHECKBOX, EE_SCREENS_OP_SRAND_TIME, EE_SCREENS_OP_TRIGGER_HERE, EE_SCREENS_TEXT_COMBO_APPEND,
-    EE_SCREENS_TEXT_COMBO_INSERT, EE_SCREENS_TEXT_LIST_DATA,
+    EE_SCREENS_GAME_IS_SERVER, EE_SCREENS_OP_CHECKBOX, EE_SCREENS_OP_CLOSE_FORM, EE_SCREENS_OP_COMBO_CLEAR,
+    EE_SCREENS_OP_COMBO_SELECT, EE_SCREENS_OP_RAND, EE_SCREENS_OP_SET_CHECKBOX, EE_SCREENS_OP_SRAND_TIME,
+    EE_SCREENS_OP_TRIGGER_HERE, EE_SCREENS_TEXT_COMBO_APPEND, EE_SCREENS_TEXT_COMBO_INSERT, EE_SCREENS_TEXT_LIST_DATA,
 };
 
 // ---- the events (EEScreenEvent::mEvent): form 26's, form 4's lobby screens, the boot question's answers
@@ -109,17 +105,7 @@ pub const EE_SCREENS_OP_LE_COMBO_DELETE_LINE: u32 = 0x1c6; // (control, line) a 
 pub const EE_SCREENS_OP_LE_COMBO_LINES: u32 = 0x1c7; // (control) -> a combo box's list's GetLineCount
 pub const EE_SCREENS_OP_LE_TYPE_SELECT: u32 = 0x1c8; // (control, select, line) the line without the change event
 pub const EE_SCREENS_OP_LE_HAS_TRIGGER: u32 = 0x1c9; // (control, trigger) -> GetTriggerEvent != NULL
-pub const EE_SCREENS_OP_LE_PLAYER_COLOUR: u32 = 0x1ca; // (control, colour) SetBgColor(EEGetPlayerColor(colour))
-pub const EE_SCREENS_OP_LE_OPACITY: u32 = 0x1cb; // (control) SetBgOpacity(1.0)
-pub const EE_SCREENS_OP_LE_BITMAP: u32 = 0x1cc; // (control, on) a bitmap's SetBitmap(the check down on or off)
-pub const EE_SCREENS_OP_LE_NAME_COLOUR: u32 = 0x1cd; // (control, colour, box) the label's (box: its label's) fg
-pub const EE_SCREENS_OP_LE_DIRTY: u32 = 0x1ce; // (control) SetDirty(true)
-pub const EE_SCREENS_OP_LE_PING: u32 = 0x1cf; // (control, f32 bits) a ping meter's SetPing
 pub const EE_SCREENS_OP_LE_FORM_VISIBLE: u32 = 0x1d0; // (form) -> the manager's IsFormVisible
-pub const EE_SCREENS_OP_LE_KEYBOARD_EVENT: u32 = 0x1d1; // (code) SetFormKeyboardCapturedEvent (0: none)
-pub const EE_SCREENS_OP_LE_KEYBOARD_CAPTURED: u32 = 0x1d2; // -> GetIsKeyboardCaptured
-pub const EE_SCREENS_OP_LE_BLINKING: u32 = 0x1d3; // (control) a blinking button's SetIsBlinking(true)
-pub const EE_SCREENS_OP_LE_EDIT_DELETE: u32 = 0x1d4; // (control) an edit box's DeleteText()
 pub const EE_SCREENS_GAME_LE_DISCONNECT: u32 = 0x1d5; // NEMClientDisconnectionNotification(false) sent
 pub const EE_SCREENS_GAME_LE_REMOVE_HOST: u32 = 0x1d6; // EEARemovePlayer(0xfe) posted
 pub const EE_SCREENS_GAME_LE_WON_REJOIN: u32 = 0x1d7; // -> WON's room rejoined (true without WON)
@@ -270,10 +256,6 @@ pub const LE_FORM_LOAD: u32 = 4;
 pub const LE_FORM_EVENT: u32 = u32::MAX;
 
 // the controls (ee/EEUIManager.h), triggers (lle/UIControl.h), backgrounds and strings (ee/EEStringIDs.h)
-const LE_READY_LABEL: u32 = 1;
-const LE_PING_LABEL: u32 = 6;
-const LE_CHAT_MESSAGES: u32 = 8;
-const LE_CHAT_BOX: u32 = 9;
 const LE_START: u32 = 10;
 const LE_CANCEL: u32 = 11;
 const LE_READY: u32 = 12; // + slot (the check boxes; 233 + slot their bitmaps)
@@ -287,7 +269,6 @@ const LE_TEAM_LABEL: u32 = 94;
 const LE_COLOUR_LABEL: u32 = 110;
 const LE_CITIZENS: u32 = 126;
 const LE_CITIZENS_LABEL: u32 = 142;
-const LE_PING: u32 = 158;
 const LE_READY_BITMAP: u32 = 233;
 const LE_TRANSFER: u32 = 256;
 const LE_GAME_TYPE: u32 = 175;
@@ -335,8 +316,6 @@ const LE_LABEL_LOCK_TEAMS: u32 = 252;
 const LE_LABEL_LOCK_SPEED: u32 = 253;
 const LE_LABEL_CHEATS: u32 = 254;
 const LE_LABEL_VICTORY: u32 = 255;
-const LE_LAG: u32 = 273;
-const LE_ENGINE_HEADER: u32 = 274;
 const LE_ENGINE: u32 = 275; // + slot
 const LE_ENGINE_LABEL: u32 = 291;
 const LE_LOAD_LOAD: u32 = 1;
@@ -349,8 +328,6 @@ const LE_TRIGGER_SELECTION: u32 = 0x3eb;
 const LE_TRIGGER_DOUBLE_CLICK: u32 = 0x3ec;
 const LE_TRIGGER_BUTTON_UP: u32 = 0x3f0;
 const LE_TRIGGER_RIGHT_UP: u32 = 0x3f6;
-const LE_BACKGROUND_MULTI: u32 = 0x89;
-const LE_BACKGROUND_SINGLE: u32 = 0xa2;
 const LE_SHOWN: u32 = 1;
 const LE_HIDDEN: u32 = 0;
 const LE_IDS_PLAY_SCENARIO: u32 = 7082;
@@ -363,8 +340,6 @@ const LE_IDS_COMPUTER: u32 = 30241;
 const LE_IDS_CLOSED: u32 = 30242;
 const LE_IDS_OBSERVE: u32 = 30250;
 const LE_IDS_OFF: u32 = 30280;
-const LE_IDS_ENGINE_HEADER: u32 = 33173;
-const LE_IDS_ENGINE_PING_HEADER: u32 = 33174;
 /// The game type box's lines (random map, saved game, scenario) and the start check's messages in
 /// `EE_SCREENS_START_*`'s order.
 const LE_IDS_GAME_TYPES: [u32; 3] = [31258, 31260, 31259];
@@ -558,14 +533,7 @@ fn selectable_variants<H: LobbyHost + ?Sized>(h: &mut H) -> Vec<bool> {
 
 /// A slot and the lobby's context as the row decisions read them.
 fn slot_view(p: &LobbyPlayer) -> EeScreensLobbySlot {
-    EeScreensLobbySlot {
-        kind: p.r.kind,
-        loaded_type: p.r.loaded_type,
-        slot: p.r.slot,
-        is_local: p.r.is_local,
-        is_ready: p.r.is_ready,
-        b36: p.r.b36,
-    }
+    EeScreensLobbySlot { kind: p.r.kind, slot: p.r.slot, is_local: p.r.is_local, is_ready: p.r.is_ready, b36: p.r.b36 }
 }
 fn context_view<H: LobbyHost + ?Sized>(h: &mut H, host: &LobbyPlayer) -> EeScreensLobbyContext {
     let server = is_server(h);
@@ -603,21 +571,15 @@ pub fn show_player<H: LobbyHost + ?Sized>(
         show(h, F, slot.wrapping_add(LE_READY), plan.ready[0] as u32);
         show(h, F, slot.wrapping_add(LE_READY_BITMAP), plan.ready[1] as u32);
         op(h, F, EE_SCREENS_OP_SET_CHECKBOX, slot.wrapping_add(LE_READY), p.r.is_ready as u32);
-        op(h, F, EE_SCREENS_OP_LE_BITMAP, slot.wrapping_add(LE_READY_BITMAP), p.r.is_ready as u32);
     }
     if flags == LE_INFO_COLOUR || flags == LE_SHOW_ALL {
-        let colour = p.r.color as u32;
         show(h, F, slot.wrapping_add(LE_COLOUR), plan.colour[0] as u32);
         show(h, F, slot.wrapping_add(LE_COLOUR_LABEL), plan.colour[1] as u32);
-        op(h, F, EE_SCREENS_OP_LE_OPACITY, slot.wrapping_add(LE_COLOUR), 0);
-        op(h, F, EE_SCREENS_OP_LE_PLAYER_COLOUR, slot.wrapping_add(LE_COLOUR), colour);
         if op(h, F, EE_SCREENS_OP_LE_HAS_TRIGGER, slot.wrapping_add(LE_COLOUR), LE_TRIGGER_RIGHT_UP) != 0 {
             if let Some(c) = s.lock().unwrap().colours.get_mut(slot as usize) {
                 *c = p.r.color;
             }
         }
-        op(h, F, EE_SCREENS_OP_LE_OPACITY, slot.wrapping_add(LE_COLOUR_LABEL), 0);
-        op(h, F, EE_SCREENS_OP_LE_PLAYER_COLOUR, slot.wrapping_add(LE_COLOUR_LABEL), colour);
     }
     if flags == LE_INFO_TEAM || flags == LE_SHOW_ALL {
         show(h, F, slot.wrapping_add(LE_TEAM), plan.team[0] as u32);
@@ -639,11 +601,6 @@ pub fn show_player<H: LobbyHost + ?Sized>(
     if flags == 0 || flags == LE_INFO_ENGINE || flags == LE_SHOW_ALL {
         show_engine(h, p, host);
     }
-    if flags != 1 && flags != LE_SHOW_ALL {
-        return;
-    }
-    show(h, F, slot.wrapping_add(LE_PING), plan.ping as u32);
-    op(h, F, EE_SCREENS_OP_LE_PING, slot.wrapping_add(LE_PING), p.r.ping.to_bits());
 }
 
 /// `LobbyShowHostRow` (`host_view`) or `LobbyShowClientRow`: the type box (refilled when its menu changes), the name
@@ -716,7 +673,7 @@ fn show_row_controls<H: LobbyHost + ?Sized>(h: &mut H, slot: u32, controls: [u32
     }
 }
 
-/// `LobbyShowName`: the type box or the name label, the name's colour.
+/// `LobbyShowName`: select the type box or the name label.
 fn show_name<H: LobbyHost + ?Sized>(h: &mut H, p: &LobbyPlayer, host: &LobbyPlayer) {
     const F: u32 = LE_FORM_LOBBY;
     let c = context_view(h, host);
@@ -724,15 +681,6 @@ fn show_name<H: LobbyHost + ?Sized>(h: &mut H, p: &LobbyPlayer, host: &LobbyPlay
     let slot = p.r.slot as u32;
     show(h, F, slot.wrapping_add(LE_TYPE), plan.box_mode as u32);
     show(h, F, slot.wrapping_add(LE_NAME), plan.label_mode as u32);
-    let colour = plan.colour & 3;
-    if plan.box_dirty {
-        h.call(F, EE_SCREENS_OP_LE_NAME_COLOUR, slot.wrapping_add(LE_TYPE), colour, 1, 0);
-    }
-    h.call(F, EE_SCREENS_OP_LE_NAME_COLOUR, slot.wrapping_add(LE_NAME), colour, 0, 0);
-    if plan.box_dirty {
-        op(h, F, EE_SCREENS_OP_LE_DIRTY, slot.wrapping_add(LE_TYPE), 0);
-    }
-    op(h, F, EE_SCREENS_OP_LE_DIRTY, slot.wrapping_add(LE_NAME), 0);
 }
 
 /// `LobbyFillEngineBox`: the engines past the box's lines appended.
@@ -915,13 +863,12 @@ pub fn show_game_options<H: LobbyHost + ?Sized>(h: &mut H, source: u32, host: &L
     let text = h.string(id);
     label(h, F, LE_SPEED_LABEL, &text);
     show_option_row(h, edit, LE_SPEED, LE_SPEED_LABEL);
-    // the check boxes: the box set when it differs, the bitmap, the label text; record games stay hidden, the cheat
+    // the check boxes: the box set when it differs, the label text; record games stay hidden, the cheat
     // codes row follows the plan (a multiplayer game keeps it as it is)
     for (i, f) in FLAGS.iter().enumerate() {
         if plan.set_checked[i] {
             op(h, F, EE_SCREENS_OP_SET_CHECKBOX, f.0, flags[i] as u32);
         }
-        op(h, F, EE_SCREENS_OP_LE_BITMAP, f.1, flags[i] as u32);
         let text = h.text_checked(F, EE_SCREENS_TEXT_LE_CHECK_LABEL, f.0).unwrap_or_default();
         label(h, F, f.2, &text);
         let row = if i == 0 {
@@ -1018,7 +965,6 @@ pub fn update_form<H: LobbyHost + ?Sized>(h: &mut H, s: &Mutex<LobbyForm>) {
         set_game_option_events(h);
         set_host_events(h);
     }
-    h.call(F, EE_SCREENS_OP_GROUP, 1, 1, F + 1, 0);
     lock(h, EE_SCREENS_LE_READ_UNLOCK);
 }
 
@@ -1188,37 +1134,19 @@ fn lobby_open<H: LobbyHost + ?Sized>(h: &mut H, s: &Mutex<LobbyForm>) {
         append(h, F, LE_GAME_TYPE, &text);
     }
     s.lock().unwrap().menus = [0; 16];
-    // port: the engine column (EEUIManager's ctor adds it): the rows show their engine; the header replaces the ping
-    // label ("Ping / AI"; single player: "AI")
     for i in 0..16 {
         show(h, F, LE_ENGINE + i, LE_HIDDEN);
         show(h, F, LE_ENGINE_LABEL + i, LE_HIDDEN);
     }
-    let text = h.string(LE_IDS_ENGINE_PING_HEADER);
-    label(h, F, LE_ENGINE_HEADER, &text);
-    show(h, F, LE_ENGINE_HEADER, LE_SHOWN);
-    show(h, F, LE_PING_LABEL, LE_HIDDEN);
 }
 
 /// The single-player Random Map screen opened.
 fn activate<H: LobbyHost + ?Sized>(h: &mut H, s: &Mutex<LobbyForm>) {
     const F: u32 = LE_FORM_EVENT;
-    h.call(F, EE_SCREENS_OP_GROUP, 1, 0, 0, 0);
     lobby_open(h, s);
     trigger(h, F, LE_CANCEL, LE_TRIGGER_BUTTON_UP, EE_SCREENS_LE_CANCEL);
     trigger(h, F, LE_START, LE_TRIGGER_BUTTON_UP, EE_SCREENS_LE_START);
-    show(h, F, LE_CHAT_BOX, LE_HIDDEN);
-    show(h, F, LE_CHAT_MESSAGES, LE_HIDDEN);
-    show(h, F, LE_READY_LABEL, LE_HIDDEN);
-    show(h, F, LE_PING_LABEL, LE_HIDDEN);
-    let text = h.string(LE_IDS_ENGINE_HEADER); // port: the engine column's header without the ping
-    label(h, F, LE_ENGINE_HEADER, &text);
-    op(h, F, EE_SCREENS_OP_LE_KEYBOARD_EVENT, 0, 0);
     show(h, F, LE_START, LE_SHOWN);
-    h.call(F, EE_SCREENS_OP_BACKGROUND, LE_BACKGROUND_MULTI, 0, 0, 0);
-    h.call(F, EE_SCREENS_OP_BACKGROUND, LE_BACKGROUND_SINGLE, 1, 0, 0);
-    op(h, F, EE_SCREENS_OP_LE_BLINKING, LE_LAG, 0);
-    show(h, F, LE_LAG, LE_HIDDEN);
 }
 
 // ---- the start check, the loads
@@ -1517,7 +1445,7 @@ fn change_selection<H: LobbyHost + ?Sized>(h: &mut H, option: i32, control: u32)
     lock(h, EE_SCREENS_LE_WRITE_UNLOCK);
 }
 
-/// A colour button's step (up or down, wrapping in 16): shown on the button, sent.
+/// Step the player colour up or down, wrapping in 16, and send it.
 fn change_colour<H: LobbyHost + ?Sized>(h: &mut H, s: &Mutex<LobbyForm>, control: u32, up: bool) {
     lock(h, EE_SCREENS_LE_WRITE_LOCK);
     let mut p = lobby_player(h, control.wrapping_sub(LE_COLOUR) as u32);
@@ -1537,7 +1465,6 @@ fn change_colour<H: LobbyHost + ?Sized>(h: &mut H, s: &Mutex<LobbyForm>, control
         };
         *c
     };
-    op(h, LE_FORM_EVENT, EE_SCREENS_OP_LE_PLAYER_COLOUR, control, colour as u32);
     p.r.color = colour;
     player_info(h, LE_INFO_COLOUR, p.r.slot, p.r.color as u32);
     put_lobby_player(h, p.r.slot, &p);

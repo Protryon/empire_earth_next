@@ -663,15 +663,7 @@ fn control_text(name: &str, index: usize, control: usize) -> String {
 pub fn controls_digest(condition: bool, out: &mut Vec<String>) {
     let (labels, sliders, checks, radios, combos, scenario, lists) = if condition {
         let t = x::condition_controls();
-        (
-            t.labels.to_vec(),
-            vec![t.slider],
-            t.checks.to_vec(),
-            t.radios.to_vec(),
-            t.combos.to_vec(),
-            t.scenario.to_vec(),
-            vec![],
-        )
+        (t.labels.to_vec(), vec![t.slider], Vec::new(), Vec::new(), t.combos.to_vec(), t.scenario.to_vec(), vec![])
     } else {
         let t = x::effect_controls();
         (
@@ -694,6 +686,18 @@ pub fn controls_digest(condition: bool, out: &mut Vec<String>) {
     }
     for (i, &c) in checks.iter().enumerate() {
         out.push(format!("{} checked={}", control_text("check", i, c), h(O::CheckIsChecked, c, &[])));
+    }
+    if condition {
+        let model = x::editor_snapshot();
+        let ty = model.trigger_types.condition;
+        for (i, checked) in model.trigger_draft.condition_checks.iter().enumerate() {
+            let mode = u8::from(ty == 6 || (ty == 4 && i < 2));
+            out.push(format!("  check{i} mode={mode} checked={}", u8::from(*checked)));
+        }
+        let mode = u8::from(ty == 2);
+        for i in 0..2 {
+            out.push(format!("  radio{i} mode={mode}"));
+        }
     }
     for (i, &r) in radios.iter().enumerate() {
         out.push(control_text("radio", i, r));
@@ -1118,7 +1122,72 @@ pub fn form_digest(first: u32, last: u32, group: i32, out: &mut Vec<String>) {
             }
             continue;
         }
+        if let Some(side) = snapshot.player_headings.tech_side_at(i) {
+            if group < 0 || group == 5 {
+                let list = &snapshot.tech_lists[side as usize];
+                let id = side.id();
+                let left = 245 + 300 * side as usize;
+                let n = list.ids.len();
+                let selected = selection_text(list.selected.map(|index| index as u32));
+                let mut line=format!("  c{i} EESEUITechListBox id=0x{id:x} ix={i} g={} r={left},74,{},523 m=1 bg=0.4,0,0,0 b=3 h=0 fg=0.996078,0.968627,0.12549 tr=1 fh=16 '' n={n} sel={selected}",player_groups[1],left+249);
+                for (k, label) in list.labels.iter().take(6).enumerate() {
+                    line += &format!("{}'{label}'", if k == 0 { " " } else { "|" });
+                }
+                out.push(line);
+            }
+            continue;
+        }
         if let Some(id) = snapshot.player_headings.player_row_id(i) {
+            if let Some(row) = crate::screens::editor_players::citizens_row(id & !1) {
+                if group < 0 || group == 4 {
+                    let settings = snapshot.player_checks[row];
+                    let mode = u8::from(settings.show_ai);
+                    let [left, y, right, bottom] = settings.citizens.rect;
+                    let value = settings.citizens.value;
+                    let group_name = &player_groups[0];
+                    if id.is_multiple_of(2) {
+                        out.push(format!("  c{i} UISlider id=0x{id:x} ix={i} g={group_name} r={left},{y},{right},{bottom} m={mode} bg=0,0,0,0 b=2 h=0 v={value} max=100 e0=UIESliderChange"));
+                    } else {
+                        out.push(format!("  c{i} UITextLabel id=0x{id:x} ix={i} g={group_name} r=690,{y},739,{bottom} m={mode} bg=0.501961,0,0,0 b=0 h=0 fg=0.996078,0.968627,0.12549 tr=1 fh=16 '' lines=1 '{value}'"));
+                    }
+                }
+                continue;
+            }
+            use crate::screens::editor_players::PlayerIdentity;
+            if let Some(player) = PlayerIdentity::title_row(id) {
+                if group < 0 || group == 4 {
+                    let y = 130 + (player - 1) * 26;
+                    let title = PlayerIdentity::title(player, editor_string);
+                    let mode = u8::from(snapshot.player_identities[player].title_shown);
+                    out.push(format!(
+                        "  c{i} UITextLabel id=0x13d ix={i} g={} r=5,{y},104,{} m={mode} bg=0.4,0,0,0 b=0 h=0 fg=0.996078,0.968627,0.12549 tr=1 fh=16 '' lines=1 '{title}'",
+                        player_groups[0], y+23
+                    ));
+                }
+                continue;
+            }
+            if let Some(player) = PlayerIdentity::name_row(id) {
+                if group < 0 || group == 4 {
+                    let y = 130 + (player - 1) * 26;
+                    let identity = &snapshot.player_identities[player];
+                    out.push(format!(
+                        "  c{i} UIEditBox id=0x{id:x} ix={i} g={} r=145,{y},319,{} m={} bg=0.501961,0,0,0 b=2 h=0 fg=0.996078,0.968627,0.12549 tr=1 fh=16 '' lines=1 '{}'",
+                        player_groups[0], y+19, u8::from(identity.name_shown), identity.text()
+                    ));
+                }
+                continue;
+            }
+            if let Some(field) = crate::screens::editor_players::PlayerResource::by_id(id) {
+                if group < 0 || group == 4 {
+                    let (x, y) = field.origin();
+                    let (shown, text) = field.read(&snapshot.player_resources);
+                    out.push(format!(
+                        "  c{i} UIEditBox id=0x{id:x} ix={i} g={} r={x},{y},{},{} m={} bg=0.4,0,0,0 b=2 h=0 fg=0.996078,0.968627,0.12549 tr=1 fh=16 '' lines=1 '{text}'",
+                        player_groups[0], x+54,y+23,u8::from(shown)
+                    ));
+                }
+                continue;
+            }
             if let Some(check) = crate::screens::editor_players::PlayerCheck::by_id(id) {
                 if group < 0 || group == 4 {
                     let (x, y) = check.origin();
@@ -1138,6 +1207,38 @@ pub fn form_digest(first: u32, last: u32, group: i32, out: &mut Vec<String>) {
                     "  c{i} EESEBSelect id=0x{:x} ix={i} g={} r=500,{y},539,{} m=1 bg=1,0,0,0 b=3 h=0 fg=1,1,1 tr=1 fh=16 '{}'",
                     0x156 + arrow as u32, player_groups[1], y+24, arrow.caption()
                 ));
+            }
+            continue;
+        }
+        if let Some(id) = snapshot.game_options.control_at(i) {
+            if group < 0 || group == 8 {
+                let mut options = snapshot.game_options;
+                let group_name = &player_groups[2];
+                if let Some(slider) = options.slider(id) {
+                    let [left, y, right, bottom] = slider.rect;
+                    let event = if id == crate::screens::editor_players::options::UNIT_LIMIT {
+                        "EESEERust"
+                    } else {
+                        "UIESliderChange"
+                    };
+                    out.push(format!("  c{i} UISlider id=0x{id:x} ix={i} g={group_name} r={left},{y},{right},{bottom} m=1 bg=0.4,0,0,0 b=2 h=0 v={} max={} e0={event}",slider.value,slider.max));
+                } else if let Some(label) = options.label(id, snapshot.player_counts.count(), editor_string) {
+                    let (kind, [left, top, right, bottom], checked) = match id {
+                        0x15f => ("UITextLabel", [600, 100, 774, 113], String::new()),
+                        0x16a => ("UITextLabel", [725, 114, 774, 127], String::new()),
+                        0x161 => ("UITextLabel", [600, 134, 724, 147], String::new()),
+                        0x162 => ("UITextLabel", [725, 134, 774, 147], String::new()),
+                        0x163 => ("UITextLabel", [600, 152, 774, 165], String::new()),
+                        0x165 => ("UITextLabel", [725, 166, 774, 179], String::new()),
+                        _ => {
+                            let index =
+                                crate::screens::editor_players::options::CHECKS.iter().position(|&k| k == id).unwrap();
+                            let y = 190 + 24 * index;
+                            ("UICheckBox", [600, y, 774, y + 19], format!(" k={}", u8::from(options.checks[index])))
+                        }
+                    };
+                    out.push(format!("  c{i} {kind} id=0x{id:x} ix={i} g={group_name} r={left},{top},{right},{bottom} m=1 bg=0.4,0,0,0 b=0 h=0{checked} fg=0.996078,0.968627,0.12549 tr=1 fh=14 '' lines=1 '{label}'"));
+                }
             }
             continue;
         }
@@ -1531,28 +1632,29 @@ pub(crate) fn brush_text(brush: crate::screens::editor_form::EditorBrush) -> Str
 
 /// The player tab's two tech lists: each one's techs (ids, in order), lines, selection and the lines CopyData marks.
 pub fn tech_digest(out: &mut Vec<String>) {
-    use crate::screens::shells_tech::*;
-    for id in [0x154i64, 0x155] {
-        // kSERBUnitTypesTechList, kSERBUnitTypesOtherTechList
-        let l = x::control_by_id(id);
-        h(O::ListCopyData, l, &[]);
-        let count = x::shell_op(l, EE_SCREENS_SKOP_TECH_COUNT, 0, 0) as i32;
+    use crate::screens::editor_players::tech::Side;
+    let model = x::editor_snapshot();
+    for side in Side::ALL {
+        let id = side.id();
+        let list = &model.tech_lists[side as usize];
         let mut s = format!(
-            "  techs {id} n={count} lines={} sel={} marked",
-            x::line_count(l),
-            selection_text(sel(O::ListSelection, l))
+            "  techs {id} n={} lines={} sel={} marked",
+            list.ids.len(),
+            list.labels.len(),
+            selection_text(list.selected.map(|i| i as u32))
         );
-        for d in 0..x::shell_op(l, EE_SCREENS_SKOP_TECH_MARKED_COUNT, 0, 0) as i32 {
-            s += &format!(" {}", x::shell_op(l, EE_SCREENS_SKOP_TECH_MARKED_AT, d as i64, 0));
+        #[cfg(not(test))]
+        for row in crate::screens::editor_players::tech::live::marks(list, side, model.player_selector.index() as u32) {
+            s += &format!(" {row}");
         }
         s += " ids";
-        for k in 0..count {
-            s += &format!(" {}", x::shell_op(l, EE_SCREENS_SKOP_TECH_AT, k as i64, 0));
+        for t in list.ids.iter() {
+            s += &format!(" {t}");
         }
         out.push(s);
         let mut s = "  lines".to_string();
-        for k in 0..x::line_count(l) {
-            s += &format!("{}'{}'", if k == 0 { " " } else { "|" }, ht(O::ListData, l, k as i64));
+        for (k, label) in list.labels.iter().enumerate() {
+            s += &format!("{}'{label}'", if k == 0 { " " } else { "|" });
         }
         out.push(s);
     }

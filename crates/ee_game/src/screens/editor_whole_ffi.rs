@@ -217,11 +217,6 @@ impl SeeHost for Host {
             return r;
         }
         use crate::screens::editor_events as ev;
-        if op == ev::EE_SCREENS_SEE_OP_MAX_PLAYERS {
-            #[allow(clippy::unnecessary_cast)] // c_long: 32 bits on Windows, 64 on LP64
-            let max = crate::gamecpp::records::g_fields().mMaxPlayers as i32;
-            return max;
-        }
         let statement = match op {
             ev::EE_SCREENS_SEE_OP_HAS_EDITOR => ev::EE_SCREENS_SEEX_HAS_EDITOR,
             ev::EE_SCREENS_SEE_OP_EPOCH_COUNT => tabsx::EE_SCREENS_SEEX_EPOCH_COUNT,
@@ -291,13 +286,6 @@ pub unsafe fn ee_screens_see_slider(
     }
 }
 
-/// A control the check box event shows and hides (`EESEECheckDisplay::mControls.push_back`).
-pub fn ee_screens_see_push_control(event: &SeeEventRef, control: *mut c_void) {
-    if let Some(e) = event.lock().unwrap_or_else(|e| e.into_inner()).as_mut() {
-        e.push_control(control as usize);
-    }
-}
-
 /// The object/area event's label, scenario combo box and area control (`EESEEUseObjectArea`'s constructor).
 pub fn ee_screens_see_object_area(event: &SeeEventRef, label: *mut c_void, combo: *mut c_void, area: *mut c_void) {
     if let Some(e) = event.lock().unwrap_or_else(|e| e.into_inner()).as_mut() {
@@ -313,19 +301,17 @@ pub fn ee_screens_see_objects(event: &SeeEventRef, a: *mut c_void, b: *mut c_voi
     }
 }
 
-/// A slider event of `kind` (`EE_SCREENS_SEE_SLIDER_CHANGE` or `EE_SCREENS_SEE_UNIT_LIMIT`) made with its label,
-/// format, scale and offset (`EESEENewSliderChange`, `EESEENewUnitLimit`).
+/// A slider event made with its label, format, scale and offset.
 ///
 /// # Safety
 /// `format` is NUL-terminated (or NULL).
 pub unsafe fn ee_screens_see_new_slider(
-    kind: u32,
     label: *mut c_void,
     format: *const core::ffi::c_char,
     scale: f32,
     offset: f32,
 ) -> Option<SeeEventRef> {
-    let event = ee_screens_see_new(kind, core::ptr::null_mut())?;
+    let event = ee_screens_see_new(crate::screens::editor_events::EE_SCREENS_SEE_SLIDER_CHANGE, core::ptr::null_mut())?;
     unsafe { ee_screens_see_slider(&event, label, format, scale, offset) };
     Some(event)
 }

@@ -18,16 +18,11 @@ use core::cell::RefCell;
 use ee_sim::scenario::fields::EeScenarioConditionFields;
 
 use crate::screens::editor_effects::*;
-use crate::screens::editor_events::EE_SCREENS_SEE_CHECK_DISPLAY;
+use crate::screens::editor_form::SharedEditorModel;
 use crate::screens::editor_players::SeplHost;
-use crate::screens::scenario_editor::{EE_SCREENS_SE_CONDITION_PLAYER_RESOURCE, EE_SCREENS_SE_SELECT_NAME};
 
 /// One call's context over a condition.
 pub type Cx<'a, H> = Fx<'a, H, EeScenarioConditionFields>;
-
-/// `kControlTriggerUnchecked`, `EnterPressed`.
-const T_UNCHECKED: i32 = 0x3ea;
-const T_ENTER: i32 = 0x3f1;
 
 /// The condition types (`kSMCondition*`): always true, player attribute, player technology, trigger attribute,
 /// player diplomacy, game attribute, chat message.
@@ -36,29 +31,26 @@ const PLAYER_ATTRIBUTE: u32 = 2;
 const PLAYER_TECHNOLOGY: u32 = 3;
 const TRIGGER_ATTRIBUTE: u32 = 4;
 const PLAYER_DIPLOMACY: u32 = 5;
-const GAME_ATTRIBUTE: u32 = 6;
+pub(crate) const GAME_ATTRIBUTE: u32 = 6;
 const CHAT_MESSAGE: u32 = 7;
 
-/// Every condition type (`EESETSCondition::mTypes`): the research type's technologies (`mTechnologies`, listed on
-/// its first Show) and the player attribute type's radio buttons' event (`mEvent`).
+/// The shared condition draft and the technologies listed on first display.
 #[derive(Debug, Default)]
 pub struct ConditionTypes {
+    pub(crate) model: SharedEditorModel,
     pub techs: RefCell<Vec<i32>>,
-    pub resource_event: usize,
 }
 
 impl ConditionTypes {
-    /// The constructors (`EESETSCondition`'s `new`s): the player attribute type's event made.
-    pub fn new<H: SeplHost + ?Sized>(c: &mut Cx<H>) -> ConditionTypes {
-        ConditionTypes {
-            techs: RefCell::new(Vec::new()),
-            resource_event: c.screen_event(EE_SCREENS_SE_CONDITION_PLAYER_RESOURCE),
-        }
+    pub(crate) fn new(model: SharedEditorModel) -> Self {
+        Self { model, ..Default::default() }
     }
 
-    /// The destructors: the player attribute type's event released.
-    pub fn destroy<H: SeplHost + ?Sized>(&self, c: &mut Cx<H>) {
-        c.release(self.resource_event);
+    /// These two dropdowns and the amount field are mutually exclusive.
+    pub(crate) fn show_comparison<H: SeplHost + ?Sized>(&self, c: &mut Cx<H>) {
+        let compare = self.model.lock().trigger_draft.compare_player_attribute;
+        c.display(PLAYER, 1, compare);
+        c.display(COMBO, 2, compare);
     }
 
     /// The type `ty`'s slot (`EE_SCREENS_SEET_STORE`, `_HIDE`, `_LOAD`, `_SHOW`).
@@ -67,10 +59,10 @@ impl ConditionTypes {
             ALWAYS_TRUE => {} // The editor model hides the built-in entry controls.
             PLAYER_ATTRIBUTE => self.player_attribute(c, slot),
             PLAYER_TECHNOLOGY => self.player_technology(c, slot),
-            TRIGGER_ATTRIBUTE => trigger_attribute(c, slot),
+            TRIGGER_ATTRIBUTE => trigger_attribute(c, &self.model, slot),
             PLAYER_DIPLOMACY => diplomacy(c, slot),
-            GAME_ATTRIBUTE => game(c, slot),
-            CHAT_MESSAGE => chat(c, slot),
+            GAME_ATTRIBUTE => game(c, &self.model, slot),
+            CHAT_MESSAGE => chat(c, &self.model, slot),
             _ => {}
         }
     }
@@ -138,42 +130,28 @@ impl ConditionTypes {
                 if let Some(s) = c.selection(COMBO, 1) {
                     c.e().mOperator = s as u32;
                 }
-                c.e().mAmount = c.text_int(EDIT, 0) as u32;
+                c.e().mAmount = self.model.lock().trigger_draft.number(0);
                 c.e().mOtherPlayer = c.player(1) as u32;
                 if let Some(s) = c.selection(COMBO, 2) {
                     c.e().mOtherAttribute = s as u32;
                 }
-                c.e().mUsesPlayerAttribute = c.checked(RADIO, 1);
+                c.e().mUsesPlayerAttribute = self.model.lock().trigger_draft.compare_player_attribute;
             }
             EE_SCREENS_SEET_HIDE => {
-                for (a, k) in [
-                    (LABEL, 0),
-                    (PLAYER, 0),
-                    (LABEL, 2),
-                    (COMBO, 0),
-                    (COMBO, 1),
-                    (RADIO, 0),
-                    (RADIO, 1),
-                    (EDIT, 0),
-                    (PLAYER, 1),
-                    (COMBO, 2),
-                ] {
+                for (a, k) in [(LABEL, 0), (PLAYER, 0), (LABEL, 2), (COMBO, 0), (COMBO, 1), (PLAYER, 1), (COMBO, 2)] {
                     c.hide(a, k);
                 }
-                c.event_null(RADIO, 0, T_CHECKED);
-                c.event_null(RADIO, 1, T_CHECKED);
             }
             EE_SCREENS_SEET_LOAD => {
                 let e = *c.e();
                 c.set_player(0, e.mPlayer as u32);
                 c.select(COMBO, 0, e.mAttribute as u32);
                 c.select(COMBO, 1, e.mOperator as u32);
-                c.number(EDIT, 0, e.mAmount as i32);
+                self.model.lock().trigger_draft.set_number(0, &e.mAmount.to_string());
                 c.set_player(1, e.mOtherPlayer as u32);
                 c.select(COMBO, 2, e.mOtherAttribute as u32);
-                let k = if e.mUsesPlayerAttribute { 1 } else { 0 };
-                c.check(k);
-                c.event_process(self.resource_event, RADIO, k);
+                self.model.lock().trigger_draft.compare_player_attribute = e.mUsesPlayerAttribute;
+                self.show_comparison(c);
             }
             EE_SCREENS_SEET_SHOW => {
                 c.set_rect(LABEL, 0, 4.0, 616.0, 300.0, 20.0);
@@ -209,16 +187,9 @@ impl ConditionTypes {
                 c.locate(COMBO, 1, x, y);
                 c.show(COMBO, 1);
 
-                let x = c.right(COMBO, 1) + 5.0;
-                radio(c, 0, IDS_USE_AMOUNT, x, y);
-                let y1 = c.bottom(RADIO, 0) + 5.0;
-                radio(c, 1, IDS_USE_PLAYER_ATTRIBUTE, x, y1);
-
-                let x = c.right(RADIO, 0) + 5.0;
-                let y = c.top(RADIO, 0);
-                c.number(EDIT, 0, 0);
-                c.locate(EDIT, 0, x, y);
-                c.show(EDIT, 0);
+                // The 150-wide comparison radios start five pixels after the operator.
+                let x = c.right(COMBO, 1) + 5.0 + 149.0 + 5.0;
+                self.model.lock().trigger_draft.set_number(0, "0");
                 c.locate(PLAYER, 1, x, y);
                 c.player_flags(1, 0xde);
                 c.show(PLAYER, 1);
@@ -227,9 +198,8 @@ impl ConditionTypes {
                 c.width(COMBO, 2, 125);
                 c.locate(COMBO, 2, x, y);
                 c.show(COMBO, 2);
-                c.event_set(RADIO, 0, T_CHECKED, self.resource_event);
-                c.event_set(RADIO, 1, T_CHECKED, self.resource_event);
-                c.check(0);
+                self.model.lock().trigger_draft.compare_player_attribute = false;
+                self.show_comparison(c);
             }
             _ => {}
         }
@@ -270,28 +240,20 @@ fn attribute_names<H: SeplHost + ?Sized>(c: &mut Cx<H>) -> Vec<Vec<u8>> {
 }
 
 /// `EESETSCTChatMessage`: a chat message contains a text.
-fn chat<H: SeplHost + ?Sized>(c: &mut Cx<H>, slot: u32) {
+fn chat<H: SeplHost + ?Sized>(c: &mut Cx<H>, model: &SharedEditorModel, slot: u32) {
     match slot {
         EE_SCREENS_SEET_STORE => {
-            let text = c.get_text(TEXT, 0);
+            let text = model.lock().trigger_draft.chat.clone();
             c.set_effect_text(EE_SCREENS_SEET_S_CHAT, &text);
         }
-        EE_SCREENS_SEET_HIDE => {
-            c.hide(TEXT, 0);
-            c.hide(LABEL, 0);
-        }
+        EE_SCREENS_SEET_HIDE => c.hide(LABEL, 0),
         EE_SCREENS_SEET_LOAD => {
             let text = c.effect_text(EE_SCREENS_SEET_S_CHAT);
-            c.text(TEXT, 0, &text);
+            model.lock().trigger_draft.set_chat(&text);
         }
         EE_SCREENS_SEET_SHOW => {
             label(c, 0, IDS_GAME_CHAT, 4.0, 616.0, 300.0, 20.0);
-            c.text(TEXT, 0, b"");
-            c.set_rect(TEXT, 0, 14.0, 641.0, 290.0, 20.0);
-            c.show(TEXT, 0);
-            let ev = c.screen_event(EE_SCREENS_SE_SELECT_NAME);
-            c.event_set(TEXT, 0, T_ENTER, ev);
-            c.release(ev);
+            model.lock().trigger_draft.set_chat(b"");
         }
         _ => {}
     }
@@ -359,111 +321,86 @@ fn diplomacy<H: SeplHost + ?Sized>(c: &mut Cx<H>, slot: u32) {
     }
 }
 
-/// A check box of the game condition at (x, y), 200 wide: its text, shown, its checked and unchecked event showing
-/// or hiding `controls` with it, yellow.
-fn game_check<H: SeplHost + ?Sized>(c: &mut Cx<H>, k: u32, id: u32, x: f32, y: f32, controls: &[(u32, u32)]) {
-    c.locate(CHECK, k, x, y);
-    c.width(CHECK, k, 200);
-    c.text_font(CHECK, k, id, FONT_534);
-    c.show(CHECK, k);
-    let ev = c.see_event(EE_SCREENS_SEE_CHECK_DISPLAY);
-    c.event_set(CHECK, k, T_CHECKED, ev);
-    c.event_set(CHECK, k, T_UNCHECKED, ev);
-    for &(a, i) in controls {
-        c.event_push(ev, a, i);
-    }
-    c.release(ev);
-    c.yellow(CHECK, k);
+/// The remaining native fields follow the same check states as the elapsed time inputs.
+pub(crate) fn show_game_fields<H: SeplHost + ?Sized>(c: &mut Cx<H>, model: &SharedEditorModel) {
+    let [difficulty, elapsed, hour] = model.lock().trigger_draft.condition_checks;
+    c.display(COMBO, 0, difficulty);
+    c.display(LABEL, 1, elapsed);
+    c.display(LABEL, 2, elapsed);
+    c.display(SLIDER, 0, hour);
+    c.display(LABEL, 3, hour);
 }
 
 /// `EESETSCTGame`: the difficulty, an elapsed time window and the hour.
-fn game<H: SeplHost + ?Sized>(c: &mut Cx<H>, slot: u32) {
+fn game<H: SeplHost + ?Sized>(c: &mut Cx<H>, model: &SharedEditorModel, slot: u32) {
     match slot {
         EE_SCREENS_SEET_STORE => {
-            c.e().mUsesDifficulty = c.checked(CHECK, 0);
+            let [difficulty, elapsed, hour] = model.lock().trigger_draft.condition_checks;
+            c.e().mUsesDifficulty = difficulty;
             if let Some(s) = c.selection(COMBO, 0) {
                 c.e().mDifficulty = s as u32;
             }
-            c.e().mUsesElapsedTime = c.checked(CHECK, 1);
-            c.e().mMinTime = c.text_int(EDIT, 0) as u32;
-            c.e().mMaxTime = c.text_int(EDIT, 1) as u32;
+            c.e().mUsesElapsedTime = elapsed;
+            {
+                let model = model.lock();
+                c.e().mMinTime = model.trigger_draft.number(0);
+                c.e().mMaxTime = model.trigger_draft.number(1);
+            }
             // a typed minimum above the maximum raises the maximum
             if c.e().mMinTime > c.e().mMaxTime {
                 c.e().mMaxTime = c.e().mMinTime;
             }
-            c.e().mUsesHour = c.checked(CHECK, 2);
+            c.e().mUsesHour = hour;
             c.e().mHour = c.slider(0) as u32;
         }
         EE_SCREENS_SEET_HIDE => {
-            for (a, k) in [(LABEL, 0), (CHECK, 0), (COMBO, 0), (CHECK, 1), (LABEL, 1), (EDIT, 0), (LABEL, 2), (EDIT, 1)]
-            {
+            for (a, k) in [(LABEL, 0), (COMBO, 0), (LABEL, 1), (LABEL, 2)] {
                 c.hide(a, k);
             }
             c.align(LABEL, 2, AL_LEFT);
             c.align(LABEL, 1, AL_LEFT);
-            c.hide(CHECK, 2);
             c.hide(SLIDER, 0);
             c.event_null(SLIDER, 0, T_RANGE);
             c.hide(LABEL, 3);
-            for k in [2, 0, 1] {
-                c.event_null(CHECK, k, T_CHECKED);
-                c.event_null(CHECK, k, T_UNCHECKED);
-            }
         }
         EE_SCREENS_SEET_LOAD => {
             let e = *c.e();
-            c.set_checked(0, e.mUsesDifficulty);
             c.select(COMBO, 0, e.mDifficulty as u32);
-            c.set_checked(1, e.mUsesElapsedTime);
-            c.number(EDIT, 0, e.mMinTime as i32);
-            c.number(EDIT, 1, e.mMaxTime as i32);
-            c.set_checked(2, e.mUsesHour);
+            {
+                let mut model = model.lock();
+                model.trigger_draft.condition_checks = [e.mUsesDifficulty, e.mUsesElapsedTime, e.mUsesHour];
+                model.trigger_draft.set_number(0, &e.mMinTime.to_string());
+                model.trigger_draft.set_number(1, &e.mMaxTime.to_string());
+            }
             c.set_slider(0, e.mHour as i32);
+            show_game_fields(c, model);
         }
         EE_SCREENS_SEET_SHOW => {
             label(c, 0, IDS_GAME_CONDITION_DETAILS, 4.0, 616.0, 300.0, 20.0);
             let x = c.left(LABEL, 0) + 10.0;
             let y = c.bottom(LABEL, 0) + 10.0;
-            game_check(c, 0, IDS_DIFFICULTY_LEVEL_AT, x, y, &[(COMBO, 0)]);
-            let y = c.bottom(CHECK, 0) + 3.0;
+            // The check boxes occupy 200 by 20 pixels, with inclusive bounds.
+            let y = y + 19.0 + 3.0;
             c.clear(COMBO, 0);
             c.append_ids(COMBO, 0, IDS_TRIGGER_EASY, IDS_TRIGGER_HARD);
             c.width(COMBO, 0, 200);
             c.locate(COMBO, 0, x, y);
             c.show(COMBO, 0);
 
-            let x = c.right(COMBO, 0) + 10.0;
-            let y = c.top(CHECK, 0);
-            game_check(c, 1, IDS_ELAPSED_TIME_IS, x, y, &[(LABEL, 1), (EDIT, 0), (LABEL, 2), (EDIT, 1)]);
-
-            let x = c.left(CHECK, 1) + 40.0;
-            let y = c.bottom(CHECK, 1) + 3.0;
+            let elapsed_x = c.right(COMBO, 0) + 10.0;
+            let x = elapsed_x + 40.0;
             c.set_rect(LABEL, 1, x, y, 60.0, 20.0);
             c.text_id(LABEL, 1, IDS_TRIGGER_EDITOR_MIN);
             c.align(LABEL, 1, AL_CENTER);
             c.show(LABEL, 1);
-            let y = c.bottom(LABEL, 1) + 3.0;
-            c.locate(EDIT, 0, x, y);
-            c.number(EDIT, 0, 0);
-            c.show(EDIT, 0);
-
             let x = c.right(LABEL, 1) + 10.0;
             let y = c.top(LABEL, 1);
             c.set_rect(LABEL, 2, x, y, 60.0, 20.0);
             c.text_id(LABEL, 2, IDS_TRIGGER_EDITOR_MAX);
             c.align(LABEL, 2, AL_CENTER);
             c.show(LABEL, 2);
-            let y = c.bottom(LABEL, 2) + 3.0;
-            c.locate(EDIT, 1, x, y);
-            c.number(EDIT, 1, 0);
-            c.show(EDIT, 1);
-
-            let x = c.right(CHECK, 1) + 10.0;
-            let y = c.top(CHECK, 0);
-            game_check(c, 2, IDS_HOUR_IS_AT_LEAST, x, y, &[(SLIDER, 0), (LABEL, 3)]);
-
-            let x = c.left(CHECK, 2) + 60.0;
-            let y = c.bottom(CHECK, 2) + 3.0;
+            model.lock().trigger_draft.condition_numbers = ["0".into(), "0".into()];
+            let x = elapsed_x + 199.0 + 10.0 + 60.0;
             c.range(0, 0, 0x17);
             c.locate(SLIDER, 0, x, y);
             c.page_size(0, 1);
@@ -476,25 +413,24 @@ fn game<H: SeplHost + ?Sized>(c: &mut Cx<H>, slot: u32) {
             let v = c.slider(0);
             c.number(LABEL, 3, v);
             c.align(LABEL, 3, AL_CENTER);
-            c.show(LABEL, 3);
+            show_game_fields(c, model);
         }
         _ => {}
     }
 }
 
 /// `EESETSCTTriggerAttribute`: a trigger is on or has fired.
-fn trigger_attribute<H: SeplHost + ?Sized>(c: &mut Cx<H>, slot: u32) {
+fn trigger_attribute<H: SeplHost + ?Sized>(c: &mut Cx<H>, model: &SharedEditorModel, slot: u32) {
     match slot {
         EE_SCREENS_SEET_STORE => {
             if let Some(s) = c.selection(SCEN, 0) {
                 c.e().mTrigger = s as u32;
             }
-            c.e().mIsTriggerOn = c.checked(CHECK, 0);
-            c.e().mHasTriggerFired = c.checked(CHECK, 1);
+            let [on, fired, _] = model.lock().trigger_draft.condition_checks;
+            c.e().mIsTriggerOn = on;
+            c.e().mHasTriggerFired = fired;
         }
         EE_SCREENS_SEET_HIDE => {
-            c.hide(CHECK, 1);
-            c.hide(CHECK, 0);
             c.hide(SCEN, 0);
             c.hide(LABEL, 0);
             c.hide(LABEL, 1);
@@ -502,8 +438,7 @@ fn trigger_attribute<H: SeplHost + ?Sized>(c: &mut Cx<H>, slot: u32) {
         EE_SCREENS_SEET_LOAD => {
             let e = *c.e();
             c.select(SCEN, 0, e.mTrigger as u32);
-            c.set_checked(0, e.mIsTriggerOn);
-            c.set_checked(1, e.mHasTriggerFired);
+            model.lock().trigger_draft.condition_checks[..2].copy_from_slice(&[e.mIsTriggerOn, e.mHasTriggerFired]);
         }
         EE_SCREENS_SEET_SHOW => {
             label(c, 0, IDS_TRIGGER_CONDITION_ATTRIBUTES, 4.0, 616.0, 300.0, 20.0);
@@ -514,16 +449,6 @@ fn trigger_attribute<H: SeplHost + ?Sized>(c: &mut Cx<H>, slot: u32) {
             c.width(SCEN, 0, 0x122);
             c.show(SCEN, 0);
             c.scen_mode(0, MODE_TRIGGER);
-            let x = c.right(SCEN, 0) + 10.0;
-            let mut y = 666.0;
-            for (k, id) in [(0, IDS_IS_ON), (1, IDS_HAS_FIRED)] {
-                c.locate(CHECK, k, x, y);
-                c.width(CHECK, k, 100);
-                c.text_font(CHECK, k, id, FONT_534);
-                c.show(CHECK, k);
-                c.yellow(CHECK, k);
-                y = c.bottom(CHECK, k) + 10.0;
-            }
         }
         _ => {}
     }
@@ -550,7 +475,6 @@ mod tests {
                 }
                 EE_SCREENS_SEET_OP_SELECTION => 2,
                 EE_SCREENS_SEET_OP_PLAYER => 3,
-                EE_SCREENS_SEET_OP_TEXT_INT => 7,
                 EE_SCREENS_SEET_OP_SLIDER => 9,
                 EE_SCREENS_SEET_OP_CHECKED => 1,
                 EE_SCREENS_SEET_OP_TECHS => 3,
@@ -583,9 +507,45 @@ mod tests {
     }
 
     #[test]
+    fn game_and_trigger_checks_reload_independently() {
+        let types = ConditionTypes::default();
+        let mut f = EeScenarioConditionFields {
+            mUsesDifficulty: true,
+            mUsesHour: true,
+            mHasTriggerFired: true,
+            ..Default::default()
+        };
+        let h = run(GAME_ATTRIBUTE, EE_SCREENS_SEET_LOAD, &mut f, &types);
+        let shown = h
+            .ops
+            .iter()
+            .filter(|(op, _)| *op == EE_SCREENS_SEET_OP_DISPLAY)
+            .map(|(_, i)| (i[0], i[1], i[2]))
+            .collect::<Vec<_>>();
+        assert_eq!(
+            shown,
+            [
+                (COMBO as i32, 0, 1),
+                (LABEL as i32, 1, 0),
+                (LABEL as i32, 2, 0),
+                (SLIDER as i32, 0, 1),
+                (LABEL as i32, 3, 1)
+            ]
+        );
+        run(TRIGGER_ATTRIBUTE, EE_SCREENS_SEET_LOAD, &mut f, &types);
+        assert_eq!(types.model.lock().trigger_draft.condition_checks, [false, true, true]);
+        f.mHasTriggerFired = false;
+        run(TRIGGER_ATTRIBUTE, EE_SCREENS_SEET_STORE, &mut f, &types);
+        assert!(!f.mIsTriggerOn && f.mHasTriggerFired);
+    }
+
+    #[test]
     fn game_store_raises_the_maximum_and_reads_the_hour() {
         let mut f = EeScenarioConditionFields::default();
-        run(GAME_ATTRIBUTE, EE_SCREENS_SEET_STORE, &mut f, &ConditionTypes::default());
+        let types = ConditionTypes::default();
+        types.model.lock().trigger_draft.condition_checks = [true; 3];
+        types.model.lock().trigger_draft.condition_numbers = ["7".into(), "3".into()];
+        run(GAME_ATTRIBUTE, EE_SCREENS_SEET_STORE, &mut f, &types);
         assert!(f.mUsesDifficulty && f.mUsesElapsedTime && f.mUsesHour);
         assert_eq!((f.mDifficulty, f.mMinTime, f.mMaxTime, f.mHour), (2, 7, 7, 9));
     }
@@ -625,14 +585,24 @@ mod tests {
     }
 
     #[test]
-    fn player_attribute_load_checks_and_processes_the_radio() {
-        let types = ConditionTypes { resource_event: 77, ..Default::default() };
+    fn player_attribute_load_and_store_follow_the_comparison_mode() {
+        let types = ConditionTypes::default();
         let mut f = EeScenarioConditionFields { mUsesPlayerAttribute: true, ..Default::default() };
-        let h = run(PLAYER_ATTRIBUTE, EE_SCREENS_SEET_LOAD, &mut f, &types);
-        let tail: Vec<_> = h.ops.iter().rev().take(2).collect();
-        assert_eq!(tail[1].0, EE_SCREENS_SEET_OP_CHECK);
-        assert_eq!(tail[1].1[1], 1);
-        assert_eq!(tail[0].0, EE_SCREENS_SEET_OP_EVENT_PROCESS);
+        for compare in [true, false] {
+            f.mUsesPlayerAttribute = compare;
+            let h = run(PLAYER_ATTRIBUTE, EE_SCREENS_SEET_LOAD, &mut f, &types);
+            assert_eq!(types.model.lock().trigger_draft.compare_player_attribute, compare);
+            let shown = h
+                .ops
+                .iter()
+                .filter(|(op, _)| *op == EE_SCREENS_SEET_OP_DISPLAY)
+                .map(|(_, i)| (i[0], i[1], i[2]))
+                .collect::<Vec<_>>();
+            assert_eq!(shown, [(PLAYER as i32, 1, compare as i32), (COMBO as i32, 2, compare as i32)]);
+            f.mUsesPlayerAttribute = !compare;
+            run(PLAYER_ATTRIBUTE, EE_SCREENS_SEET_STORE, &mut f, &types);
+            assert_eq!(f.mUsesPlayerAttribute, compare);
+        }
     }
 
     #[test]

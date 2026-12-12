@@ -34,7 +34,7 @@ fn the_toolkit_shells() {
 }
 
 #[test]
-fn the_icon_bar_and_chat_line() {
+fn the_icon_bar() {
     let mut f = Fake::default();
     f.answer("sound_object", &[5, 0]).answer("shell_slot", &[0, 8]);
     run(&mut f, EE_SCREENS_SH_IB_FREE, 0, 0, [0.0; 4]);
@@ -43,10 +43,6 @@ fn the_icon_bar_and_chat_line() {
         "sound_object(519)\nsound_unload_media(5)\nsound_object(520)\nshell_slot(128, 0)\nshell_slot(128, 1)\n\
          bitmap_dereference(8)\nshell_clear_slot(128, 0)\nshell_clear_slot(128, 1)"
     );
-    let mut f = Fake::default();
-    f.answer("shell_slot", &[1, 2, 3, 4]);
-    run(&mut f, EE_SCREENS_SH_CHAT_FREE, 0, 0, [0.0; 4]);
-    assert_eq!(f.log.iter().filter(|l| l.starts_with("text_delete")).count(), 4);
 }
 
 #[test]
@@ -81,17 +77,6 @@ fn the_paint_areas() {
 }
 
 #[test]
-fn tech_rebuild_reads_the_editor_filter_and_display_epochs_in_both_states() {
-    let mut f = Fake::default();
-    f.answer("sh_tech_filter", &[3, 0]).answer("sh_display_epochs", &[1, 0]);
-    for value in [1, 0] {
-        for id in [0x14d, 0x15e] {
-            assert_eq!(run(&mut f, EE_SCREENS_SH_FORM_CHECKED, id, 0, [0.0; 4]).0, Some(value));
-        }
-    }
-}
-
-#[test]
 fn the_rest_of_the_shells_round_9() {
     // the listed files, their extensions cut; the numbered lines
     let mut f = Fake::default();
@@ -110,14 +95,6 @@ fn the_rest_of_the_shells_round_9() {
     f.answer("sh_list_current", &[1, 1]);
     assert_eq!(run(&mut f, EE_SCREENS_SH_LIST_CURRENT, 0, 0, [0.0; 4]).0, Some(-1));
     assert_eq!(run(&mut f, EE_SCREENS_SH_LIST_CURRENT, 1, 0, [0.0; 4]).0, Some(0));
-    // the tech tree of the editor's player: its selection + 1
-    let mut f = Fake::default();
-    f.answer("sh_editor_player", &[2]).answer("sh_player_tree", &[0x90]).answer("sh_tree_data_id", &[44]);
-    run(&mut f, EE_SCREENS_SH_TECH_DEPENDS, (5i64 << 32) | 6, 1, [0.0; 4]);
-    assert_eq!(
-        f.calls(),
-        "sh_editor_player()\nsh_player_tree(2)\nsh_tree_data_id(144, 5)\nsh_tree_depends(144, 6, 44)"
-    );
     // the rotation: the turning ghosts only, inside the lock
     let mut f = Fake::default();
     f.answer("sh_ghost_count", &[2, 2]).answer("sh_ghost_turns", &[0, 1]);
@@ -148,11 +125,6 @@ fn the_rest_of_the_shells_round_9() {
     run(&mut f, EE_SCREENS_SH_SCREEN_LINE, out.as_mut_ptr() as i64, 0, [1.0, 2.0, 0.0, 0.0]);
     assert_eq!(out[5], 3.0);
     for op in [
-        EE_SCREENS_SH_FORM_CHECKED,
-        EE_SCREENS_SH_TECH_NAME_ID,
-        EE_SCREENS_SH_TECH_OBSOLETE,
-        EE_SCREENS_SH_TECH_OBSOLETED,
-        EE_SCREENS_SH_TECH_MARK_PLAYER,
         EE_SCREENS_SH_UNIT_CLASS,
         EE_SCREENS_SH_LIST_INSERT_BYTES,
         EE_SCREENS_SH_UNIT_NAME_AND_ID,

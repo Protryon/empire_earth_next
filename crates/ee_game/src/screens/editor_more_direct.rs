@@ -106,16 +106,6 @@ pub(crate) fn seet(condition: bool, op: u32, p: [usize; 3], i: &mut [i32; 4], f:
             // SAFETY: the live control (its record first)
             unsafe { ee_ui::controlobj::ee_ui_control_set_rectangle(direct::fields(c), c, r.as_mut_ptr()) };
         }
-        EE_SCREENS_SEET_OP_EVENT_PROCESS => {
-            // SAFETY: p1 the live event; the editor's form and the control
-            unsafe {
-                ee_ui::eventobj::ee_ui_event_process(
-                    crate::gamecpp::records::ui_event(p[1]),
-                    crate::screens::ui_objects::editor_form(),
-                    at(a, k),
-                )
-            };
-        }
         EE_SCREENS_SEET_OP_LIST_INSERT => {
             if let Some(l) = list(at(EE_SCREENS_SEET_A_LIST, k)) {
                 // SAFETY: p2 the line's i2 bytes; the live list
@@ -414,17 +404,6 @@ pub(crate) fn sepl(op: u32, p: [usize; 3], i: &mut [i32; 4]) -> Option<i32> {
             i[2] as i32,
         ),
         EE_SCREENS_SEPL_OP_MINIMAP_RECOLOR => crate::gamecpp::minimap::ee_gamecpp_minimap_recolor(get!(gMiniMap)),
-        EE_SCREENS_SEPL_OP_NAME_TO_EDIT | EE_SCREENS_SEPL_OP_NAME_FROM_EDIT => {
-            // `gWorld.mPlayers[i0]->mName` to the edit box p0, from its line 0
-            let player = crate::gamecpp::records::g_player(i[0] as usize);
-            // SAFETY: the live player's names record; its name a live string
-            let name = unsafe { &mut (*ee_sim::units::player_objects::names_of(player as u64)).mName };
-            if op == EE_SCREENS_SEPL_OP_NAME_TO_EDIT {
-                crate::screens::editor_direct::edit_set_text(c, &name.bytes_vec());
-            } else {
-                name.assign_bytes(&crate::screens::editor_direct::edit_line(c));
-            }
-        }
         _ => return None,
     }
     Some(0)
@@ -440,16 +419,6 @@ pub(crate) fn sepx(op: u32, p: [usize; 3], i: &mut [i32; 4]) -> Option<i32> {
         match op {
             EE_SCREENS_SEPX_EVENT_SLIDER => {
                 return Some(out_i(i, slider_change_event_new(ptr::<c_void>(p[1] as usize), 1.0, 0) as usize));
-            }
-            EE_SCREENS_SEPX_EVENT_UNIT_LIMIT => {
-                let ev = crate::screens::editor_whole_ffi::ee_screens_see_new_slider(
-                    crate::screens::editor_events::EE_SCREENS_SEE_UNIT_LIMIT,
-                    ptr::<c_void>(p[1] as usize),
-                    c"%g".as_ptr(),
-                    1.0,
-                    0.0,
-                );
-                return Some(out_i(i, crate::gamecpp::editor_actions_host::see_wrap(ev) as usize));
             }
             EE_SCREENS_SEPX_COLOR_DIFFERS | EE_SCREENS_SEPX_SET_PLAYER_COLOR => {
                 let idx = crate::screens::shells_ffi::ee_screens_shell_op_at(

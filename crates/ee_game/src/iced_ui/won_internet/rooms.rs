@@ -31,6 +31,13 @@ impl WonRootScreen {
             .then_some(index)
     }
 
+    pub(super) fn join_selected_room(&mut self) -> Vec<Action> {
+        let Some(index) = self.room_to_join() else { return Vec::new() };
+        let room = &self.snapshot.rooms[index];
+        self.lobby_modal = LobbyModal::None;
+        vec![Action::JoinRoom { room_id: room.id, room_name: room.name.clone() }]
+    }
+
     pub(super) fn edit_rooms(&mut self, msg: Message) -> Vec<Action> {
         if self.snapshot.sub_view != WonSubView::InternetLobby || !self.snapshot.is_logged_in {
             return Vec::new();
@@ -46,11 +53,7 @@ impl WonRootScreen {
                 self.snapshot.selected_room = self.snapshot.rooms.iter().position(|r| r.id == id && r.name == name);
                 Vec::new()
             }
-            Message::JoinPickedRoom => {
-                let Some(index) = self.room_to_join() else { return Vec::new() };
-                self.lobby_modal = LobbyModal::None;
-                self.update(Message::SelectRoom(index))
-            }
+            Message::JoinPickedRoom => self.join_selected_room(),
             _ => Vec::new(),
         }
     }
@@ -68,7 +71,6 @@ impl<'a> WonInternetLobbyView<'a> {
         let t = &s.snapshot.texts;
         let skin = &s.assets.won;
         let rect = skin.layout.internet.lobby_modal;
-        layers.push(iced_widget::opaque(modal_backdrop()).into());
         layers.push(place_design(rect, size, NineSlicePanel::new(skin.dialog_back.clone(), sx, sy)));
         let mut list = column![].spacing(2.0 * sy).width(Length::Fill);
         for (i, room) in s.snapshot.rooms.iter().enumerate() {

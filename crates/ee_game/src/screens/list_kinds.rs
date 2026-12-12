@@ -37,23 +37,6 @@ pub(crate) fn virt(
     }
 }
 
-/// Only campaign maps override the background loader.
-#[cfg(not(test))]
-#[allow(clippy::not_unsafe_ptr_arg_deref, clippy::unnecessary_cast)] // (c_ulong is u64 on LP64)
-pub(crate) fn bg_virt(
-    kind: ee_ui::bgobj::EeUiBgKind,
-    bg: *mut ee_ui::bgobj::EeUiBackgroundFields,
-    slot: ee_ui::bgobj::EeUiBgSlot,
-    _f: &[f32; 4],
-) -> Option<isize> {
-    use ee_ui::bgobj::{EeUiBgKind as K, EeUiBgSlot as S};
-    let b = bg as usize;
-    match (kind, slot) {
-        (K::Map, S::Load) => Some(crate::screens::backgrounds_calls::ffi::ee_screens_mb_load(b) as isize),
-        _ => None,
-    }
-}
-
 /// The game's form classes' overrides (LLE/UI round 10: `UIForm`'s family has no vtable; ee_ui formobj.rs
 /// `EeUiFormKind`, set by the constructor): the slots each kind overrides run its C++ member
 /// (`ee_screenscpp_form_kind`, EEUserInterface.cpp); `None` runs `UIForm`'s. A shell form's members ask its Rust kind

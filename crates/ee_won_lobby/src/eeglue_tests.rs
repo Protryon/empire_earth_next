@@ -1,8 +1,6 @@
 use super::*;
 use crate::eegame::{testgame, EeGameRef, EeWonEeGameOp};
-use crate::lobbydlg::{EeWonLobbyDlgKind, EeWonLobbyDlgOp, LobbyDlgRef};
 use std::cell::RefCell;
-use std::ffi::c_void;
 
 // ---- the golden replay: golden_eeglue.txt, recorded by tests/won/won_eeglue_test.cpp over the original statements.
 // Every op the Rust makes must be the next "op" (the game's "gop", the connect dialog's "dop") line, answered by its
@@ -30,7 +28,8 @@ struct Replay {
     at: usize,
     failed: Option<String>,
     game: EeGameRef,
-    dialog: LobbyDlgRef,
+    running: bool,
+    ended: bool,
     options: Vec<Options>,
     player_type: isize,
 }
@@ -120,7 +119,6 @@ unsafe extern "C" fn replay_host(
     use EeWonEeGlueOp as O;
     match op {
         O::GameRust => return with(|r| r.game.id()),
-        O::DialogRust => return if a == CONNECT_DIALOG { with(|r| r.dialog.id()) } else { 0 },
         O::ItemGame => return if a != 0 { 0x3000 } else { 0 },
         O::SaveChecksum => return 0x1234,
         O::PlayerType => return with(|r| r.player_type),
@@ -183,11 +181,96 @@ fn replay_game_ops(op: EeWonEeGameOp, a: isize, b: isize, c: isize, d: isize) ->
     expect(format!("gop {} {a} {b} {c} {d}", op as u32))
 }
 
-fn replay_dialog_host(_d: *mut c_void, op: EeWonLobbyDlgOp, a: isize, b: isize, c: isize) -> isize {
-    if op == EeWonLobbyDlgOp::GameRust {
-        return with(|r| r.game.id());
+// golden_eeglue.txt also records the old toolkit's connect calls. Keep their
+// wire numbers local to this fixture, without allocating a GUI dialog or
+// reintroducing a second registry of dialogs alongside the game model.
+pub(super) enum ConnectCall {
+    ConnectRun,
+    ConnectEnd,
+    ConnectSetConnected,
+    Field,
+}
+
+pub(super) fn connect(dialog: isize, call: ConnectCall, a: isize, _b: isize) -> isize {
+    use crate::eegame::EeWonEeGameCall as GC;
+    if dialog != CONNECT_DIALOG {
+        return 0;
     }
-    expect(format!("dop {} {a} {b} {c}", op as u32))
+    enum Recorded {
+        Focus = 5,
+        Button = 19,
+        Begin = 62,
+        Finish = 63,
+        Clear = 64,
+        ItemCount = 75,
+        Host = 95,
+        Insert = 97,
+        Run = 98,
+        Root = 99,
+        End = 100,
+    }
+    use Recorded::*;
+    let dop = |op: Recorded, a: isize, b: isize, c: isize| expect(format!("dop {} {a} {b} {c}", op as u32));
+    let end = |accepted: bool| {
+        let root = dop(Root, CONNECT_DIALOG, 0, 0);
+        if root != 0 {
+            with(|r| r.ended = true);
+            dop(End, root, if accepted { 100001 } else { 100002 }, 0);
+        }
+    };
+    match call {
+        ConnectCall::ConnectRun => {
+            if with(|r| r.running) {
+                return 0;
+            }
+            let game = with(|r| r.game.clone());
+            let host = dop(Host, a, 0, 0) != 0;
+            dop(Button, 0, if host { 10 } else { 11 }, 0);
+            dop(Begin, 0, 0, 0);
+            dop(Clear, 0, 1, 0);
+            let mut ready = true;
+            for slot in 0..8 {
+                if game.call(GC::SlotRawOption, slot, 0, 0, 0) == 3 {
+                    let name = game.call(GC::SlotGetName, slot, 0, 0, 0);
+                    let searching = isize::from(slot != 0);
+                    ready &= dop(Insert, 0, name, slot | (searching << 8)) == 0;
+                }
+            }
+            dop(Finish, 0, 0, 0);
+            if ready {
+                return 1;
+            }
+            dop(Focus, 0, 0, 0);
+            with(|r| {
+                r.ended = false;
+                r.running = true;
+            });
+            let result = dop(Run, CONNECT_DIALOG, 0, 0);
+            with(|r| r.running = false);
+            return isize::from(result == 100001);
+        }
+        ConnectCall::ConnectEnd => end(a != 0),
+        ConnectCall::ConnectSetConnected if with(|r| r.running) => {
+            // All recorded asynchronous completions have an empty widget list.
+            let items = dop(ItemCount, 0, 0, 0);
+            if items != 0 {
+                fail(format!("unexpected connect items {items}"));
+                return 0;
+            }
+            end(true);
+        }
+        ConnectCall::ConnectSetConnected => {}
+        ConnectCall::Field => {
+            return with(|r| {
+                isize::from(match a {
+                    7 => r.running,
+                    8 => r.ended,
+                    _ => false,
+                })
+            })
+        }
+    }
+    0
 }
 
 fn options_of(line: &str) -> Options {
@@ -199,12 +282,11 @@ fn options_of(line: &str) -> Options {
     Options { fields: v[..16].to_vec(), players }
 }
 
-/// The palette back to the original's when a replay ends, failed or not (the replays set the game's colours; the
-/// eecolor tests read the palette under the same lock).
+/// Restore the shared game palette even after a failed replay.
 struct RestorePalette;
 impl Drop for RestorePalette {
     fn drop(&mut self) {
-        crate::eecolor::set_palette(&ORIGINAL_PALETTE);
+        crate::player_colors::set_palette(&ORIGINAL_PALETTE);
     }
 }
 
@@ -217,15 +299,14 @@ fn replay(golden: &'static str) -> Result<usize, String> {
     starts.push(lines.len());
     for w in starts.windows(2) {
         let game = testgame::new(replay_game_ops);
-        let dialog =
-            LobbyDlgRef::new(CONNECT_DIALOG as *mut c_void, EeWonLobbyDlgKind::Connect, Some(replay_dialog_host));
         REPLAY.with(|r| {
             *r.borrow_mut() = Some(Replay {
                 lines: lines[w[0] + 1..w[1]].to_vec(),
                 at: 0,
                 failed: None,
                 game: game.clone(),
-                dialog: dialog.clone(),
+                running: false,
+                ended: false,
                 options: Vec::new(),
                 player_type: 3,
             })
@@ -278,8 +359,8 @@ fn replay(golden: &'static str) -> Result<usize, String> {
                     }
                 }
                 "palette" => {
-                    if crate::eecolor::palette(n(1) as usize) as isize != n(2) {
-                        fail(format!("{line}: the palette holds {:#x}", crate::eecolor::palette(n(1) as usize)));
+                    if crate::player_colors::palette(n(1) as usize) as isize != n(2) {
+                        fail(format!("{line}: the palette holds {:#x}", crate::player_colors::palette(n(1) as usize)));
                     }
                 }
                 "free" => {}
@@ -291,7 +372,6 @@ fn replay(golden: &'static str) -> Result<usize, String> {
                 }
                 "gfree" => {
                     GLUE.call(EeWonEeGlueCall::Reset, 0, 0, 0);
-                    dialog.free();
                     game.free();
                 }
                 _ => fail(format!("unexpected line '{line}'")),

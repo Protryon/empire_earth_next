@@ -273,6 +273,7 @@ fn sample_login_snapshot() -> WonInternetSnapshot {
         current_room: Some(sample_rooms()[0].id),
         selected_room: Some(0),
         games: sample_games(),
+        pending_pings: 0,
         selected_game: Some(0),
         game_filter: GameFilter::All,
         server_list: Default::default(),
@@ -353,7 +354,7 @@ fn saved_names_select_without_submitting_and_outside_click_only_dismisses() {
     s.update(Message::ToggleRememberPassword);
     assert_eq!(click_key(&s, SIZE_1024, "won_login_names"), [Message::OpenLoginNames(NameField::Login)]);
     s.update(Message::OpenLoginNames(NameField::Login));
-    assert_eq!(click_key(&s, SIZE_1024, "won_login_overview"), [Message::DismissLoginNames]);
+    assert_eq!(click_key(&s, SIZE_1024, "won_bottom_back"), [Message::DismissLoginNames]);
     s.update(Message::DismissLoginNames);
     assert_eq!(s.login_form().password, "draft");
     assert!(s.login_form().remember_password);
@@ -362,7 +363,7 @@ fn saved_names_select_without_submitting_and_outside_click_only_dismisses() {
     s.refresh_snapshot(snapshot.clone());
     crate::iced_ui::golden::assert_layout_at_800x600_and_1920x1080("Login names", |size| s.view(size));
     let choose = Message::ChooseLoginName(NameField::Login, "Anna".into());
-    assert_eq!(click_key(&s, SIZE_800, "won_login_name_0"), [choose.clone()]);
+    assert_eq!(click_key(&s, SIZE_800, "won_login_name_0"), std::slice::from_ref(&choose));
     assert!(s.update(choose).is_empty());
     assert!(s.login_names_open.is_none());
     s.refresh_snapshot(snapshot.clone());
@@ -392,10 +393,11 @@ fn password_help_name_picker_keeps_the_login_draft_and_never_submits() {
     let draft = s.login_form().clone();
     s.update(Message::OpenAccountHelp(AccountHelp::Password));
     let open = Message::OpenLoginNames(NameField::Recovery);
-    assert_eq!(click_key(&s, SIZE_1024, "won_recovery_names"), [open.clone()]);
+    assert_eq!(click_key(&s, SIZE_1024, "won_recovery_names"), std::slice::from_ref(&open));
     assert!(s.update(open.clone()).is_empty());
+    crate::iced_ui::golden::assert_layout_at_800x600_and_1920x1080("Recovery names", |size| s.view(size));
     let choose = Message::ChooseLoginName(NameField::Recovery, "Bob".into());
-    assert_eq!(click_key(&s, SIZE_1024, "won_login_name_1"), [choose.clone()]);
+    assert_eq!(click_key(&s, SIZE_1024, "won_login_name_1"), std::slice::from_ref(&choose));
     assert!(s.update(choose.clone()).is_empty());
     assert_eq!(s.help_input, "Bob");
     assert_eq!(s.login_form(), &draft);
@@ -552,7 +554,7 @@ fn room_creation_validation_and_selection() {
 
     let mut s = WonRootScreen::new(Assets::synthetic(), sample_lobby_snapshot(false));
     assert_eq!(
-        s.update(Message::SelectRoom(1)),
+        s.update(Message::SelectRoom(s.snapshot.rooms[1].id, s.snapshot.rooms[1].name.clone())),
         vec![WonInternetAction::JoinRoom {
             room_id: ee_won_lobby::lanview::RoomId { group: Some(2), ..Default::default() },
             room_name: "Clan Wars".into()
@@ -604,6 +606,27 @@ fn game_menu_requests_details_for_the_same_room_after_sorting() {
         assert_eq!(
             click_key(&s, size, "won_game_info"),
             [Message::GameInfo(Event(target.clone(), Choice::Request(Request::Hide)))]
+        );
+    }
+}
+
+#[test]
+fn browser_preset_actions_target_the_current_filter_after_refresh() {
+    use ee_won_lobby::server_filter::{Field, PresetChange};
+    use server_list::Edit::{Filter, Preset};
+    let mut data = sample_lobby_snapshot(false);
+    data.rooms.clear();
+    let mut screen = WonRootScreen::new(Assets::synthetic(), data.clone());
+    let value = "island".to_string();
+    screen.update(Message::ServerList(Filter(Column::MapType, value.clone())));
+    screen.refresh_snapshot(data);
+    let old = Message::ServerList(Preset(Column::MapType, "forest".into(), true));
+    assert!(screen.update(old).is_empty());
+    for remove in [false, true] {
+        let save = Message::ServerList(Preset(Column::MapType, value.clone(), remove));
+        assert_eq!(
+            screen.update(save),
+            [WonInternetAction::Preset(PresetChange { field: Field::MapType, value: value.clone(), remove })]
         );
     }
 }
@@ -689,7 +712,7 @@ fn whisper_preserves_the_full_selected_name_and_rejects_incomplete_commands() {
     snapshot.players[1].name = r#"Jules "Le Grand""#.into();
     snapshot.texts.whisper_commands = "dire, d".into();
     let mut s = WonRootScreen::new(Assets::synthetic(), snapshot);
-    s.update(Message::SelectPlayer(1));
+    s.update(Message::SelectPlayer((&s.snapshot.players[1]).into()));
     s.update(Message::PrepareWhisperSelected);
     assert_eq!(s.chat_input(), r#"/dire "Jules ""Le Grand""" "#);
     s.update(Message::ChatInputChanged(format!("{}hello", s.chat_input())));
@@ -741,7 +764,7 @@ fn multi_channel_chat_and_whisper_routing() {
     assert_eq!(s.chat_input(), "");
 
     // Prepare whisper to selected player (Hannibal, idx 1) and send
-    s.update(Message::SelectPlayer(1));
+    s.update(Message::SelectPlayer((&s.snapshot.players[1]).into()));
     s.update(Message::PrepareWhisperSelected);
     assert_eq!(s.chat_input(), "/w Hannibal ");
     s.update(Message::ChatInputChanged("/w Hannibal see you in room 2".into()));
@@ -756,23 +779,21 @@ fn multi_channel_chat_and_whisper_routing() {
 fn player_actions_admin_moderation_and_bad_user_list() {
     let mut s = WonRootScreen::new(Assets::synthetic(), sample_lobby_snapshot(true));
 
+    let target = users::Target::from(&s.snapshot.players[2]);
     // Select Troublemaker (idx 2)
-    s.update(Message::SelectPlayer(2));
-    assert_eq!(
-        s.update(Message::AddSelectedFriend),
-        vec![WonInternetAction::AddFriend { player_id: 3, player_name: "Troublemaker".into() }]
-    );
+    s.update(Message::SelectPlayer((&s.snapshot.players[2]).into()));
+    assert_eq!(s.update(Message::AddSelectedFriend), vec![WonInternetAction::AddFriend(target.clone())]);
     assert!(s.snapshot().players[2].is_friend);
 
     assert_eq!(
         s.update(Message::ToggleIgnoreSelected),
-        vec![WonInternetAction::ToggleIgnore { player_id: 3, player_name: "Troublemaker".into(), ignored: true }]
+        vec![WonInternetAction::ToggleIgnore { target: target.clone(), ignored: true }]
     );
     assert!(s.snapshot().players[2].is_ignored);
 
     // Moderator opens Admin Action modal and bans Troublemaker
     s.update(Message::OpenAdminActionModal);
-    assert!(matches!(s.lobby_modal(), LobbyModal::AdminAction { target_id: 3, .. }));
+    assert!(matches!(s.lobby_modal(), LobbyModal::AdminAction { target: users::Target { id: 3, .. } }));
     s.update(Message::SelectAdminActionKind(AdminActionKind::Ban));
     s.update(Message::AdminDurationChanged("60".into()));
     s.update(Message::AdminCommentChanged("Repeated flooding".into()));
@@ -780,8 +801,7 @@ fn player_actions_admin_moderation_and_bad_user_list() {
         s.update(Message::ConfirmAdminAction),
         vec![WonInternetAction::AdminAction {
             kind: AdminActionKind::Ban,
-            target_id: 3,
-            target_name: "Troublemaker".into(),
+            target,
             duration_mins: 60,
             comment: "Repeated flooding".into(),
         }]
@@ -1481,7 +1501,7 @@ fn room_selection_does_not_follow_a_group_to_another_server() {
     lobby.rooms[0].id.group = None;
     screen.refresh_snapshot(lobby.clone());
     assert_eq!(
-        screen.update(Message::SelectRoom(0)),
+        screen.update(Message::SelectRoom(lobby.rooms[0].id, lobby.rooms[0].name.clone())),
         vec![WonInternetAction::JoinRoom { room_id: lobby.rooms[0].id, room_name: lobby.rooms[0].name.clone() }]
     );
 }
@@ -1501,7 +1521,7 @@ fn routing_prompts_survive_delayed_snapshots_without_reopening_after_cancel() {
         InternetPrompt::Moderate { id: ClientId(3), name: "Troublemaker".into(), kind: ModerationKind::Kick },
     ));
     screen.refresh_snapshot(lobby.clone());
-    assert!(matches!(screen.lobby_modal(), LobbyModal::AdminAction { target_id: 3, .. }));
+    assert!(matches!(screen.lobby_modal(), LobbyModal::AdminAction { target: users::Target { id: 3, .. } }));
     assert_eq!(screen.admin_form.kind, AdminActionKind::Kick);
     lobby.routing_prompt = Some((3, InternetPrompt::Restrictions));
     screen.refresh_snapshot(lobby.clone());
@@ -1952,7 +1972,10 @@ fn user_context_menu_clicks_route_to_the_right_account_in_both_layouts() {
         assert!(s.chat_input().ends_with("Hannibal "));
         s.update(open);
         click(&mut s, "won_user_kick", Moderate(AdminActionKind::Kick));
-        assert_eq!(s.lobby_modal(), &LobbyModal::AdminAction { target_id: 2, target_name: "Hannibal".into() });
+        assert_eq!(
+            s.lobby_modal(),
+            &LobbyModal::AdminAction { target: users::Target { id: 2, user_id: 70002, name: "Hannibal".into() } }
+        );
         assert_eq!(s.admin_form.kind, AdminActionKind::Kick);
     }
 }
@@ -2060,5 +2083,178 @@ fn splitter_buttons_expand_and_restore_the_active_browser_panes() {
         press(&mut s, "won_split_down", LobbyPane::Games);
         assert_eq!(check(&s, true, true), middle);
         assert_eq!(s.chat_input(), "unfinished");
+    }
+}
+
+#[test]
+fn lobby_modals_capture_background_clicks_and_cancel_on_escape() {
+    theme::load_test_fonts();
+    let mut s = WonRootScreen::new(Assets::synthetic(), sample_lobby_snapshot(true));
+    assert_eq!(click_key(&s, SIZE_800, "won_lobby_logout"), [Message::Logout]);
+    s.update(Message::SelectPlayer((&s.snapshot.players[1]).into()));
+    for open in
+        [Message::ChangeRoom, Message::OpenCreateRoomModal, Message::OpenAdminActionModal, Message::OpenBadUserList]
+    {
+        s.update(open);
+        assert_ne!(s.lobby_modal(), &LobbyModal::None);
+        assert!(click_key(&s, SIZE_800, "won_lobby_logout").is_empty());
+        assert!(click_key(&s, SIZE_800, "won_nav_options").is_empty());
+        let mut ui = simulator_at(&s, SIZE_800);
+        ui.tap_key(iced_core::keyboard::key::Named::Escape);
+        assert_eq!(ui.into_messages().collect::<Vec<_>>(), [Message::CancelLobbyModal]);
+        s.update(Message::CancelLobbyModal);
+        assert_eq!(s.lobby_modal(), &LobbyModal::None);
+    }
+    assert_eq!(click_key(&s, SIZE_800, "won_nav_options"), [Message::OpenOptions]);
+}
+
+#[test]
+fn create_room_drops_drafts_when_disabled_cancelled_or_signed_out() {
+    let mut snapshot = sample_lobby_snapshot(false);
+    let mut s = WonRootScreen::new(Assets::synthetic(), snapshot.clone());
+    s.update(Message::OpenCreateRoomModal);
+    s.update(Message::CreateRoomPasswordChanged("ignored".into()));
+    assert!(s.create_room_form().password.is_empty());
+    s.update(Message::CreateRoomNameChanged("draft".into()));
+    s.update(Message::ToggleCreateRoomPassword);
+    s.update(Message::CreateRoomPasswordChanged("temporary".into()));
+    s.update(Message::CancelLobbyModal);
+    assert!(s.create_room_form().password.is_empty());
+    assert!(s.update(Message::ConfirmCreateRoom).is_empty());
+    s.update(Message::OpenCreateRoomModal);
+    s.update(Message::CreateRoomNameChanged("draft".into()));
+    s.update(Message::TogglePane(LobbyPane::Chat));
+    snapshot.is_logged_in = false;
+    s.refresh_snapshot(snapshot);
+    assert_eq!(s.split.maximized, None);
+    assert_eq!(s.lobby_modal(), &LobbyModal::None);
+    assert!(s.create_room_form().name.is_empty());
+}
+
+#[test]
+fn splitter_drags_reflow_the_game_rows_chat_and_player_list_and_stop_on_release() {
+    use iced_core::{mouse, Event, Point};
+    theme::load_test_fonts();
+    let mut snapshot = sample_lobby_snapshot(false);
+    snapshot.rooms.clear();
+    let mut s = WonRootScreen::new(Assets::synthetic(), snapshot);
+    let drag = |s: &mut WonRootScreen, from: Point, to: Point| {
+        let mut ui = simulator_at(s, SIZE_1024);
+        ui.point_at(from);
+        ui.simulate([Event::Mouse(mouse::Event::ButtonPressed(mouse::Button::Left))]);
+        ui.point_at(to);
+        ui.simulate([
+            Event::Mouse(mouse::Event::CursorMoved { position: to }),
+            Event::Mouse(mouse::Event::ButtonReleased(mouse::Button::Left)),
+            Event::Mouse(mouse::Event::CursorMoved { position: from }),
+        ]);
+        let messages = ui.into_messages().collect::<Vec<_>>();
+        assert_eq!(messages.len(), 1);
+        assert!(s.update(messages.into_iter().next().unwrap()).is_empty());
+    };
+    drag(&mut s, Point::new(480.0, 395.0), Point::new(480.0, 345.0));
+    assert_eq!(s.split.y, -50);
+    drag(&mut s, Point::new(763.0, 500.0), Point::new(563.0, 500.0));
+    assert_eq!(s.split.x, -200);
+    let mut renderer = Cpu::new(iced_core::Font::DEFAULT, iced_core::Pixels(16.0));
+    let widgets = ee_iced::probe::probe(s.view::<Cpu>(SIZE_1024), SIZE_1024, &mut renderer);
+    let bounds = |key: &str| widgets.iter().find(|p| p.key == key).unwrap().bounds;
+    assert_eq!(bounds("won_users_tab").x, 568.0);
+    assert_eq!(bounds("won_friends_tab").x, 648.0);
+    assert_eq!(bounds("won_chat_send").x, 496.0);
+    assert_eq!(bounds("won_split_up").y, 337.0);
+    assert_eq!(click_key(&s, SIZE_1024, "won_game_host"), [Message::HostGame]);
+    assert_eq!(click_key(&s, SIZE_1024, "won_player_whisper"), [Message::PrepareWhisperSelected]);
+    s.update(Message::TogglePane(LobbyPane::Chat));
+    s.update(Message::TogglePane(LobbyPane::Chat));
+    assert_eq!((s.split.x, s.split.y), (-200, -50));
+    drag(&mut s, Point::new(563.0, 500.0), Point::new(12.0, 500.0));
+    assert_eq!(s.split.x, -549);
+    drag(&mut s, Point::new(480.0, 345.0), Point::new(480.0, 730.0));
+    assert_eq!(s.split.y, 177);
+}
+
+#[test]
+fn delayed_room_and_player_clicks_recheck_names_accounts_and_capacity() {
+    let mut s = user_menu_screen(false);
+    let old = users::Target::from(&s.snapshot.players[1]);
+    let select = Message::SelectPlayer(old.clone());
+    let room = &s.snapshot.rooms[1];
+    let join = Message::SelectRoom(room.id, room.name.clone());
+    s.update(select.clone());
+    s.update(Message::OpenAdminActionModal);
+    let mut next = s.snapshot.clone();
+    next.players.swap(0, 1);
+    next.rooms.swap(0, 1);
+    s.refresh_snapshot(next.clone());
+    assert_eq!(s.snapshot.selected_player, Some(0));
+    assert_eq!(s.lobby_modal(), &LobbyModal::AdminAction { target: old });
+    next.players[0].options.user_id += 1;
+    next.rooms[0].user_count = next.rooms[0].max_users;
+    s.refresh_snapshot(next.clone());
+    assert_eq!(s.snapshot.selected_player, None);
+    assert_eq!(s.lobby_modal(), &LobbyModal::None);
+    assert!(s.update(Message::ConfirmAdminAction).is_empty());
+    s.update(select);
+    assert!(s.update(Message::ToggleIgnoreSelected).is_empty());
+    assert!(s.update(join.clone()).is_empty());
+    next.rooms[0].user_count = 1;
+    next.rooms[0].name = "replacement".into();
+    s.refresh_snapshot(next);
+    assert!(s.update(join).is_empty());
+}
+
+#[test]
+fn account_changes_cannot_resume_a_previous_chat_draft_or_selected_player() {
+    let mut s = user_menu_screen(false);
+    s.update(Message::ChatInputChanged("private draft".into()));
+    s.update(Message::SelectPlayer((&s.snapshot.players[2]).into()));
+    let mut next = s.snapshot.clone();
+    next.username = "different".into();
+    next.selected_player = None;
+    s.refresh_snapshot(next);
+    assert!(s.chat_input().is_empty());
+    assert_eq!(s.snapshot.selected_player, None);
+}
+
+#[test]
+fn both_internet_layouts_stop_pending_pings_instead_of_restarting_refresh() {
+    theme::load_test_fonts();
+    for compact in [false, true] {
+        let mut data = sample_lobby_snapshot(false);
+        if compact {
+            data.rooms.clear();
+        }
+        data.pending_pings = 5;
+        let mut screen = WonRootScreen::new(Assets::synthetic(), data.clone());
+        simulator_at(&screen, SIZE_1024).find("Pinging: 5 left").expect("pending ping count");
+        assert_eq!(click_key(&screen, SIZE_1024, "won_game_refresh"), [Message::StopRefresh]);
+        data.pending_pings = 0;
+        screen.refresh_snapshot(data);
+        assert_eq!(screen.update(Message::StopRefresh), [WonInternetAction::StopRefresh]);
+        assert_eq!(click_key(&screen, SIZE_1024, "won_game_refresh"), [Message::RefreshGames]);
+    }
+}
+
+#[test]
+fn double_click_joins_only_the_same_visible_game_in_both_layouts() {
+    theme::load_test_fonts();
+    for compact in [false, true] {
+        let mut data = sample_lobby_snapshot(false);
+        if compact {
+            data.rooms.clear();
+        }
+        let mut screen = WonRootScreen::new(Assets::synthetic(), data.clone());
+        let mut ui = simulator_at(&screen, SIZE_1024);
+        ui.click("Prehistoric 2v2").unwrap();
+        ui.click("Prehistoric 2v2").unwrap();
+        let activation = ui.into_messages().last().unwrap();
+        assert_eq!(
+            screen.update(activation.clone()),
+            [WonInternetAction::JoinGame { game_id: 201, game_name: "Prehistoric 2v2".into() }]
+        );
+        data.games[0].name = "Reused".into();
+        screen.refresh_snapshot(data);
+        assert!(screen.update(activation).is_empty());
     }
 }

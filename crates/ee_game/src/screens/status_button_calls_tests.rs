@@ -100,14 +100,6 @@ fn the_members() {
          sbt_object_release(112)\nsbt_object_clear(112)"
     );
     let mut f = Fake::default();
-    f.answer("sbt_draw_icon", &[1]).answer("sbt_base_draw_polygons", &[6]);
-    assert_eq!(draw_polygons(&mut f, BUTTON), 6);
-    assert_eq!(
-        f.calls(),
-        "sbt_draw_icon(112)\nsbt_icon_white(112)\nsbt_draw_icon_bitmap(112)\nsbt_available(112)\n\
-         sbt_dither_at_drawn(112)\nsbt_draw_dither(112)\nsbt_base_draw_polygons(112)"
-    );
-    let mut f = Fake::default();
     draw_text(&mut f, BUTTON);
     hot_key_up(&mut f, BUTTON);
     set_location(&mut f, BUTTON, 10.0, 20.0);

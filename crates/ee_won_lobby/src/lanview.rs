@@ -781,7 +781,9 @@ pub fn internet_join_room(id: RoomId, name: &str) {
         return;
     }
     let group = modelobj::call(current, MC::ServerGroup, group_id as isize, 0, 0);
-    if chat_room(id, group).is_some_and(|room| room.id == id && room.name == name) {
+    if chat_room(id, group)
+        .is_some_and(|room| room.id == id && room.name == name && (room.capacity == 0 || room.users < room.capacity))
+    {
         route.join_selected_room(current, group_id);
     }
 }
@@ -945,14 +947,17 @@ pub struct Moderation {
 }
 
 /// Only resolve the selected player on the lobby thread. The list may have changed since the click.
-pub fn internet_player_action(id: ClientId, name: &str, action: InternetPlayerAction) {
+pub fn internet_player_action(id: ClientId, name: &str, user_id: u32, action: InternetPlayerAction) {
     let Some(route) = internet_route() else { return };
     let list = route.call(crate::routelogic::EeWonRouteLogicCall::ClientList, 0, 0);
     if list == 0 {
         return;
     }
     let client = modelobj::call(list, MC::ListFind, id.0 as isize, 0, 0);
-    if client != 0 && modelobj::text(client, ModelText::ClientName).to_string() == name {
+    if client != 0
+        && modelobj::get(client, MF::ClientWonUserId) as u32 == user_id
+        && modelobj::text(client, ModelText::ClientName).to_string() == name
+    {
         route.selected_player_action(client, action);
     }
 }
@@ -1116,21 +1121,6 @@ pub fn direct_games() -> Vec<LanGame> {
     read_game_list(owned.direct_games())
 }
 
-/// The discovered or direct-connect game with the key `key` (its shell; 0: gone).
-fn find_game(key: GameKey) -> isize {
-    let Some(lan) = crate::gameprv::lan_logic() else { return 0 };
-    let Some(owned) = lan.owned() else { return 0 };
-    for list in [owned.lan_games(), owned.direct_games()] {
-        if let Some(g) = modelobj::game_list_games(list)
-            .into_iter()
-            .find(|&g| modelobj::game_address(g).is_some_and(|a| a.six() == key.0))
-        {
-            return g;
-        }
-    }
-    0
-}
-
 /// Opens the lobby's Direct Connect dialog to add a new direct-connect game address.
 pub fn add_direct_connect() {
     if let Some(lan) = crate::gameprv::lan_logic() {
@@ -1290,15 +1280,19 @@ pub fn refresh() {
     crate::gameprv::lan_refresh_games();
 }
 
-/// Joins the discovered game `key`, with `password` for a game that has one (the password dialog is not asked;
-/// a wrong password ends the join after the lobby's message). The join goes on behind the lobby's status waits
-/// (`in_staging` once it is in). False when the game is gone.
-pub fn join(key: GameKey, password: &str) -> bool {
-    let game = find_game(key);
-    let Some(lan) = crate::gameprv::lan_logic() else { return false };
-    if game == 0 {
+/// Join the same browser entry that was selected. An address can appear in both
+/// lists, or be reused by a new game while the password prompt is open.
+pub fn join(server: server::Server, name: &str, password: &str) -> bool {
+    if matches!(server, server::Server::Internet(_)) {
         return false;
     }
+    let Some(game) = server::find(server) else { return false };
+    if modelobj::text(game, ModelText::GameName).to_string() != name
+        || modelobj::call(game, MC::GameJoinStatus, 0, 0, 0) as i16 != 0
+    {
+        return false;
+    }
+    let Some(lan) = crate::gameprv::lan_logic() else { return false };
     let owned = lan.owned();
     if let Some(o) = owned {
         o.preset_password(Some(password.encode_utf16().collect()));
@@ -2264,7 +2258,10 @@ mod tests {
         assert!(clients().is_empty());
         assert!(slots().is_empty());
         assert_eq!(options(), None);
-        assert!(!join(GameKey([10, 0, 0, 1, 0x82, 0x35]), ""));
+        let key = GameKey([10, 0, 0, 1, 0x82, 0x35]);
+        for target in [server::Server::Lan(key), server::Server::Direct(key), server::Server::Internet(1)] {
+            assert!(!join(target, "Missing", ""));
+        }
         assert!(!send_chat("hi", false));
         assert!(!on_login_screen());
         assert!(!internet_init_failed());

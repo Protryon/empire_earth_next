@@ -338,7 +338,6 @@ pub fn ee_rust_init(log: fn(line: &str)) {
     ee_ui::listobj::register_list_kinds(screens::list_kinds::virt);
     // the game's background classes' overrides (ee_ui bgobj.rs EeUiBgKind: screens list_kinds.rs)
     #[cfg(not(test))]
-    ee_ui::bgobj::register_bg_kinds(screens::list_kinds::bg_virt);
     // the game's form classes' overrides (ee_ui formobj.rs EeUiFormKind: screens list_kinds.rs)
     #[cfg(not(test))]
     ee_ui::formobj::register_form_kinds(screens::list_kinds::form_virt);
