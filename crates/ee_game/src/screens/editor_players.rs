@@ -161,8 +161,6 @@ pub const EE_SCREENS_SEPL_OP_MINIMAP_REDRAW: u32 = 55;
 pub const EE_SCREENS_SEPL_OP_MINIMAP_RECOLOR: u32 = 56;
 /// The list box p0 emptied.
 pub const EE_SCREENS_SEPL_OP_LIST_CLEAR: u32 = 60;
-/// -> the combo box p0's line count.
-pub const EE_SCREENS_SEPL_OP_LINE_COUNT: u32 = 61;
 /// The label p0's text set to a text (i0 as `EE_SCREENS_SEPL_TEXT_*`, i1 the string, i2 the number).
 pub const EE_SCREENS_SEPL_OP_LABEL_TEXT: u32 = 64;
 /// Player i0's engine choice i1 applied to its computer player (resolved from the seed and the slot when random;

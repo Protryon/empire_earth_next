@@ -86,6 +86,7 @@ const TABSX_SCREEN_TRIGGER: u32 = 0;
 const TABSX_SCREEN_CONDITION: u32 = 1;
 const TABSX_SCREEN_EFFECT: u32 = 2;
 const TABSX_SCREEN_OBJECT: u32 = 3;
+#[cfg(not(test))]
 const TABSX_SCREEN_AREA: u32 = 4;
 const TABSX_TAB_UNITS: u32 = 3;
 const TABSX_TAB_TRIGGERS: u32 = 4;
@@ -527,10 +528,6 @@ pub fn se(x: &mut Sefmx, y: &mut Sefmx, form: usize, op: u32, a: u32, b: u32) ->
                 let action = mk(y, EE_SCREENS_SEX_NEW_CENTER, [0; 3], [0; 4], none);
                 st(y, EE_SCREENS_SEX_CENTER_UNIT, [action, form, 0], [a as i32, 0, 0, 0], none);
                 on(x, EE_SCREENS_SEFMX_DEREF_ACTION, action, 0);
-                0
-            }
-            EE_SCREENS_SE_OP_AREA_MODE => {
-                sub(x, TABSX_SCREEN_AREA, crate::screens::editor_area::EE_SCREENS_SEAR_SET_MODE, (a == 0) as u32, 0);
                 0
             }
             EE_SCREENS_SE_OP_AREA_CENTER => {

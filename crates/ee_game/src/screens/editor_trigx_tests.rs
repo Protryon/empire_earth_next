@@ -144,6 +144,19 @@ fn handle(op: u32) -> usize {
 // ---- the generic host
 
 #[test]
+fn target_names_follow_the_requested_scenario_list_and_return_its_size() {
+    use crate::screens::editor_effects::{NAMES_AREAS, NAMES_OBJECTS};
+    for (kind, count) in [(NAMES_AREAS, 0), (NAMES_OBJECTS, 3)] {
+        let (r, fake) = with(&[(EE_SCREENS_SEETX_NAMES_GET, count)], |x| {
+            seet(x, false, EE_SCREENS_SEET_OP_NAMES, [0; 3], &mut [0, 0, kind, 0], &mut [0.0; 4])
+        });
+        assert_eq!(r, Some(count));
+        assert_eq!(fake.ops(), [EE_SCREENS_SEETX_NAMES_GET]);
+        assert_eq!(fake.seen[0].i[0], kind);
+    }
+}
+
+#[test]
 fn an_op_the_cpp_answers_is_not_composed() {
     let (r, fake) = with(&[], |x| seet(x, false, EE_SCREENS_SEET_OP_SET_RECT, [1, 0, 0], &mut [0; 4], &mut [0.0; 4]));
     assert_eq!(r, None);
