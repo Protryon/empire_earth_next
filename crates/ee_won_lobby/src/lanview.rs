@@ -1219,6 +1219,25 @@ pub fn clients() -> Vec<LanClient> {
         .collect()
 }
 
+/// An Ask To Join line in an Internet host's game chat. A repeated request from
+/// the same player receives a new key so a stale click cannot answer it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct JoinRequest {
+    pub key: u64,
+    pub player: String,
+    pub comment: String,
+}
+
+pub fn join_requests() -> Vec<JoinRequest> {
+    internet_route().map(|route| route.join_requests()).unwrap_or_default()
+}
+
+pub fn answer_join_request(key: u64, accept: bool) {
+    if let Some(route) = internet_route() {
+        route.answer_join_request(key, accept);
+    }
+}
+
 /// The chat lines of the current game, oldest first.
 pub fn chat() -> Vec<LanChatLine> {
     if on_internet_screen() {

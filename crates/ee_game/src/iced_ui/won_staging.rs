@@ -13,7 +13,7 @@
 //! state machine over [`WonStagingHost`] with zero `unsafe`, wired in `iced_ui/mod.rs`.
 
 use ee_iced::{Element, ProbeWrap, UiRenderer};
-use ee_won_lobby::lanview::{InternetTab, LanTab, StagingBrowser};
+use ee_won_lobby::lanview::{InternetTab, JoinRequest, LanTab, StagingBrowser};
 use iced_core::{alignment, Border, Color, Font, Length, Size};
 use iced_widget::{button, column, container, scrollable, text, text_input, Space};
 
@@ -258,6 +258,10 @@ pub struct Texts {
     pub player_banned: String,
     /// `ChatCtrl.Send`
     pub send: String,
+    pub ask_to_join: String,
+    pub ask_to_join_expl: String,
+    pub accept: String,
+    pub reject: String,
     /// `ChatCtrl.EnteringRoom` (`"<c9>Entering <c8><s1>"`)
     pub entering_room: String,
     /// `EELobbyGame.EveryoneOnSameTeam`
@@ -329,6 +333,10 @@ impl Texts {
             player_kicked: get("ChatCtrl", "PlayerKicked"),
             player_banned: get("ChatCtrl", "PlayerBanned"),
             send: get("ChatCtrl", "Send"),
+            ask_to_join: get("ChatCtrl", "SomeoneAsksToJoin"),
+            ask_to_join_expl: get("ChatCtrl", "SomeoneAsksToJoinExpl"),
+            accept: get("ChatCtrl", "Accept"),
+            reject: get("ChatCtrl", "Reject"),
             entering_room: get("ChatCtrl", "EnteringRoom"),
             everyone_on_same_team: get("EELobbyGame", "EveryoneOnSameTeam"),
             cancel: get("LobbyGlobal", "Cancel"),
@@ -717,6 +725,9 @@ pub enum LaunchBlockReason {
 
 /// Host abstraction for reading staging room state without live sockets or `ee_won_gui`.
 pub trait WonStagingHost {
+    fn join_requests(&mut self) -> Vec<JoinRequest> {
+        Vec::new()
+    }
     fn internet(&mut self) -> bool {
         false
     }
@@ -760,6 +771,7 @@ pub struct Snapshot {
     pub status_banner: String,
     pub active_tab: StagingTab,
     pub internet: bool,
+    pub join_requests: Vec<JoinRequest>,
 }
 
 impl Default for Snapshot {
@@ -779,6 +791,7 @@ impl Default for Snapshot {
             status_banner: String::new(),
             active_tab: StagingTab::GameOptions,
             internet: false,
+            join_requests: Vec::new(),
         }
     }
 }
@@ -815,6 +828,7 @@ impl Snapshot {
             status_banner: host.status_banner(),
             active_tab: host.active_tab(),
             internet: host.internet(),
+            join_requests: host.join_requests(),
         }
     }
 
@@ -987,6 +1001,7 @@ pub enum Message {
     SendTeamChat,
     SelectTab(StagingTab),
     Browse(StagingBrowser),
+    AnswerJoin { key: u64, accept: bool },
     // Ready & launch
     ToggleReady,
     LaunchGame,
@@ -1017,6 +1032,7 @@ pub enum Action {
     SendTeamChat(String),
     SelectTab(StagingTab),
     Browse(StagingBrowser),
+    AnswerJoin { key: u64, accept: bool },
     SetReady(bool),
     LaunchGame,
     LeaveGame,
@@ -1408,6 +1424,16 @@ impl WonStagingScreen {
                 self.snapshot.chat.push(ChatEntry { sender, text: trimmed.clone(), is_system: false, is_team: true });
                 vec![Action::SendTeamChat(trimmed)]
             }
+            Message::AnswerJoin { key, accept } => {
+                if !self.snapshot.internet || !self.snapshot.is_host {
+                    return Vec::new();
+                }
+                let Some(index) = self.snapshot.join_requests.iter().position(|r| r.key == key) else {
+                    return Vec::new();
+                };
+                self.snapshot.join_requests.remove(index);
+                vec![Action::AnswerJoin { key, accept }]
+            }
             Message::Browse(page) => {
                 if matches!(page, StagingBrowser::Internet(_)) != self.snapshot.internet
                     || page == StagingBrowser::Lan(LanTab::Game)
@@ -1553,6 +1579,27 @@ impl WonStagingScreen {
 
         // 2. Top-left GameChat (`GameStagingCtrl.cfg`)
         let mut lines = column![].spacing(1.0 * sy).width(Length::Fill);
+        // Keep requests visible at the head of Game Chat while the host decides.
+        if self.snapshot.internet && self.snapshot.is_host {
+            for request in &self.snapshot.join_requests {
+                let template = if request.comment.is_empty() { &t.ask_to_join } else { &t.ask_to_join_expl };
+                let line = ee_won_lobby::lobbystrings::chat_line(
+                    template,
+                    [&request.player, &t.accept, &t.reject],
+                    [&request.comment, ""],
+                );
+                let answer = |label: &str, accept: bool| {
+                    let button = self
+                        .option_button(label, sx, sy)
+                        .translucent(true)
+                        .on_press(Message::AnswerJoin { key: request.key, accept });
+                    container(button).width(110. * sx).height(24. * sy)
+                };
+                lines = lines
+                    .push(text(line).size(lbl_px).color(SYSTEM_CHAT_COLOR))
+                    .push(iced_widget::row![answer(&t.accept, true), answer(&t.reject, false)].spacing(4. * sx));
+            }
+        }
         for entry in self.snapshot.chat.iter().filter(|e| !e.is_team) {
             let (line_str, color) = if entry.is_system {
                 (format!("* {}", entry.text), SYSTEM_CHAT_COLOR)

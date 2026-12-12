@@ -712,6 +712,12 @@ impl RoomRestrictions {
     }
 }
 
+struct PendingJoinRequest {
+    client_id: u16,
+    user_id: u32,
+    request: crate::lanview::JoinRequest,
+}
+
 /// The Internet lobby's logic.
 pub struct EeWonRouteLogic {
     obj: usize,
@@ -731,6 +737,7 @@ pub struct EeWonRouteLogic {
     chat: SyncCell<isize>,
     prompt: std::sync::Mutex<(u64, Option<crate::lanview::InternetPrompt>)>,
     restrictions: std::sync::Mutex<RoomRestrictions>,
+    join_requests: std::sync::Mutex<Vec<PendingJoinRequest>>,
     game_lines: std::sync::Mutex<std::collections::VecDeque<crate::lanobj::LanChatLine>>,
     chat_lines: std::sync::Mutex<std::collections::VecDeque<crate::lanview::InternetChatLine>>,
     game: SyncCell<isize>,
@@ -882,6 +889,7 @@ impl EeWonRouteLogic {
             chat: SyncCell::new(0),
             prompt: Default::default(),
             restrictions: Default::default(),
+            join_requests: Default::default(),
             game_lines: Default::default(),
             chat_lines: Default::default(),
             game: SyncCell::new(0),
@@ -1437,13 +1445,17 @@ impl EeWonRouteLogic {
         if group == 0 {
             return;
         }
-        let client = self.h(Op::ServerClient, &[server, self.rclient(r) as isize]);
+        let id = self.rclient(r);
+        let client = self.h(Op::ServerClient, &[server, id as isize]);
         if client == 0 {
             return;
         }
         let flags = self.rnum(r, EE_WON_RTF_MEMBER_FLAGS) as u8;
         self.h(Op::ServerAddClientToGroup, &[server, client, flags as isize, group]);
         let spec = self.room_spec(group, server);
+        if spec == 6 {
+            self.forget_request(id);
+        }
         if spec != 0 {
             self.ev_client(client, spec as isize, 0);
         }
@@ -1525,8 +1537,12 @@ impl EeWonRouteLogic {
         self.h(Op::EvAnnounceFriend, &[f, 4, 0]);
     }
     fn client_left_server(&self, r: isize, server: isize) {
-        let client = self.hold(self.h(Op::ServerRemoveClient, &[server, self.rclient(r) as isize]));
+        let id = self.rclient(r);
+        let client = self.hold(self.h(Op::ServerRemoveClient, &[server, id as isize]));
         if client.p != 0 {
+            if server == self.current.get() {
+                self.forget_request(id);
+            }
             if !self.cb(client.p, C_FRIEND) {
                 return;
             }
@@ -2046,6 +2062,57 @@ impl EeWonRouteLogic {
         }
         self.h(Op::ListFree, &[list, 1]);
     }
+    fn forget_request(&self, id: u16) {
+        self.join_requests.lock().unwrap_or_else(|e| e.into_inner()).retain(|r| r.client_id != id);
+    }
+
+    pub(crate) fn request_join(&self, client: isize, player: String, comment: String) {
+        use std::sync::atomic::{AtomicU64, Ordering};
+        static NEXT: AtomicU64 = AtomicU64::new(1);
+        if self.game.get() == 0 || client == 0 {
+            return;
+        }
+        let client_id = self.cid(client);
+        let user_id = self.won_id(client);
+        let request = crate::lanview::JoinRequest { key: NEXT.fetch_add(1, Ordering::Relaxed), player, comment };
+        let mut requests = self.join_requests.lock().unwrap_or_else(|e| e.into_inner());
+        requests.retain(|r| r.client_id != client_id);
+        requests.push(PendingJoinRequest { client_id, user_id, request });
+    }
+
+    pub(crate) fn join_requests(&self) -> Vec<crate::lanview::JoinRequest> {
+        self.join_requests.lock().unwrap_or_else(|e| e.into_inner()).iter().map(|r| r.request.clone()).collect()
+    }
+
+    pub(crate) fn answer_join_request(&self, key: u64, accept: bool) {
+        let request = {
+            let mut requests = self.join_requests.lock().unwrap_or_else(|e| e.into_inner());
+            let Some(index) = requests.iter().position(|r| r.request.key == key) else { return };
+            requests.remove(index)
+        };
+        let game = self.game.get();
+        let server = self.current.get();
+        if game == 0
+            || server == 0
+            || self.pending.get() != 0
+            || self.gnum(game, G_CAPTAIN_ID) != self.snum(server, S_MY_CLIENT_ID)
+        {
+            return;
+        }
+        let conn = self.connection();
+        let client = self.h(Op::ServerClient, &[server, request.client_id as isize]);
+        if conn == 0
+            || client == 0
+            || self.won_id(client) != request.user_id
+            || self.cb(client, C_IN_GAME)
+            || self.cb(client, C_BLOCKED)
+            || self.cb(client, C_IGNORED)
+        {
+            return;
+        }
+        self.h(Op::ConnAccept, &[conn, self.gid(game) as isize, request.client_id as isize, accept as isize]);
+    }
+
     fn accept_client(&self, event: isize) {
         let current = self.current.get();
         if current == 0 || self.game.get() == 0 {
@@ -2597,6 +2664,7 @@ impl EeWonRouteLogic {
     fn set_game_room(&self, group: isize) {
         if group != self.game.get() {
             self.game_lines.lock().unwrap_or_else(|e| e.into_inner()).clear();
+            self.join_requests.lock().unwrap_or_else(|e| e.into_inner()).clear();
         }
         self.assign(&self.game, group);
     }

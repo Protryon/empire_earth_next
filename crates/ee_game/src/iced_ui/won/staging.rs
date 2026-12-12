@@ -11,6 +11,10 @@ use super::super::won_staging::{self as ws, SlotKind, TeamChoice};
 struct LiveWonStagingHost;
 
 impl ws::WonStagingHost for LiveWonStagingHost {
+    fn join_requests(&mut self) -> Vec<lanview::JoinRequest> {
+        lanview::join_requests()
+    }
+
     fn internet(&mut self) -> bool {
         lanview::on_internet_screen()
     }
@@ -164,6 +168,7 @@ pub(in super::super) fn dispatch_won_staging_action(action: ws::Action) {
     use ws::Action as A;
     let option = |o: GameOption, v: usize| lanview::set_option(o, v as u32);
     match action {
+        A::AnswerJoin { key, accept } => lanview::answer_join_request(key, accept),
         A::Browse(page) => lanview::show_staging_browser(Some(page)),
         A::SetSlotKind { slot, kind } => {
             let state = match kind {

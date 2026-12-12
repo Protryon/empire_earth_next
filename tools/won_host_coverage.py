@@ -79,7 +79,7 @@ DIRECT_OR_REPLAY = {
     "EeWonRouteLogicOp": """
         RunWithStatus BroadcastLobby YesNo DialogDo DialogReset DialogText
         EvClientChanged EvGroupChanged EvFriendChanged EvAnnounceFriend EvAnnounceClient
-        EvGameChanged EvJoinAttempt EvLeftRoom EvSyncGameList
+        EvGameChanged EvLeftRoom EvSyncGameList
         EvJoinedRoom EvServerChanged EvSetChatInput EvModeratedGroup EvModeratedServer
         UserIdLookup DirOpRun EventType EventComponent
         BufNew GameWriteSummary ConnCreateGameObject
