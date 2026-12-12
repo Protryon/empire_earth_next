@@ -25,6 +25,7 @@ pub const EE_SCREENS_UMC_ATTRIBUTE: u32 = 0x3ed;
 pub const EE_SCREENS_UMC_MAIN_GAME_STATUS_BAR: u32 = 0x3ee;
 pub const EE_SCREENS_UMC_SELECT_UNITS: u32 = 0x3ef;
 pub const EE_SCREENS_UMC_COMMAND_UNITS: u32 = 0x3f0;
+#[cfg(test)]
 pub const EE_SCREENS_UMC_PORTRAIT: u32 = 0x3f1;
 pub const EE_SCREENS_UMC_CHAT_LINE: u32 = 0x3f2;
 #[cfg(test)]
@@ -180,7 +181,6 @@ pub(crate) fn create_control(c: &mut impl Cpp, m: usize, t: usize) -> usize {
         EE_SCREENS_UMC_ATTRIBUTE => c.ct_new_attribute(t, form),
         EE_SCREENS_UMC_SELECT_UNITS => c.ct_new_select_units(m, t, form),
         EE_SCREENS_UMC_COMMAND_UNITS => c.ct_new_command_units(m, t, form),
-        EE_SCREENS_UMC_PORTRAIT => c.ct_new_portrait(t, form),
         EE_SCREENS_UMC_CHAT_LINE => crate::screens::shell_factories::chat_line(c, t, form),
         EE_SCREENS_UMC_UNIT_ICON_BAR => crate::screens::shell_factories::icon_bar(c, t, form),
         _ => 0,

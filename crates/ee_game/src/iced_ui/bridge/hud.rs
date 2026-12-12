@@ -88,8 +88,16 @@ impl hud::HudHost for LiveHudHost<'_> {
         bar
     }
 
-    fn portrait(&mut self) -> hud::PortraitFace {
-        self.model.portrait
+    fn portrait(&mut self, width: f32) -> hud::PortraitFace {
+        let mut portrait = self.model.portrait.face;
+        if let Some(progress) = &mut portrait.progress.improvement {
+            *progress = (*progress + 1.0 / width.max(1.0)).clamp(0.0, 1.0);
+        }
+        portrait
+    }
+
+    fn portrait_help(&mut self) -> [String; 2] {
+        self.model.portrait.help.clone()
     }
 
     fn control_help_id(&mut self, control: u32) -> u32 {
@@ -185,6 +193,11 @@ pub(crate) fn dispatch_hud_action(form: Cpp, action: hud::Action) {
                 saved.occupied,
                 super::super::hud_model::record_saved_group,
             );
+        }
+        hud::Action::CancelPortrait { top } => {
+            if let Some(id) = mailbox(|m| m.hud.portrait.unit_id) {
+                crate::screens::portrait_ffi::cancel_hud(id, top);
+            }
         }
         hud::Action::Upgrade { control, right_button } => {
             let Some(mut improvement) = mailbox(|m| m.hud.improvement(control)) else { return };

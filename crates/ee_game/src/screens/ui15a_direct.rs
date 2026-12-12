@@ -1697,7 +1697,11 @@ pub(crate) fn pt_total_cost(unit: usize) -> i64 {
 }
 
 pub(crate) fn pt_unit_building(p: usize) -> bool {
-    let uc = r::unit_class(pt_unit(p));
+    portrait_unit_building(pt_unit(p))
+}
+
+pub(crate) fn portrait_unit_building(unit: usize) -> bool {
+    let uc = r::unit_class(unit);
     let cat = r::uc(uc).mCategory as usize;
     cat < 256
         && ee_sim::units::cls_dispatch::EE_UNIT_CLASS_BODIES[ee_sim::units::cls_dispatch::EE_UNITS_BODY_IS_BUILDING]
@@ -1706,7 +1710,10 @@ pub(crate) fn pt_unit_building(p: usize) -> bool {
 }
 
 pub(crate) fn pt_name_improvement(p: usize) {
-    let u = pt_unit(p);
+    portrait_improvement_name(pt_unit(p))
+}
+
+pub(crate) fn portrait_improvement_name(u: usize) {
     let stats = ee_sim::ids::StatsHandle::opt_raw(r::un(u).mStats);
     let stats_uc = r::class_handle(r::stats_links(stats).mUnitClass);
     let uc = r::unit_class(u);
@@ -2580,17 +2587,6 @@ pub(crate) fn mg_box_queued(group: usize, unit: usize) {
     with_box_call(box_, core::ptr::null_mut(), cx, |c| {
         crate::screens::status_box_ffi::ee_screens_status_box_update_queued(c);
     });
-}
-
-pub(crate) fn mg_box_bind(group: usize, slot: u32, control: u32) {
-    // Only the portrait is still bound on the main form.
-    if slot == 0 {
-        let h = mg_head(group);
-        let ctl = direct::control(h.m_owner, control);
-        // SAFETY: `EEUIFMGStatusBox` derives solely from `EeScreensStatusBoxFields`
-        let b = unsafe { &mut *(h.m_status_box as *mut crate::screens::main_form_fields::EeScreensStatusBoxFields) };
-        b.mC8C = ctl;
-    }
 }
 
 pub(crate) fn mg_box_pair(group: usize, index: u32) {

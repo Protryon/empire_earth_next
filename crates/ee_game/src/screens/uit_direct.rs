@@ -262,24 +262,9 @@ pub(crate) struct HudStatusButtonState {
     pub count: i32,
 }
 
-/// SetUnit(NULL) releases the button and clears the unit id, but leaves the old button field in place.
-pub(crate) fn hud_portrait_selected(ctl: Cpp) -> bool {
-    with_rec_ptr!(ctl, Portrait, PtF, |r| r.mUnitID != NO_UNIT)
-}
-
-/// Reads the button object icon ID of an `EEUICPortrait` control, if any.
-pub(crate) fn hud_portrait_icon_id(ctl: Cpp) -> Option<i32> {
-    let btn = with_rec_ptr!(ctl, Portrait, PtF, |r| r.mButton);
-    (!btn.is_null()).then(|| with_rec_ptr!(btn, ButtonObject, ButtonF, |r| r.mID))
-}
-
-/// Reads the live training/research (`mShowFirstBar`) and improvement (`mShowSecondBar`) progress fractions
-/// (`0.0..=1.0`) from the latest widths stored on the portrait.
-pub(crate) fn hud_portrait_progress(ctl: Cpp, width: f32) -> (Option<f32>, Option<f32>) {
-    with_rec_ptr!(ctl, Portrait, PtF, |r| {
-        let fraction = |w: f32| (w / width.max(1.0)).clamp(0.0, 1.0);
-        (r.mShowFirstBar.then(|| fraction(r.mBarWidths[0])), r.mShowSecondBar.then(|| fraction(r.mBarWidths[1])))
-    })
+/// A cancellation must target a living unit on the map.
+pub(crate) fn portrait_unit_alive(unit: usize) -> bool {
+    with_unit(unit, false, |u| u.hit_points() > 0 && u.has_tile_node())
 }
 
 pub(crate) fn pt_bar_width(p: usize, bar: usize, width: f32) {

@@ -54,7 +54,7 @@ pub(crate) struct HudModel {
     command_refusals: BTreeMap<u32, u32>,
     /// Occupancy as of the latest refresh, hotkey or HUD click.
     pub(crate) saved_groups: [crate::screens::shells_saved::SavedGroup; super::hud::CTL_CONTROL_GROUP_COUNT],
-    pub(crate) portrait: PortraitFace,
+    pub(crate) portrait: SelectedPortrait,
     pub(crate) box_visuals: BoxVisuals,
     /// The refusal message is throttled by button, across selection changes.
     refusal_times: [u32; IMPROVEMENT_COUNT],
@@ -265,8 +265,15 @@ impl From<HudStatusButtonState> for CommandFace {
     }
 }
 
+#[derive(Clone, Debug, Default, PartialEq)]
+pub(crate) struct SelectedPortrait {
+    pub(crate) unit_id: Option<u32>,
+    pub(crate) face: PortraitFace,
+    pub(crate) help: [String; 2],
+}
+
 #[cfg(not(test))]
-pub(crate) fn record_portrait(portrait: PortraitFace) {
+pub(crate) fn record_portrait(portrait: SelectedPortrait) {
     super::mailbox::mailbox(|m| m.hud.portrait = portrait);
 }
 

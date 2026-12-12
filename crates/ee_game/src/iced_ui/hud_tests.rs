@@ -222,7 +222,7 @@ impl HudHost for FakeHudHost {
         self.minimap.clone()
     }
 
-    fn portrait(&mut self) -> PortraitFace {
+    fn portrait(&mut self, _width: f32) -> PortraitFace {
         self.portrait
     }
 
@@ -1050,6 +1050,26 @@ fn a_portrait_swaps_the_icon_and_both_bars_together_and_hides_them_on_deselectio
     let next = Snapshot::read(&mut host);
     assert_eq!(icon(&next), Some(7));
     assert_eq!(next.portrait_progress, PortraitProgress::default());
+}
+
+#[test]
+fn portrait_halves_dispatch_and_update_help_independently() {
+    assert!(!crate::iced_ui::creates_toolkit_control(FORM_MAIN_GAME, CTL_PORTRAIT));
+    let mut snapshot = Snapshot::read(&mut FakeHudHost::with_building_selected());
+    snapshot.portrait_progress = PortraitProgress { training: Some(0.7), improvement: Some(0.3) };
+    snapshot.portrait_help = ["Cancel training".into(), "Cancel improvement".into()];
+    let mut screen = HudScreen::new(Assets::synthetic(), snapshot);
+    for (key, top, expected) in
+        [("hud_portrait_top", true, "Cancel training"), ("hud_portrait_bottom", false, "Cancel improvement")]
+    {
+        let point = collect_probes(&screen, DESIGN).into_iter().find(|p| p.key == key).unwrap().bounds.center();
+        screen.set_pointer(point, true, DESIGN, 1);
+        screen.set_pointer(point, true, DESIGN, 2);
+        assert_eq!(screen.button_help.as_ref().map(|label| label.text.as_str()), Some(expected));
+        let event = Message::PortraitClicked { top };
+        assert!(click_key(&screen, DESIGN, key).contains(&event));
+        assert_eq!(screen.update(event), Some(Action::CancelPortrait { top }));
+    }
 }
 
 #[test]

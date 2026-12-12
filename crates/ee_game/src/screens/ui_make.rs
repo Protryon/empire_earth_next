@@ -526,13 +526,6 @@ pub(crate) fn make_portrait(form: usize, rect: UiRect, id: u32, index: u32, show
     }
 }
 
-/// `new EEUICPortrait(form, kScratchUMRect, table.id, table.index, false)`.
-pub(crate) fn ct_new_portrait(table: usize, form: usize) -> usize {
-    // SAFETY: live `UIControlsTable`
-    let d = table_data(table);
-    make_portrait(form, scratch_um_rect(), d.fields.id as u32, d.fields.form_index as u32, false)
-}
-
 /// `new EEUICCommandUnits(form, id, index, listener, editor)`.
 pub(crate) fn make_command_units(form: usize, id: u32, index: u32, listener: usize, editor: bool) -> usize {
     // SAFETY: zeroed storage initialized immediately below

@@ -116,13 +116,6 @@ pub(crate) fn label_set_long(control: Cpp, value: i32) {
     label_set_text(control, value.to_string().as_bytes());
 }
 
-/// Status boxes and portraits are shared by the game and the editor.
-pub(crate) fn is_hud_control(ctl: Cpp) -> bool {
-    direct::with_fields(ctl, |f| f.mForm).is_some_and(|form| {
-        direct::form_call(form, EeUiFormCall::FormId, 0, 0) as u32 == crate::iced_ui::hud::FORM_MAIN_GAME
-    })
-}
-
 /// The form's control `index`.
 fn ctl(form: Cpp, index: i64) -> Cpp {
     direct::control(form, index as u32)
