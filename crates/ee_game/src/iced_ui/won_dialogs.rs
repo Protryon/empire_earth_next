@@ -1872,23 +1872,22 @@ impl WonDialogsScreen {
             false,
         ));
         layers.push(header([LOBBY_ADAPTER_IP_RIGHT, header_top, right - 2.0, header_bottom], "", false));
-        for (idx, adapter) in d.adapters.iter().enumerate() {
-            let row_top = header_bottom + 2.0 + idx as f32 * LOBBY_LIST_TEXT_ROW;
-            if row_top + LOBBY_LIST_TEXT_ROW > bottom - 2.0 {
-                break;
-            }
+        // Keep the headers fixed and every interface reachable, even on hosts with many virtual adapters.
+        let rows = d.adapters.iter().enumerate().map(|(idx, adapter)| {
             let name = adapter.display_name(t).to_owned();
             let cells = row![
-                container(lobby_text(&name, text_px, Color::WHITE))
-                    .width(Length::Fixed((LOBBY_ADAPTER_IP_LEFT - left - LOBBY_LIST_TEXT_LEFT + 2.0) * sx)),
+                container(lobby_text(&name, text_px, Color::WHITE).wrapping(iced_core::text::Wrapping::None))
+                    .width(Length::Fixed((LOBBY_ADAPTER_IP_LEFT - left - LOBBY_LIST_TEXT_LEFT + 2.0) * sx))
+                    .clip(true),
                 lobby_text(&adapter.ip_text, text_px, Color::WHITE),
             ];
-            let rect = [left + 2.0, row_top, right - 2.0, row_top + LOBBY_LIST_TEXT_ROW];
             let key = ADAPTER_ROW_KEYS.get(idx).copied();
-            let row =
-                lobby_list_row(rect, size, sx, d.selected == Some(idx), Message::AdapterSelect(idx), key, name, cells);
-            layers.push(row);
-        }
+            let item = lobby_list_item(sx, d.selected == Some(idx), Message::AdapterSelect(idx), key, name, cells);
+            container(item).height(Length::Fixed(LOBBY_LIST_TEXT_ROW * sy)).width(Length::Fill).into()
+        });
+        let body = [left + 2.0, header_bottom + 2.0, right - 2.0, bottom - 2.0];
+        let list = iced_widget::scrollable(column(rows).width(Length::Fill)).width(Length::Fill).height(Length::Fill);
+        layers.push(place_design(body, size, list));
         let [activate, cancel] = LOBBY_ADAPTER_BUTTONS;
         self.push_lobby_button(
             layers,
@@ -2254,6 +2253,17 @@ fn lobby_list_row<'a, R: UiRenderer + 'static>(
     label: String,
     cells: impl Into<Element<'a, Message, R>>,
 ) -> Element<'a, Message, R> {
+    place_design(rect, size, lobby_list_item(sx, selected, on_press, key, label, cells))
+}
+
+fn lobby_list_item<'a, R: UiRenderer + 'static>(
+    sx: f32,
+    selected: bool,
+    on_press: Message,
+    key: Option<&'static str>,
+    label: String,
+    cells: impl Into<Element<'a, Message, R>>,
+) -> Element<'a, Message, R> {
     let row_button = button(
         container(cells)
             .padding(iced_core::Padding { left: (LOBBY_LIST_TEXT_LEFT - 3.0) * sx, ..Default::default() })
@@ -2269,11 +2279,10 @@ fn lobby_list_row<'a, R: UiRenderer + 'static>(
         text_color: Color::WHITE,
         ..Default::default()
     });
-    let item: Element<'a, Message, R> = match key {
+    match key {
         Some(key) => ProbeWrap::new(key, label, row_button).into(),
         None => row_button.into(),
-    };
-    place_design(rect, size, item)
+    }
 }
 
 /// The lobby's lists' SelectionColor background (black).
