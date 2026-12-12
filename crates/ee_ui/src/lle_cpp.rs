@@ -64,16 +64,12 @@ macro_rules! out_types {
     )*};
 }
 out_types!(
-    /// An `unsigned long&`.
-    EeUiShimULongOut: u32,
     /// A pointer out (`FSFileSpec*&`, as an address).
     EeUiShimPtrOut: usize,
     /// An `int32_t*`.
     EeUiShimI32Out: i32,
     /// A `long&`.
-    EeUiShimLongOut: i32,
-    /// A `float*` (the C++ writes as many floats as the call says: four texture coordinates are eight).
-    EeUiShimF32Out: f32
+    EeUiShimLongOut: i32
 );
 
 /// A shim's argument type (only the fake asks it).
@@ -313,8 +309,6 @@ shims! {
     fn control_mouse_right_up(control: usize) -> i32 = crate::ctlslots::cpp::mouse_right_up;
     fn control_mouse_right_down(control: usize) -> i32 = crate::ctlslots::cpp::mouse_right_down;
     fn control_mouse_move(control: usize, location: usize) -> i32 = crate::ctlslots::cpp::mouse_move;
-    fn control_tabbed_to(control: usize) = crate::ctlslots::cpp::tabbed_to;
-    fn control_tabbed_from(control: usize) = crate::ctlslots::cpp::tabbed_from;
     // the controls table's string and its language text (LLE/UI round 5 fork D: a Rust-made handle)
     fn entity_value(entity: usize) -> u32 = own::entity_value;
     fn entity_just_pressed(entity: usize) -> bool = own::entity_just_pressed;
@@ -322,11 +316,6 @@ shims! {
     fn entity_just_double_pressed(entity: usize) -> bool = own::entity_just_double_pressed;
     fn mouse_l_button() -> usize = own::mouse_l_button;
     fn mouse_r_button() -> usize = own::mouse_r_button;
-    fn key_down_pressed() -> bool = own::key_down_pressed;
-    fn key_up_pressed() -> bool = own::key_up_pressed;
-    fn key_home_pressed() -> bool = own::key_home_pressed;
-    fn key_end_pressed() -> bool = own::key_end_pressed;
-    fn key_enter_value() -> bool = own::key_enter_value;
     fn text_fg_red(text: usize) -> f32 = own::text_fg_red;
     fn text_fg_green(text: usize) -> f32 = own::text_fg_green;
     fn text_fg_blue(text: usize) -> f32 = own::text_fg_blue;
@@ -346,24 +335,15 @@ shims! {
     fn control_ime_change(control: usize, text: usize, attributes: usize, cursor: u32) -> i32 = crate::lle_hosts::chains::control_ime_change;
     fn mgr_ui_depth(m: usize) -> u32 = crate::lle_hosts::chains::mgr_ui_depth;
     fn form_keyboard_captured(form: usize) -> usize = crate::lle_hosts::chains::form_keyboard_captured;
-    fn control_rect(control: usize, rect: EeUiShimF32Out) = crate::lle_hosts::chains::control_rect;
-    fn control_mouse_x(control: usize) -> f32 = crate::lle_hosts::chains::control_mouse_x;
-    fn control_mouse_y(control: usize) -> f32 = crate::lle_hosts::chains::control_mouse_y;
-    fn control_width(control: usize) -> u32 = crate::lle_hosts::chains::control_width;
     fn edit_form_mouse_x(edit: usize) -> f32 = crate::lle_hosts::chains::control_mouse_x;
     fn edit_form_mouse_y(edit: usize) -> f32 = crate::lle_hosts::chains::control_mouse_y;
 
-    fn list_selection(list: usize, selection: EeUiShimULongOut) -> i32 = crate::lle_hosts::chains::list_selection;
-    fn list_set_scroll_bg_opacity(list: usize, opacity: f32) = crate::lle_hosts::chains::list_set_scroll_bg_opacity;
-    fn list_set_scroll_bg_color(list: usize, red: f32, green: f32, blue: f32) = crate::lle_hosts::chains::list_set_scroll_bg_color;
     // UIControl's virtuals that only toolkit classes overrode, by the control's kind (LLE/UI round 3)
     fn control_ime_close(control: usize) -> i32 = crate::lle_hosts::chains::control_ime_close;
     // the edit box's lines (GELine: lle_hosts.rs ge)
     fn line_new_black() -> usize = crate::lle_hosts::ge::line_new_black;
     fn line_new() -> usize = crate::lle_hosts::ge::line_new;
     fn control_ime_open(control: usize) -> i32 = crate::lle_hosts::chains::control_ime_open;
-    fn control_set_bg_opacity(control: usize, opacity: f32) = crate::lle_hosts::chains::control_set_bg_opacity;
-    fn control_set_bg_color(control: usize, red: f32, green: f32, blue: f32) = crate::lle_hosts::chains::control_set_bg_color;
     // the toolkit's parts made by the controls table's makers (LLE/UI round 5: lle_hosts.rs makers)
     fn edit_scroll_bar_new(edit: usize, x: f32, y: f32, length: f32) -> usize = crate::lle_hosts::makers::edit_scroll_bar_new;
 }
@@ -378,7 +358,7 @@ pub mod gecalls;
 #[cfg(not(test))]
 pub(crate) mod own {
 
-    use ee_base::input::bindings::{key, pressed, EntityHandle, UiKey, UiKeyPress};
+    use ee_base::input::bindings::{key, EntityHandle, UiKey};
     use ee_base::input::hotkey::{HotKeyEvent, ScanCode};
     use ee_render::ge::smallobj::{self as ge, EeGeText};
 
@@ -419,22 +399,6 @@ pub(crate) mod own {
     pub(super) fn mouse_r_button() -> usize {
         key(UiKey::RightMouse)
     }
-    pub(super) fn key_down_pressed() -> bool {
-        pressed(UiKeyPress::Down)
-    }
-    pub(super) fn key_up_pressed() -> bool {
-        pressed(UiKeyPress::Up)
-    }
-    pub(super) fn key_home_pressed() -> bool {
-        pressed(UiKeyPress::Home)
-    }
-    pub(super) fn key_end_pressed() -> bool {
-        pressed(UiKeyPress::End)
-    }
-    pub(super) fn key_enter_value() -> bool {
-        entity_value(key(UiKey::Enter)) != 0
-    }
-
     pub(super) fn keyboard_entity(key: u32) -> usize {
         EntityHandle::keyboard(ScanCode(key)).0
     }

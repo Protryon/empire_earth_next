@@ -346,7 +346,7 @@ pub unsafe fn ee_ui_control_slot(
     unsafe { run(r, slot, a, b, f) }
 }
 
-// ---- the toolkit's own callers (lle_cpp.rs; once UIControl.cpp's and UIComboBox.cpp's one-statement shims)
+// ---- the toolkit's own callers (lle_cpp.rs; once UIControl.cpp's one-statement shims)
 #[cfg_attr(test, allow(dead_code))]
 pub(crate) mod cpp {
     use super::*;
@@ -380,14 +380,6 @@ pub(crate) mod cpp {
         // SAFETY: the caller's live point (two floats)
         let (x, y) = unsafe { (*p, *p.add(1)) };
         slot_point(c(control), S::MouseMove, x, y) as i32
-    }
-    /// `CTL(control)->TabbedTo()`.
-    pub(crate) fn tabbed_to(control: usize) {
-        slot_long(c(control), S::TabbedTo);
-    }
-    /// `CTL(control)->TabbedFrom()`.
-    pub(crate) fn tabbed_from(control: usize) {
-        slot_long(c(control), S::TabbedFrom);
     }
     /// `CTL(control)->UpdateTranslatedKey(key, repeat)`.
     pub(crate) fn translated_key(control: usize, key: usize, repeat: i32) -> i32 {
