@@ -16,33 +16,6 @@ use ee_ui::formobj::{
 use ee_ui::managerobj::{ee_ui_manager_free, ee_ui_manager_new, ManagerRef};
 
 use crate::screens::uit_direct::Rec;
-use ee_ui::obj::EeUiOp;
-
-/// Dispatch game events here while the remaining window operations belong
-/// to the legacy form and manager hosts.
-///
-/// # Safety
-/// The host supplies a live object, retained events and a valid operation buffer.
-unsafe fn host<const MANAGER: bool>(
-    obj: *mut c_void,
-    op: EeUiOp,
-    a: isize,
-    b: isize,
-    c: isize,
-    d: isize,
-    f: *mut f32,
-) -> isize {
-    use crate::screens::game_event;
-    // SAFETY: form events originate on obj, with no control. Other calls preserve the host arguments.
-    unsafe {
-        match op {
-            EeUiOp::FormEventProcess if !MANAGER => {
-                game_event::process(a as *mut c_void, obj, ptr::null_mut()) as isize
-            }
-            _ => ee_ui::lle_hosts::dispatch::<MANAGER>(obj, op, a, b, c, d, f),
-        }
-    }
-}
 
 // ---- Layouts ----
 
@@ -179,7 +152,13 @@ pub(crate) fn new_hud(manager: usize, data: ee_ui::formobj::FormSpec) -> usize {
     }));
     // SAFETY: `form`, `manager`, and `data` are live
     unsafe {
-        let rust = ee_ui_form_with_layout(form.cast(), Some(host::<false>), manager as *mut c_void, data, true);
+        let rust = ee_ui_form_with_layout(
+            form.cast(),
+            Some(ee_ui::lle_hosts::dispatch::<false>),
+            manager as *mut c_void,
+            data,
+            true,
+        );
         (*form).rust = Some(rust.clone());
         (*form).objects.mBuildWall = crate::screens::placement_ffi::ee_screens_wall_new(false);
         (*form).objects.mBuildGate = crate::screens::placement_ffi::ee_screens_gate_new(false);
@@ -208,7 +187,13 @@ pub(crate) fn um_new_editor(manager: usize) {
     unsafe {
         (*form).civ.mName = ee_sim::wide_text::WideText::new();
         // Keep manager events and hotkeys. Controls and group visibility live in the editor model.
-        let rust = ee_ui_form_new(form.cast(), Some(host::<false>), manager as *mut c_void, u32::MAX as u32, true);
+        let rust = ee_ui_form_new(
+            form.cast(),
+            Some(ee_ui::lle_hosts::dispatch::<false>),
+            manager as *mut c_void,
+            u32::MAX as u32,
+            true,
+        );
         (*form).rust = Some(rust.clone());
         crate::civilization::ee_gamecpp_civ_init(addr_of_mut!((*form).civ).cast());
         crate::screens::editor_form_ffi::ee_screens_sefm_construct(form.cast(), addr_of_mut!((*form).se_rust));
@@ -236,7 +221,7 @@ pub(crate) fn ui_manager_new() -> *mut c_void {
     let mgr = Box::into_raw(Box::new(unsafe { RustUiManager { fields: core::mem::zeroed(), rust: None } }));
     // SAFETY: the newly allocated manager is live until ui_manager_delete.
     unsafe {
-        let rust = ee_ui_manager_new(mgr.cast(), Some(host::<true>), window_size);
+        let rust = ee_ui_manager_new(mgr.cast(), Some(ee_ui::lle_hosts::dispatch::<true>), window_size);
         (*mgr).rust = Some(rust);
         crate::screens::ui_manager_ffi::ee_screens_ui_manager_new(addr_of_mut!((*mgr).fields));
     }
