@@ -834,7 +834,6 @@ impl editor_triggers::EditorTriggersHost for LiveEditorTriggersHost {
     }
 }
 
-
 #[cfg(not(test))]
 pub(crate) fn read_editor_triggers_snapshot(form: Cpp) -> editor_triggers::Snapshot {
     editor_triggers::Snapshot::read(&mut LiveEditorTriggersHost(
