@@ -200,7 +200,7 @@ impl Texts {
     pub fn read(lookup: impl Fn(&str, &str) -> Option<String>) -> Texts {
         let get = |r: &str, n: &str| lookup(r, n).unwrap_or_else(|| format!("{r}.{n}"));
         Texts {
-            settings: options::Labels::read(&get),
+            settings: options::Labels::read(get),
             quick_play: get("LobbyGlobal", "QuickPlay"),
             welcome: get("InternetQuickPlay", "Welcome"),
             user_welcome: get("InternetQuickPlay", "UserWelcome"),
@@ -1310,11 +1310,11 @@ impl WonRootScreen {
         let mut screen = WonRootScreen {
             fonts: FontCache::default(),
             assets,
+            options: options::Form::for_session(&snapshot),
             snapshot,
             login_form,
             help_input: String::new(),
             quick_play_skill: QuickPlaySkill::default(),
-            options: Default::default(),
             create_account_form: CreateAccountForm::default(),
             create_room_form: CreateRoomForm::default(),
             admin_form: AdminActionForm::default(),
@@ -1333,7 +1333,7 @@ impl WonRootScreen {
         self.login_form.username = snapshot.username.clone();
         self.login_form.error = None;
         self.quick_play_skill = QuickPlaySkill::default();
-        self.options = Default::default();
+        self.options = options::Form::for_session(&snapshot);
         self.snapshot = snapshot;
         self.lobby_modal = LobbyModal::None;
         self.apply_routing_prompt();
@@ -1350,8 +1350,8 @@ impl WonRootScreen {
         if snapshot.sub_view != self.snapshot.sub_view {
             self.help_input.clear();
         }
-        if !snapshot.is_logged_in || self.snapshot.username != snapshot.username {
-            self.options = Default::default();
+        if !snapshot.is_logged_in || !self.snapshot.is_logged_in || self.snapshot.username != snapshot.username {
+            self.options = options::Form::for_session(&snapshot);
         } else if self.options.open && snapshot.settings.account.revision != self.snapshot.settings.account.revision {
             self.options.receive(&snapshot.settings.account);
         }
@@ -1532,7 +1532,10 @@ impl WonRootScreen {
             Message::OpenOptions if self.snapshot.is_logged_in => {
                 if self.snapshot.sub_view == WonSubView::InternetLobby && self.lobby_modal == LobbyModal::None {
                     self.snapshot.quick_play_selected = false;
-                    self.options.open = true;
+                    if !self.options.open {
+                        self.options.receive(&self.snapshot.settings.account);
+                        self.options.open = true;
+                    }
                 }
                 vec![]
             }
