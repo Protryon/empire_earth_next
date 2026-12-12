@@ -2,8 +2,6 @@
 
 #[cfg(not(test))]
 use core::ffi::c_void;
-#[cfg(not(test))]
-use ee_ui::direct;
 
 #[cfg(not(test))]
 use super::super::{editor_subscreens, hud};
@@ -44,12 +42,17 @@ fn dispatch_toolbar(control: u32) -> bool {
     true
 }
 
+#[cfg(not(test))]
+fn editor_size(form: *mut c_void) -> (f32, f32) {
+    crate::screens::editor_form_ffi::editor_bounds(form).map(|r| (r.width(), r.height())).unwrap_or((1024.0, 768.0))
+}
+
 /// Fit once when a hover matures. The popup stays at that position until the hover changes.
 #[cfg(not(test))]
 fn read_help_popup(form: *mut c_void) -> Option<editor_subscreens::help::HelpPopup> {
     use crate::iced_ui::toolkit_text::{ControlFont, ToolkitFont};
     use crate::screens::editor_form_ffi;
-    use ee_base::plat_ui::label_fit::{location_rects, TEXT_LABEL_MARGIN};
+    use ee_base::plat_ui::label_fit::{help_popup_location, location_rects, TEXT_LABEL_MARGIN};
     use ee_base::plat_ui::rect::{UiPoint, UiRect};
 
     let now = ee_base::plat_core::time::PlatTimeMilliseconds64();
@@ -68,8 +71,11 @@ fn read_help_popup(form: *mut c_void) -> Option<editor_subscreens::help::HelpPop
         let width = lines.iter().map(|line| font.measure(line)).max()? + TEXT_LABEL_MARGIN as i32;
         let height = font.line_height() * lines.len() as i32;
         let [x, y] = help.pointer;
-        let at = direct::form(form)?
-            .tooltip_origin(UiPoint { x: x as f32, y: y as f32 }, UiRect::new(0.0, 0.0, width as f32, height as f32))?;
+        let at = help_popup_location(
+            UiPoint { x: x as f32, y: y as f32 },
+            UiRect::new(0.0, 0.0, width as f32, height as f32),
+            editor_form_ffi::editor_bounds(form)?,
+        );
         let (x, y) = (at.x as i32, at.y as i32);
         editor_form_ffi::update_model(form as usize, |state| {
             if state.help == help {
@@ -214,8 +220,7 @@ impl scenario_editor::ScenarioEditorHost for LiveScenarioEditorHost {
     }
 
     fn minimap(&mut self, rect_w: f32, rect_h: f32) -> hud::MinimapSnapshot {
-        let size = direct::form_rect(self.0).map(|r| (r.width(), r.height())).unwrap_or((1024.0, 768.0));
-        live_minimap(size, rect_w, rect_h)
+        live_minimap(editor_size(self.0), rect_w, rect_h)
     }
 
     fn trigger_entries(&mut self) -> crate::screens::editor_tscreen::TriggerEntries {
@@ -804,8 +809,7 @@ impl editor_triggers::EditorTriggersHost for LiveEditorTriggersHost {
     }
 
     fn minimap(&mut self, rect_w: f32, rect_h: f32) -> hud::MinimapSnapshot {
-        let size = direct::form_rect(self.0).map(|r| (r.width(), r.height())).unwrap_or((1024.0, 768.0));
-        live_minimap(size, rect_w, rect_h)
+        live_minimap(editor_size(self.0), rect_w, rect_h)
     }
 }
 

@@ -869,7 +869,7 @@ impl EeUiForm {
         let label = self.with(|s| s.help_label);
         let lr = self.ctl_rect(label);
         let (mouse, rect) = self.with(|s| (s.mouse, s.rect));
-        let p = form_state::help_popup_location(mouse, lr, rect);
+        let p = ee_base::plat_ui::label_fit::help_popup_location(mouse, lr, rect);
         self.host.op_point(Op::PartSetLocation, label, p);
     }
 
@@ -1168,12 +1168,6 @@ impl EeUiForm {
     fn set_keyboard_captured(&self, c: isize) {
         self.with(|s| s.keyboard = c);
         self.fire(EV_KEYBOARD);
-    }
-
-    /// Place a model-owned tooltip using the owner's pointer and the form bounds.
-    /// An open popup takes precedence over a tooltip.
-    pub fn tooltip_origin(&self, pointer: UiPoint, bounds: UiRect) -> Option<UiPoint> {
-        self.with(|s| (s.popup == 0).then(|| form_state::help_popup_location(pointer, bounds, s.rect)))
     }
 
     pub fn set_mouse_over_control(&self, c: isize) {

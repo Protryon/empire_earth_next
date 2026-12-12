@@ -5,7 +5,6 @@
 //! two more seeds at ten times the size.
 
 use super::*;
-use crate::rect::UiPoint;
 
 const GOLDEN: &str = include_str!("../golden_help.txt");
 

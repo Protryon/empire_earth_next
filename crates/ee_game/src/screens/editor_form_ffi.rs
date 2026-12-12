@@ -381,6 +381,11 @@ pub(crate) fn editor_selection_box() -> Option<ee_base::math::types::GeRectangle
     .flatten()
 }
 
+/// The editor can be scaled after construction. Help popups and the minimap use the same live bounds.
+pub(crate) fn editor_bounds(shell: *mut c_void) -> Option<ee_base::plat_ui::rect::UiRect> {
+    ee_ui::direct::form_rect(shell)
+}
+
 pub(crate) fn editor_snapshot() -> EditorModel {
     read_editor(crate::screens::ui_objects::editor_form() as usize, EditorForm::snapshot).unwrap_or_default()
 }
