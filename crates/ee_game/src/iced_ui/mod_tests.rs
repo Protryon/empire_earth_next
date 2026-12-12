@@ -995,6 +995,9 @@ fn every_iced_screen_string_id_resolves_in_real_string_table() {
                 levels: [0; 5],
             }
         }
+        fn series(&mut self, _: u32, _: u32) -> Vec<ee_sim::units::player_stats::EeUnitsStatPoint> {
+            unreachable!("records == 0")
+        }
         fn record(&mut self, _index: u32) -> crate::screens::post_game::EeScreensPgsRecord {
             unreachable!("records == 0")
         }
