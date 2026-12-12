@@ -353,7 +353,7 @@ fn saved_names_select_without_submitting_and_outside_click_only_dismisses() {
     s.update(Message::ToggleRememberPassword);
     assert_eq!(click_key(&s, SIZE_1024, "won_login_names"), [Message::OpenLoginNames(NameField::Login)]);
     s.update(Message::OpenLoginNames(NameField::Login));
-    assert_eq!(click_key(&s, SIZE_1024, "won_login_overview"), [Message::DismissLoginNames]);
+    assert_eq!(click_key(&s, SIZE_1024, "won_bottom_back"), [Message::DismissLoginNames]);
     s.update(Message::DismissLoginNames);
     assert_eq!(s.login_form().password, "draft");
     assert!(s.login_form().remember_password);
@@ -394,6 +394,7 @@ fn password_help_name_picker_keeps_the_login_draft_and_never_submits() {
     let open = Message::OpenLoginNames(NameField::Recovery);
     assert_eq!(click_key(&s, SIZE_1024, "won_recovery_names"), [open.clone()]);
     assert!(s.update(open.clone()).is_empty());
+    crate::iced_ui::golden::assert_layout_at_800x600_and_1920x1080("Recovery names", |size| s.view(size));
     let choose = Message::ChooseLoginName(NameField::Recovery, "Bob".into());
     assert_eq!(click_key(&s, SIZE_1024, "won_login_name_1"), [choose.clone()]);
     assert!(s.update(choose.clone()).is_empty());
