@@ -191,7 +191,7 @@ pub fn startup_strtoul(text: &[u8]) -> u32 {
 
 /// Clear a graphics-owned slot before the final release. A repeated shutdown has
 /// no reference to release, even after a partial graphics startup.
-fn take_font(slot: &AtomicPtr<c_void>) -> Option<P> {
+fn take_font<T>(slot: &AtomicPtr<T>) -> Option<P> {
     let ptr = slot.swap(core::ptr::null_mut(), Ordering::Relaxed);
     (!ptr.is_null()).then_some(ptr as P)
 }
@@ -1717,7 +1717,7 @@ mod tests {
         let slot = AtomicPtr::new(core::ptr::null_mut());
         assert_eq!(take_font(&slot), None);
         for storage in &mut [0_u8, 1] {
-            let ptr = core::ptr::from_mut(storage).cast::<c_void>();
+            let ptr = core::ptr::from_mut(storage);
             slot.store(ptr, Ordering::Relaxed);
             assert_eq!(take_font(&slot), Some(ptr as P));
             assert!(slot.load(Ordering::Relaxed).is_null());
