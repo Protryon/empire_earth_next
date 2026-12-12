@@ -393,8 +393,7 @@ pub enum EeWonWmCall {
     CalcModality,
     /// `NotModalWindow((Window*)a)` (0 or 1).
     NotModalWindow,
-    /// `DoDialog((Window*)a, (Component*)b)` (the result). The nested loop: only golden_wmobj's replay runs it (P3-6
-    /// left the game none; the game begins its dialogs, [`EeWonWm::begin_dialog`]).
+    /// `DoDialog((Window*)a, (Component*)b)` (the result). The nested loop: only golden_wmobj's replay runs it.
     #[cfg(test)]
     DoDialog,
     /// `EndDialog(a, (Window*)b, (Component*)c)`.
@@ -605,22 +604,6 @@ pub struct EeWonWm {
     pub(crate) events: Mutex<VecDeque<isize>>,
     /// `mCurMsgLoopDepth`
     pub(crate) cur_depth: AtomicI32,
-    /// the dialogs shown without a message loop of their own ([`EeWonWm::begin_dialog`]), the last the newest
-    begun: Mutex<Vec<BegunDialog>>,
-}
-
-/// What a dialog's end hands on ([`EeWonWm::begin_dialog`]): run with the dialog's result once the dialog has left
-/// its modality, as `DoDialog` returned it.
-pub type DialogEnd = Box<dyn FnOnce(i32) + Send>;
-
-/// A dialog shown by [`EeWonWm::begin_dialog`]: what `DoDialog` kept on its stack across its message loop (the
-/// dialog, the modal dialog and window it replaced, held), the result once `EndDialog` named it, and its end.
-struct BegunDialog {
-    component: isize,
-    old_dialog: isize,
-    old_window: isize,
-    result: Option<i32>,
-    on_end: DialogEnd,
 }
 
 /// Shared reference to a Rust WindowManager (`Arc<EeWonWm>`).
@@ -710,7 +693,6 @@ impl EeWonWm {
             lp: StateCell::new(Loop::default()),
             events: Mutex::new(VecDeque::new()),
             cur_depth: AtomicI32::new(0),
-            begun: Mutex::new(Vec::new()),
         }
     }
 
@@ -918,7 +900,7 @@ impl EeWonWm {
 
     /// `DoDialog`: the component (the window's root by default) made the modal dialog until its message loop
     /// ends; the previous dialog restored after; the result. Kept for golden_wmobj's replay (its `DoDialog` calls):
-    /// the game begins its dialogs ([`EeWonWm::begin_dialog`]), and no game code runs a nested loop (P3-6).
+    /// lobby prompts are owned by the game pump.
     #[cfg(test)]
     pub fn do_dialog(&self, window: isize, component: isize) -> i32 {
         let (_, old_dialog, old_window) = self.enter_dialog(window, component);
@@ -930,46 +912,9 @@ impl EeWonWm {
         result
     }
 
-    /// `DoDialog` without its message loop: the component (the window's root by default) made the modal dialog
-    /// as `DoDialog` makes it, and this call returns. The `EndDialog` that names it ends it: once the event that
-    /// ended it has been handled (where `DoDialog`'s loop would have stopped), the previous dialog is restored and
-    /// `on_end` runs with the result ([`EeWonWm::run_ended_dialogs`]).
-    pub fn begin_dialog(&self, window: isize, component: isize, on_end: DialogEnd) {
-        let (component, old_dialog, old_window) = self.enter_dialog(window, component);
-        self.begun_lock().push(BegunDialog { component, old_dialog, old_window, result: None, on_end });
-    }
-
-    /// The dialogs begun with [`EeWonWm::begin_dialog`] that have ended, newest first: each one's previous dialog
-    /// restored (as `DoDialog` after its loop) and its end run. The message loop runs this after each event; a
-    /// caller that drives the lobby without the loop runs it after each of its events.
-    pub fn run_ended_dialogs(&self) {
-        loop {
-            let ended = {
-                let mut begun = self.begun_lock();
-                match begun.last() {
-                    Some(d) if d.result.is_some() => begun.pop(),
-                    _ => None,
-                }
-            };
-            let Some(d) = ended else { return };
-            self.leave_dialog(d.old_dialog, d.old_window);
-            self.release_win(d.old_window);
-            self.release_comp(d.old_dialog);
-            (d.on_end)(d.result.unwrap_or(0));
-        }
-    }
-
-    /// The number of dialogs begun with [`EeWonWm::begin_dialog`] and not yet over.
-    pub fn begun_dialogs(&self) -> usize {
-        self.begun_lock().len()
-    }
-
-    fn begun_lock(&self) -> std::sync::MutexGuard<'_, Vec<BegunDialog>> {
-        self.begun.lock().unwrap_or_else(|e| e.into_inner())
-    }
-
     /// `DoDialog`'s first half: the dialog and window it replaces held, `component` made the modal dialog and
     /// focused. The component made modal and the replaced dialog and window.
+    #[cfg(test)]
     fn enter_dialog(&self, window: isize, component: isize) -> (isize, isize, isize) {
         let (old_dialog, old_window) = {
             let s = self.st.borrow();
@@ -999,6 +944,7 @@ impl EeWonWm {
     }
 
     /// `DoDialog`'s second half: the current dialog no longer modal, the replaced dialog and window restored.
+    #[cfg(test)]
     fn leave_dialog(&self, old_dialog: isize, old_window: isize) {
         let dialog = self.st.borrow().modal_component;
         self.set_modal(dialog, false);
@@ -1014,11 +960,6 @@ impl EeWonWm {
     pub fn end_dialog(&self, result: i32, window: isize, dialog: isize) {
         let mut s = self.st.borrow_mut();
         if !guiwin::ends_dialog(window != 0, window == s.modal_window, dialog != 0, dialog == s.modal_component) {
-            return;
-        }
-        // a dialog begun without a loop: its result kept, its end run after the event (no loop to leave)
-        if let Some(d) = self.begun_lock().last_mut().filter(|d| d.component == s.modal_component) {
-            d.result = Some(result);
             return;
         }
         s.dialog_result = result;
@@ -1046,7 +987,6 @@ impl EeWonWm {
         }
         while self.cur_depth.load(Ordering::SeqCst) <= self.st.borrow().target_depth {
             self.op(Op::WmNextEvent, 0, 0, 0, 0);
-            self.run_ended_dialogs();
         }
         self.cur_depth.store(self.cur_depth.load(Ordering::SeqCst).wrapping_sub(1), Ordering::SeqCst);
         let result = self.st.borrow().dialog_result;
@@ -1520,12 +1460,6 @@ impl EeWonWm {
     /// The held members given back as the original's destructor did (the members in reverse order: the owner
     /// component, the input component, the saved popup window).
     pub fn release_members(&self) {
-        // the dialogs still begun: their held dialogs and windows given back, their ends dropped unrun
-        let begun = std::mem::take(&mut *self.begun_lock());
-        for d in begun.into_iter().rev() {
-            self.release_win(d.old_window);
-            self.release_comp(d.old_dialog);
-        }
         self.assign(Held::Owner, 0);
         self.assign(Held::Input, 0);
         self.assign(Held::WindowSave, 0);

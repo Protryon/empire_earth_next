@@ -166,31 +166,11 @@ pub(crate) fn load_op(
             set_config_error(c, &reason);
             0
         }
-        // `MSMessageBoxMsg(Window::GetDefaultWindow(), "Config Parse Time", the text, "", "", "")` (R6 WON round 53;
-        // WindowManager.cpp's MSMessageBoxMsg until then): the shell's box, shown, not waited for (P3-6: the reader
-        // ignored its result); the box's label, buttons and window title copy the texts
+        // SHOWPARSETIME is a parser diagnostic. It can run before the lobby exists.
         L::ParseTimeBox => {
-            use crate::cfgtabgame::narrow_text;
-            // SAFETY: the reader's `b` bytes at `a`
+            // SAFETY: cfgload supplies its formatted output for the duration of the call.
             let text = unsafe { std::slice::from_raw_parts(a as *const u8, b.max(0) as usize) };
-            let t = [narrow_text(b"Config Parse Time"), narrow_text(text), narrow_text(b""), narrow_text(b"Ok")];
-            let at = |i: usize| std::ptr::addr_of!(t[i]) as isize;
-            let texts =
-                crate::shell_msgbox::EeWonMsgBoxTexts { title: at(0), message: at(1), buttons: [at(2); 3], ok: at(3) };
-            let parent = crate::gamewin::wm_field(crate::wmobj::EeWonWmField::DefaultWindow).unwrap_or(0);
-            // SAFETY: the game's shell host; the texts live through the call
-            unsafe {
-                crate::shell_msgbox::ee_won_msgbox_begin(
-                    Some(crate::shell::ee_won_shell_game_host),
-                    parent,
-                    &texts,
-                    Box::new(|_| {}),
-                )
-            };
-            for g in t {
-                // SAFETY: each text's reference
-                unsafe { crate::guistrobj::gstr_release(g) };
-            }
+            ee_base::error::debug_out_str(&format!("Config Parse Time\n{}\n", String::from_utf8_lossy(text)));
             0
         }
         _ => return None,

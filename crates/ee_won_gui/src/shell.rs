@@ -336,53 +336,6 @@ pub enum EeWonShellOp {
     GetFrameBorder,
 }
 
-impl EeWonShellOp {
-    pub(crate) fn from_u32(v: u32) -> Option<Self> {
-        use EeWonShellOp as O;
-        const ALL: [O; 38] = [
-            O::SetUseFrame2,
-            O::SetDirection,
-            O::SetLowerAmount,
-            O::SetFrameType,
-            O::SetIsUp,
-            O::SetDrawFrame,
-            O::SetDraw3DFrame,
-            O::SetTransparent,
-            O::SetHeaderHeight,
-            O::GetHeader,
-            O::SetColumn,
-            O::AddStandardTab,
-            O::SetLabelText,
-            O::AddContainedComponent,
-            O::GetLabel,
-            O::GetButton1,
-            O::Duplicate,
-            O::DuplicateScroll,
-            O::SetImage,
-            O::SetScaleImage,
-            O::SetCheckMouseButtonDown,
-            O::SetFrame,
-            O::GetFrame,
-            O::SetDrawFrameField,
-            O::SetButtonInFrame,
-            O::SetTransparentField,
-            O::SetHeaderHeightField,
-            O::SetCorner,
-            O::GetCorner,
-            O::CopyScrollAttributes,
-            O::SetHeader,
-            O::SetStandardColumnHeader,
-            O::SetColumnHeader,
-            O::WonSetColumn,
-            O::SetSkin,
-            O::SetFrameImage,
-            O::SetFrameBorder,
-            O::GetFrameBorder,
-        ];
-        ALL.get(v.checked_sub(1)? as usize).copied()
-    }
-}
-
 /// A call out of a kind (the C++ host's op).
 #[repr(u32)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -466,24 +419,34 @@ pub enum EeWonShellHostOp {
     RefObj,
     // ---- MSMessageBox::Msg's statements (GuiShell.cpp's MSMessageBoxMsg until R6 WON GUI round 36: shell_msgbox.rs)
     /// `WONShellNew(EeWonShellKind::MsMessageBox, a)` (not held).
+    #[cfg(test)]
     MsgBoxNew,
     /// `CreateNativeWindow()` (not held).
+    #[cfg(test)]
     MsgWinNew,
     /// `((Window*)a)->SetParent((Window*)b)`.
+    #[cfg(test)]
     MsgWinParent,
     /// `((Window*)a)->SetTitle(*(const GUIString*)b)`.
+    #[cfg(test)]
     MsgWinTitle,
     /// `((Window*)a)->SetStyle(b)`.
+    #[cfg(test)]
     MsgWinStyle,
     /// `((Window*)a)->Create(WONRectangle(0, 0, b, c))`.
+    #[cfg(test)]
     MsgWinCreate,
     /// `((Window*)a)->AddComponent((Component*)b)`.
+    #[cfg(test)]
     MsgWinAdd,
     /// `WONShell::Op((Component*)a, (EeWonShellOp)b)`.
+    #[cfg(test)]
     MsgShellOp,
     /// `((Component*)a)->RequestFocus()`.
+    #[cfg(test)]
     MsgFocus,
     /// `((Window*)a)->Close()`.
+    #[cfg(test)]
     MsgWinClose,
 }
 
@@ -496,7 +459,7 @@ pub type EeWonShellHostFn =
 /// default did (the component's, button's and other widgets' calls are their Rust objects', `Sh::call`).
 ///
 /// # Safety
-/// The ops' contracts: `a` a live component for `MsgShellOp`; a kind's or op's own number.
+/// The operation's arguments must match the selected component kind.
 pub(crate) fn ee_won_shell_game_host(
     _shell: *mut c_void,
     op: EeWonShellHostOp,
@@ -525,14 +488,6 @@ pub(crate) fn ee_won_shell_game_host(
             let i = crate::imgobj::ee_won_image_new_ms(h, a as u8, b as u8, c as i32, d as i32);
             crate::imgobj::ee_won_image_handle(i) as isize
         }),
-        // MSMessageBox::Msg's box (the kind over its buttons' count), its window (`CreateNativeWindow`) and its
-        // kind's op (`WONShell::Op(a, b)`)
-        H::MsgBoxNew => shell_new_game(EeWonShellKind::MsMessageBox, a, 0, 0),
-        H::MsgWinNew => crate::gamewin::new_window(),
-        H::MsgShellOp => {
-            let s = Handle::<EeWonShell>::from_raw(registry::handle_of::<EeWonShell>(a));
-            EeWonShellOp::from_u32(b as u32).map_or(0, |op| ee_won_shell_op(s, op, 0, 0))
-        }
         _ => 0,
     }
 }
@@ -665,7 +620,7 @@ impl Sh {
                 }
             }
             _ if crate::compobj::is_real_game() => game_host_op(self.comp, op, a, b, c, d),
-            _ => crate::gamewin::msgbox_op(op, a, b, c),
+            _ => None,
         };
         if let Some(r) = r {
             return r;
@@ -1316,7 +1271,7 @@ pub(crate) mod tests;
 
 /// The game's answers to GuiShell.cpp's one-statement cases (WindowManager.cpp until R6 WON GUI round 48): the
 /// layouts a kind makes on its widget `t`, Component's calls, the button's copy and click sound, a kind's own method;
-/// the rest is gamewin.rs msgbox_op's.
+/// other operations are forwarded to the registered host.
 fn game_host_op(t: isize, op: EeWonShellHostOp, a: isize, b: isize, c: isize, d: isize) -> Option<isize> {
     use crate::compobj::EeWonCompCall as K;
     use crate::layoutobj::{EeWonLayoutCall as L, EeWonLayoutKind as LK};
@@ -1395,6 +1350,6 @@ fn game_host_op(t: isize, op: EeWonShellHostOp, a: isize, b: isize, c: isize, d:
             }
             0
         }
-        _ => return crate::gamewin::msgbox_op(op, a, b, c),
+        _ => return None,
     })
 }

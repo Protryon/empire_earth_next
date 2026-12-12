@@ -698,9 +698,6 @@ pub mod made {
     /// uncovered lobby needs a toolkit frame.
     pub fn dispatch(m: isize, event: Option<crate::platwm::EeWonPlatEvent>, covered: bool) {
         pass(m, 0, crate::platloop::EeWonPlatEventSource::Given { event, covered });
-        if let Some(wm) = wm_obj(m) {
-            wm.run_ended_dialogs();
-        }
     }
 
     fn pass(m: isize, max_wait: u32, source: crate::platloop::EeWonPlatEventSource) {
@@ -871,35 +868,6 @@ pub(crate) fn wm3(c: EeWonWmCall, a: isize, b: isize, cc: isize) -> Option<isize
 }
 pub(crate) fn wm_field(f: EeWonWmField) -> Option<isize> {
     wm(EeWonWmCall::GetField, f as isize, 0)
-}
-
-/// Whether the game's window manager has a modal dialog up (`GetField(ModalComponent)`); false without a manager.
-pub fn modal_open() -> bool {
-    wm_field(EeWonWmField::ModalComponent).is_some_and(|component| component != 0)
-}
-
-/// `DoDialog(window, component)` of the game's window manager without its message loop
-/// ([`crate::wmobj::EeWonWm::begin_dialog`]): `on_end` runs with the result once the dialog has ended. Without a
-/// manager nothing is shown and `on_end` comes back (`DoDialog` there was 0).
-pub fn begin_dialog(
-    window: isize,
-    component: isize,
-    on_end: crate::wmobj::DialogEnd,
-) -> Result<(), crate::wmobj::DialogEnd> {
-    match made::wm_obj(ee_won_wm_default() as isize) {
-        Some(wm) => {
-            wm.begin_dialog(window, component, on_end);
-            Ok(())
-        }
-        None => Err(on_end),
-    }
-}
-
-/// The game's window manager's ended dialogs run ([`crate::wmobj::EeWonWm::run_ended_dialogs`]).
-pub fn run_ended_dialogs() {
-    if let Some(wm) = made::wm_obj(ee_won_wm_default() as isize) {
-        wm.run_ended_dialogs();
-    }
 }
 
 /// The window's entry gone (its Rust window freed).
@@ -2221,6 +2189,7 @@ fn root_obj_of(root: isize) -> Option<RootRef> {
 /// GuiShell.cpp's cases went): its parent, title, style, creation, component and close, and the focus on
 /// the component `window`. None for a window no game binds (the drivers'), and for the box's making and kind op.
 /// (`MSMessageBoxMsg` is reached only by a config's SHOWPARSETIME: WONCfgLoad.inl's ParseTimeBox.)
+#[cfg(test)]
 pub(crate) fn msgbox_op(op: crate::shell::EeWonShellHostOp, window: isize, b: isize, c: isize) -> Option<isize> {
     use crate::shell::EeWonShellHostOp as H;
     if op == H::MsgFocus {
@@ -2267,6 +2236,7 @@ fn surface_of(i: &crate::imgobj::EeWonImage) -> isize {
     // SAFETY: a live image
     unsafe { crate::imgobj::ee_won_image_get(i, crate::imgobj::EeWonImageField::Surface) }
 }
+#[cfg(test)]
 fn win_call(p: &Parts, c: C, a: isize) -> isize {
     win(p, c, a, 0)
 }
