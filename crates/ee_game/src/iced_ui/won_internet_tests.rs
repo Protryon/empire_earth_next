@@ -114,7 +114,8 @@ fn sample_games() -> Vec<WonGameRow> {
             max_players: 4,
             skill_level: 2,
             status: GameStatus::Open,
-            ping_ms: 34,
+            ping_ms: Some(34),
+            join_allowed: true,
             has_password: false,
         },
         WonGameRow {
@@ -125,7 +126,8 @@ fn sample_games() -> Vec<WonGameRow> {
             max_players: 4,
             skill_level: 4,
             status: GameStatus::Full,
-            ping_ms: 48,
+            ping_ms: Some(48),
+            join_allowed: true,
             has_password: true,
         },
         WonGameRow {
@@ -136,7 +138,8 @@ fn sample_games() -> Vec<WonGameRow> {
             max_players: 6,
             skill_level: 3,
             status: GameStatus::InProgress,
-            ping_ms: 62,
+            ping_ms: Some(62),
+            join_allowed: true,
             has_password: false,
         },
     ]
@@ -1172,4 +1175,16 @@ fn lobby_refresh_tracks_identities_and_drops_reused_ids() {
     assert_eq!(screen.snapshot().selected_game, None);
     assert!(screen.update(Message::ToggleIgnoreSelected).is_empty());
     assert!(screen.update(Message::AddSelectedFriend).is_empty());
+}
+
+#[test]
+fn internet_rows_handle_unreported_capacity_and_pending_ping() {
+    let mut game = sample_games().remove(0);
+    game.ping_ms = None;
+    game.max_players = 0;
+    assert_eq!(game.ping_label(), "");
+    assert_eq!(game.players_label(), "2");
+    assert!(game.is_joinable());
+    game.join_allowed = false;
+    assert!(!game.is_joinable());
 }

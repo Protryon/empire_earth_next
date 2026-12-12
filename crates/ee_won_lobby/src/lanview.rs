@@ -433,6 +433,80 @@ pub fn internet_is_moderator() -> bool {
     me != 0 && modelobj::call(me, MC::ClientModerator, 0, 0, 0) != 0
 }
 
+/// The routing server indexes games by group, independent of the LAN address list.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct InternetGame {
+    pub id: u16,
+    pub name: String,
+    pub host: String,
+    pub players: u8,
+    pub capacity: u8,
+    pub skill: u8,
+    pub join_allowed: bool,
+    pub in_progress: bool,
+    pub password: bool,
+    pub ping: Option<u16>,
+}
+
+fn internet_game(server: isize, game: isize) -> Option<InternetGame> {
+    if game == 0 {
+        return None;
+    }
+    let id = modelobj::get(game, MF::GameGroupId) as u16;
+    if id == u16::MAX {
+        return None;
+    }
+    let captain = modelobj::get(game, MF::GameCaptainId) as u16;
+    let host = if server != 0 && captain != u16::MAX {
+        modelobj::call(server, MC::ServerGetClient, captain as isize, 0, 0)
+    } else {
+        0
+    };
+    let count = |field| modelobj::get(game, field).clamp(0, u8::MAX as isize) as u8;
+    Some(InternetGame {
+        id,
+        name: modelobj::text(game, ModelText::GameName).to_string(),
+        host: if host == 0 { String::new() } else { modelobj::text(host, ModelText::ClientName).to_string() },
+        players: count(MF::GameNumPlayers),
+        capacity: count(MF::GameOpenSlots),
+        skill: count(MF::GameSkill),
+        join_allowed: modelobj::call(game, MC::GameJoinStatus, 0, 0, 0) == 0,
+        in_progress: modelobj::get(game, MF::GameInProgress) != 0,
+        password: modelobj::get(game, MF::GameHasPassword) != 0,
+        ping: u16::try_from(modelobj::get(game, MF::GamePing)).ok().filter(|p| *p < 0xfffe),
+    })
+}
+
+pub fn internet_games() -> Vec<InternetGame> {
+    let Some(route) = internet_route() else { return Vec::new() };
+    let Some((server, games)) = route.current_games() else { return Vec::new() };
+    modelobj::game_list_games(games).into_iter().filter_map(|g| internet_game(server, g)).collect()
+}
+
+fn selected_game(games: isize, id: u32, name: &str) -> Option<isize> {
+    let id = u16::try_from(id).ok().filter(|id| *id != u16::MAX)?;
+    let game = modelobj::call(games, MC::GameListGetId, id as isize, 0, 0);
+    (game != 0
+        && modelobj::text(game, ModelText::GameName).to_string() == name
+        && modelobj::call(game, MC::GameJoinStatus, 0, 0, 0) == 0)
+        .then_some(game)
+}
+
+/// Re-resolve the row before joining. The game may have filled, started or been replaced since the last frame.
+pub fn internet_join_game(id: u32, name: &str) {
+    let Some(route) = internet_route() else { return };
+    let Some((_, games)) = route.current_games() else { return };
+    let Some(game) = selected_game(games, id, name) else { return };
+    join_staged_game(game);
+}
+
+fn join_staged_game(game: isize) {
+    // Retain the game until staging copies it, even if callbacks change the list.
+    modelobj::hold(game);
+    let _ = crate::lobbyprv::staging_call(crate::stagingobj::EeWonStagingCall::JoinGame, game, 0, 0);
+    modelobj::release(game);
+}
+
 /// An Internet room on the current routing server. A game group is never a chat room.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct InternetRoom {
@@ -886,10 +960,7 @@ pub fn join(key: GameKey, password: &str) -> bool {
     if let Some(o) = owned {
         o.preset_password(Some(password.encode_utf16().collect()));
     }
-    // the lobby's own: the game's shell is held by the list while the join copies it
-    modelobj::hold(game);
-    let _ = crate::lobbyprv::staging_call(crate::stagingobj::EeWonStagingCall::JoinGame, game, 0, 0);
-    modelobj::release(game);
+    join_staged_game(game);
     // the preset is the LAN logic's until the join ends (its connect and reply waits are asked)
     true
 }
@@ -1584,10 +1655,41 @@ mod tests {
     }
 
     #[test]
+    fn internet_game_selection_checks_current_group_name_and_join_status() {
+        let kind = crate::staging::GAME_INTERNET as isize;
+        let list = modelobj::made_new_game_list(kind) as isize;
+        modelobj::hold(list);
+        let g = modelobj::made_new_game_held(kind);
+        modelobj::set(g, MF::GameGroupId, 14);
+        modelobj::set_text(g, ModelText::GameName, ee_won_core::text::WonText::from("Match"));
+        modelobj::set(g, MF::GameOpenSlots, 4);
+        modelobj::set(g, MF::GameNumPlayers, 3);
+        modelobj::set(g, MF::GamePing, 0xfffe);
+        modelobj::set(g, MF::GameHasPassword, 1);
+        modelobj::call(list, MC::GameListAdd, g, 0, 0);
+        let row = internet_game(0, g).unwrap();
+        assert_eq!((row.id, row.name.as_str(), row.players, row.capacity), (14, "Match", 3, 4));
+        assert!(row.password && row.ping.is_none());
+        assert_eq!(selected_game(list, 14, "Match"), Some(g));
+        assert_eq!(selected_game(list, 14, "Old"), None);
+        assert_eq!(selected_game(list, 65550, "Match"), None);
+        assert_eq!(selected_game(list, 15, "Match"), None);
+        modelobj::set(g, MF::GameNumPlayers, 4);
+        assert_eq!(selected_game(list, 14, "Match"), None);
+        modelobj::set(g, MF::GameNumPlayers, 3);
+        modelobj::set(g, MF::GameInProgress, 1);
+        assert_eq!(selected_game(list, 14, "Match"), None);
+        modelobj::release(g);
+        modelobj::release(list);
+    }
+
+    #[test]
     fn without_a_lobby_nothing_is_read_and_no_action_runs() {
         assert!(!is_open());
         assert!(!in_game());
         assert!(games().is_empty());
+        assert!(internet_games().is_empty());
+        internet_join_game(14, "Match");
         assert!(clients().is_empty());
         assert!(slots().is_empty());
         assert_eq!(options(), None);
