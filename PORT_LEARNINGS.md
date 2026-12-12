@@ -47499,6 +47499,30 @@ docs/progress/scenario-rts.md "Round 6" has the round. What cost time or would h
   question passes no data: its Yes deletes the selected file of the screen pushed last, which is the one asking
   (the question's box is not on the screen stack).
 
+## The loading screen made model-backed (p3-1c, 2026-12-11)
+
+- **Find every writer before the form goes.** The loading screen (form 23) is written from four places: its open
+  (`SS_OPEN`: the two lines, the humans' names and bars, the rows' backdrop), the UI thread (0x40a's load bar while it
+  is the current form, 0x442/0x443's player bars while it is visible), `ShowLoadingText` (the load label) and the
+  UI thread's game members (`StartLoadingFromEditor` pushes it, `RestartGame` leaves the map to it); and it is put up
+  by 0x407 and the session's swap. Each one took `GetFormByID(23)` and passed the pointer on. They ask by the form's
+  id now (`EE_SCREENS_UI_OP_SWAP_ID`, `_PUSH_ID`, `_VISIBLE_ID`, `_STATUS_VALUE_ID`, `CURRENT_FORM_IS`;
+  `EE_SCREENS_UG_OP_PUSH_ID`, `_SWAP_ID`), which the screen stack and the screen's model answer.
+- **Goldens of the pointer ops stay, rewritten in the replay.** `golden_ui_thread.txt` and `golden_ui_members.txt`
+  recorded `FORM_BY_ID 23` and the op on the pointer it answered. The replays turn each pair into the op by id
+  (`splash_by_id`, as p3-1b's `current_form_compares`), answered as recorded; `RestartGame`'s `LeaveMap` no longer
+  compares the loading screen with the post-game summary's form (a screen of the screen stack is never it), so the
+  rewrite drops that compare too. The decisions stay pinned against the original's recordings.
+- **A toolkit swap under a model-backed top swaps the wrong form.** The game's form replaces the loading screen with
+  `SwapForm(main game form)`; with the loading screen on the screen stack, the toolkit swapped its own top form under
+  it and the screen stayed (covered, then up again when the game's form went). The swap to a toolkit form uses
+  `nav_pop_swapped` so a screen below it never receives a spurious activation between screens. The host's
+  non-quiet load in `persist_save::mute` and `manager_swap` already know their destination ids. Both go through
+  the by-id swap to avoid looking up a form that is no longer constructed.
+- **Defaults from the rows, pinned by a test.** The model holds only what was set; the bars' range (0..100) and the
+  controls shown before the open (the load bar and its label) are the form's `dbuicontrols` rows, checked against
+  `UiDb::repo()` in `splash_tests`.
+
 ## The chat log and the pause menu made model-backed (p3-3a, 2026-12-11)
 
 - **An overlay over a toolkit form is a screen entry like any other.** The chat log (29) and the pause menu (28) sit

@@ -65,6 +65,44 @@ fn current_form_compares(recorded: Vec<[i64; 5]>) -> Vec<[i64; 5]> {
         .collect()
 }
 
+/// The recorded ops on the loading screen's form (`FORM_BY_ID 23`, then the op on the form it answered: 0x407's swap or
+/// push, 0x443's visible test and bar value, 0x40a's compare with the current form and bar value) as the switch asks
+/// them now: by the form's id (`SWAP_ID`, `PUSH_ID`, `VISIBLE_ID`, `STATUS_VALUE_ID`, `CURRENT_FORM_IS`), answered as
+/// recorded; the loading screen is a screen of the screen stack, no form.
+fn splash_by_id(recorded: Vec<[i64; 5]>) -> Vec<[i64; 5]> {
+    const SPLASH: i64 = 23;
+    let by_id = |op: i64| match op as u32 {
+        EE_SCREENS_UI_OP_SWAP => Some(EE_SCREENS_UI_OP_SWAP_ID),
+        EE_SCREENS_UI_OP_PUSH => Some(EE_SCREENS_UI_OP_PUSH_ID),
+        EE_SCREENS_UI_OP_VISIBLE => Some(EE_SCREENS_UI_OP_VISIBLE_ID),
+        EE_SCREENS_UI_OP_STATUS_VALUE => Some(EE_SCREENS_UI_OP_STATUS_VALUE_ID),
+        _ => None,
+    };
+    let is_splash = |o: &[i64; 5]| o[0] == EE_SCREENS_UI_OP_FORM_BY_ID as i64 && o[1] == SPLASH;
+    let mut out: Vec<[i64; 5]> = Vec::new();
+    let mut splash = None;
+    for o in recorded {
+        if is_splash(&o) {
+            // 0x40a: the current form compared with the loading screen's
+            if let Some(&[op, .., current]) = out.last() {
+                if op == EE_SCREENS_UI_OP_CURRENT_FORM as i64 {
+                    out.pop();
+                    out.push([EE_SCREENS_UI_OP_CURRENT_FORM_IS as i64, SPLASH, 0, 0, (current == o[4]) as i64]);
+                    continue;
+                }
+            }
+            splash = Some(o[4]);
+            continue;
+        }
+        match (splash.take(), by_id(o[0])) {
+            (Some(form), Some(op)) if o[1] == form => out.push([op as i64, SPLASH, o[2], o[3], o[4]]),
+            (Some(form), _) => panic!("the loading screen's form {form} not used by {o:?}"),
+            (None, _) => out.push(o),
+        }
+    }
+    out
+}
+
 /// `build/sc22/ui/driver.cpp 1 3000 golden`: per message and per window event (one sequence: the statics carry
 /// over), the new host's ops and answers; the driver checked them against the original's calls. The play-movie
 /// (0x41c) and movie-done (0x41d) messages' ops were taken out when movies left the game (2026-11-17): nothing
@@ -81,6 +119,9 @@ fn golden_ui_thread() {
         let mut recorded = ops(&rest);
         if !event && head[1] == "1031" {
             recorded = current_form_compares(recorded);
+        }
+        if !event && matches!(head[1], "1031" | "1034" | "1090" | "1091") {
+            recorded = splash_by_id(recorded);
         }
         let mut h = Replay { event, ops: recorded, at: 0, line: k + 1 };
         if !event {
@@ -139,12 +180,13 @@ impl UiHost for Log {
 
 #[test]
 fn lag_status_falls_through_to_the_splash_bar_and_the_queue() {
-    // LAG, LOCK, FORM_BY_ID (5), VISIBLE (1), FORM_BY_ID (5), STATUS_VALUE, UNLOCK, QUEUE_DONE
-    let mut h = Log(Vec::new(), vec![0, 0, 5, 1, 5]);
+    // LAG, LOCK, VISIBLE_ID (1), STATUS_VALUE_ID, UNLOCK, QUEUE_DONE (the loading screen by its id)
+    let mut h = Log(Vec::new(), vec![0, 0, 1]);
     handle_message(&mut h, 0x442, 0x1_0003, 0x1_0000_0000);
     // (unsigned short) player, (unsigned long) lagging > 0: the high bits are dropped
     assert_eq!(h.0[0], (EE_SCREENS_UI_OP_LAG, 3, 0, 0));
-    assert_eq!(h.0[5], (EE_SCREENS_UI_OP_STATUS_VALUE, 5, 0x1_0017, 0x1_0000_0000));
+    assert_eq!(h.0[2], (EE_SCREENS_UI_OP_VISIBLE_ID, 23, 0, 0));
+    assert_eq!(h.0[3], (EE_SCREENS_UI_OP_STATUS_VALUE_ID, 23, 0x1_0017, 0x1_0000_0000));
     assert_eq!(h.0.last().unwrap().0, EE_SCREENS_UI_OP_QUEUE_DONE);
 }
 

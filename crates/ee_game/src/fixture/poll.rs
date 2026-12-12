@@ -398,10 +398,8 @@ fn poll(dir: &str, last: &mut u64) {
             out.push_str(&super::force::modal_dialog_line(mode));
         }
         #[cfg(not(test))]
-        if form_id == i64::from(crate::iced_ui::FORM_SPLASH) && form_handle != 0 {
-            out.push_str(&crate::iced_ui::fixture_splash_line(core::ptr::with_exposed_provenance_mut(
-                form_handle as usize,
-            )));
+        if form_id == i64::from(crate::iced_ui::FORM_SPLASH) {
+            out.push_str(&crate::iced_ui::fixture_splash_line());
         }
         #[cfg(not(test))]
         if let Some(line) = crate::iced_ui::fixture_chat_input_line() {

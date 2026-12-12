@@ -245,8 +245,8 @@ pub(crate) fn manager_pop() {
 
 /// `gUIManager->SwapForm(gUIManager->GetFormByID(form))`.
 pub(crate) fn manager_swap(form: u32) {
-    let f = form_by_id(form);
-    direct::manager_call(manager(), EeUiManagerCall::SwapForm, f as isize, 0, 0);
+    use crate::screens::hud_views::{ui_message_by_id, ById};
+    ui_message_by_id(ById::Swap(form));
 }
 
 /// `gUIManager->SetMusicVolume(volume)`.

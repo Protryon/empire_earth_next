@@ -64,13 +64,7 @@ pub(crate) fn ui_show_load_save_error() {
 
 /// `gUIManager->SwapForm(form)`.
 fn swap_form(form: *mut c_void) {
-    ee_ui::direct::manager_call(
-        get!(gUIManager) as *mut c_void,
-        ee_ui::managerobj::EeUiManagerCall::SwapForm,
-        form as isize,
-        0,
-        0,
-    );
+    crate::iced_ui::swap_toolkit_form(form);
 }
 
 /// `gUIManager->SwapForm(gUIManager->GetMainGameForm())`.
@@ -80,7 +74,8 @@ pub(crate) fn ui_swap_to_main_game() {
 
 /// `gUIManager->SwapForm(gUIManager->GetFormByID(kFormSplash))` (the splash form, 23).
 pub(crate) fn ui_swap_to_splash() {
-    swap_form(super::server_direct::form_by_id(23) as *mut c_void);
+    use crate::screens::hud_views::{ui_message_by_id, ById};
+    ui_message_by_id(ById::Swap(crate::iced_ui::FORM_SPLASH));
 }
 
 /// `gUIManager->SwapForm(gUIManager->GetScenarioEditorForm())`.

@@ -167,6 +167,13 @@ pub const EE_SCREENS_UI_OP_SCREEN_REQUEST: u32 = 78;
 /// `gUIManager->GetCurrentForm() == GetFormByID(a)`: the top screen of all is form a's (a model-backed screen by its
 /// form id, the screen stack's top).
 pub const EE_SCREENS_UI_OP_CURRENT_FORM_IS: u32 = 79;
+/// The screens' `SwapForm` / `Push` of form a by its id (a model-backed screen goes on the screen stack).
+pub const EE_SCREENS_UI_OP_SWAP_ID: u32 = 80;
+pub const EE_SCREENS_UI_OP_PUSH_ID: u32 = 81;
+/// `gUIManager->IsFormVisible(GetFormByID(a))`: form a's screen is drawn.
+pub const EE_SCREENS_UI_OP_VISIBLE_ID: u32 = 82;
+/// Form a's status bar b `SetCurrentRangeValue(c)` (the loading screen's: its model's).
+pub const EE_SCREENS_UI_OP_STATUS_VALUE_ID: u32 = 83;
 
 /// `SwitchToForm` or `OpenForm` of a model-backed screen (`iced_ui::nav`): it has no form for the message to carry,
 /// so the request waits on the screen stack's queue and the message has no parameter; the UI thread runs it as 0x414
@@ -207,9 +214,6 @@ impl<H: UiHost> Ops<'_, H> {
     fn has(&mut self, global: i64) -> bool {
         self.a(EE_SCREENS_UI_EV_HAS, global) != 0
     }
-    fn form(&mut self, id: i64) -> i64 {
-        self.a(EE_SCREENS_UI_OP_FORM_BY_ID, id)
-    }
     /// `gUIManager != NULL && gUIManager->mMainGameForm != NULL`.
     fn has_main(&mut self) -> bool {
         self.o(EE_SCREENS_UI_OP_HAS_MANAGER) != 0 && self.o(EE_SCREENS_UI_OP_MAIN_FORM) != 0
@@ -234,13 +238,12 @@ impl<H: UiHost> Ops<'_, H> {
         self.unlock(SCREENS_UI_LOCK_UI);
         self.o(EE_SCREENS_UI_OP_RESUME);
     }
-    /// The splash form's status bar `control` set to `value` when the splash form is visible (0x443).
+    /// The splash form's status bar `control` set to `value` when the splash form is visible (0x443), by its id (the
+    /// loading screen is model-backed: no form).
     fn splash_status(&mut self, control: i64, value: i64) {
         self.lock(SCREENS_UI_LOCK_UI);
-        let splash = self.form(SCREENS_UI_FORM_SPLASH);
-        if self.a(EE_SCREENS_UI_OP_VISIBLE, splash) != 0 {
-            let splash = self.form(SCREENS_UI_FORM_SPLASH);
-            self.0.op(EE_SCREENS_UI_OP_STATUS_VALUE, splash, control, value);
+        if self.a(EE_SCREENS_UI_OP_VISIBLE_ID, SCREENS_UI_FORM_SPLASH) != 0 {
+            self.0.op(EE_SCREENS_UI_OP_STATUS_VALUE_ID, SCREENS_UI_FORM_SPLASH, control, value);
         }
         self.unlock(SCREENS_UI_LOCK_UI);
     }
@@ -257,8 +260,8 @@ pub fn handle_message(host: &mut impl UiHost, message: u32, p1: i64, p2: i64) {
             let swap = h.a(EE_SCREENS_UI_OP_CURRENT_FORM_IS, SCREENS_UI_FORM_LOBBY) != 0
                 || h.a(EE_SCREENS_UI_OP_CURRENT_FORM_IS, SCREENS_UI_FORM_SINGLE_PLAYER_LOAD) != 0
                 || h.a(EE_SCREENS_UI_OP_CURRENT_FORM_IS, SCREENS_UI_FORM_SCENARIO_INTRO) != 0;
-            let splash = h.form(SCREENS_UI_FORM_SPLASH);
-            h.a(if swap { EE_SCREENS_UI_OP_SWAP } else { EE_SCREENS_UI_OP_PUSH }, splash);
+            // (the loading screen by its id too)
+            h.a(if swap { EE_SCREENS_UI_OP_SWAP_ID } else { EE_SCREENS_UI_OP_PUSH_ID }, SCREENS_UI_FORM_SPLASH);
             h.lock(SCREENS_UI_LOCK_WRITE);
             h.o(EE_SCREENS_UI_OP_SCREEN_ACTIVE);
             h.unlock(SCREENS_UI_LOCK_WRITE);
@@ -306,12 +309,10 @@ pub fn handle_message(host: &mut impl UiHost, message: u32, p1: i64, p2: i64) {
         }
         0x40a => {
             h.lock(SCREENS_UI_LOCK_UI);
-            if h.o(EE_SCREENS_UI_OP_HAS_MANAGER) != 0 {
-                let current = h.o(EE_SCREENS_UI_OP_CURRENT_FORM);
-                if current == h.form(SCREENS_UI_FORM_SPLASH) {
-                    let splash = h.form(SCREENS_UI_FORM_SPLASH);
-                    h.0.op(EE_SCREENS_UI_OP_STATUS_VALUE, splash, SCREENS_UI_SPLASH_LOAD_STATUS, p1);
-                }
+            if h.o(EE_SCREENS_UI_OP_HAS_MANAGER) != 0
+                && h.a(EE_SCREENS_UI_OP_CURRENT_FORM_IS, SCREENS_UI_FORM_SPLASH) != 0
+            {
+                h.0.op(EE_SCREENS_UI_OP_STATUS_VALUE_ID, SCREENS_UI_FORM_SPLASH, SCREENS_UI_SPLASH_LOAD_STATUS, p1);
             }
             h.unlock(SCREENS_UI_LOCK_UI);
         }

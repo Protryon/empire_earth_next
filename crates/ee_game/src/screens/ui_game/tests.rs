@@ -108,6 +108,25 @@ fn golden_ui_game() {
     }
 }
 
+/// `StartLoadingFromEditor`'s and `RestartGame`'s recorded ops on the loading screen's form (`FORM 23`, then the push
+/// or the swap of the form it answered, `RestartGame`'s `LeaveMap` comparing it with the post-game summary's form
+/// first) as they ask now: the push or swap by the form's id (`PUSH_ID`, `SWAP_ID`), no compare (the loading screen
+/// is a screen of the screen stack, no form, and never the summary).
+fn splash_by_id(recorded: Vec<Vec<i64>>) -> Vec<Vec<i64>> {
+    const SPLASH: i64 = EE_SCREENS_UG_FORM_SPLASH;
+    let form = |o: &Vec<i64>, id: i64| o[0] == EE_SCREENS_UG_OP_FORM as i64 && o[1] == id;
+    let splash = recorded.iter().find(|o| form(o, SPLASH)).map(|o| o[3]).expect("the loading screen's form");
+    recorded
+        .into_iter()
+        .filter(|o| !form(o, SPLASH) && !form(o, EE_SCREENS_UG_FORM_POST_GAME_SUMMARY))
+        .map(|o| match o[0] as u32 {
+            EE_SCREENS_UG_OP_PUSH if o[1] == splash => vec![EE_SCREENS_UG_OP_PUSH_ID as i64, SPLASH, o[2], o[3], o[4]],
+            EE_SCREENS_UG_OP_SWAP if o[1] == splash => vec![EE_SCREENS_UG_OP_SWAP_ID as i64, SPLASH, o[2], o[3], o[4]],
+            _ => o,
+        })
+        .collect()
+}
+
 const GOLDEN_MEMBERS: &str = include_str!("../golden_ui_members.txt");
 
 /// `build/sc28/ui/driver.cpp 1 700 golden`: per call (M `LeaveMap`, C `CancelGame`, X `CloseScenarioEditor`, E
@@ -120,7 +139,10 @@ fn golden_ui_members() {
         let mut fields = line.split('|');
         let head: Vec<&str> = fields.next().unwrap().split(' ').collect();
         let args: Vec<i64> = head[1..4].iter().map(|x| x.parse().unwrap()).collect();
-        let ops = fields.map(|f| f.split(' ').map(|x| x.parse().unwrap()).collect()).collect();
+        let mut ops: Vec<Vec<i64>> = fields.map(|f| f.split(' ').map(|x| x.parse().unwrap()).collect()).collect();
+        if matches!(head[0], "L" | "R") {
+            ops = splash_by_id(ops);
+        }
         let mut h = Replay { ops, at: 0, line: k + 1 };
         let which = match head[0] {
             "M" => EE_SCREENS_UG_DO_LEAVE_MAP,

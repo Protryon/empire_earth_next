@@ -20,7 +20,7 @@ use super::{
     FORM_CIV_BUILDER, FORM_CIV_CHOICE, FORM_CIV_LOAD, FORM_CIV_NAME, FORM_CIV_SAVE, FORM_CUSTOM_CAMPAIGN,
     FORM_DIPLOMACY, FORM_GAME_TOOLS, FORM_IN_GAME_LOAD, FORM_MAIN_MENU, FORM_MODAL_DIALOG, FORM_PAUSE_MENU,
     FORM_RANDOM_MAP, FORM_SAVE_GAME, FORM_SCENARIO_INTRO, FORM_SCENARIO_LOAD, FORM_SETTINGS, FORM_SINGLE_PLAYER,
-    FORM_SP_LOAD,
+    FORM_SPLASH, FORM_SP_LOAD,
 };
 
 /// One model-backed screen on the stack: the screen, the toolkit's form ids under it when it was pushed, and its
@@ -76,6 +76,14 @@ pub(crate) struct Model {
     tab_stop: Option<u32>,
     backdrop: Option<Backdrop>,
     files: BTreeMap<u32, FileSource>,
+    bars: BTreeMap<u32, Bar>,
+}
+
+/// A status bar (`UIStatusBar`): its value and the colour set on it (none: its table row's).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(crate) struct Bar {
+    pub(crate) value: i32,
+    pub(crate) colour: Option<[u8; 3]>,
 }
 
 /// Where a file list's lines came from (`UIFileListBox`'s search path and valid extension): the folder, in the game's
@@ -253,6 +261,22 @@ impl Model {
                 *selection -= 1;
             }
         }
+    }
+
+    /// Status bar `control`'s `SetCurrentRangeValue(value)`.
+    pub(crate) fn set_bar_value(&mut self, control: u32, value: i32) {
+        self.bars.entry(control).or_default().value = value;
+    }
+
+    /// Status bar `control`'s `SetStatusBarColor(colour)`.
+    pub(crate) fn set_bar_colour(&mut self, control: u32, colour: [f32; 3]) {
+        let rgb = colour.map(|v| (v.clamp(0.0, 1.0) * 255.0).round() as u8);
+        self.bars.entry(control).or_default().colour = Some(rgb);
+    }
+
+    /// Status bar `control` (at 0, its row's colour, until set).
+    pub(crate) fn bar(&self, control: u32) -> Bar {
+        self.bars.get(&control).copied().unwrap_or_default()
     }
 
     /// `AppendText(text)` on text label `control`: its lines grow by the text's.
@@ -581,6 +605,7 @@ pub(crate) const fn model_backed(form: u32) -> Option<ScreenId> {
         FORM_IN_GAME_LOAD => Some(ScreenId::InGameLoad),
         FORM_SCENARIO_LOAD => Some(ScreenId::ScenarioPicker),
         FORM_SAVE_GAME => Some(ScreenId::SaveGame),
+        FORM_SPLASH => Some(ScreenId::Splash),
         _ => None,
     }
 }
