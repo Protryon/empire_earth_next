@@ -58,6 +58,24 @@ impl BoxHost for Host {
                 _ => {}
             }
         }
+        if form == crate::iced_ui::hud::FORM_MAIN_GAME {
+            match op {
+                EE_SCREENS_BOX_OP_SET_MODE if a == EE_SCREENS_BOX_CTL_PORTRAIT => {
+                    record_box(form, a, BoxWrite::Visible(b == 1));
+                    return 0;
+                }
+                EE_SCREENS_BOX_OP_PORTRAIT | EE_SCREENS_BOX_OP_PORTRAIT_UPDATE => {
+                    let clear = op == EE_SCREENS_BOX_OP_PORTRAIT && a == 0;
+                    if clear {
+                        record_box(form, a, BoxWrite::Reset);
+                    }
+                    let unit = if clear { 0 } else { crate::screens::uit_direct::status_box_unit(self.call) as usize };
+                    crate::iced_ui::hud_model::record_portrait(crate::screens::portrait_ffi::hud_portrait(unit));
+                    return 0;
+                }
+                _ => {}
+            }
+        }
         // Bar slots also occur as numeric data in unrelated ops (e.g. a unit type). Only
         // control operations belong to the HUD. The editor retains its separate bindings.
         if form == crate::iced_ui::hud::FORM_MAIN_GAME {
@@ -110,7 +128,7 @@ impl BoxHost for Host {
             return result;
         }
         let update = match op {
-            EE_SCREENS_BOX_OP_NAME | EE_SCREENS_BOX_OP_PORTRAIT if a == 0 => BoxWrite::Reset,
+            EE_SCREENS_BOX_OP_NAME if a == 0 => BoxWrite::Reset,
             EE_SCREENS_BOX_OP_SET_MODE => BoxWrite::Visible(b == 1),
             // The status bars have their own value lines. Only icons carry a separate cost label.
             EE_SCREENS_BOX_OP_UPDATE_COST if (0..EE_SCREENS_BOX_CTL_LABEL).contains(&a) => {

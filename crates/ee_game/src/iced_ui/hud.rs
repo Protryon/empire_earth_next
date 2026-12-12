@@ -1177,8 +1177,11 @@ pub trait HudHost {
         UnitIconBarSnapshot::default()
     }
     /// Selected unit or building, with both progress bars from the same update.
-    fn portrait(&mut self) -> PortraitFace {
+    fn portrait(&mut self, _width: f32) -> PortraitFace {
         PortraitFace::default()
+    }
+    fn portrait_help(&mut self) -> [String; 2] {
+        Default::default()
     }
     /// Dynamic help override. Zero keeps the database string.
     fn control_help_id(&mut self, control: u32) -> u32;
@@ -1241,6 +1244,7 @@ pub struct Snapshot {
     pub minimap: MinimapSnapshot,
     pub unit_icon_bar: UnitIconBarSnapshot,
     pub portrait_progress: PortraitProgress,
+    pub portrait_help: [String; 2],
     /// Normalized `[x0, y0, x1, y1]` rectangles of visible dialogs stacked above form 11 (`DrawClippedText`).
     pub text_clip_rects: Vec<[f32; 4]>,
 }
@@ -1315,7 +1319,7 @@ impl Snapshot {
             let CommandFace { icon_id: button_icon_id, disabled, queue_count } = match ctl.role {
                 ControlRole::Button => host.command_face(ctl.index),
                 ControlRole::Portrait => {
-                    let portrait = host.portrait();
+                    let portrait = host.portrait((rect_frac[2] - rect_frac[0]) * fw);
                     portrait_progress = portrait.progress;
                     CommandFace { icon_id: portrait.icon_id, ..Default::default() }
                 }
@@ -1371,7 +1375,15 @@ impl Snapshot {
             })
             .collect();
 
-        Snapshot { backgrounds, controls, minimap, unit_icon_bar, portrait_progress, text_clip_rects }
+        Snapshot {
+            backgrounds,
+            controls,
+            minimap,
+            unit_icon_bar,
+            portrait_progress,
+            portrait_help: host.portrait_help(),
+            text_clip_rects,
+        }
     }
 
     /// Reads the current live HUD state using the built-in form 11 table (convenience for callers/tests).
@@ -1649,6 +1661,9 @@ impl Assets {
 pub enum Message {
     /// Clicked toolkit control `index` (`mFormIndex` on form 11) with mouse button + modifiers.
     ControlClicked(u32, ButtonClick),
+    PortraitClicked {
+        top: bool,
+    },
     /// Hover changed on a control (`Some(help)` while hovered, `None` on leave).
     HoverHelp(Option<String>),
     /// Left/right click or left-drag on the minimap (`CTL_MINIMAP`, normalized `[0..1]` coords).
@@ -1672,6 +1687,8 @@ pub enum Action {
     SelectIdle { unit: IdleUnit, shift: bool },
     /// Group number in the saved-group table (0..10), with the HUD's captured modifiers.
     SavedGroup { group: u32, click: ButtonClick },
+    /// Cancel training or an improvement in the indicated half of the portrait.
+    CancelPortrait { top: bool },
     /// Buy (left) or sell (right) the selected unit's improvement.
     Upgrade { control: u32, right_button: bool },
     /// The clicked point and layout of the minimap that received the event.
@@ -1779,7 +1796,7 @@ pub(crate) fn status_bar_slot(index: u32) -> Option<usize> {
 
 /// Buttons whose actions, help and visibility no longer need a toolkit widget.
 pub(crate) fn model_button(slot: u32) -> bool {
-    if status_bar_slot(slot).is_some() {
+    if slot == CTL_PORTRAIT || status_bar_slot(slot).is_some() {
         return true;
     }
     if (CTL_CONTROL_GROUP_FIRST..CTL_CONTROL_GROUP_FIRST + CTL_CONTROL_GROUP_COUNT as u32).contains(&slot) {
@@ -1907,11 +1924,20 @@ impl HudScreen {
             return;
         }
         let hovered = active.then_some(point).and_then(|point| {
-            self.snapshot.controls.iter().rev().find(|ctl| {
-                model_button(ctl.index) && !ctl.help.is_empty() && frac_to_rect(ctl.rect_frac, size).contains(point)
+            self.snapshot.controls.iter().rev().find_map(|ctl| {
+                let rect = frac_to_rect(ctl.rect_frac, size);
+                if !model_button(ctl.index) || !rect.contains(point) {
+                    return None;
+                }
+                let help = if ctl.index == CTL_PORTRAIT {
+                    &self.snapshot.portrait_help[usize::from(point.y >= rect.y + rect.height * 0.5)]
+                } else {
+                    &ctl.help
+                };
+                (!help.is_empty()).then_some((ctl, help))
             })
         });
-        let Some(ctl) = hovered else {
+        let Some((ctl, help)) = hovered else {
             self.button_hover = None;
             self.button_help = None;
             return;
@@ -1922,12 +1948,12 @@ impl HudScreen {
             return;
         }
         if self.button_hover.is_some_and(|(_, start)| now > start)
-            && self.button_help.as_ref().is_none_or(|label| label.text != ctl.help)
+            && self.button_help.as_ref().is_none_or(|label| label.text != *help)
         {
             self.button_help = self.ctl_by_index.get(&CTL_HELP_INFO).map(|&i| LiveControl {
                 index: CTL_HELP_INFO,
                 rect_frac: self.assets.db.controls[i].rect_frac,
-                text: ctl.help.clone(),
+                text: help.clone(),
                 ..Default::default()
             });
         }
@@ -1973,6 +1999,7 @@ impl HudScreen {
                 self.hover_help = help.unwrap_or_default();
                 None
             }
+            Message::PortraitClicked { top } => Some(Action::CancelPortrait { top }),
             Message::ControlClicked(index, click) => action_for_control_click(index, click),
             Message::Minimap(event) => {
                 let def = self.assets.db.controls.get(*self.ctl_by_index.get(&CTL_MINIMAP)?)?;
@@ -2271,6 +2298,16 @@ impl HudScreen {
                             )
                             .into(),
                         ));
+                        for top in [true, false] {
+                            let mut half = rect;
+                            half.height *= 0.5;
+                            if !top {
+                                half.y += half.height;
+                            }
+                            let hit = SpriteButton::new(if top { "hud_portrait_top" } else { "hud_portrait_bottom" })
+                                .on_click(move |_| Message::PortraitClicked { top });
+                            items.push((half, hit.into()));
+                        }
                     }
                 }
                 ControlRole::Label => {

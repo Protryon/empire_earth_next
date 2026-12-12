@@ -46,7 +46,8 @@ pub(crate) fn call(c: &mut impl Cpp, group: usize, op: u32, a: i64, b: i64, cc: 
             EE_SCREENS_MGR_BOX_HIDE => c.mg_box_hide(group),
             _ => c.mg_box_queued(group, b as usize),
         },
-        EE_SCREENS_MGR_OP_BOX_BIND => c.mg_box_bind(group, a as u32, b as u32),
+        // Open verifies the database slots. The HUD binds these through its status box writers.
+        EE_SCREENS_MGR_OP_BOX_BIND => debug_assert!(crate::iced_ui::hud_model::owns_control(b as u32)),
         EE_SCREENS_MGR_OP_BOX_PAIR => c.mg_box_pair(group, a as u32),
         EE_SCREENS_MGR_OP_ICON_BAR => {
             let bar = c.mg_control(group, EE_SCREENS_MGC_UNIT_ICON_BAR);

@@ -1132,8 +1132,12 @@ pub(crate) fn pt_progress(unit: usize) -> f32 {
 }
 /// `PT_UNIT(p)->GetPlayer()->mUnitClassUpgrades[node->mData->mUnitClass]`.
 pub(crate) fn pt_node_upgrade(p: usize, node: usize) -> usize {
+    portrait_upgrade(portrait_unit(p), node)
+}
+
+pub(crate) fn portrait_upgrade(unit: usize, node: usize) -> usize {
     let class = tt::nd(tt::live(node)).mUnitClass as u32;
-    r::player_upgrade(r::unit_player(portrait_unit(p)), class)
+    r::player_upgrade(r::unit_player(unit), class)
 }
 
 // ---- the map's tiles

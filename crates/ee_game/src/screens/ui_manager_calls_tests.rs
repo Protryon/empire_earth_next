@@ -161,6 +161,7 @@ fn retired_database_factories_have_no_toolkit_owners() {
         EE_SCREENS_UMC_PGS_LINE_GRAPH,
         EE_SCREENS_UMC_SAVED_GROUP,
         EE_SCREENS_UMC_MAIN_GAME_STATUS_BAR,
+        EE_SCREENS_UMC_PORTRAIT,
     ];
     for control in db.controls() {
         if retired.contains(&control.control_type) {
@@ -202,6 +203,7 @@ fn the_user_defined_controls() {
         EE_SCREENS_UMC_PING,
         EE_SCREENS_UMC_SAVED_GROUP,
         EE_SCREENS_UMC_MAIN_GAME_STATUS_BAR,
+        EE_SCREENS_UMC_PORTRAIT,
     ] {
         let mut f = Fake::default();
         f.answer("um_form_by_id", &[6]).answer("form_exclusive_coords", &[1]).answer("ct_type", &[kind as i64]);
