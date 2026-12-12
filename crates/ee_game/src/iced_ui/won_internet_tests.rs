@@ -362,7 +362,7 @@ fn saved_names_select_without_submitting_and_outside_click_only_dismisses() {
     s.refresh_snapshot(snapshot.clone());
     crate::iced_ui::golden::assert_layout_at_800x600_and_1920x1080("Login names", |size| s.view(size));
     let choose = Message::ChooseLoginName(NameField::Login, "Anna".into());
-    assert_eq!(click_key(&s, SIZE_800, "won_login_name_0"), [choose.clone()]);
+    assert_eq!(click_key(&s, SIZE_800, "won_login_name_0"), std::slice::from_ref(&choose));
     assert!(s.update(choose).is_empty());
     assert!(s.login_names_open.is_none());
     s.refresh_snapshot(snapshot.clone());
@@ -392,10 +392,10 @@ fn password_help_name_picker_keeps_the_login_draft_and_never_submits() {
     let draft = s.login_form().clone();
     s.update(Message::OpenAccountHelp(AccountHelp::Password));
     let open = Message::OpenLoginNames(NameField::Recovery);
-    assert_eq!(click_key(&s, SIZE_1024, "won_recovery_names"), [open.clone()]);
+    assert_eq!(click_key(&s, SIZE_1024, "won_recovery_names"), std::slice::from_ref(&open));
     assert!(s.update(open.clone()).is_empty());
     let choose = Message::ChooseLoginName(NameField::Recovery, "Bob".into());
-    assert_eq!(click_key(&s, SIZE_1024, "won_login_name_1"), [choose.clone()]);
+    assert_eq!(click_key(&s, SIZE_1024, "won_login_name_1"), std::slice::from_ref(&choose));
     assert!(s.update(choose.clone()).is_empty());
     assert_eq!(s.help_input, "Bob");
     assert_eq!(s.login_form(), &draft);
