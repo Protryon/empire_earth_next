@@ -596,6 +596,19 @@ pub(crate) fn nav_event_form() -> Option<u32> {
     mailbox(|m| m.nav.last_form())
 }
 
+/// The requesting screen owns the list. Keep file I/O outside the mailbox lock.
+#[cfg(not(test))]
+pub(crate) fn delete_question(form: u32, control: u32) -> Option<nav::DeleteFile> {
+    mailbox(|m| m.nav.delete_question(form, control))
+}
+
+#[cfg(not(test))]
+pub(crate) fn confirm_delete(target: nav::DeleteFile, remove: impl FnOnce(&[u8]) -> bool) {
+    if mailbox(|m| m.nav.delete_row(&target).is_some()) && remove(&target.path()) {
+        mailbox(|m| m.nav.file_deleted(target));
+    }
+}
+
 /// The open event set on model-backed form `form` (0: none), run when it is pushed.
 pub(crate) fn set_nav_open_event(form: u32, event: u32) {
     mailbox(|m| m.nav.set_open_event(form, event));

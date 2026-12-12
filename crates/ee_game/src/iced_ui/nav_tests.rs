@@ -387,12 +387,10 @@ fn a_file_list_is_its_models() {
     m.fill_files(4, vec![b"a".to_vec(), b"b".to_vec(), b"c".to_vec()], source.clone());
     assert_eq!(m.list_count(4), 3);
     assert_eq!(m.list_selection_checked(4), None, "filled: nothing selected");
-    assert_eq!(m.selected_file(), None);
     // the last name chosen: its selection event fires (the save screen's name box)
     let line = m.list_find(4, b"b").unwrap();
     assert_eq!(m.list_select(4, line, true), Some(0x306));
     assert_eq!(m.list_find(4, b"z"), None);
-    assert_eq!(m.selected_file(), Some((4, 1, br"data\Saved Games\b.ees".to_vec())));
     assert_eq!(m.list_view(), vec![(4, Some(1), vec![b"a".to_vec(), b"b".to_vec(), b"c".to_vec()])]);
     assert!(m.has_list(4) && !m.has_list(5));
     // DeleteLine: the selection stays on its line, moves up past the new end
@@ -494,4 +492,36 @@ fn the_campaign_editor_is_model_backed_and_its_model_keeps_its_controls() {
     m.combo_insert(44, b"z.jpg", 9);
     assert_eq!(m.combo_lines(44), vec![b"<NONE>".to_vec(), b"b.jpg".to_vec(), b"z.jpg".to_vec()]);
     assert_eq!(m.combo_selection_checked(44), None);
+}
+
+#[test]
+fn delete_question_tracks_the_original_file_and_screen_instance() {
+    let mut nav = Nav::default();
+    let source = FileSource { directory: b"save/".to_vec(), extension: b".ees".to_vec() };
+    let fill = |m: &mut Model| {
+        m.fill_files(4, vec![b"a".to_vec(), b"b".to_vec()], source.clone());
+        m.list_select(4, 1, false);
+    };
+    nav.push(ScreenId::SaveGame, &[]);
+    fill(nav.model_mut().unwrap());
+    assert!(nav.delete_question(FORM_SAVE_GAME, 5).is_none());
+    let request = nav.delete_question(FORM_SAVE_GAME, 4).unwrap();
+    assert_eq!(request.path(), b"save/b.ees");
+    let original = nav.model_mut().unwrap();
+    original.fill_files(4, vec![b"b".to_vec(), b"c".to_vec()], source.clone());
+    original.list_select(4, 1, false);
+    nav.push(ScreenId::SaveGame, &[]);
+    fill(nav.model_mut().unwrap());
+    nav.file_deleted(request);
+    assert_eq!(nav.model_mut().unwrap().list_count(4), 2);
+    nav.pop(&[]);
+    assert_eq!(nav.model_mut().unwrap().list_lines(4), [b"c".to_vec()]);
+    assert_eq!(nav.model_mut().unwrap().list_selection_checked(4), Some(0));
+    let stale = nav.delete_question(FORM_SAVE_GAME, 4).unwrap();
+    nav.pop(&[]);
+    nav.push(ScreenId::SaveGame, &[]);
+    nav.model_mut().unwrap().fill_files(4, vec![b"c".to_vec()], source);
+    assert!(nav.delete_row(&stale).is_none());
+    nav.file_deleted(stale);
+    assert_eq!(nav.model_mut().unwrap().list_count(4), 1);
 }

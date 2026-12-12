@@ -73,17 +73,13 @@ fn a_button_press_marks_it_and_closes_its_form() {
     assert_eq!(b.name(), c"EEUIFEBCancel");
     assert_eq!(DialogButton::new(false).name(), c"EEUIFEBOK");
     let mut f = [0.0; 4];
-    b.op(&c, EE_SCREENS_SKOP_DIALOG_SET_CALLBACK, 0x11, 0x22, &mut f);
-    b.op(&c, EE_SCREENS_SKOP_DIALOG_SET_CLOSE, 0x33, 0, &mut f);
     assert_eq!(b.op(&c, EE_SCREENS_SKOP_DIALOG_PRESSED, 0, 0, &mut f), 0);
     b.virt(&c, EE_SCREENS_SV_BUTTON_UP, 0, 0, &mut f);
     assert_eq!(
         *shell.ops.borrow(),
-        vec![(EE_SCREENS_SH_BASE + EE_SCREENS_SV_BUTTON_UP, 0, 0), (EE_SCREENS_SH_CLOSE_FORM, 0x33, 0)]
+        vec![(EE_SCREENS_SH_BASE + EE_SCREENS_SV_BUTTON_UP, 0, 0), (EE_SCREENS_SH_CLOSE_FORM, 0, 0)]
     );
     assert_eq!(b.op(&c, EE_SCREENS_SKOP_DIALOG_PRESSED, 0, 0, &mut f), 1);
-    assert_eq!(b.op(&c, EE_SCREENS_SKOP_DIALOG_CALLBACK, 0, 0, &mut f), 0x11);
-    assert_eq!(b.op(&c, EE_SCREENS_SKOP_DIALOG_DATA, 0, 0, &mut f), 0x22);
     // the draw tints the copied rectangle before the base's draw
     shell.ops.borrow_mut().clear();
     b.virt(&c, EE_SCREENS_SV_DRAW_POLYGONS, 0, 0, &mut f);

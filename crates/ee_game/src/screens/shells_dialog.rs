@@ -1,6 +1,6 @@
 //! The game's message box as kinds over the form and button shells (UI cluster round 4): once `EEUIFError` (a
 //! `UIForm`: its constructor, `Display`, `Open` and `Close`) and its two button classes `EEUIFEBOK` and
-//! `EEUIFEBCancel` (50x20, tinted; a press marks the button pressed and closes the box or its close form). The box's
+//! `EEUIFEBCancel` (50x20, tinted; a press marks the button pressed and closes the top box). The box's
 //! plans and layouts are `dialog.rs`'; its controls are the kind's slots, which the box's host
 //! (`ee_screenscpp_dialog`, `User Interface Thread/EEUIFError.cpp`) fills and drives; the mode is the kind's.
 
@@ -10,20 +10,14 @@ use core::ffi::CStr;
 use crate::screens::dialog::{self, DialogHost, EE_SCREENS_DLG_MODE};
 use crate::screens::shells::*;
 
-/// `EEUIFError` (a form; no args).
-pub const EE_SCREENS_SK_DIALOG: u32 = 0x68;
 /// `EEUIFEBOK`, `EEUIFEBCancel` (buttons; no args).
 pub const EE_SCREENS_SK_DIALOG_OK: u32 = 0x69;
 pub const EE_SCREENS_SK_DIALOG_CANCEL: u32 = 0x6a;
 
 /// The box's `Display(kind a, alignment b & 0xffffffff, flag b >> 32)` (its inputs the host's).
 pub const EE_SCREENS_SKOP_DIALOG_SHOW: u32 = 0x68;
-/// A button's `SetCallback(a, b)` / `mCloseForm = a` / `mPressed` / `mCallback` / `mData`.
-pub const EE_SCREENS_SKOP_DIALOG_SET_CALLBACK: u32 = 0x69;
-pub const EE_SCREENS_SKOP_DIALOG_SET_CLOSE: u32 = 0x6a;
+/// Whether the button was pressed.
 pub const EE_SCREENS_SKOP_DIALOG_PRESSED: u32 = 0x6b;
-pub const EE_SCREENS_SKOP_DIALOG_CALLBACK: u32 = 0x6c;
-pub const EE_SCREENS_SKOP_DIALOG_DATA: u32 = 0x6d;
 
 /// A button's text focused colour `f[0..3]` (`SetFocusedTextColor`).
 pub const EE_SCREENS_SH_FOCUSED_TEXT_COLOR: u32 = 0x94;
@@ -46,12 +40,13 @@ pub(crate) trait DialogCpp {
 #[cfg(not(test))]
 pub(crate) struct CppDialog {
     floats: Cell<[f32; 9]>,
+    request: core::cell::RefCell<Option<dialog::request::Request>>,
 }
 
 #[cfg(not(test))]
 impl CppDialog {
-    pub(crate) fn new() -> Self {
-        CppDialog { floats: Cell::new([0.0; 9]) }
+    pub(crate) fn new(request: dialog::request::Request) -> Self {
+        CppDialog { floats: Cell::new([0.0; 9]), request: core::cell::RefCell::new(Some(request)) }
     }
 
     /// The op on the toolkit's Rust objects, `None` for the C++'s.
@@ -68,6 +63,19 @@ impl CppDialog {
         let f = self.floats.get();
         let rgb = |i: usize| [f[i], f[i + 1], f[i + 2], 0.0];
         Some(match op {
+            EE_SCREENS_DLG_MESSAGE => {
+                direct::label_call(label, EeUiLabelCall::SetAlignment, a as isize, 0);
+                if let Some(request) = self.request.borrow().as_ref() {
+                    crate::screens::hud_direct::label_set_text(label, &request.message);
+                }
+                0
+            }
+            EE_SCREENS_DLG_BUTTON => {
+                if let Some(request) = self.request.borrow_mut().as_mut() {
+                    request.button(a, b);
+                }
+                return None; // the host still sets the button's text and visibility
+            }
             EE_SCREENS_DLG_FLOAT => {
                 let mut r = self.floats.get();
                 if let Some(v) = r.get_mut(a as usize) {
@@ -158,15 +166,26 @@ impl DialogCpp for CppDialog {
             return r;
         }
         // SAFETY: the kind's six slots, live for the call
-        crate::screens::dialog_calls::call(
-            &mut crate::screens::game_cpp::Ffi,
-            form as usize,
-            unsafe { &mut *(slots as *mut [usize; 6]) },
-            op,
-            a,
-            b,
-        )
-        .unwrap_or(0)
+        let slots = unsafe { &mut *(slots as *mut [usize; 6]) };
+        let mut host = crate::screens::game_cpp::Ffi;
+        if op == EE_SCREENS_DLG_POST_CLOSED {
+            let Some(request) = self.request.take() else { return 0 };
+            let pressed = crate::screens::dialog_calls::pressed(&mut host, slots);
+            let answer = request.finish(pressed, || {
+                ee_ui::direct::edit_lines(slots[4] as Cpp)
+                    .and_then(|lines| lines.into_iter().next())
+                    .unwrap_or_default()
+            });
+            // The close message owns the selected answer until the UI thread consumes it.
+            if crate::screens::ui_objects::ui().is_some() {
+                let data = Box::into_raw(Box::new(answer));
+                if crate::screens::ui_objects::ui_post(0x417, form, data.cast()) != 0 {
+                    crate::screens::ui14a_direct::uim_delete_error_data(data as usize);
+                }
+            }
+            return 0;
+        }
+        crate::screens::dialog_calls::call(&mut host, form as usize, slots, op, a, b).unwrap_or(0)
     }
 }
 
@@ -251,21 +270,12 @@ impl<D: DialogCpp> Kind for Dialog<D> {
 /// `EEUIFEBOK` / `EEUIFEBCancel`.
 pub(crate) struct DialogButton {
     name: &'static CStr,
-    callback: Cell<i64>,
-    data: Cell<i64>,
-    close_form: Cell<i64>,
     pressed: Cell<bool>,
 }
 
 impl DialogButton {
     pub(crate) fn new(cancel: bool) -> Self {
-        DialogButton {
-            name: if cancel { c"EEUIFEBCancel" } else { c"EEUIFEBOK" },
-            callback: Cell::new(0),
-            data: Cell::new(0),
-            close_form: Cell::new(0),
-            pressed: Cell::new(false),
-        }
+        DialogButton { name: if cancel { c"EEUIFEBCancel" } else { c"EEUIFEBOK" }, pressed: Cell::new(false) }
     }
 }
 
@@ -292,32 +302,20 @@ impl Kind for DialogButton {
             EE_SCREENS_SV_BUTTON_UP => {
                 self.pressed.set(true);
                 c.base0(EE_SCREENS_SV_BUTTON_UP);
-                c.call(EE_SCREENS_SH_CLOSE_FORM, self.close_form.get(), 0);
+                // All Display callers close only this box (0x419 with a null target pops one form).
+                c.call(EE_SCREENS_SH_CLOSE_FORM, 0, 0);
                 0
             }
             _ => c.base(v, a, b, f),
         }
     }
-    fn op(&self, _c: &Ctx, op: u32, a: i64, b: i64, _f: &mut [f32; 4]) -> i64 {
-        match op {
-            EE_SCREENS_SKOP_DIALOG_SET_CALLBACK => {
-                self.callback.set(a);
-                self.data.set(b);
-            }
-            EE_SCREENS_SKOP_DIALOG_SET_CLOSE => self.close_form.set(a),
-            EE_SCREENS_SKOP_DIALOG_PRESSED => return i64::from(self.pressed.get()),
-            EE_SCREENS_SKOP_DIALOG_CALLBACK => return self.callback.get(),
-            EE_SCREENS_SKOP_DIALOG_DATA => return self.data.get(),
-            _ => {}
-        }
-        0
+    fn op(&self, _c: &Ctx, op: u32, _a: i64, _b: i64, _f: &mut [f32; 4]) -> i64 {
+        i64::from(op == EE_SCREENS_SKOP_DIALOG_PRESSED && self.pressed.get())
     }
 }
 
 pub(crate) fn make(kind: u32, args: &[i64]) -> Option<Box<dyn Kind>> {
     Some(match kind {
-        #[cfg(not(test))]
-        EE_SCREENS_SK_DIALOG => Box::new(Dialog::new(CppDialog::new())),
         EE_SCREENS_SK_DIALOG_OK => Box::new(DialogButton::new(false)),
         EE_SCREENS_SK_DIALOG_CANCEL => Box::new(DialogButton::new(true)),
         _ => return crate::screens::shells_saved::make(kind, args),

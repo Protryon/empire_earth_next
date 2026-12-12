@@ -2282,15 +2282,8 @@ shims! {
     // EEUIFError.cpp's (dialog_calls.rs)
     fn dlg_text_load(ids: u32) = str_direct::dlg_text_load;
     fn dlg_button_set_text(button: usize) = tk_direct::dlg_button_set_text;
-    fn dlg_callback(index: u32) -> usize = crate::screens::dialog_inputs_ffi::ee_screens_dlg_callback;
-    fn dlg_edit_text(edit: usize) -> usize = obj_direct::dlg_edit_text;
-    fn dlg_data() -> usize = crate::screens::dialog_inputs_ffi::ee_screens_dlg_data;
-    fn dlg_message_align(label: usize, alignment: u32) = obj_direct::dlg_message_align;
-    fn dlg_message_text(label: usize) = tk_direct::dlg_message_text;
     fn dlg_rect_side(side: u32) -> f32 = uit_dialog::dlg_rect_side;
-    fn dlg_set_callback(button: usize, callback: usize, data: usize) = tk_direct::dlg_set_callback;
     fn dlg_show_button(button: usize) = obj_direct::dlg_show_button;
-    fn dlg_set_close(button: usize) = tk_direct::dlg_set_close;
     fn dlg_button_text_color(button: usize) = obj_direct::dlg_button_text_color;
     fn dlg_button_text_transparent(button: usize) = obj_direct::dlg_button_text_transparent;
     fn dlg_window_width() -> f32 = obj_direct::dlg_window_width;
@@ -2317,9 +2310,6 @@ shims! {
     fn dlg_delete(control: usize) = tk_direct::dlg_delete;
     fn dlg_scale_background(background: usize) = ui15a_direct::dlg_scale_background;
     fn dlg_pressed(button: usize) -> bool = tk_direct::dlg_pressed;
-    fn dlg_pressed_callback(button: usize) -> usize = tk_direct::dlg_pressed_callback;
-    fn dlg_pressed_data(button: usize) -> usize = tk_direct::dlg_pressed_data;
-    fn dlg_post_closed(dialog: usize, callback: usize, data: usize) = ui14a_direct::dlg_post_closed;
     // EEScreens.cpp's hot keys and selections (screens_more_calls.rs)
     fn hk_target_reset() = es_direct::hk_target_reset;
     fn hk_location_at() -> bool = ui15a_direct::hk_location_at;

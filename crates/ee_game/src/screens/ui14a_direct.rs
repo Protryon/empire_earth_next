@@ -792,16 +792,10 @@ pub(crate) fn ug_resize_menu(_ui: usize, a: bool, b: bool) {
 pub(crate) fn menu_height() -> u32 {
     crate::gamecpp::posix_main::menu_height() as u32
 }
-/// `gUserInterface->PostErrorClosed(dialog, new EEUIFErrorCallbackData{callback, data})` (the data two words, Rust's
-/// own: [`uim_delete_error_data`] frees it).
-pub(crate) fn dlg_post_closed(dialog: usize, callback: usize, data: usize) {
-    ui_post(0x417, dialog, Box::into_raw(Box::new([callback, data])) as usize);
-}
-/// `delete data` (an `EEUIFErrorCallbackData*`).
 pub(crate) fn uim_delete_error_data(data: usize) {
     if data != 0 {
-        // SAFETY: the data dlg_post_closed made, deleted once
-        drop(unsafe { Box::from_raw(data as *mut [usize; 2]) });
+        // SAFETY: the boxed answer from the dialog shell, released once after delivery or a failed post.
+        drop(unsafe { Box::from_raw(data as *mut Option<crate::screens::dialog::request::Answer>) });
     }
 }
 

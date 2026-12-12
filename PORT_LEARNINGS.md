@@ -47739,3 +47739,12 @@ the icons. Fill sets range and value before showing a bar. Refresh can rewrite e
 SetRange resets the current value. Record the resulting value and both lines after each write, even on a
 hidden bar. Clear the records with the status box when the selection changes. A bar that reappears before
 its first write can still be read from its existing control.
+## P3-1 modal answers and delete confirmation (2026-12-12)
+
+A form id can identify multiple stacked boxes or a reopened save screen. Keep the callback routes on each
+box and send only the pressed answer through 0x417. All Display callers passed a null close target, including
+Cancel in slot 3. Posting 0x419 with that target pops one box and leaves the underlying question intact.
+
+Capture the save screen instance, list control, source and filename when asking. On Yes, check that the
+original list still contains the file before touching disk. Release the mailbox for I/O and look up the row
+again by name after success. The selected row and even the top screen can change before the answer runs.

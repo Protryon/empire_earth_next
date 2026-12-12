@@ -48,17 +48,8 @@ fn exec_sd(cmd: SdCmd<'_>) -> isize {
             SdCmd::EeGlue(call, a, b) => ee_won_lobby::eeglue::ee_won_eeglue_call(call, a, b, 0),
             #[cfg(not(test))]
             SdCmd::DialogShow(manager, kind, text, data, first, second, flag) => {
-                crate::screens::dialog_inputs_ffi::ee_screens_dialog_show(
-                    manager,
-                    kind,
-                    text,
-                    1,
-                    data,
-                    first.map_or(core::ptr::null(), |f| f as *const c_void),
-                    second.map_or(core::ptr::null(), |f| f as *const c_void),
-                    core::ptr::null_mut(),
-                    flag,
-                );
+                let bytes = crate::screens::hud_direct::wide_bytes(text.cast());
+                error_display(manager, kind, &bytes, data, first, second, flag);
                 0
             }
             SdCmd::LoadSound(s) => {
@@ -300,9 +291,14 @@ pub(crate) fn error_display(
     second: Option<Callback>,
     flag: bool,
 ) {
-    let mut w = ee_base::ustring::EeUWideStringObj::from_bytes(text);
-    error_display_at(manager, kind, core::ptr::from_ref(&w).cast::<c_void>(), data, first, second, flag);
-    super::wstr::free_wide(&mut w);
+    #[cfg(not(test))]
+    {
+        use crate::screens::dialog::request::{Answer, Request};
+        let answers = [first, second].map(|cb| cb.map(|f| Answer::Call(f, data)));
+        crate::screens::dialog_inputs_ffi::show(manager, kind, Request::new(text.to_vec(), answers), flag);
+    }
+    #[cfg(test)]
+    let _ = (manager, kind, text, data, first, second, flag);
 }
 
 /// As [`error_display`], over a `UWideString*`.

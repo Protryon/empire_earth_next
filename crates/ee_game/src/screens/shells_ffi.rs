@@ -221,7 +221,12 @@ pub unsafe fn ee_screens_shell_new(kind: u32, ctl: *mut c_void, args: *const i64
     let Some(k) = make_kind(kind, args) else {
         return core::ptr::null_mut();
     };
-    let s = Box::into_raw(Box::new(EeScreensShell { ctl, kind: k }));
+    register(ctl, k)
+}
+
+/// Register an already constructed kind, including a dialog with its own request.
+pub(crate) fn register(ctl: Cpp, kind: Box<dyn crate::screens::shells::Kind>) -> *mut EeScreensShell {
+    let s = Box::into_raw(Box::new(EeScreensShell { ctl, kind }));
     shells().insert(ctl as usize, s as usize);
     s
 }

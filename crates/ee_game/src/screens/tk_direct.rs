@@ -135,9 +135,6 @@ pub(crate) fn up_help_label_set(label: usize, call: usize) {
 
 // ---- the message box
 
-pub(crate) fn dlg_message_text(label: usize) {
-    label_set_wide(ui(label), crate::screens::dialog_inputs_ffi::ee_screens_dlg_message() as *const CppWide);
-}
 /// The button's text: the dialog's scratch text in Tahoma 12.
 pub(crate) fn dlg_button_set_text(button: usize) {
     let w = crate::screens::str_direct::scratch_handle(S::kScratchDialogText);
@@ -1154,21 +1151,6 @@ pub(crate) fn sf_shell_op(c: usize, op: u32, a: i64, b: i64, f: crate::screens::
 pub(crate) fn mg_icon_bar_update(c: usize) {
     shell_op(c, crate::screens::shells_icon_bar::EE_SCREENS_SKOP_IB_UPDATE);
 }
-pub(crate) fn dlg_set_callback(button: usize, callback: usize, data: usize) {
-    use crate::screens::shells_dialog::EE_SCREENS_SKOP_DIALOG_SET_CALLBACK as OP;
-    shell(button, OP, callback as i64, data as i64, core::ptr::null_mut());
-}
-pub(crate) fn dlg_set_close(button: usize) {
-    use crate::screens::shells_dialog::EE_SCREENS_SKOP_DIALOG_SET_CLOSE as OP;
-    let close = crate::screens::dialog_inputs_ffi::ee_screens_dlg_close_form() as i64;
-    shell(button, OP, close, 0, core::ptr::null_mut());
-}
 pub(crate) fn dlg_pressed(button: usize) -> bool {
     shell(button, crate::screens::shells_dialog::EE_SCREENS_SKOP_DIALOG_PRESSED, 0, 0, core::ptr::null_mut()) != 0
-}
-pub(crate) fn dlg_pressed_callback(button: usize) -> usize {
-    shell(button, crate::screens::shells_dialog::EE_SCREENS_SKOP_DIALOG_CALLBACK, 0, 0, core::ptr::null_mut()) as usize
-}
-pub(crate) fn dlg_pressed_data(button: usize) -> usize {
-    shell(button, crate::screens::shells_dialog::EE_SCREENS_SKOP_DIALOG_DATA, 0, 0, core::ptr::null_mut()) as usize
 }
