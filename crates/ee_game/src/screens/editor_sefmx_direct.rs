@@ -348,9 +348,6 @@ static SEFX_KEY: AtomicUsize = AtomicUsize::new(0);
 static SEFX_UNIT: AtomicUsize = AtomicUsize::new(0);
 /// `sSefxTurn`: the camera turns' transformation (a fresh one each sequence: `EE_SCREENS_SEFMX_TURN_RESET`).
 static SEFX_TURN: Mutex<GeTransformation> = Mutex::new(GeTransformation::IDENTITY);
-/// `sSefxIndex`: the brush group's next control index (`EE_SCREENS_SEFMX_NEW_BRUSH_GROUP` advances it).
-static SEFX_INDEX: core::sync::atomic::AtomicU32 = core::sync::atomic::AtomicU32::new(0);
-
 /// A `GERectangle(left, top, right, bottom)` of four floats.
 fn ge_rect(f: &[f32]) -> ee_base::math::types::GeRectangle {
     ee_base::math::types::GeRectangle { left: f[0], top: f[1], right: f[2], bottom: f[3] }
@@ -557,37 +554,6 @@ fn objects(op: u32, p: [usize; 3], i: &mut [i32; 4], f: &[f32; 4]) -> Option<i32
             }
             EE_SCREENS_SEFMX_UNIT_REFERENCE => crate::gamecpp::unit_reference(p[0] as _),
             EE_SCREENS_SEFMX_UNIT_DEREFERENCE => crate::gamecpp::unit_dereference(p[0] as _),
-            // ---- the brush group (an `EEUIFSEBrushGroup` is its Rust record: Rust's own)
-            EE_SCREENS_SEFMX_INDEX_SET => SEFX_INDEX.store(i[0] as u32, Ordering::Relaxed),
-            EE_SCREENS_SEFMX_INDEX_GET => return Some(SEFX_INDEX.load(Ordering::Relaxed) as i32),
-            EE_SCREENS_SEFMX_NEW_BRUSH_GROUP => {
-                if crate::iced_ui::ScreenId::ScenarioEditor.is_enabled() {
-                    // Keep later control indices and %N script references stable.
-                    let first =
-                        SEFX_INDEX.fetch_add(1 + crate::screens::editor_brush::BrushRow::PRESETS, Ordering::Relaxed);
-                    crate::screens::editor_form_ffi::building_model(p[1]).lock().brush_start = Some(first);
-                    return Some(out(i, 0));
-                }
-                use crate::screens::editor_seplx::{ee_screens_sebr_group_new, EeScreensSeBrushGroup};
-                let model = crate::screens::editor_form_ffi::building_model(p[1]);
-                let g = Box::into_raw(Box::new(EeScreensSeBrushGroup { model, ..Default::default() }));
-                let mut index = SEFX_INDEX.load(Ordering::Relaxed) as u32;
-                let font = get!(gU531930);
-                // SAFETY: the new group; the index, advanced; the form and the small font
-                ee_screens_sebr_group_new(g, &mut index, f[0], f[1], ptr::<c_void>(p[1]), font);
-                SEFX_INDEX.store(index as u32, Ordering::Relaxed);
-                return Some(out(i, g as usize));
-            }
-            EE_SCREENS_SEFMX_DELETE_BRUSH_GROUP => {
-                let g = ptr::<crate::screens::editor_seplx::EeScreensSeBrushGroup>(p[0]);
-                if !g.is_null() {
-                    // SAFETY: the group NEW_BRUSH_GROUP made, its controls freed, deleted once
-                    {
-                        crate::screens::editor_seplx::ee_screens_sebr_group_free(g);
-                        drop(Box::from_raw(g));
-                    }
-                }
-            }
             // ---- the tab groups
             EE_SCREENS_SEFMX_NEW_TAB_GROUP => {
                 let form = crate::screens::editor_form_ffi::editor_rust();
@@ -598,7 +564,6 @@ fn objects(op: u32, p: [usize; 3], i: &mut [i32; 4], f: &[f32; 4]) -> Option<i32
                         i[0] as u32,
                         ptr::<c_void>(p[1]),
                         slot(EE_SCREENS_SEFM_EDGE_SCROLL),
-                        slot(EE_SCREENS_SEFM_BRUSH_GROUP),
                         slot(EE_SCREENS_SEFM_PLAYER_COMBO),
                         ptr::<c_void>(p[0]),
                         ptr::<u32>(p[2]),
@@ -1192,11 +1157,6 @@ pub(crate) fn sepx(op: u32, p: [usize; 3], i: &mut [i32; 4]) -> Option<i32> {
         EE_SCREENS_SEPX_FONT_HEIGHT => {
             let font = crate::screens::editor_shells::sepl_font(i[0] as u32);
             return Some(crate::screens::editor_hosts::font_height(font as *mut c_void) as i32);
-        }
-        EE_SCREENS_SEPX_SCREEN_FONT => return Some(out(i, get!(gSeplScreenFont) as usize)),
-        EE_SCREENS_SEPX_SET_SCREEN_FONT => set!(gSeplScreenFont, ptr::<c_void>(p[0])),
-        EE_SCREENS_SEPX_BRUSH_SIZE => {
-            return Some(shell_op(p[0], crate::screens::shells::EE_SCREENS_SKOP_BRUSH_SIZE, 0) as i32);
         }
         EE_SCREENS_SEPX_CIV_COUNT => return Some(ee_sim::tech::civ::ee_tech_civ_civilization_count() as i32),
         _ => return None,

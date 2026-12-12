@@ -237,33 +237,6 @@ fn the_radios_selection_preview_and_paint_action() {
     assert_eq!((r.1[1], r.2, r.3), (0x40, [SETNX_KIND_PAINT_TYPE, 200, 9, 1], [1.0, 2.0, 125.0, 15.0]));
     assert_eq!(fake.lines[6].3, SETNX_YELLOW);
     assert_eq!(out, 0x101);
-    // the brush radio: kind, group and brush as its arguments, checked for brush 0, 100 x 20
-    let args = std::cell::RefCell::new(Vec::new());
-    let mut fake = Fake::new(|_, _| 0);
-    let mut x = |op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [f32; 4]| -> i32 {
-        if op == EE_SCREENS_SETNX_NEW_RADIO {
-            // SAFETY: p2 the arguments block, its count first
-            let n = unsafe { *(p[2] as *const i64) } as usize;
-            *args.borrow_mut() = unsafe { core::slice::from_raw_parts(p[2] as *const i64, n + 1) }.to_vec();
-        }
-        fake.lines.push((op, p, *i, *f));
-        0
-    };
-    let mut slot = 0usize;
-    // SAFETY: the out slot is the test's
-    unsafe {
-        compose(
-            &mut x,
-            EE_SCREENS_SETN_OP_BRUSH,
-            [&mut slot as *mut usize as usize, 0x40, 0x41],
-            &mut [0, 2, 20501, 9],
-            &mut [3.0, 4.0, 0.0, 0.0],
-        )
-    };
-    assert!(!fake.ops().contains(&EE_SCREENS_SETNX_LABEL_BG));
-    assert_eq!(fake.lines[0].2[0], 20501);
-    assert_eq!((fake.lines[1].2, fake.lines[1].3), ([SETNX_KIND_BRUSH, 2, 9, 1], [3.0, 4.0, 102.0, 23.0]));
-    assert_eq!(*args.borrow(), vec![2, 0x41, 0]);
     // the selection: its value, or -1 on an error
     let mut fake = Fake::new(|_, _| 0);
     assert_eq!(fake.run(EE_SCREENS_SETN_OP_SELECTION, [0x50, 0, 0], &mut [1, 0, 0, 0], &mut [0.0; 4]), Some(4));

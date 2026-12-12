@@ -61,12 +61,6 @@ pub const EE_SCREENS_SEPX_PENDING_PUSH: u32 = 228;
 pub const EE_SCREENS_SEPX_SETS_COUNT: u32 = 229;
 pub const EE_SCREENS_SEPX_SET_SHOWN: u32 = 230;
 pub const EE_SCREENS_SEPX_SET_NAME: u32 = 231;
-/// The brush group's: `gSeplScreenFont` (its handle in i0, i1), `gSeplScreenFont = p0`, the radio p0's
-/// `EEUIShell::Op(EE_SCREENS_SKOP_BRUSH_SIZE)`.
-pub const EE_SCREENS_SEPX_SCREEN_FONT: u32 = 232;
-pub const EE_SCREENS_SEPX_SET_SCREEN_FONT: u32 = 233;
-pub const EE_SCREENS_SEPX_BRUSH_SIZE: u32 = 234;
-
 /// The toolkit's (answered by [`direct`]; p0 the combo box or button): `DeleteAllEntries()`, `AppendLine(the text)`,
 /// `SetCurrentSelection(i0)`, `GetCurrentSelection`, the list's line count, its line i0 (out), the text label's line 0
 /// (out), its `SetText(the text)`; the control's `SetStringTableID(i0)`.
@@ -441,112 +435,6 @@ pub fn direct(op: u32, p: [usize; 3], i: &mut [i32; 4]) -> Option<i32> {
 #[cfg(not(test))]
 pub fn ee_screens_sepl_diplomacy_show(button: *mut core::ffi::c_void, state: u32, help: bool) {
     diplomacy_show(&mut sepx_statement, button as usize, state, help);
-}
-
-/// Legacy controls share their owning form's model with the live editor and graphics pass.
-#[derive(Default)]
-pub struct EeScreensSeBrushGroup {
-    pub buttons: [usize; 5],
-    pub title: usize,
-    pub(crate) model: crate::screens::editor_form::SharedEditorModel,
-}
-
-impl EeScreensSeBrushGroup {
-    #[cfg(test)]
-    pub(crate) fn brush(&self) -> crate::screens::editor_form::EditorBrush {
-        self.model.lock().brush
-    }
-
-    pub(crate) fn set_size(&self, size: u32) {
-        self.model.lock().brush.size = size;
-    }
-
-    pub(crate) fn show(&self, shown: bool) {
-        self.model.lock().brush.shown = shown;
-    }
-
-    #[cfg(test)]
-    pub(crate) fn set_area(&self, rect: [f32; 4]) {
-        self.model.lock().brush.rect = rect;
-    }
-}
-
-/// `EEUIFSEBrushGroup::EEUIFSEBrushGroup`'s body: the title and the five radios made (`build`, editor_brush.rs) in
-/// the font `font`, the next control index advanced, the first radio's brush size taken.
-pub fn brush_group_new(
-    x: &mut Sepx,
-    g: &mut EeScreensSeBrushGroup,
-    font: usize,
-    build: impl FnOnce(&mut u32) -> [usize; 6],
-    index: &mut u32,
-) {
-    g.show(false);
-    let mut a = [0; 4];
-    x(EE_SCREENS_SEPX_SCREEN_FONT, [0; 3], &mut a, &mut [0.0; 4]);
-    let saved = (a[0] as u32 as usize) | ((a[1] as u32 as usize) << 32);
-    st(x, EE_SCREENS_SEPX_SET_SCREEN_FONT, font, [0; 4]);
-    let mut next = *index as u32;
-    let controls = build(&mut next);
-    st(x, EE_SCREENS_SEPX_SET_SCREEN_FONT, saved, [0; 4]);
-    *index = next as u32;
-    g.title = controls[0];
-    g.buttons.copy_from_slice(&controls[1..6]);
-    g.set_size(st(x, EE_SCREENS_SEPX_BRUSH_SIZE, g.buttons[0], [0; 4]) as u32);
-    g.model.lock().brush.centered = false;
-}
-
-/// `EEUIFSEBrushGroup::SetHighlight`: the square around the map position, one tile larger to the top left when
-/// centred (editor_brush.rs).
-pub fn brush_group_highlight(g: &EeScreensSeBrushGroup, px: f32, py: f32, centered: bool) {
-    g.model.lock().brush.highlight(px, py, centered);
-}
-
-/// `EEUIFSEBrushGroup`'s destructor: its five buttons, then its title deleted (`delete` of each, the C++'s order).
-pub fn brush_group_free(x: &mut Sepx, g: &EeScreensSeBrushGroup) {
-    for b in g.buttons.into_iter().chain([g.title]) {
-        x(EE_SCREENS_SEPL_OP_DELETE, [b, 0, 0], &mut [0; 4], &mut [0.0; 4]);
-    }
-}
-
-/// The brush group's destructor body.
-///
-/// # Safety
-/// `group` is the C++ group being destroyed.
-#[cfg(not(test))]
-pub unsafe fn ee_screens_sebr_group_free(group: *const EeScreensSeBrushGroup) {
-    let mut x = |op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [f32; 4]| -> i32 {
-        let p = p.map(|v| v as *mut core::ffi::c_void);
-        // SAFETY: the group's live controls
-        unsafe { crate::screens::editor_direct::sepl(op, p.as_ptr(), i, f) }
-    };
-    // SAFETY: the contract
-    brush_group_free(&mut x, unsafe { &*group });
-}
-
-/// The brush group's constructor body (`index` the form's next control index, advanced).
-///
-/// # Safety
-/// `group` is the C++ group under construction, `index` its caller's index, `form` and `font` live.
-#[cfg(not(test))]
-pub unsafe fn ee_screens_sebr_group_new(
-    group: *mut EeScreensSeBrushGroup,
-    index: *mut u32,
-    x: f32,
-    y: f32,
-    form: *mut core::ffi::c_void,
-    font: *mut core::ffi::c_void,
-) {
-    // SAFETY: the contract
-    let (g, index) = unsafe { (&mut *group, &mut *index) };
-    let build = |next: &mut u32| {
-        let mut out = [0usize; 6];
-        // SAFETY: six handles out, the index in and out
-        unsafe {
-            crate::screens::editor_terrain_ffi::ee_screens_sebr_build(group.cast(), form, x, y, next, out.as_mut_ptr())
-        };
-        out
-    };
-    brush_group_new(&mut sepx_statement, g, font as usize, build, index);
 }
 
 /// A statement that only reads or stores a member of a Rust record (were `ee_screenscpp_sepx` cases): the world's

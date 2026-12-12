@@ -15,9 +15,9 @@ use crate::screens::shells::*;
 use crate::screens::shells_tech::EE_SCREENS_SH_FORM_CHECKED;
 use crate::screens::shells_unit::EE_SCREENS_SH_ALWAYS_DIRTY;
 
-/// `EEUIFSEPaintElevation` (a control; args: the scroll action, unused).
+/// `EEUIFSEPaintElevation` (a control; args: the scroll action).
 pub const EE_SCREENS_SK_PAINT_ELEVATION: u32 = 0x60;
-/// `EEUIFSETerrainPaint` (a control; args: the scroll action, unused, the terrain tab).
+/// `EEUIFSETerrainPaint` (a control; args: the scroll action, the terrain tab).
 pub const EE_SCREENS_SK_TERRAIN_PAINT: u32 = 0x61;
 
 /// `mIsCentered` / `SetIsCentered(a)`.
@@ -114,7 +114,7 @@ pub(crate) fn make(kind: u32, args: &[i64]) -> Option<Box<dyn Kind>> {
             brush: Cell::new(0),
             level: Cell::new(0),
         }),
-        EE_SCREENS_SK_TERRAIN_PAINT => Box::new(TerrainPaint { paint: paint(true), tab: arg(2) }),
+        EE_SCREENS_SK_TERRAIN_PAINT => Box::new(TerrainPaint { paint: paint(true), tab: arg(1) }),
         _ => return crate::screens::shells_saved::make(kind, args),
     })
 }

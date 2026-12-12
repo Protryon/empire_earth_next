@@ -37,7 +37,6 @@ fn every_kind_is_made_with_its_class_name() {
     let names = [
         (EE_SCREENS_SK_COLOR, "EEUIBColor"),
         (EE_SCREENS_SK_SET_PLAYERS, "EESEPSSetPlayers"),
-        (EE_SCREENS_SK_BRUSH, "EEUIFSERBBrush"),
         (EE_SCREENS_SK_CONDITION_COMBO, "EESETSCComboBox"),
         (EE_SCREENS_SK_EFFECT_COMBO, "EESETSEComboBox"),
         (EE_SCREENS_SK_SCENARIO_COMBO, "EESETSEScenarioComboBox"),

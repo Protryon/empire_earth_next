@@ -336,7 +336,7 @@ impl ScreenId {
         let s = crate::gamecpp::records::settings();
         let flag = match self {
             ScreenId::Hud => s.mIcedHud,
-            ScreenId::ScenarioEditor => s.mIcedScenarioEditor,
+            ScreenId::ScenarioEditor => return true,
             ScreenId::EditorSubscreens => s.mIcedEditorSubscreens,
             ScreenId::EditorTriggers => s.mIcedEditorTriggers,
             _ => unreachable!("model-backed screens are always enabled"),

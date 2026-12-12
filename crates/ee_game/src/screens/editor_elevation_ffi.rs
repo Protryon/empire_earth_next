@@ -28,17 +28,12 @@ impl SeplHost for Host {
 use std::sync::Arc;
 
 /// `EEUIFSEElevation`'s constructor: every control made on `form` from the control index `*index` (advanced), the
-/// paint area over the form's edge `scroll` and `brushes`. Freed by `ee_screens_seel_free`.
-pub fn ee_screens_seel_new(
-    form: *mut c_void,
-    scroll: *mut c_void,
-    brushes: *mut c_void,
-    index: &mut u32,
-) -> Arc<ElevationTab> {
+/// paint area over the form's edge `scroll`. Freed by `ee_screens_seel_free`.
+pub fn ee_screens_seel_new(form: *mut c_void, scroll: *mut c_void, index: &mut u32) -> Arc<ElevationTab> {
     Arc::new(if super::editor_form_ffi::model_panels() {
-        ElevationTab::canvas(&mut Host, form as usize, [scroll as usize, brushes as usize], index)
+        ElevationTab::canvas(&mut Host, form as usize, scroll as usize, index)
     } else {
-        ElevationTab::new(&mut Host, form as usize, scroll as usize, brushes as usize, index)
+        ElevationTab::new(&mut Host, form as usize, scroll as usize, index)
     })
 }
 

@@ -115,7 +115,7 @@ impl SeplHost for Rec {
 
 fn tab(h: &mut Rec) -> TerrainTab {
     let mut index = 20;
-    let t = TerrainTab::new(h, 0xabc, 0x50, 0x60, 0x70, &mut index, SharedEditorModel::default());
+    let t = TerrainTab::new(h, 0xabc, 0x50, 0x60, &mut index, SharedEditorModel::default());
     assert_eq!(index, 28);
     t
 }
@@ -276,7 +276,7 @@ fn mouse_and_check() {
 fn model_picks_publish_terrain_and_colour_without_reading_controls() {
     let mut h = Rec::new();
     let form = crate::screens::editor_form::EditorForm::new(0x50);
-    let t = TerrainTab::new(&mut h, 0xabc, 0x50, 0x60, 0x70, &mut 20, form.model.clone());
+    let t = TerrainTab::new(&mut h, 0xabc, 0x50, 0x60, &mut 20, form.model.clone());
     h.log.clear();
     t.pick_type(&mut h, 2);
     let selection = form.snapshot().terrain;
@@ -311,7 +311,7 @@ fn model_panel_loads_and_unloads_the_selected_terrain_without_preview_controls()
     let mut h = Rec::new();
     let mut index = 20;
     let mut t = TerrainTab::from_tables(&mut h, 0x50, SharedEditorModel::default());
-    t.add_canvas(&mut h, [0x60, 0, 0xabc], &mut index);
+    t.add_canvas(&mut h, [0x60, 0xabc], &mut index);
     assert_eq!(index, 21);
     assert_eq!(t.sets, [1, 0, 0]);
     assert_eq!(t.model.lock().terrain.colour, Some(1));

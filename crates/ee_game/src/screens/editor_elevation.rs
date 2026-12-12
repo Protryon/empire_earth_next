@@ -17,8 +17,7 @@ use crate::screens::editor_players::{
 /// `EeScreensSeplCtl::flags`: a radio button's or check box's background opacity (`bg`) is its text label's.
 pub const EE_SCREENS_SEPL_LABEL_BG: u32 = 1024;
 
-/// The paint area (`EEUIFSEPaintElevation`, id 0xa1, 0x400 x 0x25e at the top left, over the edge scroll and brush
-/// group, the two words at p2) at the index i0; group 2 -> into p0.
+/// The paint area (`EEUIFSEPaintElevation`, id 0xa1, 0x400 x 0x25e at the top left, over the edge scroll p2) at the index i0; group 2 -> into p0.
 pub const EE_SCREENS_SEEL_OP_PAINT: u32 = 900;
 /// The elevation slider (`EEUIFSEESElevation`, id 0x9d) at (f0, f1), f2 high, the index i0, 0 .. 0x40 at 0x28,
 /// page 1, grey at 0.4 -> into p0; its value's strength (max - value - 0x18) returned.
@@ -208,17 +207,17 @@ pub struct ElevationTab {
 }
 
 impl ElevationTab {
-    pub(crate) fn canvas<H: SeplHost + ?Sized>(h: &mut H, form: usize, pair: [usize; 2], index: &mut u32) -> Self {
+    pub(crate) fn canvas<H: SeplHost + ?Sized>(h: &mut H, form: usize, scroll: usize, index: &mut u32) -> Self {
         let mut t = ElevationTab { form, ..Default::default() };
-        t.paint = make(h, EE_SCREENS_SEEL_OP_PAINT, form, pair.as_ptr() as usize, *index, [0.0; 4]).0;
+        t.paint = make(h, EE_SCREENS_SEEL_OP_PAINT, form, scroll, *index, [0.0; 4]).0;
         *index += 1;
 
         t
     }
 
-    /// The constructor on `form` from the control index `index` (advanced); `scroll` and `brushes` the form's.
-    pub fn new<H: SeplHost + ?Sized>(h: &mut H, form: usize, scroll: usize, brushes: usize, index: &mut u32) -> Self {
-        let mut t = Self::canvas(h, form, [scroll, brushes], index);
+    /// The constructor on `form` from the control index `index` (advanced); `scroll` the form's.
+    pub fn new<H: SeplHost + ?Sized>(h: &mut H, form: usize, scroll: usize, index: &mut u32) -> Self {
+        let mut t = Self::canvas(h, form, scroll, index);
         let radio = |id: u32, string: u32, y: f32, on: bool| {
             EeScreensSeplCtl::new(EE_SCREENS_SEPL_RADIO, id, 130.0, y, 140.0, 20.0)
                 .font(EE_SCREENS_SEPL_FONT_534)

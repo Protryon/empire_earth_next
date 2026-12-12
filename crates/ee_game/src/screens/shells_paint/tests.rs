@@ -31,20 +31,14 @@ const ACTION: i64 = 0x5000;
 
 #[test]
 fn the_kinds_keep_their_class_names() {
-    assert_eq!(make(EE_SCREENS_SK_PAINT_ELEVATION, &[1, 2]).unwrap().name(), c"EEUIFSEPaintElevation");
-    assert_eq!(make(EE_SCREENS_SK_TERRAIN_PAINT, &[1, 2, 3]).unwrap().name(), c"EEUIFSETerrainPaint");
+    assert_eq!(make(EE_SCREENS_SK_PAINT_ELEVATION, &[1]).unwrap().name(), c"EEUIFSEPaintElevation");
+    assert_eq!(make(EE_SCREENS_SK_TERRAIN_PAINT, &[1, 3]).unwrap().name(), c"EEUIFSETerrainPaint");
     assert!(make(0x7f, &[]).is_none());
     let mut f = [0.0; 4];
     let h = host(|_, _, _, _| 0);
     // the terrain area starts centred, the elevation area not
     assert_eq!(
-        make(EE_SCREENS_SK_TERRAIN_PAINT, &[0, 0, 9]).unwrap().op(
-            &ctx(&h),
-            EE_SCREENS_SKOP_PAINT_CENTERED,
-            0,
-            0,
-            &mut f
-        ),
+        make(EE_SCREENS_SK_TERRAIN_PAINT, &[0, 9]).unwrap().op(&ctx(&h), EE_SCREENS_SKOP_PAINT_CENTERED, 0, 0, &mut f),
         1
     );
     assert_eq!(
@@ -80,7 +74,7 @@ fn world(pick: [f32; 2]) -> impl Fn(u32, i64, i64, &mut [f32; 4]) -> i64 {
 #[test]
 fn a_centred_press_paints_the_brush_square_and_a_drag_paints_the_path() {
     let h = host(world([10.7, 20.2]));
-    let k = make(EE_SCREENS_SK_TERRAIN_PAINT, &[0x100, 0x200, ACTION]).unwrap();
+    let k = make(EE_SCREENS_SK_TERRAIN_PAINT, &[0x100, ACTION]).unwrap();
     let mut f = [0.0; 4];
     k.virt(&ctx(&h), EE_SCREENS_SV_MOUSE_L_DOWN, 0, 0, &mut f);
     // centred: the tile half a tile down-left (10, 19), the radius the brush size
@@ -128,7 +122,7 @@ fn the_elevation_level_comes_from_the_sliders() {
             EE_SCREENS_SH_PAINT_NEW => ACTION,
             _ => 0,
         });
-        let k = make(EE_SCREENS_SK_PAINT_ELEVATION, &[0, 0]).unwrap();
+        let k = make(EE_SCREENS_SK_PAINT_ELEVATION, &[0]).unwrap();
         let mut f = [0.0; 4];
         assert_eq!(k.op(&ctx(&h), EE_SCREENS_SKOP_PAINT_CREATE, 0, 0, &mut f), ACTION);
         assert!(h.ops.borrow().contains(&(EE_SCREENS_SH_PAINT_NEW, 1, want)));
@@ -164,7 +158,7 @@ fn a_right_drag_raises_the_grabbed_square_to_the_height_under_the_mouse() {
         EE_SCREENS_SH_PAINT_AREA => 1,
         _ => 0,
     });
-    let k = make(EE_SCREENS_SK_PAINT_ELEVATION, &[0, 0]).unwrap();
+    let k = make(EE_SCREENS_SK_PAINT_ELEVATION, &[0]).unwrap();
     let mut f = [0.0; 4];
     k.virt(&ctx(&h), EE_SCREENS_SV_MOUSE_R_DOWN, 0, 0, &mut f);
     k.virt(&ctx(&h), EE_SCREENS_SV_MOUSE_MOVE, 0, 0, &mut [5.0, 6.0, 0.0, 0.0]);

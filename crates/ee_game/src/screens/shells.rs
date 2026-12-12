@@ -93,8 +93,6 @@ const fn bit(v: u32) -> u64 {
 pub const EE_SCREENS_SK_COLOR: u32 = 1;
 /// `EESEPSSetPlayers` (a button; args: the font).
 pub const EE_SCREENS_SK_SET_PLAYERS: u32 = 2;
-/// `EEUIFSERBBrush` (a radio button; args: unused, the brush size).
-pub const EE_SCREENS_SK_BRUSH: u32 = 3;
 /// `EESETSCComboBox` (a combo box).
 pub const EE_SCREENS_SK_CONDITION_COMBO: u32 = 4;
 /// `EESETSEComboBox` (a combo box).
@@ -122,8 +120,6 @@ pub const EE_SCREENS_SK_UNIT_LIST: u32 = 13;
 pub const EE_SCREENS_SKOP_COLOR: u32 = 1;
 /// `EEUIBColor::SetColor(a)`.
 pub const EE_SCREENS_SKOP_SET_COLOR: u32 = 2;
-/// `EEUIFSERBBrush::mBrushSize`.
-pub const EE_SCREENS_SKOP_BRUSH_SIZE: u32 = 3;
 /// `EESETSEScenarioComboBox::mMode = a`.
 pub const EE_SCREENS_SKOP_SET_MODE: u32 = 4;
 /// `EESETSEScenarioComboBox::mMode`.
@@ -202,9 +198,6 @@ pub const EE_SCREENS_SH_OBJECT_UPDATE_SELECTION: u32 = 0x43;
 pub const EE_SCREENS_SH_OBJECT_STORE: u32 = 0x44;
 /// The player tab's `CopyFirstPlayerToAll()`.
 pub const EE_SCREENS_SH_COPY_FIRST_TO_ALL: u32 = 0x45;
-/// Set the editor brush size to `b`.
-pub const EE_SCREENS_SH_BRUSH_SIZE: u32 = 0x46;
-
 /// `kControlTriggerSelectionChanged` (lle/UIControl.h).
 const TRIGGER_SELECTION_CHANGED: i64 = 0x3eb;
 /// `kSETriggerScreenCondition`, `kSETriggerScreenEffect`, `kSETriggerScreenArea` (editor_ids.rs).
@@ -294,7 +287,6 @@ pub fn make_kind(kind: u32, args: &[i64]) -> Option<Box<dyn Kind>> {
     Some(match kind {
         EE_SCREENS_SK_COLOR => Box::new(Color { color: Cell::new(arg(args, 0) as i32) }),
         EE_SCREENS_SK_SET_PLAYERS => Box::new(SetPlayers { font: arg(args, 0) }),
-        EE_SCREENS_SK_BRUSH => Box::new(Brush { size: arg(args, 1) as i32 }),
         EE_SCREENS_SK_CONDITION_COMBO => {
             Box::new(RefreshCombo { name: c"EESETSCComboBox", screen: SCREEN_CONDITION, refresh_screen: false })
         }
@@ -401,37 +393,6 @@ impl Kind for SetPlayers {
             c.call(EE_SCREENS_SH_COPY_FIRST_TO_ALL, 0, 0);
         }
         c.base(v, a, b, f)
-    }
-}
-
-/// `EEUIFSERBBrush`: a brush size radio button of the paint tabs' brush group.
-struct Brush {
-    /// `mBrushSize`.
-    size: i32,
-}
-
-impl Kind for Brush {
-    fn name(&self) -> &'static CStr {
-        c"EEUIFSERBBrush"
-    }
-    fn overrides(&self) -> u64 {
-        bit(EE_SCREENS_SV_CHECK)
-    }
-    fn init(&self, c: &Ctx) {
-        c.call_f(EE_SCREENS_SH_BG_OPACITY, 0, [0.4, 0.0, 0.0, 0.0]);
-    }
-    fn virt(&self, c: &Ctx, v: u32, a: i64, b: i64, f: &mut [f32; 4]) -> i64 {
-        if v == EE_SCREENS_SV_CHECK {
-            c.call(EE_SCREENS_SH_BRUSH_SIZE, 0, i64::from(self.size));
-        }
-        c.base(v, a, b, f)
-    }
-    fn op(&self, _c: &Ctx, op: u32, _a: i64, _b: i64, _f: &mut [f32; 4]) -> i64 {
-        if op == EE_SCREENS_SKOP_BRUSH_SIZE {
-            i64::from(self.size)
-        } else {
-            0
-        }
     }
 }
 
