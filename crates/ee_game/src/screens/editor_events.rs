@@ -43,6 +43,7 @@ pub const EE_SCREENS_SEE_USE_AREA_OBJECT: u32 = 11;
 /// `EESEEFaceAreaObject`: the label 0x96e, the combo box 0x99f, the area radio 0x98a.
 pub const EE_SCREENS_SEE_FACE_AREA_OBJECT: u32 = 12;
 /// `EEUIFSEEMapType` (object: the map tab, `EEUIFSEMap`).
+#[cfg(test)]
 pub const EE_SCREENS_SEE_MAP_TYPE: u32 = 13;
 /// `EEUIFSEESortUnitList`.
 pub const EE_SCREENS_SEE_SORT_UNIT_LIST: u32 = 14;
@@ -111,6 +112,7 @@ pub const EE_SCREENS_SEE_OP_SAA_SHOW: u32 = 21;
 /// (`FillAreaObjectComboBox`).
 pub const EE_SCREENS_SEE_OP_FILL_AREA_OBJECT: u32 = 22;
 /// The map tab p's elevation boxes shown (i0 != 0) or hidden (`ShowElevationControls`).
+#[cfg(test)]
 pub const EE_SCREENS_SEE_OP_MAP_ELEVATION: u32 = 23;
 /// The editor form p's unit tab's list rebuilt (`EESEUnit::RefreshUnitList`).
 pub const EE_SCREENS_SEE_OP_REFRESH_UNIT_LIST: u32 = 24;
@@ -204,6 +206,7 @@ pub enum SeeKind {
         ty: usize,
         controls: usize,
     },
+    #[cfg(test)]
     MapType {
         map: usize,
     },
@@ -256,6 +259,7 @@ impl SeeKind {
             EE_SCREENS_SEE_SAA_ATTRIBUTE => SeeKind::SaaAttribute { ty: 0, controls: 0 },
             EE_SCREENS_SEE_USE_AREA_OBJECT => SeeKind::AreaObject { label_id: 0x96d, combo_id: 0x99e, area_id: 0x988 },
             EE_SCREENS_SEE_FACE_AREA_OBJECT => SeeKind::AreaObject { label_id: 0x96e, combo_id: 0x99f, area_id: 0x98a },
+            #[cfg(test)]
             EE_SCREENS_SEE_MAP_TYPE => SeeKind::MapType { map: object },
             EE_SCREENS_SEE_SORT_UNIT_LIST => SeeKind::SortUnitList,
             EE_SCREENS_SEE_START_EPOCH => SeeKind::StartEpoch { end_combo: object },
@@ -419,6 +423,7 @@ impl SeeKind {
                 call2(h, EE_SCREENS_SEE_OP_SAA_SHOW, *ty, *controls, [selection, 0], [0.0; 4]);
                 0
             }
+            #[cfg(test)]
             SeeKind::MapType { map } => {
                 // the original's unsigned `selection > 0` (none reads as -1: shown)
                 let selection = call(h, EE_SCREENS_SEE_OP_COMBO_SELECTION, entity, [0; 2], [0.0; 4]) as u32;

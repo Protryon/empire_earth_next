@@ -861,24 +861,10 @@ fn form_group_enable(form: Cpp, group: i32, on: bool) {
 ///
 /// # Safety
 /// `p` are the host's arguments for `op` (live controls, the out words the op names).
-pub unsafe fn semp_direct(op: u32, p: [usize; 3], i: &[i32; 4], f: &mut [f32; 4]) -> Option<i32> {
+pub unsafe fn semp_direct(op: u32, p: [usize; 3], i: &[i32; 4], _f: &mut [f32; 4]) -> Option<i32> {
     use crate::screens::editor_map::*;
     let c = p[0] as Cpp;
     Some(match op {
-        EE_SCREENS_SEMP_OP_LABEL_RECT => {
-            // (a radio button's text label (i0), else the combo box's)
-            let label = if i[0] != 0 {
-                direct::button_call(c, EeUiButtonCall::TextLabel, 0, 0).unwrap_or(0)
-            } else {
-                direct::combo_call(c, EeUiComboCall::Part, 4, 0).unwrap_or(0)
-            } as Cpp;
-            *f = direct::with_fields(label, |r| {
-                [r.mRectangle.left, r.mRectangle.top, r.mRectangle.right, r.mRectangle.bottom]
-            })
-            .unwrap_or([0.0; 4]);
-            0
-        }
-        EE_SCREENS_SEMP_OP_COMBO_ATOI => atoi(&combo_text(c)),
         EE_SCREENS_SEMP_OP_CONTROL => {
             let control = direct::form_call(c, ee_ui::formobj::EeUiFormCall::ControlById, i[0] as u32 as isize, 0);
             // SAFETY: p1 is the out word
@@ -902,14 +888,7 @@ pub(crate) unsafe fn semp(op: u32, p: *const *mut c_void, i: *mut i32, f: *mut f
             return r;
         }
         use crate::screens::editor_tabsx as tabsx;
-        let composed = tabsx::semp(
-            &mut crate::screens::editor_sefmx::cpp,
-            &mut tabsx::sempx,
-            op,
-            q,
-            &mut *(i as *mut [i32; 4]),
-            &*(f as *const [f32; 4]),
-        );
+        let composed = tabsx::semp(&mut tabsx::sempx, op, &mut *(i as *mut [i32; 4]));
         if let Some(r) = composed {
             return r;
         }

@@ -1022,26 +1022,6 @@ fn terrain_type(index: i32) -> *const ee_data::tables::EeDataTerrainTypeFields {
     }
 }
 
-/// The map tab's statements answered in Rust (were `ee_screenscpp_sempx` cases: p0 the control, p1 the form; a made
-/// or found object's handle into i0 and i1); None for the C++ host's.
-pub(crate) fn sempx(op: u32, p: [usize; 3], i: &mut [i32; 4], f: &[f32; 4]) -> Option<i32> {
-    use crate::screens::editor_tabsx::{
-        EE_SCREENS_SEMPX_FILE_COMBO_HELP, EE_SCREENS_SEMPX_FONT_HEIGHT, EE_SCREENS_SEMPX_RADIO_LABEL,
-    };
-    match op {
-        EE_SCREENS_SEMPX_FONT_HEIGHT => {
-            Some(crate::screens::editor_hosts::font_height(get!(gSeplScreenFont)) as u32 as i32)
-        }
-        EE_SCREENS_SEMPX_RADIO_LABEL => Some(out(i, radio_label(p[0] as Cpp) as usize)),
-        EE_SCREENS_SEMPX_FILE_COMBO_HELP => {
-            let id = ee_base::string_ids::IDS_ELEVATION_FILE_TO_USE_WITH_BLANK as u32;
-            fields(p[0] as Cpp, |r| r.mStringTableID = id);
-            Some(0)
-        }
-        _ => sempx_objects(op, p, i).or_else(|| sempx_texts(op, p, i, f)),
-    }
-}
-
 /// `EETerrainTable::Get(index)`: the loaded terrain `index`, NULL past the table or for an entry with a negative id.
 fn terrain(index: i32) -> *const ee_data::tables::EeDataTerrainFields {
     let t = ee_data::db_tables::terrains().at(index as u32 as usize) as *const ee_data::tables::EeDataTerrainFields;
@@ -1053,9 +1033,8 @@ fn terrain(index: i32) -> *const ee_data::tables::EeDataTerrainFields {
     }
 }
 
-/// The map tab's statements on the terrains, the generators, the elevation files, its whole actions and its random
-/// seed's generator (a `URandomIntegers` is its Rust record: Rust's own); None for the C++ host's.
-fn sempx_objects(op: u32, p: [usize; 3], i: &mut [i32; 4]) -> Option<i32> {
+/// Map table discovery, random seed and whole-map actions.
+pub(crate) fn sempx(op: u32, p: [usize; 3], i: &mut [i32; 4]) -> Option<i32> {
     use crate::screens::editor_map::EE_SCREENS_SEMP_OP_TERRAIN_COUNT;
     use crate::screens::editor_tabsx::*;
     use crate::screens::editor_whole::{EE_SCREENS_SEW_BLANK_MAP, EE_SCREENS_SEW_RANDOM_MAP};
@@ -1069,30 +1048,11 @@ fn sempx_objects(op: u32, p: [usize; 3], i: &mut [i32; 4]) -> Option<i32> {
             EE_SCREENS_SEMPX_TERRAIN_IN_EDITOR => return Some({ (*t()).mIsInEditor } as i32),
             EE_SCREENS_SEMPX_TERRAIN_ID => return Some({ (*t()).mID } as i32),
             EE_SCREENS_SEMPX_TERRAIN_NAME => return Some({ (*t()).mNameID } as i32),
-            EE_SCREENS_SEMPX_GENERATORS => {
-                return Some(crate::gamecpp::with_world_read_lock(ee_sim::rmap::object::ee_rmap_generator_count) as i32);
-            }
-            EE_SCREENS_SEMPX_PUSH_GENERATOR => {
-                let name =
-                    crate::gamecpp::with_world_read_lock(|| ee_sim::rmap::object::generator_text(i[0] as u32, true));
-                // SAFETY: owned NUL-terminated CString alive across the push
-                crate::screens::editor_shells::ee_screens_sepl_line_push(name.as_ptr());
-            }
-            EE_SCREENS_SEMPX_ELEVATION_DIRECTORY => {
-                let tail = crate::screens::game_cpp::EeScreensShimText::of(b"data\\Scenarios\\Elevation Maps\\");
-                crate::screens::fs_direct::spec_set_directory_startup(p[0], tail);
-            }
-            EE_SCREENS_SEMPX_NEW_PATH => return Some(out(i, Ffi.path_new())),
-            EE_SCREENS_SEMPX_PATH_ADD => crate::screens::fs_direct::path_add_directory(p[0], p[2]),
-            EE_SCREENS_SEMPX_PATH_RELEASE => Ffi.path_dereference(p[0]),
             EE_SCREENS_SEMPX_BLANK_MAP => {
                 Ffi.action_dereference(sea_new(EE_SCREENS_SEW_BLANK_MAP, [i[0], i[1], i[2], 0]))
             }
             EE_SCREENS_SEMPX_RANDOM_MAP => {
                 Ffi.action_dereference(sea_new(EE_SCREENS_SEW_RANDOM_MAP, [i[0], i[1], 0, 0]))
-            }
-            EE_SCREENS_SEMPX_FILE_ENTRIES => {
-                shell_op(p[0], crate::screens::shells_files::EE_SCREENS_SKOP_FILE_ENTRIES, 0);
             }
             EE_SCREENS_SEMPX_RANDOM_NEW => {
                 // `URandomIntegers()`: seed 0 taken as 1, the generator's constants
@@ -1334,35 +1294,4 @@ pub fn ee_screens_sefx_text() -> *const c_char {
         t.push(0);
     }
     t.as_ptr().cast::<c_char>()
-}
-
-/// The map tab's statements on the text (`gSefxText`): the map sizes' names (the rules'), the pending lines, the
-/// kind radio, the button's text, the radio-on bitmap's height; None for the C++ host's.
-fn sempx_texts(op: u32, p: [usize; 3], i: &mut [i32; 4], f: &[f32; 4]) -> Option<i32> {
-    use crate::screens::editor_tabsx::*;
-    match op {
-        EE_SCREENS_SEMPX_MAP_SIZES => return Some(ee_data::ffi::game_rules().game_options.map_sizes.len() as i32),
-        EE_SCREENS_SEMPX_MAP_SIZE_NAME => {
-            let name_id = ee_data::ffi::game_rules().game_options.map_sizes[i[0] as usize].name_id as i64;
-            get_string(name_id, &SEFX_TEXT);
-        }
-        EE_SCREENS_SEMPX_PUSH_TEXT => {
-            let t = text_of(&SEFX_TEXT);
-            // SAFETY: a NUL-terminated text
-            unsafe { crate::screens::editor_shells::ee_screens_sepl_line_push(t.as_ptr().cast::<c_char>()) };
-        }
-        EE_SCREENS_SEMPX_NEW_RADIO => {
-            // 100 x f2 (whole) at (f0, f1)
-            let r = crate::screens::editor_shells::sized(f[0], f[1], 100.0, f[2] as u32 as f32);
-            let kind = crate::screens::shells_editor::EE_SCREENS_SK_MAP_RADIO;
-            return Some(out(i, shell_radio(kind, &[], [i[0], i[2], i[3]], p[1], r, &text_of(&SEFX_TEXT))));
-        }
-        EE_SCREENS_SEMPX_BUTTON_TEXT => button_text(p[0], &text_of(&SEFX_TEXT), get!(gSeplScreenFont) as usize),
-        EE_SCREENS_SEMPX_RADIO_HEIGHT => {
-            use crate::screens::editor_shells::{bitmap_size, manager_bitmap};
-            return Some(bitmap_size(manager_bitmap(p[1], RADIO_ON)).1 as u32 as i32);
-        }
-        _ => return None,
-    }
-    Some(0)
 }
