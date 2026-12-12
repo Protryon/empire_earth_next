@@ -34,6 +34,7 @@ impl SharedEditorModel {
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub(crate) struct EditorModel {
     pub brush: EditorBrush,
+    pub terrain: crate::screens::editor_terrain::TerrainSelection,
     pub map_mode: crate::screens::editor_map::MapMode,
     pub current_tab: usize,
     pub entity_group: u32,

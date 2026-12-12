@@ -121,7 +121,9 @@ pub unsafe fn ee_screens_setn_new(
     index: *mut u32,
 ) -> Arc<TerrainTab> {
     let mut next = unsafe { *index };
-    let t = TerrainTab::new(&mut Host, tab as usize, form as usize, scroll as usize, brushes as usize, &mut next);
+    let model = crate::screens::editor_form_ffi::building_model(form as usize);
+    let t =
+        TerrainTab::new(&mut Host, tab as usize, form as usize, scroll as usize, brushes as usize, &mut next, model);
     unsafe { *index = next };
     Arc::new(t)
 }
@@ -152,6 +154,9 @@ pub fn ee_screens_setn_paint(tab: &TerrainTab, paint: *mut c_void) -> *mut c_voi
 
 /// A paint type radio's `Check` on `form` (after the base's): its id's controls shown or hidden.
 pub fn ee_screens_setn_check(form: *mut c_void, id: u32) {
+    if let Some(mode) = crate::screens::editor_terrain::TerrainPaintMode::from_radio(id) {
+        crate::screens::editor_form_ffi::update_model(form as usize, |model| model.terrain.mode = mode);
+    }
     paint_type_check(&mut Host, form as usize, id);
 }
 
@@ -178,5 +183,17 @@ pub unsafe fn ee_screens_sebr_build(
     unsafe {
         *index = next;
         core::ptr::copy_nonoverlapping(c.as_ptr(), out, c.len());
+    }
+}
+
+/// Select a row without synthesizing a toolkit list event.
+pub(crate) fn pick_terrain(row: u32, colour: bool) {
+    let group = crate::screens::editor_form_ffi::editor_handle(crate::screens::editor_form::EE_SCREENS_SEFM_GROUP + 2);
+    if let Some(tab) = crate::screens::editor_groups_ffi::terrain_tab(group) {
+        if colour {
+            tab.pick_colour(row);
+        } else {
+            tab.pick_type(&mut Host, row);
+        }
     }
 }

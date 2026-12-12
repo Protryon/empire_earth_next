@@ -278,12 +278,24 @@ impl scenario_editor::ScenarioEditorHost for LiveScenarioEditorHost {
     }
 
     fn list_selection(&mut self, control: u32) -> Option<usize> {
-        read_list_selection(self.0, control)
+        use scenario_editor::{CTL_TERRAIN_COLOR_LIST, CTL_TERRAIN_TYPE_LIST};
+        match control {
+            CTL_TERRAIN_TYPE_LIST => {
+                crate::screens::editor_form_ffi::editor_snapshot().terrain.kind.map(|row| row as usize)
+            }
+            CTL_TERRAIN_COLOR_LIST => {
+                crate::screens::editor_form_ffi::editor_snapshot().terrain.colour.map(|row| row as usize)
+            }
+            _ => read_list_selection(self.0, control),
+        }
     }
 
     fn is_checked(&mut self, control: u32) -> bool {
         if let Some(mode) = crate::screens::editor_map::MapMode::from_radio(control) {
             return crate::screens::editor_form_ffi::editor_snapshot().map_mode == mode;
+        }
+        if let Some(mode) = scenario_editor::TerrainPaintMode::from_radio(control) {
+            return crate::screens::editor_form_ffi::editor_snapshot().terrain.mode == mode;
         }
         read_is_checked(self.0, control)
     }
@@ -378,6 +390,17 @@ pub(crate) fn dispatch_scenario_editor_action(form: Cpp, action: scenario_editor
                 );
             }
             TriggerControlTarget::ButtonUp(control) => {
+                if let Some(mode) = scenario_editor::TerrainPaintMode::from_radio(control) {
+                    crate::screens::editor_form_ffi::update_model(form as usize, |model| model.terrain.mode = mode);
+                    return;
+                }
+                if let Some(size) = control
+                    .checked_sub(scenario_editor::CTL_BRUSH_BASE)
+                    .filter(|&size| size < scenario_editor::BRUSH_SIZE_COUNT as u32)
+                {
+                    crate::screens::editor_form_ffi::update_model(form as usize, |model| model.brush.size = size);
+                    return;
+                }
                 let ctl = control_by_id(form, control);
                 if !ctl.is_null() {
                     direct::button_virtual_up(ctl);
@@ -385,15 +408,18 @@ pub(crate) fn dispatch_scenario_editor_action(form: Cpp, action: scenario_editor
             }
         },
         scenario_editor::Action::SelectListLine { control, line } => {
+            if matches!(control, scenario_editor::CTL_TERRAIN_TYPE_LIST | scenario_editor::CTL_TERRAIN_COLOR_LIST) {
+                crate::screens::editor_terrain_ffi::pick_terrain(
+                    line,
+                    control == scenario_editor::CTL_TERRAIN_COLOR_LIST,
+                );
+                return;
+            }
             let ctl = control_by_id(form, control);
             if !ctl.is_null() {
                 let combo_l = direct::combo_list(ctl);
                 let list_ctl = if combo_l.is_null() { ctl } else { combo_l };
-                // the unit and terrain colour lists act on their selection's trigger, as a click on a line fires it
-                let fire = isize::from(matches!(
-                    control,
-                    scenario_editor::CTL_UNIT_LIST | scenario_editor::CTL_TERRAIN_COLOR_LIST
-                ));
+                let fire = isize::from(control == scenario_editor::CTL_UNIT_LIST);
                 direct::list_call(list_ctl, ee_ui::listobj::EeUiListCall::ChangeSelectionIndex, line as isize, fire);
             }
         }
