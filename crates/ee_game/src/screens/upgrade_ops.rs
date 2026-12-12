@@ -3,12 +3,11 @@
 //! (`EEUIBUpgradeCall*`), a the unit (an `EEUnit*`) where the op takes one. `upgrade_ffi.rs` asks here after
 //! `upgrade_calls.rs`.
 
-use crate::screens::game_cpp::Cpp;
 #[allow(clippy::wildcard_imports)]
 use crate::screens::upgrade::*;
 
 /// The op `op` (its arguments a, b), `None` for one that is not here.
-pub(crate) fn op<C: Cpp + ?Sized>(c: &mut C, call: usize, op: u32, a: i64, b: i64) -> Option<i64> {
+pub(crate) fn op(c: &mut crate::screens::game_cpp::Fake, call: usize, op: u32, a: i64, b: i64) -> Option<i64> {
     Some(match op {
         EE_SCREENS_UP_OP_ALLOWED => c.upx_allowed(call, a, b),
         EE_SCREENS_UP_OP_CAN_BUY => c.upx_can_buy(call, a, b),

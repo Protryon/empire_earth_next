@@ -90,12 +90,9 @@ pub enum EeUiControlKind {
     #[default]
     Plain = 0,
     Button,
-    // Keep class numbers stable after removing native controls 2..=18.
-    /// The game's: `EEUIRustControl` and its subclasses.
+    /// Synthetic override target for the legacy help-string regression test.
+    #[cfg(test)]
     RustControl = 19,
-    // Keep the remaining tags stable after retiring the world input controls.
-    Upgrade = 26,
-    Attribute,
 }
 
 impl EeUiControlKind {
@@ -104,10 +101,9 @@ impl EeUiControlKind {
         use EeUiControlKind as K;
         Some(match self {
             K::Plain => return None,
-            K::Upgrade => K::Button,
             K::Button => K::Plain,
+            #[cfg(test)]
             K::RustControl => K::Plain,
-            K::Attribute => K::Upgrade,
         })
     }
 
@@ -130,24 +126,16 @@ impl EeUiControlKind {
         match self {
             K::Plain => "UIControl",
             K::Button => "UIButton",
+            #[cfg(test)]
             K::RustControl => "EEUIRustControl",
-            K::Upgrade => "EEUIBUpgrade",
-            K::Attribute => "EEUIFMGAttribute",
         }
-    }
-
-    /// Whether the control is the game's (the game may override its members).
-    pub fn is_game(self) -> bool {
-        self as u8 >= EeUiControlKind::RustControl as u8
     }
 }
 
-/// Members a game control may override.
+/// Input and update operations dispatched to the remaining control types.
 #[repr(u32)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum EeUiControlSlot {
-    /// `UIControl::SetDirty(a)` (the upgrade buttons' and the shells').
-    SetDirty = 5,
     // UIControl's once-virtual members (LLE/UI round 11; ctlslots.rs): every kind's body by the kind
     /// `MouseLButtonDown()`.
     MouseLButtonDown = 6,
@@ -183,33 +171,6 @@ pub enum EeUiControlSlot {
     GetHelpString = 21,
     /// `CopyData()`.
     CopyData = 22,
-}
-
-/// The game's kinds' overrides (ee_game registers them at start: ee_ui cannot depend on ee_game): `(kind, the C++
-/// control, slot, argument)` -> whether the kind's override ran (else the toolkit class's body runs).
-pub type ControlKindFn = fn(EeUiControlKind, *mut c_void, EeUiControlSlot, isize) -> bool;
-
-static CONTROL_KINDS: std::sync::OnceLock<ControlKindFn> = std::sync::OnceLock::new();
-
-/// Registers the game's control kinds' overrides (ee_game's `ee_rust_init`).
-pub fn register_control_kinds(f: ControlKindFn) {
-    let _ = CONTROL_KINDS.set(f);
-}
-
-/// A once-virtual member of the control `control` (its record `fields`) by its kind: whether the kind's override ran
-/// (false: the caller runs the toolkit class's body).
-///
-/// # Safety
-/// `fields` the live control's record, `control` the control (`UIControl*`).
-pub unsafe fn ee_ui_control_kind_virt(
-    fields: *const EeUiControlFields,
-    control: *mut c_void,
-    slot: EeUiControlSlot,
-    a: isize,
-) -> bool {
-    // SAFETY: the contract
-    let kind = unsafe { (*fields).mControlKind };
-    kind.is_game() && CONTROL_KINDS.get().is_some_and(|f| f(kind, control, slot, a))
 }
 
 /// The inward calls (the C++ class's methods that forward here).

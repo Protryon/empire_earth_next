@@ -32,25 +32,11 @@ fn form_by_id(id: u32) -> Cpp {
 pub(crate) fn sh_form_mouse(form: Cpp) -> (f32, f32) {
     form_mouse(form)
 }
-/// The control's form (`GetForm()`), NULL for an unknown control.
-fn ctl_form(c: usize) -> Cpp {
-    direct::with_fields(ui(c), |r| r.mForm).unwrap_or(core::ptr::null_mut())
-}
-
 /// The form's mouse location (`GetMouseLocation()`), (0, 0) for none.
 fn form_mouse(form: Cpp) -> (f32, f32) {
     direct::form_mouse_location(form).unwrap_or((0.0, 0.0))
 }
 
-// ---- a control's form
-
-/// `GetForm()->UpdateHelpString()` for the improvement button.
-fn update_help(c: usize) {
-    direct::form_call(ctl_form(c), F::UpdateHelpString, 0, 0);
-}
-pub(crate) fn upb_update_help(button: usize) {
-    update_help(button)
-}
 // ---- the forms and managers
 
 pub(crate) fn form_manager(form: usize) -> usize {
@@ -79,7 +65,6 @@ pub(crate) fn manager_form(form: u32) -> usize {
 #[derive(Clone, Copy)]
 #[repr(u32)]
 pub(crate) enum Rec {
-    Upgrade = 3,
     UiManager = 8,
     MainForm = 9,
     MainFormObjects = 10,
@@ -132,7 +117,6 @@ macro_rules! with_rec {
 }
 pub(crate) use with_rec;
 
-use crate::screens::hud_fields::EeScreensUpgradeFields as UpF;
 use crate::screens::ui_objects::EeScreensUiManagerFields as UmF;
 
 /// A cancellation must target a living unit on the map.
@@ -150,43 +134,7 @@ pub(crate) fn um_clear_editor(manager: usize) {
 // ---- the improvement button's members, through its call record (`UPB(call)`), its pointer (`UPBB(button)`) or
 // the status box's control (`SBX(call, ctl)`)
 
-use crate::screens::hud_fields::{EeScreensStatusBoxCallObjects as BoxCall, EeScreensUpgradeCallObjects as UpCall};
-
-/// The call record's button (`UPB(call)`: `EEUIBUpgradeCall::mButton`; the pointers are the record's first base).
-pub(crate) fn up_button(call: usize) -> usize {
-    // SAFETY: the shim's contract: a live EEUIBUpgradeCall
-    unsafe { (*ui(call).cast::<UpCall>()).mButton as usize }
-}
-
-pub(crate) fn up_attribute(call: usize) -> i64 {
-    with_rec!(up_button(call), Upgrade, UpF, |r| r.mAttribute as i64)
-}
-pub(crate) fn up_set_attribute(call: usize, value: i64) {
-    with_rec!(up_button(call), Upgrade, UpF, |r| r.mAttribute = value as i32)
-}
-pub(crate) fn up_level(call: usize) -> i64 {
-    with_rec!(up_button(call), Upgrade, UpF, |r| r.mLevel as i64)
-}
-pub(crate) fn up_set_level(call: usize, value: i64) {
-    with_rec!(up_button(call), Upgrade, UpF, |r| r.mLevel = value as i32)
-}
-/// `(int64_t)(long)mLastMessageTime`.
-pub(crate) fn up_last_message(call: usize) -> i64 {
-    with_rec!(up_button(call), Upgrade, UpF, |r| r.mLastMessageTime as i32 as i64)
-}
-/// `mLastMessageTime = (unsigned long)(long)value`.
-pub(crate) fn up_set_last_message(call: usize, value: i64) {
-    with_rec!(up_button(call), Upgrade, UpF, |r| r.mLastMessageTime = value as i32 as u32)
-}
-pub(crate) fn up_editor(call: usize) -> bool {
-    with_rec!(up_button(call), Upgrade, UpF, |r| r.mScenarioEditor)
-}
-pub(crate) fn up_disabled(call: usize) -> bool {
-    with_rec!(up_button(call), Upgrade, UpF, |r| r.mDisabled)
-}
-pub(crate) fn up_set_disabled(call: usize, value: bool) {
-    with_rec!(up_button(call), Upgrade, UpF, |r| r.mDisabled = value)
-}
+use crate::screens::hud_fields::EeScreensStatusBoxCallObjects as BoxCall;
 
 // ---- the status button's members (through the form call record's button, `SBRB(rec)`, or its pointer)
 
@@ -727,9 +675,6 @@ pub(crate) fn md_is_caster(rec: usize) -> bool {
     let caster = with_rec_ptr!(calamity, Action, GaF, |r| r.mCasterID);
     with_unit(first, false, |u| u.id() == caster as u32)
 }
-pub(crate) fn upb_cost_label(button: usize) -> usize {
-    with_rec!(button, Upgrade, UpF, |r| r.mCostLabel as usize)
-}
 /// `gWorld.mCameraControl.mZoom` (0 before the camera exists).
 pub(crate) fn cu_camera_zoom() -> f32 {
     let f = crate::gamecpp::camera_io::fields();
@@ -813,15 +758,8 @@ fn up_factor(attribute: i64, unit: usize) -> Option<ee_data::tables::EeDataUpgra
         unsafe { (*improvements.as_ptr()).mFactors.get(attribute).copied() }
     })
 }
-/// `mUnitClass->mImprovements->mFactors[UPB(call)->mAttribute].mOffset`.
-pub(crate) fn up_step(call: usize, unit: usize) -> f32 {
-    improvement_step(unit, up_attribute(call))
-}
 pub(crate) fn improvement_step(unit: usize, attribute: i64) -> f32 {
     up_factor(attribute, unit).map_or(0.0, |f| f.mOffset)
-}
-pub(crate) fn up_cost_factor(call: usize, unit: usize) -> f32 {
-    improvement_cost_factor(unit, up_attribute(call))
 }
 pub(crate) fn improvement_cost_factor(unit: usize, attribute: i64) -> f32 {
     up_factor(attribute, unit).map_or(0.0, |f| f.mScale)

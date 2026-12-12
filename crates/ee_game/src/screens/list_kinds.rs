@@ -24,23 +24,6 @@ pub(crate) fn form_member(form: *mut c_void, slot: ee_ui::formobj::EeUiFormSlot)
     unsafe { ee_ui::formobj::ee_ui_form_virtual(form, slot, 0, 0, core::ptr::null_mut()) };
 }
 
-/// Run an override if the control kind handles this slot.
-#[cfg(not(test))]
-pub(crate) fn control_virt(
-    kind: ee_ui::controlobj::EeUiControlKind,
-    control: *mut c_void,
-    slot: ee_ui::controlobj::EeUiControlSlot,
-    a: isize,
-) -> bool {
-    use ee_ui::controlobj::EeUiControlKind as K;
-    use ee_ui::controlobj::EeUiControlSlot as S;
-    if slot == S::SetDirty && kind.is_a(K::Upgrade) {
-        crate::screens::hud_bodies_ffi::ee_screens_upb_set_dirty(control as usize, a != 0);
-        return true;
-    }
-    false
-}
-
 /// The main game form's (`EEUIFMainGame`) members by slot, on a fresh call record (`EEUIFMGFormCall(this)`: the form,
 /// the other objects NULL, three empty strings); `None` for the slots it does not override (UIForm's run).
 #[cfg(not(test))]

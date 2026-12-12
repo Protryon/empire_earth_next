@@ -1,10 +1,6 @@
-//! `UIControl`'s once-virtual members by the control's kind (LLE/UI round 11): the mouse, button, tab, keyboard,
-//! location, help, copy and draw slots that every toolkit class and the game's classes overrode. A control's kind
-//! ([`EeUiControlKind`](crate::controlobj::EeUiControlKind), set by each constructor) picks the body: the walk goes from the most derived kind up its
-//! base chain; a game kind's override is ee_game's (registered at start, [`register`]), a toolkit kind's is the
-//! class's Rust body (its Rust object, found through [`crate::direct`]). The C++ members are plain calls of
-//! [`run`]; the C++ hosts that only made the virtual call are gone (their Rust callers call [`slot_of`]).
+//! Control input and updates dispatch to the registered toolkit object and fall back to its base.
 
+#[cfg(test)]
 use std::sync::OnceLock;
 
 use crate::buttonobj::{ee_ui_button_call, EeUiButton, EeUiButtonCall as B};
@@ -16,11 +12,14 @@ use crate::direct::{self, Cpp, Kind};
 
 /// A game kind's override of a slot (exactly that kind's: its base kinds are asked after it): `(kind, the control's
 /// record, slot, a, b, the four floats)` -> its result, `None` when the kind does not override the slot.
+#[cfg(test)]
 pub type ControlSlotFn = fn(K, *mut EeUiControlFields, S, isize, isize, *mut f32) -> Option<isize>;
 
+#[cfg(test)]
 static GAME: OnceLock<ControlSlotFn> = OnceLock::new();
 
 /// Registers the game's kinds' overrides (ee_game's `ee_rust_init`).
+#[cfg(test)]
 pub fn register(f: ControlSlotFn) {
     let _ = GAME.set(f);
 }
@@ -31,6 +30,8 @@ pub fn register(f: ControlSlotFn) {
 /// # Safety
 /// `r` a live control's record; `f` NULL or four floats (a point's x and y for the mouse move and the location).
 pub unsafe fn run_from(r: *mut EeUiControlFields, from: K, slot: S, a: isize, b: isize, f: *const f32) -> isize {
+    #[cfg(not(test))]
+    let _ = b;
     let mut v = [0.0f32; 4];
     if !f.is_null() {
         // SAFETY: the contract
@@ -38,12 +39,14 @@ pub unsafe fn run_from(r: *mut EeUiControlFields, from: K, slot: S, a: isize, b:
     }
     let mut k = Some(from);
     while let Some(c) = k {
-        let got = if c.is_game() {
-            GAME.get().and_then(|g| g(c, r, slot, a, b, v.as_mut_ptr()))
-        } else {
-            // SAFETY: the contract
-            unsafe { toolkit(c, r, slot, a, &mut v) }
-        };
+        #[cfg(test)]
+        if c == K::RustControl {
+            if let Some(x) = GAME.get().and_then(|g| g(c, r, slot, a, b, v.as_mut_ptr())) {
+                return x;
+            }
+        }
+        // SAFETY: the contract
+        let got = unsafe { toolkit(c, r, slot, a, &mut v) };
         if let Some(x) = got {
             return x;
         }
@@ -141,7 +144,8 @@ unsafe fn toolkit(k: K, r: *mut EeUiControlFields, slot: S, a: isize, v: &mut [f
                 };
                 Some(ee_ui_button_call(&o, call, 0, 0, f))
             }
-            _ => None,
+            #[cfg(test)]
+            K::RustControl => None,
         }
     }
 }
@@ -153,9 +157,7 @@ unsafe fn toolkit(k: K, r: *mut EeUiControlFields, slot: S, a: isize, v: &mut [f
 pub fn drop_kinds(r: &mut EeUiControlFields) {
     let (mut k, cpp) = (Some(r.mControlKind), r.mCpp);
     while let Some(c) = k {
-        if !c.is_game() {
-            toolkit_drop(c, cpp);
-        }
+        toolkit_drop(c, cpp);
         k = c.base();
     }
 }

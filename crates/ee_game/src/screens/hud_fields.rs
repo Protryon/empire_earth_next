@@ -7,24 +7,6 @@
 
 use core::ffi::c_void;
 
-/// `EEUIBUpgrade`'s members (ee/EEUIBUpgrade.h).
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub struct EeScreensUpgradeFields {
-    /// the improvement (0x10: help string only, 0xc: no cost)
-    pub mAttribute: i32,
-    /// a `UITextLabel*`
-    pub mCostLabel: *mut c_void,
-    /// `TMGetTime` of the last "cannot" chat line
-    pub mLastMessageTime: u32,
-    /// the level last shown
-    pub mLevel: i32,
-    pub mNumQueued: i32,
-    /// the button is on the scenario editor's form
-    pub mScenarioEditor: bool,
-    /// `GetDisabled()` as of the last UpdateCost
-    pub mDisabled: bool,
-}
-
 /// `EEUISCIFormManager`'s flags and its open files (ee/EEUISCIFormManager.h).
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct EeScreensSciFormFields {
@@ -43,16 +25,6 @@ pub struct EeScreensSciFormFields {
     pub mMap: *mut c_void,
     pub mFile: *mut c_void,
     pub mSound: *mut c_void,
-}
-
-/// The improvement button's call record's pointers (the C++ `EEUIBUpgradeCall` derives from it; its held text and
-/// reason follow): the `EEUIBUpgrade*`, the out text (a `UWideString*`: the tooltip, the refusal's reason, the new
-/// cost), the mouse location (a `const GE2DPoint*`).
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub struct EeScreensUpgradeCallObjects {
-    pub mButton: *mut c_void,
-    pub mOut: *mut c_void,
-    pub mLocation: *const c_void,
 }
 
 /// The UI manager's call record's pointers (the C++ `EEUIManagerCall` derives from it; StartScenarioEditor's two

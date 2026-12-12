@@ -13,24 +13,14 @@ use ee_ui::formobj::{
     ee_ui_form_free, ee_ui_form_kind, ee_ui_form_new, ee_ui_form_set_kind, ee_ui_form_virtual, ee_ui_form_with_layout,
     EeUiFormKind, EeUiFormSlot, FormRef,
 };
-use ee_ui::lle_control::RustControlHead;
 use ee_ui::managerobj::{ee_ui_manager_free, ee_ui_manager_new, ManagerRef};
 
 use ee_ui::lle_form::ee_ui_form_host;
 use ee_ui::lle_manager::ee_ui_manager_host;
 
-use crate::screens::hud_fields::EeScreensUpgradeFields;
 use crate::screens::uit_direct::Rec;
 
 // ---- Layouts ----
-
-/// `EEUIBUpgrade` head: `UIButton` (`RustControlHead` + `EeUiButton*`) + `EeScreensUpgradeFields`.
-#[repr(C)]
-pub(crate) struct RustUpgradeHead {
-    pub head: RustControlHead,
-    pub rust: Option<ee_ui::buttonobj::ButtonRef>,
-    pub upgrade: EeScreensUpgradeFields,
-}
 
 /// `EEUIFMainGame`: `UIForm` + `EeScreensMainFormFields` + `EeScreensMainFormObjects`.
 #[repr(C)]
@@ -72,7 +62,6 @@ struct RustEeActionHead {
 /// Record offsets for game UI and sim types (replaced `ee_screenscpp_rec_offset`).
 pub(crate) fn rec_offset(kind: Rec) -> isize {
     match kind {
-        Rec::Upgrade => offset_of!(RustUpgradeHead, upgrade) as isize,
         Rec::UiManager => offset_of!(RustUiManager, fields) as isize,
         Rec::MainForm => offset_of!(RustMainGameForm, fields) as isize,
         Rec::MainFormObjects => offset_of!(RustMainGameForm, objects) as isize,

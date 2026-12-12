@@ -26,7 +26,7 @@ use crate::screens::main_form_ffi;
 use crate::screens::main_form_fields::EeScreensMainFormObjects as MfO;
 use crate::screens::main_group::{EE_SCREENS_MGR_DO_OPEN, EE_SCREENS_MGR_DO_REFRESH, EE_SCREENS_MGR_DO_WANTS_REFRESH};
 use crate::screens::main_group_ffi::ee_screens_main_group_member;
-use crate::screens::uit_direct::{rec, with_rec, Rec};
+use crate::screens::uit_direct::{rec, Rec};
 
 // ---- the objects the shims' arguments name
 
@@ -748,24 +748,8 @@ pub(crate) fn md_set_entity_group(rec: usize, group: i64) {
     with_form_call(form(rec), |call| main_form_ffi::ee_screens_main_form_entity_group(call, group))
 }
 
-// ---- the improvement button's host (EEUIBUpgrade.cpp: the call record's button, the unit `a`)
+// ---- HUD improvement costs and eligibility
 
-/// `EEUIBUpgradeCall`: the pointers' record, then the held text and the reason.
-#[repr(C)]
-struct UpCall {
-    o: crate::screens::hud_fields::EeScreensUpgradeCallObjects,
-    text: crate::screens::hud_direct::CppWide,
-    reason: crate::screens::hud_direct::CppWide,
-}
-fn upc<'a>(call: usize) -> &'a mut UpCall {
-    // SAFETY: the host's live call record
-    unsafe { &mut *(call as *mut UpCall) }
-}
-/// `(long)UPX_BUTTON->mAttribute`.
-fn up_attribute(call: usize) -> i64 {
-    with_rec!(upc(call).o.mButton as usize, Upgrade, crate::screens::hud_fields::EeScreensUpgradeFields, |r| r
-        .mAttribute) as i64
-}
 /// `ee_units_player_econ(EEPlayerRefs(unit->mPlayer), kind, NULL, unit type, attribute, 0, 0, 0, 0.0f, text)`.
 fn up_econ(attribute: i64, unit: i64, kind: u32, text: *mut c_void) -> i64 {
     let unit_type = r::uc(class_of(unit as usize)).mUnitType as i32 as i64;
@@ -775,40 +759,19 @@ fn up_econ(attribute: i64, unit: i64, kind: u32, text: *mut c_void) -> i64 {
     let none = core::ptr::null_mut();
     ee_sim::units::player_econ::game::ee_units_player_econ(&refs, kind, none, unit_type, attribute, 0, 0, 0, 0.0, text)
 }
-pub(crate) fn upx_can_buy(call: usize, a: i64, _b: i64) -> i64 {
-    let kind = ee_sim::units::player_econ::EE_UNITS_ECON_CAN_BUY;
-    (up_econ(up_attribute(call), a, kind, upc(call).o.mOut) != 0) as i64
-}
 
 pub(crate) fn can_buy_improvement(unit: i64, attribute: i64, reason: &mut ee_base::ustring::EeUWideStringObj) -> i64 {
     let kind = ee_sim::units::player_econ::EE_UNITS_ECON_CAN_BUY;
     (up_econ(attribute, unit, kind, core::ptr::from_mut(reason).cast()) != 0) as i64
 }
 
-pub(crate) fn upx_can_raise(call: usize, a: i64, _b: i64) -> i64 {
-    // SAFETY: a read of the unit's stats
-    let t = crate::gamecpp::records::world_read();
-    // SAFETY: the unit's live stats
-    let class = { ee_sim::world::view::StatsView::of(&t, ee_sim::ids::StatsHandle::opt_u64(r::un(a as usize).mStats)) }
-        .map_or(0, |s| s.class_handle() as usize);
-    ee_sim::units::improve::ee_units_improve_can_upgrade_class(r::uc(class), up_attribute(call) as i32) as i64
-}
-pub(crate) fn upx_maxed(call: usize, a: i64, _b: i64) -> i64 {
-    improvement_maxed(a, up_attribute(call))
-}
 pub(crate) fn improvement_maxed(unit: i64, attribute: i64) -> i64 {
     let kind = ee_sim::units::player_econ::EE_UNITS_ECON_IS_IMPROVEMENT_MAXED;
     (up_econ(attribute, unit, kind, core::ptr::null_mut()) != 0) as i64
 }
-pub(crate) fn upx_level(call: usize, a: i64, _b: i64) -> i64 {
-    improvement_level(a, up_attribute(call))
-}
 pub(crate) fn improvement_level(unit: i64, attribute: i64) -> i64 {
     let kind = ee_sim::units::player_econ::EE_UNITS_ECON_IMPROVEMENT_LEVEL;
     up_econ(attribute, unit, kind, core::ptr::null_mut()) as i32 as i64
-}
-pub(crate) fn upx_text_string(call: usize, a: i64, _b: i64) {
-    load_string(a as i32 as i64, &mut upc(call).text)
 }
 
 // ---- the command buttons' production and calamity reads
@@ -918,9 +881,6 @@ pub(crate) fn hud_node_cost(rec: usize, r: super::status_button::Research) {
         1.0,
         out,
     )
-}
-pub(crate) fn up_text_cost(call: usize, node: usize, unit: usize, factor: f32) {
-    improvement_cost(node, unit, factor, &mut upc(call).text)
 }
 pub(crate) fn improvement_cost(node: usize, unit: usize, factor: f32, out: &mut crate::screens::hud_direct::CppWide) {
     let out = out as *mut _ as *mut c_void;
@@ -1299,36 +1259,7 @@ pub(crate) fn cur_t_tile_height(ctx: usize) -> f32 {
         .map_or(0.0, |tile| tile.height())
 }
 
-// ---- the improvement button's members on a call record of the button alone (`EEUIBUpgradeCall(button, out)`)
 
-fn with_up_call<R>(button: usize, out: *mut c_void, f: impl FnOnce(*mut c_void) -> R) -> R {
-    use ee_base::ustring::{ee_uwstring_delete, ee_uwstring_new, EeUWideStringObj};
-    let wide = || EeUWideStringObj { rec: ee_uwstring_new() };
-    let o = crate::screens::hud_fields::EeScreensUpgradeCallObjects {
-        mButton: button as *mut c_void,
-        mOut: out,
-        mLocation: core::ptr::null(),
-    };
-    let mut call = UpCall { o, text: wide(), reason: wide() };
-    let result = f(core::ptr::from_mut(&mut call).cast());
-    // SAFETY: the two records made above, not used again
-    unsafe {
-        ee_uwstring_delete(call.text.rec);
-        ee_uwstring_delete(call.reason.rec);
-    }
-    result
-}
-/// `button->GetDisabled()`.
-pub(crate) fn upb_disabled(button: usize) -> bool {
-    with_up_call(button, core::ptr::null_mut(), crate::screens::upgrade_ffi::ee_screens_upgrade_disabled)
-}
-/// `button->GetCanUpgrade(*unit, NULL)`.
-pub(crate) fn upb_can_upgrade(button: usize, unit: crate::screens::game_cpp::EeScreensShimPtrOut) -> bool {
-    // SAFETY: the call record; the caller's out unit
-    with_up_call(button, core::ptr::null_mut(), |call| unsafe {
-        crate::screens::upgrade_ffi::ee_screens_upgrade_can_upgrade(call, unit.0 as *mut i64)
-    })
-}
 /// `gCommunications != NULL ? gCommunications->GetNumHumanPlayers() : 0`.
 pub(crate) fn ui_humans() -> i64 {
     if crate::gamecpp::globals::have!(gCommunications) {

@@ -2,11 +2,7 @@
 //! [`Cpp`](crate::screens::game_cpp::Cpp) marked `= obj_direct::name` in game_cpp.rs. Each was a one-statement C++
 //! shim of `EEUserInterface.cpp` or `EEScreens.cpp` whose statement landed on a Rust object:
 //!
-//! - a toolkit control's record (`GetRectangle()`, `GetWidth()`, `GetBorderThickness()`, `GetMouseLocation()` through
-//!   its form, the base classes' qualified `UIControl::` / `UIButton::` members) or one of its non-virtual forwarders,
-//!   reached through [`ee_ui::direct`] from the C++ pointer;
-//! - a virtual whose only overrides are the toolkit's (`SetBgOpacity`, `SetBgColor`: `direct::control_set_bg`) or a
-//!   game class's Rust body (`EEUIBUpgrade::SetDirty`, `CopyData`, `DrawTextA`: hud_bodies.rs);
+//! - form controls and fields reached through [`ee_ui::direct`]
 //! - a Graphics Engine object whose state is its Rust object (`GEText`, `GEBitmap`, `GETexture`, `GEWindow`: the
 //!   C++ object holds it, read in place by ee_render's `cppobj`), its member pointer read from the game class's
 //!   Rust record (uit_direct.rs `with_rec!`).
@@ -22,34 +18,14 @@
 use ee_base::math::types::GeRectangle;
 use ee_render::ge::cppobj;
 use ee_render::ge::smallobj::{ee_ge_win_os, ee_ge_win_size, EeGeWin};
-use ee_ui::buttonobj::EeUiButtonCall as B;
-use ee_ui::controlobj::{EeUiControlCall as C, EeUiControlFields};
 use ee_ui::direct::{self, Cpp};
 use ee_ui::formobj::EeUiFormCall as F;
-use ee_ui::rect::UiRect;
 
 use crate::screens::scratch::{ee_screens_scratch, EeScreensScratch};
 use crate::screens::uit_direct::with_rec;
 
 fn ui(p: usize) -> Cpp {
     p as Cpp
-}
-
-// ---- a control's record (`UIControl`'s inline members)
-
-/// A field of the control's record, `default` for an unknown control.
-fn ctl<R>(c: usize, default: R, read: impl FnOnce(&mut EeUiControlFields) -> R) -> R {
-    direct::with_fields(ui(c), read).unwrap_or(default)
-}
-
-/// `GetRectangle()` (zeros for an unknown control).
-fn rect(c: usize) -> UiRect {
-    ctl(c, UiRect::default(), |r| r.mRectangle)
-}
-
-/// `GetForm()`.
-fn form(c: usize) -> Cpp {
-    ctl(c, core::ptr::null_mut(), |r| r.mForm)
 }
 
 /// The form's `GetMouseLocation()` (the Rust form's point), (0, 0) for none.
@@ -60,21 +36,6 @@ fn form_mouse(form: Cpp) -> (f32, f32) {
     }
     // SAFETY: the Rust form's GE2DPoint (two floats), live with the form
     unsafe { (*p, *p.add(1)) }
-}
-
-/// The control's `GetMouseLocation()` (its form's).
-fn mouse(c: usize) -> (f32, f32) {
-    form_mouse(form(c))
-}
-
-/// `GERectangle::Contains(point)` (edges included).
-fn contains(r: &UiRect, (x, y): (f32, f32)) -> bool {
-    x >= r.left && x <= r.right && y >= r.top && y <= r.bottom
-}
-
-/// A `long` answer of a toolkit call (`(long)Call(...)`) widened as the shim's `int64_t`.
-fn long(v: Option<isize>) -> i64 {
-    v.unwrap_or(0) as i32 as i64
 }
 
 // ---- the game window (`gGameWindow`, a GEWindow: its only member is its Rust object)
@@ -132,50 +93,6 @@ pub(crate) fn game_window_os(w: usize) -> usize {
     }
     // SAFETY: a live window
     unsafe { ee_ge_win_os(p) as usize }
-}
-
-// ---- more of a control's record and forwarders
-
-/// `UIControl::SetDirty(dirty)`, the base's (a qualified call).
-fn control_set_dirty(c: usize, dirty: bool) {
-    direct::control_call(ui(c), C::SetDirty, dirty as isize, 0);
-}
-
-/// The virtual `SetDirty(true)` through the control's host (an override runs).
-fn virtual_dirty(c: usize) {
-    direct::control_virtual(ui(c), ee_ui::obj::EeUiOp::SetDirty, 1, 0, &mut [0.0; 4]);
-}
-
-// ---- the mini map's (`MM(map)`, an EEUIMiniMap: a Rust control)
-
-// ---- the improvement button's (`UPB(call)` / `UPX_BUTTON`: the call record's button; `UPBB(button)`)
-
-use crate::screens::uit_direct::up_button;
-
-/// `GetRectangle().Contains(GetMouseLocation())`.
-pub(crate) fn upx_contains(call: usize, _a: i64, _b: i64) -> i64 {
-    let b = up_button(call);
-    contains(&rect(b), mouse(b)) as i64
-}
-/// `UPX_BUTTON->SetDirty(true)`: EEUIBUpgrade's override (its Rust body).
-#[cfg(not(test))]
-pub(crate) fn upx_dirty(call: usize, _a: i64, _b: i64) {
-    crate::screens::hud_bodies_ffi::ee_screens_upb_set_dirty(up_button(call), true);
-}
-/// `UIControl::SetDirty(dirty)`.
-pub(crate) fn upb_base_set_dirty(button: usize, dirty: bool) {
-    control_set_dirty(button, dirty);
-}
-pub(crate) fn up_bg_opacity(call: usize, opacity: f32) {
-    direct::control_set_bg(ui(up_button(call)), false, [opacity, 0.0, 0.0, 0.0]);
-}
-/// `UIButton::CopyData()`.
-pub(crate) fn upb_base_copy_data(button: usize) -> i64 {
-    long(direct::button_call(ui(button), B::VirtCopyData, 0, 0))
-}
-/// The cost label's virtual `SetDirty(true)`.
-pub(crate) fn upb_label_set_dirty(label: usize) {
-    virtual_dirty(label);
 }
 
 // ---- the main game form's (`R(rec)->mForm`)
@@ -289,21 +206,6 @@ pub(crate) fn gv_hot_key_mode() -> u32 {
     with_rec!(f, MainForm, MfF, |r| r.mHotKeyMode) as u32
 }
 
-/// `GetForm()->GetManager()->AddDirtyRectangle(label->GetRectangle(), GetForm())`.
-pub(crate) fn upb_label_dirty_rect(button: usize, label: usize) {
-    let f = form(button);
-    let manager = direct::form_call(f, F::Manager, 0, 0) as usize;
-    let r = rect(label);
-    let mut v = [r.bottom, r.left, r.right, r.top];
-    direct::manager_call_f(
-        ui(manager),
-        ee_ui::managerobj::EeUiManagerCall::AddDirtyRectangle,
-        f as isize,
-        0,
-        0,
-        &mut v,
-    );
-}
 // ---- the main game form's controls (`R(rec)->mForm->GetControl(...)`, the cursor read's form)
 
 /// `kStageOpTexture`, `kMipFilterPoint`, `kAddressingClamp` (gestate.h).
