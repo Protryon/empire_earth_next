@@ -7,13 +7,15 @@
 //!
 //! The C++ class keeps every member ([`TableFields`] is its record from `mBackgroundOpacity` on; the layout is the
 //! Rust [`Layout`], the colours [`UiColor`]s, the texture rectangles [`UiRect`]s), its `UString`s, its static array
-//! of tables (seen through [`TablesHost`]) and everything that makes GE objects: the textures, bitmaps, fonts and the
+//! of tables (seen through `TablesHost` in replays) and everything that makes GE objects: the textures, bitmaps, fonts and the
 //! controls' constructors.
 
 use crate::button::UiColor;
 #[cfg(test)]
 use crate::ids::UIDbControlType as T;
-use crate::layout::{Layout, PROPORTIONAL};
+use crate::layout::Layout;
+#[cfg(test)]
+use crate::layout::PROPORTIONAL;
 use crate::rect::{um_floor, UiRect};
 
 /// The control types `CreateControl` dispatches on (`UIDbControlType`; private: the generated header would clash with
@@ -279,6 +281,7 @@ pub(crate) fn record_is_control(id: i32) -> bool {
 
 /// A table's identity as `AddControlLike` and `MoveControlsHorizontally` search the static array.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[cfg(test)]
 pub struct TableKey {
     pub id: i32,
     pub form_id: i32,
@@ -287,6 +290,7 @@ pub struct TableKey {
 
 /// The static array of tables (`sUIControlsArray`), a slot at a time.
 #[allow(clippy::len_without_is_empty)]
+#[cfg(test)]
 pub trait TablesHost {
     /// `sUIControlsArray.size()`.
     fn len(&self) -> usize;
@@ -300,6 +304,7 @@ pub trait TablesHost {
 
 /// `AddControlLike`'s searches: the slot of the template (the last table with that id) when no table has the new
 /// id and no table of the template's form has the form index; `None` is `kErrorNotFound`.
+#[cfg(test)]
 pub(crate) fn find_template(h: &impl TablesHost, template_id: i32, id: i32, form_index: i32) -> Option<usize> {
     let mut template = None;
     for i in 0..h.len() {
@@ -327,6 +332,7 @@ pub(crate) fn find_template(h: &impl TablesHost, template_id: i32, id: i32, form
 /// `AddControlLike`'s edits to the template's copy: its own id, form index and group, a rectangle in fractions of
 /// the window, its string range and help string, no start selection (the C++ also clears the events and the font).
 #[allow(clippy::too_many_arguments)]
+#[cfg(test)]
 pub fn like(
     fields: &mut TableFields,
     layout: &mut Layout,
@@ -362,6 +368,7 @@ pub fn like(
 
 /// `MoveControlsHorizontally`: the deltas added to the left and right offsets of the form's controls with a form
 /// index in `first..=last` whose left and right are fractions of the window -> how many moved.
+#[cfg(test)]
 pub(crate) fn move_horizontally(
     h: &mut impl TablesHost,
     form_id: i32,

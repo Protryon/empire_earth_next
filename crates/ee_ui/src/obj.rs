@@ -733,6 +733,7 @@ pub enum EeUiOp {
     /// Form `a`'s `AddDatabaseControl({b, NULL})`.
     TblAddDatabaseControl = 476,
     /// Form `a`'s `ReserveControlIndex(b)`.
+    #[cfg(test)]
     TblReserveIndex = 477,
     /// A new `UWideString`: the string table's string `a`, empty for 0 -> the string.
     TblStringNew = 478,

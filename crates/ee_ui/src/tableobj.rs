@@ -2,7 +2,7 @@
 //! layout, texture rectangles, colours, file and sound names, form events and the font it holds while it makes a
 //! control), the static array of every table (`sUIControlsArray`), and every method of `UIControlsTable.cpp` but
 //! the three that only call GE objects (`CreateBitmap`, `SetupGEText`, `SetupStringArray`, kept in C++ and reached
-//! through ops; the original's fourth, `CreateMovie`, left with the movies): `Create` (the database file), `AddControlLike`, `MoveControlsHorizontally`,
+//! through ops; the original's fourth, `CreateMovie`, left with the movies): `Create` (the database file),
 //! `DeleteAll`, `CreateControl` and its factories (`CreateBitmap`, `CreateButton`, ..., `CreateTextLabel`: which
 //! control class a record makes, its constructor's arguments and the setters after it), `CreateControlEvent`,
 //! `RelayoutControl` and `SetupFont`.
@@ -21,7 +21,9 @@ use core::ffi::{c_char, c_void};
 use std::sync::{Arc, Mutex};
 
 use crate::button::UiColor;
-use crate::controls_table::{self as ct, DbControl, TableFields, TableKey, TablesHost};
+use crate::controls_table::{self as ct, DbControl, TableFields};
+#[cfg(test)]
+use crate::controls_table::{TableKey, TablesHost};
 use crate::layout::Layout;
 use crate::obj::{read_buf, rect_buf, EeUiHostFn, EeUiOp as Op, Host};
 use crate::rect::UiRect;
@@ -66,6 +68,7 @@ mod ty {
 
 /// `kErrorOK`, `kErrorNotFound`.
 const ERROR_OK: i32 = 0;
+#[cfg(test)]
 const ERROR_NOT_FOUND: i32 = 3;
 
 /// The record's size on disk (`UIDbControl`).
@@ -280,6 +283,7 @@ pub enum EeUiTableCall {
 
 /// `AddControlLike`'s arguments.
 #[derive(Clone, Copy, Debug)]
+#[cfg(test)]
 pub struct EeUiTableLike {
     pub template_id: i32,
     pub id: i32,
@@ -994,8 +998,10 @@ impl EeUiControlsTable {
 }
 
 /// The static array's view for round 4's searches.
+#[cfg(test)]
 struct Array<'a>(&'a [Option<TableRef>]);
 
+#[cfg(test)]
 impl TablesHost for Array<'_> {
     fn len(&self) -> usize {
         self.0.len()
@@ -1016,7 +1022,7 @@ impl TablesHost for Array<'_> {
 
 /// `UIControlsTable::Create`: every record of the database file; a record with an id is a table, registered with its
 /// form -> the last read's result.
-fn create(file: isize, m: isize, host: EeUiHostFn) -> i32 {
+pub(crate) fn create(file: isize, m: isize, host: EeUiHostFn) -> i32 {
     let h = Host::new(core::ptr::null_mut(), host);
     h.op(Op::TblFileOpen, file, 0, 0, 0);
     let packed = h.op(Op::TblFileReadCount, file, 0, 0, 0) as u64;
@@ -1051,6 +1057,7 @@ fn create(file: isize, m: isize, host: EeUiHostFn) -> i32 {
 
 /// `AddControlLike`: a copy of the template's table (not its events or font) with the new control's own fields,
 /// registered with the template's form.
+#[cfg(test)]
 fn add_control_like(m: isize, l: &EeUiTableLike) -> i32 {
     let src = {
         let t = tables();
@@ -1098,7 +1105,7 @@ fn add_control_like(m: isize, l: &EeUiTableLike) -> i32 {
 }
 
 /// `DeleteAll`: every table deleted (in order), the array emptied.
-fn delete_all() {
+pub(crate) fn delete_all() {
     let all = core::mem::take(&mut *tables());
     for tbl in all.into_iter().flatten() {
         // the host copied out first: the C++ destructor frees the table during the op
@@ -1107,7 +1114,12 @@ fn delete_all() {
     }
 }
 
-/// The static calls ([`ee_ui_controls_tables`]).
+pub(crate) fn table_at(index: isize) -> isize {
+    tables().get(index as usize).and_then(|e| e.as_ref()).map_or(0, |t| t.cpp())
+}
+
+/// Static table operations recorded by the C++ replay.
+#[cfg(test)]
 #[repr(u32)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum EeUiTablesCall {
@@ -1128,6 +1140,7 @@ pub enum EeUiTablesCall {
 ///
 /// # Safety
 /// `f` is NULL or four live floats; `b` is `AddControlLike`'s arguments for that call; the host answers the ops.
+#[cfg(test)]
 pub unsafe fn ee_ui_controls_tables(call: EeUiTablesCall, a: isize, b: isize, host: EeUiHostFn, f: *mut f32) -> isize {
     match call {
         EeUiTablesCall::Create => create(a, b, host) as isize,
@@ -1144,7 +1157,7 @@ pub unsafe fn ee_ui_controls_tables(call: EeUiTablesCall, a: isize, b: isize, ho
             delete_all();
             0
         }
-        EeUiTablesCall::At => tables().get(a as usize).and_then(|e| e.as_ref()).map_or(0, |t| t.cpp()),
+        EeUiTablesCall::At => table_at(a),
     }
 }
 

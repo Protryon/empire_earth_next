@@ -300,8 +300,6 @@ ops! {
     tbl_form_designed_height => |o, a, b, f| ul(form_call(p(a), F::DesignedHeight, 0, 0));
     /// `TF->GetUseGDIForText()`.
     tbl_form_gdi => |o, a, b, f| bl(form_call(p(a), F::UseGdiForText, 0, 0));
-    /// `TF->ReserveControlIndex(b)`.
-    tbl_reserve_index => |o, a, b, f| form_call(p(a), F::ReserveControlIndex, ul(b), 0) * 0;
     /// `TF->GetManager()->CreateControlEvent(TF, b)`.
     tbl_event_new => |o, a, b, f| (crate::lle_hosts::hooks().create_control_event)(b as u32) as isize;
     /// `TF->GetControl(b)`.
@@ -533,19 +531,7 @@ fn table_call(t: Cpp, call: crate::tableobj::EeUiTableCall, a: isize, b: isize) 
     // SAFETY: a live table
     unsafe { crate::tableobj::ee_ui_controls_table_call(&o, call, a, b, core::ptr::null_mut()) }
 }
-/// `UIControlsTable::GetUIControlsTable(index)`.
-fn table_at(index: isize) -> isize {
-    // SAFETY: the static array's lookup (no host, no floats)
-    unsafe {
-        crate::tableobj::ee_ui_controls_tables(
-            crate::tableobj::EeUiTablesCall::At,
-            index,
-            0,
-            None,
-            core::ptr::null_mut(),
-        )
-    }
-}
+use crate::tableobj::table_at;
 
 // ---- the hot keys (a `UIHotKey*`: its Arc<EeUiHotKey> found by direct.rs)
 
@@ -881,7 +867,6 @@ pub(crate) fn table_add_event(t: usize, id: u32, kind: u32) {
 // manager's LoadDatabase and RemoveDatabase, the controls table's fonts)
 
 use crate::fonttableobj::{ee_ui_font_tables, EeUiFontsCall};
-use crate::tableobj::{ee_ui_controls_tables, EeUiTablesCall};
 
 /// `UIFontTable::Create(*file, m)`.
 ///
@@ -922,16 +907,7 @@ pub(crate) fn db_create_backgrounds(m: usize) {
 /// # Safety
 /// As [`db_fonts`].
 pub(crate) unsafe fn db_controls(file: usize, m: usize) {
-    // SAFETY: the contract
-    unsafe {
-        ee_ui_controls_tables(
-            EeUiTablesCall::Create,
-            file as isize,
-            m as isize,
-            Some(crate::lle_table::ee_ui_table_host),
-            core::ptr::null_mut(),
-        )
-    };
+    crate::tableobj::create(file as isize, m as isize, Some(crate::lle_table::ee_ui_table_host));
 }
 /// `UIEvent::CreateControlEvents(*file)`.
 ///
@@ -995,8 +971,7 @@ pub(crate) unsafe fn db_hot_keys(file: usize) {
 }
 /// `UIControlsTable::DeleteAll()`.
 pub(crate) fn db_remove_controls() {
-    // SAFETY: no host, no floats
-    unsafe { ee_ui_controls_tables(EeUiTablesCall::DeleteAll, 0, 0, None, core::ptr::null_mut()) };
+    crate::tableobj::delete_all();
 }
 /// `UIBackgroundTable::DeleteAll()`.
 pub(crate) fn db_remove_backgrounds() {
