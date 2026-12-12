@@ -1054,3 +1054,53 @@ fn object_mode_radios_follow_selection_and_share_the_model_action() {
     host.entries.selected = None;
     assert!(Snapshot::read(&mut host).detail_controls.is_empty());
 }
+
+#[test]
+fn object_fields_with_shared_ids_have_distinct_targets_and_captions() {
+    let mut h = FakeTriggersHost::sample();
+    let ids = [
+        CTL_OBJECT_OWNER_COMBO,
+        CTL_OBJECT_FAMILY,
+        CTL_OBJECT_CLASS,
+        CTL_OBJECT_NEAR_MODE,
+        CTL_OBJECT_NEAR_OBJECT,
+        CTL_OBJECT_ATTR_CHECK,
+        CTL_OBJECT_ATTR_MIN,
+    ];
+    assert_eq!(
+        ids.map(|id| object_control_binding(id).unwrap()),
+        [(0x841, 0), (0x841, 1), (0x841, 2), (0x849, 0), (0x849, 1), (0x84a, 0), (0x84a, 1)]
+    );
+    h.strings.insert(20538, "Family".into());
+    h.strings.insert(30311, "Class".into());
+    let mut controls = Vec::new();
+    for (id, y) in [(CTL_OBJECT_OWNER_COMBO, 474.0), (CTL_OBJECT_FAMILY, 512.0), (CTL_OBJECT_CLASS, 550.0)] {
+        controls.push(DetailControl {
+            id,
+            rect: [589.0, y, 788.0, y + 19.0],
+            kind: DetailControlKind::Combo,
+            text: String::new(),
+            checked: false,
+            centered: false,
+            lines: Vec::new(),
+            selected: None,
+            thumb: None,
+        });
+    }
+    append_object_labels(&mut h, &mut controls);
+    assert_eq!(controls.len(), 6);
+    assert_eq!(controls[4].text, "Family");
+    assert_eq!(controls[4].rect, [589.0, 496.0, 788.0, 511.0]);
+    assert_eq!(controls[5].text, "Class");
+    assert_eq!(controls[5].rect, [589.0, 534.0, 788.0, 549.0]);
+    h.active_sub = Some(3);
+    let mut snap = Snapshot::read(&mut h);
+    snap.detail_controls = controls;
+    let mut screen = EditorTriggersScreen::new(synthetic_assets(), snap);
+    assert_eq!(
+        screen.update(Message::SelectDetailCombo { control: CTL_OBJECT_FAMILY, line: 3 }),
+        vec![Action::CommitObjectCombo { control: CTL_OBJECT_FAMILY, line: 3 }]
+    );
+    assert_eq!(screen.snapshot.detail_controls[0].selected, None);
+    assert_eq!(screen.snapshot.detail_controls[1].selected, Some(3));
+}

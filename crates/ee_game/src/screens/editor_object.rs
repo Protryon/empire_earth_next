@@ -140,10 +140,10 @@ pub const EE_SCREENS_SEOB_IDS_TRIGGER_EDITOR_USE_OBJECT: u32 = 30375;
 pub const EE_SCREENS_SEOB_IDS_TRIGGER_PROXIMITY_FIRST: u32 = 29001;
 pub const EE_SCREENS_SEOB_IDS_TRIGGER_ATTRIBUTE_FIRST: u32 = 29100;
 
-const IDS_OWNER: u32 = EE_SCREENS_SEOB_IDS_SELECT_ON_MAP + 2;
-const IDS_CLASS: u32 = EE_SCREENS_SEOB_IDS_SELECT_ON_MAP + 3;
-const IDS_MIN: u32 = EE_SCREENS_SEOB_IDS_SELECT_ON_MAP + 5;
-const IDS_MAX: u32 = EE_SCREENS_SEOB_IDS_SELECT_ON_MAP + 6;
+pub(crate) const IDS_OWNER: u32 = EE_SCREENS_SEOB_IDS_SELECT_ON_MAP + 2;
+pub(crate) const IDS_CLASS: u32 = EE_SCREENS_SEOB_IDS_SELECT_ON_MAP + 3;
+pub(crate) const IDS_MIN: u32 = EE_SCREENS_SEOB_IDS_SELECT_ON_MAP + 5;
+pub(crate) const IDS_MAX: u32 = EE_SCREENS_SEOB_IDS_SELECT_ON_MAP + 6;
 const IDS_DYNAMIC: u32 = EE_SCREENS_SEOB_IDS_SELECT_ON_MAP + 7;
 const IDS_IN_AREA: u32 = EE_SCREENS_SEOB_IDS_SELECT_ON_MAP + 8;
 const IDS_VISIBLE_BY: u32 = EE_SCREENS_SEOB_IDS_SELECT_ON_MAP + 9;
@@ -208,20 +208,13 @@ pub struct Object {
     pub lasso: usize,
     pub select_units: usize,
     model: SharedEditorModel,
-    pub min_label: usize,
     pub min_edit: usize,
-    pub max_label: usize,
     pub max_edit: usize,
     pub dynamic: usize,
-    pub player_label: usize,
     pub player: usize,
-    pub group_label: usize,
     pub group_combo: usize,
-    pub type_label: usize,
     pub type_combo: usize,
-    pub parent_label: usize,
     pub parent_combo: usize,
-    pub unit_list_label: usize,
     pub unit_list: usize,
     pub area_check: usize,
     pub area_combo: usize,
@@ -230,11 +223,8 @@ pub struct Object {
     pub near_object: usize,
     pub attribute_check: usize,
     pub attribute_combo: usize,
-    pub attribute_min_label: usize,
     pub attribute_min: usize,
-    pub attribute_max_label: usize,
     pub attribute_max: usize,
-    pub percent_label: usize,
     pub percent: usize,
     pub visible_by_check: usize,
     pub player_bc: usize,
@@ -248,24 +238,6 @@ pub struct Object {
     pub unit_ids: RefCell<Vec<u32>>,
     /// the class combo box's classes (0 first), built on the first `Activate`
     pub unit_types: RefCell<Vec<u32>>,
-}
-
-/// A yellow label of the object screen: the screen's font at its height, unless `h` is given.
-fn label(id: u32, string: u32, x: f32, y: f32, w: f32) -> EeScreensSeplCtl {
-    EeScreensSeplCtl::new(EE_SCREENS_SEPL_LABEL, id, x, y, w, 0.0)
-        .string(string)
-        .flags(EE_SCREENS_SEPL_FG | EE_SCREENS_SEPL_FONT_HEIGHT)
-        .bg(YELLOW_BG)
-        .group(GROUP)
-}
-
-/// A 20-pixel-high label at its own height.
-fn label20(id: u32, string: u32, x: f32, y: f32, w: f32) -> EeScreensSeplCtl {
-    EeScreensSeplCtl::new(EE_SCREENS_SEPL_LABEL, id, x, y, w, 20.0)
-        .string(string)
-        .flags(EE_SCREENS_SEPL_FG)
-        .bg(YELLOW_BG)
-        .group(GROUP)
 }
 
 /// A combo box of the trigger screens (`kind` its class, `lines` its lines) at (x, y), 20 pixels high.
@@ -358,6 +330,7 @@ impl Object {
         form: usize,
         index: &mut u32,
         model: SharedEditorModel,
+        font_height: f32,
     ) -> Object {
         let mut o = Object { form, model, ..Default::default() };
         let mut tools = [0usize; 3];
@@ -365,7 +338,7 @@ impl Object {
         [o.mouse_click, o.lasso, o.select_units] = tools;
         // The selection tool is followed by two logical mode controls in the original index sequence.
         let mut m = Maker { h, form, index: *index + 3 };
-        // the counts: a label, its box two pixels below (the screen font's height + 6)
+        // Iced renders the captions. Reserve their logical slots and use the original font height for layout.
         let count_edit = |id, x, y| {
             EeScreensSeplCtl::new(EE_SCREENS_SEPL_OBJ_EDIT, id, x, y, 50.0, 6.0)
                 .flags(EE_SCREENS_SEPL_FG | EE_SCREENS_SEPL_FONT_HEIGHT)
@@ -373,11 +346,10 @@ impl Object {
                 .group(GROUP)
                 .extra([5, 1, 0, 0])
         };
-        o.min_label = m.make(label(0x839, IDS_MIN, 329.0, 566.0, 75.0));
-        let y = rect(m.h, o.min_label)[3] + 2.0;
+        m.index += 1;
+        let y = 566.0 + font_height + 1.0;
         o.min_edit = m.make(count_edit(0x837, 341.0, y));
-        o.max_label = m.make(label(0x83a, IDS_MAX, 429.0, 566.0, 75.0));
-        let y = rect(m.h, o.max_label)[3] + 2.0;
+        m.index += 1;
         o.max_edit = m.make(count_edit(0x838, 441.0, y));
         let y = 545.0; // two pixels below the specification radio
         let c = EeScreensSeplCtl::new(EE_SCREENS_SEPL_CHECK, 0x844, 379.0, y, 100.0, 20.0)
@@ -390,12 +362,12 @@ impl Object {
         const P: i32 = EE_SCREENS_SEPL_COMBO_PLAYER;
         const OB: i32 = EE_SCREENS_SEPL_COMBO_OBJECT;
         const NO: i32 = EE_SCREENS_SEPL_COMBO_LINES_NONE;
-        o.player_label = m.make(label(0x83e, IDS_OWNER, 589.0, 458.0, 200.0));
-        let y = rect(m.h, o.player_label)[3] + 1.0;
+        m.index += 1;
+        let y = 458.0 + font_height;
         o.player = m.make(combo(P, 0x841, 589.0, y, 200.0, NO, 0, true));
         let y = rect(m.h, o.player)[3] + 3.0;
-        o.group_label = m.make(label(0x83e, EE_SCREENS_SEOB_IDS_FAMILY, 589.0, y, 200.0));
-        let y = rect(m.h, o.group_label)[3] + 1.0;
+        m.index += 1;
+        let y = y + font_height;
         let count = call(m.h, EE_SCREENS_SEOB_OP_UNIT_SET_COUNT, [0; 3], [0; 4]);
         for j in 0..count {
             if call(m.h, EE_SCREENS_SEOB_OP_UNIT_SET_SHOWN, [0; 3], [j, 0, 0, 0]) != 0 {
@@ -404,16 +376,16 @@ impl Object {
         }
         o.group_combo = m.make(combo(OB, 0x841, 589.0, y, 200.0, EE_SCREENS_SEPL_COMBO_LINES_FAMILIES, 2, true));
         let y = rect(m.h, o.group_combo)[3] + 3.0;
-        o.type_label = m.make(label(0x83e, IDS_CLASS, 589.0, y, 200.0));
-        let y = rect(m.h, o.type_label)[3] + 1.0;
+        m.index += 1;
+        let y = y + font_height;
         o.type_combo = m.make(combo(OB, 0x841, 589.0, y, 200.0, NO, 2, true));
         let y = rect(m.h, o.type_combo)[3] + 3.0;
-        o.parent_label = m.make(label(0x83e, EE_SCREENS_SEOB_IDS_TRIGGER_EDITOR_USE_OBJECT, 589.0, y, 200.0));
-        let y = rect(m.h, o.parent_label)[3] + 1.0;
+        m.index += 1;
+        let y = y + font_height;
         o.parent_combo = m.make(combo(OB, 0x859, 589.0, y, 200.0, NO, 2, true));
         // the units picked on the map, as tall as down to the max count's box
-        o.unit_list_label = m.make(label(0x845, EE_SCREENS_SEOB_IDS_UNIT_SELECTED_LIST, 589.0, 458.0, 200.0));
-        let y = rect(m.h, o.unit_list_label)[3] + 1.0;
+        m.index += 1;
+        let y = 458.0 + font_height;
         let bottom = rect(m.h, o.max_edit)[3];
         let c = EeScreensSeplCtl::new(EE_SCREENS_SEPL_UNIT_LIST, 0x836, 589.0, y, 200.0, bottom - y)
             .font(EE_SCREENS_SEPL_FONT_530)
@@ -461,17 +433,12 @@ impl Object {
                 .extra([5, 1, 0, 0])
         };
         let r = rect(m.h, o.attribute_check);
-        o.attribute_min_label = m.make(label20(0x84b, IDS_MIN, r[2] + 130.0, r[1], 45.0));
-        let y = rect(m.h, o.attribute_min_label)[3] + 1.0;
+        let y = r[3] + 1.0;
+        m.index += 1;
         o.attribute_min = m.make(attribute_edit(0x84a, r[2] + 130.0, y));
-        let r = rect(m.h, o.attribute_check);
-        o.attribute_max_label = m.make(label20(0x84d, IDS_MAX, r[2] + 180.0, r[1], 45.0));
-        let y = rect(m.h, o.attribute_max_label)[3] + 1.0;
+        m.index += 1;
         o.attribute_max = m.make(attribute_edit(0x84c, r[2] + 180.0, y));
-        let r = rect(m.h, o.attribute_check);
-        let c = label20(0x856, 0, r[2] + 230.0, r[1], 20.0).text(EE_SCREENS_SEPL_TEXT_CHAR, 0, b'%' as i32);
-        o.percent_label = m.make(c);
-        let y = rect(m.h, o.percent_label)[3] + 1.0;
+        m.index += 1;
         let c =
             EeScreensSeplCtl::new(EE_SCREENS_SEPL_CHECK, 0x857, r[2] + 230.0, y, 20.0, 20.0).bg(YELLOW_BG).group(GROUP);
         o.percent = m.make(c);
@@ -499,19 +466,12 @@ impl Object {
             self.near_object,
             self.parent_combo,
             self.max_edit,
-            self.max_label,
             self.min_edit,
-            self.min_label,
             self.dynamic,
             self.player,
-            self.player_label,
             self.group_combo,
-            self.group_label,
             self.type_combo,
-            self.type_label,
-            self.parent_label,
             self.unit_list,
-            self.unit_list_label,
             self.area_check,
             self.area_combo,
             self.near_check,
@@ -524,12 +484,9 @@ impl Object {
             self.selected_by_check,
             self.player_cc,
             self.attribute_min,
-            self.attribute_min_label,
             self.attribute_max,
-            self.attribute_max_label,
             self.near_mode,
             self.select_units,
-            self.percent_label,
             self.percent,
         ] {
             delete(h, c);
@@ -538,22 +495,8 @@ impl Object {
     }
 
     /// The specification column's controls (owner, family, class, parent, counts, dynamic).
-    fn specification(&self) -> [usize; 13] {
-        [
-            self.player,
-            self.player_label,
-            self.type_label,
-            self.type_combo,
-            self.parent_label,
-            self.parent_combo,
-            self.group_combo,
-            self.group_label,
-            self.min_label,
-            self.max_label,
-            self.min_edit,
-            self.max_edit,
-            self.dynamic,
-        ]
+    fn specification(&self) -> [usize; 7] {
+        [self.player, self.type_combo, self.parent_combo, self.group_combo, self.min_edit, self.max_edit, self.dynamic]
     }
 
     /// `Refresh`: the unit list in the pick-on-map mode, else the specification column.
@@ -563,7 +506,6 @@ impl Object {
             display(h, c, !map);
         }
         display(h, self.unit_list, map);
-        display(h, self.unit_list_label, map);
     }
 
     /// `Show`: the current mode's controls.
@@ -576,18 +518,11 @@ impl Object {
         for c in [
             self.min_edit,
             self.max_edit,
-            self.min_label,
-            self.max_label,
             self.dynamic,
-            self.player_label,
             self.player,
-            self.group_label,
             self.group_combo,
-            self.type_label,
             self.type_combo,
-            self.parent_label,
             self.parent_combo,
-            self.unit_list_label,
             self.unit_list,
         ] {
             display(h, c, false);
@@ -600,15 +535,9 @@ impl Object {
         let controls: &[usize] = match id {
             EE_SCREENS_SEOB_AREA_CHECK => &[self.area_combo],
             EE_SCREENS_SEOB_NEAR_CHECK => &[self.near_object],
-            EE_SCREENS_SEOB_ATTRIBUTE_CHECK => &[
-                self.attribute_combo,
-                self.attribute_min,
-                self.attribute_min_label,
-                self.attribute_max,
-                self.attribute_max_label,
-                self.percent_label,
-                self.percent,
-            ],
+            EE_SCREENS_SEOB_ATTRIBUTE_CHECK => {
+                &[self.attribute_combo, self.attribute_min, self.attribute_max, self.percent]
+            }
             EE_SCREENS_SEOB_VISIBLE_BY_CHECK => &[self.player_bc],
             EE_SCREENS_SEOB_HAS_STATE_CHECK => &[self.action_combo],
             EE_SCREENS_SEOB_SELECTED_BY_CHECK => &[self.player_cc],
@@ -1077,25 +1006,23 @@ mod tests {
     fn made() -> (Rec, Object, u32) {
         let mut h = Rec::default();
         let mut index = 227;
-        let o = Object::new(&mut h, 99, &mut index, SharedEditorModel::default());
+        let o = Object::new(&mut h, 99, &mut index, SharedEditorModel::default(), 16.0);
         (h, o, index)
     }
 
     #[test]
     fn the_screen_makes_its_controls_in_the_originals_order() {
         let (h, o, index) = made();
-        // the selection tool at 227, then two model controls and 34 toolkit controls
-        assert_eq!(h.made.len(), 34);
-        assert_eq!(index, 227 + 37);
-        for (k, c) in h.made.iter().enumerate() {
-            assert_eq!(c.index, 230 + k as u32);
-            assert_eq!(c.groups, 1 << 10);
-        }
-        let ids: Vec<u32> = h.made.iter().map(|c| c.id).collect();
-        assert_eq!(&ids[..4], &[0x839, 0x837, 0x83a, 0x838]);
-        assert_eq!(ids[33], 0x853);
+        // Preserve the logical slots of the mode controls and labels.
+        let retired = [228, 229, 230, 232, 235, 237, 239, 241, 243, 252, 254, 256];
+        assert_eq!(index, 264);
+        assert_eq!(
+            h.made.iter().map(|c| c.index).collect::<Vec<_>>(),
+            (228..264).filter(|i| !retired.contains(i)).collect::<Vec<_>>()
+        );
+        assert!(h.made.iter().all(|c| c.groups == 1 << 10));
         assert!(o.is_select_on_map());
-        assert_eq!(h.made[4].y, 545.0);
+        assert_eq!(h.made[2].y, 545.0);
         // the family combo: the unit sets 1 and 3 listed
         assert_eq!(o.unit_sets, vec![1, 3]);
         // the unit list down to the max count's box (583 + 22 - 1)
@@ -1103,9 +1030,6 @@ mod tests {
         assert_eq!(list.kind, EE_SCREENS_SEPL_UNIT_LIST);
         assert_eq!(list.y, 458.0 + 16.0);
         assert_eq!(list.h, 583.0 + 22.0 - 1.0 - 474.0);
-        // the percent label: "%"
-        let pc = &h.made[o.percent_label - 1];
-        assert_eq!((pc.text, pc.number), (EE_SCREENS_SEPL_TEXT_CHAR, b'%' as i32));
         // the pick-on-map mode shown: the unit list, not the specification
         assert_eq!(h.mode[&o.unit_list], EE_SCREENS_SEPL_SHOWN);
         assert_eq!(h.mode[&o.player], EE_SCREENS_SEPL_HIDDEN);
@@ -1119,7 +1043,7 @@ mod tests {
         for c in o.specification() {
             assert_eq!(h.mode[&c], EE_SCREENS_SEPL_SHOWN);
         }
-        assert_eq!(h.mode[&o.unit_list_label], EE_SCREENS_SEPL_HIDDEN);
+        assert_eq!(h.mode[&o.unit_list], EE_SCREENS_SEPL_HIDDEN);
         o.check_changed(&mut h, EE_SCREENS_SEOB_ATTRIBUTE_CHECK, 2);
         assert_eq!(h.mode[&o.percent], EE_SCREENS_SEPL_SHOWN);
         assert_eq!(h.mode.get(&o.player_bc), None);
@@ -1261,11 +1185,11 @@ mod tests {
         h.log.clear();
         o.destroy(&mut h);
         let deleted: Vec<usize> = h.log.iter().filter(|l| l.0 == EE_SCREENS_SEPL_OP_DELETE).map(|l| l.1[0]).collect();
-        assert_eq!(deleted.len(), 35);
+        assert_eq!(deleted.len(), 25);
         let mut sorted = deleted.clone();
         sorted.sort();
         sorted.dedup();
-        assert_eq!(sorted.len(), 35);
+        assert_eq!(sorted.len(), 25);
         assert_eq!(h.log.last().unwrap().0, EE_SCREENS_SEOB_OP_RELEASE);
     }
 }
