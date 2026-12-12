@@ -832,7 +832,7 @@ pub(crate) fn dispatch_editor_subscreens_action(form: Cpp, action: editor_subscr
         editor_subscreens::Action::ToggleDiplomacy(control) => {
             crate::screens::editor_form_ffi::toggle_diplomacy(form as usize, control);
         }
-        editor_subscreens::Action::EnterKey(control) => {
+        editor_subscreens::Action::ResolveInstruction(control) => {
             crate::screens::editor_instructions_ffi::submit(form as usize, control);
         }
     }

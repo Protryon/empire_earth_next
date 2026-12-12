@@ -62,6 +62,7 @@ pub const EE_SCREENS_SE_TEST_SCENARIO: u32 = 0x242a;
 pub const EE_SCREENS_SE_EXIT_SCENARIO: u32 = 0x242b;
 pub const EE_SCREENS_SE_SAVE_BEFORE_EXIT: u32 = 0x242c;
 pub const EE_SCREENS_SE_EXIT_WITHOUT_SAVING: u32 = 0x242d;
+#[cfg(test)]
 pub const EE_SCREENS_SE_FIND_TEXT: u32 = 0x242e;
 
 // ---- the host's ops (ee_screenscpp_se on the event's form, the editor's, and entity)
@@ -155,6 +156,7 @@ pub const EE_SCREENS_SE_OP_ASK_EXIT: u32 = 40;
 /// The editor exits once the save is done.
 pub const EE_SCREENS_SE_OP_EXIT_AFTER_SAVE: u32 = 41;
 /// -> the entity's (an edit box's) line count.
+#[cfg(test)]
 pub const EE_SCREENS_SE_OP_EDIT_LINES: u32 = 42;
 
 /// The host's texts (`ee_screenscpp_se_text`): the entity's (an edit box's) line, a string of the game.
@@ -217,8 +219,10 @@ pub trait SeHost {
 
     fn call(&mut self, op: u32, a: u32, b: u32) -> u32;
     /// A text (`EE_SCREENS_SE_TEXT_*`).
+    #[cfg(test)]
     fn text(&mut self, which: u32, arg: u32) -> Vec<u8>;
     /// The entity's (an edit box's) text.
+    #[cfg(test)]
     fn set_edit_text(&mut self, text: &[u8]);
 }
 
@@ -366,6 +370,7 @@ pub fn dispatch(h: &mut dyn SeHost, event: u32) -> Option<i32> {
         EE_SCREENS_SE_EXIT_WITHOUT_SAVING => {
             h.call(EE_SCREENS_SE_OP_POST_ACTION, EE_SCREENS_SE_ACTION_EXIT, 0);
         }
+        #[cfg(test)]
         EE_SCREENS_SE_FIND_TEXT => find_text(h),
         _ => return None,
     }
@@ -429,6 +434,7 @@ fn atoi(digits: &[u8]) -> i32 {
 /// The instructions' edit boxes' Enter: a text starting "///" followed by string ids separated by commas (read
 /// across the box's lines) becomes those strings of the game run together; the expansion stops at the first other
 /// character (the ids read so far are kept). An empty result leaves the box as it is.
+#[cfg(test)]
 fn find_text(h: &mut dyn SeHost) {
     let lines = h.call(EE_SCREENS_SE_OP_EDIT_LINES, 0, 0);
     let text = lookup_text(lines, |which, key| h.text(which, key));

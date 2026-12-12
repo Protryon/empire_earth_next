@@ -39,8 +39,8 @@ use crate::screens::editor_players::{
 };
 use crate::screens::scenario_editor::{
     EE_SCREENS_SE_ALPHA_SORT, EE_SCREENS_SE_CENTER_CAMERA_ON_AREA, EE_SCREENS_SE_DEC_PRIORITY,
-    EE_SCREENS_SE_DELETE_ENTRY, EE_SCREENS_SE_DUPLICATE_ENTRY, EE_SCREENS_SE_FIND_TEXT, EE_SCREENS_SE_INC_PRIORITY,
-    EE_SCREENS_SE_NEW_ENTRY, EE_SCREENS_SE_NEW_PLAYER, EE_SCREENS_SE_OPEN_CIV_BUILDER, EE_SCREENS_SE_SHOW_TAB,
+    EE_SCREENS_SE_DELETE_ENTRY, EE_SCREENS_SE_DUPLICATE_ENTRY, EE_SCREENS_SE_INC_PRIORITY, EE_SCREENS_SE_NEW_ENTRY,
+    EE_SCREENS_SE_NEW_PLAYER, EE_SCREENS_SE_OPEN_CIV_BUILDER, EE_SCREENS_SE_SHOW_TAB,
 };
 use help::HelpPopup;
 
@@ -111,12 +111,8 @@ pub const CTL_INSTR_TEXT_LABEL: u32 = 0x452;
 /// The Instructions tab's three file combo boxes (map image, movie, sound over).
 pub const INSTR_FILE_COMBOS: [u32; 3] = [CTL_INSTR_MAP_FILES, CTL_INSTR_MOVIE_FILES, CTL_INSTR_SOUND_FILES];
 pub const CTL_INSTR_TEXT: u32 = 0x453;
-pub const CTL_INSTR_AFTERMATH_LABEL: u32 = 0x454;
-pub const CTL_INSTR_AFTERMATH: u32 = 0x455;
-pub const CTL_INSTR_HINTS_LABEL: u32 = 0x456;
 pub const CTL_INSTR_HINTS: u32 = 0x457;
-/// The History box: it reuses the hints box's id (as the original), so it is named here as the second control of
-/// that id (the bridge resolves it); the hints box is the first.
+/// History has its own model key despite sharing the original Hints control id.
 pub const CTL_INSTR_HISTORY: u32 = crate::screens::editor_instructions::HISTORY;
 /// The Instructions tab's text boxes: Enter runs the box's own Enter (the `///` text lookup's screen event).
 pub const INSTR_TEXT_BOXES: [u32; 3] = [CTL_INSTR_TEXT, CTL_INSTR_HINTS, CTL_INSTR_HISTORY];
@@ -144,7 +140,6 @@ const IDS_INSTR_MAP: u32 = 20543;
 const IDS_INSTR_MOVIE: u32 = 20544;
 const IDS_INSTR_SOUND: u32 = 20545;
 const IDS_INSTR_TEXT: u32 = 20549;
-const IDS_INSTR_AFTERMATH: u32 = 20550;
 const IDS_INSTR_HINTS: u32 = 20551;
 const IDS_INSTR_IMPORT: u32 = 30471;
 const IDS_INSTR_EXPORT: u32 = 30472;
@@ -517,8 +512,6 @@ pub struct Snapshot {
     pub instr_import_label: String,
     pub instr_export_label: String,
     pub instr_full: InstructionsFullSnapshot,
-    pub instruction_media_props: Vec<PropertyRow>,
-    pub instruction_text_props: Vec<PropertyRow>,
     // Groups (unit list `CTL_UNIT_LIST`)
     pub groups_tree: Vec<TreeNode>,
     pub selected_group: Option<u32>,
@@ -951,34 +944,6 @@ impl Snapshot {
             localization_label: ctl_or_str(host, CTL_INSTR_LOCALIZATION_LABEL, IDS_INSTR_LOCALIZATION),
             localization_text: host.label_text(CTL_INSTR_LOCALIZATION),
         };
-        let instruction_media_props = vec![
-            read_combo_row(host, (1, CTL_INSTR_MAP_LABEL, IDS_INSTR_MAP, CTL_INSTR_MAP_FILES)),
-            read_combo_row(host, (2, CTL_INSTR_MOVIE_LABEL, IDS_INSTR_MOVIE, CTL_INSTR_MOVIE_FILES)),
-            read_combo_row(host, (3, CTL_INSTR_SOUND_LABEL, IDS_INSTR_SOUND, CTL_INSTR_SOUND_FILES)),
-            PropertyRow {
-                id: 4,
-                label: ctl_or_str(host, CTL_INSTR_LOCALIZATION_LABEL, IDS_INSTR_LOCALIZATION),
-                value: PropertyValue::Text(host.label_text(CTL_INSTR_LOCALIZATION)),
-            },
-        ];
-        let instruction_text_props = vec![
-            PropertyRow {
-                id: 1,
-                label: ctl_or_str(host, CTL_INSTR_TEXT_LABEL, IDS_INSTR_TEXT),
-                value: PropertyValue::Text(host.label_text(CTL_INSTR_TEXT)),
-            },
-            PropertyRow {
-                id: 2,
-                label: ctl_or_str(host, CTL_INSTR_HINTS_LABEL, IDS_INSTR_HINTS),
-                value: PropertyValue::Text(host.label_text(CTL_INSTR_HINTS)),
-            },
-            PropertyRow {
-                id: 3,
-                label: ctl_or_str(host, CTL_INSTR_AFTERMATH_LABEL, IDS_INSTR_AFTERMATH),
-                value: PropertyValue::Text(host.label_text(CTL_INSTR_AFTERMATH)),
-            },
-        ];
-
         let groups_tree: Vec<TreeNode> = host
             .list_lines(CTL_UNIT_LIST)
             .into_iter()
@@ -1074,8 +1039,6 @@ impl Snapshot {
             instr_import_label,
             instr_export_label,
             instr_full,
-            instruction_media_props,
-            instruction_text_props,
             groups_tree,
             selected_group,
             tech_player_label,
@@ -1199,9 +1162,8 @@ pub enum Action {
         control: u32,
         back: bool,
     },
-    /// Enter in the toolkit edit box `control` (its `ProcessEnterKey`: a line break in a text box, then the box's
-    /// Enter event, the `///` text lookup).
-    EnterKey(u32),
+    /// Resolve an explicit `///` lookup against the editor draft.
+    ResolveInstruction(u32),
     /// A list's scroll bar or wheel input on the toolkit's bar.
     ListScroll(scroll::ListScrollCall),
     /// The toolkit form's mouse location set to the design point (`UIForm::UpdateMouseLocation`).
@@ -1235,11 +1197,8 @@ pub enum Message {
     AreaListEvent(u32),
     CenterOnArea,
     // Instructions
-    InstructionMediaChanged(PropertyChange),
-    InstructionTextChanged(PropertyChange),
     ImportText,
     ExportText,
-    FindText,
     // Groups (unit list)
     GroupTreeSelect(u32),
     // Tech (`screens/editor_players.rs:691-733`)
@@ -1284,6 +1243,10 @@ pub enum Message {
     /// Enter in a text box or the localization file name.
     SubmitText(u32),
     InstructionScroll(scroll::ListScrollCall),
+    RevealInstruction {
+        control: u32,
+        row: usize,
+    },
     /// A list's scroll bar or wheel input.
     ListScroll(scroll::ListScrollCall),
     /// The pointer moved to the design point (`x`, `y`): the toolkit form's mouse location, for its controls'
@@ -1617,17 +1580,8 @@ impl EditorSubscreensScreen {
             }
             Message::AreaListEvent(ev) => vec![Action::ScenarioEvent(ev)],
             Message::CenterOnArea => vec![Action::ScenarioEvent(EE_SCREENS_SE_CENTER_CAMERA_ON_AREA)],
-            Message::InstructionMediaChanged(change) => {
-                apply_property_change(&mut self.snapshot.instruction_media_props, change);
-                Vec::new()
-            }
-            Message::InstructionTextChanged(change) => {
-                apply_property_change(&mut self.snapshot.instruction_text_props, change);
-                Vec::new()
-            }
             Message::ImportText => vec![Action::TriggerControl(CTL_INSTR_IMPORT)],
             Message::ExportText => vec![Action::TriggerControl(CTL_INSTR_EXPORT)],
-            Message::FindText => vec![Action::ScenarioEvent(EE_SCREENS_SE_FIND_TEXT)],
             Message::GroupTreeSelect(id) => {
                 self.snapshot.selected_group = Some(id);
                 if id > 0 {
@@ -1691,6 +1645,10 @@ impl EditorSubscreensScreen {
                 self.show_combo_text(control, text);
                 vec![Action::CommitComboLine { control, line }]
             }
+            Message::RevealInstruction { control, row } => {
+                self.reveal_instruction(control, row);
+                Vec::new()
+            }
             Message::InstructionScroll(call) => {
                 self.scroll_instruction(call);
                 Vec::new()
@@ -1741,8 +1699,8 @@ impl EditorSubscreensScreen {
                 }
             }
             Message::SubmitText(control) => {
-                if INSTR_TEXT_BOXES.contains(&control) || control == CTL_INSTR_LOCALIZATION {
-                    vec![Action::EnterKey(control)]
+                if INSTR_TEXT_BOXES.contains(&control) {
+                    vec![Action::ResolveInstruction(control)]
                 } else {
                     Vec::new()
                 }
@@ -2927,7 +2885,12 @@ impl EditorSubscreensScreen {
                         ..container::Style::default()
                     })
                     .into();
-                edit_box(theme::bevel_frame(inner, 2.0, true), control, value, text_sz, h * sy, true)
+                let shown = theme::bevel_frame(inner, 2.0, true);
+                if let Some(i) = INSTR_TEXT_BOXES.iter().position(|&id| id == control) {
+                    self.instruction_input(i, value, shown)
+                } else {
+                    edit_box(shown, control, value, text_sz, h * sy, true)
+                }
             };
 
         let instr_btn = |key: &'static str, caption: &'a str, msg: Message| -> Element<'a, Message, R> {
@@ -2995,9 +2958,9 @@ impl EditorSubscreensScreen {
             let window = self.instruction_windows[i].as_ref();
             let visible = window.map_or(value, |w| w.text.as_str());
             let field = dark_box(control, value, visible, 965.0, 120.0, true);
-            let mut field = ProbeWrap::new(keys[i], value, field).into();
+            let field = ProbeWrap::new(keys[i], value, field).into();
+            let field = scroll::with_wheel(field, control, Message::InstructionScroll);
             if let Some(window) = window {
-                field = scroll::with_wheel(field, control, Message::InstructionScroll);
                 let art = scroll::BarArt {
                     up: &self.assets.chrome.scroll_up_normal,
                     thumb: &self.assets.chrome.scroll_thumb,
@@ -3015,6 +2978,9 @@ impl EditorSubscreensScreen {
                     Message::InstructionScroll,
                 );
                 layers.push(place(r.left, r.top, w, h, bar));
+            } else {
+                // Keep the input at the same widget-tree index when a bar appears or disappears.
+                layers.push(Space::new().into());
             }
             layers.push(place(20.0, instructions::TOPS[i], 965.0, 120.0, field));
         }

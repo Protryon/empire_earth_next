@@ -355,7 +355,6 @@ fn players_areas_instructions_groups_tech_dispatch_correctly() {
     );
     assert_eq!(screen.update(Message::ImportText), vec![Action::TriggerControl(CTL_INSTR_IMPORT)]);
     assert_eq!(screen.update(Message::ExportText), vec![Action::TriggerControl(CTL_INSTR_EXPORT)]);
-    assert_eq!(screen.update(Message::FindText), vec![Action::ScenarioEvent(EE_SCREENS_SE_FIND_TEXT)]);
 
     // Groups (unit list) subscreen
     screen.update(Message::SelectSubscreen(SubscreenKind::Groups));
@@ -1026,7 +1025,7 @@ fn checks_sliders_and_buttons_reach_the_toolkit_controls() {
 }
 
 #[test]
-fn instructions_boxes_type_into_the_toolkit_and_enter_runs_its_enter() {
+fn instructions_edit_the_complete_draft_and_forward_lookup_requests() {
     let mut screen = EditorSubscreensScreen::new(
         synthetic_assets(),
         Snapshot::read(&mut FakeSubscreensHost::sample(TAB_INSTRUCTIONS as usize)),
@@ -1039,7 +1038,7 @@ fn instructions_boxes_type_into_the_toolkit_and_enter_runs_its_enter() {
     let long = "x".repeat(300);
     let actions = screen.update(Message::EditCell { control: CTL_INSTR_LOCALIZATION, text: long });
     assert_eq!(actions, vec![Action::SetEditText { control: CTL_INSTR_LOCALIZATION, text: "x".repeat(256) }]);
-    assert_eq!(screen.update(Message::SubmitText(CTL_INSTR_TEXT)), vec![Action::EnterKey(CTL_INSTR_TEXT)]);
+    assert_eq!(screen.update(Message::SubmitText(CTL_INSTR_TEXT)), vec![Action::ResolveInstruction(CTL_INSTR_TEXT)]);
     assert_eq!(screen.update(Message::SubmitText(HUMAN + ROW_NAME)), vec![]);
 }
 
@@ -1125,7 +1124,8 @@ fn simulator_toggles_a_pair_and_an_option_and_types_the_history() {
     ui.tap_key(iced_core::keyboard::key::Named::Enter);
     let msgs: Vec<Message> = ui.into_messages().filter(|m| !matches!(m, Message::PointerMoved { .. })).collect();
     assert!(msgs.contains(&Message::EditCell { control: CTL_INSTR_HISTORY, text: "A".into() }), "{msgs:?}");
-    assert!(msgs.contains(&Message::SubmitText(CTL_INSTR_HISTORY)), "{msgs:?}");
+    assert!(msgs.contains(&Message::EditCell { control: CTL_INSTR_HISTORY, text: "A\n".into() }), "{msgs:?}");
+    assert!(!msgs.contains(&Message::SubmitText(CTL_INSTR_HISTORY)), "{msgs:?}");
 }
 
 #[test]
@@ -1264,4 +1264,52 @@ fn instructions_scroll_independently_without_truncating_the_edits() {
     screen.set_snapshot(Snapshot::read(&mut host));
     assert!(screen.instruction_windows[2].is_none());
     assert_eq!(screen.instruction_windows[1].as_ref().unwrap().scroll.top, 1);
+}
+
+#[test]
+fn instructions_place_the_caret_at_a_clicked_line_and_resolve_lookup_on_enter() {
+    use iced_core::{keyboard::key::Named, Point};
+    theme::load_test_fonts();
+    let mut host = FakeSubscreensHost::sample(TAB_INSTRUCTIONS as usize);
+    host.labels.insert(CTL_INSTR_HINTS, "First\nSecond\nThird".into());
+    let screen = EditorSubscreensScreen::new(synthetic_assets(), Snapshot::read(&mut host));
+    let mut ui: Simulator<'_, Message, Theme, Cpu> =
+        Simulator::with_size(Settings::default(), SIZE, screen.view::<Cpu>(SIZE));
+    click_at(&mut ui, Point::new(23.0, 244.0));
+    ui.typewrite("é");
+    ui.tap_key(Named::Home);
+    ui.tap_key(Named::ArrowDown);
+    ui.tap_key(Named::End);
+    ui.tap_key(Named::Enter);
+    ui.typewrite("Fourth");
+    ui.tap_key(Named::ArrowUp);
+    ui.tap_key(Named::Home);
+    ui.tap_key(Named::Backspace);
+    click_at(&mut ui, Point::new(35.0, 365.0));
+    ui.typewrite("///20549");
+    ui.tap_key(Named::Enter);
+    let msgs = ui.into_messages().collect::<Vec<_>>();
+    for text in ["First\néSecond\nThird", "First\néSecond\nThird\nFourth", "First\néSecondThird\nFourth"] {
+        assert!(msgs.contains(&Message::EditCell { control: CTL_INSTR_HINTS, text: text.into() }), "{msgs:?}");
+    }
+    assert!(msgs.contains(&Message::SubmitText(CTL_INSTR_HISTORY)), "{msgs:?}");
+    assert_eq!(msgs.iter().filter(|msg| matches!(msg, Message::SubmitText(_))).count(), 1);
+}
+
+#[test]
+fn instructions_end_and_home_stay_on_the_same_soft_wrapped_row() {
+    use iced_core::{keyboard::key::Named, Point};
+    theme::load_test_fonts();
+    let mut host = FakeSubscreensHost::sample(TAB_INSTRUCTIONS as usize);
+    let document = "wide words ".repeat(30);
+    host.labels.insert(CTL_INSTR_TEXT, document.clone());
+    let screen = EditorSubscreensScreen::new(synthetic_assets(), Snapshot::read(&mut host));
+    let mut ui: Simulator<'_, Message, Theme, Cpu> =
+        Simulator::with_size(Settings::default(), SIZE, screen.view::<Cpu>(SIZE));
+    click_at(&mut ui, Point::new(33.0, 85.0));
+    ui.tap_key(Named::End);
+    ui.tap_key(Named::Home);
+    ui.typewrite("X");
+    let msgs = ui.into_messages().collect::<Vec<_>>();
+    assert!(msgs.contains(&Message::EditCell { control: CTL_INSTR_TEXT, text: format!("X{document}") }), "{msgs:?}");
 }

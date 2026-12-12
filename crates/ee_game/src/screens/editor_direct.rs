@@ -481,25 +481,8 @@ pub fn se(form: Cpp, entity: Cpp, op: u32, a: u32, b: u32) -> Option<u32> {
             }
             0
         }
-        EE_SCREENS_SE_OP_EDIT_LINES => direct::edit_call(entity, EeUiEditCall::LineCount, 0, 0).unwrap_or(0) as u32,
         _ => return None,
     })
-}
-
-/// `ee_screenscpp_se_text`'s text: the edit box `entity`'s line `arg` (`EE_SCREENS_SE_TEXT_EDIT_LINE`), else the
-/// language string `arg` (empty when there is none).
-pub fn se_text(entity: Cpp, which: u32, arg: u32) -> Vec<u8> {
-    if which == crate::screens::scenario_editor::EE_SCREENS_SE_TEXT_EDIT_LINE {
-        let p = direct::edit_call(entity, EeUiEditCall::Line, arg as u32 as isize, 0).unwrap_or(0);
-        // SAFETY: the edit box's line bytes (or NULL)
-        return unsafe { direct::c_bytes(p as *const c_void) };
-    }
-    string(arg as i32)
-}
-
-/// `ee_screenscpp_se_set_text`: the edit box `entity`'s text set to the bytes (as `UWideString(std::string(...))`).
-pub fn se_set_text(entity: Cpp, text: &[u8]) {
-    edit_set_text(entity, text);
 }
 
 // ---------------------------------------------------------------------------------------- the shared maker's host

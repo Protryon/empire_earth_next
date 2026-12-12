@@ -1,4 +1,5 @@
 //! Local viewports for the three scenario text fields. The host always stores the complete text.
+mod input;
 use super::*;
 use ee_base::plat_ui::{
     rect::{UiPoint, UiRect},
@@ -23,11 +24,10 @@ pub(super) struct Window {
 }
 
 impl EditorSubscreensScreen {
-    pub(super) fn instruction_window(&self, index: usize, top: u32) -> Option<Window> {
-        let value = self.snapshot.instr_full.fields()[index];
-        if value.is_empty() {
-            return None;
-        }
+    fn instruction_geometry(
+        &self,
+        index: usize,
+    ) -> Option<(TextBoxGeometry, std::rc::Rc<crate::iced_ui::toolkit_text::ToolkitFont>)> {
         let y = TOPS[index];
         let bounds = Rectangle { x: 20.0, y, width: 965.0, height: 120.0 };
         let design = theme::DESIGN.height;
@@ -37,6 +37,40 @@ impl EditorSubscreensScreen {
             border: 2,
             font_height: font.line_height(),
         };
+        Some((geometry, font))
+    }
+
+    pub(super) fn instruction_input<'a, R: UiRenderer + 'static>(
+        &self,
+        index: usize,
+        value: &'a str,
+        shown: Element<'a, Message, R>,
+    ) -> Element<'a, Message, R> {
+        let control = INSTR_TEXT_BOXES[index];
+        let Some((geometry, font)) = self.instruction_geometry(index) else {
+            return edit_box(shown, control, value, 11.5, 120.0, true);
+        };
+        let top = self.instruction_windows[index].as_ref().map_or(0, |window| window.scroll.top);
+        let input = Element::new(input::Input { control, value, geometry, font, top });
+        Stack::with_children(vec![shown, input]).width(Length::Fill).height(Length::Fill).into()
+    }
+
+    pub(super) fn reveal_instruction(&mut self, control: u32, row: usize) {
+        let Some(index) = INSTR_TEXT_BOXES.iter().position(|&id| id == control) else { return };
+        let Some(window) = &self.instruction_windows[index] else { return };
+        let scroll = window.scroll;
+        if !scroll.window(window.lines).contains(&row) {
+            let top = if row < scroll.top { row } else { (row + 1).saturating_sub(scroll.shown) };
+            self.instruction_windows[index] = self.instruction_window(index, top as u32);
+        }
+    }
+
+    pub(super) fn instruction_window(&self, index: usize, top: u32) -> Option<Window> {
+        let value = self.snapshot.instr_full.fields()[index];
+        if value.is_empty() {
+            return None;
+        }
+        let (geometry, font) = self.instruction_geometry(index)?;
         let view =
             text_box::view(&geometry, value.as_bytes(), top, &mut |s| font.measure(&String::from_utf8_lossy(s)) as f32);
         let bar = view.bar?;

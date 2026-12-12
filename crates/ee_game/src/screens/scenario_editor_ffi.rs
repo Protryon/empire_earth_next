@@ -14,7 +14,7 @@ impl SeHost for Editor<'_> {
         }
     }
 
-    // (the toolkit's ops and the texts answered in Rust: editor_direct.rs)
+    // (the toolkit's ops answered in Rust: editor_direct.rs)
     fn call(&mut self, op: u32, a: u32, b: u32) -> u32 {
         if let Some(r) = crate::screens::editor_direct::se(self.0 .0, self.0 .1, op, a, b) {
             return r;
@@ -36,12 +36,6 @@ impl SeHost for Editor<'_> {
             ) as u32,
             _ => 0,
         }
-    }
-    fn text(&mut self, which: u32, arg: u32) -> Vec<u8> {
-        crate::screens::editor_direct::se_text(self.0 .1, which, arg)
-    }
-    fn set_edit_text(&mut self, text: &[u8]) {
-        crate::screens::editor_direct::se_set_text(self.0 .1, text)
     }
 }
 
