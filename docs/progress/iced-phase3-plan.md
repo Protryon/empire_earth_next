@@ -1480,6 +1480,47 @@ Decided by the owner on 2026-12-10 (recorded by `p3-0`). They override the secti
       `sim capture: PASS (3 digests equal to golden_cpp_effects.txt)`;
     - the harness selftest's fixture and slot parts: ALL PASS. (A full selftest stops in its in-process `probe` part
       on the legacy debugger harness's layout, `no layout for class EEPhysics`, which nothing here touches.)
+- 2026-12-11, `p3-6h` (P3-6 step 3's leftovers, part 3; branch `p3-6h`; part 1, 45e5d8f6a, merged as 9614f9cb1):
+  - The two tests that failed with `--features test_profile` (`the_golden_logics_replays`,
+    `init_logic_error_state_and_retry_restart`): the test profile's instant master-server lookup failure was taken in
+    the drivers too; it is now the game's only (66a944262).
+  - RoutingLogic's flows as continuations (45e5d8f6a): its status waits begun (`wait_then`: ConnectToServer's three,
+    CreateGroup, JoinGroup's runs with the password asked again, Quick Play's game list and pings, the moderation op,
+    the bad user list, the add-friend user-id lookup, the room directory's query), its six dialogs asked
+    (`ask_then`, a typed `RouteDialog`; the add friend and password texts from the answer), Quick Play's question
+    asked, its boxes shown; `LobbyLeaveGame(true)` asked through the staging logic (`leave_game_asked`). HostGame
+    and JoinGame answer 2 while their waits run; the staging logic's host is pending like its join (`host_pending`,
+    `net_host_finished`). A driver's world runs the continuations inside the call, so golden_routelogic replays
+    unchanged against the new form. `set_dialog_input`, `push_dialog_with_input` and `DialogInputTarget` are gone.
+  - The lobby's events from the game's pump (a579329fa): while the lobby is driven, `window_pump` reads the event,
+    the iced screens over the lobby take theirs (`offer_lobby`, the filter's routing), the rest is the lobby window
+    manager's pass event (`gamewin::drive(Some(event))`, `EeWonPlatEventSource::Given`, `EeWonPlatEvent::of_input`
+    from the header and the union's widest member, read where the pump read them). Deleted: PlatWindowWaitEvent's
+    filter (`set_wait_filter`, `wait_filter`, `PlatInput`), `install_lobby_filter`, `ModalPumpState` and its tests.
+  - Not deleted, and why: `EndDialog`'s loop path, `wmobj::do_dialog` and `message_loop` still have a game caller,
+    the WON GUI shell's message box (`shell_msgbox::ee_won_msgbox_run`), reached only from the config reader's
+    parse-time box (`ShowParseTime`, a debug setting); the driver worlds and goldens use them too
+    (wmobj_tests, golden_dlglogic over DialogLogic's nested halves).
+  - Still able to run a nested loop in the game: only that parse-time box. Unreachable in the game now, kept for the
+    drivers and their goldens (P3-7 deletes them with their classes): DialogLogic's nested halves (`do_dialog`,
+    `show_status`, `run_op_with_status`, `show_ok_cancel`) and their game-side handlers (hostops `DoDialog`, gameprv
+    `DoDialog` / `RunDialog`, lobbyops `YesNo` / `RunOpWithStatusMode` / `RunOpWithStatusRows`,
+    `lobbyprv::run_with_status`), the staging logic's nested `yes_no` (`leave_game(true)`), the old LAN and staging
+    composites (`StJoinOpRun`, `LanConnectTo`, `LanRecvReply`, `RunWaitOp`), lobbyrun's `Run` (`MessageLoop`, the
+    failure dialog's run), eeglue's `run_connect_dialog`.
+  - Census (against 487bc1125, ee_won_lobby): unsafe blocks 579 -> 578, unsafe total 660 -> 659, ptr casts 821 -> 820;
+    ee_won_gui, ee_base and ee_game unchanged. A draft's `which: isize` dialog number and `kind: u32` event header
+    counted as integer dispatchers: typed (`RouteDialog`, `&PlatInputEvent`). The ratchet passes.
+  - Checks (Windows): part 1 (45e5d8f6a): both builds; clippy `-D warnings`; the ratchet; `gates.sh` GATES PASS (tour;
+    ai-game time-cap, alive_computers [2, 3], classic_lua both; lan-game); `iced_compare --reference --exercise won`
+    COMPARE PASS 33/33 (`--password-join` in it). The tip (a579329fa merged with origin/rust 487bc1125..d7519f590):
+    both builds; workspace tests 7,649 pass, 0 fail (the gate's own run first aborted in ee_render,
+    STATUS_STACK_BUFFER_OVERRUN under load, the known flake); workspace clippy `-D warnings` and rustfmt clean;
+    `gates.sh`: the first run's tour failed once ("no 3D drawn" after a camera move, both builds compiling beside it)
+    with ai-game and lan-game passing, the rerun GATES PASS (tour; ai-game time-cap, alive_computers [2, 3],
+    classic_lua both, units [5, 28, 27]; lan-game); `iced_compare --reference --exercise won` COMPARE PASS 33/33,
+    the iced dialogs typed and clicked through the pump's routing. The harness is unchanged (no selftest needed).
+    EE-SIM not run: no screen or path it drives changed.
 - 2026-12-11, `p3-3a` (P3-3 steps 1 and 2: chat_log, pause_menu; branch `p3-3a`, not merged):
   - **chat_log (form 29) model-backed.** No form 29: opened by the main game form's Previous Messages (SwitchTo) or
     the pause menu's (Open) through the screen stack, over the main game form. Its open (CL_OPEN at the push: the

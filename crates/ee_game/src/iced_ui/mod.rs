@@ -50,7 +50,7 @@ pub mod ui_db;
 mod won;
 pub use won::lobby_covered;
 #[cfg(not(test))]
-pub use won::{drive_lobby, install_lobby_filter};
+pub use won::{drive_lobby, PumpedEvent};
 pub mod won_dialogs;
 pub mod won_internet;
 pub mod won_staging;

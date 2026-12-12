@@ -31074,7 +31074,27 @@ Asked: 2,000 net C++ lines; done: -1,992. The round's commits are listed in docs
   --ours FILE` takes the whole file and drops the other side's clean hunks too (it lost rust's deletions in
   `EEAIContinent.h` and `EEAIContinentManager.h` here, and `--theirs` lost this branch's accessor edits in two .cpp
   files, which the compiler caught). Resolve the hunks only: `git checkout -m FILE` recreates the conflict, then
-  keep one side of each `<<<<<<< ours` hunk. This merge also brings rust-lle-rest2's `tools/eemodel/storegate.py`,
+  keep one side of each `
+## RoutingLogic as continuations; the lobby's events from the game's pump (p3-6h, 2026-12-11)
+
+- One code path for the game and the drivers: each wait primitive (`wait_then`, `ask_then`, `yes_no_then`,
+  `leave_then`) runs the host's old op and calls the continuation at once in a driver's world, and begins or asks in
+  the game. The golden then replays against the continuation form itself, which is the proof the new form runs the
+  same ops: golden_routelogic was not re-recorded. What the proof needed: every local the original held over a wait
+  is dropped by hand, in the original's reverse-declaration order, before the caller's continuation (`Kept`,
+  `JoinRun::end`); a value the original read after a wait is still read after it (Quick Play's event, the friend's
+  user id), or the golden shows the op moved.
+- A continuation needs the logic again. `RouteLogicRef` keeps a `Weak` to itself (`Arc::new_cyclic`), so `&self`
+  methods can hand an owned reference to a closure; no global lookup and no address.
+- A call that must answer its caller (`HostGame`, `JoinGame`) answers with what the flow gave if it ended before the
+  call returned (a driver's world, an early failure), else "pending" (2), and the flow's end tells the caller later.
+  The staging logic's host got the pending path its join already had.
+- The census's integer-dispatch heuristic flagged `which: isize` (a dialog number) and `kind: u32` (an event's
+  header): the fixes were a typed `RouteDialog` and taking the header as `&PlatInputEvent`.
+- The wait filter could go once no lobby loop waits on the platform: the pump reads the event and offers it to the
+  iced screens, then hands what is left to the lobby's window manager as that pass's event. Reading the union's
+  widest member (`mText`, all 72 bytes) where the pump already read it carries any event across without a new
+  unsafe read.
   so the converter hash is the shared tree's again (d8c64c3598c0216f).
 - **Gates on the final merge.** Both builds 0/0 (EE-AOC 630 inputs, EE-SIM 631) and the test profile 0/0; the Rust
   gate PASS (4,569 tests); the oracle seeds 2-7 identical to the new ref; the twelve capture profiles at seeds 2-3
