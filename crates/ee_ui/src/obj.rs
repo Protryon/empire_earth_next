@@ -723,10 +723,12 @@ pub enum EeUiOp {
     /// *Pure*: form `a`'s `GetDesignedHeight()`.
     TblFormDesignedHeight = 464,
     /// *Pure*: form `a`'s `GetUseGDIForText()`.
+    #[cfg(test)]
     TblFormGdi = 465,
     /// *Pure*: font `a`'s `GetHeight()`.
     TblFontHeight = 466,
     /// *Pure*: whether font `a` has its `GetFontBitmap()`.
+    #[cfg(test)]
     TblFontHasBitmap = 467,
     /// *Pure*: string `a`'s `GetLength()`.
     #[cfg(test)]
@@ -763,6 +765,7 @@ pub enum EeUiOp {
     /// Font `a`'s `Dereference()`.
     TblFontRelease = 484,
     /// `new GEFontBitmap(the rasterizer, font a, the screen)`.
+    #[cfg(test)]
     TblFontBitmapNew = 485,
     /// The table's `CreateNormalBitmap` (a 0), `CreatePressedBitmap` (1) or `CreateFocusedBitmap` (2) over `f` -> the
     /// bitmap or NULL.
@@ -832,6 +835,7 @@ pub enum EeUiOp {
     /// are its other virtuals on the record's host).
     CtlTabbedTo = 534,
     /// The rasterizer's `Draw(the copied background rhombus, the screen)` (`UIControl::DrawPolygons`, UI round 16).
+    #[cfg(test)]
     CtlDrawCopiedBg = 535,
     /// The virtual `DrawBorder(f, a)` -> its result.
     CtlVirtDrawBorder = 536,
@@ -951,69 +955,6 @@ pub enum EeUiOp {
     /// Hot key `a`'s `SetEnabled(b != 0)`.
     GrpSetEnabled = 649,
 
-    // ---- the file lists (R6 ui round 21, filelistobj.rs): on the list box or combo box
-    /// `DeleteAllEntries()`.
-    #[cfg(test)]
-    FlDeleteAll = 650,
-    /// Path `a`'s `GetDirectoryCount()`.
-    #[cfg(test)]
-    FlDirCount = 651,
-    /// Search `a`: path `b`'s directory `c` into its directory, then the directory's `GetFirstFile` -> its result.
-    #[cfg(test)]
-    FlDirFirst = 652,
-    /// Search `a`'s `GetNextFile` -> its result.
-    #[cfg(test)]
-    FlNext = 653,
-    /// Search `a`'s `GetFirstFile` again (the original's call after each directory; the result unused).
-    #[cfg(test)]
-    FlRewind = 654,
-    /// A new search (the original's `FSFileSpec` locals: the file and the directory) -> it.
-    #[cfg(test)]
-    FlSearchNew = 655,
-    /// `delete` search `a`.
-    #[cfg(test)]
-    FlSearchDelete = 656,
-    /// Search `a`'s file name's length in bytes.
-    #[cfg(test)]
-    FlNameLength = 657,
-    /// Search `a`'s file name copied into `b` (`c` bytes, NUL included).
-    #[cfg(test)]
-    FlNameCopy = 658,
-    /// `AppendLine(a)`: `a` NUL-terminated bytes.
-    #[cfg(test)]
-    FlAppend = 659,
-    /// `InsertLine(a, 0, UWSNoCaseAlphaSort())` (the combo box's list's): `a` NUL-terminated bytes.
-    #[cfg(test)]
-    FlInsertSorted = 660,
-    /// `GetCurrentSelection` -> its result, the selection's bits in `f[0]`.
-    #[cfg(test)]
-    FlSelection = 661,
-    /// Line `a`'s (`GetData(a)`) length in bytes.
-    #[cfg(test)]
-    FlLineLength = 662,
-    /// Line `a` copied into `b` (`c` bytes, NUL included).
-    #[cfg(test)]
-    FlLineCopy = 663,
-    /// Path `b`'s `FindFile(a)` (NUL-terminated bytes) and, when found, the file's `Delete()` (the file then
-    /// deleted) -> the delete's result, else the lookup's; `f[0]`'s bits 1 when found.
-    #[cfg(test)]
-    FlDeleteFile = 664,
-    /// `DeleteLine(a)`.
-    #[cfg(test)]
-    FlDeleteLine = 665,
-    /// Path `a`'s `Reference()`.
-    #[cfg(test)]
-    FlPathReference = 666,
-    /// Path `a`'s `Dereference()`.
-    #[cfg(test)]
-    FlPathRelease = 667,
-    /// Line `a`'s `SetOpacity(f[0])`.
-    #[cfg(test)]
-    LineSetOpacity = 668,
-    /// The virtual `DrawBorder(f, a)` -> its result.
-    #[cfg(test)]
-    DrawBorder = 669,
-
     // ---- the list boxes' lines for the direct path (R6 game screens B, round 3: `UIListBoxRust<T>::Op`)
     /// `GetLineCount()`: the lines (`mData.size()`).
     ListLineCount = 670,
@@ -1055,7 +996,7 @@ impl EeUiOp {
     pub fn is_pure(self) -> bool {
         use EeUiOp::*;
         #[cfg(test)]
-        if matches!(self, MgrFormUseGdi | MgrBlending) {
+        if matches!(self, MgrFormUseGdi | MgrBlending | TblFormGdi | TblFontHasBitmap) {
             return true;
         }
         matches!(
@@ -1152,9 +1093,7 @@ impl EeUiOp {
                 | TblFormById
                 | TblFormExclusive
                 | TblFormDesignedHeight
-                | TblFormGdi
                 | TblFontHeight
-                | TblFontHasBitmap
                 | TblStringLength
                 | CtlFormControl
                 | CtlSlotLeftDown

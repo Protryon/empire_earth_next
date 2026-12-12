@@ -1,5 +1,5 @@
 //! The scenario editor's main form whole in Rust (`EEUIFScenarioEditor`, once `Scenario Editor/EEUIFScenarioEditor.cpp`
-//! 0x19cc39..0x1a0315): its constructor (the button texture, the edge scroll, the poll, the backgrounds, the mini
+//! 0x19cc39..0x1a0315): its constructor (the edge scroll, the poll, the backgrounds, the mini
 //! map, the player combo box, the load status and help label, the brush group, the seven tab groups,
 //! the toolbar and viewport model, the camera's events and the hot keys), the destructor, the
 //! tabs (`SelectTab`, `LeaveTab`, the full view), `Open`, `CopyData`, `DrawBackground`, `UpdateKeyboard`,
@@ -27,7 +27,6 @@ use crate::screens::editor_players::SeplHost;
 
 // ---- the form's slots (`ee_screens_sefm_get` / `_set`)
 
-pub const EE_SCREENS_SEFM_BUTTON_TEXTURE: u32 = 0;
 pub const EE_SCREENS_SEFM_EDGE_SCROLL: u32 = 1;
 pub const EE_SCREENS_SEFM_POLL: u32 = 2;
 pub const EE_SCREENS_SEFM_PANEL_BACKGROUND: u32 = 3;
@@ -105,8 +104,7 @@ pub const EE_SCREENS_SEFM_IDS_SE_MAP_NONE: u32 = 20009;
 
 // ---- the form's host (`ee_screenscpp_sefm`)
 
-/// The button texture (`textures\SE Buttons`, referenced), the edge scroll, the poll (500, started), the panel's
-/// bitmap (`textures\scenpart`) and the full view's background (`textures\Scenfull`) made into the five words at p0.
+/// Build the edge scroll, poll, panel bitmap and full background into the four output handles.
 pub const EE_SCREENS_SEFM_OP_BASICS: u32 = 800;
 /// The tab group i0 (`kEditorTab*`) made from the index *p1 (advanced) -> into p0 (NULL for another group).
 pub const EE_SCREENS_SEFM_OP_TAB_GROUP: u32 = 806;
@@ -128,7 +126,7 @@ pub const EE_SCREENS_SEFM_OP_ADD_HOT_KEY: u32 = 815;
 /// The grab scroll (`EECreateGrabScroll(1)`) -> into p0 / released (`EEReleaseGrabScroll(1)`).
 pub const EE_SCREENS_SEFM_OP_GRAB_SCROLL: u32 = 816;
 pub const EE_SCREENS_SEFM_OP_RELEASE_GRAB_SCROLL: u32 = 817;
-/// p0 dereferenced as an event (i0 = 0), a texture (1), a bitmap (2), an action (3) or the edge scroll (4).
+/// p0 dereferenced as an event (i0 = 0), a bitmap (1), an action (2) or the edge scroll (3).
 pub const EE_SCREENS_SEFM_OP_DEREFERENCE: u32 = 819;
 /// p0 deleted as a control (i0 = 0), a tab group (1), the poll (2) or the full background (3).
 pub const EE_SCREENS_SEFM_OP_DELETE: u32 = 820;
@@ -386,10 +384,9 @@ pub(crate) const CIV_BUILDER_ID: u32 = 17;
 pub const EE_SCREENS_SEFM_IDS_CIVILIZATION_BUILDER_TOOL: u32 = 8537;
 /// What `EE_SCREENS_SEFM_OP_DEREFERENCE` releases.
 const DEREF_EVENT: i32 = 0;
-const DEREF_TEXTURE: i32 = 1;
-const DEREF_BITMAP: i32 = 2;
-const DEREF_ACTION: i32 = 3;
-const DEREF_SCROLL: i32 = 4;
+const DEREF_BITMAP: i32 = 1;
+const DEREF_ACTION: i32 = 2;
+const DEREF_SCROLL: i32 = 3;
 /// The editor's control group 0 (the form's own controls).
 const GROUP_FORM: i32 = 0;
 
@@ -527,10 +524,9 @@ impl EditorForm {
     /// The constructor's controls and events (after `SetRectangle`; the civilization and the music name are the
     /// shell's), the map tab checked last.
     pub fn build<H: EditorFormHost + ?Sized>(&self, h: &mut H) {
-        let mut basics = [0usize; 5];
+        let mut basics = [0usize; 4];
         op(h, EE_SCREENS_SEFM_OP_BASICS, [basics.as_mut_ptr() as usize, self.shell, 0], [0; 4], [0.0; 4]);
         for (k, slot) in [
-            EE_SCREENS_SEFM_BUTTON_TEXTURE,
             EE_SCREENS_SEFM_EDGE_SCROLL,
             EE_SCREENS_SEFM_POLL,
             EE_SCREENS_SEFM_PANEL_BACKGROUND,
@@ -687,7 +683,6 @@ impl EditorForm {
             delete(h, self.get(EE_SCREENS_SEFM_GROUP + i), 1);
         }
         deref(h, self.quick_action.swap(0, Ordering::Relaxed), DEREF_ACTION);
-        deref(h, self.get(EE_SCREENS_SEFM_BUTTON_TEXTURE), DEREF_TEXTURE);
         delete(h, self.get(EE_SCREENS_SEFM_POLL), 2);
         delete(h, self.get(EE_SCREENS_SEFM_FULL_BACKGROUND), 3);
         deref(h, self.get(EE_SCREENS_SEFM_ZOOM_IN_EVENT), DEREF_EVENT);

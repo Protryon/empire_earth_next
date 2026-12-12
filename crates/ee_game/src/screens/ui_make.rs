@@ -10,6 +10,7 @@ use core::ffi::{c_char, c_void};
 use core::mem::offset_of;
 use core::ptr::{self, addr_of_mut};
 
+use ee_base::plat_ui::layout::Layout;
 use ee_base::ustring::{ee_uwstring_delete, ee_uwstring_new, ee_uwstring_new_text, EeUWideStringObj};
 use ee_render::ge::cppobj::{CppUString, CppUWideString};
 use ee_ui::bgobj::{
@@ -24,10 +25,9 @@ use ee_ui::controlobj::EeUiControlKind;
 use ee_ui::direct::{self, Cpp};
 use ee_ui::formobj::{
     ee_ui_form_free, ee_ui_form_kind, ee_ui_form_new, ee_ui_form_new_db, ee_ui_form_set_kind, ee_ui_form_virtual,
-    EeUiFormCall, EeUiFormKind, EeUiFormSlot, FormRef,
+    EeUiFormKind, EeUiFormSlot, FormRef,
 };
 use ee_ui::ids::UIControlType;
-use ee_ui::layout::Layout;
 use ee_ui::listobj::EeUiListKind;
 use ee_ui::lle_control::{free_box, RustControlHead};
 use ee_ui::lle_make::{init_head, init_lbstring_in_place, manager_bitmap, CppWideVec, RustLBString};
@@ -1175,15 +1175,6 @@ pub(crate) fn mg_hot_key_event_new(button: usize, pressed: bool) -> usize {
         button,
         usize::from(pressed),
     ) as usize
-}
-
-pub(crate) fn sba_font_bitmap_new(font: usize, form: usize) {
-    let mgr = direct::form_call(form as Cpp, EeUiFormCall::Manager, 0, 0) as Cpp;
-    let rast = direct::manager_call(mgr, EeUiManagerCall::Rasterizer, 0, 0, 0) as *mut c_void;
-    let screen = direct::manager_call(mgr, EeUiManagerCall::Screen, 0, 0, 0) as u32;
-    // SAFETY: live rasterizer and font; release the initial reference immediately as C++ did
-    let fb = unsafe { ee_render::ge::cppobj::made::font_bitmap_make(rast, font as *mut c_void, screen) };
-    crate::screens::obj_direct::ref_release(fb as usize);
 }
 
 pub(crate) fn uim_delete_wstring(text: usize) {

@@ -2,8 +2,7 @@
 //! enabled techs, id 0x154, and the disabled ones, 0x155). The list keeps its tech ids (one per line) and the lines
 //! to mark; `Rebuild` sorts the ids with MSVC's `std::sort` (`ee_sim::units::msvc_sort`: the order of techs of equal
 //! names is the introsort's, so it must be that sort) by epoch then name, or by name, and rewrites the lines; `Fill`
-//! moves lines to the other list; `CopyData` marks the visible techs related to the selected one and `DrawPolygons`
-//! draws a blue bar behind each. The tech tree, the strings' ids and the drawing are the host's.
+//! moves lines to the other list. CopyData marks dependencies so iced can highlight related technologies.
 
 use core::cell::{Cell, RefCell};
 use core::ffi::CStr;
@@ -71,8 +70,6 @@ pub const EE_SCREENS_SH_TECH_OBSOLETE: u32 = 0x5e;
 pub const EE_SCREENS_SH_TECH_OBSOLETED: u32 = 0x5f;
 /// The player tab's `MarkPlayerChanged(the edited player's id, false)`.
 pub const EE_SCREENS_SH_TECH_MARK_PLAYER: u32 = 0x60;
-/// The list's blue bars: `a` the lines (u32s), `b` their count (`DrawPolygons`' loop) -> the last draw's result.
-pub const EE_SCREENS_SH_TECH_BARS: u32 = 0x61;
 
 /// The enabled list, the disabled list; Display Epochs (0x15e), the Technologies page (0x14d).
 const TECH_LIST: u32 = 0x154;
@@ -230,7 +227,7 @@ impl Kind for TechList {
         c"EESEUITechListBox"
     }
     fn overrides(&self) -> u64 {
-        1 << EE_SCREENS_SV_COPY_DATA | 1 << EE_SCREENS_SV_DRAW_POLYGONS
+        1 << EE_SCREENS_SV_COPY_DATA
     }
     fn init(&self, c: &Ctx) {
         c.call_f(EE_SCREENS_SH_SELECTED_COLOR, 0, [0.0, 0.38, 0.0, 0.0]);
@@ -266,15 +263,6 @@ impl Kind for TechList {
                     }
                 }
                 r
-            }
-            EE_SCREENS_SV_DRAW_POLYGONS => {
-                let r = c.base(v, a, b, f);
-                let d = self.dependents.borrow().clone();
-                if d.is_empty() {
-                    r
-                } else {
-                    c.call(EE_SCREENS_SH_TECH_BARS, d.as_ptr() as i64, d.len() as i64)
-                }
             }
             _ => c.base(v, a, b, f),
         }

@@ -690,7 +690,7 @@ impl EeUiEdit {
                 crate::draw2d::rhombus_set_rect(self.rhombus, r, || {
                     self.host.op_rect(Op::RhombusSetRect, self.rhombus, 0, r)
                 });
-                result = crate::draw2d::rhombus(self.rhombus, || self.op(Op::RhombusDraw, self.rhombus, 0));
+                result = self.op(Op::RhombusDraw, self.rhombus, 0);
                 if i == u32::MAX {
                     break;
                 }

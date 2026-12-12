@@ -418,7 +418,7 @@ extern "C" fn return_from_game() {
     }
 }
 
-/// Queue the return so it cannot pop a form inside the summary's close handler.
+/// Queue the return after HUD close so the summary swap can finish before the lobby resumes.
 #[cfg(not(test))]
 pub(crate) fn post_return_from_game() {
     glue(ee_won_lobby::eeglue::EeWonEeGlueCall::PostAction, return_from_game as *const () as isize);
@@ -979,16 +979,8 @@ fn host(op: Op, a: isize, b: isize, c: isize) -> Option<isize> {
         use ee_base::plat_sdl::exports::PlatTextInputStart;
         use ee_base::plat_sdl::exports::PlatWindowGetClientSize;
         use ee_base::shim::ShimFfi;
-        use ee_ui::direct;
-        use ee_ui::managerobj::EeUiManagerCall as M;
         use ee_won_lobby::eeglue::EeWonEeGlueCall as GL;
         use ee_won_lobby::gluesplit::game as lobby_game;
-        let ui = || get!(gUIManager);
-        let manager = |call: M, x: isize| {
-            direct::manager_call(ui(), call, x, 0, 0);
-            0
-        };
-        let game_form = || direct::form_by_id(ui(), 30) as isize;
         let mouse = || get!(gMouse) as usize;
         let map_name = |i: isize| {
             let text = crate::gamecpp::with_world_read_lock(|| ee_sim::rmap::object::generator_text(i as u32, true));
@@ -1003,10 +995,9 @@ fn host(op: Op, a: isize, b: isize, c: isize) -> Option<isize> {
                 0
             }
             Op::LobbyClose => glue(GL::Close, 0),
-            Op::ShowGameScreen => glue(GL::ShowGameScreen, 0),
             Op::Hide => {
                 let result = glue(GL::Hide, 0);
-                // ShowGameScreen and LobbySuspend have both completed. Post outside the lock.
+                // The lobby is suspended and its return is armed. Post outside the lock.
                 let pending = join_load().finish();
                 if pending {
                     crate::screens::ui_objects::ui_post_start_loading();
@@ -1017,10 +1008,6 @@ fn host(op: Op, a: isize, b: isize, c: isize) -> Option<isize> {
             Op::SierraUpdate => glue(GL::RunSierraUpdate, 0),
             Op::Show => glue(GL::Show, 1),
             Op::GlueInit => glue(GL::Init, 0),
-            Op::PostReturnFromGame => {
-                post_return_from_game();
-                0
-            }
             Op::PostStartHostedGame => glue(GL::PostAction, start_hosted_game as *const () as isize),
             // the random map types
             Op::NumMapTypes => {
@@ -1095,14 +1082,6 @@ fn host(op: Op, a: isize, b: isize, c: isize) -> Option<isize> {
             }
             Op::IsLobbyOpen => LOBBY_OPEN.load(Ordering::Acquire) as isize,
             Op::IsShown => LOBBY_SHOWN.load(Ordering::Acquire) as isize,
-            // Each match owns a fresh counter. The second open of form 30 returns to the lobby.
-            Op::GameDoneEventNew => {
-                ee_ui::eventobj::event_new(ee_ui::eventobj::EeUiEventKind::LobbyGameDone, 0, 0, 0) as isize
-            }
-            Op::EventDereference => {
-                crate::screens::obj_direct::ref_release(a as usize);
-                0
-            }
             // the lobby's boxes
             Op::BoxReadError | Op::BoxNotInGame | Op::BoxDissolved => {
                 use ee_won_lobby::resource::EeWonLobbyRes as R;
@@ -1195,10 +1174,6 @@ fn host(op: Op, a: isize, b: isize, c: isize) -> Option<isize> {
             }
             // the UI manager (its Rust object: ee_ui direct.rs)
             Op::HasUiManager => have!(gUIManager) as isize,
-            Op::GameForm => game_form(),
-            Op::CurrentForm => direct::manager_call(ui(), M::CurrentForm, 0, 0, 0),
-            Op::PopForm => manager(M::Pop, 0),
-            Op::PushGameForm => manager(M::Push, game_form()),
             Op::RedrawAll => {
                 ee_base::plat_ui::frame::request_redraw();
                 0
@@ -1212,10 +1187,6 @@ fn host(op: Op, a: isize, b: isize, c: isize) -> Option<isize> {
                 0
             }
             Op::MusicVolumeRestore => music_volume(crate::gamecpp::global_objects::with_pref(|p| p.mMusicVolume)),
-            Op::GameFormSetOpenEvent => {
-                direct::form_call(game_form() as direct::Cpp, ee_ui::formobj::EeUiFormCall::SetEvent, 0, a);
-                0
-            }
             // the communications and the user interface (their pointers)
             Op::CommExists => have!(gCommunications) as isize,
             Op::CommClear => {

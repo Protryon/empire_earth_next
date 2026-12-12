@@ -160,6 +160,55 @@ pub(crate) fn player_changed() {
     }
 }
 
+pub(crate) fn diplomacy_grid(shell: usize) -> Option<(crate::screens::editor_players::DiplomacyGrid, usize)> {
+    read_editor(shell, |form| {
+        let model = form.model.lock();
+        (model.diplomacy.clone(), model.player_counts.count() as usize)
+    })
+}
+
+fn show_pair_help(id: i32, delay: u32) {
+    record_help(crate::screens::hud_direct::resource_string(i64::from(id)).unwrap_or_default(), delay);
+}
+
+pub(crate) fn toggle_diplomacy(shell: usize, control: u32) {
+    let mut help = None;
+    update_model(shell, |model| {
+        if let Some(stance) = model.diplomacy.toggle(control) {
+            if model.diplomacy.hovered == Some(control) {
+                help = Some(stance.help());
+            }
+        }
+    });
+    if let Some(id) = help {
+        show_pair_help(id, 0);
+    }
+}
+
+/// Start the delay once per pair, including when crossing two cells with the same stance.
+pub(crate) fn hover_diplomacy(shell: usize, x: i32, y: i32) {
+    use crate::screens::editor_players::{DiplomacyGrid, PlayerPage};
+    let mut changed = None;
+    update_model(shell, |model| {
+        let control = if model.current_tab == crate::screens::editor_groups::TAB_PLAYERS as usize
+            && model.player_page == PlayerPage::Options
+        {
+            DiplomacyGrid::hit(x, y, model.player_counts.count())
+        } else {
+            None
+        };
+        if model.diplomacy.hovered != control {
+            model.diplomacy.hovered = control;
+            changed = Some(control.and_then(|id| model.diplomacy.stance(id)).map(|pair| pair.help()));
+        }
+    });
+    match changed {
+        Some(Some(id)) => show_pair_help(id, 600),
+        Some(None) => record_help(&[], 0),
+        None => {}
+    }
+}
+
 pub(crate) fn player_counts(shell: usize) -> crate::screens::editor_players::PlayerCounts {
     read_editor(shell, |form| form.model.lock().player_counts).unwrap_or_default()
 }

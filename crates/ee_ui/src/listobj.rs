@@ -902,7 +902,7 @@ impl EeUiList {
             result = self.op(Op::PartDrawPolygons, self.bar.get(), 0);
         }
         if f.copied_has_selection {
-            result = crate::draw2d::rhombus(self.copied_selected, || self.op(Op::RhombusDraw, self.copied_selected, 0));
+            result = self.op(Op::RhombusDraw, self.copied_selected, 0);
             if f.copied_has_focus {
                 let r = crate::draw2d::rhombus_rect(self.copied_selected, || {
                     self.host.get_rect(Op::RhombusRect, self.copied_selected)

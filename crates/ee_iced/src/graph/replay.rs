@@ -8,7 +8,7 @@
 //! times and counts), the line, every draw and the copies; each text, line and label goes back to it through
 //! [`GraphHost`] / [`SeriesHost`] in the C++'s order, and the last draw's result is returned as the C++ returned it.
 
-use crate::rect::{float_to_long, um_floor, UiPoint, UiRect};
+use ee_base::plat_ui::rect::{float_to_long, um_floor, UiPoint, UiRect};
 
 /// `kTextSpacing`: the gap around the title, the axis labels and the grid values.
 pub const TEXT_SPACING: f32 = 5.0;
@@ -206,20 +206,12 @@ pub fn draw_grid(
     }
     if grid {
         let across = um_ceil_float(divisions.0 as f32 / zoom);
-        let step = rect.width() / across;
-        let mut column: u32 = 0;
-        while (column as f32) <= across {
-            let x = column as f32 * step;
-            result = h.line(UiPoint { x: rect.left + x, y: rect.top }, UiPoint { x: rect.left + x, y: rect.bottom });
-            column = column.wrapping_add(1);
+        for x in super::grid_positions(rect.left, rect.width(), across as u32) {
+            result = h.line(UiPoint { x, y: rect.top }, UiPoint { x, y: rect.bottom });
         }
         let down = um_ceil_float(divisions.1 as f32 / zoom);
-        let step = rect.height() / down;
-        let mut row: u32 = 0;
-        while (row as f32) <= down {
-            let y = rect.top + row as f32 * step;
+        for y in super::grid_positions(rect.top, rect.height(), down as u32) {
             result = h.line(UiPoint { x: rect.left, y }, UiPoint { x: rect.right, y });
-            row = row.wrapping_add(1);
         }
     }
     result
@@ -419,4 +411,5 @@ pub(crate) fn draw_series(
 }
 
 #[cfg(test)]
+#[path = "tests.rs"]
 mod tests;

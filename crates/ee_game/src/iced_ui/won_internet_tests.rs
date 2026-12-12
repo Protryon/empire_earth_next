@@ -125,6 +125,7 @@ fn sample_rooms() -> Vec<WonRoomRow> {
 fn sample_games() -> Vec<WonGameRow> {
     vec![
         WonGameRow {
+            details: info::Details { can_query: true, ..Default::default() },
             starting_epoch: "Stone Age".into(),
             map_type: "Highlands".into(),
             id: 201,
@@ -139,6 +140,7 @@ fn sample_games() -> Vec<WonGameRow> {
             has_password: false,
         },
         WonGameRow {
+            details: info::Details { can_query: true, ..Default::default() },
             starting_epoch: "Stone Age".into(),
             map_type: "Highlands".into(),
             id: 202,
@@ -153,6 +155,7 @@ fn sample_games() -> Vec<WonGameRow> {
             has_password: true,
         },
         WonGameRow {
+            details: info::Details { can_query: true, ..Default::default() },
             starting_epoch: "Stone Age".into(),
             map_type: "Highlands".into(),
             id: 203,
@@ -487,6 +490,33 @@ fn room_creation_validation_and_selection() {
     assert_eq!(*s.lobby_modal(), LobbyModal::None);
     assert_eq!(s.snapshot().rooms.len(), 3);
     assert_eq!(s.snapshot().selected_room, Some(1));
+}
+
+#[test]
+fn game_menu_requests_details_for_the_same_room_after_sorting() {
+    use info::{Event, Request, Target};
+    let target = Target { server: Server::Internet(201), name: "Prehistoric 2v2".into() };
+    for size in [SIZE_1024, SIZE_800] {
+        let mut s = WonRootScreen::new(Assets::synthetic(), sample_lobby_snapshot(false));
+        s.update(Message::ServerList(server_list::Edit::Sort(Column::Name)));
+        s.update(Message::GameInfo(Event(target.clone(), Choice::Menu)));
+        let messages = click_key(&s, size, "won_game_menu_query");
+        assert_eq!(messages, [Message::GameInfo(Event(target.clone(), Choice::Request(Request::Query)))]);
+        assert_eq!(s.update(messages[0].clone()), [Action::Inspect(target.clone(), Request::Query)]);
+        assert!(s.update(messages[0].clone()).is_empty());
+        let mut next = sample_lobby_snapshot(false);
+        next.rooms.clear();
+        next.games[0].details.show = true;
+        next.games[0].details.querying = true;
+        s.set_snapshot(next);
+        let mut ui = simulator_at(&s, size);
+        ui.find("Querying").expect("outstanding details request");
+        drop(ui);
+        assert_eq!(
+            click_key(&s, size, "won_game_info"),
+            [Message::GameInfo(Event(target.clone(), Choice::Request(Request::Hide)))]
+        );
+    }
 }
 
 #[test]
@@ -1341,7 +1371,9 @@ fn internet_rows_handle_unreported_capacity_and_pending_ping() {
     let mut game = sample_games().remove(0);
     game.ping_ms = None;
     game.max_players = 0;
-    assert_eq!(game.ping_label(), "");
+    assert_eq!(game.ping_label(&english().game_info), "");
+    game.details.pinging = true;
+    assert_eq!(game.ping_label(&english().game_info), "Pinging");
     assert_eq!(game.players_label(), "2");
     assert!(game.is_joinable());
     game.join_allowed = false;

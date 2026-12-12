@@ -283,7 +283,7 @@ pub fn compose(x: &mut Sepx, op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [
 pub const EE_SCREENS_SEPX_FONT_HEIGHT: u32 = 120;
 /// The controls by kind (their handle answered), each with the record's font, text, numbers and the rectangle f:
 /// a label, an edit box, a combo box (with the epochs' titles), the max player combo, a check box, a slider, the unit
-/// types radio, the tech list, the select, tab, set players, colour and diplomacy buttons, a radio, the
+/// types radio, the tech list, colour button, a radio, the
 /// trigger screens' combo boxes (a shell of kind i0, the scenario's with its
 /// arguments, the plain one), a text button, the unit lists (plain, effect, object, the unit tab's).
 pub const EE_SCREENS_SEPX_MAKE_LABEL: u32 = 121;
@@ -294,14 +294,12 @@ pub const EE_SCREENS_SEPX_MAKE_CHECK: u32 = 126;
 pub const EE_SCREENS_SEPX_MAKE_SLIDER: u32 = 127;
 pub const EE_SCREENS_SEPX_MAKE_TECH_LIST: u32 = 129;
 pub const EE_SCREENS_SEPX_MAKE_COLOR: u32 = 133;
-pub const EE_SCREENS_SEPX_MAKE_DIPLOMACY: u32 = 134;
 pub const EE_SCREENS_SEPX_MAKE_RADIO: u32 = 135;
 pub const EE_SCREENS_SEPX_MAKE_SHELL_COMBO: u32 = 138;
 pub const EE_SCREENS_SEPX_MAKE_SCENARIO_COMBO: u32 = 140;
 pub const EE_SCREENS_SEPX_MAKE_PLAIN_COMBO: u32 = 141;
 pub const EE_SCREENS_SEPX_MAKE_BUTTON: u32 = 142;
 pub const EE_SCREENS_SEPX_MAKE_LIST_EFFECT: u32 = 145;
-pub const EE_SCREENS_SEPX_MAKE_LIST_OBJECT: u32 = 146;
 /// (the unit tab's lists: an `EEUIShellList` of shell kind i0)
 pub const EE_SCREENS_SEPX_MAKE_LIST_UNIT: u32 = 147;
 /// The made control p2: `SetAlignment(i0)`, `SetBgOpacity(f0)`, its text label's `SetBgOpacity(f0)` (a radio),
@@ -349,7 +347,7 @@ unsafe fn make(x: &mut Sepx, p: [usize; 3]) -> i32 {
     use crate::screens::editor_elevation::EE_SCREENS_SEPL_LABEL_BG;
     use crate::screens::editor_map::EE_SCREENS_SEPL_FG_WHITE;
     use crate::screens::editor_object::{EE_SCREENS_SEPL_COMBO_PLAYER, EE_SCREENS_SEPL_COMBO_SCENARIO};
-    use crate::screens::editor_unit::{EE_SCREENS_SEPL_LIST_OBJECT, EE_SCREENS_SEPL_LIST_UNIT_TYPES};
+    use crate::screens::editor_unit::EE_SCREENS_SEPL_LIST_UNIT_TYPES;
     use crate::screens::shells::*;
     // SAFETY: the contract
     let c = unsafe { *(p[1] as *const EeScreensSeplCtl) };
@@ -361,7 +359,7 @@ unsafe fn make(x: &mut Sepx, p: [usize; 3]) -> i32 {
     }
     // GERectangle(location, w, h): right = left + (w - 1), bottom = top + (h - 1)
     let sized = |w: f32, h: f32| [c.x, c.y, c.x + (w - 1.0), c.y + (h - 1.0)];
-    let rect = if c.flags & EE_SCREENS_SEPL_LTRB != 0 { [c.x, c.y, c.w, c.h] } else { sized(c.w, height) };
+    let rect = sized(c.w, height);
     let whole = |v: f32| (v as u32) as f32;
     let fg = c.flags & EE_SCREENS_SEPL_FG != 0;
     let colored = c.flags & (EE_SCREENS_SEPL_FG | EE_SCREENS_SEPL_FG_WHITE | EE_SCREENS_SEPL_FG_RED) != 0;
@@ -482,7 +480,6 @@ unsafe fn make(x: &mut Sepx, p: [usize; 3]) -> i32 {
             h
         }
         EE_SCREENS_SEPL_COLOR => made(x, EE_SCREENS_SEPX_MAKE_COLOR, sized(25.0, 25.0), [0; 4]),
-        EE_SCREENS_SEPL_DIPLOMACY => made(x, EE_SCREENS_SEPX_MAKE_DIPLOMACY, sized(23.0, 23.0), [0; 4]),
         EE_SCREENS_SEPL_LIST_COMBO => {
             let shell = match c.extra[0] {
                 EE_SCREENS_SEPL_COMBO_PLAYER => {
@@ -537,9 +534,6 @@ unsafe fn make(x: &mut Sepx, p: [usize; 3]) -> i32 {
         EE_SCREENS_SEPL_UNIT_LIST => {
             let h = match c.extra[0] {
                 EE_SCREENS_SEPL_LIST_EFFECT => made(x, EE_SCREENS_SEPX_MAKE_LIST_EFFECT, rect, [0; 4]),
-                EE_SCREENS_SEPL_LIST_OBJECT => {
-                    made(x, EE_SCREENS_SEPX_MAKE_LIST_OBJECT, sized(c.w, whole(c.h)), [0; 4])
-                }
                 _ => {
                     // the unit tab's lists (once EESEUnitNewList): the class list or the cargo list by kind
                     use crate::screens::shells_unit::{EE_SCREENS_SK_CARGO_LIST, EE_SCREENS_SK_UNIT_CLASS_LIST};

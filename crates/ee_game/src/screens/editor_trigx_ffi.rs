@@ -12,7 +12,7 @@ use ee_ui::controlobj::EeUiControlCall;
 use ee_ui::direct::{self, Cpp};
 use ee_ui::obj::EeUiOp;
 
-use crate::screens::editor_direct::{combo_append, list_append};
+use crate::screens::editor_direct::combo_append;
 use crate::screens::editor_trigx::{self as trgx, *};
 use crate::screens::hud_direct::{label_set_text, resource_string};
 
@@ -476,14 +476,6 @@ fn statement(op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [f32; 4]) -> i32 
             }
             EE_SCREENS_TRGX_R_COMBO_SELECT => {
                 direct::combo_call(c, EeUiComboCall::SetCurrentSelection, i[0] as u32 as u32 as isize, 0);
-                0
-            }
-            EE_SCREENS_TRGX_R_LIST_CLEAR => {
-                direct::list_op(c, EeUiOp::ListDeleteAll, 0, 0, 0);
-                0
-            }
-            EE_SCREENS_TRGX_R_LIST_APPEND => {
-                list_append(c, &bytes(p[1], i[0]));
                 0
             }
             EE_SCREENS_TRGX_R_TRIGGER_EVENT => {

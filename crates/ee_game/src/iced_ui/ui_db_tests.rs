@@ -92,9 +92,9 @@ fn no_remaining_toolkit_form_uses_a_database_lifecycle_event() {
 }
 
 #[test]
-fn only_gameplay_and_lobby_return_need_forms_from_the_retail_database() {
+fn only_gameplay_needs_a_form_from_the_retail_database() {
     let db = UiDb::repo();
     let mut live: Vec<_> = db.forms.keys().copied().filter(|&id| crate::iced_ui::creates_toolkit_form(id)).collect();
     live.sort_unstable();
-    assert_eq!(live, [11, 30]);
+    assert_eq!(live, [11]);
 }

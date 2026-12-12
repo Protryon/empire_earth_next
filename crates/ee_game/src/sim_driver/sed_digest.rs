@@ -1128,6 +1128,35 @@ pub fn form_digest(first: u32, last: u32, group: i32, out: &mut Vec<String>) {
             }
             continue;
         }
+        if let Some(id) = snapshot.diplomacy.label_at(i) {
+            if group < 0 || group == 8 {
+                if let Some((label, shown, [left, top, right, bottom])) =
+                    snapshot.diplomacy.label(id, snapshot.player_counts.count())
+                {
+                    out.push(format!(
+                        "  c{i} UITextLabel id=0x{id:x} ix={i} g={} r={left},{top},{right},{bottom} m={} bg=0.4,0,0,0 b=0 h=0 fg=0.996078,0.968627,0.12549 tr=1 fh=16 '' lines=1 '{label}'",
+                        player_groups[2], u8::from(shown)
+                    ));
+                }
+            }
+            continue;
+        }
+        if let Some(control) = snapshot.diplomacy.control_at(i) {
+            if group < 0 || group == 8 {
+                if let (Some((row, col)), Some(pair)) = (
+                    crate::screens::editor_players::DiplomacyGrid::position(control),
+                    snapshot.diplomacy.stance(control),
+                ) {
+                    let x = 274 + (col - 1) * 25;
+                    let y = 125 + (row - 1) * 25;
+                    out.push(format!(
+                        "  c{i} EESEUIBDiplomacy id=0x{control:x} ix={i} g={} r={x},{y},{},{} m={} bg=0,0,0,0 b=0 h={} fg=none",
+                        player_groups[2], x+22, y+22, u8::from(col<=snapshot.player_counts.count()), pair.help()
+                    ));
+                }
+            }
+            continue;
+        }
         if snapshot.player_headings.is_display_epochs(i) {
             if group < 0 || group == 5 {
                 out.push(format!(
@@ -1184,7 +1213,7 @@ pub fn form_digest(first: u32, last: u32, group: i32, out: &mut Vec<String>) {
         if let Some(heading) = snapshot.player_headings.at(i) {
             if group < 0 || group == heading.group {
                 let [left, top, right, bottom] = heading.rect;
-                let groups = &player_groups[heading.group as usize - 4];
+                let groups = &player_groups[if heading.group == 8 { 2 } else { heading.group as usize - 4 }];
                 out.push(format!(
                     "  c{i} UITextLabel id=0x{:x} ix={i} g={groups} r={left},{top},{right},{bottom} m={} bg=0.4,0,0,0 b=0 h=0 fg=0.996078,0.968627,0.12549 tr=1 fh={} '' lines=1 '{}'",
                     heading.id, u8::from(heading.shown), heading.font_height, editor_string(heading.string)

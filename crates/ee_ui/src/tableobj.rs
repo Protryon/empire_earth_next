@@ -969,7 +969,7 @@ impl EeUiControlsTable {
     }
 
     /// `SetupFont`: the font table's font, or its closest size to the control's (or the window's) height when the
-    /// record scales it; a font bitmap made for it unless the form draws text with GDI.
+    /// record scales it. Iced handles glyph rendering.
     fn setup_font(&self, m: isize, r: UiRect, scale_to_window: bool) {
         let form = self.form(m);
         let f = self.fields();
@@ -999,6 +999,8 @@ impl EeUiControlsTable {
             0
         };
         self.set_font(font);
+        // Keep the historic host trace for the table replay.
+        #[cfg(test)]
         if self.op(Op::TblFormGdi, form, 0, 0, 0) == 0 && font != 0 && self.op(Op::TblFontHasBitmap, font, 0, 0, 0) == 0
         {
             self.op(Op::TblFontBitmapNew, font, 0, 0, m);

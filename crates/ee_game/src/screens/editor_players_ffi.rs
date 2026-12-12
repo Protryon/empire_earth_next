@@ -13,6 +13,21 @@ impl SeplHost for Host {
         crate::screens::editor_form_ffi::player_changed();
     }
 
+    fn diplomacy_name(&mut self, player: u32) -> String {
+        let mut name = String::new();
+        crate::screens::editor_world::host(
+            crate::screens::editor_players::EE_SCREENS_SEPL_OP_DIPLOMACY_NAME,
+            &mut [player as i32, 0, 0, 0],
+            &mut [0.0; 4],
+            |_, _| {
+                let player = crate::gamecpp::records::g_player(player as usize);
+                name = String::from_utf8_lossy(&ee_sim::units::player_objects::player_name(player as u64)).into_owned();
+                0
+            },
+        );
+        name
+    }
+
     fn op(&mut self, op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [f32; 4]) -> i32 {
         let p = p.map(|x| x as *mut c_void);
         unsafe {

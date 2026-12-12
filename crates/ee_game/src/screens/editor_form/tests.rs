@@ -154,7 +154,7 @@ impl SeplHost for Rec {
         let out = |v: usize| unsafe { *(p[0] as *mut usize) = v };
         match op {
             EE_SCREENS_SEFM_OP_BASICS => {
-                let words = unsafe { core::slice::from_raw_parts_mut(p[0] as *mut usize, 5) };
+                let words = unsafe { core::slice::from_raw_parts_mut(p[0] as *mut usize, 4) };
                 for (k, w) in words.iter_mut().enumerate() {
                     *w = 0x100 + k;
                 }
@@ -230,8 +230,8 @@ fn build_makes_the_controls_in_order() {
     assert_eq!(form.get(EE_SCREENS_SEFM_ENTITY_GROUP), 1);
     assert_eq!(form.get(EE_SCREENS_SEFM_CURRENT_TAB), 0);
     assert_ne!(form.quick_action.load(Ordering::Relaxed), 0);
-    assert_eq!(form.get(EE_SCREENS_SEFM_BUTTON_TEXTURE), 0x100);
-    assert_eq!(form.get(EE_SCREENS_SEFM_FULL_BACKGROUND), 0x104);
+    assert_eq!(form.get(EE_SCREENS_SEFM_EDGE_SCROLL), 0x100);
+    assert_eq!(form.get(EE_SCREENS_SEFM_FULL_BACKGROUND), 0x103);
     assert!(form.snapshot().entity_group_enabled);
     assert!(h.log.last().unwrap().contains("[4, 0, 0, 0]"), "Map tab loaded");
     // eight hot keys and the Ctrl+S save as an EESEERust of kind 17

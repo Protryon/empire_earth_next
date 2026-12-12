@@ -26,11 +26,6 @@ impl IconBarHost for Bar {
                 return r;
             }
         }
-        if ctl.is_some() && op >= class && ee_render::ge::list2d::ready() {
-            if let Some(r) = crate::screens::hud_draw::icon_bar(op - class, a, f) {
-                return r;
-            }
-        }
         if op >= class {
             if let Some(m) = crate::screens::hud_sends::icon_bar(op - class, a, b) {
                 crate::screens::hud_sends::send(&m);
@@ -68,11 +63,6 @@ pub(crate) fn free(mut state: IconBar, bar: *mut c_void) {
 /// `CopyData`.
 pub(crate) fn copy_data(state: &mut IconBar, bar: *mut c_void) -> i64 {
     state.copy_data(&mut Bar::Control(bar))
-}
-
-/// `DrawPolygons`.
-pub(crate) fn draw(state: &mut IconBar, bar: *mut c_void) -> i64 {
-    state.draw(&mut Bar::Control(bar))
 }
 
 /// `MouseLButtonUp`.

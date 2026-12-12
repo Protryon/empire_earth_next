@@ -335,17 +335,9 @@ fn objects(op: u32, p: [usize; 3], i: &mut [i32; 4], f: &[f32; 4]) -> Option<i32
     unsafe {
         match op {
             // ---- the textures and bitmaps
-            EE_SCREENS_SEFMX_BUTTON_TEXTURE => {
-                let screen = direct::manager_call(direct::manager_of(p[1] as Cpp), EeUiManagerCall::Screen, 0, 0, 0);
-                let depth = crate::gamecpp::records::settings().mTextureBitDepth as u32;
-                let s = crate::gamecpp::rast::rast_on(screen as u32).screen_object() as usize;
-                return Some(out(i, screen_texture(s, b"textures\\SE Buttons", depth, true)));
-            }
             EE_SCREENS_SEFMX_PART_TEXTURE => {
                 return Some(out(i, screen_texture(p[0], b"textures\\scenpart", 16, false)))
             }
-            EE_SCREENS_SEFMX_TEXTURE_REFERENCE => Ffi.texture_reference(p[0]),
-            EE_SCREENS_SEFMX_DEREF_TEXTURE => Ffi.texture_dereference(p[0]),
             EE_SCREENS_SEFMX_NEW_BITMAP => return Some(out(i, Ffi.bitmap_new())),
             EE_SCREENS_SEFMX_BITMAP_TEXTURE => Ffi.bitmap_set_texture(p[0], p[2], i[0] as u32),
             EE_SCREENS_SEFMX_BITMAP_RELEASE => Ffi.bitmap_dereference(p[0]),
@@ -916,7 +908,7 @@ pub(crate) fn seupx(op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [f32; 4]) 
     use crate::screens::editor_tabsx::*;
     use crate::screens::main_form_fields::EeScreensStatusBoxFields as BoxFields;
     use crate::screens::main_form_fields::{ee_screens_status_box_init, ee_screens_status_box_set_controls};
-    use ee_ui::layout::{Edge, Layout};
+    use ee_base::plat_ui::layout::{Edge, Layout};
     let status = || ptr::<BoxFields>(p[0]);
     let layout = || ptr::<Layout>(p[2]);
     // `SetLeft(0, f0)`, `SetRight(0, f0)`, `SetTop(3, f0)`, `SetBottom(3, f0)`: an edge's offset type and offset

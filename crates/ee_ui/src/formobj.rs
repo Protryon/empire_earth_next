@@ -821,7 +821,7 @@ impl EeUiForm {
                     self.host.op_f(Op::RhombusSetOpacity, rh, 0, 0, 0, &mut [SHADOW_OPACITY, 0.0, 0.0, 0.0])
                 });
                 crate::draw2d::rhombus_set_rect(rh, r, || self.op_rect(Op::RhombusSetRect, rh, r));
-                crate::draw2d::rhombus(rh, || self.op(Op::FormRhombusDraw, rh, 0));
+                self.op(Op::FormRhombusDraw, rh, 0);
                 self.op(Op::RhombusDelete, rh, 0);
             }
             result = self.op(Op::PartDrawPolygons, popup, 0);

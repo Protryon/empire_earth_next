@@ -23,6 +23,7 @@ pub const EE_SCREENS_SE_OBJECT_DETAIL: u32 = 0x240b;
 // Only the historical event replay still dispatches toolkit tri-state changes.
 #[cfg(test)]
 pub const EE_SCREENS_SE_OBJECT_CHECK: u32 = 0x240c;
+#[cfg(test)]
 pub const EE_SCREENS_SE_OBJECT_UNIT_SELECT: u32 = 0x240d;
 /// The area screen (`EESETSArea`): its mode combo box, its centre button.
 pub const EE_SCREENS_SE_AREA_CHECK: u32 = 0x240e;
@@ -71,6 +72,7 @@ pub const EE_SCREENS_SE_OP_TOGGLE_DEBUG_IDS: u32 = 3;
 /// (flag) the object screen's select-on-map flag.
 pub const EE_SCREENS_SE_OP_OBJECT_SET_MAP: u32 = 4;
 /// The object screen's `Refresh`.
+#[cfg(test)]
 pub const EE_SCREENS_SE_OP_OBJECT_REFRESH: u32 = 5;
 /// -> the object screen's `GetIsSelectOnMap`.
 pub const EE_SCREENS_SE_OP_OBJECT_IS_MAP: u32 = 6;
@@ -88,6 +90,7 @@ pub const EE_SCREENS_SE_OP_OBJECT_UPDATE_SELECTION: u32 = 11;
 #[cfg(test)]
 pub const EE_SCREENS_SE_OP_OBJECT_CHECK_CHANGED: u32 = 12;
 /// -> the entity's (a string list's) current selection, `u32::MAX` when it has none.
+#[cfg(test)]
 pub const EE_SCREENS_SE_OP_LIST_SELECTION: u32 = 13;
 /// -> the editor's selected unit count.
 pub const EE_SCREENS_SE_OP_SELECTED_UNIT_COUNT: u32 = 14;
@@ -210,6 +213,12 @@ pub trait SeHost {
     fn set_edit_text(&mut self, text: &[u8]);
 }
 
+pub(crate) fn center_object_unit(h: &mut dyn SeHost, selection: u32) {
+    if selection != u32::MAX && selection < h.call(EE_SCREENS_SE_OP_SELECTED_UNIT_COUNT, 0, 0) {
+        h.call(EE_SCREENS_SE_OP_CENTER_ON_UNIT, selection, 0);
+    }
+}
+
 fn tab(h: &mut dyn SeHost, method: u32, arg: u32) {
     h.call(EE_SCREENS_SE_OP_TAB, method, arg);
 }
@@ -238,11 +247,10 @@ pub fn dispatch(h: &mut dyn SeHost, event: u32) -> Option<i32> {
         EE_SCREENS_SE_OBJECT_CHECK => {
             h.call(EE_SCREENS_SE_OP_OBJECT_CHECK_CHANGED, 0, 0);
         }
+        #[cfg(test)]
         EE_SCREENS_SE_OBJECT_UNIT_SELECT => {
             let selection = h.call(EE_SCREENS_SE_OP_LIST_SELECTION, 0, 0);
-            if selection != u32::MAX && selection < h.call(EE_SCREENS_SE_OP_SELECTED_UNIT_COUNT, 0, 0) {
-                h.call(EE_SCREENS_SE_OP_CENTER_ON_UNIT, selection, 0);
-            }
+            center_object_unit(h, selection);
         }
         EE_SCREENS_SE_AREA_CHECK => {
             let selection = h.call(EE_SCREENS_SE_OP_COMBO_SELECTION, 0, 0);
@@ -457,6 +465,7 @@ fn object_detail(h: &mut dyn SeHost) {
 
 pub(crate) fn set_object_mode(h: &mut dyn SeHost, on_map: bool) {
     h.call(EE_SCREENS_SE_OP_OBJECT_SET_MAP, on_map as u32, 0);
+    #[cfg(test)]
     h.call(EE_SCREENS_SE_OP_OBJECT_REFRESH, 0, 0);
     if h.call(EE_SCREENS_SE_OP_OBJECT_IS_MAP, 0, 0) == 0 {
         h.call(EE_SCREENS_SE_OP_MANAGER_CLEAR_SELECTION, 0, 0);

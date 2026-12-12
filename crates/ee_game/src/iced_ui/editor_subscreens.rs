@@ -95,7 +95,7 @@ pub const CTL_OPT_UNIT_LIMIT: u32 = 0x160;
 pub const CTL_OPT_WONDERS: u32 = 0x164;
 pub const CTL_OPT_CHECKS: [u32; 5] = [0x166, 0x167, 0x168, 0x169, 0x17c];
 /// The diplomacy grid's first button: the upper triangle's pairs from here in `pair_index` order.
-pub const CTL_PLAYERS_DIPLOMACY_BASE: u32 = 1245;
+pub const CTL_PLAYERS_DIPLOMACY_BASE: u32 = crate::screens::editor_players::DIPLOMACY_FIRST;
 pub const CTL_TECH_ENABLED_LIST: u32 = 0x154;
 pub const CTL_TECH_DISABLED_LIST: u32 = 0x155;
 pub const CTL_UNIT_LIST: u32 = 0x3f1;
@@ -319,12 +319,11 @@ pub trait EditorSubscreensHost {
         0
     }
     fn active_tab_index(&mut self) -> usize;
-    fn diplomacy_stance(&mut self, _a: usize, _b: usize) -> Option<DiplomaticStance> {
+    fn diplomacy_grid(&mut self) -> Option<(crate::screens::editor_players::DiplomacyGrid, usize)> {
         None
     }
-    /// Whether the diplomacy button `control` draws its sprite (the toolkit button's copied bitmap).
-    fn diplomacy_drawn(&mut self, _control: u32) -> bool {
-        false
+    fn diplomacy_stance(&mut self, _a: usize, _b: usize) -> Option<DiplomaticStance> {
+        None
     }
     fn player_color_rgb(&mut self, _player_idx: usize) -> [u8; 3] {
         [0, 0, 0]
@@ -385,8 +384,7 @@ pub struct DiplomacyCell {
     pub row: u32,
     pub col: u32,
     pub allies: bool,
-    /// The toolkit button draws its sprite: `EESEDiplomacyShow` set its bitmaps (a click, or the page setting the
-    /// pair's state, as checking Teams Locked does); before, it draws blank.
+    /// A click or a scenario load makes the pair visible.
     pub drawn: bool,
 }
 
@@ -773,12 +771,13 @@ impl Snapshot {
         }
 
         // Game Options & Mutual Diplomacy page (`editor_players.rs:735-846`)
-        let visible_cols = (0..15u32).filter(|&c| host.is_visible(1200 + c)).count();
-        let opt_player_count = if visible_cols > 0 { visible_cols + 1 } else { player_rows.len().max(2) };
+        let (grid, opt_player_count) = match host.diplomacy_grid() {
+            Some((grid, count)) => (Some(grid), count),
+            None => (None, player_rows.len().max(2)),
+        };
         let mut opt_player_names = Vec::with_capacity(opt_player_count.saturating_sub(1));
         for i in 0..opt_player_count.saturating_sub(1).min(15) {
-            // `editor_players.rs:756-762`: col_labels = 1200..1214, then for i in 0..15: row_label = 1215+2*i, player_name = 1216+2*i
-            let lbl = host.label_text(1216 + (i as u32) * 2);
+            let lbl = grid.as_ref().map(|g| g.names[i].clone()).unwrap_or_default();
             opt_player_names.push(if lbl.is_empty() && i == 0 { human_str.clone() } else { lbl });
         }
         let unit_limit_value = host.slider_value(CTL_OPT_UNIT_LIMIT).unwrap_or(500);
@@ -817,8 +816,18 @@ impl Snapshot {
             (0x17c, 30493, "Use Carbon Resource"),
         ];
         let game_options_page = GameOptionsPageSnapshot {
-            diplomacy_title: opt_ctl_or_str(host, 0x17a, 30480, "Mutual Diplomacy Settings"),
-            options_title: opt_ctl_or_str(host, 0x17b, 30237, "Game Options"),
+            diplomacy_title: opt_ctl_or_str(
+                host,
+                0,
+                crate::screens::editor_players::EE_SCREENS_SEPL_IDS_MUTUAL_DIPLOMACY_SETTINGS,
+                "Mutual Diplomacy Settings",
+            ),
+            options_title: opt_ctl_or_str(
+                host,
+                0,
+                crate::screens::editor_players::EE_SCREENS_SEPL_IDS_GAME_OPTIONS,
+                "Game Options",
+            ),
             player_count: opt_player_count,
             player_names: opt_player_names,
             unit_limit_label: opt_ctl_or_str(host, 0x15f, 30448, "Game Unit Limit"),
@@ -836,15 +845,23 @@ impl Snapshot {
             unit_limit_thumb,
             wonders_thumb,
             diplomacy_cells: diplomacy_pairs()
-                .filter(|&(control, _, _)| host.is_visible(control))
-                .collect::<Vec<_>>()
-                .into_iter()
-                .map(|(control, row, col)| DiplomacyCell {
-                    control,
-                    row,
-                    col,
-                    allies: host.diplomacy_stance(row as usize - 1, col as usize - 1) == Some(DiplomaticStance::Ally),
-                    drawn: host.diplomacy_drawn(control),
+                .filter_map(|(control, row, col)| {
+                    let (allies, drawn) = if let Some(grid) = grid.as_ref() {
+                        if col as usize > opt_player_count {
+                            return None;
+                        }
+                        let pair = grid.stance(control)?;
+                        (pair.allies, pair.drawn)
+                    } else {
+                        if !host.is_visible(control) {
+                            return None;
+                        }
+                        (
+                            host.diplomacy_stance(row as usize - 1, col as usize - 1) == Some(DiplomaticStance::Ally),
+                            false,
+                        )
+                    };
+                    Some(DiplomacyCell { control, row, col, allies, drawn })
                 })
                 .collect(),
         };
@@ -861,6 +878,18 @@ impl Snapshot {
         let mut diplomacy = [[DiplomaticStance::Neutral; 4]; 4];
         for (r, row) in diplomacy.iter_mut().enumerate() {
             for (c, cell) in row.iter_mut().enumerate() {
+                if let Some(grid) = grid.as_ref().filter(|_| r != c) {
+                    let (a, b) = (r.min(c), r.max(c));
+                    let id = CTL_PLAYERS_DIPLOMACY_BASE
+                        + crate::screens::editor_players::pair_index(a as u32 + 1)
+                        + (b - a - 1) as u32;
+                    *cell = if grid.stance(id).is_some_and(|p| p.allies) {
+                        DiplomaticStance::Ally
+                    } else {
+                        DiplomaticStance::Enemy
+                    };
+                    continue;
+                }
                 *cell = host.diplomacy_stance(r, c).unwrap_or(if r == c {
                     DiplomaticStance::Ally
                 } else {
@@ -1140,6 +1169,7 @@ pub enum Action {
     SetAllPlayers,
     SelectTechFilter(TechFilter),
     SetDisplayEpochs(bool),
+    ToggleDiplomacy(u32),
     MoveTechnology(TechArrow),
     /// Dispatch a scenario editor screen event through `screens::scenario_editor_ffi::dispatch`.
     ScenarioEvent(u32),
@@ -1691,7 +1721,7 @@ impl EditorSubscreensScreen {
                     Some(cell) => {
                         cell.allies = !cell.allies;
                         cell.drawn = true;
-                        vec![Action::TriggerControl(control)]
+                        vec![Action::ToggleDiplomacy(control)]
                     }
                     None => Vec::new(),
                 }

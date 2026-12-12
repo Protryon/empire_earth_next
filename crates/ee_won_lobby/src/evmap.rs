@@ -1,15 +1,11 @@
-//! Historical event mappings for dialogs and popups.
+//! Historical event mappings for dialogs.
 
-#[cfg(test)]
-use crate::lobbypopup::EeWonLobbyPopupEvent as Pv;
 use EeWonLobbyDlgEvent as Dv;
 
 // WONGUI's `WindowEventType` (ee/wonapi/WONEventTypes.h: the enum's places)
 const BUTTON_PRESSED: i32 = 15;
 const INPUT_TEXT_CHANGED: i32 = 21;
 const LIST_ITEM_CLICKED: i32 = 23;
-#[cfg(test)]
-const LIST_ITEM_UP_CLICKED: i32 = 24;
 const COMBO_SEL_CHANGED: i32 = 27;
 // the lobby's (ee/wonapi/WONLobbyEventTypes.h)
 const GOT_HTTP_DOCUMENT: i32 = 100024;
@@ -40,25 +36,22 @@ pub fn dlg_event_of(t: i32) -> Dv {
     }
 }
 
-/// `LobbyRustPopup::HandleComponentEvent`'s choice: the popups' event kind.
-#[cfg(test)]
-pub fn popup_event_of(t: i32) -> Pv {
-    if t == LIST_ITEM_UP_CLICKED {
-        Pv::ItemUpClicked
-    } else {
-        Pv::Other
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
 
     #[test]
-    fn the_maps_name_their_types() {
-        assert_eq!(dlg_event_of(23), Dv::ListItemClicked);
-        assert_eq!(dlg_event_of(22), Dv::Other);
-        assert_eq!(popup_event_of(24), Pv::ItemUpClicked);
-        assert_eq!(popup_event_of(23), Pv::Other);
+    fn recognized_dialog_events_and_other_numbers_stay_distinct() {
+        for (id, kind) in [
+            (15, Dv::ButtonPressed),
+            (21, Dv::InputTextChanged),
+            (23, Dv::ListItemClicked),
+            (27, Dv::ComboSelChanged),
+            (100024, Dv::GotHttpDocument),
+            (22, Dv::Other),
+            (24, Dv::Other),
+        ] {
+            assert_eq!(dlg_event_of(id), kind);
+        }
     }
 }

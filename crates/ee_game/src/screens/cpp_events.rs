@@ -54,7 +54,7 @@ mod ffi {
     }
 
     /// The game's `UIEvent` kinds (LLE/UI round 11; ee_ui eventobj.rs `EeUiEventKind`, once the subclasses
-    /// `EEScreenEvent`, `EESEERust`, `EELobbyGameDoneEvent` and `EESimEditorDone`): `ProcessEvent`
+    /// `EEScreenEvent`, `EESEERust` and `EESimEditorDone`): `ProcessEvent`
     /// on `form` from `entity`, or with `drop` the class's destructor part.
     pub(crate) fn event_kind(
         rec: *mut ee_ui::eventobj::EeUiEventFields,
@@ -64,7 +64,7 @@ mod ffi {
     ) -> i32 {
         use ee_ui::eventobj::EeUiEventKind as K;
         // SAFETY: a live event's record (ee_ui_event_process's contract)
-        let (kind, args) = unsafe { ((*rec).mEventKind, &mut (*rec).mEventArgs) };
+        let (kind, args) = unsafe { ((*rec).mEventKind, &(*rec).mEventArgs) };
         // SAFETY: each kind's members, set by its maker
         unsafe {
             match kind {
@@ -87,12 +87,6 @@ mod ffi {
                 }
                 _ if drop => 0,
                 K::Screen => ee_screens_event_args(args[0] as u32, args[1], args[2], form, entity),
-                K::LobbyGameDone => {
-                    use ee_won_lobby::eeglue::{ee_won_eeglue_call, EeWonEeGlueCall};
-                    let count = args.as_mut_ptr() as isize;
-                    ee_won_eeglue_call(EeWonEeGlueCall::GameDone, form as isize, count, 0);
-                    0
-                }
                 K::SimEditorDone => crate::sim_driver::sed_run::ee_sim_driver_sed_done(args[0] as *mut c_void) as i32,
                 _ => 0,
             }

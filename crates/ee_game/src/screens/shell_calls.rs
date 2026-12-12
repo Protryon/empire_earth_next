@@ -13,7 +13,6 @@ use crate::screens::game_cpp::{
 };
 use crate::screens::main_form::{EE_SCREENS_MF_SOUND_BUTTON1, EE_SCREENS_MF_SOUND_BUTTON2};
 use crate::screens::shells::EE_SCREENS_SH_APPEND_NUMBERED;
-use crate::screens::shells::EE_SCREENS_SH_FILL;
 use crate::screens::shells::{EE_SCREENS_SH_APPEND_STRING, EE_SCREENS_SH_TEXT_FG};
 use crate::screens::shells_chat::EE_SCREENS_SH_CHAT_FREE;
 use crate::screens::shells_files::{EE_SCREENS_SH_FILE_APPEND_LISTED, EE_SCREENS_SH_FILE_FIND_LINE};
@@ -27,9 +26,8 @@ use crate::screens::shells_saved::{
     EE_SCREENS_SH_SG_SOUND, EE_SCREENS_SH_SG_TEXTURE_REF,
 };
 use crate::screens::shells_tech::{
-    EE_SCREENS_SH_FORM_CHECKED, EE_SCREENS_SH_LIST_CURRENT, EE_SCREENS_SH_TECH_BARS, EE_SCREENS_SH_TECH_DEPENDS,
-    EE_SCREENS_SH_TECH_MARK_PLAYER, EE_SCREENS_SH_TECH_NAME_ID, EE_SCREENS_SH_TECH_OBSOLETE,
-    EE_SCREENS_SH_TECH_OBSOLETED,
+    EE_SCREENS_SH_FORM_CHECKED, EE_SCREENS_SH_LIST_CURRENT, EE_SCREENS_SH_TECH_DEPENDS, EE_SCREENS_SH_TECH_MARK_PLAYER,
+    EE_SCREENS_SH_TECH_NAME_ID, EE_SCREENS_SH_TECH_OBSOLETE, EE_SCREENS_SH_TECH_OBSOLETED,
 };
 use crate::screens::shells_unit::{
     EE_SCREENS_SH_LIST_INSERT_BYTES, EE_SCREENS_SH_LIST_LINE, EE_SCREENS_SH_UNIT_CLASS, EE_SCREENS_SH_UNIT_NAME_AND_ID,
@@ -76,16 +74,6 @@ pub(crate) fn rotate<C: Cpp + ?Sized>(c: &mut C, angle: f32) {
 /// not here.
 pub(crate) fn call<C: Cpp + ?Sized>(c: &mut C, ctl: usize, op: u32, a: i64, b: i64, f: &mut [f32; 4]) -> Option<i64> {
     Some(match op {
-        // the tech list's blue bars (`a` the lines, `b` their count; shell_factories.rs)
-        EE_SCREENS_SH_TECH_BARS => {
-            let lines = if b <= 0 {
-                &[][..]
-            } else {
-                // SAFETY: the caller's lines, live for the call
-                unsafe { core::slice::from_raw_parts(a as *const u32, b as usize) }
-            };
-            crate::screens::shell_factories::draw_bars(c, ctl, lines)
-        }
         EE_SCREENS_SH_TEXT_FG => {
             c.shell_text_fg(ctl, a as u32, f[0], f[1], f[2]);
             c.shell_text_transparent(ctl, a as u32);
@@ -366,29 +354,6 @@ pub(crate) fn call<C: Cpp + ?Sized>(c: &mut C, ctl: usize, op: u32, a: i64, b: i
         EE_SCREENS_SH_SPACE => {
             let found = c.sh_key_load(2) == 0;
             (found && c.sh_key_value() > 0) as i64
-        }
-        EE_SCREENS_SH_FILL => {
-            // the control's copied draw rectangle filled with f's colour at f[3]
-            let (rasterizer, screen) = (c.sh_rasterizer(ctl), c.sh_screen_index(ctl));
-            let rect = c.sh_copied_draw_rectangle(ctl);
-            #[cfg(not(test))]
-            {
-                // SAFETY: the control's live rasterizer and rectangle; f holds the colour
-                (unsafe {
-                    ee_render::ge::list2d::ee_ge_draw2d_fill(
-                        rasterizer as *mut _,
-                        screen as _,
-                        rect as *const _,
-                        f.as_ptr(),
-                        f[3],
-                    )
-                }) as i64
-            }
-            #[cfg(test)]
-            {
-                let _ = (rasterizer, screen, rect);
-                0
-            }
         }
         _ => return None,
     })

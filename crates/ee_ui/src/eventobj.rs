@@ -50,8 +50,6 @@ pub enum EeUiEventKind {
     Screen = 3,
     /// `EESEERust`: args[0] its `EeScreensSeeEvent` (the game's).
     ScenarioEditor = 4,
-    /// `EELobbyGameDoneEvent`: args[0] its count (the game's).
-    LobbyGameDone = 6,
     /// `EESimEditorDone`: args[0] the driver's state (the game's).
     SimEditorDone = 7,
 }
@@ -65,7 +63,6 @@ impl EeUiEventKind {
             EeUiEventKind::SliderChange => "UIESliderChange",
             EeUiEventKind::Screen => "EEScreenEvent",
             EeUiEventKind::ScenarioEditor => "EESEERust",
-            EeUiEventKind::LobbyGameDone => "EELobbyGameDoneEvent",
             EeUiEventKind::SimEditorDone => "EESimEditorDone",
         }
     }

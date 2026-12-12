@@ -43,8 +43,7 @@ const MAKE: i32 = -77;
 
 fn makes(op: u32, _: &[i32; 4]) -> i32 {
     match op {
-        EE_SCREENS_SEFMX_BUTTON_TEXTURE
-        | EE_SCREENS_SEFMX_NEW_SCROLL
+        EE_SCREENS_SEFMX_NEW_SCROLL
         | EE_SCREENS_SEFMX_NEW_POLL
         | EE_SCREENS_SEFMX_SCREEN
         | EE_SCREENS_SEFMX_PART_TEXTURE
@@ -63,17 +62,15 @@ fn makes(op: u32, _: &[i32; 4]) -> i32 {
 }
 
 #[test]
-fn basics_makes_the_five_objects_in_order() {
+fn basics_makes_the_four_objects_in_order() {
     let mut r =
         Rec::new(|op, i| if op == EE_SCREENS_SEFMX_SCREEN_ACTIVATED { (i[0] == 1) as i32 } else { makes(op, i) });
-    let mut out = [0usize; 5];
+    let mut out = [0usize; 4];
     let p = [out.as_mut_ptr() as usize, 0x50, 0];
     let (mut i, mut f) = ([0; 4], [0.0; 4]);
     r.run(|x| unsafe { compose(x, EE_SCREENS_SEFM_OP_BASICS, p, &mut i, &mut f) });
     let ops = r.ops();
     let mut want = vec![
-        EE_SCREENS_SEFMX_BUTTON_TEXTURE,
-        EE_SCREENS_SEFMX_TEXTURE_REFERENCE,
         EE_SCREENS_SEFMX_NEW_SCROLL,
         EE_SCREENS_SEFMX_NEW_POLL,
         EE_SCREENS_SEFMX_POLL_START,
@@ -92,9 +89,9 @@ fn basics_makes_the_five_objects_in_order() {
     ]);
     assert_eq!(ops, want);
     // the second screen (the first activated) is the part texture's
-    assert_eq!(r.log[8].2[0], 1);
-    assert_eq!(r.log[9].1[0], 0x1000 + 9);
-    assert_eq!(out, [0x1001, 0x1003, 0x1004, 0x1000 + 19, 0x1000 + 22]);
+    assert_eq!(r.log[6].2[0], 1);
+    assert_eq!(r.log[7].1[0], 0x1000 + 7);
+    assert_eq!(out, [0x1001, 0x1002, 0x1000 + 17, 0x1000 + 20]);
 }
 
 #[test]

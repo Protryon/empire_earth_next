@@ -308,9 +308,6 @@ pub(crate) fn seobx(op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [f32; 4]) 
 // ---- the player tab's shared maker (were `ee_screenscpp_sepx` cases)
 
 thread_local! {
-    /// The diplomacy buttons' shared bitmaps (`sSeplDiplomacy`, once EESEUIBDiplomacy's statics): normal, focused,
-    /// pressed, each for allies (0) and enemies (1).
-    static DIPLOMACY: core::cell::Cell<[[usize; 2]; 3]> = const { core::cell::Cell::new([[0; 2]; 3]) };
     /// The custom civilization files (`sSepxFiles`: `gCivilizationDataPath->ListFiles("*.civ")`'s, in order).
     static FILES: core::cell::RefCell<ee_base::fs::path_obj::EeFsNameList> =
         const { core::cell::RefCell::new(ee_base::fs::path_obj::EeFsNameList { names: core::ptr::null_mut() }) };
@@ -333,34 +330,12 @@ fn write(p: [usize; 3], i: &[i32; 4], text: &[u8]) -> i32 {
 
 /// The shared maker's statements answered here (p0 the control, the editor or the record, p1 a buffer or the form,
 /// i0 the player or the bitmap's row); None for the C++ host's.
-pub(crate) fn sepx(op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [f32; 4]) -> Option<i32> {
+pub(crate) fn sepx(op: u32, p: [usize; 3], i: &mut [i32; 4], _f: &mut [f32; 4]) -> Option<i32> {
     use crate::screens::editor_players::*;
     use crate::screens::editor_sepl::*;
     use crate::screens::editor_seplx::*;
-    use ee_ui::buttonobj::EeUiButtonCall as B;
     let player = || g_player(i[0] as usize);
     let civ_path = || get!(gCivilizationDataPath) as *const c_void;
-    let bitmap = || DIPLOMACY.with(|d| d.get()[i[0] as usize][i[1] as usize]);
-    let ge_bitmap = |b: usize| {
-        // SAFETY: a live GEBitmap (its Rust bitmap)
-        unsafe { ee_render::ge::cppobj::counted::<ee_render::ge::bmpobj::EeGeBitmap>(b) }
-    };
-    let texture = || {
-        let editor = crate::screens::editor_form_ffi::editor_rust() as usize;
-        crate::screens::editor_calls::sefm_get(editor, crate::screens::editor_form::EE_SCREENS_SEFM_BUTTON_TEXTURE)
-    };
-    let shown = |which: B| {
-        let b = DIPLOMACY.with(|d| {
-            d.get()[if which == B::SetNormalBitmap {
-                0
-            } else if which == B::SetFocusedBitmap {
-                1
-            } else {
-                2
-            }][i[0] as usize]
-        });
-        direct::button_call(p[0] as Cpp, which, b as isize, 0);
-    };
     // SAFETY: (every arm) the statement's live objects, as the C++ statement used them
     unsafe {
         match op {
@@ -416,40 +391,6 @@ pub(crate) fn sepx(op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [f32; 4]) -
                     i,
                     sea_new(crate::screens::editor_whole::EE_SCREENS_SEW_PLAYER_COUNT, [i[0], 0, 0, 0]),
                 ))
-            }
-            // the diplomacy bitmaps
-            EE_SCREENS_SEPX_DIPLO_WIDTH => return Some(Ffi.mm_texture_width(texture()) as i32),
-            EE_SCREENS_SEPX_DIPLO_NEW => {
-                let b = Ffi.bitmap_new();
-                DIPLOMACY.with(|d| {
-                    let mut v = d.get();
-                    v[i[0] as usize][i[1] as usize] = b;
-                    d.set(v);
-                });
-            }
-            EE_SCREENS_SEPX_DIPLO_TEXTURE => Ffi.bitmap_set_texture(bitmap(), texture(), Ffi.form_screen(p[0])),
-            EE_SCREENS_SEPX_DIPLO_COORDS => {
-                crate::screens::editor_seunx::ee_screens_bitmap_uvs(ge_bitmap(bitmap()), f[0], f[2], f[1], f[3]);
-            }
-            EE_SCREENS_SEPX_DIPLO_SCALE => {
-                ee_render::ge::bmpobj::ee_ge_bmp_set_xy_scale(ge_bitmap(bitmap()), f[0], f[0])
-            }
-            EE_SCREENS_SEPX_DIPLO_RELEASE => Ffi.bitmap_dereference(bitmap()),
-            EE_SCREENS_SEPX_DIPLO_PRESSED => shown(B::SetPressedBitmap),
-            EE_SCREENS_SEPX_DIPLO_FOCUSED => shown(B::SetFocusedBitmap),
-            EE_SCREENS_SEPX_DIPLO_NORMAL => shown(B::SetNormalBitmap),
-            EE_SCREENS_SEPX_DIPLO_UPDATE_HELP => {
-                let form = direct::with_fields(p[0] as Cpp, |r| r.mForm as usize).unwrap_or(0);
-                direct::form_call(form as Cpp, ee_ui::formobj::EeUiFormCall::UpdateHelpString, 0, 0);
-            }
-            EE_SCREENS_SEPX_MAKE_DIPLOMACY => {
-                use crate::screens::editor_shells::{args, shell, BUTTON};
-                let c = *(p[0] as *const EeScreensSeplCtl);
-                let d = DIPLOMACY.with(|d| d.get());
-                let mut m = args(c.id, p[1], c.index, 0, *f);
-                (m.normal, m.focused, m.pressed) = (d[0][1] as isize, d[1][1] as isize, d[2][1] as isize);
-                let k = crate::screens::shells_seditor::EE_SCREENS_SK_DIPLOMACY;
-                return Some(out(i, shell(BUTTON, k, &[], &m, b"", &[])));
             }
             // the civilization files
             EE_SCREENS_SEPX_FILES_CLEAR => FILES.with(|l| l.borrow_mut().clear()),

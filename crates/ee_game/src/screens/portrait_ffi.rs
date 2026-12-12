@@ -17,11 +17,6 @@ impl PortraitHost for Portrait {
             }
         }
         if op >= class {
-            if let Some(r) = crate::screens::hud_draw::portrait(self.0, op - class, a, f) {
-                return r;
-            }
-        }
-        if op >= class {
             if let Some(m) =
                 crate::screens::hud_sends::portrait(op - class, || crate::screens::hud_views::unit_id(a), b)
             {
@@ -61,11 +56,6 @@ fn record_portrait(ctl: ee_ui::direct::Cpp) {
 pub fn ee_screens_portrait_update(portrait: *mut c_void) {
     portrait::update(&mut Portrait(portrait));
     record_portrait(portrait);
-}
-
-/// `EEUICPortrait::DrawPolygons`.
-pub fn ee_screens_portrait_draw(portrait: *mut c_void) -> i64 {
-    portrait::draw(&mut Portrait(portrait))
 }
 
 /// `EEUICPortrait::GetHelpString`: whether there is a tooltip; `out` (a `UWideString*`) emptied, then the host builds

@@ -182,23 +182,6 @@ pub const EE_SCREENS_SEUNX_CURRENT_PLAYER: u32 = 4003;
 /// The Remove Cargo button (0x3f4).
 const SEUNX_KIND_REMOVE_CARGO: i32 = crate::screens::shells_unit::EE_SCREENS_SK_REMOVE_CARGO as i32;
 
-/// The bitmap `bitmap`'s texture coordinates over a cell: `(u0, v0), (u1, v0), (u0, v1), (u1, v1)` (the original's
-/// corner order; the diplomacy buttons' cells).
-///
-/// # Safety
-/// `bitmap` is a live bitmap.
-pub unsafe fn ee_screens_bitmap_uvs(
-    bitmap: *mut ee_render::ge::bmpobj::EeGeBitmap,
-    u0: f32,
-    v0: f32,
-    u1: f32,
-    v1: f32,
-) {
-    let mut uv = [[u0, v0], [u1, v0], [u0, v1], [u1, v1]];
-    let quad = uv.each_mut().map(|c| c.as_mut_ptr().cast::<core::ffi::c_void>());
-    unsafe { ee_render::ge::bmpobj::ee_ge_bmp_set_uvs(bitmap, &quad) };
-}
-
 /// `SeplColor`'s colour for a made control's flags (`EE_SCREENS_SEPL_FG*`): white, red or yellow, none without one.
 pub fn sepl_color(flags: u32) -> Option<[f32; 3]> {
     use crate::screens::editor_area::EE_SCREENS_SEPL_FG_RED as RED;

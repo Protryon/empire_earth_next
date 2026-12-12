@@ -10,7 +10,7 @@
 
 use super::*;
 
-const GOLDEN: &str = include_str!("../golden_graph.txt");
+const GOLDEN: &str = include_str!("golden_graph.txt");
 const FONT_HEIGHTS: [i32; 3] = [8, 12, 23];
 
 fn h(v: f32) -> String {

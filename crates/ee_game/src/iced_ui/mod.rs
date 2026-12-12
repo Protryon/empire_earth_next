@@ -460,17 +460,14 @@ fn toolkit_stack() -> Vec<u32> {
 }
 
 /// Skip model-backed screens and obsolete layouts. The latter are the developer test
-/// (2), old campaign menus (10, 14), original WON front end (21, 31, 32, 36–38)
-/// and demo outro (39). The lobby still needs form 30 to resume after a match.
+/// (2), old campaign menus (10, 14), original WON front end (21, 30–32, 36–38)
+/// and demo outro (39).
 pub(crate) fn creates_toolkit_form(id: u32) -> bool {
-    !matches!(id, 2 | 10 | 14 | 21 | 31 | 32 | 36..=39) && nav::model_backed(id).is_none()
+    !matches!(id, 2 | 10 | 14 | 21 | 30..=32 | 36..=39) && nav::model_backed(id).is_none()
 }
 
-/// The lobby uses form 30 only to signal a return from gameplay. Its views own all controls.
 pub(crate) fn creates_toolkit_control(form: u32, slot: u32) -> bool {
-    form != FORM_LAN_LOBBY
-        && creates_toolkit_form(form)
-        && !(form == hud::FORM_MAIN_GAME && hud_model::owns_control(slot))
+    creates_toolkit_form(form) && !(form == hud::FORM_MAIN_GAME && hud_model::owns_control(slot))
 }
 
 /// The screens' push of form `form` (`EE_SCREENS_OP_PUSH`): a model-backed screen goes on the screen stack, over the
@@ -993,8 +990,7 @@ pub(crate) fn with_civ_choice<R>(f: impl FnOnce(&mut crate::screens::civ_choice:
     r
 }
 
-/// The UI action runs after a HUD-to-summary swap. The toolkit has already
-/// uncovered form 30, but the player is still looking at the match summary.
+/// HUD close queued the return. A summary installed by that swap must stay visible until Exit.
 #[cfg(not(test))]
 pub(crate) fn defer_lobby_return() -> bool {
     let toolkit = toolkit_stack();

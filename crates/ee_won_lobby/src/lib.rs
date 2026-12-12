@@ -39,13 +39,9 @@ pub(crate) mod lobbyevt;
 pub(crate) mod lobbyhost;
 pub(crate) mod lobbymap;
 pub(crate) mod lobbyops;
-#[cfg(test)]
-pub(crate) mod lobbypopup;
 pub mod lobbyprv;
 pub(crate) mod lobbyqueue;
 pub mod lobbyrun;
-#[cfg(test)]
-mod lobbyscreens;
 pub mod lobbystrings;
 pub mod lobbytext;
 pub(crate) mod logics;
@@ -62,12 +58,8 @@ pub(crate) mod prefsobj;
 /// The records C++ classes derive from or embed (include/rust/won_lobby/records.h, declaring no function).
 pub mod records;
 pub mod resource;
-#[cfg(test)]
-mod rootscreen;
 pub(crate) mod routelogic;
 pub(crate) mod routing;
-#[cfg(test)]
-pub(crate) mod scrolltext;
 pub mod server_filter;
 pub(crate) mod staging;
 pub(crate) mod stagingobj;

@@ -93,7 +93,8 @@ fn the_editor_form_and_forms() {
         "um_editor_form(1)\num_new_editor(1)\num_editor_form(1)\num_delete_editor(1)\num_clear_editor(1)"
     );
     let mut f = Fake::default();
-    f.answer("um_form_data_id", &[EE_SCREENS_UMC_FORM_MAIN_GAME as i64, 30]);
+    // Unknown extension forms still use the base factory.
+    f.answer("um_form_data_id", &[EE_SCREENS_UMC_FORM_MAIN_GAME as i64, 900]);
     create_form(&mut f, 1, 2);
     create_form(&mut f, 1, 2);
     assert_eq!(f.calls(), "um_form_data_id(2)\num_new_main_game(1, 2)\num_form_data_id(2)\num_base_create_form(1, 2)");
@@ -115,17 +116,14 @@ fn retired_test_campaign_and_demo_forms_have_no_runtime_owner() {
 }
 
 #[test]
-fn obsolete_won_forms_are_skipped_but_the_lobby_return_form_is_live() {
-    for id in [21, 31, 32, 36, 37, 38] {
+fn won_forms_are_skipped_including_the_game_return_form() {
+    for id in [21, 30, 31, 32, 36, 37, 38] {
         let mut f = Fake::default();
         f.answer("um_form_data_id", &[id]);
         assert_eq!(create_form(&mut f, 1, 2), 0);
         assert_eq!(f.calls(), "um_form_data_id(2)");
         assert!(!crate::iced_ui::creates_toolkit_control(id as u32, 0));
     }
-    let mut f = Fake::default();
-    f.answer("um_form_data_id", &[30]).answer("um_base_create_form", &[42]);
-    assert_eq!(create_form(&mut f, 1, 2), 42);
     let db = crate::iced_ui::ui_db::UiDb::repo();
     assert!(db.controls_of(30).any(|c| c.form_index == 29));
     assert!(db
