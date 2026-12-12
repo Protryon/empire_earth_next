@@ -1281,7 +1281,7 @@ type ResumeInput = Box<dyn FnOnce(DialogAnswer) + Send>;
 
 enum DialogOwner {
     Toolkit(std::sync::Arc<()>),
-    Input(ResumeInput),
+    Input { wait: Option<ee_won_net::rc::WonObj>, then: ResumeInput },
     Adapter { rows: Vec<AdapterRow>, selected: Option<usize> },
 }
 
@@ -1335,8 +1335,47 @@ pub(crate) fn ask_input(kind: LobbyDialogKind, then: impl FnOnce(DialogAnswer) +
 }
 
 pub(crate) fn ask_prompt(dialog: LobbyDialog, then: impl FnOnce(DialogAnswer) + Send + 'static) {
-    let entry = DialogEntry { dialog, owner: DialogOwner::Input(Box::new(then)), lobby_dialog: None };
+    let entry =
+        DialogEntry { dialog, owner: DialogOwner::Input { wait: None, then: Box::new(then) }, lobby_dialog: None };
     DIALOG_STACK.with(|s| s.borrow_mut().push(entry));
+}
+
+/// Register before starting the operation because it can finish during RunOp.
+pub(crate) fn ask_status(dialog: LobbyDialog, wait: ee_won_net::rc::WonObj, then: impl FnOnce() + Send + 'static) {
+    let entry = DialogEntry {
+        dialog,
+        owner: DialogOwner::Input { wait: Some(wait), then: Box::new(move |_| then()) },
+        lobby_dialog: None,
+    };
+    DIALOG_STACK.with(|s| s.borrow_mut().push(entry));
+}
+
+/// Complete the wait for this operation, even when covered by another prompt. If the caller
+/// wants acknowledgement, keep the continuation until the result message is dismissed.
+pub(crate) fn finish_status(wait: ee_won_net::rc::WonObj, result: Option<i32>) -> bool {
+    let mut resume = None;
+    let found = DIALOG_STACK.with(|s| {
+        let mut stack = s.borrow_mut();
+        let Some(i) =
+            stack.iter().rposition(|entry| matches!(entry.owner, DialogOwner::Input {wait: Some(w), ..} if w == wait))
+        else {
+            return false;
+        };
+        if let Some(status) = result {
+            let message = crate::lobbytext::status_string(status);
+            let dialog = &mut stack[i].dialog;
+            dialog.kind = LobbyDialogKind::MessageBox;
+            dialog.details = text(message);
+            crate::lobbytext::release(message);
+        } else if let DialogOwner::Input { then, .. } = stack.remove(i).owner {
+            resume = Some(then);
+        }
+        true
+    });
+    if let Some(then) = resume {
+        then(DialogAnswer::default());
+    }
+    found
 }
 
 /// The driver must route input to the model even without a window-manager modal.
@@ -1349,12 +1388,12 @@ pub fn answer_dialog(kind: LobbyDialogKind, answer: DialogAnswer) -> bool {
     let resume = DIALOG_STACK.with(|s| {
         let mut stack = s.borrow_mut();
         let entry = stack.last()?;
-        if entry.dialog.kind != kind || !matches!(entry.owner, DialogOwner::Input(_)) {
+        if entry.dialog.kind != kind || !matches!(entry.owner, DialogOwner::Input { .. }) {
             return None;
         }
         Some(stack.pop()?.owner)
     });
-    let Some(DialogOwner::Input(then)) = resume else { return false };
+    let Some(DialogOwner::Input { then, .. }) = resume else { return false };
     then(answer);
     true
 }
@@ -1366,7 +1405,7 @@ pub(crate) fn cancel_input_dialogs() {
         let idx = stack.iter().rposition(|entry| !matches!(entry.owner, DialogOwner::Toolkit(_)))?;
         Some(stack.remove(idx).owner)
     }) {
-        if let DialogOwner::Input(then) = owner {
+        if let DialogOwner::Input { then, .. } = owner {
             then(DialogAnswer::cancel());
         }
     }
