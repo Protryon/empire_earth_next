@@ -717,41 +717,15 @@ pub(crate) fn combo_lines(c: Cpp) -> usize {
     direct::list_op(direct::combo_list(c), EeUiOp::ListLineCount, 0, 0, 0).map_or(0, |(n, _)| n as usize)
 }
 
-/// The object screen's remaining toolkit operations (`ee_screenscpp_seob`,
-/// `Scenario Editor/EESETSObject.cpp`). `None`: the C++ host's.
+/// Read the object editor's localized strings.
 ///
 /// # Safety
 /// `p` are the host's arguments for `op` (live controls, the buffers the op names).
 pub unsafe fn seob(op: u32, p: [usize; 3], i: &mut [i32; 4]) -> Option<i32> {
     use crate::screens::editor_object::*;
-    let combo = p[0] as Cpp;
     Some(match op {
-        EE_SCREENS_SEOB_OP_CLASS_NAMES => {
-            // "any class", then the classes p1 holds (i0 of them, the first the "any" slot) by their names
-            direct::combo_call(combo, EeUiComboCall::DeleteAllEntries, 0, 0);
-            combo_append(combo, &string(EE_SCREENS_SEOB_IDS_ANY_CLASS as i32));
-            let types = p[1] as *const u32;
-            for k in 1..i[0].max(0) as usize {
-                // SAFETY: p1 holds i0 class numbers
-                let class = unsafe { *types.add(k) } as usize;
-                // SAFETY: the editor's reads hold the world (editor_world.rs's note)
-                let t = crate::gamecpp::records::world_read();
-                let name =
-                    ee_sim::world::ClassView::by_index(&t, class).map_or(0, |c| c.unit_class().fields.mNameStringID);
-                drop(t);
-                combo_append(combo, &string(name as i32));
-            }
-            0
-        }
-        EE_SCREENS_SEOB_OP_TEXT if i[0] == EE_SCREENS_SEOB_TEXT_STRING || i[0] == EE_SCREENS_SEOB_TEXT_LINE => {
-            let text = if i[0] == EE_SCREENS_SEOB_TEXT_STRING {
-                string(i[1])
-            } else if (i[1] as u32 as usize) < combo_lines(p[1] as Cpp) {
-                // (a line past the list: the original read past it; none here)
-                combo_line(p[1] as Cpp, i[1] as u32 as isize)
-            } else {
-                Vec::new()
-            };
+        EE_SCREENS_SEOB_OP_TEXT if i[0] == EE_SCREENS_SEOB_TEXT_STRING => {
+            let text = string(i[1]);
             // SAFETY: p0 holds i2 bytes
             unsafe { write(p[0], i[2], &text) }
         }

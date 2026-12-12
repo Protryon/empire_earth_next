@@ -34,8 +34,8 @@ use crate::screens::editor_ids::{
     EE_SCREENS_SE_TRIGGER_TAB_EFFECT, EE_SCREENS_SE_TRIGGER_TAB_OBJECT, EE_SCREENS_SE_TRIGGER_TAB_TRIGGER,
 };
 use crate::screens::editor_object::{
-    FilterState, ObjectChoice, ObjectFields, ObjectFilter, ObjectFlag, ObjectMode, ObjectNumber, ObjectPlayer,
-    ObjectReference,
+    FilterState, ObjectCategory, ObjectChoice, ObjectFields, ObjectFilter, ObjectFlag, ObjectMode, ObjectNumber,
+    ObjectPlayer, ObjectReference,
 };
 use crate::screens::editor_trigger::{
     ClauseEdit, StatementAction, TriggerFlag, TriggerOptions, TriggerRows, TriggerStatement,
@@ -910,16 +910,6 @@ impl Snapshot {
     }
 }
 
-/// Several Object fields share an original ID. Their order within that ID stays fixed
-/// even when a different set of tabs or options precedes the Object controls.
-pub(crate) fn object_control_binding(id: u32) -> Option<(u32, usize)> {
-    Some(match id {
-        CTL_OBJECT_FAMILY => (0x841, 0),
-        CTL_OBJECT_CLASS => (0x841, 1),
-        _ => return None,
-    })
-}
-
 fn object_combo_key(id: u32) -> Option<&'static str> {
     match id {
         CTL_OBJECT_OWNER_COMBO => Some("et_obj_owner"),
@@ -962,7 +952,7 @@ fn append_object_fields(
 ) {
     use DetailControlKind as K;
     let has_attr = fields.filters[ObjectFilter::Attribute as usize] != FilterState::Off;
-    let font = controls.iter().find(|c| c.id == CTL_OBJECT_FAMILY).map_or(16.0, |c| (c.rect[1] - 480.0) / 2.0);
+    let font = if fields.font_height == 0 { 16.0 } else { fields.font_height as f32 };
     let mut dropdown = |lines: Vec<String>, id, rect, value: Option<u32>| {
         let selected = value.map(|line| line as usize);
         controls.push(DetailControl {
@@ -1003,6 +993,14 @@ fn append_object_fields(
                 [x, y, x + width - 1.0, y + 19.0],
                 fields.player_lines[role as usize],
             );
+        }
+    }
+    if !on_map {
+        for (id, list, y) in [
+            (CTL_OBJECT_FAMILY, &fields.families, 480.0 + 2.0 * font),
+            (CTL_OBJECT_CLASS, &fields.classes, 502.0 + 3.0 * font),
+        ] {
+            dropdown(list.labels(), id, [589.0, y, 788.0, y + 19.0], Some(list.line as u32));
         }
     }
     let parent_y = 524.0 + 4.0 * font;
@@ -1133,7 +1131,7 @@ fn detect_active_sub(host: &mut impl EditorTriggersHost) -> TriggerSubScreen {
         TriggerSubScreen::Conditions
     } else if host.is_visible(CTL_EFFECT_TYPE_COMBO) {
         TriggerSubScreen::Effects
-    } else if host.is_visible(CTL_OBJECT_UNIT_LIST) || host.is_visible(CTL_OBJECT_FAMILY) {
+    } else if host.is_visible(CTL_OBJECT_UNIT_LIST) {
         TriggerSubScreen::Objects
     } else {
         TriggerSubScreen::Triggers
@@ -1701,11 +1699,7 @@ pub enum Action {
         control: u32,
         event: u32,
     },
-    /// Commit through the object combo so its generated-name callback runs.
-    CommitObjectCombo {
-        control: u32,
-        line: u32,
-    },
+    SetObjectCategory(ObjectCategory, usize),
     /// Select a line in a toolkit list/combo box, optionally followed by a scenario editor screen event.
     SelectListLine {
         control: u32,
@@ -2145,7 +2139,11 @@ impl EditorTriggersScreen {
                     if let Some(choice) = ObjectChoice::from_id(control) {
                         return vec![Action::SetObjectChoice(choice, line as u32)];
                     }
-                    return vec![Action::CommitObjectCombo { control, line: line as u32 }];
+                    return match control {
+                        CTL_OBJECT_FAMILY => vec![Action::SetObjectCategory(ObjectCategory::Family, line)],
+                        CTL_OBJECT_CLASS => vec![Action::SetObjectCategory(ObjectCategory::Class, line)],
+                        _ => Vec::new(),
+                    };
                 }
                 if matches!(control, 0x9ce..=0x9d1 | 0x9d4..=0x9d7) {
                     return vec![Action::EditClause(ClauseEdit::Select(control, line as u32))];

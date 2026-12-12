@@ -64,6 +64,8 @@ impl FakeTriggersHost {
             (30309, "Object Specification"),
             (30310, "Owner"),
             (30375, "Use Object"),
+            (20538, "Family"),
+            (30311, "Class"),
             (30313, "Min"),
             (30314, "Max"),
             (30315, "Dynamic"),
@@ -1063,12 +1065,8 @@ fn object_mode_radios_follow_selection_and_share_the_model_action() {
 }
 
 #[test]
-fn object_fields_with_shared_ids_have_distinct_targets_and_captions() {
+fn object_category_fields_have_distinct_targets_and_captions() {
     let mut h = FakeTriggersHost::sample();
-    let ids = [CTL_OBJECT_FAMILY, CTL_OBJECT_CLASS];
-    assert_eq!(ids.map(|id| object_control_binding(id).unwrap()), [(0x841, 0), (0x841, 1)]);
-    h.strings.insert(20538, "Family".into());
-    h.strings.insert(30311, "Class".into());
     let mut controls = Vec::new();
     for (id, y) in [(CTL_OBJECT_OWNER_COMBO, 474.0), (CTL_OBJECT_FAMILY, 512.0), (CTL_OBJECT_CLASS, 550.0)] {
         controls.push(DetailControl {
@@ -1095,7 +1093,7 @@ fn object_fields_with_shared_ids_have_distinct_targets_and_captions() {
     let mut screen = EditorTriggersScreen::new(synthetic_assets(), snap);
     assert_eq!(
         screen.update(Message::SelectDetailCombo { control: CTL_OBJECT_FAMILY, line: 3 }),
-        vec![Action::CommitObjectCombo { control: CTL_OBJECT_FAMILY, line: 3 }]
+        vec![Action::SetObjectCategory(ObjectCategory::Family, 3)]
     );
     assert_eq!(screen.snapshot.detail_controls[0].selected, None);
     assert_eq!(screen.snapshot.detail_controls[1].selected, Some(3));

@@ -488,6 +488,26 @@ pub(crate) fn cycle_object_filter(form: usize, filter: crate::screens::editor_ob
     crate::screens::editor_form_ffi::update_model(form, |m| m.object_fields.cycle(filter));
 }
 
+/// Family and class changes regenerate an automatic object name immediately.
+#[cfg(not(test))]
+pub(crate) fn select_object_category(
+    form: usize,
+    category: crate::screens::editor_object::ObjectCategory,
+    line: usize,
+) {
+    crate::screens::editor_form_ffi::update_model(form, |m| category.select(&mut m.object_fields, line));
+    let tab = tab_of(&mut crate::screens::editor_sefmx::cpp, form, TABSX_TAB_TRIGGERS);
+    if tab != 0 {
+        calls::sets_sub_op(
+            tab,
+            TABSX_SCREEN_OBJECT,
+            crate::screens::editor_object::EE_SCREENS_SEOB_UPDATE_SELECTION,
+            0,
+            0,
+        );
+    }
+}
+
 /// Preserve the callbacks of the original area and parent dropdowns. Selecting
 /// a nearby object was a plain combo choice with no additional side effects.
 #[cfg(not(test))]
