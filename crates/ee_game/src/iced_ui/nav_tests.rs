@@ -437,7 +437,7 @@ fn the_loading_screen_is_model_backed_and_its_bars_are_its_models() {
     m.set_bar_value(20, 40);
     m.set_bar_colour(20, [1.0, 0.5, 0.0]);
     m.set_bar_value(2, 75);
-    assert_eq!(m.bar(20), Bar { value: 40, colour: Some([1.0, 0.5, 0.0]) });
+    assert_eq!(m.bar(20), Bar { value: 40, colour: Some([255, 128, 0]) });
     assert_eq!(m.bar(2), Bar { value: 75, colour: None });
     m.set_display_mode(4, 1);
     assert_eq!((m.shown(4), m.shown(5)), (Some(true), None));

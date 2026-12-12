@@ -80,14 +80,11 @@ pub(crate) struct Model {
 }
 
 /// A status bar (`UIStatusBar`): its value and the colour set on it (none: its table row's).
-#[derive(Clone, Copy, Debug, Default, PartialEq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub(crate) struct Bar {
     pub(crate) value: i32,
-    pub(crate) colour: Option<[f32; 3]>,
+    pub(crate) colour: Option<[u8; 3]>,
 }
-
-// (a colour is a set value, never NaN)
-impl Eq for Bar {}
 
 /// Where a file list's lines came from (`UIFileListBox`'s search path and valid extension): the folder, in the game's
 /// form, and the extension its files have and its lines lack.
@@ -273,7 +270,8 @@ impl Model {
 
     /// Status bar `control`'s `SetStatusBarColor(colour)`.
     pub(crate) fn set_bar_colour(&mut self, control: u32, colour: [f32; 3]) {
-        self.bars.entry(control).or_default().colour = Some(colour);
+        let rgb = colour.map(|v| (v.clamp(0.0, 1.0) * 255.0).round() as u8);
+        self.bars.entry(control).or_default().colour = Some(rgb);
     }
 
     /// Status bar `control` (at 0, its row's colour, until set).

@@ -402,12 +402,18 @@ impl Form {
                 EE_SCREENS_OP_PGS_BAR_COLOUR, EE_SCREENS_OP_PGS_BAR_OPACITY, EE_SCREENS_OP_PGS_RECT,
             };
             use crate::screens::save_load::EE_SCREENS_OP_FORM_LIST_SELECTED;
+            use crate::screens::settings_form::EE_SCREENS_OP_BACKGROUND;
             use crate::screens::splash::{EE_SCREENS_OP_SS_BACKGROUND, EE_SCREENS_OP_SS_BAR_VALUE};
             let splash = || event_form(self).filter(|&f| f == crate::iced_ui::FORM_SPLASH);
             // the loading screen's bars and its rows' backdrop (iced draws the backdrop under its rows; a control's
             // rectangle is the iced screen's layout's)
-            if matches!(op, EE_SCREENS_OP_PGS_BAR_OPACITY | EE_SCREENS_OP_PGS_RECT | EE_SCREENS_OP_SS_BACKGROUND)
-                && splash().is_some()
+            if matches!(
+                op,
+                EE_SCREENS_OP_PGS_BAR_OPACITY
+                    | EE_SCREENS_OP_PGS_RECT
+                    | EE_SCREENS_OP_SS_BACKGROUND
+                    | EE_SCREENS_OP_BACKGROUND
+            ) && splash().is_some()
             {
                 return 0;
             }

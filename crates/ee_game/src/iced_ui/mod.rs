@@ -975,7 +975,7 @@ pub(crate) fn nav_drawn(form: u32) -> bool {
 /// swapped its top form.
 pub(crate) fn swap_toolkit_form(form: ee_ui::direct::Cpp) {
     use ee_ui::managerobj::EeUiManagerCall as Call;
-    let call = if nav_pop() { Call::Push } else { Call::SwapForm };
+    let call = if nav_pop_swapped() { Call::Push } else { Call::SwapForm };
     ee_ui::direct::manager_call(ee_ui::direct::manager_of(std::ptr::null_mut()), call, form as isize, 0, 0);
 }
 

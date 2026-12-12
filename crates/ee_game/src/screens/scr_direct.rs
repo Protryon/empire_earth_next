@@ -245,7 +245,8 @@ pub(crate) fn manager_pop() {
 
 /// `gUIManager->SwapForm(gUIManager->GetFormByID(form))`.
 pub(crate) fn manager_swap(form: u32) {
-    crate::iced_ui::swap_toolkit_form(form_by_id(form));
+    use crate::screens::hud_views::{ui_message_by_id, ById};
+    ui_message_by_id(ById::Swap(form));
 }
 
 /// `gUIManager->SetMusicVolume(volume)`.

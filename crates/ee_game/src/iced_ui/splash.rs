@@ -72,6 +72,26 @@ pub trait SplashUiHost {
     fn bar_color(&mut self, control: u32) -> [u8; 3];
 }
 
+/// All the visible rows and the load bar come from the same screen model under one mailbox lock.
+impl SplashUiHost for super::nav::Model {
+    fn label_text(&mut self, control: u32) -> String {
+        String::from_utf8_lossy(&self.label(control)).into_owned()
+    }
+
+    fn is_visible(&mut self, control: u32) -> bool {
+        self.shown(control).unwrap_or_else(|| shown_by_default(control))
+    }
+
+    fn status_bar(&mut self, control: u32) -> (i32, i32) {
+        // UIStatusBar::SetCurrentRangeValue clamps the reported value as well as the fill.
+        (self.bar(control).value.clamp(0, BAR_RANGE), BAR_RANGE)
+    }
+
+    fn bar_color(&mut self, control: u32) -> [u8; 3] {
+        self.bar(control).colour.unwrap_or_default()
+    }
+}
+
 /// One multiplayer loading row (player name, the bar's colour and loading progress).
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct PlayerProgress {

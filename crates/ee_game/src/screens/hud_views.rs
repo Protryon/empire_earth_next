@@ -588,7 +588,6 @@ impl TryFrom<(u32, [i64; 3])> for ById {
 #[cfg_attr(test, allow(dead_code))]
 pub(crate) fn ui_message_by_id(by_id: ById) -> i64 {
     let null = core::ptr::null_mut();
-    let backed = |form: u32| !crate::iced_ui::creates_toolkit_form(form);
     match by_id {
         ById::Swap(form) | ById::Push(form) => {
             let screens_op = if matches!(by_id, ById::Swap(_)) {
@@ -599,18 +598,10 @@ pub(crate) fn ui_message_by_id(by_id: ById) -> i64 {
             crate::screens::toolkit::op(null, null, screens_op, form, 0, 0, 0);
             0
         }
-        ById::Visible(form) if backed(form) => crate::iced_ui::nav_drawn(form) as i64,
-        ById::Visible(form) => {
-            let target = direct::form_by_id(manager(), form) as isize;
-            (direct::manager_call(manager(), EeUiManagerCall::IsFormVisible, target, 0, 0) != 0) as i64
-        }
-        ById::StatusValue { form, control, value } if backed(form) => {
-            crate::iced_ui::with_nav_model(form, |m| m.set_bar_value(control, value as i32));
-            0
-        }
+        // Progress and visibility by id are only requested for the model-backed loading screen.
+        ById::Visible(form) => crate::iced_ui::nav_drawn(form) as i64,
         ById::StatusValue { form, control, value } => {
-            let target = direct::form_by_id(manager(), form) as usize;
-            crate::screens::obj_direct::uim_status_value(target, u64::from(control), value);
+            crate::iced_ui::with_nav_model(form, |m| m.set_bar_value(control, value as i32));
             0
         }
     }
@@ -733,7 +724,8 @@ pub(crate) fn ui_game(op: u32, a: i64, b: i64) -> Option<i64> {
         }
         EE_SCREENS_UG_OP_SWAP => {
             // (a model-backed top screen of all is swapped out: `iced_ui::swap_toolkit_form`)
-            let swap = if crate::iced_ui::nav_pop() { EeUiManagerCall::Push } else { EeUiManagerCall::SwapForm };
+            let swap =
+                if crate::iced_ui::nav_pop_swapped() { EeUiManagerCall::Push } else { EeUiManagerCall::SwapForm };
             call(swap, a as isize);
             0
         }

@@ -47515,13 +47515,14 @@ docs/progress/scenario-rts.md "Round 6" has the round. What cost time or would h
   rewrite drops that compare too. The decisions stay pinned against the original's recordings.
 - **A toolkit swap under a model-backed top swaps the wrong form.** The game's form replaces the loading screen with
   `SwapForm(main game form)`; with the loading screen on the screen stack, the toolkit swapped its own top form under
-  it and the screen stayed (covered, then up again when the game's form went). Every toolkit `SwapForm` (the
-  session's swap to the main game form, the members' swaps, `manager_swap`) goes through
-  `iced_ui::swap_toolkit_form`: a model-backed top screen of all is popped and the form pushed in its place, as
-  the UI thread's 0x40d already did.
+  it and the screen stayed (covered, then up again when the game's form went). The swap to a toolkit form uses
+  `nav_pop_swapped` so a screen below it never receives a spurious activation between screens. The host's
+  non-quiet load in `persist_save::mute` and `manager_swap` already know their destination ids. Both go through
+  the by-id swap to avoid looking up a form that is no longer constructed.
 - **Defaults from the rows, pinned by a test.** The model holds only what was set; the bars' range (0..100) and the
   controls shown before the open (the load bar and its label) are the form's `dbuicontrols` rows, checked against
   `UiDb::repo()` in `splash_tests`.
+
 ## The chat log and the pause menu made model-backed (p3-3a, 2026-12-11)
 
 - **An overlay over a toolkit form is a screen entry like any other.** The chat log (29) and the pause menu (28) sit

@@ -307,42 +307,10 @@ pub(crate) fn poll_screen(screen: ScreenId, form: Cpp) {
     }
 }
 
-/// The loading screen's model (form 23 is model-backed: its labels and bars are its screen's model's, written by its
-/// open and the load progress).
-#[cfg(not(test))]
-struct ModelSplashHost;
-
-#[cfg(not(test))]
-impl ModelSplashHost {
-    fn model<R: Default>(&self, f: impl FnOnce(&super::super::nav::Model) -> R) -> R {
-        super::super::with_nav_model(splash::FORM_SPLASH, |m| f(m)).unwrap_or_default()
-    }
-}
-
-#[cfg(not(test))]
-impl splash::SplashUiHost for ModelSplashHost {
-    fn label_text(&mut self, control: u32) -> String {
-        String::from_utf8_lossy(&self.model(|m| m.label(control))).into_owned()
-    }
-
-    fn is_visible(&mut self, control: u32) -> bool {
-        self.model(|m| m.shown(control)).unwrap_or_else(|| splash::shown_by_default(control))
-    }
-
-    fn status_bar(&mut self, control: u32) -> (i32, i32) {
-        (self.model(|m| m.bar(control).value), splash::BAR_RANGE)
-    }
-
-    fn bar_color(&mut self, control: u32) -> [u8; 3] {
-        let colour = self.model(|m| m.bar(control).colour).unwrap_or_default();
-        colour.map(|v| (v.clamp(0.0, 1.0) * 255.0).round() as u8)
-    }
-}
-
 /// The loading screen's snapshot, from its model.
 #[cfg(not(test))]
 pub(in crate::iced_ui) fn read_splash_snapshot() -> splash::Snapshot {
-    splash::Snapshot::read(&mut ModelSplashHost)
+    super::super::with_nav_model(splash::FORM_SPLASH, splash::Snapshot::read).unwrap_or_default()
 }
 
 /// The campaign scenario select screen's snapshot: the game's campaign and the screen's model (its scenario list and
