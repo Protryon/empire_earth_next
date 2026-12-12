@@ -1076,8 +1076,6 @@ pub trait HudHost {
     fn is_visible(&mut self, control: u32) -> bool;
     /// Live `[left, top, right, bottom]` rectangle of control `control` in form pixels, if present.
     fn control_rect(&mut self, control: u32) -> Option<[f32; 4]>;
-    /// Whether button control `control` is currently pressed (`mLeftButtonDown`).
-    fn is_pressed(&mut self, control: u32) -> bool;
     /// Status bar `(current, max)` for control `control`, if it is a status bar and visible.
     fn status_bar(&mut self, control: u32) -> Option<(i32, i32)>;
     /// Detailed status bar state (`EEUIFMGStatusBar`: icon, values, color, enabled) if available.
@@ -1125,7 +1123,6 @@ pub struct LiveControl {
     /// Normalized `[x0, y0, x1, y1]` in `[0..1]` form coordinates.
     pub rect_frac: [f32; 4],
     pub text: String,
-    pub pressed: bool,
     pub disabled: bool,
     pub queue_count: i32,
     pub button_icon_id: Option<i32>,
@@ -1208,7 +1205,6 @@ impl Snapshot {
                 ControlRole::Label | ControlRole::Button => host.label_text(ctl.index),
                 _ => String::new(),
             };
-            let pressed = ctl.role == ControlRole::Button && host.is_pressed(ctl.index);
             let CommandFace { icon_id: button_icon_id, disabled, queue_count } = match ctl.role {
                 ControlRole::Button => host.command_face(ctl.index),
                 ControlRole::Portrait => {
@@ -1239,7 +1235,6 @@ impl Snapshot {
                 index: ctl.index,
                 rect_frac,
                 text,
-                pressed,
                 disabled,
                 queue_count,
                 button_icon_id,
@@ -1852,7 +1847,6 @@ impl HudScreen {
                         .normal(normal)
                         .pressed(pressed)
                         .backdrop(backdrop)
-                        .forced_pressed(live_ctl.pressed)
                         .disabled(live_ctl.disabled)
                         .on_click(move |click| Message::ControlClicked(ctl_index, click))
                         .on_hover(move |over| {

@@ -19,7 +19,6 @@ struct FakeHudHost {
     labels: BTreeMap<u32, String>,
     visible_bgs: BTreeSet<u32>,
     visible_ctls: BTreeSet<u32>,
-    pressed_ctls: BTreeSet<u32>,
     status_bars: BTreeMap<u32, (i32, i32)>,
     help_ids: BTreeMap<u32, u32>,
     queue_counts: BTreeMap<u32, i32>,
@@ -123,7 +122,6 @@ impl FakeHudHost {
             labels,
             visible_bgs,
             visible_ctls,
-            pressed_ctls: BTreeSet::new(),
             status_bars: BTreeMap::new(),
             help_ids,
             queue_counts: BTreeMap::new(),
@@ -207,10 +205,6 @@ impl HudHost for FakeHudHost {
         let def = db.controls.iter().find(|c| c.index == control)?;
         let (w, h) = self.form_size;
         Some([def.rect_frac[0] * w, def.rect_frac[1] * h, def.rect_frac[2] * w, def.rect_frac[3] * h])
-    }
-
-    fn is_pressed(&mut self, control: u32) -> bool {
-        self.pressed_ctls.contains(&control)
     }
 
     fn status_bar(&mut self, control: u32) -> Option<(i32, i32)> {
@@ -523,6 +517,18 @@ fn pixels_idle_selected_and_topbar_states() {
     let mut sel_host = FakeHudHost::with_unit_selected();
     let sel_screen = HudScreen::new(assets.clone(), Snapshot::read(&mut sel_host));
     let mut sel_sim = sim_of(&sel_screen, size);
+    golden::check(&mut sel_sim, "hud_selected");
+
+    // The widget owns the press between frames, without a second snapshot from the host.
+    let probes = collect_probes(&sel_screen, size);
+    let p = probes.iter().find(|p| p.key == "hud_grp_1").unwrap().bounds.center();
+    sel_sim.point_at(p);
+    sel_sim.simulate([Event::Mouse(mouse::Event::CursorMoved { position: p })]);
+    golden::check(&mut sel_sim, "hud_selected");
+    sel_sim.simulate([Event::Mouse(mouse::Event::ButtonPressed(mouse::Button::Left))]);
+    let pressed = sel_sim.snapshot(&iced_core::Theme::Dark).unwrap();
+    assert!(!pressed.matches_hash(concat!(env!("CARGO_MANIFEST_DIR"), "/snapshots/hud_selected")).unwrap());
+    sel_sim.simulate([Event::Mouse(mouse::Event::ButtonReleased(mouse::Button::Left))]);
     golden::check(&mut sel_sim, "hud_selected");
 
     let mut top_host = FakeHudHost::idle();

@@ -188,7 +188,6 @@ pub struct SpriteButton<'a, M> {
     text_color: Color,
     text_shadow: Option<f32>,
     align_x: text::Alignment,
-    forced_pressed: bool,
     disabled: bool,
     width: Length,
     height: Length,
@@ -216,7 +215,6 @@ impl<'a, M: Clone> SpriteButton<'a, M> {
             text_color: Color::WHITE,
             text_shadow: None,
             align_x: text::Alignment::Center,
-            forced_pressed: false,
             disabled: false,
             width: Length::Fill,
             height: Length::Fill,
@@ -288,11 +286,6 @@ impl<'a, M: Clone> SpriteButton<'a, M> {
 
     pub fn align_x(mut self, align_x: text::Alignment) -> Self {
         self.align_x = align_x;
-        self
-    }
-
-    pub fn forced_pressed(mut self, pressed: bool) -> Self {
-        self.forced_pressed = pressed;
         self
     }
 
@@ -454,7 +447,7 @@ impl<M: Clone, R: crate::UiRenderer> Widget<M, iced_core::Theme, R> for SpriteBu
         let bounds = layout.bounds();
         let Some(clip) = bounds.intersection(viewport) else { return };
         let state = tree.state.downcast_ref::<SpriteButtonState>();
-        let is_pressed = self.forced_pressed || (state.pressed && state.hovered);
+        let is_pressed = state.pressed && state.hovered;
 
         if self.backdrop.is_some() || self.border_color.is_some() {
             let border = match self.border_color {
