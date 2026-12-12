@@ -478,16 +478,6 @@ tables! {
         FlLineCopy => x chains::fl_list_line_copy,
         FlDeleteLine => x chains::fl_list_delete_line,
     }
-    /// UIFileComboBox's own list methods
-    file_combo {
-        FlDeleteAll => x chains::fl_combo_delete_all,
-        FlAppend => x chains::fl_combo_append,
-        FlInsertSorted => x chains::fl_combo_insert_sorted,
-        FlSelection => x chains::fl_combo_selection,
-        FlLineLength => x chains::fl_combo_line_length,
-        FlLineCopy => x chains::fl_combo_line_copy,
-        FlDeleteLine => x chains::fl_combo_delete_line,
-    }
     /// The controls table's (UIControlsTable.cpp; lle_table.rs: the constructors, setters and texts)
     table {
         TblWindowWidth => x crate::lle_cpp::gecalls::tbl_window_width,

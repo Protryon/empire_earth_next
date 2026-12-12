@@ -23,6 +23,7 @@ struct FakeEditorHost {
     checked: BTreeSet<u32>,
     visible: BTreeSet<u32>,
     terrain_entries: Vec<(String, String)>,
+    terrain_preview: Option<iced_core::image::Handle>,
     terrain_color_ramps: Vec<Vec<[f32; 3]>>,
     active_tab: usize,
     ui_hidden: bool,
@@ -183,6 +184,9 @@ impl ScenarioEditorHost for FakeEditorHost {
         self.terrain_entries.clone()
     }
 
+    fn terrain_preview(&mut self) -> Option<iced_core::image::Handle> {
+        self.terrain_preview.clone()
+    }
     fn terrain_color_ramps(&mut self) -> Vec<Vec<[f32; 3]>> {
         self.terrain_color_ramps.clone()
     }
@@ -222,6 +226,17 @@ fn check_snapshot(ui: &mut Simulator<'_, Message, Theme, Cpu>, name: &str) -> St
 // =====================================================================================================================
 // Level 1: Logic, Host Reads, Action Dispatch, Transparent 3D Viewport Hit-Testing
 // =====================================================================================================================
+
+#[test]
+fn refreshed_preview_tracks_the_palette_selection() {
+    let mut host = FakeEditorHost::sample();
+    let mut editor = ScenarioEditorScreen::new(synthetic_assets(), Snapshot::read(&mut host));
+    assert!(editor.snapshot().terrain_preview.is_none());
+    let image = iced_core::image::Handle::from_rgba(1, 1, vec![12u8, 120, 124, 255]);
+    host.terrain_preview = Some(image.clone());
+    editor.refresh_snapshot(Snapshot::read(&mut host));
+    assert_eq!(editor.snapshot().terrain_preview.as_ref(), Some(&image));
+}
 
 #[test]
 fn snapshot_reads_host_and_data_driven_terrains() {

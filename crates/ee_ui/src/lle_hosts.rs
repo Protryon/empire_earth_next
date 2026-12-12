@@ -18,6 +18,8 @@ use crate::obj::EeUiOp;
 /// Game-layer callbacks registered by `ee_game::screens::ui_manager_ffi` when `UIManager` is constructed.
 #[derive(Copy, Clone)]
 pub struct ManagerHooks {
+    /// Whether a database row belongs to a form still owned by the toolkit.
+    pub creates_toolkit_form: fn(id: u32) -> bool,
     pub create_control_event: fn(id: u32) -> usize,
     pub create_form_event: fn(id: u32) -> usize,
     pub create_background: unsafe fn(manager: usize, table: usize) -> usize,
@@ -366,24 +368,22 @@ fn mgr_form_ime(_o: *mut c_void, a: isize, b: isize, c: isize, _d: isize, _f: &m
 
 /// The form's temporary hot key (AddHotKey's): made, on the form, its key `a` -> the hot key.
 #[cfg(not(test))]
-fn form_hot_key_temp(o: *mut c_void, a: isize, _b: isize, _c: isize, _d: isize, f: &mut [f32]) -> isize {
-    let k = crate::lle_make::hot_key_new() as isize;
-    chains::form_hot_key_set_form(o, k, 0, 0, 0, f);
-    chains::form_hot_key_set_key(o, k, a, 0, 0, f);
-    k
+fn form_hot_key_temp(o: *mut c_void, a: isize, _b: isize, _c: isize, _d: isize, _f: &mut [f32]) -> isize {
+    crate::hotkeyobj::EeUiHotKey::create_bound(&FormEvents, o.expose_provenance(), crate::hotkey::ScanCode(a as u32)).0
+        as isize
 }
 
 /// The keyboard's input entity for key `a` (NULL when it has none).
 #[cfg(not(test))]
 fn form_key_entity(_o: *mut c_void, a: isize, _b: isize, _c: isize, _d: isize, _f: &mut [f32]) -> isize {
-    use ee_base::input::{ffi, hotkey::ScanCode};
-    ffi::keyboard_key(ScanCode(a as u32)).map_or(0, |e| core::ptr::from_ref(e).addr() as isize)
+    use ee_base::input::{bindings::EntityHandle, hotkey::ScanCode};
+    EntityHandle::keyboard(ScanCode(a as u32)).0 as isize
 }
 
 /// The mouse's input entity for button `a` (NULL when it has none).
 #[cfg(not(test))]
 fn form_mouse_entity(_o: *mut c_void, a: isize, _b: isize, _c: isize, _d: isize, _f: &mut [f32]) -> isize {
-    ee_base::input::ffi::mouse_binding(a as u32) as isize
+    ee_base::input::bindings::EntityHandle::mouse(a as u32).0 as isize
 }
 
 /// The edit and list boxes' key questions (`EditKey`, edit_keys.rs' numbering): UIControl's key predicates, Control's
@@ -489,7 +489,6 @@ hosts! {
     ee_ui_bitmap_host => [base, media];
     ee_ui_group_host => [group];
     ee_ui_file_list_host => [file_shared, file_list];
-    ee_ui_file_combo_host => [file_shared, file_combo];
     ee_ui_font_table_host => [fonts];
     ee_ui_bg_table_host => [bg_table];
 }
@@ -796,12 +795,12 @@ const SET: [Option<SetFn>; 45] = [
     Some(SetFn::R(chains::tbl_set_slider_range)),
     Some(SetFn::R(chains::tbl_set_slider_value)),
     Some(SetFn::R(chains::tbl_set_slider_page)),
-    Some(SetFn::R(chains::tbl_set_status_range)),
-    Some(SetFn::R(chains::tbl_set_status_value)),
-    Some(SetFn::R(chains::tbl_set_status_color)),
-    Some(SetFn::R(chains::tbl_set_status_opacity)),
-    Some(SetFn::R(chains::tbl_set_status_text)),
-    Some(SetFn::R(chains::tbl_set_status_focused_color)),
+    None, // 29 through 34 were the database status bar setters.
+    None,
+    None,
+    None,
+    None,
+    None,
     Some(SetFn::R(chains::tbl_set_label_number)),
     Some(SetFn::R(chains::tbl_set_label_align)),
     Some(SetFn::R(chains::tbl_set_label_scroll_opacity)),
@@ -820,7 +819,7 @@ type ChainOp = fn(*mut c_void, isize, isize, isize, isize, &mut [f32]) -> isize;
 
 /// `SetupText`'s texts by class (tableobj.rs `TEXT_*`).
 #[cfg(not(test))]
-const TEXT: [ChainOp; 8] = [
+const TEXT: [ChainOp; 7] = [
     chains::tbl_text_button,
     chains::tbl_text_check,
     chains::tbl_text_combo,
@@ -828,7 +827,6 @@ const TEXT: [ChainOp; 8] = [
     chains::tbl_text_list,
     chains::tbl_text_check,
     chains::tbl_text_label,
-    chains::tbl_text_status,
 ];
 
 /// `TblMake`: the constructor of the record at `a`'s kind -> the control.
@@ -1207,16 +1205,6 @@ pub(crate) mod makers {
     pub(crate) fn control_delete(control: *mut c_void) {
         let null = core::ptr::null_mut();
         crate::lle_make::delete_part(null, control as isize, 0, 0, 0, &mut []);
-    }
-
-    /// `delete key` (a `UIHotKey*`).
-    pub(crate) fn hot_key_delete(key: *mut c_void) {
-        crate::lle_make::hot_key_delete(key)
-    }
-
-    /// `new UIHotKey` (a form's hot key, made empty).
-    pub(crate) fn hot_key_new() -> *mut c_void {
-        crate::lle_make::hot_key_new()
     }
 
     /// `new UIScrollBar(owner's id, GE2DPoint(x, y), length, 1, owner's form, index, border)`.

@@ -35,14 +35,14 @@ fn ops(log: &[Entry]) -> Vec<(char, u32)> {
 }
 
 #[test]
-fn the_map_tabs_terrain_and_lines() {
+fn the_map_tabs_terrain() {
     use crate::screens::editor_map::*;
     // a table outside the editor: no more reads
     let ((r, i), log) = run(
         |_, op, _| (op == EE_SCREENS_SEMPX_TERRAIN_EXISTS) as i32,
-        |x, y| {
+        |_, y| {
             let mut i = [4, 0, 0, 0];
-            (unsafe { semp(x, y, EE_SCREENS_SEMP_OP_TERRAIN, [0; 3], &mut i, &[0.0; 4]) }, i)
+            (semp(y, EE_SCREENS_SEMP_OP_TERRAIN, &mut i), i)
         },
     );
     assert_eq!((r, i[1], log.len()), (Some(0), 0, 2));
@@ -52,24 +52,16 @@ fn the_map_tabs_terrain_and_lines() {
             EE_SCREENS_SEMPX_TERRAIN_NAME => 22,
             _ => 1,
         },
-        |x, y| {
+        |_, y| {
             let mut i = [4, 0, 0, 0];
-            (unsafe { semp(x, y, EE_SCREENS_SEMP_OP_TERRAIN, [0; 3], &mut i, &[0.0; 4]) }, i)
+            (semp(y, EE_SCREENS_SEMP_OP_TERRAIN, &mut i), i)
         },
     );
     assert_eq!((r, i[1], i[2]), (Some(1), 11, 22));
-    // three map sizes: each name read then pushed; the count asked again each time
-    let (_, log) = run(
-        |_, op, _| if op == EE_SCREENS_SEMPX_MAP_SIZES { 3 } else { 0 },
-        |x, y| unsafe { semp(x, y, EE_SCREENS_SEMP_OP_LINES_MAP_SIZES, [0; 3], &mut [0; 4], &[0.0; 4]) },
-    );
-    assert_eq!(log.len(), 4 + 3 * 2);
-    assert_eq!((log[1].1, log[1].3[0]), (EE_SCREENS_SEMPX_MAP_SIZE_NAME, 0));
-    assert_eq!(log[4].3[0], 1);
 }
 
 #[test]
-fn the_map_seed_and_radio() {
+fn the_map_seed() {
     use crate::screens::editor_map::*;
     let (r, log) = run(
         |_, op, _| match op {
@@ -78,7 +70,7 @@ fn the_map_seed_and_radio() {
             EE_SCREENS_SEMPX_SEED => 4242,
             _ => 0,
         },
-        |x, y| unsafe { semp(x, y, EE_SCREENS_SEMP_OP_SEED_DRAW, [0; 3], &mut [0; 4], &[0.0; 4]) },
+        |_, y| semp(y, EE_SCREENS_SEMP_OP_SEED_DRAW, &mut [0; 4]),
     );
     assert_eq!(r, Some(4242));
     assert_eq!(
@@ -93,24 +85,6 @@ fn the_map_seed_and_radio() {
         ]
     );
     assert_eq!(log[3].3[0], 4242);
-    let mut out = 0usize;
-    let (_, log) = run(
-        |_, op, _| match op {
-            EE_SCREENS_SEMPX_NEW_RADIO | EE_SCREENS_SEMPX_RADIO_LABEL | EE_SCREENS_SEFMX_LABEL_GETEXT => MAKE,
-            _ => 0,
-        },
-        |x, y| unsafe {
-            let p = [&mut out as *mut usize as usize, 0x50, 0];
-            semp(x, y, EE_SCREENS_SEMP_OP_MAKE_RADIO, p, &mut [7, 99, 3, 1], &[1.0, 2.0, 30.0, 0.0])
-        },
-    );
-    // the string first; the label's text transparent before its colour (`SempColor`)
-    assert_eq!(log[0].1, EE_SCREENS_SEFMX_STRING);
-    assert_eq!(log[0].3[0], 99);
-    assert_eq!(log[5].1, EE_SCREENS_SEFMX_TEXT_TRANSPARENT);
-    assert_eq!(log[6].1, EE_SCREENS_SEFMX_TEXT_FG);
-    assert_eq!(log[7].3[0], 1);
-    assert_eq!(out, 0x1002);
 }
 
 #[test]

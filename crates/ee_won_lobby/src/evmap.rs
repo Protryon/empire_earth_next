@@ -34,7 +34,7 @@ pub fn ctl_event_of(t: i32) -> Ev {
         BROWSER_STATUS_CHANGE => Ev::BrowserStatusChange,
         100029 => Ev::JoinedGame,
         100032 => Ev::LeftGame,
-        100054 => Ev::SetRoomSpecFlags,
+        crate::lobbyids::LobbyEvent_SetRoomSpecFlags => Ev::SetRoomSpecFlags,
         100061 => Ev::ReadyChanged,
         100006 => Ev::ClientChanged,
         100038 => Ev::PlayerChanged,

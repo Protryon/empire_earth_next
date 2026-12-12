@@ -772,12 +772,8 @@ ops! {
     form_hot_key_mod2 => |o, a, b, f| hot_key(p(a), |k| k.modifier(2)) as isize;
     /// `a->mEnabled = b != 0`.
     form_hot_key_set_enabled => |o, a, b, f| { hot_key(p(a), |k| k.set_enabled(b != 0)); 0 };
-    /// `a->mForm = theForm`.
-    form_hot_key_set_form => |o, a, b, f| { hot_key(p(a), |k| k.set_form(o as usize)); 0 };
     /// `a->mAlwaysFire = b != 0`.
     form_hot_key_set_always => |o, a, b, f| { hot_key(p(a), |k| k.set_always_fire(b != 0)); 0 };
-    /// `a->SetKey(b)`.
-    form_hot_key_set_key => |o, a, b, f| { hot_key(p(a), |k| k.set_key(b as u32)); 0 };
     /// `static_cast<UIHotKey*>(a)->SetEnabled(b != 0)` (a group's hot key).
     group_set_enabled => |o, a, b, f| { hot_key(p(a), |k| k.set_enabled(b != 0)); 0 };
     // a control's scroll bar (a the bar)
@@ -892,7 +888,13 @@ pub(crate) unsafe fn db_forms(file: usize, m: usize) -> i32 {
 /// `file` a live `FSFileSpec`.
 pub(crate) unsafe fn db_backgrounds(file: usize) -> i32 {
     // SAFETY: the contract
-    unsafe { crate::bgtableobj::ee_ui_bgtable_create(file as *mut c_void, Some(crate::lle_hosts::ee_ui_bg_table_host)) }
+    unsafe {
+        crate::bgtableobj::ee_ui_bgtable_create(
+            file as *mut c_void,
+            Some(crate::lle_hosts::ee_ui_bg_table_host),
+            crate::lle_hosts::hooks().creates_toolkit_form,
+        )
+    }
 }
 /// `UIManager::CreateBackgrounds`: the backgrounds of every table entry on their forms.
 pub(crate) fn db_create_backgrounds(m: usize) {
@@ -903,7 +905,12 @@ pub(crate) fn db_create_backgrounds(m: usize) {
 /// # Safety
 /// As [`db_fonts`].
 pub(crate) unsafe fn db_controls(file: usize, m: usize) {
-    crate::tableobj::create(file as isize, m as isize, Some(crate::lle_table::ee_ui_table_host));
+    crate::tableobj::create(
+        file as isize,
+        m as isize,
+        Some(crate::lle_table::ee_ui_table_host),
+        crate::lle_hosts::hooks().creates_toolkit_form,
+    );
 }
 /// `UIEvent::CreateControlEvents(*file)`.
 ///
@@ -1037,13 +1044,6 @@ fn list(c: Cpp, call: crate::listobj::EeUiListCall, a: isize, b: isize, mut v: [
     // SAFETY: a live list box
     unsafe { crate::listobj::ee_ui_list_call(&o, call, a, b, v.as_mut_ptr()) }
 }
-/// One of `UIStatusBar`'s methods with the floats `v`.
-fn status(c: Cpp, call: crate::statusobj::EeUiStatusBarCall, a: isize, b: isize, v: [f32; 4]) -> isize {
-    let Some(o) = direct::get_ref::<crate::statusobj::EeUiStatusBar>(Kind::StatusBar, c) else {
-        return 0;
-    };
-    crate::statusobj::ee_ui_status_bar_call_f(&o, call, a, b, &v)
-}
 /// One of `UITextLabel`'s methods with the floats `v`.
 fn label(c: Cpp, call: crate::labelobj::EeUiLabelCall, a: isize, b: isize, mut v: [f32; 4]) -> isize {
     let Some(o) = direct::get_ref::<crate::labelobj::EeUiLabel>(Kind::Label, c) else {
@@ -1065,7 +1065,6 @@ use crate::buttonobj::EeUiButtonCall as Bt;
 use crate::comboobj::EeUiComboCall as Cb;
 use crate::labelobj::EeUiLabelCall as Lb;
 use crate::listobj::EeUiListCall as Ls;
-use crate::statusobj::EeUiStatusBarCall as St;
 
 /// A controls-table setter of a made control (`a` the control, `c`, `d` and `f` its values; lle_hosts.rs SET).
 macro_rules! setters {
@@ -1119,16 +1118,6 @@ setters! {
     tbl_set_slider_value => |a, c, d, f| slider(p(a), S::SetCurrentRangeValue, lg(c), 0);
     /// `SetPageSize(c)`.
     tbl_set_slider_page => |a, c, d, f| slider(p(a), S::SetPageSize, ul(c), 0);
-    /// `SetRange(c, d)` (a status bar).
-    tbl_set_status_range => |a, c, d, f| status(p(a), St::SetRange, ul(c), ul(d), [0.0; 4]);
-    /// `SetCurrentRangeValue(c)`.
-    tbl_set_status_value => |a, c, d, f| status(p(a), St::SetCurrentRangeValue, lg(c), 0, [0.0; 4]);
-    /// `SetStatusBarColor(GEColor(f))`.
-    tbl_set_status_color => |a, c, d, f| status(p(a), St::SetStatusBarColor, 0, 0, rgb(f));
-    /// `SetStatusBarOpacity(f[0])`.
-    tbl_set_status_opacity => |a, c, d, f| status(p(a), St::SetStatusBarOpacity, 0, 0, one(f));
-    /// `SetFocusedTextColor(GEColor(f))`.
-    tbl_set_status_focused_color => |a, c, d, f| status(p(a), St::SetFocusedTextColor, 0, 0, rgb(f));
     /// `SetText((long)c)` (a label: its decimal).
     tbl_set_label_number => |a, c, d, f| {
         if let Some(l) = direct::get_ref::<crate::labelobj::EeUiLabel>(Kind::Label, p(a)) {
@@ -1171,17 +1160,6 @@ ops! {
         if let Some(l) = direct::list(o) {
             let mut sel: u32 = 0;
             let r = crate::listobj::ee_ui_list_current_selection(&l, &mut sel) as isize;
-            f[0] = f32::from_bits(sel as u32);
-            r
-        } else {
-            0
-        }
-    };
-    /// `FILE_COMBO->GetCurrentSelection(*(unsigned long*)f)`.
-    fl_combo_selection => |o, a, b, f| {
-        if let Some(c) = direct::get_ref::<crate::comboobj::EeUiCombo>(Kind::Combo, o) {
-            let mut sel: u32 = 0;
-            let r = crate::comboobj::ee_ui_combo_current_selection(&c, &mut sel) as isize;
             f[0] = f32::from_bits(sel as u32);
             r
         } else {
@@ -1253,26 +1231,6 @@ list_ops! {
     fl_list_line_copy => |o, a, b, c| { on_list(o, |l| line_text_out(l, a, b as *mut u8, c as usize)); 0 };
     /// `FILE_LIST->DeleteLine(a)`.
     fl_list_delete_line => |o, a, b, c| { on_list(o, |l| l.delete_line_virt(a as u32)); 0 };
-    /// `FILE_COMBO->DeleteAllEntries()`.
-    fl_combo_delete_all => |o, a, b, c| { combo(o, Cb::DeleteAllEntries, 0, 0, [0.0; 4]); 0 };
-    /// `FILE_COMBO->AppendLine(UWideString(a))` (the combo's: an open list reopened).
-    fl_combo_append => |o, a, b, c| {
-        if let (Some(cb), Some(list)) = (
-            direct::get_ref::<crate::comboobj::EeUiCombo>(Kind::Combo, o),
-            direct::list(part_of(o, 2)),
-        ) {
-            list.with_text_line(a as *const _, |x| crate::comboobj::ee_ui_combo_append_line(&cb, &list, x));
-        }
-        0
-    };
-    /// `FILE_COMBO->GetList()->InsertLine(UWideString(a), 0, UINoCaseLess)`.
-    fl_combo_insert_sorted => |o, a, b, c| { on_list(part_of(o, 2), |l| l.insert_text(a as *const _, 0, true)); 0 };
-    /// `strlen(FILE_COMBO->GetList()->GetData(a))`.
-    fl_combo_line_length => |o, a, b, c| on_list(part_of(o, 2), |l| line_text_out(l, a, core::ptr::null_mut(), 0));
-    /// `snprintf(b, c, "%s", FILE_COMBO->GetList()->GetData(a))`.
-    fl_combo_line_copy => |o, a, b, c| { on_list(part_of(o, 2), |l| line_text_out(l, a, b as *mut u8, c as usize)); 0 };
-    /// `FILE_COMBO->DeleteLine(a)`.
-    fl_combo_delete_line => |o, a, b, c| { combo(o, Cb::DeleteLine, ul(a), 0, [0.0; 4]); 0 };
 }
 
 list_ops! {
@@ -1319,8 +1277,6 @@ setters! {
     };
     /// `ChangeSelectionIndex(c, false, false)`.
     tbl_set_list_selection => |a, c, d, f| on_list(p(a), |l| l.change_selection_flags(c as u32, 0));
-    /// `SetText(*(UWideString*)c, font d)` (a status bar).
-    tbl_set_status_text => |a, c, d, f| status(p(a), St::SetText, c, d, [0.0; 4]);
 }
 
 /// A button's sound by name (`UString(c)`, made and freed here).
@@ -1396,9 +1352,6 @@ ops! {
     tbl_text_edit => |o, a, b, f| edit_text_of(p(a));
     /// `static_cast<UITextLabel*>(a)->GetGEText()`.
     tbl_text_label => |o, a, b, f| label_text_of(p(a));
-    /// `static_cast<UIStatusBar*>(a)->GetGEText()`.
-    tbl_text_status => |o, a, b, f| status(p(a), St::Text, 0, 0, [0.0; 4]);
-
 }
 
 /// `label->GetGEText()` (lle_combo.rs).

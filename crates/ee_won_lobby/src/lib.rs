@@ -5,6 +5,7 @@
 // only those.
 #![cfg_attr(not(windows), allow(clippy::unnecessary_cast, clippy::useless_conversion))]
 
+pub(crate) mod account_validation;
 #[cfg(test)]
 mod chat_golden;
 pub(crate) mod chatctl;
@@ -62,7 +63,8 @@ pub(crate) mod prefsobj;
 /// The records C++ classes derive from or embed (include/rust/won_lobby/records.h, declaring no function).
 pub mod records;
 pub mod resource;
-pub(crate) mod rootscreen;
+#[cfg(test)]
+mod rootscreen;
 pub(crate) mod routelogic;
 pub(crate) mod routing;
 pub(crate) mod rows;

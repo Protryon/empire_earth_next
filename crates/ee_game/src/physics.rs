@@ -183,10 +183,6 @@ enum EePhysCpp {
     /// `gUserInterface->AddChatLogEntry(*(UWideString*)p, 0)`
     IsMainGameForm,
     OptionsButtonBlink,
-    /// `gISKeyboard != NULL ? gISKeyboard->GetEntity(kKeyShift, *(ISEntity**)a0) : -1`
-    ShiftKey,
-    /// `((ISEntity*)p)->GetValue()`
-    EntityValue,
 }
 
 use EePhysCpp as O;
@@ -361,21 +357,6 @@ mod answers {
                     crate::screens::ui_direct::options_button_blink();
                     0
                 }
-                // gISKeyboard != NULL ? gISKeyboard->GetEntity(kKeyShift, *(ISEntity**)a0) : -1
-                O::ShiftKey => {
-                    let k = ee_base::input::system::system_keyboard();
-                    if k.is_null() {
-                        -1
-                    } else {
-                        ee_base::input::ffi::ee_input_keyboard_entity(
-                            k,
-                            225,
-                            core::ptr::with_exposed_provenance_mut(a[0] as usize),
-                        ) as i64
-                    }
-                }
-                // entity->GetValue()
-                O::EntityValue => ee_base::input::ffi::ee_input_entity_value(p as *const _) as i64,
             }
         }
     }
@@ -850,12 +831,6 @@ fn chat(id: i64) {
     gc::wstr::resource(text, id as i32 as i64);
     gc::wstr::add_chat(text);
     gc::str_free(text);
-}
-
-/// The shift key is up (no keyboard: not).
-fn shift_key_up() -> bool {
-    let mut entity: P = 0;
-    h(O::ShiftKey, 0, &[&mut entity as *mut P as usize as i64]) == 0 && h(O::EntityValue, entity, &[]) == 0
 }
 
 /// The campaign texts as bytes: the campaign progress's user (`gCampaignUser`, "default"), the game's campaign (1) or
@@ -1967,7 +1942,7 @@ fn check_shift_mode(p: P) {
     if !player_shift_mode(current_player()) {
         return;
     }
-    if shift_key_up() {
+    if ee_base::input::bindings::shift_key_up() {
         let message =
             int_record(ee_sim::message_ids::EEMessageID::kMessageExitShiftMode, &[get!(r, mGameTime) as i32 as i64]);
         h(O::ProcessLocalInput, message, &[SLOT_NONE]);

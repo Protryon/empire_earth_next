@@ -10,7 +10,6 @@ use crate::lle_cpp::{Cpp, HostArgs};
 use crate::mouse::{ButtonQuery, ControlMouseCall};
 use crate::obj::EeUiOp as Op;
 use core::ffi::c_void;
-use ee_base::input::bindings::CONTROL_KEYS;
 
 /// The control's host's moved cases (`UIControl::HostOp`); `None` for the C++ host's.
 pub(crate) fn control_call<C: Cpp + ?Sized>(c: &mut C, h: &HostArgs) -> Option<isize> {
@@ -51,16 +50,6 @@ pub(crate) unsafe fn ee_ui_control_host(
     unsafe { crate::lle_cpp::host(control_call, &[crate::lle_hosts::control], obj, op, a, b, c, d, f) }
 }
 
-/// The first control's key lookup (`UIControl::UIControl`): every shared key, unless the space key is set.
-pub(crate) fn fetch_keys<C: Cpp + ?Sized>(c: &mut C) {
-    if c.control_keys_ready() {
-        return;
-    }
-    for (slot, &code) in CONTROL_KEYS.iter().enumerate() {
-        c.control_key_fetch(slot as u32, code);
-    }
-}
-
 /// The mouse dispatch's question to a button (`ee_uicpp_control_mouse` 0..7 of old).
 pub(crate) fn button<C: Cpp + ?Sized>(c: &mut C, right: bool, q: ButtonQuery) -> bool {
     let entity = if right { c.mouse_r_button() } else { c.mouse_l_button() };
@@ -91,12 +80,6 @@ const OBJ_MANAGER_BITMAPS: [u32; 18] = [2, 8, 3, 9, 6, 4, 7, 5, 11, 13, 12, 14, 
 /// `EeUiOp::ManagerBitmap`'s `a` as the manager's bitmap index.
 pub(crate) fn ee_ui_obj_manager_bitmap(a: isize) -> u32 {
     OBJ_MANAGER_BITMAPS[a as usize]
-}
-
-/// The constructor's key lookup.
-#[cfg(not(test))]
-pub(crate) fn ee_ui_control_fetch_keys() {
-    fetch_keys(&mut crate::lle_cpp::Ffi);
 }
 
 /// The border colours every control's border draws with (`UIControl::SetBorderColors`; once the statics
@@ -176,7 +159,7 @@ pub unsafe fn ee_ui_control_construct(
         );
         rec.mBorderType = border_type;
     }
-    ee_ui_control_fetch_keys();
+    ee_base::input::bindings::fetch_control_keys();
 }
 
 /// UIControl's destructor: each class's part by the control's kind (the most derived first: ctlslots.rs), then every
@@ -253,20 +236,6 @@ mod tests {
             fake.calls(),
             "event_uninitialize(6)\nevent_dereference(6)\nevent_reference(6)\nevent_initialize(6)"
         );
-    }
-
-    #[test]
-    fn keys_are_fetched_once_in_the_constructors_order() {
-        let mut fake = Fake::default();
-        fetch_keys(&mut fake);
-        let calls = fake.calls();
-        assert!(calls.starts_with("control_keys_ready()\ncontrol_key_fetch(0, 57)\ncontrol_key_fetch(1, 28)\n"));
-        assert!(calls.ends_with("control_key_fetch(23, 210)"));
-        assert_eq!(fake.log.len(), 25);
-        let mut fake = Fake::default();
-        fake.answer("control_keys_ready", &[1]);
-        fetch_keys(&mut fake);
-        assert_eq!(fake.log.len(), 1);
     }
 
     #[test]

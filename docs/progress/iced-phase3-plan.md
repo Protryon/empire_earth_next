@@ -1972,3 +1972,17 @@ Decided by the owner on 2026-12-10 (recorded by `p3-0`). They override the secti
   including diplomacy and editor Players. Eleven editor views still exceeded limits. The real wrong-view
   region tests passed. WON passed 32/33 including both launch holds. The Linux adapter dialog
   exceeded its frozen text limit (0.62% versus 0.20%).
+
+- 2026-12-12, Linux screen integration through 8c51d579f. Retired 22 screen switches and redundant
+  form reads, moved common controls and shortcuts to ee_base, routed HUD actions from model bindings,
+  and moved WON account, room, player and game actions into the lobby logic. Internet tests are offline.
+  The combined release and test-profile builds linked. The Rust gate passed 7,784 tests with 10 ignored,
+  strict Clippy, formatting and the unsafe ratchet. Tour, AI, LAN and both WON launch holds passed.
+  Seed 2 matched 106 C++ oracle digests (four lack goldens) and all three effects digests. The frozen tour
+  passed, and WON passed 32/33 with adapter text drift of 0.64% (limit 0.20%).
+  The first editor replay caught area mode and centering differences. After 2c34b90db all 14,501
+  remaining lines matched the previous release. Raw comparison still reports 27 deleted widget lines
+  (nine each of controls 264–266). The original traces and frozen visual limits are unchanged.
+  Two captures exposed a duplicate Civ Builder layer during Save. After 8c51d579f the normal iced
+  exercise passed, including Save and Load. The blank-glyph comparison is still running. The two fixes
+  passed 27 navigation tests and seven editor area tests plus strict Clippy.

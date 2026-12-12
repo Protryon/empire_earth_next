@@ -7,7 +7,7 @@ use ee_ui::direct::{self, Cpp};
 use super::super::{editor_subscreens, hud};
 use super::super::{editor_triggers, scenario_editor};
 #[cfg(not(test))]
-use super::hud::LiveHudHost;
+use super::hud::live_minimap;
 
 /// How `Action::TriggerControl(control)` is dispatched to the live scenario editor toolkit.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -325,12 +325,16 @@ impl scenario_editor::ScenarioEditorHost for LiveScenarioEditorHost {
         crate::screens::editor_terrain_ffi::active_tab().map(|tab| tab.entries.clone()).unwrap_or_default()
     }
 
+    fn terrain_preview(&mut self) -> Option<iced_core::image::Handle> {
+        crate::screens::editor_form_ffi::editor_snapshot().terrain_preview.map(|preview| preview.image)
+    }
     fn terrain_color_ramps(&mut self) -> Vec<Vec<[f32; 3]>> {
         crate::screens::editor_terrain_ffi::active_tab().map(|tab| tab.ramps.clone()).unwrap_or_default()
     }
 
     fn minimap(&mut self, rect_w: f32, rect_h: f32) -> hud::MinimapSnapshot {
-        <LiveHudHost as hud::HudHost>::minimap(&mut LiveHudHost(self.0), rect_w, rect_h)
+        let size = direct::form_rect(self.0).map(|r| (r.width(), r.height())).unwrap_or((1024.0, 768.0));
+        live_minimap(size, rect_w, rect_h)
     }
 
     fn controls(
@@ -586,6 +590,9 @@ impl editor_subscreens::EditorSubscreensHost for LiveScenarioEditorHost {
         ]
     }
 
+    fn trigger_draft(&mut self) -> crate::screens::editor_tscreen::TriggerDraft {
+        crate::screens::editor_form_ffi::editor_snapshot().trigger_draft
+    }
     fn trigger_entries(&mut self) -> crate::screens::editor_tscreen::TriggerEntries {
         crate::screens::editor_form_ffi::editor_snapshot().trigger_entries
     }
@@ -754,6 +761,18 @@ impl editor_triggers::EditorTriggersHost for LiveEditorTriggersHost {
         read_slider_value(self.0, control)
     }
 
+    fn trigger_draft(&mut self) -> crate::screens::editor_tscreen::TriggerDraft {
+        self.1.trigger_draft.clone()
+    }
+    fn trigger_rows(&mut self) -> crate::screens::editor_trigger::TriggerRows {
+        self.1.trigger_rows.clone()
+    }
+    fn trigger_statement(&mut self) -> Option<crate::screens::editor_trigger::TriggerStatement> {
+        self.1.trigger_statement
+    }
+    fn trigger_options(&mut self) -> crate::screens::editor_trigger::TriggerOptions {
+        self.1.trigger_options.clone()
+    }
     fn trigger_entries(&mut self) -> crate::screens::editor_tscreen::TriggerEntries {
         self.1.trigger_entries.clone()
     }
@@ -782,7 +801,8 @@ impl editor_triggers::EditorTriggersHost for LiveEditorTriggersHost {
     }
 
     fn minimap(&mut self, rect_w: f32, rect_h: f32) -> hud::MinimapSnapshot {
-        <LiveHudHost as hud::HudHost>::minimap(&mut LiveHudHost(self.0), rect_w, rect_h)
+        let size = direct::form_rect(self.0).map(|r| (r.width(), r.height())).unwrap_or((1024.0, 768.0));
+        live_minimap(size, rect_w, rect_h)
     }
 }
 
@@ -870,23 +890,7 @@ fn read_detail_controls(form: Cpp, sub: editor_triggers::TriggerSubScreen) -> Ve
                 push(id, K::List, false);
             }
         }
-        Sub::Triggers => {
-            for id in [0x9c4, 0x9c5, 0x9c6, 0x9c7, 0x9c8, 0x9c9, 0x9ca, 0x9cb, 0x9e4, 0x9e5, 0x9e6, 0x9e7] {
-                push(id, K::Label, matches!(id, 0x9c4 | 0x9c5 | 0x9c9 | 0x9ca));
-            }
-            for id in [0x9cc, 0x9cd, 0x9e0, 0x9e1, 0x9e3, 0x9e8] {
-                push(id, K::Check, false);
-            }
-            for id in [0x9ce, 0x9cf, 0x9d0, 0x9d1, 0x9d4, 0x9d5, 0x9d6, 0x9d7] {
-                push(id, K::Combo, false);
-            }
-            for id in [0x9d2, 0x9d3, 0x9e2] {
-                push(id, K::Edit, false);
-            }
-            for id in 0x9d8..=0x9df {
-                push(id, K::Button, true);
-            }
-        }
+        Sub::Triggers => {}
         Sub::Objects => {
             for id in 0x834..=0x835 {
                 push(id, K::Radio, false);
@@ -922,6 +926,19 @@ pub(crate) fn read_editor_triggers_snapshot(form: Cpp) -> editor_triggers::Snaps
 #[cfg(not(test))]
 pub(crate) fn dispatch_editor_triggers_action(form: Cpp, action: editor_triggers::Action) {
     match action {
+        editor_triggers::Action::EditClause(edit) => crate::screens::editor_form_ffi::edit_clause(edit),
+        editor_triggers::Action::JumpToEntry(kind, selection) => {
+            crate::screens::editor_trigx_ffi::ee_screens_trgx_trigger_jump(kind, selection)
+        }
+        editor_triggers::Action::Statement(action) => {
+            crate::screens::editor_tabsx::statement_action(form as usize, action)
+        }
+        editor_triggers::Action::SetTriggerFlag(flag, value) => {
+            crate::screens::editor_form_ffi::change_trigger_options(|options| *options.flag(flag) = value);
+        }
+        editor_triggers::Action::SetTriggerDuration(text) => {
+            crate::screens::editor_form_ffi::change_trigger_options(|options| options.duration = text.into());
+        }
         editor_triggers::Action::ShowTab(page) => {
             crate::screens::editor_tabsx::show_trigger_tab(form as usize, page.tab_control_id());
         }
@@ -988,11 +1005,20 @@ pub(crate) fn dispatch_editor_triggers_action(form: Cpp, action: editor_triggers
         }
         editor_triggers::Action::SetEditText { control, text, commit_event } => {
             use crate::screens::menus::MenuHost;
-            let ctl = control_by_id(form, control);
-            if let Some(idx) = direct::with_fields(ctl, |f| f.mIndex) {
-                let mut host = crate::screens::menus_ffi::Form(form, std::ptr::null_mut());
-                host.set_edit_text(idx, text.as_bytes());
-            }
+            let ctl = if matches!(control, editor_triggers::CTL_NAME_EDIT | editor_triggers::CTL_TEXT_EDIT) {
+                crate::screens::editor_form_ffi::set_trigger_text(
+                    control == editor_triggers::CTL_TEXT_EDIT,
+                    text.as_bytes(),
+                );
+                std::ptr::null_mut()
+            } else {
+                let ctl = control_by_id(form, control);
+                if let Some(idx) = direct::with_fields(ctl, |f| f.mIndex) {
+                    let mut host = crate::screens::menus_ffi::Form(form, std::ptr::null_mut());
+                    host.set_edit_text(idx, text.as_bytes());
+                }
+                ctl
+            };
             if let Some(ev) = commit_event {
                 let mut ev_host = crate::screens::menus_ffi::Form(form, ctl);
                 crate::screens::scenario_editor_ffi::dispatch(&mut ev_host, ev);

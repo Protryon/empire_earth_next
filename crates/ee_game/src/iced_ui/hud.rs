@@ -1,5 +1,4 @@
-//! The in-game HUD (form 11, `scott_main_game_form`) in iced: a data-driven mirror of the toolkit's live
-//! form 11 backgrounds and controls.
+//! The in-game HUD (form 11, `scott_main_game_form`) in iced, built from the form database and gameplay state.
 //!
 //! - Walks form 11's visible backgrounds in `mDrawPriority` order (stone top bar, epoch plaque & bookends,
 //!   stone resource bar with icons, carved-stone bottom strip, unit-info & minimap spear frames, translucent
@@ -321,6 +320,8 @@ pub struct ControlDef {
     pub font: Option<ControlFont>,
     pub text_color: [u8; 4],
     pub align: TextAlign,
+    pub group: u32,
+    pub default_visible: bool,
     /// Initial hover-help string from the form's database row.
     pub help_id: u32,
     pub blocks_world_clicks: bool,
@@ -331,6 +332,13 @@ pub struct ControlDef {
 pub struct Form11Db {
     pub backgrounds: Vec<BgDef>,
     pub controls: Vec<ControlDef>,
+    initial_labels: HashMap<u32, InitialLabel>,
+}
+
+#[derive(Clone, Copy, Debug)]
+enum InitialLabel {
+    Number(i32),
+    StringId(u32),
 }
 
 fn control_role_for_type(index: u32, control_type: u32) -> Option<ControlRole> {
@@ -381,6 +389,14 @@ fn csv_col<'a>(hdr: &HashMap<String, usize>, row: &'a [String], name: &str) -> &
 }
 
 impl Form11Db {
+    pub(crate) fn initial_label(&self, index: u32, string: impl FnOnce(u32) -> String) -> String {
+        match self.initial_labels.get(&index) {
+            Some(InitialLabel::Number(value)) => value.to_string(),
+            Some(InitialLabel::StringId(id)) => string(*id),
+            None => String::new(),
+        }
+    }
+
     /// Gives each control its font from its `dbuicontrols` record (form 11, by `mFormIndex`); a control without a
     /// font keeps none.
     pub fn resolve_fonts(&mut self, db: &UiDb) {
@@ -448,6 +464,7 @@ impl Form11Db {
 
         let (ch, crows) = parse_eedata_csv(ctl_csv, "dbuicontrols.csv")?;
         let mut controls = Vec::new();
+        let mut initial_labels = HashMap::new();
         for row in &crows {
             if csv_col(&ch, row, "mFormID") != "scott_main_game_form" {
                 continue;
@@ -466,6 +483,15 @@ impl Form11Db {
                 csv_col(&ch, row, "mRightOffset").parse().unwrap_or(0.0),
                 csv_col(&ch, row, "mBottomOffset").parse().unwrap_or(0.0),
             ];
+            if control_type == 20 {
+                let value = csv_col(&ch, row, "mCurrentRange").parse().unwrap_or(0);
+                initial_labels.insert(index, InitialLabel::Number(value));
+            } else if control_type == 15 {
+                let id = csv_col(&ch, row, "mStringTableBegin").parse().unwrap_or(0);
+                if id != 0 {
+                    initial_labels.insert(index, InitialLabel::StringId(id));
+                }
+            }
             let norm_raw = csv_col(&ch, row, "mNormalFileName");
             let normal = if norm_raw.is_empty() {
                 None
@@ -525,6 +551,9 @@ impl Form11Db {
                 font: None,
                 text_color,
                 align,
+                group: csv_col(&ch, row, "mGroup").parse().unwrap_or(0),
+                // The form installs its help label hidden, even when the row is visible.
+                default_visible: index != CTL_HELP_INFO && csv_col(&ch, row, "mIsVisible") == "1",
                 help_id: csv_col(&ch, row, "mStringTableID").parse().unwrap_or(0),
                 blocks_world_clicks: blocks_world_clicks(index, role),
             });
@@ -533,7 +562,7 @@ impl Form11Db {
         if backgrounds.is_empty() || controls.is_empty() {
             return Err("form 11 tables contain no scott_main_game_form backgrounds or controls".to_owned());
         }
-        Ok(Form11Db { backgrounds, controls })
+        Ok(Form11Db { backgrounds, controls, initial_labels })
     }
 
     /// Faithful built-in form 11 definition for unit tests when `Data/db/` is not on disk.
@@ -732,6 +761,8 @@ impl Form11Db {
             font: None,
             text_color: [255, 255, 255, 255],
             align: TextAlign::Center,
+            group: 0,
+            default_visible: false,
             help_id: 0,
             blocks_world_clicks: true,
         };
@@ -746,6 +777,8 @@ impl Form11Db {
             font: None,
             text_color: [255, 255, 255, 255],
             align,
+            group: 0,
+            default_visible: false,
             help_id: 0,
             blocks_world_clicks: blocks,
         };
@@ -775,6 +808,8 @@ impl Form11Db {
                 font: None,
                 text_color: [255, 255, 255, 255],
                 align: TextAlign::Left,
+                group: 0,
+                default_visible: false,
                 help_id: 0,
                 blocks_world_clicks: true,
             },
@@ -789,6 +824,8 @@ impl Form11Db {
                 font: None,
                 text_color: [255, 255, 255, 255],
                 align: TextAlign::Center,
+                group: 0,
+                default_visible: false,
                 help_id: 0,
                 blocks_world_clicks: true,
             },
@@ -803,6 +840,8 @@ impl Form11Db {
                 font: None,
                 text_color: [255, 255, 255, 255],
                 align: TextAlign::Center,
+                group: 0,
+                default_visible: false,
                 help_id: 0,
                 blocks_world_clicks: true,
             },
@@ -818,6 +857,8 @@ impl Form11Db {
                 font: None,
                 text_color: [255, 255, 255, 255],
                 align: TextAlign::Center,
+                group: 0,
+                default_visible: false,
                 help_id: 0,
                 blocks_world_clicks: true,
             },
@@ -887,6 +928,8 @@ impl Form11Db {
                 font: None,
                 text_color: [255, 255, 255, 255],
                 align: TextAlign::Center,
+                group: 0,
+                default_visible: false,
                 help_id: 0,
                 blocks_world_clicks: true,
             });
@@ -917,7 +960,7 @@ impl Form11Db {
         }
 
         controls.sort_by_key(|c| c.index);
-        Form11Db { backgrounds, controls }
+        Form11Db { backgrounds, controls, initial_labels: HashMap::new() }
     }
 }
 
@@ -1077,15 +1120,15 @@ pub trait HudHost {
     /// Live form size `(width, height)` in pixels (`UIForm::GetRectangle`).
     fn form_size(&mut self) -> (f32, f32);
     /// Live `(visible, [left, top, right, bottom])` of background `bg_id` in form pixels, if present.
-    fn background_state(&mut self, bg_id: u32) -> Option<(bool, [f32; 4])>;
+    fn background_state(&mut self, bg: &BgDef) -> Option<(bool, [f32; 4])>;
     /// Localized string table entry (`gResource->GetString`).
     fn string(&mut self, id: u32) -> String;
     /// Current text of label control `control` (by `mFormIndex` on form 11).
     fn label_text(&mut self, control: u32) -> String;
     /// Whether control `control` is currently shown (`mDisplayMode != 0`).
-    fn is_visible(&mut self, control: u32) -> bool;
+    fn is_visible(&mut self, control: &ControlDef) -> bool;
     /// Live `[left, top, right, bottom]` rectangle of control `control` in form pixels, if present.
-    fn control_rect(&mut self, control: u32) -> Option<[f32; 4]>;
+    fn control_rect(&mut self, control: &ControlDef) -> Option<[f32; 4]>;
     /// Status bar `(current, max)` for control `control`, if it is a status bar and visible.
     fn status_bar(&mut self, control: u32) -> Option<(i32, i32)>;
     /// Detailed status bar state (`EEUIFMGStatusBar`: icon, values, color, enabled) if available.
@@ -1168,6 +1211,28 @@ pub struct Snapshot {
     pub text_clip_rects: Vec<[f32; 4]>,
 }
 
+/// Form 11 uses proportional offsets throughout. Its bounds are inclusive and its controls
+/// round each edge before pulling the right and bottom edges in by one pixel.
+pub(crate) fn layout_pixels(rect: [f32; 4], size: (f32, f32)) -> [f32; 4] {
+    let (w, h) = (size.0 + 1.0, size.1 + 1.0);
+    let edge = |fraction: f32, span: f32| (fraction * span + 0.5).floor();
+    [edge(rect[0], w), edge(rect[1], h), edge(rect[2], w) - 1.0, edge(rect[3], h) - 1.0]
+}
+
+impl ControlDef {
+    pub(crate) fn layout_pixels(&self, size: (f32, f32)) -> [f32; 4] {
+        let mut rect = layout_pixels(self.rect_frac, size);
+        // The status box constructs these from the rounded rectangle's width and height.
+        if self.role == ControlRole::StatusBar
+            || (CTL_UPGRADE_FIRST..CTL_UPGRADE_FIRST + CTL_UPGRADE_COUNT as u32).contains(&self.index)
+        {
+            rect[2] -= 1.0;
+            rect[3] -= 1.0;
+        }
+        rect
+    }
+}
+
 fn normalize_rect(px: [f32; 4], w: f32, h: f32, fallback: [f32; 4]) -> [f32; 4] {
     if w > 1.0 && h > 1.0 && px[2] > px[0] && px[3] > px[1] {
         [px[0] / w, px[1] / h, px[2] / w, px[3] / h]
@@ -1182,7 +1247,7 @@ impl Snapshot {
         let (fw, fh) = host.form_size();
         let mut backgrounds = Vec::with_capacity(db.backgrounds.len());
         for bg in &db.backgrounds {
-            if let Some((vis, px)) = host.background_state(bg.id) {
+            if let Some((vis, px)) = host.background_state(bg) {
                 if vis {
                     backgrounds.push(LiveBackground { id: bg.id, rect_frac: normalize_rect(px, fw, fh, bg.rect_frac) });
                 }
@@ -1194,13 +1259,11 @@ impl Snapshot {
         let mut unit_icon_bar = UnitIconBarSnapshot::default();
         let mut portrait_progress = PortraitProgress::default();
         for ctl in &db.controls {
-            if !host.is_visible(ctl.index) {
+            if !host.is_visible(ctl) {
                 continue;
             }
-            let rect_frac = host
-                .control_rect(ctl.index)
-                .map(|px| normalize_rect(px, fw, fh, ctl.rect_frac))
-                .unwrap_or(ctl.rect_frac);
+            let rect_frac =
+                host.control_rect(ctl).map(|px| normalize_rect(px, fw, fh, ctl.rect_frac)).unwrap_or(ctl.rect_frac);
 
             if ctl.role == ControlRole::MiniMap {
                 let rw = (rect_frac[2] - rect_frac[0]) * if fw > 1.0 { fw } else { DESIGN.width };

@@ -66,7 +66,10 @@ impl MapDraft {
             ID_DEFAULT_TERRAIN if row < self.terrain_names.len() => self.terrain = row,
             ID_MAP_STYLE if row < self.styles.len() => self.style = row,
             ID_RANDOM_SIZE if row < self.sizes.len() => self.size = row,
-            ID_ELEVATION_FILE if row <= self.files.len() => self.file = Some(row),
+            // SetCurrentSelection compares against zero when no list row has been selected yet.
+            ID_ELEVATION_FILE if row <= self.files.len() && self.file.unwrap_or_default() != row => {
+                self.file = Some(row)
+            }
             _ => {}
         }
     }

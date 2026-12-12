@@ -9,24 +9,7 @@ use std::ptr::null_mut;
 
 use ee_base::math::types::{Ge2DPoint, Ge3DPoint};
 use ee_sim::units::goal_obj::EeUnitsGoalBase;
-use ee_won_gui::btnobj::{ee_won_btn_call, EeWonBtnCall};
-use ee_won_gui::compmade::{ee_won_btn_made, ee_won_comp_made_is, ee_won_label_made_text, EeWonMadeClass};
-use ee_won_gui::compmem::{EeWonCompMembers, EE_WON_COMP_MEMBERS_AT};
-use ee_won_gui::compobj::{ee_won_comp_call, ee_won_comp_game_host, EeWonCompCall};
-use ee_won_gui::ctobj::{ct_call, EeWonCtCall, EeWonCtField};
-use ee_won_gui::gamewin::{ee_won_win_queue_input, ee_won_wm_default, parts as win_parts};
-use ee_won_gui::guihost::EeWonWbText;
-use ee_won_gui::guistrobj::gstring_units;
-use ee_won_gui::listobj::{EeWonList, EeWonListCall};
-use ee_won_gui::winobj::{EeWonWinCall, EeWonWinEvent};
-use ee_won_gui::wmobj::{ee_won_wm_user_event, EeWonWmCall};
-use ee_won_gui::wrapobj::ee_won_wrapt_call;
-use ee_won_lobby::gameprv::{
-    ee_won_lobby_game_screen_type, ee_won_lobby_on_lan_screen, ee_won_lobby_on_login_screen, ee_won_lobby_root_window,
-};
-use ee_won_lobby::modelobj::{shell_call, shell_get, text, EeWonModelCall, EeWonModelField, ModelText};
 
-use crate::fixture::ffi::ee_fixture_lobby_work;
 use crate::fixture::host::{EeFixtureCall, EeFixtureOp};
 use crate::gamecpp as gc;
 use crate::sim_driver::sed_host::EeSimDriverSed;
@@ -36,11 +19,6 @@ use crate::sim_driver::sim_ops::EeSimDriverSim;
 const K_ACTION_GET_NEXT_PATROL_POINT: i32 = 8020;
 /// `kModifierShift` (lle_enums.h).
 const K_MODIFIER_SHIFT: i64 = 1;
-/// `WONAPI::WindowEventType` constants (WONEventTypes.h).
-const INPUT_EVENT_MOUSE_MOVE: i32 = 2;
-const INPUT_EVENT_MOUSE_DOWN: i32 = 3;
-const INPUT_EVENT_MOUSE_UP: i32 = 6;
-const INPUT_EVENT_KEY_CHAR: i32 = 10;
 
 /// cbindgen:ignore
 mod sys {
@@ -70,21 +48,6 @@ fn cptr<T>(h: usize) -> *const T {
     core::ptr::with_exposed_provenance(h)
 }
 
-/// Calls `shell_get` on a `LobbyModelObject*`.
-fn model_get(h: u64, field: EeWonModelField) -> isize {
-    shell_get(h as isize, field)
-}
-
-/// A lobby game's name's units.
-fn game_name(h: u64) -> Vec<u32> {
-    text(h as isize, ModelText::GameName).units().to_vec()
-}
-
-/// Calls `shell_call` with zero args on a `LobbyModelObject*`.
-fn model_call(h: u64, call: EeWonModelCall) -> isize {
-    shell_call(h as isize, call, 0, 0, 0)
-}
-
 /// Direct Rust answers for [`EeFixtureOp`] cases that previously bounced through `EETestFixture.cpp`'s
 /// `EEFixtureHost`. Returns `None` for operations still handled by C++.
 pub fn fixture_direct(c: &mut EeFixtureCall) -> Option<i64> {
@@ -99,8 +62,6 @@ pub fn fixture_direct(c: &mut EeFixtureCall) -> Option<i64> {
 
     let i = c.i;
     let r = unsafe {
-        let comp_members =
-            |h: u64| -> &'static EeWonCompMembers { &*cptr::<EeWonCompMembers>(h as usize + EE_WON_COMP_MEMBERS_AT) };
         match c.op {
             Op::CanGetTo => {
                 if c.h == 0 {
@@ -447,27 +408,6 @@ pub fn fixture_direct(c: &mut EeFixtureCall) -> Option<i64> {
                     ee_render::ge::smallobj::ee_ge_win_size(w, c.op == Op::FxWindowHeight) as i64
                 }
             }
-            Op::FxScreenEventOf => {
-                if c.h == 0 {
-                    return Some(-1);
-                }
-                let ev = ee_ui::direct::control_call(
-                    ptr(c.h as usize),
-                    ee_ui::controlobj::EeUiControlCall::TriggerEvent,
-                    0x3f0,
-                    0,
-                ) as *mut c_void;
-                if !ev.is_null() {
-                    let f = rec::ui_event(ev as usize);
-                    if f.mEventKind == ee_ui::eventobj::EeUiEventKind::Screen {
-                        f.mEventArgs[0] as i64
-                    } else {
-                        -1
-                    }
-                } else {
-                    -1
-                }
-            }
             Op::FxSelectCaptured => {
                 if c.h == 0 {
                     return Some(0);
@@ -703,320 +643,7 @@ pub fn fixture_direct(c: &mut EeFixtureCall) -> Option<i64> {
                 let target = ee_sim::tech::calamity_class::ee_calamity_class_target_kind(kind as i32);
                 target as i32 as i64
             }
-            // ---- WON lobby & GUI walk
             Op::FxLobbyOpen => i64::from(crate::won_glue::ee_app_won_lobby_state(0)),
-            Op::FxLobbyShown => i64::from(crate::won_glue::ee_app_won_lobby_state(1)),
-            Op::FxLobbyManager => ee_won_wm_default() as usize as i64,
-            Op::FxLobbyRootWindow => ee_won_lobby_root_window() as usize as i64,
-            Op::FxLobbyPostWork => {
-                if let Some(wm) = ee_won_gui::gamewin::made::wm_obj(c.h as isize) {
-                    let ev = ee_won_wm_user_event(Some(ee_fixture_lobby_work), 0);
-                    wm.call(EeWonWmCall::PostEvent, ev as isize, 1, 0, 0);
-                }
-                0
-            }
-            Op::FxWindowRoot => win_parts(c.h as isize).map_or(0, |p| p.root as usize as i64),
-            Op::FxWindowMouse => {
-                if c.h == 0 {
-                    return Some(0);
-                }
-                let kind = if i[0] == 0 {
-                    INPUT_EVENT_MOUSE_MOVE
-                } else if i[0] == 1 {
-                    INPUT_EVENT_MOUSE_DOWN
-                } else {
-                    INPUT_EVENT_MOUSE_UP
-                };
-                let ev = EeWonWinEvent { kind, x: i[1] as i32, y: i[2] as i32, ..Default::default() };
-                // SAFETY: c.h is a live WONAPI::Window*
-                ee_won_win_queue_input(ptr(c.h as usize), EeWonWinCall::HandleMouseEvent, &ev);
-                0
-            }
-            Op::FxWindowKeyChar => {
-                if c.h == 0 {
-                    return Some(0);
-                }
-                let ev = EeWonWinEvent { kind: INPUT_EVENT_KEY_CHAR, key: i[0] as i32, ..Default::default() };
-                // SAFETY: c.h is a live WONAPI::Window*
-                ee_won_win_queue_input(ptr(c.h as usize), EeWonWinCall::HandleKeyEvent, &ev);
-                0
-            }
-            // SAFETY: c.h is a live WONAPI::Component*
-            Op::FxCompVisible => {
-                if c.h == 0 {
-                    0
-                } else {
-                    i64::from(({ comp_members(c.h) }.bits & 1) == 0)
-                }
-            }
-            // SAFETY: c.h is a live WONAPI::Component*
-            Op::FxCompControlId => {
-                if c.h == 0 {
-                    0
-                } else {
-                    i64::from({ comp_members(c.h) }.control_id)
-                }
-            }
-            // SAFETY: c.h is a live WONAPI::Component*
-            Op::FxCompDisabled => {
-                if c.h == 0 {
-                    0
-                } else {
-                    i64::from(({ comp_members(c.h) }.bits & 0x80) != 0)
-                }
-            }
-            // SAFETY: c.h is a live WONAPI::Component*
-            Op::FxCompWidth => {
-                if c.h == 0 {
-                    0
-                } else {
-                    i64::from({ comp_members(c.h) }.bounds.width)
-                }
-            }
-            // SAFETY: c.h is a live WONAPI::Component*
-            Op::FxCompHeight => {
-                if c.h == 0 {
-                    0
-                } else {
-                    i64::from({ comp_members(c.h) }.bounds.height)
-                }
-            }
-            Op::FxCompLocalToRoot => {
-                if c.h == 0 {
-                    return Some(0);
-                }
-                let mut x = c.i[0] as i32;
-                let mut y = c.i[1] as i32;
-                // SAFETY: c.h is a live WONAPI::Component*
-                {
-                    ee_won_comp_call(
-                        ptr(c.h as usize),
-                        Some(ee_won_comp_game_host),
-                        EeWonCompCall::LocalToRoot,
-                        core::ptr::from_mut(&mut x) as isize,
-                        core::ptr::from_mut(&mut y) as isize,
-                        0,
-                    );
-                }
-                c.i[0] = (c.i[0] & !0xffff_ffff) | i64::from(x as u32);
-                c.i[1] = (c.i[1] & !0xffff_ffff) | i64::from(y as u32);
-                0
-            }
-            Op::FxCompRootWindow => {
-                if c.h == 0 {
-                    return Some(0);
-                }
-                // SAFETY: c.h is a live WONAPI::Component*
-                {
-                    ee_won_comp_call(ptr(c.h as usize), Some(ee_won_comp_game_host), EeWonCompCall::RootWindow, 0, 0, 0)
-                        as usize as i64
-                }
-            }
-            Op::FxCompNextSibling => {
-                if c.h == 0 {
-                    return Some(0);
-                }
-                // SAFETY: c.h is a live WONAPI::Component*
-                {
-                    ee_won_comp_call(
-                        ptr(c.h as usize),
-                        Some(ee_won_comp_game_host),
-                        EeWonCompCall::NextSibling,
-                        1,
-                        0,
-                        0,
-                    ) as usize as i64
-                }
-            }
-            Op::FxAsLabel => {
-                if c.h != 0 && ee_won_comp_made_is(cptr(c.h as usize), EeWonMadeClass::Label) {
-                    c.h as i64
-                } else {
-                    0
-                }
-            }
-            Op::FxAsButton => {
-                if c.h != 0 && ee_won_comp_made_is(cptr(c.h as usize), EeWonMadeClass::Button) {
-                    c.h as i64
-                } else {
-                    0
-                }
-            }
-            Op::FxAsListArea => {
-                if c.h != 0 && ee_won_comp_made_is(cptr(c.h as usize), EeWonMadeClass::ListArea) {
-                    c.h as i64
-                } else {
-                    0
-                }
-            }
-            Op::FxAsContainer => {
-                if c.h != 0 && ee_won_comp_made_is(cptr(c.h as usize), EeWonMadeClass::Container) {
-                    c.h as i64
-                } else {
-                    0
-                }
-            }
-            Op::FxContainerFront => {
-                if c.h == 0 {
-                    return Some(0);
-                }
-                // SAFETY: c.h is a live WONAPI::Container*
-                let ct = { comp_members(c.h).ct };
-                ct_call(ct, EeWonCtCall::GetField, EeWonCtField::FrontChild as isize, 0, 0) as usize as i64
-            }
-            // SAFETY: c.h is a live Label Component*
-            Op::FxLabelHasText => i64::from(c.h != 0 && !ee_won_label_made_text(ptr(c.h as usize)).is_null()),
-            Op::FxLabelTextLen => {
-                if c.h == 0 {
-                    return Some(0);
-                }
-                // SAFETY: c.h is a live Label Component* with a WrappedText
-                {
-                    let wt = ee_won_label_made_text(ptr(c.h as usize));
-                    if wt.is_null() {
-                        return Some(0);
-                    }
-                    let gs = ee_won_wrapt_call(wt, EeWonWbText::Text, 0) as *const c_void;
-                    if gs.is_null() {
-                        0
-                    } else {
-                        gstring_units(gs).len() as i64
-                    }
-                }
-            }
-            Op::FxLabelTextAt => {
-                if c.h == 0 || i[0] < 0 {
-                    return Some(0);
-                }
-                // SAFETY: c.h is a live Label Component* with a WrappedText
-                {
-                    let wt = ee_won_label_made_text(ptr(c.h as usize));
-                    if wt.is_null() {
-                        return Some(0);
-                    }
-                    let gs = ee_won_wrapt_call(wt, EeWonWbText::Text, 0) as *const c_void;
-                    if gs.is_null() {
-                        0
-                    } else {
-                        gstring_units(gs).get(i[0] as usize).map_or(0, |&ch| i64::from(ch as u16))
-                    }
-                }
-            }
-            Op::FxButtonTextLen => {
-                if c.h == 0 {
-                    return Some(0);
-                }
-                // SAFETY: c.h is a live Button Component*
-                {
-                    let gs = ee_won_comp_call(
-                        ptr(c.h as usize),
-                        Some(ee_won_comp_game_host),
-                        EeWonCompCall::ButtonText,
-                        0,
-                        0,
-                        0,
-                    ) as *const c_void;
-                    if gs.is_null() {
-                        0
-                    } else {
-                        gstring_units(gs).len() as i64
-                    }
-                }
-            }
-            Op::FxButtonTextAt => {
-                if c.h == 0 || i[0] < 0 {
-                    return Some(0);
-                }
-                // SAFETY: c.h is a live Button Component*
-                {
-                    let gs = ee_won_comp_call(
-                        ptr(c.h as usize),
-                        Some(ee_won_comp_game_host),
-                        EeWonCompCall::ButtonText,
-                        0,
-                        0,
-                        0,
-                    ) as *const c_void;
-                    if gs.is_null() {
-                        0
-                    } else {
-                        gstring_units(gs).get(i[0] as usize).map_or(0, |&ch| i64::from(ch as u16))
-                    }
-                }
-            }
-            Op::FxButtonActivate => {
-                if c.h != 0 {
-                    ee_won_btn_call(ee_won_btn_made(cptr(c.h as usize)), EeWonBtnCall::Click, 0, 0, 0);
-                }
-                0
-            }
-            Op::FxListSelItem => ee_won_gui::registry::lookup_arc::<EeWonList>(c.h as usize as isize)
-                .map_or(0, |l| l.call(EeWonListCall::SelItem, 0, 0, 0) as usize as i64),
-            Op::FxListItemCount => ee_won_gui::registry::lookup_arc::<EeWonList>(c.h as usize as isize)
-                .map_or(0, |l| l.call(EeWonListCall::NumItems, 0, 0, 0) as i64),
-            Op::FxListItemPos => ee_won_gui::registry::lookup_arc::<EeWonList>(c.h as usize as isize)
-                .map_or(0, |l| l.call(EeWonListCall::GetItemPos, c.h2 as usize as isize, 0, 0) as i64),
-            Op::FxListSetSel => {
-                if let Some(l) = ee_won_gui::registry::lookup_arc::<EeWonList>(c.h as usize as isize) {
-                    l.call(EeWonListCall::SetSelItemAt, i[0] as i32 as isize, 1, 0);
-                }
-                0
-            }
-            Op::FxLobbyScreenType => i64::from(ee_won_lobby_game_screen_type()),
-            Op::FxLobbyOnLan => i64::from(ee_won_lobby_on_lan_screen()),
-            Op::FxLobbyOnLogin => i64::from(ee_won_lobby_on_login_screen()),
-            // SAFETY: c.h is a live WONAPI::LobbyGame*
-            Op::FxGameIsHost => {
-                if c.h == 0 {
-                    0
-                } else {
-                    i64::from({ model_get(c.h, EeWonModelField::GameIsHost) } != 0)
-                }
-            }
-            Op::FxGameClientCount => {
-                if c.h == 0 {
-                    return Some(0);
-                }
-                // SAFETY: c.h is a live WONAPI::LobbyGame*
-                {
-                    let cl = model_get(c.h, EeWonModelField::GameClients);
-                    if cl != 0 {
-                        model_call(cl as usize as u64, EeWonModelCall::ListCount) as usize as i64
-                    } else {
-                        0
-                    }
-                }
-            }
-            Op::FxGameAllReady => {
-                if c.h == 0 {
-                    return Some(0);
-                }
-                // SAFETY: c.h is a live WONAPI::LobbyGame*
-                {
-                    let cl = model_get(c.h, EeWonModelField::GameClients);
-                    i64::from(cl != 0 && model_call(c.h, EeWonModelCall::GameAllReady) != 0)
-                }
-            }
-            // SAFETY: c.h is a live WONAPI::LobbyClient*
-            Op::FxClientReady => {
-                if c.h == 0 {
-                    0
-                } else {
-                    i64::from({ model_call(c.h, EeWonModelCall::ClientIsReady) } != 0)
-                }
-            }
-            Op::FxGameNameLen => {
-                if c.h == 0 {
-                    return Some(0);
-                }
-                game_name(c.h).len() as i64
-            }
-            Op::FxGameNameAt => {
-                if c.h == 0 || i[0] < 0 {
-                    return Some(0);
-                }
-                game_name(c.h).get(i[0] as usize).map_or(0, |&ch| i64::from(ch as u16))
-            }
             _ => return None,
         }
     };
@@ -2711,10 +2338,6 @@ mod tests {
     fn constants_match_cpp_headers() {
         assert_eq!(K_ACTION_GET_NEXT_PATROL_POINT, 8020);
         assert_eq!(K_MODIFIER_SHIFT, 1);
-        assert_eq!(
-            (INPUT_EVENT_MOUSE_MOVE, INPUT_EVENT_MOUSE_DOWN, INPUT_EVENT_MOUSE_UP, INPUT_EVENT_KEY_CHAR),
-            (2, 3, 6, 10)
-        );
     }
 
     #[test]
@@ -2779,18 +2402,10 @@ mod tests {
             EeFixtureOp::FxGoalKind,
             EeFixtureOp::FxBuildQueueSize,
             EeFixtureOp::FxBuildQueueAt,
-            EeFixtureOp::FxCompVisible,
-            EeFixtureOp::FxLabelTextLen,
-            EeFixtureOp::FxLabelTextAt,
-            EeFixtureOp::FxButtonTextLen,
-            EeFixtureOp::FxButtonTextAt,
-            EeFixtureOp::FxGameNameLen,
-            EeFixtureOp::FxGameNameAt,
         ] {
             let mut c = mk(op);
             assert_eq!(fixture_direct(&mut c), Some(0), "fixture_direct({op:?})");
         }
-        assert_eq!(fixture_direct(&mut mk(EeFixtureOp::FxScreenEventOf)), Some(-1));
 
         let zeros = [0i64; 6];
         let fzeros = [0.0f32; 4];

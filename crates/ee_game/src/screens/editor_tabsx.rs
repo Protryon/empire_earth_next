@@ -23,33 +23,6 @@ pub const EE_SCREENS_SEMPX_TERRAIN_EXISTS: u32 = 0;
 pub const EE_SCREENS_SEMPX_TERRAIN_IN_EDITOR: u32 = 1;
 pub const EE_SCREENS_SEMPX_TERRAIN_ID: u32 = 2;
 pub const EE_SCREENS_SEMPX_TERRAIN_NAME: u32 = 3;
-/// `EERMGetNumberOfGenerators()`, `ee_screens_sepl_line_push(EERMGetGeneratorDisplayName(i0))`; the rules' map sizes' count, size
-/// i0's name into `gSefxText`; `ee_screens_sepl_line_push(gSefxText)`.
-pub const EE_SCREENS_SEMPX_GENERATORS: u32 = 4;
-pub const EE_SCREENS_SEMPX_PUSH_GENERATOR: u32 = 5;
-pub const EE_SCREENS_SEMPX_MAP_SIZES: u32 = 6;
-pub const EE_SCREENS_SEMPX_MAP_SIZE_NAME: u32 = 7;
-pub const EE_SCREENS_SEMPX_PUSH_TEXT: u32 = 8;
-/// `(unsigned long)` the form's manager's radio bitmap's height; the screen font's height.
-pub const EE_SCREENS_SEMPX_RADIO_HEIGHT: u32 = 9;
-pub const EE_SCREENS_SEMPX_FONT_HEIGHT: u32 = 10;
-/// The kind radio (`new EEUIShellRadio(EE_SCREENS_SK_MAP_RADIO, {}, i0, gSefxText, the screen font, 100 x
-/// (unsigned long)f2 at (f0, f1), form, i2, 0, false, i3 != 0, false)`); the radio p0's text label (a handle).
-pub const EE_SCREENS_SEMPX_NEW_RADIO: u32 = 11;
-pub const EE_SCREENS_SEMPX_RADIO_LABEL: u32 = 12;
-/// The create button (`new EEUIShellButton(EE_SCREENS_SK_MAP_BUTTON, {p2}, 0x65, no bitmaps, 260 x the font's height
-/// + 10 at (f0, f1), form, i2, 2)`); the button p0's `SetText(gSefxText, the screen font)`.
-pub const EE_SCREENS_SEMPX_NEW_BUTTON: u32 = 13;
-pub const EE_SCREENS_SEMPX_BUTTON_TEXT: u32 = 14;
-/// The file spec p0's directory the elevation maps'; `new FSPath`, p0's `AddDirectory(*p2, true)`, its
-/// `Dereference()`; the file combo box (`EEUIShellNewFileCombo(p0, "*.dat", kSEMapElevationFile, the screen font,
-/// (f0, f1), 200, form, i2)`); its `SetStringTableID(IDS_ELEVATION_FILE_TO_USE_WITH_BLANK)`.
-pub const EE_SCREENS_SEMPX_ELEVATION_DIRECTORY: u32 = 15;
-pub const EE_SCREENS_SEMPX_NEW_PATH: u32 = 16;
-pub const EE_SCREENS_SEMPX_PATH_ADD: u32 = 17;
-pub const EE_SCREENS_SEMPX_PATH_RELEASE: u32 = 18;
-pub const EE_SCREENS_SEMPX_NEW_FILE_COMBO: u32 = 19;
-pub const EE_SCREENS_SEMPX_FILE_COMBO_HELP: u32 = 20;
 /// `(new EESEARust(kSEABlankMap, NULL, i0, i1, i2))->Dereference()`, `(kSEARandomMap, NULL, i0, i1)`.
 pub const EE_SCREENS_SEMPX_BLANK_MAP: u32 = 21;
 pub const EE_SCREENS_SEMPX_RANDOM_MAP: u32 = 22;
@@ -61,10 +34,6 @@ pub const EE_SCREENS_SEMPX_SEED_SET: u32 = 25;
 pub const EE_SCREENS_SEMPX_SEED: u32 = 26;
 pub const EE_SCREENS_SEMPX_RANDOM_NEW: u32 = 29;
 pub const EE_SCREENS_SEMPX_RANDOM_DELETE: u32 = 30;
-/// The control p0's selection changed event's `ProcessEvent(NULL, p0)`; `EEUIFileComboEntries(p0)`.
-pub const EE_SCREENS_SEMPX_PROCESS_SELECTION: u32 = 27;
-pub const EE_SCREENS_SEMPX_FILE_ENTRIES: u32 = 28;
-
 // ---- the elevation tab's statements (`ee_screenscpp_seelx`; p0 the object, p1 the form)
 /// The paint area (`new EEUIShellControl(EE_SCREENS_SK_PAINT_ELEVATION, {the scroll action p2}, kSEElevationPaint,
 /// 1024 x 606 at the top left, form, i0, 0)`).
@@ -180,16 +149,8 @@ pub const EE_SCREENS_SEEX_COMBO_APPEND: u32 = 13;
 /// `EEEpochCount()`.
 pub const EE_SCREENS_SEEX_EPOCH_COUNT: u32 = 14;
 
-/// `TABSX_IDS_CREATE_MAP`, `TABSX_IDS_SAVE_SCENARIO_BEFORE_EXITING`; the map tab's yellow;
-/// `kControlTriggerSelectionChanged`; the trigger tab's sub-screens
-/// (`kSETriggerScreen*`); the editor's tab groups (`kEditorTab*`).
-const TABSX_IDS_CREATE_MAP: i32 = 20012;
 const TABSX_IDS_SAVE_SCENARIO_BEFORE_EXITING: i32 = 10014;
-const TABSX_YELLOW: [f32; 4] = [254.0 / 255.0, 247.0 / 255.0, 32.0 / 255.0, 0.0];
-const TABSX_WHITE: [f32; 4] = [1.0, 1.0, 1.0, 0.0];
 const TABSX_BLACK: [f32; 4] = [0.0, 0.0, 0.0, 0.0];
-const TABSX_BLUE: [f32; 4] = [0.0, 0.0, 1.0, 0.0];
-const TABSX_TRIGGER_SELECTION: i32 = 0x3eb;
 const TABSX_SCREEN_TRIGGER: u32 = 0;
 const TABSX_SCREEN_CONDITION: u32 = 1;
 const TABSX_SCREEN_EFFECT: u32 = 2;
@@ -232,34 +193,9 @@ unsafe fn put(out: usize, v: usize) {
     unsafe { *(out as *mut usize) = v };
 }
 
-/// The text of `t`: its colour then transparent (`SefmColor`'s order) or transparent first (`SempColor`'s).
-fn color(x: &mut Sefmx, t: usize, c: [f32; 4], transparent_first: bool) {
-    if transparent_first {
-        on(x, EE_SCREENS_SEFMX_TEXT_TRANSPARENT, t, 0);
-    }
-    st(x, EE_SCREENS_SEFMX_TEXT_FG, [t, 0, 0], [0; 4], c);
-    if !transparent_first {
-        on(x, EE_SCREENS_SEFMX_TEXT_TRANSPARENT, t, 0);
-    }
-}
-
-// ------------------------------------------------------------------------------------------------ the map tab
-
-/// The map tab's op composed (`p0` the out word or the control, `p1` the form, `p2` the tab); `None` for the
-/// C++'s.
-///
-/// # Safety
-/// `p`, `i`, `f` are the op's arguments.
-pub unsafe fn semp(
-    x: &mut Sefmx,
-    y: &mut Sefmx,
-    op: u32,
-    p: [usize; 3],
-    i: &mut [i32; 4],
-    f: &[f32; 4],
-) -> Option<i32> {
+/// Resolve visible terrain table IDs and submit map and seed actions.
+pub fn semp(y: &mut Sefmx, op: u32, i: &mut [i32; 4]) -> Option<i32> {
     use crate::screens::editor_map::*;
-    let (out, form, tab) = (p[0], p[1], p[2]);
     let ii = *i;
     let none = [0.0f32; 4];
     let at = |k: i32| [k, 0, 0, 0];
@@ -274,75 +210,6 @@ pub unsafe fn semp(
             i[2] = st(y, EE_SCREENS_SEMPX_TERRAIN_NAME, [0; 3], at(ii[0]), none);
             1
         }
-        EE_SCREENS_SEMP_OP_LINES_GENERATORS => {
-            let mut k = 0u32;
-            while k < on(y, EE_SCREENS_SEMPX_GENERATORS, 0, 0) as u32 {
-                st(y, EE_SCREENS_SEMPX_PUSH_GENERATOR, [0; 3], at(k as i32), none);
-                k += 1;
-            }
-            0
-        }
-        EE_SCREENS_SEMP_OP_LINES_MAP_SIZES => {
-            let mut k = 0u32;
-            while k < on(y, EE_SCREENS_SEMPX_MAP_SIZES, 0, 0) as u32 {
-                st(y, EE_SCREENS_SEMPX_MAP_SIZE_NAME, [0; 3], at(k as i32), none);
-                on(y, EE_SCREENS_SEMPX_PUSH_TEXT, 0, 0);
-                k += 1;
-            }
-            0
-        }
-        EE_SCREENS_SEMP_OP_RADIO_HEIGHT => {
-            let h = on(y, EE_SCREENS_SEMPX_RADIO_HEIGHT, 0, form) as u32;
-            let font = on(y, EE_SCREENS_SEMPX_FONT_HEIGHT, 0, 0) as u32;
-            h.max(font) as i32
-        }
-        EE_SCREENS_SEMP_OP_MAKE_RADIO => unsafe {
-            st(x, EE_SCREENS_SEFMX_STRING, [0; 3], at(ii[1]), none);
-            let t = mk(y, EE_SCREENS_SEMPX_NEW_RADIO, [0, form, 0], ii, *f);
-            let label = mk(y, EE_SCREENS_SEMPX_RADIO_LABEL, [t, form, 0], [0; 4], none);
-            st(x, EE_SCREENS_SEFMX_BG_OPACITY, [label, form, 0], [0; 4], [0.4, 0.0, 0.0, 0.0]);
-            let g = mk(x, EE_SCREENS_SEFMX_LABEL_GETEXT, [label, form, 0], [0; 4], none);
-            color(x, g, TABSX_YELLOW, true);
-            st(x, EE_SCREENS_SEFMX_ADD_CONTROL, [t, form, 0], at(1), none);
-            put(out, t);
-            0
-        },
-        EE_SCREENS_SEMP_OP_MAKE_BUTTON => unsafe {
-            let t = mk(y, EE_SCREENS_SEMPX_NEW_BUTTON, [0, form, tab], ii, *f);
-            st(x, EE_SCREENS_SEFMX_BG_OPACITY, [t, form, 0], [0; 4], [1.0, 0.0, 0.0, 0.0]);
-            st(x, EE_SCREENS_SEFMX_ADD_CONTROL, [t, form, 0], at(1), none);
-            put(out, t);
-            0
-        },
-        EE_SCREENS_SEMP_OP_BUTTON_TEXT => {
-            st(x, EE_SCREENS_SEFMX_STRING, [0; 3], at(TABSX_IDS_CREATE_MAP), none);
-            on(y, EE_SCREENS_SEMPX_BUTTON_TEXT, out, form);
-            let g = mk(x, EE_SCREENS_SEFMX_BUTTON_GETEXT, [out, form, 0], [0; 4], none);
-            color(x, g, TABSX_WHITE, true);
-            0
-        }
-        EE_SCREENS_SEMP_OP_MAKE_FILE_COMBO => unsafe {
-            let spec = mk(x, EE_SCREENS_SEFMX_FILE_NEW, [0; 3], [0; 4], none);
-            on(x, EE_SCREENS_SEFMX_FILE_VOLUME, spec, 0);
-            on(y, EE_SCREENS_SEMPX_ELEVATION_DIRECTORY, spec, 0);
-            let path = mk(y, EE_SCREENS_SEMPX_NEW_PATH, [0; 3], [0; 4], none);
-            st(y, EE_SCREENS_SEMPX_PATH_ADD, [path, 0, spec], [0; 4], none);
-            let t = mk(y, EE_SCREENS_SEMPX_NEW_FILE_COMBO, [path, form, 0], ii, *f);
-            let g = mk(x, EE_SCREENS_SEFMX_COMBO_GETEXT, [t, form, 0], [0; 4], none);
-            color(x, g, TABSX_YELLOW, false);
-            st(x, EE_SCREENS_SEFMX_COMBO_SELECTED_BG, [t, form, 0], [0; 4], TABSX_BLUE);
-            st(x, EE_SCREENS_SEFMX_COMBO_TEXTBOX_OPACITY, [t, form, 0], [0; 4], [0.4, 0.0, 0.0, 0.0]);
-            let kind = crate::screens::editor_events::EE_SCREENS_SEE_MAP_TYPE as i32;
-            let e = mk(x, EE_SCREENS_SEFMX_SEE_EVENT, [0, 0, tab], at(kind), none);
-            st(x, EE_SCREENS_SEFMX_SET_TRIGGER, [t, form, e], at(TABSX_TRIGGER_SELECTION), none);
-            on(x, EE_SCREENS_SEFMX_EVENT_RELEASE, e, form);
-            on(y, EE_SCREENS_SEMPX_FILE_COMBO_HELP, t, form);
-            st(x, EE_SCREENS_SEFMX_ADD_CONTROL, [t, form, 0], at(1), none);
-            on(y, EE_SCREENS_SEMPX_PATH_RELEASE, path, 0);
-            put(out, t);
-            on(x, EE_SCREENS_SEFMX_FILE_DELETE, spec, 0);
-            0
-        },
         EE_SCREENS_SEMP_OP_BLANK_MAP => st(y, EE_SCREENS_SEMPX_BLANK_MAP, [0; 3], ii, none),
         EE_SCREENS_SEMP_OP_RANDOM_MAP => st(y, EE_SCREENS_SEMPX_RANDOM_MAP, [0; 3], ii, none),
         EE_SCREENS_SEMP_OP_SEED_DRAW => {
@@ -355,8 +222,6 @@ pub unsafe fn semp(
             r
         }
         EE_SCREENS_SEMP_OP_SEED_SET => st(y, EE_SCREENS_SEMPX_SEED_SET, [0; 3], ii, none),
-        EE_SCREENS_SEMP_OP_PROCESS_SELECTION => on(y, EE_SCREENS_SEMPX_PROCESS_SELECTION, out, 0),
-        EE_SCREENS_SEMP_OP_FILE_ENTRIES => on(y, EE_SCREENS_SEMPX_FILE_ENTRIES, out, 0),
         _ => return None,
     })
 }
@@ -456,7 +321,8 @@ pub unsafe fn upgrade_panel(
     };
     let black = |x: &mut Sefmx, t: usize| {
         let g = mk(x, EE_SCREENS_SEFMX_LABEL_GETEXT, [t, form, 0], [0; 4], none);
-        color(x, g, TABSX_BLACK, false);
+        st(x, EE_SCREENS_SEFMX_TEXT_FG, [g, 0, 0], [0; 4], TABSX_BLACK);
+        on(x, EE_SCREENS_SEFMX_TEXT_TRANSPARENT, g, 0);
     };
     panel.status_box = mk(y, EE_SCREENS_SEUPX_NEW_BOX, pf, [0; 4], none);
     let b = panel.status_box;
@@ -597,6 +463,15 @@ pub(crate) fn show_trigger_tab(form: usize, id: u32) {
     let tab = tab_of(&mut crate::screens::editor_sefmx::cpp, form, TABSX_TAB_TRIGGERS);
     if tab != 0 {
         calls::sets_call(tab, calls::EE_SCREENS_SETS_SHOW_TAB, id);
+    }
+}
+
+#[cfg(not(test))]
+pub(crate) fn statement_action(form: usize, action: crate::screens::editor_trigger::StatementAction) {
+    let tab = tab_of(&mut crate::screens::editor_sefmx::cpp, form, TABSX_TAB_TRIGGERS);
+    if tab != 0 {
+        let (what, arg) = action.command();
+        calls::sets_sub_op(tab, TABSX_SCREEN_TRIGGER, what, arg, 0);
     }
 }
 
@@ -865,11 +740,6 @@ pub fn see(x: &mut Sefmx, y: &mut Sefmx, op: u32, p: [usize; 3], i: &[i32; 4], f
                 0
             }
             EE_SCREENS_SEE_OP_FILL_AREA_OBJECT => st(y, EE_SCREENS_SEEX_FILL_AREA_OBJECT, [c, 0, 0], ii, none),
-            EE_SCREENS_SEE_OP_MAP_ELEVATION => {
-                use crate::screens::editor_map::EE_SCREENS_SEMP_SHOW_ELEVATION;
-                semp_call(segr_tab(c), EE_SCREENS_SEMP_SHOW_ELEVATION, (ii[0] != 0) as i32);
-                0
-            }
             EE_SCREENS_SEE_OP_REFRESH_UNIT_LIST => {
                 seun_call(tab_of(x, c, TABSX_TAB_UNITS), EE_SCREENS_SEUN_REFRESH, 0, 0);
                 0
@@ -903,29 +773,19 @@ mod sys {
     pub(crate) use crate::gamecpp::editor_actions_host::see_wrap as ee_screenscpp_see_wrap;
 }
 
-/// The map tab's statements answered in Rust (`gUserInterface->mRandomSeed`, `PROCESS_SELECTION`).
-fn sempx_record(op: u32, p: [usize; 3], i: &[i32; 4]) -> Option<i32> {
+/// The map tab's random seed lives in the UI record.
+#[cfg(not(test))]
+fn sempx_record(op: u32, i: &[i32; 4]) -> Option<i32> {
     let ui = || crate::screens::ui_objects::ui().expect("gUserInterface");
-    // SAFETY: the live UI object's record
+    // SAFETY: the live UI object's record.
     unsafe {
         match op {
             EE_SCREENS_SEMPX_SEED_SET => (*ui()).mRandomSeed = i[0] as u32,
             EE_SCREENS_SEMPX_SEED => return Some((*ui()).mRandomSeed as i32),
-            #[cfg(not(test))]
-            _ => return crate::screens::editor_more_direct::sempx(op, p),
-            #[cfg(test)]
-            _ => {
-                let _ = p;
-                return None;
-            }
+            _ => return None,
         }
     }
     Some(0)
-}
-
-/// The map tab's statements: answered whole in Rust (editor_shells.rs / editor_more_direct.rs).
-pub fn sempx_cpp(op: u32, p: [usize; 3], i: &mut [i32; 4], _f: &mut [f32; 4]) -> i32 {
-    sempx_record(op, p, i).unwrap_or(0)
 }
 
 /// The upgrade panel's statements: answered whole in Rust (editor_sefmx_direct.rs / editor_more_direct.rs).
@@ -941,17 +801,9 @@ pub fn seupx(op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [f32; 4]) -> i32 
     0
 }
 
-/// The map tab's statements: the controls made in Rust (editor_shells.rs), else the C++ host's.
-pub fn sempx(op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [f32; 4]) -> i32 {
-    #[cfg(not(test))]
-    if let Some(r) = crate::screens::editor_shells::sempx(op, p, i, f) {
-        return r;
-    }
-    #[cfg(not(test))]
-    if let Some(r) = crate::screens::editor_sefmx_direct::sempx(op, p, i, f) {
-        return r;
-    }
-    sempx_cpp(op, p, i, f)
+#[cfg(not(test))]
+pub fn sempx(op: u32, p: [usize; 3], i: &mut [i32; 4], _f: &mut [f32; 4]) -> i32 {
+    crate::screens::editor_sefmx_direct::sempx(op, p, i).or_else(|| sempx_record(op, i)).unwrap_or(0)
 }
 
 /// The elevation tab's picks (once EEUIFSEElevation.cpp's sSeelxPoint, sSeelxX, sSeelxY): the ground point's x and

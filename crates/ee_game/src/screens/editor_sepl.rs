@@ -353,7 +353,6 @@ pub const EE_SCREENS_SEPX_SLIDER_VALUE: u32 = 168;
 pub const EE_SCREENS_SEPX_LIST_SCROLL_BG: u32 = 169;
 pub const EE_SCREENS_SEPX_LIST_SELECT_BLUE: u32 = 170;
 pub const EE_SCREENS_SEPX_BUTTON_TEXT: u32 = 171;
-pub const EE_SCREENS_SEPX_HIDE: u32 = 172;
 pub const EE_SCREENS_SEPX_ADD_CONTROL: u32 = 173;
 
 /// `SeplMake`: the record p1's control made on the form p2 and written to the out pointer p0 (0 for an unknown
@@ -374,7 +373,6 @@ unsafe fn make(x: &mut Sepx, p: [usize; 3]) -> i32 {
         EE_SCREENS_SEPL_COMBO_OBJECT, EE_SCREENS_SEPL_COMBO_PLAYER, EE_SCREENS_SEPL_COMBO_SCENARIO,
         EE_SCREENS_SEPL_COMBO_TRIGGER,
     };
-    use crate::screens::editor_tscreen::EE_SCREENS_SEPL_HIDE;
     use crate::screens::editor_unit::{EE_SCREENS_SEPL_LIST_OBJECT, EE_SCREENS_SEPL_LIST_UNIT_TYPES};
     use crate::screens::shells::*;
     // SAFETY: the contract
@@ -636,10 +634,6 @@ unsafe fn make(x: &mut Sepx, p: [usize; 3]) -> i32 {
         }
         _ => 0,
     };
-    if h != 0 && c.flags & EE_SCREENS_SEPL_HIDE != 0 {
-        // hidden before it joins its groups
-        set(x, h, EE_SCREENS_SEPX_HIDE, [0; 4], 0.0);
-    }
     for g in 0..32 {
         if h != 0 && (c.groups >> g) & 1 != 0 {
             set(x, h, EE_SCREENS_SEPX_ADD_CONTROL, [g, 0, 0, 0], 0.0);

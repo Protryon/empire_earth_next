@@ -204,58 +204,6 @@ pub(super) fn run(call: &mut EeFixtureCall, sink: &mut EeFixtureSink) -> Option<
                     1
                 }
             }
-            Op::ComboSelect => {
-                let _world = crate::gamecpp::WorldReadGuard::acquire();
-                let combo = sim_go(S::ComboOf, control_of(c.h, i[0]), &[]) as u64;
-                let box_ = if combo != 0 { sim_go(S::ComboList, combo, &[]) as u64 } else { 0 };
-                if box_ == 0 || (i[1] as u32 as i64) >= sim_go(S::ListLineCount, box_, &[]) {
-                    0
-                } else {
-                    sim_go(S::ComboSetSelection, combo, &[i[1]]);
-                    1
-                }
-            }
-            Op::CheckSet => {
-                let _world = crate::gamecpp::WorldReadGuard::acquire();
-                let check = as_kind(control_of(c.h, i[0]), K::CheckBox);
-                if check != 0 {
-                    sed_go(E::CheckSetChecked, check, &[i[1]]);
-                }
-                (check != 0) as i64
-            }
-            Op::EditNumber => {
-                // the editor exercise's campaign name
-                let edit = go(Op::FxAsEdit, control_of(c.h, i[0]), &[]) as u64;
-                if edit != 0 {
-                    sed_go(E::EditSetNumber, edit, &[i[1]]);
-                }
-                (edit != 0) as i64
-            }
-            Op::ListSelect => {
-                let _world = crate::gamecpp::WorldReadGuard::acquire();
-                let list = as_kind(control_of(c.h, i[0]), K::LBString);
-                if list == 0 || (i[1] as u32 as i64) >= sim_go(S::ListLineCount, list, &[]) {
-                    0
-                } else {
-                    sim_go(S::ListChangeSelection, list, &[i[1], 1, 0]);
-                    1
-                }
-            }
-            Op::ClickEvent => {
-                let _world = crate::gamecpp::WorldReadGuard::acquire();
-                // the editor exercise: the main menu's Editors, the editors' Scenario Editor
-                let count = sim_go(S::FormControlCount, c.h, &[]);
-                let mut clicked = 0;
-                for k in 0..count {
-                    let one = sim_go(S::FormControl, c.h, &[k]) as u64;
-                    if one != 0 && go(Op::FxScreenEventOf, one, &[]) as u32 == i[0] as u32 {
-                        sim_go(S::ControlFire, one, &[TRIGGER_EVENT]);
-                        clicked = 1;
-                        break;
-                    }
-                }
-                clicked
-            }
             Op::MouseSet | Op::MouseFix => {
                 if go(Op::FxMousePresent, 0, &[]) == 0 {
                     if c.op == Op::MouseSet {
@@ -561,13 +509,6 @@ pub(super) fn run(call: &mut EeFixtureCall, sink: &mut EeFixtureSink) -> Option<
                 (if ui::is_radio(core::ptr::with_exposed_provenance_mut::<c_void>(c.h as usize)) { c.h } else { 0 })
                     as i64
             }
-            Op::FxAsEdit => {
-                (if ui::is(ui::Kind::Edit, core::ptr::with_exposed_provenance_mut::<c_void>(c.h as usize)) {
-                    c.h
-                } else {
-                    0
-                }) as i64
-            }
             Op::FxListLine => {
                 if let Some(line) =
                     ui::list_line(core::ptr::with_exposed_provenance_mut::<c_void>(c.h as usize), i[0] as u32 as isize)
@@ -612,9 +553,6 @@ pub(super) fn run(call: &mut EeFixtureCall, sink: &mut EeFixtureSink) -> Option<
                     _ if net.server != 0 => i64::from(net.sv_get(S::PTsPerCt)),
                     _ => -1,
                 }
-            }
-            Op::FxMyGame | Op::FxMyClient => {
-                ee_won_lobby::lobbyprv::ee_won_lobbyprv_staging_slot(i32::from(c.op == Op::FxMyClient)) as i64
             }
             _ => return None,
         }

@@ -1367,6 +1367,9 @@ pub enum Make {
     Skin(crate::skinobj::EeWonSkinGet),
     /// A component Rust makes (compmade.rs: a plain Component, LayoutPoint or Container; the game's).
     Made(crate::compmade::EeWonMadeClass),
+    /// A named screen whose contents are owned by the external UI. Keep the
+    /// container for screen switching without constructing its widget tree.
+    Placeholder,
     /// A component a higher crate makes: its `fn(isize) -> isize` (as a word) and argument (the lobby's controls,
     /// dialogs and buttons: ee_won_lobby lobbyprv.rs, R6 WON round 54).
     Ext(usize, isize),
@@ -1471,8 +1474,13 @@ impl EeWonResTable {
     }
 }
 
+struct Allocation {
+    objects: [*mut c_void; 2],
+    placeholder: bool,
+}
+
 /// `AllocateConfig`: a new config and component of a registered type (a reference each), None for an unknown one.
-fn allocate(cx: &Cx, ty: &[u8]) -> R<Option<[*mut c_void; 2]>> {
+fn allocate(cx: &Cx, ty: &[u8]) -> R<Option<Allocation>> {
     let a = allocators().get(ty).copied();
     let Some((cf, pf)) = a else { return Ok(None) };
     // the config made first, then the component; the config given back when the component's factory threw
@@ -1499,6 +1507,7 @@ fn allocate(cx: &Cx, ty: &[u8]) -> R<Option<[*mut c_void; 2]>> {
         Make::Fn(f) => cx.op(EeWonCcOp::AllocComp, std::ptr::null_mut(), f as isize, 0, 0, 0),
         Make::Shell(k, a) => shell(k, a),
         Make::Made(k) => made(crate::compmade::new_of(k)),
+        Make::Placeholder => made(crate::compmade::new_of(crate::compmade::EeWonMadeClass::Container)),
         Make::Ext(f, x) => {
             // SAFETY: the maker add_allocator was given (a `fn(isize) -> isize`)
             let f = unsafe { std::mem::transmute::<usize, fn(isize) -> isize>(f) };
@@ -1511,7 +1520,9 @@ fn allocate(cx: &Cx, ty: &[u8]) -> R<Option<[*mut c_void; 2]>> {
         Make::Skin(g) => made(crate::skinobj::global().map_or(0, |s| s.get_widget(g, 0) as isize)),
     };
     match component {
-        Ok(component) => Ok(Some([config, component as *mut c_void])),
+        Ok(component) => {
+            Ok(Some(Allocation { objects: [config, component as *mut c_void], placeholder: pf == Make::Placeholder }))
+        }
         Err(e) => {
             cx.release(EeWonCcKind::Config, config);
             Err(e)
@@ -2048,10 +2059,19 @@ impl EeWonCompCfg {
         if k == 1 {
             return self.handle_resource_group(cx, parser);
         }
-        let Some([config, component]) = allocate(cx, ty)? else { return Ok(false) };
+        let Some(Allocation { objects: [config, component], placeholder }) = allocate(cx, ty)? else {
+            return Ok(false);
+        };
         let r = (|| -> R<bool> {
             cx.op(EeWonCcOp::VSetComponent, config, component as isize, 0, 0, 0)?;
-            let ok = cx.op(EeWonCcOp::ParseChild, self.this_, parser, config as isize, 2, 0)? != 0;
+            let ok = if placeholder {
+                // Read the group name and balanced braces. Skip nested groups and
+                // instructions, including the old view's IncludeFile.
+                const CHECK_SKIP_READ_START: isize = 1 | 2 | 8;
+                cx.op(EeWonCcOp::ParseGroup, config, parser, CHECK_SKIP_READ_START, 0, 0)?
+            } else {
+                cx.op(EeWonCcOp::ParseChild, self.this_, parser, config as isize, 2, 0)?
+            } != 0;
             if ok {
                 let name = cx.bytes(EeWonCcOp::Name, config);
                 if !name.is_empty() {
@@ -3424,7 +3444,7 @@ unsafe fn dispatch(cx: &Cx, o: *mut c_void, call: EeWonCcCall, a: isize, b: isiz
             C::AddAllocator => add_allocator(txt(), Make::Fn(a as usize), Make::Fn(d as usize)),
             C::RegisterControlId => register_control_id(txt(), a as i32),
             C::AllocateConfig => match allocate(cx, txt())? {
-                Some(two) => {
+                Some(Allocation { objects: two, .. }) => {
                     *(d as *mut [*mut c_void; 2]) = two;
                     put(a, true);
                 }

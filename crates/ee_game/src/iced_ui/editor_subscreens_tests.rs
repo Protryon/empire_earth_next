@@ -22,6 +22,7 @@ struct FakeSubscreensHost {
     active_tab: usize,
     diplomacy: BTreeMap<(usize, usize), DiplomaticStance>,
     player_colors: BTreeMap<usize, [u8; 3]>,
+    draft: crate::screens::editor_tscreen::TriggerDraft,
     entries: crate::screens::editor_tscreen::TriggerEntries,
     area_state: TriggerArea,
     thumbs: BTreeMap<u32, [i32; 4]>,
@@ -117,7 +118,7 @@ impl FakeSubscreensHost {
         }
         h.entries.names = vec!["Start Camp".into(), "River Crossing".into()].into();
         h.entries.selected = Some(0);
-        h.labels.insert(CTL_AREA_NAME_EDIT, "Start Camp".into());
+        h.draft.set(false, b"Start Camp");
         h.lists.insert(CTL_UNIT_LIST, vec!["Clubman".into(), "Slinger".into()]);
         h.selections.insert(CTL_UNIT_LIST, 0);
         h.lists.insert(CTL_TECH_ENABLED_LIST, vec!["Clubman".into(), "Granary".into()]);
@@ -167,6 +168,9 @@ impl EditorSubscreensHost for FakeSubscreensHost {
         self.player_colors.get(&player_idx).copied().unwrap_or([0, 0, 0])
     }
 
+    fn trigger_draft(&mut self) -> crate::screens::editor_tscreen::TriggerDraft {
+        self.draft.clone()
+    }
     fn trigger_entries(&mut self) -> crate::screens::editor_tscreen::TriggerEntries {
         self.entries.clone()
     }

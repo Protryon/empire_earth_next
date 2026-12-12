@@ -66,7 +66,7 @@ pub enum Kind {
     Table,
     /// `UIHotKey`'s [`EeUiHotKey`](crate::hotkeyobj::EeUiHotKey).
     HotKey,
-    /// `UIFileListBox`'s and `UIFileComboBox`'s [`EeUiFileList`](crate::filelistobj::EeUiFileList) (their own `mRust`).
+    /// `UIFileListBox`'s [`EeUiFileList`](crate::filelistobj::EeUiFileList).
     FileList,
 }
 
@@ -631,20 +631,19 @@ pub fn control_delete(control: Cpp) {
     let _ = control;
 }
 
-/// `delete key` (a `UIHotKey*`); nothing in a build without the C++.
-pub fn hot_key_delete(key: Cpp) {
-    #[cfg(not(test))]
-    crate::lle_hosts::makers::hot_key_delete(key);
-    #[cfg(test)]
-    let _ = key;
+/// An empty shortcut which delivers its events to a toolkit form.
+#[cfg(not(test))]
+pub fn hot_key_new() -> crate::hotkey::HotKey {
+    crate::hotkeyobj::EeUiHotKey::create(&crate::lle_hosts::FormEvents)
 }
 
-/// `new UIHotKey` (`UIHotKey*`); NULL in a build without the C++.
-pub fn hot_key_new() -> Cpp {
-    #[cfg(not(test))]
-    return crate::lle_hosts::makers::hot_key_new();
-    #[cfg(test)]
-    core::ptr::null_mut()
+/// A form-local copy. Keep the same lookup diagnostics as other toolkit handles.
+#[cfg(not(test))]
+pub fn hot_key_copy(form: usize, source: crate::hotkey::HotKey) -> crate::hotkey::HotKey {
+    match hotkey(core::ptr::without_provenance_mut(source.0)) {
+        Some(src) => crate::hotkeyobj::EeUiHotKey::create_copy(&crate::lle_hosts::FormEvents, &src, form),
+        None => hot_key_new(),
+    }
 }
 
 // ---- the kind tests (the C++ `dynamic_cast`s of a control the toolkit made; LLE/UI round 5): each answered by the
@@ -672,11 +671,6 @@ pub fn is_bitmap(control: Cpp) -> bool {
 /// `dynamic_cast<UIListBox<UWideString>*>(control) != NULL`: a list box whose lines are `UWideString`s.
 pub fn is_string_list(control: Cpp) -> bool {
     peek_ref::<EeUiList>(Kind::List, control).is_some_and(|o| o.is_wide())
-}
-
-/// `dynamic_cast<UIFileComboBox*>(control) != NULL`: the file list record of a combo box.
-pub fn is_file_combo(control: Cpp) -> bool {
-    peek_ref::<crate::filelistobj::EeUiFileList>(Kind::FileList, control).is_some_and(|l| l.is_combo())
 }
 
 /// `UITextLabel::SetText(long)`'s text: `PlatIToA(value, 10)` (the sign, then the decimal digits).

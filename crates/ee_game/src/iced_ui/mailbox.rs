@@ -119,32 +119,6 @@ pub(super) enum ScreenMessage {
     ModalDialog(modal_dialog::Message),
 }
 
-/// The status box recorded a status bar's icon index (`0..50`) for the HUD's model.
-pub(crate) fn record_hud_bar_icon(control_index: u32, icon_index: usize) {
-    mailbox(|m| {
-        m.hud.box_visuals.bar_icons.insert(control_index, icon_index);
-    });
-}
-
-/// The status box recorded a status bar's colour code (`1` blue, `2` yellow, `3` green) for the HUD's model.
-pub(crate) fn record_hud_bar_color(control_index: u32, color_code: u8) {
-    mailbox(|m| {
-        m.hud.box_visuals.bar_colors.insert(control_index, color_code);
-    });
-}
-
-/// The status box recorded an improvement button's (`69..=77`) icon for the HUD's model.
-pub(crate) fn record_hud_attr_icon(control_index: u32, pressed: bool, icon_index: usize) {
-    mailbox(|m| m.hud.set_attr_icon(control_index, pressed, icon_index));
-}
-
-/// The status box's icons dropped (a new selection, the portrait cleared, the icons unloaded).
-pub(crate) fn clear_hud_box_visuals() {
-    mailbox(|m| {
-        m.hud.box_visuals = hud_model::BoxVisuals::default();
-    });
-}
-
 /// The selected units' icon bar (`EEUICUnitIconBar`) as its last update left it.
 #[cfg_attr(test, allow(dead_code))]
 pub(crate) fn set_hud_icon_bar_snapshot(snapshot: hud::UnitIconBarSnapshot, updated: Option<(usize, bool)>) {
@@ -322,7 +296,7 @@ pub(super) struct Mailbox {
     pub(super) sound_cache: theme::SoundCache,
     /// Cached form 11 database loaded from `Data/db/{dbuiback.csv, dbuicontrols.csv}` on first HUD poll.
     #[cfg_attr(test, allow(dead_code))]
-    pub(super) hud_db: Option<hud::Form11Db>,
+    pub(super) hud_db: Option<std::sync::Arc<hud::Form11Db>>,
     /// The HUD's model (the UI thread's: its open seeds it, the game's writers keep it, its close drops it).
     pub(super) hud: hud_model::HudModel,
 }

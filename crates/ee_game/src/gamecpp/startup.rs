@@ -1530,7 +1530,7 @@ pub fn ee_gamecpp_startup_game_objects() {
     );
     super::new_ui_manager();
     verify(crate::gamecpp::globals::have!(gUIManager), 0x50a);
-    ee_ui::lle_manager::ee_ui_mouse_set_left_handed(!super::global_objects::with_pref(|p| {
+    ee_base::input::bindings::record_mouse_orientation(!super::global_objects::with_pref(|p| {
         p.mRightHandMouseOrientation
     }));
     super::app_direct_ops::ui_set_border_colors(

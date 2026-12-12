@@ -313,8 +313,6 @@ shims! {
     // UI lane round 12: the backgrounds' and edit boxes' moved host cases (lle_bg_edit.rs)
     rust:
     // UIManager.cpp's (lle_manager.rs)
-    fn mouse_left_handed() -> bool = crate::lle_manager::ee_ui_mouse_left_handed;
-    fn mouse_set_left_handed(left: bool) = crate::lle_manager::ee_ui_mouse_set_left_handed;
     fn mgr_create_form(m: usize, data: EeUiShimBytes) -> usize = crate::lle_hosts::hook_create_form;
     // UIControlsTable.cpp's strings (UI round 16: lle_make.rs)
     fn strings_new() -> usize = crate::lle_make::strings_new;
@@ -406,17 +404,13 @@ shims! {
     // the combo box's arrows (LLE/UI round 10: ProcessDown/ProcessUp no longer virtual)
     fn combo_process_down(combo: usize) = crate::direct::combo_process_arrow;
     fn combo_process_up(combo: usize) = crate::direct::combo_process_arrow;
-    // the input entities, the key slots, the texts (LLE/UI round 2: their shims were one call on a Rust object)
-    fn mouse_buttons_ready() -> bool = own::mouse_buttons_ready;
     // the controls table's string and its language text (LLE/UI round 5 fork D: a Rust-made handle)
     fn string_new() -> usize = own::string_new;
     fn mgr_string(m: usize, id: u32, string: usize) = own::mgr_string;
-    fn mouse_swap_buttons() = own::mouse_swap_buttons;
     fn entity_value(entity: usize) -> u32 = own::entity_value;
     fn entity_just_pressed(entity: usize) -> bool = own::entity_just_pressed;
     fn entity_just_unpressed(entity: usize) -> bool = own::entity_just_unpressed;
     fn entity_just_double_pressed(entity: usize) -> bool = own::entity_just_double_pressed;
-    fn control_keys_ready() -> bool = own::control_keys_ready;
     fn mouse_l_button() -> usize = own::mouse_l_button;
     fn mouse_r_button() -> usize = own::mouse_r_button;
     fn key_down_pressed() -> bool = own::key_down_pressed;
@@ -430,11 +424,9 @@ shims! {
     fn text_fg_red(text: usize) -> f32 = own::text_fg_red;
     fn text_fg_green(text: usize) -> f32 = own::text_fg_green;
     fn text_fg_blue(text: usize) -> f32 = own::text_fg_blue;
-    // the keyboard's and mouse's entities into the key slots (LLE/UI round 3: gISKeyboard, gISMouse are ee_base's)
-    fn mouse_button_fetch(which: u32, button: u32) = own::mouse_button_fetch;
-    fn form_fetch_tab_key() = own::form_fetch_tab_key;
-    fn form_fetch_shift_key() = own::form_fetch_shift_key;
-    fn control_key_fetch(slot: u32, code: u32) = own::control_key_fetch;
+    // the keyboard's entities into the key slots
+    fn form_fetch_tab_key() = ee_base::input::bindings::fetch_tab_key;
+    fn form_fetch_shift_key() = ee_base::input::bindings::fetch_shift_key;
     fn keyboard_entity(key: u32) -> usize = own::keyboard_entity;
     // the controls' button-down members (their records', lle_hosts.rs fields)
     fn control_left_down(control: usize) -> bool = crate::lle_hosts::control_left_down;
@@ -511,18 +503,14 @@ shims! {
 pub mod gecalls;
 
 /// The calls of `shims!`'s `rust:` part: what their C++ shims called, Rust's own (the input entities are ee_base's
-/// records, a `GEText`'s only member is ee_render's text, the key slots are [`crate::lle_control`]'s).
+/// records, a `GEText`'s only member is ee_render's text, the key slots are [`ee_base::input::bindings`]'s).
 #[cfg(not(test))]
 pub(crate) mod own {
 
-    use ee_base::input::ffi::{self as input, EeInputEntity};
+    use ee_base::input::bindings::{key, pressed, EntityHandle, UiKey, UiKeyPress};
+    use ee_base::input::hotkey::{HotKeyEvent, ScanCode};
     use ee_render::ge::smallobj::{self as ge, EeGeText};
 
-    use ee_base::input::bindings::{self, key, pressed, UiKey, UiKeyPress};
-
-    fn entity(e: usize) -> *const EeInputEntity {
-        e as *const EeInputEntity
-    }
     /// `new UWideString` (the controls table's string; its TblStringDelete frees it: ee_render cppobj.rs owned).
     pub(super) fn string_new() -> usize {
         ee_render::ge::cppobj::owned::wstr_new_default()
@@ -545,34 +533,24 @@ pub(crate) mod own {
         }
     }
     pub(super) fn entity_value(e: usize) -> u32 {
-        input::ee_input_entity_value(entity(e)) as u32
+        EntityHandle(e).value() as u32
     }
     pub(super) fn entity_just_pressed(e: usize) -> bool {
-        input::ee_input_entity_just_pressed(entity(e))
+        EntityHandle(e).test(HotKeyEvent::JustPressed)
     }
     pub(super) fn entity_just_unpressed(e: usize) -> bool {
-        input::ee_input_entity_just_unpressed(entity(e))
+        EntityHandle(e).test(HotKeyEvent::JustUnpressed)
     }
     pub(super) fn entity_just_double_pressed(e: usize) -> bool {
-        input::ee_input_entity_just_double_pressed(entity(e))
+        EntityHandle(e).test(HotKeyEvent::DoublePressed)
     }
 
     // the shared keys' slots (`UIControl::Key`)
-    pub(super) fn control_keys_ready() -> bool {
-        key(UiKey::Space) != 0
-    }
-    pub(super) fn mouse_buttons_ready() -> bool {
-        key(UiKey::LeftMouse) != 0
-    }
     pub(super) fn mouse_l_button() -> usize {
         key(UiKey::LeftMouse)
     }
     pub(super) fn mouse_r_button() -> usize {
         key(UiKey::RightMouse)
-    }
-    /// The left-handed mouse's swap of the two buttons' entities.
-    pub(super) fn mouse_swap_buttons() {
-        bindings::swap_mouse_buttons()
     }
     pub(super) fn key_down_pressed() -> bool {
         pressed(UiKeyPress::Down)
@@ -590,26 +568,8 @@ pub(crate) mod own {
         entity_value(key(UiKey::Enter)) != 0
     }
 
-    /// `gISKeyboard->GetEntity(code, UIControl::Key(slot))` (a slot of [`UiKey`]'s order).
-    pub(super) fn control_key_fetch(slot: u32, code: u32) {
-        bindings::bind_key(slot, ee_base::input::hotkey::ScanCode(code));
-    }
-    /// `gISMouse->GetEntity(button, UIControl::Key(LeftMouse + which))`.
-    pub(super) fn mouse_button_fetch(which: u32, button: u32) {
-        let slots = [UiKey::LeftMouse, UiKey::RightMouse, UiKey::MouseWheel];
-        let slot = slots.get(which as usize).copied().unwrap_or(UiKey::Space);
-        bindings::bind_mouse(slot, button);
-    }
-    /// `gISKeyboard->GetEntity(kKeyTab, UIControl::Key(Tab))`.
-    pub(super) fn form_fetch_tab_key() {
-        control_key_fetch(UiKey::Tab as u32, 0x0f);
-    }
-    /// `gISKeyboard->GetEntity(kKeyShift, UIControl::Key(Shift))`.
-    pub(super) fn form_fetch_shift_key() {
-        control_key_fetch(UiKey::Shift as u32, 0xe1);
-    }
     pub(super) fn keyboard_entity(key: u32) -> usize {
-        input::keyboard_key(ee_base::input::hotkey::ScanCode(key)).map_or(0, |e| core::ptr::from_ref(e).addr())
+        EntityHandle::keyboard(ScanCode(key)).0
     }
 
     /// `TSScheduler::CreateCriticalSection(*lock)`: a new section (always made).

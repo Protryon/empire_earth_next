@@ -223,6 +223,10 @@ impl won_internet::WonInternetHost for LiveWonInternetHost {
             .collect()
     }
 
+    fn routing_prompt(&mut self) -> Option<(u64, ee_won_lobby::lanview::InternetPrompt)> {
+        ee_won_lobby::lanview::internet_prompt()
+    }
+
     fn active_sub_view(&mut self) -> Option<won_internet::WonSubView> {
         use ee_won_lobby::lanview::LobbyDialogKind;
         if let Some(kind) = ee_won_lobby::lanview::active_dialog_kind() {

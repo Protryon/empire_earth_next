@@ -43,8 +43,6 @@ enum Mk {
     Ctl(K),
     /// A lobby control on a dialog (`DlgCtlFactory`).
     DlgCtl(K),
-    /// The internet (false) or LAN (true) root screen.
-    Screen(bool),
     /// A caption button (`NewImgText`).
     ImgText(I),
     /// The EE colour button.
@@ -59,7 +57,6 @@ const PLAIN_DIALOG: Mk = Mk::Gui(Make::Made(M::Dialog));
 
 const CTL_AT: isize = 0;
 const DLG_CTL_AT: isize = 1;
-const SCREEN_AT: isize = 3;
 const IMG_TEXT_AT: isize = 4;
 const COLOR_AT: isize = 5;
 
@@ -79,7 +76,6 @@ fn make(x: isize) -> isize {
                     crate::lobbyctl::ee_won_lobbyctl_make_dialog(k, host) as isize
                 }
             }
-            SCREEN_AT => crate::rootscreen::make(kind != 0),
             IMG_TEXT_AT => {
                 let host = std::mem::transmute::<usize, crate::imgtext::EeWonImgTextHostFn>(word(&BROWSE));
                 crate::imgtext::ee_won_imgtext_make(std::mem::transmute::<u32, I>(kind as u32), host) as isize
@@ -95,7 +91,6 @@ fn add(name: &str, config: C, mk: Mk) {
     let component = match mk {
         Mk::Ctl(k) => ext(CTL_AT, k as isize),
         Mk::DlgCtl(k) => ext(DLG_CTL_AT, k as isize),
-        Mk::Screen(lan) => ext(SCREEN_AT, isize::from(lan)),
         Mk::ImgText(i) => ext(IMG_TEXT_AT, i as isize),
         Mk::Color => ext(COLOR_AT, 0),
         Mk::Gui(m) => m,
@@ -112,19 +107,19 @@ pub(crate) fn prv(op: Op) -> bool {
         Op::AllocBrowserComponent => ("BrowserComponent", C::Browser, Mk::Gui(Make::Made(M::Browser))),
         Op::AllocChatCtrl => ("ChatCtrl", C::LobbyChat, Mk::Ctl(K::Chat)),
         Op::AllocCreateAccountCtrl => ("CreateAccountCtrl", C::Container, Mk::Ctl(K::CreateAccount)),
-        Op::AllocDirectConnectCtrl => ("DirectConnectCtrl", C::Container, Mk::Ctl(K::DirectConnect)),
+        // The external LAN screen never parses either control's config.
+        Op::AllocDirectConnectCtrl | Op::AllocLanOptionsCtrl => return true,
         Op::AllocFriendsListCtrl => ("FriendsListCtrl", C::Container, Mk::Ctl(K::Friends)),
         Op::AllocGameBrowserCtrl => ("GameBrowserCtrl", C::LobbyGameBrowser, Mk::Ctl(K::Browser)),
         Op::AllocGameStagingCtrl => ("GameStagingCtrl", C::Container, Mk::Ctl(K::Staging)),
         Op::AllocGameUserListCtrl => ("GameUserListCtrl", C::LobbyGameUserList, Mk::Ctl(K::UserList)),
         Op::AllocInitFailedCtrl => ("InitFailedCtrl", C::Container, Mk::Ctl(K::InitFailed)),
         Op::AllocInternetOptionsCtrl => ("InternetOptionsCtrl", C::Container, Mk::Ctl(K::NetOptions)),
-        Op::AllocInternetScreen => ("InternetScreen", C::Container, Mk::Screen(false)),
-        Op::AllocLanOptionsCtrl => ("LanOptionsCtrl", C::Container, Mk::Ctl(K::LanOptions)),
-        Op::AllocLanScreen => ("LanScreen", C::Container, Mk::Screen(true)),
+        Op::AllocInternetScreen => ("InternetScreen", C::Container, Mk::Gui(Make::Placeholder)),
+        Op::AllocLanScreen => ("LanScreen", C::Container, Mk::Gui(Make::Placeholder)),
         Op::AllocLoginCtrl => ("LoginCtrl", C::Dialog, Mk::DlgCtl(K::Login)),
         Op::AllocLoginHelpCtrl => ("LoginHelpCtrl", C::Container, Mk::Ctl(K::LoginHelp)),
-        Op::AllocLoginScreen => ("LoginScreen", C::Container, Mk::Ctl(K::LoginScreen)),
+        Op::AllocLoginScreen => ("LoginScreen", C::Container, Mk::Gui(Make::Placeholder)),
         Op::AllocLoginStatusCtrl => ("LoginStatusCtrl", C::Container, Mk::Ctl(K::LoginStatus)),
         Op::AllocLostPasswordCtrl => ("LostPasswordCtrl", C::Container, Mk::Ctl(K::LostPassword)),
         Op::AllocLostUserNameCtrl => ("LostUserNameCtrl", C::Container, Mk::Ctl(K::LostUserName)),

@@ -707,6 +707,7 @@ pub(crate) fn route_op(op: crate::routelogic::EeWonRouteLogicOp, a: isize, b: is
             set_parser_input(a, b);
             0
         }
+        #[cfg(test)]
         R::TextLength => len(of(a)),
         // the text's units (to `b` when not 0); 0 is the empty text
         R::TextUnits => {

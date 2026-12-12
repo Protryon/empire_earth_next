@@ -62,10 +62,6 @@ pub(crate) fn call(c: &mut impl Cpp, call: usize, op: u32, a: i64, b: i64, cc: i
             }
         }
         EE_SCREENS_BOX_OP_NAME => {
-            if a == 0 {
-                // Start of `Fill` for a new selection: clear previous selection's visual metadata.
-                crate::iced_ui::clear_hud_box_visuals();
-            }
             // Fill (a 0) compares the stats' name with the pooled empty string, Refresh with ""
             c.sb_suffix_clear();
             let empty = if a == 0 { c.sb_name_empty_fill(call) } else { c.sb_name_empty(call) };
@@ -86,11 +82,6 @@ pub(crate) fn call(c: &mut impl Cpp, call: usize, op: u32, a: i64, b: i64, cc: i
         }
         EE_SCREENS_BOX_OP_CIV => c.sb_text_civ(call),
         EE_SCREENS_BOX_OP_BAR_ICON => {
-            if let Some(ctl_idx) = bar_control_index(a) {
-                if (0..50).contains(&b) {
-                    crate::iced_ui::record_hud_bar_icon(ctl_idx, b as usize);
-                }
-            }
             let bar = c.sb_bar_control(call, a);
             let bitmap = c.sb_bitmap(b);
             let rectangle = c.sb_icon_rect(b);
@@ -99,18 +90,11 @@ pub(crate) fn call(c: &mut impl Cpp, call: usize, op: u32, a: i64, b: i64, cc: i
         EE_SCREENS_BOX_OP_BAR_RANGE => c.sb_bar_range(call, a, b),
         EE_SCREENS_BOX_OP_BAR_VALUE => c.sb_bar_value(call, a, b),
         EE_SCREENS_BOX_OP_BAR_COLOR => {
-            if let Some(ctl_idx) = bar_control_index(a) {
-                let color = if b == 1 || b == 2 { b as u8 } else { 3 };
-                crate::iced_ui::record_hud_bar_color(ctl_idx, color);
-            }
             c.sb_bar_color(call, a, if b == 1 || b == 2 { b as u32 } else { 0 });
         }
         EE_SCREENS_BOX_OP_BAR_ENABLED => c.sb_bar_enabled(call, a, b != 0),
         EE_SCREENS_BOX_OP_STRETCH => c.sb_stretch(call, a, b, cc),
         EE_SCREENS_BOX_OP_SET_BITMAP => {
-            if (0..9).contains(&a) && (0..50).contains(&cc) {
-                crate::iced_ui::record_hud_attr_icon(69 + a as u32, b != 0, cc as usize);
-            }
             if b == 0 {
                 c.sb_button_set_normal(call, a, cc)
             } else {
@@ -124,7 +108,6 @@ pub(crate) fn call(c: &mut impl Cpp, call: usize, op: u32, a: i64, b: i64, cc: i
             if a != 0 {
                 c.sb_portrait_set_unit(call)
             } else {
-                crate::iced_ui::clear_hud_box_visuals();
                 c.sb_portrait_clear(call)
             }
         }
@@ -213,7 +196,6 @@ fn set_icon_bitmap(c: &mut impl Cpp, bar: usize, bitmap: usize, rectangle: usize
 
 /// `EEUIFMGStatusBox::UnloadIcons`: the 50 attribute icon bitmaps released.
 pub(crate) fn unload_icons(c: &mut impl Cpp) {
-    crate::iced_ui::clear_hud_box_visuals();
     for icon in 0..50 {
         if c.sb_bitmap(icon) != 0 {
             c.sb_bitmap_dereference(icon);

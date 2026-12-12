@@ -3,7 +3,7 @@
 //!
 //! It holds the status box's bars, icons and colours, the selected units' icon bar and the main form's dynamic labels.
 //! The command buttons publish their icon, dither and queue count together. The portrait publishes its icon and
-//! both progress bars. The toolkit still owns the constructor texts and the help strip.
+//! both progress bars. The form publishes its fitted help strip after updating the tooltip.
 //!
 //! The model belongs to the UI thread's screen state (the mailbox), like the other screens' models, and is dropped
 //! when the HUD closes.
@@ -32,10 +32,16 @@ pub(crate) struct BoxVisuals {
 /// The HUD's model (see the module).
 #[derive(Clone, Debug, Default, PartialEq)]
 pub(crate) struct HudModel {
-    /// Line zero by form slot. A missing entry still belongs to the toolkit. An empty line is an explicit clear.
+    /// Line zero by form slot. A missing entry uses the database initial value. An empty line is an explicit clear.
     labels: BTreeMap<u32, String>,
+    pub(crate) fitted_rects: BTreeMap<u32, [f32; 4]>,
+    pub(crate) covering_rects: Vec<[f32; 4]>,
     /// Bar help changes independently of the selection's icons and persists until the next write.
     pub(crate) help_ids: BTreeMap<u32, u32>,
+    /// Visibility changes made after the form was loaded. Groups gate, but never erase, a control's own mode.
+    shown: BTreeMap<u32, bool>,
+    groups: BTreeMap<u32, bool>,
+    backgrounds: BTreeMap<u32, bool>,
     commands: BTreeMap<u32, CommandFace>,
     targets: BTreeMap<u32, CommandTarget>,
     command_refusals: BTreeMap<u32, u32>,
@@ -49,6 +55,39 @@ pub(crate) struct HudModel {
     /// Ctrl selects across the whole group, including icons beyond the visible strip.
     pub(crate) icon_count: usize,
     pub(crate) icon_selection: crate::screens::icon_bar::IconSelection,
+}
+
+/// The game can temporarily leave the drawn stack while behind a toolkit dialog.
+#[cfg(not(test))]
+pub(crate) fn close() {
+    super::mailbox::mailbox(|m| m.hud = HudModel::default());
+}
+
+pub(crate) fn record_visible(index: u32, shown: bool) {
+    super::mailbox::mailbox(|m| m.hud.shown.insert(index, shown));
+}
+
+pub(crate) fn record_group(group: u32, enabled: bool) {
+    super::mailbox::mailbox(|m| m.hud.groups.insert(group, enabled));
+}
+
+pub(crate) fn record_background(id: u32, shown: bool) {
+    super::mailbox::mailbox(|m| m.hud.backgrounds.insert(id, shown));
+}
+
+/// Status box slots differ from both the form indices and the order in which the panel binds them.
+pub(crate) fn box_index(slot: i64) -> Option<u32> {
+    use super::hud::*;
+    use crate::screens::status_box::*;
+    match slot {
+        0..=8 => Some(CTL_UPGRADE_FIRST + slot as u32),
+        9..=17 => Some(CTL_STAT_FIRST + (slot - EE_SCREENS_BOX_CTL_LABEL) as u32),
+        EE_SCREENS_BOX_CTL_PORTRAIT => Some(CTL_PORTRAIT),
+        EE_SCREENS_BOX_CTL_NAME => Some(CTL_UNIT_NAME),
+        EE_SCREENS_BOX_CTL_CIV => Some(CTL_CIV_NAME),
+        EE_SCREENS_BOX_CTL_ARMOR_TITLE => Some(41),
+        _ => crate::screens::status_box_calls::bar_control_index(slot),
+    }
 }
 
 /// A saved group's presence decides whether a left click saves the selection or recalls it.
@@ -67,23 +106,30 @@ pub(crate) struct Improvement {
     pub(crate) last_message: u32,
 }
 
-/// The editor shares the box. Its writes and the adjacent labels and bars cannot bind HUD buttons.
-#[cfg(not(test))]
-pub(crate) fn record_improvement(ctl: ee_ui::direct::Cpp, slot: i64, attribute: i32) {
-    let Some(form) = ee_ui::direct::with_fields(ctl, |f| f.mForm) else { return };
-    let form = super::form_id_of(form);
-    super::mailbox::mailbox(|m| {
-        if let Some(binding) = m.hud.improvement_slot_mut(form, slot) {
-            *binding = Some(attribute);
-        }
-    });
+/// The same range, value, enabled flag and formatted lines the status box supplied to the bar.
+pub(crate) enum BarWrite {
+    Range(i32),
+    Value(i32),
+    Enabled(bool),
+    Line { top: bool, text: String },
 }
 
-/// The game status box changes a bar's help when displaying a garrison.
-pub(crate) fn record_bar_help(slot: i64, id: u32) {
-    if let Some(index) = crate::screens::status_box_calls::bar_control_index(slot) {
-        super::mailbox::mailbox(|m| m.hud.help_ids.insert(index, id));
-    }
+/// The editor and the game share a status-box implementation. Only the game's writes
+/// can affect the HUD, including resets and icon changes that target no individual control.
+pub(crate) enum BoxWrite {
+    Reset,
+    Improvement(i32),
+    Icon { pressed: bool, cell: usize },
+    Bar(BarWrite),
+    BarIcon(usize),
+    BarColor(u8),
+    Help(u32),
+    Visible(bool),
+}
+
+#[cfg(not(test))]
+pub(crate) fn record_box(form: u32, slot: i64, write: BoxWrite) {
+    super::mailbox::mailbox(|m| m.hud.write_box(form, slot, write));
 }
 
 /// The colour code a bar has before the status box set one (green).
@@ -99,6 +145,11 @@ pub(crate) fn box_label_index(form_id: u32, slot: i64) -> Option<u32> {
         (FORM_MAIN_GAME, EE_SCREENS_BOX_CTL_CIV) => Some(CTL_CIV_NAME),
         _ => None,
     }
+}
+
+/// Help, countdowns and the clock are laid out to the width of their current text.
+pub(crate) fn record_fitted_rect(index: u32, rect: [f32; 4]) {
+    super::mailbox::mailbox(|m| m.hud.fitted_rects.insert(index, rect));
 }
 
 /// Record the line as the toolkit laid it out. The writer knows the form slot. A control's mIndex can differ.
@@ -124,25 +175,8 @@ impl From<HudStatusButtonState> for CommandFace {
     }
 }
 
-/// SetUnit and Update finish the portrait before publishing. The editor also owns a status box.
-/// Clearing the unit releases its button, so never follow the old button on that path.
 #[cfg(not(test))]
-pub(crate) fn record_portrait(ctl: ee_ui::direct::Cpp) {
-    use super::hud::{PortraitProgress, FORM_MAIN_GAME};
-    use crate::screens::uit_direct::{hud_portrait_icon_id, hud_portrait_progress, hud_portrait_selected};
-    let Some((form, width)) = ee_ui::direct::with_fields(ctl, |r| (r.mForm, r.mRectangle.right - r.mRectangle.left))
-    else {
-        return;
-    };
-    if super::form_id_of(form) != FORM_MAIN_GAME {
-        return;
-    }
-    let portrait = if hud_portrait_selected(ctl) {
-        let (training, improvement) = hud_portrait_progress(ctl, width);
-        PortraitFace { icon_id: hud_portrait_icon_id(ctl), progress: PortraitProgress { training, improvement } }
-    } else {
-        PortraitFace::default()
-    };
+pub(crate) fn record_portrait(portrait: PortraitFace) {
     super::mailbox::mailbox(|m| m.hud.portrait = portrait);
 }
 
@@ -168,6 +202,15 @@ pub(crate) fn record_queue_count(slot: u32, count: i32) {
 }
 
 impl HudModel {
+    pub(crate) fn visible(&self, ctl: &super::hud::ControlDef) -> bool {
+        self.shown.get(&ctl.index).copied().unwrap_or(ctl.default_visible)
+            && self.groups.get(&ctl.group).copied().unwrap_or(!matches!(ctl.group, 2 | 8 | 9))
+    }
+
+    pub(crate) fn background_visible(&self, bg: &super::hud::BgDef) -> bool {
+        self.backgrounds.get(&bg.id).copied().unwrap_or(bg.default_visible)
+    }
+
     fn clear_commands(&mut self) {
         self.commands.clear();
         self.targets.clear();
@@ -211,8 +254,48 @@ impl HudModel {
         self.labels.get(&index).map(String::as_str)
     }
 
-    pub(crate) fn set_bar(&mut self, control: u32, detail: StatusBarDetail) {
-        self.box_visuals.bars.insert(control, detail);
+    fn write_box(&mut self, form: u32, slot: i64, write: BoxWrite) {
+        if form != super::hud::FORM_MAIN_GAME {
+            return;
+        }
+        let Some(index) = box_index(slot) else { return };
+        match write {
+            BoxWrite::Reset => self.box_visuals = BoxVisuals::default(),
+            BoxWrite::Improvement(id) => {
+                if let Some(binding) = self.improvement_slot_mut(form, slot) {
+                    *binding = Some(id);
+                }
+            }
+            BoxWrite::Icon { pressed, cell } => self.set_attr_icon(index, pressed, cell),
+            BoxWrite::Bar(update) => self.write_bar(index, update),
+            BoxWrite::BarIcon(cell) => {
+                self.box_visuals.bar_icons.insert(index, cell);
+            }
+            BoxWrite::BarColor(color) => {
+                self.box_visuals.bar_colors.insert(index, color);
+            }
+            BoxWrite::Help(id) => {
+                self.help_ids.insert(index, id);
+            }
+            BoxWrite::Visible(shown) => {
+                self.shown.insert(index, shown);
+            }
+        }
+    }
+
+    fn write_bar(&mut self, control: u32, update: BarWrite) {
+        let bar = self
+            .box_visuals
+            .bars
+            .entry(control)
+            .or_insert_with(|| StatusBarDetail { enabled: true, ..Default::default() });
+        match update {
+            BarWrite::Range(max) => bar.max = max,
+            BarWrite::Value(value) => bar.cur = if value < 0 { 0 } else { value.min(bar.max) },
+            BarWrite::Enabled(enabled) => bar.enabled = enabled,
+            BarWrite::Line { top: true, text } => bar.value_top = text,
+            BarWrite::Line { top: false, text } => bar.value_bottom = text,
+        }
     }
 
     pub(crate) fn bar(&self, control: u32) -> Option<StatusBarDetail> {

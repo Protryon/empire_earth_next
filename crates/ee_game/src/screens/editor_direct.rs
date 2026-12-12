@@ -819,7 +819,6 @@ pub unsafe fn seob(op: u32, p: [usize; 3], i: &mut [i32; 4]) -> Option<i32> {
 /// `Scenario Editor/EESETriggerScreen.cpp`; p0 the list or a control), and the trigger screen's event slot
 /// (`ee_screenscpp_setr`, `EESETSTrigger.cpp`). `None`: the C++ host's.
 pub fn sets(op: u32, p: [usize; 3], i: &[i32; 4]) -> Option<i32> {
-    use crate::screens::editor_trigger::EE_SCREENS_SETR_OP_SET_EVENT;
     use crate::screens::editor_tscreen::*;
     let c = p[0] as Cpp;
     Some(match op {
@@ -829,22 +828,7 @@ pub fn sets(op: u32, p: [usize; 3], i: &[i32; 4]) -> Option<i32> {
         .and_then(|mid| ee_sim::scenario::store::with_manager(mid, |mgr| mgr.fields.mShowDebugIDs as i32))
         .unwrap_or(0),
         EE_SCREENS_SETS_OP_GROUP => {
-            group_enable(c, i[0], i[1] != 0);
-            0
-        }
-        EE_SCREENS_SETS_OP_CARET_END => {
-            // the caret after the edit box's last character (`UWideString::GetLength`: `PlatMbsLen`), line 0
-            let all = direct::edit_call(c, EeUiEditCall::AllText, 0, 0).unwrap_or(0);
-            // SAFETY: the edit box's text bytes (or NULL)
-            let text = direct::c_text(&unsafe { direct::c_bytes(all as *const c_void) });
-            // SAFETY: a NUL-terminated copy
-            let n = unsafe { ee_base::plat_core::string::PlatMbsLen(text.as_ptr()) };
-            direct::edit_call(c, EeUiEditCall::SetCaretLocation, n as u32 as isize, 0);
-            0
-        }
-        EE_SCREENS_SETR_OP_SET_EVENT => {
-            // (`kControlTriggerSelectionChanged`)
-            direct::control_call(c, EeUiControlCall::SetTrigger, 0x3eb, p[1] as isize);
+            form_group_enable(c, i[0], i[1] != 0);
             0
         }
         _ => return None,
@@ -854,6 +838,10 @@ pub fn sets(op: u32, p: [usize; 3], i: &[i32; 4]) -> Option<i32> {
 /// `inControl->GetForm()->GetEntityGroup(group)->Enable()` / `Disable()`.
 fn group_enable(c: Cpp, group: i32, on: bool) {
     let form = direct::with_fields(c, |r| r.mForm).unwrap_or(core::ptr::null_mut()) as Cpp;
+    form_group_enable(form, group, on);
+}
+
+fn form_group_enable(form: Cpp, group: i32, on: bool) {
     let g = direct::form_call(form, ee_ui::formobj::EeUiFormCall::EntityGroup, group as u32 as isize, 0);
     let call =
         if on { ee_ui::groupobj::EeUiEntityGroupCall::Enable } else { ee_ui::groupobj::EeUiEntityGroupCall::Disable };
@@ -867,24 +855,10 @@ fn group_enable(c: Cpp, group: i32, on: bool) {
 ///
 /// # Safety
 /// `p` are the host's arguments for `op` (live controls, the out words the op names).
-pub unsafe fn semp_direct(op: u32, p: [usize; 3], i: &[i32; 4], f: &mut [f32; 4]) -> Option<i32> {
+pub unsafe fn semp_direct(op: u32, p: [usize; 3], i: &[i32; 4], _f: &mut [f32; 4]) -> Option<i32> {
     use crate::screens::editor_map::*;
     let c = p[0] as Cpp;
     Some(match op {
-        EE_SCREENS_SEMP_OP_LABEL_RECT => {
-            // (a radio button's text label (i0), else the combo box's)
-            let label = if i[0] != 0 {
-                direct::button_call(c, EeUiButtonCall::TextLabel, 0, 0).unwrap_or(0)
-            } else {
-                direct::combo_call(c, EeUiComboCall::Part, 4, 0).unwrap_or(0)
-            } as Cpp;
-            *f = direct::with_fields(label, |r| {
-                [r.mRectangle.left, r.mRectangle.top, r.mRectangle.right, r.mRectangle.bottom]
-            })
-            .unwrap_or([0.0; 4]);
-            0
-        }
-        EE_SCREENS_SEMP_OP_COMBO_ATOI => atoi(&combo_text(c)),
         EE_SCREENS_SEMP_OP_CONTROL => {
             let control = direct::form_call(c, ee_ui::formobj::EeUiFormCall::ControlById, i[0] as u32 as isize, 0);
             // SAFETY: p1 is the out word
@@ -908,14 +882,7 @@ pub(crate) unsafe fn semp(op: u32, p: *const *mut c_void, i: *mut i32, f: *mut f
             return r;
         }
         use crate::screens::editor_tabsx as tabsx;
-        let composed = tabsx::semp(
-            &mut crate::screens::editor_sefmx::cpp,
-            &mut tabsx::sempx,
-            op,
-            q,
-            &mut *(i as *mut [i32; 4]),
-            &*(f as *const [f32; 4]),
-        );
+        let composed = tabsx::semp(&mut tabsx::sempx, op, &mut *(i as *mut [i32; 4]));
         if let Some(r) = composed {
             return r;
         }

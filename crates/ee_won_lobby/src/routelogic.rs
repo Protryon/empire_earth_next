@@ -46,9 +46,10 @@ pub enum EeWonRouteLogicOp {
     /// `delete (GUIString*)a`.
     TextFree,
     /// `((GUIString*)a)->length()`.
+    #[cfg(test)]
     TextLength,
     /// a list `a` the host made (`kind` b: 1 data objects, 2 directory entities, 3 a client iterator) deleted.
-    ListFree,
+    ListFree = 5,
     /// text `a`'s (`GUIString*`, 0 the empty text) `wchar_t` unit count; its units written to `b` (`uint32_t`s)
     /// when not 0 (WONLobby round 14: the requests [`conn_request`] makes read their texts with it).
     TextUnits,
@@ -331,10 +332,13 @@ pub enum EeWonRouteLogicOp {
     /// `GetPassword()`, 4 the admin action's `GetExplanation()`, 5 the add friend's `GetName()`.
     DialogText,
     /// a dialog's value: 1 the admin action's `GetApplyToServer()`, 2 its `GetNumSeconds()`.
+    #[cfg(test)]
     DialogNum,
     /// `RoutingBadUserList l; ((RoutingOp*)a)->GetBadUsers(l); L->mBadUserDialog->SetUserList(l, b != 0)`.
+    #[cfg(test)]
     BadUserSet = 157,
     /// `L->mBadUserDialog->GetIds(ids)`, each pushed to sink `a` by `ee_won_routelogic_push`.
+    #[cfg(test)]
     BadUserIds,
 
     // ---- the events broadcast (`LobbyBroadcastEvent(new ..., true)`)
@@ -658,14 +662,19 @@ const L_SHOW_INTERNET: isize = 8;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum RouteDialog {
     AddFriend = 1,
+    #[cfg(test)]
     AdminAction = 2,
+    #[cfg(test)]
     BadUser = 3,
+    #[cfg(test)]
     CreateRoom = 4,
     Password = 5,
 }
 
 const D_ADD_FRIEND: isize = RouteDialog::AddFriend as isize;
+#[cfg(test)]
 const D_ADMIN: isize = RouteDialog::AdminAction as isize;
+#[cfg(test)]
 const D_CREATE_ROOM: isize = RouteDialog::CreateRoom as isize;
 const D_PASSWORD: isize = RouteDialog::Password as isize;
 
@@ -687,6 +696,7 @@ fn res(r: Res) -> isize {
 
 #[derive(Default)]
 struct RoomRestrictions {
+    server_wide: bool,
     revision: u64,
     rows: Vec<crate::lanview::InternetRestriction>,
 }
@@ -695,6 +705,7 @@ impl RoomRestrictions {
     fn invalidate(&mut self) -> u64 {
         self.revision = self.revision.wrapping_add(1);
         self.rows.clear();
+        self.server_wide = false;
         self.revision
     }
 }
@@ -716,6 +727,7 @@ pub struct EeWonRouteLogic {
     current: SyncCell<isize>,
     pending: SyncCell<isize>,
     chat: SyncCell<isize>,
+    prompt: std::sync::Mutex<(u64, Option<crate::lanview::InternetPrompt>)>,
     restrictions: std::sync::Mutex<RoomRestrictions>,
     chat_lines: std::sync::Mutex<std::collections::VecDeque<crate::lanview::InternetChatLine>>,
     game: SyncCell<isize>,
@@ -871,6 +883,7 @@ impl EeWonRouteLogic {
             current: SyncCell::new(0),
             pending: SyncCell::new(0),
             chat: SyncCell::new(0),
+            prompt: Default::default(),
             restrictions: Default::default(),
             chat_lines: Default::default(),
             game: SyncCell::new(0),
@@ -1100,8 +1113,9 @@ impl EeWonRouteLogic {
         let kind = match dialog {
             RouteDialog::Password => LobbyDialogKind::Password,
             RouteDialog::AddFriend => LobbyDialogKind::AddFriend,
+            #[cfg(test)]
             RouteDialog::CreateRoom | RouteDialog::BadUser | RouteDialog::AdminAction => {
-                return then(self, DialogAnswer::cancel());
+                unreachable!("legacy replay handled above")
             }
         };
         crate::lanview::ask_input(kind, move |answer| then(&me, answer));
@@ -2352,6 +2366,17 @@ impl EeWonRouteLogic {
         self.h(Op::EvInvitationSent, &[self.game.get(), client, invite as isize, comment]);
         true
     }
+    pub(crate) fn prompt(&self) -> Option<(u64, crate::lanview::InternetPrompt)> {
+        let state = self.prompt.lock().unwrap_or_else(|e| e.into_inner());
+        state.1.clone().map(|prompt| (state.0, prompt))
+    }
+
+    fn set_prompt(&self, value: Option<crate::lanview::InternetPrompt>) {
+        let mut state = self.prompt.lock().unwrap_or_else(|e| e.into_inner());
+        state.0 = state.0.wrapping_add(1);
+        state.1 = value;
+    }
+
     fn room_restrictions(&self) -> std::sync::MutexGuard<'_, RoomRestrictions> {
         self.restrictions.lock().unwrap_or_else(|e| e.into_inner())
     }
@@ -2381,28 +2406,28 @@ impl EeWonRouteLogic {
 
     pub(crate) fn refresh_restrictions(&self) {
         let revision = self.room_restrictions().invalidate();
-        self.request_restrictions(revision, false);
+        self.request_restrictions(revision, false, false, true);
     }
 
     // Each operation owns its records until the completion callback. Serialize the two
     // lists because the status dialog can only own one operation at a time.
-    fn request_restrictions(&self, revision: u64, muted: bool) {
+    fn request_restrictions(&self, revision: u64, muted: bool, server_wide: bool, both: bool) {
         let Some((conn, group)) = self.moderated_chat() else { return };
         let op = self.keep(self.h(Op::RNew, &[conn, RT_GET_BAD_USER_LIST]));
         if op.p == 0 {
             return;
         }
         self.rset(op.p, EE_WON_RTF_LIST_TYPE, if muted { 2 } else { 1 });
-        self.rset(op.p, EE_WON_RTF_GROUP_ID, group as isize);
+        self.rset(op.p, EE_WON_RTF_GROUP_ID, if server_wide { 0xffff } else { group as isize });
         self.rset(op.p, EE_WON_RTF_FLAGS8, 0x0f);
         let (t, d) = (Res::RoutingLogic_GetBadUsersTitle_String, Res::RoutingLogic_GetBadUsersDetails_String);
         self.wait_then(op.obj(), t, d, 1, 0, move |lg| {
-            if lg.status(op.p) != 0 || lg.moderated_chat().map(|(_, g)| g) != Some(group) {
+            if lg.status(op.p) != 0 || lg.moderated_chat() != Some((conn, group)) {
                 return;
             }
             let records = crate::dlgsplit::route_bad_users(ee_won_net::cppnet::route_op_rust(op.obj().ptr()));
-            if lg.accept_restrictions(revision, muted, records) && !muted {
-                lg.request_restrictions(revision, true);
+            if lg.accept_restrictions(revision, muted, records) && both && !muted {
+                lg.request_restrictions(revision, true, false, false);
             }
         });
     }
@@ -2413,8 +2438,9 @@ impl EeWonRouteLogic {
         if cache.revision != revision {
             return false;
         }
+        let server_wide = cache.server_wide;
         cache.rows.extend(records.into_iter().filter(|r| r.user_id != 0).map(|r| InternetRestriction {
-            key: RestrictionKey { revision, user_id: r.user_id, muted },
+            key: RestrictionKey { revision, user_id: r.user_id, muted, server_wide },
             name: String::from_utf16_lossy(&r.name),
             reason: String::from_utf16_lossy(&r.comment),
             remaining_mins: r.expiration.div_ceil(60),
@@ -2424,13 +2450,18 @@ impl EeWonRouteLogic {
 
     pub(crate) fn remove_restriction(&self, key: crate::lanview::RestrictionKey) {
         let Some((conn, group)) = self.moderated_chat() else { return };
-        {
+        let group = {
             let mut cache = self.room_restrictions();
             if cache.revision != key.revision || !cache.rows.iter().any(|r| r.key == key) {
                 return;
             }
             cache.rows.retain(|r| r.key != key);
-        }
+            if cache.server_wide {
+                u16::MAX
+            } else {
+                group
+            }
+        };
         let action = if key.muted { Op::ConnMuteByWonId } else { Op::ConnBanByWonId };
         self.h(action, &[conn, group as isize, key.user_id as isize]);
     }
@@ -2439,6 +2470,7 @@ impl EeWonRouteLogic {
         if group != self.chat.get() {
             self.chat_lines.lock().unwrap_or_else(|e| e.into_inner()).clear();
             self.room_restrictions().invalidate();
+            self.set_prompt(None);
             self.assign(&self.chat, group);
         }
     }
@@ -2686,17 +2718,28 @@ impl EeWonRouteLogic {
         self.message_box(Res::RoutingLogic_DisconnectedTitle_String, Res::RoutingLogic_DisconnectedDetails_String);
     }
     fn create_room(&self, event: isize) {
+        #[cfg(test)]
+        if !self.model {
+            return self.replay_create_room(event);
+        }
+        let server = self.h(Op::EventServer, &[event]);
+        if self.pending.get() == 0 && (server == 0 || server == self.current.get()) {
+            self.set_prompt(Some(crate::lanview::InternetPrompt::CreateRoom));
+        }
+    }
+
+    #[cfg(test)]
+    fn replay_create_room(&self, event: isize) {
         self.h(Op::DialogReset, &[D_CREATE_ROOM, 0]);
         // the event's server read after the dialog, as the original's
-        let held = self.model.then(|| crate::logics::HeldEvent::new(event));
         self.ask_then(RouteDialog::CreateRoom, move |lg, answer| {
             if answer.accepted && lg.pending.get() == 0 {
                 lg.create_room_answered(event);
             }
-            drop(held);
         });
     }
     /// The create room dialog's OK: its room made on the event's server and joined.
+    #[cfg(test)]
     fn create_room_answered(&self, event: isize) {
         let name = self.keep_text(self.h(Op::DialogText, &[1]));
         let password = self.keep_text(self.h(Op::DialogText, &[2]));
@@ -3002,6 +3045,28 @@ impl EeWonRouteLogic {
         if !show {
             return self.admin_action_run(AdminAction { action, spec, client, show, conn }, None);
         }
+        #[cfg(test)]
+        if !self.model {
+            return self.replay_admin(action, spec, client);
+        }
+        use crate::lanview::{InternetPrompt, ModerationKind};
+        let kind = match action {
+            2 => ModerationKind::Ban,
+            7 => ModerationKind::Kick,
+            8 => ModerationKind::Mute,
+            14 => ModerationKind::Unmute,
+            15 => ModerationKind::Warn,
+            _ => return,
+        };
+        if self.moderated_chat().is_some() && client != mine {
+            let target = crate::lanview::internet_player(client, mine);
+            self.set_prompt(Some(InternetPrompt::Moderate { id: target.id, name: target.name, kind }));
+        }
+    }
+
+    #[cfg(test)]
+    fn replay_admin(&self, action: i32, spec: i32, client: isize) {
+        let show = true;
         self.h(Op::DialogReset, &[D_ADMIN, action as isize, client]);
         self.ask_then(RouteDialog::AdminAction, move |lg, answer| {
             if !answer.accepted {
@@ -3043,13 +3108,18 @@ impl EeWonRouteLogic {
             explanation = self.text(crate::lobbytext::gstring_of_units(text.units()));
             seconds = input.duration_mins.saturating_mul(60);
         } else if show {
-            if self.h(Op::DialogNum, &[1]) != 0 {
-                group = 0xffff;
-            } else if group == 0xffff && action != 15 {
-                return;
+            #[cfg(not(test))]
+            return;
+            #[cfg(test)]
+            {
+                if self.h(Op::DialogNum, &[1]) != 0 {
+                    group = 0xffff;
+                } else if group == 0xffff && action != 15 {
+                    return;
+                }
+                explanation = self.text(self.h(Op::DialogText, &[4]));
+                seconds = self.h(Op::DialogNum, &[2]) as u32;
             }
-            explanation = self.text(self.h(Op::DialogText, &[4]));
-            seconds = self.h(Op::DialogNum, &[2]) as u32;
         } else {
             if group == 0xffff {
                 return;
@@ -3107,6 +3177,25 @@ impl EeWonRouteLogic {
         }
     }
     fn edit_bad_user_list(&self, muted: bool, server_wide: bool, spec: i32) {
+        #[cfg(test)]
+        if !self.model {
+            return self.replay_bad_user_list(muted, server_wide, spec);
+        }
+        if self.moderated_chat().is_none() || (!server_wide && self.group_of_spec(spec) != self.chat.get()) {
+            return;
+        }
+        let revision = {
+            let mut cache = self.room_restrictions();
+            let revision = cache.invalidate();
+            cache.server_wide = server_wide;
+            revision
+        };
+        self.set_prompt(Some(crate::lanview::InternetPrompt::Restrictions));
+        self.request_restrictions(revision, muted, server_wide, false);
+    }
+
+    #[cfg(test)]
+    fn replay_bad_user_list(&self, muted: bool, server_wide: bool, spec: i32) {
         let conn = self.connection();
         if conn == 0 {
             return;
@@ -3592,6 +3681,8 @@ impl EeWonRouteLogic {
             self.h(Op::AuthStopRefresh, &[auth]);
         }
         self.want_moderator.set(false);
+        self.set_prompt(None);
+        #[cfg(test)]
         self.h(Op::DialogReset, &[D_CREATE_ROOM, 1]);
         self.clear_pending();
         self.leave_server();

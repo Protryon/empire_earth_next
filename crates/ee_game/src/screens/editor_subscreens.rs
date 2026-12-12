@@ -109,11 +109,26 @@ fn make_title_and_combo<S: SeplHost + ?Sized>(
 /// Writes an editor body's copy of an entry's numbers back to the store, when the body changed them: the original
 /// wrote through its pointer to the entry. The body's host calls write only the entry's texts and objects (never these
 /// numbers), so the store's numbers are still `before` here.
-fn write_back_numbers<F: PartialEq + core::fmt::Debug>(stored: &mut F, before: &F, local: F) {
-    if local != *before {
-        debug_assert_eq!(stored, before, "an entry's numbers changed under the editor's copy");
+fn write_back_numbers<F: Copy, K: PartialEq + core::fmt::Debug>(
+    stored: &mut F,
+    before: F,
+    local: F,
+    key: impl Fn(F) -> K,
+) {
+    if key(local) != key(before) {
+        debug_assert_eq!(key(*stored), key(before), "an entry's numbers changed under the editor's copy");
         *stored = local;
     }
+}
+
+/// A copied effect can contain a NaN in the float slot of an inactive type.
+/// Compare its stored bits so a change of payload or a signed zero is also preserved.
+fn effect_key(
+    mut fields: ee_sim::scenario::fields::EeScenarioEffectFields,
+) -> (u32, ee_sim::scenario::fields::EeScenarioEffectFields) {
+    let bits = fields.mFloatValue.to_bits();
+    fields.mFloatValue = 0.0;
+    (bits, fields)
 }
 
 fn at<H: SeplHost + ?Sized, F>(h: &mut H, controls: usize, entry: Entry, me: usize) -> Fx<'_, H, F> {
@@ -209,7 +224,9 @@ impl ConditionScreen {
             f(&mut c)
         };
         if let Some(id) = id {
-            ee_sim::scenario::store::with_condition_mut(id, |c| write_back_numbers(&mut c.mFields, &before, local));
+            ee_sim::scenario::store::with_condition_mut(id, |c| {
+                write_back_numbers(&mut c.mFields, before, local, std::convert::identity)
+            });
         }
         r
     }
@@ -413,7 +430,9 @@ impl EffectScreen {
             f(&mut c)
         };
         if let Some(id) = id {
-            ee_sim::scenario::store::with_effect_mut(id, |ef| write_back_numbers(&mut ef.mFields, &before, local));
+            ee_sim::scenario::store::with_effect_mut(id, |ef| {
+                write_back_numbers(&mut ef.mFields, before, local, effect_key)
+            });
         }
         r
     }
@@ -587,6 +606,23 @@ mod tests {
 
     fn effect_type(h: &Log) -> u32 {
         ee_sim::scenario::store::with_effect(h.effect, |e| e.mFields.mType).unwrap()
+    }
+
+    #[test]
+    fn effect_edits_preserve_float_payloads_and_other_fields() {
+        let mut stored = EeScenarioEffectFields { mFloatValue: f32::from_bits(0x7fc0_0012), ..Default::default() };
+        let before = stored;
+        let mut local = before;
+        local.mPlayer = 4;
+        super::write_back_numbers(&mut stored, before, local, super::effect_key);
+        assert_eq!(stored.mPlayer, 4);
+        assert_eq!(stored.mFloatValue.to_bits(), 0x7fc0_0012);
+        for bits in [0x7fc0_0013, 0, 0x8000_0000] {
+            let before = stored;
+            local.mFloatValue = f32::from_bits(bits);
+            super::write_back_numbers(&mut stored, before, local, super::effect_key);
+            assert_eq!(stored.mFloatValue.to_bits(), bits);
+        }
     }
 
     #[test]

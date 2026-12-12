@@ -10,13 +10,13 @@
 //!     selection's and the order's lines ([`boxsel`], [`orders`]) and the WON lobby's snapshot;
 //!   - when <dir>/frame.request exists, removes it and writes the next presented frame to <dir>/frame.bmp;
 //!   - executes the newest line of <dir>/test.command, "<seq> <op> <form> <a> [<b> [<c>]]", once per sequence
-//!     number, only while <form> is on top: click, select, check, lselect, editnum (a control's own methods), zoom, pointer
-//!     (held ms milliseconds), lclick, key, wheel (the platform's events), clickevent, screenevent, chat, boxselect,
+//!     number, only while <form> is on top: click, mselect, mcheck, mclick, mrange, medit, lselect, zoom, pointer
+//!     (held ms milliseconds), lclick, key, wheel (the platform's events), iclick, itype, screenevent, chat, boxselect,
 //!     cast ([`cast`]), order, halt, freeze and camera (the reference scenes' holds, [`scene`]), and the lobby's won* commands (run on the lobby's own loop); the verdict goes to
 //!     stderr ("TEST UI ...").
 //!
 //! The C++ side (Empire Earth/EETestFixture.cpp) is the host ([`host`]): the UI's controls, the input devices, the
-//! game's messages and actions, the picker, the units' methods, the WON lobby's walk. The world's members are read
+//! game's messages and actions, the picker, the units' methods, the WON lobby's model. The world's members are read
 //! through the world views.
 
 /// cbindgen:ignore

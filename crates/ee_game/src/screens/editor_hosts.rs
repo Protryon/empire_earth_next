@@ -12,7 +12,6 @@ use ee_base::math::types::{Ge2DPoint, Ge3DLine, Ge3DPoint, GeRectangle};
 use ee_base::ustring::EeUWideStringObj;
 use ee_sim::scenario::entry::{ee_scenario_en_list_names, EeScenarioNames};
 use ee_ui::buttonobj::EeUiButtonCall;
-use ee_ui::comboobj::EeUiComboCall;
 use ee_ui::controlobj::EeUiControlCall;
 use ee_ui::direct::{self, Cpp};
 use ee_ui::formobj::EeUiFormCall;
@@ -24,11 +23,8 @@ use crate::screens::editor_effects::*;
 use crate::screens::editor_form::*;
 use crate::screens::editor_ids::*;
 use crate::screens::editor_object::*;
-use crate::screens::editor_trigger::*;
 use crate::screens::editor_trigx::*;
-use crate::screens::editor_tscreen::*;
 use crate::screens::game_cpp::{Cpp as _, Ffi};
-use crate::screens::hud_direct::{label_set_text, label_text};
 
 /// cbindgen:ignore
 mod sys {
@@ -63,8 +59,6 @@ fn see_of(event: *mut c_void) -> Option<crate::screens::editor_whole_ffi::SeeEve
 thread_local! {
     /// The effect/condition name lists (NAMES and sequences).
     static NAMES: RefCell<[EeScenarioNames; 2]> = const { RefCell::new([Vec::new(), Vec::new()]) };
-    /// The remove button's kept text (was `sSetrText`).
-    static SETR_TEXT: RefCell<Vec<u8>> = const { RefCell::new(Vec::new()) };
 }
 
 /// The area screen's kept point, its tile's coordinates, the screen line and its ground location (were the C++'s
@@ -146,11 +140,6 @@ fn trigger_tab() -> usize {
     tab(EE_SCREENS_SE_EDITOR_TAB_TRIGGERS)
 }
 
-/// `UIComboBox::GetTextLabel()` (the combo box's part 4).
-fn combo_label(c: Cpp) -> Cpp {
-    direct::combo_call(c, EeUiComboCall::Part, 4, 0).unwrap_or(0) as Cpp
-}
-
 /// A button's `SetText(text, font)` (`kind` the button's, check box's or radio button's call).
 fn button_text(c: Cpp, kind: EeUiButtonCall, text: &[u8], font: *mut c_void) {
     let mut s = EeUWideStringObj::from_bytes(text);
@@ -166,32 +155,11 @@ fn see_wrap(event: Option<crate::screens::editor_whole_ffi::SeeEventRef>) -> usi
 
 // ---------------------------------------------------------------------------------------- the trigger screen
 
-/// The trigger screen's statements (`EE_SCREENS_SETRX_*`, its ops from 200).
-pub(crate) fn setrx(op: u32, p: [usize; 3], i: &mut [i32; 4], _f: &mut [f32; 4]) -> i32 {
-    let c = p[0] as Cpp;
-    // SAFETY: (every arm) the statement's contract: live controls, p0 an out word or a name list where named
-    unsafe {
-        match op {
-            EE_SCREENS_SETR_OP_NEW_EVENT => {
-                found(p[0], Ffi.screen_event_new(crate::screens::scenario_editor::EE_SCREENS_SE_TRIGGER_OPERATOR));
-            }
-            EE_SCREENS_SETR_OP_RELEASE_EVENT => Ffi.event_dereference(p[0]),
-            EE_SCREENS_SETRX_FORMAT_REMOVE => {
-                let mut t = bytes(p[1], i[0]);
-                t.push(b' ');
-                t.extend_from_slice(&label_text(c));
-                SETR_TEXT.with(|s| *s.borrow_mut() = t);
-            }
-            EE_SCREENS_SETRX_BUTTON_KEPT_TEXT => {
-                let t = SETR_TEXT.with(|s| s.borrow().clone());
-                button_text(c, EeUiButtonCall::SetText, &t, crate::gamecpp::globals::get!(gU531934));
-            }
-            EE_SCREENS_SETRX_TRIGGER_TAB => {
-                found(p[2], trigger_tab());
-            }
-            EE_SCREENS_SETRX_COMBO_LABEL_TEXT => label_set_text(combo_label(c), &bytes(p[1], i[0])),
-            _ => {}
-        }
+/// Resolve the tab when jumping to a condition or effect from a row.
+pub(crate) fn setrx(op: u32, p: [usize; 3], _i: &mut [i32; 4], _f: &mut [f32; 4]) -> i32 {
+    if op == EE_SCREENS_SETRX_TRIGGER_TAB {
+        // SAFETY: The jump statement supplies a live result word.
+        unsafe { found(p[2], trigger_tab()) };
     }
     0
 }
@@ -361,26 +329,8 @@ pub(crate) fn seobx(op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [f32; 4]) 
 
 // ---------------------------------------------------------------------------------------- the trigger tab
 
-/// The trigger tab's ops (`EE_SCREENS_SETS_OP_*` from 400; editor_tscreen_ffi.rs).
-pub(crate) fn sets(op: u32, _p: [usize; 3], i: &mut [i32; 4], _f: &mut [f32; 4]) -> i32 {
-    match op {
-        EE_SCREENS_SETS_OP_FONT_HEIGHT => {
-            font_height(crate::screens::editor_shells::sepl_font(i[0] as u32) as *mut c_void) as i32
-        }
-        EE_SCREENS_SETS_OP_REDRAW => {
-            redraw_all();
-            0
-        }
-        EE_SCREENS_SETS_OP_STORING => {
-            crate::gamecpp::globals::set!(gB4C3220, i[0] != 0);
-            0
-        }
-        _ => 0,
-    }
-}
-
 /// `gUIManager->RedrawAll()`.
-fn redraw_all() {
+pub(crate) fn redraw_all() {
     let m = ui_manager();
     direct::manager_call(m, ee_ui::managerobj::EeUiManagerCall::RedrawAll, 0, 0, 0);
 }
@@ -410,9 +360,6 @@ pub(crate) fn setsx(op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [f32; 4]) 
     // SAFETY: (every arm) the statement's contract: live controls and objects, p2 an out word where named
     unsafe {
         match op {
-            EE_SCREENS_SETSX_EDITOR => {
-                found(p[2], direct::with_fields(c, |r| r.mForm as usize).unwrap_or(0));
-            }
             EE_SCREENS_SETSX_CONTROL_BY_ID => {
                 found(p[2], direct::form_call(form, EeUiFormCall::ControlById, i[0] as u32 as isize, 0) as usize);
             }
@@ -520,9 +467,6 @@ pub(crate) fn seetx(op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [f32; 4]) 
             EE_SCREENS_SEETX_TRIGGER_CALL => {
                 calls::sets_call(trigger_tab(), i[0] as u32, 0);
             }
-            EE_SCREENS_SEETX_TRIGGER_BOX => {
-                found(p[2], trigger_box(i[0] != 0));
-            }
             EE_SCREENS_SEETX_SHELL_OP => {
                 return crate::screens::shells_ffi::ee_screens_shell_op_at(
                     p[0] as *mut c_void,
@@ -601,14 +545,6 @@ fn seetx_set(op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [f32; 4]) -> Opti
     Some(0)
 }
 
-/// The editor's trigger name (false) or description (true) box (`GetTriggerBox`).
-fn trigger_box(text: bool) -> usize {
-    use crate::screens::editor_tscreen_ffi::*;
-    let which = if text { EE_SCREENS_SETS_TEXT_EDIT } else { EE_SCREENS_SETS_NAME_EDIT };
-    // SAFETY: the live trigger tab (or NULL)
-    unsafe { ee_screens_sets_control(trigger_tab() as *const EeScreensSeTriggerTab, which, 0) as usize }
-}
-
 /// The effect (`condition` false) or condition screen's ops left to the host (`EE_SCREENS_SEET_OP_*`).
 pub(crate) fn seet(condition: bool, op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [f32; 4]) -> i32 {
     // SAFETY: (every arm) the op's contract: p2 a buffer of i1 bytes where named
@@ -618,16 +554,15 @@ pub(crate) fn seet(condition: bool, op: u32, p: [usize; 3], i: &mut [i32; 4], f:
                 let t = with_names(0, |n| n[i[2] as usize].clone());
                 write(p[2], i[1], &t)
             }
-            EE_SCREENS_SEET_OP_SET_NAME_BOX => {
-                crate::screens::editor_direct::edit_set_text(trigger_box(false) as Cpp, &bytes(p[2], i[2]));
-                0
-            }
-            EE_SCREENS_SEET_OP_SET_TEXT_BOX => {
-                crate::screens::editor_direct::edit_set_text(trigger_box(true) as Cpp, &bytes(p[2], i[2]));
+            EE_SCREENS_SEET_OP_SET_NAME_BOX | EE_SCREENS_SEET_OP_SET_TEXT_BOX => {
+                crate::screens::editor_form_ffi::set_trigger_text(
+                    op == EE_SCREENS_SEET_OP_SET_TEXT_BOX,
+                    &bytes(p[2], i[2]),
+                );
                 0
             }
             EE_SCREENS_SEET_OP_NAME_BOX => {
-                write(p[2], i[1], &crate::screens::editor_direct::edit_line(trigger_box(false) as Cpp))
+                write(p[2], i[1], &crate::screens::editor_form_ffi::editor_snapshot().trigger_draft.name)
             }
             EE_SCREENS_SEET_OP_EVENT_RELEASE => {
                 Ffi.event_dereference(p[1]);

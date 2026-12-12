@@ -16,7 +16,7 @@ impl ShellHost for CppHost {
     }
 
     fn call(&self, ctl: Cpp, op: u32, a: i64, b: i64, f: &mut [f32; 4]) -> i64 {
-        use crate::screens::shells_editor::{EE_SCREENS_SH_MAP_KIND, EE_SCREENS_SH_TERRAIN_CHECK};
+        use crate::screens::shells_editor::EE_SCREENS_SH_TERRAIN_CHECK;
         let form = || ee_ui::direct::with_fields(ctl, |r| r.mForm).unwrap_or(core::ptr::null_mut());
         match op {
             // the Rust that answers (no C++ hop)
@@ -31,11 +31,6 @@ impl ShellHost for CppHost {
             crate::screens::shells_tech::EE_SCREENS_SH_TECH_DATA_ID => {
                 use crate::tech_tree::objects::{global_tree, tree_data};
                 tree_data(global_tree(), a as i32).mID as i64
-            }
-            // SAFETY: the shell's form
-            EE_SCREENS_SH_MAP_KIND => {
-                crate::screens::editor_map_ffi::ee_screens_semp_kind(form(), a as u32);
-                0
             }
             // SAFETY: the shell's form
             EE_SCREENS_SH_TERRAIN_CHECK => {

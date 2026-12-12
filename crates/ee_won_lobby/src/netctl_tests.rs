@@ -197,29 +197,6 @@ fn golden_replay_fails_on_a_changed_op() {
 }
 
 #[test]
-fn an_email_needs_an_at_after_the_first_character_and_a_dot_with_text_after_it() {
-    for (e, ok) in [
-        ("a@b.c", true),
-        ("@b.c", false),
-        ("ab@c", false),
-        ("ab@c.", false),
-        ("a.b@c", false),
-        ("q@w.e.r", true),
-        ("", false),
-        ("a@.b", true),
-    ] {
-        assert_eq!(is_valid_email(e.as_bytes()), ok, "{e}");
-    }
-}
-
-#[test]
-fn a_birth_date_is_in_the_twentieth_century() {
-    assert!(is_valid_birth_date(1, 1, 1890) && is_valid_birth_date(12, 31, 1999));
-    assert!(!is_valid_birth_date(0, 1, 1950) && !is_valid_birth_date(13, 1, 1950));
-    assert!(!is_valid_birth_date(1, 32, 1950) && !is_valid_birth_date(1, 1, 1889) && !is_valid_birth_date(1, 1, 2000));
-}
-
-#[test]
 fn every_small_kind_holds_its_members() {
     assert_eq!(net_member_count(Kind::CreateAccount), 14);
     assert_eq!(net_member_count(Kind::UpdateAccount), 13);

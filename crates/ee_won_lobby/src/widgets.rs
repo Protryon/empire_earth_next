@@ -68,12 +68,6 @@ pub(crate) fn container(a: isize) -> Option<std::sync::Arc<EeWonContainer>> {
     ee_won_gui::registry::lookup_arc(a)
 }
 
-/// `((Container*)c)->Relayout()` on the container's Rust object (`None` for another component).
-pub(crate) fn relayout(c: isize) -> Option<isize> {
-    container(c)?.relayout();
-    Some(0)
-}
-
 /// A void call's answer (the call made, 0).
 pub(crate) fn zero(_: isize) -> isize {
     0
