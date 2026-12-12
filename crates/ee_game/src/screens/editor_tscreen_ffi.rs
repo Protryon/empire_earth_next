@@ -1,11 +1,8 @@
-//! `extern "C"` for the scenario editor's trigger tab whole in Rust (`editor_tscreen.rs`): the object
-//! `EESETriggerScreen` holds, made, called and freed by it. The shared control ops (below 100) are
-//! `ee_screenscpp_sepl` (`Scenario Editor/EESERBUnitTypes.cpp`), the tab's own `ee_screenscpp_sets`
-//! (`Scenario Editor/EESETriggerScreen.cpp`).
+//! Trigger tab lifetime and dispatch to the five detail pages.
+//! The surrounding form owns the model shared by their iced views.
 
 use core::ffi::c_void;
 
-use crate::screens::editor_players::SeplHost;
 use crate::screens::editor_tscreen::*;
 use crate::screens::editor_tsubs::*;
 
@@ -70,9 +67,7 @@ impl TriggerHost for Host {
         ee_sim::scenario::entry::ee_scenario_en_list_names(manager, list, &mut names);
         names.into_iter().map(|name| String::from_utf8_lossy(&name).into_owned()).collect()
     }
-}
 
-impl SeplHost for Host {
     fn op(&mut self, op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [f32; 4]) -> i32 {
         // the sub-screens' ops: the shell is the tab's record of them (p0)
         match op {
@@ -88,24 +83,17 @@ impl SeplHost for Host {
                 unsafe { &*(p[0] as *const Subs) }.set_selection(i[0], i[1], i[2]);
                 return 0;
             }
-            _ => {}
-        }
-        let p = p.map(|x| x as *mut c_void);
-        unsafe {
-            if op >= 400 {
-                if let Some(r) = crate::screens::editor_direct::sets(op, p.map(|x| x as usize), i) {
-                    return r;
-                }
-                if let Some(r) = crate::screens::editor_trigx_ffi::sets(op, p.map(|x| x as usize), i, f) {
-                    return r;
-                }
-                crate::screens::editor_hosts::sets(op, p.map(|x| x as usize), i, f)
-            } else {
-                crate::screens::editor_world::host(op, i, f, |i, f| {
-                    crate::screens::editor_direct::sepl(op, p.as_ptr(), i, f)
-                })
+            EE_SCREENS_SETS_OP_REDRAW => crate::screens::editor_hosts::redraw_all(),
+            EE_SCREENS_SETS_OP_STORING => {
+                crate::gamecpp::globals::set!(gB4C3220, i[0] != 0);
+            }
+            _ => {
+                return crate::screens::editor_direct::sets(op, p, i)
+                    .or_else(|| crate::screens::editor_trigx_ffi::sets(op, p, i, f))
+                    .unwrap_or(0)
             }
         }
+        0
     }
 }
 
@@ -116,7 +104,7 @@ pub struct EeScreensSeTriggerTab(TriggerTab, Box<Subs>);
 /// `DuplicateEntry`, `ShowTab(a: the button's id)`, `StoreEntry`, `Disable`, `HideText`, `ShowText`,
 /// `HideAlphaSort`, `ShowAlphaSort`, `ShowSelection`, `IncPriority`, `HideGroups`, `Load`, `NewEntry`, `Enter`,
 /// `SelectName`, `FillList`, `Enable`, `UpdateKeys`, `MouseMove(x, y)`, `RefreshScreen`, `Draw(p: the rectangle)`;
-/// the constructor's end after the sub-screens; the destructor's two halves around them.
+/// the constructor's end after the sub-screens; choosing an entry by row.
 pub const EE_SCREENS_SETS_ALPHA_SORT: u32 = 1;
 pub const EE_SCREENS_SETS_SELECT_ENTRY: u32 = 2;
 pub const EE_SCREENS_SETS_LEAVE: u32 = 3;
@@ -145,15 +133,8 @@ pub const EE_SCREENS_SETS_REFRESH_SCREEN: u32 = 25;
 pub const EE_SCREENS_SETS_DRAW: u32 = 26;
 pub const EE_SCREENS_SETS_FINISH: u32 = 27;
 pub const EE_SCREENS_SETS_CHOOSE_ENTRY: u32 = 30;
-pub const EE_SCREENS_SETS_DESTROY_REST: u32 = 29;
-
-/// The tab's controls by name (`ee_screens_sets_control`): the name and description editors.
-pub const EE_SCREENS_SETS_NAME_EDIT: u32 = 2;
-pub const EE_SCREENS_SETS_TEXT_EDIT: u32 = 3;
-
-/// `EESETriggerScreen`'s constructor: the controls made on `form` from the control index `*index` (advanced), then
-/// the five sub-screens (the factory 0x17c1e5: trigger, condition, effect, object, area; the screen's font is the
-/// tab's), then their groups disabled. Freed by `ee_screens_sets_free`.
+/// Reserve retired control indices and construct the five detail pages in order.
+/// Freed by `ee_screens_sets_free`.
 ///
 /// # Safety
 /// `index` points at the form's next control index.
@@ -161,7 +142,7 @@ pub unsafe fn ee_screens_sets_new(form: *mut c_void, index: *mut u32) -> *mut Ee
     let s = Box::<Subs>::default();
     let mut next = unsafe { *index };
     let model = crate::screens::editor_form_ffi::building_model(form as usize);
-    let t = TriggerTab::new(&mut Host, &*s as *const Subs as usize, form as usize, &mut next, model);
+    let t = TriggerTab::new(&*s as *const Subs as usize, form as usize, &mut next, model);
     unsafe {
         let made: [usize; SUB_COUNT] = [
             subs::ee_screens_setr_new(form, &mut next) as usize,
@@ -179,8 +160,7 @@ pub unsafe fn ee_screens_sets_new(form: *mut c_void, index: *mut u32) -> *mut Ee
     Box::into_raw(Box::new(EeScreensSeTriggerTab(t, s)))
 }
 
-/// The destructor: the five sub-screens (in order), the rest of the controls,
-/// the object freed.
+/// Free the five detail pages in order, then drop the tab.
 ///
 /// # Safety
 /// `tab` comes from `ee_screens_sets_new` (or is NULL) and is not used again.
@@ -201,7 +181,6 @@ pub unsafe fn ee_screens_sets_free(tab: *mut EeScreensSeTriggerTab) {
             }
         }
     }
-    t.0.destroy_rest(&mut Host);
 }
 
 /// The sub-screen `k`'s object (an `EeScreensSeTrigger*` .. `EeScreensSeArea*` by `k`; NULL out of range); its
@@ -303,8 +282,8 @@ pub unsafe fn ee_screens_sets_call(
         EE_SCREENS_SETS_SHOW_TAB => t.show_tab(h, a),
         EE_SCREENS_SETS_STORE_ENTRY => t.store_entry(h),
         EE_SCREENS_SETS_DISABLE => t.disable(h),
-        EE_SCREENS_SETS_HIDE_TEXT => t.hide_text(h),
-        EE_SCREENS_SETS_SHOW_TEXT => t.show_text(h),
+        EE_SCREENS_SETS_HIDE_TEXT => t.show_text(false),
+        EE_SCREENS_SETS_SHOW_TEXT => t.show_text(true),
         EE_SCREENS_SETS_HIDE_ALPHA_SORT => t.show_alpha_sort(false),
         EE_SCREENS_SETS_SHOW_ALPHA_SORT => t.show_alpha_sort(true),
         EE_SCREENS_SETS_SHOW_SELECTION => t.show_selection(h),
@@ -327,24 +306,6 @@ pub unsafe fn ee_screens_sets_call(
         EE_SCREENS_SETS_DRAW => t.draw(h, p as usize),
         EE_SCREENS_SETS_FINISH => t.finish(h),
         EE_SCREENS_SETS_CHOOSE_ENTRY => t.choose_entry(h, a),
-        EE_SCREENS_SETS_DESTROY_REST => t.destroy_rest(h),
         _ => {}
     }
-}
-
-/// The name or description editor for the selected entry.
-///
-/// # Safety
-/// `tab` comes from `ee_screens_sets_new` (or is NULL).
-pub unsafe fn ee_screens_sets_control(tab: *const EeScreensSeTriggerTab, what: u32, _a: u32) -> *mut c_void {
-    if tab.is_null() {
-        return core::ptr::null_mut();
-    }
-    let t = unsafe { &(*tab).0 };
-    let v = match what {
-        EE_SCREENS_SETS_NAME_EDIT => t.name_edit,
-        EE_SCREENS_SETS_TEXT_EDIT => t.text_edit,
-        _ => 0,
-    };
-    v as *mut c_void
 }

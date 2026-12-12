@@ -145,11 +145,11 @@ fn the_unit_limits_come_back_in_the_integers() {
 }
 
 #[test]
-fn a_made_label_is_set_up_hidden_and_grouped_in_order() {
+fn a_made_label_is_set_up_and_grouped_in_order() {
     let mut c = EeScreensSeplCtl::new(EE_SCREENS_SEPL_LABEL, 7, 10.0, 20.0, 100.0, 15.0);
     c.align = 1;
     c.bg = 0.5;
-    c.flags = EE_SCREENS_SEPL_FG | crate::screens::editor_tscreen::EE_SCREENS_SEPL_HIDE;
+    c.flags = EE_SCREENS_SEPL_FG;
     c.groups = 0b101;
     let mut out = 0usize;
     let mut seen = Vec::new();
@@ -171,13 +171,12 @@ fn a_made_label_is_set_up_hidden_and_grouped_in_order() {
             EE_SCREENS_SEPX_ALIGN,
             EE_SCREENS_SEPX_BG,
             EE_SCREENS_SEPX_COLOR_LABEL,
-            EE_SCREENS_SEPX_HIDE,
             EE_SCREENS_SEPX_ADD_CONTROL,
             EE_SCREENS_SEPX_ADD_CONTROL
         ]
     );
     // the rectangle: left, top, left + width - 1, top + height - 1
     assert_eq!(seen[0].3, [10.0, 20.0, 109.0, 34.0]);
-    assert_eq!((seen[5].2[0], seen[6].2[0]), (0, 2));
+    assert_eq!((seen[4].2[0], seen[5].2[0]), (0, 2));
     assert_eq!(seen[1].1, 0x40);
 }

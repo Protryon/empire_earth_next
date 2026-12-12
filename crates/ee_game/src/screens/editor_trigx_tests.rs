@@ -33,7 +33,6 @@ const FINDS: &[u32] = &[
     EE_SCREENS_SEETX_GRAPHIC,
     EE_SCREENS_SEETX_UNIT_TYPE_CLASS,
     EE_SCREENS_SEETX_TECH_NODE,
-    EE_SCREENS_SEETX_TRIGGER_BOX,
     EE_SCREENS_SEETX_EFFECT_ENTRY,
     EE_SCREENS_SEETX_CONDITION_ENTRY,
     EE_SCREENS_SEOBX_NEW_CLICK,
@@ -43,7 +42,6 @@ const FINDS: &[u32] = &[
     EE_SCREENS_SETRX_CONDITION,
     EE_SCREENS_SETRX_EFFECT,
     EE_SCREENS_SETRX_TRIGGER_TAB,
-    EE_SCREENS_SETSX_EDITOR,
     EE_SCREENS_SETSX_CONTROL_BY_ID,
     EE_SCREENS_SEARX_AREA,
     EE_SCREENS_SEARX_TILE_AT,
@@ -55,8 +53,8 @@ const FINDS: &[u32] = &[
 
 /// The statements that read a text into p2's buffer: answered "t<op>".
 const TEXTS: &[u32] = &[
-    EE_SCREENS_TRGX_R_EDIT_LINE,
-    EE_SCREENS_TRGX_R_EDIT_ALL_TEXT,
+    EE_SCREENS_TRGX_R_TRIGGER_NAME,
+    EE_SCREENS_TRGX_R_TRIGGER_DESCRIPTION,
     EE_SCREENS_SEETX_NAMES_AT,
     EE_SCREENS_SEETX_KEPT_TEXT,
     EE_SCREENS_SEETX_EFFECT_TEXT + 3,
@@ -71,7 +69,7 @@ const TEXTS: &[u32] = &[
 /// The statements that take a text (p1's i0 bytes; p0's for those on no object).
 const PUTS: &[u32] = &[
     EE_SCREENS_TRGX_R_LABEL_SET_TEXT,
-    EE_SCREENS_TRGX_R_EDIT_SET_TEXT,
+    EE_SCREENS_TRGX_R_SET_TRIGGER_TEXT,
     EE_SCREENS_TRGX_R_COMBO_APPEND,
     EE_SCREENS_TRGX_R_LIST_APPEND,
     EE_SCREENS_SEETX_RADIO_TEXT,
@@ -802,17 +800,18 @@ fn the_trigger_texts_go_both_ways() {
         fake.ops(),
         [
             EE_SCREENS_SEETX_TRIGGER,
-            EE_SCREENS_SEETX_TRIGGER_BOX,
-            EE_SCREENS_TRGX_R_EDIT_LINE,
+            EE_SCREENS_TRGX_R_TRIGGER_NAME,
             EE_SCREENS_SETRX_SET_NAME,
-            EE_SCREENS_SEETX_TRIGGER_BOX,
-            EE_SCREENS_TRGX_R_EDIT_ALL_TEXT,
+            EE_SCREENS_TRGX_R_TRIGGER_DESCRIPTION,
             EE_SCREENS_SETRX_SET_TEXT
         ]
     );
-    assert_eq!(fake.seen[1].i[0], 0);
-    assert_eq!(fake.seen[4].i[0], 1);
-    assert_eq!(fake.seen[6].text, format!("t{EE_SCREENS_TRGX_R_EDIT_ALL_TEXT}").into_bytes());
+    assert_eq!(fake.seen[4].text, format!("t{EE_SCREENS_TRGX_R_TRIGGER_DESCRIPTION}").into_bytes());
+    let (_, fake) = with(&[], |x| setr(x, EE_SCREENS_SETR_OP_TEXTS_TO_SCREEN, [0; 3], &mut [1, 0, 0, 0]));
+    let updates = fake.of(EE_SCREENS_TRGX_R_SET_TRIGGER_TEXT);
+    assert_eq!(updates.len(), 2);
+    assert_eq!(updates[0].i[1], 0);
+    assert_eq!(updates[1].i[1], 1);
 }
 
 #[test]
@@ -840,7 +839,6 @@ fn the_views_leave_and_enter() {
     assert_eq!(
         fake.ops(),
         [
-            EE_SCREENS_SETSX_EDITOR,
             EE_SCREENS_SETSX_CONTROL_BY_ID,
             EE_SCREENS_SETSX_SET_DISPLAY,
             EE_SCREENS_SETSX_SET_GAME_VIEW,
@@ -852,16 +850,15 @@ fn the_views_leave_and_enter() {
             EE_SCREENS_SETSX_ALL_DIRTY
         ]
     );
-    assert_eq!(fake.seen[1].i[0], 0x12);
-    assert_eq!(fake.seen[2].i[0], 0, "hidden");
+    assert_eq!(fake.seen[0].i[0], 0x12);
+    assert_eq!(fake.seen[1].i[0], 0, "hidden");
     let (_, fake) = with(&[(EE_SCREENS_SETSX_MINIMAP, 1)], |x| {
         sets(x, EE_SCREENS_SETS_OP_VIEW, [1, 0, 0], &mut [1, 0, 0, 0], &mut [0.0; 4])
     });
     let ops = fake.ops();
     assert_eq!(
-        ops[..9],
+        ops[..8],
         [
-            EE_SCREENS_SETSX_EDITOR,
             EE_SCREENS_SETSX_CONTROL_BY_ID,
             EE_SCREENS_SETSX_GAME_VIEW_RECT,
             EE_SCREENS_SETSX_SET_DISPLAY,
@@ -873,8 +870,8 @@ fn the_views_leave_and_enter() {
         ]
     );
     assert!(ops.contains(&EE_SCREENS_SETSX_MINIMAP_REFRESH));
-    assert_eq!(fake.seen[3].i[0], 1, "shown");
-    assert_eq!(fake.seen[8].i[0], 14);
+    assert_eq!(fake.seen[2].i[0], 1, "shown");
+    assert_eq!(fake.seen[7].i[0], 14);
 }
 
 #[test]
@@ -904,10 +901,7 @@ fn the_area_loads_into_the_screen() {
     assert_eq!(f, [0.0, 0.0, 7.5, 0.0]);
     assert_eq!(i, [1, 5, 0, 3]);
     let ops = fake.ops();
-    assert_eq!(
-        ops[..4],
-        [EE_SCREENS_SEARX_AREA, EE_SCREENS_SEETX_TRIGGER_CALL, EE_SCREENS_SEETX_TRIGGER_BOX, EE_SCREENS_SEARX_NAME]
-    );
+    assert_eq!(ops[..3], [EE_SCREENS_SEARX_AREA, EE_SCREENS_SEETX_TRIGGER_CALL, EE_SCREENS_SEARX_NAME]);
     assert_eq!(*ops.last().unwrap(), EE_SCREENS_SEARX_SELECT_MODE);
     let (r, fake) = with(&[(EE_SCREENS_SEARX_AREA, 0)], |x| {
         sear(x, EE_SCREENS_SEAR_OP_LOAD, [9, 0, 0], &mut [2, 0, 0, 0], &mut [0.0; 4])

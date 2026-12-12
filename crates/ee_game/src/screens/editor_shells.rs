@@ -221,10 +221,6 @@ fn set(op: u32, p: [usize; 3], i: &[i32; 4], f: &[f32; 4]) -> Option<i32> {
                 unsafe { ee_ui::listobj::ee_ui_list_call(&l, call, 0, 0, v.as_mut_ptr()) };
             }
         }
-        EE_SCREENS_SEPX_HIDE => {
-            let hidden = ee_ui::ids::UIDisplayMode::kDisplayModeHidden as isize;
-            direct::control_call(h, ee_ui::controlobj::EeUiControlCall::SetDisplayMode, hidden, 0);
-        }
         EE_SCREENS_SEPX_ADD_CONTROL => {
             let group = i[0] as u32 as isize;
             direct::form_call(p[1] as Cpp, ee_ui::formobj::EeUiFormCall::AddControl, h as isize, group);

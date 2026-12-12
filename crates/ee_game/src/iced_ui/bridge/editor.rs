@@ -590,6 +590,9 @@ impl editor_subscreens::EditorSubscreensHost for LiveScenarioEditorHost {
         ]
     }
 
+    fn trigger_draft(&mut self) -> crate::screens::editor_tscreen::TriggerDraft {
+        crate::screens::editor_form_ffi::editor_snapshot().trigger_draft
+    }
     fn trigger_entries(&mut self) -> crate::screens::editor_tscreen::TriggerEntries {
         crate::screens::editor_form_ffi::editor_snapshot().trigger_entries
     }
@@ -758,6 +761,9 @@ impl editor_triggers::EditorTriggersHost for LiveEditorTriggersHost {
         read_slider_value(self.0, control)
     }
 
+    fn trigger_draft(&mut self) -> crate::screens::editor_tscreen::TriggerDraft {
+        self.1.trigger_draft.clone()
+    }
     fn trigger_entries(&mut self) -> crate::screens::editor_tscreen::TriggerEntries {
         self.1.trigger_entries.clone()
     }
@@ -992,11 +998,20 @@ pub(crate) fn dispatch_editor_triggers_action(form: Cpp, action: editor_triggers
         }
         editor_triggers::Action::SetEditText { control, text, commit_event } => {
             use crate::screens::menus::MenuHost;
-            let ctl = control_by_id(form, control);
-            if let Some(idx) = direct::with_fields(ctl, |f| f.mIndex) {
-                let mut host = crate::screens::menus_ffi::Form(form, std::ptr::null_mut());
-                host.set_edit_text(idx, text.as_bytes());
-            }
+            let ctl = if matches!(control, editor_triggers::CTL_NAME_EDIT | editor_triggers::CTL_TEXT_EDIT) {
+                crate::screens::editor_form_ffi::set_trigger_text(
+                    control == editor_triggers::CTL_TEXT_EDIT,
+                    text.as_bytes(),
+                );
+                std::ptr::null_mut()
+            } else {
+                let ctl = control_by_id(form, control);
+                if let Some(idx) = direct::with_fields(ctl, |f| f.mIndex) {
+                    let mut host = crate::screens::menus_ffi::Form(form, std::ptr::null_mut());
+                    host.set_edit_text(idx, text.as_bytes());
+                }
+                ctl
+            };
             if let Some(ev) = commit_event {
                 let mut ev_host = crate::screens::menus_ffi::Form(form, ctl);
                 crate::screens::scenario_editor_ffi::dispatch(&mut ev_host, ev);

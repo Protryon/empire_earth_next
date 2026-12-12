@@ -119,9 +119,8 @@ pub const EE_SCREENS_SEETX_NODE_NAME_ID: u32 = 64;
 pub const EE_SCREENS_SEETX_NODE_ID: u32 = 65;
 pub const EE_SCREENS_SEETX_CLASS_EXISTS: u32 = 66;
 pub const EE_SCREENS_SEETX_CLASS_NAME_ID: u32 = 67;
-/// The editor form's `TriggerCall(i0)`, its `GetTriggerBox(i0 != 0)` (found).
+/// The editor form's `TriggerCall(i0)`.
 pub const EE_SCREENS_SEETX_TRIGGER_CALL: u32 = 68;
-pub const EE_SCREENS_SEETX_TRIGGER_BOX: u32 = 69;
 /// The scenario's effect i0 (found, its packed store id); the condition's. (71 and 73, an entry's record, went: the
 /// screens read it in the scenario store by id)
 pub const EE_SCREENS_SEETX_EFFECT_ENTRY: u32 = 70;
@@ -230,7 +229,6 @@ pub const EE_SCREENS_SETRX_SET_EFFECT: u32 = 341;
 
 // ------------------------------------------ the statements (400..): Rust, editor_hosts.rs setsx, editor_shells.rs
 /// Editor form and view operations.
-pub const EE_SCREENS_SETSX_EDITOR: u32 = 426;
 pub const EE_SCREENS_SETSX_CONTROL_BY_ID: u32 = 427;
 pub const EE_SCREENS_SETSX_SET_DISPLAY: u32 = 428;
 pub const EE_SCREENS_SETSX_SET_GAME_VIEW: u32 = 429;
@@ -377,13 +375,13 @@ pub const EE_SCREENS_SEINX_M_HINTS: i32 = 5;
 pub const EE_SCREENS_SEINX_M_HISTORY: i32 = 6;
 
 // ---------------------------------------------------------------- the toolkit's calls, answered in Rust (900..)
-/// The label's `SetText(the text)`; the edit box's `SetText(the text)`, its line 0, its whole text; the combo box's
+/// The label's `SetText(the text)`; the draft's field writer (i1 selects description), name and description; the combo box's
 /// text label's line 0, its `AppendLine(the text)`, `DeleteAllEntries()`, `SetCurrentSelection(i0)`; the list
 /// box's `DeleteAllEntries()`, `AppendLine(the text)`.
 pub const EE_SCREENS_TRGX_R_LABEL_SET_TEXT: u32 = 900;
-pub const EE_SCREENS_TRGX_R_EDIT_SET_TEXT: u32 = 901;
-pub const EE_SCREENS_TRGX_R_EDIT_LINE: u32 = 902;
-pub const EE_SCREENS_TRGX_R_EDIT_ALL_TEXT: u32 = 903;
+pub const EE_SCREENS_TRGX_R_SET_TRIGGER_TEXT: u32 = 901;
+pub const EE_SCREENS_TRGX_R_TRIGGER_NAME: u32 = 902;
+pub const EE_SCREENS_TRGX_R_TRIGGER_DESCRIPTION: u32 = 903;
 pub const EE_SCREENS_TRGX_R_COMBO_TEXT: u32 = 904;
 pub const EE_SCREENS_TRGX_R_COMBO_APPEND: u32 = 905;
 pub const EE_SCREENS_TRGX_R_COMBO_CLEAR: u32 = 906;
@@ -527,11 +525,6 @@ fn names(x: &mut Trgx, list: i32, kind: u32) -> Vec<Vec<u8>> {
 const NAMES_OWN: i32 = 1;
 /// The NAMES op's list (the effect types read it back name by name).
 const NAMES_OP: i32 = 0;
-
-/// The editor form's name (false) or description (true) box.
-fn trigger_box(x: &mut Trgx, text_box: bool) -> usize {
-    find(x, EE_SCREENS_SEETX_TRIGGER_BOX, 0, 0, [text_box as i32, 0, 0, 0])
-}
 
 /// The combo box's `AppendLine` of each name.
 fn combo_append_all(x: &mut Trgx, combo: usize, names: &[Vec<u8>]) {
@@ -906,8 +899,7 @@ pub fn seet(x: &mut Trgx, condition: bool, op: u32, p: [usize; 3], i: &mut [i32;
             0
         }
         EE_SCREENS_SEET_OP_TEXT_BOX => {
-            let b = trigger_box(x, true);
-            let t = text(x, EE_SCREENS_TRGX_R_EDIT_ALL_TEXT, b, 0, [0; 3]);
+            let t = text(x, EE_SCREENS_TRGX_R_TRIGGER_DESCRIPTION, 0, 0, [0; 3]);
             out(&t)
         }
         // ---- the entry's ops (ee_screenscpp_seet's and ee_screenscpp_sect's own)
@@ -1120,8 +1112,7 @@ pub fn seob(x: &mut Trgx, op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [f32
             0
         }
         EE_SCREENS_SEOB_OP_OBJ_NAME_FROM_SCREEN => {
-            let b = trigger_box(x, false);
-            let t = text(x, EE_SCREENS_TRGX_R_EDIT_LINE, b, 0, [0; 3]);
+            let t = text(x, EE_SCREENS_TRGX_R_TRIGGER_NAME, 0, 0, [0; 3]);
             put(x, EE_SCREENS_SEOBX_SET_NAME, o, c_str(&t), [0; 3]);
             0
         }
@@ -1131,9 +1122,8 @@ pub fn seob(x: &mut Trgx, op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [f32
         }
         EE_SCREENS_SEOB_OP_OBJ_EXISTS => (o != 0) as i32,
         EE_SCREENS_SEOB_OP_NAME_TO_EDIT => {
-            let b = trigger_box(x, false);
             let t = text(x, EE_SCREENS_SEETX_OBJECT_NAME, o, 0, [0; 3]);
-            put(x, EE_SCREENS_TRGX_R_EDIT_SET_TEXT, b, &t, [0; 3]);
+            put(x, EE_SCREENS_TRGX_R_SET_TRIGGER_TEXT, 0, &t, [0; 3]);
             0
         }
         EE_SCREENS_SEOB_OP_SELECT_OBJECT_UNITS => {
@@ -1185,9 +1175,8 @@ pub fn seob(x: &mut Trgx, op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [f32
             // SAFETY: p0 holds i1 bytes (the op's contract)
             let t = unsafe { bytes(p[0], i[1]) };
             put(x, EE_SCREENS_SEOBX_SET_NAME, o, c_str(&t), [0; 3]);
-            let b = trigger_box(x, false);
             let t = text(x, EE_SCREENS_SEETX_OBJECT_NAME, o, 0, [0; 3]);
-            put(x, EE_SCREENS_TRGX_R_EDIT_SET_TEXT, b, &t, [0; 3]);
+            put(x, EE_SCREENS_TRGX_R_SET_TRIGGER_TEXT, 0, &t, [0; 3]);
             0
         }
         EE_SCREENS_SEOB_OP_VIEW_PRESS => {
@@ -1303,21 +1292,17 @@ pub fn setr(x: &mut Trgx, op: u32, p: [usize; 3], i: &mut [i32; 4]) -> Option<i3
             0
         }
         EE_SCREENS_SETR_OP_TEXTS_FROM_SCREEN => {
-            let b = trigger_box(x, false);
-            let name = text(x, EE_SCREENS_TRGX_R_EDIT_LINE, b, 0, [0; 3]);
+            let name = text(x, EE_SCREENS_TRGX_R_TRIGGER_NAME, 0, 0, [0; 3]);
             put(x, EE_SCREENS_SETRX_SET_NAME, t, c_str(&name), [0; 3]);
-            let b = trigger_box(x, true);
-            let all = text(x, EE_SCREENS_TRGX_R_EDIT_ALL_TEXT, b, 0, [0; 3]);
+            let all = text(x, EE_SCREENS_TRGX_R_TRIGGER_DESCRIPTION, 0, 0, [0; 3]);
             put(x, EE_SCREENS_SETRX_SET_TEXT, t, c_str(&all), [0; 3]);
             0
         }
         EE_SCREENS_SETR_OP_TEXTS_TO_SCREEN => {
-            let b = trigger_box(x, false);
             let name = text(x, EE_SCREENS_SETRX_NAME, t, 0, [0; 3]);
-            put(x, EE_SCREENS_TRGX_R_EDIT_SET_TEXT, b, &name, [0; 3]);
-            let b = trigger_box(x, true);
+            put(x, EE_SCREENS_TRGX_R_SET_TRIGGER_TEXT, 0, &name, [0; 3]);
             let all = text(x, EE_SCREENS_SETRX_TEXT, t, 0, [0; 3]);
-            put(x, EE_SCREENS_TRGX_R_EDIT_SET_TEXT, b, &all, [0; 3]);
+            put(x, EE_SCREENS_TRGX_R_SET_TRIGGER_TEXT, 0, &all, [1, 0, 0]);
             0
         }
         EE_SCREENS_SETR_OP_ENTRY => {
@@ -1399,8 +1384,7 @@ pub fn trigger_jump(x: &mut Trgx, kind: u32, selection: u32) {
 pub fn sets(x: &mut Trgx, op: u32, p: [usize; 3], i: &mut [i32; 4], _f: &mut [f32; 4]) -> Option<i32> {
     Some(match op {
         EE_SCREENS_SETS_OP_VIEW => {
-            let editor = find(x, EE_SCREENS_SETSX_EDITOR, p[0], 0, [0; 4]);
-            sets_view(x, editor, i[0] != 0);
+            sets_view(x, p[0], i[0] != 0);
             0
         }
         EE_SCREENS_SETS_OP_DRAW => {
@@ -1465,12 +1449,10 @@ pub fn sear(x: &mut Trgx, op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [f32
                 return Some(0);
             }
             st(x, EE_SCREENS_SEETX_TRIGGER_CALL, [0; 3], [SETS_SHOW_TEXT, 0, 0, 0]);
-            let b = trigger_box(x, false);
             let name = text(x, EE_SCREENS_SEARX_NAME, area, 0, [0; 3]);
-            put(x, EE_SCREENS_TRGX_R_EDIT_SET_TEXT, b, &name, [0; 3]);
-            let b = trigger_box(x, true);
+            put(x, EE_SCREENS_TRGX_R_SET_TRIGGER_TEXT, 0, &name, [0; 3]);
             let t = text(x, EE_SCREENS_SEARX_TEXT, area, 0, [0; 3]);
-            put(x, EE_SCREENS_TRGX_R_EDIT_SET_TEXT, b, &t, [0; 3]);
+            put(x, EE_SCREENS_TRGX_R_SET_TRIGGER_TEXT, 0, &t, [1, 0, 0]);
             for (n, v) in f.iter_mut().enumerate() {
                 let mut g = [0.0f32; 4];
                 x(EE_SCREENS_SEARX_RECT + n as u32, [area, 0, 0], &mut [0; 4], &mut g);
@@ -1488,11 +1470,9 @@ pub fn sear(x: &mut Trgx, op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [f32
             if area == 0 {
                 return Some(0);
             }
-            let b = trigger_box(x, false);
-            let name = text(x, EE_SCREENS_TRGX_R_EDIT_LINE, b, 0, [0; 3]);
+            let name = text(x, EE_SCREENS_TRGX_R_TRIGGER_NAME, 0, 0, [0; 3]);
             put(x, EE_SCREENS_SEARX_SET_NAME, area, c_str(&name), [0; 3]);
-            let b = trigger_box(x, true);
-            let all = text(x, EE_SCREENS_TRGX_R_EDIT_ALL_TEXT, b, 0, [0; 3]);
+            let all = text(x, EE_SCREENS_TRGX_R_TRIGGER_DESCRIPTION, 0, 0, [0; 3]);
             put(x, EE_SCREENS_SEARX_SET_TEXT, area, c_str(&all), [0; 3]);
             st(x, EE_SCREENS_SEARX_SET_SELECT_MODE, [area, 0, 0], [i[1], 0, 0, 0]);
             0
