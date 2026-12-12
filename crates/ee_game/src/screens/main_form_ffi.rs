@@ -218,6 +218,9 @@ pub fn ee_screens_main_form_member(call: *mut c_void, which: u32, a: i64) -> i64
     let result = main_form::member(&mut Host(call), which, a);
     if which == main_form::EE_SCREENS_MF_DO_CLOSE {
         crate::iced_ui::hud_model::close();
+        if ee_won_lobby::gameprv::take_game_return() {
+            crate::won_glue::post_return_from_game();
+        }
     }
     result
 }

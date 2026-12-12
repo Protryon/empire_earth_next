@@ -726,9 +726,6 @@ impl Nav {
     /// Keep the pending return on this particular summary. A dialog covering it
     /// must not release the lobby, and pruning it must not affect a future match.
     pub(super) fn defer_lobby_return(&mut self, toolkit: &[u32]) -> bool {
-        if toolkit.last() != Some(&super::FORM_LAN_LOBBY) {
-            return false;
-        }
         let Some(summary) =
             self.entries.iter_mut().rev().find(|e| e.screen == ScreenId::PostGame && e.under == toolkit)
         else {
