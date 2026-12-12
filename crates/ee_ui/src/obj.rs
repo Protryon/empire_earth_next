@@ -405,16 +405,6 @@ pub enum EeUiOp {
     FormMouseWheel = 230,
     /// *Pure*: `UIForm::sTabKey != NULL`.
     FormKeysReady = 231,
-    /// *Pure*: `gISKeyboard->GetEntity(a)`.
-    FormKeyEntity = 233,
-    /// *Pure*: hot key `a`'s `mKey`.
-    FormHotKeyKey = 234,
-    /// *Pure*: hot key `a`'s `mModifiers[0]`.
-    FormHotKeyMod0 = 235,
-    /// *Pure*: hot key `a`'s `mModifiers[1]`.
-    FormHotKeyMod1 = 236,
-    /// *Pure*: hot key `a`'s `mModifiers[2]`.
-    FormHotKeyMod2 = 237,
     /// Group `a`'s `GetEntity(b)` as a control.
     FormGroupEntity = 240,
     /// `new UIEntityGroup` -> the group.
@@ -458,8 +448,6 @@ pub enum EeUiOp {
     FormHotKeyCopy = 266,
     /// `delete` hot key `a`.
     FormHotKeyDelete = 267,
-    /// Hot key `a`'s `mEnabled = b != 0`.
-    FormHotKeySetEnabled = 268,
     /// Hot key `a`'s virtual `FireEvents()` -> whether one fired.
     FormHotKeyFire = 269,
     /// `new UIHotKey` for `AddHotKey`: `mForm = this`, `GetEntity(a, mKey)`, `CalculateKeyCount()` -> it.
@@ -927,11 +915,6 @@ impl EeUiOp {
                 | FormLabelFit
                 | FormMouseWheel
                 | FormKeysReady
-                | FormKeyEntity
-                | FormHotKeyKey
-                | FormHotKeyMod0
-                | FormHotKeyMod1
-                | FormHotKeyMod2
                 | MgrFormRect
                 | MgrFormId
                 | MgrFormKeyboard
