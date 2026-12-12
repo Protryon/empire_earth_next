@@ -106,7 +106,7 @@ pub(crate) fn call(c: &mut impl Cpp, call: usize, op: u32, a: i64, cc: i64) -> O
     Some(0)
 }
 
-/// Only the main game, debug sound panel and WON stats still allocate toolkit control events.
+/// Only the main game and WON stats still allocate toolkit control events.
 pub(crate) fn game_event(c: &mut impl Cpp, id: u32) -> usize {
     if id == EE_SCREENS_UMC_WNS_CANCEL {
         return c.um_new_wns_cancel();

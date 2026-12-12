@@ -23,6 +23,7 @@ pub mod chat_log;
 pub mod civ_builder;
 pub mod civ_choice;
 pub mod custom_campaign;
+pub mod debug_sound;
 pub mod diplomacy;
 pub mod editor_subscreens;
 pub mod editor_triggers;
@@ -133,6 +134,8 @@ pub const FORM_CAMPAIGN_SCENARIO: u32 = campaign_scenario::FORM_CAMPAIGN_SCENARI
 pub const FORM_CIV_CHOICE: u32 = civ_choice::FORM_CIV_CHOICE;
 /// The in-game chat input popup dialog (`dbuiforms.csv`, `chat_in_game_pop_up_dialog`).
 pub const FORM_CHAT_INPUT: u32 = chat_input::FORM_CHAT_INPUT;
+/// The selected unit’s debug sound panel.
+pub const FORM_DEBUG_SOUND: u32 = 22;
 /// The splash / loading screen (`dbuiforms.csv`, `splash_screen`).
 pub const FORM_SPLASH: u32 = splash::FORM_SPLASH;
 /// The campaign editor screen (`dbuiforms.csv`, `campaign_editor_form`).
@@ -181,9 +184,10 @@ pub enum ScreenId {
     WonDialogs,
     WonStaging,
     ModalDialog,
+    DebugSound,
 }
 
-const ALL_SCREENS: [ScreenId; 34] = [
+const ALL_SCREENS: [ScreenId; 35] = [
     ScreenId::MainMenu,
     ScreenId::SinglePlayer,
     ScreenId::Settings,
@@ -218,6 +222,7 @@ const ALL_SCREENS: [ScreenId; 34] = [
     ScreenId::WonDialogs,
     ScreenId::WonStaging,
     ScreenId::ModalDialog,
+    ScreenId::DebugSound,
 ];
 
 impl ScreenId {
@@ -252,6 +257,7 @@ impl ScreenId {
             ScreenId::CampaignScenario => FORM_CAMPAIGN_SCENARIO,
             ScreenId::CivChoice => FORM_CIV_CHOICE,
             ScreenId::ChatInput => FORM_CHAT_INPUT,
+            ScreenId::DebugSound => FORM_DEBUG_SOUND,
             ScreenId::Splash => FORM_SPLASH,
             ScreenId::CampaignEditor => FORM_CAMPAIGN_EDITOR,
             ScreenId::LanLobby => FORM_LAN_LOBBY,
@@ -290,6 +296,7 @@ impl ScreenId {
             FORM_CAMPAIGN_SCENARIO => Some(ScreenId::CampaignScenario),
             FORM_CIV_CHOICE => Some(ScreenId::CivChoice),
             FORM_CHAT_INPUT => Some(ScreenId::ChatInput),
+            FORM_DEBUG_SOUND => Some(ScreenId::DebugSound),
             FORM_SPLASH => Some(ScreenId::Splash),
             FORM_CAMPAIGN_EDITOR => Some(ScreenId::CampaignEditor),
             FORM_LAN_LOBBY => Some(ScreenId::LanLobby),
@@ -411,6 +418,7 @@ impl ScreenId {
             ScreenId::CampaignScenario => "campaign scenario select",
             ScreenId::CivChoice => "civilization choice screen",
             ScreenId::ChatInput => "in-game chat input dialog",
+            ScreenId::DebugSound => "debug sound panel",
             ScreenId::Splash => "splash loading screen",
             ScreenId::EditorSubscreens => "scenario editor sub-dialogs",
             ScreenId::CampaignEditor => "campaign editor",

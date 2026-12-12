@@ -103,6 +103,7 @@ pub(crate) fn read_opened(screen: ScreenId, form: Cpp) -> OpenedTexts {
             let snap = read_civ_choice_snapshot();
             OpenedTexts::CivChoice(snap)
         }
+        ScreenId::DebugSound => OpenedTexts::DebugSound(Box::new(super::super::debug_sound::Texts::read(&mut host))),
         ScreenId::ChatInput => OpenedTexts::ChatInput(chat_input::Snapshot::read(&mut host)),
         ScreenId::Splash => {
             let snap = read_splash_snapshot();

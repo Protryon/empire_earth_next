@@ -204,9 +204,9 @@ fn a_screen_set_holds_each_screen_once_and_the_civ_builder_as_one() {
     }
     let others = ALL_SCREENS.iter().filter(|&&s| set.contains(s)).count();
     assert_eq!(others, 5);
-    // every layer its own bit: 34 screens, the builder's four forms one layer
+    // every layer its own bit: 35 screens, the builder's four forms one layer
     let bits: BTreeSet<u64> = ALL_SCREENS.iter().map(|&s| ScreenSet::bit(s)).collect();
-    assert_eq!(bits.len(), 31);
+    assert_eq!(bits.len(), 32);
 }
 
 pub(super) fn font_test_lock() -> std::sync::MutexGuard<'static, ()> {
@@ -352,6 +352,7 @@ fn the_model_backed_screens_and_the_others() {
         ChatLog,
         PauseMenu,
         ChatInput,
+        DebugSound,
         Diplomacy,
         Splash,
         PostGame,
@@ -461,6 +462,7 @@ fn menus_draw_over_a_cleared_backdrop_and_in_game_screens_over_the_frame() {
         ScreenId::Hud,
         ScreenId::PauseMenu,
         ScreenId::ChatInput,
+        ScreenId::DebugSound,
         ScreenId::ChatLog,
         ScreenId::Diplomacy,
         ScreenId::ScenarioEditor,
@@ -1243,7 +1245,7 @@ fn every_iced_screen_string_id_resolves_in_real_string_table() {
 
     let mut host = RealStringHost::new();
 
-    // Runtime Snapshot::read / Texts::read across ALL 29 iced screens:
+    // Runtime Snapshot::read / Texts::read across the iced screens:
     // 1. Scenario Editor main shell (all 7 form tabs + EDITOR_TABS & TOOLBAR_BUTTONS help strings)
     for tab in 0..7 {
         host.active_tab = tab;
@@ -1354,7 +1356,10 @@ fn every_iced_screen_string_id_resolves_in_real_string_table() {
     let lobby_key_count = lobby_keys.borrow().len();
     assert!(lobby_key_count >= 100, "expected >= 100 WON/LAN lobby string keys, got {lobby_key_count}");
 
-    // Static source scan across ALL 28 screen modules (covering all 29 screens, including view()/update()
+    // The developer-only sound panel's OK button and ten sound names.
+    let _ = debug_sound::Texts::read(&mut host);
+
+    // Static source scan across all screen modules (including view()/update()
     // as well as Snapshot::read/Texts::read): extract every `const IDS_*` / `const STR_*` numeric u32 / [u32; N]
     // and every numeric literal passed to `string(N)`, `tr(host, N)`, `read_str(host, N)`, `ctl_or_str(host, _, N)`.
     let manifest_dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
@@ -1440,16 +1445,12 @@ fn every_iced_screen_string_id_resolves_in_real_string_table() {
             }
         }
     }
-    assert_eq!(screen_files, 29, "expected all 29 screen modules (covering all 31 iced screens)");
+    assert_eq!(screen_files, 30, "expected all 30 screen modules");
     for &id in &static_ids {
         host.resolve(id);
     }
 
-    assert!(
-        host.seen.len() >= 350,
-        "expected >= 350 resolved string IDs across all 29 screens, got {}",
-        host.seen.len()
-    );
+    assert!(host.seen.len() >= 350, "expected >= 350 resolved string IDs across all screens, got {}", host.seen.len());
     assert!(
         host.missing.is_empty(),
         "iced screens reference string table IDs missing from the real English string table: {:?}",
@@ -1466,7 +1467,7 @@ fn every_iced_screen_string_id_resolves_in_real_string_table() {
         csv_path.display()
     );
     eprintln!(
-        "OK: resolved {} unique iced screen string IDs ({} static + runtime) across all 29 screens ({} modules + {} WON/LAN keys) + verified {}",
+        "OK: resolved {} unique iced screen string IDs ({} static + runtime) across all screens ({} modules + {} WON/LAN keys) + verified {}",
         host.seen.len(),
         static_ids.len(),
         screen_files,

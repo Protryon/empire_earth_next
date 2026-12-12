@@ -174,7 +174,7 @@ mod cursor_ffi;
 pub mod custom_campaign;
 pub mod debug_sound;
 #[cfg(not(test))]
-mod debug_sound_ffi;
+pub(crate) mod debug_sound_ffi;
 pub mod dialog;
 pub mod diplomacy;
 #[cfg(not(test))]
