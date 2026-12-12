@@ -2083,8 +2083,8 @@ shims! {
     fn sh_tr_from_ghost(index: u32) = ui15a_direct::sh_tr_from_ghost;
     fn sh_tr_orient(angle: f32) = ui15a_direct::sh_tr_orient;
     fn sh_tr_to_ghost(index: u32) = ui15a_direct::sh_tr_to_ghost;
-    fn sh_editor_selected_count(control: usize) -> u32 = ui15a_direct::sh_editor_selected_count;
-    fn sh_editor_selected(control: usize, index: u32) -> usize = ui15a_direct::sh_editor_selected;
+    fn sh_editor_selected_count() -> u32 = ui15a_direct::sh_editor_selected_count;
+    fn sh_editor_selected(index: u32) -> usize = ui15a_direct::sh_editor_selected;
     fn sh_unit_has_complex(unit: usize) -> bool = uit_direct::sh_unit_has_complex;
     fn sh_unit_turns(unit: usize) -> bool = uit_direct::sh_unit_turns;
     fn sh_tr_from_unit(unit: usize) = ui15a_direct::sh_tr_from_unit;

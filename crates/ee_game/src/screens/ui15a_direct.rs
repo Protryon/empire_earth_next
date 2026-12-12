@@ -1041,8 +1041,7 @@ pub(crate) fn shell_case(c: usize, op: u32, a: i64, b: i64, f: &mut [f32; 4]) ->
         };
         use crate::screens::shells_seditor::{EE_SCREENS_SH_SE_ACTION_POST, EE_SCREENS_SH_SE_DIPLOMACY};
         use crate::screens::shells_unit::{
-            EE_SCREENS_SH_DELETE_UNIT, EE_SCREENS_SH_EDITOR_TEXTURE, EE_SCREENS_SH_ENTER_KEY,
-            EE_SCREENS_SH_UNIT_SELECT_TYPE,
+            EE_SCREENS_SH_DELETE_UNIT, EE_SCREENS_SH_ENTER_KEY, EE_SCREENS_SH_UNIT_SELECT_TYPE,
         };
         let ctl = c as Cpp;
         Some(match op {
@@ -1075,15 +1074,6 @@ pub(crate) fn shell_case(c: usize, op: u32, a: i64, b: i64, f: &mut [f32; 4]) ->
             EE_SCREENS_SH_DELETE_UNIT => {
                 sea_new_and_release(crate::screens::editor_whole::EE_SCREENS_SEW_DELETE_UNIT, [a as i32, 0, 0, 0]);
                 0
-            }
-            EE_SCREENS_SH_EDITOR_TEXTURE => {
-                // SAFETY: live editor form's button texture slot
-                {
-                    crate::screens::editor_form_ffi::ee_screens_sefm_get(
-                        se_rust(),
-                        crate::screens::editor_form::EE_SCREENS_SEFM_BUTTON_TEXTURE,
-                    ) as i64
-                }
             }
             EE_SCREENS_SH_CLOSE_FORM => {
                 ui_close_form(a as Cpp);
@@ -1408,12 +1398,12 @@ pub(crate) fn sh_tr_to_ghost(index: u32) {
     ee_sim::units::obj_fields::with_ghost_mut(g.to_raw(), |o| o.transformation = t);
 }
 
-pub(crate) fn sh_editor_selected_count(_control: usize) -> u32 {
+pub(crate) fn sh_editor_selected_count() -> u32 {
     // SAFETY: live editor form
     unsafe { crate::screens::editor_form_ffi::ee_screens_sefm_selected(se_rust(), -1) }
 }
 
-pub(crate) fn sh_editor_selected(_control: usize, index: u32) -> usize {
+pub(crate) fn sh_editor_selected(index: u32) -> usize {
     // SAFETY: live editor form
     let id = unsafe { crate::screens::editor_form_ffi::ee_screens_sefm_selected(se_rust(), index as isize) };
     ee_sim::units::ffi::ee_units_resolve(id) as usize

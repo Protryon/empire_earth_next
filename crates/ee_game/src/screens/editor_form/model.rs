@@ -34,6 +34,9 @@ impl SharedEditorModel {
 #[derive(Clone, Debug, Default, PartialEq)]
 pub(crate) struct EditorModel {
     pub brush: EditorBrush,
+    pub unit_start: Option<u32>,
+    pub unit_palette: crate::screens::editor_unit::UnitPalette,
+    pub unit_rotation: crate::screens::editor_unit::UnitRotation,
     /// First logical form index of the iced brush rows, when they replace toolkit controls.
     pub brush_start: Option<u32>,
     pub elevation_start: Option<u32>,
@@ -66,6 +69,7 @@ pub(crate) struct EditorModel {
     pub trigger_draft: crate::screens::editor_tscreen::TriggerDraft,
     pub trigger_entries: crate::screens::editor_tscreen::TriggerEntries,
     pub trigger_toolbar: crate::screens::editor_tscreen::TriggerToolbar,
+    pub object_mode: crate::screens::editor_object::ObjectMode,
     pub trigger_area: crate::screens::editor_area::TriggerArea,
     pub panel: [f32; 4],
 }

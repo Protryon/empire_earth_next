@@ -309,8 +309,8 @@ impl scenario_editor::ScenarioEditorHost for LiveScenarioEditorHost {
         (elevation.tool.slider() == control).then(|| elevation.value())
     }
 
-    fn unit_type_mode(&mut self) -> usize {
-        crate::screens::shells_unit::ee_screens_shell_unit_type_mode().max(0) as usize
+    fn unit_palette(&mut self) -> crate::screens::editor_unit::UnitPalette {
+        crate::screens::editor_form_ffi::unit_palette(self.0 as usize)
     }
 
     fn active_tab_index(&mut self) -> usize {
@@ -372,12 +372,7 @@ impl scenario_editor::ScenarioEditorHost for LiveScenarioEditorHost {
     }
 
     fn unit_rotation(&mut self) -> u32 {
-        let ctl = control_by_id(self.0, scenario_editor::CTL_UNIT_ROTATION);
-        if ctl.is_null() {
-            return 0;
-        }
-        let op = crate::screens::shells_unit::EE_SCREENS_SKOP_ROTATION_INDEX;
-        crate::sim_driver::sed_host::shell_op(ctl as usize, op, 0, 0) as u32
+        crate::screens::editor_form_ffi::unit_rotation(self.0 as usize).index()
     }
 }
 
@@ -389,6 +384,9 @@ pub(crate) fn read_scenario_editor_snapshot(form: Cpp) -> scenario_editor::Snaps
 #[cfg(not(test))]
 pub(crate) fn dispatch_scenario_editor_action(form: Cpp, action: scenario_editor::Action) {
     match action {
+        scenario_editor::Action::SelectUnitPalette(palette) => {
+            crate::screens::editor_form_ffi::select_unit_palette(form as usize, palette);
+        }
         scenario_editor::Action::SelectElevationTool(tool) => {
             crate::screens::editor_form_ffi::update_model(form as usize, |m| m.elevation.select(tool));
         }
@@ -474,11 +472,10 @@ pub(crate) fn dispatch_scenario_editor_action(form: Cpp, action: scenario_editor
         }
         scenario_editor::Action::PointerAt { x, y } => pointer_at(form, x, y),
         scenario_editor::Action::RotateStep(step) => {
-            let ctl = control_by_id(form, scenario_editor::CTL_UNIT_ROTATION);
-            if !ctl.is_null() {
-                let op = crate::screens::shells_unit::EE_SCREENS_SKOP_ROTATION_STEP;
-                crate::sim_driver::sed_host::shell_op(ctl as usize, op, i64::from(step), 0);
-            }
+            crate::screens::editor_unit_ffi::rotate(
+                form as usize,
+                crate::screens::editor_unit::RotationInput::Step(step),
+            );
         }
         scenario_editor::Action::SliderReleaseAt { control, y, .. } => {
             crate::screens::editor_form_ffi::update_model(form as usize, |m| m.elevation.page(control, y));
@@ -773,6 +770,9 @@ impl editor_triggers::EditorTriggersHost for LiveEditorTriggersHost {
     fn trigger_statement(&mut self) -> Option<crate::screens::editor_trigger::TriggerStatement> {
         self.1.trigger_statement
     }
+    fn object_mode(&mut self) -> Option<crate::screens::editor_object::ObjectMode> {
+        Some(self.1.object_mode)
+    }
     fn trigger_options(&mut self) -> crate::screens::editor_trigger::TriggerOptions {
         self.1.trigger_options.clone()
     }
@@ -895,9 +895,6 @@ fn read_detail_controls(form: Cpp, sub: editor_triggers::TriggerSubScreen) -> Ve
         }
         Sub::Triggers => {}
         Sub::Objects => {
-            for id in 0x834..=0x835 {
-                push(id, K::Radio, false);
-            }
             push(0x836, K::List, false);
             for id in [0x837, 0x838, 0x84c, 0x84d] {
                 push(id, K::Edit, false);
@@ -947,6 +944,9 @@ pub(crate) fn dispatch_editor_triggers_action(form: Cpp, action: editor_triggers
         }
         editor_triggers::Action::ChooseEntry(row) => {
             crate::screens::editor_tabsx::choose_trigger_entry(form as usize, row);
+        }
+        editor_triggers::Action::SetObjectMode(mode) => {
+            crate::screens::scenario_editor_ffi::select_object_mode(form as usize, mode);
         }
         editor_triggers::Action::SetAreaMode(mode) => {
             crate::screens::editor_tabsx::select_area_mode(form as usize, mode);

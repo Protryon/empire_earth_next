@@ -940,6 +940,25 @@ fn map_control(
     )
 }
 
+/// Project the model-backed Units panel into the editor replay's original control format.
+fn unit_control(i: u32, group: &str, model: &crate::screens::editor_form::EditorModel) -> Option<String> {
+    use crate::screens::editor_unit::UnitPalette;
+    let first = model.unit_start?;
+    if i.checked_sub(first)? == 16 {
+        return Some(format!(
+            "  c{i} EEUIFSEBRotation id=0x3f5 ix={i} g={group} r=500,633,549,682 m=1 bg=0,0,0,0 b=0 h=8516 fg=none"
+        ));
+    }
+    let palette = UnitPalette::at(first, i)?;
+    let x = 35 * palette as u32;
+    let id = 0x406 + palette as u32;
+    let checked = u8::from(model.unit_palette == palette);
+    Some(format!(
+        "  c{i} EEUIFSEBUnitType id=0x{id:x} ix={i} g={group} r={x},0,{},24 m=1 bg=0,0,0,0 b=0 h={} k={checked} label=none btn fg=none e8=EESEERust",
+        x + 34, palette.help()
+    ))
+}
+
 /// The form's controls: every control with an index in [first, last] or in the entity group `group` (-1: any): its
 /// class, id, groups, rectangle, display mode, background, border, help string, text colour and font height, texts,
 /// check state, selection and lines, slider value and range, and the trigger events by id.
@@ -951,6 +970,7 @@ pub fn form_digest(first: u32, last: u32, group: i32, out: &mut Vec<String>) {
     let mut brush_groups = Vec::new();
     use crate::screens::editor_map::MapRow;
     use crate::screens::editor_terrain::TerrainRow;
+    let mut unit_group = String::new();
     let mut terrain_group = String::new();
     let mut map_group = String::new();
     let mut elevation_group = String::new();
@@ -961,6 +981,9 @@ pub fn form_digest(first: u32, last: u32, group: i32, out: &mut Vec<String>) {
             continue;
         }
         let enabled = h(O::GroupIsEnabled, gr, &[]) != 0;
+        if gi as u32 == crate::screens::editor_unit::GROUP {
+            unit_group = format!("{gi}{}", if enabled { "" } else { "d" });
+        }
         if gi as i32 == TerrainRow::GROUP {
             terrain_group = format!("{gi}{}", if enabled { "" } else { "d" });
         }
@@ -991,6 +1014,12 @@ pub fn form_digest(first: u32, last: u32, group: i32, out: &mut Vec<String>) {
         let c = h(O::FormControl, form, &[i as i64]) as usize;
         i += 1;
         let i = i - 1;
+        if let Some(row) = unit_control(i, &unit_group, &snapshot) {
+            if group < 0 || group as u32 == crate::screens::editor_unit::GROUP {
+                out.push(row);
+            }
+            continue;
+        }
         if let Some(row) = snapshot.terrain_start.and_then(|first| TerrainRow::at(first, i)) {
             if group < 0 || group == TerrainRow::GROUP {
                 out.push(terrain_control(i, row, &terrain_group, snapshot.terrain.mode));

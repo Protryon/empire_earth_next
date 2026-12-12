@@ -11,7 +11,6 @@ use core::ffi::{c_char, c_void};
 use ee_base::math::types::GeRectangle;
 use ee_base::ustring::EeUWideStringObj;
 use ee_ui::direct::{self, Cpp};
-use ee_ui::managerobj::EeUiManagerCall;
 use ee_ui::rect::UiRect;
 use ee_ui::tableobj::{EeUiTableKind as K, EeUiTableMake as Make};
 
@@ -317,20 +316,6 @@ fn make(op: u32, p: [usize; 3], i: &[i32; 4], f: &[f32; 4]) -> Option<usize> {
     })
 }
 
-/// A bitmap's `GetWidth()` and `GetHeight()`.
-pub(crate) fn bitmap_size(b: usize) -> (f32, f32) {
-    use ee_render::ge::bmpobj::{ee_ge_bmp_getf, EeGeBmpFloat as F};
-    // SAFETY: a GEBitmap* or NULL (the C++ asserts the layout)
-    let p = unsafe { ee_render::ge::cppobj::counted::<ee_render::ge::bmpobj::EeGeBitmap>(b) };
-    // SAFETY: a live bitmap
-    unsafe { (ee_ge_bmp_getf(p, F::Width), ee_ge_bmp_getf(p, F::Height)) }
-}
-
-/// `form->GetManager()`'s control bitmap `k` (`EeUiManagerCall::Bitmap`).
-pub(crate) fn manager_bitmap(form: usize, k: isize) -> usize {
-    direct::manager_call(direct::manager_of(form as Cpp), EeUiManagerCall::Bitmap, k, 0, 0) as usize
-}
-
 /// `font->GetHeight()` as the float a rectangle takes.
 fn font_height(font: usize) -> f32 {
     crate::screens::editor_hosts::font_height(font as *mut c_void) as u32 as f32
@@ -404,17 +389,10 @@ pub(crate) fn sefmx(op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [f32; 4]) 
     Some(out(i, c))
 }
 
-/// The unit tab's statements answered in Rust (were `ee_screenscpp_seunx` cases): its type radio buttons and its
-/// buttons on the form p1, out in the slot p0.
+/// Make the Units tab's remove cargo button.
 pub(crate) fn seunx(op: u32, p: [usize; 3], i: &[i32; 4], f: &[f32; 4]) -> Option<i32> {
-    use crate::screens::editor_seunx::{EE_SCREENS_SEUNX_NEW_BUTTON, EE_SCREENS_SEUNX_TYPE_RADIO};
-    use crate::screens::shells_unit::EE_SCREENS_SK_UNIT_TYPE_BUTTON;
+    use crate::screens::editor_seunx::EE_SCREENS_SEUNX_NEW_BUTTON;
     let c = match op {
-        EE_SCREENS_SEUNX_TYPE_RADIO => {
-            let mut m = args(i[1] as u32, p[1], i[0] as u32, 0, *f);
-            (m.font, m.flag_a, m.flag_b) = (font!(gU531930) as isize, true, i[2] != 0);
-            shell(RADIO, EE_SCREENS_SK_UNIT_TYPE_BUTTON, &[], &m, b"", &[])
-        }
         EE_SCREENS_SEUNX_NEW_BUTTON => {
             let m = args(i[2] as u32, p[1], i[0] as u32, i[3] as u32, *f);
             shell(BUTTON, i[1] as u32, &[], &m, b"", &[])

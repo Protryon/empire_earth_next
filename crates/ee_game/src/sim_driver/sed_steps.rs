@@ -77,6 +77,23 @@ fn trigger_radio(word: &str) -> Option<u32> {
     (page < 5).then_some(page)
 }
 
+/// Scripts use the index of the old radio control or its control id.
+fn object_radio(word: &str) -> Option<crate::screens::editor_object::ObjectMode> {
+    use crate::screens::editor_object::ObjectMode;
+    match word.strip_prefix('%') {
+        Some(index) => match strtoul_0(index) {
+            228 => Some(ObjectMode::Map),
+            229 => Some(ObjectMode::Specification),
+            _ => None,
+        },
+        None => match strtoul_0(word) {
+            0x834 => Some(ObjectMode::Map),
+            0x835 => Some(ObjectMode::Specification),
+            _ => None,
+        },
+    }
+}
+
 /// Scripted list selection clamps the requested index before calling SelectEntry, even
 /// when that leaves the selection unchanged. A stale iced click is handled separately.
 fn scripted_trigger_row(requested: u32, count: usize) -> Option<u32> {
@@ -738,6 +755,10 @@ pub fn step(w: &[String]) -> Step {
         "ui" => Box::new(|out: &mut Vec<String>| d::controls_digest(w1 == "c", out)),
         "combo" | "slider" | "radio" => Box::new(|_: &mut Vec<String>| {
             if c == "radio" {
+                if let Some(mode) = object_radio(w1) {
+                    x::select_object_mode(mode);
+                    return;
+                }
                 if let Some(page) = trigger_radio(w1) {
                     if x::editor_snapshot().trigger_screen != Some(page as usize) {
                         x::trigger_call(
@@ -766,6 +787,9 @@ pub fn step(w: &[String]) -> Step {
             // selection-changed event processed, a slider moved and its range-changed event processed, a radio
             // checked (it fires unless it was checked)
             use crate::screens::editor_elevation::ElevationRow;
+            if let ("radio", Some(palette)) = (c, x::unit_palette(w1)) {
+                return x::check_palette(palette);
+            }
             if let ("radio", Some(crate::screens::editor_terrain::TerrainRow::Radio(mode))) = (c, x::terrain_row(w1)) {
                 return x::terrain_mode(mode);
             }
@@ -1002,6 +1026,9 @@ pub fn step(w: &[String]) -> Step {
             hs(O::EditSetText, x::editor_control(w1), text);
         }),
         "buttonup" => Box::new(|_: &mut Vec<String>| {
+            if let Some(palette) = x::unit_palette(w1) {
+                return x::check_palette(palette);
+            }
             if x::map_row(w1).is_some_and(|r| r.kind == crate::screens::editor_map::MapKind::Create) {
                 return x::create_map();
             }
@@ -1068,6 +1095,9 @@ pub fn step(w: &[String]) -> Step {
             x::deref(a);
         }),
         "fire" => Box::new(|_: &mut Vec<String>| {
+            if x::unit_palette(w1).is_some() {
+                return x::fire_palette();
+            }
             let id = match w1.strip_prefix('%').map(strtoul_0) {
                 Some(index @ 138..=145) => 0x9d8 + index - 138,
                 _ => strtoul_0(w1),
@@ -1240,6 +1270,17 @@ pub fn g_text(v: f32) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn object_mode_replay_recognizes_only_the_two_radio_ids_and_indices() {
+        use crate::screens::editor_object::ObjectMode;
+        assert_eq!(object_radio("%228"), Some(ObjectMode::Map));
+        assert_eq!(object_radio("%229"), Some(ObjectMode::Specification));
+        assert_eq!(object_radio("0x834"), Some(ObjectMode::Map));
+        assert_eq!(object_radio("0x835"), Some(ObjectMode::Specification));
+        assert_eq!(object_radio("228"), None);
+        assert_eq!(object_radio("%230"), None);
+    }
 
     #[test]
     fn scripted_trigger_page_and_list_selection_match_the_retired_controls() {

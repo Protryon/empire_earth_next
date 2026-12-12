@@ -110,9 +110,9 @@ pub enum EeUiControlKind {
     /// `UIListBox<T>` (its own kinds: listobj.rs `EeUiListKind`).
     ListBox,
     LBString,
-    FileListBox,
+    // 18 was UIFileListBox.
     /// The game's: `EEUIRustControl` and its subclasses.
-    RustControl,
+    RustControl = 19,
     CommandUnits,
     // Preserve subsequent tags after retiring the ping meter (21).
     Portrait = 22,
@@ -156,7 +156,7 @@ impl EeUiControlKind {
             K::TLScrolling => K::TextLabel,
             K::LBString => K::ListBox,
             K::WonGamesBox | K::WonRoomsBox | K::WonStatBox => K::ListBox,
-            K::FileListBox | K::CivList | K::ShellList => K::LBString,
+            K::CivList | K::ShellList => K::LBString,
             K::CommandUnits | K::Portrait | K::SelectUnits | K::MiniMap | K::ShellControl => K::RustControl,
             K::Attribute | K::MgStatusBar => K::Upgrade,
             K::TriggerSelectUnits => K::SelectUnits,
@@ -200,7 +200,6 @@ impl EeUiControlKind {
             K::Bitmap => "UIBitmap",
             K::ListBox => "UIListBox<class UWideString>",
             K::LBString | K::ShellList => "UILBString",
-            K::FileListBox => "UIFileListBox",
             K::RustControl | K::ShellControl => "EEUIRustControl",
             K::CommandUnits => "EEUICCommandUnits",
             K::Portrait => "EEUICPortrait",
