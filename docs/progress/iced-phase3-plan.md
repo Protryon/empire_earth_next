@@ -2012,3 +2012,16 @@ Decided by the owner on 2026-12-10 (recorded by `p3-0`). They override the secti
   is above the panels in the world viewport. The real wrong-view region test still passed.
   Frozen thresholds and reference files remain unchanged. Account-help and startup-error inventory
   entries and the headless lobby resource loader are being checked separately.
+
+- Linux checkpoint (queue). The game pump now owns lobby input and continuations, and the screen
+  stack draws the lobby without a copied surface. The resource loader reads strings, sound and Credits
+  without a master widget tree. Quick Play choices use routing state. The HUD switch is gone. Units
+  palette, owner, sort order and object selection run on the editor model. The developer sound view
+  uses iced and remains outside the retail menu.
+  Both release profiles linked. Rust tests passed 7,845 with 10 ignored. The unsafe ratchet, tour,
+  AI game and two-client LAN run passed (host PT 2675, joiner PT 2665). Comparing the editor trace
+  against the pre-deletion binary shows only 662 removed control rows, with all 13,866 other lines
+  identical. Raw comparison reports those deletions. The preceding checkpoint's simulation oracle
+  matched 106 digests with four lacking a golden, and effects matched 3/3. Offline Internet checks
+  covered both account help panels and Novice/Expert selection without sending a request.
+  Workspace Clippy and formatting passed after an initializer correction in the Units digest test.
