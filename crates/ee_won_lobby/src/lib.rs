@@ -11,8 +11,6 @@ mod chat_golden;
 #[cfg(test)]
 pub(crate) mod chatctl;
 pub(crate) mod chatobj;
-#[cfg(test)]
-mod ctlgame;
 pub(crate) mod dialogs;
 pub(crate) mod dirread;
 pub(crate) mod dlglogic;
