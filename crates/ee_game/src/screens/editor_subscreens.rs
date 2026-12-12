@@ -315,8 +315,7 @@ impl ConditionScreen {
                 name.push(b'"');
             }
             C_TRIGGER_ATTRIBUTE => {
-                let text = c.get_text(SCEN, 0);
-                name.extend_from_slice(&text);
+                name.extend_from_slice(self.types.model.lock().trigger_draft.condition_trigger.name());
             }
             _ => {}
         }
