@@ -5,15 +5,6 @@ pub(crate) fn unhex(s: &str) -> Vec<u8> {
     (0..s.len()).step_by(2).map(|i| u8::from_str_radix(&s[i..i + 2], 16).unwrap()).collect()
 }
 
-pub(crate) fn hex(s: &[u8]) -> String {
-    let t: String = s.iter().map(|b| format!("{b:02x}")).collect();
-    if t.is_empty() {
-        "-".into()
-    } else {
-        t
-    }
-}
-
 /// The driver's file: the count and the records, one read (`fail`, 0 the count) failing; every call a line.
 pub(crate) struct FakeFile {
     pub data: Vec<u8>,

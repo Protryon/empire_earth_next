@@ -191,7 +191,6 @@ const SETS_INC_PRIORITY: u32 = 16;
 const SETS_NEW_ENTRY: u32 = 18;
 const SETS_SELECT_NAME: u32 = 20;
 // the unit tab's (editor_unit_ffi.rs EE_SCREENS_SEUN_*)
-const SEUN_SELECT: u32 = 10;
 const SEUN_GET_UNDER_MOUSE: u32 = 22;
 const SEUN_GET_FLAGS: u32 = 23;
 const SEUN_GET_LISTED_MODE: u32 = 24;
@@ -665,6 +664,14 @@ pub fn step(w: &[String]) -> Step {
                     crate::screens::editor_form_ffi::show_panels(l(2) != 0);
                     return;
                 }
+                if let Some(index) = match (w1, strtoul_0(w1)) {
+                    ("%166", _) | (_, 0x924) => Some(0),
+                    ("%167", _) | (_, 0x925) => Some(1),
+                    ("%168", _) | (_, 0x926) => Some(2),
+                    _ => None,
+                } {
+                    return crate::screens::editor_tabsx::set_condition_check(x::editor(), index, l(2) != 0);
+                }
                 if let Some(flag) = object_flag(w1) {
                     crate::screens::editor_form_ffi::update_model(x::editor(), |m| {
                         flag.set(&mut m.object_fields, l(2) != 0)
@@ -746,11 +753,24 @@ pub fn step(w: &[String]) -> Step {
             let i = l(3) as usize;
             let w2 = w.get(2).map_or("", |s| s.as_str());
             let (check, slider, radio) = if w1 == "c" {
-                let t = x::condition_controls();
                 match w2 {
-                    "check" => (t.checks[i], 0, 0),
-                    "slide" => (0, t.slider, 0),
-                    _ => (0, 0, t.radios[i]),
+                    "check" => {
+                        #[cfg(not(test))]
+                        crate::screens::editor_tabsx::set_condition_check(x::editor(), i, l(4) != 0);
+                        return;
+                    }
+                    "slide" => {
+                        #[cfg(not(test))]
+                        crate::screens::editor_tabsx::update_condition_hour(x::editor(), |hour| hour.set(l(4) as i32));
+                        return;
+                    }
+                    _ => {
+                        #[cfg(not(test))]
+                        if i < 2 {
+                            crate::screens::editor_tabsx::compare_condition_player(x::editor(), i == 1);
+                        }
+                        return;
+                    }
                 }
             } else {
                 let t = x::effect_controls();
@@ -844,10 +864,20 @@ pub fn step(w: &[String]) -> Step {
         "areastate" => Box::new(|out: &mut Vec<String>| d::area_digest(out)),
         "align" => Box::new(|out: &mut Vec<String>| {
             // align c|e: the condition's or effect's labels' text alignments
-            let labels =
-                if w1 == "c" { x::condition_controls().labels.to_vec() } else { x::effect_controls().labels.to_vec() };
             let mut s = "  align".to_string();
-            for label in labels {
+            if w1 == "c" {
+                for caption in x::editor_snapshot().trigger_draft.condition_captions.items {
+                    if let Some(value) = caption.alignment {
+                        s += &format!(" {value}");
+                    } else {
+                        s += " -";
+                    }
+                }
+                s += " -"; // The fifth slot was never assigned a label.
+                out.push(s);
+                return;
+            }
+            for label in x::effect_controls().labels {
                 s += &if h(O::AlignmentHas, label, &[]) != 0 {
                     format!(" {}", h(O::AlignmentGet, label, &[]) as u32)
                 } else {
@@ -899,6 +929,18 @@ pub fn step(w: &[String]) -> Step {
             }
             if c == "combo" && x::player_selector(w1) {
                 return x::choose_player(l(2) as usize);
+            }
+            #[cfg(not(test))]
+            if c == "radio" {
+                match (w1, strtoul_0(w1)) {
+                    ("%169", _) | (_, 0x91a) => {
+                        return crate::screens::editor_tabsx::compare_condition_player(x::editor(), false)
+                    }
+                    ("%170", _) | (_, 0x91b) => {
+                        return crate::screens::editor_tabsx::compare_condition_player(x::editor(), true)
+                    }
+                    _ => {}
+                }
             }
             if c == "radio" {
                 #[cfg(not(test))]
@@ -1199,12 +1241,10 @@ pub fn step(w: &[String]) -> Step {
             }
         }),
         "unitlist" => Box::new(|out: &mut Vec<String>| {
-            // the unit tab's unit list (0x3f1): its line count and first lines
-            let list = x::editor_control("0x3f1");
-            let n = x::line_count(list);
-            let mut s = format!("  units {n}:");
-            for k in 0..n.min(6) {
-                s += &format!(" '{}'", ht(O::ListData, list, k as i64));
+            let classes = x::editor_snapshot().unit_classes;
+            let mut s = format!("  units {}:", classes.labels.len());
+            for label in classes.labels.iter().take(6) {
+                s += &format!(" '{label}'");
             }
             out.push(s);
         }),
@@ -1238,16 +1278,12 @@ pub fn step(w: &[String]) -> Step {
         }),
         "unitpick" => Box::new(|out: &mut Vec<String>| {
             // unitpick NAME: the unit list's first line starting with NAME ('_' a space) picked
-            let list = x::editor_control("0x3f1");
             let name = spaced(w.get(1));
-            for k in 0..x::line_count(list) {
-                let line = x::htb(O::ListData, list, k as i64);
-                if !line.starts_with(name.as_bytes()) {
-                    continue;
-                }
-                h(O::ListChangeSelection, list, &[k as i64, 1, 0]);
-                x::unit_call(SEUN_SELECT); // as the list's ButtonUp
-                out.push(format!("  picked {k} '{}'", String::from_utf8_lossy(&line)));
+            let classes = x::editor_snapshot().unit_classes;
+            if let Some((k, line)) = classes.labels.iter().enumerate().find(|(_, line)| line.starts_with(&name)) {
+                #[cfg(not(test))]
+                crate::screens::editor_form_ffi::select_unit_class(x::editor(), k);
+                out.push(format!("  picked {k} '{line}'"));
                 return;
             }
             out.push(format!("  no line {name}"));

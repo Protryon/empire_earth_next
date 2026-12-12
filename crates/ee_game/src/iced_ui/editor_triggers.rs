@@ -49,9 +49,9 @@ use crate::screens::editor_trigger::{
 };
 use crate::screens::scenario_editor::{
     EE_SCREENS_SE_ALPHA_SORT, EE_SCREENS_SE_CENTER_CAMERA_ON_AREA, EE_SCREENS_SE_CHANGE_EFFECT_ACTION,
-    EE_SCREENS_SE_CLEAR_ADD_LINE, EE_SCREENS_SE_CONDITION_PLAYER_RESOURCE, EE_SCREENS_SE_DEC_PRIORITY,
-    EE_SCREENS_SE_DELETE_ENTRY, EE_SCREENS_SE_DUPLICATE_ENTRY, EE_SCREENS_SE_INC_PRIORITY, EE_SCREENS_SE_NEW_ENTRY,
-    EE_SCREENS_SE_PLACE, EE_SCREENS_SE_SELECT_NAME, EE_SCREENS_SE_SHOW_DEBUG_IDS,
+    EE_SCREENS_SE_CLEAR_ADD_LINE, EE_SCREENS_SE_DEC_PRIORITY, EE_SCREENS_SE_DELETE_ENTRY,
+    EE_SCREENS_SE_DUPLICATE_ENTRY, EE_SCREENS_SE_INC_PRIORITY, EE_SCREENS_SE_NEW_ENTRY, EE_SCREENS_SE_PLACE,
+    EE_SCREENS_SE_SELECT_NAME, EE_SCREENS_SE_SHOW_DEBUG_IDS,
 };
 
 // Toolkit control IDs on `EESETriggerScreen` and its five sub-screens (`editor_tscreen.rs`, `editor_trigger.rs`,
@@ -88,7 +88,6 @@ pub const CTL_TRIGGER_EFF_NEXT: u32 = 0x9df;
 
 // Condition & Effect type combo boxes and parameter controls (`editor_subscreens.rs`, `editor_controls.rs`, groups 12 & 13)
 pub const CTL_CONDITION_TYPE_COMBO: u32 = 0x8fd;
-pub const CTL_CONDITION_HOUR_LABEL: u32 = 0x909;
 pub const CTL_CONDITION_NUM_EDIT: u32 = 0x910;
 pub const CTL_CONDITION_NUM_EDIT_1: u32 = 0x911;
 pub const CTL_CONDITION_CHAT_EDIT: u32 = 0x915;
@@ -163,6 +162,7 @@ const IDS_HAS_FIRED: u32 = 30330;
 const IDS_ATTRIBUTE: u32 = 30332;
 const IDS_AMOUNT: u32 = 30335;
 const IDS_USE_AMOUNT: u32 = 30337;
+const IDS_USE_PLAYER_ATTRIBUTE: u32 = 30336;
 const IDS_TYPE_OF_CONDITION: u32 = 30338;
 const IDS_TECHNOLOGY: u32 = 30341;
 const IDS_TOWARDS: u32 = 30343;
@@ -549,9 +549,6 @@ pub trait EditorTriggersHost {
     fn list_selection(&mut self, control: u32) -> Option<usize>;
     fn is_visible(&mut self, control: u32) -> bool;
     fn is_checked(&mut self, control: u32) -> bool;
-    fn slider_value(&mut self, _control: u32) -> Option<i32> {
-        None
-    }
     fn ui_hidden(&mut self) -> bool {
         scenario_editor::ui_hidden(self.is_visible(CTL_HIDE_UI_CHECKBOX), self.is_checked(CTL_HIDE_UI_CHECKBOX))
     }
@@ -807,6 +804,76 @@ impl Snapshot {
             id => ConditionType::from_combo_index((id - 2) as usize),
         };
         if active_sub == TriggerSubScreen::Conditions && has_sel {
+            for (index, caption) in draft.condition_captions.items.iter().enumerate() {
+                if caption.visible {
+                    detail_controls.push(DetailControl {
+                        id: 0x906 + index as u32,
+                        kind: DetailControlKind::Label,
+                        rect: caption.rect.map(|v| v as f32),
+                        text: caption.text(draft.hour.value(), |id| tr(host, id)),
+                        checked: false,
+                        centered: index == 2,
+                        lines: Vec::new(),
+                        selected: None,
+                        thumb: None,
+                    });
+                }
+            }
+            let checks: &[(u32, f32, f32, f32)] = match condition_type {
+                ConditionType::TriggerAttribute => {
+                    &[(IDS_IS_ON, 314.0, 666.0, 100.0), (IDS_HAS_FIRED, 314.0, 695.0, 100.0)]
+                }
+                ConditionType::GameAttribute => &[
+                    (IDS_DIFFICULTY_LEVEL_AT, 14.0, 646.0, 200.0),
+                    (IDS_ELAPSED_TIME_IS, 224.0, 646.0, 200.0),
+                    (IDS_HOUR_AT_LEAST, 433.0, 646.0, 200.0),
+                ],
+                _ => &[],
+            };
+            for (index, &(label, x, y, width)) in checks.iter().enumerate() {
+                detail_controls.push(DetailControl {
+                    id: CTL_CONDITION_CHECK_0 + index as u32,
+                    kind: DetailControlKind::Check,
+                    rect: [x, y, x + width - 1.0, y + 19.0],
+                    text: tr(host, label),
+                    checked: draft.condition_checks[index],
+                    centered: false,
+                    lines: Vec::new(),
+                    selected: None,
+                    thumb: None,
+                });
+            }
+            if condition_type == ConditionType::GameAttribute && draft.condition_checks[2] {
+                detail_controls.push(DetailControl {
+                    id: CTL_CONDITION_HOUR_SLIDER,
+                    kind: DetailControlKind::Slider,
+                    rect: [493.0, 668.0, 592.0, 687.0],
+                    text: String::new(),
+                    checked: false,
+                    centered: false,
+                    lines: Vec::new(),
+                    selected: None,
+                    thumb: Some(draft.hour.thumb()),
+                });
+            }
+            if condition_type == ConditionType::PlayerAttribute {
+                for (id, label, y, checked) in [
+                    (CTL_CONDITION_USE_AMOUNT, IDS_USE_AMOUNT, 646.0, !draft.compare_player_attribute),
+                    (CTL_CONDITION_USE_ATTR, IDS_USE_PLAYER_ATTRIBUTE, 670.0, draft.compare_player_attribute),
+                ] {
+                    detail_controls.push(DetailControl {
+                        id,
+                        kind: DetailControlKind::Radio,
+                        rect: [352.0, y, 501.0, y + 19.0],
+                        text: tr(host, label),
+                        checked,
+                        centered: false,
+                        lines: Vec::new(),
+                        selected: None,
+                        thumb: None,
+                    });
+                }
+            }
             let mut field = |id, rect, text| {
                 detail_controls.push(DetailControl {
                     id,
@@ -826,10 +893,10 @@ impl Snapshot {
                     [14.0, 641.0, 304.0, 661.0],
                     String::from_utf8_lossy(&draft.chat).into_owned(),
                 ),
-                ConditionType::PlayerAttribute if host.is_checked(CTL_CONDITION_USE_AMOUNT) => {
+                ConditionType::PlayerAttribute if !draft.compare_player_attribute => {
                     field(CTL_CONDITION_NUM_EDIT, [506.0, 646.0, 565.0, 665.0], draft.condition_numbers[0].to_string());
                 }
-                ConditionType::GameAttribute if host.is_checked(CTL_CONDITION_CHECK_1) => {
+                ConditionType::GameAttribute if draft.condition_checks[1] => {
                     field(CTL_CONDITION_NUM_EDIT, [264.0, 691.0, 323.0, 710.0], draft.condition_numbers[0].to_string());
                     field(
                         CTL_CONDITION_NUM_EDIT_1,
@@ -1417,8 +1484,8 @@ fn read_condition_props(
             read_combo_row(host, (3, IDS_STATE, CTL_CONDITION_COMBO_1)),
             PropertyRow {
                 id: 4,
-                label: ctl_or_str(host, CTL_CONDITION_USE_AMOUNT, IDS_USE_AMOUNT),
-                value: PropertyValue::Toggle(host.is_checked(CTL_CONDITION_USE_AMOUNT)),
+                label: tr(host, IDS_USE_AMOUNT),
+                value: PropertyValue::Toggle(!draft.compare_player_attribute),
             },
             PropertyRow {
                 id: 5,
@@ -1432,15 +1499,11 @@ fn read_condition_props(
         ],
         ConditionType::TriggerAttribute => vec![
             read_combo_row(host, (1, IDS_TARGET_TRIGGER, CTL_CONDITION_SCEN_COMBO)),
-            PropertyRow {
-                id: 2,
-                label: ctl_or_str(host, CTL_CONDITION_CHECK_0, IDS_IS_ON),
-                value: PropertyValue::Toggle(host.is_checked(CTL_CONDITION_CHECK_0)),
-            },
+            PropertyRow { id: 2, label: tr(host, IDS_IS_ON), value: PropertyValue::Toggle(draft.condition_checks[0]) },
             PropertyRow {
                 id: 3,
-                label: ctl_or_str(host, CTL_CONDITION_CHECK_1, IDS_HAS_FIRED),
-                value: PropertyValue::Toggle(host.is_checked(CTL_CONDITION_CHECK_1)),
+                label: tr(host, IDS_HAS_FIRED),
+                value: PropertyValue::Toggle(draft.condition_checks[1]),
             },
         ],
         ConditionType::PlayerDiplomacy => vec![
@@ -1449,20 +1512,18 @@ fn read_condition_props(
             read_combo_row(host, (3, IDS_DIPLOMACY, CTL_CONDITION_COMBO_0)),
         ],
         ConditionType::GameAttribute => {
-            let hour = host
-                .slider_value(CTL_CONDITION_HOUR_SLIDER)
-                .unwrap_or_else(|| read_number_edit(host, CTL_CONDITION_HOUR_LABEL));
+            let hour = draft.hour.value();
             vec![
                 PropertyRow {
                     id: 1,
-                    label: ctl_or_str(host, CTL_CONDITION_CHECK_0, IDS_DIFFICULTY_LEVEL_AT),
-                    value: PropertyValue::Toggle(host.is_checked(CTL_CONDITION_CHECK_0)),
+                    label: tr(host, IDS_DIFFICULTY_LEVEL_AT),
+                    value: PropertyValue::Toggle(draft.condition_checks[0]),
                 },
                 read_combo_row(host, (2, IDS_DIFFICULTY_LEVEL_AT, CTL_CONDITION_COMBO_0)),
                 PropertyRow {
                     id: 3,
-                    label: ctl_or_str(host, CTL_CONDITION_CHECK_1, IDS_ELAPSED_TIME_IS),
-                    value: PropertyValue::Toggle(host.is_checked(CTL_CONDITION_CHECK_1)),
+                    label: tr(host, IDS_ELAPSED_TIME_IS),
+                    value: PropertyValue::Toggle(draft.condition_checks[1]),
                 },
                 PropertyRow {
                     id: 4,
@@ -1476,8 +1537,8 @@ fn read_condition_props(
                 },
                 PropertyRow {
                     id: 6,
-                    label: ctl_or_str(host, CTL_CONDITION_CHECK_2, IDS_HOUR_AT_LEAST),
-                    value: PropertyValue::Toggle(host.is_checked(CTL_CONDITION_CHECK_2)),
+                    label: tr(host, IDS_HOUR_AT_LEAST),
+                    value: PropertyValue::Toggle(draft.condition_checks[2]),
                 },
                 PropertyRow {
                     id: 7,
@@ -1702,6 +1763,8 @@ pub enum Action {
     SetObjectNumber(ObjectNumber, String),
     SetConditionChat(String),
     SetConditionNumber(usize, String),
+    CompareConditionPlayer(bool),
+    SetConditionCheck(usize, bool),
     SetObjectFlag(ObjectFlag, bool),
     SetObjectChoice(ObjectChoice, u32),
     SetObjectPlayer(ObjectPlayer, u32),
@@ -1955,9 +2018,7 @@ impl EditorTriggersScreen {
         self.snapshot.area_props = snapshot.area_props;
         self.snapshot.status_text = snapshot.status_text;
         self.snapshot.help_popup = snapshot.help_popup;
-        if snapshot.minimap.source.to_handle().is_some() || snapshot.minimap.source.gpu_view().is_some() {
-            self.snapshot.minimap = snapshot.minimap;
-        }
+        self.snapshot.minimap.refresh(snapshot.minimap);
     }
 
     /// Logical rectangles occupied by visible Trigger Editor panels (`y = 447..768`, or `y = 606..768` + minimap
@@ -2166,6 +2227,16 @@ impl EditorTriggersScreen {
             }
             Message::ClickDetailControl(control) => {
                 self.open_combo = None;
+                if (CTL_CONDITION_CHECK_0..=CTL_CONDITION_CHECK_2).contains(&control) {
+                    if let Some(c) = self.snapshot.detail_controls.iter_mut().find(|c| c.id == control) {
+                        c.checked = !c.checked;
+                        return vec![Action::SetConditionCheck((control - CTL_CONDITION_CHECK_0) as usize, c.checked)];
+                    }
+                    return Vec::new();
+                }
+                if matches!(control, CTL_CONDITION_USE_AMOUNT | CTL_CONDITION_USE_ATTR) {
+                    return vec![Action::CompareConditionPlayer(control == CTL_CONDITION_USE_ATTR)];
+                }
                 if let Some(filter) = ObjectFilter::from_id(control) {
                     if let Some(c) = self.snapshot.detail_controls.iter_mut().find(|c| c.id == control) {
                         if let DetailControlKind::Filter(state) = &mut c.kind {
@@ -2317,11 +2388,24 @@ impl EditorTriggersScreen {
             (TriggerSubScreen::Triggers, PropertyChange::Number(5, value)) => {
                 vec![Action::SetTriggerDuration(value.to_string())]
             }
+            (TriggerSubScreen::Conditions, PropertyChange::Toggle(id, checked))
+                if matches!(
+                    self.snapshot.condition_type,
+                    ConditionType::TriggerAttribute | ConditionType::GameAttribute
+                ) =>
+            {
+                let index = match (self.snapshot.condition_type, *id) {
+                    (ConditionType::TriggerAttribute, 2) | (ConditionType::GameAttribute, 1) => 0,
+                    (_, 3) => 1,
+                    (ConditionType::GameAttribute, 6) => 2,
+                    _ => return Vec::new(),
+                };
+                vec![Action::SetConditionCheck(index, *checked)]
+            }
             (TriggerSubScreen::Conditions, PropertyChange::Toggle(4, use_amount))
                 if self.snapshot.condition_type == ConditionType::PlayerAttribute =>
             {
-                let control = if *use_amount { CTL_CONDITION_USE_AMOUNT } else { CTL_CONDITION_USE_ATTR };
-                vec![Action::ScenarioControlEvent { control, event: EE_SCREENS_SE_CONDITION_PLAYER_RESOURCE }]
+                vec![Action::CompareConditionPlayer(!use_amount)]
             }
             (TriggerSubScreen::Effects, PropertyChange::Toggle(2, use_area))
                 if self.snapshot.effect_type == EffectType::Object =>
@@ -2377,6 +2461,7 @@ impl EditorTriggersScreen {
             hidden_layers.push(scenario_editor::view_editor_minimap::<Message, R>(
                 size,
                 self.active_minimap(),
+                self.snapshot.minimap.flare.clone(),
                 Message::Minimap,
             ));
             let hide_rect = scenario_editor::editor_rect(RECT_HIDE_UI_CHECKBOX, size);
@@ -2812,7 +2897,12 @@ impl EditorTriggersScreen {
         ));
 
         // 8. Bottom-right minimap (`854.16..1024, 598.16..768`) + Hide-UI corner checkbox (`849, 718, 20x20`)
-        layers.push(scenario_editor::view_editor_minimap::<Message, R>(size, self.active_minimap(), Message::Minimap));
+        layers.push(scenario_editor::view_editor_minimap::<Message, R>(
+            size,
+            self.active_minimap(),
+            self.snapshot.minimap.flare.clone(),
+            Message::Minimap,
+        ));
         let hide_ui_icon = if self.snapshot.ui_hidden {
             &self.assets.chrome.controls.checkbox.unchecked
         } else {
@@ -3035,6 +3125,11 @@ impl EditorTriggersScreen {
                         0x84e => Some("et_obj_visible"),
                         0x850 => Some("et_obj_state"),
                         0x852 => Some("et_obj_selected"),
+                        CTL_CONDITION_CHECK_0 => Some("et_condition_difficulty_or_on"),
+                        CTL_CONDITION_CHECK_1 => Some("et_condition_elapsed_or_fired"),
+                        CTL_CONDITION_CHECK_2 => Some("et_condition_hour"),
+                        CTL_CONDITION_USE_AMOUNT => Some("et_condition_amount"),
+                        CTL_CONDITION_USE_ATTR => Some("et_condition_attribute"),
                         CTL_OBJECT_UNITS_RADIO => Some("et_obj_mode_map"),
                         CTL_OBJECT_SPEC_RADIO => Some("et_obj_mode_spec"),
                         CTL_TRIGGER_IS_ON => Some("et_trigger_on"),
@@ -3073,7 +3168,7 @@ impl EditorTriggersScreen {
                         .into()
                 }
                 DetailControlKind::Slider => {
-                    // the thumb where the toolkit's is; the input layer drags and pages the toolkit's slider
+                    // The thumb bounds distinguish dragging from paging along the track.
                     let vertical = h > w;
                     let [tl, tt, tr, tb] = dc.thumb.unwrap_or([x as i32, y as i32, x as i32 + 15, y as i32 + 15]);
                     let along = if vertical { (tt as f32, tb as f32) } else { (tl as f32, tr as f32) };

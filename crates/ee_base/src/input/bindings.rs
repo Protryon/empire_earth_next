@@ -117,14 +117,13 @@ pub fn shift_key_up() -> bool {
     result == super::devices::ERROR_OK && EntityHandle(handle).value() == 0
 }
 
-/// The manager's initial left, right and wheel lookup. An absent device can be retried.
-pub fn fetch_mouse_buttons() {
-    write().fetch_mouse(ffi::mouse_binding);
-}
-
-/// Startup records the saved orientation without swapping the freshly looked-up buttons.
-pub fn record_mouse_orientation(left: bool) {
-    write().left_handed = left;
+/// Look up the buttons and wheel during game startup. As in the original input
+/// setup, record the saved orientation without swapping newly bound buttons.
+/// Settings changes subsequently swap the logical buttons under this same lock.
+pub fn initialize_mouse_buttons(left: bool) {
+    let mut bindings = write();
+    bindings.fetch_mouse(ffi::mouse_binding);
+    bindings.left_handed = left;
 }
 
 /// A runtime change swaps the logical buttons and records the orientation under the same lock.

@@ -6,7 +6,6 @@ use ee_render::ge::cppobj::{counted, plain};
 use ee_render::ge::{bmpobj, prim};
 
 use crate::direct;
-use crate::managerobj::EeUiManagerCall;
 use crate::rect::UiRect;
 
 /// Game controls use the registered manager's GE objects. Replay hosts use synthetic handles.
@@ -132,22 +131,6 @@ pub(crate) fn bitmap_scale(bitmap: isize, op: impl FnOnce() -> crate::rect::UiPo
     }
 }
 
-/// `BgBitmapStretch`: `ComputeStretchedCoordsAndScale(a, b, c, screen)` on the manager's screen.
-pub(crate) fn bitmap_stretch(bitmap: isize, a: UiRect, b: UiRect, c: UiRect, op: impl FnOnce() -> isize) {
-    let manager = direct::manager_of(core::ptr::null_mut());
-    if cfg!(test)
-        || bitmap == 0
-        || manager.is_null()
-        || direct::manager_call(manager, EeUiManagerCall::Rasterizer, 0, 0, 0) == 0
-    {
-        op();
-        return;
-    }
-    let screen = direct::manager_call(manager, EeUiManagerCall::Screen, 0, 0, 0) as u32;
-    // SAFETY: the manager owns the bitmap and all rectangles are valid for this call.
-    unsafe { bmpobj::ee_ge_bmp_stretch(counted(bitmap as usize), &a, &b, &c, screen) };
-}
-
 /// `BitmapSetOpacity`: `SetOpacity(o)`.
 pub(crate) fn bitmap_set_opacity(bitmap: isize, o: f32, op: impl FnOnce() -> isize) {
     if live(bitmap) {
@@ -171,9 +154,8 @@ mod tests {
             updates += 1;
             0
         };
-        bitmap_stretch(5, r, r, r, &mut record);
         rhombus_set_rect(6, r, &mut record);
         line_set_points(7, [1.0, 2.0, 3.0, 4.0], &mut record);
-        assert_eq!(updates, 3);
+        assert_eq!(updates, 2);
     }
 }

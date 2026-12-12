@@ -21,6 +21,7 @@ struct FakeHudHost {
     visible_ctls: BTreeSet<u32>,
     status_bars: BTreeMap<u32, (i32, i32)>,
     help_ids: BTreeMap<u32, u32>,
+    improvement_help: BTreeMap<u32, String>,
     queue_counts: BTreeMap<u32, i32>,
     portrait: PortraitFace,
     minimap: MinimapSnapshot,
@@ -114,6 +115,7 @@ impl FakeHudHost {
                 [0.60, 0.85, 0.55, 0.55],
             ],
             show_camera_lines: true,
+            flare: None,
         };
 
         FakeHudHost {
@@ -124,6 +126,7 @@ impl FakeHudHost {
             visible_ctls,
             status_bars: BTreeMap::new(),
             help_ids,
+            improvement_help: BTreeMap::new(),
             queue_counts: BTreeMap::new(),
             portrait: PortraitFace::default(),
             minimap,
@@ -212,6 +215,10 @@ impl HudHost for FakeHudHost {
             return None;
         }
         self.status_bars.get(&control).copied()
+    }
+
+    fn improvement_help(&mut self, ctl: &ControlDef) -> Option<String> {
+        self.improvement_help.get(&ctl.index).cloned()
     }
 
     fn control_help_id(&mut self, control: u32) -> u32 {
@@ -824,6 +831,23 @@ fn form11_db_fails_loudly_on_missing_or_corrupt_csv_tables() {
 }
 
 #[test]
+fn hovered_improvements_replace_static_help_and_restore_it_after_the_pointer_moves() {
+    let mut host = FakeHudHost::with_unit_selected();
+    for index in [CTL_HP_BAR, CTL_UPGRADE_FIRST] {
+        assert!(!crate::iced_ui::creates_toolkit_control(FORM_MAIN_GAME, index));
+        host.visible_ctls.insert(index);
+        host.help_ids.insert(index, IDS_HELP_CHAT);
+        host.improvement_help.insert(index, "+ 25".into());
+        let help = |host: &mut FakeHudHost| {
+            Snapshot::read(host).controls.into_iter().find(|ctl| ctl.index == index).unwrap().help
+        };
+        assert_eq!(help(&mut host), "+ 25");
+        host.improvement_help.remove(&index);
+        assert_eq!(help(&mut host), "Chat (Enter)");
+    }
+}
+
+#[test]
 fn help_uses_the_database_string_unless_a_writer_overrides_it() {
     let db = Form11Db::parse_bytes(
         include_bytes!(concat!(env!("CARGO_MANIFEST_DIR"), "/../../data/db/dbuiback.csv")),
@@ -1414,4 +1438,19 @@ fn blink_rates_and_face_opacity_follow_the_hud_table() {
         ctl.blink_start = None;
         assert_eq!(screen.button_opacity(&ctl), 1.0);
     }
+}
+
+#[test]
+fn editor_refresh_updates_and_clears_ping_while_keeping_last_image_and_camera() {
+    let mut mm = MinimapSnapshot::from_gpu_readback(1, 1, vec![128; 4], [[0.5; 4]; 4], false);
+    let original = mm.clone();
+    let ping = ee_iced::hud_widgets::MinimapFlare {
+        image: image::Handle::from_rgba(1, 1, vec![255; 4]),
+        bounds: [0.4, 0.4, 0.1, 0.1],
+    };
+    mm.refresh(MinimapSnapshot { flare: Some(ping.clone()), ..Default::default() });
+    assert_eq!(mm.flare, Some(ping));
+    assert_eq!(mm.source, original.source);
+    mm.refresh(MinimapSnapshot::default());
+    assert_eq!(mm, original);
 }

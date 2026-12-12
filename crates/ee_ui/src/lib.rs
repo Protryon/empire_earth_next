@@ -10,8 +10,6 @@
 // only those.
 #![cfg_attr(not(windows), allow(clippy::unnecessary_cast, clippy::useless_conversion))]
 
-pub(crate) mod background;
-pub mod bgobj;
 pub(crate) mod button;
 pub(crate) mod button_variants;
 pub mod buttonobj;
@@ -49,10 +47,10 @@ pub mod labelobj;
 pub(crate) use ee_base::plat_ui::layout;
 pub(crate) mod list;
 pub mod listobj;
-pub mod lle_bg_edit;
 pub mod lle_combo;
 pub mod lle_control;
 pub mod lle_cpp;
+pub mod lle_edit;
 pub mod lle_form;
 pub mod lle_hosts;
 #[cfg(not(test))]

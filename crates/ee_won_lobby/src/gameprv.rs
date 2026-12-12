@@ -38,8 +38,8 @@ use ee_won_net::cdkeystore::{
 };
 use ee_won_net::cfgobject::ee_won_cfgo_parse_top_level;
 use ee_won_net::cfgparser::{
-    ee_won_cfgp_abort_reason, ee_won_cfgp_add_define, ee_won_cfgp_free, ee_won_cfgp_new, ee_won_cfgp_open_file,
-    ee_won_cfgp_set_field, EeWonCfgParser, EeWonCfgpField,
+    ee_won_cfgp_abort_reason, ee_won_cfgp_free, ee_won_cfgp_new, ee_won_cfgp_open_file, ee_won_cfgp_set_field,
+    EeWonCfgParser, EeWonCfgpField,
 };
 use ee_won_net::netmade::ee_won_netmade_udp_manager;
 use ee_won_net::servctx::ee_won_ctx_make;
@@ -420,22 +420,6 @@ fn game_prv_host(prv_ptr: *mut c_void, op: EeWonLobbyPrvOp, a: isize) -> isize {
             set_resource_folder(&dir);
             0
         }
-        O::DefineAdd => {
-            // SAFETY: `a` points to `[k_ptr, k_len, v_ptr, v_len]`
-            let t = unsafe { &*(a as *const [usize; 4]) };
-            // SAFETY: `tmp_parser` and slices are valid
-            unsafe {
-                ee_won_cfgp_add_define(
-                    p.tmp_parser as *mut EeWonCfgParser,
-                    t[0] as *const u8,
-                    t[1],
-                    t[2] as *const u8,
-                    t[3],
-                    false,
-                );
-            }
-            0
-        }
         O::ReadMaster => match crate::lobby_data::load() {
             Ok(()) => 1,
             Err(reason) => {
@@ -452,7 +436,6 @@ fn game_prv_host(prv_ptr: *mut c_void, op: EeWonLobbyPrvOp, a: isize) -> isize {
                 1
             }
         }
-        O::InitFuncRun => 1, // Only the scripted host supplies a post-initialization callback.
         O::InitErrorSet => {
             let g = gstr_from_ascii(prv_text(a));
             let old = std::mem::replace(&mut p.init_error, g);
@@ -709,7 +692,6 @@ fn game_prv_host(prv_ptr: *mut c_void, op: EeWonLobbyPrvOp, a: isize) -> isize {
             ee_won_logicmgr_call(p.logic_mgr, EeWonLogicMgrCall::AddLogic, p.logics[idx] as isize, 0);
             0
         }
-        _ => 0,
     }
 }
 

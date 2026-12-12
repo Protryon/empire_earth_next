@@ -4,8 +4,7 @@
 //! redrawn), the toolbar's quick load and quick save (`EESEEQuickLoad`, `EESEEQuickSave`: the editor's shared quick
 //! save/load action, referenced while the event lives, shown loaded or saved through a quick save action); and the
 //! trigger screens' controls' events (`EESEESliderChange`: the slider's value times a scale plus an offset printed
-//! into a label through the host's `sprintf` of the event's format; `EESEECheckDisplay`: controls shown while a check
-//! box is checked; `EESEEUseObjectArea`: a scenario combo box refilled with the areas or the objects as the area
+//! into a label through the host's `sprintf` of the event's format; `EESEEUseObjectArea`: a scenario combo box refilled with the areas or the objects as the area
 //! radio or another was checked, its first line picked); and the effect editors' own events
 //! (`EESETSETCAMGModifyObject`: an object moved into or out of a military group by the list clicked;
 //! `EESETSETMSDCameraScrollChange`: the dialogue's camera scroll speed shown; `EESETSETSAAAttributeChange`: the AI
@@ -25,8 +24,6 @@ pub const EE_SCREENS_SEE_QUICK_LOAD: u32 = 3;
 pub const EE_SCREENS_SEE_QUICK_SAVE: u32 = 4;
 /// `EESEESliderChange` (its label, format, scale and offset: `ee_screens_see_slider`).
 pub const EE_SCREENS_SEE_SLIDER_CHANGE: u32 = 5;
-/// `EESEECheckDisplay` (its controls: `ee_screens_see_push_control`).
-pub const EE_SCREENS_SEE_CHECK_DISPLAY: u32 = 6;
 /// `EESEEUseObjectArea` (its label, combo box and area control: `ee_screens_see_object_area`).
 pub const EE_SCREENS_SEE_USE_OBJECT_AREA: u32 = 7;
 /// `EESETSETCAMGModifyObject` (the effect types `EeScreensSeEffects`, the effect controls: `ee_screens_see_objects`).
@@ -78,8 +75,6 @@ pub const EE_SCREENS_SEE_OP_RANGE: u32 = 10;
 /// The label p's text set to the value f0 printed by the NUL-terminated format q (`sprintf` into a `UWideString`,
 /// the float passed as a double as through the original's `...`).
 pub const EE_SCREENS_SEE_OP_SLIDER_TEXT: u32 = 11;
-/// The control p's display mode set to i0.
-pub const EE_SCREENS_SEE_OP_SET_DISPLAY: u32 = 12;
 /// The scenario combo box p refilled with the areas (i0 != 0) or the objects, the label q titled
 /// (`FillScenarioComboBox`).
 pub const EE_SCREENS_SEE_OP_FILL_SCENARIO: u32 = 13;
@@ -161,9 +156,6 @@ pub enum SeeKind {
         scale: f32,
         offset: f32,
     },
-    CheckDisplay {
-        controls: Vec<usize>,
-    },
     /// `area`: the control whose check means areas (compared with the event's entity)
     UseObjectArea {
         label: usize,
@@ -205,11 +197,6 @@ pub enum SeeKind {
     /// the trigger-only save (Ctrl+S, once `EEUIESaveScenarioTriggersOnly`): run by the editor form's host
     /// (`editor_form.rs`), not by `process_in`
     SaveTriggersOnly,
-    /// the instructions screen's trigger text export or import button (`editor_selt.rs`): run by the adapter
-    /// (`ee_screens_see_process`), not by `process_in`
-    Text {
-        import: bool,
-    },
 }
 
 impl SeeKind {
@@ -222,7 +209,6 @@ impl SeeKind {
             EE_SCREENS_SEE_SLIDER_CHANGE => {
                 SeeKind::SliderChange { label: 0, format: vec![0], scale: 0.0, offset: 0.0 }
             }
-            EE_SCREENS_SEE_CHECK_DISPLAY => SeeKind::CheckDisplay { controls: Vec::new() },
             EE_SCREENS_SEE_USE_OBJECT_AREA => SeeKind::UseObjectArea { label: 0, combo: 0, area: 0 },
             EE_SCREENS_SEE_CAMG_MODIFY_OBJECT => SeeKind::CamgModifyObject { ty: 0, first: 0, second: 0 },
             EE_SCREENS_SEE_MSD_CAMERA_SCROLL => SeeKind::MsdCameraScroll { ty: 0, controls: 0 },
@@ -242,8 +228,6 @@ impl SeeKind {
                 what: crate::screens::editor_terrain::EE_SCREENS_SETN_COLOR_CHANGE,
             },
             crate::screens::editor_form::EE_SCREENS_SEE_SAVE_TRIGGERS_ONLY => SeeKind::SaveTriggersOnly,
-            crate::screens::editor_selt::EE_SCREENS_SEE_TEXT_EXPORT => SeeKind::Text { import: false },
-            crate::screens::editor_selt::EE_SCREENS_SEE_TEXT_IMPORT => SeeKind::Text { import: true },
             EE_SCREENS_SEE_QUICK_LOAD | EE_SCREENS_SEE_QUICK_SAVE => {
                 call(h, EE_SCREENS_SEE_OP_REFERENCE, object, [0; 2], [0.0; 4]);
                 if kind == EE_SCREENS_SEE_QUICK_LOAD {
@@ -271,13 +255,6 @@ impl SeeKind {
             *format = to_format.iter().copied().take_while(|&b| b != 0).chain(core::iter::once(0)).collect();
             *scale = to_scale;
             *offset = to_offset;
-        }
-    }
-
-    /// A control shown and hidden with the check box (the original's `mControls.push_back`).
-    pub fn push_control(&mut self, control: usize) {
-        if let SeeKind::CheckDisplay { controls } = self {
-            controls.push(control);
         }
     }
 
@@ -354,13 +331,6 @@ impl SeeKind {
                 call2(h, EE_SCREENS_SEE_OP_SLIDER_TEXT, *label, text, [0; 2], [value, 0.0, 0.0, 0.0]);
                 0
             }
-            SeeKind::CheckDisplay { controls } => {
-                let mode = i32::from(call(h, EE_SCREENS_SEE_OP_CHECKED, entity, [0; 2], [0.0; 4]) != 0);
-                for &control in controls {
-                    call(h, EE_SCREENS_SEE_OP_SET_DISPLAY, control, [mode, 0], [0.0; 4]);
-                }
-                0
-            }
             SeeKind::UseObjectArea { label, combo, area } => {
                 let areas = i32::from(entity == *area);
                 call2(h, EE_SCREENS_SEE_OP_FILL_SCENARIO, *combo, *label, [areas, 0], [0.0; 4]);
@@ -416,7 +386,7 @@ impl SeeKind {
                 0
             }
             // the editor form's host runs it (`ee_screens_see_process`)
-            SeeKind::SaveTriggersOnly | SeeKind::Text { .. } => 0,
+            SeeKind::SaveTriggersOnly => 0,
         }
     }
 
@@ -546,27 +516,6 @@ mod tests {
         if let SeeKind::SliderChange { format, .. } = &e {
             assert_eq!(format, b"%2.0f\0");
         }
-    }
-
-    #[test]
-    fn check_display_shows_its_controls_while_checked() {
-        let mut h = rec();
-        let mut e = SeeKind::new(&mut h, EE_SCREENS_SEE_CHECK_DISPLAY, 0).unwrap();
-        e.push_control(0x10);
-        e.push_control(0x20);
-        h.checked = true;
-        e.process(&mut h, 2);
-        h.checked = false;
-        e.process(&mut h, 2);
-        assert_eq!(
-            h.log,
-            [
-                "12 p16 [1, 0] [0.0, 0.0, 0.0, 0.0]",
-                "12 p32 [1, 0] [0.0, 0.0, 0.0, 0.0]",
-                "12 p16 [0, 0] [0.0, 0.0, 0.0, 0.0]",
-                "12 p32 [0, 0] [0.0, 0.0, 0.0, 0.0]"
-            ]
-        );
     }
 
     #[test]

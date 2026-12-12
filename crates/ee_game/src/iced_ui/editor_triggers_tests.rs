@@ -18,7 +18,6 @@ struct FakeTriggersHost {
     labels: BTreeMap<u32, String>,
     lists: BTreeMap<u32, Vec<String>>,
     selections: BTreeMap<u32, usize>,
-    sliders: BTreeMap<u32, i32>,
     visible: BTreeSet<u32>,
     checked: BTreeSet<u32>,
     object_mode: Option<ObjectMode>,
@@ -87,6 +86,7 @@ impl FakeTriggersHost {
             (30332, "Attribute"),
             (30335, "Amount"),
             (30337, "Use Amount"),
+            (30336, "Use Player Attribute"),
             (30338, "Type Of Condition"),
             (30341, "Technology"),
             (30343, "Diplomacy Towards"),
@@ -140,6 +140,7 @@ impl FakeTriggersHost {
         h.entries.selected = Some(0);
         h.draft.set(false, b"Intro Victory");
         h.draft.set(true, b"Checks victory resources");
+        h.draft.compare_player_attribute = true; // The sample leaves Use Amount unchecked.
         h.options = TriggerOptions { duration: "5".into(), on: true, looping: true, ..Default::default() };
         h.visible.insert(CTL_HIDE_UI_CHECKBOX);
         h.checked.insert(CTL_HIDE_UI_CHECKBOX);
@@ -188,10 +189,6 @@ impl EditorTriggersHost for FakeTriggersHost {
 
     fn is_checked(&mut self, control: u32) -> bool {
         self.checked.contains(&control)
-    }
-
-    fn slider_value(&mut self, control: u32) -> Option<i32> {
-        self.sliders.get(&control).copied()
     }
 
     fn trigger_rows(&mut self) -> TriggerRows {
@@ -246,15 +243,34 @@ fn the_amount_and_elapsed_time_controls_follow_the_selected_condition() {
     h.active_sub = Some(1);
     h.trigger_types.condition = 2;
     h.draft.set_number(0, "456");
-    h.checked.insert(CTL_CONDITION_USE_AMOUNT);
+    h.draft.compare_player_attribute = false;
     let snapshot = Snapshot::read(&mut h);
     let field = snapshot.detail_controls.iter().find(|d| d.id == CTL_CONDITION_NUM_EDIT).unwrap();
     assert_eq!(field.rect, [506.0, 646.0, 565.0, 665.0]);
     assert_eq!(field.text, "456");
-    h.checked.remove(&CTL_CONDITION_USE_AMOUNT);
+    let mut radio = EditorTriggersScreen::new(synthetic_assets(), snapshot);
+    assert_eq!(
+        radio.update(Message::ClickDetailControl(CTL_CONDITION_USE_ATTR)),
+        vec![Action::CompareConditionPlayer(true)]
+    );
+    h.draft.compare_player_attribute = true;
+    let details = Snapshot::read(&mut h).detail_controls;
+    assert!(details.iter().any(|d| d.id == CTL_CONDITION_USE_ATTR && d.checked));
+    assert!(details.iter().any(|d| d.id == CTL_CONDITION_USE_AMOUNT && !d.checked));
     assert!(!Snapshot::read(&mut h).detail_controls.iter().any(|d| d.id == CTL_CONDITION_NUM_EDIT));
     h.trigger_types.condition = 6;
-    h.checked.insert(CTL_CONDITION_CHECK_1);
+    let mut game = EditorTriggersScreen::new(synthetic_assets(), Snapshot::read(&mut h));
+    assert_eq!(
+        game.update(Message::ClickDetailControl(CTL_CONDITION_CHECK_1)),
+        vec![Action::SetConditionCheck(1, true)]
+    );
+    assert!(!game.snapshot.detail_controls.iter().any(|d| d.id == CTL_CONDITION_NUM_EDIT));
+    h.draft.condition_checks[1] = true;
+    h.draft.condition_checks[2] = true;
+    h.draft.hour.set(23);
+    let snapshot = Snapshot::read(&mut h);
+    let hour = snapshot.detail_controls.iter().find(|c| c.id == CTL_CONDITION_HOUR_SLIDER).unwrap();
+    assert_eq!(hour.thumb, Some([574, 668, 593, 687]));
     let mut screen = EditorTriggersScreen::new(synthetic_assets(), Snapshot::read(&mut h));
     assert_eq!(
         screen.update(Message::EditText { control: CTL_CONDITION_NUM_EDIT_1, text: "1234567".into() }),
@@ -382,9 +398,9 @@ fn snapshot_reads_live_area_coords_hour_slider_status_and_string_table_labels() 
     let mut g = FakeTriggersHost::with_strings();
     g.active_sub = Some(1);
     g.trigger_types.condition = 6; // GameAttribute
-    g.checked.insert(CTL_CONDITION_CHECK_2);
+    g.draft.condition_checks[2] = true;
     g.draft.condition_numbers = ["60".into(), "300".into()];
-    g.sliders.insert(CTL_CONDITION_HOUR_SLIDER, 14);
+    g.draft.hour.set(14);
     g.strings.insert(30399, "Stunde mindestens".into());
     g.strings.insert(30304, "Neu".into());
     let gsnap = Snapshot::read(&mut g);
@@ -521,10 +537,7 @@ fn update_dispatches_condition_effect_object_and_area_events() {
     screen.update(Message::SelectConditionType(ConditionType::PlayerAttribute));
     assert_eq!(
         screen.update(Message::PropertyChanged(PropertyChange::Toggle(4, false))),
-        vec![Action::ScenarioControlEvent {
-            control: CTL_CONDITION_USE_ATTR,
-            event: EE_SCREENS_SE_CONDITION_PLAYER_RESOURCE,
-        }]
+        vec![Action::CompareConditionPlayer(true)]
     );
 
     // Effects & Actions sub-screen

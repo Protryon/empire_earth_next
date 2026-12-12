@@ -48,7 +48,10 @@ pub(crate) fn call(c: &mut impl Cpp, group: usize, op: u32, a: i64, b: i64, cc: 
         },
         // Open verifies the database slots. The HUD binds these through its status box writers.
         EE_SCREENS_MGR_OP_BOX_BIND => debug_assert!(crate::iced_ui::hud_model::owns_control(b as u32)),
-        EE_SCREENS_MGR_OP_BOX_PAIR => c.mg_box_pair(group, a as u32),
+        EE_SCREENS_MGR_OP_BOX_PAIR => {
+            let slot = crate::iced_ui::hud::CTL_UPGRADE_FIRST + a as u32;
+            debug_assert!(crate::iced_ui::hud_model::owns_control(slot));
+        }
         EE_SCREENS_MGR_OP_ICON_BAR => {
             let bar = c.mg_control(group, EE_SCREENS_MGC_UNIT_ICON_BAR);
             if bar != 0 {

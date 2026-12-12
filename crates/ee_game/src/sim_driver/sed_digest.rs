@@ -663,15 +663,7 @@ fn control_text(name: &str, index: usize, control: usize) -> String {
 pub fn controls_digest(condition: bool, out: &mut Vec<String>) {
     let (labels, sliders, checks, radios, combos, scenario, lists) = if condition {
         let t = x::condition_controls();
-        (
-            t.labels.to_vec(),
-            vec![t.slider],
-            t.checks.to_vec(),
-            t.radios.to_vec(),
-            t.combos.to_vec(),
-            t.scenario.to_vec(),
-            vec![],
-        )
+        (Vec::new(), Vec::new(), Vec::new(), Vec::new(), t.combos.to_vec(), t.scenario.to_vec(), vec![])
     } else {
         let t = x::effect_controls();
         (
@@ -694,6 +686,25 @@ pub fn controls_digest(condition: bool, out: &mut Vec<String>) {
     }
     for (i, &c) in checks.iter().enumerate() {
         out.push(format!("{} checked={}", control_text("check", i, c), h(O::CheckIsChecked, c, &[])));
+    }
+    if condition {
+        let model = x::editor_snapshot();
+        let ty = model.trigger_types.condition;
+        for (i, caption) in model.trigger_draft.condition_captions.items.iter().enumerate() {
+            let text = caption.text(model.trigger_draft.hour.value(), editor_string);
+            out.push(format!("  label{i} mode={} '{text}'", u8::from(caption.visible)));
+        }
+        out.push("  label4 mode=0 ''".into());
+        let mode = u8::from(ty == 6 && model.trigger_draft.condition_checks[2]);
+        out.push(format!("  slider0 mode={mode} value={}", model.trigger_draft.hour.value()));
+        for (i, checked) in model.trigger_draft.condition_checks.iter().enumerate() {
+            let mode = u8::from(ty == 6 || (ty == 4 && i < 2));
+            out.push(format!("  check{i} mode={mode} checked={}", u8::from(*checked)));
+        }
+        let mode = u8::from(ty == 2);
+        for i in 0..2 {
+            out.push(format!("  radio{i} mode={mode}"));
+        }
     }
     for (i, &r) in radios.iter().enumerate() {
         out.push(control_text("radio", i, r));
@@ -721,9 +732,9 @@ pub fn controls_digest(condition: bool, out: &mut Vec<String>) {
 
 /// A control's class: a shell's is the class its kind replaces.
 pub fn type_name(control: usize) -> String {
-    let shell = h(O::ShellOf, control, &[]) as usize;
-    if shell != 0 {
-        return super::sim_ops::ht(super::sim_ops::EeSimDriverSim::ShellKindName, shell, 0);
+    #[cfg(not(test))]
+    if let Some(name) = crate::screens::shells_ffi::with_kind(control as _, |kind, _| kind.name()) {
+        return name.to_string_lossy().into_owned();
     }
     control_class(control)
 }
@@ -992,6 +1003,16 @@ fn toolbar_control(
 fn unit_control(i: u32, group: &str, model: &crate::screens::editor_form::EditorModel) -> Option<String> {
     use crate::screens::editor_unit::{UnitFilter, UnitPalette, EE_SCREENS_SEUN_IDS_SORT};
     let first = model.unit_start?;
+    if i == first + 10 {
+        let classes = &model.unit_classes;
+        let n = classes.labels.len();
+        let selected = selection_text(classes.selected.map(|i| i as u32));
+        let mut line=format!("  c{i} EEUIFSELBUnitList id=0x3f1 ix={i} g={group} r=0,125,211,605 m=1 bg=0.4,0,0,0 b=3 h=0 fg=0.996078,0.968627,0.12549 tr=1 fh=11 '' n={n} sel={selected}");
+        for (k, label) in classes.labels.iter().take(6).enumerate() {
+            line += &format!("{}'{label}'", if k == 0 { " " } else { "|" });
+        }
+        return Some(line);
+    }
     if let Some(filter) = UnitFilter::at(first, i) {
         let (left, top, right) = match filter {
             UnitFilter::World => (0, 30, 139),
@@ -1985,7 +2006,7 @@ mod tests {
         for (slot, checked) in [(56, 1), (57, 0), (59, 0), (61, 1), (66, 0), (67, 1), (68, 0)] {
             assert!(unit_control(slot, "6", &m).unwrap().contains(&format!(" k={checked} ")));
         }
-        assert!(unit_control(65, "6", &m).is_none());
+        assert!(unit_control(65, "6", &m).unwrap().contains("EEUIFSELBUnitList id=0x3f1"));
         assert!(unit_control(71, "6", &m).unwrap().contains("EEUIFSEBRotation id=0x3f5"));
     }
 

@@ -217,8 +217,6 @@ pub const EE_SCREENS_SEPL_OP_LIST_CLEAR: u32 = 60;
 pub const EE_SCREENS_SEPL_OP_LINE_COUNT: u32 = 61;
 /// -> the edit box p0's first line as `atoi` reads it.
 pub const EE_SCREENS_SEPL_OP_EDIT_ATOI: u32 = 62;
-/// The instructions edit p0 routes Enter to screen event i0.
-pub const EE_SCREENS_SEPL_OP_ENTER_EVENT: u32 = 63;
 /// The label p0's text set to a text (i0 as `EE_SCREENS_SEPL_TEXT_*`, i1 the string, i2 the number).
 pub const EE_SCREENS_SEPL_OP_LABEL_TEXT: u32 = 64;
 /// Player i0's engine choice i1 applied to its computer player (resolved from the seed and the slot when random;
@@ -437,6 +435,14 @@ pub trait SeplHost {
 
     /// The two hosts that change the active player notify the unit and technology tabs.
     fn player_changed(&mut self) {}
+
+    fn class_row(
+        &mut self,
+        id: i32,
+        _sort: crate::screens::editor_unit::UnitSort,
+    ) -> crate::screens::editor_unit::classes::ClassRow {
+        crate::screens::editor_unit::classes::ClassRow { id, ..Default::default() }
+    }
 
     fn technology_lists(&mut self, request: tech::Request) -> tech::Lists {
         self.op(EE_SCREENS_SEPL_OP_FILL_TECHS, [0; 3], &mut request.query(), &mut [0.0; 4]);

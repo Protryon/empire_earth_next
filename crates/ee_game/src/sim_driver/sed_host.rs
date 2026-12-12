@@ -29,8 +29,7 @@ pub enum EeSimDriverSed {
     GroupEntity,
     // the controls
     ShellOp,
-    ShellOf,
-    DisplayMode,
+    DisplayMode = Self::ShellOp as u32 + 2,
     ControlId,
     ControlIndex,
     ControlType,
@@ -72,8 +71,7 @@ pub enum EeSimDriverSed {
     EditLineCount,
     EditText,
     EditSetText,
-    EditSetNumber,
-    EditEnter,
+    EditEnter = Self::EditSetText as u32 + 2,
     SliderValue,
     SliderMax,
     SliderSetValue,
@@ -88,11 +86,7 @@ pub enum EeSimDriverSed {
     // The terrain palette and its bitmap are read from the model. Preserve subsequent operation IDs.
     AlignmentHas = Self::FontHeight as u32 + 15,
     AlignmentGet,
-    BrushRect,
-    BrushHighlight,
-    BrushCentered,
-    BrushSize,
-    EdgeScrollEdges = Self::BrushSize as u32 + 2,
+    EdgeScrollEdges = Self::AlignmentGet as u32 + 6,
     LoadThreadPostDone,
     LoadThreadWaitDone,
     LoadThreadClearDone,
@@ -116,8 +110,7 @@ pub enum EeSimDriverSed {
     // the world
     /// the world's map (0 without one): its terrain for the digest and the ghosts
     WorldMap,
-    MapTile,
-    MapGetTile,
+    MapGetTile = Self::WorldMap as u32 + 2,
     TerrainColorType,
     ViewportRect,
     OptionsPlayerColor,
@@ -143,8 +136,7 @@ pub enum EeSimDriverSed {
     SmTimedCount,
     SmTimedEffect,
     SmTimedTime,
-    SmGetNames,
-    SmFindCondition,
+    SmFindCondition = Self::SmTimedTime as u32 + 2,
     SmFindEffect,
     SmFindObject,
     SmObjectIndex,
@@ -204,8 +196,7 @@ pub enum EeSimDriverSed {
     AreaText,
     AreaSelectMode,
     AreaHasRectangle,
-    AreaRect,
-    AreaHasAnchor,
+    AreaHasAnchor = Self::AreaHasRectangle as u32 + 2,
     AreaAnchorX,
     AreaAnchorY,
     AreaSetRectangle,
@@ -232,37 +223,9 @@ pub enum EeSimDriverSed {
     ChunkSavePersistent,
     ChunkSaveToFile,
     ChunkLoadFromFile,
-    // the civilization builder (sed_civ.rs)
-    UiFormById,
-    UiFormControlById,
-    UiFormShellOf,
-    UiFormTypeName,
-    UiFormCount,
-    UiFormStacked,
-    UiPop,
-    IsCivList,
-    CivListReset,
-    CivListTabbedTo,
-    CivListCopyData,
-    ControlTabable,
-    ListAutoSelect,
-    ListHasSelection,
-    ListSelectionIndex,
-    ListCopiedHasSelection,
-    ListDrawCount,
-    ListDataEquals,
-    ProcessEventOn,
-    CivEdit,
-    CivTimer,
-    CivBlink,
-    EditorCivilization,
-    CivSave,
-    WideNew,
-    WideText,
-    // the steps' action and end (sed_run.rs)
-    C12ActionNew,
+    // The civilization builder uses its own model. Keep the step operation IDs stable.
+    C12ActionNew = Self::ChunkLoadFromFile as u32 + 27,
     C12DoneNew,
-    C12Dereference,
 }
 
 use EeSimDriverSed as O;
@@ -637,7 +600,6 @@ fn direct(op: O, p: usize, a: &[i64; 6], f: &[f32; 4], s: Option<&[u8]>) -> Opti
     use ee_ui::direct as ui;
     use ee_ui::formobj::EeUiFormCall as F;
     use ee_ui::groupobj::EeUiEntityGroupCall as G;
-    use ee_ui::managerobj::EeUiManagerCall as M;
     let _ = f;
     let cpp = p as *mut c_void;
     let null = std::ptr::null_mut::<c_void>();
@@ -645,7 +607,7 @@ fn direct(op: O, p: usize, a: &[i64; 6], f: &[f32; 4], s: Option<&[u8]>) -> Opti
     let button = |call: B, x: isize| ui::button_call(cpp, call, x, 0).unwrap_or(0) as i64;
     let r = match op {
         // the editor form and its groups (ee_ui formobj.rs, groupobj.rs: the form is its UIForm base)
-        O::ControlById | O::UiFormControlById => ui::form_call(cpp, F::ControlById, a[0] as u32 as isize, 0) as i64,
+        O::ControlById => ui::form_call(cpp, F::ControlById, a[0] as u32 as isize, 0) as i64,
         O::FormControl => ui::control(cpp, a[0] as u32) as i64,
         O::FormControlCount => ui::form_call(cpp, F::ControlCount, 0, 0) as u32 as i64,
         O::FormGroupCount => ui::form_call(cpp, F::ControlGroupCount, 0, 0) as u32 as i64,
@@ -665,7 +627,6 @@ fn direct(op: O, p: usize, a: &[i64; 6], f: &[f32; 4], s: Option<&[u8]>) -> Opti
         O::IsButton => i64::from(ui::is(ui::Kind::Button, cpp)),
         O::IsCheck => i64::from(ui::control_is(cpp, ee_ui::controlobj::EeUiControlKind::CheckBox)),
         O::IsList => i64::from(ui::control_is(cpp, ee_ui::controlobj::EeUiControlKind::LBString)),
-        O::IsCivList => i64::from(ui::control_is(cpp, ee_ui::controlobj::EeUiControlKind::CivList)),
         O::IsCombo => i64::from(ui::is(ui::Kind::Combo, cpp)),
         O::IsEdit => i64::from(ui::is(ui::Kind::Edit, cpp)),
         O::IsSlider => i64::from(ui::is(ui::Kind::Slider, cpp)),
@@ -707,9 +668,6 @@ fn direct(op: O, p: usize, a: &[i64; 6], f: &[f32; 4], s: Option<&[u8]>) -> Opti
             ui::list_op(cpp, ee_ui::obj::EeUiOp::ListChangeSelection, i, fire, scroll);
             0
         }
-        O::ListHasSelection => {
-            i64::from(ui::list_call(cpp, ee_ui::listobj::EeUiListCall::HasSelection, 0, 0).unwrap_or(0) != 0)
-        }
         O::EditGeText => ui::edit_call(cpp, ee_ui::editobj::EeUiEditCall::Text, 0, 0).unwrap_or(0) as i64,
         O::EditLineCount => {
             ui::edit_call(cpp, ee_ui::editobj::EeUiEditCall::LineCount, 0, 0).unwrap_or(0) as u32 as i64
@@ -728,14 +686,6 @@ fn direct(op: O, p: usize, a: &[i64; 6], f: &[f32; 4], s: Option<&[u8]>) -> Opti
         O::LabelLineCount => {
             ui::label_call(cpp, ee_ui::labelobj::EeUiLabelCall::LineCount, 0, 0).unwrap_or(0) as u32 as i64
         }
-        // the UI manager (the game's: gUIManager)
-        O::UiFormById => ui::form_by_id(ui::manager_of(null), a[0] as u32) as i64,
-        O::UiFormCount => ui::manager_call(ui::manager_of(null), M::FormCount, 0, 0, 0) as u32 as i64,
-        O::UiFormStacked => ui::manager_call(ui::manager_of(null), M::StackedForm, a[0] as u32 as isize, 0, 0) as i64,
-        O::UiPop => {
-            ui::manager_call(ui::manager_of(null), M::Pop, 0, 0, 0);
-            0
-        }
         // the world, the ghosts, the brush (the Rust bodies the C++ forwarded to)
         O::WorldMap => gc::map::world_map() as i64,
         O::NodeUnitPlayer => gc::records::unit_player(p) as i64,
@@ -747,7 +697,6 @@ fn direct(op: O, p: usize, a: &[i64; 6], f: &[f32; 4], s: Option<&[u8]>) -> Opti
             0
         }
         // the scenario manager's lists and texts (ee_sim scenario entry.rs)
-        O::SmGetNames => 0,
         O::SmObjectIndex => {
             let objects = ee_sim::scenario::lists::EE_SCENARIO_LIST_OBJECTS;
             en::ee_scenario_en_list(cpp, en::EE_SCENARIO_LS_INDEX_OF, objects, 0, 0, a[0] as *mut c_void) as i32 as i64
@@ -767,11 +716,6 @@ fn direct(op: O, p: usize, a: &[i64; 6], f: &[f32; 4], s: Option<&[u8]>) -> Opti
             en::ee_scenario_en_list(cpp, en::EE_SCENARIO_LS_MOVE, list, from, up, null);
             0
         }
-        // the civilization builder (screens civ_whole_ffi.rs)
-        #[cfg(not(test))]
-        O::CivEdit => crate::screens::civ_whole_ffi::ee_screens_cb_edit_civilization() as i64,
-        #[cfg(not(test))]
-        O::CivBlink => crate::screens::civ_whole_ffi::ee_screens_cb_set_blinking(a[0] != 0) as i64,
         O::C12ActionNew => crate::won_glue::new_rust_simple_action(2, p) as i64,
         #[cfg(not(test))]
         O::AlignmentHas => i64::from(crate::screens::editor_hosts::seet_alignment_has(p)),
@@ -909,7 +853,6 @@ fn scenario(op: O, p: usize, a: &[i64; 6], f: &[f32; 4], s: Option<&CStr>) -> Op
         O::ObjectUnitAt => store::with_object(elem_id(), |ob| ob.mUnits.items[index] as i64).unwrap_or(0),
         O::AreaSelectMode => store::with_area(elem_id(), |ar| ar.mFields.mSelectMode as i64).unwrap_or(0),
         O::AreaHasRectangle => store::with_area(elem_id(), |ar| ar.mFields.mHasRectangle as i64).unwrap_or(0),
-        O::AreaRect => p as i64,
         O::AreaHasAnchor => store::with_area(elem_id(), |ar| ar.mFields.mHasAnchor as i64).unwrap_or(0),
         O::AreaAnchorX => store::with_area(elem_id(), |ar| ar.mFields.mAnchor.mX as i64).unwrap_or(0),
         O::AreaAnchorY => store::with_area(elem_id(), |ar| ar.mFields.mAnchor.mY as i64).unwrap_or(0),
@@ -1321,7 +1264,8 @@ pub fn line_count(list: usize) -> u32 {
 
 /// A control's trigger event (0: none).
 pub fn trigger_event(control: usize, trigger: u32) -> usize {
-    super::sim_ops::h(super::sim_ops::EeSimDriverSim::ControlTriggerEvent, control, &[trigger as i64]) as usize
+    ee_ui::direct::control_call(control as _, ee_ui::controlobj::EeUiControlCall::TriggerEvent, trigger as isize, 0)
+        as usize
 }
 
 /// An event processed by the editor form for `control`.
@@ -1329,16 +1273,12 @@ pub fn process_event(event: usize, control: usize) {
     h(O::ProcessEvent, event, &[control as i64]);
 }
 
-/// The trigger tab's condition screen's controls (EESETSConditionControls: 20 pointers).
+/// The trigger tab's condition screen's controls (EESETSConditionControls: 9 pointers).
 #[repr(C)]
 pub struct CondControls {
-    pub labels: [usize; 5],
     pub combos: [usize; 3],
     pub scenario: [usize; 4],
-    pub checks: [usize; 3],
     pub players: [usize; 2],
-    pub radios: [usize; 2],
-    pub slider: usize,
 }
 
 /// The effect screen's controls (EESETSEffectControls: 46 pointers).
@@ -1520,7 +1460,7 @@ mod tests {
 
     #[test]
     fn layouts() {
-        assert_eq!(std::mem::size_of::<CondControls>(), 20 * std::mem::size_of::<usize>());
+        assert_eq!(std::mem::size_of::<CondControls>(), 9 * std::mem::size_of::<usize>());
         assert_eq!(std::mem::size_of::<EffControls>(), 46 * std::mem::size_of::<usize>());
         let r = [4.0f32, 1.0, 3.0, 2.0]; // bottom, left, right, top
         assert_eq!(rect(r.as_ptr() as usize), [1.0, 2.0, 3.0, 4.0]);

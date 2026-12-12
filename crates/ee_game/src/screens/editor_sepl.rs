@@ -36,10 +36,6 @@ pub const EE_SCREENS_SEPX_SET_OPTIONS_ENGINE: u32 = 54;
 pub const EE_SCREENS_SEPX_APPLY_ENGINE: u32 = 55;
 pub const EE_SCREENS_SEPX_AI_GET: u32 = 60;
 pub const EE_SCREENS_SEPX_AI_SET: u32 = 70;
-/// Screen events, installation on a control, and reference release.
-pub const EE_SCREENS_SEPX_EVENT_SCREEN: u32 = 84;
-pub const EE_SCREENS_SEPX_SET_TRIGGER: u32 = 85;
-pub const EE_SCREENS_SEPX_EVENT_RELEASE: u32 = 86;
 /// `new EESEAChangeWorldPlayerCount(i0)`, `gUserInterface->PostAction(p0)`, its `Dereference()`.
 pub const EE_SCREENS_SEPX_COUNT_ACTION: u32 = 87;
 pub const EE_SCREENS_SEPX_POST_ACTION: u32 = 88;
@@ -79,7 +75,6 @@ const TT_HEROES: i32 = 2;
 const TT_TECHNOLOGIES: i32 = 3;
 /// `kAIKindHero`
 const AI_KIND_HERO: i32 = 0x1b;
-const TRIGGER_ENTER: i32 = 0x3f1;
 
 /// One statement: `x(op, p, i, f)` with p the three handles; the answer, i and f as the C++ leaves them.
 pub type Sepx<'a> = dyn FnMut(u32, [usize; 3], &mut [i32; 4], &mut [f32; 4]) -> i32 + 'a;
@@ -142,12 +137,6 @@ pub fn compose(x: &mut Sepx, op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [
                 }
                 _ => 0,
             }
-        }
-        EE_SCREENS_SEPL_OP_ENTER_EVENT => {
-            let event = mk(x, EE_SCREENS_SEPX_EVENT_SCREEN, p, ii);
-            st(x, EE_SCREENS_SEPX_SET_TRIGGER, [p[0], event, 0], [TRIGGER_ENTER, 0, 0, 0]);
-            st(x, EE_SCREENS_SEPX_EVENT_RELEASE, [0, event, 0], [0; 4]);
-            0
         }
         EE_SCREENS_SEPL_OP_POST_PLAYER_COUNT => {
             let action = mk(x, EE_SCREENS_SEPX_COUNT_ACTION, p, ii);
@@ -280,7 +269,6 @@ unsafe fn make(x: &mut Sepx, p: [usize; 3]) -> i32 {
     use crate::screens::editor_elevation::EE_SCREENS_SEPL_LABEL_BG;
     use crate::screens::editor_map::EE_SCREENS_SEPL_FG_WHITE;
     use crate::screens::editor_object::{EE_SCREENS_SEPL_COMBO_PLAYER, EE_SCREENS_SEPL_COMBO_SCENARIO};
-    use crate::screens::editor_unit::EE_SCREENS_SEPL_LIST_UNIT_TYPES;
     use crate::screens::shells::*;
     // SAFETY: the contract
     let c = unsafe { *(p[1] as *const EeScreensSeplCtl) };
@@ -454,13 +442,7 @@ unsafe fn make(x: &mut Sepx, p: [usize; 3]) -> i32 {
             let h = match c.extra[0] {
                 EE_SCREENS_SEPL_LIST_EFFECT => made(x, EE_SCREENS_SEPX_MAKE_LIST_EFFECT, rect, [0; 4]),
                 _ => {
-                    // the unit tab's lists (once EESEUnitNewList): the class list or the cargo list by kind
-                    use crate::screens::shells_unit::{EE_SCREENS_SK_CARGO_LIST, EE_SCREENS_SK_UNIT_CLASS_LIST};
-                    let kind = if c.extra[0] == EE_SCREENS_SEPL_LIST_UNIT_TYPES {
-                        EE_SCREENS_SK_UNIT_CLASS_LIST
-                    } else {
-                        EE_SCREENS_SK_CARGO_LIST
-                    };
+                    let kind = crate::screens::shells_unit::EE_SCREENS_SK_CARGO_LIST;
                     made(x, EE_SCREENS_SEPX_MAKE_LIST_UNIT, sized(whole(c.w), whole(c.h)), [kind as i32, 0, 0, 0])
                 }
             };

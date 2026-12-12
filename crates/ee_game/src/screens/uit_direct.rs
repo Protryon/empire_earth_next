@@ -297,19 +297,6 @@ pub(crate) fn sbm_is_command(button: usize) -> bool {
     with_rec!(button, StatusButton, SbbF, |r| r.mIsCommand)
 }
 
-pub(crate) fn mm_set_show_flare(map: usize, show: bool) {
-    with_rec!(map, MiniMap, MmF, |r| r.mShowFlare = show)
-}
-pub(crate) fn mm_set_flare_blink(map: usize, blink: bool) {
-    with_rec!(map, MiniMap, MmF, |r| r.mFlareBlink = blink)
-}
-pub(crate) fn mm_show_flare(map: usize) -> bool {
-    with_rec!(map, MiniMap, MmF, |r| r.mShowFlare)
-}
-pub(crate) fn mm_flare_blink(map: usize) -> bool {
-    with_rec!(map, MiniMap, MmF, |r| r.mFlareBlink)
-}
-
 pub(crate) fn um_set_in_editor(manager: usize) {
     with_rec!(manager, UiManager, UmF, |r| r.mInScenarioEditor = true)
 }
@@ -898,12 +885,6 @@ pub(crate) fn ghost_type(ghost: u32) -> u32 {
     { ClassView::of(&t, class as u64) }.map_or(0, |c| c.unit_type() as u32)
 }
 
-/// `reinterpret_cast<const UIDbDataForms*>(data)->mFormID` (`uint32_t` of the `int32_t`).
-pub(crate) fn um_form_data_id(data: usize) -> u32 {
-    // SAFETY: the shim's contract: a live form record
-    unsafe { (*ui(data).cast::<ee_ui::formobj::DbForm>()).form_id as u32 }
-}
-
 // ---- gWorld's flags and counts, a unit's player and tile node, the form's mouse mode (the world's members the
 // layout places; the form's record)
 
@@ -1150,7 +1131,10 @@ pub(crate) fn improvement_step(unit: usize, attribute: i64) -> f32 {
     up_factor(attribute, unit).map_or(0.0, |f| f.mOffset)
 }
 pub(crate) fn up_cost_factor(call: usize, unit: usize) -> f32 {
-    up_factor(up_attribute(call), unit).map_or(0.0, |f| f.mScale)
+    improvement_cost_factor(unit, up_attribute(call))
+}
+pub(crate) fn improvement_cost_factor(unit: usize, attribute: i64) -> f32 {
+    up_factor(attribute, unit).map_or(0.0, |f| f.mScale)
 }
 /// `gUnitClassTable[R(rec)->mNode->mData->mUnitClass] != NULL`.
 pub(crate) fn mf_node_class_exists(rec: usize) -> bool {
@@ -1320,10 +1304,6 @@ pub(crate) fn sf_slot_set(control: usize, slot: u32, value: usize) {
             *p = ui(value);
         }
     })
-}
-/// The slots' address.
-pub(crate) fn sf_slots(control: usize) -> usize {
-    with_rec!(control, ShellSlots, SlotsF, |r| r.mSlots.as_mut_ptr() as usize)
 }
 
 // ---- the status box's icons (hud_fields.rs' `ee_screens_icon_bitmap`),

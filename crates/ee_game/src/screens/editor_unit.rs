@@ -8,6 +8,7 @@
 //!
 //! Build and Cancel can reenter the tab. Release the model lock before calling the host.
 
+pub mod classes;
 use core::cell::Cell;
 
 use crate::screens::editor_players::*;
@@ -63,7 +64,6 @@ pub const EE_SCREENS_SEUN_OP_PLACE_UNIT: u32 = 323;
 /// The upgrade panel p0 shows the unit p1 (NULL: none).
 pub const EE_SCREENS_SEUN_OP_SHOW_UNIT: u32 = 324;
 /// The background p1 drawn on the form where the shell p0's panel rectangle overlaps the rectangle p2.
-pub const EE_SCREENS_SEUN_OP_DRAW: u32 = 325;
 /// The shell p1's panel rectangle set to (0, 0)-(224, 605) and added to the dirty rectangles of the manager of the
 /// editor form p0.
 pub const EE_SCREENS_SEUN_OP_DIRTY: u32 = 328;
@@ -71,7 +71,6 @@ pub const EE_SCREENS_SEUN_OP_DIRTY: u32 = 328;
 pub const EE_SCREENS_SEUN_OP_LIST_SELECTION: u32 = 329;
 pub const EE_SCREENS_SEUN_OP_LIST_COUNT: u32 = 330;
 pub const EE_SCREENS_SEUN_OP_LIST_SELECT: u32 = 331;
-pub const EE_SCREENS_SEUN_OP_LIST_TOP: u32 = 332;
 /// The build tool i0 (0 the wall, 1 the gate) of the shell p0 cancelled (`Cancel`).
 pub const EE_SCREENS_SEUN_OP_CANCEL_BUILD: u32 = 333;
 /// The unit list p0's line i1 for the player i0: -> the player's id; i1 whether the player may place the class, i2
@@ -88,9 +87,7 @@ pub const EE_SCREENS_SEUN_OP_CARGO_CLEAR: u32 = 337;
 pub const EE_SCREENS_SEUN_OP_SELECTED_COUNT: u32 = 338;
 pub const EE_SCREENS_SEUN_OP_CARGO_COUNT: u32 = 339;
 pub const EE_SCREENS_SEUN_OP_CARGO_ADD: u32 = 340;
-/// The unit list p0: its comparator for the sort i0 / emptied / the class i0 inserted at its sorted place.
-pub const EE_SCREENS_SEUN_OP_LIST_SORT: u32 = 341;
-pub const EE_SCREENS_SEUN_OP_LIST_EMPTY: u32 = 342;
+/// Trace a class whose name and sort key are read for the unit palette.
 pub const EE_SCREENS_SEUN_OP_LIST_ADD: u32 = 343;
 /// -> the unit class count / the class i0's flags (`EE_SCREENS_SEUN_CLASS_*`; 0 for none), its type in i1.
 pub const EE_SCREENS_SEUN_OP_CLASS_COUNT: u32 = 344;
@@ -155,9 +152,6 @@ pub const EE_SCREENS_SEUN_PALETTE_STRUCTURES: i32 = 3;
 pub const EE_SCREENS_SEUN_PALETTE_HEROES: i32 = 4;
 pub const EE_SCREENS_SEUN_PALETTE_RESOURCES: i32 = 5;
 
-/// The kinds of the shared maker's unit list (`EE_SCREENS_SEPL_UNIT_LIST`'s extra 0): the
-/// unit tab's class list (`EEUIFSELBUnitList`), its cargo list (`EEUIFSELBCargoList`).
-pub const EE_SCREENS_SEPL_LIST_UNIT_TYPES: i32 = 1;
 pub const EE_SCREENS_SEPL_LIST_CARGO: i32 = 2;
 
 // ---- the language's strings (`ee/EEStringIDs.h`; the host `static_assert`s them)
@@ -333,7 +327,6 @@ pub struct UnitTab {
     pub shell: usize,
     pub cargo_title: usize,
     model: crate::screens::editor_form::SharedEditorModel,
-    pub unit_list: usize,
     pub cargo_list: usize,
     pub remove_cargo: usize,
     pub mouse_click: usize,
@@ -432,15 +425,7 @@ impl UnitTab {
         u.cargo_title = m.make(label(0x3f3, EE_SCREENS_SEUN_IDS_CARGO, 260.0, 613.0, 225.0).font(font));
         // World/Players, Sort label and six palette icons are owned by iced.
         m.index += 3 + UnitPalette::ALL.len() as u32;
-        u.unit_list = m.make(
-            EeScreensSeplCtl::new(EE_SCREENS_SEPL_UNIT_LIST, 0x3f1, 0.0, 125.0, 212.0, 481.0)
-                .font(EE_SCREENS_SEPL_FONT_530)
-                .flags(EE_SCREENS_SEPL_FG)
-                .bg(YELLOW_BG)
-                .bg2(YELLOW_BG)
-                .group(GROUP)
-                .extra([EE_SCREENS_SEPL_LIST_UNIT_TYPES, 0, 0, 0]),
-        );
+        m.index += 1; // the class list
         m.index += UnitFilter::SORTS.len() as u32;
         u.cargo_list = m.make(
             EeScreensSeplCtl::new(EE_SCREENS_SEPL_UNIT_LIST, 0x3f2, 260.0, 633.0, 225.0, 99.0)
@@ -489,14 +474,7 @@ impl UnitTab {
 
     /// Release remaining controls, actions and panel in construction dependency order.
     pub fn destroy<H: SeplHost + ?Sized>(&self, h: &mut H) {
-        for c in [
-            self.cargo_title,
-            self.unit_list,
-            self.cargo_list,
-            self.remove_cargo,
-            self.select_units,
-            self.command_units,
-        ] {
+        for c in [self.cargo_title, self.cargo_list, self.remove_cargo, self.select_units, self.command_units] {
             delete(h, c);
         }
         let release = |h: &mut H, p: usize, kind: i32| {
@@ -618,11 +596,6 @@ impl UnitTab {
         op(h, EE_SCREENS_SEUN_OP_SHOW_UNIT, [self.upgrade_panel, unit, 0], [0; 4], [0.0; 4]);
     }
 
-    /// `Draw`: the panel's background where the panel overlaps the rectangle `area` (a `GERectangle`).
-    pub fn draw<H: SeplHost + ?Sized>(&self, h: &mut H, area: usize) {
-        op(h, EE_SCREENS_SEUN_OP_DRAW, [self.shell, self.background, area], [0; 4], [0.0; 4]);
-    }
-
     pub fn get_layer(&self) -> i32 {
         i32::from(!self.model.lock().unit_filters.world)
     }
@@ -647,15 +620,13 @@ impl UnitTab {
     /// `SelectUnitType`: the list's class picked for placing by the tab's player when it may place it (a wall
     /// technology starts the wall tool, a gate the gate tool), then posted to the load thread (its ghost).
     pub fn select_unit_type<H: SeplHost + ?Sized>(&self, h: &mut H) {
-        let line = op(h, EE_SCREENS_SEUN_OP_LIST_SELECTION, [self.unit_list, 0, 0], [0; 4], [0.0; 4]);
-        if line < 0 {
-            return;
-        }
+        let Some(line) = self.model.lock().unit_classes.selected else { return };
+        let line = line as i32;
         self.cancel_builds(h);
         clear_ghosts(h, false);
         let player = self.current_player();
         let (mut i, mut f) = ([player, line, 0, 0], [0.0f32; 4]);
-        let id = h.op(EE_SCREENS_SEUN_OP_PLACE_INFO, [self.unit_list, 0, 0], &mut i, &mut f);
+        let id = h.op(EE_SCREENS_SEUN_OP_PLACE_INFO, [self.form, 0, 0], &mut i, &mut f);
         if i[1] == 0 {
             return;
         }
@@ -665,14 +636,14 @@ impl UnitTab {
         if i[2] == EE_SCREENS_SEUN_KIND_WALL {
             self.placing_wall.set(true);
             self.placing.set(true);
-            op(h, EE_SCREENS_SEUN_OP_START_BUILD, [self.shell, self.unit_list, 0], [player, line, 0, 0], [0.0; 4]);
+            op(h, EE_SCREENS_SEUN_OP_START_BUILD, [self.shell, self.form, 0], [player, line, 0, 0], [0.0; 4]);
         } else if i[2] == EE_SCREENS_SEUN_KIND_GATE {
             self.gate_held.set(false);
             self.placing_gate.set(true);
             self.placing.set(true);
-            op(h, EE_SCREENS_SEUN_OP_START_BUILD, [self.shell, self.unit_list, 0], [player, line, 1, 0], [0.0; 4]);
+            op(h, EE_SCREENS_SEUN_OP_START_BUILD, [self.shell, self.form, 0], [player, line, 1, 0], [0.0; 4]);
         }
-        op(h, EE_SCREENS_SEUN_OP_POST_GHOST, [self.cargo_title, self.unit_list, 0], [line, id, 0, 0], [0.0; 4]);
+        op(h, EE_SCREENS_SEUN_OP_POST_GHOST, [self.cargo_title, self.form, 0], [line, id, 0, 0], [0.0; 4]);
     }
 
     fn cancel_builds<H: SeplHost + ?Sized>(&self, h: &mut H) {
@@ -723,21 +694,17 @@ impl UnitTab {
         self.cancel_builds(h);
         clear_ghosts(h, true);
         self.model.lock().player_selector.visible = layer != 0;
-        let list = self.unit_list;
-        op(h, EE_SCREENS_SEUN_OP_LIST_SORT, [list, 0, 0], [sort, 0, 0, 0], [0.0; 4]);
-        op(h, EE_SCREENS_SEUN_OP_LIST_EMPTY, [list, 0, 0], [0; 4], [0.0; 4]);
+        let mut rows = Vec::new();
         let count = op(h, EE_SCREENS_SEUN_OP_CLASS_COUNT, [0; 3], [0; 4], [0.0; 4]);
         for k in 0..count {
             let (mut i, mut f) = ([k, 0, 0, 0], [0.0f32; 4]);
             let c = h.op(EE_SCREENS_SEUN_OP_CLASS, [0; 3], &mut i, &mut f);
             if placeable(c, layer) && in_palette(c, mode) {
-                op(h, EE_SCREENS_SEUN_OP_LIST_ADD, [list, 0, 0], [i[1], 0, 0, 0], [0.0; 4]);
+                rows.push(h.class_row(i[1], filters.sort));
             }
         }
-        if op(h, EE_SCREENS_SEUN_OP_LIST_COUNT, [list, 0, 0], [0; 4], [0.0; 4]) != 0 {
-            op(h, EE_SCREENS_SEUN_OP_LIST_TOP, [list, 0, 0], [0; 4], [0.0; 4]);
-            op(h, EE_SCREENS_SEUN_OP_LIST_SELECT, [list, 0, 0], [0; 4], [0.0; 4]);
-        }
+        let list = classes::UnitClasses::new(rows, filters.sort);
+        self.model.lock().unit_classes = list;
         self.layer.set(layer);
         self.sort_mode.set(sort);
         self.type_mode.set(mode);
@@ -843,13 +810,10 @@ mod tests {
         next: usize,
         mode: HashMap<usize, i32>,
         classes: Vec<i32>,
-        listed: Vec<i32>,
-        list_selection: i32,
         place: (i32, i32, i32),
         cargo: Vec<u32>,
         cargo_lines: u32,
         keep: i32,
-        cargo_handle: usize,
         buttons: i32,
         pick: (i32, i32),
         log: Vec<(u32, [i32; 4])>,
@@ -890,14 +854,8 @@ mod tests {
                     i[1] = i[0] + 100;
                     return self.classes[i[0] as usize];
                 }
-                EE_SCREENS_SEUN_OP_LIST_EMPTY => self.listed.clear(),
-                EE_SCREENS_SEUN_OP_LIST_ADD => self.listed.push(i[0]),
-                EE_SCREENS_SEUN_OP_LIST_COUNT => {
-                    return if p[0] == self.cargo_handle { self.cargo_lines as i32 } else { self.listed.len() as i32 };
-                }
-                EE_SCREENS_SEUN_OP_LIST_SELECTION => {
-                    return if p[0] == self.cargo_handle { self.keep } else { self.list_selection };
-                }
+                EE_SCREENS_SEUN_OP_LIST_COUNT => return self.cargo_lines as i32,
+                EE_SCREENS_SEUN_OP_LIST_SELECTION => return self.keep,
                 EE_SCREENS_SEUN_OP_PLACE_INFO => {
                     i[1] = self.place.1;
                     i[2] = self.place.2;
@@ -929,7 +887,6 @@ mod tests {
         u.model.lock().player_selector.reset(3);
         assert!(u.model.lock().player_selector.select(2));
         assert_eq!(index, 55 + 19 + 2);
-        r.cargo_handle = u.cargo_list;
         u
     }
 
@@ -938,7 +895,7 @@ mod tests {
         let mut r = Rec::default();
         let u = tab(&mut r);
         let ids: Vec<(u32, u32)> = r.made.iter().map(|c| (c.id, c.index)).collect();
-        assert_eq!(ids, [(0x3f3, 55), (0x3f1, 65), (0x3f2, 69)]);
+        assert_eq!(ids, [(0x3f3, 55), (0x3f2, 69)]);
         // the remove button right of the cargo list, rotation after it
         assert_eq!(logged(&r, EE_SCREENS_SEUN_OP_REMOVE_CARGO)[0][0], 70);
         assert_eq!(logged(&r, EE_SCREENS_SEUN_OP_SELECT_UNITS)[0][0], 72);
@@ -999,10 +956,10 @@ mod tests {
         let s = EE_SCREENS_SEUN_CLASS_SELECTABLE | EE_SCREENS_SEUN_CLASS_PLAYER;
         r.classes = vec![s | EE_SCREENS_SEUN_CLASS_LAND, s | EE_SCREENS_SEUN_CLASS_SEA];
         u.refresh_unit_list(&mut r);
-        assert_eq!(r.listed, [100]);
+        assert_eq!(u.model.lock().unit_classes.ids.as_ref(), [100]);
         u.model.lock().unit_palette = UnitPalette::Naval;
         u.refresh_unit_list(&mut r);
-        assert_eq!(r.listed, [101]);
+        assert_eq!(u.model.lock().unit_classes.ids.as_ref(), [101]);
         assert_eq!(other.model.lock().unit_palette, UnitPalette::Land);
     }
 
@@ -1033,9 +990,8 @@ mod tests {
             vec![s | EE_SCREENS_SEUN_CLASS_LAND, s | EE_SCREENS_SEUN_CLASS_SEA, s, s | EE_SCREENS_SEUN_CLASS_LAND];
         r.log.clear();
         u.refresh_unit_list(&mut r);
-        assert_eq!(r.listed, [100, 103]);
-        assert_eq!(logged(&r, EE_SCREENS_SEUN_OP_LIST_SORT), [[0, 0, 0, 0]]);
-        assert_eq!(logged(&r, EE_SCREENS_SEUN_OP_LIST_SELECT), [[0, 0, 0, 0]]);
+        assert_eq!(u.model.lock().unit_classes.ids.as_ref(), [100, 103]);
+        assert_eq!(u.model.lock().unit_classes.selected, Some(0));
         assert_eq!(logged(&r, EE_SCREENS_SEUN_OP_CLEAR_GHOSTS), [[1, 0, 0, 0]]);
         assert_eq!((u.layer.get(), u.sort_mode.get(), u.type_mode.get()), (1, 0, 0));
         r.log.clear();
@@ -1044,7 +1000,7 @@ mod tests {
         // World checked: gaia's classes, the combo hidden
         UnitFilter::World.select(&mut u.model.lock().unit_filters);
         u.refresh_unit_list(&mut r);
-        assert!(r.listed.is_empty());
+        assert!(u.model.lock().unit_classes.ids.as_ref().is_empty());
         assert!(!u.model.lock().player_selector.visible);
         assert_eq!(u.current_player(), 0);
         UnitFilter::Players.select(&mut u.model.lock().unit_filters);
@@ -1052,7 +1008,6 @@ mod tests {
             r.log.clear();
             filter.select(&mut u.model.lock().unit_filters);
             u.refresh_unit_list(&mut r);
-            assert_eq!(logged(&r, EE_SCREENS_SEUN_OP_LIST_SORT), [[u.get_sort_mode(), 0, 0, 0]]);
             assert!(u.model.lock().player_selector.visible);
             assert_eq!(u.current_player(), 3);
         }
@@ -1062,10 +1017,13 @@ mod tests {
     fn selecting_a_class_starts_the_right_placement() {
         let mut r = Rec::default();
         let u = tab(&mut r);
-        r.list_selection = -1;
         u.select_unit_type(&mut r);
         assert!(!u.placing.get());
-        r.list_selection = 4;
+        {
+            let classes = &mut u.model.lock().unit_classes;
+            classes.ids = (0..5).collect();
+            assert!(classes.select(4));
+        }
         r.place = (3, 0, 0);
         u.select_unit_type(&mut r);
         assert!(!u.placing.get());
@@ -1159,7 +1117,7 @@ mod tests {
         let u = tab(&mut r);
         r.log.clear();
         u.destroy(&mut r);
-        assert_eq!(logged(&r, EE_SCREENS_SEPL_OP_DELETE).len(), 6);
+        assert_eq!(logged(&r, EE_SCREENS_SEPL_OP_DELETE).len(), 5);
         let released = logged(&r, EE_SCREENS_SEUN_OP_RELEASE);
         assert_eq!(released.len(), 6 + 1 + 1);
         assert_eq!(released.last().unwrap()[0], 3);

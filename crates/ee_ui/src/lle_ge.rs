@@ -141,16 +141,6 @@ pub(crate) fn texture_load_ui_string(manager: usize, name: usize, depth: u32, al
     // SAFETY: a live GETextureManager and UString
     unsafe { ee_ge_texman_load(plain(manager), str_text(name), &ui_description(depth, alpha)) as usize }
 }
-/// The background `record`'s form's manager's texture manager's `LoadTexture(name, *description)`.
-pub(crate) fn bg_texture_load(record: usize, name: EeUiShimText, description: usize) -> usize {
-    let name = c_text(name);
-    // SAFETY: a live background record; a live GETextureDescription
-    unsafe {
-        let m = form_mgr((*(record as *const crate::bgobj::EeUiBackgroundFields)).mForm as usize);
-        ee_ge_texman_load(plain(mgr_texture_manager(m)), name.as_ptr(), description as *const EeGeTextureDescription)
-            as usize
-    }
-}
 fn stage(t: usize, field: EeGeTexStageField, mode: u32) {
     // SAFETY: a live GETexture
     unsafe { ee_ge_tex_set_stage(tex(t), field, mode) }
@@ -272,19 +262,7 @@ macro_rules! ops {
     )*};
 }
 
-/// The manager of the background record `o`'s form.
-unsafe fn bg_mgr(o: *mut c_void) -> usize {
-    // SAFETY: a live background record
-    form_mgr(unsafe { (*(o as *const crate::bgobj::EeUiBackgroundFields)).mForm } as usize)
-}
-
 ops! {
-    /// The window's height (`a`) or width of the background's form's manager.
-    bg_window => |o, a, b, c, d, f| window_size(bg_mgr(o), a != 0);
-    /// `bitmap a->GetTexture(screen)`.
-    bg_bitmap_texture => |o, a, b, c, d, f| bitmap_texture(a as usize, screen(bg_mgr(o)) as u32) as isize;
-    /// `bitmap a->SetTexture(texture b, screen)`.
-    bg_bitmap_set_texture => |o, a, b, c, d, f| { bitmap_set_texture(a as usize, b as usize, screen(bg_mgr(o)) as u32); 0 };
     /// The combo box's window's height.
     combo_q_window_height => |o, a, b, c, d, f| window_size(ctl_mgr(o as usize), true);
     /// `bitmap a->GetTexture(ctl->GetScreenIndex())->GetWidth()`.
@@ -636,22 +614,6 @@ ops! {
             let g = Box::from_raw(a as *mut Option<crate::groupobj::GroupRef>);
             if let Some(ref group) = *g {
                 crate::groupobj::ee_ui_entity_group_free(group);
-            }
-        }
-        0
-    };
-    /// `delete (UIBackground*)a`: every background is Rust-allocated (`mRustFree` for subclasses, else `Box<EeUiBackgroundFields>`).
-    form_bg_delete => |o, a, b, c, d, f| {
-        use crate::bgobj::{ee_ui_bg_free, ee_ui_bg_virtual, EeUiBackgroundFields, EeUiBgSlot};
-        if a != 0 {
-            let bg = a as *mut EeUiBackgroundFields;
-            let free_fn = (*bg).mRustFree;
-            ee_ui_bg_virtual(bg, EeUiBgSlot::Release, core::ptr::null_mut());
-            ee_ui_bg_free(bg);
-            if let Some(free) = free_fn {
-                free(bg.cast());
-            } else {
-                drop(Box::from_raw(bg));
             }
         }
         0

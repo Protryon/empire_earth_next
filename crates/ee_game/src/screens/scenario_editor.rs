@@ -32,6 +32,7 @@ pub const EE_SCREENS_SE_CENTER_CAMERA_ON_AREA: u32 = 0x240f;
 #[cfg(test)]
 pub const EE_SCREENS_SE_CHANGE_CONDITION_TYPE: u32 = 0x2410;
 /// The player-attribute condition's radios (`EESETSCTPlayerResource`'s event; its `Load` also runs it).
+#[cfg(test)]
 pub const EE_SCREENS_SE_CONDITION_PLAYER_RESOURCE: u32 = 0x2417;
 #[cfg(test)]
 pub const EE_SCREENS_SE_CHANGE_EFFECT_TYPE: u32 = 0x2411;
@@ -180,8 +181,11 @@ pub const EE_SCREENS_SE_TAB_SELECT_NAME: u32 = 8;
 const SE_OBJECT_UNITS_RADIO: u32 = 0x834;
 #[cfg(test)]
 const SE_CONDITION_AMOUNT: u32 = 0x910;
+#[cfg(test)]
 const SE_CONDITION_USE_AMOUNT: u32 = 0x91a;
+#[cfg(test)]
 const SE_CONDITION_OTHER_PLAYER: u32 = 0x92f;
+#[cfg(test)]
 const SE_CONDITION_OTHER_ATTRIBUTE: u32 = 0x935;
 const SE_TRIGGER_SECONDS_LABEL: u32 = 0x9cb;
 const SE_TRIGGER_PREV_CONDITIONS: u32 = 0x9dc;
@@ -270,10 +274,10 @@ pub fn dispatch(h: &mut dyn SeHost, event: u32) -> Option<i32> {
         EE_SCREENS_SE_CHANGE_CONDITION_TYPE => {
             h.call(EE_SCREENS_SE_OP_CONDITION_TYPE, 0, 0);
         }
+        #[cfg(test)]
         EE_SCREENS_SE_CONDITION_PLAYER_RESOURCE => {
             // the amount box with 'use amount', else the other player's and attribute's combo boxes
             let amount = h.call(EE_SCREENS_SE_OP_ENTITY_ID, 0, 0) == SE_CONDITION_USE_AMOUNT;
-            #[cfg(test)]
             h.call(EE_SCREENS_SE_OP_SHOW, SE_CONDITION_AMOUNT, if amount { SE_SHOWN } else { SE_HIDDEN });
             let b = if amount { SE_HIDDEN } else { SE_SHOWN };
             h.call(EE_SCREENS_SE_OP_SHOW, SE_CONDITION_OTHER_PLAYER, b);
@@ -427,9 +431,17 @@ fn atoi(digits: &[u8]) -> i32 {
 /// character (the ids read so far are kept). An empty result leaves the box as it is.
 fn find_text(h: &mut dyn SeHost) {
     let lines = h.call(EE_SCREENS_SE_OP_EDIT_LINES, 0, 0);
-    let first = h.text(EE_SCREENS_SE_TEXT_EDIT_LINE, 0);
+    let text = lookup_text(lines, |which, key| h.text(which, key));
+    if !text.is_empty() {
+        h.set_edit_text(&text);
+    }
+}
+
+/// Expand the editor's `///id,id` notation. A draft supplies one unwrapped document, the event host supplies lines.
+pub(crate) fn lookup_text(lines: u32, mut read: impl FnMut(u32, u32) -> Vec<u8>) -> Vec<u8> {
+    let first = read(EE_SCREENS_SE_TEXT_EDIT_LINE, 0);
     if !first.starts_with(b"///") {
-        return;
+        return Vec::new();
     }
     let mut text: Vec<u8> = Vec::new();
     let mut number: Vec<u8> = Vec::new();
@@ -443,13 +455,13 @@ fn find_text(h: &mut dyn SeHost) {
                 if lines <= line {
                     break;
                 }
-                current = h.text(EE_SCREENS_SE_TEXT_EDIT_LINE, line);
+                current = read(EE_SCREENS_SE_TEXT_EDIT_LINE, line);
                 at = 0;
                 continue;
             }
             d @ b'0'..=b'9' => number.push(d),
             b',' => {
-                text.extend(h.text(EE_SCREENS_SE_TEXT_STRING, atoi(&number) as u32));
+                text.extend(read(EE_SCREENS_SE_TEXT_STRING, atoi(&number) as u32));
                 number.clear();
             }
             _ => break,
@@ -457,11 +469,9 @@ fn find_text(h: &mut dyn SeHost) {
         at += 1;
     }
     if !number.is_empty() {
-        text.extend(h.text(EE_SCREENS_SE_TEXT_STRING, atoi(&number) as u32));
+        text.extend(read(EE_SCREENS_SE_TEXT_STRING, atoi(&number) as u32));
     }
-    if !text.is_empty() {
-        h.set_edit_text(&text);
-    }
+    text
 }
 
 /// The object screen's mode radios: picking units on the map or not; leaving map mode clears the editor's unit

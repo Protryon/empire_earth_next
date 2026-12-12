@@ -15,7 +15,6 @@ use ee_ui::controlobj::EeUiControlCall;
 use ee_ui::direct::{self, Cpp};
 
 use ee_ui::listobj::{EeUiListCall, EeUiListSlot};
-use ee_ui::rect::UiRect;
 use ee_ui::slider_change::slider_change_event_new;
 
 use crate::screens::mouse_modes::{EeScreensBuildGateFields, EeScreensBuildWallFields};
@@ -105,16 +104,6 @@ pub(crate) fn seet(condition: bool, op: u32, p: [usize; 3], i: &mut [i32; 4], f:
             let mut r = [f[3], f[0], f[2], f[1]];
             // SAFETY: the live control (its record first)
             unsafe { ee_ui::controlobj::ee_ui_control_set_rectangle(direct::fields(c), c, r.as_mut_ptr()) };
-        }
-        EE_SCREENS_SEET_OP_EVENT_PROCESS => {
-            // SAFETY: p1 the live event; the editor's form and the control
-            unsafe {
-                ee_ui::eventobj::ee_ui_event_process(
-                    crate::gamecpp::records::ui_event(p[1]),
-                    crate::screens::ui_objects::editor_form(),
-                    at(a, k),
-                )
-            };
         }
         EE_SCREENS_SEET_OP_LIST_INSERT => {
             if let Some(l) = list(at(EE_SCREENS_SEET_A_LIST, k)) {
@@ -493,7 +482,7 @@ pub(crate) fn sepx(op: u32, p: [usize; 3], i: &mut [i32; 4]) -> Option<i32> {
 }
 
 /// The form's statements (were `ee_screenscpp_sefmx` cases: p0 the statement's object); None for the C++ host's.
-pub(crate) fn sefmx(op: u32, p: [usize; 3], i: &mut [i32; 4], f: &[f32; 4]) -> Option<i32> {
+pub(crate) fn sefmx(op: u32, p: [usize; 3], i: &mut [i32; 4], _f: &[f32; 4]) -> Option<i32> {
     use crate::screens::editor_sefmx::*;
     use crate::screens::editor_selt_direct::{new, post};
     use crate::screens::editor_tabsx::EE_SCREENS_SEX_ASK_EXIT;
@@ -509,65 +498,6 @@ pub(crate) fn sefmx(op: u32, p: [usize; 3], i: &mut [i32; 4], f: &[f32; 4]) -> O
                 );
                 ee_base::ustring::ee_ustring_assign((*(act as *mut ActionWithText)).name.rec, ext);
                 return Some(out_i(i, act));
-            }
-            EE_SCREENS_SEFMX_NEW_FULL_BACKGROUND => {
-                let bg = ee_ui::bgobj::full_background_new(
-                    c"textures\\Scenfull".as_ptr(),
-                    4,
-                    3,
-                    ptr::<c_void>(p[1] as usize),
-                    1024,
-                    768,
-                );
-                return Some(out_i(i, bg as usize));
-            }
-            EE_SCREENS_SEFMX_DELETE_FULL_BACKGROUND => {
-                ee_ui::bgobj::full_background_free(ptr::<_>(p[0] as usize));
-            }
-            EE_SCREENS_SEFMX_LOAD_BACKGROUND => {
-                let depth = *(crate::gamecpp::global_objects::gTexturePixelDepth.0 as *const u32);
-                let desc = EeGeTextureDescription {
-                    surface_volatility: 1,
-                    frame_format: 0,
-                    pixel_depth: depth,
-                    num_mip_levels_to_drop: 0,
-                    is_3d_renderable: false,
-                    is_transparency_enabled: false,
-                    has_alpha: true,
-                    create_mipmaps: true,
-                    use_texture_pack: true,
-                };
-                ee_ui::bgobj::ee_ui_bg_call(
-                    ptr::<_>(p[0] as usize),
-                    ee_ui::bgobj::EeUiBgCall::FullLoad,
-                    core::ptr::from_ref(&desc) as isize,
-                    0,
-                    core::ptr::null_mut(),
-                );
-            }
-            EE_SCREENS_SEFMX_DRAW_FULL => {
-                let mut r = [f[3], f[0], f[2], f[1]];
-                return Some(ee_ui::bgobj::ee_ui_bg_call(
-                    ptr::<_>(p[0] as usize),
-                    ee_ui::bgobj::EeUiBgCall::FullDraw,
-                    0,
-                    0,
-                    r.as_mut_ptr(),
-                ) as i32 as i32);
-            }
-            EE_SCREENS_SEFMX_UNLOAD_BACKGROUND => {
-                let editor = crate::screens::editor_form_ffi::editor_rust() as usize;
-                let bg = crate::screens::editor_calls::sefm_get(
-                    editor,
-                    crate::screens::editor_form::EE_SCREENS_SEFM_FULL_BACKGROUND,
-                );
-                ee_ui::bgobj::ee_ui_bg_call(
-                    bg as *mut _,
-                    ee_ui::bgobj::EeUiBgCall::FullUnload,
-                    0,
-                    0,
-                    core::ptr::null_mut(),
-                );
             }
             EE_SCREENS_SEFMX_CIVILIZATION_POINTS => {
                 let civ = &mut *((p[1] + core::mem::size_of::<usize>()) as *mut crate::civilization::EeGameCivFields);
@@ -772,29 +702,6 @@ pub(crate) fn seunx(op: u32, p: [usize; 3], i: &[i32; 4], f: &[f32; 4]) -> Optio
                 );
                 *(ptr::<i32>(p[1] as usize)) = pt[0];
                 *(ptr::<i32>(p[2] as usize)) = pt[1];
-            }
-            EE_SCREENS_SEUNX_PANEL_AND => {
-                let tab = &*(cptr::<EeScreensSeUnitParts>(p[1] as usize));
-                let other = &*(cptr::<GeRectangle>(p[2] as usize));
-                if let Some(hit) = tab.mPanelRectangle.and(other) {
-                    *(ptr::<GeRectangle>(p[0] as usize)) = hit;
-                    return Some(1);
-                }
-                return Some(0);
-            }
-            EE_SCREENS_SEUNX_DRAW_PANEL => {
-                let tab = &*(cptr::<EeScreensSeUnitParts>(p[1] as usize));
-                if let Some(form_rust) = direct::form(tab.mForm) {
-                    let clip = *(cptr::<GeRectangle>(p[0] as usize));
-                    let to_ui = |r: GeRectangle| UiRect { bottom: r.bottom, left: r.left, right: r.right, top: r.top };
-                    ee_ui::formobj::ee_ui_form_draw_tiles(
-                        &form_rust,
-                        ptr::<c_void>(p[2] as usize),
-                        to_ui(clip),
-                        UiRect { bottom: 255.0, left: 0.0, right: 255.0, top: 0.0 },
-                        to_ui(tab.mPanelRectangle),
-                    );
-                }
             }
             EE_SCREENS_SEUNX_PANEL_LEFT => (*(ptr::<EeScreensSeUnitParts>(p[1] as usize))).mPanelRectangle.left = f[0],
             EE_SCREENS_SEUNX_PANEL_TOP => (*(ptr::<EeScreensSeUnitParts>(p[1] as usize))).mPanelRectangle.top = f[0],

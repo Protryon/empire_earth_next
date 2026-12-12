@@ -113,11 +113,6 @@ pub fn ee_screens_main_form_copy_data(call: *mut c_void) -> i64 {
     main_form::copy_data(&mut Host(call))
 }
 
-/// `EEUIFMainGame::DisplayChatLine` of the host's call record's colour, name, text and flags.
-pub fn ee_screens_main_form_chat_line(call: *mut c_void) {
-    main_form::display_chat_line(&mut Host(call));
-}
-
 /// `EEUIFMainGame::ShowInformation` of the host's call record's dialog message.
 pub fn ee_screens_main_form_show_information(call: *mut c_void) {
     main_form::show_information(&mut Host(call));
@@ -158,13 +153,11 @@ pub(crate) fn set_ui_state_of(form: *mut c_void, state: i64) {
     // SAFETY: the objects are pointers and integers (all NULL / 0 but the form)
     let mut o: EeScreensFormCallObjects = unsafe { core::mem::zeroed() };
     o.mForm = form;
-    let mut call = FormCallHead { o, text: wide(), name: wide(), chat: wide() };
+    let mut call = FormCallHead { o, text: wide() };
     ee_screens_main_form_ui_state(core::ptr::from_mut(&mut call).cast(), state);
     // SAFETY: the three records made above, not used again
     unsafe {
         ee_uwstring_delete(call.text.rec);
-        ee_uwstring_delete(call.name.rec);
-        ee_uwstring_delete(call.chat.rec);
     }
 }
 
@@ -178,13 +171,11 @@ pub(crate) fn member_of(form: *mut c_void, which: u32, a: i64) -> i64 {
     // SAFETY: the objects are pointers and integers (all NULL / 0 but the form)
     let mut o: EeScreensFormCallObjects = unsafe { core::mem::zeroed() };
     o.mForm = form;
-    let mut call = FormCallHead { o, text: wide(), name: wide(), chat: wide() };
+    let mut call = FormCallHead { o, text: wide() };
     let r = ee_screens_main_form_member(core::ptr::from_mut(&mut call).cast(), which, a);
     // SAFETY: the three records made above, not used again
     unsafe {
         ee_uwstring_delete(call.text.rec);
-        ee_uwstring_delete(call.name.rec);
-        ee_uwstring_delete(call.chat.rec);
     }
     r
 }

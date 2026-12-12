@@ -2,7 +2,7 @@
 //! (`ee/EEUIShell.h`); the host is `ee_screenscpp_shell` (`User Interface Thread/EEUIShell.cpp`). The shells by
 //! control ([`with`]) for the Rust that holds a shell's control.
 
-use core::ffi::{c_char, c_void};
+use core::ffi::c_void;
 use std::collections::BTreeMap;
 use std::sync::Mutex;
 
@@ -100,12 +100,7 @@ fn cpp_shell(ctl: Cpp, op: u32, a: i64, b: i64, f: &mut [f32; 4]) -> i64 {
         crate::screens::list_kinds::shell_form_self(ctl, a as u32)
     } else if op >= EE_SCREENS_SH_BASE {
         crate::screens::ctl_slots::shell_base(ctl, op - EE_SCREENS_SH_BASE, a, b, f)
-    } else if matches!(
-        op,
-        crate::screens::shells_files::EE_SCREENS_SH_FILE_PATH_RELEASE
-            | crate::screens::shells_paint::EE_SCREENS_SH_ACTION_RELEASE
-    ) {
-        // a path's or an action's release (UReferenceCounter's: Rust's)
+    } else if op == crate::screens::shells_paint::EE_SCREENS_SH_ACTION_RELEASE {
         crate::screens::obj_direct::ref_release(a as usize);
         0
     } else if let Some(r) = crate::screens::obj_direct::shell_op(ctl as usize, op, a, b, f) {
@@ -267,15 +262,6 @@ pub unsafe fn ee_screens_shell_op(s: *const EeScreensShell, op: u32, a: i64, b: 
         unsafe { core::slice::from_raw_parts_mut(f, 4) }.copy_from_slice(&buf);
     }
     r
-}
-
-/// The deleted class's name (NUL-terminated, static).
-///
-/// # Safety
-/// `s` is NULL or a live shell.
-pub unsafe fn ee_screens_shell_name(s: *const EeScreensShell) -> *const c_char {
-    // SAFETY: the contract
-    unsafe { s.as_ref() }.map_or(c"EEUIShell".as_ptr(), |s| s.kind.name().as_ptr())
 }
 
 /// The shell's destructor.

@@ -45,53 +45,27 @@ fn makes(op: u32, _: &[i32; 4]) -> i32 {
     match op {
         EE_SCREENS_SEFMX_NEW_SCROLL
         | EE_SCREENS_SEFMX_NEW_POLL
-        | EE_SCREENS_SEFMX_SCREEN
-        | EE_SCREENS_SEFMX_PART_TEXTURE
-        | EE_SCREENS_SEFMX_NEW_BITMAP
-        | EE_SCREENS_SEFMX_NEW_FULL_BACKGROUND
         | EE_SCREENS_SEFMX_SCREEN_EVENT
         | EE_SCREENS_SEFMX_SEE_EVENT
         | EE_SCREENS_SEFMX_FILE_NEW
         | EE_SCREENS_SEFMX_TEXT_OPEN
         | EE_SCREENS_SEFMX_NEW_HOT_KEY
         | EE_SCREENS_SEFMX_NEW_EXIT_ACTION => MAKE,
-        EE_SCREENS_SEFMX_SCREEN_COUNT => 3,
-        EE_SCREENS_SEFMX_SCREEN_ACTIVATED => 1,
         _ => 0,
     }
 }
 
 #[test]
-fn basics_makes_the_four_objects_in_order() {
-    let mut r =
-        Rec::new(|op, i| if op == EE_SCREENS_SEFMX_SCREEN_ACTIVATED { (i[0] == 1) as i32 } else { makes(op, i) });
-    let mut out = [0usize; 4];
+fn basics_makes_the_scroll_and_poll_in_order() {
+    let mut r = Rec::new(makes);
+    let mut out = [0usize; 2];
     let p = [out.as_mut_ptr() as usize, 0x50, 0];
     let (mut i, mut f) = ([0; 4], [0.0; 4]);
     r.run(|x| unsafe { compose(x, EE_SCREENS_SEFM_OP_BASICS, p, &mut i, &mut f) });
     let ops = r.ops();
-    let mut want = vec![
-        EE_SCREENS_SEFMX_NEW_SCROLL,
-        EE_SCREENS_SEFMX_NEW_POLL,
-        EE_SCREENS_SEFMX_POLL_START,
-        EE_SCREENS_SEFMX_SCREEN_COUNT,
-        EE_SCREENS_SEFMX_SCREEN_ACTIVATED,
-        EE_SCREENS_SEFMX_SCREEN_ACTIVATED,
-        EE_SCREENS_SEFMX_SCREEN,
-        EE_SCREENS_SEFMX_PART_TEXTURE,
-    ];
-    want.extend((0..8).map(|k| EE_SCREENS_SEFMX_TEXTURE_SETUP + k));
-    want.extend([
-        EE_SCREENS_SEFMX_NEW_BITMAP,
-        EE_SCREENS_SEFMX_SCREEN_INDEX,
-        EE_SCREENS_SEFMX_BITMAP_TEXTURE,
-        EE_SCREENS_SEFMX_NEW_FULL_BACKGROUND,
-    ]);
+    let want = vec![EE_SCREENS_SEFMX_NEW_SCROLL, EE_SCREENS_SEFMX_NEW_POLL, EE_SCREENS_SEFMX_POLL_START];
     assert_eq!(ops, want);
-    // the second screen (the first activated) is the part texture's
-    assert_eq!(r.log[6].2[0], 1);
-    assert_eq!(r.log[7].1[0], 0x1000 + 7);
-    assert_eq!(out, [0x1001, 0x1002, 0x1000 + 17, 0x1000 + 20]);
+    assert_eq!(out, [0x1001, 0x1002]);
 }
 
 #[test]
@@ -160,7 +134,6 @@ fn close_restores_the_game_in_order() {
             EE_SCREENS_SEFMX_FREE_CAMERA,
             EE_SCREENS_SEFMX_CAMERA_MODE_PREFERRED,
             EE_SCREENS_SEFMX_CAMERA_CHANGED,
-            EE_SCREENS_SEFMX_UNLOAD_BACKGROUND,
             EE_SCREENS_SEFMX_CLEAR_RENDER,
             EE_SCREENS_SEFMX_PUSH_BASE_RENDER,
             EE_SCREENS_SEFMX_MOUSE_BOUNDS_WINDOW,

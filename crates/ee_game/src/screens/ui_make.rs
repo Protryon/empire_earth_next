@@ -70,9 +70,7 @@ use crate::screens::portrait_ffi::ee_screens_portrait_init;
 use crate::screens::scratch::{ee_screens_scratch, EeScreensScratch as S};
 use crate::screens::select_units::EeScreensSelectUnitsFields;
 use crate::screens::shells::{EeScreensShell, EE_SCREENS_SK_ERROR_LOG};
-use crate::screens::shells_chat::EE_SCREENS_SK_CHAT_LINE;
 use crate::screens::shells_ffi::ee_screens_shell_make;
-use crate::screens::shells_files::EE_SCREENS_SK_FILE_COMBO;
 use crate::screens::shells_icon_bar::EE_SCREENS_SK_ICON_BAR;
 use crate::screens::status_bar_calls::ffi::ee_screens_sba_construct;
 use crate::screens::status_button_calls::ffi::ee_screens_sbt_construct;
@@ -172,12 +170,6 @@ pub(crate) struct RustStatusButton {
     pub objects: EeScreensStatusButtonObjects,
 }
 
-/// Plain `UIForm`: `mRust: Option<FormRef>`.
-#[repr(C)]
-pub(crate) struct RustPlainForm {
-    pub rust: Option<FormRef>,
-}
-
 /// `EEUIShellForm`: `UIForm` + `EEUIShell`.
 #[repr(C)]
 pub(crate) struct RustShellForm {
@@ -244,29 +236,6 @@ pub(crate) fn rec_offset(kind: Rec) -> isize {
         Rec::SelectUnits => offset_of!(RustSelectUnits, objects) as isize,
         Rec::ClassName => ee_sim::world::UnitClass::NAME_REC_OFFSET as isize,
     }
-}
-
-/// `EEUIShell::Of(UIControl*)`: returns the `EEUIShell*` subobject of a shell control, or NULL.
-///
-/// # Safety
-/// `ctl` is NULL or a live `UIControl*`.
-pub unsafe fn ee_screens_shell_of_control(ctl: *mut c_void) -> *mut c_void {
-    if ctl.is_null() {
-        return ptr::null_mut();
-    }
-    // SAFETY: `ctl` begins with `RustControlHead`
-    let kind = unsafe { (*(ctl as *const RustControlHead)).fields.mControlKind };
-    let off = match kind {
-        EeUiControlKind::ShellButton
-        | EeUiControlKind::ShellRadio
-        | EeUiControlKind::ShellCheck
-        | EeUiControlKind::ShellCombo
-        | EeUiControlKind::ShellSlider => offset_of!(RustShellObj<EeUiSlider>, shell),
-        EeUiControlKind::ShellList => offset_of!(RustShellList, shell),
-        EeUiControlKind::ShellControl => offset_of!(RustShellControl, shell),
-        _ => return ptr::null_mut(),
-    };
-    (ctl as usize + off) as *mut c_void
 }
 
 // ---- Helpers ----
@@ -604,22 +573,6 @@ pub(crate) fn make_attribute(
     }
 }
 
-/// `new EEUIFMGAttribute(table.font, form, kScratchUMRect, table.index, table.id, table.text_fg, false, table.border)`.
-pub(crate) fn ct_new_attribute(table: usize, form: usize) -> usize {
-    // SAFETY: live `UIControlsTable`
-    let d = table_data(table);
-    make_attribute(
-        d.font as usize,
-        form,
-        scratch_um_rect(),
-        d.fields.form_index as u32,
-        d.fields.id as u32,
-        [d.text_foreground.red, d.text_foreground.green, d.text_foreground.blue],
-        false,
-        d.fields.border_thickness as u32,
-    )
-}
-
 /// `new EEUIFMGStatusBar(id, index, ..., rect, form, scenario_editor, enabled, arg10)`.
 pub(crate) fn make_status_bar(
     id: u32,
@@ -913,30 +866,6 @@ pub(crate) unsafe fn make_shell(
     }
 }
 
-/// `EEUIShellNewFileCombo`: references `path` and constructs an `EEUIShellCombo` of `EE_SCREENS_SK_FILE_COMBO`.
-#[allow(clippy::too_many_arguments)]
-pub(crate) fn make_file_combo(
-    path: usize,
-    pattern: &core::ffi::CStr,
-    id: u32,
-    font: usize,
-    x: f32,
-    y: f32,
-    width: u32,
-    form: usize,
-    index: u32,
-) -> usize {
-    crate::screens::obj_direct::ref_reference(path);
-    let rect = UiRect::new(x, y, x + (width as f32 - 1.0), y + 19.0);
-    let mut m = EeUiTableMake::of(EeUiTableKind::ComboBox, id as u32, form as *mut c_void, index as u32, 2, rect);
-    m.style = 1;
-    m.font = font as isize;
-    m.list_height = 400;
-    let args = [path as i64, pattern.as_ptr() as i64];
-    // SAFETY: live form, font, path, and pattern CStr
-    unsafe { make_shell(&m, SH_COMBO, EE_SCREENS_SK_FILE_COMBO, &args, ptr::null(), 0) as usize }
-}
-
 /// `new EEUIShellList(EE_SCREENS_SK_ERROR_LOG, {}, table.id, {}, table.font, false, kScratchUMRect, form, table.index, 0)`.
 pub(crate) fn ct_new_error_log(table: usize, form: usize) -> usize {
     // SAFETY: live `UIControlsTable`
@@ -968,22 +897,6 @@ pub(crate) fn sf_icon_bar_new(table: usize, form: usize) -> usize {
     );
     // SAFETY: live form
     unsafe { make_shell(&m, SH_CONTROL, EE_SCREENS_SK_ICON_BAR, &[], ptr::null(), 0) as usize }
-}
-
-/// `new EEUIShellControl(EE_SCREENS_SK_CHAT_LINE, {opacity_bits}, table.id, kScratchUMRect, form, table.index, table.border)`.
-pub(crate) fn sf_chat_line_new(table: usize, form: usize, opacity_bits: i64) -> usize {
-    // SAFETY: live `UIControlsTable`
-    let d = table_data(table);
-    let m = EeUiTableMake::of(
-        EeUiTableKind::Button,
-        d.fields.id as u32,
-        form as *mut c_void,
-        d.fields.form_index as u32,
-        d.fields.border_thickness as u32,
-        scratch_um_rect(),
-    );
-    // SAFETY: live form
-    unsafe { make_shell(&m, SH_CONTROL, EE_SCREENS_SK_CHAT_LINE, &[opacity_bits], ptr::null(), 0) as usize }
 }
 
 // ---- Rust-allocated UIEvent, GEFontBitmap, UWideString, and EEScreenCapture shims (UI round 16) ----
@@ -1055,7 +968,7 @@ pub(crate) unsafe fn drop_form(form: *mut c_void) {
             ee_ui_form_free(&r);
         }
         match kind {
-            EeUiFormKind::Plain => drop(Box::from_raw(form as *mut RustPlainForm)),
+            EeUiFormKind::Plain => unreachable!("game forms are tagged by their constructor"),
             EeUiFormKind::Shell => drop(Box::from_raw(form as *mut RustShellForm)),
             EeUiFormKind::MainGame => {
                 let mut boxed = Box::from_raw(form as *mut RustMainGameForm);
@@ -1071,24 +984,9 @@ pub(crate) unsafe fn drop_form(form: *mut c_void) {
     }
 }
 
-/// Allocates a `UIForm` (`new UIForm(manager, *data, true)`).
-pub(crate) fn um_base_create_form(manager: usize, data: usize) -> usize {
-    let form = Box::into_raw(Box::new(RustPlainForm { rust: None }));
-    // SAFETY: `manager` and `data` are live pointers from `UIManager::CreateForm`
-    unsafe {
-        (*form).rust = Some(ee_ui_form_new_db(
-            form.cast(),
-            Some(ee_ui_form_host),
-            manager as *mut c_void,
-            data as *const c_void,
-            true,
-        ));
-    }
-    form as usize
-}
-
 /// Allocates an `EEUIFMainGame` (`new EEUIFMainGame(manager, *data)`).
-pub(crate) fn um_new_main_game(manager: usize, data: usize) -> usize {
+pub(crate) fn new_hud(manager: usize, data: &ee_ui::formobj::DbForm) -> usize {
+    debug_assert_eq!(data.form_id as u32, crate::iced_ui::FORM_MAIN_GAME);
     // SAFETY: zeroed fields/objects match C++ value-initialization; strings initialized via `ee_uwstring_new`
     let form = Box::into_raw(Box::new(unsafe {
         RustMainGameForm {
@@ -1100,23 +998,19 @@ pub(crate) fn um_new_main_game(manager: usize, data: usize) -> usize {
     }));
     // SAFETY: `form`, `manager`, and `data` are live
     unsafe {
-        let rust =
-            ee_ui_form_new_db(form.cast(), Some(ee_ui_form_host), manager as *mut c_void, data as *const c_void, true);
+        let rust = ee_ui_form_new_db(form.cast(), Some(ee_ui_form_host), manager as *mut c_void, data, true);
         (*form).rust = Some(rust.clone());
         (*form).objects.mBuildWall = crate::screens::placement_ffi::ee_screens_wall_new(false);
         (*form).objects.mBuildGate = crate::screens::placement_ffi::ee_screens_gate_new(false);
         let wide = || EeUWideStringObj { rec: ee_uwstring_new() };
         let mut objects: crate::screens::hud_direct::EeScreensFormCallObjects = core::mem::zeroed();
         objects.mForm = form.cast();
-        let mut call =
-            crate::screens::hud_direct::FormCallHead { o: objects, text: wide(), name: wide(), chat: wide() };
+        let mut call = crate::screens::hud_direct::FormCallHead { o: objects, text: wide() };
         crate::screens::main_form_ffi::ee_screens_main_form_new(
             addr_of_mut!(call).cast(),
             &mut *addr_of_mut!((*form).fields),
         );
         call.text.free();
-        call.name.free();
-        call.chat.free();
         ee_ui_form_set_kind(&rust, EeUiFormKind::MainGame);
         rust.set_help_sink(crate::iced_ui::hud_model::record_help);
     }

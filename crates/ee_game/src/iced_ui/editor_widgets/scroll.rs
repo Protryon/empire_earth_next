@@ -58,6 +58,67 @@ pub enum ListScrollCall {
     Wheel { control: u32, by: i32 },
 }
 
+impl ListScrollCall {
+    pub(crate) fn control(&self) -> u32 {
+        match *self {
+            Self::Step { control, .. }
+            | Self::Wheel { control, .. }
+            | Self::Drag { control, .. }
+            | Self::Release { control, .. } => control,
+        }
+    }
+}
+
+/// List window and scrollbar geometry in editor design pixels. Each arrow and thumb uses 20 pixels.
+#[derive(Clone, Copy)]
+pub(crate) struct ListTrack {
+    pub x: i32,
+    pub y: i32,
+    pub height: i32,
+    pub shown: usize,
+}
+
+impl ListTrack {
+    pub(crate) const CLASSES: Self =
+        Self { x: 191, y: 128, height: 475, shown: crate::screens::editor_unit::classes::UnitClasses::SHOWN };
+
+    pub(crate) fn window(self, top: usize, total: usize) -> ListScroll {
+        let last = total.saturating_sub(self.shown);
+        let top = top.min(last);
+        let track = self.y + 20;
+        let thumb = (last != 0).then(|| {
+            let y = track + (top * (self.height - 60) as usize / last) as i32;
+            [self.x, y, self.x + 20, y + 20]
+        });
+        ListScroll { top, shown: self.shown, thumb, track_top: Some(track) }
+    }
+
+    pub(crate) fn scroll(self, top: usize, total: usize, call: &ListScrollCall) -> usize {
+        use ListScrollCall::*;
+        let view = self.window(top, total);
+        let Some([_, thumb, _, _]) = view.thumb else { return 0 };
+        let last = total - self.shown;
+        let track = self.y + 20;
+        let travel = self.height - 60;
+        match *call {
+            Step { by, .. } | Wheel { by, .. } => view.top.saturating_add_signed(by as isize),
+            Drag { y, .. } => (y.clamp(track, track + travel) - track) as usize * last / travel as usize,
+            Release { y, .. } if y < thumb => view.top.saturating_sub(self.shown - 1),
+            Release { .. } => view.top + self.shown - 1,
+        }
+        .min(last)
+    }
+}
+
+#[test]
+fn class_scroll_reaches_first_and_last_rows() {
+    let track = ListTrack::CLASSES;
+    let control = 0x3f1;
+    assert_eq!(track.window(0, 39).thumb, None);
+    assert_eq!(track.scroll(0, 80, &ListScrollCall::Drag { control, x: 200, y: 700 }), 41);
+    assert_eq!(track.scroll(41, 80, &ListScrollCall::Release { control, x: 200, y: 148 }), 3);
+}
+
 /// The images of the bar's parts.
 pub struct BarArt<'a> {
     pub up: &'a iced_core::image::Handle,

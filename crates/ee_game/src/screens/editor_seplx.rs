@@ -398,12 +398,11 @@ fn world_value(w: i32, v: Option<i32>) -> i32 {
     *flag as i32
 }
 
-/// The statements that release a counted object (an event, an action: UReferenceCounter's, Rust's); None for the
+/// The statements that release a counted object (an action: UReferenceCounter's, Rust's); None for the
 /// others.
 #[cfg(not(test))]
 pub(crate) fn counted(op: u32, p: [usize; 3]) -> Option<i32> {
     let object = match op {
-        crate::screens::editor_sepl::EE_SCREENS_SEPX_EVENT_RELEASE => p[1],
         crate::screens::editor_sepl::EE_SCREENS_SEPX_ACTION_RELEASE => p[0],
         _ => return None,
     };

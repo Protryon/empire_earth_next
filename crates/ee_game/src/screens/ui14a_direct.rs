@@ -597,21 +597,6 @@ pub(crate) fn player_refresh_resource_centres(player: u32) {
         ee_sim::cp::player_game::ee_cp_pl_refresh_resource_centers(cp.raw() as u64)
     }
 }
-/// `gMiniMap`'s record.
-fn mini_map<'a>() -> &'a crate::rts::minimap::EeRtsMiniMapFields {
-    let map = crate::gamecpp::globals::get!(gMiniMap) as *const crate::rts::minimap::EeRtsMiniMapFields;
-    // SAFETY: the live mini map (its record is its first base)
-    unsafe { &*map }
-}
-pub(crate) fn mm_flare_on() -> bool {
-    mini_map().mB12185
-}
-pub(crate) fn mm_flare_point_x() -> f32 {
-    mini_map().mU1216C.x
-}
-pub(crate) fn mm_flare_point_y() -> f32 {
-    mini_map().mU1216C.y
-}
 /// `gResource->GetString(id, text)`: the text left alone without the string.
 fn load_string(id: i64, text: *mut crate::screens::hud_direct::CppWide) {
     if let Some(s) = crate::screens::hud_direct::resource_string(id) {
@@ -792,13 +777,11 @@ pub(crate) fn with_form_call<R>(form: *mut c_void, f: impl FnOnce(*mut c_void) -
     // SAFETY: the objects are pointers and integers (all NULL / 0 but the form)
     let mut o: EeScreensFormCallObjects = unsafe { core::mem::zeroed() };
     o.mForm = form;
-    let mut call = FormCallHead { o, text: wide(), name: wide(), chat: wide() };
+    let mut call = FormCallHead { o, text: wide() };
     let result = f(core::ptr::from_mut(&mut call).cast());
     // SAFETY: the three records made above, not used again
     unsafe {
         ee_uwstring_delete(call.text.rec);
-        ee_uwstring_delete(call.name.rec);
-        ee_uwstring_delete(call.chat.rec);
     }
     result
 }
@@ -886,8 +869,11 @@ pub(crate) fn improvement_maxed(unit: i64, attribute: i64) -> i64 {
     (up_econ(attribute, unit, kind, core::ptr::null_mut()) != 0) as i64
 }
 pub(crate) fn upx_level(call: usize, a: i64, _b: i64) -> i64 {
+    improvement_level(a, up_attribute(call))
+}
+pub(crate) fn improvement_level(unit: i64, attribute: i64) -> i64 {
     let kind = ee_sim::units::player_econ::EE_UNITS_ECON_IMPROVEMENT_LEVEL;
-    up_econ(up_attribute(call), a, kind, core::ptr::null_mut()) as i32 as i64
+    up_econ(attribute, unit, kind, core::ptr::null_mut()) as i32 as i64
 }
 pub(crate) fn upx_text_string(call: usize, a: i64, _b: i64) {
     load_string(a as i32 as i64, &mut upc(call).text)
@@ -1011,7 +997,10 @@ pub(crate) fn sbt_text_node_cost(rec: usize, node: usize) {
     crate::tech_tree::host::ee_gamecpp_tech_cost_string(tt::live(node), call_button(rec).mUnitType as i32, 1.0, out)
 }
 pub(crate) fn up_text_cost(call: usize, node: usize, unit: usize, factor: f32) {
-    let out = &mut upc(call).text as *mut _ as *mut c_void;
+    improvement_cost(node, unit, factor, &mut upc(call).text)
+}
+pub(crate) fn improvement_cost(node: usize, unit: usize, factor: f32, out: &mut crate::screens::hud_direct::CppWide) {
+    let out = out as *mut _ as *mut c_void;
     let class = r::uc(class_of(unit)).mUnitType as i32;
     crate::tech_tree::host::ee_gamecpp_tech_cost_string(tt::live(node), class, factor, out)
 }

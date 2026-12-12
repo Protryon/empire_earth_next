@@ -2,7 +2,7 @@
 //! 0x19cc39..0x1a0315): its constructor (the edge scroll, the poll, the backgrounds, the mini
 //! map, the player combo box, the load status and help label, the brush group, the seven tab groups,
 //! the toolbar and viewport model, the camera's events and the hot keys), the destructor, the
-//! tabs (`SelectTab`, `LeaveTab`, the full view), `Open`, `CopyData`, `DrawBackground`, `UpdateKeyboard`,
+//! tabs (`SelectTab`, `LeaveTab`, the full view), `Open`, `CopyData`, `UpdateKeyboard`,
 //! `UpdateMouse`, the load thread's posts, the selection (`SelectUnit`, `DeselectUnit`, `DeselectFirstUnit`,
 //! `ClearSelection`), `SetGameView`, `SetLoadText`, and the trigger-only save's report (Ctrl+S, once
 //! `EEUIESaveScenarioTriggersOnly`) over the scenario's records.
@@ -18,7 +18,6 @@
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Mutex;
 
-use ee_base::math::types::GeRectangle;
 use ee_sim::scenario::fields::{
     EeScenarioConditionFields, EeScenarioEffectFields, EeScenarioObjectFields, EeScenarioTriggerFields,
 };
@@ -29,8 +28,6 @@ use crate::screens::editor_players::SeplHost;
 
 pub const EE_SCREENS_SEFM_EDGE_SCROLL: u32 = 1;
 pub const EE_SCREENS_SEFM_POLL: u32 = 2;
-pub const EE_SCREENS_SEFM_PANEL_BACKGROUND: u32 = 3;
-pub const EE_SCREENS_SEFM_FULL_BACKGROUND: u32 = 4;
 pub(crate) const MINIMAP_INDEX: u32 = 0;
 pub(crate) const MINIMAP_ID: u32 = 8;
 pub(crate) const PLAYER_INDEX: u32 = 1;
@@ -85,7 +82,6 @@ pub const EE_SCREENS_SEFM_POST_LOAD_EVENT: u32 = 9;
 pub const EE_SCREENS_SEFM_POST_SHOW_LOADED: u32 = 10;
 pub const EE_SCREENS_SEFM_OPEN: u32 = 11;
 pub const EE_SCREENS_SEFM_COPY_DATA: u32 = 12;
-pub const EE_SCREENS_SEFM_DRAW_BACKGROUND: u32 = 13;
 pub const EE_SCREENS_SEFM_UPDATE_KEYBOARD: u32 = 14;
 pub const EE_SCREENS_SEFM_UPDATE_MOUSE: u32 = 15;
 pub const EE_SCREENS_SEFM_SELECT_UNIT: u32 = 16;
@@ -104,7 +100,7 @@ pub const EE_SCREENS_SEFM_IDS_SE_MAP_NONE: u32 = 20009;
 
 // ---- the form's host (`ee_screenscpp_sefm`)
 
-/// Build the edge scroll, poll, panel bitmap and full background into the four output handles.
+/// Build the edge scroll and poll into the two output handles.
 pub const EE_SCREENS_SEFM_OP_BASICS: u32 = 800;
 /// The tab group i0 (`kEditorTab*`) made from the index *p1 (advanced) -> into p0 (NULL for another group).
 pub const EE_SCREENS_SEFM_OP_TAB_GROUP: u32 = 806;
@@ -154,8 +150,6 @@ pub const EE_SCREENS_SEFM_OP_LOAD_THREAD: u32 = 832;
 pub const EE_SCREENS_SEFM_OP_TEST_PREPARE: u32 = 833;
 /// `Open`'s camera: the editor camera mode, the units refreshed, no sight updates, the editor's turn.
 pub const EE_SCREENS_SEFM_OP_OPEN_CAMERA: u32 = 834;
-/// The full background p0's textures loaded.
-pub const EE_SCREENS_SEFM_OP_LOAD_BACKGROUND: u32 = 835;
 /// `Open`'s world: the fade in, the player tab p0 refreshed, the music and ambient sounds paused, the edge scroll
 /// p1's edges the window, the free camera, the view rectangle saved into f, the editor's game view, the mini map's
 /// view.
@@ -171,10 +165,6 @@ pub const EE_SCREENS_SEFM_OP_COPY_WORLD: u32 = 840;
 pub const EE_SCREENS_SEFM_OP_CAPTURED: u32 = 841;
 /// The edge scroll p0 updated at the mouse.
 pub const EE_SCREENS_SEFM_OP_EDGE_SCROLL: u32 = 842;
-/// The full background p0 drawn in f -> its result / the panel's bitmap p0 drawn on the form p1 clipped to f into
-/// the panel (four floats at p2).
-pub const EE_SCREENS_SEFM_OP_DRAW_FULL: u32 = 843;
-pub const EE_SCREENS_SEFM_OP_DRAW_PANEL: u32 = 844;
 /// -> the key i0 (`KEY_*`): 1 just pressed, 2 held (its value).
 pub const EE_SCREENS_SEFM_OP_KEY: u32 = 845;
 /// The terrain's grid mode stepped (backwards with i0 = 1).
@@ -199,7 +189,6 @@ pub const EE_SCREENS_SEFM_OP_REPORT_WRITE: u32 = 858;
 /// A tab group's members (`EE_SCREENS_SEFM_OP_GROUP_CALL`).
 pub const EE_SCREENS_SEFM_GROUP_UPDATE: i32 = 0;
 pub const EE_SCREENS_SEFM_GROUP_LEAVE: i32 = 1;
-pub const EE_SCREENS_SEFM_GROUP_DRAW: i32 = 2;
 pub const EE_SCREENS_SEFM_GROUP_DISABLE: i32 = 3;
 pub const EE_SCREENS_SEFM_GROUP_LOAD: i32 = 4;
 pub const EE_SCREENS_SEFM_GROUP_ENTER: i32 = 5;
@@ -375,18 +364,13 @@ pub(crate) fn editor_width() -> f32 {
     width.max(1024.0)
 }
 
-/// [`PANEL`] across the editor's width.
-pub(crate) fn panel() -> [f32; 4] {
-    [PANEL[0], PANEL[1], editor_width() - 1.0, PANEL[3]]
-}
 /// The civilization builder's button's id and help string, its normal and pressed sources.
 pub(crate) const CIV_BUILDER_ID: u32 = 17;
 pub const EE_SCREENS_SEFM_IDS_CIVILIZATION_BUILDER_TOOL: u32 = 8537;
 /// What `EE_SCREENS_SEFM_OP_DEREFERENCE` releases.
 const DEREF_EVENT: i32 = 0;
-const DEREF_BITMAP: i32 = 1;
-const DEREF_ACTION: i32 = 2;
-const DEREF_SCROLL: i32 = 3;
+const DEREF_ACTION: i32 = 1;
+const DEREF_SCROLL: i32 = 2;
 /// The editor's control group 0 (the form's own controls).
 const GROUP_FORM: i32 = 0;
 
@@ -412,10 +396,6 @@ fn make<H: SeplHost + ?Sized>(h: &mut H, code: u32, p: [usize; 2], i: [i32; 4], 
     let mut out = 0usize;
     op(h, code, [&mut out as *mut usize as usize, p[0], p[1]], i, f);
     out
-}
-
-fn ge(r: [f32; 4]) -> GeRectangle {
-    GeRectangle { left: r[0], top: r[1], right: r[2], bottom: r[3] }
 }
 
 /// The main form can defer its first tab until the UI thread has installed it.
@@ -524,17 +504,9 @@ impl EditorForm {
     /// The constructor's controls and events (after `SetRectangle`; the civilization and the music name are the
     /// shell's), the map tab checked last.
     pub fn build<H: EditorFormHost + ?Sized>(&self, h: &mut H) {
-        let mut basics = [0usize; 4];
+        let mut basics = [0usize; 2];
         op(h, EE_SCREENS_SEFM_OP_BASICS, [basics.as_mut_ptr() as usize, self.shell, 0], [0; 4], [0.0; 4]);
-        for (k, slot) in [
-            EE_SCREENS_SEFM_EDGE_SCROLL,
-            EE_SCREENS_SEFM_POLL,
-            EE_SCREENS_SEFM_PANEL_BACKGROUND,
-            EE_SCREENS_SEFM_FULL_BACKGROUND,
-        ]
-        .into_iter()
-        .enumerate()
-        {
+        for (k, slot) in [EE_SCREENS_SEFM_EDGE_SCROLL, EE_SCREENS_SEFM_POLL].into_iter().enumerate() {
             self.set(slot, basics[k]);
         }
         {
@@ -675,7 +647,6 @@ impl EditorForm {
             (EE_SCREENS_SEFM_ENABLE_MOUSE_EVENT, DEREF_EVENT),
             (EE_SCREENS_SEFM_DISABLE_MOUSE_EVENT, DEREF_EVENT),
             (EE_SCREENS_SEFM_EDGE_SCROLL, DEREF_SCROLL),
-            (EE_SCREENS_SEFM_PANEL_BACKGROUND, DEREF_BITMAP),
         ] {
             deref(h, self.get(slot), kind);
         }
@@ -684,7 +655,6 @@ impl EditorForm {
         }
         deref(h, self.quick_action.swap(0, Ordering::Relaxed), DEREF_ACTION);
         delete(h, self.get(EE_SCREENS_SEFM_POLL), 2);
-        delete(h, self.get(EE_SCREENS_SEFM_FULL_BACKGROUND), 3);
         deref(h, self.get(EE_SCREENS_SEFM_ZOOM_IN_EVENT), DEREF_EVENT);
         deref(h, self.get(EE_SCREENS_SEFM_ZOOM_OUT_EVENT), DEREF_EVENT);
         deref(h, self.get(EE_SCREENS_SEFM_GRAB_SCROLL), DEREF_EVENT);
@@ -811,7 +781,6 @@ impl EditorForm {
             let t = make(h, EE_SCREENS_SEFM_OP_LOAD_THREAD, [0, self.shell], [0; 4], [0.0; 4]);
             self.set(EE_SCREENS_SEFM_LOAD_THREAD, t);
         }
-        op(h, EE_SCREENS_SEFM_OP_LOAD_BACKGROUND, [self.get(EE_SCREENS_SEFM_FULL_BACKGROUND), 0, 0], [0; 4], [0.0; 4]);
         if self.current_tab().full_view {
             self.enter_full_view(h);
         } else {
@@ -856,25 +825,6 @@ impl EditorForm {
         {
             op(h, EE_SCREENS_SEFM_OP_EDGE_SCROLL, [self.get(EE_SCREENS_SEFM_EDGE_SCROLL), 0, 0], [0; 4], [0.0; 4]);
         }
-    }
-
-    /// `DrawBackground(rectangle)`: the full view's background or the bottom panel clipped to the rectangle, then
-    /// the group; the full view's result.
-    pub fn draw_background<H: SeplHost + ?Sized>(&self, h: &mut H, r: [f32; 4]) -> i32 {
-        let mut result = 0;
-        if self.current_tab().full_view {
-            result = op(h, EE_SCREENS_SEFM_OP_DRAW_FULL, [self.get(EE_SCREENS_SEFM_FULL_BACKGROUND), 0, 0], [0; 4], r);
-        } else {
-            // (the panel's rectangle is its tiles' too: the tiling stops at its right edge)
-            let wide = panel();
-            if let Some(clip) = ge(r).and(&ge(wide)) {
-                let clip = [clip.left, clip.top, clip.right, clip.bottom];
-                let panel = self.get(EE_SCREENS_SEFM_PANEL_BACKGROUND);
-                op(h, EE_SCREENS_SEFM_OP_DRAW_PANEL, [panel, self.shell, wide.as_ptr() as usize], [0; 4], clip);
-            }
-        }
-        self.group_call(h, EE_SCREENS_SEFM_GROUP_DRAW, r);
-        result
     }
 
     fn key<H: SeplHost + ?Sized>(h: &mut H, key: i32) -> i32 {

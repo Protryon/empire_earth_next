@@ -97,26 +97,7 @@ DIRECT_OR_REPLAY = {
     """,  # Async account flows, typed documents, model prompts and the ping op's own timer and send.
     "EeWonEeGameOp": "ClientName SyncPlayer SyncOption TeamChanged LobbyEvent",  # Staging reads model fields.
     "EeWonEeXferOp": "WaitForWrite Send TimeLeft",  # SocketBody owns the socket and timeout.
-    "EeWonEeGlueOp": """
-        ItemGame FindDialog SetColor DrawText TextWidth FontHeight ListFontHeight ComboClear ComboAddMapType
-        LobbyRun GfxTextWidthHeld ResInit ResAllocGameOptions ResAllocPlayerOptions ResAllocColorButton
-        ResAllocFileDialog ResAllocConnectDialog ResAddMusic ResAddLoader ResDone FindConnectDialog
-        FindFileDialog StringLength StringUnitAt
-    """,  # Replay drawing and resource setup. The game reads string units directly.
     "EeWonRunOp": "BroadcastLobbyEvent",  # Exit and ping notifications for legacy listeners.
-    "EeWonLobbyPrvOp": """
-        ErrorFromConfig ResDone ComponentConfigDone ResInit ResGuiInit AllocBrowserComponent AllocChatCtrl
-        AllocCreateAccountCtrl AllocDirectConnectCtrl AllocFriendsListCtrl AllocGameBrowserCtrl
-        AllocGameStagingCtrl AllocGameUserListCtrl AllocInitFailedCtrl AllocInternetOptionsCtrl
-        AllocInternetScreen AllocLanOptionsCtrl AllocLanScreen AllocLoginCtrl AllocLoginHelpCtrl
-        AllocLoginScreen AllocLoginStatusCtrl AllocLostPasswordCtrl AllocLostUserNameCtrl AllocMOTDCtrl
-        AllocQuickPlayCtrl AllocRoomCtrl AllocRoomLabelCtrl AllocServerListCtrl AllocUpdateAccountCtrl
-        AllocUserListCtrl AllocAddFriendDialog AllocAdminActionDialog AllocBadUserDialog
-        AllocChooseNetworkAdapterDialog AllocCreditsDialog AllocCreateGameDialog AllocCreateRoomDialog
-        AllocDirectConnectDialog AllocLanNameDialog AllocLanPortDialog AllocOkCancelDialog AllocPasswordDialog
-        AllocRoomDialog AllocStatusDialog AllocTOUDialog AllocCrossPromotionButton AllocImageTextButton
-        AllocMaxSplitterButton AllocGameOptionsCtrl AllocPlayerOptionsCtrl
-    """,  # ReadMaster loads lobby_data directly. The replay host still registers the original component list.
 }
 
 

@@ -2,14 +2,14 @@
 //! `ee_screenscpp_um_*`, `ct_*`, `bt_*` in `User Interface Thread/EEUIManager.cpp`): the host ops of
 //! `ui_manager.rs` that were more than one call (`EEUIManager::HostOp`), the control event factory
 //! (`EECreateGameEvent`) and the members `CreateScenarioEditor`,
-//! `DeleteScenarioEditor`, `CreateForm`, `CreateUserDefinedBackground` and `CreateUserDefinedControl`.
+//! `DeleteScenarioEditor` and `CreateUserDefinedControl`.
 
 use crate::screens::factories::EE_SCREENS_CPP_LOAD_UNIT;
 use crate::screens::game_cpp::Cpp;
 use crate::screens::ui_ids::EEFormID;
 use crate::screens::ui_manager::*;
 
-/// `kFormMainGame` (the form `CreateForm` makes as the game's class).
+/// Only gameplay loads its world input layout from the forms file.
 pub(crate) const EE_SCREENS_UMC_FORM_MAIN_GAME: u32 = EEFormID::kFormMainGame as u32;
 /// `kControlEventWNSCancel` (the retired WON statistics form's cancel).
 #[cfg(test)]
@@ -18,6 +18,7 @@ pub const EE_SCREENS_UMC_WNS_CANCEL: u32 = 106;
 pub const EE_SCREENS_UMC_STATUS_BUTTON: u32 = 0x3e8;
 pub const EE_SCREENS_UMC_MINI_MAP: u32 = 0x3e9;
 pub const EE_SCREENS_UMC_ERROR_LOG: u32 = 0x3eb;
+#[cfg(test)]
 pub const EE_SCREENS_UMC_ATTRIBUTE: u32 = 0x3ed;
 #[cfg(test)]
 pub const EE_SCREENS_UMC_MAIN_GAME_STATUS_BAR: u32 = 0x3ee;
@@ -25,6 +26,7 @@ pub const EE_SCREENS_UMC_SELECT_UNITS: u32 = 0x3ef;
 pub const EE_SCREENS_UMC_COMMAND_UNITS: u32 = 0x3f0;
 #[cfg(test)]
 pub const EE_SCREENS_UMC_PORTRAIT: u32 = 0x3f1;
+#[cfg(test)]
 pub const EE_SCREENS_UMC_CHAT_LINE: u32 = 0x3f2;
 #[cfg(test)]
 pub const EE_SCREENS_UMC_WON_STAT_BOX: u32 = 0x3f5;
@@ -124,24 +126,11 @@ pub(crate) fn delete_editor(c: &mut impl Cpp, m: usize) {
     c.um_clear_editor(m);
 }
 
-/// `EEUIManager::CreateForm`: the main game form as the game's class, others as the base manager makes them; none
-/// (0) for retired forms or model-backed screens.
-pub(crate) fn create_form(c: &mut impl Cpp, m: usize, data: usize) -> usize {
-    let id = c.um_form_data_id(data);
-    if !crate::iced_ui::creates_toolkit_form(id) {
-        return 0;
-    }
-    if id != EE_SCREENS_UMC_FORM_MAIN_GAME {
-        return c.um_base_create_form(m, data);
-    }
-    c.um_new_main_game(m, data)
-}
-
 /// `EEUIManager::CreateUserDefinedControl`: the game's own control of a controls table entry (its rectangle laid
 /// out in the window, its strings set up), 0 for a type the game does not make.
 pub(crate) fn create_control(c: &mut impl Cpp, m: usize, t: usize) -> usize {
     let id = c.ct_form_id(t);
-    if !crate::iced_ui::creates_toolkit_form(id) {
+    if id != EE_SCREENS_UMC_FORM_MAIN_GAME {
         return 0;
     }
     let form = c.um_form_by_id(m, id);
@@ -157,10 +146,8 @@ pub(crate) fn create_control(c: &mut impl Cpp, m: usize, t: usize) -> usize {
         EE_SCREENS_UMC_MINI_MAP => c.ct_new_mini_map(t, form),
         EE_SCREENS_UMC_STATUS_BUTTON => c.ct_new_status_button(m, t),
         EE_SCREENS_UMC_ERROR_LOG => c.ct_new_error_log(t, form),
-        EE_SCREENS_UMC_ATTRIBUTE => c.ct_new_attribute(t, form),
         EE_SCREENS_UMC_SELECT_UNITS => c.ct_new_select_units(m, t, form),
         EE_SCREENS_UMC_COMMAND_UNITS => c.ct_new_command_units(m, t, form),
-        EE_SCREENS_UMC_CHAT_LINE => crate::screens::shell_factories::chat_line(c, t, form),
         EE_SCREENS_UMC_UNIT_ICON_BAR => crate::screens::shell_factories::icon_bar(c, t, form),
         _ => 0,
     };

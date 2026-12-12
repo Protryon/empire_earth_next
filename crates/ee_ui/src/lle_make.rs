@@ -35,9 +35,9 @@ use crate::listobj::{
     ee_ui_list_call, ee_ui_list_control_kind, ee_ui_list_new, ee_ui_list_new_text, ee_ui_list_set_kind, EeUiLineOps,
     EeUiListCall, EeUiListKind, ListRef,
 };
-use crate::lle_bg_edit::ee_ui_edit_host;
 use crate::lle_combo::ee_ui_combo_construct;
 use crate::lle_control::{delete_control_rust, ee_ui_control_construct, free_box, RustControlHead};
+use crate::lle_edit::ee_ui_edit_host;
 use crate::lle_hosts::{
     ee_ui_bitmap_host, ee_ui_button_host, ee_ui_label_host, ee_ui_list_host, ee_ui_scroll_bar_host, ee_ui_slider_host,
     ee_ui_status_bar_host,

@@ -248,9 +248,6 @@ pub fn ee_screens_see_process(event: &SeeEventRef, form: *mut c_void, entity: *m
     if e == SeeKind::SaveTriggersOnly {
         return crate::screens::editor_form_ffi::save_triggers();
     }
-    if let SeeKind::Text { import } = e {
-        return crate::screens::editor_selt_ffi::ee_screens_seia_event(form, import);
-    }
     e.process_in(&mut Host, form as usize, entity as usize)
 }
 
@@ -282,13 +279,6 @@ pub unsafe fn ee_screens_see_slider(
         if let Some(e) = event.lock().unwrap_or_else(|e| e.into_inner()).as_mut() {
             e.set_slider(label as usize, format, scale, offset);
         }
-    }
-}
-
-/// A control the check box event shows and hides (`EESEECheckDisplay::mControls.push_back`).
-pub fn ee_screens_see_push_control(event: &SeeEventRef, control: *mut c_void) {
-    if let Some(e) = event.lock().unwrap_or_else(|e| e.into_inner()).as_mut() {
-        e.push_control(control as usize);
     }
 }
 

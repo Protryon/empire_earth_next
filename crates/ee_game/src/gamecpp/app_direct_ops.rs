@@ -129,7 +129,6 @@ mod imp {
         pub(crate) use ee_sim::scenario::entry::game::ee_scenario_en_round;
         pub(crate) use ee_sim::units::player_econ::game::ee_units_player_virtual;
         pub(crate) use ee_sim::units::player_rest::game::ee_units_player_rest;
-        pub(crate) use ee_ui::lle_hosts::ee_ui_font_table_host;
     }
 
     #[inline]
@@ -600,14 +599,11 @@ mod imp {
                     ee_render::ge::game_hosts::ge_win_delete(win);
                     0
                 }
-                AppCmd::FontCreate(name_h, bold, size) => ee_ui::fonttableobj::ee_ui_font_tables(
-                    ee_ui::fonttableobj::EeUiFontsCall::FindOrCreateFont,
-                    name_h as isize,
-                    bold as isize,
-                    2,
-                    size as isize,
-                    Some(sys::ee_ui_font_table_host),
-                ) as i64,
+                AppCmd::FontCreate(name_h, bold, size) => {
+                    // GEFont copies this UString. Its initial reference belongs to the game
+                    // global until graphics shutdown, independent of the UI table's cache.
+                    ee_render::ge::cppobj::made::font_make(cptr(name_h), size as u32, u32::from(bold), 2) as i64
+                }
                 AppCmd::StDeleteMap(p) => {
                     super::super::map_more::map_delete(ptr(p));
                     0

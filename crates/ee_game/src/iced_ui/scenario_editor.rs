@@ -936,19 +936,22 @@ pub struct EditorMinimapInput {
 pub fn view_editor_minimap<'a, M: 'a, R: UiRenderer + 'static>(
     size: Size,
     minimap: &MinimapSnapshot,
+    flare: Option<ee_iced::hud_widgets::MinimapFlare>,
     on_event: impl Fn(EditorMinimapInput) -> M + 'a,
 ) -> Element<'a, M, R> {
     let rect = editor_rect(RECT_MINIMAP, size);
     let handle = minimap.source.to_handle();
     use crate::screens::editor_form::MINIMAP_BORDER;
-    let mut mm = HudMinimap::new(handle, minimap.camera_lines, minimap.show_camera_lines).on_event(move |mut event| {
-        // HudMinimap reports points inside the bevel. The shared minimap transform
-        // expects coordinates relative to the outer rectangle, including the border.
-        let outer = |v: f32, span: f32| (MINIMAP_BORDER + v * (span - 2.0 * MINIMAP_BORDER)) / span;
-        event.u = outer(event.u, rect.width);
-        event.v = outer(event.v, rect.height);
-        on_event(EditorMinimapInput { event, size_fraction: (rect.width / size.width, rect.height / size.height) })
-    });
+    let mut mm = HudMinimap::new(handle, minimap.camera_lines, minimap.show_camera_lines).flare(flare).on_event(
+        move |mut event| {
+            // HudMinimap reports points inside the bevel. The shared minimap transform
+            // expects coordinates relative to the outer rectangle, including the border.
+            let outer = |v: f32, span: f32| (MINIMAP_BORDER + v * (span - 2.0 * MINIMAP_BORDER)) / span;
+            event.u = outer(event.u, rect.width);
+            event.v = outer(event.v, rect.height);
+            on_event(EditorMinimapInput { event, size_fraction: (rect.width / size.width, rect.height / size.height) })
+        },
+    );
     if let Some((view, revision)) = minimap.source.gpu_view() {
         mm = mm.gpu_texture(view.clone(), revision);
     }
@@ -1298,9 +1301,7 @@ impl ScenarioEditorScreen {
         self.snapshot.status_text = snapshot.status_text;
         self.snapshot.help_popup = snapshot.help_popup;
         self.snapshot.help_text = snapshot.help_text;
-        if snapshot.minimap.source.to_handle().is_some() || snapshot.minimap.source.gpu_view().is_some() {
-            self.snapshot.minimap = snapshot.minimap;
-        }
+        self.snapshot.minimap.refresh(snapshot.minimap);
     }
 
     /// Logical rectangles occupied by visible Scenario Editor panels, used by `iced_ui::offer` so the center 3D
@@ -1566,7 +1567,12 @@ impl ScenarioEditorScreen {
         ));
 
         // 4. Bottom-right minimap (`854.16..1024, 598.16..768`) + Hide-UI corner checkbox (only when visible)
-        layers.push(view_editor_minimap::<Message, R>(size, self.active_minimap(), Message::Minimap));
+        layers.push(view_editor_minimap::<Message, R>(
+            size,
+            self.active_minimap(),
+            self.snapshot.minimap.flare.clone(),
+            Message::Minimap,
+        ));
         if self.snapshot.hide_ui_visible {
             layers.push(hide_ui_layer);
         }

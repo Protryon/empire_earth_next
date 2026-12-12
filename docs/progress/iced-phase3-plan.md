@@ -2071,3 +2071,18 @@ Decided by the owner on 2026-12-10 (recorded by `p3-0`). They override the secti
   references are absent. Frozen tour passed 8/8. The preceding build passed 59/70 frozen
   form checks, with eleven editor differences concentrated in the 3D viewport. The new
   full form and WON comparisons are still running. No reference limits changed.
+
+- Follow-up checks for the earlier Linux builds. With the matching LAN driver,
+  `686dd40dd` passed at PT 2670 on both peers. The frozen form check for
+  `38dc023b8` passed 58/70. Eleven editor views differ primarily in the terrain
+  viewport. Diplomacy had 0.15% non-text drift against the 0.10% ceiling and is
+  under investigation. The wrong-view negative checks passed.
+
+- Linux checkpoint `3697d6997` moves more editor inputs and HUD state to models,
+  updates WON room and browser actions, and removes the toolkit drawing list and
+  background table. Both release configurations linked. The Rust gate passed
+  7,413 tests with 9 ignored. The unsafe ratchet and callback checks passed.
+  The pinned Linux build passed the tour, AI to PT 11052 and LAN to PT 2705/2706.
+  The 1,557-step editor replay retained 13,429 identical lines from the local
+  pre-deletion trace. The raw comparison fails on the 1,099 removed controls.
+  Frozen screens, simulation digests and effects checks are still running.

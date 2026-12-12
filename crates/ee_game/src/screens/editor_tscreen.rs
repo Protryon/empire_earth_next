@@ -19,7 +19,6 @@ pub const EE_SCREENS_SETS_OP_SET_SELECTION: u32 = 406;
 /// checked, the tab's group 14 enabled by id).
 pub const EE_SCREENS_SETS_OP_VIEW: u32 = 408;
 /// The shell p0's panel background drawn where it overlaps the rectangle p1, unless the editor's UI is hidden.
-pub const EE_SCREENS_SETS_OP_DRAW: u32 = 409;
 /// -> the scenario's show debug ids flag.
 pub const EE_SCREENS_SETS_OP_DEBUG_IDS: u32 = 410;
 /// The UI manager redrawn.
@@ -74,10 +73,49 @@ fn op<H: TriggerHost + ?Sized>(h: &mut H, op: u32, p: [usize; 3], ints: [i32; 4]
     h.op(op, p, &mut i, &mut f)
 }
 
+/// The hour slider has 81 pixels of travel. Preserve the exact drag position between
+/// steps even when consecutive pixels map to the same hour.
+#[derive(Default, Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ConditionHour {
+    value: i32,
+    offset: i32,
+}
+
+impl ConditionHour {
+    pub fn value(self) -> i32 {
+        self.value
+    }
+
+    pub fn set(&mut self, value: i32) {
+        self.value = value.clamp(0, 23);
+        self.offset = self.value * 81 / 23;
+    }
+
+    pub fn thumb(self) -> [i32; 4] {
+        let left = 493 + self.offset;
+        [left, 668, left + 19, 687]
+    }
+
+    pub fn drag(&mut self, x: i32) {
+        self.offset = x.clamp(493, 574) - 493;
+        self.value = self.offset * 23 / 81;
+    }
+
+    pub fn page(&mut self, x: i32, y: i32) {
+        if (493..=592).contains(&x) && (668..=687).contains(&y) {
+            self.set(self.value + if x < self.thumb()[0] { -1 } else { 1 });
+        }
+    }
+}
+
 /// The shared trigger entry editors. Keep source bytes intact when an unmodified entry is stored again.
 #[derive(Default, Clone, Debug, PartialEq, Eq)]
 pub struct TriggerDraft {
     pub chat: std::sync::Arc<[u8]>,
+    pub condition_captions: crate::screens::editor_conditions::ConditionCaptions,
+    pub hour: ConditionHour,
+    pub condition_checks: [bool; 3],
+    pub compare_player_attribute: bool,
     pub condition_numbers: [std::sync::Arc<str>; 2],
     pub name: std::sync::Arc<[u8]>,
     pub description: std::sync::Arc<[u8]>,
@@ -285,11 +323,6 @@ impl TriggerTab {
         let line = if s < count { s } else { count.wrapping_sub(1) };
         self.select_line(line);
         self.show_selection(h);
-    }
-
-    /// `Draw`: the panel's background behind the tab (the rectangle `area`).
-    pub fn draw<H: TriggerHost + ?Sized>(&self, h: &mut H, area: usize) {
-        op(h, EE_SCREENS_SETS_OP_DRAW, [self.shell, area, 0], [0; 4], [0.0; 4]);
     }
 
     /// `DuplicateEntry`: the selected entry copied, the copy at the end selected.

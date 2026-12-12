@@ -77,6 +77,7 @@ pub const CTL_UPGRADE_COUNT: usize = 9;
 pub const CTL_ACTION_FIRST: u32 = 78;
 pub const CTL_ACTION_COUNT: usize = 9;
 pub const CTL_CIV_NAME: u32 = 100;
+pub use super::hud_model::chat::Line as ChatLine;
 pub const CTL_CHAT_LINE_FIRST: u32 = 101;
 pub const CTL_CHAT_LINE_COUNT: usize = 7;
 pub const CTL_GAME_CLOCK: u32 = 108;
@@ -1053,9 +1054,21 @@ pub struct MinimapSnapshot {
     /// Four line segments `[x0, y0, x1, y1]` in normalized `[0..1]` minimap coordinates.
     pub camera_lines: [[f32; 4]; 4],
     pub show_camera_lines: bool,
+    /// The current ping is independent of the cached terrain and units texture.
+    pub flare: Option<ee_iced::hud_widgets::MinimapFlare>,
 }
 
 impl MinimapSnapshot {
+    /// GPU textures arrive on a separate channel. Keep the previous image and camera
+    /// while still advancing or clearing the UI ping on every editor update.
+    pub(super) fn refresh(&mut self, next: Self) {
+        if next.source.to_handle().is_some() || next.source.gpu_view().is_some() {
+            *self = next;
+        } else {
+            self.flare = next.flare;
+        }
+    }
+
     /// Builds a zero-readback minimap snapshot directly from `Renderer::minimap()`'s persistent `wgpu::TextureView`.
     /// When `gpu_composited_lines` is `true`, the GPU shader already drew the camera trapezoid into the texture, so
     /// CPU line drawing is disabled to avoid double-drawing.
@@ -1069,6 +1082,7 @@ impl MinimapSnapshot {
             source: MinimapSource::GpuView { view: Arc::new(view), revision },
             camera_lines,
             show_camera_lines: !gpu_composited_lines,
+            flare: None,
         }
     }
 
@@ -1087,6 +1101,7 @@ impl MinimapSnapshot {
             source: MinimapSource::GpuTexture(image::Handle::from_rgba(width, height, rgba)),
             camera_lines,
             show_camera_lines: !gpu_composited_lines,
+            flare: None,
         }
     }
 }
@@ -1183,6 +1198,12 @@ pub trait HudHost {
     fn portrait_help(&mut self) -> [String; 2] {
         Default::default()
     }
+    fn chat_line(&mut self, _control: u32) -> Option<ChatLine> {
+        None
+    }
+    fn improvement_help(&mut self, _ctl: &ControlDef) -> Option<String> {
+        None
+    }
     /// Dynamic help override. Zero keeps the database string.
     fn control_help_id(&mut self, control: u32) -> u32;
     /// Live minimap pixels/texture and camera viewport trapezoid lines.
@@ -1244,6 +1265,7 @@ pub struct Snapshot {
     pub minimap: MinimapSnapshot,
     pub unit_icon_bar: UnitIconBarSnapshot,
     pub portrait_progress: PortraitProgress,
+    pub chat: [Option<ChatLine>; CTL_CHAT_LINE_COUNT],
     pub portrait_help: [String; 2],
     /// Normalized `[x0, y0, x1, y1]` rectangles of visible dialogs stacked above form 11 (`DrawClippedText`).
     pub text_clip_rects: Vec<[f32; 4]>,
@@ -1343,7 +1365,13 @@ impl Snapshot {
                 0 => ctl.help_id,
                 id => id,
             };
-            let help = if help_id != 0 { host.string(help_id) } else { String::new() };
+            let help = host.improvement_help(ctl).unwrap_or_else(|| {
+                if help_id != 0 {
+                    host.string(help_id)
+                } else {
+                    String::new()
+                }
+            });
 
             controls.push(LiveControl {
                 index: ctl.index,
@@ -1381,6 +1409,7 @@ impl Snapshot {
             minimap,
             unit_icon_bar,
             portrait_progress,
+            chat: std::array::from_fn(|i| host.chat_line(CTL_CHAT_LINE_FIRST + i as u32)),
             portrait_help: host.portrait_help(),
             text_clip_rects,
         }
@@ -1796,7 +1825,10 @@ pub(crate) fn status_bar_slot(index: u32) -> Option<usize> {
 
 /// Buttons whose actions, help and visibility no longer need a toolkit widget.
 pub(crate) fn model_button(slot: u32) -> bool {
-    if slot == CTL_PORTRAIT || status_bar_slot(slot).is_some() {
+    if slot == CTL_PORTRAIT
+        || status_bar_slot(slot).is_some()
+        || (CTL_UPGRADE_FIRST..CTL_UPGRADE_FIRST + CTL_UPGRADE_COUNT as u32).contains(&slot)
+    {
         return true;
     }
     if (CTL_CONTROL_GROUP_FIRST..CTL_CONTROL_GROUP_FIRST + CTL_CONTROL_GROUP_COUNT as u32).contains(&slot) {
@@ -2122,6 +2154,7 @@ impl HudScreen {
                     let active_mm = self.active_minimap();
                     let handle = active_mm.source.to_handle();
                     let mut mm = HudMinimap::new(handle, active_mm.camera_lines, active_mm.show_camera_lines)
+                        .flare(self.snapshot.minimap.flare.clone())
                         .on_event(Message::Minimap);
                     if let Some((view, revision)) = active_mm.source.gpu_view() {
                         mm = mm.gpu_texture(view.clone(), revision);
@@ -2311,6 +2344,50 @@ impl HudScreen {
                     }
                 }
                 ControlRole::Label => {
+                    if let Some(line) =
+                        super::hud_model::chat::slot(live_ctl.index).and_then(|i| self.snapshot.chat[i].as_ref())
+                    {
+                        let measure = |s: &str, bold: bool| {
+                            let spec = ControlFont { bold, ..ctl_font };
+                            self.fonts
+                                .control(spec, rect, def.border_width, viewport.height, self.assets.designed_height)
+                                .map_or_else(|| s.chars().count() as f32 * text_size * 0.5, |f| f.measure(s) as f32)
+                        };
+                        let start = if line.name.is_empty() { 0.0 } else { measure(&line.name, true) + 5.0 };
+                        let name = Rectangle { width: start.min(rect.width), ..rect };
+                        let body = Rectangle {
+                            x: rect.x + name.width,
+                            width: (rect.width - name.width).min(measure(&line.text, ctl_font.bold) + 1.0),
+                            ..rect
+                        };
+                        let bg = def.backdrop.map(rgba_color);
+                        if name.width > 0.0 {
+                            let [r, g, b] = line.color;
+                            let label = ClippedLabel::new(
+                                &line.name,
+                                self.assets.font_bold,
+                                text_size,
+                                Color::from_rgb(r, g, b),
+                                TextAlign::Left.to_iced(),
+                                text_clips.clone(),
+                            )
+                            .background(bg);
+                            items.push((name, label.into()));
+                        }
+                        if body.width > 0.0 {
+                            let label = ClippedLabel::new(
+                                &line.text,
+                                font,
+                                text_size,
+                                text_color,
+                                TextAlign::Left.to_iced(),
+                                text_clips.clone(),
+                            )
+                            .background(bg);
+                            items.push((body, label.into()));
+                        }
+                        continue;
+                    }
                     // Hover help strip (`12`) displays `self.hover_help` when hovering a HUD button.
                     let content = if live_ctl.index == CTL_HELP_INFO {
                         if self.button_hover.is_none() && !self.hover_help.is_empty() {

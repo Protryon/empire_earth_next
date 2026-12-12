@@ -34,6 +34,7 @@ pub mod hud;
 pub(crate) mod hud_model;
 pub mod lan_lobby;
 pub mod main_menu;
+pub(crate) mod minimap_flare;
 pub mod modal_dialog;
 pub mod pause_menu;
 pub mod post_game;
@@ -459,15 +460,14 @@ fn toolkit_stack() -> Vec<u32> {
     Vec::new()
 }
 
-/// Skip model-backed screens and obsolete layouts. The latter are the developer test
-/// (2), old campaign menus (10, 14), original WON front end (21, 30–32, 36–38)
-/// and demo outro (39).
+/// Only gameplay and the separately constructed editor shell still have
+/// native forms. Unknown database IDs have no runtime owner.
 pub(crate) fn creates_toolkit_form(id: u32) -> bool {
-    !matches!(id, 2 | 10 | 14 | 21 | 30..=32 | 36..=39) && nav::model_backed(id).is_none()
+    matches!(id, FORM_MAIN_GAME | FORM_SCENARIO_EDITOR)
 }
 
 pub(crate) fn creates_toolkit_control(form: u32, slot: u32) -> bool {
-    creates_toolkit_form(form) && !(form == hud::FORM_MAIN_GAME && hud_model::owns_control(slot))
+    form == FORM_MAIN_GAME && !hud_model::owns_control(slot)
 }
 
 /// The screens' push of form `form` (`EE_SCREENS_OP_PUSH`): a model-backed screen goes on the screen stack, over the
@@ -1027,10 +1027,46 @@ fn sync_top_covered() {
 #[cfg(test)]
 fn sync_top_covered() {}
 
-/// The fixture's `stack` line: the toolkit's stacked form ids (`toolkit`) with each model-backed screen's form id
-/// where it was pushed.
-pub(crate) fn fixture_stack(toolkit: &[u32]) -> Vec<u32> {
-    mailbox(|m| m.nav.merged(toolkit))
+/// Capture the stack and top model together while the fixture holds the frame lock.
+pub(crate) fn fixture_navigation() -> (u64, u32, Option<u32>, Vec<u32>) {
+    let toolkit = toolkit_stack();
+    #[cfg(not(test))]
+    let (form, id) = top_form();
+    #[cfg(test)]
+    let (form, id) = (std::ptr::null_mut::<()>(), 0);
+    mailbox(|m| {
+        let model = m.nav.top(&toolkit).and_then(ScreenId::toolkit_form);
+        (form as u64, id, model, m.nav.merged(&toolkit))
+    })
+}
+
+/// Match the HUD's input routing. Reject order clicks when another screen is up,
+/// input is still starting, or the pointer is captured by the UI.
+pub(crate) fn fixture_mouseover() -> Option<i64> {
+    if crate::gamecpp::globals::get!(gMouse).is_null() {
+        return None;
+    }
+    let pointer = crate::gamecpp::msg_direct::mouse_position();
+    let point = Point::new(pointer.x, pointer.y);
+    mailbox(|m| hud_mouseover(m, point))
+}
+
+fn hud_mouseover(m: &mailbox::Mailbox, point: Point) -> Option<i64> {
+    if m.stack.last() != Some(&ScreenId::Hud)
+        || m.top_form != hud::FORM_MAIN_GAME
+        || m.hud_mouse_captured
+        || m.hud_hit_rects.is_empty()
+    {
+        return None;
+    }
+    if !hud::is_point_in_rects(point, &m.hud_hit_rects) {
+        return Some(-1);
+    }
+    let key = m.probed.iter().rev().find(|p| !p.key.is_empty() && p.bounds.contains(point)).map(|p| p.key);
+    // -1 is the game view. -2 is a HUD panel without its own numeric slot.
+    let slot =
+        key.and_then(|key| m.hud_db.as_ref()?.controls.iter().find(|c| hud::probe_key_for_control(c.index) == key));
+    Some(slot.map_or(-2, |c| i64::from(c.index)))
 }
 
 #[cfg(not(test))]
