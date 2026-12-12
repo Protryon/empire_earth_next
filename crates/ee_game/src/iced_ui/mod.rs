@@ -735,14 +735,42 @@ pub(crate) fn nav_event_control(form: u32, event: u32) -> Option<u32> {
     hung.or_else(|| nav::event_control(event, |control| nav_control_event(screen, control)))
 }
 
-/// The screen event `event` on form `form` when that is the model-backed top screen of all (the fixture's
-/// `screenevent`), on the navigation queue -> whether it was.
-pub(crate) fn nav_screen_event(form: u32, event: u32) -> bool {
-    if nav_top_screen(form).is_none() {
+/// The fixture's `screenevent` runs under the UI lock on the screen just published by the poll.
+/// World actions run immediately, just as a dialog answer would. Menu events use the navigation queue.
+pub(crate) fn fixture_screen_event(form: u32, event: u32) -> bool {
+    if let Some(action) = fixture_world_action(form, event) {
+        #[cfg(not(test))]
+        {
+            let _world = crate::gamecpp::WorldReadGuard::acquire();
+            bridge::run_action(action);
+        }
+        #[cfg(test)]
+        let _ = action;
+    } else if nav_top_screen(form).is_some() {
+        queue_nav_event(event);
+    } else {
         return false;
     }
-    queue_nav_event(event);
     true
+}
+
+fn fixture_world_action(form: u32, event: u32) -> Option<actions::ScreenAction> {
+    use crate::screens::{main_game, main_game_options, scenario_editor as editor};
+    use actions::{EditorAction, InGameAction, ScreenAction};
+    match form {
+        FORM_MAIN_GAME if main_game::is_main_game_event(event) => {
+            Some(ScreenAction::InGame(InGameAction::Hud(hud::Action::MainGameEvent(event))))
+        }
+        FORM_MAIN_GAME if main_game_options::is_options_event(event) => {
+            Some(ScreenAction::InGame(InGameAction::Hud(hud::Action::OptionsEvent(event))))
+        }
+        FORM_SCENARIO_EDITOR
+            if (editor::EE_SCREENS_SE_SELECT_ENTRY..=editor::EE_SCREENS_SE_EXIT_WITHOUT_SAVING).contains(&event) =>
+        {
+            Some(ScreenAction::Editor(EditorAction::ScenarioEditor(scenario_editor::Action::ScenarioEvent(event))))
+        }
+        _ => None,
+    }
 }
 
 /// The screens' pop (`EE_SCREENS_OP_POP`): the top screen of all closes when it is a model-backed one -> true (the

@@ -18,10 +18,8 @@ pub enum EeFixtureOp {
     Clock,
     /// the window -> 1 (i0, i1 its size in the game's pixels), 0 none
     Window = 6,
-    /// the screen event i0 on the game or editor screen i1, returning 1 when dispatched
-    ScreenEvent = 9,
     /// the chat log's test line -> 1, 0 no user interface
-    Chat,
+    Chat = 10,
     /// the pointer set to (f0, f1) under the input lock -> 1 and (f0, f1) where it is now, 0 no mouse
     MouseSet,
     /// the pointer put back at (f0, f1) under the input lock when it is elsewhere -> 1 put back, 0 there, -1 no mouse

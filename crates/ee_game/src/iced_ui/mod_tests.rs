@@ -2005,3 +2005,26 @@ fn order_fixture_only_targets_the_viewport_of_the_active_drawn_hud() {
     m.stack.push(ScreenId::ChatInput);
     assert_eq!(hud_mouseover(&m, world), None);
 }
+
+#[test]
+fn fixture_world_events_use_the_action_for_their_screen() {
+    use crate::screens::main_game::EE_SCREENS_MG_CANCEL_UI_MODE as cancel;
+    use crate::screens::main_game_options::EE_SCREENS_GO_RETURN_TO_EDITOR_YES as resume;
+    use crate::screens::scenario_editor::EE_SCREENS_SE_TEST_SCENARIO as play;
+    use actions::{EditorAction, InGameAction};
+    assert_eq!(
+        fixture_world_action(FORM_MAIN_GAME, cancel),
+        Some(ScreenAction::InGame(InGameAction::Hud(hud::Action::MainGameEvent(cancel))))
+    );
+    assert_eq!(
+        fixture_world_action(FORM_MAIN_GAME, resume),
+        Some(ScreenAction::InGame(InGameAction::Hud(hud::Action::OptionsEvent(resume))))
+    );
+    assert_eq!(
+        fixture_world_action(FORM_SCENARIO_EDITOR, play),
+        Some(ScreenAction::Editor(EditorAction::ScenarioEditor(scenario_editor::Action::ScenarioEvent(play))))
+    );
+    assert_eq!(fixture_world_action(FORM_SETTINGS, play), None);
+    assert_eq!(fixture_world_action(FORM_MAIN_GAME, play), None);
+    assert_eq!(fixture_world_action(FORM_SCENARIO_EDITOR, cancel), None);
+}

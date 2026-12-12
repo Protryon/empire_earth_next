@@ -451,16 +451,8 @@ fn execute(dir: &str, screen: u32, last: &mut u64) -> bool {
             result = "triggered";
         }
     } else if on_form && op == "screenevent" {
-        if let Ok(event) = u32::try_from(b) {
-            let sent = match screen {
-                crate::iced_ui::FORM_MAIN_GAME | crate::iced_ui::FORM_SCENARIO_EDITOR => {
-                    Call::new(Op::ScreenEvent).i(&[i64::from(event), i64::from(screen)]).go() != 0
-                }
-                _ => crate::iced_ui::nav_screen_event(screen, event),
-            };
-            if sent {
-                result = "screen-event";
-            }
+        if u32::try_from(b).is_ok_and(|event| crate::iced_ui::fixture_screen_event(screen, event)) {
+            result = "screen-event";
         }
     } else if op == "zoom" && five && on_form {
         crate::gamecpp::camera_io::set_zoom(c as f32 / 100.0); // the camera zoom (100 = the original's farthest)

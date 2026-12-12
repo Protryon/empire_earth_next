@@ -53,7 +53,7 @@ pub(super) fn dispatch_actions<K: PartialEq + Copy>(sender: (ScreenId, K), top: 
 
 /// Execute one action under the frame and world locks.
 #[cfg(not(test))]
-fn run_action(action: ScreenAction) {
+pub(super) fn run_action(action: ScreenAction) {
     match action {
         ScreenAction::Menu(act) => menus::run_menu_action(act),
         ScreenAction::Setup(act) => setup::run_setup_action(act),

@@ -330,22 +330,6 @@ pub(super) fn run(call: &mut EeFixtureCall, sink: &mut EeFixtureSink) -> Option<
             }
             Op::LobbySnapshot => super::lobby::snapshot(sink),
             // ---- the fine operations whose C++ was a forwarder to Rust or a read of a Rust record (was the C++ host's)
-            #[cfg(not(test))]
-            Op::ScreenEvent => {
-                // Resolve the live event owner only during dispatch under the UI lock.
-                let form = match i[1] as u32 {
-                    crate::iced_ui::FORM_MAIN_GAME => crate::screens::ui_objects::main_game_form(),
-                    crate::iced_ui::FORM_SCENARIO_EDITOR => crate::screens::ui_objects::editor_form(),
-                    _ => core::ptr::null_mut(),
-                };
-                if form.is_null() {
-                    0
-                } else {
-                    let _world = crate::gamecpp::WorldReadGuard::acquire();
-                    crate::screens::menus_ffi::ee_screens_event(i[0] as u32, form, core::ptr::null_mut());
-                    1
-                }
-            }
             Op::FxMousePresent => i64::from(!gc::globals::get!(gMouse).is_null()),
             Op::FxCommsPresent => i64::from(!gc::globals::get!(gCommunications).is_null()),
             Op::FxUnitPatrolGroup => {
