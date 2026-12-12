@@ -553,6 +553,7 @@ pub fn internet_remove_restriction(key: RestrictionKey) {
 /// The routing server indexes games by group, independent of the LAN address list.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct InternetGame {
+    pub options: Option<GameOptions>,
     pub id: u16,
     pub name: String,
     pub host: String,
@@ -581,6 +582,7 @@ fn internet_game(server: isize, game: isize) -> Option<InternetGame> {
     };
     let count = |field| modelobj::get(game, field).clamp(0, u8::MAX as isize) as u8;
     Some(InternetGame {
+        options: modelobj::shell_ee_ref(game).map(|ee| read_options(&ee)),
         id,
         name: modelobj::text(game, ModelText::GameName).to_string(),
         host: if host == 0 { String::new() } else { modelobj::text(host, ModelText::ClientName).to_string() },

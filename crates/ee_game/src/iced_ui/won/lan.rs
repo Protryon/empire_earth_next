@@ -14,7 +14,7 @@ fn options_string(key: &str) -> String {
 }
 
 /// The Starting Epoch column's text (the lobby's `GetEpochText(start)`: the epoch's name below 16, else empty).
-fn starting_epoch_text(o: &lanview::GameOptions) -> String {
+pub(super) fn starting_epoch_text(o: &lanview::GameOptions) -> String {
     match o.get(GameOption::StartEpoch) {
         v @ 0..=15 => options_string(&format!("Epoch{}", v + 1)),
         _ => String::new(),
@@ -23,7 +23,7 @@ fn starting_epoch_text(o: &lanview::GameOptions) -> String {
 
 /// The Map Type column's text (the lobby's `EELobbyGetMapTypeText`: a random map's generator, else the second game
 /// type's name).
-fn map_type_text(o: &lanview::GameOptions) -> String {
+pub(super) fn map_type_text(o: &lanview::GameOptions) -> String {
     if o.get(GameOption::GameType) == 0 {
         crate::gamecpp::with_world_read_lock(|| {
             ee_sim::rmap::object::generator_display_name(o.get(GameOption::MapType)).unwrap_or_default()

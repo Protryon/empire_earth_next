@@ -11,9 +11,10 @@ use super::theme::{self, DESIGN};
 use super::toolkit_text::{Face, FontCache};
 use super::won::browser;
 use super::won::fonts::{self as won_fonts, LobbyFontId, LobbyFonts};
+use super::won::server_list::{self, Column};
 use super::won::skin::{
-    self, place_design, EtchedFrame3D, EtchedSeparator, NineSlicePanel, SunkenFrame3D, WonButton, WonCheck, WonCombo,
-    WonSkinAssets, WonSpriteButton,
+    self, place_design, place_in_tab_bg, EtchedFrame3D, EtchedSeparator, NineSlicePanel, SunkenFrame3D, WonButton,
+    WonCheck, WonCombo, WonSkinAssets, WonSpriteButton,
 };
 
 /// The form id iced claims for the LAN lobby.
@@ -67,6 +68,7 @@ pub struct Texts {
     pub name: String,
     /// `ServerListCtrl.ListSummary` ("Games: <s1> (<s2>)")
     pub list_summary: String,
+    pub server_labels: server_list::Labels,
     /// `ServerListCtrl.IconName`, `.SkillName`, `.GameName`, `.GameAddress`, `.Players`, `.Ping`,
     /// `GameOptionsCtrl.StartingEpoch`, `.MapType`
     pub icon_name: String,
@@ -143,6 +145,7 @@ impl Texts {
             help_tab: get("LobbyGlobal", "Help"),
             logout: get("RootScreen", "Logout"),
             name: get("LobbyGlobal", "Name"),
+            server_labels: server_list::Labels::read(get),
             list_summary: get("ServerListCtrl", "ListSummary"),
             icon_name: get("ServerListCtrl", "IconName"),
             skill_name: get("ServerListCtrl", "SkillName"),
@@ -298,6 +301,7 @@ pub struct Snapshot {
     pub games: Vec<LanGameRow>,
     pub direct_games: Vec<LanGameRow>,
     pub selected_game: Option<GameKey>,
+    pub server_lists: [server_list::Filters; 2],
     pub options: LobbyOptionsState,
     pub help: HelpBrowserState,
 }
@@ -311,6 +315,7 @@ impl Snapshot {
             player_name: host.player_name(),
             // The first snapshot has no selection. Later ones keep a clicked row in `refresh_snapshot`.
             selected_game: None,
+            server_lists: Default::default(),
             games: host.games(),
             direct_games: host.direct_games(),
             options: host.lobby_options(),
@@ -327,10 +332,22 @@ impl Snapshot {
         }
     }
 
+    fn filters(&self) -> &server_list::Filters {
+        &self.server_lists[usize::from(self.active_tab == LanTab::DirectConnect)]
+    }
+
+    fn visible_games(&self) -> Vec<(usize, &LanGameRow)> {
+        self.filters().visible(self.active_games(), &self.texts.server_labels)
+    }
+
+    fn visible_key(&self, key: GameKey) -> Option<&LanGameRow> {
+        self.active_games().iter().find(|g| g.key == key && self.filters().matches(*g, &self.texts.server_labels))
+    }
+
     /// The selected game's row.
     pub fn selected(&self) -> Option<&LanGameRow> {
         let key = self.selected_game?;
-        self.active_games().iter().find(|g| g.key == key)
+        self.visible_key(key)
     }
 }
 
@@ -343,6 +360,7 @@ pub enum Message {
     AddDirectConnect,
     RemoveDirectConnect,
     RefreshGames,
+    ServerList(server_list::Edit),
     JoinSelectedGame,
     OpenCreateModal,
     Back,
@@ -482,8 +500,9 @@ impl LanLobbyScreen {
         if local_modal && snapshot.mode == ViewMode::Browser {
             snapshot.mode = self.snapshot.mode;
         }
+        snapshot.server_lists = std::mem::take(&mut self.snapshot.server_lists);
         if let Some(key) = self.snapshot.selected_game {
-            if snapshot.active_games().iter().any(|g| g.key == key) {
+            if snapshot.visible_key(key).is_some() {
                 snapshot.selected_game = Some(key);
             }
         }
@@ -527,8 +546,16 @@ impl LanLobbyScreen {
                 self.snapshot.player_name = name.clone();
                 vec![Action::SetPlayerName(name)]
             }
+            Message::ServerList(edit) => {
+                let tab = usize::from(self.snapshot.active_tab == LanTab::DirectConnect);
+                self.snapshot.server_lists[tab].edit(edit);
+                if self.snapshot.selected().is_none() {
+                    self.snapshot.selected_game = None;
+                }
+                Vec::new()
+            }
             Message::SelectGame(key) => {
-                if self.snapshot.active_games().iter().any(|g| g.key == key) {
+                if self.snapshot.visible_key(key).is_some() {
                     self.snapshot.selected_game = Some(key);
                 }
                 Vec::new()
@@ -638,8 +665,14 @@ impl LanLobbyScreen {
             Message::RemoveLanUsername => vec![Action::RemoveLanUsername],
             Message::ChangeLanBroadcastPort => vec![Action::ChangeLanBroadcastPort],
             Message::ChooseNetworkAdapter => vec![Action::ChooseNetworkAdapter],
-            Message::ResetFilters => vec![Action::ResetFilters],
-            Message::RestoreDefaults => vec![Action::RestoreDefaults],
+            Message::ResetFilters => {
+                self.snapshot.server_lists = Default::default();
+                vec![Action::ResetFilters]
+            }
+            Message::RestoreDefaults => {
+                self.snapshot.server_lists = Default::default();
+                vec![Action::RestoreDefaults]
+            }
             Message::HelpBack => vec![Action::HelpAction(HelpAction::Back)],
             Message::HelpForward => vec![Action::HelpAction(HelpAction::Forward)],
             Message::HelpStop => vec![Action::HelpAction(HelpAction::Stop)],
@@ -673,14 +706,14 @@ impl LanLobbyScreen {
             ViewMode::Browser => match self.snapshot.active_tab {
                 LanTab::Options => self.push_options_layers(&mut layers, size, sx, sy),
                 LanTab::Help => self.push_help_layers(&mut layers, size, sx, sy),
-                _ => self.push_browser_layers(&mut layers, size, sx, sy),
+                _ => self.push_browser_layers(&mut layers, size),
             },
             ViewMode::CreateModal => {
-                self.push_browser_layers(&mut layers, size, sx, sy);
+                self.push_browser_layers(&mut layers, size);
                 self.push_create_modal_layers(&mut layers, size, sx, sy);
             }
             ViewMode::PasswordPrompt => {
-                self.push_browser_layers(&mut layers, size, sx, sy);
+                self.push_browser_layers(&mut layers, size);
                 self.push_password_layers(&mut layers, size, sx, sy);
             }
         }
@@ -715,28 +748,33 @@ impl LanLobbyScreen {
         &'a self,
         layers: &mut Vec<Element<'a, Message, R>>,
         size: Size,
-        sx: f32,
-        sy: f32,
     ) {
         let t = &self.snapshot.texts;
         let won = &self.assets.won;
         let lan = &won.layout.lan;
+        // The tab bar and banner keep their native pixel sizes at every resolution.
+        // Fit both rows of interactive headers inside the area between them.
+        let tab_bg = won.layout.root.tab_bg;
+        let sx = 1.0 + (size.width.round() - DESIGN.width) / (tab_bg[2] - tab_bg[0]);
+        let sy = 1.0 + (size.height.round() - DESIGN.height) / (tab_bg[3] - tab_bg[1]);
         let is_direct = self.snapshot.active_tab == LanTab::DirectConnect;
 
         // Translucent 50% black backing + 2px sunken 3D frame over `bkg_fleet.jpg` (`ServerListCtrl.cfg`: `+Translucent`)
-        layers.push(place_design(
+        layers.push(place_in_tab_bg(
             lan.list_frame,
+            tab_bg,
             size,
             SunkenFrame3D { thickness: 2.0, fill: Some(skin::TRANSLUCENT_BG) },
         ));
 
         // Column header bar + filter combo row (`ServerListCtrl.cfg`)
-        layers.push(place_design(lan.list_header, size, self.view_list_header(sx, sy, is_direct)));
+        layers.push(place_in_tab_bg(lan.list_header, tab_bg, size, self.view_list_header(sx, sy, is_direct)));
         // the Skill header's own 1-pixel rule down its left side, through the filter row (`ServerListCtrl.cfg`
         // `Container Skill`: `RectangleComponent Rect { OutlineColor: (STD,Text); Width: 1 }`, SameLeft SameHeight)
         let skill_x = lan.list_header[0] + lan.col_icon_w;
-        layers.push(place_design(
+        layers.push(place_in_tab_bg(
             [skill_x, lan.list_header[1], skill_x + 1.0, lan.list_header[3]],
+            tab_bg,
             size,
             container(Space::new().width(Length::Fill).height(Length::Fill))
                 .width(Length::Fill)
@@ -745,13 +783,17 @@ impl LanLobbyScreen {
         ));
 
         // Game list area directly over `bkg_fleet.jpg`
-        layers.push(place_design(lan.list_body, size, self.view_games_list(sx, sy, is_direct)));
+        layers.push(place_in_tab_bg(lan.list_body, tab_bg, size, self.view_games_list(sx, sy, is_direct)));
 
         // Bottom-left summary (`Games: 0 (0)`)
-        let count = self.snapshot.active_games().len().to_string();
-        let summary = ee_won_lobby::lobbystrings::fill(&t.list_summary, &[&count, &count]);
-        layers.push(place_design(
+        let count = self.snapshot.visible_games().len().to_string();
+        let summary = ee_won_lobby::lobbystrings::fill(
+            &t.list_summary,
+            &[&count, &self.snapshot.active_games().len().to_string()],
+        );
+        layers.push(place_in_tab_bg(
             lan.list_summary,
+            tab_bg,
             size,
             // the summary label's text (DefaultFont) 2 below the label's top, as the lobby draws it
             container(self.lobby_cell(&summary, LobbyFontId::Default, Color::WHITE, 0.0, sy))
@@ -762,7 +804,12 @@ impl LanLobbyScreen {
             // Direct Connect `Add` and `Remove` buttons (`DirectConnectCtrl.cfg`)
             let add_btn: Element<'_, Message, R> =
                 self.option_button(t.add.clone(), sx, sy).translucent(true).on_press(Message::AddDirectConnect).into();
-            layers.push(place_design(lan.btn_add, size, ProbeWrap::new("lan_dc_add", t.add.clone(), add_btn)));
+            layers.push(place_in_tab_bg(
+                lan.btn_add,
+                tab_bg,
+                size,
+                ProbeWrap::new("lan_dc_add", t.add.clone(), add_btn),
+            ));
 
             let has_sel = self.snapshot.selected().is_some();
             let remove_btn: Element<'_, Message, R> = self
@@ -771,8 +818,9 @@ impl LanLobbyScreen {
                 .disabled(!has_sel)
                 .on_press_maybe(has_sel.then_some(Message::RemoveDirectConnect))
                 .into();
-            layers.push(place_design(
+            layers.push(place_in_tab_bg(
                 lan.btn_remove,
+                tab_bg,
                 size,
                 ProbeWrap::new("lan_dc_remove", t.remove.clone(), remove_btn),
             ));
@@ -784,8 +832,9 @@ impl LanLobbyScreen {
                 .font(normal())
                 .padding([2.0 * sy, 5.0 * sx])
                 .style(subtle_input_style);
-            layers.push(place_design(
+            layers.push(place_in_tab_bg(
                 lan.player_name,
+                tab_bg,
                 size,
                 ProbeWrap::new("lan_player_name", self.snapshot.player_name.clone(), name_input),
             ));
@@ -799,16 +848,27 @@ impl LanLobbyScreen {
             .disabled(!joinable)
             .on_press_maybe(joinable.then_some(Message::JoinSelectedGame))
             .into();
-        layers.push(place_design(lan.btn_join, size, ProbeWrap::new("lan_join", t.join_game.clone(), join_btn)));
+        layers.push(place_in_tab_bg(
+            lan.btn_join,
+            tab_bg,
+            size,
+            ProbeWrap::new("lan_join", t.join_game.clone(), join_btn),
+        ));
 
         let host_btn: Element<'_, Message, R> =
             self.option_button(t.host_game.clone(), sx, sy).translucent(true).on_press(Message::OpenCreateModal).into();
-        layers.push(place_design(lan.btn_host, size, ProbeWrap::new("lan_host", t.host_game.clone(), host_btn)));
+        layers.push(place_in_tab_bg(
+            lan.btn_host,
+            tab_bg,
+            size,
+            ProbeWrap::new("lan_host", t.host_game.clone(), host_btn),
+        ));
 
         let refresh_btn: Element<'_, Message, R> =
             self.option_button(t.refresh_list.clone(), sx, sy).translucent(true).on_press(Message::RefreshGames).into();
-        layers.push(place_design(
+        layers.push(place_in_tab_bg(
             lan.btn_refresh,
+            tab_bg,
             size,
             ProbeWrap::new("lan_refresh", t.refresh_list.clone(), refresh_btn),
         ));
@@ -1088,11 +1148,20 @@ impl LanLobbyScreen {
         let t = &self.snapshot.texts;
         let won = &self.assets.won;
 
-        let col_cell = |label: &str, w: Length, with_combo: bool| -> Element<'a, Message, R> {
+        let header = server_list::Header {
+            filters: self.snapshot.filters(),
+            games: self.snapshot.active_games(),
+            labels: &t.server_labels,
+            skin: won,
+            scale: [sx, sy],
+            message: Message::ServerList,
+        };
+        let col_cell = |col: Column, label: &str, w: Length| -> Element<'a, Message, R> {
+            let title = header.filters.title(col, label);
             let hdr_bg = NineSlicePanel::new(won.header_button.frames[0].clone(), 1.0, 1.0);
             // the header button's text (DefaultFont) 12 in and 6 down, as the lobby's TransparentHeader draws it
             let hdr_lbl =
-                container(self.lobby_cell(label, LobbyFontId::Default, Color::WHITE, (12.0 * sx).round(), sy))
+                container(self.lobby_cell(&title, LobbyFontId::Default, Color::WHITE, (12.0 * sx).round(), sy))
                     .width(Length::Fill)
                     .height(Length::Fill)
                     .clip(true)
@@ -1101,36 +1170,20 @@ impl LanLobbyScreen {
                 .width(Length::Fill)
                 .height(Length::Fixed(27.0 * sy))
                 .style(|_| container::Style { background: Some(skin::TRANSLUCENT_BG.into()), ..Default::default() });
-            let filter_row: Element<'a, Message, R> = if with_combo {
-                row![
-                    Space::new().width(Length::Fill),
-                    image(won.combo_button.baked_18x21[0].clone())
-                        .width(Length::Fixed(18.0 * sx))
-                        .height(Length::Fixed(21.0 * sy))
-                        .filter_method(iced_core::image::FilterMethod::Nearest)
-                        .content_fit(iced_core::ContentFit::Fill),
-                ]
-                .width(Length::Fill)
-                .height(Length::Fixed(22.0 * sy))
-                .align_y(alignment::Vertical::Top)
-                .into()
-            } else {
-                Space::new().width(Length::Fill).height(Length::Fixed(22.0 * sy)).into()
-            };
-            container(column![top_btn, filter_row].width(Length::Fill)).width(w).height(Length::Fill).into()
+            header.cell(col, label, w, top_btn.into())
         };
 
         let lan = &won.layout.lan;
         let cols: Element<'a, Message, R> = if is_direct {
             row![
-                col_cell(&t.icon_name, Length::Fixed(lan.col_icon_w * sx), false),
-                col_cell(&t.skill_name, Length::Fixed(lan.col_skill_w * sx), true),
-                col_cell(&t.game_name, Length::Fill, true),
-                col_cell(&t.game_address, Length::Fixed(lan.col_address_w * sx), true),
-                col_cell(&t.starting_epoch, Length::Fixed(150.0 * sx), true),
-                col_cell(&t.map_type, Length::Fixed(150.0 * sx), true),
-                col_cell(&t.players, Length::Fixed(lan.col_players_w * sx), true),
-                col_cell(&t.ping, Length::Fixed(lan.col_ping_w * sx), true),
+                col_cell(Column::Icon, &t.icon_name, Length::Fixed(lan.col_icon_w * sx)),
+                col_cell(Column::Skill, &t.skill_name, Length::Fixed(lan.col_skill_w * sx)),
+                col_cell(Column::Name, &t.game_name, Length::Fill),
+                col_cell(Column::Address, &t.game_address, Length::Fixed(lan.col_address_w * sx)),
+                col_cell(Column::Epoch, &t.starting_epoch, Length::Fixed(150.0 * sx)),
+                col_cell(Column::MapType, &t.map_type, Length::Fixed(150.0 * sx)),
+                col_cell(Column::Players, &t.players, Length::Fixed(lan.col_players_w * sx)),
+                col_cell(Column::Ping, &t.ping, Length::Fixed(lan.col_ping_w * sx)),
                 Space::new().width(Length::Fixed(4.0 * sx)),
             ]
             .width(Length::Fill)
@@ -1138,12 +1191,12 @@ impl LanLobbyScreen {
             .into()
         } else {
             row![
-                col_cell(&t.icon_name, Length::Fixed(lan.col_icon_w * sx), false),
-                col_cell(&t.skill_name, Length::Fixed(lan.col_skill_w * sx), true),
-                col_cell(&t.game_name, Length::Fill, true),
-                col_cell(&t.starting_epoch, Length::Fixed(150.0 * sx), true),
-                col_cell(&t.map_type, Length::Fixed(150.0 * sx), true),
-                col_cell(&t.players, Length::Fixed(lan.col_players_w * sx), true),
+                col_cell(Column::Icon, &t.icon_name, Length::Fixed(lan.col_icon_w * sx)),
+                col_cell(Column::Skill, &t.skill_name, Length::Fixed(lan.col_skill_w * sx)),
+                col_cell(Column::Name, &t.game_name, Length::Fill),
+                col_cell(Column::Epoch, &t.starting_epoch, Length::Fixed(150.0 * sx)),
+                col_cell(Column::MapType, &t.map_type, Length::Fixed(150.0 * sx)),
+                col_cell(Column::Players, &t.players, Length::Fixed(lan.col_players_w * sx)),
                 Space::new().width(Length::Fixed(4.0 * sx)),
             ]
             .width(Length::Fill)
@@ -1203,7 +1256,7 @@ impl LanLobbyScreen {
         let icon = 16.0 * sy;
         let icon_y = ((row_h - icon) / 2.0).floor();
         let mut rows = column![].width(Length::Fill);
-        for (idx, game) in self.snapshot.active_games().iter().enumerate() {
+        for (idx, (_, game)) in self.snapshot.visible_games().into_iter().enumerate() {
             let selected = self.snapshot.selected_game == Some(game.key);
             let color = if game.in_progress { won.layout.skin.text_disabled } else { Color::WHITE };
             let at = |x: f32, y: f32, e: Element<'a, Message, R>| -> Element<'a, Message, R> {

@@ -8,6 +8,7 @@ mod banner;
 pub(crate) mod browser;
 pub(crate) mod fonts;
 pub(super) mod layout;
+pub(super) mod server_list;
 pub(super) mod skin;
 
 #[cfg(not(test))]

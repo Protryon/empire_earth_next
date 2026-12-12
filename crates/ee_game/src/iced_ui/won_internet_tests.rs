@@ -125,6 +125,8 @@ fn sample_rooms() -> Vec<WonRoomRow> {
 fn sample_games() -> Vec<WonGameRow> {
     vec![
         WonGameRow {
+            starting_epoch: "Stone Age".into(),
+            map_type: "Highlands".into(),
             id: 201,
             name: "Prehistoric 2v2".into(),
             host: "Caesar".into(),
@@ -137,6 +139,8 @@ fn sample_games() -> Vec<WonGameRow> {
             has_password: false,
         },
         WonGameRow {
+            starting_epoch: "Stone Age".into(),
+            map_type: "Highlands".into(),
             id: 202,
             name: "Clan Cup Finals".into(),
             host: "Alexander".into(),
@@ -149,6 +153,8 @@ fn sample_games() -> Vec<WonGameRow> {
             has_password: true,
         },
         WonGameRow {
+            starting_epoch: "Stone Age".into(),
+            map_type: "Highlands".into(),
             id: 203,
             name: "Nano Age FFA".into(),
             host: "Napoleon".into(),
@@ -261,6 +267,7 @@ fn sample_login_snapshot() -> WonInternetSnapshot {
         games: sample_games(),
         selected_game: Some(0),
         game_filter: GameFilter::All,
+        server_list: Default::default(),
         players: sample_players(),
         selected_player: Some(1),
         friends: Vec::new(),
@@ -476,6 +483,48 @@ fn room_creation_validation_and_selection() {
     assert_eq!(*s.lobby_modal(), LobbyModal::None);
     assert_eq!(s.snapshot().rooms.len(), 3);
     assert_eq!(s.snapshot().selected_room, Some(1));
+}
+
+#[test]
+fn server_columns_keep_network_ids_and_use_ping_quality_and_localized_filters() {
+    use server_list::Edit::{Filter, Sort};
+    use Column::*;
+    let mut data = sample_lobby_snapshot(false);
+    data.rooms.clear();
+    data.games[1].ping_ms = Some(211);
+    data.games[2].ping_ms = None;
+    data.games[0].max_players = 0;
+    data.games[0].map_type = "Islands".into();
+    let mut s = WonRootScreen::new(Assets::synthetic(), data.clone());
+    let ids =
+        |s: &WonRootScreen| s.snapshot().filtered_games().into_iter().map(|(i, game)| (i, game.id)).collect::<Vec<_>>();
+    for size in [SIZE_1024, SIZE_800] {
+        assert_eq!(click_key(&s, size, "won_sort_ping"), [Message::ServerList(Sort(Ping))]);
+    }
+    s.update(Message::ServerList(Sort(Ping)));
+    assert_eq!(ids(&s), [(0, 201), (1, 202), (2, 203)]);
+    s.update(Message::ServerList(Sort(Name)));
+    assert_eq!(ids(&s), [(1, 202), (2, 203), (0, 201)]);
+    s.update(Message::ServerList(Filter(Ping, ">=7 <10".into())));
+    assert_eq!(ids(&s), [(1, 202)]);
+    assert!(s.snapshot.selected_game.is_none());
+    s.update(Message::ServerList(Filter(Ping, String::new())));
+    s.update(Message::ServerList(Filter(Players, "Full".into())));
+    assert_eq!(ids(&s), [(1, 202)]);
+    s.update(Message::ServerList(Filter(Players, "NotFull Full".into())));
+    assert!(ids(&s).is_empty());
+    s.update(Message::ServerList(Filter(Players, "Open".into())));
+    s.update(Message::ServerList(Filter(MapType, "island".into())));
+    s.update(Message::ServerList(Filter(Epoch, "stone".into())));
+    assert_eq!(ids(&s), [(0, 201)]);
+    s.update(Message::SelectGame(0));
+    data.games.reverse();
+    s.refresh_snapshot(data);
+    assert_eq!(ids(&s), [(2, 201)]);
+    assert_eq!(
+        s.update(Message::JoinSelectedGame),
+        [WonInternetAction::JoinGame { game_id: 201, game_name: "Prehistoric 2v2".into() }]
+    );
 }
 
 #[test]
@@ -1116,6 +1165,18 @@ fn pixels_login_and_internet_lobby_800x600_and_1024x768() {
         let mut ui = simulator_at(&s, SIZE_1024);
         check(&mut ui, "won_internet_login_1024x768")
     };
+    // The server list without a rooms sidebar uses the narrow skill icon column.
+    // Keep a populated sample with real epoch and map labels and an active sort.
+    let mut servers = sample_lobby_snapshot(true);
+    servers.rooms.clear();
+    servers.games[0].starting_epoch = "Prehistoric Age".into();
+    servers.games[0].map_type = "Continental".into();
+    servers.games[2].starting_epoch = "Nano Age".into();
+    servers.games[2].map_type = "Mediterranean".into();
+    let mut s = WonRootScreen::new(Assets::synthetic(), servers);
+    s.update(Message::ServerList(server_list::Edit::Sort(Column::Name)));
+    check(&mut simulator_at(&s, SIZE_800), "won_internet_servers_800x600");
+
     let lobby_800 = {
         let s = WonRootScreen::new(Assets::synthetic(), sample_lobby_snapshot(true));
         let mut ui = simulator_at(&s, SIZE_800);
@@ -1414,6 +1475,8 @@ fn internet_settings_keep_the_active_session_and_reset_filters() {
     for size in [SIZE_1024, SIZE_800] {
         let mut screen = WonRootScreen::new(Assets::synthetic(), sample_lobby_snapshot(false));
         screen.update(Message::SetGameFilter(GameFilter::OpenOnly));
+        screen.update(Message::ServerList(server_list::Edit::Filter(Column::Name, "No match".into())));
+        assert!(screen.snapshot.filtered_games().is_empty());
         assert!(screen.update(Message::OpenOptions).is_empty());
         assert!(screen.options_active());
         let toggle = Edit::Change(Change::Internet(InternetOptionFlag::AutoAfk, true));
@@ -1426,6 +1489,7 @@ fn internet_settings_keep_the_active_session_and_reset_filters() {
         assert_eq!(click_key(&screen, size, "won_opt_reset"), [Message::Settings(reset.clone())]);
         assert_eq!(screen.update(Message::Settings(reset)), [WonInternetAction::Settings(Change::ResetFilters)]);
         assert_eq!(screen.snapshot.game_filter, GameFilter::All);
+        assert_eq!(screen.snapshot.filtered_games().len(), 3);
         screen.update(Message::OpenQuickPlay);
         assert!(!screen.options_active());
         assert!(screen.update(Message::Settings(Edit::Query)).is_empty());

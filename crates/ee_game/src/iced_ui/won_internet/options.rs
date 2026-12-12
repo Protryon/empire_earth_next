@@ -181,6 +181,7 @@ impl WonRootScreen {
             Edit::Change(c) => {
                 if matches!(c, Change::ResetFilters | Change::Restore) {
                     self.snapshot.game_filter = GameFilter::All;
+                    self.snapshot.server_list = Default::default();
                 }
                 c
             }

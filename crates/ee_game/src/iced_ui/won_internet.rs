@@ -30,6 +30,7 @@ use std::sync::Arc;
 use super::theme::{self, DESIGN};
 use super::toolkit_text::FontCache;
 use super::won::fonts::{LobbyFontId, LobbyFonts};
+use super::won::server_list::{self, Column};
 use super::won::skin::{
     self, place_design, place_in_tab_bg, EtchedSeparator, NineSlicePanel, SunkenFrame3D, WonButton, WonCheck,
     WonSkinAssets, WonSpriteButton,
@@ -141,6 +142,7 @@ pub struct Texts {
     pub password_protect: String,
     /// `ServerListCtrl.ListSummary` ("Games: <s1> (<s2>)"), `.NoFilter`, `.OpenFilter`
     pub list_summary: String,
+    pub server_labels: server_list::Labels,
     pub no_filter: String,
     pub open_filter: String,
     /// `ServerListCtrl.IconName`, `.GameName`, `.StartingEpoch`, `.MapType`, `.Players`, `.SkillName`,
@@ -282,6 +284,7 @@ impl Texts {
             create_room_title: get("CreateRoomDialog", "Title"),
             room_name: get("CreateRoomDialog", "RoomName"),
             password_protect: get("LobbyGlobal", "PasswordProtect"),
+            server_labels: server_list::Labels::read(get),
             list_summary: get("ServerListCtrl", "ListSummary"),
             no_filter: get("ServerListCtrl", "NoFilter"),
             open_filter: get("ServerListCtrl", "OpenFilter"),
@@ -690,6 +693,8 @@ pub struct WonRoomRow {
 /// One hosted game in the Internet Lobby game list table.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct WonGameRow {
+    pub starting_epoch: String,
+    pub map_type: String,
     pub id: u32,
     pub name: String,
     pub host: String,
@@ -977,6 +982,7 @@ pub struct WonInternetSnapshot {
     pub games: Vec<WonGameRow>,
     pub selected_game: Option<usize>,
     pub game_filter: GameFilter,
+    pub server_list: server_list::Filters,
     pub players: Vec<WonPlayerRow>,
     pub friends: Vec<InternetFriend>,
     pub selected_player: Option<usize>,
@@ -1013,6 +1019,7 @@ impl Default for WonInternetSnapshot {
             games: Vec::new(),
             selected_game: None,
             game_filter: GameFilter::All,
+            server_list: Default::default(),
             players: Vec::new(),
             friends: Vec::new(),
             selected_player: None,
@@ -1057,6 +1064,7 @@ impl WonInternetSnapshot {
             games,
             selected_game,
             game_filter: GameFilter::All,
+            server_list: Default::default(),
             players,
             friends: if is_logged_in { host.friends() } else { Vec::new() },
             selected_player,
@@ -1068,10 +1076,18 @@ impl WonInternetSnapshot {
 
     /// Returns `(original_index, &WonGameRow)` matching the active [`GameFilter`].
     pub fn filtered_games(&self) -> Vec<(usize, &WonGameRow)> {
-        self.games.iter().enumerate().filter(|(_, g)| self.game_visible(g)).collect()
+        self.server_list
+            .visible(&self.games, &self.texts.server_labels)
+            .into_iter()
+            .filter(|(_, g)| self.game_allowed(g))
+            .collect()
     }
 
     fn game_visible(&self, g: &WonGameRow) -> bool {
+        self.game_allowed(g) && self.server_list.matches(g, &self.texts.server_labels)
+    }
+
+    fn game_allowed(&self, g: &WonGameRow) -> bool {
         (self.settings.common.show_games_in_progress || g.status != GameStatus::InProgress)
             && (self.game_filter == GameFilter::All || g.is_joinable())
     }
@@ -1143,6 +1159,7 @@ pub enum Message {
     // Internet Lobby: games
     SetGameFilter(GameFilter),
     SelectGame(usize),
+    ServerList(server_list::Edit),
     JoinSelectedGame,
     HostGame,
     RefreshGames,
@@ -1418,6 +1435,9 @@ impl WonRootScreen {
         }
         if snapshot.is_logged_in && self.snapshot.is_logged_in && self.snapshot.username == snapshot.username {
             snapshot.quick_play_selected = self.snapshot.quick_play_selected;
+            if self.snapshot.username == snapshot.username {
+                snapshot.server_list = std::mem::take(&mut self.snapshot.server_list);
+            }
         } else {
             self.quick_play_skill = QuickPlaySkill::default();
         }
@@ -1822,8 +1842,17 @@ impl WonRootScreen {
                 }
                 Vec::new()
             }
+            Message::ServerList(edit) => {
+                self.snapshot.server_list.edit(edit);
+                if let Some(i) = self.snapshot.selected_game {
+                    if !self.snapshot.games.get(i).is_some_and(|g| self.snapshot.game_visible(g)) {
+                        self.snapshot.selected_game = None;
+                    }
+                }
+                Vec::new()
+            }
             Message::SelectGame(idx) => {
-                if idx < self.snapshot.games.len() {
+                if self.snapshot.games.get(idx).is_some_and(|g| self.snapshot.game_visible(g)) {
                     self.snapshot.selected_game = Some(idx);
                 }
                 Vec::new()
@@ -1831,7 +1860,7 @@ impl WonRootScreen {
             Message::JoinSelectedGame => {
                 let Some(idx) = self.snapshot.selected_game else { return Vec::new() };
                 let Some(game) = self.snapshot.games.get(idx) else { return Vec::new() };
-                if !game.is_joinable() {
+                if !game.is_joinable() || !self.snapshot.game_visible(game) {
                     return Vec::new();
                 }
                 vec![WonInternetAction::JoinGame { game_id: game.id, game_name: game.name.clone() }]
@@ -3134,22 +3163,38 @@ impl<'a> WonInternetLobbyView<'a> {
         for (vis_idx, (orig_idx, game)) in visible.iter().enumerate() {
             let selected = s.snapshot.selected_game == Some(*orig_idx);
             let name_lbl = if game.has_password { format!("* {}", game.name) } else { game.name.clone() };
+            // Match the LAN browser's narrow Skill column with the lobby's own 16px icons.
+            let skill: Element<'a, Message, R> = match game.skill_level {
+                n @ 1..=4 => image(won.skill_icons[usize::from(n) - 1].clone())
+                    .width(16.0 * sx)
+                    .height(16.0 * sy)
+                    .content_fit(iced_core::ContentFit::Contain)
+                    .into(),
+                _ => Space::new().into(),
+            };
             let r = row![
                 Space::new().width(Length::Fixed(lan.col_icon_w * sx)),
-                container(self.screen.label(t.skill_level(game.skill_level), LobbyFontId::Default, sy, MUTED_TEXT))
-                    .width(Length::Fixed(lan.col_skill_w * sx)),
+                container(skill).align_x(alignment::Horizontal::Center).width(Length::Fixed(lan.col_skill_w * sx)),
                 container(self.screen.label(
                     &name_lbl,
                     if selected { LobbyFontId::Bold } else { LobbyFontId::Default },
                     sy,
                     Color::WHITE
                 ))
-                .width(Length::Fill),
-                Space::new().width(Length::Fixed(300.0 * sx)),
+                .width(Length::Fill)
+                .clip(true),
+                container(self.screen.label(&game.starting_epoch, LobbyFontId::Default, sy, Color::WHITE))
+                    .width(Length::Fixed(150.0 * sx))
+                    .clip(true),
+                container(self.screen.label(&game.map_type, LobbyFontId::Default, sy, Color::WHITE))
+                    .width(Length::Fixed(150.0 * sx))
+                    .clip(true),
                 container(self.screen.label(&game.players_label(), LobbyFontId::Default, sy, Color::WHITE))
-                    .width(Length::Fixed(lan.col_players_w * sx)),
+                    .width(Length::Fixed(lan.col_players_w * sx))
+                    .clip(true),
                 container(self.screen.label(&game.ping_label(), LobbyFontId::Default, sy, MUTED_TEXT))
-                    .width(Length::Fixed(lan.col_ping_w * sx)),
+                    .width(Length::Fixed(lan.col_ping_w * sx))
+                    .clip(true),
             ]
             .align_y(alignment::Vertical::Center)
             .padding([3.0 * sy, 4.0 * sx]);
@@ -3175,7 +3220,7 @@ impl<'a> WonInternetLobbyView<'a> {
 
         // Bottom-left `Games: 0 (0)` summary + Join Game / Host Game / Refresh List buttons
         let count = visible.len().to_string();
-        let summary = ee_won_lobby::lobbystrings::fill(&t.list_summary, &[&count, &count]);
+        let summary = ee_won_lobby::lobbystrings::fill(&t.list_summary, &[&count, &s.snapshot.games.len().to_string()]);
         // the summary label's text (DefaultFont) 2 below the label's top, as on the LAN screen
         layers.push(place_in_tab_bg(
             [14.0, 360.0, 180.0, 378.0],
@@ -3410,10 +3455,19 @@ impl<'a> WonInternetLobbyView<'a> {
         let t = &s.snapshot.texts;
         let won = &s.assets.won;
         let lan = &won.layout.lan;
-        let col_cell = |label: &'a str, w: Length, with_combo: bool| -> Element<'a, Message, R> {
+        let header = server_list::Header {
+            filters: &s.snapshot.server_list,
+            games: &s.snapshot.games,
+            labels: &t.server_labels,
+            skin: won,
+            scale: [sx, sy],
+            message: Message::ServerList,
+        };
+        let col_cell = |col: Column, label: &str, w: Length| -> Element<'a, Message, R> {
+            let title = header.filters.title(col, label);
             let hdr_bg = NineSlicePanel::new(won.header_button.frames[0].clone(), 1.0, 1.0);
             // the header button's text (DefaultFont) 12 in and 6 down, as on the LAN screen's list
-            let hdr_lbl = container(s.lobby_text(label, LobbyFontId::Default, sy, Color::WHITE))
+            let hdr_lbl = container(s.lobby_text(&title, LobbyFontId::Default, sy, Color::WHITE))
                 .width(Length::Fill)
                 .height(Length::Fill)
                 .clip(true)
@@ -3426,33 +3480,17 @@ impl<'a> WonInternetLobbyView<'a> {
                 .width(Length::Fill)
                 .height(Length::Fixed(27.0 * sy))
                 .style(|_| container::Style { background: Some(skin::TRANSLUCENT_BG.into()), ..Default::default() });
-            let filter_row: Element<'a, Message, R> = if with_combo {
-                row![
-                    Space::new().width(Length::Fill),
-                    image(won.combo_button.baked_18x21[0].clone())
-                        .width(Length::Fixed(18.0 * sx))
-                        .height(Length::Fixed(21.0 * sy))
-                        .filter_method(iced_core::image::FilterMethod::Nearest)
-                        .content_fit(iced_core::ContentFit::Fill),
-                ]
-                .width(Length::Fill)
-                .height(Length::Fixed(22.0 * sy))
-                .align_y(alignment::Vertical::Top)
-                .into()
-            } else {
-                Space::new().width(Length::Fill).height(Length::Fixed(22.0 * sy)).into()
-            };
-            container(column![top_btn, filter_row].width(Length::Fill)).width(w).height(Length::Fill).into()
+            header.cell(col, label, w, top_btn.into())
         };
 
         let cols = row![
-            col_cell(t.icon_name.as_str(), Length::Fixed(lan.col_icon_w * sx), false),
-            col_cell(t.skill.as_str(), Length::Fixed(lan.col_skill_w * sx), true),
-            col_cell(t.game_name.as_str(), Length::Fill, true),
-            col_cell(t.starting_epoch.as_str(), Length::Fixed(150.0 * sx), true),
-            col_cell(t.map_type.as_str(), Length::Fixed(150.0 * sx), true),
-            col_cell(t.players.as_str(), Length::Fixed(lan.col_players_w * sx), true),
-            col_cell(t.ping.as_str(), Length::Fixed(lan.col_ping_w * sx), true),
+            col_cell(Column::Icon, &t.icon_name, Length::Fixed(lan.col_icon_w * sx)),
+            col_cell(Column::Skill, &t.skill, Length::Fixed(lan.col_skill_w * sx)),
+            col_cell(Column::Name, &t.game_name, Length::Fill),
+            col_cell(Column::Epoch, &t.starting_epoch, Length::Fixed(150.0 * sx)),
+            col_cell(Column::MapType, &t.map_type, Length::Fixed(150.0 * sx)),
+            col_cell(Column::Players, &t.players, Length::Fixed(lan.col_players_w * sx)),
+            col_cell(Column::Ping, &t.ping, Length::Fixed(lan.col_ping_w * sx)),
             Space::new().width(Length::Fixed(4.0 * sx)),
         ]
         .width(Length::Fill)
@@ -3564,21 +3602,29 @@ impl<'a> WonInternetLobbyView<'a> {
         ]
         .align_y(alignment::Vertical::Center);
 
-        let hdr_cell = |label: &'a str, portion: u16| -> Element<'a, Message, R> {
-            container(WonButton::new(won.header_button.clone(), label, hdr_px, sx, sy))
-                .width(Length::FillPortion(portion))
-                .height(Length::Fixed(22.0 * sy))
-                .into()
+        let hdr_cell = |col: Column, label: &'a str, portion: u16| -> Element<'a, Message, R> {
+            let title = s.snapshot.server_list.title(col, label);
+            container(
+                WonButton::new(won.header_button.clone(), title, hdr_px, sx, sy)
+                    .on_press(Message::ServerList(server_list::Edit::Sort(col))),
+            )
+            .width(Length::FillPortion(portion))
+            .height(Length::Fixed(22.0 * sy))
+            .into()
         };
         let header = row![
-            hdr_cell(t.game_name.as_str(), 4),
-            hdr_cell(t.players.as_str(), 2),
-            hdr_cell(t.skill.as_str(), 2),
-            hdr_cell(t.status_title.as_str(), 3),
-            hdr_cell(t.ping.as_str(), 1),
+            hdr_cell(Column::Name, t.game_name.as_str(), 4),
+            hdr_cell(Column::Players, t.players.as_str(), 2),
+            hdr_cell(Column::Skill, t.skill.as_str(), 2),
+            hdr_cell(Column::Status, t.status_title.as_str(), 3),
+            hdr_cell(Column::Ping, t.ping.as_str(), 1),
         ]
         .width(Length::Fill);
 
+        // Status is a complete localized sentence. Give it a quarter of the row,
+        // reserving the two horizontal insets and space for the scrollbar.
+        let panel = won.layout.internet.games_panel;
+        let status_width = (panel[2] - panel[0] - 40.0) * sx / 4.0;
         let mut rows_col = column![].spacing(2.0 * sy).width(Length::Fill);
         for (vis_idx, (orig_idx, game)) in visible.into_iter().enumerate() {
             let selected = s.snapshot.selected_game == Some(orig_idx);
@@ -3590,15 +3636,27 @@ impl<'a> WonInternetLobbyView<'a> {
                     sy,
                     Color::WHITE
                 ))
-                .width(Length::FillPortion(4)),
+                .width(Length::FillPortion(4))
+                .clip(true),
                 container(self.screen.label(&game.players_label(), LobbyFontId::Default, sy, Color::WHITE))
-                    .width(Length::FillPortion(2)),
+                    .width(Length::FillPortion(2))
+                    .clip(true),
                 container(self.screen.label(t.skill_level(game.skill_level), LobbyFontId::Default, sy, MUTED_TEXT))
-                    .width(Length::FillPortion(2)),
-                container(self.screen.label(t.game_status(game.status), LobbyFontId::Bold, sy, game.status.color()))
-                    .width(Length::FillPortion(3)),
+                    .width(Length::FillPortion(2))
+                    .clip(true),
+                container(self.screen.paragraph(
+                    t.game_status(game.status),
+                    LobbyFontId::Bold,
+                    sy,
+                    game.status.color(),
+                    status_width,
+                    false
+                ))
+                .width(Length::FillPortion(3))
+                .clip(true),
                 container(self.screen.label(&game.ping_label(), LobbyFontId::Default, sy, MUTED_TEXT))
-                    .width(Length::FillPortion(1)),
+                    .width(Length::FillPortion(1))
+                    .clip(true),
             ]
             .align_y(alignment::Vertical::Center)
             .padding([3.0 * sy, 6.0 * sx]);
