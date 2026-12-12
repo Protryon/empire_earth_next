@@ -1221,7 +1221,6 @@ shims! {
     fn mm_window_width() -> u32 = obj_direct::mm_window_width;
     fn mm_window_height() -> u32 = obj_direct::mm_window_height;
     fn mm_pixel_to_map(row: u32, column: u32) -> f32 = mm_direct::mm_pixel_to_map;
-    fn mm_texture_width(texture: usize) -> u32 = obj_direct::mm_texture_width;
     fn mm_base_copy_data(map: usize) -> i64 = obj_direct::mm_base_copy_data;
     fn mm_mouse_x(map: usize) -> f32 = obj_direct::mm_mouse_x;
     fn mm_mouse_y(map: usize) -> f32 = obj_direct::mm_mouse_y;

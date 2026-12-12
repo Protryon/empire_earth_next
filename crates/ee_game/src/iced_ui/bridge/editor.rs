@@ -137,14 +137,6 @@ fn read_is_visible(form: Cpp, id: u32) -> bool {
     direct::with_fields(ctl, |f| f.mDisplayMode == 1).unwrap_or(false)
 }
 
-#[cfg(not(test))]
-fn read_slider_value(form: Cpp, id: u32) -> Option<i32> {
-    let ctl = direct::form_control_by_id(form, id);
-    if ctl.is_null() {
-        return None;
-    }
-    direct::slider_call(ctl, ee_ui::sliderobj::EeUiSliderCall::CurrentRangeValue, 0, 0).map(|v| v as i32)
-}
 
 /// Fit once when a hover matures. The popup stays at that position until the hover changes.
 #[cfg(not(test))]

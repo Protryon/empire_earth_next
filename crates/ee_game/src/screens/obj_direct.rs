@@ -1152,9 +1152,6 @@ pub(crate) fn texture_size(t: usize, height: bool) -> u32 {
         cppobj::surface_logical_size(surface, height)
     }
 }
-pub(crate) fn mm_texture_width(t: usize) -> u32 {
-    texture_size(t, false) as u32
-}
 pub(crate) fn sbt_texture_width(t: usize) -> f32 {
     texture_size(t, false) as f32
 }
