@@ -790,11 +790,11 @@ const SET: [Option<SetFn>; 45] = [
     None,
     Some(SetFn::R(chains::tbl_set_radio_up_unchecked)),
     None,
-    Some(SetFn::R(chains::tbl_set_scroll_range)),
-    Some(SetFn::R(chains::tbl_set_scroll_value)),
-    Some(SetFn::R(chains::tbl_set_slider_range)),
-    Some(SetFn::R(chains::tbl_set_slider_value)),
-    Some(SetFn::R(chains::tbl_set_slider_page)),
+    None, // 24 through 28 were the database scroll bar and slider setters.
+    None,
+    None,
+    None,
+    None,
     None, // 29 through 34 were the database status bar setters.
     None,
     None,

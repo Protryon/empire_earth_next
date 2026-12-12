@@ -1108,16 +1108,6 @@ setters! {
     tbl_set_list_scroll_opacity => |a, c, d, f| list(p(a), Ls::SetScrollBarBgOpacity, 0, 0, one(f));
     /// `SetUpUncheckedBitmap(c)` (a radio button).
     tbl_set_radio_up_unchecked => |a, c, d, f| button(p(a), Bt::RadioSetUpUnchecked, c, 0, [0.0; 4]);
-    /// `SetRange(c, d)` (a scroll bar).
-    tbl_set_scroll_range => |a, c, d, f| bar_call(p(a), B::SetRange, ul(c), ul(d));
-    /// `SetCurrentRangeValue(c)`.
-    tbl_set_scroll_value => |a, c, d, f| bar_call(p(a), B::SetCurrentRangeValue, ul(c), 0);
-    /// `SetRange(c, d)` (a slider).
-    tbl_set_slider_range => |a, c, d, f| slider(p(a), S::SetRange, ul(c), ul(d));
-    /// `SetCurrentRangeValue(c)`.
-    tbl_set_slider_value => |a, c, d, f| slider(p(a), S::SetCurrentRangeValue, lg(c), 0);
-    /// `SetPageSize(c)`.
-    tbl_set_slider_page => |a, c, d, f| slider(p(a), S::SetPageSize, ul(c), 0);
     /// `SetText((long)c)` (a label: its decimal).
     tbl_set_label_number => |a, c, d, f| {
         if let Some(l) = direct::get_ref::<crate::labelobj::EeUiLabel>(Kind::Label, p(a)) {
