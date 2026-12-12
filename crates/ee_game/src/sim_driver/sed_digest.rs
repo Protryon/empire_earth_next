@@ -1092,6 +1092,16 @@ pub fn form_digest(first: u32, last: u32, group: i32, out: &mut Vec<String>) {
     while i <= last && i < count {
         i += 1;
         let i = i - 1;
+        if let Some(arrow) = snapshot.player_headings.tech_arrow_at(i) {
+            if group < 0 || group == 5 {
+                let y = 240 + arrow as u32 * 31;
+                out.push(format!(
+                    "  c{i} EESEBSelect id=0x{:x} ix={i} g={} r=500,{y},539,{} m=1 bg=1,0,0,0 b=3 h=0 fg=1,1,1 tr=1 fh=16 '{}'",
+                    0x156 + arrow as u32, player_groups[1], y+24, arrow.caption()
+                ));
+            }
+            continue;
+        }
         if snapshot.player_headings.is_set_all(i) {
             if group < 0 || group == 4 {
                 out.push(format!(

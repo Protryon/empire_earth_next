@@ -660,6 +660,9 @@ pub(crate) fn read_editor_subscreens_snapshot(form: Cpp) -> editor_subscreens::S
 #[cfg(not(test))]
 pub(crate) fn dispatch_editor_subscreens_action(form: Cpp, action: editor_subscreens::Action) {
     match action {
+        editor_subscreens::Action::MoveTechnology(arrow) => {
+            crate::screens::ui15a_direct::move_technology(form as usize, arrow);
+        }
         editor_subscreens::Action::SelectTechFilter(filter) => {
             crate::screens::editor_form_ffi::select_tech_filter(form as usize, filter);
         }
@@ -682,11 +685,6 @@ pub(crate) fn dispatch_editor_subscreens_action(form: Cpp, action: editor_subscr
                 let ctl = control_by_id(form, control);
                 if !ctl.is_null() {
                     let mut f = [0.0f32; 4];
-                    if (editor_subscreens::CTL_TECH_SELECT_BASE..editor_subscreens::CTL_TECH_SELECT_BASE + 2)
-                        .contains(&control)
-                    {
-                        direct::control_virtual(ctl, ee_ui::obj::EeUiOp::ButtonDown, 0, 0, &mut f);
-                    }
                     // a button's (a check box's, a shell button's) virtual ButtonUp, as a click ends in: the record's
                     // ButtonUp op does not reach a check box's toggle
                     if direct::control_is(ctl, ee_ui::controlobj::EeUiControlKind::Button) {

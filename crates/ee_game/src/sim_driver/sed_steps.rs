@@ -914,7 +914,11 @@ pub fn step(w: &[String]) -> Step {
             // controls ID...: editor controls' display modes (and a label's first line)
             let headings = x::editor_snapshot().player_headings;
             for word in &w[1..] {
-                if x::set_all_players(word) || x::player_page(word).is_some() || x::tech_filter(word).is_some() {
+                if x::tech_arrow(word).is_some()
+                    || x::set_all_players(word)
+                    || x::player_page(word).is_some()
+                    || x::tech_filter(word).is_some()
+                {
                     out.push(format!("  {word} mode=1"));
                     continue;
                 }
@@ -1149,6 +1153,13 @@ pub fn step(w: &[String]) -> Step {
         "buttonup" => Box::new(|_: &mut Vec<String>| {
             if let Some(filter) = x::tech_filter(w1) {
                 return x::select_tech_filter(filter);
+            }
+            if let Some(arrow) = x::tech_arrow(w1) {
+                // The script sends only ButtonUp. Single transfers start on ButtonDown.
+                if !arrow.single() {
+                    x::move_technology(arrow);
+                }
+                return;
             }
             if x::set_all_players(w1) {
                 return x::copy_first_player_to_all();

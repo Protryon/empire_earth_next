@@ -25,8 +25,6 @@ pub const EE_SCREENS_SEPL_CHECK: u32 = 5;
 pub const EE_SCREENS_SEPL_SLIDER: u32 = 6;
 /// `EESEUITechListBox`.
 pub const EE_SCREENS_SEPL_TECH_LIST: u32 = 8;
-/// `EESEBSelect`.
-pub const EE_SCREENS_SEPL_SELECT: u32 = 9;
 /// `EEUIBColor` (extra: the player).
 pub const EE_SCREENS_SEPL_COLOR: u32 = 12;
 /// `EESEUIBDiplomacy`.
@@ -334,6 +332,46 @@ pub const EE_SCREENS_SEPL_AI_SETTINGS: u32 = 2;
 pub const EE_SCREENS_SEPL_TECH_TREE: u32 = 3;
 pub const EE_SCREENS_SEPL_OPTIONS: u32 = 4;
 
+/// Source and range for a transfer between the two technology lists.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum TechArrow {
+    Right,
+    Left,
+    AllRight,
+    AllLeft,
+}
+
+impl TechArrow {
+    pub const ALL: [Self; 4] = [Self::Right, Self::Left, Self::AllRight, Self::AllLeft];
+
+    pub(crate) fn from_id(id: u32) -> Option<Self> {
+        Self::ALL.get(id.checked_sub(0x156)? as usize).copied()
+    }
+
+    pub(crate) fn caption(self) -> &'static str {
+        [">", "<", ">>", "<<"][self as usize]
+    }
+
+    pub(crate) fn single(self) -> bool {
+        matches!(self, Self::Right | Self::Left)
+    }
+
+    pub(crate) fn from_enabled(self) -> bool {
+        matches!(self, Self::Right | Self::AllRight)
+    }
+
+    /// The action's line range is inclusive. A stale selection must never move another entry.
+    pub(crate) fn range(self, len: i32, selected: i32) -> Option<[i32; 2]> {
+        if self.single() {
+            (0..len).contains(&selected).then_some([selected, selected])
+        } else if len > 0 {
+            Some([0, len - 1])
+        } else {
+            None
+        }
+    }
+}
+
 /// Filter for both lists on the technology page.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 #[repr(i32)]
@@ -487,7 +525,6 @@ pub struct Players {
     pub tech_list: usize,
     pub other_tech_list: usize,
     /// add, remove, add all, remove all
-    pub selects: [usize; 4],
     pub display_epoch: usize,
     pub game: GamePage,
     /// per player: changed, and a full tech tree reload
@@ -626,6 +663,12 @@ impl PlayerHeadings {
         self.players.is_some_and(|first| slot.checked_sub(first) == Some(Self::PLAYERS + 1))
     }
 
+    pub(crate) fn tech_arrow_at(self, slot: u32) -> Option<TechArrow> {
+        // The enabling list follows the four headings and four filters.
+        let first = self.tech? + Self::TECH + TechFilter::ALL.len() as u32 + 1;
+        TechArrow::ALL.get(slot.checked_sub(first)? as usize).copied()
+    }
+
     pub(crate) fn tech_filter_at(self, slot: u32) -> Option<TechFilter> {
         let index = slot.checked_sub(self.tech?)?.checked_sub(Self::TECH)?;
         TechFilter::ALL.get(index as usize).copied()
@@ -746,10 +789,7 @@ impl Players {
                 .group(5)
         };
         self.tech_list = m.make(list(0x154, 245.0));
-        for (k, y) in [240.0, 271.0, 302.0, 333.0].into_iter().enumerate() {
-            let c = EeScreensSeplCtl::new(EE_SCREENS_SEPL_SELECT, 0x156 + k as u32, 500.0, y, 0.0, 0.0);
-            self.selects[k] = m.make(c.bg(1.0).group(5));
-        }
+        m.index += TechArrow::ALL.len() as u32;
         self.other_tech_list = m.make(list(0x155, 545.0));
         let c = EeScreensSeplCtl::new(EE_SCREENS_SEPL_CHECK, 0x15e, 5.0, 370.0, 150.0, 1.0)
             .font(EE_SCREENS_SEPL_FONT_538)
@@ -1364,8 +1404,8 @@ impl Players {
 
     /// `Leave`: the tech tree and options pages' controls disabled, the player combo hidden, the edits stored.
     pub fn leave<H: SeplHost + ?Sized>(&self, h: &mut H) {
-        group(h, self.selects[3], 5, false);
-        group(h, self.selects[3], 8, false);
+        group(h, self.tech_list, 5, false);
+        group(h, self.tech_list, 8, false);
         display(h, self.player_selection, false);
         self.store(h);
     }
@@ -1560,7 +1600,6 @@ impl Players {
         self.game.destroy(h);
         let mut order = vec![self.max_player];
         order.extend([self.tech_list, self.other_tech_list]);
-        order.extend(self.selects);
         order.push(self.display_epoch);
         for c in order {
             delete(h, c);
@@ -1686,15 +1725,17 @@ mod tests {
         // sliders, 5 boxes
         let player_controls = 1 + 1 + 18 + 16 * 24 + 5;
         let count = 25 + player_controls + 4 + 4 + 2 + 4 + 1 + 45 + 120 + 2 + 6 + 2 + 5;
-        assert_eq!(h.made.len(), count - 39);
+        assert_eq!(h.made.len(), count - 43);
         assert_eq!(index, 270 + count as u32);
         for (k, c) in h.made.iter().enumerate() {
             let reserved = if k == 0 {
                 25
             } else if k < player_controls - 6 {
                 26
-            } else {
+            } else if k == player_controls - 6 {
                 39
+            } else {
+                43
             };
             assert_eq!(c.index, 270 + reserved + k as u32);
         }
@@ -1726,6 +1767,27 @@ mod tests {
         // the start epochs' events over their end epochs
         let starts = h.log.iter().filter(|e| e.0 == EE_SCREENS_SEPL_OP_EVENT && e.2[1] == 1).count();
         assert_eq!(starts, 17);
+    }
+
+    #[test]
+    fn transfer_arrows_use_inclusive_ranges_and_skip_empty_lists() {
+        let (_, tab, _) = made();
+        let headers = tab.model.lock().player_headings;
+        let first = headers.tech.unwrap() + 9;
+        for (i, arrow) in TechArrow::ALL.into_iter().enumerate() {
+            assert_eq!(headers.tech_arrow_at(first + i as u32), Some(arrow));
+            assert_eq!(TechArrow::from_id(0x156 + i as u32), Some(arrow));
+            assert_eq!(arrow.from_enabled(), i % 2 == 0);
+            assert_eq!(arrow.range(0, 0), None);
+            if i < 2 {
+                assert_eq!(arrow.range(8, 7), Some([7, 7]));
+                assert_eq!(arrow.range(8, -1), None);
+                assert_eq!(arrow.range(8, 8), None);
+            } else {
+                assert_eq!(arrow.range(5, -1), Some([0, 4]));
+            }
+        }
+        assert_eq!(headers.tech_arrow_at(first + 4), None);
     }
 
     #[test]

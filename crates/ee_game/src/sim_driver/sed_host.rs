@@ -518,6 +518,10 @@ mod screens_sys {
     pub(crate) fn copy_first_player_to_all() {
         fwd!(crate::screens::ui15a_direct::copy_first_player_to_all())
     }
+    pub(crate) fn move_technology(arrow: crate::screens::editor_players::TechArrow) {
+        let _ = arrow;
+        fwd!(crate::screens::ui15a_direct::move_technology(super::editor(), arrow))
+    }
     pub(crate) fn select_player_page(page: crate::screens::editor_players::PlayerPage) {
         let _ = page;
         fwd!(crate::screens::ui15a_direct::select_player_page(page))
@@ -1089,6 +1093,15 @@ pub(crate) fn set_all_players(word: &str) -> bool {
     match word.strip_prefix('%') {
         Some(n) => editor_snapshot().player_headings.is_set_all(strtoul_0(n)),
         None => strtoul_0(word) == 0x144,
+    }
+}
+
+pub(crate) fn tech_arrow(word: &str) -> Option<crate::screens::editor_players::TechArrow> {
+    use crate::screens::editor_players::TechArrow;
+    use ee_render::gx::cformat::strtoul_0;
+    match word.strip_prefix('%') {
+        Some(n) => editor_snapshot().player_headings.tech_arrow_at(strtoul_0(n)),
+        None => TechArrow::from_id(strtoul_0(word)),
     }
 }
 

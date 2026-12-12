@@ -31,7 +31,7 @@ use super::toolkit_text::{Align, ControlFont, FontCache, TextLayout};
 use crate::gamecpp::startup::{FONT_ARIAL18, FONT_U531930, FONT_U531934, FONT_U531938};
 use crate::screens::editor_groups::{TAB_INSTRUCTIONS, TAB_MAP, TAB_PLAYERS, TAB_TRIGGERS, TAB_UNITS};
 use crate::screens::editor_players::{
-    PlayerPage, TechFilter, EE_SCREENS_SEPL_IDS_ALL_PLAYERS, EE_SCREENS_SEPL_IDS_DISABLE_TECHNOLOGIES,
+    PlayerPage, TechArrow, TechFilter, EE_SCREENS_SEPL_IDS_ALL_PLAYERS, EE_SCREENS_SEPL_IDS_DISABLE_TECHNOLOGIES,
     EE_SCREENS_SEPL_IDS_DISPLAY_EPOCHS, EE_SCREENS_SEPL_IDS_ENABLE_TECHNOLOGIES, EE_SCREENS_SEPL_IDS_END_EPOCH,
     EE_SCREENS_SEPL_IDS_LOBBY_RESOURCES, EE_SCREENS_SEPL_IDS_MAX_PLAYERS, EE_SCREENS_SEPL_IDS_RESOURCE_NAME_FIRST,
     EE_SCREENS_SEPL_IDS_SE_ACTIVE, EE_SCREENS_SEPL_IDS_SE_CIVILIZATION, EE_SCREENS_SEPL_IDS_SE_HUMAN,
@@ -98,7 +98,6 @@ pub const CTL_OPT_CHECKS: [u32; 5] = [0x166, 0x167, 0x168, 0x169, 0x17c];
 pub const CTL_PLAYERS_DIPLOMACY_BASE: u32 = 1245;
 pub const CTL_TECH_ENABLED_LIST: u32 = 0x154;
 pub const CTL_TECH_DISABLED_LIST: u32 = 0x155;
-pub const CTL_TECH_SELECT_BASE: u32 = 0x156;
 pub const CTL_TECH_DISPLAY_EPOCH: u32 = 0x15e;
 pub const CTL_UNIT_LIST: u32 = 0x3f1;
 pub const CTL_INSTR_MAP_LABEL: u32 = 0x44c;
@@ -526,7 +525,6 @@ pub struct Snapshot {
     pub tech_enabled_selection: Option<usize>,
     pub tech_disabled_items: Vec<String>,
     pub tech_disabled_selection: Option<usize>,
-    pub tech_arrow_labels: [String; 4],
     pub tech_display_epochs_label: String,
     pub tech_display_epochs: bool,
     // Status
@@ -990,15 +988,6 @@ impl Snapshot {
         let tech_disabled_items = host.list_lines(CTL_TECH_DISABLED_LIST);
         let tech_disabled_selection =
             host.list_selection(CTL_TECH_DISABLED_LIST).filter(|&i| i < tech_disabled_items.len());
-        const DEFAULT_TECH_ARROWS: [&str; 4] = [">", "<", ">>", "<<"];
-        let tech_arrow_labels = core::array::from_fn(|i| {
-            let s = host.label_text(CTL_TECH_SELECT_BASE + i as u32);
-            if s.is_empty() {
-                DEFAULT_TECH_ARROWS[i].to_string()
-            } else {
-                s
-            }
-        });
         let tech_display_epochs_label = ctl_or_str(host, CTL_TECH_DISPLAY_EPOCH, EE_SCREENS_SEPL_IDS_DISPLAY_EPOCHS);
         let tech_display_epochs = host.is_checked(CTL_TECH_DISPLAY_EPOCH);
 
@@ -1087,7 +1076,6 @@ impl Snapshot {
             tech_enabled_selection,
             tech_disabled_items,
             tech_disabled_selection,
-            tech_arrow_labels,
             tech_display_epochs_label,
             tech_display_epochs,
             status_text,
@@ -1149,6 +1137,7 @@ pub enum Action {
     SelectPlayerPage(PlayerPage),
     SetAllPlayers,
     SelectTechFilter(TechFilter),
+    MoveTechnology(TechArrow),
     /// Dispatch a scenario editor screen event through `screens::scenario_editor_ffi::dispatch`.
     ScenarioEvent(u32),
     /// Trigger a toolkit control's `ButtonUp` on the live `EEUIFScenarioEditor` form.
@@ -1238,7 +1227,9 @@ pub enum Message {
     SelectTechType(usize),
     SelectEnabledTech(usize),
     SelectDisabledTech(usize),
-    TechMoveArrow(usize),
+    MoveTechnology(TechArrow),
+    HoldTechnology(TechArrow),
+    ReleaseTechnology(TechArrow),
     ToggleDisplayEpochs,
     OpenCivBuilder,
     // Combo boxes and edit cells (Players, Instructions): open or close a drop-down, a click outside the open one
@@ -1321,6 +1312,8 @@ pub struct EditorSubscreensScreen {
     player_filter: String,
     /// The combo box whose drop-down is open (its toolkit control id).
     open_combo: Option<u32>,
+    /// Single-line transfer repeats after 500ms, then every 200ms while the pointer stays down.
+    held_arrow: Option<(TechArrow, Option<u64>)>,
 }
 
 /// The most characters a Players edit cell takes and whether it takes digits only (`make_row`: a resource cell 6,
@@ -1368,6 +1361,7 @@ impl EditorSubscreensScreen {
             player_category: None,
             player_filter: String::new(),
             open_combo: None,
+            held_arrow: None,
         }
     }
 
@@ -1462,7 +1456,27 @@ impl EditorSubscreensScreen {
     }
 
     pub fn set_snapshot(&mut self, snapshot: Snapshot) {
+        if snapshot.active_subscreen != SubscreenKind::Tech
+            || snapshot.selected_player != self.snapshot.selected_player
+            || snapshot.tech_active_type != self.snapshot.tech_active_type
+        {
+            self.held_arrow = None;
+        }
         self.snapshot = snapshot;
+    }
+
+    pub(crate) fn cancel_tech_repeat(&mut self) {
+        self.held_arrow = None;
+    }
+
+    pub(crate) fn repeat_tech_move(&mut self, now: u64) -> Option<Message> {
+        let (arrow, next) = self.held_arrow.as_mut()?;
+        let deadline = next.get_or_insert_with(|| now.saturating_add(500));
+        if now < *deadline {
+            return None;
+        }
+        *deadline = now.saturating_add(200);
+        Some(Message::MoveTechnology(*arrow))
     }
 
     /// Processes a widget message, updating local state and returning zero or more UI-thread [`Action`]s.
@@ -1608,12 +1622,20 @@ impl EditorSubscreensScreen {
                 self.snapshot.tech_disabled_selection = Some(idx);
                 vec![Action::SelectListLine { control: CTL_TECH_DISABLED_LIST, line: idx }]
             }
-            Message::TechMoveArrow(idx) => {
-                if idx < 4 {
-                    vec![Action::TriggerControl(CTL_TECH_SELECT_BASE + idx as u32)]
+            Message::MoveTechnology(arrow) => vec![Action::MoveTechnology(arrow)],
+            Message::HoldTechnology(arrow) => {
+                if arrow.single() {
+                    self.held_arrow = Some((arrow, None));
+                    vec![Action::MoveTechnology(arrow)]
                 } else {
                     Vec::new()
                 }
+            }
+            Message::ReleaseTechnology(arrow) => {
+                if self.held_arrow.is_some_and(|(held, _)| held == arrow) {
+                    self.cancel_tech_repeat();
+                }
+                Vec::new()
             }
             Message::ToggleDisplayEpochs => {
                 self.snapshot.tech_display_epochs = !self.snapshot.tech_display_epochs;
@@ -3400,12 +3422,14 @@ impl EditorSubscreensScreen {
             ),
         ));
 
-        // 4 beveled arrow buttons (`0x156..=0x159`, x=500, y=[240, 271, 302, 333], 40x25; `EE_SCREENS_SEPL_SELECT`)
+        // Single transfers repeat while held, all-item transfers fire on release.
         let arrow_keys = ["esub_tech_arrow_0", "esub_tech_arrow_1", "esub_tech_arrow_2", "esub_tech_arrow_3"];
         let arrow_inner_rect =
             Rectangle { x: 0.0, y: 0.0, width: (40.0 * sx - 6.0).max(1.0), height: (25.0 * sy - 6.0).max(1.0) };
         for (k, (key, y)) in arrow_keys.into_iter().zip([240.0, 271.0, 302.0, 333.0]).enumerate() {
-            let caption = self.snapshot.tech_arrow_labels[k].as_str();
+            let arrow = TechArrow::ALL[k];
+            let caption = arrow.caption();
+            let pressed = self.held_arrow.is_some_and(|(held, _)| held == arrow);
             let label_el: Element<'a, Message, R> =
                 if let Some(placed) = text_layout.button(caption, arrow_inner_rect, large_font, 0.0, Color::WHITE) {
                     placed.width(Length::Fill).height(Length::Fill).into()
@@ -3417,23 +3441,29 @@ impl EditorSubscreensScreen {
                         .align_y(alignment::Vertical::Center)
                         .into()
                 };
-            let btn = button(label_el)
-                .padding(0)
-                .width(Length::Fill)
-                .height(Length::Fill)
-                .style(|_, status| {
-                    let bg = match status {
-                        button::Status::Pressed => Color::from_rgba(0.12, 0.12, 0.12, 0.95),
-                        _ => Color::BLACK,
-                    };
-                    button::Style {
-                        background: Some(Background::Color(bg)),
-                        text_color: Color::WHITE,
-                        border: Border::default(),
-                        ..button::Style::default()
-                    }
-                })
-                .on_press(Message::TechMoveArrow(k));
+            let btn = button(label_el).padding(0).width(Length::Fill).height(Length::Fill).style(move |_, status| {
+                let bg = match status {
+                    _ if pressed => Color::from_rgba(0.12, 0.12, 0.12, 0.95),
+                    button::Status::Pressed => Color::from_rgba(0.12, 0.12, 0.12, 0.95),
+                    _ => Color::BLACK,
+                };
+                button::Style {
+                    background: Some(Background::Color(bg)),
+                    text_color: Color::WHITE,
+                    border: Border::default(),
+                    ..button::Style::default()
+                }
+            });
+            let btn: Element<'a, Message, R> = if arrow.single() {
+                mouse_area(btn)
+                    .on_press(Message::HoldTechnology(arrow))
+                    .on_release(Message::ReleaseTechnology(arrow))
+                    .on_exit(Message::ReleaseTechnology(arrow))
+                    .interaction(iced_core::mouse::Interaction::Pointer)
+                    .into()
+            } else {
+                btn.on_press(Message::MoveTechnology(arrow)).into()
+            };
             layers.push(place(
                 500.0,
                 y,

@@ -41,14 +41,6 @@ fn text(t: EeScreensShimText) -> &'static [u8] {
 
 // ---- the toolkit's controls
 
-/// `UIButton::SetText(UWideString(text), font)`.
-fn button_text(c: Cpp, text: &[u8], font: usize) {
-    let mut w = CppWide::from_bytes(text);
-    direct::button_call(c, B::SetText, &w as *const CppWide as isize, font as isize);
-    // SAFETY: made here; the button copied it
-    unsafe { w.free() };
-}
-
 /// `UITextLabel::SetText(*w)` of a live `UWideString`.
 fn label_set_wide(c: Cpp, w: *const CppWide) {
     // SAFETY: the caller's live string
@@ -281,9 +273,8 @@ pub(crate) fn hud_op(ctl: *mut c_void, op: u32, a: i64, f: &[f32]) -> Option<i64
 
 /// `ee_screenscpp_shell`'s cases on a toolkit combo box or button, the mouse, the sound manager and
 /// the world's current player, answered here; `None` for the C++ host's other cases.
-pub(crate) fn shell_case(c: usize, op: u32, a: i64, b: i64, f: &[f32; 4]) -> Option<i64> {
+pub(crate) fn shell_case(c: usize, op: u32, a: i64, _b: i64, f: &[f32; 4]) -> Option<i64> {
     use crate::screens::shells::{EE_SCREENS_SH_DELETE_ALL, EE_SCREENS_SH_SET_SELECTION};
-    use crate::screens::shells_editor::EE_SCREENS_SH_BUTTON_TEXT_BYTES;
     use crate::screens::shells_paint::EE_SCREENS_SH_MOUSE_BOUNDS;
     use crate::screens::shells_saved::{EE_SCREENS_SH_SG_PLAY, EE_SCREENS_SH_SG_PLAYER};
     let c = ui(c);
@@ -294,12 +285,6 @@ pub(crate) fn shell_case(c: usize, op: u32, a: i64, b: i64, f: &[f32; 4]) -> Opt
         }
         EE_SCREENS_SH_DELETE_ALL => {
             direct::combo_call(c, Co::DeleteAllEntries, 0, 0);
-            0
-        }
-        EE_SCREENS_SH_BUTTON_TEXT_BYTES => {
-            // SAFETY: the caller's C string
-            let t = unsafe { direct::c_bytes(a as *const c_void) };
-            button_text(c, &t, b as usize);
             0
         }
         EE_SCREENS_SH_MOUSE_BOUNDS => {

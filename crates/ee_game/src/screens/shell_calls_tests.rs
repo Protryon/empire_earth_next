@@ -129,8 +129,7 @@ fn the_rest_of_the_shells_round_9() {
     assert!(f.calls().ends_with("sh_numbered_print(2)\nsh_combo_append_text(128)"));
     // the selections: -1 without one
     let mut f = Fake::default();
-    f.answer("sh_form_list_selection", &[1]).answer("sh_list_current", &[1, 1]);
-    assert_eq!(run(&mut f, EE_SCREENS_SH_LIST_SELECTION, 3, 0, [0.0; 4]).0, Some(-1));
+    f.answer("sh_list_current", &[1, 1]);
     assert_eq!(run(&mut f, EE_SCREENS_SH_LIST_CURRENT, 0, 0, [0.0; 4]).0, Some(-1));
     assert_eq!(run(&mut f, EE_SCREENS_SH_LIST_CURRENT, 1, 0, [0.0; 4]).0, Some(0));
     // the tech tree of the editor's player: its selection + 1
@@ -171,8 +170,6 @@ fn the_rest_of_the_shells_round_9() {
     run(&mut f, EE_SCREENS_SH_SCREEN_LINE, out.as_mut_ptr() as i64, 0, [1.0, 2.0, 0.0, 0.0]);
     assert_eq!(out[5], 3.0);
     for op in [
-        EE_SCREENS_SH_EDITOR_PLAYER,
-        EE_SCREENS_SH_TECH_TREE_MOVE,
         EE_SCREENS_SH_LIST_OF_COMBO_SELECTION,
         EE_SCREENS_SH_NEW_BITMAP,
         EE_SCREENS_SH_BITMAP_COORDS,

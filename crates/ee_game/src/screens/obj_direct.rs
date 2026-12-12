@@ -1225,15 +1225,6 @@ pub(crate) fn sh_check_checked(c: usize) -> bool {
 pub(crate) fn sh_list_current(c: usize, selection: crate::screens::game_cpp::EeScreensShimULongOut) -> i64 {
     list_current(ui(c), selection) as i64
 }
-/// `GetForm()->GetControlById(id)` as a list: its `GetCurrentSelection(*selection)`.
-pub(crate) fn sh_form_list_selection(
-    c: usize,
-    id: i64,
-    selection: crate::screens::game_cpp::EeScreensShimULongOut,
-) -> i64 {
-    let list = direct::form_call(form(c), F::ControlById, id as u32 as isize, 0) as Cpp;
-    list_current(list, selection) as i64
-}
 /// `UIBlinkingButton::SetIsBlinking(blinking)`.
 pub(crate) fn sci_button_blinking(button: usize, blinking: bool) {
     direct::button_call(ui(button), B::BlinkSetIsBlinking, blinking as isize, 0);

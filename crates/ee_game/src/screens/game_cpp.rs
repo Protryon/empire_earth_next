@@ -2017,9 +2017,7 @@ shims! {
     fn sh_combo_append_text(control: usize) = tk_direct::sh_combo_append_text;
     fn sh_numbered_format(id: i64) = str_direct::sh_numbered_format;
     fn sh_numbered_print(number: u32) = str_direct::sh_numbered_print;
-    fn sh_form_list_selection(control: usize, id: i64, selection: EeScreensShimULongOut) -> i64 = obj_direct::sh_form_list_selection;
     fn sh_editor_player(selection: EeScreensShimULongOut) = ui15a_direct::sh_editor_player;
-    fn sh_tech_tree_move(a: i32, b: i32, c: i32, flag: bool) = ui15a_direct::sh_tech_tree_move;
     fn sh_combo_list_selection(control: usize, selection: EeScreensShimULongOut) = obj_direct::sh_combo_list_selection;
     fn sh_bitmap_new() -> usize = obj_direct::bitmap_new;
     fn sh_bitmap_texture_form(bitmap: usize, texture: usize, control: usize) = obj_direct::sh_bitmap_texture_form;

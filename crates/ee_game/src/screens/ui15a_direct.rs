@@ -1311,8 +1311,24 @@ pub(crate) fn sh_editor_player(selection: EeScreensShimULongOut) {
     }
 }
 
-pub(crate) fn sh_tech_tree_move(a: i32, b: i32, c: i32, flag: bool) {
-    sea_new_and_release(crate::screens::editor_whole::EE_SCREENS_SEW_TECH_TREE, [a, b, c, i32::from(flag)]);
+/// Resolve the live list on every repeat so the previous transfer can change its selection.
+pub(crate) fn move_technology(form: usize, arrow: crate::screens::editor_players::TechArrow) {
+    let from_enabled = arrow.from_enabled();
+    let list = direct::form_control_by_id(form as Cpp, if from_enabled { 0x154 } else { 0x155 });
+    let Some((count, _)) = direct::list_op(list, ee_ui::obj::EeUiOp::ListLineCount, 0, 0, 0) else { return };
+    let Some(list) = direct::list(list) else { return };
+    let (status, index) = list.current_selection();
+    let selected = if status == 0 { index as i32 } else { -1 };
+    let Some([first, last]) = arrow.range(count as i32, selected) else { return };
+    let mut player = 0;
+    sh_editor_player(EeScreensShimULongOut::of(&mut player));
+    let player = player as i32;
+    if (0..16).contains(&player) {
+        sea_new_and_release(
+            crate::screens::editor_whole::EE_SCREENS_SEW_TECH_TREE,
+            [first, last, player + 1, i32::from(from_enabled)],
+        );
+    }
 }
 
 pub(crate) fn sh_select_tab(_control: usize, tab: u8, page: i32) {
