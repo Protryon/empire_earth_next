@@ -11,7 +11,7 @@
 
 use core::ffi::c_void;
 
-use ee_base::time::EeTimePoll;
+use ee_base::time::{EeTimePoll, PlatClock, TIME};
 use ee_sim::message_ids::EEMessageID as M;
 use ee_sim::units::group_obj::EeUnitsGroup;
 use ee_sim::units::uc_is::{
@@ -21,7 +21,7 @@ use ee_sim::units::uc_is::{
 use crate::gamecpp::mrecord::{new_record, EeGamecppMrValue as V};
 use crate::gamecpp::records as r;
 use crate::screens::es_direct;
-use crate::screens::hud_direct::{BoxCallHead, EeScreensCursorRead, FormCallHead};
+use crate::screens::hud_direct::{BoxCallHead, CppWide, EeScreensCursorRead, FormCallHead};
 use crate::screens::main_form_ffi;
 use crate::screens::main_form_fields::EeScreensMainFormObjects as MfO;
 use crate::screens::main_group::{EE_SCREENS_MGR_DO_OPEN, EE_SCREENS_MGR_DO_REFRESH, EE_SCREENS_MGR_DO_WANTS_REFRESH};
@@ -187,10 +187,8 @@ fn group_fields<'a>(group: *mut c_void) -> &'a mut crate::screens::main_form_fie
 }
 /// `mPoll = new TMPoll(milliseconds, 0, false)` (a `TMPoll` is its record: Rust's own).
 pub(crate) fn mf_poll_new(rec: usize, milliseconds: u32) {
-    let poll = Box::into_raw(Box::new(EeTimePoll::default()));
-    // SAFETY: the new poll
-    unsafe { ee_base::time::ee_time_poll_init(poll, milliseconds, 0, false) };
-    objects(form(rec)).mPoll = poll.cast();
+    let poll = EeTimePoll::new(&TIME, &PlatClock, milliseconds, 0, false);
+    objects(form(rec)).mPoll = Box::into_raw(Box::new(poll)).cast();
 }
 pub(crate) fn mf_poll_start(rec: usize) {
     // SAFETY: the form's poll
@@ -203,7 +201,8 @@ pub(crate) fn mf_poll(rec: usize) -> i64 {
 }
 /// `delete mPoll`.
 pub(crate) fn mfb_poll_delete(form: usize) {
-    let poll = objects(form as *mut c_void).mPoll as *mut EeTimePoll;
+    let slot = &mut objects(form as *mut c_void).mPoll;
+    let poll = core::mem::replace(slot, core::ptr::null_mut()).cast::<EeTimePoll>();
     if !poll.is_null() {
         // SAFETY: the poll mf_poll_new made, deleted once (the form's destructor)
         drop(unsafe { Box::from_raw(poll) });
@@ -577,10 +576,9 @@ pub(crate) fn player_refresh_resource_centres(player: u32) {
     }
 }
 /// `gResource->GetString(id, text)`: the text left alone without the string.
-fn load_string(id: i64, text: *mut crate::screens::hud_direct::CppWide) {
+fn load_string(id: i64, text: &mut CppWide) {
     if let Some(s) = crate::screens::hud_direct::resource_string(id) {
-        // SAFETY: the call record's live text
-        unsafe { crate::screens::hud_direct::wide_assign(text, s) }
+        text.assign_bytes(s);
     }
 }
 pub(crate) fn sbt_text_string(rec: usize, id: i64) {
@@ -756,10 +754,11 @@ pub(crate) fn with_form_args<R>(
 ) -> R {
     let mut o = super::hud_direct::EeScreensFormCallObjects { mForm: form, ..Default::default() };
     init(&mut o);
-    let mut call = FormCallHead { o, text: ee_base::ustring::EeUWideStringObj::new() };
+    // The record belongs to this synchronous action. Only its resizable text buffer is allocated.
+    let mut text = ee_base::ustring::EeUWideString::new();
+    let mut call = FormCallHead { o, text: CppWide { rec: &mut text } };
     let result = f(core::ptr::from_mut(&mut call).cast());
-    // SAFETY: the action owns its text until the synchronous callback returns.
-    unsafe { call.text.free() };
+    text.free_buffer();
     result
 }
 
@@ -818,13 +817,12 @@ pub(crate) fn mf_can_produce(rec: usize, technology: i64) -> i64 {
 }
 /// `calamity->GetCost()` (an `EECalamityClass*`).
 pub(crate) fn sbt_calamity_cost(calamity: usize) -> i64 {
-    // SAFETY: the live calamity class
-    unsafe { (*r::kl_fields(calamity)).mCost as i64 }
+    crate::gamecpp::calamity_objects::calamity_class_fields(calamity as u64).map_or(0, |class| class.mCost as i64)
 }
 pub(crate) fn mf_calamity_target_kind(rec: usize) -> i64 {
-    // SAFETY: the call's live calamity class
-    let class = unsafe { (*r::kl_fields(fc(rec).o.mCalamity as usize)).mClassEnum as i32 };
-    ee_sim::tech::calamity_class::ee_calamity_class_target_kind(class) as i32 as i64
+    let calamity = fc(rec).o.mCalamity;
+    crate::gamecpp::calamity_objects::calamity_class_fields(calamity as u64)
+        .map_or(0, |class| ee_sim::tech::calamity_class::target_kind(class.mClassEnum as i32) as i32 as i64)
 }
 /// `ee_netmsg_player_trade_price(gWorld.GetCurrentPlayer(), resource, buy)`.
 pub(crate) fn sbt_trade_price(resource: i64, buy: bool) -> i64 {
@@ -879,15 +877,15 @@ pub(crate) fn sh_tree_obsoleted(tree: usize, technology: i64) -> i64 {
     tt::nf(tree_node(tree, technology)).mScenEditorObsoleted as i64
 }
 /// The portrait's name being built (`EEScratch<UWideString>(kScratchPTName)`).
-fn pt_name() -> *mut crate::screens::hud_direct::CppWide {
-    crate::screens::str_direct::scratch_handle(crate::screens::scratch::EeScreensScratch::kScratchPTName)
+fn pt_name() -> CppWide {
+    CppWide { rec: crate::screens::str_direct::scratch(crate::screens::scratch::EeScreensScratch::kScratchPTName) }
 }
 pub(crate) fn pt_name_node(node: usize) {
-    load_string(tt::nd(tt::live(node)).mNameID as i64, pt_name())
+    load_string(tt::nd(tt::live(node)).mNameID as i64, &mut pt_name())
 }
 pub(crate) fn pt_name_unit_class(node: usize) {
     let class = r::uc_at(tt::nd(tt::live(node)).mUnitClass as usize);
-    load_string(r::uc(class).mNameStringID as i64, pt_name())
+    load_string(r::uc(class).mNameStringID as i64, &mut pt_name())
 }
 pub(crate) fn mf_text_epoch_title(rec: usize) {
     let id = ee_sim::tech::tech_ids::ee_tech_epoch_title_id(tt::current_epoch(current_tree()) as i32);
@@ -924,16 +922,21 @@ pub(crate) fn mf_media_old_load(rec: usize) {
     fc(rec).o.mOldMedia = row(ee_data::db_tables::media(), id as u32)
 }
 pub(crate) fn mf_media_load(rec: usize) {
-    // SAFETY: the call's live media
-    unsafe { crate::preload_media::ee_media_load(fc(rec).o.mMedia, true) };
+    let media = fc(rec).o.mMedia;
+    if ee_data::db_tables::media().contains(media as u64) {
+        crate::preload_media::media_load(media as usize, true);
+    }
 }
 pub(crate) fn mf_old_media_unload(rec: usize) {
-    // SAFETY: the call's live media
-    unsafe { crate::preload_media::ee_media_load(fc(rec).o.mOldMedia, false) };
+    let media = fc(rec).o.mOldMedia;
+    if ee_data::db_tables::media().contains(media as u64) {
+        crate::preload_media::media_load(media as usize, false);
+    }
 }
 pub(crate) fn sound_unload_media(sound: usize) {
-    // SAFETY: a live sound object
-    unsafe { crate::preload_media::ee_preload_sound_unload_media(sound as *mut c_void) };
+    if ee_data::db_tables::sounds().contains(sound as u64) {
+        crate::preload_media::sound_unload_media(sound);
+    }
 }
 
 // ---- the session (`gCommunications`' members: each a call on its Rust object)

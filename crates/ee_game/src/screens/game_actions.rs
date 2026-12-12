@@ -593,7 +593,7 @@ const ANIMAL_ID_HUNTED: i64 = 1000;
 const SHIFT: u32 = 1;
 const CONTROL: u32 = 2;
 
-/// The host (`ee_screenscpp_ga`, `ee_screenscpp_ga_record`).
+/// The host (`ee_screenscpp_ga`, `action_record`).
 pub trait GaHost {
     /// One op on the action `r` (`EE_SCREENS_GA_OP_*`): `p` an object, `i` and `f` its arguments and answers.
     fn op(&mut self, op: u32, r: *mut EeScreensGaFields, p: usize, i: &mut [i64; 8], f: &mut [f32; 8]) -> i64;
