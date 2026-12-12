@@ -52,13 +52,6 @@ fn game_one(op: Op, a: isize, b: isize) -> Option<isize> {
             crate::gameprv::init_auth(&PROD, None);
             0
         }
-        Op::ScreenHold => {
-            let ct = crate::gameprv::ee_won_lobby_root();
-            if !ct.is_null() {
-                crate::hostops::rc(true, ct as isize);
-            }
-            ct as isize
-        }
         Op::GlueLobbyShutdown => {
             crate::gameprv::ee_won_lobby_shutdown();
             0
