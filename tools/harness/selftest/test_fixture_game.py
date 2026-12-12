@@ -99,6 +99,16 @@ class FixtureRoutes(unittest.TestCase):
         fg.press_hud(g, a, {}, 'hud_options', fg.EV['mg_options'], (fg.PAUSE,), 'pause')
         g.command.assert_called_once_with(f'screenevent {fg.GAME} {fg.EV["mg_options"]}')
 
+    def test_terrain_tab_receives_click_under_elevation_help_label(self):
+        form = fg.EDITOR_FORMS[0]
+        st = state(form, command=7)
+        st['iced'] = {11: dict(key='se_tab_terrain', rect=(88, 735, 32, 32)),
+                      24: dict(key='editor_help_label', rect=(60, 737, 58, 15))}
+        g = game(st, st)
+        fg.pclick(g, form, 103, 750, 'terrain', settle=0)
+        self.assertEqual([c.args[0] for c in g.command.call_args_list],
+                         [f'pointer {form} 103 750 0', f'iclick {form} 11'])
+
 
 if __name__ == '__main__':
     unittest.main()
