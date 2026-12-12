@@ -386,6 +386,22 @@ fn the_model_backed_screens_and_the_others() {
 }
 
 #[test]
+fn nav_events_queued_from_a_callback_follow_the_existing_events() {
+    queue_nav_event(0);
+    queue_nav_event(7);
+    queue_nav_event(11);
+    let mut seen = Vec::new();
+    dispatch_nav_events(|event| {
+        seen.push(event);
+        if event == 7 {
+            queue_nav_event(23);
+        }
+    });
+    assert_eq!(seen, [7, 11, 23]);
+    dispatch_nav_events(|_| panic!("already delivered"));
+}
+
+#[test]
 fn a_model_backed_screens_requests_queue_in_order() {
     // a toolkit form's switch is posted with its form; a model-backed screen's waits on the queue
     assert!(!request_screen(FORM_MAIN_GAME, false));

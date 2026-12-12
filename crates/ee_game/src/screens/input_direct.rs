@@ -127,6 +127,10 @@ pub(crate) fn manager_update_ui() {
             manager.request_input_update();
         }
         manager.update_input(p.x, p.y, || super::ui_helpers::screenshot_shortcut(&mut super::game_cpp::Ffi));
+        {
+            let _frame = ee_base::plat_ui::frame::FrameGuard::hold();
+            crate::iced_ui::dispatch_nav_events(super::cpp_events::dispatch_nav_event);
+        }
         ee_audio::sound::menu_music::update(get!(gSoundManager) as usize);
     }
 }
