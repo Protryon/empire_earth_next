@@ -5,24 +5,11 @@
 //! frame data.
 
 use core::ffi::c_void;
-use std::collections::VecDeque;
 use std::sync::{Arc, Mutex};
 
-use crate::manager::{self, EventHost, Form, StackHost, Trigger};
-use crate::obj::{read_buf, rect_buf, write_buf, EeUiOp as Op, Host};
+use crate::manager::{self, Form, StackHost};
+use crate::obj::{rect_buf, EeUiOp as Op, Host};
 use crate::rect::{UiPoint, UiRect};
-
-/// The inward calls (the C++ shim's methods). Rectangles and points travel in `f`.
-#[repr(u32)]
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum EeUiManagerCall {
-    /// `AddEventToTrigger(event a, form b, entity c)`.
-    AddEventToTrigger = 2,
-    /// `AddForm(a)` (winspool.h maps the name AddForm).
-    AppendForm = 3,
-    VisibleFormCount = 30,
-    ProcessAllEventsForForm = 38,
-}
 
 // MgrFormCall's calls
 const F_OPEN: isize = 0;
@@ -42,7 +29,6 @@ struct State {
     stack: Vec<isize>,
     forms: Vec<isize>,
     visible: Vec<isize>,
-    events: VecDeque<(usize, usize, usize)>,
     force_update: bool,
     /// The top form is covered by a screen that is not the toolkit's (an iced screen over it: `ee_game`'s screen
     /// stack). The covered form loses the mouse pass, as it did under a toolkit form pushed over it.
@@ -76,7 +62,6 @@ impl EeUiManager {
             stack: Vec::new(),
             forms: Vec::new(),
             visible: Vec::new(),
-            events: VecDeque::new(),
             force_update: false,
             top_covered: false,
         };
@@ -122,11 +107,6 @@ impl EeUiManager {
             i += 1;
         }
         self.op(Op::MgrHotKeysDelete, 0, 0, 0, 0);
-        // Shutdown can leave events targeting a form that has just closed.
-        // Drop their retained references without invoking the callbacks.
-        for (event, _, _) in self.with(|s| core::mem::take(&mut s.events)) {
-            crate::lle_hosts::chains::ref_release(event);
-        }
         self.with(|s| {
             s.forms.clear();
             s.visible.clear();
@@ -200,7 +180,7 @@ impl EeUiManager {
     }
 
     /// Offer the game's shortcut when a form is active and no control owns the keyboard.
-    /// Even when the shortcut consumes the keyboard, the mouse and queued events still run.
+    /// The mouse still updates if the shortcut consumes the keyboard.
     pub fn update_input(&self, x: f32, y: f32, shortcut: impl FnOnce() -> bool) {
         let top = self.top();
         let defer = top == 0;
@@ -208,7 +188,7 @@ impl EeUiManager {
             self.update_keyboard();
         }
         self.update_mouse(UiPoint { x, y });
-        self.finish_update();
+        self.with(|s| s.force_update = false);
     }
 
     /// Read the client area at layout time, including after a graphics mode change.
@@ -221,13 +201,6 @@ impl EeUiManager {
     pub fn relayout_all_forms(&self) {
         let (width, height) = self.window_size();
         manager::relayout_all_forms(&mut Stack(self), width, height);
-    }
-
-    fn finish_update(&self) {
-        self.with(|s| s.force_update = false);
-        self.enter();
-        manager::process_all_events(&mut Events(self));
-        self.leave();
     }
 
     /// Whether a screen that is not the toolkit's covers the top form (`ee_game`'s screen stack): its mouse pass is
@@ -278,31 +251,9 @@ impl EeUiManager {
         })
     }
 
-    /// One inward call ([`EeUiManagerCall`]).
-    ///
-    /// # Safety
-    /// `f` is NULL or four live floats. Any provided pointers must remain live.
-    pub unsafe fn call(&self, call: EeUiManagerCall, a: isize, b: isize, c: isize, f: *mut f32) -> isize {
-        use EeUiManagerCall as C;
-        // SAFETY: the contract
-        let fl = unsafe { read_buf(f) };
-        match call {
-            C::AddEventToTrigger => {
-                {
-                    if a == 0 {
-                        return 0;
-                    }
-                    crate::lle_hosts::chains::ref_reference(a as usize);
-                }
-                self.with(|s| s.events.push_back((a as usize, b as usize, c as usize)));
-            }
-            C::AppendForm => self.with(|s| s.forms.push(a)),
-            C::VisibleFormCount => return self.with(|s| s.visible.len() as isize),
-            C::ProcessAllEventsForForm => manager::process_all_events_for_form(&mut Events(self), a as *mut c_void),
-        }
-        // SAFETY: the contract
-        unsafe { write_buf(f, fl) };
-        0
+    /// Register the game form for stack lookup and teardown.
+    pub fn attach_hud(&self, form: Form) {
+        self.with(|s| s.forms.push(form as isize));
     }
 }
 
@@ -377,28 +328,6 @@ impl StackHost for Stack<'_> {
     }
 }
 
-/// The event queue's host over the object.
-struct Events<'a>(&'a EeUiManager);
-
-impl EventHost for Events<'_> {
-    fn take_front(&mut self) -> Option<Trigger> {
-        self.0.with(|s| s.events.pop_front()).map(|(event, form, entity)| Trigger {
-            event: event as *mut c_void,
-            form: form as *mut c_void,
-            entity: entity as *mut c_void,
-        })
-    }
-    fn process(&mut self, t: Trigger) {
-        self.0.op(Op::MgrEventProcess, t.event as isize, t.form as isize, t.entity as isize, 0);
-        crate::lle_hosts::chains::ref_release(t.event as usize);
-    }
-    fn push_back(&mut self, t: Trigger) {
-        self.0.with(|s| s.events.push_back((t.event as usize, t.form as usize, t.entity as usize)))
-    }
-}
-
-// ---- the C ABI
-
 /// Register the manager before its host can call back into the game.
 pub fn ee_ui_manager_new(
     manager: *mut c_void,
@@ -417,22 +346,6 @@ pub fn ee_ui_manager_new(
 pub fn ee_ui_manager_free(manager: &EeUiManager) {
     manager.release();
     crate::direct::forget_cpp(crate::direct::Kind::Manager, manager.host.obj as *const core::ffi::c_void);
-}
-
-/// One of UIManager's methods ([`EeUiManagerCall`]).
-///
-/// # Safety
-/// `f` is NULL or four live floats; see [`EeUiManager::call`].
-pub unsafe fn ee_ui_manager_call(
-    manager: &EeUiManager,
-    call: EeUiManagerCall,
-    a: isize,
-    b: isize,
-    c: isize,
-    f: *mut f32,
-) -> isize {
-    // SAFETY: the contract
-    unsafe { manager.call(call, a, b, c, f) }
 }
 
 #[cfg(test)]

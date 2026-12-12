@@ -11,7 +11,6 @@ tables! {
         MgrHotKeysDelete => x chains::mgr_hot_keys_delete,
     }
     form {
-        FormManagerProcessEvents => x chains::form_manager_process_events,
         FormNow => x own::now,
     }
 }

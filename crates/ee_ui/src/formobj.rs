@@ -472,9 +472,6 @@ impl LifeHost for Life<'_> {
         };
         self.0.fire(i).map(|r| r as i32)
     }
-    fn manager_process_events(&mut self) {
-        self.0.op(Op::FormManagerProcessEvents, 0, 0);
-    }
 }
 
 // ---- the C ABI

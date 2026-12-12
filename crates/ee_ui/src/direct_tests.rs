@@ -25,7 +25,7 @@ fn put_find_forget() {
 #[test]
 fn unknown_objects_answer_nothing() {
     let x = p(0x7700);
-    assert_eq!(manager_call(x, EeUiManagerCall::VisibleFormCount, 0, 0, 0), 0);
+    assert!(manager(x).is_none());
     assert_eq!(form_call(x, EeUiFormCall::FormId, 0, 0), 0);
 }
 

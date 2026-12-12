@@ -80,8 +80,6 @@ pub enum EeUiOp {
     FormSurfaces = 218,
     /// Event `a`'s `ProcessEvent(this, NULL)` -> its result.
     FormEventProcess = 275,
-    /// The manager's `ProcessAllEventsForForm(this)`.
-    FormManagerProcessEvents = 277,
     /// `TMGetTime()`.
     FormNow = 303,
 
@@ -101,8 +99,6 @@ pub enum EeUiOp {
     /// Form `a`'s call `b` with `f`: 0 `AddDirtyRectangle`, 1 `RedrawIntersectControls`, 2 `AddClipRectangle`,
     /// 3 `RelayoutForm`, 4 `UpdateMouseLocation(f[0], f[1])`.
     MgrFormRectCall = 428,
-    /// Event `a`'s `ProcessEvent(form b, entity c)`.
-    MgrEventProcess = 431,
     /// `UIHotKey::UpdatePressedPollAmount()`.
     MgrHotKeyPoll = 438,
     /// `UIHotKey::DeleteHotKeys()`.

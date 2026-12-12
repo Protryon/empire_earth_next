@@ -28,8 +28,6 @@ pub trait LifeHost {
     fn set_fade_opacity(&mut self, v: f32);
     /// The event's `ProcessEvent(this, NULL)` when the form has one -> its result.
     fn process_event(&mut self, which: FormEvent) -> Option<i32>;
-    /// `mManager->ProcessAllEventsForForm(this)`.
-    fn manager_process_events(&mut self);
 }
 
 /// Fire the update event and calculate opacity from the current time.
@@ -59,8 +57,7 @@ pub fn open(h: &mut impl LifeHost) {
     h.set_open_time(t);
 }
 
-/// Notify the form and flush pending events before the caller tears down the form.
+/// Notify the form before teardown.
 pub fn close(h: &mut impl LifeHost) {
     h.process_event(FormEvent::Close);
-    h.manager_process_events();
 }

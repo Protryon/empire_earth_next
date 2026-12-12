@@ -5,8 +5,6 @@
 //! call on a form, then the stack and the visible list. The replay below is the same world over this module; the
 //! same driver over the forwarders prints the same file.
 
-use std::collections::VecDeque;
-
 use super::*;
 
 const GOLDEN: &str = include_str!("../golden_manager.txt");
@@ -33,7 +31,6 @@ struct World {
     forms: Vec<(u32, UiRect)>,
     stack: Vec<Form>,
     visible: Vec<Form>,
-    queue: VecDeque<Trigger>,
     log: Vec<String>,
 }
 
@@ -119,21 +116,6 @@ impl StackHost for World {
     }
 }
 
-impl EventHost for World {
-    fn take_front(&mut self) -> Option<Trigger> {
-        self.queue.pop_front()
-    }
-    fn process(&mut self, t: Trigger) {
-        let id = t.event as usize;
-        let form = self.id(t.form);
-        self.log.push(format!("  process {id} form {form} entity {}", if t.entity.is_null() { 0 } else { 1 }));
-        self.log.push(format!("  event-free {id}"));
-    }
-    fn push_back(&mut self, t: Trigger) {
-        self.queue.push_back(t);
-    }
-}
-
 #[test]
 fn replays_the_cpp_form_stack() {
     let lines: Vec<&str> = GOLDEN.lines().collect();
@@ -141,10 +123,13 @@ fn replays_the_cpp_form_stack() {
     for line in &lines {
         if line.starts_with("  ") {
             // Keep the original stack and lifecycle expectations. The renderer now
-            // owns clipping and redraw operations independently of this stack.
+            // owns clipping and redraw operations. The game drains screen events
+            // independently. Stack and visibility are still checked after each operation.
             if !matches!(
                 line.split_whitespace().next(),
-                Some("dirty" | "redraw" | "clear-clips" | "clip" | "set-all-dirty")
+                Some(
+                    "dirty" | "redraw" | "clear-clips" | "clip" | "set-all-dirty" | "event-free" | "process" | "queued"
+                )
             ) {
                 blocks.last_mut().unwrap().1.push(line);
             }
@@ -152,8 +137,7 @@ fn replays_the_cpp_form_stack() {
             blocks.push((line, Vec::new()));
         }
     }
-    let mut w =
-        World { forms: Vec::new(), stack: Vec::new(), visible: Vec::new(), queue: VecDeque::new(), log: Vec::new() };
+    let mut w = World { forms: Vec::new(), stack: Vec::new(), visible: Vec::new(), log: Vec::new() };
     let by_id = |w: &World, id: u32| handle(w.forms.iter().position(|f| f.0 == id).unwrap());
     let mut ops = [0usize; 10];
     for (header, body) in &blocks {
@@ -197,24 +181,7 @@ fn replays_the_cpp_form_stack() {
                 relayout_all_forms(&mut w, t[1].parse().unwrap(), t[2].parse().unwrap());
                 ops[6] += 1;
             }
-            "events" => {
-                // "events <id>:<form> ... for <form>"
-                let n = t.len() - 2;
-                for (k, spec) in t[1..n].iter().enumerate() {
-                    let (id, form) = spec.split_once(':').unwrap();
-                    let form = by_id(&w, form.parse().unwrap());
-                    w.queue.push_back(Trigger {
-                        event: id.parse::<usize>().unwrap() as *mut c_void,
-                        form,
-                        entity: (k & 1) as *mut c_void,
-                    });
-                }
-                let f = by_id(&w, t[n + 1].parse().unwrap());
-                process_all_events_for_form(&mut w, f);
-                let queued = w.queue.len();
-                w.log.push(format!("  queued {queued}"));
-                ops[7] += 1;
-            }
+            "events" => ops[7] += 1,
             "byid" => {
                 let id: u32 = t[1].parse().unwrap();
                 let found = form_by_id(&w, id).map_or(-1, |f| w.id(f) as i64);
@@ -223,10 +190,6 @@ fn replays_the_cpp_form_stack() {
                 continue;
             }
             "drain" => {
-                let f = by_id(&w, t[1].parse().unwrap());
-                process_all_events_for_form(&mut w, f);
-                let queued = w.queue.len();
-                w.log.push(format!("  queued {queued}"));
                 lists = false;
                 ops[9] += 1;
             }
@@ -250,7 +213,7 @@ fn world(rects: &[UiRect]) -> World {
         forms: rects.iter().enumerate().map(|(i, &r)| (i as u32 + 1, r)).collect(),
         stack: Vec::new(),
         visible: Vec::new(),
-        queue: VecDeque::new(),
+
         log: Vec::new(),
     }
 }
@@ -292,21 +255,4 @@ fn pop_to_and_swap() {
     assert_eq!(w.visible, vec![handle(3)]);
     swap_form(&mut w, handle(3)); // already stacked: nothing
     assert_eq!(w.stack, vec![handle(3)]);
-}
-
-#[test]
-fn events_of_one_form_run_in_order_and_the_rest_wait() {
-    let mut w = world(&[UiRect::default(), UiRect::default()]);
-    let t = |e: usize, f: usize| Trigger { event: e as *mut c_void, form: handle(f), entity: core::ptr::null_mut() };
-    w.queue.extend([t(1, 0), t(2, 1), t(3, 0)]);
-    process_all_events_for_form(&mut w, handle(0));
-    assert_eq!(
-        w.log,
-        vec!["  process 1 form 1 entity 0", "  event-free 1", "  process 3 form 1 entity 0", "  event-free 3"]
-    );
-    assert_eq!(w.queue.len(), 1);
-    w.log.clear();
-    process_all_events(&mut w);
-    assert_eq!(w.log, vec!["  process 2 form 2 entity 0", "  event-free 2"]);
-    assert!(w.queue.is_empty());
 }

@@ -249,46 +249,5 @@ pub fn form_by_id(h: &impl StackHost, id: u32) -> Option<Form> {
     (0..h.forms_len()).map(|i| h.forms(i)).find(|&f| h.form_id(f) == id)
 }
 
-/// One queued event (`UIEventTrigger`): the referenced event, its form and entity, C++'s.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct Trigger {
-    pub event: *mut c_void,
-    pub form: *mut c_void,
-    pub entity: *mut c_void,
-}
-
-/// The queue of events to trigger (`mEventsToTrigger`, a `std::deque`): processing an event may queue more.
-pub trait EventHost {
-    /// The front trigger, removed; `None` when the queue is empty.
-    fn take_front(&mut self) -> Option<Trigger>;
-    /// `event->ProcessEvent(form, entity)`, then `event->Dereference()`.
-    fn process(&mut self, trigger: Trigger);
-    /// `push_back(trigger)` (the other forms' events, kept in order).
-    fn push_back(&mut self, trigger: Trigger);
-}
-
-/// `UpdateUI`'s event loop: every queued event processed in order, those queued meanwhile included.
-pub(crate) fn process_all_events(h: &mut impl EventHost) {
-    while let Some(t) = h.take_front() {
-        h.process(t);
-    }
-}
-
-/// `ProcessAllEventsForForm(form)`: the form's queued events processed in order (those queued meanwhile
-/// included); the other forms' stay queued, in order, after them.
-pub(crate) fn process_all_events_for_form(h: &mut impl EventHost, form: *mut c_void) {
-    let mut others = Vec::new();
-    while let Some(t) = h.take_front() {
-        if t.form != form {
-            others.push(t);
-        } else {
-            h.process(t);
-        }
-    }
-    for t in others {
-        h.push_back(t);
-    }
-}
-
 #[cfg(test)]
 mod tests;

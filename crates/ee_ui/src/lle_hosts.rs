@@ -4,11 +4,6 @@ use core::ffi::c_void;
 
 use crate::obj::EeUiOp;
 
-/// Register the gameplay form before binding its shortcuts.
-pub fn attach_hud(manager: usize, form: usize) {
-    chains::mgr_add_form(manager, form);
-}
-
 /// Dispatch one operation from the game. Only the manager and form tables remain.
 ///
 /// # Safety
