@@ -23,7 +23,6 @@ impl UiHost for ManagerHost {
             return r;
         }
         match op {
-            ui_manager::EE_SCREENS_UM_OP_ENGINE_COUNT => crate::cp_engine::ee_cp_engine_choice_count() as u32 as i64,
             ui_manager::EE_SCREENS_UM_OP_MUSIC => {
                 ui15a_direct::um_music(self.0);
                 0

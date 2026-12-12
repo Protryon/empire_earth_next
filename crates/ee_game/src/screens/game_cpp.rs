@@ -961,8 +961,6 @@ shims! {
     // EEUIManager.cpp's (ui_manager_calls.rs)
     fn um_call_manager(call: usize) -> usize = uit_direct::um_call_manager;
     fn um_load_database(manager: usize) = ui15a_direct::um_load_database;
-    fn um_add_like(manager: usize, control: usize) -> i64 = ui15a_direct::um_add_like;
-    fn um_move(moves: usize) -> i64 = ui15a_direct::um_move;
     fn um_set_in_editor(manager: usize) = uit_direct::um_set_in_editor;
     fn um_clear_multiplayer() = uit_direct::um_clear_multiplayer;
     fn comms_present() -> bool = uit_globals::comms_present;
