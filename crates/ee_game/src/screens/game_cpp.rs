@@ -193,6 +193,7 @@ impl Fake {
 #[cfg(test)]
 macro_rules! recorded_calls {
     ($(fn $name:ident($($arg:ident: $ty:ty),*) $(-> $ret:ty)?;)*) => {
+        #[expect(clippy::too_many_arguments, reason = "the test recorder mirrors the eight arguments of cu_execute")]
         impl Fake {
             $(pub(super) fn $name(&mut self, $($arg: $ty),*) $(-> $ret)? {
                 let args: Vec<String> = vec![$(format!("{:?}", $arg)),*];

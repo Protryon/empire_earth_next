@@ -111,7 +111,7 @@ pub fn base_of(c: Cpp, base: K, slot: S, a: isize, b: isize, f: &[f32; 4]) -> is
 ///
 /// # Safety
 /// `r` a live control's record of kind `k` (or a subclass's).
-unsafe fn toolkit(k: K, r: *mut EeUiControlFields, slot: S, a: isize, b: isize, v: &mut [f32; 4]) -> Option<isize> {
+unsafe fn toolkit(k: K, r: *mut EeUiControlFields, slot: S, a: isize, _b: isize, v: &mut [f32; 4]) -> Option<isize> {
     // SAFETY: the contract
     let cpp = unsafe { (*r).mCpp };
     let f = v.as_mut_ptr();
