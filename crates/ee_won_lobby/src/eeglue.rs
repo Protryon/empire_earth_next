@@ -1160,8 +1160,10 @@ impl EeWonEeGlue {
     }
 
     fn get_components(&self, config: isize) {
-        let file = self.op2(Op::FindDialog, config, 0);
-        self.assign(&self.file_dialog, file);
+        if !self.game.load(Ordering::Relaxed) {
+            let file = self.op2(Op::FindDialog, config, 0);
+            self.assign(&self.file_dialog, file);
+        }
         let connect = self.op2(Op::FindDialog, config, 1);
         self.assign(&self.connect_dialog, connect);
     }
@@ -1869,6 +1871,11 @@ pub(crate) struct EeLobbyTimeouts {
 #[allow(dead_code)]
 pub(crate) const TIMEOUTS: EeLobbyTimeouts =
     EeLobbyTimeouts { l00: 3, l04: 2000, l08: 45000, s1c: 1, l30: 0, b44: false, l58: 0 };
+
+/// The LAN picker passes a native path directly to the existing saved game checks.
+pub(crate) fn load_saved_game(path: &std::ffi::CStr) -> bool {
+    GLUE.load_saved_game(path.as_ptr() as isize)
+}
 
 /// Sets the glue's host (tests).
 #[cfg(test)]

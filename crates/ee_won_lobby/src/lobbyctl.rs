@@ -2973,45 +2973,30 @@ impl EeWonLobbyCtl {
         }
     }
 
-    /// ChangeGameType's saved game: the saved games directory's `.ees` files in the file dialog, asked (P3-6 step
-    /// 2: [`EeWonLobbyCtl::saved_game_chosen`] takes its result; -1 without the dialog). A test's control has its
+    /// ChangeGameType's saved game: the saved games directory's `.ees` files in the picker, asked (P3-6 step
+    /// 2: [`EeWonLobbyCtl::saved_game_chosen`] takes its result). A test's control has its
     /// host run the dialog (`ChooseSavedGame`).
     fn choose_saved_game(&self, old: i32) {
         if !self.model.get() {
             let result = self.op(Op::ChooseSavedGame, 0, 0, 0);
-            return self.saved_game_chosen(old, result);
+            return self.saved_game_chosen(old, result == 100001);
         }
-        let dialog = self.op(Op::FileDialogGet, 0, 0, 0);
-        if dialog == 0 {
-            return self.saved_game_chosen(old, -1);
-        }
-        self.op(Op::AddRef, dialog, 0, 0);
-        self.op(Op::FileDialogListSaves, dialog, 0, 0);
-        let shown = crate::lanview::push_dialog_on(
-            crate::lanview::LobbyDialogKind::LobbyFile,
-            crate::lobbytext::dialog_rust(dialog),
-        );
         let id = self.id as isize;
-        crate::lobbyprv::dlg_begin(
-            dialog,
-            Box::new(move |result| {
-                drop(shown);
-                crate::hostops::rc(false, dialog);
-                if let Some(ctl) = lookup(id) {
-                    ctl.saved_game_chosen(old, result as isize);
-                }
-            }),
-        );
+        crate::lanview::ask_saved_game(move |loaded| {
+            if let Some(ctl) = lookup(id) {
+                ctl.saved_game_chosen(old, loaded);
+            }
+        });
     }
 
-    /// ChangeGameType after the file dialog's `result`: a load (its OK) makes the game a saved game and sends it;
+    /// ChangeGameType after the file dialog ends: a successful load makes the game a saved game and sends it;
     /// else the Game Type combo box goes back to the game's type `old`.
-    fn saved_game_chosen(&self, old: i32, result: isize) {
+    fn saved_game_chosen(&self, old: i32, loaded: bool) {
         let game = self.op(Op::MyGame, 0, 0, 0);
         if game == 0 {
             return;
         }
-        if result == 100001 {
+        if loaded {
             self.game(game, GC::SetOption, 0, 1);
             self.game(game, GC::SendGameState, 0, 0);
         } else {

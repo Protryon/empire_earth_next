@@ -357,9 +357,6 @@ pub(crate) fn ctl_op(ctl: isize, op: Op, a: isize, b: isize, c: isize) -> Option
         Op::FillMapTypes => w::zero(unsafe {
             crate::eeglue::ee_won_eeglue_call(crate::eeglue::EeWonEeGlueCall::FillMapTypeCombo, a, 0, 0)
         }),
-        Op::FileDialogGet => unsafe {
-            crate::eeglue::ee_won_eeglue_call(crate::eeglue::EeWonEeGlueCall::FileDialog, 0, 0, 0)
-        },
         Op::ComboHasSel => (w::list_call(w::member(a, w::COMBO_LIST_AT), L::SelItem, 0, 0)? != 0) as isize,
         Op::LabelSetName => w::label_set(a, b, true)?,
         Op::ComboSetName => combo_call(CC::SetText, gs(&w::text_or_empty(b)), 0).map(w::zero)?,
@@ -467,17 +464,6 @@ pub(crate) fn ctl_op(ctl: isize, op: Op, a: isize, b: isize, c: isize) -> Option
             let f = |g| crate::modelobj::get(g, crate::modelobj::EeWonModelField::GameAddress) as *const EeWonIpAddr;
             // SAFETY: two live games' addresses
             unsafe { ee_won_net::ipobj::ee_won_ipaddr_string_compare_values(f(a), f(b)) as isize }
-        }
-        // `((LobbyRustDialog*)a)->LCall(FileListFiles, EELobbyFn2988E9(), ".ees")`
-        Op::FileDialogListSaves => {
-            let dlg = lt::dialog_rust(a)?;
-            let (dir, ext) = (c"data\\Saved Games\\", c".ees");
-            w::zero(dlg.call(
-                crate::lobbydlg::EeWonLobbyDlgCall::FileListFiles,
-                dir.as_ptr() as isize,
-                ext.as_ptr() as isize,
-                0,
-            ))
         }
         // ---- the text rows' font, image, width and drawing
         Op::ItemSetImageRes => {
