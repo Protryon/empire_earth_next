@@ -903,7 +903,7 @@ pub(crate) fn game_routing_host(
                 let name = |client| modelobj::text(client, MT::ClientName).to_string();
                 // rt_text_gstr stores each routing UTF-16 code unit in one GUI unit.
                 let units: Vec<u16> = crate::lobbytext::units(text).into_iter().map(|u| u as u16).collect();
-                route.record_chat(a, b as u16, c, e, String::from_utf16_lossy(&units), name);
+                route.record_chat(a, b as u16, c, (e != 0).then_some(e), String::from_utf16_lossy(&units), name);
             }
             broadcast_event(lobbyids::LobbyEvent_RecvChat, EK::RecvChat, &[c, e, a, (b as u16) as isize, text]);
             rc(false, text);

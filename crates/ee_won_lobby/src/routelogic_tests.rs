@@ -406,7 +406,7 @@ fn internet_chat_keeps_only_lobby_lines_and_whispers_until_the_room_changes() {
     }));
     lg.current.set(9);
     let push = |spec, flags, sender, target, id: u16| {
-        lg.record_chat(spec, flags, sender, target, id.to_string(), |c| c.to_string());
+        lg.record_chat(spec, flags, sender, (target != 0).then_some(target), id.to_string(), |c| c.to_string());
     };
     push(5, 0, 7, 0, 0);
     lg.set_chat_room(1);

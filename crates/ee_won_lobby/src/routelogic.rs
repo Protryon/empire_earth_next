@@ -2307,7 +2307,7 @@ impl EeWonRouteLogic {
         spec: isize,
         flags: u16,
         sender: isize,
-        target: isize,
+        target: Option<isize>,
         text: String,
         name: impl Fn(isize) -> String,
     ) {
@@ -2315,9 +2315,9 @@ impl EeWonRouteLogic {
         if self.chat.get() == 0 {
             return;
         }
-        let channel = match (spec, flags & 4 != 0, target != 0) {
-            (5, false, false) => Room,
-            (4, true, true) => {
+        let channel = match (spec, flags & 4 != 0, target) {
+            (5, false, None) => Room,
+            (4, true, Some(target)) => {
                 let me = self.my_client();
                 if me == target {
                     IncomingWhisper
