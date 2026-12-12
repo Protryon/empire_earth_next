@@ -20,7 +20,10 @@ impl InGameAction {
         matches!(
             self,
             InGameAction::Hud(
-                hud::Action::MainGameEvent(_) | hud::Action::OptionsEvent(_) | hud::Action::TriggerControl { .. },
+                hud::Action::MainGameEvent(_)
+                    | hud::Action::OptionsEvent(_)
+                    | hud::Action::Command { .. }
+                    | hud::Action::TriggerControl { .. },
             ) | InGameAction::PauseMenuEvent(_)
                 | InGameAction::ChatEvent(_)
                 | InGameAction::Diplomacy(diplomacy::Action::Event(_) | diplomacy::Action::TributeClick { .. })

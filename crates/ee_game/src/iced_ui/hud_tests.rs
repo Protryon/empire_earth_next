@@ -354,19 +354,13 @@ fn update_dispatches_all_controls_and_matches_toolkit_event_table() {
         (CTL_HIDDEN_UNITS, Action::MainGameEvent(EE_SCREENS_MG_TOGGLE_HIDDEN)),
         (CTL_MINIMAP_FLARE, Action::MainGameEvent(EE_SCREENS_MG_FLARE)),
         (CTL_CANCEL_UI_MODE, Action::MainGameEvent(EE_SCREENS_MG_CANCEL_UI_MODE)),
-        (CTL_IDLE_CITIZEN, Action::TriggerControl { control: CTL_IDLE_CITIZEN, right_button: false, shift: false }),
-        (CTL_ACTION_FIRST, Action::TriggerControl { control: CTL_ACTION_FIRST, right_button: false, shift: false }),
-        (
-            CTL_ACTION_FIRST + 8,
-            Action::TriggerControl { control: CTL_ACTION_FIRST + 8, right_button: false, shift: false },
-        ),
-        (
-            CTL_CONTROL_GROUP_FIRST,
-            Action::TriggerControl { control: CTL_CONTROL_GROUP_FIRST, right_button: false, shift: false },
-        ),
+        (CTL_IDLE_CITIZEN, Action::TriggerControl { control: CTL_IDLE_CITIZEN, right_button: false }),
+        (CTL_ACTION_FIRST, Action::Command { control: CTL_ACTION_FIRST, right_button: false, shift: false }),
+        (CTL_ACTION_FIRST + 8, Action::Command { control: CTL_ACTION_FIRST + 8, right_button: false, shift: false }),
+        (CTL_CONTROL_GROUP_FIRST, Action::TriggerControl { control: CTL_CONTROL_GROUP_FIRST, right_button: false }),
         (
             CTL_CONTROL_GROUP_FIRST + 9,
-            Action::TriggerControl { control: CTL_CONTROL_GROUP_FIRST + 9, right_button: false, shift: false },
+            Action::TriggerControl { control: CTL_CONTROL_GROUP_FIRST + 9, right_button: false },
         ),
     ];
     for &(ctl, ref expected) in expected_events {
@@ -758,7 +752,7 @@ fn simulator_sprite_button_right_click_and_shift_click_reach_toolkit_action() {
         Event::Mouse(mouse::Event::ButtonReleased(mouse::Button::Right)),
     ]);
     let actions: Vec<_> = sim.into_messages().filter_map(|m| screen.update(m)).collect();
-    assert_eq!(actions, vec![Action::TriggerControl { control: CTL_ACTION_FIRST, right_button: true, shift: false }]);
+    assert_eq!(actions, vec![Action::Command { control: CTL_ACTION_FIRST, right_button: true, shift: false }]);
 
     // Shift+left-click on train/command button -> +5 queue (`shift: true`).
     let mut sim = sim_of(&screen, size);
@@ -770,7 +764,7 @@ fn simulator_sprite_button_right_click_and_shift_click_reach_toolkit_action() {
         Event::Mouse(mouse::Event::ButtonReleased(mouse::Button::Left)),
     ]);
     let actions: Vec<_> = sim.into_messages().filter_map(|m| screen.update(m)).collect();
-    assert_eq!(actions, vec![Action::TriggerControl { control: CTL_ACTION_FIRST, right_button: false, shift: true }]);
+    assert_eq!(actions, vec![Action::Command { control: CTL_ACTION_FIRST, right_button: false, shift: true }]);
 
     // Shift+right-click -> dequeue 5 (`right_button: true, shift: true`).
     let mut sim = sim_of(&screen, size);
@@ -782,7 +776,7 @@ fn simulator_sprite_button_right_click_and_shift_click_reach_toolkit_action() {
         Event::Mouse(mouse::Event::ButtonReleased(mouse::Button::Right)),
     ]);
     let actions: Vec<_> = sim.into_messages().filter_map(|m| screen.update(m)).collect();
-    assert_eq!(actions, vec![Action::TriggerControl { control: CTL_ACTION_FIRST, right_button: true, shift: true }]);
+    assert_eq!(actions, vec![Action::Command { control: CTL_ACTION_FIRST, right_button: true, shift: true }]);
 }
 
 #[test]
@@ -822,8 +816,7 @@ fn top_bar_events_match_toolkit_event_for_control() {
 }
 
 #[test]
-fn trigger_control_forwards_shift_modifier_to_status_button_handlers() {
-    use crate::iced_ui::bridge::hud::run_trigger_control;
+fn command_click_uses_captured_shift_and_hit_test() {
     use crate::screens::status_button::{
         self, ButtonHost, EE_SCREENS_SB_OP_CAN_PRODUCE, EE_SCREENS_SB_OP_CLASS_LAND_BUILDING,
         EE_SCREENS_SB_OP_CLASS_PRESENT, EE_SCREENS_SB_OP_IS_COMMAND, EE_SCREENS_SB_OP_MOUSE_INSIDE,
@@ -851,7 +844,7 @@ fn trigger_control_forwards_shift_modifier_to_status_button_handlers() {
                 EE_SCREENS_SB_OP_NODE_CLASS => 7,
                 EE_SCREENS_SB_OP_CLASS_PRESENT => 1,
                 EE_SCREENS_SB_OP_CLASS_LAND_BUILDING => 0,
-                EE_SCREENS_SB_OP_MOUSE_INSIDE => 1,
+                EE_SCREENS_SB_OP_MOUSE_INSIDE => panic!("iced already hit-tested the command"),
                 EE_SCREENS_SB_OP_SHIFT => self.live_shift as i64,
                 EE_SCREENS_SB_OP_CAN_PRODUCE => {
                     self.can_produce_counts.push(a);
@@ -866,46 +859,31 @@ fn trigger_control_forwards_shift_modifier_to_status_button_handlers() {
         }
     }
 
-    fn dispatch_to_status_button(action: Action, host: &mut MockUnitTrainHost) {
-        let Action::TriggerControl { right_button, shift, .. } = action else {
-            panic!("expected TriggerControl");
+    fn dispatch_to_status_button(click: ButtonClick, host: &mut MockUnitTrainHost) {
+        let Action::Command { right_button, shift, .. } = action_for_control_click(110, click) else {
+            panic!("expected a research command");
         };
-        run_trigger_control(right_button, shift, |is_right, modifiers| {
-            if is_right {
-                status_button::right_button_up_with_modifiers(host, modifiers);
-            } else {
-                status_button::button_up_with_modifiers(host, modifiers);
-            }
-        });
+        status_button::dispatch_hud_click(host, right_button, shift);
     }
 
     // Shift+left-click queues 5 units even when live key state reports Shift is not held.
     let mut host = MockUnitTrainHost::new(false);
-    dispatch_to_status_button(
-        Action::TriggerControl { control: CTL_ACTION_FIRST, right_button: false, shift: true },
-        &mut host,
-    );
+    dispatch_to_status_button(ButtonClick { right_button: false, shift: true, ..Default::default() }, &mut host);
     assert_eq!(host.can_produce_counts, vec![5]);
     assert_eq!(host.sends, vec![(EE_SCREENS_SB_SEND_RESEARCH, 1)]);
 
     // Unshifted left-click queues 1 unit even when live key state reports Shift is held.
     let mut host = MockUnitTrainHost::new(true);
-    dispatch_to_status_button(
-        Action::TriggerControl { control: CTL_ACTION_FIRST, right_button: false, shift: false },
-        &mut host,
-    );
+    dispatch_to_status_button(ButtonClick { right_button: false, shift: false, ..Default::default() }, &mut host);
     assert_eq!(host.can_produce_counts, vec![1]);
     assert_eq!(host.sends, vec![(EE_SCREENS_SB_SEND_RESEARCH, 0)]);
 
     // Shift+right-click cancels 5 queued units even when live key state reports Shift is not held.
     let mut host = MockUnitTrainHost::new(false);
-    dispatch_to_status_button(
-        Action::TriggerControl { control: CTL_ACTION_FIRST, right_button: true, shift: true },
-        &mut host,
-    );
+    dispatch_to_status_button(ButtonClick { right_button: true, shift: true, ..Default::default() }, &mut host);
     assert_eq!(host.sends, vec![(EE_SCREENS_SB_SEND_REMOVE, 1)]);
 
-    // After dispatch exits, override is cleared and direct toolkit calls fall back to live key state.
+    // Direct toolkit calls still use live key state.
     let mut host = MockUnitTrainHost::new(true);
     status_button::button_up(&mut host);
     assert_eq!(host.can_produce_counts, vec![5]);
@@ -1082,4 +1060,32 @@ fn portrait_training_progress_overlay_renders_only_when_active() {
     let (rr, rg) = (active_rgba[right_off], active_rgba[right_off + 1]);
     assert!(lg > lr, "left half of training portrait must be green-tinted (r={lr}, g={lg})");
     assert!(rr > rg, "right half of training portrait must be red-tinted (r={rr}, g={rg})");
+}
+
+#[test]
+fn right_click_on_a_market_command_preserves_shift_without_toolkit_redispatch() {
+    use crate::screens::status_button::*;
+
+    #[derive(Default)]
+    struct Market(Vec<(i64, i64, i64)>);
+    impl ButtonHost for Market {
+        fn op(&mut self, op: u32, a: i64, b: i64, c: i64) -> i64 {
+            match op {
+                EE_SCREENS_SB_OP_IS_COMMAND | EE_SCREENS_SB_OP_CAN_AFFORD_TRADE => 1,
+                EE_SCREENS_SB_OP_BUTTON => 0x5dc,
+                EE_SCREENS_SB_OP_DECODE_TRADE => 3,
+                EE_SCREENS_SB_OP_BUTTON_UP | EE_SCREENS_SB_OP_SHIFT => panic!("command must use captured shift"),
+                EE_SCREENS_SB_OP_SEND => {
+                    self.0.push((a, b, c));
+                    0
+                }
+                _ => 0,
+            }
+        }
+    }
+
+    let mut market = Market::default();
+    dispatch_hud_click(&mut market, true, true);
+    dispatch_hud_click(&mut market, true, false);
+    assert_eq!(market.0, vec![(EE_SCREENS_SB_SEND_EXCHANGE, 3, 1), (EE_SCREENS_SB_SEND_EXCHANGE, 3, 0)]);
 }

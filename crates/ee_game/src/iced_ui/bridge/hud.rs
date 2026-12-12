@@ -254,7 +254,11 @@ pub(crate) fn dispatch_hud_action(form: Cpp, action: hud::Action) {
             let mut host = crate::screens::menus_ffi::Form(form, std::ptr::null_mut());
             crate::screens::main_game_options_ffi::dispatch(&mut host, event);
         }
-        hud::Action::TriggerControl { control, right_button, shift } => {
+        hud::Action::Command { control, right_button, shift } => {
+            let ctl = direct::control(form, control);
+            crate::screens::status_button::dispatch_live_click(form, ctl, right_button, shift);
+        }
+        hud::Action::TriggerControl { control, right_button } => {
             let ctl = direct::control(form, control);
             if !ctl.is_null() {
                 if let Some(r) = direct::with_fields(ctl, |f| {
@@ -262,15 +266,8 @@ pub(crate) fn dispatch_hud_action(form: Cpp, action: hud::Action) {
                 }) {
                     set_form_mouse((r[0] + r[2]) * 0.5, (r[1] + r[3]) * 0.5);
                 }
-                run_trigger_control(right_button, shift, |is_right, modifiers| {
-                    if !crate::screens::status_button::dispatch_live_click(form, ctl, is_right, modifiers) {
-                        if is_right {
-                            slot_of(ctl, S::MouseRButtonUp, 0, 0, &NO_F);
-                        } else {
-                            slot_of(ctl, S::ButtonUp, 0, 0, &NO_F);
-                        }
-                    }
-                });
+                let slot = if right_button { S::MouseRButtonUp } else { S::ButtonUp };
+                slot_of(ctl, slot, 0, 0, &NO_F);
             }
         }
         hud::Action::Minimap(ev) => {
@@ -316,16 +313,6 @@ pub(crate) fn dispatch_hud_action(form: Cpp, action: hud::Action) {
             }
         }
     }
-}
-
-/// Dispatches a HUD control trigger (`ButtonUp` / `MouseRButtonUp`) with the captured `shift`
-/// modifier forwarded explicitly via [`crate::screens::status_button::ClickModifiers`].
-pub(crate) fn run_trigger_control(
-    right_button: bool,
-    shift: bool,
-    invoke_slot: impl FnOnce(bool, crate::screens::status_button::ClickModifiers),
-) {
-    invoke_slot(right_button, crate::screens::status_button::ClickModifiers { shift: Some(shift) });
 }
 
 /// One in-game action on `form` (the UI's lock held).

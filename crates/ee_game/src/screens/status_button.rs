@@ -522,9 +522,12 @@ pub fn right_button_up_with_modifiers(host: &mut impl ButtonHost, modifiers: Cli
         h.o(EE_SCREENS_SB_OP_BUTTON_UP);
         return;
     }
-    if h.o(EE_SCREENS_SB_OP_MOUSE_INSIDE) == 0 {
-        return;
+    if h.o(EE_SCREENS_SB_OP_MOUSE_INSIDE) != 0 {
+        cancel_tech(&mut h, modifiers);
     }
+}
+
+fn cancel_tech<H: ButtonHost>(h: &mut Ops<H>, modifiers: ClickModifiers) {
     let kind = h.o(EE_SCREENS_SB_OP_NODE_KIND);
     if kind != 5 {
         let class = h.o(EE_SCREENS_SB_OP_NODE_CLASS);
@@ -535,23 +538,41 @@ pub fn right_button_up_with_modifiers(host: &mut impl ButtonHost, modifiers: Cli
                 && h.a(EE_SCREENS_SB_OP_CLASS_GATE, class) == 0
                 && kind != 10;
         }
-        let shift = shift && shift_pressed(&mut h, modifiers);
+        let shift = shift && shift_pressed(h, modifiers);
         h.send(EE_SCREENS_SB_SEND_REMOVE, shift as i64, 0);
     }
     h.o(EE_SCREENS_SB_OP_BASE_BUTTON_UP);
 }
 
-/// Dispatches a live `EEUIFMGStatusButton` click (`ButtonUp` or `MouseRButtonUp`) with explicit
-/// [`ClickModifiers`], returning `true` if `button` is a status button and was handled.
+/// Iced already hit-tested the slot. A right click executes commands just like a left click,
+/// but cancels queued research. Don't re-read the toolkit's pointer or keyboard state.
+pub(crate) fn dispatch_hud_click(host: &mut impl ButtonHost, right_button: bool, shift: bool) {
+    let modifiers = ClickModifiers { shift: Some(shift) };
+    if right_button {
+        let mut h = Ops(host);
+        h.o(EE_SCREENS_SB_OP_RELEASE_MOUSE);
+        if h.o(EE_SCREENS_SB_OP_IS_COMMAND) == 0 {
+            cancel_tech(&mut h, modifiers);
+            return;
+        }
+    }
+    button_up_with_modifiers(host, modifiers);
+}
+
+/// Resolve a HUD action against a live status button. The record offset alone cannot identify the class.
 #[cfg(not(test))]
 pub(crate) fn dispatch_live_click(
     form: ee_ui::direct::Cpp,
     button: ee_ui::direct::Cpp,
     right_button: bool,
-    modifiers: ClickModifiers,
-) -> bool {
-    if super::main_form_fields::button_record(button).is_none() {
-        return false;
+    shift: bool,
+) {
+    use ee_ui::controlobj::EeUiControlKind;
+    if button.is_null()
+        || !matches!(ee_ui::direct::with_fields(button, |f| f.mControlKind), Some(EeUiControlKind::StatusButton))
+        || super::main_form_fields::button_record(button).is_none()
+    {
+        return;
     }
     use super::hud_direct::{CppWide, EeScreensFormCallObjects, FormCallHead};
     use ee_base::ustring::ee_uwstring_new;
@@ -601,12 +622,7 @@ pub(crate) fn dispatch_live_click(
         chat: wide(),
     });
     let mut host = LiveHost(core::ptr::from_mut(&mut guard.0).cast());
-    if right_button {
-        right_button_up_with_modifiers(&mut host, modifiers);
-    } else {
-        button_up_with_modifiers(&mut host, modifiers);
-    }
-    true
+    dispatch_hud_click(&mut host, right_button, shift);
 }
 
 /// The help text's held text = a text of kind a (`EE_SCREENS_SB_TEXT_*`) with b; its length in bytes, -1 when there is
