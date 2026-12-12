@@ -522,6 +522,10 @@ mod screens_sys {
         let _ = arrow;
         fwd!(crate::screens::ui15a_direct::move_technology(super::editor(), arrow))
     }
+    pub(crate) fn choose_player_count(line: usize) {
+        let _ = line;
+        fwd!(crate::screens::ui15a_direct::choose_player_count(line))
+    }
     pub(crate) fn select_player_page(page: crate::screens::editor_players::PlayerPage) {
         let _ = page;
         fwd!(crate::screens::ui15a_direct::select_player_page(page))
@@ -1085,6 +1089,14 @@ pub(crate) fn tech_filter(word: &str) -> Option<crate::screens::editor_players::
     match word.strip_prefix('%') {
         Some(n) => editor_snapshot().player_headings.tech_filter_at(strtoul_0(n)),
         None => TechFilter::from_id(strtoul_0(word)),
+    }
+}
+
+pub(crate) fn max_players(word: &str) -> bool {
+    use ee_render::gx::cformat::strtoul_0;
+    match word.strip_prefix('%') {
+        Some(n) => editor_snapshot().player_headings.is_max_players(strtoul_0(n)),
+        None => strtoul_0(word) == 0x15c,
     }
 }
 

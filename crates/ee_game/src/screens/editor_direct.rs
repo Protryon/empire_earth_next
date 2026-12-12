@@ -554,7 +554,6 @@ pub fn sepl_text(kind: u32, string_id: u32, number: i32) -> Vec<u8> {
         EE_SCREENS_SEPL_TEXT_STRING => s(),
         EE_SCREENS_SEPL_TEXT_NUMBER => number.to_string().into_bytes(),
         EE_SCREENS_SEPL_TEXT_STRING_NUMBER => [s(), b" ".to_vec(), number.to_string().into_bytes()].concat(),
-        EE_SCREENS_SEPL_TEXT_NUMBER_STRING => [number.to_string().into_bytes(), b" ".to_vec(), s()].concat(),
         _ => Vec::new(),
     }
 }
@@ -601,8 +600,6 @@ pub unsafe fn sepl_direct(op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [f32
         EE_SCREENS_SEPL_OP_COMBO_SELECTION => {
             direct::combo_call(c, EeUiComboCall::Selection, 0, 0).unwrap_or(-1) as i32
         }
-        EE_SCREENS_SEPL_OP_LIST_SELECTION => direct::list_op(direct::combo_list(c), EeUiOp::ListSelection, 0, 0, 0)
-            .map_or(0, |(_, f)| f[0].to_bits() as i32),
         EE_SCREENS_SEPL_OP_SET_SELECTION => {
             direct::combo_call(c, EeUiComboCall::SetCurrentSelection, i[0] as u32 as isize, 0);
             0

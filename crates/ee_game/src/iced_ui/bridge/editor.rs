@@ -555,10 +555,20 @@ impl editor_subscreens::EditorSubscreensHost for LiveScenarioEditorHost {
     }
 
     fn list_lines(&mut self, control: u32) -> Vec<String> {
+        if control == editor_subscreens::CTL_PLAYERS_MAX_COMBO {
+            let players = <Self as scenario_editor::ScenarioEditorHost>::string(
+                self,
+                crate::screens::editor_players::EE_SCREENS_SEPL_IDS_SE_PLAYERS,
+            );
+            return crate::screens::editor_form_ffi::player_counts(self.0 as usize).labels(&players);
+        }
         <Self as scenario_editor::ScenarioEditorHost>::list_lines(self, control)
     }
 
     fn list_selection(&mut self, control: u32) -> Option<usize> {
+        if control == editor_subscreens::CTL_PLAYERS_MAX_COMBO {
+            return crate::screens::editor_form_ffi::player_counts(self.0 as usize).selection();
+        }
         <Self as scenario_editor::ScenarioEditorHost>::list_selection(self, control)
     }
 
@@ -712,6 +722,9 @@ pub(crate) fn dispatch_editor_subscreens_action(form: Cpp, action: editor_subscr
             }
         }
         editor_subscreens::Action::CommitComboLine { control, line } => {
+            if control == editor_subscreens::CTL_PLAYERS_MAX_COMBO {
+                return crate::screens::ui15a_direct::choose_player_count(line as usize);
+            }
             let ctl = control_by_id(form, control);
             if !ctl.is_null() {
                 direct::combo_call(ctl, ee_ui::comboobj::EeUiComboCall::CommitLine, line as isize, 0);

@@ -133,6 +133,10 @@ pub(crate) fn set_trigger_text(description: bool, bytes: &[u8]) {
     });
 }
 
+pub(crate) fn player_counts(shell: usize) -> crate::screens::editor_players::PlayerCounts {
+    read_editor(shell, |form| form.model.lock().player_counts).unwrap_or_default()
+}
+
 pub(crate) fn tech_filter(shell: usize) -> crate::screens::editor_players::TechFilter {
     read_editor(shell, |form| form.model.lock().tech_filter).unwrap_or_default()
 }

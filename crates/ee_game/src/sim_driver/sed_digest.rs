@@ -1102,6 +1102,20 @@ pub fn form_digest(first: u32, last: u32, group: i32, out: &mut Vec<String>) {
             }
             continue;
         }
+        if snapshot.player_headings.is_max_players(i) {
+            if group < 0 || group == 4 {
+                let counts = snapshot.player_counts;
+                let labels =
+                    counts.labels(&editor_string(crate::screens::editor_players::EE_SCREENS_SEPL_IDS_SE_PLAYERS));
+                let selected = counts.selection().map_or_else(|| "none".to_owned(), |i| i.to_string());
+                let visible = labels.iter().take(6).cloned().collect::<Vec<_>>().join("'|'");
+                out.push(format!(
+                    "  c{i} EESECBMaxPlayer id=0x15c ix={i} g={} r=5,47,129,66 m=1 bg=0,0,0,0 b=0 h=0 tb=1 fg=0.996078,0.968627,0.12549 tr=1 fh=16 '' lines=1 '{}' n={} sel={selected} '{visible}'",
+                    player_groups[0], labels[counts.selection().unwrap_or(0)], labels.len()
+                ));
+            }
+            continue;
+        }
         if snapshot.player_headings.is_set_all(i) {
             if group < 0 || group == 4 {
                 out.push(format!(

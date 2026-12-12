@@ -16,7 +16,6 @@ use crate::screens::shells::EE_SCREENS_SH_APPEND_NUMBERED;
 use crate::screens::shells::EE_SCREENS_SH_FILL;
 use crate::screens::shells::{EE_SCREENS_SH_APPEND_STRING, EE_SCREENS_SH_TEXT_FG};
 use crate::screens::shells_chat::EE_SCREENS_SH_CHAT_FREE;
-use crate::screens::shells_editor::EE_SCREENS_SH_LIST_OF_COMBO_SELECTION;
 use crate::screens::shells_files::{EE_SCREENS_SH_FILE_APPEND_LISTED, EE_SCREENS_SH_FILE_FIND_LINE};
 use crate::screens::shells_icon_bar::{EE_SCREENS_SH_IB_FREE, EE_SCREENS_SH_SIZE};
 use crate::screens::shells_paint::{
@@ -265,11 +264,6 @@ pub(crate) fn call<C: Cpp + ?Sized>(c: &mut C, ctl: usize, op: u32, a: i64, b: i
                 c.sh_combo_append_text(ctl);
             }
             0
-        }
-        EE_SCREENS_SH_LIST_OF_COMBO_SELECTION => {
-            let mut s: u32 = 0;
-            c.sh_combo_list_selection(ctl, OutUL::of(&mut s));
-            s as i64
         }
         EE_SCREENS_SH_LIST_CURRENT => {
             let mut s: u32 = 0;

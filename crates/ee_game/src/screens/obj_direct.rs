@@ -1155,10 +1155,6 @@ pub(crate) fn uh_object_list_selection(form: usize, selection: crate::screens::g
 pub(crate) fn uh_player_list_selection(form: usize, selection: crate::screens::game_cpp::EeScreensShimULongOut) -> i32 {
     combo_selection(main_control(form, MAIN_GAME_TEMP_PLAYER_LIST), selection)
 }
-/// `static_cast<UIComboBox*>(control)->GetListBox()->GetCurrentSelection(*selection)`.
-pub(crate) fn sh_combo_list_selection(c: usize, selection: crate::screens::game_cpp::EeScreensShimULongOut) {
-    combo_selection(ui(c), selection);
-}
 /// The combo box's `GetListBox()->GetLineCount()`.
 pub(crate) fn shell_combo_line_count(c: usize) -> u32 {
     let list = direct::combo_list(ui(c));

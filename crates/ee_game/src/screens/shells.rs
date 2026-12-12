@@ -283,7 +283,7 @@ pub fn make_kind(kind: u32, args: &[i64]) -> Option<Box<dyn Kind>> {
         EE_SCREENS_SK_PLAYER_COMBO => Box::new(PlayerCombo { flags: Cell::new(0), count: Cell::new(0) }),
         EE_SCREENS_SK_ERROR_LOG => Box::new(ErrorLog),
         EE_SCREENS_SK_UNIT_LIST => Box::new(UnitList),
-        _ => return crate::screens::shells_editor::make(kind, args),
+        _ => return crate::screens::shells_tech::make(kind, args),
     })
 }
 

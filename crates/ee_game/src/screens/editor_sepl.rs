@@ -301,7 +301,6 @@ pub const EE_SCREENS_SEPX_MAKE_LABEL: u32 = 121;
 pub const EE_SCREENS_SEPX_MAKE_EDIT: u32 = 122;
 pub const EE_SCREENS_SEPX_MAKE_COMBO: u32 = 123;
 pub const EE_SCREENS_SEPX_MAKE_COMBO_EPOCHS: u32 = 124;
-pub const EE_SCREENS_SEPX_MAKE_MAX_PLAYER: u32 = 125;
 pub const EE_SCREENS_SEPX_MAKE_CHECK: u32 = 126;
 pub const EE_SCREENS_SEPX_MAKE_SLIDER: u32 = 127;
 pub const EE_SCREENS_SEPX_MAKE_TECH_LIST: u32 = 129;
@@ -438,17 +437,6 @@ unsafe fn make(x: &mut Sepx, p: [usize; 3]) -> i32 {
             set(x, h, EE_SCREENS_SEPX_COMBO_SELECT_BLUE, [0; 4], 0.0);
             if c.extra[1] >= 0 {
                 set(x, h, EE_SCREENS_SEPX_COMBO_SELECT, [c.extra[1], 0, 0, 0], 0.0);
-            }
-            h
-        }
-        EE_SCREENS_SEPL_MAX_PLAYER => {
-            let h = made(x, EE_SCREENS_SEPX_MAKE_MAX_PLAYER, sized(whole(c.w), 20.0), [0; 4]);
-            if fg {
-                set(x, h, EE_SCREENS_SEPX_COLOR_COMBO, [yellow, 0, 0, 0], 0.0);
-            }
-            set(x, h, EE_SCREENS_SEPX_COMBO_SELECT_BLUE, [0; 4], 0.0);
-            if c.bg2 >= 0.0 {
-                set(x, h, EE_SCREENS_SEPX_COMBO_TEXT_BG, [0; 4], c.bg2);
             }
             h
         }

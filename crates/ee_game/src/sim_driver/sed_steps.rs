@@ -931,6 +931,7 @@ pub fn step(w: &[String]) -> Step {
             let headings = x::editor_snapshot().player_headings;
             for word in &w[1..] {
                 if x::tech_arrow(word).is_some()
+                    || x::max_players(word)
                     || x::set_all_players(word)
                     || x::player_page(word).is_some()
                     || x::tech_filter(word).is_some()
@@ -1199,6 +1200,9 @@ pub fn step(w: &[String]) -> Step {
             h(O::ButtonUp, x::editor_control(w1), &[]);
         }),
         "changesel" => Box::new(|_: &mut Vec<String>| {
+            if x::max_players(w1) {
+                return x::choose_player_count(l(2) as usize);
+            }
             if let Some(row) = x::map_row(w1) {
                 return x::pick_map(row.id, l(2) as usize);
             }

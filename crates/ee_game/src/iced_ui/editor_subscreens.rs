@@ -1809,7 +1809,6 @@ impl EditorSubscreensScreen {
                 Some([[20.0, 437.0, 854.0][k], 22.0, INSTR_COMBO_WIDTH])
             }
             SubscreenKind::Players if s.players_page != PlayersPage::GameOptions => match control {
-                // `EE_SCREENS_SEPL_MAX_PLAYER`: 125 wide (`sized(whole(c.w), 20.0)`)
                 CTL_PLAYERS_MAX_COMBO => Some([5.0, 47.0, 125.0]),
                 CTL_PLAYERS_ALL_START_EPOCH if general => Some([440.0, 74.0, 175.0]),
                 CTL_PLAYERS_ALL_END_EPOCH if general => Some([620.0, 74.0, 175.0]),
