@@ -269,7 +269,43 @@ pub(crate) fn record_queue_count(slot: u32, count: i32) {
     super::mailbox::mailbox(|m| m.hud.set_queue_count(slot, count));
 }
 
+/// Input may arrive before the first snapshot. Both paths share one immutable layout.
+#[cfg(not(test))]
+pub(super) fn layout(m: &mut super::mailbox::Mailbox) -> &std::sync::Arc<super::hud::Form11Db> {
+    m.hud_db.get_or_insert_with(|| {
+        super::hud::Form11Db::load_from_root(std::path::Path::new("."))
+            .unwrap_or_else(|e| panic!("failed to load form 11 UI tables: {e}"))
+            .into()
+    })
+}
+
+/// Form 11 fills the window and uses inclusive right and bottom edges.
+#[cfg(not(test))]
+pub(super) fn form_size() -> (f32, f32) {
+    (
+        crate::screens::obj_direct::window_size(false).saturating_sub(1) as f32,
+        crate::screens::obj_direct::window_size(true).saturating_sub(1) as f32,
+    )
+}
+
+#[cfg(not(test))]
+pub(crate) fn unit_info_contains(x: f32, y: f32) -> bool {
+    let size = form_size();
+    super::mailbox::mailbox(|m| {
+        let db = layout(m).clone();
+        m.hud.unit_info_contains(&db, size, x, y)
+    })
+}
+
 impl HudModel {
+    fn unit_info_contains(&self, db: &super::hud::Form11Db, size: (f32, f32), x: f32, y: f32) -> bool {
+        let Some(bg) = db.backgrounds.iter().find(|bg| bg.id == super::hud::BG_UNIT_INFO_TRANSLUCENT) else {
+            return false;
+        };
+        let [left, top, right, bottom] = super::hud::layout_pixels(bg.rect_frac, size);
+        self.background_visible(bg) && x >= left && x <= right && y >= top && y <= bottom
+    }
+
     /// Turning blinking on shows the button. Turning it off preserves its explicit display mode.
     fn set_blink(&mut self, index: u32, blinking: bool, now: u64) {
         if !blinking {

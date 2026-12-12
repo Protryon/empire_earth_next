@@ -385,87 +385,6 @@ fn mgr_sound(m: usize) -> *mut c_void {
     mgr_call(m, M::SoundManager) as *mut c_void
 }
 
-/// C++-layout `UIBackgroundTable`: `EeUiBgTableFields` base + `UString mTextureFile`.
-#[repr(C)]
-struct RustBgTable {
-    fields: crate::bgtableobj::EeUiBgTableFields,
-    texture_file: ee_render::ge::cppobj::CppUString,
-}
-
-/// Allocates and initializes a `UITextureBackground` base in Rust (`UIBitmapBackground`, `UITiledBackground`, `UIBFull`).
-unsafe fn bg_make_base(
-    t: &RustBgTable,
-    form: *mut c_void,
-    desc: *const crate::bgobj::EeUiTextureDescription,
-) -> *mut crate::bgobj::EeUiBackgroundFields {
-    // SAFETY: zeroed record initialized by ee_ui_bg_init + ee_ui_bg_texture
-    unsafe {
-        let bg = Box::into_raw(Box::new(core::mem::zeroed::<crate::bgobj::EeUiBackgroundFields>()));
-        crate::bgobj::ee_ui_bg_init(
-            bg,
-            bg.cast(),
-            Some(crate::lle_bg_edit::ee_ui_background_host),
-            t.fields.mBackgroundID,
-            &t.fields.mLayout,
-            form,
-            t.fields.mDrawPriority,
-            t.fields.mVisible,
-            bg.cast(),
-        );
-        crate::bgobj::ee_ui_bg_texture(
-            bg,
-            &t.fields.mTextureRect.bottom,
-            desc,
-            str_text(&t.texture_file as *const _ as usize),
-        );
-        bg
-    }
-}
-
-/// Rust-owned `UIBackground` maker for `bgt_make` (`kind`: 0 bitmap, 1 tiled, 2 full).
-///
-/// # Safety
-/// `a` is a live `RustBgTable`, `b` a live `UIForm`, `c` a live `EeUiTextureDescription`.
-pub(crate) unsafe fn bgt_make_rust(
-    kind: u8,
-    a: isize,
-    b: isize,
-    c: isize,
-    tiling: isize,
-    across: f32,
-    down: f32,
-) -> isize {
-    use crate::bgobj::{ee_ui_bg_call, EeUiBgCall, EeUiBgKind};
-    // SAFETY: the caller's contract
-    unsafe {
-        let t = &*(a as *const RustBgTable);
-        let bg = bg_make_base(t, b as *mut c_void, c as *const crate::bgobj::EeUiTextureDescription);
-        match kind {
-            0 => {
-                ee_ui_bg_call(bg, EeUiBgCall::BitmapInit, 0, 0, core::ptr::null_mut());
-                (*bg).mKind = EeUiBgKind::Bitmap;
-            }
-            1 => {
-                ee_ui_bg_call(bg, EeUiBgCall::BitmapInit, 0, 0, core::ptr::null_mut());
-                let mut f = [across, down, 0.0, 0.0];
-                ee_ui_bg_call(bg, EeUiBgCall::TiledInit, tiling, 0, f.as_mut_ptr());
-                (*bg).mKind = EeUiBgKind::Tiled;
-            }
-            _ => {
-                ee_ui_bg_call(
-                    bg,
-                    EeUiBgCall::BFullInit,
-                    t.fields.mNumCols as isize,
-                    t.fields.mNumRows as isize,
-                    core::ptr::null_mut(),
-                );
-                (*bg).mKind = EeUiBgKind::BFull;
-            }
-        }
-        bg as isize
-    }
-}
-
 thread_local! {
     /// `sUIFormHelpString`: the UI thread's shared help string.
     static HELP_STRING: core::cell::RefCell<Option<ee_base::ustring::EeUWideStringObj>> =
@@ -631,23 +550,6 @@ pub(crate) fn table_bitmap_focused(t: usize, m: usize, left: f32, top: f32, righ
 // ---- Host table ops (`lle_hosts_tables.rs` `x`) ----
 
 ops! {
-    /// `new UIBackgroundTable(*fields, textureFile)`.
-    bgt_new => |o, a, b, c, d, f| {
-        let fields = *(a as *const crate::bgtableobj::EeUiBgTableFields);
-        let rec = ee_base::ustring::ee_ustring_new_text(b as *const core::ffi::c_char);
-        Box::into_raw(Box::new(RustBgTable {
-            fields,
-            texture_file: ee_render::ge::cppobj::CppUString { rec },
-        })) as isize
-    };
-    /// `delete (UIBackgroundTable*)a`.
-    bgt_delete => |o, a, b, c, d, f| {
-        if a != 0 {
-            let mut boxed = Box::from_raw(a as *mut RustBgTable);
-            boxed.texture_file.free();
-        }
-        0
-    };
     /// `s->GetSoundManager()->Load(*(const UString*)a, 0, 1)`.
     button_sound_load => |o, a, b, c, d, f| {
         let name = core::ffi::CStr::from_ptr(str_text(a as usize)).to_bytes();

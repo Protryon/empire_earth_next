@@ -11,9 +11,7 @@
 #![cfg_attr(not(windows), allow(clippy::unnecessary_cast, clippy::useless_conversion))]
 
 pub(crate) mod background;
-pub(crate) mod background_table;
 pub mod bgobj;
-pub mod bgtableobj;
 pub(crate) mod button;
 pub(crate) mod button_variants;
 pub mod buttonobj;
@@ -27,6 +25,8 @@ pub mod cutoff;
 pub mod direct;
 pub(crate) mod draw;
 pub mod draw2d;
+#[cfg(test)]
+pub(crate) mod replay_file;
 pub(crate) use ee_base::plat_ui::edit;
 pub(crate) mod edit_draw;
 pub(crate) use ee_base::plat_ui::edit_keys;

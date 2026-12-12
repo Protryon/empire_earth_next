@@ -973,13 +973,7 @@ shims! {
     fn um_form_data_id(data: usize) -> u32 = uit_direct::um_form_data_id;
     fn um_base_create_form(manager: usize, data: usize) -> usize = ui_make::um_base_create_form;
     fn um_new_main_game(manager: usize, data: usize) -> usize = ui_make::um_new_main_game;
-    fn bt_type(table: usize) -> u32 = uit_lobby::bt_type;
-    fn bt_form_id(table: usize) -> u32 = uit_lobby::bt_form_id;
-    fn bt_attribute1(table: usize) -> bool = uit_lobby::bt_attribute1;
-    fn bt_attribute2(table: usize) -> bool = uit_lobby::bt_attribute2;
-    fn bt_attribute3(table: usize) -> bool = uit_lobby::bt_attribute3;
     fn um_form_by_id(manager: usize, id: u32) -> usize = uit_direct::um_form_by_id;
-    fn um_new_generic_background(manager: usize, table: usize, form: usize, flags: u32) -> usize = ui_make::um_new_generic_background;
     fn ct_form_id(table: usize) -> u32 = obj_direct::ct_form_id;
     fn ct_type(table: usize) -> u32 = tk_direct::ct_type;
     fn um_window_width(manager: usize) -> u32 = tk_direct::um_window_width;
@@ -1041,8 +1035,6 @@ shims! {
     fn sb_portrait_update(call: usize) = ui14a_direct::sb_portrait_update;
     fn sb_verify_armor_count() = ui15a_direct::sb_verify_armor_count;
     fn sb_verify_count() = ui15a_direct::sb_verify_count;
-    fn sb_main_background(id: u32) -> usize = obj_direct::sb_main_background;
-    fn sb_background_set_visible(background: usize, visible: bool) = tk_direct::sb_background_set_visible;
     fn sb_value_differs(call: usize, ctl: i64) -> bool = tk_direct::sb_value_differs;
     fn sb_value2_differs(call: usize, ctl: i64) -> bool = tk_direct::sb_value2_differs;
     fn sb_set_value(call: usize, ctl: i64) = tk_direct::sb_set_value;
@@ -1345,17 +1337,6 @@ shims! {
     fn mm_set_transformation(minimap: usize) = ui15a_direct::mm_set_transformation;
     fn mm_terrain_texture_set(minimap: usize) = mm_direct::mm_terrain_texture_set;
     fn mm_world_texture_set(minimap: usize) = mm_direct::mm_world_texture_set;
-    // EEUIBGenericBackground.cpp's (backgrounds_calls.rs)
-    fn gb_set_opacity(bg: usize, opacity: f32) = uit_direct::gb_set_opacity;
-    fn gb_set_flags(bg: usize, flags: u32) = uit_direct::gb_set_flags;
-    fn gb_set_color(bg: usize, color: usize) = uit_direct::gb_set_color;
-    fn gb_set_scale_x(bg: usize, scale: f32) = uit_direct::gb_set_scale_x;
-    fn gb_set_scale_y(bg: usize, scale: f32) = uit_direct::gb_set_scale_y;
-    fn gb_base_open(bg: usize) = es_direct::gb_base_open;
-    fn gb_window_width() -> f32 = obj_direct::gb_window_width;
-    fn gb_window_height() -> f32 = obj_direct::gb_window_height;
-    fn gb_designed_width(bg: usize) -> f32 = uit_direct::gb_designed_width;
-    fn gb_designed_height(bg: usize) -> f32 = uit_direct::gb_designed_height;
     fn mb_file_clear() = obj_direct::mb_file_clear;
     fn mb_image_clear() = obj_direct::mb_image_clear;
     fn mb_secondary_surface() -> usize = tk_direct::mb_secondary_surface;
@@ -1952,14 +1933,12 @@ shims! {
     fn mf_fill_hack(rec: usize) = ui14a_direct::mf_fill_hack;
     fn mf_has_techs() -> bool = tech_direct::mf_has_techs;
     fn mf_text_epoch_title(rec: usize) = ui14a_direct::mf_text_epoch_title;
-    fn mf_unit_info_background(rec: usize) = tk_direct::mf_unit_info_background;
     fn mf_media_old_load(rec: usize) = ui14a_direct::mf_media_old_load;
     fn mf_has_media_old(rec: usize) -> bool = uit_direct::mf_has_media_old;
     fn mf_player_media_id() -> i64 = tech_direct::mf_player_media_id;
     fn mf_using_carbon() -> bool = uit_direct::mf_using_carbon;
     fn mf_media_get(rec: usize, media: i64) = ui14a_direct::mf_media_get;
     fn mf_has_media(rec: usize) -> bool = uit_direct::mf_has_media;
-    fn mf_bg_texture(rec: usize, background: i64, texture: i64) = ui15a_direct::mf_bg_texture;
     fn md_captured(rec: usize) -> bool = tk_direct::md_captured;
     fn md_point_reset() = obj_direct::md_point_reset;
     fn md_point(rec: usize, x: f32, y: f32) -> bool = ui15a_direct::md_point;
@@ -2769,10 +2748,6 @@ shims! {
     fn sf_chat_line_new(table: usize, form: usize, opacity_bits: i64) -> usize = ui_make::sf_chat_line_new;
     // the HUD classes' bodies (hud_bodies.rs, UI lane round 12)
     fn mfb_group_main(form: usize) = ui15a_direct::mfb_group_main;
-    fn mfb_unit_info(form: usize) -> usize = uit_direct::mfb_unit_info;
-    fn mfb_background_visible(background: usize) -> bool = tk_direct::mfb_background_visible;
-    fn mfb_background_contains(background: usize, x: f32, y: f32) -> bool = tk_direct::mfb_background_contains;
-    fn mfb_view_contains(x: f32, y: f32) -> bool = obj_direct::mfb_view_contains;
     fn mfb_grab_scroll_dereference(form: usize) = obj_direct::mfb_grab_scroll_dereference;
     fn mfb_release_grab_scroll() = cpp_direct::mfb_release_grab_scroll;
     fn mfb_wheel_zoom_dereference(form: usize) = obj_direct::mfb_wheel_zoom_dereference;

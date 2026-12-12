@@ -239,8 +239,8 @@ pub(crate) fn md_send_rally(rec: usize, x: f32, y: f32, kind: i64, flag: i64) {
     let first = id_of(complex_of(fc(rec).o.mFirst as usize));
     send(M::kMessageSetRallyGoal, &[point(x, y), long(kind), first, V::integer(flag as u8 as i64)]);
 }
-pub(crate) fn md_in_game_view(rec: usize, x: f32, y: f32) -> bool {
-    crate::screens::hud_bodies_ffi::ee_screens_mfb_in_game_view(form(rec) as usize, x, y)
+pub(crate) fn md_in_game_view(_rec: usize, x: f32, y: f32) -> bool {
+    crate::screens::obj_direct::view_contains(x, y) && !crate::iced_ui::hud_model::unit_info_contains(x, y)
 }
 
 // ---- the unit hack's (EEUIFMGUnitHack.cpp)

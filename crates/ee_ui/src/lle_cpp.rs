@@ -456,13 +456,10 @@ shims! {
     fn table_add_event(table: usize, id: u32, kind: u32) = crate::lle_hosts::chains::table_add_event;
     fn db_fonts(file: usize, m: usize) -> i32 = crate::lle_hosts::chains::db_fonts;
     fn db_forms(file: usize, m: usize) -> i32 = crate::lle_hosts::chains::db_forms;
-    fn db_backgrounds(file: usize) -> i32 = crate::lle_hosts::chains::db_backgrounds;
-    fn db_create_backgrounds(m: usize) = crate::lle_hosts::chains::db_create_backgrounds;
     fn db_controls(file: usize, m: usize) = crate::lle_hosts::chains::db_controls;
     fn db_control_events(file: usize) = crate::lle_hosts::chains::db_control_events;
     fn db_hot_keys(file: usize) = crate::lle_hosts::chains::db_hot_keys;
     fn db_remove_controls() = crate::lle_hosts::chains::db_remove_controls;
-    fn db_remove_backgrounds() = crate::lle_hosts::chains::db_remove_backgrounds;
     fn db_remove_fonts() = crate::lle_hosts::chains::db_remove_fonts;
     fn combo_part(combo: usize, part: u32) -> usize = crate::lle_hosts::chains::combo_part;
     fn combo_base_set_rect(combo: usize, text_box: usize, drop: usize) = crate::lle_hosts::chains::combo_base_set_rect;

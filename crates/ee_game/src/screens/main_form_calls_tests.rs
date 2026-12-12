@@ -221,7 +221,6 @@ fn the_mouse_modes_round_9() {
         EE_SCREENS_MF_OP_PLAY_SOUND,
         EE_SCREENS_MF_OP_MEDIA,
         EE_SCREENS_MF_OP_MEDIA_OLD,
-        EE_SCREENS_MF_OP_BG_TEXTURE,
         EE_SCREENS_MF_OP_CALAMITY_CLASS,
         EE_SCREENS_MF_OP_POST_SHOW_DIALOG,
     ] {

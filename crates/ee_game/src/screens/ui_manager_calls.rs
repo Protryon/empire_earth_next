@@ -14,8 +14,6 @@ pub(crate) const EE_SCREENS_UMC_FORM_MAIN_GAME: u32 = EEFormID::kFormMainGame as
 /// `kControlEventWNSCancel` (the retired WON statistics form's cancel).
 #[cfg(test)]
 pub const EE_SCREENS_UMC_WNS_CANCEL: u32 = 106;
-/// `kBackgroundGeneric` (the background table's type the game makes).
-pub const EE_SCREENS_UMC_BACKGROUND_GENERIC: u32 = 101;
 /// The game's control types (`kDbControl*`, `CreateUserDefinedControl`'s cases).
 pub const EE_SCREENS_UMC_STATUS_BUTTON: u32 = 0x3e8;
 pub const EE_SCREENS_UMC_MINI_MAP: u32 = 0x3e9;
@@ -134,25 +132,6 @@ pub(crate) fn create_form(c: &mut impl Cpp, m: usize, data: usize) -> usize {
         return c.um_base_create_form(m, data);
     }
     c.um_new_main_game(m, data)
-}
-
-/// `EEUIManager::CreateUserDefinedBackground`: the framed generic background of a table entry (flags from its
-/// attributes), 0 for another type or a form that is missing.
-pub(crate) fn create_background(c: &mut impl Cpp, m: usize, table: usize) -> usize {
-    if c.bt_type(table) != EE_SCREENS_UMC_BACKGROUND_GENERIC {
-        return 0;
-    }
-    let id = c.bt_form_id(table);
-    if !crate::iced_ui::creates_toolkit_form(id) {
-        return 0;
-    }
-    let form = c.um_form_by_id(m, id);
-    if form == 0 {
-        return 0;
-    }
-    let flags =
-        c.bt_attribute1(table) as u32 | (c.bt_attribute2(table) as u32) << 1 | (c.bt_attribute3(table) as u32) << 2;
-    c.um_new_generic_background(m, table, form, flags)
 }
 
 /// `EEUIManager::CreateUserDefinedControl`: the game's own control of a controls table entry (its rectangle laid

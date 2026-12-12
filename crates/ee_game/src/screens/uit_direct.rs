@@ -13,7 +13,6 @@
 
 use ee_ui::direct::{self, Cpp};
 use ee_ui::formobj::EeUiFormCall as F;
-use ee_ui::managerobj::EeUiManagerCall as M;
 
 fn ui(p: usize) -> Cpp {
     core::ptr::with_exposed_provenance_mut(p)
@@ -24,18 +23,9 @@ fn manager() -> Cpp {
     direct::manager_of(core::ptr::null_mut())
 }
 
-fn mgr(m: Cpp, call: M, a: isize) -> isize {
-    direct::manager_call(m, call, a, 0, 0)
-}
-
 /// `gUIManager->GetFormByID(id)`.
 fn form_by_id(id: u32) -> Cpp {
     direct::form_by_id(manager(), id as u32)
-}
-
-/// The background's form (`GetForm()`), NULL for an unknown background.
-fn bg_form(bg: usize) -> Cpp {
-    direct::with_background(ui(bg), |rec| rec.mForm).unwrap_or(core::ptr::null_mut())
 }
 
 /// `form->GetMouseLocation()` for the other direct modules.
@@ -54,17 +44,6 @@ fn ctl_form(c: usize) -> Cpp {
 /// The form's mouse location (`GetMouseLocation()`), (0, 0) for none.
 fn form_mouse(form: Cpp) -> (f32, f32) {
     direct::form_mouse_location(form).unwrap_or((0.0, 0.0))
-}
-
-// ---- the generic background's (ee_screens backgrounds_calls.rs)
-
-/// `(float)GetForm()->GetDesignedWidth()`.
-pub(crate) fn gb_designed_width(bg: usize) -> f32 {
-    direct::form_call(bg_form(bg), F::DesignedWidth, 0, 0) as u32 as f32
-}
-/// `(float)GetForm()->GetDesignedHeight()`.
-pub(crate) fn gb_designed_height(bg: usize) -> f32 {
-    direct::form_call(bg_form(bg), F::DesignedHeight, 0, 0) as u32 as f32
 }
 
 // ---- a control's form
@@ -117,7 +96,6 @@ pub(crate) fn manager_form(form: u32) -> usize {
 #[derive(Clone, Copy)]
 #[repr(u32)]
 pub(crate) enum Rec {
-    Background = 0,
     Portrait = 1,
     MiniMap = 2,
     Upgrade = 3,
@@ -185,25 +163,11 @@ macro_rules! with_rec {
 pub(crate) use with_rec;
 
 use crate::screens::hud_fields::{
-    EeScreensAttributeFields as AttF, EeScreensBackgroundFields as BgF, EeScreensMiniMapFields as MmF,
-    EeScreensPortraitFields as PtF, EeScreensStatusBarFields as SbaF, EeScreensStatusButtonObjects as SboF,
-    EeScreensUpgradeFields as UpF,
+    EeScreensAttributeFields as AttF, EeScreensMiniMapFields as MmF, EeScreensPortraitFields as PtF,
+    EeScreensStatusBarFields as SbaF, EeScreensStatusButtonObjects as SboF, EeScreensUpgradeFields as UpF,
 };
 use crate::screens::main_form_fields::EeScreensStatusButtonFields as SbbF;
 use crate::screens::ui_objects::EeScreensUiManagerFields as UmF;
-
-pub(crate) fn gb_set_opacity(bg: usize, opacity: f32) {
-    with_rec!(bg, Background, BgF, |r| r.mOpacity = opacity)
-}
-pub(crate) fn gb_set_flags(bg: usize, flags: u32) {
-    with_rec!(bg, Background, BgF, |r| r.mFrameFlags = flags as u32)
-}
-pub(crate) fn gb_set_scale_x(bg: usize, scale: f32) {
-    with_rec!(bg, Background, BgF, |r| r.mScaleX = scale)
-}
-pub(crate) fn gb_set_scale_y(bg: usize, scale: f32) {
-    with_rec!(bg, Background, BgF, |r| r.mScaleY = scale)
-}
 
 pub(crate) fn pt_level(p: usize) -> u64 {
     with_rec!(p, Portrait, PtF, |r| r.mLevel as u64)
@@ -1114,10 +1078,6 @@ pub(crate) fn md_is_caster(rec: usize) -> bool {
     let caster = with_rec_ptr!(calamity, Action, GaF, |r| r.mCasterID);
     with_unit(first, false, |u| u.id() == caster as u32)
 }
-/// `MFB(form)->mUnitInfoBackground`.
-pub(crate) fn mfb_unit_info(form: usize) -> usize {
-    with_rec!(form, MainFormObjects, MfO, |r| r.mUnitInfoBackground as usize)
-}
 pub(crate) fn upb_cost_label(button: usize) -> usize {
     with_rec!(button, Upgrade, UpF, |r| r.mCostLabel as usize)
 }
@@ -1412,15 +1372,6 @@ pub(crate) fn sf_slot_set(control: usize, slot: u32, value: usize) {
 /// The slots' address.
 pub(crate) fn sf_slots(control: usize) -> usize {
     with_rec!(control, ShellSlots, SlotsF, |r| r.mSlots.as_mut_ptr() as usize)
-}
-
-// ---- the generic background's tint (its record's `mColor`) (LLE/UI round 4, fork D)
-
-/// `mColor = *color` (a `GEColor`: three floats).
-pub(crate) fn gb_set_color(bg: usize, color: usize) {
-    // SAFETY: the shim's contract: a live colour
-    let c = unsafe { *ui(color).cast::<[f32; 3]>() };
-    with_rec!(bg, Background, BgF, |r| r.mColor = c)
 }
 
 // ---- the status box's icons (hud_fields.rs' `ee_screens_icon_bitmap`),

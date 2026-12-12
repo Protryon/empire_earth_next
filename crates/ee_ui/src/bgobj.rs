@@ -4,7 +4,7 @@
 //!
 //! [`EeUiBackgroundFields`] is the C++ classes' base (`UIBackground` and the root class `UIFullBackground` derive
 //! from it), the field names the C++ members' (`controlobj.rs`'s pattern): the C++ inline getters and the game's
-//! subclasses (`EEUIBGenericBackground`, `EEUIBMapBackground`) read them in place. Every method is a call here
+//! the map subclass reads them in place. Every method is a call here
 //! ([`EeUiBgCall`]), each C++ class's member passing its own call (a qualified `UIBFull::DrawBackground` stays
 //! that class's); the tiling and drawing plans are `background.rs`'s (round 5).
 //!
@@ -116,8 +116,6 @@ pub enum EeUiBgKind {
     BFull = 2,
     /// `UIFullBackground` (a root class of its own).
     Full = 3,
-    /// The game's `EEUIBGenericBackground` (a `UIBitmapBackground`): its `DrawBackground` and `Open`.
-    Generic = 4,
     /// The game's `EEUIBMapBackground` (a `UIBFull`): its `LoadBackground`.
     Map = 5,
 }
@@ -500,7 +498,7 @@ impl Bg {
         use EeUiBgKind as K;
         use EeUiBgSlot as S;
         let kind = self.get(|r| r.mKind);
-        if matches!(kind, K::Generic | K::Map) {
+        if matches!(kind, K::Map) {
             if let Some(v) = BG_KINDS.get().and_then(|g| g(kind, self.0, slot, &f)) {
                 return v;
             }

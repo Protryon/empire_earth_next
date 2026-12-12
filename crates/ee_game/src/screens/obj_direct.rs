@@ -986,9 +986,6 @@ pub(crate) fn view_contains(x: f32, y: f32) -> bool {
 pub(crate) fn uh_in_view(x: f32, y: f32) -> bool {
     view_has(x, y)
 }
-pub(crate) fn mfb_view_contains(x: f32, y: f32) -> bool {
-    view_has(x, y)
-}
 pub(crate) fn view_left() -> f32 {
     view_rect().left
 }
@@ -1034,10 +1031,6 @@ pub(crate) fn gv_hot_key_mode() -> u32 {
         return 0;
     }
     with_rec!(f, MainForm, MfF, |r| r.mHotKeyMode) as u32
-}
-/// `gUIManager->GetMainGameForm()->GetBackgroundByID(id)`.
-pub(crate) fn sb_main_background(id: u32) -> usize {
-    direct::form_call(ui(main_form()), F::BackgroundById, id as u32 as isize, 0) as usize
 }
 
 // ---- the main game form's error lock (`mErrorCriticalSection`, a TSCriticalSection: the Rust section itself)
