@@ -76,10 +76,9 @@ pub(crate) fn main_form(op: u32, a: i64, b: i64) -> Option<i64> {
     })
 }
 
-/// `kFormSplash`, its `kSplashLoadLabel`; the main game form's `kMainGameTitle` (ee/EEUIManager.h).
+/// `kFormSplash`, its `kSplashLoadLabel` (ee/EEUIManager.h).
 const FORM_SPLASH: u32 = 23;
 const SPLASH_LOAD_LABEL: u32 = 3;
-const MAIN_GAME_TITLE: u32 = 25;
 
 /// The UI thread messages' handlers that only read the world and set a label (`ee_screenscpp_ui_message`).
 pub(crate) fn ui_message(op: u32, a: i64) -> Option<i64> {
@@ -96,10 +95,11 @@ pub(crate) fn ui_message(op: u32, a: i64) -> Option<i64> {
                 Some(tree.with_fields(|f| f.mEpochNameID) as i64)
             });
             if let Some(id) = id {
-                let label = direct::control(ui_objects::main_game_form(), MAIN_GAME_TITLE);
-                if !label.is_null() {
-                    label_set_text(label, resource_string(id).unwrap_or(b""));
-                }
+                crate::screens::hud_direct::set_main_label(
+                    ui_objects::main_game_form(),
+                    EE_SCREENS_MF_CTL_TITLE,
+                    resource_string(id).unwrap_or(b""),
+                );
             }
         }
         EE_SCREENS_UI_OP_LOADING_TEXT => {

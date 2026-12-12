@@ -47676,3 +47676,12 @@ docs/progress/scenario-rts.md "Round 6" has the round. What cost time or would h
   `--target-dir` wrote its workspace crates' rlibs over this one's under the same names (path crates' metadata hash
   does not include their path) and left `release/ee-aoc.exe` the other checkout's: the next build here linked the
   other's `ee_ui` and the staged game was the other's. Touch the crates (or build in their own target dir).
+
+## HUD labels by form slot (P3-3, 2026-12-12)
+
+- The main form writes its title through both the status text op and the UI thread's ShowEpochName.
+  Both use the same form slot. The status box has a separate numbering scheme and the editor uses it too.
+  Translate the name and civilization slots only on form 11.
+- Record the first line after the label lays out its text, before locking the mailbox. A resource at zero may
+  skip its first write because the refresh compares numbers. Keep the initial toolkit text until a writer
+  supplies a line, including when that line is empty. The help strip stays with the toolkit.

@@ -1,10 +1,8 @@
 //! The in-game HUD's model (form 11, P3-3 step 5): the HUD's view state that the game's writers keep beside the
 //! toolkit's controls, read by the iced HUD (`bridge::hud::LiveHudHost`) instead of the controls.
 //!
-//! It moves one view kind at a time (docs/progress/iced-phase3-plan.md, P3-3). Today it holds the side channels
-//! whose writers already sent their state to the HUD rather than to a control: the status box's icons and colours
-//! (the bars' icons and colours, the improvement buttons' icons) and the selected units' icon bar. The labels, the
-//! bars' values, the buttons' faces and the rest are still read from form 11's controls.
+//! It holds the status box's icons and colours, the selected units' icon bar and the main form's dynamic labels.
+//! The toolkit still owns the constructor texts, the help strip, the bars' values and the buttons' faces.
 //!
 //! The model belongs to the UI thread's screen state (the mailbox), like the other screens' models, and is dropped
 //! when the HUD closes.
@@ -27,6 +25,8 @@ pub(crate) struct BoxVisuals {
 /// The HUD's model (see the module).
 #[derive(Clone, Debug, Default, PartialEq)]
 pub(crate) struct HudModel {
+    /// Line zero by form slot. A missing entry still belongs to the toolkit. An empty line is an explicit clear.
+    labels: BTreeMap<u32, String>,
     pub(crate) box_visuals: BoxVisuals,
     pub(crate) icon_bar: UnitIconBarSnapshot,
 }
@@ -34,7 +34,33 @@ pub(crate) struct HudModel {
 /// The colour code a bar has before the status box set one (green).
 const DEFAULT_BAR_COLOR: u8 = 3;
 
+/// The status box is shared with the editor. Translate only form 11's name slots (main_group::open).
+pub(crate) fn box_label_index(form_id: u32, slot: i64) -> Option<u32> {
+    use super::hud::{CTL_CIV_NAME, CTL_UNIT_NAME, FORM_MAIN_GAME};
+    use crate::screens::status_box::{EE_SCREENS_BOX_CTL_CIV, EE_SCREENS_BOX_CTL_NAME};
+
+    match (form_id, slot) {
+        (FORM_MAIN_GAME, EE_SCREENS_BOX_CTL_NAME) => Some(CTL_UNIT_NAME),
+        (FORM_MAIN_GAME, EE_SCREENS_BOX_CTL_CIV) => Some(CTL_CIV_NAME),
+        _ => None,
+    }
+}
+
+/// Record the line as the toolkit laid it out. The writer knows the form slot. A control's mIndex can differ.
+pub(crate) fn record_label(index: u32, line: &[u8]) {
+    let text = String::from_utf8_lossy(line).into_owned();
+    super::mailbox::mailbox(|m| m.hud.set_label(index, text));
+}
+
 impl HudModel {
+    fn set_label(&mut self, index: u32, text: String) {
+        self.labels.insert(index, text);
+    }
+
+    pub(crate) fn label(&self, index: u32) -> Option<&str> {
+        self.labels.get(&index).map(String::as_str)
+    }
+
     /// Status bar `control`'s icon and colour from the status box, on `detail` (its values the control's).
     pub(crate) fn bar_visuals(&self, control: u32, detail: &mut StatusBarDetail) {
         detail.icon_index = self.box_visuals.bar_icons.get(&control).copied();

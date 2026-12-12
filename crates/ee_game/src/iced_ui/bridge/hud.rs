@@ -37,6 +37,10 @@ impl hud::HudHost for LiveHudHost {
     }
 
     fn label_text(&mut self, control: u32) -> String {
+        if let Some(line) = mailbox(|m| m.hud.label(control).map(str::to_owned)) {
+            return line;
+        }
+        // Initial text before the first write and toolkit-owned labels such as hover help.
         let ctl = direct::control(self.0, control);
         if ctl.is_null() {
             return String::new();
