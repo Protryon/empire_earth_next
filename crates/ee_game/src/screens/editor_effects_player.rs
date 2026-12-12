@@ -98,7 +98,7 @@ impl PlayerTypes {
             }
             ATTRIBUTE => detail = c.get_text(ECOMBO, 1),
             TECH_TREE => {
-                detail.extend_from_slice(if c.checked(RADIO, 2) { b" + " } else { b" - " });
+                detail.extend_from_slice(if c.radio_checked(2) { b" + " } else { b" - " });
                 detail.extend_from_slice(&c.get_text(ECOMBO, 1));
             }
             CIV_POINTS => detail = c.amount().text.as_bytes().to_vec(),
@@ -145,12 +145,12 @@ impl PlayerTypes {
                         c.e().mTechnology = t as i32;
                     }
                 }
-                let add = c.checked(RADIO, 2);
+                let add = c.radio_checked(2);
                 c.e().mIsAddTechnology = add;
             }
             EE_SCREENS_SEET_HIDE => {
-                c.hide(RADIO, 2);
-                c.hide(RADIO, 3);
+                c.hide_radio(2);
+                c.hide_radio(3);
                 c.hide(LABEL, 3);
                 c.hide(ECOMBO, 1);
             }
@@ -171,7 +171,7 @@ impl PlayerTypes {
                     *self.technologies.borrow_mut() = techs;
                 }
                 radio(c, 2, IDS_TRIGGER_EDITOR_ADD, 405.0, 616.0);
-                let y = c.bottom(RADIO, 2) + 1.0;
+                let y = c.radio_edge(2, 3) + 1.0;
                 radio(c, 3, IDS_SE_REMOVE, 405.0, y);
                 label(c, 3, IDS_TECHNOLOGY, 405.0, 666.0, 254.0, 20.0);
                 let y = c.bottom(LABEL, 3) + 3.0;
@@ -376,14 +376,6 @@ fn load_area_object<H: SeplHost + ?Sized>(
     c.event_restore(SCEN, scen, T_SELECTION, held);
 }
 
-/// An area/object radio pair's event (`EESEERust(kind)`, one event on both).
-fn area_object_event<H: SeplHost + ?Sized>(c: &mut Fx<H>, radio: u32, kind: u32) {
-    let ev = c.see_event(kind);
-    c.event_set(RADIO, radio, T_CHECKED, ev);
-    c.event_set(RADIO, radio + 1, T_CHECKED, ev);
-    c.release(ev);
-}
-
 /// "----" over an area/object combo box (`mLabels[k]`, 175 by 18).
 fn dashes<H: SeplHost + ?Sized>(c: &mut Fx<H>, k: u32, x: f32, y: f32) {
     c.set_rect(LABEL, k, x, y, 175.0, 18.0);
@@ -404,7 +396,7 @@ fn player_below<H: SeplHost + ?Sized>(c: &mut Fx<H>, x: f32, label_y: f32, picke
 fn camera<H: SeplHost + ?Sized>(c: &mut Fx<H>, slot: u32) {
     match slot {
         EE_SCREENS_SEET_STORE => {
-            let area = c.checked(RADIO, 0);
+            let area = c.radio_checked(0);
             c.e().mUsesLocationArea = area;
             if let Some(s) = c.selection(SCEN, 1) {
                 if area {
@@ -413,7 +405,7 @@ fn camera<H: SeplHost + ?Sized>(c: &mut Fx<H>, slot: u32) {
                     c.e().mLocationObject = s as u32;
                 }
             }
-            let area = c.checked(RADIO, 2);
+            let area = c.radio_checked(2);
             c.e().mUsesTargetArea = area;
             if let Some(s) = c.selection(SCEN, 2) {
                 if area {
@@ -430,23 +422,20 @@ fn camera<H: SeplHost + ?Sized>(c: &mut Fx<H>, slot: u32) {
             c.e().mIntValue1 = v as i32;
             let v = c.slider(1);
             c.e().mIntValue2 = v as i32;
-            for k in [1, 0, 3, 2] {
-                c.event_null(RADIO, k, T_CHECKED);
-            }
         }
         EE_SCREENS_SEET_HIDE => {
             c.hide(LABEL, 3);
             c.hide(SCEN, 1);
-            c.hide(RADIO, 1);
-            c.hide(RADIO, 0);
+            c.hide_radio(1);
+            c.hide_radio(0);
             c.hide(LABEL, 5);
             c.hide(LABEL, 6);
             c.hide_check(1);
             c.hide_check(0);
             c.hide(LABEL, 4);
             c.hide(SCEN, 2);
-            c.hide(RADIO, 3);
-            c.hide(RADIO, 2);
+            c.hide_radio(3);
+            c.hide_radio(2);
             c.hide(SLIDER, 0);
             c.hide(SLIDER, 1);
             c.event_null(SLIDER, 0, T_RANGE);
@@ -455,9 +444,6 @@ fn camera<H: SeplHost + ?Sized>(c: &mut Fx<H>, slot: u32) {
                 c.hide(LABEL, k);
             }
             c.form_display(CONTROL_8, true);
-            for k in [1, 0, 3, 2] {
-                c.event_null(RADIO, k, T_CHECKED);
-            }
             c.locate(LABEL, 2, 220.0, 641.0);
             c.locate_player(0, 220.0, 666.0);
         }
@@ -473,14 +459,14 @@ fn camera<H: SeplHost + ?Sized>(c: &mut Fx<H>, slot: u32) {
             c.fire_range(0);
             c.set_slider_if(1, e.mIntValue2 as i32);
             c.fire_range(1);
-            area_object_event(c, 0, EE_SCREENS_SEE_USE_AREA_OBJECT);
-            area_object_event(c, 2, EE_SCREENS_SEE_FACE_AREA_OBJECT);
+            c.bind_pair(0, RadioAction::Camera);
+            c.bind_pair(2, RadioAction::Camera);
         }
         EE_SCREENS_SEET_SHOW => {
             radio(c, 0, IDS_USE_AREA, 220.0, 641.0);
-            let y = c.bottom(RADIO, 0) + 1.0;
+            let y = c.radio_edge(0, 3) + 1.0;
             radio(c, 1, IDS_TRIGGER_EDITOR_USE_OBJECT_76AF, 220.0, y);
-            let y = c.bottom(RADIO, 1) + 3.0;
+            let y = c.radio_edge(1, 3) + 3.0;
             dashes(c, 3, 220.0, y);
             let y = c.bottom(LABEL, 3) + 1.0;
             c.locate(SCEN, 1, 220.0, y);
@@ -492,9 +478,9 @@ fn camera<H: SeplHost + ?Sized>(c: &mut Fx<H>, slot: u32) {
             label(c, 5, IDS_MOVE_CAMERA, 220.0, 616.0, 175.0, 20.0);
             let x = c.right(LABEL, 5) + 5.0;
             radio(c, 2, IDS_USE_AREA, x, 641.0);
-            let y = c.bottom(RADIO, 2) + 1.0;
+            let y = c.radio_edge(2, 3) + 1.0;
             radio(c, 3, IDS_TRIGGER_EDITOR_USE_OBJECT_76AF, x, y);
-            let (x, y) = (c.right(LABEL, 5) + 5.0, c.bottom(RADIO, 3) + 3.0);
+            let (x, y) = (c.right(LABEL, 5) + 5.0, c.radio_edge(3, 3) + 3.0);
             dashes(c, 4, x, y);
             let y = c.bottom(LABEL, 4) + 1.0;
             c.locate(SCEN, 2, x, y);
@@ -507,7 +493,7 @@ fn camera<H: SeplHost + ?Sized>(c: &mut Fx<H>, slot: u32) {
             let x = c.right(LABEL, 6) + 5.0;
             c.show_check(1, Some(IDS_FOLLOW), x, 616.0, 100);
             c.show_check(0, Some(IDS_TRACK), x + 109.0, 616.0, 100);
-            let (x, y) = (c.right(LABEL, 6) + 5.0, c.bottom(RADIO, 3) + 3.0);
+            let (x, y) = (c.right(LABEL, 6) + 5.0, c.radio_edge(3, 3) + 3.0);
             label(c, 8, IDS_ZOOM_LEVEL, x, y, 140.0, 20.0);
             let x2 = c.right(LABEL, 8) + 1.0;
             c.set_rect(LABEL, 10, x2, y, 70.0, 20.0);
@@ -559,7 +545,7 @@ fn camera<H: SeplHost + ?Sized>(c: &mut Fx<H>, slot: u32) {
 fn flare<H: SeplHost + ?Sized>(c: &mut Fx<H>, slot: u32) {
     match slot {
         EE_SCREENS_SEET_STORE => {
-            let area = c.checked(RADIO, 0);
+            let area = c.radio_checked(0);
             c.e().mUsesLocationArea = area;
             if let Some(s) = c.selection(SCEN, 1) {
                 if area {
@@ -568,16 +554,12 @@ fn flare<H: SeplHost + ?Sized>(c: &mut Fx<H>, slot: u32) {
                     c.e().mLocationObject = s as u32;
                 }
             }
-            c.event_null(RADIO, 1, T_CHECKED);
-            c.event_null(RADIO, 0, T_CHECKED);
         }
         EE_SCREENS_SEET_HIDE => {
             c.hide(LABEL, 3);
             c.hide(SCEN, 1);
-            c.hide(RADIO, 1);
-            c.hide(RADIO, 0);
-            c.event_null(RADIO, 1, T_CHECKED);
-            c.event_null(RADIO, 0, T_CHECKED);
+            c.hide_radio(1);
+            c.hide_radio(0);
             c.form_display(CONTROL_8, true);
         }
         EE_SCREENS_SEET_LOAD => {
@@ -585,13 +567,13 @@ fn flare<H: SeplHost + ?Sized>(c: &mut Fx<H>, slot: u32) {
             c.set_player(0, p as u32);
             let e = *c.e();
             load_area_object(c, 0, 3, 1, e.mUsesLocationArea, (e.mLocationArea as u32, e.mLocationObject as u32));
-            area_object_event(c, 0, EE_SCREENS_SEE_USE_AREA_OBJECT);
+            c.bind_pair(0, RadioAction::Camera);
         }
         EE_SCREENS_SEET_SHOW => {
             radio(c, 0, IDS_USE_AREA, 430.0, 641.0);
-            let y = c.bottom(RADIO, 0) + 1.0;
+            let y = c.radio_edge(0, 3) + 1.0;
             radio(c, 1, IDS_TRIGGER_EDITOR_USE_OBJECT_76AF, 430.0, y);
-            let x = c.right(RADIO, 1) + 10.0;
+            let x = c.radio_edge(1, 2) + 10.0;
             dashes(c, 3, x, 641.0);
             let y = c.bottom(LABEL, 3) + 1.0;
             c.locate(SCEN, 1, x, y);

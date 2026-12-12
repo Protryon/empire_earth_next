@@ -51,9 +51,8 @@ use crate::screens::editor_tscreen::EffectText;
 use crate::screens::editor_tscreen::TriggerPlayer;
 use crate::screens::scenario_editor::{
     EE_SCREENS_SE_ALPHA_SORT, EE_SCREENS_SE_CENTER_CAMERA_ON_AREA, EE_SCREENS_SE_CHANGE_EFFECT_ACTION,
-    EE_SCREENS_SE_CLEAR_ADD_LINE, EE_SCREENS_SE_DEC_PRIORITY, EE_SCREENS_SE_DELETE_ENTRY,
-    EE_SCREENS_SE_DUPLICATE_ENTRY, EE_SCREENS_SE_INC_PRIORITY, EE_SCREENS_SE_NEW_ENTRY, EE_SCREENS_SE_PLACE,
-    EE_SCREENS_SE_SELECT_NAME, EE_SCREENS_SE_SHOW_DEBUG_IDS,
+    EE_SCREENS_SE_DEC_PRIORITY, EE_SCREENS_SE_DELETE_ENTRY, EE_SCREENS_SE_DUPLICATE_ENTRY, EE_SCREENS_SE_INC_PRIORITY,
+    EE_SCREENS_SE_NEW_ENTRY, EE_SCREENS_SE_SELECT_NAME, EE_SCREENS_SE_SHOW_DEBUG_IDS,
 };
 
 // Toolkit control IDs on `EESETriggerScreen` and its five sub-screens (`editor_tscreen.rs`, `editor_trigger.rs`,
@@ -108,7 +107,6 @@ pub const CTL_CONDITION_HOUR_SLIDER: u32 = 0x942;
 pub const CTL_EFFECT_TYPE_COMBO: u32 = 0x961;
 pub const CTL_EFFECT_NUM_EDIT: u32 = 0x979;
 pub const CTL_EFFECT_AREA_RADIO: u32 = 0x988;
-pub const CTL_EFFECT_OBJECT_RADIO: u32 = 0x989;
 pub const CTL_EFFECT_PLAYER_COMBO: u32 = 0x992;
 pub const CTL_EFFECT_ACTION_COMBO: u32 = 0x997;
 pub const CTL_EFFECT_COMBO_1: u32 = 0x998;
@@ -680,15 +678,6 @@ fn tr(host: &mut impl EditorTriggersHost, id: u32) -> String {
     }
 }
 
-fn ctl_or_str(host: &mut impl EditorTriggersHost, control: u32, id: u32) -> String {
-    let s = host.label_text(control);
-    if !s.is_empty() {
-        s
-    } else {
-        tr(host, id)
-    }
-}
-
 impl Snapshot {
     pub fn operator_label(&self, op: LogicalOp) -> &str {
         self.operator_labels[op.index()].as_str()
@@ -986,6 +975,21 @@ impl Snapshot {
             });
         }
         if active_sub == TriggerSubScreen::Effects && has_sel {
+            for (index, field) in draft.effect_radios.iter().enumerate() {
+                if field.visible {
+                    detail_controls.push(DetailControl {
+                        id: CTL_EFFECT_AREA_RADIO + index as u32,
+                        kind: DetailControlKind::Radio,
+                        rect: field.bounds.map(|v| v as f32),
+                        text: tr(host, field.label),
+                        checked: field.checked,
+                        centered: false,
+                        lines: Vec::new(),
+                        selected: None,
+                        thumb: None,
+                    });
+                }
+            }
             for (index, field) in draft.effect_checks.iter().enumerate() {
                 let Some(rect) = field.bounds else { continue };
                 detail_controls.push(DetailControl {
@@ -1714,8 +1718,8 @@ fn read_effect_props(
             read_combo_row(host, (1, IDS_TAB_OBJECT, CTL_EFFECT_SCEN_COMBO)),
             PropertyRow {
                 id: 2,
-                label: ctl_or_str(host, CTL_EFFECT_AREA_RADIO, IDS_USE_AREA),
-                value: PropertyValue::Toggle(host.is_checked(CTL_EFFECT_AREA_RADIO)),
+                label: tr(host, IDS_USE_AREA),
+                value: PropertyValue::Toggle(draft.effect_radios[0].checked),
             },
             PropertyRow {
                 id: 3,
@@ -1752,8 +1756,8 @@ fn read_effect_props(
             },
             PropertyRow {
                 id: 2,
-                label: ctl_or_str(host, CTL_EFFECT_AREA_RADIO, IDS_CLEAR),
-                value: PropertyValue::Toggle(host.is_checked(CTL_EFFECT_AREA_RADIO)),
+                label: tr(host, IDS_CLEAR),
+                value: PropertyValue::Toggle(draft.effect_radios[0].checked),
             },
             PropertyRow {
                 id: 3,
@@ -1915,10 +1919,7 @@ pub enum Action {
     /// Dispatch a scenario editor screen event with a null entity (`scenario_editor_ffi::dispatch`).
     ScenarioEvent(u32),
     /// Dispatch a scenario editor screen event with `control` as the event's entity (`EE_SCREENS_SE_OP_ENTITY_ID`).
-    ScenarioControlEvent {
-        control: u32,
-        event: u32,
-    },
+    ChooseEffectRadio(usize),
     SetObjectCategory(ObjectCategory, usize),
     /// Select a line in a toolkit list/combo box, optionally followed by a scenario editor screen event.
     SelectListLine {
@@ -2402,6 +2403,18 @@ impl EditorTriggersScreen {
             }
             Message::ClickDetailControl(control) => {
                 self.open_combo = None;
+                if (CTL_EFFECT_AREA_RADIO..=CTL_EFFECT_AREA_RADIO + 5).contains(&control) {
+                    let index = control - CTL_EFFECT_AREA_RADIO;
+                    let pair = CTL_EFFECT_AREA_RADIO + (index ^ 1);
+                    let fields = &mut self.snapshot.detail_controls;
+                    if !fields.iter().any(|f| f.id == control && !f.checked) {
+                        return Vec::new();
+                    }
+                    for field in fields.iter_mut().filter(|f| f.id == control || f.id == pair) {
+                        field.checked = field.id == control;
+                    }
+                    return vec![Action::ChooseEffectRadio(index as usize)];
+                }
                 if (CTL_EFFECT_CHECK_0..=CTL_EFFECT_CHECK_0 + 1).contains(&control) {
                     if let Some(c) = self.snapshot.detail_controls.iter_mut().find(|c| c.id == control) {
                         c.checked = !c.checked;
@@ -2642,14 +2655,12 @@ impl EditorTriggersScreen {
             (TriggerSubScreen::Effects, PropertyChange::Toggle(2, use_area))
                 if self.snapshot.effect_type == EffectType::Object =>
             {
-                let control = if *use_area { CTL_EFFECT_AREA_RADIO } else { CTL_EFFECT_OBJECT_RADIO };
-                vec![Action::ScenarioControlEvent { control, event: EE_SCREENS_SE_PLACE }]
+                vec![Action::ChooseEffectRadio(usize::from(!*use_area))]
             }
             (TriggerSubScreen::Effects, PropertyChange::Toggle(2, clear))
                 if self.snapshot.effect_type == EffectType::Media =>
             {
-                let control = if *clear { CTL_EFFECT_AREA_RADIO } else { CTL_EFFECT_OBJECT_RADIO };
-                vec![Action::ScenarioControlEvent { control, event: EE_SCREENS_SE_CLEAR_ADD_LINE }]
+                vec![Action::ChooseEffectRadio(usize::from(!*clear))]
             }
             (TriggerSubScreen::Objects, PropertyChange::Toggle(4, _)) => {
                 vec![Action::CycleObjectFilter(ObjectFilter::Area)]

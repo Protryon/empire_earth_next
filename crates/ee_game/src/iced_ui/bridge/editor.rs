@@ -958,9 +958,6 @@ fn read_detail_controls(form: Cpp, sub: editor_triggers::TriggerSubScreen) -> Ve
             for id in [0x997, 0x998, 0x999, 0x99a, 0x99b, 0x99c, 0x99d, 0x99e, 0x99f, 0x9a0] {
                 push(id, K::Combo, false);
             }
-            for id in 0x988..=0x98d {
-                push(id, K::Radio, false);
-            }
 
             for id in 0x9a6..=0x9a9 {
                 push(id, K::Slider, false);
@@ -1088,10 +1085,8 @@ pub(crate) fn dispatch_editor_triggers_action(form: Cpp, action: editor_triggers
             let mut host = crate::screens::menus_ffi::Form(form, std::ptr::null_mut());
             crate::screens::scenario_editor_ffi::dispatch(&mut host, event);
         }
-        editor_triggers::Action::ScenarioControlEvent { control, event } => {
-            let entity = direct::form_control_by_id(form, control);
-            let mut host = crate::screens::menus_ffi::Form(form, entity);
-            crate::screens::scenario_editor_ffi::dispatch(&mut host, event);
+        editor_triggers::Action::ChooseEffectRadio(index) => {
+            crate::screens::editor_tabsx::choose_effect_radio(form as usize, index);
         }
         editor_triggers::Action::SetObjectCategory(category, line) => {
             crate::screens::editor_tabsx::select_object_category(form as usize, category, line)

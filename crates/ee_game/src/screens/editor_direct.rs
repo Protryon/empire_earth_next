@@ -23,14 +23,13 @@ use crate::screens::hud_direct::{atoi, label_set_long, label_set_text, label_tex
 type Member = (u32, usize, usize);
 
 /// Effect fields still backed by editor controls.
-const EFFECT: [Member; 7] = [
+const EFFECT: [Member; 6] = [
     (EE_SCREENS_SEET_A_LABEL, 0, 13),
     (EE_SCREENS_SEET_A_COMBO, 13, 4),
     (EE_SCREENS_SEET_A_ECOMBO, 17, 2),
     (EE_SCREENS_SEET_A_SCEN, 19, 4),
-    (EE_SCREENS_SEET_A_RADIO, 23, 6),
-    (EE_SCREENS_SEET_A_SLIDER, 29, 4),
-    (EE_SCREENS_SEET_A_LIST, 33, 2),
+    (EE_SCREENS_SEET_A_SLIDER, 23, 4),
+    (EE_SCREENS_SEET_A_LIST, 27, 2),
 ];
 
 /// The slot number of the member `a`, `k` (`None`: the record has no such member, or the index is past its array).
@@ -336,9 +335,6 @@ pub unsafe fn seet(condition: bool, op: u32, p: [usize; 3], i: &mut [i32; 4], f:
             direct::control_call(s, EeUiControlCall::FireTrigger, 0x3e8, 0);
             0
         }
-        EE_SCREENS_SEET_OP_CHECKED => {
-            (direct::button_call(at(), EeUiButtonCall::RadioIsChecked, 0, 0).unwrap_or(0) != 0) as i32
-        }
         EE_SCREENS_SEET_OP_SLIDER
         | EE_SCREENS_SEET_OP_SET_SLIDER
         | EE_SCREENS_SEET_OP_RANGE
@@ -552,7 +548,7 @@ fn form_group_enable(form: Cpp, group: i32, on: bool) {
 
 /// The editor events' host ops on the toolkit answered in Rust (`ee_screenscpp_see`,
 /// `Scenario Editor/EEUIFSETRBPaintType.cpp`; p0 the control or the form). `None`: the C++ host's.
-pub fn see(op: u32, p: [usize; 3], i: &[i32; 4]) -> Option<i32> {
+pub fn see(op: u32, p: [usize; 3]) -> Option<i32> {
     use crate::screens::editor_events::*;
     let c = p[0] as Cpp;
     Some(match op {
@@ -561,10 +557,6 @@ pub fn see(op: u32, p: [usize; 3], i: &[i32; 4]) -> Option<i32> {
         }
         EE_SCREENS_SEE_OP_RANGE => {
             direct::slider_call(c, EeUiSliderCall::CurrentRangeValue, 0, 0).unwrap_or(0) as i32 as i32
-        }
-        EE_SCREENS_SEE_OP_SET_SELECTION => {
-            direct::combo_call(c, EeUiComboCall::SetCurrentSelection, i[0] as u32 as isize, 0);
-            0
         }
         EE_SCREENS_SEE_OP_ENTITY_ID => direct::with_fields(c, |r| r.mId).unwrap_or(0) as i32,
         EE_SCREENS_SEE_OP_LIST_SELECTION => match direct::list_op(c, EeUiOp::ListSelection, 0, 0, 0) {

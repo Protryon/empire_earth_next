@@ -35,10 +35,8 @@ pub type Trgx<'a> = dyn FnMut(u32, [usize; 3], &mut [i32; 4], &mut [f32; 4]) -> 
 pub const EE_SCREENS_SEETX_ALIGN: u32 = 0;
 pub const EE_SCREENS_SEETX_ALIGN_NOTE: u32 = 1;
 /// The radio button's (p0) `SetText(the text, i1 the font: EE_SCREENS_SEPL_FONT_538 or 534)`.
-pub const EE_SCREENS_SEETX_RADIO_TEXT: u32 = 2;
 
 /// The radio button's (their text label's) or list box's `GetGEText()`.
-pub const EE_SCREENS_SEETX_RADIO_GETEXT: u32 = 5;
 pub const EE_SCREENS_SEETX_LIST_GETEXT: u32 = 6;
 /// The GEText p0's `SetFgColor(the editor's yellow)`, `SetIsTransparent(true)`.
 pub const EE_SCREENS_SEETX_YELLOW: u32 = 7;
@@ -59,10 +57,8 @@ pub const EE_SCREENS_SEETX_LIST_SCROLL_OPACITY: u32 = 18;
 /// `EESEENewSliderChange(p0, i0 ? "%#2.1f" : "%2.0f", f0, f1)`, `EESEENewUseObjectArea(p0, combo p1, the radio
 /// i0 | i1 << 32)`, `EESEENewObjects(i0, types p1, controls p0)`.
 pub const EE_SCREENS_SEETX_EV_SCREEN: u32 = 19;
-pub const EE_SCREENS_SEETX_EV_SEE: u32 = 20;
 pub const EE_SCREENS_SEETX_EV_SLIDER: u32 = 21;
 pub const EE_SCREENS_SEETX_EV_SLIDER_FORMAT: u32 = 22;
-pub const EE_SCREENS_SEETX_EV_USE_OBJECT_AREA: u32 = 23;
 pub const EE_SCREENS_SEETX_EV_OBJECTS: u32 = 24;
 /// The slider event p1's `AddString(f0, the text p0)`.
 pub const EE_SCREENS_SEETX_EVENT_ADD_STRING: u32 = 25;
@@ -539,19 +535,8 @@ pub fn seet(x: &mut Trgx, condition: bool, op: u32, p: [usize; 3], i: &mut [i32;
             st(x, EE_SCREENS_SEETX_ALIGN_NOTE, [label, 0, 0], [i[2], 0, 0, 0]);
             0
         }
-        EE_SCREENS_SEET_OP_TEXT_FONT => {
-            let t = string_new(x, i[2]);
-            let set = EE_SCREENS_SEETX_RADIO_TEXT;
-            let c = at(x, EE_SCREENS_SEET_A_RADIO, k);
-            put(x, set, c, &t, [i[3], 0, 0]);
-            0
-        }
         EE_SCREENS_SEET_OP_YELLOW => {
-            let (array, get) = if a == EE_SCREENS_SEET_A_RADIO as i32 {
-                (EE_SCREENS_SEET_A_RADIO, EE_SCREENS_SEETX_RADIO_GETEXT)
-            } else {
-                (EE_SCREENS_SEET_A_LIST, EE_SCREENS_SEETX_LIST_GETEXT)
-            };
+            let (array, get) = (EE_SCREENS_SEET_A_LIST, EE_SCREENS_SEETX_LIST_GETEXT);
             let c = at(x, array, k);
             let t = find(x, get, c, 0, [0; 4]);
             st(x, EE_SCREENS_SEETX_YELLOW, [t, 0, 0], [0; 4]);
@@ -603,7 +588,6 @@ pub fn seet(x: &mut Trgx, condition: bool, op: u32, p: [usize; 3], i: &mut [i32;
         EE_SCREENS_SEET_OP_EVENT_NEW => {
             let event = match a {
                 EE_SCREENS_SEET_EV_SCREEN => find(x, EE_SCREENS_SEETX_EV_SCREEN, 0, 0, [k, 0, 0, 0]),
-                EE_SCREENS_SEET_EV_SEE => find(x, EE_SCREENS_SEETX_EV_SEE, 0, 0, [k, 0, 0, 0]),
                 EE_SCREENS_SEET_EV_SLIDER => {
                     let label = at(x, EE_SCREENS_SEET_A_LABEL, k);
                     find_f(x, EE_SCREENS_SEETX_EV_SLIDER, label, 0, [i[2], 0, 0, 0], *f)
@@ -612,18 +596,6 @@ pub fn seet(x: &mut Trgx, condition: bool, op: u32, p: [usize; 3], i: &mut [i32;
                     let label = at(x, EE_SCREENS_SEET_A_LABEL, k);
                     let format: &[u8] = if i[2] != 0 { b"%#2.1f\0" } else { b"%2.0f\0" };
                     find_f(x, EE_SCREENS_SEETX_EV_SLIDER_FORMAT, label, format.as_ptr() as usize, [i[2], 0, 0, 0], *f)
-                }
-                EE_SCREENS_SEET_EV_USE_OBJECT_AREA => {
-                    let label = at(x, EE_SCREENS_SEET_A_LABEL, k);
-                    let combo = at(x, EE_SCREENS_SEET_A_SCEN, i[2]);
-                    let radio = at(x, EE_SCREENS_SEET_A_RADIO, i[3]);
-                    find(
-                        x,
-                        EE_SCREENS_SEETX_EV_USE_OBJECT_AREA,
-                        label,
-                        combo,
-                        [radio as u32 as i32, (radio as u64 >> 32) as i32, 0, 0],
-                    )
                 }
                 EE_SCREENS_SEET_EV_OBJECTS => find(x, EE_SCREENS_SEETX_EV_OBJECTS, p[0], p[1], [k, 0, 0, 0]),
                 _ => 0,

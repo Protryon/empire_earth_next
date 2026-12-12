@@ -790,7 +790,7 @@ pub fn step(w: &[String]) -> Step {
             // ctl c|e check|slide|radio INDEX [VALUE]: a condition (c) or effect (e) control
             let i = l(3) as usize;
             let w2 = w.get(2).map_or("", |s| s.as_str());
-            let (slider, radio) = if w1 == "c" {
+            let slider = if w1 == "c" {
                 match w2 {
                     "check" => {
                         #[cfg(not(test))]
@@ -822,16 +822,18 @@ pub fn step(w: &[String]) -> Step {
                         });
                         return;
                     }
-                    "slide" => (t.sliders[i], 0),
-                    _ => (0, t.radios[i]),
+                    "slide" => t.sliders[i],
+                    _ => {
+                        #[cfg(not(test))]
+                        crate::screens::editor_tabsx::choose_effect_radio(x::editor(), i);
+                        return;
+                    }
                 }
             };
             if slider != 0 {
                 // a person's drag: the value set, then the range-changed event the slider fires
                 h(O::SliderSetValue, slider, &[l(4) as i64]);
                 fire(slider, x::TRIGGER_RANGE_CHANGED);
-            } else if radio != 0 {
-                h(O::RadioCheck, radio, &[]); // fires the checked event unless it was checked
             }
         }),
         "ectl" => Box::new(|_: &mut Vec<String>| {

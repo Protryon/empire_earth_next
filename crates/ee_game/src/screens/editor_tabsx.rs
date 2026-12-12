@@ -88,8 +88,6 @@ pub const EE_SCREENS_SEEX_PRINT: u32 = 5;
 pub const EE_SCREENS_SEEX_LABEL_TEXT: u32 = 6;
 /// `FillScenarioComboBox(p0, p1, i0 != 0)`; `FillAreaObjectComboBox(the form p0's label i0, its combo box i1, i2 !=
 /// 0)`.
-pub const EE_SCREENS_SEEX_FILL_SCENARIO: u32 = 7;
-pub const EE_SCREENS_SEEX_FILL_AREA_OBJECT: u32 = 8;
 
 const TABSX_IDS_SAVE_SCENARIO_BEFORE_EXITING: i32 = 10014;
 const TABSX_SCREEN_TRIGGER: u32 = 0;
@@ -349,6 +347,20 @@ pub(crate) fn update_condition_hour(
     change: impl FnOnce(&mut crate::screens::editor_tscreen::ConditionHour),
 ) {
     crate::screens::editor_form_ffi::update_model(form, |m| change(&mut m.trigger_draft.hour));
+}
+
+#[cfg(not(test))]
+pub(crate) fn choose_effect_radio(form: usize, index: usize) {
+    let tab = tab_of(&mut crate::screens::editor_sefmx::cpp, form, TABSX_TAB_TRIGGERS);
+    if tab != 0 && index < 6 {
+        calls::sets_sub_op(
+            tab,
+            TABSX_SCREEN_EFFECT,
+            crate::screens::editor_subscreens::CHOOSE_EFFECT_RADIO,
+            index as u32,
+            0,
+        );
+    }
 }
 
 /// Publish the requested scenario type before any hide/show callback re-enters the editor.
@@ -628,7 +640,6 @@ pub fn see(x: &mut Sefmx, y: &mut Sefmx, op: u32, p: [usize; 3], i: &[i32; 4], f
                 on(y, EE_SCREENS_SEEX_LABEL_TEXT, c, 0);
                 0
             }
-            EE_SCREENS_SEE_OP_FILL_SCENARIO => st(y, EE_SCREENS_SEEX_FILL_SCENARIO, [c, q, 0], ii, none),
             EE_SCREENS_SEE_OP_CAMG_ADD | EE_SCREENS_SEE_OP_CAMG_REMOVE => {
                 let add = (op == EE_SCREENS_SEE_OP_CAMG_ADD) as u32;
                 seet_event(c, q, 0, add, ii[0] as u32);
@@ -642,7 +653,6 @@ pub fn see(x: &mut Sefmx, y: &mut Sefmx, op: u32, p: [usize; 3], i: &[i32; 4], f
                 seet_event(c, q, 2, 0, ii[0] as u32);
                 0
             }
-            EE_SCREENS_SEE_OP_FILL_AREA_OBJECT => st(y, EE_SCREENS_SEEX_FILL_AREA_OBJECT, [c, 0, 0], ii, none),
             _ => return None,
         }
     })
@@ -814,9 +824,6 @@ pub fn seex(op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [f32; 4]) -> i32 {
         0
     };
     let texts = || SEEX_TEXTS.lock().unwrap_or_else(|e| e.into_inner());
-    let by_id = |id: i32| {
-        direct::form_call(p[0] as direct::Cpp, ee_ui::formobj::EeUiFormCall::ControlById, id as u32 as isize, 0)
-    };
     // SAFETY: (every call) the statement's contract: p0 (and p1) live objects of the op's kind
     unsafe {
         match op {
@@ -858,23 +865,6 @@ pub fn seex(op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [f32; 4]) -> i32 {
             EE_SCREENS_SEEX_LABEL_TEXT => {
                 let t = texts().clone();
                 label_set_text(p[0] as direct::Cpp, &t);
-                0
-            }
-            EE_SCREENS_SEEX_FILL_SCENARIO => {
-                super::editor_trigx_ffi::ee_screens_trgx_fill_scenario(
-                    p[0] as *mut c_void,
-                    p[1] as *mut c_void,
-                    i[0] != 0,
-                );
-                0
-            }
-            EE_SCREENS_SEEX_FILL_AREA_OBJECT => {
-                let (label, combo) = (by_id(i[0]), by_id(i[1]));
-                super::editor_trigx_ffi::ee_screens_trgx_fill_area_object(
-                    label as *mut c_void,
-                    combo as *mut c_void,
-                    i[2] != 0,
-                );
                 0
             }
             crate::screens::editor_events::EE_SCREENS_SEEX_HAS_EDITOR => {

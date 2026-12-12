@@ -144,6 +144,7 @@ pub fn op_args(sub: usize, what: u32, a: u32, b: u32, selection: i32) -> (u32, u
             EE_SCREENS_SEOB_LIST_OP => (a, s),
             _ => (a, b),
         },
+        SUB_EFFECT if what == CHOOSE_EFFECT_RADIO => (a, 0),
         SUB_CONDITION | SUB_EFFECT => (s, 0),
         _ => (s, a),
     }

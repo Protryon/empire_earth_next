@@ -4,7 +4,7 @@ use super::*;
 fn the_remaining_controls_have_dense_slots() {
     assert_eq!(slot_index(false, EE_SCREENS_SEET_A_LABEL, 12), Some(12));
     assert_eq!(slot_index(false, EE_SCREENS_SEET_A_LABEL, 13), None);
-    assert_eq!(slot_index(false, EE_SCREENS_SEET_A_LIST, 1), Some(34));
+    assert_eq!(slot_index(false, EE_SCREENS_SEET_A_LIST, 1), Some(28));
     assert_eq!(slot_index(false, EE_SCREENS_SEET_A_LIST, 1).unwrap() + 1, EE_SCREENS_SEET_EFFECT_SLOTS);
     assert_eq!(controls_new(true), 0);
     assert_eq!(slot_index(true, EE_SCREENS_SEET_A_SCEN, 0), None);

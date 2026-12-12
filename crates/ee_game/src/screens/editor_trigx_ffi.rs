@@ -571,16 +571,6 @@ pub fn ee_screens_trgx_fill_place(areas: bool, label: *mut c_void, combo: *mut c
     trgx::fill_place(&mut live(), areas, label as usize, combo as usize);
 }
 
-/// `FillScenarioComboBox(combo, label, areas)` ([`fill_scenario`]).
-pub fn ee_screens_trgx_fill_scenario(combo: *mut c_void, label: *mut c_void, areas: bool) {
-    trgx::fill_scenario(&mut live(), combo as usize, label as usize, areas);
-}
-
-/// `FillAreaObjectComboBox(label, combo, areas)` ([`fill_area_object`]).
-pub fn ee_screens_trgx_fill_area_object(label: *mut c_void, combo: *mut c_void, areas: bool) {
-    trgx::fill_area_object(&mut live(), label as usize, combo as usize, areas);
-}
-
 /// `SeetTechNameLess`'s comparison ([`tech_less`]).
 pub fn ee_screens_trgx_tech_less(a: i32, b: i32) -> bool {
     trgx::tech_less(&mut live(), a, b)

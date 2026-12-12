@@ -19,6 +19,7 @@ use crate::screens::editor_players::SeplHost;
 
 // ---- the screens' slots (`ee_screens_secd_call`'s and `ee_screens_sefx_call`'s `what`)
 
+pub const CHOOSE_EFFECT_RADIO: u32 = 18;
 pub const EE_SCREENS_SESC_SORT: u32 = 1;
 pub const EE_SCREENS_SESC_MOVE_DOWN: u32 = 2;
 pub const EE_SCREENS_SESC_MOVE_UP: u32 = 3;
@@ -396,6 +397,7 @@ impl EffectScreen {
             return;
         }
         match what {
+            CHOOSE_EFFECT_RADIO => self.fx(h, None, me).choose_radio(sel as usize),
             EE_SCREENS_SESC_ACTIVATE => {
                 {
                     let mut c = self.fx(h, None, me);
