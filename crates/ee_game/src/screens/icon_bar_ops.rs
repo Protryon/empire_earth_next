@@ -1,6 +1,5 @@
 //! `EEUIShellControl::RustOp` whole in Rust over one-statement shims (UI lane round 11): the icon bar kind's own
-//! ops (a unit's class flags and goals, the selection message, the bar's sounds, the keys, the mouse, the buttons'
-//! icons and the frame). `icon_bar_ffi.rs`' host asks [`op`] before the C++ host.
+//! ops for class flags, goals, selection, sounds and input. The icon bar host calls these before the control host.
 
 use crate::screens::game_cpp::Cpp;
 use crate::screens::icon_bar::*;
@@ -49,20 +48,6 @@ pub(crate) fn op<C: Cpp + ?Sized>(c: &mut C, p: Option<usize>, op: u32, a: i64, 
             c.ib_button_release(handle);
             0
         }
-        // f: the icon's location, then the face's rectangle
-        EE_SCREENS_IB_OP_ICON => {
-            let p = p?;
-            c.ib_icon_texture(p, handle);
-            c.ib_icon_face(p, handle, f[2], f[3], f[4], f[5]);
-            c.ib_slot_location(p, 0, f[0], f[1]);
-            c.ib_slot_draw(p, 0);
-            0
-        }
-        EE_SCREENS_IB_OP_FRAME => {
-            let p = p?;
-            c.ib_slot_location(p, 1, f[0], f[1]);
-            c.ib_slot_draw(p, 1)
-        }
         _ => return None,
     })
 }
@@ -82,6 +67,16 @@ mod tests {
     }
 
     #[test]
+    fn legacy_drawing_does_not_touch_icon_slots() {
+        let mut fake = Fake::default();
+        for cmd in [EE_SCREENS_IB_OP_ICON, EE_SCREENS_IB_OP_FRAME, EE_SCREENS_IB_OP_LINE, EE_SCREENS_IB_OP_RHOMBUS, 999]
+        {
+            assert_eq!(op(&mut fake, Some(1), cmd, 9, 0, &mut [0.0; 6]), None);
+        }
+        assert!(fake.calls().is_empty());
+    }
+
+    #[test]
     fn the_class_flags_and_family() {
         let mut fake = Fake::default();
         fake.answer("ib_class_air_base", &[1]).answer("ib_class_family", &[3]);
@@ -95,20 +90,5 @@ mod tests {
         fake.answer("ib_goals_empty", &[1]);
         assert_eq!(op(&mut fake, Some(1), EE_SCREENS_IB_OP_NO_GOALS, 5, 0, &mut []), Some(1));
         assert_eq!(fake.calls(), "ib_goals_empty(5)");
-    }
-
-    #[test]
-    fn the_icon_and_the_frame() {
-        let mut fake = Fake::default();
-        fake.answer("ib_slot_draw", &[4, 6]);
-        let mut f = [1.0, 2.0, 3.0, 4.0, 5.0, 6.0];
-        assert_eq!(op(&mut fake, Some(1), EE_SCREENS_IB_OP_ICON, 9, 0, &mut f), Some(0));
-        assert_eq!(op(&mut fake, Some(1), EE_SCREENS_IB_OP_FRAME, 0, 0, &mut f), Some(6));
-        assert_eq!(
-            fake.calls(),
-            "ib_icon_texture(1, 9)\nib_icon_face(1, 9, 3.0, 4.0, 5.0, 6.0)\nib_slot_location(1, 0, 1.0, 2.0)\n\
-             ib_slot_draw(1, 0)\nib_slot_location(1, 1, 1.0, 2.0)\nib_slot_draw(1, 1)"
-        );
-        assert_eq!(op(&mut fake, Some(1), 999, 0, 0, &mut f), None);
     }
 }

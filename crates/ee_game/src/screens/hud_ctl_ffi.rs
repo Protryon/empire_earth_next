@@ -347,7 +347,6 @@ pub(crate) unsafe fn ee_screens_rc_virtual(
                 ee_screens_command_units(rec.cast(), ctl, member, x, y)
             }
             (EE_SCREENS_RC_MINI_MAP, EE_SCREENS_RCV_COPY_DATA) => mm::ee_screens_mm_copy_data(ctl as usize),
-            (EE_SCREENS_RC_MINI_MAP, EE_SCREENS_RCV_DRAW_POLYGONS) => mm::ee_screens_mm_draw_polygons(ctl as usize),
             (EE_SCREENS_RC_MINI_MAP, EE_SCREENS_RCV_SET_LOCATION) => {
                 mm::ee_screens_mm_set_location(ctl as usize, x, y);
                 0

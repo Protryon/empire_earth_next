@@ -47,20 +47,14 @@ pub struct EeScreensStatusBarFields {
     pub mEnabled: bool,
 }
 
-/// `EEUIMiniMap`'s members (ee/EEUIMiniMap.h): the `EEAMiniMap*` action, the view edges drawn, the flare, the four
-/// view edges (`GELine` GE shells the constructor makes and the kind's destructor frees) and the map's origin.
+/// The minimap's action, flare state and map origin.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct EeScreensMiniMapFields {
     pub mAction: *mut c_void,
-    pub mDrawLine0: bool,
-    pub mDrawLine1: bool,
-    pub mDrawLine2: bool,
-    pub mDrawLine3: bool,
     /// gMiniMap's flare is on (and the camera is not free)
     pub mShowFlare: bool,
     /// toggles the flare colour each CopyData
     pub mFlareBlink: bool,
-    pub mLines: [*mut c_void; 4],
     /// the map's top-left (the location plus the border)
     pub mOrigin: ee_base::math::types::Ge2DPoint,
 }

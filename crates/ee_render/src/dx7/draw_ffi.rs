@@ -9,7 +9,6 @@ use crate::dx7::gx::{yield_now, RawDevice, RawGx, RawHost};
 use crate::dx7::rastobj::{EeDx7RastOp, EeDx7Rasterizer};
 use crate::dx7::state::ScreenState;
 use crate::dx7::vertex::Dx7StdColorVertex;
-use crate::ge::bmpobj::{ee_ge_bmp_texture, ee_ge_bmp_vertices};
 use crate::ge::cppobj;
 use crate::ge::prim::{ee_ge_prim_texture, ee_ge_prim_vertices, EeGePrim};
 use crate::ge::rastobj::{ee_ge_rast_get, EeGeRastVal};
@@ -98,15 +97,7 @@ unsafe fn prim_at(array: Handle, index: u32) -> *const EeGePrim {
     *array.cast::<*const EeGePrim>().add(index as usize)
 }
 
-// a bitmap is its Rust object (`GEBitmap::GetRust`), a line a C++ array of them; the vertices are
-// the C++ vertex array's
 impl Draw2DHost for Host {
-    fn bitmap_texture(&mut self, bitmap: Handle) -> Handle {
-        unsafe { ee_ge_bmp_texture(bitmap.cast(), self.screen) }
-    }
-    fn bitmap_vertices(&mut self, bitmap: Handle) -> *mut Dx7StdColorVertex {
-        unsafe { cppobj::vertices(ee_ge_bmp_vertices(bitmap.cast()) as usize) as *mut Dx7StdColorVertex }
-    }
     fn line_texture(&mut self, lines: Handle) -> Handle {
         unsafe { ee_ge_prim_texture(prim_at(lines, 0), self.screen) }
     }
@@ -121,11 +112,6 @@ impl Draw2DHost for Host {
             (ee_ge_tex_frame_uv_size(t), [c.u, c.v])
         }
     }
-}
-
-pub unsafe fn ee_dx7r_draw_bitmap(rast: *mut EeDx7Rasterizer, screen: u32, bitmap: Handle) -> i32 {
-    let mut h = Host::new(&mut *rast, screen);
-    draw2d::draw_bitmap(&mut h, bitmap)
 }
 
 pub unsafe fn ee_dx7r_draw_lines(rast: *mut EeDx7Rasterizer, screen: u32, lines: Handle, count: u32) -> i32 {
