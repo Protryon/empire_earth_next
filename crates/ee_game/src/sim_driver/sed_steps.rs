@@ -700,6 +700,20 @@ pub fn step(w: &[String]) -> Step {
         "effectstate" => Box::new(|out: &mut Vec<String>| d::effect_state(out)),
         "ui" => Box::new(|out: &mut Vec<String>| d::controls_digest(w1 == "c", out)),
         "combo" | "slider" | "radio" => Box::new(|_: &mut Vec<String>| {
+            // The retired area combo now selects the model mode directly, just as the iced dropdown does.
+            if c == "combo" && strtoul_0(w1) == 0x898 {
+                let mode = l(2) as u32;
+                if mode < crate::screens::editor_area::AreaMode::ALL.len() as u32 {
+                    x::ee_screens_sets_sub_op(
+                        x::trigger_tab(),
+                        4,
+                        crate::screens::editor_area::EE_SCREENS_SEAR_SET_MODE,
+                        mode,
+                        0,
+                    );
+                }
+                return;
+            }
             // combo|slider ID VALUE | radio ID: an editor control by id: a combo box's line picked and its
             // selection-changed event processed, a slider moved and its range-changed event processed, a radio
             // checked (it fires unless it was checked)
@@ -889,7 +903,20 @@ pub fn step(w: &[String]) -> Step {
             x::post_action(a);
             x::deref(a);
         }),
-        "fire" => Box::new(|_: &mut Vec<String>| fire(x::editor_control(w1), x::TRIGGER_BUTTON_UP)),
+        "fire" => Box::new(|_: &mut Vec<String>| {
+            if strtoul_0(w1) == 0x89a {
+                #[cfg(not(test))]
+                {
+                    let mut form = crate::screens::menus_ffi::Form(x::editor() as _, std::ptr::null_mut());
+                    crate::screens::scenario_editor_ffi::dispatch(
+                        &mut form,
+                        crate::screens::scenario_editor::EE_SCREENS_SE_CENTER_CAMERA_ON_AREA,
+                    );
+                }
+            } else {
+                fire(x::editor_control(w1), x::TRIGGER_BUTTON_UP);
+            }
+        }),
         "tscreenstate" => Box::new(|out: &mut Vec<String>| {
             // the trigger tab's list, open sub-screen and the sub-screens' selections
             let s = x::trigger_tab();
