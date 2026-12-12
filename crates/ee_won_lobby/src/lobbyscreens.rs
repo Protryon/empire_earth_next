@@ -173,15 +173,14 @@ fn held_screen(config: isize, name: &std::ffi::CStr, line: i32, fits: impl Fn(*m
 /// The game container's ops (ScreensHost's statements, WONLobbyPrv.cpp's until R6 WON round 55).
 fn game_op(container: *mut c_void, g: &GameScreens, o: Op, x: isize, y: isize) -> isize {
     use crate::lanview::LanTab;
-    use crate::lobbyctl::{ee_won_lobbyctl_of, EeWonLobbyCtlCall, EeWonLobbyCtlKind};
     use ee_won_gui::compobj::EeWonCompCall as K;
     match o {
-        Op::GetLogin => {
-            let login = |c: *mut c_void| ee_won_lobbyctl_of(c, EeWonLobbyCtlKind::LoginScreen as u32).is_some();
-            return held_screen(x, c"LoginScreen", 37, login);
-        }
-        Op::GetRoot => {
-            let (name, line) = if y != 0 { (c"LanScreen", 39) } else { (c"InternetScreen", 38) };
+        Op::GetLogin | Op::GetRoot => {
+            let (name, line) = match o {
+                Op::GetLogin => (c"LoginScreen", 37),
+                _ if y != 0 => (c"LanScreen", 39),
+                _ => (c"InternetScreen", 38),
+            };
             return held_screen(x, name, line, |c| {
                 ee_won_gui::compmade::ee_won_comp_made_is(c, ee_won_gui::compmade::EeWonMadeClass::Container)
             });
@@ -198,11 +197,7 @@ fn game_op(container: *mut c_void, g: &GameScreens, o: Op, x: isize, y: isize) -
             ee_won_gui::ctobj::ee_won_ct_show_screen(container, g.cur.as_ptr(), x as *mut c_void, true)
         },
         Op::CurScreen => return g.cur.get() as isize,
-        Op::ShowMotd => {
-            if let Some(ctl) = ee_won_lobbyctl_of(x as *const c_void, u32::MAX) {
-                ctl.call(EeWonLobbyCtlCall::Page, 0, 0, 0);
-            }
-        }
+        Op::ShowMotd => crate::gameprv::ee_won_lobby_show_login_page(0),
         Op::OnLanTab => return isize::from(g.lan.active() == LanTab::Lan),
         Op::OnDirectConnectTab => return isize::from(g.lan.active() == LanTab::DirectConnect),
         // SAFETY: a held screen
