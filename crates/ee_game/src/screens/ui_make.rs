@@ -264,6 +264,8 @@ pub(crate) unsafe fn ui_manager_delete(mgr: *mut c_void) {
         if let Some(rust) = (*m).rust.take() {
             ee_audio::sound::menu_music::release(crate::gamecpp::globals::get!(gSoundManager) as usize);
             ee_ui_manager_free(&rust);
+            // World forms release their private copies before the shared database bindings.
+            crate::screens::hotkeyobj::delete_all();
         }
         drop(Box::from_raw(m));
     }

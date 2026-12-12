@@ -126,11 +126,12 @@ mod tests {
 /// Bindings retain the events they can fire, independently of the active form.
 pub(crate) mod shortcuts {
     use crate::screens::obj_direct;
-    use core::{ffi::c_void, ptr};
-    use ee_base::input::{
-        hotkey::{Event, EventCall, HotKey},
+    use crate::screens::{
         hotkeyobj::{self, EeUiHotKey, HotKeyHost},
+        shortcut_table::{Event, EventCall},
     };
+    use core::{ffi::c_void, ptr};
+    use ee_base::input::hotkey::HotKey;
 
     #[derive(Debug)]
     struct Bindings;
@@ -153,6 +154,11 @@ pub(crate) mod shortcuts {
 
     pub(crate) fn new() -> HotKey {
         EeUiHotKey::create(&Bindings)
+    }
+
+    #[cfg(not(test))]
+    pub(crate) fn bind(form: usize, scan: ee_base::input::hotkey::ScanCode) -> HotKey {
+        EeUiHotKey::create_bound(&Bindings, form, scan)
     }
 
     pub(crate) fn copy(form: usize, source: HotKey) -> HotKey {

@@ -134,7 +134,8 @@ fn keyboard_entity(active: bool, index: u32) -> (Option<&'static DeviceEntry>, i
     (present.then(|| &KEY_ENTITIES[index as usize]), result)
 }
 
-pub(super) fn binding(scan: super::hotkey::ScanCode) -> (usize, i32) {
+/// Resolve a shortcut scan code and preserve the device lookup status for database loading.
+pub fn binding(scan: super::hotkey::ScanCode) -> (usize, i32) {
     let (entity, result) = keyboard_entity(!super::system::system_keyboard().is_null(), scan.0);
     (entity.map_or(0, |e| ptr::from_ref(e).addr()), result)
 }
@@ -266,7 +267,7 @@ fn entity_name(keyboard: Option<&Keyboard>, handle: usize) -> Option<&[u8]> {
 }
 
 /// Copy the complete label under one keyboard lock. Keyboard replacement cannot invalidate a name mid-copy.
-pub(super) fn shortcut_name(modifiers: [usize; 3], key: usize) -> Vec<u8> {
+pub fn shortcut_name(modifiers: [usize; 3], key: usize) -> Vec<u8> {
     let keyboard = keyboard_lock();
     let name = |handle| entity_name(keyboard.as_ref(), handle);
     super::hotkey::hot_key_name(modifiers.map(name), name(key).unwrap_or_default())
@@ -304,7 +305,7 @@ pub(super) fn key_test(handle: usize, event: super::hotkey::HotKeyEvent) -> bool
 }
 
 /// A key's scan code or a mouse entity's index. Absent entities have index zero.
-pub(super) fn key_index(handle: usize) -> super::hotkey::ScanCode {
+pub fn key_index(handle: usize) -> super::hotkey::ScanCode {
     super::hotkey::ScanCode(entity(handle).map_or(0, |e| u32::from(e.index)))
 }
 

@@ -488,6 +488,7 @@ pub enum EeUiOp {
     #[cfg(test)]
     MgrHotKeyPoll = 438,
     /// `UIHotKey::DeleteHotKeys()`.
+    #[cfg(test)]
     MgrHotKeysDelete = 439,
     /// The manager's virtual `UpdateKeyboard()` -> its result.
     #[cfg(test)]

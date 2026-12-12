@@ -14,8 +14,8 @@ pub(crate) mod draw;
 pub(crate) mod form;
 pub(crate) mod form_state;
 pub mod formobj;
+#[cfg(test)]
 pub(crate) use ee_base::input::hotkey;
-pub(crate) use ee_base::input::hotkeyobj;
 pub mod ids;
 use ee_base::plat_ui::{layout, rect};
 pub mod lle_hosts;

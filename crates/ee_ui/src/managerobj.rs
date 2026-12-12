@@ -495,7 +495,7 @@ impl EeUiManager {
         }
     }
 
-    /// Release forms, hotkeys and the candidate window.
+    /// Release the forms and retained events.
     fn release(&self) {
         #[cfg(test)]
         manager_media::remove_and_stop_sound_instance(&mut Media { m: self, args: 0 });
@@ -519,6 +519,7 @@ impl EeUiManager {
             });
             i += 1;
         }
+        #[cfg(test)]
         self.op(Op::MgrHotKeysDelete, 0, 0, 0, 0);
         // Shutdown can leave events targeting a form that has just closed.
         // Drop their retained references without invoking the callbacks.

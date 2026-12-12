@@ -1,12 +1,16 @@
 //! Live keyboard shortcuts, their event slots and the database table. Each handle names an Arc owned by
-//! the input registry until destruction. Lookups clone the Arc before invoking any event or keyboard code.
+//! the game registry until destruction. Lookups clone the Arc before invoking any event or keyboard code.
 //! Database keys and form-local copies use the system keyboard and delegate events to the form host.
 
 use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex};
 
-use super::hotkey::{
-    self, CreateHost, EventCall, EventSlotHost, FireHost, HotKey, HotKeyEvent, KeysHost, ScanCode, KEY_SLOT,
+use super::shortcut_table::{self as hotkey, CreateHost, EventCall, EventSlotHost, KeysHost, KEY_SLOT};
+use ee_base::input::{
+    bindings::EntityHandle,
+    devices, ffi,
+    hotkey::{self as keys, FireHost, HotKey, HotKeyEvent, ScanCode},
+    system,
 };
 
 /// The keyboard reads use the system keyboard. A form only supplies its event lifetime and delivery.
@@ -14,22 +18,22 @@ pub trait HotKeyHost: std::fmt::Debug + Sync {
     fn event_call(&self, key: HotKey, event: hotkey::Event, call: EventCall);
     fn process(&self, key: HotKey, event: hotkey::Event);
     fn binding(&self, scan: ScanCode) -> (usize, i32) {
-        super::ffi::binding(scan)
+        ffi::binding(scan)
     }
     fn modifier_state(&self, scan: ScanCode) -> u32 {
-        super::devices::modifier_state(scan.0)
+        devices::modifier_state(scan.0)
     }
     fn keyboard_state(&self) -> u32 {
-        super::ffi::ee_input_keyboard_modifiers(super::system::system_keyboard())
+        ffi::ee_input_keyboard_modifiers(system::system_keyboard())
     }
     fn key_index(&self, handle: usize) -> ScanCode {
-        super::ffi::key_index(handle)
+        ffi::key_index(handle)
     }
     fn value(&self, handle: usize) -> i32 {
-        super::ffi::key_value(handle)
+        EntityHandle(handle).value()
     }
     fn key_test(&self, handle: usize, event: HotKeyEvent) -> bool {
-        super::ffi::key_test(handle, event)
+        EntityHandle(handle).test(event)
     }
 }
 
@@ -52,7 +56,7 @@ pub fn display_name(handle: HotKey) -> Vec<u8> {
         let state = key.lock();
         (state.modifiers, state.key)
     };
-    super::ffi::shortcut_name(modifiers, key)
+    ffi::shortcut_name(modifiers, key)
 }
 
 #[derive(Debug, Default)]
@@ -92,7 +96,7 @@ impl EeUiHotKey {
         hk
     }
 
-    /// Creates a new `EeUiHotKey` and registers it in the input registry, returning its handle.
+    /// Creates a new `EeUiHotKey` and registers it in the game registry, returning its handle.
     pub fn create(host: &'static dyn HotKeyHost) -> HotKey {
         let hk = Self::new_detached(host);
         register(hk)
@@ -133,13 +137,13 @@ impl EeUiHotKey {
         hk
     }
 
-    /// Copies `other` into a new `EeUiHotKey` registered in the input registry, returning its handle.
+    /// Copies `other` into a new `EeUiHotKey` registered in the game registry, returning its handle.
     pub fn create_copy(host: &'static dyn HotKeyHost, other: &EeUiHotKey, form: usize) -> HotKey {
         let hk = Self::copy_detached(host, other, form);
         register(hk)
     }
 
-    /// Removes the handle before releasing events that can re-enter the input registry.
+    /// Removes the handle before releasing events that can re-enter the game registry.
     pub fn destroy(handle: HotKey) {
         let removed = LIVE.lock().unwrap_or_else(|e| e.into_inner()).remove(&handle);
         if let Some(hk) = removed {
@@ -170,7 +174,7 @@ impl EeUiHotKey {
     pub fn count_keys(&self) {
         let n = {
             let r = self.lock();
-            hotkey::key_count(r.key != 0, [r.modifiers[0] != 0, r.modifiers[1] != 0, r.modifiers[2] != 0])
+            keys::key_count(r.key != 0, [r.modifiers[0] != 0, r.modifiers[1] != 0, r.modifiers[2] != 0])
         };
         self.lock().key_count = n;
     }
@@ -197,7 +201,7 @@ impl EeUiHotKey {
 
     /// `FireEvents()`.
     pub fn fire_events(&self) -> bool {
-        hotkey::fire_events(&mut Fire(self))
+        keys::fire_events(&mut Fire(self))
     }
 
     pub fn key(&self) -> usize {
@@ -345,7 +349,7 @@ fn table() -> std::sync::MutexGuard<'static, Vec<HotKey>> {
     HOT_KEYS.lock().unwrap_or_else(|e| e.into_inner())
 }
 
-/// Database reads supplied by the caller. The input layer owns the record layout and table lifetime.
+/// Database reads supplied by the caller. The game owns the record layout and table lifetime.
 pub trait HotKeyFile {
     fn open(&mut self);
     fn read_count(&mut self, count: &mut u32) -> i32;
@@ -353,16 +357,16 @@ pub trait HotKeyFile {
     fn close(&mut self);
 }
 
-impl HotKeyFile for crate::fs::CppFile {
+impl HotKeyFile for ee_base::fs::CppFile {
     fn open(&mut self) {
         const READ: u32 = 1;
         self.open(READ);
     }
     fn read_count(&mut self, count: &mut u32) -> i32 {
-        crate::fs::FsFile::read_u32(self, count)
+        ee_base::fs::FsFile::read_u32(self, count)
     }
     fn read_record(&mut self, record: &mut hotkey::HotKeyRecord) -> i32 {
-        crate::fs::FsFile::read_bytes(self, record).0
+        ee_base::fs::FsFile::read_bytes(self, record).0
     }
     fn close(&mut self) {
         self.close();
