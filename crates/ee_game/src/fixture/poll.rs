@@ -259,6 +259,37 @@ fn telemetry(out: &mut String) {
 /// How long a UI-changing command's poll waits for the UI thread's next pump of the iced screens.
 const PUMP_WAIT: std::time::Duration = std::time::Duration::from_secs(2);
 
+/// A covered toolkit form must never supply a control, mouseover or event target for the model on top.
+#[derive(Debug, PartialEq)]
+struct Target {
+    id: i64,
+    handle: u64,
+    count: i64,
+    mouseover: i64,
+}
+
+impl Target {
+    fn visible(self, model: Option<u32>) -> Self {
+        match model {
+            Some(id) => Self { id: i64::from(id), handle: 0, count: 0, mouseover: -1 },
+            None => self,
+        }
+    }
+}
+
+/// The POSIX settings driver also uses the original `select` spelling.
+fn model_action(op: &str, value: u64) -> Option<crate::iced_ui::FixtureAct> {
+    use crate::iced_ui::FixtureAct;
+    match op {
+        "mselect" | "select" => Some(FixtureAct::Pick(u32::try_from(value).ok()?)),
+        "mcheck" => Some(FixtureAct::Check(value != 0)),
+        "mclick" => Some(FixtureAct::Click),
+        "mrange" => Some(FixtureAct::Range(value as i32)),
+        "medit" => Some(FixtureAct::Number(u32::try_from(value).ok()?)),
+        _ => None,
+    }
+}
+
 /// Every 250 ms: the ui-state file (under the UI's copy lock), the frame request, the newest command.
 fn poll(dir: &str, last: &mut u64) {
     if host::state() & host::EE_FIXTURE_STATE_UI_MANAGER == 0 {
@@ -270,19 +301,16 @@ fn poll(dir: &str, last: &mut u64) {
     selection.push_str(&super::orders::snapshot());
     let pump = host::with_ui_lock(|| {
         let form = Call::new(Op::TopForm).run();
-        let (form_handle, mut form_id, mut count) = (form.result as u64, form.i(0), form.i(1));
-        // a model-backed screen on top of all is the top form (no toolkit form: no control; the commands still run on
-        // the toolkit's top form, and its iclick / itype on the screen), and the stack has each such screen's form id
-        // where it was pushed (iced_ui::nav)
         let toolkit: Vec<u32> = form.sink.ids.iter().map(|&id| id as u32).collect();
-        if let Some(top) = crate::iced_ui::nav_top_form() {
-            (form_id, count) = (i64::from(top), 0);
-        }
+        let model = crate::iced_ui::nav_top_form();
+        let target =
+            Target { handle: form.result as u64, id: form.i(0), count: form.i(1), mouseover: form.i(2) }.visible(model);
+        let Target { id: form_id, count, handle: form_handle, mouseover } = target;
         let mut out = format!("form {form_id} controls {count}\ncommand {last}\npid {}\nstack", std::process::id());
         for id in crate::iced_ui::fixture_stack(&toolkit) {
             out.push_str(&format!(" {id}"));
         }
-        out.push_str(&format!("\nmouseover {}\n", form.i(2)));
+        out.push_str(&format!("\nmouseover {mouseover}\n"));
         let window = Call::new(Op::Window).run();
         if window.result != 0 {
             out.push_str(&format!("window {} {}\n", window.i(0), window.i(1)));
@@ -412,8 +440,7 @@ fn poll(dir: &str, last: &mut u64) {
         }
         text::replace_with(&temporary, &format!("{dir}/ui-state.txt"));
         // (a model-backed screen on top of all has no toolkit form: its commands run on the screen)
-        (form_handle != 0 || crate::iced_ui::nav_top_form().is_some())
-            && execute(dir, form_handle, form_id as u64, count as u64, last)
+        (form_handle != 0 || model.is_some()) && execute(dir, target, last)
     });
     // the iced screens synced with the command's effect before the next ui-state: one pump of the UI thread's waited
     // for, outside the UI's copy lock (the pump's screen actions take it)
@@ -456,7 +483,8 @@ fn editor_step(seq: u64, line: &[u8]) -> &'static str {
 
 /// The newest line of <dir>/test.command, once per sequence number, only while its form is on top (under the UI's
 /// copy lock) -> whether the iced screens should be synced with it (a pump of the UI thread awaited).
-fn execute(dir: &str, form: u64, form_id: u64, count: u64, last: &mut u64) -> bool {
+fn execute(dir: &str, target: Target, last: &mut u64) -> bool {
+    let (form_id, form) = (target.id as u64, target.handle);
     let Ok(bytes) = std::fs::read(format!("{dir}/test.command")) else { return false };
     let line = text::first_line(&bytes);
     if line.is_empty() {
@@ -477,36 +505,22 @@ fn execute(dir: &str, form: u64, form_id: u64, count: u64, last: &mut u64) -> bo
     }
     let on_form = a == form_id;
     let mouse = host::state() & host::EE_FIXTURE_STATE_MOUSE != 0;
-    let control =
-        (on_form && b < count).then(|| Call::new(Op::Control).h(form).i(&[b as i64]).run()).filter(|c| c.result >= 0);
-    let has_control = control.is_some();
-    let has_trigger = control.as_ref().is_some_and(|c| c.i(1) != 0);
     let mut result = "rejected";
-    let control_op = |op: Op, value: u64| Call::new(op).h(form).i(&[b as i64, value as i64]).go() != 0;
-    // a model-backed screen on top of all (no toolkit form): its controls' events, as its form's were
-    let nav = |op: &str| match op {
-        "click" => crate::iced_ui::nav_click(a as u32, b as u32),
-        "clickevent" => crate::iced_ui::nav_event_control(a as u32, b as u32)
-            .map(|control| crate::iced_ui::nav_click(a as u32, control) == Some(true)),
-        "screenevent" => crate::iced_ui::nav_screen_event(a as u32, b as u32).then_some(true),
-        _ => None,
-    };
-    if on_form && crate::iced_ui::nav_top_form().is_some() && matches!(op, "click" | "clickevent" | "screenevent") {
-        result = match nav(op) {
-            Some(true) if op == "screenevent" => "screen-event",
-            Some(true) => "triggered",
-            _ => "rejected",
+    if on_form && op == "click" {
+        let triggered = if form == 0 {
+            crate::iced_ui::nav_click(a as u32, b as u32) == Some(true)
+        } else {
+            b < target.count as u64 && Call::new(Op::Click).h(form).i(&[b as i64]).go() != 0
         };
-    } else if has_trigger && op == "click" {
-        control_op(Op::Click, 0);
-        result = "triggered";
-    } else if has_control && op == "select" && five {
-        if control_op(Op::ComboSelect, c) {
-            result = "selected";
+        if triggered {
+            result = "triggered";
         }
-    } else if has_control && op == "check" && five {
-        if control_op(Op::CheckSet, c) {
-            result = "checked";
+    } else if on_form && op == "screenevent" {
+        if form != 0 {
+            Call::new(Op::ScreenEvent).h(form).i(&[b as i64]).go();
+            result = "screen-event";
+        } else if crate::iced_ui::nav_screen_event(a as u32, b as u32) {
+            result = "screen-event";
         }
     } else if op == "zoom" && five && on_form {
         crate::gamecpp::camera_io::set_zoom(c as f32 / 100.0); // the camera zoom (100 = the original's farthest)
@@ -543,16 +557,7 @@ fn execute(dir: &str, form: u64, form_id: u64, count: u64, last: &mut u64) -> bo
             }
         });
         result = "wheeled";
-    } else if let Some(act) = match op {
-        // a model-backed form's control picked, checked, clicked or set (the lobby's, the settings form's: its model's)
-        _ if !(on_form && five) => None,
-        "mselect" => Some(crate::iced_ui::FixtureAct::Pick(c as u32)),
-        "mcheck" => Some(crate::iced_ui::FixtureAct::Check(c != 0)),
-        "mclick" => Some(crate::iced_ui::FixtureAct::Click),
-        "mrange" => Some(crate::iced_ui::FixtureAct::Range(c as i32)),
-        "medit" => u32::try_from(c).ok().map(crate::iced_ui::FixtureAct::Number),
-        _ => None,
-    } {
+    } else if let Some(act) = (form == 0 && on_form && five).then(|| model_action(op, c)).flatten() {
         if crate::iced_ui::fixture_model_act(a as u32, b as u32, act) {
             result = "model-queued";
         }
@@ -563,23 +568,16 @@ fn execute(dir: &str, form: u64, form_id: u64, count: u64, last: &mut u64) -> bo
         }
     } else if op == "itype" && (on_form || crate::iced_ui::lobby_covered()) {
         // one character typed into the focused iced input (0: its text deleted)
-        if crate::iced_ui::fixture_type(a as u32, char::from_u32(b as u32).filter(|&c| c != ' ')) {
+        if crate::iced_ui::fixture_type(a as u32, char::from_u32(b as u32).filter(|&c| c != '\0')) {
             result = "iced-typed";
         }
-    } else if op == "clickevent" && on_form {
-        if Call::new(Op::ClickEvent).h(form).i(&[b as i64]).go() != 0 {
-            result = "triggered";
-        }
-    } else if op == "screenevent" && on_form {
-        Call::new(Op::ScreenEvent).h(form).i(&[b as i64]).go();
-        result = "screen-event";
     } else if op == "chat" && on_form && host::state() & host::EE_FIXTURE_STATE_UI != 0 {
         Call::new(Op::Chat).go();
         result = "chat-added";
-    } else if op == "boxselect" && on_form {
+    } else if op == "boxselect" && on_form && form != 0 {
         hold_release();
         result = super::boxsel::start(seq, line, form);
-    } else if op == "draghold" && on_form {
+    } else if op == "draghold" && on_form && form != 0 {
         hold_release();
         result = super::boxsel::start_hold(seq, line, form);
     } else if op == "dragrelease" && on_form {
@@ -621,9 +619,8 @@ fn execute(dir: &str, form: u64, form_id: u64, count: u64, last: &mut u64) -> bo
         result = "dialog-shown";
     } else if op == "editorstep" && on_form {
         result = editor_step(seq, line);
-    } else if has_control && op == "lselect" && five && control_op(Op::ListSelect, c) {
-        result = "list-selected";
     } else if op == "lselect"
+        && form == 0
         && five
         && on_form
         && crate::iced_ui::nav::model_backed(a as u32)
@@ -631,8 +628,6 @@ fn execute(dir: &str, form: u64, form_id: u64, count: u64, last: &mut u64) -> bo
     {
         // a model-backed screen's list (its model's), its selection changed as its keys change it
         result = "list-selected";
-    } else if has_control && op == "editnum" && five && control_op(Op::EditNumber, c) {
-        result = "edit-set";
     }
     // The iced screens' stack follows a UI-changing command before the next ui-state: the poll waits for the UI
     // thread's next pump. Never pumped from this thread: the pump reads the toolkit's forms and the screens' shared
@@ -644,12 +639,10 @@ fn execute(dir: &str, form: u64, form_id: u64, count: u64, last: &mut u64) -> bo
         && matches!(
             op,
             "click"
-                | "clickevent"
                 | "screenevent"
                 | "iclick"
                 | "itype"
                 | "select"
-                | "check"
                 | "mselect"
                 | "mcheck"
                 | "mclick"
@@ -657,4 +650,35 @@ fn execute(dir: &str, form: u64, form_id: u64, count: u64, last: &mut u64) -> bo
                 | "medit"
         )
         && !crate::iced_ui::lobby_covered()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::iced_ui::{FixtureAct, FORM_SETTINGS};
+
+    #[test]
+    fn model_does_not_inherit_the_covered_hud() {
+        let hud = || Target { id: 11, handle: 0x100, count: 150, mouseover: 3 };
+        assert_eq!(hud().visible(None), hud());
+        assert_eq!(
+            hud().visible(Some(FORM_SETTINGS)),
+            Target { id: i64::from(FORM_SETTINGS), handle: 0, count: 0, mouseover: -1 }
+        );
+    }
+
+    #[test]
+    fn fixture_values_go_to_the_model() {
+        for op in ["select", "mselect"] {
+            assert!(matches!(model_action(op, 4), Some(FixtureAct::Pick(4))));
+            assert!(model_action(op, u64::MAX).is_none());
+        }
+        assert!(matches!(model_action("medit", 4242), Some(FixtureAct::Number(4242))));
+        assert!(matches!(model_action("mcheck", 1), Some(FixtureAct::Check(true))));
+        assert!(matches!(model_action("mrange", 30), Some(FixtureAct::Range(30))));
+        assert!(matches!(model_action("mclick", 0), Some(FixtureAct::Click)));
+        for op in ["clickevent", "check", "editnum"] {
+            assert!(model_action(op, 0).is_none());
+        }
+    }
 }

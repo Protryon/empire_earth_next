@@ -30,14 +30,6 @@ pub enum EeFixtureOp {
     Control,
     /// control i0 of form h: its trigger event fired (a radio button checked first) -> 1, 0 no trigger
     Click,
-    /// control i0 of form h: a combo's line i1 chosen -> 1, 0 not a combo or no such line
-    ComboSelect,
-    /// control i0 of form h: a check box set to i1 -> 1, 0 not a check box
-    CheckSet,
-    /// control i0 of form h: a list's line i1 selected -> 1, 0 not a list or no such line
-    ListSelect,
-    /// the first control of form h whose button-up event is the screen event i0, clicked -> 1, 0 none
-    ClickEvent,
     /// the screen event i0 on form h
     ScreenEvent,
     /// the chat log's test line -> 1, 0 no user interface
@@ -115,8 +107,6 @@ pub enum EeFixtureOp {
     LobbyPost,
     /// the WON lobby's last snapshot into the sink (a new one asked for) -> 1, 0 the lobby is not open
     LobbySnapshot,
-    /// control i0 of form h: an edit box's text set to the number i1 (`SetText(unsigned long)`) -> 1, 0 not an edit box
-    EditNumber,
     // ---- the compound operations' finer ones (compound.rs; one C++ statement each: EETestFixture.cpp names each
     // one's call)
     FxMessageType,
@@ -131,7 +121,6 @@ pub enum EeFixtureOp {
     FxWindowHeight,
     FxAsRadio,
     FxListLine,
-    FxScreenEventOf,
     FxMousePresent,
     FxMouseLock,
     FxMouseUnlock,
@@ -184,7 +173,6 @@ pub enum EeFixtureOp {
     // ---- the WON lobby's walk (lobby.rs)
     /// the WON lobby is open (EEIsLobbyOpen)
     FxLobbyOpen,
-    FxAsEdit,
 }
 
 /// One call's arguments and answers (see [`EeFixtureOp`]).
