@@ -16,7 +16,9 @@ use ee_won_gui::comboobj::{EeWonComboBox, EeWonComboCall};
 use ee_won_gui::compmem as m;
 use ee_won_gui::compobj::{host, Comp, EeWonCompCall as K};
 use ee_won_gui::ctobj::{EeWonContainer, EeWonCtCall};
-use ee_won_gui::dialogobj::{EeWonDialog, EeWonDlgCall, EeWonDlgField};
+#[cfg(test)]
+use ee_won_gui::dialogobj::EeWonDlgField;
+use ee_won_gui::dialogobj::{EeWonDialog, EeWonDlgCall};
 use ee_won_gui::guihost::EeWonGuiField;
 use ee_won_gui::inputobj::EeWonInput;
 use ee_won_gui::listobj::{EeWonList, EeWonListCall as L};
@@ -190,21 +192,6 @@ pub(crate) fn graphics_string_width(g: isize, s: isize) -> isize {
     font_string_width(ee_won_gui::platfont::made_plat_font(font).as_ref(), s)
 }
 
-/// `((Label*)label)->mWrappedText` and its call `which` (`c` its argument).
-fn label_wrap(label: isize, which: ee_won_gui::guihost::EeWonWbText, c: isize) -> isize {
-    // SAFETY: a live C++ Label (the op's): its wrapped text at LABEL_WRAP_AT
-    unsafe {
-        let wrap = *((label as usize + LABEL_WRAP_AT) as *const *mut std::ffi::c_void);
-        ee_won_gui::wrapobj::ee_won_wrapt_call(wrap, which, c)
-    }
-}
-
-/// The label's wrapped text's font's platform font (`aLabel->mWrappedText->GetFont()->mRust`).
-fn label_font(label: isize) -> Option<ee_won_gui::platfont::PlatFontRef> {
-    let font = label_wrap(label, ee_won_gui::guihost::EeWonWbText::GetFont, 0);
-    ee_won_gui::platfont::made_plat_font(font)
-}
-
 /// `font->GetStringWidth(*(const GUIString*)s)` (`s` a GUIString, one text pointer).
 pub(crate) fn font_string_width(font: Option<&ee_won_gui::platfont::PlatFontRef>, s: isize) -> isize {
     let Some(font) = font else { return 0 };
@@ -300,9 +287,11 @@ pub(crate) fn dlg_op(dialog: isize, op: DOp, a: isize, b: isize, c: isize) -> Op
         // the dialog itself: `aDialog->Dialog::HandleComponentEvent(e)`, `AddChild(c)`, the drag flag, its roots
         DOp::BaseEvent => Some(zero(dialog_obj(dialog)?.call(EeWonDlgCall::HandleComponentEvent, a, 0, 0))),
         DOp::AddChild => Some(zero(container(dialog)?.call(EeWonCtCall::AddChild, a, 0, 0))),
+        #[cfg(test)]
         DOp::IsDragging => Some(
             (dialog_obj(dialog)?.call(EeWonDlgCall::GetField, EeWonDlgField::Dragging as isize, 0, 0) != 0) as isize,
         ),
+        #[cfg(test)]
         DOp::SetDragging => Some(zero(dialog_obj(dialog)?.call(
             EeWonDlgCall::SetField,
             EeWonDlgField::Dragging as isize,
@@ -313,12 +302,10 @@ pub(crate) fn dlg_op(dialog: isize, op: DOp, a: isize, b: isize, c: isize) -> Op
         // `Component*` is the same address), `Relayout` on the dialog's container, the clock, an adapter row's host
         DOp::SetEnabled => Some(zero(kcall(a, K::SetEnabled, (b != 0) as isize, 0))),
         DOp::SetVisible => Some(zero(kcall(a, K::SetVisible, (b != 0) as isize, 0))),
-        DOp::Invalidate => Some(zero(kcall(a, K::Invalidate, 0, 0))),
         DOp::Relayout => {
             container(dialog)?.relayout();
             Some(0)
         }
-        DOp::TickCount => Some(ee_won_net::ops::tick() as isize),
         // the credits' scrolling text (`((ScrollingTextComponent*)a)->Start()` ..: its Rust object)
         DOp::ScrollStart => Some(zero(crate::scrolltext::of_comp(a)?.call(ST::Start, 0, 0))),
         DOp::ScrollStop => Some(zero(crate::scrolltext::of_comp(a)?.call(ST::Stop, 0, 0))),
@@ -346,24 +333,6 @@ pub(crate) fn dlg_op(dialog: isize, op: DOp, a: isize, b: isize, c: isize) -> Op
         DOp::LabelSetRes => label_set(a, crate::lobbytext::res(b), true),
         DOp::ButtonSetRes => button_set(a, crate::lobbytext::res(b)),
         DOp::LabelSetText => label_set(a, crate::lobbytext::of(b), true),
-        DOp::ButtonSetText => button_set(a, crate::lobbytext::of(b)),
-        // the label's wrapped text's font and text
-        DOp::FontStringWidth | DOp::FontStringWidthRange => Some(font_string_width(label_font(a).as_ref(), b)),
-        DOp::FontCharWidth => Some(label_font(a).map_or(0, |f| f.char_width(b as i32) as isize)),
-        DOp::FontHeight => Some(label_font(a).map_or(0, |f| f.metric(0) as isize)),
-        DOp::TitleText => Some(label_wrap(a, ee_won_gui::guihost::EeWonWbText::Text, 0)),
-        DOp::SetVertPad => Some(zero(labelobj(a)?.call(
-            ee_won_gui::labelobj::EeWonLabelCall::SetVertPad,
-            b as i32 as isize,
-            c as i32 as isize,
-            0,
-        ))),
-        // `WONShell::Op(a, GetFrameBorder, 0 or 2)`: the frame's shell kind (0 for a widget that is not a shell)
-        DOp::FrameLeft | DOp::FrameRight => {
-            let side = if op == DOp::FrameLeft { 0 } else { 2 };
-            let shell = lookup::<ee_won_gui::shell::EeWonShell>(a);
-            Some(shell.map_or(0, |s| s.op(ee_won_gui::shell::EeWonShellOp::GetFrameBorder, side, 0)))
-        }
         // InputBox
         DOp::InputClear | DOp::InputSetEmpty => {
             input(a)?.set_text(&[], b != 0);

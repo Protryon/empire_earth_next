@@ -50,6 +50,7 @@ pub(crate) fn selected_address(selected: Option<u32>, local_host: u32) -> u32 {
 }
 
 /// `StatusDialog::SetText`: the message's width: its text's width, at least 30 'M's, at most half the root.
+#[cfg(test)]
 pub(crate) fn status_body_width(text_width: i32, m_width: i32, root_width: i32) -> i32 {
     let mut w = text_width;
     let min = m_width.wrapping_mul(30);
@@ -64,6 +65,7 @@ pub(crate) fn status_body_width(text_width: i32, m_width: i32, root_width: i32) 
 
 /// `StatusDialog::SetText`: the padding above and below a message of fewer than 5 lines (`None` for longer).
 /// A font of no height (a build without its fonts) gives `None` where the original divided by zero.
+#[cfg(test)]
 pub(crate) fn status_pad(label_height: i32, line_height: i32) -> Option<i32> {
     let lines = label_height.checked_div(line_height)?;
     (lines < 5).then(|| (5 - lines).wrapping_mul(line_height) / 2)
@@ -71,6 +73,7 @@ pub(crate) fn status_pad(label_height: i32, line_height: i32) -> Option<i32> {
 
 /// `StatusDialog::SetText`: the extra width a tall dialog takes (it grows to 5/4 of its width) when it is
 /// taller than wide or reaches the root's height; `None` when it keeps its shape.
+#[cfg(test)]
 pub(crate) fn status_extra_width(
     new_width: i32,
     new_height: i32,
@@ -86,11 +89,13 @@ pub(crate) fn status_extra_width(
 }
 
 /// `StatusDialog::SetText`: whether the dialog is still in its first 50 ms (it does not shrink then).
+#[cfg(test)]
 pub(crate) fn status_young(now: u32, start: u32) -> bool {
     now.wrapping_sub(start) < 50
 }
 
 /// `StatusDialog::SetText`: a size change, never negative.
+#[cfg(test)]
 pub fn growth(new: i32, old: i32) -> i32 {
     new.wrapping_sub(old).max(0)
 }
