@@ -449,6 +449,32 @@ fn opening_combo_and_selecting_option_emits_select_combo() {
 }
 
 #[test]
+fn scrolling_citizens_reaches_twenty_and_preserves_the_lobby_index() {
+    use iced_core::{mouse, Event, Point};
+
+    let mut s = screen();
+    let id = ComboId::Citizens(1);
+    s.update(Message::ToggleCombo(id));
+    let rect = citizens_rect(1, SIZE);
+    let last = Point::new(
+        rect.center().x,
+        rect.y + rect.height + LIST_BEVEL + (LIST_MAX_LINES as f32 - 0.5) * LIST_LINE_PITCH,
+    );
+    let mut ui = simulator(&s);
+    ui.point_at(last);
+    ui.simulate([Event::Mouse(mouse::Event::WheelScrolled { delta: mouse::ScrollDelta::Lines { x: 0.0, y: -20.0 } })]);
+    ui.simulate(ee_iced::events::click_at(last));
+    let messages: Vec<_> = ui.into_messages().collect();
+    assert_eq!(messages, [Message::SelectCombo(id, 19)]);
+    assert_eq!(
+        s.update(messages.into_iter().next().unwrap()),
+        Some(Action::LobbyCombo { control: CTL_CITIZENS_BASE + 1, selection: 19, event: EE_SCREENS_LE_CITIZENS })
+    );
+    assert_eq!(s.snapshot.slots[1].citizens, 19);
+    assert_eq!(s.open_combo(), None);
+}
+
+#[test]
 fn clicking_color_swatch_emits_cycle_color() {
     let s = screen();
     let centre = color_rect(0, SIZE).center();

@@ -8,7 +8,7 @@
 
 use ee_iced::{BevelRect, Element, FlatButton, PanelSkin, PlacedText, ProbeWrap, SkinnedPanel, UiRenderer};
 use iced_core::{alignment, Border, Color, ContentFit, Length, Rectangle, Size};
-use iced_widget::{button, container, image, row, Space, Stack};
+use iced_widget::{button, column, container, image, row, scrollable, Space, Stack};
 
 use super::theme::{self, DESIGN};
 use super::toolkit_text::{Align, ControlFont, FontCache, TextLayout};
@@ -919,8 +919,8 @@ impl RandomMap {
         let font = self.font(combo_font_control(id));
         let layout = self.text_layout(size);
         let mut layers: Vec<Element<'a, Message, R>> = vec![BevelRect::new(Color::BLACK, border, false).into()];
-        for (idx, opt) in options.iter().enumerate().take(shown) {
-            let top = border + idx as f32 * line;
+        let mut scroll_rows = Vec::new();
+        for (idx, opt) in options.iter().enumerate() {
             let item_rect = Rectangle { x: 0.0, y: 0.0, width: w - border, height: line };
             let label = placed(layout.combo(opt, item_rect, font, 0.0, Color::WHITE));
             let mut item = Stack::new();
@@ -938,7 +938,24 @@ impl RandomMap {
                 .width(Length::Fill)
                 .height(Length::Fill)
                 .style(|_theme, _status| button::Style { background: None, ..Default::default() });
-            layers.push(theme::place(item, sy, top, Length::Fixed(w - border - sy), Length::Fixed(line)));
+            if shown < options.len() {
+                scroll_rows.push(item.height(Length::Fixed(line)).into());
+            } else {
+                let top = border + idx as f32 * line;
+                layers.push(theme::place(item, sy, top, Length::Fixed(w - border - sy), Length::Fixed(line)));
+            }
+        }
+        // Keep the bevel fixed around a long list. The whole column is in lobby order so a scrolled
+        // click still sends the original selection index (for instance, 19 for twenty starting citizens).
+        if !scroll_rows.is_empty() {
+            let list = scrollable(column(scroll_rows).width(Length::Fill)).width(Length::Fill).height(Length::Fill);
+            layers.push(theme::place(
+                list,
+                sy,
+                border,
+                Length::Fixed(w - border - sy),
+                Length::Fixed(shown as f32 * line),
+            ));
         }
         let list = Stack::with_children(layers).width(Length::Fixed(w)).height(Length::Fixed(popup_h));
         // probed as `combo_popup`: the fixture tells the open drop-down from the closed screen by it
