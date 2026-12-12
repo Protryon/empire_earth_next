@@ -1729,8 +1729,7 @@ mod tests {
     #[test]
     fn unit_controls_reflect_the_active_editor_filters() {
         use crate::screens::editor_unit::{UnitFilter, UnitPalette};
-        let mut m = crate::screens::editor_form::EditorModel::default();
-        m.unit_start = Some(55);
+        let mut m = crate::screens::editor_form::EditorModel { unit_start: Some(55), ..Default::default() };
         assert!(unit_control(56, "6d", &m).unwrap().contains("g=6d r=0,30,139,49 m=1 bg=0.4,0,0,0 b=0 h=0 k=0"));
         UnitFilter::World.select(&mut m.unit_filters);
         UnitFilter::SORTS[1].select(&mut m.unit_filters);
