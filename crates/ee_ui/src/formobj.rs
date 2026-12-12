@@ -1203,10 +1203,10 @@ impl EeUiForm {
         });
     }
 
-    /// Place a model-owned tooltip using the form's live pointer and bounds.
+    /// Place a model-owned tooltip using the owner's pointer and the form bounds.
     /// An open popup takes precedence over a tooltip.
-    pub fn tooltip_origin(&self, bounds: UiRect) -> Option<UiPoint> {
-        self.with(|s| (s.popup == 0).then(|| form_state::help_popup_location(s.mouse, bounds, s.rect)))
+    pub fn tooltip_origin(&self, pointer: UiPoint, bounds: UiRect) -> Option<UiPoint> {
+        self.with(|s| (s.popup == 0).then(|| form_state::help_popup_location(pointer, bounds, s.rect)))
     }
 
     #[cfg(not(test))]

@@ -160,7 +160,11 @@ fn read_help_popup(form: Cpp) -> Option<editor_subscreens::help::HelpPopup> {
         let lines = font.wrap(&help.text, text_rect.width());
         let width = lines.iter().map(|line| font.measure(line)).max()? + TEXT_LABEL_MARGIN as i32;
         let height = font.line_height() * lines.len() as i32;
-        let at = direct::form(form)?.tooltip_origin(UiRect::new(0.0, 0.0, width as f32, height as f32))?;
+        let [x, y] = help.pointer;
+        let at = direct::form(form)?.tooltip_origin(
+            ee_ui::UiPoint { x: x as f32, y: y as f32 },
+            UiRect::new(0.0, 0.0, width as f32, height as f32),
+        )?;
         let (x, y) = (at.x as i32, at.y as i32);
         editor_form_ffi::update_model(form as usize, |state| {
             if state.help == help {
@@ -174,12 +178,28 @@ fn read_help_popup(form: Cpp) -> Option<editor_subscreens::help::HelpPopup> {
     help.visible.then(|| editor_subscreens::help::HelpPopup::new(help.rect, help.text))?
 }
 
-/// The toolkit form's mouse location set to the design point (`UIForm::UpdateMouseLocation`: its mouse-over control
-/// and help label follow the iced pointer).
+/// The pointer is in design pixels. Remaining trigger details can also publish native help.
 #[cfg(not(test))]
 fn pointer_at(form: Cpp, x: i32, y: i32) {
-    let mut f = [x as f32, y as f32, 0.0, 0.0];
-    direct::form_call_f(form, ee_ui::formobj::EeUiFormCall::UpdateMouseLocation, 0, 0, &mut f);
+    use crate::screens::editor_form_ffi;
+    let mut changed = None;
+    let mut trigger_details = false;
+    editor_form_ffi::update_model(form as usize, |state| {
+        changed = state.move_pointer(x, y);
+        trigger_details =
+            state.current_tab == crate::screens::editor_groups::TAB_TRIGGERS as usize && !state.viewport.hide_requested;
+    });
+    if changed == Some(None) {
+        editor_form_ffi::record_help(&[], 0);
+    }
+    if trigger_details {
+        if let Some(shell) = direct::form(form) {
+            shell.update_mouse_location(ee_ui::UiPoint { x: x as f32, y: y as f32 });
+        }
+    }
+    if let Some(Some(id)) = changed {
+        editor_form_ffi::record_help(crate::screens::hud_direct::resource_string(id).unwrap_or_default(), 600);
+    }
 }
 
 /// The slider's thumb rectangle (left, top, right, bottom), if `id` is a slider.
@@ -824,11 +844,7 @@ pub(crate) fn dispatch_editor_subscreens_action(form: Cpp, action: editor_subscr
                 editor_subscreens::tech_scroll::scroll(&mut state.tech_lists, call)
             })
         }
-        editor_subscreens::Action::PointerAt { x, y } => {
-            pointer_at(form, x, y);
-            crate::screens::editor_form_ffi::hover_diplomacy(form as usize, x, y);
-            crate::screens::editor_instructions_ffi::hover(form as usize, x, y);
-        }
+        editor_subscreens::Action::PointerAt { x, y } => pointer_at(form, x, y),
         editor_subscreens::Action::ToggleDiplomacy(control) => {
             crate::screens::editor_form_ffi::toggle_diplomacy(form as usize, control);
         }

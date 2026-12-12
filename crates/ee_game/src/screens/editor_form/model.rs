@@ -64,7 +64,6 @@ pub(crate) struct EditorModel {
     pub terrain_preview: Option<crate::screens::editor_terrain::Preview>,
     pub terrain: crate::screens::editor_terrain::TerrainSelection,
     pub map_start: Option<u32>,
-    pub instructions_hover: Option<i64>,
     pub instructions: std::sync::Arc<crate::screens::editor_instructions::Instructions>,
     pub map: std::sync::Arc<crate::screens::editor_map::MapDraft>,
     pub map_elevation: Option<crate::screens::editor_map::MapElevation>,
@@ -214,6 +213,8 @@ impl EditorModel {
 /// Tooltips keep their fitted size while hidden. Only the next hover starts a new timer.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct EditorHelp {
+    pub pointer: [i32; 2],
+    pub(super) resource: Option<i64>,
     pub text: String,
     pub lines: Vec<String>,
     pub rect: [i32; 4],
@@ -224,6 +225,8 @@ pub(crate) struct EditorHelp {
 impl Default for EditorHelp {
     fn default() -> Self {
         Self {
+            pointer: [0; 2],
+            resource: None,
             text: String::new(),
             lines: Vec::new(),
             rect: [0, 0, ee_base::plat_ui::label_fit::TEXT_LABEL_MARGIN as i32, 0],

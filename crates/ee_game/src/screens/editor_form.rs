@@ -65,6 +65,7 @@ pub const EE_SCREENS_SEFM_SAVED_VIEW: u32 = 55;
 pub const EE_SCREENS_SEFM_PANEL: u32 = 59;
 const HANDLE_SLOTS: usize = EE_SCREENS_SEFM_CURRENT_TAB as usize;
 
+mod hover;
 mod model;
 pub(crate) use model::{EditorBrush, EditorModel, SharedEditorModel};
 
