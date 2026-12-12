@@ -957,8 +957,7 @@ fn lobby_host(op: Op, a: isize, b: isize) -> Option<isize> {
     }
 }
 
-/// EELobbyGlueHost.cpp's cases on the game's Rust objects (`None`: the C++ host's): the UI manager's forms and music
-/// (ee_ui direct.rs), the input devices and the platform's window, pointer and text input (ee_base), the game's mouse
+/// EELobbyGlueHost.cpp's cases on the game's Rust objects (`None`: the C++ host's): menu music, the input devices and the platform's window, pointer and text input (ee_base), the game's mouse
 /// record, the random map types, the preferences, the lobby's state and the glue's own entry points.
 #[cfg(not(test))]
 fn host(op: Op, a: isize, b: isize, c: isize) -> Option<isize> {
@@ -988,8 +987,7 @@ fn host(op: Op, a: isize, b: isize, c: isize) -> Option<isize> {
         };
         let w = |x: isize| x as *mut c_void;
         Some(match op {
-            // the server list's columns, the lobby's resources and the glue's entry points
-            Op::SetColumnHandlers => 0,
+            // Lobby resources and the glue's entry points
             Op::ResourceDestroy => {
                 ee_won_lobby::eeresource::ee_won_eeresource_destroy();
                 0
@@ -1172,8 +1170,8 @@ fn host(op: Op, a: isize, b: isize, c: isize) -> Option<isize> {
                 libc::srand(ee_base::time::ee_time_get());
                 0
             }
-            // the UI manager (its Rust object: ee_ui direct.rs)
-            Op::HasUiManager => have!(gUIManager) as isize,
+            // Menu music and frame synchronization.
+            Op::HasSoundManager => have!(gSoundManager) as isize,
             Op::RedrawAll => {
                 ee_base::plat_ui::frame::request_redraw();
                 0
@@ -1270,23 +1268,14 @@ fn host(op: Op, a: isize, b: isize, c: isize) -> Option<isize> {
     }
 }
 
-/// `gUIManager->SetMusicVolume(v)` (the UI manager's Rust object); 0.
 #[cfg(not(test))]
 fn music_volume(v: f32) -> isize {
-    let ui = crate::gamecpp::globals::get!(gUIManager);
-    ee_ui::direct::manager_call_f(
-        ui,
-        ee_ui::managerobj::EeUiManagerCall::SetMusicVolume,
-        0,
-        0,
-        0,
-        &mut [v, 0.0, 0.0, 0.0],
-    );
+    ee_audio::sound::menu_music::set_volume(crate::gamecpp::globals::get!(gSoundManager) as usize, v);
     0
 }
 
 /// The lobby's sounds' host (EELobbySound.cpp's ops; EELobbyGlueHost.cpp's until R6 WON lobby and network round 45):
-/// the UI manager's music volume and the sound manager's samples (both Rust objects).
+/// the sound manager's menu music and samples.
 #[cfg(not(test))]
 unsafe extern "C" fn sound_host(_: *mut c_void, op: ee_won_lobby::eesound::EeWonEeSoundOp, a: isize) -> isize {
     use crate::gamecpp::globals::{get, have};
@@ -1294,7 +1283,6 @@ unsafe extern "C" fn sound_host(_: *mut c_void, op: ee_won_lobby::eesound::EeWon
     use ee_won_lobby::eesound::EeWonEeSoundOp as S;
     let m = || get!(gSoundManager) as usize;
     match op {
-        S::HasUiManager => have!(gUIManager) as isize,
         S::MusicVolumeOn => music_volume(crate::gamecpp::global_objects::with_pref(|p| p.mMusicVolume)),
         S::MusicVolumeOff => music_volume(0.0),
         S::HasSoundManager => have!(gSoundManager) as isize,

@@ -12,7 +12,7 @@
 
 use crate::gamecpp::pobj;
 use std::ffi::{c_void, CStr};
-use std::sync::atomic::{AtomicI64, AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicI64, AtomicPtr, AtomicUsize, Ordering};
 
 use ee_base::math::types::GeRectangle;
 use ee_base::util::fp;
@@ -101,7 +101,7 @@ pub(crate) fn global_font(k: usize) -> (u8, bool, i64) {
 }
 
 /// The font globals in [`FONTS`] order (were Empire Earth.cpp's `kFonts`).
-fn font_slot(k: usize) -> &'static core::sync::atomic::AtomicPtr<c_void> {
+fn font_slot(k: usize) -> &'static AtomicPtr<c_void> {
     use super::globals as g;
     [
         &g::gFontArial8,
@@ -189,6 +189,13 @@ pub fn startup_strtoul(text: &[u8]) -> u32 {
     }
 }
 
+/// Clear a graphics-owned slot before the final release. A repeated shutdown has
+/// no reference to release, even after a partial graphics startup.
+fn take_font<T>(slot: &AtomicPtr<T>) -> Option<P> {
+    let ptr = slot.swap(core::ptr::null_mut(), Ordering::Relaxed);
+    (!ptr.is_null()).then_some(ptr as P)
+}
+
 /// The fonts' release order (EEGraphicsShutdown): the Times New Roman fonts first, then the others in creation
 /// order.
 fn font_release_order() -> impl Iterator<Item = usize> {
@@ -238,8 +245,8 @@ fn game_ui(slot: usize) {
         UI_RELOAD_ICONS => {
             let _ = crate::screens::status_box_calls::ffi::ee_screens_sb_reload_icons();
         }
-        UI_MINIMAP_LOAD_MEDIA => crate::screens::mini_map_calls::ffi::ee_screens_mm_load_media(),
-        UI_MINIMAP_UNLOAD_MEDIA => crate::screens::mini_map_calls::ffi::ee_screens_mm_unload_media(),
+        UI_MINIMAP_LOAD_MEDIA => crate::iced_ui::minimap_flare::load(),
+        UI_MINIMAP_UNLOAD_MEDIA => crate::iced_ui::minimap_flare::unload(),
         _ => unreachable!("unexpected game_ui slot {slot}"),
     }
     #[cfg(test)]
@@ -465,8 +472,7 @@ pub fn ee_gamecpp_startup_graphics() {
                 .assign_bytes(super::wstr::obj(resource_name.0).bytes());
         }
         let font = super::app_direct_ops::font_create(font_name.0, bold, size) as *mut c_void;
-        // SAFETY: the font global's storage, written on the start-up thread as the C++ did
-        font_slot(k).store(font, core::sync::atomic::Ordering::Relaxed);
+        font_slot(k).store(font, Ordering::Relaxed);
         verify(!font.is_null(), line);
     }
     let r = register_shutdown(graphics_shutdown);
@@ -805,8 +811,9 @@ pub fn ee_gamecpp_startup_graphics_shutdown() {
     super::app_direct_ops::screen_set_mode(screen() as u32, ORIGINAL_VIDEO_MODE.load(Ordering::Relaxed) as u32);
     super::app_direct_ops::screen_release_window();
     for k in font_release_order() {
-        // SAFETY: the font global's storage
-        super::release_counted(font_slot(k).load(core::sync::atomic::Ordering::Relaxed) as P);
+        if let Some(font) = take_font(font_slot(k)) {
+            super::release_counted(font);
+        }
     }
     super::utilities::display_clear();
     super::app_direct_ops::delete_game_window();
@@ -1441,8 +1448,6 @@ pub fn ee_gamecpp_startup_database() {
         load_table(k, load, line);
         k += 1;
     }
-    let r = crate::gamecpp::sim_calls::ui_initialize();
-    verify(r == KESE_OK, 0x47a);
     let directory = super::OwnedPtr::new(super::file_spec_new(), super::file_spec_delete);
     // the user folders: data\Campaigns, data\Saved Games, data\Scenarios, Users, Users\default, its civilizations
     for (k, volume) in [(1usize, true), (2, true), (3, false), (4, false), (5, false)] {
@@ -1529,7 +1534,7 @@ pub fn ee_gamecpp_startup_game_objects() {
     );
     super::new_ui_manager();
     verify(crate::gamecpp::globals::have!(gUIManager), 0x50a);
-    ee_base::input::bindings::record_mouse_orientation(!super::global_objects::with_pref(|p| {
+    ee_base::input::bindings::initialize_mouse_buttons(!super::global_objects::with_pref(|p| {
         p.mRightHandMouseOrientation
     }));
     super::globals::set!(gArtificialIntelligence, Box::into_raw(Box::new(0u8)).cast());
@@ -1705,6 +1710,19 @@ mod tests {
         assert_eq!(startup_strtoul(b"abc"), 0);
         assert_eq!(startup_strtoul(b""), 0);
         assert_eq!(startup_strtoul(b"99999999999999999999999"), u32::MAX);
+    }
+
+    #[test]
+    fn a_graphics_font_slot_yields_its_reference_once_per_startup() {
+        let slot = AtomicPtr::new(core::ptr::null_mut());
+        assert_eq!(take_font(&slot), None);
+        for storage in &mut [0_u8, 1] {
+            let ptr = core::ptr::from_mut(storage);
+            slot.store(ptr, Ordering::Relaxed);
+            assert_eq!(take_font(&slot), Some(ptr as P));
+            assert!(slot.load(Ordering::Relaxed).is_null());
+            assert_eq!(take_font(&slot), None);
+        }
     }
 
     #[test]

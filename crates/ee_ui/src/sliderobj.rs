@@ -168,10 +168,10 @@ impl EeUiSlider {
         let f = self.fields();
         let bitmap = f.thumb_bitmap as isize;
         let at = f.copied_thumb.top_left();
-        crate::draw2d::bitmap_set_location(bitmap, at.x, at.y, || {
+        crate::geometry::bitmap_set_location(bitmap, at.x, at.y, || {
             self.host.op_point(Op::BitmapSetLocation, bitmap, at)
         });
-        crate::draw2d::bitmap(bitmap, || self.host.op(Op::BitmapDraw, bitmap, 0, 0, 0))
+        self.host.op(Op::BitmapDraw, bitmap, 0, 0, 0)
     }
 
     pub fn set_location(&self, at: UiPoint) {
@@ -179,7 +179,7 @@ impl EeUiSlider {
         let scale = self.host.get_point(Op::DragBarScale, 0);
         let bitmap = self.fields().thumb_bitmap as isize;
         let mut b = [scale.x * thickness * 0.05, scale.y * thickness * 0.05, 0.0, 0.0];
-        crate::draw2d::bitmap_set_scale(bitmap, b[0], b[1], || {
+        crate::geometry::bitmap_set_scale(bitmap, b[0], b[1], || {
             self.host.op_f(Op::BitmapSetScale, bitmap, 0, 0, 0, &mut b)
         });
     }

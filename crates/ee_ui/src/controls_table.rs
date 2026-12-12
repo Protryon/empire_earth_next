@@ -25,6 +25,7 @@ const BITMAP: u32 = T::kDbControlBitmap as u32;
 pub use ee_base::plat_ui::control::font_scales_to_window;
 
 /// `kScrollBarWidth`: a combo box's closed height when its font is not scaled to it.
+#[cfg(test)]
 const SCROLL_BAR_WIDTH: f32 = 20.0;
 
 /// One record of the controls database file (`UIDbControl`, 860 bytes on every target).
@@ -435,6 +436,7 @@ pub(crate) fn font_rect(rect: &UiRect, exclusive: bool) -> UiRect {
 
 /// `CreateComboBox`: the closed box's rectangle (the font's height plus the borders tall when the font is scaled to
 /// the control, else 20 pixels) and the list's height (the rest of the control's rectangle, at least 1).
+#[cfg(test)]
 pub fn combo_list(rect: &UiRect, scale_to_control: bool, font_height: i32, border: i32) -> (UiRect, i32) {
     let bottom = if scale_to_control {
         rect.top + (font_height as f32 + border as f32 * 2.0)

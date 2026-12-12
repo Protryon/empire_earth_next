@@ -35,7 +35,6 @@ const BASE: u32 = EE_SCREENS_SH_BASE;
 #[test]
 fn every_kind_is_made_with_its_class_name() {
     let names = [
-        (EE_SCREENS_SK_COLOR, "EEUIBColor"),
         (EE_SCREENS_SK_EFFECT_COMBO, "EESETSEComboBox"),
         (EE_SCREENS_SK_SCENARIO_COMBO, "EESETSEScenarioComboBox"),
         (EE_SCREENS_SK_PLAYER_COMBO, "EESETSUICBPlayer"),
@@ -45,30 +44,6 @@ fn every_kind_is_made_with_its_class_name() {
         assert_eq!(make_kind(k, &[]).unwrap().name().to_str().unwrap(), n);
     }
     assert!(make_kind(0, &[]).is_none());
-}
-
-#[test]
-fn the_colour_button_steps_and_wraps() {
-    let h = Rec::new(&[]);
-    let k = make_kind(EE_SCREENS_SK_COLOR, &[15]).unwrap();
-    k.init(&ctx(&h));
-    assert_eq!(h.ops(), vec![(EE_SCREENS_SH_BG_PLAYER_COLOR, 15, 0), (EE_SCREENS_SH_BG_OPACITY, 0, 0)]);
-    // left: 16 wraps to 0, then the base's release
-    h.calls.borrow_mut().clear();
-    k.virt(&ctx(&h), EE_SCREENS_SV_MOUSE_L_UP, 0, 0, &mut [0.0; 4]);
-    assert_eq!(h.ops(), vec![(EE_SCREENS_SH_BG_PLAYER_COLOR, 0, 0), (BASE + EE_SCREENS_SV_MOUSE_L_UP, 0, 0)]);
-    let mut f = [0.0; 4];
-    assert_eq!(k.op(&ctx(&h), EE_SCREENS_SKOP_COLOR, 0, 0, &mut f), 0);
-    // right: one below 0 wraps to 15; the release returns 0
-    h.calls.borrow_mut().clear();
-    assert_eq!(k.virt(&ctx(&h), EE_SCREENS_SV_MOUSE_R_UP, 0, 0, &mut f), 0);
-    assert_eq!(k.op(&ctx(&h), EE_SCREENS_SKOP_COLOR, 0, 0, &mut f), 15);
-    // a right press is the base's left press
-    h.calls.borrow_mut().clear();
-    k.virt(&ctx(&h), EE_SCREENS_SV_MOUSE_R_DOWN, 0, 0, &mut f);
-    assert_eq!(h.ops(), vec![(BASE + EE_SCREENS_SV_MOUSE_L_DOWN, 0, 0)]);
-    k.op(&ctx(&h), EE_SCREENS_SKOP_SET_COLOR, 7, 0, &mut f);
-    assert_eq!(k.op(&ctx(&h), EE_SCREENS_SKOP_COLOR, 0, 0, &mut f), 7);
 }
 
 #[test]

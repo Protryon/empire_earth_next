@@ -23,7 +23,7 @@ use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use crate::eegame::{game_call, game_call4, EeWonEeGameCall as GC};
 use crate::eeresource::EE_RESOURCES;
 #[cfg(test)]
-use crate::lobbydlg::EeWonLobbyDlgCall as DC;
+use tests::ConnectCall as DC;
 
 /// A text's kind (the `value` it goes with).
 #[repr(u32)]
@@ -87,39 +87,46 @@ pub enum EeWonEeGlueOp {
     /// `((LobbyGame*)a)->GetIsHost()` (0 or 1).
     GameIsHost,
     /// `((ServerDetailsItem*)a)->mGame.get()`.
+    #[cfg(test)]
     ItemGame,
-    /// `((LobbyRustDialog*)a)->mLobbyDlg`.
-    DialogRust,
     /// `((RefCount*)a)->AddRef()`.
-    AddRef,
+    AddRef = 6,
     /// `((RefCount*)a)->Release()`.
     Release,
     // ---- drawing and texts (a text: kind `b`, value `c`)
     /// `((Graphics*)a)->SetColor(b)`.
+    #[cfg(test)]
     SetColor,
     /// `((Graphics*)a)->DrawString(text, d, e)`.
+    #[cfg(test)]
     DrawText,
     /// `g->mFont->GetStringWidth(text, 0, text.length())` of the Graphics `a`.
+    #[cfg(test)]
     TextWidth,
     /// `((Graphics*)a)->mFont->GetHeight()`.
+    #[cfg(test)]
     FontHeight,
     /// `((MultiListArea*)a)->mFont->GetHeight()`.
+    #[cfg(test)]
     ListFontHeight,
     /// `text.findNoCase(*(const GUIString*)d, 0)`.
+    #[cfg(test)]
     TextFind,
     /// `textA.CompareNoCase(textB)` (text A: kind `a`, value `b`; text B: kind `c`, value `d`).
+    #[cfg(test)]
     TextCompareNoCase,
     /// `GUIStringData* a`'s length (`mLength`); `b` non-NULL: its units copied to the `uint32_t*` `b`.
-    StringUnits,
+    StringUnits = 15,
     // ---- EELobbyInit
     /// The column `a` (0 "Epoch", 1 "MapType") of `ServerListCtrl::GetColumnInfo`: its paint, compare and filter
     /// functions set to the host's.
+    #[cfg(test)]
     SetColumnHandlers,
     /// The game, player, server details item and config factories set.
+    #[cfg(test)]
     SetFactories,
-    /// `EELobbyResource_Init(NULL)`, the five component allocators added to it, `EELobbyAddResources` and
-    /// `LobbyAddComponentLoader` (the component getter).
-    AddResources,
+    /// Load session resources before initializing game option lists.
+    AddResources = 18,
     /// `LobbyAddGameOption(a ? "MapType" : "Epoch", text, true)`.
     AddGameOption,
     /// `EERMGetNumberOfGenerators()`.
@@ -129,14 +136,17 @@ pub enum EeWonEeGlueOp {
     /// `LobbySetProductName(L"EEAOC", NULL)`.
     SetProductName,
     /// `((ComboBox*)a)->Clear(true)`.
+    #[cfg(test)]
     ComboClear,
     /// `((ComboBox*)a)->AddString(EELobbyToGUIString(EERMGetGeneratorDisplayName(b)))`.
+    #[cfg(test)]
     ComboAddMapType,
     /// `SafeGetComponent(a, ptr, b ? "EELobbyConnectDialog" : "EELobbyFileDialog", __FILE__, 329 or 328)` into a
     /// local `SmartPtr`: the dialog with a reference added.
+    #[cfg(test)]
     FindDialog,
     /// `EELobbyClose()`.
-    LobbyClose,
+    LobbyClose = 26,
     /// `EELobbyResource_Destroy()`.
     ResourceDestroy,
     /// `GetLobbyConfig()`.
@@ -242,9 +252,10 @@ pub enum EeWonEeGlueOp {
     /// ... and taken back.
     LocksRetake,
     /// `LobbyRun()`.
+    #[cfg(test)]
     LobbyRun,
     /// `EELobbyPostAction(EELobbyStartHostedGame)`.
-    PostStartHostedGame,
+    PostStartHostedGame = 76,
     /// `EELobbyShowGameScreen()`.
     #[cfg(test)]
     ShowGameScreen,
@@ -284,59 +295,14 @@ pub enum EeWonEeGlueOp {
     CoreSetPumpThread,
     /// `gEELobbyWindowManager->Startup()`.
     CoreStartup,
-    /// `gEELobbyRootWindow = new PlatWindowManager`.
-    #[cfg(test)]
-    RootNew,
-    /// `gEELobbyRootWindow->SetPopupsInOwnWindow(false)`.
-    #[cfg(test)]
-    RootNoPopupWindows,
-    /// `JPGDecoder::Add(&gEELobbyRootWindow->mImageDecoder)`.
-    #[cfg(test)]
-    RootAddJpg,
-    /// `PNGDecoder::Add(&gEELobbyRootWindow->mImageDecoder)`.
-    #[cfg(test)]
-    RootAddPng,
     /// Install the sound decoder before loading the localized lobby resources.
     RootSoundDecoder = 309,
     /// `gRasterizer->GetSecondarySurface(gScreenIndex)`.
     SecondarySurface,
-    /// `gEELobbyRootWindow->SetSurfaceSize(1024, 768)` (the lobby surface's size).
-    #[cfg(test)]
-    RootSetSurfaceSize,
-    /// `gEELobbyRootWindow->SetEventForward(EELobbyForwardEvent)`.
-    #[cfg(test)]
-    RootSetEventForward,
-    /// `gEELobbyPlatformWindow = CreateNativeWindow()`.
-    #[cfg(test)]
-    WindowNew = 313,
-    /// `((PlatGUIWindow*)gEELobbyPlatformWindow.get())->SetForwardKeyMsgToParent(true)`.
-    #[cfg(test)]
-    WindowForwardKeys,
-    /// `gGamePreferences.mSettings.mFullScreen`.
-    #[cfg(test)]
-    FullScreen = 315,
-    /// `gEELobbyPlatformWindow->SetStyle(a)`.
-    #[cfg(test)]
-    WindowSetStyle,
-    /// `gEELobbyPlatformWindow->Create(WONRectangle(0, 0, 100, 100))`.
-    #[cfg(test)]
-    WindowCreate,
     /// `EELobbyInit()`.
     GlueInit = 318,
-    /// `LobbyGetContainer()` with a reference.
-    #[cfg(test)]
-    ScreenHold,
-    /// `root->Fn2F6140((Container*)a, 3, root, 0, 0, 0, 0, 0)` of the lobby window's root.
-    #[cfg(test)]
-    RootLayoutScreen,
-    /// `root->AddChild((Container*)a)` of the lobby window's root.
-    #[cfg(test)]
-    RootAddScreen,
     /// `LobbyStart()`.
     LobbyStart = 322,
-    /// `gEELobbyPlatformWindow.get() != NULL`.
-    #[cfg(test)]
-    WindowExists,
     /// `gGameWindow->GetOSRepresentation()`.
     GameOsWindow = 324,
     /// `gMouse != NULL`.
@@ -349,9 +315,6 @@ pub enum EeWonEeGlueOp {
     SurfaceWidth,
     /// `(long)((GESurface*)a)->GetHeight()`.
     SurfaceHeight,
-    /// `gEELobbyPlatformWindow->Show(a != 0)`.
-    #[cfg(test)]
-    WindowShow,
     /// `EELobbyLock()`.
     LobbyLock = 331,
     /// `EELobbyUnlock()`.
@@ -382,16 +345,10 @@ pub enum EeWonEeGlueOp {
     MouseWarp,
     /// `PlatMouseGetState((PlatWindow*)a, &((int32_t*)b)[0], &((int32_t*)b)[1])`.
     MouseGetState,
-    /// `gEELobbyPlatformWindow->InvalidateRoot()`.
-    #[cfg(test)]
-    WindowInvalidateRoot,
     /// `gUIManager->RedrawAll()`.
     RedrawAll = 347,
     /// `gMouse->SetPosition(GE2DPoint(((const float*)a)[0], ((const float*)a)[1]))`.
     MouseSetPosition,
-    /// `gEELobbyRootWindow->CloseAllWindows()`.
-    #[cfg(test)]
-    RootCloseAll,
     /// `LobbyShutdown()`.
     GlueLobbyShutdown = 350,
     /// `gEELobbyWindowManager->Shutdown()`.
@@ -400,15 +357,9 @@ pub enum EeWonEeGlueOp {
     CoreDelete,
     /// `gEELobbyWindowManager = NULL`.
     CoreClear,
-    /// `gEELobbyPlatformWindow = NULL`.
-    #[cfg(test)]
-    WindowClear,
-    /// `gEELobbyRootWindow = NULL`.
-    #[cfg(test)]
-    RootClear,
-    /// `gUIManager != NULL`.
-    HasUiManager = 356,
-    /// `gUIManager->SetMusicVolume(gGamePreferences.GetSettings().GetMusicVolume())`.
+    /// Menu music is available when the sound manager is live.
+    HasSoundManager = 356,
+    /// Restore the configured volume when leaving the lobby.
     MusicVolumeRestore,
     // R6 WONLobby round 30: the statements of the network game functions (eegamefn.rs)
     /// `sEELobbyHostMe = EEGameOptionsPlayer()` (EELobbyHostGame's player).
@@ -532,39 +483,18 @@ pub enum EeWonEeGlueOp {
     /// `GlueText(a, b)` held (one reference given back with `Release`; in the game gluesplit.rs makes it).
     TextHeld = 500,
     /// `((Graphics*)a)->mFont->GetStringWidth(text, 0, length)` of the held text `b`.
+    #[cfg(test)]
     GfxTextWidthHeld,
-    /// `sEELobbyResources = EELobbyResource_Init(NULL)`.
-    ResInit,
-    /// `sEELobbyResources->AddAllocator("GameOptionsCtrl", NewConfigOf<ContainerConfig>, EELobbyNewCtrl<GameOptions>)`.
-    ResAllocGameOptions,
-    /// `.. ("PlayerOptionsCtrl", NewConfigOf<ContainerConfig>, EELobbyNewCtrl<PlayerOptions>)`.
-    ResAllocPlayerOptions,
-    /// `.. ("EELobbyColorButton", NewConfigOf<EeWonCfgKind::Button>, NewComponentOf<EELobbyColorButton>)`.
-    ResAllocColorButton,
-    /// `.. ("EELobbyFileDialog", NewConfigOf<EeWonCfgKind::Dialog>, NewLobbyDialog<File>)`.
-    ResAllocFileDialog,
-    /// `.. ("EELobbyConnectDialog", NewConfigOf<EeWonCfgKind::Dialog>, NewLobbyDialog<Connect>)`.
-    ResAllocConnectDialog,
-    /// `sEELobbyResources->AddConfig("LobbyGlobal", NULL)->AddSound("LobbyMusic", new EELobbyMusic(..))`.
-    ResAddMusic,
-    /// `LobbyAddComponentLoader(sEELobbyResources.mPtr, EELobbyGetComponents)`.
-    ResAddLoader,
-    /// `sEELobbyResources = NULL` (the original's local going out of scope).
-    ResDone,
     /// `sEELobbyColor = EEGetPlayerColor(a)`.
-    PlayerColorGet,
+    PlayerColorGet = 511,
     /// `*(float*)a = sEELobbyColor.GetRed()`.
     PlayerColorRed,
     /// `*(float*)a = sEELobbyColor.GetGreen()`.
     PlayerColorGreen,
     /// `*(float*)a = sEELobbyColor.GetBlue()`.
     PlayerColorBlue,
-    /// `SafeGetComponent(a, ptr, "EELobbyConnectDialog", "EELobbyInit.cpp", 329)`: held.
-    FindConnectDialog,
-    /// `SafeGetComponent(a, ptr, "EELobbyFileDialog", "EELobbyInit.cpp", 328)`: held.
-    FindFileDialog,
     /// `new EELobbySavedGame`.
-    SaveAlloc,
+    SaveAlloc = 517,
     /// `((EELobbySavedGame*)a)->mSpec.SetFile((const char*)b)`.
     SaveSetFile,
     /// `sEELobbySaveLength = 0`.
@@ -601,11 +531,6 @@ pub enum EeWonEeGlueOp {
     UiLockCopy,
     /// `gWorld.mLock->WriteLock()`.
     WorldWriteLock,
-    // ---- R6 WON round 33
-    /// `((GUIStringData*)a)->mLength`.
-    StringLength = 600,
-    /// `(uint32_t)((GUIStringData*)a)->mText[b]`.
-    StringUnitAt,
     /// `new EEALobbyAction((void (*)())a)` (EELobbyPostAction's action; R6 WON round 35).
     ActionNew = 650,
     /// `gUserInterface->PostAction((EEALobbyAction*)a)`.
@@ -730,32 +655,44 @@ pub enum EeWonEeGlueCall {
     /// `EELobbyInit()`.
     Init = 1,
     /// `EELobbyServerDetailsItem::PaintDetailsHook(*(Graphics*)b)` of the item `a`.
+    #[cfg(test)]
     PaintDetails,
     /// `GetDetailsHeightHook((MultiListArea*)a)`.
+    #[cfg(test)]
     DetailsHeight,
     /// The epoch column's paint of the item `b` into the Graphics `a`.
+    #[cfg(test)]
     EpochPaint,
     /// The epoch column's order of the items `a` and `b`.
+    #[cfg(test)]
     EpochCompare,
     /// The epoch column's filter: whether the item `a` stays for the filter text `*(const GUIString*)b` (0 or 1).
+    #[cfg(test)]
     EpochKeep,
+    #[cfg(test)]
     MapTypePaint,
+    #[cfg(test)]
     MapTypeCompare,
+    #[cfg(test)]
     MapTypeKeep,
     /// The component getter of the config `a` (the file and connect dialogs).
+    #[cfg(test)]
     GetComponents,
     /// `EELobbyShutdown()`.
-    Shutdown,
+    Shutdown = 11,
     /// `EELobbyGetFileTransferPort()`.
     FileTransferPort,
     /// `EELobbyGetFileDialog()`.
+    #[cfg(test)]
     FileDialog,
     /// `EELobbyGetConnectDialog()`.
+    #[cfg(test)]
     ConnectDialog,
     /// `EELobbyRunConnectDialog()` (0 or 1).
+    #[cfg(test)]
     RunConnectDialog,
     /// `EELobbySetSlotConnected(a, b != 0)`.
-    SetSlotConnected,
+    SetSlotConnected = 16,
     /// `EELobbyCancelConnectDialog()`.
     CancelConnectDialog,
     /// `EELobbyPostConnectStatus(a != 0)`.
@@ -769,9 +706,10 @@ pub enum EeWonEeGlueCall {
     /// `EELobbyLoadSavedGame((const char*)a)` (0 or 1).
     LoadSavedGame,
     /// `EELobbyFillMapTypeCombo((ComboBox*)a)`: its op is the host's; the loop is here.
+    #[cfg(test)]
     FillMapTypeCombo,
     /// `EELobbySetDefaultGameOptions((EELobbyGame*)a)`.
-    SetDefaultGameOptions,
+    SetDefaultGameOptions = 24,
     /// `EELobbyFillGameOptions(*(EEGameOptionsPlayer*)a)`.
     FillGameOptions,
     /// `EELobbySyncNetworkAdapter()`.
@@ -984,11 +922,10 @@ impl EeWonEeGlue {
         self.game(game, GC::GetOption, option, 0) as i32
     }
 
-    /// A call on a C++ lobby dialog's Rust object (`mLobbyDlg`).
+    /// Only the recorded EE glue sequences have a synchronous connect dialog.
     #[cfg(test)]
     fn dialog(&self, dialog: isize, call: DC, a: isize, b: isize) -> isize {
-        let id = self.op1(Op::DialogRust, dialog);
-        crate::lobbydlg::lookup(id).map_or(0, |d| d.call(call, a, b, 0))
+        tests::connect(dialog, call, a, b)
     }
 
     /// A `GUIStringData`'s units (`StringUnits`), for the name comparisons (`GUIStringData::Compare`).
@@ -1017,6 +954,7 @@ impl EeWonEeGlue {
     // ---- EELobbyServerDetailsItem
 
     /// GetOptionText(option, first, count): the resource string `first + value` below `count`, else empty.
+    #[cfg(test)]
     fn option_text(&self, game: isize, option: isize, first: isize, count: u32) -> (T, isize) {
         let v = self.option(game, option) as u32;
         if v < count {
@@ -1027,6 +965,7 @@ impl EeWonEeGlue {
     }
 
     /// GetEpochText(start): option 15 is the sixteenth epoch's name.
+    #[cfg(test)]
     fn epoch_text(&self, game: isize, start: bool) -> (T, isize) {
         let option = if start { 4 } else { 5 };
         if self.option(game, option) == 15 {
@@ -1045,6 +984,7 @@ impl EeWonEeGlue {
     }
 
     /// EELobbyGetMapTypeName(index): a random map type's name, empty outside the generators.
+    #[cfg(test)]
     fn map_type_name(&self, index: i32) -> (T, isize) {
         if index >= 0 && (index as u32 as isize) < self.op1(Op::NumMapTypes, 0) {
             (T::MapType, index as isize)
@@ -1054,6 +994,7 @@ impl EeWonEeGlue {
     }
 
     /// EELobbyGetMapTypeText(game): the random map type's name, or the second game type's for the others.
+    #[cfg(test)]
     fn map_type_text(&self, game: isize) -> (T, isize) {
         if self.option(game, 0) == 0 {
             let i = self.option(game, 2);
@@ -1150,6 +1091,7 @@ impl EeWonEeGlue {
         }
     }
 
+    #[cfg(test)]
     fn compare_epochs(&self, a: isize, b: isize) -> isize {
         let ga = self.op1(Op::ItemGame, a);
         let gb = self.op1(Op::ItemGame, b);
@@ -1157,6 +1099,7 @@ impl EeWonEeGlue {
         self.option(ga, 4).wrapping_sub(vb) as isize
     }
 
+    #[cfg(test)]
     fn keep(&self, t: (T, isize), filter: isize) -> bool {
         self.op(Op::TextFind, 0, t.0 as isize, t.1, filter, 0, 0) as i32 >= 0
     }
@@ -1164,9 +1107,12 @@ impl EeWonEeGlue {
     // ---- EELobbyInit
 
     fn init(&self) {
-        self.op1(Op::SetColumnHandlers, 0);
-        self.op1(Op::SetColumnHandlers, 1);
-        self.op1(Op::SetFactories, 0);
+        #[cfg(test)]
+        {
+            self.op1(Op::SetColumnHandlers, 0);
+            self.op1(Op::SetColumnHandlers, 1);
+            self.op1(Op::SetFactories, 0);
+        }
         self.op1(Op::AddResources, 0);
         for i in 0..16 {
             self.op(Op::AddGameOption, 0, T::Resource as isize, i, 0, 0, 0);
@@ -1728,8 +1674,6 @@ impl EeWonEeGlue {
         use EeWonEeGlueCall as C;
         match call {
             C::Init => self.init(),
-            #[cfg(not(test))]
-            C::PaintDetails | C::DetailsHeight | C::EpochPaint | C::MapTypePaint | C::FillMapTypeCombo => return 0,
             #[cfg(test)]
             C::PaintDetails => self.paint_details(a, b),
             #[cfg(test)]
@@ -1740,7 +1684,9 @@ impl EeWonEeGlue {
                 let t = self.epoch_text(game, true);
                 self.draw(a, t, 0, 0);
             }
+            #[cfg(test)]
             C::EpochCompare => return self.compare_epochs(a, b),
+            #[cfg(test)]
             C::EpochKeep => {
                 let game = self.op1(Op::ItemGame, a);
                 let t = self.epoch_text(game, true);
@@ -1752,20 +1698,19 @@ impl EeWonEeGlue {
                 let t = self.map_type_text(game);
                 self.draw(a, t, 0, 0);
             }
+            #[cfg(test)]
             C::MapTypeCompare => {
                 let ta = self.map_type_text(self.op1(Op::ItemGame, a));
                 let tb = self.map_type_text(self.op1(Op::ItemGame, b));
                 return self.op(Op::TextCompareNoCase, ta.0 as isize, ta.1, tb.0 as isize, tb.1, 0, 0) as i32 as isize;
             }
+            #[cfg(test)]
             C::MapTypeKeep => {
                 let t = self.map_type_text(self.op1(Op::ItemGame, a));
                 return self.keep(t, b) as isize;
             }
             #[cfg(test)]
             C::GetComponents => self.get_components(a),
-            // Preserve the numbered calls for golden replays. The game has no dialog handles.
-            #[cfg(not(test))]
-            C::GetComponents | C::FileDialog | C::ConnectDialog | C::RunConnectDialog => return 0,
             C::Shutdown => self.shutdown(),
             C::FileTransferPort => return self.file_transfer_port(),
             #[cfg(test)]

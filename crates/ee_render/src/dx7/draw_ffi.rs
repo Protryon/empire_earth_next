@@ -3,13 +3,11 @@
 
 use core::ffi::c_void;
 
-use crate::dx7::draw::*;
-use crate::dx7::draw2d::{self, Draw2DHost};
+use crate::dx7::draw2d::{self, Draw2DHost, Handle, LongResult};
 use crate::dx7::gx::{yield_now, RawDevice, RawGx, RawHost};
 use crate::dx7::rastobj::{EeDx7RastOp, EeDx7Rasterizer};
 use crate::dx7::state::ScreenState;
 use crate::dx7::vertex::Dx7StdColorVertex;
-use crate::ge::bmpobj::{ee_ge_bmp_texture, ee_ge_bmp_vertices};
 use crate::ge::cppobj;
 use crate::ge::prim::{ee_ge_prim_texture, ee_ge_prim_vertices, EeGePrim};
 use crate::ge::rastobj::{ee_ge_rast_get, EeGeRastVal};
@@ -46,7 +44,7 @@ impl Host {
     }
 }
 
-impl DrawHost for Host {
+impl Draw2DHost for Host {
     fn enter(&mut self) {
         self.lock(EeDx7RastOp::LockEnter);
     }
@@ -60,10 +58,6 @@ impl DrawHost for Host {
     fn set_texture(&mut self, texture: Handle) {
         // SAFETY: as above
         unsafe { EeDx7Rasterizer::set_texture(self.rast, texture, self.screen) };
-    }
-    fn set_shading_color_source(&mut self, source: u32) {
-        // SAFETY: as above
-        unsafe { (&*self.rast).set_shading_color_source(source as u32, self.screen) };
     }
     fn lock_vb(&mut self, count: u32) -> *mut Dx7StdColorVertex {
         // SAFETY: the record is live for the draw call (`LockVB`)
@@ -82,30 +76,8 @@ impl DrawHost for Host {
     fn draw_primitive(&mut self, primitive: u32, start: u32, count: u32) -> i32 {
         self.device().draw_primitive(primitive, self.vb(), start, count)
     }
-    fn draw_indexed(&mut self, primitive: u32, start: u32, count: u32, indices: *const u16, n: u32) -> i32 {
-        self.device().draw_indexed(primitive, self.vb(), start, count, indices, n)
-    }
     fn yield_now(&mut self) {
         yield_now();
-    }
-}
-
-/// Element `index` of a `GELine` array: each element is one pointer, its Rust object (ee_ge prim.rs).
-///
-/// # Safety
-/// `array` holds more than `index` elements.
-unsafe fn prim_at(array: Handle, index: u32) -> *const EeGePrim {
-    *array.cast::<*const EeGePrim>().add(index as usize)
-}
-
-// a bitmap is its Rust object (`GEBitmap::GetRust`), a line a C++ array of them; the vertices are
-// the C++ vertex array's
-impl Draw2DHost for Host {
-    fn bitmap_texture(&mut self, bitmap: Handle) -> Handle {
-        unsafe { ee_ge_bmp_texture(bitmap.cast(), self.screen) }
-    }
-    fn bitmap_vertices(&mut self, bitmap: Handle) -> *mut Dx7StdColorVertex {
-        unsafe { cppobj::vertices(ee_ge_bmp_vertices(bitmap.cast()) as usize) as *mut Dx7StdColorVertex }
     }
     fn line_texture(&mut self, lines: Handle) -> Handle {
         unsafe { ee_ge_prim_texture(prim_at(lines, 0), self.screen) }
@@ -122,10 +94,12 @@ impl Draw2DHost for Host {
         }
     }
 }
-
-pub unsafe fn ee_dx7r_draw_bitmap(rast: *mut EeDx7Rasterizer, screen: u32, bitmap: Handle) -> i32 {
-    let mut h = Host::new(&mut *rast, screen);
-    draw2d::draw_bitmap(&mut h, bitmap)
+/// Element `index` of a `GELine` array: each element is one pointer, its Rust object (ee_ge prim.rs).
+///
+/// # Safety
+/// `array` holds more than `index` elements.
+unsafe fn prim_at(array: Handle, index: u32) -> *const EeGePrim {
+    *array.cast::<*const EeGePrim>().add(index as usize)
 }
 
 pub unsafe fn ee_dx7r_draw_lines(rast: *mut EeDx7Rasterizer, screen: u32, lines: Handle, count: u32) -> i32 {

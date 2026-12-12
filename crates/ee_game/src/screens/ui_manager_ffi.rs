@@ -51,24 +51,19 @@ pub fn ee_screens_ui_manager_construct(call: *mut c_void) {
 pub unsafe fn ee_screens_ui_manager_new(rec: *mut EeScreensUiManagerFields) {
     #[cfg(not(test))]
     {
-        fn create_bg(manager: usize, table: usize) -> usize {
-            crate::screens::ui_manager_calls::create_background(&mut crate::screens::game_cpp::Ffi, manager, table)
-        }
         fn create_ctl(manager: usize, table: usize) -> usize {
             crate::screens::ui_manager_calls::create_control(&mut crate::screens::game_cpp::Ffi, manager, table)
-        }
-        fn create_form(manager: usize, data: usize) -> usize {
-            crate::screens::ui_manager_calls::create_form(&mut crate::screens::game_cpp::Ffi, manager, data)
         }
         unsafe fn db_find_file(path: *mut c_void, name: *const core::ffi::c_char, out: *mut *mut c_void) -> i32 {
             crate::gamecpp::db_text::ee_gamecpp_db_find_file(path, name, out)
         }
         ee_ui::lle_hosts::register_manager_hooks(ee_ui::lle_hosts::ManagerHooks {
-            creates_toolkit_form: crate::iced_ui::creates_toolkit_form,
+            hud: ee_ui::lle_hosts::HudFactory {
+                id: crate::screens::ui_manager_calls::EE_SCREENS_UMC_FORM_MAIN_GAME,
+                create: crate::screens::ui_make::new_hud,
+            },
             creates_toolkit_control: crate::iced_ui::creates_toolkit_control,
-            create_background: create_bg,
             create_control: create_ctl,
-            create_form,
             create_control_event: |id| {
                 crate::screens::ui_manager_calls::game_event(&mut crate::screens::game_cpp::Ffi, id)
             },

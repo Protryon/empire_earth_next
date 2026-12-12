@@ -1,5 +1,5 @@
 //! The HUD classes' remaining multi-statement C++ bodies in Rust over one-statement shims (UI lane round 12):
-//! `EEUIFMainGame`'s destructor, `CreateGroup` and `IsInGameView`; `EEUIBUpgrade`'s constructor body and its draw,
+//! `EEUIFMainGame`'s destructor and `CreateGroup`; `EEUIBUpgrade`'s constructor body and its copy,
 //! dirty, mouse-over and press overrides; `EECBUIListBox`'s constructor body, `AppendStringArray` and `CopyData`. Each
 //! C++ member is now one forward; the order of the calls is the original's.
 
@@ -14,16 +14,6 @@ pub(crate) fn main_create_group<C: Cpp + ?Sized>(c: &mut C, form: usize, index: 
     if index == 0 {
         c.mfb_group_main(form);
     }
-}
-
-/// `EEUIFMainGame::IsInGameView(point)`: in the game view and not under the visible unit information panel.
-pub(crate) fn main_in_game_view<C: Cpp + ?Sized>(c: &mut C, form: usize, x: f32, y: f32) -> bool {
-    let mut outside = true;
-    let info = c.mfb_unit_info(form);
-    if info != 0 && c.mfb_background_visible(info) {
-        outside = !c.mfb_background_contains(info, x, y);
-    }
-    c.mfb_view_contains(x, y) && outside
 }
 
 /// `~EEUIFMainGame`: the form's actions released, the grab scroll let go, the error section destroyed, the six
@@ -78,16 +68,6 @@ pub(crate) fn upgrade_copy_data<C: Cpp + ?Sized>(c: &mut C, b: usize) -> i64 {
     result
 }
 
-/// `DrawTextA`: the button's text, then the cost label's.
-pub(crate) fn upgrade_draw_text<C: Cpp + ?Sized>(c: &mut C, b: usize) -> i64 {
-    let mut result = c.upb_base_draw_text(b);
-    let label = c.upb_cost_label(b);
-    if result == 0 && label != 0 {
-        result = c.upb_label_draw_text(label);
-    }
-    result
-}
-
 /// `MouseOver`: the hover state only when the improvement can be bought.
 pub(crate) fn upgrade_mouse_over<C: Cpp + ?Sized>(c: &mut C, b: usize) {
     let mut unit = 0usize;
@@ -120,17 +100,12 @@ mod tests {
     use crate::screens::game_cpp::Fake;
 
     #[test]
-    fn the_groups_and_the_game_view() {
+    fn the_groups() {
         let mut fake = Fake::default();
         main_create_group(&mut fake, 9, 0);
         main_create_group(&mut fake, 9, 5);
         main_create_group(&mut fake, 9, 6);
         assert_eq!(fake.calls(), "mfb_group_main(9)");
-        let mut fake = Fake::default();
-        fake.answer("mfb_unit_info", &[30, 0]).answer("mfb_background_visible", &[1]);
-        fake.answer("mfb_background_contains", &[1]).answer("mfb_view_contains", &[1, 1]);
-        assert!(!main_in_game_view(&mut fake, 9, 1.0, 2.0));
-        assert!(main_in_game_view(&mut fake, 9, 1.0, 2.0));
     }
 
     #[test]
@@ -159,9 +134,8 @@ mod tests {
             "upb_disabled(4)\nupb_update_help(4)\nupb_disabled(4)\nupb_base_button_down(4)\nupb_update_help(4)"
         );
         let mut fake = Fake::default();
-        fake.answer("upb_base_copy_data", &[0]).answer("upb_cost_label", &[7, 7]).answer("upb_label_copy_data", &[3]);
+        fake.answer("upb_base_copy_data", &[0]).answer("upb_cost_label", &[7]).answer("upb_label_copy_data", &[3]);
         assert_eq!(upgrade_copy_data(&mut fake, 4), 3);
-        assert_eq!(upgrade_draw_text(&mut fake, 4), 0);
         assert!(fake.calls().contains("upb_label_dirty_rect(4, 7)\nupb_label_copy_data(7)"));
         let mut fake = Fake::default();
         fake.answer("upb_cost_label", &[7]);

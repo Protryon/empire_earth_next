@@ -9,7 +9,6 @@ use crate::screens::main_game::EE_SCREENS_MG_PAUSE;
 use crate::screens::mouse_modes::*;
 use crate::screens::panel_groups::{EE_SCREENS_GROUP_REFRESH, EE_SCREENS_GROUP_SELECT};
 use crate::screens::shells_icon_bar::EE_SCREENS_SKOP_IB_UPDATE;
-use crate::screens::shells_saved::EE_SCREENS_SKOP_SG_REFRESH;
 
 /// `kMainGameUnitIconBar`.
 const ICON_BAR: u32 = 222;
@@ -258,14 +257,8 @@ pub(crate) fn call<C: Cpp + ?Sized>(
             (kind < c.unit_class_count() && c.unit_class_exists(kind) && c.player_class_has_button(kind)) as i64
         }
         EE_SCREENS_MF_OP_INFO_PORTRAIT => {
-            let portrait = c.mf_control(rec, EE_SCREENS_MF_CTL_DIALOG_PORTRAIT as u32);
-            let bitmap = c.bitmap_new();
-            c.mf_info_set_face(rec, bitmap, portrait);
-            c.ui_bitmap_set_bitmap(portrait, bitmap);
-            c.control_set_display_mode(portrait, MODE_SHOWN);
-            crate::iced_ui::hud_model::record_visible(EE_SCREENS_MF_CTL_DIALOG_PORTRAIT as u32, true);
-            c.control_refresh_opacity(portrait);
-            c.bitmap_dereference(bitmap);
+            let id = c.mf_info_portrait_id(rec);
+            crate::iced_ui::hud_model::record_dialog_portrait(id);
             0
         }
         EE_SCREENS_MF_OP_INFO_SOUND => {
@@ -436,13 +429,16 @@ pub(crate) fn call<C: Cpp + ?Sized>(
             }
             0
         }
-        EE_SCREENS_MF_OP_SAVED_GROUP_REFRESH | EE_SCREENS_MF_OP_ICON_BAR_UPDATE => {
-            let icon_bar = op == EE_SCREENS_MF_OP_ICON_BAR_UPDATE;
-            let control = c.mf_control(rec, if icon_bar { ICON_BAR } else { a as u32 });
+        EE_SCREENS_MF_OP_SAVED_GROUP_REFRESH => {
+            crate::screens::shells_saved::refresh(c, a as u32, false, crate::iced_ui::hud_model::record_saved_group)
+                as i64
+        }
+        EE_SCREENS_MF_OP_ICON_BAR_UPDATE => {
+            let control = c.mf_control(rec, ICON_BAR);
             if control == 0 {
                 return Some(0);
             }
-            c.shell_op(control, if icon_bar { EE_SCREENS_SKOP_IB_UPDATE } else { EE_SCREENS_SKOP_SG_REFRESH });
+            c.shell_op(control, EE_SCREENS_SKOP_IB_UPDATE);
             1
         }
         EE_SCREENS_MF_OP_FPS => {
@@ -634,10 +630,6 @@ pub(crate) fn call<C: Cpp + ?Sized>(
             c.mf_text_epoch_title(rec);
             0
         }
-        EE_SCREENS_MF_OP_UNIT_INFO_BACKGROUND => {
-            c.mf_unit_info_background(rec);
-            0
-        }
         EE_SCREENS_MF_OP_MEDIA_OLD => {
             c.mf_media_old_load(rec);
             c.mf_has_media_old(rec) as i64
@@ -647,10 +639,6 @@ pub(crate) fn call<C: Cpp + ?Sized>(
         EE_SCREENS_MF_OP_MEDIA => {
             c.mf_media_get(rec, a);
             c.mf_has_media(rec) as i64
-        }
-        EE_SCREENS_MF_OP_BG_TEXTURE => {
-            c.mf_bg_texture(rec, a, b);
-            0
         }
         EE_SCREENS_MF_OP_POST_SHOW_DIALOG => {
             c.sc_mg_show_dialog();

@@ -164,6 +164,34 @@ fn command_copy_updates_the_icon_dither_and_visible_count_together() {
 }
 
 #[test]
+fn bar_writes_preserve_lines_and_independent_upgrade_state() {
+    use crate::screens::status_box::*;
+    let mut hud = HudModel::default();
+    for (slot, control) in [
+        (EE_SCREENS_BOX_CTL_LEFT_BAR, 30),
+        (EE_SCREENS_BOX_CTL_MIDDLE_BAR, 31),
+        (EE_SCREENS_BOX_CTL_THIRD_BAR, 51),
+        (EE_SCREENS_BOX_CTL_FOURTH_BAR, 50),
+    ] {
+        assert!(owns_control(control));
+        hud.write_box(11, slot, BoxWrite::Improvement(slot as i32));
+        hud.write_box(11, slot, BoxWrite::Bar(BarWrite::Line { top: false, text: "3/7".into() }));
+        assert!(!hud.bar_line_changed(control, false, b"3/7"));
+        assert!(hud.bar_line_changed(control, true, b"3/7"));
+        assert!(hud.bar_line_changed(control, false, b"4/7"));
+        hud.record_refusal(control, control);
+    }
+    hud.write_box(11, EE_SCREENS_BOX_CTL_MIDDLE_BAR, BoxWrite::Bar(BarWrite::Enabled(false)));
+    assert_eq!(hud.improvement(31), None);
+    for control in [30, 50, 51] {
+        assert_eq!(hud.improvement(control).unwrap().last_message, control);
+    }
+    hud.write_box(11, 0, BoxWrite::Reset);
+    assert!(hud.bar_line_changed(30, false, b"3/7"));
+    assert_eq!(hud.improvement(30), None);
+}
+
+#[test]
 fn improvement_ids_follow_the_writer_and_throttle_by_button_across_selections() {
     let mut hud = HudModel::default();
     *hud.improvement_slot_mut(11, 0).unwrap() = Some(4);
@@ -217,6 +245,15 @@ fn hud_layout_matches_the_game_tables_and_preserves_individual_visibility_across
     let ctl = |index| db.controls.iter().find(|c| c.index == index).unwrap();
     let bg = db.backgrounds.iter().find(|bg| bg.id == 100).unwrap();
     let mut model = HudModel::default();
+    assert!(!super::super::creates_toolkit_control(FORM_MAIN_GAME, CTL_DIALOG_PORTRAIT));
+    assert!(!model.visible(ctl(CTL_DIALOG_PORTRAIT)));
+    model.set_dialog_portrait(31);
+    model.clear_commands();
+    assert!(model.visible(ctl(CTL_DIALOG_PORTRAIT)));
+    assert_eq!(model.command(CTL_DIALOG_PORTRAIT).unwrap().icon_id, Some(31));
+    model.set_dialog_portrait(-1);
+    assert!(!model.visible(ctl(CTL_DIALOG_PORTRAIT)));
+    assert_eq!(model.command(CTL_DIALOG_PORTRAIT).unwrap().icon_id, None);
     assert!(!model.background_visible(bg));
     model.backgrounds.insert(bg.id, true);
     assert!(model.background_visible(bg));
@@ -307,7 +344,7 @@ fn skip_model_owned_hud_labels_on_the_world_input_form() {
     ]) {
         assert!(fixed_label(slot));
         assert!(!creates_toolkit_control(FORM_MAIN_GAME, slot));
-        assert!(creates_toolkit_control(9999, slot));
+        assert!(!creates_toolkit_control(9999, slot));
     }
     for slot in (CTL_HELP_INFO..=23).chain([CTL_GAME_CLOCK]) {
         assert!(fits_text(slot));
@@ -371,4 +408,37 @@ fn restarting_an_active_blink_preserves_the_poll_and_stopping_does_not_force_vis
     model.set_blink(234, false, 90);
     assert_eq!(model.shown.get(&234), Some(&false));
     assert_eq!(model.blinking.get(&234), None);
+}
+
+#[test]
+fn fixture_orders_require_a_bound_command_and_a_visible_widget() {
+    let mut hud = HudModel::default();
+    let probes = [ee_iced::Probed {
+        key: "hud_cmd_2",
+        label: String::new(),
+        bounds: iced_core::Rectangle { x: 120.0, y: 60.0, width: 40.0, height: 30.0 },
+    }];
+    assert_eq!(hud.fixture_command_center(18, &probes), None);
+    hud.bind_command(78, CommandTarget::Button(18));
+    assert_eq!(hud.fixture_command_center(18, &probes), None);
+    hud.bind_command(79, CommandTarget::Button(18));
+    assert_eq!(hud.fixture_command_center(18, &probes), Some((140.0, 75.0)));
+    assert_eq!(hud.fixture_command_center(6, &probes), None);
+    hud.clear_commands();
+    assert_eq!(hud.fixture_command_center(18, &probes), None);
+}
+
+#[test]
+fn unit_panel_blocks_world_clicks_only_inside_visible_inclusive_edges() {
+    use crate::iced_ui::hud::{Form11Db, BG_UNIT_INFO_TRANSLUCENT};
+    let mut model = super::HudModel::default();
+    let db = Form11Db::builtin();
+    let size = (999.0, 999.0);
+    assert!(!model.unit_info_contains(&db, size, 0.0, 721.0));
+    model.backgrounds.insert(BG_UNIT_INFO_TRANSLUCENT, true);
+    assert!(model.unit_info_contains(&db, size, 0.0, 721.0));
+    assert!(model.unit_info_contains(&db, size, 169.0, 941.0));
+    assert!(!model.unit_info_contains(&db, size, 170.0, 941.0));
+    assert!(!model.unit_info_contains(&db, size, 169.0, 942.0));
+    assert!(!model.unit_info_contains(&db, size, 0.0, 720.0));
 }

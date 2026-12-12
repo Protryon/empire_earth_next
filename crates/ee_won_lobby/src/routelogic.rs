@@ -731,6 +731,7 @@ pub struct EeWonRouteLogic {
     chat: SyncCell<isize>,
     prompt: std::sync::Mutex<(u64, Option<crate::lanview::InternetPrompt>)>,
     restrictions: std::sync::Mutex<RoomRestrictions>,
+    game_lines: std::sync::Mutex<std::collections::VecDeque<crate::lanobj::LanChatLine>>,
     chat_lines: std::sync::Mutex<std::collections::VecDeque<crate::lanview::InternetChatLine>>,
     game: SyncCell<isize>,
     /// the logic's own shared reference (a continuation's hold on it past a wait)
@@ -881,6 +882,7 @@ impl EeWonRouteLogic {
             chat: SyncCell::new(0),
             prompt: Default::default(),
             restrictions: Default::default(),
+            game_lines: Default::default(),
             chat_lines: Default::default(),
             game: SyncCell::new(0),
         }
@@ -1675,14 +1677,14 @@ impl EeWonRouteLogic {
             return;
         }
         if self.chat.get() == 0 {
-            self.assign(&self.game, 0);
+            self.set_game_room(0);
             self.leave_server();
         } else {
             let conn = self.connection();
             if conn != 0 {
                 self.conn_do(conn, 8, self.gid(self.game.get()) as isize);
             }
-            self.assign(&self.game, 0);
+            self.set_game_room(0);
         }
         self.ev_left_room(6, false, true);
     }
@@ -1725,7 +1727,7 @@ impl EeWonRouteLogic {
         self.gldo(1, 0, 0);
         self.h(Op::EvSyncGameList, &[]);
         if self.game.get() != 0 {
-            self.assign(&self.game, 0);
+            self.set_game_room(0);
             self.lobby(L_GAME_DISCONNECTED, 1);
         }
     }
@@ -1999,7 +2001,7 @@ impl EeWonRouteLogic {
         }
         let group = self.h(Op::ServerGroup, &[current, id as isize]);
         if is_game {
-            self.assign(&self.game, group);
+            self.set_game_room(group);
         } else {
             self.set_chat_room(group);
         }
@@ -2592,6 +2594,17 @@ impl EeWonRouteLogic {
         self.h(action, &[conn, group as isize, key.user_id as isize]);
     }
 
+    fn set_game_room(&self, group: isize) {
+        if group != self.game.get() {
+            self.game_lines.lock().unwrap_or_else(|e| e.into_inner()).clear();
+        }
+        self.assign(&self.game, group);
+    }
+
+    pub(crate) fn game_lines(&self) -> Vec<crate::lanobj::LanChatLine> {
+        self.game_lines.lock().unwrap_or_else(|e| e.into_inner()).iter().cloned().collect()
+    }
+
     fn set_chat_room(&self, group: isize) {
         if group != self.chat.get() {
             self.chat_lines.lock().unwrap_or_else(|e| e.into_inner()).clear();
@@ -2605,8 +2618,7 @@ impl EeWonRouteLogic {
         self.chat_lines.lock().unwrap_or_else(|e| e.into_inner()).iter().cloned().collect()
     }
 
-    /// Only record accepted peer events for the chat room or individual whispers.
-    /// The game room and team channels also broadcast RecvChat.
+    /// RecvChat carries all four channels. Keep the staging and browser transcripts separate.
     pub(crate) fn record_chat(
         &self,
         spec: isize,
@@ -2617,6 +2629,25 @@ impl EeWonRouteLogic {
         name: impl Fn(isize) -> String,
     ) {
         use crate::lanview::InternetChatChannel::*;
+        if matches!(spec, 6 | 0x16) {
+            let team = spec == 0x16;
+            let game = self.game.get();
+            if game == 0 || target.is_some() || flags & 4 != 0 || (flags & 0x100 != 0) != team {
+                return;
+            }
+            // A team line is addressed to clients instead of a group. Ignore delayed
+            // deliveries from a player who is not in this game anymore.
+            if team && (!self.cb(sender, C_IN_GAME) || self.cnum(sender, C_GAME_ID) as u16 != self.gid(game)) {
+                return;
+            }
+            let line = crate::lanobj::LanChatLine { sender: name(sender), text, whisper: false, team };
+            let mut lines = self.game_lines.lock().unwrap_or_else(|e| e.into_inner());
+            if lines.len() >= 200 {
+                lines.pop_front();
+            }
+            lines.push_back(line);
+            return;
+        }
         if self.chat.get() == 0 {
             return;
         }
@@ -2634,12 +2665,73 @@ impl EeWonRouteLogic {
             }
             _ => return,
         };
-        let line = crate::lanview::InternetChatLine { sender: name(sender), channel, text };
+        self.push_chat(crate::lanview::InternetChatLine { sender: name(sender), channel, text });
+    }
+
+    pub(crate) fn invitation_notice(&self, text: String) {
+        if self.chat.get() != 0 {
+            self.push_chat(crate::lanview::InternetChatLine {
+                sender: String::new(),
+                channel: crate::lanview::InternetChatChannel::System,
+                text,
+            });
+        }
+    }
+
+    fn push_chat(&self, line: crate::lanview::InternetChatLine) {
         let mut lines = self.chat_lines.lock().unwrap_or_else(|e| e.into_inner());
         if lines.len() >= 200 {
             lines.pop_front();
         }
         lines.push_back(line);
+    }
+
+    /// The game room uses the group's id. Team chat uses only teammates' client
+    /// ids, as in the text command parser. Never send an empty team to the group.
+    pub(crate) fn send_game_line(&self, text: &str, team: bool) -> bool {
+        let game = self.game.get();
+        if game == 0 || self.pending.get() != 0 || text.trim().is_empty() || text.chars().count() > 256 {
+            return false;
+        }
+        let conn = self.connection();
+        if conn == 0 {
+            return false;
+        }
+        let recipients = if team {
+            let mine = self.my_client();
+            if mine == 0 {
+                return false;
+            }
+            let ids = self.teammates(mine, self.gnum(game, G_CLIENTS));
+            if ids.is_empty() {
+                return false;
+            }
+            Some(ids)
+        } else {
+            None
+        };
+        let value = ee_won_core::text::WonText::from_utf16(&text.encode_utf16().collect::<Vec<_>>());
+        let gui = crate::lobbytext::gstring_of_units(value.units());
+        if let Some(ids) = recipients {
+            self.h(Op::ConnSendChatTo, &[conn, gui, 0x100, ids.len() as isize, ids.as_ptr() as isize]);
+        } else {
+            self.h(Op::ConnSendChat, &[conn, gui, 0, self.gid(game) as isize]);
+        }
+        crate::lobbytext::gstring_free(gui);
+        true
+    }
+
+    fn teammates(&self, mine: isize, clients: isize) -> Vec<u16> {
+        let mut ids = Vec::new();
+        let it = self.h(Op::IterNew, &[clients]);
+        while self.h(Op::IterHasMore, &[it]) != 0 {
+            let c = self.h(Op::IterNext, &[it]);
+            if self.b(Op::ClientIsTeammate, &[mine, c]) {
+                ids.push(self.cid(c));
+            }
+        }
+        self.h(Op::ListFree, &[it, 3]);
+        ids
     }
 
     /// Use the same single-recipient routing request as the parser's room and whisper commands.
@@ -2709,18 +2801,10 @@ impl EeWonRouteLogic {
                     if mine == 0 {
                         return;
                     }
-                    let mut ids: Vec<u16> = Vec::new();
-                    let it = self.h(Op::IterNew, &[self.h(Op::ParserNum, &[parser, 4])]);
-                    while self.h(Op::IterHasMore, &[it]) != 0 {
-                        let c = self.h(Op::IterNext, &[it]);
-                        if self.b(Op::ClientIsTeammate, &[mine, c]) {
-                            ids.push(self.cid(c));
-                        }
-                    }
+                    let ids = self.teammates(mine, self.h(Op::ParserNum, &[parser, 4]));
                     let t = text();
                     self.h(Op::ConnSendChatTo, &[conn, t.p, flags | 0x100, ids.len() as isize, ids.as_ptr() as isize]);
                     drop(t);
-                    self.h(Op::ListFree, &[it, 3]);
                 } else {
                     let t = text();
                     self.h(Op::ConnSendChat, &[conn, t.p, flags, gid]);
@@ -4001,7 +4085,7 @@ impl EeWonRouteLogic {
 
     /// The members' references given back (the destructor's), the game room's first as the original's.
     fn release_all(&self) {
-        self.assign(&self.game, 0);
+        self.set_game_room(0);
         self.set_chat_room(0);
         for cell in [&self.pending, &self.current, &self.wait_op] {
             self.assign(cell, 0);

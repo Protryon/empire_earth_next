@@ -37,29 +37,6 @@ pub(crate) fn virt(
     }
 }
 
-/// The game's background classes' overrides (LLE/UI round 10: `UIBackground`'s family has no vtable; ee_ui bgobj.rs
-/// `EeUiBgKind`, set by the constructor): the framed background's (`EEUIBGenericBackground`) `Open`, the campaign map's (`EEUIBMapBackground`) `LoadBackground`; `None` runs the base class's. `bg` is the C++
-/// background (its record is at its address: the family's first base, no vtable).
-#[cfg(not(test))]
-#[allow(clippy::not_unsafe_ptr_arg_deref, clippy::unnecessary_cast)] // (c_ulong is u64 on LP64)
-pub(crate) fn bg_virt(
-    kind: ee_ui::bgobj::EeUiBgKind,
-    bg: *mut ee_ui::bgobj::EeUiBackgroundFields,
-    slot: ee_ui::bgobj::EeUiBgSlot,
-    _f: &[f32; 4],
-) -> Option<isize> {
-    use ee_ui::bgobj::{EeUiBgKind as K, EeUiBgSlot as S};
-    let b = bg as usize;
-    match (kind, slot) {
-        (K::Generic, S::Open) => {
-            crate::screens::backgrounds_calls::ffi::ee_screens_gb_open(b);
-            Some(0)
-        }
-        (K::Map, S::Load) => Some(crate::screens::backgrounds_calls::ffi::ee_screens_mb_load(b) as isize),
-        _ => None,
-    }
-}
-
 /// The game's form classes' overrides (LLE/UI round 10: `UIForm`'s family has no vtable; ee_ui formobj.rs
 /// `EeUiFormKind`, set by the constructor): the slots each kind overrides run its C++ member
 /// (`ee_screenscpp_form_kind`, EEUserInterface.cpp); `None` runs `UIForm`'s. A shell form's members ask its Rust kind
@@ -266,15 +243,13 @@ fn main_game_slot(form: *mut c_void, slot: ee_ui::formobj::EeUiFormSlot) -> Opti
     // SAFETY: an all-NULL objects record is the C++ constructor's (only mForm set)
     let mut objects: EeScreensFormCallObjects = unsafe { core::mem::zeroed() };
     objects.mForm = form;
-    let mut call = FormCallHead { o: objects, text: wide(), name: wide(), chat: wide() };
+    let mut call = FormCallHead { o: objects, text: wide() };
     let p = core::ptr::from_mut(&mut call).cast();
     let r =
         if slot == S::CopyData { ee_screens_main_form_copy_data(p) } else { ee_screens_main_form_member(p, which, a) };
     // SAFETY: the three strings were made here and nothing holds them
     unsafe {
         call.text.free();
-        call.name.free();
-        call.chat.free();
     }
     // (the members' results are `long`s)
     Some(r as i32 as isize)

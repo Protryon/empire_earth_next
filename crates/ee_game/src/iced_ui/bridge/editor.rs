@@ -43,28 +43,6 @@ fn dispatch_toolbar(control: u32) -> bool {
 }
 
 #[cfg(not(test))]
-fn control_by_id(form: Cpp, id: u32) -> Cpp {
-    // the Instructions tab's hints and history boxes share an id: the hints box is the first of it, the history box
-    // (named by its own constant) the second; `GetControlByID` finds the last
-    match id {
-        editor_subscreens::CTL_INSTR_HINTS => nth_control_with_id(form, id, 0),
-        editor_subscreens::CTL_INSTR_HISTORY => nth_control_with_id(form, editor_subscreens::CTL_INSTR_HINTS, 1),
-        _ => direct::form_control_by_id(form, id),
-    }
-}
-
-/// The form's `n`th control (in its order) with the id `id`, or null.
-#[cfg(not(test))]
-fn nth_control_with_id(form: Cpp, id: u32, n: usize) -> Cpp {
-    let count = direct::form_call(form, ee_ui::formobj::EeUiFormCall::ControlCount, 0, 0).max(0) as u32;
-    (0..count)
-        .map(|i| direct::control(form, i))
-        .filter(|&c| !c.is_null() && direct::with_fields(c, |f| f.mId) == Some(id))
-        .nth(n)
-        .unwrap_or(core::ptr::null_mut())
-}
-
-#[cfg(not(test))]
 fn read_control_text(form: Cpp, id: u32) -> String {
     if id == crate::screens::editor_form::HELP_ID {
         return crate::screens::editor_form_ffi::editor_snapshot().help.text;
@@ -72,7 +50,7 @@ fn read_control_text(form: Cpp, id: u32) -> String {
     if id == crate::screens::editor_form::STATUS_ID {
         return crate::screens::editor_form_ffi::editor_snapshot().status.text;
     }
-    let ctl = control_by_id(form, id);
+    let ctl = direct::form_control_by_id(form, id);
     if ctl.is_null() {
         return String::new();
     }
@@ -105,7 +83,7 @@ fn read_list_lines(form: Cpp, id: u32) -> Vec<String> {
             .map(|tab| tab.entries.iter().map(|(name, _)| name.clone()).collect())
             .unwrap_or_default();
     }
-    let ctl = control_by_id(form, id);
+    let ctl = direct::form_control_by_id(form, id);
     if ctl.is_null() {
         return Vec::new();
     }
@@ -125,7 +103,7 @@ fn read_list_selection(form: Cpp, id: u32) -> Option<usize> {
     if id == scenario_editor::CTL_PLAYER_COMBO {
         return crate::screens::editor_form_ffi::player_selector(form as usize).selected;
     }
-    let ctl = control_by_id(form, id);
+    let ctl = direct::form_control_by_id(form, id);
     if ctl.is_null() {
         return None;
     }
@@ -137,7 +115,7 @@ fn read_list_selection(form: Cpp, id: u32) -> Option<usize> {
 
 #[cfg(not(test))]
 fn read_is_checked(form: Cpp, id: u32) -> bool {
-    let ctl = control_by_id(form, id);
+    let ctl = direct::form_control_by_id(form, id);
     if ctl.is_null() {
         return false;
     }
@@ -152,21 +130,13 @@ fn read_is_visible(form: Cpp, id: u32) -> bool {
     if id == scenario_editor::CTL_PLAYER_COMBO {
         return crate::screens::editor_form_ffi::player_selector(form as usize).visible;
     }
-    let ctl = control_by_id(form, id);
+    let ctl = direct::form_control_by_id(form, id);
     if ctl.is_null() {
         return false;
     }
     direct::with_fields(ctl, |f| f.mDisplayMode == 1).unwrap_or(false)
 }
 
-#[cfg(not(test))]
-fn read_slider_value(form: Cpp, id: u32) -> Option<i32> {
-    let ctl = control_by_id(form, id);
-    if ctl.is_null() {
-        return None;
-    }
-    direct::slider_call(ctl, ee_ui::sliderobj::EeUiSliderCall::CurrentRangeValue, 0, 0).map(|v| v as i32)
-}
 
 /// Fit once when a hover matures. The popup stays at that position until the hover changes.
 #[cfg(not(test))]
@@ -214,7 +184,7 @@ fn control_at(address: Option<isize>) -> Cpp {
 /// List or multi-line edit box `id`'s scroll bar and that bar's slider (null where there is none).
 #[cfg(not(test))]
 fn list_bar(form: Cpp, id: u32) -> (Cpp, Cpp) {
-    let ctl = control_by_id(form, id);
+    let ctl = direct::form_control_by_id(form, id);
     let bar = control_at(
         direct::list_call(ctl, ee_ui::listobj::EeUiListCall::ScrollBar, 0, 0)
             .or_else(|| direct::edit_call(ctl, ee_ui::editobj::EeUiEditCall::ScrollBar, 0, 0)),
@@ -228,7 +198,7 @@ fn list_bar(form: Cpp, id: u32) -> (Cpp, Cpp) {
 #[cfg(not(test))]
 fn read_list_scroll(form: Cpp, id: u32) -> Option<editor_subscreens::scroll::ListScroll> {
     use ee_ui::listobj::EeUiListCall as L;
-    let list = control_by_id(form, id);
+    let list = direct::form_control_by_id(form, id);
     let top = direct::list_call(list, L::DisplayLine, 0, 0)?;
     let shown = direct::list_call(list, L::NumberLinesDisplayed, 0, 0).unwrap_or(0);
     let (bar, slider) = list_bar(form, id);
@@ -284,7 +254,7 @@ fn dispatch_list_scroll(form: Cpp, call: editor_subscreens::scroll::ListScrollCa
             direct::slider_call_f(slider, S::ButtonUpAt, 0, 0, &mut [x as f32, y as f32, 0.0, 0.0]);
         }
         C::Wheel { control, by } => {
-            let list = control_by_id(form, control);
+            let list = direct::form_control_by_id(form, control);
             direct::list_call(list, ee_ui::listobj::EeUiListCall::MouseWheelTurned, by as isize, 0);
         }
     }
@@ -293,7 +263,7 @@ fn dispatch_list_scroll(form: Cpp, call: editor_subscreens::scroll::ListScrollCa
 /// The slider's thumb rectangle (left, top, right, bottom), if `id` is a slider.
 #[cfg(not(test))]
 fn read_slider_thumb(form: Cpp, id: u32) -> Option<[i32; 4]> {
-    let ctl = control_by_id(form, id);
+    let ctl = direct::form_control_by_id(form, id);
     let mut f = [0.0f32; 4];
     direct::slider_call_f(ctl, ee_ui::sliderobj::EeUiSliderCall::ThumbRectangle, 0, 0, &mut f)?;
     // the rectangle's floats: bottom, left, right, top
@@ -319,6 +289,9 @@ impl scenario_editor::ScenarioEditorHost for LiveScenarioEditorHost {
     }
 
     fn list_lines(&mut self, control: u32) -> Vec<String> {
+        if control == scenario_editor::CTL_UNIT_LIST {
+            return crate::screens::editor_form_ffi::unit_classes(self.0 as usize).labels.to_vec();
+        }
         if control == scenario_editor::CTL_PLAYER_COMBO {
             return crate::screens::editor_form_ffi::player_selector(self.0 as usize).labels(|id| self.string(id));
         }
@@ -326,6 +299,9 @@ impl scenario_editor::ScenarioEditorHost for LiveScenarioEditorHost {
     }
 
     fn list_selection(&mut self, control: u32) -> Option<usize> {
+        if control == scenario_editor::CTL_UNIT_LIST {
+            return crate::screens::editor_form_ffi::unit_classes(self.0 as usize).selected;
+        }
         use scenario_editor::{CTL_TERRAIN_COLOR_LIST, CTL_TERRAIN_TYPE_LIST};
         match control {
             CTL_TERRAIN_TYPE_LIST => {
@@ -425,6 +401,10 @@ impl scenario_editor::ScenarioEditorHost for LiveScenarioEditorHost {
     }
 
     fn list_scroll(&mut self, control: u32) -> Option<editor_subscreens::scroll::ListScroll> {
+        if control == scenario_editor::CTL_UNIT_LIST {
+            let classes = crate::screens::editor_form_ffi::unit_classes(self.0 as usize);
+            return Some(editor_subscreens::scroll::ListTrack::CLASSES.window(classes.top, classes.ids.len()));
+        }
         if matches!(control, scenario_editor::CTL_TERRAIN_TYPE_LIST | scenario_editor::CTL_TERRAIN_COLOR_LIST) {
             let tab = crate::screens::editor_terrain_ffi::active_tab()?;
             let total =
@@ -500,12 +480,15 @@ pub(crate) fn dispatch_scenario_editor_action(form: Cpp, action: scenario_editor
                 crate::screens::editor_form_ffi::update_model(form as usize, |model| model.brush.size = size);
                 return;
             }
-            let ctl = control_by_id(form, control);
+            let ctl = direct::form_control_by_id(form, control);
             if !ctl.is_null() {
                 direct::button_virtual_up(ctl);
             }
         }
         scenario_editor::Action::SelectListLine { control, line } => {
+            if control == scenario_editor::CTL_UNIT_LIST {
+                return crate::screens::editor_form_ffi::select_unit_class(form as usize, line as usize);
+            }
             if matches!(control, scenario_editor::CTL_TERRAIN_TYPE_LIST | scenario_editor::CTL_TERRAIN_COLOR_LIST) {
                 crate::screens::editor_terrain_ffi::pick_terrain(
                     line,
@@ -513,7 +496,7 @@ pub(crate) fn dispatch_scenario_editor_action(form: Cpp, action: scenario_editor
                 );
                 return;
             }
-            let ctl = control_by_id(form, control);
+            let ctl = direct::form_control_by_id(form, control);
             if !ctl.is_null() {
                 let combo_l = direct::combo_list(ctl);
                 let list_ctl = if combo_l.is_null() { ctl } else { combo_l };
@@ -529,7 +512,7 @@ pub(crate) fn dispatch_scenario_editor_action(form: Cpp, action: scenario_editor
                 crate::screens::editor_form_ffi::update_model(form as usize, |m| m.map_mut().pick(control, line));
                 return;
             }
-            let ctl = control_by_id(form, control);
+            let ctl = direct::form_control_by_id(form, control);
             direct::combo_call(ctl, ee_ui::comboobj::EeUiComboCall::CommitLine, line as isize, 0);
         }
         scenario_editor::Action::SetEditText { control, text } => {
@@ -539,6 +522,12 @@ pub(crate) fn dispatch_scenario_editor_action(form: Cpp, action: scenario_editor
             crate::screens::editor_form_ffi::update_model(form as usize, |m| m.elevation.drag(control, y));
         }
         scenario_editor::Action::ListScroll(call) => {
+            if call.control() == scenario_editor::CTL_UNIT_LIST {
+                return crate::screens::editor_form_ffi::update_model(form as usize, |model| {
+                    let list = &mut model.unit_classes;
+                    list.top = editor_subscreens::scroll::ListTrack::CLASSES.scroll(list.top, list.ids.len(), &call);
+                });
+            }
             let mut handled = false;
             if let Some(tab) = crate::screens::editor_terrain_ffi::active_tab() {
                 let counts = [tab.entries.len(), tab.ramps.len()];
@@ -576,10 +565,33 @@ impl editor_subscreens::EditorSubscreensHost for LiveScenarioEditorHost {
     }
 
     fn label_text(&mut self, control: u32) -> String {
+        if (editor_subscreens::CTL_INSTR_MAP_LABEL..=editor_subscreens::CTL_INSTR_LOCALIZATION).contains(&control)
+            || control == editor_subscreens::CTL_INSTR_HISTORY
+        {
+            let draft = crate::screens::editor_instructions_ffi::draft(self.0 as usize);
+            return draft.field(control).map(|s| String::from_utf8_lossy(s).into_owned()).unwrap_or_default();
+        }
+        if let Some(id) =
+            control.checked_sub(1).filter(|&id| crate::screens::editor_players::citizens_row(id).is_some())
+        {
+            return crate::screens::editor_form_ffi::player_slider(self.0 as usize, id)
+                .map(|s| s.value.to_string())
+                .unwrap_or_default();
+        }
+        if let Some(player) = crate::screens::editor_players::PlayerIdentity::name_row(control) {
+            return crate::screens::editor_form_ffi::player_identity(self.0 as usize, player).text().into_owned();
+        }
+        if let Some(field) = crate::screens::editor_players::PlayerResource::by_id(control) {
+            return crate::screens::editor_form_ffi::player_resource(self.0 as usize, field).1;
+        }
         <Self as scenario_editor::ScenarioEditorHost>::label_text(self, control)
     }
 
     fn list_lines(&mut self, control: u32) -> Vec<String> {
+        if let Some(i) = crate::screens::editor_instructions::media_index(control) {
+            let none = self.string(20009);
+            return crate::screens::editor_instructions_ffi::draft(self.0 as usize).files[i].lines(none);
+        }
         if control == editor_subscreens::CTL_PLAYERS_MAX_COMBO {
             let players = <Self as scenario_editor::ScenarioEditorHost>::string(
                 self,
@@ -587,17 +599,48 @@ impl editor_subscreens::EditorSubscreensHost for LiveScenarioEditorHost {
             );
             return crate::screens::editor_form_ffi::player_counts(self.0 as usize).labels(&players);
         }
+        if let Some(side) = crate::screens::editor_players::tech::Side::from_id(control) {
+            return crate::screens::editor_form_ffi::technologies(self.0 as usize)
+                .map(|(lists, ..)| lists[side as usize].labels.to_vec())
+                .unwrap_or_default();
+        }
+        if let Some(row) = crate::screens::editor_players::engine::EngineChoice::row(control) {
+            return crate::screens::editor_form_ffi::player_engine(self.0 as usize, row).labels(
+                |id| <Self as scenario_editor::ScenarioEditorHost>::string(self, id),
+                crate::cp_engine::choice_name,
+            );
+        }
+        if let Some(field) = crate::screens::editor_players::epochs::EpochField::by_id(control) {
+            let row = crate::screens::editor_form_ffi::player_epochs(self.0 as usize, field.row);
+            return field.lines(row, |id| <Self as scenario_editor::ScenarioEditorHost>::string(self, id));
+        }
         <Self as scenario_editor::ScenarioEditorHost>::list_lines(self, control)
     }
 
     fn list_selection(&mut self, control: u32) -> Option<usize> {
+        if let Some(i) = crate::screens::editor_instructions::media_index(control) {
+            return Some(crate::screens::editor_instructions_ffi::draft(self.0 as usize).files[i].selection());
+        }
         if control == editor_subscreens::CTL_PLAYERS_MAX_COMBO {
             return crate::screens::editor_form_ffi::player_counts(self.0 as usize).selection();
+        }
+        if let Some(side) = crate::screens::editor_players::tech::Side::from_id(control) {
+            return crate::screens::editor_form_ffi::technologies(self.0 as usize)?.0[side as usize].selected;
+        }
+        if let Some(row) = crate::screens::editor_players::engine::EngineChoice::row(control) {
+            return Some(crate::screens::editor_form_ffi::player_engine(self.0 as usize, row).index());
+        }
+        if let Some(field) = crate::screens::editor_players::epochs::EpochField::by_id(control) {
+            let row = crate::screens::editor_form_ffi::player_epochs(self.0 as usize, field.row);
+            return Some(field.index(row) as usize);
         }
         <Self as scenario_editor::ScenarioEditorHost>::list_selection(self, control)
     }
 
     fn is_checked(&mut self, control: u32) -> bool {
+        if let Some(check) = crate::screens::editor_players::PlayerCheck::by_id(control) {
+            return crate::screens::editor_form_ffi::player_check(self.0 as usize, check).1;
+        }
         <Self as scenario_editor::ScenarioEditorHost>::is_checked(self, control)
     }
 
@@ -606,23 +649,48 @@ impl editor_subscreens::EditorSubscreensHost for LiveScenarioEditorHost {
     }
 
     fn is_visible(&mut self, control: u32) -> bool {
+        if let Some(check) = crate::screens::editor_players::PlayerCheck::by_id(control) {
+            return crate::screens::editor_form_ffi::player_check(self.0 as usize, check).0;
+        }
+        if let Some(player) = crate::screens::editor_players::PlayerIdentity::name_row(control) {
+            return crate::screens::editor_form_ffi::player_identity(self.0 as usize, player).name_shown;
+        }
+        if let Some(field) = crate::screens::editor_players::PlayerResource::by_id(control) {
+            return crate::screens::editor_form_ffi::player_resource(self.0 as usize, field).0;
+        }
+        if let Some(row) = crate::screens::editor_players::engine::EngineChoice::row(control) {
+            return crate::screens::editor_form_ffi::player_engine(self.0 as usize, row).shown;
+        }
+        if let Some(field) = crate::screens::editor_players::epochs::EpochField::by_id(control) {
+            return crate::screens::editor_form_ffi::player_epochs(self.0 as usize, field.row).shown;
+        }
         <Self as scenario_editor::ScenarioEditorHost>::is_visible(self, control)
     }
 
     fn slider_value(&mut self, control: u32) -> Option<i32> {
-        read_slider_value(self.0, control)
+        crate::screens::editor_form_ffi::player_slider(self.0 as usize, control).map(|s| s.value)
     }
 
     fn slider_thumb(&mut self, control: u32) -> Option<[i32; 4]> {
-        read_slider_thumb(self.0, control)
+        crate::screens::editor_form_ffi::player_slider(self.0 as usize, control).map(|s| s.thumb())
     }
 
     fn help_popup(&mut self) -> Option<editor_subscreens::help::HelpPopup> {
         read_help_popup(self.0)
     }
 
+    fn tech_marks(&mut self, control: u32) -> Vec<usize> {
+        use crate::screens::editor_players::tech::{live, Side};
+        let Some(side) = Side::from_id(control) else { return Vec::new() };
+        let Some((lists, player, ..)) = crate::screens::editor_form_ffi::technologies(self.0 as usize) else {
+            return Vec::new();
+        };
+        live::marks(&lists[side as usize], side, player)
+    }
     fn list_scroll(&mut self, control: u32) -> Option<editor_subscreens::scroll::ListScroll> {
-        read_list_scroll(self.0, control)
+        let side = crate::screens::editor_players::tech::Side::from_id(control)?;
+        let lists = crate::screens::editor_form_ffi::technologies(self.0 as usize)?.0;
+        Some(editor_subscreens::tech_scroll::window(&lists[side as usize], side))
     }
 
     fn display_epochs(&mut self) -> bool {
@@ -640,39 +708,16 @@ impl editor_subscreens::EditorSubscreensHost for LiveScenarioEditorHost {
         <Self as scenario_editor::ScenarioEditorHost>::active_tab_index(self)
     }
 
-    fn diplomacy_stance(&mut self, a: usize, b: usize) -> Option<editor_subscreens::DiplomaticStance> {
-        if a == b {
-            return Some(editor_subscreens::DiplomaticStance::Ally);
-        }
-        if a >= 16 || b >= 16 {
-            return None;
-        }
-        let (lo, hi) = if a < b { (a, b) } else { (b, a) };
-        let idx = crate::screens::editor_players::pair_index((lo + 1) as u32) + (hi - lo - 1) as u32;
-        let ctl = control_by_id(self.0, editor_subscreens::CTL_PLAYERS_DIPLOMACY_BASE + idx);
-        if ctl.is_null() {
-            return None;
-        }
-        let state = crate::screens::uit_direct::editor_diplomacy_state(ctl);
-        Some(match state {
-            0 => editor_subscreens::DiplomaticStance::Ally,
-            1 => editor_subscreens::DiplomaticStance::Enemy,
-            _ => editor_subscreens::DiplomaticStance::Neutral,
-        })
+    fn game_options(&mut self) -> Option<crate::screens::editor_players::options::GameOptions> {
+        crate::screens::editor_form_ffi::game_options(self.0 as usize)
     }
 
-    fn diplomacy_drawn(&mut self, control: u32) -> bool {
-        let ctl = control_by_id(self.0, control);
-        direct::button_call(ctl, ee_ui::buttonobj::EeUiButtonCall::CopiedBitmap, 0, 0).unwrap_or(0) != 0
+    fn diplomacy_grid(&mut self) -> Option<(crate::screens::editor_players::DiplomacyGrid, usize)> {
+        crate::screens::editor_form_ffi::diplomacy_grid(self.0 as usize)
     }
 
     fn player_color_rgb(&mut self, player_idx: usize) -> [u8; 3] {
-        let base =
-            editor_subscreens::CTL_PLAYERS_ROW_BASE + (player_idx as u32) * editor_subscreens::CTL_PLAYERS_ROW_STRIDE;
-        let ctl = control_by_id(self.0, base + 10);
-        let color_idx = if ctl.is_null() { player_idx } else { crate::screens::uit_direct::editor_color_index(ctl) };
-        let mut rgb = [0.0f32; 3];
-        ee_data::tables::ee_data_player_color(color_idx, 0, &mut rgb);
+        let rgb = crate::screens::editor_form_ffi::player_identity(self.0 as usize, player_idx + 1).rgb();
         [
             (rgb[0].clamp(0.0, 1.0) * 255.0).round() as u8,
             (rgb[1].clamp(0.0, 1.0) * 255.0).round() as u8,
@@ -722,9 +767,27 @@ pub(crate) fn dispatch_editor_subscreens_action(form: Cpp, action: editor_subscr
             let mut host = crate::screens::menus_ffi::Form(form, std::ptr::null_mut());
             crate::screens::scenario_editor_ffi::dispatch(&mut host, event);
         }
+        editor_subscreens::Action::TriggerControl(control) if editor_subscreens::CTL_OPT_CHECKS.contains(&control) => {
+            crate::screens::editor_form_ffi::update_model(form as usize, |model| {
+                if let Some(check) = model.game_options.check(control) {
+                    *check = !*check;
+                }
+            });
+        }
+        editor_subscreens::Action::TriggerControl(editor_subscreens::CTL_INSTR_IMPORT) => {
+            crate::screens::editor_instructions_ffi::localization_event(form, true);
+        }
+        editor_subscreens::Action::TriggerControl(editor_subscreens::CTL_INSTR_EXPORT) => {
+            crate::screens::editor_instructions_ffi::localization_event(form, false);
+        }
         editor_subscreens::Action::TriggerControl(control) => {
-            if !dispatch_toolbar(control) {
-                let ctl = control_by_id(form, control);
+            if let Some(check) = crate::screens::editor_players::PlayerCheck::by_id(control) {
+                crate::screens::editor_form_ffi::update_model(form as usize, |m| {
+                    let value = check.value(&mut m.player_checks);
+                    *value = !*value;
+                });
+            } else if !dispatch_toolbar(control) {
+                let ctl = direct::form_control_by_id(form, control);
                 if !ctl.is_null() {
                     let mut f = [0.0f32; 4];
                     // a button's (a check box's, a shell button's) virtual ButtonUp, as a click ends in: the record's
@@ -738,7 +801,15 @@ pub(crate) fn dispatch_editor_subscreens_action(form: Cpp, action: editor_subscr
             }
         }
         editor_subscreens::Action::SelectListLine { control, line } => {
-            let ctl = control_by_id(form, control);
+            if control == scenario_editor::CTL_UNIT_LIST {
+                return crate::screens::editor_form_ffi::select_unit_class(form as usize, line);
+            }
+            if let Some(side) = crate::screens::editor_players::tech::Side::from_id(control) {
+                return crate::screens::editor_form_ffi::update_model(form as usize, |state| {
+                    state.tech_lists[side as usize].select(line)
+                });
+            }
+            let ctl = direct::form_control_by_id(form, control);
             if !ctl.is_null() {
                 let combo_l = direct::combo_list(ctl);
                 let list_ctl = if combo_l.is_null() { ctl } else { combo_l };
@@ -752,54 +823,85 @@ pub(crate) fn dispatch_editor_subscreens_action(form: Cpp, action: editor_subscr
             });
         }
         editor_subscreens::Action::CommitComboLine { control, line } => {
+            if let Some(row) = crate::screens::editor_players::engine::EngineChoice::row(control) {
+                return crate::screens::editor_form_ffi::update_model(form as usize, |m| {
+                    m.player_engines[row].select(line as u32)
+                });
+            }
+            if let Some(i) = crate::screens::editor_instructions::media_index(control) {
+                return crate::screens::editor_form_ffi::update_model(form as usize, |m| {
+                    m.instructions_mut().files[i].pick(line as usize)
+                });
+            }
+            if let Some(field) = crate::screens::editor_players::epochs::EpochField::by_id(control) {
+                return crate::screens::editor_form_ffi::update_model(form as usize, |m| {
+                    field.select(&mut m.player_epochs, line as u32)
+                });
+            }
             if control == scenario_editor::CTL_PLAYER_COMBO {
                 return crate::screens::editor_form_ffi::choose_player(line);
             }
             if control == editor_subscreens::CTL_PLAYERS_MAX_COMBO {
                 return crate::screens::ui15a_direct::choose_player_count(line as usize);
             }
-            let ctl = control_by_id(form, control);
+            let ctl = direct::form_control_by_id(form, control);
             if !ctl.is_null() {
                 direct::combo_call(ctl, ee_ui::comboobj::EeUiComboCall::CommitLine, line as isize, 0);
             }
         }
         editor_subscreens::Action::SetEditText { control, text } => {
-            use crate::screens::menus::MenuHost;
-            let ctl = control_by_id(form, control);
-            if let Some(idx) = direct::with_fields(ctl, |f| f.mIndex) {
-                let mut host = crate::screens::menus_ffi::Form(form, std::ptr::null_mut());
-                host.set_edit_text(idx, text.as_bytes());
+            if let Some(player) = crate::screens::editor_players::PlayerIdentity::name_row(control) {
+                crate::screens::editor_form_ffi::update_model(form as usize, |m| {
+                    m.player_identities[player].edit(text.as_bytes())
+                });
+                return;
             }
+            if let Some(field) = crate::screens::editor_players::PlayerResource::by_id(control) {
+                crate::screens::editor_form_ffi::update_model(form as usize, |m| {
+                    field.edit(&mut m.player_resources, &text)
+                });
+                return;
+            }
+            crate::screens::editor_form_ffi::update_model(form as usize, |m| {
+                m.instructions_mut().edit(control, text.into_bytes())
+            });
         }
-        editor_subscreens::Action::SliderDragTo { control, x, y } => {
-            let mut f = [x as f32, y as f32, 0.0, 0.0];
-            let ctl = control_by_id(form, control);
-            direct::slider_call_f(ctl, ee_ui::sliderobj::EeUiSliderCall::DragTo, 0, 0, &mut f);
+        editor_subscreens::Action::SliderDragTo { control, x, .. } => {
+            crate::screens::editor_form_ffi::update_model(form as usize, |model| {
+                if let Some(slider) = model.player_slider(control) {
+                    slider.drag(x);
+                }
+            });
         }
         editor_subscreens::Action::SliderReleaseAt { control, x, y } => {
-            let mut f = [x as f32, y as f32, 0.0, 0.0];
-            let ctl = control_by_id(form, control);
-            direct::slider_call_f(ctl, ee_ui::sliderobj::EeUiSliderCall::ButtonUpAt, 0, 0, &mut f);
+            crate::screens::editor_form_ffi::update_model(form as usize, |model| {
+                if let Some(slider) = model.player_slider(control) {
+                    slider.page(x, y);
+                }
+            });
         }
         editor_subscreens::Action::CycleColor { control, back } => {
-            // `EEUIBColor`'s release: the next colour (left) or the previous (right), wrapping at 16
-            let ctl = control_by_id(form, control);
-            if !ctl.is_null() {
-                let color = crate::screens::uit_direct::editor_color_index(ctl) as i64;
-                let to = if back { color - 1 } else { color + 1 };
-                crate::sim_driver::sed_host::shell_op(
-                    ctl as usize,
-                    crate::screens::shells::EE_SCREENS_SKOP_SET_COLOR,
-                    to,
-                    0,
-                );
+            if let Some(row) = crate::screens::editor_players::PlayerIdentity::color_row(control) {
+                crate::screens::editor_form_ffi::update_model(form as usize, |state| {
+                    state.player_identities[row].cycle_color(back)
+                });
             }
         }
-        editor_subscreens::Action::ListScroll(call) => dispatch_list_scroll(form, call),
-        editor_subscreens::Action::PointerAt { x, y } => pointer_at(form, x, y),
+        editor_subscreens::Action::ListScroll(call) => {
+            crate::screens::editor_form_ffi::update_model(form as usize, |state| {
+                editor_subscreens::tech_scroll::scroll(&mut state.tech_lists, call)
+            })
+        }
+        editor_subscreens::Action::PointerAt { x, y } => {
+            pointer_at(form, x, y);
+            crate::screens::editor_form_ffi::hover_diplomacy(form as usize, x, y);
+            crate::screens::editor_instructions_ffi::hover(form as usize, x, y);
+        }
+        editor_subscreens::Action::ToggleDiplomacy(control) => {
+            crate::screens::editor_form_ffi::toggle_diplomacy(form as usize, control);
+        }
         editor_subscreens::Action::EnterKey(control) => {
-            let ctl = control_by_id(form, control);
-            direct::edit_call(ctl, ee_ui::editobj::EeUiEditCall::ProcessEnterKey, 0, 0);
+            crate::screens::editor_instructions_ffi::submit(form as usize, control);
         }
     }
 }
@@ -906,7 +1008,7 @@ fn read_control(
     centered: bool,
 ) -> Option<editor_triggers::DetailControl> {
     use editor_triggers::{DetailControl, DetailControlKind as K};
-    let ctl = control_by_id(form, id);
+    let ctl = direct::form_control_by_id(form, id);
     if ctl.is_null() || !direct::with_fields(ctl, |f| f.mDisplayMode == 1).unwrap_or(false) {
         return None;
     }
@@ -1065,7 +1167,7 @@ pub(crate) fn dispatch_editor_triggers_action(form: Cpp, action: editor_triggers
             crate::screens::scenario_editor_ffi::dispatch(&mut host, event);
         }
         editor_triggers::Action::ScenarioControlEvent { control, event } => {
-            let entity = control_by_id(form, control);
+            let entity = direct::form_control_by_id(form, control);
             let mut host = crate::screens::menus_ffi::Form(form, entity);
             crate::screens::scenario_editor_ffi::dispatch(&mut host, event);
         }
@@ -1073,7 +1175,7 @@ pub(crate) fn dispatch_editor_triggers_action(form: Cpp, action: editor_triggers
             crate::screens::editor_tabsx::select_object_category(form as usize, category, line)
         }
         editor_triggers::Action::SelectListLine { control, line, event } => {
-            let ctl = control_by_id(form, control);
+            let ctl = direct::form_control_by_id(form, control);
             if !ctl.is_null() {
                 let combo_l = direct::combo_list(ctl);
                 let list_ctl = if combo_l.is_null() { ctl } else { combo_l };
@@ -1088,14 +1190,14 @@ pub(crate) fn dispatch_editor_triggers_action(form: Cpp, action: editor_triggers
             if dispatch_toolbar(control) {
                 return;
             }
-            let ctl = control_by_id(form, control);
+            let ctl = direct::form_control_by_id(form, control);
             if !ctl.is_null() {
                 direct::button_virtual_up(ctl);
             }
         }
         editor_triggers::Action::PointerAt { x, y } => pointer_at(form, x, y),
         editor_triggers::Action::ClickListLine { control, line } => {
-            let ctl = control_by_id(form, control);
+            let ctl = direct::form_control_by_id(form, control);
             if !ctl.is_null() {
                 // a click on a line: the selection and its trigger
                 direct::list_call(ctl, ee_ui::listobj::EeUiListCall::ChangeSelectionIndex, line as isize, 1);
@@ -1109,12 +1211,18 @@ pub(crate) fn dispatch_editor_triggers_action(form: Cpp, action: editor_triggers
         }
         editor_triggers::Action::SliderDragTo { control, x, y } => {
             let mut f = [x as f32, y as f32, 0.0, 0.0];
-            direct::slider_call_f(control_by_id(form, control), ee_ui::sliderobj::EeUiSliderCall::DragTo, 0, 0, &mut f);
+            direct::slider_call_f(
+                direct::form_control_by_id(form, control),
+                ee_ui::sliderobj::EeUiSliderCall::DragTo,
+                0,
+                0,
+                &mut f,
+            );
         }
         editor_triggers::Action::SliderReleaseAt { control, x, y } => {
             let mut f = [x as f32, y as f32, 0.0, 0.0];
             let call = ee_ui::sliderobj::EeUiSliderCall::ButtonUpAt;
-            direct::slider_call_f(control_by_id(form, control), call, 0, 0, &mut f);
+            direct::slider_call_f(direct::form_control_by_id(form, control), call, 0, 0, &mut f);
         }
         editor_triggers::Action::SetEditText { control, text, commit_event } => {
             use crate::screens::menus::MenuHost;
@@ -1125,7 +1233,7 @@ pub(crate) fn dispatch_editor_triggers_action(form: Cpp, action: editor_triggers
                 );
                 std::ptr::null_mut()
             } else {
-                let ctl = control_by_id(form, control);
+                let ctl = direct::form_control_by_id(form, control);
                 if let Some(idx) = direct::with_fields(ctl, |f| f.mIndex) {
                     let mut host = crate::screens::menus_ffi::Form(form, std::ptr::null_mut());
                     host.set_edit_text(idx, text.as_bytes());

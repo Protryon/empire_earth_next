@@ -34,6 +34,7 @@ pub mod hud;
 pub(crate) mod hud_model;
 pub mod lan_lobby;
 pub mod main_menu;
+pub(crate) mod minimap_flare;
 pub mod modal_dialog;
 pub mod pause_menu;
 pub mod post_game;
@@ -459,15 +460,14 @@ fn toolkit_stack() -> Vec<u32> {
     Vec::new()
 }
 
-/// Skip model-backed screens and obsolete layouts. The latter are the developer test
-/// (2), old campaign menus (10, 14), original WON front end (21, 30–32, 36–38)
-/// and demo outro (39).
+/// Only gameplay and the separately constructed editor shell still have
+/// native forms. Unknown database IDs have no runtime owner.
 pub(crate) fn creates_toolkit_form(id: u32) -> bool {
-    !matches!(id, 2 | 10 | 14 | 21 | 30..=32 | 36..=39) && nav::model_backed(id).is_none()
+    matches!(id, FORM_MAIN_GAME | FORM_SCENARIO_EDITOR)
 }
 
 pub(crate) fn creates_toolkit_control(form: u32, slot: u32) -> bool {
-    creates_toolkit_form(form) && !(form == hud::FORM_MAIN_GAME && hud_model::owns_control(slot))
+    form == FORM_MAIN_GAME && !hud_model::owns_control(slot)
 }
 
 /// The screens' push of form `form` (`EE_SCREENS_OP_PUSH`): a model-backed screen goes on the screen stack, over the
@@ -814,19 +814,11 @@ fn row_music(screen: ScreenId) -> Vec<u8> {
     }
 }
 
-/// [`row_music`] played (the manager's `StartMusic` / `StopMusic`; nothing for an empty name).
+/// Play the screen's music independently of the toolkit's form stack.
 #[cfg(not(test))]
 fn play_row_music(screen: ScreenId) {
-    let music = row_music(screen);
-    let manager = ui_manager();
-    if music.is_empty() || manager.is_null() {
-        return;
-    }
-    if music == b"none" {
-        direct::manager_call(manager, EeUiManagerCall::StopMusic, 0, 0, 0);
-    } else if let Ok(name) = std::ffi::CString::new(music) {
-        direct::manager_call(manager, EeUiManagerCall::StartMusic, name.as_ptr() as isize, 0, 0);
-    }
+    let sound = crate::gamecpp::globals::get!(gSoundManager) as usize;
+    ee_audio::sound::menu_music::select(sound, &row_music(screen));
 }
 
 #[cfg(test)]
@@ -1035,10 +1027,46 @@ fn sync_top_covered() {
 #[cfg(test)]
 fn sync_top_covered() {}
 
-/// The fixture's `stack` line: the toolkit's stacked form ids (`toolkit`) with each model-backed screen's form id
-/// where it was pushed.
-pub(crate) fn fixture_stack(toolkit: &[u32]) -> Vec<u32> {
-    mailbox(|m| m.nav.merged(toolkit))
+/// Capture the stack and top model together while the fixture holds the frame lock.
+pub(crate) fn fixture_navigation() -> (u64, u32, Option<u32>, Vec<u32>) {
+    let toolkit = toolkit_stack();
+    #[cfg(not(test))]
+    let (form, id) = top_form();
+    #[cfg(test)]
+    let (form, id) = (std::ptr::null_mut::<()>(), 0);
+    mailbox(|m| {
+        let model = m.nav.top(&toolkit).and_then(ScreenId::toolkit_form);
+        (form as u64, id, model, m.nav.merged(&toolkit))
+    })
+}
+
+/// Match the HUD's input routing. Reject order clicks when another screen is up,
+/// input is still starting, or the pointer is captured by the UI.
+pub(crate) fn fixture_mouseover() -> Option<i64> {
+    if crate::gamecpp::globals::get!(gMouse).is_null() {
+        return None;
+    }
+    let pointer = crate::gamecpp::msg_direct::mouse_position();
+    let point = Point::new(pointer.x, pointer.y);
+    mailbox(|m| hud_mouseover(m, point))
+}
+
+fn hud_mouseover(m: &mailbox::Mailbox, point: Point) -> Option<i64> {
+    if m.stack.last() != Some(&ScreenId::Hud)
+        || m.top_form != hud::FORM_MAIN_GAME
+        || m.hud_mouse_captured
+        || m.hud_hit_rects.is_empty()
+    {
+        return None;
+    }
+    if !hud::is_point_in_rects(point, &m.hud_hit_rects) {
+        return Some(-1);
+    }
+    let key = m.probed.iter().rev().find(|p| !p.key.is_empty() && p.bounds.contains(point)).map(|p| p.key);
+    // -1 is the game view. -2 is a HUD panel without its own numeric slot.
+    let slot =
+        key.and_then(|key| m.hud_db.as_ref()?.controls.iter().find(|c| hud::probe_key_for_control(c.index) == key));
+    Some(slot.map_or(-2, |c| i64::from(c.index)))
 }
 
 #[cfg(not(test))]
@@ -1601,11 +1629,31 @@ fn chat_input_line(model: &nav::Model) -> Option<String> {
 
 /// The fixture's `iclick <form> <n>`: a left click at the centre of the top screen's probed widget `n`.
 pub fn fixture_click(form: u32, n: usize) -> bool {
+    click_probe(form, |probes| probes.get(n))
+}
+
+/// The numeric `click` command on the HUD must hit a widget actually shown for this selection.
+pub(crate) fn fixture_hud_click(form: u32, slot: u32) -> bool {
+    let key = hud::probe_key_for_control(slot);
+    form == hud::FORM_MAIN_GAME && !key.is_empty() && click_probe(form, |probes| probes.iter().find(|p| p.key == key))
+}
+
+/// Read the action binding and its last rendered position in the same mailbox transaction.
+pub(crate) fn fixture_command_center(button: u32) -> Option<(f32, f32)> {
+    mailbox(|m| {
+        if m.stack.last() != Some(&ScreenId::Hud) || m.top_form != hud::FORM_MAIN_GAME {
+            return None;
+        }
+        m.hud.fixture_command_center(button, &m.probed)
+    })
+}
+
+fn click_probe(form: u32, find: impl FnOnce(&[ee_iced::Probed]) -> Option<&ee_iced::Probed>) -> bool {
     let ok = mailbox(|m| {
         if form == 0 || m.stack.is_empty() || m.top_form != form {
             return false;
         }
-        let Some(centre) = m.probed.get(n).map(|p| p.bounds.center()) else { return false };
+        let Some(centre) = find(&m.probed).map(|p| p.bounds.center()) else { return false };
         m.events.extend(ee_iced::events::click_at(centre).into_iter().map(|e| (e, Some(centre))));
         true
     });

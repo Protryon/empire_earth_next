@@ -365,9 +365,6 @@ pub(crate) fn setsx(op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [f32; 4]) 
             let current = direct::manager_call(m, ee_ui::managerobj::EeUiManagerCall::CurrentForm, 0, 0, 0);
             direct::form_call(current as Cpp, EeUiFormCall::SetAllControlsDirty, 0, 0);
         }
-        EE_SCREENS_SETSX_WAS_UI_HIDDEN => {
-            return (calls::sefm_get(editor(), EE_SCREENS_SEFM_WAS_UI_HIDDEN) != 0) as i32;
-        }
         _ => return crate::screens::editor_shells::setsx(op, p, i, f).unwrap_or(0),
     }
     0
@@ -411,9 +408,7 @@ pub(crate) fn seetx(op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [f32; 4]) 
                 found(p[2], see_wrap(e));
             }
             EE_SCREENS_SEETX_EV_SLIDER_FORMAT => {
-                use crate::screens::editor_events::EE_SCREENS_SEE_SLIDER_CHANGE;
                 let e = crate::screens::editor_whole_ffi::ee_screens_see_new_slider(
-                    EE_SCREENS_SEE_SLIDER_CHANGE,
                     p[0] as *mut c_void,
                     p[1] as *const core::ffi::c_char,
                     f[0],

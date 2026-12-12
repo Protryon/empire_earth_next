@@ -1,4 +1,63 @@
-//! Numeric filter syntax shared by the game browser and the recorded server-list replay.
+//! Numeric filter syntax and per-profile presets for the lobby browser.
+
+use crate::persistobj::{self, EeWonPersistCall};
+use ee_won_core::text::WonText;
+
+/// The persisted keys from ServerListCtrl and ServerListCustomHeader.
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Ord, PartialOrd)]
+pub enum Field {
+    Skill,
+    Name,
+    Address,
+    Epoch,
+    MapType,
+    Players,
+    Ping,
+}
+
+impl Field {
+    pub(crate) const ALL: [Self; 7] =
+        [Self::Skill, Self::Name, Self::Address, Self::Epoch, Self::MapType, Self::Players, Self::Ping];
+    pub(crate) fn key(self) -> &'static str {
+        match self {
+            Self::Skill => "Skill",
+            Self::Name => "GameName",
+            Self::Address => "Address",
+            Self::Epoch => "Epoch",
+            Self::MapType => "MapType",
+            Self::Players => "NumPlayers",
+            Self::Ping => "Ping",
+        }
+    }
+}
+
+pub type Presets = std::collections::BTreeMap<Field, Vec<String>>;
+
+/// A missing entry means that column has no saved list yet. An empty entry is intentional.
+pub fn presets() -> Presets {
+    persistobj::filter_presets()
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct PresetChange {
+    pub field: Field,
+    pub value: String,
+    pub remove: bool,
+}
+
+impl PresetChange {
+    pub fn apply(&self) {
+        if self.value.is_empty() {
+            return;
+        }
+        let call = if self.remove { EeWonPersistCall::RemoveFilterValue } else { EeWonPersistCall::AddFilterValue };
+        persistobj::lobby_call_text2(
+            call,
+            WonText::from(self.field.key()).units(),
+            WonText::from(self.value.as_str()).units(),
+        );
+    }
+}
 
 pub fn numeric_matches(filter: &str, value: i32) -> bool {
     if filter.is_empty() {

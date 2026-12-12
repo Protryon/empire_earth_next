@@ -21,6 +21,7 @@ struct FakeHudHost {
     visible_ctls: BTreeSet<u32>,
     status_bars: BTreeMap<u32, (i32, i32)>,
     help_ids: BTreeMap<u32, u32>,
+    improvement_help: BTreeMap<u32, String>,
     queue_counts: BTreeMap<u32, i32>,
     portrait: PortraitFace,
     minimap: MinimapSnapshot,
@@ -114,6 +115,7 @@ impl FakeHudHost {
                 [0.60, 0.85, 0.55, 0.55],
             ],
             show_camera_lines: true,
+            flare: None,
         };
 
         FakeHudHost {
@@ -124,6 +126,7 @@ impl FakeHudHost {
             visible_ctls,
             status_bars: BTreeMap::new(),
             help_ids,
+            improvement_help: BTreeMap::new(),
             queue_counts: BTreeMap::new(),
             portrait: PortraitFace::default(),
             minimap,
@@ -214,6 +217,10 @@ impl HudHost for FakeHudHost {
         self.status_bars.get(&control).copied()
     }
 
+    fn improvement_help(&mut self, ctl: &ControlDef) -> Option<String> {
+        self.improvement_help.get(&ctl.index).cloned()
+    }
+
     fn control_help_id(&mut self, control: u32) -> u32 {
         self.help_ids.get(&control).copied().unwrap_or(0)
     }
@@ -222,7 +229,7 @@ impl HudHost for FakeHudHost {
         self.minimap.clone()
     }
 
-    fn portrait(&mut self) -> PortraitFace {
+    fn portrait(&mut self, _width: f32) -> PortraitFace {
         self.portrait
     }
 
@@ -824,6 +831,28 @@ fn form11_db_fails_loudly_on_missing_or_corrupt_csv_tables() {
 }
 
 #[test]
+fn hovered_improvements_replace_static_help_and_restore_it_after_the_pointer_moves() {
+    let db = Form11Db::parse_bytes(
+        include_bytes!(concat!(env!("CARGO_MANIFEST_DIR"), "/../../data/db/dbuiback.csv")),
+        include_bytes!(concat!(env!("CARGO_MANIFEST_DIR"), "/../../data/db/dbuicontrols.csv")),
+    )
+    .unwrap();
+    let mut host = FakeHudHost::with_unit_selected();
+    for index in [CTL_HP_BAR, CTL_UPGRADE_FIRST] {
+        assert!(!crate::iced_ui::creates_toolkit_control(FORM_MAIN_GAME, index));
+        host.visible_ctls.insert(index);
+        host.help_ids.insert(index, IDS_HELP_CHAT);
+        host.improvement_help.insert(index, "+ 25".into());
+        let help = |host: &mut FakeHudHost| {
+            Snapshot::read_with_db(host, &db).controls.into_iter().find(|ctl| ctl.index == index).unwrap().help
+        };
+        assert_eq!(help(&mut host), "+ 25");
+        host.improvement_help.remove(&index);
+        assert_eq!(help(&mut host), "Chat (Enter)");
+    }
+}
+
+#[test]
 fn help_uses_the_database_string_unless_a_writer_overrides_it() {
     let db = Form11Db::parse_bytes(
         include_bytes!(concat!(env!("CARGO_MANIFEST_DIR"), "/../../data/db/dbuiback.csv")),
@@ -1053,6 +1082,78 @@ fn a_portrait_swaps_the_icon_and_both_bars_together_and_hides_them_on_deselectio
 }
 
 #[test]
+fn portrait_halves_dispatch_and_update_help_independently() {
+    assert!(!crate::iced_ui::creates_toolkit_control(FORM_MAIN_GAME, CTL_PORTRAIT));
+    let mut snapshot = Snapshot::read(&mut FakeHudHost::with_building_selected());
+    snapshot.portrait_progress = PortraitProgress { training: Some(0.7), improvement: Some(0.3) };
+    snapshot.portrait_help = ["Cancel training".into(), "Cancel improvement".into()];
+    let mut screen = HudScreen::new(Assets::synthetic(), snapshot);
+    for (key, top, expected) in
+        [("hud_portrait_top", true, "Cancel training"), ("hud_portrait_bottom", false, "Cancel improvement")]
+    {
+        let point = collect_probes(&screen, DESIGN).into_iter().find(|p| p.key == key).unwrap().bounds.center();
+        screen.set_pointer(point, true, DESIGN, 1);
+        screen.set_pointer(point, true, DESIGN, 2);
+        assert_eq!(screen.button_help.as_ref().map(|label| label.text.as_str()), Some(expected));
+        let event = Message::PortraitClicked { top };
+        assert!(click_key(&screen, DESIGN, key).contains(&event));
+        assert_eq!(screen.update(event), Some(Action::CancelPortrait { top }));
+    }
+}
+
+fn render_hud_rgba(assets: Assets, snap: Snapshot) -> Vec<u8> {
+    use iced_core::renderer::Headless;
+    let screen = HudScreen::new(assets, snap);
+    let mut renderer = iced_tiny_skia::Renderer::new(iced_core::Font::DEFAULT, iced_core::Pixels(16.0));
+    let mut elem = screen.view::<iced_tiny_skia::Renderer>(DESIGN);
+    let mut tree = iced_core::widget::Tree::new(&elem);
+    let node = elem.as_widget_mut().layout(&mut tree, &renderer, &iced_core::layout::Limits::new(Size::ZERO, DESIGN));
+    let viewport = Rectangle::with_size(DESIGN);
+    elem.as_widget().draw(
+        &tree,
+        &mut renderer,
+        &iced_core::Theme::Dark,
+        &iced_core::renderer::Style { text_color: Color::WHITE },
+        iced_core::Layout::new(&node),
+        iced_core::mouse::Cursor::Unavailable,
+        &viewport,
+    );
+    renderer.screenshot(iced_core::Size::new(DESIGN.width as u32, DESIGN.height as u32), 1.0, Color::BLACK)
+}
+
+#[test]
+fn only_panel_frame_sprites_composite_their_edge_shadows_twice() {
+    theme::load_test_fonts();
+    let mut assets = Assets::synthetic();
+    let mut snapshot = Snapshot::default();
+    let frames = [
+        BG_UNIT_INFO_TOP_EDGE,
+        BG_UNIT_INFO_TOP_RIGHT,
+        BG_UNIT_INFO_BOTTOM_RIGHT,
+        BG_MINIMAP_BOTTOM_LEFT,
+        BG_MINIMAP_TOP_LEFT,
+        BG_MINIMAP_TOP_EDGE,
+    ];
+    // Draw one half-opaque white sample of each sprite over black. The epoch
+    // bookend is also a bitmap but belongs to a single-pass part of the HUD.
+    let white = Rgba { width: 8, height: 8, pixels: [255, 255, 255, 128].repeat(64) }.handle();
+    for (i, id) in frames.into_iter().chain([BG_EPOCH_LEFT_BOOKEND]).enumerate() {
+        let bg = assets.db.backgrounds.iter().find(|b| b.id == id).unwrap();
+        let BgFillSpec::Bitmap(cut) = &bg.fill else { panic!("expected a frame sprite") };
+        assets.sprites.insert(cut.clone(), white.clone());
+        let x = i as f32 / 8.0;
+        snapshot.backgrounds.push(LiveBackground { id, rect_frac: [x, 0.35, x + 0.1, 0.65] });
+    }
+    let pixels = render_hud_rgba(assets, snapshot);
+    for i in 0..=frames.len() {
+        let x = (DESIGN.width * (i as f32 / 8.0 + 0.05)) as usize;
+        let offset = 4 * (DESIGN.height as usize / 2 * DESIGN.width as usize + x);
+        let expected = if i == frames.len() { 128 } else { 192 };
+        assert_eq!(pixels[offset], expected, "sprite {i}");
+    }
+}
+
+#[test]
 fn portrait_training_progress_overlay_renders_only_when_active() {
     theme::load_test_fonts();
     let idle_snap = Snapshot::read(&mut FakeHudHost::with_unit_selected());
@@ -1061,29 +1162,8 @@ fn portrait_training_progress_overlay_renders_only_when_active() {
     let mut active_snap = idle_snap.clone();
     active_snap.portrait_progress = PortraitProgress { training: Some(0.5), improvement: None };
 
-    let render_rgba = |snap: Snapshot| -> Vec<u8> {
-        use iced_core::renderer::Headless;
-        let screen = HudScreen::new(Assets::synthetic(), snap);
-        let mut renderer = iced_tiny_skia::Renderer::new(iced_core::Font::DEFAULT, iced_core::Pixels(16.0));
-        let mut elem = screen.view::<iced_tiny_skia::Renderer>(DESIGN);
-        let mut tree = iced_core::widget::Tree::new(&elem);
-        let node =
-            elem.as_widget_mut().layout(&mut tree, &renderer, &iced_core::layout::Limits::new(Size::ZERO, DESIGN));
-        let viewport = Rectangle::with_size(DESIGN);
-        elem.as_widget().draw(
-            &tree,
-            &mut renderer,
-            &iced_core::Theme::Dark,
-            &iced_core::renderer::Style { text_color: Color::WHITE },
-            iced_core::Layout::new(&node),
-            iced_core::mouse::Cursor::Unavailable,
-            &viewport,
-        );
-        renderer.screenshot(iced_core::Size::new(DESIGN.width as u32, DESIGN.height as u32), 1.0, Color::BLACK)
-    };
-
-    let idle_rgba = render_rgba(idle_snap);
-    let active_rgba = render_rgba(active_snap);
+    let idle_rgba = render_hud_rgba(Assets::synthetic(), idle_snap);
+    let active_rgba = render_hud_rgba(Assets::synthetic(), active_snap);
     assert_ne!(idle_rgba, active_rgba, "active training progress must paint over the unit portrait");
 
     // Sample the portrait region (`CTL_PORTRAIT` = 42) in the active render: left side greener, right side redder.
@@ -1197,10 +1277,30 @@ fn every_visible_form_11_button_up_binding_dispatches_its_database_event() {
 }
 
 #[test]
+fn only_enabled_bars_offer_an_upgrade_action() {
+    for enabled in [false, true] {
+        let mut snapshot = Snapshot::read(&mut FakeHudHost::with_unit_selected());
+        let hp = snapshot.controls.iter_mut().find(|ctl| ctl.index == CTL_HP_BAR).unwrap();
+        hp.status_detail = Some(StatusBarDetail { enabled, ..Default::default() });
+        let screen = HudScreen::new(Assets::synthetic(), snapshot);
+        assert_eq!(collect_probes(&screen, DESIGN).iter().any(|p| p.key == "hud_hp_bar"), enabled);
+        if enabled {
+            assert!(click_key(&screen, DESIGN, "hud_hp_bar")
+                .contains(&Message::ControlClicked(CTL_HP_BAR, ButtonClick::default())));
+        }
+    }
+}
+
+#[test]
 fn upgrade_slots_accept_both_buttons_and_unbound_clicks_are_inert() {
     for right_button in [false, true] {
         let click = ButtonClick { right_button, ..Default::default() };
-        for control in CTL_UPGRADE_FIRST..CTL_UPGRADE_FIRST + CTL_UPGRADE_COUNT as u32 {
+        for control in (CTL_UPGRADE_FIRST..CTL_UPGRADE_FIRST + CTL_UPGRADE_COUNT as u32).chain([
+            CTL_HP_BAR,
+            CTL_MIDDLE_STATUS,
+            CTL_SMALL_STATUS_BAR,
+            CTL_SECONDARY_BAR,
+        ]) {
             assert_eq!(action_for_control_click(control, click), Some(Action::Upgrade { control, right_button }));
         }
         assert_eq!(action_for_control_click(CTL_UPGRADE_FIRST - 1, click), None);
@@ -1374,4 +1474,19 @@ fn blink_rates_and_face_opacity_follow_the_hud_table() {
         ctl.blink_start = None;
         assert_eq!(screen.button_opacity(&ctl), 1.0);
     }
+}
+
+#[test]
+fn editor_refresh_updates_and_clears_ping_while_keeping_last_image_and_camera() {
+    let mut mm = MinimapSnapshot::from_gpu_readback(1, 1, vec![128; 4], [[0.5; 4]; 4], false);
+    let original = mm.clone();
+    let ping = ee_iced::hud_widgets::MinimapFlare {
+        image: image::Handle::from_rgba(1, 1, vec![255; 4]),
+        bounds: [0.4, 0.4, 0.1, 0.1],
+    };
+    mm.refresh(MinimapSnapshot { flare: Some(ping.clone()), ..Default::default() });
+    assert_eq!(mm.flare, Some(ping));
+    assert_eq!(mm.source, original.source);
+    mm.refresh(MinimapSnapshot::default());
+    assert_eq!(mm, original);
 }

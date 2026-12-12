@@ -1,10 +1,10 @@
 """TEST ONLY: the core of the live-game drivers that work through the game's own UI fixture
-(src/Empire Earth/Empire Earth/EETestFixture.cpp, on when EE_TEST_UI names a directory): posix_game.py (Linux,
+(crates/ee_game/src/fixture, on when EE_TEST_UI names a directory): posix_game.py (Linux,
 macOS) and fixture_game.py (Windows, the gates).
 
 Nothing here reads the game's memory or names a symbol: the game writes <ui>/ui-state.txt every 250 ms (the form
-stack, the controls, the game telemetry) and executes the newest line of <ui>/test.command through the controls' own
-methods; <ui>/frame.request asks for the next presented frame as <ui>/frame.bmp. The game log (Logs/game-*.log,
+stack, widget probes, model state and game telemetry) and executes the newest line of <ui>/test.command through UI
+and game actions. <ui>/frame.request asks for the next presented frame as <ui>/frame.bmp. The game log (Logs/game-*.log,
 EE-GAME lines) is the second source. The lobby options, the dismiss table and the state parser are ai_game.py's.
 
   Game(out, argv, env, cwd=None)   the game process with its fixture directory out/ui and its output out/game.log
@@ -36,7 +36,7 @@ WINDOWS = sys.platform == 'win32'
 
 
 def parse_telemetry(text):
-    """The fixture's telemetry lines (EETestFixture.cpp WriteTelemetry). ticks are the completed physics ticks (PTs),
+    """The fixture's telemetry lines (fixture/poll.rs). ticks are the completed physics ticks (PTs),
     ct the communications ticks processed; population is EEPlayer::mPopulationCount (the units the old harness read as
     mLB14), victory_units mEndOfGameCount (mLB18)."""
     t = dict(players=[])
@@ -364,7 +364,7 @@ def capture_frame(g, name):
 
 
 def window_state(g):
-    """The fixture's 'window <w> <h>' and 'mouseover <i>' lines"""
+    """The fixture's 'window <w> <h>' and 'mouseover <i>' lines (-1 for no control, -2 for an unnamed HUD panel)"""
     out = dict(window=None, mouseover=None)
     for line in g.raw().splitlines():
         part = line.split()
@@ -575,7 +575,7 @@ def _ids(count, text):
 
 
 def box_state(text):
-    """The fixture's box selection lines (EETestFixture.cpp "the box selection") -> dict(selection=[ids] or None,
+    """The fixture's box selection lines (fixture/boxsel.rs) -> dict(selection=[ids] or None,
     view=(l, t, r, b) or None, box=dict(seq, mode, phase, lasso, before, expected, match, dead, dead_in_lasso,
     dead_state) or None, kinds={id: dict(type, building, queue)} for the selected units)."""
     out = dict(selection=None, view=None, box=None, kinds={})
@@ -672,7 +672,7 @@ def box_settle(g, seq, name, mode, box, timeout=None):
 
 
 def box_select(g, form):
-    """The box selection exercise on the game form (EETestFixture.cpp "the box selection"): a box over the middle of
+    """The box selection exercise on the game form (fixture/boxsel.rs): a box over the middle of
     the game view (it must catch some of the local player's units), its left half, the right half added with Shift
     (the group must keep the left half's units), and the whole box again with one unit of the selection disbanded
     just before the box's message is sent (the message must carry the dead unit's id, dead_in_lasso, and the unit
@@ -815,7 +815,7 @@ def _command(g, text, verdicts, what, timeout=20):
 
 
 def hold_key(g, form, name, ms):
-    """A key held ms milliseconds through the fixture's key command (EETestFixture.cpp: a key down, then up, through
+    """A key held ms milliseconds through the fixture's key command (a key down, then up, through
     ISHandleEvent, the entry the window layer feeds a real key press to)."""
     _command(g, f'key {form} {DIK[name]} {ms}', ('key-pressed',), f'key {name}')
     time.sleep(ms / 1000)

@@ -31,7 +31,7 @@ use ee_ui::controlobj::{EeUiControlCall as C, EeUiControlFields};
 use ee_ui::direct::{self, Cpp};
 use ee_ui::formobj::EeUiFormCall as F;
 use ee_ui::labelobj::EeUiLabelCall as L;
-use ee_ui::rect::{um_floor, UiRect};
+use ee_ui::rect::UiRect;
 use ee_ui::statusobj::EeUiStatusBarCall as S;
 use ee_ui::tableobj::{EeUiTableKind as K, EeUiTableMake as Make};
 
@@ -60,18 +60,6 @@ fn ctl<R>(c: usize, default: R, read: impl FnOnce(&mut EeUiControlFields) -> R) 
 /// `GetRectangle()` (zeros for an unknown control).
 fn rect(c: usize) -> UiRect {
     ctl(c, UiRect::default(), |r| r.mRectangle)
-}
-
-/// `GetWidth()`: `UMFloor(GetRectangle().GetWidth() + 1.0f)` as an unsigned long.
-fn width(c: usize) -> u32 {
-    let r = rect(c);
-    um_floor(r.right - r.left + 1.0) as u32
-}
-
-/// `GetHeight()`: `UMFloor(bottom - top + 1.0f)` as an unsigned long.
-fn height(c: usize) -> u32 {
-    let r = rect(c);
-    um_floor(r.bottom - r.top + 1.0) as u32
 }
 
 /// `GetForm()`.
@@ -135,17 +123,6 @@ fn text_at(t: usize, x: f32, y: f32) {
         // SAFETY: a live text's location
         unsafe { *ee_ge_text_location(p) = Ge2DPoint { x, y } };
     }
-}
-
-/// `text->GetLocation()`, (0, 0) for none.
-fn text_location(t: usize) -> (f32, f32) {
-    let p = text(t);
-    if p.is_null() {
-        return (0.0, 0.0);
-    }
-    // SAFETY: a live text's location
-    let l = unsafe { *ee_ge_text_location(p) };
-    (l.x, l.y)
 }
 
 /// `text->SetFgColor(GEColor(red, green, blue))`.
@@ -280,9 +257,6 @@ fn sba_value(bar: usize, which: u32) -> usize {
 fn sba_bar(bar: usize) -> usize {
     sba!(bar, |r| r.mBar) as usize
 }
-fn sba_count(bar: usize) -> usize {
-    sba!(bar, |r| r.mCount) as usize
-}
 
 pub(crate) fn sba_border(bar: usize) -> f32 {
     border(bar) as f32
@@ -340,21 +314,6 @@ pub(crate) fn sba_value_white(bar: usize, which: u32) {
 pub(crate) fn sba_value_transparent(bar: usize, which: u32) {
     text_transparent(sba_value_text(bar, which));
 }
-pub(crate) fn sba_left(bar: usize) -> f32 {
-    rect(bar).left
-}
-pub(crate) fn sba_top(bar: usize) -> f32 {
-    rect(bar).top
-}
-pub(crate) fn sba_count_at(bar: usize, x: f32, y: f32) {
-    text_at(sba_count(bar), x, y);
-}
-pub(crate) fn sba_count_white(bar: usize) {
-    text_fg(sba_count(bar), [1.0, 1.0, 1.0]);
-}
-pub(crate) fn sba_count_transparent(bar: usize) {
-    text_transparent(sba_count(bar));
-}
 /// `SetBgColor(GEColor(0, 0, 0))`.
 pub(crate) fn sba_black(bar: usize) {
     direct::control_set_bg(ui(bar), true, [0.0; 4]);
@@ -373,56 +332,6 @@ pub(crate) fn sba_bar_copy_data(bar: usize) -> i64 {
 }
 pub(crate) fn sba_value_copy_data(bar: usize, which: u32) -> i64 {
     long(direct::label_call(ui(sba_value(bar, which)), L::CopyData, 0, 0))
-}
-pub(crate) fn sba_count_text(bar: usize, t: EeScreensShimText) {
-    text_set(sba_count(bar), t);
-}
-/// `UIButton::DrawPolygons()`.
-pub(crate) fn sba_button_draw_polygons(bar: usize) -> i64 {
-    long(direct::button_call(ui(bar), B::VirtDrawPolygons, 0, 0))
-}
-pub(crate) fn sba_bar_draw_polygons(bar: usize) -> i64 {
-    long(direct::status_call(ui(sba_bar(bar)), S::DrawPolygons, 0, 0, &mut [0.0; 4]))
-}
-/// `mIcon->DrawPolygons()` (the bitmap's slot by its kind).
-pub(crate) fn sba_icon_draw_polygons(bar: usize) -> i64 {
-    let icon = ui(sba!(bar, |r| r.mIcon) as usize);
-    ee_ui::ctlslots::slot_long(icon, ee_ui::controlobj::EeUiControlSlot::DrawPolygons) as i32 as i64
-}
-pub(crate) fn sba_value_draw_polygons(bar: usize, which: u32) -> i64 {
-    long(direct::label_call(ui(sba_value(bar, which)), L::DrawPolygons, 0, 0))
-}
-pub(crate) fn sba_count_x(bar: usize) -> f32 {
-    text_location(sba_count(bar)).0
-}
-pub(crate) fn sba_count_y(bar: usize) -> f32 {
-    text_location(sba_count(bar)).1
-}
-pub(crate) fn sba_width(bar: usize) -> f32 {
-    width(bar) as f32
-}
-pub(crate) fn sba_height(bar: usize) -> f32 {
-    height(bar) as f32
-}
-/// `UIControl::DrawTextA()`.
-pub(crate) fn sba_control_draw_text(bar: usize) -> i64 {
-    control_draw_text(bar)
-}
-pub(crate) fn sba_bar_draw_text(bar: usize) -> i64 {
-    long(direct::status_call(ui(sba_bar(bar)), S::DrawText, 0, 0, &mut [0.0; 4]))
-}
-pub(crate) fn sba_value_draw_text(bar: usize, which: u32) -> i64 {
-    long(direct::label_call(ui(sba_value(bar, which)), L::DrawText, 0, 0))
-}
-/// `mValue2->GetText(0).GetLength() > 0`.
-pub(crate) fn sba_value2_has_text(bar: usize) -> bool {
-    let line = direct::label_call(ui(sba_value(bar, 1)), L::Line, 0, 0).unwrap_or(0) as *const CppWide;
-    // SAFETY: the label's line (a UWideString it holds), or NULL
-    !line.is_null() && unsafe { (*(*line).rec).length } > 0
-}
-/// `GetForm()->DrawClippedText(GERectangle(left, top, right, bottom), mCount, this)`.
-pub(crate) fn sba_draw_count(bar: usize, left: f32, top: f32, right: f32, bottom: f32) -> i64 {
-    draw_clipped(form(bar), (left, top, right, bottom), sba_count(bar), bar) as i64
 }
 
 // ---- the attribute's (`ATT(attr)`, an EEUIFMGAttribute: an improvement button with its record)
@@ -460,27 +369,6 @@ pub(crate) fn att_base_copy_data(attr: usize) -> i64 {
 }
 pub(crate) fn att_level_text(attr: usize, t: EeScreensShimText) {
     text_set(att_text(attr), t);
-}
-pub(crate) fn att_text_x(attr: usize) -> f32 {
-    text_location(att_text(attr)).0
-}
-pub(crate) fn att_text_y(attr: usize) -> f32 {
-    text_location(att_text(attr)).1
-}
-pub(crate) fn att_height(attr: usize) -> u32 {
-    height(attr) as u32
-}
-pub(crate) fn att_width(attr: usize) -> u32 {
-    width(attr) as u32
-}
-/// `EEUIBUpgrade::DrawTextA()` (its Rust body).
-#[cfg(not(test))]
-pub(crate) fn att_base_draw_text(attr: usize) -> i64 {
-    crate::screens::hud_bodies_ffi::ee_screens_upb_draw_text(attr) as i32 as i64
-}
-/// `GetForm()->DrawClippedText(GERectangle(GE2DPoint(left, top), GE2DPoint(right, bottom)), mLevelText, this)`.
-pub(crate) fn att_draw_level(attr: usize, left: f32, top: f32, right: f32, bottom: f32) -> i64 {
-    draw_clipped(form(attr), (left, top, right, bottom), att_text(attr), attr) as i64
 }
 
 // ---- the portrait's (`PT(p)`, an EEUICPortrait: a Rust control with its record)
@@ -579,15 +467,6 @@ pub(crate) fn control_height(c: usize) -> f32 {
 pub(crate) fn control_set_display_mode(c: usize, mode: u32) {
     display_mode(c, mode as u32);
 }
-/// `SetBgOpacity(GetBgOpacity())`.
-pub(crate) fn control_refresh_opacity(c: usize) {
-    let mut f = [0.0; 4];
-    direct::control_call_f(ui(c), C::BgOpacity, 0, 0, &mut f);
-    direct::control_set_bg(ui(c), false, [f[0], 0.0, 0.0, 0.0]);
-}
-pub(crate) fn sf_bg_opacity(c: usize, opacity: f32) {
-    direct::control_set_bg(ui(c), false, [opacity, 0.0, 0.0, 0.0]);
-}
 /// `((UIForm*)form)->GetControl(control)` as a status bar: `SetCurrentRangeValue(value)` (a `long`).
 pub(crate) fn uim_status_value(form: usize, control: u64, value: i64) {
     let c = direct::control(ui(form), control as u32);
@@ -598,9 +477,6 @@ pub(crate) fn uim_status_value(form: usize, control: u64, value: i64) {
 
 pub(crate) fn mm_map_rect(map: usize) -> usize {
     rect_address(map, false)
-}
-pub(crate) fn mm_drawn_rect(map: usize) -> usize {
-    rect_address(map, true)
 }
 pub(crate) fn mm_mouse_x(map: usize) -> f32 {
     mouse(map).0
@@ -624,10 +500,6 @@ pub(crate) fn mm_capture(map: usize) {
 pub(crate) fn mm_base_copy_data(map: usize) -> i64 {
     direct::control_call(ui(map), C::CopyData, 0, 0) as i32 as i64
 }
-/// `UIControl::DrawPolygons()`.
-pub(crate) fn mm_base_draw(map: usize) -> i64 {
-    direct::control_call(ui(map), C::DrawPolygons, 0, 0) as i32 as i64
-}
 pub(crate) fn mm_base_set_location(map: usize, x: f32, y: f32) {
     control_set_location(map, x, y);
 }
@@ -639,12 +511,6 @@ pub(crate) fn ib_mouse_x(p: usize) -> f32 {
 }
 pub(crate) fn ib_contains(p: usize) -> bool {
     contains(&rect(p), mouse(p))
-}
-/// `mSlots[slot]` (a GEBitmap) `->SetLocation(GE2DPoint(x, y))`.
-pub(crate) fn ib_slot_location(p: usize, slot: u32, x: f32, y: f32) {
-    let b = with_rec!(p, ShellSlots, EeScreensShellSlots, |r| r.mSlots.get(slot as usize).copied())
-        .unwrap_or(core::ptr::null_mut());
-    bitmap_at(b as usize, x, y);
 }
 
 // ---- the status button's (`SBB(button)`, an EEUIFMGStatusButton: a button with its records)
@@ -665,14 +531,6 @@ pub(crate) fn sbt_left(button: usize) -> f32 {
 pub(crate) fn sbt_top(button: usize) -> f32 {
     rect(button).top
 }
-/// `UIButton::DrawPolygons()`.
-pub(crate) fn sbt_base_draw_polygons(button: usize) -> i64 {
-    long(direct::button_call(ui(button), B::VirtDrawPolygons, 0, 0))
-}
-/// `UIButton::DrawTextA()`.
-pub(crate) fn sbt_base_draw_text(button: usize) -> i64 {
-    long(direct::button_call(ui(button), B::DrawText, 0, 0))
-}
 /// `GetState() == kButtonStatePressed`.
 pub(crate) fn sbt_pressed(button: usize) -> bool {
     direct::button_call(ui(button), B::State, 0, 0).unwrap_or(0) as u32 == BUTTON_PRESSED
@@ -686,15 +544,6 @@ pub(crate) fn sbt_set_pressed_bitmap(button: usize, b: usize) {
 }
 pub(crate) fn sbt_set_normal_bitmap(button: usize, b: usize) {
     direct::button_call(ui(button), B::SetNormalBitmap, b as isize, 0);
-}
-/// `mIcon->SetColor(GEColor(1, 1, 1))`.
-pub(crate) fn sbt_icon_white(button: usize) {
-    bitmap_color(sbb_objects(button, |r| r.mIcon) as usize, [1.0, 1.0, 1.0]);
-}
-/// `mDither->SetLocation(GetCopiedDrawRectangle().GetTopLeft())`.
-pub(crate) fn sbt_dither_at_drawn(button: usize) {
-    let r = ctl(button, UiRect::default(), |r| r.mCopiedDrawRectangle);
-    bitmap_at(sbb_objects(button, |r| r.mDither) as usize, r.left, r.top);
 }
 /// `SBRB(rec)->mBuildQueue->SetText(EEShimText(text))`.
 pub(crate) fn sbt_count_text(rec: usize, t: EeScreensShimText) {
@@ -763,10 +612,6 @@ pub(crate) fn upb_bg_opacity(button: usize, opacity: f32) {
 pub(crate) fn upb_base_copy_data(button: usize) -> i64 {
     long(direct::button_call(ui(button), B::VirtCopyData, 0, 0))
 }
-/// `UIButton::DrawTextA()`.
-pub(crate) fn upb_base_draw_text(button: usize) -> i64 {
-    long(direct::button_call(ui(button), B::DrawText, 0, 0))
-}
 /// The cost label's virtual `SetDirty(true)`.
 pub(crate) fn upb_label_set_dirty(label: usize) {
     virtual_dirty(label);
@@ -801,16 +646,6 @@ pub(crate) fn mf_mouse_y(rec: usize) -> f32 {
 }
 
 // ---- more of GEBitmap and GETexture
-
-/// `bitmap->SetColor(GEColor(rgb))` (the four corners).
-fn bitmap_color(b: usize, rgb: [f32; 3]) {
-    let p = bitmap(b);
-    if !p.is_null() {
-        let c = &rgb as *const [f32; 3] as *const c_void;
-        // SAFETY: a live bitmap; the colour lives for the call
-        unsafe { ee_ge_bmp_quad(p, Quad::SetColors, c, c, c, c) };
-    }
-}
 
 /// `bitmap->SetTexture(texture, screen)`.
 fn bitmap_texture(b: usize, texture: usize, screen: u32) {
@@ -891,34 +726,6 @@ pub(crate) fn sb_button_pressed_is(call: usize, c: i64, icon: i64) -> bool {
     let b = crate::screens::uit_direct::box_control(call, c);
     direct::button_call(ui(b), B::PressedBitmap, 0, 0).unwrap_or(0) as usize == icon_bitmap(icon)
 }
-pub(crate) fn um_button_set_normal(button: usize, b: usize) {
-    direct::button_call(ui(button), B::SetNormalBitmap, b as isize, 0);
-}
-pub(crate) fn um_button_set_pressed(button: usize, b: usize) {
-    direct::button_call(ui(button), B::SetPressedBitmap, b as isize, 0);
-}
-/// `bitmap->SetLocation(button->GetBitmapLocation())`.
-pub(crate) fn bitmap_at_button(b: usize, c: usize) {
-    let mut f = [0.0; 4];
-    direct::button_call_f(ui(c), B::BitmapLocation, 0, 0, &mut f);
-    bitmap_at(b, f[0], f[1]);
-}
-/// `texture->Reference()` (the count, in place).
-pub(crate) fn texture_reference(texture: usize) {
-    if texture != 0 {
-        // SAFETY: a live GETexture
-        unsafe { cppobj::reference(texture) };
-    }
-}
-/// `texture->Dereference()` (its Rust object's).
-pub(crate) fn texture_dereference(texture: usize) {
-    // SAFETY: a GETexture* or NULL
-    let t = unsafe { cppobj::counted::<EeGeTexture>(texture) };
-    if !t.is_null() {
-        // SAFETY: a live texture
-        unsafe { ee_ge_tex_dereference(t) };
-    }
-}
 /// The right-drag command's `mTexture->Dereference()`: its use of the renderer's texture given back.
 pub(crate) fn cu_texture_dereference(cu: usize) {
     let texture = with_rec!(cu, CommandUnits, CuO, |r| std::mem::take(&mut r.mTexture));
@@ -955,10 +762,10 @@ use core::ffi::c_void;
 use ee_render::ge::bmpobj::{
     ee_ge_bmp_quad, ee_ge_bmp_set_texture, ee_ge_bmp_set_xy_scale, ee_ge_bmp_stretch, EeGeBmpQuadCall as Quad,
 };
-use ee_render::ge::texobj_tex::{ee_ge_tex_dereference, EeGeTexture};
+use ee_render::ge::texobj_tex::EeGeTexture;
 
 use crate::screens::hud_fields::{
-    EeScreensCommandUnitsObjects as CuO, EeScreensShellSlots, EeScreensStatusBoxCallObjects as BoxCall,
+    EeScreensCommandUnitsObjects as CuO, EeScreensStatusBoxCallObjects as BoxCall,
     EeScreensStatusButtonObjects as SboF, EeScreensUpgradeCallObjects as UpCall,
 };
 
@@ -984,9 +791,6 @@ pub(crate) fn view_contains(x: f32, y: f32) -> bool {
     view_has(x, y)
 }
 pub(crate) fn uh_in_view(x: f32, y: f32) -> bool {
-    view_has(x, y)
-}
-pub(crate) fn mfb_view_contains(x: f32, y: f32) -> bool {
     view_has(x, y)
 }
 pub(crate) fn view_left() -> f32 {
@@ -1034,10 +838,6 @@ pub(crate) fn gv_hot_key_mode() -> u32 {
         return 0;
     }
     with_rec!(f, MainForm, MfF, |r| r.mHotKeyMode) as u32
-}
-/// `gUIManager->GetMainGameForm()->GetBackgroundByID(id)`.
-pub(crate) fn sb_main_background(id: u32) -> usize {
-    direct::form_call(ui(main_form()), F::BackgroundById, id as u32 as isize, 0) as usize
 }
 
 // ---- the main game form's error lock (`mErrorCriticalSection`, a TSCriticalSection: the Rust section itself)
@@ -1088,10 +888,6 @@ pub(crate) fn sh_left_down(c: usize) -> bool {
 pub(crate) fn sh_has_capture(c: usize) -> bool {
     direct::control_call(ui(c), C::HasMouseCapture, 0, 0) != 0
 }
-/// `GetRasterizer()`: `GetForm()->GetManager()->GetRasterizer()`.
-pub(crate) fn sh_rasterizer(c: usize) -> usize {
-    direct::manager_call(ui(ctl_manager(c)), ee_ui::managerobj::EeUiManagerCall::Rasterizer, 0, 0, 0) as usize
-}
 /// `GetScreenIndex()`: `GetForm()->GetManager()->GetScreen()`.
 pub(crate) fn sh_screen_index(c: usize) -> u32 {
     manager_screen(ctl_manager(c)) as u32
@@ -1104,14 +900,6 @@ pub(crate) fn sf_set_always_dirty(c: usize, on: bool) {
 pub(crate) fn form_exclusive_coords(form: usize) -> bool {
     direct::form_call(ui(form), F::UseExclusiveCoords, 0, 0) != 0
 }
-// ---- the combo boxes' drop-down lists (`GetListBox()`: the combo box's UILBString)
-
-/// The combo box's `GetListBox()->GetLineCount()`.
-pub(crate) fn shell_combo_line_count(c: usize) -> u32 {
-    let list = direct::combo_list(ui(c));
-    direct::list_op(list, ee_ui::obj::EeUiOp::ListLineCount, 0, 0, 0).map_or(0, |(n, _)| n) as u32 as u32
-}
-
 // ---- more toolkit forwarders (labels, status bars, check boxes, radio buttons, lists, sliders, edit boxes)
 
 /// The list `list`'s `GetCurrentSelection(*selection)` (a `long`; 0 for another control).
@@ -1150,24 +938,12 @@ pub(crate) fn sb_bar_range(call: usize, c: i64, value: i64) {
 pub(crate) fn sh_list_current(c: usize, selection: crate::screens::game_cpp::EeScreensShimULongOut) -> i64 {
     list_current(ui(c), selection) as i64
 }
-/// `static_cast<UIControl*>(button)` (UIControl is UIButton's only base: the same pointer).
-pub(crate) fn um_button_control(button: usize) -> usize {
-    button
-}
 /// `EEShimOutC(out, (const char*)static_cast<UILBString*>(control)->GetData(index))`.
 pub(crate) fn sh_list_data(c: usize, index: i64, o: crate::screens::game_cpp::EeScreensShimOut) {
     let line = direct::list_line(ui(c), index as u32 as isize).unwrap_or_default();
     // SAFETY: an out text is a live Vec<u8> for the call
     unsafe { crate::screens::game_cpp::ee_screens_shim_out(o.0, line.as_ptr(), line.len()) };
 }
-/// The combo box's `GetListBox()->GetData(line) == *text` (`UWCompare`).
-pub(crate) fn shell_combo_line_is(c: usize, line: u32, text: usize) -> bool {
-    let l = direct::list_line(direct::combo_list(ui(c)), line as u32 as isize).unwrap_or_default();
-    // SAFETY: the shim's contract: a live UWideString
-    let t = unsafe { crate::screens::hud_direct::wide_bytes(text as *const CppWide) };
-    !crate::screens::hud_direct::differs(&l, &t)
-}
-
 // ---- the main game form's controls (`R(rec)->mForm->GetControl(...)`, the cursor read's form)
 
 use crate::screens::ui_ids::EEMainGameControl as Mg;
@@ -1193,7 +969,6 @@ const STAGE_OP_TEXTURE: u32 = 1;
 const STAGE_OP_MODULATE: u32 = 2;
 const MIP_FILTER_POINT: u32 = 1;
 const ADDRESSING_CLAMP: u32 = 0;
-const ADDRESSING_WRAP: u32 = 2;
 
 fn texture(t: usize) -> *mut EeGeTexture {
     // SAFETY: a GETexture* or NULL (the C++ asserts the layout)
@@ -1224,9 +999,6 @@ pub(crate) fn texture_mag_filter(t: usize, mode: u32) {
 pub(crate) fn texture_mip_point(t: usize) {
     stage(t, Stage::MipFilterMode, MIP_FILTER_POINT);
 }
-pub(crate) fn texture_wrap(t: usize) {
-    stage(t, Stage::TextureAddressingMode, ADDRESSING_WRAP);
-}
 pub(crate) fn texture_clamp(t: usize) {
     stage(t, Stage::TextureAddressingMode, ADDRESSING_CLAMP);
 }
@@ -1254,12 +1026,6 @@ pub(crate) fn texture_size(t: usize, height: bool) -> u32 {
         cppobj::surface_logical_size(surface, height)
     }
 }
-pub(crate) fn mm_texture_width(t: usize) -> u32 {
-    texture_size(t, false) as u32
-}
-pub(crate) fn mm_texture_height(t: usize) -> u32 {
-    texture_size(t, true) as u32
-}
 pub(crate) fn sbt_texture_width(t: usize) -> f32 {
     texture_size(t, false) as f32
 }
@@ -1280,11 +1046,6 @@ pub(crate) fn sb_texture_height(call: usize, index: i64) -> u32 {
 
 // ---- more GEText and GEBitmap statements over controls' rectangles
 
-/// `text->SetLocation(SF(control)->GetRectangle().GetTopLeft())`.
-pub(crate) fn sf_text_at_top_left(t: usize, c: usize) {
-    let r = rect(c);
-    text_at(t, r.left, r.top);
-}
 /// `bitmap->ComputeStretchedCoordsAndScale(icon rect, icon rect, *rectangle, bar->GetScreenIndex())`.
 pub(crate) fn sb_bar_stretch(bar: usize, b: usize, rectangle: usize) {
     let icon = rect(sba!(bar, |r| r.mIcon) as usize);
@@ -1354,25 +1115,6 @@ pub(crate) fn ref_release(object: usize) {
     // SAFETY: a live counted object the caller holds a reference to
     unsafe { cppobj::release(object) }
 }
-/// `EEScratch<T*>(slot)->Dereference()` (the message box's cell and image surfaces).
-fn scratch_release(slot: EeScreensScratch) {
-    ref_release(scratch::<usize>(slot))
-}
-pub(crate) fn mb_cell_dereference() {
-    scratch_release(EeScreensScratch::kScratchMBCell)
-}
-pub(crate) fn mb_image_dereference() {
-    scratch_release(EeScreensScratch::kScratchMBImage)
-}
-/// The mini map's bitmap `i` (map, world, flare) released.
-pub(crate) fn mm_bitmap_dereference(i: u32) {
-    const SLOTS: [EeScreensScratch; 3] = [
-        EeScreensScratch::kScratchMapBitmap,
-        EeScreensScratch::kScratchWorldBitmap,
-        EeScreensScratch::kScratchFlareBitmap,
-    ];
-    scratch_release(SLOTS[i as usize])
-}
 /// The status box icon's bitmap released.
 pub(crate) fn sb_bitmap_dereference(icon: i64) {
     // SAFETY: the icon's live record (hud_fields.rs)
@@ -1412,17 +1154,6 @@ pub(crate) fn cu_model_dereference(cu: usize) {
 /// The portrait's bitmap.
 pub(crate) fn pt_bitmap_release(p: usize) {
     ref_release(with_rec!(p, Portrait, crate::screens::hud_fields::EeScreensPortraitFields, |r| r.mPortrait) as usize)
-}
-/// The status bar's two bitmaps.
-pub(crate) fn sba_bitmap140_dereference(bar: usize) {
-    ref_release(
-        with_rec!(bar, StatusBar, crate::screens::hud_fields::EeScreensStatusBarFields, |r| r.mBitmap140) as usize
-    )
-}
-pub(crate) fn sba_bitmap144_dereference(bar: usize) {
-    ref_release(
-        with_rec!(bar, StatusBar, crate::screens::hud_fields::EeScreensStatusBarFields, |r| r.mBitmap144) as usize
-    )
 }
 /// The status button's icon and dither bitmaps.
 pub(crate) fn sbt_icon_dereference(button: usize) {
@@ -1504,25 +1235,9 @@ mod round13 {
     pub(crate) fn sf_table_font(table: usize) -> usize {
         table_data(table).font as usize
     }
-    /// `table->GetBackgroundOpacity()`.
-    pub(crate) fn sf_table_bg_opacity(table: usize) -> f32 {
-        table_data(table).fields.background_opacity
-    }
-    /// `table->GetAlwaysDirty()`.
-    pub(crate) fn sf_table_always_dirty(table: usize) -> bool {
-        table_data(table).fields.always_dirty
-    }
     /// `UIFontTable::CreateClosestFont(1, height)`.
     pub(crate) fn sba_closest_font(height: u32) -> usize {
         closest_font(1, height as u32)
-    }
-    /// `rasterizer->Draw(bitmap, screen)` on a rasterizer.
-    fn draw_bitmap_on(rasterizer: usize, b: usize, screen: u32) -> i64 {
-        crate::gamecpp::rast::rast_of(rasterizer as *mut c_void, screen).draw_bitmap(b) as i64
-    }
-    /// `GetRasterizer()->Draw(bitmap, GetScreenIndex())` of a control.
-    fn control_draw_bitmap(c: usize, b: usize) -> i64 {
-        draw_bitmap_on(sh_rasterizer(c), b, sh_screen_index(c) as u32)
     }
 
     pub(crate) fn pt_new_bitmap(p: usize) {
@@ -1536,21 +1251,6 @@ mod round13 {
     }
     pub(crate) fn pt_delete_text(p: usize) {
         text_delete(pt_text_of(p));
-    }
-    pub(crate) fn sba_bitmap140_new(bar: usize) {
-        let b = bitmap_new();
-        with_rec!(bar, StatusBar, SbaF, |r| r.mBitmap140 = b as *mut c_void);
-    }
-    pub(crate) fn sba_bitmap144_new(bar: usize) {
-        let b = bitmap_new();
-        with_rec!(bar, StatusBar, SbaF, |r| r.mBitmap144 = b as *mut c_void);
-    }
-    pub(crate) fn sba_count_new(bar: usize, font: usize) {
-        let t = text_new(font);
-        with_rec!(bar, StatusBar, SbaF, |r| r.mCount = t as *mut c_void);
-    }
-    pub(crate) fn sba_count_delete(bar: usize) {
-        text_delete(sba_count(bar));
     }
     pub(crate) fn att_new_text(attr: usize, font: usize) -> usize {
         let t = text_new(font);
@@ -1573,36 +1273,15 @@ mod round13 {
     pub(crate) fn sbt_queue_delete(button: usize) {
         text_delete(sbb_objects(button, |r| r.mBuildQueue) as usize);
     }
-    pub(crate) fn sbt_draw_icon_bitmap(button: usize) {
-        control_draw_bitmap(button, sbb_objects(button, |r| r.mIcon) as usize);
-    }
-    pub(crate) fn sbt_draw_dither(button: usize) {
-        control_draw_bitmap(button, sbb_objects(button, |r| r.mDither) as usize);
-    }
-    /// A shell control's `GetRasterizer()->Draw(bitmap, GetScreenIndex())`.
-    pub(crate) fn shell_draw_bitmap(c: usize, b: usize) {
-        control_draw_bitmap(c, b);
-    }
-    /// The icon bar's slot `slot` (a GEBitmap) drawn.
-    pub(crate) fn ib_slot_draw(p: usize, slot: u32) -> i64 {
-        let b = with_rec!(p, ShellSlots, crate::screens::hud_fields::EeScreensShellSlots, |r| r.mSlots[slot as usize]);
-        control_draw_bitmap(p, b as usize)
-    }
     /// `ee_screenscpp_shell`'s cases on a toolkit control, a GE bitmap or the game window, answered here (LLE/UI round
     /// 13); `None` for the C++ host's other cases.
-    pub(crate) fn shell_op(c: usize, op: u32, a: i64, b: i64, f: &[f32; 4]) -> Option<i64> {
+    pub(crate) fn shell_op(c: usize, op: u32, a: i64, _b: i64, f: &[f32; 4]) -> Option<i64> {
         // ReleaseCapturedKeyboard's virtual (ee_ui lle_hosts.rs)
         use crate::screens::shells::EE_SCREENS_SH_FOCUSED_TEXT_COLOR;
-        use crate::screens::shells::{
-            EE_SCREENS_SH_BG_COLOR, EE_SCREENS_SH_BG_OPACITY, EE_SCREENS_SH_FIRE, EE_SCREENS_SH_RELEASE_MOUSE,
-        };
+        use crate::screens::shells::{EE_SCREENS_SH_BG_COLOR, EE_SCREENS_SH_FIRE, EE_SCREENS_SH_RELEASE_MOUSE};
         use crate::screens::shells_paint::EE_SCREENS_SH_WINDOW_SIZE;
-        use crate::screens::shells_saved::{
-            EE_SCREENS_SH_SG_INDEX, EE_SCREENS_SH_SG_NEW_PORTRAIT, EE_SCREENS_SH_SG_SET_TEXTURE, EE_SCREENS_SH_SG_SHIFT,
-        };
         use crate::screens::shells_unit::EE_SCREENS_SH_ALWAYS_DIRTY;
         match op {
-            EE_SCREENS_SH_BG_OPACITY => direct::control_set_bg(ui(c), false, [f[0], 0.0, 0.0, 0.0]),
             EE_SCREENS_SH_BG_COLOR => direct::control_set_bg(ui(c), true, [f[0], f[1], f[2], 0.0]),
             EE_SCREENS_SH_RELEASE_MOUSE => {
                 direct::control_call(ui(c), C::ReleaseMouse, 0, 0);
@@ -1611,13 +1290,9 @@ mod round13 {
                 direct::control_call(ui(c), C::FireTrigger, a as u32 as isize, 0);
             }
             EE_SCREENS_SH_ALWAYS_DIRTY => sf_set_always_dirty(c, a != 0),
-            EE_SCREENS_SH_SG_INDEX => return Some(ctl(c, 0, |r| r.mIndex) as i64),
-            EE_SCREENS_SH_SG_SHIFT => return Some(pressed(UiKeyPress::Shift) as i64),
             EE_SCREENS_SH_FOCUSED_TEXT_COLOR => {
                 direct::button_call_f(ui(c), B::SetFocusedTextColor, 0, 0, &mut [f[0], f[1], f[2], 0.0]);
             }
-            EE_SCREENS_SH_SG_NEW_PORTRAIT => return Some(bitmap_new() as i64),
-            EE_SCREENS_SH_SG_SET_TEXTURE => bitmap_texture(a as usize, b as usize, sh_screen_index(c) as u32),
             EE_SCREENS_SH_WINDOW_SIZE => return Some(window_size(false) as i64 | (window_size(true) as i64) << 32),
             _ => return None,
         }
@@ -1694,97 +1369,12 @@ mod round13 {
         unsafe { *(crate::gamecpp::global_objects::gGameWindowHeight.0 as *const u32) as u32 }
     }
 
-    // ---- the map background's load: its scratch descriptions, rectangles and slots (LLE/UI round 13; the file, path
-    // and surface calls stay the C++ shims')
-
-    use ee_render::ge::texobj::EeGeSurfaceDescription as SurfDesc;
-
-    /// `kSurfaceSystemMemory`, `kSurfaceTexture` (gestate.h).
-    const SURFACE_SYSTEM_MEMORY: u32 = 4;
-    const SURFACE_TEXTURE: u32 = 5;
-
-    fn mb_desc<'a>() -> &'a mut SurfDesc {
-        scratch_mut::<SurfDesc>(EeScreensScratch::kScratchMBDescription)
-    }
-    fn mb_cell<'a>() -> &'a mut SurfDesc {
-        scratch_mut::<SurfDesc>(EeScreensScratch::kScratchMBCellDescription)
-    }
     pub(crate) fn mb_file_clear() {
         *scratch_mut::<usize>(EeScreensScratch::kScratchMBFile) = 0;
-    }
-    pub(crate) fn mb_image_clear() {
-        *scratch_mut::<usize>(EeScreensScratch::kScratchMBImage) = 0;
     }
     pub(crate) fn mb_file() -> bool {
         scratch::<usize>(EeScreensScratch::kScratchMBFile) != 0
     }
-    pub(crate) fn mb_image() -> bool {
-        scratch::<usize>(EeScreensScratch::kScratchMBImage) != 0
-    }
-    /// `GESurfaceDescription()`: zeros (its constructor's one store is `mNoAlpha = false`).
-    pub(crate) fn mb_desc_reset() {
-        *mb_desc() = SurfDesc::default();
-    }
-    pub(crate) fn mb_desc_pixel_format(surface: usize) {
-        mb_desc().pixel_format = crate::rts::ge_direct::desc(surface).mPixelFormat;
-    }
-    pub(crate) fn mb_desc_pixel_depth(surface: usize) {
-        mb_desc().pixel_depth = crate::rts::ge_direct::desc(surface).mPixelDepth;
-    }
-    pub(crate) fn mb_desc_system_memory() {
-        mb_desc().kind = SURFACE_SYSTEM_MEMORY;
-    }
-    pub(crate) fn mb_desc_volatility(value: u32) {
-        mb_desc().surface_volatility = value as u32;
-    }
-    pub(crate) fn mb_desc_m14(value: u32) {
-        mb_desc().m14 = value as u32;
-    }
-    pub(crate) fn mb_desc_mip_levels(value: u32) {
-        mb_desc().mip_level_count = value as i32;
-    }
-    pub(crate) fn mb_desc_3d(value: bool) {
-        mb_desc().is_3d_renderable = value;
-    }
-    pub(crate) fn mb_desc_transparency(value: bool) {
-        mb_desc().is_transparency_enabled = value;
-    }
-    pub(crate) fn mb_width() -> u32 {
-        mb_desc().width as u32
-    }
-    pub(crate) fn mb_height() -> u32 {
-        mb_desc().height as u32
-    }
-    pub(crate) fn mb_cell_desc() {
-        *mb_cell() = *mb_desc();
-    }
-    pub(crate) fn mb_cell_texture() {
-        mb_cell().kind = SURFACE_TEXTURE;
-    }
-    pub(crate) fn mb_cell_width(width: u32) {
-        mb_cell().width = width as u32;
-    }
-    pub(crate) fn mb_cell_height(height: u32) {
-        mb_cell().height = height as u32;
-    }
-    pub(crate) fn mb_source(left: f32, top: f32, right: f32, bottom: f32) {
-        *scratch_mut::<GeRectangle>(EeScreensScratch::kScratchMBSource) = GeRectangle { left, top, right, bottom };
-    }
-    pub(crate) fn mb_destination(width: f32, height: f32) {
-        *scratch_mut::<GeRectangle>(EeScreensScratch::kScratchMBDestination) =
-            GeRectangle { left: 0.0, top: 0.0, right: width, bottom: height };
-    }
-    /// The image's source rectangle copied onto the cell's destination.
-    pub(crate) fn mb_copy() -> i64 {
-        let image = scratch::<usize>(EeScreensScratch::kScratchMBImage);
-        let cell = scratch::<usize>(EeScreensScratch::kScratchMBCell);
-        let source = scratch::<GeRectangle>(EeScreensScratch::kScratchMBSource);
-        let destination = scratch::<GeRectangle>(EeScreensScratch::kScratchMBDestination);
-        let (mut source, mut destination) = (source, destination);
-        let r = |g: &mut GeRectangle| g as *mut GeRectangle as *mut f32;
-        crate::rts::ge_direct::surf_copy(image, cell, r(&mut source), r(&mut destination)) as i64
-    }
-
     // ---- more scratch values: the mouse modes' point, tile and range flag, the layout's parent rectangle, the texture
     // descriptions the command units' arrow and the mini map load with (LLE/UI round 13)
 
@@ -1820,30 +1410,6 @@ mod round13 {
     pub(crate) fn um_parent_set(left: f32, top: f32, right: f32, bottom: f32) {
         *scratch_mut::<GeRectangle>(EeScreensScratch::kScratchUMParent) = GeRectangle { left, top, right, bottom };
     }
-    /// `GETextureDescription{1, 0, gTexturePixelDepth, 0, false, false, true, true}`.
-    fn plain_texture_description() -> ee_render::ge::texobj::EeGeTextureDescription {
-        // SAFETY: the reference global's settings member
-        let depth = unsafe { *(crate::gamecpp::global_objects::gTexturePixelDepth.0 as *const u32) };
-        ee_render::ge::texobj::EeGeTextureDescription {
-            surface_volatility: 1,
-            pixel_depth: depth,
-            has_alpha: true,
-            create_mipmaps: true,
-            ..Default::default()
-        }
-    }
-    fn with_texture_description_slot<R>(
-        slot: EeScreensScratch,
-        f: impl FnOnce(&mut ee_render::ge::texobj::EeGeTextureDescription) -> R,
-    ) -> R {
-        f(scratch_mut(slot))
-    }
-    pub(crate) fn mm_set_description() {
-        with_texture_description_slot(EeScreensScratch::kScratchMMDescription, |d| *d = plain_texture_description());
-    }
-    pub(crate) fn mm_description() -> usize {
-        with_texture_description_slot(EeScreensScratch::kScratchMMDescription, |d| d as *mut _ as usize)
-    }
 
     // ---- the keys, the settings, the window and the tables' plain reads (LLE/UI round 13)
 
@@ -1873,11 +1439,6 @@ mod round13 {
     }
     pub(crate) fn ct_form_id(table: usize) -> u32 {
         table_data(table).fields.form_id as u32
-    }
-    /// `SetBgColor(table->GetBackground())`.
-    pub(crate) fn sf_bg_color_of_table(c: usize, table: usize) {
-        let b = table_data(table).background;
-        direct::control_set_bg(ui(c), true, [b.red, b.green, b.blue, 0.0]);
     }
     /// The status box's icon `icon`'s new bitmap.
     pub(crate) fn sb_new_bitmap(icon: i64) {

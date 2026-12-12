@@ -950,6 +950,35 @@ TEXT = lambda x, y: (250, 250, 250) if 2 <= x < 5 and 2 <= y < 4 else (40, 40, 4
 class IcedReferenceTests(unittest.TestCase):
     """The frozen references (tools/iced_compare_reference.py): the PNG codec, the freeze, the gate, the ratchet."""
 
+    def test_only_the_three_frozen_won_launch_stacks_retire_form_30(self):
+        for name, old, new in (
+            ('host-pause-menu-mp', [12, 30, 11, 28], [12, 11, 28]),
+            ('host-splash-mp', [12, 30, 23], [12, 23]),
+            ('joiner-splash-mp', [12, 30, 23], [12, 23]),
+        ):
+            a = dict(form=old[-1], stack=old, view=iced_compare.EXPECTED_VIEWS[name], pt=60, selection=[])
+            b = dict(a, stack=new)
+            with self.subTest(name=name):
+                check = iced_compare.check_milestone_state
+                self.assertEqual(check(name, a, b, True, 'won', frozen_reference=True), (True, None))
+                self.assertEqual(check(name, a, a, True, 'won'), (True, None))
+                for left, right in ((old, old), (new, new), (None, None), (old, None), (old, new[1:]),
+                                    (old, new + [30]), (old, [12, 9] + new[1:]), ([30, 12] + old[2:], new),
+                                    (old + [30], new), (new, old), (old, new[::-1])):
+                    ok, why = check(name, dict(a, stack=left), dict(b, stack=right), True, 'won',
+                                    frozen_reference=True)
+                    self.assertFalse(ok, (left, right))
+                    self.assertIn('stack mismatch', why)
+                for result in (check(name, a, b, True, 'won'),
+                               check(name, a, b, True, 'iced', frozen_reference=True),
+                               check('other-mp', a, b, True, 'won', frozen_reference=True)):
+                    self.assertFalse(result[0])
+                    self.assertIn('stack mismatch', result[1])
+                for change in (dict(pt=59), dict(selection=[7]), dict(view='other'), dict(form=30)):
+                    self.assertFalse(check(name, a, dict(b, **change), True, 'won', frozen_reference=True)[0])
+                self.assertEqual(a['stack'], old)
+                self.assertEqual(b['stack'], new)
+
     def test_png_roundtrip_rgb_and_grey(self):
         rows = [bytes((x * 7 + y * 13 + c) & 0xff for x in range(9) for c in range(3)) for y in range(5)]
         w, h, ch, back = icref.read_png(icref.png_bytes(9, 5, rows))

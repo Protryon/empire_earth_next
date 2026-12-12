@@ -29,30 +29,14 @@ const TRIGGER_ENTER_PRESSED: isize = 0x3f1;
 /// `kErrorFailed`.
 const ERROR_FAILED: isize = 9;
 
-/// The inward calls (the C++ template's forwarders).
+/// List operations used by live controls. The golden driver decodes its own replay-only tags.
 #[repr(u32)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum EeUiListCall {
-    /// `CopyData()` (after the per-`T` copy of the lines, op `ListCopyLines`).
-    CopyData = 1,
-    /// `DrawPolygons()`.
-    DrawPolygons = 2,
-    /// `DrawTextA()`.
-    DrawText = 3,
-    /// `DrawScrollBarText()`.
-    DrawScrollBarText = 4,
     /// `ChangeSelectionIndex(a, b & 1 fire, b & 2 scroll to)` (the base class's body).
     ChangeSelectionIndex = 5,
     /// `ChangeWidth(a)`.
     ChangeWidth = 6,
-    /// `ClearSelection()` (the base class's body).
-    ClearSelection = 7,
-    /// `DeleteAllEntries()` after `mData.clear()`.
-    Cleared = 8,
-    /// `DeleteLine(a)` after the erase.
-    DeletedLine = 9,
-    /// `InsertLine` after the line went in at `a`.
-    Inserted = 10,
     /// `CheckScrollBar()`.
     CheckScrollBar = 11,
     /// `SetLocation(f[0], f[1])` (the base class's body).
@@ -73,14 +57,10 @@ pub enum EeUiListCall {
     MouseDoublePressed = 19,
     /// `MouseMove(f[0], f[1])`.
     MouseMove = 20,
-    /// `ProcessDown()` (the base class's body).
-    ProcessDown = 21,
     /// `ProcessEnd()`.
     ProcessEnd = 22,
     /// `ProcessHome()`.
     ProcessHome = 23,
-    /// `ProcessUp()`.
-    ProcessUp = 24,
     /// `TabbedFrom()`.
     TabbedFrom = 25,
     /// `MouseWheelTurned(a)`.
@@ -91,43 +71,18 @@ pub enum EeUiListCall {
     SetScrollValue = 28,
     /// `GetSelectedBackground()`.
     SelectedBackground = 29,
-    /// `GetCopiedSelectedBackground()`.
-    CopiedSelectedBackground = 30,
     /// `GetNumberLinesDisplayed()`.
     NumberLinesDisplayed = 31,
     /// `GetScrollBar()`.
     ScrollBar = 32,
     /// `GetScrollBarCaptured()`.
     ScrollBarCaptured = 33,
-    /// `GetHasSelection()`.
-    HasSelection = 34,
-    /// `SetAutoSelect(a != 0)`.
-    SetAutoSelect = 35,
     /// `SetFocusedRectColor(f[0..3])`.
     SetFocusedRectColor = 36,
     /// `GetLineHeight()`.
     LineHeight = 37,
     /// `GetSelectionIndex()` (`mCurrentSelection`).
     SelectionIndex = 38,
-    /// `GetAutoSelect()`.
-    AutoSelect = 39,
-    /// `GetCopiedHasSelection()`.
-    CopiedHasSelection = 40,
-    /// `SetCopiedHasSelection(a != 0)`.
-    SetCopiedHasSelection = 41,
-    /// `SetCopiedHasFocus(a != 0)`.
-    SetCopiedHasFocus = 42,
-    /// `GetFocusedRectColor()` -> `f[0..3]`.
-    FocusedRectColor = 43,
-    /// `GetCopiedFocusedRectColor()` -> `f[0..3]`.
-    CopiedFocusedRectColor = 44,
-    /// `SetCopiedFocusedRectColor(f[0..3])`.
-    SetCopiedFocusedRectColor = 45,
-    /// `GetCopyTextRectangle()` -> the address of the copied text rectangle (`GERectangle`'s layout; valid while
-    /// the object lives).
-    CopyTextRectangle = 46,
-    /// `GetDrawCount()` (`mDrawLineCount`).
-    DrawCount = 47,
 }
 
 /// A line type's C++ members (`UILineOps<T>::kOps`, lle/UIListBox.h): the list's lines are `new`ed `T`s.
@@ -167,8 +122,6 @@ pub enum EeUiListKind {
     Plain = 0,
     /// `UILBString` (including the combo box's list).
     String = 1,
-    /// `EECBUIListBox` (a string list: the civilization builder's).
-    CivBuilder = 2,
     /// `EEUIShellList` (a string list: the shells' kinds override its slots by their mask).
     ShellList = 3,
 }
@@ -180,7 +133,6 @@ pub fn ee_ui_list_control_kind(kind: EeUiListKind) -> crate::controlobj::EeUiCon
     match kind {
         EeUiListKind::Plain => C::ListBox,
         EeUiListKind::String => C::LBString,
-        EeUiListKind::CivBuilder => C::CivList,
         EeUiListKind::ShellList => C::ShellList,
     }
 }
@@ -188,7 +140,7 @@ pub fn ee_ui_list_control_kind(kind: EeUiListKind) -> crate::controlobj::EeUiCon
 impl EeUiListKind {
     /// A `UILBString` (its draw, its type-to-find and its texts' copy).
     pub fn is_string(self) -> bool {
-        matches!(self, Self::String | Self::CivBuilder | Self::ShellList)
+        matches!(self, Self::String | Self::ShellList)
     }
 }
 
@@ -875,10 +827,10 @@ impl EeUiList {
             draw::list_selection(lines, f.has_selection, f.current_selection, first, last, &ctr, f.line_height)
         {
             self.update(|f| f.copied_has_selection = true);
-            crate::draw2d::rhombus_set_rect(self.selected, r, || {
+            crate::geometry::rhombus_set_rect(self.selected, r, || {
                 self.host.op_rect(Op::RhombusSetRect, self.selected, 0, r)
             });
-            crate::draw2d::rhombus_assign(self.copied_selected, self.selected, || {
+            crate::geometry::rhombus_assign(self.copied_selected, self.selected, || {
                 self.op(Op::RhombusAssign, self.copied_selected, self.selected)
             });
             if self.op(Op::TabbingOn, 0, 0) != 0 && self.op(Op::TabStop, 0, 0) == self.op(Op::Index, 0, 0) {
@@ -893,7 +845,7 @@ impl EeUiList {
         // the focus rectangle's line (a GELine local of the original's DrawPolygons, made in its colour first)
         let line = self.op(Op::LineCreate, 1, 0);
         let mut c = color_buf(self.copied_focused_color.get());
-        crate::draw2d::line_set_color(line, [c[0], c[1], c[2]], || {
+        crate::geometry::line_set_color(line, [c[0], c[1], c[2]], || {
             self.host.op_f(Op::LineSetColor, line, 0, 0, 0, &mut c)
         });
         let mut result = self.op(Op::BaseDrawPolygons, 0, 0);
@@ -904,15 +856,15 @@ impl EeUiList {
         if f.copied_has_selection {
             result = self.op(Op::RhombusDraw, self.copied_selected, 0);
             if f.copied_has_focus {
-                let r = crate::draw2d::rhombus_rect(self.copied_selected, || {
+                let r = crate::geometry::rhombus_rect(self.copied_selected, || {
                     self.host.get_rect(Op::RhombusRect, self.copied_selected)
                 });
                 for (s, e) in draw::list_focus_lines(&r) {
                     let mut p = [s.x, s.y, e.x, e.y];
-                    crate::draw2d::line_set_points(line, p, || {
+                    crate::geometry::line_set_points(line, p, || {
                         self.host.op_f(Op::LineSetPoints, line, 0, 0, 0, &mut p)
                     });
-                    result = crate::draw2d::line(line, || self.op(Op::LineDraw, line, 0));
+                    result = self.op(Op::LineDraw, line, 0);
                 }
             }
         }
@@ -1046,44 +998,18 @@ impl EeUiList {
         let fin = unsafe { read_buf(f) };
         let at = UiPoint { x: fin[0], y: fin[1] };
         let rgb = [fin[0], fin[1], fin[2]];
-        let out = |v: [f32; 3]| {
-            // SAFETY: the contract
-            unsafe { write_buf(f, color_buf(v)) };
-            0
-        };
         let set = |g: &dyn Fn(&mut ListFields)| {
             self.update(g);
             0
         };
         let bar = self.bar.get();
         match call {
-            C::CopyData => self.copy_data(),
-            C::DrawPolygons => self.draw_polygons(),
-            C::DrawText => {
-                self.draw_scroll_bar_text();
-                self.op(Op::DrawCountDecrement, 0, 0);
-                0
-            }
-            C::DrawScrollBarText => self.draw_scroll_bar_text(),
             C::ChangeSelectionIndex => {
                 self.list(|l| l.change_selection_index(a as u32, b & 1 != 0, b & 2 != 0));
                 0
             }
             C::ChangeWidth => {
                 self.change_width(a as u32);
-                0
-            }
-            C::ClearSelection => set(&|f| f.has_selection = false),
-            C::Cleared => {
-                self.list(|l| l.cleared());
-                0
-            }
-            C::DeletedLine => {
-                self.list(|l| l.deleted_line(a as u32));
-                0
-            }
-            C::Inserted => {
-                self.list(|l| l.inserted(a as u32));
                 0
             }
             C::CheckScrollBar => {
@@ -1124,20 +1050,12 @@ impl EeUiList {
                 }
             }
             C::MouseMove => self.mouse_move(at),
-            C::ProcessDown => {
-                self.list(|l| l.down());
-                0
-            }
             C::ProcessEnd => {
                 self.list(|l| l.end());
                 0
             }
             C::ProcessHome => {
                 self.list(|l| l.home());
-                0
-            }
-            C::ProcessUp => {
-                self.list(|l| l.up());
                 0
             }
             C::TabbedFrom => {
@@ -1166,30 +1084,15 @@ impl EeUiList {
                 0
             }
             C::SelectedBackground => self.selected,
-            C::CopiedSelectedBackground => self.copied_selected,
             C::NumberLinesDisplayed => self.fields().number_lines_displayed as isize,
             C::ScrollBar => bar,
             C::ScrollBarCaptured => self.fields().scroll_bar_captured as isize,
-            C::HasSelection => self.fields().has_selection as isize,
-            C::SetAutoSelect => set(&|f| f.auto_select = a != 0),
             C::SetFocusedRectColor => {
                 self.focused_color.set(rgb);
                 0
             }
             C::LineHeight => self.fields().line_height as isize,
             C::SelectionIndex => self.fields().current_selection as isize,
-            C::AutoSelect => self.fields().auto_select as isize,
-            C::CopiedHasSelection => self.fields().copied_has_selection as isize,
-            C::SetCopiedHasSelection => set(&|f| f.copied_has_selection = a != 0),
-            C::SetCopiedHasFocus => set(&|f| f.copied_has_focus = a != 0),
-            C::FocusedRectColor => out(self.focused_color.get()),
-            C::CopiedFocusedRectColor => out(self.copied_focused_color.get()),
-            C::SetCopiedFocusedRectColor => {
-                self.copied_focused_color.set(rgb);
-                0
-            }
-            C::CopyTextRectangle => self.copy_text.as_ptr() as isize,
-            C::DrawCount => self.fields().draw_line_count as isize,
         }
     }
 }
@@ -1219,23 +1122,9 @@ pub unsafe fn ee_ui_list_new(
     crate::direct::made_ref(crate::direct::Kind::List, list, std::sync::Arc::new(o))
 }
 
-/// The lines of `mData` (`which` 0) or `mCopyLineArray` (1).
-pub fn ee_ui_list_lines(list: &EeUiList, which: u32) -> usize {
-    list.line_count(which)
-}
-
 /// Line `i` of `mData` (`which` 0) or `mCopyLineArray` (1): the `T` (NULL past the end).
 pub fn ee_ui_list_line(list: &EeUiList, which: u32, i: usize) -> *mut c_void {
     list.line(which, i)
-}
-
-/// `AppendLine(*line)` (the base class's).
-///
-/// # Safety
-/// `line` is a live line.
-pub unsafe fn ee_ui_list_append(list: &EeUiList, line: *const c_void) {
-    // SAFETY: the contract
-    unsafe { list.append(line) };
 }
 
 /// `AppendStringArray`: the `count` lines at `data`, `stride` bytes apart.
@@ -1260,16 +1149,6 @@ pub unsafe fn ee_ui_list_insert(
 ) {
     // SAFETY: the contract
     unsafe { list.insert(line, index as usize, sort, less) };
-}
-
-/// `DeleteLine(i)` (the base class's).
-pub fn ee_ui_list_delete_line(list: &EeUiList, i: u32) {
-    list.delete_line(i as usize);
-}
-
-/// `DeleteAllEntries()` (the base class's).
-pub fn ee_ui_list_delete_all(list: &EeUiList) {
-    list.delete_all();
 }
 
 /// `GetCurrentSelection(*out)`: the selection in `out`; OK when there are lines and a selection, else 0xd.

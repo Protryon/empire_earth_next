@@ -9,7 +9,6 @@
 use std::sync::atomic::{AtomicBool, Ordering};
 
 use ee_audio::sound::managerobj as sound;
-use ee_ui::bgobj::EeUiBgCall;
 use ee_ui::direct;
 use ee_ui::formobj::EeUiFormCall;
 use ee_ui::groupobj::EeUiEntityGroupCall;
@@ -54,8 +53,6 @@ pub(crate) fn main_form(op: u32, a: i64, b: i64) -> Option<i64> {
             0
         }
         EE_SCREENS_MF_OP_MAIN_BACKGROUND => {
-            let bg = direct::form_call(main(), EeUiFormCall::BackgroundById, a as u32 as isize, 0) as direct::Cpp;
-            direct::background_call(bg, EeUiBgCall::SetVisibility, (b != 0) as isize, 0);
             crate::iced_ui::hud_model::record_background(a as u32, b != 0);
             0
         }
@@ -139,8 +136,6 @@ pub(crate) fn screens(op: u32, a: u32, b: u32) -> Option<u32> {
             let form = main();
             let g = direct::form_call(form, EeUiFormCall::EntityGroup, 9, 0) as direct::Cpp;
             direct::group_call(g, EeUiEntityGroupCall::Disable, 0);
-            let bg = direct::form_call(form, EeUiFormCall::BackgroundById, 0x97, 0) as direct::Cpp;
-            direct::background_call(bg, EeUiBgCall::SetVisibility, 0, 0);
             crate::iced_ui::hud_model::record_group(9, false);
             crate::iced_ui::hud_model::record_background(0x97, false);
         }

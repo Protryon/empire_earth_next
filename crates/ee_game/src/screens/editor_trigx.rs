@@ -22,10 +22,9 @@ use ee_sim::scenario::lists::*;
 
 use crate::screens::editor_area::*;
 use crate::screens::editor_effects::*;
-use crate::screens::editor_instructions::*;
 use crate::screens::editor_object::*;
 use crate::screens::editor_trigger::*;
-use crate::screens::editor_tscreen::{EE_SCREENS_SETS_OP_DRAW, EE_SCREENS_SETS_OP_VIEW};
+use crate::screens::editor_tscreen::EE_SCREENS_SETS_OP_VIEW;
 use crate::screens::shells::EE_SCREENS_SKOP_SET_MODE;
 
 /// One statement: `x(op, p, i, f)`; the answer, i and f as the statement leaves them.
@@ -231,12 +230,6 @@ pub const EE_SCREENS_SETSX_MINIMAP: u32 = 437;
 pub const EE_SCREENS_SETSX_MINIMAP_REFRESH: u32 = 438;
 pub const EE_SCREENS_SETSX_REDRAW_ALL: u32 = 439;
 pub const EE_SCREENS_SETSX_ALL_DIRTY: u32 = 440;
-/// The editor form's `GetWasUIHidden()`; the rectangle p0 `And` the panel (0, 448, width - 1, 606) into the kept clip
-/// (whether they meet); the editor's `UIForm::DrawBackground(its panel background, the clip, 256 x 256, the
-/// panel)`.
-pub const EE_SCREENS_SETSX_WAS_UI_HIDDEN: u32 = 441;
-pub const EE_SCREENS_SETSX_CLIP_PANEL: u32 = 442;
-pub const EE_SCREENS_SETSX_DRAW_PANEL: u32 = 443;
 
 // ---------------------------------------------------------------- the statements: ee_screenscpp_searx (500..)
 /// The scenario's area i0 (found); an area p0's `GetName()`, `GetText()`, its rectangle's left, top, right, bottom
@@ -292,70 +285,6 @@ pub const EE_SCREENS_SEARX_VIEW_BOTTOM: u32 = 583;
 pub const EE_SCREENS_SEARX_WINDOW_WIDTH: u32 = 584;
 pub const EE_SCREENS_SEARX_WINDOW_HEIGHT: u32 = 585;
 pub const EE_SCREENS_SEARX_SET_EDGES: u32 = 586;
-
-// ---------------------------------------------------------------- the statements: ee_screenscpp_seinx (600..)
-/// Directory k (i0: 0 scenarios, 1 sounds, 2 movies; kept): `SetVolume(gStartupVolume)`, `SetDirectory(
-/// gStartupDirectory + "data\\" + its name)`; `new FSPath` (made); a path p0's `AddDirectory(directory i0, true)`;
-/// directory i0's `IsDirectory()`; its `ESVERIFY_AT(CreateDirectory() == keseOK, 536 + 3 * i0)`; a path p0's
-/// `Dereference()`.
-pub const EE_SCREENS_SEINX_DIR_VOLUME: u32 = 600;
-pub const EE_SCREENS_SEINX_DIR_DIRECTORY: u32 = 601;
-pub const EE_SCREENS_SEINX_NEW_PATH: u32 = 602;
-pub const EE_SCREENS_SEINX_ADD_DIRECTORY: u32 = 603;
-pub const EE_SCREENS_SEINX_IS_DIRECTORY: u32 = 604;
-pub const EE_SCREENS_SEINX_CREATE_DIRECTORY: u32 = 605;
-pub const EE_SCREENS_SEINX_PATH_RELEASE: u32 = 606;
-/// `EEUIShellNewFileCombo(path p0, the pattern of kind i0, its id, gSeplScreenFont, (f0, f1), 150, form p1, i1)`
-/// (made); a combo p0's GEText (found), `SetListBoxSelectedBgColor(blue)`, `SetTextBoxBgOpacity(0.4f)`; form p0's
-/// `AddControl(p1, 7)`.
-pub const EE_SCREENS_SEINX_NEW_FILE_COMBO: u32 = 607;
-pub const EE_SCREENS_SEINX_COMBO_GETEXT: u32 = 608;
-pub const EE_SCREENS_SEINX_YELLOW: u32 = 609;
-pub const EE_SCREENS_SEINX_LIST_BLUE: u32 = 610;
-pub const EE_SCREENS_SEINX_BOX_OPACITY: u32 = 611;
-pub const EE_SCREENS_SEINX_ADD_CONTROL: u32 = 612;
-/// `new EESEIEImport`, `new EESEIEExport` (made); control p0's `SetTriggerEvent(kControlTriggerButtonUp, p1)`; the
-/// event p0's `Dereference()`.
-pub const EE_SCREENS_SEINX_NEW_IMPORT: u32 = 613;
-pub const EE_SCREENS_SEINX_NEW_EXPORT: u32 = 614;
-pub const EE_SCREENS_SEINX_SET_BUTTON_UP: u32 = 615;
-pub const EE_SCREENS_SEINX_EVENT_RELEASE: u32 = 616;
-/// The kept text (`theText`): the media string i0 (`EE_SCREENS_SEINX_M_*`) or the export file name copied in;
-/// `EEUIFileComboSelect(combo p0, it)`; its `GetLength()`; the combo p0's text label's `SetText(it)`; the edit p0's
-/// `SetText(media string i0)`; the edit p0's `GetAllText` into it; media string i0 set to it; media string i0 set to
-/// the combo p0's text label's line 0.
-pub const EE_SCREENS_SEINX_TEXT_MEDIA: u32 = 617;
-pub const EE_SCREENS_SEINX_TEXT_EXPORT: u32 = 618;
-pub const EE_SCREENS_SEINX_FILE_SELECT: u32 = 619;
-pub const EE_SCREENS_SEINX_TEXT_LENGTH: u32 = 620;
-pub const EE_SCREENS_SEINX_LABEL_TEXT: u32 = 621;
-pub const EE_SCREENS_SEINX_EDIT_MEDIA: u32 = 622;
-pub const EE_SCREENS_SEINX_EDIT_ALL_TEXT: u32 = 623;
-pub const EE_SCREENS_SEINX_SET_MEDIA: u32 = 624;
-pub const EE_SCREENS_SEINX_SET_MEDIA_LABEL: u32 = 625;
-/// The kept file: `SetVolume(gStartupVolume)`, `SetDirectory(gStartupDirectory + "data\\" + "Scenarios\\")`,
-/// `SetFile(the kept text)`, `FOpen("r") == 0`, `Close()`; the edit p0's `SetText(the kept name)`; its
-/// `SetText(gEmptyString)`.
-pub const EE_SCREENS_SEINX_FILE_VOLUME: u32 = 626;
-pub const EE_SCREENS_SEINX_FILE_DIRECTORY: u32 = 627;
-pub const EE_SCREENS_SEINX_FILE_NAME: u32 = 628;
-pub const EE_SCREENS_SEINX_FILE_OPEN: u32 = 629;
-pub const EE_SCREENS_SEINX_FILE_CLOSE: u32 = 630;
-pub const EE_SCREENS_SEINX_EDIT_STEM: u32 = 631;
-pub const EE_SCREENS_SEINX_EDIT_EMPTY: u32 = 632;
-/// The kept name set to the kept text less its last four characters (`CopyString`); the kept directory i0 and the
-/// kept file reset (the C++'s fresh locals).
-pub const EE_SCREENS_SEINX_NAME_STEM: u32 = 633;
-pub const EE_SCREENS_SEINX_DIR_RESET: u32 = 634;
-pub const EE_SCREENS_SEINX_FILE_RESET: u32 = 635;
-/// The media strings (`EE_SCREENS_SEINX_TEXT_MEDIA`'s i0).
-pub const EE_SCREENS_SEINX_M_MAP: i32 = 0;
-pub const EE_SCREENS_SEINX_M_MOVIE: i32 = 1;
-pub const EE_SCREENS_SEINX_M_SOUND: i32 = 2;
-pub const EE_SCREENS_SEINX_M_INSTRUCTIONS: i32 = 3;
-pub const EE_SCREENS_SEINX_M_AFTERMATH: i32 = 4;
-pub const EE_SCREENS_SEINX_M_HINTS: i32 = 5;
-pub const EE_SCREENS_SEINX_M_HISTORY: i32 = 6;
 
 // ---------------------------------------------------------------- the toolkit's calls, answered in Rust (900..)
 /// The label's `SetText(the text)`; the draft's field writer (i1 selects description), name and description; the combo box's
@@ -1298,15 +1227,6 @@ pub fn sets(x: &mut Trgx, op: u32, p: [usize; 3], i: &mut [i32; 4], _f: &mut [f3
             sets_view(x, p[0], i[0] != 0);
             0
         }
-        EE_SCREENS_SETS_OP_DRAW => {
-            // (the panel: the tab's +0x18)
-            if st(x, EE_SCREENS_SETSX_WAS_UI_HIDDEN, [0; 3], [0; 4]) == 0
-                && st(x, EE_SCREENS_SETSX_CLIP_PANEL, [p[1], 0, 0], [0; 4]) != 0
-            {
-                st(x, EE_SCREENS_SETSX_DRAW_PANEL, [0; 3], [0; 4]);
-            }
-            0
-        }
         _ => return None,
     })
 }
@@ -1444,141 +1364,6 @@ pub fn sear(x: &mut Trgx, op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [f32
             x(EE_SCREENS_SEARX_PAINT_AREA, [p[0], 0, 0], &mut a, &mut [0.0; 4]);
             *f = [a[0] as f32, a[1] as f32, a[2] as f32, a[3] as f32];
             st(x, EE_SCREENS_SEARX_PAINT_RELEASE, [p[0], 0, 0], [0; 4]);
-            0
-        }
-        _ => return None,
-    })
-}
-
-// -------------------------------------------------------------------------------------- the instructions tab's host
-
-/// The instructions tab's host op composed (`ee_screenscpp_sein`), or `None` for the C++ host's.
-pub fn sein(x: &mut Trgx, op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [f32; 4]) -> Option<i32> {
-    Some(match op {
-        EE_SCREENS_SEIN_OP_PATHS => {
-            let paths = p[0] as *mut usize;
-            for k in 0..3 {
-                st(x, EE_SCREENS_SEINX_DIR_RESET, [0; 3], [k, 0, 0, 0]);
-            }
-            for k in 0..3 {
-                st(x, EE_SCREENS_SEINX_DIR_VOLUME, [0; 3], [k, 0, 0, 0]);
-                st(x, EE_SCREENS_SEINX_DIR_DIRECTORY, [0; 3], [k, 0, 0, 0]);
-                let path = find(x, EE_SCREENS_SEINX_NEW_PATH, 0, 0, [0; 4]);
-                // SAFETY: p0 holds three out words (the op's contract)
-                unsafe { *paths.add(k as usize) = path };
-                st(x, EE_SCREENS_SEINX_ADD_DIRECTORY, [path, 0, 0], [k, 0, 0, 0]);
-            }
-            for k in 0..3 {
-                if st(x, EE_SCREENS_SEINX_IS_DIRECTORY, [0; 3], [k, 0, 0, 0]) == 0 {
-                    st(x, EE_SCREENS_SEINX_CREATE_DIRECTORY, [0; 3], [k, 0, 0, 0]);
-                }
-            }
-            0
-        }
-        EE_SCREENS_SEIN_OP_PATHS_RELEASE => {
-            for k in 0..3 {
-                // SAFETY: p0 holds the three paths (the op's contract)
-                let path = unsafe { *(p[0] as *const usize).add(k) };
-                st(x, EE_SCREENS_SEINX_PATH_RELEASE, [path, 0, 0], [0; 4]);
-            }
-            0
-        }
-        EE_SCREENS_SEIN_OP_MAKE_FILES => {
-            // the scenarios' *.jpg, the movies' *.mpg, the sounds' *.mp3 (the paths: scenarios, sounds, movies)
-            let k = match i[0] {
-                EE_SCREENS_SEIN_FILES_MAP => 0,
-                EE_SCREENS_SEIN_FILES_MOVIE => 2,
-                _ => 1,
-            };
-            // SAFETY: p1 holds the three paths (the op's contract)
-            let path = unsafe { *(p[1] as *const usize).add(k) };
-            let form = p[2];
-            let c = find_f(x, EE_SCREENS_SEINX_NEW_FILE_COMBO, path, form, [i[0], i[1], 0, 0], *f);
-            let g = find(x, EE_SCREENS_SEINX_COMBO_GETEXT, c, 0, [0; 4]);
-            st(x, EE_SCREENS_SEINX_YELLOW, [g, 0, 0], [0; 4]);
-            st(x, EE_SCREENS_SEETX_TRANSPARENT, [g, 0, 0], [0; 4]);
-            st(x, EE_SCREENS_SEINX_LIST_BLUE, [c, 0, 0], [0; 4]);
-            st(x, EE_SCREENS_SEINX_BOX_OPACITY, [c, 0, 0], [0; 4]);
-            st(x, EE_SCREENS_SEINX_ADD_CONTROL, [form, c, 0], [0; 4]);
-            // SAFETY: p0 is the out word (the op's contract)
-            unsafe { *(p[0] as *mut usize) = c };
-            0
-        }
-        EE_SCREENS_SEIN_OP_BUTTON_EVENT => {
-            let make = if i[0] == 0 { EE_SCREENS_SEINX_NEW_IMPORT } else { EE_SCREENS_SEINX_NEW_EXPORT };
-            let e = find(x, make, 0, 0, [0; 4]);
-            st(x, EE_SCREENS_SEINX_SET_BUTTON_UP, [p[0], e, 0], [0; 4]);
-            st(x, EE_SCREENS_SEINX_EVENT_RELEASE, [e, 0, 0], [0; 4]);
-            0
-        }
-        EE_SCREENS_SEIN_OP_LOAD => {
-            // SAFETY: p0 holds the tab's controls (the op's contract)
-            let c = |k: usize| unsafe { *(p[0] as *const usize).add(k) };
-            let combos = [
-                (EE_SCREENS_SEIN_C_MAP, EE_SCREENS_SEINX_M_MAP),
-                (EE_SCREENS_SEIN_C_MOVIE, EE_SCREENS_SEINX_M_MOVIE),
-                (EE_SCREENS_SEIN_C_SOUND, EE_SCREENS_SEINX_M_SOUND),
-            ];
-            for (control, media) in combos {
-                let combo = c(control);
-                st(x, EE_SCREENS_SEINX_TEXT_MEDIA, [0; 3], [media, 0, 0, 0]);
-                if media == EE_SCREENS_SEINX_M_MOVIE {
-                    // (the original selects the movie twice)
-                    st(x, EE_SCREENS_SEINX_FILE_SELECT, [combo, 0, 0], [0; 4]);
-                }
-                if st(x, EE_SCREENS_SEINX_FILE_SELECT, [combo, 0, 0], [0; 4]) != 0
-                    && st(x, EE_SCREENS_SEINX_TEXT_LENGTH, [0; 3], [0; 4]) != 0
-                {
-                    st(x, EE_SCREENS_SEINX_LABEL_TEXT, [combo, 0, 0], [0; 4]);
-                }
-            }
-            let edits = [
-                (EE_SCREENS_SEIN_C_INSTRUCTIONS, EE_SCREENS_SEINX_M_INSTRUCTIONS),
-                (EE_SCREENS_SEIN_C_AFTERMATH, EE_SCREENS_SEINX_M_AFTERMATH),
-                (EE_SCREENS_SEIN_C_HINTS, EE_SCREENS_SEINX_M_HINTS),
-                (EE_SCREENS_SEIN_C_HISTORY, EE_SCREENS_SEINX_M_HISTORY),
-            ];
-            for (control, media) in edits {
-                st(x, EE_SCREENS_SEINX_EDIT_MEDIA, [c(control), 0, 0], [media, 0, 0, 0]);
-            }
-            let local = c(EE_SCREENS_SEIN_C_LOCALIZATION);
-            st(x, EE_SCREENS_SEINX_FILE_RESET, [0; 3], [0; 4]);
-            st(x, EE_SCREENS_SEINX_TEXT_EXPORT, [0; 3], [0; 4]);
-            if st(x, EE_SCREENS_SEINX_TEXT_LENGTH, [0; 3], [0; 4]) > 0 {
-                st(x, EE_SCREENS_SEINX_FILE_VOLUME, [0; 3], [0; 4]);
-                st(x, EE_SCREENS_SEINX_FILE_DIRECTORY, [0; 3], [0; 4]);
-                st(x, EE_SCREENS_SEINX_FILE_NAME, [0; 3], [0; 4]);
-                if st(x, EE_SCREENS_SEINX_FILE_OPEN, [0; 3], [0; 4]) != 0 {
-                    st(x, EE_SCREENS_SEINX_NAME_STEM, [0; 3], [0; 4]);
-                    st(x, EE_SCREENS_SEINX_EDIT_STEM, [local, 0, 0], [0; 4]);
-                    st(x, EE_SCREENS_SEINX_FILE_CLOSE, [0; 3], [0; 4]);
-                } else {
-                    st(x, EE_SCREENS_SEINX_EDIT_EMPTY, [local, 0, 0], [0; 4]);
-                }
-            } else {
-                st(x, EE_SCREENS_SEINX_EDIT_EMPTY, [local, 0, 0], [0; 4]);
-            }
-            0
-        }
-        EE_SCREENS_SEIN_OP_STORE => {
-            // SAFETY: p0 holds the tab's controls (the op's contract)
-            let c = |k: usize| unsafe { *(p[0] as *const usize).add(k) };
-            for (control, media) in [
-                (EE_SCREENS_SEIN_C_MAP, EE_SCREENS_SEINX_M_MAP),
-                (EE_SCREENS_SEIN_C_MOVIE, EE_SCREENS_SEINX_M_MOVIE),
-                (EE_SCREENS_SEIN_C_SOUND, EE_SCREENS_SEINX_M_SOUND),
-            ] {
-                st(x, EE_SCREENS_SEINX_SET_MEDIA_LABEL, [c(control), 0, 0], [media, 0, 0, 0]);
-            }
-            for (control, media) in [
-                (EE_SCREENS_SEIN_C_INSTRUCTIONS, EE_SCREENS_SEINX_M_INSTRUCTIONS),
-                (EE_SCREENS_SEIN_C_AFTERMATH, EE_SCREENS_SEINX_M_AFTERMATH),
-                (EE_SCREENS_SEIN_C_HINTS, EE_SCREENS_SEINX_M_HINTS),
-                (EE_SCREENS_SEIN_C_HISTORY, EE_SCREENS_SEINX_M_HISTORY),
-            ] {
-                st(x, EE_SCREENS_SEINX_EDIT_ALL_TEXT, [c(control), 0, 0], [0; 4]);
-                st(x, EE_SCREENS_SEINX_SET_MEDIA, [0; 3], [media, 0, 0, 0]);
-            }
             0
         }
         _ => return None,

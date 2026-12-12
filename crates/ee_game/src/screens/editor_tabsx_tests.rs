@@ -220,19 +220,12 @@ fn the_editor_events() {
 fn the_form_events() {
     use crate::screens::editor_events::*;
     let (_, log) = run(
-        |_, op, _| if op == EE_SCREENS_SEEX_EPOCH_COUNT { 5 } else { 0 },
-        |x, y| see(x, y, EE_SCREENS_SEE_OP_FILL_EPOCHS, [0x60, 0, 0], &[2, 0, 0, 0], &[0.0; 4]),
-    );
-    let titles: Vec<i32> = log.iter().filter(|e| e.1 == EE_SCREENS_SEEX_EPOCH_TITLE).map(|e| e.3[0]).collect();
-    assert_eq!(titles, vec![2, 3, 4]);
-    assert_eq!(log.last().unwrap().1, EE_SCREENS_SEEX_COMBO_APPEND);
-    let (_, log) = run(
         |_, _, _| 0,
         |x, y| see(x, y, EE_SCREENS_SEE_OP_SLIDER_TEXT, [0x60, 0x61, 0], &[0; 4], &[2.5, 0.0, 0.0, 0.0]),
     );
     assert_eq!(ops(&log), vec![('y', EE_SCREENS_SEEX_PRINT), ('y', EE_SCREENS_SEEX_LABEL_TEXT)]);
     assert_eq!((log[0].2[1], log[0].4[0], log[1].2[0]), (0x61, 2.5, 0x60));
-    let (r, _) = run(|_, _, _| 0, |x, y| see(x, y, EE_SCREENS_SEE_OP_MAX_PLAYERS, [0; 3], &[0; 4], &[0.0; 4]));
+    let (r, _) = run(|_, _, _| 0, |x, y| see(x, y, u32::MAX, [0; 3], &[0; 4], &[0.0; 4]));
     assert_eq!(r, None);
 }
 

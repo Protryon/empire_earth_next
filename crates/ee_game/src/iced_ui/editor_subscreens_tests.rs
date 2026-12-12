@@ -25,6 +25,7 @@ struct FakeSubscreensHost {
     draft: crate::screens::editor_tscreen::TriggerDraft,
     entries: crate::screens::editor_tscreen::TriggerEntries,
     area_state: TriggerArea,
+    options: Option<crate::screens::editor_players::options::GameOptions>,
     thumbs: BTreeMap<u32, [i32; 4]>,
 }
 
@@ -601,6 +602,15 @@ fn player_pages_dispatch_typed_selections_including_the_tech_tree() {
 struct PlayersPageHost(FakeSubscreensHost, usize);
 
 impl EditorSubscreensHost for PlayersPageHost {
+    fn diplomacy_grid(&mut self) -> Option<(crate::screens::editor_players::DiplomacyGrid, usize)> {
+        if !self.0.visible.contains(&CTL_PLAYERS_DIPLOMACY_BASE) {
+            return None;
+        }
+        let mut grid = crate::screens::editor_players::DiplomacyGrid::default();
+        grid.toggle(CTL_PLAYERS_DIPLOMACY_BASE);
+        grid.hide_sprites_for_test();
+        Some((grid, 3))
+    }
     fn string(&mut self, id: u32) -> String {
         self.0.string(id)
     }
@@ -627,6 +637,9 @@ impl EditorSubscreensHost for PlayersPageHost {
     }
     fn diplomacy_stance(&mut self, a: usize, b: usize) -> Option<DiplomaticStance> {
         self.0.diplomacy_stance(a, b)
+    }
+    fn game_options(&mut self) -> Option<crate::screens::editor_players::options::GameOptions> {
+        self.0.options
     }
     fn slider_thumb(&mut self, control: u32) -> Option<[i32; 4]> {
         self.0.slider_thumb(control)
@@ -916,17 +929,16 @@ fn live_players_host(page: usize) -> PlayersPageHost {
     h.visible.insert(PLAYER2 + ROW_SHARED_LOS);
     h.checked.insert(PLAYER2 + ROW_SHARED_LOS);
     // the options page: three players, their pairs (1-2 allies, 1-3 and 2-3 enemies), the unit limit's thumb
-    for c in 0..2 {
-        h.visible.insert(1200 + c);
-    }
     for (control, _, _) in diplomacy_pairs().filter(|&(_, r, c)| r <= 3 && c <= 3) {
         h.visible.insert(control);
     }
     h.diplomacy.insert((0, 1), DiplomaticStance::Ally);
     h.diplomacy.insert((0, 2), DiplomaticStance::Enemy);
     h.diplomacy.insert((1, 2), DiplomaticStance::Enemy);
-    h.checked.insert(CTL_OPT_CHECKS[1]);
-    h.thumbs.insert(CTL_OPT_UNIT_LIMIT, [640, 113, 659, 132]);
+    // These rules place the 500 limit at x=640 in the original fixture.
+    let mut options = crate::screens::editor_players::options::GameOptions::new(0, [100, 1160, 500, 0]);
+    options.checks[1] = true;
+    h.options = Some(options);
     PlayersPageHost(h, page)
 }
 
@@ -948,7 +960,7 @@ fn snapshot_reads_the_checks_thumbs_grid_and_history() {
     assert_eq!((grid[1].control, grid[1].col, grid[1].allies), (CTL_PLAYERS_DIPLOMACY_BASE + 1, 3, false));
     assert_eq!((grid[2].control, grid[2].row, grid[2].col), (CTL_PLAYERS_DIPLOMACY_BASE + 15, 2, 3));
     assert_eq!(grid[2].rect(), [324.0, 150.0, 23.0, 23.0]);
-    assert_eq!(s.game_options_page.unit_limit_thumb, Some([640, 113, 659, 132]));
+    assert_eq!(s.game_options_page.unit_limit_thumb, Some([640, 114, 659, 133]));
     assert!(s.game_options_page.check_values[1]);
     // the history box is the second box of the hints box's id
     let mut host = FakeSubscreensHost::sample(TAB_INSTRUCTIONS as usize);
@@ -1003,7 +1015,7 @@ fn checks_sliders_and_buttons_reach_the_toolkit_controls() {
     );
     // the grid: a shown pair toggles, an unknown one does nothing
     let pair = CTL_PLAYERS_DIPLOMACY_BASE + 1;
-    assert_eq!(screen.update(Message::ToggleDiplomacy(pair)), vec![Action::TriggerControl(pair)]);
+    assert_eq!(screen.update(Message::ToggleDiplomacy(pair)), vec![Action::ToggleDiplomacy(pair)]);
     assert!(screen.snapshot().game_options_page.diplomacy_cells[1].allies);
     assert_eq!(screen.update(Message::ToggleDiplomacy(CTL_PLAYERS_DIPLOMACY_BASE + 100)), vec![]);
     // the toolbar is the editor form's
@@ -1206,4 +1218,50 @@ fn the_help_label_and_the_tech_lists_scroll_come_from_the_toolkit() {
     assert_eq!(s.list_scroll.len(), 1);
     let call = scroll::ListScrollCall::Step { control: CTL_TECH_DISABLED_LIST, by: -1 };
     assert_eq!(screen.update(Message::ListScroll(call.clone())), vec![Action::ListScroll(call)]);
+}
+
+#[test]
+fn instructions_scroll_independently_without_truncating_the_edits() {
+    use iced_core::{mouse, Event, Point};
+    theme::load_test_fonts();
+    let mut host = FakeSubscreensHost::sample(TAB_INSTRUCTIONS as usize);
+    let document = (0..30).map(|i| format!("Line {i}")).collect::<Vec<_>>().join("\n");
+    for control in INSTR_TEXT_BOXES {
+        host.labels.insert(control, document.clone());
+    }
+    // Snapshot::read includes the text even while another tab is showing.
+    let mut snapshot = Snapshot::read(&mut host);
+    snapshot.active_subscreen = SubscreenKind::Players;
+    let mut screen = EditorSubscreensScreen::new(synthetic_assets(), snapshot);
+    screen.update(Message::SelectSubscreen(SubscreenKind::Instructions));
+    let mut renderer = Cpu::new(Font::DEFAULT, Pixels(16.0));
+    let probed = ee_iced::probe::probe(screen.view::<Cpu>(SIZE), SIZE, &mut renderer);
+    for key in ["esub_instr_text", "esub_instr_hints", "esub_instr_history", "esub_instr_localization"] {
+        assert!(probed.iter().any(|p| p.key == key), "{key}");
+    }
+    assert_eq!(probed.iter().filter(|p| p.key == "list_scroll_down").count(), 3);
+    let mut ui: Simulator<'_, Message, Theme, Cpu> =
+        Simulator::with_size(Settings::default(), SIZE, screen.view::<Cpu>(SIZE));
+    click_at(&mut ui, Point::new(995.0, 188.0));
+    ui.point_at(Point::new(50.0, 260.0));
+    ui.simulate([Event::Mouse(mouse::Event::WheelScrolled { delta: mouse::ScrollDelta::Lines { x: 0.0, y: -1.0 } })]);
+    let messages: Vec<_> = ui.into_messages().collect();
+    for msg in messages {
+        if matches!(msg, Message::InstructionScroll(_)) {
+            assert!(screen.update(msg).is_empty());
+        }
+    }
+    screen.set_snapshot(Snapshot::read(&mut host));
+    let tops = screen.instruction_windows.each_ref().map(|window| window.as_ref().unwrap().scroll.top);
+    assert_eq!(tops, [1, 1, 0]);
+    assert!(screen.instruction_windows[0].as_ref().unwrap().text.starts_with("Line 1\n"));
+    let control = CTL_INSTR_HISTORY;
+    let text = format!("{document}\nLast line");
+    let actions = screen.update(Message::EditCell { control, text: text.clone() });
+    assert_eq!(actions, vec![Action::SetEditText { control, text }]);
+    assert!(screen.instruction_windows[2].as_ref().unwrap().text.ends_with("Last line"));
+    host.labels.insert(control, "short".to_owned());
+    screen.set_snapshot(Snapshot::read(&mut host));
+    assert!(screen.instruction_windows[2].is_none());
+    assert_eq!(screen.instruction_windows[1].as_ref().unwrap().scroll.top, 1);
 }

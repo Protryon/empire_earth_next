@@ -216,10 +216,14 @@ impl ScenarioEditorHost for FakeEditorHost {
 }
 
 fn synthetic_assets() -> Assets {
+    synthetic_assets_with_panel(None)
+}
+
+fn synthetic_assets_with_panel(unit: Option<&Rgba>) -> Assets {
     let panel_rgba = Rgba { width: 16, height: 16, pixels: [225, 210, 175, 255].repeat(16 * 16) };
     let buttons_rgba = Rgba { width: 256, height: 256, pixels: [120, 105, 80, 255].repeat(256 * 256) };
     let controls_sheet = Rgba { width: 128, height: 128, pixels: [180, 185, 190, 255].repeat(128 * 128) };
-    Assets { chrome: EditorChromeAssets::from_textures(&panel_rgba, &buttons_rgba, &controls_sheet) }
+    Assets { chrome: EditorChromeAssets::from_textures_with_unit_bg(&panel_rgba, unit, &buttons_rgba, &controls_sheet) }
 }
 
 fn check_snapshot(ui: &mut Simulator<'_, Message, Theme, Cpu>, name: &str) -> String {
@@ -635,27 +639,49 @@ fn layout_fits_viewport_at_800x600_and_1920x1080() {
     }
 }
 
+fn render_rgba(s: &ScenarioEditorScreen) -> Vec<u8> {
+    use iced_core::renderer::Headless;
+    let mut r = Cpu::new(Font::with_name("Fira Sans"), Pixels(16.0));
+    let mut elem = s.view::<Cpu>(SIZE);
+    let mut tree = iced_core::widget::Tree::new(&elem);
+    let node = elem.as_widget_mut().layout(&mut tree, &r, &iced_core::layout::Limits::new(Size::ZERO, SIZE));
+    let viewport = Rectangle::with_size(SIZE);
+    elem.as_widget().draw(
+        &tree,
+        &mut r,
+        &Theme::Dark,
+        &iced_core::renderer::Style { text_color: Color::WHITE },
+        iced_core::Layout::new(&node),
+        iced_core::mouse::Cursor::Unavailable,
+        &viewport,
+    );
+    r.screenshot(iced_core::Size::new(SIZE.width as u32, SIZE.height as u32), 1.0, Color::BLACK)
+}
+
+#[test]
+fn units_panel_tiles_its_own_art_and_leaves_the_world_clear() {
+    theme::load_test_fonts();
+    let marker = [19, 211, 97, 255];
+    let mut unit = Rgba { width: 256, height: 256, pixels: [90, 78, 130, 255].repeat(256 * 256) };
+    unit.pixels[40 * 256 * 4..41 * 256 * 4].copy_from_slice(&marker.repeat(256));
+    let assets = synthetic_assets_with_panel(Some(&unit));
+    let mut host = units_host();
+    let mut screen = ScenarioEditorScreen::new(assets, Snapshot::read(&mut host));
+    let pixels = render_rgba(&screen);
+    let has_marker = |frame: &[u8], y: usize, x: std::ops::Range<usize>| {
+        frame[(y * 1024 + x.start) * 4..(y * 1024 + x.end) * 4].as_chunks::<4>().0.contains(&marker)
+    };
+    for y in [40, 295, 550] {
+        assert!(has_marker(&pixels, y, 0..224), "missing Units tile at row {y}");
+        assert!(!has_marker(&pixels, y, 224..1024));
+    }
+    screen.update(Message::ToggleHideUi);
+    assert!(!has_marker(&render_rgba(&screen), 40, 0..224));
+}
+
 #[test]
 fn hide_ui_checkbox_dispatches_roundtrips_and_matches_toolkit_checked_state() {
-    use iced_core::renderer::Headless;
     theme::load_test_fonts();
-    let render_rgba = |s: &ScenarioEditorScreen| -> Vec<u8> {
-        let mut r = Cpu::new(Font::with_name("Fira Sans"), Pixels(16.0));
-        let mut elem = s.view::<Cpu>(SIZE);
-        let mut tree = iced_core::widget::Tree::new(&elem);
-        let node = elem.as_widget_mut().layout(&mut tree, &r, &iced_core::layout::Limits::new(Size::ZERO, SIZE));
-        let viewport = Rectangle::with_size(SIZE);
-        elem.as_widget().draw(
-            &tree,
-            &mut r,
-            &Theme::Dark,
-            &iced_core::renderer::Style { text_color: Color::WHITE },
-            iced_core::Layout::new(&node),
-            iced_core::mouse::Cursor::Unavailable,
-            &viewport,
-        );
-        r.screenshot(iced_core::Size::new(SIZE.width as u32, SIZE.height as u32), 1.0, Color::BLACK)
-    };
 
     let mut host = FakeEditorHost::sample();
     // Build assets with distinct checked (green) vs unchecked (red) checkbox sprites so we verify visual state.

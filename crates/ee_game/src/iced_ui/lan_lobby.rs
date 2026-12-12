@@ -11,6 +11,7 @@ use super::theme::{self, DESIGN};
 use super::toolkit_text::{Face, FontCache};
 use super::won::browser;
 use super::won::fonts::{self as won_fonts, LobbyFontId, LobbyFonts};
+use super::won::server_details::{self as info, Choice, Server};
 use super::won::server_list::{self, Column};
 use super::won::skin::{
     self, place_design, place_in_tab_bg, EtchedFrame3D, EtchedSeparator, NineSlicePanel, SunkenFrame3D, WonButton,
@@ -69,6 +70,7 @@ pub struct Texts {
     /// `ServerListCtrl.ListSummary` ("Games: <s1> (<s2>)")
     pub list_summary: String,
     pub server_labels: server_list::Labels,
+    pub game_info: info::Labels,
     /// `ServerListCtrl.IconName`, `.SkillName`, `.GameName`, `.GameAddress`, `.Players`, `.Ping`,
     /// `GameOptionsCtrl.StartingEpoch`, `.MapType`
     pub icon_name: String,
@@ -146,6 +148,7 @@ impl Texts {
             logout: get("RootScreen", "Logout"),
             name: get("LobbyGlobal", "Name"),
             server_labels: server_list::Labels::read(get),
+            game_info: info::Labels::read(get),
             list_summary: get("ServerListCtrl", "ListSummary"),
             icon_name: get("ServerListCtrl", "IconName"),
             skill_name: get("ServerListCtrl", "SkillName"),
@@ -253,7 +256,7 @@ pub struct LanGameRow {
     /// the skill level (0 open .. 4 expert: the Skill column's icon)
     pub skill: u8,
     /// the row's details are open (the Icon column's open / closed arrow)
-    pub show_details: bool,
+    pub details: info::Details,
     /// the Starting Epoch column's text (the game's starting epoch, in the lobby's words)
     pub starting_epoch: String,
     /// the Map Type column's text (the random map's type, or the game type's name)
@@ -261,6 +264,17 @@ pub struct LanGameRow {
 }
 
 impl LanGameRow {
+    fn server(&self, tab: LanTab) -> Server {
+        if tab == LanTab::DirectConnect {
+            Server::Direct(self.key)
+        } else {
+            Server::Lan(self.key)
+        }
+    }
+    fn target(&self, tab: LanTab) -> info::Target {
+        info::Target { server: self.server(tab), name: self.name.clone() }
+    }
+
     pub fn status(&self) -> GameStatus {
         if self.in_progress {
             GameStatus::InProgress
@@ -274,11 +288,17 @@ impl LanGameRow {
 
 /// What the screen reads from the lobby (UI thread).
 pub trait LanLobbyHost {
+    fn in_staging(&mut self) -> bool {
+        false
+    }
     fn texts(&mut self) -> Texts;
     fn active_tab(&mut self) -> LanTab {
         LanTab::Lan
     }
     fn player_name(&mut self) -> String;
+    fn pending_pings(&mut self) -> usize {
+        0
+    }
     fn games(&mut self) -> Vec<LanGameRow>;
     fn direct_games(&mut self) -> Vec<LanGameRow> {
         Vec::new()
@@ -296,8 +316,10 @@ pub trait LanLobbyHost {
 pub struct Snapshot {
     pub mode: ViewMode,
     pub active_tab: LanTab,
+    pub in_staging: bool,
     pub texts: Texts,
     pub player_name: String,
+    pub pending_pings: usize,
     pub games: Vec<LanGameRow>,
     pub direct_games: Vec<LanGameRow>,
     pub selected_game: Option<GameKey>,
@@ -311,12 +333,14 @@ impl Snapshot {
         Snapshot {
             mode: ViewMode::Browser,
             active_tab: host.active_tab(),
+            in_staging: host.in_staging(),
             texts: host.texts(),
             player_name: host.player_name(),
             // The first snapshot has no selection. Later ones keep a clicked row in `refresh_snapshot`.
             selected_game: None,
             server_lists: Default::default(),
             games: host.games(),
+            pending_pings: host.pending_pings(),
             direct_games: host.direct_games(),
             options: host.lobby_options(),
             help: host.help_state(),
@@ -360,7 +384,9 @@ pub enum Message {
     AddDirectConnect,
     RemoveDirectConnect,
     RefreshGames,
+    StopRefresh,
     ServerList(server_list::Edit),
+    GameInfo(info::Event),
     JoinSelectedGame,
     OpenCreateModal,
     Back,
@@ -395,12 +421,15 @@ pub enum Message {
 /// The lobby's actions the screen asks for (run on the UI thread, `won/lan.rs`).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Action {
+    Inspect(info::Target, info::Request),
+    Preset(server_list::PresetChange),
     SelectTab(LanTab),
     AddDirectConnect,
     RemoveDirectConnect(GameKey),
     SetPlayerName(String),
     RefreshGames,
-    JoinGame { key: GameKey, password: String },
+    StopRefresh,
+    JoinGame { target: info::Target, password: String },
     HostGame { name: String, password: String },
     SetOptionFlag { flag: LobbyOptionFlag, value: bool },
     SetDefaultTab(String),
@@ -443,6 +472,7 @@ pub struct CreateGameForm {
 
 /// The LAN lobby screen (graphics thread).
 pub struct LanLobbyScreen {
+    game_menu: info::Menu,
     assets: Assets,
     /// the toolkit fonts the lobby's texts are laid out and drawn with
     fonts: FontCache,
@@ -479,6 +509,7 @@ impl LanLobbyScreen {
         let create_form = CreateGameForm { game_name: snapshot.player_name.clone(), password: String::new() };
         LanLobbyScreen {
             assets,
+            game_menu: Default::default(),
             fonts: FontCache::default(),
             snapshot,
             create_form,
@@ -490,6 +521,8 @@ impl LanLobbyScreen {
 
     /// A new snapshot on (re)open.
     pub fn set_snapshot(&mut self, snapshot: Snapshot) {
+        self.join_password.clear();
+        self.game_menu.close();
         self.snapshot = snapshot;
     }
 
@@ -501,13 +534,28 @@ impl LanLobbyScreen {
             snapshot.mode = self.snapshot.mode;
         }
         snapshot.server_lists = std::mem::take(&mut self.snapshot.server_lists);
-        if let Some(key) = self.snapshot.selected_game {
-            if snapshot.visible_key(key).is_some() {
-                snapshot.selected_game = Some(key);
-            }
+        if let Some(old) = self.snapshot.selected() {
+            snapshot.selected_game = snapshot
+                .visible_key(old.key)
+                .filter(|row| {
+                    row.server(snapshot.active_tab) == old.server(self.snapshot.active_tab) && row.name == old.name
+                })
+                .map(|row| row.key);
+        }
+        if snapshot.mode == ViewMode::PasswordPrompt
+            && !snapshot.selected().is_some_and(|game| game.joinable && game.has_password)
+        {
+            self.join_password.clear();
+            snapshot.mode = ViewMode::Browser;
         }
         // the name field is this screen's while it is open (the lobby keeps no empty name, so a field being
         // retyped would come back with its last letter)
+        self.game_menu.retain(|target| {
+            snapshot
+                .active_games()
+                .iter()
+                .any(|g| g.server(snapshot.active_tab) == target.server && g.name == target.name)
+        });
         snapshot.player_name = std::mem::take(&mut self.snapshot.player_name);
         self.snapshot = snapshot;
     }
@@ -530,14 +578,26 @@ impl LanLobbyScreen {
 
     /// One widget message: the screen's own state changes, and the lobby's actions it asks for.
     pub fn update(&mut self, msg: Message) -> Vec<Action> {
+        if !matches!(msg, Message::GameInfo(_)) {
+            self.game_menu.close();
+        }
         match msg {
+            Message::OpenCreateModal
+            | Message::ConfirmCreateGame
+            | Message::JoinSelectedGame
+            | Message::ConfirmJoin
+            | Message::PlayerNameChanged(_)
+                if self.snapshot.in_staging =>
+            {
+                Vec::new()
+            }
             Message::SelectTab(tab) => {
                 if tab == LanTab::Game {
-                    return Vec::new();
+                    return self.snapshot.in_staging.then_some(Action::SelectTab(tab)).into_iter().collect();
                 }
-                self.snapshot.active_tab = tab;
-                if self.snapshot.selected().is_none() {
+                if self.snapshot.active_tab != tab {
                     self.snapshot.selected_game = None;
+                    self.snapshot.active_tab = tab;
                 }
                 vec![Action::SelectTab(tab)]
             }
@@ -546,13 +606,39 @@ impl LanLobbyScreen {
                 self.snapshot.player_name = name.clone();
                 vec![Action::SetPlayerName(name)]
             }
+            Message::GameInfo(event) => {
+                if self.snapshot.mode != ViewMode::Browser
+                    || !matches!(self.snapshot.active_tab, LanTab::Lan | LanTab::DirectConnect)
+                {
+                    return vec![];
+                }
+                let Some(game) = self.snapshot.active_games().iter().find(|g| {
+                    g.server(self.snapshot.active_tab) == event.0.server
+                        && g.name == event.0.name
+                        && self.snapshot.visible_key(g.key).is_some()
+                }) else {
+                    return vec![];
+                };
+                if !self.game_menu.accept(&event, &game.details, !self.snapshot.in_staging && game.joinable) {
+                    return vec![];
+                }
+                match event.1 {
+                    Choice::Join | Choice::Activate => {
+                        self.snapshot.selected_game = Some(game.key);
+                        self.update(Message::JoinSelectedGame)
+                    }
+                    Choice::Remove => vec![Action::RemoveDirectConnect(game.key)],
+                    Choice::Request(request) => vec![Action::Inspect(event.0, request)],
+                    _ => vec![],
+                }
+            }
             Message::ServerList(edit) => {
                 let tab = usize::from(self.snapshot.active_tab == LanTab::DirectConnect);
-                self.snapshot.server_lists[tab].edit(edit);
+                let preset = self.snapshot.server_lists[tab].edit(edit);
                 if self.snapshot.selected().is_none() {
                     self.snapshot.selected_game = None;
                 }
-                Vec::new()
+                preset.map(Action::Preset).into_iter().collect()
             }
             Message::SelectGame(key) => {
                 if self.snapshot.visible_key(key).is_some() {
@@ -568,6 +654,7 @@ impl LanLobbyScreen {
                 let Some(game) = self.snapshot.selected() else { return Vec::new() };
                 vec![Action::RemoveDirectConnect(game.key)]
             }
+            Message::StopRefresh => vec![Action::StopRefresh],
             Message::RefreshGames => vec![Action::RefreshGames],
             Message::JoinSelectedGame => {
                 let Some(game) = self.snapshot.selected().filter(|g| g.joinable) else { return Vec::new() };
@@ -576,16 +663,22 @@ impl LanLobbyScreen {
                     self.snapshot.mode = ViewMode::PasswordPrompt;
                     return Vec::new();
                 }
-                vec![Action::JoinGame { key: game.key, password: String::new() }]
+                vec![Action::JoinGame { target: game.target(self.snapshot.active_tab), password: String::new() }]
             }
             Message::JoinPasswordChanged(p) => {
                 self.join_password = p.chars().take(MAX_PASSWORD).collect();
                 Vec::new()
             }
             Message::ConfirmJoin => {
+                if self.snapshot.mode != ViewMode::PasswordPrompt {
+                    return vec![];
+                }
                 self.snapshot.mode = ViewMode::Browser;
-                let Some(game) = self.snapshot.selected() else { return Vec::new() };
-                vec![Action::JoinGame { key: game.key, password: std::mem::take(&mut self.join_password) }]
+                let password = std::mem::take(&mut self.join_password);
+                let Some(game) = self.snapshot.selected().filter(|g| g.joinable && g.has_password) else {
+                    return vec![];
+                };
+                vec![Action::JoinGame { target: game.target(self.snapshot.active_tab), password }]
             }
             Message::CancelJoin => {
                 self.join_password.clear();
@@ -731,12 +824,12 @@ impl LanLobbyScreen {
             [
                 Some(Message::SelectTab(LanTab::Lan)),
                 Some(Message::SelectTab(LanTab::DirectConnect)),
-                None,
+                self.snapshot.in_staging.then_some(Message::SelectTab(LanTab::Game)),
                 Some(Message::SelectTab(LanTab::Options)),
                 Some(Message::SelectTab(LanTab::Help)),
             ],
             self.snapshot.active_tab.index(),
-            false,
+            self.snapshot.in_staging,
             &t.logout,
             "lan_back",
             Some(Message::Back),
@@ -786,10 +879,13 @@ impl LanLobbyScreen {
         layers.push(place_in_tab_bg(lan.list_body, tab_bg, size, self.view_games_list(sx, sy, is_direct)));
 
         // Bottom-left summary (`Games: 0 (0)`)
-        let count = self.snapshot.visible_games().len().to_string();
-        let summary = ee_won_lobby::lobbystrings::fill(
+        let pending = self.snapshot.pending_pings;
+        let (refresh, summary) = t.server_labels.status(
+            pending,
+            &t.refresh_list,
             &t.list_summary,
-            &[&count, &self.snapshot.active_games().len().to_string()],
+            self.snapshot.visible_games().len(),
+            &self.snapshot.active_games().len().to_string(),
         );
         layers.push(place_in_tab_bg(
             lan.list_summary,
@@ -827,7 +923,7 @@ impl LanLobbyScreen {
         } else {
             // Subtle inline LAN player name field (keeps `lan_player_name` probe & live input working)
             let name_input = text_input("", &self.snapshot.player_name)
-                .on_input(Message::PlayerNameChanged)
+                .on_input_maybe((!self.snapshot.in_staging).then_some(Message::PlayerNameChanged))
                 .size((11.0 * sy).max(8.0))
                 .font(normal())
                 .padding([2.0 * sy, 5.0 * sx])
@@ -841,7 +937,7 @@ impl LanLobbyScreen {
         }
 
         // Bottom-right three `OptionButtons.png` buttons: Join Game, Host Game, Refresh List
-        let joinable = self.snapshot.selected().is_some_and(|g| g.joinable);
+        let joinable = !self.snapshot.in_staging && self.snapshot.selected().is_some_and(|g| g.joinable);
         let join_btn: Element<'_, Message, R> = self
             .option_button(t.join_game.clone(), sx, sy)
             .translucent(true)
@@ -855,8 +951,12 @@ impl LanLobbyScreen {
             ProbeWrap::new("lan_join", t.join_game.clone(), join_btn),
         ));
 
-        let host_btn: Element<'_, Message, R> =
-            self.option_button(t.host_game.clone(), sx, sy).translucent(true).on_press(Message::OpenCreateModal).into();
+        let host_btn: Element<'_, Message, R> = self
+            .option_button(t.host_game.clone(), sx, sy)
+            .translucent(true)
+            .disabled(self.snapshot.in_staging)
+            .on_press_maybe((!self.snapshot.in_staging).then_some(Message::OpenCreateModal))
+            .into();
         layers.push(place_in_tab_bg(
             lan.btn_host,
             tab_bg,
@@ -864,13 +964,16 @@ impl LanLobbyScreen {
             ProbeWrap::new("lan_host", t.host_game.clone(), host_btn),
         ));
 
-        let refresh_btn: Element<'_, Message, R> =
-            self.option_button(t.refresh_list.clone(), sx, sy).translucent(true).on_press(Message::RefreshGames).into();
+        let refresh_btn: Element<'_, Message, R> = self
+            .option_button(refresh.to_owned(), sx, sy)
+            .translucent(true)
+            .on_press(if pending == 0 { Message::RefreshGames } else { Message::StopRefresh })
+            .into();
         layers.push(place_in_tab_bg(
             lan.btn_refresh,
             tab_bg,
             size,
-            ProbeWrap::new("lan_refresh", t.refresh_list.clone(), refresh_btn),
+            ProbeWrap::new("lan_refresh", refresh.to_owned(), refresh_btn),
         ));
     }
 
@@ -1150,7 +1253,6 @@ impl LanLobbyScreen {
 
         let header = server_list::Header {
             filters: self.snapshot.filters(),
-            games: self.snapshot.active_games(),
             labels: &t.server_labels,
             skin: won,
             scale: [sx, sy],
@@ -1269,7 +1371,18 @@ impl LanLobbyScreen {
                     .filter_method(iced_core::image::FilterMethod::Nearest)
                     .into()
             };
-            let arrow = if game.show_details { &won.game_open_icon } else { &won.game_closed_icon };
+            let info = info::Row {
+                target: game.target(self.snapshot.active_tab),
+                joinable: !self.snapshot.in_staging && game.joinable,
+                details: &game.details,
+                map: &game.map_type,
+                labels: &self.snapshot.texts.game_info,
+                menu: &self.game_menu,
+                skin: won,
+                scale: [sx, sy],
+                message: Message::GameInfo,
+            };
+            let arrow = if game.details.show { &won.game_open_icon } else { &won.game_closed_icon };
             let mut icon_cell = iced_widget::Stack::new().push(at((15.0 * sx).round(), icon_y, picture(arrow)));
             if game.has_password {
                 icon_cell = icon_cell.push(at(0.0, icon_y, picture(&won.password_icon)));
@@ -1287,7 +1400,7 @@ impl LanLobbyScreen {
             };
             let fixed = |w: f32| Length::Fixed((w * sx).round());
             let mut cells = row![
-                cell(fixed(lan.col_icon_w), icon_cell.into()),
+                info.toggle(cell(fixed(lan.col_icon_w), icon_cell.into()), idx == 0),
                 cell(fixed(lan.col_skill_w), skill_cell),
                 cell(Length::Fill, self.lobby_cell(&game.name, LobbyFontId::Bold, color, (5.0 * sx).round(), sy)),
             ];
@@ -1305,7 +1418,11 @@ impl LanLobbyScreen {
                     self.lobby_cell(&players, LobbyFontId::Default, color, players_x, sy),
                 ));
             if is_direct {
-                let ping = game.ping.map_or_else(String::new, |p| p.to_string());
+                let ping = if game.details.pinging {
+                    self.snapshot.texts.game_info.pinging.clone()
+                } else {
+                    game.ping.map_or_else(String::new, |p| p.to_string())
+                };
                 cells = cells
                     .push(cell(fixed(lan.col_ping_w), self.lobby_cell(&ping, LobbyFontId::Default, color, 0.0, sy)));
             }
@@ -1313,20 +1430,21 @@ impl LanLobbyScreen {
             cells = cells.push(Space::new().width(fixed(2.0)));
             let content = cells.width(Length::Fill).height(Length::Fixed(row_h));
 
-            let row_button: Element<'_, Message, R> = button(content)
-                .on_press(Message::SelectGame(game.key))
-                .width(Length::Fill)
-                .padding(0)
+            let row_button: Element<'_, Message, R> = info
+                .button(content, Message::SelectGame(game.key), selected)
                 .style(move |_, _| button::Style {
                     background: Some(if selected { ROW_SELECTED_BG } else { Color::TRANSPARENT }.into()),
                     text_color: Color::WHITE,
                     ..Default::default()
                 })
                 .into();
-            rows = rows.push(match GAME_ROW_KEYS.get(idx) {
-                Some(&key) => ProbeWrap::new(key, game.name.clone(), row_button).into(),
-                None => row_button,
-            });
+            rows = rows.push(info.wrap(
+                idx == 0,
+                match GAME_ROW_KEYS.get(idx) {
+                    Some(&key) => ProbeWrap::new(key, game.name.clone(), row_button).into(),
+                    None => row_button,
+                },
+            ));
         }
         container(scrollable(rows).width(Length::Fill).height(Length::Fill))
             .padding(iced_core::Padding {

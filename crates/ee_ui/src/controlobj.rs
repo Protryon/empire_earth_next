@@ -125,9 +125,7 @@ pub enum EeUiControlKind {
     Attribute,
     MgStatusBar,
     StatusButton,
-    /// `EECBUIListBox` (a string list).
-    CivList,
-    /// Retain the shell tags after retiring the terrain and WON lists.
+    /// Retain the shell tags after retiring the civilization, terrain and WON lists.
     ShellButton = 36,
     ShellRadio,
     ShellCheck,
@@ -151,7 +149,7 @@ impl EeUiControlKind {
             K::ShellCombo => K::ComboBox,
             K::TLScrolling => K::TextLabel,
             K::LBString => K::ListBox,
-            K::CivList | K::ShellList => K::LBString,
+            K::ShellList => K::LBString,
             K::CommandUnits | K::Portrait | K::SelectUnits | K::MiniMap | K::ShellControl => K::RustControl,
             K::Attribute | K::MgStatusBar => K::Upgrade,
             K::TriggerSelectUnits => K::SelectUnits,
@@ -203,7 +201,6 @@ impl EeUiControlKind {
             K::Attribute => "EEUIFMGAttribute",
             K::MgStatusBar => "EEUIFMGStatusBar",
             K::StatusButton => "EEUIFMGStatusButton",
-            K::CivList => "EECBUIListBox",
         }
     }
 
@@ -525,9 +522,9 @@ impl Ctl {
         });
         let h = self.host();
         let bg = self.get(|r| r.mBgRhombus) as isize;
-        crate::draw2d::rhombus_set_color(bg, [0.0; 3], || h.op_f(Op::RhombusSetColor, BG, 0, 0, 0, &mut [0.0; 4]));
-        crate::draw2d::rhombus_set_opacity(bg, 0.0, || h.op_f(Op::RhombusSetOpacity, BG, 0, 0, 0, &mut [0.0; 4]));
-        crate::draw2d::rhombus_set_rect(bg, grown(rect), || h.op_rect(Op::RhombusSetRect, BG, 0, grown(rect)));
+        crate::geometry::rhombus_set_color(bg, [0.0; 3], || h.op_f(Op::RhombusSetColor, BG, 0, 0, 0, &mut [0.0; 4]));
+        crate::geometry::rhombus_set_opacity(bg, 0.0, || h.op_f(Op::RhombusSetOpacity, BG, 0, 0, 0, &mut [0.0; 4]));
+        crate::geometry::rhombus_set_rect(bg, grown(rect), || h.op_rect(Op::RhombusSetRect, BG, 0, grown(rect)));
     }
 
     /// The destructor: every trigger event uninitialized and released, in id order; the map freed.
@@ -564,7 +561,7 @@ impl Ctl {
         if self.get(|r| r.mHasBgOpacity) {
             self.set(|r| r.mCopiedHasBgOpacity = true);
             let (bg, copied) = self.get(|r| (r.mBgRhombus as isize, r.mCopiedBgRhombus as isize));
-            crate::draw2d::rhombus_assign(copied, bg, || self.op(Op::RhombusCopy, 0, 0));
+            crate::geometry::rhombus_assign(copied, bg, || self.op(Op::RhombusCopy, 0, 0));
         } else {
             self.set(|r| r.mCopiedHasBgOpacity = false);
         }
@@ -685,7 +682,7 @@ impl Ctl {
     /// `SetBgRectangle`: the background, half a pixel outside `r`.
     pub fn set_bg_rectangle(&self, r: UiRect) {
         let bg = self.get(|s| s.mBgRhombus) as isize;
-        crate::draw2d::rhombus_set_rect(bg, grown(r), || self.host().op_rect(Op::RhombusSetRect, BG, 0, grown(r)));
+        crate::geometry::rhombus_set_rect(bg, grown(r), || self.host().op_rect(Op::RhombusSetRect, BG, 0, grown(r)));
     }
 
     /// `SetDirty`: dirtying goes to the control owning the form slot when that is another one.
@@ -736,7 +733,7 @@ impl Ctl {
         let moved = UiRect::new(rect.left + dx, rect.top + dy, rect.right + dx, rect.bottom + dy);
         self.set(|r| r.mRectangle = moved);
         let bg = self.get(|r| r.mBgRhombus) as isize;
-        crate::draw2d::rhombus_set_rect(bg, grown(moved), || {
+        crate::geometry::rhombus_set_rect(bg, grown(moved), || {
             self.host().op_rect(Op::RhombusSetRect, BG, 0, grown(moved))
         });
         self.op(Op::SetDirty, 1, 0);
@@ -755,7 +752,7 @@ impl Ctl {
         h.op_f(Op::VirtSetLocation, 0, 0, 0, 0, &mut [r.left, r.top, 0.0, 0.0]);
         let now = self.get(|r| r.mRectangle);
         let bg = self.get(|r| r.mBgRhombus) as isize;
-        crate::draw2d::rhombus_set_rect(bg, grown(now), || h.op_rect(Op::RhombusSetRect, BG, 0, grown(now)));
+        crate::geometry::rhombus_set_rect(bg, grown(now), || h.op_rect(Op::RhombusSetRect, BG, 0, grown(now)));
     }
 
     /// One inward call; `f` points at four floats (or is NULL for the calls without).
@@ -790,7 +787,7 @@ impl Ctl {
                 let bg = self.get(|r| r.mBgRhombus) as isize;
                 let h = self.host();
                 let rgb = [buf[0], buf[1], buf[2]];
-                crate::draw2d::rhombus_set_color(bg, rgb, || {
+                crate::geometry::rhombus_set_color(bg, rgb, || {
                     h.op_f(Op::RhombusSetColor, BG, 0, 0, 0, &mut [buf[0], buf[1], buf[2], 0.0])
                 });
                 self.op(Op::SetDirty, 1, 0);
@@ -799,7 +796,7 @@ impl Ctl {
                 self.set(|r| r.mHasBgOpacity = buf[0] != 0.0);
                 let bg = self.get(|r| r.mBgRhombus) as isize;
                 let h = self.host();
-                crate::draw2d::rhombus_set_opacity(bg, buf[0], || {
+                crate::geometry::rhombus_set_opacity(bg, buf[0], || {
                     h.op_f(Op::RhombusSetOpacity, BG, 0, 0, 0, &mut [buf[0], 0.0, 0.0, 0.0])
                 });
             }

@@ -8,6 +8,9 @@
 //! The model belongs to the UI thread's screen state (the mailbox), like the other screens' models, and is dropped
 //! when the HUD closes.
 
+#[path = "hud_chat.rs"]
+pub(crate) mod chat;
+
 use std::collections::BTreeMap;
 
 use super::hud::{CommandFace, PortraitFace, StatusBarDetail, UnitIconBarSnapshot};
@@ -26,7 +29,7 @@ pub(crate) struct BoxVisuals {
     /// The cost label bound to an improvement button for this selection.
     cost_labels: BTreeMap<u32, u32>,
     /// Current selection's improvement IDs, independent of the two sprite indices.
-    improvements: [Option<i32>; super::hud::CTL_UPGRADE_COUNT],
+    improvements: [Option<i32>; IMPROVEMENT_COUNT],
     /// Improvement button (`69..=77`) -> `(normal icon, pressed icon)`.
     pub(crate) attr_icons: BTreeMap<u32, (Option<usize>, Option<usize>)>,
 }
@@ -53,11 +56,14 @@ pub(crate) struct HudModel {
     targets: BTreeMap<u32, CommandTarget>,
     command_refusals: BTreeMap<u32, u32>,
     /// Occupancy as of the latest refresh, hotkey or HUD click.
-    pub(crate) saved_groups: [bool; super::hud::CTL_CONTROL_GROUP_COUNT],
-    pub(crate) portrait: PortraitFace,
+    pub(crate) saved_groups: [crate::screens::shells_saved::SavedGroup; super::hud::CTL_CONTROL_GROUP_COUNT],
+    pub(crate) chat: chat::Chat,
+    pub(crate) portrait: SelectedPortrait,
+    /// The scenario narrator is independent of selection changes.
+    dialog_portrait: Option<i32>,
     pub(crate) box_visuals: BoxVisuals,
     /// The refusal message is throttled by button, across selection changes.
-    refusal_times: [u32; super::hud::CTL_UPGRADE_COUNT],
+    refusal_times: [u32; IMPROVEMENT_COUNT],
     pub(crate) icon_bar: UnitIconBarSnapshot,
     /// Ctrl selects across the whole group, including icons beyond the visible strip.
     pub(crate) icon_count: usize,
@@ -104,11 +110,10 @@ pub(crate) fn box_index(slot: i64) -> Option<u32> {
 }
 
 /// A saved group's presence decides whether a left click saves the selection or recalls it.
-#[cfg(not(test))]
-pub(crate) fn record_saved_group(group: u32, occupied: bool) {
+pub(crate) fn record_saved_group(group: u32, value: crate::screens::shells_saved::SavedGroup) {
     super::mailbox::mailbox(|m| {
         if let Some(slot) = m.hud.saved_groups.get_mut(group as usize) {
-            *slot = occupied;
+            *slot = value;
         }
     });
 }
@@ -147,6 +152,42 @@ pub(crate) fn record_box(form: u32, slot: i64, write: BoxWrite) {
     super::mailbox::mailbox(|m| m.hud.write_box(form, slot, write));
 }
 
+// Nine icon buttons and four status bars each keep their own refusal timer.
+const IMPROVEMENT_COUNT: usize = super::hud::CTL_UPGRADE_COUNT + 4;
+fn improvement_slot(index: u32) -> Option<usize> {
+    use super::hud::{status_bar_slot, CTL_UPGRADE_COUNT, CTL_UPGRADE_FIRST};
+    if let Some(slot) = status_bar_slot(index) {
+        return Some(CTL_UPGRADE_COUNT + slot);
+    }
+    let slot = index.checked_sub(CTL_UPGRADE_FIRST)? as usize;
+    (slot < CTL_UPGRADE_COUNT).then_some(slot)
+}
+
+#[cfg(not(test))]
+pub(crate) fn box_attribute(index: u32) -> i64 {
+    super::mailbox::mailbox(|m| {
+        improvement_slot(index).and_then(|slot| m.hud.box_visuals.improvements[slot]).unwrap_or(-1) as i64
+    })
+}
+
+#[cfg(not(test))]
+pub(crate) fn box_icon_is(index: u32, pressed: bool, cell: usize) -> bool {
+    super::mailbox::mailbox(|m| {
+        let (normal, down) = m.hud.attr_icons(index);
+        (if pressed { down } else { normal }) == Some(cell)
+    })
+}
+
+#[cfg(not(test))]
+pub(crate) fn box_shown(index: u32) -> bool {
+    super::mailbox::mailbox(|m| m.hud.shown.get(&index).copied().unwrap_or(false))
+}
+
+#[cfg(not(test))]
+pub(crate) fn bar_line_changed(index: u32, top: bool, text: &[u8]) -> bool {
+    super::mailbox::mailbox(|m| m.hud.bar_line_changed(index, top, text))
+}
+
 /// The colour code a bar has before the status box set one (green).
 const DEFAULT_BAR_COLOR: u8 = 3;
 
@@ -174,9 +215,27 @@ pub(crate) fn record_player_color(index: u32, rgb: [f32; 3]) {
     super::mailbox::mailbox(|m| m.hud.player_colors.insert(index, rgb));
 }
 
+pub(crate) fn has_control(index: u32) -> bool {
+    super::mailbox::mailbox(|m| {
+        #[cfg(not(test))]
+        let db = layout(m);
+        #[cfg(test)]
+        let Some(db) = m.hud_db.as_ref() else {
+            return false;
+        };
+        db.controls.iter().any(|c| c.index == index)
+    })
+}
+
+pub(crate) fn record_dialog_portrait(id: i64) {
+    super::mailbox::mailbox(|m| m.hud.set_dialog_portrait(id));
+}
+
 pub(crate) fn owns_control(index: u32) -> bool {
     // Unused statistics, the developer lists and hidden debug overlays have no runtime widgets.
     matches!(index, 95..=99 | 224 | 254)
+        || index == super::hud::CTL_DIALOG_PORTRAIT
+        || chat::slot(index).is_some()
         || fixed_label(index)
         || super::hud::fits_text(index)
         || super::hud::is_lag_icon(index)
@@ -238,8 +297,20 @@ impl From<HudStatusButtonState> for CommandFace {
     }
 }
 
+#[derive(Clone, Debug, Default, PartialEq)]
+pub(crate) struct SelectedPortrait {
+    pub(crate) unit_id: Option<u32>,
+    pub(crate) face: PortraitFace,
+    pub(crate) help: [String; 2],
+}
+
 #[cfg(not(test))]
-pub(crate) fn record_portrait(portrait: PortraitFace) {
+pub(crate) fn set_chat_offset(offset: i32) {
+    super::mailbox::mailbox(|m| m.hud.chat.offset = offset);
+}
+
+#[cfg(not(test))]
+pub(crate) fn record_portrait(portrait: SelectedPortrait) {
     super::mailbox::mailbox(|m| m.hud.portrait = portrait);
 }
 
@@ -269,7 +340,43 @@ pub(crate) fn record_queue_count(slot: u32, count: i32) {
     super::mailbox::mailbox(|m| m.hud.set_queue_count(slot, count));
 }
 
+/// Input may arrive before the first snapshot. Both paths share one immutable layout.
+#[cfg(not(test))]
+pub(super) fn layout(m: &mut super::mailbox::Mailbox) -> &std::sync::Arc<super::hud::Form11Db> {
+    m.hud_db.get_or_insert_with(|| {
+        super::hud::Form11Db::load_from_root(std::path::Path::new("."))
+            .unwrap_or_else(|e| panic!("failed to load form 11 UI tables: {e}"))
+            .into()
+    })
+}
+
+/// Form 11 fills the window and uses inclusive right and bottom edges.
+#[cfg(not(test))]
+pub(super) fn form_size() -> (f32, f32) {
+    (
+        crate::screens::obj_direct::window_size(false).saturating_sub(1) as f32,
+        crate::screens::obj_direct::window_size(true).saturating_sub(1) as f32,
+    )
+}
+
+#[cfg(not(test))]
+pub(crate) fn unit_info_contains(x: f32, y: f32) -> bool {
+    let size = form_size();
+    super::mailbox::mailbox(|m| {
+        let db = layout(m).clone();
+        m.hud.unit_info_contains(&db, size, x, y)
+    })
+}
+
 impl HudModel {
+    fn unit_info_contains(&self, db: &super::hud::Form11Db, size: (f32, f32), x: f32, y: f32) -> bool {
+        let Some(bg) = db.backgrounds.iter().find(|bg| bg.id == super::hud::BG_UNIT_INFO_TRANSLUCENT) else {
+            return false;
+        };
+        let [left, top, right, bottom] = super::hud::layout_pixels(bg.rect_frac, size);
+        self.background_visible(bg) && x >= left && x <= right && y >= top && y <= bottom
+    }
+
     /// Turning blinking on shows the button. Turning it off preserves its explicit display mode.
     fn set_blink(&mut self, index: u32, blinking: bool, now: u64) {
         if !blinking {
@@ -298,6 +405,10 @@ impl HudModel {
     }
 
     pub(crate) fn visible(&self, ctl: &super::hud::ControlDef) -> bool {
+        if let Some(slot) = chat::slot(ctl.index) {
+            return self.chat.lines[slot].expires > ee_base::plat_core::time::PlatTimeMilliseconds64()
+                && self.groups.get(&ctl.group).copied().unwrap_or(true);
+        }
         if ctl.index == super::hud::CTL_HELP_INFO {
             return self.help_visible(ee_base::plat_core::time::PlatTimeMilliseconds64());
         }
@@ -338,6 +449,18 @@ impl HudModel {
         Some((*self.targets.get(&slot)?, self.command_refusals.get(&slot).copied().unwrap_or_default()))
     }
 
+    pub(crate) fn fixture_command_center(&self, button: u32, probes: &[ee_iced::Probed]) -> Option<(f32, f32)> {
+        use super::hud::{COMMAND_SLOT_KEYS, CTL_ACTION_FIRST};
+        COMMAND_SLOT_KEYS.iter().enumerate().find_map(|(index, key)| {
+            let slot = CTL_ACTION_FIRST + index as u32;
+            if self.command_input(slot)?.0 != CommandTarget::Button(button) {
+                return None;
+            }
+            let point = probes.iter().find(|p| p.key == *key)?.bounds.center();
+            Some((point.x, point.y))
+        })
+    }
+
     pub(crate) fn command_refused(&mut self, slot: u32, time: u32) {
         self.command_refusals.insert(slot, time);
     }
@@ -354,7 +477,20 @@ impl HudModel {
         }
     }
 
+    fn set_dialog_portrait(&mut self, id: i64) {
+        self.dialog_portrait = i32::try_from(id).ok().filter(|id| *id >= 0);
+        self.shown.insert(super::hud::CTL_DIALOG_PORTRAIT, self.dialog_portrait.is_some());
+    }
+
     pub(crate) fn command(&self, slot: u32) -> Option<CommandFace> {
+        if slot == super::hud::CTL_DIALOG_PORTRAIT {
+            return Some(CommandFace { icon_id: self.dialog_portrait, ..Default::default() });
+        }
+        if let Some(group) =
+            slot.checked_sub(super::hud::CTL_CONTROL_GROUP_FIRST).and_then(|g| self.saved_groups.get(g as usize))
+        {
+            return Some(CommandFace { icon_id: group.icon_id, ..Default::default() });
+        }
         self.commands.get(&slot).copied()
     }
 
@@ -437,23 +573,31 @@ impl HudModel {
         detail.color_code = self.box_visuals.bar_colors.get(&control).copied().unwrap_or(DEFAULT_BAR_COLOR);
     }
 
+    fn bar_line_changed(&self, control: u32, top: bool, text: &[u8]) -> bool {
+        let Some(bar) = self.box_visuals.bars.get(&control) else { return true };
+        let held = if top { &bar.value_top } else { &bar.value_bottom };
+        held.as_bytes() != text
+    }
+
     fn improvement_slot_mut(&mut self, form: u32, slot: i64) -> Option<&mut Option<i32>> {
         if form != super::hud::FORM_MAIN_GAME {
             return None;
         }
-        self.box_visuals.improvements.get_mut(usize::try_from(slot).ok()?)
+        self.box_visuals.improvements.get_mut(improvement_slot(box_index(slot)?)?)
     }
 
     pub(crate) fn improvement(&self, control: u32) -> Option<Improvement> {
-        let slot = control.checked_sub(super::hud::CTL_UPGRADE_FIRST)? as usize;
-        let attribute = (*self.box_visuals.improvements.get(slot)?)?;
+        let slot = improvement_slot(control)?;
+        if self.box_visuals.bars.get(&control).is_some_and(|bar| !bar.enabled) {
+            return None;
+        }
+        let attribute = self.box_visuals.improvements[slot]?;
         Some(Improvement { attribute, last_message: self.refusal_times[slot] })
     }
 
     pub(crate) fn record_refusal(&mut self, control: u32, time: u32) {
-        let Some(slot) = control.checked_sub(super::hud::CTL_UPGRADE_FIRST) else { return };
-        if let Some(value) = self.refusal_times.get_mut(slot as usize) {
-            *value = time;
+        if let Some(slot) = improvement_slot(control) {
+            self.refusal_times[slot] = time;
         }
     }
 

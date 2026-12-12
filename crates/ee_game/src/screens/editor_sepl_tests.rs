@@ -14,8 +14,7 @@ fn run(op: u32, p: [usize; 3], i: [i32; 4], answers: &[(u32, i32)]) -> (Option<i
     let mut seen = Vec::new();
     let mut x = |op: u32, p: [usize; 3], a: &mut [i32; 4], f: &mut [f32; 4]| {
         seen.push((op, p[0], *a));
-        if matches!(op, EE_SCREENS_SEPX_EVENT_START_EPOCH | EE_SCREENS_SEPX_EVENT_SCREEN | EE_SCREENS_SEPX_COUNT_ACTION)
-        {
+        if op == EE_SCREENS_SEPX_COUNT_ACTION {
             a[0] = 2;
             a[1] = 1;
         }
@@ -59,13 +58,6 @@ fn a_player_value_is_set_then_read_back() {
 }
 
 #[test]
-fn the_instructions_screen_event_only_runs_on_enter() {
-    let (_, _, seen) = run(EE_SCREENS_SEPL_OP_ENTER_EVENT, [5, 0, 0], [3, 0, 0, 0], &[]);
-    let triggers: Vec<i32> = seen.iter().filter(|s| s.0 == EE_SCREENS_SEPX_SET_TRIGGER).map(|s| s.2[0]).collect();
-    assert_eq!(triggers, vec![0x3f1]);
-}
-
-#[test]
 fn the_tech_types_sort_by_class() {
     // every node: class 4, a land building
     let (_, _, seen) = run(
@@ -89,16 +81,6 @@ fn the_tech_types_sort_by_class() {
     );
     assert!(!ops(&seen).contains(&EE_SCREENS_SEPX_TT_CLASS_EXISTS));
     assert_eq!(seen.last().unwrap().2, [0, TT_TECHNOLOGIES, 0, 0]);
-}
-
-#[test]
-fn a_fill_puts_the_obsoleted_techs_on_the_other_list() {
-    let answers = [(EE_SCREENS_SEPX_FT_COUNT, 1), (EE_SCREENS_SEPX_FT_SHOWN, 1), (EE_SCREENS_SEPX_FT_OBSOLETED, 1)];
-    let (_, _, seen) = run(EE_SCREENS_SEPL_OP_FILL_TECHS, [10, 11, 0], [2, 2, 0, 0], &answers);
-    let add = seen.iter().find(|s| s.0 == EE_SCREENS_SEPX_TECH_ADD).unwrap();
-    assert_eq!((add.1, add.2), (11, [2, 0, 0, 0]));
-    let shown = seen.iter().find(|s| s.0 == EE_SCREENS_SEPX_FT_SHOWN).unwrap();
-    assert_eq!(shown.2[1], 2); // the selection's player
 }
 
 #[test]

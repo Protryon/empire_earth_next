@@ -239,8 +239,8 @@ pub(crate) fn md_send_rally(rec: usize, x: f32, y: f32, kind: i64, flag: i64) {
     let first = id_of(complex_of(fc(rec).o.mFirst as usize));
     send(M::kMessageSetRallyGoal, &[point(x, y), long(kind), first, V::integer(flag as u8 as i64)]);
 }
-pub(crate) fn md_in_game_view(rec: usize, x: f32, y: f32) -> bool {
-    crate::screens::hud_bodies_ffi::ee_screens_mfb_in_game_view(form(rec) as usize, x, y)
+pub(crate) fn md_in_game_view(_rec: usize, x: f32, y: f32) -> bool {
+    crate::screens::obj_direct::view_contains(x, y) && !crate::iced_ui::hud_model::unit_info_contains(x, y)
 }
 
 // ---- the unit hack's (EEUIFMGUnitHack.cpp)
@@ -417,8 +417,8 @@ pub(crate) fn mm_form_ui_state_clear(map: usize) {
 pub(crate) fn ev_end_cinematic() {
     send(M::kMessageEndCinematic, &[V::float(r::g_fields().mSavedGameSpeed)]);
 }
-pub(crate) fn send_saved_group_select(group: u32, add: bool) {
-    send(M::kMessageSavedGroupSelect, &[V::integer(group as i64), V::integer(add as i64)]);
+pub(crate) fn send_saved_group_select(group: u32, center_camera: bool) {
+    send(M::kMessageSavedGroupSelect, &[V::integer(group as i64), V::integer(center_camera as i64)]);
 }
 pub(crate) fn send_saved_group_add_selection(group: u32) {
     send(M::kMessageSavedGroupAddSelection, &[V::integer(group as i64)]);
@@ -556,15 +556,6 @@ pub(crate) fn sbt_button_object_of(rec: usize) -> usize {
 pub(crate) fn sbt_set_object(button: usize, index: u32) {
     crate::screens::uit_direct::set_status_object(button, button_at(index) as *mut c_void)
 }
-pub(crate) fn button_cell_u(b: usize) -> f32 {
-    button(b).members.mCellU
-}
-pub(crate) fn button_cell_v(b: usize) -> f32 {
-    button(b).members.mCellV
-}
-pub(crate) fn button_texture(b: usize) -> usize {
-    button(b).members.mTexture as usize
-}
 
 // ---- the events, the players, the mini map's flare, the texts
 
@@ -605,21 +596,6 @@ pub(crate) fn player_refresh_resource_centres(player: u32) {
         let cp = (*ee_sim::units::player_objects::objects_of(p)).mComputerPlayer;
         ee_sim::cp::player_game::ee_cp_pl_refresh_resource_centers(cp.raw() as u64)
     }
-}
-/// `gMiniMap`'s record.
-fn mini_map<'a>() -> &'a crate::rts::minimap::EeRtsMiniMapFields {
-    let map = crate::gamecpp::globals::get!(gMiniMap) as *const crate::rts::minimap::EeRtsMiniMapFields;
-    // SAFETY: the live mini map (its record is its first base)
-    unsafe { &*map }
-}
-pub(crate) fn mm_flare_on() -> bool {
-    mini_map().mB12185
-}
-pub(crate) fn mm_flare_point_x() -> f32 {
-    mini_map().mU1216C.x
-}
-pub(crate) fn mm_flare_point_y() -> f32 {
-    mini_map().mU1216C.y
 }
 /// `gResource->GetString(id, text)`: the text left alone without the string.
 fn load_string(id: i64, text: *mut crate::screens::hud_direct::CppWide) {
@@ -801,13 +777,11 @@ pub(crate) fn with_form_call<R>(form: *mut c_void, f: impl FnOnce(*mut c_void) -
     // SAFETY: the objects are pointers and integers (all NULL / 0 but the form)
     let mut o: EeScreensFormCallObjects = unsafe { core::mem::zeroed() };
     o.mForm = form;
-    let mut call = FormCallHead { o, text: wide(), name: wide(), chat: wide() };
+    let mut call = FormCallHead { o, text: wide() };
     let result = f(core::ptr::from_mut(&mut call).cast());
     // SAFETY: the three records made above, not used again
     unsafe {
         ee_uwstring_delete(call.text.rec);
-        ee_uwstring_delete(call.name.rec);
-        ee_uwstring_delete(call.chat.rec);
     }
     result
 }
@@ -895,8 +869,11 @@ pub(crate) fn improvement_maxed(unit: i64, attribute: i64) -> i64 {
     (up_econ(attribute, unit, kind, core::ptr::null_mut()) != 0) as i64
 }
 pub(crate) fn upx_level(call: usize, a: i64, _b: i64) -> i64 {
+    improvement_level(a, up_attribute(call))
+}
+pub(crate) fn improvement_level(unit: i64, attribute: i64) -> i64 {
     let kind = ee_sim::units::player_econ::EE_UNITS_ECON_IMPROVEMENT_LEVEL;
-    up_econ(up_attribute(call), a, kind, core::ptr::null_mut()) as i32 as i64
+    up_econ(attribute, unit, kind, core::ptr::null_mut()) as i32 as i64
 }
 pub(crate) fn upx_text_string(call: usize, a: i64, _b: i64) {
     load_string(a as i32 as i64, &mut upc(call).text)
@@ -1020,7 +997,10 @@ pub(crate) fn sbt_text_node_cost(rec: usize, node: usize) {
     crate::tech_tree::host::ee_gamecpp_tech_cost_string(tt::live(node), call_button(rec).mUnitType as i32, 1.0, out)
 }
 pub(crate) fn up_text_cost(call: usize, node: usize, unit: usize, factor: f32) {
-    let out = &mut upc(call).text as *mut _ as *mut c_void;
+    improvement_cost(node, unit, factor, &mut upc(call).text)
+}
+pub(crate) fn improvement_cost(node: usize, unit: usize, factor: f32, out: &mut crate::screens::hud_direct::CppWide) {
+    let out = out as *mut _ as *mut c_void;
     let class = r::uc(class_of(unit)).mUnitType as i32;
     crate::tech_tree::host::ee_gamecpp_tech_cost_string(tt::live(node), class, factor, out)
 }
@@ -1141,8 +1121,12 @@ pub(crate) fn pt_progress(unit: usize) -> f32 {
 }
 /// `PT_UNIT(p)->GetPlayer()->mUnitClassUpgrades[node->mData->mUnitClass]`.
 pub(crate) fn pt_node_upgrade(p: usize, node: usize) -> usize {
+    portrait_upgrade(portrait_unit(p), node)
+}
+
+pub(crate) fn portrait_upgrade(unit: usize, node: usize) -> usize {
     let class = tt::nd(tt::live(node)).mUnitClass as u32;
-    r::player_upgrade(r::unit_player(portrait_unit(p)), class)
+    r::player_upgrade(r::unit_player(unit), class)
 }
 
 // ---- the map's tiles

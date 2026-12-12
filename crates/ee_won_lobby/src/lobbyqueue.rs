@@ -119,7 +119,6 @@ pub(crate) fn open() {
     UI.open(tick());
 }
 
-#[cfg(not(test))]
 pub(crate) fn is_open() -> bool {
     UI.lock().is_some()
 }

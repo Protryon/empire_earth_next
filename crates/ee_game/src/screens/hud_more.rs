@@ -1,5 +1,5 @@
 //! More HUD bodies in Rust over one-statement shims (UI lane round 13): `EEUIFMGAttribute`'s constructor body,
-//! `CopyData` and `DrawTextA` (the attribute button's level text: the number of queued upgrades in its corner) and
+//! `CopyData` (the attribute button's level text: the number of queued upgrades in its corner) and
 //! `EEUIFMGStatusButton`'s `MouseRButtonDown` and `TabbedFrom`; `EEUIFMainGame`'s `Load`, `Save` (the two blinking
 //! flags of a saved game) and `SetErrorString`. Each C++ member is one forward; the calls are the
 //! original's, in its order.
@@ -34,20 +34,6 @@ pub(crate) fn attribute_copy_data<C: Cpp + ?Sized>(c: &mut C, attr: usize) -> i6
         c.att_set_show(attr, true);
     } else {
         c.att_set_show(attr, false);
-    }
-    result
-}
-
-/// `DrawTextA`: the upgrade button's, then the level text clipped to the button's size from its location.
-pub(crate) fn attribute_draw_text<C: Cpp + ?Sized>(c: &mut C, attr: usize) -> i64 {
-    let mut bottom = c.att_text_y(attr);
-    let mut right = c.att_text_x(attr);
-    bottom += c.att_height(attr) as f32;
-    right += c.att_width(attr) as f32;
-    let (left, top) = (c.att_text_x(attr), c.att_text_y(attr));
-    let mut result = c.att_base_draw_text(attr);
-    if c.att_show(attr) {
-        result = c.att_draw_level(attr, left, top, right, bottom);
     }
     result
 }
@@ -134,20 +120,6 @@ mod tests {
         let calls = fake.calls();
         assert!(calls.contains("att_level_text(7, \"12\")\natt_set_show(7, true)"), "{calls}");
         assert!(calls.ends_with("att_queued(7)\natt_set_show(7, false)"), "{calls}");
-    }
-
-    #[test]
-    fn draw_text_draws_the_level_only_when_shown() {
-        let mut fake = Fake::default();
-        fake.answer("att_text_y", &[2, 2]).answer("att_text_x", &[1, 1]).answer("att_height", &[30]);
-        fake.answer("att_width", &[40]).answer("att_base_draw_text", &[4]).answer("att_show", &[1]);
-        fake.answer("att_draw_level", &[9]);
-        assert_eq!(attribute_draw_text(&mut fake, 7), 9);
-        assert!(fake.calls().ends_with("att_draw_level(7, 1.0, 2.0, 41.0, 32.0)"), "{}", fake.calls());
-        let mut fake = Fake::default();
-        fake.answer("att_base_draw_text", &[4]);
-        assert_eq!(attribute_draw_text(&mut fake, 7), 4);
-        assert!(!fake.calls().contains("att_draw_level"));
     }
 
     #[test]

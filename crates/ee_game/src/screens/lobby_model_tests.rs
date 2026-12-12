@@ -58,9 +58,6 @@ fn checks_triggers_labels_and_the_drawing() {
     op(&mut m, EE_SCREENS_OP_SHOW, 195, 0, 0, 0);
     let label = m.control(195).clone();
     assert_eq!((label.text.as_slice(), label.shown), (&b"Large"[..], Some(false)));
-    for code in [EE_SCREENS_OP_LE_PLAYER_COLOUR, EE_SCREENS_OP_LE_PING, EE_SCREENS_OP_BACKGROUND, EE_SCREENS_OP_GROUP] {
-        assert_eq!(op(&mut m, code, 1, 2, 3, 4), Some(0), "{code:#x}");
-    }
     // not a control's op, not a control's text
     assert_eq!(op(&mut m, EE_SCREENS_GAME_IS_SERVER, 0, 0, 0, 0), None);
     assert_eq!(op(&mut m, EE_SCREENS_OP_ENTITY_INDEX, 0, 0, 0, 0), None);

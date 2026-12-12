@@ -34,13 +34,22 @@ impl SharedEditorModel {
 #[derive(Clone, Debug, Default, PartialEq)]
 pub(crate) struct EditorModel {
     pub brush: EditorBrush,
+    pub game_options: crate::screens::editor_players::options::GameOptions,
+    pub diplomacy: crate::screens::editor_players::DiplomacyGrid,
     pub display_epochs: bool,
+    pub tech_lists: crate::screens::editor_players::tech::Lists,
     pub tech_filter: crate::screens::editor_players::TechFilter,
     pub player_page: crate::screens::editor_players::PlayerPage,
+    pub player_identities: [crate::screens::editor_players::PlayerIdentity; 17],
+    pub player_engines: [crate::screens::editor_players::engine::EngineChoice; 17],
+    pub player_epochs: [crate::screens::editor_players::epochs::EpochRange; 17],
+    pub player_resources: [crate::screens::editor_players::RowResources; 17],
+    pub player_checks: [crate::screens::editor_players::RowChecks; 17],
     pub player_selector: crate::screens::editor_players::PlayerSelector,
     pub player_counts: crate::screens::editor_players::PlayerCounts,
     pub player_headings: crate::screens::editor_players::PlayerHeadings,
     pub unit_start: Option<u32>,
+    pub unit_classes: crate::screens::editor_unit::classes::UnitClasses,
     pub unit_filters: crate::screens::editor_unit::UnitFilters,
     pub unit_palette: crate::screens::editor_unit::UnitPalette,
     pub unit_rotation: crate::screens::editor_unit::UnitRotation,
@@ -53,6 +62,8 @@ pub(crate) struct EditorModel {
     pub terrain_preview: Option<crate::screens::editor_terrain::Preview>,
     pub terrain: crate::screens::editor_terrain::TerrainSelection,
     pub map_start: Option<u32>,
+    pub instructions_hover: Option<i64>,
+    pub instructions: std::sync::Arc<crate::screens::editor_instructions::Instructions>,
     pub map: std::sync::Arc<crate::screens::editor_map::MapDraft>,
     pub map_elevation: Option<crate::screens::editor_map::MapElevation>,
     pub map_mode: crate::screens::editor_map::MapMode,
@@ -130,6 +141,10 @@ impl EditorViewport {
 }
 
 impl EditorModel {
+    pub(crate) fn instructions_mut(&mut self) -> &mut crate::screens::editor_instructions::Instructions {
+        std::sync::Arc::make_mut(&mut self.instructions)
+    }
+
     pub(crate) fn map_mut(&mut self) -> &mut crate::screens::editor_map::MapDraft {
         std::sync::Arc::make_mut(&mut self.map)
     }
@@ -255,4 +270,17 @@ fn tooltip_refresh_retains_deadline_and_a_new_control_restarts_it() {
     help.hover(b"", 0, 1320);
     assert!(!help.ready(u64::MAX));
     assert_eq!(help.text, "Changed");
+}
+
+impl EditorModel {
+    pub(crate) fn player_slider(
+        &mut self,
+        id: u32,
+    ) -> Option<&mut crate::screens::editor_players::options::PlayerSlider> {
+        if let Some(row) = crate::screens::editor_players::citizens_row(id) {
+            Some(&mut self.player_checks[row].citizens)
+        } else {
+            self.game_options.slider(id)
+        }
+    }
 }

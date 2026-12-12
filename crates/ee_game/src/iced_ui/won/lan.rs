@@ -35,15 +35,24 @@ pub(super) fn map_type_text(o: &lanview::GameOptions) -> String {
 
 impl lan_lobby::LanLobbyHost for LiveLanLobbyHost {
     fn texts(&mut self) -> lan_lobby::Texts {
-        lan_lobby::Texts::read(|r, n| lobbystrings::strings().get(r, n).map(str::to_owned))
+        let mut texts = lan_lobby::Texts::read(|r, n| lobbystrings::strings().get(r, n).map(str::to_owned));
+        texts.server_labels.restore_presets(ee_won_lobby::server_filter::presets());
+        texts
     }
 
+    fn in_staging(&mut self) -> bool {
+        lanview::in_staging()
+    }
     fn active_tab(&mut self) -> lanview::LanTab {
         lanview::active_tab()
     }
 
     fn player_name(&mut self) -> String {
         lanview::player_name()
+    }
+
+    fn pending_pings(&mut self) -> usize {
+        ee_won_lobby::lanview::server::pending_pings()
     }
 
     fn games(&mut self) -> Vec<lan_lobby::LanGameRow> {
@@ -60,7 +69,7 @@ impl lan_lobby::LanLobbyHost for LiveLanLobbyHost {
                 in_progress: g.in_progress,
                 joinable: g.joinable,
                 skill: g.skill,
-                show_details: g.show_details,
+                details: g.details,
                 starting_epoch: g.options.map(|o| starting_epoch_text(&o)).unwrap_or_default(),
                 map_type: g.options.map(|o| map_type_text(&o)).unwrap_or_default(),
             })
@@ -81,7 +90,7 @@ impl lan_lobby::LanLobbyHost for LiveLanLobbyHost {
                 in_progress: g.in_progress,
                 joinable: g.joinable,
                 skill: g.skill,
-                show_details: g.show_details,
+                details: g.details,
                 starting_epoch: g.options.map(|o| starting_epoch_text(&o)).unwrap_or_default(),
                 map_type: g.options.map(|o| map_type_text(&o)).unwrap_or_default(),
             })
@@ -110,9 +119,12 @@ pub(in super::super) fn dispatch_lan_lobby_action(action: lan_lobby::Action) {
             lanview::remove_direct_connect(key);
         }
         A::SetPlayerName(name) => lanview::set_player_name(&name),
+        A::Preset(change) => change.apply(),
+        A::Inspect(target, request) => lanview::server::request(target.server, &target.name, request),
+        A::StopRefresh => ee_won_lobby::lanview::server::stop_refresh(),
         A::RefreshGames => lanview::refresh(),
-        A::JoinGame { key, password } => {
-            lanview::join(key, &password);
+        A::JoinGame { target, password } => {
+            lanview::join(target.server, &target.name, &password);
         }
         A::HostGame { name, password } => lanview::host(&name, &password),
         A::SetOptionFlag { flag, value } => lanview::set_lobby_option_flag(flag, value),

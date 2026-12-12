@@ -15,20 +15,107 @@ use crate::obj::replay::Replay;
 const GOLDEN: &str = include_str!("golden_listobj.txt");
 
 unsafe fn dispatch(target: *const c_void, call: u32, a: isize, b: isize, f: *mut f32) -> isize {
-    // SAFETY: the call numbers are EeUiListCall's (the golden's)
-    let c = unsafe { core::mem::transmute::<u32, EeUiListCall>(call) };
-    // SAFETY: the target is the live list box; `f` is four live floats
-    let r = unsafe {
-        let l = &*(target as *const Option<ListRef>);
-        l.as_ref().map_or(0, |l| ee_ui_list_call(l, c, a, b, f))
+    use EeUiListCall as C;
+    // SAFETY: the replay owns the target and supplies four live floats for this call.
+    let Some(list) = (unsafe { &*target.cast::<Option<ListRef>>() }).as_ref() else { return 0 };
+    // The golden includes retired UIListBox forwarders. Replay their operations here
+    // and map the remaining tags explicitly so an unknown number cannot produce an invalid enum.
+    let call = match call {
+        1 => return list.copy_data(),
+        2 => return list.draw_polygons(),
+        3 => {
+            list.draw_scroll_bar_text();
+            list.op(Op::DrawCountDecrement, 0, 0);
+            return 0;
+        }
+        4 => return list.draw_scroll_bar_text(),
+        7 => {
+            list.update(|r| r.has_selection = false);
+            return 0;
+        }
+        8 => {
+            list.list(|l| l.cleared());
+            return 0;
+        }
+        9 => {
+            list.list(|l| l.deleted_line(a as u32));
+            return 0;
+        }
+        10 => {
+            list.list(|l| l.inserted(a as u32));
+            return 0;
+        }
+        21 => {
+            list.list(|l| l.down());
+            return 0;
+        }
+        24 => {
+            list.list(|l| l.up());
+            return 0;
+        }
+        30 => return list.copied_selected,
+        34 => return list.fields().has_selection as isize,
+        35 => {
+            list.update(|r| r.auto_select = a != 0);
+            return 0;
+        }
+        39 => return list.fields().auto_select as isize,
+        40 => return list.fields().copied_has_selection as isize,
+        41 => {
+            list.update(|r| r.copied_has_selection = a != 0);
+            return 0;
+        }
+        42 => {
+            list.update(|r| r.copied_has_focus = a != 0);
+            return 0;
+        }
+        43 | 44 => {
+            let color = if call == 43 { list.focused_color.get() } else { list.copied_focused_color.get() };
+            // SAFETY: four live output floats.
+            unsafe { write_buf(f, color_buf(color)) };
+            return 0;
+        }
+        45 => {
+            // SAFETY: four live input floats.
+            let [r, g, b, _] = unsafe { read_buf(f) };
+            list.copied_focused_color.set([r, g, b]);
+            return 0;
+        }
+        46 => {
+            // SAFETY: the golden records the rectangle's value using four output floats.
+            unsafe { write_buf(f, crate::obj::rect_buf(list.copy_text.get())) };
+            return 0;
+        }
+        47 => return list.fields().draw_line_count as isize,
+        5 => C::ChangeSelectionIndex,
+        6 => C::ChangeWidth,
+        11 => C::CheckScrollBar,
+        12 => C::SetLocation,
+        13 => C::SetScrollBarBgOpacity,
+        14 => C::SetScrollBarBgColor,
+        15 => C::UpdateKeyboard,
+        16 => C::ButtonDown,
+        17 => C::MouseLButtonDown,
+        18 => C::MouseLButtonUp,
+        19 => C::MouseDoublePressed,
+        20 => C::MouseMove,
+        22 => C::ProcessEnd,
+        23 => C::ProcessHome,
+        25 => C::TabbedFrom,
+        26 => C::MouseWheelTurned,
+        27 => C::DisplayLine,
+        28 => C::SetScrollValue,
+        29 => C::SelectedBackground,
+        31 => C::NumberLinesDisplayed,
+        32 => C::ScrollBar,
+        33 => C::ScrollBarCaptured,
+        36 => C::SetFocusedRectColor,
+        37 => C::LineHeight,
+        38 => C::SelectionIndex,
+        _ => panic!("unknown list replay operation {call}"),
     };
-    if c == EeUiListCall::CopyTextRectangle {
-        // the driver traced the rectangle at the answered address
-        // SAFETY: the answer is the object's own rectangle; `f` is four live floats
-        unsafe { write_buf(f, crate::obj::rect_buf(*(r as *const UiRect))) };
-        return 0;
-    }
-    r
+    // SAFETY: the list lives throughout this call and f points at four live floats.
+    unsafe { ee_ui_list_call(list, call, a, b, f) }
 }
 
 /// Replays a list box golden: `new LINE_HEIGHT AUTO_SELECT BORDER VARIANT` makes the box (and runs the C++

@@ -1,5 +1,5 @@
 //! The generic shells' host cases (`ee_screenscpp_shell`, `User Interface Thread/EEUIShell.cpp`) in Rust (UI lane
-//! round 7): the multi-statement cases of the toolkit's shells, the saved-group buttons, the icon bar, the chat line
+//! round 7): the multi-statement cases of the toolkit's shells, the icon bar, the chat line
 //! and the paint areas, over the one-statement shims of [`Cpp`] (`game_cpp.rs`) on the shell's control (`ctl`). The
 //! shells' adapter (`shells_ffi.rs`) asks [`call`] before the C++ host. (The editor-only kinds' ops stay the
 //! scenario editor lane's.)
@@ -14,34 +14,19 @@ use crate::screens::game_cpp::{
 use crate::screens::main_form::{EE_SCREENS_MF_SOUND_BUTTON1, EE_SCREENS_MF_SOUND_BUTTON2};
 use crate::screens::shells::EE_SCREENS_SH_APPEND_NUMBERED;
 use crate::screens::shells::{EE_SCREENS_SH_APPEND_STRING, EE_SCREENS_SH_TEXT_FG};
-use crate::screens::shells_chat::EE_SCREENS_SH_CHAT_FREE;
-use crate::screens::shells_files::{EE_SCREENS_SH_FILE_APPEND_LISTED, EE_SCREENS_SH_FILE_FIND_LINE};
 use crate::screens::shells_icon_bar::{EE_SCREENS_SH_IB_FREE, EE_SCREENS_SH_SIZE};
 use crate::screens::shells_paint::{
     EE_SCREENS_SH_MAP_TILE, EE_SCREENS_SH_MOUSE_AT, EE_SCREENS_SH_MOUSE_BUTTONS, EE_SCREENS_SH_PAINT_AREA,
     EE_SCREENS_SH_PICK, EE_SCREENS_SH_SCREEN_LINE, EE_SCREENS_SH_SPACE, EE_SCREENS_SH_VIEW_RECT,
 };
-use crate::screens::shells_saved::{
-    EE_SCREENS_SH_SG_DRAW, EE_SCREENS_SH_SG_FACE, EE_SCREENS_SH_SG_FIRST_UNIT, EE_SCREENS_SH_SG_SEND,
-    EE_SCREENS_SH_SG_SOUND, EE_SCREENS_SH_SG_TEXTURE_REF,
-};
-use crate::screens::shells_tech::{
-    EE_SCREENS_SH_FORM_CHECKED, EE_SCREENS_SH_LIST_CURRENT, EE_SCREENS_SH_TECH_DEPENDS, EE_SCREENS_SH_TECH_MARK_PLAYER,
-    EE_SCREENS_SH_TECH_NAME_ID, EE_SCREENS_SH_TECH_OBSOLETE, EE_SCREENS_SH_TECH_OBSOLETED,
-};
 use crate::screens::shells_unit::{
-    EE_SCREENS_SH_LIST_INSERT_BYTES, EE_SCREENS_SH_LIST_LINE, EE_SCREENS_SH_UNIT_CLASS, EE_SCREENS_SH_UNIT_NAME_AND_ID,
+    EE_SCREENS_SH_LIST_CURRENT, EE_SCREENS_SH_LIST_INSERT_BYTES, EE_SCREENS_SH_LIST_LINE,
+    EE_SCREENS_SH_UNIT_NAME_AND_ID,
 };
 
 /// The button sounds (`kSoundButton1`, `kSoundButton2`).
 fn button_sound(second: bool) -> u32 {
     (if second { EE_SCREENS_MF_SOUND_BUTTON2 } else { EE_SCREENS_MF_SOUND_BUTTON1 }) as u32
-}
-
-/// The tech tree of the editor's player (`EEShellTree`: the combo box's selection + 1 indexes the players).
-fn editor_tree<C: Cpp + ?Sized>(c: &mut C) -> usize {
-    let s = c.sh_editor_player();
-    c.sh_player_tree(s)
 }
 
 /// `EEShellRotate`: the ghosts or the editor's selected units that can turn, turned to `angle`.
@@ -84,72 +69,6 @@ pub(crate) fn call<C: Cpp + ?Sized>(c: &mut C, ctl: usize, op: u32, a: i64, b: i
             c.shell_combo_append(ctl, Text::of(&s));
             0
         }
-        EE_SCREENS_SH_FILE_FIND_LINE => {
-            let mut i = 0;
-            while i < c.shell_combo_line_count(ctl) {
-                if c.shell_combo_line_is(ctl, i, a as usize) {
-                    return Some(i as i64);
-                }
-                i += 1;
-            }
-            -1
-        }
-        // the saved-group buttons' (shells_saved.rs)
-        EE_SCREENS_SH_SG_SOUND => {
-            let sound = c.sound_object(button_sound(a != 0));
-            if sound == 0 {
-                return Some(0);
-            }
-            if b != 0 {
-                c.sound_unload_media(sound);
-                return Some(0);
-            }
-            c.sound_load_media(sound);
-            c.sound_sample_id(sound) as i64
-        }
-        EE_SCREENS_SH_SG_FIRST_UNIT => {
-            if b == 0 {
-                return Some(c.selected_first_unit() as i64);
-            }
-            let group = c.player_group(a as u32);
-            if group != 0 && c.group_count(group) > 0 {
-                c.group_first_unit(group) as i64
-            } else {
-                0
-            }
-        }
-        EE_SCREENS_SH_SG_SEND => {
-            let group = (b & 0xff) as u32;
-            match a {
-                0 => c.send_saved_group_select(group, (b >> 8) != 0),
-                1 => c.send_saved_group_add_selection(group),
-                2 => c.send_saved_group_create(group),
-                _ => c.send_saved_group_clear(group),
-            }
-            0
-        }
-        EE_SCREENS_SH_SG_FACE => {
-            let button = c.unit_stats_button(a as usize);
-            c.button_set_face(button, b as usize, ctl);
-            f[0] = c.button_cell_u(button);
-            f[1] = c.button_cell_v(button);
-            c.button_texture(button) as i64
-        }
-        EE_SCREENS_SH_SG_TEXTURE_REF => {
-            if a != 0 {
-                if b != 0 {
-                    c.texture_reference(a as usize);
-                } else {
-                    c.texture_dereference(a as usize);
-                }
-            }
-            0
-        }
-        EE_SCREENS_SH_SG_DRAW => {
-            c.bitmap_at_button(a as usize, ctl);
-            c.shell_draw_bitmap(ctl, a as usize);
-            0
-        }
         // the icon bar's (shells_icon_bar.rs): the slots let go as its destructor did
         EE_SCREENS_SH_IB_FREE => {
             for second in [false, true] {
@@ -166,14 +85,6 @@ pub(crate) fn call<C: Cpp + ?Sized>(c: &mut C, ctl: usize, op: u32, a: i64, b: i
             }
             c.shell_clear_slot(ctl, 0);
             c.shell_clear_slot(ctl, 1);
-            0
-        }
-        // the chat line's (shells_chat.rs): its texts deleted, as its destructor did
-        EE_SCREENS_SH_CHAT_FREE => {
-            for slot in 0..4 {
-                let text = c.shell_slot(ctl, slot);
-                c.text_delete(text);
-            }
             0
         }
         EE_SCREENS_SH_SIZE => {
@@ -226,17 +137,6 @@ pub(crate) fn call<C: Cpp + ?Sized>(c: &mut C, ctl: usize, op: u32, a: i64, b: i
             0
         }
         // ---- the rest of the multi-statement cases (UI lane round 9)
-        EE_SCREENS_SH_FILE_APPEND_LISTED => {
-            // the files path a lists with pattern b (bytes), their last four characters (the extension) cut
-            c.sh_files_clear();
-            c.sh_files_list(a as usize, b as usize);
-            for i in 0..c.sh_files_count() {
-                c.sh_text_from_file(i);
-                c.sh_text_trim4();
-                c.sh_combo_append_text(ctl);
-            }
-            0
-        }
         EE_SCREENS_SH_APPEND_NUMBERED => {
             // string a printed with 1..=b
             c.sh_numbered_format(a);
@@ -255,49 +155,6 @@ pub(crate) fn call<C: Cpp + ?Sized>(c: &mut C, ctl: usize, op: u32, a: i64, b: i
                 -1
             }
         }
-        EE_SCREENS_SH_FORM_CHECKED => {
-            use crate::screens::editor_players::TechFilter;
-            if a == crate::screens::shells_tech::DISPLAY_EPOCH {
-                c.sh_display_epochs(ctl) as i64
-            } else {
-                TechFilter::from_id(a as u32).is_some_and(|filter| c.sh_tech_filter(ctl) == filter as i32) as i64
-            }
-        }
-        EE_SCREENS_SH_TECH_NAME_ID => {
-            if b != 0 {
-                c.sh_tech_name_id(a)
-            } else {
-                c.sh_tech_class_name_id(a)
-            }
-        }
-        EE_SCREENS_SH_TECH_DEPENDS => {
-            // technology a's low word on a's high word (b: the high word is an index, its data's id)
-            let tree = editor_tree(c);
-            let mut on = (a >> 32) as i32 as i64;
-            if b != 0 {
-                on = c.sh_tree_data_id(tree, on);
-            }
-            c.sh_tree_depends(tree, a as u32 as i32 as i64, on)
-        }
-        EE_SCREENS_SH_TECH_OBSOLETE => {
-            let tree = editor_tree(c);
-            c.sh_tree_set_obsoleted(tree, a, b != 0);
-            c.sh_tree_epoch_reached(tree, a) as i64
-        }
-        EE_SCREENS_SH_TECH_OBSOLETED => {
-            let tree = editor_tree(c);
-            c.sh_tree_obsoleted(tree, a)
-        }
-        EE_SCREENS_SH_TECH_MARK_PLAYER => {
-            let tree = editor_tree(c);
-            c.sh_tree_mark_player(tree);
-            0
-        }
-        EE_SCREENS_SH_UNIT_CLASS => match b {
-            0 => c.sh_class_name_id(a),
-            1 => c.sh_class_epoch(a),
-            _ => c.sh_class_family(a),
-        },
         EE_SCREENS_SH_LIST_INSERT_BYTES => {
             c.sh_list_insert(ctl, a as usize, b);
             0

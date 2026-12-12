@@ -148,6 +148,7 @@ pub(crate) mod campaign_model_ffi;
 pub mod chat;
 #[cfg(not(test))]
 pub(crate) mod chat_ffi;
+#[cfg(test)]
 pub mod chat_line;
 pub mod chat_log;
 #[cfg(not(test))]
@@ -218,7 +219,7 @@ pub(crate) mod editor_hosts;
 pub mod editor_ids;
 pub mod editor_instructions;
 #[cfg(not(test))]
-mod editor_instructions_ffi;
+pub(crate) mod editor_instructions_ffi;
 pub mod editor_map;
 #[cfg(not(test))]
 pub(crate) mod editor_map_ffi;
@@ -296,7 +297,6 @@ mod game_actions_tests;
 #[cfg(test)]
 mod hud_cpp_consts_tests;
 // the moved C++ host cases (UI lane round 7) and their one-statement C++ shims
-pub(crate) mod backgrounds_calls;
 pub(crate) mod campaign_model_calls;
 pub(crate) mod command_units_calls;
 pub(crate) mod game_calls;
@@ -315,7 +315,6 @@ pub mod hud_ctl;
 #[cfg(not(test))]
 mod hud_ctl_ffi;
 pub(crate) mod hud_direct;
-pub mod hud_draw;
 // the game UI classes' members as Rust records (round 15)
 pub mod hud_fields;
 pub(crate) mod hud_sends;
@@ -405,7 +404,6 @@ pub(crate) mod shell_calls;
 pub(crate) mod shell_factories;
 // the generic C++ shells' kinds (UI cluster round 3: the game's control classes whose C++ classes are gone)
 pub mod shells;
-pub mod shells_chat;
 #[cfg(test)]
 pub mod shells_dialog;
 #[cfg(not(test))]
@@ -416,12 +414,9 @@ pub(crate) mod shells_ffi;
 pub(crate) mod ctl_slots;
 #[cfg(not(test))]
 pub mod list_kinds;
-pub mod shells_files;
 pub mod shells_icon_bar;
 pub mod shells_paint;
 pub mod shells_saved;
-pub mod shells_seditor;
-pub mod shells_tech;
 pub mod shells_unit;
 pub mod single_player;
 pub(crate) mod single_player_ffi;

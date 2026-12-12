@@ -251,37 +251,8 @@ impl<'a> Replay<'a> {
         // a combo box's typed key (R6 ui round 15)
         // SAFETY: that action passes NUL-terminated bytes
         let tc = if op == EeUiOp::ComboAct && a == 13 { unsafe { fnv(c) } } else { c };
-        // the backgrounds' texture loads (R6 ui round 20): the name as its hash, the description as its digest
-        // SAFETY: that op passes NUL-terminated bytes and a description
-        let (ta, tb) = if op == EeUiOp::BgTextureLoad {
-            unsafe { (fnv(a), crate::bgobj::description_digest(&*(b as *const crate::bgobj::EeUiTextureDescription))) }
-        } else {
-            (ta, tb)
-        };
-        // the background table's (R6 ui round 20): a new entry's record as its digest and its name as its hash, the
-        // description as its digest, the file read's buffer as 0
-        // SAFETY: those ops pass a record and NUL-terminated bytes, a description
-        let (ta, tb, tc) = unsafe {
-            match op {
-                EeUiOp::BgtNew => {
-                    (crate::bgtableobj::entry_digest(&*(a as *const crate::bgtableobj::EeUiBgTableFields)), fnv(b), tc)
-                }
-                EeUiOp::BgtMake => {
-                    (ta, tb, crate::bgobj::description_digest(&*(c as *const crate::bgobj::EeUiTextureDescription)))
-                }
-                EeUiOp::BgtFileRead => (ta, 0, tc),
-                _ => (ta, tb, tc),
-            }
-        };
-        // a wide op's other eight floats follow its four
-        let wide = if op.is_wide() {
-            // SAFETY: wide ops pass twelve floats
-            let w = unsafe { core::slice::from_raw_parts(f.add(4), 8) };
-            format!(" {} {}", hex4(&[w[0], w[1], w[2], w[3]]), hex4(&[w[4], w[5], w[6], w[7]]))
-        } else {
-            String::new()
-        };
-        self.expect(&format!("op {} {ta} {tb} {tc} {d} {}{wide}", op as u32, hex4(&inb)));
+        let tb = if op == EeUiOp::BgtFileRead { 0 } else { tb };
+        self.expect(&format!("op {} {ta} {tb} {tc} {d} {}", op as u32, hex4(&inb)));
         loop {
             let l = self.next();
             let w: Vec<&str> = l.split(' ').collect();

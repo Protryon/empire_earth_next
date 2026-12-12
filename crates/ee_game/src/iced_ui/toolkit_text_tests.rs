@@ -237,7 +237,7 @@ fn control_fonts_read_size_bold_and_shadow_from_the_db_tables() {
 }
 
 #[test]
-fn shadow_offset_matches_draw2d_round_scale_at_fractional_dpi() {
+fn shadow_offset_rounds_physical_pixels_at_fractional_dpi() {
     assert_eq!(shadow_offset(1.0), iced_core::Vector::new(1.0, 1.0));
     assert_eq!(shadow_offset(0.5), iced_core::Vector::new(1.0, 1.0));
     // At 1.25x DPI, round(1.25) = 1 physical px -> 0.8 logical px.

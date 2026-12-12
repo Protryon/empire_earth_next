@@ -55,11 +55,6 @@ fn the_choices() {
          sb_bar_color(80, 1, 0)\nsb_button_set_pressed(80, 1, 9)\nsb_portrait_clear(80)\nsb_verify_armor_count()\n\
          sb_verify_count()\nsb_set_value2(80, 2)"
     );
-    let mut f = Fake::default();
-    f.answer("sb_main_background", &[0, 6]);
-    call(&mut f, CALL, EE_SCREENS_BOX_OP_BACKGROUND, 0x7d, 1, 0);
-    call(&mut f, CALL, EE_SCREENS_BOX_OP_BACKGROUND, 0x7d, 1, 0);
-    assert_eq!(f.calls(), "sb_main_background(125)\nsb_main_background(125)\nsb_background_set_visible(6, true)");
 }
 
 #[test]

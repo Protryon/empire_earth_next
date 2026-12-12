@@ -8,7 +8,7 @@
 //! toolkit's base calls.
 
 #[cfg(not(test))]
-pub(crate) use super::upgrade_ffi::dispatch_hud;
+pub(crate) use super::upgrade_ffi::{dispatch_hud, hud_help};
 
 // ---- the host's ops (ee_screenscpp_upgrade(call, op, a, b, c)): units and nodes are handles (0: none).
 /// (field) -> the button's field (`EE_SCREENS_UP_FIELD_*`).
@@ -145,6 +145,10 @@ const TO_HELD: i64 = 1;
 pub trait UpgradeHost {
     /// `EE_SCREENS_UP_OP_*` with up to three arguments; its answer.
     fn op(&mut self, op: u32, a: i64, b: i64, c: i64) -> i64;
+
+    fn help_buffer(&mut self) -> Option<&mut String> {
+        None
+    }
 }
 
 fn op<H: UpgradeHost + ?Sized>(h: &mut H, op: u32, a: i64) -> i64 {
@@ -203,7 +207,11 @@ pub fn disabled<H: UpgradeHost + ?Sized>(h: &mut H) -> bool {
 }
 
 fn out_bytes<H: UpgradeHost + ?Sized>(h: &mut H, text: &str) {
-    h.op(EE_SCREENS_UP_OP_OUT_BYTES, text.as_ptr() as i64, text.len() as i64, 0);
+    if let Some(help) = h.help_buffer() {
+        help.push_str(text);
+    } else {
+        h.op(EE_SCREENS_UP_OP_OUT_BYTES, text.as_ptr() as i64, text.len() as i64, 0);
+    }
 }
 
 /// `GetHelpString` (appending to the out text): the improvement's name, then its next gain and cost (": " between)
@@ -393,8 +401,6 @@ pub const EE_SCREENS_UPK_STATUS_BAR: u32 = 2;
 
 /// The toolkit virtuals a subclass kind overrides (bit n of [`upk_mask`]).
 pub const EE_SCREENS_UPV_COPY_DATA: u32 = 0;
-pub const EE_SCREENS_UPV_DRAW_POLYGONS: u32 = 1;
-pub const EE_SCREENS_UPV_DRAW_TEXT: u32 = 2;
 pub const EE_SCREENS_UPV_MOUSE: u32 = 3;
 pub const EE_SCREENS_UPV_TABS: u32 = 4;
 
@@ -402,15 +408,8 @@ pub const EE_SCREENS_UPV_TABS: u32 = 4;
 /// presses, releases and the drag, as `EE_SCREENS_UP_BAR_*`; `TABS`: the tab slots and the keyboard, inert).
 pub const fn upk_mask(kind: u32) -> u32 {
     match kind {
-        EE_SCREENS_UPK_ATTRIBUTE => {
-            (1 << EE_SCREENS_UPV_COPY_DATA) | (1 << EE_SCREENS_UPV_DRAW_TEXT) | (1 << EE_SCREENS_UPV_TABS)
-        }
-        EE_SCREENS_UPK_STATUS_BAR => {
-            (1 << EE_SCREENS_UPV_COPY_DATA)
-                | (1 << EE_SCREENS_UPV_DRAW_POLYGONS)
-                | (1 << EE_SCREENS_UPV_DRAW_TEXT)
-                | (1 << EE_SCREENS_UPV_MOUSE)
-        }
+        EE_SCREENS_UPK_ATTRIBUTE => (1 << EE_SCREENS_UPV_COPY_DATA) | (1 << EE_SCREENS_UPV_TABS),
+        EE_SCREENS_UPK_STATUS_BAR => (1 << EE_SCREENS_UPV_COPY_DATA) | (1 << EE_SCREENS_UPV_MOUSE),
         _ => 0,
     }
 }

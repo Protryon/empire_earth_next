@@ -8,7 +8,6 @@
 use core::cell::RefCell;
 use core::ffi::{c_char, c_void};
 
-use ee_base::math::types::GeRectangle;
 use ee_base::ustring::EeUWideStringObj;
 use ee_ui::direct::{self, Cpp};
 use ee_ui::rect::UiRect;
@@ -17,12 +16,9 @@ use ee_ui::tableobj::{EeUiTableKind as K, EeUiTableMake as Make};
 use crate::screens::editor_players::*;
 use crate::screens::editor_sepl::*;
 use crate::screens::editor_seplx::{
-    EE_SCREENS_SEPX_COMBO_APPEND_LINES, EE_SCREENS_SEPX_LINES_CLEAR, EE_SCREENS_SEPX_LINES_PUSH,
-    EE_SCREENS_SEPX_LINES_TAKE_PENDING, EE_SCREENS_SEPX_PENDING_CLEAR, EE_SCREENS_SEPX_PENDING_PUSH,
-    EE_SCREENS_SEPX_SET_TEXT,
+    EE_SCREENS_SEPX_LINES_CLEAR, EE_SCREENS_SEPX_LINES_TAKE_PENDING, EE_SCREENS_SEPX_PENDING_CLEAR,
+    EE_SCREENS_SEPX_PENDING_PUSH, EE_SCREENS_SEPX_SET_TEXT,
 };
-use crate::screens::shells::*;
-use crate::screens::shells_tech::EE_SCREENS_SK_TECH_LIST;
 
 /// The toolkit controls `ee_screenscpp_shell_new` makes beside the shells (whose bases are `EEUIShell::Base`).
 pub const EE_SCREENS_SHELL_COMBO: u32 = 17;
@@ -93,7 +89,6 @@ pub(crate) fn sepl_font(font: u32) -> usize {
         EE_SCREENS_SEPL_FONT_530 => font!(gU531930),
         EE_SCREENS_SEPL_FONT_534 => font!(gU531934),
         EE_SCREENS_SEPL_FONT_538 => font!(gU531938),
-        EE_SCREENS_SEPL_FONT_ARIAL18 => font!(gFontArial18),
         _ => font!(gSeplScreenFont),
     }
 }
@@ -114,16 +109,11 @@ pub(crate) fn sepx(op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [f32; 4]) -
     match op {
         EE_SCREENS_SEPX_SET_TEXT => TEXT.with(|t| *t.borrow_mut() = text_in()),
         EE_SCREENS_SEPX_LINES_CLEAR => LINES.with(|l| l.borrow_mut().clear()),
-        EE_SCREENS_SEPX_LINES_PUSH => LINES.with(|l| l.borrow_mut().push(text_in())),
         EE_SCREENS_SEPX_LINES_TAKE_PENDING => {
             LINES.with(|l| PENDING.with(|q| core::mem::swap(&mut *l.borrow_mut(), &mut *q.borrow_mut())))
         }
         EE_SCREENS_SEPX_PENDING_CLEAR => PENDING.with(|l| l.borrow_mut().clear()),
         EE_SCREENS_SEPX_PENDING_PUSH => PENDING.with(|l| l.borrow_mut().push(text_in())),
-        EE_SCREENS_SEPX_COMBO_APPEND_LINES => {
-            let lines = LINES.with(|l| l.borrow().clone());
-            crate::screens::editor_direct::combo_append_lines(p[0] as Cpp, &lines);
-        }
         EE_SCREENS_SEPX_EDIT_TEXT => {
             let t = TEXT.with(|t| t.borrow().clone());
             crate::screens::editor_direct::edit_set_text(p[2] as Cpp, &t);
@@ -223,9 +213,7 @@ fn out(i: &mut [i32; 4], c: usize) -> i32 {
 
 /// The maker's controls (`EE_SCREENS_SEPX_MAKE_*`): the record p0's in the form p1 over the rectangle f.
 fn make(op: u32, p: [usize; 3], i: &[i32; 4], f: &[f32; 4]) -> Option<usize> {
-    if !(EE_SCREENS_SEPX_MAKE_LABEL..=EE_SCREENS_SEPX_MAKE_LIST_UNIT).contains(&op)
-        || op == EE_SCREENS_SEPX_MAKE_DIPLOMACY
-    {
+    if !(EE_SCREENS_SEPX_MAKE_LABEL..=EE_SCREENS_SEPX_MAKE_LIST_UNIT).contains(&op) {
         return None;
     }
     // SAFETY: the maker's live record p0
@@ -257,11 +245,8 @@ fn make(op: u32, p: [usize; 3], i: &[i32; 4], f: &[f32; 4]) -> Option<usize> {
             toolkit(K::EditBox, &m, None)
         }
         EE_SCREENS_SEPX_MAKE_COMBO => shell(EE_SCREENS_SHELL_COMBO, 0, &[], &combo(2, 400, 0), b"", &[]),
-        EE_SCREENS_SEPX_MAKE_COMBO_EPOCHS => shell(EE_SCREENS_SHELL_COMBO, 0, &[], &combo(2, 400, 0), b"", &lines()),
         EE_SCREENS_SEPX_MAKE_CHECK => toolkit(K::CheckBox, &m(0), Some(&text)),
         EE_SCREENS_SEPX_MAKE_SLIDER => toolkit(K::Slider, &m(2), None),
-        EE_SCREENS_SEPX_MAKE_TECH_LIST => shell(LIST, EE_SCREENS_SK_TECH_LIST, &[], &m(3), b"", &[]),
-        EE_SCREENS_SEPX_MAKE_COLOR => shell(BUTTON, EE_SCREENS_SK_COLOR, &[c.extra[0] as i64], &m(3), b"", &[]),
         EE_SCREENS_SEPX_MAKE_RADIO => {
             let mut m = m(0);
             m.flag_b = c.extra[0] != 0;
@@ -338,18 +323,7 @@ pub(crate) fn setnx(op: u32, p: [usize; 3], i: &[i32; 4], f: &[f32; 4]) -> Optio
     Some(0)
 }
 
-thread_local! {
-    /// The trigger tab's kept clip of its panel (`EE_SCREENS_SETSX_CLIP_PANEL`; was the C++'s `sSetsClip`).
-    static SETS_CLIP: core::cell::Cell<GeRectangle> =
-        const { core::cell::Cell::new(GeRectangle { bottom: 0.0, left: 0.0, right: 0.0, top: 0.0 }) };
-}
-
-/// The trigger tab's panel, (0, 448, 1023, 606) across the editor's width (issue #8).
-fn sets_panel() -> GeRectangle {
-    GeRectangle { bottom: 606.0, left: 0.0, right: crate::screens::editor_form::editor_width() - 1.0, top: 448.0 }
-}
-
-/// Trigger group and panel operations.
+/// Trigger group operations.
 pub(crate) fn setsx(op: u32, p: [usize; 3], i: &[i32; 4], _f: &[f32; 4]) -> Option<i32> {
     use crate::screens::editor_trigx::*;
     let t = p[0] as Cpp;
@@ -358,35 +332,6 @@ pub(crate) fn setsx(op: u32, p: [usize; 3], i: &[i32; 4], _f: &[f32; 4]) -> Opti
             let by_id = ee_ui::formobj::EeUiFormCall::EntityGroupById;
             let g = direct::form_call(t, by_id, i[0] as u32 as isize, 0);
             direct::group_call(g as Cpp, ee_ui::groupobj::EeUiEntityGroupCall::Enable, 0);
-        }
-        EE_SCREENS_SETSX_CLIP_PANEL => {
-            let (panel, mut clip) = (sets_panel(), SETS_CLIP.get());
-            // SAFETY: p0 a live rectangle
-            let r = unsafe { ee_base::math::ffi::ee_ge_rect_and(p[0] as *const GeRectangle, &panel, &mut clip) };
-            SETS_CLIP.set(clip);
-            return Some(r as i32);
-        }
-        EE_SCREENS_SETSX_DRAW_PANEL => {
-            use crate::screens::editor_form::EE_SCREENS_SEFM_PANEL_BACKGROUND;
-            let form = crate::screens::ui_objects::editor_form();
-            if let Some(o) = direct::form(form) {
-                let bg = crate::screens::editor_calls::sefm_get(
-                    crate::screens::editor_form_ffi::editor_rust() as usize,
-                    EE_SCREENS_SEFM_PANEL_BACKGROUND,
-                );
-                let ui = |r: GeRectangle| UiRect::new(r.left, r.top, r.right, r.bottom);
-                let (clip, panel) = (ui(SETS_CLIP.get()), ui(sets_panel()));
-                // SAFETY: the live editor form and its panel bitmap
-                unsafe {
-                    ee_ui::formobj::ee_ui_form_draw_tiles(
-                        &o,
-                        bg as *mut c_void,
-                        clip,
-                        UiRect::new(0.0, 0.0, 256.0, 256.0),
-                        panel,
-                    )
-                };
-            }
         }
         _ => return None,
     }

@@ -191,7 +191,6 @@ const SETS_INC_PRIORITY: u32 = 16;
 const SETS_NEW_ENTRY: u32 = 18;
 const SETS_SELECT_NAME: u32 = 20;
 // the unit tab's (editor_unit_ffi.rs EE_SCREENS_SEUN_*)
-const SEUN_SELECT: u32 = 10;
 const SEUN_GET_UNDER_MOUSE: u32 = 22;
 const SEUN_GET_FLAGS: u32 = 23;
 const SEUN_GET_LISTED_MODE: u32 = 24;
@@ -646,6 +645,18 @@ pub fn step(w: &[String]) -> Step {
             #[cfg(not(test))]
             {
                 use crate::screens::editor_trigger::{ClauseEdit, TriggerFlag};
+                if let Some(check) = x::player_check(w1) {
+                    return crate::screens::editor_form_ffi::update_model(x::editor(), |m| {
+                        *check.value(&mut m.player_checks) = l(2) != 0;
+                    });
+                }
+                if let Some(id) = x::game_option(w1) {
+                    return crate::screens::editor_form_ffi::update_model(x::editor(), |model| {
+                        if let Some(check) = model.game_options.check(id) {
+                            *check = l(2) != 0;
+                        }
+                    });
+                }
                 if x::display_epochs(w1) {
                     return crate::screens::editor_form_ffi::set_display_epochs(x::editor(), l(2) != 0);
                 }
@@ -903,6 +914,30 @@ pub fn step(w: &[String]) -> Step {
         "effectstate" => Box::new(|out: &mut Vec<String>| d::effect_state(out)),
         "ui" => Box::new(|out: &mut Vec<String>| d::controls_digest(w1 == "c", out)),
         "combo" | "slider" | "radio" => Box::new(|_: &mut Vec<String>| {
+            if c == "combo" {
+                if let Some(row) =
+                    x::player_row_id(w1).and_then(crate::screens::editor_players::engine::EngineChoice::row)
+                {
+                    return x::pick_engine(row, l(2) as u32);
+                }
+                if let Some(field) =
+                    x::player_row_id(w1).and_then(crate::screens::editor_players::epochs::EpochField::by_id)
+                {
+                    return x::pick_epoch(field, l(2) as u32);
+                }
+            }
+            #[cfg(not(test))]
+            if c == "slider" {
+                if let Some(id) = x::game_option(w1).or_else(|| {
+                    x::player_row_id(w1).filter(|&id| crate::screens::editor_players::citizens_row(id).is_some())
+                }) {
+                    return crate::screens::editor_form_ffi::update_model(x::editor(), |model| {
+                        if let Some(slider) = model.player_slider(id) {
+                            slider.set(l(2) as i32);
+                        }
+                    });
+                }
+            }
             if c == "combo" && x::player_selector(w1) {
                 return x::choose_player(l(2) as usize);
             }
@@ -1041,8 +1076,49 @@ pub fn step(w: &[String]) -> Step {
         }),
         "controls" => Box::new(|out: &mut Vec<String>| {
             // controls ID...: editor controls' display modes (and a label's first line)
-            let headings = x::editor_snapshot().player_headings;
+            let editor = x::editor_snapshot();
+            let headings = editor.player_headings;
             for word in &w[1..] {
+                use crate::screens::editor_players::PlayerIdentity;
+                let row_id = x::player_row_id(word);
+                if let Some(row) = row_id.and_then(crate::screens::editor_players::engine::EngineChoice::row) {
+                    out.push(format!("  {word} mode={}", u8::from(editor.player_engines[row].shown)));
+                    continue;
+                }
+                if let Some(field) = row_id.and_then(crate::screens::editor_players::epochs::EpochField::by_id) {
+                    out.push(format!("  {word} mode={}", u8::from(editor.player_epochs[field.row].shown)));
+                    continue;
+                }
+                if let Some((id, row)) =
+                    row_id.and_then(|id| crate::screens::editor_players::citizens_row(id & !1).map(|row| (id, row)))
+                {
+                    let settings = editor.player_checks[row];
+                    let mut line = format!("  {word} mode={}", u8::from(settings.show_ai));
+                    if !id.is_multiple_of(2) {
+                        line += &format!(" '{}'", settings.citizens.value);
+                    }
+                    out.push(line);
+                    continue;
+                }
+                let title = if word.starts_with('%') {
+                    row_id.and_then(PlayerIdentity::title_row)
+                } else {
+                    (row_id == Some(0x13d)).then_some(16)
+                };
+                if let Some(player) = title {
+                    let identity = &editor.player_identities[player];
+                    let title = PlayerIdentity::title(player, d::editor_string);
+                    out.push(format!("  {word} mode={} '{title}'", u8::from(identity.title_shown)));
+                    continue;
+                }
+                if let Some(player) = row_id.and_then(PlayerIdentity::color_row) {
+                    out.push(format!("  {word} mode={}", u8::from(editor.player_identities[player].title_shown)));
+                    continue;
+                }
+                if let Some(player) = row_id.and_then(PlayerIdentity::name_row) {
+                    out.push(format!("  {word} mode={}", u8::from(editor.player_identities[player].name_shown)));
+                    continue;
+                }
                 use crate::screens::editor_form::{
                     HELP_ID, HELP_INDEX, MINIMAP_ID, MINIMAP_INDEX, STATUS_ID, STATUS_INDEX,
                 };
@@ -1053,11 +1129,53 @@ pub fn step(w: &[String]) -> Step {
                     out.push(format!("  {word} mode={}", u8::from(x::editor_snapshot().minimap_visible)));
                     continue;
                 }
+                if let Some(field) =
+                    x::player_row_id(word).and_then(crate::screens::editor_players::PlayerResource::by_id)
+                {
+                    let (shown, _) = field.read(&editor.player_resources);
+                    out.push(format!("  {word} mode={}", u8::from(shown)));
+                    continue;
+                }
+                if let Some(check) = x::player_check(word) {
+                    let (shown, _) = check.state(&x::editor_snapshot().player_checks);
+                    out.push(format!("  {word} mode={}", u8::from(shown)));
+                    continue;
+                }
                 if x::player_selector(word) {
                     out.push(format!("  {word} mode={}", u8::from(x::editor_snapshot().player_selector.visible)));
                     continue;
                 }
-                if x::tech_arrow(word).is_some()
+                if let Some(id) = x::game_option(word) {
+                    let mut line = format!("  {word} mode=1");
+                    if !crate::screens::editor_players::options::CHECKS.contains(&id) {
+                        if let Some(label) =
+                            editor.game_options.label(id, editor.player_counts.count(), d::editor_string)
+                        {
+                            line += &format!(" '{label}'");
+                        }
+                    }
+                    out.push(line);
+                    continue;
+                }
+                let label_id = match word.strip_prefix('%') {
+                    Some(slot) => editor.diplomacy.label_at(strtoul_0(slot)),
+                    None => Some(strtoul_0(word)),
+                };
+                if let Some((label, shown, _)) =
+                    label_id.and_then(|id| editor.diplomacy.label(id, editor.player_counts.count()))
+                {
+                    out.push(format!("  {word} mode={} '{label}'", u8::from(shown)));
+                    continue;
+                }
+                if let Some(control) = x::diplomacy_control(word) {
+                    let count = x::editor_snapshot().player_counts.count();
+                    let shown = crate::screens::editor_players::DiplomacyGrid::position(control)
+                        .is_some_and(|(_, col)| col <= count);
+                    out.push(format!("  {word} mode={}", u8::from(shown)));
+                    continue;
+                }
+                if x::tech_side(word).is_some()
+                    || x::tech_arrow(word).is_some()
                     || x::display_epochs(word)
                     || x::max_players(word)
                     || x::set_all_players(word)
@@ -1152,12 +1270,10 @@ pub fn step(w: &[String]) -> Step {
             }
         }),
         "unitlist" => Box::new(|out: &mut Vec<String>| {
-            // the unit tab's unit list (0x3f1): its line count and first lines
-            let list = x::editor_control("0x3f1");
-            let n = x::line_count(list);
-            let mut s = format!("  units {n}:");
-            for k in 0..n.min(6) {
-                s += &format!(" '{}'", ht(O::ListData, list, k as i64));
+            let classes = x::editor_snapshot().unit_classes;
+            let mut s = format!("  units {}:", classes.labels.len());
+            for label in classes.labels.iter().take(6) {
+                s += &format!(" '{label}'");
             }
             out.push(s);
         }),
@@ -1191,16 +1307,12 @@ pub fn step(w: &[String]) -> Step {
         }),
         "unitpick" => Box::new(|out: &mut Vec<String>| {
             // unitpick NAME: the unit list's first line starting with NAME ('_' a space) picked
-            let list = x::editor_control("0x3f1");
             let name = spaced(w.get(1));
-            for k in 0..x::line_count(list) {
-                let line = x::htb(O::ListData, list, k as i64);
-                if !line.starts_with(name.as_bytes()) {
-                    continue;
-                }
-                h(O::ListChangeSelection, list, &[k as i64, 1, 0]);
-                x::unit_call(SEUN_SELECT); // as the list's ButtonUp
-                out.push(format!("  picked {k} '{}'", String::from_utf8_lossy(&line)));
+            let classes = x::editor_snapshot().unit_classes;
+            if let Some((k, line)) = classes.labels.iter().enumerate().find(|(_, line)| line.starts_with(&name)) {
+                #[cfg(not(test))]
+                crate::screens::editor_form_ffi::select_unit_class(x::editor(), k);
+                out.push(format!("  picked {k} '{line}'"));
                 return;
             }
             out.push(format!("  no line {name}"));
@@ -1239,19 +1351,16 @@ pub fn step(w: &[String]) -> Step {
         }),
         "epoch" => Box::new(|out: &mut Vec<String>| {
             // epoch ROW START END: a player row's end epoch set, then its start epoch picked
-            use crate::screens::editor_players::{EE_SCREENS_SEPL_ROW_END_EPOCH, EE_SCREENS_SEPL_ROW_START_EPOCH};
-            let screen = x::player_tab();
-            let start = x::ee_screens_sepl_control(screen, l(1) as u32, EE_SCREENS_SEPL_ROW_START_EPOCH);
-            let end = x::ee_screens_sepl_control(screen, l(1) as u32, EE_SCREENS_SEPL_ROW_END_EPOCH);
-            h(O::ComboSetSelection, end, &[l(3) as u32 as i64]);
-            h(O::ComboSetSelection, start, &[l(2) as u32 as i64]);
-            fire(start, x::TRIGGER_SELECTION_CHANGED);
-            let selected = sel(O::ComboSelection, end);
-            out.push(format!(
-                "  end epochs {} selection {}",
-                x::line_count(h(O::ComboList, end, &[]) as usize),
-                selected.map_or_else(|| "none".to_string(), |v| v.to_string())
-            ));
+            use crate::screens::editor_players::epochs::EpochField;
+            let row = l(1) as usize;
+            if row > 16 {
+                out.push("  end epochs 0 selection none".into());
+                return;
+            }
+            x::pick_epoch(EpochField { row, start: false }, l(3) as u32);
+            x::pick_epoch(EpochField { row, start: true }, l(2) as u32);
+            let range = x::editor_snapshot().player_epochs[row];
+            out.push(format!("  end epochs {} selection {}", range.end_count(), range.end_index()));
         }),
         "form" => Box::new(|out: &mut Vec<String>| {
             // form FIRST LAST [GROUP]: the editor form's controls by index
@@ -1262,6 +1371,22 @@ pub fn step(w: &[String]) -> Step {
             // edit ID TEXT: an editor edit box's text set ("-" for none)
             let w2 = w.get(2).map_or("", |s| s.as_str());
             let text = if w2 == "-" { "" } else { w2 };
+            #[cfg(not(test))]
+            if let Some(player) =
+                x::player_row_id(w1).and_then(crate::screens::editor_players::PlayerIdentity::name_row)
+            {
+                crate::screens::editor_form_ffi::update_model(x::editor(), |m| {
+                    m.player_identities[player].edit(text.as_bytes())
+                });
+                return;
+            }
+            #[cfg(not(test))]
+            if let Some(field) = x::player_row_id(w1).and_then(crate::screens::editor_players::PlayerResource::by_id) {
+                crate::screens::editor_form_ffi::update_model(x::editor(), |m| {
+                    field.edit(&mut m.player_resources, text)
+                });
+                return;
+            }
             #[cfg(not(test))]
             if let Some(index) = match (w1, strtoul_0(w1)) {
                 ("%163", _) | (_, 0x910) => Some(0),
@@ -1314,6 +1439,17 @@ pub fn step(w: &[String]) -> Step {
             if let Some(filter) = x::tech_filter(w1) {
                 return x::select_tech_filter(filter);
             }
+            #[cfg(not(test))]
+            if let Some(id) = x::game_option(w1) {
+                return crate::screens::editor_form_ffi::update_model(x::editor(), |model| {
+                    if let Some(check) = model.game_options.check(id) {
+                        *check = !*check;
+                    }
+                });
+            }
+            if let Some(control) = x::diplomacy_control(w1) {
+                return x::toggle_diplomacy(control);
+            }
             if let Some(arrow) = x::tech_arrow(w1) {
                 // The script sends only ButtonUp. Single transfers start on ButtonDown.
                 if !arrow.single() {
@@ -1343,6 +1479,15 @@ pub fn step(w: &[String]) -> Step {
             h(O::ButtonUp, x::editor_control(w1), &[]);
         }),
         "changesel" => Box::new(|_: &mut Vec<String>| {
+            if let Some(row) = x::player_row_id(w1).and_then(crate::screens::editor_players::engine::EngineChoice::row)
+            {
+                return x::pick_engine(row, l(2) as u32);
+            }
+            if let Some(field) =
+                x::player_row_id(w1).and_then(crate::screens::editor_players::epochs::EpochField::by_id)
+            {
+                return x::pick_epoch(field, l(2) as u32);
+            }
             if x::player_selector(w1) {
                 return x::choose_player(l(2) as usize);
             }
@@ -1577,12 +1722,10 @@ pub fn step(w: &[String]) -> Step {
             x::brush_highlight([f(1), f(2)], l(3) != 0);
         }),
         "techfill" => Box::new(|_: &mut Vec<String>| {
-            x::shell_op(
-                x::editor_control(w1),
-                crate::screens::shells_tech::EE_SCREENS_SKOP_TECH_FILL,
-                l(2) as i64,
-                l(3) as i64,
-            );
+            #[cfg(not(test))]
+            if let Some(side) = x::tech_side(w1) {
+                crate::screens::editor_players::tech::live::transfer(x::editor(), side, l(2) as usize..=l(3) as usize);
+            }
         }),
         "techstate" => Box::new(|out: &mut Vec<String>| d::tech_digest(out)),
         "digest" => Box::new(|out: &mut Vec<String>| {

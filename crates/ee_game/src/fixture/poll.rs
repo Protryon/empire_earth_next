@@ -9,8 +9,6 @@ use ee_sim::world::WorldView;
 use super::host::{self, Call, EeFixtureOp as Op};
 use super::text;
 
-const EE_FIXTURE_LIST_KINDS: [&str; 4] = ["", "combo", "check", "list"];
-
 // the renderer's TEST ONLY frame hook and read-back (ee_render gx ffi.rs)
 use ee_render::gx::ffi::test_read_frame;
 use ee_render::gx::ffi::test_set_present_hook;
@@ -264,14 +262,13 @@ const PUMP_WAIT: std::time::Duration = std::time::Duration::from_secs(2);
 struct Target {
     id: i64,
     handle: u64,
-    count: i64,
     mouseover: i64,
 }
 
 impl Target {
     fn visible(self, model: Option<u32>) -> Self {
         match model {
-            Some(id) => Self { id: i64::from(id), handle: 0, count: 0, mouseover: -1 },
+            Some(id) => Self { id: i64::from(id), handle: 0, mouseover: -1 },
             None => self,
         }
     }
@@ -300,14 +297,12 @@ fn poll(dir: &str, last: &mut u64) {
     let mut selection = super::boxsel::snapshot(); // before the UI lock (the world's read lock inside)
     selection.push_str(&super::orders::snapshot());
     let pump = host::with_ui_lock(|| {
-        let form = Call::new(Op::TopForm).run();
-        let toolkit: Vec<u32> = form.sink.ids.iter().map(|&id| id as u32).collect();
-        let model = crate::iced_ui::nav_top_form();
-        let target =
-            Target { handle: form.result as u64, id: form.i(0), count: form.i(1), mouseover: form.i(2) }.visible(model);
-        let Target { id: form_id, count, handle: form_handle, mouseover } = target;
-        let mut out = format!("form {form_id} controls {count}\ncommand {last}\npid {}\nstack", std::process::id());
-        for id in crate::iced_ui::fixture_stack(&toolkit) {
+        let (handle, id, model, stack) = crate::iced_ui::fixture_navigation();
+        let target = Target { handle, id: i64::from(id), mouseover: crate::iced_ui::fixture_mouseover().unwrap_or(-1) }
+            .visible(model);
+        let Target { id: form_id, handle: form_handle, mouseover } = target;
+        let mut out = format!("form {form_id}\ncommand {last}\npid {}\nstack", std::process::id());
+        for id in stack {
             out.push_str(&format!(" {id}"));
         }
         out.push_str(&format!("\nmouseover {mouseover}\n"));
@@ -315,36 +310,7 @@ fn poll(dir: &str, last: &mut u64) {
         if window.result != 0 {
             out.push_str(&format!("window {} {}\n", window.i(0), window.i(1)));
         }
-        for i in 0..count.min(2000) {
-            let c = Call::new(Op::Control).h(form_handle).i(&[i]).run();
-            if c.result < 0 {
-                continue;
-            }
-            if c.i(1) != 0 {
-                out.push_str(&format!("control {i} event-rva 0\n"));
-            }
-            match c.result {
-                1 | 3 => {
-                    out.push_str(&format!(
-                        "{} {i} sel {} lines {}",
-                        EE_FIXTURE_LIST_KINDS[c.result as usize],
-                        c.i(2),
-                        c.i(3)
-                    ));
-                    out.push_str(&text::lines(&c.sink.texts));
-                    if c.result == 1 && c.i(4) != 0 {
-                        out.push_str(&format!(
-                            "comboopen {i}
-"
-                        ));
-                    }
-                }
-                2 => out.push_str(&format!("check {i} {}\n", c.i(2))),
-                _ => {}
-            }
-        }
-        // a model-backed form's combo boxes and check boxes (the lobby's: iced_ui::fixture_lobby_view), as the
-        // toolkit's controls' lines
+        // Publish only the visible screen's own model. HUD controls are exposed by widget probes.
         if let Some((combos, checks)) = crate::iced_ui::fixture_lobby_view(form_id as u32) {
             for (i, sel, lines) in combos {
                 out.push_str(&format!("combo {i} sel {} lines {}", sel.map_or(-1, i64::from), lines.len()));
@@ -488,11 +454,13 @@ fn execute(dir: &str, target: Target, last: &mut u64) -> bool {
     let mouse = host::state() & host::EE_FIXTURE_STATE_MOUSE != 0;
     let mut result = "rejected";
     if on_form && op == "click" {
-        let triggered = if form == 0 {
-            crate::iced_ui::nav_click(a as u32, b as u32) == Some(true)
-        } else {
-            b < target.count as u64 && Call::new(Op::Click).h(form).i(&[b as i64]).go() != 0
-        };
+        let triggered = u32::try_from(b).is_ok_and(|slot| {
+            if form == 0 {
+                crate::iced_ui::nav_click(a as u32, slot) == Some(true)
+            } else {
+                crate::iced_ui::fixture_hud_click(a as u32, slot)
+            }
+        });
         if triggered {
             result = "triggered";
         }
@@ -631,11 +599,11 @@ mod tests {
 
     #[test]
     fn model_does_not_inherit_the_covered_hud() {
-        let hud = || Target { id: 11, handle: 0x100, count: 150, mouseover: 3 };
+        let hud = || Target { id: 11, handle: 0x100, mouseover: 3 };
         assert_eq!(hud().visible(None), hud());
         assert_eq!(
             hud().visible(Some(FORM_SETTINGS)),
-            Target { id: i64::from(FORM_SETTINGS), handle: 0, count: 0, mouseover: -1 }
+            Target { id: i64::from(FORM_SETTINGS), handle: 0, mouseover: -1 }
         );
     }
 

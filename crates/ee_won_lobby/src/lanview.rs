@@ -6,9 +6,11 @@
 //! UI thread only. An action may leave a dialog on the stack until a later pass of the game pump.
 
 mod account;
+pub mod server;
 pub use crate::account_validation::is_valid_birth_date;
 pub use account::{
-    account_profile, request_profile, submit_account, AccountHelp, AccountProfile, AccountRequest, ProfileUpdate,
+    account_profile, login_names, request_profile, submit_account, AccountHelp, AccountProfile, AccountRequest,
+    LoginNames, ProfileUpdate,
 };
 
 use crate::eegame::{EeGameRef, EeWonEeGameCall as G};
@@ -61,6 +63,44 @@ impl LanTab {
 
     pub const fn index(self) -> usize {
         self as usize
+    }
+}
+
+/// Browser page opened over a joined game. The staging room owns this until the
+/// player returns to Game or the connection ends.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum StagingBrowser {
+    Lan(LanTab),
+    Internet(InternetTab),
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum InternetTab {
+    QuickPlay,
+    Lobby,
+    News,
+    Options,
+    Help,
+}
+
+pub fn staging_browser() -> Option<StagingBrowser> {
+    if !is_open() {
+        return None;
+    }
+    crate::lobbyprv::staging().filter(|room| room.in_staging())?.browser.get()
+}
+
+pub fn show_staging_browser(page: Option<StagingBrowser>) {
+    if !is_open() {
+        return;
+    }
+    if let Some(room) = crate::lobbyprv::staging().filter(|room| room.in_staging()) {
+        match page {
+            Some(StagingBrowser::Lan(LanTab::Game)) => (),
+            Some(StagingBrowser::Lan(_)) if !on_lan_screen() => (),
+            Some(StagingBrowser::Internet(_)) if !on_internet_screen() => (),
+            _ => room.browser.set(page),
+        }
     }
 }
 
@@ -134,7 +174,7 @@ pub struct LanGame {
     /// the game's skill level (`GameSkill`: 0 open .. 4 expert; the list draws an icon below 5)
     pub skill: u8,
     /// the row's details are shown (`GameShowDetails`: the open / closed arrow of the Icon column)
-    pub show_details: bool,
+    pub details: server::Details,
     /// the EE game's options the summary carried (the Starting Epoch and Map Type columns), None for a plain game
     pub options: Option<GameOptions>,
 }
@@ -290,7 +330,9 @@ pub fn on_lan_screen() -> bool {
 
 /// The active top tab on the WON LAN screen (`LAN`, `Direct Connect`, `Game`, `Options`, `Help`).
 pub fn active_tab() -> LanTab {
-    if in_staging() {
+    if let Some(StagingBrowser::Lan(tab)) = staging_browser() {
+        tab
+    } else if in_staging() {
         LanTab::Game
     } else {
         crate::gameprv::with_lan(|lan| lan.selected.get())
@@ -338,7 +380,9 @@ fn save_browser_preferences() {
 
 /// Switch the browser tab when the model has enabled it.
 pub fn set_active_tab(tab: LanTab) {
-    if is_open() && !in_staging() && crate::gameprv::with_lan(|lan| lan.select(tab)) {
+    if in_staging() {
+        show_staging_browser((tab != LanTab::Game).then_some(StagingBrowser::Lan(tab)));
+    } else if is_open() && crate::gameprv::with_lan(|lan| lan.select(tab)) {
         save_browser_preferences();
     }
 }
@@ -554,6 +598,7 @@ pub fn internet_remove_restriction(key: RestrictionKey) {
 /// The routing server indexes games by group, independent of the LAN address list.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct InternetGame {
+    pub details: server::Details,
     pub options: Option<GameOptions>,
     pub id: u16,
     pub name: String,
@@ -582,8 +627,10 @@ fn internet_game(server: isize, game: isize) -> Option<InternetGame> {
         0
     };
     let count = |field| modelobj::get(game, field).clamp(0, u8::MAX as isize) as u8;
+    let options = modelobj::shell_ee_ref(game).map(|ee| read_options(&ee));
     Some(InternetGame {
-        options: modelobj::shell_ee_ref(game).map(|ee| read_options(&ee)),
+        details: server::details(game, options),
+        options,
         id,
         name: modelobj::text(game, ModelText::GameName).to_string(),
         host: if host == 0 { String::new() } else { modelobj::text(host, ModelText::ClientName).to_string() },
@@ -593,7 +640,7 @@ fn internet_game(server: isize, game: isize) -> Option<InternetGame> {
         join_allowed: modelobj::call(game, MC::GameJoinStatus, 0, 0, 0) == 0,
         in_progress: modelobj::get(game, MF::GameInProgress) != 0,
         password: modelobj::get(game, MF::GameHasPassword) != 0,
-        ping: u16::try_from(modelobj::get(game, MF::GamePing)).ok().filter(|p| *p < 0xfffe),
+        ping: u16::try_from(modelobj::get(game, MF::GamePing)).ok().filter(|p| *p < 0xfffc),
     })
 }
 
@@ -614,6 +661,9 @@ fn selected_game(games: isize, id: u32, name: &str) -> Option<isize> {
 
 /// Re-resolve the row before joining. The game may have filled, started or been replaced since the last frame.
 pub fn internet_join_game(id: u32, name: &str) {
+    if in_staging() {
+        return;
+    }
     let Some(route) = internet_route() else { return };
     let Some((_, games)) = route.current_games() else { return };
     let Some(game) = selected_game(games, id, name) else { return };
@@ -657,6 +707,9 @@ pub enum QuickPlaySkill {
 }
 
 pub fn internet_quick_play(skill: QuickPlaySkill) {
+    if in_staging() {
+        return;
+    }
     if let Some(route) = internet_route() {
         route.play_skill(skill);
     }
@@ -776,7 +829,9 @@ pub fn internet_join_room(id: RoomId, name: &str) {
         return;
     }
     let group = modelobj::call(current, MC::ServerGroup, group_id as isize, 0, 0);
-    if chat_room(id, group).is_some_and(|room| room.id == id && room.name == name) {
+    if chat_room(id, group)
+        .is_some_and(|room| room.id == id && room.name == name && (room.capacity == 0 || room.users < room.capacity))
+    {
         route.join_selected_room(current, group_id);
     }
 }
@@ -940,14 +995,17 @@ pub struct Moderation {
 }
 
 /// Only resolve the selected player on the lobby thread. The list may have changed since the click.
-pub fn internet_player_action(id: ClientId, name: &str, action: InternetPlayerAction) {
+pub fn internet_player_action(id: ClientId, name: &str, user_id: u32, action: InternetPlayerAction) {
     let Some(route) = internet_route() else { return };
     let list = route.call(crate::routelogic::EeWonRouteLogicCall::ClientList, 0, 0);
     if list == 0 {
         return;
     }
     let client = modelobj::call(list, MC::ListFind, id.0 as isize, 0, 0);
-    if client != 0 && modelobj::text(client, ModelText::ClientName).to_string() == name {
+    if client != 0
+        && modelobj::get(client, MF::ClientWonUserId) as u32 == user_id
+        && modelobj::text(client, ModelText::ClientName).to_string() == name
+    {
         route.selected_player_action(client, action);
     }
 }
@@ -955,6 +1013,7 @@ pub fn internet_player_action(id: ClientId, name: &str, action: InternetPlayerAc
 /// Only an outgoing whisper needs a recipient name for the lobby's chat templates.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum InternetChatChannel {
+    System,
     Room,
     IncomingWhisper,
     OutgoingWhisper(String),
@@ -1069,7 +1128,8 @@ fn read_game_list(list: isize) -> Vec<LanGame> {
             let address = modelobj::game_address(g)?;
             let six = address.six();
             let raw_ping = modelobj::get(g, MF::GamePing);
-            let ping = u16::try_from(raw_ping).ok().filter(|&p| p < 0xfffe);
+            let ping = u16::try_from(raw_ping).ok().filter(|&p| p < 0xfffc);
+            let options = modelobj::shell_ee_ref(g).map(|ee| read_options(&ee));
             Some(LanGame {
                 key: GameKey(six),
                 name: modelobj::text(g, ModelText::GameName).to_string(),
@@ -1081,8 +1141,8 @@ fn read_game_list(list: isize) -> Vec<LanGame> {
                 in_progress: modelobj::get(g, MF::GameInProgress) != 0,
                 joinable: modelobj::call(g, MC::GameJoinStatus, 0, 0, 0) as i16 == 0,
                 skill: modelobj::get(g, MF::GameSkill).clamp(0, u8::MAX as isize) as u8,
-                show_details: modelobj::get(g, MF::GameShowDetails) != 0,
-                options: modelobj::shell_ee_ref(g).map(|ee| read_options(&ee)),
+                details: server::details(g, options),
+                options,
             })
         })
         .collect()
@@ -1108,21 +1168,6 @@ pub fn direct_games() -> Vec<LanGame> {
     let Some(lan) = crate::gameprv::lan_logic() else { return Vec::new() };
     let Some(owned) = lan.owned() else { return Vec::new() };
     read_game_list(owned.direct_games())
-}
-
-/// The discovered or direct-connect game with the key `key` (its shell; 0: gone).
-fn find_game(key: GameKey) -> isize {
-    let Some(lan) = crate::gameprv::lan_logic() else { return 0 };
-    let Some(owned) = lan.owned() else { return 0 };
-    for list in [owned.lan_games(), owned.direct_games()] {
-        if let Some(g) = modelobj::game_list_games(list)
-            .into_iter()
-            .find(|&g| modelobj::game_address(g).is_some_and(|a| a.six() == key.0))
-        {
-            return g;
-        }
-    }
-    0
 }
 
 /// Opens the lobby's Direct Connect dialog to add a new direct-connect game address.
@@ -1176,6 +1221,9 @@ pub fn clients() -> Vec<LanClient> {
 
 /// The chat lines of the current game, oldest first.
 pub fn chat() -> Vec<LanChatLine> {
+    if on_internet_screen() {
+        return internet_route().map(|route| route.game_lines()).unwrap_or_default();
+    }
     crate::gameprv::lan_logic().map(|l| l.chat_lines()).unwrap_or_default()
 }
 
@@ -1284,15 +1332,19 @@ pub fn refresh() {
     crate::gameprv::lan_refresh_games();
 }
 
-/// Joins the discovered game `key`, with `password` for a game that has one (the password dialog is not asked;
-/// a wrong password ends the join after the lobby's message). The join goes on behind the lobby's status waits
-/// (`in_staging` once it is in). False when the game is gone.
-pub fn join(key: GameKey, password: &str) -> bool {
-    let game = find_game(key);
-    let Some(lan) = crate::gameprv::lan_logic() else { return false };
-    if game == 0 {
+/// Join the same browser entry that was selected. An address can appear in both
+/// lists, or be reused by a new game while the password prompt is open.
+pub fn join(server: server::Server, name: &str, password: &str) -> bool {
+    if in_staging() || matches!(server, server::Server::Internet(_)) {
         return false;
     }
+    let Some(game) = server::find(server) else { return false };
+    if modelobj::text(game, ModelText::GameName).to_string() != name
+        || modelobj::call(game, MC::GameJoinStatus, 0, 0, 0) as i16 != 0
+    {
+        return false;
+    }
+    let Some(lan) = crate::gameprv::lan_logic() else { return false };
     let owned = lan.owned();
     if let Some(o) = owned {
         o.preset_password(Some(password.encode_utf16().collect()));
@@ -1304,6 +1356,9 @@ pub fn join(key: GameKey, password: &str) -> bool {
 
 /// Hosts a game named `name` (`password` empty: open to all) without the create dialog.
 pub fn host(name: &str, password: &str) {
+    if in_staging() {
+        return;
+    }
     if let Some(staging) = crate::lobbyprv::staging() {
         staging.host_game_named(&units(name), &units(password));
     }
@@ -1311,6 +1366,9 @@ pub fn host(name: &str, password: &str) {
 
 /// Sends a chat line to the current game (`team`: to this player's team); false when not in a game.
 pub fn send_chat(line: &str, team: bool) -> bool {
+    if on_internet_screen() {
+        return internet_route().is_some_and(|route| route.send_game_line(line, team));
+    }
     let units: Vec<u16> = line.encode_utf16().collect();
     crate::gameprv::lan_logic().is_some_and(|l| l.send_chat_line(&units, team))
 }
@@ -2258,7 +2316,10 @@ mod tests {
         assert!(clients().is_empty());
         assert!(slots().is_empty());
         assert_eq!(options(), None);
-        assert!(!join(GameKey([10, 0, 0, 1, 0x82, 0x35]), ""));
+        let key = GameKey([10, 0, 0, 1, 0x82, 0x35]);
+        for target in [server::Server::Lan(key), server::Server::Direct(key), server::Server::Internet(1)] {
+            assert!(!join(target, "Missing", ""));
+        }
         assert!(!send_chat("hi", false));
         assert!(!on_login_screen());
         assert!(!internet_init_failed());

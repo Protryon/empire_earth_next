@@ -1409,7 +1409,7 @@ fn every_iced_screen_string_id_resolves_in_real_string_table() {
             }
         }
     }
-    assert_eq!(screen_files, 30, "expected all 30 screen modules");
+    assert_eq!(screen_files, 32, "expected all 32 screen modules");
     for &id in &static_ids {
         host.resolve(id);
     }
@@ -1943,4 +1943,26 @@ fn chat_fixture_reads_the_opening_snapshot_and_live_recipient_controls() {
         }
         assert_eq!(m.nav.pop(&[]), Some(ScreenId::ChatInput));
     }
+}
+
+#[test]
+fn order_fixture_only_targets_the_viewport_of_the_active_drawn_hud() {
+    let mut m = mailbox::Mailbox::default();
+    let point = Point::new(30.0, 25.0);
+    m.stack.push(ScreenId::Hud);
+    m.top_form = hud::FORM_MAIN_GAME;
+    assert_eq!(hud_mouseover(&m, point), None);
+    let bounds = Rectangle { x: 20.0, y: 10.0, width: 80.0, height: 40.0 };
+    m.hud_hit_rects.push(bounds);
+    assert_eq!(hud_mouseover(&m, point), Some(-2));
+    m.hud_db = Some(hud::Form11Db::builtin().into());
+    m.probed.push(ee_iced::Probed { key: "hud_cmd_2", label: String::new(), bounds });
+    assert_eq!(hud_mouseover(&m, point), Some(79));
+    let world = Point::new(310.0, 310.0);
+    assert_eq!(hud_mouseover(&m, world), Some(-1));
+    m.hud_mouse_captured = true;
+    assert_eq!(hud_mouseover(&m, world), None);
+    m.hud_mouse_captured = false;
+    m.stack.push(ScreenId::ChatInput);
+    assert_eq!(hud_mouseover(&m, world), None);
 }

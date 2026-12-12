@@ -2047,9 +2047,42 @@ Decided by the owner on 2026-12-10 (recorded by `p3-0`). They override the secti
   routing crates. Friends, account menus, Help, News, Credits scrolling and post-game
   return navigation now run through iced. Both release configurations built. The Rust
   gate passed with 7,486 tests and 10 ignored, including the corrected HUD help fixture.
-  The unsafe ratchet and 47 comparison tests passed. The tour, AI to PT 10130 and LAN
-  to PT 2661/2659 passed. Through editor step 1557, 810 old control lines were removed
+  The unsafe ratchet and 47 comparison tests passed. Correction: the Xvfb restart
+  used build/game-test for the original gameplay checks. A rerun with the recorded
+  executable path passed the tour and AI to PT 10551. The later LAN driver expects
+  form 30 to be absent, so this checkpoint needs its own LAN driver. Through editor
+  step 1557, 810 old control lines were removed
   and the remaining 13,718 lines matched the pre-deletion run. All 106 available simulation
   digests and three effects digests matched, with four simulation references missing.
   WON passed 32/33 frozen comparisons including Credits. Adapter text still differs on
   Linux (0.63% against 0.20%). The full frozen form comparison remains under review.
+
+- Linux checkpoint `a60bd5b75` retires lobby return form 30 and the DX7 text and
+  rhombus paths. Only the world input form (11) remains from the retail form table.
+  The editor player picker, object filters and HUD blinking buttons use their models.
+  WON gained game filters, room selection and confirmed room membership. Shared layout
+  and plot helpers retain the original numerical replays. The Rust gate passed 7,417
+  tests with 9 ignored, including a fresh symbol check after a concurrent rebuild.
+  Both release profiles linked. Safety and callback checks passed. The harness now takes
+  EE_GATES_EXE and EE_GATES_LOG_DIR through Linux restarts. Recorded executable paths
+  confirm the tour, AI to PT 10564 and LAN to PT 2673/2674 passed on the new binary.
+  The editor finished step 1557 with 856 removed controls and 13,672 identical lines.
+  All 106 available simulation digests and three effects digests matched. Four simulation
+  references are absent. Frozen tour passed 8/8. The preceding build passed 59/70 frozen
+  form checks, with eleven editor differences concentrated in the 3D viewport. The new
+  full form and WON comparisons are still running. No reference limits changed.
+
+- Follow-up checks for the earlier Linux builds. With the matching LAN driver,
+  `686dd40dd` passed at PT 2670 on both peers. The frozen form check for
+  `38dc023b8` passed 58/70. Eleven editor views differ primarily in the terrain
+  viewport. Diplomacy had 0.15% non-text drift against the 0.10% ceiling and is
+  under investigation. The wrong-view negative checks passed.
+
+- Linux checkpoint `3697d6997` moves more editor inputs and HUD state to models,
+  updates WON room and browser actions, and removes the toolkit drawing list and
+  background table. Both release configurations linked. The Rust gate passed
+  7,413 tests with 9 ignored. The unsafe ratchet and callback checks passed.
+  The pinned Linux build passed the tour, AI to PT 11052 and LAN to PT 2705/2706.
+  The 1,557-step editor replay retained 13,429 identical lines from the local
+  pre-deletion trace. The raw comparison fails on the 1,099 removed controls.
+  Frozen screens, simulation digests and effects checks are still running.

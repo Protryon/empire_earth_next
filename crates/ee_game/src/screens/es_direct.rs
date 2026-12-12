@@ -1165,20 +1165,6 @@ pub fn gt_map_type(options: usize, out: EeScreensShimOut) {
     str_direct::out_wide(out, str_direct::wide_at((options + gobj::OPT_MAP_TYPE) as *const c_void));
 }
 
-/// `bg->UIBackground::Open()` (the framed background's base `Open`: its record is at its address).
-pub fn gb_base_open(bg: usize) {
-    // SAFETY: the live background's record (UIBackground's first base; the family has no vtable)
-    unsafe {
-        ee_ui::bgobj::ee_ui_bg_call(
-            bg as *mut ee_ui::bgobj::EeUiBackgroundFields,
-            ee_ui::bgobj::EeUiBgCall::Open,
-            0,
-            0,
-            core::ptr::null_mut(),
-        );
-    }
-}
-
 // ---- the display devices (LLE/UI round 11: the list is Rust's, gamecpp utilities.rs `display_list`; the C++
 // vector `gDisplayRasterizers` and its shims are gone)
 

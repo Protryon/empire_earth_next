@@ -32,9 +32,8 @@ use ee_base::string_ids::{
 };
 use ee_base::ustring::{
     ee_ustring_text, ee_uwstring_append, ee_uwstring_assign, ee_uwstring_assign_text, ee_uwstring_blank,
-    ee_uwstring_byte_length, ee_uwstring_clear, ee_uwstring_concat, ee_uwstring_delete, ee_uwstring_insert,
-    ee_uwstring_length, ee_uwstring_new, ee_uwstring_new_text, ee_uwstring_text, EeUString, EeUStringObj,
-    EeUWideString,
+    ee_uwstring_byte_length, ee_uwstring_clear, ee_uwstring_concat, ee_uwstring_delete, ee_uwstring_length,
+    ee_uwstring_new, ee_uwstring_new_text, ee_uwstring_text, EeUString, EeUStringObj, EeUWideString,
 };
 use ee_base::util::strings::ee_util_resource_string_get;
 use ee_ui::direct;
@@ -455,13 +454,6 @@ pub(crate) fn sbt_string_clear() {
 pub(crate) fn sbt_string_load(id: i64) {
     get_string(id as i32, scratch(S::kScratchSBTString));
 }
-/// `EEScratch<UWideString>(kScratchShText).InsertString("", EEScratch<UWideString>(kScratchShText).GetLength() - 4,
-/// true)`.
-pub(crate) fn sh_text_trim4() {
-    let w = scratch(S::kScratchShText);
-    // SAFETY: a live record, a C string
-    unsafe { ee_uwstring_insert(w, c"".as_ptr(), ee_uwstring_length(w).wrapping_sub(4), true) };
-}
 /// `gResource->GetString((unsigned long)id, EEScratch<UWideString>(kScratchShFormat))`.
 pub(crate) fn sh_numbered_format(id: i64) {
     get_string(id as u32 as i32, scratch(S::kScratchShFormat));
@@ -633,28 +625,6 @@ pub(crate) fn tt_lines_count() -> u32 {
 /// `EEShimOut(out, files[index])`.
 pub(crate) fn tt_line(index: u32, o: EeScreensShimOut) {
     out_name(o, S::kScratchTextFiles, index);
-}
-
-/// `EEScratch<std::set<UString>>(kScratchShFiles).clear()`.
-pub(crate) fn sh_files_clear() {
-    with_names(S::kScratchShFiles, |n| n.clear());
-}
-/// `((FSPath*)path)->ListFiles(UString((const char*)pattern), files)`.
-pub(crate) fn sh_files_list(path: usize, pattern: usize) {
-    // SAFETY: a live C++ path, a C string
-    with_names(S::kScratchShFiles, |n| unsafe { list_names_of(path as *const c_void, pattern as *const c_char, n) });
-}
-/// The files listed: their count.
-pub(crate) fn sh_files_count() -> u32 {
-    with_names(S::kScratchShFiles, |n| n.names().len() as u32)
-}
-/// `EEScratch<UWideString>(kScratchShText) = files[index]`.
-pub(crate) fn sh_text_from_file(index: u32) {
-    with_names(S::kScratchShFiles, |n| {
-        let s = n.names()[index as usize].as_ptr();
-        // SAFETY: a live record, a C string
-        unsafe { ee_uwstring_assign_text(scratch(S::kScratchShText), s) };
-    });
 }
 
 // ---- the prints (LLE/UI round 7): `sprintf(wide, format, ...)` of a language string, formatted here as the CRT
@@ -846,6 +816,13 @@ fn print_into(out: *mut EeUWideString, format: *const EeUWideString, args: &[Pri
     text.push(0);
     // SAFETY: a live record, a C string
     unsafe { ee_uwstring_assign_text(out, text.as_ptr().cast::<c_char>()) };
+}
+
+/// The HUD owns its help text, so formatting does not need a toolkit output string.
+pub(crate) fn portrait_help() -> String {
+    let name = wide_bytes(scratch(S::kScratchPTName));
+    let text = c_print(wide_bytes(scratch(S::kScratchPTFormat)), &[PrintArg::Text(name)]);
+    String::from_utf8_lossy(&text).into_owned()
 }
 
 /// `sprintf(*EEScratch<UWideString*>(kScratchPortraitHelp), EEScratch<UWideString>(kScratchPTFormat),

@@ -1,36 +1,9 @@
-//! Owned restriction records from the routing service. The legacy dialog host
-//! and file operations are retained for scripted replay tests only.
+//! Owned copies of restriction records returned by the routing service.
 
-#[cfg(test)]
-use std::ffi::c_char;
+use ee_won_net::routeop::{EeWonRouteRecord, EE_WON_RTR_BAD_USER};
 use std::ffi::c_void;
 
-#[cfg(test)]
-use crate::lobbydlg::{EeWonLobbyDlgHostFn, EeWonLobbyDlgOp as Op};
-#[cfg(test)]
-use crate::resource::EeWonLobbyRes as R;
-#[cfg(test)]
-use ee_base::plat_sys::constants::PlatFindData;
-use ee_won_net::routeop::{EeWonRouteRecord, EE_WON_RTR_BAD_USER};
-
-/// The calls out: a dialog op to the host the dialog was made with.
-#[cfg(test)]
-pub(crate) type Out<'a> = &'a dyn Fn(Op, isize, isize, isize) -> isize;
-
-// the platform layer's search (ee_base plat_sys)
-#[cfg(test)]
-use ee_base::plat_sys::constants::PlatFileResult;
-#[cfg(test)]
-use ee_base::plat_sys::file::imp::{PlatFind, PlatFindClose, PlatFindFirst, PlatFindNext};
-
-/// The file dialog's search record (EELobbyFind as it was: the search and its entry).
-#[cfg(test)]
-struct Find {
-    find: *mut PlatFind,
-    data: PlatFindData,
-}
-
-/// One bad user record's members the row reads (owned copies of its texts).
+/// A restriction copied out of the routing operation before it is released.
 pub(crate) struct BadUserRec {
     pub name: Vec<u16>,
     pub user_id: u32,
@@ -61,62 +34,6 @@ impl BadUserRec {
     }
 }
 
-/// The op answered here (`None`: the C++ host's).
-#[cfg(test)]
-pub(crate) fn game_op(op: Op, a: isize, b: isize, c: isize, out: Out) -> Option<isize> {
-    match op {
-        Op::AdminTitleRes => {
-            let title = out(Op::TitleNew, b, 0, 0);
-            out(Op::TitleAppendSpace, title, 0, 0);
-            out(Op::TitleAppendName, title, c, 0);
-            out(Op::LabelSetText, a, title, 0);
-            out(Op::TitleFree, title, 0, 0);
-            Some(0)
-        }
-        #[cfg(test)]
-        Op::AdapterAddDefault => {
-            out(Op::AdapterInsertRow, a, 0, 0);
-            out(Op::AdapterSetDefaultName, a, 0, 0);
-            Some(0)
-        }
-        #[cfg(test)]
-        Op::FindFirst => {
-            // SAFETY: a plain record of bytes and a number
-            let mut f = Box::new(Find { find: std::ptr::null_mut(), data: unsafe { std::mem::zeroed() } });
-            // SAFETY: a NUL-terminated pattern (the caller's), the record's entry
-            f.find = unsafe { PlatFindFirst(a as *const c_char, &mut f.data) };
-            Some(if f.find.is_null() { 0 } else { Box::into_raw(f) as isize })
-        }
-        #[cfg(test)]
-        Op::FindNameLength => Some(out(Op::NameLength, find_name(a), 0, 0)),
-        #[cfg(test)]
-        Op::FileListInsert => Some(out(Op::FileListInsertName, a, find_name(b), c)),
-        #[cfg(test)]
-        Op::FindNext => {
-            // SAFETY: a record FindFirst made
-            let f = unsafe { &mut *(a as *mut Find) };
-            // SAFETY: its live search
-            Some((unsafe { PlatFindNext(f.find, &mut f.data) } == PlatFileResult::Ok) as isize)
-        }
-        #[cfg(test)]
-        Op::FindClose => {
-            // SAFETY: a record FindFirst made, freed once
-            let f = unsafe { Box::from_raw(a as *mut Find) };
-            // SAFETY: its live search
-            unsafe { PlatFindClose(f.find) };
-            Some(0)
-        }
-        _ => None,
-    }
-}
-
-/// A search record's entry name (NUL-terminated).
-#[cfg(test)]
-fn find_name(find: isize) -> isize {
-    // SAFETY: a record FindFirst made
-    unsafe { (*(find as *const Find)).data.mName.as_ptr() as isize }
-}
-
 /// The bad user records of a routing op, copied.
 pub(crate) fn route_bad_users(op: *const c_void) -> Vec<BadUserRec> {
     unsafe extern "C" fn sink(context: *mut c_void, r: *const EeWonRouteRecord) {
@@ -136,47 +53,6 @@ pub(crate) fn route_bad_users(op: *const c_void) -> Vec<BadUserRec> {
         };
     }
     recs
-}
-
-/// The expiry as a count and its unit's text: days, hours, minutes or seconds (one or several), or infinite.
-#[cfg(test)]
-pub(crate) fn expiry(seconds: u32) -> (u32, R) {
-    let one_or_many = |n: u32, one: R, many: R| if n > 1 { many } else { one };
-    if seconds > 86400 {
-        let d = seconds / 86400;
-        (d, one_or_many(d, R::BadUserDialog_OneDay_String, R::BadUserDialog_XDays_String))
-    } else if seconds > 3600 {
-        let d = seconds / 3600;
-        (d, one_or_many(d, R::BadUserDialog_OneHour_String, R::BadUserDialog_XHours_String))
-    } else if seconds > 60 {
-        let d = seconds / 60;
-        (d, one_or_many(d, R::BadUserDialog_OneMinute_String, R::BadUserDialog_XMinutes_String))
-    } else if seconds > 0 {
-        (seconds, one_or_many(seconds, R::BadUserDialog_OneSecond_String, R::BadUserDialog_XSeconds_String))
-    } else {
-        (seconds, R::BadUserDialog_Infinite_String)
-    }
-}
-
-#[cfg(test)]
-fn out_of(host: EeWonLobbyDlgHostFn) -> impl Fn(Op, isize, isize, isize) -> isize {
-    move |op, a, b, c| match host {
-        Some(f) => f(std::ptr::null_mut(), op, a, b, c),
-        None => 0,
-    }
-}
-
-/// `game_op` over the host `host`; `isize::MIN` when the op is not one of these.
-#[cfg(test)]
-pub(crate) fn ee_won_lobbydlg_split_op(
-    op: crate::lobbydlg::EeWonLobbyDlgOp,
-    a: isize,
-    b: isize,
-    c: isize,
-    host: EeWonLobbyDlgHostFn,
-) -> isize {
-    let out = out_of(host);
-    game_op(op, a, b, c, &out).unwrap_or(isize::MIN)
 }
 
 #[cfg(test)]

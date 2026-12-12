@@ -3,7 +3,7 @@
 //! `EEStatusButtonOp`, `EE_SCREENS_MF_OP_SB + EE_SCREENS_SB_OP_*`, on the form's call record `rec`: the button, the
 //! first selected unit, the held text) that `hud_direct.rs` does not answer from the records, and the button's
 //! members (`button` an `EEUIFMGStatusButton*`): the constructor's body, the destructor, `ReleaseButton`,
-//! `DrawPolygons`, `DrawTextA`, `HotKeyUp`, `SetCommandButton`, `SetTechButton`, `SetLocation`, and
+//! `HotKeyUp`, `SetCommandButton`, `SetTechButton`, `SetLocation`, and
 //! `EEUIManager::Fn26FA55`/`Fn26FA6A` (the main group's refill).
 
 use crate::screens::command_panel::{EE_SCREENS_BUTTON_ICON_NONE, EE_SCREENS_BUTTON_ICON_PRESSED};
@@ -228,27 +228,6 @@ pub(crate) fn release(c: &mut impl Cpp, button: usize) {
     }
 }
 
-/// `DrawPolygons`: the icon, dithered over the last drawn rectangle when unavailable, under the button.
-pub(crate) fn draw_polygons(c: &mut impl Cpp, button: usize) -> i64 {
-    if c.sbt_draw_icon(button) {
-        c.sbt_icon_white(button);
-        c.sbt_draw_icon_bitmap(button);
-        if !c.sbt_available(button) {
-            c.sbt_dither_at_drawn(button);
-            c.sbt_draw_dither(button);
-        }
-    }
-    c.sbt_base_draw_polygons(button)
-}
-
-/// `DrawTextA`: the queued count over the button.
-pub(crate) fn draw_text(c: &mut impl Cpp, button: usize) -> i64 {
-    if c.sbt_show_count(button) {
-        c.sbt_draw_count(button);
-    }
-    c.sbt_base_draw_text(button)
-}
-
 /// `HotKeyUp`: a pressed button's release.
 pub(crate) fn hot_key_up(c: &mut impl Cpp, button: usize) {
     if c.sbt_pressed(button) {
@@ -297,14 +276,6 @@ pub(crate) mod ffi {
     /// `~EEUIFMGStatusButton`'s body.
     pub fn ee_screens_sbt_destroy(button: usize) {
         super::destroy(&mut Ffi, button)
-    }
-    /// `EEUIFMGStatusButton::DrawPolygons`.
-    pub fn ee_screens_sbt_draw_polygons(button: usize) -> i64 {
-        super::draw_polygons(&mut Ffi, button)
-    }
-    /// `EEUIFMGStatusButton::DrawTextA`.
-    pub fn ee_screens_sbt_draw_text(button: usize) -> i64 {
-        super::draw_text(&mut Ffi, button)
     }
     /// `EEUIFMGStatusButton::HotKeyUp`.
     pub fn ee_screens_sbt_hot_key_up(button: usize) {

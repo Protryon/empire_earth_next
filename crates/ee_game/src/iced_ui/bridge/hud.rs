@@ -46,7 +46,13 @@ impl hud::HudHost for LiveHudHost<'_> {
     }
 
     fn control_rect(&mut self, ctl: &hud::ControlDef) -> Option<[f32; 4]> {
-        Some(ctl.layout_pixels(self.form_size()))
+        let mut rect = ctl.layout_pixels(self.form_size());
+        if super::super::hud_model::chat::slot(ctl.index).is_some() {
+            let offset = self.model.chat.offset as f32;
+            rect[1] += offset;
+            rect[3] += offset;
+        }
+        Some(rect)
     }
 
     fn player_color(&self, control: u32) -> Option<[f32; 3]> {
@@ -88,8 +94,32 @@ impl hud::HudHost for LiveHudHost<'_> {
         bar
     }
 
-    fn portrait(&mut self) -> hud::PortraitFace {
-        self.model.portrait
+    fn portrait(&mut self, width: f32) -> hud::PortraitFace {
+        let mut portrait = self.model.portrait.face;
+        if let Some(progress) = &mut portrait.progress.improvement {
+            *progress = (*progress + 1.0 / width.max(1.0)).clamp(0.0, 1.0);
+        }
+        portrait
+    }
+
+    fn portrait_help(&mut self) -> [String; 2] {
+        self.model.portrait.help.clone()
+    }
+
+    fn chat_line(&mut self, control: u32) -> Option<hud::ChatLine> {
+        let slot = super::super::hud_model::chat::slot(control)?;
+        let line = &self.model.chat.lines[slot];
+        (line.expires > ee_base::plat_core::time::PlatTimeMilliseconds64()).then(|| line.clone())
+    }
+
+    fn improvement_help(&mut self, ctl: &hud::ControlDef) -> Option<String> {
+        let improvement = self.model.improvement(ctl.index)?;
+        let [left, top, right, bottom] = ctl.layout_pixels(self.size);
+        let point = crate::gamecpp::msg_direct::mouse_position();
+        if point.x < left || point.x > right || point.y < top || point.y > bottom {
+            return None;
+        }
+        crate::screens::upgrade::hud_help(improvement)
     }
 
     fn control_help_id(&mut self, control: u32) -> u32 {
@@ -107,21 +137,19 @@ impl hud::HudHost for LiveHudHost<'_> {
 
 #[cfg(not(test))]
 pub(super) fn live_minimap((fw, fh): (f32, f32), rect_w: f32, rect_h: f32) -> hud::MinimapSnapshot {
+    let (w, h) = (fw.round().max(1.0) as u32, fh.round().max(1.0) as u32);
+    let flare = super::super::minimap_flare::current(w, h, rect_w, rect_h);
     // When the wgpu renderer is active, the graphics thread feeds the zero-readback GPU minimap view once per
     // frame (`rts::frame::poll_gpu_minimap`), so skip redundant CPU compositing on the UI thread.
     if crate::rts::frame::is_wgpu_engine() {
-        return hud::MinimapSnapshot::default();
+        return hud::MinimapSnapshot { flare, ..Default::default() };
     }
-    match crate::screens::mm_direct::minimap_snapshot(
-        fw.round().max(1.0) as u32,
-        fh.round().max(1.0) as u32,
-        rect_w,
-        rect_h,
-    ) {
+    match crate::screens::mm_direct::minimap_snapshot(w, h, rect_w, rect_h) {
         Some((width, height, pixels, camera_lines)) => hud::MinimapSnapshot {
             source: hud::MinimapSource::CpuPixels { width, height, pixels },
             camera_lines,
             show_camera_lines: true,
+            flare,
         },
         None => hud::MinimapSnapshot::default(),
     }
@@ -131,19 +159,8 @@ pub(super) fn live_minimap((fw, fh): (f32, f32), rect_w: f32, rect_h: f32) -> hu
 pub(crate) fn read_hud_snapshot() -> hud::Snapshot {
     // Take a consistent copy of the model in one lock. Localized strings and the minimap
     // resolve outside the lock, and the immutable layout is shared across frames.
-    let (db, model) = mailbox(|m| {
-        let db = m.hud_db.get_or_insert_with(|| {
-            hud::Form11Db::load_from_root(std::path::Path::new("."))
-                .unwrap_or_else(|e| panic!("failed to load form 11 UI tables: {e}"))
-                .into()
-        });
-        (db.clone(), m.hud.clone())
-    });
-    // Form 11 fills the game window and uses inclusive right and bottom edges.
-    let size = (
-        crate::screens::obj_direct::window_size(false).saturating_sub(1) as f32,
-        crate::screens::obj_direct::window_size(true).saturating_sub(1) as f32,
-    );
+    let (db, model) = mailbox(|m| (super::super::hud_model::layout(m).clone(), m.hud.clone()));
+    let size = super::super::hud_model::form_size();
     hud::Snapshot::read_with_db(&mut LiveHudHost { db: &db, model, size }, &db)
 }
 
@@ -177,19 +194,24 @@ pub(crate) fn dispatch_hud_action(form: Cpp, action: hud::Action) {
             unit.select(&mut host, shift);
         }
         hud::Action::SavedGroup { group, click } => {
-            let Some(occupied) = mailbox(|m| m.hud.saved_groups.get(group as usize).copied()) else { return };
+            let Some(saved) = mailbox(|m| m.hud.saved_groups.get(group as usize).copied()) else { return };
             crate::screens::shells_saved::hud_saved_group_click(
                 &mut crate::screens::game_cpp::Ffi,
                 group,
                 click,
-                occupied,
+                saved.occupied,
                 super::super::hud_model::record_saved_group,
             );
+        }
+        hud::Action::CancelPortrait { top } => {
+            if let Some(id) = mailbox(|m| m.hud.portrait.unit_id) {
+                crate::screens::portrait_ffi::cancel_hud(id, top);
+            }
         }
         hud::Action::Upgrade { control, right_button } => {
             let Some(mut improvement) = mailbox(|m| m.hud.improvement(control)) else { return };
             let last = improvement.last_message;
-            crate::screens::upgrade::dispatch_hud(form, &mut improvement, right_button);
+            crate::screens::upgrade::dispatch_hud(&mut improvement, right_button);
             if improvement.last_message != last {
                 mailbox(|m| m.hud.record_refusal(control, improvement.last_message));
             }

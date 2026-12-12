@@ -97,7 +97,8 @@ pub trait GraphHost {
     /// `DrawBorder(rect, thickness)`.
     fn border(&mut self, rect: UiRect, thickness: u32) -> i32;
     /// The virtual `DrawTitleText` (0), `DrawXAxisText` (1), `DrawYAxisText` (2), `DrawGridText` (3).
-    fn draw_text(&mut self, which: u32) -> i32;
+    fn draw_text(&mut self, label: GraphText) -> i32;
+    fn draw_grid_text(&mut self) -> i32;
 }
 
 /// `CopyData`'s layout of `rect` (the control's): the title centred at the top, the y label at the left, centred
@@ -272,10 +273,13 @@ pub(crate) fn draw_grid_text(
 /// that are on (`labels`: graph, x, y, grid), through the virtual draws; the last one's result.
 pub(crate) fn draw_texts(h: &mut impl GraphHost, labels: [bool; 4]) -> i32 {
     let mut result = 0;
-    for (which, on) in labels.iter().enumerate() {
-        if *on {
-            result = h.draw_text(which as u32);
+    for (label, on) in [GraphText::Title, GraphText::XAxis, GraphText::YAxis].into_iter().zip(labels) {
+        if on {
+            result = h.draw_text(label);
         }
+    }
+    if labels[3] {
+        result = h.draw_grid_text();
     }
     result
 }

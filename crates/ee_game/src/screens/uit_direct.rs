@@ -13,7 +13,6 @@
 
 use ee_ui::direct::{self, Cpp};
 use ee_ui::formobj::EeUiFormCall as F;
-use ee_ui::managerobj::EeUiManagerCall as M;
 
 fn ui(p: usize) -> Cpp {
     core::ptr::with_exposed_provenance_mut(p)
@@ -24,18 +23,9 @@ fn manager() -> Cpp {
     direct::manager_of(core::ptr::null_mut())
 }
 
-fn mgr(m: Cpp, call: M, a: isize) -> isize {
-    direct::manager_call(m, call, a, 0, 0)
-}
-
 /// `gUIManager->GetFormByID(id)`.
 fn form_by_id(id: u32) -> Cpp {
     direct::form_by_id(manager(), id as u32)
-}
-
-/// The background's form (`GetForm()`), NULL for an unknown background.
-fn bg_form(bg: usize) -> Cpp {
-    direct::with_background(ui(bg), |rec| rec.mForm).unwrap_or(core::ptr::null_mut())
 }
 
 /// `form->GetMouseLocation()` for the other direct modules.
@@ -54,17 +44,6 @@ fn ctl_form(c: usize) -> Cpp {
 /// The form's mouse location (`GetMouseLocation()`), (0, 0) for none.
 fn form_mouse(form: Cpp) -> (f32, f32) {
     direct::form_mouse_location(form).unwrap_or((0.0, 0.0))
-}
-
-// ---- the generic background's (ee_screens backgrounds_calls.rs)
-
-/// `(float)GetForm()->GetDesignedWidth()`.
-pub(crate) fn gb_designed_width(bg: usize) -> f32 {
-    direct::form_call(bg_form(bg), F::DesignedWidth, 0, 0) as u32 as f32
-}
-/// `(float)GetForm()->GetDesignedHeight()`.
-pub(crate) fn gb_designed_height(bg: usize) -> f32 {
-    direct::form_call(bg_form(bg), F::DesignedHeight, 0, 0) as u32 as f32
 }
 
 // ---- a control's form
@@ -117,7 +96,6 @@ pub(crate) fn manager_form(form: u32) -> usize {
 #[derive(Clone, Copy)]
 #[repr(u32)]
 pub(crate) enum Rec {
-    Background = 0,
     Portrait = 1,
     MiniMap = 2,
     Upgrade = 3,
@@ -185,25 +163,11 @@ macro_rules! with_rec {
 pub(crate) use with_rec;
 
 use crate::screens::hud_fields::{
-    EeScreensAttributeFields as AttF, EeScreensBackgroundFields as BgF, EeScreensMiniMapFields as MmF,
-    EeScreensPortraitFields as PtF, EeScreensStatusBarFields as SbaF, EeScreensStatusButtonObjects as SboF,
-    EeScreensUpgradeFields as UpF,
+    EeScreensAttributeFields as AttF, EeScreensMiniMapFields as MmF, EeScreensPortraitFields as PtF,
+    EeScreensStatusBarFields as SbaF, EeScreensStatusButtonObjects as SboF, EeScreensUpgradeFields as UpF,
 };
 use crate::screens::main_form_fields::EeScreensStatusButtonFields as SbbF;
 use crate::screens::ui_objects::EeScreensUiManagerFields as UmF;
-
-pub(crate) fn gb_set_opacity(bg: usize, opacity: f32) {
-    with_rec!(bg, Background, BgF, |r| r.mOpacity = opacity)
-}
-pub(crate) fn gb_set_flags(bg: usize, flags: u32) {
-    with_rec!(bg, Background, BgF, |r| r.mFrameFlags = flags as u32)
-}
-pub(crate) fn gb_set_scale_x(bg: usize, scale: f32) {
-    with_rec!(bg, Background, BgF, |r| r.mScaleX = scale)
-}
-pub(crate) fn gb_set_scale_y(bg: usize, scale: f32) {
-    with_rec!(bg, Background, BgF, |r| r.mScaleY = scale)
-}
 
 pub(crate) fn pt_level(p: usize) -> u64 {
     with_rec!(p, Portrait, PtF, |r| r.mLevel as u64)
@@ -234,28 +198,9 @@ pub(crate) fn att_queued(attr: usize) -> i64 {
 pub(crate) fn att_set_show(attr: usize, show: bool) {
     with_rec!(attr, Attribute, AttF, |r| r.mShowLevel = show)
 }
-pub(crate) fn att_show(attr: usize) -> bool {
-    with_rec!(attr, Attribute, AttF, |r| r.mShowLevel)
-}
 
 pub(crate) fn sba_set_pressed(bar: usize, pressed: bool) {
     with_rec!(bar, StatusBar, SbaF, |r| r.mPressed = pressed)
-}
-pub(crate) fn sba_set_show_count(bar: usize, show: bool) {
-    with_rec!(bar, StatusBar, SbaF, |r| r.mShowCount = show)
-}
-/// The status bar's queued count (its improvement button's).
-pub(crate) fn sba_queued(bar: usize) -> i64 {
-    with_rec!(bar, Upgrade, UpF, |r| r.mNumQueued as i64)
-}
-pub(crate) fn sba_copy_enabled(bar: usize) {
-    with_rec!(bar, StatusBar, SbaF, |r| r.mCopiedEnabled = r.mEnabled)
-}
-pub(crate) fn sba_copied_enabled(bar: usize) -> bool {
-    with_rec!(bar, StatusBar, SbaF, |r| r.mCopiedEnabled)
-}
-pub(crate) fn sba_show_count(bar: usize) -> bool {
-    with_rec!(bar, StatusBar, SbaF, |r| r.mShowCount)
 }
 /// Typed snapshot of an `EEUIFMGStatusButton` control's icon, availability, and queue count.
 pub(crate) struct HudStatusButtonState {
@@ -267,24 +212,9 @@ pub(crate) struct HudStatusButtonState {
     pub count: i32,
 }
 
-/// SetUnit(NULL) releases the button and clears the unit id, but leaves the old button field in place.
-pub(crate) fn hud_portrait_selected(ctl: Cpp) -> bool {
-    with_rec_ptr!(ctl, Portrait, PtF, |r| r.mUnitID != NO_UNIT)
-}
-
-/// Reads the button object icon ID of an `EEUICPortrait` control, if any.
-pub(crate) fn hud_portrait_icon_id(ctl: Cpp) -> Option<i32> {
-    let btn = with_rec_ptr!(ctl, Portrait, PtF, |r| r.mButton);
-    (!btn.is_null()).then(|| with_rec_ptr!(btn, ButtonObject, ButtonF, |r| r.mID))
-}
-
-/// Reads the live training/research (`mShowFirstBar`) and improvement (`mShowSecondBar`) progress fractions
-/// (`0.0..=1.0`) from the latest widths stored on the portrait.
-pub(crate) fn hud_portrait_progress(ctl: Cpp, width: f32) -> (Option<f32>, Option<f32>) {
-    with_rec_ptr!(ctl, Portrait, PtF, |r| {
-        let fraction = |w: f32| (w / width.max(1.0)).clamp(0.0, 1.0);
-        (r.mShowFirstBar.then(|| fraction(r.mBarWidths[0])), r.mShowSecondBar.then(|| fraction(r.mBarWidths[1])))
-    })
+/// A cancellation must target a living unit on the map.
+pub(crate) fn portrait_unit_alive(unit: usize) -> bool {
+    with_unit(unit, false, |u| u.hit_points() > 0 && u.has_tile_node())
 }
 
 pub(crate) fn pt_bar_width(p: usize, bar: usize, width: f32) {
@@ -313,43 +243,6 @@ pub(crate) fn hud_status_button_state(ctl: Cpp) -> HudStatusButtonState {
     HudStatusButtonState { hud_slot, icon_id, draw_icon, available, show_count, count }
 }
 
-/// Reads an editor diplomacy shell button's current stance (`EE_SCREENS_SKOP_DIPLOMACY_STATE`).
-#[cfg(not(test))]
-pub(crate) fn editor_diplomacy_state(ctl: Cpp) -> i64 {
-    if ctl.is_null() {
-        return 0;
-    }
-    // SAFETY: `ctl` is a live scenario-editor diplomacy `UIControl*`
-    unsafe {
-        crate::screens::shells_ffi::ee_screens_shell_op_at(
-            ctl,
-            crate::screens::shells_seditor::EE_SCREENS_SKOP_DIPLOMACY_STATE,
-            0,
-            0,
-            core::ptr::null_mut(),
-        )
-    }
-}
-
-/// Reads an editor player-color shell button's current color index (`EE_SCREENS_SKOP_COLOR`).
-#[cfg(not(test))]
-pub(crate) fn editor_color_index(ctl: Cpp) -> usize {
-    if ctl.is_null() {
-        return 0;
-    }
-    // SAFETY: `ctl` is a live scenario-editor color-button `UIControl*`
-    unsafe {
-        crate::screens::shells_ffi::ee_screens_shell_op_at(
-            ctl,
-            crate::screens::shells::EE_SCREENS_SKOP_COLOR,
-            0,
-            0,
-            core::ptr::null_mut(),
-        )
-        .max(0) as usize
-    }
-}
-
 pub(crate) fn sbt_object_clear(button: usize) {
     with_rec!(button, StatusButtonObjects, SboF, |r| r.mButtonObject = core::ptr::null_mut())
 }
@@ -359,30 +252,8 @@ pub(crate) fn sbt_set_button(button: usize, index: u32) {
 pub(crate) fn sbt_set_unit_id(button: usize, id: u32) {
     with_rec!(button, StatusButton, SbbF, |r| r.mUnitID = id as u32)
 }
-pub(crate) fn sbt_draw_icon(button: usize) -> bool {
-    with_rec!(button, StatusButton, SbbF, |r| r.mDrawIcon)
-}
-pub(crate) fn sbt_available(button: usize) -> bool {
-    with_rec!(button, StatusButton, SbbF, |r| r.mAvailable)
-}
-pub(crate) fn sbt_show_count(button: usize) -> bool {
-    with_rec!(button, StatusButton, SbbF, |r| r.mShowCount)
-}
 pub(crate) fn sbm_is_command(button: usize) -> bool {
     with_rec!(button, StatusButton, SbbF, |r| r.mIsCommand)
-}
-
-pub(crate) fn mm_set_show_flare(map: usize, show: bool) {
-    with_rec!(map, MiniMap, MmF, |r| r.mShowFlare = show)
-}
-pub(crate) fn mm_set_flare_blink(map: usize, blink: bool) {
-    with_rec!(map, MiniMap, MmF, |r| r.mFlareBlink = blink)
-}
-pub(crate) fn mm_show_flare(map: usize) -> bool {
-    with_rec!(map, MiniMap, MmF, |r| r.mShowFlare)
-}
-pub(crate) fn mm_flare_blink(map: usize) -> bool {
-    with_rec!(map, MiniMap, MmF, |r| r.mFlareBlink)
 }
 
 pub(crate) fn um_set_in_editor(manager: usize) {
@@ -973,12 +844,6 @@ pub(crate) fn ghost_type(ghost: u32) -> u32 {
     { ClassView::of(&t, class as u64) }.map_or(0, |c| c.unit_type() as u32)
 }
 
-/// `reinterpret_cast<const UIDbDataForms*>(data)->mFormID` (`uint32_t` of the `int32_t`).
-pub(crate) fn um_form_data_id(data: usize) -> u32 {
-    // SAFETY: the shim's contract: a live form record
-    unsafe { (*ui(data).cast::<ee_ui::formobj::DbForm>()).form_id as u32 }
-}
-
 // ---- gWorld's flags and counts, a unit's player and tile node, the form's mouse mode (the world's members the
 // layout places; the form's record)
 
@@ -1114,10 +979,6 @@ pub(crate) fn md_is_caster(rec: usize) -> bool {
     let caster = with_rec_ptr!(calamity, Action, GaF, |r| r.mCasterID);
     with_unit(first, false, |u| u.id() == caster as u32)
 }
-/// `MFB(form)->mUnitInfoBackground`.
-pub(crate) fn mfb_unit_info(form: usize) -> usize {
-    with_rec!(form, MainFormObjects, MfO, |r| r.mUnitInfoBackground as usize)
-}
 pub(crate) fn upb_cost_label(button: usize) -> usize {
     with_rec!(button, Upgrade, UpF, |r| r.mCostLabel as usize)
 }
@@ -1133,15 +994,6 @@ pub(crate) fn sbt_set_f13x(button: usize, value: f32) {
     with_rec!(button, StatusButton, SbbF, |r| {
         r.mF134 = value;
         r.mF138 = value;
-    })
-}
-/// The four camera lines' flags.
-pub(crate) fn mm_set_lines(map: usize, draw: bool) {
-    with_rec!(map, MiniMap, MmF, |r| {
-        r.mDrawLine0 = draw;
-        r.mDrawLine1 = draw;
-        r.mDrawLine2 = draw;
-        r.mDrawLine3 = draw;
     })
 }
 pub(crate) fn mm_action(map: usize) -> usize {
@@ -1238,7 +1090,10 @@ pub(crate) fn improvement_step(unit: usize, attribute: i64) -> f32 {
     up_factor(attribute, unit).map_or(0.0, |f| f.mOffset)
 }
 pub(crate) fn up_cost_factor(call: usize, unit: usize) -> f32 {
-    up_factor(up_attribute(call), unit).map_or(0.0, |f| f.mScale)
+    improvement_cost_factor(unit, up_attribute(call))
+}
+pub(crate) fn improvement_cost_factor(unit: usize, attribute: i64) -> f32 {
+    up_factor(attribute, unit).map_or(0.0, |f| f.mScale)
 }
 /// `gUnitClassTable[R(rec)->mNode->mData->mUnitClass] != NULL`.
 pub(crate) fn mf_node_class_exists(rec: usize) -> bool {
@@ -1408,19 +1263,6 @@ pub(crate) fn sf_slot_set(control: usize, slot: u32, value: usize) {
             *p = ui(value);
         }
     })
-}
-/// The slots' address.
-pub(crate) fn sf_slots(control: usize) -> usize {
-    with_rec!(control, ShellSlots, SlotsF, |r| r.mSlots.as_mut_ptr() as usize)
-}
-
-// ---- the generic background's tint (its record's `mColor`) (LLE/UI round 4, fork D)
-
-/// `mColor = *color` (a `GEColor`: three floats).
-pub(crate) fn gb_set_color(bg: usize, color: usize) {
-    // SAFETY: the shim's contract: a live colour
-    let c = unsafe { *ui(color).cast::<[f32; 3]>() };
-    with_rec!(bg, Background, BgF, |r| r.mColor = c)
 }
 
 // ---- the status box's icons (hud_fields.rs' `ee_screens_icon_bitmap`),

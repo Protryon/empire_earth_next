@@ -1,37 +1,5 @@
 // The tables (lle_hosts.rs; UI lane round 14): per class, its ops' C++ shims.
 tables! {
-    /// the backgrounds' calls out (the form's questions, locks and redraws, the virtuals, the bitmaps)
-    background {
-        BgAdd => x chains::bg_add,
-        BgWindow => x crate::lle_cpp::gecalls::bg_window,
-        BgExclusive => x chains::bg_exclusive,
-        BgFormCurrent => x chains::bg_form_current,
-        BgLock => x chains::bg_lock,
-        BgRedraw => x chains::bg_redraw,
-        BgDirty => x chains::bg_dirty,
-        BgVirtStretched => x chains::bg_stretched,
-        BgVirtTiled => x chains::bg_tiled,
-        BgBitmapNew => x own::bitmap_new,
-        BgBitmapRelease => x chains::ref_release_a,
-        BgBitmapTexture => x crate::lle_cpp::gecalls::bg_bitmap_texture,
-        BgBitmapSetTexture => x crate::lle_cpp::gecalls::bg_bitmap_set_texture,
-        BgFormRect => x chains::bg_form_rect,
-        BgFormFade => x chains::bg_form_fade,
-    }
-    /// the background table's calls out (the file, an entry's new and delete, the manager)
-    bg_table {
-        BgtFileOpen => x crate::lle_cpp::gecalls::file_open_o,
-        BgtFileCount => x bg_table_file_count,
-        BgtFileRead => x crate::lle_cpp::gecalls::file_read_o,
-        BgtFileClose => x crate::lle_cpp::gecalls::file_close_o,
-        BgtNew => x crate::lle_cpp::gecalls::bgt_new,
-        BgtDelete => x crate::lle_cpp::gecalls::bgt_delete,
-        BgtForm => x chains::bgt_form,
-        BgtTextureDepth => x chains::bgt_texture_depth,
-        BgtEntryAlpha => x chains::bgt_entry_alpha,
-        BgtEntryFormId => x chains::bgt_entry_form_id,
-        BgtMake => x bgt_make,
-    }
     /// the button's own ops (its virtuals, the sounds, the label, the radio group, the polls, the stretch)
     button {
         ButtonDown => x chains::obj_button_down,
@@ -123,11 +91,6 @@ tables! {
         BitmapRelease => x chains::ref_release_a,
         FormLockEnter => x own::lock_enter,
         FormLockLeave => x own::lock_leave,
-        MgrSoundStop => x crate::lle_cpp::gecalls::mgr_sound_stop,
-        MgrSoundUnload => x crate::lle_cpp::gecalls::mgr_sound_unload,
-        MgrSoundLoad => x crate::lle_cpp::gecalls::mgr_sound_load,
-        MgrSoundPlay => x crate::lle_cpp::gecalls::mgr_sound_play,
-        MgrSoundParameters => x crate::lle_cpp::gecalls::mgr_sound_parameters,
     }
     /// the events' calls out (the virtuals on the record, the events file's reads)
     event {
@@ -190,17 +153,6 @@ tables! {
         FormGroupDelete => x crate::lle_cpp::gecalls::form_group_delete,
         FormGroupAdd => x chains::form_group_add,
         FormGroupRemove => x chains::form_group_remove,
-        FormBgPriority => x chains::form_bg_priority,
-        FormBgId => x chains::form_bg_id,
-        FormBgVisible => x chains::form_bg_visible,
-        FormBgRect => x chains::form_bg_rect,
-        FormBgOpen => x chains::form_bg_open,
-        FormBgClose => x chains::form_bg_close,
-        FormBgDelete => x crate::lle_cpp::gecalls::form_bg_delete,
-        FormBgDraw => x chains::form_bg_draw,
-        FormBgLoad => x chains::form_bg_load,
-        FormBgUnload => x chains::form_bg_unload,
-        FormBgRelayout => x chains::form_bg_relayout,
         FormHotKeyAlways => x chains::form_hot_key_always,
         FormHotKeyKeys => x chains::form_hot_key_keys,
         FormHotKeyKey => x chains::form_hot_key_key,
@@ -237,8 +189,6 @@ tables! {
         FormWindowHeight => x crate::lle_cpp::gecalls::form_window_height,
         FormManagerProcessEvents => x chains::form_manager_process_events,
         FormManagerAddDirty => x chains::form_manager_add_dirty,
-        FormMusicStop => x chains::form_music_stop,
-        FormMusicStart => x crate::lle_cpp::gecalls::form_music_start,
         FormNow => x own::now,
         FormLockDelete => x own::lock_delete,
         FormLockEnter => x own::lock_enter,
@@ -421,7 +371,6 @@ tables! {
         PartSetBgColor => x chains::ctl_set_bg_color,
         BgOpacity => x chains::obj_bg_opacity,
         CtlTabbedTo => x chains::obj_tabbed_to,
-        CtlVirtDrawBorder => x chains::ctl_draw_border,
         CtlVirtMouseDown => x chains::obj_mouse_down,
         CtlBgRhombusOpacity => x fields::bg_rhombus_opacity,
     }

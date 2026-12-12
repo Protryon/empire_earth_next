@@ -40,7 +40,6 @@ fn unknown_objects_answer_nothing() {
     assert!(edit_call(x, EeUiEditCall::Clear, 0, 0).is_none());
     assert!(slider_call(x, EeUiSliderCall::CurrentRangeValue, 0, 0).is_none());
     assert_eq!(group_call(x, EeUiEntityGroupCall::Enable, 0), 0);
-    assert_eq!(background_call(x, EeUiBgCall::SetVisibility, 1, 0), 0);
 }
 
 unsafe fn quiet(_: *mut c_void, _: EeUiOp, _: isize, _: isize, _: isize, _: isize, _: *mut f32) -> isize {
@@ -72,15 +71,4 @@ fn texts() {
     assert_eq!(unsafe { c_bytes(c"xy".as_ptr() as *const c_void) }, b"xy");
     // SAFETY: NULL
     assert!(unsafe { c_bytes(core::ptr::null()) }.is_empty());
-}
-
-#[test]
-fn a_background_is_found_by_its_cpp_pointer_not_its_record() {
-    // the record is registered by its handle pointer
-    let (rec, cpp) = (0x7a00usize as *mut EeUiBackgroundFields, p(0x79f8));
-    put_background(cpp, rec);
-    assert_eq!(background_fields(cpp), rec);
-    assert!(background_fields(rec as *mut c_void).is_null());
-    forget_background(cpp);
-    assert!(background_fields(cpp).is_null());
 }

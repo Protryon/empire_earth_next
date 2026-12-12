@@ -29,6 +29,13 @@ impl EditorFormHost for Host {
 }
 
 impl SeplHost for Host {
+    fn technology_lists(
+        &mut self,
+        request: crate::screens::editor_players::tech::Request,
+    ) -> crate::screens::editor_players::tech::Lists {
+        request.run()
+    }
+
     fn player_changed(&mut self) {
         player_changed();
     }
@@ -160,12 +167,103 @@ pub(crate) fn player_changed() {
     }
 }
 
+pub(crate) fn game_options(shell: usize) -> Option<crate::screens::editor_players::options::GameOptions> {
+    read_editor(shell, |form| form.model.lock().game_options)
+}
+
+pub(crate) fn diplomacy_grid(shell: usize) -> Option<(crate::screens::editor_players::DiplomacyGrid, usize)> {
+    read_editor(shell, |form| {
+        let model = form.model.lock();
+        (model.diplomacy.clone(), model.player_counts.count() as usize)
+    })
+}
+
+fn show_pair_help(id: i32, delay: u32) {
+    record_help(crate::screens::hud_direct::resource_string(i64::from(id)).unwrap_or_default(), delay);
+}
+
+pub(crate) fn toggle_diplomacy(shell: usize, control: u32) {
+    let mut help = None;
+    update_model(shell, |model| {
+        if let Some(stance) = model.diplomacy.toggle(control) {
+            if model.diplomacy.hovered == Some(control) {
+                help = Some(stance.help());
+            }
+        }
+    });
+    if let Some(id) = help {
+        show_pair_help(id, 0);
+    }
+}
+
+/// Start the delay once per pair, including when crossing two cells with the same stance.
+pub(crate) fn hover_diplomacy(shell: usize, x: i32, y: i32) {
+    use crate::screens::editor_players::{DiplomacyGrid, PlayerPage};
+    let mut changed = None;
+    update_model(shell, |model| {
+        let control = if model.current_tab == crate::screens::editor_groups::TAB_PLAYERS as usize
+            && model.player_page == PlayerPage::Options
+        {
+            DiplomacyGrid::hit(x, y, model.player_counts.count())
+        } else {
+            None
+        };
+        if model.diplomacy.hovered != control {
+            model.diplomacy.hovered = control;
+            changed = Some(control.and_then(|id| model.diplomacy.stance(id)).map(|pair| pair.help()));
+        }
+    });
+    match changed {
+        Some(Some(id)) => show_pair_help(id, 600),
+        Some(None) => record_help(&[], 0),
+        None => {}
+    }
+}
+
 pub(crate) fn player_counts(shell: usize) -> crate::screens::editor_players::PlayerCounts {
     read_editor(shell, |form| form.model.lock().player_counts).unwrap_or_default()
 }
 
+pub(crate) fn technologies(
+    shell: usize,
+) -> Option<(crate::screens::editor_players::tech::Lists, u32, crate::screens::editor_players::TechFilter, bool)> {
+    read_editor(shell, |form| {
+        let model = form.model.lock();
+        (model.tech_lists.clone(), model.player_selector.index() as u32, model.tech_filter, model.display_epochs)
+    })
+}
+
 pub(crate) fn tech_filter(shell: usize) -> crate::screens::editor_players::TechFilter {
     read_editor(shell, |form| form.model.lock().tech_filter).unwrap_or_default()
+}
+
+pub(crate) fn player_slider(shell: usize, id: u32) -> Option<crate::screens::editor_players::options::PlayerSlider> {
+    read_editor(shell, |form| form.model.lock().player_slider(id).copied()).flatten()
+}
+
+pub(crate) fn player_engine(shell: usize, row: usize) -> crate::screens::editor_players::engine::EngineChoice {
+    read_editor(shell, |form| form.model.lock().player_engines[row]).unwrap_or_default()
+}
+
+pub(crate) fn player_epochs(shell: usize, row: usize) -> crate::screens::editor_players::epochs::EpochRange {
+    read_editor(shell, |form| form.model.lock().player_epochs[row]).unwrap_or_default()
+}
+
+pub(crate) fn player_identity(shell: usize, player: usize) -> crate::screens::editor_players::PlayerIdentity {
+    read_editor(shell, |form| form.model.lock().player_identities[player].clone()).unwrap_or_default()
+}
+
+pub(crate) fn player_resource(shell: usize, field: crate::screens::editor_players::PlayerResource) -> (bool, String) {
+    read_editor(shell, |form| {
+        let model = form.model.lock();
+        let (shown, text) = field.read(&model.player_resources);
+        (shown, text.to_owned())
+    })
+    .unwrap_or_default()
+}
+
+pub(crate) fn player_check(shell: usize, check: crate::screens::editor_players::PlayerCheck) -> (bool, bool) {
+    read_editor(shell, |form| check.state(&form.model.lock().player_checks)).unwrap_or_default()
 }
 
 pub(crate) fn display_epochs(shell: usize) -> bool {
@@ -202,6 +300,23 @@ pub(crate) fn player_page(shell: usize) -> crate::screens::editor_players::Playe
 
 pub(crate) fn unit_palette(shell: usize) -> crate::screens::editor_unit::UnitPalette {
     read_editor(shell, |form| form.model.lock().unit_palette).unwrap_or_default()
+}
+
+pub(crate) fn unit_classes(shell: usize) -> crate::screens::editor_unit::classes::UnitClasses {
+    read_editor(shell, |form| form.model.lock().unit_classes.clone()).unwrap_or_default()
+}
+
+pub(crate) fn select_unit_class(shell: usize, line: usize) {
+    use crate::screens::editor_calls::{segr_tab, seun_call};
+    let group = read_editor(shell, |form| {
+        if !form.model.lock().unit_classes.select(line) {
+            return 0;
+        }
+        form.get(EE_SCREENS_SEFM_GROUP + 3)
+    });
+    if let Some(group) = group.filter(|&g| g != 0) {
+        seun_call(segr_tab(group), crate::screens::editor_unit_ffi::EE_SCREENS_SEUN_SELECT, 0, 0);
+    }
 }
 
 pub(crate) fn unit_filters(shell: usize) -> crate::screens::editor_unit::UnitFilters {
@@ -302,7 +417,7 @@ pub(crate) fn update_brush(edit: impl FnOnce(&mut EditorBrush)) {
 /// form kind host): its Rust object's; `None` for the slots it does not override (UIForm's run). `f` a rectangle in
 /// `UIF4`'s order.
 #[cfg(not(test))]
-pub(crate) fn editor_slot(form: *mut c_void, slot: ee_ui::formobj::EeUiFormSlot, f: *mut f32) -> Option<isize> {
+pub(crate) fn editor_slot(form: *mut c_void, slot: ee_ui::formobj::EeUiFormSlot, _f: *mut f32) -> Option<isize> {
     use ee_ui::formobj::EeUiFormSlot as S;
     let o = editors().get(&(form as usize)).copied()? as *mut EeScreensSeForm;
     let call = |what: u32, r: *const f32| {
@@ -314,11 +429,6 @@ pub(crate) fn editor_slot(form: *mut c_void, slot: ee_ui::formobj::EeUiFormSlot,
         S::Open => {
             call(EE_SCREENS_SEFM_OPEN, core::ptr::null());
             0
-        }
-        S::DrawBackground => {
-            // SAFETY: ee_ui_form_virtual's four floats (bottom, left, right, top)
-            let r = unsafe { [*f.add(1), *f.add(3), *f.add(2), *f] };
-            call(EE_SCREENS_SEFM_DRAW_BACKGROUND, r.as_ptr())
         }
         S::Close => {
             // SAFETY: the live editor form
@@ -394,7 +504,7 @@ pub unsafe fn ee_screens_sefm_selected(form: *const EeScreensSeForm, index: isiz
 
 /// One of the form's members (`EE_SCREENS_SEFM_BUILD` ...): `a` its number (a flag, the tab's control group | its
 /// tab << 8), `p` its object (a unit, a load event), `r` its rectangle (four floats or
-/// NULL). Returns the member's result (`DrawBackground`'s, the trigger-only save's) or whether the form's own
+/// NULL). Returns the member's result (the trigger-only save's) or whether the form's own
 /// `UpdateKeyboard` / `UpdateMouse` runs.
 ///
 /// # Safety
@@ -426,7 +536,6 @@ pub unsafe fn ee_screens_sefm_call(
         EE_SCREENS_SEFM_POST_SHOW_LOADED => f.post_suspended(h, EE_SCREENS_SEFM_POST_40C, p),
         EE_SCREENS_SEFM_OPEN => f.open(h),
         EE_SCREENS_SEFM_COPY_DATA => f.copy_data(h),
-        EE_SCREENS_SEFM_DRAW_BACKGROUND => return f.draw_background(h, rect),
         EE_SCREENS_SEFM_UPDATE_KEYBOARD => return i32::from(f.update_keyboard(h)),
         EE_SCREENS_SEFM_UPDATE_MOUSE => return i32::from(f.update_mouse(h)),
         EE_SCREENS_SEFM_SELECT_UNIT => f.select_unit(h, p),

@@ -89,33 +89,9 @@ fn the_briefing_sound() {
 
 #[test]
 fn the_scenario_backdrop() {
-    // the same picture: kept
     let mut f = Fake::default();
-    f.answer("form_background", &[30]).answer("spec_new", &[70]).text("spec_file", b"map1");
-    f.text("background_texture_file", b"Scenarios\\map1");
-    run(&mut f, EE_SCREENS_GAME_SI_MAP_BACKDROP, 0, 0, 0);
-    assert_eq!(f.log.last().unwrap(), "background_texture_file(30, out)");
-    assert_eq!(f.log[0], "form_background(256, 4294967294)");
-    // another one: removed, the new one made when the map opens
-    let mut f = Fake::default();
-    f.answer("form_background", &[30]).answer("spec_new", &[70]).text("spec_file", b"map2");
-    f.text("background_texture_file", b"Scenarios\\map1").answer("intro_open_map", &[1]);
-    f.answer("map_background_new", &[31]);
-    run(&mut f, EE_SCREENS_GAME_SI_MAP_BACKDROP, 0, 0, 0);
-    let tail: Vec<&str> = f.log[6..].iter().map(|s| s.as_str()).collect();
-    assert_eq!(tail[0], "form_remove_background(256, 30)");
-    assert_eq!(tail[1], "intro_open_map()");
-    assert_eq!(tail[2], "form_lock_background(256)");
-    assert!(tail[3].starts_with("map_background_new(4294967294, \"Scenarios\\\\map2\", "), "{}", tail[3]);
-    assert!(tail[3].ends_with(", 256, 2)"));
-    assert_eq!(tail[4..], ["background_open(31)", "form_unlock_background(256)"]);
-}
-
-#[test]
-fn the_backdrop_description() {
-    let d = backdrop_description();
-    assert_eq!((d.pixel_depth, d.surface_volatility, d.frame_format, d.num_mip_levels_to_drop), (16, 1, 0, 0));
-    assert!(d.has_alpha && d.create_mipmaps && d.use_texture_pack && !d.is_3d_renderable);
+    f.answer("spec_new", &[70]).text("spec_file", b"map1");
+    assert_eq!(intro_map_file(&mut f), b"Scenarios\\map1");
 }
 
 #[test]
@@ -149,14 +125,15 @@ fn the_campaign_backdrop() {
     let mut f = Fake::default();
     f.text("campaign_background_image", b"bg.jpg").text("scenario_prefix", b"P\\");
     f.answer("data_find_file", &[1]);
-    run(&mut f, EE_SCREENS_GAME_CS_MAP_BACKDROP, 0, 0, 0);
+    campaign_backdrop(&mut f, |_, _| panic!("missing file was shown"));
     assert_eq!(f.log[2], "data_find_file(\"Scenarios\\\\P\\\\bg.jpg\", out)");
     assert_eq!(f.log.len(), 3);
     let mut f = Fake::default();
-    f.text("campaign_background_image", b"bg.jpg").out("data_find_file", 66).answer("map_background_new", &[31]);
-    run(&mut f, EE_SCREENS_GAME_CS_MAP_BACKDROP, 0, 0, 0);
-    assert_eq!(f.log[3], "form_lock_background(256)");
-    assert_eq!(f.log[5..], ["background_open(31)", "form_unlock_background(256)", "spec_delete(66)"]);
+    f.text("campaign_background_image", b"bg.jpg").out("data_find_file", 66);
+    let mut selected = Vec::new();
+    campaign_backdrop(&mut f, |_, file| selected = file.to_vec());
+    assert_eq!(selected, b"Scenarios\\bg.jpg");
+    assert_eq!(f.log[3], "spec_delete(66)");
 }
 
 #[test]

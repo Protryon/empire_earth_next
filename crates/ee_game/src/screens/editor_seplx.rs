@@ -1,8 +1,6 @@
 //! The player tab's host ops that were C++ bodies in `Scenario Editor/EESERBUnitTypes.cpp` (the scenario editor
 //! lane's round 4): the civilization combo's fill, pick and apply (`SeplCivFill`, `SeplCivSelect`, `SeplCivApply`),
-//! the epochs' combo fill, the diplomacy buttons' bitmaps (`SeplDiplomacyLoad`, `SeplDiplomacyRelease`) and their
-//! state shown (`EESEDiplomacyShow`); composed here of single C++ statements (`EE_SCREENS_SEPX_*` from 200,
-//! `ee_screenscpp_sepx`) and the toolkit's Rust (`EE_SCREENS_SEPX_R_*`, answered by [`direct`]) in the C++'s order.
+//! and the epochs' combo fill.
 
 // (the casts of the C `unsigned long`s are no-ops on Windows and conversions on LP64)
 #![allow(clippy::unnecessary_cast)]
@@ -30,25 +28,8 @@ pub const EE_SCREENS_SEPX_PLAYER_CIV_CLEAR: u32 = 208;
 pub const EE_SCREENS_SEPX_PLAYER_CIV_POINTS: u32 = 209;
 pub const EE_SCREENS_SEPX_PLAYER_SET_CIV: u32 = 210;
 pub const EE_SCREENS_SEPX_PLAYER_APPLY_CIV: u32 = 211;
-/// The host's lines: cleared, the text pushed, p0's `AppendStringArray(them)`.
+/// Clear the host's pending lines.
 pub const EE_SCREENS_SEPX_LINES_CLEAR: u32 = 212;
-pub const EE_SCREENS_SEPX_LINES_PUSH: u32 = 213;
-pub const EE_SCREENS_SEPX_COMBO_APPEND_LINES: u32 = 214;
-/// The diplomacy bitmaps `sSeplDiplomacy[i0][i1]`: the editor p0's button texture's `GetWidth()`; `new GEBitmap`;
-/// `SetTexture(the texture, the editor's screen)`; `SetTextureCoordinates((f0, f2), (f1, f2), (f0, f3), (f1, f3))`;
-/// `SetXYScale(f0, f0)`; `Dereference()`.
-pub const EE_SCREENS_SEPX_DIPLO_WIDTH: u32 = 215;
-pub const EE_SCREENS_SEPX_DIPLO_NEW: u32 = 216;
-pub const EE_SCREENS_SEPX_DIPLO_TEXTURE: u32 = 217;
-pub const EE_SCREENS_SEPX_DIPLO_COORDS: u32 = 218;
-pub const EE_SCREENS_SEPX_DIPLO_SCALE: u32 = 219;
-pub const EE_SCREENS_SEPX_DIPLO_RELEASE: u32 = 220;
-/// The button p0's `SetPressedBitmap(sSeplDiplomacy[2][i0])`, `SetFocusedBitmap([1][i0])`, `SetNormalBitmap([0][i0])`,
-/// `GetForm()->UpdateHelpString()`.
-pub const EE_SCREENS_SEPX_DIPLO_PRESSED: u32 = 221;
-pub const EE_SCREENS_SEPX_DIPLO_FOCUSED: u32 = 222;
-pub const EE_SCREENS_SEPX_DIPLO_NORMAL: u32 = 223;
-pub const EE_SCREENS_SEPX_DIPLO_UPDATE_HELP: u32 = 224;
 /// The maker's text and lines (the C++'s `SeplText`, `SeplComboLines`, `SeplMaxPlayerLines`, `SeplEpochLines`, built
 /// here before a making statement, [`prestep`]): the text the next statements take (`sSepxText`); the host's lines
 /// swapped with the pending ones (`sSeplLines`), the pending ones cleared, a pending line pushed.
@@ -68,7 +49,6 @@ pub const EE_SCREENS_SEPX_R_COMBO_LINES: u32 = 304;
 pub const EE_SCREENS_SEPX_R_COMBO_LINE: u32 = 305;
 pub const EE_SCREENS_SEPX_R_COMBO_LABEL: u32 = 306;
 pub const EE_SCREENS_SEPX_R_COMBO_SET_LABEL: u32 = 307;
-pub const EE_SCREENS_SEPX_R_HELP_ID: u32 = 308;
 
 /// The strings (ee/EEStringIDs.h; EESERBUnitTypes.cpp asserts them).
 pub const EE_SCREENS_SEPX_IDS_NONE: i64 = 13001;
@@ -81,11 +61,6 @@ pub const EE_SCREENS_SEPX_IDS_UNIT_FAMILY_FIRST: i64 = 31951;
 fn st(x: &mut Sepx, op: u32, p0: usize, a: [i32; 4]) -> i32 {
     let mut a = a;
     x(op, [p0, 0, 0], &mut a, &mut [0.0; 4])
-}
-
-fn st_f(x: &mut Sepx, op: u32, p0: usize, a: [i32; 4], f: [f32; 4]) -> i32 {
-    let (mut a, mut f) = (a, f);
-    x(op, [p0, 0, 0], &mut a, &mut f)
 }
 
 /// A statement taking a text (p1 its bytes, i2 their count).
@@ -196,71 +171,6 @@ pub fn civ_apply(x: &mut Sepx, combo: usize, player: i32) -> bool {
     false
 }
 
-/// The epochs' combo: the titles from epoch `first` on, replacing its lines.
-pub fn fill_epochs(x: &mut Sepx, combo: usize, first: i32) {
-    let mut title = Vec::new();
-    st(x, EE_SCREENS_SEPX_LINES_CLEAR, 0, [0; 4]);
-    let mut e = first as u32;
-    while (e as i64) < ee_sim::tech::tech_ids::ee_tech_epoch_count() as i64 {
-        get_string(ee_sim::tech::tech_ids::ee_tech_epoch_title_id(e as i32) as i64, &mut title);
-        st_text(x, EE_SCREENS_SEPX_LINES_PUSH, 0, 0, &title);
-        e += 1;
-    }
-    st(x, EE_SCREENS_SEPX_R_COMBO_CLEAR, combo, [0; 4]);
-    st(x, EE_SCREENS_SEPX_COMBO_APPEND_LINES, combo, [0; 4]);
-}
-
-/// `SeplDiplomacyLoad`: the normal, focused and pressed bitmaps for allies (0) and enemies (1) cut from the editor's
-/// button texture.
-pub fn diplomacy_load(x: &mut Sepx, editor: usize) {
-    let width = st(x, EE_SCREENS_SEPX_DIPLO_WIDTH, editor, [0; 4]) as u32 as f32;
-    let top = 230.0f32 / width;
-    let bottom = 253.0f32 / width;
-    let scale = 23.0f32 / width;
-    for i in 0..2i32 {
-        let x0 = i as f32 * 46.0f32;
-        let left = x0 / width;
-        let right = (x0 + 23.0f32) / width;
-        let pressed_right = (x0 + 46.0f32) / width;
-        // normal, pressed, focused (the original's order): the pressed cell is the one right of the normal
-        let cells = [(left, right), (right, pressed_right), (left, right)];
-        let slots = [0, 2, 1];
-        for k in 0..3 {
-            let a = [slots[k], i, 0, 0];
-            st(x, EE_SCREENS_SEPX_DIPLO_NEW, editor, a);
-            st(x, EE_SCREENS_SEPX_DIPLO_TEXTURE, editor, a);
-            st_f(x, EE_SCREENS_SEPX_DIPLO_COORDS, editor, a, [cells[k].0, cells[k].1, top, bottom]);
-            st_f(x, EE_SCREENS_SEPX_DIPLO_SCALE, editor, a, [scale, 0.0, 0.0, 0.0]);
-        }
-    }
-}
-
-/// `SeplDiplomacyRelease`.
-pub fn diplomacy_release(x: &mut Sepx) {
-    for i in 0..2 {
-        for slot in [0, 2, 1] {
-            st(x, EE_SCREENS_SEPX_DIPLO_RELEASE, 0, [slot, i, 0, 0]);
-        }
-    }
-}
-
-/// `EESEDiplomacyShow`: a diplomacy button's bitmaps and help text for its state, then the form's help text when
-/// `help`.
-pub fn diplomacy_show(x: &mut Sepx, button: usize, state: u32, help: bool) {
-    let a = [state as i32, 0, 0, 0];
-    st(x, EE_SCREENS_SEPX_DIPLO_PRESSED, button, a);
-    st(x, EE_SCREENS_SEPX_DIPLO_FOCUSED, button, a);
-    st(x, EE_SCREENS_SEPX_DIPLO_NORMAL, button, a);
-    if state == 0 {
-        st(x, EE_SCREENS_SEPX_R_HELP_ID, button, [EE_SCREENS_SEPX_IDS_PLAYERS_CURRENTLY_ALLIES, 0, 0, 0]);
-    } else if state == 1 {
-        st(x, EE_SCREENS_SEPX_R_HELP_ID, button, [EE_SCREENS_SEPX_IDS_PLAYERS_CURRENTLY_ENEMIES, 0, 0, 0]);
-    }
-    if help {
-        st(x, EE_SCREENS_SEPX_DIPLO_UPDATE_HELP, button, [0; 4]);
-    }
-}
-
 /// Whether the making or setting statement `op` takes the maker's text or lines ([`prestep`]).
 pub fn needs_prestep(op: u32) -> bool {
     use crate::screens::editor_sepl::*;
@@ -271,35 +181,18 @@ pub fn needs_prestep(op: u32) -> bool {
             | EE_SCREENS_SEPX_MAKE_RADIO
             | EE_SCREENS_SEPX_EDIT_TEXT
             | EE_SCREENS_SEPX_BUTTON_TEXT
-            | EE_SCREENS_SEPX_MAKE_COMBO_EPOCHS
             | EE_SCREENS_SEPX_MAKE_SHELL_COMBO
             | EE_SCREENS_SEPX_MAKE_SCENARIO_COMBO
             | EE_SCREENS_SEPX_MAKE_PLAIN_COMBO
     )
 }
 
-/// The language string `id`, empty when there is none (`GetString` into a fresh string).
-fn string_or_empty(id: i64) -> Vec<u8> {
-    resource_string(id).unwrap_or_default().to_vec()
-}
-
-/// Before the maker's statement `op` on the record `c`: the text it takes (`SeplText` of the record's kind, string
-/// and number) or the lines its combo box is made with (the epochs' titles, the counts 2..16 in the record's text,
-/// the pending lines, the record's strings).
+/// Prepare a newly made control's text or pending lines.
 pub fn prestep(x: &mut Sepx, op: u32, c: &EeScreensSeplCtl) {
     use crate::screens::editor_direct::sepl_text;
     use crate::screens::editor_map::EE_SCREENS_SEPL_COMBO_LINES_PENDING;
     use crate::screens::editor_sepl::*;
-    let push = |x: &mut Sepx, line: &[u8]| {
-        st_text(x, EE_SCREENS_SEPX_LINES_PUSH, 0, 0, line);
-    };
     match op {
-        EE_SCREENS_SEPX_MAKE_COMBO_EPOCHS => {
-            st(x, EE_SCREENS_SEPX_LINES_CLEAR, 0, [0; 4]);
-            for e in 0..ee_sim::tech::tech_ids::ee_tech_epoch_count().max(0) {
-                push(x, &string_or_empty(ee_sim::tech::tech_ids::ee_tech_epoch_title_id(e) as i64));
-            }
-        }
         EE_SCREENS_SEPX_MAKE_SHELL_COMBO | EE_SCREENS_SEPX_MAKE_SCENARIO_COMBO | EE_SCREENS_SEPX_MAKE_PLAIN_COMBO => {
             st(x, EE_SCREENS_SEPX_LINES_CLEAR, 0, [0; 4]);
             if c.extra[1] == EE_SCREENS_SEPL_COMBO_LINES_PENDING {
@@ -325,18 +218,6 @@ pub fn compose(x: &mut Sepx, op: u32, p: [usize; 3], i: &mut [i32; 4], _f: &mut 
             0
         }
         EE_SCREENS_SEPL_OP_CIV_APPLY => civ_apply(x, p[0], i[0]) as i32,
-        EE_SCREENS_SEPL_OP_FILL_EPOCHS => {
-            fill_epochs(x, p[0], i[0]);
-            0
-        }
-        EE_SCREENS_SEPL_OP_LOAD_BITMAPS => {
-            diplomacy_load(x, p[0]);
-            0
-        }
-        EE_SCREENS_SEPL_OP_RELEASE_BITMAPS => {
-            diplomacy_release(x);
-            0
-        }
         crate::screens::editor_map::EE_SCREENS_SEPL_OP_LINE_PUSH => {
             let line = crate::screens::editor_direct::sepl_text(i[0] as u32, i[1] as u32, i[2] as i32);
             st_text(x, EE_SCREENS_SEPX_PENDING_PUSH, 0, 0, &line);
@@ -384,19 +265,8 @@ pub fn direct(op: u32, p: [usize; 3], i: &mut [i32; 4]) -> Option<i32> {
             label_set_text(label, &text_in());
             0
         }
-        EE_SCREENS_SEPX_R_HELP_ID => {
-            d::with_fields(c, |r| r.mStringTableID = i[0] as u32);
-            0
-        }
         _ => return None,
     })
-}
-
-/// `EESEDiplomacyShow` (the shell's `gEEUIShellDiplomacyShow`, ee/EEUIShell.h): `button`'s bitmaps and help for
-/// `state`.
-#[cfg(not(test))]
-pub fn ee_screens_sepl_diplomacy_show(button: *mut core::ffi::c_void, state: u32, help: bool) {
-    diplomacy_show(&mut sepx_statement, button as usize, state, help);
 }
 
 /// A statement that only reads or stores a member of a Rust record (were `ee_screenscpp_sepx` cases): the world's
@@ -528,32 +398,16 @@ fn world_value(w: i32, v: Option<i32>) -> i32 {
     *flag as i32
 }
 
-/// The statements that release a counted object (an event, an action: UReferenceCounter's, Rust's); None for the
+/// The statements that release a counted object (an action: UReferenceCounter's, Rust's); None for the
 /// others.
 #[cfg(not(test))]
 pub(crate) fn counted(op: u32, p: [usize; 3]) -> Option<i32> {
     let object = match op {
-        crate::screens::editor_sepl::EE_SCREENS_SEPX_EVENT_RELEASE => p[1],
         crate::screens::editor_sepl::EE_SCREENS_SEPX_ACTION_RELEASE => p[0],
         _ => return None,
     };
     crate::screens::obj_direct::ref_release(object);
     Some(0)
-}
-
-/// One of the C++'s statements (`ee_screenscpp_sepx`), or the toolkit's (`_R_`).
-#[cfg(not(test))]
-fn sepx_statement(op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [f32; 4]) -> i32 {
-    if let Some(r) = direct(op, p, i).or_else(|| crate::screens::editor_tech::sepx(op, i, f)) {
-        return r;
-    }
-    if let Some(r) = record(op, i, f).or_else(|| counted(op, p)) {
-        return r;
-    }
-    if let Some(r) = lists(op, p, i).or_else(|| crate::screens::editor_shells::sepx(op, p, i, f)) {
-        return r;
-    }
-    crate::screens::editor_more_direct::sepx(op, p, i).unwrap_or(0)
 }
 
 #[cfg(test)]
@@ -569,27 +423,29 @@ thread_local! {
         const { core::cell::RefCell::new(([Vec::new(), Vec::new(), Vec::new(), Vec::new()], Vec::new())) };
 }
 
-/// The player tab's statements on its tech lists, the tech list boxes (their shells), player i0's game options slot
+#[cfg(not(test))]
+pub(crate) fn visible_techs(filter: TechFilter, player: u32) -> [Vec<i32>; 2] {
+    use crate::tech_tree::objects::{get, nd, nf, player_tree};
+    let tree = player_tree(crate::gamecpp::records::g_player(player as usize));
+    SEPX_TECHS.with(|t| {
+        let mut lists = [Vec::new(), Vec::new()];
+        for &id in &t.borrow().0[filter as usize] {
+            if let Some(node) = get(tree, id) {
+                if nd(node).mShowInEditor {
+                    lists[usize::from(nf(node).mScenEditorObsoleted)].push(id);
+                }
+            }
+        }
+        lists
+    })
+}
+
+/// The player tab's statements on its tech lists, player i0's game options slot
 /// and shared line of sight (were `ee_screenscpp_sepx` cases); None for the C++'s.
 #[cfg(not(test))]
-pub(crate) fn lists(op: u32, p: [usize; 3], i: &[i32; 4]) -> Option<i32> {
+pub(crate) fn lists(op: u32, _p: [usize; 3], i: &[i32; 4]) -> Option<i32> {
     use crate::screens::editor_sepl::*;
-    use crate::screens::shells_tech::{
-        EE_SCREENS_SKOP_TECH_ADD, EE_SCREENS_SKOP_TECH_CLEAR, EE_SCREENS_SKOP_TECH_REBUILD,
-    };
-    use crate::tech_tree::objects::{get, global_tree, nd, nf, player_tree};
-    let shell = |op: u32, a: i64| {
-        // SAFETY: the statement's live control p0 (0 for one that is not a shell)
-        unsafe {
-            crate::screens::shells_ffi::ee_screens_shell_op_at(
-                p[0] as *const core::ffi::c_void,
-                op,
-                a,
-                0,
-                core::ptr::null_mut(),
-            )
-        }
-    };
+    use crate::tech_tree::objects::{get, global_tree, nd};
     // player i0's game options slot (`gWorld.mGameOptions.mPlayers[i0 - 1]`)
     let slot = || {
         // SAFETY: a read of the world's member address (the world lives while it is registered)
@@ -625,18 +481,12 @@ pub(crate) fn lists(op: u32, p: [usize; 3], i: &[i32; 4]) -> Option<i32> {
             }
             return Some(0);
         }
-        EE_SCREENS_SEPX_TECH_REBUILD => return Some(shell(EE_SCREENS_SKOP_TECH_REBUILD, 0) as i32),
-        EE_SCREENS_SEPX_TECH_CLEAR => return Some(shell(EE_SCREENS_SKOP_TECH_CLEAR, 0) as i32),
         _ => {}
     }
     SEPX_TECHS.with(|t| {
         let (techs, ids) = &mut *t.borrow_mut();
         let list = |k: i32| k as usize;
         Some(match op {
-            EE_SCREENS_SEPX_TECH_ADD => {
-                let id = techs[list(i[0])][i[1] as usize];
-                shell(EE_SCREENS_SKOP_TECH_ADD, id as i64) as i32
-            }
             EE_SCREENS_SEPX_TT_IDS_CLEAR => {
                 ids.clear();
                 0
@@ -657,16 +507,6 @@ pub(crate) fn lists(op: u32, p: [usize; 3], i: &[i32; 4]) -> Option<i32> {
                 let id = ids[i[0] as usize];
                 techs[list(i[1])].push(id);
                 0
-            }
-            EE_SCREENS_SEPX_FT_COUNT => techs[list(i[0])].len() as i32,
-            EE_SCREENS_SEPX_FT_SHOWN | EE_SCREENS_SEPX_FT_OBSOLETED => {
-                let tree = player_tree(crate::gamecpp::records::g_player(i[1] as usize));
-                let node = get(tree, techs[list(i[0])][i[2] as usize]).expect("the tree's tech node");
-                if op == EE_SCREENS_SEPX_FT_SHOWN {
-                    nd(node).mShowInEditor as i32
-                } else {
-                    nf(node).mScenEditorObsoleted as i32
-                }
             }
             _ => return None,
         })

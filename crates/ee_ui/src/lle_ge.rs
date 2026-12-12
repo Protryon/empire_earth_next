@@ -141,16 +141,6 @@ pub(crate) fn texture_load_ui_string(manager: usize, name: usize, depth: u32, al
     // SAFETY: a live GETextureManager and UString
     unsafe { ee_ge_texman_load(plain(manager), str_text(name), &ui_description(depth, alpha)) as usize }
 }
-/// The background `record`'s form's manager's texture manager's `LoadTexture(name, *description)`.
-pub(crate) fn bg_texture_load(record: usize, name: EeUiShimText, description: usize) -> usize {
-    let name = c_text(name);
-    // SAFETY: a live background record; a live GETextureDescription
-    unsafe {
-        let m = form_mgr((*(record as *const crate::bgobj::EeUiBackgroundFields)).mForm as usize);
-        ee_ge_texman_load(plain(mgr_texture_manager(m)), name.as_ptr(), description as *const EeGeTextureDescription)
-            as usize
-    }
-}
 fn stage(t: usize, field: EeGeTexStageField, mode: u32) {
     // SAFETY: a live GETexture
     unsafe { ee_ge_tex_set_stage(tex(t), field, mode) }
@@ -272,19 +262,7 @@ macro_rules! ops {
     )*};
 }
 
-/// The manager of the background record `o`'s form.
-unsafe fn bg_mgr(o: *mut c_void) -> usize {
-    // SAFETY: a live background record
-    form_mgr(unsafe { (*(o as *const crate::bgobj::EeUiBackgroundFields)).mForm } as usize)
-}
-
 ops! {
-    /// The window's height (`a`) or width of the background's form's manager.
-    bg_window => |o, a, b, c, d, f| window_size(bg_mgr(o), a != 0);
-    /// `bitmap a->GetTexture(screen)`.
-    bg_bitmap_texture => |o, a, b, c, d, f| bitmap_texture(a as usize, screen(bg_mgr(o)) as u32) as isize;
-    /// `bitmap a->SetTexture(texture b, screen)`.
-    bg_bitmap_set_texture => |o, a, b, c, d, f| { bitmap_set_texture(a as usize, b as usize, screen(bg_mgr(o)) as u32); 0 };
     /// The combo box's window's height.
     combo_q_window_height => |o, a, b, c, d, f| window_size(ctl_mgr(o as usize), true);
     /// `bitmap a->GetTexture(ctl->GetScreenIndex())->GetWidth()`.
@@ -385,87 +363,6 @@ fn mgr_sound(m: usize) -> *mut c_void {
     mgr_call(m, M::SoundManager) as *mut c_void
 }
 
-/// C++-layout `UIBackgroundTable`: `EeUiBgTableFields` base + `UString mTextureFile`.
-#[repr(C)]
-struct RustBgTable {
-    fields: crate::bgtableobj::EeUiBgTableFields,
-    texture_file: ee_render::ge::cppobj::CppUString,
-}
-
-/// Allocates and initializes a `UITextureBackground` base in Rust (`UIBitmapBackground`, `UITiledBackground`, `UIBFull`).
-unsafe fn bg_make_base(
-    t: &RustBgTable,
-    form: *mut c_void,
-    desc: *const crate::bgobj::EeUiTextureDescription,
-) -> *mut crate::bgobj::EeUiBackgroundFields {
-    // SAFETY: zeroed record initialized by ee_ui_bg_init + ee_ui_bg_texture
-    unsafe {
-        let bg = Box::into_raw(Box::new(core::mem::zeroed::<crate::bgobj::EeUiBackgroundFields>()));
-        crate::bgobj::ee_ui_bg_init(
-            bg,
-            bg.cast(),
-            Some(crate::lle_bg_edit::ee_ui_background_host),
-            t.fields.mBackgroundID,
-            &t.fields.mLayout,
-            form,
-            t.fields.mDrawPriority,
-            t.fields.mVisible,
-            bg.cast(),
-        );
-        crate::bgobj::ee_ui_bg_texture(
-            bg,
-            &t.fields.mTextureRect.bottom,
-            desc,
-            str_text(&t.texture_file as *const _ as usize),
-        );
-        bg
-    }
-}
-
-/// Rust-owned `UIBackground` maker for `bgt_make` (`kind`: 0 bitmap, 1 tiled, 2 full).
-///
-/// # Safety
-/// `a` is a live `RustBgTable`, `b` a live `UIForm`, `c` a live `EeUiTextureDescription`.
-pub(crate) unsafe fn bgt_make_rust(
-    kind: u8,
-    a: isize,
-    b: isize,
-    c: isize,
-    tiling: isize,
-    across: f32,
-    down: f32,
-) -> isize {
-    use crate::bgobj::{ee_ui_bg_call, EeUiBgCall, EeUiBgKind};
-    // SAFETY: the caller's contract
-    unsafe {
-        let t = &*(a as *const RustBgTable);
-        let bg = bg_make_base(t, b as *mut c_void, c as *const crate::bgobj::EeUiTextureDescription);
-        match kind {
-            0 => {
-                ee_ui_bg_call(bg, EeUiBgCall::BitmapInit, 0, 0, core::ptr::null_mut());
-                (*bg).mKind = EeUiBgKind::Bitmap;
-            }
-            1 => {
-                ee_ui_bg_call(bg, EeUiBgCall::BitmapInit, 0, 0, core::ptr::null_mut());
-                let mut f = [across, down, 0.0, 0.0];
-                ee_ui_bg_call(bg, EeUiBgCall::TiledInit, tiling, 0, f.as_mut_ptr());
-                (*bg).mKind = EeUiBgKind::Tiled;
-            }
-            _ => {
-                ee_ui_bg_call(
-                    bg,
-                    EeUiBgCall::BFullInit,
-                    t.fields.mNumCols as isize,
-                    t.fields.mNumRows as isize,
-                    core::ptr::null_mut(),
-                );
-                (*bg).mKind = EeUiBgKind::BFull;
-            }
-        }
-        bg as isize
-    }
-}
-
 thread_local! {
     /// `sUIFormHelpString`: the UI thread's shared help string.
     static HELP_STRING: core::cell::RefCell<Option<ee_base::ustring::EeUWideStringObj>> =
@@ -519,14 +416,6 @@ pub(crate) fn form_translated_key(form: usize, repeat: i32) -> i32 {
 pub(crate) fn es_verify(line: u32, expression: EeUiShimText) {
     let expr = c_text(expression);
     ee_base::error::verify_bytes(b"User Interface.cpp", line, expr.as_bytes());
-}
-
-pub(crate) fn instance_reference(instance: usize) {
-    ee_audio::sound::objects::ee_sound_node_reference(instance);
-}
-
-pub(crate) fn instance_dereference(instance: usize) {
-    ee_audio::sound::objects::ee_sound_node_dereference(instance);
 }
 
 /// `ee_gamecpp_db_find_file(path, *directory + name, file)`.
@@ -631,23 +520,6 @@ pub(crate) fn table_bitmap_focused(t: usize, m: usize, left: f32, top: f32, righ
 // ---- Host table ops (`lle_hosts_tables.rs` `x`) ----
 
 ops! {
-    /// `new UIBackgroundTable(*fields, textureFile)`.
-    bgt_new => |o, a, b, c, d, f| {
-        let fields = *(a as *const crate::bgtableobj::EeUiBgTableFields);
-        let rec = ee_base::ustring::ee_ustring_new_text(b as *const core::ffi::c_char);
-        Box::into_raw(Box::new(RustBgTable {
-            fields,
-            texture_file: ee_render::ge::cppobj::CppUString { rec },
-        })) as isize
-    };
-    /// `delete (UIBackgroundTable*)a`.
-    bgt_delete => |o, a, b, c, d, f| {
-        if a != 0 {
-            let mut boxed = Box::from_raw(a as *mut RustBgTable);
-            boxed.texture_file.free();
-        }
-        0
-    };
     /// `s->GetSoundManager()->Load(*(const UString*)a, 0, 1)`.
     button_sound_load => |o, a, b, c, d, f| {
         let name = core::ffi::CStr::from_ptr(str_text(a as usize)).to_bytes();
@@ -746,30 +618,9 @@ ops! {
         }
         0
     };
-    /// `delete (UIBackground*)a`: every background is Rust-allocated (`mRustFree` for subclasses, else `Box<EeUiBackgroundFields>`).
-    form_bg_delete => |o, a, b, c, d, f| {
-        use crate::bgobj::{ee_ui_bg_free, ee_ui_bg_virtual, EeUiBackgroundFields, EeUiBgSlot};
-        if a != 0 {
-            let bg = a as *mut EeUiBackgroundFields;
-            let free_fn = (*bg).mRustFree;
-            ee_ui_bg_virtual(bg, EeUiBgSlot::Release, core::ptr::null_mut());
-            ee_ui_bg_free(bg);
-            if let Some(free) = free_fn {
-                free(bg.cast());
-            } else {
-                drop(Box::from_raw(bg));
-            }
-        }
-        0
-    };
     /// `new UIEvent(EeUiEventKind::WheelScroll)`.
     form_wheel_event_new => |o, a, b, c, d, f| {
         crate::eventobj::event_new(crate::eventobj::EeUiEventKind::WheelScroll, 0, 0, 0) as isize
-    };
-    /// `theForm->GetManager()->StartMusic(UWideString((const char*)a))`.
-    form_music_start => |o, a, b, c, d, f| {
-        direct::manager_call(form_mgr(o as usize) as Cpp, M::StartMusic, a, 0, 0);
-        0
     };
     /// `((GERhombus*)a)->SetColor(((UITextLabel*)b)->GetGEText()->GetFgColor())`.
     form_rhombus_label_color => |o, a, b, c, d, f| {
@@ -811,34 +662,11 @@ ops! {
         let mut rect = [f[0], f[1], f[2], f[3]];
         direct::form_call_f(form, F::DrawClippedText, direct::list_text(o, 1) as isize, o as isize, &mut rect)
     };
-    /// `SOUNDS->Stop(INSTANCE, false)`.
-    mgr_sound_stop => |o, a, b, c, d, f| {
-        ee_audio::sound::managerobj::ee_sound_manager_stop_node(mgr_sound(o as usize) as usize, a as usize, false);
-        0
-    };
-    /// `SOUNDS->Unload((long)a)`.
-    mgr_sound_unload => |o, a, b, c, d, f| {
-        ee_audio::sound::managerobj::ee_sound_manager_unload(mgr_sound(o as usize) as usize, a as i32 as u32);
-        0
-    };
-    /// `SOUNDS->Load((const char*)a, 0, 1)`.
-    mgr_sound_load => |o, a, b, c, d, f| {
-        let name = core::ffi::CStr::from_ptr(a as *const core::ffi::c_char).to_bytes();
-        sound_wide(ee_audio::sound::managerobj::ee_sound_manager_load(mgr_sound(o as usize) as usize, name, 0, 1)) as isize
-    };
-    /// `SOUNDS->PlayAndReturnReferencedNode((long)a, f[0], 0.0, 1.0, true, NULL)`.
-    mgr_sound_play => |o, a, b, c, d, f| {
-        ee_audio::sound::managerobj::ee_sound_manager_play_node(mgr_sound(o as usize) as usize, a as i32 as u32, f[0], 0.0, 1.0, true) as isize
-    };
     /// `new GEFont(*(const UString*)a, d, b, c)` + `Reference()`.
     font_create_ref => |o, a, b, c, d, f| {
         let font = ee_render::ge::cppobj::made::font_make(a as *const c_void, d as u32, b as u32, c as u32);
         crate::lle_hosts::chains::ref_reference(font as usize);
         font as isize
     };
-    /// `SOUNDS->SetSoundParameters(INSTANCE, f[0], 0.0, 1.0)`.
-    mgr_sound_parameters => |o, a, b, c, d, f| {
-        ee_audio::sound::managerobj::ee_sound_manager_node_set_parameters(mgr_sound(o as usize) as usize, a as usize, f[0], 0.0, 1.0);
-        0
-    };
+
 }

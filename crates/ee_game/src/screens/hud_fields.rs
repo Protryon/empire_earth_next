@@ -28,39 +28,22 @@ pub struct EeScreensUpgradeFields {
     pub mDisabled: bool,
 }
 
-/// `EEUIFMGStatusBar`'s members (ee/EEUIFMGStatusBar.h): its parts (a `UIBitmap*` icon, two `UITextLabel*` value
-/// labels, a `UIStatusBar*`, two `GEBitmap*`s the destructor dereferences, the queued count's `GEText*`) and flags.
+/// The editor's status button owns the icon, two values and a bar.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct EeScreensStatusBarFields {
     pub mIcon: *mut c_void,
     pub mValue: *mut c_void,
     pub mValue2: *mut c_void,
     pub mBar: *mut c_void,
-    pub mBitmap140: *mut c_void,
-    pub mBitmap144: *mut c_void,
-    pub mCount: *mut c_void,
     /// the icon is moved by (1, 1)
     pub mPressed: bool,
-    pub mShowCount: bool,
-    /// `mEnabled` as of the last CopyData (DrawPolygons)
-    pub mCopiedEnabled: bool,
     pub mEnabled: bool,
 }
 
-/// `EEUIMiniMap`'s members (ee/EEUIMiniMap.h): the `EEAMiniMap*` action, the view edges drawn, the flare, the four
-/// view edges (`GELine` GE shells the constructor makes and the kind's destructor frees) and the map's origin.
+/// The minimap action and map origin.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct EeScreensMiniMapFields {
     pub mAction: *mut c_void,
-    pub mDrawLine0: bool,
-    pub mDrawLine1: bool,
-    pub mDrawLine2: bool,
-    pub mDrawLine3: bool,
-    /// gMiniMap's flare is on (and the camera is not free)
-    pub mShowFlare: bool,
-    /// toggles the flare colour each CopyData
-    pub mFlareBlink: bool,
-    pub mLines: [*mut c_void; 4],
     /// the map's top-left (the location plus the border)
     pub mOrigin: ee_base::math::types::Ge2DPoint,
 }
@@ -126,20 +109,6 @@ pub struct EeScreensStatusButtonObjects {
     pub mDither: *mut c_void,
     pub mIcon: *mut c_void,
     pub mBuildQueue: *mut c_void,
-}
-
-/// `EEUIBGenericBackground`'s numbers (ee/EEUIBGenericBackground.h): the opacity, the scale, the frame flags, the
-/// tint.
-#[derive(Clone, Copy, Debug, Default, PartialEq)]
-pub struct EeScreensBackgroundFields {
-    pub mOpacity: f32,
-    /// EEUIFError::Open: the game window's width / 1024 and height / 768
-    pub mScaleX: f32,
-    pub mScaleY: f32,
-    /// (3 from EEUIFError)
-    pub mFrameFlags: u32,
-    /// the tint (a `GEColor`: red, green, blue; the constructor's)
-    pub mColor: [f32; 3],
 }
 
 /// The box selection's and the right-drag command's C++ objects (ee/EEUICSelectUnits.h, EEUICCommandUnits.h):

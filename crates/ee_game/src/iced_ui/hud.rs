@@ -77,6 +77,7 @@ pub const CTL_UPGRADE_COUNT: usize = 9;
 pub const CTL_ACTION_FIRST: u32 = 78;
 pub const CTL_ACTION_COUNT: usize = 9;
 pub const CTL_CIV_NAME: u32 = 100;
+pub use super::hud_model::chat::Line as ChatLine;
 pub const CTL_CHAT_LINE_FIRST: u32 = 101;
 pub const CTL_CHAT_LINE_COUNT: usize = 7;
 pub const CTL_GAME_CLOCK: u32 = 108;
@@ -89,6 +90,7 @@ const CTL_RALLY_ATOMIC: u32 = 210;
 pub const CTL_CONTROL_GROUP_FIRST: u32 = 212;
 pub const CTL_CONTROL_GROUP_COUNT: usize = 10;
 pub const CTL_UNIT_ICON_BAR: u32 = 222;
+pub const CTL_DIALOG_PORTRAIT: u32 = crate::screens::main_form::EE_SCREENS_MF_CTL_DIALOG_PORTRAIT as u32;
 pub const CTL_HIDDEN_UNITS: u32 = 225;
 pub const CTL_MINIMAP_FLARE: u32 = 227;
 const CTL_BEHAVIOR_STAND_GROUND: u32 = 228;
@@ -185,6 +187,10 @@ pub fn probe_key_for_control(index: u32) -> &'static str {
         CTL_MINIMAP_FLARE => "hud_flare",
         CTL_CANCEL_UI_MODE => "hud_cancel_mode",
         CTL_MINIMAP => "hud_minimap",
+        CTL_HP_BAR => "hud_hp_bar",
+        CTL_MIDDLE_STATUS => "hud_middle_status",
+        CTL_SMALL_STATUS_BAR => "hud_small_status",
+        CTL_SECONDARY_BAR => "hud_secondary_bar",
         i if (CTL_ACTION_FIRST..CTL_ACTION_FIRST + CTL_ACTION_COUNT as u32).contains(&i) => {
             COMMAND_SLOT_KEYS[(i - CTL_ACTION_FIRST) as usize]
         }
@@ -1049,9 +1055,21 @@ pub struct MinimapSnapshot {
     /// Four line segments `[x0, y0, x1, y1]` in normalized `[0..1]` minimap coordinates.
     pub camera_lines: [[f32; 4]; 4],
     pub show_camera_lines: bool,
+    /// The current ping is independent of the cached terrain and units texture.
+    pub flare: Option<ee_iced::hud_widgets::MinimapFlare>,
 }
 
 impl MinimapSnapshot {
+    /// GPU textures arrive on a separate channel. Keep the previous image and camera
+    /// while still advancing or clearing the UI ping on every editor update.
+    pub(super) fn refresh(&mut self, next: Self) {
+        if next.source.to_handle().is_some() || next.source.gpu_view().is_some() {
+            *self = next;
+        } else {
+            self.flare = next.flare;
+        }
+    }
+
     /// Builds a zero-readback minimap snapshot directly from `Renderer::minimap()`'s persistent `wgpu::TextureView`.
     /// When `gpu_composited_lines` is `true`, the GPU shader already drew the camera trapezoid into the texture, so
     /// CPU line drawing is disabled to avoid double-drawing.
@@ -1065,6 +1083,7 @@ impl MinimapSnapshot {
             source: MinimapSource::GpuView { view: Arc::new(view), revision },
             camera_lines,
             show_camera_lines: !gpu_composited_lines,
+            flare: None,
         }
     }
 
@@ -1083,6 +1102,7 @@ impl MinimapSnapshot {
             source: MinimapSource::GpuTexture(image::Handle::from_rgba(width, height, rgba)),
             camera_lines,
             show_camera_lines: !gpu_composited_lines,
+            flare: None,
         }
     }
 }
@@ -1173,8 +1193,17 @@ pub trait HudHost {
         UnitIconBarSnapshot::default()
     }
     /// Selected unit or building, with both progress bars from the same update.
-    fn portrait(&mut self) -> PortraitFace {
+    fn portrait(&mut self, _width: f32) -> PortraitFace {
         PortraitFace::default()
+    }
+    fn portrait_help(&mut self) -> [String; 2] {
+        Default::default()
+    }
+    fn chat_line(&mut self, _control: u32) -> Option<ChatLine> {
+        None
+    }
+    fn improvement_help(&mut self, _ctl: &ControlDef) -> Option<String> {
+        None
     }
     /// Dynamic help override. Zero keeps the database string.
     fn control_help_id(&mut self, control: u32) -> u32;
@@ -1237,6 +1266,8 @@ pub struct Snapshot {
     pub minimap: MinimapSnapshot,
     pub unit_icon_bar: UnitIconBarSnapshot,
     pub portrait_progress: PortraitProgress,
+    pub chat: [Option<ChatLine>; CTL_CHAT_LINE_COUNT],
+    pub portrait_help: [String; 2],
     /// Normalized `[x0, y0, x1, y1]` rectangles of visible dialogs stacked above form 11 (`DrawClippedText`).
     pub text_clip_rects: Vec<[f32; 4]>,
 }
@@ -1310,8 +1341,9 @@ impl Snapshot {
             };
             let CommandFace { icon_id: button_icon_id, disabled, queue_count } = match ctl.role {
                 ControlRole::Button => host.command_face(ctl.index),
+                ControlRole::Bitmap if ctl.index == CTL_DIALOG_PORTRAIT => host.command_face(ctl.index),
                 ControlRole::Portrait => {
-                    let portrait = host.portrait();
+                    let portrait = host.portrait((rect_frac[2] - rect_frac[0]) * fw);
                     portrait_progress = portrait.progress;
                     CommandFace { icon_id: portrait.icon_id, ..Default::default() }
                 }
@@ -1335,7 +1367,13 @@ impl Snapshot {
                 0 => ctl.help_id,
                 id => id,
             };
-            let help = if help_id != 0 { host.string(help_id) } else { String::new() };
+            let help = host.improvement_help(ctl).unwrap_or_else(|| {
+                if help_id != 0 {
+                    host.string(help_id)
+                } else {
+                    String::new()
+                }
+            });
 
             controls.push(LiveControl {
                 index: ctl.index,
@@ -1367,7 +1405,16 @@ impl Snapshot {
             })
             .collect();
 
-        Snapshot { backgrounds, controls, minimap, unit_icon_bar, portrait_progress, text_clip_rects }
+        Snapshot {
+            backgrounds,
+            controls,
+            minimap,
+            unit_icon_bar,
+            portrait_progress,
+            chat: std::array::from_fn(|i| host.chat_line(CTL_CHAT_LINE_FIRST + i as u32)),
+            portrait_help: host.portrait_help(),
+            text_clip_rects,
+        }
     }
 
     /// Reads the current live HUD state using the built-in form 11 table (convenience for callers/tests).
@@ -1645,6 +1692,9 @@ impl Assets {
 pub enum Message {
     /// Clicked toolkit control `index` (`mFormIndex` on form 11) with mouse button + modifiers.
     ControlClicked(u32, ButtonClick),
+    PortraitClicked {
+        top: bool,
+    },
     /// Hover changed on a control (`Some(help)` while hovered, `None` on leave).
     HoverHelp(Option<String>),
     /// Left/right click or left-drag on the minimap (`CTL_MINIMAP`, normalized `[0..1]` coords).
@@ -1668,6 +1718,8 @@ pub enum Action {
     SelectIdle { unit: IdleUnit, shift: bool },
     /// Group number in the saved-group table (0..10), with the HUD's captured modifiers.
     SavedGroup { group: u32, click: ButtonClick },
+    /// Cancel training or an improvement in the indicated half of the portrait.
+    CancelPortrait { top: bool },
     /// Buy (left) or sell (right) the selected unit's improvement.
     Upgrade { control: u32, right_button: bool },
     /// The clicked point and layout of the minimap that received the event.
@@ -1692,7 +1744,9 @@ pub fn action_for_control_click(control: u32, click: ButtonClick) -> Option<Acti
     if (CTL_CONTROL_GROUP_FIRST..CTL_CONTROL_GROUP_FIRST + CTL_CONTROL_GROUP_COUNT as u32).contains(&control) {
         return Some(Action::SavedGroup { group: control - CTL_CONTROL_GROUP_FIRST, click });
     }
-    if (CTL_UPGRADE_FIRST..CTL_UPGRADE_FIRST + CTL_UPGRADE_COUNT as u32).contains(&control) {
+    if status_bar_slot(control).is_some()
+        || (CTL_UPGRADE_FIRST..CTL_UPGRADE_FIRST + CTL_UPGRADE_COUNT as u32).contains(&control)
+    {
         return Some(Action::Upgrade { control, right_button: click.right_button });
     }
     if control == CTL_CANCEL_UI_MODE {
@@ -1767,8 +1821,21 @@ pub(crate) fn command_sprite_source(slot: u32) -> bool {
     )
 }
 
+pub(crate) fn status_bar_slot(index: u32) -> Option<usize> {
+    [CTL_HP_BAR, CTL_MIDDLE_STATUS, CTL_SMALL_STATUS_BAR, CTL_SECONDARY_BAR].iter().position(|slot| *slot == index)
+}
+
 /// Buttons whose actions, help and visibility no longer need a toolkit widget.
 pub(crate) fn model_button(slot: u32) -> bool {
+    if slot == CTL_PORTRAIT
+        || status_bar_slot(slot).is_some()
+        || (CTL_UPGRADE_FIRST..CTL_UPGRADE_FIRST + CTL_UPGRADE_COUNT as u32).contains(&slot)
+    {
+        return true;
+    }
+    if (CTL_CONTROL_GROUP_FIRST..CTL_CONTROL_GROUP_FIRST + CTL_CONTROL_GROUP_COUNT as u32).contains(&slot) {
+        return true;
+    }
     matches!(
         slot,
         CTL_OPTIONS | CTL_CIV_BUILDER | CTL_BRIEFING | CTL_LARGE_CIV_BUILDER_ALERT | CTL_LARGE_SCEN_BRIEFING_ALERT
@@ -1891,11 +1958,20 @@ impl HudScreen {
             return;
         }
         let hovered = active.then_some(point).and_then(|point| {
-            self.snapshot.controls.iter().rev().find(|ctl| {
-                model_button(ctl.index) && !ctl.help.is_empty() && frac_to_rect(ctl.rect_frac, size).contains(point)
+            self.snapshot.controls.iter().rev().find_map(|ctl| {
+                let rect = frac_to_rect(ctl.rect_frac, size);
+                if !model_button(ctl.index) || !rect.contains(point) {
+                    return None;
+                }
+                let help = if ctl.index == CTL_PORTRAIT {
+                    &self.snapshot.portrait_help[usize::from(point.y >= rect.y + rect.height * 0.5)]
+                } else {
+                    &ctl.help
+                };
+                (!help.is_empty()).then_some((ctl, help))
             })
         });
-        let Some(ctl) = hovered else {
+        let Some((ctl, help)) = hovered else {
             self.button_hover = None;
             self.button_help = None;
             return;
@@ -1906,12 +1982,12 @@ impl HudScreen {
             return;
         }
         if self.button_hover.is_some_and(|(_, start)| now > start)
-            && self.button_help.as_ref().is_none_or(|label| label.text != ctl.help)
+            && self.button_help.as_ref().is_none_or(|label| label.text != *help)
         {
             self.button_help = self.ctl_by_index.get(&CTL_HELP_INFO).map(|&i| LiveControl {
                 index: CTL_HELP_INFO,
                 rect_frac: self.assets.db.controls[i].rect_frac,
-                text: ctl.help.clone(),
+                text: help.clone(),
                 ..Default::default()
             });
         }
@@ -1957,6 +2033,7 @@ impl HudScreen {
                 self.hover_help = help.unwrap_or_default();
                 None
             }
+            Message::PortraitClicked { top } => Some(Action::CancelPortrait { top }),
             Message::ControlClicked(index, click) => action_for_control_click(index, click),
             Message::Minimap(event) => {
                 let def = self.assets.db.controls.get(*self.ctl_by_index.get(&CTL_MINIMAP)?)?;
@@ -2039,6 +2116,20 @@ impl HudScreen {
                 }
                 BgFillSpec::Bitmap(cut) => {
                     if let Some(handle) = self.assets.sprites.get(cut) {
+                        // The original HUD composited each panel frame twice over the world.
+                        // Keep both source-over passes for the translucent edge shadows.
+                        // Opaque texels are unchanged, and the panel fills stay single-pass.
+                        if matches!(
+                            live_bg.id,
+                            BG_UNIT_INFO_TOP_EDGE
+                                | BG_UNIT_INFO_TOP_RIGHT
+                                | BG_UNIT_INFO_BOTTOM_RIGHT
+                                | BG_MINIMAP_BOTTOM_LEFT
+                                | BG_MINIMAP_TOP_LEFT
+                                | BG_MINIMAP_TOP_EDGE
+                        ) {
+                            items.push((rect, TiledSprite::single(handle.clone()).into()));
+                        }
                         items.push((rect, TiledSprite::single(handle.clone()).into()));
                     }
                 }
@@ -2079,6 +2170,7 @@ impl HudScreen {
                     let active_mm = self.active_minimap();
                     let handle = active_mm.source.to_handle();
                     let mut mm = HudMinimap::new(handle, active_mm.camera_lines, active_mm.show_camera_lines)
+                        .flare(self.snapshot.minimap.flare.clone())
                         .on_event(Message::Minimap);
                     if let Some((view, revision)) = active_mm.source.gpu_view() {
                         mm = mm.gpu_texture(view.clone(), revision);
@@ -2173,6 +2265,13 @@ impl HudScreen {
                             bar = bar.clip_text_outside(text_clips.clone());
                         }
                         items.push((rect, bar.into()));
+                        // The full bar, including its icon, accepts improvement purchases and cancellations.
+                        if d.enabled {
+                            let index = live_ctl.index;
+                            let hit = SpriteButton::new(probe_key_for_control(index))
+                                .on_click(move |click| Message::ControlClicked(index, click));
+                            items.push((rect, hit.into()));
+                        }
                     } else {
                         let (cur, max) = live_ctl.status.unwrap_or((0, 0));
                         let frac = if max > 0 { (cur as f32 / max as f32).clamp(0.0, 1.0) } else { 0.0 };
@@ -2248,9 +2347,63 @@ impl HudScreen {
                             )
                             .into(),
                         ));
+                        for top in [true, false] {
+                            let mut half = rect;
+                            half.height *= 0.5;
+                            if !top {
+                                half.y += half.height;
+                            }
+                            let hit = SpriteButton::new(if top { "hud_portrait_top" } else { "hud_portrait_bottom" })
+                                .on_click(move |_| Message::PortraitClicked { top });
+                            items.push((half, hit.into()));
+                        }
                     }
                 }
                 ControlRole::Label => {
+                    if let Some(line) =
+                        super::hud_model::chat::slot(live_ctl.index).and_then(|i| self.snapshot.chat[i].as_ref())
+                    {
+                        let measure = |s: &str, bold: bool| {
+                            let spec = ControlFont { bold, ..ctl_font };
+                            self.fonts
+                                .control(spec, rect, def.border_width, viewport.height, self.assets.designed_height)
+                                .map_or_else(|| s.chars().count() as f32 * text_size * 0.5, |f| f.measure(s) as f32)
+                        };
+                        let start = if line.name.is_empty() { 0.0 } else { measure(&line.name, true) + 5.0 };
+                        let name = Rectangle { width: start.min(rect.width), ..rect };
+                        let body = Rectangle {
+                            x: rect.x + name.width,
+                            width: (rect.width - name.width).min(measure(&line.text, ctl_font.bold) + 1.0),
+                            ..rect
+                        };
+                        let bg = def.backdrop.map(rgba_color);
+                        if name.width > 0.0 {
+                            let [r, g, b] = line.color;
+                            let label = ClippedLabel::new(
+                                &line.name,
+                                self.assets.font_bold,
+                                text_size,
+                                Color::from_rgb(r, g, b),
+                                TextAlign::Left.to_iced(),
+                                text_clips.clone(),
+                            )
+                            .background(bg);
+                            items.push((name, label.into()));
+                        }
+                        if body.width > 0.0 {
+                            let label = ClippedLabel::new(
+                                &line.text,
+                                font,
+                                text_size,
+                                text_color,
+                                TextAlign::Left.to_iced(),
+                                text_clips.clone(),
+                            )
+                            .background(bg);
+                            items.push((body, label.into()));
+                        }
+                        continue;
+                    }
                     // Hover help strip (`12`) displays `self.hover_help` when hovering a HUD button.
                     let content = if live_ctl.index == CTL_HELP_INFO {
                         if self.button_hover.is_none() && !self.hover_help.is_empty() {

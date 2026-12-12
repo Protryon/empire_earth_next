@@ -157,6 +157,7 @@ impl<'a, M: 'a, R: crate::UiRenderer + 'a> From<TiledSprite> for Element<'a, M, 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct ButtonClick {
     pub right_button: bool,
+    pub double: bool,
     pub shift: bool,
     pub ctrl: bool,
     pub alt: bool,
@@ -164,6 +165,7 @@ pub struct ButtonClick {
 
 #[derive(Default)]
 struct SpriteButtonState {
+    last_click: Option<mouse::Click>,
     pressed: bool,
     right_pressed: bool,
     hovered: bool,
@@ -403,8 +405,15 @@ impl<M: Clone, R: crate::UiRenderer> Widget<M, iced_core::Theme, R> for SpriteBu
                 state.pressed = false;
                 if over {
                     if let Some(on_click) = &self.on_click {
+                        let click = mouse::Click::new(
+                            cursor.position().unwrap_or(layout.bounds().center()),
+                            mouse::Button::Left,
+                            state.last_click,
+                        );
+                        state.last_click = Some(click);
                         shell.publish(on_click(ButtonClick {
                             right_button: false,
+                            double: click.kind() == mouse::click::Kind::Double,
                             shift: state.modifiers.shift(),
                             ctrl: state.modifiers.control(),
                             alt: state.modifiers.alt(),
@@ -423,8 +432,10 @@ impl<M: Clone, R: crate::UiRenderer> Widget<M, iced_core::Theme, R> for SpriteBu
                 state.right_pressed = false;
                 if over {
                     if let Some(on_click) = &self.on_click {
+                        state.last_click = None;
                         shell.publish(on_click(ButtonClick {
                             right_button: true,
+                            double: false,
                             shift: state.modifiers.shift(),
                             ctrl: state.modifiers.control(),
                             alt: state.modifiers.alt(),
@@ -771,6 +782,14 @@ impl iced_wgpu::primitive::Primitive for GpuTexturePrimitive {
     }
 }
 
+/// A signal flare with bounds in normalized minimap coordinates, including any part outside the map.
+#[derive(Clone, Debug, PartialEq)]
+pub struct MinimapFlare {
+    pub image: image::Handle,
+    /// Left, top, width and height.
+    pub bounds: [f32; 4],
+}
+
 /// Minimap widget: black backdrop, minimap texture (CPU `image::Handle` or zero-readback `wgpu::TextureView`),
 /// 4 crisp 1px white camera viewport trapezoid lines clipped to `bounds`, and interactive click/drag handling.
 pub struct HudMinimap<'a, M> {
@@ -779,6 +798,7 @@ pub struct HudMinimap<'a, M> {
     /// Four line segments in normalized `[0..1]` minimap coordinates: `[x0, y0, x1, y1]`.
     camera_lines: [[f32; 4]; 4],
     show_lines: bool,
+    flare: Option<MinimapFlare>,
     width: Length,
     height: Length,
     on_event: Option<Box<dyn Fn(MinimapEvent) -> M + 'a>>,
@@ -791,10 +811,16 @@ impl<'a, M> HudMinimap<'a, M> {
             gpu_texture: None,
             camera_lines,
             show_lines,
+            flare: None,
             width: Length::Fill,
             height: Length::Fill,
             on_event: None,
         }
+    }
+
+    pub fn flare(mut self, flare: Option<MinimapFlare>) -> Self {
+        self.flare = flare;
+        self
     }
 
     /// Binds a shared GPU `wgpu::TextureView` directly for zero-readback rendering under `iced_wgpu`.
@@ -1021,6 +1047,21 @@ impl<M, R: crate::UiRenderer + 'static> Widget<M, iced_core::Theme, R> for HudMi
             if let Some(handle) = &self.image {
                 let picture = image::Image::new(handle.clone()).filter_method(image::FilterMethod::Nearest).snap(false);
                 renderer.draw_image(picture, bounds, clip);
+            }
+        }
+        if let Some(flare) = &self.flare {
+            let [x, y, width, height] = flare.bounds;
+            let rect = Rectangle {
+                x: bounds.x + bounds.width * x,
+                y: bounds.y + bounds.height * y,
+                width: bounds.width * width,
+                height: bounds.height * height,
+            };
+            // Keep the overlay separate from the cached texture. Off-map portions are clipped, never stretched.
+            if let Some(visible) = rect.intersection(&clip) {
+                renderer.with_layer(clip, |renderer| {
+                    renderer.draw_image(image::Image::new(flare.image.clone()).snap(false), rect, visible);
+                });
             }
         }
         if self.show_lines {
@@ -1319,7 +1360,7 @@ impl<'a, M: 'a, R: crate::UiRenderer + 'a> From<HudStatusBar> for Element<'a, M,
 // =====================================================================================================================
 
 /// Translucent training/research (green) and unit-improvement (yellow) progress bars drawn over the
-/// selected unit/building portrait (`EEUICPortrait`), with a translucent red remainder (`hud_draw.rs`).
+/// selected unit/building portrait (`EEUICPortrait`), with a translucent red remainder.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct PortraitProgressOverlay {
     /// Training / research progress (`0.0..=1.0`), rendered in translucent green + red remainder.
@@ -2114,7 +2155,7 @@ mod tests {
             Event::Mouse(mouse::Event::ButtonReleased(mouse::Button::Right)),
         ]);
         let clicks: Vec<_> = sim.into_messages().collect();
-        assert_eq!(clicks, vec![ButtonClick { right_button: true, shift: false, ctrl: false, alt: false }]);
+        assert_eq!(clicks, vec![ButtonClick { right_button: true, ..Default::default() }]);
 
         // Shift + left-click
         let mut sim = Simulator::with_size(iced_core::Settings::default(), size, build());
@@ -2126,7 +2167,18 @@ mod tests {
             Event::Mouse(mouse::Event::ButtonReleased(mouse::Button::Left)),
         ]);
         let clicks: Vec<_> = sim.into_messages().collect();
-        assert_eq!(clicks, vec![ButtonClick { right_button: false, shift: true, ctrl: false, alt: false }]);
+        assert_eq!(clicks, vec![ButtonClick { shift: true, ..Default::default() }]);
+
+        let mut sim = Simulator::with_size(iced_core::Settings::default(), size, build());
+        sim.point_at(center);
+        for _ in 0..2 {
+            sim.simulate([
+                Event::Mouse(mouse::Event::ButtonPressed(mouse::Button::Left)),
+                Event::Mouse(mouse::Event::ButtonReleased(mouse::Button::Left)),
+            ]);
+        }
+        let clicks: Vec<_> = sim.into_messages().collect();
+        assert_eq!(clicks, vec![ButtonClick::default(), ButtonClick { double: true, ..Default::default() }]);
     }
 
     #[test]

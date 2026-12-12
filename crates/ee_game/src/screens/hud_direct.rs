@@ -14,9 +14,8 @@
 
 use core::ffi::{c_char, c_void};
 
-use ee_base::plat_core::string::{PlatMbsCmp, PlatMbsInc, PlatMbsNInc};
+use ee_base::plat_core::string::PlatMbsCmp;
 use ee_base::ustring::ee_uwstring_assign_text;
-use ee_ui::bgobj::EeUiBgCall;
 use ee_ui::direct::{self, Cpp};
 use ee_ui::formobj::EeUiFormCall;
 use ee_ui::groupobj::EeUiEntityGroupCall;
@@ -116,13 +115,6 @@ pub(crate) fn label_set_long(control: Cpp, value: i32) {
     label_set_text(control, value.to_string().as_bytes());
 }
 
-/// Status boxes and portraits are shared by the game and the editor.
-pub(crate) fn is_hud_control(ctl: Cpp) -> bool {
-    direct::with_fields(ctl, |f| f.mForm).is_some_and(|form| {
-        direct::form_call(form, EeUiFormCall::FormId, 0, 0) as u32 == crate::iced_ui::hud::FORM_MAIN_GAME
-    })
-}
-
 /// The form's control `index`.
 fn ctl(form: Cpp, index: i64) -> Cpp {
     direct::control(form, index as u32)
@@ -146,18 +138,13 @@ fn rect_of(control: Cpp) -> [f32; 4] {
 const MF_CTL_ERROR_LOG: i64 = 27;
 const MF_CTL_DIALOG_MESSAGE: i64 = 211;
 
-/// The main game form's call record's pointers and numbers (the C++ `EEUIFMGFormCall` derives from it, UI lane
-/// round 15; its three strings follow): the form (first: main_form_ffi.rs reads it), the picked unit, the chat
-/// line's colour and flags, the dialog message, the start modes' tech tree node, unit, caster and calamity, the old
-/// and new media, the mouse modes' first selected unit and tile, the placement whose Update runs, the command
-/// button and its help string's result (a `UWideString*`).
+/// The main game form's transient call record. The form is first, followed by the picked
+/// unit and the arguments for dialog, placement and command operations.
 #[repr(C)]
 #[allow(non_snake_case)]
 pub struct EeScreensFormCallObjects {
     pub mForm: *mut c_void,
     pub mPicked: *mut c_void,
-    pub mColor: *const c_void,
-    pub mFlags: u32,
     pub mMessage: *const c_void,
     pub mNode: Option<ee_sim::ids::TechNodeId>,
     pub mUnit: *mut c_void,
@@ -173,13 +160,11 @@ pub struct EeScreensFormCallObjects {
     pub mOut: *mut c_void,
 }
 
-/// The whole call record (`EEUIFMGFormCall`): the objects, then the held text and the chat line's name and text.
+/// The whole call record (`EEUIFMGFormCall`): the objects and the held text.
 #[repr(C)]
 pub(crate) struct FormCallHead {
     pub(crate) o: EeScreensFormCallObjects,
     pub(crate) text: CppWide,
-    pub(crate) name: CppWide,
-    pub(crate) chat: CppWide,
 }
 
 /// The call's picked unit and first selected unit (`mPicked`, `mFirst`).
@@ -237,41 +222,9 @@ pub(crate) unsafe fn main_form(
             set_text(resource_string(a)?);
             0
         }
-        EE_SCREENS_MF_OP_CHAT_LENGTH => unsafe { (*(*call).chat.rec).length as i64 },
-        EE_SCREENS_MF_OP_CHAT_REST => {
-            // the rest of the chat text after `a` characters (and a line break there); the name emptied
-            // SAFETY: the chat's NUL-terminated buffer; the rest is copied before the chat is assigned
-            let rest = unsafe {
-                let mut next = PlatMbsNInc((*(*call).chat.rec).string as *const u8, a as usize) as *const u8;
-                if *next == b'\n' {
-                    next = PlatMbsInc(next);
-                }
-                direct::c_bytes(next as *const c_void)
-            };
-            unsafe {
-                wide_assign(&mut (*call).chat, &rest);
-                wide_assign(&mut (*call).name, b"");
-            }
-            0
-        }
-        // ---- the chat lines (hud_ctl_ffi.rs: their records, timers and texts; absent from a test build)
-        #[cfg(not(test))]
-        EE_SCREENS_MF_OP_CHAT_DISPLAY => unsafe {
-            let (color, flags) = ((*call).o.mColor, (*call).o.mFlags);
-            let (name, chat) =
-                (&(*call).name as *const CppWide as *const c_void, &(*call).chat as *const CppWide as *const c_void);
-            crate::screens::hud_ctl_ffi::ee_screens_chat_line_display(ctl(form, a), color, name, chat, flags as u32)
-                as i64
-        },
-        #[cfg(not(test))]
-        EE_SCREENS_MF_OP_CHAT_COPY => {
-            crate::screens::hud_ctl_ffi::chat_line_copy(ctl(form, a), ctl(form, a + 1)) as i64
-        }
         #[cfg(not(test))]
         EE_SCREENS_MF_OP_CHAT_SHADOW => {
-            let Some(r) = crate::screens::hud_ctl_ffi::chat_record(ctl(form, a)) else { return Some(0) };
-            // SAFETY: the live line's record
-            unsafe { (*r).mShadowOffset = b as u32 as u32 };
+            crate::iced_ui::hud_model::set_chat_offset(b as i32);
             1
         }
         // ---- the labels
@@ -295,7 +248,9 @@ pub(crate) unsafe fn main_form(
         }
         // ---- the dialog message's scrolling text and portrait
         EE_SCREENS_MF_OP_INFO_HAS_TEXT => (!ctl(form, MF_CTL_DIALOG_MESSAGE).is_null()) as i64,
-        EE_SCREENS_MF_OP_INFO_HAS_PORTRAIT => (!ctl(form, EE_SCREENS_MF_CTL_DIALOG_PORTRAIT).is_null()) as i64,
+        EE_SCREENS_MF_OP_INFO_HAS_PORTRAIT => {
+            (!form.is_null() && crate::iced_ui::hud_model::has_control(EE_SCREENS_MF_CTL_DIALOG_PORTRAIT as u32)) as i64
+        }
         EE_SCREENS_MF_OP_INFO_SCROLL => {
             let t = ctl(form, MF_CTL_DIALOG_MESSAGE);
             direct::label_call(t, EeUiLabelCall::ScrollTextFor, a as u32 as isize, b as u32 as isize);
@@ -337,7 +292,9 @@ pub(crate) unsafe fn main_form(
             0
         }
         EE_SCREENS_MF_OP_FORCE_UI_UPDATE => {
-            direct::manager_call(manager(form), EeUiManagerCall::ForceUiUpdate, 0, 0, 0);
+            if let Some(ui) = direct::manager(manager(form)) {
+                ui.request_input_update();
+            }
             0
         }
         EE_SCREENS_MF_OP_ALL_DIRTY => {
@@ -345,8 +302,6 @@ pub(crate) unsafe fn main_form(
             0
         }
         EE_SCREENS_MF_OP_BACKGROUND => {
-            let bg = direct::form_call(form, EeUiFormCall::BackgroundById, a as u32 as isize, 0) as Cpp;
-            direct::background_call(bg, EeUiBgCall::SetVisibility, (b != 0) as isize, 0);
             crate::iced_ui::hud_model::record_background(a as u32, b != 0);
             0
         }

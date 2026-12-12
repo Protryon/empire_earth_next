@@ -69,7 +69,7 @@ fn unknown_controls_answer_as_missing_ones() {
         assert_eq!(op(f, p(0x6400), o, 1, 1, 1), Some(0), "{o:#x}");
     }
     // no current form and no such form: equal, as the C++'s two NULLs
-    assert_eq!(op(f, null_mut(), EE_SCREENS_OP_CURRENT_FORM_IS, 1, 0, 0), Some(1));
+    assert_eq!(op(f, null_mut(), EE_SCREENS_OP_CURRENT_FORM_IS, crate::iced_ui::FORM_MAIN_GAME, 0, 0), Some(1));
     // A model-backed screen never has a toolkit handle. An empty manager must not make it current.
     assert_eq!(op(f, null_mut(), EE_SCREENS_OP_CURRENT_FORM_IS, crate::iced_ui::FORM_PAUSE_MENU, 0, 0), Some(0));
     assert_eq!(text(f, EE_SCREENS_TEXT_EDIT, 2), Some(Vec::new()));
@@ -112,7 +112,7 @@ fn the_event_group_makes_and_releases_its_events() {
     let f = p(0x6600);
     events();
     // an open event: made, handed to the form (none here), released
-    assert_eq!(op(f, null_mut(), EE_SCREENS_OP_OPEN_EVENT, 1, 5, 0), Some(0));
+    assert_eq!(op(f, null_mut(), EE_SCREENS_OP_OPEN_EVENT, crate::iced_ui::FORM_MAIN_GAME, 5, 0), Some(0));
     assert_eq!(events(), vec![(0, 0x9005, 5), (2, 0x9005, 0)]);
     // no event for code 0, nothing to release
     assert_eq!(op(f, null_mut(), EE_SCREENS_OP_TRIGGER_HERE, 1, 2, 0), Some(0));

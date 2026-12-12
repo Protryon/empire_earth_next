@@ -9,7 +9,6 @@
 
 use core::ffi::c_void;
 
-use crate::bgobj::EeUiBackgroundFields;
 use crate::controlobj::{EeUiControlCall as C, EeUiControlFields};
 use crate::direct::{self, Cpp, Kind};
 use crate::formobj::EeUiFormCall as F;
@@ -110,67 +109,7 @@ pub(crate) fn form_mouse_at(form: Cpp, i: usize) -> f32 {
 fn ctl_width(c: Cpp) -> u32 {
     ctl(c, |r| um_floor(r.mRectangle.width() + 1.0) as u32)
 }
-/// The record of the background `bg` (a `UIBackground*`), read by `g`.
-fn bg<R: Default>(bg: Cpp, g: impl FnOnce(&EeUiBackgroundFields) -> R) -> R {
-    direct::with_background(bg, g).unwrap_or_default()
-}
-/// A background's once-virtual member `slot` (bgobj.rs `EeUiBgSlot`; `f` the rectangle for a draw).
-fn bg_virtual(bg: Cpp, slot: crate::bgobj::EeUiBgSlot, f: &[f32]) -> isize {
-    let r = direct::background_fields(bg);
-    if r.is_null() {
-        return 0;
-    }
-    let ptr = if f.is_empty() { core::ptr::null() } else { f.as_ptr() };
-    // SAFETY: a live background record; f the host's four floats
-    unsafe { crate::bgobj::ee_ui_bg_virtual(r, slot, ptr) }
-}
-/// `this->DrawTiledBackground(rect f, a, b, c, d, f[4], f[5])` (o the background record; the one body, Rust's).
-pub(crate) fn bg_tiled(o: *mut c_void, a: isize, b: isize, c: isize, d: isize, f: &mut [f32]) -> isize {
-    let mut w = [f[0], f[1], f[2], f[3], f32::from_bits(c as u32), f32::from_bits(d as u32), f[4], f[5]];
-    // SAFETY: the host contract
-    unsafe {
-        crate::bgobj::ee_ui_bg_call(
-            o as *mut EeUiBackgroundFields,
-            crate::bgobj::EeUiBgCall::DrawTiled,
-            ul(a),
-            ul(b),
-            w.as_mut_ptr(),
-        ) as i32 as isize
-    }
-}
-/// The form of the background record `o` (the host's object).
-unsafe fn bg_form(o: *mut c_void) -> Cpp {
-    // SAFETY: the host contract: `o` a live background record
-    unsafe { (*(o as *const EeUiBackgroundFields)).mForm }
-}
-
 ops! {
-    // ---- the backgrounds' (o the record)
-    /// `theForm->AddBackground(static_cast<UIBackground*>(r))`.
-    bg_add => |o, a, b, f| form_call(bg_form(o), F::AddBackground, (*(o as *const EeUiBackgroundFields)).mCpp as isize, 0) * 0;
-    /// `theForm->GetUseExclusiveCoords()`.
-    bg_exclusive => |o, a, b, f| bl(form_call(bg_form(o), F::UseExclusiveCoords, 0, 0));
-    /// `theForm == m->GetCurrentForm()`.
-    bg_form_current => |o, a, b, f| (mgr_call(mgr(bg_form(o)), M::CurrentForm, 0, 0, 0) == bg_form(o) as isize) as isize;
-    /// `a ? theForm->LockDrawBackground() : theForm->UnlockDrawBackground()`.
-    bg_lock => |o, a, b, f| form_call(bg_form(o), F::LockDraw, (a != 0) as isize, 0) * 0;
-    /// `theForm->RedrawIntersectControls(rect f)`.
-    bg_redraw => |o, a, b, f| form_f(bg_form(o), F::RedrawIntersectControls, 0, 0, f) * 0;
-    /// `m->AddDirtyRectangle(rect f, theForm)`.
-    bg_dirty => |o, a, b, f| mgr_f(mgr(bg_form(o)), M::AddDirtyRectangle, bg_form(o) as isize, f) * 0;
-    /// `f = theForm->GetRectangle()`.
-    bg_form_rect => |o, a, b, f| { form_rect(bg_form(o), f); 0 };
-    /// `f[0] = theForm->GetFadeOpacity()`.
-    bg_form_fade => |o, a, b, f| { let mut v = [0.0f32; 4]; direct::form_call_f(bg_form(o), F::FadeOpacity, 0, 0, &mut v); f[0] = v[0]; 0 };
-    // ---- the background table's (o the manager, a the entry's record)
-    /// `m->GetFormByID(a)`.
-    bgt_form => |o, a, b, f| mgr_call(o, M::FormById, ul(a), 0, 0);
-    /// `m->GetUITextureBitDepth()`.
-    bgt_texture_depth => |o, a, b, f| ul(mgr_call(o, M::TextureBitDepth, 0, 0, 0));
-    /// `t->GetHasAlpha()`.
-    bgt_entry_alpha => |o, a, b, f| (*(a as *const crate::bgtableobj::EeUiBgTableFields)).mHasAlpha as isize;
-    /// `t->GetFormID()`.
-    bgt_entry_form_id => |o, a, b, f| (*(a as *const crate::bgtableobj::EeUiBgTableFields)).mFormID as isize;
     // ---- a slider part of a button (a the slider)
     /// `a->GetCurrentRangeValue()`.
     button_slider_value => |o, a, b, f| direct::slider_call(p(a), crate::sliderobj::EeUiSliderCall::CurrentRangeValue, 0, 0).unwrap_or(0) as i32 as isize;
@@ -212,28 +151,8 @@ ops! {
     ctl_release_mouse => |o, a, b, f| ctl_call(o, C::ReleaseMouse, 0) * 0;
     /// `a->ReleaseCapturedMouse()` (the form's control).
     form_ctl_release_mouse => |o, a, b, f| ctl_call(p(a), C::ReleaseMouse, 0) * 0;
-    /// `ctl->DrawBorder(rect f, a)`: the bevelled border over the record's copied opacity and type.
-    ctl_draw_border => |o, a, b, f| {
-        let m = mgr(form_of(o));
-        let (opacity, kind) = ctl(o, |r| (r.mCopiedBorderOpacity, r.mCopiedBorderType));
-        let rect = UiRect { bottom: f[0], left: f[1], right: f[2], top: f[3] };
-        let rasterizer = mgr_call(m, M::Rasterizer, 0, 0, 0) as usize;
-        let screen = mgr_call(m, M::Screen, 0, 0, 0) as u32;
-        crate::draw2d::draw_border(ee_render::ge::list2d::Target { rasterizer, screen }, rect, ul(a) as u32, opacity, kind) as isize
-    };
-    /// `a->Open()`, `->Close()`, `->LoadBackground()`, `->UnloadBackground()`, `->DrawBackground(rect f)` (the form's
-    /// background: the once-virtual members by its kind, bgobj.rs `Bg::virt`)
-    form_bg_open => |o, a, b, f| bg_virtual(p(a), crate::bgobj::EeUiBgSlot::Open, f) * 0;
-    form_bg_close => |o, a, b, f| direct::background_call(p(a), crate::bgobj::EeUiBgCall::Close, 0, 0) * 0;
-    form_bg_load => |o, a, b, f| bg_virtual(p(a), crate::bgobj::EeUiBgSlot::Load, f) * 0;
-    form_bg_draw => |o, a, b, f| bg_virtual(p(a), crate::bgobj::EeUiBgSlot::Draw, f) as i32 as isize;
-    form_bg_unload => |o, a, b, f| bg_virtual(p(a), crate::bgobj::EeUiBgSlot::Unload, f) * 0;
-    /// `a->RelayoutBackground()` (the form's background).
-    form_bg_relayout => |o, a, b, f| direct::background_call(p(a), crate::bgobj::EeUiBgCall::Relayout, 0, 0) * 0;
     /// `a->FireEvents()` (the form's hot key).
     form_hot_key_fire => |o, a, b, f| hot_key(p(a), |k| k.fire_events()) as isize;
-    /// `this->DrawStrectchedBackground(rect f, rect f + 4)` (o the record).
-    bg_stretched => |o, a, b, f| crate::bgobj::ee_ui_bg_call(o as *mut EeUiBackgroundFields, crate::bgobj::EeUiBgCall::BitmapStretched, 0, 0, f.as_mut_ptr()) as i32 as isize;
     /// `l->CheckScrollBar()` (o the label).
     label_check_scroll_bar => |o, a, b, f| direct::label_call(o, crate::labelobj::EeUiLabelCall::CheckScrollBar, 0, 0).unwrap_or(0) * 0;
     /// `l->RecomputeDisplayRange()` (o the label).
@@ -336,22 +255,12 @@ ops! {
     form_group_add => |o, a, b, f| direct::group_call(p(a), G::Add, b) * 0;
     /// `a->RemoveEntity(b)`.
     form_group_remove => |o, a, b, f| direct::group_call(p(a), G::Remove, b) * 0;
-    /// `a->GetDrawPriority()` (a background).
-    form_bg_priority => |o, a, b, f| bg(p(a), |r| r.mDrawPriority) as isize;
-    /// `a->GetBackgroundID()`.
-    form_bg_id => |o, a, b, f| bg(p(a), |r| r.mBackgroundID) as isize;
-    /// `a->GetIsVisible()`.
-    form_bg_visible => |o, a, b, f| bg(p(a), |r| r.mIsVisible) as isize;
-    /// `f = a->GetRectangle()`.
-    form_bg_rect => |o, a, b, f| { bg(p(a), |r| put_rect(f, &r.mRectangle)); 0 };
     /// `theForm->GetManager()->GetNumberOfSurfaces()`.
     form_surfaces => |o, a, b, f| ul(mgr_call(mgr(o), M::NumberOfSurfaces, 0, 0, 0));
     /// `theForm->GetManager()->ProcessAllEventsForForm(theForm)`.
     form_manager_process_events => |o, a, b, f| mgr_call(mgr(o), M::ProcessAllEventsForForm, o as isize, 0, 0) * 0;
     /// `theForm->GetManager()->AddDirtyRectangle(rect f, theForm)`.
     form_manager_add_dirty => |o, a, b, f| mgr_f(mgr(o), M::AddDirtyRectangle, o as isize, f) * 0;
-    /// `theForm->GetManager()->StopMusic()`.
-    form_music_stop => |o, a, b, f| mgr_call(mgr(o), M::StopMusic, 0, 0, 0) * 0;
     // ---- the entity groups' (a the entity, a control)
     /// `ctl->GetDisplayMode() == kDisplayModeShown`.
     group_shown => |o, a, b, f| (ctl(p(a), |r| r.mDisplayMode) == crate::ids::UIDisplayMode::kDisplayModeShown as u32) as isize;
@@ -438,10 +347,6 @@ pub(crate) fn form_floats(form: isize, call: F, f: &[f32]) {
 /// `m->GetScreen()`.
 pub(crate) fn mgr_screen(m: usize) -> u32 {
     mgr_call(m as Cpp, M::Screen, 0, 0, 0) as u32
-}
-/// `form->GetManager()->GetScreen()`.
-pub(crate) fn form_screen(form: usize) -> u32 {
-    mgr_screen(mgr(form as Cpp) as usize)
 }
 /// `m->GetUITextureBitDepth()`.
 pub(crate) fn mgr_ui_depth(m: usize) -> u32 {
@@ -860,31 +765,10 @@ pub(crate) unsafe fn db_fonts(file: usize, m: usize) -> i32 {
         Some(crate::lle_hosts::ee_ui_font_table_host),
     ) as i32
 }
-/// `UIForm::Create(*file, m)`.
-///
-/// # Safety
-/// As [`db_fonts`].
-pub(crate) unsafe fn db_forms(file: usize, m: usize) -> i32 {
-    // SAFETY: the contract
-    unsafe { crate::lle_form::ee_ui_form_create(file as *mut c_void, m as *mut c_void) }
-}
-/// `UIBackgroundTable::Create(*file)`.
-///
-/// # Safety
-/// `file` a live `FSFileSpec`.
-pub(crate) unsafe fn db_backgrounds(file: usize) -> i32 {
-    // SAFETY: the contract
-    unsafe {
-        crate::bgtableobj::ee_ui_bgtable_create(
-            file as *mut c_void,
-            Some(crate::lle_hosts::ee_ui_bg_table_host),
-            crate::lle_hosts::hooks().creates_toolkit_form,
-        )
-    }
-}
-/// `UIManager::CreateBackgrounds`: the backgrounds of every table entry on their forms.
-pub(crate) fn db_create_backgrounds(m: usize) {
-    crate::bgtableobj::ee_ui_bgtable_create_backgrounds(m as *mut c_void, Some(crate::lle_hosts::ee_ui_bg_table_host));
+/// Initialize the game HUD from the forms file.
+pub(crate) fn db_hud(file: usize, manager: usize) -> i32 {
+    let hooks = crate::lle_hosts::hooks();
+    crate::lle_form::load_hud(&mut crate::lle_cpp::Ffi, file, manager, hooks.hud)
 }
 /// `UIControlsTable::Create(*file, m)`.
 ///
@@ -901,7 +785,7 @@ pub(crate) unsafe fn db_controls(file: usize, m: usize) {
 /// `UIEvent::CreateControlEvents(*file)`.
 ///
 /// # Safety
-/// As [`db_backgrounds`].
+/// As [`db_fonts`].
 pub(crate) unsafe fn db_control_events(file: usize) {
     // SAFETY: the contract
     unsafe {
@@ -916,7 +800,7 @@ pub(crate) unsafe fn db_control_events(file: usize) {
 /// `UIHotKey::CreateHotKeys(*file)`.
 ///
 /// # Safety
-/// As [`db_backgrounds`].
+/// As [`db_fonts`].
 pub(crate) unsafe fn db_hot_keys(file: usize) {
     let mut file = ee_base::fs::CppFile(file as Cpp);
     crate::hotkeyobj::create_all(&mut file, &crate::lle_hosts::FormEvents);
@@ -924,10 +808,6 @@ pub(crate) unsafe fn db_hot_keys(file: usize) {
 /// `UIControlsTable::DeleteAll()`.
 pub(crate) fn db_remove_controls() {
     crate::tableobj::delete_all();
-}
-/// `UIBackgroundTable::DeleteAll()`.
-pub(crate) fn db_remove_backgrounds() {
-    crate::bgtableobj::ee_ui_bgtable_delete_all(Some(crate::lle_hosts::ee_ui_bg_table_host));
 }
 /// `UIFontTable::DeleteAll()`.
 pub(crate) fn db_remove_fonts() {
@@ -991,15 +871,6 @@ pub(crate) fn combo_base_set_rect(combo: usize, text_box: usize, drop: usize) {
 // ---- the controls' own non-virtual members (the controls table's setters, the combo box's list, the radio
 // button's bitmaps): each the inward call of its C++ forwarder, on the Rust object direct.rs finds
 
-/// The forwarder's three-float colour (`CallF(r, g, b)` / `UIF4(GEColor)`: the fourth float 0).
-fn rgb(f: &[f32]) -> [f32; 4] {
-    [f[0], f[1], f[2], 0.0]
-}
-/// The forwarder's one float (`CallF(v)`).
-fn one(f: &[f32]) -> [f32; 4] {
-    [f[0], 0.0, 0.0, 0.0]
-}
-
 /// One of `UIButton`'s (or a subclass's) methods with the floats `v`.
 fn button(c: Cpp, call: crate::buttonobj::EeUiButtonCall, a: isize, b: isize, mut v: [f32; 4]) -> isize {
     let Some(o) = direct::get_ref::<crate::buttonobj::EeUiButton>(Kind::Button, c) else {
@@ -1023,15 +894,6 @@ fn label(c: Cpp, call: crate::labelobj::EeUiLabelCall, a: isize, b: isize, mut v
     // SAFETY: a live label
     unsafe { crate::labelobj::ee_ui_label_call(&o, call, a, b, v.as_mut_ptr()) }
 }
-/// One of `UIComboBox`'s methods with the floats `v`.
-fn combo(c: Cpp, call: crate::comboobj::EeUiComboCall, a: isize, b: isize, mut v: [f32; 4]) -> isize {
-    let Some(o) = direct::get_ref::<crate::comboobj::EeUiCombo>(Kind::Combo, c) else {
-        return 0;
-    };
-    // SAFETY: a live combo box
-    unsafe { crate::comboobj::ee_ui_combo_call(&o, call, a, b, v.as_mut_ptr()) }
-}
-
 use crate::buttonobj::EeUiButtonCall as Bt;
 use crate::comboobj::EeUiComboCall as Cb;
 use crate::labelobj::EeUiLabelCall as Lb;
@@ -1051,26 +913,6 @@ macro_rules! setters {
 }
 
 setters! {
-    /// `SetFocusedTextColor(GEColor(f))` (a button).
-    tbl_set_button_focused_color => |a, c, d, f| button(p(a), Bt::SetFocusedTextColor, 0, 0, rgb(f));
-    /// `SetListBoxFocusedRectColor(GEColor(f))`: the combo box's list's `SetFocusedRectColor`.
-    tbl_set_combo_focused_rect => |a, c, d, f| list(part_of(p(a), 2), Ls::SetFocusedRectColor, 0, 0, rgb(f));
-    /// `SetCurrentSelection(c)`.
-    tbl_set_combo_selection => |a, c, d, f| combo(p(a), Cb::SetCurrentSelection, ul(c), 0, [0.0; 4]);
-    /// `SetListBoxAlwaysDirty(c != 0)`.
-    tbl_set_combo_list_always_dirty => |a, c, d, f| combo(p(a), Cb::SetListBoxAlwaysDirty, (c != 0) as isize, 0, [0.0; 4]);
-    /// `SetText((long)c)` (a label: its decimal).
-    tbl_set_label_number => |a, c, d, f| {
-        if let Some(l) = direct::get_ref::<crate::labelobj::EeUiLabel>(Kind::Label, p(a)) {
-            crate::labelobj::ee_ui_label_set_number(&l, c as i32);
-        }
-    };
-    /// `SetAlignment(c)`.
-    tbl_set_label_align => |a, c, d, f| label(p(a), Lb::SetAlignment, ul(c), 0, [0.0; 4]);
-    /// `SetScrollBarBgOpacity(f[0])`.
-    tbl_set_label_scroll_opacity => |a, c, d, f| label(p(a), Lb::SetScrollBarBgOpacity, 0, 0, one(f));
-    /// `SetFitRectToText(c != 0)`.
-    tbl_set_label_fit => |a, c, d, f| label(p(a), Lb::SetFitRectToText, (c != 0) as isize, 0, [0.0; 4]);
     /// `SetAlwaysDirty(c != 0)` (any control).
     tbl_set_always_dirty => |a, c, d, f| ctl(p(a), |r| r.mAlwaysDirty = c != 0);
     /// `SetRectangle(rect f)` (by the kind: a text label's own).
@@ -1146,36 +988,6 @@ list_ops! {
     };
 }
 
-setters! {
-    /// `SetText(*(UWideString*)c, font d)` (a button).
-    tbl_set_button_text => |a, c, d, f| button(p(a), Bt::SetText, c, d, [0.0; 4]);
-    /// `SetButtonDownSound(UString(c))`.
-    tbl_set_button_down_sound => |a, c, d, f| button_sound(p(a), Bt::SetButtonDownSound, c);
-    /// `SetButtonUpSound(UString(c))`.
-    tbl_set_button_up_sound => |a, c, d, f| button_sound(p(a), Bt::SetButtonUpSound, c);
-    /// `SetListBoxSelectedBgColor(GEColor(f))`: the list's selected rhombus and the combo's colour.
-    tbl_set_combo_selected_bg => |a, c, d, f| {
-        let rh = list(part_of(p(a), 2), Ls::SelectedBackground, 0, 0, [0.0; 4]);
-        crate::draw2d::rhombus_set_color(rh, [f[0], f[1], f[2]], || 0);
-        combo(p(a), Cb::SetSelectedColor, 0, 0, rgb(f));
-    };
-    /// `SetTextBoxBgOpacity(f[0])`: the text box's `SetBgOpacity`.
-    tbl_set_combo_text_box_opacity => |a, c, d, f| virt_bg(part_of(p(a), 0), false, one(f));
-    /// `SetTextBoxBgColor(GEColor(f))`: the text box's `SetBgColor`.
-    tbl_set_combo_text_box_color => |a, c, d, f| virt_bg(part_of(p(a), 0), true, rgb(f));
-
-}
-
-/// A button's sound by name (`UString(c)`, made and freed here).
-unsafe fn button_sound(b: Cpp, call: Bt, c: isize) {
-    // SAFETY: NUL-terminated bytes (the setter's contract)
-    let mut name =
-        ee_base::ustring::EeUStringObj { rec: unsafe { ee_base::ustring::ee_ustring_new_text(c as *const _) } };
-    button(b, call, &name as *const _ as isize, 0, [0.0; 4]);
-    // SAFETY: made above, no longer used
-    unsafe { name.free() };
-}
-
 /// `list->GetScrollBar()` (lle_combo.rs).
 pub(crate) fn list_scroll_bar(l: usize) -> usize {
     list(l as Cpp, Ls::ScrollBar, 0, 0, [0.0; 4]) as usize
@@ -1211,10 +1023,6 @@ fn edit_text_of(e: Cpp) -> isize {
 }
 
 ops! {
-    /// `static_cast<UIButton*>(a)->GetGEText()`.
-    tbl_text_button => |o, a, b, f| button(p(a), Bt::Text, 0, 0, [0.0; 4]);
-    /// `static_cast<UIComboBox*>(a)->GetGEText()` (the label's or edit box's).
-    tbl_text_combo => |o, a, b, f| direct::combo_ge_text(p(a)) as isize;
     /// `static_cast<UITextLabel*>(a)->GetGEText()`.
     tbl_text_label => |o, a, b, f| label_text_of(p(a));
 }

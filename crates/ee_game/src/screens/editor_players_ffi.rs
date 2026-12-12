@@ -9,8 +9,58 @@ use crate::screens::editor_players::{Players, SeplHost};
 struct Host;
 
 impl SeplHost for Host {
+    fn technology_lists(
+        &mut self,
+        request: crate::screens::editor_players::tech::Request,
+    ) -> crate::screens::editor_players::tech::Lists {
+        request.run()
+    }
+
     fn player_changed(&mut self) {
         crate::screens::editor_form_ffi::player_changed();
+    }
+
+    fn player_name(&mut self, player: u32) -> Vec<u8> {
+        let mut name = Vec::new();
+        crate::screens::editor_world::host(
+            crate::screens::editor_players::EE_SCREENS_SEPL_OP_NAME_TO_EDIT,
+            &mut [player as i32, 0, 0, 0],
+            &mut [0.0; 4],
+            |_, _| {
+                let player = crate::gamecpp::records::g_player(player as usize);
+                name = ee_sim::units::player_objects::player_name(player as u64);
+                0
+            },
+        );
+        name
+    }
+
+    fn set_player_name(&mut self, player: u32, name: &[u8]) {
+        crate::screens::editor_world::host(
+            crate::screens::editor_players::EE_SCREENS_SEPL_OP_NAME_FROM_EDIT,
+            &mut [player as i32, 0, 0, 0],
+            &mut [0.0; 4],
+            |_, _| {
+                let player = crate::gamecpp::records::g_player(player as usize);
+                ee_sim::units::player_objects::set_player_name(player as u64, name);
+                0
+            },
+        );
+    }
+
+    fn diplomacy_name(&mut self, player: u32) -> String {
+        let mut name = String::new();
+        crate::screens::editor_world::host(
+            crate::screens::editor_players::EE_SCREENS_SEPL_OP_DIPLOMACY_NAME,
+            &mut [player as i32, 0, 0, 0],
+            &mut [0.0; 4],
+            |_, _| {
+                let player = crate::gamecpp::records::g_player(player as usize);
+                name = String::from_utf8_lossy(&ee_sim::units::player_objects::player_name(player as u64)).into_owned();
+                0
+            },
+        );
+        name
     }
 
     fn op(&mut self, op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [f32; 4]) -> i32 {
@@ -101,17 +151,4 @@ pub unsafe fn ee_screens_sepl_call(screen: *const EeScreensSePlayers, what: u32,
         _ => {}
     }
     0
-}
-
-/// A player row's control (`EE_SCREENS_SEPL_ROW_*`); NULL for none.
-///
-/// # Safety
-/// `screen` comes from `ee_screens_sepl_new` (or is NULL).
-pub unsafe fn ee_screens_sepl_control(screen: *const EeScreensSePlayers, row: u32, which: u32) -> *mut c_void {
-    if screen.is_null() {
-        return core::ptr::null_mut();
-    }
-    let p = unsafe { &(*screen).0 };
-    let c = p.row_control(row, which);
-    c as *mut c_void
 }

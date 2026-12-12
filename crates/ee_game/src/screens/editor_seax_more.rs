@@ -159,16 +159,10 @@ pub(crate) unsafe fn more(op: u32, p: usize, q: usize, i: *mut i32) -> Option<is
             0
         }
         EE_SCREENS_SEAX_TECH_FILL => {
-            // SAFETY: the editor form's tech list; no floats
-            unsafe {
-                crate::screens::shells_ffi::ee_screens_shell_op_at(
-                    control(n(0)),
-                    crate::screens::shells_tech::EE_SCREENS_SKOP_TECH_FILL,
-                    n(1) as i64,
-                    n(2) as i64,
-                    core::ptr::null_mut(),
-                )
-            };
+            use crate::screens::editor_players::tech::{live, Side};
+            if let Some(side) = Side::from_id(n(0) as u32) {
+                live::transfer(crate::screens::ui_objects::editor_form() as usize, side, n(1) as usize..=n(2) as usize);
+            }
             0
         }
         EE_SCREENS_SEAX_PAINT_AREA => {

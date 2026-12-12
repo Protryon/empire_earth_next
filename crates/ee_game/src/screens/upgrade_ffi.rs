@@ -10,7 +10,7 @@ use ee_base::ustring::{EeUWideString, EeUWideStringObj};
 
 enum Call<'a> {
     Control(*mut c_void),
-    Hud { form: ee_ui::direct::Cpp, improvement: &'a mut Improvement, reason: EeUWideString },
+    Hud { improvement: &'a mut Improvement, reason: EeUWideString, text: String, help: String },
 }
 
 impl Drop for Call<'_> {
@@ -22,6 +22,13 @@ impl Drop for Call<'_> {
 }
 
 impl UpgradeHost for Call<'_> {
+    fn help_buffer(&mut self) -> Option<&mut String> {
+        match self {
+            Self::Hud { help, .. } => Some(help),
+            Self::Control(_) => None,
+        }
+    }
+
     fn op(&mut self, op: u32, a: i64, b: i64, c: i64) -> i64 {
         use super::upgrade::*;
         if let Some(r) = super::hud_views::upgrade(op) {
@@ -34,7 +41,7 @@ impl UpgradeHost for Call<'_> {
                     .or_else(|| super::upgrade_ops::op(ffi, *call as usize, op, a, b))
                     .unwrap_or(0)
             }
-            Self::Hud { form, improvement, reason } => {
+            Self::Hud { improvement, reason, text, help } => {
                 let attribute = i64::from(improvement.attribute);
                 match op {
                     EE_SCREENS_UP_OP_FIELD if a == EE_SCREENS_UP_FIELD_EDITOR => 0,
@@ -71,8 +78,50 @@ impl UpgradeHost for Call<'_> {
                         super::tk_direct::chat_line(reason.as_bytes());
                         0
                     }
-                    EE_SCREENS_UP_OP_UPDATE_HELP => {
-                        ee_ui::direct::form_call(*form, ee_ui::formobj::EeUiFormCall::UpdateHelpString, 0, 0);
+                    // Hover help is refreshed from the active selection at snapshot time.
+                    EE_SCREENS_UP_OP_UPDATE_HELP | EE_SCREENS_UP_OP_BASE_HELP => 0,
+                    EE_SCREENS_UP_OP_LEVEL => super::ui14a_direct::improvement_level(a, attribute),
+                    EE_SCREENS_UP_OP_NODE => {
+                        super::upgrade_calls::call(&mut super::game_cpp::Ffi, 0, op, a, b, c).unwrap_or(0)
+                    }
+                    EE_SCREENS_UP_OP_COST_FACTOR => {
+                        super::uit_direct::improvement_cost_factor(a as usize, attribute).to_bits() as i64
+                    }
+                    EE_SCREENS_UP_OP_TEXT_COST => {
+                        let mut out = EeUWideStringObj { rec: reason };
+                        super::ui14a_direct::improvement_cost(
+                            a as usize,
+                            b as usize,
+                            f32::from_bits(c as u32),
+                            &mut out,
+                        );
+                        *text = String::from_utf8_lossy(reason.as_bytes()).into_owned();
+                        0
+                    }
+                    EE_SCREENS_UP_OP_TEXT_NAME => {
+                        let name = super::ui15a_direct::improvement_name(a, improvement.attribute).unwrap_or_default();
+                        *text = String::from_utf8_lossy(&name).trim_end_matches('\0').into();
+                        0
+                    }
+                    EE_SCREENS_UP_OP_TEXT_GAIN => {
+                        *text = super::ui15a_direct::improvement_gain(
+                            super::ui15a_direct::improvement_stats(a),
+                            b as i32,
+                            improvement.attribute,
+                        );
+                        0
+                    }
+                    EE_SCREENS_UP_OP_TEXT_STRING => {
+                        *text = String::from_utf8_lossy(super::hud_direct::resource_string(a).unwrap_or_default())
+                            .into_owned();
+                        0
+                    }
+                    EE_SCREENS_UP_OP_OUT_APPEND => {
+                        help.push_str(text);
+                        0
+                    }
+                    EE_SCREENS_UP_OP_OUT_SET => {
+                        help.clone_from(text);
                         0
                     }
                     _ => unreachable!("unexpected improvement input op {op}"),
@@ -83,8 +132,28 @@ impl UpgradeHost for Call<'_> {
 }
 
 /// HUD clicks use the bound improvement and the live selection without a toolkit button.
-pub(crate) fn dispatch_hud(form: ee_ui::direct::Cpp, improvement: &mut Improvement, right_button: bool) {
-    upgrade::hud_click(&mut Call::Hud { form, improvement, reason: EeUWideString::new() }, right_button);
+pub(crate) fn dispatch_hud(improvement: &mut Improvement, right_button: bool) {
+    upgrade::hud_click(
+        &mut Call::Hud { improvement, reason: EeUWideString::new(), text: String::new(), help: String::new() },
+        right_button,
+    );
+}
+
+/// Empty help falls back to the database string on a help-only control.
+pub(crate) fn hud_help(mut improvement: Improvement) -> Option<String> {
+    let mut host = Call::Hud {
+        improvement: &mut improvement,
+        reason: EeUWideString::new(),
+        text: String::new(),
+        help: String::new(),
+    };
+    if !upgrade::help(&mut host) {
+        return None;
+    }
+    match &mut host {
+        Call::Hud { help, .. } if !help.is_empty() => Some(core::mem::take(help)),
+        _ => None,
+    }
 }
 
 /// `EEUIBUpgrade::ButtonUp` (the call's out text is the reason's).
@@ -140,10 +209,7 @@ pub(crate) fn ee_screens_upk_virtual(button: usize, kind: u32, which: u32, call:
     use crate::screens::upgrade::*;
     match (kind, which) {
         (EE_SCREENS_UPK_ATTRIBUTE, EE_SCREENS_UPV_COPY_DATA) => att::ee_screens_att_copy_data(button),
-        (EE_SCREENS_UPK_ATTRIBUTE, EE_SCREENS_UPV_DRAW_TEXT) => att::ee_screens_att_draw_text(button),
         (EE_SCREENS_UPK_STATUS_BAR, EE_SCREENS_UPV_COPY_DATA) => sba::ee_screens_sba_copy_data(button),
-        (EE_SCREENS_UPK_STATUS_BAR, EE_SCREENS_UPV_DRAW_POLYGONS) => sba::ee_screens_sba_draw_polygons(button),
-        (EE_SCREENS_UPK_STATUS_BAR, EE_SCREENS_UPV_DRAW_TEXT) => sba::ee_screens_sba_draw_text(button),
         (EE_SCREENS_UPK_STATUS_BAR, EE_SCREENS_UPV_MOUSE) => ee_screens_upgrade_bar_mouse(call, bar),
         // the attribute button's tab slots and keyboard: nothing, 0
         _ => 0,

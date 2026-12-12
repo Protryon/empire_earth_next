@@ -62,7 +62,8 @@ use ee_won_net::reqdir::{EE_WON_REQOP_ACCOUNT_EMAIL, EE_WON_REQOP_ACCOUNT_NEWSLE
 use ee_won_net::reqhost::ee_won_hostop_new_request;
 use ee_won_net::reqmake::{ee_won_reqmake_create_account, ee_won_reqmake_update_account};
 use ee_won_net::routeop::{
-    ee_won_routeop_data, ee_won_routeop_set_text_wide, ee_won_routeop_text, EeWonRouteOp, EE_WON_RTT_TEXT,
+    ee_won_routeop_data, ee_won_routeop_set_text_wide, ee_won_routeop_text, EeWonRouteOp, EE_WON_RTT_COMMENT,
+    EE_WON_RTT_TEXT,
 };
 use ee_won_net::udpmgr::{ee_won_udpmanager_send, EeWonUdpManager};
 use ee_won_net::udpops::{ee_won_udprecvop_address, EeWonUdpRecvOp};
@@ -170,14 +171,45 @@ unsafe extern "C" fn u16_to_u32_sink(ctx: *mut c_void, units: *const u16, count:
     }
 }
 
-fn rt_text_gstr(op: isize, which: i32) -> isize {
+fn rt_units(op: isize, which: i32) -> Vec<u32> {
     let mut units = Vec::<u32>::new();
     let r = rt_op(op);
     if !r.is_null() {
         // SAFETY: `r` is a live `EeWonRouteOp*`
         unsafe { ee_won_routeop_text(r, which, u16_to_u32_sink, &mut units as *mut Vec<u32> as *mut c_void) };
     }
-    text_handle::gstr_from_units(&units) as isize
+    units
+}
+
+fn rt_text_gstr(op: isize, which: i32) -> isize {
+    text_handle::gstr_from_units(&rt_units(op, which)) as isize
+}
+
+fn rt_message(op: isize, which: i32) -> String {
+    let units: Vec<u16> = rt_units(op, which).into_iter().map(|u| u as u16).collect();
+    String::from_utf16_lossy(&units)
+}
+
+fn invitation_text(
+    strings: &crate::lobbystrings::LobbyStrings,
+    received: bool,
+    invited: bool,
+    name: &str,
+    game: &str,
+    comment: &str,
+) -> String {
+    let key = match (received, invited) {
+        (true, true) => "SomeoneInvitesYou",
+        (true, false) => "SomeoneUninvitesYou",
+        (false, true) => "YouInviteSomeone",
+        (false, false) => "YouUninviteSomeone",
+    };
+    let template = (!comment.is_empty())
+        .then(|| strings.get("ChatCtrl", &format!("{key}Expl")))
+        .flatten()
+        .or_else(|| strings.get("ChatCtrl", key))
+        .unwrap_or(key);
+    crate::lobbystrings::chat_line(template, [name, game, ""], [game, comment])
 }
 
 unsafe extern "C" fn vec_u8_sink(ctx: *mut c_void, data: *const u8, len: usize) {
@@ -671,14 +703,34 @@ pub(crate) fn game_routing_host(
             isize::from(gn.units() == en.as_slice())
         }
         O::EvRecvChat => {
-            let text = rt_text_gstr(d, EE_WON_RTT_TEXT);
             if let Some(route) = crate::logicshell::made_route(obj) {
                 let name = |client| modelobj::text(client, MT::ClientName).to_string();
-                // rt_text_gstr stores each routing UTF-16 code unit in one GUI unit.
-                let units: Vec<u16> = crate::lobbytext::units(text).into_iter().map(|u| u as u16).collect();
-                route.record_chat(a, b as u16, c, (e != 0).then_some(e), String::from_utf16_lossy(&units), name);
+                route.record_chat(a, b as u16, c, (e != 0).then_some(e), rt_message(d, EE_WON_RTT_TEXT), name);
             }
-            rc(false, text);
+            0
+        }
+        O::EvInvitationRecv | O::EvInvitationSent => {
+            if let Some(route) = crate::logicshell::made_route(obj) {
+                let received = op == O::EvInvitationRecv;
+                let (game, comment) = if received {
+                    (modelobj::text(a, MT::GameName).to_string(), rt_message(d, EE_WON_RTT_COMMENT))
+                } else {
+                    let comment = crate::lobbytext::units(crate::lobbytext::of(d))
+                        .into_iter()
+                        .filter_map(char::from_u32)
+                        .collect();
+                    (String::new(), comment)
+                };
+                let name = modelobj::text(b, MT::ClientName).to_string();
+                route.invitation_notice(invitation_text(
+                    crate::lobbystrings::strings(),
+                    received,
+                    c != 0,
+                    &name,
+                    &game,
+                    &comment,
+                ));
+            }
             0
         }
         O::EvAlertPlain | O::EvAlertTimed => {
@@ -1071,4 +1123,23 @@ pub(crate) fn game_lobbycpp_host(
         }
         _ => 0,
     }
+}
+
+#[test]
+fn invitations_use_the_installed_chat_wording_and_keep_names_and_comments_literal() {
+    let mut strings = crate::lobbystrings::LobbyStrings::default();
+    strings.parse(include_str!("../../../src/Empire Earth/Language/WONLobby/en/_LobbyResource.cfg"));
+    for (received, invited, expected) in [
+        (true, true, "Ada invites you to join Match."),
+        (true, false, "Ada uninvites you from Match."),
+        (false, true, "You invite Ada to join your game."),
+        (false, false, "You uninvite Ada from your game."),
+    ] {
+        assert_eq!(invitation_text(&strings, received, invited, "Ada", "Match", ""), expected);
+        assert_eq!(
+            invitation_text(&strings, received, invited, "Ada", "Match", "<s1> 🌍"),
+            format!("{expected} (<s1> 🌍)")
+        );
+    }
+    assert_eq!(invitation_text(&strings, true, true, "<l2>", "<s2>", "ok"), "<l2> invites you to join <s2>. (ok)");
 }

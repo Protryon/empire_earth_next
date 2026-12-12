@@ -54,38 +54,39 @@ impl Default for Layout {
     }
 }
 
-/// One axis of `GetHorizontalPoint`/`GetVerticalPoint`: `start`/`size`/`end` are the parent's left (top), width
-/// (height) and right (bottom); `edge` is the start edge's (type, offset) for `kLayoutFromStartEdge`. An unknown type
-/// gives 0. A start edge of type `kLayoutFromStartEdge` recurses for ever, as the C++ did (no table uses it).
-fn point(start: f32, size: f32, end: f32, edge: (u32, f32), kind: u32, offset: f32) -> f32 {
-    match kind {
-        FROM_START_EDGE => point(start, size, end, edge, edge.0, edge.1) + offset,
-        PROPORTIONAL => start + size * offset,
-        FROM_END => end - offset,
-        BEFORE_CENTER => start + (size * 0.5 - offset),
-        AFTER_CENTER => start + (size * 0.5 + offset),
-        FROM_START => start + offset,
-        _ => 0.0,
+/// A database anchor and its offset, measured along one axis.
+#[derive(Clone, Copy)]
+struct Anchor(u32, f32);
+
+impl Anchor {
+    fn point(self, start: f32, size: f32, end: f32, first: Anchor) -> f32 {
+        let Anchor(reference, offset) = self;
+        match reference {
+            FROM_START_EDGE if first.0 != FROM_START_EDGE => first.point(start, size, end, first) + offset,
+            PROPORTIONAL => start + size * offset,
+            FROM_END => end - offset,
+            BEFORE_CENTER => start + (size * 0.5 - offset),
+            AFTER_CENTER => start + (size * 0.5 + offset),
+            FROM_START => start + offset,
+            // An unknown or circular anchor has no resolvable position.
+            _ => 0.0,
+        }
     }
 }
 
 impl Layout {
-    fn horizontal(&self, parent: &UiRect, kind: u32, offset: f32) -> f32 {
-        point(parent.left, parent.width(), parent.right, (self.left_type, self.left_offset), kind, offset)
-    }
-
-    fn vertical(&self, parent: &UiRect, kind: u32, offset: f32) -> f32 {
-        point(parent.top, parent.height(), parent.bottom, (self.top_type, self.top_offset), kind, offset)
-    }
-
     /// `CalculateRectangle`: the rectangle inside `parent`, rounded to whole pixels; `exclusive` pulls the right and
     /// bottom edges in by one.
     pub fn calculate(&self, parent: &UiRect, exclusive: bool) -> UiRect {
+        let left = Anchor(self.left_type, self.left_offset);
+        let top = Anchor(self.top_type, self.top_offset);
+        let horizontal = |anchor: Anchor| anchor.point(parent.left, parent.width(), parent.right, left);
+        let vertical = |anchor: Anchor| anchor.point(parent.top, parent.height(), parent.bottom, top);
         let mut out = UiRect {
-            top: self.vertical(parent, self.top_type, self.top_offset),
-            left: self.horizontal(parent, self.left_type, self.left_offset),
-            right: self.horizontal(parent, self.right_type, self.right_offset),
-            bottom: self.vertical(parent, self.bottom_type, self.bottom_offset),
+            top: vertical(top),
+            left: horizontal(left),
+            right: horizontal(Anchor(self.right_type, self.right_offset)),
+            bottom: vertical(Anchor(self.bottom_type, self.bottom_offset)),
         };
         out.round_to_nearest();
         if exclusive {
@@ -116,6 +117,12 @@ impl Layout {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn circular_start_anchor_has_no_position() {
+        let anchor = Anchor(FROM_START_EDGE, 2.0);
+        assert_eq!(anchor.point(5.0, 10.0, 15.0, anchor), 0.0);
+    }
 
     const GOLDEN: &str = include_str!("golden_layout.txt");
 

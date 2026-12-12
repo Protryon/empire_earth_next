@@ -541,7 +541,7 @@ pub fn sepl_text(kind: u32, string_id: u32, number: i32) -> Vec<u8> {
 /// # Safety
 /// `p` are the host's arguments for `op` (live controls, the buffers the op names).
 pub unsafe fn sepl_direct(op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [f32; 4]) -> Option<i32> {
-    use crate::screens::editor_map::{EE_SCREENS_SEPL_OP_EDIT_BYTES, EE_SCREENS_SEPL_OP_HELP};
+    use crate::screens::editor_map::EE_SCREENS_SEPL_OP_EDIT_BYTES;
     use crate::screens::editor_players::*;
     let c = p[0] as Cpp;
     Some(match op {
@@ -558,21 +558,6 @@ pub unsafe fn sepl_direct(op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [f32
         }
         EE_SCREENS_SEPL_OP_DISPLAY => direct::with_fields(c, |r| r.mDisplayMode).unwrap_or(0) as i32,
         EE_SCREENS_SEPL_OP_MAX_PLAYERS => crate::gamecpp::records::g_fields().mMaxPlayers as i32,
-        EE_SCREENS_SEPL_OP_SET_CHECKED => {
-            direct::button_call(c, EeUiButtonCall::CheckSetChecked, (i[0] != 0) as isize, 0);
-            0
-        }
-        EE_SCREENS_SEPL_OP_CHECKED => {
-            (direct::button_call(c, EeUiButtonCall::CheckIsChecked, 0, 0).unwrap_or(0) != 0) as i32
-        }
-        EE_SCREENS_SEPL_OP_COMBO_CLEAR => {
-            direct::combo_call(c, EeUiComboCall::DeleteAllEntries, 0, 0);
-            0
-        }
-        EE_SCREENS_SEPL_OP_COMBO_APPEND => {
-            combo_append(c, &sepl_text(i[0] as u32, i[1] as u32, i[2] as i32));
-            0
-        }
         EE_SCREENS_SEPL_OP_COMBO_SELECTION => {
             direct::combo_call(c, EeUiComboCall::Selection, 0, 0).unwrap_or(-1) as i32
         }
@@ -580,28 +565,9 @@ pub unsafe fn sepl_direct(op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [f32
             direct::combo_call(c, EeUiComboCall::SetCurrentSelection, i[0] as u32 as isize, 0);
             0
         }
-        EE_SCREENS_SEPL_OP_EDIT_NUMBER => {
-            edit_set_text(c, (i[0] as u32).to_string().as_bytes());
-            0
-        }
-        EE_SCREENS_SEPL_OP_EDIT_COPY => {
-            edit_set_text(c, &edit_line(p[1] as Cpp));
-            0
-        }
-        EE_SCREENS_SEPL_OP_EDIT_INT | EE_SCREENS_SEPL_OP_EDIT_ATOI => atoi(&edit_line(c)),
-        EE_SCREENS_SEPL_OP_SLIDER => {
-            direct::slider_call(c, EeUiSliderCall::CurrentRangeValue, 0, 0).unwrap_or(0) as i32 as i32
-        }
-        EE_SCREENS_SEPL_OP_SET_SLIDER => {
-            direct::slider_call(c, EeUiSliderCall::SetCurrentRangeValue, i[0] as i32 as isize, 0);
-            0
-        }
-        EE_SCREENS_SEPL_OP_LABEL_NUMBER => {
-            label_set_long(c, i[0] as i32);
-            0
-        }
+        EE_SCREENS_SEPL_OP_EDIT_ATOI => atoi(&edit_line(c)),
         EE_SCREENS_SEPL_OP_GROUP => {
-            group_enable(c, i[0], i[1] != 0);
+            form_group_enable(c, i[0], i[1] != 0);
             0
         }
         EE_SCREENS_SEPL_OP_LIST_CLEAR => {
@@ -613,10 +579,6 @@ pub unsafe fn sepl_direct(op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [f32
         }
         EE_SCREENS_SEPL_OP_LABEL_TEXT => {
             label_set_text(c, &sepl_text(i[0] as u32, i[1] as u32, i[2] as i32));
-            0
-        }
-        EE_SCREENS_SEPL_OP_HELP => {
-            direct::with_fields(c, |r| r.mStringTableID = i[0] as u32);
             0
         }
         EE_SCREENS_SEPL_OP_EDIT_BYTES => {
@@ -731,12 +693,6 @@ pub fn sets(op: u32, p: [usize; 3], i: &[i32; 4]) -> Option<i32> {
     })
 }
 
-/// `inControl->GetForm()->GetEntityGroup(group)->Enable()` / `Disable()`.
-fn group_enable(c: Cpp, group: i32, on: bool) {
-    let form = direct::with_fields(c, |r| r.mForm).unwrap_or(core::ptr::null_mut()) as Cpp;
-    form_group_enable(form, group, on);
-}
-
 fn form_group_enable(form: Cpp, group: i32, on: bool) {
     let g = direct::form_call(form, ee_ui::formobj::EeUiFormCall::EntityGroup, group as u32 as isize, 0);
     let call =
@@ -793,15 +749,6 @@ pub fn see(op: u32, p: [usize; 3], i: &[i32; 4]) -> Option<i32> {
             _ => -1,
         },
         EE_SCREENS_SEE_OP_COMBO_SELECTION => direct::combo_call(c, EeUiComboCall::Selection, 0, 0).unwrap_or(-1) as i32,
-        EE_SCREENS_SEE_OP_LINE_COUNT => {
-            direct::list_op(direct::combo_list(c), EeUiOp::ListLineCount, 0, 0, 0).map_or(0, |(n, _)| n as i32)
-        }
-        EE_SCREENS_SEE_OP_LABEL_NUMBER => {
-            // (`SetText(long)` of the `unsigned long`)
-            let label = direct::form_call(c, ee_ui::formobj::EeUiFormCall::ControlById, i[0] as u32 as isize, 0);
-            label_set_long(label as Cpp, i[1] as u32 as u32 as i32);
-            0
-        }
         _ => return None,
     })
 }

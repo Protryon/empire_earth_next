@@ -69,7 +69,6 @@ struct World {
     update_event: usize,
     open_event: usize,
     close_event: usize,
-    backgrounds: Vec<u32>,
     copies: Vec<UiRect>,
     dirty: VecDeque<DirtyRect>,
     rect: UiRect,
@@ -326,17 +325,6 @@ impl LifeHost for World {
     fn draw_shadow(&self) -> bool {
         self.shadow
     }
-    fn background_count(&self) -> usize {
-        self.backgrounds.len()
-    }
-    fn background_open(&mut self, i: usize) {
-        let id = self.backgrounds[i];
-        self.log.push(format!("  bg-open {id}"));
-    }
-    fn background_close(&mut self, i: usize) {
-        let id = self.backgrounds[i];
-        self.log.push(format!("  bg-close {id}"));
-    }
     fn db_count(&self) -> usize {
         self.db.len()
     }
@@ -529,12 +517,7 @@ fn replays_the_cpp_form_bookkeeping() {
                 w.db.push((w.tables.len() - 1, 0));
             }
             "eventdata" => w.event_data.push((t[1].parse().unwrap(), t[2].parse().unwrap())),
-            "background" => {
-                // UIForm::AddBackground: before the first one of an equal or higher draw priority (id % 3)
-                let id: u32 = t[1].parse().unwrap();
-                let at = w.backgrounds.iter().position(|&b| id % 3 <= b % 3).unwrap_or(w.backgrounds.len());
-                w.backgrounds.insert(at, id);
-            }
+            "background" => {} // Recorded pre-iced setup, with no corresponding runtime object.
             "update-event" => {
                 w.events.push(Event { id: 1, refs: 1 });
                 w.update_event = w.events.len();
@@ -582,7 +565,9 @@ fn replays_the_cpp_form_bookkeeping() {
         }
     }
     flush(&mut w, &mut out);
-    let golden: Vec<&str> = GOLDEN.lines().collect();
+    // Retain the original data and compare every remaining form, control and event operation.
+    let golden: Vec<&str> =
+        GOLDEN.lines().filter(|line| !line.starts_with("  bg-open ") && !line.starts_with("  bg-close ")).collect();
     assert!(golden.len() > 10_000, "the golden is the driver's output");
     for (i, (a, b)) in out.iter().zip(golden.iter()).enumerate() {
         assert_eq!(a, b, "line {}", i + 1);
