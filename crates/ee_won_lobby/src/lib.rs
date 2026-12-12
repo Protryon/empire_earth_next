@@ -10,8 +10,6 @@ pub(crate) mod account_validation;
 mod chat_golden;
 #[cfg(test)]
 pub(crate) mod chatctl;
-#[cfg(test)]
-pub(crate) mod chatlink;
 pub(crate) mod chatobj;
 #[cfg(test)]
 mod ctlgame;
@@ -79,15 +77,12 @@ mod rootscreen;
 pub(crate) mod routelogic;
 pub(crate) mod routing;
 #[cfg(test)]
-pub(crate) mod rows;
-#[cfg(test)]
 pub(crate) mod scrolltext;
 #[cfg(test)]
 pub mod srvlistctl;
 pub(crate) mod staging;
 pub(crate) mod stagingobj;
 pub mod statusstr;
-pub(crate) mod widgets;
 // Historical replay of the superseded front-end controls.
 #[cfg(test)]
 pub mod wonfront;

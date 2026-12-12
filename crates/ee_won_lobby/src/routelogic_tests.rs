@@ -591,8 +591,6 @@ fn restriction_rows_are_scoped_to_the_query_room_and_list_kind() {
         name: "Duplicate".encode_utf16().collect(),
         user_id,
         expiration: 61,
-        moderator_name: vec![],
-        moderator_id: 7,
         comment: "test".encode_utf16().collect(),
     };
     assert!(lg.accept_restrictions(revision, false, vec![row(42), row(0)]));
