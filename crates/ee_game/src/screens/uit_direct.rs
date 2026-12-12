@@ -19,13 +19,13 @@ pub(crate) fn sh_form_mouse(form: Cpp) -> (f32, f32) {
 }
 
 pub(crate) fn mm_redraw_all() {
-    ee_base::plat_ui::frame::request_redraw();
+    crate::frame::request_redraw();
 }
 pub(crate) fn manager_lock_for_copy() {
-    ee_base::plat_ui::frame::enter();
+    crate::frame::enter();
 }
 pub(crate) fn manager_unlock_for_copy() {
-    ee_base::plat_ui::frame::leave();
+    crate::frame::leave();
 }
 
 // ---- the game classes' Rust records (hud_fields.rs and the others: each class's second base, at the offset C++

@@ -39,7 +39,7 @@ pub(super) fn dispatch_actions<K: PartialEq + Copy>(sender: (ScreenId, K), top: 
             ScreenAction::Lobby(act) => return run_lobby_action(act),
             other => other,
         };
-        let _frame = ee_base::plat_ui::frame::FrameGuard::hold();
+        let _frame = crate::frame::FrameGuard::hold();
         let _world = crate::gamecpp::WorldReadGuard::acquire();
         run_action(action);
     });

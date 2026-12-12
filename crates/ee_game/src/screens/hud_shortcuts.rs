@@ -46,7 +46,7 @@ pub(crate) mod live {
     use crate::screens::hotkeyobj::{hotkey as lookup, EeUiHotKey};
     use crate::screens::{editor_form::EditorForm, obj_direct, ui14a_direct::Shortcuts};
     use ee_base::input::hotkey::{HotKeyEvent, HotKeyGroups};
-    use ee_ui::direct::{self, Cpp};
+    use crate::screens::world_stack::Handle as Cpp;
 
     /// Take only a short borrow for each lookup. Firing an event can change
     /// the selection and synchronously replace the game's command group.
@@ -114,7 +114,7 @@ pub(crate) mod live {
     pub(crate) fn dock(form: Cpp, unit: Option<i32>) {
         use ee_base::input::{bindings::EntityHandle, hotkey::ScanCode};
         use ee_base::lle_enums::ISKeyCode::{kKeyControl, kKeyD, kKeyNone};
-        if direct::form(form).is_none() {
+        if crate::screens::world_form::get(form).is_none() {
             return;
         }
         let scan = kKeyD as u32;

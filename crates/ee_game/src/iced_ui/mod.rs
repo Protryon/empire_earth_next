@@ -1229,7 +1229,7 @@ fn pump_pass() {
         m.top_form = top_form;
     });
     if redraw {
-        ee_base::plat_ui::frame::request_redraw();
+        crate::frame::request_redraw();
     }
     let Some(&sender) = stack.last() else { return };
     bridge::dispatch_actions(sender, || crate::gamecpp::with_world_read_lock(iced_stack).last().copied());
@@ -1709,7 +1709,7 @@ fn click_probe(form: u32, find: impl FnOnce(&[ee_iced::Probed]) -> Option<&ee_ic
     });
     #[cfg(not(test))]
     if ok {
-        ee_base::plat_ui::frame::request_redraw();
+        crate::frame::request_redraw();
     }
     ok
 }
