@@ -9,10 +9,8 @@
 
 #![cfg(not(test))]
 
-use core::ffi::{c_char, c_void};
+use core::ffi::c_void;
 use core::ptr::addr_of_mut;
-
-use ee_render::ge::cppobj::wstr_text;
 
 use crate::buttonobj::{ee_ui_button_new, EeUiButton};
 use crate::controlobj::EeUiControlKind;
@@ -21,14 +19,13 @@ use crate::direct;
 use crate::control_make::{EeUiTableKind as K, EeUiTableMake};
 use crate::hotkeyobj::EeUiHotKey;
 use crate::ids::UIControlType;
-use crate::labelobj::{ee_ui_label_call, ee_ui_label_new, EeUiLabel, EeUiLabelCall};
 use crate::lle_control::{delete_control_rust, ee_ui_control_construct, free_box, RustControlHead};
-use crate::lle_hosts::{ee_ui_button_host, ee_ui_label_host, ee_ui_scroll_bar_host, ee_ui_slider_host};
+use crate::lle_hosts::{ee_ui_button_host, ee_ui_scroll_bar_host, ee_ui_slider_host};
 use crate::rect::{UiPoint, UiRect};
 use crate::scrollbarobj::{ee_ui_scroll_bar_layout, ee_ui_scroll_bar_new, EeUiScrollBar};
 use crate::sliderobj::{ee_ui_slider_new, EeUiSlider};
 
-/// `UIControl` + typed shared `Arc<T>` (`UIButton`, `UISlider`, `UIScrollBar`, `UITextLabel`,
+/// `UIControl` + typed shared `Arc<T>` (`UIButton`, `UISlider`, `UIScrollBar`,
 /// and their zero-member subclasses).
 #[repr(C)]
 struct RustControlObj<T> {
@@ -107,40 +104,6 @@ unsafe fn init_button_in_place<T>(
     }
 }
 
-#[allow(clippy::too_many_arguments)]
-unsafe fn init_label_in_place<T>(
-    ctl: *mut RustControlObj<EeUiLabel>,
-    text_cstr: *const c_char,
-    font: *mut c_void,
-    id: u32,
-    rect: UiRect,
-    form: *mut c_void,
-    label_type: u32,
-    index: u32,
-    border: u32,
-) {
-    let mut rf = rect_floats(rect);
-    let mut zero = [0.0f32; 4];
-    // SAFETY: `ctl` is freshly allocated
-    unsafe {
-        init_head::<T>(
-            ctl.cast(),
-            addr_of_mut!((*ctl).head),
-            UIControlType::kControlTypeTextLabel,
-            id,
-            rect,
-            form,
-            index,
-            border,
-            0,
-        );
-        let label = ee_ui_label_new(ctl.cast(), Some(ee_ui_label_host), rf.as_mut_ptr(), font, label_type, border);
-        (*ctl).head.fields.mControlKind = EeUiControlKind::TextLabel;
-        ee_ui_label_call(&label, EeUiLabelCall::Init, text_cstr as isize, 0, zero.as_mut_ptr());
-        (*ctl).rust = Some(label);
-    }
-}
-
 // ---- Public makers ----
 
 /// Construct the editor or composite control described by `m`.
@@ -149,7 +112,6 @@ unsafe fn init_label_in_place<T>(
 /// `m` holds valid pointers (`form`, `font`, `text`, `strings`, bitmaps) for `m.kind`.
 pub unsafe fn make_control(m: &EeUiTableMake) -> *mut c_void {
     let form = m.form as *mut c_void;
-    let font = m.font as *mut c_void;
     let normal = m.normal as *mut c_void;
     let focused = m.focused as *mut c_void;
     let pressed = m.pressed as *mut c_void;
@@ -208,23 +170,6 @@ pub unsafe fn make_control(m: &EeUiTableMake) -> *mut c_void {
                 );
                 (*ctl).head.fields.mControlKind = EeUiControlKind::Slider;
                 (*ctl).rust = Some(ee_ui_slider_new(ctl.cast(), Some(ee_ui_slider_host), m.style as u32));
-                ctl.cast()
-            }
-            K::TextLabel => {
-                let ctl =
-                    Box::into_raw(Box::new(RustControlObj::<EeUiLabel> { head: core::mem::zeroed(), rust: None }));
-                let cstr = if m.text != 0 { wstr_text(m.text as usize) } else { m.chars };
-                init_label_in_place::<RustControlObj<EeUiLabel>>(
-                    ctl,
-                    cstr,
-                    font,
-                    m.id,
-                    rect,
-                    form,
-                    m.style as u32,
-                    m.index,
-                    m.border,
-                );
                 ctl.cast()
             }
         }

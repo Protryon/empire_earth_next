@@ -1161,16 +1161,15 @@ impl EeUiForm {
     }
 
     #[cfg(not(test))]
-    fn publish_help(&self, restart: bool) -> bool {
+    fn publish_help(&self, restart: bool) {
         let (Some(sink), over, delay) = self.with(|s| (s.help_sink, s.mouse_over, s.help_delay)) else {
-            return false;
+            return;
         };
         if over != 0 && self.op(Op::FormHelpGet, over, 0) != 0 {
             crate::lle_cpp::gecalls::publish_help(sink, if restart { delay } else { 0 });
         } else {
             sink(&[], 0);
         }
-        true
     }
 
     pub fn set_mouse_over_control(&self, c: isize) {
@@ -1184,51 +1183,12 @@ impl EeUiForm {
             self.op(Op::FormCtlFireTrigger, now, TRIGGER_MOUSE_OVER);
         }
         #[cfg(not(test))]
-        if self.publish_help(true) {
-            return;
-        }
-        let label = self.with(|s| s.help_label);
-        if label == 0 {
-            return;
-        }
-        let poll = self.with(|s| s.help_poll);
-        self.op(Op::PollStop, poll, 0);
-        if self.with(|s| s.use_tool_tips && s.popup == s.help_label) {
-            self.set_popup(0);
-        }
-        let label = self.with(|s| s.help_label);
-        self.op(Op::FormCtlSetDisplayMode, label, HIDDEN as isize);
-        let over = self.with(|s| s.mouse_over);
-        if over != 0 && self.op(Op::FormHelpGet, over, 0) != 0 {
-            let poll = self.with(|s| s.help_poll);
-            self.op(Op::PollStart, poll, 0);
-            let label = self.with(|s| s.help_label);
-            self.op(Op::FormHelpSetText, label, 0);
-        }
+        self.publish_help(true);
     }
 
     pub fn update_help_string(&self) {
         #[cfg(not(test))]
-        if self.publish_help(false) {
-            return;
-        }
-        let (label, over) = self.with(|s| (s.help_label, s.mouse_over));
-        if label == 0 || over == 0 {
-            return;
-        }
-        self.op(Op::FormHelpGet, over, 0);
-        let fitted_tip =
-            self.with(|s| s.use_tool_tips && s.popup == s.help_label) && self.op(Op::FormLabelFit, label, 0) != 0;
-        if fitted_tip {
-            self.op(Op::FormCtlSetDisplayMode, label, HIDDEN as isize);
-            self.set_popup(0);
-            let label = self.with(|s| s.help_label);
-            self.op(Op::FormHelpSetText, label, 0);
-            self.update_help_text(true);
-        } else {
-            let label = self.with(|s| s.help_label);
-            self.op(Op::FormHelpSetText, label, 0);
-        }
+        self.publish_help(false);
     }
 
     pub fn update_help_text(&self, force: bool) {

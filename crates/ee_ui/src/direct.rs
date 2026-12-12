@@ -23,7 +23,6 @@ use crate::buttonobj::{EeUiButton, EeUiButtonCall};
 use crate::controlobj::{ee_ui_control_call, EeUiControlCall, EeUiControlFields};
 use crate::formobj::{ee_ui_form_call, EeUiFormCall, FormRef};
 use crate::groupobj::{EeUiEntityGroup, EeUiEntityGroupCall};
-use crate::labelobj::{ee_ui_label_call, EeUiLabel, EeUiLabelCall};
 use crate::managerobj::{ee_ui_manager_call, EeUiManagerCall, ManagerRef};
 use crate::obj::EeUiOp;
 use crate::sliderobj::{EeUiSlider, EeUiSliderCall};
@@ -41,8 +40,6 @@ pub enum Kind {
     Control,
     /// `UIButton`'s [`EeUiButton`] (and its subclasses': check box, radio button, blinking button...).
     Button,
-    /// `UITextLabel`'s [`EeUiLabel`].
-    Label,
     /// `UISlider`'s [`EeUiSlider`].
     Slider,
     /// `UIScrollBar`'s [`EeUiScrollBar`](crate::scrollbarobj::EeUiScrollBar).
@@ -361,10 +358,6 @@ pub fn button_virtual_up(control: Cpp) {
     }
 }
 
-/// One of `UITextLabel`'s methods; `None` when `control` is not a label.
-pub fn label_call(control: Cpp, call: EeUiLabelCall, a: isize, b: isize) -> Option<isize> {
-    label_call_f(control, call, a, b, &mut buf())
-}
 /// One of `UISlider`'s methods; `None` when `control` is not a slider.
 pub fn slider_call(control: Cpp, call: EeUiSliderCall, a: isize, b: isize) -> Option<isize> {
     let o = get_ref::<EeUiSlider>(Kind::Slider, control)?;
@@ -409,13 +402,6 @@ pub fn scroll_bar_call_f(
 ) -> Option<isize> {
     let bar = get_ref::<crate::scrollbarobj::EeUiScrollBar>(Kind::ScrollBar, control)?;
     Some(crate::scrollbarobj::ee_ui_scroll_bar_call_f(&bar, call, a, b, f))
-}
-
-/// One of `UITextLabel`'s methods with the float buffer `f`; `None` when `control` is not a label.
-pub fn label_call_f(control: Cpp, call: EeUiLabelCall, a: isize, b: isize, f: &mut [f32; 4]) -> Option<isize> {
-    let o = get_ref::<EeUiLabel>(Kind::Label, control)?;
-    // SAFETY: a live label
-    Some(unsafe { ee_ui_label_call(&o, call, a, b, f.as_mut_ptr()) })
 }
 
 /// One of `UIEntityGroup`'s methods on the group `group`.

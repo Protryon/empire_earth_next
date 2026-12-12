@@ -153,10 +153,6 @@ ops! {
     form_ctl_release_mouse => |o, a, b, f| ctl_call(p(a), C::ReleaseMouse, 0) * 0;
     /// `a->FireEvents()` (the form's hot key).
     form_hot_key_fire => |o, a, b, f| hot_key(p(a), |k| k.fire_events()) as isize;
-    /// `l->CheckScrollBar()` (o the label).
-    label_check_scroll_bar => |o, a, b, f| direct::label_call(o, crate::labelobj::EeUiLabelCall::CheckScrollBar, 0, 0).unwrap_or(0) * 0;
-    /// `l->RecomputeDisplayRange()` (o the label).
-    label_recompute => |o, a, b, f| direct::label_call(o, crate::labelobj::EeUiLabelCall::RecomputeDisplayRange, 0, 0).unwrap_or(0) * 0;
     // ---- every whole object's (o the control)
     /// `ctl->UIControl::CopyData()`.
     obj_base_copy_data => |o, a, b, f| ctl_call(o, C::CopyData, 0) as i32 as isize;
@@ -258,8 +254,6 @@ ops! {
     /// `a->SetAllControlsDirty()`.
     mgr_form_all_dirty => |o, a, b, f| form_call(p(a), F::SetAllControlsDirty, 0, 0) * 0;
     // ---- the labels' and lists' (o the control)
-    /// `l->GetForm()->RedrawIntersectControls(rect f)`.
-    label_redraw_intersect => |o, a, b, f| form_f(form_of(o), F::RedrawIntersectControls, 0, 0, f) * 0;
     /// `l->SetBgRectangle(rect f)`.
     set_bg_rectangle => |o, a, b, f| ctl_f(o, C::SetBgRectangle, f) * 0;
 }
@@ -331,16 +325,6 @@ pub(crate) fn virt_bg(c: Cpp, color: bool, mut v: [f32; 4]) {
 pub(crate) fn virt_release_keyboard(c: Cpp) {
     ctl_call(c, C::ReleaseKeyboard, 0);
 }
-/// `c->MouseWheelTurned(delta)`: the label's, else kErrorFailed.
-fn virt_wheel(c: Cpp, delta: isize) -> isize {
-    let d = delta as i32 as isize;
-    let r = if direct::is(Kind::Label, c) {
-        direct::label_call(c, crate::labelobj::EeUiLabelCall::MouseWheelTurned, d, 0)
-    } else {
-        Some(9)
-    };
-    lg(r.unwrap_or(0))
-}
 
 ops! {
     /// `ctl->SetBgOpacity(f[0])`.
@@ -362,7 +346,7 @@ ops! {
     /// Iced owns all editable controls and their IME composition.
     part_ime_enabled => |o, a, b, f| 0;
     /// `a->MouseWheelTurned(b)` (the form's control).
-    part_wheel_turned => |o, a, b, f| virt_wheel(p(a), b);
+    part_wheel_turned => |o, a, b, f| 9; // kErrorFailed: native controls never consume the wheel.
 }
 
 // ---- the scroll bars (a `UIScrollBar*`) and sliders (a `UISlider*`) the controls own
@@ -456,21 +440,6 @@ ops! {
     mgr_hot_keys_delete => |o, a, b, f| { crate::hotkeyobj::delete_all(); 0 };
 }
 
-/// One of `UITextLabel`'s methods with the floats `v`.
-fn label(c: Cpp, call: crate::labelobj::EeUiLabelCall, a: isize, b: isize, mut v: [f32; 4]) -> isize {
-    let Some(o) = direct::get_ref::<crate::labelobj::EeUiLabel>(Kind::Label, c) else {
-        return 0;
-    };
-    // SAFETY: a live label
-    unsafe { crate::labelobj::ee_ui_label_call(&o, call, a, b, v.as_mut_ptr()) }
-}
-use crate::labelobj::EeUiLabelCall as Lb;
-
-ops! {
-    /// `static_cast<UITextLabel*>(a)->GetFitRectToText()`.
-    form_label_fit => |o, a, b, f| bl(label(p(a), Lb::FitRectToText, 0, 0, [0.0; 4]));
-}
-
 macro_rules! event_ops {
     ($( $(#[$m:meta])* $name:ident => |$o:ident, $a:ident, $b:ident, $c:ident| $e:expr; )*) => {$(
         $(#[$m])*
@@ -511,13 +480,21 @@ pub(crate) fn virt_set_dirty(c: Cpp, dirty: bool) {
         ctl_call(c, C::SetDirty, dirty as isize);
     }
 }
-/// `c->SetRectangle(rect f)`: a text label's own, else UIControl's.
+/// Set the rectangle of a control.
 pub(crate) fn virt_set_rect(c: Cpp, f: &mut [f32]) {
     let r = direct::fields(c);
     if !r.is_null() {
         let mut v = f4(f);
         // SAFETY: a live control's record; four floats
-        unsafe { crate::controlobj::ee_ui_control_set_rectangle(r, c, v.as_mut_ptr()) };
+        unsafe {
+            crate::controlobj::ee_ui_control_call(
+                r,
+                crate::controlobj::EeUiControlCall::SetRectangle,
+                0,
+                0,
+                v.as_mut_ptr(),
+            )
+        };
     }
 }
 

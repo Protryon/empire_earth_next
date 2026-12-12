@@ -74,8 +74,6 @@ tables! {
         FormCtlFireTrigger => x chains::form_ctl_fire_trigger,
         FormCtlReleaseMouse => x chains::form_ctl_release_mouse,
         FormCtlReleaseKeyboard => x chains::form_ctl_release_keyboard,
-        FormHelpSetText => x crate::lle_cpp::gecalls::form_help_set_text,
-        FormLabelFit => x chains::form_label_fit,
         FormGroupEnabled => x chains::form_group_enabled,
         FormGroupCount => x chains::form_group_count,
         FormGroupEntity => x chains::form_group_entity,
@@ -119,34 +117,6 @@ tables! {
         PollSetDelay => x polls::set_delay,
         RhombusCreate => x ge::rhombus_create,
         RhombusDelete => x ge::rhombus_delete,
-    }
-    /// the text label's own ops (the strings, the scroll bar, the polls, its virtuals)
-    label {
-        StringNew => x crate::lle_cpp::gecalls::label_string_new,
-        StringDelete => x crate::lle_cpp::gecalls::label_string_delete,
-        TextSetBytes => x own::text_set_bytes,
-        TextFontHeight => x own::text_font_height,
-        SetBgRectangle => x chains::set_bg_rectangle,
-        RedrawIntersect => x chains::label_redraw_intersect,
-        CreateScrollBar => x makers::create_scroll_bar,
-        BarSetRange => x chains::bar_set_range,
-        BarSetPageSize => x chains::bar_set_page_size,
-        BarValue => x chains::bar_value,
-        BarIncrementBy => x chains::bar_increment_by,
-        BarSetValue => x chains::bar_set_value,
-        PollCreate => x polls::create,
-        PollDelete => x polls::delete,
-        PollRunning => x polls::running,
-        PollPoll => x polls::poll,
-        PollStart => x polls::start,
-        PollStop => x polls::stop,
-        PollPause => x polls::pause,
-        PollResume => x polls::resume,
-        PollSetDelay => x polls::set_delay,
-        VirtCheckScrollBar => x chains::label_check_scroll_bar,
-        VirtRecompute => x chains::label_recompute,
-        VirtSetLocation => x chains::obj_set_location,
-        VirtSetRectangle => x chains::obj_virt_set_rectangle,
     }
     /// UIObjHost's base ops (UIControl's members on the object, ee_ui obj.rs)
     base {

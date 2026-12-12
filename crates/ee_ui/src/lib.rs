@@ -42,8 +42,6 @@ pub(crate) mod replay_file;
 pub(crate) use ee_base::input::hotkey;
 pub(crate) use ee_base::input::hotkeyobj;
 pub mod ids;
-pub(crate) use ee_base::plat_ui::label_fit;
-pub mod labelobj;
 pub(crate) use ee_base::plat_ui::layout;
 pub mod lle_control;
 pub mod lle_cpp;
@@ -90,7 +88,6 @@ pub mod obj;
 pub use ee_base::plat_ui::rect;
 pub(crate) use ee_base::plat_ui::scrollbar;
 pub mod scrollbarobj;
-pub(crate) mod scrolling;
 pub(crate) use ee_base::plat_ui::slider;
 pub mod sliderobj;
 #[cfg(test)]

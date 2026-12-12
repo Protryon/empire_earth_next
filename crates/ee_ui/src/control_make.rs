@@ -37,6 +37,7 @@ pub enum EeUiTableKind {
     Slider = 15,
     #[cfg(test)]
     StatusBar = 16,
+    #[cfg(test)]
     TextLabel = 17,
 }
 

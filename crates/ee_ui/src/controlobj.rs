@@ -90,10 +90,8 @@ pub enum EeUiControlKind {
     #[default]
     Plain = 0,
     Button,
-    // Keep class numbers stable after removing controls 2..=8.
-    TextLabel = 9,
-    TLScrolling,
-    Slider,
+    // Keep class numbers stable after removing controls 2..=10.
+    Slider = 11,
     ScrollBar = 14,
     // 15 was UIBitmap.
     // 18 was UIFileListBox.
@@ -111,9 +109,8 @@ impl EeUiControlKind {
         Some(match self {
             K::Plain => return None,
             K::Upgrade => K::Button,
-            K::Button | K::TextLabel | K::Slider => K::Plain,
+            K::Button | K::Slider => K::Plain,
             K::ScrollBar | K::RustControl => K::Plain,
-            K::TLScrolling => K::TextLabel,
             K::Attribute => K::Upgrade,
         })
     }
@@ -137,8 +134,6 @@ impl EeUiControlKind {
         match self {
             K::Plain => "UIControl",
             K::Button => "UIButton",
-            K::TextLabel => "UITextLabel",
-            K::TLScrolling => "UITLScrolling",
             K::Slider => "UISlider",
             K::ScrollBar => "UIScrollBar",
             K::RustControl => "EEUIRustControl",
@@ -221,25 +216,6 @@ pub unsafe fn ee_ui_control_kind_virt(
     // SAFETY: the contract
     let kind = unsafe { (*fields).mControlKind };
     kind.is_game() && CONTROL_KINDS.get().is_some_and(|f| f(kind, control, slot, a))
-}
-
-/// `UIControl::SetRectangle(f)` by the kind (once a virtual: the text label's sets its own; LLE/UI round 10). `f` the
-/// rectangle in `UIF4`'s order.
-///
-/// # Safety
-/// `fields` the live control's record, `control` the control (`UIControl*`), `f` four floats.
-pub unsafe fn ee_ui_control_set_rectangle(fields: *mut EeUiControlFields, control: *mut c_void, f: *mut f32) {
-    // SAFETY: the contract
-    if unsafe { (*fields).mControlKind }.is_a(EeUiControlKind::TextLabel) {
-        // SAFETY: four floats
-        let mut v = unsafe { [*f, *f.add(1), *f.add(2), *f.add(3)] };
-        let label = crate::labelobj::EeUiLabelCall::SetRectangle;
-        if crate::direct::label_call_f(control, label, 0, 0, &mut v).is_some() {
-            return;
-        }
-    }
-    // SAFETY: the contract
-    unsafe { ee_ui_control_call(fields, EeUiControlCall::SetRectangle, 0, 0, f) };
 }
 
 /// The inward calls (the C++ class's methods that forward here).
