@@ -1104,11 +1104,7 @@ pub(crate) fn shell_case(c: usize, op: u32, a: i64, b: i64, f: &mut [f32; 4]) ->
                 se_unit_call(EE_SCREENS_SEUN_SELECT, 0, core::ptr::null_mut());
                 0
             }
-            EE_SCREENS_SH_ENTER_KEY => {
-                // SAFETY: UIControl::Key(EeUiKey::Enter) is a live ISEntity*
-                let key = { *ee_ui::lle_control::ee_ui_key_slot(ee_ui::lle_control::EeUiKey::Enter) };
-                (ee_input_entity_value(key.cast()) != 0) as i64
-            }
+            EE_SCREENS_SH_ENTER_KEY => (ee_base::input::bindings::UiKey::Enter.value() != 0) as i64,
             EE_SCREENS_SH_DELETE_UNIT => {
                 sea_new_and_release(crate::screens::editor_whole::EE_SCREENS_SEW_DELETE_UNIT, [a as i32, 0, 0, 0]);
                 0

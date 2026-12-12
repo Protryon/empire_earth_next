@@ -1850,7 +1850,7 @@ mod round13 {
             EE_SCREENS_SH_KEYBOARD => unsafe { ee_ui_control_virt(ui(c), 2, f.as_ptr()) },
             EE_SCREENS_SH_ALWAYS_DIRTY => sf_set_always_dirty(c, a != 0),
             EE_SCREENS_SH_SG_INDEX => return Some(ctl(c, 0, |r| r.mIndex) as i64),
-            EE_SCREENS_SH_SG_SHIFT => return Some(key_pressed(ee_ui::lle_control::EeUiKeyPress::Shift) as i64),
+            EE_SCREENS_SH_SG_SHIFT => return Some(pressed(UiKeyPress::Shift) as i64),
             EE_SCREENS_SH_SET_NORMAL => um_button_set_normal(c, a as usize),
             EE_SCREENS_SH_SET_PRESSED => um_button_set_pressed(c, a as usize),
             EE_SCREENS_SH_BITMAP_OFFSET => {
@@ -2100,18 +2100,15 @@ mod round13 {
 
     // ---- the keys, the settings, the window and the tables' plain reads (LLE/UI round 13)
 
-    fn key_pressed(which: ee_ui::lle_control::EeUiKeyPress) -> bool {
-        // `UIControl::<which>KeyPressed()` (ee_ui lle_control.rs)
-        use ee_ui::lle_control::ee_ui_key_pressed;
-        ee_ui_key_pressed(which)
-    }
+    use ee_base::input::bindings::{pressed, UiKeyPress};
+
     /// `UIControl::ControlKeyPressed()`.
     pub(crate) fn ib_ctrl() -> bool {
-        key_pressed(ee_ui::lle_control::EeUiKeyPress::Control)
+        pressed(UiKeyPress::Control)
     }
     /// `UIControl::ShiftKeyPressed()`.
     pub(crate) fn ib_shift() -> bool {
-        key_pressed(ee_ui::lle_control::EeUiKeyPress::Shift)
+        pressed(UiKeyPress::Shift)
     }
     pub(crate) fn sbt_shift() -> bool {
         ib_shift()

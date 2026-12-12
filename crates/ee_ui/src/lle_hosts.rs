@@ -152,11 +152,10 @@ include!("lle_hosts_tables.rs");
 /// `UIObjHost::Base`'s Enter and Space key ops (a: bit 0 Enter, else Space; a < 2 just pressed, else just released).
 #[cfg(not(test))]
 fn base_key(_o: *mut c_void, a: isize, _b: isize, _c: isize, _d: isize, _f: &mut [f32]) -> isize {
-    use crate::lle_control::{key, EeUiKey};
-    use crate::lle_cpp::Cpp;
-    let k = key(if a & 1 != 0 { EeUiKey::Enter } else { EeUiKey::Space });
-    let mut cpp = crate::lle_cpp::Ffi;
-    (if a < 2 { cpp.entity_just_pressed(k) } else { cpp.entity_just_unpressed(k) }) as isize
+    use ee_base::input::bindings::UiKey;
+    use ee_base::input::hotkey::HotKeyEvent;
+    let k = if a & 1 != 0 { UiKey::Enter } else { UiKey::Space };
+    k.test(if a < 2 { HotKeyEvent::JustPressed } else { HotKeyEvent::JustUnpressed }) as isize
 }
 
 /// `CreateBackgrounds`' background for the entry `a` on the form `b` (texture description `c`): the entry's type's
@@ -375,33 +374,26 @@ fn form_hot_key_temp(o: *mut c_void, a: isize, _b: isize, _c: isize, _d: isize, 
 /// The keyboard's input entity for key `a` (NULL when it has none).
 #[cfg(not(test))]
 fn form_key_entity(_o: *mut c_void, a: isize, _b: isize, _c: isize, _d: isize, _f: &mut [f32]) -> isize {
-    let mut e: *mut c_void = core::ptr::null_mut();
-    // SAFETY: the slot is live for the call
-    unsafe { input::keyboard_entity(a as u32, &mut e) };
-    e as isize
+    use ee_base::input::{ffi, hotkey::ScanCode};
+    ffi::keyboard_key(ScanCode(a as u32)).map_or(0, |e| core::ptr::from_ref(e).addr() as isize)
 }
 
 /// The mouse's input entity for button `a` (NULL when it has none).
 #[cfg(not(test))]
 fn form_mouse_entity(_o: *mut c_void, a: isize, _b: isize, _c: isize, _d: isize, _f: &mut [f32]) -> isize {
-    let mut e: *mut c_void = core::ptr::null_mut();
-    // SAFETY: the slot is live for the call
-    unsafe { input::mouse_entity(a as u32, &mut e) };
-    e as isize
+    ee_base::input::ffi::mouse_binding(a as u32) as isize
 }
 
 /// The edit and list boxes' key questions (`EditKey`, edit_keys.rs' numbering): UIControl's key predicates, Control's
 /// and Backspace's values, Enter's and the keypad Enter's presses; false for another number.
 #[cfg(not(test))]
 fn ui_key(_o: *mut c_void, a: isize, _b: isize, _c: isize, _d: isize, _f: &mut [f32]) -> isize {
-    use crate::lle_control::{ee_ui_key_pressed, key, EeUiKey as K, EeUiKeyPress as P};
-    use crate::lle_cpp::Cpp;
-    let mut c = crate::lle_cpp::Ffi;
-    let p = |w: P| ee_ui_key_pressed(w);
+    use ee_base::input::bindings::{pressed as p, UiKey as K, UiKeyPress as P};
+    use ee_base::input::hotkey::HotKeyEvent;
     (match a {
         0 => p(P::Shift),
-        1 => c.entity_value(key(K::Control)) != 0,
-        2 => c.entity_value(key(K::BackSpace)) != 0,
+        1 => K::Control.value() != 0,
+        2 => K::BackSpace.value() != 0,
         3 => p(P::Delete),
         4 => p(P::Right),
         5 => p(P::Left),
@@ -413,8 +405,8 @@ fn ui_key(_o: *mut c_void, a: isize, _b: isize, _c: isize, _d: isize, _f: &mut [
         11 => p(P::Cut),
         12 => p(P::Copy),
         13 => p(P::Paste),
-        17 => c.entity_just_pressed(key(K::Enter)),
-        18 => c.entity_just_pressed(key(K::NumEnter)),
+        17 => K::Enter.test(HotKeyEvent::JustPressed),
+        18 => K::NumEnter.test(HotKeyEvent::JustPressed),
         _ => false,
     }) as isize
 }
@@ -722,22 +714,6 @@ pub(crate) mod input {
     use ee_base::input::ffi as i;
     use ee_base::input::system::{system_keyboard, system_mouse};
 
-    /// `gISKeyboard->GetEntity(key, *out)`.
-    ///
-    /// # Safety
-    /// `out` a live pointer.
-    pub(crate) unsafe fn keyboard_entity(key: u32, out: *mut *mut c_void) -> i32 {
-        // SAFETY: the contract
-        unsafe { i::ee_input_keyboard_entity(system_keyboard(), key, out.cast()) }
-    }
-    /// `gISMouse->GetEntity(button, *out)`.
-    ///
-    /// # Safety
-    /// `out` a live pointer.
-    pub(crate) unsafe fn mouse_entity(button: u32, out: *mut *mut c_void) -> i32 {
-        // SAFETY: the contract
-        unsafe { i::ee_input_mouse_entity(system_mouse(), button, out.cast()) }
-    }
     macro_rules! ops {
         ($( $(#[$m:meta])* $name:ident => $x:expr; )*) => {$(
             $(#[$m])*
@@ -1004,12 +980,12 @@ mod polls {
 mod own {
     use core::ffi::c_void;
 
-    use ee_base::input::ffi as input;
+    use ee_base::input::hotkey::HotKeyEvent;
     use ee_base::math::types::Ge2DPoint;
     use ee_base::ts::{self, EeTsSection};
     use ee_render::ge::smallobj::{self as ge, EeGeText};
 
-    use crate::lle_control::{key, EeUiKey};
+    use ee_base::input::bindings::{key, UiKey};
 
     macro_rules! ops {
         ($( $(#[$m:meta])* $name:ident => |$a:ident, $b:ident, $f:ident| $e:expr; )*) => {$(
@@ -1059,16 +1035,16 @@ mod own {
         /// `TMGetTime()`.
         now => |a, b, f| ee_base::time::ee_time_get() as isize;
         /// The form's keys looked up (`UIControl::Key(Tab) != NULL`).
-        keys_ready => |a, b, f| (key(EeUiKey::Tab) != 0) as isize;
+        keys_ready => |a, b, f| (key(UiKey::Tab) != 0) as isize;
         /// Tab just pressed.
-        tab_just_pressed => |a, b, f| input::ee_input_entity_just_pressed(key(EeUiKey::Tab) as *const _) as isize;
+        tab_just_pressed => |a, b, f| UiKey::Tab.test(HotKeyEvent::JustPressed) as isize;
         /// Shift's value.
-        shift_value => |a, b, f| input::ee_input_entity_value(key(EeUiKey::Shift) as *const _) as isize;
+        shift_value => |a, b, f| UiKey::Shift.value() as isize;
         /// The wheel looked up (`UIManager::GetMouseWheel() != NULL`).
-        mouse_wheel => |a, b, f| (key(EeUiKey::MouseWheel) != 0) as isize;
+        mouse_wheel => |a, b, f| (key(UiKey::MouseWheel) != 0) as isize;
         /// The wheel's scroll step: -1 rolled forward, 1 back, 0 still.
         wheel_amount => |a, b, f| crate::managerobj::ee_ui_manager_wheel_scroll_amount(
-            input::ee_input_entity_normalized_value(key(EeUiKey::MouseWheel) as *const _)) as isize;
+            UiKey::MouseWheel.normalized_value()) as isize;
         /// The platform's clipboard set to the text `a` (the edit box's copy and cut).
         clipboard_set => |a, b, f| {
             let text = core::ffi::CStr::from_ptr(a as *const core::ffi::c_char).to_bytes();
