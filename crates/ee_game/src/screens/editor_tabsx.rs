@@ -1,6 +1,5 @@
 //! The editor's smaller hosts composed in Rust (the scenario editor lane's round 4): the map tab's
 //! (`ee_screenscpp_semp`, EEUIFSEMap.cpp), the elevation tab's (`ee_screenscpp_seel`, EEUIFSEElevation.cpp), the
-//! unit tab's upgrade panel (`EEUIFSEUpgradePanel`'s constructor and destructor, EEUIFSEUpgradePanel.cpp), the
 //! editor's events' (`ee_screenscpp_se`, EESEEvents.cpp) and the form's events' (`ee_screenscpp_see`,
 //! EEUIFSETRBPaintType.cpp). Each op that was a C++ statement sequence, or a call on a Rust object through a C++
 //! accessor, is composed here in the C++'s order: of the form host's generic statements ([`editor_sefmx`]:
@@ -12,6 +11,7 @@
 // (the casts of `long`s are no-ops on Windows and conversions on LP64)
 #![allow(clippy::unnecessary_cast)]
 
+#[cfg(not(test))]
 use core::ffi::c_void;
 
 use crate::screens::editor_calls as calls;
@@ -56,52 +56,6 @@ pub const EE_SCREENS_SEELX_TILE: u32 = 18;
 pub const EE_SCREENS_SEELX_TILE_X: u32 = 19;
 pub const EE_SCREENS_SEELX_TILE_Y: u32 = 20;
 
-// ---- the upgrade panel's statements (`ee_screenscpp_seupx`; p0 the box or a control, p1 the form or a control, p2
-// the layout or a control; i0 the id, i1 the index, i2 a row; f a rectangle; made objects answer their handles)
-/// `new EEUIFMGStatusBox(form)`; `new EEUICPortrait(form, GERectangle(f0, f1, f2, f3), i0, i1, false)`; the
-/// portrait p0's right and top into f0.
-pub const EE_SCREENS_SEUPX_NEW_BOX: u32 = 0;
-pub const EE_SCREENS_SEUPX_NEW_PORTRAIT: u32 = 1;
-pub const EE_SCREENS_SEUPX_PORTRAIT_RIGHT: u32 = 2;
-pub const EE_SCREENS_SEUPX_PORTRAIT_TOP: u32 = 3;
-/// `new UITextLabel("", gFontTahoma12, i0, GERectangle(GE2DPoint(f0, f1), f2, f3), form, 0, i1, 0)`; `new
-/// UILayoutUtility`, p2's `SetLeft(0, f0)`, `SetRight(0, f0)`, `SetTop(3, f0)`, `SetBottom(3, f0)`, its
-/// `CalculateRectangle(the form's rectangle, f as a `GERectangle`, false)`, `delete`.
-pub const EE_SCREENS_SEUPX_NEW_NAME_LABEL: u32 = 4;
-pub const EE_SCREENS_SEUPX_NEW_LAYOUT: u32 = 5;
-pub const EE_SCREENS_SEUPX_LAYOUT_LEFT: u32 = 6;
-pub const EE_SCREENS_SEUPX_LAYOUT_RIGHT: u32 = 7;
-pub const EE_SCREENS_SEUPX_LAYOUT_TOP: u32 = 8;
-pub const EE_SCREENS_SEUPX_LAYOUT_BOTTOM: u32 = 9;
-pub const EE_SCREENS_SEUPX_LAYOUT_CALCULATE: u32 = 10;
-pub const EE_SCREENS_SEUPX_LAYOUT_DELETE: u32 = 11;
-/// A status bar (the left and the middle one): `new EEUIFMGStatusBar(i0, i1, p2, 0x400, 0x300, GERectangle(f0, f1,
-/// f2, f3), form, true, true, false)`.
-pub const EE_SCREENS_SEUPX_NEW_BAR: u32 = 12;
-/// `new EEUIFMGAttribute(gFontTahoma10, form, GERectangle(f0, f1, f2, f3), i1, i0, black, true, 0)`; `new
-/// UITextLabel("", gFontTahoma12, i0, GERectangle(GE2DPoint(f0, f1), f2, f3), form, 0, i1, 0)`; the box p0's
-/// `SetControls(i2, p1, p2)`.
-pub const EE_SCREENS_SEUPX_NEW_ATTRIBUTE: u32 = 14;
-pub const EE_SCREENS_SEUPX_NEW_ROW_LABEL: u32 = 15;
-pub const EE_SCREENS_SEUPX_BOX_ROW: u32 = 16;
-/// `new UITextLabel(gSefxText, gFontTahoma12, i0, GERectangle(156, 634, 240, 650), form, 0, i1, 0)`.
-pub const EE_SCREENS_SEUPX_NEW_ARMOR_LABEL: u32 = 17;
-/// The box p0's portrait (`mC8C`), name label (`mC90`), left bar (`mC84`), middle bar (`mC88`), armor title (`mC98`)
-/// set to p1.
-pub const EE_SCREENS_SEUPX_BOX_PORTRAIT: u32 = 18;
-pub const EE_SCREENS_SEUPX_BOX_NAME: u32 = 19;
-pub const EE_SCREENS_SEUPX_BOX_LEFT_BAR: u32 = 20;
-pub const EE_SCREENS_SEUPX_BOX_MIDDLE_BAR: u32 = 21;
-pub const EE_SCREENS_SEUPX_BOX_ARMOR: u32 = 22;
-/// `delete` p0: the status box, the portrait, a text label, a status bar, an attribute icon.
-pub const EE_SCREENS_SEUPX_DELETE_BOX: u32 = 23;
-pub const EE_SCREENS_SEUPX_DELETE_PORTRAIT: u32 = 24;
-pub const EE_SCREENS_SEUPX_DELETE_LABEL: u32 = 25;
-pub const EE_SCREENS_SEUPX_DELETE_BAR: u32 = 26;
-pub const EE_SCREENS_SEUPX_DELETE_ATTRIBUTE: u32 = 29;
-/// The box p0's `Fill(p1)` (`EEUIFSEUpgradePanel::ShowUnit`: the status box shows the unit).
-pub const EE_SCREENS_SEUPX_FILL: u32 = 5000;
-
 // ---- the editor events' statements (`ee_screenscpp_sex`; p0 the object, p1 the form)
 /// `gWorld.mScenarioManager->mShowDebugIDs`, set to i0 != 0.
 pub const EE_SCREENS_SEX_DEBUG_IDS: u32 = 0;
@@ -138,7 +92,6 @@ pub const EE_SCREENS_SEEX_FILL_SCENARIO: u32 = 7;
 pub const EE_SCREENS_SEEX_FILL_AREA_OBJECT: u32 = 8;
 
 const TABSX_IDS_SAVE_SCENARIO_BEFORE_EXITING: i32 = 10014;
-const TABSX_BLACK: [f32; 4] = [0.0, 0.0, 0.0, 0.0];
 const TABSX_SCREEN_TRIGGER: u32 = 0;
 #[cfg(not(test))]
 const TABSX_SCREEN_CONDITION: u32 = 1;
@@ -263,159 +216,6 @@ pub unsafe fn seel(x: &mut Sefmx, y: &mut Sefmx, op: u32, p: [usize; 3], i: &[i3
         }
         _ => 0,
     }
-}
-
-// --------------------------------------------------------------------------------------------- the upgrade panel
-
-/// The unit tab's upgrade panel (once the C++ class `EEUIFSEUpgradePanel`, EESEUnit +0xb4, new 0x60; ctor 0x1a4e99,
-/// dtor 0x1a549d, ShowUnit 0x1a551a): a status box of the main game's kind over the editor form with its portrait,
-/// unit name, two status bars, nine attribute icons and their labels and the armor title (the handles; the box's
-/// own +0x8c, +0x90, +0x84, +0x88, +0x98 and rows point at them).
-#[derive(Clone, Debug, Default, PartialEq)]
-pub struct SeupPanel {
-    pub status_box: usize,
-    pub portrait: usize,
-    pub name: usize,
-    pub left_bar: usize,
-    pub middle_bar: usize,
-    pub armor: usize,
-    pub attributes: [usize; 9],
-    pub labels: [usize; 9],
-}
-
-/// The panel's constructor: the status box, the portrait, the unit name, the two status bars, the nine attribute
-/// rows and the armor title, each hidden and wired into the box, the id and index advanced past each.
-///
-/// # Safety
-/// `id` and `index` are the caller's counters.
-pub unsafe fn upgrade_panel(
-    x: &mut Sefmx,
-    y: &mut Sefmx,
-    panel: &mut SeupPanel,
-    id: *mut u32,
-    index: *mut u32,
-    form: usize,
-) {
-    let none = [0.0f32; 4];
-    let ids = || unsafe { [*id as i32, *index as i32, 0, 0] };
-    let next = || unsafe {
-        *id = (*id).wrapping_add(1);
-        *index = (*index).wrapping_add(1);
-    };
-    let pf = [0, form, 0];
-    // a control added to the panel's group 6 and hidden
-    let show = |x: &mut Sefmx, t: usize| {
-        st(x, EE_SCREENS_SEFMX_ADD_CONTROL, [t, form, 0], [6, 0, 0, 0], none);
-        on(x, EE_SCREENS_SEFMX_HIDE, t, form);
-    };
-    let black = |x: &mut Sefmx, t: usize| {
-        let g = mk(x, EE_SCREENS_SEFMX_LABEL_GETEXT, [t, form, 0], [0; 4], none);
-        st(x, EE_SCREENS_SEFMX_TEXT_FG, [g, 0, 0], [0; 4], TABSX_BLACK);
-        on(x, EE_SCREENS_SEFMX_TEXT_TRANSPARENT, g, 0);
-    };
-    panel.status_box = mk(y, EE_SCREENS_SEUPX_NEW_BOX, pf, [0; 4], none);
-    let b = panel.status_box;
-    // (left, top, right, bottom)
-    let mut r = [6.0f32, 619.0, 36.0, 649.0];
-    let t = mk(y, EE_SCREENS_SEUPX_NEW_PORTRAIT, pf, ids(), r);
-    panel.portrait = t;
-    st(x, EE_SCREENS_SEFMX_ADD_CONTROL, [t, form, 0], [6, 0, 0, 0], none);
-    on(y, EE_SCREENS_SEUPX_BOX_PORTRAIT, b, t);
-    on(x, EE_SCREENS_SEFMX_HIDE, t, form);
-    next();
-    let mut pos = [
-        fl(y, EE_SCREENS_SEUPX_PORTRAIT_RIGHT, [t, form, 0], [0; 4]) + 4.0,
-        fl(y, EE_SCREENS_SEUPX_PORTRAIT_TOP, [t, form, 0], [0; 4]),
-    ];
-    let t = mk(y, EE_SCREENS_SEUPX_NEW_NAME_LABEL, pf, ids(), [pos[0], pos[1], 200.0, 15.0]);
-    panel.name = t;
-    black(x, t);
-    st(x, EE_SCREENS_SEFMX_ADD_CONTROL, [t, form, 0], [6, 0, 0, 0], none);
-    on(y, EE_SCREENS_SEUPX_BOX_NAME, b, t);
-    on(x, EE_SCREENS_SEFMX_HIDE, t, form);
-    next();
-    let layout = mk(y, EE_SCREENS_SEUPX_NEW_LAYOUT, [0; 3], [0; 4], none);
-    for (top, bottom, left_bar) in [(111.0f32, 76.0f32, true), (74.0, 39.0, false)] {
-        let lp = [0, form, layout];
-        st(y, EE_SCREENS_SEUPX_LAYOUT_LEFT, lp, [0; 4], [6.0, 0.0, 0.0, 0.0]);
-        st(y, EE_SCREENS_SEUPX_LAYOUT_RIGHT, lp, [0; 4], [57.0, 0.0, 0.0, 0.0]);
-        st(y, EE_SCREENS_SEUPX_LAYOUT_TOP, lp, [0; 4], [top, 0.0, 0.0, 0.0]);
-        st(y, EE_SCREENS_SEUPX_LAYOUT_BOTTOM, lp, [0; 4], [bottom, 0.0, 0.0, 0.0]);
-        // (the rectangle in `GERectangle`'s member order: bottom, left, right, top)
-        let mut g = [0.0f32; 4];
-        y(EE_SCREENS_SEUPX_LAYOUT_CALCULATE, lp, &mut [0; 4], &mut g);
-        r = [g[1], g[3], g[2], g[0]];
-        let t = mk(y, EE_SCREENS_SEUPX_NEW_BAR, [0, form, layout], ids(), r);
-        st(x, EE_SCREENS_SEFMX_ADD_CONTROL, [t, form, 0], [6, 0, 0, 0], none);
-        if left_bar {
-            panel.left_bar = t;
-            on(y, EE_SCREENS_SEUPX_BOX_LEFT_BAR, b, t);
-        } else {
-            panel.middle_bar = t;
-            on(y, EE_SCREENS_SEUPX_BOX_MIDDLE_BAR, b, t);
-        }
-        on(x, EE_SCREENS_SEFMX_HIDE, t, form);
-        next();
-    }
-    for k in 0..9i32 {
-        let first = k < 5;
-        let left = if first { 62.0f32 } else { 156.0 };
-        pos[1] = if first { k as f32 * 20.0 + 634.0 } else { (k - 5) as f32 * 20.0 + 654.0 };
-        let width: i32 = if first { 57 } else { 48 };
-        r[1] = pos[1];
-        r[0] = left;
-        r[2] = r[0] + width as f32 + 19.0;
-        r[3] = r[1] + 17.0;
-        let row = |a: [i32; 4]| [a[0], a[1], k, 0];
-        let icon = mk(y, EE_SCREENS_SEUPX_NEW_ATTRIBUTE, pf, row(ids()), r);
-        panel.attributes[k as usize] = icon;
-        show(x, icon);
-        next();
-        pos[0] = r[0] + 19.0;
-        let t = mk(y, EE_SCREENS_SEUPX_NEW_ROW_LABEL, pf, row(ids()), [pos[0], pos[1], width as f32, 17.0]);
-        panel.labels[k as usize] = t;
-        black(x, t);
-        st(x, EE_SCREENS_SEFMX_LABEL_ALIGN, [t, form, 0], [2, 0, 0, 0], none);
-        show(x, t);
-        next();
-        st(y, EE_SCREENS_SEUPX_BOX_ROW, [b, icon, t], [0, 0, k, 0], none);
-    }
-    st(x, EE_SCREENS_SEFMX_STRING, [0; 3], [TABSX_IDS_GAME_ARMOR, 0, 0, 0], none);
-    let t = mk(y, EE_SCREENS_SEUPX_NEW_ARMOR_LABEL, pf, ids(), none);
-    panel.armor = t;
-    st(x, EE_SCREENS_SEFMX_LABEL_ALIGN, [t, form, 0], [1, 0, 0, 0], none);
-    black(x, t);
-    st(x, EE_SCREENS_SEFMX_ADD_CONTROL, [t, form, 0], [6, 0, 0, 0], none);
-    on(y, EE_SCREENS_SEUPX_BOX_ARMOR, b, t);
-    on(x, EE_SCREENS_SEFMX_HIDE, t, form);
-    next();
-    on(y, EE_SCREENS_SEUPX_LAYOUT_DELETE, 0, layout);
-}
-
-/// `TABSX_IDS_GAME_ARMOR`.
-const TABSX_IDS_GAME_ARMOR: i32 = 30423;
-
-/// The panel's destructor: the box and every control deleted (the original's order).
-pub fn upgrade_panel_free(y: &mut Sefmx, panel: &SeupPanel) {
-    for (op, c) in [
-        (EE_SCREENS_SEUPX_DELETE_BOX, panel.status_box),
-        (EE_SCREENS_SEUPX_DELETE_PORTRAIT, panel.portrait),
-        (EE_SCREENS_SEUPX_DELETE_LABEL, panel.armor),
-        (EE_SCREENS_SEUPX_DELETE_BAR, panel.left_bar),
-        (EE_SCREENS_SEUPX_DELETE_BAR, panel.middle_bar),
-        (EE_SCREENS_SEUPX_DELETE_LABEL, panel.name),
-    ] {
-        on(y, op, c, 0);
-    }
-    for k in 0..9 {
-        on(y, EE_SCREENS_SEUPX_DELETE_ATTRIBUTE, panel.attributes[k], 0);
-        on(y, EE_SCREENS_SEUPX_DELETE_LABEL, panel.labels[k], 0);
-    }
-}
-
-/// `ShowUnit(unit)`: the status box filled with the unit's details.
-pub fn upgrade_panel_show(y: &mut Sefmx, panel: &SeupPanel, unit: usize) {
-    on(y, EE_SCREENS_SEUPX_FILL, panel.status_box, unit);
 }
 
 // ------------------------------------------------------------------------------------------- the editor's events
@@ -863,19 +663,6 @@ fn sempx_record(op: u32, i: &[i32; 4]) -> Option<i32> {
     Some(0)
 }
 
-/// The upgrade panel's statements: answered whole in Rust (editor_sefmx_direct.rs / editor_more_direct.rs).
-pub fn seupx(op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [f32; 4]) -> i32 {
-    #[cfg(not(test))]
-    if let Some(r) = crate::screens::editor_sefmx_direct::seupx(op, p, i, f)
-        .or_else(|| crate::screens::editor_more_direct::seupx(op, p))
-    {
-        return r;
-    }
-    #[cfg(test)]
-    let _ = (op, p, i, f);
-    0
-}
-
 #[cfg(not(test))]
 pub fn sempx(op: u32, p: [usize; 3], i: &mut [i32; 4], _f: &mut [f32; 4]) -> i32 {
     crate::screens::editor_sefmx_direct::sempx(op, p, i).or_else(|| sempx_record(op, i)).unwrap_or(0)
@@ -1256,36 +1043,6 @@ pub(crate) unsafe fn seel_host(op: u32, p: *const *mut c_void, i: *mut i32, f: *
         let q = [*p as usize, *p.add(1) as usize, *p.add(2) as usize];
         seel(&mut cpp, &mut seelx, op, q, &*(i as *const [i32; 4]), &mut *(f as *mut [f32; 4]))
     }
-}
-
-/// The unit tab's upgrade panel made (once `new EEUIFSEUpgradePanel(id, index, form)`): its handle, freed by
-/// `ee_screens_seup_free`.
-///
-/// # Safety
-/// `id` and `index` are the caller's counters, `form` the live editor form.
-pub unsafe fn ee_screens_seup_new(id: *mut u32, index: *mut u32, form: *mut c_void) -> *mut c_void {
-    let mut panel = SeupPanel::default();
-    unsafe { upgrade_panel(&mut cpp, &mut seupx, &mut panel, id, index, form as usize) };
-    Box::into_raw(Box::new(panel)).cast()
-}
-
-/// The panel's `ShowUnit(unit)`.
-///
-/// # Safety
-/// `panel` comes from `ee_screens_seup_new`.
-pub unsafe fn ee_screens_seup_show(panel: *mut c_void, unit: *mut c_void) {
-    // a copy: no Rust reference into the box across the C++ call
-    let p = unsafe { (*(panel as *const SeupPanel)).clone() };
-    upgrade_panel_show(&mut seupx, &p, unit as usize);
-}
-
-/// The panel destroyed (once `delete` of the `EEUIFSEUpgradePanel`): its box and controls deleted.
-///
-/// # Safety
-/// `panel` comes from `ee_screens_seup_new` and is not used after.
-pub unsafe fn ee_screens_seup_free(panel: *mut c_void) {
-    let p = unsafe { Box::from_raw(panel as *mut SeupPanel) };
-    upgrade_panel_free(&mut seupx, &p);
 }
 
 #[cfg(test)]

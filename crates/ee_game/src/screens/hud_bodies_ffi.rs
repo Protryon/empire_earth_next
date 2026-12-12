@@ -13,10 +13,6 @@ pub fn ee_screens_mfb_destroy(form: usize) {
     b::main_destroy(&mut Ffi, form)
 }
 
-pub fn ee_screens_upb_construct(button: usize) {
-    b::upgrade_construct(&mut Ffi, button)
-}
-
 pub fn ee_screens_upb_button_down(button: usize) {
     b::upgrade_button_down(&mut Ffi, button)
 }

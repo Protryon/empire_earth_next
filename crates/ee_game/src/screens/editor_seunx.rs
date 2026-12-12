@@ -27,11 +27,8 @@ pub const EE_SCREENS_SEUNX_SELECT_UNITS: u32 = 31;
 pub const EE_SCREENS_SEUNX_ADD_SELECT_UNITS: u32 = 32;
 pub const EE_SCREENS_SEUNX_COMMAND_UNITS: u32 = 33;
 pub const EE_SCREENS_SEUNX_ADD_COMMAND_UNITS: u32 = 34;
-/// The upgrade panel (p2 the id and the index, two `unsigned long`s it takes by reference, form p1); p1's `Dereference()` as
-/// an action; the panel p1 deleted.
-pub const EE_SCREENS_SEUNX_UPGRADE_PANEL: u32 = 45;
+/// Release action p1.
 pub const EE_SCREENS_SEUNX_RELEASE_ACTION: u32 = 46;
-pub const EE_SCREENS_SEUNX_DELETE_PANEL: u32 = 49;
 /// The placement action p1's Rust action (`mAction`); the tab p1's wall start and end (f0, f1), technology, state;
 /// its gate's tile x, y, technology, direction.
 pub const EE_SCREENS_SEUNX_SEW_ACTION: u32 = 50;
@@ -175,8 +172,6 @@ pub unsafe fn ee_screens_sepl_color(text: *mut ee_render::ge::smallobj::EeGeText
 
 /// The tech tree id of no technology (`kTechNone`).
 const TECH_NONE: i32 = 100000;
-/// The upgrade panel's id.
-const UPGRADE_PANEL_ID: u32 = 0x41a;
 /// A tech tree node's kind of a wall.
 const NODE_KIND_WALL: i32 = 6;
 
@@ -346,21 +341,8 @@ pub unsafe fn compose(
             unsafe { put(p[0], 0, t) };
             0
         }
-        EE_SCREENS_SEUN_OP_UPGRADE_PANEL => {
-            // the id and the index (the constructor's references; the id it may change is dropped)
-            let mut ids: [u32; 2] = [UPGRADE_PANEL_ID, i[0] as u32];
-            let t = mk(x, EE_SCREENS_SEUNX_UPGRADE_PANEL, p[1], ids.as_mut_ptr() as usize, [0; 4], z);
-            i[0] = ids[1] as i32;
-            // SAFETY: p0 the op's out slot
-            unsafe { put(p[0], 0, t) };
-            0
-        }
         EE_SCREENS_SEUN_OP_RELEASE => {
-            let what = match i[0] {
-                0 => EE_SCREENS_SEUNX_RELEASE_ACTION,
-                _ => EE_SCREENS_SEUNX_DELETE_PANEL,
-            };
-            on(x, what, p[0]);
+            on(x, EE_SCREENS_SEUNX_RELEASE_ACTION, p[0]);
             0
         }
         EE_SCREENS_SEUN_OP_PLACE_WALL => {

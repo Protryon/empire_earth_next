@@ -549,67 +549,47 @@ pub(crate) fn seunx(op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [f32; 4]) 
     // SAFETY: p0 the statement's out slot where named
     let slot = |v: usize| unsafe { *(ptr::<usize>(p[0])) = v };
     let o = p[1] as Cpp;
-    unsafe {
-        match op {
-            // ---- the host ops
-            EE_SCREENS_SEUN_OP_REDRAW => {
-                ee_base::plat_ui::frame::request_redraw();
-            }
-            EE_SCREENS_SEUN_OP_CLEAR_SELECTION => {
-                crate::screens::editor_calls::sefm_call(
-                    editor(),
-                    EE_SCREENS_SEFM_CLEAR_SELECTION,
-                    0,
-                    0,
-                    core::ptr::null(),
-                );
-            }
-            // SAFETY: the live panel and unit
-            EE_SCREENS_SEUN_OP_SHOW_UNIT => {
-                crate::screens::editor_tabsx::ee_screens_seup_show(ptr::<c_void>(p[0]), ptr::<c_void>(p[1]))
-            }
-            EE_SCREENS_SEUN_OP_SELECTED_COUNT => {
-                return Some(crate::screens::editor_calls::sefm_selected(editor(), -1) as i32);
-            }
-            EE_SCREENS_SEUN_OP_IN_VIEW => return Some(Ffi.view_contains(f[0], f[1]) as i32),
-            // ---- the statements
-            EE_SCREENS_SEUNX_ADD_SELECT_UNITS | EE_SCREENS_SEUNX_ADD_COMMAND_UNITS => {
-                direct::form_call(o, EeUiFormCall::AddControl, p[2] as isize, 0);
-            }
-            EE_SCREENS_SEUNX_UPGRADE_PANEL => {
-                let ids = ptr::<u32>(p[2]);
-                // SAFETY: p2 the panel's two words (its id and index), p1 the form
-                let panel = { crate::screens::editor_tabsx::ee_screens_seup_new(ids, ids.add(1), ptr::<c_void>(p[1])) };
-                slot(panel as usize)
-            }
-            EE_SCREENS_SEUNX_RELEASE_ACTION => Ffi.action_dereference(p[1]),
-            // SAFETY: the live panel, freed once
-            EE_SCREENS_SEUNX_DELETE_PANEL => crate::screens::editor_tabsx::ee_screens_seup_free(ptr::<c_void>(p[1])),
-            EE_SCREENS_SEUNX_CLEAR_GHOSTS => {
-                crate::gamecpp::world::ee_gamecpp_world_clear_ghosts(crate::gamecpp::records::g_world() as *mut c_void)
-            }
-            EE_SCREENS_SEUNX_GAME_VIEW => crate::screens::cpp_direct::set_game_view(f[0], f[1], f[2], f[3]),
-            EE_SCREENS_SEUNX_CLEAR_B529066 => set!(gB529066, false),
-            EE_SCREENS_SEUNX_CLEAR_FOLLOWING => set!(gCameraFollowing, false),
-            EE_SCREENS_SEUNX_CLEAR_B529068 => set!(gB529068, false),
-            EE_SCREENS_SEUNX_MINIMAP => return Some(!get!(gMiniMap).is_null() as i32),
-            EE_SCREENS_SEUNX_MINIMAP_REFRESH => crate::gamecpp::minimap::refresh_view(get!(gMiniMap)),
-            EE_SCREENS_SEUNX_REDRAW_ALL => {
-                ee_base::plat_ui::frame::request_redraw();
-            }
-            EE_SCREENS_SEUNX_TYPE_AT => {
-                let classes = crate::screens::editor_form_ffi::unit_classes(p[1]);
-                return Some(classes.ids.get(i[0] as usize).copied().unwrap_or(-1));
-            }
-            EE_SCREENS_SEUNX_L_PRESSED => return Some(Ffi.mouse_left_just_pressed() as i32),
-            EE_SCREENS_SEUNX_L_RELEASED => return Some(Ffi.mouse_left_just_unpressed() as i32),
-            EE_SCREENS_SEUNX_L_DOWN => return Some(Ffi.mouse_left_down() as i32),
-            EE_SCREENS_SEUNX_R_PRESSED => return Some(Ffi.mouse_right_just_pressed() as i32),
-            EE_SCREENS_SEUNX_R_RELEASED => return Some(Ffi.mouse_right_just_unpressed() as i32),
-            EE_SCREENS_SEUNX_GET_UNIT => slot(Ffi.world_unit(i[0] as u32 as u64)),
-            EE_SCREENS_SEUNX_PLAYER => slot(crate::gamecpp::records::g_player(i[0] as u32 as usize) as usize),
-            _ => return crate::screens::editor_seunx_direct::seunx(op, p, i, f),
+    match op {
+        // ---- the host ops
+        EE_SCREENS_SEUN_OP_REDRAW => {
+            ee_base::plat_ui::frame::request_redraw();
         }
+        EE_SCREENS_SEUN_OP_CLEAR_SELECTION => {
+            crate::screens::editor_calls::sefm_call(editor(), EE_SCREENS_SEFM_CLEAR_SELECTION, 0, 0, core::ptr::null());
+        }
+        EE_SCREENS_SEUN_OP_SELECTED_COUNT => {
+            return Some(crate::screens::editor_calls::sefm_selected(editor(), -1) as i32);
+        }
+        EE_SCREENS_SEUN_OP_IN_VIEW => return Some(Ffi.view_contains(f[0], f[1]) as i32),
+        // ---- the statements
+        EE_SCREENS_SEUNX_ADD_SELECT_UNITS | EE_SCREENS_SEUNX_ADD_COMMAND_UNITS => {
+            direct::form_call(o, EeUiFormCall::AddControl, p[2] as isize, 0);
+        }
+        EE_SCREENS_SEUNX_RELEASE_ACTION => Ffi.action_dereference(p[1]),
+        EE_SCREENS_SEUNX_CLEAR_GHOSTS => {
+            crate::gamecpp::world::ee_gamecpp_world_clear_ghosts(crate::gamecpp::records::g_world() as *mut c_void)
+        }
+        EE_SCREENS_SEUNX_GAME_VIEW => crate::screens::cpp_direct::set_game_view(f[0], f[1], f[2], f[3]),
+        EE_SCREENS_SEUNX_CLEAR_B529066 => set!(gB529066, false),
+        EE_SCREENS_SEUNX_CLEAR_FOLLOWING => set!(gCameraFollowing, false),
+        EE_SCREENS_SEUNX_CLEAR_B529068 => set!(gB529068, false),
+        EE_SCREENS_SEUNX_MINIMAP => return Some(!get!(gMiniMap).is_null() as i32),
+        EE_SCREENS_SEUNX_MINIMAP_REFRESH => crate::gamecpp::minimap::refresh_view(get!(gMiniMap)),
+        EE_SCREENS_SEUNX_REDRAW_ALL => {
+            ee_base::plat_ui::frame::request_redraw();
+        }
+        EE_SCREENS_SEUNX_TYPE_AT => {
+            let classes = crate::screens::editor_form_ffi::unit_classes(p[1]);
+            return Some(classes.ids.get(i[0] as usize).copied().unwrap_or(-1));
+        }
+        EE_SCREENS_SEUNX_L_PRESSED => return Some(Ffi.mouse_left_just_pressed() as i32),
+        EE_SCREENS_SEUNX_L_RELEASED => return Some(Ffi.mouse_left_just_unpressed() as i32),
+        EE_SCREENS_SEUNX_L_DOWN => return Some(Ffi.mouse_left_down() as i32),
+        EE_SCREENS_SEUNX_R_PRESSED => return Some(Ffi.mouse_right_just_pressed() as i32),
+        EE_SCREENS_SEUNX_R_RELEASED => return Some(Ffi.mouse_right_just_unpressed() as i32),
+        EE_SCREENS_SEUNX_GET_UNIT => slot(Ffi.world_unit(i[0] as u32 as u64)),
+        EE_SCREENS_SEUNX_PLAYER => slot(crate::gamecpp::records::g_player(i[0] as u32 as usize) as usize),
+        _ => return crate::screens::editor_seunx_direct::seunx(op, p, i, f),
     }
     Some(0)
 }
@@ -746,120 +726,6 @@ pub(crate) fn sepx(op: u32, p: [usize; 3], i: &mut [i32; 4]) -> Option<i32> {
         }
         EE_SCREENS_SEPX_CIV_COUNT => return Some(ee_sim::tech::civ::ee_tech_civ_civilization_count() as i32),
         _ => return None,
-    }
-    Some(0)
-}
-
-/// The upgrade panel's statements answered in Rust (were `ee_screenscpp_seupx` cases: p0 the box, the layout's
-/// owner or a control, p1 the form or a control, p2 the layout or a control): its status box (an
-/// `EEUIFMGStatusBox` is its Rust record) and layout (a `UILayoutUtility` is its `EeUiLayout`) are Rust's own, the
-/// controls are deleted by their kind; None for the C++ host's (the makers, the box's fill).
-pub(crate) fn seupx(op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [f32; 4]) -> Option<i32> {
-    use crate::screens::editor_tabsx::*;
-    use crate::screens::main_form_fields::EeScreensStatusBoxFields as BoxFields;
-    use crate::screens::main_form_fields::{ee_screens_status_box_init, ee_screens_status_box_set_controls};
-    use ee_base::plat_ui::layout::{Edge, Layout};
-    let status = || ptr::<BoxFields>(p[0]);
-    let layout = || ptr::<Layout>(p[2]);
-    // `SetLeft(0, f0)`, `SetRight(0, f0)`, `SetTop(3, f0)`, `SetBottom(3, f0)`: an edge's offset type and offset
-    let edge = |e: Edge, f: &[f32; 4]| {
-        // SAFETY: the layout NEW_LAYOUT made
-        let l = unsafe { &mut *layout() };
-        let (o, k, kind) = match e {
-            Edge::Left => (&mut l.left_offset, &mut l.left_type, 0),
-            Edge::Right => (&mut l.right_offset, &mut l.right_type, 0),
-            Edge::Top => (&mut l.top_offset, &mut l.top_type, 3),
-            Edge::Bottom => (&mut l.bottom_offset, &mut l.bottom_type, 3),
-        };
-        *o = f[0];
-        *k = kind;
-    };
-    let rect = |c: usize| direct::with_fields(c as Cpp, |r| r.mRectangle).unwrap_or_default();
-    unsafe {
-        match op {
-            EE_SCREENS_SEUPX_NEW_BOX => {
-                let b = Box::into_raw(Box::new(core::mem::MaybeUninit::<BoxFields>::uninit())) as *mut BoxFields;
-                // SAFETY: the new record, written whole
-                ee_screens_status_box_init(b, ptr::<c_void>(p[1]));
-                return Some(out(i, b as usize));
-            }
-            EE_SCREENS_SEUPX_DELETE_BOX => {
-                if p[0] != 0 {
-                    // SAFETY: the box NEW_BOX made, deleted once
-                    drop(Box::from_raw(status()));
-                }
-            }
-            // SAFETY (the five): the live box's record
-            EE_SCREENS_SEUPX_BOX_PORTRAIT => (*status()).mC8C = ptr::<c_void>(p[1]),
-            EE_SCREENS_SEUPX_BOX_NAME => (*status()).mC90 = ptr::<c_void>(p[1]),
-            EE_SCREENS_SEUPX_BOX_LEFT_BAR => (*status()).mC84 = ptr::<c_void>(p[1]),
-            EE_SCREENS_SEUPX_BOX_MIDDLE_BAR => (*status()).mC88 = ptr::<c_void>(p[1]),
-            EE_SCREENS_SEUPX_BOX_ARMOR => (*status()).mC98 = ptr::<c_void>(p[1]),
-            EE_SCREENS_SEUPX_BOX_ROW => {
-                // SAFETY: the live box; the row's two controls
-                ee_screens_status_box_set_controls(
-                    status(),
-                    i[2] as i32 as i64,
-                    ptr::<c_void>(p[1]),
-                    ptr::<c_void>(p[2]),
-                );
-            }
-            // `new UILayoutUtility` (its constructor's state)
-            EE_SCREENS_SEUPX_NEW_LAYOUT => return Some(out(i, Box::into_raw(Box::new(Layout::default())) as usize)),
-            EE_SCREENS_SEUPX_LAYOUT_LEFT => edge(Edge::Left, f),
-            EE_SCREENS_SEUPX_LAYOUT_RIGHT => edge(Edge::Right, f),
-            EE_SCREENS_SEUPX_LAYOUT_TOP => edge(Edge::Top, f),
-            EE_SCREENS_SEUPX_LAYOUT_BOTTOM => edge(Edge::Bottom, f),
-            EE_SCREENS_SEUPX_LAYOUT_CALCULATE => {
-                // `CalculateRectangle(form->GetRectangle(), *(GERectangle*)f, false)`
-                let parent =
-                    direct::form_call(p[1] as Cpp, EeUiFormCall::Rectangle, 0, 0) as *const ee_ui::rect::UiRect;
-                // SAFETY: the layout; the live form's rectangle; the four floats are a GERectangle
-                *(f.as_mut_ptr() as *mut ee_ui::rect::UiRect) = (*layout()).calculate(&*parent, false);
-            }
-            EE_SCREENS_SEUPX_LAYOUT_DELETE => {
-                if p[2] != 0 {
-                    // SAFETY: the layout NEW_LAYOUT made, deleted once
-                    drop(Box::from_raw(layout()));
-                }
-            }
-            // `new UITextLabel(text, gFontTahoma12, i0, rect, form, 0, i1, 0)`: the name and row labels (empty, at
-            // GERectangle(GE2DPoint(f0, f1), f2, f3)), the armour label (gSefxText, at (156, 634, 240, 650))
-            EE_SCREENS_SEUPX_NEW_NAME_LABEL | EE_SCREENS_SEUPX_NEW_ROW_LABEL | EE_SCREENS_SEUPX_NEW_ARMOR_LABEL => {
-                use crate::screens::editor_shells::{args, sized, toolkit};
-                let (r, text) = if op == EE_SCREENS_SEUPX_NEW_ARMOR_LABEL {
-                    ([156.0, 634.0, 240.0, 650.0], text_of(&SEFX_TEXT))
-                } else {
-                    (sized(f[0], f[1], f[2], f[3]), Vec::new())
-                };
-                let mut m = args(i[0] as u32, p[1], i[1] as u32, 0, r);
-                m.font = get!(gFontTahoma12) as isize;
-                let t = &text[..text.len().saturating_sub(1)];
-                return Some(out(i, toolkit(ee_ui::tableobj::EeUiTableKind::TextLabel, &m, Some(t))));
-            }
-            EE_SCREENS_SEUPX_NEW_PORTRAIT => {
-                let r = ee_ui::rect::UiRect::new(f[0], f[1], f[2], f[3]);
-                return Some(out(i, crate::screens::ui_make::make_portrait(p[1], r, i[0] as u32, i[1] as u32, false)));
-            }
-            EE_SCREENS_SEUPX_NEW_BAR => {
-                let r = ee_ui::rect::UiRect::new(f[0], f[1], f[2], f[3]);
-                return Some(out(
-                    i,
-                    crate::screens::ui_make::make_status_bar(i[0] as u32, i[1] as u32, r, p[1], true, true, false),
-                ));
-            }
-            EE_SCREENS_SEUPX_NEW_ATTRIBUTE => {
-                let r = ee_ui::rect::UiRect::new(f[0], f[1], f[2], f[3]);
-                return Some(out(i, crate::screens::ui_make::make_attribute(p[1], r, i[1] as u32, i[0] as u32)));
-            }
-            EE_SCREENS_SEUPX_PORTRAIT_RIGHT => f[0] = rect(p[0]).right,
-            EE_SCREENS_SEUPX_PORTRAIT_TOP => f[0] = rect(p[0]).top,
-            EE_SCREENS_SEUPX_DELETE_PORTRAIT
-            | EE_SCREENS_SEUPX_DELETE_LABEL
-            | EE_SCREENS_SEUPX_DELETE_BAR
-            | EE_SCREENS_SEUPX_DELETE_ATTRIBUTE => Ffi.control_delete(p[0]),
-            _ => return None,
-        }
     }
     Some(0)
 }

@@ -1357,31 +1357,6 @@ shims! {
     fn gt_record_name(index: u32, out: EeScreensShimOut) = crate::gamecpp::stats_history::ee_screenscpp_gt_record_name;
     fn gt_map_type(options: usize, out: EeScreensShimOut) = es_direct::gt_map_type;
     // EEUIFMGStatusBar.cpp's (status_bar_calls.rs)
-    fn sba_set_pressed(bar: usize, pressed: bool) = uit_direct::sba_set_pressed;
-    fn sba_border(bar: usize) -> f32 = obj_direct::sba_border;
-    fn sba_rect_left(rect: usize) -> f32 = obj_direct::sba_rect_left;
-    fn sba_rect_top(rect: usize) -> f32 = obj_direct::sba_rect_top;
-    fn sba_rect_right(rect: usize) -> f32 = obj_direct::sba_rect_right;
-    fn sba_rect_bottom(rect: usize) -> f32 = obj_direct::sba_rect_bottom;
-    fn sba_rect_width(rect: usize) -> f32 = obj_direct::sba_rect_width;
-    fn sba_rect_height(rect: usize) -> f32 = obj_direct::sba_rect_height;
-    fn sba_icon_new(bar: usize, form: usize, left: f32, top: f32, right: f32, bottom: f32) = obj_direct::sba_icon_new;
-    fn sba_bar_new(bar: usize, form: usize, left: f32, top: f32, right: f32, bottom: f32) = obj_direct::sba_bar_new;
-    fn sba_bar_verify(bar: usize) = ui15a_direct::sba_bar_verify;
-    fn sba_bar_green(bar: usize) = obj_direct::sba_bar_green;
-    fn sba_bar_grey(bar: usize) = obj_direct::sba_bar_grey;
-    fn sba_bar_opaque(bar: usize) = obj_direct::sba_bar_opaque;
-    fn sba_bar_top(bar: usize) -> f32 = obj_direct::sba_bar_top;
-    fn sba_bar_bottom(bar: usize) -> f32 = obj_direct::sba_bar_bottom;
-    fn sba_closest_font(height: u32) -> usize = obj_direct::sba_closest_font;
-    fn sba_font_dereference(font: usize) = obj_direct::ref_release;
-    fn sba_value_new(bar: usize, which: u32, font: usize, form: usize, left: f32, top: f32, right: f32, bottom: f32) = obj_direct::sba_value_new;
-    fn sba_value_verify(bar: usize) = ui15a_direct::sba_value_verify;
-    fn sba_value_right(bar: usize, which: u32) = obj_direct::sba_value_right;
-    fn sba_value_white(bar: usize, which: u32) = obj_direct::sba_value_white;
-    fn sba_value_transparent(bar: usize, which: u32) = obj_direct::sba_value_transparent;
-    fn sba_black(bar: usize) = obj_direct::sba_black;
-    fn sba_bg_opaque(bar: usize) = obj_direct::sba_bg_opaque;
     fn sba_bar_delete(bar: usize) = ui15a_direct::sba_bar_delete;
     fn sba_icon_delete(bar: usize) = ui15a_direct::sba_icon_delete;
     fn sba_value_delete(bar: usize, which: u32) = ui15a_direct::sba_value_delete;
@@ -2078,7 +2053,6 @@ shims! {
     fn pt_set_level(p: usize, v: u64) = uit_direct::pt_set_level;
     fn pt_set_first_bar(p: usize, v: bool) = uit_direct::pt_set_first_bar;
     fn pt_set_second_bar(p: usize, v: bool) = uit_direct::pt_set_second_bar;
-    fn pt_set_show_level(p: usize, v: bool) = uit_direct::pt_set_show_level;
     fn pt_unit_complex(p: usize) -> usize = ui14a_direct::pt_unit_complex;
     fn pt_researched(unit: usize) -> i64 = ui14a_direct::pt_researched;
     fn pt_node(id: i64) -> usize = tech_direct::pt_node;
@@ -2107,8 +2081,6 @@ shims! {
     fn pt_unit_on_tile(p: usize) -> bool = uit_direct::pt_unit_on_tile;
     fn pt_unit_complex_field(p: usize) -> usize = uit_direct::pt_unit_complex_field;
     fn pt_sound() = uit_sound::pt_sound;
-    fn pt_new_bitmap(p: usize) = obj_direct::pt_new_bitmap;
-    fn pt_bitmap_location(p: usize, x: f32, y: f32) = obj_direct::pt_bitmap_location;
     fn pt_bar_width(p: usize, bar: usize, width: f32) = uit_direct::pt_bar_width;
     fn pt_bitmap_release(p: usize) = obj_direct::pt_bitmap_release;
     // EEUICCommandUnits.cpp's (command_units_ops.rs)
@@ -2497,14 +2469,6 @@ shims! {
     fn mfb_build_dereference(form: usize) = obj_direct::mfb_build_dereference;
     fn mfb_calamity_dereference(form: usize) = obj_direct::mfb_calamity_dereference;
     fn mfb_unit_hack_delete(form: usize) = ui14a_direct::mfb_unit_hack_delete;
-    fn upb_set_num_queued(button: usize, value: i64) = uit_direct::upb_set_num_queued;
-    fn upb_set_level(button: usize, value: i64) = uit_direct::upb_set_level;
-    fn upb_set_last_message(button: usize, value: u64) = uit_direct::upb_set_last_message;
-    fn upb_set_cost_label(button: usize, label: usize) = uit_direct::upb_set_cost_label;
-    fn upb_bg_opacity(button: usize, opacity: f32) = obj_direct::upb_bg_opacity;
-    fn upb_border_opacity(button: usize, opacity: f32) = uit_sound::upb_border_opacity;
-    fn upb_border_thickness(button: usize, thickness: u32) = uit_sound::upb_border_thickness;
-    fn upb_set_disabled(button: usize, value: bool) = uit_direct::upb_set_disabled;
     fn upb_disabled(button: usize) -> bool = ui14a_direct::upb_disabled;
     fn upb_base_button_down(button: usize) = tk_direct::upb_base_button_down;
     fn upb_update_help(button: usize) = uit_direct::upb_update_help;

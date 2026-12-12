@@ -1026,6 +1026,27 @@ fn the_rotation_button_steps_the_toolkits_and_draws_its_step() {
 }
 
 #[test]
+fn selected_unit_shows_name_and_stats_and_clears_on_deselection() {
+    use crate::screens::editor_unit::status::Stat;
+    theme::load_test_fonts();
+    let mut snapshot = Snapshot::read(&mut units_host());
+    let status = std::sync::Arc::make_mut(&mut snapshot.unit_status);
+    status.shown = true;
+    status.name = "Citizen".into();
+    status.rows[5] = Some(Stat { icon: Some(42), value: "7+1".into() });
+    let mut screen = ScenarioEditorScreen::new(synthetic_assets(), snapshot);
+    let mut renderer = Cpu::new(Font::with_name("Fira Sans"), Pixels(16.0));
+    let probed = ee_iced::probe::probe(screen.view::<Cpu>(SIZE), SIZE, &mut renderer);
+    assert!(probed.iter().any(|item| item.key == "se_unit_name" && item.label == "Citizen"));
+    let stat = probed.iter().find(|item| item.key == "se_unit_stat").unwrap();
+    assert_eq!(stat.label, "7+1");
+    assert_eq!(stat.bounds.position(), Point::new(175.0, 654.0));
+    screen.snapshot.unit_status = Default::default();
+    let probed = ee_iced::probe::probe(screen.view::<Cpu>(SIZE), SIZE, &mut renderer);
+    assert!(!probed.iter().any(|item| matches!(item.key, "se_unit_name" | "se_unit_stat")));
+}
+
+#[test]
 fn cargo_list_click_and_remove_use_the_selected_passenger() {
     theme::load_test_fonts();
     let mut snapshot = Snapshot::read(&mut units_host());

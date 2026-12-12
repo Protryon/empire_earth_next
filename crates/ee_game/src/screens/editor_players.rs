@@ -425,6 +425,10 @@ pub trait SeplHost {
     /// The two hosts that change the active player notify the unit and technology tabs.
     fn player_changed(&mut self) {}
 
+    fn unit_status(&mut self, _unit: usize) -> crate::screens::editor_unit::status::UnitStatus {
+        Default::default()
+    }
+
     fn cargo_row(&mut self, _carrier: i32, _index: i32) -> Option<(u32, Vec<u8>)> {
         None
     }
@@ -488,9 +492,6 @@ const IDS_TEAMS_LOCKED: u32 = EE_SCREENS_SEPL_IDS_GAME_GAME_UNIT_LIMIT + 4;
 const IDS_GAME_CHEAT_CODES: u32 = EE_SCREENS_SEPL_IDS_GAME_GAME_UNIT_LIMIT + 5;
 const IDS_UNIT_IMPROVEMENTS: u32 = EE_SCREENS_SEPL_IDS_GAME_GAME_UNIT_LIMIT + 6;
 const IDS_CPU: u32 = EE_SCREENS_SEPL_IDS_GAME_GAME_UNIT_LIMIT + 7;
-
-/// The yellow texts' background opacity.
-pub(crate) const YELLOW_BG: f32 = 0.4;
 
 /// `kControlTriggerRangeChanged`, `kControlTriggerChecked`, `kControlTriggerUnchecked`,
 /// `kControlTriggerSelectionChanged`.
@@ -816,7 +817,6 @@ pub(crate) fn display<H: SeplHost + ?Sized>(h: &mut H, control: usize, shown: bo
     let mode = if shown { EE_SCREENS_SEPL_SHOWN } else { EE_SCREENS_SEPL_HIDDEN };
     call(h, EE_SCREENS_SEPL_OP_SET_DISPLAY, [control, 0, 0], [mode, 0, 0, 0]);
 }
-
 
 pub(crate) fn player_get<H: SeplHost + ?Sized>(h: &mut H, player: u32, value: i32, arg: i32) -> i32 {
     call(h, EE_SCREENS_SEPL_OP_PLAYER_GET, [0; 3], [player as i32, value, arg, 0])

@@ -9,6 +9,7 @@
 //! Build and Cancel can reenter the tab. Release the model lock before calling the host.
 
 pub mod classes;
+pub mod status;
 use core::cell::Cell;
 
 use crate::screens::editor_players::*;
@@ -23,9 +24,7 @@ pub const EE_SCREENS_SEUN_OP_SELECT_UNITS: u32 = 306;
 /// The command tool: p0 -> its handle (`EESEUICCommandUnits` on the form p1 at the index i0, the click p2), added
 /// to group 0.
 pub const EE_SCREENS_SEUN_OP_COMMAND_UNITS: u32 = 307;
-/// The upgrade panel: p0 -> its handle, made on the form p1 from the index i0 -> the next index.
-pub const EE_SCREENS_SEUN_OP_UPGRADE_PANEL: u32 = 309;
-/// p0 released: i0 0 an action, 3 the upgrade panel (`delete`).
+/// Release the placement action p0.
 pub const EE_SCREENS_SEUN_OP_RELEASE: u32 = 310;
 /// The wall (p0 the shell, p1 the place wall action) placed from the build tool's start to its end for the player
 /// i0 / the gate (p1 the place gate action) on its tile and direction.
@@ -57,7 +56,7 @@ pub const EE_SCREENS_SEUN_OP_PICK_UP: u32 = 321;
 pub const EE_SCREENS_SEUN_OP_PUT_DOWN: u32 = 322;
 /// The place unit action p0's unit placed for the player i0.
 pub const EE_SCREENS_SEUN_OP_PLACE_UNIT: u32 = 323;
-/// The upgrade panel p0 shows the unit p1 (NULL: none).
+/// The selected unit status read in the world trace.
 pub const EE_SCREENS_SEUN_OP_SHOW_UNIT: u32 = 324;
 /// The build tool i0 (0 the wall, 1 the gate) of the shell p0 cancelled (`Cancel`).
 pub const EE_SCREENS_SEUN_OP_CANCEL_BUILD: u32 = 333;
@@ -318,7 +317,6 @@ pub struct UnitTab {
     pub move_unit: usize,
     pub select_units: usize,
     pub command_units: usize,
-    pub upgrade_panel: usize,
     /// the palette, sort and owner the list was last filled for
     pub type_mode: Cell<i32>,
     pub sort_mode: Cell<i32>,
@@ -380,7 +378,7 @@ pub fn placeable(c: i32, layer: i32) -> bool {
 }
 
 impl UnitTab {
-    /// Create the lists, placement tools and panel while preserving the form's logical control slots.
+    /// Create the placement tools while preserving the form's logical control slots.
     pub(crate) fn new<H: SeplHost + ?Sized>(
         h: &mut H,
         shell: usize,
@@ -411,27 +409,18 @@ impl UnitTab {
         u.sort_mode.set(3);
         u.type_mode.set(6);
         u.show_cargo(false);
-        let mut out = 0usize;
-        let mut i = [next as i32, 0, 0, 0];
-        h.op(EE_SCREENS_SEUN_OP_UPGRADE_PANEL, [&mut out as *mut usize as usize, form, 0], &mut i, &mut [0.0; 4]);
-        u.upgrade_panel = out;
-        next = i[0] as u32;
-        *index = next;
+        *index = next + status::SLOTS;
         u
     }
 
-    /// Release remaining controls, actions and panel in construction dependency order.
+    /// Release remaining controls and actions in construction dependency order.
     pub fn destroy<H: SeplHost + ?Sized>(&self, h: &mut H) {
         for c in [self.select_units, self.command_units] {
             delete(h, c);
         }
-        let release = |h: &mut H, p: usize, kind: i32| {
-            op(h, EE_SCREENS_SEUN_OP_RELEASE, [p, 0, 0], [kind, 0, 0, 0], [0.0; 4]);
-        };
         for a in [self.mouse_click, self.lasso, self.place_unit, self.place_gate, self.place_wall, self.move_unit] {
-            release(h, a, 0);
+            op(h, EE_SCREENS_SEUN_OP_RELEASE, [a, 0, 0], [0; 4], [0.0; 4]);
         }
-        release(h, self.upgrade_panel, 3);
     }
 
     /// The player the tab places for: 0 with World checked, else the player combo's line + 1.
@@ -532,7 +521,13 @@ impl UnitTab {
 
     /// `ShowUnitStatus`: the upgrade panel shows the unit (0: none).
     pub fn show_unit_status<H: SeplHost + ?Sized>(&self, h: &mut H, unit: usize) {
-        op(h, EE_SCREENS_SEUN_OP_SHOW_UNIT, [self.upgrade_panel, unit, 0], [0; 4], [0.0; 4]);
+        let mut panel = h.unit_status(unit);
+        let mut state = self.model.lock();
+        if unit == 0 {
+            // Hiding the old label did not clear its line.
+            panel.name.clone_from(&state.unit_status.name);
+        }
+        state.unit_status = std::sync::Arc::new(panel);
     }
 
     pub fn get_layer(&self) -> i32 {
@@ -755,10 +750,6 @@ mod tests {
                     self.next += 1;
                     out(8000 + self.next);
                 }
-                EE_SCREENS_SEUN_OP_UPGRADE_PANEL => {
-                    out(7000);
-                    i[0] += 2;
-                }
                 EE_SCREENS_SEUN_OP_CLASS_COUNT => return self.classes.len() as i32,
                 EE_SCREENS_SEUN_OP_CLASS => {
                     i[1] = i[0] + 100;
@@ -793,7 +784,7 @@ mod tests {
         let u = UnitTab::new(r, 1, 2, &mut index, Default::default());
         u.model.lock().player_selector.reset(3);
         assert!(u.model.lock().player_selector.select(2));
-        assert_eq!(index, 55 + 19 + 2);
+        assert_eq!(index, 97);
         u
     }
 
@@ -1022,6 +1013,6 @@ mod tests {
         u.destroy(&mut r);
         assert_eq!(logged(&r, EE_SCREENS_SEPL_OP_DELETE).len(), 2);
         let released = logged(&r, EE_SCREENS_SEUN_OP_RELEASE);
-        assert_eq!(released.iter().map(|args| args[0]).collect::<Vec<_>>(), [0, 0, 0, 0, 0, 0, 3]);
+        assert_eq!(released.len(), 6);
     }
 }

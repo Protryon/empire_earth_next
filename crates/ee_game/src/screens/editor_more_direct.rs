@@ -691,27 +691,29 @@ pub(crate) fn seunx(op: u32, p: [usize; 3], i: &[i32; 4], f: &[f32; 4]) -> Optio
     Some(0)
 }
 
-/// The upgrade panel's statements answered in Rust (were `ee_screenscpp_seupx` cases).
-pub(crate) fn seupx(op: u32, p: [usize; 3]) -> Option<i32> {
-    if op != crate::screens::editor_tabsx::EE_SCREENS_SEUPX_FILL {
-        return None;
-    }
-    // SAFETY: p0 is a live `EEUIFMGStatusBox*`, p1 a live `EEUnit*` or NULL
+/// Read one selection into a private status model. The call record lives only through Fill.
+pub(crate) fn unit_status(unit: usize) -> crate::screens::editor_unit::status::UnitStatus {
+    use crate::screens::main_form_fields::{ee_screens_status_box_init, EeScreensStatusBoxFields};
+    let mut fields = core::mem::MaybeUninit::<EeScreensStatusBoxFields>::uninit();
+    let mut model = crate::iced_ui::hud_model::HudModel::default();
+    // SAFETY: init writes the complete local record. No toolkit controls or form are bound.
+    // Fill reads the selected unit under the world guard and keeps no pointers to the call.
     unsafe {
+        ee_screens_status_box_init(fields.as_mut_ptr(), core::ptr::null_mut());
         let mut call = StatusBoxCall {
             obj: crate::screens::hud_fields::EeScreensStatusBoxCallObjects {
-                mBox: ptr::<c_void>(p[0] as usize),
-                mUnit: ptr::<c_void>(p[1] as usize),
+                mBox: fields.as_mut_ptr().cast(),
+                mUnit: ptr::<c_void>(unit),
                 mComplex: core::ptr::null_mut(),
                 mTextures: [core::ptr::null_mut(); 4],
             },
             text: EeUWideStringObj::from_bytes(b""),
             desc: core::mem::zeroed(),
         };
-        crate::screens::status_box_ffi::ee_screens_status_box_fill(core::ptr::from_mut(&mut call).cast(), p[1] != 0);
+        crate::screens::status_box_ffi::fill_editor(core::ptr::from_mut(&mut call).cast(), unit != 0, &mut model);
         call.text.free();
     }
-    Some(0)
+    crate::screens::editor_unit::status::UnitStatus::read(&model)
 }
 
 /// The terrain tab's statements answered in Rust (were `ee_screenscpp_setnx` cases); None for the C++ host's.

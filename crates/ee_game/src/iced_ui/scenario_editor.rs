@@ -342,6 +342,9 @@ pub trait ScenarioEditorHost {
     fn slider_value(&mut self, _control: u32) -> Option<i32> {
         None
     }
+    fn unit_status(&mut self) -> std::sync::Arc<crate::screens::editor_unit::status::UnitStatus> {
+        Default::default()
+    }
     fn cargo(&mut self) -> crate::screens::editor_unit::classes::Cargo {
         Default::default()
     }
@@ -440,6 +443,8 @@ pub struct Snapshot {
     pub unit_world_label: String,
     pub unit_players_label: String,
     pub unit_filters: UnitFilters,
+    pub unit_status: std::sync::Arc<crate::screens::editor_unit::status::UnitStatus>,
+    pub armor_title: String,
     pub cargo: crate::screens::editor_unit::classes::Cargo,
     pub cargo_title: String,
     pub cargo_remove: String,
@@ -680,6 +685,8 @@ impl Snapshot {
             unit_world_label,
             unit_players_label,
             unit_filters,
+            unit_status: host.unit_status(),
+            armor_title: host.string(crate::screens::editor_unit::status::ARMOR),
             cargo: host.cargo(),
             cargo_title: host.string(crate::screens::editor_unit::EE_SCREENS_SEUN_IDS_CARGO),
             cargo_remove: host.string(ee_base::string_ids::IDS_SE_REMOVE as u32),
@@ -708,6 +715,7 @@ impl Snapshot {
 /// Shared Scenario Editor chrome textures (`scenpart.png`, `se buttons.png` sprites, and `uicontrols.png`).
 #[derive(Clone, Debug)]
 pub struct EditorChromeAssets {
+    unit_art: super::hud::UnitArt,
     pub panel_bg: iced_core::image::Handle,
     pub unit_panel_bg: iced_core::image::Handle,
     /// `(normal, pressed)` 32x32 sprites for the 7 `EDITOR_TABS` + Civ Builder (index 7).
@@ -820,6 +828,7 @@ impl EditorChromeAssets {
             unit_panel_bg,
             tab_icons: tab_icons.try_into().expect("8 tab icons"),
             toolbar_icons: toolbar_icons.try_into().expect("6 toolbar icons"),
+            unit_art: Default::default(),
             unit_type_icons,
             rotation_arrow,
             rotation_diagonal,
@@ -839,7 +848,10 @@ impl EditorChromeAssets {
         let unit_panel_rgba = theme::texture("scenunit").ok();
         let buttons_rgba = theme::texture("se buttons")?;
         let controls_sheet = theme::texture(theme::UI_CONTROLS_TEXTURE)?;
-        Ok(Self::from_textures_with_unit_bg(&panel_rgba, unit_panel_rgba.as_ref(), &buttons_rgba, &controls_sheet))
+        let mut assets =
+            Self::from_textures_with_unit_bg(&panel_rgba, unit_panel_rgba.as_ref(), &buttons_rgba, &controls_sheet);
+        assets.unit_art = super::hud::UnitArt::load();
+        Ok(assets)
     }
 }
 
@@ -1308,6 +1320,8 @@ impl ScenarioEditorScreen {
         self.snapshot.unit_world_label = snapshot.unit_world_label;
         self.snapshot.unit_players_label = snapshot.unit_players_label;
         self.snapshot.unit_filters = snapshot.unit_filters;
+        self.snapshot.unit_status = snapshot.unit_status;
+        self.snapshot.armor_title = snapshot.armor_title;
         self.snapshot.cargo = snapshot.cargo;
         self.snapshot.cargo_title = snapshot.cargo_title;
         self.snapshot.cargo_remove = snapshot.cargo_remove;
@@ -2302,6 +2316,71 @@ impl ScenarioEditorScreen {
                 let med_font = ControlFont::global(FONT_U531934);
                 let sel_blue = Color::from_rgb8(0, 0, 255);
                 let combo_arrow = &self.assets.chrome.controls.combo.arrow;
+
+                let status = &self.snapshot.unit_status;
+                if status.shown {
+                    use crate::screens::editor_unit::status::UnitStatus;
+                    let art = &self.assets.chrome.unit_art;
+                    let picture = |handle| {
+                        image::Image::new(handle)
+                            .width(Length::Fill)
+                            .height(Length::Fill)
+                            .content_fit(ContentFit::Fill)
+                            .into()
+                    };
+                    if let Some(handle) = status.portrait.icon_id.and_then(|id| art.portrait(id)) {
+                        layers.push(place(6.0, 619.0, 31.0, 31.0, picture(handle)));
+                    }
+                    let progress = status.portrait.progress;
+                    if progress.training.is_some() || progress.improvement.is_some() {
+                        layers.push(place(
+                            6.0,
+                            619.0,
+                            31.0,
+                            31.0,
+                            ee_iced::PortraitProgressOverlay::new(progress.training, progress.improvement).into(),
+                        ));
+                    }
+                    let name = text(status.name.as_str()).font(font).size(12.0 * sy).color(Color::BLACK);
+                    layers.push(place(
+                        40.0,
+                        619.0,
+                        200.0,
+                        15.0,
+                        ProbeWrap::new("se_unit_name", status.name.clone(), name).into(),
+                    ));
+                    for (row, bar) in status.bars.iter().enumerate() {
+                        if let Some(bar) = bar {
+                            let bar = bar.widget(&art.icons, font, sy, Color::BLACK, Color::WHITE);
+                            layers.push(place(6.0, 656.0 + row as f32 * 37.0, 51.0, 35.0, bar.into()));
+                        }
+                    }
+                    if status.rows[5..].iter().any(Option::is_some) {
+                        let title =
+                            text(self.snapshot.armor_title.as_str()).font(font).size(12.0 * sy).color(Color::BLACK);
+                        layers.push(place(156.0, 634.0, 85.0, 17.0, title.into()));
+                    }
+                    for (row, stat) in status.rows.iter().enumerate() {
+                        let Some(stat) = stat else { continue };
+                        let [x, y, w] = UnitStatus::row_rect(row).map(|n| n as f32);
+                        if let Some(handle) = stat.icon.and_then(|id| art.icons.get(&id)) {
+                            layers.push(place(x, y, 17.0, 17.0, picture(handle.clone())));
+                        }
+                        let label = text(stat.value.as_str())
+                            .font(font)
+                            .size(12.0 * sy)
+                            .color(Color::BLACK)
+                            .width(Length::Fill)
+                            .align_x(iced_core::alignment::Horizontal::Right);
+                        layers.push(place(
+                            x + 19.0,
+                            y,
+                            w,
+                            17.0,
+                            ProbeWrap::new("se_unit_stat", stat.value.clone(), label).into(),
+                        ));
+                    }
+                }
 
                 let cargo = &self.snapshot.cargo;
                 if cargo.shown {

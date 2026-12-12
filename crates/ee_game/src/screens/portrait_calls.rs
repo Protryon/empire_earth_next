@@ -110,19 +110,6 @@ pub(crate) fn op<C: Cpp + ?Sized>(c: &mut C, p: usize, op: u32, a: i64, b: i64, 
     })
 }
 
-/// The constructor's body: the portrait bitmap at the top left, no bars shown, no unit,
-/// level 0.
-pub(crate) fn init<C: Cpp + ?Sized>(c: &mut C, p: usize, rect: [f32; 4], show_level: bool) {
-    let [left, top, _, _] = rect;
-    c.pt_new_bitmap(p);
-    c.pt_bitmap_location(p, left, top);
-    c.pt_set_first_bar(p, false);
-    c.pt_set_second_bar(p, false);
-    c.pt_set_unit(p, 0);
-    c.pt_set_level(p, 0);
-    c.pt_set_show_level(p, show_level);
-}
-
 /// The destructor's body: the unit and its button released, the bitmap released.
 pub(crate) fn free<C: Cpp + ?Sized>(c: &mut C, p: usize) {
     if c.pt_has_unit(p) {
@@ -196,11 +183,7 @@ mod tests {
     }
 
     #[test]
-    fn the_constructor_and_destructor_bodies() {
-        let mut fake = Fake::default();
-        init(&mut fake, 1, [10.0, 20.0, 50.0, 60.0], true);
-        assert!(fake.calls().contains("pt_bitmap_location(1, 10.0, 20.0)"));
-        assert!(fake.calls().ends_with("pt_set_level(1, 0)\npt_set_show_level(1, true)"));
+    fn the_destructor_releases_its_bitmap() {
         let mut fake = Fake::default();
         free(&mut fake, 1);
         assert_eq!(fake.calls(), "pt_has_unit(1)\npt_bitmap_release(1)");
