@@ -43,6 +43,8 @@ pub struct EeScreensMainFormFields {
 /// placements (LLE/UI round 4); the main panel group (game core round 26; the C++ reads it typed).
 #[derive(Clone, Debug, PartialEq)]
 pub struct EeScreensMainFormObjects {
+    /// Key registrations last until destruction, including across multiple games.
+    pub(crate) shortcuts: Option<Box<crate::screens::hud_shortcuts::Groups>>,
     /// the unit hack (a `Box` the form owns: ui14a_direct.rs)
     pub(crate) mUnitHack: Option<Box<crate::screens::unit_hack_calls::UnitHackState>>,
     /// a `TMPoll*` (200 ms)

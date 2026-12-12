@@ -237,7 +237,8 @@ pub(crate) unsafe fn main_form(
             0
         }
         EE_SCREENS_MF_OP_HOT_KEY_GROUP => {
-            direct::form_call(form, EeUiFormCall::SetHotKeyGroupEnabled, a as u32 as isize, (b != 0) as isize);
+            #[cfg(not(test))]
+            super::hud_shortcuts::live::enable(form, a as usize, b != 0);
             0
         }
         EE_SCREENS_MF_OP_FORCE_UI_UPDATE => {
@@ -275,9 +276,8 @@ pub(crate) unsafe fn main_form(
             0
         }
         EE_SCREENS_MF_OP_BASE if a == EE_SCREENS_MF_BASE_UPDATE_KEYBOARD => {
-            if let Some(form) = direct::form(form) {
-                form.fire_hot_keys();
-            }
+            #[cfg(not(test))]
+            super::hud_shortcuts::live::fire(form);
             0
         }
         EE_SCREENS_MF_OP_BASE => {

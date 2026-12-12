@@ -518,16 +518,9 @@ pub(crate) fn main_form_toolkit(form: direct::Cpp, op: u32, a: i64, b: i64) -> O
     })
 }
 
-/// The main panel group's toolkit calls: `owner` its form (`mOwner`), `main` the UI manager's main game form
-/// (`gUIManager->mMainGameForm`, whose panels `PANELS_OFF` closes), each asked only when the op needs it.
+/// The main game form is needed only when closing the behaviour and formation panels.
 #[cfg_attr(test, allow(dead_code))]
-pub(crate) fn main_group_toolkit(
-    owner: impl FnOnce() -> direct::Cpp,
-    main: impl FnOnce() -> direct::Cpp,
-    op: u32,
-    a: i64,
-    b: i64,
-) -> Option<i64> {
+pub(crate) fn main_group_toolkit(main: impl FnOnce() -> direct::Cpp, op: u32, a: i64, b: i64) -> Option<i64> {
     match op {
         EE_SCREENS_MGR_OP_SET_MODE => crate::iced_ui::hud_model::record_visible(a as u32, b == 1),
         EE_SCREENS_MGR_OP_PANELS_OFF => {
@@ -539,9 +532,6 @@ pub(crate) fn main_group_toolkit(
                 crate::iced_ui::hud_model::record_group(group as u32, false);
                 crate::iced_ui::hud_model::record_background(bg as u32, false);
             }
-        }
-        EE_SCREENS_MGR_OP_REMOVE_HOT_KEYS => {
-            direct::form_call(owner(), EeUiFormCall::RemoveAllHotKeysForAGroup, a as isize, 0);
         }
         _ => return None,
     }

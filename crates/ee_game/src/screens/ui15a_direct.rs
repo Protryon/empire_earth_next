@@ -1908,7 +1908,7 @@ pub(crate) fn mg_owner(group: usize) -> usize {
 }
 
 pub(crate) fn mg_remove_hot_keys(group: usize) {
-    direct::form_call(mg_head(group).m_owner, ee_ui::formobj::EeUiFormCall::RemoveAllHotKeysForAGroup, 2, 0);
+    super::hud_shortcuts::live::clear(mg_head(group).m_owner, 2);
 }
 
 pub(crate) fn mg_complex_rally(complex: usize) -> bool {
@@ -1929,7 +1929,7 @@ pub(crate) fn mg_research_queued(complex: usize, node: usize) -> bool {
 }
 
 pub(crate) fn mg_add_hot_key(group: usize, key: usize) {
-    direct::form_call(mg_head(group).m_owner, ee_ui::formobj::EeUiFormCall::AddHotKey, key as isize, 2);
+    super::hud_shortcuts::live::copy_command(mg_head(group).m_owner, HotKey(key));
 }
 
 pub(crate) fn mg_saved_groups_reset() {

@@ -123,11 +123,8 @@ pub fn fire_events(h: &mut impl FireHost) -> bool {
     false
 }
 
-/// The form as `UpdateKeyboard` asks about it.
-pub trait KeyboardHost {
-    /// `mKeyboardCaptured != NULL` and, when it is, its `GetIMEEnabled()`.
-    fn captured(&self) -> bool;
-    fn captured_ime_enabled(&mut self) -> bool;
+/// Ordered shortcut groups shared by HUD commands and editor forms.
+pub trait HotKeyGroups {
     /// `mHotKeys.size()`, `mHotKeys[g].size()`.
     fn groups(&self) -> usize;
     fn hot_keys(&self, g: usize) -> usize;
@@ -135,6 +132,13 @@ pub trait KeyboardHost {
     fn hot_key(&self, g: usize, j: usize) -> HotKey;
     fn always_fire(&self, k: HotKey) -> bool;
     fn fire(&mut self, k: HotKey) -> bool;
+}
+
+/// The form as `UpdateKeyboard` asks about it.
+pub trait KeyboardHost: HotKeyGroups {
+    /// `mKeyboardCaptured != NULL` and, when it is, its `GetIMEEnabled()`.
+    fn captured(&self) -> bool;
+    fn captured_ime_enabled(&mut self) -> bool;
     /// `mTabbingOn`.
     fn tabbing(&self) -> bool;
     /// `UIForm::sTabKey->JustPressed()`, `UIForm::sShiftKey->GetValue()`.
@@ -150,7 +154,7 @@ pub trait KeyboardHost {
 
 /// Run the highest-priority enabled group that fires. An always-fire binding
 /// can still run after a normal binding. Only a normal binding consumes the key.
-pub fn fire_hot_keys(h: &mut impl KeyboardHost) -> bool {
+pub fn fire_hot_keys(h: &mut impl HotKeyGroups) -> bool {
     let mut fired = false;
     let n = h.groups();
     let mut group_fired = vec![false; n];

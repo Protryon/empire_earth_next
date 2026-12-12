@@ -405,27 +405,7 @@ pub(crate) fn mf_add_hot_key(
     group: u32,
     always: bool,
 ) {
-    let Some(f) = direct::form(rec_form(rec)) else {
-        return;
-    };
-    let e = |e: usize| e as *mut c_void;
-    let u = |v: u32| v;
-    // SAFETY: the live form
-    unsafe {
-        ee_ui::formobj::ee_ui_form_add_hot_key(
-            &f,
-            u(key),
-            u(m1),
-            u(m2),
-            u(m3),
-            e(e1),
-            e(e2),
-            e(e3),
-            e(e4),
-            u(group),
-            always,
-        )
-    };
+    super::hud_shortcuts::live::bind(rec_form(rec), group, key, [m1, m2, m3], [e1, e2, e3, e4], always);
 }
 
 /// The upgrade call's button (`UPB(call)`).

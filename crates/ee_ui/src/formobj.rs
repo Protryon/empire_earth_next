@@ -964,11 +964,6 @@ impl EeUiForm {
         keys.copy_from_slice(&sorted);
     }
 
-    /// The HUD has hot keys but no toolkit keyboard focus or tab stops.
-    pub fn fire_hot_keys(&self) -> bool {
-        hotkey::fire_hot_keys(&mut Life(self))
-    }
-
     pub fn add_hot_key(&self, source: isize, group: u32) {
         let k = self.op(Op::FormHotKeyCopy, source, 0);
         let mut keys = self.with(|s| {
@@ -1779,14 +1774,7 @@ impl HitHost for Life<'_> {
     }
 }
 
-impl KeyboardHost for Life<'_> {
-    fn captured(&self) -> bool {
-        self.0.with(|s| s.keyboard) != 0
-    }
-    fn captured_ime_enabled(&mut self) -> bool {
-        let c = self.0.with(|s| s.keyboard);
-        self.0.op(Op::FormCtlImeEnabled, c, 0) != 0
-    }
+impl hotkey::HotKeyGroups for Life<'_> {
     fn groups(&self) -> usize {
         self.0.with(|s| s.hot_keys.len())
     }
@@ -1801,6 +1789,16 @@ impl KeyboardHost for Life<'_> {
     }
     fn fire(&mut self, k: HotKey) -> bool {
         self.0.op(Op::FormHotKeyFire, k.0 as isize, 0) != 0
+    }
+}
+
+impl KeyboardHost for Life<'_> {
+    fn captured(&self) -> bool {
+        self.0.with(|s| s.keyboard) != 0
+    }
+    fn captured_ime_enabled(&mut self) -> bool {
+        let c = self.0.with(|s| s.keyboard);
+        self.0.op(Op::FormCtlImeEnabled, c, 0) != 0
     }
     fn tabbing(&self) -> bool {
         self.0.with(|s| s.tabbing_on)
