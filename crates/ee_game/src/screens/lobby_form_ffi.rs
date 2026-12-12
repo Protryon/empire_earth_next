@@ -8,7 +8,7 @@ use std::sync::Mutex;
 
 use crate::screens::lobby_form::*;
 use crate::screens::lobby_model::{check_label, ControlOp, LobbyAct, LobbyPage};
-use crate::screens::menus::{EE_SCREENS_OP_ENTITY_INDEX, EE_SCREENS_TEXT_EDIT, EE_SCREENS_TEXT_LABEL};
+use crate::screens::menus::{EE_SCREENS_OP_ENTITY_INDEX, EE_SCREENS_TEXT_LABEL};
 use crate::screens::menus_ffi::Form;
 use crate::screens::save_load::{EE_SCREENS_OP_CURRENT_FORM_IS, EE_SCREENS_OP_POST_EVENT};
 use crate::screens::settings_form::{EE_SCREENS_TEXT_COMBO_APPEND, EE_SCREENS_TEXT_COMBO_INSERT};
@@ -147,13 +147,8 @@ impl LobbyHost for LobbyFormHost {
         self.text_checked(form, which, arg).unwrap_or_default()
     }
     fn text_checked(&mut self, form: u32, which: u32, arg: u32) -> Option<Vec<u8>> {
-        if self.page.on_lobby(form) {
-            if which == EE_SCREENS_TEXT_EDIT {
-                return Some(crate::iced_ui::with_lobby(|m| m.control(arg).text.clone()));
-            }
-            if which == EE_SCREENS_TEXT_LE_CHECK_LABEL {
-                return check_label(arg).map(|id| self.string(id));
-            }
+        if self.page.on_lobby(form) && which == EE_SCREENS_TEXT_LE_CHECK_LABEL {
+            return check_label(arg).map(|id| self.string(id));
         }
         self.game.get_checked(which, arg)
     }
