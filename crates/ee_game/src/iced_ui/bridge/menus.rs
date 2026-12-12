@@ -479,24 +479,7 @@ pub(super) fn run_menu_action(action: MenuAction) {
             crate::screens::main_game_ffi::dispatch(&mut host, event);
         }
         MenuAction::SetEditText { control, text } => super::super::nav_set_edit_text(control, text.as_bytes()),
-        // the settings form is model-backed: its controls set on the model (the formless host), as the toolkit's
-        // setters set them (their triggers' events run after)
-        MenuAction::Settings(act) => crate::screens::settings_form_ffi::on_model(|host| {
-            use crate::screens::settings_form::{SettingsHost, EE_SCREENS_GAME_MASTER_VOLUME};
-            match act {
-                settings::Action::Event(event) => {
-                    crate::screens::settings_form_ffi::dispatch(host, event);
-                }
-                settings::Action::SetCheckbox { control, checked } => host.set_checkbox(control, checked),
-                settings::Action::CheckRadio { control } => host.check_radio(control),
-                settings::Action::SetRange { control, value } => host.set_range(control, value),
-                settings::Action::ComboSelect { control, line } => host.combo_select(control, line),
-                settings::Action::SetSoundVolume(v) => {
-                    let vol = v as u32 as f32 * 0.01f32;
-                    host.call_with(EE_SCREENS_GAME_MASTER_VOLUME, vol.to_bits(), 0);
-                }
-            }
-        }),
+        MenuAction::Settings(action) => crate::screens::settings_form_ffi::act(action.control, action.act),
         MenuAction::SaveLoadEvent(event) => run_save_load_event(event),
         MenuAction::Press(control) => {
             // (a model-backed screen's button: the event its opener hung on it, else its form's)

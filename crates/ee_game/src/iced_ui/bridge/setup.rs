@@ -238,7 +238,6 @@ pub(super) fn run_setup_action(action: SetupAction) {
             crate::screens::lobby_form_ffi::dispatch_on(event, control);
         }
         SetupAction::LobbyAct { control, act } => crate::screens::lobby_form_ffi::act(control, act),
-        SetupAction::SettingsAct { control, act } => crate::screens::settings_form_ffi::act(control, act),
         SetupAction::CivBuilder(act) => dispatch_civ_builder_action(act),
         SetupAction::CivChoice(act) => match act {
             civ_choice::Action::SelectCiv(line) => crate::screens::civ_choice_ffi::click_line(line),

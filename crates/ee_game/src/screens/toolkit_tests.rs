@@ -24,8 +24,21 @@ fn p(v: usize) -> *mut c_void {
 }
 
 #[test]
+fn retired_settings_operations_stay_out_of_the_toolkit() {
+    // Range get/set, list selection, mouse release, entity id and the slider label.
+    for o in [0x126, 0x127, 0x12a, 0x12d, 0x12f, 0x132] {
+        assert_eq!(op(null_mut(), null_mut(), o, 1, 2, 3), None, "{o:#x}");
+    }
+    // Form music, combo text and list append.
+    assert_eq!(text(null_mut(), 0x20, 0), None);
+    assert_eq!(put_text(null_mut(), 0x20, 0, b"x"), None);
+    assert_eq!(text(null_mut(), 0x27, 0), None);
+    assert_eq!(put_text(null_mut(), 0x2c, 0, b"x"), None);
+}
+
+#[test]
 fn the_game_ops_go_to_the_host() {
-    for o in [EE_SCREENS_OP_POST_EVENT, EE_SCREENS_OP_SLIDER_LABEL, 0, 0xffff_ffff] {
+    for o in [EE_SCREENS_OP_POST_EVENT, 0, 0xffff_ffff] {
         assert_eq!(op(p(0x6100), p(0x6200), o, 1, 2, 3), None, "{o:#x}");
     }
     // The model-backed lobby checks its screen stack without consulting the toolkit.

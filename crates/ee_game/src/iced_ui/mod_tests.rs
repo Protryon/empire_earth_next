@@ -486,12 +486,13 @@ fn every_screen_with_a_full_screen_background_preloads_it() {
 fn screen_action_click_sound_classification() {
     use super::actions::{InGameAction, LobbyAction, MenuAction};
     assert!(ScreenAction::Menu(MenuAction::Event(1)).plays_click_sound());
-    assert!(ScreenAction::Menu(MenuAction::Settings(settings::Action::Event(1))).plays_click_sound());
+    use crate::screens::settings_model::SettingsAct;
+    let settings_action = |control, act| ScreenAction::Menu(MenuAction::Settings(settings::Action::new(control, act)));
+    assert!(settings_action(18, SettingsAct::Click).plays_click_sound());
     assert!(ScreenAction::InGame(InGameAction::PauseMenuEvent(1)).plays_click_sound());
     assert!(ScreenAction::Menu(MenuAction::SaveLoadEvent(1)).plays_click_sound());
     assert!(!ScreenAction::Menu(MenuAction::SetEditText { control: 1, text: "hi".into() }).plays_click_sound());
-    assert!(!ScreenAction::Menu(MenuAction::Settings(settings::Action::SetRange { control: 1, value: 50 }))
-        .plays_click_sound());
+    assert!(!settings_action(settings::CTL_MUSIC_VOLUME, SettingsAct::Range(50)).plays_click_sound());
     assert!(!ScreenAction::Menu(MenuAction::ListSelect { form: 1, control: 1, line: 0 }).plays_click_sound());
     assert!(!ScreenAction::PlaySound(theme::BUTTON_DOWN_SOUND).plays_click_sound());
     assert!(ScreenAction::Lobby(LobbyAction::WonInternet(won_internet::Action::RefreshGames)).plays_click_sound());
