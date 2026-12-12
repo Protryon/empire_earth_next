@@ -341,7 +341,7 @@ impl editor_triggers::EditorTriggersHost for RealAuditHost {
     fn string(&mut self, id: u32) -> String {
         self.real_str(id)
     }
-    fn label_text(&mut self, _control: u32) -> String {
+    fn load_status(&mut self) -> String {
         "Victory Trigger".into()
     }
     fn ui_hidden(&mut self) -> bool {

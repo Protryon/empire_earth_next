@@ -42,27 +42,6 @@ fn dispatch_toolbar(control: u32) -> bool {
     true
 }
 
-#[cfg(not(test))]
-fn read_control_text(form: Cpp, id: u32) -> String {
-    let ctl = direct::form_control_by_id(form, id);
-    if ctl.is_null() {
-        return String::new();
-    }
-    let lbl = crate::screens::hud_direct::label_text(ctl);
-    if !lbl.is_empty() {
-        return String::from_utf8_lossy(&lbl).into_owned();
-    }
-    if let Some(idx) = direct::with_fields(ctl, |f| f.mIndex) {
-        use crate::screens::menus::MenuHost;
-        let mut host = crate::screens::menus_ffi::Form(form, std::ptr::null_mut());
-        let ed = host.edit_text(idx);
-        if !ed.is_empty() {
-            return String::from_utf8_lossy(&ed).into_owned();
-        }
-    }
-    String::new()
-}
-
 /// Fit once when a hover matures. The popup stays at that position until the hover changes.
 #[cfg(not(test))]
 fn read_help_popup(form: Cpp) -> Option<editor_subscreens::help::HelpPopup> {
@@ -777,11 +756,8 @@ impl editor_triggers::EditorTriggersHost for LiveEditorTriggersHost {
             .unwrap_or_default()
     }
 
-    fn label_text(&mut self, control: u32) -> String {
-        if control == editor_triggers::CTL_LOAD_TEXT {
-            return self.1.status.text.clone();
-        }
-        read_control_text(self.0, control)
+    fn load_status(&mut self) -> String {
+        self.1.status.text.clone()
     }
 
     fn trigger_draft(&mut self) -> crate::screens::editor_tscreen::TriggerDraft {
@@ -1075,7 +1051,7 @@ mod tests {
         fn string(&mut self, id: u32) -> String {
             format!("s{id}")
         }
-        fn label_text(&mut self, _control: u32) -> String {
+        fn load_status(&mut self) -> String {
             String::new()
         }
         fn ui_hidden(&mut self) -> bool {
