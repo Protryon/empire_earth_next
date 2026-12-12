@@ -1986,3 +1986,16 @@ Decided by the owner on 2026-12-10 (recorded by `p3-0`). They override the secti
   Two captures exposed a duplicate Civ Builder layer during Save. After 8c51d579f the normal iced
   exercise passed, including Save and Load. The blank-glyph comparison is still running. The two fixes
   passed 27 navigation tests and seven editor area tests plus strict Clippy.
+
+- 2026-12-12, Linux integration through d66b4a876. Removed the Scenario Editor, LAN, Internet,
+  WON dialog and staging switches. The Civ Save recheck of the prior checkpoint passed 59/70
+  normal/blank comparisons, with eleven editor views still over limits. The wrong-view test passed.
+  For this batch both release profiles linked, the Rust gate passed 7,810 tests (10 ignored),
+  Clippy, formatting and the unsafe ratchet passed, and the tour, AI and LAN games passed.
+  Seed 2 matched 106 C++ oracle digests with four unavailable. The editor replay exposed two
+  regressions after control deletion. Scripted radio selection and list clamping were fixed in
+  893724479 and the 28-character name limit in d66b4a876. The corrected release replay ran all
+  1,557 steps. Raw comparison flags 191 missing control rows (97–113 and 264–266), with all 14,337
+  remaining lines identical to the pre-migration run. The debug run finished after fixing the
+  loader read lock and preserving the stored NaN payload in the effect editor. The live editor
+  exercise stopped at an overlapping help probe while clicking Terrain. Harness repair is pending.
