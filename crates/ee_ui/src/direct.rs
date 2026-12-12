@@ -547,13 +547,12 @@ pub fn combo_list_open(control: Cpp) -> bool {
     get_ref::<EeUiCombo>(Kind::Combo, control).is_some_and(|c| c.is_list_open())
 }
 
-/// A toolkit control made by its class's constructor over `args` (the controls table's makers, `TblMake`; LLE/UI
-/// round 5): the C++ object (its `UIControl*`); NULL in a build without the C++.
+/// Make an editor or composite control directly from its constructor arguments.
 pub fn make(args: &crate::tableobj::EeUiTableMake) -> Cpp {
     #[cfg(not(test))]
     {
-        let (a, null) = (args as *const crate::tableobj::EeUiTableMake as isize, core::ptr::null_mut());
-        crate::lle_hosts::table_make(null, a, 0, 0, 0, &mut []) as Cpp
+        // SAFETY: callers pass the live form and resources for the requested control kind.
+        unsafe { crate::lle_make::make_control(args) }
     }
     #[cfg(test)]
     {

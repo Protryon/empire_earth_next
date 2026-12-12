@@ -671,25 +671,10 @@ const SET: [Option<ChainOp>; crate::tableobj::EeUiTableSet::SetTrigger as usize 
     table
 };
 
-/// `TblMake`: the constructor of the record at `a`'s kind -> the control.
-#[cfg(not(test))]
-pub(crate) fn table_make(_o: *mut c_void, a: isize, _b: isize, _c: isize, _d: isize, _f: &mut [f32]) -> isize {
-    // SAFETY: the host contract
-    let m = unsafe { &*(a as *const crate::tableobj::EeUiTableMake) };
-    // SAFETY: the host contract; Rust-allocated toolkit control
-    unsafe { crate::lle_make::make_control(m) as isize }
-}
-
-/// `TblSet`: control `a`'s setter `b` with `c`, `d` and `f`; `SetupText` sets up the text of class `c` (tableobj.rs
-/// `TEXT_*`) through [`ee_ui_table_setup_text`].
+/// Dispatch the remaining HUD table setters.
 #[cfg(not(test))]
 fn table_set(o: *mut c_void, a: isize, b: isize, c: isize, d: isize, f: &mut [f32]) -> isize {
-    use crate::tableobj::EeUiTableSet as Set;
-    if b == Set::SetupText as isize && c == crate::tableobj::TEXT_LABEL {
-        let text = chains::tbl_text_label(o, a, b, c, d, f);
-        // SAFETY: the table and the control's text
-        unsafe { ee_ui_table_setup_text(o, text as *mut c_void) };
-    } else if let Some(Some(s)) = SET.get(b as usize) {
+    if let Some(Some(s)) = SET.get(b as usize) {
         s(o, a, b, c, d, f);
     }
     0
@@ -898,8 +883,6 @@ mod own {
         font_height => |a, b, f| height(a as usize);
         /// A wide string's length.
         string_length => |a, b, f| ee_base::ustring::ee_uwstring_length(ee_render::ge::cppobj::wstr(a as usize)) as isize;
-        /// `delete (UWideString*)a` (the controls table's string: lle_cpp.rs `string_new`).
-        tbl_string_delete => |a, b, f| { ee_render::ge::cppobj::owned::wstr_delete(a as usize); 0 };
     }
 }
 

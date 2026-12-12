@@ -480,43 +480,6 @@ pub(crate) fn event_uninitialize(event: usize) {
     }
 }
 
-fn table_bitmap_kind(t: usize, m: usize, kind: usize, left: f32, top: f32, right: f32, bottom: f32) -> usize {
-    let Some(rust) = direct::table(t as Cpp) else {
-        return 0;
-    };
-    let d = crate::tableobj::ee_ui_controls_table_data(&rust);
-    // SAFETY: `rust` is a live `TableRef`, so `d.names` pointers remain valid for this call
-    unsafe {
-        let (name_ptr, alpha, tex_rect) = match kind {
-            0 => (d.names[0], d.fields.normal_has_alpha, &d.normal_rect),
-            1 => (d.names[1], d.fields.pressed_has_alpha, &d.pressed_rect),
-            _ => (d.names[2], d.fields.focused_has_alpha, &d.focused_rect),
-        };
-        let rect = ee_base::math::types::GeRectangle { bottom, left, right, top };
-        let mut name = ee_base::ustring::EeUStringObj { rec: ee_base::ustring::ee_ustring_new_text(name_ptr) };
-        let bmp = crate::lle_table::create_bitmap(
-            &mut super::Ffi,
-            m,
-            &rect as *const _ as usize,
-            &name as *const _ as usize,
-            alpha,
-            tex_rect as *const _ as usize,
-        );
-        name.free();
-        bmp
-    }
-}
-
-pub(crate) fn table_bitmap_normal(t: usize, m: usize, left: f32, top: f32, right: f32, bottom: f32) -> usize {
-    table_bitmap_kind(t, m, 0, left, top, right, bottom)
-}
-pub(crate) fn table_bitmap_pressed(t: usize, m: usize, left: f32, top: f32, right: f32, bottom: f32) -> usize {
-    table_bitmap_kind(t, m, 1, left, top, right, bottom)
-}
-pub(crate) fn table_bitmap_focused(t: usize, m: usize, left: f32, top: f32, right: f32, bottom: f32) -> usize {
-    table_bitmap_kind(t, m, 2, left, top, right, bottom)
-}
-
 // ---- Host table ops (`lle_hosts_tables.rs` `x`) ----
 
 ops! {

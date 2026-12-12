@@ -293,7 +293,6 @@ macro_rules! shims {
 shims! {
     rust:
     // UIControlsTable.cpp's strings (UI round 16: lle_make.rs)
-    fn strings_new() -> usize = crate::lle_make::strings_new;
     fn strings_clear(strings: usize) = crate::lle_make::strings_clear;
     fn strings_resize(strings: usize, count: u32) = crate::lle_make::strings_resize;
     fn mgr_string_at(m: usize, id: i32, strings: usize, index: u32) = crate::lle_make::mgr_string_at;
@@ -306,9 +305,6 @@ shims! {
     fn control_help_string(control: usize) -> bool = gecalls::control_help_string;
     fn event_uninitialize(event: usize) = gecalls::event_uninitialize;
     fn event_initialize(event: usize) = gecalls::event_initialize;
-    fn table_bitmap_normal(t: usize, m: usize, left: f32, top: f32, right: f32, bottom: f32) -> usize = gecalls::table_bitmap_normal;
-    fn table_bitmap_pressed(t: usize, m: usize, left: f32, top: f32, right: f32, bottom: f32) -> usize = gecalls::table_bitmap_pressed;
-    fn table_bitmap_focused(t: usize, m: usize, left: f32, top: f32, right: f32, bottom: f32) -> usize = gecalls::table_bitmap_focused;
     // the Graphics Engine's and the files' objects (UI round 14: lle_ge.rs)
     fn hot_key_set_just_pressed(key: usize, event: usize) = gecalls::hot_key_set_just_pressed;
     fn hot_key_set_pressed(key: usize, event: usize) = gecalls::hot_key_set_pressed;
@@ -377,8 +373,6 @@ shims! {
     fn combo_process_down(combo: usize) = crate::direct::combo_process_arrow;
     fn combo_process_up(combo: usize) = crate::direct::combo_process_arrow;
     // the controls table's string and its language text (LLE/UI round 5 fork D: a Rust-made handle)
-    fn string_new() -> usize = own::string_new;
-    fn mgr_string(m: usize, id: u32, string: usize) = own::mgr_string;
     fn entity_value(entity: usize) -> u32 = own::entity_value;
     fn entity_just_pressed(entity: usize) -> bool = own::entity_just_pressed;
     fn entity_just_unpressed(entity: usize) -> bool = own::entity_just_unpressed;
@@ -473,10 +467,6 @@ pub(crate) mod own {
     use ee_base::input::hotkey::{HotKeyEvent, ScanCode};
     use ee_render::ge::smallobj::{self as ge, EeGeText};
 
-    /// `new UWideString` (the controls table's string; its TblStringDelete frees it: ee_render cppobj.rs owned).
-    pub(super) fn string_new() -> usize {
-        ee_render::ge::cppobj::owned::wstr_new_default()
-    }
     /// `UResourceFile::Assign`: `*string = text`.
     unsafe extern "C" fn assign_text(target: *mut core::ffi::c_void, text: *const core::ffi::c_char) {
         // SAFETY: the record handed to `mgr_string`; a C string

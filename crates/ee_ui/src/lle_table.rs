@@ -10,13 +10,10 @@ use crate::controls_table as ct;
 use crate::lle_cpp::{Cpp, EeUiShimU8Out as U8Out, EeUiShimULongOut as ULongOut, HostArgs};
 use crate::lle_manager::ui_texture_stages;
 use crate::obj::EeUiOp as Op;
-#[cfg(test)]
-use crate::tableobj::EeUiTableSet as Set;
 
 /// The table's host's moved cases (`UIControlsTable::HostOp`; `d` the manager where the op needs one); `None` for
 /// the C++ host's.
 pub(crate) fn table_call<C: Cpp + ?Sized>(c: &mut C, h: &HostArgs) -> Option<isize> {
-    let (t, m) = (h.obj, h.d as usize);
     Some(match h.op {
         Op::TblFileReadCount => {
             let mut count: u32 = 0;
@@ -28,34 +25,6 @@ pub(crate) fn table_call<C: Cpp + ?Sized>(c: &mut C, h: &HostArgs) -> Option<isi
             // (none for a form the game does not create)
             if h.pa() != 0 {
                 c.form_add_database_control(h.pa(), h.b as u32);
-            }
-            0
-        }
-        Op::TblStringNew => {
-            let string = c.string_new();
-            if h.a > 0 {
-                c.mgr_string(m, h.a as u32, string);
-            }
-            string as isize
-        }
-        Op::TblStringsNew => {
-            let strings = c.strings_new();
-            setup_strings(c, t, m, strings);
-            strings as isize
-        }
-        Op::TblBitmapNew => {
-            // the rectangle in f: bottom, left, right, top
-            let [bottom, left, right, top] = h.f4();
-            (match h.a {
-                0 => c.table_bitmap_normal(t, m, left, top, right, bottom),
-                1 => c.table_bitmap_pressed(t, m, left, top, right, bottom),
-                _ => c.table_bitmap_focused(t, m, left, top, right, bottom),
-            }) as isize
-        }
-        // the original's radio button released a bitmap that failed to load (a NULL read); none is released here
-        Op::TblBitmapRelease => {
-            if h.a != 0 {
-                c.bitmap_dereference(h.pa());
             }
             0
         }
@@ -168,23 +137,15 @@ mod tests {
     }
 
     #[test]
-    fn files_strings_and_database_controls() {
+    fn files_and_database_controls() {
         let mut fake = Fake::default();
-        fake.out("file_read_count", 7).answer("file_read_count", &[2]).answer("string_new", &[0x10, 0x11]);
-        fake.answer("strings_new", &[0x20]);
+        fake.out("file_read_count", 7).answer("file_read_count", &[2]);
         let mut f = [0.0; 4];
         assert_eq!(run(&mut fake, Op::TblFileReadCount, [5, 0, 0, 0], &mut f), Some((7u64 << 32 | 2) as isize));
         run(&mut fake, Op::TblAddDatabaseControl, [6, 3, 0, 0], &mut f);
         // a control of a form the game does not create: nothing
         run(&mut fake, Op::TblAddDatabaseControl, [0, 4, 0, 0], &mut f);
-        assert_eq!(run(&mut fake, Op::TblStringNew, [0, 0, 0, 9], &mut f), Some(0x10));
-        assert_eq!(run(&mut fake, Op::TblStringNew, [42, 0, 0, 9], &mut f), Some(0x11));
-        assert_eq!(run(&mut fake, Op::TblStringsNew, [0, 0, 0, 9], &mut f), Some(0x20));
-        assert_eq!(
-            fake.calls(),
-            "file_read_count(5, out)\nform_add_database_control(6, 3)\nstring_new()\nstring_new()\nmgr_string(9, 42, 17)\n\
-             strings_new()\nstrings_clear(32)\ntable_string_begin(256)\ntable_string_end(256)"
-        );
+        assert_eq!(fake.calls(), "file_read_count(5, out)\nform_add_database_control(6, 3)");
     }
 
     #[test]
@@ -196,24 +157,6 @@ mod tests {
             fake.calls(),
             "strings_clear(3)\ntable_string_begin(1)\ntable_string_end(1)\nstrings_resize(3, 2)\n\
              table_string_begin(1)\nmgr_string_at(2, 10, 3, 0)\ntable_string_begin(1)\nmgr_string_at(2, 11, 3, 1)"
-        );
-    }
-
-    #[test]
-    fn bitmaps_sets_and_releases() {
-        let mut fake = Fake::default();
-        let mut f = [4.0, 1.0, 3.0, 2.0];
-        run(&mut fake, Op::TblBitmapNew, [0, 0, 0, 9], &mut f);
-        run(&mut fake, Op::TblBitmapNew, [2, 0, 0, 9], &mut f);
-        run(&mut fake, Op::TblBitmapRelease, [0, 0, 0, 0], &mut f);
-        run(&mut fake, Op::TblBitmapRelease, [8, 0, 0, 0], &mut f);
-        assert_eq!(run(&mut fake, Op::TblSet, [5, Set::FileListExtensions as isize, 6, 0], &mut f), None);
-        assert_eq!(run(&mut fake, Op::TblSet, [5, Set::RadioPressed as isize, 7, 0], &mut f), None);
-        assert_eq!(run(&mut fake, Op::TblSet, [5, Set::BgColor as isize, 7, 0], &mut f), None);
-        assert_eq!(
-            fake.calls(),
-            "table_bitmap_normal(256, 9, 1.0, 2.0, 3.0, 4.0)\ntable_bitmap_focused(256, 9, 1.0, 2.0, 3.0, 4.0)\n\
-             bitmap_dereference(8)"
         );
     }
 

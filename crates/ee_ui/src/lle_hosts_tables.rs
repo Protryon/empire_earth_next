@@ -407,8 +407,6 @@ tables! {
         TblFileClose => x crate::lle_cpp::gecalls::file_close_a,
         TblWrap => x crate::lle_cpp::gecalls::tbl_wrap,
         TblDelete => x crate::lle_cpp::gecalls::tbl_delete,
-        TblStringDelete => x own::tbl_string_delete,
-        TblStringsDelete => x crate::lle_make::tbl_strings_delete,
         TblFontGet => x chains::tbl_font_get,
         TblFontClosest => x chains::tbl_font_closest,
         TblFontRelease => x chains::ref_release_a,
@@ -416,7 +414,6 @@ tables! {
         TblEventNew => x chains::tbl_event_new,
         TblEventRelease => x chains::ref_release_a,
         TblFormControl => x chains::tbl_form_control,
-        TblMake => x table_make,
         TblSet => x table_set,
     }
 }

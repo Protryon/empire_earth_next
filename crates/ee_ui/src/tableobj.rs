@@ -1,4 +1,4 @@
-//! HUD control table. Only the scenario message and its portrait use standard retail constructors.
+//! HUD control table. All standard retail controls now belong to the HUD model.
 //! Remaining world controls are game-specific. The editor creates its controls programmatically.
 //! Historical generic factories are isolated in the table replay.
 
@@ -19,7 +19,9 @@ mod table_replay;
 /// The database control types still instantiated for world input.
 mod ty {
     use crate::ids::UIDbControlType as T;
+    #[cfg(test)]
     pub(crate) const BITMAP: u32 = T::kDbControlBitmap as u32;
+    #[cfg(test)]
     pub(crate) const SCROLLING_TEXT_LABEL: u32 = T::kDbControlScrollingTextLabel as u32;
     pub(crate) const STATUS_BUTTON: u32 = T::kDbControlStatusButton as u32;
 }
@@ -53,6 +55,7 @@ pub struct EeUiControlsTableData {
 }
 
 /// Which name [`EeUiControlsTableData::names`] holds where.
+#[cfg(test)]
 const NORMAL: usize = 0;
 /// The control classes a table makes ([`EeUiTableMake::kind`]).
 #[repr(u32)]
@@ -76,6 +79,7 @@ pub enum EeUiTableKind {
     ListBox = 11,
     RadioButton = 12,
     ScrollBar = 13,
+    #[cfg(test)]
     ScrollingLabel = 14,
     Slider = 15,
     StatusBar = 16,
@@ -170,6 +174,7 @@ pub enum EeUiTableSet {
     ButtonUpSound = 3,
     /// `SetupGEText` of the control's text: `c` 0 the button's, 1 the check box's label's, 2 the combo box's, 3 the
     /// edit box's, 4 the list box's, 5 the radio button's label's, 6 the text label's, 7 the status bar's.
+    #[cfg(test)]
     SetupText = 4,
     #[cfg(test)]
     CheckSetChecked = 5,
@@ -246,6 +251,7 @@ pub enum EeUiTableSet {
     SetTrigger = 44,
 }
 
+#[cfg(test)]
 pub(crate) const TEXT_LABEL: isize = 6;
 /// The inward calls (the C++ shim's methods).
 #[repr(u32)]
@@ -388,6 +394,7 @@ impl EeUiControlsTable {
         self.with(|s| s.data.fields)
     }
 
+    #[cfg(test)]
     fn has_name(&self, i: usize) -> bool {
         self.with(|s| s.names[i].len() > 1)
     }
@@ -437,79 +444,6 @@ impl EeUiControlsTable {
         (self.op(Op::TblWindowWidth, 0, 0, 0, m) as u32, self.op(Op::TblWindowHeight, 0, 0, 0, m) as u32)
     }
 
-    fn string(&self, id: i32, m: isize) -> isize {
-        self.op(Op::TblStringNew, id as isize, 0, 0, m)
-    }
-
-    fn bitmap(&self, which: isize, r: UiRect, m: isize) -> isize {
-        self.op_f(Op::TblBitmapNew, which, 0, 0, m, rect_buf(r))
-    }
-
-    fn release_bitmap(&self, b: isize) {
-        self.op(Op::TblBitmapRelease, b, 0, 0, 0);
-    }
-
-    /// A constructor's record with the arguments every control takes.
-    fn make_args(&self, kind: EeUiTableKind, form: isize, r: UiRect) -> EeUiTableMake {
-        let f = self.fields();
-        let zero = UiRect::new(0.0, 0.0, 0.0, 0.0);
-        EeUiTableMake {
-            kind,
-            id: f.id as u32,
-            form,
-            index: f.form_index as u32,
-            border: f.border_thickness as u32,
-            font: self.font(),
-            text: 0,
-            strings: 0,
-            normal: 0,
-            focused: 0,
-            pressed: 0,
-            style: 0,
-            max_chars: f.max_chars,
-            blink_rate: f.blink_rate,
-            list_height: 0,
-            flag_a: false,
-            flag_b: false,
-            flag_c: false,
-            rect: r,
-            normal_rect: zero,
-            focused_rect: zero,
-            pressed_rect: zero,
-            length: 0.0,
-            chars: core::ptr::null(),
-        }
-    }
-
-    fn construct(&self, args: &EeUiTableMake) -> isize {
-        self.op(Op::TblMake, args as *const EeUiTableMake as isize, 0, 0, 0)
-    }
-
-    // ---- the factories (CreateControl's switch)
-
-    fn create_bitmap(&self, m: isize, r: UiRect) -> isize {
-        let form = self.form(m);
-        let normal = if self.has_name(NORMAL) { self.bitmap(0, r, m) } else { 0 };
-        let mut a = self.make_args(EeUiTableKind::Bitmap, form, r);
-        a.normal = normal;
-        let ctl = self.construct(&a);
-        if normal != 0 {
-            self.release_bitmap(normal);
-        }
-        ctl
-    }
-
-    fn create_scrolling_label(&self, m: isize, r: UiRect) -> isize {
-        let form = self.form(m);
-        let text = self.string(self.fields().string_table_begin.max(0), m);
-        let mut a = self.make_args(EeUiTableKind::ScrollingLabel, form, r);
-        a.text = text;
-        let ctl = self.construct(&a);
-        self.set(ctl, EeUiTableSet::SetupText, TEXT_LABEL, 0);
-        self.op(Op::TblStringDelete, text, 0, 0, 0);
-        ctl
-    }
-
     /// The control's rectangle on the window (`CalculateRectangle` against the window less a pixel, unless the form
     /// uses exclusive coordinates) and whether the form does.
     fn layout_rect(&self, m: isize) -> (UiRect, bool) {
@@ -534,8 +468,6 @@ impl EeUiControlsTable {
         let (r, exclusive) = self.layout_rect(m);
         self.setup_font(m, ct::font_rect(&r, exclusive), false);
         let ctl = match self.fields().control_type {
-            ty::BITMAP => self.create_bitmap(m, r),
-            ty::SCROLLING_TEXT_LABEL => self.create_scrolling_label(m, r),
             t if t >= ty::STATUS_BUTTON => self.op(Op::TblUserDefined, 0, 0, 0, m),
             #[cfg(test)]
             other => self.replay_factory(m, r, other),

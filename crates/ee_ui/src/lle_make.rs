@@ -351,7 +351,7 @@ pub unsafe fn init_lbstring_in_place<T>(
 
 // ---- Public makers ----
 
-/// Constructs any of the 18 toolkit `UIControl` kinds described by `m` (`TblMake`).
+/// Construct the editor or composite control described by `m`.
 ///
 /// # Safety
 /// `m` holds valid pointers (`form`, `font`, `text`, `strings`, bitmaps) for `m.kind`.
@@ -544,20 +544,6 @@ pub unsafe fn make_control(m: &EeUiTableMake) -> *mut c_void {
                 (*ctl).head.fields.mControlKind = EeUiControlKind::ScrollBar;
                 ctl.cast()
             }
-            K::ScrollingLabel => {
-                let ctl =
-                    Box::into_raw(Box::new(RustControlObj::<EeUiLabel> { head: core::mem::zeroed(), rust: None }));
-                let cstr = wstr_text(m.text as usize);
-                init_label_in_place::<RustControlObj<EeUiLabel>>(
-                    ctl, cstr, font, m.id, rect, form, 1, m.index, m.border,
-                );
-                (*ctl).head.fields.mControlKind = EeUiControlKind::TLScrolling;
-                let mut zero = [0.0f32; 4];
-                if let Some(ref l) = (*ctl).rust {
-                    ee_ui_label_call(l, EeUiLabelCall::ScrollInit, m.font, 0, zero.as_mut_ptr());
-                }
-                ctl.cast()
-            }
             K::Slider => {
                 let ctl =
                     Box::into_raw(Box::new(RustControlObj::<EeUiSlider> { head: core::mem::zeroed(), rust: None }));
@@ -728,19 +714,4 @@ pub(crate) fn mgr_string_at(m: usize, id: i32, strings: usize, index: u32) {
         let elem = v.begin.add(index as usize);
         crate::lle_cpp::own::mgr_string(m, id as u32, elem as usize);
     }
-}
-
-/// Deletes a `RustWideVec` allocated by [`strings_new`].
-pub(crate) fn tbl_strings_delete(_o: *mut c_void, a: isize, _b: isize, _c: isize, _d: isize, _f: &mut [f32]) -> isize {
-    if a != 0 {
-        // SAFETY: `a` was allocated by `strings_new`
-        unsafe {
-            let mut boxed = Box::from_raw(a as *mut RustWideVec);
-            boxed.clear_elems();
-            boxed.with_vec(|v| {
-                v.shrink_to_fit();
-            });
-        }
-    }
-    0
 }

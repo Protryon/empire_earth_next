@@ -1011,7 +1011,7 @@ pub(crate) fn list_set_scroll_bg_opacity(l: usize, opacity: f32) {
 pub(crate) fn list_set_scroll_bg_color(l: usize, red: f32, green: f32, blue: f32) {
     list(l as Cpp, Ls::SetScrollBarBgColor, 0, 0, [red, green, blue, 0.0]);
 }
-// ---- the made controls' texts (`SetupText`'s, lle_hosts.rs TEXT: `a` the control) and the label's and edit box's text calls
+// ---- the label's and edit box's text calls
 
 /// The text of the label `l` (`GetGEText()`).
 fn label_text_of(l: Cpp) -> isize {
@@ -1020,11 +1020,6 @@ fn label_text_of(l: Cpp) -> isize {
 /// The text of the edit box `e` (`GetGEText()`).
 fn edit_text_of(e: Cpp) -> isize {
     direct::edit_call(e, crate::editobj::EeUiEditCall::Text, 0, 0).unwrap_or(0)
-}
-
-ops! {
-    /// `static_cast<UITextLabel*>(a)->GetGEText()`.
-    tbl_text_label => |o, a, b, f| label_text_of(p(a));
 }
 
 /// `label->GetGEText()` (lle_combo.rs).

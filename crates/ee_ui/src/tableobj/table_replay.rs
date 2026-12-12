@@ -48,6 +48,79 @@ const TEXT_RADIO: isize = 5;
 const TEXT_STATUS: isize = 7;
 
 impl EeUiControlsTable {
+    fn string(&self, id: i32, m: isize) -> isize {
+        self.op(Op::TblStringNew, id as isize, 0, 0, m)
+    }
+
+    fn bitmap(&self, which: isize, r: UiRect, m: isize) -> isize {
+        self.op_f(Op::TblBitmapNew, which, 0, 0, m, rect_buf(r))
+    }
+
+    fn release_bitmap(&self, b: isize) {
+        self.op(Op::TblBitmapRelease, b, 0, 0, 0);
+    }
+
+    /// A constructor's record with the arguments every control takes.
+    fn make_args(&self, kind: EeUiTableKind, form: isize, r: UiRect) -> EeUiTableMake {
+        let f = self.fields();
+        let zero = UiRect::new(0.0, 0.0, 0.0, 0.0);
+        EeUiTableMake {
+            kind,
+            id: f.id as u32,
+            form,
+            index: f.form_index as u32,
+            border: f.border_thickness as u32,
+            font: self.font(),
+            text: 0,
+            strings: 0,
+            normal: 0,
+            focused: 0,
+            pressed: 0,
+            style: 0,
+            max_chars: f.max_chars,
+            blink_rate: f.blink_rate,
+            list_height: 0,
+            flag_a: false,
+            flag_b: false,
+            flag_c: false,
+            rect: r,
+            normal_rect: zero,
+            focused_rect: zero,
+            pressed_rect: zero,
+            length: 0.0,
+            chars: core::ptr::null(),
+        }
+    }
+
+    fn construct(&self, args: &EeUiTableMake) -> isize {
+        self.op(Op::TblMake, args as *const EeUiTableMake as isize, 0, 0, 0)
+    }
+
+    // ---- the factories (CreateControl's switch)
+
+    fn create_bitmap(&self, m: isize, r: UiRect) -> isize {
+        let form = self.form(m);
+        let normal = if self.has_name(NORMAL) { self.bitmap(0, r, m) } else { 0 };
+        let mut a = self.make_args(EeUiTableKind::Bitmap, form, r);
+        a.normal = normal;
+        let ctl = self.construct(&a);
+        if normal != 0 {
+            self.release_bitmap(normal);
+        }
+        ctl
+    }
+
+    fn create_scrolling_label(&self, m: isize, r: UiRect) -> isize {
+        let form = self.form(m);
+        let text = self.string(self.fields().string_table_begin.max(0), m);
+        let mut a = self.make_args(EeUiTableKind::ScrollingLabel, form, r);
+        a.text = text;
+        let ctl = self.construct(&a);
+        self.set(ctl, EeUiTableSet::SetupText, TEXT_LABEL, 0);
+        self.op(Op::TblStringDelete, text, 0, 0, 0);
+        ctl
+    }
+
     fn name_ptr(&self, i: usize) -> isize {
         self.with(|s| s.names[i].as_ptr() as isize)
     }
@@ -340,6 +413,8 @@ impl EeUiControlsTable {
 
     pub(super) fn replay_factory(&self, m: isize, r: UiRect, kind: u32) -> isize {
         match kind {
+            super::ty::BITMAP => self.create_bitmap(m, r),
+            super::ty::SCROLLING_TEXT_LABEL => self.create_scrolling_label(m, r),
             ty::BUTTON | ty::BLINKING_BUTTON | ty::SCALABLE_BUTTON | ty::DUAL_BUTTON => self.create_button(m, r),
             ty::CHECK_BOX => self.create_check_box(m, r),
             ty::EDITABLE_COMBO_BOX | ty::COMBO_BOX => self.create_combo_box(m, r),
