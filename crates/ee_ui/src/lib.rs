@@ -34,7 +34,6 @@ pub mod editobj;
 pub(crate) mod entity_group;
 pub(crate) mod event;
 pub mod eventobj;
-pub(crate) mod find_key;
 #[cfg(test)]
 pub(crate) mod font;
 #[cfg(test)]
@@ -49,8 +48,6 @@ pub mod ids;
 pub(crate) use ee_base::plat_ui::label_fit;
 pub mod labelobj;
 pub(crate) use ee_base::plat_ui::layout;
-pub(crate) mod list;
-pub mod listobj;
 pub mod lle_control;
 pub mod lle_cpp;
 pub mod lle_edit;
@@ -62,33 +59,11 @@ pub mod lle_make;
 #[allow(clippy::missing_safety_doc)]
 pub mod lle_make {
     use core::ffi::c_void;
-    use ee_render::ge::cppobj::CppUWideString;
 
     use crate::control_make::EeUiTableMake;
     use crate::ids::UIControlType;
-    use crate::listobj::{EeUiList, EeUiListKind};
     use crate::lle_control::RustControlHead;
     use crate::rect::UiRect;
-
-    #[repr(C)]
-    pub struct RustLBString {
-        pub head: RustControlHead,
-        pub rust: *mut EeUiList,
-    }
-
-    #[repr(C)]
-    pub struct CppWideVec {
-        pub begin: *const CppUWideString,
-        pub end: *const CppUWideString,
-        pub cap: *const CppUWideString,
-    }
-
-    impl CppWideVec {
-        pub const EMPTY: Self = Self { begin: core::ptr::null(), end: core::ptr::null(), cap: core::ptr::null() };
-        pub unsafe fn from_raw(_ptr: *const c_void, _len: usize) -> Self {
-            Self::EMPTY
-        }
-    }
 
     #[allow(clippy::too_many_arguments)]
     pub unsafe fn init_head<T>(
@@ -101,21 +76,6 @@ pub mod lle_make {
         _: u32,
         _: u32,
         _: u32,
-    ) {
-        unreachable!()
-    }
-    #[allow(clippy::too_many_arguments)]
-    pub unsafe fn init_lbstring_in_place<T>(
-        _: *mut RustLBString,
-        _: u32,
-        _: *const c_void,
-        _: *mut c_void,
-        _: bool,
-        _: UiRect,
-        _: *mut c_void,
-        _: u32,
-        _: u32,
-        _: EeUiListKind,
     ) {
         unreachable!()
     }

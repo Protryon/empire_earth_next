@@ -181,27 +181,6 @@ tables! {
         VirtSetLocation => x chains::obj_set_location,
         VirtSetRectangle => x chains::obj_virt_set_rectangle,
     }
-    /// the list boxes' ops that do not depend on T (the polls, the scroll bar, the keys)
-    list {
-        EditKey => x ui_key,
-        ListProcessHome => x chains::list_process_home,
-        ListProcessEnd => x chains::list_process_end,
-        PollCreate => x polls::create,
-        PollDelete => x polls::delete,
-        PollRunning => x polls::running,
-        PollPoll => x polls::poll,
-        PollStart => x polls::start,
-        PollStop => x polls::stop,
-        SetBgRectangle => x chains::set_bg_rectangle,
-        BaseMouseDoublePressed => x chains::base_mouse_double_pressed,
-        CreateScrollBar => x makers::create_scroll_bar,
-        BarSetRange => x chains::bar_set_range,
-        BarSetPageSize => x chains::bar_set_page_size,
-        BarValue => x chains::bar_value,
-        BarMax => x chains::bar_max,
-        BarSetValue => x chains::bar_set_value,
-        BarIncrementBy => x chains::bar_increment_by,
-    }
     /// UIObjHost's base ops (UIControl's members on the object, ee_ui obj.rs)
     base {
         BaseCopyData => x chains::obj_base_copy_data,

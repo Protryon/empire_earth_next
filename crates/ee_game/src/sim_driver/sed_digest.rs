@@ -23,7 +23,7 @@ use ee_sim::scenario::trigger_members::{
 };
 
 use super::digest::{hex, Hash};
-use super::sed_host::{self as x, h, ht, num, sel, EeSimDriverSed as O};
+use super::sed_host::{self as x, h, ht, num, EeSimDriverSed as O};
 
 /// `EESMTrigger::SetCondition(index, not, condition)` (list 0) / `SetEffect(index, delay, effect)` (list 1).
 fn trigger_set(trigger: usize, list: i64, a: [i64; 3]) {
@@ -802,18 +802,6 @@ fn label_text(label: usize) -> String {
     let mut s = format!("{} lines={n}", ge_text_text(label, h(O::LabelGeText, label, &[]) as usize));
     for k in 0..n.min(4) {
         s += &format!("{}'{}'", if k == 0 { " " } else { "|" }, ht(O::LabelText, label, k as i64));
-    }
-    s
-}
-
-fn list_text(list: usize) -> String {
-    if list == 0 {
-        return " list=none".into();
-    }
-    let n = x::line_count(list);
-    let mut s = format!(" n={n} sel={}", selection_text(sel(O::ListSelection, list)));
-    for k in 0..n.min(6) {
-        s += &format!("{}'{}'", if k == 0 { " " } else { "|" }, ht(O::ListData, list, k as i64));
     }
     s
 }
@@ -1644,8 +1632,6 @@ pub fn form_digest(first: u32, last: u32, group: i32, out: &mut Vec<String>) {
         );
         if h(O::IsButton, c, &[]) != 0 {
             line += &ge_text_text(c, h(O::ButtonGeText, c, &[]) as usize);
-        } else if h(O::IsList, c, &[]) != 0 {
-            line += &format!("{}{}", ge_text_text(c, h(O::ListGeText, c, &[]) as usize), list_text(c));
         } else if h(O::IsEdit, c, &[]) != 0 {
             let n = h(O::EditLineCount, c, &[]) as u32;
             line += &format!(

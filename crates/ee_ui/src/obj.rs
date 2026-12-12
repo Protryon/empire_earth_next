@@ -410,14 +410,6 @@ pub enum EeUiOp {
     /// Text `a`'s `SetIsTransparent(b != 0)`.
     TextSetTransparent = 190,
 
-    // ---- UIListBox<T> (R6 ui round 15): the per-`T` host's ops (`UIListBoxRust<T>::Op`, lle/UIListBox.h); the list
-    // box's rhombi take their address (`RhombusRect`, `RhombusSetRect`, `RhombusDraw` too)
-    /// *Pure*: the virtual `GetNumLines()`.
-    ListNumLines = 191,
-    /// The virtual `ChangeSelectionIndex(a, b != 0, c != 0)`.
-    ListChangeSelection = 192,
-    /// The virtual `ClearSelection()`.
-    ListClearSelection = 193,
     /// `*rhombus a = *rhombus b`.
     RhombusAssign = 196,
 
@@ -941,32 +933,6 @@ pub enum EeUiOp {
     GrpTab = 648,
     /// Hot key `a`'s `SetEnabled(b != 0)`.
     GrpSetEnabled = 649,
-
-    // ---- the list boxes' lines for the direct path (R6 game screens B, round 3: `UIListBoxRust<T>::Op`)
-    /// `GetLineCount()`: the lines (`mData.size()`).
-    ListLineCount = 670,
-    /// Line `a`'s NUL-terminated bytes (a `UIListBox<UWideString>`'s `GetData(a)`; 0 for another line type or a line
-    /// past the end).
-    ListLineText = 671,
-    /// The virtual `AppendLine(UWideString(a bytes))` (a `UIListBox<UWideString>`'s; nothing for another type).
-    ListAppendText = 672,
-    /// The virtual `DeleteAllEntries()`.
-    ListDeleteAll = 673,
-    /// `GetCurrentSelection(out)` -> its result, `out`'s bits in `f[0]`.
-    ListSelection = 674,
-
-    // ---- the list boxes' virtuals one op each and the string list's draw (UI round 15: the lines are Rust's,
-    // listobj.rs; `UIListBoxRust<T>::Op` and UILBString.cpp's shims)
-    /// The virtual `ProcessDown()`.
-    ListProcessDown = 900,
-    /// The virtual `ProcessUp()`.
-    ListProcessUp = 901,
-    /// The virtual `ProcessHome()`.
-    ListProcessHome = 902,
-    /// The virtual `ProcessEnd()`.
-    ListProcessEnd = 903,
-    /// The virtual `AppendLine(*line a)` (a line the Rust made from text: the direct path's `ListAppendText`).
-    ListAppendLine = 904,
 }
 
 impl EeUiOp {
@@ -1017,7 +983,6 @@ impl EeUiOp {
                 | ClipboardGet
                 | FormMouseLocation
                 | TextFgColor
-                | ListNumLines
                 | FormCtlType
                 | FormCtlEntityType
                 | FormCtlDisplayMode

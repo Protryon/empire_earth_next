@@ -287,7 +287,6 @@ hosts! {
     ee_ui_slider_host => [base, media, slider];
     ee_ui_label_host => [base, media, part, label];
     ee_ui_scroll_bar_host => [base, part, scroll_bar];
-    ee_ui_list_host => [base, part, list];
     ee_ui_group_host => [group];
 }
 

@@ -157,10 +157,6 @@ ops! {
     label_check_scroll_bar => |o, a, b, f| direct::label_call(o, crate::labelobj::EeUiLabelCall::CheckScrollBar, 0, 0).unwrap_or(0) * 0;
     /// `l->RecomputeDisplayRange()` (o the label).
     label_recompute => |o, a, b, f| direct::label_call(o, crate::labelobj::EeUiLabelCall::RecomputeDisplayRange, 0, 0).unwrap_or(0) * 0;
-    /// `l->ProcessHome()` (o the list box).
-    list_process_home => |o, a, b, f| direct::list_call(o, crate::listobj::EeUiListCall::ProcessHome, 0, 0).unwrap_or(0) * 0;
-    /// `l->ProcessEnd()` (o the list box).
-    list_process_end => |o, a, b, f| direct::list_call(o, crate::listobj::EeUiListCall::ProcessEnd, 0, 0).unwrap_or(0) * 0;
     // ---- every whole object's (o the control)
     /// `ctl->UIControl::CopyData()`.
     obj_base_copy_data => |o, a, b, f| ctl_call(o, C::CopyData, 0) as i32 as isize;
@@ -426,12 +422,10 @@ pub(crate) unsafe fn control_ime_change(c: usize, text: usize, attributes: usize
         ) as i32
     }
 }
-/// `c->MouseWheelTurned(delta)`: the list box's or label's, else kErrorFailed.
+/// `c->MouseWheelTurned(delta)`: the label's, else kErrorFailed.
 fn virt_wheel(c: Cpp, delta: isize) -> isize {
     let d = delta as i32 as isize;
-    let r = if direct::is(Kind::List, c) {
-        direct::list_call(c, crate::listobj::EeUiListCall::MouseWheelTurned, d, 0)
-    } else if direct::is(Kind::Label, c) {
+    let r = if direct::is(Kind::Label, c) {
         direct::label_call(c, crate::labelobj::EeUiLabelCall::MouseWheelTurned, d, 0)
     } else {
         Some(9)
@@ -570,7 +564,7 @@ ops! {
     form_label_fit => |o, a, b, f| bl(label(p(a), Lb::FitRectToText, 0, 0, [0.0; 4]));
 }
 
-macro_rules! list_ops {
+macro_rules! event_ops {
     ($( $(#[$m:meta])* $name:ident => |$o:ident, $a:ident, $b:ident, $c:ident| $e:expr; )*) => {$(
         $(#[$m])*
         #[allow(unused_variables, unused_unsafe)]
@@ -581,7 +575,7 @@ macro_rules! list_ops {
     )*};
 }
 
-list_ops! {
+event_ops! {
     /// `((UIEvent*)a)->ProcessEvent(theForm o, NULL)` (the event's kind, eventobj.rs).
     form_event_process => |o, a, b, c| {
         crate::eventobj::ee_ui_event_process(crate::eventobj::fields_of(a as *mut c_void), o, core::ptr::null_mut()) as isize

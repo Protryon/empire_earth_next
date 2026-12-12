@@ -211,19 +211,6 @@ fn event_group(form: Cpp, op: u32, a: u32, b: u32, c: u32, d: u32) -> Option<u32
     Some(0)
 }
 
-// ---- list box operations
-
-fn list_op(list: Cpp, op: EeUiOp, a: isize, b: isize, c: isize) -> isize {
-    direct::list_op(list, op, a, b, c).map_or(0, |r| r.0)
-}
-
-fn list_text(form: Cpp, which: u32, arg: u32) -> Option<Vec<u8>> {
-    if which != EE_SCREENS_TEXT_LIST_DATA {
-        return None;
-    }
-    Some(direct::list_line(ctl(form, arg >> 16), (arg & 0xffff) as isize).unwrap_or_default())
-}
-
 fn mgr(form: Cpp) -> Cpp {
     direct::manager_of(form)
 }
@@ -259,10 +246,6 @@ pub(crate) fn op(form: *mut c_void, entity: *mut c_void, op: u32, a: u32, b: u32
         return Some(r);
     }
     let r = match op {
-        EE_SCREENS_OP_LIST_CLEAR => {
-            list_op(ctl(form, a), EeUiOp::ListDeleteAll, 0, 0, 0);
-            0
-        }
         // ---- the manager's
         // ---- (a model-backed screen has no form: it is pushed on, popped from and found on the screen stack,
         // iced_ui::nav)
@@ -357,9 +340,6 @@ pub(crate) fn op(form: *mut c_void, entity: *mut c_void, op: u32, a: u32, b: u32
 /// A text of the screens (`EE_SCREENS_TEXT_*`) when it is a toolkit read: `Some(text)`; `None` for the host's.
 pub(crate) fn text(form: *mut c_void, which: u32, arg: u32) -> Option<Vec<u8>> {
     direct::check_op("text", which);
-    if let Some(t) = list_text(form, which, arg) {
-        return Some(t);
-    }
     match which {
         EE_SCREENS_TEXT_EDIT => {
             let p = direct::edit_call(ctl(form, arg), EeUiEditCall::Line, 0, 0).unwrap_or(0) as *const c_void;
