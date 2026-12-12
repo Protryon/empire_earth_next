@@ -1,7 +1,4 @@
-//! Rust-allocated game UI backgrounds and controls (UI round 16): replaces C++ `new` shims for
-//! `EEUIBMapBackground`, `EEUICPortrait`,
-//! `EEUICCommandUnits`, `EEUIFMGAttribute`, and `EEUIFMGStatusBar` with direct `Box::into_raw`
-//! allocations, allowing all 11 corresponding C++ headers to be deleted.
+//! Allocate the remaining game input controls and world forms.
 
 #![cfg(not(test))]
 #![allow(clippy::unnecessary_cast)]
@@ -10,13 +7,8 @@ use core::ffi::c_void;
 use core::mem::offset_of;
 use core::ptr::{self, addr_of_mut};
 
-use ee_base::plat_ui::layout::Layout;
 use ee_base::ustring::{ee_uwstring_delete, ee_uwstring_new, ee_uwstring_new_text, EeUWideStringObj};
 use ee_render::ge::cppobj::CppUWideString;
-use ee_ui::bgobj::{
-    ee_ui_bg_call, ee_ui_bg_init, ee_ui_bg_texture, EeUiBackgroundFields, EeUiBgCall, EeUiBgKind,
-    EeUiTextureDescription,
-};
 use ee_ui::buttonobj::{ee_ui_button_call, ee_ui_button_new, EeUiButton, EeUiButtonCall};
 use ee_ui::checkobj::ee_ui_button_box_rect;
 use ee_ui::comboobj::EeUiCombo;
@@ -40,7 +32,6 @@ use ee_ui::tableobj::{ee_ui_controls_table_data, EeUiTableKind, EeUiTableMake};
 mod ui_sys {
 
     // the toolkit's game-side hosts and makers (ee_ui lle_*.rs)
-    pub(crate) use ee_ui::lle_bg_edit::ee_ui_background_host;
     pub(crate) use ee_ui::lle_combo::ee_ui_combo_construct;
     pub(crate) use ee_ui::lle_control::ee_ui_control_construct;
     pub(crate) use ee_ui::lle_form::ee_ui_form_host;
@@ -50,8 +41,8 @@ mod ui_sys {
     pub(crate) use ee_ui::lle_manager::ee_ui_manager_start;
 }
 use ui_sys::{
-    ee_ui_background_host, ee_ui_button_host, ee_ui_combo_construct, ee_ui_control_construct, ee_ui_form_host,
-    ee_ui_manager_destroy, ee_ui_manager_host, ee_ui_manager_start, ee_ui_slider_host,
+    ee_ui_button_host, ee_ui_combo_construct, ee_ui_control_construct, ee_ui_form_host, ee_ui_manager_destroy,
+    ee_ui_manager_host, ee_ui_manager_start, ee_ui_slider_host,
 };
 
 use crate::screens::command_units::{EeScreensCommandUnitsFields, EE_SCREENS_CU_DO_INIT};
@@ -61,7 +52,6 @@ use crate::screens::editor_shells::{
     LIST as SH_LIST, RADIO as SH_RADIO, SLIDER as SH_SLIDER,
 };
 use crate::screens::editor_whole::EE_SCREENS_SEW_ROTATE;
-use crate::screens::game_cpp::EeScreensShimText;
 use crate::screens::hud_bodies_ffi::ee_screens_upb_construct;
 use crate::screens::hud_ctl::{
     ee_screens_rc_control_kind, ee_screens_upk_control_kind, EE_SCREENS_RC_COMMAND_UNITS, EE_SCREENS_RC_MINI_MAP,
@@ -86,7 +76,6 @@ use crate::screens::shells_files::EE_SCREENS_SK_FILE_COMBO;
 use crate::screens::shells_icon_bar::EE_SCREENS_SK_ICON_BAR;
 use crate::screens::status_bar_calls::ffi::ee_screens_sba_construct;
 use crate::screens::status_button_calls::ffi::ee_screens_sbt_construct;
-use crate::screens::str_direct;
 use crate::screens::uit_direct::Rec;
 use crate::screens::upgrade::{EE_SCREENS_UPK_ATTRIBUTE, EE_SCREENS_UPK_STATUS_BAR};
 
@@ -382,41 +371,6 @@ fn scratch_plain<T>(slot: S) -> *mut T {
 fn scratch_um_rect() -> UiRect {
     // SAFETY: `kScratchUMRect` holds a `UiRect` (`GERectangle`)
     unsafe { *scratch_plain::<UiRect>(S::kScratchUMRect) }
-}
-
-// ---- Backgrounds ----
-
-/// `new EEUIBMapBackground(id, file, *description, GERectangle(), UILayoutUtility(), form, priority, 0, 0, true)`.
-pub(crate) fn map_background_new(
-    id: u32,
-    file: EeScreensShimText,
-    description: usize,
-    form: usize,
-    priority: u32,
-) -> usize {
-    let name = str_direct::shim_c_text(file);
-    let layout = Layout::default();
-    let zero_rect = [0.0f32; 4];
-    // SAFETY: zeroed storage initialized immediately below
-    let bg = Box::into_raw(Box::new(unsafe { core::mem::zeroed::<EeUiBackgroundFields>() }));
-    // SAFETY: `bg` is freshly allocated; `description` is a live `EeUiTextureDescription`
-    unsafe {
-        ee_ui_bg_init(
-            bg,
-            bg.cast(),
-            Some(ee_ui_background_host),
-            id as u32,
-            &layout,
-            form as *mut c_void,
-            priority as u32,
-            true,
-            bg.cast(),
-        );
-        ee_ui_bg_texture(bg, zero_rect.as_ptr(), description as *const EeUiTextureDescription, name.as_ptr().cast());
-        ee_ui_bg_call(bg, EeUiBgCall::BFullInit, 0, 0, ptr::null_mut());
-        (*bg).mKind = EeUiBgKind::Map;
-    }
-    bg as usize
 }
 
 // ---- Controls ----

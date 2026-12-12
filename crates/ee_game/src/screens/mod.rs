@@ -296,7 +296,6 @@ mod game_actions_tests;
 #[cfg(test)]
 mod hud_cpp_consts_tests;
 // the moved C++ host cases (UI lane round 7) and their one-statement C++ shims
-pub(crate) mod backgrounds_calls;
 pub(crate) mod campaign_model_calls;
 pub(crate) mod command_units_calls;
 pub(crate) mod game_calls;

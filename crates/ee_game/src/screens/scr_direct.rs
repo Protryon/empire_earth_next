@@ -17,7 +17,6 @@ use core::ffi::c_void;
 use ee_base::input::hotkey::{HotKey, HotKeyEvent};
 use ee_base::input::hotkeyobj::hotkey;
 use ee_render::ge::smallobj::{ee_ge_text_font, EeGeText};
-use ee_ui::bgobj::EeUiBackgroundFields;
 use ee_ui::buttonobj::EeUiButtonCall;
 use ee_ui::controlobj::EeUiControlCall;
 use ee_ui::direct::{self, Cpp as UiCpp};
@@ -101,26 +100,6 @@ pub(crate) fn sci_manager() -> usize {
 /// `gUIManager->GetFormByID(kFormCampaignScenarioSelect)` (the answer unused).
 pub(crate) fn tp_csel_form() {
     form_by_id(EEFormID::kFormCampaignScenarioSelect as u32);
-}
-
-/// `form->GetBackgroundByID(id)`.
-pub(crate) fn form_background(form: usize, id: u32) -> usize {
-    direct::form_call(ui(form), EeUiFormCall::BackgroundById, id as u32 as isize, 0) as usize
-}
-
-/// `form->RemoveBackground(background)`.
-pub(crate) fn form_remove_background(form: usize, background: usize) {
-    direct::form_call(ui(form), EeUiFormCall::RemoveBackground, background as isize, 0);
-}
-
-/// `form->LockDrawBackground()`.
-pub(crate) fn form_lock_background(form: usize) {
-    direct::form_call(ui(form), EeUiFormCall::LockDraw, 1, 0);
-}
-
-/// `form->UnlockDrawBackground()`.
-pub(crate) fn form_unlock_background(form: usize) {
-    direct::form_call(ui(form), EeUiFormCall::LockDraw, 0, 0);
 }
 
 /// `gUIManager->GetFormByID(form)->GetMusicFileName()`.
@@ -275,16 +254,6 @@ pub(crate) fn hot_key_set_just_pressed(key: usize, event: usize) {
 
 // ---- the screens' control calls (LLE/UI round 11: once EEScreens.cpp's one-statement shims; each the same inward
 // call the C++ forwarder made, on the control's Rust object)
-
-/// `static_cast<UITextureBackground*>(background)->GetTextureFileName()`.
-pub(crate) fn background_texture_file(background: usize, o: EeScreensShimOut) {
-    if let Some(bytes) = direct::with_background(background as *mut c_void, |r| {
-        // SAFETY: a live background record; its name NULL or NUL-terminated
-        unsafe { direct::c_bytes(r.mName as *const c_void) }
-    }) {
-        out(o, &bytes);
-    }
-}
 
 /// `static_cast<UIButton*>(form->GetControl(control))->SetText(text, font)`.
 pub(crate) fn button_set_text(form: usize, control: u32, t: EeScreensShimText, font: usize) {
@@ -448,28 +417,4 @@ pub(crate) fn control_delete(control: usize) {
 /// `delete key` (a `UIHotKey*`).
 pub(crate) fn hot_key_delete(key: usize) {
     ee_base::input::hotkeyobj::EeUiHotKey::destroy(HotKey(key));
-}
-
-/// `background->Open()` (UIBackground's record is its first base).
-pub(crate) fn background_open(background: usize) {
-    // SAFETY: a live background
-    unsafe {
-        ee_ui::bgobj::ee_ui_bg_virtual(
-            background as *mut EeUiBackgroundFields,
-            ee_ui::bgobj::EeUiBgSlot::Open,
-            core::ptr::null(),
-        )
-    };
-}
-
-/// `background->LoadBackground()`.
-pub(crate) fn background_load(background: usize) {
-    // SAFETY: a live background
-    unsafe {
-        ee_ui::bgobj::ee_ui_bg_virtual(
-            background as *mut EeUiBackgroundFields,
-            ee_ui::bgobj::EeUiBgSlot::Load,
-            core::ptr::null(),
-        )
-    };
 }
