@@ -106,16 +106,6 @@ pub(crate) struct Improvement {
     pub(crate) last_message: u32,
 }
 
-/// The editor shares the box. Its writes and the adjacent labels and bars cannot bind HUD buttons.
-#[cfg(not(test))]
-pub(crate) fn record_improvement(slot: i64, attribute: i32) {
-    super::mailbox::mailbox(|m| {
-        if let Some(binding) = m.hud.improvement_slot_mut(super::hud::FORM_MAIN_GAME, slot) {
-            *binding = Some(attribute);
-        }
-    });
-}
-
 /// The same range, value, enabled flag and formatted lines the status box supplied to the bar.
 pub(crate) enum BarWrite {
     Range(i32),
@@ -124,16 +114,22 @@ pub(crate) enum BarWrite {
     Line { top: bool, text: String },
 }
 
-#[cfg(not(test))]
-pub(crate) fn record_bar(index: u32, update: BarWrite) {
-    super::mailbox::mailbox(|m| m.hud.write_bar(index, update));
+/// The editor and the game share a status-box implementation. Only the game's writes
+/// can affect the HUD, including resets and icon changes that target no individual control.
+pub(crate) enum BoxWrite {
+    Reset,
+    Improvement(i32),
+    Icon { pressed: bool, cell: usize },
+    Bar(BarWrite),
+    BarIcon(usize),
+    BarColor(u8),
+    Help(u32),
+    Visible(bool),
 }
 
-/// The game status box changes a bar's help when displaying a garrison.
-pub(crate) fn record_bar_help(slot: i64, id: u32) {
-    if let Some(index) = crate::screens::status_box_calls::bar_control_index(slot) {
-        super::mailbox::mailbox(|m| m.hud.help_ids.insert(index, id));
-    }
+#[cfg(not(test))]
+pub(crate) fn record_box(form: u32, slot: i64, write: BoxWrite) {
+    super::mailbox::mailbox(|m| m.hud.write_box(form, slot, write));
 }
 
 /// The colour code a bar has before the status box set one (green).
@@ -256,6 +252,35 @@ impl HudModel {
 
     pub(crate) fn label(&self, index: u32) -> Option<&str> {
         self.labels.get(&index).map(String::as_str)
+    }
+
+    fn write_box(&mut self, form: u32, slot: i64, write: BoxWrite) {
+        if form != super::hud::FORM_MAIN_GAME {
+            return;
+        }
+        let Some(index) = box_index(slot) else { return };
+        match write {
+            BoxWrite::Reset => self.box_visuals = BoxVisuals::default(),
+            BoxWrite::Improvement(id) => {
+                if let Some(binding) = self.improvement_slot_mut(form, slot) {
+                    *binding = Some(id);
+                }
+            }
+            BoxWrite::Icon { pressed, cell } => self.set_attr_icon(index, pressed, cell),
+            BoxWrite::Bar(update) => self.write_bar(index, update),
+            BoxWrite::BarIcon(cell) => {
+                self.box_visuals.bar_icons.insert(index, cell);
+            }
+            BoxWrite::BarColor(color) => {
+                self.box_visuals.bar_colors.insert(index, color);
+            }
+            BoxWrite::Help(id) => {
+                self.help_ids.insert(index, id);
+            }
+            BoxWrite::Visible(shown) => {
+                self.shown.insert(index, shown);
+            }
+        }
     }
 
     fn write_bar(&mut self, control: u32, update: BarWrite) {

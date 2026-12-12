@@ -595,11 +595,6 @@ pub(crate) unsafe fn status_box(call: *mut BoxCallHead, op: u32, a: i64, b: i64,
         EE_SCREENS_BOX_OP_MODE => direct::with_fields(control(a), |r| r.mDisplayMode as i64).unwrap_or(0),
         EE_SCREENS_BOX_OP_SET_MODE => {
             direct::control_virtual(control(a), EeUiOp::SetDisplayMode, b as u32 as isize, 0, &mut [0.0; 4]);
-            if is_hud_control(control(a)) {
-                if let Some(index) = crate::iced_ui::hud_model::box_index(a) {
-                    crate::iced_ui::hud_model::record_visible(index, b == 1);
-                }
-            }
             0
         }
         EE_SCREENS_BOX_OP_DIRTY => {
@@ -607,16 +602,7 @@ pub(crate) unsafe fn status_box(call: *mut BoxCallHead, op: u32, a: i64, b: i64,
             0
         }
         EE_SCREENS_BOX_OP_STRING_ID => {
-            let form = direct::with_fields(control(a), |r| {
-                r.mStringTableID = b as u32;
-                r.mForm
-            });
-            if let Some(form) = form {
-                let id = direct::form_call(form, EeUiFormCall::FormId, 0, 0) as u32;
-                if id == crate::iced_ui::hud::FORM_MAIN_GAME {
-                    crate::iced_ui::hud_model::record_bar_help(a, b as u32);
-                }
-            }
+            direct::with_fields(control(a), |r| r.mStringTableID = b as u32);
             0
         }
         EE_SCREENS_BOX_OP_SET_TEXT => {
