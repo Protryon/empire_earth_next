@@ -7,8 +7,7 @@
 //!   `<< Remove`, `Move Up`, and `Move Down`.
 //! - Footer navigation: `Scenario Editor` and `Main Menu` (Close).
 //!
-//! Pure safe Rust, generic over [`ee_iced::UiRenderer`], dispatching strictly through
-//! `screens::campaign_editor_ffi::dispatch` and safe toolkit control helpers (never `with_world_mut`).
+//! The UI thread applies edits to the navigation model and dispatches events through the campaign editor host.
 
 use ee_iced::{ButtonSkin, Element, FlatButton, FlatButtonSkin, ProbeWrap, SkinnedButton, SkinnedCombo, UiRenderer};
 use ee_ui::rect::{UiPoint, UiRect};
@@ -21,9 +20,10 @@ use super::theme;
 use super::toolkit_text::{self, Align, FontCache, TextLayout};
 use super::ui_db::{ScreenFonts, UiDb};
 use crate::screens::campaign_editor::{
-    EE_SCREENS_CE_ADD_SCENARIO, EE_SCREENS_CE_DELETE, EE_SCREENS_CE_EDITOR, EE_SCREENS_CE_MAIN_SCREEN,
-    EE_SCREENS_CE_MOVE_DOWN, EE_SCREENS_CE_MOVE_UP, EE_SCREENS_CE_NAME_CHANGED, EE_SCREENS_CE_NEW,
-    EE_SCREENS_CE_PASSWORD, EE_SCREENS_CE_REMOVE_SCENARIO, EE_SCREENS_CE_SAVE, EE_SCREENS_CE_SELECTED,
+    AUTHOR_LABEL, BACKGROUND_LABEL, CIVILIZATION_LABEL, DESCRIPTION_LABEL, EE_SCREENS_CE_ADD_SCENARIO,
+    EE_SCREENS_CE_DELETE, EE_SCREENS_CE_EDITOR, EE_SCREENS_CE_MAIN_SCREEN, EE_SCREENS_CE_MOVE_DOWN,
+    EE_SCREENS_CE_MOVE_UP, EE_SCREENS_CE_NAME_CHANGED, EE_SCREENS_CE_NEW, EE_SCREENS_CE_PASSWORD,
+    EE_SCREENS_CE_REMOVE_SCENARIO, EE_SCREENS_CE_SAVE, EE_SCREENS_CE_SELECTED, EMAIL_LABEL,
 };
 
 /// The campaign editor's form id (`dbuiforms.csv`, `campaign_editor_form`).
@@ -112,6 +112,10 @@ pub trait CampaignEditorUiHost {
     fn combo_lines(&mut self, control: u32) -> Vec<String>;
     fn combo_selected(&mut self, control: u32) -> Option<usize>;
     fn is_unlocked(&mut self) -> bool;
+    /// Text of a read-only label on the locked campaign page.
+    fn label(&mut self, _control: u32) -> String {
+        String::new()
+    }
     /// The description box's lines and scroll bar as given (a test's), else none.
     fn description_scroll(&mut self) -> Option<EditScroll> {
         None
@@ -138,6 +142,7 @@ pub struct Snapshot {
     /// The description box's bar value, when the screen lays the box out.
     pub description_top: Option<u32>,
     pub unlocked: bool,
+    pub background_label: String,
     pub backgrounds: Vec<String>,
     pub selected_background: usize,
     pub campaigns: Vec<String>,
@@ -170,14 +175,18 @@ impl Snapshot {
     /// Reads the live Campaign Editor state from `host`, providing clean fallbacks when lists are empty.
     pub fn read(host: &mut impl CampaignEditorUiHost) -> Self {
         let name = host.edit_text(CTL_NAME_EDIT);
-        let civilization = host.edit_text(CTL_CIVILIZATION_EDIT);
-        let author = host.edit_text(CTL_AUTHOR_EDIT);
-        let email = host.edit_text(CTL_EMAIL_EDIT);
-        let password = host.edit_text(CTL_PASSWORD_EDIT);
-        let description = host.edit_text(CTL_DESCRIPTION_EDIT);
-        let description_scroll = host.description_scroll();
-        let description_top = host.description_top();
         let unlocked = host.is_unlocked();
+        let password = host.edit_text(CTL_PASSWORD_EDIT);
+        // RefreshForm sets the labels separately. For example, the background label is empty
+        // if no file matches, and a label is not subject to the edit box's character limit.
+        let mut field = |edit, label| if unlocked { host.edit_text(edit) } else { host.label(label) };
+        let civilization = field(CTL_CIVILIZATION_EDIT, CIVILIZATION_LABEL);
+        let author = field(CTL_AUTHOR_EDIT, AUTHOR_LABEL);
+        let email = field(CTL_EMAIL_EDIT, EMAIL_LABEL);
+        let description = field(CTL_DESCRIPTION_EDIT, DESCRIPTION_LABEL);
+        let background_label = if unlocked { String::new() } else { host.label(BACKGROUND_LABEL) };
+        let description_scroll = unlocked.then(|| host.description_scroll()).flatten();
+        let description_top = unlocked.then(|| host.description_top()).flatten();
 
         let none_label = tr(host, IDS_NONE);
         let mut backgrounds = host.combo_lines(CTL_BACKGROUND_COMBO);
@@ -211,6 +220,7 @@ impl Snapshot {
             description_scroll,
             description_top,
             unlocked,
+            background_label,
             backgrounds,
             selected_background,
             campaigns,
@@ -272,7 +282,7 @@ pub enum Action {
     SelectListLine { control: u32, line: u32 },
     /// Select a line in a combo box on form 24.
     SelectComboLine { control: u32, line: u32 },
-    /// Dispatch a campaign editor screen event through `screens::campaign_editor_ffi::dispatch`.
+    /// Dispatch a campaign editor screen event through `screens::campaign_editor::dispatch`.
     Event(u32),
     /// The description box's bar moved: its new value (the first line shown).
     DescriptionTop(u32),
@@ -320,6 +330,8 @@ pub struct CampaignEditorScreen {
 const LABEL_CONTROLS: [u32; 11] = [38, 46, 1, 6, 43, 34, 8, 9, 12, 13, 42];
 /// The flat buttons in the order of `ACTION_IDS` (`tahoma_14`, the table's size).
 const ACTION_CONTROLS: [u32; 8] = [37, 4, 5, 39, 16, 17, 18, 19];
+/// Group 2's labels in place of group 1's buttons. Group 0's buttons stay live.
+const LOCKED_ACTION_LABELS: [Option<u32>; 8] = [None, Some(23), None, None, Some(30), Some(31), Some(32), Some(33)];
 /// The four list boxes: the campaigns, the scenarios available and in the campaign, its assets (`tahoma_14`).
 const LIST_CONTROLS: [u32; 4] = [CTL_FILE_LIST, CTL_AVAILABLE_LIST, CTL_SCENARIOS_LIST, CTL_ASSETS_LIST];
 
@@ -327,6 +339,18 @@ const LIST_CONTROLS: [u32; 4] = [CTL_FILE_LIST, CTL_AVAILABLE_LIST, CTL_SCENARIO
 pub(crate) fn fonts(db: &UiDb) -> Result<ScreenFonts, String> {
     let mut controls: Vec<u32> = LABEL_CONTROLS.into_iter().chain(ACTION_CONTROLS).chain(LIST_CONTROLS).collect();
     controls.extend([CTL_BACKGROUND_COMBO, CTL_DESCRIPTION_EDIT]);
+    controls.extend(LOCKED_ACTION_LABELS.into_iter().flatten());
+    controls.extend([
+        AUTHOR_LABEL,
+        EMAIL_LABEL,
+        DESCRIPTION_LABEL,
+        BACKGROUND_LABEL,
+        CIVILIZATION_LABEL,
+        28,
+        29,
+        36,
+        41,
+    ]);
     db.screen_fonts(&[(FORM_CAMPAIGN_EDITOR, &controls)])
 }
 
@@ -411,7 +435,7 @@ impl CampaignEditorScreen {
     }
 
     pub fn set_snapshot(&mut self, snapshot: Snapshot) {
-        if snapshot.assets != self.snapshot.assets {
+        if !snapshot.unlocked || snapshot.assets != self.snapshot.assets {
             self.selected_asset = None;
         }
         self.snapshot = snapshot;
@@ -420,6 +444,22 @@ impl CampaignEditorScreen {
 
     /// Processes a widget message, updating local state and returning UI-thread [`Action`]s.
     pub fn update(&mut self, message: Message) -> Vec<Action> {
+        // Only group 0 remains interactive on the password page. A queued message can
+        // outlive the editable page if the campaign selection changes in the same frame.
+        if !self.snapshot.unlocked
+            && !matches!(
+                message,
+                Message::PasswordChanged(_)
+                    | Message::SubmitPassword
+                    | Message::NewCampaign
+                    | Message::DeleteCampaign
+                    | Message::SelectCampaign(_)
+                    | Message::OpenScenarioEditor
+                    | Message::CloseToMainMenu
+            )
+        {
+            return Vec::new();
+        }
         match message {
             Message::NameChanged(text) => {
                 self.snapshot.name = text.clone();
@@ -469,7 +509,9 @@ impl CampaignEditorScreen {
                 ]
             }
             Message::SelectCampaign(idx) => {
-                if idx >= self.snapshot.campaigns.len() {
+                // As in Model::list_select, the load trigger belongs to a selection
+                // change. Clicking the current row again must not prompt for a save.
+                if idx >= self.snapshot.campaigns.len() || self.snapshot.selected_campaign == Some(idx) {
                     return Vec::new();
                 }
                 self.snapshot.selected_campaign = Some(idx);
@@ -562,7 +604,6 @@ impl CampaignEditorScreen {
     pub fn view<'a, R: UiRenderer + 'static>(&'a self, size: Size) -> Element<'a, Message, R> {
         let sy = size.height / theme::DESIGN.height;
         let input_font = theme::sans(iced_core::font::Weight::Normal);
-        let desc_size = (14.0 * sy).clamp(10.0, 24.0);
         let flat = self.flat_skin(sy);
         let fonts = &self.assets.fonts;
         let font = |index: u32| fonts.of(FORM_CAMPAIGN_EDITOR, index);
@@ -573,7 +614,7 @@ impl CampaignEditorScreen {
         };
         let list_font = |index: u32| {
             let rect = Rectangle::new(iced_core::Point::ORIGIN, size);
-            self.fonts.control(font(index), rect, 2.0, tk.window_height, tk.designed_height)
+            tk.font(font(index), rect, 2.0)
         };
 
         let place = |frac: [f32; 4], content: Element<'a, Message, R>| -> Element<'a, Message, R> {
@@ -609,6 +650,9 @@ impl CampaignEditorScreen {
         .enumerate()
         {
             let r = theme::scale_frac_rect(frac, size);
+            if !self.snapshot.unlocked && matches!(LABEL_CONTROLS[idx], 12 | 13 | 42) {
+                continue;
+            }
             let caption = self.snapshot.labels[idx].as_str();
             let label_font = font(LABEL_CONTROLS[idx]);
             layers.push(place_rect(r, placed(tk.label(caption, r, label_font, 0.0, align, false, Color::BLACK))));
@@ -619,31 +663,6 @@ impl CampaignEditorScreen {
             let r = theme::scale_frac_rect(frac, size);
             (toolkit_text::closest_px((r.height - 1.0 - 4.0).floor() as i64) as f32).clamp(10.0, 26.0)
         };
-        let name_frac = [0.011730205, 0.03911343, 0.2228739, 0.07040417];
-        layers.push(place(
-            name_frac,
-            black_input("ce_input_name", &self.snapshot.name, edit_size_for(name_frac), Message::NameChanged),
-        ));
-        let civ_frac = [0.23167156, 0.03911343, 0.44183773, 0.07040417];
-        layers.push(place(
-            civ_frac,
-            black_input(
-                "ce_input_civ",
-                &self.snapshot.civilization,
-                edit_size_for(civ_frac),
-                Message::CivilizationChanged,
-            ),
-        ));
-        let author_frac = [0.5591398, 0.03911343, 0.7683284, 0.07040417];
-        layers.push(place(
-            author_frac,
-            black_input("ce_input_author", &self.snapshot.author, edit_size_for(author_frac), Message::AuthorChanged),
-        ));
-        let email_frac = [0.7790811, 0.03911343, 0.9892473, 0.07040417];
-        layers.push(place(
-            email_frac,
-            black_input("ce_input_email", &self.snapshot.email, edit_size_for(email_frac), Message::EmailChanged),
-        ));
         let pw_frac = [0.7790811, 0.10430248, 0.9178886, 0.13559322];
         layers.push(place(
             pw_frac,
@@ -671,6 +690,97 @@ impl CampaignEditorScreen {
             ),
         ));
 
+        // Flat action buttons (`alpha = 0.5`, `tahoma_14`)
+        for (idx, (frac, key, msg)) in [
+            ([0.011730205, 0.084745765, 0.109481916, 0.13559322], "ce_btn_new", Message::NewCampaign),
+            ([0.17790811, 0.084745765, 0.27565983, 0.13559322], "ce_btn_save", Message::SaveCampaign),
+            ([0.34408602, 0.084745765, 0.44183773, 0.13559322], "ce_btn_delete", Message::DeleteCampaign),
+            ([0.92864126, 0.084745765, 0.9892473, 0.13559322], "ce_btn_password_ok", Message::SubmitPassword),
+            ([0.4516129, 0.547588, 0.5493646, 0.59843546], "ce_btn_add", Message::AddScenario),
+            ([0.4516129, 0.61277705, 0.5493646, 0.6636245], "ce_btn_remove", Message::RemoveScenario),
+            ([0.4516129, 0.756193, 0.5493646, 0.8070404], "ce_btn_move_up", Message::MoveScenarioUp),
+            ([0.4516129, 0.821382, 0.5493646, 0.87222946], "ce_btn_move_down", Message::MoveScenarioDown),
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            let r = theme::scale_frac_rect(frac, size);
+            let label = self.snapshot.action_labels[idx].as_str();
+            if !self.snapshot.unlocked {
+                if let Some(id) = LOCKED_ACTION_LABELS[idx] {
+                    let text = tk.label(label, r, font(id), 2.0, Align::Center, false, Color::WHITE);
+                    layers.push(place_rect(r, read_only_label(text, 0.5)));
+                    continue;
+                }
+            }
+            let btn = FlatButton::new(flat.clone(), key, label)
+                .placed_label(tk.button(label, r, font(ACTION_CONTROLS[idx]), 2.0, Color::WHITE))
+                .on_press(msg);
+            layers.push(place_rect(r, btn.into()));
+        }
+
+        // Translucent list boxes (`alpha = 0.5`, `tahoma_14`)
+        layers.push(place(
+            [0.011730205, 0.17601043, 0.44183773, 0.5006519],
+            list_box(
+                "ce_list_campaigns",
+                &self.snapshot.campaigns,
+                self.snapshot.selected_campaign,
+                list_font(CTL_FILE_LIST).as_deref(),
+                Message::SelectCampaign,
+            ),
+        ));
+        // Bottom two laurel buttons (`eegenericbutton.png`, `tahoma_22_bold`)
+        let mut btn_skin = self.assets.button.clone();
+        btn_skin.text_size = 22.0 * sy;
+        layers.push(place(
+            [0.05083089, 0.88265973, 0.44183773, 0.9908735],
+            SkinnedButton::new(btn_skin.clone(), "ce_btn_editor", self.snapshot.scenario_editor_label.as_str())
+                .on_press(Message::OpenScenarioEditor)
+                .into(),
+        ));
+        layers.push(place(
+            [0.5591398, 0.88265973, 0.9501466, 0.9908735],
+            SkinnedButton::new(btn_skin, "ce_btn_main_menu", self.snapshot.back_label.as_str())
+                .on_press(Message::CloseToMainMenu)
+                .into(),
+        ));
+
+        let stack = |layers| {
+            Stack::with_children(layers).width(Length::Fixed(size.width)).height(Length::Fixed(size.height)).into()
+        };
+        if !self.snapshot.unlocked {
+            self.locked_controls(size, &tk, &mut layers);
+            return stack(layers);
+        }
+
+        // Group 1, available only for an unlocked campaign.
+        let desc_size = (14.0 * sy).clamp(10.0, 24.0);
+        let name_frac = [0.011730205, 0.03911343, 0.2228739, 0.07040417];
+        layers.push(place(
+            name_frac,
+            black_input("ce_input_name", &self.snapshot.name, edit_size_for(name_frac), Message::NameChanged),
+        ));
+        let civ_frac = [0.23167156, 0.03911343, 0.44183773, 0.07040417];
+        layers.push(place(
+            civ_frac,
+            black_input(
+                "ce_input_civ",
+                &self.snapshot.civilization,
+                edit_size_for(civ_frac),
+                Message::CivilizationChanged,
+            ),
+        ));
+        let author_frac = [0.5591398, 0.03911343, 0.7683284, 0.07040417];
+        layers.push(place(
+            author_frac,
+            black_input("ce_input_author", &self.snapshot.author, edit_size_for(author_frac), Message::AuthorChanged),
+        ));
+        let email_frac = [0.7790811, 0.03911343, 0.9892473, 0.07040417];
+        layers.push(place(
+            email_frac,
+            black_input("ce_input_email", &self.snapshot.email, edit_size_for(email_frac), Message::EmailChanged),
+        ));
         // Campaign Description: the toolkit's multi-line box (`UIEditBox`): its lines as it wrapped them, from its
         // bar's value, in a black box that leaves the bar's 20 pixels on the right; while the lines overflow the box
         // widens over them and shows its scroll bar there (`CheckScrollBar`). Typing goes to a transparent input.
@@ -769,39 +879,6 @@ impl CampaignEditorScreen {
             .placed_label(tk.combo(bg_name, bg_rect, font(CTL_BACKGROUND_COMBO), 2.0, Color::WHITE));
         layers.push(place_rect(bg_rect, bg_combo.into()));
 
-        // Flat action buttons (`alpha = 0.5`, `tahoma_14`)
-        for (idx, (frac, key, msg)) in [
-            ([0.011730205, 0.084745765, 0.109481916, 0.13559322], "ce_btn_new", Message::NewCampaign),
-            ([0.17790811, 0.084745765, 0.27565983, 0.13559322], "ce_btn_save", Message::SaveCampaign),
-            ([0.34408602, 0.084745765, 0.44183773, 0.13559322], "ce_btn_delete", Message::DeleteCampaign),
-            ([0.92864126, 0.084745765, 0.9892473, 0.13559322], "ce_btn_password_ok", Message::SubmitPassword),
-            ([0.4516129, 0.547588, 0.5493646, 0.59843546], "ce_btn_add", Message::AddScenario),
-            ([0.4516129, 0.61277705, 0.5493646, 0.6636245], "ce_btn_remove", Message::RemoveScenario),
-            ([0.4516129, 0.756193, 0.5493646, 0.8070404], "ce_btn_move_up", Message::MoveScenarioUp),
-            ([0.4516129, 0.821382, 0.5493646, 0.87222946], "ce_btn_move_down", Message::MoveScenarioDown),
-        ]
-        .into_iter()
-        .enumerate()
-        {
-            let r = theme::scale_frac_rect(frac, size);
-            let label = self.snapshot.action_labels[idx].as_str();
-            let btn = FlatButton::new(flat.clone(), key, label)
-                .placed_label(tk.button(label, r, font(ACTION_CONTROLS[idx]), 2.0, Color::WHITE))
-                .on_press(msg);
-            layers.push(place_rect(r, btn.into()));
-        }
-
-        // Translucent list boxes (`alpha = 0.5`, `tahoma_14`)
-        layers.push(place(
-            [0.011730205, 0.17601043, 0.44183773, 0.5006519],
-            list_box(
-                "ce_list_campaigns",
-                &self.snapshot.campaigns,
-                self.snapshot.selected_campaign,
-                list_font(CTL_FILE_LIST).as_deref(),
-                Message::SelectCampaign,
-            ),
-        ));
         layers.push(place(
             [0.011730205, 0.547588, 0.44183773, 0.87222946],
             list_box(
@@ -833,24 +910,51 @@ impl CampaignEditorScreen {
             ),
         ));
 
-        // Bottom two laurel buttons (`eegenericbutton.png`, `tahoma_22_bold`)
-        let mut btn_skin = self.assets.button.clone();
-        btn_skin.text_size = 22.0 * sy;
-        layers.push(place(
-            [0.05083089, 0.88265973, 0.44183773, 0.9908735],
-            SkinnedButton::new(btn_skin.clone(), "ce_btn_editor", self.snapshot.scenario_editor_label.as_str())
-                .on_press(Message::OpenScenarioEditor)
-                .into(),
-        ));
-        layers.push(place(
-            [0.5591398, 0.88265973, 0.9501466, 0.9908735],
-            SkinnedButton::new(btn_skin, "ce_btn_main_menu", self.snapshot.back_label.as_str())
-                .on_press(Message::CloseToMainMenu)
-                .into(),
-        ));
-
-        Stack::with_children(layers).width(Length::Fixed(size.width)).height(Length::Fixed(size.height)).into()
+        stack(layers)
     }
+
+    /// The password page (group 2 in dbuicontrols). The three scenario panels are empty
+    /// labels, so only the campaigns list is available until the editor unlocks.
+    fn locked_controls<'a, R: UiRenderer + 'static>(
+        &'a self,
+        size: Size,
+        tk: &TextLayout<'_>,
+        layers: &mut Vec<Element<'a, Message, R>>,
+    ) {
+        let snapshot = &self.snapshot;
+        for (id, frac, caption, alpha) in [
+            (36, [0.011730205, 0.03911343, 0.44183773, 0.07040417], snapshot.labels[0].as_str(), 1.0),
+            (CIVILIZATION_LABEL, [0.23167156, 0.03911343, 0.44183773, 0.07040417], &snapshot.civilization, 0.75),
+            (AUTHOR_LABEL, [0.5591398, 0.03911343, 0.7683284, 0.07040417], &snapshot.author, 0.75),
+            (EMAIL_LABEL, [0.7790811, 0.03911343, 0.9892473, 0.07040417], &snapshot.email, 0.75),
+            (BACKGROUND_LABEL, [0.5591398, 0.10560626, 0.7683284, 0.1303781], &snapshot.background_label, 0.5),
+            (DESCRIPTION_LABEL, [0.5591398, 0.17601043, 0.9892473, 0.5006519], &snapshot.description, 0.5),
+            (28, [0.011730205, 0.547588, 0.44183773, 0.87222946], "", 0.5),
+            (29, [0.5591398, 0.547588, 0.76441836, 0.87222946], "", 0.5),
+            (41, [0.7790811, 0.547588, 0.9892473, 0.87222946], "", 0.5),
+        ] {
+            let rect = theme::scale_frac_rect(frac, size);
+            let font = self.assets.fonts.of(FORM_CAMPAIGN_EDITOR, id);
+            let label = if id == DESCRIPTION_LABEL {
+                tk.multi_line(caption, rect, font, 2.0, Color::WHITE)
+            } else {
+                tk.label(caption, rect, font, 2.0, Align::Left, false, Color::WHITE)
+            };
+            layers.push(place_rect(rect, read_only_label(label, alpha)));
+        }
+    }
+}
+
+fn read_only_label<'a, R: UiRenderer + 'static>(
+    label: Option<ee_iced::PlacedText>,
+    alpha: f32,
+) -> Element<'a, Message, R> {
+    let body =
+        container(placed(label)).width(Length::Fill).height(Length::Fill).clip(true).style(move |_| container::Style {
+            background: Some(Background::Color(Color::from_rgba(0.0, 0.0, 0.0, alpha))),
+            ..container::Style::default()
+        });
+    theme::bevel_frame(body.into(), 2.0, true)
 }
 
 fn place_rect<'a, M: 'a, R: UiRenderer + 'a>(rect: Rectangle, content: Element<'a, M, R>) -> Element<'a, M, R> {
