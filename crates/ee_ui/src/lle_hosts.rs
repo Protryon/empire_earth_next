@@ -368,11 +368,9 @@ fn mgr_form_ime(_o: *mut c_void, a: isize, b: isize, c: isize, _d: isize, _f: &m
 
 /// The form's temporary hot key (AddHotKey's): made, on the form, its key `a` -> the hot key.
 #[cfg(not(test))]
-fn form_hot_key_temp(o: *mut c_void, a: isize, _b: isize, _c: isize, _d: isize, f: &mut [f32]) -> isize {
-    let k = crate::lle_make::hot_key_new() as isize;
-    chains::form_hot_key_set_form(o, k, 0, 0, 0, f);
-    chains::form_hot_key_set_key(o, k, a, 0, 0, f);
-    k
+fn form_hot_key_temp(o: *mut c_void, a: isize, _b: isize, _c: isize, _d: isize, _f: &mut [f32]) -> isize {
+    crate::hotkeyobj::EeUiHotKey::create_bound(&FormEvents, o.expose_provenance(), crate::hotkey::ScanCode(a as u32)).0
+        as isize
 }
 
 /// The keyboard's input entity for key `a` (NULL when it has none).
@@ -1209,16 +1207,6 @@ pub(crate) mod makers {
     pub(crate) fn control_delete(control: *mut c_void) {
         let null = core::ptr::null_mut();
         crate::lle_make::delete_part(null, control as isize, 0, 0, 0, &mut []);
-    }
-
-    /// `delete key` (a `UIHotKey*`).
-    pub(crate) fn hot_key_delete(key: *mut c_void) {
-        crate::lle_make::hot_key_delete(key)
-    }
-
-    /// `new UIHotKey` (a form's hot key, made empty).
-    pub(crate) fn hot_key_new() -> *mut c_void {
-        crate::lle_make::hot_key_new()
     }
 
     /// `new UIScrollBar(owner's id, GE2DPoint(x, y), length, 1, owner's form, index, border)`.

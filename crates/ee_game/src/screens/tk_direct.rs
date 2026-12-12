@@ -740,7 +740,7 @@ pub(crate) fn mg_hot_key_shift(key: usize) {
     }
 }
 pub(crate) fn mg_hot_key_delete(key: usize) {
-    direct::hot_key_delete(key as Cpp);
+    ee_base::input::hotkeyobj::EeUiHotKey::destroy(HotKey(key));
 }
 pub(crate) fn mg_hot_key_pressed_event(key: usize, event: usize) {
     if let Some(k) = hotkey(HotKey(key)) {
