@@ -131,10 +131,10 @@ Part 2 is about this second kind.
 | editor_subscreens | same form, Players / Instructions tabs | `bridge/editor.rs:328`; diplomacy and colour controls (`uit_direct`) | player rows, diplomacy matrix, instruction texts, map-creation fields | L |
 | editor_triggers | same form, Triggers tab | `bridge/editor.rs:455-569 read_detail_controls`: hard-coded control id ranges, **their rects too** (the layout comes from the toolkit) | every condition / effect / trigger / object field; the trigger tree | L (largest) |
 | campaign_editor (24) | `campaign_editor.rs` ("keeps no state of its own"), `campaign_model.rs` | `bridge/setup.rs:251-319`: edits, lists, combos | field texts, lists and selections | M |
-| lan_lobby | the WON LanScreen (RootScreen tabs) and staging; "form 30" is only iced's id | `won/lan.rs` over `lanview`: mostly logic objects; the tab (`rootscreen::cur_tab_id`) and the help browser (`browserobj`) are GUI | the tab, the help page, the options checkbox mirror | M |
+| lan_lobby | the WON LanScreen (RootScreen tabs) and staging; "form 30" is only iced's id | `won/lan.rs` over `lanview`: logic objects and models (p3-6i: the tab is `rootscreen::TabModel`, the help page GameBrowserCtrl's `BrowserPage`, the options the preferences) | none (p3-6i); the GUI controls only mirror the models | M |
 | won_internet | LoginScreen, CreateAccount, InternetScreen | `won/live.rs:111-209`: the current screen from `LobbyContainer` / `compmem::is_visible`; motd, news, rooms, games and chat are **not wired** (empty) | login fields, page, lists, chat; Login / CreateAccount / JoinRoom / ... are no-ops (`live.rs:314-326`) | L; needs the WON servers |
 | won_dialogs | GUI modal dialogs (`dlglogic` RunDialog, `lobbyops`, `logicshell`, `lobbydlg`, `hostops`) | `lanview::active_dialog()` (a Rust stack) and rows from the live dialog objects | inputs (`set_dialog_input`), selections, `EndDialog`: **every caller blocks in a nested WM loop** | L (the linchpin) |
-| won_staging | GameStagingCtrl | `won/staging.rs:13-138`: logic (eegame, modelobj, stagingobj); the bottom tab from `tabobj` | the bottom tab; the game type combo read back by `change_game_type` | M |
+| won_staging | GameStagingCtrl | `won/staging.rs`: logic (eegame, modelobj, stagingobj); the bottom tab is GameStagingCtrl's model (p3-6i) | none (p3-6i): the game type is given to `game_type_chosen`, the combo box mirrors it | M |
 
 **The lobby's nested loop.**
 - `won_glue.rs:1164` (`Op::LobbyRun`) calls `lobbyrun::game_run`. That runs `wmobj::message_loop` (`wmobj.rs:921`)
