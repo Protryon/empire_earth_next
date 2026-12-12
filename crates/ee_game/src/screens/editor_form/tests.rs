@@ -154,7 +154,7 @@ impl SeplHost for Rec {
         let out = |v: usize| unsafe { *(p[0] as *mut usize) = v };
         match op {
             EE_SCREENS_SEFM_OP_BASICS => {
-                let words = unsafe { core::slice::from_raw_parts_mut(p[0] as *mut usize, 4) };
+                let words = unsafe { core::slice::from_raw_parts_mut(p[0] as *mut usize, 3) };
                 for (k, w) in words.iter_mut().enumerate() {
                     *w = 0x100 + k;
                 }
@@ -231,7 +231,7 @@ fn build_makes_the_controls_in_order() {
     assert_eq!(form.get(EE_SCREENS_SEFM_CURRENT_TAB), 0);
     assert_ne!(form.quick_action.load(Ordering::Relaxed), 0);
     assert_eq!(form.get(EE_SCREENS_SEFM_EDGE_SCROLL), 0x100);
-    assert_eq!(form.get(EE_SCREENS_SEFM_FULL_BACKGROUND), 0x103);
+    assert_eq!(form.get(EE_SCREENS_SEFM_PANEL_BACKGROUND), 0x102);
     assert!(form.snapshot().entity_group_enabled);
     assert!(h.log.last().unwrap().contains("[4, 0, 0, 0]"), "Map tab loaded");
     // eight hot keys and the Ctrl+S save as an EESEERust of kind 17
@@ -342,7 +342,7 @@ fn update_keyboard_keys() {
 }
 
 /// `DrawBackground`: the panel clipped to the rectangle (none when it misses the panel), the group drawn after;
-/// the full view's background and its result for the player tab.
+/// full view leaves the backdrop to iced.
 #[test]
 fn draw_background_clips_the_panel() {
     let form = EditorForm::new(0x50);
@@ -359,7 +359,7 @@ fn draw_background_clips_the_panel() {
     form.set(EE_SCREENS_SEFM_CURRENT_TAB, 5);
     h.log.clear();
     form.draw_background(&mut h, [0.0, 0.0, 100.0, 100.0]);
-    assert!(h.log[0].starts_with("843 "));
+    assert!(h.log.iter().all(|line| line.starts_with("821 ")));
 }
 
 /// `ExitEditor`: the map button checked directly, the load thread asked to test from the editor (Post404) and

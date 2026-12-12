@@ -9,7 +9,6 @@
 
 use core::ffi::c_void;
 
-use crate::bgobj::EeUiBackgroundFields;
 use crate::controlobj::{EeUiControlCall as C, EeUiControlFields};
 use crate::direct::{self, Cpp, Kind};
 use crate::formobj::EeUiFormCall as F;
@@ -110,58 +109,7 @@ pub(crate) fn form_mouse_at(form: Cpp, i: usize) -> f32 {
 fn ctl_width(c: Cpp) -> u32 {
     ctl(c, |r| um_floor(r.mRectangle.width() + 1.0) as u32)
 }
-/// The record of the background `bg` (a `UIBackground*`), read by `g`.
-fn bg<R: Default>(bg: Cpp, g: impl FnOnce(&EeUiBackgroundFields) -> R) -> R {
-    direct::with_background(bg, g).unwrap_or_default()
-}
-/// A background's once-virtual member `slot` (bgobj.rs `EeUiBgSlot`; `f` the rectangle for a draw).
-fn bg_virtual(bg: Cpp, slot: crate::bgobj::EeUiBgSlot, f: &[f32]) -> isize {
-    let r = direct::background_fields(bg);
-    if r.is_null() {
-        return 0;
-    }
-    let ptr = if f.is_empty() { core::ptr::null() } else { f.as_ptr() };
-    // SAFETY: a live background record; f the host's four floats
-    unsafe { crate::bgobj::ee_ui_bg_virtual(r, slot, ptr) }
-}
-/// `this->DrawTiledBackground(rect f, a, b, c, d, f[4], f[5])` (o the background record; the one body, Rust's).
-pub(crate) fn bg_tiled(o: *mut c_void, a: isize, b: isize, c: isize, d: isize, f: &mut [f32]) -> isize {
-    let mut w = [f[0], f[1], f[2], f[3], f32::from_bits(c as u32), f32::from_bits(d as u32), f[4], f[5]];
-    // SAFETY: the host contract
-    unsafe {
-        crate::bgobj::ee_ui_bg_call(
-            o as *mut EeUiBackgroundFields,
-            crate::bgobj::EeUiBgCall::DrawTiled,
-            ul(a),
-            ul(b),
-            w.as_mut_ptr(),
-        ) as i32 as isize
-    }
-}
-/// The form of the background record `o` (the host's object).
-unsafe fn bg_form(o: *mut c_void) -> Cpp {
-    // SAFETY: the host contract: `o` a live background record
-    unsafe { (*(o as *const EeUiBackgroundFields)).mForm }
-}
-
 ops! {
-    // ---- the backgrounds' (o the record)
-    /// `theForm->AddBackground(static_cast<UIBackground*>(r))`.
-    bg_add => |o, a, b, f| form_call(bg_form(o), F::AddBackground, (*(o as *const EeUiBackgroundFields)).mCpp as isize, 0) * 0;
-    /// `theForm->GetUseExclusiveCoords()`.
-    bg_exclusive => |o, a, b, f| bl(form_call(bg_form(o), F::UseExclusiveCoords, 0, 0));
-    /// `theForm == m->GetCurrentForm()`.
-    bg_form_current => |o, a, b, f| (mgr_call(mgr(bg_form(o)), M::CurrentForm, 0, 0, 0) == bg_form(o) as isize) as isize;
-    /// `a ? theForm->LockDrawBackground() : theForm->UnlockDrawBackground()`.
-    bg_lock => |o, a, b, f| form_call(bg_form(o), F::LockDraw, (a != 0) as isize, 0) * 0;
-    /// `theForm->RedrawIntersectControls(rect f)`.
-    bg_redraw => |o, a, b, f| form_f(bg_form(o), F::RedrawIntersectControls, 0, 0, f) * 0;
-    /// `m->AddDirtyRectangle(rect f, theForm)`.
-    bg_dirty => |o, a, b, f| mgr_f(mgr(bg_form(o)), M::AddDirtyRectangle, bg_form(o) as isize, f) * 0;
-    /// `f = theForm->GetRectangle()`.
-    bg_form_rect => |o, a, b, f| { form_rect(bg_form(o), f); 0 };
-    /// `f[0] = theForm->GetFadeOpacity()`.
-    bg_form_fade => |o, a, b, f| { let mut v = [0.0f32; 4]; direct::form_call_f(bg_form(o), F::FadeOpacity, 0, 0, &mut v); f[0] = v[0]; 0 };
     // ---- a slider part of a button (a the slider)
     /// `a->GetCurrentRangeValue()`.
     button_slider_value => |o, a, b, f| direct::slider_call(p(a), crate::sliderobj::EeUiSliderCall::CurrentRangeValue, 0, 0).unwrap_or(0) as i32 as isize;
@@ -203,19 +151,8 @@ ops! {
     ctl_release_mouse => |o, a, b, f| ctl_call(o, C::ReleaseMouse, 0) * 0;
     /// `a->ReleaseCapturedMouse()` (the form's control).
     form_ctl_release_mouse => |o, a, b, f| ctl_call(p(a), C::ReleaseMouse, 0) * 0;
-    /// `a->Open()`, `->Close()`, `->LoadBackground()`, `->UnloadBackground()`, `->DrawBackground(rect f)` (the form's
-    /// background: the once-virtual members by its kind, bgobj.rs `Bg::virt`)
-    form_bg_open => |o, a, b, f| bg_virtual(p(a), crate::bgobj::EeUiBgSlot::Open, f) * 0;
-    form_bg_close => |o, a, b, f| direct::background_call(p(a), crate::bgobj::EeUiBgCall::Close, 0, 0) * 0;
-    form_bg_load => |o, a, b, f| bg_virtual(p(a), crate::bgobj::EeUiBgSlot::Load, f) * 0;
-    form_bg_draw => |o, a, b, f| bg_virtual(p(a), crate::bgobj::EeUiBgSlot::Draw, f) as i32 as isize;
-    form_bg_unload => |o, a, b, f| bg_virtual(p(a), crate::bgobj::EeUiBgSlot::Unload, f) * 0;
-    /// `a->RelayoutBackground()` (the form's background).
-    form_bg_relayout => |o, a, b, f| direct::background_call(p(a), crate::bgobj::EeUiBgCall::Relayout, 0, 0) * 0;
     /// `a->FireEvents()` (the form's hot key).
     form_hot_key_fire => |o, a, b, f| hot_key(p(a), |k| k.fire_events()) as isize;
-    /// `this->DrawStrectchedBackground(rect f, rect f + 4)` (o the record).
-    bg_stretched => |o, a, b, f| crate::bgobj::ee_ui_bg_call(o as *mut EeUiBackgroundFields, crate::bgobj::EeUiBgCall::BitmapStretched, 0, 0, f.as_mut_ptr()) as i32 as isize;
     /// `l->CheckScrollBar()` (o the label).
     label_check_scroll_bar => |o, a, b, f| direct::label_call(o, crate::labelobj::EeUiLabelCall::CheckScrollBar, 0, 0).unwrap_or(0) * 0;
     /// `l->RecomputeDisplayRange()` (o the label).
@@ -318,14 +255,6 @@ ops! {
     form_group_add => |o, a, b, f| direct::group_call(p(a), G::Add, b) * 0;
     /// `a->RemoveEntity(b)`.
     form_group_remove => |o, a, b, f| direct::group_call(p(a), G::Remove, b) * 0;
-    /// `a->GetDrawPriority()` (a background).
-    form_bg_priority => |o, a, b, f| bg(p(a), |r| r.mDrawPriority) as isize;
-    /// `a->GetBackgroundID()`.
-    form_bg_id => |o, a, b, f| bg(p(a), |r| r.mBackgroundID) as isize;
-    /// `a->GetIsVisible()`.
-    form_bg_visible => |o, a, b, f| bg(p(a), |r| r.mIsVisible) as isize;
-    /// `f = a->GetRectangle()`.
-    form_bg_rect => |o, a, b, f| { bg(p(a), |r| put_rect(f, &r.mRectangle)); 0 };
     /// `theForm->GetManager()->GetNumberOfSurfaces()`.
     form_surfaces => |o, a, b, f| ul(mgr_call(mgr(o), M::NumberOfSurfaces, 0, 0, 0));
     /// `theForm->GetManager()->ProcessAllEventsForForm(theForm)`.

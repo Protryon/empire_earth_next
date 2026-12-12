@@ -85,9 +85,8 @@ pub(crate) unsafe fn chain_raw(
     d: isize,
     f: *mut f32,
 ) -> isize {
-    let len = if op.is_wide() { 12 } else { 4 };
     // SAFETY: the host contract
-    let buf = if f.is_null() { &mut [][..] } else { unsafe { core::slice::from_raw_parts_mut(f, len) } };
+    let buf = if f.is_null() { &mut [][..] } else { unsafe { core::slice::from_raw_parts_mut(f, 4) } };
     chain(tables, o, op, a, b, c, d, buf)
 }
 
@@ -449,25 +448,6 @@ pub unsafe fn ee_ui_control_virt(control: *mut c_void, which: u32, f: *const f32
         1 => chains::virt_bg(control, true, v),
         _ => chains::virt_release_keyboard(control),
     }
-}
-
-/// UIFullBackground's host: the backgrounds' host, its Rust cases (lle_bg_edit.rs: the texture's size and load)
-/// before the C++ ones.
-///
-/// # Safety
-/// The host contract: `o` the class's live object, `f` the live floats its op reads and writes.
-#[cfg(not(test))]
-pub(crate) unsafe fn ee_ui_background_full_host(
-    o: *mut c_void,
-    op: EeUiOp,
-    a: isize,
-    b: isize,
-    c: isize,
-    d: isize,
-    f: *mut f32,
-) -> isize {
-    // SAFETY: the contract
-    unsafe { crate::lle_bg_edit::ee_ui_background_host(o, op, a, b, c, d, f) }
 }
 
 /// The events' `InitializeEvent` and `UninitializeEvent`, which no event overrides: kErrorOK.
@@ -952,8 +932,6 @@ mod own {
         text_font_height => |a, b, f| height(ge::ee_ge_text_font(text(a)) as usize);
         /// `((GEFont*)a)->GetHeight()`.
         font_height => |a, b, f| height(a as usize);
-        /// `GEBitmap::Make()`.
-        bitmap_new => |a, b, f| ee_render::ge::cppobj::made::ee_ge_bitmap_make() as isize;
         /// A wide string's length.
         string_length => |a, b, f| ee_base::ustring::ee_uwstring_length(ee_render::ge::cppobj::wstr(a as usize)) as isize;
         /// `delete (UWideString*)a` (the controls table's string: lle_cpp.rs `string_new`).

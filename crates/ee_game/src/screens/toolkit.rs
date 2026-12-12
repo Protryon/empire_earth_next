@@ -16,7 +16,6 @@
 use core::ffi::c_void;
 use std::sync::Mutex;
 
-use ee_ui::bgobj::EeUiBgCall;
 use ee_ui::buttonobj::EeUiButtonCall;
 use ee_ui::comboobj::EeUiComboCall;
 use ee_ui::controlobj::EeUiControlCall;
@@ -39,7 +38,7 @@ use crate::screens::menus::*;
 use crate::screens::save_load::{EE_SCREENS_OP_CURRENT_FORM_IS, EE_SCREENS_OP_SWAP_FORM};
 use crate::screens::scenario_screens::{
     EE_SCREENS_OP_ADD_TRIGGER, EE_SCREENS_OP_LABEL_CLEAR, EE_SCREENS_OP_LABEL_LINE_COUNT,
-    EE_SCREENS_OP_LABEL_START_LINE, EE_SCREENS_OP_REMOVE_BACKGROUND, EE_SCREENS_OP_TAB_STOP,
+    EE_SCREENS_OP_LABEL_START_LINE, EE_SCREENS_OP_TAB_STOP,
 };
 use crate::screens::settings_form::*;
 
@@ -325,20 +324,6 @@ pub(crate) fn op(form: *mut c_void, entity: *mut c_void, op: u32, a: u32, b: u32
             let group = direct::form_call(target, EeUiFormCall::EntityGroup, a as isize, 0) as Cpp;
             let call = if b != 0 { EeUiEntityGroupCall::Enable } else { EeUiEntityGroupCall::Disable };
             direct::group_call(group, call, 0);
-            0
-        }
-        EE_SCREENS_OP_BACKGROUND => {
-            let target = if c != 0 { form_by_id(form, c - 1) } else { form };
-            let bg = direct::form_call(target, EeUiFormCall::BackgroundById, a as isize, 0) as Cpp;
-            direct::background_call(bg, EeUiBgCall::SetVisibility, (b != 0) as isize, 0);
-            0
-        }
-        EE_SCREENS_OP_REMOVE_BACKGROUND => {
-            // (the id as a signed long, as the C++'s GetBackgroundByID((long)(int32_t)inA))
-            let bg = direct::form_call(form, EeUiFormCall::BackgroundById, a as i32 as u32 as isize, 0);
-            if bg != 0 {
-                direct::form_call(form, EeUiFormCall::RemoveBackground, bg, 0);
-            }
             0
         }
         EE_SCREENS_OP_TAB_STOP | EE_SCREENS_OP_CH_TAB_STOP => {

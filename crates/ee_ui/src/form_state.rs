@@ -2,7 +2,7 @@
 //! `AddCopyDirtyRectangle`, `AddDirtyRectangle`, `CopyData`, `Open`, `Close`, `SetPopup`, `RedrawIntersectControls`,
 //! `SetAllControlsDirty`, `GetToolTipShadowRectangle`).
 //!
-//! The form, its controls, backgrounds, events and database tables stay C++ objects. The two rectangle lists (the
+//! The form, its controls, events and database tables stay C++ objects. The two rectangle lists (the
 //! background-redraw `std::vector<GERectangle>` and the per-surface `std::deque<UIDirtyRectangle>`) are reached a slot
 //! at a time through [`Lists`]; everything else through [`LifeHost`], with the controls, tables and events as opaque
 //! handles. A host call may come back into the form (a control's `SetDisplayMode` dirties the manager, which dirties
@@ -208,7 +208,7 @@ pub enum FormEvent {
     Close = 2,
 }
 
-/// The form, its controls, backgrounds, database records and events as the sequences ask about them.
+/// The form, its controls, database records and events as the sequences ask about them.
 pub trait LifeHost: Lists {
     /// `mManager->GetNumberOfSurfaces()`.
     fn surfaces(&self) -> u32;
@@ -260,11 +260,6 @@ pub trait LifeHost: Lists {
     fn mouse_over(&self) -> Handle;
     /// `mDrawToolTipShadow`.
     fn draw_shadow(&self) -> bool;
-
-    /// `mBackgrounds.size()`; the `i`th background's `Open()` / `Close()`.
-    fn background_count(&self) -> usize;
-    fn background_open(&mut self, i: usize);
-    fn background_close(&mut self, i: usize);
 
     /// `mDatabaseControls.size()`, the record's table (`GetUIControlsTable(mTableIndex)`, NULL for none), its control.
     fn db_count(&self) -> usize;
@@ -432,18 +427,13 @@ pub fn copy_data(h: &mut impl LifeHost) -> i32 {
     result
 }
 
-/// `Open`: lays the form out on the window, opens the backgrounds, creates the database controls (the visible help
+/// `Open`: lays the form out on the window, creates the database controls (the visible help
 /// text label becomes the form's, hidden) and their events, fires the open event, records the open
 /// time and dirties every control. `SetTabbing` runs once per database record, as in the C++.
 pub fn open(h: &mut impl LifeHost) {
     let (w, ht) = h.window_size();
     let screen = UiRect::new(0.0, 0.0, w as f32 - 1.0, ht as f32 - 1.0);
     h.layout(screen);
-    let mut j = 0;
-    while j < h.background_count() {
-        h.background_open(j);
-        j += 1;
-    }
     let mut i = 0;
     while i < h.db_count() {
         let t = h.db_table(i);
@@ -509,11 +499,6 @@ pub fn close(h: &mut impl LifeHost) {
         i += 1;
     }
     h.set_copied_popup(core::ptr::null_mut());
-    let mut i = 0;
-    while i < h.background_count() {
-        h.background_close(i);
-        i += 1;
-    }
     h.manager_process_events();
     let mut i = 0;
     while i < h.db_count() {
