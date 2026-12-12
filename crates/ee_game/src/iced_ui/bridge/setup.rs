@@ -9,14 +9,8 @@ use crate::screens::civ_builder_model::CivBuilderForms;
 
 #[cfg(not(test))]
 pub(crate) fn read_random_map_snapshot() -> random_map::Snapshot {
-    use crate::screens::lobby_form::{
-        LobbyHost, EE_SCREENS_GAME_LE_LOCK, EE_SCREENS_LE_READ_LOCK, EE_SCREENS_LE_READ_UNLOCK, LE_FORM_LOBBY,
-    };
     let host = &mut crate::screens::lobby_form_ffi::LobbyFormHost::new(0);
-    host.call(LE_FORM_LOBBY, EE_SCREENS_GAME_LE_LOCK, EE_SCREENS_LE_READ_LOCK, 0, 0, 0);
-    let snap = random_map::Snapshot::read(host);
-    host.call(LE_FORM_LOBBY, EE_SCREENS_GAME_LE_LOCK, EE_SCREENS_LE_READ_UNLOCK, 0, 0, 0);
-    snap
+    crate::screens::lobby_form::read_options(host, random_map::Snapshot::read)
 }
 
 // Each snapshot borrows the model once. Reading a row must not reenter the mailbox via the builder host.

@@ -20,6 +20,42 @@ use crate::screens::save_load::*;
 use crate::screens::scenario_screens::*;
 use crate::screens::settings_form::*;
 
+/// The host can reenter while the recursive lock is held. Each acquisition owns its own release.
+pub(super) struct LobbyOptionsGuard<'a, H: ?Sized> {
+    pub(super) host: &'a mut H,
+    release: Option<fn(&mut H)>,
+}
+
+impl<'a, H: ?Sized> LobbyOptionsGuard<'a, H> {
+    pub(super) fn acquire(host: &'a mut H, acquire: fn(&mut H), release: fn(&mut H)) -> Self {
+        acquire(host);
+        Self { host, release: Some(release) }
+    }
+
+    /// Only the random-map protocol splits acquisition and release between separate host calls.
+    pub(super) fn hand_off(mut self) {
+        self.release = None;
+    }
+}
+
+impl<H: ?Sized> Drop for LobbyOptionsGuard<'_, H> {
+    fn drop(&mut self) {
+        if let Some(release) = self.release {
+            release(self.host);
+        }
+    }
+}
+
+pub(super) fn with_lobby_options<H: ?Sized, R>(
+    host: &mut H,
+    acquire: fn(&mut H),
+    release: fn(&mut H),
+    run: impl FnOnce(&mut H) -> R,
+) -> R {
+    let guard = LobbyOptionsGuard::acquire(host, acquire, release);
+    run(guard.host)
+}
+
 /// `gResource->GetString(id, s)` (the language strings; "" for a missing id).
 pub(crate) fn string(id: u32) -> Vec<u8> {
     crate::screens::hud_direct::resource_string(id as i64).unwrap_or(b"").to_vec()
@@ -140,8 +176,9 @@ pub(crate) fn call<C: Cpp + ?Sized>(c: &mut C, form: usize, op: u32, a: u32, b: 
             0
         }
         EE_SCREENS_GAME_LOBBY_BEGIN => {
-            c.lobby_options_write_lock();
-            c.options_from_last_game();
+            let guard = LobbyOptionsGuard::acquire(c, Cpp::lobby_options_write_lock, Cpp::lobby_options_write_unlock);
+            guard.host.options_from_last_game();
+            guard.hand_off(); // random_map now owns the release via lobby_fill or LOBBY_END
             0
         }
         EE_SCREENS_OP_POST_EVENT => {
@@ -181,22 +218,22 @@ pub(crate) fn call<C: Cpp + ?Sized>(c: &mut C, form: usize, op: u32, a: u32, b: 
         }
         EE_SCREENS_GAME_SI_START_GAME => {
             // a single player game of the scenario (a: the campaign's), a new local server, start loading
-            c.options_write_lock();
-            c.options_set_defaults();
-            if a != 0 {
-                c.options_set_load_type(4);
-                c.options_campaign_difficulty();
-                c.options_campaign_name();
-                c.options_campaign_checksum();
-                c.options_campaign_scenario();
-                c.options_campaign_first_map();
-            } else {
-                c.options_set_load_type(1);
-                c.load_scenario_name_from_intro();
-            }
-            c.options_map_type_from_intro();
-            c.options_set_multiplayer(false);
-            c.options_write_unlock();
+            with_lobby_options(c, Cpp::options_write_lock, Cpp::options_write_unlock, |c| {
+                c.options_set_defaults();
+                if a != 0 {
+                    c.options_set_load_type(4);
+                    c.options_campaign_difficulty();
+                    c.options_campaign_name();
+                    c.options_campaign_checksum();
+                    c.options_campaign_scenario();
+                    c.options_campaign_first_map();
+                } else {
+                    c.options_set_load_type(1);
+                    c.load_scenario_name_from_intro();
+                }
+                c.options_map_type_from_intro();
+                c.options_set_multiplayer(false);
+            });
             new_local_server(c);
             c.server_stop_ping();
             c.server_set_load_state(true);
@@ -208,9 +245,9 @@ pub(crate) fn call<C: Cpp + ?Sized>(c: &mut C, form: usize, op: u32, a: u32, b: 
             c.campaign_set_difficulty(a as i32);
             c.set_difficulty_level(a as i32);
             c.set_difficulty_level2(a as i32);
-            c.options_write_lock();
-            c.options_set_difficulty(a as i32);
-            c.options_write_unlock();
+            with_lobby_options(c, Cpp::options_write_lock, Cpp::options_write_unlock, |c| {
+                c.options_set_difficulty(a as i32);
+            });
             0
         }
         EE_SCREENS_GAME_LE_LOCK => {

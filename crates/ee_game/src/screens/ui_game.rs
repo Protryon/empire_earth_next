@@ -252,11 +252,20 @@ pub fn load_saved_game(h: &mut impl UiHost, file: i64) {
         op(h, EE_SCREENS_UG_OP_STOP_SOUNDS, 0);
         op(h, EE_SCREENS_UG_OP_SWAP_SPLASH, 0);
         op(h, EE_SCREENS_UG_OP_SERVER_LOAD, 0);
-        op(h, EE_SCREENS_UG_OP_OPTIONS_LOCK, 1);
-        op(h, EE_SCREENS_UG_OP_OPTIONS_DEFAULTS, 0);
-        let load_type = if op(h, EE_SCREENS_UG_OP_FILE_IS_SCENARIO, file) != 0 { 1 } else { 2 };
-        h.op(EE_SCREENS_UG_OP_LOAD_OPTIONS, file, load_type, 0);
-        op(h, EE_SCREENS_UG_OP_OPTIONS_LOCK, 0);
+        crate::screens::game_calls::with_lobby_options(
+            h,
+            |h| {
+                op(h, EE_SCREENS_UG_OP_OPTIONS_LOCK, 1);
+            },
+            |h| {
+                op(h, EE_SCREENS_UG_OP_OPTIONS_LOCK, 0);
+            },
+            |h| {
+                op(h, EE_SCREENS_UG_OP_OPTIONS_DEFAULTS, 0);
+                let load_type = if op(h, EE_SCREENS_UG_OP_FILE_IS_SCENARIO, file) != 0 { 1 } else { 2 };
+                h.op(EE_SCREENS_UG_OP_LOAD_OPTIONS, file, load_type, 0);
+            },
+        );
         h.op(EE_SCREENS_UG_OP_POST_LOAD, 1, 1, 0);
         op(h, EE_SCREENS_UG_OP_GRAPHICS, 0);
     } else {

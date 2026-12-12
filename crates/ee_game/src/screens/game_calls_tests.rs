@@ -243,3 +243,33 @@ fn the_small_ones() {
     run(&mut f, EE_SCREENS_GAME_VIEW, 0, 0, 0);
     assert_eq!(f.calls(), "set_game_view(0.0, 35.0, 1600.0, 1085.0)");
 }
+
+#[test]
+fn reentrant_lobby_options_release_in_reverse_order_on_unwind() {
+    let mut f = Fake::default();
+    let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        with_lobby_options(&mut f, Cpp::options_write_lock, Cpp::options_write_unlock, |c| {
+            with_lobby_options(c, Cpp::options_read_lock, Cpp::options_read_unlock, |_| panic!("interrupted"));
+        });
+    }));
+    assert!(result.is_err());
+    assert_eq!(f.calls(), "options_write_lock()\noptions_read_lock()\noptions_read_unlock()\noptions_write_unlock()");
+}
+
+#[test]
+fn random_map_hands_off_one_write_lock_to_fill_or_end() {
+    for valid in [false, true] {
+        let mut f = Fake::default();
+        assert_eq!(run(&mut f, EE_SCREENS_GAME_LOBBY_BEGIN, 0, 0, 0), Some(0));
+        assert_eq!(f.calls(), "lobby_options_write_lock()\noptions_from_last_game()");
+        if valid {
+            let slots = crate::screens::single_player::random_map_slots();
+            crate::screens::lobby_calls::fill(&mut f, &slots, b"Me", b"CPU");
+        } else {
+            assert_eq!(run(&mut f, EE_SCREENS_GAME_LOBBY_END, 0, 0, 0), Some(0));
+        }
+        let calls = f.calls();
+        assert_eq!(calls.matches("lobby_options_write_unlock()").count(), 1);
+        assert!(calls.ends_with("lobby_options_write_unlock()"));
+    }
+}

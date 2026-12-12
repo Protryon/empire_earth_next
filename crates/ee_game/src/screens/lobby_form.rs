@@ -475,6 +475,22 @@ fn trigger<H: LobbyHost + ?Sized>(h: &mut H, form: u32, control: u32, kind: u32,
 fn lock<H: LobbyHost + ?Sized>(h: &mut H, kind: u32) {
     op(h, LE_FORM_LOBBY, EE_SCREENS_GAME_LE_LOCK, kind, 0);
 }
+pub(crate) fn read_options<H: LobbyHost + ?Sized, R>(h: &mut H, run: impl FnOnce(&mut H) -> R) -> R {
+    crate::screens::game_calls::with_lobby_options(
+        h,
+        |h| lock(h, EE_SCREENS_LE_READ_LOCK),
+        |h| lock(h, EE_SCREENS_LE_READ_UNLOCK),
+        run,
+    )
+}
+fn write_options<H: LobbyHost + ?Sized>(h: &mut H, run: impl FnOnce(&mut H)) {
+    crate::screens::game_calls::with_lobby_options(
+        h,
+        |h| lock(h, EE_SCREENS_LE_WRITE_LOCK),
+        |h| lock(h, EE_SCREENS_LE_WRITE_UNLOCK),
+        run,
+    );
+}
 fn rule<H: LobbyHost + ?Sized>(h: &mut H, which: u32, arg: u32) -> u32 {
     op(h, LE_FORM_LOBBY, EE_SCREENS_GAME_LE_RULE, which, arg)
 }
@@ -718,11 +734,11 @@ fn show_engine<H: LobbyHost + ?Sized>(h: &mut H, p: &LobbyPlayer, host: &LobbyPl
 
 /// `LobbyUpdatePlayer`: the given parts of one slot's row from the lobby options.
 pub fn update_player<H: LobbyHost + ?Sized>(h: &mut H, s: &Mutex<LobbyForm>, slot: i32, flags: i32) {
-    lock(h, EE_SCREENS_LE_READ_LOCK);
-    let p = lobby_player(h, slot as u32);
-    let host = lobby_player(h, 0);
-    show_player(h, s, &p, &host, flags as u32);
-    lock(h, EE_SCREENS_LE_READ_UNLOCK);
+    read_options(h, |h| {
+        let p = lobby_player(h, slot as u32);
+        let host = lobby_player(h, 0);
+        show_player(h, s, &p, &host, flags as u32);
+    });
 }
 
 // ---- the game options
@@ -899,22 +915,22 @@ pub fn show_game_options<H: LobbyHost + ?Sized>(h: &mut H, source: u32, host: &L
 
 /// `LobbyUpdateGameOptions`: the options shown from the lobby options.
 pub fn update_game_options<H: LobbyHost + ?Sized>(h: &mut H) {
-    lock(h, EE_SCREENS_LE_READ_LOCK);
-    let host = lobby_player(h, 0);
-    show_game_options(h, EE_SCREENS_LE_SOURCE_LOBBY, &host);
-    lock(h, EE_SCREENS_LE_READ_UNLOCK);
+    read_options(h, |h| {
+        let host = lobby_player(h, 0);
+        show_game_options(h, EE_SCREENS_LE_SOURCE_LOBBY, &host);
+    });
 }
 
 /// `LobbyRefresh`: every slot and the options, then the form.
 fn refresh<H: LobbyHost + ?Sized>(h: &mut H, s: &Mutex<LobbyForm>) {
-    lock(h, EE_SCREENS_LE_READ_LOCK);
-    let host = lobby_player(h, 0);
-    for i in 0..16 {
-        let p = lobby_player(h, i);
-        show_player(h, s, &p, &host, LE_SHOW_ALL);
-    }
-    show_game_options(h, EE_SCREENS_LE_SOURCE_LOBBY, &host);
-    lock(h, EE_SCREENS_LE_READ_UNLOCK);
+    read_options(h, |h| {
+        let host = lobby_player(h, 0);
+        for i in 0..16 {
+            let p = lobby_player(h, i);
+            show_player(h, s, &p, &host, LE_SHOW_ALL);
+        }
+        show_game_options(h, EE_SCREENS_LE_SOURCE_LOBBY, &host);
+    });
     update_form(h, s);
 }
 
@@ -948,24 +964,24 @@ pub fn update_form<H: LobbyHost + ?Sized>(h: &mut H, s: &Mutex<LobbyForm>) {
     if op(h, F, EE_SCREENS_OP_LE_FORM_VISIBLE, F, 0) == 0 {
         return;
     }
-    lock(h, EE_SCREENS_LE_READ_LOCK);
-    update_epoch_end(h);
-    let o = h.options(EE_SCREENS_LE_SOURCE_LOBBY);
-    let mut end = o.epoch_end;
-    if o.epoch_start != rule(h, EE_SCREENS_LE_RULE_EPOCHS, 0) as i32 {
-        end = end.wrapping_sub(o.epoch_start);
-    }
-    select(h, F, LE_EPOCH_END, end as u32);
-    for i in 0..16 {
-        if lobby_player(h, i).r.is_local {
-            set_player_events(h, s, i as u32);
+    read_options(h, |h| {
+        update_epoch_end(h);
+        let o = h.options(EE_SCREENS_LE_SOURCE_LOBBY);
+        let mut end = o.epoch_end;
+        if o.epoch_start != rule(h, EE_SCREENS_LE_RULE_EPOCHS, 0) as i32 {
+            end = end.wrapping_sub(o.epoch_start);
         }
-    }
-    if is_server(h) {
-        set_game_option_events(h);
-        set_host_events(h);
-    }
-    lock(h, EE_SCREENS_LE_READ_UNLOCK);
+        select(h, F, LE_EPOCH_END, end as u32);
+        for i in 0..16 {
+            if lobby_player(h, i).r.is_local {
+                set_player_events(h, s, i as u32);
+            }
+        }
+        if is_server(h) {
+            set_game_option_events(h);
+            set_host_events(h);
+        }
+    });
 }
 
 /// `LobbySetPlayerEvents`: a slot's type, colour (both clicks: the slot's default colour), team and ready events.
@@ -1045,11 +1061,11 @@ pub fn show_transfer_progress<H: LobbyHost + ?Sized>(h: &mut H, slot: u8, progre
     } else {
         show(h, F, control, LE_HIDDEN);
         if progress == 100 && is_server(h) {
-            lock(h, EE_SCREENS_LE_WRITE_LOCK);
-            let mut p = lobby_player(h, slot as u32);
-            p.r.transfer = 0;
-            put_lobby_player(h, slot as u32, &p);
-            lock(h, EE_SCREENS_LE_WRITE_UNLOCK);
+            write_options(h, |h| {
+                let mut p = lobby_player(h, slot as u32);
+                p.r.transfer = 0;
+                put_lobby_player(h, slot as u32, &p);
+            });
         }
     }
 }
@@ -1211,43 +1227,43 @@ fn find_file<H: LobbyHost + ?Sized>(
     let mut done = false;
     let mut result: i32 = 1;
     let mut name = Vec::new();
-    lock(h, EE_SCREENS_LE_WRITE_LOCK);
-    let selection = op(h, LE_FORM_LOAD, EE_SCREENS_OP_FORM_LIST_SELECTED, LE_FORM_LOAD + 1, LE_LOAD_LIST);
-    if selection != u32::MAX {
-        let picked = h.text(LE_FORM_LOAD, EE_SCREENS_TEXT_LIST_DATA, LE_LOAD_LIST << 16 | selection);
-        let file = [&picked[..], extension].concat();
-        let outcome = h.put_text(
-            LE_FORM_LOBBY,
-            EE_SCREENS_TEXT_LE_OPEN_HEADER,
-            load_type,
-            &[&file[..], b"\0", directory].concat(),
-        );
-        match outcome {
-            EE_SCREENS_LE_LOAD_OK => {
-                name = picked;
-                for i in 1..16 {
-                    let mut p = lobby_player(h, i);
-                    if p.r.kind != LE_HUMAN && p.r.kind != LE_OBSERVER {
-                        continue;
+    write_options(h, |h| {
+        let selection = op(h, LE_FORM_LOAD, EE_SCREENS_OP_FORM_LIST_SELECTED, LE_FORM_LOAD + 1, LE_LOAD_LIST);
+        if selection != u32::MAX {
+            let picked = h.text(LE_FORM_LOAD, EE_SCREENS_TEXT_LIST_DATA, LE_LOAD_LIST << 16 | selection);
+            let file = [&picked[..], extension].concat();
+            let outcome = h.put_text(
+                LE_FORM_LOBBY,
+                EE_SCREENS_TEXT_LE_OPEN_HEADER,
+                load_type,
+                &[&file[..], b"\0", directory].concat(),
+            );
+            match outcome {
+                EE_SCREENS_LE_LOAD_OK => {
+                    name = picked;
+                    for i in 1..16 {
+                        let mut p = lobby_player(h, i);
+                        if p.r.kind != LE_HUMAN && p.r.kind != LE_OBSERVER {
+                            continue;
+                        }
+                        p.r.transfer =
+                            h.call(LE_FORM_LOBBY, EE_SCREENS_GAME_LE_XFER, i as u32, p.r.transfer as u32, 0, 0) as u32;
+                        put_lobby_player(h, i, &p);
                     }
-                    p.r.transfer =
-                        h.call(LE_FORM_LOBBY, EE_SCREENS_GAME_LE_XFER, i as u32, p.r.transfer as u32, 0, 0) as u32;
-                    put_lobby_player(h, i, &p);
+                    op(h, LE_FORM_LOBBY, EE_SCREENS_GAME_LE_SET_OPTION, LE_OPTION_LOAD_TYPE, load_type);
+                    h.put_text(LE_FORM_LOBBY, EE_SCREENS_TEXT_LE_MAP_TYPE, EE_SCREENS_LE_SOURCE_LOBBY, &file);
+                    apply_saved_game_options(h);
+                    result = rebuild_players(h, s);
+                    done = true;
                 }
-                op(h, LE_FORM_LOBBY, EE_SCREENS_GAME_LE_SET_OPTION, LE_OPTION_LOAD_TYPE, load_type);
-                h.put_text(LE_FORM_LOBBY, EE_SCREENS_TEXT_LE_MAP_TYPE, EE_SCREENS_LE_SOURCE_LOBBY, &file);
-                apply_saved_game_options(h);
-                result = rebuild_players(h, s);
-                done = true;
+                EE_SCREENS_LE_LOAD_MISMATCH => {
+                    load_problem(h, outcome);
+                    result = LE_LOAD_ERROR;
+                }
+                _ => load_problem(h, outcome),
             }
-            EE_SCREENS_LE_LOAD_MISMATCH => {
-                load_problem(h, outcome);
-                result = LE_LOAD_ERROR;
-            }
-            _ => load_problem(h, outcome),
         }
-    }
-    lock(h, EE_SCREENS_LE_WRITE_UNLOCK);
+    });
     if done {
         op(h, LE_FORM_LOAD, EE_SCREENS_OP_OPEN_EVENT, LE_FORM_LOAD, 0);
         op(h, LE_FORM_LOAD, EE_SCREENS_OP_POP, 0, 0);
@@ -1429,10 +1445,10 @@ fn change_option<H: LobbyHost + ?Sized>(h: &mut H, option: i32, selection: u32) 
 }
 /// A check box option's event: its state, under the write lock.
 fn change_flag<H: LobbyHost + ?Sized>(h: &mut H, option: i32, control: u32) {
-    lock(h, EE_SCREENS_LE_WRITE_LOCK);
-    let checked = op(h, LE_FORM_EVENT, EE_SCREENS_OP_CHECKBOX, control, 0);
-    change_option(h, option, checked);
-    lock(h, EE_SCREENS_LE_WRITE_UNLOCK);
+    write_options(h, |h| {
+        let checked = op(h, LE_FORM_EVENT, EE_SCREENS_OP_CHECKBOX, control, 0);
+        change_option(h, option, checked);
+    });
 }
 /// A combo box option's event: its selection (none: nothing, not even the lock), under the write lock.
 fn change_selection<H: LobbyHost + ?Sized>(h: &mut H, option: i32, control: u32) {
@@ -1440,162 +1456,162 @@ fn change_selection<H: LobbyHost + ?Sized>(h: &mut H, option: i32, control: u32)
     if !ok {
         return;
     }
-    lock(h, EE_SCREENS_LE_WRITE_LOCK);
-    change_option(h, option, selection);
-    lock(h, EE_SCREENS_LE_WRITE_UNLOCK);
+    write_options(h, |h| {
+        change_option(h, option, selection);
+    });
 }
 
 /// Step the player colour up or down, wrapping in 16, and send it.
 fn change_colour<H: LobbyHost + ?Sized>(h: &mut H, s: &Mutex<LobbyForm>, control: u32, up: bool) {
-    lock(h, EE_SCREENS_LE_WRITE_LOCK);
-    let mut p = lobby_player(h, control.wrapping_sub(LE_COLOUR) as u32);
-    let colour = {
-        let mut st = s.lock().unwrap();
-        let c = &mut st.colours[control.wrapping_sub(LE_COLOUR) as usize];
-        *c = if up {
-            if c.wrapping_add(1) >= 16 {
-                0
+    write_options(h, |h| {
+        let mut p = lobby_player(h, control.wrapping_sub(LE_COLOUR) as u32);
+        let colour = {
+            let mut st = s.lock().unwrap();
+            let c = &mut st.colours[control.wrapping_sub(LE_COLOUR) as usize];
+            *c = if up {
+                if c.wrapping_add(1) >= 16 {
+                    0
+                } else {
+                    *c + 1
+                }
+            } else if *c == 0 {
+                15
             } else {
-                *c + 1
-            }
-        } else if *c == 0 {
-            15
-        } else {
-            *c - 1
+                *c - 1
+            };
+            *c
         };
-        *c
-    };
-    p.r.color = colour;
-    player_info(h, LE_INFO_COLOUR, p.r.slot, p.r.color as u32);
-    put_lobby_player(h, p.r.slot, &p);
-    lock(h, EE_SCREENS_LE_WRITE_UNLOCK);
+        p.r.color = colour;
+        player_info(h, LE_INFO_COLOUR, p.r.slot, p.r.color as u32);
+        put_lobby_player(h, p.r.slot, &p);
+    });
 }
 
 /// `EEUIELEChangePlayerType`: the host asks before booting a human from a slot, other changes apply and are sent at
 /// once; a client can only switch its own slot between player and observer.
 fn change_player_type<H: LobbyHost + ?Sized>(h: &mut H, s: &Mutex<LobbyForm>, control: u32) {
-    lock(h, EE_SCREENS_LE_WRITE_LOCK);
-    let mut p = lobby_player(h, control.wrapping_sub(LE_TYPE) as u32);
-    let (ok, selection) = h.selection(LE_FORM_EVENT, control);
-    if ok {
-        let mut selection = selection as u32;
-        let mut ask = false;
-        let mut changed = false;
-        if is_server(h) && !p.r.is_local {
-            let mut menu = s.lock().unwrap().menus[p.r.slot as usize];
-            changed = p.r.kind != lobby::player_type_from_menu(selection, menu) as u32;
-            if changed {
-                if p.r.kind == LE_HUMAN || p.r.kind == LE_OBSERVER {
-                    ask = true;
-                    // a joined human's box lists its name first (menu 2, or 5 in scenarios): skip that entry and map
-                    // the rest through the same menu without the name (1 or 4); picking the name changes nothing
-                    if menu == 2 || menu == 5 {
-                        if selection == 0 {
-                            changed = false;
+    write_options(h, |h| {
+        let mut p = lobby_player(h, control.wrapping_sub(LE_TYPE) as u32);
+        let (ok, selection) = h.selection(LE_FORM_EVENT, control);
+        if ok {
+            let mut selection = selection as u32;
+            let mut ask = false;
+            let mut changed = false;
+            if is_server(h) && !p.r.is_local {
+                let mut menu = s.lock().unwrap().menus[p.r.slot as usize];
+                changed = p.r.kind != lobby::player_type_from_menu(selection, menu) as u32;
+                if changed {
+                    if p.r.kind == LE_HUMAN || p.r.kind == LE_OBSERVER {
+                        ask = true;
+                        // a joined human's box lists its name first (menu 2, or 5 in scenarios): skip that entry and map
+                        // the rest through the same menu without the name (1 or 4); picking the name changes nothing
+                        if menu == 2 || menu == 5 {
+                            if selection == 0 {
+                                changed = false;
+                            }
+                            selection = selection.wrapping_sub(1);
+                            menu = if menu == 2 { 1 } else { 4 };
                         }
-                        selection = selection.wrapping_sub(1);
-                        menu = if menu == 2 { 1 } else { 4 };
+                    }
+                    if changed {
+                        p.r.kind = lobby::player_type_from_menu(selection, menu) as u32;
                     }
                 }
-                if changed {
-                    p.r.kind = lobby::player_type_from_menu(selection, menu) as u32;
-                }
-            }
-        } else {
-            match p.r.kind {
-                1 => changed = selection != 0,
-                2 => changed = selection != 1,
-                _ => {}
-            }
-            if changed {
-                match selection {
-                    0 => p.r.kind = LE_HUMAN,
-                    1 => p.r.kind = LE_OBSERVER,
+            } else {
+                match p.r.kind {
+                    1 => changed = selection != 0,
+                    2 => changed = selection != 1,
                     _ => {}
                 }
+                if changed {
+                    match selection {
+                        0 => p.r.kind = LE_HUMAN,
+                        1 => p.r.kind = LE_OBSERVER,
+                        _ => {}
+                    }
+                }
+            }
+            if changed {
+                if ask {
+                    h.put_player(EE_SCREENS_LE_SOURCE_BOOT, 0, &p);
+                    let text = h.string(LE_IDS_BOOT);
+                    h.put_text(LE_FORM_LOBBY, EE_SCREENS_TEXT_LE_BOOT_QUESTION, 0, &text);
+                } else {
+                    put_lobby_player(h, p.r.slot, &p);
+                    let host = lobby_player(h, 0);
+                    show_player(h, s, &p, &host, 0);
+                    player_info(h, LE_INFO_TYPE, p.r.slot, p.r.kind as u32);
+                }
             }
         }
-        if changed {
-            if ask {
-                h.put_player(EE_SCREENS_LE_SOURCE_BOOT, 0, &p);
-                let text = h.string(LE_IDS_BOOT);
-                h.put_text(LE_FORM_LOBBY, EE_SCREENS_TEXT_LE_BOOT_QUESTION, 0, &text);
-            } else {
-                put_lobby_player(h, p.r.slot, &p);
-                let host = lobby_player(h, 0);
-                show_player(h, s, &p, &host, 0);
-                player_info(h, LE_INFO_TYPE, p.r.slot, p.r.kind as u32);
-            }
-        }
-    }
-    lock(h, EE_SCREENS_LE_WRITE_UNLOCK);
+    });
 }
 
 /// `EEUIELEChangeReady`: the local player ready or not (the host also its computer slots), refused on a taken colour;
 /// sent, the rows redrawn, Cancel hidden while ready.
 fn change_ready<H: LobbyHost + ?Sized>(h: &mut H, control: u32, s: &Mutex<LobbyForm>) {
-    lock(h, EE_SCREENS_LE_WRITE_LOCK);
-    let mut p = lobby_player(h, control.wrapping_sub(LE_READY) as u32);
-    let checked = |h: &mut H| op(h, LE_FORM_EVENT, EE_SCREENS_OP_CHECKBOX, control, 0) != 0;
-    if checked(h) != p.r.is_ready {
-        if checked(h) && !is_color_unique(h, p.r.color) {
-            let text = h.string(LE_IDS_COLOR_TAKEN);
-            message(h, &text);
-            let now = checked(h);
-            op(h, LE_FORM_EVENT, EE_SCREENS_OP_SET_CHECKBOX, control, !now as u32);
-        } else if is_server(h) {
-            for i in 0..16 {
-                p = lobby_player(h, i);
-                if !p.r.is_local && p.r.kind != LE_COMPUTER {
-                    continue;
+    write_options(h, |h| {
+        let mut p = lobby_player(h, control.wrapping_sub(LE_READY) as u32);
+        let checked = |h: &mut H| op(h, LE_FORM_EVENT, EE_SCREENS_OP_CHECKBOX, control, 0) != 0;
+        if checked(h) != p.r.is_ready {
+            if checked(h) && !is_color_unique(h, p.r.color) {
+                let text = h.string(LE_IDS_COLOR_TAKEN);
+                message(h, &text);
+                let now = checked(h);
+                op(h, LE_FORM_EVENT, EE_SCREENS_OP_SET_CHECKBOX, control, !now as u32);
+            } else if is_server(h) {
+                for i in 0..16 {
+                    p = lobby_player(h, i);
+                    if !p.r.is_local && p.r.kind != LE_COMPUTER {
+                        continue;
+                    }
+                    p.r.is_ready = checked(h);
+                    put_lobby_player(h, p.r.slot, &p);
+                    player_info(h, LE_INFO_READY, p.r.slot, p.r.is_ready as u32);
                 }
+            } else {
                 p.r.is_ready = checked(h);
                 put_lobby_player(h, p.r.slot, &p);
                 player_info(h, LE_INFO_READY, p.r.slot, p.r.is_ready as u32);
             }
-        } else {
-            p.r.is_ready = checked(h);
-            put_lobby_player(h, p.r.slot, &p);
-            player_info(h, LE_INFO_READY, p.r.slot, p.r.is_ready as u32);
-        }
-        if is_server(h) {
-            p = lobby_player(h, 0);
-            p.r.is_ready = checked(h);
-            for i in 1..16 {
-                let mut other = lobby_player(h, i);
-                if other.r.kind == LE_COMPUTER {
-                    other.r.is_ready = p.r.is_ready;
+            if is_server(h) {
+                p = lobby_player(h, 0);
+                p.r.is_ready = checked(h);
+                for i in 1..16 {
+                    let mut other = lobby_player(h, i);
+                    if other.r.kind == LE_COMPUTER {
+                        other.r.is_ready = p.r.is_ready;
+                    }
+                    show_player(h, s, &other, &p, LE_SHOW_ALL);
                 }
-                show_player(h, s, &other, &p, LE_SHOW_ALL);
+                show_player(h, s, &p, &p, LE_SHOW_ALL);
+                show_game_options(h, EE_SCREENS_LE_SOURCE_LOBBY, &p);
+            } else {
+                let other = lobby_player(h, 0);
+                show_player(h, s, &p, &other, LE_SHOW_ALL);
             }
-            show_player(h, s, &p, &p, LE_SHOW_ALL);
-            show_game_options(h, EE_SCREENS_LE_SOURCE_LOBBY, &p);
-        } else {
-            let other = lobby_player(h, 0);
-            show_player(h, s, &p, &other, LE_SHOW_ALL);
+            let mode = if checked(h) { LE_HIDDEN } else { LE_SHOWN };
+            show(h, LE_FORM_EVENT, LE_CANCEL, mode);
         }
-        let mode = if checked(h) { LE_HIDDEN } else { LE_SHOWN };
-        show(h, LE_FORM_EVENT, LE_CANCEL, mode);
-    }
-    lock(h, EE_SCREENS_LE_WRITE_UNLOCK);
+    });
 }
 
 /// The boot question answered yes: the slot's client booted, the slot reset (not ready, default citizens, no name or
 /// team, the classic engine) to the chosen type.
 fn boot_yes<H: LobbyHost + ?Sized>(h: &mut H) {
     let mut p = h.player(EE_SCREENS_LE_SOURCE_BOOT, 0);
-    lock(h, EE_SCREENS_LE_WRITE_LOCK);
-    p.r.is_ready = false;
-    p.r.citizens = rule(h, EE_SCREENS_LE_RULE_STARTING_CITIZENS, 0) as u32;
-    p.name.clear();
-    p.r.ping = 0.0;
-    p.r.team = 0;
-    p.r.engine = 0; // port: kEECPChoiceClassic
-    h.put_player(EE_SCREENS_LE_SOURCE_BOOT, 0, &p);
-    op(h, LE_FORM_LOBBY, EE_SCREENS_GAME_LE_BOOT_REFUSE, p.r.kind as u32, 0);
-    put_lobby_player(h, p.r.slot, &p);
-    op(h, LE_FORM_LOBBY, EE_SCREENS_GAME_LE_BOOT_FREE, 0, 0);
-    lock(h, EE_SCREENS_LE_WRITE_UNLOCK);
+    write_options(h, |h| {
+        p.r.is_ready = false;
+        p.r.citizens = rule(h, EE_SCREENS_LE_RULE_STARTING_CITIZENS, 0) as u32;
+        p.name.clear();
+        p.r.ping = 0.0;
+        p.r.team = 0;
+        p.r.engine = 0; // port: kEECPChoiceClassic
+        h.put_player(EE_SCREENS_LE_SOURCE_BOOT, 0, &p);
+        op(h, LE_FORM_LOBBY, EE_SCREENS_GAME_LE_BOOT_REFUSE, p.r.kind as u32, 0);
+        put_lobby_player(h, p.r.slot, &p);
+        op(h, LE_FORM_LOBBY, EE_SCREENS_GAME_LE_BOOT_FREE, 0, 0);
+    });
 }
 
 /// The boot question answered no: the slot's type box back on its first line.
@@ -1608,26 +1624,26 @@ fn boot_no<H: LobbyHost + ?Sized>(h: &mut H) {
 /// `EEUIELEStart`: the game started when the checks pass: the server closed to new players, start loading sent with
 /// a random seed, the options saved as the last game's, Start hidden.
 fn start<H: LobbyHost + ?Sized>(h: &mut H) {
-    lock(h, EE_SCREENS_LE_READ_LOCK);
-    if check_start(h) {
-        let (mut humans, mut players) = (0u8, 0u8);
-        for i in 0..16 {
-            let k = lobby_player(h, i).r.kind;
-            if k == LE_HUMAN || k == LE_OBSERVER {
-                humans = humans.wrapping_add(1);
+    read_options(h, |h| {
+        if check_start(h) {
+            let (mut humans, mut players) = (0u8, 0u8);
+            for i in 0..16 {
+                let k = lobby_player(h, i).r.kind;
+                if k == LE_HUMAN || k == LE_OBSERVER {
+                    humans = humans.wrapping_add(1);
+                }
+                if k == LE_OPEN || k == LE_HUMAN || k == LE_OBSERVER {
+                    players = players.wrapping_add(1);
+                }
             }
-            if k == LE_OPEN || k == LE_HUMAN || k == LE_OBSERVER {
-                players = players.wrapping_add(1);
-            }
+            op(h, LE_FORM_LOBBY, EE_SCREENS_GAME_LE_START_SERVER, humans as u32, players as u32);
+            op(h, LE_FORM_LOBBY, EE_SCREENS_OP_SRAND_TIME, 0, 0);
+            let seed = op(h, LE_FORM_LOBBY, EE_SCREENS_OP_RAND, 0, 0);
+            op(h, LE_FORM_LOBBY, EE_SCREENS_GAME_LE_START_LOADING, humans as u32, seed);
+            op(h, LE_FORM_LOBBY, EE_SCREENS_GAME_LE_SAVE_LAST_OPTIONS, 0, 0);
+            show(h, LE_FORM_EVENT, LE_START, LE_HIDDEN);
         }
-        op(h, LE_FORM_LOBBY, EE_SCREENS_GAME_LE_START_SERVER, humans as u32, players as u32);
-        op(h, LE_FORM_LOBBY, EE_SCREENS_OP_SRAND_TIME, 0, 0);
-        let seed = op(h, LE_FORM_LOBBY, EE_SCREENS_OP_RAND, 0, 0);
-        op(h, LE_FORM_LOBBY, EE_SCREENS_GAME_LE_START_LOADING, humans as u32, seed);
-        op(h, LE_FORM_LOBBY, EE_SCREENS_GAME_LE_SAVE_LAST_OPTIONS, 0, 0);
-        show(h, LE_FORM_EVENT, LE_START, LE_HIDDEN);
-    }
-    lock(h, EE_SCREENS_LE_READ_UNLOCK);
+    });
 }
 
 /// A load screen's open event: the file list on the folder (the last name preselected), Cancel and Load hooked up
@@ -1671,10 +1687,10 @@ pub fn dispatch<H: LobbyHost + ?Sized>(h: &mut H, s: &Mutex<LobbyForm>, event: u
         EE_SCREENS_LE_CANCEL_LOAD => {
             op(h, LE_FORM_EVENT, EE_SCREENS_OP_OPEN_EVENT, LE_FORM_LOAD, 0);
             op(h, LE_FORM_EVENT, EE_SCREENS_OP_POP, 0, 0);
-            lock(h, EE_SCREENS_LE_WRITE_LOCK);
-            let load_type = s.lock().unwrap().cancel_load_type;
-            op(h, LE_FORM_LOBBY, EE_SCREENS_GAME_LE_SET_OPTION, LE_OPTION_LOAD_TYPE, load_type as u32);
-            lock(h, EE_SCREENS_LE_WRITE_UNLOCK);
+            write_options(h, |h| {
+                let load_type = s.lock().unwrap().cancel_load_type;
+                op(h, LE_FORM_LOBBY, EE_SCREENS_GAME_LE_SET_OPTION, LE_OPTION_LOAD_TYPE, load_type as u32);
+            });
             refresh(h, s);
         }
         EE_SCREENS_LE_LOAD_SAVED_GAME | EE_SCREENS_LE_LOAD_SCENARIO => {
@@ -1693,34 +1709,34 @@ pub fn dispatch<H: LobbyHost + ?Sized>(h: &mut H, s: &Mutex<LobbyForm>, event: u
         EE_SCREENS_LE_OPEN_LOAD_SAVED_GAME => open_load(h, false),
         EE_SCREENS_LE_OPEN_LOAD_SCENARIO => open_load(h, true),
         EE_SCREENS_LE_CITIZENS => {
-            lock(h, EE_SCREENS_LE_WRITE_LOCK);
-            let control = entity(h);
-            let (ok, selection) = h.selection(LE_FORM_EVENT, control);
-            if ok {
-                let mut p = lobby_player(h, control.wrapping_sub(LE_CITIZENS) as u32);
-                if (p.r.citizens as u32).wrapping_sub(1) != selection {
-                    p.r.citizens = selection.wrapping_add(1) as u32;
-                    player_info(h, LE_INFO_CITIZENS, p.r.slot, p.r.citizens as u32);
-                    put_lobby_player(h, p.r.slot, &p);
-                }
-            }
-            lock(h, EE_SCREENS_LE_WRITE_UNLOCK);
-        }
-        EE_SCREENS_LE_ENGINE => {
-            lock(h, EE_SCREENS_LE_WRITE_LOCK);
-            let control = entity(h);
-            if is_server(h) {
+            write_options(h, |h| {
+                let control = entity(h);
                 let (ok, selection) = h.selection(LE_FORM_EVENT, control);
-                if ok && selection < rule(h, EE_SCREENS_LE_RULE_ENGINES, 0) {
-                    let mut p = lobby_player(h, control.wrapping_sub(LE_ENGINE) as u32);
-                    if p.r.kind == LE_COMPUTER && p.r.engine != selection as u32 {
-                        p.r.engine = selection as u32;
-                        player_info(h, LE_INFO_ENGINE, p.r.slot, p.r.engine as u32);
+                if ok {
+                    let mut p = lobby_player(h, control.wrapping_sub(LE_CITIZENS) as u32);
+                    if (p.r.citizens as u32).wrapping_sub(1) != selection {
+                        p.r.citizens = selection.wrapping_add(1) as u32;
+                        player_info(h, LE_INFO_CITIZENS, p.r.slot, p.r.citizens as u32);
                         put_lobby_player(h, p.r.slot, &p);
                     }
                 }
-            }
-            lock(h, EE_SCREENS_LE_WRITE_UNLOCK);
+            });
+        }
+        EE_SCREENS_LE_ENGINE => {
+            write_options(h, |h| {
+                let control = entity(h);
+                if is_server(h) {
+                    let (ok, selection) = h.selection(LE_FORM_EVENT, control);
+                    if ok && selection < rule(h, EE_SCREENS_LE_RULE_ENGINES, 0) {
+                        let mut p = lobby_player(h, control.wrapping_sub(LE_ENGINE) as u32);
+                        if p.r.kind == LE_COMPUTER && p.r.engine != selection as u32 {
+                            p.r.engine = selection as u32;
+                            player_info(h, LE_INFO_ENGINE, p.r.slot, p.r.engine as u32);
+                            put_lobby_player(h, p.r.slot, &p);
+                        }
+                    }
+                }
+            });
         }
         EE_SCREENS_LE_CANCEL => {
             let close = op(h, LE_FORM_LOBBY, EE_SCREENS_GAME_LE_WON_REJOIN, 0, 0) != 0;
@@ -1739,16 +1755,16 @@ pub fn dispatch<H: LobbyHost + ?Sized>(h: &mut H, s: &Mutex<LobbyForm>, event: u
             change_colour(h, s, control, event == EE_SCREENS_LE_COLOR_UP);
         }
         EE_SCREENS_LE_TEAM => {
-            lock(h, EE_SCREENS_LE_WRITE_LOCK);
-            let control = entity(h);
-            let mut p = lobby_player(h, control.wrapping_sub(LE_TEAM) as u32);
-            let (ok, selection) = h.selection(LE_FORM_EVENT, control);
-            if ok {
-                p.r.team = selection as u32;
-                player_info(h, LE_INFO_TEAM, p.r.slot, p.r.team as u32);
-                put_lobby_player(h, p.r.slot, &p);
-            }
-            lock(h, EE_SCREENS_LE_WRITE_UNLOCK);
+            write_options(h, |h| {
+                let control = entity(h);
+                let mut p = lobby_player(h, control.wrapping_sub(LE_TEAM) as u32);
+                let (ok, selection) = h.selection(LE_FORM_EVENT, control);
+                if ok {
+                    p.r.team = selection as u32;
+                    player_info(h, LE_INFO_TEAM, p.r.slot, p.r.team as u32);
+                    put_lobby_player(h, p.r.slot, &p);
+                }
+            });
         }
         EE_SCREENS_LE_PLAYER_TYPE => {
             let control = entity(h);
@@ -1759,60 +1775,60 @@ pub fn dispatch<H: LobbyHost + ?Sized>(h: &mut H, s: &Mutex<LobbyForm>, event: u
             change_ready(h, control, s);
         }
         EE_SCREENS_LE_VICTORY => {
-            lock(h, EE_SCREENS_LE_WRITE_LOCK);
-            let control = entity(h);
-            let checked = op(h, LE_FORM_EVENT, EE_SCREENS_OP_CHECKBOX, control, 0) != 0;
-            if checked != h.options(EE_SCREENS_LE_SOURCE_LOBBY).victory {
-                op(h, LE_FORM_LOBBY, EE_SCREENS_GAME_LE_SEND_OPTION, LE_OPTION_VICTORY, checked as u32);
-                op(h, LE_FORM_LOBBY, EE_SCREENS_GAME_LE_SET_OPTION, LE_OPTION_VICTORY, checked as u32);
-            }
-            lock(h, EE_SCREENS_LE_WRITE_UNLOCK);
+            write_options(h, |h| {
+                let control = entity(h);
+                let checked = op(h, LE_FORM_EVENT, EE_SCREENS_OP_CHECKBOX, control, 0) != 0;
+                if checked != h.options(EE_SCREENS_LE_SOURCE_LOBBY).victory {
+                    op(h, LE_FORM_LOBBY, EE_SCREENS_GAME_LE_SEND_OPTION, LE_OPTION_VICTORY, checked as u32);
+                    op(h, LE_FORM_LOBBY, EE_SCREENS_GAME_LE_SET_OPTION, LE_OPTION_VICTORY, checked as u32);
+                }
+            });
         }
         EE_SCREENS_LE_GAME_TYPE => {
             let control = entity(h);
             let (ok, selection) = h.selection(LE_FORM_EVENT, control);
             if ok {
-                lock(h, EE_SCREENS_LE_WRITE_LOCK);
-                let load_type = h.options(EE_SCREENS_LE_SOURCE_LOBBY).load_type;
-                match lobby_options::game_type_action(selection as u32, load_type) {
-                    a @ (EE_SCREENS_GAME_TYPE_SCENARIO | EE_SCREENS_GAME_TYPE_SAVED_GAME) => {
-                        let open = if a == EE_SCREENS_GAME_TYPE_SCENARIO {
-                            EE_SCREENS_LE_OPEN_LOAD_SCENARIO
-                        } else {
-                            EE_SCREENS_LE_OPEN_LOAD_SAVED_GAME
-                        };
-                        op(h, LE_FORM_EVENT, EE_SCREENS_OP_OPEN_EVENT, LE_FORM_LOAD, open);
-                        op(h, LE_FORM_EVENT, EE_SCREENS_OP_PUSH, LE_FORM_LOAD, 0);
-                        let load_type = h.options(EE_SCREENS_LE_SOURCE_LOBBY).load_type;
-                        s.lock().unwrap().cancel_load_type = load_type;
-                    }
-                    EE_SCREENS_GAME_TYPE_RANDOM_MAP => {
-                        op(h, LE_FORM_LOBBY, EE_SCREENS_GAME_LE_SEND_OPTION, 0, 0);
-                        op(h, LE_FORM_LOBBY, EE_SCREENS_GAME_LE_RANDOM_MAP_OPTIONS, 0, 0);
-                        let host = lobby_player(h, 0);
-                        show_game_options(h, EE_SCREENS_LE_SOURCE_COPY, &host);
-                        for i in 0..16 {
-                            let p = lobby_player(h, i);
-                            show_player(h, s, &p, &host, LE_SHOW_ALL);
+                write_options(h, |h| {
+                    let load_type = h.options(EE_SCREENS_LE_SOURCE_LOBBY).load_type;
+                    match lobby_options::game_type_action(selection as u32, load_type) {
+                        a @ (EE_SCREENS_GAME_TYPE_SCENARIO | EE_SCREENS_GAME_TYPE_SAVED_GAME) => {
+                            let open = if a == EE_SCREENS_GAME_TYPE_SCENARIO {
+                                EE_SCREENS_LE_OPEN_LOAD_SCENARIO
+                            } else {
+                                EE_SCREENS_LE_OPEN_LOAD_SAVED_GAME
+                            };
+                            op(h, LE_FORM_EVENT, EE_SCREENS_OP_OPEN_EVENT, LE_FORM_LOAD, open);
+                            op(h, LE_FORM_EVENT, EE_SCREENS_OP_PUSH, LE_FORM_LOAD, 0);
+                            let load_type = h.options(EE_SCREENS_LE_SOURCE_LOBBY).load_type;
+                            s.lock().unwrap().cancel_load_type = load_type;
                         }
+                        EE_SCREENS_GAME_TYPE_RANDOM_MAP => {
+                            op(h, LE_FORM_LOBBY, EE_SCREENS_GAME_LE_SEND_OPTION, 0, 0);
+                            op(h, LE_FORM_LOBBY, EE_SCREENS_GAME_LE_RANDOM_MAP_OPTIONS, 0, 0);
+                            let host = lobby_player(h, 0);
+                            show_game_options(h, EE_SCREENS_LE_SOURCE_COPY, &host);
+                            for i in 0..16 {
+                                let p = lobby_player(h, i);
+                                show_player(h, s, &p, &host, LE_SHOW_ALL);
+                            }
+                        }
+                        _ => {}
                     }
-                    _ => {}
-                }
-                lock(h, EE_SCREENS_LE_WRITE_UNLOCK);
+                });
             }
         }
         EE_SCREENS_LE_MAP_TYPE => {
             let control = entity(h);
             let (ok, selection) = h.selection(LE_FORM_EVENT, control);
             if ok {
-                lock(h, EE_SCREENS_LE_WRITE_LOCK);
-                let name = h.text(LE_FORM_LOBBY, EE_SCREENS_TEXT_LE_GENERATOR_NAME, selection);
-                let current = h.text(LE_FORM_LOBBY, EE_SCREENS_TEXT_LE_MAP_TYPE, EE_SCREENS_LE_SOURCE_LOBBY);
-                if lobby_options::map_type_changed(&name, &current) {
-                    h.put_text(LE_FORM_LOBBY, EE_SCREENS_TEXT_LE_SEND_MAP_TYPE, selection, &name);
-                    h.put_text(LE_FORM_LOBBY, EE_SCREENS_TEXT_LE_MAP_TYPE, EE_SCREENS_LE_SOURCE_LOBBY, &name);
-                }
-                lock(h, EE_SCREENS_LE_WRITE_UNLOCK);
+                write_options(h, |h| {
+                    let name = h.text(LE_FORM_LOBBY, EE_SCREENS_TEXT_LE_GENERATOR_NAME, selection);
+                    let current = h.text(LE_FORM_LOBBY, EE_SCREENS_TEXT_LE_MAP_TYPE, EE_SCREENS_LE_SOURCE_LOBBY);
+                    if lobby_options::map_type_changed(&name, &current) {
+                        h.put_text(LE_FORM_LOBBY, EE_SCREENS_TEXT_LE_SEND_MAP_TYPE, selection, &name);
+                        h.put_text(LE_FORM_LOBBY, EE_SCREENS_TEXT_LE_MAP_TYPE, EE_SCREENS_LE_SOURCE_LOBBY, &name);
+                    }
+                });
             }
         }
         EE_SCREENS_LE_MAP_SIZE..=EE_SCREENS_LE_SPEED => {

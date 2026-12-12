@@ -135,44 +135,53 @@ fn set_player(h: &mut impl UiHost, p: EeScreensManagerPlayer) {
 /// defaults, a ready local human in slot 0 (colour 0) and ready computers in slots 1..15 (colour = slot), each
 /// with the default starting citizens; then the load.
 pub fn start_scenario_editor(h: &mut impl UiHost) {
-    h.op(EE_SCREENS_UM_OP_LOBBY_LOCK, 1, 0, 0);
-    h.op(EE_SCREENS_UM_OP_EDITOR_ON, 0, 0, 0);
-    h.op(EE_SCREENS_UM_OP_NEW_SERVER, 0, 0, 0);
-    h.op(EE_SCREENS_UM_OP_LOBBY_DEFAULTS, 0, 0, 0);
-    h.op(EE_SCREENS_UM_OP_NAME, 0, 0, 0);
-    let citizens = h.op(EE_SCREENS_UM_OP_CITIZENS, 0, 0, 0) as u32;
-    set_player(
+    crate::screens::game_calls::with_lobby_options(
         h,
-        EeScreensManagerPlayer {
-            slot: 0,
-            color: 0,
-            kind: 1,
-            starting_citizens: citizens,
-            is_local: 1,
-            is_ready: 1,
-            name: 0,
-            reserved: 0,
+        |h| {
+            h.op(EE_SCREENS_UM_OP_LOBBY_LOCK, 1, 0, 0);
+        },
+        |h| {
+            h.op(EE_SCREENS_UM_OP_LOBBY_LOCK, 0, 0, 0);
+        },
+        |h| {
+            h.op(EE_SCREENS_UM_OP_EDITOR_ON, 0, 0, 0);
+            h.op(EE_SCREENS_UM_OP_NEW_SERVER, 0, 0, 0);
+            h.op(EE_SCREENS_UM_OP_LOBBY_DEFAULTS, 0, 0, 0);
+            h.op(EE_SCREENS_UM_OP_NAME, 0, 0, 0);
+            let citizens = h.op(EE_SCREENS_UM_OP_CITIZENS, 0, 0, 0) as u32;
+            set_player(
+                h,
+                EeScreensManagerPlayer {
+                    slot: 0,
+                    color: 0,
+                    kind: 1,
+                    starting_citizens: citizens,
+                    is_local: 1,
+                    is_ready: 1,
+                    name: 0,
+                    reserved: 0,
+                },
+            );
+            h.op(EE_SCREENS_UM_OP_NAME, 1, 0, 0);
+            for slot in 1..16u32 {
+                let citizens = h.op(EE_SCREENS_UM_OP_CITIZENS, 0, 0, 0) as u32;
+                set_player(
+                    h,
+                    EeScreensManagerPlayer {
+                        slot,
+                        color: slot,
+                        kind: 0,
+                        starting_citizens: citizens,
+                        is_local: 0,
+                        is_ready: 1,
+                        name: 1,
+                        reserved: 0,
+                    },
+                );
+            }
+            h.op(EE_SCREENS_UM_OP_SERVER_LOAD, 0, 0, 0);
         },
     );
-    h.op(EE_SCREENS_UM_OP_NAME, 1, 0, 0);
-    for slot in 1..16u32 {
-        let citizens = h.op(EE_SCREENS_UM_OP_CITIZENS, 0, 0, 0) as u32;
-        set_player(
-            h,
-            EeScreensManagerPlayer {
-                slot,
-                color: slot,
-                kind: 0,
-                starting_citizens: citizens,
-                is_local: 0,
-                is_ready: 1,
-                name: 1,
-                reserved: 0,
-            },
-        );
-    }
-    h.op(EE_SCREENS_UM_OP_SERVER_LOAD, 0, 0, 0);
-    h.op(EE_SCREENS_UM_OP_LOBBY_LOCK, 0, 0, 0);
 }
 
 #[cfg(test)]

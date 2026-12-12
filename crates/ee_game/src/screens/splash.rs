@@ -50,36 +50,45 @@ pub trait SplashHost {
 /// observer slot (its name, a full-opacity bar in its colour, white for an observer, at 0) and the rows' backdrop
 /// down to the last row, or no backdrop.
 fn open<H: SplashHost + ?Sized>(h: &mut H) {
-    h.call(EE_SCREENS_GAME_SS_LOCK, 1, 0, 0, 0);
-    let mut title = h.text(EE_SCREENS_TEXT_SS_TITLE, 0);
-    let copyright = h.text(EE_SCREENS_TEXT_SS_COPYRIGHT, 0);
-    title.extend_from_slice(&h.text(EE_SCREENS_TEXT_SS_SUFFIX, 0));
-    h.put_text(EE_SCREENS_TEXT_LABEL, SS_REGISTERED_TO, &title);
-    h.put_text(EE_SCREENS_TEXT_LABEL, SS_COPYRIGHT, &copyright);
-    if h.call(EE_SCREENS_GAME_SS_HUMANS, 0, 0, 0, 0) > 1 {
-        let mut count: u32 = 0;
-        for slot in 0..16 {
-            let player = h.call(EE_SCREENS_GAME_SS_PLAYER, slot, 0, 0, 0);
-            if player & 1 << 8 != 0 {
-                h.call(EE_SCREENS_GAME_SS_LOCAL, count, 0, 0, 0);
+    crate::screens::game_calls::with_lobby_options(
+        h,
+        |h| {
+            h.call(EE_SCREENS_GAME_SS_LOCK, 1, 0, 0, 0);
+        },
+        |h| {
+            h.call(EE_SCREENS_GAME_SS_LOCK, 0, 0, 0, 0);
+        },
+        |h| {
+            let mut title = h.text(EE_SCREENS_TEXT_SS_TITLE, 0);
+            let copyright = h.text(EE_SCREENS_TEXT_SS_COPYRIGHT, 0);
+            title.extend_from_slice(&h.text(EE_SCREENS_TEXT_SS_SUFFIX, 0));
+            h.put_text(EE_SCREENS_TEXT_LABEL, SS_REGISTERED_TO, &title);
+            h.put_text(EE_SCREENS_TEXT_LABEL, SS_COPYRIGHT, &copyright);
+            if h.call(EE_SCREENS_GAME_SS_HUMANS, 0, 0, 0, 0) > 1 {
+                let mut count: u32 = 0;
+                for slot in 0..16 {
+                    let player = h.call(EE_SCREENS_GAME_SS_PLAYER, slot, 0, 0, 0);
+                    if player & 1 << 8 != 0 {
+                        h.call(EE_SCREENS_GAME_SS_LOCAL, count, 0, 0, 0);
+                    }
+                    let kind = player & 0xff;
+                    if kind != SS_TYPE_HUMAN && kind != SS_TYPE_OBSERVER {
+                        continue;
+                    }
+                    let (label, bar) = (count + 4, count + 0x14);
+                    h.call(EE_SCREENS_OP_SHOW, label, SS_SHOWN, 0, 0);
+                    let name = h.text(EE_SCREENS_TEXT_SS_NAME, slot);
+                    h.put_text(EE_SCREENS_TEXT_LABEL, label, &name);
+                    h.call(EE_SCREENS_OP_SHOW, bar, SS_SHOWN, 0, 0);
+                    h.init_bar(bar, (kind == SS_TYPE_HUMAN).then_some(slot));
+                    count += 1;
+                }
+                h.layout_rows(Some(count + 3));
+            } else {
+                h.layout_rows(None);
             }
-            let kind = player & 0xff;
-            if kind != SS_TYPE_HUMAN && kind != SS_TYPE_OBSERVER {
-                continue;
-            }
-            let (label, bar) = (count + 4, count + 0x14);
-            h.call(EE_SCREENS_OP_SHOW, label, SS_SHOWN, 0, 0);
-            let name = h.text(EE_SCREENS_TEXT_SS_NAME, slot);
-            h.put_text(EE_SCREENS_TEXT_LABEL, label, &name);
-            h.call(EE_SCREENS_OP_SHOW, bar, SS_SHOWN, 0, 0);
-            h.init_bar(bar, (kind == SS_TYPE_HUMAN).then_some(slot));
-            count += 1;
-        }
-        h.layout_rows(Some(count + 3));
-    } else {
-        h.layout_rows(None);
-    }
-    h.call(EE_SCREENS_GAME_SS_LOCK, 0, 0, 0, 0);
+        },
+    );
 }
 
 /// The loading screen's event; `None` for another form's.

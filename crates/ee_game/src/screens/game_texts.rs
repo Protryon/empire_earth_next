@@ -5,7 +5,7 @@
 
 use crate::screens::chat::EE_SCREENS_TEXT_CH_CHEAT;
 use crate::screens::civ_choice::EE_SCREENS_TEXT_PDCS_LOAD;
-use crate::screens::game_calls::{new_local_server, string};
+use crate::screens::game_calls::{new_local_server, string, with_lobby_options};
 use crate::screens::game_cpp::{
     Cpp, EeScreensShimLongOut as OutL, EeScreensShimOut as Out, EeScreensShimPtrOut as OutPtr,
     EeScreensShimText as Text,
@@ -264,11 +264,11 @@ fn load_saved_game<C: Cpp + ?Sized>(c: &mut C, p: &[&[u8]]) -> u32 {
             c.spec_delete(file);
             return 0;
         }
-        c.lobby_options_write_lock();
-        c.lobby_options_set_defaults();
-        c.lobby_options_set_load_type(2);
-        c.lobby_options_map_type_from_spec(file);
-        c.lobby_options_write_unlock();
+        with_lobby_options(c, Cpp::lobby_options_write_lock, Cpp::lobby_options_write_unlock, |c| {
+            c.lobby_options_set_defaults();
+            c.lobby_options_set_load_type(2);
+            c.lobby_options_map_type_from_spec(file);
+        });
         c.load_saved_game_name_from_spec(file);
         c.spec_delete(file);
         c.game_state_single();
