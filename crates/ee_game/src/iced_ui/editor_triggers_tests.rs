@@ -65,6 +65,7 @@ impl FakeTriggersHost {
             (30310, "Owner"),
             (30313, "Min"),
             (30314, "Max"),
+            (30315, "Dynamic"),
             (30321, "Object Details"),
             (30323, "Select Area Type"),
             (30325, "Center Camera On Area"),
@@ -1058,18 +1059,11 @@ fn object_mode_radios_follow_selection_and_share_the_model_action() {
 #[test]
 fn object_fields_with_shared_ids_have_distinct_targets_and_captions() {
     let mut h = FakeTriggersHost::sample();
-    let ids = [
-        CTL_OBJECT_OWNER_COMBO,
-        CTL_OBJECT_FAMILY,
-        CTL_OBJECT_CLASS,
-        CTL_OBJECT_NEAR_MODE,
-        CTL_OBJECT_NEAR_OBJECT,
-        CTL_OBJECT_ATTR_CHECK,
-        CTL_OBJECT_ATTR_MIN,
-    ];
+    let ids =
+        [CTL_OBJECT_OWNER_COMBO, CTL_OBJECT_FAMILY, CTL_OBJECT_CLASS, CTL_OBJECT_NEAR_MODE, CTL_OBJECT_NEAR_OBJECT];
     assert_eq!(
         ids.map(|id| object_control_binding(id).unwrap()),
-        [(0x841, 0), (0x841, 1), (0x841, 2), (0x849, 0), (0x849, 1), (0x84a, 0), (0x84a, 1)]
+        [(0x841, 0), (0x841, 1), (0x841, 2), (0x849, 0), (0x849, 1)]
     );
     h.strings.insert(20538, "Family".into());
     h.strings.insert(30311, "Class".into());
@@ -1103,4 +1097,25 @@ fn object_fields_with_shared_ids_have_distinct_targets_and_captions() {
     );
     assert_eq!(screen.snapshot.detail_controls[0].selected, None);
     assert_eq!(screen.snapshot.detail_controls[1].selected, Some(3));
+}
+
+#[test]
+fn object_numeric_edits_and_flags_follow_the_model_and_are_visible_by_mode() {
+    let mut host = FakeTriggersHost::sample();
+    host.active_sub = Some(3);
+    host.object_mode = Some(ObjectMode::Map);
+    assert!(!Snapshot::read(&mut host).detail_controls.iter().any(|d| d.id == CTL_OBJECT_MIN_EDIT));
+    host.object_mode = Some(ObjectMode::Specification);
+    let mut screen = EditorTriggersScreen::new(synthetic_assets(), Snapshot::read(&mut host));
+    let item = screen.snapshot.detail_controls.iter().find(|d| d.id == CTL_OBJECT_MIN_EDIT).unwrap();
+    assert_eq!(item.rect, [341.0, 583.0, 390.0, 604.0]);
+    assert_eq!(
+        screen.update(Message::EditText { control: CTL_OBJECT_MIN_EDIT, text: "123456".into() }),
+        vec![Action::SetObjectNumber(ObjectNumber::Minimum, "12345".into())]
+    );
+    assert_eq!(
+        screen.update(Message::ClickDetailControl(0x844)),
+        vec![Action::SetObjectFlag(ObjectFlag::Dynamic, true)]
+    );
+    assert_eq!(screen.update(Message::CommitObjectCounts), vec![Action::CommitObjectCounts]);
 }

@@ -1364,11 +1364,9 @@ ops! {
         }
         0
     };
-    /// `e->ProcessEnterKey()`: the kind's, else the edit box's.
+    /// Edit boxes now all use the toolkit's Enter behavior.
     edit_virt_process_enter_key => |o, a, b, f| {
-        if !kind_virt(o, Ks::ProcessEnterKey, 0) {
-            direct::edit_call(o, crate::editobj::EeUiEditCall::ProcessEnterKey, 0, 0);
-        }
+        direct::edit_call(o, crate::editobj::EeUiEditCall::ProcessEnterKey, 0, 0);
         0
     };
     /// `s->ChangeRange(a)`: the kind's, else the slider's.

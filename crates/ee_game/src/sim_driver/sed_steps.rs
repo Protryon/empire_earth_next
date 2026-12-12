@@ -94,6 +94,26 @@ fn object_radio(word: &str) -> Option<crate::screens::editor_object::ObjectMode>
     }
 }
 
+fn object_number(word: &str) -> Option<crate::screens::editor_object::ObjectNumber> {
+    use crate::screens::editor_object::ObjectNumber;
+    match (word, strtoul_0(word)) {
+        ("%231", _) | (_, 0x837) => Some(ObjectNumber::Minimum),
+        ("%233", _) | (_, 0x838) => Some(ObjectNumber::Maximum),
+        ("%253", _) | (_, 0x84a) => Some(ObjectNumber::AttributeMin),
+        ("%255", _) | (_, 0x84c) => Some(ObjectNumber::AttributeMax),
+        _ => None,
+    }
+}
+
+fn object_flag(word: &str) -> Option<crate::screens::editor_object::ObjectFlag> {
+    use crate::screens::editor_object::ObjectFlag;
+    match (word, strtoul_0(word)) {
+        ("%234", _) | (_, 0x844) => Some(ObjectFlag::Dynamic),
+        ("%257", _) | (_, 0x857) => Some(ObjectFlag::Percent),
+        _ => None,
+    }
+}
+
 /// Scripted list selection clamps the requested index before calling SelectEntry, even
 /// when that leaves the selection unchanged. A stale iced click is handled separately.
 fn scripted_trigger_row(requested: u32, count: usize) -> Option<u32> {
@@ -563,6 +583,12 @@ pub fn step(w: &[String]) -> Step {
             #[cfg(not(test))]
             {
                 use crate::screens::editor_trigger::{ClauseEdit, TriggerFlag};
+                if let Some(flag) = object_flag(w1) {
+                    crate::screens::editor_form_ffi::update_model(x::editor(), |m| {
+                        flag.set(&mut m.object_fields, l(2) != 0)
+                    });
+                    return;
+                }
                 if let Some(slot) = match (w1, strtoul_0(w1)) {
                     ("%126", _) | (_, 0x9cc) => Some(0),
                     ("%127", _) | (_, 0x9cd) => Some(1),
@@ -1002,6 +1028,11 @@ pub fn step(w: &[String]) -> Step {
             let w2 = w.get(2).map_or("", |s| s.as_str());
             let text = if w2 == "-" { "" } else { w2 };
             #[cfg(not(test))]
+            if let Some(field) = object_number(w1) {
+                crate::screens::editor_form_ffi::update_model(x::editor(), |m| field.edit(&mut m.object_fields, text));
+                return;
+            }
+            #[cfg(not(test))]
             if let Some(slot) = match (w1, strtoul_0(w1)) {
                 ("%132", _) | (_, 0x9d2) => Some(0),
                 ("%133", _) | (_, 0x9d3) => Some(1),
@@ -1066,6 +1097,17 @@ pub fn step(w: &[String]) -> Step {
             h(O::ComboChange, b, &[]);
         }),
         "enter" => Box::new(|_: &mut Vec<String>| {
+            #[cfg(not(test))]
+            if matches!(
+                object_number(w1),
+                Some(
+                    crate::screens::editor_object::ObjectNumber::Minimum
+                        | crate::screens::editor_object::ObjectNumber::Maximum
+                )
+            ) {
+                crate::screens::editor_tabsx::commit_object_counts(x::editor());
+                return;
+            }
             if strtoul_0(w1) == 0x7db {
                 x::trigger_call(SETS_SELECT_NAME, 0);
             } else {
@@ -1286,6 +1328,8 @@ mod tests {
         assert_eq!(object_radio("0x835"), Some(ObjectMode::Specification));
         assert_eq!(object_radio("228"), None);
         assert_eq!(object_radio("%230"), None);
+        assert_eq!(object_number("%253"), object_number("0x84a"));
+        assert_eq!(object_flag("%234"), Some(crate::screens::editor_object::ObjectFlag::Dynamic));
     }
 
     #[test]

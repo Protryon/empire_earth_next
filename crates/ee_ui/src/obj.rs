@@ -352,7 +352,7 @@ pub enum EeUiOp {
     EditKey = 171,
     /// *Pure*: the scroll bar `a`'s `GetSlider()->GetMaxRange()`.
     BarMax = 172,
-    /// The virtual `ProcessEnterKey()` (the scenario editor's `EESETSAEditBox` overrides it).
+    /// The virtual `ProcessEnterKey()`.
     VirtProcessEnterKey = 173,
     /// `PlatClipboardSetText((const char*)a)` (the goldens trace the bytes' hash).
     ClipboardSet = 174,

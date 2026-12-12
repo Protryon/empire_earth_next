@@ -779,6 +779,9 @@ impl editor_triggers::EditorTriggersHost for LiveEditorTriggersHost {
     fn trigger_statement(&mut self) -> Option<crate::screens::editor_trigger::TriggerStatement> {
         self.1.trigger_statement
     }
+    fn object_fields(&mut self) -> crate::screens::editor_object::ObjectFields {
+        self.1.object_fields.clone()
+    }
     fn object_mode(&mut self) -> Option<crate::screens::editor_object::ObjectMode> {
         Some(self.1.object_mode)
     }
@@ -905,13 +908,10 @@ fn read_detail_controls(form: Cpp, sub: editor_triggers::TriggerSubScreen) -> Ve
         Sub::Triggers => {}
         Sub::Objects => {
             push(0x836, K::List, false);
-            for id in [0x837, 0x838, 0x84c, 0x84d] {
-                push(id, K::Edit, false);
-            }
             for id in [0x841, 0x842, 0x843, 0x847, 0x849, 0x84b, 0x84f, 0x851, 0x853, 0x854, 0x859] {
                 push(id, K::Combo, false);
             }
-            for id in [0x844, 0x846, 0x848, 0x84a, 0x84e, 0x850, 0x852, 0x857] {
+            for id in [0x846, 0x848, 0x84a, 0x84e, 0x850, 0x852] {
                 push(id, K::Check, false);
             }
         }
@@ -950,6 +950,15 @@ pub(crate) fn dispatch_editor_triggers_action(form: Cpp, action: editor_triggers
         }
         editor_triggers::Action::ChooseEntry(row) => {
             crate::screens::editor_tabsx::choose_trigger_entry(form as usize, row);
+        }
+        editor_triggers::Action::SetObjectNumber(field, text) => {
+            crate::screens::editor_form_ffi::update_model(form as usize, |m| field.edit(&mut m.object_fields, &text))
+        }
+        editor_triggers::Action::SetObjectFlag(flag, value) => {
+            crate::screens::editor_form_ffi::update_model(form as usize, |m| flag.set(&mut m.object_fields, value))
+        }
+        editor_triggers::Action::CommitObjectCounts => {
+            crate::screens::editor_tabsx::commit_object_counts(form as usize)
         }
         editor_triggers::Action::SetObjectMode(mode) => {
             crate::screens::scenario_editor_ffi::select_object_mode(form as usize, mode);

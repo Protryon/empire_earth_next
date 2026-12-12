@@ -144,7 +144,7 @@ pub(crate) const IDS_OWNER: u32 = EE_SCREENS_SEOB_IDS_SELECT_ON_MAP + 2;
 pub(crate) const IDS_CLASS: u32 = EE_SCREENS_SEOB_IDS_SELECT_ON_MAP + 3;
 pub(crate) const IDS_MIN: u32 = EE_SCREENS_SEOB_IDS_SELECT_ON_MAP + 5;
 pub(crate) const IDS_MAX: u32 = EE_SCREENS_SEOB_IDS_SELECT_ON_MAP + 6;
-const IDS_DYNAMIC: u32 = EE_SCREENS_SEOB_IDS_SELECT_ON_MAP + 7;
+pub(crate) const IDS_DYNAMIC: u32 = EE_SCREENS_SEOB_IDS_SELECT_ON_MAP + 7;
 const IDS_IN_AREA: u32 = EE_SCREENS_SEOB_IDS_SELECT_ON_MAP + 8;
 const IDS_VISIBLE_BY: u32 = EE_SCREENS_SEOB_IDS_SELECT_ON_MAP + 9;
 const IDS_HAS_STATE: u32 = EE_SCREENS_SEOB_IDS_SELECT_ON_MAP + 10;
@@ -200,6 +200,75 @@ pub enum ObjectMode {
     Specification,
 }
 
+/// Both count and attribute ranges use five-digit numeric edits. Keep the empty state until store.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct ObjectFields {
+    pub counts: ObjectRange,
+    pub attributes: ObjectRange,
+    pub dynamic: bool,
+    pub percent: bool,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct ObjectRange {
+    pub min: std::sync::Arc<str>,
+    pub max: std::sync::Arc<str>,
+}
+
+impl ObjectRange {
+    fn new(min: i32, max: i32) -> Self {
+        Self { min: numeric_edit(&(min as u32).to_string()), max: numeric_edit(&(max as u32).to_string()) }
+    }
+
+    fn store(&mut self) -> (i32, i32) {
+        let min = self.min.parse().unwrap_or(0);
+        let max = self.max.parse().unwrap_or(0);
+        if max < min {
+            self.max = self.min.clone();
+        }
+        (min, max.max(min))
+    }
+}
+
+pub fn numeric_edit(text: &str) -> std::sync::Arc<str> {
+    text.chars().take(5).filter(char::is_ascii_digit).collect::<String>().into()
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ObjectNumber {
+    Minimum,
+    Maximum,
+    AttributeMin,
+    AttributeMax,
+}
+
+impl ObjectNumber {
+    pub fn edit(self, fields: &mut ObjectFields, text: &str) {
+        let field = match self {
+            Self::Minimum => &mut fields.counts.min,
+            Self::Maximum => &mut fields.counts.max,
+            Self::AttributeMin => &mut fields.attributes.min,
+            Self::AttributeMax => &mut fields.attributes.max,
+        };
+        *field = numeric_edit(text);
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ObjectFlag {
+    Dynamic,
+    Percent,
+}
+
+impl ObjectFlag {
+    pub fn set(self, fields: &mut ObjectFields, value: bool) {
+        match self {
+            Self::Dynamic => fields.dynamic = value,
+            Self::Percent => fields.percent = value,
+        }
+    }
+}
+
 /// The object screen (`EESETSObject`).
 #[derive(Debug, Default)]
 pub struct Object {
@@ -208,9 +277,6 @@ pub struct Object {
     pub lasso: usize,
     pub select_units: usize,
     model: SharedEditorModel,
-    pub min_edit: usize,
-    pub max_edit: usize,
-    pub dynamic: usize,
     pub player: usize,
     pub group_combo: usize,
     pub type_combo: usize,
@@ -223,9 +289,6 @@ pub struct Object {
     pub near_object: usize,
     pub attribute_check: usize,
     pub attribute_combo: usize,
-    pub attribute_min: usize,
-    pub attribute_max: usize,
-    pub percent: usize,
     pub visible_by_check: usize,
     pub player_bc: usize,
     pub has_state_check: usize,
@@ -279,19 +342,6 @@ fn line_count<H: SeplHost + ?Sized>(h: &mut H, combo: usize) -> u32 {
     call(h, EE_SCREENS_SEPL_OP_LINE_COUNT, [combo, 0, 0], [0; 4]) as u32
 }
 
-fn atoi<H: SeplHost + ?Sized>(h: &mut H, edit: usize) -> i32 {
-    call(h, EE_SCREENS_SEPL_OP_EDIT_ATOI, [edit, 0, 0], [0; 4])
-}
-
-pub(crate) fn text_as_int<H: SeplHost + ?Sized>(h: &mut H, edit: usize) -> i32 {
-    call(h, EE_SCREENS_SEPL_OP_EDIT_INT, [edit, 0, 0], [0; 4])
-}
-
-/// `UIEditBox::SetText(unsigned long)` ("%lu" of the value as the original's conversion).
-pub(crate) fn edit_number<H: SeplHost + ?Sized>(h: &mut H, edit: usize, value: i32) {
-    call(h, EE_SCREENS_SEPL_OP_EDIT_NUMBER, [edit, 0, 0], [value, 0, 0, 0]);
-}
-
 /// A text from the host (`EE_SCREENS_SEOB_OP_TEXT`); `None` for none.
 fn text<H: SeplHost + ?Sized>(h: &mut H, kind: i32, arg: i32, control: usize) -> Option<Vec<u8>> {
     let mut buf = vec![0u8; 256];
@@ -338,26 +388,8 @@ impl Object {
         [o.mouse_click, o.lasso, o.select_units] = tools;
         // The selection tool is followed by two logical mode controls in the original index sequence.
         let mut m = Maker { h, form, index: *index + 3 };
-        // Iced renders the captions. Reserve their logical slots and use the original font height for layout.
-        let count_edit = |id, x, y| {
-            EeScreensSeplCtl::new(EE_SCREENS_SEPL_OBJ_EDIT, id, x, y, 50.0, 6.0)
-                .flags(EE_SCREENS_SEPL_FG | EE_SCREENS_SEPL_FONT_HEIGHT)
-                .bg(YELLOW_BG)
-                .group(GROUP)
-                .extra([5, 1, 0, 0])
-        };
-        m.index += 1;
-        let y = 566.0 + font_height + 1.0;
-        o.min_edit = m.make(count_edit(0x837, 341.0, y));
-        m.index += 1;
-        o.max_edit = m.make(count_edit(0x838, 441.0, y));
-        let y = 545.0; // two pixels below the specification radio
-        let c = EeScreensSeplCtl::new(EE_SCREENS_SEPL_CHECK, 0x844, 379.0, y, 100.0, 20.0)
-            .string(IDS_DYNAMIC)
-            .flags(EE_SCREENS_SEPL_FG)
-            .bg(YELLOW_BG)
-            .group(GROUP);
-        o.dynamic = m.make(c);
+        // Counts, their captions and the dynamic flag are model fields.
+        m.index += 5;
         // the specification column: owner, family, class, parent
         const P: i32 = EE_SCREENS_SEPL_COMBO_PLAYER;
         const OB: i32 = EE_SCREENS_SEPL_COMBO_OBJECT;
@@ -386,7 +418,7 @@ impl Object {
         // the units picked on the map, as tall as down to the max count's box
         m.index += 1;
         let y = 458.0 + font_height;
-        let bottom = rect(m.h, o.max_edit)[3];
+        let bottom = 572.0 + 2.0 * font_height;
         let c = EeScreensSeplCtl::new(EE_SCREENS_SEPL_UNIT_LIST, 0x836, 589.0, y, 200.0, bottom - y)
             .font(EE_SCREENS_SEPL_FONT_530)
             .flags(EE_SCREENS_SEPL_FG)
@@ -424,24 +456,8 @@ impl Object {
         );
         o.attribute_combo =
             m.make(c.text(EE_SCREENS_SEPL_TEXT_NONE, EE_SCREENS_SEOB_IDS_TRIGGER_ATTRIBUTE_FIRST, ATTRIBUTES));
-        let attribute_edit = |id, x, y| {
-            EeScreensSeplCtl::new(EE_SCREENS_SEPL_EDIT, id, x, y, 45.0, 20.0)
-                .font(EE_SCREENS_SEPL_FONT_530)
-                .flags(EE_SCREENS_SEPL_FG)
-                .bg(YELLOW_BG)
-                .group(GROUP)
-                .extra([5, 1, 0, 0])
-        };
-        let r = rect(m.h, o.attribute_check);
-        let y = r[3] + 1.0;
-        m.index += 1;
-        o.attribute_min = m.make(attribute_edit(0x84a, r[2] + 130.0, y));
-        m.index += 1;
-        o.attribute_max = m.make(attribute_edit(0x84c, r[2] + 180.0, y));
-        m.index += 1;
-        let c =
-            EeScreensSeplCtl::new(EE_SCREENS_SEPL_CHECK, 0x857, r[2] + 230.0, y, 20.0, 20.0).bg(YELLOW_BG).group(GROUP);
-        o.percent = m.make(c);
+        // Attribute range, percent flag and their captions.
+        m.index += 6;
         o.visible_by_check =
             m.make(tri_state(EE_SCREENS_SEOB_VISIBLE_BY_CHECK, IDS_VISIBLE_BY, 404.0, 616.0, 100.0, true));
         screen_event(m.h, o.visible_by_check, EE_SCREENS_SE_OBJECT_CHECK, BOTH);
@@ -465,9 +481,6 @@ impl Object {
         for c in [
             self.near_object,
             self.parent_combo,
-            self.max_edit,
-            self.min_edit,
-            self.dynamic,
             self.player,
             self.group_combo,
             self.type_combo,
@@ -483,20 +496,16 @@ impl Object {
             self.action_combo,
             self.selected_by_check,
             self.player_cc,
-            self.attribute_min,
-            self.attribute_max,
             self.near_mode,
             self.select_units,
-            self.percent,
         ] {
             delete(h, c);
         }
         call(h, EE_SCREENS_SEOB_OP_RELEASE, [self.mouse_click, self.lasso, 0], [0; 4]);
     }
 
-    /// The specification column's controls (owner, family, class, parent, counts, dynamic).
-    fn specification(&self) -> [usize; 7] {
-        [self.player, self.type_combo, self.parent_combo, self.group_combo, self.min_edit, self.max_edit, self.dynamic]
+    fn specification(&self) -> [usize; 4] {
+        [self.player, self.type_combo, self.parent_combo, self.group_combo]
     }
 
     /// `Refresh`: the unit list in the pick-on-map mode, else the specification column.
@@ -513,18 +522,9 @@ impl Object {
         self.refresh(h);
     }
 
-    /// `Hide`: the counts, the specification column and the unit list.
+    /// `Hide`: the specification column and the unit list.
     pub fn hide<H: SeplHost + ?Sized>(&self, h: &mut H) {
-        for c in [
-            self.min_edit,
-            self.max_edit,
-            self.dynamic,
-            self.player,
-            self.group_combo,
-            self.type_combo,
-            self.parent_combo,
-            self.unit_list,
-        ] {
+        for c in [self.player, self.group_combo, self.type_combo, self.parent_combo, self.unit_list] {
             display(h, c, false);
         }
     }
@@ -535,9 +535,7 @@ impl Object {
         let controls: &[usize] = match id {
             EE_SCREENS_SEOB_AREA_CHECK => &[self.area_combo],
             EE_SCREENS_SEOB_NEAR_CHECK => &[self.near_object],
-            EE_SCREENS_SEOB_ATTRIBUTE_CHECK => {
-                &[self.attribute_combo, self.attribute_min, self.attribute_max, self.percent]
-            }
+            EE_SCREENS_SEOB_ATTRIBUTE_CHECK => &[self.attribute_combo],
             EE_SCREENS_SEOB_VISIBLE_BY_CHECK => &[self.player_bc],
             EE_SCREENS_SEOB_HAS_STATE_CHECK => &[self.action_combo],
             EE_SCREENS_SEOB_SELECTED_BY_CHECK => &[self.player_cc],
@@ -604,19 +602,11 @@ impl Object {
         obj_set(h, e, EE_SCREENS_SEOB_F_SELECT_ON_MAP, v);
         let ids = self.unit_ids.borrow().clone();
         call(h, EE_SCREENS_SEOB_OP_OBJ_SET_UNITS, [ids.as_ptr() as usize, 0, 0], [e as i32, ids.len() as i32, 0, 0]);
-        if atoi(h, self.max_edit) < atoi(h, self.min_edit) {
-            let v = atoi(h, self.min_edit);
-            edit_number(h, self.max_edit, v);
-        } else if atoi(h, self.min_edit) > atoi(h, self.max_edit) {
-            let v = atoi(h, self.max_edit);
-            edit_number(h, self.min_edit, v);
-        }
-        let v = atoi(h, self.min_edit);
-        obj_set(h, e, EE_SCREENS_SEOB_F_MIN, v);
-        let v = atoi(h, self.max_edit);
-        obj_set(h, e, EE_SCREENS_SEOB_F_MAX, v);
-        let v = checked(h, self.dynamic) as i32;
-        obj_set(h, e, EE_SCREENS_SEOB_F_DYNAMIC, v);
+        let (min, max) = self.model.lock().object_fields.counts.store();
+        obj_set(h, e, EE_SCREENS_SEOB_F_MIN, min);
+        obj_set(h, e, EE_SCREENS_SEOB_F_MAX, max);
+        let dynamic = self.model.lock().object_fields.dynamic;
+        obj_set(h, e, EE_SCREENS_SEOB_F_DYNAMIC, dynamic as i32);
         let v = player_combo(h, self.player, EE_SCREENS_SEOB_PC_GET, 0);
         obj_set(h, e, EE_SCREENS_SEOB_F_OWNER, v);
         let mut family = selection_of(h, self.group_combo);
@@ -655,19 +645,11 @@ impl Object {
         }
         let v = selection_of(h, self.attribute_combo);
         obj_set(h, e, EE_SCREENS_SEOB_F_ATTRIBUTE, v as i32);
-        if text_as_int(h, self.attribute_max) < text_as_int(h, self.attribute_min) {
-            let v = text_as_int(h, self.attribute_min);
-            edit_number(h, self.attribute_max, v);
-        } else if text_as_int(h, self.attribute_min) > text_as_int(h, self.attribute_max) {
-            let v = text_as_int(h, self.attribute_max);
-            edit_number(h, self.attribute_min, v);
-        }
-        let v = text_as_int(h, self.attribute_min);
-        obj_set(h, e, EE_SCREENS_SEOB_F_ATTRIBUTE_MIN, v);
-        let v = text_as_int(h, self.attribute_max);
-        obj_set(h, e, EE_SCREENS_SEOB_F_ATTRIBUTE_MAX, v);
-        let v = checked(h, self.percent) as i32;
-        obj_set(h, e, EE_SCREENS_SEOB_F_PERCENT, v);
+        let (min, max) = self.model.lock().object_fields.attributes.store();
+        obj_set(h, e, EE_SCREENS_SEOB_F_ATTRIBUTE_MIN, min);
+        obj_set(h, e, EE_SCREENS_SEOB_F_ATTRIBUTE_MAX, max);
+        let percent = self.model.lock().object_fields.percent;
+        obj_set(h, e, EE_SCREENS_SEOB_F_PERCENT, percent as i32);
         let v = player_combo(h, self.player_bc, EE_SCREENS_SEOB_PC_GET, 0);
         obj_set(h, e, EE_SCREENS_SEOB_F_VISIBLE_BY, v);
         let v = call(h, EE_SCREENS_SEOB_OP_ACTION_ID, [self.action_combo, 0, 0], [0; 4]);
@@ -709,12 +691,14 @@ impl Object {
         call(h, EE_SCREENS_SEOB_OP_CLEAR_SELECTION, [self.area_check, 0, 0], [0; 4]);
         self.unit_ids.borrow_mut().clear();
         call(h, EE_SCREENS_SEOB_OP_SELECT_OBJECT_UNITS, [self.area_check, 0, 0], [e as i32, 0, 0, 0]);
-        let v = obj_get(h, e, EE_SCREENS_SEOB_F_MIN);
-        edit_number(h, self.min_edit, v);
-        let v = obj_get(h, e, EE_SCREENS_SEOB_F_MAX);
-        edit_number(h, self.max_edit, v);
-        let v = obj_get(h, e, EE_SCREENS_SEOB_F_DYNAMIC) != 0;
-        set_checked(h, self.dynamic, v);
+        let min = obj_get(h, e, EE_SCREENS_SEOB_F_MIN);
+        let max = obj_get(h, e, EE_SCREENS_SEOB_F_MAX);
+        let value = obj_get(h, e, EE_SCREENS_SEOB_F_DYNAMIC) != 0;
+        {
+            let mut model = self.model.lock();
+            model.object_fields.counts = ObjectRange::new(min, max);
+            model.object_fields.dynamic = value;
+        }
         let v = obj_get(h, e, EE_SCREENS_SEOB_F_OWNER);
         player_combo(h, self.player, EE_SCREENS_SEOB_PC_SET, v);
         let family = obj_get(h, e, EE_SCREENS_SEOB_F_FAMILY) as u32;
@@ -759,12 +743,14 @@ impl Object {
         }
         let v = obj_get(h, e, EE_SCREENS_SEOB_F_ATTRIBUTE) as u32;
         set_selection(h, self.attribute_combo, v);
-        let v = obj_get(h, e, EE_SCREENS_SEOB_F_ATTRIBUTE_MIN);
-        edit_number(h, self.attribute_min, v);
-        let v = obj_get(h, e, EE_SCREENS_SEOB_F_ATTRIBUTE_MAX);
-        edit_number(h, self.attribute_max, v);
-        let v = obj_get(h, e, EE_SCREENS_SEOB_F_PERCENT) != 0;
-        set_checked(h, self.percent, v);
+        let min = obj_get(h, e, EE_SCREENS_SEOB_F_ATTRIBUTE_MIN);
+        let max = obj_get(h, e, EE_SCREENS_SEOB_F_ATTRIBUTE_MAX);
+        let value = obj_get(h, e, EE_SCREENS_SEOB_F_PERCENT) != 0;
+        {
+            let mut model = self.model.lock();
+            model.object_fields.attributes = ObjectRange::new(min, max);
+            model.object_fields.percent = value;
+        }
         let v = obj_get(h, e, EE_SCREENS_SEOB_F_VISIBLE_BY);
         player_combo(h, self.player_bc, EE_SCREENS_SEOB_PC_SET, v);
         let state = obj_get(h, e, EE_SCREENS_SEOB_F_STATE);
@@ -834,7 +820,7 @@ impl Object {
                 type_name = b"#:".to_vec();
                 type_name.extend(text(h, EE_SCREENS_SEOB_TEXT_OBJECT_NAME, parent as i32, 0).unwrap_or_default());
             }
-            if checked(h, self.dynamic) {
+            if self.model.lock().object_fields.dynamic {
                 type_name.push(b'*');
             }
         }
@@ -895,16 +881,14 @@ mod tests {
     use std::collections::HashMap;
 
     /// A recording host: controls are handles from 1 with their records (the selection tool from 1000); a
-    /// rectangle is its record's (a font height of 16); display modes, checks, tri-states, selections, edit
-    /// numbers and the scenario objects' fields are kept; every other op is logged.
+    /// rectangle is its record's (a font height of 16). Display modes, tri-states, selections and
+    /// scenario fields are kept. Other operations are logged.
     #[derive(Default)]
     struct Rec {
         made: Vec<EeScreensSeplCtl>,
         mode: HashMap<usize, i32>,
-        on: HashMap<usize, bool>,
         state: HashMap<usize, i32>,
         sel: HashMap<usize, u32>,
-        number: HashMap<usize, i32>,
         lines: HashMap<usize, u32>,
         fields: HashMap<(i32, i32), i32>,
         names: HashMap<i32, Vec<u8>>,
@@ -938,11 +922,6 @@ mod tests {
                     self.mode.insert(p[0], i[0]);
                     0
                 }
-                EE_SCREENS_SEPL_OP_SET_CHECKED => {
-                    self.on.insert(p[0], i[0] != 0);
-                    0
-                }
-                EE_SCREENS_SEPL_OP_CHECKED => *self.on.get(&p[0]).unwrap_or(&false) as i32,
                 EE_SCREENS_SEPL_OP_TRI_STATE => *self.state.get(&p[0]).unwrap_or(&0),
                 EE_SCREENS_SEPL_OP_SET_TRI_STATE => {
                     self.state.insert(p[0], i[0]);
@@ -954,11 +933,6 @@ mod tests {
                 }
                 EE_SCREENS_SEPL_OP_COMBO_SELECTION => *self.sel.get(&p[0]).unwrap_or(&u32::MAX) as i32,
                 EE_SCREENS_SEPL_OP_LINE_COUNT => *self.lines.get(&p[0]).unwrap_or(&0) as i32,
-                EE_SCREENS_SEPL_OP_EDIT_NUMBER => {
-                    self.number.insert(p[0], i[0]);
-                    0
-                }
-                EE_SCREENS_SEPL_OP_EDIT_ATOI | EE_SCREENS_SEPL_OP_EDIT_INT => *self.number.get(&p[0]).unwrap_or(&0),
                 EE_SCREENS_SEOB_OP_OBJ_GET => *self.fields.get(&(i[0], i[1])).unwrap_or(&0),
                 EE_SCREENS_SEOB_OP_OBJ_SET => {
                     self.fields.insert((i[0], i[1]), i[2]);
@@ -1014,7 +988,7 @@ mod tests {
     fn the_screen_makes_its_controls_in_the_originals_order() {
         let (h, o, index) = made();
         // Preserve the logical slots of the mode controls and labels.
-        let retired = [228, 229, 230, 232, 235, 237, 239, 241, 243, 252, 254, 256];
+        let retired = [228, 229, 230, 231, 232, 233, 234, 235, 237, 239, 241, 243, 252, 253, 254, 255, 256, 257];
         assert_eq!(index, 264);
         assert_eq!(
             h.made.iter().map(|c| c.index).collect::<Vec<_>>(),
@@ -1022,7 +996,6 @@ mod tests {
         );
         assert!(h.made.iter().all(|c| c.groups == 1 << 10));
         assert!(o.is_select_on_map());
-        assert_eq!(h.made[2].y, 545.0);
         // the family combo: the unit sets 1 and 3 listed
         assert_eq!(o.unit_sets, vec![1, 3]);
         // the unit list down to the max count's box (583 + 22 - 1)
@@ -1045,7 +1018,7 @@ mod tests {
         }
         assert_eq!(h.mode[&o.unit_list], EE_SCREENS_SEPL_HIDDEN);
         o.check_changed(&mut h, EE_SCREENS_SEOB_ATTRIBUTE_CHECK, 2);
-        assert_eq!(h.mode[&o.percent], EE_SCREENS_SEPL_SHOWN);
+        assert_eq!(h.mode[&o.attribute_combo], EE_SCREENS_SEPL_SHOWN);
         assert_eq!(h.mode.get(&o.player_bc), None);
         o.check_changed(&mut h, EE_SCREENS_SEOB_ATTRIBUTE_CHECK, 0);
         assert_eq!(h.mode[&o.attribute_combo], EE_SCREENS_SEPL_HIDDEN);
@@ -1078,13 +1051,24 @@ mod tests {
     }
 
     #[test]
+    fn numeric_fields_preserve_the_five_character_limit_and_clamp_on_store() {
+        let mut fields = ObjectFields::default();
+        ObjectNumber::Minimum.edit(&mut fields, "12a34x");
+        ObjectNumber::Maximum.edit(&mut fields, "");
+        assert_eq!(&*fields.counts.min, "1234");
+        assert_eq!(fields.counts.store(), (1234, 1234));
+        ObjectNumber::AttributeMin.edit(&mut fields, "123456");
+        ObjectNumber::AttributeMax.edit(&mut fields, "10");
+        assert_eq!(fields.attributes.store(), (12345, 12345));
+        assert_eq!(&*fields.attributes.max, "12345");
+    }
+
+    #[test]
     fn store_clamps_the_counts_and_maps_the_unit_sets() {
         let (mut h, o, _) = made();
         o.activate(&mut h);
-        h.number.insert(o.min_edit, 5);
-        h.number.insert(o.max_edit, 3);
-        h.number.insert(o.attribute_min, 9);
-        h.number.insert(o.attribute_max, 12);
+        o.model.lock().object_fields.counts = ObjectRange::new(5, 3);
+        o.model.lock().object_fields.attributes = ObjectRange::new(9, 12);
         h.sel.insert(o.group_combo, EE_SCREENS_SEOB_FAMILIES + 1);
         h.sel.insert(o.type_combo, 2);
         h.sel.insert(o.parent_combo, 1);
@@ -1094,7 +1078,7 @@ mod tests {
         h.sel.insert(o.near_object, 0);
         o.store(&mut h, 4);
         let f = |h: &Rec, k| h.fields[&(5, k)];
-        assert_eq!(h.number[&o.max_edit], 5);
+        assert_eq!(&*o.model.lock().object_fields.counts.max, "5");
         assert_eq!((f(&h, EE_SCREENS_SEOB_F_MIN), f(&h, EE_SCREENS_SEOB_F_MAX)), (5, 5));
         assert_eq!((f(&h, EE_SCREENS_SEOB_F_ATTRIBUTE_MIN), f(&h, EE_SCREENS_SEOB_F_ATTRIBUTE_MAX)), (9, 12));
         assert_eq!(f(&h, EE_SCREENS_SEOB_F_FAMILY), 3 + EE_SCREENS_SEOB_FAMILIES as i32);
@@ -1105,10 +1089,9 @@ mod tests {
         assert_eq!(f(&h, EE_SCREENS_SEOB_F_NEAR_OBJECT), 0);
         assert_eq!(h.fields.get(&(5, EE_SCREENS_SEOB_F_AREA)), None);
         // the min count raised to the max when it is the larger one
-        h.number.insert(o.min_edit, 1);
-        h.number.insert(o.max_edit, 0);
+        o.model.lock().object_fields.counts = ObjectRange::new(1, 0);
         o.store(&mut h, 4);
-        assert_eq!(h.number[&o.max_edit], 1);
+        assert_eq!(&*o.model.lock().object_fields.counts.max, "1");
     }
 
     #[test]
@@ -1155,11 +1138,11 @@ mod tests {
         assert_eq!(h.names[&1], format!("<S{}>", EE_SCREENS_SEOB_IDS_NONE).into_bytes());
         // the specification: the parent, else the class, the family, the owner's units; dynamic
         o.set_mode(ObjectMode::Specification);
-        h.on.insert(o.dynamic, true);
+        o.model.lock().object_fields.dynamic = true;
         h.sel.insert(o.parent_combo, 2);
         o.update_selection(&mut h, 0);
         assert_eq!(h.names[&1], b"<#:Mine*>");
-        h.on.insert(o.dynamic, false);
+        o.model.lock().object_fields.dynamic = false;
         h.sel.insert(o.parent_combo, 0);
         h.sel.insert(o.type_combo, 0);
         h.sel.insert(o.group_combo, 4);
@@ -1185,11 +1168,11 @@ mod tests {
         h.log.clear();
         o.destroy(&mut h);
         let deleted: Vec<usize> = h.log.iter().filter(|l| l.0 == EE_SCREENS_SEPL_OP_DELETE).map(|l| l.1[0]).collect();
-        assert_eq!(deleted.len(), 25);
+        assert_eq!(deleted.len(), 19);
         let mut sorted = deleted.clone();
         sorted.sort();
         sorted.dedup();
-        assert_eq!(sorted.len(), 25);
+        assert_eq!(sorted.len(), 19);
         assert_eq!(h.log.last().unwrap().0, EE_SCREENS_SEOB_OP_RELEASE);
     }
 }
