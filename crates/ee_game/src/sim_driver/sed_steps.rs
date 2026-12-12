@@ -1522,6 +1522,7 @@ pub fn step(w: &[String]) -> Step {
                     id == 0x458,
                 );
             }
+            #[cfg(not(test))]
             match x::unit_list_control(w1) {
                 Some(0x3f4) => return crate::screens::ui15a_direct::remove_cargo(x::editor()),
                 Some(0x3f1) => return x::unit_call(crate::screens::editor_unit_ffi::EE_SCREENS_SEUN_SELECT),
