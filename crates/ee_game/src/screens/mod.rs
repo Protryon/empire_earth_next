@@ -400,8 +400,6 @@ pub(crate) mod hud_bodies_ffi;
 pub(crate) mod hud_more;
 #[cfg(not(test))]
 pub(crate) mod hud_more_ffi;
-#[cfg(not(test))]
-pub mod list_kinds;
 pub(crate) mod shell_calls;
 #[cfg(test)]
 pub mod shells;
