@@ -150,6 +150,10 @@ impl won_internet::WonInternetHost for LiveWonInternetHost {
         ee_won_lobby::gameprv::init_detail()
     }
 
+    fn login_names(&mut self) -> ee_won_lobby::lanview::LoginNames {
+        ee_won_lobby::lanview::login_names()
+    }
+
     fn username(&mut self) -> String {
         if ee_won_lobby::lanview::on_internet_screen() {
             ee_won_lobby::lanview::internet_user_name()

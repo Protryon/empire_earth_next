@@ -252,6 +252,7 @@ fn sample_chat() -> Vec<WonChatEntry> {
 fn sample_login_snapshot() -> WonInternetSnapshot {
     WonInternetSnapshot {
         texts: english(),
+        login_names: Default::default(),
         login_help: "Login screen help\n\nChoose an online play mode.".into(),
         documents: Default::default(),
         quick_play_selected: false,
@@ -343,6 +344,68 @@ fn snapshot_read_builds_login_and_lobby_from_host() {
 }
 
 #[test]
+fn saved_names_select_without_submitting_and_outside_click_only_dismisses() {
+    let mut snapshot = sample_login_snapshot();
+    snapshot.login_names = LoginNames { names: vec!["Anna".into(), "Bob".into(), "Charlie".into()], selected: Some(1) };
+    let mut s = WonRootScreen::new(Assets::synthetic(), snapshot.clone());
+    assert_eq!(s.login_form().username, "Bob");
+    s.update(Message::LoginPasswordChanged("draft".into()));
+    s.update(Message::ToggleRememberPassword);
+    assert_eq!(click_key(&s, SIZE_1024, "won_login_names"), [Message::OpenLoginNames]);
+    s.update(Message::OpenLoginNames);
+    assert_eq!(click_key(&s, SIZE_1024, "won_login_overview"), [Message::DismissLoginNames]);
+    s.update(Message::DismissLoginNames);
+    assert_eq!(s.login_form().password, "draft");
+    assert!(s.login_form().remember_password);
+
+    s.update(Message::OpenLoginNames);
+    s.refresh_snapshot(snapshot.clone());
+    crate::iced_ui::golden::assert_layout_at_800x600_and_1920x1080("Login names", |size| s.view(size));
+    let choose = Message::ChooseLoginName("Anna".into());
+    assert_eq!(click_key(&s, SIZE_800, "won_login_name_0"), [choose.clone()]);
+    assert!(s.update(choose).is_empty());
+    assert!(!s.login_names_open);
+    s.refresh_snapshot(snapshot.clone());
+    assert_eq!(s.login_form(), &LoginForm { username: "Anna".into(), ..Default::default() });
+
+    s.update(Message::OpenLoginNames);
+    snapshot.login_names.names.pop();
+    s.refresh_snapshot(snapshot);
+    s.update(Message::ChooseLoginName("Charlie".into()));
+    assert_eq!(s.login_form().username, "Anna");
+    s.update(Message::OpenLoginNames);
+    receive_terms(&mut s);
+    s.update(Message::ChooseLoginName("Bob".into()));
+    assert!(!s.login_names_open);
+    assert_eq!(s.login_form().username, "Anna");
+
+    s.set_snapshot(sample_login_snapshot());
+    s.update(Message::OpenLoginNames);
+    assert!(!s.login_names_open);
+}
+
+#[test]
+fn create_account_hints_and_submit_agree_on_partial_input() {
+    let mut form = CreateAccountForm {
+        username: "A B".into(),
+        password: "éé".into(),
+        confirm_password: "éé".into(),
+        email: "user.example@host".into(),
+        ..Default::default()
+    };
+    assert_eq!(form.username_error(), Some(FormError::UsernameCharacters));
+    assert_eq!(validate_create_account(&form), Err(FormError::UsernameCharacters));
+    form.username = "Anna".into();
+    assert!(!form.valid_password_length());
+    assert_eq!(validate_create_account(&form), Err(FormError::PasswordLength));
+    form.password = "draft".into();
+    form.confirm_password = form.password.clone();
+    assert!(!form.valid_email());
+    assert_eq!(validate_create_account(&form), Err(FormError::Email));
+    assert_eq!(form.displayed_error(), None);
+}
+
+#[test]
 fn login_and_create_account_validation_and_tou_gating() {
     let mut s = WonRootScreen::new(Assets::synthetic(), sample_login_snapshot());
 
@@ -379,6 +442,7 @@ fn login_and_create_account_validation_and_tou_gating() {
     assert_eq!(s.sub_view(), WonSubView::Login);
 
     // Create Account validation + birthdate + newsletter + TOU gating
+    let login_before_creation = s.login_form().clone();
     s.update(Message::OpenCreateAccount);
     assert_eq!(s.sub_view(), WonSubView::CreateAccount);
     s.update(Message::CreateUsernameChanged("Augustus".into()));
@@ -398,9 +462,11 @@ fn login_and_create_account_validation_and_tou_gating() {
 
     s.update(Message::CreateConfirmPasswordChanged("pass1234".into()));
     s.update(Message::CreateBirthDayChanged("32".into()));
+    assert_eq!(s.create_account_form().displayed_error(), Some(FormError::Birthdate));
     assert!(s.update(Message::SubmitCreateAccount).is_empty());
     assert_eq!(s.create_account_form().error, Some(FormError::Birthdate));
     s.update(Message::CreateBirthDayChanged("23".into()));
+    assert_eq!(s.create_account_form().displayed_error(), None);
     // AccountLogic handles the submitted draft, asking for terms before continuing.
     assert_eq!(
         s.update(Message::SubmitCreateAccount),
@@ -414,6 +480,7 @@ fn login_and_create_account_validation_and_tou_gating() {
             newsletter: true,
         }]
     );
+    assert_eq!(s.login_form(), &login_before_creation);
     receive_terms(&mut s);
     assert_eq!(s.sub_view(), WonSubView::TermsOfUse);
     assert!(s.update(Message::AcceptTou).is_empty());
@@ -879,6 +946,7 @@ fn the_screen_source_has_no_literal_user_facing_text() {
     for (n, line) in code
         .lines()
         .chain(include_str!("won_internet/quick_play.rs").lines())
+        .chain(include_str!("won_internet/usernames.rs").lines())
         .chain(include_str!("won_internet/documents.rs").lines())
         .chain(include_str!("won/browser.rs").lines())
         .enumerate()

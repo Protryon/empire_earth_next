@@ -201,6 +201,23 @@ fn direct_connects_by_address() {
 }
 
 #[test]
+fn login_names_keep_map_order_and_select_the_latest_positive_timestamp() {
+    let mut p = make(false);
+    assert_eq!(names_for_login(&p), Default::default());
+    call(&mut p, C::AddUser, "bob", "", 0, 0);
+    call(&mut p, C::AddUser, "Ann", "", 0, 0);
+    p.users.at_mut(0).last_use = 0;
+    p.users.at_mut(1).last_use = 0;
+    assert_eq!(names_for_login(&p).selected, None);
+    p.users.at_mut(1).last_use = 2;
+    let saved = names_for_login(&p);
+    assert_eq!(saved.names, ["Ann", "bob"]);
+    assert_eq!(saved.selected, Some(1));
+    p.users.at_mut(0).last_use = 2;
+    assert_eq!(names_for_login(&p).selected, Some(0));
+}
+
+#[test]
 fn users_by_name_and_the_current_user() {
     let mut p = make(false);
     // existing only: a new user is not kept
