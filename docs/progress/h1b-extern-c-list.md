@@ -3,11 +3,11 @@
 Verified by `python3 -I tools/port/extern_c_classify.py --check` (uses the same non-test file filter and
 regex as `tools/port/unsafe_census.py`, so totals match `extern_c_fn` 1-to-1).
 
-- **Total `extern "C" fn` definitions:** 95
+- **Total `extern "C" fn` definitions:** 94
 - **(a) Foreign callbacks (keep):** 5
-- **(b) Rust-only seams (burn down):** 90
+- **(b) Rust-only seams (burn down):** 89
   - Active core crates (`ee_game` non-screens, `ee_base`, `ee_data`, `ee_sim`, `ee_net`): 15
-  - Legacy UI / WON / render (`ee_game/src/screens/`, `ee_won_lobby`, `ee_won_net`, `ee_render`): 75
+  - Legacy UI / WON / render (`ee_game/src/screens/`, `ee_won_lobby`, `ee_won_net`, `ee_render`): 74
 
 > Note: Win32 `extern "system" fn` callbacks (e.g. `WndProc`, VEH, `timeSetEvent`, `CreateThread` thunk) and
 > C Lua `extern "C-unwind" fn` callbacks are real foreign ABI callbacks not counted under `extern "C" fn`.
@@ -53,7 +53,7 @@ regex as `tools/port/unsafe_census.py`, so totals match `extern_c_fn` 1-to-1).
 
 ### Legacy UI / WON / render crates
 
-#### `ee_game/screens` (19)
+#### `ee_game/screens` (18)
 
 | File | Function | Note |
 | --- | --- | --- |
@@ -74,7 +74,6 @@ regex as `tools/port/unsafe_census.py`, so totals match `extern_c_fn` 1-to-1).
 | `ee_game/src/screens/scr_direct.rs` | `restore_default_yes` | former C++ screen / UI callback seam (slated for iced Phase 3) |
 | `ee_game/src/screens/scr_direct.rs` | `drop_save` | former C++ screen / UI callback seam (slated for iced Phase 3) |
 | `ee_game/src/screens/single_player_ffi.rs` | `ee_screens_join_restart_client` | former C++ screen / UI callback seam (slated for iced Phase 3) |
-| `ee_game/src/screens/str_direct.rs` | `assign_text` | former C++ screen / UI callback seam (slated for iced Phase 3) |
 | `ee_game/src/screens/texts_calls.rs` | `sink` | former C++ screen / UI callback seam (slated for iced Phase 3) |
 
 #### `ee_won_lobby` (19)
