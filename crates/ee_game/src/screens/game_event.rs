@@ -79,6 +79,7 @@ impl FormEvents {
         }
     }
 
+    #[cfg(test)]
     pub(crate) fn get(&self, index: usize) -> usize {
         self.0.lock().unwrap_or_else(|e| e.into_inner()).get(index).copied().unwrap_or_default()
     }

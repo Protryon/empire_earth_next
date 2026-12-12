@@ -107,7 +107,9 @@ pub(crate) fn copy_forms() {
     #[cfg(not(test))]
     for address in super::world_stack::visible_forms() {
         let form = core::ptr::with_exposed_provenance_mut(address);
-        super::list_kinds::form_member(form, super::world_form::Slot::CopyData);
+        if let Some(state) = super::world_form::get(form) {
+            state.dispatch(super::world_form::Slot::CopyData);
+        }
     }
 }
 

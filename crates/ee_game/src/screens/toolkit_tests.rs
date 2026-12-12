@@ -54,7 +54,7 @@ fn unknown_controls_answer_as_missing_ones() {
 #[test]
 fn even_a_registered_form_leaves_keyboard_focus_to_the_model() {
     let cpp = p(0x6500);
-    super::super::world_form::register(cpp, Default::default());
+    super::super::world_form::register(core::ptr::NonNull::new(cpp).unwrap(), Default::default());
     for operation in [
         EE_SCREENS_OP_CH_KEYBOARD_CAPTURED,
         EE_SCREENS_OP_CH_KEYBOARD_EVENT,
@@ -65,7 +65,7 @@ fn even_a_registered_form_leaves_keyboard_focus_to_the_model() {
         assert_eq!(op(cpp, operation, 1, 1), None, "{operation:#x}");
     }
     assert_eq!(op(cpp, EE_SCREENS_OP_CONTROL_ID, 1, 0), None);
-    super::super::world_form::unregister(cpp);
+    super::super::world_form::get(cpp).unwrap().unregister();
 }
 
 #[test]
@@ -83,7 +83,7 @@ fn model_screen_lifecycle_does_not_install_toolkit_events() {
 #[test]
 fn lifecycle_events_bind_to_world_forms_and_zero_clears_the_slot() {
     let f = p(0x6600);
-    super::super::world_form::register(f, Default::default());
+    super::super::world_form::register(core::ptr::NonNull::new(f).unwrap(), Default::default());
     let form = super::super::world_form::get(f).unwrap();
     set_form_event(f, 0, 5);
     assert_eq!(form.events.fire(0, f as usize), Some(0));
@@ -106,5 +106,5 @@ fn lifecycle_events_bind_to_world_forms_and_zero_clears_the_slot() {
         assert_eq!(op(f, operation, 1, 2), None, "{operation:#x}");
     }
     assert_eq!(form.events.get(0), 0);
-    super::super::world_form::unregister(f);
+    super::super::world_form::get(f).unwrap().unregister();
 }
