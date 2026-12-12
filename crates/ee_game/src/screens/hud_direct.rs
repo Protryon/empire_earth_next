@@ -76,6 +76,7 @@ pub(crate) fn atoi(text: &[u8]) -> i32 {
 /// unit and the arguments for dialog, placement and command operations.
 #[repr(C)]
 #[allow(non_snake_case)]
+#[derive(Default)]
 pub struct EeScreensFormCallObjects {
     pub mForm: *mut c_void,
     pub mPicked: *mut c_void,

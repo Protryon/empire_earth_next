@@ -1246,10 +1246,14 @@ pub const EE_SCREENS_MF_BASE_DRAW: i64 = 4;
 pub const EE_SCREENS_MF_BASE_UPDATE_MOUSE: i64 = 5;
 pub const EE_SCREENS_MF_BASE_UPDATE_KEYBOARD: i64 = 6;
 
-/// The members `ee_screens_main_form_member` runs (its `which`).
+/// Numeric lifecycle entries remain for recorded form replays.
+#[cfg(test)]
 pub const EE_SCREENS_MF_DO_ACTIVATE: u32 = 1;
+#[cfg(test)]
 pub const EE_SCREENS_MF_DO_DEACTIVATE: u32 = 2;
+#[cfg(test)]
 pub const EE_SCREENS_MF_DO_OPEN: u32 = 3;
+#[cfg(test)]
 pub const EE_SCREENS_MF_DO_CLOSE: u32 = 4;
 #[cfg(test)]
 pub const EE_SCREENS_MF_DO_DRAW: u32 = 5;
@@ -1279,9 +1283,13 @@ pub const EE_SCREENS_MF_MEDIA_CARBON: i64 = 0x377;
 
 pub fn member(h: &mut impl FormHost, which: u32, a: i64) -> i64 {
     match which {
+        #[cfg(test)]
         EE_SCREENS_MF_DO_ACTIVATE => activate(h),
+        #[cfg(test)]
         EE_SCREENS_MF_DO_DEACTIVATE => deactivate(h),
+        #[cfg(test)]
         EE_SCREENS_MF_DO_OPEN => open(h),
+        #[cfg(test)]
         EE_SCREENS_MF_DO_CLOSE => close(h),
         #[cfg(test)]
         EE_SCREENS_MF_DO_DRAW => return draw_polygons(h),

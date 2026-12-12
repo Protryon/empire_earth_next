@@ -40,7 +40,7 @@ use crate::screens::form_managers::{EeScreensCampaignForm, EeScreensSciForm};
 use crate::screens::fs_direct;
 use crate::screens::game_actions::{EE_SCREENS_GA_PAUSE, EE_SCREENS_GA_PLAYER_EVENT};
 use crate::screens::game_cpp::{EeScreensShimLongOut, EeScreensShimOut, EeScreensShimText, EeScreensShimULongOut};
-use crate::screens::hud_direct::{EeScreensFormCallObjects, FormCallHead};
+use crate::screens::hud_direct::FormCallHead;
 use crate::screens::hud_fields::EeScreensManagerCallObjects;
 use crate::screens::main_form_ffi;
 use crate::screens::main_form_fields::EeScreensMainFormObjects as MfO;
@@ -732,16 +732,9 @@ pub(crate) fn sc_mg_set_ui_state(form: usize, state: i32) {
 
 /// `MGF(form)->SetEntityGroup(group)`.
 pub(crate) fn sc_mg_entity_group(form: usize, group: u32) {
-    let wide = || EeUWideStringObj { rec: ee_uwstring_new() };
-    // SAFETY: all zero pointers/numbers except `mForm`
-    let mut o: EeScreensFormCallObjects = unsafe { core::mem::zeroed() };
-    o.mForm = ptr::<c_void>(form as usize);
-    let mut call = FormCallHead { o, text: wide() };
-    main_form_ffi::ee_screens_main_form_entity_group(core::ptr::from_mut(&mut call).cast(), group as i32 as i64);
-    // SAFETY: temporary strings made above
-    unsafe {
-        ee_uwstring_delete(call.text.rec);
-    }
+    super::ui14a_direct::with_form_call(ptr(form), |call| {
+        main_form_ffi::ee_screens_main_form_entity_group(call, group as i32 as i64);
+    });
 }
 
 /// `static_cast<EEUnit*>(unit->mTileNode->mNext)`.
@@ -1392,18 +1385,6 @@ fn mf_objects<'a>(form: *mut c_void) -> &'a mut MfO {
     unsafe { &mut *rec::<MfO>(form as usize, Rec::MainFormObjects) }
 }
 
-fn with_form_call(form: *mut c_void, init: impl FnOnce(&mut EeScreensFormCallObjects), f: impl FnOnce(*mut c_void)) {
-    // SAFETY: zeroed pointer record + three fresh UWideString handles freed before return
-    unsafe {
-        let mut o: EeScreensFormCallObjects = core::mem::zeroed();
-        o.mForm = form;
-        init(&mut o);
-        let mut head = FormCallHead { o, text: EeUWideStringObj { rec: ee_uwstring_new() } };
-        f(core::ptr::from_mut(&mut head).cast());
-        ee_uwstring_delete(head.text.rec);
-    }
-}
-
 pub(crate) fn picked_seen_by_current(call: usize) -> bool {
     let picked = fc(call).o.mPicked as usize as u64;
     let player = es_direct::current_player() as u64;
@@ -1479,7 +1460,7 @@ pub(crate) fn mf_wall_update(call: usize) {
     let form = fc(call).o.mForm;
     let (x, y) = crate::screens::uit_direct::sh_form_mouse(form);
     let wall: *mut crate::screens::mouse_modes::EeScreensBuildWallFields = &mut mf_objects(form).mBuildWall;
-    with_form_call(
+    super::ui14a_direct::with_form_args(
         r::ui_manager().mMainGameForm,
         |o| o.mWall = wall.cast(),
         |c| {
@@ -1493,7 +1474,7 @@ pub(crate) fn mf_gate_update(call: usize) {
     let form = fc(call).o.mForm;
     let (x, y) = crate::screens::uit_direct::sh_form_mouse(form);
     let gate: *mut crate::screens::mouse_modes::EeScreensBuildGateFields = &mut mf_objects(form).mBuildGate;
-    with_form_call(
+    super::ui14a_direct::with_form_args(
         r::ui_manager().mMainGameForm,
         |o| o.mGate = gate.cast(),
         |c| {
@@ -2307,7 +2288,7 @@ pub(crate) fn uim_chat_show(main: usize, entry: usize) {
 
 /// `((EEUIFMainGame*)main)->ShowInformation(info)`.
 pub(crate) fn uim_show_information(main: usize, info: usize) {
-    with_form_call(
+    super::ui14a_direct::with_form_args(
         ptr::<c_void>(main as usize),
         |fc| fc.mMessage = cptr::<c_void>(info as usize),
         crate::screens::main_form_ffi::ee_screens_main_form_show_information,
