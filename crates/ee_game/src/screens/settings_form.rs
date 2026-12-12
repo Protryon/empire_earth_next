@@ -49,7 +49,6 @@ pub const EE_SCREENS_OP_CHECKBOX: u32 = 0x122; // (control) -> UICheckBox::GetIs
 pub const EE_SCREENS_OP_SET_CHECKBOX: u32 = 0x123; // (control, checked) UICheckBox::SetChecked
 pub const EE_SCREENS_OP_RADIO: u32 = 0x124; // (control) -> UIRadioButton::GetIsChecked
 pub const EE_SCREENS_OP_CHECK_RADIO: u32 = 0x125; // (control) UIRadioButton::Check
-pub const EE_SCREENS_OP_ENTITY_RANGE: u32 = 0x128; // -> the event's entity's range value (a slider)
 pub const EE_SCREENS_OP_COMBO_SELECT: u32 = 0x129; // (control, line) UIComboBox::SetCurrentSelection
 pub const EE_SCREENS_OP_COMBO_CLEAR: u32 = 0x12b; // (control) DeleteAllEntries
 pub const EE_SCREENS_OP_LIST_CLEAR: u32 = 0x12c; // (control)

@@ -20,20 +20,18 @@ use ee_ui::bgobj::EeUiBgCall;
 use ee_ui::buttonobj::EeUiButtonCall;
 use ee_ui::comboobj::EeUiComboCall;
 use ee_ui::controlobj::EeUiControlCall;
-use ee_ui::direct::{self, Cpp, Kind};
+use ee_ui::direct::{self, Cpp};
 use ee_ui::editobj::EeUiEditCall;
 use ee_ui::formobj::EeUiFormCall;
 use ee_ui::groupobj::EeUiEntityGroupCall;
 use ee_ui::labelobj::EeUiLabelCall;
 use ee_ui::managerobj::EeUiManagerCall;
 use ee_ui::obj::EeUiOp;
-use ee_ui::sliderobj::EeUiSliderCall;
 
 use crate::screens::camera::{
     EE_SCREENS_CAM_GRAB_EDITOR, EE_SCREENS_CAM_GRAB_MAIN, EE_SCREENS_OP_CAM_GRAB_BEGIN, EE_SCREENS_OP_CAM_GRAB_END,
 };
 use crate::screens::chat::*;
-use crate::screens::debug_sound::EE_SCREENS_OP_DSU_SLIDER;
 use crate::screens::main_game_options::{
     EE_SCREENS_OP_GO_HOT_KEY, EE_SCREENS_OP_GO_REMOVE_HOT_KEYS, EE_SCREENS_OP_GO_STRING_ID,
 };
@@ -369,7 +367,6 @@ pub(crate) fn op(form: *mut c_void, entity: *mut c_void, op: u32, a: u32, b: u32
             direct::with_fields(ctl(form, a), |r| r.mStringTableID = b as u32);
             0
         }
-        EE_SCREENS_OP_DSU_SLIDER => direct::is(Kind::Slider, entity) as u32,
         // ---- the check boxes', radio buttons' and blinking buttons'
         EE_SCREENS_OP_CHECKBOX => button(ctl(form, a), EeUiButtonCall::CheckIsChecked, 0).min(1),
         EE_SCREENS_OP_SET_CHECKBOX => {
@@ -380,10 +377,6 @@ pub(crate) fn op(form: *mut c_void, entity: *mut c_void, op: u32, a: u32, b: u32
         EE_SCREENS_OP_CHECK_RADIO => {
             button(ctl(form, a), EeUiButtonCall::RadioCheck, 0);
             0
-        }
-        // ---- the sliders'
-        EE_SCREENS_OP_ENTITY_RANGE => {
-            direct::slider_call(entity, EeUiSliderCall::CurrentRangeValue, 0, 0).unwrap_or(0) as u32
         }
         // ---- the combo boxes'
         EE_SCREENS_OP_COMBO_SELECT => {

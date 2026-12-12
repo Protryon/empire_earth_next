@@ -19,7 +19,7 @@ use ee_render::ge::smallobj::{ee_ge_text_font, EeGeText};
 use ee_ui::bgobj::{EeUiBackgroundFields, EeUiBgCall};
 use ee_ui::buttonobj::EeUiButtonCall;
 use ee_ui::controlobj::EeUiControlCall;
-use ee_ui::direct::{self, Cpp as UiCpp, Kind};
+use ee_ui::direct::{self, Cpp as UiCpp};
 use ee_ui::formobj::EeUiFormCall;
 use ee_ui::groupobj::EeUiEntityGroupCall;
 use ee_ui::labelobj::EeUiLabelCall;
@@ -62,11 +62,6 @@ fn text(t: EeScreensShimText) -> &'static [u8] {
 fn out(o: EeScreensShimOut, bytes: &[u8]) {
     // SAFETY: an out text is a live Vec<u8> for the call
     unsafe { crate::screens::game_cpp::ee_screens_shim_out(o.0, bytes.as_ptr(), bytes.len()) };
-}
-
-/// `dynamic_cast<K*>(control) != NULL` for a toolkit class `kind` (one base chain: the cast moves no pointer).
-fn is(kind: Kind, control: UiCpp) -> bool {
-    direct::is(kind, control as *const c_void)
 }
 
 /// `gUIManager->GetMainGameForm()` (the game manager's Rust record; NULL before the manager is made).
@@ -270,15 +265,11 @@ pub(crate) fn label_delete_array(label: usize) {
     direct::label_call(ui(label), EeUiLabelCall::DeleteArray, 0, 0);
 }
 
-/// `dynamic_cast<UITextLabel*>(gUIManager->GetFormByID(kFormDebugSound)->GetControlById(id))`.
-pub(crate) fn debug_sound_label(id: u32) -> usize {
+/// Update the matching volume label if the sound panel has one.
+pub(crate) fn set_debug_sound_value(id: u32, value: i32) {
     let form = form_by_id(EEFormID::kFormDebugSound as u32);
-    let c = direct::form_call(form, EeUiFormCall::ControlById, id as u32 as isize, 0) as UiCpp;
-    if is(Kind::Label, c) {
-        c as usize
-    } else {
-        0
-    }
+    let label = direct::form_call(form, EeUiFormCall::ControlById, id as isize, 0) as UiCpp;
+    crate::screens::hud_direct::label_set_long(label, value);
 }
 
 // ---- buttons

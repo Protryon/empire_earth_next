@@ -544,7 +544,6 @@ shims! {
     fn lobby_header_delete() = fs_direct::lobby_header_delete;
     fn lobby_header_new() = fs_direct::lobby_header_new;
     fn lobby_file_clear() = es_direct::lobby_file_clear;
-    fn debug_sound_label(id: u32) -> usize = scr_direct::debug_sound_label;
     fn label_set_text(label: usize, text: EeScreensShimText) = scr_direct::label_set_text_in;
     fn pgs_send(host: EeScreensShimText, port: u32, payload: EeScreensShimText) = ui15a_direct::pgs_send;
     fn pdcs_name_reset() = str_direct::pdcs_name_reset;

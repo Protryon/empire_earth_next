@@ -5,7 +5,6 @@
 
 use crate::screens::chat::EE_SCREENS_TEXT_CH_CHEAT;
 use crate::screens::civ_choice::EE_SCREENS_TEXT_PDCS_LOAD;
-use crate::screens::debug_sound::EE_SCREENS_TEXT_DSU_LABEL;
 use crate::screens::game_calls::{new_local_server, string};
 use crate::screens::game_cpp::{
     Cpp, EeScreensShimLongOut as OutL, EeScreensShimOut as Out, EeScreensShimPtrOut as OutPtr,
@@ -249,13 +248,6 @@ pub(crate) fn put<C: Cpp + ?Sized>(c: &mut C, form: usize, which: u32, arg: u32,
             // the start's check of the chosen file (its own header, freed after)
             let p = parts(text);
             lobby_load(c, p[0], p[1], LobbyLoad::Start)
-        }
-        EE_SCREENS_TEXT_DSU_LABEL => {
-            let label = c.debug_sound_label(arg);
-            if label != 0 {
-                c.label_set_text(label, t);
-            }
-            0
         }
         EE_SCREENS_TEXT_PGS_SEND => {
             // "host\0payload" to the stats server
