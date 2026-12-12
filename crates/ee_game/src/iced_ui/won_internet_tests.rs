@@ -1419,3 +1419,17 @@ fn profile_form_preserves_edits_and_only_applies_fresh_replies() {
     screen.refresh_snapshot(sample_login_snapshot());
     assert!(!screen.options_active());
 }
+
+#[test]
+fn default_options_tab_is_applied_once_per_session() {
+    let mut lobby = sample_lobby_snapshot(false);
+    lobby.settings.common.default_tab = lobby.texts.options.clone();
+    let mut screen = WonRootScreen::new(Assets::synthetic(), lobby.clone());
+    assert!(screen.options_active());
+    screen.update(Message::SelectRootTab(RootTab::Internet));
+    screen.refresh_snapshot(lobby.clone());
+    assert!(!screen.options_active());
+    screen.refresh_snapshot(sample_login_snapshot());
+    screen.refresh_snapshot(lobby);
+    assert!(screen.options_active());
+}
