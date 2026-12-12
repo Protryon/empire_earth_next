@@ -97,7 +97,7 @@ pub fn ee_gamecpp_gfx_frame_starting(g: *mut c_void) {
     }
     let mode = lock_mode(g);
     if mode == 0 || mode == 1 {
-        super::ui_manager_call(ee_ui::managerobj::EeUiManagerCall::LockForCopy, 0);
+        ee_base::plat_ui::frame::enter();
         super::world_read_lock(true);
     } else {
         super::world_write_lock(true);
@@ -109,7 +109,7 @@ pub fn ee_gamecpp_gfx_frame_starting(g: *mut c_void) {
     let mode = lock_mode(g);
     if mode == 0 {
         super::world_read_lock(false);
-        super::ui_manager_call(ee_ui::managerobj::EeUiManagerCall::LockForCopy, 1);
+        ee_base::plat_ui::frame::leave();
     } else if mode == 2 {
         super::world_write_lock(false);
     }
@@ -122,7 +122,7 @@ pub fn ee_gamecpp_gfx_frame_done(g: *mut c_void) {
     let mode = lock_mode(g);
     if mode == 1 {
         super::world_read_lock(false);
-        super::ui_manager_call(ee_ui::managerobj::EeUiManagerCall::LockForCopy, 1);
+        ee_base::plat_ui::frame::leave();
     } else if mode == 3 {
         super::world_write_lock(false);
     }
@@ -153,9 +153,9 @@ pub fn ee_gamecpp_gfx_handle_message(g: *mut c_void, message: u32, p1: *mut c_vo
         }
         0x50b => {
             if crate::gamecpp::globals::have!(gUIManager) {
-                super::ui_manager_call(ee_ui::managerobj::EeUiManagerCall::LockForCopy, 0);
+                ee_base::plat_ui::frame::enter();
                 super::ui_manager_call(ee_ui::managerobj::EeUiManagerCall::RedrawAll, 0);
-                super::ui_manager_call(ee_ui::managerobj::EeUiManagerCall::LockForCopy, 1);
+                ee_base::plat_ui::frame::leave();
             }
         }
         0x505 => ee_gamecpp_gfx_screenshot(g as *mut c_void, p1 as *mut c_void),

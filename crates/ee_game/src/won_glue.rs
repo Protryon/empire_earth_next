@@ -1426,8 +1426,14 @@ fn host(op: Op, a: isize, b: isize, c: isize) -> Option<isize> {
             Op::PopForm => manager(M::Pop, 0),
             Op::PushGameForm => manager(M::Push, game_form()),
             Op::RedrawAll => manager(M::RedrawAll, 0),
-            Op::UiLockCopy => manager(M::LockForCopy, 0),
-            Op::UiUnlockCopy => manager(M::LockForCopy, 1),
+            Op::UiLockCopy => {
+                ee_base::plat_ui::frame::enter();
+                0
+            }
+            Op::UiUnlockCopy => {
+                ee_base::plat_ui::frame::leave();
+                0
+            }
             Op::MusicVolumeRestore => music_volume(crate::gamecpp::global_objects::with_pref(|p| p.mMusicVolume)),
             Op::GameFormSetOpenEvent => {
                 direct::form_call(game_form() as direct::Cpp, ee_ui::formobj::EeUiFormCall::SetEvent, 0, a);

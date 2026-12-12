@@ -616,7 +616,11 @@ pub(crate) fn ui_message_manager(op: u32, a: i64) -> Option<i64> {
     let call = |c: EeUiManagerCall, x: isize| direct::manager_call(manager(), c, x, 0, 0) as i64;
     Some(match op {
         EE_SCREENS_UI_OP_LOCK | EE_SCREENS_UI_OP_UNLOCK if a == 0 => {
-            call(EeUiManagerCall::LockForCopy, (op == EE_SCREENS_UI_OP_UNLOCK) as isize);
+            if op == EE_SCREENS_UI_OP_LOCK {
+                ee_base::plat_ui::frame::enter();
+            } else {
+                ee_base::plat_ui::frame::leave();
+            }
             0
         }
         EE_SCREENS_UI_OP_HAS_MANAGER => (!manager().is_null()) as i64,
@@ -740,7 +744,11 @@ pub(crate) fn ui_game(op: u32, a: i64, b: i64) -> Option<i64> {
             0
         }
         EE_SCREENS_UG_OP_COPY_LOCK => {
-            call(EeUiManagerCall::LockForCopy, (a == 0) as isize);
+            if a != 0 {
+                ee_base::plat_ui::frame::enter();
+            } else {
+                ee_base::plat_ui::frame::leave();
+            }
             0
         }
         _ => return None,

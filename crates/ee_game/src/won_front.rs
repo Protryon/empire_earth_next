@@ -369,11 +369,11 @@ mod imp {
                 0
             }
             Op::UiLock => {
-                direct::manager_call(manager(), M::LockForCopy, 0, 0, 0);
+                ee_base::plat_ui::frame::enter();
                 0
             }
             Op::UiUnlock => {
-                direct::manager_call(manager(), M::LockForCopy, 1, 0, 0);
+                ee_base::plat_ui::frame::leave();
                 0
             }
             Op::UiPush => {

@@ -710,10 +710,13 @@ pub unsafe fn c_bytes(p: *const c_void) -> Vec<u8> {
 // map (the manager's and forms' state is Rust's: managerobj.rs, formobj.rs): the UI lock it try-enters, the form
 // stack, and a form's id and controls. The toolkit's unit keeps them linked (`/include:`).
 
-/// The manager's UI lock (the one UpdateUI holds).
+/// The shared frame section that UpdateUI holds. The presentation bridge only try-enters it.
 #[no_mangle]
 pub extern "C" fn EETestUILock(manager: *mut c_void) -> *mut c_void {
-    manager_call(manager, EeUiManagerCall::UiLock, 0, 0, 0) as *mut c_void
+    if self::manager(manager).is_none() {
+        return core::ptr::null_mut();
+    }
+    core::ptr::from_ref(ee_base::plat_ui::frame::section()).cast_mut().cast()
 }
 /// The number of forms on the manager's stack.
 #[no_mangle]

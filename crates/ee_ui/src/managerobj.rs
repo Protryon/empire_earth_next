@@ -1,7 +1,7 @@
 //! `UIManager` as a whole Rust object (R6 ui round 17): every member of the manager (the event factories, the form
 //! stack, the forms, the visible and copied forms, the queued events, the fonts, the music, the rasterizer, sound
-//! manager and string table, the UI texture and the 21 control bitmaps cut from it, the IME candidate window, the two
-//! locks, the counts and flags) and every method of `UIManager.cpp` and the header's but the database's
+//! manager and string table, the UI texture and the 21 control bitmaps cut from it, the IME candidate window, the draw
+//! lock, the counts and flags) and every method of `UIManager.cpp` and the header's but the database's
 //! (`LoadDatabase`, `CreateBackgrounds`, `RemoveDatabase`: the tables' statics, C++) and the mouse buttons' statics.
 //!
 //! The C++ `UIManager` stays the type the game holds and `EEUIManager` derives from: its methods are one-line
@@ -14,11 +14,9 @@
 //! The algorithms are rounds 4 and 9's: the form stack, the dirty and clip rectangles and the event queue
 //! (`manager.rs`), the music and the IME (`manager_media.rs`); this object is their host.
 //!
-//! **Threads.** The UI thread (the updates, the stack, the music) and the graphics thread (`CopyData` under
-//! `LockUIForCopyData`, the draws under the draw lock) both reach the manager, as they reached the C++ members, under
-//! the original's two locks. The state is one `UnsafeCell` reached only inside [`EeUiManager::with`] closures that
-//! make no call out (`formobj.rs`' rule): a re-entrant call (an event's `ProcessEvent` pushing a form) never meets a
-//! live borrow, and no borrow flag can be raced into a panic.
+//! The game and manager share the recursive frame lock while processing UI events and copying
+//! frame data. The manager owns a separate draw lock. Only the original C++ replay models the
+//! copy lock as a second manager-owned section.
 
 use core::ffi::{c_char, c_void};
 use std::collections::VecDeque;
@@ -78,6 +76,7 @@ pub enum EeUiManagerCall {
     IsFormOnStack = 31,
     IsFormVisible = 32,
     /// `LockUIForCopyData` (`a` 0) / `UnlockUIForCopyData` (1).
+    #[cfg(test)]
     LockForCopy = 33,
     OpenCandidateWindow = 34,
     OpenComposition = 35,
@@ -113,7 +112,8 @@ pub enum EeUiManagerCall {
     /// The constructor's work after `ee_ui_manager_new` (the C++ constructor's, once `mRust` is set: the host's ops
     /// read the manager through its forwarders).
     Init = 60,
-    /// The UI lock (`TSCriticalSection*`; the harness's bridge try-enters it).
+    /// The original manager-owned section in the replay.
+    #[cfg(test)]
     UiLock = 61,
 }
 
@@ -228,6 +228,7 @@ const C_DELETE: isize = 4;
 
 /// The manager's members.
 struct State {
+    #[cfg(test)]
     lock: isize,
     draw_lock: isize,
     stack: Vec<isize>,
@@ -289,7 +290,7 @@ pub(crate) struct Config {
 }
 
 impl EeUiManager {
-    /// The constructor: the two locks, the UI texture and the bitmaps cut from it, no music, no candidate window.
+    /// The constructor: the draw lock, the UI texture and the bitmaps cut from it, no music, no candidate window.
     #[cfg(test)]
     pub(crate) fn new(host: Host, c: Config) -> Self {
         let m = Self::blank(host, c);
@@ -300,6 +301,7 @@ impl EeUiManager {
     /// The members before the constructor's work ([`EeUiManagerCall::Init`]).
     pub(crate) fn blank(host: Host, c: Config) -> Self {
         let s = State {
+            #[cfg(test)]
             lock: 0,
             draw_lock: 0,
             stack: Vec::new(),
@@ -346,13 +348,25 @@ impl EeUiManager {
     }
 
     fn enter(&self, draw: bool) {
-        let l = self.with(|s| if draw { s.draw_lock } else { s.lock });
-        self.op(Op::FormLockEnter, l, 0, 0, 0);
+        if draw {
+            self.op(Op::FormLockEnter, self.with(|s| s.draw_lock), 0, 0, 0);
+        } else {
+            #[cfg(not(test))]
+            ee_base::plat_ui::frame::enter();
+            #[cfg(test)]
+            self.op(Op::FormLockEnter, self.with(|s| s.lock), 0, 0, 0);
+        }
     }
 
     fn leave(&self, draw: bool) {
-        let l = self.with(|s| if draw { s.draw_lock } else { s.lock });
-        self.op(Op::FormLockLeave, l, 0, 0, 0);
+        if draw {
+            self.op(Op::FormLockLeave, self.with(|s| s.draw_lock), 0, 0, 0);
+        } else {
+            #[cfg(not(test))]
+            ee_base::plat_ui::frame::leave();
+            #[cfg(test)]
+            self.op(Op::FormLockLeave, self.with(|s| s.lock), 0, 0, 0);
+        }
     }
 
     fn top(&self) -> isize {
@@ -360,8 +374,11 @@ impl EeUiManager {
     }
 
     fn init(&self) {
-        let lock = self.op(Op::MgrLockNew, 81, 0, 0, 0);
-        self.with(|s| s.lock = lock);
+        #[cfg(test)]
+        {
+            let lock = self.op(Op::MgrLockNew, 81, 0, 0, 0);
+            self.with(|s| s.lock = lock);
+        }
         let draw_lock = self.op(Op::MgrLockNew, 82, 0, 0, 0);
         self.with(|s| s.draw_lock = draw_lock);
         let texture = self.op(Op::MgrTextureLoad, 0, 0, 0, 0);
@@ -382,12 +399,13 @@ impl EeUiManager {
         }
     }
 
-    /// The destructor's work, before the object is freed: the music stopped, the locks, texture and bitmaps
+    /// The destructor's work, before the object is freed: the music stopped, the draw lock, texture and bitmaps
     /// released, the forms and hot keys deleted, the candidate window deleted (the C++ then deletes the database).
     fn release(&self) {
         manager_media::remove_and_stop_sound_instance(&mut Media { m: self, args: 0 });
-        let (lock, draw_lock, texture, bitmaps) = self.with(|s| (s.lock, s.draw_lock, s.texture, s.bitmaps));
-        self.op(Op::MgrLockDelete, lock, 0, 0, 0);
+        let (draw_lock, texture, bitmaps) = self.with(|s| (s.draw_lock, s.texture, s.bitmaps));
+        #[cfg(test)]
+        self.op(Op::MgrLockDelete, self.with(|s| s.lock), 0, 0, 0);
         self.op(Op::MgrLockDelete, draw_lock, 0, 0, 0);
         self.op(Op::MgrTextureRelease, texture, 0, 0, 0);
         for b in RELEASES {
@@ -616,6 +634,7 @@ impl EeUiManager {
                 return manager::form_by_id(&Stack(self), a as u32).unwrap_or(core::ptr::null_mut()) as isize
             }
             C::FormCount => return self.with(|s| s.stack.len() as isize),
+            #[cfg(test)]
             C::UiLock => return self.with(|s| s.lock),
             C::StackedForm => return self.with(|s| at(&s.stack, a as usize)),
             C::NumberOfSurfaces => return self.with(|s| s.surfaces as isize),
@@ -627,6 +646,7 @@ impl EeUiManager {
             C::VisibleFormCount => return self.with(|s| s.visible.len() as isize),
             C::IsFormOnStack => return self.with(|s| s.stack.contains(&a)) as isize,
             C::IsFormVisible => return self.with(|s| s.visible.contains(&a)) as isize,
+            #[cfg(test)]
             C::LockForCopy => {
                 if a == 0 {
                     self.enter(false)
