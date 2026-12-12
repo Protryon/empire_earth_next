@@ -1,4 +1,4 @@
-//! The game's `WONLobbyPrv` singleton, lifecycle globals (`gLobbyData`, `gLobbyInitError`, `gLobbyFailureDialog`,
+//! The game's `WONLobbyPrv` singleton, lifecycle globals (`gLobbyData`, `gLobbyInitError`,
 //! `gLobbyInitFailed`) and all `Lobby*` free functions over them in Rust (R6 WON round 56).
 //!
 //! Replaces `WONLobbyPrv`'s C++ class, `PrvHost` (~70 cases), `ErrorScreenHost`, `RunHost`, `NetHost`, and the
@@ -82,13 +82,10 @@ struct GamePrv {
 
 struct Globals {
     prv: Option<Box<GamePrv>>,
-    init_error: usize,
-    failure_dialog: usize,
-    init_failed: bool,
+    init_error: Option<String>,
 }
 
-static GLOBALS: Mutex<Globals> =
-    Mutex::new(Globals { prv: None, init_error: 0, failure_dialog: 0, init_failed: false });
+static GLOBALS: Mutex<Globals> = Mutex::new(Globals { prv: None, init_error: None });
 
 fn lock() -> std::sync::MutexGuard<'static, Globals> {
     GLOBALS.lock().unwrap_or_else(|e| e.into_inner())
@@ -195,44 +192,16 @@ pub(crate) fn set_cur_game_type(ty: i32) {
 }
 
 pub(crate) fn init_failed() -> bool {
-    lock().init_failed
+    lock().init_error.is_some()
 }
 
 #[cfg(feature = "test_profile")]
 pub(crate) fn clear_init_failed() {
-    lock().init_failed = false;
+    lock().init_error = None;
 }
 
-/// `((Window*)window)->RunDialog(gLobbyFailureDialog)` driven from the game's pump (the lobby driver): a loop begun
-/// on the game's window manager with the failure dialog begun in it; the dialog's end exits the loop, and the loop's
-/// end runs `on_end` (at once without a manager).
-pub(crate) fn begin_failure_dialog(window: isize, on_end: ee_won_gui::wmobj::DialogEnd) {
-    if let Err(on_end) = crate::lobbyrun::begin(on_end) {
-        return on_end(0);
-    }
-    if gamewin::begin_dialog(window, failure_dialog() as isize, Box::new(|_| crate::lobbyrun::exit())).is_err() {
-        crate::lobbyrun::exit();
-    }
-}
-
-pub(crate) fn failure_dialog() -> usize {
-    lock().failure_dialog
-}
-
-pub(crate) fn set_failure_dialog(dlg: usize) {
-    let old = {
-        let mut g = lock();
-        rc_assign(&mut g.failure_dialog, dlg)
-    };
-    rc_drop_val(old);
-}
-
-pub(crate) fn init_error_data() -> usize {
-    let mut g = lock();
-    if g.init_error == 0 {
-        g.init_error = gstr_empty_held();
-    }
-    g.init_error
+pub(crate) fn init_error() -> Option<String> {
+    lock().init_error.clone()
 }
 
 pub(crate) fn reset_room_dir() {
@@ -811,16 +780,11 @@ fn lobby_remove_event_hooks() {
 /// Create and initialize the lobby singleton from its resource table.
 pub(crate) fn add_loader(table: *mut c_void) -> bool {
     crate::lanview::reset_credits();
-    let (old_err, old_dlg, old_prv) = {
+    let old_prv = {
         let mut g = lock();
-        let e = rc_assign(&mut g.init_error, guistrobj::ee_won_gstr_empty() as usize);
-        g.init_failed = false;
-        let d = rc_assign(&mut g.failure_dialog, 0);
-        let p = g.prv.take();
-        (e, d, p)
+        g.init_error = None;
+        g.prv.take()
     };
-    rc_drop_val(old_err);
-    rc_drop_val(old_dlg);
     if let Some(p) = old_prv {
         drop_prv(p);
     }
@@ -858,14 +822,13 @@ pub(crate) fn add_loader(table: *mut c_void) -> bool {
         if wm != 0 {
             gamewin::made::call(wm, EeWonWmCall::ClearSubscriptions, 0, 0);
         }
-        let (old_e, dropped) = {
+        let dropped = {
             let mut g = lock();
             let err = g.prv.as_ref().map_or(0, |p| p.init_error);
-            let oe = rc_assign(&mut g.init_error, err);
-            g.init_failed = true;
-            (oe, g.prv.take())
+            // Keep only the text, as the failed lobby and its GUI strings are about to be released.
+            g.init_error = Some(crate::lobbytext::won_text(err as isize).to_string());
+            g.prv.take()
         };
-        rc_drop_val(old_e);
         if let Some(p) = dropped {
             drop_prv(p);
         }
@@ -877,18 +840,14 @@ pub(crate) fn add_loader(table: *mut c_void) -> bool {
 
 /// `LobbyShutdown()`: clears failure state, logs out, destroys the lobby, stops music and unloads resources.
 pub(crate) fn ee_won_lobby_shutdown() {
-    let (old_dlg, old_err, raw, staging_rust) = {
+    let (raw, staging_rust) = {
         let mut g = lock();
-        let d = rc_assign(&mut g.failure_dialog, 0);
-        g.init_failed = false;
-        let e = rc_assign(&mut g.init_error, guistrobj::ee_won_gstr_empty() as usize);
+        g.init_error = None;
         let raw = g.prv.as_mut().map_or(null_mut(), |p| &mut **p as *mut GamePrv as *mut c_void);
         let st = g.prv.as_ref().map_or(0, |p| p.logics[4]);
         let st_rust = if st != 0 { logicshell::ee_won_logicshell_made_rust(st as *const c_void) as usize } else { 0 };
-        (d, e, raw, st_rust)
+        (raw, st_rust)
     };
-    rc_drop_val(old_dlg);
-    rc_drop_val(old_err);
     if raw.is_null() {
         return;
     }
@@ -1287,36 +1246,9 @@ pub(crate) fn ee_won_lobby_exit(status: i32) {
     crate::lobbyrun::ee_won_lobbyrun_call(None, crate::lobbyrun::EeWonRunCall::Exit, status as isize);
 }
 
-/// `LobbyGetContainer()` C++ entry.
-pub(crate) fn ee_won_lobby_get_container() -> *mut c_void {
-    // SAFETY: `errscreen.rs` answers all ops in Rust in the game
-    crate::errscreen::ee_won_lobby_error_container(None) as *mut c_void
-}
-
 /// `GetMyLobbyPlayer()` C++ entry.
 pub(crate) fn ee_won_lobby_my_player() -> *mut c_void {
     crate::netdisp::ee_won_netdisp_call(None, crate::netdisp::EeWonNetDispCall::MyPlayer, 0, 0) as *mut c_void
-}
-
-/// `ee_won_lobbyprv_game_op`: answers `ErrorScreenHost`, `RunHost`, and `NetHost` ops in Rust.
-pub(crate) fn errscreen_op(op: crate::errscreen::EeWonErrScreenOp) -> Option<isize> {
-    use crate::errscreen::EeWonErrScreenOp as O;
-    if !compobj::is_real_game() {
-        return None;
-    }
-    Some(match op {
-        O::PrvExists => isize::from(has_prv()),
-        O::PrvContainer => lobby_container() as isize,
-        O::InitFailed => isize::from(init_failed()),
-        O::FailureExists => isize::from(failure_dialog() != 0),
-        O::FailureGet => failure_dialog() as isize,
-        O::InitError => init_error_data() as isize,
-        O::FailureSet => {
-            set_failure_dialog(crate::errscreen::ee_won_lobby_error_dialog() as usize);
-            0
-        }
-        _ => return None,
-    })
 }
 
 pub(crate) fn run_op(op: crate::lobbyrun::EeWonRunOp, a: isize) -> Option<isize> {
@@ -1325,8 +1257,6 @@ pub(crate) fn run_op(op: crate::lobbyrun::EeWonRunOp, a: isize) -> Option<isize>
         return None;
     }
     Some(match op {
-        O::InitFailedWithDialog => isize::from(init_failed() && failure_dialog() != 0),
-        O::FailureWindow => crate::widgets::kcall(failure_dialog() as isize, EeWonCompCall::RootWindow, 0, 0),
         O::HasData => isize::from(has_prv()),
         O::BroadcastLobbyEvent => {
             ee_won_lobby_broadcast_lobby_event(a as i32, true);
