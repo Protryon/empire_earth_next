@@ -1,7 +1,5 @@
-//! The editor form's single statements answered in Rust (were `EEUIFScenarioEditor::Statement` cases,
-//! `ee_screenscpp_sefmx`; scenario/RTS round 5): the toolkit controls' calls through `ee_ui::direct`, the texts'
-//! colours on their Rust objects, the camera, the world, the mini map and the game's flags through their Rust
-//! owners. [`answer`] is None for a statement the C++ host still answers.
+//! Editor lifecycle, camera, minimap and scenario operations on their Rust owners.
+//! [`answer`] returns None for statements handled by the remaining game host.
 #![allow(clippy::unnecessary_cast)] // c_long and c_ulong are 32 bits on Windows, 64 on LP64
 
 use core::ffi::{c_char, c_void};
@@ -13,14 +11,12 @@ use ee_base::input::hotkey::{HotKeyEvent, ScanCode};
 use ee_base::math::types::GeTransformation;
 use ee_base::time::EeTimePoll;
 
-use ee_ui::direct::{self, Cpp};
-
 use crate::gamecpp::globals::{get, set};
-use crate::screens::actions;
 use crate::screens::editor_form::*;
 use crate::screens::editor_sefmx::*;
 use crate::screens::editor_tabsx::{EE_SCREENS_SEELX_MOUSE_X, EE_SCREENS_SEELX_MOUSE_Y};
 use crate::screens::game_cpp::{Cpp as _, Ffi};
+use crate::screens::{actions, world_form};
 
 #[inline]
 fn ptr<T>(h: usize) -> *mut T {
@@ -39,37 +35,30 @@ fn out(i: &mut [i32; 4], v: usize) -> i32 {
     0
 }
 
-/// The base class's once-virtual member `slot` of the form (`UIForm::FormBase`), as the `int32_t` the statement
-/// answers.
-fn form_base(form: Cpp, slot: ee_ui::formobj::EeUiFormSlot) -> i32 {
-    let Some(o) = direct::form(form) else {
-        return 0;
-    };
-    // SAFETY: the live form's Rust object
-    (unsafe { ee_ui::formobj::ee_ui_form_base(&o, slot, 0, 0, core::ptr::null_mut()) }) as i32 as i32
-}
-
 /// Update the world texture before the base form copies frame data. Iced
 /// samples the minimap image and camera outline when drawing the next frame.
-pub(crate) fn copy_data(form: Cpp) -> i32 {
+pub(crate) fn copy_data(form: *mut c_void) -> i32 {
     let map = get!(gMiniMap);
     if !map.is_null() {
         crate::gamecpp::minimap::ee_gamecpp_minimap_update_world_texture(map);
     }
-    form_base(form, ee_ui::formobj::EeUiFormSlot::CopyData)
+    world_form::get(form).map_or(0, |form| form.copy_data())
 }
 
 /// The form's statements answered in Rust: p0 the statement's object, p1 the form, p2 a second object (as
 /// `ee_screenscpp_sefmx` takes them); None for the C++ host's.
 pub(crate) fn answer(op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [f32; 4]) -> Option<i32> {
-    let form = p[1] as Cpp;
     let seelx = |k: u32| EE_SCREENS_SEFMX_SEELX + k;
     match op {
         EE_SCREENS_SEFMX_FORM_OPEN => {
-            form_base(form, ee_ui::formobj::EeUiFormSlot::Open);
+            if let Some(form) = world_form::get(ptr(p[1])) {
+                form.open();
+            }
         }
         EE_SCREENS_SEFMX_FORM_CLOSE => {
-            form_base(form, ee_ui::formobj::EeUiFormSlot::Close);
+            if let Some(form) = world_form::get(ptr(p[1])) {
+                form.close();
+            }
         }
         EE_SCREENS_SEFMX_FORM_RUST => {
             return Some(out(i, crate::screens::editor_form_ffi::editor_rust() as usize));
@@ -281,8 +270,8 @@ fn objects(op: u32, p: [usize; 3], i: &mut [i32; 4], f: &[f32; 4]) -> Option<i32
             // ---- the text (`gSefxText`)
             EE_SCREENS_SEFMX_STRING => get_string(i[0] as i64, &SEFX_TEXT),
             EE_SCREENS_SEFMX_MUSIC_TEXT => {
-                if let Some(form) = direct::form(p[1] as Cpp) {
-                    form.set_activation_music(&text_of(&SEFX_TEXT));
+                if let Some(form) = world_form::get(ptr(p[1])) {
+                    form.set_music(&text_of(&SEFX_TEXT));
                 }
             }
             // ---- the keyboard's keys
@@ -331,16 +320,9 @@ fn objects(op: u32, p: [usize; 3], i: &mut [i32; 4], f: &[f32; 4]) -> Option<i32
                 return Some(out(i, g));
             }
             EE_SCREENS_SEFMX_SET_RECTANGLE => {
-                // the form's `SetRectangle(GERectangle(f0, f1, f2, f3))` (by its kind: a once-virtual member)
-                let mut r = [f[3], f[0], f[2], f[1]];
-                // SAFETY: the live form; the rectangle in a GERectangle's order
-                ee_ui::formobj::ee_ui_form_virtual(
-                    ptr::<c_void>(p[1]),
-                    ee_ui::formobj::EeUiFormSlot::SetRectangle,
-                    0,
-                    0,
-                    r.as_mut_ptr(),
-                );
+                if let Some(form) = world_form::get(ptr(p[1])) {
+                    form.set_rectangle(ge_rect(f));
+                }
             }
             EE_SCREENS_SEFMX_MOUSE_BOUNDS_WINDOW => {
                 let (w, h) = (Ffi.game_window_width() as f32, Ffi.game_window_height() as f32);
