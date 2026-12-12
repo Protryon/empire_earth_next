@@ -1152,55 +1152,6 @@ pub(crate) fn button_texture(button: usize) -> usize {
 
 // ---- shell / bars / sf shims
 
-/// `EEShellText(control, which)`: the shell control's `GEText*` by its `EeUiControlKind`.
-fn shell_text(control: usize, which: u32) -> *mut ee_render::ge::smallobj::EeGeText {
-    use ee_ui::buttonobj::EeUiButtonCall as B;
-    use ee_ui::controlobj::EeUiControlKind as K;
-    let c = control as Cpp;
-    let kind = direct::with_fields(c, |r| r.mControlKind).unwrap_or(K::Plain);
-    let ge_text_cpp: usize = match kind {
-        K::ShellButton => direct::button_call(c, B::Text, 0, 0).unwrap_or(0) as usize,
-        K::ShellRadio | K::ShellCheck => {
-            if which != 0 {
-                let lbl = direct::button_call(c, B::TextLabel, 0, 0).unwrap_or(0) as Cpp;
-                direct::label_call(lbl, ee_ui::labelobj::EeUiLabelCall::Text, 0, 0).unwrap_or(0) as usize
-            } else {
-                direct::button_call(c, B::Text, 0, 0).unwrap_or(0) as usize
-            }
-        }
-        K::ShellCombo => direct::combo_ge_text(c) as usize,
-        K::ShellList => direct::list(c).map_or(0, |list| list.text(0)),
-        _ => 0,
-    };
-    if ge_text_cpp == 0 {
-        return core::ptr::null_mut();
-    }
-    // SAFETY: live `GEText` (its one member: its Rust `*mut EeGeText`)
-    unsafe { *(ge_text_cpp as *const *mut ee_render::ge::smallobj::EeGeText) }
-}
-
-pub(crate) fn shell_text_fg(control: usize, which: u32, red: f32, green: f32, blue: f32) {
-    let t = shell_text(control, which);
-    if t.is_null() {
-        return;
-    }
-    // SAFETY: live `EeGeText`
-    unsafe {
-        let c = ee_render::ge::smallobj::ee_ge_text_color(t, true);
-        *c = red;
-        *c.add(1) = green;
-        *c.add(2) = blue;
-    }
-}
-
-pub(crate) fn shell_text_transparent(control: usize, which: u32) {
-    let t = shell_text(control, which);
-    if !t.is_null() {
-        // SAFETY: live `EeGeText`
-        unsafe { ee_render::ge::smallobj::ee_ge_text_set_transparent(t, true) };
-    }
-}
-
 pub(crate) fn button_set_face(button: usize, bitmap: usize, control: usize) {
     let rect = direct::with_fields(control as Cpp, |r| r.mRectangle).unwrap_or_default();
     crate::gamecpp::db_media::ee_gamecpp_db_button_bitmap(
@@ -2078,30 +2029,6 @@ pub(crate) fn mff_write_bool(file: usize, value: bool) -> i64 {
     unsafe { ee_base::fs::cppfile::ee_fs_file_write(file as *mut EeFsSpec, &b, 1, core::ptr::null_mut()) as i64 }
 }
 
-pub(crate) fn mff_error_set(form: usize, index: u32, text: usize) {
-    let strings = rec::<EeUWideStringObj>(form, Rec::MainFormStrings);
-    // SAFETY: live `EEUIFMainGame::mStrings[index]` and `const UWideString*`
-    unsafe {
-        ee_uwstring_assign((*strings.add(index as usize)).rec, (*(text as *const EeUWideStringObj)).rec);
-    }
-}
-
-pub(crate) fn mf_log_line(call: usize, index: i64) {
-    let form = fc(call).o.mForm;
-    let ctl = direct::control(form, crate::screens::main_form::EE_SCREENS_MF_CTL_ERROR_LOG as u32);
-    if let Some(list) = direct::list(ctl) {
-        let strings = rec::<EeUWideStringObj>(form as usize, Rec::MainFormStrings);
-        // SAFETY: live error log list box and form error strings
-        unsafe {
-            let dst = ee_ui::listobj::ee_ui_list_line(&list, 0, index as u32 as usize) as *mut EeUWideStringObj;
-            if !dst.is_null() {
-                ee_uwstring_assign((*dst).rec, (*strings.add(index as usize)).rec);
-            }
-        }
-        direct::control_call(ctl, ee_ui::controlobj::EeUiControlCall::SetDirty, 1, 0);
-    }
-}
-
 pub(crate) fn mf_find_gate_wall(direction: EeScreensShimLongOut) -> bool {
     let tile = plain::<[i32; 2]>(S::kScratchMFTile);
     // SAFETY: live scratch tile coordinate and out direction
@@ -2213,10 +2140,6 @@ pub(crate) fn mf_has_instructions() -> bool {
         .unwrap_or(false)
 }
 
-pub(crate) fn mf_create_error_lock(call: usize) {
-    mf_objects(fc(call).o.mForm).mErrorCriticalSection = ee_base::ts::ee_ts_section_new().cast();
-}
-
 pub(crate) fn mf_calamity_load(call: usize, calamity: i64) {
     let mgr = crate::gamecpp::calamity_objects::calamity_manager() as *mut c_void;
     fc(call).o.mCalamity = crate::gamecpp::calamity_objects::ee_gamecpp_calamity_class_of(mgr, calamity as u32);
@@ -2298,12 +2221,6 @@ pub(crate) fn md_preview(call: usize) {
         (0, core::ptr::from_ref(&p) as usize as u64),
         None,
     );
-}
-
-pub(crate) fn mfb_destroy_error_section(form: usize) {
-    let sec = mf_objects(ptr::<c_void>(form as usize)).mErrorCriticalSection as *mut ee_base::ts::EeTsSection;
-    // SAFETY: live critical section from `mf_create_error_lock`
-    unsafe { ee_base::ts::ee_ts_section_free(sec) };
 }
 
 // ---- Batch 3: PanelGroups, MainGroup, StatusBar, StatusBox, StatusButton

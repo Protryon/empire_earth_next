@@ -69,7 +69,7 @@ use crate::screens::mini_map_calls::ffi::ee_screens_mm_construct;
 use crate::screens::portrait_ffi::ee_screens_portrait_init;
 use crate::screens::scratch::{ee_screens_scratch, EeScreensScratch as S};
 use crate::screens::select_units::EeScreensSelectUnitsFields;
-use crate::screens::shells::{EeScreensShell, EE_SCREENS_SK_ERROR_LOG};
+use crate::screens::shells::EeScreensShell;
 use crate::screens::shells_ffi::ee_screens_shell_make;
 use crate::screens::shells_icon_bar::EE_SCREENS_SK_ICON_BAR;
 use crate::screens::status_bar_calls::ffi::ee_screens_sba_construct;
@@ -177,13 +177,12 @@ pub(crate) struct RustShellForm {
     pub shell: RustShellData,
 }
 
-/// `EEUIFMainGame`: `UIForm` + `EeScreensMainFormFields` + `EeScreensMainFormObjects` + `UWideString mStrings[0x24]`.
+/// `EEUIFMainGame`: `UIForm` + `EeScreensMainFormFields` + `EeScreensMainFormObjects`.
 #[repr(C)]
 pub(crate) struct RustMainGameForm {
     pub rust: Option<FormRef>,
     pub fields: crate::screens::main_form_fields::EeScreensMainFormFields,
     pub objects: crate::screens::main_form_fields::EeScreensMainFormObjects,
-    pub strings: [EeUWideStringObj; 0x24],
 }
 
 /// `EEUIFScenarioEditor`: `UIForm` + `EECivilization mC1A0` + `EeScreensSeForm* mRust`.
@@ -228,7 +227,6 @@ pub(crate) fn rec_offset(kind: Rec) -> isize {
         Rec::UiManager => offset_of!(RustUiManager, fields) as isize,
         Rec::MainForm => offset_of!(RustMainGameForm, fields) as isize,
         Rec::MainFormObjects => offset_of!(RustMainGameForm, objects) as isize,
-        Rec::MainFormStrings => offset_of!(RustMainGameForm, strings) as isize,
         Rec::Action => offset_of!(RustEeActionHead, fields) as isize,
         Rec::CommandUnits => offset_of!(RustCommandUnits, objects) as isize,
         Rec::UserInterface | Rec::ButtonObject | Rec::SelectedGroup => 0,
@@ -866,23 +864,6 @@ pub(crate) unsafe fn make_shell(
     }
 }
 
-/// `new EEUIShellList(EE_SCREENS_SK_ERROR_LOG, {}, table.id, {}, table.font, false, kScratchUMRect, form, table.index, 0)`.
-pub(crate) fn ct_new_error_log(table: usize, form: usize) -> usize {
-    // SAFETY: live `UIControlsTable`
-    let d = table_data(table);
-    let mut m = EeUiTableMake::of(
-        EeUiTableKind::ListBox,
-        d.fields.id as u32,
-        form as *mut c_void,
-        d.fields.form_index as u32,
-        0,
-        scratch_um_rect(),
-    );
-    m.font = d.font as isize;
-    // SAFETY: live form and font
-    unsafe { make_shell(&m, SH_LIST, EE_SCREENS_SK_ERROR_LOG, &[], ptr::null(), 0) as usize }
-}
-
 /// `new EEUIShellControl(EE_SCREENS_SK_ICON_BAR, {}, table.id, kScratchUMRect, form, table.index, 0)`.
 pub(crate) fn sf_icon_bar_new(table: usize, form: usize) -> usize {
     // SAFETY: live `UIControlsTable`
@@ -970,12 +951,7 @@ pub(crate) unsafe fn drop_form(form: *mut c_void) {
         match kind {
             EeUiFormKind::Plain => unreachable!("game forms are tagged by their constructor"),
             EeUiFormKind::Shell => drop(Box::from_raw(form as *mut RustShellForm)),
-            EeUiFormKind::MainGame => {
-                let mut boxed = Box::from_raw(form as *mut RustMainGameForm);
-                for s in &mut boxed.strings {
-                    s.free();
-                }
-            }
+            EeUiFormKind::MainGame => drop(Box::from_raw(form as *mut RustMainGameForm)),
             EeUiFormKind::ScenarioEditor => {
                 let mut boxed = Box::from_raw(form as *mut RustScenarioEditorForm);
                 ee_sim::units::player_civ::ee_civ_free(&mut boxed.civ);
@@ -987,14 +963,9 @@ pub(crate) unsafe fn drop_form(form: *mut c_void) {
 /// Allocates an `EEUIFMainGame` (`new EEUIFMainGame(manager, *data)`).
 pub(crate) fn new_hud(manager: usize, data: &ee_ui::formobj::DbForm) -> usize {
     debug_assert_eq!(data.form_id as u32, crate::iced_ui::FORM_MAIN_GAME);
-    // SAFETY: zeroed fields/objects match C++ value-initialization; strings initialized via `ee_uwstring_new`
+    // SAFETY: zeroed fields/objects match C++ value-initialization
     let form = Box::into_raw(Box::new(unsafe {
-        RustMainGameForm {
-            rust: None,
-            fields: core::mem::zeroed(),
-            objects: core::mem::zeroed(),
-            strings: core::array::from_fn(|_| EeUWideStringObj { rec: ee_uwstring_new() }),
-        }
+        RustMainGameForm { rust: None, fields: core::mem::zeroed(), objects: core::mem::zeroed() }
     }));
     // SAFETY: `form`, `manager`, and `data` are live
     unsafe {

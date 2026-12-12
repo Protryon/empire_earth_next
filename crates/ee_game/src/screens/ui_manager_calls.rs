@@ -17,6 +17,7 @@ pub const EE_SCREENS_UMC_WNS_CANCEL: u32 = 106;
 /// The game's control types (`kDbControl*`, `CreateUserDefinedControl`'s cases).
 pub const EE_SCREENS_UMC_STATUS_BUTTON: u32 = 0x3e8;
 pub const EE_SCREENS_UMC_MINI_MAP: u32 = 0x3e9;
+#[cfg(test)]
 pub const EE_SCREENS_UMC_ERROR_LOG: u32 = 0x3eb;
 #[cfg(test)]
 pub const EE_SCREENS_UMC_ATTRIBUTE: u32 = 0x3ed;
@@ -145,7 +146,6 @@ pub(crate) fn create_control(c: &mut impl Cpp, m: usize, t: usize) -> usize {
     let control = match c.ct_type(t) {
         EE_SCREENS_UMC_MINI_MAP => c.ct_new_mini_map(t, form),
         EE_SCREENS_UMC_STATUS_BUTTON => c.ct_new_status_button(m, t),
-        EE_SCREENS_UMC_ERROR_LOG => c.ct_new_error_log(t, form),
         EE_SCREENS_UMC_SELECT_UNITS => c.ct_new_select_units(m, t, form),
         EE_SCREENS_UMC_COMMAND_UNITS => c.ct_new_command_units(m, t, form),
         EE_SCREENS_UMC_UNIT_ICON_BAR => crate::screens::shell_factories::icon_bar(c, t, form),

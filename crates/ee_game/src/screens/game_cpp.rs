@@ -799,8 +799,6 @@ shims! {
     fn gate_preview(x: f32, y: f32, direction: EeScreensShimLongOut) = ui15a_direct::gate_preview;
     fn mf_wall_update(rec: usize) = ui15a_direct::mf_wall_update;
     fn mf_gate_update(rec: usize) = ui15a_direct::mf_gate_update;
-    fn mf_error_lock_enter(rec: usize) = obj_direct::mf_error_lock_enter;
-    fn mf_error_lock_leave(rec: usize) = obj_direct::mf_error_lock_leave;
     fn mf_group_reset(rec: usize) = ui14a_direct::mf_group_reset;
     fn mf_group_refresh(rec: usize) = ui14a_direct::mf_group_refresh;
     fn mf_current_group(rec: usize) -> u32 = uit_direct::mf_current_group;
@@ -874,8 +872,6 @@ shims! {
     fn shell_op(control: usize, op: u32) = tk_direct::shell_op;
     fn mf_fps(rec: usize) -> f32 = ui15a_direct::mf_fps;
     // EEUIShell.cpp's (shell_calls.rs)
-    fn shell_text_fg(control: usize, which: u32, red: f32, green: f32, blue: f32) = ui15a_direct::shell_text_fg;
-    fn shell_text_transparent(control: usize, which: u32) = ui15a_direct::shell_text_transparent;
     fn shell_combo_append(control: usize, text: EeScreensShimText) = tk_direct::shell_combo_append;
     fn sound_unload_media(sound: usize) = ui14a_direct::sound_unload_media;
     fn selected_first_unit() -> usize = uit_world::selected_first_unit;
@@ -958,7 +954,6 @@ shims! {
     fn um_strings_clear() = ui15a_direct::um_strings_clear;
     fn ct_new_mini_map(table: usize, form: usize) -> usize = ui_make::ct_new_mini_map;
     fn ct_new_status_button(manager: usize, table: usize) -> usize = ui_make::ct_new_status_button;
-    fn ct_new_error_log(table: usize, form: usize) -> usize = ui_make::ct_new_error_log;
     fn ct_new_select_units(manager: usize, table: usize, form: usize) -> usize = ui_make::ct_new_select_units;
     fn ct_new_command_units(manager: usize, table: usize, form: usize) -> usize = ui_make::ct_new_command_units;
     fn um_bitmap_dereference(bitmap: usize) = obj_direct::ref_release;
@@ -1705,7 +1700,6 @@ shims! {
     fn mf_set_tooltip_shadow(rec: usize, value: bool) = tk_direct::mf_set_tooltip_shadow;
     fn mf_build_tech(rec: usize) -> i64 = uit_direct::mf_build_tech;
     fn mf_set_build_tech(rec: usize, value: i64) = ui14a_direct::mf_set_build_tech;
-    fn mf_log_line(rec: usize, index: i64) = ui15a_direct::mf_log_line;
     fn mf_poll(rec: usize) -> i64 = ui14a_direct::mf_poll;
     fn mf_scroll(rec: usize) = ui14a_direct::mf_scroll;
     fn mf_tile_x(x: i64) = obj_direct::mf_tile_x;
@@ -1734,7 +1728,6 @@ shims! {
     fn mf_info_duration(rec: usize) -> i64 = uit_direct::mf_info_duration;
     fn mf_chat_top(rec: usize, value: i64) = ui14a_direct::mf_chat_top;
     fn mf_hide_messages(rec: usize) = ui14a_direct::mf_hide_messages;
-    fn mf_create_error_lock(rec: usize) = ui15a_direct::mf_create_error_lock;
     fn mf_create_group(rec: usize, index: i64) = ui14a_direct::mf_create_group;
     fn mf_new_unit_hack(rec: usize) = ui14a_direct::mf_new_unit_hack;
     fn mf_wall_terminate(rec: usize) = uit_direct::mf_wall_terminate;
@@ -2540,7 +2533,6 @@ shims! {
     fn mfb_scroll_dereference(form: usize) = obj_direct::mfb_scroll_dereference;
     fn mfb_mouse_click_dereference(form: usize) = obj_direct::mfb_mouse_click_dereference;
     fn mfb_lasso_dereference(form: usize) = obj_direct::mfb_lasso_dereference;
-    fn mfb_destroy_error_section(form: usize) = ui15a_direct::mfb_destroy_error_section;
     fn mfb_group_delete(form: usize) = ui15a_direct::mfb_group_delete;
     fn mfb_poll_delete(form: usize) = ui14a_direct::mfb_poll_delete;
     fn mfb_build_dereference(form: usize) = obj_direct::mfb_build_dereference;
@@ -2631,10 +2623,6 @@ shims! {
     fn sbm_base_tabbed_from(button: usize) = tk_direct::sbm_base_tabbed_from;
     fn mff_read_bool(file: usize, field: usize) -> i64 = ui15a_direct::mff_read_bool;
     fn mff_write_bool(file: usize, value: bool) -> i64 = ui15a_direct::mff_write_bool;
-    fn mff_error_enter(form: usize) = obj_direct::mff_error_enter;
-    fn mff_error_set(form: usize, index: u32, text: usize) = ui15a_direct::mff_error_set;
-    fn mff_strings_changed(form: usize) = uit_direct::mff_strings_changed;
-    fn mff_error_leave(form: usize) = obj_direct::mff_error_leave;
     // the free UI helpers' (ui_helpers.rs; EEScreens.cpp, EEUIManager.cpp)
     fn uh_translate(text: EeScreensShimText, id: u32, reference: bool) = str_direct::uh_translate;
     fn uh_comms_started() -> bool = es_direct::uh_comms_started;

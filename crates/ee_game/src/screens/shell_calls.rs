@@ -13,7 +13,7 @@ use crate::screens::game_cpp::{
 };
 use crate::screens::main_form::{EE_SCREENS_MF_SOUND_BUTTON1, EE_SCREENS_MF_SOUND_BUTTON2};
 use crate::screens::shells::EE_SCREENS_SH_APPEND_NUMBERED;
-use crate::screens::shells::{EE_SCREENS_SH_APPEND_STRING, EE_SCREENS_SH_TEXT_FG};
+use crate::screens::shells::EE_SCREENS_SH_APPEND_STRING;
 use crate::screens::shells_icon_bar::{EE_SCREENS_SH_IB_FREE, EE_SCREENS_SH_SIZE};
 use crate::screens::shells_paint::{
     EE_SCREENS_SH_MAP_TILE, EE_SCREENS_SH_MOUSE_AT, EE_SCREENS_SH_MOUSE_BUTTONS, EE_SCREENS_SH_PAINT_AREA,
@@ -59,11 +59,6 @@ pub(crate) fn rotate<C: Cpp + ?Sized>(c: &mut C, angle: f32) {
 /// not here.
 pub(crate) fn call<C: Cpp + ?Sized>(c: &mut C, ctl: usize, op: u32, a: i64, b: i64, f: &mut [f32; 4]) -> Option<i64> {
     Some(match op {
-        EE_SCREENS_SH_TEXT_FG => {
-            c.shell_text_fg(ctl, a as u32, f[0], f[1], f[2]);
-            c.shell_text_transparent(ctl, a as u32);
-            0
-        }
         EE_SCREENS_SH_APPEND_STRING => {
             let s = string(a as u32);
             c.shell_combo_append(ctl, Text::of(&s));

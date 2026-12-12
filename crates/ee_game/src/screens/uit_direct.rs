@@ -120,8 +120,6 @@ pub(crate) enum Rec {
     /// `EEUnitClass::mName`
     ClassName = 21,
     // 22: an upgrade's name (the upgrade's own text, read by id since the simids lane)
-    /// `EEUIFMainGame::mStrings`
-    MainFormStrings = 23,
 }
 
 /// The record `T` of kind `kind` in the typed object pointer `o`.
@@ -451,9 +449,6 @@ pub(crate) fn call_form(rec: usize) -> usize {
 
 pub(crate) fn mf_current_group(rec: usize) -> u32 {
     with_rec!(call_form(rec), MainForm, MfF, |r| r.mCurrentGroup as u32)
-}
-pub(crate) fn mff_strings_changed(form: usize) {
-    with_rec!(form, MainForm, MfF, |r| r.mStringsChanged = true)
 }
 pub(crate) fn mf_picked_clear(rec: usize) {
     with_call(rec, |c| c.mPicked = core::ptr::null_mut())

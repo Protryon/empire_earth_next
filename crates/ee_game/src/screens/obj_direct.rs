@@ -36,7 +36,6 @@ use ee_ui::statusobj::EeUiStatusBarCall as S;
 use ee_ui::tableobj::{EeUiTableKind as K, EeUiTableMake as Make};
 
 use crate::screens::game_cpp::EeScreensShimText;
-use crate::screens::hud_direct::CppWide;
 use crate::screens::hud_fields::{
     EeScreensAttributeFields as AttF, EeScreensPortraitFields as PtF, EeScreensStatusBarFields as SbaF,
 };
@@ -808,7 +807,7 @@ pub(crate) fn view_bottom() -> f32 {
 
 // ---- the game UI manager's forms (`EEUIManager`'s record: ui_objects.rs)
 
-use crate::screens::main_form_fields::{EeScreensMainFormFields as MfF, EeScreensMainFormObjects as MfO};
+use crate::screens::main_form_fields::EeScreensMainFormFields as MfF;
 use crate::screens::ui_objects::EeScreensUiManagerFields as UmF;
 
 /// `gUIManager->GetMainGameForm()` (NULL before the manager).
@@ -839,38 +838,6 @@ pub(crate) fn gv_hot_key_mode() -> u32 {
     }
     with_rec!(f, MainForm, MfF, |r| r.mHotKeyMode) as u32
 }
-
-// ---- the main game form's error lock (`mErrorCriticalSection`, a TSCriticalSection: the Rust section itself)
-
-/// The form's error lock entered (`enter`) or left.
-fn error_lock(form: usize, enter: bool) {
-    let s = with_rec!(form, MainFormObjects, MfO, |r| r.mErrorCriticalSection) as *const EeTsSection;
-    if s.is_null() {
-        return;
-    }
-    // SAFETY: the form's live section
-    unsafe {
-        if enter {
-            ee_ts_section_enter(s)
-        } else {
-            ee_ts_section_leave(s)
-        }
-    }
-}
-pub(crate) fn mf_error_lock_enter(rec: usize) {
-    error_lock(crate::screens::uit_direct::call_form(rec), true);
-}
-pub(crate) fn mf_error_lock_leave(rec: usize) {
-    error_lock(crate::screens::uit_direct::call_form(rec), false);
-}
-pub(crate) fn mff_error_enter(form: usize) {
-    error_lock(form, true);
-}
-pub(crate) fn mff_error_leave(form: usize) {
-    error_lock(form, false);
-}
-
-use ee_base::ts::{ee_ts_section_enter, ee_ts_section_leave, EeTsSection};
 
 // ---- the shells' controls (`C(control)`, `SF(control)`)
 

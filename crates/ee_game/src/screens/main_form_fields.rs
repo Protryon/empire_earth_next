@@ -29,8 +29,6 @@ pub struct EeScreensMainFormFields {
     pub mElapsed: u32,
     pub mHotKeyMode: u32,
     pub mEntityGroupSet: bool,
-    /// the error log's strings changed
-    pub mStringsChanged: bool,
     pub mIsCursorLocked: bool,
     pub mRefreshGroup: bool,
     pub mB5F0: bool,
@@ -49,8 +47,6 @@ pub struct EeScreensMainFormObjects {
     pub mWheelZoom: *mut c_void,
     /// a `UIEvent*`: the middle button's pressed and unpressed event (EECreateGrabScroll)
     pub mGrabScroll: *mut c_void,
-    /// a `TSCriticalSection*` guarding the error strings
-    pub mErrorCriticalSection: *mut c_void,
     /// the unit hack (a `Box` the form owns: ui14a_direct.rs)
     pub(crate) mUnitHack: Option<Box<crate::screens::unit_hack_calls::UnitHackState>>,
     /// a `TMPoll*` (200 ms)
@@ -260,7 +256,7 @@ pub(crate) fn field(r: &mut EeScreensMainFormFields, id: i64, set: Option<i64>) 
         }};
     }
     Some(match id {
-        EE_SCREENS_MF_FIELD_STRINGS_CHANGED => flag!(mStringsChanged),
+        EE_SCREENS_MF_FIELD_STRINGS_CHANGED => 0, // The hidden diagnostic line is stored in the HUD model.
         EE_SCREENS_MF_FIELD_ELAPSED => ulong!(mElapsed),
         EE_SCREENS_MF_FIELD_REFRESH_GROUP => flag!(mRefreshGroup),
         EE_SCREENS_MF_FIELD_UI_STATE => long!(mUIState),

@@ -233,7 +233,7 @@ pub(crate) fn record_dialog_portrait(id: i64) {
 
 pub(crate) fn owns_control(index: u32) -> bool {
     // Unused statistics, the developer lists and hidden debug overlays have no runtime widgets.
-    matches!(index, 95..=99 | 224 | 254)
+    matches!(index, super::hud::CTL_ERROR_LOG | 95..=99 | 224 | 254)
         || index == super::hud::CTL_DIALOG_PORTRAIT
         || chat::slot(index).is_some()
         || fixed_label(index)
