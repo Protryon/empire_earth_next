@@ -76,11 +76,6 @@ pub(crate) fn manager_call<C: Cpp + ?Sized>(c: &mut C, h: &HostArgs) -> Option<i
             let width = c.window_width(window);
             pack(u64::from(width), u64::from(c.window_height(window)))
         }
-        Op::MgrBlending => {
-            let (mut source, mut destination) = (0, 0);
-            c.mgr_blending(m, ULongOut::of(&mut source), ULongOut::of(&mut destination));
-            pack(u64::from(source), u64::from(destination))
-        }
         Op::MgrTextureLoad => {
             c.mgr_rasterizer_screen(m);
             load_ui_texture(c, m, b"textures\\UIControls") as isize
@@ -113,6 +108,7 @@ pub(crate) fn manager_call<C: Cpp + ?Sized>(c: &mut C, h: &HostArgs) -> Option<i
             c.bitmap_set_uvs(bitmap, uv[0], uv[1], uv[2], uv[3], uv[4], uv[5], uv[6], uv[7]);
             bitmap as isize
         }
+        #[cfg(test)]
         Op::MgrLockNew => new_lock(c, h.a as u32) as isize,
         Op::MgrInstanceRef => {
             if h.b == 0 {

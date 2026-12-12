@@ -274,7 +274,6 @@ pub const EE_SCREENS_SEPL_OP_APPLY_ENGINE: u32 = 65;
 pub const EE_SCREENS_SEPL_EVENT_START_EPOCH: i32 = 1;
 pub const EE_SCREENS_SEPL_EVENT_SLIDER: i32 = 2;
 pub const EE_SCREENS_SEPL_EVENT_UNIT_LIMIT: i32 = 3;
-pub const EE_SCREENS_SEPL_EVENT_DISPLAY_EPOCH: i32 = 4;
 
 /// Player values (`EE_SCREENS_SEPL_OP_PLAYER_GET`/`SET`).
 pub const EE_SCREENS_SEPL_PV_CAP: i32 = 1;
@@ -541,7 +540,6 @@ pub struct Players {
     pub player_selection: usize,
     pub tech_list: usize,
     pub other_tech_list: usize,
-    pub display_epoch: usize,
     pub game: GamePage,
     /// per player: changed, and a full tech tree reload
     pub changes: [Cell<(bool, bool)>; 17],
@@ -678,6 +676,11 @@ impl PlayerHeadings {
         self.players.is_some_and(|first| slot.checked_sub(first) == Some(Self::PLAYERS + 1))
     }
 
+    pub(crate) fn is_display_epochs(self, slot: u32) -> bool {
+        let offset = Self::TECH + TechFilter::ALL.len() as u32 + 2 + TechArrow::ALL.len() as u32;
+        self.tech.is_some_and(|first| slot.checked_sub(first) == Some(offset))
+    }
+
     pub(crate) fn tech_arrow_at(self, slot: u32) -> Option<TechArrow> {
         // The enabling list follows the four headings and four filters.
         let first = self.tech? + Self::TECH + TechFilter::ALL.len() as u32 + 1;
@@ -800,15 +803,7 @@ impl Players {
         self.tech_list = m.make(list(0x154, 245.0));
         m.index += TechArrow::ALL.len() as u32;
         self.other_tech_list = m.make(list(0x155, 545.0));
-        let c = EeScreensSeplCtl::new(EE_SCREENS_SEPL_CHECK, 0x15e, 5.0, 370.0, 150.0, 1.0)
-            .font(EE_SCREENS_SEPL_FONT_538)
-            .string(EE_SCREENS_SEPL_IDS_DISPLAY_EPOCHS)
-            .flags(EE_SCREENS_SEPL_FG | EE_SCREENS_SEPL_FONT_HEIGHT)
-            .bg(YELLOW_BG)
-            .group(5);
-        self.display_epoch = m.make(c);
-        let (t, e) = (EE_SCREENS_SEPL_TRIGGER_CHECKED, EE_SCREENS_SEPL_EVENT_DISPLAY_EPOCH);
-        event(m.h, self.display_epoch, t, e, 0);
+        m.index += 1; // Display Epochs
     }
 
     fn make_game_page<H: SeplHost + ?Sized>(&mut self, m: &mut Maker<'_, H>, mut id: u32) {
@@ -1608,7 +1603,7 @@ impl Players {
     /// The destructor: every control deleted in the original's order, the game page's among them.
     pub fn destroy<H: SeplHost + ?Sized>(&self, h: &mut H) {
         self.game.destroy(h);
-        for c in [self.tech_list, self.other_tech_list, self.display_epoch] {
+        for c in [self.tech_list, self.other_tech_list] {
             delete(h, c);
         }
         for row in &self.rows {
@@ -1730,15 +1725,17 @@ mod tests {
         // sliders, 5 boxes
         let player_controls = 1 + 1 + 18 + 16 * 24 + 5;
         let count = 25 + player_controls + 4 + 4 + 2 + 4 + 1 + 45 + 120 + 2 + 6 + 2 + 5;
-        assert_eq!(h.made.len(), count - 44);
+        assert_eq!(h.made.len(), count - 45);
         assert_eq!(index, 270 + count as u32);
         for (k, c) in h.made.iter().enumerate() {
             let reserved = if k < player_controls - 7 {
                 27
             } else if k == player_controls - 7 {
                 40
-            } else {
+            } else if k == player_controls - 6 {
                 44
+            } else {
+                45
             };
             assert_eq!(c.index, 270 + reserved + k as u32);
         }
@@ -1797,6 +1794,8 @@ mod tests {
         let (_, tab, _) = made();
         let headers = tab.model.lock().player_headings;
         let first = headers.tech.unwrap() + 9;
+        assert!(headers.is_display_epochs(first + 5));
+        assert!(!headers.is_display_epochs(first + 4));
         for (i, arrow) in TechArrow::ALL.into_iter().enumerate() {
             assert_eq!(headers.tech_arrow_at(first + i as u32), Some(arrow));
             assert_eq!(TechArrow::from_id(0x156 + i as u32), Some(arrow));

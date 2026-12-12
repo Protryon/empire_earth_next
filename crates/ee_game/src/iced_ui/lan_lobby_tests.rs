@@ -316,6 +316,17 @@ fn the_browser_widgets_send_their_messages() {
             "lan_tab_help",
             "lan_tab_lan",
             "lan_tab_options",
+            "won_filter_epoch",
+            "won_filter_map",
+            "won_filter_name",
+            "won_filter_players",
+            "won_filter_skill",
+            "won_sort_epoch",
+            "won_sort_icon",
+            "won_sort_map",
+            "won_sort_name",
+            "won_sort_players",
+            "won_sort_skill",
         ]
     );
 }
@@ -385,6 +396,8 @@ fn control_actions_dispatch_to_lan_lobby_variants() {
 fn layout_fits_viewport_at_800x600_and_1920x1080() {
     let s = LanLobbyScreen::new(Assets::synthetic(), browser());
     crate::iced_ui::golden::assert_layout_at_800x600_and_1920x1080("lan_lobby_browser", |size| s.view::<Cpu>(size));
+    let direct = LanLobbyScreen::new(Assets::synthetic(), direct_connect());
+    crate::iced_ui::golden::assert_layout_at_800x600_and_1920x1080("direct_connect", |size| direct.view::<Cpu>(size));
 }
 
 fn direct_connect() -> Snapshot {
@@ -664,4 +677,81 @@ fn the_list_rows_stand_where_the_lobby_paints_them() {
     assert_eq!(r1.y, r0.y + r0.height);
     assert!(r0.height >= 18.0);
     assert_eq!(r0.x + r0.width, lan.list_body[2]);
+}
+
+#[test]
+fn server_columns_sort_and_filter_without_moving_selection_or_leaking_between_tabs() {
+    use server_list::Edit::{Filter, Sort};
+    use Column::*;
+    let mut s = LanLobbyScreen::new(Assets::synthetic(), browser());
+    let keys =
+        |s: &LanLobbyScreen| s.snapshot().visible_games().into_iter().map(|(_, game)| game.key).collect::<Vec<_>>();
+    s.update(Message::SelectGame(key(10)));
+    s.update(Message::ServerList(Sort(Name)));
+    assert_eq!(keys(&s), [key(12), key(11), key(10)]);
+    assert_eq!(s.snapshot().selected().unwrap().key, key(10));
+    s.update(Message::ServerList(Sort(Name)));
+    assert_eq!(keys(&s), [key(10), key(11), key(12)]);
+    s.update(Message::ServerList(Sort(Epoch)));
+    assert_eq!(keys(&s), [key(10), key(11), key(12)]);
+    s.update(Message::ServerList(Filter(Players, ">0 NotFull".into())));
+    s.update(Message::ServerList(Filter(Skill, ">1 <=3".into())));
+    assert_eq!(keys(&s), [key(11)]);
+    assert!(s.snapshot().selected().is_none());
+    s.update(Message::SelectGame(key(10)));
+    assert!(s.update(Message::JoinSelectedGame).is_empty());
+    s.refresh_snapshot(direct_connect());
+    assert_eq!(keys(&s), [key(20)]);
+    s.update(Message::ServerList(Filter(Address, "10.0.1".into())));
+    assert!(keys(&s).is_empty());
+    assert!(s.update(Message::RemoveDirectConnect).is_empty());
+    s.refresh_snapshot(browser());
+    assert_eq!(keys(&s), [key(11)]);
+    s.update(Message::ResetFilters);
+    assert_eq!(keys(&s), [key(10), key(11), key(12)]);
+    s.refresh_snapshot(direct_connect());
+    assert_eq!(keys(&s), [key(20)]);
+}
+
+#[test]
+fn column_headers_accept_clicks_and_filter_edits_at_both_sizes() {
+    use server_list::Edit::{Filter, Sort};
+    theme::load_test_fonts();
+    let s = LanLobbyScreen::new(Assets::synthetic(), browser());
+    for size in [SIZE, Size::new(800., 600.)] {
+        let mut renderer = Cpu::new(iced_core::Font::DEFAULT, iced_core::Pixels(16.));
+        let probes = ee_iced::probe::probe(s.view::<Cpu>(size), size, &mut renderer);
+        let mut ui = Simulator::with_size(Settings::default(), size, s.view::<Cpu>(size));
+        for key in ["won_sort_name", "won_filter_name"] {
+            let point = probes.iter().find(|p| p.key == key).unwrap().bounds.center();
+            ui.point_at(point);
+            ui.simulate(ee_iced::events::click_at(point));
+        }
+        ui.typewrite("R");
+        assert_eq!(
+            ui.into_messages().collect::<Vec<_>>(),
+            [Message::ServerList(Sort(Column::Name)), Message::ServerList(Filter(Column::Name, "R".into())),]
+        );
+    }
+}
+
+#[test]
+fn the_column_arrow_opens_a_menu_of_localized_presets() {
+    theme::load_test_fonts();
+    let s = LanLobbyScreen::new(Assets::synthetic(), browser());
+    let mut renderer = Cpu::new(iced_core::Font::DEFAULT, iced_core::Pixels(16.));
+    let probes = ee_iced::probe::probe(s.view::<Cpu>(SIZE), SIZE, &mut renderer);
+    let input = probes.iter().find(|p| p.key == "won_filter_players").unwrap().bounds;
+    let mut ui = simulator(&s);
+    // The menu starts with a blank (clear) row, then the localized Open filter.
+    let arrow = iced_core::Point::new(input.x + input.width + 9., input.center_y());
+    let open = iced_core::Point::new(input.center_x(), input.y + 55.);
+    for point in [arrow, open] {
+        ui.point_at(point);
+        ui.simulate(ee_iced::events::click_at(point));
+    }
+    assert_eq!(
+        ui.into_messages().collect::<Vec<_>>(),
+        [Message::ServerList(server_list::Edit::Filter(Column::Players, "Open".into()))]
+    );
 }

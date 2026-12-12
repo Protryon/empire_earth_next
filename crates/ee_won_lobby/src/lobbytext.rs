@@ -15,11 +15,6 @@ use ee_won_core::text::WonText;
 /// `offsetof(ChatCommandParser, mParser)` (LobbyNetCtrlHost.cpp asserts it): the parser's Rust object.
 pub const EE_WON_CHAT_PARSER_AT: usize = 16;
 
-#[cfg(test)]
-pub(crate) fn empty_data() -> isize {
-    t(0) as isize
-}
-
 // ---- the texts
 
 /// A text argument: NULL is the empty text.
@@ -129,17 +124,6 @@ impl GuiText {
 impl Drop for GuiText {
     fn drop(&mut self) {
         release(self.0);
-    }
-}
-
-/// A scripted control borrows its text from the replay host.
-#[cfg(test)]
-pub(crate) struct TextArg(pub(crate) isize);
-
-#[cfg(test)]
-impl TextArg {
-    pub(crate) fn data(&self) -> isize {
-        self.0
     }
 }
 

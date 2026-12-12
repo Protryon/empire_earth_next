@@ -208,6 +208,8 @@ impl won_internet::WonInternetHost for LiveWonInternetHost {
         ee_won_lobby::lanview::internet_games()
             .into_iter()
             .map(|g| won_internet::WonGameRow {
+                starting_epoch: g.options.map(|o| super::lan::starting_epoch_text(&o)).unwrap_or_default(),
+                map_type: g.options.map(|o| super::lan::map_type_text(&o)).unwrap_or_default(),
                 id: g.id.into(),
                 name: g.name,
                 host: g.host,

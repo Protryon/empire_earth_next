@@ -190,6 +190,7 @@ pub struct SpriteButton<'a, M> {
     align_x: text::Alignment,
     disabled: bool,
     allow_cancel: bool,
+    face_opacity: f32,
     width: Length,
     height: Length,
     on_press: Option<M>,
@@ -218,12 +219,19 @@ impl<'a, M: Clone> SpriteButton<'a, M> {
             align_x: text::Alignment::Center,
             disabled: false,
             allow_cancel: false,
+            face_opacity: 1.0,
             width: Length::Fill,
             height: Length::Fill,
             on_press: None,
             on_click: None,
             on_hover: None,
         }
+    }
+
+    /// Fade the normal face, backdrop and border of an alert. Pressing it restores full opacity.
+    pub fn face_opacity(mut self, opacity: f32) -> Self {
+        self.face_opacity = opacity;
+        self
     }
 
     /// Icon image drawn full-bleed UNDER the normal/pressed border sprite (e.g. `EEUIFMGStatusButton` icon).
@@ -461,15 +469,17 @@ impl<M: Clone, R: crate::UiRenderer> Widget<M, iced_core::Theme, R> for SpriteBu
         let Some(clip) = bounds.intersection(viewport) else { return };
         let state = tree.state.downcast_ref::<SpriteButtonState>();
         let is_pressed = state.pressed && state.hovered;
+        let opacity = if is_pressed { 1.0 } else { self.face_opacity };
+        let fade = |color: Color| Color { a: color.a * opacity, ..color };
 
         if self.backdrop.is_some() || self.border_color.is_some() {
-            let border = match self.border_color {
+            let border = match self.border_color.map(fade) {
                 Some(color) => Border { color, width: self.border_width, radius: 0.0.into() },
                 None => Border::default(),
             };
             renderer.fill_quad(
                 renderer::Quad { bounds, border, ..renderer::Quad::default() },
-                self.backdrop.map(Background::Color).unwrap_or(Background::Color(Color::TRANSPARENT)),
+                Background::Color(fade(self.backdrop.unwrap_or(Color::TRANSPARENT))),
             );
         }
 
@@ -490,14 +500,13 @@ impl<M: Clone, R: crate::UiRenderer> Widget<M, iced_core::Theme, R> for SpriteBu
 
         let sprite = if is_pressed { self.pressed.as_ref().or(self.normal.as_ref()) } else { self.normal.as_ref() };
         if let Some(handle) = sprite {
+            let picture = image::Image::new(handle.clone())
+                .filter_method(image::FilterMethod::Linear)
+                .snap(false)
+                .opacity(opacity);
             if self.underlay.is_some() {
-                renderer.with_layer(clip, |renderer| {
-                    let picture =
-                        image::Image::new(handle.clone()).filter_method(image::FilterMethod::Linear).snap(false);
-                    renderer.draw_image(picture, bounds, clip);
-                });
+                renderer.with_layer(clip, |renderer| renderer.draw_image(picture, bounds, clip));
             } else {
-                let picture = image::Image::new(handle.clone()).filter_method(image::FilterMethod::Linear).snap(false);
                 renderer.draw_image(picture, bounds, clip);
             }
         }

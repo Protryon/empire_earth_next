@@ -569,10 +569,6 @@ fn display_mode(c: usize, mode: u32) {
     direct::control_call(ui(c), C::SetDisplayMode, mode as isize, 0);
 }
 
-/// `kDisplayModeHidden`, `kDisplayModeShown` (ui ids.h).
-const DISPLAY_HIDDEN: u32 = 0;
-const DISPLAY_SHOWN: u32 = 1;
-
 /// `kButtonStatePressed` (ui ids.h).
 const BUTTON_PRESSED: u32 = 2;
 
@@ -586,12 +582,6 @@ pub(crate) fn control_height(c: usize) -> f32 {
 }
 pub(crate) fn control_set_display_mode(c: usize, mode: u32) {
     display_mode(c, mode as u32);
-}
-pub(crate) fn sci_button_shown(button: usize) {
-    display_mode(button, DISPLAY_SHOWN);
-}
-pub(crate) fn sci_button_hidden(button: usize) {
-    display_mode(button, DISPLAY_HIDDEN);
 }
 /// `SetBgOpacity(GetBgOpacity())`.
 pub(crate) fn control_refresh_opacity(c: usize) {
@@ -1199,20 +1189,9 @@ pub(crate) fn sb_bar_range(call: usize, c: i64, value: i64) {
     let bar = sba_bar(crate::screens::uit_direct::box_control(call, c));
     direct::status_call(ui(bar), S::SetRange, 0, value as i32 as u32 as isize, &mut [0.0; 4]);
 }
-/// `UICheckBox::GetIsChecked()`.
-fn check_checked(c: usize) -> bool {
-    direct::button_call(ui(c), B::CheckIsChecked, 0, 0).unwrap_or(0) != 0
-}
-pub(crate) fn sh_check_checked(c: usize) -> bool {
-    check_checked(c)
-}
 /// `static_cast<UILBString*>(control)->GetCurrentSelection(*selection)`.
 pub(crate) fn sh_list_current(c: usize, selection: crate::screens::game_cpp::EeScreensShimULongOut) -> i64 {
     list_current(ui(c), selection) as i64
-}
-/// `UIBlinkingButton::SetIsBlinking(blinking)`.
-pub(crate) fn sci_button_blinking(button: usize, blinking: bool) {
-    direct::button_call(ui(button), B::BlinkSetIsBlinking, blinking as isize, 0);
 }
 /// `static_cast<UIControl*>(button)` (UIControl is UIButton's only base: the same pointer).
 pub(crate) fn um_button_control(button: usize) -> usize {

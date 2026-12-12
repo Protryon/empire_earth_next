@@ -225,4 +225,26 @@ mod tests {
         .unwrap();
         assert_eq!(lines, vec![("Heading".into(), 128), ("Name".into(), u32::MAX), (String::new(), u32::MAX)]);
     }
+
+    #[test]
+    fn loaded_credits_keep_the_last_selected_color() {
+        let mut lines = Vec::new();
+        credits(
+            "AddLine: \"Title\",000080\nAddLine: \"Name\",800000\nAddLine: \"Other\"",
+            None,
+            &mut HashMap::new(),
+            &mut lines,
+        )
+        .unwrap();
+        lanview::reset_credits();
+        for (line, color) in lines {
+            lanview::add_credit(line, color);
+        }
+        lanview::ask_input(lanview::LobbyDialogKind::Credits, |_| {});
+        let rows = lanview::active_credits();
+        lanview::end_dialog(false);
+        lanview::reset_credits();
+        let lines: Vec<_> = rows.iter().map(|r| (r.text.as_str(), r.color)).collect();
+        assert_eq!(lines, [("Title", 0x80), ("Name", 0x800000), ("Other", 0x800000)]);
+    }
 }

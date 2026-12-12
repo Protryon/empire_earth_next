@@ -392,8 +392,10 @@ fn players_areas_instructions_groups_tech_dispatch_correctly() {
         vec![Action::MoveTechnology(TechArrow::AllLeft)]
     );
     assert_eq!(screen.repeat_tech_move(2000), None);
-    assert_eq!(screen.update(Message::ToggleDisplayEpochs), vec![Action::TriggerControl(CTL_TECH_DISPLAY_EPOCH)]);
+    assert_eq!(screen.update(Message::ToggleDisplayEpochs), vec![Action::SetDisplayEpochs(true)]);
     assert!(screen.snapshot().tech_display_epochs);
+    assert_eq!(screen.update(Message::ToggleDisplayEpochs), vec![Action::SetDisplayEpochs(false)]);
+    assert!(!screen.snapshot().tech_display_epochs);
     assert_eq!(screen.update(Message::OpenCivBuilder), vec![Action::ScenarioEvent(EE_SCREENS_SE_OPEN_CIV_BUILDER)]);
 
     // Close dialog

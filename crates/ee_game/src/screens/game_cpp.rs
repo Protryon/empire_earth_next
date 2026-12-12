@@ -277,6 +277,8 @@ use crate::gamecpp::persist_parts;
 #[cfg(not(test))]
 use crate::gamecpp::persist_save;
 #[cfg(not(test))]
+use crate::iced_ui::hud_model;
+#[cfg(not(test))]
 use crate::rts::mouse_pointer;
 #[cfg(not(test))]
 use crate::screens::ae_direct;
@@ -883,8 +885,6 @@ shims! {
     fn mf_media_load(rec: usize) = ui14a_direct::mf_media_load;
     fn mf_old_media_unload(rec: usize) = ui14a_direct::mf_old_media_unload;
     fn shell_op(control: usize, op: u32) = tk_direct::shell_op;
-    fn mf_background(rec: usize, id: u32) -> usize = tk_direct::mf_background;
-    fn background_draw(background: usize) = tk_direct::background_draw;
     fn mf_fps(rec: usize) -> f32 = ui15a_direct::mf_fps;
     // EEUIShell.cpp's (shell_calls.rs)
     fn shell_text_fg(control: usize, which: u32, red: f32, green: f32, blue: f32) = ui15a_direct::shell_text_fg;
@@ -2017,9 +2017,8 @@ shims! {
     fn sh_numbered_print(number: u32) = str_direct::sh_numbered_print;
     fn sh_editor_player(selection: EeScreensShimULongOut) = ui15a_direct::sh_editor_player;
     fn sh_list_current(control: usize, selection: EeScreensShimULongOut) -> i64 = obj_direct::sh_list_current;
-    fn sh_form_control(control: usize, id: i64) -> usize = uit_direct::sh_form_control;
     fn sh_tech_filter(control: usize) -> i32 = ui15a_direct::sh_tech_filter;
-    fn sh_check_checked(control: usize) -> bool = obj_direct::sh_check_checked;
+    fn sh_display_epochs(control: usize) -> bool = ui15a_direct::sh_display_epochs;
     fn sh_tech_name_id(technology: i64) -> i64 = tech_direct::sh_tech_name_id;
     fn sh_tech_class_name_id(technology: i64) -> i64 = tech_direct::sh_tech_class_name_id;
     fn sh_player_tree(selection: u32) -> usize = tech_direct::sh_player_tree;
@@ -2092,11 +2091,9 @@ shims! {
     fn sci_has_hints(m: usize) -> bool = form_managers::sci_has_hints;
     fn sci_has_history(m: usize) -> bool = form_managers::sci_has_history;
     fn sci_main_form() -> usize = scr_direct::sci_main_form;
-    fn sci_main_control(form: usize, control: u32) -> usize = scr_direct::sci_main_control;
+    fn hud_blink(index: u32, enabled: bool) = hud_model::record_blink;
+    fn hud_visible(index: u32, shown: bool) = hud_model::record_visible;
     fn sci_set_info_blinking(form: usize, blinking: bool) = scr_rec::sci_set_info_blinking;
-    fn sci_button_blinking(button: usize, blinking: bool) = obj_direct::sci_button_blinking;
-    fn sci_button_shown(button: usize) = obj_direct::sci_button_shown;
-    fn sci_button_hidden(button: usize) = obj_direct::sci_button_hidden;
     // EEUIBUpgrade.cpp's (upgrade_calls.rs)
     fn up_attribute(call: usize) -> i64 = uit_direct::up_attribute;
     fn up_set_attribute(call: usize, value: i64) = uit_direct::up_set_attribute;
@@ -2254,7 +2251,6 @@ shims! {
     fn cl_write_string(file: usize, text: EeScreensShimText) -> i32 = es_direct::cl_write_string;
     fn cl_write_colour(file: usize) -> i32 = es_direct::cl_write_colour;
     // EECivilizationBuilder.cpp's builder host whole and EECBUIListBox's list ops (civ_host.rs)
-    fn cbh_form(id: u32) -> usize = civ_direct::cbh_form;
     fn cbh_close_form() -> i32 = civ_direct2::cbh_close_form;
     fn cbh_string_load(id: u32) -> i32 = str_direct::cbh_string_load;
     fn cbh_string_out(out: EeScreensShimOut) = str_direct::cbh_string_out;
@@ -2294,10 +2290,6 @@ shims! {
     fn cbh_message(text: EeScreensShimText) = civ_direct2::cbh_message;
     fn cbh_question(text: EeScreensShimText, form: usize, answer: u32) = civ_direct2::cbh_question;
     fn cbh_set_blink_flag(value: bool) = civ_direct2::cbh_set_blink_flag;
-    fn cbh_main_builder_button(form: usize) -> usize = civ_direct2::cbh_main_builder_button;
-    fn cbh_main_alert_button() -> usize = scr_direct::cbh_main_alert_button;
-    fn cbh_main_game_form_id() -> u32 = civ_direct::cbh_main_game_form_id;
-    fn cbh_button_blink(button: usize, value: bool) = scr_direct::cbh_button_blink;
     fn cbh_f_volume() = civ_direct2::cbh_f_volume;
     fn cbh_f_directory(text: EeScreensShimText) = civ_direct2::cbh_f_directory;
     fn cbh_f_name(text: EeScreensShimText) = civ_direct2::cbh_f_name;

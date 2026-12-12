@@ -313,7 +313,7 @@ fn skip_model_owned_hud_labels_on_the_world_input_form() {
         assert!(fits_text(slot));
         assert!(!creates_toolkit_control(FORM_MAIN_GAME, slot));
     }
-    for slot in [CTL_CIV_BUILDER, CTL_MINIMAP, CTL_SELECT_UNITS, CTL_COMMAND_UNITS] {
+    for slot in [CTL_MINIMAP, CTL_SELECT_UNITS, CTL_COMMAND_UNITS] {
         assert!(creates_toolkit_control(FORM_MAIN_GAME, slot));
     }
     assert!(!creates_toolkit_control(crate::iced_ui::FORM_SETTINGS, CTL_COMMAND_UNITS));
@@ -355,4 +355,17 @@ fn choosing_a_behavior_or_formation_updates_only_the_selected_commands_sprites()
     model.clear_commands();
     assert_eq!(model.command_sprite(78), None);
     assert_eq!(model.command_sprite(86), None);
+}
+
+#[test]
+fn restarting_an_active_blink_preserves_the_poll_and_stopping_does_not_force_visibility() {
+    let mut model = HudModel::default();
+    model.set_blink(234, true, 42);
+    model.set_blink(234, true, 70);
+    assert_eq!(model.shown.get(&234), Some(&true));
+    assert_eq!(model.blinking.get(&234), Some(&42));
+    model.shown.insert(234, false);
+    model.set_blink(234, false, 90);
+    assert_eq!(model.shown.get(&234), Some(&false));
+    assert_eq!(model.blinking.get(&234), None);
 }

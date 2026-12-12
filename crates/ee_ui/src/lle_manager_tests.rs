@@ -21,15 +21,11 @@ fn window_absent_answers_zero_and_present_its_origin() {
 }
 
 #[test]
-fn window_size_and_blending_pack_two_numbers() {
+fn window_size_packs_two_numbers() {
     let mut fake = Fake::default();
     fake.answer("window_width", &[800]).answer("window_height", &[600]);
     let mut f = [0.0; 4];
     assert_eq!(run(&mut fake, Op::MgrWindowSize, [0; 4], &mut f), Some(800 | 600 << 32));
-
-    let mut fake = Fake::default();
-    fake.out("mgr_blending", 5).out("mgr_blending", 6);
-    assert_eq!(run(&mut fake, Op::MgrBlending, [0; 4], &mut f), Some(5 | 6 << 32));
 }
 
 #[test]

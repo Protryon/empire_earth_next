@@ -28,7 +28,6 @@ pub struct EeScreensMainFormFields {
     /// the poll's elapsed time
     pub mElapsed: u32,
     pub mHotKeyMode: u32,
-    pub mClockMode: i32,
     pub mEntityGroupSet: bool,
     /// the error log's strings changed
     pub mStringsChanged: bool,
@@ -267,7 +266,6 @@ pub(crate) fn field(r: &mut EeScreensMainFormFields, id: i64, set: Option<i64>) 
         EE_SCREENS_MF_FIELD_ELAPSED => ulong!(mElapsed),
         EE_SCREENS_MF_FIELD_REFRESH_GROUP => flag!(mRefreshGroup),
         EE_SCREENS_MF_FIELD_UI_STATE => long!(mUIState),
-        EE_SCREENS_MF_FIELD_CLOCK_MODE => long!(mClockMode),
         EE_SCREENS_MF_FIELD_CURSOR_LOCKED => flag!(mIsCursorLocked),
         EE_SCREENS_MF_FIELD_INFO_BLINKING => flag!(mInfoBlinking),
         EE_SCREENS_MF_FIELD_BUTTON_BLINKING => flag!(mIsButtonBlinking),
