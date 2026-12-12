@@ -70,6 +70,14 @@ class FixtureRoutes(unittest.TestCase):
             fg.editor_toggle_hide_ui(g, {}, form, 'editor-hidden-ui on')
         self.assertEqual([c.args[0] for c in g.command.call_args_list], [f'iclick {form} 4', f'pointer {form} 640 480 0'])
 
+    def test_capture_pointer_uses_the_probed_tab_or_leaves_the_tools(self):
+        g = game(verdict='pointer-moved')
+        with patch.object(fg, 'widget', return_value=(4, {4: dict(rect=(133, 260, 57, 88))})):
+            fg.capture_pointer(g, fg.SCENARIO_INTRO, 'map')
+        fg.capture_pointer(g, fg.EDITORS)
+        self.assertEqual([c.args[0] for c in g.command.call_args_list],
+                         [f'pointer {fg.SCENARIO_INTRO} 161 304 0', f'pointer {fg.EDITORS} 0 0 0'])
+
     def test_main_menu_uses_key_after_stale_listing(self):
         stale = state(fg.MAIN, 'game_tools')
         stale['iced_top_form'] = fg.EDITORS
