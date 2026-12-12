@@ -122,8 +122,7 @@ fn slider(id: u32, page: i32, group: u32) -> EeScreensSeplCtl {
 }
 
 /// `EESETSConditionControls`' constructor as a table, in its order: 5 labels, 3 condition combo boxes, 4 scenario
-/// combo boxes (of the trigger list), 2 player
-/// pickers, the slider (group 12).
+/// combo boxes (of the trigger list), 2 player pickers (group 12).
 pub fn condition_controls() -> Vec<ControlSlot> {
     let g = GROUP_CONDITION;
     let mut t = Vec::new();
@@ -135,10 +134,10 @@ pub fn condition_controls() -> Vec<ControlSlot> {
         skip: if k == 3 { 8 } else { 0 }, // Edits, checks and comparison radios (163..170).
         ..slot(EE_SCREENS_SEET_A_SCEN, k, scenario(0x936 + k, SCREEN_CONDITION, SCREEN_TRIGGER as u32, g))
     }));
-    t.extend(
-        (0..2).map(|k| slot(EE_SCREENS_SEET_A_PLAYER, k, combo(EE_SCREENS_SEPL_COMBO_PLAYER, 0x92e + k, 150.0, g))),
-    );
-    t.push(slot(EE_SCREENS_SEET_A_SLIDER, 0, slider(0x942, 0, g)));
+    t.extend((0..2).map(|k| ControlSlot {
+        skip: k, // Hour slider (173) follows both player pickers.
+        ..slot(EE_SCREENS_SEET_A_PLAYER, k, combo(EE_SCREENS_SEPL_COMBO_PLAYER, 0x92e + k, 150.0, g))
+    }));
     t
 }
 
@@ -183,12 +182,11 @@ pub fn effect_controls() -> Vec<ControlSlot> {
 }
 
 /// `EESETSConditionControls`' destructor's order: (array, count).
-pub const CONDITION_DELETE_ORDER: [(u32, u32); 5] = [
+pub const CONDITION_DELETE_ORDER: [(u32, u32); 4] = [
     (EE_SCREENS_SEET_A_LABEL, 5),
     (EE_SCREENS_SEET_A_COMBO, 3),
     (EE_SCREENS_SEET_A_SCEN, 4),
     (EE_SCREENS_SEET_A_PLAYER, 2),
-    (EE_SCREENS_SEET_A_SLIDER, 1),
 ];
 
 /// `EESETSEffectControls`' destructor's order: (array, count).
@@ -266,13 +264,19 @@ mod tests {
     #[test]
     fn condition_table_has_the_original_ids_and_order() {
         let t = condition_controls();
-        assert_eq!(t.len(), 5 + 3 + 4 + 2 + 1);
+        assert_eq!(t.len(), 5 + 3 + 4 + 2);
         let ids: Vec<u32> = t.iter().map(|s| s.c.id).collect();
         assert_eq!(&ids[..5], &[0x906, 0x907, 0x908, 0x909, 0x90a]);
         assert_eq!(&ids[5..12], &[0x933, 0x934, 0x935, 0x936, 0x937, 0x938, 0x939]);
         assert_eq!(t[11].skip, 8);
-        assert_eq!(*ids.last().unwrap(), 0x942);
-        assert!(t.iter().all(|s| s.c.groups == 1 << 12 && s.skip == if s.c.id == 0x939 { 8 } else { 0 }));
+        assert_eq!(*ids.last().unwrap(), 0x92f);
+        assert!(t.iter().all(|s| s.c.groups == 1 << 12
+            && s.skip
+                == match s.c.id {
+                    0x939 => 8,
+                    0x92f => 1,
+                    _ => 0,
+                }));
         assert_eq!((t[8].c.number, t[8].c.string), (SCREEN_CONDITION, SCREEN_TRIGGER as u32));
         // the delete order covers every control once
         let n: u32 = CONDITION_DELETE_ORDER.iter().map(|o| o.1).sum();

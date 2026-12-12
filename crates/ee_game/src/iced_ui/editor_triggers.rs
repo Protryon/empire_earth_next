@@ -88,7 +88,6 @@ pub const CTL_TRIGGER_EFF_NEXT: u32 = 0x9df;
 
 // Condition & Effect type combo boxes and parameter controls (`editor_subscreens.rs`, `editor_controls.rs`, groups 12 & 13)
 pub const CTL_CONDITION_TYPE_COMBO: u32 = 0x8fd;
-pub const CTL_CONDITION_HOUR_LABEL: u32 = 0x909;
 pub const CTL_CONDITION_NUM_EDIT: u32 = 0x910;
 pub const CTL_CONDITION_NUM_EDIT_1: u32 = 0x911;
 pub const CTL_CONDITION_CHAT_EDIT: u32 = 0x915;
@@ -550,9 +549,6 @@ pub trait EditorTriggersHost {
     fn list_selection(&mut self, control: u32) -> Option<usize>;
     fn is_visible(&mut self, control: u32) -> bool;
     fn is_checked(&mut self, control: u32) -> bool;
-    fn slider_value(&mut self, _control: u32) -> Option<i32> {
-        None
-    }
     fn ui_hidden(&mut self) -> bool {
         scenario_editor::ui_hidden(self.is_visible(CTL_HIDE_UI_CHECKBOX), self.is_checked(CTL_HIDE_UI_CHECKBOX))
     }
@@ -830,6 +826,19 @@ impl Snapshot {
                     lines: Vec::new(),
                     selected: None,
                     thumb: None,
+                });
+            }
+            if condition_type == ConditionType::GameAttribute && draft.condition_checks[2] {
+                detail_controls.push(DetailControl {
+                    id: CTL_CONDITION_HOUR_SLIDER,
+                    kind: DetailControlKind::Slider,
+                    rect: [493.0, 668.0, 592.0, 687.0],
+                    text: String::new(),
+                    checked: false,
+                    centered: false,
+                    lines: Vec::new(),
+                    selected: None,
+                    thumb: Some(draft.hour.thumb()),
                 });
             }
             if condition_type == ConditionType::PlayerAttribute {
@@ -1488,9 +1497,7 @@ fn read_condition_props(
             read_combo_row(host, (3, IDS_DIPLOMACY, CTL_CONDITION_COMBO_0)),
         ],
         ConditionType::GameAttribute => {
-            let hour = host
-                .slider_value(CTL_CONDITION_HOUR_SLIDER)
-                .unwrap_or_else(|| read_number_edit(host, CTL_CONDITION_HOUR_LABEL));
+            let hour = draft.hour.value();
             vec![
                 PropertyRow {
                     id: 1,
@@ -3142,7 +3149,7 @@ impl EditorTriggersScreen {
                         .into()
                 }
                 DetailControlKind::Slider => {
-                    // the thumb where the toolkit's is; the input layer drags and pages the toolkit's slider
+                    // The thumb bounds distinguish dragging from paging along the track.
                     let vertical = h > w;
                     let [tl, tt, tr, tb] = dc.thumb.unwrap_or([x as i32, y as i32, x as i32 + 15, y as i32 + 15]);
                     let along = if vertical { (tt as f32, tb as f32) } else { (tl as f32, tr as f32) };

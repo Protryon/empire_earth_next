@@ -843,10 +843,6 @@ impl editor_triggers::EditorTriggersHost for LiveEditorTriggersHost {
         read_is_checked(self.0, control)
     }
 
-    fn slider_value(&mut self, control: u32) -> Option<i32> {
-        read_slider_value(self.0, control)
-    }
-
     fn trigger_draft(&mut self) -> crate::screens::editor_tscreen::TriggerDraft {
         self.1.trigger_draft.clone()
     }
@@ -951,7 +947,6 @@ fn read_detail_controls(form: Cpp, sub: editor_triggers::TriggerSubScreen) -> Ve
             for id in [0x92e, 0x92f, 0x933, 0x934, 0x935, 0x936, 0x937, 0x938, 0x939] {
                 push(id, K::Combo, false);
             }
-            push(0x942, K::Slider, false);
         }
         Sub::Effects => {
             for id in 0x96a..=0x976 {
@@ -1098,6 +1093,12 @@ pub(crate) fn dispatch_editor_triggers_action(form: Cpp, action: editor_triggers
                 // a click on a line: the selection and its trigger
                 direct::list_call(ctl, ee_ui::listobj::EeUiListCall::ChangeSelectionIndex, line as isize, 1);
             }
+        }
+        editor_triggers::Action::SliderDragTo { control: editor_triggers::CTL_CONDITION_HOUR_SLIDER, x, .. } => {
+            crate::screens::editor_tabsx::update_condition_hour(form as usize, |hour| hour.drag(x))
+        }
+        editor_triggers::Action::SliderReleaseAt { control: editor_triggers::CTL_CONDITION_HOUR_SLIDER, x, y } => {
+            crate::screens::editor_tabsx::update_condition_hour(form as usize, |hour| hour.page(x, y))
         }
         editor_triggers::Action::SliderDragTo { control, x, y } => {
             let mut f = [x as f32, y as f32, 0.0, 0.0];
