@@ -59,8 +59,7 @@ fn sep_unit(id: i32) -> usize {
 
 /// Wraps an optional [`SeeEventRef`] in a Rust-allocated `UIEvent`.
 pub fn see_wrap(event: Option<crate::screens::editor_events::SeeEventRef>) -> *mut c_void {
-    let payload = event.map(|e| e as std::sync::Arc<dyn core::any::Any + Send + Sync>);
-    ee_ui::eventobj::event_new_payload(ee_ui::eventobj::EeUiEventKind::ScenarioEditor, 0, 0, 0, payload)
+    ee_ui::eventobj::event_new(4, 0, crate::screens::cpp_events::ScenarioEvent(event))
 }
 
 /// `ee_screenscpp_sea_new`: allocates an `EESEARust` (`EE_SCREENS_GA_EDITOR_WHOLE`) and begins its `SewAction`.
@@ -509,14 +508,7 @@ pub unsafe fn seax(op: u32, p: *mut c_void, q: *mut c_void, t: *mut f32, i: *mut
             }
             0
         }
-        EE_SCREENS_SEAX_SCREEN_EVENT_NEW => {
-            let ev = iv(0) as u32 as usize;
-            if ev == 0 {
-                0
-            } else {
-                ee_ui::eventobj::event_new(ee_ui::eventobj::EeUiEventKind::Screen, ev, 0, 0) as isize
-            }
-        }
+        EE_SCREENS_SEAX_SCREEN_EVENT_NEW => crate::screens::cpp_events::screen_event(iv(0) as u32, 0, 0) as isize,
         EE_SCREENS_SEAX_MAP_NEW => {
             crate::gamecpp::map_more::map_new(iv(0) as i32, iv(1) as i32, iv(2) as u32, iv(3) as i32) as isize
         }

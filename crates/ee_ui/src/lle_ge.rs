@@ -388,9 +388,9 @@ ops! {
         }
         0
     };
-    /// `new UIEvent(EeUiEventKind::WheelScroll)`.
+    /// Queue a mouse-wheel event for the current form.
     form_wheel_event_new => |o, a, b, c, d, f| {
-        crate::eventobj::event_new(crate::eventobj::EeUiEventKind::WheelScroll, 0, 0, 0) as isize
+        crate::eventobj::event_new(1, 0, crate::eventobj::WheelScroll) as isize
     };
 
 }

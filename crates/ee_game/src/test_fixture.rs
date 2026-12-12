@@ -1123,9 +1123,6 @@ pub fn sed_direct(op: EeSimDriverSed, p: usize, a: &[i64; 6], f: &[f32; 4], s: O
                 *(a[2] as *mut u32) = written;
                 status as i64
             }
-            O::C12DoneNew => {
-                ee_ui::eventobj::event_new(ee_ui::eventobj::EeUiEventKind::SimEditorDone, p, 0, 0) as usize as i64
-            }
             O::MouseSetPosition => {
                 if !gc::globals::get!(gMouse).is_null() {
                     rec::g_mouse_rts().mPosition = Ge2DPoint { x: f[0], y: f[1] };

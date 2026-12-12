@@ -162,7 +162,6 @@ pub enum EeSimDriverSed {
     ChunkLoadFromFile,
     // The civilization builder uses its own model. Keep the step operation IDs stable.
     C12ActionNew = Self::ChunkLoadFromFile as u32 + 27,
-    C12DoneNew,
 }
 
 use EeSimDriverSed as O;

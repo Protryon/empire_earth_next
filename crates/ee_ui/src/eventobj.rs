@@ -12,66 +12,39 @@ use crate::event::{self, EventCountHost};
 use crate::event::{DbEvent, EventsHost};
 use crate::obj::{EeUiHostFn, EeUiOp as Op, Host};
 
-/// `UIEvent`'s member (`include/lle/UIEvent.h`), the C++ class's private base.
+/// A control, hotkey or queued action owns one handler. The two diagnostic words
+/// remain at offsets 0x14 and 0x18 in the allocation for presentation_bridge.c.
 #[repr(C)]
 #[allow(non_snake_case)]
 #[derive(Debug)]
 pub struct EeUiEventFields {
-    /// `Initialize`/`Uninitialize`'s nesting: the event is initialised while it is not 0.
     pub mInitializeCount: u32,
-    /// The event's class (LLE/UI round 11: `ProcessEvent` and the destructor are a match on it, [`ee_ui_event_process`]).
-    pub mEventKind: EeUiEventKind,
-    /// The class's members (its code and arguments, its Rust object, its count: by the kind).
-    pub mEventArgs: [usize; 3],
-    /// Optional typed shared payload owned by the event (e.g. `SeeEventRef`).
-    pub payload: Option<Arc<dyn Any + Send + Sync>>,
+    kind: u32,
+    code: u32,
+    handler: Arc<dyn Event>,
+}
+
+pub trait Event: Any + Send + Sync + core::fmt::Debug {
+    /// # Safety
+    /// The caller supplies live form and entity pointers, or null where allowed.
+    unsafe fn process(&self, form: *mut c_void, entity: *mut c_void) -> i32;
 }
 
 impl EeUiEventFields {
-    /// Clones the typed payload `T` stored on this event, if present and matching `T`.
-    pub fn payload<T: Any + Send + Sync + 'static>(&self) -> Option<Arc<T>> {
-        self.payload.as_ref()?.clone().downcast::<T>().ok()
+    pub fn handler<T: Event>(&self) -> Option<&T> {
+        (self.handler.as_ref() as &dyn Any).downcast_ref()
     }
 }
 
-/// A `UIEvent`'s class (LLE/UI round 11: the subclasses that only overrode `ProcessEvent` are this kind).
-#[repr(u32)]
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum EeUiEventKind {
-    /// No class (nothing happens).
-    Plain = 0,
-    /// `UIEMouseWheelScroll`: the control under the mouse scrolled by the wheel.
-    WheelScroll = 1,
-    /// `EEScreenEvent`: args the code and its two arguments (the game's, ee_game).
-    Screen = 3,
-    /// `EESEERust`: args[0] its `EeScreensSeeEvent` (the game's).
-    ScenarioEditor = 4,
-    /// `EESimEditorDone`: args[0] the driver's state (the game's).
-    SimEditorDone = 7,
-}
+#[cfg(not(test))]
+#[derive(Debug)]
+pub(crate) struct WheelScroll;
 
-impl EeUiEventKind {
-    /// The C++ class's name (what `typeid(*event).name()` gave without "class " while the kinds were subclasses).
-    pub fn class_name(self) -> &'static str {
-        match self {
-            EeUiEventKind::Plain => "UIEvent",
-            EeUiEventKind::WheelScroll => "UIEMouseWheelScroll",
-            EeUiEventKind::Screen => "EEScreenEvent",
-            EeUiEventKind::ScenarioEditor => "EESEERust",
-            EeUiEventKind::SimEditorDone => "EESimEditorDone",
-        }
+#[cfg(not(test))]
+impl Event for WheelScroll {
+    unsafe fn process(&self, form: *mut c_void, _: *mut c_void) -> i32 {
+        crate::direct::form_call(form.cast(), crate::formobj::EeUiFormCall::WheelScroll, 0, 0) as i32
     }
-}
-
-/// The game's event kinds (ee_game registers them at start): `(fields, form, entity, drop)` -> `ProcessEvent`'s
-/// result, or with `drop` the class's destructor part.
-pub type EventKindFn = fn(*mut EeUiEventFields, *mut c_void, *mut c_void, bool) -> i32;
-
-static EVENT_KINDS: std::sync::OnceLock<EventKindFn> = std::sync::OnceLock::new();
-
-/// Registers the game's event kinds (ee_game's `ee_rust_init`).
-pub fn register_event_kinds(f: EventKindFn) {
-    let _ = EVENT_KINDS.set(f);
 }
 
 /// The record of the C++ event `event` (a `UIEvent*`): its base after `UReferenceCounter`'s vtable and count
@@ -90,27 +63,16 @@ struct RustEvent {
 }
 
 unsafe extern "C" fn drop_rust_event(object: *mut c_void) {
-    // SAFETY: allocated by `event_new`, freed once on the last Dereference
-    unsafe {
-        let mut boxed = Box::from_raw(object as *mut RustEvent);
-        ee_ui_event_drop(&mut boxed.fields);
-    }
+    // SAFETY: the reference counter releases this allocation exactly once.
+    unsafe { drop(Box::from_raw(object.cast::<RustEvent>())) };
 }
 
-/// Allocates a `UIEvent` in Rust (`new UIEvent(kind, a, b, c)`). Freed via `UReferenceCounter::Dereference`.
-pub fn event_new(kind: EeUiEventKind, a: usize, b: usize, c: usize) -> *mut c_void {
-    event_new_payload(kind, a, b, c, None)
-}
-
-/// Allocates a `UIEvent` in Rust with an optional typed shared payload.
-pub fn event_new_payload(
-    kind: EeUiEventKind,
-    a: usize,
-    b: usize,
-    c: usize,
-    payload: Option<Arc<dyn Any + Send + Sync>>,
-) -> *mut c_void {
+/// Allocate a reference-counted event. The kind and code are exposed to the
+/// presentation harness. Dispatch uses the handler itself.
+pub fn event_new(kind: u32, code: u32, handler: impl Event) -> *mut c_void {
     const _: () = assert!(core::mem::offset_of!(RustEvent, fields) == 16);
+    const _: () = assert!(core::mem::offset_of!(RustEvent, fields.kind) == 0x14);
+    const _: () = assert!(core::mem::offset_of!(RustEvent, fields.code) == 0x18);
     // SAFETY: `drop_rust_event` deletes a `RustEvent`
     let ref_kind = unsafe {
         ee_base::util::refcount::ee_ref_kind(ee_base::util::refcount::EeRefKind::UiEventRust, drop_rust_event)
@@ -118,34 +80,20 @@ pub fn event_new_payload(
     Box::into_raw(Box::new(RustEvent {
         kind: ref_kind,
         count: 1,
-        fields: EeUiEventFields { mInitializeCount: 0, mEventKind: kind, mEventArgs: [a, b, c], payload },
+        fields: EeUiEventFields { mInitializeCount: 0, kind, code, handler: Arc::new(handler) },
     })) as *mut c_void
 }
 
-/// `UIEvent::ProcessEvent(form, entity)` by the event's kind (once its subclasses' virtual).
+/// Process an event on a form, with its originating entity when available.
 ///
 /// # Safety
 /// `rec` a live event's record; `form` and `entity` the event's form and control (or NULL).
 pub unsafe fn ee_ui_event_process(rec: *mut EeUiEventFields, form: *mut c_void, entity: *mut c_void) -> i32 {
-    // SAFETY: the contract
-    let kind = unsafe { (*rec).mEventKind };
-    match kind {
-        EeUiEventKind::Plain => 0,
-        #[cfg(not(test))]
-        EeUiEventKind::WheelScroll => {
-            crate::direct::form_call(form as crate::direct::Cpp, crate::formobj::EeUiFormCall::WheelScroll, 0, 0) as i32
-        }
-        _ => EVENT_KINDS.get().map_or(0, |f| f(rec, form, entity, false)),
-    }
-}
-
-/// `UIEvent`'s destructor part by the kind (the subclasses' members freed).
-pub(crate) fn ee_ui_event_drop(rec: &mut EeUiEventFields) {
-    if rec.mEventKind == EeUiEventKind::ScenarioEditor {
-        if let Some(f) = EVENT_KINDS.get() {
-            f(rec, core::ptr::null_mut(), core::ptr::null_mut(), true);
-        }
-    }
+    // The callback may release the final control reference or replace the event.
+    // SAFETY: rec is live on entry. No access to rec occurs after cloning.
+    let handler = unsafe { Arc::clone(&(*rec).handler) };
+    // SAFETY: the caller supplies the event's form and entity.
+    unsafe { handler.process(form, entity) }
 }
 
 /// UIEvent's inward calls on an event.

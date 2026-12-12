@@ -54,11 +54,7 @@ const FORM_EVENT_KEYBOARD: isize = 16;
 fn event_op(op: u32, event: Cpp, code: u32) -> Cpp {
     match op {
         0 => {
-            return if code == 0 {
-                core::ptr::null_mut()
-            } else {
-                ee_ui::eventobj::event_new(ee_ui::eventobj::EeUiEventKind::Screen, code as usize, 0, 0)
-            };
+            return crate::screens::cpp_events::screen_event(code, 0, 0);
         }
         1 => crate::screens::obj_direct::ref_reference(event as usize),
         _ => crate::screens::obj_direct::ref_release(event as usize),

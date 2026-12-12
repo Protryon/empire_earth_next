@@ -27,9 +27,9 @@ fn replay(golden: &str) -> usize {
     let r = Replay::new(golden, dispatch);
     let rec = Box::into_raw(Box::new(EeUiEventFields {
         mInitializeCount: 0,
-        mEventKind: super::EeUiEventKind::Plain,
-        mEventArgs: [0; 3],
-        payload: None,
+        kind: 0,
+        code: 0,
+        handler: Arc::new(Probe::default()),
     }));
     r.target.set(rec as *const c_void);
     r.run(|_, _| false);
@@ -58,4 +58,37 @@ fn an_owner_found_for_every_record_fails() {
         after_owner = l.starts_with("op 632 ");
     }
     replay(&out.join("\n"));
+}
+
+#[derive(Default, Debug)]
+struct Probe(Arc<std::sync::atomic::AtomicBool>);
+
+impl Drop for Probe {
+    fn drop(&mut self) {
+        self.0.store(true, std::sync::atomic::Ordering::SeqCst);
+    }
+}
+
+impl Event for Probe {
+    unsafe fn process(&self, form: *mut c_void, _: *mut c_void) -> i32 {
+        // SAFETY: this test passes the event's sole reference in the form argument.
+        unsafe { ee_base::util::refcount::release(form) };
+        assert!(!self.0.load(std::sync::atomic::Ordering::SeqCst));
+        73
+    }
+}
+
+#[test]
+fn callback_survives_release_of_the_last_control_reference() {
+    let probe = Probe::default();
+    let dropped = Arc::clone(&probe.0);
+    let event = event_new(3, 42, probe);
+    let fields = fields_of(event);
+    // SAFETY: the reference stays live until process releases it.
+    unsafe {
+        assert_eq!(((*fields).kind, (*fields).code), (3, 42));
+        assert!((*fields).handler::<Probe>().is_some());
+        assert_eq!(ee_ui_event_process(fields, event, core::ptr::null_mut()), 73);
+    }
+    assert!(dropped.load(std::sync::atomic::Ordering::SeqCst));
 }

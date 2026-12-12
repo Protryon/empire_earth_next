@@ -394,11 +394,7 @@ pub(crate) mod hosts {
                     let form = records::ui_manager().mMainGameForm;
                     let ev_id =
                         crate::screens::hot_keys::ee_screens_hot_key_unit_selection(b as i32, false, false, false);
-                    let ev = if ev_id == 0 {
-                        core::ptr::null_mut()
-                    } else {
-                        ee_ui::eventobj::event_new(ee_ui::eventobj::EeUiEventKind::Screen, ev_id as usize, 0, 0)
-                    };
+                    let ev = crate::screens::cpp_events::screen_event(ev_id as u32, 0, 0);
                     if let Some(form_obj) = ee_ui::direct::form(form) {
                         ee_ui::formobj::ee_ui_form_add_hot_key(
                             &form_obj,

@@ -34,62 +34,62 @@ pub(crate) fn event_args<C: Cpp>(c: &mut C, event: u32, a: usize, b: usize, form
     })
 }
 
-#[cfg(not(test))]
-pub(crate) use ffi::event_kind;
+use crate::screens::editor_events::SeeEventRef;
+use core::ffi::c_void;
+use ee_ui::eventobj::{event_new, Event};
 
-#[cfg(not(test))]
-mod ffi {
-    use core::ffi::c_void;
+#[derive(Debug)]
+struct ScreenEvent {
+    code: u32,
+    args: [usize; 2],
+}
 
-    use crate::screens::game_cpp::Ffi;
+pub(crate) fn screen_event(code: u32, a: usize, b: usize) -> *mut c_void {
+    if code == 0 {
+        return core::ptr::null_mut();
+    }
+    event_new(3, code, ScreenEvent { code, args: [a, b] })
+}
 
-    /// `EEScreenEvent::ProcessEvent`: the event `event` with its arguments on `form` from `entity`; a screen event's
-    /// code without arguments goes on to `ee_screens_event`.
-    pub unsafe fn ee_screens_event_args(event: u32, a: usize, b: usize, form: *mut c_void, entity: *mut c_void) -> i32 {
-        match super::event_args(&mut Ffi, event, a, b, form as usize) {
-            Some(result) => result,
-            // SAFETY: the caller's form and entity
-            None => unsafe { crate::screens::menus_ffi::ee_screens_event(event, form, entity) },
+impl Event for ScreenEvent {
+    unsafe fn process(&self, form: *mut c_void, entity: *mut c_void) -> i32 {
+        #[cfg(not(test))]
+        {
+            let [a, b] = self.args;
+            match event_args(&mut crate::screens::game_cpp::Ffi, self.code, a, b, form as usize) {
+                Some(result) => result,
+                // SAFETY: the host supplies the live form and entity.
+                None => unsafe { crate::screens::menus_ffi::ee_screens_event(self.code, form, entity) },
+            }
+        }
+        #[cfg(test)]
+        {
+            let _ = (self.code, self.args, form, entity);
+            0
         }
     }
+}
 
-    /// The game's `UIEvent` kinds (LLE/UI round 11; ee_ui eventobj.rs `EeUiEventKind`, once the subclasses
-    /// `EEScreenEvent`, `EESEERust` and `EESimEditorDone`): `ProcessEvent`
-    /// on `form` from `entity`, or with `drop` the class's destructor part.
-    pub(crate) fn event_kind(
-        rec: *mut ee_ui::eventobj::EeUiEventFields,
-        form: *mut c_void,
-        entity: *mut c_void,
-        drop: bool,
-    ) -> i32 {
-        use ee_ui::eventobj::EeUiEventKind as K;
-        // SAFETY: a live event's record (ee_ui_event_process's contract)
-        let (kind, args) = unsafe { ((*rec).mEventKind, &(*rec).mEventArgs) };
-        // SAFETY: each kind's members, set by its maker
-        unsafe {
-            match kind {
-                K::ScenarioEditor if drop => {
-                    if let Some(ev) =
-                        (*rec).payload::<std::sync::Mutex<Option<crate::screens::editor_events::SeeKind>>>()
-                    {
-                        crate::screens::editor_whole_ffi::ee_screens_see_free(&ev);
-                    }
-                    0
-                }
-                K::ScenarioEditor => {
-                    if let Some(ev) =
-                        (*rec).payload::<std::sync::Mutex<Option<crate::screens::editor_events::SeeKind>>>()
-                    {
-                        crate::screens::editor_whole_ffi::ee_screens_see_process(&ev, entity)
-                    } else {
-                        0
-                    }
-                }
-                _ if drop => 0,
-                K::Screen => ee_screens_event_args(args[0] as u32, args[1], args[2], form, entity),
-                K::SimEditorDone => crate::sim_driver::sed_run::ee_sim_driver_sed_done(args[0] as *mut c_void) as i32,
-                _ => 0,
-            }
+#[derive(Debug)]
+pub(crate) struct ScenarioEvent(pub(crate) Option<SeeEventRef>);
+
+impl Event for ScenarioEvent {
+    unsafe fn process(&self, _: *mut c_void, entity: *mut c_void) -> i32 {
+        #[cfg(not(test))]
+        if let Some(event) = &self.0 {
+            return crate::screens::editor_whole_ffi::ee_screens_see_process(event, entity);
+        }
+        #[cfg(test)]
+        let _ = (&self.0, entity);
+        0
+    }
+}
+
+#[cfg(not(test))]
+impl Drop for ScenarioEvent {
+    fn drop(&mut self) {
+        if let Some(event) = &self.0 {
+            crate::screens::editor_whole_ffi::ee_screens_see_free(event);
         }
     }
 }
@@ -98,6 +98,21 @@ mod ffi {
 mod tests {
     use super::*;
     use crate::screens::game_cpp::Fake;
+
+    #[test]
+    fn a_screen_event_owns_its_arguments_and_zero_has_no_event() {
+        assert!(screen_event(0, 10, 1).is_null());
+        let raw = screen_event(EE_SCREENS_EV_HOT_KEY, 10, 1);
+        // SAFETY: the constructor gives us the only reference, released after the assertions.
+        unsafe {
+            let fields = &*ee_ui::eventobj::fields_of(raw);
+            let event = fields.handler::<ScreenEvent>().unwrap();
+            assert_eq!(event.code, EE_SCREENS_EV_HOT_KEY);
+            assert_eq!(event.args, [10, 1]);
+            assert!(fields.handler::<ScenarioEvent>().is_none());
+            ee_base::util::refcount::release(raw);
+        }
+    }
 
     #[test]
     fn the_events() {
