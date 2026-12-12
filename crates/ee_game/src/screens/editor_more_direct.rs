@@ -319,8 +319,8 @@ pub(crate) fn sefmx(op: u32, p: [usize; 3], i: &mut [i32; 4], _f: &[f32; 4]) -> 
             }
             EE_SCREENS_SEFMX_NEW_UNIT_PARTS => return Some(out_i(i, unit_parts_new())),
             EE_SCREENS_SEFMX_DELETE_TAB_GROUP => {
-                let parts = crate::screens::editor_groups_ffi::ee_screens_segr_free(ptr::<_>(p[0] as usize));
-                if !parts.is_null() {
+                let parts = crate::screens::editor_groups_ffi::remove(p[0] as usize);
+                if parts != 0 {
                     drop(Box::from_raw(parts as *mut EeScreensSeUnitParts));
                 }
             }
@@ -409,8 +409,7 @@ pub(crate) fn seltx(op: u32, p: [usize; 3], a: [i64; 4]) -> Option<i64> {
                         crate::screens::editor_form::EE_SCREENS_SEFM_GROUP
                             + crate::screens::editor_ids::EE_SCREENS_SE_EDITOR_TAB_UNITS as u32,
                     );
-                    let tab = crate::screens::editor_groups_ffi::ee_screens_segr_tab(group as *const _);
-                    crate::screens::editor_unit_ffi::ee_screens_seun_angle(tab as usize)
+                    crate::screens::editor_unit_ffi::ee_screens_seun_angle(group)
                 } else {
                     0.0
                 };

@@ -31,7 +31,7 @@ pub const EE_SCREENS_SEFMX_EVENT_RELEASE: u32 = 43;
 pub const EE_SCREENS_SEFMX_LABEL_ALIGN: u32 = 46;
 /// Fetch the localized resource string for the following action.
 pub const EE_SCREENS_SEFMX_STRING: u32 = 56;
-/// `gSeplScreenFont = gU531930`, `= gU531938`; `new EESEUnit(form)`; the tab group (`ee_screens_segr_new(i0, form,
+/// `gSeplScreenFont = gU531930`, `= gU531938`; `new EESEUnit(form)`; the tab group (`editor_groups_ffi::create(i0, form,
 /// its edge scroll, the unit tab's parts p0, the index p2)`).
 pub const EE_SCREENS_SEFMX_FONT_SMALL: u32 = 58;
 pub const EE_SCREENS_SEFMX_FONT_LARGE: u32 = 59;
@@ -60,7 +60,7 @@ pub const EE_SCREENS_SEFMX_RELEASE_GRAB_SCROLL: u32 = 84;
 /// Release an action or the edge scroll.
 pub const EE_SCREENS_SEFMX_DEREF_ACTION: u32 = 88;
 pub const EE_SCREENS_SEFMX_DEREF_SCROLL: u32 = 89;
-/// `delete` p0 as a control, a tab group (`ee_screens_segr_free`'s unit tab parts deleted), the poll or the full background.
+/// `delete` p0 as a control, a tab group (`editor_groups_ffi::remove`'s unit tab parts deleted), the poll or the full background.
 pub const EE_SCREENS_SEFMX_DELETE_CONTROL: u32 = 90;
 pub const EE_SCREENS_SEFMX_DELETE_TAB_GROUP: u32 = 91;
 pub const EE_SCREENS_SEFMX_DELETE_POLL: u32 = 92;
@@ -405,9 +405,7 @@ pub unsafe fn compose(x: &mut Sefmx, op: u32, p: [usize; 3], i: &mut [i32; 4], f
             0
         }
         EE_SCREENS_SEFM_OP_GROUP_CALL => {
-            // `GERectangle(f0, f1, f2, f3)` in its member order (bottom, left, right, top)
-            let r = [ff[3], ff[0], ff[2], ff[1]];
-            calls::segr_call(out, ii[0], ff[0], ff[1], r.as_ptr() as usize);
+            calls::segr_call(out, ii[0], ff[0], ff[1]);
             0
         }
         EE_SCREENS_SEFM_OP_RENDER_LIST => {

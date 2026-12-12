@@ -941,8 +941,8 @@ pub unsafe fn ga(op: u32, r: *mut c_void, p: *mut c_void, i: *mut i64, f: *mut f
                     se,
                     crate::screens::editor_form::EE_SCREENS_SEFM_GROUP
                         + crate::screens::editor_ids::EE_SCREENS_SE_EDITOR_TAB_TRIGGERS as u32,
-                ) as *const crate::screens::editor_groups_ffi::EeScreensSeGroup;
-                if let Some(tab) = crate::screens::editor_groups_ffi::trigger_tab(grp as usize) {
+                );
+                if let Some(tab) = crate::screens::editor_groups_ffi::trigger_tab(grp) {
                     tab.sub_op(
                         crate::screens::editor_ids::EE_SCREENS_SE_TRIGGER_SCREEN_OBJECT as u32,
                         crate::screens::editor_object::EE_SCREENS_SEOB_UPDATE_SELECTION,
