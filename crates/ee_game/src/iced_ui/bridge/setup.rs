@@ -220,12 +220,6 @@ pub(crate) fn read_civ_choice_snapshot() -> civ_choice::Snapshot {
     civ_choice::Snapshot::read(&mut ModelCivChoiceHost(model))
 }
 
-/// The screens' host without a form (a model-backed screen has none).
-#[cfg(not(test))]
-fn no_form() -> crate::screens::menus_ffi::Form {
-    crate::screens::menus_ffi::Form(std::ptr::null_mut(), std::ptr::null_mut())
-}
-
 /// One setup action (the UI's lock held).
 #[cfg(not(test))]
 pub(super) fn run_setup_action(action: SetupAction) {
@@ -233,15 +227,15 @@ pub(super) fn run_setup_action(action: SetupAction) {
         // the lobby's form is model-backed (screens::lobby_model): its controls are the model's, the event's control
         // its index
         SetupAction::LobbyEvent { control, event } => {
-            crate::screens::lobby_form_ffi::dispatch_on(&mut no_form(), event, control);
+            crate::screens::lobby_form_ffi::dispatch_on(event, control);
         }
         SetupAction::LobbyCombo { control, selection, event } => {
             crate::screens::lobby_form_ffi::set_line(control, selection);
-            crate::screens::lobby_form_ffi::dispatch_on(&mut no_form(), event, control);
+            crate::screens::lobby_form_ffi::dispatch_on(event, control);
         }
         SetupAction::LobbyCheckbox { control, checked, event } => {
             crate::screens::lobby_form_ffi::set_checked(control, checked);
-            crate::screens::lobby_form_ffi::dispatch_on(&mut no_form(), event, control);
+            crate::screens::lobby_form_ffi::dispatch_on(event, control);
         }
         SetupAction::LobbyAct { control, act } => crate::screens::lobby_form_ffi::act(control, act),
         SetupAction::SettingsAct { control, act } => crate::screens::settings_form_ffi::act(control, act),

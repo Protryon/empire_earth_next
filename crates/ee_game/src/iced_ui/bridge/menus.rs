@@ -411,7 +411,7 @@ pub(in crate::iced_ui) fn nav_opened(screen: ScreenId) {
         // the open event its opener set (the lobby's load screens: the list filled, Load and Cancel hung, the title)
         ScreenId::InGameLoad => {
             if let Some(event) = super::super::nav_open_event(super::super::FORM_IN_GAME_LOAD) {
-                if !crate::screens::lobby_form_ffi::dispatch_on_load_screen(event) {
+                if !crate::screens::lobby_form_ffi::dispatch(event) {
                     super::super::debug_out(&format!(
                         "iced: the load screen's open event {event:#x} is no lobby's
 "
