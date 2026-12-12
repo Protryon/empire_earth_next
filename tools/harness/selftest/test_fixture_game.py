@@ -3,7 +3,7 @@
 import sys
 import unittest
 from pathlib import Path
-from unittest.mock import Mock, patch
+from unittest.mock import MagicMock, Mock, patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import fixture_game as fg
@@ -32,15 +32,17 @@ def game(*states, verdict='iced-clicked'):
 
 class FixtureRoutes(unittest.TestCase):
     def test_blank_map_waits_for_terrain_and_rejects_permanent_clear(self):
+        g = Mock()
+        g.out = MagicMock()
         clear = (1024, 768, lambda x, y: b'blue')
         terrain = (1024, 768, lambda x, y: (x, y))
         with patch.object(fg, 'wait_iced_synced'), patch.object(fg.time, 'sleep'), \
                 patch.object(fg.fixture_driver, 'capture_frame') as capture, \
                 patch.object(fg, 'bmp_pixels', side_effect=[clear, terrain, clear]):
-            fg.wait_blank_map_drawn(Mock())
+            fg.wait_blank_map_drawn(g)
             self.assertEqual(capture.call_count, 2)
             with self.assertRaisesRegex(RuntimeError, 'terrain never appeared'):
-                fg.wait_blank_map_drawn(Mock(), timeout=0)
+                fg.wait_blank_map_drawn(g, timeout=0)
 
 
     def test_player_checks_require_the_visible_target_and_its_value(self):
