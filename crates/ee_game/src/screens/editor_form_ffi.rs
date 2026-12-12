@@ -2,8 +2,7 @@
 //! Legacy editor actions still read the registered editor through a borrowed pointer.
 
 use core::ffi::c_void;
-use std::collections::BTreeMap;
-use std::sync::{Arc, Mutex, MutexGuard};
+use std::sync::Arc;
 
 use crate::screens::editor_form::*;
 use crate::screens::editor_players::SeplHost;
@@ -63,39 +62,28 @@ impl SeplHost for Host {
     }
 }
 
-/// Stable address for legacy scenario action and selection readers.
-pub struct EeScreensSeForm(EditorForm);
+pub type EeScreensSeForm = EditorForm;
 
-static EDITOR: core::sync::atomic::AtomicPtr<EeScreensSeForm> =
-    core::sync::atomic::AtomicPtr::new(core::ptr::null_mut());
+static EDITORS: registry::EditorRegistry = registry::EditorRegistry::new();
 
+/// A borrowed pointer for legacy scenario action and selection readers.
 pub(crate) fn editor_rust() -> *const EeScreensSeForm {
-    EDITOR.load(core::sync::atomic::Ordering::Acquire)
-}
-
-type Editors = BTreeMap<usize, Arc<EeScreensSeForm>>;
-static EDITORS: Mutex<Editors> = Mutex::new(BTreeMap::new());
-
-fn editors() -> MutexGuard<'static, Editors> {
-    EDITORS.lock().unwrap_or_else(|e| e.into_inner())
+    EDITORS.current().as_ref().map_or(core::ptr::null(), Arc::as_ptr)
 }
 
 /// Publish the editor before building the tabs that access its model.
 pub(crate) fn construct_editor(form: *mut c_void) {
     let shell = form as usize;
     construct(&mut super::editor_sefmx::cpp, shell, || {
-        let editor = Arc::new(EeScreensSeForm(EditorForm::new(shell)));
-        editors().insert(shell, Arc::clone(&editor));
-        EDITOR.store(Arc::as_ptr(&editor).cast_mut(), core::sync::atomic::Ordering::Release);
+        let editor = EDITORS.register(shell);
         super::camera_ffi::ee_screens_camera_grab_reset(1);
-        editor.0.build(&mut Host);
+        editor.build(&mut Host);
     });
 }
 
 /// The reader must not call the host or reenter the registry.
 fn read_editor<T>(shell: usize, read: impl FnOnce(&EditorForm) -> T) -> Option<T> {
-    let registry = editors();
-    Some(read(&registry.get(&shell)?.0))
+    EDITORS.read(shell, read)
 }
 
 /// During construction the editor is registered but the manager may still point at a different form.
@@ -384,9 +372,8 @@ pub(crate) fn select_tab(index: u32) {
 /// The UI message supplies the group flag separately from the page index.
 /// Selection can reenter the editor through the outgoing tab's save callbacks.
 pub(crate) fn select_group(flag: u32, index: usize) {
-    // SAFETY: the UI thread owns the active editor during the synchronous tab switch.
-    if let Some(form) = unsafe { editor_rust().as_ref() } {
-        form.0.select_tab(&mut Host, flag, index);
+    if let Some(form) = EDITORS.current() {
+        form.select_tab(&mut Host, flag, index);
     }
 }
 
@@ -429,15 +416,8 @@ pub(crate) fn update_brush(edit: impl FnOnce(&mut EditorBrush)) {
     update_model(crate::screens::ui_objects::editor_form() as usize, |model| edit(&mut model.brush));
 }
 
-/// Input and lifecycle callbacks can reenter the registry when a tab changes.
-/// Release its lock before calling the editor on its owning UI thread.
-fn with_live_editor<T>(form: *mut c_void, callback: impl FnOnce(&EditorForm) -> T) -> Option<T> {
-    let editor = Arc::clone(editors().get(&(form as usize))?);
-    Some(callback(&editor.0))
-}
-
 pub(crate) fn update_keyboard(form: *mut c_void) {
-    with_live_editor(form, |editor| {
+    EDITORS.dispatch(form as usize, |editor| {
         if editor.update_keyboard(&mut Host) {
             super::hud_shortcuts::live::Owner::Editor(editor).dispatch();
         }
@@ -445,7 +425,7 @@ pub(crate) fn update_keyboard(form: *mut c_void) {
 }
 
 pub(crate) fn update_mouse(form: *mut c_void) {
-    with_live_editor(form, |editor| {
+    EDITORS.dispatch(form as usize, |editor| {
         if editor.update_mouse(&mut Host) {
             super::camera_ffi::pointer(super::camera::View::Editor);
         }
@@ -458,19 +438,18 @@ pub(crate) fn editor_slot(form: *mut c_void, slot: super::world_form::Slot) -> O
     match slot {
         Slot::Activate | Slot::Deactivate => None,
         Slot::Destroy => {
-            let editor = editors().remove(&(form as usize))?;
-            destroy_editor(&editor);
+            EDITORS.destroy(form as usize, destroy_editor)?;
             Some(0)
         }
-        Slot::Open => with_live_editor(form, |editor| {
+        Slot::Open => EDITORS.dispatch(form as usize, |editor| {
             editor.open(&mut Host);
             0
         }),
-        Slot::Close => with_live_editor(form, |editor| {
+        Slot::Close => EDITORS.dispatch(form as usize, |editor| {
             super::editor_sefmx::close(&mut super::editor_sefmx::cpp, editor.shell());
             0
         }),
-        Slot::CopyData => with_live_editor(form, |editor| {
+        Slot::CopyData => EDITORS.dispatch(form as usize, |editor| {
             editor.copy_data(&mut Host);
             super::editor_sefmx_direct::copy_data(form) as isize
         }),
@@ -478,18 +457,11 @@ pub(crate) fn editor_slot(form: *mut c_void, slot: super::world_form::Slot) -> O
 }
 
 /// Keep the editor available to action callbacks until all owned resources are released.
-fn destroy_editor(editor: &Arc<EeScreensSeForm>) {
-    let form_state = &editor.0;
+fn destroy_editor(form_state: &EditorForm) {
     form_state.destroy(&mut Host);
     super::camera_ffi::ee_screens_camera_grab_reset(1);
     let shortcuts = core::mem::take(&mut *form_state.shortcuts.lock().unwrap_or_else(|e| e.into_inner()));
     super::hud_shortcuts::live::destroy(shortcuts);
-    let _ = EDITOR.compare_exchange(
-        Arc::as_ptr(editor).cast_mut(),
-        core::ptr::null_mut(),
-        core::sync::atomic::Ordering::AcqRel,
-        core::sync::atomic::Ordering::Acquire,
-    );
 }
 
 /// The form's slot `slot` (`EE_SCREENS_SEFM_*`: a control, an event, a flag, the current tab ...); 0 for none.
@@ -500,7 +472,7 @@ pub unsafe fn ee_screens_sefm_get(form: *const EeScreensSeForm, slot: u32) -> us
     if form.is_null() {
         return 0;
     }
-    unsafe { (*form).0.get(slot) }
+    unsafe { (*form).get(slot) }
 }
 
 /// The form's slot `slot` set to `value`.
@@ -509,7 +481,7 @@ pub unsafe fn ee_screens_sefm_get(form: *const EeScreensSeForm, slot: u32) -> us
 /// `form` was registered by `construct_editor` (or is NULL).
 pub unsafe fn ee_screens_sefm_set(form: *const EeScreensSeForm, slot: u32, value: usize) {
     if !form.is_null() {
-        unsafe { (*form).0.set(slot, value) };
+        unsafe { (*form).set(slot, value) };
     }
 }
 
@@ -521,7 +493,7 @@ pub unsafe fn ee_screens_sefm_selected(form: *const EeScreensSeForm, index: isiz
     if form.is_null() {
         return if index < 0 { 0 } else { u32::MAX };
     }
-    let f = unsafe { &(*form).0 };
+    let f = unsafe { &*form };
     if index < 0 {
         f.selected_count() as u32
     } else {
@@ -544,7 +516,7 @@ pub unsafe fn ee_screens_sefm_call(
     if form.is_null() {
         return 0;
     }
-    let f = unsafe { &(*form).0 };
+    let f = unsafe { &*form };
     let rect: [f32; 4] = if r.is_null() { [0.0; 4] } else { unsafe { core::ptr::read(r as *const [f32; 4]) } };
     let h = &mut Host;
     let p = p as usize;
