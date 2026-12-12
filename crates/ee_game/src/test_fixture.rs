@@ -1059,12 +1059,6 @@ pub fn sed_direct(op: EeSimDriverSed, p: usize, a: &[i64; 6], f: &[f32; 4], s: O
                 ee_ui::direct::edit_call(ptr(p), ee_ui::editobj::EeUiEditCall::SetText, buf.as_ptr() as isize, 0);
                 0
             }
-            O::EditSetNumber => {
-                if let Some(e) = ee_ui::direct::get_ref::<ee_ui::editobj::EeUiEdit>(ee_ui::direct::Kind::Edit, ptr(p)) {
-                    ee_ui::editobj::ee_ui_edit_set_number(&e, a[0] as u32);
-                }
-                0
-            }
             O::EdgeScrollEdges => {
                 if p == 0 {
                     0
@@ -1135,23 +1129,6 @@ pub fn sed_direct(op: EeSimDriverSed, p: usize, a: &[i64; 6], f: &[f32; 4], s: O
                 }
                 0
             }
-            O::CivListReset => {
-                ee_ui::direct::list_call(ptr(p), ee_ui::listobj::EeUiListCall::ChangeSelectionIndex, 0, 0);
-                0
-            }
-            O::ListAutoSelect => i64::from(
-                ee_ui::direct::list_call(ptr(p), ee_ui::listobj::EeUiListCall::AutoSelect, 0, 0).unwrap_or(0) != 0,
-            ),
-            O::ListSelectionIndex => {
-                ee_ui::direct::list_call(ptr(p), ee_ui::listobj::EeUiListCall::SelectionIndex, 0, 0).unwrap_or(0) as u32
-                    as i64
-            }
-            O::ListCopiedHasSelection => i64::from(
-                ee_ui::direct::list_call(ptr(p), ee_ui::listobj::EeUiListCall::CopiedHasSelection, 0, 0).unwrap_or(0)
-                    != 0,
-            ),
-            O::ListDrawCount => ee_ui::direct::list_call(ptr(p), ee_ui::listobj::EeUiListCall::DrawCount, 0, 0)
-                .unwrap_or(0) as u32 as i64,
             O::TextFgColor => {
                 if p == 0 {
                     return Some(0);
@@ -1274,20 +1251,6 @@ pub fn sed_direct(op: EeSimDriverSed, p: usize, a: &[i64; 6], f: &[f32; 4], s: O
                 status as i64
             }
             #[cfg(not(test))]
-            O::CivTimer => crate::screens::civ_whole_ffi::ee_screens_cb_timer_expired() as i64,
-            #[cfg(not(test))]
-            O::CivSave => {
-                let bytes = s.unwrap_or(&[]);
-                // SAFETY: valid UTF-8 slice
-                {
-                    crate::screens::civ_whole_ffi::ee_screens_cb_save_civilization(
-                        bytes.as_ptr(),
-                        bytes.len(),
-                        a[0] != 0,
-                    ) as i64
-                }
-            }
-            #[cfg(not(test))]
             O::ShellOp => {
                 if p == 0 {
                     return Some(0);
@@ -1310,16 +1273,6 @@ pub fn sed_direct(op: EeSimDriverSed, p: usize, a: &[i64; 6], f: &[f32; 4], s: O
                     ) as i64
                 }
             }
-            O::ProcessEventOn => {
-                if p == 0 {
-                    return Some(0);
-                }
-                // SAFETY: p is a live UIEvent*, a[0] is UIForm*, a[1] is UIControl*
-                {
-                    ee_ui::eventobj::ee_ui_event_process(rec::ui_event(p), ptr(a[0] as usize), ptr(a[1] as usize))
-                        as i64
-                }
-            }
             O::C12DoneNew => {
                 ee_ui::eventobj::event_new(ee_ui::eventobj::EeUiEventKind::SimEditorDone, p, 0, 0) as usize as i64
             }
@@ -1329,9 +1282,7 @@ pub fn sed_direct(op: EeSimDriverSed, p: usize, a: &[i64; 6], f: &[f32; 4], s: O
                 }
                 0
             }
-            O::MapTile | O::MapGetTile => {
-                gc::map::map_tile(gc::map::world_map(), a[0] as i32 as i64, a[1] as i32 as i64) as i64
-            }
+            O::MapGetTile => gc::map::map_tile(gc::map::world_map(), a[0] as i32 as i64, a[1] as i32 as i64) as i64,
             O::OptionsPlayerColor => {
                 let slot = gc::global_objects::opt_slot(rec::world_options_ptr(rec::g_world()), a[0] as u32)
                     as *const crate::app::game_options::EeAppOptionsPlayerFields;
@@ -1465,19 +1416,6 @@ pub fn sed_direct(op: EeSimDriverSed, p: usize, a: &[i64; 6], f: &[f32; 4], s: O
                 // SAFETY: p is a live EEUIFScenarioEditor*
                 (*(cptr::<SeEditorForm>(p))).rust as usize as i64
             }
-            O::EditorCivilization => {
-                if p == 0 {
-                    return Some(0);
-                }
-                #[repr(C)]
-                struct SeEditorForm {
-                    _ui_form: *mut ee_ui::formobj::EeUiForm,
-                    civ: ee_sim::units::player_civ::EeGameCivFields,
-                    _rust: *mut c_void,
-                }
-                // SAFETY: p is a live EEUIFScenarioEditor*
-                core::ptr::addr_of!((*(cptr::<SeEditorForm>(p))).civ) as usize as i64
-            }
             O::SelectedUnit | O::SelectedUnitId => {
                 if p == 0 {
                     return Some(0);
@@ -1515,40 +1453,9 @@ pub fn sed_direct(op: EeSimDriverSed, p: usize, a: &[i64; 6], f: &[f32; 4], s: O
                     (*(cptr::<ee_ui::lle_make::RustLBString>(p))).text as usize as i64
                 }
             }
-            O::ListDataEquals => {
-                let Some(list) = ee_ui::direct::list(ptr(p)) else {
-                    return Some(0);
-                };
-                // SAFETY: list is a live UILBString's EeUiList; line is a live UWideString* or null
-                let line = ee_ui::listobj::ee_ui_list_line(&list, 0, a[0] as u32 as usize)
-                    as *const ee_base::ustring::EeUWideStringObj;
-                if line.is_null() {
-                    return Some(0);
-                }
-                let bytes = { (*line).bytes() };
-                i64::from(bytes == s.unwrap_or(&[]))
-            }
             O::EditEnter => {
                 ee_ui::direct::edit_call(ptr(p), ee_ui::editobj::EeUiEditCall::ProcessEnterKey, 0, 0);
                 0
-            }
-            O::BrushRect | O::BrushHighlight | O::BrushCentered | O::BrushSize => {
-                if p == 0 {
-                    return Some(0);
-                }
-                let brush = crate::sim_driver::sed_host::editor_snapshot().brush;
-                match op {
-                    O::BrushHighlight => i64::from(brush.shown),
-                    O::BrushCentered => i64::from(brush.centered),
-                    O::BrushSize => i64::from(brush.size),
-                    _ => {
-                        if a[0] != 0 {
-                            // SAFETY: a[0] is the caller's [f32; 4] out buffer
-                            *(core::ptr::with_exposed_provenance_mut::<[f32; 4]>(a[0] as usize)) = brush.rect;
-                        }
-                        0
-                    }
-                }
             }
             O::LoadThreadPostDone => {
                 if p == 0 {
@@ -1843,17 +1750,6 @@ pub fn sed_direct(op: EeSimDriverSed, p: usize, a: &[i64; 6], f: &[f32; 4], s: O
                 }
                 (*ptr::<ee_base::fs::EeFsChunk>(p)).load_from_file(&mut ee_base::fs::CppFile(ptr(a[0] as usize))) as i64
             }
-            O::CivListTabbedTo => {
-                ee_ui::ctlslots::slot_of(ptr(p), ee_ui::controlobj::EeUiControlSlot::TabbedTo, 0, 0, &[0.0; 4]);
-                0
-            }
-            O::CivListCopyData => {
-                ee_ui::ctlslots::slot_long(ptr(p), ee_ui::controlobj::EeUiControlSlot::CopyData) as i64
-            }
-            O::ControlTabable => i64::from(
-                ee_ui::ctlslots::slot_of(ptr(p), ee_ui::controlobj::EeUiControlSlot::GetTabable, 0, 0, &[0.0; 4]) != 0,
-            ),
-            O::WideNew => Box::into_raw(Box::new(ee_base::ustring::EeUWideStringObj::new())) as usize as i64,
             _ => return None,
         }
     };
@@ -1936,14 +1832,6 @@ pub fn sed_direct_text(op: EeSimDriverSed, p: usize, a: i64, s: Option<&str>) ->
                     })
                 })
                 .unwrap_or_default(),
-            // SAFETY: p is a live UWideString*
-            O::WideText => {
-                if p == 0 {
-                    Vec::new()
-                } else {
-                    (*(cptr::<ee_base::ustring::EeUWideStringObj>(p))).bytes().to_vec()
-                }
-            }
             O::TextText => {
                 if p == 0 {
                     return Some(Vec::new());
@@ -2115,7 +2003,6 @@ mod tests {
             EeSimDriverSed::FormRust,
             EeSimDriverSed::SelectedUnitId,
             EeSimDriverSed::ListGeText,
-            EeSimDriverSed::BrushSize,
             EeSimDriverSed::UnitBuildWall,
             EeSimDriverSed::MemLoad,
             EeSimDriverSed::ChunkSaveToFile,
@@ -2127,7 +2014,6 @@ mod tests {
             EeSimDriverSed::PlayerName,
             EeSimDriverSed::PlayerCivilizationFile,
             EeSimDriverSed::SmMediaSection,
-            EeSimDriverSed::WideText,
             EeSimDriverSed::TextText,
         ] {
             assert_eq!(sed_direct_text(op, 0, 0, None), Some(Vec::new()), "sed_direct_text({op:?})");
