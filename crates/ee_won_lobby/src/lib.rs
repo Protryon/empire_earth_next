@@ -5,6 +5,7 @@
 // only those.
 #![cfg_attr(not(windows), allow(clippy::unnecessary_cast, clippy::useless_conversion))]
 
+pub(crate) mod account_validation;
 #[cfg(test)]
 mod chat_golden;
 pub(crate) mod chatctl;
@@ -36,6 +37,7 @@ pub mod lobbyalloc;
 pub(crate) mod lobbycfgrd;
 pub(crate) mod lobbyconf;
 pub(crate) mod lobbyctl;
+#[cfg(test)]
 pub(crate) mod lobbydlg;
 pub(crate) mod lobbyevt;
 pub(crate) mod lobbyhost;
@@ -61,7 +63,8 @@ pub(crate) mod prefsobj;
 /// The records C++ classes derive from or embed (include/rust/won_lobby/records.h, declaring no function).
 pub mod records;
 pub mod resource;
-pub(crate) mod rootscreen;
+#[cfg(test)]
+mod rootscreen;
 pub(crate) mod routelogic;
 pub(crate) mod routing;
 pub(crate) mod rows;
@@ -78,9 +81,11 @@ pub mod wonnet;
 pub use ee_won_net::cfgval; // (ee_won_net's since R6 WON lobby and network round 46)
 pub(crate) mod dlgsplit;
 pub(crate) mod eesplit;
+#[cfg(test)]
 pub(crate) mod errscreen;
 pub(crate) mod lobbyids;
 pub(crate) mod logicmgr;
+#[cfg(test)]
 pub(crate) mod logicsplit;
 // R6 WON lobby and network round 36 (the logic fork)
 pub(crate) mod logicshell;

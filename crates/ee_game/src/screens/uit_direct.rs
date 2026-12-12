@@ -293,14 +293,6 @@ pub(crate) fn sba_copied_enabled(bar: usize) -> bool {
 pub(crate) fn sba_show_count(bar: usize) -> bool {
     with_rec!(bar, StatusBar, SbaF, |r| r.mShowCount)
 }
-/// Typed snapshot of an `EEUIFMGStatusBar` control's inner bar, value labels, and enabled flag.
-pub(crate) struct HudStatusBarRefs {
-    pub bar: Cpp,
-    pub value_bottom: Cpp,
-    pub value_top: Cpp,
-    pub enabled: bool,
-}
-
 /// Typed snapshot of an `EEUIFMGStatusButton` control's icon, availability, and queue count.
 pub(crate) struct HudStatusButtonState {
     pub hud_slot: Option<u32>,
@@ -309,16 +301,6 @@ pub(crate) struct HudStatusButtonState {
     pub available: bool,
     pub show_count: bool,
     pub count: i32,
-}
-
-/// Reads an `EEUIFMGStatusBar` control's inner bar, value labels, and enabled flag.
-pub(crate) fn hud_status_bar_refs(ctl: Cpp) -> HudStatusBarRefs {
-    with_rec_ptr!(ctl, StatusBar, SbaF, |r| HudStatusBarRefs {
-        bar: r.mBar,
-        value_bottom: r.mValue,
-        value_top: r.mValue2,
-        enabled: r.mEnabled,
-    })
 }
 
 /// SetUnit(NULL) releases the button and clears the unit id, but leaves the old button field in place.
@@ -472,19 +454,17 @@ pub(crate) fn up_button(call: usize) -> usize {
 /// The status box's control `ctl` (`SBX(call, ctl)`: `GetBoxControl` on the call record's box; the box is its
 /// record, at offset 0), 0 for none (the C++ would have crashed).
 pub(crate) fn box_control(call: usize, ctl: i64) -> usize {
-    box_control_ptr(ui(call), ctl) as usize
+    with_box(ui(call), |b| b.control(ctl)).unwrap_or_default() as usize
 }
 
-pub(crate) fn box_control_ptr(call: Cpp, ctl: i64) -> Cpp {
+fn with_box<R>(call: Cpp, read: impl FnOnce(&BoxF) -> R) -> Option<R> {
     // SAFETY: the shim's contract: a live EEUIFMGStatusBoxCall (its pointers first) of a live box or NULL
-    unsafe {
-        let b = (*call.cast::<BoxCall>()).mBox.cast::<BoxF>();
-        if b.is_null() {
-            core::ptr::null_mut()
-        } else {
-            (*b).control(ctl)
-        }
-    }
+    unsafe { (*call.cast::<BoxCall>()).mBox.cast::<BoxF>().as_ref().map(read) }
+}
+
+/// The owner is stable throughout a status-box operation. Static icon loading has no box.
+pub(crate) fn status_box_form(call: Cpp) -> Cpp {
+    with_box(call, |b| b.mForm).unwrap_or_default()
 }
 
 pub(crate) fn up_attribute(call: usize) -> i64 {
@@ -679,11 +659,7 @@ pub(crate) fn status_box_unit(call: Cpp) -> i64 {
 }
 /// The status box call's box has its third and fourth bars (`mCA8`, `mCAC` bound).
 pub(crate) fn status_box_two_bars(call: Cpp) -> bool {
-    // SAFETY: the shim's contract: a live EEUIFMGStatusBoxCall of a live box (the box is its record)
-    unsafe {
-        let b = (*call.cast::<BoxCall>()).mBox.cast::<BoxF>();
-        !(*b).mCA8.is_null() && !(*b).mCAC.is_null()
-    }
+    with_box(call, |b| !b.mCA8.is_null() && !b.mCAC.is_null()).unwrap_or(false)
 }
 
 // ---- the engine's subsystems' records (gGraphics', gMouse', gPhysics': each class's plain members, a base the

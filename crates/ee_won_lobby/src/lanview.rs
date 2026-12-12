@@ -6,7 +6,7 @@
 //! UI thread only. An action may leave a dialog on the stack until a later pass of the game pump.
 
 mod account;
-pub use account::{submit_account, AccountRequest};
+pub use account::{submit_account, AccountHelp, AccountRequest};
 
 use crate::eegame::{EeGameRef, EeWonEeGameCall as G};
 use crate::lanobj::LanChatLine;
@@ -273,16 +273,59 @@ pub fn on_lan_screen() -> bool {
 
 /// The active top tab on the WON LAN screen (`LAN`, `Direct Connect`, `Game`, `Options`, `Help`).
 pub fn active_tab() -> LanTab {
-    if !is_open() {
-        return LanTab::Lan;
-    }
-    LanTab::from_raw(crate::gameprv::lan_active_tab())
+    crate::lobbyscreens::with_lan(LanBrowser::active)
 }
 
-/// Switches the active top tab on the WON LAN screen.
+/// The LAN browser keeps the selection behind a staging room. Leaving the game
+/// uncovers that selection without depending on a toolkit TabSelected event.
+#[derive(Default)]
+pub(crate) struct LanBrowser {
+    selected: std::cell::Cell<LanTab>,
+    help: std::cell::RefCell<Option<String>>,
+}
+
+impl LanBrowser {
+    pub(crate) fn active(&self) -> LanTab {
+        if in_staging() {
+            LanTab::Game
+        } else {
+            self.selected.get()
+        }
+    }
+
+    fn select(&self, tab: LanTab) -> bool {
+        tab != LanTab::Game && self.selected.replace(tab) != tab
+    }
+
+    fn enter(&self, preference: &str) -> bool {
+        self.help.borrow_mut().take();
+        let tabs = [
+            (LanTab::Lan, "Lan"),
+            (LanTab::DirectConnect, "DirectConnect"),
+            (LanTab::Options, "Options"),
+            (LanTab::Help, "Help"),
+        ];
+        tabs.into_iter()
+            .find(|(_, key)| crate::lobbystrings::text("LobbyGlobal", key) == preference)
+            .is_some_and(|(tab, _)| self.select(tab))
+    }
+}
+
+pub(crate) fn enter_browser() {
+    let preference = prefs_text(crate::prefsobj::EeWonPrefsText::TabSelect);
+    if crate::lobbyscreens::with_lan(|lan| lan.enter(&preference)) {
+        save_browser_preferences();
+    }
+}
+
+fn save_browser_preferences() {
+    crate::persistobj::game_num(crate::persistobj::EeWonPersistCall::SaveUser, 0, 0);
+}
+
+/// Switch the browser tab when the model has enabled it.
 pub fn set_active_tab(tab: LanTab) {
-    if is_open() {
-        crate::gameprv::lan_set_active_tab(tab as i32);
+    if is_open() && !in_staging() && crate::lobbyscreens::with_lan(|lan| lan.select(tab)) {
+        save_browser_preferences();
     }
 }
 
@@ -336,7 +379,7 @@ pub fn internet_simulate_init_complete() -> bool {
 
 /// Whether `LoginScreen`'s right panel is currently showing `CreateAccountCtrl`.
 pub fn internet_on_create_account() -> bool {
-    is_open() && crate::gameprv::login_screen_on_create_account()
+    is_open() && crate::gameprv::login_page() == crate::gameprv::LoginPage::CreateAccount
 }
 
 /// TEST ONLY: switches `LoginScreen`'s right panel (`0` = MOTD, `1` = Create Account, `2` = Lost Password, `3` = Lost Username).
@@ -352,7 +395,6 @@ pub fn internet_show_login_page(page: i32) {
 pub fn internet_show_internet_screen() {
     if is_open() {
         crate::gameprv::ee_won_lobby_show_internet_screen();
-        crate::gameprv::ee_won_lobby_show_lobby_tab();
     }
 }
 
@@ -443,9 +485,23 @@ pub fn internet_is_moderator() -> bool {
     internet_route().is_some_and(|route| route.moderated_chat().is_some())
 }
 
+/// The latest routing event directed at a form in the Internet lobby. Keep it in the
+/// snapshot until superseded so a coalesced pump cannot lose the request.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum InternetPrompt {
+    CreateRoom,
+    Moderate { id: ClientId, name: String, kind: ModerationKind },
+    Restrictions,
+}
+
+pub fn internet_prompt() -> Option<(u64, InternetPrompt)> {
+    internet_route()?.prompt()
+}
+
 /// A row belongs to one server response and one list. WON names need not be unique.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct RestrictionKey {
+    pub server_wide: bool,
     pub revision: u64,
     pub user_id: u32,
     pub muted: bool,
@@ -868,7 +924,15 @@ fn read_game_list(list: isize) -> Vec<LanGame> {
 pub fn games() -> Vec<LanGame> {
     let Some(lan) = crate::gameprv::lan_logic() else { return Vec::new() };
     let Some(owned) = lan.owned() else { return Vec::new() };
-    read_game_list(owned.lan_games())
+    visible_games(read_game_list(owned.lan_games()), prefs_flag(crate::prefsobj::EeWonPrefsFlag::ShowGamesInProgress))
+}
+
+// Match ServerListCtrl::FilterEntries for LAN discovery. Direct Connect always includes saved addresses.
+fn visible_games(mut games: Vec<LanGame>, show_in_progress: bool) -> Vec<LanGame> {
+    if !show_in_progress {
+        games.retain(|game| !game.in_progress);
+    }
+    games
 }
 
 /// The games saved in the Direct Connect list, in the list's order.
@@ -971,14 +1035,15 @@ impl StagingGameType {
     }
 }
 
-/// The staging room's bottom tab: the staging control's model (P3-6 step 5).
+/// The selected page belongs to the live staging session.
 pub fn staging_bottom_tab() -> StagingBottomTab {
-    crate::lobbyctl::staging_bottom_tab()
+    crate::lobbyprv::staging().map_or(Default::default(), |room| room.bottom_tab.get())
 }
 
-/// Selects the staging room's bottom tab (the model; the room's `BottomTabCtrl` shows it).
 pub fn set_staging_bottom_tab(tab: StagingBottomTab) {
-    crate::lobbyctl::select_staging_bottom_tab(tab);
+    if let Some(room) = crate::lobbyprv::staging().filter(|room| room.in_staging()) {
+        room.bottom_tab.set(tab);
+    }
 }
 
 /// The current game's eight slots (empty: no game).
@@ -1321,58 +1386,70 @@ pub fn reset_filters() {
 /// Restores default lobby options (`LobbyRestoreDefaults`).
 pub fn restore_defaults() {
     if is_open() {
-        crate::persistobj::game_num(crate::persistobj::EeWonPersistCall::RestoreDefaults, 0, 0);
+        use crate::persistobj::{game_num, EeWonPersistCall as PC};
+        game_num(PC::RestoreDefaults, 0, 0);
+        crate::gameprv::ee_won_lobby_set_network_adapter(game_num(PC::NetworkAdapter, 0, 0) as i32);
     }
 }
 
-/// The Help tab's page and navigation state: `LanScreen`'s `HelpTab` (`GameBrowserCtrl`) page model (P3-6 step 4;
-/// the port's browser has no back, forward or stop).
+/// LanScreen.cfg declares the browser's local document independently of the
+/// language resources. Only its HomeLocation is needed by the model.
+fn home_location(config: &str) -> &str {
+    config
+        .lines()
+        .find_map(|line| {
+            let (key, value) = line.trim().split_once(':')?;
+            if !key.trim().eq_ignore_ascii_case("HomeLocation") {
+                return None;
+            }
+            let value = value.trim();
+            if let Some(quoted) = value.strip_prefix('"') {
+                return quoted.split_once('"').map(|(s, _)| s);
+            }
+            value.split_whitespace().next()
+        })
+        .unwrap_or("help/HelpRoot.html")
+}
+
+fn help_page() -> String {
+    use ee_won_gui::compcfg::resource_file;
+    use ee_won_net::httpget::{url_kind, EE_WON_URL_FTP, EE_WON_URL_HTTP};
+    let cfg = read_local(resource_file(b"LanScreen.cfg")).map(|b| crate::lobbystrings::decode(&b)).unwrap_or_default();
+    let location = home_location(&cfg);
+    if matches!(url_kind(location.as_bytes()), EE_WON_URL_HTTP | EE_WON_URL_FTP) {
+        return format!("{location}\n\n(a web page: the lobby shows no web pages)");
+    }
+    let path = resource_file(location.as_bytes());
+    local_page(path.clone()).unwrap_or_else(|| format!("(no page: {})", String::from_utf8_lossy(&path)))
+}
+
+/// Load the LAN Help home document once per visit. The local reader handles HTML,
+/// text encoding, and the platform's case-insensitive resource paths.
 pub fn help_state() -> HelpBrowserState {
-    if !is_open() {
-        return HelpBrowserState::default();
-    }
-    let Some(ctl) = crate::lobbyctl::lobbyctl_of_handle(crate::gameprv::lan_help_tab()) else {
-        return HelpBrowserState::default();
-    };
-    HelpBrowserState {
-        text: ctl.page().text,
-        status: String::new(),
-        can_back: false,
-        can_forward: false,
-        can_stop: false,
-    }
+    crate::lobbyscreens::with_lan(|lan| {
+        if lan.selected.get() != LanTab::Help {
+            return HelpBrowserState::default();
+        }
+        let mut page = lan.help.borrow_mut();
+        let text = page.get_or_insert_with(help_page);
+        HelpBrowserState { text: text.clone(), ..Default::default() }
+    })
 }
 
-/// Dispatches a navigation or find action to `LanScreen`'s `HelpTab` (`GameBrowserCtrl` / `BrowserComponent`).
+/// The local viewer has one document and no navigation history.
 pub fn help_action(action: HelpAction) {
-    if !is_open() {
-        return;
-    }
-    let help_comp = crate::gameprv::lan_help_tab();
-    if help_comp == 0 {
-        return;
-    }
-    let Some(ctl) = crate::lobbyctl::lobbyctl_of_handle(help_comp) else {
-        return;
-    };
-    match action {
-        // the reset page shown again at once: the tab is up (its paint showed it in the toolkit)
-        HelpAction::Home => {
-            ctl.call(crate::lobbyctl::EeWonLobbyCtlCall::ResetBrowser, 0, 0, 0);
-            ctl.show_reset_page();
-        }
-        HelpAction::Refresh => ctl.refresh_page(),
-        HelpAction::Back
-        | HelpAction::Forward
-        | HelpAction::Stop
-        | HelpAction::FindNext { .. }
-        | HelpAction::FindPrev { .. } => {}
+    if matches!(action, HelpAction::Home | HelpAction::Refresh) {
+        crate::lobbyscreens::with_lan(|lan| {
+            lan.help.borrow_mut().take();
+        });
     }
 }
 
 /// Which kind of modal dialog `lobbyops.rs` / `logicshell.rs` is currently running on the UI thread.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum LobbyDialogKind {
+    /// Lobby initialization failed before any screens could be created.
+    StartupError,
     /// `Op::MessageBox | Op::MessageBoxRows` (OK-only message/error box).
     MessageBox,
     /// `Op::YesNo` (Yes/No confirmation dialog).
@@ -1554,8 +1631,8 @@ pub(crate) fn finish_status(wait: ee_won_net::rc::WonObj, result: Option<i32>) -
     found
 }
 
-/// Read a cached page using the same binary file reader and plain-text conversion as ShowFiles.
-fn terms_page(path: Vec<u8>) -> Option<String> {
+/// Read a resource with the platform's binary reader (including case-insensitive paths).
+fn read_local(path: Vec<u8>) -> Option<Vec<u8>> {
     let path = std::ffi::CString::new(path).ok()?;
     let mut file = ee_won_net::file::EeWonFileReader::new();
     if !file.open_path(&path) {
@@ -1570,17 +1647,21 @@ fn terms_page(path: Vec<u8>) -> Option<String> {
         }
         bytes.extend_from_slice(&buf[..count as usize]);
     }
-    Some(ee_won_net::plaintext::page_text(&bytes, false))
+    Some(bytes)
+}
+
+fn local_page(path: Vec<u8>) -> Option<String> {
+    read_local(path).map(|bytes| ee_won_net::plaintext::page_text(&bytes, false))
 }
 
 /// Load both documents once per request. A missing document leaves the other readable.
 pub(crate) fn ask_terms(paths: [Vec<u8>; 2], then: impl FnOnce(bool) + Send + 'static) {
-    let pages = paths.into_iter().filter_map(terms_page).filter(|page| !page.is_empty()).collect::<Vec<_>>();
+    let pages = paths.into_iter().filter_map(local_page).filter(|page| !page.is_empty()).collect::<Vec<_>>();
     let dialog = LobbyDialog { kind: LobbyDialogKind::TermsOfUse, title: String::new(), details: pages.join("\n\n") };
     ask_prompt(dialog, move |answer| then(answer.accepted));
 }
 
-/// The driver must route input to the model even without a window-manager modal.
+/// The driver must route prompt input to the model before the underlying screen.
 pub fn model_dialog_active() -> bool {
     active_dialog_kind().is_some()
 }
@@ -1644,7 +1725,7 @@ pub fn dialog_depth() -> usize {
     DIALOG_STACK.with(|s| s.borrow().len())
 }
 
-/// Answers the top model prompt or ends the current toolkit dialog (`true` = OK/Yes, `false` = Cancel/No).
+/// Answers the top model prompt (`true` = OK/Yes, `false` = Cancel/No).
 pub fn end_dialog(accepted: bool) {
     if active_dialog_kind() == Some(LobbyDialogKind::ConnectWait) {
         return connect::cancel();
@@ -1653,14 +1734,7 @@ pub fn end_dialog(accepted: bool) {
         return;
     }
     if let Some(kind) = active_dialog_kind() {
-        if answer_dialog(kind, DialogAnswer { accepted, inputs: Vec::new() }) {
-            return;
-        }
-    }
-    let manager = ee_won_gui::gamewin::ee_won_wm_default() as isize;
-    if let Some(wm) = ee_won_gui::gamewin::made::wm_obj(manager) {
-        let result = if accepted { DIALOG_OK } else { DIALOG_CANCEL };
-        wm.call(ee_won_gui::wmobj::EeWonWmCall::EndDialog, result as isize, 0, 0, 0);
+        answer_dialog(kind, DialogAnswer { accepted, inputs: Vec::new() });
     }
 }
 
@@ -1761,8 +1835,31 @@ pub use files::{delete_saved_game, file_dialog, load_saved_game};
 /// The game room's Game Type chosen as the lobby's combo box chooses it (`EELobbyGameOptionsCtrl::ChangeGameType`):
 /// a saved game (1) through the lobby's file dialog, the room reverting when it is cancelled. The host's only.
 pub fn choose_game_type(choice: StagingGameType) {
-    if is_open() && is_captain() {
-        crate::lobbyctl::choose_game_type(choice);
+    if !in_staging() || !is_captain() {
+        return;
+    }
+    let owner = my_game();
+    if choice == StagingGameType::SavedGame {
+        // Keep the old game type until a load succeeds. A cancelled picker or
+        // one that outlived its room cannot change a later hosted game.
+        ask_saved_game(move |loaded| {
+            if loaded && in_staging() && my_game() == owner && is_captain() {
+                if let Some(game) = my_ee_game() {
+                    game.call(G::SetOption, 0, StagingGameType::SavedGame.raw(), 0, 0);
+                    game.call(G::SendGameState, 0, 0, 0, 0);
+                }
+            }
+        });
+    } else if let Some(game) = my_ee_game() {
+        // ChangeGameType treats every other choice as a random map and
+        // reopens slots reserved by the previous save.
+        game.call(G::SetOption, 0, StagingGameType::RandomMap.raw(), 0, 0);
+        for slot in 0..8 {
+            if game.call(G::SlotRawOption, slot, 0, 0, 0) == isize::from(SlotState::Reserved.raw()) {
+                game.call(G::SlotSetOpen, slot, 0, 0, 0);
+            }
+        }
+        game.call(G::SendGameState, 0, 0, 0, 0);
     }
 }
 
@@ -1810,6 +1907,38 @@ pub fn submit_direct_connect(name: &str, address: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn discovery_respects_show_games_in_progress() {
+        let open = LanGame::default();
+        let running = LanGame { in_progress: true, ..Default::default() };
+        let games = vec![running, open.clone()];
+        assert_eq!(visible_games(games.clone(), true), games);
+        assert_eq!(visible_games(games, false), [open]);
+    }
+
+    #[test]
+    fn help_home_follows_the_installed_configuration() {
+        assert_eq!(home_location(""), "help/HelpRoot.html");
+        assert_eq!(home_location("  HomeLocation: \"help/French Edition.html\" // title"), "help/French Edition.html");
+        assert_eq!(home_location("//HomeLocation: ignored\nhomelocation: help/page.htm"), "help/page.htm");
+    }
+
+    #[test]
+    fn browser_tabs_restore_preferences_and_keep_the_previous_tab_behind_a_game() {
+        let browser = LanBrowser::default();
+        assert_eq!(browser.selected.get(), LanTab::Lan);
+        assert!(browser.select(LanTab::DirectConnect));
+        assert!(!browser.select(LanTab::DirectConnect));
+        assert!(!browser.select(LanTab::Game));
+        assert_eq!(browser.selected.get(), LanTab::DirectConnect);
+        browser.help.replace(Some(String::from("cached")));
+        assert!(!browser.enter("missing tab"));
+        assert!(browser.help.borrow().is_none());
+        assert_eq!(browser.selected.get(), LanTab::DirectConnect);
+        assert!(browser.enter(&crate::lobbystrings::text("LobbyGlobal", "Help")));
+        assert_eq!(browser.selected.get(), LanTab::Help);
+    }
 
     #[test]
     fn slot_states_round_trip_their_option_values() {
@@ -2132,14 +2261,13 @@ mod tests {
 
     #[test]
     fn routing_inputs_do_not_need_a_toolkit_shell() {
-        use crate::routelogic::RouteDialog;
         let (tx, rx) = std::sync::mpsc::channel();
         let friend = tx.clone();
-        crate::logicshell::ask_route_dialog(0, RouteDialog::AddFriend, move |answer| friend.send(answer).unwrap());
+        ask_input(LobbyDialogKind::AddFriend, move |answer| friend.send(answer).unwrap());
         assert!(!submit_password("wrong-dialog"));
         assert!(submit_add_friend("Alice"));
         assert_eq!(rx.try_recv().unwrap(), DialogAnswer::ok(vec!["Alice".into()]));
-        crate::logicshell::ask_route_dialog(0, RouteDialog::Password, move |answer| tx.send(answer).unwrap());
+        ask_input(LobbyDialogKind::Password, move |answer| tx.send(answer).unwrap());
         assert!(!submit_add_friend("wrong-dialog"));
         end_dialog(false);
         assert_eq!(rx.try_recv().unwrap(), DialogAnswer::cancel());

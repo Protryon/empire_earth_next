@@ -89,7 +89,10 @@ fn bar_writes_replace_both_lines_and_enabled_but_preserve_the_selections_icons()
     let mut hp = detail();
     hp.value_top = "+ 2".into();
     hp.value_bottom = "3/8".into();
-    model.set_bar(30, hp.clone());
+    model.write_bar(30, BarWrite::Range(8));
+    model.write_bar(30, BarWrite::Value(3));
+    model.write_bar(30, BarWrite::Line { top: true, text: "+ 2".into() });
+    model.write_bar(30, BarWrite::Line { top: false, text: "3/8".into() });
     model.box_visuals.bar_icons.insert(30, 24);
     model.box_visuals.bar_colors.insert(30, 2);
     hp.icon_index = Some(24);
@@ -97,7 +100,15 @@ fn bar_writes_replace_both_lines_and_enabled_but_preserve_the_selections_icons()
     assert_eq!(model.bar(30), Some(hp));
     assert_eq!(model.bar(31), None);
     let mut next = StatusBarDetail { cur: 5, max: 7, value_bottom: "5/7".into(), ..Default::default() };
-    model.set_bar(30, next.clone());
+    model.write_bar(30, BarWrite::Range(7));
+    model.write_bar(30, BarWrite::Value(12));
+    assert_eq!(model.bar(30).unwrap().cur, 7);
+    model.write_bar(30, BarWrite::Value(-5));
+    assert_eq!(model.bar(30).unwrap().cur, 0);
+    model.write_bar(30, BarWrite::Value(5));
+    model.write_bar(30, BarWrite::Enabled(false));
+    model.write_bar(30, BarWrite::Line { top: true, text: String::new() });
+    model.write_bar(30, BarWrite::Line { top: false, text: "5/7".into() });
     next.icon_index = Some(24);
     next.color_code = 2;
     assert_eq!(model.bar(30), Some(next));
@@ -195,6 +206,9 @@ fn hud_layout_matches_the_game_tables_and_preserves_individual_visibility_across
         include_bytes!(concat!(env!("CARGO_MANIFEST_DIR"), "/../../data/db/dbuicontrols.csv")),
     )
     .unwrap();
+    assert_eq!(db.initial_label(CTL_FOOD, |_| unreachable!()), "0");
+    assert_eq!(db.initial_label(32, |id| id.to_string()), "30419");
+    assert_eq!(db.initial_label(CTL_ACTION_FIRST, |_| unreachable!()), "");
     let size = (1023.0, 639.0);
     let ctl = |index| db.controls.iter().find(|c| c.index == index).unwrap();
     let bg = db.backgrounds.iter().find(|bg| bg.id == 100).unwrap();
@@ -207,6 +221,9 @@ fn hud_layout_matches_the_game_tables_and_preserves_individual_visibility_across
     assert_eq!(ctl(30).layout_pixels(size), [56.0, 496.0, 152.0, 529.0]);
     assert_eq!(ctl(69).layout_pixels(size), [6.0, 532.0, 54.0, 565.0]);
     assert!(model.visible(ctl(0)));
+    assert!(!model.visible(ctl(CTL_HELP_INFO)));
+    model.shown.insert(CTL_HELP_INFO, true);
+    assert!(model.visible(ctl(CTL_HELP_INFO)));
     assert!(!model.visible(ctl(78)));
     assert!(!model.visible(ctl(228)));
     model.shown.insert(78, true);
@@ -227,4 +244,40 @@ fn status_box_visibility_uses_the_form_slots() {
         assert_eq!(box_index(slot as i64), Some(index));
     }
     assert_eq!(box_index(26), None);
+}
+
+#[test]
+fn editor_box_changes_cannot_replace_the_main_games_selection_or_visibility() {
+    let mut model = HudModel::default();
+    let writes = || {
+        [
+            (0, BoxWrite::Improvement(5)),
+            (0, BoxWrite::Icon { pressed: false, cell: 10 }),
+            (0, BoxWrite::Icon { pressed: true, cell: 11 }),
+            (18, BoxWrite::Bar(BarWrite::Range(50))),
+            (18, BoxWrite::Bar(BarWrite::Value(44))),
+            (18, BoxWrite::BarIcon(24)),
+            (18, BoxWrite::BarColor(2)),
+            (19, BoxWrite::Help(700)),
+            (20, BoxWrite::Visible(true)),
+        ]
+    };
+    for (slot, write) in writes() {
+        model.write_box(24, slot, write);
+    }
+    assert_eq!(model, HudModel::default());
+    for (slot, write) in writes() {
+        model.write_box(11, slot, write);
+    }
+    assert_eq!(model.attr_icons(69), (Some(10), Some(11)));
+    assert_eq!(model.improvement(69).unwrap().attribute, 5);
+    let bar = model.bar(30).unwrap();
+    assert_eq!((bar.cur, bar.max, bar.icon_index, bar.color_code), (44, 50, Some(24), 2));
+    assert_eq!(model.help_ids.get(&31), Some(&700));
+    assert_eq!(model.shown.get(&42), Some(&true));
+    let before = model.clone();
+    model.write_box(24, 0, BoxWrite::Reset);
+    assert_eq!(model, before);
+    model.write_box(11, 0, BoxWrite::Reset);
+    assert_eq!(model.box_visuals, BoxVisuals::default());
 }

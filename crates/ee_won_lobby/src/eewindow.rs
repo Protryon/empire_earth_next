@@ -49,14 +49,19 @@ impl EeWonEeGlue {
         self.op1(Op::WindowCreate, 0);
         self.op1(Op::GlueInit, 0);
         let screen = self.op1(Op::ScreenHold, 0);
-        self.op1(Op::RootLayoutScreen, screen);
-        self.op1(Op::RootAddScreen, screen);
+        // Initialization failure has no lobby container. The game pump draws a standalone error.
+        if screen != 0 {
+            self.op1(Op::RootLayoutScreen, screen);
+            self.op1(Op::RootAddScreen, screen);
+        }
         self.op1(Op::Show, 0);
         self.op1(Op::LobbyStart, 0);
         // (the screen's reference is the original's SmartPtr, given back when EELobbyOpen returned: when the run that
         // it began is over)
         self.run_loop_then(Box::new(move || {
-            super::GLUE.op1(Op::Release, screen);
+            if screen != 0 {
+                super::GLUE.op1(Op::Release, screen);
+            }
         }));
     }
 

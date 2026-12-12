@@ -21,6 +21,9 @@ struct FakeTriggersHost {
     sliders: BTreeMap<u32, i32>,
     visible: BTreeSet<u32>,
     checked: BTreeSet<u32>,
+    options: TriggerOptions,
+    rows: TriggerRows,
+    statement: Option<TriggerStatement>,
     draft: crate::screens::editor_tscreen::TriggerDraft,
     entries: crate::screens::editor_tscreen::TriggerEntries,
     area_state: TriggerArea,
@@ -89,6 +92,7 @@ impl FakeTriggersHost {
             (30386, "If"),
             (30387, "Then"),
             (30388, "not"),
+            (30389, "Delay"),
             (30390, "And"),
             (30391, "Or"),
             (30392, "Trigger Statement"),
@@ -123,38 +127,17 @@ impl FakeTriggersHost {
         h.entries.selected = Some(0);
         h.draft.set(false, b"Intro Victory");
         h.draft.set(true, b"Checks victory resources");
-        h.labels.insert(CTL_TRIGGER_DURATION, "5".into());
-        h.checked.insert(CTL_TRIGGER_IS_ON);
-        h.checked.insert(CTL_TRIGGER_LOOPING);
+        h.options = TriggerOptions { duration: "5".into(), on: true, looping: true, ..Default::default() };
         h.visible.insert(CTL_HIDE_UI_CHECKBOX);
         h.checked.insert(CTL_HIDE_UI_CHECKBOX);
-        // Live trigger conditions & effects
-        h.lists.insert(
-            CTL_TRIGGER_COND_COMBO[0],
-            vec!["<Player 1 Food >= 500>".into(), "<Player 1 Researched Bronze>".into()],
-        );
-        h.selections.insert(CTL_TRIGGER_COND_COMBO[0], 0);
-        h.selections.insert(CTL_TRIGGER_COND_OP[0], 1); // AND
-        h.lists.insert(
-            CTL_TRIGGER_COND_COMBO[1],
-            vec!["<Player 1 Food >= 500>".into(), "<Player 1 Researched Bronze>".into()],
-        );
-        h.selections.insert(CTL_TRIGGER_COND_COMBO[1], 1);
-        h.selections.insert(CTL_TRIGGER_COND_OP[1], 0); // End
-        h.lists.insert(
-            CTL_TRIGGER_EFF_COMBO[0],
-            vec!["<Give Player 1 250 Gold>".into(), "<Display Briefing Text>".into()],
-        );
-        h.selections.insert(CTL_TRIGGER_EFF_COMBO[0], 0);
-        h.selections.insert(CTL_TRIGGER_EFF_OP[0], 1); // AND
-        h.labels.insert(CTL_TRIGGER_EFF_DELAY[0], "0".into());
-        h.lists.insert(
-            CTL_TRIGGER_EFF_COMBO[1],
-            vec!["<Give Player 1 250 Gold>".into(), "<Display Briefing Text>".into()],
-        );
-        h.selections.insert(CTL_TRIGGER_EFF_COMBO[1], 1);
-        h.selections.insert(CTL_TRIGGER_EFF_OP[1], 0); // End
-        h.labels.insert(CTL_TRIGGER_EFF_DELAY[1], "3".into());
+        h.rows.condition_names = vec!["<Player 1 Food >= 500>".into(), "<Player 1 Researched Bronze>".into()].into();
+        h.rows.effect_names = vec!["<Give Player 1 250 Gold>".into(), "<Display Briefing Text>".into()].into();
+        h.rows.conditions[0].operator = 1;
+        h.rows.conditions[1].target = 1;
+        h.rows.effects[0].operator = 1;
+        h.rows.effects[1].target = 1;
+        h.rows.effects[0].delay = "0".into();
+        h.rows.effects[1].delay = "3".into();
         // Live effect actions & object units
         h.lists.insert(
             CTL_EFFECT_ACTION_COMBO,
@@ -195,6 +178,15 @@ impl EditorTriggersHost for FakeTriggersHost {
         self.sliders.get(&control).copied()
     }
 
+    fn trigger_rows(&mut self) -> TriggerRows {
+        self.rows.clone()
+    }
+    fn trigger_statement(&mut self) -> Option<TriggerStatement> {
+        self.statement
+    }
+    fn trigger_options(&mut self) -> TriggerOptions {
+        self.options.clone()
+    }
     fn trigger_draft(&mut self) -> crate::screens::editor_tscreen::TriggerDraft {
         self.draft.clone()
     }
@@ -396,65 +388,35 @@ fn update_dispatches_trigger_statement_and_toolbar_events() {
     );
     assert_eq!(
         screen.update(Message::PropertyChanged(PropertyChange::Toggle(4, true))),
-        vec![Action::ScenarioControlEvent { control: CTL_TRIGGER_TIMER, event: EE_SCREENS_SE_TRIGGER_CONDITION_TIMER }]
+        vec![Action::SetTriggerFlag(TriggerFlag::Timer, true)]
     );
 
     // Trigger statement builder: NOT, operator cycle, step, remove
-    assert_eq!(screen.update(Message::ToggleConditionNot(0)), vec![Action::TriggerControl(0x9cc)]);
+    assert_eq!(screen.update(Message::ToggleConditionNot(0)), vec![Action::EditClause(ClauseEdit::Negate(0, true))]);
     assert!(screen.snapshot().trigger_conditions[0].negated);
     assert_eq!(
         screen.update(Message::CycleConditionOperator(0)),
-        vec![Action::ScenarioControlEvent {
-            control: EE_SCREENS_SETR_FIRST_CONDITION_OPERATOR,
-            event: EE_SCREENS_SE_TRIGGER_OPERATOR,
-        }]
+        vec![Action::EditClause(ClauseEdit::Operator(EE_SCREENS_SETR_FIRST_CONDITION_OPERATOR, 2))]
     );
     assert_eq!(screen.snapshot().trigger_conditions[0].operator, LogicalOp::Or);
-    assert_eq!(
-        screen.update(Message::StepConditions(1)),
-        vec![Action::ScenarioControlEvent {
-            control: CTL_TRIGGER_COND_NEXT,
-            event: EE_SCREENS_SE_TRIGGER_CHANGE_INDEX,
-        }]
-    );
+    assert_eq!(screen.update(Message::StepConditions(1)), vec![Action::Statement(StatementAction::Step(1))]);
     assert_eq!(screen.snapshot().first_condition, 1);
-    assert_eq!(
-        screen.update(Message::StepConditions(-1)),
-        vec![Action::ScenarioControlEvent {
-            control: CTL_TRIGGER_COND_PREV,
-            event: EE_SCREENS_SE_TRIGGER_CHANGE_INDEX,
-        }]
-    );
+    assert_eq!(screen.update(Message::StepConditions(-1)), vec![Action::Statement(StatementAction::Step(0))]);
     assert_eq!(
         screen.update(Message::RemoveConditionClause(1)),
-        vec![Action::ScenarioControlEvent {
-            control: EE_SCREENS_SETR_REMOVE_SECOND_CONDITION,
-            event: EE_SCREENS_SE_TRIGGER_REMOVE,
-        }]
+        vec![Action::Statement(StatementAction::Remove(EE_SCREENS_SETR_REMOVE_SECOND_CONDITION))]
     );
     assert_eq!(screen.snapshot().trigger_conditions.len(), 1);
 
     assert_eq!(
         screen.update(Message::CycleEffectOperator(0)),
-        vec![Action::ScenarioControlEvent {
-            control: EE_SCREENS_SETR_FIRST_EFFECT_OPERATOR,
-            event: EE_SCREENS_SE_TRIGGER_OPERATOR,
-        }]
+        vec![Action::EditClause(ClauseEdit::Operator(EE_SCREENS_SETR_FIRST_EFFECT_OPERATOR, 2))]
     );
-    assert_eq!(
-        screen.update(Message::StepEffects(1)),
-        vec![Action::ScenarioControlEvent { control: CTL_TRIGGER_EFF_NEXT, event: EE_SCREENS_SE_TRIGGER_CHANGE_INDEX }]
-    );
-    assert_eq!(
-        screen.update(Message::StepEffects(-1)),
-        vec![Action::ScenarioControlEvent { control: CTL_TRIGGER_EFF_PREV, event: EE_SCREENS_SE_TRIGGER_CHANGE_INDEX }]
-    );
+    assert_eq!(screen.update(Message::StepEffects(1)), vec![Action::Statement(StatementAction::Step(3))]);
+    assert_eq!(screen.update(Message::StepEffects(-1)), vec![Action::Statement(StatementAction::Step(2))]);
     assert_eq!(
         screen.update(Message::RemoveEffectClause(0)),
-        vec![Action::ScenarioControlEvent {
-            control: EE_SCREENS_SETR_REMOVE_FIRST_EFFECT,
-            event: EE_SCREENS_SE_TRIGGER_REMOVE,
-        }]
+        vec![Action::Statement(StatementAction::Remove(EE_SCREENS_SETR_REMOVE_FIRST_EFFECT))]
     );
     assert_eq!(screen.snapshot().trigger_effects.len(), 1);
 
@@ -965,4 +927,105 @@ fn golden_snapshot_of_the_live_detail_controls() {
     let mut ui: Simulator<'_, Message, Theme, Cpu> =
         Simulator::with_size(Settings::default(), SIZE, screen.view::<Cpu>(SIZE));
     check_snapshot(&mut ui, "editor_triggers_live_details");
+}
+
+#[test]
+fn trigger_flags_and_timer_are_driven_by_the_draft() {
+    let mut host = FakeTriggersHost::sample();
+    host.active_sub = Some(0);
+    host.options.visible = true;
+    host.checked.insert(CTL_TRIGGER_TIMER);
+    let snapshot = Snapshot::read(&mut host);
+    assert!(snapshot.detail_controls.iter().all(|dc| dc.id != CTL_TRIGGER_DURATION));
+    let mut screen = EditorTriggersScreen::new(synthetic_assets(), snapshot);
+    assert_eq!(
+        screen.update(Message::ClickDetailControl(CTL_TRIGGER_TIMER)),
+        vec![Action::SetTriggerFlag(TriggerFlag::Timer, true)]
+    );
+    host.options.timer = true;
+    let snapshot = Snapshot::read(&mut host);
+    let duration = snapshot.detail_controls.iter().find(|dc| dc.id == CTL_TRIGGER_DURATION).unwrap();
+    assert_eq!(duration.text, "5");
+    assert_eq!(duration.rect, [349.0, 557.0, 408.0, 576.0]);
+    let mut screen = EditorTriggersScreen::new(synthetic_assets(), snapshot);
+    assert_eq!(
+        screen.update(Message::EditText { control: CTL_TRIGGER_DURATION, text: "12".into() }),
+        vec![Action::SetTriggerDuration("12".into())]
+    );
+    for (control, flag, value) in [
+        (CTL_TRIGGER_TIMER, TriggerFlag::Timer, false),
+        (CTL_TRIGGER_LOOPING, TriggerFlag::Looping, false),
+        (CTL_TRIGGER_IS_ON, TriggerFlag::On, false),
+        (CTL_TRIGGER_CINEMATIC, TriggerFlag::Cinematic, true),
+    ] {
+        assert_eq!(screen.update(Message::ClickDetailControl(control)), vec![Action::SetTriggerFlag(flag, value)]);
+    }
+    host.active_sub = Some(1);
+    let snapshot = Snapshot::read(&mut host);
+    assert!(snapshot.detail_controls.iter().all(|dc| dc.id != CTL_TRIGGER_TIMER));
+}
+
+#[test]
+fn statement_buttons_and_row_names_follow_the_visible_clause_window() {
+    use crate::screens::editor_trigger::ClauseWindow;
+    let mut host = FakeTriggersHost::sample();
+    host.active_sub = Some(0);
+    host.statement = Some(TriggerStatement {
+        conditions: ClauseWindow { first: 1, count: 4 },
+        effects: ClauseWindow { first: 0, count: 1 },
+    });
+    let snap = Snapshot::read(&mut host);
+    let item = |id| snap.detail_controls.iter().find(|d| d.id == id);
+    assert_eq!(item(0x9e4).unwrap().text, "Condition 1");
+    assert_eq!(item(0x9e5).unwrap().text, "Condition 2");
+    assert_eq!(item(0x9e6).unwrap().text, "Effect 0");
+    assert!(item(0x9e7).is_none());
+    assert!(item(0x9da).is_none());
+    assert_eq!(item(0x9d9).unwrap().text, "Del Condition 2");
+    assert_eq!(item(0x9d9).unwrap().rect, [296.0, 616.0, 410.0, 635.0]);
+    assert_eq!(item(CTL_TRIGGER_COND_NEXT).unwrap().text, ">");
+    assert_eq!(item(CTL_TRIGGER_COND_PREV).unwrap().text, "<");
+    assert!(item(CTL_TRIGGER_EFF_NEXT).is_none());
+    let mut screen = EditorTriggersScreen::new(synthetic_assets(), snap);
+    assert_eq!(
+        screen.update(Message::ClickDetailControl(0x9d9)),
+        vec![Action::Statement(StatementAction::Remove(0x9d9))]
+    );
+    assert_eq!(
+        screen.update(Message::ClickDetailControl(CTL_TRIGGER_COND_PREV)),
+        vec![Action::Statement(StatementAction::Step(0))]
+    );
+}
+
+#[test]
+fn statement_edits_use_the_visible_operators_and_targets() {
+    use crate::screens::editor_trigger::ClauseWindow;
+    let mut host = FakeTriggersHost::sample();
+    host.active_sub = Some(0);
+    host.statement = Some(TriggerStatement {
+        conditions: ClauseWindow { first: 1, count: 3 },
+        effects: ClauseWindow { first: 0, count: 1 },
+    });
+    let snap = Snapshot::read(&mut host);
+    let item = |id| snap.detail_controls.iter().find(|d| d.id == id);
+    assert_eq!(item(0x9cf).unwrap().selected, Some(1));
+    assert_eq!(item(0x9d0).unwrap().selected, Some(0));
+    assert_eq!(item(0x9d1).unwrap().selected, None);
+    assert_eq!(item(0x9d1).unwrap().text, "End");
+    assert_eq!(item(0x9d2).unwrap().text, "0");
+    assert!(item(0x9d3).is_none());
+    let mut screen = EditorTriggersScreen::new(synthetic_assets(), snap);
+    assert_eq!(
+        screen.update(Message::SelectDetailCombo { control: 0x9d1, line: 1 }),
+        vec![Action::EditClause(ClauseEdit::Select(0x9d1, 1))]
+    );
+    assert_eq!(
+        screen.update(Message::ClickDetailControl(0x9cd)),
+        vec![Action::EditClause(ClauseEdit::Negate(1, true))]
+    );
+    assert_eq!(
+        screen.update(Message::EditText { control: 0x9d2, text: "8".into() }),
+        vec![Action::EditClause(ClauseEdit::Delay(0, "8".into()))]
+    );
+    assert_eq!(screen.update(Message::JumpToEntry(1, 2)), vec![Action::JumpToEntry(1, 2)]);
 }

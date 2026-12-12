@@ -238,7 +238,6 @@ pub(crate) fn ctl_op(ctl: isize, op: Op, a: isize, b: isize, c: isize) -> Option
             | Op::DeliverUpdateAccount
             | Op::DeliverLostPassword
             | Op::DeliverLostUserName
-            | Op::DeliverDirectConnect
             | Op::DeliverClientAction
             | Op::DeliverJoinRoomAt
             | Op::DeliverCreateRoomAt
@@ -418,10 +417,6 @@ pub(crate) fn ctl_op(ctl: isize, op: Op, a: isize, b: isize, c: isize) -> Option
             let owner = ee_won_gui::compmem::parent(ee_won_gui::compmem::parent(a));
             crate::lobbyctl::of_ctl(owner)?.id()
         }
-        Op::ListSelGame => {
-            let p = crate::lobbyctl::of_ctl(a)?;
-            p.call(crate::lobbyctl::EeWonLobbyCtlCall::Cfg, crate::srvlistctl::EeWonLobbyCtlCfg::SelGame as isize, 0, 0)
-        }
         // ---- the records' members: a list's text colour, a combo box's input box's text colour
         // SAFETY (both): a live game list / combo box, its record in place
         Op::ListTextColor => unsafe { (*ee_won_gui::records::list_area(a)).mTextColor as isize },
@@ -521,9 +516,6 @@ pub(crate) fn ctl_op(ctl: isize, op: Op, a: isize, b: isize, c: isize) -> Option
                 new_event(LobbyEvent_GetLostUserName, EK::GetLostUserName, &[m.as_ptr() as isize, m.len() as isize]),
                 false,
             )
-        }
-        Op::DeliverDirectConnect => {
-            deliver(ctl, new_event(LobbyEvent_ChangeDirectConnect, EK::ChangeDirectConnect, &[a, b]), false)
         }
         Op::DeliverClientAction => {
             deliver(ctl, new_event(LobbyEvent_ClientAction, EK::ClientAction, &[a, b, c]), false)

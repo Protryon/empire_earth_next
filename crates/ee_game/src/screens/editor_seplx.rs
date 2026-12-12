@@ -281,7 +281,6 @@ pub fn needs_prestep(op: u32) -> bool {
             | EE_SCREENS_SEPX_MAKE_COMBO_EPOCHS
             | EE_SCREENS_SEPX_MAKE_MAX_PLAYER
             | EE_SCREENS_SEPX_MAKE_SHELL_COMBO
-            | EE_SCREENS_SEPX_MAKE_TRIGGER_COMBO
             | EE_SCREENS_SEPX_MAKE_SCENARIO_COMBO
             | EE_SCREENS_SEPX_MAKE_PLAIN_COMBO
     )
@@ -319,10 +318,7 @@ pub fn prestep(x: &mut Sepx, op: u32, c: &EeScreensSeplCtl) {
                 push(x, &sepl_text(c.text, c.string, n));
             }
         }
-        EE_SCREENS_SEPX_MAKE_SHELL_COMBO
-        | EE_SCREENS_SEPX_MAKE_TRIGGER_COMBO
-        | EE_SCREENS_SEPX_MAKE_SCENARIO_COMBO
-        | EE_SCREENS_SEPX_MAKE_PLAIN_COMBO => {
+        EE_SCREENS_SEPX_MAKE_SHELL_COMBO | EE_SCREENS_SEPX_MAKE_SCENARIO_COMBO | EE_SCREENS_SEPX_MAKE_PLAIN_COMBO => {
             st(x, EE_SCREENS_SEPX_LINES_CLEAR, 0, [0; 4]);
             if c.extra[1] == EE_SCREENS_SEPL_COMBO_LINES_FAMILIES {
                 for k in 0..EE_SCREENS_SEOB_FAMILIES as i64 {

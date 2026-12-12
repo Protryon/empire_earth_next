@@ -369,6 +369,12 @@ pub trait ScenarioEditorHost {
     fn terrain_entries(&mut self) -> Vec<(String, String)> {
         self.list_lines(CTL_TERRAIN_TYPE_LIST).into_iter().map(|name| (name, String::new())).collect()
     }
+    fn terrain_thumbnails(&mut self) -> std::sync::Arc<[Option<iced_core::image::Handle>]> {
+        Default::default()
+    }
+    fn terrain_preview(&mut self) -> Option<iced_core::image::Handle> {
+        None
+    }
     /// Terrain colour ramps (`dbterraincolor`).
     fn terrain_color_ramps(&mut self) -> Vec<Vec<[f32; 3]>> {
         Vec::new()
@@ -425,6 +431,8 @@ pub struct Snapshot {
     pub terrain_color_header: String,
     pub terrain_palette: Vec<PaletteItem>,
     pub selected_terrain: Option<u32>,
+    pub terrain_thumbnails: std::sync::Arc<[Option<iced_core::image::Handle>]>,
+    pub terrain_preview: Option<iced_core::image::Handle>,
     pub terrain_color_ramps: Vec<Vec<[f32; 3]>>,
     pub selected_terrain_color: Option<usize>,
     pub elevation_tool: ElevationTool,
@@ -671,6 +679,8 @@ impl Snapshot {
             terrain_color_header,
             terrain_palette,
             selected_terrain,
+            terrain_thumbnails: host.terrain_thumbnails(),
+            terrain_preview: host.terrain_preview(),
             terrain_color_ramps,
             selected_terrain_color,
             elevation_tool,
@@ -1263,6 +1273,8 @@ impl ScenarioEditorScreen {
         self.snapshot.terrain_color_header = snapshot.terrain_color_header;
         self.snapshot.terrain_palette = snapshot.terrain_palette;
         self.snapshot.selected_terrain = snapshot.selected_terrain;
+        self.snapshot.terrain_thumbnails = snapshot.terrain_thumbnails;
+        self.snapshot.terrain_preview = snapshot.terrain_preview;
         self.snapshot.terrain_color_ramps = snapshot.terrain_color_ramps;
         self.snapshot.selected_terrain_color = snapshot.selected_terrain_color;
         self.snapshot.elevation_tool = snapshot.elevation_tool;
@@ -1696,7 +1708,8 @@ impl ScenarioEditorScreen {
                     self.snapshot.map_create_label.as_str(),
                 )
                 .on_press(Message::PressControl(CTL_MAP_CREATE));
-                layers.push(place(25.0, 699.0, 260.0, 21.0, create_btn.into()));
+                let [l, t, r, b] = crate::screens::editor_map::MapRow::from_id(CTL_MAP_CREATE).unwrap().bounds();
+                layers.push(place(l, t, r - l + 1., b - t + 1., create_btn.into()));
             }
             EditorTab::Terrain => {
                 let text_layout = TextLayout {
@@ -1784,6 +1797,9 @@ impl ScenarioEditorScreen {
                     layers.push(place(115.0, y, 125.0, 20.0, ProbeWrap::new(key, label.to_string(), btn).into()));
                 }
 
+                if !crate::screens::editor_terrain::TerrainRow::Types.visible(self.snapshot.terrain_mode) {
+                    return;
+                }
                 // Toolkit `UIListBox` header with `toolkit_text`
                 let make_tk_header = |caption: &'a str, w: f32| -> Element<'a, Message, R> {
                     let hrect = Rectangle { x: 0.0, y: 0.0, width: w * sx, height: 11.0 * sy };
@@ -1860,6 +1876,20 @@ impl ScenarioEditorScreen {
                             .height(Length::Fill)
                             .align_y(alignment::Vertical::Center)
                             .into()
+                    };
+                    // The original list reserves the first sixteen design pixels of each line for the texture.
+                    let row_content = if let Some(Some(handle)) = self.snapshot.terrain_thumbnails.get(item.id as usize)
+                    {
+                        let icon = image::Image::new(handle.clone())
+                            .width(Length::Fixed(16. * sx))
+                            .height(Length::Fixed(row_h))
+                            .content_fit(ContentFit::Fill);
+                        Stack::with_children(vec![row_content, icon.into()])
+                            .width(Length::Fill)
+                            .height(Length::Fill)
+                            .into()
+                    } else {
+                        row_content
                     };
                     let b = button(row_content)
                         .width(Length::Fill)
@@ -2022,16 +2052,24 @@ impl ScenarioEditorScreen {
                 let color_box = list_scroll::with_wheel(color_box, CTL_TERRAIN_COLOR_LIST, Message::ListScroll);
                 layers.push(place(455.0, 636.0, 120.0, 85.0, color_box));
 
-                // Terrain texture preview box (`editor_terrain.rs`: x = r[2] + 10 = 584, y = 647, 64x64)
-                let preview = container(Space::new().width(Length::Fill).height(Length::Fill))
-                    .width(Length::Fill)
-                    .height(Length::Fill)
-                    .style(|_| container::Style {
-                        background: Some(Background::Color(Color::from_rgb8(115, 130, 110))),
-                        border: Border::default(),
-                        ..container::Style::default()
-                    });
-                layers.push(place(584.0, 647.0, 64.0, 64.0, preview.into()));
+                if let Some(handle) = &self.snapshot.terrain_preview {
+                    let [x, y, r, b] = crate::screens::editor_terrain::TerrainRow::Preview.bounds();
+                    let preview = image::Image::new(handle.clone())
+                        .content_fit(ContentFit::Fill)
+                        .width(Length::Fill)
+                        .height(Length::Fill);
+                    layers.push(place(x, y, r - x + 1., b - y + 1., preview.into()));
+                } else {
+                    // Keep a neutral swatch for missing textures.
+                    let swatch = container(Space::new().width(Length::Fill).height(Length::Fill))
+                        .width(Length::Fill)
+                        .height(Length::Fill)
+                        .style(|_| container::Style {
+                            background: Some(Background::Color(Color::from_rgb8(115, 130, 110))),
+                            ..container::Style::default()
+                        });
+                    layers.push(place(584.0, 647.0, 64.0, 64.0, swatch.into()));
+                }
             }
             EditorTab::Elevation => {
                 let text_layout = TextLayout {

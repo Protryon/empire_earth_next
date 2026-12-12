@@ -1,8 +1,8 @@
-//! Live toolkit host adapter for the in-game HUD (`form 11`), and the executor of the in-game screens' actions (the
+//! Live model adapter for the in-game HUD (`form 11`), and the executor of the in-game screens' actions (the
 //! HUD and its dialogs: `run_in_game_action`, lane P3-3).
 
 #[cfg(not(test))]
-use ee_ui::direct::{self, Cpp};
+use ee_ui::direct::Cpp;
 
 #[cfg(not(test))]
 use super::super::actions::InGameAction;
@@ -11,55 +11,21 @@ use super::super::mailbox::mailbox;
 #[cfg(not(test))]
 use super::super::{chat_input, diplomacy, hud};
 
-/// Record the final clamped value and both laid-out lines, including writes while the bar is still hidden.
-/// The editor has its own status box and must never publish into the game HUD.
 #[cfg(not(test))]
-pub(crate) fn record_hud_bar(index: u32, ctl: Cpp) {
-    let Some(form) = direct::with_fields(ctl, |f| f.mForm) else { return };
-    if super::super::form_id_of(form) != hud::FORM_MAIN_GAME {
-        return;
-    }
-    let detail = read_bar(ctl);
-    mailbox(|m| m.hud.set_bar(index, detail));
+struct LiveHudHost<'a> {
+    db: &'a hud::Form11Db,
+    model: super::super::hud_model::HudModel,
+    size: (f32, f32),
 }
 
 #[cfg(not(test))]
-fn read_bar(ctl: Cpp) -> hud::StatusBarDetail {
-    let refs = crate::screens::uit_direct::hud_status_bar_refs(ctl);
-    let (cur, max) = if !refs.bar.is_null() {
-        let mut f = [0.0f32; 4];
-        let c = direct::status_call(refs.bar, ee_ui::statusobj::EeUiStatusBarCall::CurrentRangeValue, 0, 0, &mut f)
-            .unwrap_or(0) as i32;
-        let m = direct::status_call(refs.bar, ee_ui::statusobj::EeUiStatusBarCall::MaxRange, 0, 0, &mut f).unwrap_or(0)
-            as i32;
-        (c, m)
-    } else {
-        (0, 0)
-    };
-    let value_bottom = if !refs.value_bottom.is_null() {
-        String::from_utf8_lossy(&crate::screens::hud_direct::label_text(refs.value_bottom)).into_owned()
-    } else {
-        String::new()
-    };
-    let value_top = if !refs.value_top.is_null() {
-        String::from_utf8_lossy(&crate::screens::hud_direct::label_text(refs.value_top)).into_owned()
-    } else {
-        String::new()
-    };
-    hud::StatusBarDetail { cur, max, value_top, value_bottom, icon_index: None, color_code: 0, enabled: refs.enabled }
-}
-
-#[cfg(not(test))]
-pub(super) struct LiveHudHost(pub(super) Cpp);
-
-#[cfg(not(test))]
-impl hud::HudHost for LiveHudHost {
+impl hud::HudHost for LiveHudHost<'_> {
     fn form_size(&mut self) -> (f32, f32) {
-        direct::form_rect(self.0).map(|r| (r.width(), r.height())).unwrap_or((1024.0, 768.0))
+        self.size
     }
 
     fn background_state(&mut self, bg: &hud::BgDef) -> Option<(bool, [f32; 4])> {
-        Some((mailbox(|m| m.hud.background_visible(bg)), hud::layout_pixels(bg.rect_frac, self.form_size())))
+        Some((self.model.background_visible(bg), hud::layout_pixels(bg.rect_frac, self.form_size())))
     }
 
     fn string(&mut self, id: u32) -> String {
@@ -69,31 +35,19 @@ impl hud::HudHost for LiveHudHost {
     }
 
     fn label_text(&mut self, control: u32) -> String {
-        if let Some(line) = mailbox(|m| m.hud.label(control).map(str::to_owned)) {
-            return line;
+        if let Some(line) = self.model.label(control) {
+            return line.to_owned();
         }
-        // Initial text before the first write and toolkit-owned labels such as hover help.
-        let ctl = direct::control(self.0, control);
-        if ctl.is_null() {
-            return String::new();
-        }
-        String::from_utf8_lossy(&crate::screens::hud_direct::label_text(ctl)).into_owned()
+        self.db.initial_label(control, |id| self.string(id))
     }
 
     fn is_visible(&mut self, ctl: &hud::ControlDef) -> bool {
-        if ctl.index == hud::CTL_HELP_INFO {
-            return direct::with_fields(direct::control(self.0, ctl.index), |f| f.mDisplayMode == 1).unwrap_or(false);
-        }
-        mailbox(|m| m.hud.visible(ctl))
+        self.model.visible(ctl)
     }
 
     fn control_rect(&mut self, ctl: &hud::ControlDef) -> Option<[f32; 4]> {
-        if matches!(ctl.index, 12..=23 | hud::CTL_GAME_CLOCK) {
-            return direct::with_fields(direct::control(self.0, ctl.index), |f| {
-                [f.mRectangle.left, f.mRectangle.top, f.mRectangle.right, f.mRectangle.bottom]
-            });
-        }
-        Some(ctl.layout_pixels(self.form_size()))
+        let fitted = self.model.fitted_rects.get(&ctl.index).copied();
+        Some(fitted.unwrap_or_else(|| ctl.layout_pixels(self.form_size())))
     }
 
     fn status_bar(&mut self, control: u32) -> Option<(i32, i32)> {
@@ -102,98 +56,84 @@ impl hud::HudHost for LiveHudHost {
 
     fn status_bar_detail(&mut self, control: u32) -> Option<hud::StatusBarDetail> {
         // Fill sets the range and current value before showing any bar, including garrisons.
-        mailbox(|m| m.hud.bar(control))
+        self.model.bar(control)
     }
 
     fn command_face(&mut self, control: u32) -> hud::CommandFace {
-        mailbox(|m| m.hud.command(control).unwrap_or_default())
+        self.model.command(control).unwrap_or_default()
     }
 
     fn attr_icon_indices(&mut self, control: u32) -> (Option<usize>, Option<usize>) {
-        mailbox(|m| m.hud.attr_icons(control))
+        self.model.attr_icons(control)
     }
 
     fn unit_icon_bar(&mut self) -> hud::UnitIconBarSnapshot {
-        mailbox(|m| {
-            let mut bar = m.hud.icon_bar.clone();
-            for &index in &m.hud.icon_selection.select_icons {
-                if let Some(slot) = bar.slots.get_mut(index as usize) {
-                    slot.marked = true;
-                }
+        let mut bar = std::mem::take(&mut self.model.icon_bar);
+        for &index in &self.model.icon_selection.select_icons {
+            if let Some(slot) = bar.slots.get_mut(index as usize) {
+                slot.marked = true;
             }
-            bar
-        })
+        }
+        bar
     }
 
     fn portrait(&mut self) -> hud::PortraitFace {
-        mailbox(|m| m.hud.portrait)
+        self.model.portrait
     }
 
     fn control_help_id(&mut self, control: u32) -> u32 {
-        mailbox(|m| m.hud.help_ids.get(&control).copied().unwrap_or_default())
+        self.model.help_ids.get(&control).copied().unwrap_or_default()
     }
 
     fn minimap(&mut self, rect_w: f32, rect_h: f32) -> hud::MinimapSnapshot {
-        // When the wgpu renderer is active, the graphics thread feeds the zero-readback GPU minimap view once per
-        // frame (`rts::frame::poll_gpu_minimap`), so skip redundant CPU compositing on the UI thread.
-        if crate::rts::frame::is_wgpu_engine() {
-            return hud::MinimapSnapshot::default();
-        }
-        let (fw, fh) = self.form_size();
-        match crate::screens::mm_direct::minimap_snapshot(
-            fw.round().max(1.0) as u32,
-            fh.round().max(1.0) as u32,
-            rect_w,
-            rect_h,
-        ) {
-            Some((width, height, pixels, camera_lines)) => hud::MinimapSnapshot {
-                source: hud::MinimapSource::CpuPixels { width, height, pixels },
-                camera_lines,
-                show_camera_lines: true,
-            },
-            None => hud::MinimapSnapshot::default(),
-        }
+        live_minimap(self.size, rect_w, rect_h)
     }
 
     fn covering_rects(&mut self) -> Vec<[f32; 4]> {
-        use ee_ui::managerobj::EeUiManagerCall;
-        let manager = direct::manager_of(self.0);
-        if manager.is_null() {
-            return Vec::new();
-        }
-        let count = direct::manager_call(manager, EeUiManagerCall::FormCount, 0, 0, 0).max(0);
-        let mut above = false;
-        let mut rects = Vec::new();
-        for i in 0..count {
-            let form = direct::manager_stacked_form(manager, i as usize);
-            if form.is_null() {
-                continue;
-            }
-            if form == self.0 {
-                above = true;
-                continue;
-            }
-            if above && direct::manager_is_form_visible(manager, form) {
-                if let Some(r) = direct::form_rect(form) {
-                    rects.push([r.left, r.top, r.right, r.bottom]);
-                }
-            }
-        }
-        rects
+        std::mem::take(&mut self.model.covering_rects)
     }
 }
 
 #[cfg(not(test))]
-pub(crate) fn read_hud_snapshot(form: Cpp) -> hud::Snapshot {
-    let db = mailbox(|m| {
-        if m.hud_db.is_none() {
-            let loaded = hud::Form11Db::load_from_root(std::path::Path::new("."))
-                .unwrap_or_else(|e| panic!("failed to load form 11 UI tables: {e}"));
-            m.hud_db = Some(loaded);
-        }
-        m.hud_db.clone().expect("hud_db initialized")
+pub(super) fn live_minimap((fw, fh): (f32, f32), rect_w: f32, rect_h: f32) -> hud::MinimapSnapshot {
+    // When the wgpu renderer is active, the graphics thread feeds the zero-readback GPU minimap view once per
+    // frame (`rts::frame::poll_gpu_minimap`), so skip redundant CPU compositing on the UI thread.
+    if crate::rts::frame::is_wgpu_engine() {
+        return hud::MinimapSnapshot::default();
+    }
+    match crate::screens::mm_direct::minimap_snapshot(
+        fw.round().max(1.0) as u32,
+        fh.round().max(1.0) as u32,
+        rect_w,
+        rect_h,
+    ) {
+        Some((width, height, pixels, camera_lines)) => hud::MinimapSnapshot {
+            source: hud::MinimapSource::CpuPixels { width, height, pixels },
+            camera_lines,
+            show_camera_lines: true,
+        },
+        None => hud::MinimapSnapshot::default(),
+    }
+}
+
+#[cfg(not(test))]
+pub(crate) fn read_hud_snapshot() -> hud::Snapshot {
+    // Take a consistent copy of the model in one lock. Localized strings and the minimap
+    // resolve outside the lock, and the immutable layout is shared across frames.
+    let (db, model) = mailbox(|m| {
+        let db = m.hud_db.get_or_insert_with(|| {
+            hud::Form11Db::load_from_root(std::path::Path::new("."))
+                .unwrap_or_else(|e| panic!("failed to load form 11 UI tables: {e}"))
+                .into()
+        });
+        (db.clone(), m.hud.clone())
     });
-    hud::Snapshot::read_with_db(&mut LiveHudHost(form), &db)
+    // Form 11 fills the game window and uses inclusive right and bottom edges.
+    let size = (
+        crate::screens::obj_direct::window_size(false).saturating_sub(1) as f32,
+        crate::screens::obj_direct::window_size(true).saturating_sub(1) as f32,
+    );
+    hud::Snapshot::read_with_db(&mut LiveHudHost { db: &db, model, size }, &db)
 }
 
 #[cfg(not(test))]

@@ -8,13 +8,8 @@ use ee_won_lobby::lobbyrun;
 use super::super::{won_dialogs, won_internet, ScreenId};
 use super::{lobby_covered, LobbyState};
 
-// ---- the lobby driver (P3-6 step 3): the WON lobby is ticked from the game's window pump, which reads each
-// platform event and offers it to the iced screens first: while an iced screen covers the lobby, through the screen
-// stack's own routing (`offer_mouse` for buttons and the wheel, `deliver_key` for keys, text, the IME and a paste
-// into the focused input), with one difference from a game screen: every key and text event is the screen's, as
-// the lobby's windows under it are not drawn (the pointer's moves still go to them). The rest go to the lobby's
-// window manager. A modal dialog of the lobby's own uncovers it: the stack is emptied, the lobby's frame shown again
-// with the dialog, which gets the input.
+// The game pump offers platform events to the current screen. An open prompt
+// shields the underlying screen until the graphics thread has installed its layer.
 
 /// A platform event the game's pump read while the lobby is driven: its header and its union's members.
 pub struct PumpedEvent<'a> {
@@ -30,19 +25,14 @@ pub struct PumpedEvent<'a> {
 pub fn drive_lobby(event: Option<PumpedEvent<'_>>) {
     use ee_won_lobby::lanview::LobbyDialogKind;
     super::super::pump_begin();
-    let model = ee_won_lobby::lanview::model_dialog_active();
-    let depth = ee_won_lobby::lanview::dialog_depth();
-    let internet_dialog = matches!(
-        ee_won_lobby::lanview::active_dialog_kind(),
-        Some(LobbyDialogKind::TermsOfUse | LobbyDialogKind::Credits)
-    );
-    let owner = if internet_dialog { ScreenId::WonInternet } else { ScreenId::WonDialogs };
-    if !model && depth == 0 && lobby_covered() && lobbyrun::modal_open() {
-        super::super::mailbox(|m| m.stack.clear());
-    }
+    let dialog = ee_won_lobby::lanview::active_dialog_kind();
+    let owner = match dialog {
+        Some(LobbyDialogKind::TermsOfUse | LobbyDialogKind::Credits) => ScreenId::WonInternet,
+        _ => ScreenId::WonDialogs,
+    };
     let rest = event
         .filter(|e| {
-            if model && super::dialog_input(e.input.event_type) {
+            if dialog.is_some() && super::dialog_input(e.input.event_type) {
                 if super::super::mailbox(|m| m.stack.last() == Some(&owner)) {
                     offer_lobby(e);
                 }
@@ -57,14 +47,16 @@ pub fn drive_lobby(event: Option<PumpedEvent<'_>>) {
 /// The screens iced shows while the WON lobby is up (see [`super::choose_stack`]).
 pub(in super::super) fn lobby_screens() -> Option<Vec<ScreenId>> {
     use ee_won_lobby::lanview::LobbyDialogKind;
+    // A failed initialization has no lobby singleton or base screen.
+    if ee_won_lobby::lanview::active_dialog_kind() == Some(LobbyDialogKind::StartupError) {
+        return Some(vec![ScreenId::WonDialogs]);
+    }
     let shown = crate::won_glue::ee_app_won_lobby_state(1) && ee_won_lobby::lanview::is_open();
     let state = shown.then(|| {
         let dlg = ee_won_lobby::lanview::active_dialog_kind();
         let internet_dialog = matches!(dlg, Some(LobbyDialogKind::TermsOfUse | LobbyDialogKind::Credits));
         LobbyState {
-            modal: lobbyrun::modal_open(),
             iced_dialog: dlg.is_some() && !internet_dialog,
-            model_dialog: ee_won_lobby::lanview::model_dialog_active(),
             internet_dialog,
             // the staging screen once the lobby shows its own (the game entered), not during a join's prompts
             in_game: ee_won_lobby::lanview::in_staging(),
@@ -231,6 +223,10 @@ impl won_internet::WonInternetHost for LiveWonInternetHost {
             .collect()
     }
 
+    fn routing_prompt(&mut self) -> Option<(u64, ee_won_lobby::lanview::InternetPrompt)> {
+        ee_won_lobby::lanview::internet_prompt()
+    }
+
     fn active_sub_view(&mut self) -> Option<won_internet::WonSubView> {
         use ee_won_lobby::lanview::LobbyDialogKind;
         if let Some(kind) = ee_won_lobby::lanview::active_dialog_kind() {
@@ -242,10 +238,14 @@ impl won_internet::WonInternetHost for LiveWonInternetHost {
         }
         if ee_won_lobby::lanview::on_internet_screen() {
             Some(won_internet::WonSubView::InternetLobby)
-        } else if ee_won_lobby::lanview::internet_on_create_account() {
-            Some(won_internet::WonSubView::CreateAccount)
         } else {
-            Some(won_internet::WonSubView::Login)
+            use ee_won_lobby::{gameprv::LoginPage, lanview::AccountHelp};
+            Some(match ee_won_lobby::gameprv::login_page() {
+                LoginPage::Announcements => won_internet::WonSubView::Login,
+                LoginPage::CreateAccount => won_internet::WonSubView::CreateAccount,
+                LoginPage::LostPassword => won_internet::WonSubView::AccountHelp(AccountHelp::Password),
+                LoginPage::LostUsername => won_internet::WonSubView::AccountHelp(AccountHelp::Username),
+            })
         }
     }
 }
@@ -260,6 +260,17 @@ impl won_dialogs::WonDialogsHost for LiveWonDialogsHost {
     fn active_dialog(&mut self) -> Option<won_dialogs::WonDialog> {
         let d = ee_won_lobby::lanview::active_dialog()?;
         Some(match d.kind {
+            ee_won_lobby::lanview::LobbyDialogKind::StartupError => {
+                let ok = ee_won_lobby::lobbystrings::strings()
+                    .get("LobbyGlobal", "OK")
+                    .filter(|s| !s.is_empty())
+                    .unwrap_or("Ok");
+                won_dialogs::WonDialog::StartupError(won_dialogs::StartupError {
+                    title: d.title,
+                    details: d.details,
+                    ok: ok.to_owned(),
+                })
+            }
             ee_won_lobby::lanview::LobbyDialogKind::MessageBox => {
                 won_dialogs::WonDialog::Error(won_dialogs::ErrorScreen::new(d.title, d.details, false))
             }
@@ -359,6 +370,10 @@ pub(in super::super) fn dispatch_won_internet_action(action: won_internet::Actio
         }
         won_internet::Action::OpenOptions => {
             ee_won_lobby::lanview::open_lan_tab(ee_won_lobby::lanview::LanTab::Options)
+        }
+        won_internet::Action::OpenAccountHelp(kind) => kind.open(),
+        won_internet::Action::RequestHelp(kind, input) => {
+            ee_won_lobby::lanview::submit_account(ee_won_lobby::lanview::AccountRequest::Help(kind, &input));
         }
         won_internet::Action::OpenCreateAccount => ee_won_lobby::lanview::open_create_account(),
         won_internet::Action::OpenTou => ee_won_lobby::lanview::open_tou(),

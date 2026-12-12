@@ -18,8 +18,8 @@ use crate::screens::shells::{EE_SCREENS_SH_APPEND_STRING, EE_SCREENS_SH_BUTTON_T
 use crate::screens::shells_chat::EE_SCREENS_SH_CHAT_FREE;
 use crate::screens::shells_editor::{
     EE_SCREENS_SH_BITMAP_COORDS, EE_SCREENS_SH_CLEAR_RADIO_BITMAPS, EE_SCREENS_SH_EDITOR_PLAYER,
-    EE_SCREENS_SH_LIST_OF_COMBO_SELECTION, EE_SCREENS_SH_LIST_SELECTION, EE_SCREENS_SH_MAP_CREATE,
-    EE_SCREENS_SH_NEW_BITMAP, EE_SCREENS_SH_SELECT_TAB, EE_SCREENS_SH_TECH_TREE_MOVE, EE_SCREENS_SH_TEXTURE_SIZE,
+    EE_SCREENS_SH_LIST_OF_COMBO_SELECTION, EE_SCREENS_SH_LIST_SELECTION, EE_SCREENS_SH_NEW_BITMAP,
+    EE_SCREENS_SH_SELECT_TAB, EE_SCREENS_SH_TECH_TREE_MOVE, EE_SCREENS_SH_TEXTURE_SIZE,
 };
 use crate::screens::shells_files::{EE_SCREENS_SH_FILE_APPEND_LISTED, EE_SCREENS_SH_FILE_FIND_LINE};
 use crate::screens::shells_icon_bar::{EE_SCREENS_SH_IB_FREE, EE_SCREENS_SH_SIZE};
@@ -300,19 +300,6 @@ pub(crate) fn call<C: Cpp + ?Sized>(c: &mut C, ctl: usize, op: u32, a: i64, b: i
             let mut s: u32 = 0;
             c.sh_combo_list_selection(ctl, OutUL::of(&mut s));
             s as i64
-        }
-        EE_SCREENS_SH_MAP_CREATE => {
-            // a: the map tab's group
-            #[cfg(not(test))]
-            // SAFETY: the editor's live group (its tab is the map tab)
-            if let Some(tab) = crate::screens::editor_groups_ffi::map_tab(a as usize) {
-                crate::screens::editor_map_ffi::ee_screens_semp_call(
-                    &tab,
-                    crate::screens::editor_map::EE_SCREENS_SEMP_CREATE_MAP,
-                    0,
-                );
-            }
-            0
         }
         EE_SCREENS_SH_NEW_BITMAP => {
             // texture a's picture on the form's screen (b) or the game's

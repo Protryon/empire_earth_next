@@ -4,6 +4,8 @@
 //! `EeUiFileListCall`'s, `AddExtension`'s argument an index into the driver's extensions; `new 0` a list box, `new 1`
 //! a combo box.
 
+use core::ffi::c_void;
+
 use super::*;
 use crate::obj::replay::{host_current, Replay};
 
@@ -26,8 +28,10 @@ fn replay(golden: &str) -> usize {
     r.target.set(slot as *const c_void);
     r.run(|_, w| match w[0] {
         "new" => {
+            let mut list = EeUiFileList::new(Host::new(core::ptr::null_mut(), Some(host_current)));
+            list.full_names = w[1] == "1";
             // SAFETY: the test's slot
-            unsafe { *slot = Some(ee_ui_file_list_new(core::ptr::null_mut(), Some(host_current), w[1] == "1")) };
+            unsafe { *slot = Some(list.register()) };
             true
         }
         "free" => {
@@ -59,7 +63,7 @@ fn a_file_never_found_fails() {
 
 #[test]
 fn an_extension_matches_only_whole() {
-    let l = EeUiFileList::new(Host::new(core::ptr::null_mut(), None), false);
+    let l = EeUiFileList::new(Host::new(core::ptr::null_mut(), None));
     // SAFETY: NUL-terminated bytes
     unsafe { l.call(EeUiFileListCall::AddExtension, c".sav".as_ptr() as isize) };
     assert_eq!(l.state.lock().unwrap_or_else(|e| e.into_inner()).extensions.as_slice(), &[b".sav".to_vec()]);

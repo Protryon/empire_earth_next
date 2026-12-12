@@ -55,6 +55,7 @@ fn world() -> bool {
 }
 
 /// A row op (the rows' host: the game's controls' host, or a driver's world).
+#[cfg(test)]
 pub(crate) fn ctl(op: Op, a: isize, b: isize, c: isize) -> isize {
     h(op, a, b, c)
 }
@@ -692,6 +693,7 @@ fn server_call(_: &Server, c: EeWonRowCall, item: isize, list: isize, a: isize, 
 /// WON id, comment), the sort keys (only the WON id 1, expiry 2 and moderator id 4 are set; the original left the
 /// others uninitialised and never read them), whether the row is the simple list's, the list's font (`mFont`), and
 /// the dialog host that compares two texts (`GUIStringData::Compare`).
+#[cfg(test)]
 pub(crate) struct BadUser {
     pub(crate) strings: [Cell<isize>; 6],
     pub(crate) values: [Cell<u32>; 6],
@@ -700,6 +702,7 @@ pub(crate) struct BadUser {
     host: crate::lobbydlg::EeWonLobbyDlgHostFn,
 }
 
+#[cfg(test)]
 impl BadUser {
     fn end(&self) {
         // the members in reverse order: the texts from the last, the font
@@ -717,20 +720,24 @@ impl BadUser {
     }
 }
 
+#[cfg(test)]
 table!(BAD_USER, BadUser, bad_user_call);
 
 /// `new BadUserItem(record, simple)`'s row: its texts (held `GUIStringData*`) and keys set after by the caller
 /// (dlgsplit.rs), as the constructor's body did.
+#[cfg(test)]
 pub(crate) fn bad_user_new(simple: bool, host: crate::lobbydlg::EeWonLobbyDlgHostFn) -> isize {
     let s = BadUser { strings: Default::default(), values: Default::default(), simple, font: Cell::new(0), host };
     make(&BAD_USER, s, false).0
 }
 
 /// A bad user row's state (`None` for another row).
+#[cfg(test)]
 pub(crate) fn bad_user_of(item: isize) -> Option<&'static BadUser> {
     state_of::<BadUser>(item, &BAD_USER)
 }
 
+#[cfg(test)]
 fn bad_user_call(s: &BadUser, c: EeWonRowCall, item: isize, list: isize, a: isize, b: isize, _: isize) -> isize {
     match c {
         // Takes the list's font and makes the row one text line high

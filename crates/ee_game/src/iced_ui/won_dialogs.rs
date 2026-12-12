@@ -817,6 +817,38 @@ impl ErrorScreen {
 // Unified WonDialog, Snapshot, Host Trait, Messages & Actions
 // =====================================================================================================================
 
+/// A failed resource load can leave the lobby without any artwork or font resources.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct StartupError {
+    pub title: String,
+    pub details: String,
+    pub ok: String,
+}
+
+impl StartupError {
+    pub(super) fn view<R: UiRenderer + 'static>(&self, size: Size) -> Element<'_, Message, R> {
+        let ok = ProbeWrap::new(
+            "won_error_back",
+            self.ok.clone(),
+            button(text(&self.ok).center().width(Length::Fill)).width(112).on_press(Message::ErrorBack),
+        );
+        let body = column![
+            text(&self.title).size(24),
+            iced_widget::scrollable(text(&self.details).width(Length::Fill).center()).height(Length::Fill),
+            ok,
+        ]
+        .align_x(alignment::Horizontal::Center)
+        .spacing(16)
+        .padding(24)
+        .width((size.width * 0.8).min(540.0))
+        .height((size.height * 0.7).min(280.0));
+        container(container(body).style(container::rounded_box))
+            .center(Length::Fill)
+            .style(|_| container::Style { background: Some(Color::BLACK.into()), ..Default::default() })
+            .into()
+    }
+}
+
 /// Every WON multiplayer dialog/modal variant.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum WonDialog {
@@ -832,6 +864,7 @@ pub enum WonDialog {
     Status(StatusDialog),
     Confirm(ConfirmDialog),
     Error(ErrorScreen),
+    StartupError(StartupError),
 }
 
 impl Default for WonDialog {
@@ -1205,7 +1238,7 @@ impl WonDialogsScreen {
                     Vec::new()
                 }
             }
-            (WonDialog::Error(_), Message::ErrorBack) => vec![Action::DismissDialog],
+            (WonDialog::Error(_) | WonDialog::StartupError(_), Message::ErrorBack) => vec![Action::DismissDialog],
 
             _ => Vec::new(),
         }
@@ -1261,6 +1294,7 @@ impl WonDialogsScreen {
             WonDialog::LobbyFile(d) => self.push_lobby_file(&mut layers, d, size, sx, sy),
             WonDialog::Status(d) => self.push_status(&mut layers, d, size, sx, sy),
             WonDialog::Confirm(d) => self.push_confirm(&mut layers, d, size, sx, sy),
+            WonDialog::StartupError(d) => return d.view(size),
             WonDialog::Error(d) => self.push_error(&mut layers, d, size, sx, sy),
         }
         Stack::with_children(layers).width(Length::Fill).height(Length::Fill).into()

@@ -14,21 +14,26 @@ pub type EeWonRunHostFn = Option<fn(op: EeWonRunOp, a: isize) -> isize>;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum EeWonRunOp {
     /// `gLobbyInitFailed && gLobbyFailureDialog.get() != NULL`.
+    #[cfg(test)]
     InitFailedWithDialog = 1,
     /// `gLobbyFailureDialog->GetRootWindow()`.
+    #[cfg(test)]
     FailureWindow,
     /// `((Window*)a)->PlatformIsVisible()`.
+    #[cfg(test)]
     WindowVisible,
     /// `((Window*)a)->RunDialog(gLobbyFailureDialog.get())`.
+    #[cfg(test)]
     WindowRunFailureDialog,
     /// `gLobbyData.get() != NULL`.
-    HasData,
+    HasData = 5,
     /// `GetLobbyWindow()`.
     LobbyWindow,
     /// `((WindowManager*)a)->MessageLoop()`.
+    #[cfg(test)]
     MessageLoop,
     /// `((WindowManager*)a)->ExitMessageLoop()`.
-    ExitMessageLoop,
+    ExitMessageLoop = 8,
     /// `LobbyBroadcastLobbyEvent(a, true)`.
     BroadcastLobbyEvent,
     /// `LOBBY_SOUND(LobbyGlobal_LobbyMusic_Sound)->Stop()`.
@@ -56,9 +61,10 @@ pub enum EeWonRunOp {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum EeWonRunCall {
     /// `LobbyRun()`: the status.
+    #[cfg(test)]
     Run = 1,
     /// `LobbyExit(a)`.
-    Exit,
+    Exit = 2,
     /// `LobbySuspend()`.
     Suspend,
     /// `LobbyResume()`.
@@ -91,6 +97,7 @@ fn call(call: EeWonRunCall, a: isize, op: &dyn Fn(Op, isize) -> isize) -> isize 
         crate::eesound::res_sound(row, call, 0)
     };
     match call {
+        #[cfg(test)]
         EeWonRunCall::Run => {
             if on(Op::InitFailedWithDialog) != 0 {
                 let window = on(Op::FailureWindow);
@@ -174,16 +181,12 @@ fn game_run_op(o: Op, a: isize) -> Option<isize> {
     match o {
         Op::PingsToDo => logic_call(Logic::Ping, LC::PingNumToDo, 0, 0, 0).map(|r| r as i32 as isize),
         Op::KillPings => logic_call(Logic::Ping, LC::PingKill, 0, 0, 0).map(|_| 0),
-        _ => game_window_op(o, a).or_else(|| crate::gameprv::run_op(o, a)),
+        _ => game_window_op(o).or_else(|| crate::gameprv::run_op(o, a)),
     }
 }
 
-/// The ops on the lobby's window manager and the failure dialog's window, in the game (RunHost's until R6 WON round
-/// 54): the default manager, the loop's end, a window's visibility. The game never runs `Run`'s nested loop or the
-/// failure dialog's modal run: it drives both from its pump ([`begin_game_run`]; P3-6), so `MessageLoop` and
-/// `WindowRunFailureDialog` are a driver's world's ops only.
-fn game_window_op(o: Op, a: isize) -> Option<isize> {
-    use ee_won_gui::gamewin::made;
+/// The live lobby dispatch loop, driven by the game pump.
+fn game_window_op(o: Op) -> Option<isize> {
     if !ee_won_core::game::is_game() {
         return None;
     }
@@ -193,7 +196,6 @@ fn game_window_op(o: Op, a: isize) -> Option<isize> {
             exit();
             0
         }
-        Op::WindowVisible => made::window_visible(a) as isize,
         _ => return None,
     })
 }
@@ -224,12 +226,6 @@ fn active() -> std::sync::MutexGuard<'static, Option<Run>> {
 /// Whether the game pump should route input through the lobby, including the launch dialog.
 pub fn driving() -> bool {
     active().is_some()
-}
-
-/// A toolkit modal covers the lobby and needs its own input and frame, unless an iced
-/// dialog owns the prompt at the top of the stack.
-pub fn modal_open() -> bool {
-    ee_won_gui::gamewin::modal_open()
 }
 
 pub(crate) fn begin(ended: Box<dyn FnOnce(i32) + Send>) -> Result<(), Box<dyn FnOnce(i32) + Send>> {
@@ -271,21 +267,28 @@ fn finish_pass() {
     (run.ended)(result);
 }
 
-/// `LobbyRun()` in the game, driven from the game's pump instead of run (P3-6 step 3): the run's state set as
-/// `LobbyRun` sets it and the lobby's message loop begun ([`begin`]), or, for a lobby whose init failed,
-/// its failure dialog begun; `then` gets the run's status once the loop is exited (`LobbyRun`'s result: the lobby's
-/// status, 0 without a lobby, after the failure dialog or without the lobby's window).
+/// Startup failed before a lobby singleton or resource-backed controls were available.
+/// Closing this prompt exits the same dispatch queue as a normal lobby run.
+fn show_startup_error(details: String) {
+    use crate::lanview::{ask_prompt, LobbyDialog, LobbyDialogKind};
+    let dialog = LobbyDialog { kind: LobbyDialogKind::StartupError, title: "Lobby Error".into(), details };
+    ask_prompt(dialog, |_| exit());
+}
+
+/// Begin a driven lobby run. Initialization errors return zero after dismissal.
 pub fn begin_game_run(then: Box<dyn FnOnce(isize) + Send>) {
-    let op = |o: Op, a: isize| game_run_op(o, a).unwrap_or(0);
-    let on = |o: Op| op(o, 0);
-    if on(Op::InitFailedWithDialog) != 0 {
-        let window = on(Op::FailureWindow);
-        if window != 0 && op(Op::WindowVisible, window) != 0 {
-            return crate::gameprv::begin_failure_dialog(window, Box::new(move |_| then(0)));
+    if let Some(details) = crate::gameprv::init_error() {
+        let ended = Box::new(move |_| {
+            crate::lanview::cancel_input_dialogs();
+            then(0);
+        });
+        match begin(ended) {
+            Ok(()) => show_startup_error(details),
+            Err(ended) => ended(0),
         }
-        return then(0);
+        return;
     }
-    if on(Op::HasData) == 0 {
+    if game_run_op(Op::HasData, 0).unwrap_or(0) == 0 {
         return then(0);
     }
     set(F::LobbyStatus, 0);
@@ -311,6 +314,30 @@ pub fn game_run(run: EeWonRunCall) -> isize {
 mod tests {
     use super::*;
     use std::cell::RefCell;
+
+    #[test]
+    fn startup_error_keeps_the_run_alive_until_dismissed() {
+        use crate::lanview::{active_dialog, end_dialog, LobbyDialogKind};
+        let _turn = crate::lobbyprv::tests::LOBBY.lock().unwrap_or_else(|e| e.into_inner());
+        let wm = ee_won_gui::wmobj::WmRef::new(std::ptr::null_mut(), None);
+        wm.add_window(1);
+        let (tx, rx) = std::sync::mpsc::channel();
+        *active() =
+            Some(Run { queue: wm.begin_dispatch().unwrap(), ended: Box::new(move |result| tx.send(result).unwrap()) });
+        show_startup_error("Could not load the lobby".into());
+        finish_pass();
+        assert!(driving());
+        let dialog = active_dialog().unwrap();
+        assert_eq!(dialog.kind, LobbyDialogKind::StartupError);
+        assert_eq!(dialog.title, "Lobby Error");
+        assert_eq!(dialog.details, "Could not load the lobby");
+        end_dialog(true);
+        assert!(active_dialog().is_none());
+        finish_pass();
+        assert_eq!(rx.try_recv(), Ok(0));
+        assert!(!driving());
+        wm.release_all();
+    }
 
     #[test]
     fn the_lobby_releases_the_queue_before_running_its_continuation() {

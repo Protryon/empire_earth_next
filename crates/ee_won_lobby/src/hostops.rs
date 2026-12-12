@@ -23,17 +23,6 @@ pub(crate) fn rc(hold: bool, p: isize) -> Option<isize> {
     Some(0)
 }
 
-/// The dialogs' references (lobbydlg.rs in the game).
-pub(crate) fn dlg_ref(op: crate::lobbydlg::EeWonLobbyDlgOp, a: isize) -> Option<isize> {
-    use crate::lobbydlg::EeWonLobbyDlgOp as O;
-    match op {
-        #[cfg(test)]
-        O::AddRef => rc(true, a),
-        O::Release => rc(false, a),
-        _ => None,
-    }
-}
-
 /// A logic's game given back (lobbyhost.rs in the game).
 pub(crate) fn lobby_ref(op: crate::lobbyhost::EeWonLobbyOp, a: isize) -> Option<isize> {
     use crate::lobbyhost::EeWonLobbyOp as O;

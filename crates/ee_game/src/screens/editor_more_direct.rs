@@ -15,7 +15,7 @@ use ee_render::ge::prim::{ee_ge_prim_destroy, ee_ge_prim_vertices4, EeGePrim, Ee
 use ee_render::ge::texobj::EeGeTextureDescription;
 use ee_ui::controlobj::EeUiControlCall;
 use ee_ui::direct::{self, Cpp};
-use ee_ui::eventobj::ee_ui_event_process;
+
 use ee_ui::listobj::{EeUiListCall, EeUiListSlot};
 use ee_ui::rect::UiRect;
 use ee_ui::slider_change::slider_change_event_new;
@@ -928,24 +928,6 @@ pub(crate) fn seunx(op: u32, p: [usize; 3], i: &[i32; 4], f: &[f32; 4]) -> Optio
             _ => return None,
         }
     }
-    Some(0)
-}
-
-/// The map tab's statements answered in Rust (were `ee_screenscpp_sempx` cases).
-pub(crate) fn sempx(op: u32, p: [usize; 3]) -> Option<i32> {
-    if op != crate::screens::editor_tabsx::EE_SCREENS_SEMPX_PROCESS_SELECTION {
-        return None;
-    }
-    let trigger = ee_ui::ids::UIControlTriggerID::kControlTriggerSelectionChanged as isize;
-    let ev = direct::control_call(p[0] as Cpp, EeUiControlCall::TriggerEvent, trigger, 0) as *mut c_void;
-    // SAFETY: the control's live selection-changed event
-    unsafe {
-        ee_ui_event_process(
-            crate::gamecpp::records::ui_event(ev as usize),
-            core::ptr::null_mut(),
-            ptr::<c_void>(p[0] as usize),
-        )
-    };
     Some(0)
 }
 

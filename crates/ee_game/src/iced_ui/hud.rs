@@ -1,5 +1,4 @@
-//! The in-game HUD (form 11, `scott_main_game_form`) in iced: a data-driven mirror of the toolkit's live
-//! form 11 backgrounds and controls.
+//! The in-game HUD (form 11, `scott_main_game_form`) in iced, built from the form database and gameplay state.
 //!
 //! - Walks form 11's visible backgrounds in `mDrawPriority` order (stone top bar, epoch plaque & bookends,
 //!   stone resource bar with icons, carved-stone bottom strip, unit-info & minimap spear frames, translucent
@@ -333,6 +332,13 @@ pub struct ControlDef {
 pub struct Form11Db {
     pub backgrounds: Vec<BgDef>,
     pub controls: Vec<ControlDef>,
+    initial_labels: HashMap<u32, InitialLabel>,
+}
+
+#[derive(Clone, Copy, Debug)]
+enum InitialLabel {
+    Number(i32),
+    StringId(u32),
 }
 
 fn control_role_for_type(index: u32, control_type: u32) -> Option<ControlRole> {
@@ -383,6 +389,14 @@ fn csv_col<'a>(hdr: &HashMap<String, usize>, row: &'a [String], name: &str) -> &
 }
 
 impl Form11Db {
+    pub(crate) fn initial_label(&self, index: u32, string: impl FnOnce(u32) -> String) -> String {
+        match self.initial_labels.get(&index) {
+            Some(InitialLabel::Number(value)) => value.to_string(),
+            Some(InitialLabel::StringId(id)) => string(*id),
+            None => String::new(),
+        }
+    }
+
     /// Gives each control its font from its `dbuicontrols` record (form 11, by `mFormIndex`); a control without a
     /// font keeps none.
     pub fn resolve_fonts(&mut self, db: &UiDb) {
@@ -450,6 +464,7 @@ impl Form11Db {
 
         let (ch, crows) = parse_eedata_csv(ctl_csv, "dbuicontrols.csv")?;
         let mut controls = Vec::new();
+        let mut initial_labels = HashMap::new();
         for row in &crows {
             if csv_col(&ch, row, "mFormID") != "scott_main_game_form" {
                 continue;
@@ -468,6 +483,15 @@ impl Form11Db {
                 csv_col(&ch, row, "mRightOffset").parse().unwrap_or(0.0),
                 csv_col(&ch, row, "mBottomOffset").parse().unwrap_or(0.0),
             ];
+            if control_type == 20 {
+                let value = csv_col(&ch, row, "mCurrentRange").parse().unwrap_or(0);
+                initial_labels.insert(index, InitialLabel::Number(value));
+            } else if control_type == 15 {
+                let id = csv_col(&ch, row, "mStringTableBegin").parse().unwrap_or(0);
+                if id != 0 {
+                    initial_labels.insert(index, InitialLabel::StringId(id));
+                }
+            }
             let norm_raw = csv_col(&ch, row, "mNormalFileName");
             let normal = if norm_raw.is_empty() {
                 None
@@ -528,7 +552,8 @@ impl Form11Db {
                 text_color,
                 align,
                 group: csv_col(&ch, row, "mGroup").parse().unwrap_or(0),
-                default_visible: csv_col(&ch, row, "mIsVisible") == "1",
+                // The form installs its help label hidden, even when the row is visible.
+                default_visible: index != CTL_HELP_INFO && csv_col(&ch, row, "mIsVisible") == "1",
                 help_id: csv_col(&ch, row, "mStringTableID").parse().unwrap_or(0),
                 blocks_world_clicks: blocks_world_clicks(index, role),
             });
@@ -537,7 +562,7 @@ impl Form11Db {
         if backgrounds.is_empty() || controls.is_empty() {
             return Err("form 11 tables contain no scott_main_game_form backgrounds or controls".to_owned());
         }
-        Ok(Form11Db { backgrounds, controls })
+        Ok(Form11Db { backgrounds, controls, initial_labels })
     }
 
     /// Faithful built-in form 11 definition for unit tests when `Data/db/` is not on disk.
@@ -935,7 +960,7 @@ impl Form11Db {
         }
 
         controls.sort_by_key(|c| c.index);
-        Form11Db { backgrounds, controls }
+        Form11Db { backgrounds, controls, initial_labels: HashMap::new() }
     }
 }
 

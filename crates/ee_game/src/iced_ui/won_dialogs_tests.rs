@@ -28,6 +28,17 @@ fn screen(dialog: WonDialog) -> WonDialogsScreen {
     WonDialogsScreen::new(Assets::synthetic(), english(), dialog)
 }
 
+#[test]
+fn initialization_error_is_dismissible_even_without_lobby_assets() {
+    let error = StartupError { title: "Lobby Error".into(), details: "Missing configuration".into(), ok: "Ok".into() };
+    let mut ui =
+        Simulator::<_, Theme, Cpu>::with_size(Settings::default(), SIZE_800X600, error.view::<Cpu>(SIZE_800X600));
+    ui.find("Lobby Error").expect("title");
+    ui.find("Missing configuration").expect("init error");
+    ui.click("Ok").expect("dismiss");
+    assert_eq!(ui.into_messages().collect::<Vec<_>>(), vec![Message::ErrorBack]);
+}
+
 fn sim(s: &WonDialogsScreen) -> Simulator<'_, Message, Theme, Cpu> {
     Simulator::with_size(Settings::default(), SIZE_800X600, s.view::<Cpu>(SIZE_800X600))
 }
@@ -608,6 +619,7 @@ fn pixels_message_boxes_and_prompts_golden_hashes() {
             "won_dialog_confirm",
             WonDialog::Confirm(ConfirmDialog::yes_no("Leave Game", "Do you want to dissolve this game?")),
         ),
+        ("won_dialog_create_game", WonDialog::CreateGame { internet: true, form: CreateGame::default() }),
         ("won_dialog_status", WonDialog::Status(StatusDialog::new("Joining Game", "Connecting to the game...", true))),
         ("won_dialog_password", WonDialog::Password(PasswordDialog::new("This game requires a password."))),
         ("won_dialog_lan_name", WonDialog::LanName(LanNameDialog::new("lanhost"))),

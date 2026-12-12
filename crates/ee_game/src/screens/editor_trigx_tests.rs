@@ -78,8 +78,6 @@ const PUTS: &[u32] = &[
     EE_SCREENS_SEOBX_SET_NAME,
     EE_SCREENS_SETRX_SET_NAME,
     EE_SCREENS_SETRX_SET_TEXT,
-    EE_SCREENS_SETRX_FORMAT_REMOVE,
-    EE_SCREENS_SETRX_COMBO_LABEL_TEXT,
     EE_SCREENS_SEARX_SET_NAME,
     EE_SCREENS_SEARX_SET_TEXT,
     EE_SCREENS_SEETX_SET_CONDITION_TEXT + 2,
@@ -789,7 +787,7 @@ fn trigger_values_and_wrappers() {
     assert_eq!(r, Some(0));
     let (r, _) = with(&[], |x| setr(x, EE_SCREENS_SETR_OP_EXISTS, [0; 3], &mut [1, 0, 0, 0]));
     assert_eq!(r, Some(1));
-    let (r, _) = with(&[], |x| setr(x, EE_SCREENS_SETR_OP_NEW_EVENT, [0; 3], &mut [0; 4]));
+    let (r, _) = with(&[], |x| setr(x, u32::MAX, [0; 3], &mut [0; 4]));
     assert_eq!(r, None);
 }
 

@@ -64,7 +64,25 @@ const MESSAGE_ADD_AND_REMOVE_UNITS: i64 = 0x50;
 const MESSAGE_ALWAYS_ADD_UNIT_TO_SELECTED_GROUP: i64 = 0x76;
 // the trigger tab's members (editor_tscreen_ffi.rs EE_SCREENS_SETS_*)
 const SETS_ALPHA_SORT: u32 = 1;
+const SETS_SELECT_ENTRY: u32 = 2;
 const SETS_CHOOSE_ENTRY: u32 = 30;
+
+/// The former trigger tab radios occupied logical indices 98..=102.
+fn trigger_radio(word: &str) -> Option<u32> {
+    use crate::screens::editor_tscreen::EE_SCREENS_SETS_TAB_FIRST;
+    let page = match word.strip_prefix('%') {
+        Some(index) => strtoul_0(index).checked_sub(98)?,
+        None => strtoul_0(word).checked_sub(EE_SCREENS_SETS_TAB_FIRST)?,
+    };
+    (page < 5).then_some(page)
+}
+
+/// Scripted list selection clamps the requested index before calling SelectEntry, even
+/// when that leaves the selection unchanged. A stale iced click is handled separately.
+fn scripted_trigger_row(requested: u32, count: usize) -> Option<u32> {
+    Some(requested.min(count.checked_sub(1)? as u32))
+}
+
 const SETS_DEC_PRIORITY: u32 = 5;
 const SETS_DELETE_ENTRY: u32 = 6;
 const SETS_DUPLICATE_ENTRY: u32 = 7;
@@ -471,19 +489,16 @@ pub fn step(w: &[String]) -> Step {
         }),
         "elevfile" => Box::new(|out: &mut Vec<String>| {
             // elevfile NAME W H WCUT WDEPTH LHEIGHT LCUT | elevfile -
-            let list = x::control_by_id(0x75); // kSEMapElevationFile
             if w1 == "-" {
-                h(O::ComboSetSelection, list, &[0]);
-                return;
+                return x::pick_map(0x75, 0);
             }
             write_elevation_file(w1, l(2), l(3));
-            x::shell_op(list, crate::screens::shells_files::EE_SCREENS_SKOP_FILE_ENTRIES, 0, 0);
-            let found = hs(O::FileComboSelect, list, w1) as i32;
+            let found = x::select_elevation_file(w1);
             // kSEMapWaterCutoff, kSEMapWaterDepth, kSEMapLandHeight, kSEMapLandCutoff
             for (i, id) in [0x7d, 0x7c, 0x79, 0x78].into_iter().enumerate() {
-                h(O::EditSetNumber, x::control_by_id(id), &[l(4 + i) as u32 as i64]);
+                x::edit_map(id, l(4 + i).to_string());
             }
-            out.push(format!("  elevation file {w1} {}", if found == 0 { "listed" } else { "missing" }));
+            out.push(format!("  elevation file {w1} {}", if found { "listed" } else { "missing" }));
         }),
         "ghost" => Box::new(|out: &mut Vec<String>| {
             // ghost PLAYER TYPE X Y YAW
@@ -528,6 +543,31 @@ pub fn step(w: &[String]) -> Step {
         // the UI while checked: EESEEHideUI posts the check state as EESEEChangeViewport's flag, which calls
         // SetGameView(view, flag == false), so checked -> GetIsUIHidden() false (the original's 0x5af4c1, 0x5af55a)
         "check" => Box::new(|_: &mut Vec<String>| {
+            #[cfg(not(test))]
+            {
+                use crate::screens::editor_trigger::{ClauseEdit, TriggerFlag};
+                if let Some(slot) = match (w1, strtoul_0(w1)) {
+                    ("%126", _) | (_, 0x9cc) => Some(0),
+                    ("%127", _) | (_, 0x9cd) => Some(1),
+                    _ => None,
+                } {
+                    crate::screens::editor_form_ffi::edit_clause(ClauseEdit::Negate(slot, l(2) != 0));
+                    return;
+                }
+                // Legacy scripts use either the logical form index or the scenario control ID.
+                let flag = match (w1, strtoul_0(w1)) {
+                    ("%146", _) | (_, 0x9e0) => Some(TriggerFlag::On),
+                    ("%147", _) | (_, 0x9e1) => Some(TriggerFlag::Timer),
+                    ("%149", _) | (_, 0x9e3) => Some(TriggerFlag::Looping),
+                    ("%150", _) | (_, 0x9e8) => Some(TriggerFlag::Cinematic),
+                    _ => None,
+                };
+                if let Some(flag) = flag {
+                    let checked = l(2) != 0;
+                    crate::screens::editor_form_ffi::change_trigger_options(|options| *options.flag(flag) = checked);
+                    return;
+                }
+            }
             h(O::CheckSetChecked, x::editor_control(w1), &[(l(2) != 0) as i64]);
         }),
         "view" => Box::new(|out: &mut Vec<String>| {
@@ -697,6 +737,17 @@ pub fn step(w: &[String]) -> Step {
         "effectstate" => Box::new(|out: &mut Vec<String>| d::effect_state(out)),
         "ui" => Box::new(|out: &mut Vec<String>| d::controls_digest(w1 == "c", out)),
         "combo" | "slider" | "radio" => Box::new(|_: &mut Vec<String>| {
+            if c == "radio" {
+                if let Some(page) = trigger_radio(w1) {
+                    if x::editor_snapshot().trigger_screen != Some(page as usize) {
+                        x::trigger_call(
+                            SETS_SHOW_TAB,
+                            crate::screens::editor_tscreen::EE_SCREENS_SETS_TAB_FIRST + page,
+                        );
+                    }
+                    return;
+                }
+            }
             // The retired area combo now selects the model mode directly, just as the iced dropdown does.
             if c == "combo" && strtoul_0(w1) == 0x898 {
                 let mode = l(2) as u32;
@@ -715,6 +766,19 @@ pub fn step(w: &[String]) -> Step {
             // selection-changed event processed, a slider moved and its range-changed event processed, a radio
             // checked (it fires unless it was checked)
             use crate::screens::editor_elevation::ElevationRow;
+            if let ("radio", Some(crate::screens::editor_terrain::TerrainRow::Radio(mode))) = (c, x::terrain_row(w1)) {
+                return x::terrain_mode(mode);
+            }
+            if let Some(row) = x::map_row(w1) {
+                if c == "combo" {
+                    return x::pick_map(row.id, l(2) as usize);
+                }
+                if c == "radio" {
+                    if let Some(mode) = crate::screens::editor_map::MapMode::from_radio(row.id) {
+                        return x::select_map_mode(mode);
+                    }
+                }
+            }
             match (c, x::elevation_row(w1)) {
                 ("radio", Some(ElevationRow::Radio(tool))) => return x::select_elevation_tool(tool),
                 ("slider", Some(ElevationRow::Slider(tool))) => return x::set_elevation(tool, l(2)),
@@ -743,6 +807,25 @@ pub fn step(w: &[String]) -> Step {
         "controls" => Box::new(|out: &mut Vec<String>| {
             // controls ID...: editor controls' display modes (and a label's first line)
             for word in &w[1..] {
+                if let Some(row) = x::terrain_row(word) {
+                    use crate::screens::editor_terrain::TerrainRow;
+                    let mut line =
+                        format!("  {word} mode={}", u8::from(row.visible(x::editor_snapshot().terrain.mode)));
+                    if matches!(row, TerrainRow::TypeLabel | TerrainRow::ColourLabel) {
+                        line += &format!(" '{}'", row.text(d::editor_string));
+                    }
+                    out.push(line);
+                    continue;
+                }
+                if let Some(row) = x::map_row(word) {
+                    let m = x::editor_snapshot();
+                    let mut line = format!("  {word} mode={}", u8::from(row.visible(&m.map, m.map_mode)));
+                    if row.kind == crate::screens::editor_map::MapKind::Label {
+                        line += &format!(" '{}'", m.map.text(row.id, &mut d::editor_string));
+                    }
+                    out.push(line);
+                    continue;
+                }
                 if let Some(row) = x::elevation_row(word) {
                     use crate::screens::editor_elevation::ElevationRow;
                     let state = x::editor_snapshot().elevation;
@@ -892,17 +975,59 @@ pub fn step(w: &[String]) -> Step {
             let w2 = w.get(2).map_or("", |s| s.as_str());
             let text = if w2 == "-" { "" } else { w2 };
             #[cfg(not(test))]
+            if let Some(slot) = match (w1, strtoul_0(w1)) {
+                ("%132", _) | (_, 0x9d2) => Some(0),
+                ("%133", _) | (_, 0x9d3) => Some(1),
+                _ => None,
+            } {
+                crate::screens::editor_form_ffi::edit_clause(crate::screens::editor_trigger::ClauseEdit::Delay(
+                    slot,
+                    text.into(),
+                ));
+                return;
+            }
+            #[cfg(not(test))]
+            if w1 == "%148" || strtoul_0(w1) == 0x9e2 {
+                crate::screens::editor_form_ffi::change_trigger_options(|options| options.duration = text.into());
+                return;
+            }
+            #[cfg(not(test))]
             if matches!(strtoul_0(w1), 0x7db | 0x963) {
                 crate::screens::editor_form_ffi::set_trigger_text(strtoul_0(w1) == 0x963, text.as_bytes());
                 return;
             }
+            if let Some(row) = x::map_row(w1) {
+                return x::edit_map(row.id, text.to_owned());
+            }
             hs(O::EditSetText, x::editor_control(w1), text);
         }),
         "buttonup" => Box::new(|_: &mut Vec<String>| {
+            if x::map_row(w1).is_some_and(|r| r.kind == crate::screens::editor_map::MapKind::Create) {
+                return x::create_map();
+            }
             h(O::ButtonUp, x::editor_control(w1), &[]);
         }),
         "changesel" => Box::new(|_: &mut Vec<String>| {
-            // changesel ID LINE: a combo box's line chosen (its ChangeSelection)
+            if let Some(row) = x::map_row(w1) {
+                return x::pick_map(row.id, l(2) as usize);
+            }
+            // changesel ID LINE: the original script called SetCurrentSelection and then
+            // ChangeSelection. Both fire the operator event, which may have advanced the rows.
+            #[cfg(not(test))]
+            {
+                let id = match w1.strip_prefix('%').map(strtoul_0) {
+                    Some(index @ 128..=137) => 0x9ce + index - 128,
+                    _ => strtoul_0(w1),
+                };
+                if matches!(id, 0x9ce..=0x9d1|0x9d4..=0x9d7) {
+                    let edit = crate::screens::editor_trigger::ClauseEdit::Select(id, l(2) as u32);
+                    crate::screens::editor_form_ffi::edit_clause(edit.clone());
+                    if matches!(id, 0x9d0 | 0x9d1 | 0x9d6 | 0x9d7) {
+                        crate::screens::editor_form_ffi::edit_clause(edit);
+                    }
+                    return;
+                }
+            }
             let b = x::editor_control(w1);
             h(O::ComboSetSelection, b, &[l(2) as u32 as i64]);
             h(O::ComboChange, b, &[]);
@@ -917,7 +1042,13 @@ pub fn step(w: &[String]) -> Step {
         "tscreen" => Box::new(|_: &mut Vec<String>| {
             // tscreen select N|new|dup|delete|up|down|sort|name: the trigger tab's list buttons
             match w1 {
-                "select" => x::trigger_call(SETS_CHOOSE_ENTRY, l(2) as u32),
+                "select" => {
+                    let count = x::editor_snapshot().trigger_entries.names.len();
+                    match scripted_trigger_row(l(2) as u32, count) {
+                        Some(row) => x::trigger_call(SETS_CHOOSE_ENTRY, row),
+                        None => x::trigger_call(SETS_SELECT_ENTRY, 0),
+                    }
+                }
                 "new" => x::trigger_call(SETS_NEW_ENTRY, 0),
                 "dup" => x::trigger_call(SETS_DUPLICATE_ENTRY, 0),
                 "delete" => x::trigger_call(SETS_DELETE_ENTRY, 0),
@@ -937,6 +1068,15 @@ pub fn step(w: &[String]) -> Step {
             x::deref(a);
         }),
         "fire" => Box::new(|_: &mut Vec<String>| {
+            let id = match w1.strip_prefix('%').map(strtoul_0) {
+                Some(index @ 138..=145) => 0x9d8 + index - 138,
+                _ => strtoul_0(w1),
+            };
+            if let Some(action) = crate::screens::editor_trigger::StatementAction::from_control(id) {
+                let (what, arg) = action.command();
+                x::ee_screens_sets_sub_op(x::trigger_tab(), 0, what, arg, 0);
+                return;
+            }
             if strtoul_0(w1) == 0x89a {
                 #[cfg(not(test))]
                 {
@@ -1021,11 +1161,13 @@ pub fn step(w: &[String]) -> Step {
         "trigreport" => Box::new(|out: &mut Vec<String>| d::trigger_report(w1 == "setup", out)),
         "terrainstate" => Box::new(|out: &mut Vec<String>| d::terrain_digest(out)),
         "terrainpick" | "terraincolor" => Box::new(|_: &mut Vec<String>| {
-            // terrainpick|terraincolor LINE: a list's line clicked (its event fires)
-            if c == "terrainpick" {
-                h(O::TerrainTypePick, x::control_by_id(0xcc), &[l(1) as u32 as i64]);
-            } else {
-                h(O::TerrainColorPick, x::control_by_id(0xcf), &[l(1) as u32 as i64]);
+            // Scripted list clicks clamp to the last available row.
+            if let Some(tab) = x::terrain_tab() {
+                let colour = c == "terraincolor";
+                let n = if colour { tab.ramps.len() } else { tab.entries.len() };
+                if n > 0 {
+                    x::pick_terrain((l(1) as u32).min(n as u32 - 1), colour);
+                }
             }
         }),
         "terrainpaint" => Box::new(|out: &mut Vec<String>| {
@@ -1098,6 +1240,21 @@ pub fn g_text(v: f32) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn scripted_trigger_page_and_list_selection_match_the_retired_controls() {
+        for page in 0..5 {
+            assert_eq!(trigger_radio(&format!("%{}", 98 + page)), Some(page));
+            assert_eq!(trigger_radio(&format!("{:#x}", 0x7d0 + page)), Some(page));
+        }
+        for word in ["%97", "%103", "0x7cf", "0x7d5"] {
+            assert_eq!(trigger_radio(word), None);
+        }
+        assert_eq!(scripted_trigger_row(9, 1), Some(0));
+        assert_eq!(scripted_trigger_row(9, 3), Some(2));
+        assert_eq!(scripted_trigger_row(1, 3), Some(1));
+        assert_eq!(scripted_trigger_row(0, 0), None);
+    }
 
     #[test]
     fn sscanf_two_longs() {

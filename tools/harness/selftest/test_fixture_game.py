@@ -1,0 +1,114 @@
+"""Check the model-only fixture routes without a game or graphics device."""
+
+import sys
+import unittest
+from pathlib import Path
+from types import SimpleNamespace
+from unittest.mock import Mock, patch
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+import fixture_game as fg
+import posix_game
+
+
+def state(form, *keys, command=0):
+    return dict(form=form, iced_top_form=form, iced={i: dict(key=k) for i, k in enumerate(keys)}, command=command)
+
+
+def game(*states, verdict='iced-clicked'):
+    g = Mock()
+    snapshots = iter(states)
+
+    def wait(predicate, what, timeout):
+        st = next(snapshots)
+        if not predicate(st):
+            raise AssertionError(f'{what} failed at {st}')
+        return st
+
+    g.wait.side_effect = wait
+    g.command.return_value = 7
+    g.verdict.return_value = verdict
+    return g
+
+
+class FixtureRoutes(unittest.TestCase):
+    def test_main_menu_uses_key_after_stale_listing(self):
+        stale = state(fg.MAIN, 'game_tools')
+        stale['iced_top_form'] = fg.EDITORS
+        g = game(stale, state(fg.EDITORS, command=7))
+        g.state.return_value = state(fg.MAIN, 'single_player', 'game_tools')
+        coverage = {}
+        with patch.object(fg.time, 'sleep'):
+            fg.press(g, coverage, fg.MAIN, 'game_tools', (fg.EDITORS,), 'editors')
+        g.command.assert_called_once_with(f'iclick {fg.MAIN} 1')
+        self.assertEqual(coverage[str(fg.MAIN)]['clicked'], ['game_tools'])
+
+    def test_missing_widget_never_falls_back_to_control_or_pixel(self):
+        for form, key in ((fg.MAIN, 'single_player'), (fg.MESSAGE_BOX, 'no'), (fg.IN_GAME_LOAD, 'cancel'),
+                          (fg.LOBBY, 'map_size'), (fg.EDITORS, 'scenario_editor')):
+            for keys in ((), ('unexpected',)):
+                with self.subTest(form=form, keys=keys):
+                    g = game(state(form, *keys))
+                    with patch.object(fg.time, 'monotonic', side_effect=[0, 61]):
+                        with self.assertRaisesRegex(RuntimeError, key):
+                            fg.press(g, {}, form, key, (fg.GAME,), 'missing')
+                    g.command.assert_not_called()
+
+    def test_rejected_click_does_not_count_for_coverage(self):
+        g = game(state(fg.SETTINGS, 'audio_tab'), verdict='rejected')
+        coverage = {}
+        with self.assertRaisesRegex(RuntimeError, 'rejected'):
+            fg.press(g, coverage, fg.SETTINGS, 'audio_tab', (fg.SETTINGS,), 'audio')
+        self.assertFalse(coverage)
+
+    def test_dialog_requires_all_keys(self):
+        raw = 'modal_dialog mode question\n'
+        self.assertNotEqual(fg.modal_dialog_view(raw), 'modal_dialog:question')
+        self.assertNotEqual(fg.modal_dialog_view(raw + 'iced 1 no\n'), 'modal_dialog:question')
+        self.assertEqual(fg.modal_dialog_view(raw + 'iced 1 no\niced 2 ok\n'), 'modal_dialog:question')
+
+    def test_map_popup_needs_an_iced_probe_but_editor_can_use_toolkit(self):
+        self.assertEqual(fg.editor_combo_view('comboopen 2'), 'combo_open')
+        self.assertEqual(fg.combo_open_view('comboopen 2'), 'none')
+        self.assertEqual(fg.combo_open_view('iced 2 map_size'), 'combo_closed')
+        self.assertEqual(fg.combo_open_view('iced 2 map_size\niced 4 combo_popup'), 'combo_open')
+
+    def test_posix_captures_use_probed_buttons_and_only_click_the_world_by_position(self):
+        main = state(fg.MAIN, 'single_player', 'game_settings', command=7)
+        main['iced'][1]['rect'] = (100, 150, 200, 100)
+        settings = state(fg.SETTINGS, 'ok', command=7)
+        single = state(fg.SINGLE, 'random_map', command=7)
+        lobby = state(fg.LOBBY, 'start_game', command=7)
+        hud = state(fg.GAME, command=7)
+        hud['telemetry'] = {'ticks': 1, 'map': True}
+        g = game(main, main, settings, settings, main, main, single, single, lobby, lobby, hud, hud)
+        g.state.return_value = {'telemetry': {'ticks': 0}}
+        g.raw.return_value = 'window 800 600'
+        with patch.object(fg.time, 'sleep'), patch.object(posix_game, 'pointer', return_value={}) as pointer:
+            result = posix_game.ui_captures(g, None, {'captures': {}})
+        self.assertEqual(result['result'], 'PASS')
+        self.assertEqual([c.args[0] for c in g.command.call_args_list],
+                         ['iclick 12 1', 'iclick 5 0', 'iclick 12 0', 'iclick 6 0', 'iclick 26 0'])
+        pointer.assert_any_call(g, fg.MAIN, 0.25, 1 / 3)
+        clicks = [c.args for c in pointer.call_args_list if c.args[-1] == 'lclick']
+        self.assertEqual(clicks, [(g, fg.GAME, 0.44, 0.47, 'lclick')])
+
+    def test_disabled_hud_keeps_screen_event(self):
+        g = game(state(fg.GAME), state(fg.PAUSE, command=7), verdict='screen-event')
+        a = SimpleNamespace(config=['ui_iced.hud=false'])
+        fg.press_hud(g, a, {}, 'hud_options', fg.EV['mg_options'], (fg.PAUSE,), 'pause')
+        g.command.assert_called_once_with(f'screenevent {fg.GAME} {fg.EV["mg_options"]}')
+
+    def test_terrain_tab_receives_click_under_elevation_help_label(self):
+        form = fg.EDITOR_FORMS[0]
+        st = state(form, command=7)
+        st['iced'] = {11: dict(key='se_tab_terrain', rect=(88, 735, 32, 32)),
+                      24: dict(key='editor_help_label', rect=(60, 737, 58, 15))}
+        g = game(st, st)
+        fg.pclick(g, form, 103, 750, 'terrain', settle=0)
+        self.assertEqual([c.args[0] for c in g.command.call_args_list],
+                         [f'pointer {form} 103 750 0', f'iclick {form} 11'])
+
+
+if __name__ == '__main__':
+    unittest.main()

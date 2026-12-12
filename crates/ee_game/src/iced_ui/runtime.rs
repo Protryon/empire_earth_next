@@ -45,6 +45,7 @@ pub(super) enum Screen {
     LanLobby(Box<lan_lobby::LanLobbyScreen>),
     WonInternet(Box<won_internet::WonRootScreen>),
     WonDialogs(Box<won_dialogs::WonDialogsScreen>),
+    WonStartupError(won_dialogs::StartupError),
     WonStaging(Box<won_staging::WonStagingScreen>),
     ModalDialog(Box<modal_dialog::ModalDialogScreen>),
 }
@@ -83,7 +84,7 @@ impl Screen {
             Screen::EditorTriggers(_) => ScreenId::EditorTriggers,
             Screen::LanLobby(_) => ScreenId::LanLobby,
             Screen::WonInternet(_) => ScreenId::WonInternet,
-            Screen::WonDialogs(_) => ScreenId::WonDialogs,
+            Screen::WonDialogs(_) | Screen::WonStartupError(_) => ScreenId::WonDialogs,
             Screen::WonStaging(_) => ScreenId::WonStaging,
             Screen::ModalDialog(_) => ScreenId::ModalDialog,
         }
@@ -122,6 +123,7 @@ impl Screen {
             | Screen::EditorSubscreens(_)
             | Screen::CampaignEditor(_)
             | Screen::EditorTriggers(_)
+            | Screen::WonStartupError(_)
             | Screen::WonDialogs(_)
             | Screen::ModalDialog(_) => Vec::new(),
         }
@@ -156,6 +158,7 @@ impl Screen {
             Screen::EditorTriggers(et) => et.view::<ee_iced::Renderer>(size).map(ScreenMessage::EditorTriggers),
             Screen::LanLobby(l) => l.view::<ee_iced::Renderer>(size).map(ScreenMessage::LanLobby),
             Screen::WonInternet(w) => w.view::<ee_iced::Renderer>(size).map(ScreenMessage::WonInternet),
+            Screen::WonStartupError(w) => w.view::<ee_iced::Renderer>(size).map(ScreenMessage::WonDialogs),
             Screen::WonDialogs(w) => w.view::<ee_iced::Renderer>(size).map(ScreenMessage::WonDialogs),
             Screen::WonStaging(w) => w.view::<ee_iced::Renderer>(size).map(ScreenMessage::WonStaging),
             Screen::ModalDialog(m) => m.view::<ee_iced::Renderer>(size).map(ScreenMessage::ModalDialog),
@@ -266,6 +269,9 @@ impl Screen {
             (Screen::CampaignEditor(s), ScreenMessage::CampaignEditor(m)) => editor::campaign_editor(s, m),
             (Screen::LanLobby(s), ScreenMessage::LanLobby(m)) => lobby::lan_lobby(s, m),
             (Screen::WonInternet(s), ScreenMessage::WonInternet(m)) => lobby::won_internet(s, m),
+            (Screen::WonStartupError(_), ScreenMessage::WonDialogs(won_dialogs::Message::ErrorBack)) => {
+                vec![lobby::LobbyAction::WonDialogs(won_dialogs::Action::DismissDialog).into()]
+            }
             (Screen::WonDialogs(s), ScreenMessage::WonDialogs(m)) => lobby::won_dialogs(s, m),
             (Screen::WonStaging(s), ScreenMessage::WonStaging(m)) => lobby::won_staging(s, m),
             _ => Vec::new(),
@@ -950,6 +956,10 @@ impl Runtime {
                 Ok(())
             }
             OpenedTexts::WonDialogs(snap) => {
+                if let won_dialogs::WonDialog::StartupError(error) = snap.dialog {
+                    self.install(Screen::WonStartupError(error));
+                    return Ok(());
+                }
                 if let Some(Screen::WonDialogs(w)) = self.layer_mut(ScreenId::WonDialogs) {
                     w.set_snapshot(*snap);
                     return Ok(());
@@ -1443,4 +1453,20 @@ fn graphics_shutdown_clears_the_runtime_even_if_called_twice() {
     RUNTIME.with_borrow(|slot| assert!(slot.is_none()));
     release_graphics_runtime();
     RUNTIME.with_borrow(|slot| assert!(slot.is_none()));
+}
+
+#[test]
+fn won_dialogs_startup_error_needs_no_skin_and_dismisses_through_the_lobby() {
+    use super::actions::LobbyAction;
+    let mut rt = Runtime::new();
+    let error =
+        won_dialogs::StartupError { title: "Lobby Error".into(), details: "Invalid resources".into(), ok: "Ok".into() };
+    let snap = won_dialogs::Snapshot { dialog: won_dialogs::WonDialog::StartupError(error), ..Default::default() };
+    rt.open_screen(OpenedTexts::WonDialogs(Box::new(snap))).unwrap();
+    assert!(rt.won_dialogs_assets.is_none());
+    let screen = rt.layer_mut(ScreenId::WonDialogs).unwrap();
+    assert_eq!(
+        screen.update(ScreenMessage::WonDialogs(won_dialogs::Message::ErrorBack)),
+        vec![ScreenAction::Lobby(LobbyAction::WonDialogs(won_dialogs::Action::DismissDialog))]
+    );
 }

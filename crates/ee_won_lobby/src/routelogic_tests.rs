@@ -617,6 +617,15 @@ fn restriction_rows_are_scoped_to_the_query_room_and_list_kind() {
     assert!(lg.restrictions().is_empty());
     lg.remove_restriction(rows[1].key);
     assert_eq!(made(Op::ConnMuteByWonId).len(), 1);
+    lg.room_restrictions().server_wide = true;
+    let revision = lg.room_restrictions().revision;
+    assert!(lg.accept_restrictions(revision, true, vec![row(73)]));
+    let key = lg.restrictions()[0].key;
+    assert!(key.server_wide);
+    lg.remove_restriction(crate::lanview::RestrictionKey { server_wide: false, ..key });
+    assert_eq!(lg.restrictions().len(), 1);
+    lg.remove_restriction(key);
+    assert_eq!(made(Op::ConnMuteByWonId)[1], [44, 65535, 73, 0, 0]);
     lg.release_all();
 }
 

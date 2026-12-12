@@ -21,9 +21,11 @@ use crate::guihost::{EeWonCtVirt, EeWonGuiHostFn, EeWonGuiOp as Op};
 
 const FLAG_PARENT_DRAG: isize = 0x20;
 const FLAG_DISABLED: isize = 0x80;
+#[cfg(test)]
 const EVENT_BUTTON_PRESSED: isize = 15;
 const EVENT_INPUT_RETURN: isize = 20;
 const KEY_ENTER: i32 = 13;
+#[cfg(test)]
 const KEY_ESCAPE: i32 = 27;
 
 /// The inward calls (the C++ shell's virtuals and methods).
@@ -275,14 +277,17 @@ impl EeWonDialog {
         if self.ct().key_down(key) {
             return true;
         }
+        #[cfg(test)]
         let (end, id) = {
             let s = self.st.borrow();
             (s.end_on_escape, s.escape_id)
         };
+        #[cfg(test)]
         if key == KEY_ESCAPE && end {
             self.op(Op::DlgEndDialog, id as isize, self.me(), 0, 0);
             return true;
-        } else if key == KEY_ENTER {
+        }
+        if key == KEY_ENTER {
             return self.activate_default_button();
         }
         false
@@ -292,6 +297,7 @@ impl EeWonDialog {
         if !self.ct().can_close() {
             return false;
         }
+        #[cfg(test)]
         if self.op(Op::DlgIsModal, 0, 0, 0, 0) != 0 {
             let (end, id) = {
                 let s = self.st.borrow();
@@ -321,6 +327,7 @@ impl EeWonDialog {
             self.activate_default_button();
             return;
         }
+        #[cfg(test)]
         if kind == EVENT_BUTTON_PRESSED && self.op(Op::DlgEventButtonFlags, event, 0, 0, 0) & 0x100 != 0 {
             let id = self.op(Op::EventCompControlId, event, 0, 0, 0);
             self.op(Op::DlgEndDialog, id, 0, 0, 0);

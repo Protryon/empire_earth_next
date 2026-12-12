@@ -44,6 +44,7 @@ mod ty {
     pub(crate) const AUTO_SELECT_LIST_BOX: u32 = T::kDbControlAutoSelectListBox as u32;
     pub(crate) const RADIO_BUTTON: u32 = T::kDbControlRadioButton as u32;
     pub(crate) const RADIO_TAB: u32 = T::kDbControlRadioTab as u32;
+    #[cfg(test)]
     pub(crate) const STATUS_BAR: u32 = T::kDbControlStatusBar as u32;
     pub(crate) const HORIZONTAL_SCROLL_BAR: u32 = T::kDbControlHorizontalScrollBar as u32;
     pub(crate) const TEXT_LABEL: u32 = T::kDbControlTextLabel as u32;
@@ -62,6 +63,7 @@ mod ty {
     pub(crate) const MOVIE: u32 = T::kDbControlMovie as u32;
     pub(crate) const LINE_GRAPH: u32 = T::kDbControlLineGraph as u32;
     pub(crate) const DUAL_BUTTON: u32 = T::kDbControlDualButton as u32;
+    #[cfg(test)]
     pub(crate) const FILE_COMBO_BOX: u32 = T::kDbControlFileComboBox as u32;
     pub(crate) const STATUS_BUTTON: u32 = T::kDbControlStatusButton as u32;
 }
@@ -112,6 +114,7 @@ pub enum EeUiTableKind {
     DualButton = 4,
     CheckBox = 5,
     ComboBox = 6,
+    #[cfg(test)]
     FileComboBox = 7,
     EditBox = 8,
     FileListBox = 9,
@@ -233,11 +236,17 @@ pub enum EeUiTableSet {
     SliderRange = 26,
     SliderValue = 27,
     SliderPage = 28,
+    #[cfg(test)]
     StatusRange = 29,
+    #[cfg(test)]
     StatusValue = 30,
+    #[cfg(test)]
     StatusColor = 31,
+    #[cfg(test)]
     StatusOpacity = 32,
+    #[cfg(test)]
     StatusText = 33,
+    #[cfg(test)]
     StatusFocusedColor = 34,
     LabelNumber = 35,
     LabelAlign = 36,
@@ -260,6 +269,7 @@ const TEXT_EDIT: isize = 3;
 const TEXT_LIST: isize = 4;
 const TEXT_RADIO: isize = 5;
 const TEXT_LABEL: isize = 6;
+#[cfg(test)]
 const TEXT_STATUS: isize = 7;
 
 /// The inward calls (the C++ shim's methods).
@@ -615,6 +625,7 @@ impl EeUiControlsTable {
         ctl
     }
 
+    #[cfg(test)]
     fn create_file_combo_box(&self, m: isize, r: UiRect) -> isize {
         let form = self.form(m);
         let strings = self.op(Op::TblStringsNew, 0, 0, 0, m);
@@ -772,6 +783,7 @@ impl EeUiControlsTable {
         ctl
     }
 
+    #[cfg(test)]
     fn create_status_bar(&self, m: isize, r: UiRect) -> isize {
         let form = self.form(m);
         let d = self.data();
@@ -848,6 +860,7 @@ impl EeUiControlsTable {
             }
             ty::LIST_BOX | ty::AUTO_SELECT_LIST_BOX => self.create_list_box(m, r),
             ty::RADIO_BUTTON | ty::RADIO_TAB => self.create_radio_button(m, r),
+            #[cfg(test)]
             ty::STATUS_BAR => self.create_status_bar(m, r),
             ty::HORIZONTAL_SCROLL_BAR | ty::VERTICAL_SCROLL_BAR => self.create_scroll_bar(m, r),
             ty::TEXT_LABEL
@@ -858,6 +871,7 @@ impl EeUiControlsTable {
             | ty::MULTI_LINE_HELP_TEXT_LABEL => self.create_text_label(m, r),
             ty::HORIZONTAL_SLIDER | ty::VERTICAL_SLIDER => self.create_slider(m, r),
             ty::FILE_LIST_BOX => self.create_file_list_box(m, r),
+            #[cfg(test)]
             ty::FILE_COMBO_BOX => self.create_file_combo_box(m, r),
             ty::SCROLLING_TEXT_LABEL => self.create_scrolling_label(m, r),
             // no control: the original made a UIMovie playing the record's file; movies left the game (2026-11-17)

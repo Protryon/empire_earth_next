@@ -62,7 +62,9 @@ pub enum EeWonLobbyCtlKind {
     InitFailed = 20,
     /// MOTDCtrl
     Motd = 21,
+    #[cfg(test)]
     LoginScreen = 22,
+    #[cfg(test)]
     DirectConnect = 23,
     /// RoomLabelCtrl
     RoomLabel = 24,
@@ -1065,8 +1067,10 @@ pub enum EeWonLobbyCtlOp {
     /// `((ScreenContainer*)a)->ShowScreen((Component*)b, c != 0)`.
     ScreenShow,
     /// `((ServerListCtrl*)a)->GetSelGame()`.
+    #[cfg(test)]
     ListSelGame,
     /// `this->DeliverEvent(new ChangeDirectConnectEvent(a, (LobbyGame*)b), false)`.
+    #[cfg(test)]
     DeliverDirectConnect,
     /// `((Label*)a)->SetText(LobbyFormatString3(GUIString(b), the texts at (const intptr_t*)c), true)`.
     LabelSetFormat3,
@@ -1445,7 +1449,9 @@ pub(crate) fn slot_of(kind: Kind) -> usize {
         Kind::LoginStatus => 162,
         Kind::InitFailed => 163,
         Kind::Motd => 166,
+        #[cfg(test)]
         Kind::LoginScreen => 167,
+        #[cfg(test)]
         Kind::DirectConnect => 173,
         Kind::RoomLabel => 176,
         _ => 0,
@@ -1718,20 +1724,6 @@ pub struct EeWonLobbyCtl {
     is_host: Cell<bool>,
     /// GameBrowserCtrl's `mHomeLocation` (a held `GUIStringData*`; 0: the constructor's empty text)
     home: Cell<isize>,
-    /// GameBrowserCtrl's page as a model (P3-6 step 4): what its browser shows, read by the external UI
-    page: ee_won_core::handles::StateCell<BrowserPage>,
-    /// GameStagingCtrl's bottom tab as a model (P3-6 step 5; its `BottomTabCtrl` mirrors it)
-    bottom_tab: Cell<crate::lanview::StagingBottomTab>,
-}
-
-/// A browser control's page (GameBrowserCtrl's, P3-6 step 4): its location and its text as the browser shows it.
-/// The control's logic keeps it (reset, home, refresh); the browser component only mirrors it.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub struct BrowserPage {
-    /// the location (`wchar_t` units; empty: none, after a reset)
-    pub location: Vec<u32>,
-    /// the text shown
-    pub text: String,
 }
 
 /// Typed shared reference to a lobby control object.
@@ -1757,78 +1749,6 @@ pub fn lookup(id: isize) -> Option<LobbyCtlRef> {
     let weak = BY_ID.lock().unwrap_or_else(|e| e.into_inner()).as_ref()?.get(&(id as usize))?.clone();
     weak.upgrade().map(LobbyCtlRef)
 }
-
-/// The game room's Game Type set to `selection` as its combo box sets it (`ChangeGameType`: a saved game through
-/// the file dialog), on the options panel of the game this player is in.
-pub(crate) fn choose_game_type(choice: crate::lanview::StagingGameType) {
-    let panels: Vec<Arc<EeWonLobbyCtl>> = {
-        let guard = BY_ID.lock().unwrap_or_else(|e| e.into_inner());
-        let Some(map) = guard.as_ref() else { return };
-        map.values().filter_map(Weak::upgrade).filter(|c| c.kind == Kind::GameOptions && c.in_game.get()).collect()
-    };
-    for panel in panels {
-        let combo = panel.option_combo(0);
-        if combo == 0 {
-            continue;
-        }
-        // the choice is the model's (P3-6 step 5): given, not read back from the combo box, which mirrors it
-        let game = panel.op(Op::MyGame, 0, 0, 0);
-        if game == 0 {
-            return;
-        }
-        let old = panel.game(game, GC::GetOption, 0, 0) as i32;
-        panel.op(Op::ComboSetSel, combo, choice.raw(), 0);
-        panel.game_type_chosen(game, old, choice == crate::lanview::StagingGameType::SavedGame);
-        return;
-    }
-}
-
-/// The live staging controls in a game.
-fn staging_controls() -> Vec<Arc<EeWonLobbyCtl>> {
-    let guard = BY_ID.lock().unwrap_or_else(|e| e.into_inner());
-    guard
-        .as_ref()
-        .map(|all| {
-            all.values().filter_map(Weak::upgrade).filter(|c| c.kind == Kind::Staging && c.in_game.get()).collect()
-        })
-        .unwrap_or_default()
-}
-
-/// The staging room's bottom tab (`Game Options` / `Team Chat`): the model of the staging control in a game
-/// (P3-6 step 5), Game Options without one.
-pub(crate) fn staging_bottom_tab() -> crate::lanview::StagingBottomTab {
-    staging_controls().first().map_or(Default::default(), |c| c.bottom_tab.get())
-}
-
-/// The staging room's bottom tab selected: the staging control's model, its `BottomTabCtrl` mirroring it.
-pub(crate) fn select_staging_bottom_tab(tab: crate::lanview::StagingBottomTab) {
-    let Some(ctl) = staging_controls().into_iter().next() else { return };
-    ctl.bottom_tab.set(tab);
-    let Some(container) = ee_won_gui::registry::lookup_arc::<ee_won_gui::ctobj::EeWonContainer>(ctl.ctl as isize)
-    else {
-        return;
-    };
-    if let Some(ctrl) =
-        container.children().into_iter().find_map(ee_won_gui::registry::lookup_arc::<ee_won_gui::tabobj::EeWonTabCtrl>)
-    {
-        ctrl.call(ee_won_gui::tabobj::EeWonTabCall::SetCurTab, tab as isize, 1);
-    }
-}
-
-/// A lobby options button's control id (LobbyOptionsCtrl.cpp's InitComponent) and the member that shows it.
-const OPTION_BUTTONS: [(isize, usize); 11] = [
-    (1, O_AUTO_PING),
-    (2, O_CHAT_SFX),
-    (3, O_CROSS),
-    (4, O_AUTO_AFK),
-    (5, O_MUSIC),
-    (6, O_LOBBY_SFX),
-    (10, O_CONFIRM),
-    (11, O_IN_PROGRESS),
-    (12, O_STAGING_SFX),
-    (0x30d55, O_DIRTY_WORDS),
-    (0x30d56, O_ANONYMOUS),
-];
 
 /// `LobbyOptionsCtrl::HandleButton`'s check box arms (the button with control id `id` checked or not) over the
 /// control's ops `op`: the preference saved and applied (the music stopped or resumed, the click sound muted ...).
@@ -1896,14 +1816,9 @@ fn apply_check(op: &dyn Fn(Op, isize, isize, isize) -> isize, id: isize, checked
     })
 }
 
-/// An option set as a person's click on its check box does (`LobbyOptionsCtrl::HandleButton` of the button with
-/// control id `id`): the option saved and applied over the game's ops (P3-6 step 4: the options' model is the
-/// preferences, so no options tab need be up), then a live options tab's check box (the LAN one first) showing it,
-/// set without its event as the tab's own refresh sets it. False when `id` is none of the check boxes.
+/// Apply the model's option directly to preferences and the lobby's sound and event
+/// handlers. The LAN and Internet screens read the result in their next snapshot.
 pub(crate) fn apply_lobby_option(id: isize, checked: bool) -> bool {
-    let Some(&(_, member)) = OPTION_BUTTONS.iter().find(|b| b.0 == id) else { return false };
-    // [`apply_check`]'s ops answered by the game without an options control: the preference, the lobby's sounds
-    // and its event broadcast
     let game_op = |op: Op, a: isize, b: isize, c: isize| {
         if op == Op::BroadcastLobbyEvent {
             crate::gameprv::ee_won_lobby_broadcast_lobby_event(a as i32, b != 0);
@@ -1911,21 +1826,7 @@ pub(crate) fn apply_lobby_option(id: isize, checked: bool) -> bool {
         }
         crate::persistobj::game_ctl_op(op, a, b).or_else(|| crate::lobbytext::ctl_op(op, a, b, c)).unwrap_or(0)
     };
-    apply_check(&game_op, id, checked as isize);
-    let ctl = {
-        let guard = BY_ID.lock().unwrap_or_else(|e| e.into_inner());
-        let live: Vec<Arc<EeWonLobbyCtl>> =
-            guard.as_ref().map(|all| all.values().filter_map(Weak::upgrade).collect()).unwrap_or_default();
-        live.iter()
-            .find(|c| c.kind == Kind::LanOptions)
-            .or_else(|| live.iter().find(|c| c.kind == Kind::NetOptions))
-            .cloned()
-    };
-    // the tab's check box mirrors it (set without its event, as the tab's own refresh sets it)
-    if let Some(ctl) = ctl {
-        ctl.op(Op::ButtonSetCheck, ctl.m(member), checked as isize, 0);
-    }
-    true
+    apply_check(&game_op, id, checked as isize).is_some()
 }
 
 impl LobbyCtlRef {
@@ -1999,8 +1900,6 @@ impl EeWonLobbyCtl {
             my_slot: Cell::new(-1),
             is_host: Cell::new(false),
             home: Cell::new(0),
-            page: Default::default(),
-            bottom_tab: Cell::new(Default::default()),
             ext: Ext::new(kind),
         }
     }
@@ -2147,13 +2046,11 @@ impl EeWonLobbyCtl {
                 unsafe { ee_won_gui::ctobj::ee_won_ct_show_screen(a as *mut c_void, cur, b as *mut c_void, c != 0) };
                 0
             }
-            // `WONBrowserGo(aComp, GUIString(home))`: the page kept by the control (its model) and shown
+            // `WONBrowserGo(aComp, GUIString(home))`: navigate to the control's home page
             Op::BrowserGoHome => {
                 let home = self.call(EeWonLobbyCtlCall::Home, 0, 0, 0);
                 let location = crate::lobbytext::units(home);
-                if a == self.m(B_BROWSER) {
-                    self.go_page(&location);
-                } else if let Some(br) = ee_won_gui::browserobj::lookup(a) {
+                if let Some(br) = ee_won_gui::browserobj::lookup(a) {
                     br.go(&location);
                 }
                 0
@@ -2323,13 +2220,7 @@ impl EeWonLobbyCtl {
 
     fn reset_browser(&self) {
         self.op(Op::BrowserReset, self.m(B_BROWSER), 0, 0);
-        *self.page.borrow_mut() = BrowserPage::default();
         self.is_reset.set(true);
-    }
-
-    /// The page the control shows (its model: P3-6 step 4).
-    pub(crate) fn page(&self) -> BrowserPage {
-        self.page.borrow().clone()
     }
 
     /// The page shown once the control is shown after a reset (what `Paint` does on the first paint): its home.
@@ -2338,23 +2229,6 @@ impl EeWonLobbyCtl {
             self.is_reset.set(false);
             self.go_home();
         }
-    }
-
-    /// The control's page read again (`Refresh`), the browser showing it.
-    pub(crate) fn refresh_page(&self) {
-        let location = self.page.borrow().location.clone();
-        if !location.is_empty() {
-            self.go_page(&location);
-        }
-    }
-
-    /// The page at `location` (`wchar_t` units) kept and shown by the control's browser (the game's `Go`).
-    fn go_page(&self, location: &[u32]) {
-        let Some(br) = ee_won_gui::browserobj::lookup(self.m(B_BROWSER)) else { return };
-        let text = br.page_for(location);
-        *self.page.borrow_mut() =
-            BrowserPage { location: location.to_vec(), text: text.iter().filter_map(|&u| char::from_u32(u)).collect() };
-        br.show_page(location, &text);
     }
 
     fn go_home(&self) {
@@ -3516,11 +3390,6 @@ pub(crate) fn ee_won_lobbyctl_make(kind: EeWonLobbyCtlKind, host: EeWonLobbyCtlH
 pub(crate) fn ee_won_lobbyctl_of(c: *const c_void, kind: u32) -> Option<LobbyCtlRef> {
     let ctl = ee_won_gui::compmade::sub_of_arc::<EeWonLobbyCtl>(c as isize)?;
     (kind == u32::MAX || ctl.kind as u32 == kind).then_some(LobbyCtlRef(ctl))
-}
-
-/// Looks up a Rust-made `EeWonLobbyCtl` by its component handle (`isize`).
-pub(crate) fn lobbyctl_of_handle(comp: isize) -> Option<LobbyCtlRef> {
-    ee_won_gui::compmade::sub_of_arc::<EeWonLobbyCtl>(comp).map(LobbyCtlRef)
 }
 
 /// `new LobbyRustDialogCtrl(kind)`: a Rust-made Dialog with the kind's Rust control over `host`.

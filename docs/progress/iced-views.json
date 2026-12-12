@@ -1237,7 +1237,7 @@
         }
       ],
       "golden": "lan_lobby_browser",
-      "simulator_test": "lan_lobby_tests::pixels_of_the_browser_the_forms_and_the_game_room",
+      "simulator_test": "lan_lobby_tests::pixels_of_the_browser_and_forms",
       "exclusion_reason": null,
       "code": [
         "screen:LanLobby",
@@ -1269,7 +1269,7 @@
       "milestone": "host-create-dialog",
       "exercise": "won",
       "golden": "lan_lobby_create_modal",
-      "simulator_test": "lan_lobby_tests::pixels_of_the_browser_the_forms_and_the_game_room",
+      "simulator_test": "lan_lobby_tests::pixels_of_the_browser_and_forms",
       "exclusion_reason": null,
       "code": [
         "lan_view:CreateModal"
@@ -1284,7 +1284,7 @@
       "milestone": "joiner-lan-password",
       "exercise": "won",
       "golden": "lan_lobby_password",
-      "simulator_test": "lan_lobby_tests::pixels_of_the_browser_the_forms_and_the_game_room",
+      "simulator_test": "lan_lobby_tests::pixels_of_the_browser_and_forms",
       "exclusion_reason": null,
       "code": [
         "lan_view:PasswordPrompt"
@@ -1303,6 +1303,21 @@
       "exclusion_reason": null,
       "code": [
         "won_root_tab:DirectConnect"
+      ]
+    },
+    {
+      "id": "won_dialog_create_game",
+      "screen": "won_dialogs",
+      "form_id": null,
+      "view": "WON Internet Host Game dialog",
+      "fixture_reach": "From the Internet lobby, press won_game_host and accept any firewall warning to open the staging host form.",
+      "milestone": null,
+      "exercise": null,
+      "golden": "won_dialog_create_game",
+      "simulator_test": "won_dialogs_tests::pixels_message_boxes_and_prompts_golden_hashes",
+      "exclusion_reason": "The frozen WON run has no Internet Host Game capture. Its host-create-dialog shows the LAN browser's name and password form, which submits a preset and bypasses the staging dialog in stagingobj::host_certified. The original renderer for the Internet access and skill controls has been removed, so forcing the current dialog cannot produce the matching original frame for a parity comparison.",
+      "code": [
+        "won_dialog:CreateGame"
       ]
     },
     {
@@ -1492,7 +1507,6 @@
       "exclusion_reason": null,
       "code": [
         "screen:WonStaging",
-        "lan_view:Staging",
         "staging_tab:GameOptions"
       ]
     },

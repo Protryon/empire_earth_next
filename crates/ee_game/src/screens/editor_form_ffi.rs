@@ -99,6 +99,19 @@ pub(crate) fn update_model(shell: usize, edit: impl FnOnce(&mut EditorModel)) {
     read_editor(shell, |form| edit(&mut form.model.lock()));
 }
 
+pub(crate) fn edit_clause(edit: crate::screens::editor_trigger::ClauseEdit) {
+    let form = crate::screens::ui_objects::editor_form() as usize;
+    let mut action = None;
+    update_model(form, |model| action = model.trigger_rows.edit(edit));
+    if let Some(action) = action {
+        crate::screens::editor_tabsx::statement_action(form, action);
+    }
+}
+
+pub(crate) fn change_trigger_options(update: impl FnOnce(&mut crate::screens::editor_trigger::TriggerOptions)) {
+    update_model(crate::screens::ui_objects::editor_form() as usize, |model| update(&mut model.trigger_options));
+}
+
 /// Update one field without holding a model lock across any callbacks.
 pub(crate) fn set_trigger_text(description: bool, bytes: &[u8]) {
     read_editor(crate::screens::ui_objects::editor_form() as usize, |form| {
@@ -303,10 +316,4 @@ pub unsafe fn ee_screens_sefm_call(
 /// result.
 pub(crate) fn save_triggers() -> i32 {
     EditorForm::save_triggers(&mut Host)
-}
-
-/// EE-SIM still issues control queries against these panels. The graphical iced editor
-/// only needs the two world paint areas, which remain on the game form.
-pub(crate) fn model_panels() -> bool {
-    ee_base::plat_core::sim::gPlatSimMode.get() == 0
 }

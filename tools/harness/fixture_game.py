@@ -41,7 +41,7 @@ fixture_driver.py's, shared with posix_game.py.
                PASS", "EDITOR MAP PASS", issue #8), then a scenario built through the fixture's editorstep (a patch
                of Sand - Medium, a citizen, mines through the unit tab's ghosts), its Test (the game view must show
                no sky through the terrain) and Return to Editor (the game must live on: "EDITOR TEST PASS"), then
-               the exit without saving (the form's destructor) back to a menu (the fixture's clickevent and
+               the exit without saving (the form's destructor) back to a menu (the fixture's iclick and
                screenevent commands); then the Campaign Editor from the editors' menu:
                two scenarios added (synthetic ones the run stages in Data/Scenarios, tools/harness/synth_scenario.py
                from the tree's Pacific campaign), the campaign named (the fixture's medit: the editor is model-backed) and saved, a new
@@ -278,52 +278,6 @@ def milestone(g, results, name, form, check=None, minimap=False, differ=None, vi
     return pixels
 
 
-def trigger(g, form, control, then_form, what, timeout=60):
-    """A click the fixture must execute ('triggered'), then the form expected on top."""
-    seq = g.command(f'click {form} {control}')
-    st = g.wait(lambda s: s['command'] >= seq and s['form'] == then_form, what, timeout)
-    end = time.monotonic() + 5
-    while g.verdict(seq) is None and time.monotonic() < end:
-        time.sleep(0.1)
-    verdict = g.verdict(seq)
-    if verdict != 'triggered':
-        raise RuntimeError(f'{what}: the fixture says {verdict!r} for click {form} {control}')
-    g.note(f'UI {what}: form {form} control {control} -> form {then_form}')
-    return st
-
-
-def menu_trigger(g, control, then_form, what, form=MAIN, iced_key=None, timeout=60):
-    """A menu button: the iced screen's (iclick, when the form is drawn by iced: config ui_iced.*) or the
-    toolkit form's (click). When iced_key is given, looks up the probed widget by key; otherwise uses control."""
-    st = g.wait(lambda s: s['form'] == form, f'form {form}', 60)
-    end = time.monotonic() + 3   # an iced screen lists its widgets after its first frame
-    while (not st['iced'] or (iced_key is not None and not any(w['key'] == iced_key for w in st['iced'].values()))) \
-            and time.monotonic() < end:
-        time.sleep(0.2)
-        st = g.state()
-    if not st['iced']:
-        return trigger(g, form, control, then_form, what, timeout=timeout)
-    if iced_key is not None:
-        match = [idx for idx, w in st['iced'].items() if w['key'] == iced_key]
-        if not match:
-            raise RuntimeError(f'{what}: no iced widget with key {iced_key!r} on form {form}: {st["iced"]}')
-        iced_idx = match[0]
-        key = iced_key
-    else:
-        iced_idx = control
-        key = st['iced'][control]['key']
-    seq = g.command(f'iclick {form} {iced_idx}')
-    st = g.wait(lambda s: s['command'] >= seq and s['form'] == then_form, what, timeout)
-    end = time.monotonic() + 5
-    while g.verdict(seq) is None and time.monotonic() < end:
-        time.sleep(0.1)
-    verdict = g.verdict(seq)
-    if verdict != 'iced-clicked':
-        raise RuntimeError(f'{what}: the fixture says {verdict!r} for iclick {form} {iced_idx} ({key})')
-    g.note(f'UI {what}: iced form {form} {key} -> form {then_form}')
-    return st
-
-
 def input_check(g):
     """F3 (the game form's pause hot key) twice, posted to the game window as WM_KEYDOWN/UP (Windows) or via XTest
     (Linux/Xvfb): paused, then running again, read from the fixture's telemetry -> evidence; raises on failure
@@ -490,22 +444,22 @@ def sp_shells(g, _a, summary):
     """Walks the Single Player shell screens: Campaign Picker (8), Load Game (13), and Scenario Picker (20)."""
     results = summary['milestones']
     PLAY_CAMPAIGN, SP_LOAD, SCENARIO_LOAD = 8, 13, 20
-    menu_trigger(g, 0, SINGLE, 'single player')
+    press(g, None, MAIN, 'single_player', (SINGLE,), 'single player')
     milestone(g, results, 'single-player', SINGLE)
 
-    menu_trigger(g, 2, PLAY_CAMPAIGN, 'campaign picker', form=SINGLE, iced_key='campaign')
+    press(g, None, SINGLE, 'campaign', (PLAY_CAMPAIGN,), 'campaign picker')
     milestone(g, results, 'campaign-picker', PLAY_CAMPAIGN)
-    menu_trigger(g, 9, SINGLE, 'single player from campaign', form=PLAY_CAMPAIGN, iced_key='back')
+    press(g, None, PLAY_CAMPAIGN, 'back', (SINGLE,), 'single player from campaign')
 
-    menu_trigger(g, 4, SP_LOAD, 'load game', form=SINGLE, iced_key='load_game')
+    press(g, None, SINGLE, 'load_game', (SP_LOAD,), 'load game')
     time.sleep(0.5)   # async SPL_LOAD_SCREEN file-list fill
     milestone(g, results, 'load-game', SP_LOAD)
-    menu_trigger(g, 2, SINGLE, 'single player from load game', form=SP_LOAD, iced_key='cancel')
+    press(g, None, SP_LOAD, 'cancel', (SINGLE,), 'single player from load game')
 
-    menu_trigger(g, 3, SCENARIO_LOAD, 'scenario picker', form=SINGLE, iced_key='scenario')
+    press(g, None, SINGLE, 'scenario', (SCENARIO_LOAD,), 'scenario picker')
     time.sleep(0.5)   # async SCL_LOAD_SCREEN file-list fill
     milestone(g, results, 'scenario-picker', SCENARIO_LOAD)
-    menu_trigger(g, 1, SINGLE, 'single player from scenario', form=SCENARIO_LOAD, iced_key='cancel')
+    press(g, None, SCENARIO_LOAD, 'cancel', (SINGLE,), 'single player from scenario')
     summary['result'] = 'PASS'
 
 
@@ -534,23 +488,23 @@ def iced_layers_settle(g, form, screen, what, timeout=30):
 def tour(g, a, summary):
     results = summary['milestones']
     if a.exercise == 'tour':
-        menu_trigger(g, 3, SETTINGS, 'game settings')
+        press(g, None, MAIN, 'game_settings', (SETTINGS,), 'game settings')
         milestone(g, results, 'settings-video', SETTINGS)
-        menu_trigger(g, 2, SETTINGS, 'audio tab', form=SETTINGS, iced_key='audio_tab')
+        press(g, None, SETTINGS, 'audio_tab', (SETTINGS,), 'audio tab')
         milestone(g, results, 'settings-audio', SETTINGS)
-        menu_trigger(g, 3, SETTINGS, 'interface tab', form=SETTINGS, iced_key='interface_tab')
+        press(g, None, SETTINGS, 'interface_tab', (SETTINGS,), 'interface tab')
         milestone(g, results, 'settings-interface', SETTINGS)
-        menu_trigger(g, 19, MAIN, 'settings closed', form=SETTINGS, iced_key='cancel')
+        press(g, None, SETTINGS, 'cancel', (MAIN,), 'settings closed')
         milestone(g, results, 'settings-closed', MAIN)
-    menu_trigger(g, 0, SINGLE, 'single player')
+    press(g, None, MAIN, 'single_player', (SINGLE,), 'single player')
     milestone(g, results, 'single-player', SINGLE)
-    menu_trigger(g, 1, LOBBY, 'random map setup', form=SINGLE, iced_key='random_map')
+    press(g, None, SINGLE, 'random_map', (LOBBY,), 'random map setup')
     milestone(g, results, 'random-map-setup', LOBBY)
     time.sleep(5)   # local-server readiness and queued lobby updates
     if a.lobby or a.lobby_check:   # the lobby set up as ai-game's (e.g. --lobby-check 215=1: Reveal Map)
         summary['lobby'] = fixture_driver.setup_lobby(g, a)
     fixture_driver._command(g, f'halt {LOBBY} 0 {TOUR_HALT_GAMEPLAY_PT}', ('halted',), 'halt for gameplay')
-    menu_trigger(g, 10, GAME, 'the game form', form=LOBBY, iced_key='start_game', timeout=150)
+    press(g, None, LOBBY, 'start_game', (GAME,), 'the game form', timeout=150)
     g.note('UI ACTION Start Game queued')
     st = g.wait(lambda s: s['telemetry'].get('map') and s['telemetry'].get('ticks', 0) >= TOUR_HALT_GAMEPLAY_PT,
                 f'PT {TOUR_HALT_GAMEPLAY_PT}', 180)
@@ -622,20 +576,20 @@ def tour(g, a, summary):
     summary['result'] = 'PASS'
 
 
-# the editor exercise: the menus' screen events (ee_screens menus.rs), the editors' sub-menu, the editor form (no form
+# the editor exercise: the editors' sub-menu, the editor form (no form
 # id: UIForm id -1 as the fixture prints it), the exit question's "exit without saving" (scenario_editor.rs)
-EDITORS_OPEN, EDITORS_SCENARIO_EDITOR, EDITORS = 0x0901, 0x0902, 9
+EDITORS = 9
 EDITOR_FORMS = (0xffffffff, 0xffffffffffffffff)
 EXIT_WITHOUT_SAVING = 0x242d
 
 
 # the campaign editor step (form 24, ee_screens campaign_editor.rs): its events and controls; the editor is model-backed
 # (its lists and edit boxes are its screen model's: the fixture's mselect / medit, its `list` lines)
-CAMPAIGN_EDITOR_OPEN, CAMPAIGN_EDITOR = 0x0903, 24
+CAMPAIGN_EDITOR = 24
 CE_ADD_SCENARIO, CE_SAVE, CE_SELECTED, CE_NEW, CE_MAIN_SCREEN = 0x1803, 0x1807, 0x1809, 0x180c, 0x180d
 CE_NAME_EDIT, CE_FILE_LIST, CE_AVAILABLE_LIST, CE_SCENARIOS_LIST = 2, 10, 14, 40
 CE_SCENARIOS = ('UI Test A', 'UI Test B')
-CE_NAME = 4242   # the campaign's name (the fixture's editnum: a number into the name box)
+CE_NAME = 4242   # the campaign's name (the fixture's medit: a number into the name box)
 MESSAGE_BOX = 0xfffffffe   # the message box (EEUIFError: FORM_MODAL_DIALOG = u32::MAX - 1)
 
 
@@ -656,15 +610,6 @@ def stage_campaign_scenarios(tree):
     shutil.copy(first, folder / f'{CE_SCENARIOS[1]}.scn')
 
 
-def window_size(g):
-    """The game window's size in the game's pixels ("window <w> <h>" in ui-state.txt)."""
-    for line in g.raw().splitlines():
-        part = line.split(' ')
-        if part[0] == 'window' and len(part) >= 3:
-            return int(part[1]), int(part[2])
-    raise RuntimeError('no window size in the fixture state')
-
-
 def ui_lists(g):
     """The top form's lists ("list <i> sel <s> lines <n> a|b|.." in ui-state.txt): {index: (selection, lines)}."""
     out = {}
@@ -683,8 +628,8 @@ def campaign_editor(g, results, form):
     """The campaign editor from the editors' menu: two scenarios added, the campaign named, saved, a new one, the
     saved one opened again (its two scenarios back), Back to the menus."""
     if form != EDITORS:
-        screen_click(g, MAIN, EDITORS_OPEN, (EDITORS,), 'the editors menu again')
-    screen_click(g, EDITORS, CAMPAIGN_EDITOR_OPEN, (CAMPAIGN_EDITOR,), 'the campaign editor', 120)
+        press(g, None, MAIN, 'game_tools', (EDITORS,), 'the editors menu again')
+    press(g, None, EDITORS, 'campaign_editor', (CAMPAIGN_EDITOR,), 'the campaign editor', 120)
 
     boxes = []
 
@@ -694,11 +639,7 @@ def campaign_editor(g, results, form):
             g.check_alive()
             st = g.state()
             if st['form'] == MESSAGE_BOX:
-                # a message the editor shows (none expected: the synthetic scenarios name no media): its OK, then on
-                # its OK button (no trigger event to fire): a click at the button, centred, 62% down the window
-                w, h = window_size(g)
-                g.command(f'lclick {MESSAGE_BOX} {w // 2} {int(h * 0.621)}')
-                g.wait(lambda s: s['form'] != MESSAGE_BOX, 'the message box closed', 30)
+                press(g, None, MESSAGE_BOX, 'ok', (CAMPAIGN_EDITOR,), 'campaign editor message closed', 30)
                 boxes.append(what)
                 g.note(f'UI campaign editor: a message box answered OK ({what})')
                 continue
@@ -748,28 +689,6 @@ def campaign_editor(g, results, form):
     return {'name': CE_NAME, 'scenarios': lists[CE_SCENARIOS_LIST][1], 'form': st['form'], 'message_boxes': boxes}
 
 
-def screen_click(g, form, code, then, what, timeout=60):
-    """The fixture's clickevent (the control whose button-up event is the screen event code), then a form of then.
-    A model-backed screen has no toolkit control: its iced button (SCREEN_CLICK_KEYS) is clicked instead."""
-    key = SCREEN_CLICK_KEYS.get((form, code))
-    if key is not None:
-        listing = iced_listing(g, form, True, settle=10, keys=(key,))
-        match = [i for i, w in listing.items() if w['key'] == key]
-        if match:
-            seq = g.command(f'iclick {form} {match[0]}')
-            st = g.wait(lambda s: s['command'] >= seq and s['form'] in then, what, timeout)
-            if g.verdict(seq) not in (None, 'iced-clicked'):
-                raise RuntimeError(f'{what}: the fixture says {g.verdict(seq)!r}')
-            g.note(f'UI {what}: form {form} iclick {key} -> form {st["form"]}')
-            return st
-    seq = g.command(f'clickevent {form} {code}')
-    st = g.wait(lambda s: s['command'] >= seq and s['form'] in then, what, timeout)
-    if g.verdict(seq) not in (None, 'triggered'):
-        raise RuntimeError(f'{what}: the fixture says {g.verdict(seq)!r}')
-    g.note(f'UI {what}: form {form} screen event {code:#x} -> form {st["form"]}')
-    return st
-
-
 def lclick(g, form, x, y, what, settle=1.5):
     """A real left click at the form's logical pixel (x, y): the pointer's hit test, as a person's."""
     seq = g.command(f'lclick {form} {int(x)} {int(y)}')
@@ -785,19 +704,23 @@ def pclick(g, form, x, y, what, settle=1.5):
     first, so where the screen draws a widget under the point (its probed rectangle; the smallest of those there)
     the click is that widget's (iclick); elsewhere, or with no iced screen, it is the toolkit's hit test (lclick: the
     fixture's input reaches the toolkit only, under any iced screen)."""
-    under = sorted((w['rect'][2] * w['rect'][3], i, w['key']) for i, w in g.state()['iced'].items()
-                   if w['rect'][0] <= x < w['rect'][0] + w['rect'][2] and w['rect'][1] <= y < w['rect'][1] + w['rect'][3])
+    # Hovering can replace or remove the help label, changing the probe indices. Resolve the target
+    # from the state after moving the pointer. The help label is transparent to a real click.
+    seq = g.command(f'pointer {form} {int(x)} {int(y)} 0')
+    st = g.wait(lambda s: s['command'] >= seq and s['form'] == form, what, 30)
+    under = []
+    for i, w in st['iced'].items():
+        if w['key'] == 'editor_help_label':
+            continue
+        left, top, width, height = w['rect']
+        if left <= x < left + width and top <= y < top + height:
+            under.append((width * height, i, w['key']))
     if not under:
         lclick(g, form, x, y, what, settle)
         return
-    _, index, key = under[0]
-    # the game's pointer to the point first, as the person's hand puts it there (the captures show it)
-    seq = g.command(f'pointer {form} {int(x)} {int(y)} 0')
+    _, index, key = min(under)
+    seq = fixture_driver._command(g, f'iclick {form} {index}', ('iced-clicked',), f'{what} ({key})', 30)
     g.wait(lambda s: s['command'] >= seq, what, 30)
-    seq = g.command(f'iclick {form} {index}')
-    g.wait(lambda s: s['command'] >= seq, what, 30)
-    if g.verdict(seq) not in (None, 'iced-clicked'):
-        raise RuntimeError(f'{what}: the fixture says {g.verdict(seq)!r} for iclick {key}')
     time.sleep(settle)
     g.note(f'UI {what}: iclick {key} at {int(x)},{int(y)}')
 
@@ -1133,9 +1056,9 @@ def editor_test_play(g, results, form):
 
 def editor(g, a, summary):
     results = summary['milestones']
-    screen_click(g, MAIN, EDITORS_OPEN, (EDITORS,), 'the editors menu')
+    press(g, None, MAIN, 'game_tools', (EDITORS,), 'the editors menu')
     milestone(g, results, 'editors-menu', EDITORS)
-    st = screen_click(g, EDITORS, EDITORS_SCENARIO_EDITOR, EDITOR_FORMS, 'the scenario editor', 300)
+    st = press(g, None, EDITORS, 'scenario_editor', EDITOR_FORMS, 'the scenario editor', 300)
     time.sleep(5)   # the editor's own posted work (its tabs' loads)
     pixels = milestone(g, results, 'editor', st['form'], differ='editors-menu')
     from session_exercise import check_rendering
@@ -1156,10 +1079,7 @@ def editor(g, a, summary):
     summary['result'] = 'PASS'
 
 
-# the iced exercise (docs/progress/iced-migration-plan.md, "Fixture coverage"): every iced screen reached, listed,
-# clicked and captured, with its switch off (the toolkit) or on, so tools/iced_compare.py covers them all. Each step is
-# a button of the form on top: the iced widget (iclick by its probe key) when the form's screen is iced, else the
-# toolkit's screen event that button sends (the fixture's screenevent). A form whose switch is on must list the key.
+# Each model-only screen must list its named buttons. The HUD can still use the game form's events.
 ICED_SWITCH = {12: 'main_menu', 5: 'settings', 6: 'single_player', 8: 'campaign', 34: 'custom_campaign',
                33: 'campaign_scenario', 35: 'civ_choice', 19: 'scenario_intro', 13: 'load_save', 4: 'load_save',
                20: 'scenario_picker', 23: 'splash', 26: 'random_map', 11: 'hud', 28: 'pause_menu', 29: 'chat_log',
@@ -1170,19 +1090,8 @@ PLAY_CAMPAIGN, SP_LOAD, IN_GAME_LOAD, SCENARIO_LOAD, CUSTOM_CAMPAIGN, CAMPAIGN_S
     8, 13, 4, 20, 34, 33, 35, 19, 23
 PAUSE, CHAT_LOG, CHAT_INPUT, DIPLOMACY, SAVE_GAME, POST_GAME, CIV_BUILDER, CIV_NAME, CIV_SAVE, CIV_LOAD = \
     28, 29, 18, 27, 3, 25, 7, 15, 16, 17
-EV = dict(main_single=0x0c02, sp_main=0x0606, sp_campaign=0x0602, sp_random=0x0607, sp_load=0x0605,
-          pc_back=0x0801, pc_campaign_1=0x0802, pc_campaign_2=0x0803, pc_custom=0x0807, cc_cancel=0x2205,
-          cs_start=0x2106, cs_back=0x2107, pdcs_ok=0x2304, pdcs_cancel=0x2305,
-          si_back=0x1303, si_briefing=0x1304, si_hints=0x1305, si_history=0x1306, si_map=0x1307,
-          mg_civ=0x0b08, mg_options=0x0b0b, mg_chat=0x0b09, mg_diplomacy=0x0b0a, mg_prev=0x0b26,
-          go_return=0x1c01, go_resign=0x1c02, go_load=0x1c05, go_save=0x1c06, go_prev=0x1c08, go_resign_yes=0x1c10, go_exit_yes=0x1c13,
-          cl_close=0x1d02, ch_escape=0x120a, ds_cancel=0x1b08, sl_cancel=0x0307,
-          pgs_summary=0x1901, pgs_timeline=0x1902, pgs_military=0x1903, pgs_economy=0x1904,
-          pgs_epoch=0x1905, pgs_society=0x1906, pgs_misc=0x1907, pgs_exit=0x1908,
-          editors_open=0x0901, editors_scenario=0x0902, editors_campaign=0x0903, editors_main=0x0904,
-          editors_civ=0x0905, cb_show_name=0x0701, cb_show_load=0x0703, cb_show_save=0x0705,
-          cb_cancel_save=0x0706, cb_cancel_load=0x0707, cb_cancel_name=0x0708,
-          cb_cancel=0x0710, ce_main=0x180d, go_settings=0x1c0b)
+EV = dict(mg_civ=0x0b08, mg_options=0x0b0b, mg_chat=0x0b09, mg_diplomacy=0x0b0a, mg_prev=0x0b26,
+          go_exit_yes=0x1c13, ch_escape=0x120a, pgs_exit=0x1908, cb_show_name=0x0701)
 TOUR_HALT_GAMEPLAY_PT = 30
 ICED_HALT_HUD_PT = 30
 # the HUD's selection states' ticks: each 1,000 PTs past the one before, past the lag of an input given while halted
@@ -1258,9 +1167,6 @@ MODEL_BACKED = ('scenario_editor', 'main_menu', 'game_tools', 'single_player', '
                 'scenario_intro', 'civ_choice', 'civ_builder', 'random_map', 'settings', 'chat_log', 'pause_menu',
                 'chat_input', 'debug_sound', 'diplomacy', 'campaign_editor', 'load_save', 'scenario_picker', 'save_game', 'splash', 'post_game',
                 'modal_dialog', 'lan_lobby', 'won_internet', 'won_dialogs', 'won_staging')
-# The model-backed game tools' buttons the editor exercises click (its screen events' iced keys).
-SCREEN_CLICK_KEYS = {(EDITORS, EDITORS_SCENARIO_EDITOR): 'scenario_editor',
-                     (EDITORS, CAMPAIGN_EDITOR_OPEN): 'campaign_editor'}
 
 
 def iced_count(raw, name):
@@ -1331,40 +1237,49 @@ def iced_listing(g, form, wanted, settle=60.0, keys=None):
     10 s (the pause menu opened again in a gate run: no pump within the fixture's 2 s, no listing within 10 s)."""
     st = g.wait(lambda s: s['form'] == form, f'form {form}', 60)
     end = time.monotonic() + (settle if wanted else 0.5)
-    while time.monotonic() < end:
-        listing = st['iced']
-        if listing and (not keys or any(w['key'] in keys for w in listing.values())):
+    while True:
+        listing = st['iced'] if st['form'] == form and st.get('iced_top_form') in (None, form) else {}
+        if time.monotonic() >= end or (listing and (not keys or any(w['key'] in keys for w in listing.values()))):
             return listing
         time.sleep(0.2)
         st = g.state()
-    return st['iced']
 
 
-def press(g, a, coverage, form, key, event, then, what, timeout=60):
-    """A button of form: its iced widget `key` (iclick) when the form's screen is iced, else the toolkit's screen
-    event `event` (screenevent). Then a form of `then` on top -> the state. Records the form's listing in coverage."""
-    wanted = ICED_SWITCH.get(form) in iced_switches(a)
-    listing = iced_listing(g, form, wanted, keys=(key,))
+def widget(g, form, key, what):
+    """Wait for a named button on the expected form, including after a screen transition."""
+    listing = iced_listing(g, form, True, keys=(key,))
+    for i, w in listing.items():
+        if w['key'] == key:
+            return i, listing
     keys = sorted({w['key'] for w in listing.values()})
-    seen = coverage.setdefault(str(form), dict(switch=ICED_SWITCH.get(form), iced=bool(listing), keys=keys, clicked=[]))
-    if wanted and not listing:
-        raise RuntimeError(f'{what}: form {form} ({ICED_SWITCH[form]} on) lists no iced widget')
-    match = [i for i, w in listing.items() if w['key'] == key]
-    if listing and not match:
-        raise RuntimeError(f'{what}: no iced widget {key!r} on form {form}: {keys}')
-    if match:
-        seq, want, how = g.command(f'iclick {form} {match[0]}'), 'iced-clicked', f'iclick {key}'
+    raise RuntimeError(f'{what}: no iced widget {key!r} on form {form}: {keys}')
+
+
+def click_widget(g, coverage, form, key, what, timeout=60):
+    i, listing = widget(g, form, key, what)
+    seq = fixture_driver._command(g, f'iclick {form} {i}', ('iced-clicked',), what, timeout)
+    if coverage is not None:
+        seen = coverage.setdefault(str(form), dict(switch=ICED_SWITCH[form], iced=True, keys=[], clicked=[]))
+        seen['keys'] = sorted(set(seen['keys']) | {w['key'] for w in listing.values()})
         seen['clicked'].append(key)
-    else:
-        seq, want, how = g.command(f'screenevent {form} {event}'), 'screen-event', f'screenevent {event:#x}'
+    return seq
+
+
+def press(g, coverage, form, key, then, what, timeout=60):
+    """Click the named widget, require the fixture's acknowledgement and check the resulting form."""
+    seq = click_widget(g, coverage, form, key, what, timeout)
     st = g.wait(lambda s: s['command'] >= seq and s['form'] in then, what, timeout)
-    end = time.monotonic() + 5
-    while g.verdict(seq) is None and time.monotonic() < end:
-        time.sleep(0.1)
-    if g.verdict(seq) != want:
-        raise RuntimeError(f'{what}: the fixture says {g.verdict(seq)!r} for {how} on form {form}')
-    g.note(f'UI {what}: form {form} {how} -> form {st["form"]}')
+    g.note(f'UI {what}: form {form} iclick {key} -> form {st["form"]}')
     return st
+
+
+def press_hud(g, a, coverage, key, event, then, what, timeout=60):
+    if 'hud' in iced_switches(a):
+        return press(g, coverage, GAME, key, then, what, timeout)
+    g.wait(lambda s: s['form'] == GAME, what, timeout)
+    seq = fixture_driver._command(g, f'screenevent {GAME} {event}', ('screen-event',), what, timeout)
+    coverage.setdefault(str(GAME), dict(switch='hud', iced=False, keys=[], clicked=[]))
+    return g.wait(lambda s: s['command'] >= seq and s['form'] in then, what, timeout)
 
 
 def multiplayer_hover(rect, window):
@@ -1514,18 +1429,14 @@ def editor_toggle_hide_ui(g, a, coverage, form, what):
         editor_pointer_back(g, form, what, (851, 728))
 
 
-# The views a forced or opened state shows, from the ui-state text (milestone(view=...)): the toolkit's own state
-# line, and, when an iced screen draws (its probed widgets listed), the iced widgets that view draws, so a run whose
-# iced screen shows another view names that one instead.
+# Check the modal model's mode against the button keys the screen actually drew.
 MODAL_DIALOG_KEYS = {'message': {'ok'}, 'question': {'ok', 'no'}, 'yes_no_cancel': {'ok', 'no', 'cancel'},
                      'password': {'input', 'ok'}, 'cancel': {'cancel'}}
-# The forced message boxes (the fixture's `dialog <form> <kind>`, fixture/force.rs): milestone, kind, mode, the
-# button that closes it, that button's centre at 1024 x 768 (screens/dialog.rs open's layout)
-FORCED_DIALOGS = (('modal-message', 0, 'message', 'ok', (512, 478)),
-                  ('modal-yes-no-cancel', 2, 'yes_no_cancel', 'cancel', (638, 478)),
-                  ('modal-password', 3, 'password', 'ok', (512, 478)),
-                  ('modal-cancel', 4, 'cancel', 'cancel', (512, 478)))
-RANDOM_MAP_COMBO = ('map_size', (644.5 / 1024, 170 / 768))   # the Map Size combo box: its iced key, its box's centre
+# Milestone, forced dialog kind, expected mode and the named button that closes it.
+FORCED_DIALOGS = (('modal-message', 0, 'message', 'ok'),
+                  ('modal-yes-no-cancel', 2, 'yes_no_cancel', 'cancel'),
+                  ('modal-password', 3, 'password', 'ok'),
+                  ('modal-cancel', 4, 'cancel', 'cancel'))
 
 
 def iced_keys(raw):
@@ -1539,14 +1450,21 @@ def modal_dialog_view(raw):
         return 'none'
     view = f'modal_dialog:{modes[-1]}'
     keys = iced_keys(raw)
-    if keys and keys != MODAL_DIALOG_KEYS.get(modes[-1]):
+    if keys != MODAL_DIALOG_KEYS.get(modes[-1]):
         view += ':iced=' + ','.join(sorted(keys))
     return view
 
 
 def combo_open_view(raw):
-    """'combo_open' when the run's drawn random map shows an open drop-down (the iced popup, or with no iced screen
-    the toolkit combo box's open list), else 'combo_closed'."""
+    """The random-map popup must be visible in the widget tree."""
+    keys = iced_keys(raw)
+    if 'combo_popup' in keys:
+        return 'combo_open'
+    return 'combo_closed' if 'map_size' in keys else 'none'
+
+
+def editor_combo_view(raw):
+    """The editor's epoch list still supports the toolkit subscreen."""
     keys = iced_keys(raw)
     if keys:
         return 'combo_open' if 'combo_popup' in keys else 'combo_closed'
@@ -1557,7 +1475,7 @@ CHAT_RADIO_KEYS = {'ally', 'all', 'enemy', 'custom'}   # the iced chat input's r
 
 
 def chat_input_view(raw):
-    """'chat_input:observer' when the toolkit's chat input was opened as an observer's (the fixture's line: the
+    """'chat_input:observer' when the chat input was opened as an observer's (the fixture's line: the
     observer answer yes and none of its four recipient radios shown) and, when iced draws, no iced radio either;
     'chat_input:player' with the radios; '...:iced=<keys>' when the iced screen draws other widgets."""
     lines = [line.split() for line in raw.splitlines() if line.split()[:2] == ['chat_input', 'observer']]
@@ -1571,55 +1489,23 @@ def chat_input_view(raw):
     return view
 
 
-def forced_dialogs(g, a, cov, results):
-    """Each message box mode the game shows, forced over the main menu (fixture `dialog`), captured, then closed by
-    its own button (the iced one when the iced box draws)."""
-    wanted = ICED_SWITCH.get(MESSAGE_BOX) in iced_switches(a)
-    for name, kind, mode, close_key, (cx, cy) in FORCED_DIALOGS:
+def forced_dialogs(g, cov, results):
+    for name, kind, mode, close_key in FORCED_DIALOGS:
         g.wait(lambda s: s['form'] == MAIN, f'the main menu for {name}', 60)
-        seq = g.command(f'dialog {MAIN} {kind}')
+        seq = fixture_driver._command(g, f'dialog {MAIN} {kind}', ('dialog-shown',), name, 60)
         g.wait(lambda s: s['command'] >= seq and s['form'] == MESSAGE_BOX, f'{name}: the message box', 60)
-        end = time.monotonic() + 5
-        while g.verdict(seq) is None and time.monotonic() < end:
-            time.sleep(0.1)
-        if g.verdict(seq) != 'dialog-shown':
-            raise RuntimeError(f'{name}: the fixture says {g.verdict(seq)!r} for dialog {MAIN} {kind}')
-        listing = iced_listing(g, MESSAGE_BOX, wanted, keys=(close_key,))
-        if wanted and not listing:
-            raise RuntimeError(f'{name}: form {MESSAGE_BOX} (modal_dialog on) lists no iced widget')
+        widget(g, MESSAGE_BOX, close_key, name)
         time.sleep(1)
         milestone(g, results, name, MESSAGE_BOX, view=modal_dialog_view)
         if results[-1]['view'] != f'modal_dialog:{mode}':
             raise RuntimeError(f'{name}: the run shows {results[-1]["view"]!r}, not modal_dialog:{mode}')
-        listing = iced_listing(g, MESSAGE_BOX, wanted, keys=(close_key,))
-        match = [i for i, w in listing.items() if w['key'] == close_key]
-        seen = cov.setdefault(str(MESSAGE_BOX), dict(switch=ICED_SWITCH.get(MESSAGE_BOX), iced=bool(listing),
-                                                     keys=sorted({w['key'] for w in listing.values()}), clicked=[]))
-        if match:
-            seq = g.command(f'iclick {MESSAGE_BOX} {match[0]}')
-            seen['clicked'].append(close_key)
-        else:
-            win_w, win_h = g.state().get('window') or (1024, 768)
-            seq = g.command(f'lclick {MESSAGE_BOX} {int(win_w * cx / 1024)} {int(win_h * cy / 768)}')
-        g.wait(lambda s: s['command'] >= seq and s['form'] == MAIN, f'{name} closed by {close_key}', 60)
-        g.note(f'UI {name}: closed by {close_key}')
+        press(g, cov, MESSAGE_BOX, close_key, (MAIN,), f'{name} closed by {close_key}')
 
 
-def random_map_combo(g, a, cov, results):
-    """The random map's Map Size combo box opened (its iced box, else a click on the toolkit's), captured, closed."""
-    key, (fx, fy) = RANDOM_MAP_COMBO
-    wanted = ICED_SWITCH.get(LOBBY) in iced_switches(a)
-
+def random_map_combo(g, cov, results):
+    """Verify that the named combo box opens and closes."""
     def toggle(open_):
-        listing = iced_listing(g, LOBBY, wanted, keys=(key,))
-        match = [i for i, w in listing.items() if w['key'] == key]
-        if match:
-            seq = g.command(f'iclick {LOBBY} {match[0]}')
-            cov.setdefault(str(LOBBY), dict(switch=ICED_SWITCH.get(LOBBY), iced=True, keys=[], clicked=[]))[
-                'clicked'].append(key)
-        else:
-            win_w, win_h = g.state().get('window') or (1024, 768)
-            seq = g.command(f'lclick {LOBBY} {int(win_w * fx)} {int(win_h * fy)}')
+        seq = click_widget(g, cov, LOBBY, 'map_size', 'toggle map size')
         want = 'combo_open' if open_ else 'combo_closed'
         end = time.monotonic() + 15
         while combo_open_view(g.raw()) != want or g.state()['command'] < seq:
@@ -1643,9 +1529,9 @@ def wait_combo_view(g, want, what, timeout=15):
     """Until the top form shows a combo box's list open ('combo_open') or none ('combo_closed'), then a second for
     the frame that draws it (a loaded machine presents it after the state says so)."""
     end = time.monotonic() + timeout
-    while combo_open_view(g.raw()) != want:
+    while editor_combo_view(g.raw()) != want:
         if time.monotonic() > end:
-            raise RuntimeError(f'{what}: the combo box is not {want} ({combo_open_view(g.raw())})')
+            raise RuntimeError(f'{what}: the combo box is not {want} ({editor_combo_view(g.raw())})')
         time.sleep(0.2)
     time.sleep(1.0)
 
@@ -1661,7 +1547,7 @@ def editor_epoch_list(g, results, form):
         wait_combo_view(g, 'combo_open' if open_ else 'combo_closed', 'editor-players-epoch-list')
 
     toggle(True)
-    milestone(g, results, 'editor-players-epoch-list', form, differ='editor-players-tab', view=combo_open_view)
+    milestone(g, results, 'editor-players-epoch-list', form, differ='editor-players-tab', view=editor_combo_view)
     toggle(False)
     g.note('UI editor-players-epoch-list: opened and closed')
 
@@ -1704,37 +1590,37 @@ def iced_tour(g, a, summary):
         return fixture_driver._command(g, text, verdicts, text)
 
     # game settings (video, audio, interface)
-    menu_trigger(g, 3, SETTINGS, 'game settings', iced_key='game_settings')
+    press(g, cov, MAIN, 'game_settings', (SETTINGS,), 'game settings')
     ms('settings-video', SETTINGS)
-    menu_trigger(g, 2, SETTINGS, 'audio tab', form=SETTINGS, iced_key='audio_tab')
+    press(g, cov, SETTINGS, 'audio_tab', (SETTINGS,), 'audio tab')
     ms('settings-audio', SETTINGS)
-    menu_trigger(g, 3, SETTINGS, 'interface tab', form=SETTINGS, iced_key='interface_tab')
+    press(g, cov, SETTINGS, 'interface_tab', (SETTINGS,), 'interface tab')
     ms('settings-interface', SETTINGS)
-    menu_trigger(g, 19, MAIN, 'settings closed', form=SETTINGS, iced_key='cancel')
-    forced_dialogs(g, a, cov, results)
+    press(g, cov, SETTINGS, 'cancel', (MAIN,), 'settings closed')
+    forced_dialogs(g, cov, results)
 
     # the game tools: the civilization builder, the scenario editor and its tabs, the campaign editor
-    press(g, a, cov, MAIN, 'game_tools', EV['editors_open'], (EDITORS,), 'game tools')
+    press(g, cov, MAIN, 'game_tools', (EDITORS,), 'game tools')
     ms('game-tools', EDITORS)
-    press(g, a, cov, EDITORS, 'civ_builder', EV['editors_civ'], (CIV_BUILDER,), 'civilization builder', 120)
+    press(g, cov, EDITORS, 'civ_builder', (CIV_BUILDER,), 'civilization builder', 120)
     time.sleep(2)
     assert_civ_builder_list_not_blank(ms('civ-builder', CIV_BUILDER))
     seq_name = g.command(f'screenevent {CIV_BUILDER} {EV["cb_show_name"]}')
     g.wait(lambda s: s['command'] >= seq_name and s['form'] == CIV_NAME, 'civilization name dialog', 60)
     time.sleep(0.5)
     ms('civ-name', CIV_NAME, differ='civ-builder')
-    press(g, a, cov, CIV_NAME, 'new_civ_cancel', EV['cb_cancel_name'], (CIV_BUILDER,), 'name dialog cancelled')
-    press(g, a, cov, CIV_BUILDER, 'save_civ', EV['cb_show_save'], (CIV_SAVE,), 'civilization save dialog')
+    press(g, cov, CIV_NAME, 'new_civ_cancel', (CIV_BUILDER,), 'name dialog cancelled')
+    press(g, cov, CIV_BUILDER, 'save_civ', (CIV_SAVE,), 'civilization save dialog')
     ms('civ-save', CIV_SAVE, differ='civ-builder')
-    press(g, a, cov, CIV_SAVE, 'save_cancel', EV['cb_cancel_save'], (CIV_BUILDER,), 'save dialog cancelled')
-    press(g, a, cov, CIV_BUILDER, 'load_civ', EV['cb_show_load'], (CIV_LOAD,), 'civilization load dialog')
+    press(g, cov, CIV_SAVE, 'save_cancel', (CIV_BUILDER,), 'save dialog cancelled')
+    press(g, cov, CIV_BUILDER, 'load_civ', (CIV_LOAD,), 'civilization load dialog')
     ms('civ-load', CIV_LOAD, differ='civ-save')
-    press(g, a, cov, CIV_LOAD, 'load_cancel', EV['cb_cancel_load'], (CIV_BUILDER,), 'load dialog cancelled')
-    press(g, a, cov, CIV_BUILDER, 'exit_civ', EV['cb_cancel'], (EDITORS, MAIN), 'civilization builder closed', 120)
+    press(g, cov, CIV_LOAD, 'load_cancel', (CIV_BUILDER,), 'load dialog cancelled')
+    press(g, cov, CIV_BUILDER, 'exit_civ', (EDITORS, MAIN), 'civilization builder closed', 120)
     time.sleep(0.5)
     if g.state()['form'] == MAIN:
-        press(g, a, cov, MAIN, 'game_tools', EV['editors_open'], (EDITORS,), 'game tools again')
-    st = press(g, a, cov, EDITORS, 'scenario_editor', EV['editors_scenario'], EDITOR_FORMS, 'the scenario editor', 300)
+        press(g, cov, MAIN, 'game_tools', (EDITORS,), 'game tools again')
+    st = press(g, cov, EDITORS, 'scenario_editor', EDITOR_FORMS, 'the scenario editor', 300)
     form = st['form']
     time.sleep(5)   # the editor's own posted work (its tabs' loads)
     ms('editor', form)
@@ -1788,58 +1674,58 @@ def iced_tour(g, a, summary):
     seq = g.command(f'screenevent {form} {EXIT_WITHOUT_SAVING}')
     st = g.wait(lambda s: s['command'] >= seq and s['form'] in (MAIN, EDITORS), 'a menu after the editor', 300)
     if st['form'] == MAIN:
-        press(g, a, cov, MAIN, 'game_tools', EV['editors_open'], (EDITORS,), 'game tools for the campaign editor')
-    press(g, a, cov, EDITORS, 'campaign_editor', EV['editors_campaign'], (CAMPAIGN_EDITOR,), 'the campaign editor', 120)
+        press(g, cov, MAIN, 'game_tools', (EDITORS,), 'game tools for the campaign editor')
+    press(g, cov, EDITORS, 'campaign_editor', (CAMPAIGN_EDITOR,), 'the campaign editor', 120)
     time.sleep(2)
     ms('campaign-editor', CAMPAIGN_EDITOR)
-    st = press(g, a, cov, CAMPAIGN_EDITOR, 'ce_btn_main_menu', EV['ce_main'], (MAIN, EDITORS),
+    st = press(g, cov, CAMPAIGN_EDITOR, 'ce_btn_main_menu', (MAIN, EDITORS),
                'campaign editor closed', 120)
     if st['form'] == EDITORS:
-        press(g, a, cov, EDITORS, 'return_to_main', EV['editors_main'], (MAIN,), 'main menu after game tools')
+        press(g, cov, EDITORS, 'return_to_main', (MAIN,), 'main menu after game tools')
 
     # the single player shells
-    press(g, a, cov, MAIN, 'single_player', EV['main_single'], (SINGLE,), 'single player')
+    press(g, cov, MAIN, 'single_player', (SINGLE,), 'single player')
     ms('single-player', SINGLE)
-    press(g, a, cov, SINGLE, 'campaign', EV['sp_campaign'], (PLAY_CAMPAIGN,), 'campaign picker')
+    press(g, cov, SINGLE, 'campaign', (PLAY_CAMPAIGN,), 'campaign picker')
     ms('campaign-picker', PLAY_CAMPAIGN)
-    press(g, a, cov, PLAY_CAMPAIGN, 'custom_campaign', EV['pc_custom'], (CUSTOM_CAMPAIGN,), 'custom campaign')
+    press(g, cov, PLAY_CAMPAIGN, 'custom_campaign', (CUSTOM_CAMPAIGN,), 'custom campaign')
     ms('custom-campaign', CUSTOM_CAMPAIGN)
-    press(g, a, cov, CUSTOM_CAMPAIGN, 'cancel', EV['cc_cancel'], (PLAY_CAMPAIGN,), 'custom campaign cancelled')
-    press(g, a, cov, PLAY_CAMPAIGN, 'campaign_1', EV['pc_campaign_1'], (CAMPAIGN_SCENARIO,), 'campaign scenario')
+    press(g, cov, CUSTOM_CAMPAIGN, 'cancel', (PLAY_CAMPAIGN,), 'custom campaign cancelled')
+    press(g, cov, PLAY_CAMPAIGN, 'campaign_1', (CAMPAIGN_SCENARIO,), 'campaign scenario')
     time.sleep(1.0)
     ms('campaign-scenario', CAMPAIGN_SCENARIO)
-    press(g, a, cov, CAMPAIGN_SCENARIO, 'start', EV['cs_start'], (SCENARIO_INTRO,), 'scenario intro')
+    press(g, cov, CAMPAIGN_SCENARIO, 'start', (SCENARIO_INTRO,), 'scenario intro')
     time.sleep(1.0)
     ms('scenario-intro', SCENARIO_INTRO)
     prev_si = 'scenario-intro'
     blank_glyphs = os.environ.get('EE_TEST_BLANK_GLYPHS') == '1'
-    for name, key, ev_key in (
-        ('scenario-intro-hints', 'hints', 'si_hints'),
-        ('scenario-intro-history', 'history', 'si_history'),
-        ('scenario-intro-map', 'map', 'si_map'),
+    for name, key in (
+        ('scenario-intro-hints', 'hints'),
+        ('scenario-intro-history', 'history'),
+        ('scenario-intro-map', 'map'),
     ):
-        press(g, a, cov, SCENARIO_INTRO, key, EV[ev_key], (SCENARIO_INTRO,), name)
+        press(g, cov, SCENARIO_INTRO, key, (SCENARIO_INTRO,), name)
         time.sleep(0.5)
         ms(name, SCENARIO_INTRO, differ=None if blank_glyphs else prev_si)
         prev_si = name
-    st = press(g, a, cov, SCENARIO_INTRO, 'back', EV['si_back'], (CAMPAIGN_SCENARIO, PLAY_CAMPAIGN), 'scenario intro closed')
+    st = press(g, cov, SCENARIO_INTRO, 'back', (CAMPAIGN_SCENARIO, PLAY_CAMPAIGN), 'scenario intro closed')
     if st['form'] == CAMPAIGN_SCENARIO:
-        press(g, a, cov, CAMPAIGN_SCENARIO, 'back', EV['cs_back'], (PLAY_CAMPAIGN,), 'campaign scenario closed')
-    press(g, a, cov, PLAY_CAMPAIGN, 'back', EV['pc_back'], (SINGLE,), 'campaign picker closed')
-    press(g, a, cov, SINGLE, 'load_game', EV['sp_load'], (SP_LOAD,), 'load game')
+        press(g, cov, CAMPAIGN_SCENARIO, 'back', (PLAY_CAMPAIGN,), 'campaign scenario closed')
+    press(g, cov, PLAY_CAMPAIGN, 'back', (SINGLE,), 'campaign picker closed')
+    press(g, cov, SINGLE, 'load_game', (SP_LOAD,), 'load game')
     time.sleep(0.5)   # the file list fills asynchronously
     ms('load-game', SP_LOAD)
-    menu_trigger(g, 2, SINGLE, 'load game closed', form=SP_LOAD, iced_key='cancel')
-    menu_trigger(g, 3, SCENARIO_LOAD, 'scenario picker', form=SINGLE, iced_key='scenario')
+    press(g, cov, SP_LOAD, 'cancel', (SINGLE,), 'load game closed')
+    press(g, cov, SINGLE, 'scenario', (SCENARIO_LOAD,), 'scenario picker')
     time.sleep(0.5)
     ms('scenario-picker', SCENARIO_LOAD)
-    menu_trigger(g, 1, SINGLE, 'scenario picker closed', form=SCENARIO_LOAD, iced_key='cancel')
+    press(g, cov, SCENARIO_LOAD, 'cancel', (SINGLE,), 'scenario picker closed')
 
     # a deterministic random map game: splash, civ-choice, HUD (unselected & unit-selected), dialogs, and post-game
-    press(g, a, cov, SINGLE, 'random_map', EV['sp_random'], (LOBBY,), 'random map setup')
+    press(g, cov, SINGLE, 'random_map', (LOBBY,), 'random map setup')
     ms('random-map-setup', LOBBY)
     time.sleep(5)   # local-server readiness and queued lobby updates
-    random_map_combo(g, a, cov, results)
+    random_map_combo(g, cov, results)
     # disable Allow Custom Civilizations (control 216) so clicking hud_civ_builder in-game opens form 35 (civ-choice)
     if g.state()['checks'].get(216) != 0:
         seq_cc = g.command(f'mcheck {LOBBY} 216 0')
@@ -1850,17 +1736,7 @@ def iced_tour(g, a, summary):
     # toolkit capture's state), in every run
     cmd(f'loadhold {LOBBY} 1 1', ('load-held',))
     # trigger Start Game and capture the Splash / Loading screen (form 23) before landing on GAME (form 11)
-    st_lobby = g.wait(lambda s: s['form'] == LOBBY, f'form {LOBBY}', 60)
-    end_iced = time.monotonic() + 3
-    while (not st_lobby['iced'] or not any(w['key'] == 'start_game' for w in st_lobby['iced'].values())) \
-            and time.monotonic() < end_iced:
-        time.sleep(0.2)
-        st_lobby = g.state()
-    if st_lobby['iced']:
-        start_idx = next(idx for idx, w in st_lobby['iced'].items() if w['key'] == 'start_game')
-        seq_start = g.command(f'iclick {LOBBY} {start_idx}')
-    else:
-        seq_start = g.command(f'mclick {LOBBY} 10 0')
+    seq_start = click_widget(g, cov, LOBBY, 'start_game', 'start game', 150)
     st_load = g.wait(lambda s: s['command'] >= seq_start and s['form'] in (SPLASH, GAME), 'splash or game form', 150)
     if st_load['form'] == SPLASH:
         g.wait(lambda s: 'loadstart 1 1' in g.raw(), 'the load held at its start', 60)
@@ -1888,10 +1764,10 @@ def iced_tour(g, a, summary):
     time.sleep(1.0)
     # open the Predefined Civilization Choice screen (form 35) while halted at ICED_HALT_HUD_PT, capture, then cancel
     # (which also preempts the civ timer so it does not fire later during the tour)
-    press(g, a, cov, GAME, 'hud_civ_builder', EV['mg_civ'], (CIV_CHOICE,), 'civ choice')
+    press_hud(g, a, cov, 'hud_civ_builder', EV['mg_civ'], (CIV_CHOICE,), 'civ choice')
     time.sleep(1.0)
     ms('civ-choice', CIV_CHOICE)
-    press(g, a, cov, CIV_CHOICE, 'ok', EV['pdcs_ok'], (GAME,), 'civ choice closed')
+    press(g, cov, CIV_CHOICE, 'ok', (GAME,), 'civ choice closed')
     fixture_driver.dismiss(g, g.state())
     time.sleep(0.5)
     ms('hud', GAME, differ='random-map-setup')
@@ -2074,122 +1950,97 @@ def iced_tour(g, a, summary):
         raise RuntimeError(f'iced_tour: the communications tick hold at PT {ICED_EXIT_PT}: the server stands at PT '
                            f'{held_at} (none or past it)')
 
-    dialogs = (('pause-menu', 'hud_options', EV['mg_options'], PAUSE, 'return_to_game', EV['go_return']),
-               ('chat-input', 'hud_chat', EV['mg_chat'], CHAT_INPUT, None, EV['ch_escape']),
-               ('diplomacy', 'hud_diplomacy', EV['mg_diplomacy'], DIPLOMACY, 'cancel', EV['ds_cancel']))
-    for name, key, event, form, close, close_event in dialogs:
+    dialogs = (('pause-menu', 'hud_options', EV['mg_options'], PAUSE, 'return_to_game'),
+               ('chat-input', 'hud_chat', EV['mg_chat'], CHAT_INPUT, None),
+               ('diplomacy', 'hud_diplomacy', EV['mg_diplomacy'], DIPLOMACY, 'cancel'))
+    for name, key, event, form, close in dialogs:
         fixture_driver.dismiss(g, g.state())
-        press(g, a, cov, GAME, key, event, (form,), name)
+        press_hud(g, a, cov, key, event, (form,), name)
         time.sleep(1)
         ms(name, form)
         if close is None:   # the chat input's cancel is its Escape (no button)
-            seq = g.command(f'screenevent {form} {close_event}')
+            seq = g.command(f'screenevent {form} {EV["ch_escape"]}')
             g.wait(lambda s, f=form: s['command'] >= seq and s['form'] != f, f'{name} closed', 30)
         else:
-            press(g, a, cov, form, close, close_event, (GAME,), f'{name} closed')
-    # the chat input as an observer's (the test profile's chatobserver: the toolkit's own open hides the recipients;
+            press(g, cov, form, close, (GAME,), f'{name} closed')
+    # the chat input as an observer's (the test profile's chatobserver: the model hides the recipients;
     # a LAN game seats no observer), the same forced answer in both runs
     fixture_driver.dismiss(g, g.state())
     cmd(f'chatobserver {GAME} 0 1', ('chat-observer',))
-    press(g, a, cov, GAME, 'hud_chat', EV['mg_chat'], (CHAT_INPUT,), 'chat-input-observer')
+    press_hud(g, a, cov, 'hud_chat', EV['mg_chat'], (CHAT_INPUT,), 'chat-input-observer')
     time.sleep(1)
     ms('chat-input-observer', CHAT_INPUT, view=chat_input_view)
     seq = g.command(f'screenevent {CHAT_INPUT} {EV["ch_escape"]}')
     g.wait(lambda s: s['command'] >= seq and s['form'] != CHAT_INPUT, 'chat-input-observer closed', 30)
     cmd(f'chatobserver {GAME} 0 0', ('chat-observer',))
     # Previous Messages button is hidden in single-player on both HUD and Pause Menu; open form 29 via mg_prev
-    # (0xb26) and close it via its own 'close' button (iclick when ui_iced.chat_log is on).
+    # (0xb26) and close it via its own 'close' button.
     fixture_driver.dismiss(g, g.state())
     seq = g.command(f'screenevent {GAME} {EV["mg_prev"]}')
     g.wait(lambda s: s['command'] >= seq and s['form'] == CHAT_LOG, 'chat-log', 60)
     time.sleep(1)
     ms('chat-log', CHAT_LOG)
-    press(g, a, cov, CHAT_LOG, 'close', EV['cl_close'], (GAME,), 'chat-log closed')
-    press(g, a, cov, GAME, 'hud_options', EV['mg_options'], (PAUSE,), 'pause menu again')
-    press(g, a, cov, PAUSE, 'game_settings', EV['go_settings'], (SETTINGS,), 'in-game settings')
+    press(g, cov, CHAT_LOG, 'close', (GAME,), 'chat-log closed')
+    press_hud(g, a, cov, 'hud_options', EV['mg_options'], (PAUSE,), 'pause menu again')
+    press(g, cov, PAUSE, 'game_settings', (SETTINGS,), 'in-game settings')
     time.sleep(1)
     ms('settings-in-game', SETTINGS)
     # its Cancel goes back to the game (as the original's), so the pause menu is opened again for the save
-    menu_trigger(g, 19, GAME, 'in-game settings closed', form=SETTINGS, iced_key='cancel')
-    press(g, a, cov, GAME, 'hud_options', EV['mg_options'], (PAUSE,), 'pause menu for the save')
-    press(g, a, cov, PAUSE, 'save_game', EV['go_save'], (SAVE_GAME,), 'save game')
+    press(g, cov, SETTINGS, 'cancel', (GAME,), 'in-game settings closed')
+    press_hud(g, a, cov, 'hud_options', EV['mg_options'], (PAUSE,), 'pause menu for the save')
+    press(g, cov, PAUSE, 'save_game', (SAVE_GAME,), 'save game')
     time.sleep(1)
     ms('save-game', SAVE_GAME)
-    press(g, a, cov, SAVE_GAME, 'cancel', EV['sl_cancel'], (PAUSE, GAME), 'save game cancelled')
+    press(g, cov, SAVE_GAME, 'cancel', (PAUSE, GAME), 'save game cancelled')
     # In-Game Load Game (Form 4) via Pause Menu -> Play Saved Game
     if g.state()['form'] != PAUSE:
-        press(g, a, cov, GAME, 'hud_options', EV['mg_options'], (PAUSE,), 'pause menu for in-game load')
-    press(g, a, cov, PAUSE, 'play_saved_game', EV['go_load'], (IN_GAME_LOAD,), 'in-game load')
+        press_hud(g, a, cov, 'hud_options', EV['mg_options'], (PAUSE,), 'pause menu for in-game load')
+    press(g, cov, PAUSE, 'play_saved_game', (IN_GAME_LOAD,), 'in-game load')
     time.sleep(1)
     ms('in-game-load', IN_GAME_LOAD)
-    ig_wanted = ICED_SWITCH.get(IN_GAME_LOAD) in iced_switches(a)
-    ig_listing = iced_listing(g, IN_GAME_LOAD, ig_wanted, keys=('cancel',))
-    ig_seen = cov.setdefault(str(IN_GAME_LOAD), dict(switch=ICED_SWITCH.get(IN_GAME_LOAD), iced=bool(ig_listing),
-                                                     keys=sorted({w['key'] for w in ig_listing.values()}), clicked=[]))
-    if ig_wanted and not ig_listing:
-        raise RuntimeError(f'in-game load cancelled: form {IN_GAME_LOAD} (load_save on) lists no iced widget')
-    ig_match = [i for i, w in ig_listing.items() if w['key'] == 'cancel']
-    if ig_match:
-        seq = g.command(f'iclick {IN_GAME_LOAD} {ig_match[0]}')
-        ig_seen['clicked'].append('cancel')
-        g.wait(lambda s: s['command'] >= seq and s['form'] in (PAUSE, GAME), 'in-game load cancelled', 60)
-    else:
-        seq = g.command(f'click {IN_GAME_LOAD} 2')
-        g.wait(lambda s: s['command'] >= seq and s['form'] in (PAUSE, GAME), 'in-game load cancelled', 60)
+    press(g, cov, IN_GAME_LOAD, 'cancel', (PAUSE, GAME), 'in-game load cancelled')
     # Generic modal confirmation dialog (EEUIFError Question Yes/No) via Pause Menu -> Resign -> No
     if g.state()['form'] != PAUSE:
-        press(g, a, cov, GAME, 'hud_options', EV['mg_options'], (PAUSE,), 'pause menu for confirm dialog')
-    press(g, a, cov, PAUSE, 'resign', EV['go_resign'], (MESSAGE_BOX,), 'confirm dialog')
+        press_hud(g, a, cov, 'hud_options', EV['mg_options'], (PAUSE,), 'pause menu for confirm dialog')
+    press(g, cov, PAUSE, 'resign', (MESSAGE_BOX,), 'confirm dialog')
     time.sleep(1)
     ms('confirm-dialog', MESSAGE_BOX, view=modal_dialog_view)
-    md_wanted = ICED_SWITCH.get(MESSAGE_BOX) in iced_switches(a)
-    md_listing = iced_listing(g, MESSAGE_BOX, md_wanted, keys=('no',))
-    md_seen = cov.setdefault(str(MESSAGE_BOX), dict(switch=ICED_SWITCH.get(MESSAGE_BOX), iced=bool(md_listing),
-                                                    keys=sorted({w['key'] for w in md_listing.values()}), clicked=[]))
-    if md_wanted and not md_listing:
-        raise RuntimeError(f'confirm dialog dismissed: form {MESSAGE_BOX} (modal_dialog on) lists no iced widget')
-    md_match = [i for i, w in md_listing.items() if w['key'] == 'no']
-    if md_match:
-        seq = g.command(f'iclick {MESSAGE_BOX} {md_match[0]}')
-        md_seen['clicked'].append('no')
-        g.wait(lambda s: s['command'] >= seq and s['form'] in (PAUSE, GAME), 'confirm dialog dismissed', 60)
-    else:
-        win_w, win_h = g.state().get('window') or (1024, 768)
-        seq = g.command(f'lclick {MESSAGE_BOX} {int(win_w * 575 / 1024)} {int(win_h * 478 / 768)}')
-        g.wait(lambda s: s['command'] >= seq and s['form'] in (PAUSE, GAME), 'confirm dialog dismissed', 60)
+    if results[-1]['view'] != 'modal_dialog:question':
+        raise RuntimeError(f"confirm dialog shows {results[-1]['view']!r}, expected modal_dialog:question")
+    press(g, cov, MESSAGE_BOX, 'no', (PAUSE, GAME), 'confirm dialog dismissed')
     # unfreeze and unhalt before exiting to post-game summary (form 25) so leave_map completes cleanly. The quit
     # executes at the local server's latest communications tick, which runs on in real time while the simulation is
     # halted; held at ICED_EXIT_PT (commhold above), the summary ends at the same game time in both runs. Close the
     # pause menu first if still open after confirm-dialog: while form 28 is open the server is paused (`pts = 0`) and
     # cannot advance to ICED_EXIT_PT.
     if g.state()['form'] == PAUSE and comm_hold_state()[1] < ICED_EXIT_PT:
-        press(g, a, cov, PAUSE, 'return_to_game', EV['go_return'], (GAME,), 'pause menu closed for commhold')
+        press(g, cov, PAUSE, 'return_to_game', (GAME,), 'pause menu closed for commhold')
     g.wait(lambda s: comm_hold_state()[1] == ICED_EXIT_PT, f'the server at the held PT {ICED_EXIT_PT}', 120)
     cur_form = g.state()['form']
     cmd(f'freeze {cur_form} 0 0', ('frozen',))
     cmd(f'halt {cur_form} 0 0', ('halted',))
     if cur_form != PAUSE:
-        press(g, a, cov, GAME, 'hud_options', EV['mg_options'], (PAUSE,), 'pause menu for post-game')
+        press_hud(g, a, cov, 'hud_options', EV['mg_options'], (PAUSE,), 'pause menu for post-game')
     seq = g.command(f'screenevent {PAUSE} {EV["go_exit_yes"]}')
     g.wait(lambda s: s['command'] >= seq and s['form'] == POST_GAME, 'post-game summary', 120)
     cmd(f'commhold {POST_GAME} 0 0', ('comm-held',))
     time.sleep(1.0)
     ms('post-game', POST_GAME)
     prev_pgs = 'post-game'
-    for name, key, ev_key in (
-        ('post-game-timeline', 'tab_timeline', 'pgs_timeline'),
-        ('post-game-military', 'tab_military', 'pgs_military'),
-        ('post-game-economy', 'tab_economy', 'pgs_economy'),
-        ('post-game-epoch', 'tab_epoch', 'pgs_epoch'),
-        ('post-game-society', 'tab_society', 'pgs_society'),
-        ('post-game-misc', 'tab_misc', 'pgs_misc'),
+    for name, key in (
+        ('post-game-timeline', 'tab_timeline'),
+        ('post-game-military', 'tab_military'),
+        ('post-game-economy', 'tab_economy'),
+        ('post-game-epoch', 'tab_epoch'),
+        ('post-game-society', 'tab_society'),
+        ('post-game-misc', 'tab_misc'),
     ):
-        press(g, a, cov, POST_GAME, key, EV[ev_key], (POST_GAME,), name)
+        press(g, cov, POST_GAME, key, (POST_GAME,), name)
         # the pointer off the tabs in both runs (an iced click leaves it on the tab, whose help then shows)
         fixture_driver.pointer(g, POST_GAME, 0.02, 0.5)
         ms(name, POST_GAME, differ=prev_pgs)
         prev_pgs = name
-    press(g, a, cov, POST_GAME, 'exit', EV['pgs_exit'], (SINGLE, MAIN), 'post-game closed', 120)
+    press(g, cov, POST_GAME, 'exit', (SINGLE, MAIN), 'post-game closed', 120)
     on = iced_switches(a)
     missing = [f for f, v in cov.items() if v.get('switch') in on and not v['clicked']]
     if missing:
@@ -2285,8 +2136,8 @@ def scenes(g, a, summary):
         return fixture_driver._command(g, text, verdicts, text)
 
     if session.get('editor'):
-        screen_click(g, MAIN, EDITORS_OPEN, (EDITORS,), 'the editors menu')
-        st = screen_click(g, EDITORS, EDITORS_SCENARIO_EDITOR, EDITOR_FORMS, 'the scenario editor', 300)
+        press(g, None, MAIN, 'game_tools', (EDITORS,), 'the editors menu')
+        st = press(g, None, EDITORS, 'scenario_editor', EDITOR_FORMS, 'the scenario editor', 300)
         form = st['form']
         time.sleep(5)   # the editor's own posted work (its tabs' loads)
         home = dict(tx=0.0, ty=0.0)
@@ -2526,18 +2377,17 @@ def run(a):
         summary['switches'] = switches_taken(g, a)
         g.note('MAIN MENU reached')
         time.sleep(2)
-        if 'main_menu' in iced_switches(a):
-            # The frozen captures show Multiplayer's help banner. Xvfb can start with no pointer
-            # event at all, so move to the actual widget before waiting for the normal help delay.
-            if sys.platform.startswith('linux'):
-                widgets = iced_listing(g, MAIN, True, keys=('multiplayer',))
-                rect = next((w['rect'] for w in widgets.values() if w['key'] == 'multiplayer'), None)
-                if not rect:
-                    raise RuntimeError('main menu has no Multiplayer widget to hover')
-                px, py = multiplayer_hover(rect, fixture_driver.window_state(g)['window'])
-                fixture_driver._command(g, f'pointer {MAIN} {px} {py}',
-                                        ('pointer-moved',), 'hover Multiplayer')
-            wait_iced_help(g, 'the main menu help banner')
+        # The frozen captures show Multiplayer's help banner. Xvfb can start with no pointer
+        # event at all, so move to the actual widget before waiting for the normal help delay.
+        if sys.platform.startswith('linux'):
+            widgets = iced_listing(g, MAIN, True, keys=('multiplayer',))
+            rect = next((w['rect'] for w in widgets.values() if w['key'] == 'multiplayer'), None)
+            if not rect:
+                raise RuntimeError('main menu has no Multiplayer widget to hover')
+            px, py = multiplayer_hover(rect, fixture_driver.window_state(g)['window'])
+            fixture_driver._command(g, f'pointer {MAIN} {px} {py}',
+                                    ('pointer-moved',), 'hover Multiplayer')
+        wait_iced_help(g, 'the main menu help banner')
         milestone(g, summary['milestones'], 'main-menu', MAIN)
         if a.exercise == 'menu':
             summary['result'] = 'PASS'

@@ -183,8 +183,6 @@ pub const EE_SCREENS_SEPL_COMBO_PLAIN: i32 = 0;
 pub const EE_SCREENS_SEPL_COMBO_OBJECT: i32 = 1;
 pub const EE_SCREENS_SEPL_COMBO_PLAYER: i32 = 2;
 pub const EE_SCREENS_SEPL_COMBO_SCENARIO: i32 = 3;
-/// `EESETSTriggerUIComboBox` (its kind in `number`).
-pub const EE_SCREENS_SEPL_COMBO_TRIGGER: i32 = 4;
 /// Its lines (extra[1]): none, the unit families and the listed unit sets, the resource strings from `string`
 /// (`number` of them).
 pub const EE_SCREENS_SEPL_COMBO_LINES_NONE: i32 = 0;
