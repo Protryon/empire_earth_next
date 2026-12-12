@@ -511,8 +511,6 @@ shims! {
     fn display_screen_name(rasterizer: u32, screen: u32, out: EeScreensShimOut) = es_direct::display_screen_name;
     fn rasterizer_count() -> u32 = es_direct::rasterizer_count;
     fn rasterizer_name(index: u32, out: EeScreensShimOut) = es_direct::rasterizer_name;
-    fn form_control(form: usize, control: u32) -> usize = scr_direct::form_control;
-    fn label_text(label: usize, out: EeScreensShimOut) = scr_direct::label_text_out;
     fn archive_new() -> usize = fs_direct::archive_new;
     fn archive_set(archive: usize, spec: usize) = fs_direct::archive_set;
     fn data_add_archive(archive: usize) = fs_direct::data_add_archive;
@@ -536,9 +534,6 @@ shims! {
     fn spec_set_file(spec: usize, file: EeScreensShimText) = fs_direct::spec_set_file;
     fn post_load_saved_game(spec: usize) = ui15a_direct::post_load_saved_game;
     fn display_message(text: EeScreensShimText, flag: bool) = scr_direct::display_message;
-    fn manager_form_control(form: u32, control: u32) -> usize = scr_direct::manager_form_control;
-    fn label_delete_array(label: usize) = scr_direct::label_delete_array;
-    fn label_append_text(label: usize, text: EeScreensShimText) = scr_direct::label_append_text;
     fn campaign_extension(out: EeScreensShimOut) = str_direct::campaign_extension;
     fn campaign_error_reset() = str_direct::campaign_error_reset;
     fn campaign_load(file: EeScreensShimText) -> bool = ui15a_direct::campaign_load;
@@ -561,7 +556,6 @@ shims! {
     fn lobby_header_delete() = fs_direct::lobby_header_delete;
     fn lobby_header_new() = fs_direct::lobby_header_new;
     fn lobby_file_clear() = es_direct::lobby_file_clear;
-    fn label_set_text(label: usize, text: EeScreensShimText) = scr_direct::label_set_text_in;
     fn pgs_send(host: EeScreensShimText, port: u32, payload: EeScreensShimText) = ui15a_direct::pgs_send;
     fn pdcs_name_reset() = str_direct::pdcs_name_reset;
     fn pdcs_upgrades_clear() = civ_direct2::pdcs_upgrades_clear;
@@ -1657,8 +1651,7 @@ shims! {
     fn up_node(technology: i64) -> usize = tech_direct::up_node;
     fn up_text_cost(call: usize, node: usize, unit: usize, factor: f32) = ui14a_direct::up_text_cost;
     fn up_sound(which: u32) = uit_sound::up_sound;
-    fn up_help_label(call: usize) -> usize = tk_direct::up_help_label;
-    fn up_help_label_set(label: usize, call: usize) = tk_direct::up_help_label_set;
+    fn up_help_label(call: usize) = tk_direct::up_help_label;
     fn up_bg_opacity(call: usize, opacity: f32) = obj_direct::up_bg_opacity;
     fn up_border_opacity(call: usize, opacity: f32) = tk_direct::up_border_opacity;
     // EEUIFMainGame.cpp's unit hack (unit_hack_calls.rs)
@@ -1698,8 +1691,6 @@ shims! {
     fn upx_help_text(call: usize, a: i64, b: i64) = ctl_slots::upx_help_text;
     fn upx_contains(call: usize, a: i64, b: i64) -> i64 = obj_direct::upx_contains;
     fn upx_release_mouse(call: usize, a: i64, b: i64) = tk_direct::upx_release_mouse;
-    fn upx_cost_differs(call: usize, a: i64, b: i64) -> i64 = tk_direct::upx_cost_differs;
-    fn upx_cost_set(call: usize, a: i64, b: i64) = tk_direct::upx_cost_set;
     fn upx_dirty(call: usize, a: i64, b: i64) = obj_direct::upx_dirty;
     fn upx_border_thickness(call: usize, a: i64, b: i64) = tk_direct::upx_border_thickness;
     // the select control's ops (select_units_ops.rs; EEUICSelectUnits::RustOp until UI lane round 16)

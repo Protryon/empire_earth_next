@@ -20,11 +20,9 @@ use ee_ui::controlobj::EeUiControlCall;
 use ee_ui::direct::{self, Cpp as UiCpp};
 use ee_ui::formobj::EeUiFormCall;
 use ee_ui::groupobj::EeUiEntityGroupCall;
-use ee_ui::labelobj::EeUiLabelCall;
 use ee_ui::managerobj::EeUiManagerCall;
 
 use crate::screens::game_cpp::{EeScreensShimOut, EeScreensShimText};
-use crate::screens::hud_direct::{label_set_text, label_text};
 use crate::screens::ui_ids::{EEChatControl, EEFormID};
 use crate::screens::ui_objects;
 
@@ -69,16 +67,6 @@ fn main_form() -> UiCpp {
 }
 
 // ---- forms and the manager
-
-/// `form->GetControl(control)`.
-pub(crate) fn form_control(form: usize, control: u32) -> usize {
-    ctl(ui(form), control) as usize
-}
-
-/// `gUIManager->GetFormByID(form)->GetControl(control)`.
-pub(crate) fn manager_form_control(form: u32, control: u32) -> usize {
-    ctl(form_by_id(form), control) as usize
-}
 
 /// The scenario intro's manager (`EEUISCIFormManager::Get()`'s: the screens' runtime owns it, the intro screen being
 /// model-backed), as the shims take it.
@@ -184,36 +172,6 @@ pub(crate) fn chat_set_enter_trigger(form: usize, event: usize) {
     let c = ctl(ui(form), EEChatControl::kChatTextEditBox as u32);
     direct::control_call(c, EeUiControlCall::SetTrigger, trigger, event as isize);
 }
-
-// ---- labels
-
-/// `label->GetText(0)`.
-pub(crate) fn label_text_out(label: usize, o: EeScreensShimOut) {
-    out(o, &label_text(ui(label)));
-}
-
-/// `label->SetText(text)`.
-pub(crate) fn label_set_text_in(label: usize, t: EeScreensShimText) {
-    label_set_text(ui(label), text(t));
-}
-
-/// `label->AppendText(text)` (no class overrides it: `SetText(text, false)`).
-fn label_append(label: UiCpp, bytes: &[u8]) {
-    let t = direct::c_text(bytes);
-    direct::label_call(label, EeUiLabelCall::SetText, t.as_ptr() as isize, 0);
-}
-
-/// `label->AppendText(text)`.
-pub(crate) fn label_append_text(label: usize, t: EeScreensShimText) {
-    label_append(ui(label), text(t));
-}
-
-/// `label->DeleteArray()`.
-pub(crate) fn label_delete_array(label: usize) {
-    direct::label_call(ui(label), EeUiLabelCall::DeleteArray, 0, 0);
-}
-
-// ---- buttons
 
 // ---- hot keys
 

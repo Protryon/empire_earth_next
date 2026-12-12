@@ -165,13 +165,8 @@ fn the_rest() {
     assert_eq!(put(&mut f, FORM, EE_SCREENS_TEXT_CAMPAIGN_LOAD, 0, b"Mine"), Some(1));
     assert_eq!(f.log[1..], ["campaign_error_reset()", "campaign_load(\"Campaigns\\\\Mine.eec\")"]);
     let mut f = Fake::default();
-    f.answer("manager_form_control", &[3]);
-    put(&mut f, FORM, EE_SCREENS_TEXT_LABEL_LINES, 0x0001_0002, b"L");
-    assert_eq!(f.calls(), "manager_form_control(1, 2)\nlabel_delete_array(3)\nlabel_append_text(3, \"L\")");
-    // a closed form's label (NULL: its database controls deleted): nothing written
-    let mut f = Fake::default();
-    put(&mut f, FORM, EE_SCREENS_TEXT_LABEL_LINES, 0x0001_0002, b"L");
-    assert_eq!(f.calls(), "manager_form_control(1, 2)");
+    assert_eq!(put(&mut f, FORM, crate::screens::menus::EE_SCREENS_TEXT_LABEL_LINES, 0x0001_0002, b"L"), None);
+    assert!(f.calls().is_empty());
     let mut f = Fake::default();
     put(&mut f, FORM, EE_SCREENS_TEXT_PGS_SEND, 80, b"host\0pay\0load");
     assert_eq!(f.calls(), "pgs_send(\"host\", 80, \"pay\\0load\")");

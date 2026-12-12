@@ -19,10 +19,9 @@ use ee_ui::ctlslots::slot_long;
 use ee_ui::direct::{self, Cpp};
 
 use crate::screens::game_cpp::EeScreensShimText;
-use crate::screens::hud_direct::{differs, label_set_text, label_text, wide_bytes, BoxCallHead, CppWide, FormCallHead};
+use crate::screens::hud_direct::{wide_bytes, BoxCallHead, CppWide, FormCallHead};
 use crate::screens::hud_fields::EeScreensUpgradeCallObjects;
 use crate::screens::scratch::EeScreensScratch as S;
-use crate::screens::uit_direct::with_rec;
 
 fn ui(p: usize) -> Cpp {
     p as Cpp
@@ -39,12 +38,6 @@ fn text(t: EeScreensShimText) -> &'static [u8] {
 }
 
 // ---- the toolkit's controls
-
-/// `UITextLabel::SetText(*w)` of a live `UWideString`.
-fn label_set_wide(c: Cpp, w: *const CppWide) {
-    // SAFETY: the caller's live string
-    label_set_text(c, &unsafe { wide_bytes(w) });
-}
 
 /// The control's `CopyData()` / `DrawTextA()` (its kind's slot).
 fn slot(c: usize, which: Slot) -> i64 {
@@ -71,25 +64,6 @@ fn up_call<'a>(call: usize) -> &'a UpCallHead {
     // SAFETY: the shim's contract: a live EEUIBUpgradeCall
     unsafe { &*(call as *const UpCallHead) }
 }
-fn cost_label(call: usize) -> Cpp {
-    let button = up_call(call).o.mButton as usize;
-    with_rec!(button, Upgrade, crate::screens::hud_fields::EeScreensUpgradeFields, |r| r.mCostLabel) as Cpp
-}
-/// `mCostLabel != NULL && *mOut != mCostLabel->GetText(0)`.
-pub(crate) fn upx_cost_differs(call: usize, _a: i64, _b: i64) -> i64 {
-    let label = cost_label(call);
-    // SAFETY: the call's live out text
-    let out = unsafe { wide_bytes(up_call(call).o.mOut as *const CppWide) };
-    (!label.is_null() && differs(&out, &label_text(label))) as i64
-}
-pub(crate) fn upx_cost_set(call: usize, _a: i64, _b: i64) {
-    let label = cost_label(call);
-    label_set_wide(label, up_call(call).o.mOut as *const CppWide);
-}
-pub(crate) fn up_help_label_set(label: usize, call: usize) {
-    label_set_wide(ui(label), &up_call(call).text);
-}
-
 // ---- gMouse, gUnitPicker, the sound manager
 
 /// `gMouse->SetBounds(GERectangle(left, top, right, bottom))`: the bounds kept, the position clamped to them.
@@ -464,14 +438,8 @@ fn button_form(b: Cpp) -> Cpp {
 pub(crate) fn upx_update_help(call: usize, _a: i64, _b: i64) {
     direct::form_call(button_form(up_button(call)), F::UpdateHelpString, 0, 0);
 }
-pub(crate) fn up_help_label(call: usize) -> usize {
-    let form = button_form(up_button(call));
-    if direct::form_call(form, F::FormId, 0, 0) as u32 == crate::iced_ui::hud::FORM_MAIN_GAME {
-        // Upgrade::mouse_move refreshes the already-hovered improvement's text.
-        crate::iced_ui::hud_model::record_help(up_call(call).text.bytes(), 0);
-        return 0;
-    }
-    direct::form_call(form, F::HelpTextLabel, 0, 0) as usize
+pub(crate) fn up_help_label(call: usize) {
+    crate::iced_ui::hud_model::record_help(up_call(call).text.bytes(), 0);
 }
 /// `GetState() == kButtonStatePressed`.
 pub(crate) fn upx_pressed(call: usize, _a: i64, _b: i64) -> i64 {

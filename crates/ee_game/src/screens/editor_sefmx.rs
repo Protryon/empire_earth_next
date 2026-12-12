@@ -28,7 +28,6 @@ pub const EE_SCREENS_SEFMX_HIDE: u32 = 26;
 pub const EE_SCREENS_SEFMX_SCREEN_EVENT: u32 = 41;
 pub const EE_SCREENS_SEFMX_SEE_EVENT: u32 = 42;
 pub const EE_SCREENS_SEFMX_EVENT_RELEASE: u32 = 43;
-pub const EE_SCREENS_SEFMX_LABEL_ALIGN: u32 = 46;
 /// Fetch the localized resource string for the following action.
 pub const EE_SCREENS_SEFMX_STRING: u32 = 56;
 /// `gSeplScreenFont = gU531930`, `= gU531938`; `new EESEUnit(form)`; the tab group (`ee_screens_segr_new(i0, form,

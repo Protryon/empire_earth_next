@@ -19,7 +19,6 @@ use ee_base::ustring::ee_uwstring_assign_text;
 use ee_ui::direct::{self, Cpp};
 use ee_ui::formobj::EeUiFormCall;
 use ee_ui::groupobj::EeUiEntityGroupCall;
-use ee_ui::labelobj::EeUiLabelCall;
 use ee_ui::managerobj::EeUiManagerCall;
 #[cfg(test)]
 use ee_ui::obj::EeUiOp;
@@ -54,13 +53,6 @@ pub(crate) unsafe fn wide_assign(w: *mut CppWide, text: &[u8]) {
     unsafe { ee_uwstring_assign_text((*w).rec, t.as_ptr().cast::<c_char>()) }
 }
 
-/// `UWCompare(a, b) != 0` (`PlatMbsCmp` of the two strings).
-pub(crate) fn differs(a: &[u8], b: &[u8]) -> bool {
-    let (a, b) = (direct::c_text(a), direct::c_text(b));
-    // SAFETY: two NUL-terminated strings
-    unsafe { PlatMbsCmp(a.as_ptr(), b.as_ptr()) != 0 }
-}
-
 /// `UResourceFile::GetString(id, out)`'s text: the language string `(uint16_t)id`, cut to 4,499 bytes; `None`
 /// when the table has none (the C++'s error path, which records a native error and leaves `out` alone).
 pub(crate) fn resource_string(id: i64) -> Option<&'static [u8]> {
@@ -92,24 +84,6 @@ pub(crate) fn atoi(text: &[u8]) -> i32 {
 }
 
 // ------------------------------------------------------------------------------------------------ the toolkit
-
-/// The label `control`'s line 0 (`UITextLabel::GetText(0)`; empty for a missing label).
-pub(crate) fn label_text(control: Cpp) -> Vec<u8> {
-    label_line(control, 0)
-}
-
-/// `UITextLabel::GetText(index)` as UTF-8 bytes.
-pub(crate) fn label_line(control: Cpp, index: usize) -> Vec<u8> {
-    let line = direct::label_call(control, EeUiLabelCall::Line, index as isize, 0).unwrap_or(0) as *const CppWide;
-    // SAFETY: the label's line (a UWideString it holds), or NULL
-    unsafe { wide_bytes(line) }
-}
-
-/// `UITextLabel::SetText(text)` (the replacing `SetText(text, true)`).
-pub(crate) fn label_set_text(control: Cpp, text: &[u8]) {
-    let t = direct::c_text(text);
-    direct::label_call(control, EeUiLabelCall::SetText, t.as_ptr() as isize, 1);
-}
 
 /// The form's manager (`GetManager()`).
 fn manager(form: Cpp) -> Cpp {
