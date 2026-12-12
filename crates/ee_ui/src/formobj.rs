@@ -172,9 +172,6 @@ pub enum EeUiFormCall {
     UseGdiForText = 92,
     DrawToolTipShadow = 93,
     SetDrawToolTipShadow = 94,
-    /// `UIEMouseWheelScroll::ProcessEvent` (UI round 16): the control under the mouse scrolled by the manager's wheel
-    /// scroll amount -> kErrorOK.
-    WheelScroll = 95,
 }
 
 /// Initial state for a form with a custom layout. The caller resolves the
@@ -230,6 +227,7 @@ struct State {
     help_label: isize,
     help_sink: Option<fn(&[u8], u32)>,
     events: [isize; EVENTS],
+    #[cfg(test)]
     wheel_event: isize,
     help_poll: isize,
     #[cfg(test)]
@@ -377,6 +375,7 @@ impl EeUiForm {
             help_label: 0,
             help_sink: None,
             events: [0; EVENTS],
+            #[cfg(test)]
             wheel_event: 0,
             help_poll: 0,
             #[cfg(test)]
@@ -466,12 +465,14 @@ impl EeUiForm {
 
     // ---- construction and destruction
 
-    /// `Init`: no events or captures, the wheel-scroll event, the input keys, the help-text poll, the control slots,
-    /// and the control groups.
+    /// Initialize the input keys, help poll, control slots and groups.
     fn init(&self) {
-        let wheel = self.op(Op::FormWheelEventNew, 0, 0);
-        self.with(|s| s.wheel_event = wheel);
-        self.set_event(EV_WHEEL, wheel);
+        #[cfg(test)]
+        {
+            let wheel = self.op(Op::FormWheelEventNew, 0, 0);
+            self.with(|s| s.wheel_event = wheel);
+            self.set_event(EV_WHEEL, wheel);
+        }
         if self.op(Op::FormKeysReady, 0, 0) == 0 {
             self.op(Op::FormKeysFetch, 0, 0);
         }
@@ -531,8 +532,11 @@ impl EeUiForm {
         ] {
             self.set_event(ev, 0);
         }
-        let wheel = self.with(|s| s.wheel_event);
-        self.op(Op::FormEventCall, wheel, 1);
+        #[cfg(test)]
+        {
+            let wheel = self.with(|s| s.wheel_event);
+            self.op(Op::FormEventCall, wheel, 1);
+        }
         self.remove_all_hot_keys();
         let groups = self.with(|s| s.group_count);
         let mut i = groups - 1;
@@ -1185,13 +1189,6 @@ impl EeUiForm {
             C::SetHelpTextPopupLocation => self.set_help_text_popup_location(),
             C::UpdateKeyboard => return hotkey::update_keyboard(&mut Life(self)) as isize,
             C::UpdateMouse => return mouse::form_update_mouse(&mut Life(self)) as isize,
-            C::WheelScroll => {
-                let c = self.with(|s| s.mouse_over);
-                if c != 0 {
-                    let amount = self.op(Op::FormWheelAmount, 0, 0);
-                    self.op(Op::FormCtlWheelTurned, c, amount);
-                }
-            }
             C::SetRectangle => self.with(|s| s.rect = rect),
             #[cfg(test)]
             C::AddClipRectangle => self.with(|s| s.clips.push(rect)),
