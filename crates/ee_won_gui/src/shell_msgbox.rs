@@ -2,8 +2,8 @@
 //! deleted in WON round 22) as a kind over the Dialog shell (`WONShellDialog : Dialog`): MSDialog's background and
 //! MSMessageBox's constructor, a centred wrapped label (the title when there is no message) and up to three same-size
 //! buttons ("Ok" by default, at least 80 wide) centred below it, Escape ending with the last button's id. Showing it
-//! in its own window (`MSMessageBox::Msg`: the native window, the modal run) is `ee_won_msgbox_run` over the shell
-//! host's statements (GuiShell.cpp's MSMessageBoxMsg until R6 WON GUI round 36).
+//! in its own window (`MSMessageBox::Msg`: the native window, the box begun as the modal dialog) is
+//! `ee_won_msgbox_begin` over the shell host's statements (GuiShell.cpp's MSMessageBoxMsg until R6 WON GUI round 36).
 
 use ee_won_core::handles::SyncCell as Cell;
 use std::ffi::CStr;
@@ -155,14 +155,22 @@ impl ShellKind for MsMessageBox {
     }
 }
 
-/// `MSMessageBox::Msg` (GuiShell.cpp's MSMessageBoxMsg until R6 WON GUI round 36): the box made from `texts`, a
-/// native window with the parent, the title, style 0x59 and the box's size, the box added, its first button
-/// focused, the modal run, the window closed; the box's and the window's references (the original's two SmartPtrs)
-/// given back, the window's first. Returns the run's result.
+/// `MSMessageBox::Msg` (GuiShell.cpp's MSMessageBoxMsg until R6 WON GUI round 36) without its modal run (P3-6): the
+/// box made from `texts`, a native window with the parent, the title, style 0x59 and the box's size, the box added
+/// and its first button focused, as the original made them; then the box is begun as the window manager's modal
+/// dialog ([`crate::gamewin::begin_dialog`]) and this call returns. Once the box has ended the window is closed, the
+/// box's and the window's references (the original's two SmartPtrs) are given back, the window's first, and
+/// `on_end` runs with the box's result. Without a window manager the end runs at once with 0 (`RunDialog`'s there).
+/// The texts are read only here: the box's label and buttons and the window's title copy them.
 ///
 /// # Safety
-/// `texts` is the box's texts (`EeWonMsgBoxTexts`, live through the call); `host` the C++ shell host.
-pub(crate) unsafe fn ee_won_msgbox_run(host: EeWonShellHostFn, parent: isize, texts: *const EeWonMsgBoxTexts) -> i32 {
+/// `texts` is the box's texts (`EeWonMsgBoxTexts`, live through the call); `host` the shell host.
+pub(crate) unsafe fn ee_won_msgbox_begin(
+    host: EeWonShellHostFn,
+    parent: isize,
+    texts: *const EeWonMsgBoxTexts,
+    on_end: crate::wmobj::DialogEnd,
+) {
     let sh = Sh::detached(host);
     let msg_box = sh.host(H::MsgBoxNew, texts as isize, 0, 0, 0);
     sh.host(H::Ref, msg_box, 1, 0, 0);
@@ -178,11 +186,16 @@ pub(crate) unsafe fn ee_won_msgbox_run(host: EeWonShellHostFn, parent: isize, te
     sh.host(H::MsgWinAdd, win, msg_box, 0, 0);
     let button = sh.host(H::MsgShellOp, msg_box, O::GetButton1 as isize, 0, 0);
     sh.host(H::MsgFocus, button, 0, 0, 0);
-    let result = sh.host(H::MsgRunDialog, win, msg_box, 0, 0) as i32;
-    sh.host(H::MsgWinClose, win, 0, 0, 0);
-    sh.host(H::RefObj, win, 0, 0, 0);
-    sh.host(H::Ref, msg_box, 0, 0, 0);
-    result
+    let end: crate::wmobj::DialogEnd = Box::new(move |result| {
+        let sh = Sh::detached(host);
+        sh.host(H::MsgWinClose, win, 0, 0, 0);
+        sh.host(H::RefObj, win, 0, 0, 0);
+        sh.host(H::Ref, msg_box, 0, 0, 0);
+        on_end(result);
+    });
+    if let Err(end) = crate::gamewin::begin_dialog(win, msg_box, end) {
+        end(0);
+    }
 }
 
 #[cfg(test)]

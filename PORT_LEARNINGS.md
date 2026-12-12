@@ -47537,3 +47537,89 @@ docs/progress/scenario-rts.md "Round 6" has the round. What cost time or would h
   (non-text drift 0.20%). The HUD hides the strip while a model-backed screen covers it. The form's other hover
   effects (the world's pointer) still run under the overlay; the manager's mouse pass should skip a covered form
   (an `ee_ui` change, left for the HUD step).
+
+
+## The campaign editor made model-backed (p3-5d, 2026-12-11)
+
+- **The control calls typed, the rest op-coded.** The campaign editor's events (`campaign_editor.rs`) spoke to the
+  toolkit through op codes. Decoding those ops back into typed calls in the model-backed host added three integer
+  dispatchers (the census' `int_dispatch` ratchet failed, and renaming the parameter would only hide it). The host
+  trait got a typed `control(control, ControlOp)` instead: the logic asks for `ListSelect { line, scroll }`,
+  `SetEditText`, `FillBackgrounds { setup }` and so on; the production host `apply`s them to the screen's
+  `nav::Model`, and the golden driver answers them with the same lines it printed for the ops (the golden file is
+  unchanged). The editor's model's ops and the host's other ops stay op-coded. The driver also keeps a model beside
+  its fakes, fed by the same `apply`, and the replay compares the two after each case where every control is of its
+  class (460 of 2,000): the toolkit-only lines checked on the model.
+- **`dynamic_cast` is a table now.** `EE_SCREENS_OP_CE_IS` asked the form's control for its class; with no form the
+  answer is the form row's class (`control_kind`, `ControlOp::IsKind`). The shims that asked the toolkit (`sc_ce_is_*`), the list append
+  scratch (`tp_ce_lines_*`), the background compare (`tp_ce_bg_equals`), the file combo's set-up (the `combo_*`
+  shims and `GAME_CE_OPEN` / `CE_BG_NONE` in `game_calls_more`) and the toolkit's CE list/combo/edit ops are gone.
+- **A file combo box without a toolkit.** `UIFileComboBox::CreateEntries(1)` listed every file of the search path and
+  kept those whose last four bytes are exactly an extension (`.jpg`, `.JPG`: not `.Jpg`), whole, each inserted at the
+  list's `lower_bound` with the case folded, so an equal name goes *before* the ones already there (not a stable
+  sort). `background_lines` does that over `startup_files::file_names` (shared with the civilization builder's
+  dialogs, whose listing it came from).
+- **A multi-line edit box without a toolkit.** The description box wrapped its text in the toolkit's edit model and
+  scrolled with its bar's slider. `ee_ui::text_box` runs the same `edit::Edit::set_text` and `slider` code over pure
+  hosts: the model keeps only the text and the bar's value; the screen lays out the lines, the visible count and the
+  thumb with the control's toolkit font (`ToolkitFont::measure`, `line_height`), and an arrow, drag or track click
+  gives a new value (`Action::DescriptionTop`). Two things the toolkit's box did that the model must do too: `SetText`
+  puts the caret at the start, so the bar goes back to the top on every set; and the box's text area loses the border
+  on its first frame (`CheckScrollBar`), so the steady width is `rect.right - 20 - border`. A single-line box keeps at
+  most `mMaxChars` (50) characters; the multi-line one drops `\r` and turns a tab into four spaces
+  (`edit_box_text`).
+- **Questions on a form with no form.** `ASK_MAIN` / `ASK_EDITOR` were displayed on the form's manager
+  (`form_manager(form)`), which for a null form is null: no question. Form 24's manager was the game's, so every
+  campaign editor question goes to `tp_ui_manager()`; its callbacks get a null form and reach the model-backed host.
+- **The scenario store takes no nested access.** EE-SIM's editor script (`tools/sim_editor.py`) panicked in
+  `sed_digest`: a condition's, effect's, object's or trigger's name was read (`with_condition`, ...) inside the
+  closure that borrowed its fields mutably (`with_condition_mut`). Each name is read before the borrow now.
+- **The fixture.** A model-backed screen's lists are reported from its `nav::Model` (`list` lines); `mselect` on the
+  campaign editor selects as `lselect` did (the list's hung event fires: the campaign list's `CE_SELECTED`) and the new
+  `medit` puts a number into an edit box (the old `editnum`).
+
+## The last nested WON loop: the parse-time box begun (p3-6i, 2026-12-11)
+
+- The config reader's parse-time box (`ShowParseTime`) ran the WON GUI shell's message box modally
+  (`MsgRunDialog` -> the manager's `DoDialog`). It is begun now like every other box
+  (`shell_msgbox::ee_won_msgbox_begin` over `gamewin::begin_dialog`): the window's close and the two references go
+  into the dialog's end. The texts can be given back at once: the box's label and buttons and the window's title
+  copy them (GUIString assignment), so nothing reads them after the call.
+- Deleting a nested-loop primitive that goldens still replay: compile it for the tests only (`#[cfg(test)]` on the
+  method, its call enum variant and its dispatch arm). The game build then proves there is no game caller left: the
+  arms that still named it (gameprv's failure-dialog run and DialogLogic's `RunDialog`, lobbyrun's `MessageLoop`)
+  stopped compiling and were deleted as unreachable. `EeWonWmCall` has no numeric users, so a test-only variant
+  renumbering the later ones in the game build is harmless; check that before gating a variant.
+- `EndDialog`'s "loop path" (result kept, target depth down) is not only `MessageLoop`'s: a driven loop
+  (`begin_loop`) also ends through it. It stays.
+
+## The LAN screen's tab, help page and options as models (p3-6i, P3-6 step 4, 2026-12-11)
+
+- A tab model has to carry the tab control's rules, or the logic's reads diverge from what the control would have
+  done: an id out of range (the root screen's `LastJoinTab` starts at -1), the selected tab, and a disabled tab
+  change nothing; disabling the selected tab selects its neighbour first. `rootscreen::TabModel` has them, with
+  tests; it is filled from the control once at InitComponent (texts for `SetCurTabByName`, enabled flags, the help
+  tab's id).
+- Model first, control as a mirror, without the handler running twice: the model's change mirrors into the control
+  (`SetCurTab`, whose event comes back), then runs the screen's `HandleTabCtrlTabSelected` body itself (a new
+  `TabChanged` call). The control's event only runs it when the control shows a tab the model does not (a click of
+  the control's own while the external UI is off), and that click is taken into the model. Echo check: control's
+  selection == model's.
+- A page that loaded on the control's first paint (GameBrowserCtrl's `mIsReset`) needs a model trigger: the help
+  tab's page is shown when the model selects the help tab (and after a Home), paint still doing it for the toolkit.
+  The page itself (location, text) is the control's model; `EeWonBrowser::page_for` / `show_page` split `Go` so the
+  browser shows the model's text instead of reading the file a second time.
+- An option applied only through a live options control skipped its side effects when no tab was built (the
+  preference alone). The check box arms are a free function over an op closure (`apply_check`), shared by the
+  control's `HandleButton` (so its golden keeps its ops) and the model path (the game's ops directly).
+- Census: a helper taking `screen: *mut c_void` is a raw pointer fn; the screen's own component kept on its Rust
+  object (`GameRoot::screen`, as its other component members) let `game_call` and the new helpers drop the
+  parameter, one cast moving into `game_call` from the layer.
+
+## The staging room's bottom tab and game type as models (p3-6i, P3-6 step 5, 2026-12-11)
+
+- A handler that reads its own control back (`ChangeGameType`: `ComboHasSel`, `ComboGetSel`) splits at the read:
+  the control's path reads as before (its golden unchanged) and calls the rest (`game_type_chosen`) with the value;
+  the external UI's path passes its typed choice (`StagingGameType`) and only mirrors the combo box. Reading a
+  member slot (`option_combo`) is no op, so the rest can find it again instead of taking a third integer parameter
+  (the census counts 3+ integer parameters as untyped).

@@ -80,7 +80,7 @@ fn run_action(form: Cpp, action: ScreenAction) {
         }
         ScreenAction::Editor(EditorAction::EditorTriggers(act)) => editor::dispatch_editor_triggers_action(form, act),
         ScreenAction::Editor(EditorAction::CampaignEditor(act)) => {
-            campaign_editor::dispatch_campaign_editor_action(form, act)
+            campaign_editor::dispatch_campaign_editor_action(act)
         }
         ScreenAction::PlaySound(path) => mailbox(|m| {
             m.sound_cache.play_ui_sound(path);

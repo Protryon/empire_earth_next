@@ -458,6 +458,17 @@ struct CtrlState {
 }
 
 /// The Rust TabCtrl.
+/// A tab control's tabs as [`EeWonTabCtrl::tabs_seen`] reads them.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct TabsSeen {
+    /// each tab's text, in id order
+    pub names: Vec<Vec<u32>>,
+    /// each tab is enabled
+    pub enabled: Vec<bool>,
+    /// the selected tab's id (-1: none)
+    pub cur: i32,
+}
+
 pub struct EeWonTabCtrl {
     id: isize,
     o: EeWonTabOut,
@@ -1011,6 +1022,18 @@ impl EeWonTabCtrl {
 
     pub fn tab_id_for_container(&self, c: isize) -> i32 {
         self.st.borrow().pages.iter().position(|&p| p == c).map_or(-1, |i| i as i32)
+    }
+
+    /// The tabs as a screen model takes them when it is made (P3-6: the root screen's tab model): each tab's text
+    /// (its button's), whether it is enabled, and the selected tab's id (-1: none). The game's tabs only.
+    pub fn tabs_seen(&self) -> TabsSeen {
+        let bar = self.bar();
+        let tabs = (0..bar.count()).map(|i| bar.tab(i)).collect::<Vec<_>>();
+        TabsSeen {
+            names: tabs.iter().map(|&t| crate::gamehost::button_text(t)).collect(),
+            enabled: (0..tabs.len()).map(|i| !bar.disabled(i as i32)).collect(),
+            cur: bar.cur_tab_id(),
+        }
     }
 
     pub fn add_tab(&self, tab: isize, c: isize) {

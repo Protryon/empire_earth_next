@@ -36,10 +36,6 @@ use ee_ui::statusobj::EeUiStatusBarCall;
 use crate::screens::camera::{
     EE_SCREENS_CAM_GRAB_EDITOR, EE_SCREENS_CAM_GRAB_MAIN, EE_SCREENS_OP_CAM_GRAB_BEGIN, EE_SCREENS_OP_CAM_GRAB_END,
 };
-use crate::screens::campaign_editor::{
-    EE_SCREENS_OP_CE_CLEAR_SELECTION, EE_SCREENS_OP_CE_COMBO_COUNT, EE_SCREENS_OP_CE_COMBO_SELECTION,
-    EE_SCREENS_OP_CE_LIST_SELECT, EE_SCREENS_TEXT_CE_ALL_TEXT,
-};
 use crate::screens::chat::*;
 use crate::screens::custom_campaign::*;
 use crate::screens::debug_sound::EE_SCREENS_OP_DSU_SLIDER;
@@ -340,26 +336,6 @@ fn list_ops(form: Cpp, op: u32, a: u32, b: u32, c: u32) -> Option<u32> {
         EE_SCREENS_OP_LIST_CLEAR => {
             list_op(ctl(form, a), EeUiOp::ListDeleteAll, 0, 0, 0);
             0
-        }
-        EE_SCREENS_OP_CE_LIST_SELECT => {
-            list_select(ctl(form, a), b, false, c != 0);
-            0
-        }
-        EE_SCREENS_OP_CE_CLEAR_SELECTION => {
-            list_op(ctl(form, a), EeUiOp::ListClearSelection, 0, 0, 0);
-            0
-        }
-        EE_SCREENS_OP_CE_COMBO_SELECTION => {
-            // the combo box's own selection (`GetCurrentSelection`: kErrorOK unless it is -1)
-            let s = direct::combo_call(ctl(form, a), EeUiComboCall::Selection, 0, 0).unwrap_or(-1) as u32;
-            if s != u32::MAX {
-                s
-            } else {
-                0xffff_ffff
-            }
-        }
-        EE_SCREENS_OP_CE_COMBO_COUNT => {
-            list_op(direct::combo_list(ctl(form, a)), EeUiOp::ListLineCount, 0, 0, 0) as u32
         }
         EE_SCREENS_OP_FORM_LIST_CLEAR => {
             list_op(ctl(form_by_id(form, a), b), EeUiOp::ListDeleteAll, 0, 0, 0);
@@ -729,11 +705,6 @@ pub(crate) fn text(form: *mut c_void, which: u32, arg: u32) -> Option<Vec<u8>> {
         EE_SCREENS_TEXT_EDIT => {
             let p = direct::edit_call(ctl(form, arg), EeUiEditCall::Line, 0, 0).unwrap_or(0) as *const c_void;
             // SAFETY: the edit box's NUL-terminated first line
-            Some(unsafe { direct::c_bytes(p) })
-        }
-        EE_SCREENS_TEXT_CE_ALL_TEXT => {
-            let p = direct::edit_call(ctl(form, arg), EeUiEditCall::AllText, 0, 0).unwrap_or(0) as *const c_void;
-            // SAFETY: the edit box's NUL-terminated text
             Some(unsafe { direct::c_bytes(p) })
         }
         _ => None,
