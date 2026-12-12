@@ -610,13 +610,7 @@ impl EeWonDlgLogic {
 
     /// ShowStatus without its nested loop: `then` runs once the status dialog has ended (at once when it is up
     /// already or the lobby is suspended, as ShowStatus returned then).
-    pub(crate) fn begin_status(
-        self: &Arc<Self>,
-        title: isize,
-        status: isize,
-        cancel: bool,
-        then: Box<dyn FnOnce() + Send>,
-    ) {
+    fn begin_status(self: &Arc<Self>, title: isize, status: isize, cancel: bool, then: Box<dyn FnOnce() + Send>) {
         if self.status_visible.load(Ordering::Relaxed) || self.op(Op::LobbySuspended, 0, 0, 0, 0) != 0 {
             return then();
         }
@@ -634,29 +628,34 @@ impl EeWonDlgLogic {
         );
     }
 
-    /// ShowError without its nested loop: `then` runs once the box has ended (at once while a status is up).
-    pub(crate) fn begin_error(self: &Arc<Self>, title: isize, text: isize, then: Box<dyn FnOnce() + Send>) {
+    /// An error shares the status slot with network waits. Release it before resuming the caller.
+    pub(crate) fn begin_notice(
+        self: &Arc<Self>,
+        dialog: crate::lanview::LobbyDialog,
+        sound: bool,
+        then: Box<dyn FnOnce() + Send>,
+    ) {
         if self.status_visible.load(Ordering::Relaxed) {
             return then();
         }
-        self.play_error_sound();
-        self.begin_status(title, text, false, then);
-    }
-
-    /// ShowOkCancel / ShowYesNo without the nested loop: `then` gets the dialog's result once it has ended.
-    pub(crate) fn begin_ok_cancel(
-        self: &Arc<Self>,
-        title: isize,
-        text: isize,
-        sound: bool,
-        yes_no: bool,
-        then: ee_won_gui::wmobj::DialogEnd,
-    ) {
-        self.op(Op::OkCancelSetText, self.ok_cancel.load(Ordering::Relaxed), title, text, yes_no as isize);
         if sound {
             self.play_error_sound();
         }
-        self.begin_dialog(self.ok_cancel.load(Ordering::Relaxed), then)
+        if self.op(Op::LobbySuspended, 0, 0, 0, 0) != 0 {
+            return then();
+        }
+        self.status_visible.store(true, Ordering::Relaxed);
+        let me = Arc::clone(self);
+        crate::lanview::ask_prompt(dialog, move |_| {
+            me.status_visible.store(false, Ordering::Relaxed);
+            then();
+        });
+    }
+
+    /// A question may cover a file picker or another prompt. Its caller receives the decision.
+    pub(crate) fn begin_question(&self, dialog: crate::lanview::LobbyDialog, then: Box<dyn FnOnce(bool) + Send>) {
+        self.play_error_sound();
+        crate::lanview::ask_prompt(dialog, move |answer| then(answer.accepted));
     }
 
     fn show_status(&self, title: isize, status: isize, cancel: bool) {

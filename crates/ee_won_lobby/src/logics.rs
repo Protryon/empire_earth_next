@@ -992,8 +992,8 @@ impl EeWonLogic {
                     | (Res::LobbyContainer_VersionOutOfDataDetails_String as isize) << 16;
                 crate::lobbyops::begin_yes_no(
                     rows,
-                    Box::new(|result| {
-                        if result as isize == DIALOG_OK {
+                    Box::new(|yes| {
+                        if yes {
                             if let Some(acct) = crate::lobbyprv::account() {
                                 acct.op1(Op::Exit, 3);
                             }

@@ -75,19 +75,13 @@ pub(crate) fn begin_with_status_timed(
 /// runs once it has ended.
 pub(crate) fn begin_message_box(rows: isize, then: Box<dyn FnOnce() + Send>) {
     let (title_row, details_row) = (rows & 0xffff, (rows >> 16) & 0xffff);
-    let shown = crate::lanview::push_dialog_rows(
+    let Some(logic) = crate::lobbyprv::dialog_logic() else { return then() };
+    let dialog = crate::lanview::LobbyDialog::from_rows(
         crate::lanview::LobbyDialogKind::MessageBox,
         title_row as usize,
         details_row as usize,
     );
-    crate::lobbyprv::begin_error(
-        title_row,
-        details_row,
-        Box::new(move || {
-            drop(shown);
-            then();
-        }),
-    );
+    logic.begin_notice(dialog, true, then);
 }
 
 /// `StJoinOpRun` without its nested loop: the join op run behind the status dialog; once it has ended the op
@@ -107,22 +101,15 @@ pub(crate) fn begin_st_join_op_run(h: crate::lobbyhost::Host, then: impl FnOnce(
 
 /// The `YesNo` op's question (the resource rows `rows`) without the nested loop: `then` gets its result once it
 /// has ended.
-pub(crate) fn begin_yes_no(rows: isize, then: ee_won_gui::wmobj::DialogEnd) {
+pub(crate) fn begin_yes_no(rows: isize, then: Box<dyn FnOnce(bool) + Send>) {
     let (title_row, details_row) = (rows & 0xffff, (rows >> 16) & 0xffff);
-    let shown = crate::lanview::push_dialog_rows(
+    let Some(logic) = crate::lobbyprv::dialog_logic() else { return then(false) };
+    let dialog = crate::lanview::LobbyDialog::from_rows(
         crate::lanview::LobbyDialogKind::YesNo,
         title_row as usize,
         details_row as usize,
     );
-    crate::lobbyprv::begin_ok_cancel(
-        title_row,
-        details_row,
-        false,
-        Box::new(move |result| {
-            drop(shown);
-            then(result);
-        }),
-    );
+    logic.begin_question(dialog, then);
 }
 
 /// A message box of the resource rows `title` and `details` (logicshell's `MessageBoxRes`), shown, not waited for.

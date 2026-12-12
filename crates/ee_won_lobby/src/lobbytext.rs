@@ -591,11 +591,6 @@ pub(crate) fn status_string(status: i32) -> isize {
     r
 }
 
-/// `GetWONStatusString` for the C++ (WONLobbyCore.h's inline): a text with one reference.
-pub(crate) fn ee_won_lobby_status_string(status: i32) -> *mut EeWonGstr {
-    status_string(status) as *mut EeWonGstr
-}
-
 /// The item text's bytes ItemText gave (`sDlgItemText`: valid until the next).
 static ITEM_BYTES: std::sync::Mutex<Vec<u8>> = std::sync::Mutex::new(Vec::new());
 
