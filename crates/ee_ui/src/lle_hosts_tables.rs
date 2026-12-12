@@ -1,6 +1,6 @@
 // The tables (lle_hosts.rs; UI lane round 14): per class, its ops' C++ shims.
 tables! {
-    /// the button's own ops (its virtuals, the sounds, the label, the radio group, the polls, the stretch)
+    /// the button's own ops (its virtuals, the sounds, the polls and the slider)
     button {
         ButtonDown => x chains::obj_button_down,
         ButtonUp => x chains::obj_button_up,
@@ -9,10 +9,6 @@ tables! {
         SoundLoad => x crate::lle_cpp::gecalls::button_sound_load,
         SoundUnload => x crate::lle_cpp::gecalls::button_sound_unload,
         SoundPlay => x crate::lle_cpp::gecalls::button_sound_play,
-        LabelCreate => x makers::button_label_create,
-        RadioCheck => x chains::button_radio_check,
-        RadioUnCheckAt => x chains::button_radio_un_check_at,
-        RadioOf => x button_radio_of,
         PollCreate => x polls::create,
         PollDelete => x polls::delete,
         PollRunning => x polls::running,
@@ -23,7 +19,6 @@ tables! {
         PollSetDelay => x polls::set_delay,
         SliderValue => x chains::button_slider_value,
         SliderSetValue => x chains::button_slider_set_value,
-        LabelSetText => x crate::lle_cpp::gecalls::button_label_set_text,
     }
     /// the edit box's own ops (its virtuals, the keys, the polls, the scroll bar, the clipboard)
     edit {
@@ -90,14 +85,12 @@ tables! {
     }
     /// the form's calls out (a the control, group, background, hot key, event, table or other object)
     form {
-        FormCtlType => x chains::form_ctl_type,
         FormCtlEntityType => x crate::lle_cpp::gecalls::form_ctl_entity_type,
         FormCtlDisplayMode => x chains::form_ctl_display_mode,
         FormCtlDirty => x chains::form_ctl_dirty,
         FormCtlIndex => x chains::form_ctl_index,
         FormCtlId => x chains::form_ctl_id,
         FormCtlTabable => x chains::part_tabable,
-        FormCtlChecked => x chains::form_ctl_checked,
         FormCtlImeEnabled => x chains::part_ime_enabled,
         PartRect => x chains::form_part_rect,
         PartCopyData => x chains::part_copy_data,

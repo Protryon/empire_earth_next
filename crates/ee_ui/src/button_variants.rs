@@ -8,19 +8,22 @@
 //! `CopyData` and the scalable button's `CopyData`/`DrawPolygons` are pure: they return what the C++ then sets and
 //! draws (`SetIsBlinking`, the poll and the GX calls stay C++).
 
+use crate::button::STATE_PRESSED;
+#[cfg(test)]
 use core::ffi::c_void;
 
 #[cfg(test)]
 use crate::button::box_rect;
-use crate::button::{
-    label_bitmap_offset, SCROLL_BAR_WIDTH, STATE_FOCUSED, STATE_NORMAL, STATE_PRESSED, TRIGGER_CHECKED,
-};
+#[cfg(test)]
+use crate::button::{label_bitmap_offset, SCROLL_BAR_WIDTH, STATE_FOCUSED, STATE_NORMAL, TRIGGER_CHECKED};
+#[cfg(test)]
 use crate::rect::{UiPoint, UiRect};
 
 // --- UITriStateCheckBox -----------------------------------------------------------------------------------------------
 
 /// `UITriStateCheckBox`'s members in their C++ order (from `mTextLabel` on).
 #[derive(Clone, Copy, Debug)]
+#[cfg(test)]
 pub struct TriStateFields {
     /// `UITextLabel*`, C++'s.
     pub text_label: *mut c_void,
@@ -30,11 +33,15 @@ pub struct TriStateFields {
 }
 
 /// `kCheckStateOff`, `kCheckStateOn`, `kCheckStateNot`.
+#[cfg(test)]
 pub const CHECK_OFF: u32 = 0;
+#[cfg(test)]
 pub const CHECK_ON: u32 = 1;
+#[cfg(test)]
 pub const CHECK_NOT: u32 = 2;
 
 /// The tri-state box's way back into its C++ object.
+#[cfg(test)]
 pub trait TriStateHost {
     /// Reads the record.
     fn load(&self) -> TriStateFields;
@@ -79,11 +86,13 @@ pub(crate) fn tri_state_rect(rect: &UiRect) -> UiRect {
 }
 
 /// The constructor's bitmap offset: centred vertically in a box taller than the bitmap column (`None` keeps it).
+#[cfg(test)]
 pub(crate) fn tri_state_bitmap_offset(height: f32, border: u32) -> Option<UiPoint> {
     label_bitmap_offset(height, border, false, true)
 }
 
 /// `ChangeWidth`: the label shrunk to fit beside the box, then the box's own width.
+#[cfg(test)]
 pub(crate) fn tri_state_change_width(h: &mut impl TriStateHost, width: u32) {
     if !h.load().text_label.is_null() {
         let mut r = h.label_rect();
@@ -96,6 +105,7 @@ pub(crate) fn tri_state_change_width(h: &mut impl TriStateHost, width: u32) {
 }
 
 /// `CopyData`: the box's draw state, then the label's; a label whose text was cleared is deleted.
+#[cfg(test)]
 pub(crate) fn tri_state_copy_data(h: &mut impl TriStateHost) -> i32 {
     let mut result = h.base_copy_data();
     let mut f = h.load();
@@ -111,6 +121,7 @@ pub(crate) fn tri_state_copy_data(h: &mut impl TriStateHost) -> i32 {
 }
 
 /// `SetCheckState`: the state, its bitmaps and the checked trigger (an unknown state only stores the value).
+#[cfg(test)]
 pub(crate) fn tri_state_set_check_state(h: &mut impl TriStateHost, state: u32) {
     let mut f = h.load();
     f.check_state = state;
@@ -123,11 +134,14 @@ pub(crate) fn tri_state_set_check_state(h: &mut impl TriStateHost, state: u32) {
 }
 
 /// The label's top-left beside the box: past the border and the bitmap column.
+#[cfg(test)]
+
 fn tri_state_label_at(rect: &UiRect, border: u32) -> UiPoint {
     UiPoint { x: (rect.left + border as f32) + SCROLL_BAR_WIDTH, y: rect.top + border as f32 }
 }
 
 /// `SetLocation`: the box moved, then its label.
+#[cfg(test)]
 pub(crate) fn tri_state_set_location(h: &mut impl TriStateHost, at: UiPoint) {
     h.base_set_location(at);
     if h.load().text_label.is_null() {
@@ -139,6 +153,7 @@ pub(crate) fn tri_state_set_location(h: &mut impl TriStateHost, at: UiPoint) {
 
 /// `SetText` (`text`: the new text's bytes, NUL-terminated): the label's text (and the box dirty), or a new label
 /// beside the box; empty text hides the label.
+#[cfg(test)]
 pub(crate) fn tri_state_set_text(h: &mut impl TriStateHost, text: &[u8]) {
     let mut f = h.load();
     if crate::text::is_empty(text) {
@@ -162,6 +177,7 @@ pub(crate) fn tri_state_set_text(h: &mut impl TriStateHost, text: &[u8]) {
 }
 
 /// `CycleCheck`: off -> on -> not -> off.
+#[cfg(test)]
 pub(crate) fn tri_state_cycle(h: &mut impl TriStateHost) {
     let mut f = h.load();
     f.check_state = (f.check_state + 1) % 3;
@@ -269,6 +285,7 @@ pub(crate) fn blink_copy_data(
 
 /// `CopyData`'s source rectangle for the state (focused falls back to normal without a focus bitmap; another state
 /// keeps the current one).
+#[cfg(test)]
 pub(crate) fn scalable_copied_rect(
     state: u32,
     has_focused_bitmap: bool,

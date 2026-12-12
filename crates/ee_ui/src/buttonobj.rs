@@ -102,17 +102,22 @@ pub enum EeUiButtonCall {
     /// `ReplacePressedBitmap(a)` (no `SetDirty`).
     ReplacePressedBitmap = 36,
     /// `UIDualButton::MouseRButtonDown()` -> OK.
+    #[cfg(test)]
     DualMouseRButtonDown = 37,
     /// `UIDualButton::MouseRButtonUp()` -> OK.
+    #[cfg(test)]
     DualMouseRButtonUp = 38,
 
     // ---- UICheckBox (checkobj.rs)
     /// The constructor's part after `UIButton`'s: `SetText(*(const UWideString*)a, font b)` beside a box of height
     /// `f[0]` (the constructor's rectangle's), the bitmap scaled when `f[1]` is nonzero.
+    #[cfg(test)]
     CheckInit = 40,
     /// `ChangeWidth(a)`.
+    #[cfg(test)]
     CheckChangeWidth = 41,
     /// `CopyData()` -> its result.
+    #[cfg(test)]
     CheckCopyData = 42,
     /// `DrawPolygons()` -> its result.
     #[cfg(test)]
@@ -121,40 +126,56 @@ pub enum EeUiButtonCall {
     #[cfg(test)]
     CheckDrawText = 44,
     /// `SetChecked(a != 0)`.
+    #[cfg(test)]
     CheckSetChecked = 45,
     /// `SetDisabled(a != 0)`.
+    #[cfg(test)]
     CheckSetDisabled = 46,
     /// `SetLocation(f[0], f[1])`.
+    #[cfg(test)]
     CheckSetLocation = 47,
     /// `SetText(*(const UWideString*)a, font b)`.
+    #[cfg(test)]
     CheckSetText = 48,
     /// `ToggleCheck()`.
+    #[cfg(test)]
     CheckToggle = 49,
     /// `ButtonUp()`: the toggle, then `UIButton::ButtonUp()`.
+    #[cfg(test)]
     CheckButtonUp = 50,
     /// `ButtonDown()`.
+    #[cfg(test)]
     CheckButtonDown = 51,
     /// `MouseLButtonDown()` -> OK.
+    #[cfg(test)]
     CheckMouseLButtonDown = 52,
     /// `MouseLButtonUp()` -> OK.
+    #[cfg(test)]
     CheckMouseLButtonUp = 53,
     /// `MouseMove(f[0], f[1])` -> OK.
+    #[cfg(test)]
     CheckMouseMove = 54,
     /// `GetIsChecked()`.
+    #[cfg(test)]
     CheckIsChecked = 55,
     /// `GetTextLabel()` (the check box's, radio button's or tri-state box's).
+    #[cfg(test)]
     TextLabel = 56,
 
     // ---- UIRadioButton (checkobj.rs)
     /// The constructor's part after `UIButton`'s: the other state's bitmaps, a checked button's swap, the bitmap
     /// offset in a box of height `f[0]`, then `SetText(*(const UWideString*)a, font b)`; `f[1]` the push button,
     /// `f[2]` checked, `f[3]` the scaled bitmap (nonzero: true).
+    #[cfg(test)]
     RadioInit = 60,
     /// `UIRadioButton::Check()`.
+    #[cfg(test)]
     RadioCheck = 61,
     /// `UIRadioButton::UnCheck()`.
+    #[cfg(test)]
     RadioUnCheck = 62,
     /// `CopyData()` -> its result.
+    #[cfg(test)]
     RadioCopyData = 63,
     /// `DrawPolygons()` -> its result.
     #[cfg(test)]
@@ -163,33 +184,46 @@ pub enum EeUiButtonCall {
     #[cfg(test)]
     RadioDrawText = 65,
     /// `GetIsChecked()`.
+    #[cfg(test)]
     RadioIsChecked = 66,
     /// `GetTabable()`: not a push button.
+    #[cfg(test)]
     RadioTabable = 67,
     /// `SetDownCheckedBitmap(a)`.
+    #[cfg(test)]
     RadioSetDownChecked = 68,
     /// `SetDownUncheckedBitmap(a)`.
+    #[cfg(test)]
     RadioSetDownUnchecked = 69,
     /// `SetUpCheckedBitmap(a)`.
+    #[cfg(test)]
     RadioSetUpChecked = 70,
     /// `SetUpUncheckedBitmap(a)`.
+    #[cfg(test)]
     RadioSetUpUnchecked = 71,
     /// `SetLocation(f[0], f[1])`.
+    #[cfg(test)]
     RadioSetLocation = 72,
     /// `SetText(*(const UWideString*)a, font b)`.
+    #[cfg(test)]
     RadioSetText = 73,
     /// `ButtonUp()`: the virtual `Check()`, then `UIButton::ButtonUp()`.
+    #[cfg(test)]
     RadioButtonUp = 74,
     /// `MouseLButtonDown()` -> OK.
+    #[cfg(test)]
     RadioMouseLButtonDown = 75,
 
     // ---- UITriStateCheckBox (checkobj.rs)
     /// The constructor's part after `UIButton`'s: the bitmap offset in a box of height `f[0]`, then
     /// `SetText(*(const UWideString*)a, font b)`.
+    #[cfg(test)]
     TriInit = 80,
     /// `ChangeWidth(a)`.
+    #[cfg(test)]
     TriChangeWidth = 81,
     /// `CopyData()` -> its result.
+    #[cfg(test)]
     TriCopyData = 82,
     /// `DrawPolygons()` -> its result.
     #[cfg(test)]
@@ -198,16 +232,22 @@ pub enum EeUiButtonCall {
     #[cfg(test)]
     TriDrawText = 84,
     /// `GetCheckState()`.
+    #[cfg(test)]
     TriCheckState = 85,
     /// `SetCheckState(a)`.
+    #[cfg(test)]
     TriSetCheckState = 86,
     /// `SetLocation(f[0], f[1])`.
+    #[cfg(test)]
     TriSetLocation = 87,
     /// `SetText(*(const UWideString*)a, font b)`.
+    #[cfg(test)]
     TriSetText = 88,
     /// `CycleCheck()`.
+    #[cfg(test)]
     TriCycle = 89,
     /// `ButtonUp()`: the cycle, then `UIButton::ButtonUp()`.
+    #[cfg(test)]
     TriButtonUp = 90,
 
     // ---- UIScrollButton (variantobj.rs)
@@ -230,14 +270,17 @@ pub enum EeUiButtonCall {
 
     // ---- UIScalableButton (variantobj.rs)
     /// The constructor's source rectangle `a` (0 normal, 1 focused, 2 pressed) = `f`.
+    #[cfg(test)]
     ScalableInit = 110,
     /// `CopyData()` -> its result.
+    #[cfg(test)]
     ScalableCopyData = 111,
     /// `DrawPolygons()` -> its result.
     #[cfg(test)]
     ScalableDrawPolygons = 112,
     /// `UIDualButton`'s constructor part (UI round 16: the class folded into UIButton): the right button presses and
     /// releases as the left.
+    #[cfg(test)]
     DualInit = 113,
     /// `GetTabable()`: a scroll arrow is not tabbable.
     Tabable = 114,
@@ -264,18 +307,23 @@ pub(crate) enum Sub {
     /// `UIButton` itself, or a subclass without a Rust record.
     Plain,
     /// `UICheckBox` (`checkobj.rs`).
+    #[cfg(test)]
     Check(button::CheckFields),
     /// `UIRadioButton` (`checkobj.rs`).
+    #[cfg(test)]
     Radio(button::RadioFields),
     /// `UITriStateCheckBox` (`checkobj.rs`).
+    #[cfg(test)]
     TriState(crate::button_variants::TriStateFields),
     /// `UIScrollButton` (`variantobj.rs`).
     Scroll(crate::variantobj::ScrollFields),
     /// `UIBlinkingButton` (`variantobj.rs`).
     Blink(crate::variantobj::BlinkObj),
     /// `UIScalableButton` (`variantobj.rs`).
+    #[cfg(test)]
     Scalable(crate::variantobj::ScalableFields),
     /// `UIDualButton` (no record of its own).
+    #[cfg(test)]
     Dual,
 }
 
@@ -296,6 +344,7 @@ pub type ButtonRef = std::sync::Arc<EeUiButton>;
 
 impl EeUiButton {
     /// Whether this button is a `UIRadioButton`.
+    #[cfg(test)]
     pub(crate) fn is_radio(&self) -> bool {
         matches!(*self.sub.borrow(), Sub::Radio(_))
     }
@@ -306,13 +355,21 @@ impl EeUiButton {
 pub(crate) struct Btn<'a> {
     pub(crate) o: &'a EeUiButton,
     /// A `SetText`'s `const UWideString*` and font (the label's create and text ops).
+    #[cfg(test)]
     pub(crate) text: isize,
+    #[cfg(test)]
     pub(crate) font: isize,
 }
 
 impl<'a> Btn<'a> {
     pub(crate) fn new(o: &'a EeUiButton) -> Self {
-        Btn { o, text: 0, font: 0 }
+        Btn {
+            o,
+            #[cfg(test)]
+            text: 0,
+            #[cfg(test)]
+            font: 0,
+        }
     }
     fn op(&self, op: Op, a: isize) -> isize {
         self.o.host.op(op, a, 0, 0, 0)
@@ -481,6 +538,7 @@ impl EeUiButton {
     /// The destructor: the subclass's part first (its destructor ran before `UIButton`'s), then the texts deleted,
     /// the four bitmaps' references and the two sounds released.
     pub fn release(&self) {
+        #[cfg(test)]
         self.release_sub();
         self.release_variant();
         let f = self.fields();
@@ -629,6 +687,7 @@ impl EeUiButton {
             _ => None,
         };
         match (call, sub) {
+            #[cfg(test)]
             (C::VirtCopyData, Sub::Scalable(_)) => return self.call_variant(C::ScalableCopyData, a, b, buf),
             #[cfg(test)]
             (C::VirtDrawPolygons, Sub::Scalable(_)) => return self.call_variant(C::ScalableDrawPolygons, a, b, buf),
@@ -637,9 +696,12 @@ impl EeUiButton {
             (C::VirtUpdateKeyboard, Sub::Scroll(_)) => return 0,
             (C::Tabable, Sub::Scroll(_)) => return 0,
             (C::Tabable, _) => return 1,
+            #[cfg(test)]
             (C::MouseRButtonDown, Sub::Dual) => return button::dual_mouse_r_button_down(&mut h) as isize,
+            #[cfg(test)]
             (C::MouseRButtonUp, Sub::Dual) => return button::dual_mouse_r_button_up(&mut h) as isize,
             (C::MouseRButtonDown | C::MouseRButtonUp, _) => return 0,
+            #[cfg(test)]
             (C::DualInit, _) => {
                 *self.sub.borrow_mut() = Sub::Dual;
                 return 0;
@@ -695,9 +757,14 @@ impl EeUiButton {
             }
             C::ReplaceNormalBitmap => self.set_bitmap(Which::Normal, a as *mut c_void, false),
             C::ReplacePressedBitmap => self.set_bitmap(Which::Pressed, a as *mut c_void, false),
+            #[cfg(test)]
             C::DualMouseRButtonDown => return button::dual_mouse_r_button_down(&mut h) as isize,
+            #[cfg(test)]
             C::DualMouseRButtonUp => return button::dual_mouse_r_button_up(&mut h) as isize,
+            #[cfg(test)]
             _ => return self.call_sub(call, a, b, buf),
+            #[cfg(not(test))]
+            _ => return self.call_variant(call, a, b, buf),
         }
         0
     }

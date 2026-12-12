@@ -6,13 +6,14 @@
 //! with the C++ `SetTabStop` (which calls the controls' `TabbedFrom`/`TabbedTo`). The hit test sees the entity groups
 //! through [`HitHost`].
 //!
-//! Faithful to the C++, including its loops: a run of radio buttons is one stop (the checked one), `ShiftTab`'s run
+//! The replay also covers the original radio navigation: a run of radio buttons is one stop (the checked one), `ShiftTab`'s run
 //! skip stops at index 1 (`> 0`), and a form whose only eligible control sits inside a radio run the walk jumps over
 //! loops for ever, as the C++ did (the game's forms do not have one).
 
 use crate::rect::{UiPoint, UiRect};
 
 /// `kControlTypeRadioButton`.
+#[cfg(test)]
 pub const RADIO_BUTTON: u32 = 6;
 
 /// The form's control slots as the focus walk asks about them.
@@ -22,8 +23,10 @@ pub trait FormHost {
     /// `mControls[i] != NULL`.
     fn exists(&self, i: i32) -> bool;
     /// `mControls[i]->GetType()` (virtual).
+    #[cfg(test)]
     fn kind(&self, i: i32) -> u32;
     /// `static_cast<UIRadioButton*>(mControls[i])->GetIsChecked()`.
+    #[cfg(test)]
     fn checked(&self, i: i32) -> bool;
     /// `GetDisplayMode() == kDisplayModeShown && GetEntityGroupById(GetId())->GetIsEnabled()`.
     fn shown_enabled(&self, i: i32) -> bool;
@@ -33,12 +36,14 @@ pub trait FormHost {
     fn set_tab_stop(&mut self, i: u32) -> bool;
 }
 
+#[cfg(test)]
 fn is_radio(h: &impl FormHost, i: i32) -> bool {
     h.exists(i) && h.kind(i) == RADIO_BUTTON
 }
 
 /// `CheckedRadioButton`: a radio button's index moved to the checked button of its run (first looking back, then
 /// on); other controls and checked buttons stay.
+#[cfg(test)]
 pub(crate) fn checked_radio_button(h: &impl FormHost, index: &mut i32) {
     let mut i = *index;
     if h.kind(i) != RADIO_BUTTON || h.checked(i) {
@@ -69,6 +74,7 @@ pub(crate) fn checked_radio_button(h: &impl FormHost, index: &mut i32) {
 fn visit(h: &mut impl FormHost, index: &mut i32) -> bool {
     let control = *index;
     if h.shown_enabled(control) {
+        #[cfg(test)]
         checked_radio_button(h, index);
         if h.tabable(control) {
             h.set_tab_stop(*index as u32);
@@ -79,6 +85,15 @@ fn visit(h: &mut impl FormHost, index: &mut i32) -> bool {
 }
 
 /// Past a run of radio buttons forward (`do ++ while`).
+fn step_forward(_h: &impl FormHost, i: &mut i32) {
+    #[cfg(test)]
+    if _h.kind(*i) == RADIO_BUTTON {
+        return skip_forward(_h, i);
+    }
+    *i += 1;
+}
+
+#[cfg(test)]
 fn skip_forward(h: &impl FormHost, i: &mut i32) {
     loop {
         *i += 1;
@@ -89,6 +104,15 @@ fn skip_forward(h: &impl FormHost, i: &mut i32) {
 }
 
 /// Past a run of radio buttons backward, never below index 0 (the C++'s `> 0`).
+fn step_backward(_h: &impl FormHost, i: &mut i32) {
+    #[cfg(test)]
+    if _h.kind(*i) == RADIO_BUTTON {
+        return skip_backward(_h, i);
+    }
+    *i -= 1;
+}
+
+#[cfg(test)]
 fn skip_backward(h: &impl FormHost, i: &mut i32) {
     *i -= 1;
     while *i > 0 && is_radio(h, *i) {
@@ -103,11 +127,7 @@ pub fn tab(h: &mut impl FormHost, tabbing: bool, tab_stop: u32) {
     }
     let stop = tab_stop as i32;
     let mut i = stop;
-    if h.kind(i) == RADIO_BUTTON {
-        skip_forward(h, &mut i);
-    } else {
-        i += 1;
-    }
+    step_forward(h, &mut i);
     loop {
         if i == h.count() {
             i = 0;
@@ -119,15 +139,10 @@ pub fn tab(h: &mut impl FormHost, tabbing: bool, tab_stop: u32) {
             i += 1;
             continue;
         }
-        let control = i;
         if visit(h, &mut i) {
             break;
         }
-        if h.kind(control) == RADIO_BUTTON {
-            skip_forward(h, &mut i);
-        } else {
-            i += 1;
-        }
+        step_forward(h, &mut i);
     }
 }
 
@@ -137,11 +152,7 @@ pub(crate) fn shift_tab(h: &mut impl FormHost, tabbing: bool, tab_stop: u32) {
         return;
     }
     let mut i = tab_stop as i32;
-    if h.kind(i) == RADIO_BUTTON {
-        skip_backward(h, &mut i);
-    } else {
-        i -= 1;
-    }
+    step_backward(h, &mut i);
     loop {
         if i < 0 {
             i = h.count() - 1;
@@ -153,15 +164,10 @@ pub(crate) fn shift_tab(h: &mut impl FormHost, tabbing: bool, tab_stop: u32) {
             i -= 1;
             continue;
         }
-        let control = i;
         if visit(h, &mut i) {
             break;
         }
-        if h.kind(control) == RADIO_BUTTON {
-            skip_backward(h, &mut i);
-        } else {
-            i -= 1;
-        }
+        step_backward(h, &mut i);
     }
 }
 
@@ -235,9 +241,11 @@ mod tests {
         fn exists(&self, i: i32) -> bool {
             self.controls[i as usize].is_some()
         }
+        #[cfg(test)]
         fn kind(&self, i: i32) -> u32 {
             self.at(i).kind
         }
+        #[cfg(test)]
         fn checked(&self, i: i32) -> bool {
             self.at(i).checked
         }
