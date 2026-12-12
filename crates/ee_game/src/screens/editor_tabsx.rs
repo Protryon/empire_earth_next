@@ -149,6 +149,7 @@ pub const EE_SCREENS_SEEX_EPOCH_COUNT: u32 = 14;
 const TABSX_IDS_SAVE_SCENARIO_BEFORE_EXITING: i32 = 10014;
 const TABSX_BLACK: [f32; 4] = [0.0, 0.0, 0.0, 0.0];
 const TABSX_SCREEN_TRIGGER: u32 = 0;
+#[cfg(not(test))]
 const TABSX_SCREEN_CONDITION: u32 = 1;
 const TABSX_SCREEN_EFFECT: u32 = 2;
 const TABSX_SCREEN_OBJECT: u32 = 3;
@@ -508,6 +509,25 @@ pub(crate) fn select_object_category(
     }
 }
 
+/// Publish the requested scenario type before any hide/show callback re-enters the editor.
+#[cfg(not(test))]
+pub(crate) fn select_trigger_type(form: usize, choice: crate::screens::editor_subscreens::TypeChoice) {
+    use crate::screens::editor_subscreens::{TypeChoice, EE_SCREENS_SESC_CHANGE_TYPE};
+    let mut valid = false;
+    crate::screens::editor_form_ffi::update_model(form, |m| valid = choice.select(&mut m.trigger_types));
+    if !valid {
+        return;
+    }
+    let sub = match choice {
+        TypeChoice::Condition(_) => TABSX_SCREEN_CONDITION,
+        TypeChoice::Effect(_) => TABSX_SCREEN_EFFECT,
+    };
+    let tab = tab_of(&mut crate::screens::editor_sefmx::cpp, form, TABSX_TAB_TRIGGERS);
+    if tab != 0 {
+        calls::sets_sub_op(tab, sub, EE_SCREENS_SESC_CHANGE_TYPE, 0, 0);
+    }
+}
+
 /// Changing a parent regenerates the object's name.
 #[cfg(not(test))]
 pub(crate) fn select_object_reference(
@@ -635,14 +655,6 @@ pub fn se(x: &mut Sefmx, y: &mut Sefmx, form: usize, op: u32, a: u32, b: u32) ->
                 let at = [c[0] as i32 as i32, c[1] as i32 as i32, 0, 0];
                 st(y, EE_SCREENS_SEX_CENTER_LOCATION, [action, 0, 0], at, none);
                 on(x, EE_SCREENS_SEFMX_DEREF_ACTION, action, 0);
-                0
-            }
-            EE_SCREENS_SE_OP_CONDITION_TYPE => {
-                sub(x, TABSX_SCREEN_CONDITION, crate::screens::editor_subscreens::EE_SCREENS_SESC_CHANGE_TYPE, 0, 0);
-                0
-            }
-            EE_SCREENS_SE_OP_EFFECT_TYPE => {
-                sub(x, TABSX_SCREEN_EFFECT, crate::screens::editor_subscreens::EE_SCREENS_SESC_CHANGE_TYPE, 0, 0);
                 0
             }
             EE_SCREENS_SE_OP_EFFECT_ACTION => {

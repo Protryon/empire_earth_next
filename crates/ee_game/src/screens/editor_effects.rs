@@ -197,9 +197,6 @@ pub const EE_SCREENS_SEET_OP_SET_TEXT_BOX: u32 = 90;
 /// -> the player tab's player count / the player picker's (the index) player count set to i2.
 pub const EE_SCREENS_SEET_OP_PLAYER_COUNT: u32 = 91;
 pub const EE_SCREENS_SEET_OP_SET_PLAYER_COUNT: u32 = 92;
-/// -> the combo box p1's selection, -1 when it has none.
-pub const EE_SCREENS_SEET_OP_HANDLE_SELECTION: u32 = 93;
-
 /// The trigger tab's description box (and alphabetical sort) hidden, its alphabetical sort shown, its description
 /// box shown (`EE_SCREENS_SEET_OP_TSCREEN`).
 pub const EE_SCREENS_SEET_TS_HIDE_TEXT: i32 = 0;
@@ -797,11 +794,6 @@ impl<H: SeplHost + ?Sized, F> Fx<'_, H, F> {
     pub(crate) fn set_player_count(&mut self, k: u32, n: i32) {
         self.op(EE_SCREENS_SEET_OP_SET_PLAYER_COUNT, PLAYER, k, n, 0);
     }
-    /// The combo box `combo`'s selection, `None` when it has none.
-    pub(crate) fn handle_selection(&mut self, combo: usize) -> Option<u32> {
-        let (s, _, _) = self.call(EE_SCREENS_SEET_OP_HANDLE_SELECTION, [combo, 0], [0; 4], [0.0; 4]);
-        (s >= 0).then_some(s as u32)
-    }
 }
 
 /// A yellow label of the effect screen: `mLabels[k]` at (x, y), w by h, the string `id`, shown.
@@ -914,7 +906,7 @@ impl EffectTypes {
     /// The type `ty`'s slot (`EE_SCREENS_SEET_CHANGE_ACTION` ...).
     pub fn call<H: SeplHost + ?Sized>(&self, c: &mut Fx<H>, ty: u32, slot: u32) {
         match ty {
-            0 => no_effect(c, slot),
+            0 => {} // The editor model hides the built-in entry controls.
             1 => self.object.call(c, slot),
             2 => self.player.call(c, slot),
             3 => trigger(c, slot),
@@ -923,23 +915,6 @@ impl EffectTypes {
             6 => self.ai.call(c, slot),
             _ => {}
         }
-    }
-}
-
-/// `kSETSEffectTitleLabel`, `kSETSEffectTypeComboBox`, `kSETriggerScreenNameEditBox`, `NameLabel`,
-/// `DuplicateButton`, `DeleteButton`.
-pub const EE_SCREENS_SEET_NO_EFFECT_CONTROLS: [i32; 6] = [0x960, 0x961, 0x7db, 0x7dc, 0x7d6, 0x7d7];
-
-/// `EESETSETNoEffect`: its Show hides the effect title, type combo box and the entry's name, duplicate and delete
-/// controls; its VirtualC shows them again.
-fn no_effect<H: SeplHost + ?Sized>(c: &mut Fx<H>, slot: u32) {
-    let shown = match slot {
-        EE_SCREENS_SEET_HIDE => true,
-        EE_SCREENS_SEET_SHOW => false,
-        _ => return,
-    };
-    for id in EE_SCREENS_SEET_NO_EFFECT_CONTROLS {
-        c.form_display(id, shown);
     }
 }
 

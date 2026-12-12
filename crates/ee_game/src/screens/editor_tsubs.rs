@@ -76,9 +76,7 @@ pub fn route(sub: usize, slot: i32) -> Route {
                 EE_SCREENS_SETS_SCREEN_NEW => c(EE_SCREENS_SESC_NEW),
                 EE_SCREENS_SETS_SCREEN_ACTIVATE => c(EE_SCREENS_SESC_ACTIVATE),
                 EE_SCREENS_SETS_SCREEN_STORE => c(EE_SCREENS_SESC_STORE),
-                EE_SCREENS_SETS_SCREEN_HIDE => c(EE_SCREENS_SESC_HIDE),
                 EE_SCREENS_SETS_SCREEN_LOAD => c(EE_SCREENS_SESC_LOAD),
-                EE_SCREENS_SETS_SCREEN_SHOW => c(EE_SCREENS_SESC_SHOW),
                 EE_SCREENS_SETS_SCREEN_REFRESH => c(EE_SCREENS_SESC_REFRESH),
                 _ => Route::None,
             }
@@ -261,7 +259,7 @@ mod tests {
 
     #[test]
     fn every_slot_of_every_sub_screen_has_a_route() {
-        // The object screen now derives visibility from the active page.
+        // Each model-owned title derives visibility from the active page.
         let pure = [
             EE_SCREENS_SETS_SCREEN_SORT,
             EE_SCREENS_SETS_SCREEN_MOVE_DOWN,
@@ -277,7 +275,9 @@ mod tests {
         ];
         for sub in 0..SUB_COUNT {
             for slot in pure {
-                if sub == SUB_OBJECT && matches!(slot, EE_SCREENS_SETS_SCREEN_HIDE | EE_SCREENS_SETS_SCREEN_SHOW) {
+                if matches!(sub, SUB_OBJECT | SUB_CONDITION | SUB_EFFECT)
+                    && matches!(slot, EE_SCREENS_SETS_SCREEN_HIDE | EE_SCREENS_SETS_SCREEN_SHOW)
+                {
                     assert_eq!(route(sub, slot), Route::None);
                 } else {
                     assert!(matches!(route(sub, slot), Route::Call(..)), "sub {sub} slot {slot}");

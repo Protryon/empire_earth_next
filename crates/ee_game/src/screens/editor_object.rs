@@ -141,18 +141,7 @@ pub const EE_SCREENS_SEOB_SELECT_UNITS: u32 = 0x855;
 pub const EE_SCREENS_SEPL_COMBO_PLAIN: i32 = 0;
 pub const EE_SCREENS_SEPL_COMBO_PLAYER: i32 = 2;
 pub const EE_SCREENS_SEPL_COMBO_SCENARIO: i32 = 3;
-/// Its lines (extra[1]): none or the resource strings from `string`
-/// (`number` of them).
 pub const EE_SCREENS_SEPL_COMBO_LINES_NONE: i32 = 0;
-pub const EE_SCREENS_SEPL_COMBO_LINES_STRINGS: i32 = 2;
-
-/// The trigger screens' screen event triggers (`EE_SCREENS_SEPL_OP_SCREEN_EVENT`'s i1 bits): checked, unchecked,
-/// selection changed, button up, Enter (an edit box).
-pub const EE_SCREENS_SEPL_ON_CHECKED: i32 = 1;
-pub const EE_SCREENS_SEPL_ON_UNCHECKED: i32 = 2;
-pub const EE_SCREENS_SEPL_ON_SELECTION: i32 = 4;
-pub const EE_SCREENS_SEPL_ON_BUTTON_UP: i32 = 8;
-pub const EE_SCREENS_SEPL_ON_ENTER: i32 = 16;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum ObjectMode {
@@ -530,10 +519,6 @@ pub struct Object {
     model: SharedEditorModel,
     /// the units picked on the map (their ids)
     pub unit_ids: RefCell<Vec<u32>>,
-}
-
-pub(crate) fn screen_event<H: SeplHost + ?Sized>(h: &mut H, control: usize, code: u32, on: i32) {
-    call(h, EE_SCREENS_SEPL_OP_SCREEN_EVENT, [control, 0, 0], [code as i32, on, 0, 0]);
 }
 
 /// A text from the host (`EE_SCREENS_SEOB_OP_TEXT`); `None` for none.
