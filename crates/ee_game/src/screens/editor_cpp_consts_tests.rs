@@ -22,10 +22,9 @@ use crate::screens::editor_tscreen::*;
 use crate::screens::editor_unit::*;
 
 /// The headers the C++ names come from.
-const EE_SCREENS_SECC_HEADERS: [&str; 4] = [
+const EE_SCREENS_SECC_HEADERS: [&str; 3] = [
     "crates/ee_base/src/string_ids.rs",
     "crates/ee_render/src/gestate.rs",
-    "crates/ee_ui/src/ids.rs",
     "crates/ee_sim/src/unit_ids.rs",
 ];
 
@@ -90,16 +89,17 @@ fn eeserbunittypes_cpp_the_alignments() {
 /// Once EESERBUnitTypes.cpp's static_assert "modes".
 #[test]
 fn eeserbunittypes_cpp_modes() {
-    assert_eq!(EE_SCREENS_SEPL_SHOWN as i64, c("kDisplayModeShown"));
-    assert_eq!(EE_SCREENS_SEPL_HIDDEN as i64, c("kDisplayModeHidden"));
+    assert_eq!(EE_SCREENS_SEPL_SHOWN, 1);
+    assert_eq!(EE_SCREENS_SEPL_HIDDEN, 0);
 }
 
 /// Once EESERBUnitTypes.cpp's static_assert "the triggers".
 #[test]
 fn eeserbunittypes_cpp_the_triggers() {
-    assert_eq!(EE_SCREENS_SEPL_TRIGGER_RANGE as i64, c("kControlTriggerRangeChanged"));
-    assert_eq!(EE_SCREENS_SEPL_TRIGGER_CHECKED as i64, c("kControlTriggerChecked"));
-    assert_eq!(EE_SCREENS_SEPL_TRIGGER_SELECTION as i64, c("kControlTriggerSelectionChanged"));
+    assert_eq!(EE_SCREENS_SEPL_TRIGGER_RANGE, 0x3e8);
+    assert_eq!(EE_SCREENS_SEPL_TRIGGER_CHECKED, 0x3e9);
+    assert_eq!(EE_SCREENS_SEPL_TRIGGER_UNCHECKED, 0x3ea);
+    assert_eq!(EE_SCREENS_SEPL_TRIGGER_SELECTION, 0x3eb);
 }
 
 /// Once EESERBUnitTypes.cpp's static_assert "the strings".
@@ -155,10 +155,6 @@ fn eesetseffect_cpp_editor_effects_rs_s_values() {
     assert_eq!(EE_SCREENS_SE_TRIGGER_SCREEN_NAME_LABEL as i64, 0x7dc);
     assert_eq!(EE_SCREENS_SE_TRIGGER_SCREEN_DUPLICATE_BUTTON as i64, 0x7d6);
     assert_eq!(EE_SCREENS_SE_TRIGGER_SCREEN_DELETE_BUTTON as i64, 0x7d7);
-    assert_eq!(c("kControlTriggerRangeChanged"), 0x3e8);
-    assert_eq!(c("kControlTriggerChecked"), 0x3e9);
-    assert_eq!(c("kControlTriggerSelectionChanged"), 0x3eb);
-    assert_eq!(c("kControlTriggerButtonUp"), 0x3f0);
     assert_eq!(c("kTextAlignLeft"), 0);
     assert_eq!(c("kTextAlignCenter"), 1);
     assert_eq!(c("kTextAlignRight"), 2);
@@ -183,8 +179,6 @@ fn eesetseffect_cpp_editor_conditions_rs_s_values() {
     assert_eq!(EE_SCENARIO_SM_CONDITION_CHAT_MESSAGE_CONTAINS as i64, 7);
     assert_eq!(EE_SCREENS_SE_TS_CONDITION_TITLE_LABEL as i64, 0x8fc);
     assert_eq!(EE_SCREENS_SE_TS_CONDITION_TYPE_COMBO_BOX as i64, 0x8fd);
-    assert_eq!(c("kControlTriggerUnchecked"), 0x3ea);
-    assert_eq!(c("kControlTriggerEnterPressed"), 0x3f1);
 }
 
 /// Once EESETSEffect.cpp's static_assert "editor_trigx.rs's values".

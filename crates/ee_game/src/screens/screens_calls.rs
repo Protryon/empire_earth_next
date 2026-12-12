@@ -531,12 +531,12 @@ mod tests {
     }
 
     #[test]
-    fn the_roots_cases_are_one_call_each_and_the_editors_take_the_forms_manager() {
+    fn editor_actions_use_the_registered_manager_for_both_form_and_posted_events() {
         let mut f = Fake::default();
-        f.answer("form_manager", &[0x30]).answer("tp_ui_manager", &[0x40]);
+        f.answer("tp_ui_manager", &[0x40, 0x40]);
         call(&mut f, 0x10, EE_SCREENS_GAME_CREATE_EDITOR, 0, 0, 0, 0);
         call(&mut f, 0, EE_SCREENS_GAME_START_EDITOR, 0, 0, 0, 0);
-        assert_eq!(f.calls(), "form_manager(16)\nrc_create_editor(48)\ntp_ui_manager()\nrc_start_editor(64)");
+        assert_eq!(f.calls(), "tp_ui_manager()\nrc_create_editor(64)\ntp_ui_manager()\nrc_start_editor(64)");
         let mut f = Fake::default();
         f.answer("rc_display_rasterizers", &[2, 2]).answer("rc_display_screens", &[3]);
         assert_eq!(run(&mut f, EE_SCREENS_GAME_SCREEN_COUNT, 1, 0, 0), Some(3));

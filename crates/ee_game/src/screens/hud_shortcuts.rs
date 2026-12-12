@@ -123,7 +123,7 @@ pub(crate) mod live {
         use ee_base::input::{bindings::EntityHandle, hotkey::ScanCode};
         use ee_base::lle_enums::ISKeyCode::{kKeyControl, kKeyD, kKeyNone};
         let form = crate::screens::ui_objects::main_game_form();
-        if form.is_null() {
+        if crate::screens::world_form::get(form).is_none() {
             return;
         }
         let form = Shortcuts(form.cast());
