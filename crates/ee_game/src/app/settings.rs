@@ -127,14 +127,6 @@ pub struct EeAppSettingsFields {
     /// port: the scenario editor triggers/conditions/effects/actions sub-dialogs drawn by iced (config.yaml
     /// `ui_iced: editor_triggers`)
     pub mIcedEditorTriggers: bool,
-    /// port: the LAN lobby screen drawn by iced (config.yaml `ui_iced: lan_lobby`)
-    pub mIcedLanLobby: bool,
-    /// port: the WON Internet lobby & account screens drawn by iced (config.yaml `ui_iced: won_internet`)
-    pub mIcedWonInternet: bool,
-    /// port: the WON multiplayer dialogs drawn by iced (config.yaml `ui_iced: won_dialogs`)
-    pub mIcedWonDialogs: bool,
-    /// port: the multiplayer game staging room drawn by iced (config.yaml `ui_iced: won_staging`)
-    pub mIcedWonStaging: bool,
     /// port: explicit windowed client width in pixels (config.yaml `display: window_width`; 0 = auto 80% of display)
     pub mWindowWidth: i32,
     /// port: explicit windowed client height in pixels (config.yaml `display: window_height`; 0 = auto 80% of display)
@@ -236,10 +228,6 @@ impl Default for EeAppSettingsFields {
             mIcedScenarioEditor: true,
             mIcedEditorSubscreens: true,
             mIcedEditorTriggers: true,
-            mIcedLanLobby: true,
-            mIcedWonInternet: true,
-            mIcedWonDialogs: true,
-            mIcedWonStaging: true,
             mWindowWidth: 0,
             mWindowHeight: 0,
         }
@@ -441,10 +429,6 @@ fn setting_rows() -> Vec<Row> {
         flag("ui_iced", "scenario_editor", s_bool!(mIcedScenarioEditor)),
         flag("ui_iced", "editor_subscreens", s_bool!(mIcedEditorSubscreens)),
         flag("ui_iced", "editor_triggers", s_bool!(mIcedEditorTriggers)),
-        flag("ui_iced", "lan_lobby", s_bool!(mIcedLanLobby)),
-        flag("ui_iced", "won_internet", s_bool!(mIcedWonInternet)),
-        flag("ui_iced", "won_dialogs", s_bool!(mIcedWonDialogs)),
-        flag("ui_iced", "won_staging", s_bool!(mIcedWonStaging)),
         row("input", "mouse_sensitivity", Percent, s_float!(mMouseSensitivity), 1, ANY_MAXIMUM, true),
         flag("input", "right_hand_mouse", s_bool!(mRightHandMouseOrientation)),
         row("input.scroll", "side_speed", Percent, s_float!(mSideScrollSpeed), 1, ANY_MAXIMUM, true),

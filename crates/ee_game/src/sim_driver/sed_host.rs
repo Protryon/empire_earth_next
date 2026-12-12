@@ -399,18 +399,6 @@ mod screens_sys {
         let _ = (screen, which);
         fwd_unsafe!(crate::screens::editor_subscreens_ffi::ee_screens_sefx_handle(screen as *const _, which) as usize)
     }
-    pub fn ee_screens_sear_state(screen: usize, rect: &mut [f32; 4], point: &mut [f32; 2]) -> u32 {
-        let _ = (screen, &rect, &point);
-        fwd_unsafe!(crate::screens::editor_area_ffi::ee_screens_sear_state(
-            screen as *const _,
-            rect.as_mut_ptr(),
-            point.as_mut_ptr(),
-        ))
-    }
-    pub fn ee_screens_sear_center(screen: usize, out: &mut [f32; 2]) -> bool {
-        let _ = (screen, &out);
-        fwd_unsafe!(crate::screens::editor_area_ffi::ee_screens_sear_center(screen as *const _, out.as_mut_ptr()))
-    }
     pub fn ee_screens_setn_get(tab: usize, what: u32, k: u32) -> i32 {
         let _ = (tab, what, k);
         fwd!(crate::screens::editor_groups_ffi::terrain_tab(tab)
@@ -500,6 +488,10 @@ mod screens_sys {
             let ptr = if out.is_empty() { std::ptr::null_mut() } else { out.as_mut_ptr() };
             crate::screens::civ_whole_ffi::ee_screens_cb_last_file(ptr, out.len())
         })
+    }
+    pub(crate) fn select_elevation_tool(tool: crate::screens::editor_elevation::ElevationTool) {
+        let _ = tool;
+        fwd!(crate::screens::editor_form_ffi::update_model(super::editor(), |m| m.elevation.tool = tool))
     }
     pub(crate) fn brush_highlight(at: [f32; 2], centered: bool) {
         let _ = (at, centered);

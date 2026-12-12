@@ -21,7 +21,7 @@ struct FakeTriggersHost {
     sliders: BTreeMap<u32, i32>,
     visible: BTreeSet<u32>,
     checked: BTreeSet<u32>,
-    area_state: ([f32; 4], [f32; 2], u32),
+    area_state: TriggerArea,
     active_sub: Option<usize>,
 }
 
@@ -99,6 +99,7 @@ impl FakeTriggersHost {
             (30406, "Game Chat"),
             (30460, "AI Toggle"),
             (30700, "Select Rectangular Area"),
+            (30701, "Select Continent Tile"),
             (30702, "Select Town Tile"),
             (31231, "Active Ambient Weather"),
             (31700, "Game Speed"),
@@ -192,7 +193,7 @@ impl EditorTriggersHost for FakeTriggersHost {
         self.sliders.get(&control).copied()
     }
 
-    fn area_state(&mut self) -> ([f32; 4], [f32; 2], u32) {
+    fn area_state(&mut self) -> TriggerArea {
         self.area_state
     }
 
@@ -234,7 +235,6 @@ fn snapshot_reads_host_and_detects_active_sub_screen() {
         (CTL_CONDITION_TYPE_COMBO, TriggerSubScreen::Conditions),
         (CTL_EFFECT_TYPE_COMBO, TriggerSubScreen::Effects),
         (CTL_OBJECT_UNITS_RADIO, TriggerSubScreen::Objects),
-        (CTL_AREA_MODE_COMBO, TriggerSubScreen::Areas),
     ] {
         let mut h = FakeTriggersHost::with_strings();
         h.visible.insert(ctl);
@@ -269,7 +269,7 @@ fn missing_string_table_entry_panics_in_tests() {
 fn snapshot_reads_live_area_coords_hour_slider_status_and_string_table_labels() {
     // 1. Live area rectangle coords (no hardcoded 0s)
     let mut h = FakeTriggersHost::with_strings();
-    h.area_state = ([12.0, 24.0, 96.0, 128.0], [0.0, 0.0], 1 | 2);
+    h.area_state = TriggerArea { rectangle: [12.0, 24.0, 96.0, 128.0], has_rectangle: true, ..Default::default() };
     h.labels.insert(CTL_LOAD_TEXT, "Scenario Ready".into());
     let snap = Snapshot::read(&mut h);
     assert_eq!(snap.status_text, "Scenario Ready");
@@ -279,10 +279,16 @@ fn snapshot_reads_live_area_coords_hour_slider_status_and_string_table_labels() 
     assert_eq!(snap.area_props[2].value, PropertyValue::Number { value: 96, min: 0, max: 400, step: 2 });
     assert_eq!(snap.area_props[3].value, PropertyValue::Number { value: 128, min: 0, max: 400, step: 2 });
 
+    // Selecting point mode before placing an anchor clears every flag. A stale combo must not override it.
+    h.area_state = TriggerArea { mode: AreaMode::ContinentTile, ..Default::default() };
+    h.selections.insert(CTL_AREA_MODE_COMBO, 0);
+    assert_eq!(Snapshot::read(&mut h).area_mode, AreaMode::ContinentTile);
+
     // Town-tile anchor mode
-    h.area_state = ([0.0; 4], [42.0, 84.0], 4);
+    h.area_state = TriggerArea { mode: AreaMode::TownTile, point: [42.0, 84.0], has_point: true, ..Default::default() };
     let snap_pt = Snapshot::read(&mut h);
-    assert!(!snap_pt.area_is_rectangle);
+    assert_eq!(snap_pt.area_mode, AreaMode::TownTile);
+    assert_eq!(snap_pt.area_mode_labels, ["Select Rectangular Area", "Select Continent Tile", "Select Town Tile"]);
     assert_eq!(snap_pt.area_props.len(), 2);
     assert_eq!(snap_pt.area_props[0].value, PropertyValue::Number { value: 42, min: 0, max: 400, step: 2 });
     assert_eq!(snap_pt.area_props[1].value, PropertyValue::Number { value: 84, min: 0, max: 400, step: 2 });
@@ -290,8 +296,7 @@ fn snapshot_reads_live_area_coords_hour_slider_status_and_string_table_labels() 
     // No area selected -> empty area_props and live status from no-area label
     let mut no_area = FakeTriggersHost::with_strings();
     no_area.active_sub = Some(4);
-    no_area.visible.insert(CTL_AREA_NO_SELECTION_LABEL);
-    no_area.labels.insert(CTL_AREA_NO_SELECTION_LABEL, "No Area Selected".into());
+    no_area.area_state.no_selection_visible = true;
     let snap_empty = Snapshot::read(&mut no_area);
     assert!(snap_empty.area_props.is_empty());
     assert_eq!(snap_empty.status_text, "No Area Selected");
@@ -464,7 +469,7 @@ fn update_dispatches_condition_effect_object_and_area_events() {
     // Conditions sub-screen
     assert_eq!(
         screen.update(Message::SelectSubScreen(TriggerSubScreen::Conditions)),
-        vec![Action::ScenarioControlEvent { control: CTL_TAB_CONDITION, event: EE_SCREENS_SE_SHOW_TAB }]
+        vec![Action::ShowTab(TriggerSubScreen::Conditions)]
     );
     assert_eq!(
         screen.update(Message::SelectConditionType(ConditionType::PlayerTechnology)),
@@ -486,7 +491,7 @@ fn update_dispatches_condition_effect_object_and_area_events() {
     // Effects & Actions sub-screen
     assert_eq!(
         screen.update(Message::SelectSubScreen(TriggerSubScreen::Effects)),
-        vec![Action::ScenarioControlEvent { control: CTL_TAB_EFFECT, event: EE_SCREENS_SE_SHOW_TAB }]
+        vec![Action::ShowTab(TriggerSubScreen::Effects)]
     );
     assert_eq!(
         screen.update(Message::SelectEffectType(EffectType::Object)),
@@ -516,7 +521,7 @@ fn update_dispatches_condition_effect_object_and_area_events() {
     // Objects sub-screen
     assert_eq!(
         screen.update(Message::SelectSubScreen(TriggerSubScreen::Objects)),
-        vec![Action::ScenarioControlEvent { control: CTL_TAB_OBJECT, event: EE_SCREENS_SE_SHOW_TAB }]
+        vec![Action::ShowTab(TriggerSubScreen::Objects)]
     );
     assert_eq!(
         screen.update(Message::SetObjectSelectOnMap(false)),
@@ -538,12 +543,12 @@ fn update_dispatches_condition_effect_object_and_area_events() {
     // Areas sub-screen
     assert_eq!(
         screen.update(Message::SelectSubScreen(TriggerSubScreen::Areas)),
-        vec![Action::ScenarioControlEvent { control: CTL_TAB_AREA, event: EE_SCREENS_SE_SHOW_TAB }]
+        vec![Action::ShowTab(TriggerSubScreen::Areas)]
     );
-    assert_eq!(
-        screen.update(Message::SetAreaMode(false)),
-        vec![Action::SelectListLine { control: CTL_AREA_MODE_COMBO, line: 1, event: Some(EE_SCREENS_SE_AREA_CHECK) }]
-    );
+    for mode in AreaMode::ALL {
+        assert_eq!(screen.update(Message::SetAreaMode(mode)), vec![Action::SetAreaMode(mode)]);
+        assert_eq!(screen.snapshot.area_mode, mode);
+    }
     assert_eq!(
         screen.update(Message::CenterCameraOnArea),
         vec![Action::ScenarioEvent(EE_SCREENS_SE_CENTER_CAMERA_ON_AREA)]
@@ -658,6 +663,14 @@ fn simulator_clicks_tabs_toolbar_and_probes_all_sub_screens() {
         let _ = ui.click("Center Camera On Area").expect("Center Camera On Area button");
         let msgs: Vec<Message> = ui.into_messages().filter(|m| !matches!(m, Message::PointerMoved { .. })).collect();
         assert!(msgs.contains(&Message::CenterCameraOnArea), "got {msgs:?}");
+    }
+    for (mode, text) in [(AreaMode::ContinentTile, "Select Continent Tile"), (AreaMode::TownTile, "Select Town Tile")] {
+        screen.update(Message::ToggleCombo(CTL_AREA_MODE_COMBO));
+        let mut ui = Simulator::with_size(Settings::default(), SIZE, screen.view::<Cpu>(SIZE));
+        let _ = ui.click(text).expect("area anchor mode");
+        let msgs: Vec<_> = ui.into_messages().collect();
+        assert!(msgs.contains(&Message::SetAreaMode(mode)), "got {msgs:?}");
+        screen.update(Message::SetAreaMode(mode));
     }
 }
 

@@ -229,6 +229,52 @@ fn tables<H: SeplHost + ?Sized>(h: &mut H, kind: i32) -> Vec<usize> {
 }
 
 impl TerrainTab {
+    pub(crate) fn from_tables<H: SeplHost + ?Sized>(h: &mut H, form: usize, model: SharedEditorModel) -> Self {
+        let mut t = TerrainTab { form, model, ..Default::default() };
+        for c in tables(h, 0) {
+            let id = op(h, EE_SCREENS_SETN_OP_COLOR_TYPE, [c, 0, 0], [0; 4]);
+            t.colours.push((c, id));
+        }
+        for table in tables(h, 1) {
+            let (_, i, _) = call(h, EE_SCREENS_SETN_OP_TERRAIN, [table, 0, 0], [0; 4], [0.0; 4]);
+            t.terrains.push(Terrain { table, id: i[0], colour_type: i[1] });
+        }
+
+        // each terrain's colour set: the colour list's line of its colour type (0 without one)
+        let mut sets = vec![0i32; t.terrains.len()];
+        for (k, terrain) in t.terrains.iter().enumerate() {
+            let mut ty = 0usize;
+            op(
+                h,
+                EE_SCREENS_SETN_OP_TYPE_TABLE,
+                [&mut ty as *mut usize as usize, 0, 0],
+                [terrain.colour_type, 0, 0, 0],
+            );
+            if ty == 0 {
+                continue;
+            }
+            if let Some(j) = t.colours.iter().position(|c| c.0 == ty) {
+                sets[k] = j as i32;
+            }
+        }
+        t.model.lock().terrain = TerrainSelection {
+            mode: TerrainPaintMode::Terrain,
+            kind: (!t.terrains.is_empty()).then_some(0),
+            colour: sets.first().copied().map(|set| set as u32),
+            colour_top: (sets.first().copied().unwrap_or_default() as usize).saturating_sub(PALETTE_ROWS - 1),
+            kind_top: 0,
+        };
+        t.sets = sets;
+
+        t
+    }
+
+    pub(crate) fn add_canvas<H: SeplHost + ?Sized>(&mut self, h: &mut H, p2: [usize; 3], index: &mut u32) {
+        self.paint =
+            make(h, EE_SCREENS_SETN_OP_PAINT, [self.form, p2.as_ptr() as usize], [*index as i32, 0, 0, 0], [0.0; 4]);
+        *index += 1;
+    }
+
     /// The constructor on `form` (the C++ tab `tab`, the form's `scroll` and `brushes`) from the control index
     /// `*index` (advanced).
     pub(crate) fn new<H: SeplHost + ?Sized>(
@@ -240,16 +286,7 @@ impl TerrainTab {
         index: &mut u32,
         model: SharedEditorModel,
     ) -> Self {
-        let mut t = TerrainTab { form, model, ..Default::default() };
-        for c in tables(h, 0) {
-            let id = op(h, EE_SCREENS_SETN_OP_COLOR_TYPE, [c, 0, 0], [0; 4]);
-            t.colours.push((c, id));
-        }
-        for table in tables(h, 1) {
-            let (_, i, _) = call(h, EE_SCREENS_SETN_OP_TERRAIN, [table, 0, 0], [0; 4], [0.0; 4]);
-            t.terrains.push(Terrain { table, id: i[0], colour_type: i[1] });
-        }
-
+        let mut t = Self::from_tables(h, form, model);
         let radio = |h: &mut H, id: u32, string: i32, y: f32, ix: u32, on: bool| {
             make(
                 h,
@@ -279,25 +316,8 @@ impl TerrainTab {
         t.colour_label = m.make(label(ID_COLOR_LABEL, IDS_TERRAIN_COLOR, 455.0, 120.0));
         *index = m.index;
 
-        // each terrain's colour set: the colour list's line of its colour type (0 without one)
-        let mut sets = vec![0i32; t.terrains.len()];
-        let mut tables_of = Vec::with_capacity(t.terrains.len());
-        for (k, terrain) in t.terrains.iter().enumerate() {
-            tables_of.push(terrain.table);
-            let mut ty = 0usize;
-            op(
-                h,
-                EE_SCREENS_SETN_OP_TYPE_TABLE,
-                [&mut ty as *mut usize as usize, 0, 0],
-                [terrain.colour_type, 0, 0, 0],
-            );
-            if ty == 0 {
-                continue;
-            }
-            if let Some(j) = t.colours.iter().position(|c| c.0 == ty) {
-                sets[k] = j as i32;
-            }
-        }
+        let tables_of: Vec<_> = t.terrains.iter().map(|terrain| terrain.table).collect();
+        let sets = &t.sets;
         let r = rect(h, t.type_label);
         let p2 = [tab, tables_of.as_ptr() as usize, sets.as_ptr() as usize];
         t.type_list = make(
@@ -320,18 +340,7 @@ impl TerrainTab {
             [r[0], r[3] + 5.0, width(r), 0.0],
         );
         *index += 1;
-        t.model.lock().terrain = TerrainSelection {
-            mode: TerrainPaintMode::Terrain,
-            kind: (!t.terrains.is_empty()).then_some(0),
-            colour: sets.first().copied().map(|set| set as u32),
-            colour_top: (sets.first().copied().unwrap_or_default() as usize).saturating_sub(PALETTE_ROWS - 1),
-            kind_top: 0,
-        };
-        t.sets = sets;
-
-        let p2 = [scroll, brushes, tab];
-        t.paint = make(h, EE_SCREENS_SETN_OP_PAINT, [form, p2.as_ptr() as usize], [*index as i32, 0, 0, 0], [0.0; 4]);
-        *index += 1;
+        t.add_canvas(h, [scroll, brushes, tab], index);
         op(h, EE_SCREENS_SETN_OP_ADD, [t.terrain_button, form, 0], [GROUP as i32, 0, 0, 0]);
         let r = rect(h, t.colour_list);
         let at = [r[2] + 10.0, (r[3] - r[1]) * 0.5 + r[1] - 32.0, 0.0, 0.0];
@@ -367,7 +376,9 @@ impl TerrainTab {
                 op(h, EE_SCREENS_SEPL_OP_DELETE, [c, 0, 0], [0; 4]);
             }
         }
-        op(h, EE_SCREENS_SETN_OP_PREVIEWS, [0; 3], [0; 4]);
+        if self.type_list != 0 {
+            op(h, EE_SCREENS_SETN_OP_PREVIEWS, [0; 3], [0; 4]);
+        }
     }
 
     fn post<H: SeplHost + ?Sized>(&self, h: &mut H, message: i32, terrain: usize) {
@@ -376,7 +387,7 @@ impl TerrainTab {
 
     /// `Enter`: every line's preview (an ambient-only terrain with unit classes: its first class's button, when the
     /// class exists), the selected one shown with its colours, the selected terrain loaded.
-    pub fn enter<H: SeplHost + ?Sized>(&self, h: &mut H) {
+    fn load_previews<H: SeplHost + ?Sized>(&self, h: &mut H) {
         for (k, terrain) in self.terrains.iter().enumerate() {
             let mut preview = 0usize;
             let (first, i, _) = call(
@@ -413,6 +424,13 @@ impl TerrainTab {
                 }
             }
         }
+    }
+
+    pub fn enter<H: SeplHost + ?Sized>(&self, h: &mut H) {
+        if self.type_list != 0 {
+            self.load_previews(h);
+        }
+        let selected = self.model.lock().terrain.kind;
         if let Some(s) = selected {
             self.post(h, LOAD, s as usize);
         }
@@ -425,6 +443,9 @@ impl TerrainTab {
             if (s as usize) < self.terrains.len() {
                 self.post(h, UNLOAD, s as usize);
             }
+        }
+        if self.type_list == 0 {
+            return;
         }
         for k in 0..self.terrains.len() {
             op(h, EE_SCREENS_SETN_OP_SET_TEXTURE, [self.type_list, 0, 0], [k as i32, 0, 0, 0]);

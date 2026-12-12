@@ -3,9 +3,10 @@
 //! and the executor writes; its events run on the formless host.
 
 #[cfg(not(test))]
-use super::super::campaign_editor::{self, FORM_CAMPAIGN_EDITOR};
-#[cfg(not(test))]
+use super::super::campaign_editor::FORM_CAMPAIGN_EDITOR;
+use super::super::campaign_editor::{self, Action};
 use super::super::nav::Model;
+use crate::screens::campaign_editor::{apply, ControlOp, EE_SCREENS_CE_SELECTED};
 
 /// The editor's model as the screen reads it, with the game's strings and the editor's lock state.
 #[cfg(not(test))]
@@ -64,27 +65,59 @@ pub(crate) fn read_campaign_editor_snapshot() -> campaign_editor::Snapshot {
     campaign_editor::Snapshot::read(&mut ModelHost(model))
 }
 
-/// One of the editor screen's actions: its controls' state into its model, or one of its events.
+/// Both fixture and mouse selection go through the model's change trigger.
+fn register_selection(model: &mut Model) {
+    model.set_selection_event(campaign_editor::CTL_FILE_LIST, EE_SCREENS_CE_SELECTED);
+}
+
 #[cfg(not(test))]
-pub(crate) fn dispatch_campaign_editor_action(action: campaign_editor::Action) {
-    use crate::screens::campaign_editor::{apply, ControlOp};
-    let on = |control: u32, call: ControlOp<'_>| {
-        crate::iced_ui::with_nav_model(FORM_CAMPAIGN_EDITOR, |m| apply(m, control, call));
-    };
+pub(super) fn opened() {
+    crate::iced_ui::with_nav_model(FORM_CAMPAIGN_EDITOR, register_selection);
+    crate::screens::campaign_editor_ffi::dispatch(crate::screens::campaign_editor::EE_SCREENS_CE_OPEN);
+}
+
+/// Apply a widget action while the navigation model is borrowed. Return any event
+/// for dispatch after the borrow ends, since it can read and refresh the same model.
+fn model_action(model: &mut Model, action: Action) -> Option<u32> {
     match action {
-        campaign_editor::Action::SetEditText { control, text } => on(control, ControlOp::SetEditText(text.as_bytes())),
-        campaign_editor::Action::SelectListLine { control, line } => {
-            on(control, ControlOp::ListSelect { line, scroll: true })
+        Action::SetEditText { control, text } => {
+            apply(model, control, ControlOp::SetEditText(text.as_bytes()));
         }
-        campaign_editor::Action::SelectComboLine { control, line } => on(control, ControlOp::ComboSelect(line)),
-        campaign_editor::Action::Event(event) => {
-            let mut host = crate::screens::menus_ffi::Form(std::ptr::null_mut(), std::ptr::null_mut());
-            crate::screens::campaign_editor::dispatch(&mut host, event);
+        Action::SelectListLine { control, line } => return model.list_select(control, line, true),
+        Action::SelectComboLine { control, line } => {
+            apply(model, control, ControlOp::ComboSelect(line));
         }
-        campaign_editor::Action::DescriptionTop(top) => {
-            crate::iced_ui::with_nav_model(FORM_CAMPAIGN_EDITOR, |m| {
-                m.set_edit_top(campaign_editor::CTL_DESCRIPTION_EDIT, top)
-            });
+        Action::Event(event) => return Some(event),
+        Action::DescriptionTop(top) => model.set_edit_top(campaign_editor::CTL_DESCRIPTION_EDIT, top),
+    }
+    None
+}
+
+#[cfg(not(test))]
+pub(crate) fn dispatch_campaign_editor_action(action: Action) {
+    if let Some(Some(event)) = crate::iced_ui::with_nav_model(FORM_CAMPAIGN_EDITOR, |m| model_action(m, action)) {
+        crate::screens::campaign_editor_ffi::dispatch(event);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_a_changed_campaign_row_loads_a_campaign() {
+        let mut model = Model::default();
+        register_selection(&mut model);
+        for control in [campaign_editor::CTL_FILE_LIST, campaign_editor::CTL_AVAILABLE_LIST] {
+            model.list_append(control, b"one");
+            model.list_append(control, b"two");
         }
+        let select = |control, line| Action::SelectListLine { control, line };
+        let list = campaign_editor::CTL_FILE_LIST;
+        assert_eq!(model_action(&mut model, select(list, 0)), Some(EE_SCREENS_CE_SELECTED));
+        assert_eq!(model_action(&mut model, select(list, 0)), None);
+        assert_eq!(model_action(&mut model, select(campaign_editor::CTL_AVAILABLE_LIST, 1)), None);
+        assert_eq!(model_action(&mut model, select(list, 1)), Some(EE_SCREENS_CE_SELECTED));
+        assert_eq!(model.list_selection_checked(list), Some(1));
     }
 }

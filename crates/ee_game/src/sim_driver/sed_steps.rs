@@ -73,7 +73,6 @@ const SETS_INC_PRIORITY: u32 = 16;
 const SETS_NEW_ENTRY: u32 = 18;
 const SETS_SELECT_NAME: u32 = 20;
 const SETS_LIST: u32 = 1;
-const SETS_CURRENT_SCREEN: u32 = 5;
 // the unit tab's (editor_unit_ffi.rs EE_SCREENS_SEUN_*)
 const SEUN_SELECT: u32 = 10;
 const SEUN_GET_UNDER_MOUSE: u32 = 22;
@@ -314,13 +313,15 @@ pub fn step(w: &[String]) -> Step {
             paint(a, [l(1), l(2), l(3), l(4)]);
         }),
         "elevation" => Box::new(|_: &mut Vec<String>| {
-            // kSEElevationRaiseButton, kSEElevationLowerButton, kSEElevationLevelButton
-            let button = match w1 {
-                "raise" => 0x96,
-                "hills" => 0x97,
-                _ => 0xa0,
+            use crate::screens::editor_elevation::ElevationTool;
+            let tool = match w1 {
+                "raise" => ElevationTool::Hills,
+                "hills" => ElevationTool::Cliffs,
+                _ => ElevationTool::CliffPaths,
             };
-            h(O::RadioCheck, x::control_by_id(button), &[]);
+            // This step creates the paint action immediately, before the queued screen event runs.
+            x::select_elevation_tool(tool);
+            h(O::RadioCheck, x::control_by_id(i64::from(tool.control_id())), &[]);
             let a = h(O::PaintNew, 0, &[PAINT_ELEVATION, l(2) as i8 as i64, 0]) as usize;
             paint(a, [l(3), l(4), l(5), l(6)]);
         }),
@@ -893,7 +894,7 @@ pub fn step(w: &[String]) -> Step {
             // the trigger tab's list, open sub-screen and the sub-screens' selections
             let s = x::trigger_tab();
             let list = x::ee_screens_sets_control(s, SETS_LIST, 0);
-            let screen = x::ee_screens_sets_control(s, SETS_CURRENT_SCREEN, 0) as isize as i32;
+            let screen = x::editor_snapshot().trigger_screen.unwrap_or(0);
             let n = x::line_count(list);
             let mut line = format!("  tscreen screen={screen} storing={} list {n}:", h(O::TriggerStoring, 0, &[]));
             for k in 0..n.min(6) {

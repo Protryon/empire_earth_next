@@ -20,7 +20,6 @@ struct Seen {
 const FINDS: &[u32] = &[
     EE_SCREENS_TRGX_R_SLOT,
     EE_SCREENS_TRGX_R_TRIGGER_EVENT,
-    EE_SCREENS_TRGX_R_SETS_CONTROL,
     EE_SCREENS_SEETX_CHECK_GETEXT,
     EE_SCREENS_SEETX_RADIO_GETEXT,
     EE_SCREENS_SEETX_LIST_GETEXT,
@@ -44,9 +43,6 @@ const FINDS: &[u32] = &[
     EE_SCREENS_SETRX_CONDITION,
     EE_SCREENS_SETRX_EFFECT,
     EE_SCREENS_SETRX_TRIGGER_TAB,
-    EE_SCREENS_SETSX_NEW_TAB,
-    EE_SCREENS_SETSX_RADIO_GETEXT,
-    EE_SCREENS_SETSX_SCREEN_EVENT,
     EE_SCREENS_SETSX_EDITOR,
     EE_SCREENS_SETSX_CONTROL_BY_ID,
     EE_SCREENS_SEARX_AREA,
@@ -820,7 +816,7 @@ fn the_trigger_texts_go_both_ways() {
 }
 
 #[test]
-fn the_trigger_jump_checks_the_tab_silently() {
+fn a_trigger_jump_selects_the_target_before_switching_pages() {
     // condition 0 not an object condition, 1 one: the object conditions' first is 1
     let (_, fake) = with(&[(EE_SCREENS_SETRX_CONDITION_COUNT, 3), (EE_SCREENS_SETRX_CONDITION_IS_OBJECT, 0)], |x| {
         trigger_jump(x, 0, 1);
@@ -833,53 +829,9 @@ fn the_trigger_jump_checks_the_tab_silently() {
         assert_eq!(*ops.last().unwrap(), EE_SCREENS_SETRX_CONDITION_IS_OBJECT);
         return;
     };
-    assert_eq!(
-        ops[ops.len() - 8..],
-        [
-            EE_SCREENS_TRGX_R_SETS_CONTROL,
-            EE_SCREENS_TRGX_R_TRIGGER_EVENT,
-            EE_SCREENS_TRGX_R_EVENT_CALL,
-            EE_SCREENS_TRGX_R_SET_TRIGGER,
-            EE_SCREENS_SETRX_RADIO_CHECK,
-            EE_SCREENS_TRGX_R_SET_TRIGGER,
-            EE_SCREENS_TRGX_R_SETS_SUB_SELECT,
-            EE_SCREENS_TRGX_R_SETS_CALL,
-        ]
-    );
+    assert_eq!(ops[ops.len() - 2..], [EE_SCREENS_TRGX_R_SETS_SUB_SELECT, EE_SCREENS_TRGX_R_SETS_CALL,]);
     assert_eq!(fake.of(EE_SCREENS_TRGX_R_SETS_CALL)[0].i[..2], [8, 0x7d0 + screen as i32]);
     assert_eq!(fake.of(EE_SCREENS_TRGX_R_SETS_SUB_SELECT)[0].i[..2], [screen as i32, entry as u32 as i32]);
-}
-
-#[test]
-fn the_tab_radio_is_made_in_the_cpp_order() {
-    let mut out = 0usize;
-    let (_, fake) = with(&[], |x| {
-        sets(x, EE_SCREENS_SETS_OP_TAB, [&mut out as *mut usize as usize, 3, 0], &mut [7, 2, 0, 0], &mut [0.0; 4])
-    });
-    assert_eq!(
-        fake.ops(),
-        [
-            EE_SCREENS_TRGX_R_STRING,
-            EE_SCREENS_SETSX_NEW_TAB,
-            EE_SCREENS_SETSX_UP_CHECKED_NULL,
-            EE_SCREENS_SETSX_DOWN_CHECKED_NULL,
-            EE_SCREENS_SETSX_DOWN_UNCHECKED_NULL,
-            EE_SCREENS_SETSX_UP_UNCHECKED_NULL,
-            EE_SCREENS_SETSX_LABEL_RECT,
-            EE_SCREENS_SETSX_BG_OPACITY,
-            EE_SCREENS_SETSX_SCREEN_EVENT,
-            EE_SCREENS_SETSX_SET_TRIGGER,
-            EE_SCREENS_SETSX_EVENT_RELEASE,
-            EE_SCREENS_SETSX_RADIO_GETEXT,
-            EE_SCREENS_SEETX_YELLOW,
-            EE_SCREENS_SEETX_TRANSPARENT,
-            EE_SCREENS_SETSX_ADD_CONTROL
-        ]
-    );
-    assert_eq!(fake.seen[0].i[0], 30299 + 2);
-    assert_eq!(fake.seen[1].i[..3], [2, 7, 6]);
-    assert_eq!(fake.seen[9].i[0], 0x3e9);
-    assert_eq!(out, handle(EE_SCREENS_SETSX_NEW_TAB));
 }
 
 #[test]
@@ -962,19 +914,24 @@ fn the_area_loads_into_the_screen() {
         });
     assert_eq!(r, Some(1));
     assert_eq!(f, [0.0, 0.0, 7.5, 0.0]);
-    assert_eq!(i[1..], [5, 0, 3]);
+    assert_eq!(i, [1, 5, 0, 3]);
     let ops = fake.ops();
     assert_eq!(
         ops[..4],
         [EE_SCREENS_SEARX_AREA, EE_SCREENS_SEETX_TRIGGER_CALL, EE_SCREENS_SEETX_TRIGGER_BOX, EE_SCREENS_SEARX_NAME]
     );
-    let select = fake.of(EE_SCREENS_TRGX_R_COMBO_SELECT);
-    assert_eq!((select[0].p0, select[0].i[0]), (9, 1));
-    assert_eq!(*ops.last().unwrap(), EE_SCREENS_TRGX_R_COMBO_SELECT);
+    assert_eq!(*ops.last().unwrap(), EE_SCREENS_SEARX_SELECT_MODE);
     let (r, fake) = with(&[(EE_SCREENS_SEARX_AREA, 0)], |x| {
         sear(x, EE_SCREENS_SEAR_OP_LOAD, [9, 0, 0], &mut [2, 0, 0, 0], &mut [0.0; 4])
     });
     assert_eq!((r, fake.ops()), (Some(0), vec![EE_SCREENS_SEARX_AREA]));
+}
+
+#[test]
+fn the_area_stores_the_mode_even_without_a_combo() {
+    let (_, fake) = with(&[], |x| sear(x, EE_SCREENS_SEAR_OP_STORE, [0; 3], &mut [2, 1, 0, 0], &mut [0.0; 4]));
+    let mode = fake.of(EE_SCREENS_SEARX_SET_SELECT_MODE);
+    assert_eq!(mode[0].i[0], 1);
 }
 
 #[test]

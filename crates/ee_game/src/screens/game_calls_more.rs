@@ -16,8 +16,6 @@ use crate::screens::main_game::{
 };
 use crate::screens::post_game::{
     EE_SCREENS_GAME_PGS_CAMPAIGN_CLEAR, EE_SCREENS_GAME_PGS_CAMPAIGN_SETUP, EE_SCREENS_GAME_PGS_REJOIN,
-    EE_SCREENS_GAME_PGS_SCREENSHOT, EE_SCREENS_OP_PGS_NEW_BAR, EE_SCREENS_OP_PGS_NEW_STAR, EE_SCREENS_OP_PGS_REMOVE,
-    EE_SCREENS_OP_PGS_TEXT_STYLE,
 };
 use crate::screens::splash::EE_SCREENS_GAME_SS_LOCK;
 
@@ -36,8 +34,6 @@ fn time_of_day<C: Cpp + ?Sized>(c: &mut C) -> Time {
     t
 }
 
-/// `kPostGameGoldStar`, the gold star's template control (ee/EEUIManager.h).
-const GOLD_STAR: u32 = 790;
 /// `DIK_RETURN`.
 const KEY_RETURN: u32 = 0x1c;
 
@@ -46,17 +42,6 @@ fn clear_ghosts<C: Cpp + ?Sized>(c: &mut C) {
     c.ghosts_lock_enter();
     c.world_clear_ghosts();
     c.ghosts_lock_leave();
-}
-
-/// The texture's stages as the UI's pictures set them (modulate, the filters, point MIP filter, `bias`, clamped).
-pub(crate) fn ui_texture_stages<C: Cpp + ?Sized>(c: &mut C, texture: usize, bias: f32) {
-    c.texture_alpha_modulate(texture);
-    c.texture_color_modulate(texture);
-    c.texture_min_filter(texture, 1);
-    c.texture_mag_filter(texture, 1);
-    c.texture_mip_point(texture);
-    c.texture_mip_bias(texture, bias);
-    c.texture_clamp(texture);
 }
 
 /// The case of `op`, `None` for an op that is not here.
@@ -204,65 +189,6 @@ pub(crate) fn call<C: Cpp + ?Sized>(c: &mut C, form: usize, op: u32, a: u32, b: 
             0
         }
         // the post-game summary's (post_game.rs)
-        EE_SCREENS_OP_PGS_NEW_BAR => {
-            let template = c.form_control(form, a);
-            let id = c.control_id(template).wrapping_add(b).wrapping_sub(1);
-            let index = c.control_index(template).wrapping_add(b).wrapping_sub(1);
-            let border = c.control_border(template);
-            let bar = c.pgs_status_bar_new(id, form, index, border);
-            c.status_bar_clear_text(bar);
-            c.form_add_control(form, bar, cc);
-            c.control_index(bar)
-        }
-        EE_SCREENS_OP_PGS_TEXT_STYLE => {
-            let id = c.control_string_id(form, a);
-            c.control_set_string_id(form, b, id);
-            c.bar_copy_text_style(form, a, b);
-            0
-        }
-        EE_SCREENS_OP_PGS_NEW_STAR => {
-            // the gold star: the template's rectangle, the texture "textures\gold star"
-            let mut description = crate::screens::game_calls::backdrop_description();
-            description.pixel_depth = c.form_ui_bit_depth(form);
-            let texture = c.texture_load(Text::of(b"textures\\gold star"), &description as *const _ as usize);
-            ui_texture_stages(c, texture, 0.0);
-            let bitmap = c.bitmap_new();
-            let screen = c.form_screen(form);
-            c.bitmap_set_texture(bitmap, texture, screen);
-            let screen = c.form_screen(form);
-            c.bitmap_stretch_to_control(bitmap, form, GOLD_STAR, 32.0, 32.0, screen);
-            let star = c.ui_bitmap_new(a, bitmap, form, GOLD_STAR, b);
-            c.form_add_control(form, star, cc);
-            c.bitmap_dereference(bitmap);
-            0
-        }
-        EE_SCREENS_GAME_PGS_SCREENSHOT => {
-            // the last end-game screenshot of today as the backdrop
-            let t = time_of_day(c);
-            let [month, day, year, ..] = t.0;
-            let pattern = format!("EEPostGame-{}-{}-{}-???.jpg", month.wrapping_add(1), day, year).into_bytes();
-            let search = c.spec_new();
-            let found = c.spec_new();
-            c.spec_set_volume_startup(search);
-            c.spec_set_directory_startup(search, Text::of(b""));
-            if c.spec_first_file(search, Text::of(&pattern), found) == 0 {
-                while c.spec_next_file(search, found) == 0 {}
-                let mut file = Vec::new();
-                c.spec_file(found, Out::of(&mut file));
-                crate::screens::game_calls::new_backdrop(c, form, &file, 3, true);
-            }
-            c.spec_delete(found);
-            c.spec_delete(search);
-            0
-        }
-        EE_SCREENS_OP_PGS_REMOVE => {
-            let control = c.form_control(form, a);
-            c.form_remove_control(form, control, b);
-            if control != 0 {
-                c.control_delete(control);
-            }
-            0
-        }
         EE_SCREENS_GAME_PGS_REJOIN => {
             if c.won_net() != 0 {
                 c.won_rejoin_room(false);

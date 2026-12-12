@@ -498,3 +498,65 @@ fn room_creation_uses_routing_without_requesting_a_second_dialog() {
     assert_eq!(lg.pending.get(), 0);
     lg.release_all();
 }
+
+#[test]
+fn moderator_input_requires_current_room_and_current_permissions() {
+    use crate::lanview::{InternetPlayerAction, Moderation, ModerationKind};
+    let lg = with_script(Box::new(|op, v| match op {
+        Op::ServerNum if v[1] == S_CONNECTION => 44,
+        Op::ServerNum if v[1] == S_MY_CLIENT => 7,
+        Op::ClientNum if v[1] == C_MODERATOR => 1,
+        Op::ClientNum if v[1] == C_WON_ID => 101,
+        Op::ClientNum if v[1] == C_ID => 0x4008,
+        Op::ServerFindByWonId => 8,
+        Op::GroupNum if v[1] == G_ID => 5,
+        Op::TextFree => {
+            crate::lobbytext::gstring_free(v[0]);
+            0
+        }
+        _ => 0,
+    }));
+    let warn = InternetPlayerAction::Moderate(Moderation {
+        kind: ModerationKind::Warn,
+        duration_mins: 0,
+        comment: "test".into(),
+    });
+    lg.current.set(1);
+    lg.selected_player_action(8, warn.clone());
+    lg.set_chat_room(2);
+    lg.pending.set(3);
+    lg.selected_player_action(8, warn.clone());
+    lg.pending.set(0);
+    for stale in [7, 9] {
+        lg.selected_player_action(stale, warn.clone());
+    }
+    assert!(made(Op::ConnSendChat).is_empty());
+    lg.selected_player_action(8, warn);
+    let sent = made(Op::ConnSendChat);
+    assert_eq!(sent.len(), 1);
+    assert_eq!((sent[0][0], sent[0][2], sent[0][3]), (44, 0x10, 0x4008));
+    assert!(made(Op::DialogReset).is_empty());
+    lg.release_all();
+}
+
+#[test]
+fn a_regular_room_member_cannot_submit_a_moderator_request() {
+    use crate::lanview::{InternetPlayerAction, Moderation, ModerationKind};
+    let lg = with_script(Box::new(|op, v| match op {
+        Op::ServerNum if v[1] == S_CONNECTION => 44,
+        Op::ServerNum if v[1] == S_MY_CLIENT => 7,
+        Op::RNew | Op::ConnSendChat | Op::KickClient => panic!("unauthorized moderator request"),
+        _ => 0,
+    }));
+    lg.current.set(1);
+    lg.set_chat_room(2);
+    lg.selected_player_action(
+        8,
+        InternetPlayerAction::Moderate(Moderation {
+            kind: ModerationKind::Ban,
+            duration_mins: 60,
+            comment: String::new(),
+        }),
+    );
+    lg.release_all();
+}

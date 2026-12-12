@@ -65,7 +65,9 @@ pub(crate) fn read_opened(screen: ScreenId, form: Cpp) -> OpenedTexts {
             .unwrap_or_default();
             OpenedTexts::ChatLog(chat_log::Texts::read(&mut host, &log, centered))
         }
-        ScreenId::PostGame => OpenedTexts::PostGame(Box::new(post_game::Texts::read(&mut host))),
+        ScreenId::PostGame => {
+            OpenedTexts::PostGame(Box::new(post_game::Texts::read(&mut crate::screens::post_game_ffi::GameHost)))
+        }
         ScreenId::CivBuilder | ScreenId::CivName | ScreenId::CivSave | ScreenId::CivLoad => {
             OpenedTexts::CivBuilder(Box::new(read_civ_builder_snapshot(screen)))
         }
@@ -383,19 +385,7 @@ pub(in crate::iced_ui) fn nav_opened(screen: ScreenId) {
                 crate::screens::scenario_screens::EE_SCREENS_CS_OPEN,
             );
         }
-        // the background files, a new campaign and the form filled from the editor's model (the screen's model's), the
-        // campaign list's selection event hung as the form row's trigger hung it: the editor form's open event
-        ScreenId::CampaignEditor => {
-            use super::super::FORM_CAMPAIGN_EDITOR;
-            use crate::screens::campaign_editor::{EE_SCREENS_CE_OPEN, EE_SCREENS_CE_SELECTED};
-            crate::screens::menus_ffi::control_call(
-                FORM_CAMPAIGN_EDITOR,
-                super::super::campaign_editor::CTL_FILE_LIST,
-                crate::screens::menus_ffi::ControlCall::SetSelectionEvent(EE_SCREENS_CE_SELECTED),
-            );
-            let mut host = crate::screens::menus_ffi::Form(std::ptr::null_mut(), std::ptr::null_mut());
-            crate::screens::campaign_editor::dispatch(&mut host, EE_SCREENS_CE_OPEN);
-        }
+        ScreenId::CampaignEditor => super::campaign_editor::opened(),
         // the game paused, its buttons' texts, visibility, help strings and events, its Escape (the screen's model's)
         ScreenId::PostGame => crate::screens::post_game_ffi::opened(),
         ScreenId::PauseMenu => crate::screens::main_game_options_ffi::opened(),

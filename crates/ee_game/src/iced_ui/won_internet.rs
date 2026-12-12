@@ -9,8 +9,7 @@
 //!   Player List sidebar with Friend/Muted/Ignored/Mod badges + Whisper/Add Friend/Ignore/Admin Action modal +
 //!   Bad User list viewer, and Multi-channel Chat (Room, Whispers, System/MOTD) with `/w` whisper parsing.
 //!
-//! Pure-Rust, 0-`unsafe` state machine over [`WonInternetHost`], wired in `iced_ui/mod.rs` behind
-//! `config.yaml` `ui_iced.won_internet` (default `false`).
+//! Pure-Rust, 0-`unsafe` state machine over [`WonInternetHost`], wired in `iced_ui/mod.rs`.
 
 use ee_iced::{Element, ProbeWrap, UiRenderer};
 use iced_core::{alignment, Border, Color, Font, Length, Size};

@@ -1970,4 +1970,5 @@ Decided by the owner on 2026-12-10 (recorded by `p3-0`). They override the secti
   (106 matching digests, four with no golden) and effects (three matching). Tour visual gate passed.
   The combined iced exercise completed both 70-milestone captures. Frozen comparison passed 59/70,
   including diplomacy and editor Players. Eleven editor views still exceeded limits. The real wrong-view
-  region tests passed. WON comparison is running separately.
+  region tests passed. WON passed 32/33 including both launch holds. The Linux adapter dialog
+  exceeded its frozen text limit (0.62% versus 0.20%).

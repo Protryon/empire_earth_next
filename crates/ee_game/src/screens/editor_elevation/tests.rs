@@ -73,3 +73,38 @@ fn constructor_lays_out_the_tab() {
     t.destroy(&mut h);
     assert_eq!(h.log.len(), 9);
 }
+
+#[test]
+fn elevation_tools_keep_separate_ranges_and_hide_both_for_paths() {
+    let mut state = ElevationState::default();
+    assert_eq!(state.label(), 0);
+    assert_eq!(state.thumb(), [297, 678, 316, 697]);
+    state.drag(0x9d, 670);
+    assert_eq!((state.value(), state.label()), (32, 8));
+    state.tool = ElevationTool::from_radio(0x97).unwrap();
+    assert_eq!((state.value(), state.label()), (10, 0));
+    state.drag(0xa2, 666);
+    assert_eq!((state.value(), state.label()), (7, 12));
+    state.page(0xa2, 638);
+    assert_eq!(state.label(), 16);
+    state.drag(0xa2, 999);
+    assert_eq!(state.value(), 16);
+    state.tool = ElevationTool::CliffPaths;
+    state.drag(0xa2, 640);
+    state.tool = ElevationTool::Cliffs;
+    assert_eq!(state.value(), 16);
+    state.tool = ElevationTool::Hills;
+    assert_eq!(state.value(), 32);
+}
+
+#[test]
+fn model_panel_only_owns_the_world_canvas() {
+    let mut h = Rec::default();
+    let mut index = 38;
+    let tab = ElevationTab::canvas(&mut h, 0x50, [0x60, 0], &mut index);
+    assert_eq!(index, 39);
+    tab.destroy(&mut h);
+    assert_eq!(h.log.len(), 2);
+    assert!(h.log[0].starts_with(&format!("{EE_SCREENS_SEEL_OP_PAINT} ix 38")));
+    assert!(h.log[1].starts_with(&format!("{EE_SCREENS_SEPL_OP_DELETE} {:#x}", tab.paint)));
+}

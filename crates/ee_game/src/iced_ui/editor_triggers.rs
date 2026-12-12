@@ -24,6 +24,7 @@ use super::editor_subscreens::{self, help::HelpPopup, slider::EditorSliderInput}
 use super::hud::{is_point_in_rects, MinimapSnapshot};
 use super::scenario_editor::{self, EditorChromeAssets, ToolbarAction, CTL_TAB_BASE, RECT_BOTTOM_PANEL};
 use super::theme::{self, DESIGN};
+use crate::screens::editor_area::{AreaMode, TriggerArea};
 use crate::screens::editor_ids::{
     EE_SCREENS_SE_ENTITY_GROUP_AREA, EE_SCREENS_SE_ENTITY_GROUP_CONDITION, EE_SCREENS_SE_ENTITY_GROUP_EFFECT,
     EE_SCREENS_SE_ENTITY_GROUP_OBJECT, EE_SCREENS_SE_ENTITY_GROUP_TRIGGER, EE_SCREENS_SE_TRIGGER_SCREEN_AREA,
@@ -38,14 +39,13 @@ use crate::screens::editor_trigger::{
     EE_SCREENS_SETR_SECOND_CONDITION_OPERATOR, EE_SCREENS_SETR_SECOND_EFFECT_OPERATOR,
 };
 use crate::screens::scenario_editor::{
-    EE_SCREENS_SE_ALPHA_SORT, EE_SCREENS_SE_AREA_CHECK, EE_SCREENS_SE_CENTER_CAMERA_ON_AREA,
-    EE_SCREENS_SE_CHANGE_CONDITION_TYPE, EE_SCREENS_SE_CHANGE_EFFECT_ACTION, EE_SCREENS_SE_CHANGE_EFFECT_TYPE,
-    EE_SCREENS_SE_CLEAR_ADD_LINE, EE_SCREENS_SE_CONDITION_PLAYER_RESOURCE, EE_SCREENS_SE_DEC_PRIORITY,
-    EE_SCREENS_SE_DELETE_ENTRY, EE_SCREENS_SE_DUPLICATE_ENTRY, EE_SCREENS_SE_INC_PRIORITY, EE_SCREENS_SE_NEW_ENTRY,
-    EE_SCREENS_SE_OBJECT_CHECK, EE_SCREENS_SE_OBJECT_DETAIL, EE_SCREENS_SE_OBJECT_UNIT_SELECT, EE_SCREENS_SE_PLACE,
-    EE_SCREENS_SE_SELECT_ENTRY, EE_SCREENS_SE_SELECT_NAME, EE_SCREENS_SE_SHOW_DEBUG_IDS, EE_SCREENS_SE_SHOW_TAB,
-    EE_SCREENS_SE_TRIGGER_CHANGE_INDEX, EE_SCREENS_SE_TRIGGER_CONDITION_TIMER, EE_SCREENS_SE_TRIGGER_OPERATOR,
-    EE_SCREENS_SE_TRIGGER_REMOVE,
+    EE_SCREENS_SE_ALPHA_SORT, EE_SCREENS_SE_CENTER_CAMERA_ON_AREA, EE_SCREENS_SE_CHANGE_CONDITION_TYPE,
+    EE_SCREENS_SE_CHANGE_EFFECT_ACTION, EE_SCREENS_SE_CHANGE_EFFECT_TYPE, EE_SCREENS_SE_CLEAR_ADD_LINE,
+    EE_SCREENS_SE_CONDITION_PLAYER_RESOURCE, EE_SCREENS_SE_DEC_PRIORITY, EE_SCREENS_SE_DELETE_ENTRY,
+    EE_SCREENS_SE_DUPLICATE_ENTRY, EE_SCREENS_SE_INC_PRIORITY, EE_SCREENS_SE_NEW_ENTRY, EE_SCREENS_SE_OBJECT_CHECK,
+    EE_SCREENS_SE_OBJECT_DETAIL, EE_SCREENS_SE_OBJECT_UNIT_SELECT, EE_SCREENS_SE_PLACE, EE_SCREENS_SE_SELECT_ENTRY,
+    EE_SCREENS_SE_SELECT_NAME, EE_SCREENS_SE_SHOW_DEBUG_IDS, EE_SCREENS_SE_TRIGGER_CHANGE_INDEX,
+    EE_SCREENS_SE_TRIGGER_CONDITION_TIMER, EE_SCREENS_SE_TRIGGER_OPERATOR, EE_SCREENS_SE_TRIGGER_REMOVE,
 };
 
 // Toolkit control IDs on `EESETriggerScreen` and its five sub-screens (`editor_tscreen.rs`, `editor_trigger.rs`,
@@ -57,15 +57,8 @@ pub const CTL_TAB_CONDITION: u32 = EE_SCREENS_SE_TRIGGER_TAB_CONDITION as u32;
 pub const CTL_TAB_EFFECT: u32 = EE_SCREENS_SE_TRIGGER_TAB_EFFECT as u32;
 pub const CTL_TAB_OBJECT: u32 = EE_SCREENS_SE_TRIGGER_TAB_OBJECT as u32;
 pub const CTL_TAB_AREA: u32 = EE_SCREENS_SE_TRIGGER_TAB_AREA as u32;
-pub const CTL_NEW_BUTTON: u32 = 0x7d5;
-pub const CTL_DUPLICATE_BUTTON: u32 = 0x7d6;
-pub const CTL_DELETE_BUTTON: u32 = 0x7d7;
 pub const CTL_ENTRY_LIST: u32 = 0x7da;
 pub const CTL_NAME_EDIT: u32 = 0x7db;
-pub const CTL_NAME_LABEL: u32 = 0x7dc;
-pub const CTL_ALPHA_SORT: u32 = 0x7dd;
-pub const CTL_SHOW_DEBUG_IDS: u32 = 0x7de;
-pub const CTL_TEXT_LABEL: u32 = 0x962;
 pub const CTL_TEXT_EDIT: u32 = 0x963;
 pub const CTL_LOAD_TEXT: u32 = 9;
 
@@ -131,8 +124,6 @@ pub const CTL_OBJECT_OWNER_COMBO: u32 = 0x841;
 pub const CTL_OBJECT_AREA_CHECK: u32 = 0x846;
 pub const CTL_OBJECT_ATTR_CHECK: u32 = 0x84a;
 pub const CTL_AREA_MODE_COMBO: u32 = 0x898;
-pub const CTL_AREA_CENTER_BUTTON: u32 = 0x89a;
-pub const CTL_AREA_NO_SELECTION_LABEL: u32 = 0x89b;
 
 // String table IDs (`ee/EEStringIDs.h` via `editor_effects_ids.rs`, `editor_tscreen.rs`, `editor_trigger.rs`).
 const IDS_HIDE_UI: u32 = 8538;
@@ -149,7 +140,7 @@ const IDS_TAB_CONDITION: u32 = 30300;
 const IDS_TAB_EFFECT: u32 = 30301;
 const IDS_TAB_OBJECT: u32 = 30302;
 const IDS_TAB_AREA: u32 = 30303;
-const IDS_NEW: u32 = 30304;
+const IDS_NEW: u32 = crate::screens::editor_tscreen::EE_SCREENS_SETS_IDS_NEW;
 const IDS_DUPLICATE: u32 = 30305;
 const IDS_DELETE: u32 = 30306;
 const IDS_NAME: u32 = 30307;
@@ -179,7 +170,7 @@ const IDS_DIPLOMACY: u32 = 30365;
 const IDS_MESSAGE: u32 = 30368;
 const IDS_DURATION_SECS: u32 = 30369;
 const IDS_CLEAR: u32 = 30371;
-const IDS_DESCRIPTION: u32 = 30376;
+const IDS_DESCRIPTION: u32 = crate::screens::editor_tscreen::EE_SCREENS_SETS_IDS_DESCRIPTION;
 const IDS_SECONDS: u32 = 30379;
 const IDS_USE_AREA: u32 = 30382;
 const IDS_STATE: u32 = 30384;
@@ -198,6 +189,7 @@ const IDS_HOUR_AT_LEAST: u32 = 30399;
 const IDS_GAME_CHAT: u32 = 30406;
 const IDS_AI_TOGGLE: u32 = 30460;
 const IDS_SELECT_RECT_AREA: u32 = 30700;
+const IDS_SELECT_CONTINENT_TILE: u32 = 30701;
 const IDS_SELECT_TOWN_TILE: u32 = 30702;
 const IDS_WEATHER: u32 = 31231;
 const IDS_GAME_SPEED: u32 = 31700;
@@ -555,8 +547,14 @@ pub trait EditorTriggersHost {
     fn slider_value(&mut self, _control: u32) -> Option<i32> {
         None
     }
-    fn area_state(&mut self) -> ([f32; 4], [f32; 2], u32) {
-        ([0.0; 4], [0.0; 2], 0)
+    fn ui_hidden(&mut self) -> bool {
+        scenario_editor::ui_hidden(self.is_visible(CTL_HIDE_UI_CHECKBOX), self.is_checked(CTL_HIDE_UI_CHECKBOX))
+    }
+    fn toolbar(&mut self) -> crate::screens::editor_tscreen::TriggerToolbar {
+        crate::screens::editor_tscreen::TriggerToolbar::default()
+    }
+    fn area_state(&mut self) -> TriggerArea {
+        TriggerArea::default()
     }
     fn detail_controls(&mut self, _sub: TriggerSubScreen) -> Vec<DetailControl> {
         Vec::new()
@@ -597,7 +595,7 @@ pub struct Snapshot {
     pub object_details_label: String,
     pub object_mode_labels: [String; 2],
     pub area_title_label: String,
-    pub area_mode_labels: [String; 2],
+    pub area_mode_labels: [String; 3],
     pub area_center_label: String,
     pub ui_hidden: bool,
     pub hide_ui_label: String,
@@ -635,7 +633,7 @@ pub struct Snapshot {
     pub object_props: Vec<PropertyRow>,
     pub selected_map_units: Vec<String>,
     // Area sub-screen state
-    pub area_is_rectangle: bool,
+    pub area_mode: AreaMode,
     pub area_props: Vec<PropertyRow>,
     pub has_live_entries: bool,
     pub status_text: String,
@@ -675,14 +673,14 @@ impl Snapshot {
         let active_sub = detect_active_sub(host);
         let tab_labels = core::array::from_fn(|i| {
             let sub = TriggerSubScreen::ALL[i];
-            ctl_or_str(host, sub.tab_control_id(), sub.string_id())
+            tr(host, sub.string_id())
         });
-        let new_label = ctl_or_str(host, CTL_NEW_BUTTON, IDS_NEW);
-        let duplicate_label = ctl_or_str(host, CTL_DUPLICATE_BUTTON, IDS_DUPLICATE);
-        let delete_label = ctl_or_str(host, CTL_DELETE_BUTTON, IDS_DELETE);
-        let name_label = ctl_or_str(host, CTL_NAME_LABEL, IDS_NAME);
-        let description_label = ctl_or_str(host, CTL_TEXT_LABEL, IDS_DESCRIPTION);
-        let no_area_selected_label = ctl_or_str(host, CTL_AREA_NO_SELECTION_LABEL, IDS_NO_AREA_SELECTED);
+        let new_label = tr(host, IDS_NEW);
+        let duplicate_label = tr(host, IDS_DUPLICATE);
+        let delete_label = tr(host, IDS_DELETE);
+        let name_label = tr(host, IDS_NAME);
+        let description_label = tr(host, IDS_DESCRIPTION);
+        let no_area_selected_label = tr(host, IDS_NO_AREA_SELECTED);
         let statement_label = ctl_or_str(host, CTL_TRIGGER_STATEMENT_LABEL, IDS_TRIGGER_STATEMENT);
         let if_label = ctl_or_str(host, CTL_TRIGGER_IF_LABEL, IDS_IF);
         let then_label = ctl_or_str(host, CTL_TRIGGER_THEN_LABEL, IDS_THEN);
@@ -721,20 +719,17 @@ impl Snapshot {
             ctl_or_str(host, CTL_OBJECT_SPEC_RADIO, IDS_OBJECT_SPEC),
         ];
         let area_title_label = tr(host, IDS_SELECT_AREA_TYPE);
-        let area_modes = host.list_lines(CTL_AREA_MODE_COMBO);
-        let area_mode_labels = [
-            area_modes.first().filter(|s| !s.is_empty()).cloned().unwrap_or_else(|| tr(host, IDS_SELECT_RECT_AREA)),
-            area_modes.get(1).filter(|s| !s.is_empty()).cloned().unwrap_or_else(|| tr(host, IDS_SELECT_TOWN_TILE)),
-        ];
-        let area_center_label = ctl_or_str(host, CTL_AREA_CENTER_BUTTON, IDS_CENTER_CAMERA);
+        let area_mode_labels =
+            [IDS_SELECT_RECT_AREA, IDS_SELECT_CONTINENT_TILE, IDS_SELECT_TOWN_TILE].map(|id| tr(host, id));
+        let area_center_label = tr(host, IDS_CENTER_CAMERA);
 
-        let ui_hidden =
-            scenario_editor::ui_hidden(host.is_visible(CTL_HIDE_UI_CHECKBOX), host.is_checked(CTL_HIDE_UI_CHECKBOX));
+        let ui_hidden = host.ui_hidden();
         let hide_ui_label = ctl_or_str(host, CTL_HIDE_UI_CHECKBOX, IDS_HIDE_UI);
         let palette_all_label = tr(host, IDS_ALL);
         let palette_filter_placeholder = tr(host, IDS_FILTER);
         let palette_empty_label = tr(host, IDS_NONE);
-        let show_debug_ids = host.is_checked(CTL_SHOW_DEBUG_IDS);
+        let toolbar = host.toolbar();
+        let show_debug_ids = toolbar.show_debug_ids;
 
         let raw_entries = host.list_lines(CTL_ENTRY_LIST);
         let has_live_entries = !raw_entries.is_empty();
@@ -743,12 +738,12 @@ impl Snapshot {
         let selected_entry =
             host.list_selection(CTL_ENTRY_LIST).filter(|&i| i < entry_tree.len()).map(|i| i as u32 + 1);
         let has_sel = has_live_entries && selected_entry.is_some();
-        let alpha_sort_visible = host.is_visible(CTL_ALPHA_SORT);
-        let duplicate_visible = host.is_visible(CTL_DUPLICATE_BUTTON) || has_sel;
-        let delete_visible = host.is_visible(CTL_DELETE_BUTTON) || has_sel;
-        let description_visible =
-            host.is_visible(CTL_TEXT_LABEL) || (has_sel && active_sub != TriggerSubScreen::Objects);
-        let area_no_selection_visible = host.is_visible(CTL_AREA_NO_SELECTION_LABEL);
+        let alpha_sort_visible = toolbar.alpha_sort_visible;
+        let duplicate_visible = has_sel;
+        let delete_visible = has_sel;
+        let description_visible = toolbar.description_visible || (has_sel && active_sub != TriggerSubScreen::Objects);
+        let area = host.area_state();
+        let area_no_selection_visible = area.no_selection_visible;
         let entry_name = host.label_text(CTL_NAME_EDIT);
         let entry_description = host.label_text(CTL_TEXT_EDIT);
         let mut detail_controls = host.detail_controls(active_sub);
@@ -824,23 +819,15 @@ impl Snapshot {
         let object_props = read_object_props(host);
         let selected_map_units = host.list_lines(CTL_OBJECT_UNIT_LIST);
 
-        let (area_rect, area_point, area_flags) = host.area_state();
-        let area_is_rectangle = host.list_selection(CTL_AREA_MODE_COMBO).map(|s| s == 0).unwrap_or_else(|| {
-            if area_flags != 0 {
-                (area_flags & 1) != 0
-            } else {
-                true
-            }
-        });
-        let area_props = read_area_props(area_rect, area_point, area_flags);
+        let area_props = read_area_props(area.rectangle, area.point, area.flags());
 
         let help_popup = host.help_popup();
         let status_text = {
             let load = host.label_text(CTL_LOAD_TEXT);
             if !load.is_empty() {
                 load
-            } else if active_sub == TriggerSubScreen::Areas && host.is_visible(CTL_AREA_NO_SELECTION_LABEL) {
-                host.label_text(CTL_AREA_NO_SELECTION_LABEL)
+            } else if active_sub == TriggerSubScreen::Areas && area_no_selection_visible {
+                no_area_selected_label.clone()
             } else {
                 String::new()
             }
@@ -900,7 +887,7 @@ impl Snapshot {
             object_select_on_map,
             object_props,
             selected_map_units,
-            area_is_rectangle,
+            area_mode: area.mode,
             area_props,
             has_live_entries,
             status_text,
@@ -920,8 +907,6 @@ fn detect_active_sub(host: &mut impl EditorTriggersHost) -> TriggerSubScreen {
         TriggerSubScreen::Effects
     } else if host.is_visible(CTL_OBJECT_UNITS_RADIO) {
         TriggerSubScreen::Objects
-    } else if host.is_visible(CTL_AREA_MODE_COMBO) {
-        TriggerSubScreen::Areas
     } else {
         TriggerSubScreen::Triggers
     }
@@ -941,16 +926,8 @@ fn read_number_edit(host: &mut impl EditorTriggersHost, control: u32) -> i32 {
 
 fn read_trigger_props(host: &mut impl EditorTriggersHost, name: &str, desc: &str) -> Vec<PropertyRow> {
     vec![
-        PropertyRow {
-            id: 1,
-            label: ctl_or_str(host, CTL_NAME_LABEL, IDS_NAME),
-            value: PropertyValue::Text(name.into()),
-        },
-        PropertyRow {
-            id: 2,
-            label: ctl_or_str(host, CTL_TEXT_LABEL, IDS_DESCRIPTION),
-            value: PropertyValue::Text(desc.into()),
-        },
+        PropertyRow { id: 1, label: tr(host, IDS_NAME), value: PropertyValue::Text(name.into()) },
+        PropertyRow { id: 2, label: tr(host, IDS_DESCRIPTION), value: PropertyValue::Text(desc.into()) },
         PropertyRow {
             id: 3,
             label: ctl_or_str(host, CTL_TRIGGER_IS_ON, IDS_TRIGGER_IS_ON),
@@ -1326,24 +1303,51 @@ impl Assets {
 /// safe toolkit control ops, never `with_world_mut`).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Action {
+    ShowTab(TriggerSubScreen),
+    SetAreaMode(AreaMode),
     /// Dispatch a scenario editor screen event with a null entity (`scenario_editor_ffi::dispatch`).
     ScenarioEvent(u32),
     /// Dispatch a scenario editor screen event with `control` as the event's entity (`EE_SCREENS_SE_OP_ENTITY_ID`).
-    ScenarioControlEvent { control: u32, event: u32 },
+    ScenarioControlEvent {
+        control: u32,
+        event: u32,
+    },
     /// Select a line in a toolkit list/combo box, optionally followed by a scenario editor screen event.
-    SelectListLine { control: u32, line: u32, event: Option<u32> },
+    SelectListLine {
+        control: u32,
+        line: u32,
+        event: Option<u32>,
+    },
     /// Trigger a toolkit control's `ButtonUp` on the live `EEUIFScenarioEditor` form.
     TriggerControl(u32),
     /// Write text into an edit box and optionally fire a commit event (e.g. `EE_SCREENS_SE_SELECT_NAME`).
-    SetEditText { control: u32, text: String, commit_event: Option<u32> },
+    SetEditText {
+        control: u32,
+        text: String,
+        commit_event: Option<u32>,
+    },
     /// A line of the toolkit list `control` clicked: selected with its selection's trigger, as the click does.
-    ClickListLine { control: u32, line: u32 },
+    ClickListLine {
+        control: u32,
+        line: u32,
+    },
     /// The toolkit slider `control`'s thumb dragged to the design point (`EeUiSliderCall::DragTo`).
-    SliderDragTo { control: u32, x: i32, y: i32 },
+    SliderDragTo {
+        control: u32,
+        x: i32,
+        y: i32,
+    },
     /// A click on the toolkit slider `control`'s track released at the design point (`EeUiSliderCall::ButtonUpAt`).
-    SliderReleaseAt { control: u32, x: i32, y: i32 },
+    SliderReleaseAt {
+        control: u32,
+        x: i32,
+        y: i32,
+    },
     /// The toolkit form's mouse location set to the design point (`UIForm::UpdateMouseLocation`).
-    PointerAt { x: i32, y: i32 },
+    PointerAt {
+        x: i32,
+        y: i32,
+    },
 }
 
 /// Messages produced by the Trigger / Condition / Effect / Action sub-dialog widgets.
@@ -1376,7 +1380,7 @@ pub enum Message {
     SetObjectSelectOnMap(bool),
     SelectMapUnit(usize),
     // Area sub-dialog
-    SetAreaMode(bool),
+    SetAreaMode(AreaMode),
     CenterCameraOnArea,
     // Interactive parchment combo boxes & live detail controls
     ToggleCombo(u32),
@@ -1537,7 +1541,7 @@ impl EditorTriggersScreen {
         self.snapshot.object_select_on_map = snapshot.object_select_on_map;
         self.snapshot.object_props = snapshot.object_props;
         self.snapshot.selected_map_units = snapshot.selected_map_units;
-        self.snapshot.area_is_rectangle = snapshot.area_is_rectangle;
+        self.snapshot.area_mode = snapshot.area_mode;
         self.snapshot.area_props = snapshot.area_props;
         self.snapshot.status_text = snapshot.status_text;
         self.snapshot.help_popup = snapshot.help_popup;
@@ -1562,7 +1566,7 @@ impl EditorTriggersScreen {
             Message::SelectSubScreen(sub) => {
                 self.snapshot.active_sub = sub;
                 self.open_combo = None;
-                vec![Action::ScenarioControlEvent { control: sub.tab_control_id(), event: EE_SCREENS_SE_SHOW_TAB }]
+                vec![Action::ShowTab(sub)]
             }
             Message::SwitchFormTab(idx) => vec![Action::TriggerControl(CTL_TAB_BASE + idx as u32)],
             Message::BackToEditor => {
@@ -1701,14 +1705,10 @@ impl EditorTriggersScreen {
                     event: Some(EE_SCREENS_SE_OBJECT_UNIT_SELECT),
                 }]
             }
-            Message::SetAreaMode(is_rect) => {
-                self.snapshot.area_is_rectangle = is_rect;
+            Message::SetAreaMode(mode) => {
+                self.snapshot.area_mode = mode;
                 self.open_combo = None;
-                vec![Action::SelectListLine {
-                    control: CTL_AREA_MODE_COMBO,
-                    line: u32::from(!is_rect),
-                    event: Some(EE_SCREENS_SE_AREA_CHECK),
-                }]
+                vec![Action::SetAreaMode(mode)]
             }
             Message::CenterCameraOnArea => vec![Action::ScenarioEvent(EE_SCREENS_SE_CENTER_CAMERA_ON_AREA)],
             Message::ToggleCombo(ctl) => {
@@ -2241,7 +2241,7 @@ impl EditorTriggersScreen {
                     ));
                 }
                 TriggerSubScreen::Areas => {
-                    let mode_idx = usize::from(!self.snapshot.area_is_rectangle);
+                    let mode_idx = self.snapshot.area_mode as usize;
                     let mode_label = self.snapshot.area_mode_labels[mode_idx].clone();
                     layers.push(place(
                         329.0,
@@ -2632,19 +2632,17 @@ impl EditorTriggersScreen {
                 .collect();
             ([329.0, 548.0, 200.0, 114.0], items)
         } else if open_id == CTL_AREA_MODE_COMBO {
-            let items = vec![
-                (
-                    self.snapshot.area_mode_labels[0].clone(),
-                    self.snapshot.area_is_rectangle,
-                    Message::SetAreaMode(true),
-                ),
-                (
-                    self.snapshot.area_mode_labels[1].clone(),
-                    !self.snapshot.area_is_rectangle,
-                    Message::SetAreaMode(false),
-                ),
-            ];
-            ([329.0, 524.0, 250.0, 42.0], items)
+            let items = AreaMode::ALL
+                .into_iter()
+                .map(|mode| {
+                    (
+                        self.snapshot.area_mode_labels[mode as usize].clone(),
+                        self.snapshot.area_mode == mode,
+                        Message::SetAreaMode(mode),
+                    )
+                })
+                .collect();
+            ([329.0, 524.0, 250.0, 60.0], items)
         } else if let Some(dc) = self.snapshot.detail_controls.iter().find(|d| d.id == open_id) {
             let w = (dc.rect[2] - dc.rect[0]).max(80.0);
             let h = (dc.lines.len() as f32 * 18.0 + 4.0).clamp(24.0, 110.0);
@@ -2675,7 +2673,8 @@ impl EditorTriggersScreen {
                     .align_y(alignment::Vertical::Center)
                     .padding([0.0, 4.0 * sx])
                     .style(move |_| container::Style { background: bg, ..container::Style::default() });
-                button(row_el)
+                let area_mode = if let Message::SetAreaMode(mode) = &msg { Some(*mode) } else { None };
+                let row_button = button(row_el)
                     .padding(0)
                     .width(Length::Fill)
                     .style(|_, _| button::Style {
@@ -2683,8 +2682,17 @@ impl EditorTriggersScreen {
                         border: Border::default(),
                         ..button::Style::default()
                     })
-                    .on_press(msg)
-                    .into()
+                    .on_press(msg);
+                if let Some(mode) = area_mode {
+                    let key = match mode {
+                        AreaMode::Rectangle => "et_area_rect",
+                        AreaMode::ContinentTile => "et_area_continent",
+                        AreaMode::TownTile => "et_area_town",
+                    };
+                    ProbeWrap::new(key, self.snapshot.area_mode_labels[mode as usize].as_str(), row_button).into()
+                } else {
+                    row_button.into()
+                }
             })
             .collect();
 

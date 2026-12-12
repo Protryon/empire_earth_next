@@ -3,7 +3,7 @@
 //! badges and Time Line series checkboxes, proportional stat bars with gold-star leaders, Next Graph cycling,
 //! and the Exit button (`EE_SCREENS_PGS_EXIT`).
 //!
-//! All tab switches, checkbox toggles, Next Graph presses, and Exit dispatch through `screens::post_game::dispatch`
+//! All tab switches, checkbox toggles, Next Graph presses, and Exit dispatch through `screens::post_game::dispatch_model`
 //! over `PostGameHost`, keeping preferences (`mLastOpenPostGameStatsPage`), campaign progression, and stats reports
 //! identical to the toolkit form.
 
@@ -749,7 +749,7 @@ fn player_row_y(i: usize) -> (f32, f32) {
     (top, top + 0.0261)
 }
 
-/// The scenario layout in `screens::post_game::hide_tabs` moves the top row over the three bottom tabs.
+/// The scenario layout in the original `HideTabs` moves the top row over the three bottom tabs.
 fn tab_rect(def: &TabDef, size: Size, is_scenario: bool) -> Option<Rectangle> {
     let mut rect = def.rect;
     if is_scenario {

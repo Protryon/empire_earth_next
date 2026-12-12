@@ -64,8 +64,6 @@ fn name_of(event: u32) -> Option<&'static str> {
         EE_SCREENS_LE_LOCK_TEAMS => "class EEUIELEGameLockTeams",
         EE_SCREENS_LE_LOCK_SPEED => "class EEUIELEGameLockSpeed",
         EE_SCREENS_LE_CHEAT_CODES => "class EEUIELEGameCheatCodes",
-        EE_SCREENS_LE_ACTIVATE_SERVER => "class EEUIELEActivateMultiPlayerServer",
-        EE_SCREENS_LE_ACTIVATE_CLIENT => "class EEUIELEActivateMultiPlayerClient",
         EE_SCREENS_LE_ACTIVATE_SINGLE => "class EEUIELEActivateSinglePlayer",
         _ => return None,
     })
@@ -253,8 +251,8 @@ struct World {
     question: Option<LobbyPlayer>,
     boot: Option<LobbyPlayer>,
     levels: (i32, i32),
-    /// the server's game state, ping, load responses and load state
-    server_state: (u32, bool, u32, u32),
+    /// the server's game state, load responses and load state
+    server_state: (u32, u32, u32),
     header: Option<Header>,
     last_file: Vec<u8>,
     missing: Vec<u8>,
@@ -523,12 +521,11 @@ impl LobbyHost for World {
             EE_SCREENS_GAME_LE_DISCONNECT => self.line("  send 36 255 disconnect 0".into()),
             EE_SCREENS_GAME_LE_REMOVE_HOST => self.line("  postaction remove 254".into()),
             EE_SCREENS_GAME_LE_WON_REJOIN => return 1,
-            EE_SCREENS_GAME_LE_WON_LEAVE => {}
             EE_SCREENS_GAME_LE_START_SERVER => {
                 self.line("  allownew 0".into());
                 self.line("  resetxfer".into());
                 self.line("  allownew 0".into());
-                self.server_state = (1, false, 0, 1);
+                self.server_state = (1, 0, 1);
             }
             EE_SCREENS_GAME_LE_START_LOADING => self.line(format!("  send 93 255 startloading {a} {}", b as i32)),
             EE_SCREENS_GAME_LE_SAVE_LAST_OPTIONS => {
@@ -536,7 +533,6 @@ impl LobbyHost for World {
                 let text = format!("  lastoptions {} {} {}", o.r.load_type, o.r.map_size, s(&o.map));
                 self.line(text);
             }
-            EE_SCREENS_GAME_LE_START_PING => self.server_state.1 = true,
             EE_SCREENS_GAME_LE_FULL_PLAYER => {
                 let text = print_player("fullplayer", &self.players[a as usize]);
                 self.line(text);
@@ -809,6 +805,7 @@ fn act(w: &mut World, n: usize, action: &[String]) {
             }
             assert!(dispatch(w, &STATE, event));
         }
+        "open" => lobby_open(w, &STATE),
         "activate" => assert!(dispatch(w, &STATE, event_of(&action[1..].join(" ")))),
         "updateplayer" => update_player(w, &STATE, action[1].parse().unwrap(), action[2].parse().unwrap()),
         "updateoptions" => update_game_options(w),
@@ -823,9 +820,50 @@ fn act(w: &mut World, n: usize, action: &[String]) {
     }
 }
 
+/// Keep the original C++ recording. The 98 retired activations still exercise the common
+/// `LobbyOpen` body. Only its surrounding group change, button wiring and multiplayer
+/// presentation are excluded. The second field in the server summary was the ping timer.
+fn recorded_session() -> String {
+    let mut session = String::with_capacity(GOLDEN.len());
+    let mut lines = std::str::from_utf8(GOLDEN).unwrap().lines();
+    while let Some(line) = lines.next() {
+        if matches!(
+            line,
+            " activate class EEUIELEActivateMultiPlayerServer" | " activate class EEUIELEActivateMultiPlayerClient"
+        ) {
+            assert_eq!(lines.next(), Some("  groupdisable 1"));
+            session.push_str(" open\n");
+            for op in lines.by_ref() {
+                if op == "  trigger 11 1008 class EEUIELECancel" {
+                    break;
+                }
+                session.push_str(op);
+                session.push('\n');
+            }
+            for op in lines.by_ref() {
+                assert!(!op.starts_with("  server ") && !op.starts_with("case "));
+                if op == "  mode 273 0" {
+                    break;
+                }
+            }
+            continue;
+        }
+        if let Some(fields) = line.strip_prefix("  server ") {
+            let (state, rest) = fields.split_once(' ').unwrap();
+            let (ping, rest) = rest.split_once(' ').unwrap();
+            assert!(matches!(ping, "0" | "1"));
+            session.push_str(&format!("  server {state} {rest}"));
+        } else {
+            session.push_str(line);
+        }
+        session.push('\n');
+    }
+    session
+}
+
 #[test]
 fn golden_lobby_form() {
-    let text = String::from_utf8(GOLDEN.to_vec()).unwrap().replace("\r\n", "\n");
+    let text = recorded_session();
     let mut cases: Vec<Vec<&str>> = Vec::new();
     for line in text.lines() {
         if line.starts_with("case ") {
@@ -836,6 +874,10 @@ fn golden_lobby_form() {
     // the session's 2,000 cases less the multiplayer lobby's chat (56) and chat focus (27) cases (p3-2c)
     assert_eq!(cases.len(), 1917);
     let mut w = World { players: vec![LobbyPlayer::default(); 16], ..Default::default() };
+    // The first recorded case installed both buttons. Their bindings persist across
+    // later cases, including those before the first full single-player activation.
+    w.triggers.insert((LE_CANCEL, LE_TRIGGER_BUTTON_UP), EE_SCREENS_LE_CANCEL);
+    w.triggers.insert((LE_START, LE_TRIGGER_BUTTON_UP), EE_SCREENS_LE_START);
     w.names = (b"Game 1".to_vec(), b"My Scenario".to_vec());
     let mut kinds = BTreeMap::<String, usize>::new();
     for (n, case) in cases.iter().enumerate() {
@@ -870,11 +912,10 @@ fn golden_lobby_form() {
             .collect();
         let ss = w.server_state;
         let line = format!(
-            "  server {} {} {} {} levels {} {} forms {} names '{}' '{}' bitmaps {bitmaps}",
+            "  server {} {} {} levels {} {} forms {} names '{}' '{}' bitmaps {bitmaps}",
             ss.0,
-            ss.1 as i32,
+            ss.1,
             ss.2,
-            ss.3,
             w.levels.0,
             w.levels.1,
             w.stack.len(),
@@ -889,6 +930,8 @@ fn golden_lobby_form() {
         }
         assert_eq!(w.out.len(), expected.len(), "case {n}: extra lines");
     }
-    // the 30 control event kinds fired (the open events run otherwise), and the six other actions ran
-    assert_eq!(kinds.len(), 36, "{kinds:?}");
+    assert_eq!(kinds["open"], 98);
+    assert_eq!(kinds["activate"], 57);
+    // 30 fired control event kinds, plus seven other actions.
+    assert_eq!(kinds.len(), 37, "{kinds:?}");
 }

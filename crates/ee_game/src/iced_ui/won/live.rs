@@ -37,7 +37,7 @@ pub fn drive_lobby(event: Option<PumpedEvent<'_>>) {
         Some(LobbyDialogKind::TermsOfUse | LobbyDialogKind::Credits)
     );
     let owner = if internet_dialog { ScreenId::WonInternet } else { ScreenId::WonDialogs };
-    if !(model || (owner.is_enabled() && depth > 0)) && lobby_covered() && lobbyrun::modal_open() {
+    if !model && depth == 0 && lobby_covered() && lobbyrun::modal_open() {
         super::super::mailbox(|m| m.stack.clear());
     }
     let rest = event
@@ -73,7 +73,7 @@ pub(in super::super) fn lobby_screens() -> Option<Vec<ScreenId>> {
             lan: ee_won_lobby::lanview::on_lan_screen(),
         }
     });
-    super::choose_stack(state, ScreenId::is_enabled)
+    super::choose_stack(state)
 }
 
 /// A pumped event offered to the iced screens over the lobby: true when one took it.
@@ -353,7 +353,9 @@ pub(in super::super) fn dispatch_won_internet_action(action: won_internet::Actio
                 won_internet::RootTab::DirectConnect => lanview::open_lan_tab(LanTab::DirectConnect),
             }
         }
-        won_internet::Action::OpenOptions => ee_won_lobby::lanview::open_lan_tab(ee_won_lobby::lanview::LanTab::Options),
+        won_internet::Action::OpenOptions => {
+            ee_won_lobby::lanview::open_lan_tab(ee_won_lobby::lanview::LanTab::Options)
+        }
         won_internet::Action::OpenCreateAccount => ee_won_lobby::lanview::open_create_account(),
         won_internet::Action::OpenTou => ee_won_lobby::lanview::open_tou(),
         won_internet::Action::OpenCredits => ee_won_lobby::lanview::open_credits(),
@@ -404,8 +406,23 @@ pub(in super::super) fn dispatch_won_internet_action(action: won_internet::Actio
         won_internet::Action::SendWhisper { target, text } => {
             ee_won_lobby::lanview::internet_send_chat(&text, Some(&target))
         }
-        won_internet::Action::AdminAction { .. }
-        | won_internet::Action::RemoveBadUser(_) => {}
+        won_internet::Action::AdminAction { kind, target_id, target_name, duration_mins, comment } => {
+            use ee_won_lobby::lanview::{self, Moderation, ModerationKind};
+            use won_internet::AdminActionKind;
+            let kind = match kind {
+                AdminActionKind::Warn => ModerationKind::Warn,
+                AdminActionKind::Kick => ModerationKind::Kick,
+                AdminActionKind::Ban => ModerationKind::Ban,
+                AdminActionKind::Mute => ModerationKind::Mute,
+                AdminActionKind::Unmute => ModerationKind::Unmute,
+            };
+            lanview::internet_player_action(
+                lanview::ClientId(target_id),
+                &target_name,
+                lanview::InternetPlayerAction::Moderate(Moderation { kind, duration_mins, comment }),
+            );
+        }
+        won_internet::Action::RemoveBadUser(_) => {}
     }
 }
 

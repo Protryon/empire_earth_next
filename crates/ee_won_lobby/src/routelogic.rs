@@ -2190,6 +2190,28 @@ impl EeWonRouteLogic {
         }
         match action {
             crate::lanview::InternetPlayerAction::AddFriend => self.add_client_friend(client),
+            crate::lanview::InternetPlayerAction::Moderate(input) => {
+                use crate::lanview::ModerationKind;
+                let mine = self.my_client();
+                if mine == 0
+                    || self.pending.get() != 0
+                    || self.chat.get() == 0
+                    || !(self.cb(mine, C_MODERATOR) || self.cb(mine, C_ADMIN))
+                {
+                    return;
+                }
+                let action = match input.kind {
+                    ModerationKind::Ban => 2,
+                    ModerationKind::Kick => 7,
+                    ModerationKind::Mute => 8,
+                    ModerationKind::Unmute => 14,
+                    ModerationKind::Warn => 15,
+                };
+                self.admin_action_run(
+                    AdminAction { action, spec: 1, client, show: true, conn: self.connection() },
+                    Some(input),
+                );
+            }
             crate::lanview::InternetPlayerAction::Ignore(value) => {
                 self.h(Op::SetIgnored, &[client, isize::from(value)]);
             }
@@ -2863,7 +2885,7 @@ impl EeWonRouteLogic {
         }
         let show = self.cb(mine, C_MODERATOR) || self.cb(mine, C_ADMIN);
         if !show {
-            return self.admin_action_run(AdminAction { action, spec, client, show, conn });
+            return self.admin_action_run(AdminAction { action, spec, client, show, conn }, None);
         }
         self.h(Op::DialogReset, &[D_ADMIN, action as isize, client]);
         self.ask_then(RouteDialog::AdminAction, move |lg, answer| {
@@ -2874,12 +2896,12 @@ impl EeWonRouteLogic {
             if conn == 0 {
                 return;
             }
-            lg.admin_action_run(AdminAction { action, spec, client, show, conn });
+            lg.admin_action_run(AdminAction { action, spec, client, show, conn }, None);
         });
     }
     /// The admin action after its dialog (a moderator's) or at once: its op made, run behind its status box when
     /// the dialog was shown.
-    fn admin_action_run(&self, a: AdminAction) {
+    fn admin_action_run(&self, a: AdminAction, input: Option<crate::lanview::Moderation>) {
         let AdminAction { action, spec, client, show, conn } = a;
         let here = self.h(Op::ServerFindByWonId, &[self.current.get(), self.won_id(client) as isize]);
         let mut group: i32 = 0xffff;
@@ -2898,7 +2920,14 @@ impl EeWonRouteLogic {
         }
         let mut explanation = self.text(0);
         let seconds: u32;
-        if show {
+        if let Some(input) = input {
+            if here != client || group == 0xffff {
+                return;
+            }
+            let text = ee_won_core::text::WonText::from_utf16(&input.comment.encode_utf16().collect::<Vec<_>>());
+            explanation = self.text(crate::lobbytext::gstring_of_units(text.units()));
+            seconds = input.duration_mins.saturating_mul(60);
+        } else if show {
             if self.h(Op::DialogNum, &[1]) != 0 {
                 group = 0xffff;
             } else if group == 0xffff && action != 15 {

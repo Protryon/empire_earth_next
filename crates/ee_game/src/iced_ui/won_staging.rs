@@ -10,8 +10,7 @@
 //!
 //! Every text is the lobby's, by the old GUI's ids (`ee_won_lobby::lobbystrings`: [`Texts`]); the lists the
 //! game's option values index are `GameOptionsCtrl`'s, the map types and colours come from the game. A pure-Rust
-//! state machine over [`WonStagingHost`] with zero `unsafe`, wired in `iced_ui/mod.rs` behind `config.yaml`
-//! `ui_iced.won_staging` (default `false`).
+//! state machine over [`WonStagingHost`] with zero `unsafe`, wired in `iced_ui/mod.rs`.
 
 use ee_iced::{Element, ProbeWrap, UiRenderer};
 use iced_core::{alignment, Border, Color, Font, Length, Size};

@@ -76,6 +76,8 @@ pub(crate) struct Model {
     entity: Option<u32>,
     /// its radio button checked (`UIRadioButton::Check`; one group per form: the chat input's recipients)
     radio: Option<u32>,
+    /// The observer flag captured when opening chat, for the fixture polling outside the simulation lock.
+    pub(super) chat_observer: Option<bool>,
     backgrounds: BTreeMap<u32, bool>,
     groups: BTreeMap<u32, bool>,
     tab_stop: Option<u32>,

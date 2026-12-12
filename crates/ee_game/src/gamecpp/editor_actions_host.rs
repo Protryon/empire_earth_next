@@ -473,16 +473,6 @@ pub unsafe fn seax(op: u32, p: *mut c_void, q: *mut c_void, t: *mut f32, i: *mut
             }
             0
         }
-        EE_SCREENS_SEAX_RADIO_CHECKED => {
-            let form = rec::ui_manager().mScenarioEditorForm;
-            let ctl =
-                ee_ui::direct::form_call(form, ee_ui::formobj::EeUiFormCall::ControlById, iv(0) as u32 as isize, 0)
-                    as ee_ui::direct::Cpp;
-            isize::from(
-                ee_ui::direct::button_call(ctl, ee_ui::buttonobj::EeUiButtonCall::RadioIsChecked, 0, 0).unwrap_or(0)
-                    != 0,
-            )
-        }
         EE_SCREENS_SEAX_MINIMAP_UPDATE => {
             #[cfg(not(test))]
             crate::screens::mini_map_calls::ffi::ee_screens_mm_update(g::get!(gMiniMap) as usize);

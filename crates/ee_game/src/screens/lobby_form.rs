@@ -82,17 +82,18 @@ pub const EE_SCREENS_LE_CUSTOM_CIVS: u32 = 0x1a1e;
 pub const EE_SCREENS_LE_LOCK_TEAMS: u32 = 0x1a1f;
 pub const EE_SCREENS_LE_LOCK_SPEED: u32 = 0x1a20;
 pub const EE_SCREENS_LE_CHEAT_CODES: u32 = 0x1a21;
-/// The lobby's open events: a multiplayer host's (`EEAJoinOrHostAGame`), a client's, single player's (the single
-/// player screen's Random Map).
-pub const EE_SCREENS_LE_ACTIVATE_SERVER: u32 = 0x1a23;
-pub const EE_SCREENS_LE_ACTIVATE_CLIENT: u32 = 0x1a24;
+/// Random Map is opened from the single-player menu. Multiplayer uses WON staging.
 pub const EE_SCREENS_LE_ACTIVATE_SINGLE: u32 = 0x1a25;
 /// The boot question's answers (no event object: the host's callbacks, the slot's copy held by the host).
 pub const EE_SCREENS_LE_BOOT_YES: u32 = 0x1a26;
 pub const EE_SCREENS_LE_BOOT_NO: u32 = 0x1a27;
 
 pub fn is_lobby_event(event: u32) -> bool {
-    (EE_SCREENS_LE_CANCEL_LOAD..=EE_SCREENS_LE_BOOT_NO).contains(&event)
+    matches!(event,
+        EE_SCREENS_LE_CANCEL_LOAD..=EE_SCREENS_LE_ENGINE
+        | EE_SCREENS_LE_CANCEL..=EE_SCREENS_LE_CHEAT_CODES
+        | EE_SCREENS_LE_ACTIVATE_SINGLE..=EE_SCREENS_LE_BOOT_NO
+    )
 }
 
 // ---- the host's ops (ee_screenscpp_call on the named form; the shared ones are the earlier rounds')
@@ -122,11 +123,9 @@ pub const EE_SCREENS_OP_LE_EDIT_DELETE: u32 = 0x1d4; // (control) an edit box's 
 pub const EE_SCREENS_GAME_LE_DISCONNECT: u32 = 0x1d5; // NEMClientDisconnectionNotification(false) sent
 pub const EE_SCREENS_GAME_LE_REMOVE_HOST: u32 = 0x1d6; // EEARemovePlayer(0xfe) posted
 pub const EE_SCREENS_GAME_LE_WON_REJOIN: u32 = 0x1d7; // -> WON's room rejoined (true without WON)
-pub const EE_SCREENS_GAME_LE_WON_LEAVE: u32 = 0x1d8; // WON's room left (when there is WON)
 pub const EE_SCREENS_GAME_LE_START_SERVER: u32 = 0x1d9; // (humans, players) the server closed for the start
 pub const EE_SCREENS_GAME_LE_START_LOADING: u32 = 0x1da; // (humans, seed) EEMStartLoading sent
 pub const EE_SCREENS_GAME_LE_SAVE_LAST_OPTIONS: u32 = 0x1db; // the preferences' SetLastGameOptions(gGameOptions)
-pub const EE_SCREENS_GAME_LE_START_PING: u32 = 0x1dc; // the server's StartPing()
 pub const EE_SCREENS_GAME_LE_FULL_PLAYER: u32 = 0x1dd; // (slot) EEMFullPlayerInformation of the slot sent
 pub const EE_SCREENS_GAME_LE_RULE: u32 = 0x1df; // (which: LE_RULE_*, argument) -> a value of the rules' tables
 pub const EE_SCREENS_GAME_LE_FIND_GENERATOR: u32 = 0x1e0; // (source) -> its map type's generator's line, bit 31: none
@@ -1201,50 +1200,25 @@ fn lobby_open<H: LobbyHost + ?Sized>(h: &mut H, s: &Mutex<LobbyForm>) {
     show(h, F, LE_PING_LABEL, LE_HIDDEN);
 }
 
-/// The lobby opened: the multiplayer host's (`server`), a client's or single player's.
-///
-/// The multiplayer activations are unreachable in this build: multiplayer never opens form 26 (WON staging is the
-/// players' lobby; the proof is in PORT_LEARNINGS, "The multiplayer lobby's chat"). They are kept because
-/// `golden_lobby_form`'s later cases depend on the triggers and the ping flag they set; they go when that golden is
-/// retired with the lobby's class.
-fn activate<H: LobbyHost + ?Sized>(h: &mut H, s: &Mutex<LobbyForm>, event: u32) {
+/// The single-player Random Map screen opened.
+fn activate<H: LobbyHost + ?Sized>(h: &mut H, s: &Mutex<LobbyForm>) {
     const F: u32 = LE_FORM_EVENT;
     h.call(F, EE_SCREENS_OP_GROUP, 1, 0, 0, 0);
     lobby_open(h, s);
     trigger(h, F, LE_CANCEL, LE_TRIGGER_BUTTON_UP, EE_SCREENS_LE_CANCEL);
-    if event != EE_SCREENS_LE_ACTIVATE_CLIENT {
-        trigger(h, F, LE_START, LE_TRIGGER_BUTTON_UP, EE_SCREENS_LE_START);
-    }
-    if event == EE_SCREENS_LE_ACTIVATE_SINGLE {
-        show(h, F, LE_CHAT_BOX, LE_HIDDEN);
-        show(h, F, LE_CHAT_MESSAGES, LE_HIDDEN);
-        show(h, F, LE_READY_LABEL, LE_HIDDEN);
-        show(h, F, LE_PING_LABEL, LE_HIDDEN);
-        let text = h.string(LE_IDS_ENGINE_HEADER); // port: the engine column's header without the ping
-        label(h, F, LE_ENGINE_HEADER, &text);
-        op(h, F, EE_SCREENS_OP_LE_KEYBOARD_EVENT, 0, 0);
-        show(h, F, LE_START, LE_SHOWN);
-        h.call(F, EE_SCREENS_OP_BACKGROUND, LE_BACKGROUND_MULTI, 0, 0, 0);
-        h.call(F, EE_SCREENS_OP_BACKGROUND, LE_BACKGROUND_SINGLE, 1, 0, 0);
-        op(h, F, EE_SCREENS_OP_LE_BLINKING, LE_LAG, 0);
-        show(h, F, LE_LAG, LE_HIDDEN);
-        return;
-    }
-    let server = event == EE_SCREENS_LE_ACTIVATE_SERVER;
-    show(h, F, LE_START, if server { LE_SHOWN } else { LE_HIDDEN });
-    if server {
-        op(h, F, EE_SCREENS_GAME_LE_START_PING, 0, 0);
-    }
-    h.call(F, EE_SCREENS_OP_BACKGROUND, LE_BACKGROUND_MULTI, 1, 0, 0);
-    h.call(F, EE_SCREENS_OP_BACKGROUND, LE_BACKGROUND_SINGLE, 0, 0, 0);
-    show(h, F, LE_CHECK_CHEATS, LE_HIDDEN);
-    show(h, F, LE_LABEL_CHEATS, LE_HIDDEN);
-    show(h, F, LE_BITMAP_CHEATS, LE_HIDDEN);
+    trigger(h, F, LE_START, LE_TRIGGER_BUTTON_UP, EE_SCREENS_LE_START);
+    show(h, F, LE_CHAT_BOX, LE_HIDDEN);
+    show(h, F, LE_CHAT_MESSAGES, LE_HIDDEN);
+    show(h, F, LE_READY_LABEL, LE_HIDDEN);
+    show(h, F, LE_PING_LABEL, LE_HIDDEN);
+    let text = h.string(LE_IDS_ENGINE_HEADER); // port: the engine column's header without the ping
+    label(h, F, LE_ENGINE_HEADER, &text);
+    op(h, F, EE_SCREENS_OP_LE_KEYBOARD_EVENT, 0, 0);
+    show(h, F, LE_START, LE_SHOWN);
+    h.call(F, EE_SCREENS_OP_BACKGROUND, LE_BACKGROUND_MULTI, 0, 0, 0);
+    h.call(F, EE_SCREENS_OP_BACKGROUND, LE_BACKGROUND_SINGLE, 1, 0, 0);
     op(h, F, EE_SCREENS_OP_LE_BLINKING, LE_LAG, 0);
     show(h, F, LE_LAG, LE_HIDDEN);
-    if !server {
-        op(h, F, EE_SCREENS_GAME_LE_WON_LEAVE, 0, 0);
-    }
 }
 
 // ---- the start check, the loads
@@ -1941,10 +1915,7 @@ pub fn dispatch<H: LobbyHost + ?Sized>(h: &mut H, s: &Mutex<LobbyForm>, event: u
             let control = entity(h);
             change_flag(h, option, control);
         }
-        // (the multiplayer two: unreachable here, kept for golden_lobby_form; see `activate`)
-        EE_SCREENS_LE_ACTIVATE_SERVER | EE_SCREENS_LE_ACTIVATE_CLIENT | EE_SCREENS_LE_ACTIVATE_SINGLE => {
-            activate(h, s, event)
-        }
+        EE_SCREENS_LE_ACTIVATE_SINGLE => activate(h, s),
         EE_SCREENS_LE_BOOT_YES => boot_yes(h),
         EE_SCREENS_LE_BOOT_NO => boot_no(h),
         _ => return false,
@@ -1962,6 +1933,10 @@ mod tests {
     #[test]
     fn events() {
         assert!(is_lobby_event(EE_SCREENS_LE_CANCEL_LOAD) && is_lobby_event(EE_SCREENS_LE_BOOT_NO));
+        assert!(is_lobby_event(EE_SCREENS_LE_ACTIVATE_SINGLE));
+        for retired in [0x1a08, 0x1a22, 0x1a23, 0x1a24] {
+            assert!(!is_lobby_event(retired));
+        }
         assert!(!is_lobby_event(0x1a00) && !is_lobby_event(0x1a28));
     }
 

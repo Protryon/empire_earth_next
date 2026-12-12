@@ -53,6 +53,122 @@ const ID_ELEVATION_TITLE: u32 = 0x98;
 const ID_STRENGTH_TITLE: u32 = 0x99;
 const ID_STRENGTH_LABEL: u32 = 0x9f;
 
+/// Elevation sculpting tools (`editor_elevation.rs`, ids 0x96, 0x97, 0xa0).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum ElevationTool {
+    #[default]
+    Hills,
+    Cliffs,
+    CliffPaths,
+}
+
+impl ElevationTool {
+    pub const ALL: [ElevationTool; 3] = [ElevationTool::Hills, ElevationTool::Cliffs, ElevationTool::CliffPaths];
+
+    pub const fn string_id(self) -> u32 {
+        match self {
+            ElevationTool::Hills => IDS_PAINT_HILLS,
+            ElevationTool::Cliffs => IDS_PAINT_CLIFFS,
+            ElevationTool::CliffPaths => IDS_PAINT_CLIFF_PATHS,
+        }
+    }
+
+    pub const fn control_id(self) -> u32 {
+        match self {
+            ElevationTool::Hills => ID_RAISE,
+            ElevationTool::Cliffs => ID_LOWER,
+            ElevationTool::CliffPaths => ID_LEVEL,
+        }
+    }
+
+    pub(crate) fn from_radio(id: u32) -> Option<Self> {
+        Self::ALL.into_iter().find(|t| t.control_id() == id)
+    }
+
+    pub(crate) fn slider(self) -> u32 {
+        if self == Self::Hills {
+            0x9d
+        } else {
+            0xa2
+        }
+    }
+
+    pub(crate) fn maximum(self) -> i32 {
+        if self == Self::Hills {
+            64
+        } else {
+            16
+        }
+    }
+
+    pub(crate) fn default_value(self) -> i32 {
+        if self == Self::Hills {
+            40
+        } else {
+            10
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct ElevationState {
+    pub tool: ElevationTool,
+    height: i32,
+    strength: i32,
+}
+
+impl Default for ElevationState {
+    fn default() -> Self {
+        Self {
+            tool: ElevationTool::Hills,
+            height: ElevationTool::Hills.default_value(),
+            strength: ElevationTool::Cliffs.default_value(),
+        }
+    }
+}
+
+impl ElevationState {
+    pub(crate) fn value(self) -> i32 {
+        if self.tool == ElevationTool::Hills {
+            self.height
+        } else {
+            self.strength
+        }
+    }
+
+    pub(crate) fn label(self) -> i32 {
+        40 - self.value() * (64 / self.tool.maximum())
+    }
+
+    /// Both tracks are at 297,638..316,720. The square thumb can move 64 design pixels.
+    pub(crate) fn thumb(self) -> [i32; 4] {
+        let top = 638 + self.value() * 64 / self.tool.maximum();
+        [297, top, 316, top + 19]
+    }
+
+    pub(crate) fn drag(&mut self, slider: u32, y: i32) {
+        let value = (y.clamp(638, 702) - 638) * self.tool.maximum() / 64;
+        self.set(slider, value);
+    }
+
+    pub(crate) fn page(&mut self, slider: u32, y: i32) {
+        if (638..=720).contains(&y) {
+            self.set(slider, self.value() + if y < self.thumb()[1] { -1 } else { 1 });
+        }
+    }
+
+    fn set(&mut self, slider: u32, value: i32) {
+        if slider == self.tool.slider() {
+            let value = value.clamp(0, self.tool.maximum());
+            match self.tool {
+                ElevationTool::Hills => self.height = value,
+                ElevationTool::Cliffs => self.strength = value,
+                ElevationTool::CliffPaths => {}
+            }
+        }
+    }
+}
+
 const GROUP: u32 = 2;
 const SCREEN_EVENT_ON_CHECKED: i32 = 1;
 
@@ -92,13 +208,17 @@ pub struct ElevationTab {
 }
 
 impl ElevationTab {
-    /// The constructor on `form` from the control index `index` (advanced); `scroll` and `brushes` the form's.
-    pub fn new<H: SeplHost + ?Sized>(h: &mut H, form: usize, scroll: usize, brushes: usize, index: &mut u32) -> Self {
+    pub(crate) fn canvas<H: SeplHost + ?Sized>(h: &mut H, form: usize, pair: [usize; 2], index: &mut u32) -> Self {
         let mut t = ElevationTab { form, ..Default::default() };
-        let pair = [scroll, brushes];
         t.paint = make(h, EE_SCREENS_SEEL_OP_PAINT, form, pair.as_ptr() as usize, *index, [0.0; 4]).0;
         *index += 1;
 
+        t
+    }
+
+    /// The constructor on `form` from the control index `index` (advanced); `scroll` and `brushes` the form's.
+    pub fn new<H: SeplHost + ?Sized>(h: &mut H, form: usize, scroll: usize, brushes: usize, index: &mut u32) -> Self {
+        let mut t = Self::canvas(h, form, [scroll, brushes], index);
         let radio = |id: u32, string: u32, y: f32, on: bool| {
             EeScreensSeplCtl::new(EE_SCREENS_SEPL_RADIO, id, 130.0, y, 140.0, 20.0)
                 .font(EE_SCREENS_SEPL_FONT_534)

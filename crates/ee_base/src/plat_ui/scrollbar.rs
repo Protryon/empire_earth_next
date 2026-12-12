@@ -6,7 +6,7 @@
 //! the parts' handlers, the capture and `UIControl::SetLocation` are host calls ([`ScrollBarHost`]). The record is
 //! written before and read after every host call with side effects.
 
-use crate::rect::{UiPoint, UiRect};
+use crate::plat_ui::rect::{UiPoint, UiRect};
 
 /// The arrow buttons' size (`kScrollButtonSize`).
 const BUTTON: f32 = 20.0;
@@ -132,7 +132,7 @@ impl<'a, H: ScrollBarHost> Bar<'a, H> {
 }
 
 /// `UIScrollBar::MouseLButtonDown`: presses the arrow under the mouse, else the slider; captures the mouse.
-pub(crate) fn mouse_l_button_down(h: &mut impl ScrollBarHost) -> i32 {
+pub fn mouse_l_button_down(h: &mut impl ScrollBarHost) -> i32 {
     let mut b = Bar::new(h);
     let r;
     if b.over(ScrollPart::Decrement) {
@@ -151,7 +151,7 @@ pub(crate) fn mouse_l_button_down(h: &mut impl ScrollBarHost) -> i32 {
 }
 
 /// `UIScrollBar::MouseLButtonUp`: releases the pressed parts (slider, increment, decrement) and the capture.
-pub(crate) fn mouse_l_button_up(h: &mut impl ScrollBarHost) -> i32 {
+pub fn mouse_l_button_up(h: &mut impl ScrollBarHost) -> i32 {
     let mut b = Bar::new(h);
     let mut r = 0;
     if b.f.slider_pressed {
@@ -207,7 +207,7 @@ pub fn set_location(h: &mut impl ScrollBarHost, at: UiPoint) {
 }
 
 /// `UIScrollBar::IncrementBy`: moves the slider's value (a bar without a slider does nothing).
-pub(crate) fn increment_by(h: &mut impl ScrollBarHost, amount: i32) {
+pub fn increment_by(h: &mut impl ScrollBarHost, amount: i32) {
     if h.load().slider == 0 {
         return;
     }

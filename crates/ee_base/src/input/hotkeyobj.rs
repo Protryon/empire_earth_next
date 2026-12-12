@@ -52,6 +52,16 @@ pub fn hotkey(handle: HotKey) -> Option<HotKeyRef> {
     LIVE.lock().unwrap_or_else(|e| e.into_inner()).get(&handle).cloned()
 }
 
+/// The display name for a live binding, or no bytes when the shortcut has no named key.
+pub fn display_name(handle: HotKey) -> Vec<u8> {
+    let Some(key) = hotkey(handle) else { return Vec::new() };
+    let (modifiers, key) = {
+        let state = key.lock();
+        (state.modifiers, state.key)
+    };
+    super::ffi::shortcut_name(modifiers, key)
+}
+
 pub fn hotkey_call(handle: HotKey, call: EeUiHotKeyCall, a: isize, b: isize) -> isize {
     hotkey(handle).map_or(0, |hk| hk.call(call, a, b))
 }

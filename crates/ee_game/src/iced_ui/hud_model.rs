@@ -22,6 +22,8 @@ pub(crate) struct BoxVisuals {
     pub(crate) bar_icons: BTreeMap<u32, usize>,
     /// Bar control -> bar colour code (`1` blue, `2` yellow, `3` green).
     pub(crate) bar_colors: BTreeMap<u32, u8>,
+    /// Current selection's improvement IDs, independent of the two sprite indices.
+    improvements: [Option<i32>; super::hud::CTL_UPGRADE_COUNT],
     /// Improvement button (`69..=77`) -> `(normal icon, pressed icon)`.
     pub(crate) attr_icons: BTreeMap<u32, (Option<usize>, Option<usize>)>,
 }
@@ -36,6 +38,8 @@ pub(crate) struct HudModel {
     pub(crate) saved_groups: [bool; super::hud::CTL_CONTROL_GROUP_COUNT],
     pub(crate) portrait: PortraitFace,
     pub(crate) box_visuals: BoxVisuals,
+    /// The refusal message is throttled by button, across selection changes.
+    refusal_times: [u32; super::hud::CTL_UPGRADE_COUNT],
     pub(crate) icon_bar: UnitIconBarSnapshot,
     /// Ctrl selects across the whole group, including icons beyond the visible strip.
     pub(crate) icon_count: usize,
@@ -48,6 +52,24 @@ pub(crate) fn record_saved_group(group: u32, occupied: bool) {
     super::mailbox::mailbox(|m| {
         if let Some(slot) = m.hud.saved_groups.get_mut(group as usize) {
             *slot = occupied;
+        }
+    });
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct Improvement {
+    pub(crate) attribute: i32,
+    pub(crate) last_message: u32,
+}
+
+/// The editor shares the box. Its writes and the adjacent labels and bars cannot bind HUD buttons.
+#[cfg(not(test))]
+pub(crate) fn record_improvement(ctl: ee_ui::direct::Cpp, slot: i64, attribute: i32) {
+    let Some(form) = ee_ui::direct::with_fields(ctl, |f| f.mForm) else { return };
+    let form = super::form_id_of(form);
+    super::mailbox::mailbox(|m| {
+        if let Some(binding) = m.hud.improvement_slot_mut(form, slot) {
+            *binding = Some(attribute);
         }
     });
 }
@@ -167,6 +189,26 @@ impl HudModel {
     pub(crate) fn bar_visuals(&self, control: u32, detail: &mut StatusBarDetail) {
         detail.icon_index = self.box_visuals.bar_icons.get(&control).copied();
         detail.color_code = self.box_visuals.bar_colors.get(&control).copied().unwrap_or(DEFAULT_BAR_COLOR);
+    }
+
+    fn improvement_slot_mut(&mut self, form: u32, slot: i64) -> Option<&mut Option<i32>> {
+        if form != super::hud::FORM_MAIN_GAME {
+            return None;
+        }
+        self.box_visuals.improvements.get_mut(usize::try_from(slot).ok()?)
+    }
+
+    pub(crate) fn improvement(&self, control: u32) -> Option<Improvement> {
+        let slot = control.checked_sub(super::hud::CTL_UPGRADE_FIRST)? as usize;
+        let attribute = (*self.box_visuals.improvements.get(slot)?)?;
+        Some(Improvement { attribute, last_message: self.refusal_times[slot] })
+    }
+
+    pub(crate) fn record_refusal(&mut self, control: u32, time: u32) {
+        let Some(slot) = control.checked_sub(super::hud::CTL_UPGRADE_FIRST) else { return };
+        if let Some(value) = self.refusal_times.get_mut(slot as usize) {
+            *value = time;
+        }
     }
 
     /// Improvement button `control`'s `(normal, pressed)` icons.

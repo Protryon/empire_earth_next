@@ -33,7 +33,11 @@ use std::sync::Arc;
 /// the C++ `EEUIFSEMap` (the create button's and the elevation file event's). Freed by `ee_screens_semp_free`.
 pub fn ee_screens_semp_new(shell: *mut c_void, form: *mut c_void, index: &mut u32) -> Arc<MapTab> {
     let model = crate::screens::editor_form_ffi::building_model(form as usize);
-    let tab = MapTab::new(&mut Host, shell as usize, form as usize, index, model.clone());
+    let tab = if super::editor_form_ffi::model_panels() {
+        MapTab::from_tables(&mut Host, model.clone())
+    } else {
+        MapTab::new(&mut Host, shell as usize, form as usize, index, model.clone())
+    };
     let styles = crate::gamecpp::with_world_read_lock(|| {
         use ee_sim::rmap::object::{ee_rmap_generator_count, generator_text};
         (0..ee_rmap_generator_count()).map(|i| generator_text(i, true).to_string_lossy().into_owned()).collect()

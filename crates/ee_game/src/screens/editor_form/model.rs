@@ -22,7 +22,7 @@ impl EditorBrush {
 
 /// Control callbacks may retain the editor state while the form releases its controls.
 /// This contains only model data. The model never owns the controls or their handles.
-#[derive(Clone, Default)]
+#[derive(Clone, Debug, Default)]
 pub(crate) struct SharedEditorModel(std::sync::Arc<Mutex<EditorModel>>);
 
 impl SharedEditorModel {
@@ -34,6 +34,7 @@ impl SharedEditorModel {
 #[derive(Clone, Debug, Default, PartialEq)]
 pub(crate) struct EditorModel {
     pub brush: EditorBrush,
+    pub elevation: crate::screens::editor_elevation::ElevationState,
     pub terrain: crate::screens::editor_terrain::TerrainSelection,
     pub map: std::sync::Arc<crate::screens::editor_map::MapDraft>,
     pub map_elevation: Option<crate::screens::editor_map::MapElevation>,
@@ -50,6 +51,10 @@ pub(crate) struct EditorModel {
     pub was_ui_hidden: bool,
     pub exit_after_save: bool,
     pub saved_view: [f32; 4],
+    /// Selected trigger sub-screen (trigger, condition, effect, object or area) after the tab has been built.
+    pub trigger_screen: Option<usize>,
+    pub trigger_toolbar: crate::screens::editor_tscreen::TriggerToolbar,
+    pub trigger_area: crate::screens::editor_area::TriggerArea,
     pub panel: [f32; 4],
 }
 

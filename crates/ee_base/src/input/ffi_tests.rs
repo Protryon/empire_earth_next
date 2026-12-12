@@ -1,6 +1,5 @@
 use super::super::devices::{KeyKind, ERROR_OK};
 use super::*;
-use std::ffi::CStr;
 
 #[test]
 fn system_keyboard_and_mouse_through_the_c_abi() {
@@ -16,8 +15,10 @@ fn system_keyboard_and_mouse_through_the_c_abi() {
         assert_eq!(ee_input_keyboard_entity(k, 0, &mut none), ERROR_OK);
         assert!(none.is_null());
         assert_eq!(ee_input_keyboard_entity(k, 300, &mut none), ERROR_BEYOND_END);
-        let name = CStr::from_ptr(ee_input_entity_name(shift));
-        assert_eq!(name.to_str().unwrap(), "SHIFT key (left) and SHIFT key (right)");
+        assert_eq!(
+            entity_name(keyboard_lock().as_ref(), shift.addr()).unwrap(),
+            b"SHIFT key (left) and SHIFT key (right)"
+        );
         ee_input_keyboard_resume(k, 0);
         ee_input_handle_event(super::super::event::KEY_DOWN, 0x36, 0, 0, 0, 0.0);
         ee_input_keyboard_refresh(k, 10);
@@ -33,8 +34,7 @@ fn system_keyboard_and_mouse_through_the_c_abi() {
         ee_input_handle_event(super::super::event::MOUSE_DOWN, 0, 0, 0, 1, 0.0);
         ee_input_mouse_refresh(m, 10);
         assert!(ee_input_entity_just_pressed(left) && ee_input_entity_index(left) == 3);
-        let name = CStr::from_ptr(ee_input_entity_name(left));
-        assert_eq!(name.to_str().unwrap(), "Left button");
+        assert_eq!(entity_name(None, left.addr()).unwrap(), b"Left button");
     }
 
     ee_input_mouse_suspend(m);
@@ -43,4 +43,21 @@ fn system_keyboard_and_mouse_through_the_c_abi() {
     ee_input_keyboard_destroy(k);
     ee_input_system_shutdown();
     assert_eq!(ee_input_entity_value(shift), 0);
+}
+
+#[test]
+fn keyboard_names_are_owned_and_require_a_valid_entity() {
+    let _guard = test_system();
+    keyboard_create(None, 0);
+    let handle = |index: usize| ptr::from_ref(&KEY_ENTITIES[index]).addr();
+    let modifiers = [handle(0xe1), 0, 0];
+    let key = handle(0x1e);
+    let label = shortcut_name(modifiers, key);
+    assert_eq!(label, b"SHIFT + A");
+    for missing in [0, key + 1, usize::MAX] {
+        assert!(shortcut_name(modifiers, missing).is_empty());
+    }
+    ee_input_keyboard_destroy(&SYSTEM_KEYBOARD);
+    assert!(shortcut_name(modifiers, key).is_empty());
+    assert_eq!(label, b"SHIFT + A");
 }

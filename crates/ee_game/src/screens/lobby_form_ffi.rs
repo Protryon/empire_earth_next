@@ -8,12 +8,11 @@ use std::sync::Mutex;
 
 use crate::screens::lobby_form::*;
 use crate::screens::lobby_model::{check_label, ControlOp, LobbyAct, LobbyPage};
-use crate::screens::menus::{
-    EE_SCREENS_OP_ENTITY_INDEX, EE_SCREENS_TEXT_EDIT, EE_SCREENS_TEXT_LABEL, EE_SCREENS_TEXT_STRING,
-};
+use crate::screens::menus::{EE_SCREENS_OP_ENTITY_INDEX, EE_SCREENS_TEXT_EDIT, EE_SCREENS_TEXT_LABEL};
 use crate::screens::menus_ffi::Form;
-use crate::screens::save_load::EE_SCREENS_OP_CURRENT_FORM_IS;
+use crate::screens::save_load::{EE_SCREENS_OP_CURRENT_FORM_IS, EE_SCREENS_OP_POST_EVENT};
 use crate::screens::settings_form::{EE_SCREENS_TEXT_COMBO_APPEND, EE_SCREENS_TEXT_COMBO_INSERT};
+use crate::screens::{game_calls, game_cpp::Ffi};
 
 /// The lobby's state (the UI thread's; locked only around its own reads and writes).
 static LOBBY: Mutex<LobbyForm> = Mutex::new(LobbyForm::new());
@@ -62,8 +61,7 @@ pub(crate) fn set_open_event(event: u32) {
 
 /// The session's `OpenForm(kFormLobby)`, posted to the UI thread (the form has no object to post).
 pub(crate) fn post_open() {
-    let mut host = Form(core::ptr::null_mut(), core::ptr::null_mut());
-    host.op(crate::screens::save_load::EE_SCREENS_OP_POST_EVENT, EE_SCREENS_LE_OPEN_FORM, 0, 0, 0);
+    game_calls::call(&mut Ffi, 0, EE_SCREENS_OP_POST_EVENT, EE_SCREENS_LE_OPEN_FORM, 0, 0, 0);
 }
 
 /// The single player server's `Push(kFormLobby)`: at once, as the manager's push was (the server's lobby updates
@@ -175,7 +173,7 @@ impl LobbyHost for LobbyFormHost {
         self.game.put(which, arg, text)
     }
     fn string(&mut self, id: u32) -> Vec<u8> {
-        self.game.get(EE_SCREENS_TEXT_STRING, id)
+        game_calls::string(id)
     }
     fn selection(&mut self, form: u32, control: u32) -> (bool, u32) {
         if self.page.on_lobby(form) {
@@ -185,13 +183,13 @@ impl LobbyHost for LobbyFormHost {
         (false, 0)
     }
     fn player(&mut self, source: u32, index: u32) -> LobbyPlayer {
-        crate::screens::lobby_calls::player(&mut crate::screens::game_cpp::Ffi, source, index)
+        crate::screens::lobby_calls::player(&mut Ffi, source, index)
     }
     fn put_player(&mut self, source: u32, index: u32, player: &LobbyPlayer) {
-        crate::screens::lobby_calls::put_player(&mut crate::screens::game_cpp::Ffi, source, index, player)
+        crate::screens::lobby_calls::put_player(&mut Ffi, source, index, player)
     }
     fn options(&mut self, source: u32) -> EeScreensLobbyOptionsRecord {
-        crate::screens::lobby_calls::options(&mut crate::screens::game_cpp::Ffi, source)
+        crate::screens::lobby_calls::options(&mut Ffi, source)
     }
 }
 

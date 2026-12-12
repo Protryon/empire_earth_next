@@ -633,6 +633,30 @@ fn tab_of(x: &mut Sefmx, form: usize, tab: u32) -> usize {
     calls::segr_tab(calls::sefm_get(rust, EE_SCREENS_SEFM_GROUP + tab))
 }
 
+/// Select the page by id without a radio button or synthetic event.
+#[cfg(not(test))]
+pub(crate) fn show_trigger_tab(form: usize, id: u32) {
+    let tab = tab_of(&mut crate::screens::editor_sefmx::cpp, form, TABSX_TAB_TRIGGERS);
+    if tab != 0 {
+        calls::sets_call(tab, calls::EE_SCREENS_SETS_SHOW_TAB, id);
+    }
+}
+
+/// Iced passes the complete mode so the two anchor types remain distinct when the scenario is saved.
+#[cfg(not(test))]
+pub(crate) fn select_area_mode(form: usize, mode: crate::screens::editor_area::AreaMode) {
+    let tab = tab_of(&mut crate::screens::editor_sefmx::cpp, form, TABSX_TAB_TRIGGERS);
+    if tab != 0 {
+        calls::sets_sub_op(
+            tab,
+            TABSX_SCREEN_AREA,
+            crate::screens::editor_area::EE_SCREENS_SEAR_SET_MODE,
+            mode as u32,
+            0,
+        );
+    }
+}
+
 /// The editor's event op composed (`form` the editor, `entity` the event's control); `None` for the C++'s.
 ///
 /// # Safety
@@ -715,15 +739,11 @@ pub fn se(x: &mut Sefmx, y: &mut Sefmx, form: usize, entity: usize, op: u32, a: 
                 0
             }
             EE_SCREENS_SE_OP_AREA_MODE => {
-                sub(x, TABSX_SCREEN_AREA, crate::screens::editor_area::EE_SCREENS_SEAR_SET_MODE, (a != 0) as u32, 0);
+                sub(x, TABSX_SCREEN_AREA, crate::screens::editor_area::EE_SCREENS_SEAR_SET_MODE, (a == 0) as u32, 0);
                 0
             }
             EE_SCREENS_SE_OP_AREA_CENTER => {
-                let screen = sets_sub(triggers(x), TABSX_SCREEN_AREA);
-                let mut c = [0.0f32; 2];
-                if !sear_center(screen, &mut c) {
-                    return Some(0);
-                }
+                let Some(c) = area_center() else { return Some(0) };
                 AREA_CENTER.with(|k| k.set(c));
                 1
             }

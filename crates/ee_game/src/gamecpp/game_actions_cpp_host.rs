@@ -777,12 +777,6 @@ pub unsafe fn ga(op: u32, r: *mut c_void, p: *mut c_void, i: *mut i64, f: *mut f
             ee_net::net::ffi_client::ee_net_cl_send_start_connect_message((*c).client, p as usize);
             0
         }
-        // the lobby's form (kFormLobby) is model-backed: its open event's code into its model
-        EE_SCREENS_GAH_N_OPEN_EVENT => {
-            #[cfg(not(test))]
-            crate::screens::lobby_form_ffi::set_open_event(p as u32);
-            0
-        }
         x if x == ga_k(EE_SCREENS_GA_OP_NET, EE_SCREENS_GA_N_DETECTED_COUNT) => {
             let c = ga_comms();
             ee_net::net::ffi_client::ee_net_cl_detected_game_count((*c).client) as i64
@@ -992,14 +986,6 @@ pub unsafe fn ga(op: u32, r: *mut c_void, p: *mut c_void, i: *mut i64, f: *mut f
                 crate::gamecpp::session_objs::server_new(name, adapter, 0, 0, false, iv(1) != 0)
             );
             0
-        }
-        EE_SCREENS_GAH_N_EVENT => {
-            let ev = iv(1) as usize;
-            if ev == 0 {
-                0
-            } else {
-                ee_ui::eventobj::event_new(ee_ui::eventobj::EeUiEventKind::Screen, ev, 0, 0) as usize as i64
-            }
         }
         EE_SCREENS_GAH_N_NEW_MIGRATED => {
             let adapter = gobj::with_pref(|p| p.mNetworkAdapter as u32);

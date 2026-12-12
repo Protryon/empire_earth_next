@@ -1,7 +1,22 @@
 //! History and player records for the post-game summary, read through the game host.
 
 use crate::screens::game_cpp::Cpp;
-use crate::screens::post_game::{EeScreensPgsHistory, EeScreensPgsRecord};
+use crate::screens::post_game::{EeScreensPgsHistory, EeScreensPgsRecord, EE_SCREENS_TEXT_PGS_CAMPAIGN};
+
+/// The original view reads the first NUL-terminated field of the requested text group.
+pub(crate) fn history_text(c: &mut impl Cpp, which: u32, record: u32) -> Vec<u8> {
+    use crate::screens::game_view::{EE_SCREENS_VIEW_TEXTS_RECORD, EE_SCREENS_VIEW_TEXTS_WORLD};
+    let (group, arg) = if which == EE_SCREENS_TEXT_PGS_CAMPAIGN {
+        (EE_SCREENS_VIEW_TEXTS_WORLD, 0)
+    } else {
+        (EE_SCREENS_VIEW_TEXTS_RECORD, record)
+    };
+    let mut text = crate::screens::game_view_calls::texts(c, group, arg);
+    if let Some(end) = text.iter().position(|&b| b == 0) {
+        text.truncate(end);
+    }
+    text
+}
 
 /// The series of the epochs (its points: the epochs reached) and the territory's, the one whose rises count.
 const PR_SERIES_EPOCHS: u32 = 12;
@@ -65,6 +80,22 @@ pub(crate) fn record<C: Cpp + ?Sized>(c: &mut C, index: u32) -> EeScreensPgsReco
 mod tests {
     use super::*;
     use crate::screens::game_cpp::Fake;
+
+    #[test]
+    fn post_game_reads_campaign_and_player_names_without_a_form() {
+        use crate::screens::post_game::EE_SCREENS_TEXT_PGS_NAME;
+        let mut f = Fake::default();
+        f.text("gt_world_campaign_name", b"Roman")
+            .answer("gt_record_count", &[2, 2])
+            .text("gt_record_name", b"Ann\0unused");
+        assert_eq!(history_text(&mut f, EE_SCREENS_TEXT_PGS_CAMPAIGN, 0), b"Roman");
+        assert_eq!(history_text(&mut f, EE_SCREENS_TEXT_PGS_NAME, 1), b"Ann");
+        assert!(history_text(&mut f, EE_SCREENS_TEXT_PGS_NAME, 2).is_empty());
+        assert_eq!(
+            f.calls(),
+            "gt_world_campaign_name(out)\ngt_record_count()\ngt_record_name(1, out)\ngt_record_count()"
+        );
+    }
 
     #[test]
     fn the_history_reads_the_current_slot_only_for_a_record_in_range() {
