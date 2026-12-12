@@ -58,7 +58,10 @@ fn wide_strings_read_and_assign_in_place() {
     assert_eq!(unsafe { wide_bytes(&w) }, b"bye");
     assert_eq!(unsafe { (*w.rec).length }, 3);
     free(&mut w);
-    assert!(unsafe { wide_bytes(core::ptr::null()) }.is_empty());
+    for handle in [core::ptr::null(), &CppWide::null()] {
+        // SAFETY: both the null pointer and the live empty handle are valid inputs.
+        assert!(unsafe { wide_bytes(handle) }.is_empty());
+    }
 }
 
 fn head(text: &str) -> FormCallHead {
