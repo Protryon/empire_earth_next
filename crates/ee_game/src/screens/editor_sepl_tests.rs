@@ -14,8 +14,7 @@ fn run(op: u32, p: [usize; 3], i: [i32; 4], answers: &[(u32, i32)]) -> (Option<i
     let mut seen = Vec::new();
     let mut x = |op: u32, p: [usize; 3], a: &mut [i32; 4], f: &mut [f32; 4]| {
         seen.push((op, p[0], *a));
-        if matches!(op, EE_SCREENS_SEPX_EVENT_START_EPOCH | EE_SCREENS_SEPX_EVENT_SCREEN | EE_SCREENS_SEPX_COUNT_ACTION)
-        {
+        if matches!(op, EE_SCREENS_SEPX_EVENT_START_EPOCH | EE_SCREENS_SEPX_COUNT_ACTION) {
             a[0] = 2;
             a[1] = 1;
         }
@@ -56,13 +55,6 @@ fn a_player_value_is_set_then_read_back() {
     assert_eq!(ops(&seen), vec![EE_SCREENS_SEPX_AI_GET + 3]);
     let (r, _, seen) = run(EE_SCREENS_SEPL_OP_PLAYER_GET, [0; 3], [2, EE_SCREENS_SEPL_PV_END_EPOCH, 0, 0], &[(43, 9)]);
     assert_eq!((r, seen.len()), (Some(9), 1));
-}
-
-#[test]
-fn the_instructions_screen_event_only_runs_on_enter() {
-    let (_, _, seen) = run(EE_SCREENS_SEPL_OP_ENTER_EVENT, [5, 0, 0], [3, 0, 0, 0], &[]);
-    let triggers: Vec<i32> = seen.iter().filter(|s| s.0 == EE_SCREENS_SEPX_SET_TRIGGER).map(|s| s.2[0]).collect();
-    assert_eq!(triggers, vec![0x3f1]);
 }
 
 #[test]

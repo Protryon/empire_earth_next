@@ -431,9 +431,17 @@ fn atoi(digits: &[u8]) -> i32 {
 /// character (the ids read so far are kept). An empty result leaves the box as it is.
 fn find_text(h: &mut dyn SeHost) {
     let lines = h.call(EE_SCREENS_SE_OP_EDIT_LINES, 0, 0);
-    let first = h.text(EE_SCREENS_SE_TEXT_EDIT_LINE, 0);
+    let text = lookup_text(lines, |which, key| h.text(which, key));
+    if !text.is_empty() {
+        h.set_edit_text(&text);
+    }
+}
+
+/// Expand the editor's `///id,id` notation. A draft supplies one unwrapped document, the event host supplies lines.
+pub(crate) fn lookup_text(lines: u32, mut read: impl FnMut(u32, u32) -> Vec<u8>) -> Vec<u8> {
+    let first = read(EE_SCREENS_SE_TEXT_EDIT_LINE, 0);
     if !first.starts_with(b"///") {
-        return;
+        return Vec::new();
     }
     let mut text: Vec<u8> = Vec::new();
     let mut number: Vec<u8> = Vec::new();
@@ -447,13 +455,13 @@ fn find_text(h: &mut dyn SeHost) {
                 if lines <= line {
                     break;
                 }
-                current = h.text(EE_SCREENS_SE_TEXT_EDIT_LINE, line);
+                current = read(EE_SCREENS_SE_TEXT_EDIT_LINE, line);
                 at = 0;
                 continue;
             }
             d @ b'0'..=b'9' => number.push(d),
             b',' => {
-                text.extend(h.text(EE_SCREENS_SE_TEXT_STRING, atoi(&number) as u32));
+                text.extend(read(EE_SCREENS_SE_TEXT_STRING, atoi(&number) as u32));
                 number.clear();
             }
             _ => break,
@@ -461,11 +469,9 @@ fn find_text(h: &mut dyn SeHost) {
         at += 1;
     }
     if !number.is_empty() {
-        text.extend(h.text(EE_SCREENS_SE_TEXT_STRING, atoi(&number) as u32));
+        text.extend(read(EE_SCREENS_SE_TEXT_STRING, atoi(&number) as u32));
     }
-    if !text.is_empty() {
-        h.set_edit_text(&text);
-    }
+    text
 }
 
 /// The object screen's mode radios: picking units on the map or not; leaving map mode clears the editor's unit
