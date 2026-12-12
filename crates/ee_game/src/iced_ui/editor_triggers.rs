@@ -552,6 +552,9 @@ pub trait EditorTriggersHost {
     fn toolbar(&mut self) -> crate::screens::editor_tscreen::TriggerToolbar {
         crate::screens::editor_tscreen::TriggerToolbar::default()
     }
+    fn trigger_draft(&mut self) -> crate::screens::editor_tscreen::TriggerDraft {
+        Default::default()
+    }
     fn trigger_entries(&mut self) -> crate::screens::editor_tscreen::TriggerEntries {
         crate::screens::editor_tscreen::TriggerEntries::default()
     }
@@ -745,8 +748,9 @@ impl Snapshot {
         let description_visible = toolbar.description_visible || (has_sel && active_sub != TriggerSubScreen::Objects);
         let area = host.area_state();
         let area_no_selection_visible = area.no_selection_visible;
-        let entry_name = host.label_text(CTL_NAME_EDIT);
-        let entry_description = host.label_text(CTL_TEXT_EDIT);
+        let draft = host.trigger_draft();
+        let entry_name = String::from_utf8_lossy(&draft.name).into_owned();
+        let entry_description = String::from_utf8_lossy(&draft.description).into_owned();
         let mut detail_controls = host.detail_controls(active_sub);
         if active_sub == TriggerSubScreen::Objects && !detail_controls.is_empty() {
             // `editor_object.rs` shares control ID `0x849` between `near_mode` (visible "Los" combo) and

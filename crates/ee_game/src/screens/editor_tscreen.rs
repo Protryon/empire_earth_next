@@ -1,19 +1,13 @@
-//! Scenario editor trigger pages. Iced renders the toolbar and chooses the page. The edit
-//! controls are still shared with the five sub-screens for loading and storing the selected entry.
+//! Scenario editor trigger pages. Iced owns the tabs, toolbar, entry list and text editors.
+//! The shared model holds entry names, the current row and any changes awaiting a store.
 //!
 //! A host call can come back into the tab (a sub-screen's store or load refreshes it, the editor's events call its
 //! members). Read the selected screen from the editor model and release the lock before calling the host.
 
 use crate::screens::editor_form::SharedEditorModel;
 
-use crate::screens::editor_object::*;
-use crate::screens::editor_players::*;
-use crate::screens::scenario_editor::*;
-
 // ---- the trigger tab's host ops (`ee_screenscpp_sets`)
 
-/// -> the height of the font i0 (`EE_SCREENS_SEPL_FONT_*`).
-pub const EE_SCREENS_SETS_OP_FONT_HEIGHT: u32 = 403;
 /// The shell p0's sub-screen i0: its member i1 (`EE_SCREENS_SETS_SCREEN_*`; `MouseMove` at f0, f1).
 pub const EE_SCREENS_SETS_OP_SCREEN: u32 = 404;
 /// The shell p0's sub-screen i0's selection -> it; i1 -> whether it has one.
@@ -28,13 +22,11 @@ pub const EE_SCREENS_SETS_OP_VIEW: u32 = 408;
 pub const EE_SCREENS_SETS_OP_DRAW: u32 = 409;
 /// -> the scenario's show debug ids flag.
 pub const EE_SCREENS_SETS_OP_DEBUG_IDS: u32 = 410;
-/// The edit box p0's caret put after its text.
-pub const EE_SCREENS_SETS_OP_CARET_END: u32 = 414;
 /// The UI manager redrawn.
 pub const EE_SCREENS_SETS_OP_REDRAW: u32 = 415;
 /// The writing-back flag (`gB4C3220`) set to i0.
 pub const EE_SCREENS_SETS_OP_STORING: u32 = 416;
-/// The form's control group i0 enabled (i1 = 1) or disabled (the form of the control p0).
+/// The form's control group i0 enabled (i1 = 1) or disabled (p0 the form).
 pub const EE_SCREENS_SETS_OP_GROUP: u32 = 417;
 
 /// The sub-screens' members (`EESETSBaseObject`'s slots).
@@ -68,21 +60,36 @@ const GROUP: u32 = 14;
 pub const EE_SCREENS_SETS_IDS_NEW: u32 = 30304;
 pub const EE_SCREENS_SETS_IDS_DESCRIPTION: u32 = 30376;
 
-/// The shared maker's flag: the control hidden before it is added to its groups.
-pub const EE_SCREENS_SEPL_HIDE: u32 = 16;
 /// The trigger tab (`EESETriggerScreen`).
 #[derive(Debug, Default)]
 pub struct TriggerTab {
     /// the C++ shell (its sub-screens and panel rectangle)
     pub shell: usize,
-    pub name_edit: usize,
-    pub text_edit: usize,
+    form: usize,
     model: SharedEditorModel,
 }
 
 fn op<H: TriggerHost + ?Sized>(h: &mut H, op: u32, p: [usize; 3], ints: [i32; 4], floats: [f32; 4]) -> i32 {
     let (mut i, mut f) = (ints, floats);
     h.op(op, p, &mut i, &mut f)
+}
+
+/// The shared trigger entry editors. Keep source bytes intact when an unmodified entry is stored again.
+#[derive(Default, Clone, Debug, PartialEq, Eq)]
+pub struct TriggerDraft {
+    pub name: std::sync::Arc<[u8]>,
+    pub description: std::sync::Arc<[u8]>,
+}
+
+impl TriggerDraft {
+    pub fn set(&mut self, description: bool, text: &[u8]) {
+        let text = text.split(|&b| b == 0).next().unwrap_or_default();
+        if description {
+            self.description = text.into();
+        } else {
+            self.name = text.split(|&b| b == b'\r' || b == b'\n').next().unwrap_or_default().into();
+        }
+    }
 }
 
 /// The visible row and the sub-screen's persisted selection differ while a row change stores the old entry.
@@ -101,7 +108,8 @@ impl TriggerEntries {
     }
 }
 
-pub trait TriggerHost: SeplHost {
+pub trait TriggerHost {
+    fn op(&mut self, op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [f32; 4]) -> i32;
     fn entry_names(&mut self, page: i32) -> Vec<String>;
 }
 
@@ -122,56 +130,16 @@ impl TriggerTab {
         self.model.lock().trigger_screen.map_or(0, |index| EE_SCREENS_SETS_GROUPS[index])
     }
 
-    /// The text boxes remain on the form while the sub-screens load and store through them.
-    /// Iced owns the tabs, labels and toolbar. Reserve their old indices for the later controls.
-    pub(crate) fn new<H: TriggerHost + ?Sized>(
-        h: &mut H,
-        shell: usize,
-        form: usize,
-        index: &mut u32,
-        model: SharedEditorModel,
-    ) -> TriggerTab {
-        let mut t = TriggerTab { shell, model, ..TriggerTab::default() };
-        let mut m = Maker { h, form, index: *index };
-        m.index += 14;
-        let h530 =
-            op(m.h, EE_SCREENS_SETS_OP_FONT_HEIGHT, [0; 3], [EE_SCREENS_SEPL_FONT_530 as i32, 0, 0, 0], [0.0; 4]);
-        t.name_edit = m.make(
-            EeScreensSeplCtl::new(EE_SCREENS_SEPL_EDIT, 0x7db, 329.0, 480.0, 250.0, h530 as f32 + 6.0)
-                .font(EE_SCREENS_SEPL_FONT_530)
-                .flags(EE_SCREENS_SEPL_FG)
-                .bg(YELLOW_BG)
-                .group(GROUP)
-                .extra([0x1c, 0, 0, 0]),
-        );
-        screen_event(m.h, t.name_edit, EE_SCREENS_SE_SELECT_NAME, EE_SCREENS_SEPL_ON_ENTER);
-        m.index += 1;
-        let label_height =
-            op(m.h, EE_SCREENS_SETS_OP_FONT_HEIGHT, [0; 3], [EE_SCREENS_SEPL_FONT_SCREEN as i32, 0, 0, 0], [0.0; 4]);
-        let y = 458.0 + (label_height as f32 - 1.0) + 5.0;
-        t.text_edit = m.make(
-            EeScreensSeplCtl::new(EE_SCREENS_SEPL_EDIT, 0x963, 589.0, y, 220.0, 98.0)
-                .font(EE_SCREENS_SEPL_FONT_530)
-                .flags(EE_SCREENS_SEPL_FG | EE_SCREENS_SEPL_HIDE)
-                .bg(YELLOW_BG)
-                .group(GROUP)
-                .extra([6, 0, 1, 0]),
-        );
-        *index = m.index;
-        t
+    /// Reserve the seventeen retired control indices for compatibility with later indexed controls.
+    pub(crate) fn new(shell: usize, form: usize, index: &mut u32, model: SharedEditorModel) -> TriggerTab {
+        *index += 17;
+        TriggerTab { shell, form, model }
     }
 
     /// The constructor's end, after the sub-screens: their groups disabled, the trigger sub-screen open.
     pub fn finish<H: TriggerHost + ?Sized>(&self, h: &mut H) {
         self.hide_groups(h);
         self.model.lock().trigger_screen = Some(0);
-    }
-
-    /// The text controls are released after the sub-screens.
-    pub fn destroy_rest<H: TriggerHost + ?Sized>(&self, h: &mut H) {
-        for c in [self.name_edit, self.text_edit] {
-            delete(h, c);
-        }
     }
 
     fn screen_call<H: TriggerHost + ?Sized>(&self, h: &mut H, what: i32) {
@@ -211,8 +179,8 @@ impl TriggerTab {
         }
     }
 
-    fn group_on<H: TriggerHost + ?Sized>(&self, h: &mut H, control: usize, group: i32, enable: bool) {
-        op(h, EE_SCREENS_SETS_OP_GROUP, [control, 0, 0], [group, enable as i32, 0, 0], [0.0; 4]);
+    fn group_on<H: TriggerHost + ?Sized>(&self, h: &mut H, group: i32, enable: bool) {
+        op(h, EE_SCREENS_SETS_OP_GROUP, [self.form, 0, 0], [group, enable as i32, 0, 0], [0.0; 4]);
     }
 
     /// `AlphaSort`: with a selection, the entries sorted and the first one selected.
@@ -251,7 +219,7 @@ impl TriggerTab {
     /// `Leave`: the hide-UI box hidden, the full game view, the sub-screens' groups disabled, the open entry stored,
     /// the sub-screen deactivated.
     pub fn leave<H: TriggerHost + ?Sized>(&self, h: &mut H) {
-        op(h, EE_SCREENS_SETS_OP_VIEW, [self.name_edit, 0, 0], [0; 4], [0.0; 4]);
+        op(h, EE_SCREENS_SETS_OP_VIEW, [self.form, 0, 0], [0; 4], [0.0; 4]);
         self.hide_groups(h);
         self.store_entry(h);
         self.screen_call(h, EE_SCREENS_SETS_SCREEN_DEACTIVATE);
@@ -310,9 +278,9 @@ impl TriggerTab {
     /// sub-screen's entry selected again (the last one when out of range), the sub-screen activated.
     pub fn show_tab<H: TriggerHost + ?Sized>(&self, h: &mut H, id: u32) {
         self.store_entry(h);
-        self.group_on(h, self.name_edit, self.group(), false);
+        self.group_on(h, self.group(), false);
         self.screen_call(h, EE_SCREENS_SETS_SCREEN_DEACTIVATE);
-        self.hide_text(h);
+        self.show_text(false);
         let k = id.wrapping_sub(EE_SCREENS_SETS_TAB_FIRST);
         if k < 5 {
             self.model.lock().trigger_screen = Some(k as usize);
@@ -344,19 +312,13 @@ impl TriggerTab {
 
     /// `Disable`: the tab's group disabled, the sub-screen's controls hidden.
     pub fn disable<H: TriggerHost + ?Sized>(&self, h: &mut H) {
-        self.group_on(h, self.name_edit, GROUP as i32, false);
+        self.group_on(h, GROUP as i32, false);
         self.screen_call(h, EE_SCREENS_SETS_SCREEN_HIDE);
     }
 
-    /// `HideText` / `ShowText`: the description's box and label.
-    pub fn hide_text<H: TriggerHost + ?Sized>(&self, h: &mut H) {
-        display(h, self.text_edit, false);
-        self.model.lock().trigger_toolbar.description_visible = false;
-    }
-
-    pub fn show_text<H: TriggerHost + ?Sized>(&self, h: &mut H) {
-        display(h, self.text_edit, true);
-        self.model.lock().trigger_toolbar.description_visible = true;
+    /// The selected page decides whether the entry description is visible.
+    pub fn show_text(&self, show: bool) {
+        self.model.lock().trigger_toolbar.description_visible = show;
     }
 
     /// `HideAlphaSort` / `ShowAlphaSort`.
@@ -376,12 +338,11 @@ impl TriggerTab {
         } else {
             self.set_selection(h, None, Some(false));
         }
-        self.group_on(h, self.name_edit, self.group(), shown.is_some());
-        display(h, self.name_edit, shown.is_some());
+        self.group_on(h, self.group(), shown.is_some());
         if shown.is_some() {
             self.screen_call(h, EE_SCREENS_SETS_SCREEN_LOAD);
         } else {
-            self.hide_text(h);
+            self.show_text(false);
         }
     }
 
@@ -402,7 +363,7 @@ impl TriggerTab {
     /// `HideGroups`: the five sub-screens' groups (9..13) disabled.
     pub fn hide_groups<H: TriggerHost + ?Sized>(&self, h: &mut H) {
         for g in GROUP_FIRST..GROUP_FIRST + 5 {
-            self.group_on(h, self.name_edit, g, false);
+            self.group_on(h, g, false);
         }
     }
 
@@ -419,8 +380,8 @@ impl TriggerTab {
     /// `Enter`: the game view above the panel, the hide-UI box shown and checked, the list refilled, the
     /// sub-screen's entry selected again when still valid, the sub-screen activated.
     pub fn enter<H: TriggerHost + ?Sized>(&self, h: &mut H) {
-        op(h, EE_SCREENS_SETS_OP_VIEW, [self.name_edit, 0, 0], [1, 0, 0, 0], [0.0; 4]);
-        self.group_on(h, self.name_edit, self.group(), true);
+        op(h, EE_SCREENS_SETS_OP_VIEW, [self.form, 0, 0], [1, 0, 0, 0], [0.0; 4]);
+        self.group_on(h, self.group(), true);
         self.fill_list(h);
         let (s, has) = self.selection_of(h);
         if has {
@@ -433,15 +394,13 @@ impl TriggerTab {
         self.screen_call(h, EE_SCREENS_SETS_SCREEN_ACTIVATE);
     }
 
-    /// `SelectName`: after Enter in the name box, the entry stored and shown, the list refilled, the caret at the
-    /// end of the name.
+    /// Store the name and refresh its row. Iced manages the text cursor.
     pub fn select_name<H: TriggerHost + ?Sized>(&self, h: &mut H) {
         let Some(s) = self.list_selection() else { return };
         self.store_entry(h);
         self.show_selection(h);
         self.fill_list(h);
         self.select_line(s);
-        op(h, EE_SCREENS_SETS_OP_CARET_END, [self.name_edit, 0, 0], [0; 4], [0.0; 4]);
     }
 
     /// `FillList`: the list refilled from the open sub-screen; its group enabled only with entries.
@@ -450,7 +409,7 @@ impl TriggerTab {
         let names = h.entry_names(self.screen());
         self.model.lock().trigger_entries = TriggerEntries { names: names.into(), selected: None };
         let any = self.line_count() > 0;
-        self.group_on(h, self.name_edit, self.group(), any);
+        self.group_on(h, self.group(), any);
         if any {
             self.set_selection(h, None, Some(true));
         }
@@ -458,7 +417,7 @@ impl TriggerTab {
 
     /// `Enable`: the tab's group enabled, the sub-screen's controls shown.
     pub fn enable<H: TriggerHost + ?Sized>(&self, h: &mut H) {
-        self.group_on(h, self.name_edit, GROUP as i32, true);
+        self.group_on(h, GROUP as i32, true);
         self.screen_call(h, EE_SCREENS_SETS_SCREEN_SHOW);
     }
 
@@ -473,16 +432,13 @@ impl TriggerTab {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::collections::HashMap;
 
     /// A recording host: the list's lines and selection, the sub-screens' selections, the calls.
     #[derive(Default)]
     struct Rec {
-        made: Vec<EeScreensSeplCtl>,
         debug_ids: bool,
         screens: [(u32, bool); 5],
         names: [u32; 5],
-        mode: HashMap<usize, i32>,
         log: Vec<(u32, [i32; 4])>,
     }
 
@@ -490,23 +446,10 @@ mod tests {
         fn entry_names(&mut self, page: i32) -> Vec<String> {
             (0..self.names[page as usize]).map(|row| format!("{page}-{row}")).collect()
         }
-    }
 
-    impl SeplHost for Rec {
-        fn op(&mut self, op: u32, p: [usize; 3], i: &mut [i32; 4], _f: &mut [f32; 4]) -> i32 {
-            let out = |v: usize| unsafe { *(p[0] as *mut usize) = v };
+        fn op(&mut self, op: u32, _p: [usize; 3], i: &mut [i32; 4], _f: &mut [f32; 4]) -> i32 {
             match op {
-                EE_SCREENS_SEPL_OP_MAKE => {
-                    let c = unsafe { *(p[1] as *const EeScreensSeplCtl) };
-                    self.made.push(c);
-                    out(self.made.len());
-                    return 0;
-                }
                 EE_SCREENS_SETS_OP_DEBUG_IDS => return self.debug_ids as i32,
-                EE_SCREENS_SEPL_OP_SET_DISPLAY => {
-                    self.mode.insert(p[0], i[0]);
-                }
-                EE_SCREENS_SETS_OP_FONT_HEIGHT => return 11,
                 EE_SCREENS_SETS_OP_SELECTION => {
                     let (s, b) = self.screens[i[0] as usize];
                     i[1] = b as i32;
@@ -539,22 +482,28 @@ mod tests {
 
     fn tab(r: &mut Rec) -> TriggerTab {
         let mut index = 100;
-        let t = TriggerTab::new(r, 7, 8, &mut index, SharedEditorModel::default());
+        let t = TriggerTab::new(7, 8, &mut index, SharedEditorModel::default());
         t.finish(r);
         t
     }
 
     #[test]
-    fn the_constructor_makes_the_controls_at_their_indexes() {
+    fn drafts_preserve_source_bytes_and_multiline_descriptions() {
+        let mut draft = TriggerDraft::default();
+        draft.set(false, b"scenario\xff\r\nignored");
+        draft.set(true, b"line one\nline two\0ignored");
+        let before = draft.clone();
+        draft.set(false, b"changed");
+        assert_eq!(&*before.name, b"scenario\xff");
+        assert_eq!(&*draft.description, b"line one\nline two");
+    }
+
+    #[test]
+    fn the_constructor_reserves_the_retired_control_indices() {
         let mut r = Rec::default();
         let mut index = 100;
-        let t = TriggerTab::new(&mut r, 7, 8, &mut index, SharedEditorModel::default());
-        assert_eq!(index, 100 + 1 + 5 + 3 + 3 + 1 + 4);
-        let ids: Vec<(u32, u32)> = r.made.iter().map(|c| (c.id, c.index)).collect();
-        assert_eq!(ids, [(0x7db, 114), (0x963, 116)]);
-        assert_eq!(r.made[0].h, 17.0);
-        assert!(r.made[1].flags & EE_SCREENS_SEPL_HIDE != 0 && r.made[1].extra[2] == 1);
-        assert_eq!(r.made[1].y, 473.0);
+        let t = TriggerTab::new(7, 8, &mut index, SharedEditorModel::default());
+        assert_eq!(index, 117);
         t.finish(&mut r);
         assert_eq!((t.screen(), t.group()), (0, 9));
     }
@@ -565,7 +514,7 @@ mod tests {
         let tab = tab(&mut host);
         tab.new_entry(&mut host);
         tab.show_alpha_sort(true);
-        tab.show_text(&mut host);
+        tab.show_text(true);
         assert_eq!(
             tab.model.lock().trigger_toolbar,
             TriggerToolbar { alpha_sort_visible: true, description_visible: true, show_debug_ids: true }
@@ -594,7 +543,6 @@ mod tests {
         // the description hidden with no selection
         t.delete_entry(&mut r);
         assert_eq!(t.line_count(), 0);
-        assert_eq!(r.mode[&t.text_edit], EE_SCREENS_SEPL_HIDDEN);
         assert!(!t.model.lock().trigger_toolbar.description_visible);
     }
 
@@ -626,7 +574,7 @@ mod tests {
         let model = SharedEditorModel::default();
         let mut host = Rec::default();
         let mut index = 100;
-        let tab = TriggerTab::new(&mut host, 7, 8, &mut index, model.clone());
+        let tab = TriggerTab::new(7, 8, &mut index, model.clone());
         assert_eq!(model.lock().trigger_screen, None);
         tab.finish(&mut host);
         for (index, group) in EE_SCREENS_SETS_GROUPS.into_iter().enumerate() {

@@ -10,10 +10,9 @@ use ee_base::ustring::{ee_uwstring_assign, EeUWideStringObj};
 use ee_ui::comboobj::EeUiComboCall;
 use ee_ui::controlobj::EeUiControlCall;
 use ee_ui::direct::{self, Cpp};
-use ee_ui::editobj::EeUiEditCall;
 use ee_ui::obj::EeUiOp;
 
-use crate::screens::editor_direct::{combo_append, edit_line, edit_set_text, list_append};
+use crate::screens::editor_direct::{combo_append, list_append};
 use crate::screens::editor_trigx::{self as trgx, *};
 use crate::screens::hud_direct::{label_set_text, resource_string};
 
@@ -453,14 +452,15 @@ fn statement(op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [f32; 4]) -> i32 
                 label_set_text(c, &bytes(p[1], i[0]));
                 0
             }
-            EE_SCREENS_TRGX_R_EDIT_SET_TEXT => {
-                edit_set_text(c, &bytes(p[1], i[0]));
+            EE_SCREENS_TRGX_R_SET_TRIGGER_TEXT => {
+                crate::screens::editor_form_ffi::set_trigger_text(i[1] != 0, &bytes(p[1], i[0]));
                 0
             }
-            EE_SCREENS_TRGX_R_EDIT_LINE => out(p, i, &edit_line(c)),
-            EE_SCREENS_TRGX_R_EDIT_ALL_TEXT => {
-                let t = direct::edit_call(c, EeUiEditCall::AllText, 0, 0).unwrap_or(0);
-                out(p, i, &direct::c_bytes(t as *const c_void))
+            EE_SCREENS_TRGX_R_TRIGGER_NAME => {
+                out(p, i, &crate::screens::editor_form_ffi::editor_snapshot().trigger_draft.name)
+            }
+            EE_SCREENS_TRGX_R_TRIGGER_DESCRIPTION => {
+                out(p, i, &crate::screens::editor_form_ffi::editor_snapshot().trigger_draft.description)
             }
             EE_SCREENS_TRGX_R_COMBO_TEXT => {
                 let label = direct::combo_call(c, EeUiComboCall::Part, 4, 0).unwrap_or(0) as Cpp;

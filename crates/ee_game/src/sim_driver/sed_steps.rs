@@ -890,7 +890,13 @@ pub fn step(w: &[String]) -> Step {
         "edit" => Box::new(|_: &mut Vec<String>| {
             // edit ID TEXT: an editor edit box's text set ("-" for none)
             let w2 = w.get(2).map_or("", |s| s.as_str());
-            hs(O::EditSetText, x::editor_control(w1), if w2 == "-" { "" } else { w2 });
+            let text = if w2 == "-" { "" } else { w2 };
+            #[cfg(not(test))]
+            if matches!(strtoul_0(w1), 0x7db | 0x963) {
+                crate::screens::editor_form_ffi::set_trigger_text(strtoul_0(w1) == 0x963, text.as_bytes());
+                return;
+            }
+            hs(O::EditSetText, x::editor_control(w1), text);
         }),
         "buttonup" => Box::new(|_: &mut Vec<String>| {
             h(O::ButtonUp, x::editor_control(w1), &[]);
@@ -902,7 +908,11 @@ pub fn step(w: &[String]) -> Step {
             h(O::ComboChange, b, &[]);
         }),
         "enter" => Box::new(|_: &mut Vec<String>| {
-            h(O::EditEnter, x::editor_control(w1), &[]);
+            if strtoul_0(w1) == 0x7db {
+                x::trigger_call(SETS_SELECT_NAME, 0);
+            } else {
+                h(O::EditEnter, x::editor_control(w1), &[]);
+            }
         }),
         "tscreen" => Box::new(|_: &mut Vec<String>| {
             // tscreen select N|new|dup|delete|up|down|sort|name: the trigger tab's list buttons

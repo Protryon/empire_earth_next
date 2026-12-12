@@ -115,8 +115,6 @@ pub const CTL_TECH_DISABLED_LIST: u32 = 0x155;
 pub const CTL_TECH_SELECT_BASE: u32 = 0x156;
 pub const CTL_TECH_DISPLAY_EPOCH: u32 = 0x15e;
 pub const CTL_UNIT_LIST: u32 = 0x3f1;
-pub const CTL_AREA_NAME_EDIT: u32 = 0x7db;
-pub const CTL_AREA_NAME_LABEL: u32 = 0x7dc;
 pub const CTL_INSTR_MAP_LABEL: u32 = 0x44c;
 pub const CTL_INSTR_MAP_FILES: u32 = 0x44d;
 pub const CTL_INSTR_MOVIE_LABEL: u32 = 0x44e;
@@ -341,6 +339,9 @@ pub trait EditorSubscreensHost {
     }
     fn player_color_rgb(&mut self, _player_idx: usize) -> [u8; 3] {
         [0, 0, 0]
+    }
+    fn trigger_draft(&mut self) -> crate::screens::editor_tscreen::TriggerDraft {
+        Default::default()
     }
     fn trigger_entries(&mut self) -> crate::screens::editor_tscreen::TriggerEntries {
         crate::screens::editor_tscreen::TriggerEntries::default()
@@ -891,8 +892,8 @@ impl Snapshot {
         let (area_rect, area_point) = (area.rectangle, area.point);
         let mut area_props = vec![PropertyRow {
             id: 1,
-            label: ctl_or_str(host, CTL_AREA_NAME_LABEL, IDS_AREA_NAME),
-            value: PropertyValue::Text(host.label_text(CTL_AREA_NAME_EDIT)),
+            label: tr(host, IDS_AREA_NAME),
+            value: PropertyValue::Text(String::from_utf8_lossy(&host.trigger_draft().name).into_owned()),
         }];
         if area.has_rectangle {
             area_props.extend([

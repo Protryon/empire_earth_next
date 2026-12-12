@@ -99,6 +99,13 @@ pub(crate) fn update_model(shell: usize, edit: impl FnOnce(&mut EditorModel)) {
     read_editor(shell, |form| edit(&mut form.model.lock()));
 }
 
+/// Update one field without holding a model lock across any callbacks.
+pub(crate) fn set_trigger_text(description: bool, bytes: &[u8]) {
+    read_editor(crate::screens::ui_objects::editor_form() as usize, |form| {
+        form.model.lock().trigger_draft.set(description, bytes);
+    });
+}
+
 pub(crate) fn editor_snapshot() -> EditorModel {
     read_editor(crate::screens::ui_objects::editor_form() as usize, EditorForm::snapshot).unwrap_or_default()
 }

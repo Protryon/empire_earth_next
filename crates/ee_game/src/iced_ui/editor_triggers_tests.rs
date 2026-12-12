@@ -21,6 +21,7 @@ struct FakeTriggersHost {
     sliders: BTreeMap<u32, i32>,
     visible: BTreeSet<u32>,
     checked: BTreeSet<u32>,
+    draft: crate::screens::editor_tscreen::TriggerDraft,
     entries: crate::screens::editor_tscreen::TriggerEntries,
     area_state: TriggerArea,
     active_sub: Option<usize>,
@@ -120,8 +121,8 @@ impl FakeTriggersHost {
         let mut h = Self::with_strings();
         h.entries.names = vec!["Intro Victory".into(), "Spawn Raiders".into(), "Camera Pan".into()].into();
         h.entries.selected = Some(0);
-        h.labels.insert(CTL_NAME_EDIT, "Intro Victory".into());
-        h.labels.insert(CTL_TEXT_EDIT, "Checks victory resources".into());
+        h.draft.set(false, b"Intro Victory");
+        h.draft.set(true, b"Checks victory resources");
         h.labels.insert(CTL_TRIGGER_DURATION, "5".into());
         h.checked.insert(CTL_TRIGGER_IS_ON);
         h.checked.insert(CTL_TRIGGER_LOOPING);
@@ -194,6 +195,9 @@ impl EditorTriggersHost for FakeTriggersHost {
         self.sliders.get(&control).copied()
     }
 
+    fn trigger_draft(&mut self) -> crate::screens::editor_tscreen::TriggerDraft {
+        self.draft.clone()
+    }
     fn trigger_entries(&mut self) -> crate::screens::editor_tscreen::TriggerEntries {
         self.entries.clone()
     }

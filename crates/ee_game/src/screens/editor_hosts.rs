@@ -26,7 +26,6 @@ use crate::screens::editor_ids::*;
 use crate::screens::editor_object::*;
 use crate::screens::editor_trigger::*;
 use crate::screens::editor_trigx::*;
-use crate::screens::editor_tscreen::*;
 use crate::screens::game_cpp::{Cpp as _, Ffi};
 use crate::screens::hud_direct::{label_set_text, label_text};
 
@@ -361,26 +360,8 @@ pub(crate) fn seobx(op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [f32; 4]) 
 
 // ---------------------------------------------------------------------------------------- the trigger tab
 
-/// The trigger tab's ops (`EE_SCREENS_SETS_OP_*` from 400; editor_tscreen_ffi.rs).
-pub(crate) fn sets(op: u32, _p: [usize; 3], i: &mut [i32; 4], _f: &mut [f32; 4]) -> i32 {
-    match op {
-        EE_SCREENS_SETS_OP_FONT_HEIGHT => {
-            font_height(crate::screens::editor_shells::sepl_font(i[0] as u32) as *mut c_void) as i32
-        }
-        EE_SCREENS_SETS_OP_REDRAW => {
-            redraw_all();
-            0
-        }
-        EE_SCREENS_SETS_OP_STORING => {
-            crate::gamecpp::globals::set!(gB4C3220, i[0] != 0);
-            0
-        }
-        _ => 0,
-    }
-}
-
 /// `gUIManager->RedrawAll()`.
-fn redraw_all() {
+pub(crate) fn redraw_all() {
     let m = ui_manager();
     direct::manager_call(m, ee_ui::managerobj::EeUiManagerCall::RedrawAll, 0, 0, 0);
 }
@@ -410,9 +391,6 @@ pub(crate) fn setsx(op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [f32; 4]) 
     // SAFETY: (every arm) the statement's contract: live controls and objects, p2 an out word where named
     unsafe {
         match op {
-            EE_SCREENS_SETSX_EDITOR => {
-                found(p[2], direct::with_fields(c, |r| r.mForm as usize).unwrap_or(0));
-            }
             EE_SCREENS_SETSX_CONTROL_BY_ID => {
                 found(p[2], direct::form_call(form, EeUiFormCall::ControlById, i[0] as u32 as isize, 0) as usize);
             }
@@ -520,9 +498,6 @@ pub(crate) fn seetx(op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [f32; 4]) 
             EE_SCREENS_SEETX_TRIGGER_CALL => {
                 calls::sets_call(trigger_tab(), i[0] as u32, 0);
             }
-            EE_SCREENS_SEETX_TRIGGER_BOX => {
-                found(p[2], trigger_box(i[0] != 0));
-            }
             EE_SCREENS_SEETX_SHELL_OP => {
                 return crate::screens::shells_ffi::ee_screens_shell_op_at(
                     p[0] as *mut c_void,
@@ -601,14 +576,6 @@ fn seetx_set(op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [f32; 4]) -> Opti
     Some(0)
 }
 
-/// The editor's trigger name (false) or description (true) box (`GetTriggerBox`).
-fn trigger_box(text: bool) -> usize {
-    use crate::screens::editor_tscreen_ffi::*;
-    let which = if text { EE_SCREENS_SETS_TEXT_EDIT } else { EE_SCREENS_SETS_NAME_EDIT };
-    // SAFETY: the live trigger tab (or NULL)
-    unsafe { ee_screens_sets_control(trigger_tab() as *const EeScreensSeTriggerTab, which, 0) as usize }
-}
-
 /// The effect (`condition` false) or condition screen's ops left to the host (`EE_SCREENS_SEET_OP_*`).
 pub(crate) fn seet(condition: bool, op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [f32; 4]) -> i32 {
     // SAFETY: (every arm) the op's contract: p2 a buffer of i1 bytes where named
@@ -618,16 +585,15 @@ pub(crate) fn seet(condition: bool, op: u32, p: [usize; 3], i: &mut [i32; 4], f:
                 let t = with_names(0, |n| n[i[2] as usize].clone());
                 write(p[2], i[1], &t)
             }
-            EE_SCREENS_SEET_OP_SET_NAME_BOX => {
-                crate::screens::editor_direct::edit_set_text(trigger_box(false) as Cpp, &bytes(p[2], i[2]));
-                0
-            }
-            EE_SCREENS_SEET_OP_SET_TEXT_BOX => {
-                crate::screens::editor_direct::edit_set_text(trigger_box(true) as Cpp, &bytes(p[2], i[2]));
+            EE_SCREENS_SEET_OP_SET_NAME_BOX | EE_SCREENS_SEET_OP_SET_TEXT_BOX => {
+                crate::screens::editor_form_ffi::set_trigger_text(
+                    op == EE_SCREENS_SEET_OP_SET_TEXT_BOX,
+                    &bytes(p[2], i[2]),
+                );
                 0
             }
             EE_SCREENS_SEET_OP_NAME_BOX => {
-                write(p[2], i[1], &crate::screens::editor_direct::edit_line(trigger_box(false) as Cpp))
+                write(p[2], i[1], &crate::screens::editor_form_ffi::editor_snapshot().trigger_draft.name)
             }
             EE_SCREENS_SEET_OP_EVENT_RELEASE => {
                 Ffi.event_dereference(p[1]);
