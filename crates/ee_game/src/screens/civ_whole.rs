@@ -1110,11 +1110,13 @@ fn keep(text: Vec<u8>) {
 }
 
 /// One of the builder's events' ops (`civ_builder.rs`'s `EE_SCREENS_GAME_CB_*` / `EE_SCREENS_OP_CB_SHOW`) on the
-/// event's form and entity; `None` for another op (the screens' host's).
-pub fn event_call<H: CbHost + ?Sized>(h: &mut H, form: usize, entity: usize, op: u32, a: u32) -> Option<u32> {
+/// event's form id. Returns `None` for an unknown op.
+pub fn event_call<H: CbHost + ?Sized>(h: &mut H, form: usize, op: u32, a: u32) -> Option<u32> {
     use crate::screens::civ_builder::*;
-    let _ = entity;
     Some(match op {
+        crate::screens::save_load::EE_SCREENS_GAME_MULTIPLAYER_SESSION => {
+            h.v(EE_SCREENS_CBW_MULTIPLAYER, 0, 0, 0, 0) as u32
+        }
         EE_SCREENS_GAME_CB_SHOW_NAME_DIALOG => show_name_dialog(h) as u32,
         EE_SCREENS_GAME_CB_TYPED => {
             keep(Vec::new());

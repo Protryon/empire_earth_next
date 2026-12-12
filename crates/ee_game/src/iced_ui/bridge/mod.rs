@@ -70,7 +70,7 @@ pub(super) fn dispatch_actions(sender: (ScreenId, Cpp)) {
 fn run_action(form: Cpp, action: ScreenAction) {
     match action {
         ScreenAction::Menu(act) => menus::run_menu_action(act),
-        ScreenAction::Setup(act) => setup::run_setup_action(form, act),
+        ScreenAction::Setup(act) => setup::run_setup_action(act),
         ScreenAction::InGame(act) => hud::run_in_game_action(form, act),
         ScreenAction::PostGame(act) => post_game::run_post_game_action(form, act),
         ScreenAction::Editor(EditorAction::ScenarioEditor(act)) => editor::dispatch_scenario_editor_action(form, act),

@@ -10,8 +10,8 @@ use super::super::actions::MenuAction;
 use super::super::mailbox::{mailbox, OpenedTexts};
 #[cfg(not(test))]
 use super::super::{
-    campaign, campaign_scenario, chat_input, chat_log, custom_campaign, diplomacy, file_picker, form_id_of, game_tools,
-    main_menu, pause_menu, post_game, save_game, scenario_intro, settings, single_player, splash, won, ScreenId,
+    campaign, campaign_scenario, chat_input, chat_log, custom_campaign, diplomacy, file_picker, game_tools, main_menu,
+    pause_menu, post_game, save_game, scenario_intro, settings, single_player, splash, won, ScreenId,
 };
 #[cfg(not(test))]
 use super::campaign_editor::read_campaign_editor_snapshot;
@@ -67,7 +67,7 @@ pub(crate) fn read_opened(screen: ScreenId, form: Cpp) -> OpenedTexts {
         }
         ScreenId::PostGame => OpenedTexts::PostGame(Box::new(post_game::Texts::read(&mut host))),
         ScreenId::CivBuilder | ScreenId::CivName | ScreenId::CivSave | ScreenId::CivLoad => {
-            OpenedTexts::CivBuilder(Box::new(read_civ_builder_snapshot(form_id_of(form))))
+            OpenedTexts::CivBuilder(Box::new(read_civ_builder_snapshot(screen)))
         }
         ScreenId::Hud => {
             let snap = read_hud_snapshot(form);
@@ -98,7 +98,7 @@ pub(crate) fn read_opened(screen: ScreenId, form: Cpp) -> OpenedTexts {
         }
         ScreenId::CampaignScenario => OpenedTexts::CampaignScenario(Box::new(read_campaign_scenario())),
         ScreenId::CivChoice => {
-            let snap = read_civ_choice_snapshot(form);
+            let snap = read_civ_choice_snapshot();
             OpenedTexts::CivChoice(snap)
         }
         ScreenId::ChatInput => OpenedTexts::ChatInput(chat_input::Snapshot::read(&mut host)),
@@ -161,7 +161,7 @@ pub(crate) fn poll_screen(screen: ScreenId, form: Cpp) {
             }
         });
     } else if screen.is_civ_builder() {
-        let snap = read_civ_builder_snapshot(form_id_of(form));
+        let snap = read_civ_builder_snapshot(screen);
         mailbox(|m| {
             if m.last_civ_builder.as_ref() != Some(&snap) {
                 m.last_civ_builder = Some(snap.clone());
@@ -218,7 +218,7 @@ pub(crate) fn poll_screen(screen: ScreenId, form: Cpp) {
             }
         });
     } else if screen == ScreenId::CivChoice {
-        let snap = read_civ_choice_snapshot(form);
+        let snap = read_civ_choice_snapshot();
         mailbox(|m| {
             if m.last_civ_choice.as_ref() != Some(&snap) {
                 m.last_civ_choice = Some(snap.clone());
