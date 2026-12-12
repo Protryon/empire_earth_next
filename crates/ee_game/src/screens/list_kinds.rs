@@ -139,10 +139,7 @@ pub(crate) fn shell_form_self(form: *mut c_void, v: u32) -> i64 {
     }
 }
 
-/// The game's control kinds' overrides (LLE/UI round 10: `UIComboBox::ChangeSelection`,
-/// and `UIControl::SetDirty` are plain members that ask the
-/// control's kind, ee_ui controlobj.rs `EeUiControlKind`): the upgrade buttons' `SetDirty`, and a shell's are its
-/// Rust kind's when its override mask has them; whether the override ran (else the toolkit class's body runs).
+/// Run an override if the control kind handles this slot.
 #[cfg(not(test))]
 pub(crate) fn control_virt(
     kind: ee_ui::controlobj::EeUiControlKind,
@@ -161,7 +158,6 @@ pub(crate) fn control_virt(
         return false;
     }
     let v = match slot {
-        S::ChangeSelection => sh::EE_SCREENS_SV_CHANGE_SELECTION,
         S::SetDirty => sh::EE_SCREENS_SV_SET_DIRTY,
         // UIControl's once-virtual members: ctl_slots.rs
         _ => return false,

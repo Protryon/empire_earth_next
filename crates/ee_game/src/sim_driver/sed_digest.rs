@@ -1660,13 +1660,6 @@ pub fn form_digest(first: u32, last: u32, group: i32, out: &mut Vec<String>) {
         );
         if h(O::IsButton, c, &[]) != 0 {
             line += &ge_text_text(c, h(O::ButtonGeText, c, &[]) as usize);
-        } else if h(O::IsCombo, c, &[]) != 0 {
-            line += &format!(
-                " tb={}{}{}",
-                h(O::ComboTextBoxType, c, &[]) as i32,
-                label_text(h(O::ComboTextLabel, c, &[]) as usize),
-                list_text(h(O::ComboList, c, &[]) as usize)
-            );
         } else if h(O::IsList, c, &[]) != 0 {
             line += &format!("{}{}", ge_text_text(c, h(O::ListGeText, c, &[]) as usize), list_text(c));
         } else if h(O::IsEdit, c, &[]) != 0 {

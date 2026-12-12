@@ -16,7 +16,6 @@
 use core::ffi::c_void;
 use std::sync::Mutex;
 
-use ee_ui::comboobj::EeUiComboCall;
 use ee_ui::controlobj::EeUiControlCall;
 use ee_ui::direct::{self, Cpp};
 use ee_ui::editobj::EeUiEditCall;
@@ -212,17 +211,10 @@ fn event_group(form: Cpp, op: u32, a: u32, b: u32, c: u32, d: u32) -> Option<u32
     Some(0)
 }
 
-// ---- the list boxes' and combo boxes' lines (the list's per-type host: `UIListBoxRust<T>::Op`)
+// ---- list box operations
 
 fn list_op(list: Cpp, op: EeUiOp, a: isize, b: isize, c: isize) -> isize {
     direct::list_op(list, op, a, b, c).map_or(0, |r| r.0)
-}
-
-/// A combo box's `AppendLine`: the box dirtied, the line appended to its list, an open list reopened.
-fn combo_append(combo: Cpp, text: &[u8]) {
-    virt(combo, EeUiOp::SetDirty, 1);
-    list_op(direct::combo_list(combo), EeUiOp::ListAppendText, text.as_ptr() as isize, 0, 0);
-    direct::combo_call(combo, EeUiComboCall::Reopen, 0, 0);
 }
 
 fn list_text(form: Cpp, which: u32, arg: u32) -> Option<Vec<u8>> {
@@ -347,15 +339,6 @@ pub(crate) fn op(form: *mut c_void, entity: *mut c_void, op: u32, a: u32, b: u32
             direct::with_fields(ctl(form, a), |r| r.mStringTableID = b as u32);
             0
         }
-        // ---- the combo boxes'
-        EE_SCREENS_OP_COMBO_SELECT => {
-            direct::combo_call(ctl(form, a), EeUiComboCall::SetCurrentSelection, b as isize, 0);
-            0
-        }
-        EE_SCREENS_OP_COMBO_CLEAR => {
-            direct::combo_call(ctl(form, a), EeUiComboCall::DeleteAllEntries, 0, 0);
-            0
-        }
         // ---- the labels'
         EE_SCREENS_OP_LABEL_CLEAR => {
             label(ctl(form, a), EeUiLabelCall::DeleteArray, 0, 0);
@@ -398,16 +381,6 @@ pub(crate) fn put_text(form: *mut c_void, which: u32, arg: u32, text: &[u8]) -> 
         }
         EE_SCREENS_TEXT_LABEL => {
             direct::label_call(ctl(form, arg), EeUiLabelCall::SetText, p, 1);
-        }
-        // the list boxes' and combo boxes' appends
-        EE_SCREENS_TEXT_COMBO_APPEND => {
-            let combo = ctl(form, arg);
-            if !combo.is_null() {
-                combo_append(combo, &t);
-            }
-        }
-        EE_SCREENS_TEXT_COMBO_INSERT => {
-            direct::combo_call(ctl(form, arg >> 16), EeUiComboCall::InsertLine, p, (arg & 0xffff) as isize);
         }
         _ => return None,
     }

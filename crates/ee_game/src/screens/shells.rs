@@ -51,8 +51,6 @@ pub const EE_SCREENS_SV_GET_TABABLE: u32 = 13;
 pub const EE_SCREENS_SV_HELP_STRING: u32 = 14;
 /// A list box's `ButtonUp()`.
 pub const EE_SCREENS_SV_BUTTON_UP: u32 = 16;
-/// A combo box's `ChangeSelection()`.
-pub const EE_SCREENS_SV_CHANGE_SELECTION: u32 = 20;
 /// A list box's `ChangeSelectionIndex(a, b & 1, b & 2)`.
 pub const EE_SCREENS_SV_CHANGE_SELECTION_INDEX: u32 = 21;
 /// A form's (`EEUIShellForm`): `Activate()`, `Deactivate()`, `RelayoutForm(f[0..4])`,

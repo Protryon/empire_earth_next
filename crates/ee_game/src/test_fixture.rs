@@ -1004,22 +1004,6 @@ pub fn sed_direct(op: EeSimDriverSed, p: usize, a: &[i64; 6], f: &[f32; 4], s: O
                 ee_ui::ctlslots::slot_of(ptr(p), ee_ui::controlobj::EeUiControlSlot::ButtonUp, 0, 0, &[0.0; 4]);
                 0
             }
-            O::ComboChange => {
-                let fields = ee_ui::direct::fields(ptr(p));
-                // SAFETY: p is a live UIComboBox*
-                let handled = !fields.is_null() && {
-                    ee_ui::controlobj::ee_ui_control_kind_virt(
-                        fields,
-                        ptr(p),
-                        ee_ui::controlobj::EeUiControlSlot::ChangeSelection,
-                        0,
-                    )
-                };
-                if !handled {
-                    ee_ui::direct::combo_call(ptr(p), ee_ui::comboobj::EeUiComboCall::ChangeSelection, 0, 0);
-                }
-                0
-            }
             #[cfg(not(test))]
             O::ListCopyData => ee_ui::ctlslots::slot_long(ptr(p), ee_ui::controlobj::EeUiControlSlot::CopyData) as i64,
             O::EditSetText => {
@@ -1410,9 +1394,6 @@ pub fn sed_direct(op: EeSimDriverSed, p: usize, a: &[i64; 6], f: &[f32; 4], s: O
                 } else {
                     rec::rts(unit).mUnitID as i64
                 }
-            }
-            O::ComboTextLabel => {
-                ee_ui::direct::combo_call(ptr(p), ee_ui::comboobj::EeUiComboCall::Part, 4, 0).unwrap_or(0) as i64
             }
             O::ListGeText => ee_ui::direct::list_text(ptr(p)) as i64,
             O::EditEnter => {

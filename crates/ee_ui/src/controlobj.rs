@@ -93,7 +93,7 @@ pub enum EeUiControlKind {
     Plain = 0,
     Button,
     BlinkingButton,
-    // 7 was UIFileComboBox.
+    // 3..=7 were check boxes, radios and combo boxes.
     EditBox = 8,
     TextLabel,
     TLScrolling,
@@ -186,8 +186,6 @@ impl EeUiControlKind {
 #[repr(u32)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum EeUiControlSlot {
-    /// `UIComboBox::ChangeSelection()`.
-    ChangeSelection = 2,
     /// `UIControl::SetDirty(a)` (the upgrade buttons' and the shells').
     SetDirty = 5,
     // UIControl's once-virtual members (LLE/UI round 11; ctlslots.rs): every kind's body by the kind

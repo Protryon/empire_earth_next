@@ -1176,11 +1176,6 @@ pub fn step(w: &[String]) -> Step {
                     return;
                 }
             }
-            if c == "combo" {
-                let control = x::editor_control(w1);
-                h(O::ComboSetSelection, control, &[l(2) as u32 as i64]);
-                fire(control, x::TRIGGER_SELECTION_CHANGED);
-            }
         }),
         "controls" => Box::new(|out: &mut Vec<String>| {
             // controls ID...: editor controls' display modes (and a label's first line)
@@ -1706,12 +1701,8 @@ pub fn step(w: &[String]) -> Step {
                     if matches!(id, 0x9d0 | 0x9d1 | 0x9d6 | 0x9d7) {
                         crate::screens::editor_form_ffi::edit_clause(edit);
                     }
-                    return;
                 }
             }
-            let b = x::editor_control(w1);
-            h(O::ComboSetSelection, b, &[l(2) as u32 as i64]);
-            h(O::ComboChange, b, &[]);
         }),
         "enter" => Box::new(|_: &mut Vec<String>| {
             #[cfg(not(test))]

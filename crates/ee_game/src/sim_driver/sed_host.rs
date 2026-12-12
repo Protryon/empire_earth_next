@@ -40,19 +40,12 @@ pub enum EeSimDriverSed {
     ControlStringTableId,
     ProcessEvent,
     IsButton = Self::ProcessEvent as u32 + 3,
-    IsCombo,
-    IsList,
+    IsList = Self::IsButton as u32 + 2,
     IsEdit,
     IsTextLabel = Self::IsEdit as u32 + 2,
     ButtonGeText = Self::IsTextLabel as u32 + 8,
     ButtonUp,
-    ComboList,
-    ComboSelection,
-    ComboSetSelection,
-    ComboTextBoxType,
-    ComboTextLabel,
-    ComboChange,
-    ListLineCount = Self::ComboChange as u32 + 2,
+    ListLineCount = Self::ButtonUp as u32 + 8,
     ListData,
     ListSelection,
     ListChangeSelection,
@@ -221,9 +214,8 @@ use EeSimDriverSed as O;
 /// The condition form reserves this index for the model-owned hour slider.
 pub(crate) const CONDITION_HOUR_INDEX: u32 = 173;
 
-/// `kControlTriggerRangeChanged`, `kControlTriggerSelectionChanged`, `kControlTriggerButtonUp` (lle/UIControl.h).
+/// `kControlTriggerRangeChanged`, `kControlTriggerButtonUp` (lle/UIControl.h).
 pub(crate) const TRIGGER_RANGE_CHANGED: u32 = 0x3e8;
-pub(crate) const TRIGGER_SELECTION_CHANGED: u32 = 0x3eb;
 pub(crate) const TRIGGER_BUTTON_UP: u32 = 0x3f0;
 
 /// cbindgen:ignore
@@ -615,30 +607,18 @@ fn direct(op: O, p: usize, a: &[i64; 6], f: &[f32; 4], s: Option<&[u8]>) -> Opti
         // the kind tests (dynamic_cast, by the control's Rust object)
         O::IsButton => i64::from(ui::is(ui::Kind::Button, cpp)),
         O::IsList => i64::from(ui::control_is(cpp, ee_ui::controlobj::EeUiControlKind::LBString)),
-        O::IsCombo => i64::from(ui::is(ui::Kind::Combo, cpp)),
         O::IsEdit => i64::from(ui::is(ui::Kind::Edit, cpp)),
         O::IsTextLabel => i64::from(ui::is(ui::Kind::Label, cpp)),
         O::ButtonGeText => button(B::Text, 0),
-        // the combo boxes, lists, edit boxes and labels
-        O::ComboList => ui::combo_list(cpp) as i64,
-        O::ComboSelection | O::ListSelection => {
-            // SAFETY: live combo/list box and caller's out number
+        O::ListSelection => {
+            // SAFETY: live list and caller's out number.
             unsafe {
-                if op == O::ComboSelection {
-                    ui::combo_current_selection(cpp, a[0] as *mut u32) as i64
-                } else if let Some(l) = ui::list(cpp) {
+                if let Some(l) = ui::list(cpp) {
                     ee_ui::listobj::ee_ui_list_current_selection(&l, a[0] as *mut u32) as i64
                 } else {
                     0xd
                 }
             }
-        }
-        O::ComboSetSelection => {
-            ui::combo_call(cpp, ee_ui::comboobj::EeUiComboCall::SetCurrentSelection, a[0] as u32 as isize, 0);
-            0
-        }
-        O::ComboTextBoxType => {
-            ui::combo_call(cpp, ee_ui::comboobj::EeUiComboCall::TextBoxType, 0, 0).unwrap_or(0) as u32 as i64
         }
         O::ListLineCount => ui::list_op(cpp, ee_ui::obj::EeUiOp::ListLineCount, 0, 0, 0).map_or(0, |r| r.0) as i64,
         O::ListChangeSelection => {

@@ -224,9 +224,6 @@ pub(crate) fn shell_base(ctl: *mut c_void, v: u32, a: i64, b: i64, f: &mut [f32;
         EE_SCREENS_SV_SET_DIRTY => {
             Some(unsafe { ee_ui_control_call(r, C::SetDirty, (a != 0) as isize, 0, f.as_mut_ptr()) })
         }
-        EE_SCREENS_SV_CHANGE_SELECTION => {
-            direct::combo_call(ctl, ee_ui::comboobj::EeUiComboCall::ChangeSelection, 0, 0)
-        }
         EE_SCREENS_SV_CHANGE_SELECTION_INDEX => {
             direct::list_call(ctl, ee_ui::listobj::EeUiListCall::ChangeSelectionIndex, a, b)
         }
