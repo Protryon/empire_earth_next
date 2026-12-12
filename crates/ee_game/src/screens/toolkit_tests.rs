@@ -58,9 +58,7 @@ fn checkbox_and_radio_operations_are_model_only() {
 #[test]
 fn unknown_controls_answer_as_missing_ones() {
     let f = p(0x6300);
-    for o in [EE_SCREENS_OP_CONTROL_ID, EE_SCREENS_OP_SHOW, EE_SCREENS_OP_PUSH] {
-        assert_eq!(op(f, p(0x6400), o, 1, 1, 1), Some(0), "{o:#x}");
-    }
+    assert_eq!(op(f, p(0x6400), EE_SCREENS_OP_PUSH, 1, 1, 1), Some(0));
     for o in [0x182, 0x183, 0x184] {
         assert_eq!(op(f, null_mut(), o, 1, 0, 0), None);
     }
@@ -79,7 +77,7 @@ fn a_registered_form_answers_its_keyboard() {
     let cpp = p(0x6500);
     let form = ee_ui_form_new(cpp, Some(quiet), 2, 1, null_mut(), 12, false);
     assert_eq!(op(cpp, null_mut(), EE_SCREENS_OP_CH_KEYBOARD_CAPTURED, 0, 0, 0), Some(0));
-    assert_eq!(op(cpp, null_mut(), EE_SCREENS_OP_CONTROL_ID, 1, 0, 0), Some(0));
+    assert_eq!(op(cpp, null_mut(), EE_SCREENS_OP_CONTROL_ID, 1, 0, 0), None);
     ee_ui_form_free(&form);
 }
 
@@ -108,9 +106,19 @@ fn the_event_group_makes_and_releases_its_events() {
     // an open event: made, handed to the form (none here), released
     assert_eq!(op(f, null_mut(), EE_SCREENS_OP_OPEN_EVENT, crate::iced_ui::FORM_MAIN_GAME, 5, 0), Some(0));
     assert_eq!(events(), vec![(0, 0x9005, 5), (2, 0x9005, 0)]);
-    // no event for code 0, nothing to release
-    assert_eq!(op(f, null_mut(), EE_SCREENS_OP_TRIGGER_HERE, 1, 2, 0), Some(0));
-    assert_eq!(events(), vec![(0, 0, 0)]);
+    // Control events belong to screen models. Even a nonzero trigger must not allocate an event.
+    for operation in [
+        EE_SCREENS_OP_TRIGGER_HERE,
+        EE_SCREENS_OP_TRIGGER,
+        EE_SCREENS_OP_CONTROL_ID,
+        EE_SCREENS_OP_ENTITY_INDEX,
+        EE_SCREENS_OP_SHOW,
+        EE_SCREENS_OP_CH_TABBED_TO,
+        crate::screens::main_game_options::EE_SCREENS_OP_GO_STRING_ID,
+    ] {
+        assert_eq!(super::op(f, p(0x6400), operation, 1, 2, 3, 4), None, "{operation:#x}");
+        assert!(events().is_empty());
+    }
     // a hot key keeps its event's reference
     assert_eq!(super::op(f, null_mut(), EE_SCREENS_OP_HOT_KEY, 1, 2, 3, 7), Some(0));
     assert_eq!(events(), vec![(0, 0x9007, 7)]);

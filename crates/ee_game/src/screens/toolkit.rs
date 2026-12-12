@@ -1,14 +1,5 @@
-//! The screens' toolkit ops on the toolkit's Rust objects directly (round 2 of game screens B; `ee_ui direct.rs`).
-//!
-//! The forms' hosts (`menus_ffi.rs`'s `Form`) send every op of the screens to `EEScreens.cpp`'s host, one C++ `case`
-//! each. The ops that only call the UI toolkit (a control found by the form and its index, then one of its methods)
-//! are answered here instead, before the C++ hop: the control's C++ pointer comes from the form's Rust object, the
-//! method is the same inward call its C++ forwarder makes (`ee_ui::direct`), and the virtuals a game class may
-//! override go through the control's C++ object (`direct::control_virtual`). Every op here was a `case` of the C++
-//! host, transcribed step for step; the C++ cases are gone.
-//!
-//! A control the form does not have answers as the C++ answered a NULL `GetControl` where it checked (0, nothing
-//! done); where the C++ did not check (it would have crashed), nothing is done either.
+//! Operations on forms, groups and events shared by the screens.
+//! Individual controls and their triggers are owned by the screen models.
 
 // `c_ulong` is `u32` on Windows and `u64` on LP64: the casts between it and the ops' `u32` stay
 #![allow(clippy::unnecessary_cast)]
@@ -16,20 +7,16 @@
 use core::ffi::c_void;
 use std::sync::Mutex;
 
-use ee_ui::controlobj::EeUiControlCall;
 use ee_ui::direct::{self, Cpp};
 use ee_ui::formobj::EeUiFormCall;
 use ee_ui::groupobj::EeUiEntityGroupCall;
 use ee_ui::managerobj::EeUiManagerCall;
-use ee_ui::obj::EeUiOp;
 
 use crate::screens::camera::{
     EE_SCREENS_CAM_GRAB_EDITOR, EE_SCREENS_CAM_GRAB_MAIN, EE_SCREENS_OP_CAM_GRAB_BEGIN, EE_SCREENS_OP_CAM_GRAB_END,
 };
 use crate::screens::chat::*;
-use crate::screens::main_game_options::{
-    EE_SCREENS_OP_GO_HOT_KEY, EE_SCREENS_OP_GO_REMOVE_HOT_KEYS, EE_SCREENS_OP_GO_STRING_ID,
-};
+use crate::screens::main_game_options::{EE_SCREENS_OP_GO_HOT_KEY, EE_SCREENS_OP_GO_REMOVE_HOT_KEYS};
 use crate::screens::menus::*;
 use crate::screens::save_load::{EE_SCREENS_OP_CURRENT_FORM_IS, EE_SCREENS_OP_SWAP_FORM};
 use crate::screens::scenario_screens::{EE_SCREENS_OP_ADD_TRIGGER, EE_SCREENS_OP_TAB_STOP};
@@ -120,30 +107,9 @@ fn event_group(form: Cpp, op: u32, a: u32, b: u32, c: u32, d: u32) -> Option<u32
         // Other model-backed screens have fixed lifecycle handlers in navigation (e.g. Single Player and
         // Campaign). There is no toolkit form to hold an event or release it at close.
         EE_SCREENS_OP_OPEN_EVENT | EE_SCREENS_OP_CLOSE_EVENT if !crate::iced_ui::creates_toolkit_form(a) => {}
-        EE_SCREENS_OP_OPEN_EVENT | EE_SCREENS_OP_CLOSE_EVENT | EE_SCREENS_OP_TRIGGER => {
-            let event = new_event(if op == EE_SCREENS_OP_TRIGGER { d } else { b });
-            let target = form_by_id(form, a);
-            match op {
-                EE_SCREENS_OP_OPEN_EVENT => {
-                    direct::form_call(target, EeUiFormCall::SetEvent, FORM_EVENT_OPEN, event as isize);
-                }
-                EE_SCREENS_OP_CLOSE_EVENT => {
-                    direct::form_call(target, EeUiFormCall::SetEvent, FORM_EVENT_CLOSE, event as isize);
-                }
-                _ => {
-                    direct::control_call(ctl(target, b), EeUiControlCall::SetTrigger, c as isize, event as isize);
-                }
-            }
-            if !event.is_null() {
-                dereference(event);
-            }
-        }
-        EE_SCREENS_OP_TRIGGER_HERE => {
-            let event = new_event(c);
-            direct::control_call(ctl(form, a), EeUiControlCall::SetTrigger, b as isize, event as isize);
-            if !event.is_null() {
-                dereference(event);
-            }
+        EE_SCREENS_OP_OPEN_EVENT | EE_SCREENS_OP_CLOSE_EVENT => {
+            let index = if op == EE_SCREENS_OP_OPEN_EVENT { FORM_EVENT_OPEN } else { FORM_EVENT_CLOSE };
+            set_form_event(form_by_id(form, a), index, b);
         }
         EE_SCREENS_OP_HOT_KEY => {
             // the settings' hot keys: the event fires on the key's release
@@ -208,21 +174,8 @@ fn form_by_id(form: Cpp, id: u32) -> Cpp {
     direct::form_by_id(mgr(form), id as u32)
 }
 
-fn ctl(form: Cpp, index: u32) -> Cpp {
-    direct::control(form, index as u32)
-}
-
-fn virt(control: Cpp, op: EeUiOp, a: isize) -> isize {
-    direct::control_virtual(control, op, a, 0, &mut [0.0; 4])
-}
-
-fn id_of(control: Cpp) -> Option<u32> {
-    direct::with_fields(control, |r| r.mId as u32)
-}
-
-/// One of the screens' ops on the form `form` (the event's entity `entity`), when it is a toolkit op: its result.
-/// `None` for the ops the C++ host answers.
-pub(crate) fn op(form: *mut c_void, entity: *mut c_void, op: u32, a: u32, b: u32, c: u32, d: u32) -> Option<u32> {
+/// Returns `None` for operations handled outside the form toolkit.
+pub(crate) fn op(form: *mut c_void, _entity: *mut c_void, op: u32, a: u32, b: u32, c: u32, d: u32) -> Option<u32> {
     direct::check_op("op", op);
     if let Some(r) = crate::screens::hud_direct::main_game(form, op, a) {
         return Some(r);
@@ -300,21 +253,6 @@ pub(crate) fn op(form: *mut c_void, entity: *mut c_void, op: u32, a: u32, b: u32
         }
         EE_SCREENS_OP_GO_REMOVE_HOT_KEYS => {
             direct::form_call(form, EeUiFormCall::RemoveAllHotKeys, 0, 0);
-            0
-        }
-        // ---- a control's (UIControl's)
-        EE_SCREENS_OP_ENTITY_INDEX => direct::with_fields(entity, |r| r.mIndex as u32).unwrap_or(0),
-        EE_SCREENS_OP_CONTROL_ID => id_of(ctl(form, a)).unwrap_or(0),
-        EE_SCREENS_OP_SHOW => {
-            virt(ctl(form, a), EeUiOp::SetDisplayMode, b as isize);
-            0
-        }
-        EE_SCREENS_OP_CH_TABBED_TO => {
-            virt(ctl(form, a), EeUiOp::CtlTabbedTo, 0);
-            0
-        }
-        EE_SCREENS_OP_GO_STRING_ID => {
-            direct::with_fields(ctl(form, a), |r| r.mStringTableID = b as u32);
             0
         }
         _ => return None,
