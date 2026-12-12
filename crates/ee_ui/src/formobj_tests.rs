@@ -19,7 +19,8 @@ fn fnv(bytes: &[u8]) -> isize {
 }
 
 unsafe fn dispatch(target: *const c_void, call: u32, a: isize, b: isize, f: *mut f32) -> isize {
-    // SAFETY: the golden's numbers are EeUiFormCall's (the driver printed them from it)
+    assert!(matches!(call, 1..=13 | 15..=30 | 32..=35 | 37..=40 | 42..=59 | 61..=95));
+    // SAFETY: the ranges above cover only the remaining EeUiFormCall discriminants.
     let call: EeUiFormCall = unsafe { core::mem::transmute(call) };
     // SetMusicFileName's bytes travel as their hash
     let a = if call == EeUiFormCall::SetMusicFileName {
@@ -54,7 +55,26 @@ fn hexf(w: &str) -> f32 {
 
 /// Replays a golden -> the lines checked.
 fn run(golden: &str) -> usize {
-    let replay = Replay::new(golden, dispatch);
+    // Project the original trace onto the surviving form calls. Retired backgrounds also
+    // emitted callbacks during live operations such as opening and releasing a form.
+    let mut lines = golden.lines();
+    let mut trace = String::new();
+    while let Some(line) = lines.next() {
+        let mut words = line.split_whitespace();
+        match (words.next(), words.next()) {
+            (Some("call"), Some("8" | "14" | "31" | "36" | "41" | "60")) => {
+                lines.find(|l| l.starts_with("ret ")).expect("background reply");
+            }
+            (Some("op"), Some("259" | "260" | "261" | "262" | "263" | "264" | "265")) => {
+                assert!(lines.next().unwrap().starts_with("= "));
+            }
+            _ => {
+                trace.push_str(line);
+                trace.push('\n');
+            }
+        }
+    }
+    let replay = Replay::new(&trace, dispatch);
     let mut form: Option<Box<EeUiForm>> = None;
     replay.run(|r, w| match w[0] {
         "new" => {

@@ -19,7 +19,6 @@ use core::ffi::c_void;
 use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex};
 
-use crate::bgobj::{ee_ui_bg_call, EeUiBackgroundFields, EeUiBgCall};
 use crate::buttonobj::{EeUiButton, EeUiButtonCall};
 use crate::comboobj::{ee_ui_combo_call, EeUiCombo, EeUiComboCall};
 use crate::controlobj::{ee_ui_control_call, EeUiControlCall, EeUiControlFields};
@@ -42,8 +41,6 @@ pub enum Kind {
     Manager,
     /// `UIEntityGroup`'s [`EeUiEntityGroup`].
     Group,
-    /// `UIBackground`'s base record ([`EeUiBackgroundFields`]).
-    Background,
     /// `UIControl`'s base record ([`EeUiControlFields`]).
     Control,
     /// `UIButton`'s [`EeUiButton`] (and its subclasses': check box, radio button, blinking button...).
@@ -74,9 +71,6 @@ pub type Cpp = *mut c_void;
 /// Typed registry entry for a live `EeUiControlFields` record.
 struct ControlRecord(usize);
 
-/// Typed registry entry for a live `EeUiBackgroundFields` record.
-struct BackgroundRecord(usize);
-
 struct Registry {
     /// (C++ object, kind) -> typed shared Rust object (`Arc<T>`).
     refs: BTreeMap<(usize, Kind), Arc<dyn Any + Send + Sync>>,
@@ -100,18 +94,6 @@ pub(crate) fn put_control(cpp: *const c_void, rec: *mut EeUiControlFields) {
 /// Removes a control's base record from [`direct`](self).
 pub(crate) fn forget_control(cpp: *const c_void) {
     forget_cpp(Kind::Control, cpp);
-}
-
-/// Registers a background's base record in [`direct`](self).
-pub(crate) fn put_background(cpp: *const c_void, rec: *mut EeUiBackgroundFields) {
-    if !cpp.is_null() && !rec.is_null() {
-        put_ref(Kind::Background, cpp, Arc::new(BackgroundRecord(rec as usize)));
-    }
-}
-
-/// Removes a background's base record from [`direct`](self).
-pub(crate) fn forget_background(cpp: *const c_void) {
-    forget_cpp(Kind::Background, cpp);
 }
 
 /// The list box `control`'s Rust list (`None` for another control).
@@ -306,11 +288,6 @@ pub fn control(form: Cpp, index: u32) -> Cpp {
 /// The form's `GetControlByID(id)`, or null if not found.
 pub fn form_control_by_id(form: Cpp, id: u32) -> Cpp {
     self::form(form).map_or(core::ptr::null_mut(), |o| o.control_by_id_ptr(id))
-}
-
-/// The form's `GetBackgroundByID(id)`, or null if not found.
-pub fn form_background_by_id(form: Cpp, id: u32) -> Cpp {
-    self::form(form).map_or(core::ptr::null_mut(), |o| o.background_by_id_ptr(id))
 }
 
 /// The form's `GetEntityGroupById(id)`, or null if not found.
@@ -527,42 +504,6 @@ pub fn edit_lines(control: Cpp) -> Option<Vec<Vec<u8>>> {
 /// One of `UIEntityGroup`'s methods on the group `group`.
 pub fn group_call(group: Cpp, call: EeUiEntityGroupCall, a: isize) -> isize {
     get_ref::<EeUiEntityGroup>(Kind::Group, group).map_or(0, |g| g.call(call, a))
-}
-
-/// The background's record, or NULL.
-pub(crate) fn background_fields(background: Cpp) -> *mut EeUiBackgroundFields {
-    get_ref::<BackgroundRecord>(Kind::Background, background)
-        .map_or(core::ptr::null_mut(), |r| r.0 as *mut EeUiBackgroundFields)
-}
-
-/// Reads fields of the background `background`'s record, or `None` if unregistered.
-pub fn with_background<R>(background: Cpp, read: impl FnOnce(&EeUiBackgroundFields) -> R) -> Option<R> {
-    with_background_mut(background, |r| read(r))
-}
-
-/// Changes fields of the background `background`'s record, or `None` if unregistered.
-pub fn with_background_mut<R>(background: Cpp, change: impl FnOnce(&mut EeUiBackgroundFields) -> R) -> Option<R> {
-    let r = background_fields(background);
-    if r.is_null() {
-        return None;
-    }
-    // SAFETY: a live background record (the UI thread's); no call out while the reference lives
-    Some(change(unsafe { &mut *r }))
-}
-
-/// One of `UIBackground`'s methods on `background` with the float buffer `f`.
-pub fn background_call_f(background: Cpp, call: EeUiBgCall, a: isize, b: isize, f: &mut [f32; 4]) -> isize {
-    let r = background_fields(background);
-    if r.is_null() {
-        return 0;
-    }
-    // SAFETY: a live background record
-    unsafe { ee_ui_bg_call(r, call, a, b, f.as_mut_ptr()) }
-}
-
-/// One of `UIBackground`'s methods on the background `background`.
-pub fn background_call(background: Cpp, call: EeUiBgCall, a: isize, b: isize) -> isize {
-    background_call_f(background, call, a, b, &mut buf())
 }
 
 /// One of `UIListBox`'s methods on the list `control`; `None` when `control` is not a list box.

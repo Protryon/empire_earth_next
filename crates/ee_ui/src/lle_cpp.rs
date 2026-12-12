@@ -310,7 +310,6 @@ macro_rules! shims {
 }
 
 shims! {
-    // UI lane round 12: the backgrounds' and edit boxes' moved host cases (lle_bg_edit.rs)
     rust:
     // UIManager.cpp's (lle_manager.rs)
     fn mgr_create_form(m: usize, data: EeUiShimBytes) -> usize = crate::lle_hosts::hook_create_form;
@@ -345,7 +344,6 @@ shims! {
     fn mgr_texture_manager(m: usize) -> usize = gecalls::mgr_texture_manager;
     fn texture_load_ui(manager: usize, name: EeUiShimText, depth: u32, alpha: bool) -> usize = gecalls::texture_load_ui;
     fn texture_load_ui_string(manager: usize, name: usize, depth: u32, alpha: bool) -> usize = gecalls::texture_load_ui_string;
-    fn bg_texture_load(record: usize, name: EeUiShimText, description: usize) -> usize = gecalls::bg_texture_load;
     fn texture_stage_alpha(t: usize, mode: u32) = gecalls::texture_stage_alpha;
     fn texture_stage_color(t: usize, mode: u32) = gecalls::texture_stage_color;
     fn texture_stage_min(t: usize, mode: u32) = gecalls::texture_stage_min;
