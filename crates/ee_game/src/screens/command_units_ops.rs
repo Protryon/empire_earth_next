@@ -6,40 +6,46 @@
 use crate::screens::command_units::*;
 use crate::screens::game_cpp::Cpp;
 
+/// Save and restore the world render state around the arrow mesh. The model
+/// owner supplies the draw so the live form never needs a control pointer.
+pub(crate) fn draw_arrow<C: Cpp + ?Sized>(c: &mut C, f: &[f32], submit: impl FnOnce(&mut C, u32, f32)) {
+    c.cu_save_ambient_color();
+    c.cu_transform_reset();
+    c.cu_save_viewport();
+    let screen = c.cu_screen();
+    let intensity = c.cu_ambient_intensity();
+    let lighting = c.cu_lighting(screen);
+    let zbuffer = c.cu_zbuffer(screen);
+    let zcompare = c.cu_zcompare(screen);
+    c.cu_depth_range(0.0, 0.0);
+    c.cu_set_viewport_view(screen);
+    c.cu_set_zbuffer_test_only(screen);
+    c.cu_set_zcompare_less(screen);
+    c.cu_set_ambient_white(screen);
+    c.cu_set_ambient_intensity(1.0, screen);
+    c.cu_set_lighting(0, screen);
+    c.cu_transform_yaw(f[0]);
+    c.cu_transform_position(f[1], f[2], f[3]);
+    let zoom = c.cu_camera_zoom();
+    submit(c, screen, zoom + 0.5);
+    c.cu_depth_range(0.0, 1.0);
+    c.cu_restore_viewport(screen);
+    c.cu_set_zbuffer(zbuffer, screen);
+    c.cu_set_zcompare(zcompare, screen);
+    c.cu_restore_ambient_color(screen);
+    c.cu_set_ambient_intensity(intensity, screen);
+    c.cu_set_lighting(lighting, screen);
+}
+
 /// The command control's op `op` on `ctl` (its `EEUIRustControl*`) with the op's floats `f`; `None` for another
 /// host's.
 pub(crate) fn op<C: Cpp + ?Sized>(c: &mut C, ctl: usize, op: u32, a: i64, b: i64, f: &mut [f32]) -> Option<i64> {
     match op {
         // f: the yaw, then the position
-        EE_SCREENS_CU_DRAW_ARROW => {
-            c.cu_save_ambient_color();
-            c.cu_transform_reset();
-            c.cu_save_viewport();
-            let screen = c.cu_screen();
-            let intensity = c.cu_ambient_intensity();
-            let lighting = c.cu_lighting(screen);
-            let zbuffer = c.cu_zbuffer(screen);
-            let zcompare = c.cu_zcompare(screen);
-            c.cu_depth_range(0.0, 0.0);
-            c.cu_set_viewport_view(screen);
-            c.cu_set_zbuffer_test_only(screen);
-            c.cu_set_zcompare_less(screen);
-            c.cu_set_ambient_white(screen);
-            c.cu_set_ambient_intensity(1.0, screen);
-            c.cu_set_lighting(0, screen);
-            c.cu_transform_yaw(f[0]);
-            c.cu_transform_position(f[1], f[2], f[3]);
-            let zoom = c.cu_camera_zoom();
-            c.cu_model_scale(ctl, zoom + 0.5);
+        EE_SCREENS_CU_DRAW_ARROW => draw_arrow(c, f, |c, screen, scale| {
+            c.cu_model_scale(ctl, scale);
             c.cu_model_draw(ctl, screen);
-            c.cu_depth_range(0.0, 1.0);
-            c.cu_restore_viewport(screen);
-            c.cu_set_zbuffer(zbuffer, screen);
-            c.cu_set_zcompare(zcompare, screen);
-            c.cu_restore_ambient_color(screen);
-            c.cu_set_ambient_intensity(intensity, screen);
-            c.cu_set_lighting(lighting, screen);
-        }
+        }),
         // the mouse's line from the front to the rear clipping plane, solved at the press's height (f: x, y, the
         // height; the point back in f[0..3])
         EE_SCREENS_CU_GROUND => {

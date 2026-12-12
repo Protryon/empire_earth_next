@@ -360,6 +360,18 @@ pub(crate) fn unit_rotation(shell: usize) -> crate::screens::editor_unit::UnitRo
     read_editor(shell, |form| form.model.lock().unit_rotation).unwrap_or_default()
 }
 
+/// Copy the gesture, then draw without holding the editor or model lock.
+pub(crate) fn draw_unit_command() {
+    let command = read_editor(crate::screens::ui_objects::editor_form() as usize, |form| {
+        let model = form.model.lock();
+        model.unit_command.facing.map(|_| model.unit_command.clone())
+    })
+    .flatten();
+    if let Some(command) = command {
+        command.draw();
+    }
+}
+
 pub(crate) fn editor_selection_box() -> Option<ee_base::math::types::GeRectangle> {
     read_editor(crate::screens::ui_objects::editor_form() as usize, |form| {
         let model = form.model.lock();

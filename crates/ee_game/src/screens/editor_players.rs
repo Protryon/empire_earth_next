@@ -413,6 +413,22 @@ pub trait SeplHost {
     /// The two hosts that change the active player notify the unit and technology tabs.
     fn player_changed(&mut self) {}
 
+    fn command_press(
+        &mut self,
+        _listener: usize,
+        _at: ee_base::math::types::Ge2DPoint,
+    ) -> Option<ee_base::math::types::Ge3DPoint> {
+        None
+    }
+    fn command_target(
+        &mut self,
+        _at: ee_base::math::types::Ge2DPoint,
+        _height: f32,
+    ) -> (ee_base::math::types::Ge3DPoint, f32) {
+        Default::default()
+    }
+    fn rotate_units(&mut self, _action: usize, _angle: f32) {}
+    fn delete_at_mouse(&mut self) {}
     fn unit_view(&mut self) -> ee_base::math::types::GeRectangle {
         Default::default()
     }

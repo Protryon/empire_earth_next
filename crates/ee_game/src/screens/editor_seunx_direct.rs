@@ -1,13 +1,13 @@
 //! The unit tab's and the trigger tab's object screen's statements answered in Rust (scenario/RTS round 6; were
 //! `ee_screenscpp_seunx` and `ee_screenscpp_seobx` cases): the action makers, the
-//! ghosts and the placements' players, the keys, the picker, the selection controls' start. Each answer issues the
+//! ghosts and the placements' players, the keys and the picker. Each answer issues the
 //! call the C++ statement made, on the Rust object it forwarded to.
 #![allow(clippy::unnecessary_cast)] // c_long and c_ulong are 32 bits on Windows, 64 on LP64
 
 use core::ffi::c_void;
 
 use ee_base::input::{bindings::EntityHandle, hotkey::HotKeyEvent};
-use ee_ui::direct::{self, Cpp};
+use ee_ui::direct;
 
 use crate::gamecpp::globals::get;
 use crate::gamecpp::records::{cx, g_player, g_world, uc_fields, world_current_player};
@@ -56,17 +56,6 @@ fn selected_unit(index: i32) -> usize {
     crate::rts::units::ee_rts_unit_resolve(id) as usize
 }
 
-/// Start the editor's command gesture.
-fn start(control: usize, x: f32, y: f32) {
-    let record = direct::with_fields(control as Cpp, |r| r.mKindRecord).unwrap_or(core::ptr::null_mut());
-    let ctl = control as *mut c_void;
-    // SAFETY: the live control, its kind record and the control (its host)
-    unsafe {
-        let which = crate::screens::command_units::EE_SCREENS_CU_DO_START;
-        crate::screens::hud_ctl_ffi::ee_screens_command_units(record.cast(), ctl, which, x, y);
-    }
-}
-
 /// Copy the cargo's identity and display name while the host holds the world.
 pub(crate) fn cargo_row(carrier: i32, index: i32) -> Option<(u32, Vec<u8>)> {
     let selected = selected_unit(carrier);
@@ -107,9 +96,6 @@ pub(crate) fn seunx(op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [f32; 4]) 
     // SAFETY: (every arm) the statement's live objects, as the C++ statement used them
     unsafe {
         match op {
-            EE_SCREENS_SEUNX_COMMAND_UNITS => {
-                slot(crate::screens::ui_make::make_command_units(p[1], 0x3f7, i[0] as u32, p[2], true));
-            }
             // ---- the host ops (p0 the tab or the control)
             EE_SCREENS_SEUN_OP_GATE_HIGHLIGHTS => {
                 let g = crate::screens::editor_more_direct::unit_gate(p[0]);
@@ -143,7 +129,6 @@ pub(crate) fn seunx(op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [f32; 4]) 
                 let class = crate::tech_tree::objects::nd(node).mUnitClass;
                 h(O::PlUnloadClassMedia, p[1] as _, &[class as i64]);
             }
-            EE_SCREENS_SEUN_OP_START_COMMAND => start(p[0], f[0], f[1]),
             // ---- the statements
             EE_SCREENS_SEUNX_ACTION_CLICK => slot(ga_new(EE_SCREENS_GA_EDITOR_CLICK)),
             EE_SCREENS_SEUNX_TILES_CLEAR => {
@@ -161,6 +146,7 @@ pub(crate) fn seunx(op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [f32; 4]) 
             EE_SCREENS_SEUNX_ACTION_PLACE_UNIT => slot(sea_new(EE_SCREENS_SEW_PLACE_UNIT, [0; 4])),
             EE_SCREENS_SEUNX_ACTION_PLACE_GATE => slot(sea_new(EE_SCREENS_SEW_PLACE_GATE, [0; 4])),
             EE_SCREENS_SEUNX_ACTION_PLACE_WALL => slot(sea_new(EE_SCREENS_SEW_PLACE_WALL, [0; 4])),
+            EE_SCREENS_SEUNX_ACTION_ROTATE => slot(sea_new(EE_SCREENS_SEW_ROTATE, [0; 4])),
             EE_SCREENS_SEUNX_ACTION_MOVE_UNIT => slot(sea_new(EE_SCREENS_SEW_MOVE_UNIT, [0; 4])),
             // i: the shift flag, the player
             EE_SCREENS_SEUNX_DELETE_ACTION => {

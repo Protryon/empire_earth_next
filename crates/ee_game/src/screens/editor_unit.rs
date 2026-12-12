@@ -1,16 +1,15 @@
-//! The scenario editor's unit tab whole in Rust (`EESEUnit`, once `EESEUnit.cpp`'s tab class): the controls it makes
-//! (records for the shared maker, `EeScreensSeplCtl`, and the tab's own control classes through its host), the owner,
-//! sort and palette radios and the class list they fill, the cargo of the selected units, the placement state (a
-//! unit, a wall or a gate being placed, the unit under the mouse) and the mouse and keys over the game view. The
-//! controls, the actions and the build tools stay C++ objects (`mBuildWall`, `mBuildGate` are by-value members of the
-//! C++ shell); the tab drives them through the shared control ops (`ee_screenscpp_sepl`, below 100) and its own
-//! (`ee_screenscpp_seun`, from 300: the world, the mouse, the build tools, the unit classes).
+//! The scenario editor's Units tab. The editor model owns the palette, sort,
+//! cargo, upgrades and both world gestures. The tab owns the placement actions
+//! and drives the shell's wall and gate tools.
+//!
+//! The replay adapter retains logical slot numbers even for model-only controls.
 //!
 //! Build and Cancel can reenter the tab. Release the model lock before calling the host.
 
 pub mod classes;
-use crate::screens::editor_object::selection::{Button, Gesture, Pointer, Selection};
 pub mod status;
+
+use crate::screens::editor_object::selection::{Button, Gesture, Pointer, Selection};
 use core::cell::Cell;
 
 use crate::screens::editor_players::*;
@@ -19,9 +18,6 @@ use crate::screens::editor_players::*;
 
 /// An action made (i0: `EE_SCREENS_SEUN_ACTION_*`) -> its handle in p0.
 pub const EE_SCREENS_SEUN_OP_ACTION: u32 = 305;
-/// The command tool: p0 -> its handle (`EESEUICCommandUnits` on the form p1 at the index i0, the click p2), added
-/// to group 0.
-pub const EE_SCREENS_SEUN_OP_COMMAND_UNITS: u32 = 307;
 /// Release the placement action p0.
 pub const EE_SCREENS_SEUN_OP_RELEASE: u32 = 310;
 /// The wall (p0 the shell, p1 the place wall action) placed from the build tool's start to its end for the player
@@ -84,8 +80,6 @@ pub const EE_SCREENS_SEUN_OP_PICK: u32 = 348;
 pub const EE_SCREENS_SEUN_OP_HOLD_GATE: u32 = 349;
 /// The build tool i0 (0 wall, 1 gate) of the shell p0 follows the mouse at f0, f1 (`Update`).
 pub const EE_SCREENS_SEUN_OP_BUILD_UPDATE: u32 = 350;
-/// Start a right-button command at f0, f1.
-pub const EE_SCREENS_SEUN_OP_START_COMMAND: u32 = 352;
 /// The ghosts' lock entered (i0 = 1) or left.
 pub const EE_SCREENS_SEUN_OP_LOCK: u32 = 353;
 /// -> the keys: bit 0 Delete just pressed, bit 1 Shift down.
@@ -100,6 +94,7 @@ pub const EE_SCREENS_SEUN_ACTION_PLACE_UNIT: i32 = 2;
 pub const EE_SCREENS_SEUN_ACTION_PLACE_GATE: i32 = 3;
 pub const EE_SCREENS_SEUN_ACTION_PLACE_WALL: i32 = 4;
 pub const EE_SCREENS_SEUN_ACTION_MOVE: i32 = 5;
+pub const EE_SCREENS_SEUN_ACTION_ROTATE: i32 = 6;
 
 /// What a picked class places: a unit, a wall (its node a wall technology), a gate.
 pub const EE_SCREENS_SEUN_KIND_UNIT: i32 = 0;
@@ -125,6 +120,7 @@ pub const EE_SCREENS_SEUN_MOUSE_L_RELEASED: i32 = 4;
 pub const EE_SCREENS_SEUN_MOUSE_L_DOWN: i32 = 8;
 pub const EE_SCREENS_SEUN_MOUSE_R_PRESSED: i32 = 16;
 pub const EE_SCREENS_SEUN_MOUSE_R_RELEASED: i32 = 32;
+pub const EE_SCREENS_SEUN_MOUSE_R_DOWN: i32 = 64;
 
 /// The unit palettes (`kUnitPalette*`).
 pub const EE_SCREENS_SEUN_PALETTE_LAND: i32 = 0;
@@ -312,7 +308,7 @@ pub struct UnitTab {
     pub place_gate: usize,
     pub place_wall: usize,
     pub move_unit: usize,
-    pub command_units: usize,
+    pub rotate_units: usize,
     /// the palette, sort and owner the list was last filled for
     pub type_mode: Cell<i32>,
     pub sort_mode: Cell<i32>,
@@ -385,10 +381,15 @@ impl UnitTab {
         model.lock().unit_start = Some(*index);
         let mut u = UnitTab { form, model, shell, ..UnitTab::default() };
         // The model owns the first seventeen logical slots, through the rotation arrow.
-        // The selection gesture keeps slot 17 for the replay adapter.
+        // The two gestures retain their logical slots for the replay adapter.
         let view = h.unit_view();
-        u.model.lock().unit_selection = Selection::new(*index + 17, view);
-        let mut next = *index + 18;
+        let command = crate::screens::command_units::gesture::Gesture::new(*index + 18, view);
+        {
+            let mut model = u.model.lock();
+            model.unit_selection = Selection::new(*index + 17, view);
+            model.unit_command = command;
+        }
+        let next = *index + 19;
         let action = |h: &mut H, kind: i32| made(h, EE_SCREENS_SEUN_OP_ACTION, 0, 0, [kind, 0, 0, 0], [0.0; 4]);
         u.mouse_click = action(h, EE_SCREENS_SEUN_ACTION_CLICK);
         u.lasso = action(h, EE_SCREENS_SEUN_ACTION_LASSO);
@@ -396,9 +397,7 @@ impl UnitTab {
         u.place_gate = action(h, EE_SCREENS_SEUN_ACTION_PLACE_GATE);
         u.place_wall = action(h, EE_SCREENS_SEUN_ACTION_PLACE_WALL);
         u.move_unit = action(h, EE_SCREENS_SEUN_ACTION_MOVE);
-        let ints = [next as i32, 0, 0, 0];
-        u.command_units = made(h, EE_SCREENS_SEUN_OP_COMMAND_UNITS, form, u.mouse_click, ints, [0.0; 4]);
-        next += 1;
+        u.rotate_units = action(h, EE_SCREENS_SEUN_ACTION_ROTATE);
         u.under_mouse.set(-1);
         u.layer.set(2);
         u.sort_mode.set(3);
@@ -408,11 +407,18 @@ impl UnitTab {
         u
     }
 
-    /// Release remaining controls and actions in construction dependency order.
+    /// Cancel outstanding gestures and release the placement and selection actions.
     pub fn destroy<H: SeplHost + ?Sized>(&self, h: &mut H) {
-        self.release_selection(h);
-        delete(h, self.command_units);
-        for a in [self.mouse_click, self.lasso, self.place_unit, self.place_gate, self.place_wall, self.move_unit] {
+        self.release_gestures(h);
+        for a in [
+            self.mouse_click,
+            self.lasso,
+            self.place_unit,
+            self.place_gate,
+            self.place_wall,
+            self.move_unit,
+            self.rotate_units,
+        ] {
             op(h, EE_SCREENS_SEUN_OP_RELEASE, [a, 0, 0], [0; 4], [0.0; 4]);
         }
     }
@@ -497,7 +503,7 @@ impl UnitTab {
     /// `Leave`: the full game view, the player combo hidden, the selection cleared, a move cancelled, the
     /// placement ended and its ghosts cleared.
     pub fn leave<H: SeplHost + ?Sized>(&self, h: &mut H) {
-        self.release_selection(h);
+        self.release_gestures(h);
         op(h, EE_SCREENS_SEUN_OP_GAME_VIEW, [0; 3], [0; 4], [0.0; 4]);
         self.model.lock().player_selector.visible = false;
         op(h, EE_SCREENS_SEUN_OP_REDRAW, [0; 3], [0; 4], [0.0; 4]);
@@ -630,8 +636,12 @@ impl UnitTab {
         self.type_mode.set(mode);
     }
 
-    fn release_selection<H: SeplHost + ?Sized>(&self, h: &mut H) {
-        let was_active = self.model.lock().unit_selection.cancel();
+    fn release_gestures<H: SeplHost + ?Sized>(&self, h: &mut H) {
+        let was_active = {
+            let mut model = self.model.lock();
+            model.unit_command.cancel();
+            model.unit_selection.cancel()
+        };
         if was_active {
             h.selection_bounds(None);
         }
@@ -645,6 +655,31 @@ impl UnitTab {
         let in_view = |h: &mut H| op(h, EE_SCREENS_SEUN_OP_IN_VIEW, [0; 3], [0; 4], xy) != 0;
         let mouse = |h: &mut H| op(h, EE_SCREENS_SEUN_OP_MOUSE, [0; 3], [0; 4], [0.0; 4]);
         let point = ee_base::math::types::Ge2DPoint { x, y };
+        let mut command = self.model.lock().unit_command.clone();
+        if command.active {
+            let buttons = mouse(h);
+            let released = buttons & EE_SCREENS_SEUN_MOUSE_R_RELEASED != 0;
+            if !released && buttons & EE_SCREENS_SEUN_MOUSE_R_DOWN == 0 {
+                // Losing focus must never turn a cancelled click into a deletion.
+                self.model.lock().unit_command.cancel();
+                return;
+            }
+            let (target, width) = h.command_target(point, command.point.z);
+            let previous = command.facing;
+            let angle = command.update(point, target, width);
+            if released {
+                command.cancel();
+            }
+            self.model.lock().unit_command = command;
+            // UpdateMouse also runs while stationary. Dispatch a rotation only
+            // when the drag changes direction, including its first facing.
+            if let Some(changed) = angle.filter(|&yaw| previous != Some(yaw)) {
+                h.rotate_units(self.rotate_units, changed);
+            } else if released && angle.is_none() {
+                h.delete_at_mouse();
+            }
+            return;
+        }
         if self.model.lock().unit_selection.active() {
             let buttons = mouse(h);
             let input = Pointer {
@@ -696,7 +731,9 @@ impl UnitTab {
                 return;
             }
             if buttons & EE_SCREENS_SEUN_MOUSE_R_PRESSED != 0 {
-                op(h, EE_SCREENS_SEUN_OP_START_COMMAND, [self.command_units, 0, 0], [0; 4], xy);
+                if let Some(origin) = h.command_press(self.mouse_click, point) {
+                    self.model.lock().unit_command.begin(point, origin, true);
+                }
             }
             return;
         }
@@ -760,6 +797,8 @@ mod tests {
         next: usize,
         classes: Vec<i32>,
         place: (i32, i32, i32),
+        rotations: Vec<(usize, f32)>,
+        deletions: usize,
         capture: bool,
         selections: Vec<(usize, Option<ee_base::math::types::GeRectangle>)>,
         cargo: Vec<u32>,
@@ -769,6 +808,27 @@ mod tests {
     }
 
     impl SeplHost for Rec {
+        fn command_press(
+            &mut self,
+            _: usize,
+            at: ee_base::math::types::Ge2DPoint,
+        ) -> Option<ee_base::math::types::Ge3DPoint> {
+            (at.x > 250.0).then_some(ee_base::math::types::Ge3DPoint { x: at.x, y: at.y, z: 4.0 })
+        }
+        fn command_target(
+            &mut self,
+            at: ee_base::math::types::Ge2DPoint,
+            height: f32,
+        ) -> (ee_base::math::types::Ge3DPoint, f32) {
+            assert_eq!(height, 4.0);
+            (ee_base::math::types::Ge3DPoint { x: at.x, y: at.y, z: height }, 1000.)
+        }
+        fn rotate_units(&mut self, action: usize, angle: f32) {
+            self.rotations.push((action, angle));
+        }
+        fn delete_at_mouse(&mut self) {
+            self.deletions += 1;
+        }
         fn unit_view(&mut self) -> ee_base::math::types::GeRectangle {
             ee_base::math::types::GeRectangle::new(225.0, 0.0, 1024.0, 606.0)
         }
@@ -784,7 +844,7 @@ mod tests {
         fn op(&mut self, op: u32, p: [usize; 3], i: &mut [i32; 4], _f: &mut [f32; 4]) -> i32 {
             let out = |v: usize| unsafe { *(p[0] as *mut usize) = v };
             match op {
-                EE_SCREENS_SEUN_OP_ACTION | EE_SCREENS_SEUN_OP_COMMAND_UNITS => {
+                EE_SCREENS_SEUN_OP_ACTION => {
                     self.next += 1;
                     out(8000 + self.next);
                 }
@@ -830,7 +890,7 @@ mod tests {
     fn the_constructor_makes_the_controls_in_order_at_their_indexes() {
         let mut r = Rec::default();
         let u = tab(&mut r);
-        assert_eq!(logged(&r, EE_SCREENS_SEUN_OP_COMMAND_UNITS)[0][0], 73);
+        assert_eq!(u.model.lock().unit_command.slot, Some(73));
         assert_eq!((u.get_layer(), u.get_sort_mode()), (1, 0));
         assert!(!u.model.lock().cargo.shown);
         assert_eq!((u.layer.get(), u.sort_mode.get(), u.type_mode.get(), u.under_mouse.get()), (2, 3, 6, -1));
@@ -1039,6 +1099,36 @@ mod tests {
     }
 
     #[test]
+    fn right_click_deletes_but_turning_and_losing_capture_do_not() {
+        let mut r = Rec::default();
+        let u = tab(&mut r);
+        let move_to = |host: &mut Rec, buttons, x| {
+            host.buttons = buttons;
+            u.mouse_move(host, x, 100.);
+        };
+        move_to(&mut r, EE_SCREENS_SEUN_MOUSE_R_PRESSED, 240.);
+        assert!(!u.model.lock().unit_command.active);
+        move_to(&mut r, EE_SCREENS_SEUN_MOUSE_R_PRESSED, 300.);
+        move_to(&mut r, EE_SCREENS_SEUN_MOUSE_R_RELEASED, 301.);
+        assert_eq!(r.deletions, 1);
+        move_to(&mut r, EE_SCREENS_SEUN_MOUSE_R_PRESSED, 300.);
+        move_to(&mut r, EE_SCREENS_SEUN_MOUSE_R_DOWN, 335.);
+        assert_eq!(r.rotations[0].0, u.rotate_units);
+        assert_eq!(Some(r.rotations[0].1), u.model.lock().unit_command.facing);
+        move_to(&mut r, EE_SCREENS_SEUN_MOUSE_R_DOWN, 335.);
+        move_to(&mut r, EE_SCREENS_SEUN_MOUSE_R_RELEASED, 301.);
+        assert_eq!(r.rotations.len(), 1);
+        assert_eq!(u.model.lock().unit_command.facing, None);
+        move_to(&mut r, EE_SCREENS_SEUN_MOUSE_R_PRESSED, 300.);
+        move_to(&mut r, 0, 300.);
+        assert!(!u.model.lock().unit_command.active);
+        move_to(&mut r, EE_SCREENS_SEUN_MOUSE_R_PRESSED, 300.);
+        u.leave(&mut r);
+        assert!(!u.model.lock().unit_command.active);
+        assert_eq!(r.deletions, 1);
+    }
+
+    #[test]
     fn the_mouse_places_cancels_and_holds_gates() {
         let mut r = Rec::default();
         let u = tab(&mut r);
@@ -1074,8 +1164,8 @@ mod tests {
         let u = tab(&mut r);
         r.log.clear();
         u.destroy(&mut r);
-        assert_eq!(logged(&r, EE_SCREENS_SEPL_OP_DELETE).len(), 1);
+        assert!(logged(&r, EE_SCREENS_SEPL_OP_DELETE).is_empty());
         let released = logged(&r, EE_SCREENS_SEUN_OP_RELEASE);
-        assert_eq!(released.len(), 6);
+        assert_eq!(released.len(), 7);
     }
 }

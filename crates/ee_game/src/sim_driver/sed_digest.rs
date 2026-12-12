@@ -1228,6 +1228,15 @@ pub fn form_digest(first: u32, last: u32, group: i32, out: &mut Vec<String>) {
     while i <= last && i < count {
         i += 1;
         let i = i - 1;
+        if snapshot.unit_command.slot == Some(i) {
+            if group <= 0 {
+                let r = snapshot.unit_command.rect;
+                let bounds = rect_text([r.left, r.top, r.right, r.bottom]);
+                let active = u8::from(snapshot.unit_command.active);
+                out.push(format!("  c{i} EEUICCommandUnits id=0x3f7 ix={i} g={toolbar_group} r={bounds} m={active} bg=0,0,0,0 b=0 h=0"));
+            }
+            continue;
+        }
         let selection = [
             (snapshot.object_selection, crate::screens::editor_object::EE_SCREENS_SEOB_SELECT_UNITS),
             (snapshot.unit_selection, 0x3f6),

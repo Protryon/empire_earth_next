@@ -936,15 +936,11 @@ pub(crate) fn hud_op(ctl: Cpp, op: u32, a: i64, f: &[f32]) -> Option<i64> {
                 with_rec!(ctl as usize, CommandUnits, crate::screens::hud_fields::EeScreensCommandUnitsObjects, |r| r
                     .mRotateAction
                     as usize);
-            let sew = with_rec!(act, Action, crate::screens::game_actions::EeScreensGaFields, |r| r.mAction.clone());
-            if let Some(sew) = sew {
-                crate::screens::editor_whole_ffi::ee_screens_sew_rotate(&sew, f[0]);
-            }
+            rotate_units(act, f[0]);
             0
         }
         EE_SCREENS_CU_DELETE => {
-            let id = r::rts(a as usize).mUnitID as i32;
-            sea_new_and_release(crate::screens::editor_whole::EE_SCREENS_SEW_DELETE_UNIT, [id, 0, 0, 0]);
+            delete_unit(a as usize);
             0
         }
         _ => return None,
@@ -1387,10 +1383,21 @@ pub(crate) fn begin_improvement(unit: i64, attribute: i32, buy: bool, game: bool
     }
 }
 
+pub(crate) fn rotate_units(act: usize, angle: f32) {
+    let sew = with_rec!(act, Action, crate::screens::game_actions::EeScreensGaFields, |r| r.mAction.clone());
+    if let Some(sew) = sew {
+        crate::screens::editor_whole_ffi::ee_screens_sew_rotate(&sew, angle);
+    }
+}
+
+pub(crate) fn delete_unit(unit: usize) {
+    let id = r::rts(unit).mUnitID as i32;
+    sea_new_and_release(crate::screens::editor_whole::EE_SCREENS_SEW_DELETE_UNIT, [id, 0, 0, 0]);
+}
+
 /// The arrow's model (`CreateModel(2, 4, 1, 0, 1, 0, "Unit Direction Model", 1)` and the constructor's quad), built
 /// in Rust (R4.5b step 3): its mesh, material 0's ranges, its bounding volumes.
-pub(crate) fn cu_model_new(cu: usize) {
-    use ee_render::gfx::raster::EeGfxModel;
+pub(crate) fn arrow_mesh_model() -> ee_render::gfx::raster::EeGfxModel {
     use ee_render::renderer::built_models::ModelCounts;
     let table = crate::gamecpp::ro_raster::ee_gamecpp_ro_raster();
     let mut x = table.list(false);
@@ -1400,7 +1407,11 @@ pub(crate) fn cu_model_new(cu: usize) {
     x.material_ranges(model, 2, 4);
     x.model_bounds(model);
     x.replay(table);
-    let raw = match model {
+    model
+}
+pub(crate) fn cu_model_new(cu: usize) {
+    use ee_render::gfx::raster::EeGfxModel;
+    let raw = match arrow_mesh_model() {
         EeGfxModel::Built(id) => id.to_raw(),
         EeGfxModel::None | EeGfxModel::Loaded(_) => 0,
     };

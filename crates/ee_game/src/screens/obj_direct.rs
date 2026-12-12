@@ -452,7 +452,9 @@ pub(crate) fn arrow_model(ctl: usize) -> ee_render::gfx::raster::EeGfxModel {
     ee_render::renderer::built_models::BuiltModelId::from_raw(raw).map_or(EeGfxModel::NULL, EeGfxModel::Built)
 }
 pub(crate) fn cu_model_reference(cu: usize) {
-    let model = arrow_model(cu);
+    reference_arrow(arrow_model(cu));
+}
+pub(crate) fn reference_arrow(model: ee_render::gfx::raster::EeGfxModel) {
     if !model.is_null() {
         let table = crate::gamecpp::ro_raster::ee_gamecpp_ro_raster();
         let mut x = table.list(false);
@@ -461,7 +463,9 @@ pub(crate) fn cu_model_reference(cu: usize) {
     }
 }
 pub(crate) fn cu_model_dereference(cu: usize) {
-    let model = arrow_model(cu);
+    release_arrow(arrow_model(cu));
+}
+pub(crate) fn release_arrow(model: ee_render::gfx::raster::EeGfxModel) {
     if !model.is_null() {
         let table = crate::gamecpp::ro_raster::ee_gamecpp_ro_raster();
         let mut x = table.list(false);

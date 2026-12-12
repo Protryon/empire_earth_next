@@ -6,6 +6,8 @@
 //! editor's subclass (`EESEUICCommandUnits`, `mEditor` set) is the same control: its drag rotates the selected units,
 //! its right click without a drag deletes the unit under the mouse.
 
+pub(crate) mod gesture;
+
 use ee_base::math::types::Ge2DPoint;
 use ee_base::math::um::{lrintf, um_arctan2};
 

@@ -1389,6 +1389,7 @@ pub fn draw_frame() {
         // Draw the map lasso above the world but below the editor panels and pointer.
         #[cfg(not(test))]
         if rt.layers.iter().any(|layer| matches!(layer, Screen::EditorTriggers(_) | Screen::ScenarioEditor(_))) {
+            crate::screens::editor_form_ffi::draw_unit_command();
             if let Some(rect) = crate::screens::editor_form_ffi::editor_selection_box() {
                 let lines = ee_render::gfx::select::box_lines(&rect);
                 let segments = lines.points.map(|[a, b]| [a.x, a.y, b.x, b.y]);

@@ -50,7 +50,6 @@ use crate::screens::editor_shells::{
     BUTTON as SH_BUTTON, CHECK as SH_CHECK, COMBO as SH_COMBO, CONTROL as SH_CONTROL, EE_SCREENS_SHELL_COMBO,
     LIST as SH_LIST, RADIO as SH_RADIO,
 };
-use crate::screens::editor_whole::EE_SCREENS_SEW_ROTATE;
 use crate::screens::hud_ctl::{
     ee_screens_rc_control_kind, EE_SCREENS_RC_COMMAND_UNITS, EE_SCREENS_RC_NONE, EE_SCREENS_RC_SELECT_UNITS,
 };
@@ -231,8 +230,8 @@ fn table_data(table: usize) -> ee_ui::tableobj::EeUiControlsTableData {
 
 // ---- Controls ----
 
-/// `new EEUICCommandUnits(form, id, index, listener, editor)`.
-pub(crate) fn make_command_units(form: usize, id: u32, index: u32, listener: usize, editor: bool) -> usize {
+/// `new EEUICCommandUnits(form, id, index, listener)`.
+pub(crate) fn make_command_units(form: usize, id: u32, index: u32, listener: usize) -> usize {
     // SAFETY: zeroed storage initialized immediately below
     unsafe {
         let vp = crate::screens::obj_direct::view_rect();
@@ -252,12 +251,6 @@ pub(crate) fn make_command_units(form: usize, id: u32, index: u32, listener: usi
         ee_screens_command_units(addr_of_mut!((*ctl).fields), ctl.cast(), EE_SCREENS_CU_DO_INIT, 0.0, 0.0);
         (*ctl).head.fields.mDisplayMode = 0; // kDisplayModeHidden
         ee_screens_cu_construct(ctl as usize, listener);
-        if editor {
-            use crate::gamecpp::editor_actions_host::sea_new as ee_screenscpp_sea_new;
-            let zero = [0i32; 4];
-            (*ctl).fields.mEditor = true;
-            (*ctl).objects.mRotateAction = ee_screenscpp_sea_new(EE_SCREENS_SEW_ROTATE, ptr::null_mut(), zero.as_ptr());
-        }
         ctl as usize
     }
 }
@@ -278,7 +271,7 @@ pub(crate) fn ct_new_command_units(manager: usize, table: usize, form: usize) ->
                 Rec::MainFormObjects,
             ))
             .mMouseClick as usize;
-        make_command_units(form, d.fields.id as u32, d.fields.form_index as u32, mouse_click, false)
+        make_command_units(form, d.fields.id as u32, d.fields.form_index as u32, mouse_click)
     }
 }
 

@@ -509,7 +509,6 @@ pub(crate) fn seunx(op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [f32; 4]) 
     let editor = || crate::screens::editor_form_ffi::editor_rust() as usize;
     // SAFETY: p0 the statement's out slot where named
     let slot = |v: usize| unsafe { *(ptr::<usize>(p[0])) = v };
-    let o = p[1] as Cpp;
     match op {
         // ---- the host ops
         EE_SCREENS_SEUN_OP_REDRAW => {
@@ -523,9 +522,6 @@ pub(crate) fn seunx(op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [f32; 4]) 
         }
         EE_SCREENS_SEUN_OP_IN_VIEW => return Some(Ffi.view_contains(f[0], f[1]) as i32),
         // ---- the statements
-        EE_SCREENS_SEUNX_ADD_COMMAND_UNITS => {
-            direct::form_call(o, EeUiFormCall::AddControl, p[2] as isize, 0);
-        }
         EE_SCREENS_SEUNX_RELEASE_ACTION => Ffi.action_dereference(p[1]),
         EE_SCREENS_SEUNX_CLEAR_GHOSTS => {
             crate::gamecpp::world::ee_gamecpp_world_clear_ghosts(crate::gamecpp::records::g_world() as *mut c_void)
@@ -546,6 +542,7 @@ pub(crate) fn seunx(op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [f32; 4]) 
         EE_SCREENS_SEUNX_L_PRESSED => return Some(Ffi.mouse_left_just_pressed() as i32),
         EE_SCREENS_SEUNX_L_RELEASED => return Some(Ffi.mouse_left_just_unpressed() as i32),
         EE_SCREENS_SEUNX_L_DOWN => return Some(Ffi.mouse_left_down() as i32),
+        EE_SCREENS_SEUNX_R_DOWN => return Some(Ffi.mouse_right_down() as i32),
         EE_SCREENS_SEUNX_R_PRESSED => return Some(Ffi.mouse_right_just_pressed() as i32),
         EE_SCREENS_SEUNX_R_RELEASED => return Some(Ffi.mouse_right_just_unpressed() as i32),
         EE_SCREENS_SEUNX_GET_UNIT => slot(Ffi.world_unit(i[0] as u32 as u64)),

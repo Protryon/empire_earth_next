@@ -1,6 +1,4 @@
-//! `extern "C"` for the scenario editor's unit tab whole in Rust (`editor_unit.rs`): the object `EESEUnit` holds,
-//! made, called and freed by it. The shared control ops (below 100) are `ee_screenscpp_sepl`
-//! (`Scenario Editor/EESERBUnitTypes.cpp`), the tab's own `ee_screenscpp_seun` (`Scenario Editor/EESEUnit.cpp`).
+//! Connect the Units tab to placement actions, the world picker and the editor model.
 #![allow(clippy::unnecessary_cast)] // c_long and c_ulong are 32 bits on Windows, 64 on LP64
 
 use core::ffi::c_void;
@@ -200,6 +198,35 @@ fn sew(call: crate::screens::editor_seunx::SewCall) -> i32 {
 }
 
 impl SeplHost for Host {
+    fn command_press(
+        &mut self,
+        listener: usize,
+        at: ee_base::math::types::Ge2DPoint,
+    ) -> Option<ee_base::math::types::Ge3DPoint> {
+        use crate::screens::cu_direct;
+        let hit = cu_direct::point_at(at);
+        if hit.is_none() {
+            cu_direct::execute(listener, None, ee_base::input::ffi::keyboard_modifiers() as u32, None, false);
+        }
+        hit
+    }
+    fn command_target(
+        &mut self,
+        at: ee_base::math::types::Ge2DPoint,
+        height: f32,
+    ) -> (ee_base::math::types::Ge3DPoint, f32) {
+        (crate::screens::cu_direct::ground(at, height), crate::screens::obj_direct::window_size(false) as f32)
+    }
+    fn rotate_units(&mut self, action: usize, angle: f32) {
+        crate::screens::ui15a_direct::rotate_units(action, angle);
+    }
+    fn delete_at_mouse(&mut self) {
+        let unit = crate::screens::tk_direct::pick_at_mouse(0);
+        if unit != 0 {
+            crate::screens::ui15a_direct::delete_unit(unit);
+            crate::gamecpp::unit_dereference(unit as _);
+        }
+    }
     fn unit_view(&mut self) -> ee_base::math::types::GeRectangle {
         crate::screens::obj_direct::view_rect()
     }
@@ -327,8 +354,7 @@ pub const EE_SCREENS_SEUN_GET_FLAGS: u32 = 23;
 pub const EE_SCREENS_SEUN_GET_LISTED_MODE: u32 = 24;
 pub const EE_SCREENS_SEUN_GET_LISTED_SORT: u32 = 25;
 pub const EE_SCREENS_SEUN_GET_LISTED_LAYER: u32 = 26;
-/// `EESEUnit`'s constructor: every control made on `form` from the control index `*index` (advanced); `shell` is
-/// the C++ `EESEUnit` (its build tools). Freed by `ee_screens_seun_free`.
+/// Initialize the Units tab for the live form and reserve its logical replay slots.
 ///
 /// # Safety
 /// `index` points at the form's next control index.

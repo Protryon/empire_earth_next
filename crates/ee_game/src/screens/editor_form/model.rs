@@ -97,6 +97,7 @@ pub(crate) struct EditorModel {
     pub trigger_toolbar: crate::screens::editor_tscreen::TriggerToolbar,
     pub object_fields: crate::screens::editor_object::ObjectFields,
     pub trigger_types: crate::screens::editor_subscreens::TriggerTypes,
+    pub unit_command: crate::screens::command_units::gesture::Gesture,
     pub unit_selection: crate::screens::editor_object::selection::Selection,
     pub object_selection: crate::screens::editor_object::selection::Selection,
     pub object_mode: crate::screens::editor_object::ObjectMode,

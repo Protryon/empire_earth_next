@@ -21,9 +21,8 @@ pub const EE_SCREENS_SEUNX_ACTION_PLACE_UNIT: u32 = 27;
 pub const EE_SCREENS_SEUNX_ACTION_PLACE_GATE: u32 = 28;
 pub const EE_SCREENS_SEUNX_ACTION_PLACE_WALL: u32 = 29;
 pub const EE_SCREENS_SEUNX_ACTION_MOVE_UNIT: u32 = 30;
-/// The command tool on form p1 with click p2.
-pub const EE_SCREENS_SEUNX_COMMAND_UNITS: u32 = 33;
-pub const EE_SCREENS_SEUNX_ADD_COMMAND_UNITS: u32 = 34;
+pub const EE_SCREENS_SEUNX_ACTION_ROTATE: u32 = 31;
+pub const EE_SCREENS_SEUNX_R_DOWN: u32 = 33;
 /// Release action p1.
 pub const EE_SCREENS_SEUNX_RELEASE_ACTION: u32 = 46;
 /// The placement action p1's Rust action (`mAction`); the tab p1's wall start and end (f0, f1), technology, state;
@@ -313,18 +312,12 @@ pub unsafe fn compose(
                 EE_SCREENS_SEUN_ACTION_PLACE_UNIT => EE_SCREENS_SEUNX_ACTION_PLACE_UNIT,
                 EE_SCREENS_SEUN_ACTION_PLACE_GATE => EE_SCREENS_SEUNX_ACTION_PLACE_GATE,
                 EE_SCREENS_SEUN_ACTION_PLACE_WALL => EE_SCREENS_SEUNX_ACTION_PLACE_WALL,
+                EE_SCREENS_SEUN_ACTION_ROTATE => EE_SCREENS_SEUNX_ACTION_ROTATE,
                 _ => EE_SCREENS_SEUNX_ACTION_MOVE_UNIT,
             };
             let a = mk(x, what, 0, 0, [0; 4], z);
             // SAFETY: p0 the op's out slot
             unsafe { put(p[0], 0, a) };
-            0
-        }
-        EE_SCREENS_SEUN_OP_COMMAND_UNITS => {
-            let t = mk(x, EE_SCREENS_SEUNX_COMMAND_UNITS, p[1], p[2], [i[0], 0, 0, 0], z);
-            st(x, EE_SCREENS_SEUNX_ADD_COMMAND_UNITS, p[1], t, [0; 4], z);
-            // SAFETY: p0 the op's out slot
-            unsafe { put(p[0], 0, t) };
             0
         }
         EE_SCREENS_SEUN_OP_RELEASE => {
@@ -467,6 +460,7 @@ pub unsafe fn compose(
                 (EE_SCREENS_SEUNX_L_DOWN, EE_SCREENS_SEUN_MOUSE_L_DOWN),
                 (EE_SCREENS_SEUNX_R_PRESSED, EE_SCREENS_SEUN_MOUSE_R_PRESSED),
                 (EE_SCREENS_SEUNX_R_RELEASED, EE_SCREENS_SEUN_MOUSE_R_RELEASED),
+                (EE_SCREENS_SEUNX_R_DOWN, EE_SCREENS_SEUN_MOUSE_R_DOWN),
             ] {
                 if on(x, s, 0) != 0 {
                     buttons |= bit;
