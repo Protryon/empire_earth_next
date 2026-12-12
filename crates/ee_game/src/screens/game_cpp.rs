@@ -1232,14 +1232,6 @@ shims! {
     fn gt_record_count() -> u32 = crate::gamecpp::stats_history::ee_screenscpp_gt_record_count;
     fn gt_record_name(index: u32, out: EeScreensShimOut) = crate::gamecpp::stats_history::ee_screenscpp_gt_record_name;
     fn gt_map_type(options: usize, out: EeScreensShimOut) = es_direct::gt_map_type;
-    // EEUIFMGStatusBar.cpp's (status_bar_calls.rs)
-    fn sba_bar_delete(bar: usize) = ui15a_direct::sba_bar_delete;
-    fn sba_icon_delete(bar: usize) = ui15a_direct::sba_icon_delete;
-    fn sba_value_delete(bar: usize, which: u32) = ui15a_direct::sba_value_delete;
-    fn sba_base_copy_data(bar: usize) -> i64 = obj_direct::sba_base_copy_data;
-    fn sba_bar_copy_data(bar: usize) -> i64 = obj_direct::sba_bar_copy_data;
-    fn sba_icon_copy_data(bar: usize) -> i64 = tk_direct::sba_icon_copy_data;
-    fn sba_value_copy_data(bar: usize, which: u32) -> i64 = obj_direct::sba_value_copy_data;
     // EEUICCommandUnits.cpp's (command_units_calls.rs)
     // EEScreens.cpp's lobby (lobby_calls.rs)
     fn lobby_header() -> usize = es_direct::lobby_header;
@@ -1681,14 +1673,6 @@ shims! {
     fn up_help_label_set(label: usize, call: usize) = tk_direct::up_help_label_set;
     fn up_bg_opacity(call: usize, opacity: f32) = obj_direct::up_bg_opacity;
     fn up_border_opacity(call: usize, opacity: f32) = tk_direct::up_border_opacity;
-    fn up_bar_enabled(call: usize) -> bool = uit_direct::up_bar_enabled;
-    fn up_bar_pressed(call: usize) -> bool = uit_direct::up_bar_pressed;
-    fn up_has_capture(call: usize) -> bool = tk_direct::up_has_capture;
-    fn up_inside_form_mouse(call: usize) -> bool = obj_direct::up_inside_form_mouse;
-    fn up_inside_location(call: usize) -> bool = obj_direct::up_inside_location;
-    fn up_icon_left(call: usize) -> f32 = obj_direct::up_icon_left;
-    fn up_icon_top(call: usize) -> f32 = obj_direct::up_icon_top;
-    fn up_icon_set_location(call: usize, x: f32, y: f32) = tk_direct::up_icon_set_location;
     // EEUIFMainGame.cpp's unit hack (unit_hack_calls.rs)
     fn uh_class_exists(index: i32) -> bool = uit_direct::uh_class_exists;
     fn uh_class_enabled(index: i32) -> bool = uit_direct::uh_class_enabled;
@@ -1730,10 +1714,6 @@ shims! {
     fn upx_cost_set(call: usize, a: i64, b: i64) = tk_direct::upx_cost_set;
     fn upx_dirty(call: usize, a: i64, b: i64) = obj_direct::upx_dirty;
     fn upx_border_thickness(call: usize, a: i64, b: i64) = tk_direct::upx_border_thickness;
-    fn upx_bar_set_pressed(call: usize, a: i64, b: i64) = uit_direct::upx_bar_set_pressed;
-    fn upx_bar_base_l_down(call: usize) -> i64 = ctl_slots::upx_bar_base_l_down;
-    fn upx_bar_base_l_up(call: usize) -> i64 = ctl_slots::upx_bar_base_l_up;
-    fn upx_bar_base_r_down(call: usize) -> i64 = ctl_slots::upx_bar_base_r_down;
     // the select control's ops (select_units_ops.rs; EEUICSelectUnits::RustOp until UI lane round 16)
     fn uh_class_count() -> i32 = ui14a_direct::uh_class_count;
     fn uh_class_category(index: i32) -> i32 = uit_direct::uh_class_category;
@@ -2034,7 +2014,6 @@ shims! {
     // EEUserInterface.cpp's message host (ui_message_calls.rs)
     fn uim_pause(ui: usize) = ui14a_direct::uim_pause;
     fn uim_resume(ui: usize) = ui14a_direct::uim_resume;
-    fn uim_status_value(form: usize, control: u64, value: i64) = obj_direct::uim_status_value;
     fn uim_resize_game(ui: usize) = ui14a_direct::uim_resize_game;
     fn uim_resize_menu(ui: usize) = ui14a_direct::uim_resize_menu;
     fn uim_screen_active() = uit_direct::uim_screen_active;

@@ -298,7 +298,6 @@ macro_rules! hosts {
 hosts! {
     ee_ui_button_host => [base, media, part, button];
     ee_ui_slider_host => [base, media, slider];
-    ee_ui_status_bar_host => [base, media];
     ee_ui_label_host => [base, media, part, label];
     ee_ui_scroll_bar_host => [base, part, scroll_bar];
     ee_ui_list_host => [base, part, list];

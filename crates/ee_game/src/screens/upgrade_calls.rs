@@ -6,11 +6,10 @@
 use crate::screens::game_cpp::Cpp;
 use crate::screens::upgrade::{
     EE_SCREENS_UP_FIELD_ATTRIBUTE, EE_SCREENS_UP_FIELD_DISABLED, EE_SCREENS_UP_FIELD_EDITOR,
-    EE_SCREENS_UP_FIELD_LAST_MESSAGE, EE_SCREENS_UP_FIELD_LEVEL, EE_SCREENS_UP_OP_BAR_FIELD, EE_SCREENS_UP_OP_BAR_ICON,
-    EE_SCREENS_UP_OP_BAR_INSIDE, EE_SCREENS_UP_OP_BG_OPACITY, EE_SCREENS_UP_OP_BORDER_OPACITY,
-    EE_SCREENS_UP_OP_COST_FACTOR, EE_SCREENS_UP_OP_EDITOR_COMPLEX, EE_SCREENS_UP_OP_FIELD, EE_SCREENS_UP_OP_HELP_LABEL,
-    EE_SCREENS_UP_OP_NODE, EE_SCREENS_UP_OP_SET_FIELD, EE_SCREENS_UP_OP_SOUND, EE_SCREENS_UP_OP_STEP,
-    EE_SCREENS_UP_OP_TEXT_COST,
+    EE_SCREENS_UP_FIELD_LAST_MESSAGE, EE_SCREENS_UP_FIELD_LEVEL, EE_SCREENS_UP_OP_BG_OPACITY,
+    EE_SCREENS_UP_OP_BORDER_OPACITY, EE_SCREENS_UP_OP_COST_FACTOR, EE_SCREENS_UP_OP_EDITOR_COMPLEX,
+    EE_SCREENS_UP_OP_FIELD, EE_SCREENS_UP_OP_HELP_LABEL, EE_SCREENS_UP_OP_NODE, EE_SCREENS_UP_OP_SET_FIELD,
+    EE_SCREENS_UP_OP_SOUND, EE_SCREENS_UP_OP_STEP, EE_SCREENS_UP_OP_TEXT_COST,
 };
 
 /// The technology of a unit type without a class (`EE_SCREENS_UP_OP_NODE`'s: no node).
@@ -72,20 +71,6 @@ pub(crate) fn call<C: Cpp + ?Sized>(c: &mut C, call: usize, op: u32, a: i64, b: 
             c.up_border_opacity(call, float(a));
             0
         }
-        EE_SCREENS_UP_OP_BAR_FIELD => match a {
-            0 => c.up_bar_enabled(call) as i64,
-            1 => c.up_bar_pressed(call) as i64,
-            _ => c.up_has_capture(call) as i64,
-        },
-        EE_SCREENS_UP_OP_BAR_INSIDE => {
-            (if a == 0 { c.up_inside_form_mouse(call) } else { c.up_inside_location(call) }) as i64
-        }
-        EE_SCREENS_UP_OP_BAR_ICON => {
-            // the icon moved by a pixels right and down (the press's offset)
-            let (x, y) = (c.up_icon_left(call), c.up_icon_top(call));
-            c.up_icon_set_location(call, x + a as f32, y + a as f32);
-            0
-        }
         _ => return None,
     })
 }
@@ -122,17 +107,13 @@ mod tests {
     }
 
     #[test]
-    fn the_floats_cross_as_bits_and_the_icon_moves_by_the_offset() {
+    fn the_floats_cross_as_bits() {
         let mut f = Fake::default();
-        f.answer("up_step", &[2]).answer("up_icon_left", &[10]).answer("up_icon_top", &[20]);
+        f.answer("up_step", &[2]);
         assert_eq!(call(&mut f, CALL, EE_SCREENS_UP_OP_STEP, 0x10, 0, 0), Some(2.0f32.to_bits() as i64));
         call(&mut f, CALL, EE_SCREENS_UP_OP_BG_OPACITY, 0.5f32.to_bits() as i64, 0, 0);
-        call(&mut f, CALL, EE_SCREENS_UP_OP_BAR_ICON, 1, 0, 0);
         call(&mut f, CALL, EE_SCREENS_UP_OP_TEXT_COST, 3, 4, 1.5f32.to_bits() as i64);
-        assert!(f.calls().ends_with(
-            "up_bg_opacity(32, 0.5)\nup_icon_left(32)\nup_icon_top(32)\nup_icon_set_location(32, 11.0, 21.0)\n\
-             up_text_cost(32, 3, 4, 1.5)"
-        ));
+        assert!(f.calls().ends_with("up_bg_opacity(32, 0.5)\nup_text_cost(32, 3, 4, 1.5)"));
     }
 
     #[test]
@@ -142,15 +123,13 @@ mod tests {
         call(&mut f, CALL, EE_SCREENS_UP_OP_HELP_LABEL, 0, 0, 0);
         call(&mut f, CALL, EE_SCREENS_UP_OP_HELP_LABEL, 0, 0, 0);
         call(&mut f, CALL, EE_SCREENS_UP_OP_SOUND, 1, 0, 0);
-        call(&mut f, CALL, EE_SCREENS_UP_OP_BAR_FIELD, 2, 0, 0);
-        call(&mut f, CALL, EE_SCREENS_UP_OP_BAR_INSIDE, 1, 0, 0);
         call(&mut f, CALL, EE_SCREENS_UP_OP_EDITOR_COMPLEX, 0, 0, 0);
         call(&mut f, CALL, EE_SCREENS_UP_OP_COST_FACTOR, 5, 0, 0);
         call(&mut f, CALL, EE_SCREENS_UP_OP_BORDER_OPACITY, 0, 0, 0);
         assert_eq!(
             f.calls(),
-            "up_help_label(32)\nup_help_label(32)\nup_help_label_set(80, 32)\nup_sound(1)\nup_has_capture(32)\n\
-             up_inside_location(32)\nup_editor_complex(32)\nup_cost_factor(32, 5)\nup_border_opacity(32, 0.0)"
+            "up_help_label(32)\nup_help_label(32)\nup_help_label_set(80, 32)\nup_sound(1)\n\
+             up_editor_complex(32)\nup_cost_factor(32, 5)\nup_border_opacity(32, 0.0)"
         );
         assert_eq!(call(&mut f, CALL, 0xffff, 0, 0, 0), None);
     }

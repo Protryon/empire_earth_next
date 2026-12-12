@@ -136,8 +136,6 @@ pub mod scrollbarobj;
 pub(crate) mod scrolling;
 pub(crate) use ee_base::plat_ui::slider;
 pub mod sliderobj;
-pub(crate) mod status;
-pub mod statusobj;
 #[cfg(test)]
 mod tableobj;
 pub use ee_base::plat_ui::text;

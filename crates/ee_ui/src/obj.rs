@@ -190,7 +190,7 @@ pub enum EeUiOp {
     /// Part `a`'s virtual `SetBgOpacity(f[0])`.
     PartSetBgOpacity = 62,
 
-    // ---- UIStatusBar (its two rhombi stay C++ members: 0 the bar, 1 its copy; its texts by address)
+    // ---- Shared rhombus and text operations.
     /// *Pure*: rhombus `a`'s `GetRectangle()` -> `f`.
     RhombusRect = 70,
     /// Rhombus `a`'s `SetRectangle(f)`.

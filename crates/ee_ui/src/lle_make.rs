@@ -34,15 +34,13 @@ use crate::lle_control::{delete_control_rust, ee_ui_control_construct, free_box,
 use crate::lle_edit::ee_ui_edit_host;
 use crate::lle_hosts::{
     ee_ui_button_host, ee_ui_label_host, ee_ui_list_host, ee_ui_scroll_bar_host, ee_ui_slider_host,
-    ee_ui_status_bar_host,
 };
 use crate::rect::{UiPoint, UiRect};
 use crate::scrollbarobj::{ee_ui_scroll_bar_layout, ee_ui_scroll_bar_new, EeUiScrollBar};
 use crate::sliderobj::{ee_ui_slider_new, EeUiSlider};
-use crate::statusobj::{ee_ui_status_bar_new, EeUiStatusBar};
 
 /// `UIControl` + typed shared `Arc<T>` (`UIButton`, `UISlider`, `UIScrollBar`, `UITextLabel`,
-/// `UIStatusBar`, `UIEditBox`, and their zero-member subclasses).
+/// `UIEditBox`, and their zero-member subclasses).
 #[repr(C)]
 struct RustControlObj<T> {
     head: RustControlHead,
@@ -389,24 +387,6 @@ pub unsafe fn make_control(m: &EeUiTableMake) -> *mut c_void {
                 );
                 (*ctl).head.fields.mControlKind = EeUiControlKind::Slider;
                 (*ctl).rust = Some(ee_ui_slider_new(ctl.cast(), Some(ee_ui_slider_host), m.style as u32));
-                ctl.cast()
-            }
-            K::StatusBar => {
-                let ctl =
-                    Box::into_raw(Box::new(RustControlObj::<EeUiStatusBar> { head: core::mem::zeroed(), rust: None }));
-                init_head::<RustControlObj<EeUiStatusBar>>(
-                    ctl.cast(),
-                    addr_of_mut!((*ctl).head),
-                    UIControlType::kControlTypeStatusBar,
-                    m.id,
-                    rect,
-                    form,
-                    m.index,
-                    m.border,
-                    0,
-                );
-                (*ctl).head.fields.mControlKind = EeUiControlKind::StatusBar;
-                (*ctl).rust = Some(ee_ui_status_bar_new(ctl.cast(), Some(ee_ui_status_bar_host), m.border));
                 ctl.cast()
             }
             K::TextLabel => {

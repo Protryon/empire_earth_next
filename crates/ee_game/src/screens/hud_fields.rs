@@ -25,18 +25,6 @@ pub struct EeScreensUpgradeFields {
     pub mDisabled: bool,
 }
 
-/// The editor's status button owns the icon, two values and a bar.
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub struct EeScreensStatusBarFields {
-    pub mIcon: *mut c_void,
-    pub mValue: *mut c_void,
-    pub mValue2: *mut c_void,
-    pub mBar: *mut c_void,
-    /// the icon is moved by (1, 1)
-    pub mPressed: bool,
-    pub mEnabled: bool,
-}
-
 /// `EEUISCIFormManager`'s flags and its open files (ee/EEUISCIFormManager.h).
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct EeScreensSciFormFields {

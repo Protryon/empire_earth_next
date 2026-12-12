@@ -3,8 +3,7 @@
 //! (`ee_rust_init`).
 //!
 //! - the shells (`EEUIShell`): the Rust kind's override when its mask has the slot (shells_ffi.rs);
-//! - the improvement buttons (`EEUIBUpgrade`, the attribute button, the status bar): the subclass kinds' masked
-//!   slots, then the improvement button's own (upgrade.rs, over its call record);
+//! - the improvement button and its editor attribute subclass (upgrade.rs).
 
 use core::ffi::c_void;
 
@@ -13,7 +12,6 @@ use ee_ui::controlobj::{EeUiControlFields, EeUiControlKind as K, EeUiControlSlot
 use crate::screens::hud_direct::CppWide;
 use crate::screens::hud_fields::EeScreensUpgradeCallObjects;
 use crate::screens::shells::*;
-use crate::screens::upgrade::*;
 
 /// The kind's override of the slot (`None`: the kind's base's body runs).
 #[allow(clippy::not_unsafe_ptr_arg_deref)]
@@ -25,7 +23,7 @@ pub(crate) fn slot(k: K, r: *mut EeUiControlFields, s: S, a: isize, _b: isize, f
     }
     match k {
         K::RustControl => rust_control(s),
-        K::Upgrade | K::Attribute | K::MgStatusBar => upgrade(k, ctl, s, a, x, y),
+        K::Upgrade | K::Attribute => upgrade(k, ctl, s, a, x, y),
         _ => None,
     }
 }
@@ -42,7 +40,6 @@ pub(crate) fn drop(k: K, r: *mut EeUiControlFields) {
         return;
     }
     match k {
-        K::MgStatusBar => crate::screens::status_bar_calls::ffi::ee_screens_sba_destroy(c),
         _ => {}
     }
 }
@@ -125,36 +122,15 @@ fn with_upgrade_call<R>(
     r
 }
 
-/// The improvement buttons' overrides: a subclass kind's masked slots, then the improvement button's own.
+/// Attribute buttons inherit just the improvement button's copy operation.
 fn upgrade(k: K, ctl: *mut c_void, s: S, a: isize, x: f32, y: f32) -> Option<isize> {
-    use crate::screens::upgrade_ffi as up;
-    let btn = ctl as usize;
-    if k != K::Upgrade {
-        let uk = if k == K::Attribute { EE_SCREENS_UPK_ATTRIBUTE } else { EE_SCREENS_UPK_STATUS_BAR };
-        let has = |v: u32| (upk_mask(uk) >> v) & 1 != 0;
-        let masked = |v: u32| Some(up::ee_screens_upk_virtual(btn, uk, v, core::ptr::null_mut(), 0) as isize);
-        let bar = |which: u32, loc: Option<[f32; 2]>| {
-            Some(with_upgrade_call(ctl, core::ptr::null_mut(), false, loc, |c| {
-                up::ee_screens_upk_virtual(btn, uk, EE_SCREENS_UPV_MOUSE, c, which)
-            }) as i32 as isize)
-        };
-        return match s {
-            S::CopyData if has(EE_SCREENS_UPV_COPY_DATA) => masked(EE_SCREENS_UPV_COPY_DATA),
-            S::MouseLButtonDown if has(EE_SCREENS_UPV_MOUSE) => bar(EE_SCREENS_UP_BAR_L_DOWN, None),
-            S::MouseLButtonUp if has(EE_SCREENS_UPV_MOUSE) => bar(EE_SCREENS_UP_BAR_L_UP, None),
-            S::MouseMove if has(EE_SCREENS_UPV_MOUSE) => bar(EE_SCREENS_UP_BAR_MOVE, Some([x, y])),
-            S::MouseRButtonDown if has(EE_SCREENS_UPV_MOUSE) => bar(EE_SCREENS_UP_BAR_R_DOWN, None),
-            S::MouseRButtonUp if has(EE_SCREENS_UPV_MOUSE) => bar(EE_SCREENS_UP_BAR_R_UP, None),
-            // the attribute button's tab slots and keyboard are inert
-            S::TabbedTo | S::TabbedFrom | S::UpdateKeyboard if has(EE_SCREENS_UPV_TABS) => Some(0),
-            _ => None,
-        };
+    if k == K::Attribute {
+        match s {
+            S::CopyData => (),
+            S::TabbedTo | S::TabbedFrom | S::UpdateKeyboard => return Some(0),
+            _ => return None,
+        }
     }
-    upgrade_own(ctl, s, a, x, y)
-}
-
-/// The improvement button's own members (`EEUIBUpgrade`'s overrides without a subclass kind's mask).
-pub(crate) fn upgrade_own(ctl: *mut c_void, s: S, a: isize, x: f32, y: f32) -> Option<isize> {
     use crate::screens::hud_bodies_ffi as upb;
     use crate::screens::upgrade_ffi as up;
     let btn = ctl as usize;
@@ -277,18 +253,4 @@ pub(crate) fn upx_base_move(call: usize, _a: i64, _b: i64) -> i64 {
 pub(crate) fn upx_help_text(call: usize, _a: i64, _b: i64) {
     let (btn, text) = up_call(call);
     ee_ui::ctlslots::slot_of(btn, S::GetHelpString, text as isize, 0, &ee_ui::ctlslots::NO_F);
-}
-/// `UPX_BUTTON->UIButton::MouseLButtonDown()`.
-pub(crate) fn upx_bar_base_l_down(call: usize) -> i64 {
-    ee_ui::ctlslots::base_of(up_call(call).0, K::Button, S::MouseLButtonDown, 0, 0, &ee_ui::ctlslots::NO_F) as i32
-        as i64
-}
-/// `UPX_BUTTON->UIButton::MouseLButtonUp()`.
-pub(crate) fn upx_bar_base_l_up(call: usize) -> i64 {
-    ee_ui::ctlslots::base_of(up_call(call).0, K::Button, S::MouseLButtonUp, 0, 0, &ee_ui::ctlslots::NO_F) as i32 as i64
-}
-/// `UPX_BUTTON->EEUIBUpgrade::MouseRButtonDown()`: the improvement button's own press (Fixed: the original's
-/// qualified call still asked the status bar's mask, which sent it back to the bar's handler).
-pub(crate) fn upx_bar_base_r_down(call: usize) -> i64 {
-    upgrade_own(up_call(call).0, S::MouseRButtonDown, 0, 0.0, 0.0).unwrap_or(0) as i64
 }

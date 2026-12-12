@@ -98,9 +98,8 @@ pub enum EeUiControlKind {
     TextLabel,
     TLScrolling,
     Slider,
-    // 12 was the line graph. Preserve the remaining class numbers.
-    StatusBar = 13,
-    ScrollBar,
+    // Preserve class numbers after retiring the line graph (12) and progress bar (13).
+    ScrollBar = 14,
     // 15 was UIBitmap.
     /// `UIListBox<T>` (its own kinds: listobj.rs `EeUiListKind`).
     ListBox = 16,
@@ -111,7 +110,6 @@ pub enum EeUiControlKind {
     // Keep the remaining tags stable after retiring the world input controls.
     Upgrade = 26,
     Attribute,
-    MgStatusBar,
     // Preserve remaining shell discriminants after retiring the button shells.
     ShellList = 40,
     // Preserve the discriminant after retiring the edit and slider shells.
@@ -125,13 +123,13 @@ impl EeUiControlKind {
         Some(match self {
             K::Plain => return None,
             K::BlinkingButton | K::Upgrade => K::Button,
-            K::Button | K::EditBox | K::TextLabel | K::Slider | K::StatusBar => K::Plain,
+            K::Button | K::EditBox | K::TextLabel | K::Slider => K::Plain,
             K::ScrollBar | K::ListBox | K::RustControl => K::Plain,
             K::TLScrolling => K::TextLabel,
             K::LBString => K::ListBox,
             K::ShellList => K::LBString,
             K::ShellControl => K::RustControl,
-            K::Attribute | K::MgStatusBar => K::Upgrade,
+            K::Attribute => K::Upgrade,
         })
     }
 
@@ -159,14 +157,12 @@ impl EeUiControlKind {
             K::TextLabel => "UITextLabel",
             K::TLScrolling => "UITLScrolling",
             K::Slider => "UISlider",
-            K::StatusBar => "UIStatusBar",
             K::ScrollBar => "UIScrollBar",
             K::ListBox => "UIListBox<class UWideString>",
             K::LBString | K::ShellList => "UILBString",
             K::RustControl | K::ShellControl => "EEUIRustControl",
             K::Upgrade => "EEUIBUpgrade",
             K::Attribute => "EEUIFMGAttribute",
-            K::MgStatusBar => "EEUIFMGStatusBar",
         }
     }
 

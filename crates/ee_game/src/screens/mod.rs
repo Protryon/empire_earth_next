@@ -481,7 +481,6 @@ pub(crate) mod screens_more_calls;
 pub(crate) mod select_units_ops;
 #[cfg(not(test))]
 pub(crate) mod startup_files;
-pub(crate) mod status_bar_calls;
 pub(crate) mod status_box_calls;
 pub(crate) mod status_button_calls;
 pub(crate) mod str_direct;

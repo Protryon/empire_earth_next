@@ -1964,7 +1964,7 @@ pub(crate) fn md_preview(call: usize) {
     );
 }
 
-// ---- Batch 3: PanelGroups, MainGroup, StatusBar, StatusBox, StatusButton
+// ---- Batch 3: PanelGroups, MainGroup and StatusBox
 
 /// `ee_units_stats_value(gWorld.GetCurrentPlayer()->mSavedGroups.mStats, 5, 1)`.
 pub(crate) fn group_conversions() -> i32 {
@@ -2114,27 +2114,6 @@ pub(crate) fn mg_player_unit(id: u32) -> usize {
 
 pub(crate) fn mg_verify(line: i64) {
     ee_base::error::verify("EEUserInterface.cpp", line as i32 as u32, "false");
-}
-
-pub(crate) fn sba_bar_delete(bar: usize) {
-    let p = with_rec!(bar, StatusBar, crate::screens::hud_fields::EeScreensStatusBarFields, |f| f.mBar);
-    direct::control_delete(p);
-}
-
-pub(crate) fn sba_icon_delete(bar: usize) {
-    let p = with_rec!(bar, StatusBar, crate::screens::hud_fields::EeScreensStatusBarFields, |f| f.mIcon);
-    direct::control_delete(p);
-}
-
-pub(crate) fn sba_value_delete(bar: usize, which: u32) {
-    let p = with_rec!(bar, StatusBar, crate::screens::hud_fields::EeScreensStatusBarFields, |f| {
-        if which == 0 {
-            f.mValue
-        } else {
-            f.mValue2
-        }
-    });
-    direct::control_delete(p);
 }
 
 fn box_call<'a>(call: usize) -> &'a mut crate::screens::hud_direct::BoxCallHead {
