@@ -371,7 +371,7 @@ pub(crate) unsafe fn main_form(
                 EE_SCREENS_MF_BASE_CLOSE => EeUiFormCall::Close,
                 EE_SCREENS_MF_BASE_UPDATE_MOUSE => EeUiFormCall::UpdateMouse,
                 EE_SCREENS_MF_BASE_UPDATE_KEYBOARD => EeUiFormCall::UpdateKeyboard,
-                _ => EeUiFormCall::DrawPolygons,
+                _ => return None,
             };
             let r = direct::form_call(form, call, 0, 0) as i32 as i64;
             // the four void members answer 0

@@ -22,7 +22,7 @@ pub const GROUND_SHADOWS: u8 = 2;
 pub const UNITS: u8 = 3;
 /// EEROWater (gU565350): the water's animation and draw.
 pub const WATER: u8 = 4;
-/// EEROUserInterface (gU56534C): the UI's frame data, polygons and text.
+/// EEROUserInterface (gU56534C): frame data and the depth clears under HUD panels.
 pub const USER_INTERFACE: u8 = 5;
 
 /// EEROTerrain's `mGridMode` (0 off; non-zero: RenderScene draws the terrain grid).
@@ -74,8 +74,6 @@ pub fn pass(kind: u8, which: u32) {
         (WATER, 2) => ro_views::ee_gamecpp_wa_render_scene(),
         (USER_INTERFACE, 0) => ro_views::ee_gamecpp_gu_frame_starting(),
         (USER_INTERFACE, 1) => ro_views::ee_gamecpp_gu_scene_starting(),
-        (USER_INTERFACE, 2) => ro_views::ee_gamecpp_gu_render_scene(),
-        (USER_INTERFACE, 3) => crate::screens::ui_objects::draw_form_text(),
         _ => {}
     }
 }

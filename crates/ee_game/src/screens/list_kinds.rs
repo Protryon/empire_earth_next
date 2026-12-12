@@ -261,7 +261,6 @@ fn main_game_slot(form: *mut c_void, slot: ee_ui::formobj::EeUiFormSlot) -> Opti
         S::UpdateKeyboard => mf::EE_SCREENS_MF_DO_KEYBOARD,
         S::UpdateMouse => mf::EE_SCREENS_MF_DO_MOUSE,
         S::Close => mf::EE_SCREENS_MF_DO_CLOSE,
-        S::DrawPolygons => mf::EE_SCREENS_MF_DO_DRAW,
         S::Open => mf::EE_SCREENS_MF_DO_OPEN,
         S::CopyData => 0,
         // the form's destructor body (its actions, groups, poll and unit hack)

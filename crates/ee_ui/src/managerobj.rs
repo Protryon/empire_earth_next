@@ -13,8 +13,7 @@
 //! (`manager.rs`), the music and the IME (`manager_media.rs`); this object is their host.
 //!
 //! The game and manager share the recursive frame lock while processing UI events and copying
-//! frame data. The manager owns a separate draw lock. Only the original C++ replay models the
-//! copy lock as a second manager-owned section.
+//! frame data. Only the original C++ replay uses a separate draw pass and draw lock.
 
 use core::ffi::{c_char, c_void};
 use std::collections::VecDeque;
@@ -204,7 +203,9 @@ const RELEASES: [Bitmap; BITMAPS] = [
 ];
 
 /// `kBlendSrcAlpha`, `kBlendInvSrcAlpha`.
+#[cfg(test)]
 const BLEND_SRC_ALPHA: isize = 4;
+#[cfg(test)]
 const BLEND_INV_SRC_ALPHA: isize = 5;
 
 // MgrFormCall's calls
@@ -215,7 +216,9 @@ const F_DEACTIVATE: isize = 3;
 const F_CLEAR_CLIPS: isize = 4;
 const F_ALL_DIRTY: isize = 5;
 const F_COPY: isize = 6;
+#[cfg(test)]
 const F_DRAW_POLYGONS: isize = 7;
+#[cfg(test)]
 const F_DRAW_TEXT: isize = 8;
 const F_UPDATE_KEYBOARD: isize = 9;
 const F_UPDATE_MOUSE: isize = 10;
@@ -227,7 +230,9 @@ const R_ADD_CLIP: isize = 2;
 const R_RELAYOUT: isize = 3;
 const R_MOUSE_LOCATION: isize = 4;
 // MgrCandidateCall's
+#[cfg(test)]
 const C_DRAW_POLYGONS: isize = 0;
+#[cfg(test)]
 const C_DRAW_TEXT: isize = 1;
 const C_CLOSE: isize = 2;
 const C_COPY: isize = 3;
@@ -237,11 +242,13 @@ const C_DELETE: isize = 4;
 struct State {
     #[cfg(test)]
     lock: isize,
+    #[cfg(test)]
     draw_lock: isize,
     stack: Vec<isize>,
     forms: Vec<isize>,
     visible: Vec<isize>,
     events: VecDeque<(usize, usize, usize)>,
+    #[cfg(test)]
     copied: Vec<isize>,
     fonts: Vec<isize>,
     /// The track's lower-cased name (bytes, no NUL).
@@ -310,11 +317,13 @@ impl EeUiManager {
         let s = State {
             #[cfg(test)]
             lock: 0,
+            #[cfg(test)]
             draw_lock: 0,
             stack: Vec::new(),
             forms: Vec::new(),
             visible: Vec::new(),
             events: VecDeque::new(),
+            #[cfg(test)]
             copied: Vec::new(),
             fonts: Vec::new(),
             music_name: Vec::new(),
@@ -354,26 +363,28 @@ impl EeUiManager {
         self.host.op_f(op, a, b, c, 0, &mut f)
     }
 
-    fn enter(&self, draw: bool) {
-        if draw {
-            self.op(Op::FormLockEnter, self.with(|s| s.draw_lock), 0, 0, 0);
-        } else {
-            #[cfg(not(test))]
-            ee_base::plat_ui::frame::enter();
-            #[cfg(test)]
-            self.op(Op::FormLockEnter, self.with(|s| s.lock), 0, 0, 0);
-        }
+    fn enter(&self) {
+        #[cfg(not(test))]
+        ee_base::plat_ui::frame::enter();
+        #[cfg(test)]
+        self.op(Op::FormLockEnter, self.with(|s| s.lock), 0, 0, 0);
     }
 
-    fn leave(&self, draw: bool) {
-        if draw {
-            self.op(Op::FormLockLeave, self.with(|s| s.draw_lock), 0, 0, 0);
-        } else {
-            #[cfg(not(test))]
-            ee_base::plat_ui::frame::leave();
-            #[cfg(test)]
-            self.op(Op::FormLockLeave, self.with(|s| s.lock), 0, 0, 0);
-        }
+    fn leave(&self) {
+        #[cfg(not(test))]
+        ee_base::plat_ui::frame::leave();
+        #[cfg(test)]
+        self.op(Op::FormLockLeave, self.with(|s| s.lock), 0, 0, 0);
+    }
+
+    #[cfg(test)]
+    fn enter_draw(&self) {
+        self.op(Op::FormLockEnter, self.with(|s| s.draw_lock), 0, 0, 0);
+    }
+
+    #[cfg(test)]
+    fn leave_draw(&self) {
+        self.op(Op::FormLockLeave, self.with(|s| s.draw_lock), 0, 0, 0);
     }
 
     fn top(&self) -> isize {
@@ -385,9 +396,9 @@ impl EeUiManager {
         {
             let lock = self.op(Op::MgrLockNew, 81, 0, 0, 0);
             self.with(|s| s.lock = lock);
+            let draw_lock = self.op(Op::MgrLockNew, 82, 0, 0, 0);
+            self.with(|s| s.draw_lock = draw_lock);
         }
-        let draw_lock = self.op(Op::MgrLockNew, 82, 0, 0, 0);
-        self.with(|s| s.draw_lock = draw_lock);
         let texture = self.op(Op::MgrTextureLoad, 0, 0, 0, 0);
         self.with(|s| s.texture = texture);
         let size = self.host.get_point(Op::MgrTextureSize, texture);
@@ -410,10 +421,11 @@ impl EeUiManager {
     /// released, the forms and hot keys deleted, the candidate window deleted (the C++ then deletes the database).
     fn release(&self) {
         manager_media::remove_and_stop_sound_instance(&mut Media { m: self, args: 0 });
-        let (draw_lock, texture, bitmaps) = self.with(|s| (s.draw_lock, s.texture, s.bitmaps));
+        let (texture, bitmaps) = self.with(|s| (s.texture, s.bitmaps));
         #[cfg(test)]
         self.op(Op::MgrLockDelete, self.with(|s| s.lock), 0, 0, 0);
-        self.op(Op::MgrLockDelete, draw_lock, 0, 0, 0);
+        #[cfg(test)]
+        self.op(Op::MgrLockDelete, self.with(|s| s.draw_lock), 0, 0, 0);
         self.op(Op::MgrTextureRelease, texture, 0, 0, 0);
         for b in RELEASES {
             self.op(Op::BitmapRelease, bitmaps[b as usize], 0, 0, 0);
@@ -437,13 +449,15 @@ impl EeUiManager {
         self.op(Op::MgrCandidateCall, candidate, C_DELETE, 0, 0);
     }
 
-    /// `Push`, `Pop`, `PopTo` and `SwapForm`: the body inside both locks -> OK.
+    /// `Push`, `Pop`, `PopTo` and `SwapForm`: the body under the frame lock -> OK.
     fn locked(&self, body: impl FnOnce(&mut Stack)) -> isize {
-        self.enter(false);
-        self.enter(true);
+        self.enter();
+        #[cfg(test)]
+        self.enter_draw();
         body(&mut Stack(self));
-        self.leave(true);
-        self.leave(false);
+        #[cfg(test)]
+        self.leave_draw();
+        self.leave();
         0
     }
 
@@ -461,11 +475,13 @@ impl EeUiManager {
             manager::redraw_all(&mut Stack(self));
         }
         let mut result = 0;
+        #[cfg(test)]
         self.with(|s| s.copied.clear());
         let mut i = 0;
         while let Some(form) = self.with(|s| s.visible.get(i).copied()) {
             result = self.op(Op::MgrFormCall, form, F_COPY, 0, 0);
             // the original pushed mVisibleForms[i] read again after the copy
+            #[cfg(test)]
             self.with(|s| {
                 let again = at(&s.visible, i);
                 s.copied.push(again)
@@ -475,11 +491,12 @@ impl EeUiManager {
         manager_media::copy_candidate_window(&mut Media { m: self, args: 0 }, result as i32) as isize
     }
 
-    pub fn draw_polygons(&self) -> isize {
+    #[cfg(test)]
+    fn draw_polygons(&self) -> isize {
         let blending = self.op(Op::MgrBlending, 0, 0, 0, 0);
         let (source, destination) = (blending as u64 & 0xffff_ffff, blending as u64 >> 32);
         self.op(Op::MgrSetBlending, BLEND_SRC_ALPHA, BLEND_INV_SRC_ALPHA, 0, 0);
-        self.enter(true);
+        self.enter_draw();
         let mut result = 0;
         let mut i = 0;
         while let Some(form) = self.with(|s| s.copied.get(i).copied()) {
@@ -496,14 +513,15 @@ impl EeUiManager {
         if draw {
             result = self.op(Op::MgrCandidateCall, candidate, C_DRAW_POLYGONS, 0, 0);
         }
-        self.leave(true);
+        self.leave_draw();
         self.op(Op::MgrSetBlending, source as isize, destination as isize, 0, 0);
         result
     }
 
-    pub fn draw_text(&self) -> isize {
+    #[cfg(test)]
+    fn draw_text(&self) -> isize {
         let mut result = 0;
-        self.enter(true);
+        self.enter_draw();
         let mut i = 0;
         while let Some(form) = self.with(|s| s.copied.get(i).copied()) {
             if self.op(Op::MgrFormUseGdi, form, 0, 0, 0) != 0 {
@@ -516,7 +534,7 @@ impl EeUiManager {
         if draw {
             result = self.op(Op::MgrCandidateCall, candidate, C_DRAW_TEXT, 0, 0);
         }
-        self.leave(true);
+        self.leave_draw();
         result
     }
 
@@ -532,7 +550,7 @@ impl EeUiManager {
     /// update is forced.
     fn update_keyboard(&self) -> isize {
         let mut result = 0;
-        self.enter(false);
+        self.enter();
         let top = self.top();
         if top != 0
             && (self.op(Op::MgrKeyboardShouldUpdate, 0, 0, 0, 0) != 0
@@ -542,7 +560,7 @@ impl EeUiManager {
             self.op(Op::MgrHotKeyPoll, 0, 0, 0, 0);
             result = self.op(Op::MgrFormCall, top, F_UPDATE_KEYBOARD, 0, 0);
         }
-        self.leave(false);
+        self.leave();
         result
     }
 
@@ -550,7 +568,7 @@ impl EeUiManager {
     /// forced.
     fn update_mouse(&self, p: UiPoint) -> isize {
         let mut result = 0;
-        self.enter(false);
+        self.enter();
         let top = self.top();
         if top != 0
             && !self.with(|s| s.top_covered)
@@ -561,18 +579,18 @@ impl EeUiManager {
             self.op_f(Op::MgrFormRectCall, top, R_MOUSE_LOCATION, 0, [p.x, p.y, 0.0, 0.0]);
             result = self.op(Op::MgrFormCall, top, F_UPDATE_MOUSE, 0, 0);
         }
-        self.leave(false);
+        self.leave();
         result
     }
 
     fn update_translated_key(&self, key: isize, repeat: isize) -> isize {
         let mut result = 0;
-        self.enter(false);
+        self.enter();
         let top = self.top();
         if top != 0 && (repeat as i16) < 0x10 {
             result = self.op(Op::MgrTranslatedKey, top, key, repeat, 0);
         }
-        self.leave(false);
+        self.leave();
         result
     }
 
@@ -607,10 +625,10 @@ impl EeUiManager {
 
     fn finish_update(&self) {
         self.with(|s| s.force_update = false);
-        self.enter(false);
+        self.enter();
         manager::process_all_events(&mut Events(self));
         manager_media::update_music(&mut Media { m: self, args: 0 });
-        self.leave(false);
+        self.leave();
     }
 
     fn bitmap(&self, i: isize) -> isize {
@@ -697,9 +715,9 @@ impl EeUiManager {
             #[cfg(test)]
             C::LockForCopy => {
                 if a == 0 {
-                    self.enter(false)
+                    self.enter()
                 } else {
-                    self.leave(false)
+                    self.leave()
                 }
             }
             C::OpenCandidateWindow => {
@@ -712,9 +730,9 @@ impl EeUiManager {
             C::Push => return self.locked(|h| manager::push(h, a as Form)),
             #[cfg(test)]
             C::RedrawAll => {
-                self.enter(false);
+                self.enter();
                 manager::redraw_all(&mut Stack(self));
-                self.leave(false);
+                self.leave();
             }
             #[cfg(test)]
             C::RelayoutAllForms => self.relayout_all_forms(),
@@ -808,6 +826,7 @@ impl StackHost for Stack<'_> {
         self.0.with(|s| at(&s.forms, i)) as Form
     }
     fn copied_clear(&mut self) {
+        #[cfg(test)]
         self.0.with(|s| s.copied.clear())
     }
     fn rect(&self, form: Form) -> UiRect {
@@ -945,19 +964,19 @@ impl MusicHost for Media<'_> {
         self.m.op_f(Op::MgrSoundParameters, i as isize, 0, 0, [volume, 0.0, 0.0, 0.0]);
     }
     fn lock(&mut self) {
-        self.m.enter(false)
+        self.m.enter()
     }
     fn unlock(&mut self) {
-        self.m.leave(false)
+        self.m.leave()
     }
 }
 
 impl ImeHost for Media<'_> {
     fn lock(&mut self) {
-        self.m.enter(false)
+        self.m.enter()
     }
     fn unlock(&mut self) {
-        self.m.leave(false)
+        self.m.leave()
     }
     fn has_form(&self) -> bool {
         self.m.top() != 0

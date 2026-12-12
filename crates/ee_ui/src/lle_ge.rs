@@ -10,7 +10,7 @@ use core::ffi::c_void;
 
 use ee_base::fs::cppfile::{ee_fs_file_close, ee_fs_file_open, ee_fs_file_read, ee_fs_read_ulong};
 use ee_base::fs::spec::EeFsSpec;
-use ee_render::dx7::rastobj::{ee_dx7r_set_blending, EeDx7Rasterizer};
+use ee_render::dx7::rastobj::EeDx7Rasterizer;
 use ee_render::ge::bmpobj::{
     ee_ge_bmp_getf, ee_ge_bmp_quad, ee_ge_bmp_set_texture, ee_ge_bmp_set_values, ee_ge_bmp_stretch, ee_ge_bmp_texture,
     EeGeBitmap, EeGeBmpFloat, EeGeBmpQuadCall,
@@ -119,17 +119,6 @@ pub(crate) fn window_width(w: usize) -> u32 {
 pub(crate) fn window_height(w: usize) -> u32 {
     // SAFETY: a live GEWindow
     unsafe { ee_ge_win_size(plain(w), true) as u32 }
-}
-/// `m->GetRasterizer()->GetBlending(source, destination, m->GetScreen())`.
-///
-/// # Safety
-/// The outs are writable.
-pub(crate) unsafe fn mgr_blending(m: usize, source: EeUiShimULongOut, destination: EeUiShimULongOut) {
-    // SAFETY: the contract; the manager's rasterizer
-    unsafe {
-        *source.0 = (*rast_screen(m)).blend_source;
-        *destination.0 = (*rast_screen(m)).blend_destination;
-    }
 }
 /// `m->GetRasterizer()->GetScreen(m->GetScreen())->GetTextureManager()` (`GetTextureManager(screen)` is the same).
 pub(crate) fn mgr_texture_manager(m: usize) -> usize {
@@ -307,12 +296,6 @@ ops! {
     /// The window's size of the form `o`'s manager.
     form_window_width => |o, a, b, c, d, f| window_size(form_mgr(o as usize), false);
     form_window_height => |o, a, b, c, d, f| window_size(form_mgr(o as usize), true);
-    /// `ee_dx7r_set_blending(m->GetRasterizer()->mDX7, a, b, m->GetScreen())` (o the manager).
-    mgr_set_blending => |o, a, b, c, d, f| {
-        let dx7 = *((mgr_call(o as usize, M::Rasterizer) as *const *mut EeDx7Rasterizer).add(1));
-        ee_dx7r_set_blending(dx7, a as u32, b as u32, screen(o as usize));
-        0
-    };
     /// `*(GE2DPoint*)f = (the manager's drag bar bitmap's x scale, y scale)` (o the slider).
     slider_drag_bar_scale => |o, a, b, c, d, f| {
         let bar = bmp(direct::manager_call(ctl_mgr(o as usize) as Cpp, M::Bitmap, 10, 0, 0) as usize);

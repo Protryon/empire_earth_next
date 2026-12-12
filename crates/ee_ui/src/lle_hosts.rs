@@ -277,15 +277,14 @@ fn mgr_form_call(o: *mut c_void, a: isize, b: isize, c: isize, d: isize, f: &mut
         4 => return chains::mgr_form_clear_clips(o, a, b, c, d, f),
         5 => return chains::mgr_form_all_dirty(o, a, b, c, d, f),
         6 => S::CopyData,
-        7 => S::DrawPolygons,
-        8 => S::DrawText,
         9 => S::UpdateKeyboard,
         10 => S::UpdateMouse,
-        _ => {
+        11 => {
             // SAFETY: the host contract: `a` is a live Rust-allocated `UIForm*`
             unsafe { crate::formobj::drop_form(a as *mut c_void) };
             return 0;
         }
+        _ => return 0,
     };
     // SAFETY: the host contract: `a` a live form
     let r = unsafe { crate::formobj::ee_ui_form_virtual(a as *mut c_void, slot, 0, 0, core::ptr::null_mut()) };

@@ -885,8 +885,6 @@ shims! {
     fn mf_media_load(rec: usize) = ui14a_direct::mf_media_load;
     fn mf_old_media_unload(rec: usize) = ui14a_direct::mf_old_media_unload;
     fn shell_op(control: usize, op: u32) = tk_direct::shell_op;
-    fn mf_background(rec: usize, id: u32) -> usize = tk_direct::mf_background;
-    fn background_draw(background: usize) = tk_direct::background_draw;
     fn mf_fps(rec: usize) -> f32 = ui15a_direct::mf_fps;
     // EEUIShell.cpp's (shell_calls.rs)
     fn shell_text_fg(control: usize, which: u32, red: f32, green: f32, blue: f32) = ui15a_direct::shell_text_fg;

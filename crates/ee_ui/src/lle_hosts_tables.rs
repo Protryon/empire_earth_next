@@ -107,7 +107,6 @@ tables! {
     manager {
         MgrFormRect => x chains::mgr_form_rect,
         MgrFormId => x chains::mgr_form_id,
-        MgrFormUseGdi => x chains::mgr_form_use_gdi,
         MgrFormKeyboard => x chains::mgr_form_keyboard,
         MgrFormMouse => x chains::mgr_form_mouse,
         MgrFormCall => x mgr_form_call,
@@ -120,10 +119,8 @@ tables! {
         MgrMouseShouldUpdate => x input::mouse_should_update,
         MgrHotKeyPoll => x polls::hot_key,
         MgrHotKeysDelete => x chains::mgr_hot_keys_delete,
-        MgrSetBlending => x crate::lle_cpp::gecalls::mgr_set_blending,
         MgrTextureRelease => x chains::texture_release_a,
         BitmapRelease => x chains::ref_release_a,
-        MgrLockDelete => x own::lock_delete,
         FormLockEnter => x own::lock_enter,
         FormLockLeave => x own::lock_leave,
         MgrSoundStop => x crate::lle_cpp::gecalls::mgr_sound_stop,
