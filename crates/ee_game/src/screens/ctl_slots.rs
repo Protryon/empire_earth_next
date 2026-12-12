@@ -53,7 +53,6 @@ pub(crate) fn drop(k: K, r: *mut EeUiControlFields) {
         return;
     }
     match k {
-        K::RustControl => crate::screens::hud_draw::ee_screens_hud_draw_free(ctl),
         K::CommandUnits => {
             let action =
                 with_rec!(c, CommandUnits, CuF, |r| core::mem::replace(&mut r.mRotateAction, core::ptr::null_mut()));

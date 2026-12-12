@@ -1,8 +1,4 @@
-//! Immediate GE drawing for the toolkit, HUD and font bitmaps.
-//!
-//! Bitmap, line and rhombus draws use the registered DX7 rasterizer. Clipped text uses the font
-//! bitmap when present, otherwise it draws on the designated surface or the screen's secondary
-//! surface. Unclipped text draws onto the font bitmap's surface.
+//! Immediate bitmap and line drawing through the registered DX7 rasterizer.
 //!
 //! A replay uses its own host and never registers game drawing. In that case [`ready`] is false
 //! and temporary [`Shape`]s are unavailable.
@@ -63,31 +59,8 @@ pub struct Target {
 pub enum Cmd {
     /// A `GEBitmap*`.
     Bitmap(usize),
-    /// A `GERhombus*`.
-    Rhombus(usize),
     /// A `GELine` array and its count.
     Lines(usize, u32),
-    /// A `GEText*` clipped to the rectangle, on a surface (0: the screen's secondary surface).
-    TextClipped { text: usize, clip: GeRectangle, surface: usize },
-    /// A `GEText*` on a surface.
-    Text { text: usize, surface: usize },
-}
-
-/// Text backed by a font bitmap is drawn through its atlas. Only ordinary text needs a surface.
-#[derive(Debug, PartialEq, Eq)]
-enum ClippedTarget {
-    FontBitmap(usize),
-    Surface(usize),
-}
-
-fn clipped_target(bitmap: usize, surface: usize, secondary: impl FnOnce() -> usize) -> ClippedTarget {
-    if bitmap != 0 {
-        ClippedTarget::FontBitmap(bitmap)
-    } else if surface != 0 {
-        ClippedTarget::Surface(surface)
-    } else {
-        ClippedTarget::Surface(secondary())
-    }
 }
 
 /// Draw one command immediately. Without a live backend the original host returns zero.
@@ -108,58 +81,21 @@ pub fn draw(t: Target, cmd: &Cmd) -> i32 {
 
 #[cfg(not(test))]
 fn draw_direct(t: Target, cmd: &Cmd) -> i32 {
-    use crate::dx7::draw_ffi::{
-        ee_dx7r_draw_bitmap, ee_dx7r_draw_lines, ee_dx7r_draw_rhombus, ee_dx7r_draw_text, ee_dx7r_draw_text_clipped,
-    };
+    use crate::dx7::draw_ffi::{ee_dx7r_draw_bitmap, ee_dx7r_draw_lines};
     use crate::dx7::rastobj::EeDx7Rasterizer;
-    use crate::dx7::surfobj::ee_dx7sf_gx;
-    use crate::ge::smallobj::{ee_ge_font_bitmap, ee_ge_text_font};
-    let r = match cmd {
-        Cmd::Bitmap(_) | Cmd::Rhombus(_) | Cmd::Lines(_, _) => {
-            let dx7 = direct_of(t.rasterizer);
-            if dx7 == 0 {
-                return 0;
-            }
-            dx7 as *mut EeDx7Rasterizer
-        }
-        Cmd::Text { .. } | Cmd::TextClipped { .. } => core::ptr::null_mut(),
-    };
+    let r = direct_of(t.rasterizer) as *mut EeDx7Rasterizer;
+    if r.is_null() {
+        return 0;
+    }
     // SAFETY: the registered rasterizer and command objects live through this synchronous call.
-    // Bitmap and surface handles refer to counted objects. Text and rasterizer handles are plain.
+    // Bitmaps are counted objects. Primitive handles are plain.
     unsafe {
         match *cmd {
             Cmd::Bitmap(bitmap) => {
                 let rust: *mut EeGeBitmap = cppobj::counted(bitmap);
                 ee_dx7r_draw_bitmap(r, t.screen, rust.cast())
             }
-            Cmd::Rhombus(shape) => ee_dx7r_draw_rhombus(r, t.screen, shape as *mut c_void),
             Cmd::Lines(lines, count) => ee_dx7r_draw_lines(r, t.screen, lines as *mut c_void, count),
-            Cmd::TextClipped { text, clip, surface } => {
-                let font = ee_ge_text_font(cppobj::plain(text));
-                let fb = ee_ge_font_bitmap(cppobj::counted(font as usize));
-                let text = text as *mut c_void;
-                let target = clipped_target(fb as usize, surface, || {
-                    (*crate::ge::rastobj::ee_ge_rast_screen(cppobj::plain(t.rasterizer), t.screen)).secondary_surface
-                        as usize
-                });
-                match target {
-                    ClippedTarget::FontBitmap(bitmap) => crate::ge::fbobj::ee_ge_fb_draw(
-                        cppobj::counted(bitmap),
-                        text,
-                        &clip,
-                        t.rasterizer as *mut c_void,
-                        0,
-                    ),
-                    ClippedTarget::Surface(surface) => {
-                        let gx = ee_dx7sf_gx(cppobj::counted(surface));
-                        ee_dx7r_draw_text_clipped(text, core::ptr::from_ref(&clip).cast(), gx)
-                    }
-                }
-            }
-            Cmd::Text { text, surface } => {
-                let gx = ee_dx7sf_gx(cppobj::counted(surface));
-                ee_dx7r_draw_text(text as *mut c_void, core::ptr::null(), gx)
-            }
         }
     }
 }
@@ -167,42 +103,31 @@ fn draw_direct(t: Target, cmd: &Cmd) -> i32 {
 /// A colour (`GEColor`: red, green, blue).
 pub type Color = [f32; 3];
 
-/// A rhombus or line made in Rust: a C++ `GERhombus`/`GELine` in layout (the Rust object's pointer
+/// A temporary line with a C++ `GELine` in layout (the Rust object's pointer
 /// in a cell of its own, whose address is the C++ object's), destroyed on drop.
 pub struct Shape {
     cell: Box<*mut EeGePrim>,
-    vertices: u32,
 }
 
 impl Shape {
-    fn make(make: impl FnOnce(EeGeBmpHostFn, *mut c_void) -> *mut EeGePrim, vertices: u32) -> Option<Shape> {
+    /// A temporary line using the registered vertex host.
+    pub fn line() -> Option<Shape> {
         let host = *VERTEX_HOST.get()?;
         let mut cell = Box::new(core::ptr::null_mut::<EeGePrim>());
         let owner = core::ptr::from_mut(&mut *cell).cast::<c_void>();
-        *cell = make(host, owner);
-        Some(Shape { cell, vertices })
+        // SAFETY: the registered vertex host uses this stable cell until the line is dropped.
+        *cell = unsafe { ee_ge_prim_new(host, owner, EeGePrimKind::Line) };
+        Some(Shape { cell })
     }
 
-    /// `GERhombus()`: white, opaque, empty (None without the game's vertex host).
-    pub fn rhombus() -> Option<Shape> {
-        // SAFETY: the host is the game's GEVertexHost
-        Self::make(|h, o| unsafe { ee_ge_prim_new(h, o, EeGePrimKind::Rhombus) }, 4)
-    }
-
-    /// `GELine()`.
-    pub fn line() -> Option<Shape> {
-        // SAFETY: as rhombus
-        Self::make(|h, o| unsafe { ee_ge_prim_new(h, o, EeGePrimKind::Line) }, 2)
-    }
-
-    /// The C++ object's address (`GERhombus*`, `GELine*`).
+    /// The C++ object's address (`GELine*`).
     pub fn handle(&self) -> usize {
         core::ptr::from_ref(&*self.cell) as usize
     }
 
     /// `SetColor`: every vertex.
     pub fn set_color(&mut self, color: Color) -> &mut Self {
-        for i in 0..self.vertices {
+        for i in 0..2 {
             // SAFETY: a live primitive; the colour lives for the call
             unsafe { ee_ge_prim_vertex(*self.cell, EeGeBmpOp::VertexSetColor, i, color.as_ptr().cast_mut().cast()) };
         }
@@ -211,24 +136,11 @@ impl Shape {
 
     /// `SetOpacity`: every vertex.
     pub fn set_opacity(&mut self, opacity: f32) -> &mut Self {
-        for i in 0..self.vertices {
+        for i in 0..2 {
             // SAFETY: a live primitive
             unsafe { ee_ge_prim_set_opacity(*self.cell, i, opacity) };
         }
         self
-    }
-
-    /// `GERhombus::SetRectangle` (unrotated).
-    pub fn set_rectangle(&mut self, rect: GeRectangle) -> &mut Self {
-        // SAFETY: a live rhombus; the rectangle lives for the call
-        unsafe { ee_ge_prim_place(*self.cell, &rect, 0.0) };
-        self
-    }
-
-    /// `GERhombus::GetRectangle`.
-    pub fn rectangle(&self) -> GeRectangle {
-        // SAFETY: a live rhombus
-        unsafe { *ee_ge_prim_rectangle(*self.cell) }
     }
 
     /// `SetStartPoint` / `SetEndPoint` (a line's vertex 0 / 1).
@@ -353,26 +265,6 @@ pub unsafe fn bitmap_set_opacity(handle: usize, opacity: f32) {
 
 // ---- the C++'s immediates: a temporary primitive drawn once (the C++ built it on its stack)
 
-/// A rectangle filled with a colour at an opacity (`GERhombus r; r.SetColor; r.SetRectangle; r.SetOpacity;
-/// Draw(&r)`) -> the draw's result.
-pub unsafe fn ee_ge_draw2d_fill(
-    rasterizer: *mut c_void,
-    screen: u32,
-    rect: *const GeRectangle,
-    color: *const f32,
-    opacity: f32,
-) -> i32 {
-    let (rect, color) = (*rect, [*color, *color.add(1), *color.add(2)]);
-    fill(Target { rasterizer: rasterizer as usize, screen }, rect, color, opacity)
-}
-
-/// [`ee_ge_draw2d_fill`] in Rust.
-pub fn fill(t: Target, rect: GeRectangle, color: Color, opacity: f32) -> i32 {
-    let Some(mut r) = Shape::rhombus() else { return 0 };
-    r.set_color(color).set_rectangle(rect).set_opacity(opacity);
-    draw(t, &Cmd::Rhombus(r.handle()))
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -380,29 +272,11 @@ mod tests {
     #[test]
     fn without_a_renderer_every_command_is_a_noop() {
         assert!(!ready());
-        assert!(Shape::rhombus().is_none());
         assert!(Shape::line().is_none());
         let t = Target { rasterizer: 0x1000, screen: 1 };
-        let clip = GeRectangle { bottom: 4.0, left: 1.0, right: 3.0, top: 2.0 };
-        for cmd in [
-            Cmd::Rhombus(0x2000),
-            Cmd::Bitmap(1),
-            Cmd::Lines(2, 3),
-            Cmd::TextClipped { text: 7, clip, surface: 0 },
-            Cmd::TextClipped { text: 7, clip, surface: 11 },
-            Cmd::Text { text: 3, surface: 11 },
-        ] {
+        for cmd in [Cmd::Bitmap(1), Cmd::Lines(2, 3)] {
             assert_eq!(draw(t, &cmd), 0, "{cmd:?}");
         }
-    }
-
-    #[test]
-    fn clipped_text_uses_the_font_bitmap_then_the_requested_surface_then_the_screen() {
-        let unused = || panic!("unexpected screen lookup");
-        assert_eq!(clipped_target(5, 7, unused), ClippedTarget::FontBitmap(5));
-        assert_eq!(clipped_target(5, 0, unused), ClippedTarget::FontBitmap(5));
-        assert_eq!(clipped_target(0, 7, unused), ClippedTarget::Surface(7));
-        assert_eq!(clipped_target(0, 0, || 9), ClippedTarget::Surface(9));
     }
 
     #[test]

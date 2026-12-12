@@ -1351,17 +1351,6 @@ shims! {
     fn gb_set_color(bg: usize, color: usize) = uit_direct::gb_set_color;
     fn gb_set_scale_x(bg: usize, scale: f32) = uit_direct::gb_set_scale_x;
     fn gb_set_scale_y(bg: usize, scale: f32) = uit_direct::gb_set_scale_y;
-    fn gb_rasterizer(bg: usize) -> usize = uit_direct::gb_rasterizer;
-    fn gb_screen(bg: usize) -> u32 = uit_direct::gb_screen;
-    fn gb_color(bg: usize) -> usize = uit_direct::gb_color;
-    fn gb_opacity(bg: usize) -> f32 = uit_direct::gb_opacity;
-    fn gb_bitmap(bg: usize) -> usize = tk_direct::gb_bitmap;
-    fn gb_stretch(bitmap: usize, t0: f32, t1: f32, t2: f32, t3: f32, d0: f32, d1: f32, d2: f32, d3: f32, cell: u32, screen: u32) = obj_direct::gb_stretch;
-    fn gb_coordinates_load(bitmap: usize) = obj_direct::gb_coordinates_load;
-    fn gb_coordinates_set(bitmap: usize, a: u32, b: u32, c: u32, d: u32) = obj_direct::gb_coordinates_set;
-    fn gb_swap_scale(bitmap: usize) = obj_direct::gb_swap_scale;
-    fn gb_bitmap_at(bitmap: usize, x: f32, y: f32) = obj_direct::gb_bitmap_at;
-    fn gb_draw(bg: usize, bitmap: usize, screen: u32) -> i64 = obj_direct::gb_draw;
     fn gb_base_open(bg: usize) = es_direct::gb_base_open;
     fn gb_window_width() -> f32 = obj_direct::gb_window_width;
     fn gb_window_height() -> f32 = obj_direct::gb_window_height;
@@ -1581,9 +1570,6 @@ shims! {
     fn sba_bar_top(bar: usize) -> f32 = obj_direct::sba_bar_top;
     fn sba_bar_bottom(bar: usize) -> f32 = obj_direct::sba_bar_bottom;
     fn sba_closest_font(height: u32) -> usize = obj_direct::sba_closest_font;
-    fn sba_font_has_bitmap(font: usize) -> bool = tk_direct::sba_font_has_bitmap;
-    fn sba_form_gdi(form: usize) -> bool = obj_direct::sba_form_gdi;
-    fn sba_font_bitmap_new(font: usize, form: usize) = ui_make::sba_font_bitmap_new;
     fn sba_font_dereference(font: usize) = obj_direct::ref_release;
     fn sba_value_new(bar: usize, which: u32, font: usize, form: usize, left: f32, top: f32, right: f32, bottom: f32) = obj_direct::sba_value_new;
     fn sba_value_verify(bar: usize) = ui15a_direct::sba_value_verify;
@@ -2063,9 +2049,6 @@ shims! {
     fn sh_left_down(control: usize) -> bool = obj_direct::sh_left_down;
     fn sh_has_capture(control: usize) -> bool = obj_direct::sh_has_capture;
     fn sh_paint_area(paint: usize, left: i32, top: i32, right: i32, bottom: i32) -> i64 = ui14a_direct::sh_paint_area;
-    fn sh_rasterizer(control: usize) -> usize = obj_direct::sh_rasterizer;
-    fn sh_screen_index(control: usize) -> u32 = obj_direct::sh_screen_index;
-    fn sh_copied_draw_rectangle(control: usize) -> usize = obj_direct::sh_copied_draw_rectangle;
     // EEUIEScenarioIntroEvents.cpp's (sci_calls.rs)
     fn sci_map(m: usize) -> usize = scr_rec::sci_map;
     fn sci_file(m: usize) -> usize = scr_rec::sci_file;
@@ -2384,7 +2367,7 @@ shims! {
     fn pt_sound() = uit_sound::pt_sound;
     fn pt_new_bitmap(p: usize) = obj_direct::pt_new_bitmap;
     fn pt_bitmap_location(p: usize, x: f32, y: f32) = obj_direct::pt_bitmap_location;
-    fn pt_draw_init(p: usize, rect: EeScreensShimF32Out) = uit_direct::pt_draw_init;
+    fn pt_bar_width(p: usize, bar: usize, width: f32) = uit_direct::pt_bar_width;
     fn pt_new_text(p: usize, height: f32) = obj_direct::pt_new_text;
     fn pt_text_align_right(p: usize) = obj_direct::pt_text_align_right;
     fn pt_text_transparent(p: usize) = obj_direct::pt_text_transparent;
@@ -2782,13 +2765,6 @@ shims! {
     fn sf_text_new(font: usize) -> usize = obj_direct::text_new;
     fn sf_table_setup_text(table: usize, text: usize) = ui15a_direct::sf_table_setup_text;
     fn sf_text_at_top_left(text: usize, control: usize) = obj_direct::sf_text_at_top_left;
-    fn bars_rhombus_new() -> usize = tk_direct::bars_rhombus_new;
-    fn bars_rhombus_free(rhombus: usize) = tk_direct::bars_rhombus_free;
-    fn bars_rhombus_color(rhombus: usize, red: f32, green: f32, blue: f32) = tk_direct::bars_rhombus_color;
-    fn bars_copy_text_rect(control: usize, out: EeScreensShimF32Out) = ui15a_direct::bars_copy_text_rect;
-    fn bars_line_height(control: usize) -> u64 = ui15a_direct::bars_line_height;
-    fn bars_rhombus_rect(rhombus: usize, left: f32, top: f32, right: f32, bottom: f32) = tk_direct::bars_rhombus_rect;
-    fn bars_draw(control: usize, rhombus: usize) -> i64 = tk_direct::bars_draw;
     fn sf_icon_bar_new(table: usize, form: usize) -> usize = ui_make::sf_icon_bar_new;
     fn sf_chat_line_new(table: usize, form: usize, opacity_bits: i64) -> usize = ui_make::sf_chat_line_new;
     // the HUD classes' bodies (hud_bodies.rs, UI lane round 12)

@@ -30,7 +30,8 @@
 pub mod bitmap;
 pub mod bmpobj;
 pub mod cppobj;
-pub mod fbobj;
+#[cfg(test)]
+mod fbobj;
 pub mod font;
 pub mod font_ffi;
 pub mod game_hosts;

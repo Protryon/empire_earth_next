@@ -281,9 +281,8 @@ pub mod editor_whole;
 pub(crate) mod editor_whole_ffi;
 pub(crate) mod editor_world;
 pub mod factories;
-pub mod frame;
-#[cfg(not(test))]
-mod frame_ffi;
+#[cfg(test)]
+mod frame;
 pub mod game_actions;
 #[cfg(test)]
 mod game_actions_cpp_consts_tests;

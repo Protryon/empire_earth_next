@@ -74,8 +74,5 @@ fn a_button_press_marks_it_and_closes_its_form() {
         vec![(EE_SCREENS_SH_BASE + EE_SCREENS_SV_BUTTON_UP, 0, 0), (EE_SCREENS_SH_CLOSE_FORM, 0, 0)]
     );
     assert!(b.dialog_pressed());
-    // the draw tints the copied rectangle before the base's draw
-    shell.ops.borrow_mut().clear();
-    b.virt(&c, EE_SCREENS_SV_DRAW_POLYGONS, 0, 0, &mut f);
-    assert_eq!(shell.ops.borrow()[0], (EE_SCREENS_SH_FILL, 0, 0));
+    assert_eq!(b.overrides() & (1 << EE_SCREENS_SV_DRAW_POLYGONS), 0);
 }

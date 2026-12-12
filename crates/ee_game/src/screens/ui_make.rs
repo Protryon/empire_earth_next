@@ -25,7 +25,7 @@ use ee_ui::controlobj::EeUiControlKind;
 use ee_ui::direct::{self, Cpp};
 use ee_ui::formobj::{
     ee_ui_form_free, ee_ui_form_kind, ee_ui_form_new, ee_ui_form_new_db, ee_ui_form_set_kind, ee_ui_form_virtual,
-    EeUiFormCall, EeUiFormKind, EeUiFormSlot, FormRef,
+    EeUiFormKind, EeUiFormSlot, FormRef,
 };
 use ee_ui::ids::UIControlType;
 use ee_ui::listobj::EeUiListKind;
@@ -1175,15 +1175,6 @@ pub(crate) fn mg_hot_key_event_new(button: usize, pressed: bool) -> usize {
         button,
         usize::from(pressed),
     ) as usize
-}
-
-pub(crate) fn sba_font_bitmap_new(font: usize, form: usize) {
-    let mgr = direct::form_call(form as Cpp, EeUiFormCall::Manager, 0, 0) as Cpp;
-    let rast = direct::manager_call(mgr, EeUiManagerCall::Rasterizer, 0, 0, 0) as *mut c_void;
-    let screen = direct::manager_call(mgr, EeUiManagerCall::Screen, 0, 0, 0) as u32;
-    // SAFETY: live rasterizer and font; release the initial reference immediately as C++ did
-    let fb = unsafe { ee_render::ge::cppobj::made::font_bitmap_make(rast, font as *mut c_void, screen) };
-    crate::screens::obj_direct::ref_release(fb as usize);
 }
 
 pub(crate) fn uim_delete_wstring(text: usize) {

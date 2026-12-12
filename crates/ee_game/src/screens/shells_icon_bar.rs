@@ -25,7 +25,6 @@ pub const EE_SCREENS_SH_SIZE: u32 = 0xbd;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum IconBarOp {
     CopyData,
-    Draw,
     MouseLUp,
     MouseRUp,
     MouseMove,
@@ -84,7 +83,6 @@ impl IconBarFfi for Ffi {
                 record_icon_bar(state, false);
                 r
             }
-            IconBarOp::Draw => icon_bar_ffi::draw(state, ctl),
             IconBarOp::MouseLUp => icon_bar_ffi::mouse_l_up(state, ctl),
             IconBarOp::MouseRUp => icon_bar_ffi::mouse_r_up(state, ctl),
             IconBarOp::MouseMove => icon_bar_ffi::mouse_move(state, ctl),
@@ -129,7 +127,6 @@ impl<F: IconBarFfi> Kind for IconBarKind<F> {
     }
     fn overrides(&self) -> u64 {
         (1 << EE_SCREENS_SV_COPY_DATA)
-            | (1 << EE_SCREENS_SV_DRAW_POLYGONS)
             | (1 << EE_SCREENS_SV_MOUSE_L_DOWN)
             | (1 << EE_SCREENS_SV_MOUSE_L_UP)
             | (1 << EE_SCREENS_SV_MOUSE_MOVE)
@@ -146,7 +143,6 @@ impl<F: IconBarFfi> Kind for IconBarKind<F> {
     fn virt(&self, c: &Ctx, v: u32, a: i64, b: i64, f: &mut [f32; 4]) -> i64 {
         match v {
             EE_SCREENS_SV_COPY_DATA => self.with_state(IconBarOp::CopyData, c.ctl),
-            EE_SCREENS_SV_DRAW_POLYGONS => self.with_state(IconBarOp::Draw, c.ctl),
             EE_SCREENS_SV_MOUSE_L_UP => self.with_state(IconBarOp::MouseLUp, c.ctl),
             EE_SCREENS_SV_MOUSE_R_UP => self.with_state(IconBarOp::MouseRUp, c.ctl),
             EE_SCREENS_SV_MOUSE_MOVE => self.with_state(IconBarOp::MouseMove, c.ctl),
@@ -230,14 +226,14 @@ mod tests {
         let mut f = [0.0; 4];
         k.op(&c, EE_SCREENS_SKOP_IB_ICON_RECT, 0, 0, &mut f);
         assert_eq!(f, [1.0, 2.0, 300.0, 40.0]);
-        assert_eq!(k.virt(&c, EE_SCREENS_SV_DRAW_POLYGONS, 0, 0, &mut f), 42);
+        assert_eq!(k.virt(&c, EE_SCREENS_SV_COPY_DATA, 0, 0, &mut f), 42);
         assert_eq!(k.virt(&c, EE_SCREENS_SV_MOUSE_R_DOWN, 0, 0, &mut f), 0);
         k.op(&c, EE_SCREENS_SKOP_IB_UPDATE, 0, 0, &mut f);
         k.free(&c);
         k.free(&c);
         assert_eq!(
             *r.calls.borrow(),
-            vec![(Some(IconBarOp::Draw), 0x77), (Some(IconBarOp::Update), 0x77), (None, 0x77)]
+            vec![(Some(IconBarOp::CopyData), 0x77), (Some(IconBarOp::Update), 0x77), (None, 0x77)]
         );
         assert!(r.ops.borrow().contains(&crate::screens::shells_paint::EE_SCREENS_SH_CAPTURE_MOUSE));
         assert_eq!(r.ops.borrow().iter().filter(|&&o| o == EE_SCREENS_SH_IB_FREE).count(), 2);

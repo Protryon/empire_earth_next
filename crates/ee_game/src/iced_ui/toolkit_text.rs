@@ -392,10 +392,10 @@ impl ControlFont {
     }
 }
 
-/// The toolkit's drop-shadow offset in logical pixels at 1x scale (`ee_render::dx7::draw2d::text_draw`: 1 px down-right).
+/// The toolkit's drop-shadow offset in logical pixels at 1x scale (`DX7DrawTextPlat`: 1 px down-right).
 pub const SHADOW_OFFSET: iced_core::Vector = iced_core::Vector::new(1.0, 1.0);
 
-/// The toolkit's drop-shadow offset in logical pixels at DPI `scale` (`ee_render::dx7::draw2d::text_draw`:
+/// The toolkit's drop-shadow offset in logical pixels at DPI `scale` (`DX7DrawTextPlat`:
 /// `round(scale).max(1)` physical pixels down-right, converted to logical pixels by dividing by `scale`).
 pub fn shadow_offset(scale: f32) -> iced_core::Vector {
     let s = if scale > 1.0 { scale } else { 1.0 };
@@ -403,7 +403,7 @@ pub fn shadow_offset(scale: f32) -> iced_core::Vector {
     iced_core::Vector::new(logical, logical)
 }
 
-/// The toolkit's drop-shadow colour for foreground `color` (`ee_render::dx7::draw2d::text_draw`: solid black
+/// The toolkit's drop-shadow colour for foreground `color` (`DX7DrawTextPlat`: solid black
 /// when `r + g + b > 0.1`, solid white otherwise).
 pub fn shadow_color(color: Color) -> Color {
     if color.r + color.g + color.b > 0.1 {

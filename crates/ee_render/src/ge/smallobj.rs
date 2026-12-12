@@ -164,6 +164,7 @@ pub struct EeGeFont {
     quality: u32,
     style: u32,
     /// `mFontBitmap` (referenced).
+    #[cfg(test)]
     bitmap: usize,
     size: u32,
     height: i32,
@@ -192,16 +193,27 @@ pub unsafe fn ee_ge_font_new(
     if font != 0 {
         cell = host.op(EeGeObjOp::PlatFontHeight, font, 0, 0) as i32;
     }
-    Box::into_raw(Box::new(EeGeFont { host, name, font, quality, style, bitmap: 0, size, height: cell }))
+    Box::into_raw(Box::new(EeGeFont {
+        host,
+        name,
+        font,
+        quality,
+        style,
+        #[cfg(test)]
+        bitmap: 0,
+        size,
+        height: cell,
+    }))
 }
 
-/// `~GEFont`: the platform font destroyed, the font bitmap released, then the name.
+/// `~GEFont`: the platform font destroyed, then the name.
 ///
 /// # Safety
 /// `p` is from `ee_ge_font_new`; it is not used again.
 pub unsafe fn ee_ge_font_destroy(p: *mut EeGeFont) {
     let f = Box::from_raw(p);
     f.host.op(EeGeObjOp::PlatFontDestroy, f.font, 0, 0);
+    #[cfg(test)]
     if f.bitmap != 0 {
         f.host.op(EeGeObjOp::RefDereference, f.bitmap, 0, 0);
     }
@@ -221,6 +233,7 @@ pub unsafe fn ee_ge_font_compare(p: *const EeGeFont, name: *const c_void, style:
 ///
 /// # Safety
 /// `p` is live; `bitmap` is a font bitmap.
+#[cfg(test)]
 pub unsafe fn ee_ge_font_set_bitmap(p: *mut EeGeFont, bitmap: *mut c_void) {
     (*p).bitmap = bitmap as usize;
     cppobj::reference(bitmap as usize);
@@ -230,6 +243,7 @@ pub unsafe fn ee_ge_font_set_bitmap(p: *mut EeGeFont, bitmap: *mut c_void) {
 ///
 /// # Safety
 /// `p` is live.
+#[cfg(test)]
 pub unsafe fn ee_ge_font_bitmap(p: *const EeGeFont) -> *mut c_void {
     (*p).bitmap as *mut c_void
 }
@@ -383,21 +397,6 @@ pub unsafe fn ee_ge_text_set_font(p: *mut EeGeText, font: *mut c_void) {
 pub unsafe fn ee_ge_text_set_text(p: *mut EeGeText, text: *const c_void) {
     let t = &mut *p;
     cppobj::wstr_assign(t.text, text as usize);
-    compute_extent(t);
-}
-
-/// `SetText(UWideString(utf8))`: a temporary wide string of the UTF-8 text assigned, the extent measured again (the
-/// font bitmap's cells, `fbobj.rs`).
-///
-/// # Safety
-/// `p` is live; `utf8` is NUL-terminated.
-pub(crate) unsafe fn text_set_utf8(p: *mut EeGeText, utf8: *const std::ffi::c_char) {
-    let t = &mut *p;
-    let bytes = std::ffi::CStr::from_ptr(utf8).to_bytes();
-    let mut temp = ee_base::ustring::EeUWideString::new();
-    temp.assign_bytes(bytes);
-    cppobj::wstr(t.text).assign_from(&temp);
-    temp.free_buffer();
     compute_extent(t);
 }
 

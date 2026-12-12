@@ -723,10 +723,12 @@ pub enum EeUiOp {
     /// *Pure*: form `a`'s `GetDesignedHeight()`.
     TblFormDesignedHeight = 464,
     /// *Pure*: form `a`'s `GetUseGDIForText()`.
+    #[cfg(test)]
     TblFormGdi = 465,
     /// *Pure*: font `a`'s `GetHeight()`.
     TblFontHeight = 466,
     /// *Pure*: whether font `a` has its `GetFontBitmap()`.
+    #[cfg(test)]
     TblFontHasBitmap = 467,
     /// *Pure*: string `a`'s `GetLength()`.
     #[cfg(test)]
@@ -763,6 +765,7 @@ pub enum EeUiOp {
     /// Font `a`'s `Dereference()`.
     TblFontRelease = 484,
     /// `new GEFontBitmap(the rasterizer, font a, the screen)`.
+    #[cfg(test)]
     TblFontBitmapNew = 485,
     /// The table's `CreateNormalBitmap` (a 0), `CreatePressedBitmap` (1) or `CreateFocusedBitmap` (2) over `f` -> the
     /// bitmap or NULL.
@@ -832,6 +835,7 @@ pub enum EeUiOp {
     /// are its other virtuals on the record's host).
     CtlTabbedTo = 534,
     /// The rasterizer's `Draw(the copied background rhombus, the screen)` (`UIControl::DrawPolygons`, UI round 16).
+    #[cfg(test)]
     CtlDrawCopiedBg = 535,
     /// The virtual `DrawBorder(f, a)` -> its result.
     CtlVirtDrawBorder = 536,
@@ -992,7 +996,7 @@ impl EeUiOp {
     pub fn is_pure(self) -> bool {
         use EeUiOp::*;
         #[cfg(test)]
-        if matches!(self, MgrFormUseGdi | MgrBlending) {
+        if matches!(self, MgrFormUseGdi | MgrBlending | TblFormGdi | TblFontHasBitmap) {
             return true;
         }
         matches!(
@@ -1089,9 +1093,7 @@ impl EeUiOp {
                 | TblFormById
                 | TblFormExclusive
                 | TblFormDesignedHeight
-                | TblFormGdi
                 | TblFontHeight
-                | TblFontHasBitmap
                 | TblStringLength
                 | CtlFormControl
                 | CtlSlotLeftDown

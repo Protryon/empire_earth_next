@@ -298,8 +298,6 @@ ops! {
     tbl_form_exclusive => |o, a, b, f| bl(form_call(p(a), F::UseExclusiveCoords, 0, 0));
     /// `TF->GetDesignedHeight()`.
     tbl_form_designed_height => |o, a, b, f| ul(form_call(p(a), F::DesignedHeight, 0, 0));
-    /// `TF->GetUseGDIForText()`.
-    tbl_form_gdi => |o, a, b, f| bl(form_call(p(a), F::UseGdiForText, 0, 0));
     /// `TF->GetManager()->CreateControlEvent(TF, b)`.
     tbl_event_new => |o, a, b, f| (crate::lle_hosts::hooks().create_control_event)(b as u32) as isize;
     /// `TF->GetControl(b)`.
