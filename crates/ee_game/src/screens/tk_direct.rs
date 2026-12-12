@@ -1105,7 +1105,7 @@ pub(crate) fn dlg_delete(control: usize) {
 // ---- the call records' held texts: a system chat line, the length, the suffix
 
 /// `gUserInterface->AddChatLogEntry(text, 0)` (a white system line, posted).
-fn chat_line(t: &[u8]) {
+pub(crate) fn chat_line(t: &[u8]) {
     crate::screens::es_direct::add_chat_log(EeScreensShimText { ptr: t.as_ptr(), len: t.len() }, 0);
 }
 pub(crate) fn upx_chat(call: usize, _a: i64, _b: i64) {

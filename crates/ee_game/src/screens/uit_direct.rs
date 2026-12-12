@@ -1287,8 +1287,8 @@ pub(crate) fn sbt_class_naval_building(class: usize) -> bool {
         .is_some_and(|c| c.category() == EEUnitCategory::kUnitCategoryNavalBuilding as u64)
 }
 /// The unit's class's improvement factor of the call's button's attribute (None past the factors or without one).
-fn up_factor(call: usize, unit: usize) -> Option<ee_data::tables::EeDataUpgradeFactor> {
-    let attribute = usize::try_from(up_attribute(call)).ok()?;
+fn up_factor(attribute: i64, unit: usize) -> Option<ee_data::tables::EeDataUpgradeFactor> {
+    let attribute = usize::try_from(attribute).ok()?;
     with_unit_class(unit, None, |c| {
         let improvements = c.links().mImprovements;
         if improvements.is_null() {
@@ -1300,10 +1300,13 @@ fn up_factor(call: usize, unit: usize) -> Option<ee_data::tables::EeDataUpgradeF
 }
 /// `mUnitClass->mImprovements->mFactors[UPB(call)->mAttribute].mOffset`.
 pub(crate) fn up_step(call: usize, unit: usize) -> f32 {
-    up_factor(call, unit).map_or(0.0, |f| f.mOffset)
+    improvement_step(unit, up_attribute(call))
+}
+pub(crate) fn improvement_step(unit: usize, attribute: i64) -> f32 {
+    up_factor(attribute, unit).map_or(0.0, |f| f.mOffset)
 }
 pub(crate) fn up_cost_factor(call: usize, unit: usize) -> f32 {
-    up_factor(call, unit).map_or(0.0, |f| f.mScale)
+    up_factor(up_attribute(call), unit).map_or(0.0, |f| f.mScale)
 }
 /// `gUnitClassTable[R(rec)->mNode->mData->mUnitClass] != NULL`.
 pub(crate) fn mf_node_class_exists(rec: usize) -> bool {

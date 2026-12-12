@@ -241,17 +241,6 @@ fn with_upgrade_call<R>(
     r
 }
 
-/// Use the same upgrade record as the button's handlers, with the rejection text for a purchase.
-/// The selection may have changed between the HUD hit test and this call.
-pub(crate) fn hud_upgrade_click(ctl: ee_ui::direct::Cpp, right_button: bool) {
-    if ctl.is_null() || !matches!(ee_ui::direct::with_fields(ctl, |f| f.mControlKind), Some(K::Attribute)) {
-        return;
-    }
-    with_upgrade_call(ctl, core::ptr::null_mut(), !right_button, None, |call| {
-        crate::screens::upgrade_ffi::hud_click(call, right_button)
-    });
-}
-
 /// The improvement buttons' overrides: a subclass kind's masked slots, then the improvement button's own.
 fn upgrade(k: K, ctl: *mut c_void, s: S, a: isize, x: f32, y: f32) -> Option<isize> {
     use crate::screens::upgrade_ffi as up;

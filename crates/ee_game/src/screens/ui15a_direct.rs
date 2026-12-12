@@ -1777,6 +1777,10 @@ pub(crate) fn upx_upgrade(call: usize, a: i64, b: i64) {
     let (attr, se) = with_rec!(btn, Upgrade, crate::screens::hud_fields::EeScreensUpgradeFields, |f| {
         (f.mAttribute, f.mScenarioEditor)
     });
+    begin_improvement(a, attr, b != 0, !se);
+}
+
+pub(crate) fn begin_improvement(unit: i64, attribute: i32, buy: bool, game: bool) {
     // SAFETY: plain C++ maker for `EEARust(EE_SCREENS_GA_UPGRADE)` and live unit
     unsafe {
         let action =
@@ -1784,10 +1788,10 @@ pub(crate) fn upx_upgrade(call: usize, a: i64, b: i64) {
         let fields = rec::<crate::screens::game_actions::EeScreensGaFields>(action, Rec::Action);
         crate::screens::game_actions_ffi::ee_screens_ga_upgrade_begin(
             fields,
-            core::ptr::with_exposed_provenance_mut::<c_void>(a as usize),
-            attr as i32,
-            b != 0,
-            !se,
+            core::ptr::with_exposed_provenance_mut::<c_void>(unit as usize),
+            attribute,
+            buy,
+            game,
         );
         crate::screens::obj_direct::ref_release(action);
     }

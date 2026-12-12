@@ -7,6 +7,9 @@
 //! the out text, a held text, the mouse location). The C++ class keeps its members, cost label, drawing and the
 //! toolkit's base calls.
 
+#[cfg(not(test))]
+pub(crate) use super::upgrade_ffi::dispatch_hud;
+
 // ---- the host's ops (ee_screenscpp_upgrade(call, op, a, b, c)): units and nodes are handles (0: none).
 /// (field) -> the button's field (`EE_SCREENS_UP_FIELD_*`).
 pub const EE_SCREENS_UP_OP_FIELD: u32 = 0;

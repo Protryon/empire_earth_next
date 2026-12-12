@@ -869,28 +869,24 @@ fn up_attribute(call: usize) -> i64 {
         .mAttribute) as i64
 }
 /// `ee_units_player_econ(EEPlayerRefs(unit->mPlayer), kind, NULL, unit type, attribute, 0, 0, 0, 0.0f, text)`.
-fn up_econ(call: usize, unit: i64, kind: u32, unit_type: i64, text: *mut c_void) -> i64 {
+fn up_econ(attribute: i64, unit: i64, kind: u32, text: *mut c_void) -> i64 {
+    let unit_type = r::uc(class_of(unit as usize)).mUnitType as i32 as i64;
     let refs = ee_sim::units::player::ee_units_player_refs(core::ptr::with_exposed_provenance::<c_void>(
         r::unit_player(unit as usize),
     ));
     let none = core::ptr::null_mut();
-    ee_sim::units::player_econ::game::ee_units_player_econ(
-        &refs,
-        kind,
-        none,
-        unit_type,
-        up_attribute(call),
-        0,
-        0,
-        0,
-        0.0,
-        text,
-    )
+    ee_sim::units::player_econ::game::ee_units_player_econ(&refs, kind, none, unit_type, attribute, 0, 0, 0, 0.0, text)
 }
 pub(crate) fn upx_can_buy(call: usize, a: i64, _b: i64) -> i64 {
-    let unit_type = r::uc(class_of(a as usize)).mUnitType as i32 as i64;
-    (up_econ(call, a, ee_sim::units::player_econ::EE_UNITS_ECON_CAN_BUY, unit_type, upc(call).o.mOut) != 0) as i64
+    let kind = ee_sim::units::player_econ::EE_UNITS_ECON_CAN_BUY;
+    (up_econ(up_attribute(call), a, kind, upc(call).o.mOut) != 0) as i64
 }
+
+pub(crate) fn can_buy_improvement(unit: i64, attribute: i64, reason: &mut ee_base::ustring::EeUWideStringObj) -> i64 {
+    let kind = ee_sim::units::player_econ::EE_UNITS_ECON_CAN_BUY;
+    (up_econ(attribute, unit, kind, core::ptr::from_mut(reason).cast()) != 0) as i64
+}
+
 pub(crate) fn upx_can_raise(call: usize, a: i64, _b: i64) -> i64 {
     // SAFETY: a read of the unit's stats
     let t = crate::gamecpp::records::world_read();
@@ -900,14 +896,15 @@ pub(crate) fn upx_can_raise(call: usize, a: i64, _b: i64) -> i64 {
     ee_sim::units::improve::ee_units_improve_can_upgrade_class(r::uc(class), up_attribute(call) as i32) as i64
 }
 pub(crate) fn upx_maxed(call: usize, a: i64, _b: i64) -> i64 {
-    let unit_type = r::uc(class_of(a as usize)).mUnitType as i32 as i64;
+    improvement_maxed(a, up_attribute(call))
+}
+pub(crate) fn improvement_maxed(unit: i64, attribute: i64) -> i64 {
     let kind = ee_sim::units::player_econ::EE_UNITS_ECON_IS_IMPROVEMENT_MAXED;
-    (up_econ(call, a, kind, unit_type, core::ptr::null_mut()) != 0) as i64
+    (up_econ(attribute, unit, kind, core::ptr::null_mut()) != 0) as i64
 }
 pub(crate) fn upx_level(call: usize, a: i64, _b: i64) -> i64 {
-    let unit_type = r::uc(class_of(a as usize)).mUnitType as i32 as i64;
     let kind = ee_sim::units::player_econ::EE_UNITS_ECON_IMPROVEMENT_LEVEL;
-    up_econ(call, a, kind, unit_type, core::ptr::null_mut()) as i32 as i64
+    up_econ(up_attribute(call), a, kind, core::ptr::null_mut()) as i32 as i64
 }
 pub(crate) fn upx_text_string(call: usize, a: i64, _b: i64) {
     load_string(a as i32 as i64, &mut upc(call).text)
