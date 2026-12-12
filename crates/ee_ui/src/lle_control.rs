@@ -1,17 +1,11 @@
 //! Control input callbacks and the historical control host replay.
 
-// the logic is the game's hosts (absent from the crate's own tests)
-#![cfg_attr(test, allow(dead_code))]
-
 use crate::lle_cpp::Cpp;
-#[cfg(test)]
 use crate::lle_cpp::HostArgs;
 use crate::mouse::{ButtonQuery, ControlMouseCall};
-#[cfg(test)]
 use crate::obj::EeUiOp as Op;
 
 /// The control's host's moved cases (`UIControl::HostOp`); `None` for the C++ host's.
-#[cfg(test)]
 pub(crate) fn control_call<C: Cpp + ?Sized>(c: &mut C, h: &HostArgs) -> Option<isize> {
     match h.op {
         Op::FormEventCall => {
@@ -23,7 +17,6 @@ pub(crate) fn control_call<C: Cpp + ?Sized>(c: &mut C, h: &HostArgs) -> Option<i
 }
 
 /// Event `event`'s `b`: 0 `Uninitialize()`, 1 `Dereference()`, 2 `Reference()`, 3 `Initialize()`.
-#[cfg(test)]
 pub(crate) fn event_call4<C: Cpp + ?Sized>(c: &mut C, event: usize, b: isize) {
     match b {
         0 => c.event_uninitialize(event),
@@ -58,16 +51,13 @@ pub(crate) fn handler<C: Cpp + ?Sized>(c: &mut C, control: usize, location: usiz
 
 /// The manager's bitmap index (`EeUiManagerCall::Bitmap`) of a whole object's `EeUiOp::ManagerBitmap` `a`: the scroll
 /// bar's eight, the check box's six, the radio button's four.
-#[cfg(test)]
 const OBJ_MANAGER_BITMAPS: [u32; 18] = [2, 8, 3, 9, 6, 4, 7, 5, 11, 13, 12, 14, 15, 16, 17, 19, 18, 20];
 
 /// `EeUiOp::ManagerBitmap`'s `a` as the manager's bitmap index.
-#[cfg(test)]
 pub(crate) fn ee_ui_obj_manager_bitmap(a: isize) -> u32 {
     OBJ_MANAGER_BITMAPS[a as usize]
 }
 
-#[cfg(test)]
 mod tests {
     use super::*;
     use crate::lle_cpp::Fake;
@@ -75,11 +65,11 @@ mod tests {
     #[test]
     fn event_case_picks_by_b_and_other_ops_are_the_cpp_hosts() {
         let mut fake = Fake::default();
-        let mut f = [0.0f32; 4];
+        let f = [0.0f32; 4];
         for b in 0..4 {
-            assert_eq!(control_call(&mut fake, &HostArgs::new(1, Op::FormEventCall, [6, b, 0, 0], &mut f)), Some(0));
+            assert_eq!(control_call(&mut fake, &HostArgs::new(1, Op::FormEventCall, [6, b, 0, 0], f)), Some(0));
         }
-        assert_eq!(control_call(&mut fake, &HostArgs::new(1, Op::CtlHide, [0; 4], &mut f)), None);
+        assert_eq!(control_call(&mut fake, &HostArgs::new(1, Op::CtlHide, [0; 4], f)), None);
         assert_eq!(
             fake.calls(),
             "event_uninitialize(6)\nevent_dereference(6)\nevent_reference(6)\nevent_initialize(6)"

@@ -1,24 +1,17 @@
 //! Manager event operations. Historical window and texture operations run only in replays.
 
-// the logic is the game's hosts (absent from the crate's own tests)
-#![cfg_attr(test, allow(dead_code))]
-
 use crate::lle_cpp::{Cpp, HostArgs};
 use crate::obj::EeUiOp as Op;
 
 /// `kStageOpModulate`.
-#[cfg(test)]
 const STAGE_OP_MODULATE: u32 = 2;
 /// `kMipFilterPoint`.
-#[cfg(test)]
 const MIP_FILTER_POINT: u32 = 1;
 /// `kAddressingClamp`.
-#[cfg(test)]
 const ADDRESSING_CLAMP: u32 = 0;
 
 /// The UI textures' stages (`UIManager::LoadTexture`, `UIControlsTable::CreateBitmap`): modulated alpha and colour,
 /// linear min and mag filters, point MIP filter, bias -0.75, clamped.
-#[cfg(test)]
 pub(crate) fn ui_texture_stages<C: Cpp + ?Sized>(c: &mut C, texture: usize) {
     c.texture_stage_alpha(texture, STAGE_OP_MODULATE);
     c.texture_stage_color(texture, STAGE_OP_MODULATE);
@@ -30,7 +23,6 @@ pub(crate) fn ui_texture_stages<C: Cpp + ?Sized>(c: &mut C, texture: usize) {
 }
 
 /// `UIManager::LoadTexture(name)`: the texture loaded with the UI bit depth and alpha, referenced, its stages set.
-#[cfg(test)]
 pub(crate) fn load_ui_texture<C: Cpp + ?Sized>(c: &mut C, m: usize, name: &'static str) -> usize {
     let manager = c.mgr_texture_manager(m);
     let depth = c.mgr_ui_depth(m);
@@ -41,17 +33,14 @@ pub(crate) fn load_ui_texture<C: Cpp + ?Sized>(c: &mut C, m: usize, name: &'stat
 }
 
 /// Two 32-bit numbers in one answer (low, high).
-#[cfg(test)]
 fn pack(low: u64, high: u64) -> isize {
     (low | high << 32) as isize
 }
 
 /// The manager's host's moved cases (`UIManager::HostOp`); `None` for the C++ host's.
 pub(crate) fn manager_call<C: Cpp + ?Sized>(c: &mut C, h: &HostArgs) -> Option<isize> {
-    #[cfg(test)]
     let m = h.obj;
     Some(match h.op {
-        #[cfg(test)]
         Op::MgrTranslatedKey => {
             c.key_copy(h.pb());
             c.form_translated_key(h.pa(), h.c as i32) as isize
@@ -64,31 +53,26 @@ pub(crate) fn manager_call<C: Cpp + ?Sized>(c: &mut C, h: &HostArgs) -> Option<i
             }
             0
         }
-        #[cfg(test)]
         Op::MgrWindowSize => {
             let window = c.mgr_window(m);
             let width = c.window_width(window);
             pack(u64::from(width), u64::from(c.window_height(window)))
         }
-        #[cfg(test)]
         Op::MgrTextureLoad => {
             c.mgr_rasterizer_screen(m);
             load_ui_texture(c, m, "textures\\UIControls") as isize
         }
-        #[cfg(test)]
         Op::MgrTextureSize => {
             h.set_f(0, c.texture_width(h.pa()) as f32);
             h.set_f(1, c.texture_height(h.pa()) as f32);
             0
         }
-        #[cfg(test)]
         Op::MgrBitmapNew => {
             let bitmap = c.bitmap_new();
             let screen = c.mgr_screen(m);
             c.bitmap_set_texture(bitmap, h.pa(), screen);
             bitmap as isize
         }
-        #[cfg(test)]
         Op::MgrBitmapCoords => {
             // CreateBitmap (0x1007a438): top-left, top-right, bottom-left, bottom-right
             let [u0, v0, u1, v1] = h.f4();
@@ -96,14 +80,12 @@ pub(crate) fn manager_call<C: Cpp + ?Sized>(c: &mut C, h: &HostArgs) -> Option<i
             c.bitmap_set_uvs(h.pa(), u0, v0, u1, v0, u0, v1, u1, v1);
             0
         }
-        #[cfg(test)]
         Op::MgrLockNew => new_lock(c, h.a as u32) as isize,
         _ => return None,
     })
 }
 
 /// `TSScheduler::CreateCriticalSection`, verified at `line`: the lock (the forms' and the manager's).
-#[cfg(test)]
 pub(crate) fn new_lock<C: Cpp + ?Sized>(c: &mut C, line: u32) -> usize {
     let (created, lock) = c.lock_create();
     if !created {
@@ -112,24 +94,5 @@ pub(crate) fn new_lock<C: Cpp + ?Sized>(c: &mut C, line: u32) -> usize {
     lock
 }
 
-/// The UI manager's host: [`manager_call`], then `UIManager::HostOp`.
-///
-/// # Safety
-/// The C++ class's host contract: `obj` its live object, `f` the live floats its op reads and writes.
-#[cfg(not(test))]
-pub unsafe fn ee_ui_manager_host(
-    obj: *mut core::ffi::c_void,
-    op: crate::obj::EeUiOp,
-    a: isize,
-    b: isize,
-    c: isize,
-    d: isize,
-    f: *mut f32,
-) -> isize {
-    // SAFETY: the host contract, the arguments as given
-    unsafe { crate::lle_cpp::host(manager_call, &[crate::lle_hosts::manager], obj, op, a, b, c, d, f) }
-}
-
-#[cfg(test)]
 #[path = "lle_manager_tests.rs"]
 mod tests;

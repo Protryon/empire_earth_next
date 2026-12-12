@@ -44,8 +44,7 @@ unsafe fn host<const MANAGER: bool>(
                 game_event::process(a as *mut c_void, b as *mut c_void, c as *mut c_void);
                 0
             }
-            _ if MANAGER => ee_ui::lle_manager::ee_ui_manager_host(obj, op, a, b, c, d, f),
-            _ => ee_ui::lle_form::ee_ui_form_host(obj, op, a, b, c, d, f),
+            _ => ee_ui::lle_hosts::dispatch::<MANAGER>(obj, op, a, b, c, d, f),
         }
     }
 }

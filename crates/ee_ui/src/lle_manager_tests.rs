@@ -2,7 +2,10 @@ use super::*;
 use crate::lle_cpp::Fake;
 
 fn run(fake: &mut Fake, op: Op, abcd: [isize; 4], f: &mut [f32; 4]) -> Option<isize> {
-    manager_call(fake, &HostArgs::new(0x100, op, abcd, f))
+    let args = HostArgs::new(0x100, op, abcd, *f);
+    let result = manager_call(fake, &args);
+    *f = args.f4();
+    result
 }
 
 #[test]
@@ -77,4 +80,13 @@ fn other_ops_are_the_cpp_hosts() {
     assert_eq!(run(&mut fake, Op::MgrFormCall, [0; 4], &mut f), None);
     assert_eq!(run(&mut fake, Op::BitmapRelease, [0; 4], &mut f), None);
     assert!(fake.log.is_empty());
+}
+
+#[test]
+fn replay_dimensions_replace_only_the_first_two_values() {
+    let mut fake = Fake::default();
+    fake.answer("texture_width", &[1024]).answer("texture_height", &[256]);
+    let mut values = [0., 0., 3., 4.];
+    assert_eq!(run(&mut fake, Op::MgrTextureSize, [7, 0, 0, 0], &mut values), Some(0));
+    assert_eq!(values, [1024., 256., 3., 4.]);
 }
