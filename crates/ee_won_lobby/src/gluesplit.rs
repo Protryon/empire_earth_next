@@ -14,11 +14,6 @@ use crate::eeglue::{EeWonEeGlueField as F, EeWonEeGlueOp as Op};
 /// Held `ResourceConfigTable*` (`RcBoxed`) while `ResInit`..`ResDone` runs in the game.
 static RES_TABLE: AtomicUsize = AtomicUsize::new(0);
 
-fn res_loader_cb(c: *mut std::ffi::c_void) {
-    // SAFETY: `c` is the live `ComponentConfig*`
-    unsafe { crate::eeglue::ee_won_eeglue_call(crate::eeglue::EeWonEeGlueCall::GetComponents, c as isize, 0, 0) };
-}
-
 /// The calls out: the host's op with its six arguments.
 pub type Out<'a> = &'a dyn Fn(Op, isize, isize, isize, isize, isize, isize) -> isize;
 
@@ -97,7 +92,7 @@ fn game_one(op: Op, a: isize, b: isize) -> Option<isize> {
         }
         Op::ResAddLoader => {
             let tbl = RES_TABLE.load(Ordering::Acquire) as *mut std::ffi::c_void;
-            crate::gameprv::add_loader(tbl, Some(res_loader_cb));
+            crate::gameprv::add_loader(tbl);
             0
         }
         Op::ResDone => {
@@ -107,20 +102,6 @@ fn game_one(op: Op, a: isize, b: isize) -> Option<isize> {
             }
             0
         }
-        Op::FindConnectDialog => crate::gameprv::find_dialog_held(
-            a as *mut std::ffi::c_void,
-            crate::lobbydlg::EeWonLobbyDlgKind::Connect,
-            c"EELobbyConnectDialog",
-            c"EELobbyInit.cpp",
-            329,
-        ) as isize,
-        Op::FindFileDialog => crate::gameprv::find_dialog_held(
-            a as *mut std::ffi::c_void,
-            crate::lobbydlg::EeWonLobbyDlgKind::File,
-            c"EELobbyFileDialog",
-            c"EELobbyInit.cpp",
-            328,
-        ) as isize,
         _ => return None,
     })
 }
@@ -306,6 +287,7 @@ pub(crate) fn game_op(op: Op, v: [isize; 6], out: Out) -> Option<isize> {
             }
             n
         }
+        #[cfg(test)]
         Op::FindDialog => o(if b != 0 { Op::FindConnectDialog } else { Op::FindFileDialog }, a, 0),
         Op::SaveNew => {
             let s = o(Op::SaveAlloc, 0, 0);

@@ -888,6 +888,7 @@ impl LobbyDlgRef {
     }
 
     /// The unique non-zero id for `isize`-typed op bridges (`Op::DialogRust`).
+    #[cfg(test)]
     pub fn id(&self) -> isize {
         self.0.id as isize
     }
