@@ -324,6 +324,13 @@ impl Model {
         (files, selected)
     }
 
+    /// Campaign and scenario lists default to their first row when the list has just been populated.
+    pub(crate) fn campaign_list(&self, control: u32) -> (Vec<String>, Option<usize>) {
+        let (rows, selected) = self.file_list(control);
+        let selected = (!rows.is_empty()).then_some(selected.unwrap_or(0));
+        (rows, selected)
+    }
+
     /// The lines of list `control`.
     pub(crate) fn list_lines(&self, control: u32) -> Vec<Vec<u8>> {
         self.lists.get(&control).map(|l| l.lines.clone()).unwrap_or_default()

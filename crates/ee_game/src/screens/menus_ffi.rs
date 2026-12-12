@@ -36,9 +36,8 @@ pub(crate) enum ControlCall<'a> {
     ListSelection,
     ListLine(u32),
     ListAppend(&'a [u8]),
-    /// a text label's `DeleteArray` and `AppendText`, and its text read back
+    /// a text label's `DeleteArray` and `AppendText`
     SetLabel(&'a [u8]),
-    Label,
     /// `SetTriggerEvent(kListSelectionChanged, event)` on a list or a combo box (a button's trigger is the iced
     /// screen's own press)
     SetSelectionEvent(u32),
@@ -47,7 +46,6 @@ pub(crate) enum ControlCall<'a> {
     ComboAppend(&'a [u8]),
     /// `SetCurrentSelection(line)`: the selection-changed trigger's event fires
     ComboSelect(u32),
-    ComboSelection,
     /// a text label's `AppendText`
     AppendLabel(&'a [u8]),
     /// a text label's `SetAlignment`: centred (true) or left aligned
@@ -138,7 +136,6 @@ fn apply(m: &mut crate::iced_ui::nav::Model, control: u32, call: ControlCall<'_>
             m.set_label(control, text);
             (Value(0), None)
         }
-        ControlCall::Label => (Text(m.label(control)), None),
         ControlCall::AppendLabel(text) => {
             m.label_append(control, text);
             (Value(0), None)
@@ -160,7 +157,6 @@ fn apply(m: &mut crate::iced_ui::nav::Model, control: u32, call: ControlCall<'_>
             (Value(0), None)
         }
         ControlCall::ComboSelect(line) => (Value(0), m.combo_select(control, line)),
-        ControlCall::ComboSelection => (Value(m.combo_selection(control)), None),
         ControlCall::DisplayMode(mode) => {
             m.set_display_mode(control, mode);
             (Value(0), None)
@@ -269,6 +265,11 @@ impl ControlAnswer {
 }
 
 impl Form {
+    /// Host for menu events whose controls and state live on the navigation stack.
+    pub(crate) fn model() -> Self {
+        Self(core::ptr::null_mut(), core::ptr::null_mut())
+    }
+
     pub(crate) fn op(&mut self, op: u32, a: u32, b: u32, c: u32, d: u32) -> u32 {
         // no form: a model-backed screen's open or event. The chat log's label ops name its form; the others are
         // the top screen's controls' and hot keys' (the in-game options menu's open)
@@ -453,12 +454,11 @@ impl Form {
             }
         }
         {
-            use crate::screens::custom_campaign::{EE_SCREENS_TEXT_FORM_LABEL, EE_SCREENS_TEXT_FORM_LIST_DATA};
+            use crate::screens::custom_campaign::EE_SCREENS_TEXT_FORM_LIST_DATA;
             let call = match which {
                 EE_SCREENS_TEXT_FORM_LIST_DATA if model_backed(arg >> 24) => {
                     Some((arg >> 24, arg >> 16 & 0xff, ControlCall::ListLine(arg & 0xffff)))
                 }
-                EE_SCREENS_TEXT_FORM_LABEL => Some((arg >> 16, arg & 0xffff, ControlCall::Label)),
                 // the event's form's list line and edit box (the load and save screens')
                 crate::screens::settings_form::EE_SCREENS_TEXT_LIST_DATA => {
                     event_form(self).map(|f| (f, arg >> 16, ControlCall::ListLine(arg & 0xffff)))
@@ -592,10 +592,10 @@ impl crate::screens::custom_campaign::CustomCampaignHost for Form {
 
 impl MenuHost for Form {
     fn push(&mut self, form: u32) {
-        self.op(EE_SCREENS_OP_PUSH, form, 0, 0, 0);
+        crate::iced_ui::nav_push(form);
     }
     fn pop(&mut self) {
-        self.op(EE_SCREENS_OP_POP, 0, 0, 0, 0);
+        crate::iced_ui::nav_pop();
     }
     fn switch_to(&mut self, form: u32) {
         self.op(EE_SCREENS_OP_SWITCH, form, 0, 0, 0);
@@ -604,7 +604,7 @@ impl MenuHost for Form {
         self.op(EE_SCREENS_OP_OPEN_EVENT, form, event, 0, 0);
     }
     fn edit_text(&mut self, control: u32) -> Vec<u8> {
-        // no form: a model-backed screen's, whose edit boxes are its model's (iced_ui::nav)
+        // The scenario editor shares this host and still supplies a live form for its edit boxes.
         if self.0.is_null() {
             return crate::iced_ui::nav_edit_text(control);
         }

@@ -25,7 +25,7 @@ fn the_campaign_scenario_screens_controls_on_its_model() {
     assert_eq!(apply(&mut m, 2, ControlCall::ListSelect(0)).1, Some(EE_SCREENS_CS_SELECT_SCENARIO));
     // the difficulty's selection fires the box's event; its selection read back
     assert_eq!(apply(&mut m, 6, ControlCall::ComboSelect(2)).1, Some(EE_SCREENS_CS_DIFFICULTY));
-    assert_eq!(apply(&mut m, 6, ControlCall::ComboSelection).0.value(), 2);
+    assert_eq!(m.combo_selection(6), 2);
     assert_eq!((m.shown(6), m.shown(10)), (Some(true), Some(false)));
 }
 
