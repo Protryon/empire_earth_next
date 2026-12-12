@@ -75,6 +75,34 @@ fn simulator(s: &CampaignScenarioScreen) -> Simulator<'_, Message, Theme, Cpu> {
 // ---- Level 1: Logic
 
 #[test]
+fn selection_fires_once_before_confirmation() {
+    let mut model = super::super::nav::Model::default();
+    let list = CTL_SCENARIO_LIST;
+    model.list_append(list, b"First");
+    model.list_append(list, b"Second");
+    model.set_selection_event(list, EVENT_SELECT_SCENARIO);
+    model.list_select(list, 0, false);
+    let actions = [Action::SelectScenario(1), Action::SelectScenario(1), Action::Event(EE_SCREENS_CS_START)];
+    let events: Vec<_> = actions.into_iter().filter_map(|action| action.apply(&mut model)).collect();
+    assert_eq!(events, [EVENT_SELECT_SCENARIO, EE_SCREENS_CS_START]);
+    assert_eq!(model.list_selection(list), 1);
+}
+
+#[test]
+fn difficulty_uses_the_combo_trigger_only_for_valid_choices() {
+    let mut model = super::super::nav::Model::default();
+    let combo = CTL_DIFFICULTY_COMBO;
+    model.combo_append(combo, b"Easy");
+    model.combo_append(combo, b"Medium");
+    model.set_selection_event(combo, EVENT_DIFFICULTY);
+    assert_eq!(Action::SelectDifficulty(1).apply(&mut model), Some(EVENT_DIFFICULTY));
+    // Unlike a list, the combo fires on a repeated choice.
+    assert_eq!(Action::SelectDifficulty(1).apply(&mut model), Some(EVENT_DIFFICULTY));
+    assert_eq!(Action::SelectDifficulty(2).apply(&mut model), None);
+    assert_eq!(model.combo_selection(combo), 1);
+}
+
+#[test]
 fn update_handles_scenario_difficulty_start_and_back() {
     theme::load_test_fonts();
     let mut s = CampaignScenarioScreen::new(Assets::synthetic(), sample_snapshot(Some(0), 1));
