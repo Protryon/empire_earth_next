@@ -31,10 +31,10 @@ pub const EE_SCREENS_SEOB_OP_OBJ_NAME_FROM_SCREEN: u32 = 116;
 pub const EE_SCREENS_SEOB_OP_OBJ_EXISTS: u32 = 118;
 /// The trigger screen's name box set to the scenario object i0's name.
 pub const EE_SCREENS_SEOB_OP_NAME_TO_EDIT: u32 = 119;
-/// -> the editor's (the form p0) selected unit i0's id / the number of selected units.
+/// -> the editor's selected unit i0's id / the number of selected units.
 pub const EE_SCREENS_SEOB_OP_SELECTED_UNIT_ID: u32 = 124;
 pub const EE_SCREENS_SEOB_OP_SELECTED_COUNT: u32 = 125;
-/// A text (`EE_SCREENS_SEOB_TEXT_*` i0 with i1, the control p1) into the buffer p0 of i2 bytes -> its length
+/// A text (`EE_SCREENS_SEOB_TEXT_*` i0 with i1) into the buffer p0 of i2 bytes -> its length
 /// (the whole length even when longer than the buffer; -1 for none).
 pub const EE_SCREENS_SEOB_OP_TEXT: u32 = 126;
 /// The scenario object i0 named the bytes p0[..i1] (`SetName`), the trigger screen's name box set to it.
@@ -504,15 +504,14 @@ impl ObjectFlag {
 /// The object screen (`EESETSObject`).
 #[derive(Debug, Default)]
 pub struct Object {
-    pub form: usize,
     model: SharedEditorModel,
 }
 
 /// A text from the host (`EE_SCREENS_SEOB_OP_TEXT`); `None` for none.
-fn text<H: SeplHost + ?Sized>(h: &mut H, kind: i32, arg: i32, control: usize) -> Option<Vec<u8>> {
+fn text<H: SeplHost + ?Sized>(h: &mut H, kind: i32, arg: i32) -> Option<Vec<u8>> {
     let mut buf = vec![0u8; 256];
     loop {
-        let p = [buf.as_mut_ptr() as usize, control, 0];
+        let p = [buf.as_mut_ptr() as usize, 0, 0];
         let n = call(h, EE_SCREENS_SEOB_OP_TEXT, p, [kind, arg, buf.len() as i32, 0]);
         if n < 0 {
             return None;
@@ -537,12 +536,11 @@ impl Object {
     /// Create the map selection tool, preserving the original control indices for later panels.
     pub(crate) fn new<H: ObjectHost + ?Sized>(
         h: &mut H,
-        form: usize,
         index: &mut u32,
         model: SharedEditorModel,
         font_height: f32,
     ) -> Object {
-        let o = Object { form, model };
+        let o = Object { model };
         let view = h.pointer().view;
         o.model.lock().object_selection = selection::Selection::new(*index, view);
         use crate::screens::editor_selt::{c_format, EeScreensSeltArg};
@@ -550,10 +548,10 @@ impl Object {
         let mut families: Vec<_> = (0..EE_SCREENS_SEOB_FAMILIES)
             .map(|id| {
                 let resource = EE_SCREENS_SEPX_IDS_UNIT_FAMILY_FIRST as i32 + id as i32;
-                (id, text(h, EE_SCREENS_SEOB_TEXT_STRING, resource, 0).unwrap_or_default())
+                (id, text(h, EE_SCREENS_SEOB_TEXT_STRING, resource).unwrap_or_default())
             })
             .collect();
-        let format = text(h, EE_SCREENS_SEOB_TEXT_STRING, EE_SCREENS_SEPX_IDS_SET as i32, 0).unwrap_or_default();
+        let format = text(h, EE_SCREENS_SEOB_TEXT_STRING, EE_SCREENS_SEPX_IDS_SET as i32).unwrap_or_default();
         for (id, name) in h.unit_sets() {
             let label = c_format(&format, &[EeScreensSeltArg::Text(&name)]);
             families.push((EE_SCREENS_SEOB_FAMILIES + id, label));
@@ -592,21 +590,21 @@ impl Object {
     /// `Deactivate`: the editor's selection cleared.
     pub fn deactivate<H: ObjectHost + ?Sized>(&self, h: &mut H) {
         self.cancel_selection(h);
-        call(h, EE_SCREENS_SEOB_OP_CLEAR_SELECTION, [self.form, 0, 0], [0; 4]);
+        call(h, EE_SCREENS_SEOB_OP_CLEAR_SELECTION, [0; 3], [0; 4]);
     }
 
     /// The scenario objects' list operations (`Sort`, `MoveDown`, `MoveUp`, `Delete` (the editor's selection
     /// cleared first), `Duplicate`, `New`) on the screen's entry `selection`.
     pub fn list_op<H: SeplHost + ?Sized>(&self, h: &mut H, op: i32, selection: u32) {
         if op == EE_SCREENS_SEOB_SM_DELETE {
-            call(h, EE_SCREENS_SEOB_OP_CLEAR_SELECTION, [self.form, 0, 0], [0; 4]);
+            call(h, EE_SCREENS_SEOB_OP_CLEAR_SELECTION, [0; 3], [0; 4]);
         }
         call(h, EE_SCREENS_SEOB_OP_SM, [0; 3], [op, selection.wrapping_add(1) as i32, 0, 0]);
     }
 
     /// Activate the player and area lists, populate unit classes once, and clear the action selection.
     pub fn activate<H: ObjectHost + ?Sized>(&self, h: &mut H) {
-        let players = call(h, EE_SCREENS_SEOB_OP_PLAYER_COUNT, [self.form, 0, 0], [0; 4]);
+        let players = call(h, EE_SCREENS_SEOB_OP_PLAYER_COUNT, [0; 3], [0; 4]);
         call(h, EE_SCREENS_SEOB_OP_TRIGGER_TEXT, [0; 3], [0; 4]);
         {
             let mut model = self.model.lock();
@@ -693,6 +691,7 @@ impl Object {
     /// its list selects the first line), the picked units selected in the editor, the name regenerated.
     pub fn load<H: ObjectHost + ?Sized>(&self, h: &mut H, selection: u32, mode_changed: impl FnOnce(ObjectMode)) {
         let e = selection.wrapping_add(1);
+        self.cancel_selection(h);
         let objects = h.scenario_names(ee_sim::scenario::lists::EE_SCENARIO_NAMES_OBJECTS);
         {
             let mut model = self.model.lock();
@@ -710,7 +709,7 @@ impl Object {
         if self.model.lock().object_mode != mode {
             mode_changed(mode);
         }
-        call(h, EE_SCREENS_SEOB_OP_CLEAR_SELECTION, [self.form, 0, 0], [0; 4]);
+        call(h, EE_SCREENS_SEOB_OP_CLEAR_SELECTION, [0; 3], [0; 4]);
         self.clear_unit_ids();
         h.restore_units(e);
         let min = obj_get(h, e, EE_SCREENS_SEOB_F_MIN);
@@ -771,17 +770,17 @@ impl Object {
     pub fn update_selection<H: SeplHost + ?Sized>(&self, h: &mut H, selection: u32) {
         let map = self.is_select_on_map();
         if map {
-            let n = call(h, EE_SCREENS_SEOB_OP_SELECTED_COUNT, [self.form, 0, 0], [0; 4]).max(0) as u32;
+            let n = call(h, EE_SCREENS_SEOB_OP_SELECTED_COUNT, [0; 3], [0; 4]).max(0) as u32;
             let mut ids = Vec::with_capacity(n as usize);
             let mut labels = Vec::with_capacity(n as usize);
             let mut label = String::new();
             for i in 0..n {
                 // A missing class resource leaves the previous name in the original's buffer.
-                if let Some(name) = text(h, EE_SCREENS_SEOB_TEXT_UNIT_CLASS, i as i32, self.form) {
+                if let Some(name) = text(h, EE_SCREENS_SEOB_TEXT_UNIT_CLASS, i as i32) {
                     label = String::from_utf8_lossy(&name).into_owned();
                 }
                 labels.push(label.clone());
-                ids.push(call(h, EE_SCREENS_SEOB_OP_SELECTED_UNIT_ID, [self.form, 0, 0], [i as i32, 0, 0, 0]) as u32);
+                ids.push(call(h, EE_SCREENS_SEOB_OP_SELECTED_UNIT_ID, [0; 3], [i as i32, 0, 0, 0]) as u32);
             }
             let mut m = self.model.lock();
             m.object_fields.unit_ids = ids.into();
@@ -792,20 +791,19 @@ impl Object {
         if call(h, EE_SCREENS_SEOB_OP_OBJ_EXISTS, [0; 3], [e as i32, 0, 0, 0]) == 0 {
             return;
         }
-        let name = text(h, EE_SCREENS_SEOB_TEXT_OBJECT_NAME, e as i32, 0).unwrap_or_default();
+        let name = text(h, EE_SCREENS_SEOB_TEXT_OBJECT_NAME, e as i32).unwrap_or_default();
         if name.first() != Some(&b'<') {
             return;
         }
         let mut type_name: Vec<u8>;
         if self.is_select_on_map() {
-            let count = call(h, EE_SCREENS_SEOB_OP_SELECTED_COUNT, [self.form, 0, 0], [0; 4]) as u32;
+            let count = call(h, EE_SCREENS_SEOB_OP_SELECTED_COUNT, [0; 3], [0; 4]) as u32;
             if count > 0 {
-                type_name = text(h, EE_SCREENS_SEOB_TEXT_UNIT_CLASS, 0, self.form).unwrap_or_default();
-                let id = call(h, EE_SCREENS_SEOB_OP_SELECTED_UNIT_ID, [self.form, 0, 0], [0; 4]);
+                type_name = text(h, EE_SCREENS_SEOB_TEXT_UNIT_CLASS, 0).unwrap_or_default();
+                let id = call(h, EE_SCREENS_SEOB_OP_SELECTED_UNIT_ID, [0; 3], [0; 4]);
                 type_name.extend_from_slice(format!("{}", id as u32 % 1000).as_bytes());
             } else {
-                type_name =
-                    text(h, EE_SCREENS_SEOB_TEXT_STRING, EE_SCREENS_SEOB_IDS_NONE as i32, 0).unwrap_or_default();
+                type_name = text(h, EE_SCREENS_SEOB_TEXT_STRING, EE_SCREENS_SEOB_IDS_NONE as i32).unwrap_or_default();
             }
             if count > 1 {
                 type_name.push(b'+');
@@ -826,15 +824,15 @@ impl Object {
                         (ObjectPlayer::Owner.list(fields), fields.player_lines[ObjectPlayer::Owner as usize])
                     };
                     type_name = list.label(row.unwrap_or(NONE), |id| {
-                        text(h, EE_SCREENS_SEOB_TEXT_STRING, id as i32, 0).unwrap_or_default()
+                        text(h, EE_SCREENS_SEOB_TEXT_STRING, id as i32).unwrap_or_default()
                     });
                     type_name.push(b' ');
                     let units = EE_SCREENS_SEOB_IDS_SE_UNIT_GROUP_UNITS as i32;
-                    type_name.extend(text(h, EE_SCREENS_SEOB_TEXT_STRING, units, 0).unwrap_or_default());
+                    type_name.extend(text(h, EE_SCREENS_SEOB_TEXT_STRING, units).unwrap_or_default());
                 }
             } else {
                 type_name = b"#:".to_vec();
-                type_name.extend(text(h, EE_SCREENS_SEOB_TEXT_OBJECT_NAME, parent as i32, 0).unwrap_or_default());
+                type_name.extend(text(h, EE_SCREENS_SEOB_TEXT_OBJECT_NAME, parent as i32).unwrap_or_default());
             }
             if self.model.lock().object_fields.dynamic {
                 type_name.push(b'*');
@@ -982,7 +980,7 @@ mod tests {
     fn made() -> (Rec, Object, u32) {
         let mut h = Rec::default();
         let mut index = 227;
-        let o = Object::new(&mut h, 99, &mut index, SharedEditorModel::default(), 16.0);
+        let o = Object::new(&mut h, &mut index, SharedEditorModel::default(), 16.0);
         (h, o, index)
     }
 
@@ -1232,6 +1230,22 @@ mod tests {
         o.mouse_move(&mut h, 100., 70.);
         assert!(o.model.lock().object_selection.outline().is_some());
         o.deactivate(&mut h);
+        assert_eq!(h.gestures, [Gesture::Begin, Gesture::Cancel]);
+        assert!(!o.model.lock().object_selection.active());
+    }
+
+    #[test]
+    fn loading_another_map_object_cancels_the_previous_press_even_when_the_mode_is_unchanged() {
+        let (mut h, o, _) = made();
+        h.pointer.view.right = 200.;
+        h.pointer.view.bottom = 150.;
+        h.pointer.press = Some(selection::Button::Right);
+        o.mouse_move(&mut h, 30., 40.);
+        h.fields.insert((2, EE_SCREENS_SEOB_F_SELECT_ON_MAP), 1);
+        o.load(&mut h, 1, |_| panic!("mode did not change"));
+        h.pointer.press = None;
+        h.pointer.released[1] = true;
+        o.mouse_move(&mut h, 30., 40.);
         assert_eq!(h.gestures, [Gesture::Begin, Gesture::Cancel]);
         assert!(!o.model.lock().object_selection.active());
     }

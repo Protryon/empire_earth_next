@@ -160,7 +160,6 @@ pub unsafe fn ee_screens_seob_new(form: *mut c_void, index: *mut u32) -> *mut Ee
     let actions = SelectionActions::new();
     let o = Object::new(
         &mut Host(&actions),
-        form as usize,
         &mut next,
         crate::screens::editor_form_ffi::building_model(form as usize),
         crate::screens::editor_hosts::font_height(crate::screens::editor_shells::sepl_font(
@@ -200,9 +199,12 @@ pub unsafe fn ee_screens_seob_call(screen: *const EeScreensSeObject, what: u32, 
         EE_SCREENS_SEOB_LIST_OP => o.list_op(h, a as i32, b),
         EE_SCREENS_SEOB_ACTIVATE => o.activate(h),
         EE_SCREENS_SEOB_STORE => o.store(h, a),
-        EE_SCREENS_SEOB_LOAD => {
-            o.load(h, a, |mode| crate::screens::scenario_editor_ffi::select_object_mode(o.form, mode))
-        }
+        EE_SCREENS_SEOB_LOAD => o.load(h, a, |mode| {
+            crate::screens::scenario_editor_ffi::select_object_mode(
+                crate::screens::ui_objects::editor_form() as usize,
+                mode,
+            )
+        }),
         EE_SCREENS_SEOB_UPDATE_SELECTION => o.update_selection(h, a),
         EE_SCREENS_SEOB_IS_SELECT_ON_MAP => return o.is_select_on_map() as u32,
         EE_SCREENS_SEOB_SET_SELECT_ON_MAP => {

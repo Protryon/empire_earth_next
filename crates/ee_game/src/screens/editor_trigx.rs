@@ -140,7 +140,7 @@ pub const EE_SCREENS_SEOBX_TYPES_AT: u32 = 210;
 pub const EE_SCREENS_SEOBX_SET_PARENT: u32 = 214;
 /// The object p0's `SetName(the text)`.
 pub const EE_SCREENS_SEOBX_SET_NAME: u32 = 216;
-/// The editor p0's selected unit i0's class's `mNameStringID`.
+/// The editor's selected unit i0's class's `mNameStringID`.
 pub const EE_SCREENS_SEOBX_SELECTED_NAME_ID: u32 = 224;
 // ---------------------------------------------------------------- the statements: ee_screenscpp_setrx (300..)
 /// The trigger p0's `SetName(the text)`, `SetText(the text)`, `mName`, `mText`.
@@ -864,7 +864,7 @@ pub fn seob(x: &mut Trgx, op: u32, p: [usize; 3], i: &mut [i32; 4], _f: &mut [f3
                     text(x, EE_SCREENS_SEETX_OBJECT_NAME, o, 0, [0; 3])
                 }
                 EE_SCREENS_SEOB_TEXT_UNIT_CLASS => {
-                    let id = st(x, EE_SCREENS_SEOBX_SELECTED_NAME_ID, [p[1], 0, 0], [i[1], 0, 0, 0]);
+                    let id = st(x, EE_SCREENS_SEOBX_SELECTED_NAME_ID, [0; 3], [i[1], 0, 0, 0]);
                     let Some(name) = string(x, id) else { return Some(-1) };
                     name
                 }
