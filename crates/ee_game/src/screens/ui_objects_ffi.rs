@@ -8,7 +8,6 @@ use core::ffi::c_void;
 
 use ee_base::ts::{EeTsEvent, EeTsThread};
 use ee_ui::direct;
-use ee_ui::managerobj::EeUiManagerCall;
 
 use crate::screens::ui_objects::{self, EeScreensUserInterfaceFields};
 
@@ -309,15 +308,6 @@ pub(crate) fn ui_event(op: u32, a: i64) -> Option<i64> {
         }
         EE_SCREENS_UI_EV_SLEEP => {
             ee_base::plat_core::time::PlatSleep(1);
-            0
-        }
-        EE_SCREENS_UI_EV_IME_OPEN | EE_SCREENS_UI_EV_IME_CLOSE => {
-            let call = if op == EE_SCREENS_UI_EV_IME_OPEN {
-                EeUiManagerCall::OpenComposition
-            } else {
-                EeUiManagerCall::CloseComposition
-            };
-            direct::manager_call(m, call, 0, 0, 0);
             0
         }
         _ => return None,

@@ -161,13 +161,11 @@ fn the_messages_events_and_actions() {
         "chat_entry_new()\nchat_entry_text_from_dialog(3, 8)\nchat_entry_set_type(3, 1)\nchat_log_add(3)\nchat_entry_delete(3)"
     );
     let mut f = Fake::default();
-    assert_eq!(ui_event(&mut f, EE_SCREENS_UI_EV_MUSIC_VOLUME, 0, 0, 0), Some(0));
+    assert_eq!(ui_event(&mut f, EE_SCREENS_UI_EV_MUSIC_VOLUME, 0), Some(0));
     assert_eq!(f.calls(), "conductor()");
     let mut f = Fake::default();
     f.answer("conductor", &[1]).answer("conductor_volume", &[1]);
-    assert_eq!(ui_event(&mut f, EE_SCREENS_UI_EV_MUSIC_VOLUME, 0, 0, 0), Some(1.0f32.to_bits() as i64));
-    assert_eq!(ime_attributes(5, 1, 2), [2, 1, 1, 2, 2]);
-    assert_eq!(ime_attributes(3, -1, 0), [2, 2, 2]);
+    assert_eq!(ui_event(&mut f, EE_SCREENS_UI_EV_MUSIC_VOLUME, 0), Some(1.0f32.to_bits() as i64));
     let mut f = Fake::default();
     action(&mut f, EE_SCREENS_ACTION_LOCK);
     action(&mut f, EE_SCREENS_ACTION_UNLOCK);
@@ -186,9 +184,9 @@ fn window_events_one_call_ops() {
     };
     let mut f = Fake::default();
     f.answer("conductor", &[5]).answer("ui_has_window", &[1]);
-    assert_eq!(ui_event(&mut f, EE_SCREENS_UI_EV_HAS, EE_SCREENS_UI_GLOBAL_CONDUCTOR, 0, 0), Some(1));
-    assert_eq!(ui_event(&mut f, EE_SCREENS_UI_EV_HAS, EE_SCREENS_UI_GLOBAL_WINDOW, 0, 0), Some(1));
+    assert_eq!(ui_event(&mut f, EE_SCREENS_UI_EV_HAS, EE_SCREENS_UI_GLOBAL_CONDUCTOR), Some(1));
+    assert_eq!(ui_event(&mut f, EE_SCREENS_UI_EV_HAS, EE_SCREENS_UI_GLOBAL_WINDOW), Some(1));
     let bits = 0.5f32.to_bits() as i64;
-    assert_eq!(ui_event(&mut f, EE_SCREENS_UI_EV_SET_MASTER_VOLUME, bits, 0, 0), Some(0));
+    assert_eq!(ui_event(&mut f, EE_SCREENS_UI_EV_SET_MASTER_VOLUME, bits), Some(0));
     assert_eq!(f.calls(), "conductor()\nui_has_window()\nui_set_master_volume(0.5)");
 }

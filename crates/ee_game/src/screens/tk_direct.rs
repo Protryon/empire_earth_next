@@ -16,7 +16,7 @@ use core::ffi::c_void;
 use ee_ui::direct::{self, Cpp};
 
 use crate::screens::game_cpp::EeScreensShimText;
-use crate::screens::hud_direct::{wide_bytes, BoxCallHead, CppWide, FormCallHead};
+use crate::screens::hud_direct::{wide_bytes, BoxCallHead, FormCallHead};
 use crate::screens::scratch::EeScreensScratch as S;
 
 /// A shim's text (its bytes as handed over).
@@ -173,7 +173,7 @@ pub(crate) fn mb_file_delete() {
     crate::screens::fs_direct::spec_delete(*scratch::<usize>(S::kScratchMBFile));
 }
 
-// ---- the platform: the C runtime's locale, the FPU, the game window, the mixer's mute, the IME; the mouse's lock
+// ---- the platform: the C runtime's locale, the FPU, the game window, the mixer's mute, the mouse's lock
 
 /// The C runtime's `LC_ALL`, `LC_CTYPE`, `LC_NUMERIC`.
 #[cfg(any(windows, target_os = "macos"))]
@@ -256,45 +256,9 @@ pub(crate) fn mouse_input_lock_leave() {
 fn ui_manager() -> Cpp {
     direct::manager_of(core::ptr::null_mut())
 }
-/// `gUIManager->AddIMEResultString(UWideString(text))`.
-pub(crate) fn ui_ime_result(t: usize) {
-    // SAFETY: the caller's C string
-    let mut w = CppWide::from_bytes(&unsafe { direct::c_bytes(t as *const c_void) });
-    direct::manager_call(
-        ui_manager(),
-        ee_ui::managerobj::EeUiManagerCall::AddImeResult,
-        &w as *const CppWide as isize,
-        0,
-        0,
-    );
-    // SAFETY: made here; the manager copied it
-    unsafe { w.free() };
-}
 /// `gUIManager->UpdateTranslatedKey(text, 1)`.
 pub(crate) fn ui_translated_key(t: usize) {
     direct::manager_call(ui_manager(), ee_ui::managerobj::EeUiManagerCall::UpdateTranslatedKey, t as isize, 1, 0);
-}
-/// `gUIManager->ChangeIMECompositionString(UWideString(text), UString(attributes), cursor)`.
-pub(crate) fn ime_composition(t: EeScreensShimText, attributes: EeScreensShimText, cursor: u32) {
-    use ee_base::fs::spec::EeFsString;
-    let Some(m) = direct::manager(ui_manager()) else {
-        return;
-    };
-    let mut w = CppWide::from_bytes(text(t));
-    let a = direct::c_text(text(attributes));
-    let mut s = EeFsString::blank();
-    // SAFETY: a record to initialise, a C string; the live manager; the two strings live for the call
-    unsafe {
-        ee_base::ustring::ee_ustring_init_text(s.us(), a.as_ptr().cast::<core::ffi::c_char>());
-        let c = ee_ui::managerobj::EeUiImeComposition {
-            string: core::ptr::from_ref(&w).cast(),
-            attributes: core::ptr::from_ref(&s).cast(),
-            cursor,
-        };
-        ee_ui::managerobj::ee_ui_manager_change_composition(&m, &c);
-        s.free();
-        w.free();
-    }
 }
 
 // ---- the main group's hot keys (a UIHotKey registered by the input layer)

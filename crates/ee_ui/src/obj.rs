@@ -363,6 +363,7 @@ pub enum EeUiOp {
     #[cfg(test)]
     FormCtlChecked = 208,
     /// *Pure*: control `a`'s virtual `GetIMEEnabled()`.
+    #[cfg(test)]
     FormCtlImeEnabled = 209,
     /// *Pure*: group `a`'s `GetIsEnabled()`.
     FormGroupEnabled = 210,
@@ -565,12 +566,14 @@ pub enum EeUiOp {
     /// *Pure*: form `a`'s `GetMouseCaptured()` -> the control.
     MgrFormMouse = 404,
     /// *Pure*: control `a`'s virtual `GetIMEEnabled()`.
+    #[cfg(test)]
     MgrCtlIme = 405,
     /// *Pure*: `gISKeyboard->GetShouldUpdate()`.
     MgrKeyboardShouldUpdate = 406,
     /// *Pure*: `gISMouse->GetShouldUpdate()`.
     MgrMouseShouldUpdate = 407,
     /// *Pure*: the window of the manager's screen: 0 none, else 1 and its client origin in `f[0]`, `f[1]`.
+    #[cfg(test)]
     MgrWindow = 408,
     /// *Pure*: that window's width | height << 32.
     MgrWindowSize = 409,
@@ -610,6 +613,7 @@ pub enum EeUiOp {
     /// 3 `RelayoutForm`, 4 `UpdateMouseLocation(f[0], f[1])`.
     MgrFormRectCall = 428,
     /// Form `a`'s IME call `b` (`manager_media::ImeCall`) with the C++ call's arguments `c` -> its result.
+    #[cfg(test)]
     MgrFormIme = 429,
     /// Form `a`'s `UpdateTranslatedKey(the one character at b, repeat c)` -> its result.
     MgrTranslatedKey = 430,
@@ -619,14 +623,18 @@ pub enum EeUiOp {
     #[cfg(test)]
     MgrCallback = 432,
     /// `new UIIMECandidate(manager, 0.2, 0.35, font a)` -> the candidate window.
+    #[cfg(test)]
     MgrCandidateNew = 433,
     /// Candidate window `a`'s call `b`: 0 `DrawPolygons`, 1 `DrawTextA`, 2 `CloseCandidateWindow`, 3 `CopyData`,
     /// 4 `delete` -> its result.
+    #[cfg(test)]
     MgrCandidateCall = 434,
     /// Candidate window `a`'s `SetCandidateList(*(UIIMECandidateList*)b, f[0])`.
+    #[cfg(test)]
     MgrCandidateSetList = 435,
     /// Candidate window `a`'s `OpenCandidateWindow(f, control)`: the control rectangle's bottom and left as float bits
     /// in `b` (low, high), its right and top in `c`.
+    #[cfg(test)]
     MgrCandidateOpen = 436,
     /// The rasterizer's `SetBlending(a, b, screen)`.
     #[cfg(test)]

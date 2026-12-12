@@ -157,31 +157,6 @@ fn mgr_form_rect_call(_o: *mut c_void, a: isize, b: isize, _c: isize, _d: isize,
     0
 }
 
-/// The manager's IME calls on form `a` (`b` a manager_media.rs `ImeCall`, `c` its argument) -> the form's result
-/// (`UIForm::AddIMEResultString`, `ChangeIMECompositionString`, `CloseIMECompositionString`, `OpenIMECompositionString`).
-#[cfg(not(test))]
-fn mgr_form_ime(_o: *mut c_void, a: isize, b: isize, c: isize, _d: isize, _f: &mut [f32]) -> isize {
-    // the form's IME members (no class overrides them): its pass to the control holding the keyboard
-    let form = a as *mut c_void;
-    let none = core::ptr::null();
-    // SAFETY: the host contract: `a` is a live form; `c` the result string or the composition
-    unsafe {
-        match b {
-            0 => {
-                crate::lle_form::ee_ui_form_pass_to_keyboard(form, 0, c as *const c_void, none, 0);
-                0
-            }
-            #[allow(clippy::unnecessary_cast)]
-            1 => {
-                let k = &*(c as *const crate::managerobj::EeUiImeComposition);
-                crate::lle_form::ee_ui_form_pass_to_keyboard(form, 1, k.string, k.attributes, k.cursor as u32) as isize
-            }
-            2 => crate::lle_form::ee_ui_form_pass_to_keyboard(form, 2, none, none, 0) as isize,
-            _ => crate::lle_form::ee_ui_form_pass_to_keyboard(form, 3, none, none, 0) as isize,
-        }
-    }
-}
-
 /// The form's temporary hot key (AddHotKey's): made, on the form, its key `a` -> the hot key.
 #[cfg(not(test))]
 fn form_hot_key_temp(o: *mut c_void, a: isize, _b: isize, _c: isize, _d: isize, _f: &mut [f32]) -> isize {

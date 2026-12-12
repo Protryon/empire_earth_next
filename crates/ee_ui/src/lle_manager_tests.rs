@@ -6,21 +6,6 @@ fn run(fake: &mut Fake, op: Op, abcd: [isize; 4], f: &mut [f32; 4]) -> Option<is
 }
 
 #[test]
-fn window_absent_answers_zero_and_present_its_origin() {
-    let mut fake = Fake::default();
-    let mut f = [9.0; 4];
-    assert_eq!(run(&mut fake, Op::MgrWindow, [0; 4], &mut f), Some(0));
-    assert_eq!(fake.calls(), "mgr_window(256)");
-    assert_eq!(f[0], 9.0);
-
-    let mut fake = Fake::default();
-    fake.answer("mgr_window", &[0x55]).answer("window_origin_x", &[3]).answer("window_origin_y", &[4]);
-    assert_eq!(run(&mut fake, Op::MgrWindow, [0; 4], &mut f), Some(1));
-    assert_eq!(f[..2], [3.0, 4.0]);
-    assert_eq!(fake.calls(), "mgr_window(256)\nwindow_origin_x(85)\nwindow_origin_y(85)");
-}
-
-#[test]
 fn window_size_packs_two_numbers() {
     let mut fake = Fake::default();
     fake.answer("window_width", &[800]).answer("window_height", &[600]);
