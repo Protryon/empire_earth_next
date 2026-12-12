@@ -333,67 +333,11 @@ pub(crate) mod input {
 
 // ---- the ops whose C++ shim was one call on a Rust object of another crate (LLE/UI round 2): Rust's own calls
 
-/// The toolkit's polls (`TMPoll`, whose only member is ee_base's [`EeTimePoll`]): the buttons' timers are Rust
-/// records made and freed here, never seen by the C++.
+/// Timer for held hotkeys.
 #[cfg(not(test))]
 mod polls {
     use core::ffi::c_void;
     use ee_base::time::{self as t, EeTimePoll};
-    use std::sync::Mutex;
-
-    static POLLS: Mutex<Vec<Option<EeTimePoll>>> = Mutex::new(Vec::new());
-
-    fn with_poll<R: Default>(a: isize, f: impl FnOnce(&mut EeTimePoll) -> R) -> R {
-        let id = a as usize;
-        if id == 0 {
-            return R::default();
-        }
-        let mut g = POLLS.lock().unwrap_or_else(|e| e.into_inner());
-        g.get_mut(id - 1).and_then(Option::as_mut).map_or_else(R::default, f)
-    }
-
-    /// `new TMPoll(a, 0, false)`: a stopped millisecond poll of delay `a`.
-    pub(super) fn create(_o: *mut c_void, a: isize, _b: isize, _c: isize, _d: isize, _f: &mut [f32]) -> isize {
-        let mut poll = EeTimePoll::default();
-        // SAFETY: a fresh record
-        unsafe { t::ee_time_poll_init(&mut poll, a as u32, 0, false) };
-        let mut g = POLLS.lock().unwrap_or_else(|e| e.into_inner());
-        if let Some((idx, slot)) = g.iter_mut().enumerate().find(|(_, s)| s.is_none()) {
-            *slot = Some(poll);
-            (idx + 1) as isize
-        } else {
-            g.push(Some(poll));
-            g.len() as isize
-        }
-    }
-
-    pub(super) fn delete(_o: *mut c_void, a: isize, _b: isize, _c: isize, _d: isize, _f: &mut [f32]) -> isize {
-        let id = a as usize;
-        if id != 0 {
-            let mut g = POLLS.lock().unwrap_or_else(|e| e.into_inner());
-            if let Some(slot) = g.get_mut(id - 1) {
-                *slot = None;
-            }
-        }
-        0
-    }
-    macro_rules! poll_ops {
-        ($( $name:ident => |$q:ident, $b:ident| $e:expr; )*) => {$(
-            pub(super) fn $name(_o: *mut c_void, a: isize, $b: isize, _c: isize, _d: isize, _f: &mut [f32]) -> isize {
-                with_poll(a, |$q| {
-                    // SAFETY: a live record in POLLS
-                    unsafe { $e }
-                })
-            }
-        )*};
-    }
-    poll_ops! {
-        running => |q, _b| t::ee_time_poll_is_running(q) as isize;
-        poll => |q, _b| t::ee_time_poll_poll(q) as isize;
-        start => |q, _b| { t::ee_time_poll_start(q); 0 };
-        stop => |q, _b| { t::ee_time_poll_stop(q); 0 };
-    }
-
     /// The hot keys' pressed poll (the original's `UIHotKey::sPressedPoll`: 50 ms, running from the first update),
     /// polled once per manager update (`MgrHotKeyPoll`).
     pub(super) fn hot_key(_o: *mut c_void, _a: isize, _b: isize, _c: isize, _d: isize, _f: &mut [f32]) -> isize {

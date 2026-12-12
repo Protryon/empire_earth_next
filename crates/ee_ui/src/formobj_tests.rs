@@ -40,7 +40,7 @@ unsafe fn dispatch(target: *const c_void, call: u32, a: isize, b: isize, f: *mut
                 0
             }
             EeUiFormCall::Rectangle => {
-                write_buf(f, rect_buf(*(r as *const UiRect)));
+                write_buf(f, crate::obj::rect_buf(*(r as *const UiRect)));
                 0
             }
             EeUiFormCall::MusicFileName => fnv(core::ffi::CStr::from_ptr(r as *const c_char).to_bytes()),
