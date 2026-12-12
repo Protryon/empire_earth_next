@@ -183,11 +183,15 @@ pub(crate) fn free_at(ctl: Cpp) {
 /// The kind's op `op` on the shell control `ctl` (`None` when `ctl` is not a shell). No lock is held across the call.
 #[cfg_attr(not(test), allow(dead_code))]
 pub(crate) fn op_of(ctl: Cpp, op: u32, a: i64, b: i64) -> Option<i64> {
+    with_kind(ctl, |kind, c| kind.op(c, op, a, b, &mut [0.0; 4]))
+}
+
+/// Borrow the registered kind only for the duration of a UI-thread call.
+pub(crate) fn with_kind<T>(ctl: Cpp, call: impl FnOnce(&dyn crate::screens::shells::Kind, &Ctx) -> T) -> Option<T> {
     let s = shells().get(&(ctl as usize)).copied()? as *const EeScreensShell;
-    let mut f = [0.0f32; 4];
     // SAFETY: a registered shell lives until its free
     let s = unsafe { &*s };
-    Some(s.kind.op(&Ctx { ctl: s.ctl, host: &CppHost }, op, a, b, &mut f))
+    Some(call(s.kind.as_ref(), &Ctx { ctl, host: &CppHost }))
 }
 
 /// The kind's override of the virtual `v` on the shell control `ctl` (`None`: `ctl` is no shell, or its kind does

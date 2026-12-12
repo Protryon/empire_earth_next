@@ -1152,5 +1152,5 @@ pub(crate) fn mg_icon_bar_update(c: usize) {
     shell_op(c, crate::screens::shells_icon_bar::EE_SCREENS_SKOP_IB_UPDATE);
 }
 pub(crate) fn dlg_pressed(button: usize) -> bool {
-    shell(button, crate::screens::shells_dialog::EE_SCREENS_SKOP_DIALOG_PRESSED, 0, 0, core::ptr::null_mut()) != 0
+    crate::screens::shells_ffi::with_kind(ui(button), |kind, _| kind.dialog_pressed()).unwrap_or(false)
 }

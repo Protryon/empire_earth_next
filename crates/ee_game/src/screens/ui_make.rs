@@ -1430,17 +1430,24 @@ pub(crate) fn um_base_create_form(manager: usize, data: usize) -> usize {
 /// `manager` is a live `UIManager*`.
 pub(crate) unsafe fn make_dialog(
     manager: *mut c_void,
-    request: crate::screens::dialog::request::Request,
+    kind: Box<dyn crate::screens::shells::Kind>,
+    controls: u32,
 ) -> *mut c_void {
-    use crate::screens::shells_dialog::{CppDialog, Dialog};
     use crate::screens::shells_ffi::{ee_screens_shell_init, ee_screens_shell_overrides, register};
     let form =
         Box::into_raw(Box::new(RustShellForm { rust: None, shell: RustShellData { state: ptr::null_mut(), over: 0 } }));
     // SAFETY: `form` is freshly allocated and `manager` is live
     unsafe {
-        let rust =
-            ee_ui_form_new(form.cast(), Some(ee_ui_form_host), 7, 1, manager, crate::iced_ui::FORM_MODAL_DIALOG, true);
-        let state = register(form.cast(), Box::new(Dialog::new(CppDialog::new(request))));
+        let rust = ee_ui_form_new(
+            form.cast(),
+            Some(ee_ui_form_host),
+            controls,
+            1,
+            manager,
+            crate::iced_ui::FORM_MODAL_DIALOG,
+            true,
+        );
+        let state = register(form.cast(), kind);
         (*form).shell.state = state;
         (*form).shell.over = ee_screens_shell_overrides(state);
         ee_screens_shell_init(state);

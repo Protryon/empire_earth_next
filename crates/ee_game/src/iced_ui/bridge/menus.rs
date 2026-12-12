@@ -2,7 +2,7 @@
 //! (`run_menu_action`, lane P3-1).
 
 #[cfg(not(test))]
-use ee_ui::direct::{self, Cpp};
+use ee_ui::direct::Cpp;
 
 #[cfg(not(test))]
 use super::super::actions::MenuAction;
@@ -11,8 +11,7 @@ use super::super::mailbox::{mailbox, OpenedTexts};
 #[cfg(not(test))]
 use super::super::{
     campaign, campaign_scenario, chat_input, chat_log, custom_campaign, diplomacy, file_picker, form_id_of, game_tools,
-    main_menu, modal_dialog, pause_menu, post_game, save_game, scenario_intro, settings, single_player, splash, won,
-    ScreenId,
+    main_menu, pause_menu, post_game, save_game, scenario_intro, settings, single_player, splash, won, ScreenId,
 };
 #[cfg(not(test))]
 use super::campaign_editor::read_campaign_editor_snapshot;
@@ -545,18 +544,10 @@ pub(super) fn run_menu_action(form: Cpp, action: MenuAction) {
                 crate::screens::scenario_screens_ffi::dispatch(&mut host, event);
             }
         },
-        MenuAction::ModalDialog(act) => match act {
-            modal_dialog::Action::SetEditText(text) => {
-                use crate::screens::menus::MenuHost;
-                let mut host = crate::screens::menus_ffi::Form(form, std::ptr::null_mut());
-                host.set_edit_text(modal_dialog::CTL_EDIT, text.as_bytes());
+        MenuAction::ModalDialog(act) => {
+            if crate::screens::shells_ffi::with_kind(form, |kind, _| kind.modal_action(act)) == Some(true) {
+                crate::screens::ui15a_direct::ui_close_form(std::ptr::null_mut());
             }
-            modal_dialog::Action::TriggerButton(control) => {
-                let ctl = direct::control(form, control);
-                if !ctl.is_null() {
-                    direct::button_virtual_up(ctl);
-                }
-            }
-        },
+        }
     }
 }

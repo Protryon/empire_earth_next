@@ -7,6 +7,14 @@
 
 pub(crate) mod request;
 
+/// Arguments common to the model and the legacy control builder. The flag selects
+/// OK visibility for a message and masking for a text prompt.
+#[derive(Clone, Copy)]
+pub struct Display {
+    pub mode: u32,
+    pub flag: bool,
+}
+
 /// The kinds (and the modes `Open` lays out): OK (shown or not), Yes/No, Yes/No/Cancel, a text or password with
 /// OK, Cancel only.
 pub const EE_SCREENS_DIALOG_MESSAGE: u32 = 0;

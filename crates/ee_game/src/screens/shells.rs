@@ -248,6 +248,18 @@ impl Ctx<'_> {
 pub trait Kind {
     /// The class's name, as the gates print it.
     fn name(&self) -> &'static CStr;
+    fn display_dialog(&self, _c: &Ctx, _display: crate::screens::dialog::Display) {}
+    fn dialog_pressed(&self) -> bool {
+        false
+    }
+    /// The modal shell can supply its controls directly while the manager owns its lifetime.
+    fn modal_snapshot(&self) -> Option<crate::iced_ui::modal_dialog::Snapshot> {
+        None
+    }
+    /// True when a visible button accepted this action and the box should close.
+    fn modal_action(&self, _action: crate::iced_ui::modal_dialog::Action) -> bool {
+        false
+    }
     /// The overridden virtuals (bits of `EE_SCREENS_SV_*`).
     fn overrides(&self) -> u64 {
         0
