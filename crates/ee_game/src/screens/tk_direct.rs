@@ -141,9 +141,6 @@ pub(crate) fn up_help_label_set(label: usize, call: usize) {
 
 // ---- the shells' and the labels' texts
 
-pub(crate) fn shell_button_set_text(control: usize, t: EeScreensShimText, font: usize) {
-    button_text(ui(control), text(t), font);
-}
 pub(crate) fn shell_combo_append(control: usize, t: EeScreensShimText) {
     combo_append(ui(control), text(t));
 }

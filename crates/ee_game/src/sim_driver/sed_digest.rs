@@ -1039,6 +1039,15 @@ pub fn form_digest(first: u32, last: u32, group: i32, out: &mut Vec<String>) {
         let c = h(O::FormControl, form, &[i as i64]) as usize;
         i += 1;
         let i = i - 1;
+        if snapshot.player_headings.is_set_all(i) {
+            if group < 0 || group == 4 {
+                out.push(format!(
+                    "  c{i} EESEPSSetPlayers id=0x144 ix={i} g={} r=5,91,104,115 m=1 bg=1,0,0,0 b=3 h=0 fg=1,1,1 tr=1 fh=16 '{}'",
+                    player_groups[0], editor_string(20522)
+                ));
+            }
+            continue;
+        }
         if let Some(filter) = snapshot.player_headings.tech_filter_at(i) {
             if group < 0 || group == 5 {
                 let y = 220 + filter as u32 * 25;

@@ -979,7 +979,7 @@ fn checks_sliders_and_buttons_reach_the_toolkit_controls() {
         screen.update(Message::SliderRelease { control: slider, x: 680, y: 160 }),
         vec![Action::SliderReleaseAt { control: slider, x: 680, y: 160 }]
     );
-    assert_eq!(screen.update(Message::SetAllPlayers), vec![Action::TriggerControl(CTL_PLAYERS_SET_ALL)]);
+    assert_eq!(screen.update(Message::SetAllPlayers), vec![Action::SetAllPlayers]);
     let color = HUMAN + ROW_COLOR;
     assert_eq!(
         screen.update(Message::CycleColor { control: color, back: true }),

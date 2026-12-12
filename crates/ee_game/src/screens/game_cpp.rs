@@ -902,7 +902,6 @@ shims! {
     // EEUIShell.cpp's (shell_calls.rs)
     fn shell_text_fg(control: usize, which: u32, red: f32, green: f32, blue: f32) = ui15a_direct::shell_text_fg;
     fn shell_text_transparent(control: usize, which: u32) = ui15a_direct::shell_text_transparent;
-    fn shell_button_set_text(control: usize, text: EeScreensShimText, font: usize) = tk_direct::shell_button_set_text;
     fn shell_combo_append(control: usize, text: EeScreensShimText) = tk_direct::shell_combo_append;
     fn shell_combo_line_count(control: usize) -> u32 = obj_direct::shell_combo_line_count;
     fn shell_combo_line_is(control: usize, line: u32, text: usize) -> bool = obj_direct::shell_combo_line_is;

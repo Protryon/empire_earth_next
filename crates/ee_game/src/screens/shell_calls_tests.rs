@@ -31,10 +31,6 @@ fn the_toolkit_shells() {
     );
     let mut f = Fake::default();
     assert_eq!(run(&mut f, EE_SCREENS_SH_FILE_FIND_LINE, 0x99, 0, [0.0; 4]).0, Some(-1));
-    let mut f = Fake::default();
-    run(&mut f, EE_SCREENS_SH_BUTTON_TEXT, 9, 0x70, [0.0; 4]);
-    assert!(f.calls().starts_with("shell_button_set_text(128, "));
-    assert!(f.calls().ends_with(", 112)"));
 }
 
 #[test]

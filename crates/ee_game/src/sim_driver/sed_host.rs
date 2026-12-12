@@ -517,6 +517,9 @@ mod screens_sys {
         let _ = filter;
         fwd!(crate::screens::editor_form_ffi::select_tech_filter(super::editor(), filter))
     }
+    pub(crate) fn copy_first_player_to_all() {
+        fwd!(crate::screens::ui15a_direct::copy_first_player_to_all())
+    }
     pub(crate) fn select_player_page(page: crate::screens::editor_players::PlayerPage) {
         let _ = page;
         fwd!(crate::screens::ui15a_direct::select_player_page(page))
@@ -1080,6 +1083,14 @@ pub(crate) fn tech_filter(word: &str) -> Option<crate::screens::editor_players::
     match word.strip_prefix('%') {
         Some(n) => editor_snapshot().player_headings.tech_filter_at(strtoul_0(n)),
         None => TechFilter::from_id(strtoul_0(word)),
+    }
+}
+
+pub(crate) fn set_all_players(word: &str) -> bool {
+    use ee_render::gx::cformat::strtoul_0;
+    match word.strip_prefix('%') {
+        Some(n) => editor_snapshot().player_headings.is_set_all(strtoul_0(n)),
+        None => strtoul_0(word) == 0x144,
     }
 }
 

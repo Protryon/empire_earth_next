@@ -91,8 +91,6 @@ const fn bit(v: u32) -> u64 {
 
 /// `EEUIBColor` (a button; args: the player colour).
 pub const EE_SCREENS_SK_COLOR: u32 = 1;
-/// `EESEPSSetPlayers` (a button; args: the font).
-pub const EE_SCREENS_SK_SET_PLAYERS: u32 = 2;
 /// `EESETSCComboBox` (a combo box).
 pub const EE_SCREENS_SK_CONDITION_COMBO: u32 = 4;
 /// `EESETSEComboBox` (a combo box).
@@ -149,8 +147,6 @@ pub const EE_SCREENS_SH_TEXT_FG: u32 = 4;
 pub const EE_SCREENS_SH_SELECTED_COLOR: u32 = 5;
 /// A list box's `GetSelectedBackground()->SetOpacity(f[0])`.
 pub const EE_SCREENS_SH_SELECTED_OPACITY: u32 = 6;
-/// A button's `SetText(resource string a, (GEFont*)b)`.
-pub const EE_SCREENS_SH_BUTTON_TEXT: u32 = 7;
 /// A combo box's `GetSelectionIndex()`.
 pub const EE_SCREENS_SH_SELECTION_INDEX: u32 = 8;
 /// A combo box's `SetCurrentSelection(a)`.
@@ -186,8 +182,6 @@ pub const EE_SCREENS_SH_TRIGGER_JUMP: u32 = 0x42;
 pub const EE_SCREENS_SH_OBJECT_UPDATE_SELECTION: u32 = 0x43;
 /// The object screen's `Store()`.
 pub const EE_SCREENS_SH_OBJECT_STORE: u32 = 0x44;
-/// The player tab's `CopyFirstPlayerToAll()`.
-pub const EE_SCREENS_SH_COPY_FIRST_TO_ALL: u32 = 0x45;
 /// `kControlTriggerSelectionChanged` (lle/UIControl.h).
 const TRIGGER_SELECTION_CHANGED: i64 = 0x3eb;
 /// `kSETriggerScreenCondition`, `kSETriggerScreenEffect`, `kSETriggerScreenArea` (editor_ids.rs).
@@ -282,7 +276,6 @@ fn arg(args: &[i64], i: usize) -> i64 {
 pub fn make_kind(kind: u32, args: &[i64]) -> Option<Box<dyn Kind>> {
     Some(match kind {
         EE_SCREENS_SK_COLOR => Box::new(Color { color: Cell::new(arg(args, 0) as i32) }),
-        EE_SCREENS_SK_SET_PLAYERS => Box::new(SetPlayers { font: arg(args, 0) }),
         EE_SCREENS_SK_CONDITION_COMBO => {
             Box::new(RefreshCombo { name: c"EESETSCComboBox", screen: SCREEN_CONDITION, refresh_screen: false })
         }
@@ -360,33 +353,6 @@ impl Kind for Color {
             }
             _ => 0,
         }
-    }
-}
-
-/// `EESEPSSetPlayers`: the player tab's 'Set All Players' button.
-struct SetPlayers {
-    font: i64,
-}
-
-/// `IDS_SET_ALL_PLAYERS` (ee/EEStringIDs.h).
-const IDS_SET_ALL_PLAYERS: i64 = 20_522;
-
-impl Kind for SetPlayers {
-    fn name(&self) -> &'static CStr {
-        c"EESEPSSetPlayers"
-    }
-    fn overrides(&self) -> u64 {
-        bit(EE_SCREENS_SV_BUTTON_UP)
-    }
-    fn init(&self, c: &Ctx) {
-        c.call(EE_SCREENS_SH_BUTTON_TEXT, IDS_SET_ALL_PLAYERS, self.font);
-        c.call_f(EE_SCREENS_SH_TEXT_FG, 0, [1.0, 1.0, 1.0, 0.0]);
-    }
-    fn virt(&self, c: &Ctx, v: u32, a: i64, b: i64, f: &mut [f32; 4]) -> i64 {
-        if v == EE_SCREENS_SV_BUTTON_UP {
-            c.call(EE_SCREENS_SH_COPY_FIRST_TO_ALL, 0, 0);
-        }
-        c.base(v, a, b, f)
     }
 }
 

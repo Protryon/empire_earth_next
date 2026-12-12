@@ -14,7 +14,7 @@ use crate::screens::game_cpp::{
 use crate::screens::main_form::{EE_SCREENS_MF_SOUND_BUTTON1, EE_SCREENS_MF_SOUND_BUTTON2};
 use crate::screens::shells::EE_SCREENS_SH_APPEND_NUMBERED;
 use crate::screens::shells::EE_SCREENS_SH_FILL;
-use crate::screens::shells::{EE_SCREENS_SH_APPEND_STRING, EE_SCREENS_SH_BUTTON_TEXT, EE_SCREENS_SH_TEXT_FG};
+use crate::screens::shells::{EE_SCREENS_SH_APPEND_STRING, EE_SCREENS_SH_TEXT_FG};
 use crate::screens::shells_chat::EE_SCREENS_SH_CHAT_FREE;
 use crate::screens::shells_editor::{
     EE_SCREENS_SH_BITMAP_COORDS, EE_SCREENS_SH_EDITOR_PLAYER, EE_SCREENS_SH_LIST_OF_COMBO_SELECTION,
@@ -101,11 +101,6 @@ pub(crate) fn call<C: Cpp + ?Sized>(c: &mut C, ctl: usize, op: u32, a: i64, b: i
         EE_SCREENS_SH_TEXT_FG => {
             c.shell_text_fg(ctl, a as u32, f[0], f[1], f[2]);
             c.shell_text_transparent(ctl, a as u32);
-            0
-        }
-        EE_SCREENS_SH_BUTTON_TEXT => {
-            let s = string(a as u32);
-            c.shell_button_set_text(ctl, Text::of(&s), b as usize);
             0
         }
         EE_SCREENS_SH_APPEND_STRING => {

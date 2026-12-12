@@ -619,6 +619,7 @@ pub(crate) fn dispatch_editor_subscreens_action(form: Cpp, action: editor_subscr
         editor_subscreens::Action::SelectTechFilter(filter) => {
             crate::screens::editor_form_ffi::select_tech_filter(form as usize, filter);
         }
+        editor_subscreens::Action::SetAllPlayers => crate::screens::ui15a_direct::copy_first_player_to_all(),
         editor_subscreens::Action::SelectPlayerPage(page) => {
             crate::screens::ui15a_direct::select_player_page(page);
         }

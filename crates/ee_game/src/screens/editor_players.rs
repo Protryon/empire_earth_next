@@ -27,8 +27,6 @@ pub const EE_SCREENS_SEPL_SLIDER: u32 = 6;
 pub const EE_SCREENS_SEPL_TECH_LIST: u32 = 8;
 /// `EESEBSelect`.
 pub const EE_SCREENS_SEPL_SELECT: u32 = 9;
-/// `EESEPSSetPlayers`.
-pub const EE_SCREENS_SEPL_SET_PLAYERS: u32 = 11;
 /// `EEUIBColor` (extra: the player).
 pub const EE_SCREENS_SEPL_COLOR: u32 = 12;
 /// `EESEUIBDiplomacy`.
@@ -492,7 +490,6 @@ pub struct Players {
     model: crate::screens::editor_form::SharedEditorModel,
     pub max_player: usize,
     pub rows: [Row; 17],
-    pub set_players: usize,
     pub player_selection: usize,
     pub tech_list: usize,
     pub other_tech_list: usize,
@@ -632,6 +629,10 @@ impl PlayerHeadings {
     const PLAYERS: u32 = 25;
     const TECH: u32 = 4;
 
+    pub(crate) fn is_set_all(self, slot: u32) -> bool {
+        self.players.is_some_and(|first| slot.checked_sub(first) == Some(Self::PLAYERS + 1))
+    }
+
     pub(crate) fn tech_filter_at(self, slot: u32) -> Option<TechFilter> {
         let index = slot.checked_sub(self.tech?)?.checked_sub(Self::TECH)?;
         TechFilter::ALL.get(index as usize).copied()
@@ -731,9 +732,7 @@ impl Players {
             .bg2(YELLOW_BG)
             .group(4);
         self.max_player = m.make(c);
-        let below = 91.0; // Below the 16px All Players heading at y=74.
-        let c = EeScreensSeplCtl::new(EE_SCREENS_SEPL_SET_PLAYERS, 0, 5.0, below, 0.0, 0.0).bg(1.0).group(4);
-        self.set_players = m.make(c);
+        m.index += 1; // Set All Players is an iced action.
         let mut id = 400u32;
         self.rows[0] = make_row(m, &mut id, 74.0, 0, true);
         for i in 1..=16u32 {
@@ -1567,7 +1566,6 @@ impl Players {
     pub fn destroy<H: SeplHost + ?Sized>(&self, h: &mut H) {
         self.game.destroy(h);
         let mut order = vec![self.max_player];
-        order.push(self.set_players);
         order.extend([self.tech_list, self.other_tech_list]);
         order.extend(self.selects);
         order.push(self.display_epoch);
@@ -1695,10 +1693,17 @@ mod tests {
         // sliders, 5 boxes
         let player_controls = 1 + 1 + 18 + 16 * 24 + 5;
         let count = 25 + player_controls + 4 + 4 + 2 + 4 + 1 + 45 + 120 + 2 + 6 + 2 + 5;
-        assert_eq!(h.made.len(), count - 38);
+        assert_eq!(h.made.len(), count - 39);
         assert_eq!(index, 270 + count as u32);
         for (k, c) in h.made.iter().enumerate() {
-            assert_eq!(c.index, 270 + 25 + k as u32 + if k >= player_controls - 5 { 13 } else { 0 });
+            let reserved = if k == 0 {
+                25
+            } else if k < player_controls - 6 {
+                26
+            } else {
+                39
+            };
+            assert_eq!(c.index, 270 + reserved + k as u32);
         }
         // the rows' ids from 400: row 0 takes 18, the others 24 (the title keeps 0x13d but takes an id)
         assert_eq!(h.made[p.rows[0].values[0] - 1].id, 400);
@@ -1790,6 +1795,24 @@ mod tests {
         h.computer = false;
         p.rows[9].show(&mut h, EE_SCREENS_SEPL_AI_SETTINGS, 9);
         assert_eq!(h.mode[&p.rows[9].ai[0]], EE_SCREENS_SEPL_SHOWN);
+    }
+
+    #[test]
+    fn set_all_players_copies_visible_resources_to_current_players_only() {
+        let (mut host, tab, _) = made();
+        let headings = tab.model.lock().player_headings;
+        assert!(headings.is_set_all(270 + 26));
+        assert!(!headings.is_set_all(270 + 25));
+        host.mode.insert(tab.rows[2].values[0], EE_SCREENS_SEPL_HIDDEN);
+        host.log.clear();
+        tab.copy_first_to_all(&mut host);
+        let copies: Vec<_> = host
+            .log
+            .iter()
+            .filter(|(op, p, _)| *op == EE_SCREENS_SEPL_OP_EDIT_COPY && p[1] == tab.rows[0].values[0])
+            .map(|(_, p, _)| p[0])
+            .collect();
+        assert_eq!(copies, [tab.rows[1].values[0], tab.rows[3].values[0], tab.rows[4].values[0]]);
     }
 
     #[test]

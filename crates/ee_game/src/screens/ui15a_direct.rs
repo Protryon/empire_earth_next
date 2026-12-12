@@ -992,6 +992,10 @@ fn se_tab(tab_index: i32) -> *mut c_void {
     }
 }
 
+pub(crate) fn copy_first_player_to_all() {
+    se_player_call(crate::screens::editor_players_ffi::EE_SCREENS_SEPL_COPY_FIRST_TO_ALL, 0, 0);
+}
+
 pub(crate) fn select_player_page(page: crate::screens::editor_players::PlayerPage) {
     se_player_call(crate::screens::editor_players_ffi::EE_SCREENS_SEPL_SELECT_PAGE, page as u32, 0);
 }
@@ -1022,17 +1026,15 @@ pub(crate) fn shell_case(c: usize, op: u32, a: i64, b: i64, f: &mut [f32; 4]) ->
         use crate::screens::editor_form_ffi;
         use crate::screens::editor_ids::EE_SCREENS_SE_TRIGGER_SCREEN_OBJECT;
         use crate::screens::editor_object::EE_SCREENS_SEOB_UPDATE_SELECTION;
-        use crate::screens::editor_players_ffi::{
-            EE_SCREENS_SEPL_COPY_FIRST_TO_ALL, EE_SCREENS_SEPL_FILL_TECH_LISTS, EE_SCREENS_SEPL_SET_PLAYER_COUNT,
-        };
+        use crate::screens::editor_players_ffi::{EE_SCREENS_SEPL_FILL_TECH_LISTS, EE_SCREENS_SEPL_SET_PLAYER_COUNT};
         use crate::screens::editor_tscreen::{EE_SCREENS_SETS_SCREEN_REFRESH, EE_SCREENS_SETS_SCREEN_STORE};
         use crate::screens::editor_tscreen_ffi::EE_SCREENS_SETS_REFRESH_SCREEN;
         use crate::screens::editor_unit_ffi::EE_SCREENS_SEUN_SELECT;
         use crate::screens::shells::EE_SCREENS_SH_CLOSE_FORM;
         use crate::screens::shells::{
-            EE_SCREENS_SH_BG_PLAYER_COLOR, EE_SCREENS_SH_COPY_FIRST_TO_ALL, EE_SCREENS_SH_OBJECT_STORE,
-            EE_SCREENS_SH_OBJECT_UPDATE_SELECTION, EE_SCREENS_SH_SELECTION_INDEX, EE_SCREENS_SH_TRIGGER_JUMP,
-            EE_SCREENS_SH_TRIGGER_REFRESH, EE_SCREENS_SH_TRIGGER_REFRESH_SCREEN,
+            EE_SCREENS_SH_BG_PLAYER_COLOR, EE_SCREENS_SH_OBJECT_STORE, EE_SCREENS_SH_OBJECT_UPDATE_SELECTION,
+            EE_SCREENS_SH_SELECTION_INDEX, EE_SCREENS_SH_TRIGGER_JUMP, EE_SCREENS_SH_TRIGGER_REFRESH,
+            EE_SCREENS_SH_TRIGGER_REFRESH_SCREEN,
         };
         use crate::screens::shells_editor::{EE_SCREENS_SH_FILL_TECH_LISTS, EE_SCREENS_SH_SET_PLAYER_COUNT};
         use crate::screens::shells_paint::{
@@ -1172,10 +1174,6 @@ pub(crate) fn shell_case(c: usize, op: u32, a: i64, b: i64, f: &mut [f32; 4]) ->
                         0.0,
                     );
                 }
-                0
-            }
-            EE_SCREENS_SH_COPY_FIRST_TO_ALL => {
-                se_player_call(EE_SCREENS_SEPL_COPY_FIRST_TO_ALL, 0, 0);
                 0
             }
             _ => return None,

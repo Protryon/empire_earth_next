@@ -90,8 +90,6 @@ pub const ROW_SLIDER_LABEL: u32 = 23;
 pub const CTL_PLAYERS_ALL_AI_FIRST: u32 = 408;
 pub const CTL_PLAYERS_ALL_SLIDER: u32 = 416;
 pub const CTL_PLAYERS_ALL_SLIDER_LABEL: u32 = 417;
-/// Set All Players (`EESEPSSetPlayers`, made with the id 0x144): the first row copied to every player.
-pub const CTL_PLAYERS_SET_ALL: u32 = 0x144;
 /// The options page's sliders (the game's unit limit, the wonders for victory) and its five check boxes.
 pub const CTL_OPT_UNIT_LIMIT: u32 = 0x160;
 pub const CTL_OPT_WONDERS: u32 = 0x164;
@@ -1149,6 +1147,7 @@ pub enum Action {
     ChooseEntry(u32),
     SetAreaMode(AreaMode),
     SelectPlayerPage(PlayerPage),
+    SetAllPlayers,
     SelectTechFilter(TechFilter),
     /// Dispatch a scenario editor screen event through `screens::scenario_editor_ffi::dispatch`.
     ScenarioEvent(u32),
@@ -1657,7 +1656,7 @@ impl EditorSubscreensScreen {
             }
             Message::SliderDrag { control, x, y } => vec![Action::SliderDragTo { control, x, y }],
             Message::SliderRelease { control, x, y } => vec![Action::SliderReleaseAt { control, x, y }],
-            Message::SetAllPlayers => vec![Action::TriggerControl(CTL_PLAYERS_SET_ALL)],
+            Message::SetAllPlayers => vec![Action::SetAllPlayers],
             Message::ListScroll(call) => vec![Action::ListScroll(call)],
             Message::PointerMoved { x, y } => vec![Action::PointerAt { x, y }],
             Message::CycleColor { control, back } => vec![Action::CycleColor { control, back }],

@@ -306,7 +306,6 @@ pub const EE_SCREENS_SEPX_MAKE_CHECK: u32 = 126;
 pub const EE_SCREENS_SEPX_MAKE_SLIDER: u32 = 127;
 pub const EE_SCREENS_SEPX_MAKE_TECH_LIST: u32 = 129;
 pub const EE_SCREENS_SEPX_MAKE_SELECT: u32 = 130;
-pub const EE_SCREENS_SEPX_MAKE_SET_PLAYERS: u32 = 132;
 pub const EE_SCREENS_SEPX_MAKE_COLOR: u32 = 133;
 pub const EE_SCREENS_SEPX_MAKE_DIPLOMACY: u32 = 134;
 pub const EE_SCREENS_SEPX_MAKE_RADIO: u32 = 135;
@@ -513,12 +512,8 @@ unsafe fn make(x: &mut Sepx, p: [usize; 3]) -> i32 {
             set(x, h, EE_SCREENS_SEPX_BG, [0; 4], c.bg);
             h
         }
-        EE_SCREENS_SEPL_SELECT | EE_SCREENS_SEPL_SET_PLAYERS => {
-            let (op, w) = match c.kind {
-                EE_SCREENS_SEPL_SELECT => (EE_SCREENS_SEPX_MAKE_SELECT, 40.0),
-                _ => (EE_SCREENS_SEPX_MAKE_SET_PLAYERS, 100.0),
-            };
-            let h = made(x, op, sized(w, 25.0), [0; 4]);
+        EE_SCREENS_SEPL_SELECT => {
+            let h = made(x, EE_SCREENS_SEPX_MAKE_SELECT, sized(40.0, 25.0), [0; 4]);
             set(x, h, EE_SCREENS_SEPX_BG, [0; 4], c.bg);
             h
         }
