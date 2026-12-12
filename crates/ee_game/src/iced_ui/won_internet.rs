@@ -11,11 +11,14 @@
 //!
 //! Pure-Rust, 0-`unsafe` state machine over [`WonInternetHost`], wired in `iced_ui/mod.rs`.
 
+mod backdrop;
 mod credits;
 pub mod friends;
 pub mod options;
 mod quick_play;
 mod rooms;
+mod splitter;
+pub use splitter::Split;
 pub mod users;
 
 mod documents;
@@ -1236,6 +1239,7 @@ pub enum Message {
     CancelCreateAccount,
     // Internet Lobby: rooms
     TogglePane(LobbyPane),
+    ResizePanes(Split),
     ChangeRoom,
     RefreshRooms,
     PickRoom(ee_won_lobby::lanview::RoomId, String),
@@ -1352,7 +1356,7 @@ pub struct WonRootScreen {
     create_room_form: CreateRoomForm,
     admin_form: AdminActionForm,
     friends: friends::Panel,
-    maximized: Option<LobbyPane>,
+    split: Split,
     user_menu: Option<users::Target>,
     lobby_modal: LobbyModal,
     chat_input: String,
@@ -1487,7 +1491,7 @@ impl WonRootScreen {
             create_room_form: CreateRoomForm::default(),
             admin_form: AdminActionForm::default(),
             friends: friends::Panel::default(),
-            maximized: None,
+            split: Split::default(),
             user_menu: None,
             lobby_modal: LobbyModal::None,
             chat_input: String::new(),
@@ -1502,6 +1506,8 @@ impl WonRootScreen {
     /// Replaces the snapshot on (re)open.
     pub fn set_snapshot(&mut self, snapshot: WonInternetSnapshot) {
         self.credits_started = std::time::Instant::now();
+        self.split = Split::default();
+        self.create_room_form = CreateRoomForm::default();
         self.friends = friends::Panel::default();
         self.user_menu = None;
         self.help_input.clear();
@@ -1541,6 +1547,9 @@ impl WonRootScreen {
         }
         if !snapshot.is_logged_in || !self.snapshot.is_logged_in || self.snapshot.username != snapshot.username {
             self.reader = documents::Reader::for_session(&snapshot);
+            self.split = Split::default();
+            self.lobby_modal = LobbyModal::None;
+            self.create_room_form = CreateRoomForm::default();
             self.friends = friends::Panel::default();
             self.user_menu = None;
             self.options = options::Form::for_session(&snapshot);
@@ -1933,8 +1942,12 @@ impl WonRootScreen {
                 self.snapshot.sub_view = WonSubView::Login;
                 vec![WonInternetAction::SelectRootTab(RootTab::Internet)]
             }
+            Message::ResizePanes(split) => {
+                self.split = split;
+                Vec::new()
+            }
             Message::TogglePane(pane) => {
-                self.maximized = (self.maximized != Some(pane)).then_some(pane);
+                self.split.maximized = (self.split.maximized != Some(pane)).then_some(pane);
                 Vec::new()
             }
             Message::ChangeRoom | Message::RefreshRooms | Message::PickRoom(..) | Message::JoinPickedRoom => {
@@ -1964,11 +1977,17 @@ impl WonRootScreen {
                 Vec::new()
             }
             Message::CreateRoomPasswordChanged(v) => {
+                if self.lobby_modal != LobbyModal::CreateRoom || !self.create_room_form.password_protected {
+                    return Vec::new();
+                }
                 self.create_room_form.password = v.chars().take(24).collect();
                 self.create_room_form.error = None;
                 Vec::new()
             }
             Message::ConfirmCreateRoom => {
+                if self.lobby_modal != LobbyModal::CreateRoom {
+                    return Vec::new();
+                }
                 match check_name_and_password(
                     &self.create_room_form.name,
                     self.create_room_form.password_protected,
@@ -1980,6 +1999,7 @@ impl WonRootScreen {
                             self.create_room_form.password_protected.then(|| self.create_room_form.password.clone());
                         // Wait for the server's group list before displaying or selecting a new room.
                         self.lobby_modal = LobbyModal::None;
+                        self.create_room_form = CreateRoomForm::default();
                         vec![WonInternetAction::CreateRoom { name, password }]
                     }
                     Err(err) => {
@@ -1989,6 +2009,7 @@ impl WonRootScreen {
                 }
             }
             Message::CancelLobbyModal => {
+                self.create_room_form = CreateRoomForm::default();
                 if self.lobby_modal == LobbyModal::ChooseRoom {
                     self.snapshot.selected_room = self.snapshot.current_room_index();
                 }
@@ -2209,7 +2230,7 @@ impl WonRootScreen {
                 }
             }
             Message::Logout => {
-                self.maximized = None;
+                self.split = Split::default();
                 self.friends = friends::Panel::default();
                 self.user_menu = None;
                 self.snapshot.is_logged_in = false;
@@ -3316,6 +3337,9 @@ impl<'a> WonInternetLobbyView<'a> {
         sx: f32,
         sy: f32,
     ) {
+        if self.screen.lobby_modal != LobbyModal::None {
+            layers.push(Element::new(backdrop::Backdrop));
+        }
         match &self.screen.lobby_modal {
             LobbyModal::None => {}
             LobbyModal::ChooseRoom => self.push_room_picker(layers, size, sx, sy),
@@ -3340,14 +3364,8 @@ impl<'a> WonInternetLobbyView<'a> {
         let s = self.screen;
         let tab_bg = s.assets.won.layout.root.tab_bg;
         let t = &s.snapshot.texts;
-        // Move the 21px bar against the top or bottom of the tab while preserving
-        // the original split when neither MaxSplitterButton is checked.
-        let dy = match s.maximized {
-            Some(LobbyPane::Chat) => 104.0 - 384.0,
-            Some(LobbyPane::Games) => 687.0 - 405.0,
-            None => 0.0,
-        };
-        if s.maximized != Some(LobbyPane::Chat) {
+        let dy = s.split.dy();
+        if s.split.maximized != Some(LobbyPane::Chat) {
             self.push_main_games(layers, size, sx, sy, dy);
         }
         // 2. Horizontal splitter bar (`y = 384..405`) with `Change Room` button + room label + up/down arrows
@@ -3378,7 +3396,7 @@ impl<'a> WonInternetLobbyView<'a> {
             s.lobby_text(s.current_room_label(), LobbyFontId::Bold, sy, Color::WHITE),
         ));
         let arrow_box = |key: &'static str, glyph: &'static str, pane: LobbyPane| -> Element<'a, Message, R> {
-            let selected = s.maximized == Some(pane);
+            let selected = s.split.maximized == Some(pane);
             let arrow = container(self.screen.label(glyph, LobbyFontId::Bold, sy, Color::from_rgb8(200, 200, 200)))
                 .width(Length::Fill)
                 .height(Length::Fill)
@@ -3409,9 +3427,10 @@ impl<'a> WonInternetLobbyView<'a> {
             arrow_box("won_split_down", "v", LobbyPane::Games),
         ));
 
-        if s.maximized != Some(LobbyPane::Games) {
+        if s.split.maximized != Some(LobbyPane::Games) {
             self.push_main_chat(layers, size, sx, sy, dy);
         }
+        layers.push(place_in_tab_bg(tab_bg, tab_bg, size, Element::new(s.split)));
         self.push_active_lobby_modal(layers, size, sx, sy);
     }
 
@@ -3588,6 +3607,7 @@ impl<'a> WonInternetLobbyView<'a> {
         dy: f32,
     ) {
         let s = self.screen;
+        let dx = f32::from(s.split.x);
         let won = &s.assets.won;
         let tab_bg = won.layout.root.tab_bg;
         let t = &s.snapshot.texts;
@@ -3595,7 +3615,7 @@ impl<'a> WonInternetLobbyView<'a> {
 
         // 3. Bottom-left `ChatCtrl`: 2px sunken translucent log + bottom input bar & `Send` button
         layers.push(place_in_tab_bg(
-            [9.0, 410.0 + dy, 758.0, 657.0],
+            [9.0, 410.0 + dy, 758.0 + dx, 657.0],
             tab_bg,
             size,
             SunkenFrame3D { thickness: 2.0, fill: Some(skin::TRANSLUCENT_BG) },
@@ -3611,7 +3631,7 @@ impl<'a> WonInternetLobbyView<'a> {
             lines = lines.push(line);
         }
         layers.push(place_in_tab_bg(
-            [11.0, 412.0 + dy, 756.0, 655.0],
+            [11.0, 412.0 + dy, 756.0 + dx, 655.0],
             tab_bg,
             size,
             container(scrollable(lines).width(Length::Fill).height(Length::Fill))
@@ -3620,7 +3640,7 @@ impl<'a> WonInternetLobbyView<'a> {
                 .height(Length::Fill),
         ));
         layers.push(place_in_tab_bg(
-            [9.0, 662.0, 758.0, 687.0],
+            [9.0, 662.0, 758.0 + dx, 687.0],
             tab_bg,
             size,
             SunkenFrame3D { thickness: 2.0, fill: Some(skin::TRANSLUCENT_BG) },
@@ -3640,7 +3660,7 @@ impl<'a> WonInternetLobbyView<'a> {
                 selection: Color::from_rgb8(49, 106, 197),
             });
         layers.push(place_in_tab_bg(
-            [11.0, 664.0, 695.0, 685.0],
+            [11.0, 664.0, 695.0 + dx, 685.0],
             tab_bg,
             size,
             ProbeWrap::new("won_chat_input", s.chat_input.clone(), chat_edit),
@@ -3656,7 +3676,7 @@ impl<'a> WonInternetLobbyView<'a> {
                 .on_press(Message::SendChat),
         )
         .into();
-        layers.push(place_in_tab_bg([696.0, 664.0, 756.0, 685.0], tab_bg, size, send_btn));
+        layers.push(place_in_tab_bg([696.0 + dx, 664.0, 756.0 + dx, 685.0], tab_bg, size, send_btn));
 
         // 4. Bottom-right `UserListTabCtrl`: `Users` / `Friends` tabs + `tab_border` + user list + `Whisper` / `Ignore`
         //    (measured at 1024 x 768: the tabs 29 tall, the border and the list under them)
@@ -3664,7 +3684,7 @@ impl<'a> WonInternetLobbyView<'a> {
         for active in [false, true] {
             if active {
                 layers.push(place_in_tab_bg(
-                    [768.0, 438.0 + dy, 1015.0, 687.0],
+                    [768.0 + dx, 438.0 + dy, 1015.0, 687.0],
                     tab_bg,
                     size,
                     NineSlicePanel::new(won.tab_border.clone(), sx, sy),
@@ -3673,7 +3693,7 @@ impl<'a> WonInternetLobbyView<'a> {
             let friends = active == selected;
             let (left, right) = if friends { (848.0, 929.0) } else { (768.0, 847.0) };
             layers.push(place_in_tab_bg(
-                [left, if active { 410.0 + dy } else { 412.0 + dy }, right, 439.0 + dy],
+                [left + dx, if active { 410.0 + dy } else { 412.0 + dy }, right + dx, 439.0 + dy],
                 tab_bg,
                 size,
                 self.friend_tab(friends, sx, sy),
@@ -3681,11 +3701,11 @@ impl<'a> WonInternetLobbyView<'a> {
         }
 
         if let Some(panel) = self.side_panel(sx, sy) {
-            layers.push(place_in_tab_bg([773.0, 443.0 + dy, 1009.0, 681.0], tab_bg, size, panel));
+            layers.push(place_in_tab_bg([773.0 + dx, 443.0 + dy, 1009.0, 681.0], tab_bg, size, panel));
             return;
         }
         layers.push(place_in_tab_bg(
-            [773.0, 443.0 + dy, 1009.0, 648.0],
+            [773.0 + dx, 443.0 + dy, 1009.0, 648.0],
             tab_bg,
             size,
             SunkenFrame3D { thickness: 2.0, fill: Some(skin::TRANSLUCENT_BG) },
@@ -3709,7 +3729,7 @@ impl<'a> WonInternetLobbyView<'a> {
             p_col = p_col.push(self.player_target(p, btn));
         }
         layers.push(place_in_tab_bg(
-            [775.0, 445.0 + dy, 1007.0, 646.0],
+            [775.0 + dx, 445.0 + dy, 1007.0, 646.0],
             tab_bg,
             size,
             scrollable(p_col).width(Length::Fill).height(Length::Fill),
@@ -3737,8 +3757,8 @@ impl<'a> WonInternetLobbyView<'a> {
                 .on_press_maybe(has_remote_target.then_some(Message::ToggleIgnoreSelected)),
         )
         .into();
-        layers.push(place_in_tab_bg([803.0, 653.0, 885.0, 681.0], tab_bg, size, whisper_btn));
-        layers.push(place_in_tab_bg([890.0, 653.0, 978.0, 681.0], tab_bg, size, ignore_btn));
+        layers.push(place_in_tab_bg([803.0 + dx * 0.5, 653.0, 885.0 + dx * 0.5, 681.0], tab_bg, size, whisper_btn));
+        layers.push(place_in_tab_bg([890.0 + dx * 0.5, 653.0, 978.0 + dx * 0.5, 681.0], tab_bg, size, ignore_btn));
     }
 
     fn view_main_server_header<R: UiRenderer + 'static>(&self, sx: f32, sy: f32) -> Element<'a, Message, R> {
@@ -4243,7 +4263,6 @@ impl<'a> WonInternetLobbyView<'a> {
         let t = &s.snapshot.texts;
         let font_norm = theme::sans(iced_core::font::Weight::Normal);
 
-        layers.push(modal_backdrop());
         layers.push(place_design(modal_rect, size, NineSlicePanel::new(won.dialog_back.clone(), sx, sy)));
 
         let close_x: Element<'a, Message, R> =
@@ -4277,8 +4296,8 @@ impl<'a> WonInternetLobbyView<'a> {
 
         let pw_in = text_input("", &f.password)
             .secure(true)
-            .on_input(Message::CreateRoomPasswordChanged)
-            .on_submit(Message::ConfirmCreateRoom)
+            .on_input_maybe(f.password_protected.then_some(Message::CreateRoomPasswordChanged))
+            .on_submit_maybe(f.password_protected.then_some(Message::ConfirmCreateRoom))
             .size((12.0 * sy).max(9.0))
             .font(font_norm)
             .padding([4.0 * sy, 6.0 * sx])
@@ -4354,7 +4373,6 @@ impl<'a> WonInternetLobbyView<'a> {
         let t = &s.snapshot.texts;
         let font_norm = theme::sans(iced_core::font::Weight::Normal);
 
-        layers.push(modal_backdrop());
         layers.push(place_design(modal_rect, size, NineSlicePanel::new(won.dialog_back.clone(), sx, sy)));
 
         let close_x: Element<'a, Message, R> =
@@ -4464,7 +4482,6 @@ impl<'a> WonInternetLobbyView<'a> {
         let won = &s.assets.won;
         let modal_rect = won.layout.internet.lobby_modal;
 
-        layers.push(modal_backdrop());
         layers.push(place_design(modal_rect, size, NineSlicePanel::new(won.dialog_back.clone(), sx, sy)));
 
         let close_x: Element<'a, Message, R> =
@@ -4543,14 +4560,6 @@ impl<'a> WonInternetLobbyView<'a> {
 
         layers.push(place_design(modal_rect, size, body));
     }
-}
-
-fn modal_backdrop<'a, R: UiRenderer + 'static>() -> Element<'a, Message, R> {
-    container(Space::new().width(Length::Fill).height(Length::Fill))
-        .width(Length::Fill)
-        .height(Length::Fill)
-        .style(|_| container::Style { background: Some(MODAL_BACKDROP.into()), ..Default::default() })
-        .into()
 }
 
 fn row_button_style(selected: bool, alt: bool) -> impl Fn(&iced_core::Theme, button::Status) -> button::Style {

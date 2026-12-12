@@ -2063,3 +2063,91 @@ fn splitter_buttons_expand_and_restore_the_active_browser_panes() {
         assert_eq!(s.chat_input(), "unfinished");
     }
 }
+
+#[test]
+fn lobby_modals_capture_background_clicks_and_cancel_on_escape() {
+    theme::load_test_fonts();
+    let mut s = WonRootScreen::new(Assets::synthetic(), sample_lobby_snapshot(true));
+    assert_eq!(click_key(&s, SIZE_800, "won_lobby_logout"), [Message::Logout]);
+    s.update(Message::SelectPlayer(1));
+    for open in
+        [Message::ChangeRoom, Message::OpenCreateRoomModal, Message::OpenAdminActionModal, Message::OpenBadUserList]
+    {
+        s.update(open);
+        assert_ne!(s.lobby_modal(), &LobbyModal::None);
+        assert!(click_key(&s, SIZE_800, "won_lobby_logout").is_empty());
+        assert!(click_key(&s, SIZE_800, "won_nav_options").is_empty());
+        let mut ui = simulator_at(&s, SIZE_800);
+        ui.tap_key(iced_core::keyboard::key::Named::Escape);
+        assert_eq!(ui.into_messages().collect::<Vec<_>>(), [Message::CancelLobbyModal]);
+        s.update(Message::CancelLobbyModal);
+        assert_eq!(s.lobby_modal(), &LobbyModal::None);
+    }
+    assert_eq!(click_key(&s, SIZE_800, "won_nav_options"), [Message::OpenOptions]);
+}
+
+#[test]
+fn create_room_drops_drafts_when_disabled_cancelled_or_signed_out() {
+    let mut snapshot = sample_lobby_snapshot(false);
+    let mut s = WonRootScreen::new(Assets::synthetic(), snapshot.clone());
+    s.update(Message::OpenCreateRoomModal);
+    s.update(Message::CreateRoomPasswordChanged("ignored".into()));
+    assert!(s.create_room_form().password.is_empty());
+    s.update(Message::CreateRoomNameChanged("draft".into()));
+    s.update(Message::ToggleCreateRoomPassword);
+    s.update(Message::CreateRoomPasswordChanged("temporary".into()));
+    s.update(Message::CancelLobbyModal);
+    assert!(s.create_room_form().password.is_empty());
+    assert!(s.update(Message::ConfirmCreateRoom).is_empty());
+    s.update(Message::OpenCreateRoomModal);
+    s.update(Message::CreateRoomNameChanged("draft".into()));
+    s.update(Message::TogglePane(LobbyPane::Chat));
+    snapshot.is_logged_in = false;
+    s.refresh_snapshot(snapshot);
+    assert_eq!(s.split.maximized, None);
+    assert_eq!(s.lobby_modal(), &LobbyModal::None);
+    assert!(s.create_room_form().name.is_empty());
+}
+
+#[test]
+fn splitter_drags_reflow_the_game_rows_chat_and_player_list_and_stop_on_release() {
+    use iced_core::{mouse, Event, Point};
+    theme::load_test_fonts();
+    let mut snapshot = sample_lobby_snapshot(false);
+    snapshot.rooms.clear();
+    let mut s = WonRootScreen::new(Assets::synthetic(), snapshot);
+    let drag = |s: &mut WonRootScreen, from: Point, to: Point| {
+        let mut ui = simulator_at(s, SIZE_1024);
+        ui.point_at(from);
+        ui.simulate([Event::Mouse(mouse::Event::ButtonPressed(mouse::Button::Left))]);
+        ui.point_at(to);
+        ui.simulate([
+            Event::Mouse(mouse::Event::CursorMoved { position: to }),
+            Event::Mouse(mouse::Event::ButtonReleased(mouse::Button::Left)),
+            Event::Mouse(mouse::Event::CursorMoved { position: from }),
+        ]);
+        let messages = ui.into_messages().collect::<Vec<_>>();
+        assert_eq!(messages.len(), 1);
+        assert!(s.update(messages.into_iter().next().unwrap()).is_empty());
+    };
+    drag(&mut s, Point::new(480.0, 395.0), Point::new(480.0, 345.0));
+    assert_eq!(s.split.y, -50);
+    drag(&mut s, Point::new(763.0, 500.0), Point::new(563.0, 500.0));
+    assert_eq!(s.split.x, -200);
+    let mut renderer = Cpu::new(iced_core::Font::DEFAULT, iced_core::Pixels(16.0));
+    let widgets = ee_iced::probe::probe(s.view::<Cpu>(SIZE_1024), SIZE_1024, &mut renderer);
+    let bounds = |key: &str| widgets.iter().find(|p| p.key == key).unwrap().bounds;
+    assert_eq!(bounds("won_users_tab").x, 568.0);
+    assert_eq!(bounds("won_friends_tab").x, 648.0);
+    assert_eq!(bounds("won_chat_send").x, 496.0);
+    assert_eq!(bounds("won_split_up").y, 337.0);
+    assert_eq!(click_key(&s, SIZE_1024, "won_game_host"), [Message::HostGame]);
+    assert_eq!(click_key(&s, SIZE_1024, "won_player_whisper"), [Message::PrepareWhisperSelected]);
+    s.update(Message::TogglePane(LobbyPane::Chat));
+    s.update(Message::TogglePane(LobbyPane::Chat));
+    assert_eq!((s.split.x, s.split.y), (-200, -50));
+    drag(&mut s, Point::new(563.0, 500.0), Point::new(12.0, 500.0));
+    assert_eq!(s.split.x, -549);
+    drag(&mut s, Point::new(480.0, 345.0), Point::new(480.0, 730.0));
+    assert_eq!(s.split.y, 177);
+}
