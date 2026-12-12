@@ -318,7 +318,7 @@ pub(crate) fn mf_add_hot_key(
     group: u32,
     always: bool,
 ) {
-    super::hud_shortcuts::live::bind(rec_form(rec), group, key, [m1, m2, m3], [e1, e2, e3, e4], always);
+    super::ui14a_direct::Shortcuts(rec_form(rec).cast()).bind(group, key, [m1, m2, m3], [e1, e2, e3, e4], always);
 }
 
 pub(crate) fn mg_hide(_group: usize, control: u32) {

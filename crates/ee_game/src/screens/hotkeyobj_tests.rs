@@ -335,13 +335,20 @@ fn temporary_key_is_registered_with_its_form_and_binding() {
 
 /// Exercise the real keyboard through the default host, including modifier and held-key state.
 #[test]
-fn shift_and_a_dispatch_press_then_hold_on_the_system_keyboard() {
+fn shift_and_a_dispatch_press_hold_and_release_on_the_system_keyboard() {
     use super::hotkey::Event;
     use ee_base::input::ffi::{ee_input_handle_event, ee_input_keyboard_refresh, ee_input_keyboard_resume};
-    use ee_base::plat_ui::event::PLAT_EVENT_KEY_DOWN as KEY_DOWN;
+    use ee_base::plat_ui::event::{PLAT_EVENT_KEY_DOWN as KEY_DOWN, PLAT_EVENT_KEY_UP as KEY_UP};
 
     // SAFETY: a null window selects the headless input path and no window is accessed.
     assert_eq!(unsafe { system::initialize_globals(core::ptr::null_mut(), false, 0, 250) }, 0);
+    struct Shutdown;
+    impl Drop for Shutdown {
+        fn drop(&mut self) {
+            system::ee_input_shutdown(false);
+        }
+    }
+    let _shutdown = Shutdown;
     let k = system::system_keyboard();
     #[derive(Debug)]
     struct Events(Mutex<Vec<Event>>);
@@ -357,6 +364,7 @@ fn shift_and_a_dispatch_press_then_hold_on_the_system_keyboard() {
     key.set_key(0x1e);
     key.set_event(HotKeyEvent::JustPressed, 17);
     key.set_event(HotKeyEvent::Pressed, 18);
+    key.set_event(HotKeyEvent::JustUnpressed, 19);
     assert_eq!(key.key_count(), 2);
     ee_input_keyboard_resume(k, 0);
     ee_input_handle_event(KEY_DOWN, 0x36, 0, 0, 0, 0.0);
@@ -370,7 +378,15 @@ fn shift_and_a_dispatch_press_then_hold_on_the_system_keyboard() {
     assert!(key.fire_events());
     ee_input_keyboard_refresh(k, 30);
     assert!(key.fire_events());
-    assert_eq!(*EVENTS.0.lock().unwrap(), [17, 18]);
+    key.set_enabled(false);
+    ee_input_keyboard_refresh(k, 40);
+    assert!(!key.fire_events());
+    key.set_enabled(true);
+    ee_input_handle_event(KEY_UP, 0x1e, 0, 0, 0, 0.0);
+    ee_input_keyboard_refresh(k, 50);
+    assert!(key.fire_events());
+    ee_input_keyboard_refresh(k, 60);
+    assert!(!key.fire_events());
+    assert_eq!(*EVENTS.0.lock().unwrap(), [17, 18, 19]);
     key.release();
-    system::ee_input_shutdown(false);
 }
