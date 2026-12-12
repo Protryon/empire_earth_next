@@ -14,7 +14,6 @@ use crate::screens::game_cpp::{
 use crate::screens::main_form::{EE_SCREENS_MF_SOUND_BUTTON1, EE_SCREENS_MF_SOUND_BUTTON2};
 use crate::screens::shells::EE_SCREENS_SH_APPEND_NUMBERED;
 use crate::screens::shells::{EE_SCREENS_SH_APPEND_STRING, EE_SCREENS_SH_TEXT_FG};
-use crate::screens::shells_files::{EE_SCREENS_SH_FILE_APPEND_LISTED, EE_SCREENS_SH_FILE_FIND_LINE};
 use crate::screens::shells_icon_bar::{EE_SCREENS_SH_IB_FREE, EE_SCREENS_SH_SIZE};
 use crate::screens::shells_paint::{
     EE_SCREENS_SH_MAP_TILE, EE_SCREENS_SH_MOUSE_AT, EE_SCREENS_SH_MOUSE_BUTTONS, EE_SCREENS_SH_PAINT_AREA,
@@ -69,16 +68,6 @@ pub(crate) fn call<C: Cpp + ?Sized>(c: &mut C, ctl: usize, op: u32, a: i64, b: i
             let s = string(a as u32);
             c.shell_combo_append(ctl, Text::of(&s));
             0
-        }
-        EE_SCREENS_SH_FILE_FIND_LINE => {
-            let mut i = 0;
-            while i < c.shell_combo_line_count(ctl) {
-                if c.shell_combo_line_is(ctl, i, a as usize) {
-                    return Some(i as i64);
-                }
-                i += 1;
-            }
-            -1
         }
         // the icon bar's (shells_icon_bar.rs): the slots let go as its destructor did
         EE_SCREENS_SH_IB_FREE => {
@@ -148,17 +137,6 @@ pub(crate) fn call<C: Cpp + ?Sized>(c: &mut C, ctl: usize, op: u32, a: i64, b: i
             0
         }
         // ---- the rest of the multi-statement cases (UI lane round 9)
-        EE_SCREENS_SH_FILE_APPEND_LISTED => {
-            // the files path a lists with pattern b (bytes), their last four characters (the extension) cut
-            c.sh_files_clear();
-            c.sh_files_list(a as usize, b as usize);
-            for i in 0..c.sh_files_count() {
-                c.sh_text_from_file(i);
-                c.sh_text_trim4();
-                c.sh_combo_append_text(ctl);
-            }
-            0
-        }
         EE_SCREENS_SH_APPEND_NUMBERED => {
             // string a printed with 1..=b
             c.sh_numbered_format(a);

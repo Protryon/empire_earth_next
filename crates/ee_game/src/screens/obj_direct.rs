@@ -1026,14 +1026,6 @@ pub(crate) fn sf_set_always_dirty(c: usize, on: bool) {
 pub(crate) fn form_exclusive_coords(form: usize) -> bool {
     direct::form_call(ui(form), F::UseExclusiveCoords, 0, 0) != 0
 }
-// ---- the combo boxes' drop-down lists (`GetListBox()`: the combo box's UILBString)
-
-/// The combo box's `GetListBox()->GetLineCount()`.
-pub(crate) fn shell_combo_line_count(c: usize) -> u32 {
-    let list = direct::combo_list(ui(c));
-    direct::list_op(list, ee_ui::obj::EeUiOp::ListLineCount, 0, 0, 0).map_or(0, |(n, _)| n) as u32 as u32
-}
-
 // ---- more toolkit forwarders (labels, status bars, check boxes, radio buttons, lists, sliders, edit boxes)
 
 /// The list `list`'s `GetCurrentSelection(*selection)` (a `long`; 0 for another control).
@@ -1078,14 +1070,6 @@ pub(crate) fn sh_list_data(c: usize, index: i64, o: crate::screens::game_cpp::Ee
     // SAFETY: an out text is a live Vec<u8> for the call
     unsafe { crate::screens::game_cpp::ee_screens_shim_out(o.0, line.as_ptr(), line.len()) };
 }
-/// The combo box's `GetListBox()->GetData(line) == *text` (`UWCompare`).
-pub(crate) fn shell_combo_line_is(c: usize, line: u32, text: usize) -> bool {
-    let l = direct::list_line(direct::combo_list(ui(c)), line as u32 as isize).unwrap_or_default();
-    // SAFETY: the shim's contract: a live UWideString
-    let t = unsafe { crate::screens::hud_direct::wide_bytes(text as *const CppWide) };
-    !crate::screens::hud_direct::differs(&l, &t)
-}
-
 // ---- the main game form's controls (`R(rec)->mForm->GetControl(...)`, the cursor read's form)
 
 use crate::screens::ui_ids::EEMainGameControl as Mg;
