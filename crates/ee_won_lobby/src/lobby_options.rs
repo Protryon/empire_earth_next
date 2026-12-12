@@ -8,7 +8,6 @@ pub(crate) fn set(flag: Flag, checked: bool) {
     use ee_won_core::sound::SoundCall as SC;
     crate::persistobj::game_num(crate::persistobj::EeWonPersistCall::ChangeFlag, flag as i64, i64::from(checked));
     match flag {
-        Flag::ShowGamesInProgress => crate::gameprv::ee_won_lobby_broadcast_lobby_event(100059, true),
         Flag::LobbyMusic => {
             res_sound(R::LobbyGlobal_LobbyMusic_Sound, if checked { SC::Resume } else { SC::Stop }, 0);
         }
