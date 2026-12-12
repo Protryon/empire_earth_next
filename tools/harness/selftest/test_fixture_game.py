@@ -30,6 +30,33 @@ def game(*states, verdict='iced-clicked'):
     return g
 
 
+class WindowFocus(unittest.TestCase):
+    def test_never_override_explicit_focus(self):
+        import ctypes
+        x = Mock()
+        for wid in (0, 55):
+            def current(dpy, focus, revert):
+                ctypes.cast(focus, ctypes.POINTER(ctypes.c_ulong))[0] = wid
+
+            x.XGetInputFocus.side_effect = current
+            fg._focus_xvfb_game(x, None, 42)
+        x.XQueryTree.assert_not_called()
+        x.XSetInputFocus.assert_not_called()
+
+    def test_pointer_root_requires_pid_property(self):
+        import ctypes
+        x = Mock()
+
+        def pointer_root(dpy, focus, revert):
+            ctypes.cast(focus, ctypes.POINTER(ctypes.c_ulong))[0] = 1
+
+        x.XGetInputFocus.side_effect = pointer_root
+        x.XInternAtom.return_value = 0
+        with self.assertRaisesRegex(RuntimeError, 'cannot identify'):
+            fg._focus_xvfb_game(x, None, 42)
+        x.XSetInputFocus.assert_not_called()
+
+
 class FixtureRoutes(unittest.TestCase):
     def test_scenario_cancel_waits_out_delayed_pause_and_checks_server_progress(self):
         def hud(ct, paused, server_pt):
