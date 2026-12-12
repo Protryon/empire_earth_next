@@ -505,18 +505,14 @@ shims! {
 pub mod gecalls;
 
 /// The calls of `shims!`'s `rust:` part: what their C++ shims called, Rust's own (the input entities are ee_base's
-/// records, a `GEText`'s only member is ee_render's text, the key slots are [`crate::lle_control`]'s).
+/// records, a `GEText`'s only member is ee_render's text, the key slots are [`ee_base::input::bindings`]'s).
 #[cfg(not(test))]
 pub(crate) mod own {
 
-    use ee_base::input::ffi::{self as input, EeInputEntity};
+    use ee_base::input::bindings::{key, pressed, EntityHandle, UiKey, UiKeyPress};
+    use ee_base::input::hotkey::{HotKeyEvent, ScanCode};
     use ee_render::ge::smallobj::{self as ge, EeGeText};
 
-    use ee_base::input::bindings::{key, pressed, UiKey, UiKeyPress};
-
-    fn entity(e: usize) -> *const EeInputEntity {
-        e as *const EeInputEntity
-    }
     /// `new UWideString` (the controls table's string; its TblStringDelete frees it: ee_render cppobj.rs owned).
     pub(super) fn string_new() -> usize {
         ee_render::ge::cppobj::owned::wstr_new_default()
@@ -539,16 +535,16 @@ pub(crate) mod own {
         }
     }
     pub(super) fn entity_value(e: usize) -> u32 {
-        input::ee_input_entity_value(entity(e)) as u32
+        EntityHandle(e).value() as u32
     }
     pub(super) fn entity_just_pressed(e: usize) -> bool {
-        input::ee_input_entity_just_pressed(entity(e))
+        EntityHandle(e).test(HotKeyEvent::JustPressed)
     }
     pub(super) fn entity_just_unpressed(e: usize) -> bool {
-        input::ee_input_entity_just_unpressed(entity(e))
+        EntityHandle(e).test(HotKeyEvent::JustUnpressed)
     }
     pub(super) fn entity_just_double_pressed(e: usize) -> bool {
-        input::ee_input_entity_just_double_pressed(entity(e))
+        EntityHandle(e).test(HotKeyEvent::DoublePressed)
     }
 
     // the shared keys' slots (`UIControl::Key`)
@@ -575,7 +571,7 @@ pub(crate) mod own {
     }
 
     pub(super) fn keyboard_entity(key: u32) -> usize {
-        input::keyboard_key(ee_base::input::hotkey::ScanCode(key)).map_or(0, |e| core::ptr::from_ref(e).addr())
+        EntityHandle::keyboard(ScanCode(key)).0
     }
 
     /// `TSScheduler::CreateCriticalSection(*lock)`: a new section (always made).

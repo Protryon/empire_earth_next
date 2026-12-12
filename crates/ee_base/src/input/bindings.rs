@@ -127,17 +127,43 @@ pub fn key(slot: UiKey) -> usize {
     KEYS.read().unwrap_or_else(|e| e.into_inner()).slots[slot as usize]
 }
 
-impl UiKey {
+/// Device table entry shared with legacy callers. Invalid or unbound handles read as released.
+#[derive(Clone, Copy, Default, Debug, PartialEq, Eq)]
+pub struct EntityHandle(pub usize);
+
+impl EntityHandle {
+    pub fn keyboard(scan: ScanCode) -> Self {
+        Self(ffi::binding(scan).0)
+    }
+
+    pub fn mouse(index: u32) -> Self {
+        Self(ffi::mouse_binding(index))
+    }
+
     pub fn value(self) -> i32 {
-        ffi::key_value(key(self))
+        ffi::key_value(self.0)
     }
 
     pub fn normalized_value(self) -> i32 {
-        ffi::normalized_value(key(self))
+        ffi::normalized_value(self.0)
     }
 
     pub fn test(self, event: HotKeyEvent) -> bool {
-        ffi::key_test(key(self), event)
+        ffi::key_test(self.0, event)
+    }
+}
+
+impl UiKey {
+    pub fn value(self) -> i32 {
+        EntityHandle(key(self)).value()
+    }
+
+    pub fn normalized_value(self) -> i32 {
+        EntityHandle(key(self)).normalized_value()
+    }
+
+    pub fn test(self, event: HotKeyEvent) -> bool {
+        EntityHandle(key(self)).test(event)
     }
 }
 
@@ -170,15 +196,15 @@ impl CachedBinding {
     }
 
     pub fn value(&self) -> i32 {
-        ffi::key_value(self.0.load(Ordering::Relaxed))
+        EntityHandle(self.0.load(Ordering::Relaxed)).value()
     }
 
     pub fn normalized_value(&self) -> i32 {
-        ffi::normalized_value(self.0.load(Ordering::Relaxed))
+        EntityHandle(self.0.load(Ordering::Relaxed)).normalized_value()
     }
 
     pub fn test(&self, event: HotKeyEvent) -> bool {
-        ffi::key_test(self.0.load(Ordering::Relaxed), event)
+        EntityHandle(self.0.load(Ordering::Relaxed)).test(event)
     }
 }
 
