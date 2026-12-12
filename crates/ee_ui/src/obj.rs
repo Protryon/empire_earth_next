@@ -149,6 +149,7 @@ pub enum EeUiOp {
     #[cfg(test)]
     ManagerBitmap = 40,
     /// `delete` part `a`.
+    #[cfg(test)]
     DeletePart = 43,
     /// Part `a`'s virtual `CopyData()` -> its result.
     PartCopyData = 44,

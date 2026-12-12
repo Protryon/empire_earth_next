@@ -41,7 +41,7 @@ pub struct EeUiControlFields {
     pub mCpp: *mut c_void,
     /// The host of the calls out.
     pub mHost: EeUiHostFn,
-    /// The trigger events (owned; made by [`ee_ui_control_init`], freed by [`ee_ui_control_release`]).
+    /// Trigger events owned by the control.
     pub mTriggerEvents: *mut EeUiTriggers,
     /// The background (`GERhombus*`, the C++ constructor's).
     pub mBgRhombus: *mut c_void,
@@ -76,10 +76,6 @@ pub struct EeUiControlFields {
     /// The control's class ([`EeUiControlKind`]: the most derived C++ constructor's; LLE/UI round 10), in the
     /// record's tail padding.
     pub mControlKind: EeUiControlKind,
-    /// The game's `EeScreens*Fields` record when a control needs one, else NULL.
-    pub mKindRecord: *mut c_void,
-    /// Deallocator for Rust-allocated controls (`Box::from_raw`), or `None` for C++-allocated controls.
-    pub mRustFree: Option<unsafe fn(*mut c_void)>,
 }
 
 /// Most derived control class assigned by its constructor.
@@ -305,6 +301,7 @@ impl Ctl {
     /// The constructor's state: shown, dirty, opaque borders, no events; the background transparent black, half a
     /// pixel outside the control.
     #[allow(clippy::too_many_arguments)]
+    #[cfg(test)]
     pub fn init(
         &self,
         cpp: *mut c_void,
@@ -332,8 +329,6 @@ impl Ctl {
             r.mRightButtonDown = false;
             r.mAlwaysDirty = false;
             r.mControlKind = EeUiControlKind::Plain;
-            r.mKindRecord = core::ptr::null_mut();
-            r.mRustFree = None;
             r.mDrawCount = 0;
             r.mIsDirty = true;
             r.mBorderType = 0;
@@ -354,6 +349,7 @@ impl Ctl {
     }
 
     /// The destructor: every trigger event uninitialized and released, in id order; the map freed.
+    #[cfg(test)]
     pub fn release(&self) {
         let t = self.get(|r| r.mTriggerEvents);
         if t.is_null() {
@@ -663,6 +659,7 @@ impl Ctl {
 /// # Safety
 /// `rec` is the live base of `cpp`; `rect` four live floats.
 #[allow(clippy::too_many_arguments)]
+#[cfg(test)]
 pub(crate) unsafe fn ee_ui_control_init(
     rec: *mut EeUiControlFields,
     cpp: *mut c_void,
@@ -685,6 +682,7 @@ pub(crate) unsafe fn ee_ui_control_init(
 ///
 /// # Safety
 /// `rec` is a live record [`ee_ui_control_init`] set up.
+#[cfg(test)]
 pub(crate) unsafe fn ee_ui_control_release(rec: *mut EeUiControlFields) {
     // SAFETY: the contract
     let cpp = unsafe { (*rec).mCpp };
@@ -696,7 +694,7 @@ pub(crate) unsafe fn ee_ui_control_release(rec: *mut EeUiControlFields) {
 /// One of UIControl's methods ([`EeUiControlCall`]).
 ///
 /// # Safety
-/// `rec` is a live record [`ee_ui_control_init`] set up; `f` is NULL or four live floats.
+/// `rec` is a live control record. `f` is NULL or four live floats.
 pub unsafe fn ee_ui_control_call(
     rec: *mut EeUiControlFields,
     call: EeUiControlCall,

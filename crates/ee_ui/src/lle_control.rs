@@ -1,17 +1,17 @@
-//! `UIControl.cpp`'s C++ logic in Rust over one-statement shims (UI lane round 10): the control's host's event
-//! case ([`control_call`], plugged in as `ee_ui_control_host` before `UIControl::HostOp`), the shared UI keys the
-//! first control looks up, the mouse dispatch's button and handler calls (`mouse_ffi.rs`) and the manager bitmap a
-//! whole object asks for. The control's record and methods were already Rust (`controlobj.rs`, `mouse.rs`).
+//! Control input callbacks and the historical control host replay.
 
 // the logic is the game's hosts (absent from the crate's own tests)
 #![cfg_attr(test, allow(dead_code))]
 
-use crate::lle_cpp::{Cpp, HostArgs};
+use crate::lle_cpp::Cpp;
+#[cfg(test)]
+use crate::lle_cpp::HostArgs;
 use crate::mouse::{ButtonQuery, ControlMouseCall};
+#[cfg(test)]
 use crate::obj::EeUiOp as Op;
-use core::ffi::c_void;
 
 /// The control's host's moved cases (`UIControl::HostOp`); `None` for the C++ host's.
+#[cfg(test)]
 pub(crate) fn control_call<C: Cpp + ?Sized>(c: &mut C, h: &HostArgs) -> Option<isize> {
     match h.op {
         Op::FormEventCall => {
@@ -23,6 +23,7 @@ pub(crate) fn control_call<C: Cpp + ?Sized>(c: &mut C, h: &HostArgs) -> Option<i
 }
 
 /// Event `event`'s `b`: 0 `Uninitialize()`, 1 `Dereference()`, 2 `Reference()`, 3 `Initialize()`.
+#[cfg(test)]
 pub(crate) fn event_call4<C: Cpp + ?Sized>(c: &mut C, event: usize, b: isize) {
     match b {
         0 => c.event_uninitialize(event),
@@ -30,24 +31,6 @@ pub(crate) fn event_call4<C: Cpp + ?Sized>(c: &mut C, event: usize, b: isize) {
         2 => c.event_reference(event),
         _ => c.event_initialize(event),
     }
-}
-
-/// The control's host: [`control_call`], then `UIControl::HostOp`.
-///
-/// # Safety
-/// The C++ class's host contract: `obj` its live object, `f` the live floats its op reads and writes.
-#[cfg(not(test))]
-pub(crate) unsafe fn ee_ui_control_host(
-    obj: *mut core::ffi::c_void,
-    op: crate::obj::EeUiOp,
-    a: isize,
-    b: isize,
-    c: isize,
-    d: isize,
-    f: *mut f32,
-) -> isize {
-    // SAFETY: the host contract, the arguments as given
-    unsafe { crate::lle_cpp::host(control_call, &[crate::lle_hosts::control], obj, op, a, b, c, d, f) }
 }
 
 /// The mouse dispatch's question to a button (`ee_uicpp_control_mouse` 0..7 of old).
@@ -82,99 +65,6 @@ const OBJ_MANAGER_BITMAPS: [u32; 18] = [2, 8, 3, 9, 6, 4, 7, 5, 11, 13, 12, 14, 
 #[cfg(test)]
 pub(crate) fn ee_ui_obj_manager_bitmap(a: isize) -> u32 {
     OBJ_MANAGER_BITMAPS[a as usize]
-}
-
-/// UIControl's constructor: its two background rhombi made (UIControl.cpp's shims), the record's state
-/// ([`crate::controlobj::ee_ui_control_init`] over [`ee_ui_control_host`]) with the border type, the shared keys looked up.
-///
-/// # Safety
-/// `rec` is the live base of the C++ control `cpp`; `rect` four live floats.
-#[cfg(not(test))]
-#[allow(clippy::too_many_arguments)]
-pub unsafe fn ee_ui_control_construct(
-    rec: &mut crate::controlobj::EeUiControlFields,
-    cpp: *mut c_void,
-    control_type: u32,
-    id: u32,
-    rect: *const f32,
-    form: *mut c_void,
-    index: u32,
-    border_thickness: u32,
-    border_type: u32,
-) {
-    // SAFETY: the contract; the rhombi are the record's before its state (the C++ constructor's order)
-    unsafe {
-        rec.mBgRhombus = crate::lle_hosts::ge::rhombus_new() as *mut c_void;
-        rec.mCopiedBgRhombus = crate::lle_hosts::ge::rhombus_new() as *mut c_void;
-        crate::controlobj::ee_ui_control_init(
-            rec,
-            cpp,
-            Some(ee_ui_control_host),
-            control_type,
-            id,
-            rect,
-            form,
-            index,
-            border_thickness,
-        );
-        rec.mBorderType = border_type;
-    }
-    ee_base::input::bindings::fetch_control_keys();
-}
-
-/// Releases trigger events and deletes the control’s two background rhombi.
-///
-/// # Safety
-/// `rec` a live record [`ee_ui_control_construct`] set up, its control being destroyed.
-#[cfg(not(test))]
-pub(crate) fn ee_ui_control_destruct(rec: &mut crate::controlobj::EeUiControlFields) {
-    // SAFETY: the contract
-    unsafe {
-        crate::controlobj::ee_ui_control_release(rec);
-        crate::lle_hosts::ge::prim_delete(rec.mBgRhombus as usize);
-        crate::lle_hosts::ge::prim_delete(rec.mCopiedBgRhombus as usize);
-    }
-}
-
-/// C++ `UIControl` head layout: `UIEntity` (`unsigned long mType`) followed by `EeUiControlFields`.
-#[repr(C)]
-pub struct RustControlHead {
-    pub entity_type: u32,
-    pub fields: crate::controlobj::EeUiControlFields,
-}
-
-/// Generic `Box::from_raw` deallocator stored in `EeUiControlFields::mRustFree` for Rust-allocated controls.
-///
-/// # Safety
-/// `p` must have been allocated with `Box::into_raw(Box::new(val: T))` and not yet freed.
-pub unsafe fn free_box<T>(p: *mut c_void) {
-    // SAFETY: the contract
-    drop(unsafe { Box::from_raw(p as *mut T) });
-}
-
-/// Destroys and frees a Rust-allocated `UIControl` directly from Rust (`form_delete_part` / `obj_delete_part`).
-/// Returns `true` if destroyed & freed (or NULL), `false` if C++-allocated (caller uses C++ `delete`).
-///
-/// # Safety
-/// `obj` is NULL or a live `UIControl*` not used again.
-#[cfg(not(test))]
-pub(crate) unsafe fn delete_control_rust(obj: *mut c_void) -> bool {
-    if obj.is_null() {
-        return true;
-    }
-    let head = obj as *mut RustControlHead;
-    // SAFETY: `obj` is a live `UIControl*`
-    let free_fn = unsafe { (*head).fields.mRustFree };
-    if let Some(f) = free_fn {
-        // SAFETY: `head` is live; destruct runs before freeing its allocation
-        unsafe {
-            ee_ui_control_destruct(&mut *core::ptr::addr_of_mut!((*head).fields));
-            f(obj);
-        }
-        true
-    } else {
-        false
-    }
 }
 
 #[cfg(test)]
