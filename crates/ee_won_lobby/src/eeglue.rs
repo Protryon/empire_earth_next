@@ -293,13 +293,15 @@ pub enum EeWonEeGlueOp {
     /// `gEELobbyRootWindow->SetSurfaceSize(1024, 768)` (the lobby surface's size).
     RootSetSurfaceSize,
     /// `gEELobbyRootWindow->SetEventForward(EELobbyForwardEvent)`.
+    #[cfg(test)]
     RootSetEventForward,
     /// `gEELobbyPlatformWindow = CreateNativeWindow()`.
-    WindowNew,
+    WindowNew = 313,
     /// `((PlatGUIWindow*)gEELobbyPlatformWindow.get())->SetForwardKeyMsgToParent(true)`.
+    #[cfg(test)]
     WindowForwardKeys,
     /// `gGamePreferences.mSettings.mFullScreen`.
-    FullScreen,
+    FullScreen = 315,
     /// `gEELobbyPlatformWindow->SetStyle(a)`.
     WindowSetStyle,
     /// `gEELobbyPlatformWindow->Create(WONRectangle(0, 0, 100, 100))`.

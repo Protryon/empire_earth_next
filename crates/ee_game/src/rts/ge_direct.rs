@@ -9,9 +9,7 @@ use core::ffi::{c_char, c_void};
 use ee_render::dx7::api::SurfaceDescription;
 use ee_render::dx7::rastobj::{ee_dx7r_show_scene, EeDx7Rasterizer};
 use ee_render::dx7::scrobj::{ee_dx7sc_create_surface, ee_dx7sc_restore_all, EeDx7Screen};
-use ee_render::dx7::surfobj::{
-    ee_dx7sf_copy_to, ee_dx7sf_lock, ee_dx7sf_set_transparency_color, ee_dx7sf_unlock, EeDx7Surface,
-};
+use ee_render::dx7::surfobj::{ee_dx7sf_copy_to, ee_dx7sf_set_transparency_color, EeDx7Surface};
 use ee_render::ge::cppobj::{self, CppScreen, CppSurface};
 use ee_render::ge::rastobj::{ee_ge_rast_screen, EeGeRastScreen, EeGeRasterizer};
 
@@ -165,39 +163,6 @@ pub fn surf_pixel_width(surface: usize) -> u32 {
 /// `GetPixelHeight()`.
 pub fn surf_pixel_height(surface: usize) -> u32 {
     desc(surface).mHeight
-}
-/// `ee_dx7sf_render_scale(mDX7)`.
-pub fn surf_render_scale(surface: usize) -> f32 {
-    let gx = sf_ref(surface).gx;
-    if gx.is_null() {
-        1.0
-    } else {
-        ee_render::dx7::gx::surface_render_scale(gx)
-    }
-}
-/// `GetPixelFormat()`.
-pub fn surf_pixel_format(surface: usize) -> u32 {
-    desc(surface).mPixelFormat
-}
-/// `GetPixelDepth()`.
-pub fn surf_pixel_depth(surface: usize) -> u32 {
-    desc(surface).mPixelDepth
-}
-/// `SetLogicalSize(inWidth, inHeight)`.
-pub fn surf_set_logical_size(surface: usize, width: u32, height: u32) {
-    let s = cs(surface);
-    s.logical_width = width;
-    s.logical_height = height;
-}
-/// `ee_dx7sf_lock(mDX7)`.
-pub fn surf_lock(surface: usize) -> i32 {
-    // SAFETY: a live surface
-    unsafe { ee_dx7sf_lock(sf(surface)) as i32 }
-}
-/// `ee_dx7sf_unlock(mDX7)`.
-pub fn surf_unlock(surface: usize) {
-    // SAFETY: a live surface
-    unsafe { ee_dx7sf_unlock(sf(surface)) };
 }
 /// `GetMemoryAddress()`.
 pub fn surf_memory(surface: usize) -> *mut u8 {

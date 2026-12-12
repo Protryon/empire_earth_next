@@ -44,8 +44,10 @@ impl EeWonEeGlue {
         if self.op1(Op::SecondarySurface, 0) != 0 {
             self.op1(Op::RootSetSurfaceSize, 0);
         }
+        #[cfg(test)]
         self.op1(Op::RootSetEventForward, 0);
         self.op1(Op::WindowNew, 0);
+        #[cfg(test)]
         self.op1(Op::WindowForwardKeys, 0);
         let style = if self.op1(Op::FullScreen, 0) != 0 { 0x22 } else { 2 };
         self.op1(Op::WindowSetStyle, style);

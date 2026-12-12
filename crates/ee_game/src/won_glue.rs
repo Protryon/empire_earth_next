@@ -359,13 +359,11 @@ pub fn ee_app_won_lobby_state(which: i32) -> bool {
 }
 
 /// The game's entry points into the lobby (EELobbyGlueHost.cpp's functions until R6 WON round 53; the renderer's and
-/// the user interface's shims call them): the lobby lock, the lobby's frame for RenderLobby, the lobby's state and
+/// the user interface's shims call them): the lobby lock, the lobby's state and
 /// the glue's calls.
 #[cfg(not(test))]
 pub mod entry {
     use super::*;
-    use core::ffi::c_int;
-    use ee_won_gui::platwm::{self as wm, PlatWmRef};
     use ee_won_lobby::eeglue::EeWonEeGlueCall as GL;
 
     /// `gEELobbyCriticalSection` (a recursive critical section, made at its first use).
@@ -390,48 +388,6 @@ pub mod entry {
     pub fn lobby_open() -> bool {
         ee_app_won_lobby_state(0)
     }
-    /// `EELobbyGetSurfaceSize`: the lobby's screens are laid out for 1024 x 768; its surface keeps that size and
-    /// RenderLobby shows it letterboxed in the window.
-    pub fn lobby_surface_size(width: ee_base::shim::ShimOut<c_int>, height: ee_base::shim::ShimOut<c_int>) {
-        // SAFETY: the caller's outputs
-        *crate::gamecpp::records::at_head_mut(width.0 as usize, 0) = 1024;
-        *crate::gamecpp::records::at_head_mut(height.0 as usize, 0) = 768;
-    }
-    /// The lobby root window's platform manager (none before the root is made or after it is gone).
-    fn root() -> Option<PlatWmRef> {
-        ROOT_PLAT.lock().ok().and_then(|g| g.clone())
-    }
-    /// `EELobbySetPresentation`: RenderLobby's pixel scale (the caller holds the lobby lock).
-    pub fn lobby_set_presentation(scale: f32, left: f32, top: f32, width: f32, height: f32) {
-        let Some(m) = root().filter(|_| lobby_shown()) else { return };
-        m.set_present(left, top, width, height);
-        m.set_scale(scale);
-    }
-    /// `EELobbyLockFrame`: the lobby's composited frame (false while it is not shown or has none yet).
-    #[allow(clippy::not_unsafe_ptr_arg_deref)] // the renderer's frame (graphics.rs's shim)
-    pub fn lobby_lock_frame(f: *mut crate::rts::graphics::EeRtsLobbyFrame) -> bool {
-        let Some(m) = root().filter(|_| lobby_shown()) else { return false };
-        // SAFETY: the caller's frame
-        unsafe {
-            let f = &mut *f;
-            ee_won_gui::platloop::ee_won_plat_wm_lock_frame_out(
-                &m,
-                &mut f.pixels,
-                &mut f.width,
-                &mut f.height,
-                &mut f.pitch,
-                &mut f.logical_width,
-                &mut f.logical_height,
-                &mut f.serial,
-            )
-        }
-    }
-    /// `EELobbyUnlockFrame`.
-    pub fn lobby_unlock_frame() {
-        if let Some(m) = root() {
-            m.call(wm::EeWonPlatWmCall::UnlockFrame, 0, 0);
-        }
-    }
     /// `EESetQuitFlag()`.
     pub fn set_quit_flag() {
         glue(GL::SetQuitFlag, 0);
@@ -450,28 +406,9 @@ pub mod entry {
     }
 }
 
-/// The lobby root window's platform manager (`gEELobbyRootWindow->mRust`, which the C++ `RootNew` answers;
-/// cleared before `RootClear` lets the root go).
-#[cfg(not(test))]
-static ROOT_PLAT: std::sync::Mutex<Option<ee_won_gui::platwm::PlatWmRef>> = std::sync::Mutex::new(None);
 /// `gEELobbyRootWindow`: the lobby's root window manager (a Rust-made WindowManager, one reference held).
 #[cfg(not(test))]
 static ROOT: AtomicUsize = AtomicUsize::new(0);
-
-/// `EELobbyForwardEvent`: the game window's events the lobby passes on while it owns the event loop (the game
-/// window's own; WONLobbyPrv.cpp's until R6 WON round 54).
-#[cfg(not(test))]
-unsafe extern "C" fn forward_event(event: *const c_void) {
-    let e = &*(event as *const ee_base::plat_ui::event::PlatInputEvent);
-    let (key, text) = (e.data.key.virtual_key, &e.data.text);
-    crate::screens::ui_thread_ffi::ee_screens_ui_event(
-        e.event_type,
-        key,
-        text.text.as_ptr().cast::<std::ffi::c_char>(),
-        text.cursor,
-        text.length,
-    );
-}
 
 /// `gEELobbyWindowManager`: the lobby's WONAPI core (`WONAPICoreEx`'s Rust object; no C++ object since R6 WON
 /// round 53).
@@ -833,7 +770,7 @@ const SAVE_HEADER_OPTIONS_AT: usize =
 #[cfg(not(test))]
 static LOBBY_WINDOW: AtomicUsize = AtomicUsize::new(0);
 
-/// The lobby window's statements on its Rust parts (gamewin.rs): its platform window's forwarded keys and
+/// The lobby window's statements on its Rust parts (gamewin.rs): its platform window's
 /// `Create(WONRectangle(0, 0, 100, 100))`, its style, `Show(a)`, `InvalidateRoot()`, and its root's
 /// `Fn2F6140(a, 3, root, 0, 0, 0, 0, 0)` and `AddChild(a)` (the lobby screen).
 #[cfg(not(test))]
@@ -848,7 +785,6 @@ fn lobby_window(op: Op, a: isize) -> isize {
     };
     let win = |c: W, x: isize, y: isize| w.win.call(c, x, y);
     match op {
-        Op::WindowForwardKeys => plat(P::SetForwardKeys, 1),
         Op::WindowCreate => plat(P::Create, [0i32, 0, 100, 100].as_ptr() as isize),
         Op::WindowSetStyle => {
             win(W::SetField, EeWonWinField::Style as isize, a);
@@ -1042,8 +978,7 @@ fn lobby_host(op: Op, a: isize, b: isize) -> Option<isize> {
                 0
             }
             Op::WindowExists => (LOBBY_WINDOW.load(Ordering::Acquire) != 0) as isize,
-            Op::WindowForwardKeys
-            | Op::WindowSetStyle
+            Op::WindowSetStyle
             | Op::WindowCreate
             | Op::WindowShow
             | Op::WindowInvalidateRoot
@@ -1338,15 +1273,9 @@ fn host(op: Op, a: isize, b: isize, c: isize) -> Option<isize> {
                 // SAFETY: the new manager, held until RootClear
                 ee_won_net::rc::add(m as *mut c_void);
                 ROOT.store(m as usize, Ordering::Release);
-                if let Ok(mut g) = ROOT_PLAT.lock() {
-                    *g = ee_won_gui::gamewin::made::plat(m);
-                }
                 0
             }
             Op::RootClear => {
-                if let Ok(mut g) = ROOT_PLAT.lock() {
-                    *g = None;
-                }
                 let m = ROOT.swap(0, Ordering::AcqRel);
                 if m != 0 {
                     // SAFETY: RootNew's reference
@@ -1354,19 +1283,18 @@ fn host(op: Op, a: isize, b: isize, c: isize) -> Option<isize> {
                 }
                 0
             }
-            Op::RootNoPopupWindows | Op::RootAddJpg | Op::RootAddPng | Op::RootSetEventForward | Op::RootCloseAll => {
+            Op::RootNoPopupWindows | Op::RootAddJpg | Op::RootAddPng | Op::RootCloseAll => {
                 use ee_won_gui::gamewin::made;
                 let m = ROOT.load(Ordering::Acquire) as isize;
                 match op {
                     Op::RootNoPopupWindows => made::set_popups_in_own_window(m, false),
                     Op::RootAddJpg | Op::RootAddPng => made::add_decoder(m, op == Op::RootAddJpg),
-                    Op::RootSetEventForward => made::set_event_forward(m, Some(forward_event)),
                     _ => made::close_all(m),
                 }
                 0
             }
             Op::RootSetSurfaceSize => {
-                if let Some(m) = ROOT_PLAT.lock().ok().and_then(|g| g.clone()) {
+                if let Some(m) = ee_won_gui::gamewin::made::plat(ROOT.load(Ordering::Acquire) as isize) {
                     m.call(ee_won_gui::platwm::EeWonPlatWmCall::SetSurfaceSize, 1024, 768);
                 }
                 0

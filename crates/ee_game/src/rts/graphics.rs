@@ -1,22 +1,20 @@
 //! The graphics thread object's engine bodies (LLE round 8, from `src/RTS Engine/Graphics/RTSGraphics.cpp`): the
 //! graphics thread's construction and teardown, one pass of its loop, its messages, the frame (`Render`), the WON
-//! lobby's frame (`RenderLobby`), the render objects' passes, the pause and resume handshakes and the surface chain.
+//! lobby's iced frame, the render objects' passes, the pause and resume handshakes and the surface chain.
 //!
 //! LLE/UI round 8 folded the original's pair (RTSGraphics, the engine's abstract base, and EEGraphics, the game's one
 //! concrete class) into one class with no virtuals, `EEGraphics` (`ee/EEGraphics.h`); its members are the record
 //! [`EeRtsGraphicsFields`], its only base. The six slots EEGraphics overrode (HandleMessage, RestoreSurfaces,
 //! FrameStarting, SceneStarting, RenderScene, FrameDone) are direct calls into the game's bodies (gamecpp
 //! graphics.rs), which call the engine's here; the render objects are kinds ([`super::render_objects`]). The thread
-//! and the events are Rust objects (ee_base ts) reached through their slots; the rasterizer, the surfaces, the mouse
-//! and the lobby's frame are one-statement shims of `EEGraphics.cpp` ([`GraphicsCpp`]).
+//! and the events are Rust objects (ee_base ts) reached through their slots; the rasterizer, surfaces and mouse
+//! are one-statement shims of `EEGraphics.cpp` ([`GraphicsCpp`]).
 //!
 //! The loop's pass is Rust but its `Sleep(1)` stays in the C++ `EEGraphics::Main`: the legacy harness's time shim
 //! caps the frame rate at that call by its return address (tools/harness/timeshim.py `RENDER_MAIN`).
 
-use core::ffi::{c_char, c_int, c_void};
+use core::ffi::{c_char, c_void};
 use core::ptr::{addr_of, addr_of_mut, read_volatile, write_volatile};
-
-use ee_base::shim::ShimOut;
 
 use crate::rts::{EeCxxGeRasterizer, EeCxxGeSurface, EeCxxRtsMouse, EeCxxTsEvent, EeCxxTsThread, EeCxxUiManager};
 
@@ -43,12 +41,10 @@ pub struct EeRtsGraphicsFields {
     pub mIsWindowed: bool,
     /// message 0x40a
     pub mIsSlowPlayback: bool,
-    /// RenderLobby: the lobby frame packed into the frame surface
+    /// Reserved legacy frame fields preserve the graphics record layout.
     pub mLobbySerial: u32,
-    /// RenderLobby: the back buffer's size last given to the lobby
     pub mLobbySecondaryWidth: u32,
     pub mLobbySecondaryHeight: u32,
-    /// RenderLobby: `TMGetTime` of the last ShowScene
     pub mLobbyShownTime: u32,
     /// (named by the ctor's asserts)
     pub mThread: *mut EeCxxTsThread,
@@ -62,7 +58,7 @@ pub struct EeRtsGraphicsFields {
     pub mSurface: *mut EeCxxGeSurface,
     pub mU38: *mut EeCxxGeSurface,
     pub mUIManager: *mut EeCxxUiManager,
-    /// RenderLobby: system memory, the lobby frame's size in the back buffer's format
+    /// Reserved legacy frame pointer. No surface is allocated.
     pub mLobbyFrame: *mut EeCxxGeSurface,
     /// the render objects' kinds in draw order ([`super::render_objects`]; were a `std::vector<RTSRenderObject*>`,
     /// changed by the messages 0x404..0x406)
@@ -72,22 +68,6 @@ pub struct EeRtsGraphicsFields {
     pub mMessageQueueDone: *mut EeCxxTsEvent,
     /// message 0x502: FrameStarting and FrameDone lock the world by it (volatile)
     pub mLockMode: i32,
-}
-
-/// `pack_row`'s shim: the Graphics Engine's BGRX row packer (the shim's contract: `source` and `row` hold `width`
-/// pixels, as the C++ host's call had them).
-#[cfg(not(test))]
-fn pack_bgrx_row(source: *const u8, row: *mut u8, width: u32, format: u32) {
-    if width == 0 {
-        return;
-    }
-    let wide = format <= ee_render::gestate::GEPixelFormatID::kPixelFormatX8R8G8B8 as u32;
-    let dst_bytes = width as usize * if wide { 4 } else { 2 };
-    // SAFETY: the shim's contract above
-    let (src, dst) = unsafe {
-        (std::slice::from_raw_parts(source, width as usize * 4), std::slice::from_raw_parts_mut(row, dst_bytes))
-    };
-    ee_render::ge::pixel::ee_ge_pack_bgrx_row(src, dst, width, format);
 }
 
 ee_base::cpp_shims! {
@@ -102,7 +82,6 @@ ee_base::cpp_shims! {
     fn set_mouse(graphics: usize, mouse: usize) = rust::set_mouse;
     fn ui_manager(graphics: usize) -> usize = rust::ui_manager;
     fn set_ui_manager(graphics: usize, manager: usize) = rust::set_ui_manager;
-    fn lobby_frame(graphics: usize) -> usize = rust::lobby_frame;
     fn thread_name() -> *const c_char = crate::rts::ge_direct::graphics_thread_name;
     fn handle_message(graphics: usize, message: u32, first: usize, second: usize) = rust::game_handle_message;
     fn render(graphics: usize, draw_mouse: bool, show_scene: bool) = rust::render;
@@ -137,57 +116,12 @@ ee_base::cpp_shims! {
     fn raster_end(rasterizer: usize, screen: u32) -> i32 = crate::rts::ge_direct::raster_end;
     fn raster_show(rasterizer: usize, screen: u32) -> i32 = crate::rts::ge_direct::raster_show;
     fn raster_alpha_ref_zero(rasterizer: usize, screen: u32) = crate::rts::ge_direct::raster_alpha_ref_zero;
-    fn raster_create_surface(rasterizer: usize, screen: u32, description: *const c_void, slot: *mut *mut c_void) -> i32 = crate::rts::ge_direct::raster_create_surface;
     fn surf_attached(surface: usize, index: u32) -> usize = crate::rts::ge_direct::surf_attached;
     fn surf_attached_count(surface: usize) -> u32 = crate::rts::ge_direct::surf_attached_count;
     fn surf_type(surface: usize) -> u32 = crate::rts::ge_direct::surf_type;
     fn surf_text_unlock(surface: usize) = crate::rts::ge_direct::surf_text_unlock;
     fn surf_width(surface: usize) -> u32 = crate::rts::ge_direct::surf_width;
     fn surf_height(surface: usize) -> u32 = crate::rts::ge_direct::surf_height;
-    fn surf_pixel_width(surface: usize) -> u32 = crate::rts::ge_direct::surf_pixel_width;
-    fn surf_pixel_height(surface: usize) -> u32 = crate::rts::ge_direct::surf_pixel_height;
-    fn surf_render_scale(surface: usize) -> f32 = crate::rts::ge_direct::surf_render_scale;
-    fn surf_pixel_format(surface: usize) -> u32 = crate::rts::ge_direct::surf_pixel_format;
-    fn surf_pixel_depth(surface: usize) -> u32 = crate::rts::ge_direct::surf_pixel_depth;
-    fn surf_set_logical_size(surface: usize, width: u32, height: u32) = crate::rts::ge_direct::surf_set_logical_size;
-    fn surf_lock(surface: usize) -> i32 = crate::rts::ge_direct::surf_lock;
-    fn surf_unlock(surface: usize) = crate::rts::ge_direct::surf_unlock;
-    fn surf_memory(surface: usize) -> *mut u8 = crate::rts::ge_direct::surf_memory;
-    fn surf_bytes_per_row(surface: usize) -> u32 = crate::rts::ge_direct::surf_bytes_per_row;
-    fn surf_dereference(surface: usize) = crate::screens::obj_direct::ref_release;
-    fn surf_copy(from: usize, to: usize, source: *mut f32, destination: *mut f32) -> i32 = crate::rts::ge_direct::surf_copy;
-    fn pack_row(source: *const u8, row: *mut u8, width: u32, format: u32) = self::pack_bgrx_row;
-    fn lobby_surface_size(width: ShimOut<c_int>, height: ShimOut<c_int>) = crate::won_glue::entry::lobby_surface_size;
-    fn lobby_set_presentation(scale: f32, left: f32, top: f32, width: f32, height: f32) = crate::won_glue::entry::lobby_set_presentation;
-    fn lobby_lock_frame(frame: *mut EeRtsLobbyFrame) -> bool = crate::won_glue::entry::lobby_lock_frame;
-    fn lobby_unlock_frame() = crate::won_glue::entry::lobby_unlock_frame;
-}
-
-/// `EELobbyLockFrame`'s outputs.
-#[repr(C)]
-#[derive(Clone, Copy, Debug)]
-pub struct EeRtsLobbyFrame {
-    pub pixels: *const u32,
-    pub width: c_int,
-    pub height: c_int,
-    pub pitch: c_int,
-    pub logical_width: c_int,
-    pub logical_height: c_int,
-    pub serial: u32,
-}
-
-impl Default for EeRtsLobbyFrame {
-    fn default() -> Self {
-        EeRtsLobbyFrame {
-            pixels: core::ptr::null(),
-            width: 0,
-            height: 0,
-            pitch: 0,
-            logical_width: 0,
-            logical_height: 0,
-            serial: 0,
-        }
-    }
 }
 
 /// The Rust objects' calls (the Thread System, the time, the floating-point control), a trait for the tests.
@@ -204,7 +138,6 @@ pub trait GraphicsPlat {
     fn thread_receive(&mut self, thread: *mut c_void, message: &mut u32, first: &mut usize, second: &mut usize) -> i32;
     fn fp_precision24(&mut self);
     fn fp_check24(&mut self);
-    fn time(&mut self) -> u32;
     fn sleep(&mut self, milliseconds: u32);
     fn verify(&mut self, ok: bool, line: u32, expression: &'static [u8]);
 }
@@ -294,9 +227,6 @@ mod rust {
     pub fn set_ui_manager(graphics: usize, manager: usize) {
         g(graphics).mUIManager = core::ptr::with_exposed_provenance_mut(manager);
     }
-    pub fn lobby_frame(graphics: usize) -> usize {
-        g(graphics).mLobbyFrame as usize
-    }
 }
 
 const OK: i32 = 0;
@@ -304,8 +234,6 @@ const OK: i32 = 0;
 const FAILED: i32 = 9;
 /// `kSurfaceZBuffer`.
 const SURFACE_Z_BUFFER: u32 = 3;
-/// `kSurfaceSystemMemory`.
-const SURFACE_SYSTEM_MEMORY: u32 = 4;
 const MESSAGE_QUIT: u32 = 0x401;
 
 /// The surface the mouse restores (`mU38`): the last of the chain before a z-buffer.
@@ -394,14 +322,9 @@ pub fn construct<C: GraphicsCpp, P: GraphicsPlat>(
     p.thread_set_name(thread, c.thread_name());
 }
 
-/// `RTSGraphics::~RTSGraphics`: the lobby frame dereferenced, the events and the thread destroyed.
+/// `RTSGraphics::~RTSGraphics` destroys the events and the thread.
 pub fn destruct<C: GraphicsCpp, P: GraphicsPlat>(c: &mut C, p: &mut P, graphics: usize) {
     let f = gf(c, graphics);
-    let frame = c.lobby_frame(graphics);
-    if frame != 0 {
-        c.surf_dereference(frame);
-        f.mLobbyFrame = core::ptr::null_mut();
-    }
     p.event_free(f.mRenderNow.cast());
     p.event_free(f.mThreadCreated.cast());
     p.event_free(f.mThreadDone.cast());
@@ -423,7 +346,7 @@ enum Frame {
 fn next_frame(c: &mut impl GraphicsCpp, f: &EeRtsGraphicsFields) -> Option<Frame> {
     // StartLoading can arrive while the joining player still has the connect dialog open.
     // Once we acknowledge Pause, the UI thread can deactivate the rasterizer and replace
-    // its screens. Neither lobby renderer may touch them until Resume.
+    // its screens. The lobby renderer must leave them alone until Resume.
     if vol_read(&f.mIsPaused) || vol_read(&f.mIsQuitting) || c.sim_mode() {
         return None;
     }
@@ -455,21 +378,15 @@ pub fn main_pass<C: GraphicsCpp, P: GraphicsPlat>(c: &mut C, p: &mut P, graphics
             c.mouse_input_leave();
             c.render(graphics, true, true);
         }
-        Some(Frame::Lobby) => {
-            #[cfg(not(test))]
-            if crate::iced_ui::lobby_covered() {
-                render_iced_lobby(c, graphics);
-                return true;
-            }
-            render_lobby(c, p, graphics);
-        }
+        #[cfg(not(test))]
+        Some(Frame::Lobby) if crate::iced_ui::lobby_covered() => render_iced_lobby(c, graphics),
+        // Keep the last presented frame while the UI thread installs a lobby screen.
+        Some(Frame::Lobby) => {}
     }
     true
 }
 
-/// The WON lobby while an iced screen stands in for its windows (docs/progress/iced-migration-plan.md phase 2
-/// item 4): the lobby's own frame is not shown; the back buffer is cleared, the iced screen drawn and the game's
-/// pointer on top, each pass, as `render` does for the game's screens.
+/// Draw the lobby on the same back buffer as the game's screens, with the game pointer on top.
 #[cfg(not(test))]
 fn render_iced_lobby<C: GraphicsCpp>(c: &mut C, graphics: usize) {
     let f = gf(c, graphics);
@@ -618,118 +535,6 @@ pub fn objects_pass<C: GraphicsCpp>(c: &mut C, graphics: usize, which: u32) {
     }
 }
 
-/// `RTSGraphics::RenderLobby` (port): the WON lobby's frame packed into a system-memory surface in the back buffer's
-/// format, copied letterboxed (the largest 4:3 rectangle of whole back-buffer pixels, centred) to the back buffer and
-/// shown; an unchanged frame is shown again every 100 ms. The lobby's pixel scale is the letterbox's height in
-/// pixels over the lobby's logical height, from 1 to 4. Lock order: the lobby lock, then the lobby's frame lock.
-pub fn render_lobby<C: GraphicsCpp, P: GraphicsPlat>(c: &mut C, p: &mut P, graphics: usize) {
-    let f = gf(c, graphics);
-    let screen = f.mScreen;
-    let rasterizer = c.rasterizer(graphics);
-    let target = c.raster_secondary(rasterizer, screen);
-    if target == 0 {
-        return;
-    }
-    let mut changed = false;
-    c.lobby_lock();
-    if c.surf_width(target) != f.mLobbySecondaryWidth || c.surf_height(target) != f.mLobbySecondaryHeight {
-        f.mLobbySecondaryWidth = c.surf_width(target);
-        f.mLobbySecondaryHeight = c.surf_height(target);
-        changed = true;
-    }
-    let scale = if c.surf_render_scale(target) > 0.0 { c.surf_render_scale(target) } else { 1.0 };
-    let target_width = c.surf_width(target) as i32;
-    let target_height = c.surf_height(target) as i32;
-    let (mut lobby_width, mut lobby_height) = (0 as c_int, 0 as c_int);
-    c.lobby_surface_size(ShimOut::of(&mut lobby_width), ShimOut::of(&mut lobby_height));
-    let units = (target_width / 4).min(target_height / 3).max(1);
-    let (box_width, box_height) = (units * 4, units * 3);
-    let (box_left, box_top) = ((target_width - box_width) / 2, (target_height - box_height) / 2);
-    // the original's std::max(1, std::min(x, 4)), min then max (clamp panics on no input here, but keep the shape)
-    #[allow(clippy::manual_clamp)]
-    let pixel_scale = (box_height as f32 * scale / lobby_height as f32).min(4.0).max(1.0);
-    c.lobby_set_presentation(
-        pixel_scale,
-        box_left as f32 / target_width as f32,
-        box_top as f32 / target_height as f32,
-        box_width as f32 / target_width as f32,
-        box_height as f32 / target_height as f32,
-    );
-    let mut frame = EeRtsLobbyFrame::default();
-    if c.lobby_lock_frame(&mut frame) {
-        let mut lobby = c.lobby_frame(graphics);
-        if lobby != 0
-            && (c.surf_pixel_width(lobby) != frame.width as u32
-                || c.surf_pixel_height(lobby) != frame.height as u32
-                || c.surf_width(lobby) != frame.logical_width as u32
-                || c.surf_height(lobby) != frame.logical_height as u32
-                || c.surf_pixel_format(lobby) != c.surf_pixel_format(target))
-        {
-            c.surf_dereference(lobby);
-            f.mLobbyFrame = core::ptr::null_mut();
-            lobby = 0;
-        }
-        if lobby == 0 && frame.width > 0 && frame.height > 0 && frame.logical_width > 0 && frame.logical_height > 0 {
-            let description = ee_render::ge::texobj::EeGeSurfaceDescription {
-                kind: SURFACE_SYSTEM_MEMORY,
-                pixel_format: c.surf_pixel_format(target),
-                surface_volatility: 0,
-                width: frame.width as u32,
-                height: frame.height as u32,
-                m14: 0,
-                mip_level_count: 0,
-                pixel_depth: c.surf_pixel_depth(target),
-                is_3d_renderable: false,
-                is_transparency_enabled: false,
-                no_alpha: false,
-            };
-            let slot = core::ptr::from_mut(&mut f.mLobbyFrame).cast();
-            let d = core::ptr::from_ref(&description).cast::<c_void>();
-            if c.raster_create_surface(rasterizer, screen, d, slot) != OK {
-                f.mLobbyFrame = core::ptr::null_mut();
-            } else {
-                let made = c.lobby_frame(graphics);
-                c.surf_set_logical_size(made, frame.logical_width as u32, frame.logical_height as u32);
-            }
-            lobby = c.lobby_frame(graphics);
-            changed = true;
-        }
-        if lobby != 0 && (changed || frame.serial != f.mLobbySerial) && c.surf_lock(lobby) == OK {
-            let mut row = c.surf_memory(lobby);
-            let format = c.surf_pixel_format(lobby);
-            let source = frame.pixels as *const u8;
-            for y in 0..frame.height {
-                c.pack_row(source.wrapping_add(y as usize * frame.pitch as usize), row, frame.width as u32, format);
-                row = row.wrapping_add(c.surf_bytes_per_row(lobby) as usize);
-            }
-            c.surf_unlock(lobby);
-            f.mLobbySerial = frame.serial;
-            changed = true;
-        }
-        c.lobby_unlock_frame();
-    }
-    let time = p.time();
-    let lobby = c.lobby_frame(graphics);
-    if lobby != 0 && (changed || time.wrapping_sub(f.mLobbyShownTime) >= 100) {
-        // GERectangle's storage order: bottom, left, right, top
-        let mut source = [c.surf_height(lobby) as f32, 0.0, c.surf_width(lobby) as f32, 0.0];
-        let mut destination =
-            [(box_top + box_height) as f32, box_left as f32, (box_left + box_width) as f32, box_top as f32];
-        if box_left > 0 || box_top > 0 {
-            c.raster_clear_rect(rasterizer, target_width as f32, target_height as f32, screen);
-        }
-        let mut r = c.surf_copy(lobby, target, source.as_mut_ptr(), destination.as_mut_ptr());
-        if r == OK {
-            r = c.raster_show(rasterizer, screen);
-        }
-        if r == FAILED {
-            c.restore_surfaces(graphics);
-        }
-        f.mLobbyShownTime = time;
-    }
-    c.lobby_unlock();
-}
-
 /// `RTSGraphics::PostPause`: once a pending resume is handled, the pause pending and posted (0x402).
 pub fn post_pause<C: GraphicsCpp, P: GraphicsPlat>(c: &mut C, p: &mut P, graphics: usize) -> i32 {
     let f = gf(c, graphics);
@@ -838,9 +643,6 @@ impl GraphicsPlat for Plat {
         if ee_base::util::ee_util_fp_rounding() != 0 {
             ee_base::util::ee_util_fp_set_rounding(0);
         }
-    }
-    fn time(&mut self) -> u32 {
-        ee_base::time::ee_time_get() as u32
     }
     fn sleep(&mut self, milliseconds: u32) {
         ee_base::plat_core::time::PlatSleep(milliseconds);
