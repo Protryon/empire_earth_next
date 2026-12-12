@@ -1410,7 +1410,12 @@ def editor_toggle_hide_ui(g, a, coverage, form, what):
         if 'et_chk_hide_ui' not in keys or panels == hide:
             raise RuntimeError(f'{what}: the iced triggers screen draws {sorted(keys)} (panels expected {not hide})')
     g.note(f'UI {what}: the toolkit view {view}; the iced screen follows')
-    if match and not hide:   # the panels shown again: the pointer where the toolkit run's clicks left it, on the box
+    if hide:
+        # The world draws the pointer while the panels are hidden. Restore the window center from
+        # the original run so a previous Players hover cannot leave it over the terrain.
+        width, height = g.state().get('window') or (1024, 768)
+        editor_pointer_back(g, form, what, (width // 2, height // 2))
+    elif match:   # the panels shown again: the pointer where the toolkit run's clicks left it, on the box
         editor_pointer_back(g, form, what, (851, 728))
 
 
