@@ -889,6 +889,11 @@ pub(crate) fn ref_reference(object: usize) {
     // SAFETY: a live counted object (the shim's contract)
     unsafe { cppobj::reference(object) }
 }
+/// `object->Dereference()` of a counted object (`UReferenceCounter`'s: not a texture's or a model's own).
+pub(crate) fn ref_release(object: usize) {
+    // SAFETY: a live counted object the caller holds a reference to
+    unsafe { cppobj::release(object) }
+}
 /// The status box icon's bitmap released.
 pub(crate) fn sb_bitmap_dereference(icon: i64) {
     // SAFETY: the icon's live record (hud_fields.rs)
