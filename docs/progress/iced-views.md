@@ -2,10 +2,10 @@
 
 Source of truth: [`docs/progress/iced-views.json`](iced-views.json). Verified by `python3 -I tools/iced_view_coverage.py --check`.
 
-- **Total reachable iced views**: 109
+- **Total reachable iced views**: 111
 - **Covered by live parity milestone**: 99
-- **Explicitly excluded (with reason)**: 10
-- **Backed by snapshot golden**: 108/109
+- **Explicitly excluded (with reason)**: 12
+- **Backed by snapshot golden**: 110/111
 - **`dbuiforms.csv` forms audited**: 38/38
 
 ## Reachable Views
@@ -92,6 +92,8 @@ Source of truth: [`docs/progress/iced-views.json`](iced-views.json). Verified by
 | `won_internet_lobby` | `won_internet` | 32 | WON Internet — Lobby & Rooms Screen | `won:host-internet-lobby` | `won_internet_lobby_1024x768` | `won_internet_tests::pixels_login_and_internet_lobby_800x600_and_1024x768` |  |
 | `won_internet_quick_play_novice` | `won_internet` | 32 | WON Internet — Quick Play (Novice) | — | `won_internet_quick_play_800x600` | `won_internet_tests::quick_play_preference_keyboard_and_pixels` | The frozen original Internet lobby capture shows Lobby & Rooms. No original Quick Play tab was captured before the legacy renderer was removed. |
 | `won_internet_quick_play_expert` | `won_internet` | 32 | WON Internet — Quick Play (Expert) | — | `won_internet_quick_play_expert_1024x768` | `won_internet_tests::quick_play_preference_keyboard_and_pixels` | The frozen original Internet lobby capture shows Lobby & Rooms. No original Quick Play tab was captured before the legacy renderer was removed. |
+| `won_internet_news` | `won_internet` | 32 | WON Internet — News | — | `won_internet_news_1024x768` | `won_internet_tests::news_and_help_route_and_search_independently` | The frozen original Internet lobby capture shows Lobby & Rooms. No original Internet News tab was captured before the legacy renderer was removed. |
+| `won_internet_help` | `won_internet` | 32 | WON Internet — Help | — | `won_internet_help_1024x768` | `won_internet_tests::news_and_help_route_and_search_independently` | The frozen original Internet lobby capture shows Lobby & Rooms. No original Internet Help tab was captured before the legacy renderer was removed. |
 | `lan_lobby_browser_host` | `lan_lobby` | 30 | LAN Lobby Browser (Empty / Host View) | `won:host-lan-screen` (+ `won:joiner-lan-screen`) | `lan_lobby_browser` | `lan_lobby_tests::pixels_of_the_browser_and_forms` |  |
 | `lan_lobby_browser_listed` | `lan_lobby` | 30 | LAN Lobby Browser (Joiner View With Hosted Game) | `won:joiner-lan-list` | `lan_lobby_browser` | `lan_lobby_tests::the_browser_widgets_send_their_messages` |  |
 | `lan_lobby_create_modal` | `lan_lobby` | 30 | LAN Lobby — Create Game Modal | `won:host-create-dialog` | `lan_lobby_create_modal` | `lan_lobby_tests::pixels_of_the_browser_and_forms` |  |
