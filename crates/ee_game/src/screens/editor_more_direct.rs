@@ -106,16 +106,6 @@ pub(crate) fn seet(condition: bool, op: u32, p: [usize; 3], i: &mut [i32; 4], f:
             // SAFETY: the live control (its record first)
             unsafe { ee_ui::controlobj::ee_ui_control_set_rectangle(direct::fields(c), c, r.as_mut_ptr()) };
         }
-        EE_SCREENS_SEET_OP_EVENT_PROCESS => {
-            // SAFETY: p1 the live event; the editor's form and the control
-            unsafe {
-                ee_ui::eventobj::ee_ui_event_process(
-                    crate::gamecpp::records::ui_event(p[1]),
-                    crate::screens::ui_objects::editor_form(),
-                    at(a, k),
-                )
-            };
-        }
         EE_SCREENS_SEET_OP_LIST_INSERT => {
             if let Some(l) = list(at(EE_SCREENS_SEET_A_LIST, k)) {
                 // SAFETY: p2 the line's i2 bytes; the live list
