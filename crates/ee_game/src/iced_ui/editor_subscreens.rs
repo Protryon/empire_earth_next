@@ -1143,15 +1143,13 @@ pub enum Action {
         control: u32,
         text: String,
     },
-    /// The toolkit slider `control`'s thumb dragged to the design point (`x`, `y`) (`EeUiSliderCall::DragTo`: the
-    /// value, its trigger and the count label's update are the slider's).
+    /// Drag the player slider thumb to the design point.
     SliderDragTo {
         control: u32,
         x: i32,
         y: i32,
     },
-    /// A click on the toolkit slider `control`'s track released at (`x`, `y`): a page toward it
-    /// (`EeUiSliderCall::ButtonUpAt`).
+    /// Page toward the design point where the track click ended.
     SliderReleaseAt {
         control: u32,
         x: i32,
@@ -2041,8 +2039,7 @@ impl EditorSubscreensScreen {
         let title_font = ControlFont::global(FONT_ARIAL18);
         let dark_bg_50 = Color::from_rgba(0.0, 0.0, 0.0, 0.50);
 
-        // a toolkit slider at `left` (`w` wide): the track, the thumb where the toolkit's is (else where its value
-        // puts it), and the input layer that drags and pages the toolkit's slider
+        // Draw the model thumb or derive it from the current value.
         let horiz_slider = |control: u32,
                             left: f32,
                             w: f32,

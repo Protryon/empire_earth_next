@@ -1,6 +1,6 @@
 // The tables (lle_hosts.rs; UI lane round 14): per class, its ops' C++ shims.
 tables! {
-    /// the button's own ops (its virtuals, the sounds, the polls and the slider)
+/// The button's virtual methods, sounds and polls.
     button {
         ButtonDown => x chains::obj_button_down,
         ButtonUp => x chains::obj_button_up,
@@ -15,8 +15,6 @@ tables! {
         PollPoll => x polls::poll,
         PollStart => x polls::start,
         PollStop => x polls::stop,
-        SliderValue => x chains::button_slider_value,
-        SliderSetValue => x chains::button_slider_set_value,
     }
     /// the manager's calls out (a the form, event, bitmap, texture, lock or sound instance)
     manager {
@@ -210,11 +208,5 @@ tables! {
         CtlTabbedTo => x chains::obj_tabbed_to,
         CtlVirtMouseDown => x chains::obj_mouse_down,
         CtlBgRhombusOpacity => x fields::bg_rhombus_opacity,
-    }
-    /// the slider's own ops
-    slider {
-        SliderChangeRange => x chains::slider_change_range,
-        ButtonDown => x chains::obj_button_down,
-        ButtonUp => x chains::obj_button_up,
     }
 }

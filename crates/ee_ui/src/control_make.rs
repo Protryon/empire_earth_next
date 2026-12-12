@@ -35,6 +35,7 @@ pub enum EeUiTableKind {
     ScrollBar = 13,
     #[cfg(test)]
     ScrollingLabel = 14,
+    #[cfg(test)]
     Slider = 15,
     #[cfg(test)]
     StatusBar = 16,

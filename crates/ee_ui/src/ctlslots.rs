@@ -13,7 +13,6 @@ use crate::controlobj::{
     EeUiControlSlot as S,
 };
 use crate::direct::{self, Cpp, Kind};
-use crate::sliderobj::{ee_ui_slider_call, EeUiSlider, EeUiSliderCall as Sl};
 
 /// A game kind's override of a slot (exactly that kind's: its base kinds are asked after it): `(kind, the control's
 /// record, slot, a, b, the four floats)` -> its result, `None` when the kind does not override the slot.
@@ -110,7 +109,6 @@ unsafe fn toolkit(k: K, r: *mut EeUiControlFields, slot: S, a: isize, b: isize, 
     // SAFETY: the contract
     let cpp = unsafe { (*r).mCpp };
     let f = v.as_mut_ptr();
-    let zero = || Some(0);
     // SAFETY (every arm): the kind's Rust object of this live control
     unsafe {
         match k {
@@ -143,25 +141,6 @@ unsafe fn toolkit(k: K, r: *mut EeUiControlFields, slot: S, a: isize, b: isize, 
                 };
                 Some(ee_ui_button_call(&o, call, 0, 0, f))
             }
-            K::Slider => {
-                let o = direct::get_ref::<EeUiSlider>(Kind::Slider, cpp)?;
-                let call = match slot {
-                    S::SetLocation => Sl::SetLocation,
-                    S::ButtonUp => Sl::ButtonUp,
-                    S::MouseLButtonDown => Sl::MouseLButtonDown,
-                    S::MouseLButtonUp => Sl::MouseLButtonUp,
-                    S::MouseMove => Sl::MouseMove,
-                    S::GetTabable
-                    | S::UpdateKeyboard
-                    | S::ButtonDown
-                    | S::MouseRButtonDown
-                    | S::MouseRButtonUp
-                    | S::TabbedTo
-                    | S::TabbedFrom => return zero(),
-                    _ => return None,
-                };
-                Some(ee_ui_slider_call(&o, call, 0, 0, f))
-            }
             _ => None,
         }
     }
@@ -188,19 +167,10 @@ pub fn drop_kinds(r: &mut EeUiControlFields) {
 #[cfg(not(test))]
 fn toolkit_drop(k: K, cpp: Cpp) {
     use crate::buttonobj as bo;
-    use crate::sliderobj as sl;
-    match k {
-        K::Button => {
-            if let Some(b) = direct::get_ref::<bo::EeUiButton>(Kind::Button, cpp) {
-                bo::ee_ui_button_free(&b);
-            }
+    if k == K::Button {
+        if let Some(b) = direct::get_ref::<bo::EeUiButton>(Kind::Button, cpp) {
+            bo::ee_ui_button_free(&b);
         }
-        K::Slider => {
-            if let Some(s) = direct::get_ref::<sl::EeUiSlider>(Kind::Slider, cpp) {
-                sl::ee_ui_slider_free(&s);
-            }
-        }
-        _ => {}
     }
 }
 #[cfg(test)]

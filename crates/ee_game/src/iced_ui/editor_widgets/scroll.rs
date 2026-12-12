@@ -50,9 +50,9 @@ pub struct EditScroll {
 pub enum ListScrollCall {
     /// An arrow clicked: a line up (-1) or down (1) (`UIScrollBar::IncrementBy`).
     Step { control: u32, by: i32 },
-    /// The slider's thumb dragged to the design point (`EeUiSliderCall::DragTo`).
+    /// The slider thumb was dragged to this design point.
     Drag { control: u32, x: i32, y: i32 },
-    /// A click on the slider's track released at the design point (`EeUiSliderCall::ButtonUpAt`).
+    /// The user released a track click at this design point.
     Release { control: u32, x: i32, y: i32 },
     /// The wheel turned over the list: -1 forward, 1 back (`UIListBox::MouseWheelTurned`).
     Wheel { control: u32, by: i32 },

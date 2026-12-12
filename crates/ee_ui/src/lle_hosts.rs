@@ -237,7 +237,6 @@ macro_rules! hosts {
 
 hosts! {
     ee_ui_button_host => [base, media, part, button];
-    ee_ui_slider_host => [base, media, slider];
     ee_ui_group_host => [group];
 }
 

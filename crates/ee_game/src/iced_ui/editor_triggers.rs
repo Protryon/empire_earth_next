@@ -2016,13 +2016,13 @@ pub enum Action {
         side: usize,
         line: usize,
     },
-    /// The toolkit slider `control`'s thumb dragged to the design point (`EeUiSliderCall::DragTo`).
+    /// Drag the condition or effect slider thumb to the design point.
     SliderDragTo {
         control: u32,
         x: i32,
         y: i32,
     },
-    /// A click on the toolkit slider `control`'s track released at the design point (`EeUiSliderCall::ButtonUpAt`).
+    /// Page toward the design point where the track click ended.
     SliderReleaseAt {
         control: u32,
         x: i32,

@@ -90,10 +90,7 @@ pub enum EeUiControlKind {
     #[default]
     Plain = 0,
     Button,
-    // Keep class numbers stable after removing controls 2..=10.
-    Slider = 11,
-    // 15 was UIBitmap.
-    // 18 was UIFileListBox.
+    // Keep class numbers stable after removing native controls 2..=18.
     /// The game's: `EEUIRustControl` and its subclasses.
     RustControl = 19,
     // Keep the remaining tags stable after retiring the world input controls.
@@ -108,7 +105,7 @@ impl EeUiControlKind {
         Some(match self {
             K::Plain => return None,
             K::Upgrade => K::Button,
-            K::Button | K::Slider => K::Plain,
+            K::Button => K::Plain,
             K::RustControl => K::Plain,
             K::Attribute => K::Upgrade,
         })
@@ -133,7 +130,6 @@ impl EeUiControlKind {
         match self {
             K::Plain => "UIControl",
             K::Button => "UIButton",
-            K::Slider => "UISlider",
             K::RustControl => "EEUIRustControl",
             K::Upgrade => "EEUIBUpgrade",
             K::Attribute => "EEUIFMGAttribute",
@@ -167,7 +163,7 @@ pub enum EeUiControlSlot {
     MouseRButtonUp = 11,
     /// `MouseOver()` (the buttons').
     MouseOver = 12,
-    /// `ButtonDown()` (the buttons', the slider's, the list boxes').
+    /// `ButtonDown()`.
     ButtonDown = 13,
     /// `ButtonUp()`.
     ButtonUp = 14,

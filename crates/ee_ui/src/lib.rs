@@ -86,8 +86,6 @@ mod mediaobj;
 pub(crate) mod mouse;
 pub mod obj;
 pub use ee_base::plat_ui::rect;
-pub(crate) use ee_base::plat_ui::slider;
-pub mod sliderobj;
 #[cfg(test)]
 mod tableobj;
 pub use ee_base::plat_ui::text;

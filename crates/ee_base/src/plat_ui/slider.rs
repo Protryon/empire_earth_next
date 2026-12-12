@@ -2,10 +2,8 @@
 //! track, its value range mapped onto the track's pixels. The scroll bar's middle part, and the game's volume and
 //! speed sliders.
 //!
-//! [`SliderFields`] is the slider's state; since round 10 it lives in the whole Rust object (`sliderobj.rs`), which
-//! implements [`SliderHost`] over its host ops (the base `UIControl`, the virtual `ChangeRange`/`SetDirty`). The
-//! algorithms re-read the record after every host call, because a `ChangeRange` override reads the slider back
-//! (`EEUIFSEESElevation::ChangeRange`).
+//! [`SliderFields`] stores the thumb state. [`crate::plat_ui::text_box`] supplies a [`SliderHost`] so model-backed
+//! text boxes use the same drag, page and range calculations as the original controls.
 //!
 //! Integer arithmetic follows the C++'s mixed `long`/`unsigned long` conversions (`-fwrapv`), floats the same `f32`
 //! operations in the same order.

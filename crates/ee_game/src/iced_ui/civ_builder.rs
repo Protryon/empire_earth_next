@@ -218,7 +218,7 @@ impl ScrollOffsets {
 
 /// Pure geometry and step calculations for a toolkit vertical `UIScrollBar` / `UISlider`.
 ///
-/// Matches `ee_ui::slider` (`UISlider::init` / `loc_from_range` / `range_from_loc`): the thumb is a square
+/// Matches `ee_base::plat_ui::slider` (`UISlider::init` / `loc_from_range` / `range_from_loc`): the thumb is a square
 /// `SCROLL_BUTTON_SIZE x SCROLL_BUTTON_SIZE` (`20 x 20` `DragBar` orb) clamped to the track height, positioned
 /// along `0..=(track_height - thumb_height)` proportionally to `scroll_offset / max_scroll`.
 /// Page step matches `ee_ui::list::check_scroll_bar`: `visible_rows.saturating_sub(1).max(1)`.
