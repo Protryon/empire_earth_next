@@ -228,12 +228,6 @@ pub fn driving() -> bool {
     active().is_some()
 }
 
-/// A toolkit modal covers the lobby and needs its own input and frame, unless an iced
-/// dialog owns the prompt at the top of the stack.
-pub fn modal_open() -> bool {
-    ee_won_gui::gamewin::modal_open()
-}
-
 pub(crate) fn begin(ended: Box<dyn FnOnce(i32) + Send>) -> Result<(), Box<dyn FnOnce(i32) + Send>> {
     use ee_won_gui::gamewin::{ee_won_wm_default, made};
     if driving() {

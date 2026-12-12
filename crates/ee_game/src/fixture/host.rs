@@ -192,10 +192,8 @@ pub enum EeFixtureOp {
     FxLobbyPostWork,
     /// window h's root component -> its handle
     FxWindowRoot,
-    /// window manager h's modal component -> its handle (0 none)
-    FxManagerModal,
     /// window h: a mouse event queued, i0 0 move, 1 press, 2 release, at (i1, i2)
-    FxWindowMouse,
+    FxWindowMouse = 118,
     /// window h: the typed character i0 queued
     FxWindowKeyChar,
     /// component h is visible

@@ -1582,7 +1582,7 @@ pub(crate) fn ask_terms(paths: [Vec<u8>; 2], then: impl FnOnce(bool) + Send + 's
     ask_prompt(dialog, move |answer| then(answer.accepted));
 }
 
-/// The driver must route input to the model even without a window-manager modal.
+/// The driver must route prompt input to the model before the underlying screen.
 pub fn model_dialog_active() -> bool {
     active_dialog_kind().is_some()
 }
@@ -1646,7 +1646,7 @@ pub fn dialog_depth() -> usize {
     DIALOG_STACK.with(|s| s.borrow().len())
 }
 
-/// Answers the top model prompt or ends the current toolkit dialog (`true` = OK/Yes, `false` = Cancel/No).
+/// Answers the top model prompt (`true` = OK/Yes, `false` = Cancel/No).
 pub fn end_dialog(accepted: bool) {
     if active_dialog_kind() == Some(LobbyDialogKind::ConnectWait) {
         return connect::cancel();
@@ -1655,14 +1655,7 @@ pub fn end_dialog(accepted: bool) {
         return;
     }
     if let Some(kind) = active_dialog_kind() {
-        if answer_dialog(kind, DialogAnswer { accepted, inputs: Vec::new() }) {
-            return;
-        }
-    }
-    let manager = ee_won_gui::gamewin::ee_won_wm_default() as isize;
-    if let Some(wm) = ee_won_gui::gamewin::made::wm_obj(manager) {
-        let result = if accepted { DIALOG_OK } else { DIALOG_CANCEL };
-        wm.call(ee_won_gui::wmobj::EeWonWmCall::EndDialog, result as isize, 0, 0, 0);
+        answer_dialog(kind, DialogAnswer { accepted, inputs: Vec::new() });
     }
 }
 

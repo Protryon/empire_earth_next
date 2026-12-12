@@ -19,7 +19,7 @@ use ee_won_gui::guihost::EeWonWbText;
 use ee_won_gui::guistrobj::gstring_units;
 use ee_won_gui::listobj::{EeWonList, EeWonListCall};
 use ee_won_gui::winobj::{EeWonWinCall, EeWonWinEvent};
-use ee_won_gui::wmobj::{ee_won_wm_user_event, EeWonWmCall, EeWonWmField};
+use ee_won_gui::wmobj::{ee_won_wm_user_event, EeWonWmCall};
 use ee_won_gui::wrapobj::ee_won_wrapt_call;
 use ee_won_lobby::gameprv::{
     ee_won_lobby_game_screen_type, ee_won_lobby_on_lan_screen, ee_won_lobby_on_login_screen, ee_won_lobby_root_window,
@@ -716,9 +716,6 @@ pub fn fixture_direct(c: &mut EeFixtureCall) -> Option<i64> {
                 0
             }
             Op::FxWindowRoot => win_parts(c.h as isize).map_or(0, |p| p.root as usize as i64),
-            Op::FxManagerModal => ee_won_gui::gamewin::made::wm_obj(c.h as isize).map_or(0, |wm| {
-                wm.call(EeWonWmCall::GetField, EeWonWmField::ModalComponent as isize, 0, 0, 0) as usize as i64
-            }),
             Op::FxWindowMouse => {
                 if c.h == 0 {
                     return Some(0);

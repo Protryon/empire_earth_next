@@ -6,10 +6,10 @@
 //!    allready <0|1> name <text>",
 //!   "wonctl <controlId> <x> <y> <w> <h> <enabled> <text>" per visible component with a control id (root
 //!   coordinates of the lobby window; a button's or label's text),
-//!   "wonlist <k> items <n> sel <i>" per visible list area, in tree order, and "wontext <text>" per label of the
-//!   modal dialog (a message box's message).
+//!   "wonlist <k> items <n> sel <i>" per visible list area, in tree order, and "wontext <text>" for the current
+//!   prompt title and details.
 //! The commands: "<seq> wonclick <controlId> 0" (a mouse move, press and release at the component's centre through
-//! the window's event queue; the modal dialog's components are searched first), "<seq> wonactivate <controlId> 0"
+//! the window's event queue when no prompt is open), "<seq> wonactivate <controlId> 0"
 //! (Button::Activate), "<seq> wonselect <k> <item>" (the k-th list area's selection), "<seq> wonkey <code> 0" (one
 //! typed character to the focus), "<seq> wonclickat <x> <y>" (a click at root coordinates); in the test profile
 //! "<seq> wonhold <1|0>" (the launch's connect dialog held as listed, or let go on: eeglue hold_connect_status) and
@@ -75,21 +75,12 @@ pub fn lobby_command(command: &str) -> (String, i64, i64) {
     (op, a.unwrap_or(0), b.unwrap_or(0))
 }
 
-/// The visible components with a control id and the list areas below `component`, in tree order (`modal`: the
-/// modal dialog's component; `in_modal`: the walk is inside it).
-fn walk(component: u64, modal: u64, in_modal: bool, text: &mut String, lists: &mut Vec<u64>) {
+/// The visible controls and lists under the lobby root in tree order.
+fn walk(component: u64, text: &mut String, lists: &mut Vec<u64>) {
     if component == 0 || go(Op::FxCompVisible, component, &[]) == 0 {
         return;
     }
-    let in_modal = in_modal || component == modal;
     let id = go(Op::FxCompControlId, component, &[]);
-    if in_modal && id == 0 {
-        // the modal dialog's texts (a message box's message)
-        let label = handle(Op::FxAsLabel, component);
-        if label != 0 && go(Op::FxLabelHasText, label, &[]) != 0 && go(Op::FxLabelTextLen, label, &[]) > 0 {
-            text.push_str(&format!("wontext {}\n", gui_text(Op::FxLabelTextLen, Op::FxLabelTextAt, label)));
-        }
-    }
     if id != 0 {
         let at = Call::new(Op::FxCompLocalToRoot).h(component).run();
         let (x, y) = (at.i(0) as i32, at.i(1) as i32);
@@ -129,7 +120,7 @@ fn walk(component: u64, modal: u64, in_modal: bool, text: &mut String, lists: &m
     if container != 0 {
         let mut child = handle(Op::FxContainerFront, container);
         while child != 0 {
-            walk(child, modal, in_modal, text, lists);
+            walk(child, text, lists);
             child = handle(Op::FxCompNextSibling, child);
         }
     }
@@ -165,7 +156,7 @@ fn click(window: u64, x: i64, y: i64) {
 }
 
 /// The command's verdict and optional deferred modal action (run after `POSTED` is cleared so modal loops accept polls).
-fn run_command(command: &str, root: u64, manager: u64, window: u64, modal: u64) -> (&'static str, Option<i64>) {
+fn run_command(command: &str, root: u64, window: u64) -> (&'static str, Option<i64>) {
     let (op, a, b) = lobby_command(command);
     // A model prompt has no toolkit component. A click on the root would reach the covered screen.
     if ee_won_lobby::lanview::model_dialog_active()
@@ -173,13 +164,9 @@ fn run_command(command: &str, root: u64, manager: u64, window: u64, modal: u64) 
     {
         return ("lobby-rejected", None);
     }
-    let scope = if manager != 0 && modal != 0 { modal } else { root };
     match op.as_str() {
         "wonclick" | "wonactivate" => {
-            let mut target = find_by_id(scope, a);
-            if target == 0 {
-                target = find_by_id(root, a);
-            }
+            let target = find_by_id(root, a);
             if target == 0 {
                 return ("lobby-rejected", None);
             }
@@ -216,7 +203,7 @@ fn run_command(command: &str, root: u64, manager: u64, window: u64, modal: u64) 
         "wonselect" => {
             let mut unused = String::new();
             let mut lists = Vec::new();
-            walk(root, 0, false, &mut unused, &mut lists);
+            walk(root, &mut unused, &mut lists);
             if a >= 0 && (a as usize) < lists.len() && b >= 0 && b < go(Op::FxListItemCount, lists[a as usize], &[]) {
                 go(Op::FxListSetSel, lists[a as usize], &[b]);
                 return ("lobby-selected", None);
@@ -317,6 +304,12 @@ fn won_subview_name(
     }
 }
 
+fn append_dialog_text(text: &mut String, dialog: &ee_won_lobby::lanview::LobbyDialog) {
+    for message in [&dialog.title, &dialog.details].into_iter().filter(|s| !s.is_empty()) {
+        text.push_str(&format!("wontext {}\n", lobby_gui_text(message.encode_utf16())));
+    }
+}
+
 /// On the lobby thread (a delivered UserEvent): runs the pending command, then takes the snapshot.
 pub fn work() {
     let (command, seq) = {
@@ -324,19 +317,17 @@ pub fn work() {
         (std::mem::take(&mut s.command), s.seq)
     };
     let window = handle(Op::FxLobbyRootWindow, 0);
-    let manager = handle(Op::FxLobbyManager, 0);
     let root = if window != 0 { handle(Op::FxWindowRoot, window) } else { 0 };
-    let modal = |m: u64| if m != 0 { handle(Op::FxManagerModal, m) } else { 0 };
     let mut deferred_modal = None;
     if !command.is_empty() {
-        let (verdict, deferred) = run_command(&command, root, manager, window, modal(manager));
+        let (verdict, deferred) = run_command(&command, root, window);
         deferred_modal = deferred;
         let (op, a, b) = lobby_command(&command);
         host::stderr(&format!("TEST UI {verdict} {op} control {a} value {b} on form 0 (seq {seq}, top form 0)\n"));
     }
     let game = handle(Op::FxMyGame, 0);
     let client = handle(Op::FxMyClient, 0);
-    let modal_now = modal(manager);
+    let prompt = ee_won_lobby::lanview::active_dialog();
     let flag = |op: Op, h: u64| if h != 0 && go(op, h, &[]) != 0 { 1 } else { 0 };
     let mut text = format!(
         "lobby shown {} screen {} lan {} login {} modal {} game {} host {} clients {} ready {} allready {} name {}\n",
@@ -344,7 +335,7 @@ pub fn work() {
         go(Op::FxLobbyScreenType, 0, &[]) as i32,
         flag(Op::FxLobbyOnLan, 1),
         flag(Op::FxLobbyOnLogin, 1),
-        u8::from(modal_now != 0 || ee_won_lobby::lanview::model_dialog_active()),
+        u8::from(prompt.is_some()),
         if game != 0 { 1 } else { 0 },
         flag(Op::FxGameIsHost, game),
         if game != 0 { go(Op::FxGameClientCount, game, &[]) as i32 } else { 0 },
@@ -359,7 +350,7 @@ pub fn work() {
         ee_won_lobby::lanview::internet_init_failed(),
         ee_won_lobby::lanview::on_login_screen(),
     );
-    let dialog = won_dialog_kind_name(ee_won_lobby::lanview::active_dialog_kind());
+    let dialog = won_dialog_kind_name(prompt.as_ref().map(|dialog| dialog.kind));
     text.push_str(&format!("wonstate subview {subview} dialog {dialog}\n"));
     // the Direct Connect list's games (the same in both runs): "wondirect <n> <name>|..."
     let direct: Vec<String> =
@@ -370,7 +361,10 @@ pub fn work() {
         if direct.is_empty() { "-".to_owned() } else { direct.join("|") }
     ));
     let mut lists = Vec::new();
-    walk(root, modal_now, false, &mut text, &mut lists);
+    if let Some(dialog) = prompt {
+        append_dialog_text(&mut text, &dialog);
+    }
+    walk(root, &mut text, &mut lists);
     STATE.lock().unwrap_or_else(|e| e.into_inner()).snapshot = text;
     POSTED.store(false, Ordering::SeqCst);
     #[cfg(feature = "test_profile")]
@@ -434,6 +428,24 @@ mod tests {
         assert_eq!(text("Join Game"), "Join_Game");
         assert_eq!(text("a|b\u{e9}"), "a_b_");
         assert_eq!(text(&"x".repeat(70)).len(), 60);
+    }
+
+    #[test]
+    fn model_prompts_emit_the_title_and_message_without_a_toolkit_window() {
+        use ee_won_lobby::lanview::{LobbyDialog, LobbyDialogKind};
+        let mut text = String::new();
+        let mut prompt = LobbyDialog {
+            kind: LobbyDialogKind::StartupError,
+            title: "Lobby Error".into(),
+            details: "Bad | resource\nname".into(),
+        };
+        append_dialog_text(&mut text, &prompt);
+        assert_eq!(text, "wontext Lobby_Error\nwontext Bad___resource_name\n");
+        text.clear();
+        prompt.title.clear();
+        prompt.details.clear();
+        append_dialog_text(&mut text, &prompt);
+        assert!(text.is_empty());
     }
 
     #[test]
