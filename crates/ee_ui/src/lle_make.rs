@@ -13,9 +13,7 @@ use core::ffi::{c_char, c_void};
 use core::mem::{offset_of, size_of};
 use core::ptr::{self, addr_of_mut};
 
-use ee_base::ustring::{
-    ee_uwstring_delete, ee_uwstring_new, ee_uwstring_new_copy, ee_uwstring_new_text, ee_uwstring_text,
-};
+use ee_base::ustring::{ee_uwstring_new_copy, ee_uwstring_new_text, ee_uwstring_text};
 use ee_render::ge::cppobj::{counted, owned, wstr_text, CppUWideString};
 use ee_render::ge::smallobj::{ee_ge_font_value, EeGeFontValue};
 
@@ -26,6 +24,7 @@ use crate::controlobj::EeUiControlKind;
 use crate::direct::{self, Cpp};
 use crate::editobj::{ee_ui_edit_flags, ee_ui_edit_new, EeUiEdit};
 
+use crate::control_make::{EeUiTableKind as K, EeUiTableMake};
 use crate::formobj::EeUiFormCall;
 use crate::hotkeyobj::EeUiHotKey;
 use crate::ids::UIControlType;
@@ -48,7 +47,6 @@ use crate::rect::{UiPoint, UiRect};
 use crate::scrollbarobj::{ee_ui_scroll_bar_layout, ee_ui_scroll_bar_new, EeUiScrollBar};
 use crate::sliderobj::{ee_ui_slider_new, EeUiSlider};
 use crate::statusobj::{ee_ui_status_bar_new, EeUiStatusBar};
-use crate::tableobj::{EeUiTableKind as K, EeUiTableMake};
 
 /// `UIControl` + typed shared `Arc<T>` (`UIButton`, `UISlider`, `UIScrollBar`, `UITextLabel`,
 /// `UIStatusBar`, `UIEditBox`, `UIComboBox`, and their zero-member subclasses).
@@ -583,98 +581,4 @@ pub(crate) fn form_hot_key_copy(o: *mut c_void, a: isize, _b: isize, _c: isize, 
 pub(crate) fn form_hot_key_delete(_o: *mut c_void, a: isize, _b: isize, _c: isize, _d: isize, _f: &mut [f32]) -> isize {
     EeUiHotKey::destroy(crate::hotkey::HotKey(a as usize));
     0
-}
-
-// ---- Rust-allocated std::vector<UWideString> layout (UIControlsTable strings) ----
-
-#[repr(C)]
-struct RustWideVec {
-    begin: *mut CppUWideString,
-    end: *mut CppUWideString,
-    cap: *mut CppUWideString,
-}
-
-impl RustWideVec {
-    unsafe fn with_vec<R>(&mut self, f: impl FnOnce(&mut Vec<CppUWideString>) -> R) -> R {
-        let (len, cap) = if self.begin.is_null() {
-            (0, 0)
-        } else {
-            let elem = size_of::<CppUWideString>();
-            ((self.end as usize - self.begin as usize) / elem, (self.cap as usize - self.begin as usize) / elem)
-        };
-        let mut v = if cap == 0 {
-            Vec::new()
-        } else {
-            // SAFETY: `begin/len/cap` came from a Rust `Vec<CppUWideString>`
-            unsafe { Vec::from_raw_parts(self.begin, len, cap) }
-        };
-        let out = f(&mut v);
-        let mut v = core::mem::ManuallyDrop::new(v);
-        if v.capacity() == 0 {
-            self.begin = ptr::null_mut();
-            self.end = ptr::null_mut();
-            self.cap = ptr::null_mut();
-        } else {
-            let p = v.as_mut_ptr();
-            // SAFETY: `len <= cap` within allocation
-            unsafe {
-                self.begin = p;
-                self.end = p.add(v.len());
-                self.cap = p.add(v.capacity());
-            }
-        }
-        out
-    }
-
-    unsafe fn clear_elems(&mut self) {
-        // SAFETY: `self` owns its elements
-        unsafe {
-            self.with_vec(|v| {
-                for s in v.drain(..) {
-                    ee_uwstring_delete(s.rec);
-                }
-            });
-        }
-    }
-}
-
-/// Allocates an empty `RustWideVec` (binary-compatible with `const std::vector<UWideString>&`).
-pub fn strings_new() -> usize {
-    Box::into_raw(Box::new(RustWideVec { begin: ptr::null_mut(), end: ptr::null_mut(), cap: ptr::null_mut() })) as usize
-}
-
-/// Clears all strings in a `RustWideVec`.
-pub fn strings_clear(strings: usize) {
-    if strings != 0 {
-        // SAFETY: live `RustWideVec`
-        unsafe { (*(strings as *mut RustWideVec)).clear_elems() };
-    }
-}
-
-/// Resizes a `RustWideVec` to `count` elements.
-pub(crate) fn strings_resize(strings: usize, count: u32) {
-    let target = count as usize;
-    // SAFETY: live `RustWideVec`
-    unsafe {
-        (*(strings as *mut RustWideVec)).with_vec(|v| {
-            while v.len() > target {
-                if let Some(s) = v.pop() {
-                    ee_uwstring_delete(s.rec);
-                }
-            }
-            while v.len() < target {
-                v.push(CppUWideString { rec: ee_uwstring_new() });
-            }
-        });
-    }
-}
-
-/// Loads string `id` from manager `m`'s string table into `strings[index]`.
-pub(crate) fn mgr_string_at(m: usize, id: i32, strings: usize, index: u32) {
-    // SAFETY: live `RustWideVec` with `index < len`
-    unsafe {
-        let v = &*(strings as *const RustWideVec);
-        let elem = v.begin.add(index as usize);
-        crate::lle_cpp::own::mgr_string(m, id as u32, elem as usize);
-    }
 }

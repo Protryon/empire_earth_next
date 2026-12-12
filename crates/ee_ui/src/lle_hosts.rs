@@ -26,9 +26,6 @@ pub struct HudFactory {
 #[derive(Copy, Clone)]
 pub struct ManagerHooks {
     pub hud: HudFactory,
-    /// A form kept for world input may have model-owned controls.
-    pub creates_toolkit_control: fn(form: u32, slot: u32) -> bool,
-    pub create_control: unsafe fn(manager: usize, table: usize) -> usize,
     /// `EEDbFindFile(path, name, out)`: the db table's text form served as a memory file (ee_game gamecpp
     /// db_text.rs; `name` NUL-terminated, `out` the file pointer written).
     pub db_find_file: unsafe fn(path: *mut c_void, name: *const core::ffi::c_char, out: *mut *mut c_void) -> i32,
@@ -43,12 +40,6 @@ pub fn register_manager_hooks(hooks: ManagerHooks) {
 
 pub(crate) fn hooks() -> &'static ManagerHooks {
     MANAGER_HOOKS.get().expect("ee_ui manager hooks not registered")
-}
-
-#[cfg(not(test))]
-pub(crate) fn hook_create_control(o: *mut c_void, _: isize, _: isize, _: isize, d: isize, _: &mut [f32]) -> isize {
-    // SAFETY: registered hook and live manager/table pointers
-    unsafe { (hooks().create_control)(d as usize, o as usize) as isize }
 }
 
 /// A table: the op's answer, `None` when the op is not the table's.
@@ -638,45 +629,6 @@ fn font_file_read(_o: *mut c_void, a: isize, b: isize, c: isize, _d: isize, _f: 
     crate::lle_cpp::Ffi.file_read(a as usize, EeUiShimU8Out(b as *mut u8), c as u32) as isize
 }
 
-// ---- the controls table's constructors, setters and texts (UI round 16: UIControlsTableHost's switches)
-
-/// A chain op: the object, four numbers, the float buffer.
-#[cfg(not(test))]
-type ChainOp = fn(*mut c_void, isize, isize, isize, isize, &mut [f32]) -> isize;
-
-/// Index by the original setter tags so gaps left by retired controls are ignored.
-#[cfg(not(test))]
-const SET: [Option<ChainOp>; crate::tableobj::EeUiTableSet::ChangeFont as usize + 1] = {
-    use crate::tableobj::EeUiTableSet as Set;
-    let mut table: [Option<ChainOp>; Set::ChangeFont as usize + 1] = [None; Set::ChangeFont as usize + 1];
-    table[Set::BgColor as usize] = Some(chains::part_set_bg_color);
-    table[Set::BgOpacity as usize] = Some(chains::part_set_bg_opacity);
-    table[Set::AlwaysDirty as usize] = Some(chains::tbl_set_always_dirty);
-    table[Set::SetRectangle as usize] = Some(chains::tbl_set_set_rectangle);
-    table[Set::ChangeFont as usize] = Some(chains::table_change_font);
-    table
-};
-
-/// Dispatch the remaining HUD table setters.
-#[cfg(not(test))]
-fn table_set(o: *mut c_void, a: isize, b: isize, c: isize, d: isize, f: &mut [f32]) -> isize {
-    if let Some(Some(s)) = SET.get(b as usize) {
-        s(o, a, b, c, d, f);
-    }
-    0
-}
-
-/// `UIControlsTable::SetupGEText(text)`: the text transparent, in the description's text colour.
-///
-/// # Safety
-/// `table` is a live C++ `UIControlsTable`, `text` a live `GEText`.
-#[cfg(not(test))]
-pub unsafe fn ee_ui_table_setup_text(table: *mut c_void, text: *mut c_void) {
-    let mut f = [0.0f32; 4];
-    own::text_set_transparent(table, text as isize, 1, 0, 0, &mut f);
-    chains::tbl_text_fg(table, text as isize, 0, 0, 0, &mut f);
-}
-
 // ---- the ops whose C++ shim was one call on a Rust object of another crate (LLE/UI round 2): Rust's own calls
 
 /// The toolkit's polls (`TMPoll`, whose only member is ee_base's [`EeTimePoll`]): the objects' timers (the buttons',
@@ -855,8 +807,6 @@ mod own {
         };
         /// `a->GetFont()->GetHeight()`.
         text_font_height => |a, b, f| height(ge::ee_ge_text_font(text(a)) as usize);
-        /// `((GEFont*)a)->GetHeight()`.
-        font_height => |a, b, f| height(a as usize);
         /// A wide string's length.
         string_length => |a, b, f| ee_base::ustring::ee_uwstring_length(ee_render::ge::cppobj::wstr(a as usize)) as isize;
     }
@@ -961,9 +911,9 @@ pub(crate) use fields::{
 pub(crate) mod makers {
     use core::ffi::c_void;
 
+    use crate::control_make::{EeUiTableKind as K, EeUiTableMake as Make};
     use crate::direct::{self, Cpp};
     use crate::rect::UiRect;
-    use crate::tableobj::{EeUiTableKind as K, EeUiTableMake as Make};
 
     /// The arguments for a part of `owner` (its id, form and index; `border`), of `kind` in `rect`.
     fn part(owner: *mut c_void, kind: K, rect: UiRect, border: u32) -> Make {

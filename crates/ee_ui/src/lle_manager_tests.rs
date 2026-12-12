@@ -109,9 +109,9 @@ fn other_ops_are_the_cpp_hosts() {
 }
 
 #[test]
-fn database_loads_hud_and_hotkeys_without_widget_events() {
+fn database_loads_hud_and_hotkeys_without_widget_tables() {
     let mut fake = Fake::default();
-    for _ in 0..4 {
+    for _ in 0..3 {
         fake.out("db_find", 0x60);
     }
     load_database(&mut fake, 1, 2, 3);
@@ -120,7 +120,6 @@ fn database_loads_hud_and_hotkeys_without_widget_events() {
         calls,
         "db_find(2, 3, \"DB\\\\dbuifonts.dat\", out)\ndb_fonts(96, 1)\nfile_delete(96)\n\
          db_find(2, 3, \"DB\\\\dbuiforms.dat\", out)\ndb_hud(96, 1)\nfile_delete(96)\n\
-         db_find(2, 3, \"DB\\\\dbuicontrols.dat\", out)\ndb_controls(96, 1)\nfile_delete(96)\n\
          db_find(2, 3, \"DB\\\\dbuihotkey.dat\", out)\ndb_hot_keys(96)\nfile_delete(96)"
     );
 }
@@ -138,8 +137,8 @@ fn database_failures_are_verified_at_the_original_lines() {
 }
 
 #[test]
-fn removes_database_tables_in_order() {
+fn removes_the_font_table() {
     let mut fake = Fake::default();
     remove_database(&mut fake);
-    assert_eq!(fake.calls(), "db_remove_controls()\ndb_remove_fonts()");
+    assert_eq!(fake.calls(), "db_remove_fonts()");
 }

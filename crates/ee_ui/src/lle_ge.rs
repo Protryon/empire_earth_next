@@ -136,11 +136,6 @@ pub(crate) fn texture_load_ui(manager: usize, name: EeUiShimText, depth: u32, al
 pub fn ee_uicpp_texture_load_ui(manager: usize, name: EeUiShimText, depth: u32, alpha: bool) -> usize {
     texture_load_ui(manager, name, depth, alpha)
 }
-/// The same with the name a `UString*`.
-pub(crate) fn texture_load_ui_string(manager: usize, name: usize, depth: u32, alpha: bool) -> usize {
-    // SAFETY: a live GETextureManager and UString
-    unsafe { ee_ge_texman_load(plain(manager), str_text(name), &ui_description(depth, alpha)) as usize }
-}
 fn stage(t: usize, field: EeGeTexStageField, mode: u32) {
     // SAFETY: a live GETexture
     unsafe { ee_ge_tex_set_stage(tex(t), field, mode) }
@@ -210,11 +205,6 @@ pub(crate) fn bitmap_set_uvs(b: usize, u0: f32, v0: f32, u1: f32, v1: f32, u2: f
     // SAFETY: a live GEBitmap; four texture coordinates
     unsafe { ee_ge_bmp_quad(bmp(b), EeGeBmpQuadCall::SetUvs, at(0), at(1), at(2), at(3)) }
 }
-/// `b->ComputeStretchedCoordsAndScale(*rect, *rect, *texture_rect, screen)`.
-pub(crate) fn bitmap_stretch(b: usize, rect: usize, texture_rect: usize, screen: u32) {
-    // SAFETY: a live GEBitmap; two live GERectangles
-    unsafe { ee_ge_bmp_stretch(bmp(b), rect as *const _, rect as *const _, texture_rect as *const _, screen) }
-}
 /// `file->Open(kFileAccessRead)`.
 pub(crate) fn file_open(file: usize) {
     // SAFETY: a live FSFileSpec
@@ -267,9 +257,6 @@ ops! {
     combo_q_window_height => |o, a, b, c, d, f| window_size(ctl_mgr(o as usize), true);
     /// `bitmap a->GetTexture(ctl->GetScreenIndex())->GetWidth()`.
     obj_bitmap_texture_width => |o, a, b, c, d, f| texture_size(bitmap_texture(a as usize, screen(ctl_mgr(o as usize)) as u32), false) as isize;
-    /// The window's size of the manager `d` (the controls table's).
-    tbl_window_width => |o, a, b, c, d, f| window_size(d as usize, false);
-    tbl_window_height => |o, a, b, c, d, f| window_size(d as usize, true);
     /// The window's size of the form `o`'s manager.
     form_window_width => |o, a, b, c, d, f| window_size(form_mgr(o as usize), false);
     form_window_height => |o, a, b, c, d, f| window_size(form_mgr(o as usize), true);
@@ -485,20 +472,6 @@ ops! {
     button_label_set_text => |o, a, b, c, d, f| {
         let text = ee_render::ge::cppobj::wstr_text(b as usize);
         direct::label_call(a as Cpp, crate::labelobj::EeUiLabelCall::SetText, text as isize, 1);
-        0
-    };
-    /// `((UIManager*)d)->GetFormByID(a)`.
-    tbl_form_by_id => |o, a, b, c, d, f| direct::form_by_id(d as Cpp, a as u32) as isize;
-    /// `new UIControlsTable(...)`: unique heap token registered in `direct::REGISTRY`.
-    tbl_wrap => |o, a, b, c, d, f| Box::into_raw(Box::new(0usize)) as isize;
-    /// `delete (UIControlsTable*)a`.
-    tbl_delete => |o, a, b, c, d, f| {
-        if a != 0 {
-            if let Some(tbl) = direct::table(a as Cpp) {
-                crate::tableobj::ee_ui_controls_table_free(&tbl);
-            }
-            drop(Box::from_raw(a as *mut usize));
-        }
         0
     };
     /// `UIFontTable` `FontName`: string table `b` -> `new UString` copy.

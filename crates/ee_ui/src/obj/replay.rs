@@ -242,7 +242,7 @@ impl<'a> Replay<'a> {
             EeUiOp::TblFileRead => (ta, 0),
             // SAFETY: TblMake passes its record
             EeUiOp::TblMake => {
-                (crate::tableobj::make_digest(unsafe { &*(a as *const crate::tableobj::EeUiTableMake) }), tb)
+                (crate::tableobj::make_digest(unsafe { &*(a as *const crate::control_make::EeUiTableMake) }), tb)
             }
             _ => (ta, tb),
         };

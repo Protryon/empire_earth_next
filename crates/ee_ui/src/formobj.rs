@@ -71,6 +71,7 @@ pub enum EeUiFormCall {
     /// `AddControl(a, group b)`.
     AddControl = 16,
     /// `AddDatabaseControl({a, b})`.
+    #[cfg(test)]
     AddDatabaseControl = 17,
     #[cfg(test)]
     ReserveControlIndex = 18,
@@ -241,6 +242,7 @@ struct State {
     event_data: Vec<(u32, u32)>,
     hot_keys: Vec<Vec<isize>>,
     hot_key_list: Vec<isize>,
+    #[cfg(test)]
     db: Vec<(u32, isize)>,
     #[cfg(test)]
     dirty: VecDeque<DirtyRect>,
@@ -391,6 +393,7 @@ impl EeUiForm {
             event_data: Vec::new(),
             hot_keys: Vec::new(),
             hot_key_list: Vec::new(),
+            #[cfg(test)]
             db: Vec::new(),
             #[cfg(test)]
             dirty: VecDeque::new(),
@@ -588,20 +591,23 @@ impl EeUiForm {
             self.op(Op::FormGroupDelete, g, 0);
             i -= 1;
         }
-        let mut i = self.with(|s| s.db.len()) as isize - 1;
-        while i >= 0 {
-            let index = self.with(|s| s.db[i as usize].0);
-            let table = self.op(Op::FormTable, index as isize, 0);
-            if table != 0 {
-                let at_form = self.op(Op::FormTableFormIndex, table, 0) as i32;
-                if at_form < self.with(|s| s.control_count) {
-                    let c = self.control(at_form);
-                    if c != 0 {
-                        self.op(Op::DeletePart, c, 0);
+        #[cfg(test)]
+        {
+            let mut i = self.with(|s| s.db.len()) as isize - 1;
+            while i >= 0 {
+                let index = self.with(|s| s.db[i as usize].0);
+                let table = self.op(Op::FormTable, index as isize, 0);
+                if table != 0 {
+                    let at_form = self.op(Op::FormTableFormIndex, table, 0) as i32;
+                    if at_form < self.with(|s| s.control_count) {
+                        let c = self.control(at_form);
+                        if c != 0 {
+                            self.op(Op::DeletePart, c, 0);
+                        }
                     }
                 }
+                i -= 1;
             }
-            i -= 1;
         }
         let poll = self.with(|s| s.help_poll);
         if poll != 0 {
@@ -853,13 +859,16 @@ impl EeUiForm {
 
     pub fn relayout(&self, parent: UiRect) {
         self.with(|s| s.rect = s.layout.calculate(&parent, false));
-        let mut i = 0;
-        while let Some((index, c)) = self.with(|s| s.db.get(i).copied()) {
-            let table = self.op(Op::FormTable, index as isize, 0);
-            if table != 0 {
-                self.op(Op::FormTableRelayout, table, c);
+        #[cfg(test)]
+        {
+            let mut i = 0;
+            while let Some((index, c)) = self.with(|s| s.db.get(i).copied()) {
+                let table = self.op(Op::FormTable, index as isize, 0);
+                if table != 0 {
+                    self.op(Op::FormTableRelayout, table, c);
+                }
+                i += 1;
             }
-            i += 1;
         }
     }
 
@@ -1356,6 +1365,7 @@ impl EeUiForm {
             #[cfg(test)]
             C::AddClipRectangle => self.with(|s| s.clips.push(rect)),
             C::AddControl => self.add_control(a, b as u32),
+            #[cfg(test)]
             C::AddDatabaseControl => self.with(|s| s.db.push((a as u32, b))),
             #[cfg(test)]
             C::ReserveControlIndex => self.reserve_control_index(a as u32),
@@ -1619,6 +1629,7 @@ impl LifeHost for Life<'_> {
     fn update_help_text(&mut self, force: bool) {
         self.0.update_help_text(force);
     }
+    #[cfg(test)]
     fn reset_tabbing(&mut self) {
         let on = self.0.with(|s| s.tabbing_on);
         self.0.set_tabbing(on);
@@ -1676,6 +1687,7 @@ impl LifeHost for Life<'_> {
     fn help_label(&self) -> Handle {
         self.0.with(|s| s.help_label) as Handle
     }
+    #[cfg(test)]
     fn set_help_label(&mut self, c: Handle) {
         self.0.with(|s| s.help_label = c as isize);
     }
@@ -1685,31 +1697,40 @@ impl LifeHost for Life<'_> {
     fn draw_shadow(&self) -> bool {
         self.0.with(|s| s.draw_shadow)
     }
+    #[cfg(test)]
     fn db_count(&self) -> usize {
         self.0.with(|s| s.db.len())
     }
+    #[cfg(test)]
     fn db_table(&self, i: usize) -> Handle {
         let index = self.0.with(|s| s.db[i].0);
         self.0.op(Op::FormTable, index as isize, 0) as Handle
     }
+    #[cfg(test)]
     fn db_control(&self, i: usize) -> Handle {
         self.0.with(|s| s.db[i].1) as Handle
     }
+    #[cfg(test)]
     fn set_db_control(&mut self, i: usize, c: Handle) {
         self.0.with(|s| s.db[i].1 = c as isize);
     }
+    #[cfg(test)]
     fn table_create_control(&mut self, t: Handle) -> Handle {
         self.ctl(Op::FormTableCreateControl, t) as Handle
     }
+    #[cfg(test)]
     fn table_group(&self, t: Handle) -> u32 {
         self.ctl(Op::FormTableGroup, t) as u32
     }
+    #[cfg(test)]
     fn table_visible(&self, t: Handle) -> bool {
         self.ctl(Op::FormTableVisible, t) != 0
     }
+    #[cfg(test)]
     fn table_control_type(&self, t: Handle) -> u32 {
         self.ctl(Op::FormTableType, t) as u32
     }
+    #[cfg(test)]
     fn table_string_id(&self, t: Handle) -> u32 {
         self.ctl(Op::FormTableStringId, t) as u32
     }
@@ -1717,12 +1738,15 @@ impl LifeHost for Life<'_> {
     fn table_create_event(&mut self, t: Handle) {
         self.ctl(Op::FormTableCreateEvent, t);
     }
+    #[cfg(test)]
     fn add_control(&mut self, c: Handle, group: u32) {
         self.0.add_control(c as isize, group);
     }
+    #[cfg(test)]
     fn remove_control(&mut self, c: Handle, group: u32) {
         self.0.remove_control(c as isize, group);
     }
+    #[cfg(test)]
     fn delete_control(&mut self, c: Handle) {
         if !c.is_null() {
             self.ctl(Op::DeletePart, c);
@@ -1777,6 +1801,7 @@ impl LifeHost for Life<'_> {
     fn ctl_hide(&mut self, c: Handle) {
         self.ctl(Op::FormCtlHide, c);
     }
+    #[cfg(test)]
     fn ctl_set_string_id(&mut self, c: Handle, id: u32) {
         self.0.op(Op::FormCtlSetStringId, c as isize, id as isize);
     }

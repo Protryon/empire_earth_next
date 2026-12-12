@@ -29,7 +29,9 @@ pub const SHOWN: u32 = 1;
 /// `UIEntity::GetType` of a control (`kControlTypeButton`: every `UIControl` is entity type 1).
 pub const ENTITY_CONTROL: u32 = 1;
 /// `kDbControlHelpTextLabel`, `kDbControlMultiLineHelpTextLabel`.
+#[cfg(test)]
 pub const DB_HELP_TEXT_LABEL: u32 = 0x18;
+#[cfg(test)]
 pub const DB_MULTI_LINE_HELP_TEXT_LABEL: u32 = 0x19;
 /// `kToolTipShadowOffset`.
 pub const TOOL_TIP_SHADOW_OFFSET: f32 = 3.0;
@@ -243,6 +245,7 @@ pub trait LifeHost {
     /// `UpdateHelpText(force)`.
     fn update_help_text(&mut self, force: bool);
     /// `SetTabbing(mTabbingOn)`.
+    #[cfg(test)]
     fn reset_tabbing(&mut self);
 
     /// `mControlCount`.
@@ -270,28 +273,41 @@ pub trait LifeHost {
     #[cfg(test)]
     fn set_popup_draw_count(&mut self, n: u32);
     fn help_label(&self) -> Handle;
+    #[cfg(test)]
     fn set_help_label(&mut self, c: Handle);
     fn mouse_over(&self) -> Handle;
     /// `mDrawToolTipShadow`.
     fn draw_shadow(&self) -> bool;
 
     /// `mDatabaseControls.size()`, the record's table (`GetUIControlsTable(mTableIndex)`, NULL for none), its control.
+    #[cfg(test)]
     fn db_count(&self) -> usize;
+    #[cfg(test)]
     fn db_table(&self, i: usize) -> Handle;
+    #[cfg(test)]
     fn db_control(&self, i: usize) -> Handle;
+    #[cfg(test)]
     fn set_db_control(&mut self, i: usize, c: Handle);
     /// The table's `CreateControl(mManager)`, `GetGroup()`, `GetIsVisible()`, `GetControlType()`,
     /// `GetStringTableID()`, `CreateControlEvent(this)`.
+    #[cfg(test)]
     fn table_create_control(&mut self, t: Handle) -> Handle;
+    #[cfg(test)]
     fn table_group(&self, t: Handle) -> u32;
+    #[cfg(test)]
     fn table_visible(&self, t: Handle) -> bool;
+    #[cfg(test)]
     fn table_control_type(&self, t: Handle) -> u32;
+    #[cfg(test)]
     fn table_string_id(&self, t: Handle) -> u32;
     #[cfg(test)]
     fn table_create_event(&mut self, t: Handle);
     /// `AddControl(c, group)`, `RemoveControl(c, group)`, `delete c` (NULL: nothing).
+    #[cfg(test)]
     fn add_control(&mut self, c: Handle, group: u32);
+    #[cfg(test)]
     fn remove_control(&mut self, c: Handle, group: u32);
+    #[cfg(test)]
     fn delete_control(&mut self, c: Handle);
 
     /// `mEventData.size()`, `mEventData[i]` (event ID, event type).
@@ -320,6 +336,7 @@ pub trait LifeHost {
     fn ctl_set_dirty(&mut self, c: Handle, dirty: bool);
     fn ctl_set_display_mode(&mut self, c: Handle, mode: u32);
     fn ctl_hide(&mut self, c: Handle);
+    #[cfg(test)]
     fn ctl_set_string_id(&mut self, c: Handle, id: u32);
 }
 
@@ -450,38 +467,40 @@ pub fn copy_data(h: &mut impl LifeHost) -> i32 {
     result
 }
 
-/// `Open`: lays the form out on the window, creates the database controls (the visible help
-/// text label becomes the form's, hidden) and their events, fires the open event, records the open
-/// time and dirties every control. `SetTabbing` runs once per database record, as in the C++.
+/// Lay out the form, fire its open event, record its opening time and dirty controls.
+/// Only the frozen replay reconstructs widgets from database rows.
 pub fn open(h: &mut impl LifeHost) {
     let (w, ht) = h.window_size();
     let screen = UiRect::new(0.0, 0.0, w as f32 - 1.0, ht as f32 - 1.0);
     h.layout(screen);
-    let mut i = 0;
-    while i < h.db_count() {
-        let t = h.db_table(i);
-        if !t.is_null() {
-            let c = h.table_create_control(t);
-            h.set_db_control(i, c);
-            if !h.db_control(i).is_null() {
-                let group = h.table_group(t);
-                h.add_control(h.db_control(i), group);
-                let mode = h.table_visible(t) as u32;
-                h.ctl_set_display_mode(h.db_control(i), mode);
-                let kind = h.table_control_type(t);
-                if (kind == DB_HELP_TEXT_LABEL || kind == DB_MULTI_LINE_HELP_TEXT_LABEL) && h.table_visible(t) {
-                    let c = h.db_control(i);
-                    h.set_help_label(c);
-                    h.ctl_set_display_mode(c, HIDDEN);
-                }
-                let id = h.table_string_id(t);
-                if id > 0 {
-                    h.ctl_set_string_id(h.db_control(i), id);
+    #[cfg(test)]
+    {
+        let mut i = 0;
+        while i < h.db_count() {
+            let t = h.db_table(i);
+            if !t.is_null() {
+                let c = h.table_create_control(t);
+                h.set_db_control(i, c);
+                if !h.db_control(i).is_null() {
+                    let group = h.table_group(t);
+                    h.add_control(h.db_control(i), group);
+                    let mode = h.table_visible(t) as u32;
+                    h.ctl_set_display_mode(h.db_control(i), mode);
+                    let kind = h.table_control_type(t);
+                    if (kind == DB_HELP_TEXT_LABEL || kind == DB_MULTI_LINE_HELP_TEXT_LABEL) && h.table_visible(t) {
+                        let c = h.db_control(i);
+                        h.set_help_label(c);
+                        h.ctl_set_display_mode(c, HIDDEN);
+                    }
+                    let id = h.table_string_id(t);
+                    if id > 0 {
+                        h.ctl_set_string_id(h.db_control(i), id);
+                    }
                 }
             }
+            h.reset_tabbing();
+            i += 1;
         }
-        h.reset_tabbing();
-        i += 1;
     }
     // Database control and form events exist only in the frozen toolkit replay.
     // Explicitly installed events still fire below.
@@ -509,8 +528,7 @@ pub fn open(h: &mut impl LifeHost) {
     set_all_controls_dirty(h);
 }
 
-/// `Close`: fires the close event, dirties every control, empties the draw list and the copied popup, closes the
-/// backgrounds, flushes the form's queued events and deletes the controls created from the database.
+/// Notify the form and flush pending events before the caller tears down the form.
 pub fn close(h: &mut impl LifeHost) {
     h.process_event(FormEvent::Close);
     set_all_controls_dirty(h);
@@ -524,16 +542,19 @@ pub fn close(h: &mut impl LifeHost) {
         h.set_copied_popup(core::ptr::null_mut());
     }
     h.manager_process_events();
-    let mut i = 0;
-    while i < h.db_count() {
-        let t = h.db_table(i);
-        if !t.is_null() && !h.db_control(i).is_null() {
-            let group = h.table_group(t);
-            h.remove_control(h.db_control(i), group);
+    #[cfg(test)]
+    {
+        let mut i = 0;
+        while i < h.db_count() {
+            let t = h.db_table(i);
+            if !t.is_null() && !h.db_control(i).is_null() {
+                let group = h.table_group(t);
+                h.remove_control(h.db_control(i), group);
+            }
+            h.delete_control(h.db_control(i));
+            h.set_db_control(i, core::ptr::null_mut());
+            i += 1;
         }
-        h.delete_control(h.db_control(i));
-        h.set_db_control(i, core::ptr::null_mut());
-        i += 1;
     }
 }
 

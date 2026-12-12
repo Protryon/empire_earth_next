@@ -57,9 +57,6 @@ pub(crate) fn upb_update_help(button: usize) {
 }
 // ---- the forms and managers
 
-pub(crate) fn um_form_by_id(manager: usize, id: u32) -> usize {
-    direct::form_by_id(ui(manager), id as u32) as usize
-}
 pub(crate) fn form_manager(form: usize) -> usize {
     direct::form_call(ui(form), F::Manager, 0, 0) as usize
 }

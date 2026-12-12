@@ -269,10 +269,6 @@ shims! {
     replay:
     fn lock_create(lock: EeUiShimPtrOut) -> bool;
     rust:
-    // UIControlsTable.cpp's strings (UI round 16: lle_make.rs)
-    fn strings_clear(strings: usize) = crate::lle_make::strings_clear;
-    fn strings_resize(strings: usize, count: u32) = crate::lle_make::strings_resize;
-    fn mgr_string_at(m: usize, id: i32, strings: usize, index: u32) = crate::lle_make::mgr_string_at;
     // moved from User Interface.cpp to lle_ge.rs
     fn key_copy(key: usize) = gecalls::key_copy;
     fn form_translated_key(form: usize, repeat: i32) -> i32 = gecalls::form_translated_key;
@@ -295,7 +291,6 @@ shims! {
     fn window_height(w: usize) -> u32 = gecalls::window_height;
     fn mgr_texture_manager(m: usize) -> usize = gecalls::mgr_texture_manager;
     fn texture_load_ui(manager: usize, name: EeUiShimText, depth: u32, alpha: bool) -> usize = gecalls::texture_load_ui;
-    fn texture_load_ui_string(manager: usize, name: usize, depth: u32, alpha: bool) -> usize = gecalls::texture_load_ui_string;
     fn texture_stage_alpha(t: usize, mode: u32) = gecalls::texture_stage_alpha;
     fn texture_stage_color(t: usize, mode: u32) = gecalls::texture_stage_color;
     fn texture_stage_min(t: usize, mode: u32) = gecalls::texture_stage_min;
@@ -311,13 +306,11 @@ shims! {
     fn bitmap_set_opacity(b: usize, opacity: f32) = gecalls::bitmap_set_opacity;
     fn bitmap_uvs(b: usize, uvs: EeUiShimF32Out) = gecalls::bitmap_uvs;
     fn bitmap_set_uvs(b: usize, u0: f32, v0: f32, u1: f32, v1: f32, u2: f32, v2: f32, u3: f32, v3: f32) = gecalls::bitmap_set_uvs;
-    fn bitmap_stretch(b: usize, rect: usize, texture_rect: usize, screen: u32) = gecalls::bitmap_stretch;
     fn file_open(file: usize) = gecalls::file_open;
     fn file_read_count(file: usize, count: EeUiShimULongOut) -> i32 = gecalls::file_read_count;
     fn file_read(file: usize, data: EeUiShimU8Out, length: u32) -> i32 = gecalls::file_read;
     fn file_close(file: usize) = gecalls::file_close;
     fn file_delete(file: usize) = gecalls::file_delete;
-    fn mgr_texture_manager_by_screen(m: usize) -> usize = gecalls::mgr_texture_manager;
     // UIComboBox.cpp's (lle_combo.rs; LLE/UI round 13: Rust writes the member)
     // the counted objects' Reference and Dereference (LLE/UI round 12: ee_base util refcount.rs)
     fn event_reference(event: usize) = crate::lle_hosts::chains::ref_reference;
@@ -378,21 +371,16 @@ shims! {
     fn mgr_add_form(m: usize, form: usize) = crate::lle_hosts::chains::mgr_add_form;
     fn form_keyboard_captured(form: usize) -> usize = crate::lle_hosts::chains::form_keyboard_captured;
     fn form_enable_group0(form: usize) = crate::lle_hosts::chains::form_enable_group0;
-    fn form_add_database_control(form: usize, index: u32) = crate::lle_hosts::chains::form_add_database_control;
     fn control_rect(control: usize, rect: EeUiShimF32Out) = crate::lle_hosts::chains::control_rect;
     fn control_mouse_x(control: usize) -> f32 = crate::lle_hosts::chains::control_mouse_x;
     fn control_mouse_y(control: usize) -> f32 = crate::lle_hosts::chains::control_mouse_y;
     fn control_width(control: usize) -> u32 = crate::lle_hosts::chains::control_width;
     fn edit_form_mouse_x(edit: usize) -> f32 = crate::lle_hosts::chains::control_mouse_x;
     fn edit_form_mouse_y(edit: usize) -> f32 = crate::lle_hosts::chains::control_mouse_y;
-    fn table_string_begin(t: usize) -> i32 = crate::lle_hosts::chains::table_string_begin;
-    fn table_string_end(t: usize) -> i32 = crate::lle_hosts::chains::table_string_end;
 
     fn db_fonts(file: usize, m: usize) -> i32 = crate::lle_hosts::chains::db_fonts;
     fn db_hud(file: usize, m: usize) -> i32 = crate::lle_hosts::chains::db_hud;
-    fn db_controls(file: usize, m: usize) = crate::lle_hosts::chains::db_controls;
     fn db_hot_keys(file: usize) = crate::lle_hosts::chains::db_hot_keys;
-    fn db_remove_controls() = crate::lle_hosts::chains::db_remove_controls;
     fn db_remove_fonts() = crate::lle_hosts::chains::db_remove_fonts;
     fn combo_part(combo: usize, part: u32) -> usize = crate::lle_hosts::chains::combo_part;
     fn combo_base_set_rect(combo: usize, text_box: usize, drop: usize) = crate::lle_hosts::chains::combo_base_set_rect;

@@ -578,50 +578,16 @@ pub(crate) fn upb_capture(b: usize) {
 pub(crate) fn upb_button_down(b: usize) {
     slot_long(ui(b), Slot::ButtonDown);
 }
-/// The main group's owner's (the main game form's) control `control`.
-fn mg_control_of(group: usize, control: u32) -> Cpp {
-    direct::control(crate::screens::ui15a_direct::mg_owner(group) as Cpp, control)
-}
-fn display_mode(c: Cpp, mode: i64) {
-    direct::control_call(c, C::SetDisplayMode, mode as isize, 0);
-}
-pub(crate) fn mg_hide(group: usize, control: u32) {
-    if !crate::iced_ui::hud_model::owns_control(control) {
-        display_mode(mg_control_of(group, control), crate::screens::hud_ctl::EE_SCREENS_HC_HIDDEN);
-    }
+pub(crate) fn mg_hide(_group: usize, control: u32) {
     crate::iced_ui::hud_model::record_visible(control, false);
 }
-pub(crate) fn mg_show(group: usize, control: u32) {
-    if !crate::iced_ui::hud_model::owns_control(control) {
-        display_mode(mg_control_of(group, control), crate::screens::hud_ctl::EE_SCREENS_HC_SHOWN);
-    }
+pub(crate) fn mg_show(_group: usize, control: u32) {
     crate::iced_ui::hud_model::record_visible(control, true);
 }
 pub(crate) fn mg_cancel_hidden(_group: usize) -> bool {
     crate::iced_ui::hud_model::cancel_hidden()
 }
 
-// ---- a controls table's type, the UI manager's window, a shell's mouse
-
-/// `table.GetControlType()` (a `UIControlsTable`).
-pub(crate) fn ct_type(table: usize) -> u32 {
-    direct::table(table as Cpp).map_or(0, |t| ee_ui::tableobj::ee_ui_controls_table_data(&t).fields.control_type as u32)
-}
-/// The manager's `GetRasterizer()->GetWindow(GetScreen())`'s width (`height` false) or height.
-fn um_window_size(manager: usize, height: bool) -> u32 {
-    use ee_ui::managerobj::EeUiManagerCall as M;
-    let rasterizer = direct::manager_call(manager as Cpp, M::Rasterizer, 0, 0, 0) as usize;
-    let screen = direct::manager_call(manager as Cpp, M::Screen, 0, 0, 0) as u32;
-    let window = crate::rts::ge_direct::rs(rasterizer, screen).window as usize;
-    // SAFETY: the screen's live window
-    unsafe { ee_render::ge::smallobj::ee_ge_win_size(ee_render::ge::cppobj::plain(window), height) as u32 }
-}
-pub(crate) fn um_window_width(manager: usize) -> u32 {
-    um_window_size(manager, false)
-}
-pub(crate) fn um_window_height(manager: usize) -> u32 {
-    um_window_size(manager, true)
-}
 /// The shell control's `GetMouseLocation()` (its form's).
 fn shell_mouse(c: usize) -> (f32, f32) {
     let form = direct::with_fields(ui(c), |r| r.mForm).unwrap_or(core::ptr::null_mut());

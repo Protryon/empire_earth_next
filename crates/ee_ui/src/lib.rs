@@ -16,7 +16,9 @@ pub mod buttonobj;
 pub mod checkobj;
 pub(crate) mod combo;
 pub mod comboobj;
+pub mod control_make;
 pub mod controlobj;
+#[cfg(test)]
 pub(crate) mod controls_table;
 pub mod ctlslots;
 pub mod cutoff;
@@ -62,11 +64,11 @@ pub mod lle_make {
     use core::ffi::c_void;
     use ee_render::ge::cppobj::CppUWideString;
 
+    use crate::control_make::EeUiTableMake;
     use crate::ids::UIControlType;
     use crate::listobj::{EeUiList, EeUiListKind};
     use crate::lle_control::RustControlHead;
     use crate::rect::UiRect;
-    use crate::tableobj::EeUiTableMake;
 
     #[repr(C)]
     pub struct RustLBString {
@@ -123,15 +125,8 @@ pub mod lle_make {
     pub unsafe fn make_control(_: &EeUiTableMake) -> *mut c_void {
         unreachable!()
     }
-    pub fn strings_new() -> usize {
-        unreachable!()
-    }
-    pub fn strings_clear(_: usize) {
-        unreachable!()
-    }
 }
 pub mod lle_manager;
-pub mod lle_table;
 pub(crate) mod manager;
 pub(crate) mod manager_media;
 pub mod managerobj;
@@ -146,7 +141,8 @@ pub(crate) use ee_base::plat_ui::slider;
 pub mod sliderobj;
 pub(crate) mod status;
 pub mod statusobj;
-pub mod tableobj;
+#[cfg(test)]
+mod tableobj;
 pub use ee_base::plat_ui::text;
 pub(crate) mod variantobj;
 pub use ee_base::plat_ui::wrap;

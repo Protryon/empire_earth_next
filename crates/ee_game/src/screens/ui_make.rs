@@ -12,8 +12,9 @@ use ee_render::ge::cppobj::CppUWideString;
 use ee_ui::buttonobj::{ee_ui_button_call, ee_ui_button_new, EeUiButton, EeUiButtonCall};
 use ee_ui::checkobj::ee_ui_button_box_rect;
 use ee_ui::comboobj::EeUiCombo;
+use ee_ui::control_make::{EeUiTableKind, EeUiTableMake};
 use ee_ui::controlobj::EeUiControlKind;
-use ee_ui::direct::{self, Cpp};
+use ee_ui::direct;
 use ee_ui::formobj::{
     ee_ui_form_free, ee_ui_form_kind, ee_ui_form_new, ee_ui_form_new_db, ee_ui_form_set_kind, ee_ui_form_virtual,
     EeUiFormKind, EeUiFormSlot, FormRef,
@@ -24,7 +25,6 @@ use ee_ui::lle_control::{free_box, RustControlHead};
 use ee_ui::lle_make::{init_head, init_lbstring_in_place, manager_bitmap, CppWideVec, RustLBString};
 use ee_ui::managerobj::{ee_ui_manager_new, ManagerRef};
 use ee_ui::rect::UiRect;
-use ee_ui::tableobj::{ee_ui_controls_table_data, EeUiTableKind, EeUiTableMake};
 
 /// cbindgen:ignore
 #[allow(improper_ctypes)]
@@ -221,11 +221,6 @@ unsafe fn init_rust_control<T>(
     }
 }
 
-fn table_data(table: usize) -> ee_ui::tableobj::EeUiControlsTableData {
-    let rust = direct::table(table as Cpp).expect("live UIControlsTable");
-    ee_ui_controls_table_data(&rust)
-}
-
 // ---- Controls ----
 
 /// `new EEUICCommandUnits(form, id, index, listener)`.
@@ -250,26 +245,6 @@ pub(crate) fn make_command_units(form: usize, id: u32, index: u32, listener: usi
         (*ctl).head.fields.mDisplayMode = 0; // kDisplayModeHidden
         ee_screens_cu_construct(ctl as usize, listener);
         ctl as usize
-    }
-}
-
-/// `new EEUICCommandUnits(form, table.id, table.index, manager->GetMainGameForm()->mMouseClick, false)`.
-pub(crate) fn ct_new_command_units(manager: usize, table: usize, form: usize) -> usize {
-    // SAFETY: live `UIManager` and `UIControlsTable`
-    unsafe {
-        let d = table_data(table);
-        let main_form = (*crate::screens::uit_direct::rec::<crate::screens::ui_objects::EeScreensUiManagerFields>(
-            manager,
-            Rec::UiManager,
-        ))
-        .mMainGameForm as usize;
-        let mouse_click =
-            (*crate::screens::uit_direct::rec::<crate::screens::main_form_fields::EeScreensMainFormObjects>(
-                main_form,
-                Rec::MainFormObjects,
-            ))
-            .mMouseClick as usize;
-        make_command_units(form, d.fields.id as u32, d.fields.form_index as u32, mouse_click)
     }
 }
 

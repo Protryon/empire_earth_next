@@ -107,7 +107,7 @@ fn digest(t: &EeUiControlsTable) -> isize {
         bytes.extend_from_slice(t.with(|s| s.names[i].clone()).split_last().expect("NUL-terminated").1);
         bytes.push(b']');
     }
-    bytes.extend_from_slice(format!(" {}", d.font as isize).as_bytes());
+    bytes.extend_from_slice(format!(" {}", t.font()).as_bytes());
     fnv(&bytes)
 }
 
@@ -173,24 +173,6 @@ fn run(golden: &str) -> usize {
 }
 
 #[test]
-fn model_owned_control_rows_leave_slots_without_allocating() {
-    // The zero-initialized record is a valid control (ID 0) on form 0.
-    fn host(_: *mut c_void, op: Op, _: isize, _: isize, _: isize, _: isize, _: *mut f32) -> isize {
-        match op {
-            Op::TblFileReadCount => 2_isize << 32,
-            Op::TblFileOpen | Op::TblFileClose | Op::TblFileRead => 0,
-            _ => panic!("unexpected operation on a skipped control: {op:?}"),
-        }
-    }
-    let _serial = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
-    tables().clear();
-    assert_eq!(create(0, MANAGER, Some(host), |form, slot| (form, slot) != (0, 0)), 0);
-    assert_eq!(tables().len(), 2);
-    assert!(tables().iter().all(Option::is_none));
-    delete_all();
-}
-
-#[test]
 fn replays_the_tables_golden() {
     let checked = run(GOLDEN);
     assert!(checked > 3_000, "{checked} lines checked");
@@ -231,11 +213,10 @@ fn the_default_table_is_an_empty_bitmap_description() {
     let t = EeUiControlsTable::blank(Host::new(core::ptr::null_mut(), None));
     let d = t.data();
     assert_eq!(d.fields.control_type, ty::BITMAP);
-    assert!(d.font.is_null());
+    assert_eq!(t.font(), 0);
     for i in 0..5 {
         assert!(!t.has_name(i));
-        // SAFETY: the names are NUL-terminated
-        assert_eq!(unsafe { core::ffi::CStr::from_ptr(d.names[i]) }.to_bytes(), b"");
+        t.with(|s| assert_eq!(s.names[i], [0]));
     }
 }
 

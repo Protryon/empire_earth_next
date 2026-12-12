@@ -204,11 +204,6 @@ ops! {
     obj_bg_opacity => |o, a, b, f| { let mut v = [0.0f32; 4]; direct::control_call_f(o, C::BgOpacity, 0, 0, &mut v); f[0] = v[0]; 0 };
     /// `f = a->GetRectangle()` (a part).
     obj_part_rect => |o, a, b, f| { ctl(p(a), |r| put_rect(f, &r.mRectangle)); 0 };
-    // ---- the controls table's (a the form, d the manager)
-    /// `TF->GetUseExclusiveCoords()`.
-    tbl_form_exclusive => |o, a, b, f| bl(form_call(p(a), F::UseExclusiveCoords, 0, 0));
-    /// `TF->GetDesignedHeight()`.
-    tbl_form_designed_height => |o, a, b, f| ul(form_call(p(a), F::DesignedHeight, 0, 0));
 
     // ---- the form's (o the form, a the control, group or background)
     /// `a->GetDisplayMode()`.
@@ -221,8 +216,6 @@ ops! {
     form_ctl_id => |o, a, b, f| ctl(p(a), |r| r.mId) as isize;
     /// `f = a->GetRectangle()`.
     form_part_rect => |o, a, b, f| { ctl(p(a), |r| put_rect(f, &r.mRectangle)); 0 };
-    /// `a->SetStringTableID(b)`.
-    form_ctl_set_string_id => |o, a, b, f| { ctl(p(a), |r| r.mStringTableID = b as u32); 0 };
     /// `a->FireTriggerEvent(b)`.
     form_ctl_fire_trigger => |o, a, b, f| ctl_call(p(a), C::FireTrigger, ul(b)) * 0;
     /// `a->UpdateMouse(theForm->GetMouseLocation())` (ee_ui mouse.rs).
@@ -335,10 +328,6 @@ pub(crate) fn form_keyboard_captured(form: usize) -> usize {
 pub(crate) fn form_enable_group0(form: usize) {
     direct::group_call(form_call(form as Cpp, F::EntityGroup, 0, 0) as Cpp, G::Enable, 0);
 }
-/// `form->AddDatabaseControl(index, NULL)`.
-pub(crate) fn form_add_database_control(form: usize, index: u32) {
-    form_call(form as Cpp, F::AddDatabaseControl, index as isize, 0);
-}
 /// `rect = control->GetRectangle()`.
 ///
 /// # Safety
@@ -360,26 +349,6 @@ pub(crate) fn control_mouse_y(control: usize) -> f32 {
 pub(crate) fn control_width(control: usize) -> u32 {
     ctl_width(control as Cpp)
 }
-
-// ---- the controls tables (a `UIControlsTable*`: a C++ shell over the Rust table, found by direct.rs)
-
-/// The data of the table `t` (a `UIControlsTable*`), read by `g`.
-fn table<R: Default>(t: Cpp, g: impl FnOnce(&crate::tableobj::EeUiControlsTableData) -> R) -> R {
-    let Some(o) = direct::table(t) else {
-        return R::default();
-    };
-    let d = crate::tableobj::ee_ui_controls_table_data(&o);
-    g(&d)
-}
-/// One of the table `t`'s methods.
-fn table_call(t: Cpp, call: crate::tableobj::EeUiTableCall, a: isize, b: isize) -> isize {
-    let Some(o) = direct::table(t) else {
-        return 0;
-    };
-    // SAFETY: a live table
-    unsafe { crate::tableobj::ee_ui_controls_table_call(&o, call, a, b, core::ptr::null_mut()) }
-}
-use crate::tableobj::table_at;
 
 // ---- the hot keys (a `UIHotKey*`: its Arc<EeUiHotKey> found by direct.rs)
 
@@ -508,18 +477,6 @@ pub(crate) fn control_set_bg_opacity(c: usize, opacity: f32) {
 pub(crate) fn control_set_bg_color(c: usize, red: f32, green: f32, blue: f32) {
     virt_bg(c as Cpp, true, [red, green, blue, 0.0]);
 }
-/// `c->ChangeFont(font)`: the button's, edit box's, status bar's or label's, else nothing.
-fn virt_change_font(c: Cpp, font: isize) {
-    if direct::is(Kind::Button, c) {
-        direct::button_call(c, crate::buttonobj::EeUiButtonCall::ChangeFont, font, 0);
-    } else if direct::is(Kind::Edit, c) {
-        direct::edit_call(c, crate::editobj::EeUiEditCall::ChangeFont, font, 0);
-    } else if direct::is(Kind::StatusBar, c) {
-        direct::status_call(c, crate::statusobj::EeUiStatusBarCall::ChangeFont, font, 0, &mut [0.0; 4]);
-    } else if direct::is(Kind::Label, c) {
-        direct::label_call(c, crate::labelobj::EeUiLabelCall::ChangeFont, font, 0);
-    }
-}
 /// `c->MouseWheelTurned(delta)`: the combo box's, list box's or label's, else kErrorFailed.
 fn virt_wheel(c: Cpp, delta: isize) -> isize {
     let d = delta as i32 as isize;
@@ -559,11 +516,6 @@ ops! {
     /// `CB->GetList()->MouseWheelTurned(b)` (o the combo box).
     combo_a_list_wheel => |o, a, b, f| virt_wheel(direct::combo_list(o), b);
 }
-/// `a->ChangeFont(c)` (a table's control).
-pub(crate) fn table_change_font(_o: *mut c_void, a: isize, _b: isize, c: isize, _d: isize, _f: &mut [f32]) -> isize {
-    virt_change_font(p(a), c);
-    0
-}
 
 // ---- the scroll bars (a `UIScrollBar*`) and sliders (a `UISlider*`) the controls own
 
@@ -586,23 +538,6 @@ fn lg(x: isize) -> isize {
 }
 
 ops! {
-    // the form's table ops (o the form, a the table)
-    /// `UIControlsTable::GetUIControlsTable(a)`.
-    form_table => |o, a, b, f| table_at(ul(a));
-    /// `a->GetFormIndex()`.
-    form_table_form_index => |o, a, b, f| table(p(a), |t| t.fields.form_index) as isize;
-    /// `a->GetGroup()`.
-    form_table_group => |o, a, b, f| table(p(a), |t| t.fields.group) as isize;
-    /// `a->GetIsVisible() == true`.
-    form_table_visible => |o, a, b, f| table(p(a), |t| t.fields.is_visible) as isize;
-    /// `a->GetControlType()`.
-    form_table_type => |o, a, b, f| table(p(a), |t| t.fields.control_type) as isize;
-    /// `a->GetStringTableID()`.
-    form_table_string_id => |o, a, b, f| table(p(a), |t| t.fields.string_table_id) as isize;
-    /// `a->CreateControl(theForm->GetManager())`.
-    form_table_create_control => |o, a, b, f| table_call(p(a), crate::tableobj::EeUiTableCall::CreateControl, mgr(o) as isize, 0);
-    /// `a->RelayoutControl(b, theForm->GetManager())`.
-    form_table_relayout => |o, a, b, f| table_call(p(a), crate::tableobj::EeUiTableCall::RelayoutControl, b, mgr(o) as isize) * 0;
     // the form's hot key ops (o the form, a the hot key)
     /// `a->GetAlwaysFire()`.
     form_hot_key_always => |o, a, b, f| hot_key(p(a), |k| k.always_fire()) as isize;
@@ -670,26 +605,6 @@ pub(crate) fn form_hot_key_set_modifier(
     hot_key(p(a), |k| k.set_modifier(b as u32, c as u8 as usize));
     0
 }
-/// `t->SetFgColor(table->GetTextForeground())` (o the table, a the text): SetupGEText's colour.
-pub(crate) fn tbl_text_fg(o: *mut c_void, a: isize, _b: isize, _c: isize, _d: isize, _f: &mut [f32]) -> isize {
-    let c = table(o, |t| [t.text_foreground.red, t.text_foreground.green, t.text_foreground.blue]);
-    // SAFETY: the host contract (the text's one member is ee_render's text)
-    unsafe {
-        let text = *(a as *const *mut ee_render::ge::smallobj::EeGeText);
-        core::ptr::copy(c.as_ptr(), ee_render::ge::smallobj::ee_ge_text_color(text, true), 3);
-    }
-    0
-}
-/// `t->GetStringTableBegin()`.
-#[allow(clippy::unnecessary_cast)]
-pub(crate) fn table_string_begin(t: usize) -> i32 {
-    table(t as Cpp, |t| t.fields.string_table_begin) as i32
-}
-/// `t->GetStringTableEnd()`.
-#[allow(clippy::unnecessary_cast)]
-pub(crate) fn table_string_end(t: usize) -> i32 {
-    table(t as Cpp, |t| t.fields.string_table_end) as i32
-}
 // ---- the UI database's loaders and the shared tables' statics (each a static C++ member of one Rust call: the
 // manager's LoadDatabase and RemoveDatabase, the controls table's fonts)
 
@@ -714,18 +629,6 @@ pub(crate) fn db_hud(file: usize, manager: usize) -> i32 {
     let hooks = crate::lle_hosts::hooks();
     crate::lle_form::load_hud(&mut crate::lle_cpp::Ffi, file, manager, hooks.hud)
 }
-/// `UIControlsTable::Create(*file, m)`.
-///
-/// # Safety
-/// As [`db_fonts`].
-pub(crate) unsafe fn db_controls(file: usize, m: usize) {
-    crate::tableobj::create(
-        file as isize,
-        m as isize,
-        Some(crate::lle_table::ee_ui_table_host),
-        crate::lle_hosts::hooks().creates_toolkit_control,
-    );
-}
 /// `UIHotKey::CreateHotKeys(*file)`.
 ///
 /// # Safety
@@ -733,10 +636,6 @@ pub(crate) unsafe fn db_controls(file: usize, m: usize) {
 pub(crate) unsafe fn db_hot_keys(file: usize) {
     let mut file = ee_base::fs::CppFile(file as Cpp);
     crate::hotkeyobj::create_all(&mut file, &crate::lle_hosts::FormEvents);
-}
-/// `UIControlsTable::DeleteAll()`.
-pub(crate) fn db_remove_controls() {
-    crate::tableobj::delete_all();
 }
 /// `UIFontTable::DeleteAll()`.
 pub(crate) fn db_remove_fonts() {
@@ -746,20 +645,6 @@ pub(crate) fn db_remove_fonts() {
 ops! {
     /// `UIHotKey::DeleteHotKeys()` (the manager's).
     mgr_hot_keys_delete => |o, a, b, f| { crate::hotkeyobj::delete_all(); 0 };
-    /// `UIFontTable::GetFont(a)` (the controls table's).
-    tbl_font_get => |o, a, b, f| ee_ui_font_tables(EeUiFontsCall::GetFont, ul(a), 0, 0, 0, Some(crate::lle_hosts::ee_ui_font_table_host));
-}
-
-/// `UIFontTable::CreateClosestFont(a, b)`.
-pub(crate) fn tbl_font_closest(_o: *mut c_void, a: isize, b: isize, _c: isize, _d: isize, _f: &mut [f32]) -> isize {
-    ee_ui_font_tables(
-        EeUiFontsCall::CreateClosestFont,
-        ul(a),
-        ul(b),
-        0,
-        0,
-        Some(crate::lle_hosts::ee_ui_font_table_host),
-    )
 }
 
 // ---- the combo box's parts (`PartOf(i)`: the Rust combo box's part `i`, a C++ control)
@@ -825,26 +710,6 @@ use crate::buttonobj::EeUiButtonCall as Bt;
 use crate::comboobj::EeUiComboCall as Cb;
 use crate::labelobj::EeUiLabelCall as Lb;
 use crate::listobj::EeUiListCall as Ls;
-
-/// A controls-table setter of a made control (`a` the control, `c`, `d` and `f` its values; lle_hosts.rs SET).
-macro_rules! setters {
-    ($( $(#[$m:meta])* $name:ident => |$a:ident, $c:ident, $d:ident, $f:ident| $e:expr; )*) => {$(
-        $(#[$m])*
-        #[allow(unused_variables, unused_unsafe)]
-        pub(crate) fn $name(_o: *mut c_void, $a: isize, _b: isize, $c: isize, $d: isize, $f: &mut [f32]) -> isize {
-            // SAFETY: the host contract
-            unsafe { $e };
-            0
-        }
-    )*};
-}
-
-setters! {
-    /// `SetAlwaysDirty(c != 0)` (any control).
-    tbl_set_always_dirty => |a, c, d, f| ctl(p(a), |r| r.mAlwaysDirty = c != 0);
-    /// `SetRectangle(rect f)` (by the kind: a text label's own).
-    tbl_set_set_rectangle => |a, c, d, f| virt_set_rect(p(a), f);
-}
 
 ops! {
     /// `static_cast<UIRadioButton*>(a)->GetIsChecked()`.

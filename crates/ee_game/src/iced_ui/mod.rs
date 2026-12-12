@@ -465,6 +465,7 @@ pub(crate) fn creates_toolkit_form(id: u32) -> bool {
     matches!(id, FORM_MAIN_GAME | FORM_SCENARIO_EDITOR)
 }
 
+#[cfg(test)]
 pub(crate) fn creates_toolkit_control(form: u32, slot: u32) -> bool {
     form == FORM_MAIN_GAME && !hud_model::owns_control(slot)
 }

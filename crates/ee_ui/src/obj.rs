@@ -459,16 +459,22 @@ pub enum EeUiOp {
     /// *Pure*: the manager's screen window's `GetHeight()`.
     FormWindowHeight = 220,
     /// *Pure*: `UIControlsTable::GetUIControlsTable(a)`.
+    #[cfg(test)]
     FormTable = 221,
     /// *Pure*: table `a`'s `GetFormIndex()`.
+    #[cfg(test)]
     FormTableFormIndex = 222,
     /// *Pure*: table `a`'s `GetGroup()`.
+    #[cfg(test)]
     FormTableGroup = 223,
     /// *Pure*: table `a`'s `GetIsVisible() == true`.
+    #[cfg(test)]
     FormTableVisible = 224,
     /// *Pure*: table `a`'s `GetControlType()`.
+    #[cfg(test)]
     FormTableType = 225,
     /// *Pure*: table `a`'s `GetStringTableID()`.
+    #[cfg(test)]
     FormTableStringId = 226,
     /// *Pure*: the manager's `GetDrawCandidateWindow()`.
     #[cfg(test)]
@@ -509,6 +515,7 @@ pub enum EeUiOp {
     /// Control `a`'s virtual `HideControl()`.
     FormCtlHide = 247,
     /// Control `a`'s `SetStringTableID(b)`.
+    #[cfg(test)]
     FormCtlSetStringId = 248,
     /// Control `a`'s virtual `TabbedFrom()`.
     FormCtlTabbedFrom = 249,
@@ -566,10 +573,13 @@ pub enum EeUiOp {
     #[cfg(test)]
     FormCreateFormEvent = 281,
     /// Table `a`'s `CreateControl(the manager)` -> the control.
+    #[cfg(test)]
     FormTableCreateControl = 282,
     /// Table `a`'s `CreateControlEvent(this)`.
+    #[cfg(test)]
     FormTableCreateEvent = 283,
     /// Table `a`'s `RelayoutControl(control b, the manager)`.
+    #[cfg(test)]
     FormTableRelayout = 284,
     /// `delete` form manager `a`.
     #[cfg(test)]
@@ -720,19 +730,25 @@ pub enum EeUiOp {
 
     // ---- UIControlsTable (R6 ui round 18, tableobj.rs): `d` is the manager where the op needs one
     /// *Pure*: the manager's window's `GetWidth()`.
+    #[cfg(test)]
     TblWindowWidth = 460,
     /// *Pure*: the manager's window's `GetHeight()`.
+    #[cfg(test)]
     TblWindowHeight = 461,
     /// *Pure*: the manager's `GetFormByID(a)`.
+    #[cfg(test)]
     TblFormById = 462,
     /// *Pure*: form `a`'s `GetUseExclusiveCoords()`.
+    #[cfg(test)]
     TblFormExclusive = 463,
     /// *Pure*: form `a`'s `GetDesignedHeight()`.
+    #[cfg(test)]
     TblFormDesignedHeight = 464,
     /// *Pure*: form `a`'s `GetUseGDIForText()`.
     #[cfg(test)]
     TblFormGdi = 465,
     /// *Pure*: font `a`'s `GetHeight()`.
+    #[cfg(test)]
     TblFontHeight = 466,
     /// *Pure*: whether font `a` has its `GetFontBitmap()`.
     #[cfg(test)]
@@ -749,48 +765,66 @@ pub enum EeUiOp {
     /// File `a`'s `Close()`.
     TblFileClose = 473,
     /// `new UIControlsTable(the Rust table a)` -> the C++ table.
+    #[cfg(test)]
     TblWrap = 474,
     /// `delete` the C++ table `a` (its destructor frees the Rust table).
+    #[cfg(test)]
     TblDelete = 475,
     /// Form `a`'s `AddDatabaseControl({b, NULL})`.
+    #[cfg(test)]
     TblAddDatabaseControl = 476,
     /// Form `a`'s `ReserveControlIndex(b)`.
     #[cfg(test)]
     TblReserveIndex = 477,
     /// A new `UWideString`: the string table's string `a`, empty for 0 -> the string.
+    #[cfg(test)]
     TblStringNew = 478,
     /// `delete` string `a`.
+    #[cfg(test)]
     TblStringDelete = 479,
     /// A new `std::vector<UWideString>` filled by `SetupStringArray` -> the strings.
+    #[cfg(test)]
     TblStringsNew = 480,
     /// `delete` strings `a`.
+    #[cfg(test)]
     TblStringsDelete = 481,
     /// `UIFontTable::GetFont(a)` -> the font (referenced).
+    #[cfg(test)]
     TblFontGet = 482,
     /// `UIFontTable::CreateClosestFont(a, b)` -> the font.
+    #[cfg(test)]
     TblFontClosest = 483,
     /// Font `a`'s `Dereference()`.
+    #[cfg(test)]
     TblFontRelease = 484,
     /// `new GEFontBitmap(the rasterizer, font a, the screen)`.
     #[cfg(test)]
     TblFontBitmapNew = 485,
     /// The table's `CreateNormalBitmap` (a 0), `CreatePressedBitmap` (1) or `CreateFocusedBitmap` (2) over `f` -> the
     /// bitmap or NULL.
+    #[cfg(test)]
     TblBitmapNew = 486,
     /// Bitmap `a`'s `Dereference()` (none for NULL).
+    #[cfg(test)]
     TblBitmapRelease = 487,
-    /// A control's constructor, its arguments at `a` ([`crate::tableobj::EeUiTableMake`]) -> the control.
+    /// A control's constructor, its arguments at `a` ([`crate::control_make::EeUiTableMake`]) -> the control.
+    #[cfg(test)]
     TblMake = 488,
-    /// Control `a`'s setter `b` ([`crate::tableobj::EeUiTableSet`]) with `c`, `d` and `f`.
+    /// Control `a`'s setter `b` (replay only) with `c`, `d` and `f`.
+    #[cfg(test)]
     TblSet = 489,
     /// The manager's virtual `CreateUserDefinedControl(the table)` -> the control or NULL.
+    #[cfg(test)]
     TblUserDefined = 490,
     // 491: the table's CreateMovie (gone with the movies)
     /// Form `a`'s manager's `CreateControlEvent(a, b)` -> the event or NULL.
+    #[cfg(test)]
     TblEventNew = 492,
     /// Event `a`'s `Dereference()`.
+    #[cfg(test)]
     TblEventRelease = 493,
     /// Form `a`'s `GetControl(b)`.
+    #[cfg(test)]
     TblFormControl = 494,
 
     // ---- UIFontTable (R6 ui round 18, fonttableobj.rs; its file ops are the controls table's TblFile*)

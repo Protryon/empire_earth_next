@@ -68,7 +68,6 @@ mod sys {
     pub(crate) use ee_sim::units::uu_ffi::ee_units_uu_pick_wall_pieces;
     pub(crate) use ee_sim::units::uu_fill::game::ee_units_lf_can_heal;
     pub(crate) use ee_ui::lle_manager::ee_ui_manager_load_database;
-    pub(crate) use ee_ui::lle_table::ee_ui_table_setup_strings;
     pub(crate) use ee_ui::mouse_ffi::ee_ui_control_update_mouse;
 }
 
@@ -2416,21 +2415,6 @@ pub(crate) fn uh_in_game_form() -> bool {
     matches!(kind, ee_ui::formobj::EeUiFormKind::MainGame | ee_ui::formobj::EeUiFormKind::ScenarioEditor)
 }
 
-/// `UMCT(table).GetLayout().CalculateRectangle(kScratchUMParent, kScratchUMRect, form->GetUseExclusiveCoords())`.
-pub(crate) fn ct_layout_rectangle(table: usize, form: usize) {
-    let exclusive = direct::form_call(form as Cpp, ee_ui::formobj::EeUiFormCall::UseExclusiveCoords, 0, 0) != 0;
-    let parent = plain::<ee_ui::rect::UiRect>(S::kScratchUMParent);
-    let out = plain::<ee_ui::rect::UiRect>(S::kScratchUMRect);
-    if let Some(rust) = direct::table(table as Cpp) {
-        let d = ee_ui::tableobj::ee_ui_controls_table_data(&rust);
-        // SAFETY: scratch rectangles
-        unsafe {
-            let rect = d.layout.calculate(&parent.read(), exclusive);
-            out.write(rect);
-        }
-    }
-}
-
 // ---- EEUIMiniMap.cpp's 7 shims
 
 /// `gMiniMapTransformation = reinterpret_cast<EEMiniMap*>(minimap)->mPixelToMap`.
@@ -2726,37 +2710,6 @@ pub(crate) fn uh_intro_media_copy() {
 /// `new UIHotKey(group->mOwner, *key)` (Rust-allocated `UIHotKey`).
 pub(crate) fn mg_hot_key_copy(group: usize, key: usize) -> usize {
     direct::hot_key_copy(mg_head(group).m_owner.expose_provenance(), HotKey(key)).0
-}
-
-pub(crate) fn um_strings_slot() -> usize {
-    use core::sync::atomic::{AtomicUsize, Ordering};
-    static SLOT: AtomicUsize = AtomicUsize::new(0);
-    let p = SLOT.load(Ordering::Acquire);
-    if p != 0 {
-        return p;
-    }
-    let fresh = ee_ui::lle_make::strings_new();
-    match SLOT.compare_exchange(0, fresh, Ordering::AcqRel, Ordering::Acquire) {
-        Ok(_) => fresh,
-        Err(existing) => existing,
-    }
-}
-
-/// `ee_ui_table_setup_strings(&table, manager, &um_strings)`.
-pub(crate) fn ct_strings(manager: usize, table: usize) {
-    // SAFETY: live UIControlsTable, UIManager, and RustWideVec
-    unsafe {
-        sys::ee_ui_table_setup_strings(
-            cptr::<c_void>(table as usize),
-            ptr::<c_void>(manager as usize),
-            um_strings_slot() as *mut c_void,
-        );
-    }
-}
-
-/// Clears `um_strings`.
-pub(crate) fn um_strings_clear() {
-    ee_ui::lle_make::strings_clear(um_strings_slot());
 }
 
 // ---- UI round 20: shims moved out of EEGraphics.cpp --------------------------------------------------------

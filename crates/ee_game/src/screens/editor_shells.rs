@@ -9,9 +9,9 @@ use core::cell::RefCell;
 use core::ffi::{c_char, c_void};
 
 use ee_base::ustring::EeUWideStringObj;
+use ee_ui::control_make::{EeUiTableKind as K, EeUiTableMake as Make};
 use ee_ui::direct::{self, Cpp};
 use ee_ui::rect::UiRect;
-use ee_ui::tableobj::{EeUiTableKind as K, EeUiTableMake as Make};
 
 use crate::screens::editor_players::*;
 use crate::screens::editor_sepl::*;

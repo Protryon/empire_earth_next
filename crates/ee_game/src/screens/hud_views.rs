@@ -21,7 +21,6 @@ use ee_ui::direct;
 use ee_ui::formobj::EeUiFormCall;
 use ee_ui::groupobj::EeUiEntityGroupCall;
 use ee_ui::managerobj::EeUiManagerCall;
-use ee_ui::obj::EeUiOp;
 
 use ee_base::math::types::Ge3DPoint;
 
@@ -495,45 +494,21 @@ pub(crate) fn airport_selected(index: Option<usize>) -> bool {
     (0..g.len()).any(|i| unit(&t, g.unit_handle(i) as i64).is_some_and(|u| unit_type(&u) == TYPE_AIRPORT))
 }
 
-/// The control `index` of the form `form` (an `EEUIFMainGame*`; NULL when it has none).
-#[cfg_attr(test, allow(dead_code))]
-fn control(form: direct::Cpp, index: i64) -> direct::Cpp {
-    direct::control(form, index as u32)
-}
-
-/// The control's `SetDisplayMode(mode)` (a virtual: through the control's host).
-#[cfg_attr(test, allow(dead_code))]
-fn set_mode(form: direct::Cpp, index: i64, mode: i64) {
-    if !crate::iced_ui::hud_model::owns_control(index as u32) {
-        direct::control_virtual(control(form, index), EeUiOp::SetDisplayMode, mode as isize, 0, &mut [0.0; 4]);
-    }
-    crate::iced_ui::hud_model::record_visible(index as u32, mode == 1);
-}
-
-/// The control's `GetDisplayMode()` (0 for a missing control, where the C++ ran on NULL).
-#[cfg_attr(test, allow(dead_code))]
-fn mode(form: direct::Cpp, index: i64) -> i64 {
-    if index == crate::screens::main_form::EE_SCREENS_MF_CTL_DIALOG_MESSAGE {
-        return crate::iced_ui::hud_model::dialog::shown() as i64;
-    }
-    direct::with_fields(control(form, index), |r| r.mDisplayMode as i64).unwrap_or(0)
-}
-
 /// The main game form `form`'s toolkit calls of its host (`EEUIFMainGame::HostOp`), on the toolkit's Rust objects.
 #[cfg_attr(test, allow(dead_code))]
 pub(crate) fn main_form_toolkit(form: direct::Cpp, op: u32, a: i64, b: i64) -> Option<i64> {
     Some(match op {
         EE_SCREENS_MF_OP_SET_MODE => {
-            set_mode(form, a, b);
+            crate::iced_ui::hud_model::record_visible(a as u32, b == 1);
             0
         }
-        EE_SCREENS_MF_OP_MODE => mode(form, a),
-        EE_SCREENS_MF_OP_SET_DIRTY => {
-            if !crate::iced_ui::hud_model::owns_control(a as u32) {
-                direct::control_virtual(control(form, a), EeUiOp::SetDirty, 1, 0, &mut [0.0; 4]);
-            }
-            0
+        // Chat uses its own FormHost. This form only asks about the scenario message.
+        EE_SCREENS_MF_OP_MODE => {
+            debug_assert_eq!(a, EE_SCREENS_MF_CTL_DIALOG_MESSAGE);
+            crate::iced_ui::hud_model::dialog::shown() as i64
         }
+        // The HUD refreshes the minimap every frame.
+        EE_SCREENS_MF_OP_SET_DIRTY => 0,
         EE_SCREENS_MF_OP_IS_CURRENT => {
             let current = direct::manager_call(direct::manager_of(form), EeUiManagerCall::CurrentForm, 0, 0, 0);
             (current as direct::Cpp == form) as i64
@@ -553,7 +528,7 @@ pub(crate) fn main_group_toolkit(
     b: i64,
 ) -> Option<i64> {
     match op {
-        EE_SCREENS_MGR_OP_SET_MODE => set_mode(owner(), a, b),
+        EE_SCREENS_MGR_OP_SET_MODE => crate::iced_ui::hud_model::record_visible(a as u32, b == 1),
         EE_SCREENS_MGR_OP_PANELS_OFF => {
             // the behaviours' (9, background 0x97) and the formations' (8, 0x98) panels closed
             let form = main();

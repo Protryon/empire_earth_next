@@ -54,25 +54,6 @@ fn the_editor_start_cases() {
 }
 
 #[test]
-fn remaining_world_input_controls_have_no_database_events() {
-    let db = crate::iced_ui::ui_db::UiDb::repo();
-    let mut checked = 0;
-    for control in db.controls() {
-        if !crate::iced_ui::creates_toolkit_control(control.form, control.form_index) {
-            continue;
-        }
-        checked += 1;
-        assert!(
-            db.control_events_at(control.form, control.form_index).next().is_none(),
-            "form {}, slot {} requires a database event",
-            control.form,
-            control.form_index
-        );
-    }
-    assert!(checked > 0);
-}
-
-#[test]
 fn the_editor_shell_is_created_on_demand_outside_the_database() {
     let mut f = Fake::default();
     f.answer("um_editor_form", &[0, 8]);
@@ -123,105 +104,12 @@ fn won_forms_are_skipped_including_the_game_return_form() {
 }
 
 #[test]
-fn retired_database_factories_have_no_toolkit_owners() {
-    use ee_base::plat_ui::control::UIDbControlType as T;
-
+fn every_retail_hud_slot_is_owned_by_the_model() {
     let db = crate::iced_ui::ui_db::UiDb::repo();
-    let retired = [
-        T::kDbControlCheckBox as u32,
-        T::kDbControlRadioButton as u32,
-        T::kDbControlRadioTab as u32,
-        T::kDbControlNumberMultiLineEditBox as u32,
-        T::kDbControlNumberEditBox as u32,
-        T::kDbControlMultiLineEditBox as u32,
-        T::kDbControlEditBox as u32,
-        T::kDbControlListBox as u32,
-        T::kDbControlAutoSelectListBox as u32,
-        T::kDbControlFileComboBox as u32,
-        T::kDbControlFileListBox as u32,
-        T::kDbControlStatusBar as u32,
-        T::kDbControlHorizontalScrollBar as u32,
-        T::kDbControlVerticalScrollBar as u32,
-        T::kDbControlHorizontalSlider as u32,
-        T::kDbControlVerticalSlider as u32,
-        EE_SCREENS_UMC_WON_STAT_BOX,
-        EE_SCREENS_UMC_WON_ROOMS_BOX,
-        EE_SCREENS_UMC_WON_GAMES_BOX,
-        EE_SCREENS_UMC_PING,
-        EE_SCREENS_UMC_PGS_LINE_GRAPH,
-        EE_SCREENS_UMC_SAVED_GROUP,
-        EE_SCREENS_UMC_MAIN_GAME_STATUS_BAR,
-        EE_SCREENS_UMC_PORTRAIT,
-        EE_SCREENS_UMC_ATTRIBUTE,
-        EE_SCREENS_UMC_ERROR_LOG,
-        EE_SCREENS_UMC_STATUS_BUTTON,
-        EE_SCREENS_UMC_SELECT_UNITS,
-        EE_SCREENS_UMC_MINI_MAP,
-        EE_SCREENS_UMC_CHAT_LINE,
-    ];
-    for control in db.controls() {
-        if retired.contains(&control.control_type) {
-            assert!(
-                !crate::iced_ui::creates_toolkit_control(control.form, control.form_index),
-                "toolkit still needs {control:?}"
-            );
-        }
+    let mut count = 0;
+    for control in db.controls_of(crate::iced_ui::FORM_MAIN_GAME) {
+        assert!(crate::iced_ui::hud_model::owns_control(control.form_index), "unmapped HUD slot {control:?}");
+        count += 1;
     }
-}
-
-#[test]
-fn retired_and_model_backed_forms_skip_control_layout() {
-    for id in [0, 2, 3, 4, 10, 14, 25, 26, 39, 900] {
-        let mut f = Fake::default();
-        f.answer("ct_form_id", &[id]);
-        assert_eq!(create_control(&mut f, 1, 2), 0);
-        assert_eq!(f.calls(), "ct_form_id(2)");
-    }
-    let mut f = Fake::default();
-    f.answer("ct_form_id", &[11]);
-    assert_eq!(create_control(&mut f, 1, 2), 0);
-    assert_eq!(f.calls(), "ct_form_id(2)\num_form_by_id(1, 11)");
-}
-
-#[test]
-fn the_user_defined_controls() {
-    let mut f = Fake::default();
-    f.answer("ct_form_id", &[11])
-        .answer("um_form_by_id", &[6])
-        .answer("um_window_width", &[800])
-        .answer("um_window_height", &[600]);
-    f.answer("ct_type", &[EE_SCREENS_UMC_COMMAND_UNITS as i64]).answer("ct_new_command_units", &[20]);
-    assert_eq!(create_control(&mut f, 1, 2), 20);
-    assert_eq!(
-        f.calls(),
-        "ct_form_id(2)\num_form_by_id(1, 11)\num_window_width(1)\num_window_height(1)\nform_exclusive_coords(6)\n\
-         um_parent_set(0.0, 0.0, 799.0, 599.0)\nct_layout_rectangle(2, 6)\nct_strings(1, 2)\nct_type(2)\n\
-         ct_new_command_units(1, 2, 6)\num_strings_clear()"
-    );
-    for kind in [
-        EE_SCREENS_UMC_PGS_LINE_GRAPH,
-        EE_SCREENS_UMC_PING,
-        EE_SCREENS_UMC_SAVED_GROUP,
-        EE_SCREENS_UMC_MAIN_GAME_STATUS_BAR,
-        EE_SCREENS_UMC_PORTRAIT,
-        EE_SCREENS_UMC_ATTRIBUTE,
-        EE_SCREENS_UMC_ERROR_LOG,
-        EE_SCREENS_UMC_STATUS_BUTTON,
-        EE_SCREENS_UMC_SELECT_UNITS,
-        EE_SCREENS_UMC_MINI_MAP,
-        EE_SCREENS_UMC_CHAT_LINE,
-    ] {
-        let mut f = Fake::default();
-        f.answer("ct_form_id", &[11])
-            .answer("um_form_by_id", &[6])
-            .answer("form_exclusive_coords", &[1])
-            .answer("ct_type", &[kind as i64]);
-        assert_eq!(create_control(&mut f, 1, 2), 0);
-        assert!(f.calls().contains("um_parent_set(0.0, 0.0, 0.0, 0.0)\n"));
-        assert!(f.calls().ends_with("ct_type(2)\num_strings_clear()"));
-    }
-    let mut f = Fake::default();
-    f.answer("ct_form_id", &[11]).answer("um_form_by_id", &[6]);
-    f.answer("ct_type", &[0]);
-    assert_eq!(create_control(&mut f, 1, 2), 0);
+    assert!(count > 0);
 }

@@ -1,246 +1,84 @@
-//! HUD control table. All standard retail controls now belong to the HUD model.
-//! Remaining world controls are game-specific. The editor creates its controls programmatically.
-//! Historical generic factories are isolated in the table replay.
+//! Archived control-table behavior used by the golden replays.
 
-use core::ffi::{c_char, c_void};
+use core::ffi::c_void;
 use std::sync::{Arc, Mutex};
 
 use crate::button::UiColor;
 use crate::controls_table::{self as ct, DbControl, TableFields};
-#[cfg(test)]
 use crate::controls_table::{TableKey, TablesHost};
 use crate::layout::Layout;
 use crate::obj::{read_buf, rect_buf, EeUiHostFn, EeUiOp as Op, Host};
 use crate::rect::UiRect;
 
-#[cfg(test)]
 mod table_replay;
 
-/// The database control types still instantiated for world input.
+/// Control types in the retail replay.
 mod ty {
     use crate::ids::UIDbControlType as T;
-    #[cfg(test)]
     pub(crate) const BITMAP: u32 = T::kDbControlBitmap as u32;
-    #[cfg(test)]
     pub(crate) const SCROLLING_TEXT_LABEL: u32 = T::kDbControlScrollingTextLabel as u32;
     pub(crate) const STATUS_BUTTON: u32 = T::kDbControlStatusButton as u32;
 }
 
 /// `kErrorOK`, `kErrorNotFound`.
 const ERROR_OK: i32 = 0;
-#[cfg(test)]
 const ERROR_NOT_FOUND: i32 = 3;
 
 /// The record's size on disk (`UIDbControl`).
 const RECORD_SIZE: usize = core::mem::size_of::<DbControl>();
 
-/// The table's data as the C++ getters read it.
-#[repr(C)]
-#[derive(Clone, Copy)]
-pub struct EeUiControlsTableData {
-    pub fields: TableFields,
-    pub layout: Layout,
-    pub normal_rect: UiRect,
-    pub pressed_rect: UiRect,
-    pub focused_rect: UiRect,
-    pub background: UiColor,
-    pub text_foreground: UiColor,
-    pub selected_list_box: UiColor,
-    pub focused_line: UiColor,
-    /// `mFont`: set by `SetupFont`, released after each `CreateControl` and `RelayoutControl`.
-    pub font: *mut c_void,
-    /// The normal, pressed and focused file names and the button down and up sounds, NUL-terminated (owned by the
-    /// object).
-    pub names: [*const c_char; 5],
-}
+/// Read-only values copied out of a table, with no borrowed media pointers.
+pub use crate::controls_table::Table as EeUiControlsTableData;
 
-/// Which name [`EeUiControlsTableData::names`] holds where.
-#[cfg(test)]
+/// The normal bitmap name in the replay.
 const NORMAL: usize = 0;
-/// The control classes a table makes ([`EeUiTableMake::kind`]).
-#[repr(u32)]
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum EeUiTableKind {
-    Bitmap = 0,
-    Button = 1,
-    #[cfg(test)]
-    BlinkingButton = 2,
-    #[cfg(test)]
-    ScalableButton = 3,
-    #[cfg(test)]
-    DualButton = 4,
-    CheckBox = 5,
-    ComboBox = 6,
-    #[cfg(test)]
-    FileComboBox = 7,
-    EditBox = 8,
-    #[cfg(test)]
-    FileListBox = 9,
-    ListBox = 11,
-    RadioButton = 12,
-    ScrollBar = 13,
-    #[cfg(test)]
-    ScrollingLabel = 14,
-    Slider = 15,
-    StatusBar = 16,
-    TextLabel = 17,
-}
-
-/// A control's constructor's arguments ([`Op::TblMake`]); each kind reads the fields its constructor takes.
-#[derive(Clone, Copy, Debug)]
-pub struct EeUiTableMake {
-    pub kind: EeUiTableKind,
-    pub id: u32,
-    pub form: isize,
-    pub index: u32,
-    pub border: u32,
-    pub font: isize,
-    /// A `UWideString` ([`Op::TblStringNew`]).
-    pub text: isize,
-    /// A `std::vector<UWideString>` ([`Op::TblStringsNew`]).
-    pub strings: isize,
-    pub normal: isize,
-    pub focused: isize,
-    pub pressed: isize,
-    /// The combo box's text box type, the scroll bar's and slider's style, the label's type.
-    pub style: i32,
-    pub max_chars: i32,
-    pub blink_rate: i32,
-    /// The combo boxes' list height.
-    pub list_height: i32,
-    /// The edit box's numbers only, the list box's auto-select, the radio button's push button (a tab), the check
-    /// box's bitmap scale.
-    pub flag_a: bool,
-    /// The edit box's multi-line, the radio button's start check.
-    pub flag_b: bool,
-    /// The edit box's start check (`mStartChecked`), the radio button's bitmap scale.
-    pub flag_c: bool,
-    pub rect: UiRect,
-    pub normal_rect: UiRect,
-    pub focused_rect: UiRect,
-    pub pressed_rect: UiRect,
-    /// The scroll bar's length, the file combo box's width.
-    pub length: f32,
-    /// The text label's text as characters, when `text` is 0 (a maker of Rust's: `direct::make`).
-    pub chars: *const c_char,
-}
-
-impl EeUiTableMake {
-    /// The arguments every control takes, the rest zero (a maker of Rust's: `direct::make`).
-    pub fn of(kind: EeUiTableKind, id: u32, form: *mut c_void, index: u32, border: u32, rect: UiRect) -> Self {
-        let zero = UiRect::new(0.0, 0.0, 0.0, 0.0);
-        EeUiTableMake {
-            kind,
-            id,
-            form: form as isize,
-            index,
-            border,
-            font: 0,
-            text: 0,
-            strings: 0,
-            normal: 0,
-            focused: 0,
-            pressed: 0,
-            style: 0,
-            max_chars: 0,
-            blink_rate: 0,
-            list_height: 0,
-            flag_a: false,
-            flag_b: false,
-            flag_c: false,
-            rect,
-            normal_rect: zero,
-            focused_rect: zero,
-            pressed_rect: zero,
-            length: 0.0,
-            chars: core::ptr::null(),
-        }
-    }
-}
-
+use crate::control_make::{EeUiTableKind, EeUiTableMake};
 /// The setters a table calls on a control it made ([`Op::TblSet`]'s `b`).
 #[repr(u32)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum EeUiTableSet {
     /// `UIButton::SetText(string c, font d)`.
-    #[cfg(test)]
     ButtonText = 0,
-    #[cfg(test)]
     ButtonFocusedColor = 1,
     /// `SetButtonDownSound` (the bytes at `c`).
-    #[cfg(test)]
     ButtonDownSound = 2,
-    #[cfg(test)]
     ButtonUpSound = 3,
     /// `SetupGEText` of the control's text: `c` 0 the button's, 1 the check box's label's, 2 the combo box's, 3 the
     /// edit box's, 4 the list box's, 5 the radio button's label's, 6 the text label's, 7 the status bar's.
-    #[cfg(test)]
     SetupText = 4,
-    #[cfg(test)]
     CheckSetChecked = 5,
-    #[cfg(test)]
     ComboFocusedRect = 6,
-    #[cfg(test)]
     ComboSelectedBg = 7,
-    #[cfg(test)]
     ComboSelection = 8,
-    #[cfg(test)]
     ComboTextBoxOpacity = 9,
-    #[cfg(test)]
     ComboTextBoxColor = 10,
-    #[cfg(test)]
     ComboListAlwaysDirty = 11,
-    #[cfg(test)]
     EditNumber = 12,
-    #[cfg(test)]
     EditText = 13,
-    #[cfg(test)]
     EditSelectedBg = 14,
-    #[cfg(test)]
     ListFocusedRect = 15,
-    #[cfg(test)]
     ListSelectedBg = 16,
-    #[cfg(test)]
     ListScrollOpacity = 17,
-    #[cfg(test)]
     ListSelection = 18,
     /// `AddValidExtension` of each of the strings `c`.
-    #[cfg(test)]
     FileListExtensions = 19,
-    #[cfg(test)]
     RadioUpUnchecked = 22,
     /// `SetDownUncheckedBitmap`, `SetDownCheckedBitmap`, `SetUpCheckedBitmap` (bitmap `c`).
-    #[cfg(test)]
     RadioPressed = 23,
-    #[cfg(test)]
     ScrollRange = 24,
-    #[cfg(test)]
     ScrollValue = 25,
-    #[cfg(test)]
     SliderRange = 26,
-    #[cfg(test)]
     SliderValue = 27,
-    #[cfg(test)]
     SliderPage = 28,
-    #[cfg(test)]
     StatusRange = 29,
-    #[cfg(test)]
     StatusValue = 30,
-    #[cfg(test)]
     StatusColor = 31,
-    #[cfg(test)]
     StatusOpacity = 32,
-    #[cfg(test)]
     StatusText = 33,
-    #[cfg(test)]
     StatusFocusedColor = 34,
-    #[cfg(test)]
     LabelNumber = 35,
-    #[cfg(test)]
     LabelAlign = 36,
-    #[cfg(test)]
     LabelScrollOpacity = 37,
-    #[cfg(test)]
     LabelFit = 38,
     BgColor = 39,
     BgOpacity = 40,
@@ -248,11 +86,9 @@ pub enum EeUiTableSet {
     SetRectangle = 42,
     ChangeFont = 43,
     /// `SetTriggerEvent(c, event d)`.
-    #[cfg(test)]
     SetTrigger = 44,
 }
 
-#[cfg(test)]
 pub(crate) const TEXT_LABEL: isize = 6;
 /// The inward calls (the C++ shim's methods).
 #[repr(u32)]
@@ -261,20 +97,17 @@ pub enum EeUiTableCall {
     /// `CreateControl(manager a)` -> the control.
     CreateControl = 1,
     /// `CreateControlEvent(form a)`.
-    #[cfg(test)]
     CreateControlEvent = 2,
     /// `RelayoutControl(control a, manager b)`.
     RelayoutControl = 3,
     /// `SetupFont(manager a, f, b != 0)`.
     SetupFont = 4,
     /// `AddEvent({a, b})`.
-    #[cfg(test)]
     AddEvent = 5,
 }
 
 /// `AddControlLike`'s arguments.
 #[derive(Clone, Copy, Debug)]
-#[cfg(test)]
 pub struct EeUiTableLike {
     pub template_id: i32,
     pub id: i32,
@@ -292,15 +125,12 @@ pub struct EeUiTableLike {
 struct State {
     host: Host,
     data: EeUiControlsTableData,
+    /// Temporary host handle held until the control is created or relaid out.
+    font: isize,
     names: [Vec<u8>; 5],
     /// `mEventData`: (event id, event type).
-    #[cfg(test)]
     events: Vec<(u32, u32)>,
 }
-
-// SAFETY: `EeUiControlsTableData` only stores pointers to its own `names` buffers and a font
-// handle, and is synchronized via `Mutex<State>`.
-unsafe impl Send for EeUiControlsTableData {}
 
 /// Typed reference to a live Rust `UIControlsTable`.
 pub type TableRef = Arc<EeUiControlsTable>;
@@ -310,7 +140,7 @@ pub struct EeUiControlsTable {
     s: Mutex<State>,
 }
 
-/// The static array (`sUIControlsArray`): the Rust tables, `None` for a record that is no control.
+/// The replay retains holes for negative IDs.
 static TABLES: Mutex<Vec<Option<TableRef>>> = Mutex::new(Vec::new());
 
 fn tables() -> std::sync::MutexGuard<'static, Vec<Option<TableRef>>> {
@@ -330,40 +160,11 @@ fn color_buf(c: UiColor) -> [f32; 4] {
 }
 
 impl EeUiControlsTable {
-    /// A table from its parts (the names NUL-terminated).
-    fn make(host: Host, t: ct::Table, names: [Vec<u8>; 5]) -> TableRef {
-        let data = EeUiControlsTableData {
-            fields: t.fields,
-            layout: t.layout,
-            normal_rect: t.normal_rect,
-            pressed_rect: t.pressed_rect,
-            focused_rect: t.focused_rect,
-            background: t.background,
-            text_foreground: t.text_foreground,
-            selected_list_box: t.selected_list_box,
-            focused_line: t.focused_line,
-            font: core::ptr::null_mut(),
-            names: [core::ptr::null(); 5],
-        };
-        let b = Arc::new(EeUiControlsTable {
-            s: Mutex::new(State {
-                host,
-                data,
-                names,
-                #[cfg(test)]
-                events: Vec::new(),
-            }),
-        });
-        b.with(|s| {
-            for i in 0..5 {
-                s.data.names[i] = s.names[i].as_ptr() as *const c_char;
-            }
-        });
-        b
+    fn make(host: Host, data: ct::Table, names: [Vec<u8>; 5]) -> TableRef {
+        Arc::new(EeUiControlsTable { s: Mutex::new(State { host, data, font: 0, names, events: Vec::new() }) })
     }
 
     /// The default constructor: an empty bitmap description (no font, files or layout).
-    #[cfg(test)]
     pub(crate) fn blank(host: Host) -> TableRef {
         let zero = UiRect::new(0.0, 0.0, 0.0, 0.0);
         let black = UiColor { red: 0.0, green: 0.0, blue: 0.0 };
@@ -406,17 +207,16 @@ impl EeUiControlsTable {
         self.with(|s| s.data.fields)
     }
 
-    #[cfg(test)]
     fn has_name(&self, i: usize) -> bool {
         self.with(|s| s.names[i].len() > 1)
     }
 
     fn font(&self) -> isize {
-        self.with(|s| s.data.font as isize)
+        self.with(|s| s.font)
     }
 
     fn set_font(&self, font: isize) {
-        self.with(|s| s.data.font = font as *mut c_void);
+        self.with(|s| s.font = font);
     }
 
     fn op(&self, op: Op, a: isize, b: isize, c: isize, d: isize) -> isize {
@@ -481,10 +281,7 @@ impl EeUiControlsTable {
         self.setup_font(m, ct::font_rect(&r, exclusive), false);
         let ctl = match self.fields().control_type {
             t if t >= ty::STATUS_BUTTON => self.op(Op::TblUserDefined, 0, 0, 0, m),
-            #[cfg(test)]
             other => self.replay_factory(m, r, other),
-            #[cfg(not(test))]
-            _ => 0,
         };
         if ctl != 0 {
             let d = self.data();
@@ -497,7 +294,6 @@ impl EeUiControlsTable {
     }
 
     /// `CreateControlEvent`: the record's events on the form's control, each made by the form's manager.
-    #[cfg(test)]
     fn create_control_event(&self, form: isize) {
         let ctl = self.op(Op::TblFormControl, form, self.fields().form_index as isize, 0, 0);
         let mut i = 0;
@@ -555,7 +351,6 @@ impl EeUiControlsTable {
         };
         self.set_font(font);
         // Keep the historic host trace for the table replay.
-        #[cfg(test)]
         if self.op(Op::TblFormGdi, form, 0, 0, 0) == 0 && font != 0 && self.op(Op::TblFontHasBitmap, font, 0, 0, 0) == 0
         {
             self.op(Op::TblFontBitmapNew, font, 0, 0, m);
@@ -569,7 +364,6 @@ impl EeUiControlsTable {
     pub unsafe fn call(&self, call: EeUiTableCall, a: isize, b: isize, f: *mut f32) -> isize {
         match call {
             EeUiTableCall::CreateControl => self.create_control(a),
-            #[cfg(test)]
             EeUiTableCall::CreateControlEvent => {
                 self.create_control_event(a);
                 0
@@ -584,7 +378,6 @@ impl EeUiControlsTable {
                 self.setup_font(a, r, b != 0);
                 0
             }
-            #[cfg(test)]
             EeUiTableCall::AddEvent => {
                 self.with(|s| s.events.push((a as u32, b as u32)));
                 0
@@ -614,10 +407,8 @@ impl EeUiControlsTable {
 }
 
 /// The static array's view for round 4's searches.
-#[cfg(test)]
 struct Array<'a>(&'a [Option<TableRef>]);
 
-#[cfg(test)]
 impl TablesHost for Array<'_> {
     fn len(&self) -> usize {
         self.0.len()
@@ -636,35 +427,31 @@ impl TablesHost for Array<'_> {
     }
 }
 
-/// Read the controls table in file order. The main form stores each retained entry
-/// by its table index for layout and control creation.
-pub(crate) fn create(file: isize, m: isize, host: EeUiHostFn, creates_control: fn(u32, u32) -> bool) -> i32 {
+fn register_control(h: Host, m: isize, r: &DbControl) {
+    let entry = EeUiControlsTable::wrap(EeUiControlsTable::from_record(h, r));
+    let index = {
+        let mut t = tables();
+        t.push(Some(entry));
+        t.len() - 1
+    };
+    let form = h.op(Op::TblFormById, r.form_id as isize, 0, 0, m);
+    h.op(Op::TblAddDatabaseControl, form, index as isize, 0, 0);
+}
+
+fn read_rows(file: isize, host: EeUiHostFn, mut row: impl FnMut(Host, &DbControl)) -> i32 {
     let h = Host::new(core::ptr::null_mut(), host);
     h.op(Op::TblFileOpen, file, 0, 0, 0);
     let packed = h.op(Op::TblFileReadCount, file, 0, 0, 0) as u64;
-    let mut result = packed as u32 as i32 as i32;
+    let mut result = packed as u32 as i32;
     if result == ERROR_OK {
         let count = (packed >> 32) as usize;
-        {
-            let mut t = tables();
-            t.resize(count, None);
-        }
-        // the record is read into the same buffer each time (a failed read leaves the last one)
+        // The record is read into the same buffer each time (a failed read leaves the last one).
         let mut record = [0u8; RECORD_SIZE];
-        for i in 0..count {
+        for _ in 0..count {
             result = h.op(Op::TblFileRead, file, record.as_mut_ptr() as isize, RECORD_SIZE as isize, 0) as i32;
             // SAFETY: DbControl is plain data of RECORD_SIZE bytes (any bytes are a record)
             let r: DbControl = unsafe { core::ptr::read_unaligned(record.as_ptr() as *const DbControl) };
-            let mut entry = None;
-            if ct::record_is_control(r.id) && creates_control(r.form_id as u32, r.form_index as u32) {
-                entry = Some(EeUiControlsTable::wrap(EeUiControlsTable::from_record(h, &r)));
-                let form = h.op(Op::TblFormById, r.form_id as isize, 0, 0, m);
-                h.op(Op::TblAddDatabaseControl, form, i as isize, 0, 0);
-            }
-            let mut t = tables();
-            if i < t.len() {
-                t[i] = entry;
-            }
+            row(h, &r);
         }
     }
     h.op(Op::TblFileClose, file, 0, 0, 0);
@@ -673,7 +460,6 @@ pub(crate) fn create(file: isize, m: isize, host: EeUiHostFn, creates_control: f
 
 /// `AddControlLike`: a copy of the template's table (not its events or font) with the new control's own fields,
 /// registered with the template's form.
-#[cfg(test)]
 fn add_control_like(m: isize, l: &EeUiTableLike) -> i32 {
     let src = {
         let t = tables();
@@ -697,18 +483,7 @@ fn add_control_like(m: isize, l: &EeUiTableLike) -> i32 {
         l.string_table_end,
         l.help_string_id,
     );
-    let t = ct::Table {
-        fields: data.fields,
-        layout: data.layout,
-        background: data.background,
-        text_foreground: data.text_foreground,
-        selected_list_box: data.selected_list_box,
-        focused_line: data.focused_line,
-        normal_rect: data.normal_rect,
-        pressed_rect: data.pressed_rect,
-        focused_rect: data.focused_rect,
-    };
-    let tbl = EeUiControlsTable::wrap(EeUiControlsTable::make(host, t, names));
+    let tbl = EeUiControlsTable::wrap(EeUiControlsTable::make(host, data, names));
     let index = {
         let mut t = tables();
         t.push(Some(tbl.clone()));
@@ -735,7 +510,6 @@ pub(crate) fn table_at(index: isize) -> isize {
 }
 
 /// Static table operations recorded by the C++ replay.
-#[cfg(test)]
 #[repr(u32)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum EeUiTablesCall {
@@ -756,10 +530,15 @@ pub enum EeUiTablesCall {
 ///
 /// # Safety
 /// `f` is NULL or four live floats; `b` is `AddControlLike`'s arguments for that call; the host answers the ops.
-#[cfg(test)]
 pub unsafe fn ee_ui_controls_tables(call: EeUiTablesCall, a: isize, b: isize, host: EeUiHostFn, f: *mut f32) -> isize {
     match call {
-        EeUiTablesCall::Create => create(a, b, host, |_, _| true) as isize,
+        EeUiTablesCall::Create => read_rows(a, host, |h, r| {
+            if ct::record_is_control(r.id) {
+                register_control(h, b, r);
+            } else {
+                tables().push(None);
+            }
+        }) as isize,
         // SAFETY: the contract
         EeUiTablesCall::AddControlLike => add_control_like(a, unsafe { &*(b as *const EeUiTableLike) }) as isize,
         EeUiTablesCall::MoveControlsHorizontally => {
@@ -784,28 +563,7 @@ pub fn ee_ui_controls_table_free(table: &EeUiControlsTable) {
     crate::direct::forget_cpp(crate::direct::Kind::Table, cpp);
 }
 
-/// The table's data snapshot.
-pub fn ee_ui_controls_table_data(table: &EeUiControlsTable) -> EeUiControlsTableData {
-    table.data()
-}
-
-/// One of the table's methods ([`EeUiTableCall`]).
-///
-/// # Safety
-/// `f` is NULL or four live floats.
-pub unsafe fn ee_ui_controls_table_call(
-    table: &EeUiControlsTable,
-    call: EeUiTableCall,
-    a: isize,
-    b: isize,
-    f: *mut f32,
-) -> isize {
-    // SAFETY: the contract
-    unsafe { table.call(call, a, b, f) }
-}
-
 /// The drivers' digest of a constructor's record (FNV-1a over its fields as 32-bit words, in declaration order).
-#[cfg(test)]
 #[allow(clippy::unnecessary_cast)] // c_ulong is u64 on LP64 targets
 pub(crate) fn make_digest(a: &EeUiTableMake) -> isize {
     let words: [u32; 30] = [
@@ -849,6 +607,5 @@ pub(crate) fn make_digest(a: &EeUiTableMake) -> isize {
     h as isize
 }
 
-#[cfg(test)]
 #[path = "tableobj_tests.rs"]
 mod tests;

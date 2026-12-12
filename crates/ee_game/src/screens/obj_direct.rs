@@ -371,10 +371,6 @@ pub(crate) fn sh_has_capture(c: usize) -> bool {
 pub(crate) fn sf_set_always_dirty(c: usize, on: bool) {
     ctl(c, (), |r| r.mAlwaysDirty = on);
 }
-/// `UMF(form)->GetUseExclusiveCoords()`.
-pub(crate) fn form_exclusive_coords(form: usize) -> bool {
-    direct::form_call(ui(form), F::UseExclusiveCoords, 0, 0) != 0
-}
 // ---- more toolkit forwarders (labels, status bars, check boxes, radio buttons, lists, sliders, edit boxes)
 
 /// `GetForm()->GetManager()->AddDirtyRectangle(label->GetRectangle(), GetForm())`.
@@ -499,12 +495,6 @@ pub(crate) use round13::*;
 #[cfg(not(test))]
 mod round13 {
     use super::*;
-
-    /// A `UIControlsTable*`'s data (its Rust table's).
-    fn table_data(table: usize) -> ee_ui::tableobj::EeUiControlsTableData {
-        let rust = ee_ui::direct::table(table as *mut core::ffi::c_void).expect("live UIControlsTable");
-        ee_ui::tableobj::ee_ui_controls_table_data(&rust)
-    }
 
     /// `ee_screenscpp_shell`'s cases on a toolkit control, a GE bitmap or the game window, answered here (LLE/UI round
     /// 13); `None` for the C++ host's other cases.
@@ -640,9 +630,6 @@ mod round13 {
     pub(crate) fn mf_tile_y(y: i64) {
         scratch_mut::<[i32; 2]>(EeScreensScratch::kScratchMFTile)[1] = y as i32;
     }
-    pub(crate) fn um_parent_set(left: f32, top: f32, right: f32, bottom: f32) {
-        *scratch_mut::<GeRectangle>(EeScreensScratch::kScratchUMParent) = GeRectangle { left, top, right, bottom };
-    }
 
     // ---- the keys, the settings, the window and the tables' plain reads (LLE/UI round 13)
 
@@ -661,9 +648,6 @@ mod round13 {
     /// `gGamePreferences.mSettings.GetFullScreen()`.
     pub(crate) fn ui_full_screen() -> bool {
         crate::gamecpp::records::settings().mFullScreen
-    }
-    pub(crate) fn ct_form_id(table: usize) -> u32 {
-        table_data(table).fields.form_id as u32
     }
 
     // ---- the units' releases (`EEUnit::Dereference()`: ee_sim's unit view; LLE/UI round 13)

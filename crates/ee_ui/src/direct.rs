@@ -60,6 +60,7 @@ pub enum Kind {
     /// `UIScrollBar`'s [`EeUiScrollBar`](crate::scrollbarobj::EeUiScrollBar).
     ScrollBar,
     /// `UIControlsTable`'s [`EeUiControlsTable`](crate::tableobj::EeUiControlsTable).
+    #[cfg(test)]
     Table,
     /// `UIHotKey`'s [`EeUiHotKey`](crate::hotkeyobj::EeUiHotKey).
     HotKey,
@@ -313,11 +314,6 @@ pub fn hotkey(key: Cpp) -> Option<crate::hotkeyobj::HotKeyRef> {
     found
 }
 
-/// The Rust `UIControlsTable` for `table`, if registered.
-pub fn table(table: Cpp) -> Option<crate::tableobj::TableRef> {
-    get_ref(Kind::Table, table)
-}
-
 /// The control's record, or NULL.
 pub fn fields(control: Cpp) -> *mut EeUiControlFields {
     get_ref::<ControlRecord>(Kind::Control, control)
@@ -562,7 +558,7 @@ pub fn combo_list_open(control: Cpp) -> bool {
 }
 
 /// Make an editor or composite control directly from its constructor arguments.
-pub fn make(args: &crate::tableobj::EeUiTableMake) -> Cpp {
+pub fn make(args: &crate::control_make::EeUiTableMake) -> Cpp {
     #[cfg(not(test))]
     {
         // SAFETY: callers pass the live form and resources for the requested control kind.

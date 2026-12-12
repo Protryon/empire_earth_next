@@ -1,6 +1,4 @@
-//! The game's UI manager's host cases and members over one-statement C++ shims (UI lane round 8; the shims are
-//! `ee_screenscpp_um_*`, `ct_*`, `bt_*` in `User Interface Thread/EEUIManager.cpp`): the host ops of
-//! `ui_manager.rs` plus the scenario editor lifecycle and remaining world input controls.
+//! Game manager host operations and the scenario editor lifecycle.
 
 use crate::screens::game_cpp::Cpp;
 use crate::screens::ui_ids::EEFormID;
@@ -21,6 +19,7 @@ pub const EE_SCREENS_UMC_ATTRIBUTE: u32 = 0x3ed;
 pub const EE_SCREENS_UMC_MAIN_GAME_STATUS_BAR: u32 = 0x3ee;
 #[cfg(test)]
 pub const EE_SCREENS_UMC_SELECT_UNITS: u32 = 0x3ef;
+#[cfg(test)]
 pub const EE_SCREENS_UMC_COMMAND_UNITS: u32 = 0x3f0;
 #[cfg(test)]
 pub const EE_SCREENS_UMC_PORTRAIT: u32 = 0x3f1;
@@ -114,30 +113,6 @@ pub(crate) fn create_editor(c: &mut impl Cpp, m: usize) {
 pub(crate) fn delete_editor(c: &mut impl Cpp, m: usize) {
     c.um_delete_editor(m);
     c.um_clear_editor(m);
-}
-
-/// `EEUIManager::CreateUserDefinedControl`: the game's own control of a controls table entry (its rectangle laid
-/// out in the window, its strings set up), 0 for a type the game does not make.
-pub(crate) fn create_control(c: &mut impl Cpp, m: usize, t: usize) -> usize {
-    let id = c.ct_form_id(t);
-    if id != EE_SCREENS_UMC_FORM_MAIN_GAME {
-        return 0;
-    }
-    let form = c.um_form_by_id(m, id);
-    if form == 0 {
-        return 0;
-    }
-    let (width, height) = (c.um_window_width(m), c.um_window_height(m));
-    let exclusive = if c.form_exclusive_coords(form) { 0.0f32 } else { 1.0f32 };
-    c.um_parent_set(0.0, 0.0, width as f32 - exclusive, height as f32 - exclusive);
-    c.ct_layout_rectangle(t, form);
-    c.ct_strings(m, t);
-    let control = match c.ct_type(t) {
-        EE_SCREENS_UMC_COMMAND_UNITS => c.ct_new_command_units(m, t, form),
-        _ => 0,
-    };
-    c.um_strings_clear();
-    control
 }
 
 #[cfg(not(test))]

@@ -921,17 +921,6 @@ shims! {
     fn um_new_editor(manager: usize) = ui_make::um_new_editor;
     fn um_delete_editor(manager: usize) = ui_make::um_delete_editor;
     fn um_clear_editor(manager: usize) = uit_direct::um_clear_editor;
-    fn um_form_by_id(manager: usize, id: u32) -> usize = uit_direct::um_form_by_id;
-    fn ct_form_id(table: usize) -> u32 = obj_direct::ct_form_id;
-    fn ct_type(table: usize) -> u32 = tk_direct::ct_type;
-    fn um_window_width(manager: usize) -> u32 = tk_direct::um_window_width;
-    fn um_window_height(manager: usize) -> u32 = tk_direct::um_window_height;
-    fn form_exclusive_coords(form: usize) -> bool = obj_direct::form_exclusive_coords;
-    fn um_parent_set(left: f32, top: f32, right: f32, bottom: f32) = obj_direct::um_parent_set;
-    fn ct_layout_rectangle(table: usize, form: usize) = ui15a_direct::ct_layout_rectangle;
-    fn ct_strings(manager: usize, table: usize) = ui15a_direct::ct_strings;
-    fn um_strings_clear() = ui15a_direct::um_strings_clear;
-    fn ct_new_command_units(manager: usize, table: usize, form: usize) -> usize = ui_make::ct_new_command_units;
     // EEUIFMGStatusBox.cpp's (status_box_calls.rs)
     fn sb_name_empty_fill(call: usize) -> bool = ui15a_direct::sb_name_empty_fill;
     fn sb_name_empty(call: usize) -> bool = ui15a_direct::sb_name_empty;
