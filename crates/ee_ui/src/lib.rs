@@ -16,7 +16,8 @@ pub(crate) mod button_variants;
 pub mod buttonobj;
 #[cfg(test)]
 pub mod checkobj;
-pub mod control_make;
+#[cfg(test)]
+mod control_make;
 pub mod controlobj;
 #[cfg(test)]
 pub(crate) mod controls_table;
@@ -47,36 +48,6 @@ pub mod lle_control;
 pub mod lle_cpp;
 pub mod lle_form;
 pub mod lle_hosts;
-#[cfg(not(test))]
-pub mod lle_make;
-#[cfg(test)]
-#[allow(clippy::missing_safety_doc)]
-pub mod lle_make {
-    use core::ffi::c_void;
-
-    use crate::control_make::EeUiTableMake;
-    use crate::ids::UIControlType;
-    use crate::lle_control::RustControlHead;
-    use crate::rect::UiRect;
-
-    #[allow(clippy::too_many_arguments)]
-    pub unsafe fn init_head<T>(
-        _: *mut c_void,
-        _: *mut RustControlHead,
-        _: UIControlType,
-        _: u32,
-        _: UiRect,
-        _: *mut c_void,
-        _: u32,
-        _: u32,
-        _: u32,
-    ) {
-        unreachable!()
-    }
-    pub unsafe fn make_control(_: &EeUiTableMake) -> *mut c_void {
-        unreachable!()
-    }
-}
 pub mod lle_manager;
 pub(crate) mod manager;
 pub(crate) mod manager_media;

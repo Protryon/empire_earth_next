@@ -340,6 +340,9 @@ pub(crate) fn form_hot_key_set_modifier(
 }
 ops! {
     /// `UIHotKey::DeleteHotKeys()` (the manager's).
+    delete_part => |o, a, b, f| { direct::control_delete(p(a)); 0 };
+    form_hot_key_copy => |o, a, b, f| direct::hot_key_copy(o.expose_provenance(), crate::hotkey::HotKey(a as usize)).0 as isize;
+    form_hot_key_delete => |o, a, b, f| { crate::hotkeyobj::EeUiHotKey::destroy(crate::hotkey::HotKey(a as usize)); 0 };
     mgr_hot_keys_delete => |o, a, b, f| { crate::hotkeyobj::delete_all(); 0 };
 }
 

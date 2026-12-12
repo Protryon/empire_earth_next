@@ -59,7 +59,7 @@ tables! {
         PartRect => x chains::form_part_rect,
         PartCopyData => x chains::part_copy_data,
         PartSetLocation => x chains::part_set_location,
-        DeletePart => x crate::lle_make::delete_part,
+        DeletePart => x chains::delete_part,
         FormCtlSetDirty => x chains::ctl_form_ctl_set_dirty,
         FormCtlSetDisplayMode => x chains::form_ctl_set_display_mode,
         FormCtlHide => x chains::part_hide,
@@ -84,8 +84,8 @@ tables! {
         FormHotKeyMod0 => x chains::form_hot_key_mod0,
         FormHotKeyMod1 => x chains::form_hot_key_mod1,
         FormHotKeyMod2 => x chains::form_hot_key_mod2,
-        FormHotKeyCopy => x crate::lle_make::form_hot_key_copy,
-        FormHotKeyDelete => x crate::lle_make::form_hot_key_delete,
+        FormHotKeyCopy => x chains::form_hot_key_copy,
+        FormHotKeyDelete => x chains::form_hot_key_delete,
         FormHotKeySetEnabled => x chains::form_hot_key_set_enabled,
         FormHotKeyFire => x chains::form_hot_key_fire,
         FormHotKeyTemp => x form_hot_key_temp,
@@ -164,7 +164,7 @@ tables! {
     }
     /// a part's ops (another control's virtuals, a the part)
     part {
-        DeletePart => x crate::lle_make::delete_part,
+        DeletePart => x chains::delete_part,
         PartCopyData => x chains::part_copy_data,
         PartRect => x chains::obj_part_rect,
         PartMouseDown => x chains::part_mouse_down,

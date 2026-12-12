@@ -370,24 +370,13 @@ pub fn group_call(group: Cpp, call: EeUiEntityGroupCall, a: isize) -> isize {
     get_ref::<EeUiEntityGroup>(Kind::Group, group).map_or(0, |g| g.call(call, a))
 }
 
-/// Make an editor or composite control directly from its constructor arguments.
-pub fn make(args: &crate::control_make::EeUiTableMake) -> Cpp {
-    #[cfg(not(test))]
-    {
-        // SAFETY: callers pass the live form and resources for the requested control kind.
-        unsafe { crate::lle_make::make_control(args) }
-    }
-    #[cfg(test)]
-    {
-        let _ = args;
-        core::ptr::null_mut()
-    }
-}
-
-/// `delete control` (a `UIControl*` no form holds); nothing in a build without the C++.
+/// Release a detached control. The caller relinquishes its last reference.
 pub fn control_delete(control: Cpp) {
     #[cfg(not(test))]
-    crate::lle_hosts::makers::control_delete(control);
+    {
+        // SAFETY: the detached control is null or a live control released exactly once.
+        let _ = unsafe { crate::lle_control::delete_control_rust(control) };
+    }
     #[cfg(test)]
     let _ = control;
 }
