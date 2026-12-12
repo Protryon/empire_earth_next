@@ -88,8 +88,10 @@ impl modal_dialog::ModalDialogHost for LiveModalDialogHost {
     }
 }
 
-/// Reads the live `EEUIFError` modal dialog snapshot from toolkit form `form`.
+/// Read the model directly. Fixtures can also inspect a toolkit dialog when iced is off.
 #[cfg(not(test))]
 pub(crate) fn read_modal_dialog_snapshot(form: Cpp) -> modal_dialog::Snapshot {
-    modal_dialog::Snapshot::read(&mut LiveModalDialogHost(form))
+    crate::screens::shells_ffi::with_kind(form, |kind, _| kind.modal_snapshot())
+        .flatten()
+        .unwrap_or_else(|| modal_dialog::Snapshot::read(&mut LiveModalDialogHost(form)))
 }
