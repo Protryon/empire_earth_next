@@ -2146,3 +2146,12 @@ Decided by the owner on 2026-12-10 (recorded by `p3-0`). They override the secti
   the Linux interface list in the adapter picker. The iced differences
   were eleven editor views, Game Tools and three Scenario Intro views.
   Investigation continues without changing the reference frames or limits.
+
+- Linux checkpoint 5cbf3ef8c removed legacy controls and moved navigation,
+  shortcut handling and music selection toward game ownership. Both release
+  builds linked. Rust gate passed (7,399 passed, 8 ignored). Gameplay tour,
+  AI and LAN passed (host 2657, joiner 2655). All 106 comparable simulation
+  digests and three effects matched, with four unreferenced cases. Editor
+  replay retained 9,358 lines. Frozen tour passed 8/8, iced 56/70, WON 32/33.
+  Differences remain in 11 editor views, three Scenario Intro pages and the
+  platform adapter list. No frozen references or tolerances changed.
