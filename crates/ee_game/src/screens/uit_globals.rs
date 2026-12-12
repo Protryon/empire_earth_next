@@ -78,14 +78,6 @@ pub(crate) fn ug_collect_computers() {
 pub(crate) fn civ_builder_button_blinking(blinking: bool) {
     crate::screens::civ_whole_ffi::ee_screens_cb_set_blinking(blinking);
 }
-// ---- the button objects (`EEButtonObject`'s reference)
-
-pub(crate) fn ib_button_acquire(button: usize) {
-    crate::gamecpp::db_media::ee_gamecpp_db_button_acquire(button as *mut c_void);
-}
-pub(crate) fn ib_button_release(button: usize) {
-    crate::gamecpp::db_media::ee_gamecpp_db_button_release(button as *mut c_void);
-}
 
 /// `gMusicManager->Start()`.
 pub(crate) fn ug_music() {
