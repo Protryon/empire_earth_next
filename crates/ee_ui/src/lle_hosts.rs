@@ -87,8 +87,6 @@ fn mgr_form_call(_o: *mut c_void, a: isize, b: isize, _c: isize, _d: isize, _f: 
         2 => S::Activate,
         3 => S::Deactivate,
         6 => S::CopyData,
-        9 => S::UpdateKeyboard,
-        10 => S::UpdateMouse,
         11 => {
             // SAFETY: the host contract: `a` is a live Rust-allocated `UIForm*`
             unsafe { crate::formobj::drop_form(a as *mut c_void) };
@@ -105,80 +103,17 @@ fn mgr_form_call(_o: *mut c_void, a: isize, b: isize, _c: isize, _d: isize, _f: 
     }
 }
 
-/// The manager's form calls with a rectangle or a point in `f` (`b`: managerobj.rs R_RELAYOUT or R_MOUSE_LOCATION).
+/// Relayout the registered form using the manager's current client rectangle.
 #[cfg(not(test))]
 fn mgr_form_rect_call(_o: *mut c_void, a: isize, b: isize, _c: isize, _d: isize, f: &mut [f32]) -> isize {
-    use crate::formobj::EeUiFormCall as F;
-    // the form a's non-virtual calls (chains.rs), its virtual RelayoutForm a shim
-    let call = match b {
-        3 => {
-            let ptr = if f.is_empty() { core::ptr::null_mut() } else { f.as_mut_ptr() };
-            // SAFETY: the host contract: `a` a live form, `f` its rectangle
-            unsafe {
-                crate::formobj::ee_ui_form_virtual(
-                    a as *mut c_void,
-                    crate::formobj::EeUiFormSlot::RelayoutForm,
-                    0,
-                    0,
-                    ptr,
-                )
-            };
-            return 0;
-        }
-        4 => F::UpdateMouseLocation,
-        _ => return 0,
-    };
-    chains::form_floats(a, call, f);
+    if b == 3 {
+        let ptr = if f.is_empty() { core::ptr::null_mut() } else { f.as_mut_ptr() };
+        // SAFETY: the host contract supplies a live form and its rectangle.
+        unsafe {
+            crate::formobj::ee_ui_form_virtual(a as *mut c_void, crate::formobj::EeUiFormSlot::RelayoutForm, 0, 0, ptr)
+        };
+    }
     0
-}
-
-/// The input system's devices and entities (ee_base's: `gISKeyboard`, `gISMouse`, `ISEntity`), which the toolkit's
-/// C++ shims called (LLE/UI round 3).
-#[cfg(not(test))]
-pub(crate) mod input {
-    use core::ffi::c_void;
-
-    use ee_base::input::ffi as i;
-    use ee_base::input::system::{system_keyboard, system_mouse};
-
-    macro_rules! ops {
-        ($( $(#[$m:meta])* $name:ident => $x:expr; )*) => {$(
-            $(#[$m])*
-            pub(crate) fn $name(_: *mut c_void, _: isize, _: isize, _: isize, _: isize, _: &mut [f32]) -> isize {
-                $x
-            }
-        )*};
-    }
-    ops! {
-        /// `gISKeyboard->GetShouldUpdate()`.
-        keyboard_should_update => i::ee_input_keyboard_should_update(system_keyboard()) as isize;
-        /// `gISMouse->GetShouldUpdate()`.
-        mouse_should_update => i::ee_input_mouse_should_update(system_mouse()) as isize;
-    }
-}
-
-// ---- the ops whose C++ shim was one call on a Rust object of another crate (LLE/UI round 2): Rust's own calls
-
-/// Timer for held hotkeys.
-#[cfg(not(test))]
-mod polls {
-    use core::ffi::c_void;
-    use ee_base::time::{self as t, EeTimePoll};
-    /// The hot keys' pressed poll (the original's `UIHotKey::sPressedPoll`: 50 ms, running from the first update),
-    /// polled once per manager update (`MgrHotKeyPoll`).
-    pub(super) fn hot_key(_o: *mut c_void, _a: isize, _b: isize, _c: isize, _d: isize, _f: &mut [f32]) -> isize {
-        static POLL: std::sync::Mutex<Option<EeTimePoll>> = std::sync::Mutex::new(None);
-        let mut g = POLL.lock().unwrap_or_else(|e| e.into_inner());
-        let q = g.get_or_insert_with(|| {
-            let mut q = EeTimePoll::default();
-            // SAFETY: a live record
-            unsafe { t::ee_time_poll_init(&mut q, 50, 0, true) };
-            q
-        });
-        // SAFETY: a live record
-        unsafe { t::ee_time_poll_poll(q) };
-        0
-    }
 }
 
 /// Form time and shared input operations.

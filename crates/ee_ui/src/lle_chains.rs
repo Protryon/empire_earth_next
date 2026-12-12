@@ -33,11 +33,6 @@ fn p(x: isize) -> Cpp {
 fn ul(x: isize) -> isize {
     x as u32 as isize
 }
-/// The floats `f[0..4]` (a rectangle in GERectangle's order, a point, a colour), copied for the call as the C++
-/// forwarder's `UIF4` was.
-fn f4(f: &[f32]) -> [f32; 4] {
-    [f[0], f[1], f[2], f[3]]
-}
 /// `f[0..n] = v[0..n]`.
 fn put(f: &mut [f32], v: &[f32]) {
     f[..v.len()].copy_from_slice(v);
@@ -70,16 +65,6 @@ ops! {
     mgr_form_rect => |o, a, b, f| { form_rect(p(a), f); 0 };
     /// `a->GetFormID()`.
     mgr_form_id => |o, a, b, f| ul(form_call(p(a), F::FormId, 0, 0));
-}
-
-/// Forward pointer coordinates for a form update.
-pub(crate) fn form_floats(form: isize, call: F, f: &[f32]) {
-    let mut v = f4(f);
-    if call == F::UpdateMouseLocation {
-        v[2] = 0.0;
-        v[3] = 0.0;
-    }
-    direct::form_call_f(p(form), call, 0, 0, &mut v);
 }
 
 // ---- the typed shims' calls (lle_cpp.rs `shims!`'s `rust:` part)

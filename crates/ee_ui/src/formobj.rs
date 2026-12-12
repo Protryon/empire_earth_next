@@ -178,6 +178,7 @@ pub enum EeUiFormCall {
     Tab = 59,
     #[cfg(test)]
     UpdateHelpString = 61,
+    #[cfg(test)]
     UpdateMouseLocation = 62,
     #[cfg(test)]
     SetKeyboardCaptured = 63,
@@ -370,8 +371,6 @@ pub enum EeUiFormSlot {
     Deactivate = 1,
     /// `f` the rectangle.
     RelayoutForm = 3,
-    UpdateKeyboard = 5,
-    UpdateMouse = 6,
     Close = 8,
     CopyData = 9,
     Open = 12,
@@ -823,14 +822,6 @@ impl EeUiForm {
             S::Activate => C::Activate,
             S::Deactivate => C::Deactivate,
             S::RelayoutForm => C::RelayoutForm,
-            // Gameplay and the editor dispatch their own inputs. The plain
-            // layout form has no keyboard or pointer handlers.
-            #[cfg(not(test))]
-            S::UpdateKeyboard | S::UpdateMouse => return 0,
-            #[cfg(test)]
-            S::UpdateKeyboard => C::UpdateKeyboard,
-            #[cfg(test)]
-            S::UpdateMouse => C::UpdateMouse,
             S::Close => C::Close,
             S::CopyData => C::CopyData,
             S::Open => C::Open,
@@ -841,7 +832,7 @@ impl EeUiForm {
         let r = unsafe { self.call(call, a, b, f) };
         // the void members answer 0; the long ones their result
         match slot {
-            S::UpdateKeyboard | S::UpdateMouse | S::CopyData => r as i32 as isize,
+            S::CopyData => r as i32 as isize,
             _ => 0,
         }
     }
@@ -1517,6 +1508,7 @@ impl EeUiForm {
             }
             #[cfg(test)]
             C::UpdateHelpString => self.update_help_string(),
+            #[cfg(test)]
             C::UpdateMouseLocation => self.update_mouse_location(UiPoint { x: buf[0], y: buf[1] }),
             #[cfg(test)]
             C::SetKeyboardCaptured => self.set_keyboard_captured(a),
