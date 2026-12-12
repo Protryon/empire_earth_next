@@ -23,7 +23,7 @@ use ee_sim::scenario::fields::{
     EeScenarioConditionFields, EeScenarioEffectFields, EeScenarioObjectFields, EeScenarioTriggerFields,
 };
 
-use crate::screens::editor_players::{is_shown, SeplHost};
+use crate::screens::editor_players::SeplHost;
 
 // ---- the form's slots (`ee_screens_sefm_get` / `_set`)
 
@@ -34,7 +34,8 @@ pub const EE_SCREENS_SEFM_PANEL_BACKGROUND: u32 = 3;
 pub const EE_SCREENS_SEFM_FULL_BACKGROUND: u32 = 4;
 pub(crate) const MINIMAP_INDEX: u32 = 0;
 pub(crate) const MINIMAP_ID: u32 = 8;
-pub const EE_SCREENS_SEFM_PLAYER_COMBO: u32 = 6;
+pub(crate) const PLAYER_INDEX: u32 = 1;
+pub(crate) const PLAYER_ID: u32 = 0x149;
 /// Script row and ID of the status text that used to be a label.
 pub(crate) const STATUS_INDEX: u32 = 2;
 pub(crate) const STATUS_ID: u32 = 9;
@@ -42,7 +43,6 @@ pub(crate) const HELP_INDEX: u32 = 3;
 pub(crate) const HELP_ID: u32 = 0x10;
 /// The tab groups, by group (`kEditorTab*`): 12 .. 18.
 pub const EE_SCREENS_SEFM_GROUP: u32 = 12;
-pub const EE_SCREENS_SEFM_NEW_PLAYER_EVENT: u32 = 34;
 pub const EE_SCREENS_SEFM_WHEEL_ZOOM_EVENT: u32 = 35;
 pub const EE_SCREENS_SEFM_ZOOM_IN_EVENT: u32 = 36;
 pub const EE_SCREENS_SEFM_ZOOM_OUT_EVENT: u32 = 37;
@@ -108,9 +108,6 @@ pub const EE_SCREENS_SEFM_IDS_SE_MAP_NONE: u32 = 20009;
 /// The button texture (`textures\SE Buttons`, referenced), the edge scroll, the poll (500, started), the panel's
 /// bitmap (`textures\scenpart`) and the full view's background (`textures\Scenfull`) made into the five words at p0.
 pub const EE_SCREENS_SEFM_OP_BASICS: u32 = 800;
-/// The player combo box (0x149, 140 x 20 at the top left) at the index i0 with its selection's new player event
-/// (`EE_SCREENS_SE_NEW_PLAYER`); group 0, hidden -> the box into p0, the event into p1.
-pub const EE_SCREENS_SEFM_OP_PLAYER_COMBO: u32 = 802;
 /// The tab group i0 (`kEditorTab*`) made from the index *p1 (advanced) -> into p0 (NULL for another group).
 pub const EE_SCREENS_SEFM_OP_TAB_GROUP: u32 = 806;
 /// The quick save/load action (`EESEAQuickSaveLoad` over the scenario extension) -> into p0.
@@ -184,9 +181,6 @@ pub const EE_SCREENS_SEFM_OP_DRAW_PANEL: u32 = 844;
 pub const EE_SCREENS_SEFM_OP_KEY: u32 = 845;
 /// The terrain's grid mode stepped (backwards with i0 = 1).
 pub const EE_SCREENS_SEFM_OP_GRID: u32 = 847;
-/// -> the player tab p0's player count / the combo box p0's selection set to i0.
-pub const EE_SCREENS_SEFM_OP_PLAYER_COUNT: u32 = 848;
-pub const EE_SCREENS_SEFM_OP_COMBO_SELECT: u32 = 849;
 /// -> the mouse's location on the form into f0, f1.
 pub const EE_SCREENS_SEFM_OP_MOUSE: u32 = 851;
 /// -> the scenario's list i0 (`LIST_*`) count / its record i1's numbers (its `EeScenario*Fields`) into p0, NULL
@@ -533,7 +527,6 @@ impl EditorForm {
     /// The constructor's controls and events (after `SetRectangle`; the civilization and the music name are the
     /// shell's), the map tab checked last.
     pub fn build<H: EditorFormHost + ?Sized>(&self, h: &mut H) {
-        let mut index: u32 = 0;
         let mut basics = [0usize; 5];
         op(h, EE_SCREENS_SEFM_OP_BASICS, [basics.as_mut_ptr() as usize, self.shell, 0], [0; 4], [0.0; 4]);
         for (k, slot) in [
@@ -558,27 +551,8 @@ impl EditorForm {
         }
         self.set(EE_SCREENS_SEFM_LOAD_THREAD, 0);
 
-        // The simulation still addresses the first row by index.
-        debug_assert_eq!(index, MINIMAP_INDEX);
-        index += 1;
-
-        let mut event = 0usize;
-        let combo = make(
-            h,
-            EE_SCREENS_SEFM_OP_PLAYER_COMBO,
-            [self.shell, &mut event as *mut usize as usize],
-            [index as i32, 0, 0, 0],
-            [0.0; 4],
-        );
-        self.set(EE_SCREENS_SEFM_PLAYER_COMBO, combo);
-        self.set(EE_SCREENS_SEFM_NEW_PLAYER_EVENT, event);
-        index += 1;
-        // Preserve the load status index for the external script format.
-        debug_assert_eq!(index, STATUS_INDEX);
-        index += 1;
-        debug_assert_eq!(index, HELP_INDEX);
-        index += 1;
-
+        // The first four logical rows belong to the minimap, player, status and help.
+        let mut index = HELP_INDEX + 1;
         self.create_panels(h, &mut index);
         self.quick_action.store(make(h, EE_SCREENS_SEFM_OP_QUICK_ACTION, [0, 0], [0; 4], [0.0; 4]), Ordering::Relaxed);
         {
@@ -705,7 +679,6 @@ impl EditorForm {
             (EE_SCREENS_SEFM_ENABLE_MOUSE_EVENT, DEREF_EVENT),
             (EE_SCREENS_SEFM_DISABLE_MOUSE_EVENT, DEREF_EVENT),
             (EE_SCREENS_SEFM_EDGE_SCROLL, DEREF_SCROLL),
-            (EE_SCREENS_SEFM_NEW_PLAYER_EVENT, DEREF_EVENT),
             (EE_SCREENS_SEFM_PANEL_BACKGROUND, DEREF_BITMAP),
         ] {
             deref(h, self.get(slot), kind);
@@ -717,7 +690,6 @@ impl EditorForm {
         deref(h, self.get(EE_SCREENS_SEFM_BUTTON_TEXTURE), DEREF_TEXTURE);
         delete(h, self.get(EE_SCREENS_SEFM_POLL), 2);
         delete(h, self.get(EE_SCREENS_SEFM_FULL_BACKGROUND), 3);
-        delete(h, self.get(EE_SCREENS_SEFM_PLAYER_COMBO), 0);
         deref(h, self.get(EE_SCREENS_SEFM_ZOOM_IN_EVENT), DEREF_EVENT);
         deref(h, self.get(EE_SCREENS_SEFM_ZOOM_OUT_EVENT), DEREF_EVENT);
         deref(h, self.get(EE_SCREENS_SEFM_GRAB_SCROLL), DEREF_EVENT);
@@ -937,9 +909,7 @@ impl EditorForm {
                 op(h, EE_SCREENS_SEFM_OP_GRID, [0; 3], [i32::from(shift), 0, 0, 0], [0.0; 4]);
                 handled = true;
             }
-            let combo = self.get(EE_SCREENS_SEFM_PLAYER_COMBO);
-            if is_shown(h, combo) {
-                let players = self.get(EE_SCREENS_SEFM_GROUP + 5);
+            if self.model().player_selector.visible {
                 let alt = Self::key(h, EE_SCREENS_SEFM_KEY_ALT);
                 let mut player = 0;
                 for k in 0..8 {
@@ -951,8 +921,8 @@ impl EditorForm {
                     if alt & 2 != 0 {
                         player += 8;
                     }
-                    if player <= op(h, EE_SCREENS_SEFM_OP_PLAYER_COUNT, [players, 0, 0], [0; 4], [0.0; 4]) {
-                        op(h, EE_SCREENS_SEFM_OP_COMBO_SELECT, [combo, 0, 0], [player - 1, 0, 0, 0], [0.0; 4]);
+                    if self.model().player_selector.select((player - 1) as usize) {
+                        h.player_changed();
                     }
                     handled = true;
                 }

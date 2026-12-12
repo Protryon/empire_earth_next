@@ -40,17 +40,10 @@ fn button_sound(second: bool) -> u32 {
     (if second { EE_SCREENS_MF_SOUND_BUTTON2 } else { EE_SCREENS_MF_SOUND_BUTTON1 }) as u32
 }
 
-/// The scenario editor's player combo box's selection (`GetCurrentSelection`'s; 0 when it has none).
-fn editor_player<C: Cpp + ?Sized>(c: &mut C) -> u32 {
-    let mut s: u32 = 0;
-    c.sh_editor_player(OutUL::of(&mut s));
-    s
-}
-
 /// The tech tree of the editor's player (`EEShellTree`: the combo box's selection + 1 indexes the players).
 fn editor_tree<C: Cpp + ?Sized>(c: &mut C) -> usize {
-    let s = editor_player(c);
-    c.sh_player_tree(s as u32)
+    let s = c.sh_editor_player();
+    c.sh_player_tree(s)
 }
 
 /// `EEShellRotate`: the ghosts or the editor's selected units that can turn, turned to `angle`.

@@ -65,7 +65,7 @@ pub const EE_SCREENS_SEUN_OP_SHOW_UNIT: u32 = 324;
 /// The background p1 drawn on the form where the shell p0's panel rectangle overlaps the rectangle p2.
 pub const EE_SCREENS_SEUN_OP_DRAW: u32 = 325;
 /// The shell p1's panel rectangle set to (0, 0)-(224, 605) and added to the dirty rectangles of the manager of the
-/// control p0's form.
+/// editor form p0.
 pub const EE_SCREENS_SEUN_OP_DIRTY: u32 = 328;
 /// The list p0's selection -> it, -1 for none / its line count / the line i0 selected / its scroll at 0.
 pub const EE_SCREENS_SEUN_OP_LIST_SELECTION: u32 = 329;
@@ -330,9 +330,8 @@ pub struct UnitTab {
     /// Owning form for model updates even while the active editor changes.
     #[cfg_attr(test, allow(dead_code))]
     pub(crate) form: usize,
-    /// the C++ shell (its build tools) and the editor's player combo box
+    /// the C++ shell (its build tools)
     pub shell: usize,
-    pub players: usize,
     pub cargo_title: usize,
     model: crate::screens::editor_form::SharedEditorModel,
     pub unit_list: usize,
@@ -424,12 +423,11 @@ impl UnitTab {
         h: &mut H,
         shell: usize,
         form: usize,
-        players: usize,
         index: &mut u32,
         model: crate::screens::editor_form::SharedEditorModel,
     ) -> UnitTab {
         model.lock().unit_start = Some(*index);
-        let mut u = UnitTab { form, model, shell, players, ..UnitTab::default() };
+        let mut u = UnitTab { form, model, shell, ..UnitTab::default() };
         let font = EE_SCREENS_SEPL_FONT_SCREEN;
         let mut m = Maker { h, form, index: *index };
         u.cargo_title = m.make(label(0x3f3, EE_SCREENS_SEUN_IDS_CARGO, 260.0, 613.0, 225.0).font(font));
@@ -513,17 +511,18 @@ impl UnitTab {
     }
 
     /// The player the tab places for: 0 with World checked, else the player combo's line + 1.
-    pub fn current_player<H: SeplHost + ?Sized>(&self, h: &mut H) -> i32 {
-        if self.model.lock().unit_filters.world {
+    pub fn current_player(&self) -> i32 {
+        let state = self.model.lock();
+        if state.unit_filters.world {
             0
         } else {
-            selection(h, self.players) as i32 + 1
+            state.player_selector.index() as i32 + 1
         }
     }
 
     /// `PlaceWall`: the wall from the build tool's start to its end for the tab's player.
     pub fn place_wall<H: SeplHost + ?Sized>(&self, h: &mut H) {
-        let player = self.current_player(h);
+        let player = self.current_player();
         op(h, EE_SCREENS_SEUN_OP_PLACE_WALL, [self.shell, self.place_wall, 0], [player, 0, 0, 0], [0.0; 4]);
     }
 
@@ -552,7 +551,7 @@ impl UnitTab {
 
     /// `PlaceGate`: the gate on the build tool's tile and direction for the tab's player.
     pub fn place_gate<H: SeplHost + ?Sized>(&self, h: &mut H) {
-        let player = self.current_player(h);
+        let player = self.current_player();
         op(h, EE_SCREENS_SEUN_OP_PLACE_GATE, [self.shell, self.place_gate, 0], [player, 0, 0, 0], [0.0; 4]);
     }
 
@@ -592,9 +591,9 @@ impl UnitTab {
     /// placement ended and its ghosts cleared.
     pub fn leave<H: SeplHost + ?Sized>(&self, h: &mut H) {
         op(h, EE_SCREENS_SEUN_OP_GAME_VIEW, [0; 3], [0; 4], [0.0; 4]);
-        display(h, self.players, false);
-        op(h, EE_SCREENS_SEUN_OP_REDRAW, [self.players, 0, 0], [0; 4], [0.0; 4]);
-        op(h, EE_SCREENS_SEUN_OP_CLEAR_SELECTION, [self.players, 0, 0], [0; 4], [0.0; 4]);
+        self.model.lock().player_selector.visible = false;
+        op(h, EE_SCREENS_SEUN_OP_REDRAW, [0; 3], [0; 4], [0.0; 4]);
+        op(h, EE_SCREENS_SEUN_OP_CLEAR_SELECTION, [0; 3], [0; 4], [0.0; 4]);
         self.under_mouse.set(-1);
         if op(h, EE_SCREENS_SEUN_OP_MOVING, [self.move_unit, 0, 0], [0; 4], [0.0; 4]) != 0 {
             op(h, EE_SCREENS_SEUN_OP_CANCEL_MOVE, [self.move_unit, 0, 0], [0; 4], [0.0; 4]);
@@ -636,13 +635,13 @@ impl UnitTab {
     /// `Enter`: the game view right of the panel, the player combo under the owner radios (shown with Players
     /// checked), the panel's rectangle dirty, the class list refreshed.
     pub fn enter<H: SeplHost + ?Sized>(&self, h: &mut H) {
-        let y = 72.0; // Below the two 20px owner rows at y=30 and y=51.
         op(h, EE_SCREENS_SEUN_OP_GAME_VIEW, [0; 3], [1, 0, 0, 0], [0.0; 4]);
-        op(h, EE_SCREENS_SEPL_OP_SET_LOCATION, [self.players, 0, 0], [0; 4], [0.0, y, 0.0, 0.0]);
-        if !self.model.lock().unit_filters.world {
-            display(h, self.players, true);
+        {
+            let mut state = self.model.lock();
+            state.player_selector.origin = [0, 72];
+            state.player_selector.visible = !state.unit_filters.world;
         }
-        op(h, EE_SCREENS_SEUN_OP_DIRTY, [self.players, self.shell, 0], [0; 4], [0.0; 4]);
+        op(h, EE_SCREENS_SEUN_OP_DIRTY, [self.form, self.shell, 0], [0; 4], [0.0; 4]);
         self.refresh_unit_list(h);
     }
 
@@ -655,7 +654,7 @@ impl UnitTab {
         }
         self.cancel_builds(h);
         clear_ghosts(h, false);
-        let player = self.current_player(h);
+        let player = self.current_player();
         let (mut i, mut f) = ([player, line, 0, 0], [0.0f32; 4]);
         let id = h.op(EE_SCREENS_SEUN_OP_PLACE_INFO, [self.unit_list, 0, 0], &mut i, &mut f);
         if i[1] == 0 {
@@ -724,7 +723,7 @@ impl UnitTab {
         }
         self.cancel_builds(h);
         clear_ghosts(h, true);
-        display(h, self.players, layer != 0);
+        self.model.lock().player_selector.visible = layer != 0;
         let list = self.unit_list;
         op(h, EE_SCREENS_SEUN_OP_LIST_SORT, [list, 0, 0], [sort, 0, 0, 0], [0.0; 4]);
         op(h, EE_SCREENS_SEUN_OP_LIST_EMPTY, [list, 0, 0], [0; 4], [0.0; 4]);
@@ -791,7 +790,7 @@ impl UnitTab {
             if in_view(h) {
                 let buttons = mouse(h);
                 if buttons & EE_SCREENS_SEUN_MOUSE_L_PRESSED != 0 {
-                    let player = self.current_player(h);
+                    let player = self.current_player();
                     if self.placing.get() {
                         op(h, EE_SCREENS_SEUN_OP_PLACE_UNIT, [self.place_unit, 0, 0], [player, 0, 0, 0], [0.0; 4]);
                     } else {
@@ -871,7 +870,6 @@ mod tests {
                     let c = self.made[p[0] - 1];
                     *f = [c.x, c.y, c.x + c.w - 1.0, c.y + 20.0 - 1.0];
                 }
-                EE_SCREENS_SEPL_OP_COMBO_SELECTION => return 2,
                 EE_SCREENS_SEPL_OP_DISPLAY => return *self.mode.get(&p[0]).unwrap_or(&EE_SCREENS_SEPL_SHOWN),
                 EE_SCREENS_SEPL_OP_SET_DISPLAY => {
                     self.mode.insert(p[0], i[0]);
@@ -928,7 +926,9 @@ mod tests {
 
     fn tab(r: &mut Rec) -> UnitTab {
         let mut index = 55;
-        let u = UnitTab::new(r, 1, 2, 4000, &mut index, Default::default());
+        let u = UnitTab::new(r, 1, 2, &mut index, Default::default());
+        u.model.lock().player_selector.reset(3);
+        assert!(u.model.lock().player_selector.select(2));
         assert_eq!(index, 55 + 19 + 2);
         r.cargo_handle = u.cargo_list;
         u
@@ -1046,16 +1046,16 @@ mod tests {
         UnitFilter::World.select(&mut u.model.lock().unit_filters);
         u.refresh_unit_list(&mut r);
         assert!(r.listed.is_empty());
-        assert_eq!(r.mode[&u.players], EE_SCREENS_SEPL_HIDDEN);
-        assert_eq!(u.current_player(&mut r), 0);
+        assert!(!u.model.lock().player_selector.visible);
+        assert_eq!(u.current_player(), 0);
         UnitFilter::Players.select(&mut u.model.lock().unit_filters);
         for filter in UnitFilter::SORTS {
             r.log.clear();
             filter.select(&mut u.model.lock().unit_filters);
             u.refresh_unit_list(&mut r);
             assert_eq!(logged(&r, EE_SCREENS_SEUN_OP_LIST_SORT), [[u.get_sort_mode(), 0, 0, 0]]);
-            assert_eq!(r.mode[&u.players], EE_SCREENS_SEPL_SHOWN);
-            assert_eq!(u.current_player(&mut r), 3);
+            assert!(u.model.lock().player_selector.visible);
+            assert_eq!(u.current_player(), 3);
         }
     }
 

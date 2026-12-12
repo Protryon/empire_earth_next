@@ -683,7 +683,6 @@ pub(crate) fn sefmx(op: u32, p: [usize; 3], i: &mut [i32; 4], f: &[f32; 4]) -> O
             EE_SCREENS_SEFMX_POST_404 => post(p[0], 0x404, 0, 0),
             EE_SCREENS_SEFMX_POST_405 => post(p[0], 0x405, 0, 0),
             EE_SCREENS_SEFMX_THREAD_POST => post(p[0], i[0] as u32 as u32, p[2], 0),
-            EE_SCREENS_SEFMX_COMBO_SELECTED_BG => combo_selected_bg(p[0], [f[0], f[1], f[2]]),
             _ => return None,
         }
     }
@@ -871,7 +870,7 @@ pub(crate) fn seunx(op: u32, p: [usize; 3], i: &[i32; 4], f: &[f32; 4]) -> Optio
             }
             EE_SCREENS_SEUNX_PANEL_DIRTY => {
                 let tab = &*(cptr::<EeScreensSeUnitParts>(p[1] as usize));
-                let form = direct::with_fields(p[2] as Cpp, |r| r.mForm).unwrap_or(core::ptr::null_mut());
+                let form = p[2] as Cpp;
                 let mgr = form_manager(form as usize);
                 let r = tab.mPanelRectangle;
                 let mut buf = [r.bottom, r.left, r.right, r.top];
