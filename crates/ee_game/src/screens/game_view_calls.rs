@@ -27,7 +27,6 @@ pub(crate) fn view(c: &mut impl Cpp, group: u32, arg: u32) -> EeScreensGameView 
             v.rasterizer_count = c.gv_display_rasterizers();
             v.not_korean = c.gv_not_korean();
             v.pgs_page = c.gv_pgs_page();
-            v.pgs_screenshots = c.gv_pgs_screenshots();
             v.grab_scroll_speed = c.gv_grab_scroll_speed();
             v.settings_zoom_enabled = c.gv_settings_zoom();
             v.zoom_enabled = c.gv_zoom_enabled();

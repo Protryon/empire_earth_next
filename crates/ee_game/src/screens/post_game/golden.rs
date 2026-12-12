@@ -13,7 +13,10 @@
 
 use std::collections::{BTreeMap, VecDeque};
 
+use super::legacy::{dispatch, PostGame};
 use super::*;
+use crate::screens::menus::EE_SCREENS_TEXT_STRING;
+use std::sync::Mutex;
 
 const GOLDEN: &[u8] = include_bytes!("../golden_post_game.txt");
 

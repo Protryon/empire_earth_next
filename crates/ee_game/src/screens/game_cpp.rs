@@ -601,16 +601,6 @@ shims! {
     fn bitmap_set_corners(form: usize, control: u32, tlu: f32, tlv: f32, tru: f32, trv: f32, bru: f32, brv: f32, blu: f32, blv: f32) = scr_direct::bitmap_set_corners;
     fn button_text_player_colour(form: usize, control: u32, player: u32) = scr_direct::button_text_player_colour;
     fn label_text_player_colour(form: usize, control: u32, player: u32) = scr_direct::label_text_player_colour;
-    fn control_id(control: usize) -> u32 = scr_direct::control_id;
-    fn control_index(control: usize) -> u32 = scr_direct::control_index;
-    fn control_border(control: usize) -> u32 = scr_direct::control_border;
-    fn pgs_status_bar_new(id: u32, form: usize, index: u32, border: u32) -> usize = obj_direct::pgs_status_bar_new;
-    fn status_bar_clear_text(bar: usize) = scr_direct::status_bar_clear_text;
-    fn form_add_control(form: usize, control: usize, group: u32) = scr_direct::form_add_control;
-    fn control_string_id(form: usize, control: u32) -> u32 = scr_direct::control_string_id;
-    fn control_set_string_id(form: usize, control: u32, id: u32) = scr_direct::control_set_string_id;
-    fn bar_copy_text_style(form: usize, from: u32, to: u32) = scr_direct::bar_copy_text_style;
-    fn form_ui_bit_depth(form: usize) -> u32 = scr_direct::form_ui_bit_depth;
     fn form_screen(form: usize) -> u32 = scr_direct::form_screen;
     fn texture_load(name: EeScreensShimText, description: usize) -> usize = ui15a_direct::texture_load;
     fn texture_alpha_modulate(texture: usize) = obj_direct::texture_alpha_modulate;
@@ -622,12 +612,7 @@ shims! {
     fn texture_clamp(texture: usize) = obj_direct::texture_clamp;
     fn bitmap_new() -> usize = obj_direct::bitmap_new;
     fn bitmap_set_texture(bitmap: usize, texture: usize, screen: u32) = obj_direct::bitmap_set_texture;
-    fn bitmap_stretch_to_control(bitmap: usize, form: usize, control: u32, width: f32, height: f32, screen: u32) = obj_direct::bitmap_stretch_to_control;
-    fn ui_bitmap_new(id: u32, bitmap: usize, form: usize, rectangle: u32, index: u32) -> usize = obj_direct::ui_bitmap_new;
     fn bitmap_dereference(bitmap: usize) = obj_direct::ref_release;
-    fn spec_first_file(search: usize, pattern: EeScreensShimText, found: usize) -> i32 = fs_direct::spec_first_file;
-    fn spec_next_file(search: usize, found: usize) -> i32 = fs_direct::spec_next_file;
-    fn form_remove_control(form: usize, control: usize, flag: u32) = scr_direct::form_remove_control;
     fn control_delete(control: usize) = scr_direct::control_delete;
     fn pgs_campaign_first_from_civ() = es_direct::pgs_campaign_first_from_civ;
     fn pgs_campaign_description() = es_direct::pgs_campaign_description;
@@ -1548,7 +1533,6 @@ shims! {
     fn gv_display_rasterizers() -> u32 = es_direct::gv_display_rasterizers;
     fn gv_not_korean() -> bool = cpp_direct::gv_not_korean;
     fn gv_pgs_page() -> i32 = es_direct::gv_pgs_page;
-    fn gv_pgs_screenshots() -> bool = es_direct::gv_pgs_screenshots;
     fn gv_grab_scroll_speed() -> f32 = es_direct::gv_grab_scroll_speed;
     fn gv_settings_zoom() -> bool = scr_rec::gv_settings_zoom;
     fn gv_zoom_enabled() -> bool = es_direct::gv_zoom_enabled;
@@ -1835,9 +1819,6 @@ shims! {
     fn sc_ds_button_number(form: usize, control: u32) -> u32 = scr_direct::sc_ds_button_number;
     fn sc_ds_label_number(form: usize, control: u32) -> u32 = scr_direct::sc_ds_label_number;
     fn sc_pgs_set_page(page: i32) = scr_rec::sc_pgs_set_page;
-    fn sc_pgs_set_r(index: u32, value: f32) = es_direct::sc_pgs_set_r;
-    fn sc_pgs_apply_r(form: usize, control: u32) = scr_direct::sc_pgs_apply_r;
-    fn sc_pgs_is_bitmap(form: usize, control: u32) -> bool = obj_direct::sc_pgs_is_bitmap;
     fn sc_pgs_protocol() = ui15a_direct::sc_pgs_protocol;
     fn sc_preferences_save() -> i32 = cpp_direct::sc_preferences_save;
     // (the shim sweep: Rust called directly, by its symbol)
@@ -1889,7 +1870,6 @@ shims! {
     fn tp_le_boot_question(text: EeScreensShimText) = scr_direct::tp_le_boot_question;
     fn tp_ui_manager() -> usize = es_direct::tp_ui_manager;
     fn tp_go_question(manager: usize, yes: u32, text: EeScreensShimText) = scr_direct::tp_go_question;
-    fn tp_pgs_bar(form: usize, control: u32, text: EeScreensShimText) = scr_direct::tp_pgs_bar;
     fn tp_csel_form() = scr_direct::tp_csel_form;
     fn tp_pgs_campaign_get() = es_direct::tp_pgs_campaign_get;
     fn tp_pgs_file_name(text: EeScreensShimText) = str_direct::tp_pgs_file_name;

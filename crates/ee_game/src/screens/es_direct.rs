@@ -939,11 +939,6 @@ pub fn gv_pgs_page() -> i32 {
     records::settings().mLastOpenPostGameStatsPage as i32
 }
 
-/// `gGamePreferences.GetSettings().mTakeEndGameScreenshots`.
-pub fn gv_pgs_screenshots() -> bool {
-    records::settings().mTakeEndGameScreenshots
-}
-
 /// `gGamePreferences.mSettings.GetGrabScrollSpeed()`.
 pub fn gv_grab_scroll_speed() -> f32 {
     records::settings().mGrabScrollSpeed
@@ -1081,12 +1076,6 @@ pub fn tt_server_host(out: EeScreensShimOut) {
 /// `EEShimOutC(out, EEScratch<char[20]>(kScratchServerPort))`.
 pub fn tt_server_port(out: EeScreensShimOut) {
     out_c_string(out, plain::<[core::ffi::c_char; 20]>(S::kScratchServerPort) as *const core::ffi::c_char);
-}
-
-/// `EEScratch<float[4]>(kScratchPgsRectangle)[index & 3] = value`.
-pub fn sc_pgs_set_r(index: u32, value: f32) {
-    // SAFETY: the plain slot of four floats
-    unsafe { (*plain::<[f32; 4]>(S::kScratchPgsRectangle))[(index & 3) as usize] = value }
 }
 
 /// `ee_gamecpp_first_selected_unit(&EEScratch<EEComplexUnit*>(kScratchDsuUnit))`.

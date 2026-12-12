@@ -30,8 +30,7 @@ use crate::screens::menus::{
     EE_SCREENS_TEXT_MESSAGE, EE_SCREENS_TEXT_PLAYER,
 };
 use crate::screens::post_game::{
-    EE_SCREENS_TEXT_PGS_BAR, EE_SCREENS_TEXT_PGS_CAMPAIGN_LOAD, EE_SCREENS_TEXT_PGS_CAMPAIGN_NAME,
-    EE_SCREENS_TEXT_PGS_SERVER,
+    EE_SCREENS_TEXT_PGS_CAMPAIGN_LOAD, EE_SCREENS_TEXT_PGS_CAMPAIGN_NAME, EE_SCREENS_TEXT_PGS_SERVER,
 };
 use crate::screens::save_load::{
     EE_SCREENS_TEXT_LOAD_SAVED_NAME, EE_SCREENS_TEXT_LOAD_SCENARIO_NAME, EE_SCREENS_TEXT_SAVE_ACTION,
@@ -292,10 +291,6 @@ pub(crate) fn put<C: Cpp + ?Sized>(c: &mut C, form: usize, which: u32, arg: u32,
             0
         }
         // the post-game summary's (post_game.rs)
-        EE_SCREENS_TEXT_PGS_BAR => {
-            c.tp_pgs_bar(form, arg, t);
-            0
-        }
         EE_SCREENS_TEXT_PGS_CAMPAIGN_LOAD => {
             // the campaign select form made, its manager kept for Exit, the campaign loaded
             c.tp_csel_form();
@@ -438,7 +433,6 @@ mod tests {
             EE_SCREENS_TEXT_LE_MAP_TYPE,
             EE_SCREENS_TEXT_LE_SEND_MAP_TYPE,
             EE_SCREENS_TEXT_LE_BOOT_QUESTION,
-            EE_SCREENS_TEXT_PGS_BAR,
             EE_SCREENS_TEXT_PGS_CAMPAIGN_NAME,
             EE_SCREENS_TEXT_CE_TRANSLATE,
         ] {

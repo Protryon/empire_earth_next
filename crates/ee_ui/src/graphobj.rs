@@ -1,25 +1,13 @@
-//! `UIGraph`, `UILineGraph` and the post-game summary's `EEUIPGSLineGraph` as one whole Rust object (R6 game
-//! screens B, round 3).
-//!
-//! The three C++ classes were a control that draws a `UGraph` (a grid, its values, a title and axis labels, zoomed
-//! by a scale), the line graph that draws each enabled series as segments, and the summary's line graph with 31
-//! stored graphs and its own value formats. They are one class now (`lle/UIGraph.h`): a C++ shell whose methods
-//! forward to [`ee_ui_graph_call`] and whose host ([`EeUiOp`]s: the base control's, the texts', a line's) is the
-//! only way out. This object holds every member: the texts (C++ `GEText`s by address), the rectangles, the zoom, the
-//! flags, the shown graph and its copy for drawing, and for the summary the stored graphs (its 31, then the 8 its
-//! form manager kept: `EEPGSFormManager`'s graphs live here now). A graph is a [`UiGraph`]: `ee_util`'s series and
-//! range and the three strings `UGraph` kept in C++.
-//!
-//! The arithmetic (the layout, the zoom, the grid, the clipped series) is `graph.rs`'s, pinned by its golden; the
-//! order of the calls out is the C++'s, pinned by `golden_graphobj.txt` (`graphobj_tests.rs`).
-//!
-//! The screens' Rust reaches the summary's graphs through [`EeUiGraph::graph_at`] (`direct::graph`), where the C++
-//! host's cases used to.
+//! Toolkit line graphs hold a displayed graph and a copy for drawing. Layout, zoom, grid and clipping
+//! live in `graph.rs`. Only the C++ host replay needs the extra stored graphs of `EEUIPGSLineGraph`.
+//! The game renders its post-game summary in iced from statistics.
 
 use core::ffi::{c_int, c_void};
 use std::sync::{Arc, Mutex};
 
-use ee_base::util::graph::{EeUtilColor, EeUtilGraph, EeUtilPoint, EeUtilSeries};
+#[cfg(test)]
+use ee_base::util::graph::{EeUtilColor, EeUtilSeries};
+use ee_base::util::graph::{EeUtilGraph, EeUtilPoint};
 
 use crate::graph::{self, GraphAxis, GraphHost, GraphRange, GraphText, GraphTexts, SeriesHost, SeriesListHost};
 use crate::obj::{read_buf, EeUiHostFn, EeUiOp as Op, Host};
@@ -53,8 +41,10 @@ pub enum EeUiGraphCall {
     SetLabelYAxis = 11,
     /// The summary's `AddGraphSeries`: a series of the `c` (time, value) pairs of `long`s at `b`, in the colour
     /// `f[0..3]`, added to the stored graph `a`.
+    #[cfg(test)]
     AddGraphSeries = 12,
     /// The summary's `ShowGraph(a)` ([`EeUiGraph::show_graph`]).
+    #[cfg(test)]
     ShowGraph = 13,
 }
 
@@ -65,6 +55,7 @@ pub enum EeUiGraphKind {
     /// `UILineGraph`: values as `"%.2f"`, no stored graphs.
     Line = 0,
     /// `EEUIPGSLineGraph`: values through the format the game gave, the summary's 31 + 8 stored graphs.
+    #[cfg(test)]
     PostGame = 1,
 }
 
@@ -87,10 +78,13 @@ pub struct UiGraph {
 unsafe impl Send for UiGraph {}
 
 /// The summary's stored graphs: its line graph's 31, then its form manager's 8.
+#[cfg(test)]
 const STORED_GRAPHS: usize = 31;
+#[cfg(test)]
 const MANAGER_GRAPHS: usize = 8;
 /// The index of the shown graph in [`EeUiGraph::graph_at`] (the summary's numbering: 0..30 stored, 31 shown,
 /// 32..39 the form manager's).
+#[cfg(test)]
 pub const EE_UI_GRAPH_SHOWN: u32 = 31;
 
 /// The texts, by slot.
@@ -143,6 +137,7 @@ pub struct EeUiGraph {
     s: Mutex<State>,
     graph: Mutex<UiGraph>,
     copied: Mutex<UiGraph>,
+    #[cfg(test)]
     stored: Mutex<Vec<UiGraph>>,
 }
 
@@ -182,6 +177,7 @@ impl EeUiGraph {
     /// 0..10, the plot area the control's rectangle, no texts yet.
     pub fn new(host: Host, kind: EeUiGraphKind, format: EeUiGraphFormatFn) -> Self {
         let rect = host.rect();
+        #[cfg(test)]
         let stored = match kind {
             EeUiGraphKind::Line => Vec::new(),
             EeUiGraphKind::PostGame => vec![UiGraph::default(); STORED_GRAPHS + MANAGER_GRAPHS],
@@ -219,6 +215,7 @@ impl EeUiGraph {
             }),
             graph: Mutex::new(UiGraph::default()),
             copied: Mutex::new(UiGraph::default()),
+            #[cfg(test)]
             stored: Mutex::new(stored),
         }
     }
@@ -249,6 +246,7 @@ impl EeUiGraph {
     /// The graph `index` in the summary's numbering (0..30 stored, [`EE_UI_GRAPH_SHOWN`] the shown one, 32..39 the
     /// form manager's; a line graph has only the shown one) handed to `f`; `None` for another index. `f` must not
     /// call into the graph.
+    #[cfg(test)]
     pub fn graph_at<R>(&self, index: u32, f: impl FnOnce(&mut UiGraph) -> R) -> Option<R> {
         let index = index as usize;
         if index == EE_UI_GRAPH_SHOWN as usize {
@@ -260,6 +258,7 @@ impl EeUiGraph {
     }
 
     /// The summary's `ShowGraph(index)`: the stored graph shown, the control dirty.
+    #[cfg(test)]
     pub fn show_graph(&self, index: u32) {
         let Some(g) = self.graph_at(index, |g| g.clone()) else {
             return;
@@ -277,6 +276,7 @@ impl EeUiGraph {
     }
 
     /// The summary's form manager's graphs back to empty ones (a new `EEPGSFormManager` came with them).
+    #[cfg(test)]
     pub fn reset_manager_graphs(&self) {
         let mut stored = self.stored.lock().unwrap_or_else(|e| e.into_inner());
         for g in stored.iter_mut().skip(STORED_GRAPHS) {
@@ -506,6 +506,7 @@ impl EeUiGraph {
     }
 
     /// The summary's `AddGraphSeries`: the points (time, value) as a series in `color`, added to stored graph `index`.
+    #[cfg(test)]
     pub fn add_graph_series(&self, index: u32, points: &[(i32, i32)], color: [f32; 3]) {
         let mut series = EeUtilSeries::default();
         for &(x, y) in points {
@@ -518,9 +519,11 @@ impl EeUiGraph {
     /// One inward call.
     ///
     /// # Safety
-    /// `f` is NULL or four live floats; for [`EeUiGraphCall::AddGraphSeries`], `b` points at `c` pairs of `long`.
+    /// `f` is NULL or four live floats; for the replay's `AddGraphSeries`, `b` points at `c` pairs of `long`.
     pub unsafe fn call(&self, call: EeUiGraphCall, a: isize, b: isize, c: isize, f: *mut f32) -> isize {
         use EeUiGraphCall as C;
+        #[cfg(not(test))]
+        let _ = (b, c);
         // SAFETY: the contract
         let v = unsafe { read_buf(f) };
         match call {
@@ -544,7 +547,9 @@ impl EeUiGraph {
             C::ZoomOut => self.zoom(false),
             C::SetLabelXAxis => self.set_label_x(a != 0),
             C::SetLabelYAxis => self.set_label_y(a != 0),
+            #[cfg(test)]
             C::ShowGraph => self.show_graph(a as u32),
+            #[cfg(test)]
             C::AddGraphSeries => {
                 let points: Vec<(i32, i32)> = if b == 0 || c <= 0 {
                     Vec::new()

@@ -39,9 +39,9 @@ use crate::screens::main_game_options::{
     EE_SCREENS_GAME_GO_USER_PAUSED,
 };
 use crate::screens::menus::*;
-use crate::screens::post_game::{
-    EE_SCREENS_GAME_PGS_PAGE, EE_SCREENS_GAME_PGS_SCREENSHOTS, EE_SCREENS_TEXT_PGS_CAMPAIGN, EE_SCREENS_TEXT_PGS_NAME,
-};
+#[cfg(test)]
+use crate::screens::post_game::EE_SCREENS_GAME_PGS_SCREENSHOTS;
+use crate::screens::post_game::{EE_SCREENS_GAME_PGS_PAGE, EE_SCREENS_TEXT_PGS_CAMPAIGN, EE_SCREENS_TEXT_PGS_NAME};
 use crate::screens::save_load::{
     EE_SCREENS_GAME_CTS_PROCESSED, EE_SCREENS_GAME_FREE_CAMERA, EE_SCREENS_GAME_MULTIPLAYER_SESSION,
     EE_SCREENS_GAME_SAVED_MAIN_FORM, EE_SCREENS_GAME_SCREEN_ACTIVE, EE_SCREENS_TEXT_LOAD_SAVED_NAME,
@@ -124,8 +124,10 @@ pub struct EeScreensGameView {
     /// `gDisplayRasterizers.size()`.
     pub rasterizer_count: u32,
     pub not_korean: bool,
-    /// The settings' `mLastOpenPostGameStatsPage`, `mTakeEndGameScreenshots`, `GetGrabScrollSpeed()`, `mZoomEnabled`.
+    /// The settings' `mLastOpenPostGameStatsPage`, `GetGrabScrollSpeed()`, `mZoomEnabled`.
     pub pgs_page: i32,
+    /// Preserve the recorded settings layout for the C++ host replay.
+    #[cfg(test)]
     pub pgs_screenshots: bool,
     pub grab_scroll_speed: f32,
     pub settings_zoom_enabled: bool,
@@ -227,11 +229,12 @@ pub(crate) enum Sound {
 /// The group (and its argument) a read op is answered from; `None` for an op the view does not answer.
 pub(crate) fn group_of(op: u32) -> Option<(u32, u32)> {
     let g = match op {
+        #[cfg(test)]
+        EE_SCREENS_GAME_PGS_SCREENSHOTS => EE_SCREENS_VIEW_SETTINGS,
         EE_SCREENS_GAME_CURRENT_RASTERIZER
         | EE_SCREENS_GAME_RASTERIZER_COUNT
         | EE_SCREENS_GAME_NOT_KOREAN
         | EE_SCREENS_GAME_PGS_PAGE
-        | EE_SCREENS_GAME_PGS_SCREENSHOTS
         | EE_SCREENS_GAME_CAM_GRAB_SPEED
         | EE_SCREENS_GAME_CAM_ZOOM_ENABLED
         | EE_SCREENS_GAME_DIFFICULTY
@@ -280,6 +283,7 @@ pub(crate) fn value(op: u32, a: u32, v: &EeScreensGameView) -> u32 {
         EE_SCREENS_GAME_RASTERIZER_COUNT => v.rasterizer_count,
         EE_SCREENS_GAME_NOT_KOREAN => b(v.not_korean),
         EE_SCREENS_GAME_PGS_PAGE => v.pgs_page as u32,
+        #[cfg(test)]
         EE_SCREENS_GAME_PGS_SCREENSHOTS => b(v.pgs_screenshots),
         EE_SCREENS_GAME_CAM_GRAB_SPEED => v.grab_scroll_speed.to_bits(),
         // (a: the wheel's gZoomEnabled, else the settings')

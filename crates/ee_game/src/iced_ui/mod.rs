@@ -345,7 +345,7 @@ impl ScreenId {
             ScreenId::ScenarioPicker => s.mIcedScenarioPicker,
             ScreenId::PauseMenu => s.mIcedPauseMenu,
             ScreenId::ChatLog => s.mIcedChatLog,
-            ScreenId::PostGame => s.mIcedPostGame,
+            ScreenId::PostGame => return true, // the summary always lives on the screen stack
             ScreenId::CivBuilder | ScreenId::CivName | ScreenId::CivSave | ScreenId::CivLoad => s.mIcedCivBuilder,
             ScreenId::Hud => s.mIcedHud,
             ScreenId::SaveGame => s.mIcedSaveGame,
