@@ -433,33 +433,121 @@ pub fn internet_is_moderator() -> bool {
     me != 0 && modelobj::call(me, MC::ClientModerator, 0, 0, 0) != 0
 }
 
-/// The players in the current Internet routing room, in list order.
-pub fn internet_players() -> Vec<LanClient> {
-    if !is_open() {
+/// An Internet room on the current routing server. A game group is never a chat room.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct InternetRoom {
+    pub id: u16,
+    pub name: String,
+    pub users: u16,
+    pub capacity: u16,
+    pub password: bool,
+}
+
+fn internet_route() -> Option<crate::routelogic::RouteLogicRef> {
+    if !on_internet_screen() {
+        return None;
+    }
+    crate::logicshell::made_route(crate::lobbyprv::logic(crate::lobbyprv::Logic::Routing)?)
+}
+
+pub(crate) fn chat_room(group: isize) -> Option<InternetRoom> {
+    if group == 0 {
+        return None;
+    }
+    let kind = crate::model::group_kind(modelobj::get(group, MF::GroupFlags) as u32);
+    if !kind.chat {
+        return None;
+    }
+    Some(InternetRoom {
+        id: modelobj::get(group, MF::GroupId) as u16,
+        name: modelobj::text(group, ModelText::GroupName).to_string(),
+        users: modelobj::get(group, MF::GroupNumClients) as u16,
+        capacity: modelobj::get(group, MF::GroupMaxClients) as u16,
+        password: kind.password,
+    })
+}
+
+/// Chat rooms in server order, without retaining model handles in the view.
+pub fn internet_rooms() -> Vec<InternetRoom> {
+    let Some(route) = internet_route() else { return Vec::new() };
+    let server = route.call(crate::routelogic::EeWonRouteLogicCall::Field, 0, 0);
+    if server == 0 {
         return Vec::new();
     }
-    let Some(list) = crate::lobbyprv::route_call(crate::routelogic::EeWonRouteLogicCall::ClientList, 0, 0) else {
-        return Vec::new();
-    };
+    (0..modelobj::call(server, MC::ServerGroupCount, 0, 0, 0))
+        .filter_map(|i| chat_room(modelobj::call(server, MC::ServerGroupAt, i, 0, 0)))
+        .collect()
+}
+
+/// Ignore a click if the group disappeared or its id was reused after the snapshot.
+pub fn internet_join_room(id: u32, name: &str) {
+    let (Some(route), Ok(id)) = (internet_route(), u16::try_from(id)) else { return };
+    let server = route.call(crate::routelogic::EeWonRouteLogicCall::Field, 0, 0);
+    if server == 0 || id == u16::MAX {
+        return;
+    }
+    let group = modelobj::call(server, MC::ServerGroup, id as isize, 0, 0);
+    if chat_room(group).is_some_and(|room| room.name == name) {
+        route.join_selected_room(server, id);
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct InternetPlayer {
+    pub id: ClientId,
+    pub name: String,
+    pub is_me: bool,
+    pub friend: bool,
+    pub muted: bool,
+    pub ignored: bool,
+    pub moderator: bool,
+}
+
+/// The players in the current Internet routing room, in list order.
+pub fn internet_players() -> Vec<InternetPlayer> {
+    use crate::routelogic::EeWonRouteLogicCall as Call;
+    let Some(route) = internet_route() else { return Vec::new() };
+    let list = route.call(Call::ClientList, 0, 0);
     if list == 0 {
         return Vec::new();
     }
-    let me = crate::lobbyprv::route_call(crate::routelogic::EeWonRouteLogicCall::MyClient, 0, 0).unwrap_or(0);
+    let me = route.call(Call::MyClient, 0, 0);
     (0..modelobj::call(list, MC::ListCount, 0, 0, 0))
         .map(|i| modelobj::call(list, MC::ListAt, i, 0, 0))
         .filter(|&c| c != 0)
-        .map(|c| {
-            let ping = modelobj::call(c, MC::ClientPing, 0, 0, 0) as u16;
-            LanClient {
-                id: ClientId(modelobj::get(c, MF::ClientId) as u16),
-                name: modelobj::text(c, ModelText::ClientName).to_string(),
-                captain: modelobj::get(c, MF::ClientGameCaptain) != 0,
-                ready: modelobj::call(c, MC::ClientIsReady, 0, 0, 0) != 0,
-                ping: (ping < 0xfffe).then_some(ping),
-                is_me: c == me,
-            }
-        })
+        .map(|c| internet_player(c, me))
         .collect()
+}
+
+pub(crate) fn internet_player(c: isize, me: isize) -> InternetPlayer {
+    InternetPlayer {
+        id: ClientId(modelobj::get(c, MF::ClientId) as u16),
+        name: modelobj::text(c, ModelText::ClientName).to_string(),
+        is_me: c == me,
+        friend: modelobj::get(c, MF::ClientIsFriend) != 0,
+        ignored: modelobj::get(c, MF::ClientIgnored) != 0,
+        muted: modelobj::call(c, MC::ClientMuted, 0, 0, 0) != 0,
+        moderator: modelobj::call(c, MC::ClientModerator, 0, 0, 0) != 0,
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum InternetPlayerAction {
+    AddFriend,
+    Ignore(bool),
+}
+
+/// Only resolve the selected player on the lobby thread. The list may have changed since the click.
+pub fn internet_player_action(id: ClientId, name: &str, action: InternetPlayerAction) {
+    let Some(route) = internet_route() else { return };
+    let list = route.call(crate::routelogic::EeWonRouteLogicCall::ClientList, 0, 0);
+    if list == 0 {
+        return;
+    }
+    let client = modelobj::call(list, MC::ListFind, id.0 as isize, 0, 0);
+    if client != 0 && modelobj::text(client, ModelText::ClientName).to_string() == name {
+        route.selected_player_action(client, action);
+    }
 }
 
 /// Logs out of the Internet routing server and returns to the login screen.

@@ -510,7 +510,10 @@ fn player_actions_admin_moderation_and_bad_user_list() {
 
     // Select Troublemaker (idx 2)
     s.update(Message::SelectPlayer(2));
-    assert_eq!(s.update(Message::AddSelectedFriend), vec![WonInternetAction::AddFriend("Troublemaker".into())]);
+    assert_eq!(
+        s.update(Message::AddSelectedFriend),
+        vec![WonInternetAction::AddFriend { player_id: 3, player_name: "Troublemaker".into() }]
+    );
     assert!(s.snapshot().players[2].is_friend);
 
     assert_eq!(
@@ -1144,4 +1147,29 @@ fn layout_fits_viewport_at_800x600_and_1920x1080() {
     crate::iced_ui::golden::assert_layout_at_800x600_and_1920x1080("won_internet_lobby", |size| {
         lobby.view::<Cpu>(size)
     });
+}
+
+#[test]
+fn lobby_refresh_tracks_identities_and_drops_reused_ids() {
+    let mut lobby = sample_lobby_snapshot(true);
+    lobby.selected_player = Some(2);
+    lobby.selected_room = Some(0);
+    lobby.selected_game = Some(0);
+    let mut screen = WonRootScreen::new(Assets::synthetic(), lobby.clone());
+    lobby.players.swap(0, 2);
+    lobby.rooms.swap(0, 1);
+    lobby.games.swap(0, 1);
+    screen.refresh_snapshot(lobby.clone());
+    assert_eq!(screen.snapshot().selected_player, Some(0));
+    assert_eq!(screen.snapshot().selected_room, Some(1));
+    assert_eq!(screen.snapshot().selected_game, Some(1));
+    lobby.players[0].name = "Other".into();
+    lobby.rooms.remove(1);
+    lobby.games[1].id = u32::MAX;
+    screen.refresh_snapshot(lobby);
+    assert_eq!(screen.snapshot().selected_player, None);
+    assert_eq!(screen.snapshot().selected_room, None);
+    assert_eq!(screen.snapshot().selected_game, None);
+    assert!(screen.update(Message::ToggleIgnoreSelected).is_empty());
+    assert!(screen.update(Message::AddSelectedFriend).is_empty());
 }

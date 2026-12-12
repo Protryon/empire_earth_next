@@ -148,7 +148,16 @@ impl won_internet::WonInternetHost for LiveWonInternetHost {
     }
 
     fn rooms(&mut self) -> Vec<won_internet::WonRoomRow> {
-        Vec::new()
+        ee_won_lobby::lanview::internet_rooms()
+            .into_iter()
+            .map(|room| won_internet::WonRoomRow {
+                id: room.id.into(),
+                name: room.name,
+                user_count: room.users,
+                max_users: room.capacity,
+                has_password: room.password,
+            })
+            .collect()
     }
 
     fn games(&mut self) -> Vec<won_internet::WonGameRow> {
@@ -161,10 +170,10 @@ impl won_internet::WonInternetHost for LiveWonInternetHost {
             .map(|c| won_internet::WonPlayerRow {
                 id: c.id.0,
                 name: c.name,
-                is_friend: false,
-                is_muted: false,
-                is_ignored: false,
-                is_moderator: false,
+                is_friend: c.friend,
+                is_muted: c.muted,
+                is_ignored: c.ignored,
+                is_moderator: c.moderator,
                 is_local: c.is_me,
             })
             .collect()
@@ -300,17 +309,29 @@ pub(in super::super) fn dispatch_won_internet_action(action: won_internet::Actio
         won_internet::Action::DeclineTou | won_internet::Action::CloseCredits => {
             ee_won_lobby::lanview::end_dialog(false);
         }
+        won_internet::Action::JoinRoom { room_id, room_name } => {
+            ee_won_lobby::lanview::internet_join_room(room_id, &room_name)
+        }
+        won_internet::Action::AddFriend { player_id, player_name } => ee_won_lobby::lanview::internet_player_action(
+            ee_won_lobby::lanview::ClientId(player_id),
+            &player_name,
+            ee_won_lobby::lanview::InternetPlayerAction::AddFriend,
+        ),
+        won_internet::Action::ToggleIgnore { player_id, player_name, ignored } => {
+            ee_won_lobby::lanview::internet_player_action(
+                ee_won_lobby::lanview::ClientId(player_id),
+                &player_name,
+                ee_won_lobby::lanview::InternetPlayerAction::Ignore(ignored),
+            )
+        }
         won_internet::Action::SelectRootTab(_)
         | won_internet::Action::OpenOptions
         | won_internet::Action::Login { .. }
         | won_internet::Action::CreateAccount { .. }
-        | won_internet::Action::JoinRoom { .. }
         | won_internet::Action::CreateRoom { .. }
         | won_internet::Action::JoinGame { .. }
         | won_internet::Action::SendRoomChat(_)
         | won_internet::Action::SendWhisper { .. }
-        | won_internet::Action::AddFriend(_)
-        | won_internet::Action::ToggleIgnore { .. }
         | won_internet::Action::AdminAction { .. }
         | won_internet::Action::RemoveBadUser(_) => {}
     }
