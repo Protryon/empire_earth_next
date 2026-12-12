@@ -56,6 +56,15 @@ pub(crate) struct WorldForm {
 // lock, so a handler may change the stack or release its own form.
 static FORMS: Mutex<BTreeMap<usize, Arc<WorldForm>>> = Mutex::new(BTreeMap::new());
 
+pub(crate) fn by_id(id: u32) -> *mut c_void {
+    FORMS
+        .lock()
+        .unwrap()
+        .values()
+        .find(|form| form.id == id)
+        .map_or(core::ptr::null_mut(), |form| core::ptr::with_exposed_provenance_mut(form.address))
+}
+
 pub(crate) fn get(form: *mut c_void) -> Option<Arc<WorldForm>> {
     FORMS.lock().unwrap().get(&(form as usize)).cloned()
 }
