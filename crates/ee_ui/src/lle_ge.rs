@@ -919,15 +919,6 @@ ops! {
         );
         0
     };
-    /// `new UIHotKey` (static `sHotKey` table).
-    hk_new => |o, a, b, c, d, f| {
-        crate::lle_make::hot_key_new() as isize
-    };
-    /// `delete (UIHotKey*)a` (static `sHotKey` table).
-    hk_delete => |o, a, b, c, d, f| {
-        crate::lle_make::hot_key_delete(a as *mut c_void);
-        0
-    };
     /// `*LBS->mCopiedText = *LBS->mText`.
     lbs_copy_text => |o, a, b, c, d, f| {
         ee_render::ge::smallobj::ee_ge_text_assign(plain(direct::list_text(o, 1)), plain(direct::list_text(o, 0)));

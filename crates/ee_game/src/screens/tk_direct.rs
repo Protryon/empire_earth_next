@@ -738,13 +738,13 @@ pub(crate) fn mm_draw_line(map: usize, line: u32) -> i64 {
 
 // ---- the main group's hot keys (a UIHotKey: registered in ee_ui::direct)
 
-use ee_ui::hotkeyobj::EeUiHotKeyCall as Hk;
+use ee_base::input::hotkeyobj::EeUiHotKeyCall as Hk;
 
 fn hot_key_call(key: usize, call: Hk, a: isize, b: isize) {
-    direct::hotkey_call(key as Cpp, call, a, b);
+    ee_base::input::hotkeyobj::hotkey_call(key as Cpp, call, a, b);
 }
 pub(crate) fn mg_hot_key_always_fire(key: usize) {
-    if let Some(k) = direct::hotkey(key as Cpp) {
+    if let Some(k) = ee_base::input::hotkeyobj::hotkey(key as Cpp) {
         k.set_always_fire(true);
     }
 }

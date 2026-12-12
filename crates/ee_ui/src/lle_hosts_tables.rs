@@ -271,22 +271,6 @@ tables! {
         LineCreate => x ge::line_create_plain,
         LineDelete => x ge::line_delete,
     }
-    /// the hot keys' calls out (the keyboard's entities, the events, new and delete; the object the record)
-    hotkey {
-        HkValue => x input::entity_value,
-        HkDoublePressed => x input::entity_double_pressed,
-        HkJustPressed => x input::entity_just_pressed,
-        HkJustUnpressed => x input::entity_just_unpressed,
-        HkKeyboardState => x input::keyboard_modifiers,
-        HkModifierState => x input::modifier_of,
-        HkKeyIndex => x input::entity_index,
-        HkProcess => x chains::hk_process,
-        HkNew => x crate::lle_cpp::gecalls::hk_new,
-        HkDelete => x crate::lle_cpp::gecalls::hk_delete,
-        HkEntity => x hotkey_entity,
-        HkEntityResult => x hotkey_entity_result,
-        HkEventCall => x hotkey_event_call,
-    }
     /// the text label's own ops (the strings, the scroll bar, the polls, its virtuals)
     label {
         StringNew => x crate::lle_cpp::gecalls::label_string_new,

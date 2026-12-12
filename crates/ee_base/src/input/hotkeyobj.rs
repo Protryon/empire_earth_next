@@ -1,25 +1,62 @@
-//! `UIHotKey` whole in Rust: [`EeUiHotKey`] holds the hot key's state behind a mutex and is registered in
-//! [`crate::direct`] as [`HotKeyRef`] (`Arc<EeUiHotKey>`). Every method runs here: construction, copy, event
-//! setters, `SetModifier`, `SetKey`, `CalculateKeyCount`, `FireEvents` and release; the shared table (`sHotKey`) is
-//! a Rust list `CreateHotKeys` fills and `DeleteHotKeys` empties. The logic is in `hotkey.rs` (pinned by goldens);
-//! this object is its host.
-//!
-//! Every call out is an [`EeUiOp`] (570..581) on the object's host: the keys' questions, the keyboard's entities,
-//! the events' calls and the hot keys' creation/deletion. No mutex guard is held across any host call.
+//! Live keyboard shortcuts, their event slots and the database table. Each handle names an Arc owned by
+//! the input registry until destruction. Lookups clone the Arc before invoking any event or keyboard code.
+//! The host supplies the keyboard and event operations used by both database keys and form-local copies.
 
 use core::ffi::c_void;
+use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex};
 
-#[cfg(not(test))]
-use crate::hotkey::CreateHost;
-use crate::hotkey::{self, EventCall, EventSlotHost, FireHost, HotKeyEvent, KeysHost, KEY_SLOT};
-#[cfg(not(test))]
-use crate::lle_cpp::Cpp as _;
-use crate::obj::{EeUiHostFn, EeUiOp as Op, Host};
+use super::hotkey::{self, CreateHost, EventCall, EventSlotHost, FireHost, HotKeyEvent, KeysHost, KEY_SLOT};
+
+/// Operations on the keyboard and the attached events. Numeric values are the original replay trace IDs.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[repr(u32)]
+pub enum HotKeyOp {
+    /// *Pure*: entity `a`'s `GetValue()`.
+    HkValue = 570,
+    /// *Pure*: entity `a`'s `JustDoublePressed()`.
+    HkDoublePressed = 571,
+    /// *Pure*: entity `a`'s `JustPressed()`.
+    HkJustPressed = 572,
+    /// *Pure*: entity `a`'s `JustUnpressed()`.
+    HkJustUnpressed = 573,
+    /// *Pure*: `gISKeyboard->GetModifierState()`.
+    HkKeyboardState = 574,
+    /// *Pure*: `ISKeyboard::ComputeModifierState(a)`.
+    HkModifierState = 575,
+    /// *Pure*: entity `a`'s `GetIndex()`.
+    HkKeyIndex = 576,
+    /// *Pure*: the entity `gISKeyboard->GetEntity(a, ...)` gives (NULL for a code without a key).
+    HkEntity = 577,
+    /// Event `a`'s `Uninitialize()` (b 0), `Dereference()` (1), `Reference()` (2) or `Initialize()` (3).
+    HkEventCall = 578,
+    /// Event `a`'s `ProcessEvent(the form, this hot key)`.
+    HkProcess = 579,
+    /// *Pure*: `gISKeyboard->GetEntity(a, ...)`'s result.
+    HkEntityResult = 582,
+}
+
+use HotKeyOp as Op;
+pub type HotKeyHost = fn(*mut c_void, HotKeyOp, isize, isize) -> isize;
+
+static LIVE: Mutex<BTreeMap<usize, HotKeyRef>> = Mutex::new(BTreeMap::new());
+
+fn register(key: HotKeyRef) -> hotkey::HotKey {
+    let handle = key.as_cpp();
+    LIVE.lock().unwrap_or_else(|e| e.into_inner()).insert(handle as usize, key);
+    handle
+}
+
+pub fn hotkey(handle: hotkey::HotKey) -> Option<HotKeyRef> {
+    LIVE.lock().unwrap_or_else(|e| e.into_inner()).get(&(handle as usize)).cloned()
+}
+
+pub fn hotkey_call(handle: hotkey::HotKey, call: EeUiHotKeyCall, a: isize, b: isize) -> isize {
+    hotkey(handle).map_or(0, |hk| hk.call(call, a, b))
+}
 
 #[derive(Debug, Default)]
 struct HotKeyState {
-    host: EeUiHostFn,
     key: usize,
     modifiers: [usize; 3],
     double_pressed: usize,
@@ -36,6 +73,7 @@ struct HotKeyState {
 /// A `UIHotKey` object owned by [`HotKeyRef`].
 #[derive(Debug)]
 pub struct EeUiHotKey {
+    host: HotKeyHost,
     st: Mutex<HotKeyState>,
 }
 
@@ -69,28 +107,26 @@ impl EeUiHotKey {
         self.st.lock().unwrap_or_else(|e| e.into_inner())
     }
 
-    /// Creates a new detached `EeUiHotKey` (not registered in `direct`).
-    pub fn new_detached(host: EeUiHostFn) -> HotKeyRef {
-        let hk = Arc::new(Self { st: Mutex::new(HotKeyState { host, enabled: true, ..HotKeyState::default() }) });
+    /// Creates a new detached `EeUiHotKey` (unregistered).
+    pub fn new_detached(host: HotKeyHost) -> HotKeyRef {
+        let hk = Arc::new(Self { host, st: Mutex::new(HotKeyState { enabled: true, ..HotKeyState::default() }) });
         hk.count_keys();
         hk
     }
 
-    /// Creates a new `EeUiHotKey` and registers it in [`crate::direct`], returning its handle pointer.
-    pub fn create(host: EeUiHostFn) -> *mut c_void {
+    /// Creates a new `EeUiHotKey` and registers it in the input registry, returning its handle pointer.
+    pub fn create(host: HotKeyHost) -> *mut c_void {
         let hk = Self::new_detached(host);
-        let cpp = Arc::as_ptr(&hk) as *mut c_void;
-        crate::direct::put_ref(crate::direct::Kind::HotKey, cpp, hk);
-        cpp
+        register(hk)
     }
 
     /// Copies `other` into a new detached `EeUiHotKey` bound to `form`.
-    pub fn copy_detached(host: EeUiHostFn, other: &EeUiHotKey, form: *mut c_void) -> HotKeyRef {
+    pub fn copy_detached(host: HotKeyHost, other: &EeUiHotKey, form: *mut c_void) -> HotKeyRef {
         let (key, modifiers) = {
             let o = other.lock();
             (o.key, o.modifiers)
         };
-        let hk = Arc::new(Self { st: Mutex::new(HotKeyState { host, key, modifiers, ..HotKeyState::default() }) });
+        let hk = Arc::new(Self { host, st: Mutex::new(HotKeyState { key, modifiers, ..HotKeyState::default() }) });
         for e in
             [HotKeyEvent::DoublePressed, HotKeyEvent::JustPressed, HotKeyEvent::JustUnpressed, HotKeyEvent::Pressed]
         {
@@ -111,18 +147,16 @@ impl EeUiHotKey {
         hk
     }
 
-    /// Copies `other` into a new `EeUiHotKey` registered in [`crate::direct`], returning its handle pointer.
-    pub fn create_copy(host: EeUiHostFn, other: &EeUiHotKey, form: *mut c_void) -> *mut c_void {
+    /// Copies `other` into a new `EeUiHotKey` registered in the input registry, returning its handle pointer.
+    pub fn create_copy(host: HotKeyHost, other: &EeUiHotKey, form: *mut c_void) -> *mut c_void {
         let hk = Self::copy_detached(host, other, form);
-        let cpp = Arc::as_ptr(&hk) as *mut c_void;
-        crate::direct::put_ref(crate::direct::Kind::HotKey, cpp, hk);
-        cpp
+        register(hk)
     }
 
-    /// Releases events and removes `cpp` from [`crate::direct`].
+    /// Releases events and removes `cpp` from the input registry.
     pub fn destroy(cpp: *mut c_void) {
-        if let Some(hk) = crate::direct::hotkey(cpp) {
-            crate::direct::forget_cpp(crate::direct::Kind::HotKey, cpp);
+        let removed = LIVE.lock().unwrap_or_else(|e| e.into_inner()).remove(&(cpp as usize));
+        if let Some(hk) = removed {
             hk.release();
         }
     }
@@ -131,13 +165,8 @@ impl EeUiHotKey {
         (self as *const Self) as *mut c_void
     }
 
-    fn host(&self) -> Host {
-        let h = self.lock().host;
-        Host::new(self.as_cpp(), h)
-    }
-
     fn op(&self, op: Op, a: isize, b: isize) -> isize {
-        self.host().op(op, a, b, 0, 0)
+        (self.host)(self.as_cpp(), op, a, b)
     }
 
     fn event(&self, e: HotKeyEvent) -> *mut c_void {
@@ -336,8 +365,7 @@ struct SingleKey<'a>(&'a EeUiHotKey);
 
 impl KeysHost for SingleKey<'_> {
     fn get_entity(&mut self, _key: hotkey::HotKey, code: u32, member: usize) -> i32 {
-        let host = self.0.host();
-        let entity = host.op(Op::HkEntity, code as isize, 0, 0, 0) as usize;
+        let entity = self.0.op(Op::HkEntity, code as isize, 0) as usize;
         {
             let mut r = self.0.lock();
             match member {
@@ -345,7 +373,7 @@ impl KeysHost for SingleKey<'_> {
                 m => r.modifiers[m] = entity,
             }
         }
-        host.op(Op::HkEntityResult, code as isize, 0, 0, 0) as i32
+        self.0.op(Op::HkEntityResult, code as isize, 0) as i32
     }
     fn modifier_state(&mut self, code: u32) -> u32 {
         self.0.op(Op::HkModifierState, code as isize, 0) as u32
@@ -371,100 +399,95 @@ fn table() -> std::sync::MutexGuard<'static, Vec<usize>> {
     HOT_KEYS.lock().unwrap_or_else(|e| e.into_inner())
 }
 
-/// `CreateHotKeys`' file (`FSFileSpec&`) and the table.
-#[cfg(not(test))]
-struct Create {
-    host: Host,
-    file: *mut c_void,
+/// Database reads supplied by the caller. The input layer owns the record layout and table lifetime.
+pub trait HotKeyFile {
+    fn open(&mut self);
+    fn read_count(&mut self, count: &mut u32) -> i32;
+    fn read_record(&mut self, record: &mut hotkey::DbHotKey) -> i32;
+    fn close(&mut self);
 }
 
-#[cfg(not(test))]
-impl KeysHost for Create {
+struct Create<'a> {
+    host: HotKeyHost,
+    file: &'a mut dyn HotKeyFile,
+}
+
+impl KeysHost for Create<'_> {
     fn get_entity(&mut self, key: hotkey::HotKey, code: u32, member: usize) -> i32 {
-        let entity = self.host.op(Op::HkEntity, code as isize, 0, 0, 0) as usize;
-        if let Some(hk) = crate::direct::hotkey(key) {
+        let entity = (self.host)(core::ptr::null_mut(), Op::HkEntity, code as isize, 0) as usize;
+        if let Some(hk) = hotkey(key) {
             let mut r = hk.lock();
             match member {
                 KEY_SLOT => r.key = entity,
                 m => r.modifiers[m] = entity,
             }
         }
-        self.host.op(Op::HkEntityResult, code as isize, 0, 0, 0) as i32
+        (self.host)(core::ptr::null_mut(), Op::HkEntityResult, code as isize, 0) as i32
     }
     fn modifier_state(&mut self, code: u32) -> u32 {
-        self.host.op(Op::HkModifierState, code as isize, 0, 0, 0) as u32
+        (self.host)(core::ptr::null_mut(), Op::HkModifierState, code as isize, 0) as u32
     }
     fn state(&self, key: hotkey::HotKey) -> u32 {
-        crate::direct::hotkey(key).map_or(0, |hk| hk.lock().modifier_state)
+        hotkey(key).map_or(0, |hk| hk.lock().modifier_state)
     }
     fn set_state(&mut self, key: hotkey::HotKey, state: u32) {
-        if let Some(hk) = crate::direct::hotkey(key) {
+        if let Some(hk) = hotkey(key) {
             hk.lock().modifier_state = state;
         }
     }
     fn clear_modifier(&mut self, key: hotkey::HotKey, slot: usize) {
-        if let Some(hk) = crate::direct::hotkey(key) {
+        if let Some(hk) = hotkey(key) {
             hk.lock().modifiers[slot] = 0;
         }
     }
     fn count_keys(&mut self, key: hotkey::HotKey) {
-        if let Some(hk) = crate::direct::hotkey(key) {
+        if let Some(hk) = hotkey(key) {
             hk.count_keys();
         }
     }
 }
 
-#[cfg(not(test))]
-impl CreateHost for Create {
+impl CreateHost for Create<'_> {
     fn open(&mut self) {
-        crate::lle_cpp::Ffi.file_open(self.file as usize)
+        self.file.open()
     }
     fn read_count(&mut self, count: &mut u32) -> i32 {
-        crate::lle_cpp::Ffi.file_read_count(self.file as usize, crate::lle_cpp::EeUiShimULongOut::of(count))
+        self.file.read_count(count)
     }
     fn read_record(&mut self, record: &mut hotkey::DbHotKey) -> i32 {
-        let p = (record as *mut hotkey::DbHotKey).cast::<u8>();
-        let n = core::mem::size_of::<hotkey::DbHotKey>() as u32;
-        crate::lle_cpp::Ffi.file_read(self.file as usize, crate::lle_cpp::EeUiShimU8Out(p), n)
+        self.file.read_record(record)
     }
     fn create(&mut self) -> hotkey::HotKey {
-        self.host.op(Op::HkNew, 0, 0, 0, 0) as hotkey::HotKey
+        EeUiHotKey::create(self.host)
     }
     fn push(&mut self, key: hotkey::HotKey) {
         table().push(key as usize);
     }
     fn close(&mut self) {
-        crate::lle_cpp::Ffi.file_close(self.file as usize)
+        self.file.close()
     }
 }
 
-/// `UIHotKey::CreateHotKeys(*file)`: the table filled from the file (`host` answers `HkNew` and the keyboard's
-/// questions for the new hot keys).
-#[cfg(not(test))]
-pub fn ee_ui_hotkey_create_all(file: *mut c_void, host: EeUiHostFn) -> i32 {
-    let host = Host::new(core::ptr::null_mut(), host);
+pub fn create_all(file: &mut dyn HotKeyFile, host: HotKeyHost) -> i32 {
     hotkey::create(&mut Create { host, file })
 }
 
-/// `UIHotKey::DeleteHotKeys()`: each hot key of the table deleted (`HkDelete`), in order; the table emptied.
-pub fn ee_ui_hotkey_delete_all(host: EeUiHostFn) {
+/// Detach the table before releasing events, which may call back into the registry.
+pub fn delete_all() {
     let all = core::mem::take(&mut *table());
-    let h = Host::new(core::ptr::null_mut(), host);
     for k in all {
         if k != 0 {
-            h.op(Op::HkDelete, k as isize, 0, 0, 0);
+            EeUiHotKey::destroy(k as hotkey::HotKey);
         }
     }
 }
 
-/// `UIHotKey::GetHotKeyCount()`.
-pub fn ee_ui_hotkey_count() -> u32 {
-    table().len() as u32
-}
-
-/// `UIHotKey::GetHotKey(i)`: its handle pointer (NULL for an unused entry).
-pub fn ee_ui_hotkey_at(i: u32) -> *mut c_void {
-    table()[i as usize] as *mut c_void
+/// Database indices start at one. Invalid indices and unused records have no key.
+pub fn database_key(index: i32) -> hotkey::HotKey {
+    if index <= 0 {
+        return core::ptr::null_mut();
+    }
+    table().get(index as usize).copied().unwrap_or_default() as hotkey::HotKey
 }
 
 #[cfg(test)]

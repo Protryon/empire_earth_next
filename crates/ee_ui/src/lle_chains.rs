@@ -968,7 +968,24 @@ pub(crate) unsafe fn db_form_events(file: usize, m: usize) {
 /// # Safety
 /// As [`db_backgrounds`].
 pub(crate) unsafe fn db_hot_keys(file: usize) {
-    crate::hotkeyobj::ee_ui_hotkey_create_all(file as *mut c_void, Some(crate::lle_hosts::ee_ui_hotkey_host));
+    use crate::lle_cpp::{Cpp as _, EeUiShimU8Out, EeUiShimULongOut, Ffi};
+    struct File(usize);
+    impl crate::hotkeyobj::HotKeyFile for File {
+        fn open(&mut self) {
+            Ffi.file_open(self.0)
+        }
+        fn read_count(&mut self, count: &mut u32) -> i32 {
+            Ffi.file_read_count(self.0, EeUiShimULongOut::of(count))
+        }
+        fn read_record(&mut self, record: &mut crate::hotkey::DbHotKey) -> i32 {
+            let len = core::mem::size_of_val(record) as u32;
+            Ffi.file_read(self.0, EeUiShimU8Out(core::ptr::from_mut(record).cast()), len)
+        }
+        fn close(&mut self) {
+            Ffi.file_close(self.0)
+        }
+    }
+    crate::hotkeyobj::create_all(&mut File(file), crate::lle_hosts::ee_ui_hotkey_host);
 }
 /// `UIControlsTable::DeleteAll()`.
 pub(crate) fn db_remove_controls() {
@@ -986,7 +1003,7 @@ pub(crate) fn db_remove_fonts() {
 
 ops! {
     /// `UIHotKey::DeleteHotKeys()` (the manager's).
-    mgr_hot_keys_delete => |o, a, b, f| { crate::hotkeyobj::ee_ui_hotkey_delete_all(Some(crate::lle_hosts::ee_ui_hotkey_host)); 0 };
+    mgr_hot_keys_delete => |o, a, b, f| { crate::hotkeyobj::delete_all(); 0 };
     /// `UIFontTable::GetFont(a)` (the controls table's).
     tbl_font_get => |o, a, b, f| ee_ui_font_tables(EeUiFontsCall::GetFont, ul(a), 0, 0, 0, Some(crate::lle_hosts::ee_ui_font_table_host));
 }

@@ -14,6 +14,7 @@
 
 use core::ffi::c_void;
 
+use ee_base::input::hotkeyobj::EeUiHotKeyCall;
 use ee_render::ge::smallobj::{ee_ge_text_color, ee_ge_text_font, ee_ge_text_string, EeGeText};
 use ee_ui::bgobj::{EeUiBackgroundFields, EeUiBgCall};
 use ee_ui::buttonobj::EeUiButtonCall;
@@ -21,7 +22,6 @@ use ee_ui::controlobj::EeUiControlCall;
 use ee_ui::direct::{self, Cpp as UiCpp, Kind};
 use ee_ui::formobj::EeUiFormCall;
 use ee_ui::groupobj::EeUiEntityGroupCall;
-use ee_ui::hotkeyobj::EeUiHotKeyCall;
 use ee_ui::labelobj::EeUiLabelCall;
 use ee_ui::managerobj::EeUiManagerCall;
 use ee_ui::statusobj::EeUiStatusBarCall;
@@ -112,7 +112,7 @@ fn list_selection(list: UiCpp, selection: EeScreensShimULongOut) -> i32 {
 
 /// One of `UIHotKey`'s methods.
 fn hot_key(key: usize, call: EeUiHotKeyCall, a: isize, b: isize) {
-    direct::hotkey_call(key as *mut c_void, call, a, b);
+    ee_base::input::hotkeyobj::hotkey_call(key as *mut c_void, call, a, b);
 }
 
 // ---- forms and the manager
