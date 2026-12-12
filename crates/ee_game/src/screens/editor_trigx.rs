@@ -30,9 +30,6 @@ use crate::screens::editor_tscreen::EE_SCREENS_SETS_OP_VIEW;
 pub type Trgx<'a> = dyn FnMut(u32, [usize; 3], &mut [i32; 4], &mut [f32; 4]) -> i32 + 'a;
 
 // ---------------------------------------------------------------- the statements: ee_screenscpp_seetx (0..199)
-/// p0's `SetAlignment(i0)`; the test's note of it (`gSeetAlignments[p0] = i0`).
-pub const EE_SCREENS_SEETX_ALIGN: u32 = 0;
-pub const EE_SCREENS_SEETX_ALIGN_NOTE: u32 = 1;
 /// Names used by the selected effect type.
 pub const EE_SCREENS_SEETX_NAMES_GET: u32 = 13;
 /// `sprintf(the kept text, the format p0 (i0 bytes), (unsigned long)i1)`; `sprintf(the kept text, the C format p0,
@@ -232,8 +229,6 @@ pub const EE_SCREENS_TRGX_R_TRIGGER_NAME: u32 = 902;
 pub const EE_SCREENS_TRGX_R_TRIGGER_DESCRIPTION: u32 = 903;
 /// The language string i0 (`gResource->GetString`: -1 when there is none, the caller's text left alone).
 pub const EE_SCREENS_TRGX_R_STRING: u32 = 913;
-/// The controls record p0's member i1, i2 (i0 != 0: the condition screen's) (found; `editor_direct::slot`).
-pub const EE_SCREENS_TRGX_R_SLOT: u32 = 914;
 /// Select an entry and open the target trigger sub-screen.
 pub const EE_SCREENS_TRGX_R_SETS_SUB_SELECT: u32 = 916;
 pub const EE_SCREENS_TRGX_R_SETS_CALL: u32 = 917;
@@ -397,17 +392,10 @@ pub fn unit_type_less(x: &mut Trgx, a: u32, b: u32) -> bool {
 /// its index, i2 and i3 the arguments.
 pub fn seet(x: &mut Trgx, condition: bool, op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [f32; 4]) -> Option<i32> {
     let k = i[1];
-    let at = |x: &mut Trgx, a: u32, k: i32| slot(x, p[0], condition, a, k);
     // a text op's answer into its buffer (p2, capacity i1)
     // SAFETY: p2 holds i1 bytes (the op's contract)
     let out = |t: &[u8]| unsafe { write(p[2], k, t) };
     Some(match op {
-        EE_SCREENS_SEET_OP_ALIGN => {
-            let label = at(x, EE_SCREENS_SEET_A_LABEL, k);
-            st(x, EE_SCREENS_SEETX_ALIGN, [label, 0, 0], [i[2], 0, 0, 0]);
-            st(x, EE_SCREENS_SEETX_ALIGN_NOTE, [label, 0, 0], [i[2], 0, 0, 0]);
-            0
-        }
         EE_SCREENS_SEET_OP_FORMAT_NUMBER => {
             let format = string_new(x, i[2]);
             put(x, EE_SCREENS_SEETX_FORMAT_NUMBER, 0, &format, [i[3], 0, 0]);
@@ -577,11 +565,6 @@ pub fn seet(x: &mut Trgx, condition: bool, op: u32, p: [usize; 3], i: &mut [i32;
         }
         _ => return None,
     })
-}
-
-/// The controls record's member `a`, `k` (`SeetC::At`).
-fn slot(x: &mut Trgx, controls: usize, condition: bool, a: u32, k: i32) -> usize {
-    find(x, EE_SCREENS_TRGX_R_SLOT, controls, 0, [condition as i32, a as i32, k, 0])
 }
 
 /// `SeetBytes`' input: the `n` bytes at `p`.

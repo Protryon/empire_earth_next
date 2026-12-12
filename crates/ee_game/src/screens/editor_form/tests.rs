@@ -193,10 +193,6 @@ impl SeplHost for Rec {
             EE_SCREENS_SEFM_OP_UNIT_CARGO => return i32::from(p[0] >= 0x1000 + 100),
             EE_SCREENS_SEFM_OP_CAPTURED => return i32::from(self.captured[i[0] as usize]),
             EE_SCREENS_SEFM_OP_KEY => return self.keys.iter().find(|k| k.0 == i[0]).map_or(0, |k| k.1),
-            crate::screens::editor_players::EE_SCREENS_SEPL_OP_RECT => {
-                *f = [264.0, 735.0, 295.0, 766.0];
-                return 0;
-            }
             _ => {}
         }
         self.log.push(format!("{op} {:#x},{:#x},{:#x} {:?} {:?}", p[0], p[1], p[2], i, f));

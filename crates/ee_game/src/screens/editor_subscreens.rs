@@ -5,7 +5,6 @@
 // the entry's `c_ulong`/`c_long` fields are 32 bits on Windows and 64 elsewhere: the casts are needed there
 #![allow(clippy::unnecessary_cast)]
 
-use crate::screens::editor_controls::{delete_controls, effect_controls, make_controls, EFFECT_DELETE_ORDER};
 use core::cell::Cell;
 
 use crate::screens::editor_conditions::{ConditionTypes, Cx};
@@ -106,8 +105,8 @@ fn effect_key(
     (bits, fields)
 }
 
-fn at<H: SeplHost + ?Sized, F>(h: &mut H, model: SharedEditorModel, controls: usize, entry: Entry) -> Fx<'_, H, F> {
-    Fx { h, model, controls, effect: entry.unwrap_or(0), fields: core::ptr::null_mut() }
+fn at<H: SeplHost + ?Sized, F>(h: &mut H, model: SharedEditorModel, entry: Entry) -> Fx<'_, H, F> {
+    Fx { h, model, effect: entry.unwrap_or(0), fields: core::ptr::null_mut() }
 }
 
 /// `Load`'s first lines: the trigger tab's text box shown, its name and text boxes set to the entry's.
@@ -164,8 +163,7 @@ impl ConditionScreen {
         let before = id.and_then(|id| ee_sim::scenario::store::with_condition(id, |c| c.mFields)).unwrap_or_default();
         let mut local = before;
         let r = {
-            let mut c =
-                Fx { h, model: self.types.model.clone(), controls: 0, effect: entry.unwrap_or(0), fields: &mut local };
+            let mut c = Fx { h, model: self.types.model.clone(), effect: entry.unwrap_or(0), fields: &mut local };
             f(&mut c)
         };
         if let Some(id) = id {
@@ -177,7 +175,7 @@ impl ConditionScreen {
     }
 
     fn cx<'a, H: SeplHost + ?Sized>(&self, h: &'a mut H, entry: Entry) -> Cx<'a, H> {
-        at(h, self.types.model.clone(), 0, entry)
+        at(h, self.types.model.clone(), entry)
     }
 
     fn entry<H: SeplHost + ?Sized>(&self, h: &mut H, sel: i32) -> Entry {
@@ -304,33 +302,17 @@ impl ConditionScreen {
 /// The effect screen (`EESETSEffect`): its controls, types and current type.
 #[derive(Debug, Default)]
 pub struct EffectScreen {
-    pub controls: usize,
     pub types: EffectTypes,
     pub ty: Cell<u32>,
 }
 
 impl EffectScreen {
-    pub(crate) fn new<S: SeplHost + ?Sized, H: SeplHost + ?Sized>(
-        s: &mut S,
-        h: &mut H,
-        form: usize,
-        index: &mut u32,
-        model: SharedEditorModel,
-    ) -> EffectScreen {
-        let controls = at::<H, ()>(h, model.clone(), 0, None).controls_new(form, index);
-        // The original effect form starts its four sliders after 40 logical rows.
+    pub(crate) fn new<H: SeplHost + ?Sized>(h: &mut H, index: &mut u32, model: SharedEditorModel) -> EffectScreen {
+        // Retain the logical indices of the 49 parameter controls and the title and selector.
         model.lock().trigger_draft.effect_slider_start = Some(*index + 40);
-        make_controls(s, h, controls, form, index, &effect_controls());
-        // Preserve the form slots of the now model-owned title and selector.
-        *index += 2;
-        let types = EffectTypes::new(&mut at(h, model, controls, None));
-        EffectScreen { controls, types, ty: Cell::new(1) }
-    }
-
-    /// Destroy the remaining form controls.
-    pub fn destroy<S: SeplHost + ?Sized, H: SeplHost + ?Sized>(&self, s: &mut S, h: &mut H) {
-        delete_controls(s, h, self.controls, &EFFECT_DELETE_ORDER);
-        at::<H, ()>(h, self.types.model.clone(), self.controls, None).controls_free();
+        *index += 51;
+        let types = EffectTypes::new(&mut at(h, model, None));
+        EffectScreen { types, ty: Cell::new(1) }
     }
 
     fn with_fx<H: SeplHost + ?Sized, R>(&self, h: &mut H, entry: Entry, f: impl FnOnce(&mut Fx<'_, H>) -> R) -> R {
@@ -340,13 +322,7 @@ impl EffectScreen {
         let before = id.and_then(|id| ee_sim::scenario::store::with_effect(id, |ef| ef.mFields)).unwrap_or_default();
         let mut local = before;
         let r = {
-            let mut c = Fx {
-                h,
-                model: self.types.model.clone(),
-                controls: self.controls,
-                effect: entry.unwrap_or(0),
-                fields: &mut local,
-            };
+            let mut c = Fx { h, model: self.types.model.clone(), effect: entry.unwrap_or(0), fields: &mut local };
             f(&mut c)
         };
         if let Some(id) = id {
@@ -358,7 +334,7 @@ impl EffectScreen {
     }
 
     fn fx<'a, H: SeplHost + ?Sized>(&self, h: &'a mut H, entry: Entry) -> Fx<'a, H> {
-        at(h, self.types.model.clone(), self.controls, entry)
+        at(h, self.types.model.clone(), entry)
     }
 
     fn entry<H: SeplHost + ?Sized>(&self, h: &mut H, sel: i32) -> Entry {
@@ -474,16 +450,12 @@ mod tests {
     }
 
     impl SeplHost for Log {
-        fn op(&mut self, op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [f32; 4]) -> i32 {
+        fn op(&mut self, op: u32, p: [usize; 3], i: &mut [i32; 4], _f: &mut [f32; 4]) -> i32 {
             self.ops.push((op, p, *i));
             match op {
                 EE_SCREENS_SEET_OP_ENTRY => {
                     // SAFETY: the out word
                     unsafe { *(p[2] as *mut usize) = self.effect.to_raw() as usize };
-                    0
-                }
-                EE_SCREENS_SEET_OP_RECT => {
-                    *f = [0.0; 4];
                     0
                 }
                 _ => 0,
@@ -515,7 +487,8 @@ mod tests {
         let model = SharedEditorModel::default();
         let _condition = ConditionScreen::new(&mut index, model.clone());
         assert_eq!(index, 176);
-        let _effect = EffectScreen::new(&mut Empty, &mut Empty, 0, &mut index, model);
+        let _effect = EffectScreen::new(&mut Empty, &mut index, model.clone());
+        assert_eq!(model.lock().trigger_draft.effect_slider_start, Some(216));
         assert_eq!(index, 227);
     }
 
@@ -546,11 +519,14 @@ mod tests {
         screen.call(&mut h, EE_SCREENS_SESC_ACTIVATE, 0);
         assert!(screen.types.model.lock().trigger_draft.effect_choices[5].bounds.is_some());
         h.ops.clear();
+        assert!(screen.types.model.lock().trigger_draft.effect_captions[..3].iter().all(|label| label.visible));
         screen.call(&mut h, EE_SCREENS_SESC_DELETE, 2);
         assert_eq!(h.ops[0].0, EE_SCREENS_SEET_OP_LIST);
         assert_eq!((h.ops[0].2[2], h.ops[0].2[3]), (EE_SCREENS_SEOB_SM_DELETE, 3));
         assert!(screen.types.model.lock().trigger_draft.effect_choices[5].bounds.is_none());
-        assert_eq!(h.ops.len(), 4);
+        assert_eq!(h.ops.len(), 1);
+        let draft = &screen.types.model.lock().trigger_draft;
+        assert!(draft.effect_captions[..3].iter().all(|label| !label.visible));
     }
 
     #[test]

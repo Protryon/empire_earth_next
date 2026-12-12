@@ -103,24 +103,3 @@ fn civ_apply_sets_clears_or_keeps() {
         ]
     );
 }
-
-fn ctl(text: u32, string: u32, number: i32, extra1: i32) -> EeScreensSeplCtl {
-    let mut c = EeScreensSeplCtl::new(0, 0, 0.0, 0.0, 0.0, 0.0);
-    c.text = text;
-    c.string = string;
-    c.number = number;
-    c.extra[1] = extra1;
-    c
-}
-
-#[test]
-fn prestep_sets_the_text() {
-    use crate::screens::editor_sepl::*;
-    assert!(needs_prestep(EE_SCREENS_SEPX_MAKE_LABEL));
-    // a label's text: "%s %ld" of the string and the number
-    let mut r = Rec::default();
-    let c = ctl(EE_SCREENS_SEPL_TEXT_STRING_NUMBER, EE_SCREENS_SEPX_IDS_NONE as u32, 7, 0);
-    r.run(|x| prestep(x, &c));
-    let none = resource_string(EE_SCREENS_SEPX_IDS_NONE).unwrap();
-    assert_eq!(r.texts, [(EE_SCREENS_SEPX_SET_TEXT, [none, b" 7"].concat())]);
-}

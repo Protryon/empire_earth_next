@@ -10,107 +10,10 @@ pub mod tech;
 use core::cell::Cell;
 use options::GameOptions;
 
-// ---- the control kinds the host makes (`EeScreensSeplCtl::kind`)
+// ---- the host's ops (three handles, four integers and four floats)
 
-/// `UITextLabel`.
-pub const EE_SCREENS_SEPL_LABEL: u32 = 1;
-/// The texts (`EeScreensSeplCtl::text`): none (""), a resource string, the number printed ("%ld"), the resource
-/// string then the number ("%s %ld").
-pub const EE_SCREENS_SEPL_TEXT_NONE: u32 = 0;
-pub const EE_SCREENS_SEPL_TEXT_STRING: u32 = 1;
-pub const EE_SCREENS_SEPL_TEXT_NUMBER: u32 = 2;
-pub const EE_SCREENS_SEPL_TEXT_STRING_NUMBER: u32 = 3;
-
-/// The screen font and its small, medium and large variants.
-pub const EE_SCREENS_SEPL_FONT_SCREEN: u32 = 0;
-pub const EE_SCREENS_SEPL_FONT_530: u32 = 1;
-pub const EE_SCREENS_SEPL_FONT_534: u32 = 2;
-pub const EE_SCREENS_SEPL_FONT_538: u32 = 3;
-
-/// `EeScreensSeplCtl::flags`: the text yellow and transparent;
-/// the height the font's (`h` added).
-pub const EE_SCREENS_SEPL_FG: u32 = 1;
-pub const EE_SCREENS_SEPL_FONT_HEIGHT: u32 = 4;
-
-/// No alignment set; no opacity set.
-pub const EE_SCREENS_SEPL_NONE: i32 = -1;
-
-/// One control as the host makes it: `new` of the kind's class at the index, the alignment, the opacities, the
-/// text colour, then `AddControl` to each control group of `groups` (a bit per group).
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub struct EeScreensSeplCtl {
-    pub kind: u32,
-    pub id: u32,
-    pub index: u32,
-    pub font: u32,
-    pub text: u32,
-    pub string: u32,
-    pub number: i32,
-    pub flags: u32,
-    pub x: f32,
-    pub y: f32,
-    pub w: f32,
-    pub h: f32,
-    pub align: i32,
-    /// the background opacity (`SetBgOpacity`), the text box's or scroll bar's (`SetTextBoxBgOpacity`,
-    /// `SetScrollBarBgOpacity`); negative: not set
-    pub bg: f32,
-    pub bg2: f32,
-    pub groups: u32,
-    pub extra: [i32; 4],
-}
-
-impl EeScreensSeplCtl {
-    pub(crate) fn new(kind: u32, id: u32, x: f32, y: f32, w: f32, h: f32) -> Self {
-        EeScreensSeplCtl {
-            kind,
-            id,
-            index: 0,
-            font: EE_SCREENS_SEPL_FONT_SCREEN,
-            text: EE_SCREENS_SEPL_TEXT_NONE,
-            string: 0,
-            number: 0,
-            flags: 0,
-            x,
-            y,
-            w,
-            h,
-            align: EE_SCREENS_SEPL_NONE,
-            bg: -1.0,
-            bg2: -1.0,
-            groups: 0,
-            extra: [0; 4],
-        }
-    }
-    pub(crate) fn flags(mut self, f: u32) -> Self {
-        self.flags |= f;
-        self
-    }
-    pub(crate) fn bg(mut self, bg: f32) -> Self {
-        self.bg = bg;
-        self
-    }
-    pub(crate) fn group(mut self, g: u32) -> Self {
-        self.groups |= 1 << g;
-        self
-    }
-    pub(crate) fn extra(mut self, e: [i32; 4]) -> Self {
-        self.extra = e;
-        self
-    }
-}
-
-// ---- the host's ops (`ee_screenscpp_sepl`: `p` three handles, `i` four integers, `f` four floats)
-
-/// p0 made from the control record p1 (an `EeScreensSeplCtl`) on the form p2 -> the handle in p0.
-pub const EE_SCREENS_SEPL_OP_MAKE: u32 = 1;
 /// The control p0 deleted (none: nothing).
 pub const EE_SCREENS_SEPL_OP_DELETE: u32 = 2;
-/// The control p0's rectangle -> f0..f3 (left, top, right, bottom).
-pub const EE_SCREENS_SEPL_OP_RECT: u32 = 3;
-/// The control p0's display mode set to i0 / -> its display mode.
-pub const EE_SCREENS_SEPL_OP_SET_DISPLAY: u32 = 4;
-pub const EE_SCREENS_SEPL_OP_DISPLAY: u32 = 5;
 /// The game options' rules: -> f-less i0 minimum, i1 maximum, i2 default of the unit limit.
 pub const EE_SCREENS_SEPL_OP_UNIT_LIMIT_RULES: u32 = 30;
 /// -> `gWorld.GetNumPlayers()` / whether player i0 exists / `gMaxPlayers`.
@@ -157,10 +60,6 @@ pub const EE_SCREENS_SEPL_OP_LOAD_THREAD: u32 = 54;
 /// The mini-map redrawn (if any) / recoloured.
 pub const EE_SCREENS_SEPL_OP_MINIMAP_REDRAW: u32 = 55;
 pub const EE_SCREENS_SEPL_OP_MINIMAP_RECOLOR: u32 = 56;
-/// The list box p0 emptied.
-pub const EE_SCREENS_SEPL_OP_LIST_CLEAR: u32 = 60;
-/// The label p0's text set to a text (i0 as `EE_SCREENS_SEPL_TEXT_*`, i1 the string, i2 the number).
-pub const EE_SCREENS_SEPL_OP_LABEL_TEXT: u32 = 64;
 /// Player i0's engine choice i1 applied to its computer player (resolved from the seed and the slot when random;
 /// its old state dropped).
 pub const EE_SCREENS_SEPL_OP_APPLY_ENGINE: u32 = 65;
@@ -797,11 +696,6 @@ pub(crate) fn call<H: SeplHost + ?Sized>(h: &mut H, op: u32, p: [usize; 3], ints
     h.op(op, p, &mut i, &mut f)
 }
 
-pub(crate) fn display<H: SeplHost + ?Sized>(h: &mut H, control: usize, shown: bool) {
-    let mode = if shown { EE_SCREENS_SEPL_SHOWN } else { EE_SCREENS_SEPL_HIDDEN };
-    call(h, EE_SCREENS_SEPL_OP_SET_DISPLAY, [control, 0, 0], [mode, 0, 0, 0]);
-}
-
 pub(crate) fn player_get<H: SeplHost + ?Sized>(h: &mut H, player: u32, value: i32, arg: i32) -> i32 {
     call(h, EE_SCREENS_SEPL_OP_PLAYER_GET, [0; 3], [player as i32, value, arg, 0])
 }
@@ -816,26 +710,6 @@ pub(crate) fn num_players<H: SeplHost + ?Sized>(h: &mut H) -> u32 {
 
 pub(crate) fn player_exists<H: SeplHost + ?Sized>(h: &mut H, player: u32) -> bool {
     call(h, EE_SCREENS_SEPL_OP_PLAYER_EXISTS, [0; 3], [player as i32, 0, 0, 0]) != 0
-}
-
-/// The controls' maker: the host, the form, the next control index.
-pub(crate) struct Maker<'a, H: SeplHost + ?Sized> {
-    pub(crate) h: &'a mut H,
-    pub(crate) form: usize,
-    pub(crate) index: u32,
-}
-
-impl<H: SeplHost + ?Sized> Maker<'_, H> {
-    /// One control made at the next index; the host answers its handle in p0.
-    pub(crate) fn make(&mut self, mut c: EeScreensSeplCtl) -> usize {
-        c.index = self.index;
-        self.index += 1;
-        let (mut i, mut f) = ([0i32; 4], [0.0f32; 4]);
-        let mut out = 0usize;
-        let p = [&mut out as *mut usize as usize, &c as *const EeScreensSeplCtl as usize, self.form];
-        self.h.op(EE_SCREENS_SEPL_OP_MAKE, p, &mut i, &mut f);
-        out
-    }
 }
 
 /// Iced draws the player and technology headings. Preserve their logical form positions
@@ -1541,7 +1415,7 @@ mod tests {
                     *i = [100, 1200, 500, 0];
                     0
                 }
-                EE_SCREENS_SEPL_OP_MAKE | EE_SCREENS_SEPL_OP_DELETE => {
+                EE_SCREENS_SEPL_OP_DELETE => {
                     panic!("Players must not allocate toolkit controls")
                 }
                 EE_SCREENS_SEPL_OP_NUM_PLAYERS => self.players as i32,

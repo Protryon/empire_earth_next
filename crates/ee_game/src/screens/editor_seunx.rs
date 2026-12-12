@@ -135,31 +135,6 @@ pub const EE_SCREENS_SEUNX_WALL_FIELDS: u32 = 136;
 /// The current player's id.
 pub const EE_SCREENS_SEUNX_CURRENT_PLAYER: u32 = 4003;
 
-/// `SeplColor`'s colour for a made control's flags (`EE_SCREENS_SEPL_FG*`): white, red or yellow, none without one.
-pub fn sepl_color(flags: u32) -> Option<[f32; 3]> {
-    use crate::screens::editor_area::EE_SCREENS_SEPL_FG_RED as RED;
-    use crate::screens::editor_map::EE_SCREENS_SEPL_FG_WHITE as WHITE;
-    use crate::screens::editor_players::EE_SCREENS_SEPL_FG as FG;
-    if flags & (FG | WHITE | RED) == 0 {
-        return None;
-    }
-    Some(if flags & WHITE != 0 {
-        [1.0, 1.0, 1.0]
-    } else if flags & RED != 0 {
-        [1.0, 0.0, 0.0]
-    } else {
-        [0.996_078_43, 0.968_627_45, 0.125_490_2]
-    })
-}
-
-/// The editor records the style on the label, edit, list or button itself.
-#[cfg(not(test))]
-pub(crate) fn set_control_color(control: ee_ui::direct::Cpp, flags: u32) {
-    if let Some(color) = sepl_color(flags) {
-        ee_ui::direct::set_transparent_text_color(control, color);
-    }
-}
-
 /// The tech tree id of no technology (`kTechNone`).
 const TECH_NONE: i32 = 100000;
 /// A tech tree node's kind of a wall.

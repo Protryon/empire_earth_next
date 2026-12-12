@@ -95,8 +95,6 @@ fn mk(x: &mut Sepx, op: u32, p: [usize; 3], a: [i32; 4]) -> usize {
 pub fn compose(x: &mut Sepx, op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [f32; 4]) -> Option<i32> {
     let ii = *i;
     Some(match op {
-        // SAFETY: the op's contract (p1 the record, p0 the out pointer)
-        EE_SCREENS_SEPL_OP_MAKE => unsafe { make(x, p) },
         EE_SCREENS_SEPL_OP_WORLD_GET => st(x, EE_SCREENS_SEPX_WORLD_GET + i[0] as u32, p, ii),
         EE_SCREENS_SEPL_OP_WORLD_SET => {
             st(x, EE_SCREENS_SEPX_WORLD_SET + i[0] as u32, p, [i[1], 0, 0, 0]);
@@ -198,77 +196,6 @@ pub fn compose(x: &mut Sepx, op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [
 
 // ---- the shared maker's control (`SeplMake`): its statements on the record p0, the form p1 and the made control p2
 // (`ee_screenscpp_sepx`); the rectangle in f (left, top, right, bottom)
-/// `SeplFont(i0)->GetHeight()`.
-pub const EE_SCREENS_SEPX_FONT_HEIGHT: u32 = 120;
-/// The controls by kind (their handle answered), each with the record's font, text, numbers and the rectangle f:
-pub const EE_SCREENS_SEPX_MAKE_LABEL: u32 = 121;
-/// Text colors, alignment, background opacity, selection and registration.
-pub const EE_SCREENS_SEPX_ALIGN: u32 = 150;
-pub const EE_SCREENS_SEPX_BG: u32 = 151;
-pub const EE_SCREENS_SEPX_COLOR_LABEL: u32 = 153;
-pub const EE_SCREENS_SEPX_ADD_CONTROL: u32 = 173;
-
-/// `SeplMake`: the record p1's control made on the form p2 and written to the out pointer p0 (0 for an unknown
-/// kind): its rectangle (the record's left, top, right, bottom, or its location and size with the font's height
-/// added), the control by kind, its settings in the C++'s order, hidden before it joins its groups.
-///
-/// # Safety
-/// p1 points to a live record, p0 to the out pointer.
-unsafe fn make(x: &mut Sepx, p: [usize; 3]) -> i32 {
-    use crate::screens::editor_area::EE_SCREENS_SEPL_FG_RED;
-    use crate::screens::editor_map::EE_SCREENS_SEPL_FG_WHITE;
-    // SAFETY: the contract
-    let c = unsafe { *(p[1] as *const EeScreensSeplCtl) };
-    let (ctl, form) = (p[1], p[2]);
-    let mut height = c.h;
-    if c.flags & EE_SCREENS_SEPL_FONT_HEIGHT != 0 {
-        let font = if c.font == EE_SCREENS_SEPL_FONT_530 { EE_SCREENS_SEPL_FONT_SCREEN } else { c.font };
-        height = st(x, EE_SCREENS_SEPX_FONT_HEIGHT, [ctl, form, 0], [font as i32, 0, 0, 0]) as f32 + c.h;
-    }
-    // GERectangle(location, w, h): right = left + (w - 1), bottom = top + (h - 1)
-    let sized = |w: f32, h: f32| [c.x, c.y, c.x + (w - 1.0), c.y + (h - 1.0)];
-    let rect = sized(c.w, height);
-    let fg = c.flags & EE_SCREENS_SEPL_FG != 0;
-    let colored = c.flags & (EE_SCREENS_SEPL_FG | EE_SCREENS_SEPL_FG_WHITE | EE_SCREENS_SEPL_FG_RED) != 0;
-    // a making statement over the rectangle `r`, a setting on the made control `h`
-    let made = |x: &mut Sepx, op: u32, r: [f32; 4], a: [i32; 4]| -> usize {
-        let mut a = a;
-        let mut r = r;
-        x(op, [ctl, form, 0], &mut a, &mut r);
-        (a[0] as u32 as usize) | ((a[1] as u32 as usize) << 32)
-    };
-    let set = |x: &mut Sepx, h: usize, op: u32, a: [i32; 4], v: f32| {
-        let mut a = a;
-        x(op, [ctl, form, h], &mut a, &mut [v, 0.0, 0.0, 0.0]);
-    };
-    let flags = c.flags as i32;
-    let yellow = EE_SCREENS_SEPL_FG as i32;
-    let h = match c.kind {
-        EE_SCREENS_SEPL_LABEL => {
-            let h = made(x, EE_SCREENS_SEPX_MAKE_LABEL, rect, [0; 4]);
-            if c.align >= 0 {
-                set(x, h, EE_SCREENS_SEPX_ALIGN, [c.align, 0, 0, 0], 0.0);
-            }
-            if c.bg >= 0.0 {
-                set(x, h, EE_SCREENS_SEPX_BG, [0; 4], c.bg);
-            }
-            if colored {
-                set(x, h, EE_SCREENS_SEPX_COLOR_LABEL, [flags, 0, 0, 0], 0.0);
-            }
-            h
-        }
-        _ => 0,
-    };
-    for g in 0..32 {
-        if h != 0 && (c.groups >> g) & 1 != 0 {
-            set(x, h, EE_SCREENS_SEPX_ADD_CONTROL, [g, 0, 0, 0], 0.0);
-        }
-    }
-    // SAFETY: the contract
-    unsafe { *(p[0] as *mut usize) = h };
-    0
-}
-
 #[cfg(test)]
 #[path = "editor_sepl_tests.rs"]
 mod tests;

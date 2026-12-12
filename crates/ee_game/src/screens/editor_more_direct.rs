@@ -52,32 +52,16 @@ unsafe fn wide(bytes: usize, length: i32) -> EeUWideStringObj {
     EeUWideStringObj::from_bytes(unsafe { core::slice::from_raw_parts(bytes as *const u8, length.max(0) as usize) })
 }
 
-/// The effect and condition screens' shared ops (were `SeetOp` cases: p0 the controls, p1 the entry or a handle, p2 a
-/// buffer; i0 the control array, i1 its index, i2 and i3 the arguments); None for the C++ host's.
-pub(crate) fn seet(condition: bool, op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [f32; 4]) -> Option<i32> {
-    use crate::screens::editor_direct::*;
+/// Resource counts and sorted technology IDs shared by condition and effect screens.
+pub(crate) fn seet(op: u32, i: &[i32; 4]) -> Option<i32> {
     use crate::screens::editor_effects::*;
-    // SAFETY: the screen's live record p0
-    let at =
-        |a: u32, k: i32| unsafe { ee_screens_seet_slot(ptr::<c_void>(p[0] as usize), condition, a, k as u32) as Cpp };
-    let (a, k) = (i[0] as u32, i[1]);
-    match op {
-        EE_SCREENS_SEET_OP_SET_RECT => {
-            // `SetRectangle(GERectangle(GE2DPoint(f0, f1), GE2DPoint(f2, f3)))`: the rectangle as UIF4 passes it
-            let c = at(a, k);
-            let mut r = [f[3], f[0], f[2], f[1]];
-            // SAFETY: the live control (its record first)
-            unsafe { ee_ui::controlobj::ee_ui_control_set_rectangle(direct::fields(c), c, r.as_mut_ptr()) };
-        }
-        EE_SCREENS_SEET_OP_GRAPHIC_COUNT => {
-            return Some(ee_render::gfx::geffect_table::ee_gfx_geffect_count() as i32);
-        }
-        EE_SCREENS_SEET_OP_BEHAVIOR_COUNT => return Some(129),
-        EE_SCREENS_SEET_OP_UNIT_TYPE_COUNT => return Some(ee_sim::units::uc_rest::ee_units_unit_type_count() as i32),
-        EE_SCREENS_SEET_OP_TECH => return Some(crate::screens::editor_sorted::tech_at(i[2])),
+    Some(match op {
+        EE_SCREENS_SEET_OP_GRAPHIC_COUNT => ee_render::gfx::geffect_table::ee_gfx_geffect_count() as i32,
+        EE_SCREENS_SEET_OP_BEHAVIOR_COUNT => 129,
+        EE_SCREENS_SEET_OP_UNIT_TYPE_COUNT => ee_sim::units::uc_rest::ee_units_unit_type_count() as i32,
+        EE_SCREENS_SEET_OP_TECH => crate::screens::editor_sorted::tech_at(i[2]),
         _ => return None,
-    }
-    Some(0)
+    })
 }
 
 /// Kept formatted text of `EE_SCREENS_SEETX_FORMAT_*` (was `sSeetText`).

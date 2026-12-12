@@ -1593,3 +1593,21 @@ fn military_lists_move_the_clicked_line_and_hide_on_page_change() {
     screen.refresh_snapshot(Snapshot::read(&mut host));
     assert!(screen.update(Message::SelectDetailListLine { control: 0x9bf, line: 0 }).is_empty());
 }
+
+#[test]
+fn effect_captions_follow_action_visibility_and_alignment() {
+    let mut host = FakeTriggersHost::sample();
+    host.active_sub = Some(2);
+    let caption = &mut host.draft.effect_captions[5];
+    caption.visible = true;
+    caption.rect = [142, 688, 191, 708];
+    caption.text = b"10:50".as_slice().into();
+    caption.alignment = Some(crate::screens::editor_effects::AL_RIGHT);
+    let snap = Snapshot::read(&mut host);
+    let field = snap.detail_controls.iter().find(|d| d.id == 0x96f).unwrap();
+    assert_eq!(field.rect, [142., 688., 191., 708.]);
+    assert_eq!(field.kind, DetailControlKind::RightLabel);
+    assert_eq!(field.text, "10:50");
+    host.draft.effect_captions[5].visible = false;
+    assert!(Snapshot::read(&mut host).detail_controls.iter().all(|d| d.id != 0x96f));
+}

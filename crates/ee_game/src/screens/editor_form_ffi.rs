@@ -124,8 +124,7 @@ pub(crate) fn update_model(shell: usize, edit: impl FnOnce(&mut EditorModel)) {
     read_editor(shell, |form| edit(&mut form.model.lock()));
 }
 
-/// Write the visible caption after releasing the editor lock. The remaining effect labels
-/// are still form-owned and are also read by the effect Store callbacks.
+/// Resolve localized slider text outside the model lock and retain it for Store.
 pub(crate) fn update_effect_slider(
     shell: usize,
     index: usize,
@@ -143,10 +142,9 @@ pub(crate) fn update_effect_slider(
     }) else {
         return;
     };
-    let ctl = ee_ui::direct::form_control_by_id(shell as ee_ui::direct::Cpp, 0x96a + label);
-    if !ctl.is_null() {
-        crate::screens::hud_direct::label_set_text(ctl, &text);
-    }
+    update_model(shell, |model| {
+        model.trigger_draft.effect_captions[label as usize].text = text.into();
+    });
 }
 
 pub(crate) fn edit_clause(edit: crate::screens::editor_trigger::ClauseEdit) {

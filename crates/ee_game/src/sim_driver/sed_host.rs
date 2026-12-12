@@ -64,10 +64,8 @@ pub enum EeSimDriverSed {
     TextFont,
     TextText,
     FontHeight,
-    // The terrain palette and its bitmap are read from the model. Preserve subsequent operation IDs.
-    AlignmentHas = Self::FontHeight as u32 + 15,
-    AlignmentGet,
-    EdgeScrollEdges = Self::AlignmentGet as u32 + 6,
+    // Preserve the operation IDs after the retired terrain and alignment queries.
+    EdgeScrollEdges = Self::FontHeight as u32 + 22,
     LoadThreadPostDone,
     LoadThreadWaitDone,
     LoadThreadClearDone,
@@ -310,10 +308,6 @@ mod screens_sys {
     pub fn ee_screens_seun_set_under_mouse(tab: usize, unit: i32) {
         let _ = (tab, unit);
         fwd!(crate::screens::editor_unit_ffi::ee_screens_seun_set_under_mouse(tab, unit))
-    }
-    pub fn ee_screens_sefx_handle(screen: usize) -> usize {
-        let _ = screen;
-        fwd_unsafe!(crate::screens::editor_subscreens_ffi::ee_screens_sefx_handle(screen as *const _) as usize)
     }
     pub fn ee_screens_setn_get(tab: usize, what: u32, k: u32) -> i32 {
         let _ = (tab, what, k);
@@ -665,10 +659,6 @@ fn direct(op: O, p: usize, a: &[i64; 6], f: &[f32; 4], s: Option<&[u8]>) -> Opti
             0
         }
         O::C12ActionNew => crate::won_glue::new_rust_simple_action(2, p) as i64,
-        #[cfg(not(test))]
-        O::AlignmentHas => i64::from(crate::screens::editor_hosts::seet_alignment_has(p)),
-        #[cfg(not(test))]
-        O::AlignmentGet => i64::from(crate::screens::editor_hosts::seet_alignment_get(p)),
         _ => return crate::test_fixture::sed_direct(op, p, a, f, s),
     };
     Some(r)
@@ -1237,18 +1227,6 @@ pub fn process_event(event: usize, control: usize) {
     h(O::ProcessEvent, event, &[control as i64]);
 }
 
-/// The effect screen's controls (EESETSEffectControls: 38 pointers).
-#[repr(C)]
-pub struct EffControls {
-    pub labels: [usize; 13],
-}
-
-/// The effect screen's controls.
-pub fn effect_controls() -> &'static EffControls {
-    // SAFETY: The effect control table remains alive while the editor is open.
-    gc::records::at_head_mut::<EffControls>(ee_screens_sefx_handle(trigger_sub(2)), 0)
-}
-
 // ------------------------------------------------------------------------------------------------ the actions
 
 /// `new EESEARust(kind, object, a...)` (an EEAction*).
@@ -1398,10 +1376,6 @@ mod tests {
 
     #[test]
     fn layouts() {
-        assert_eq!(
-            std::mem::size_of::<EffControls>(),
-            crate::screens::editor_effects::EE_SCREENS_SEET_EFFECT_SLOTS * std::mem::size_of::<usize>()
-        );
         let r = [4.0f32, 1.0, 3.0, 2.0]; // bottom, left, right, top
         assert_eq!(rect(r.as_ptr() as usize), [1.0, 2.0, 3.0, 4.0]);
         assert_eq!(num(u32::MAX), "-1");

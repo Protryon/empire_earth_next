@@ -82,6 +82,8 @@ pub fn rect_text(r: [f32; 4]) -> String {
     format!("{},{},{},{}", g(r[0]), g(r[1]), g(r[2]), g(r[3]))
 }
 
+const EDITOR_YELLOW: [f32; 3] = [254.0 / 255.0, 247.0 / 255.0, 32.0 / 255.0];
+
 /// `Colour`: "%g,%g,%g".
 pub fn colour(c: [f32; 3]) -> String {
     format!("{},{},{}", g(c[0]), g(c[1]), g(c[2]))
@@ -654,20 +656,14 @@ pub fn area_digest(out: &mut Vec<String>) {
     }
 }
 
-/// One control: its display mode.
-fn control_text(name: &str, index: usize, control: usize) -> String {
-    format!("  {name}{index} mode={}", x::display_mode(control))
-}
-
 /// The condition's or effect's controls (display modes, labels, combos, sliders).
 pub fn controls_digest(condition: bool, out: &mut Vec<String>) {
-    let labels = if condition { Vec::new() } else { x::effect_controls().labels.to_vec() };
     out.push(if condition { "  condition controls" } else { "  effect controls" }.into());
-    for (i, &l) in labels.iter().enumerate() {
-        let first = if h(O::LabelLineCount, l, &[]) > 0 { ht(O::LabelText, l, 0) } else { String::new() };
-        out.push(format!("{} '{first}'", control_text("label", i, l)));
-    }
     if !condition {
+        for (i, caption) in x::editor_snapshot().trigger_draft.effect_captions.iter().enumerate() {
+            let first = String::from_utf8_lossy(&caption.text);
+            out.push(format!("  label{i} mode={} '{first}'", u8::from(caption.visible)));
+        }
         for (i, slider) in x::editor_snapshot().trigger_draft.effect_sliders.iter().enumerate() {
             out.push(format!("  slider{i} mode={} value={}", u8::from(slider.visible), slider.track.value));
         }
@@ -841,10 +837,7 @@ pub(crate) fn elevation_control(
     use crate::screens::editor_elevation::{ElevationRow, ElevationTool};
     let [x, y, w, h] = row.bounds();
     let rect = rect_text([x, y, x + w - 1.0, y + h - 1.0]);
-    let fg = colour(
-        crate::screens::editor_seunx::sepl_color(crate::screens::editor_players::EE_SCREENS_SEPL_FG)
-            .unwrap_or_default(),
-    );
+    let fg = colour(EDITOR_YELLOW);
     let label = |height: u32| format!(" fg={fg} tr=1 fh={height} '' lines=1 '{text}'");
     let (kind, style, details) = match row {
         ElevationRow::Radio(tool) => (
@@ -880,10 +873,7 @@ pub(crate) fn brush_control(
     use crate::screens::editor_brush::BrushRow;
     let [x, y, w, h] = row.bounds();
     let rect = rect_text([x, y, x + w - 1.0, y + h - 1.0]);
-    let fg = colour(
-        crate::screens::editor_seunx::sepl_color(crate::screens::editor_players::EE_SCREENS_SEPL_FG)
-            .unwrap_or_default(),
-    );
+    let fg = colour(EDITOR_YELLOW);
     let label = format!(" fg={fg} tr=1 fh={} '' lines=1 '{}'", g(BrushRow::FONT_HEIGHT), text);
     let (kind, details) = match row {
         BrushRow::Header => ("UITextLabel", label),
@@ -906,10 +896,7 @@ fn terrain_control(
     let [l, t, r, b] = row.bounds();
     let id = row.id();
     let visible = u8::from(row.visible(mode));
-    let fg = colour(
-        crate::screens::editor_seunx::sepl_color(crate::screens::editor_players::EE_SCREENS_SEPL_FG)
-            .unwrap_or_default(),
-    );
+    let fg = colour(EDITOR_YELLOW);
     let label = format!(" fg={fg} tr=1 fh=11 '' lines=1 '{}'", row.text(editor_string));
     let (kind, style, details) = match row {
         TerrainRow::Radio(m) => {
@@ -939,10 +926,7 @@ fn map_control(
     let id = row.id;
     let visible = u8::from(row.visible(&m.map, m.map_mode));
     let help = row.help_id();
-    let fg = colour(
-        crate::screens::editor_seunx::sepl_color(crate::screens::editor_players::EE_SCREENS_SEPL_FG)
-            .unwrap_or_default(),
-    );
+    let fg = colour(EDITOR_YELLOW);
     let label = format!(" fg={fg} tr=1 fh=11 '' lines=1 '{text}'");
     let (kind, style, details) = match row.kind {
         MapKind::Combo => {

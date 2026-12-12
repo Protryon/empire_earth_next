@@ -978,12 +978,12 @@ pub fn step(w: &[String]) -> Step {
                 out.push(s);
                 return;
             }
-            for label in x::effect_controls().labels {
-                s += &if h(O::AlignmentHas, label, &[]) != 0 {
-                    format!(" {}", h(O::AlignmentGet, label, &[]) as u32)
+            for caption in &x::editor_snapshot().trigger_draft.effect_captions {
+                if let Some(value) = caption.alignment {
+                    s += &format!(" {value}");
                 } else {
-                    " -".to_string()
-                };
+                    s += " -";
+                }
             }
             out.push(s);
         }),

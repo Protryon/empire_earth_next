@@ -820,10 +820,6 @@ impl editor_triggers::EditorTriggersHost for LiveEditorTriggersHost {
         self.1.ui_hidden
     }
 
-    fn detail_controls(&mut self, sub: editor_triggers::TriggerSubScreen) -> Vec<editor_triggers::DetailControl> {
-        read_detail_controls(self.0, sub)
-    }
-
     fn help_popup(&mut self) -> Option<editor_subscreens::help::HelpPopup> {
         read_help_popup(self.0)
     }
@@ -838,40 +834,6 @@ impl editor_triggers::EditorTriggersHost for LiveEditorTriggersHost {
     }
 }
 
-/// The effect pane still gets its static labels from the form.
-#[cfg(not(test))]
-fn read_effect_label(form: Cpp, id: u32) -> Option<editor_triggers::DetailControl> {
-    use editor_triggers::{DetailControl, DetailControlKind};
-    let ctl = direct::form_control_by_id(form, id);
-    if ctl.is_null() || !direct::with_fields(ctl, |f| f.mDisplayMode == 1).unwrap_or(false) {
-        return None;
-    }
-    let rect =
-        direct::with_fields(ctl, |f| [f.mRectangle.left, f.mRectangle.top, f.mRectangle.right, f.mRectangle.bottom])?;
-    if rect[2] <= rect[0] || rect[3] <= rect[1] {
-        return None;
-    }
-    Some(DetailControl {
-        id,
-        kind: DetailControlKind::Label,
-        rect,
-        text: read_control_text(form, id),
-        checked: false,
-        centered: false,
-        lines: Vec::new(),
-        selected: None,
-        thumb: None,
-    })
-}
-
-#[cfg(not(test))]
-fn read_detail_controls(form: Cpp, sub: editor_triggers::TriggerSubScreen) -> Vec<editor_triggers::DetailControl> {
-    if sub == editor_triggers::TriggerSubScreen::Effects {
-        (0x96a..=0x976).filter_map(|id| read_effect_label(form, id)).collect()
-    } else {
-        Vec::new()
-    }
-}
 
 #[cfg(not(test))]
 pub(crate) fn read_editor_triggers_snapshot(form: Cpp) -> editor_triggers::Snapshot {

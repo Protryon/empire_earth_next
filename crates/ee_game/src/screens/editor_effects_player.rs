@@ -50,9 +50,9 @@ impl PlayerTypes {
                 self.sub(c, cur(), EE_SCREENS_SEET_STORE);
             }
             EE_SCREENS_SEET_HIDE => {
-                c.hide(LABEL, 0);
-                c.hide(LABEL, 1);
-                c.hide(LABEL, 2);
+                c.hide(Caption, 0);
+                c.hide(Caption, 1);
+                c.hide(Caption, 2);
                 c.display_player(0, false);
                 c.hide_choice(0);
                 self.sub(c, cur(), EE_SCREENS_SEET_HIDE);
@@ -150,7 +150,7 @@ impl PlayerTypes {
             EE_SCREENS_SEET_HIDE => {
                 c.hide_radio(2);
                 c.hide_radio(3);
-                c.hide(LABEL, 3);
+                c.hide(Caption, 3);
                 c.hide_choice(5);
             }
             EE_SCREENS_SEET_LOAD => {
@@ -171,7 +171,7 @@ impl PlayerTypes {
                 let y = c.radio_edge(2, 3) + 1.0;
                 radio(c, 3, IDS_SE_REMOVE, 405.0, y);
                 label(c, 3, IDS_TECHNOLOGY, 405.0, 666.0, 254.0, 20.0);
-                let y = c.bottom(LABEL, 3) + 3.0;
+                let y = c.bottom(Caption, 3) + 3.0;
                 let mut lines = Vec::new();
                 for t in snapshot(&self.technologies) {
                     let line = c.tech_line(t);
@@ -193,7 +193,7 @@ fn civ_points<H: SeplHost + ?Sized>(c: &mut Fx<H>, slot: u32) {
             c.e().mCivPoints = n as u32;
         }
         EE_SCREENS_SEET_HIDE => {
-            c.hide(LABEL, 3);
+            c.hide(Caption, 3);
             c.hide_amount();
         }
         EE_SCREENS_SEET_LOAD => {
@@ -203,7 +203,7 @@ fn civ_points<H: SeplHost + ?Sized>(c: &mut Fx<H>, slot: u32) {
         }
         EE_SCREENS_SEET_SHOW => {
             label(c, 3, IDS_AMOUNT, 405.0, 641.0, 75.0, 20.0);
-            let y = (f64::from(c.bottom(LABEL, 3)) + 5.0) as f32;
+            let y = (f64::from(c.bottom(Caption, 3)) + 5.0) as f32;
             c.set_amount(1);
             c.show_amount(405.0, y);
             c.player_flags(0, 0x88);
@@ -223,10 +223,10 @@ fn diplomacy<H: SeplHost + ?Sized>(c: &mut Fx<H>, slot: u32) {
             }
         }
         EE_SCREENS_SEET_HIDE => {
-            c.hide(LABEL, 3);
-            c.hide(LABEL, 4);
+            c.hide(Caption, 3);
+            c.hide(Caption, 4);
             c.display_player(1, false);
-            c.hide(LABEL, 5);
+            c.hide(Caption, 5);
             c.hide_choice(5);
         }
         EE_SCREENS_SEET_LOAD => {
@@ -236,18 +236,18 @@ fn diplomacy<H: SeplHost + ?Sized>(c: &mut Fx<H>, slot: u32) {
             c.select_choice(5, stance as u32);
         }
         EE_SCREENS_SEET_SHOW => {
-            c.set_rect(LABEL, 3, 405.0, 666.0, 20.0, 20.0);
-            c.text_id(LABEL, 3, IDS_TO);
-            c.align(LABEL, 3, AL_CENTER);
-            c.show(LABEL, 3);
-            let x = c.right(LABEL, 3) + 10.0;
+            c.set_rect(Caption, 3, 405.0, 666.0, 20.0, 20.0);
+            c.text_id(3, IDS_TO);
+            c.align(3, AL_CENTER);
+            c.show(Caption, 3);
+            let x = c.right(Caption, 3) + 10.0;
             label(c, 4, IDS_SE_PLAYER, x, 641.0, 175.0, 20.0);
             c.locate_player(1, x, 666.0);
             c.player_flags(1, 0x99);
             c.display_player(1, true);
             let y = c.player_rect(1)[3] + 5.0;
             label(c, 5, IDS_TRIGGER_EDITOR_DIPLOMACY, x, y, 100.0, 20.0);
-            let y = c.bottom(LABEL, 5) + 3.0;
+            let y = c.bottom(Caption, 5) + 3.0;
             c.show_choice_ids(5, [x, y], 100, IDS_ALLIED..=IDS_TRIGGER_ENEMY);
             c.player_flags(0, 0x99);
         }
@@ -273,10 +273,10 @@ fn attribute<H: SeplHost + ?Sized>(c: &mut Fx<H>, slot: u32) {
             c.e().mPlayerAttributeAmount = n as u32;
         }
         EE_SCREENS_SEET_HIDE => {
-            c.hide(LABEL, 3);
+            c.hide(Caption, 3);
             c.hide_choice(5);
             c.hide_choice(2);
-            c.hide(LABEL, 4);
+            c.hide(Caption, 4);
             c.hide_amount();
         }
         EE_SCREENS_SEET_LOAD => {
@@ -295,7 +295,7 @@ fn attribute<H: SeplHost + ?Sized>(c: &mut Fx<H>, slot: u32) {
         }
         EE_SCREENS_SEET_SHOW => {
             label(c, 3, IDS_TRIGGER_EDITOR_ATTRIBUTE, 405.0, 641.0, 75.0, 20.0);
-            let x = c.right(LABEL, 3) + 5.0;
+            let x = c.right(Caption, 3) + 5.0;
             let mut lines = Vec::new();
             for i in 0..=10 {
                 lines.push(c.string(i + IDS_TRIGGER_RESOURCE_FIRST));
@@ -324,7 +324,7 @@ fn attribute<H: SeplHost + ?Sized>(c: &mut Fx<H>, slot: u32) {
                 lines.push(c.string(i + IDS_TRIGGER_PLAYER_SETTING_FIRST));
             }
             c.show_choice(5, [x, 641.0], 125, lines);
-            let y = c.bottom(LABEL, 3) + 3.0;
+            let y = c.bottom(Caption, 3) + 3.0;
             c.show_choice_ids(2, [x, y], 165, IDS_TO_EXACTLY..=IDS_TO_DECREASE_BY);
             let y = c.choice_rect(2)[3] + 5.0;
             label(c, 4, IDS_AMOUNT, x, y, 75.0, 20.0);
@@ -358,15 +358,15 @@ fn load_area_object<H: SeplHost + ?Sized>(
 
 /// "----" over an area/object combo box (`mLabels[k]`, 175 by 18).
 fn dashes<H: SeplHost + ?Sized>(c: &mut Fx<H>, k: u32, x: f32, y: f32) {
-    c.set_rect(LABEL, k, x, y, 175.0, 18.0);
-    c.text(LABEL, k, b"----");
-    c.show(LABEL, k);
+    c.set_rect(Caption, k, x, y, 175.0, 18.0);
+    c.text(k, b"----");
+    c.show(Caption, k);
 }
 
 /// The player label and picker moved below (the camera and flare types).
 fn player_below<H: SeplHost + ?Sized>(c: &mut Fx<H>, x: f32, label_y: f32, picker_y: f32) {
     c.player_flags(0, 0x88);
-    c.locate(LABEL, 2, x, label_y);
+    c.locate(Caption, 2, x, label_y);
     c.locate_player(0, x, picker_y);
     c.player_flags(0, 0x88);
 }
@@ -404,27 +404,27 @@ fn camera<H: SeplHost + ?Sized>(c: &mut Fx<H>, slot: u32) {
             c.e().mIntValue2 = v as i32;
         }
         EE_SCREENS_SEET_HIDE => {
-            c.hide(LABEL, 3);
+            c.hide(Caption, 3);
             c.hide_target(1);
             c.hide_radio(1);
             c.hide_radio(0);
-            c.hide(LABEL, 5);
-            c.hide(LABEL, 6);
+            c.hide(Caption, 5);
+            c.hide(Caption, 6);
             c.hide_check(1);
             c.hide_check(0);
-            c.hide(LABEL, 4);
+            c.hide(Caption, 4);
             c.hide_target(2);
             c.hide_radio(3);
             c.hide_radio(2);
-            c.hide(SLIDER, 0);
-            c.hide(SLIDER, 1);
+            c.hide(Slider, 0);
+            c.hide(Slider, 1);
             c.set_role(0, SliderRole::None);
             c.set_role(1, SliderRole::None);
             for k in [7, 9, 8, 10] {
-                c.hide(LABEL, k);
+                c.hide(Caption, k);
             }
             c.form_display(CONTROL_8, true);
-            c.locate(LABEL, 2, 220.0, 641.0);
+            c.locate(Caption, 2, 220.0, 641.0);
             c.locate_player(0, 220.0, 666.0);
         }
         EE_SCREENS_SEET_LOAD => {
@@ -448,47 +448,47 @@ fn camera<H: SeplHost + ?Sized>(c: &mut Fx<H>, slot: u32) {
             radio(c, 1, IDS_TRIGGER_EDITOR_USE_OBJECT_76AF, 220.0, y);
             let y = c.radio_edge(1, 3) + 3.0;
             dashes(c, 3, 220.0, y);
-            let y = c.bottom(LABEL, 3) + 1.0;
+            let y = c.bottom(Caption, 3) + 1.0;
             c.show_target(1, [220.0, y], 0xaf, None);
             player_below(c, 10.0, 690.0, 713.0);
             label(c, 5, IDS_MOVE_CAMERA, 220.0, 616.0, 175.0, 20.0);
-            let x = c.right(LABEL, 5) + 5.0;
+            let x = c.right(Caption, 5) + 5.0;
             radio(c, 2, IDS_USE_AREA, x, 641.0);
             let y = c.radio_edge(2, 3) + 1.0;
             radio(c, 3, IDS_TRIGGER_EDITOR_USE_OBJECT_76AF, x, y);
-            let (x, y) = (c.right(LABEL, 5) + 5.0, c.radio_edge(3, 3) + 3.0);
+            let (x, y) = (c.right(Caption, 5) + 5.0, c.radio_edge(3, 3) + 3.0);
             dashes(c, 4, x, y);
-            let y = c.bottom(LABEL, 4) + 1.0;
+            let y = c.bottom(Caption, 4) + 1.0;
             c.show_target(2, [x, y], 0xaf, None);
             player_below(c, 10.0, 690.0, 713.0);
-            let x = c.right(LABEL, 5) + 5.0;
+            let x = c.right(Caption, 5) + 5.0;
             label(c, 6, IDS_FACE_CAMERA, x, 616.0, 175.0, 20.0);
-            let x = c.right(LABEL, 6) + 5.0;
+            let x = c.right(Caption, 6) + 5.0;
             c.show_check(1, Some(IDS_FOLLOW), x, 616.0, 100);
             c.show_check(0, Some(IDS_TRACK), x + 109.0, 616.0, 100);
-            let (x, y) = (c.right(LABEL, 6) + 5.0, c.radio_edge(3, 3) + 3.0);
+            let (x, y) = (c.right(Caption, 6) + 5.0, c.radio_edge(3, 3) + 3.0);
             label(c, 8, IDS_ZOOM_LEVEL, x, y, 140.0, 20.0);
-            let x2 = c.right(LABEL, 8) + 1.0;
-            c.set_rect(LABEL, 10, x2, y, 70.0, 20.0);
-            c.show(LABEL, 10);
-            let y = c.bottom(LABEL, 8) + 1.0;
-            c.set_rect(SLIDER, 1, x, y, 210.0, 20.0);
+            let x2 = c.right(Caption, 8) + 1.0;
+            c.set_rect(Caption, 10, x2, y, 70.0, 20.0);
+            c.show(Caption, 10);
+            let y = c.bottom(Caption, 8) + 1.0;
+            c.set_rect(Slider, 1, x, y, 210.0, 20.0);
             c.range(1, 0, 0x65);
-            c.show(SLIDER, 1);
+            c.show(Slider, 1);
             c.set_role(1, SliderRole::Zoom);
             let v = c.slider(1);
-            c.number(LABEL, 10, v.wrapping_sub(10));
+            c.number(10, v.wrapping_sub(10));
             label(c, 7, IDS_SCROLL_SPEED, x, 641.0, 140.0, 20.0);
-            let x2 = c.right(LABEL, 7) + 1.0;
-            c.set_rect(LABEL, 9, x2, 641.0, 70.0, 20.0);
-            c.show(LABEL, 9);
-            let y = c.bottom(LABEL, 7) + 1.0;
-            c.set_rect(SLIDER, 0, x, y, 210.0, 20.0);
+            let x2 = c.right(Caption, 7) + 1.0;
+            c.set_rect(Caption, 9, x2, 641.0, 70.0, 20.0);
+            c.show(Caption, 9);
+            let y = c.bottom(Caption, 7) + 1.0;
+            c.set_rect(Slider, 0, x, y, 210.0, 20.0);
             c.range(0, 0, 100);
-            c.show(SLIDER, 0);
+            c.show(Slider, 0);
             c.set_role(0, SliderRole::Scroll);
             let v = c.slider(0);
-            c.number(LABEL, 9, v);
+            c.number(9, v);
             c.form_display(CONTROL_8, false);
         }
         _ => {}
@@ -510,7 +510,7 @@ fn flare<H: SeplHost + ?Sized>(c: &mut Fx<H>, slot: u32) {
             }
         }
         EE_SCREENS_SEET_HIDE => {
-            c.hide(LABEL, 3);
+            c.hide(Caption, 3);
             c.hide_target(1);
             c.hide_radio(1);
             c.hide_radio(0);
@@ -529,7 +529,7 @@ fn flare<H: SeplHost + ?Sized>(c: &mut Fx<H>, slot: u32) {
             radio(c, 1, IDS_TRIGGER_EDITOR_USE_OBJECT_76AF, 430.0, y);
             let x = c.radio_edge(1, 2) + 10.0;
             dashes(c, 3, x, 641.0);
-            let y = c.bottom(LABEL, 3) + 1.0;
+            let y = c.bottom(Caption, 3) + 1.0;
             c.show_target(1, [x, y], 0xaf, None);
             player_below(c, 220.0, 641.0, 666.0);
             c.form_display(CONTROL_8, false);

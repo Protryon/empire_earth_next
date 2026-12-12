@@ -4,11 +4,8 @@
 //! `EESETSETSetObjectStance.cpp`): what each effect type and action shows on the effect screen's shared controls
 //! (`EESETSEffectControls`), stores into the effect, loads from it and names it.
 //!
-//! The controls stay C++ objects of the effect screen. Every one is addressed by its array and index
-//! (`EE_SCREENS_SEET_A_*`: `mLabels[3]` is `(EE_SCREENS_SEET_A_LABEL, 3)`) through one generic host,
-//! `ee_screenscpp_seet` (`Scenario Editor/EESETSEffect.cpp`): no effect type has a host of its own. The effect's
-//! numbers are its `EeScenarioEffectFields`, read and written in place; its texts and objects are host ops.
-//!
+//! The editor draft retains positions, alignment and text for all thirteen captions.
+//! Host calls still provide scenario resources and the underlying effect records.
 //! A host call can come back into the types (a combo box's event changes the action, the effect combo boxes rename
 //! the effect): the types are used through `&self`, their state in `Cell`s and `RefCell`s never borrowed across a
 //! host call.
@@ -23,54 +20,13 @@ use ee_sim::scenario::fields::EeScenarioEffectFields;
 use crate::screens::editor_players::SeplHost;
 pub(crate) use crate::screens::editor_tscreen::sliders::Role as SliderRole;
 
-// ---- the control arrays (`EESETSEffectControls`' members)
-
-pub(crate) const EE_SCREENS_SEET_EFFECT_SLOTS: usize = {
-    let order = crate::screens::editor_controls::EFFECT_DELETE_ORDER;
-    let mut n = 0;
-    let mut i = 0;
-    while i < order.len() {
-        n += order[i].1 as usize;
-        i += 1;
-    }
-    n
-};
-pub const EE_SCREENS_SEET_A_LABEL: u32 = 0;
-/// `mEffectComboBoxes` (`EESETSEComboBox`).
-/// `mScenarioComboBoxes` (`EESETSEScenarioComboBox`).
 pub(crate) use crate::screens::editor_tscreen::EffectText;
-pub const EE_SCREENS_SEET_A_SLIDER: u32 = 9;
 
-// ---- the host's ops (`ee_screenscpp_seet`: p0 the controls, p1 the effect or a handle, p2 a byte buffer or an
+// ---- the host's ops (`ee_screenscpp_seet`: p0 reserved, p1 the effect or a handle, p2 a byte buffer or an
 // out handle; i0 the array, i1 the index, i2 and i3 the arguments; f the floats)
 
-/// The control's display mode set to i2.
-pub const EE_SCREENS_SEET_OP_DISPLAY: u32 = 1;
-/// The control's rectangle -> f0..f3 (left, top, right, bottom) / set to f0..f3.
-pub const EE_SCREENS_SEET_OP_RECT: u32 = 2;
-pub const EE_SCREENS_SEET_OP_SET_RECT: u32 = 3;
-/// The control moved to (f0, f1).
-pub const EE_SCREENS_SEET_OP_LOCATION: u32 = 4;
-/// The label's alignment set to i2.
-pub const EE_SCREENS_SEET_OP_ALIGN: u32 = 5;
-/// The label's text set to the string i2 / to the i2 bytes at p2.
-pub const EE_SCREENS_SEET_OP_TEXT_STRING: u32 = 6;
-pub const EE_SCREENS_SEET_OP_TEXT: u32 = 7;
-/// The label's text set to the number i2 (`SetText(long)`).
-pub const EE_SCREENS_SEET_OP_NUMBER: u32 = 8;
-/// -> the label's first line as an integer (`GetTextAsInt(0)`).
-pub const EE_SCREENS_SEET_OP_TEXT_INT: u32 = 12;
-
-/// The control's trigger i2's event removed / set to the event p1.
-pub const EE_SCREENS_SEET_OP_EVENT_NULL: u32 = 22;
-pub const EE_SCREENS_SEET_OP_EVENT_SET: u32 = 23;
-/// The combo box's text font set to `gU531930`.
 /// The form's control of id i2 given the display mode i3.
 pub const EE_SCREENS_SEET_OP_FORM_DISPLAY: u32 = 48;
-/// An event made (its handle into p2's first word): i0 the kind (`EE_SCREENS_SEET_EV_*`), i1..i3 its arguments.
-pub const EE_SCREENS_SEET_OP_EVENT_NEW: u32 = 50;
-/// The event p1 released.
-pub const EE_SCREENS_SEET_OP_EVENT_RELEASE: u32 = 52;
 /// The string i2 / the string i2 as a `sprintf` format of the number i3 / the NUL-terminated format p1 of the
 /// float f0 (passed as a double) into p2 (capacity i1) -> the length.
 pub const EE_SCREENS_SEET_OP_STRING: u32 = 53;
@@ -114,10 +70,6 @@ pub const EE_SCREENS_SEET_OP_TECH: u32 = 77;
 pub const EE_SCREENS_SEET_OP_TECH_LINE: u32 = 78;
 /// The technology i2's name (the unit class's for a unit-making node, "" for none) into p2 (capacity i1).
 pub const EE_SCREENS_SEET_OP_TECH_NAME: u32 = 82;
-/// The screen's controls (`EESETSConditionControls` / `EESETSEffectControls`) made on the form p1 from the control
-/// index i2 (advanced; the screen font) -> their handle into p2's first word / the controls p0 deleted.
-pub const EE_SCREENS_SEET_OP_CONTROLS_NEW: u32 = 83;
-pub const EE_SCREENS_SEET_OP_CONTROLS_FREE: u32 = 84;
 /// The scenario's condition / effect i2 (`GetCondition` / `GetEffect`) -> its pointer and its numbers' into p2's two
 /// words (0: none).
 pub const EE_SCREENS_SEET_OP_ENTRY: u32 = 85;
@@ -171,11 +123,12 @@ pub const EE_SCREENS_SEET_UPDATE_NAME: u32 = 6;
 
 // ---- shared values
 
-pub(crate) const LABEL: u32 = EE_SCREENS_SEET_A_LABEL;
-
-pub(crate) const SLIDER: u32 = EE_SCREENS_SEET_A_SLIDER;
-
-/// `kControlTriggerRangeChanged`, `Checked`, `SelectionChanged`, `ButtonUp`.
+#[derive(Clone, Copy)]
+pub(crate) enum LayoutItem {
+    Caption,
+    Slider,
+}
+pub(crate) use LayoutItem::{Caption, Slider};
 
 /// `kTextAlignLeft`, `Center`, `Right`.
 pub(crate) const AL_LEFT: i32 = 0;
@@ -200,12 +153,11 @@ pub(crate) use crate::screens::editor_effects_ids::*;
 
 // ---- the generic host
 
-/// One call's context: the host, the screen's controls, the entry (0 for a control-only slot) and its numbers
+/// One call's context: the host, the entry (0 for a control-only slot) and its numbers
 /// (`F`: an effect's `EeScenarioEffectFields`, a condition's `EeScenarioConditionFields`).
 pub struct Fx<'a, H: SeplHost + ?Sized, F = EeScenarioEffectFields> {
     pub(crate) model: crate::screens::editor_form::SharedEditorModel,
     pub h: &'a mut H,
-    pub controls: usize,
     pub effect: usize,
     pub fields: *mut F,
 }
@@ -260,16 +212,12 @@ impl<H: SeplHost + ?Sized, F> Fx<'_, H, F> {
 
     fn call(&mut self, op: u32, p: [usize; 2], i: [i32; 4], f: [f32; 4]) -> (i32, [i32; 4], [f32; 4]) {
         let (mut i, mut f) = (i, f);
-        let r = self.h.op(op, [self.controls, p[0], p[1]], &mut i, &mut f);
+        let r = self.h.op(op, [0, p[0], p[1]], &mut i, &mut f);
         (r, i, f)
     }
 
     pub(crate) fn op(&mut self, op: u32, a: u32, k: u32, x: i32, y: i32) -> i32 {
         self.call(op, [self.effect, 0], [a as i32, k as i32, x, y], [0.0; 4]).0
-    }
-
-    fn opf(&mut self, op: u32, a: u32, k: u32, f: [f32; 4]) {
-        self.call(op, [self.effect, 0], [a as i32, k as i32, 0, 0], f);
     }
 
     /// A text the host writes into a buffer (capacity in `i[cap]`), grown and asked again when short.
@@ -290,79 +238,71 @@ impl<H: SeplHost + ?Sized, F> Fx<'_, H, F> {
         }
     }
 
-    // -- any control
-
-    pub(crate) fn display(&mut self, a: u32, k: u32, shown: bool) {
-        if a == SLIDER {
-            self.model.lock().trigger_draft.effect_sliders[k as usize].visible = shown;
-            return;
+    // Captions and sliders share positioning in the effect layouts.
+    pub(crate) fn display(&self, item: LayoutItem, k: u32, shown: bool) {
+        let draft = &mut self.model.lock().trigger_draft;
+        match item {
+            Caption => draft.effect_captions[k as usize].visible = shown,
+            Slider => draft.effect_sliders[k as usize].visible = shown,
         }
-        self.op(EE_SCREENS_SEET_OP_DISPLAY, a, k, shown as i32, 0);
     }
-    pub(crate) fn show(&mut self, a: u32, k: u32) {
-        self.display(a, k, true);
+    pub(crate) fn show(&self, item: LayoutItem, k: u32) {
+        self.display(item, k, true);
     }
-    pub(crate) fn hide(&mut self, a: u32, k: u32) {
-        self.display(a, k, false);
+    pub(crate) fn hide(&self, item: LayoutItem, k: u32) {
+        self.display(item, k, false);
     }
-    pub(crate) fn rect(&mut self, a: u32, k: u32) -> [f32; 4] {
-        if a == SLIDER {
-            return self.model.lock().trigger_draft.effect_sliders[k as usize].track.rect.map(|v| v as f32);
+    pub(crate) fn rect(&self, item: LayoutItem, k: u32) -> [f32; 4] {
+        let draft = &self.model.lock().trigger_draft;
+        match item {
+            Caption => draft.effect_captions[k as usize].rect,
+            Slider => draft.effect_sliders[k as usize].track.rect,
         }
-        self.call(EE_SCREENS_SEET_OP_RECT, [self.effect, 0], [a as i32, k as i32, 0, 0], [0.0; 4]).2
+        .map(|v| v as f32)
     }
-    pub(crate) fn left(&mut self, a: u32, k: u32) -> f32 {
-        self.rect(a, k)[0]
+    pub(crate) fn left(&self, item: LayoutItem, k: u32) -> f32 {
+        self.rect(item, k)[0]
     }
-    pub(crate) fn top(&mut self, a: u32, k: u32) -> f32 {
-        self.rect(a, k)[1]
+    pub(crate) fn right(&self, item: LayoutItem, k: u32) -> f32 {
+        self.rect(item, k)[2]
     }
-    pub(crate) fn right(&mut self, a: u32, k: u32) -> f32 {
-        self.rect(a, k)[2]
+    pub(crate) fn bottom(&self, item: LayoutItem, k: u32) -> f32 {
+        self.rect(item, k)[3]
     }
-    pub(crate) fn bottom(&mut self, a: u32, k: u32) -> f32 {
-        self.rect(a, k)[3]
-    }
-    /// `SetRectangle(GERectangle(location, GE2DPoint(x + w, y + h)))`.
-    pub(crate) fn set_rect(&mut self, a: u32, k: u32, x: f32, y: f32, w: f32, h: f32) {
-        if a == SLIDER {
-            self.model.lock().trigger_draft.effect_sliders[k as usize].resize(x, y, w, h);
-            return;
+    pub(crate) fn set_rect(&self, item: LayoutItem, k: u32, x: f32, y: f32, w: f32, h: f32) {
+        let draft = &mut self.model.lock().trigger_draft;
+        match item {
+            Caption => draft.effect_captions[k as usize].rect = [x, y, x + w, y + h].map(|v| v as i32),
+            Slider => draft.effect_sliders[k as usize].resize(x, y, w, h),
         }
-        self.opf(EE_SCREENS_SEET_OP_SET_RECT, a, k, [x, y, x + w, y + h]);
     }
-    pub(crate) fn locate(&mut self, a: u32, k: u32, x: f32, y: f32) {
-        if a == SLIDER {
-            self.model.lock().trigger_draft.effect_sliders[k as usize].locate(x, y);
-            return;
+    pub(crate) fn locate(&self, item: LayoutItem, k: u32, x: f32, y: f32) {
+        let draft = &mut self.model.lock().trigger_draft;
+        match item {
+            Caption => {
+                let rect = &mut draft.effect_captions[k as usize].rect;
+                let [left, top, right, bottom] = *rect;
+                let (x, y) = (x as i32, y as i32);
+                *rect = [x, y, x + right - left, y + bottom - top];
+            }
+            Slider => draft.effect_sliders[k as usize].locate(x, y),
         }
-        self.opf(EE_SCREENS_SEET_OP_LOCATION, a, k, [x, y, 0.0, 0.0]);
     }
-    pub(crate) fn align(&mut self, a: u32, k: u32, align: i32) {
-        self.op(EE_SCREENS_SEET_OP_ALIGN, a, k, align, 0);
+    pub(crate) fn align(&self, k: u32, align: i32) {
+        self.model.lock().trigger_draft.effect_captions[k as usize].alignment = Some(align);
     }
-    pub(crate) fn text_id(&mut self, a: u32, k: u32, id: u32) {
-        self.op(EE_SCREENS_SEET_OP_TEXT_STRING, a, k, id as i32, 0);
+    pub(crate) fn text_id(&mut self, k: u32, id: u32) {
+        let title = self.string(id);
+        self.text(k, &title);
     }
-    pub(crate) fn text(&mut self, a: u32, k: u32, text: &[u8]) {
-        self.call(
-            EE_SCREENS_SEET_OP_TEXT,
-            [self.effect, text.as_ptr() as usize],
-            [a as i32, k as i32, text.len() as i32, 0],
-            [0.0; 4],
-        );
+    pub(crate) fn text(&self, k: u32, text: &[u8]) {
+        self.model.lock().trigger_draft.effect_captions[k as usize].text = text.into();
     }
-    pub(crate) fn number(&mut self, a: u32, k: u32, n: i32) {
-        self.op(EE_SCREENS_SEET_OP_NUMBER, a, k, n, 0);
+    pub(crate) fn number(&self, k: u32, n: i32) {
+        self.text(k, n.to_string().as_bytes());
     }
-    pub(crate) fn text_int(&mut self, a: u32, k: u32) -> i32 {
-        self.op(EE_SCREENS_SEET_OP_TEXT_INT, a, k, 0, 0)
-    }
-    pub(crate) fn event_null(&mut self, a: u32, k: u32, trigger: i32) {
-        self.op(EE_SCREENS_SEET_OP_EVENT_NULL, a, k, trigger, 0);
-    }
-    pub(crate) fn event_set(&mut self, a: u32, k: u32, trigger: i32, event: usize) {
-        self.call(EE_SCREENS_SEET_OP_EVENT_SET, [event, 0], [a as i32, k as i32, trigger, 0], [0.0; 4]);
+    pub(crate) fn text_int(&mut self, k: u32) -> i32 {
+        crate::screens::hud_direct::atoi(&self.model.lock().trigger_draft.effect_captions[k as usize].text)
     }
     pub(crate) fn radio_checked(&self, k: usize) -> bool {
         self.model.lock().trigger_draft.effect_radios[k].checked
@@ -392,9 +332,9 @@ impl<H: SeplHost + ?Sized, F> Fx<'_, H, F> {
             RadioAction::Message => {
                 self.model.lock().trigger_draft.effect_text[EffectText::Line as usize].visible = !first;
                 if first {
-                    self.hide(LABEL, 3)
+                    self.hide(Caption, 3)
                 } else {
-                    self.show(LABEL, 3)
+                    self.show(Caption, 3)
                 }
             }
             RadioAction::Place => {
@@ -458,7 +398,7 @@ impl<H: SeplHost + ?Sized, F> Fx<'_, H, F> {
     pub(crate) fn fire_range(&mut self, k: u32) {
         let slider = self.model.lock().trigger_draft.effect_sliders[k as usize];
         if let Some((label, text)) = slider.caption(|id| self.string(id)) {
-            self.text(LABEL, label, &text);
+            self.text(label, &text);
         }
     }
     pub(crate) fn show_choice(&self, k: u32, origin: [f32; 2], width: i32, lines: Vec<Vec<u8>>) {
@@ -541,7 +481,7 @@ impl<H: SeplHost + ?Sized, F> Fx<'_, H, F> {
         } else {
             (IDS_TRIGGER_SCREEN_TAB_OBJECT, MODE_OBJECT, NAMES_OBJECTS)
         };
-        self.text_id(LABEL, label, title);
+        self.text_id(label, title);
         let names = self.names(kind);
         let targets = &mut self.model.lock().trigger_draft.effect_targets;
         targets.pages[scen as usize] = mode as u32;
@@ -553,7 +493,7 @@ impl<H: SeplHost + ?Sized, F> Fx<'_, H, F> {
     pub(crate) fn fill_place(&mut self, label: u32, combo: u32, areas: bool) {
         let (title, kind) =
             if areas { (IDS_AREA, NAMES_AREAS) } else { (IDS_TRIGGER_SCREEN_TAB_OBJECT, NAMES_OBJECTS) };
-        self.text_id(LABEL, label, title);
+        self.text_id(label, title);
         let names = self.names(kind);
         let field = &mut self.model.lock().trigger_draft.effect_choices[combo as usize];
         field.lines = names.into();
@@ -563,21 +503,6 @@ impl<H: SeplHost + ?Sized, F> Fx<'_, H, F> {
         self.op(EE_SCREENS_SEET_OP_FORM_DISPLAY, 0, 0, id, shown as i32);
     }
     // -- events
-
-    /// An event of the kind `EE_SCREENS_SEET_EV_*` (one reference, released by `release`).
-    pub(crate) fn event_new(&mut self, kind: i32, i: [i32; 3], f: [f32; 2], p1: usize) -> usize {
-        let mut out = 0usize;
-        self.call(
-            EE_SCREENS_SEET_OP_EVENT_NEW,
-            [p1, &mut out as *mut usize as usize],
-            [kind, i[0], i[1], i[2]],
-            [f[0], f[1], 0.0, 0.0],
-        );
-        out
-    }
-    pub(crate) fn release(&mut self, event: usize) {
-        self.call(EE_SCREENS_SEET_OP_EVENT_RELEASE, [event, 0], [0; 4], [0.0; 4]);
-    }
 
     // -- texts and the world
 
@@ -697,21 +622,6 @@ impl<H: SeplHost + ?Sized, F> Fx<'_, H, F> {
 
     // -- the screens (`editor_subscreens.rs`)
 
-    /// The screen's controls' object made (empty: `editor_controls.rs` makes the members); `*index` unchanged.
-    pub(crate) fn controls_new(&mut self, form: usize, index: &mut u32) -> usize {
-        let mut out = 0usize;
-        let (_, i, _) = self.call(
-            EE_SCREENS_SEET_OP_CONTROLS_NEW,
-            [form, &mut out as *mut usize as usize],
-            [0, 0, *index as i32, 0],
-            [0.0; 4],
-        );
-        *index = i[2] as u32;
-        out
-    }
-    pub(crate) fn controls_free(&mut self) {
-        self.op(EE_SCREENS_SEET_OP_CONTROLS_FREE, 0, 0, 0, 0);
-    }
     /// The scenario's entry `k`: its packed store id.
     pub(crate) fn entry(&mut self, k: i32) -> Option<usize> {
         let mut out = 0usize;
@@ -738,9 +648,9 @@ impl<H: SeplHost + ?Sized, F> Fx<'_, H, F> {
 
 /// A yellow label of the effect screen: `mLabels[k]` at (x, y), w by h, the string `id`, shown.
 pub(crate) fn label<H: SeplHost + ?Sized, F>(c: &mut Fx<H, F>, k: u32, id: u32, x: f32, y: f32, w: f32, h: f32) {
-    c.set_rect(LABEL, k, x, y, w, h);
-    c.text_id(LABEL, k, id);
-    c.show(LABEL, k);
+    c.set_rect(Caption, k, x, y, w, h);
+    c.text_id(k, id);
+    c.show(Caption, k);
 }
 
 pub(crate) use crate::screens::editor_tscreen::RadioAction;
@@ -850,10 +760,10 @@ fn trigger<H: SeplHost + ?Sized>(c: &mut Fx<H>, slot: u32) {
             }
         }
         EE_SCREENS_SEET_HIDE => {
-            c.hide(LABEL, 2);
-            c.hide(LABEL, 0);
+            c.hide(Caption, 2);
+            c.hide(Caption, 0);
             c.hide_target(0);
-            c.hide(LABEL, 1);
+            c.hide(Caption, 1);
             c.hide_choice(5);
         }
         EE_SCREENS_SEET_LOAD => {
@@ -865,7 +775,7 @@ fn trigger<H: SeplHost + ?Sized>(c: &mut Fx<H>, slot: u32) {
             label(c, 2, IDS_TRIGGER_EFFECT, 4.0, 616.0, 206.0, 20.0);
             label(c, 0, IDS_TRIGGER_SCREEN_TAB_TRIGGER, 10.0, 641.0, 200.0, 20.0);
             c.show_target(0, [10.0, 666.0], 200, Some((MODE_TRIGGER, NAMES_TRIGGERS)));
-            let x = c.right(LABEL, 0) + 10.0;
+            let x = c.right(Caption, 0) + 10.0;
             label(c, 1, IDS_STATE, x, 641.0, 200.0, 20.0);
             c.show_choice_ids(5, [x, 666.0], 200, IDS_TRIGGER_SWITCH_STATE_FIRST..=IDS_NOT_FIRED);
         }

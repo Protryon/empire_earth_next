@@ -14,7 +14,7 @@ macro_rules! host {
 
         impl SeplHost for $name {
             fn op(&mut self, op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [f32; 4]) -> i32 {
-                // SAFETY: the host's arguments for the op (the screen's controls record)
+                // SAFETY: the host's arguments for the op (scenario records and buffers)
                 if let Some(r) = unsafe { crate::screens::editor_direct::seet($cond, op, p, i, f) } {
                     return r;
                 }
@@ -22,24 +22,10 @@ macro_rules! host {
                 if let Some(r) = crate::screens::editor_trigx_ffi::seet($cond, op, p, i, f) {
                     return r;
                 }
-                crate::screens::editor_hosts::seet($cond, op, p, i, f)
+                crate::screens::editor_hosts::seet(op, p, i)
             }
         }
     };
-}
-
-// (the control maker's world ops traced: SGVW)
-struct Sepl;
-
-impl SeplHost for Sepl {
-    fn op(&mut self, op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [f32; 4]) -> i32 {
-        let p = p.map(|x| x as *mut c_void);
-        unsafe {
-            crate::screens::editor_world::host(op, i, f, |i, f| {
-                crate::screens::editor_direct::sepl(op, p.as_ptr(), i, f)
-            })
-        }
-    }
 }
 
 host!(Sect, ee_screenscpp_sect, true);
@@ -85,24 +71,17 @@ pub unsafe fn ee_screens_secd_call(screen: *const EeScreensSeConditionScreen, wh
     s.call(&mut Sect, what, selection);
 }
 
-/// `EESETSEffect`'s constructor on the form: its controls from the control index `*index` (advanced; the screen
-/// font is `gSeplScreenFont`). Freed by `ee_screens_sefx_free`.
+/// Allocate the model-backed effect screen, freed by `ee_screens_sefx_free`.
 ///
 /// # Safety
 /// `form` is the editor form; `index` is valid.
 pub unsafe fn ee_screens_sefx_new(form: *mut c_void, index: *mut u32) -> *mut EeScreensSeEffectScreen {
     let index = unsafe { &mut *index };
-    let s = EffectScreen::new(
-        &mut Sepl,
-        &mut Seet,
-        form as usize,
-        index,
-        crate::screens::editor_form_ffi::building_model(form as usize),
-    );
+    let s = EffectScreen::new(&mut Seet, index, crate::screens::editor_form_ffi::building_model(form as usize));
     Box::into_raw(Box::new(EeScreensSeEffectScreen(s)))
 }
 
-/// The destructor: the controls and the title deleted, the types' events released, the object freed.
+/// Release the effect screen.
 ///
 /// # Safety
 /// `screen` comes from `ee_screens_sefx_new` (or is NULL) and is not used again.
@@ -110,8 +89,7 @@ pub unsafe fn ee_screens_sefx_free(screen: *mut EeScreensSeEffectScreen) {
     if screen.is_null() {
         return;
     }
-    let b = unsafe { Box::from_raw(screen) };
-    b.0.destroy(&mut Sepl, &mut Seet);
+    drop(unsafe { Box::from_raw(screen) });
 }
 
 /// The slot `what` (`EE_SCREENS_SESC_*`) with the trigger tab's selection `selection`.
@@ -125,16 +103,4 @@ pub unsafe fn ee_screens_sefx_call(screen: *const EeScreensSeEffectScreen, what:
     // shared: a host call can come back into the screen (the type and action combo boxes' events)
     let s = unsafe { &(*screen).0 };
     s.call(&mut Seet, what, selection);
-}
-
-/// The screen’s controls (`EESETSEffectControls`).
-///
-/// # Safety
-/// `screen` comes from `ee_screens_sefx_new` (or is NULL).
-pub unsafe fn ee_screens_sefx_handle(screen: *const EeScreensSeEffectScreen) -> *mut c_void {
-    if screen.is_null() {
-        return core::ptr::null_mut();
-    }
-    let s = unsafe { &(*screen).0 };
-    s.controls as *mut c_void
 }

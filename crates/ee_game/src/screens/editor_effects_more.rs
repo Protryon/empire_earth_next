@@ -45,8 +45,8 @@ impl MediaTypes {
                 media(c, cur(), EE_SCREENS_SEET_STORE);
             }
             EE_SCREENS_SEET_HIDE => {
-                c.hide(LABEL, 0);
-                c.hide(LABEL, 1);
+                c.hide(Caption, 0);
+                c.hide(Caption, 1);
                 c.hide_choice(0);
                 media(c, cur(), EE_SCREENS_SEET_HIDE);
             }
@@ -81,7 +81,7 @@ fn media<H: SeplHost + ?Sized>(c: &mut Fx<H>, k: u32, slot: u32) {
             c.set_effect_text(EE_SCREENS_SEET_S_FILE_NAME, &name);
         }
         (0, EE_SCREENS_SEET_HIDE) => {
-            c.hide(LABEL, 2);
+            c.hide(Caption, 2);
             c.hide_text(EffectText::Line);
         }
         (0, EE_SCREENS_SEET_LOAD) => {
@@ -90,9 +90,9 @@ fn media<H: SeplHost + ?Sized>(c: &mut Fx<H>, k: u32, slot: u32) {
         }
         (0, EE_SCREENS_SEET_SHOW) => {
             let text = file_name_text(c);
-            c.set_rect(LABEL, 2, 220.0, 641.0, 250.0, 20.0);
-            c.text(LABEL, 2, &text);
-            c.show(LABEL, 2);
+            c.set_rect(Caption, 2, 220.0, 641.0, 250.0, 20.0);
+            c.text(2, &text);
+            c.show(Caption, 2);
             c.show_text(EffectText::Line, 220.0, 666.0, 250);
         }
         // change text: the text object (`mEffectComboBoxes[1]`), clear or add a line (`mRadioButtons[0..2]`), the line
@@ -108,11 +108,11 @@ fn media<H: SeplHost + ?Sized>(c: &mut Fx<H>, k: u32, slot: u32) {
             }
         }
         (1, EE_SCREENS_SEET_HIDE) => {
-            c.hide(LABEL, 2);
+            c.hide(Caption, 2);
             c.hide_choice(5);
             c.hide_radio(0);
             c.hide_radio(1);
-            c.hide(LABEL, 3);
+            c.hide(Caption, 3);
             c.hide_text(EffectText::Line);
         }
         (1, EE_SCREENS_SEET_LOAD) => {
@@ -120,7 +120,7 @@ fn media<H: SeplHost + ?Sized>(c: &mut Fx<H>, k: u32, slot: u32) {
             c.select_choice(5, object as u32);
             if clear {
                 c.check(0);
-                c.hide(LABEL, 3);
+                c.hide(Caption, 3);
                 c.hide_text(EffectText::Line);
             } else {
                 c.check(1);
@@ -157,19 +157,19 @@ fn media<H: SeplHost + ?Sized>(c: &mut Fx<H>, k: u32, slot: u32) {
             c.e().mIntValue1 = v.wrapping_sub(1) as i32;
         }
         (2, EE_SCREENS_SEET_HIDE) => {
-            c.hide(LABEL, 2);
+            c.hide(Caption, 2);
             c.display_player(0, false);
-            c.hide(LABEL, 3);
+            c.hide(Caption, 3);
             c.hide_amount();
-            c.hide(LABEL, 4);
+            c.hide(Caption, 4);
             c.hide_text(EffectText::Dialogue);
             c.hide_text(EffectText::Line);
-            c.hide(LABEL, 5);
-            c.hide(LABEL, 6);
+            c.hide(Caption, 5);
+            c.hide(Caption, 6);
             c.hide_target(1);
-            c.hide(SLIDER, 0);
-            c.hide(LABEL, 7);
-            c.hide(LABEL, 8);
+            c.hide(Slider, 0);
+            c.hide(Caption, 7);
+            c.hide(Caption, 8);
             c.form_display(CONTROL_8, true);
         }
         (2, EE_SCREENS_SEET_LOAD) => {
@@ -186,41 +186,41 @@ fn media<H: SeplHost + ?Sized>(c: &mut Fx<H>, k: u32, slot: u32) {
         }
         (2, EE_SCREENS_SEET_SHOW) => {
             label(c, 2, IDS_SE_PLAYER, 220.0, 616.0, 175.0, 20.0);
-            let y = c.bottom(LABEL, 2) + 3.0;
+            let y = c.bottom(Caption, 2) + 3.0;
             c.locate_player(0, 220.0, y);
             c.player_flags(0, 0x8a);
             c.display_player(0, true);
             let text = file_name_text(c);
-            c.set_rect(LABEL, 5, 220.0, 690.0, 175.0, 20.0);
-            c.text(LABEL, 5, &text);
-            c.show(LABEL, 5);
-            let y = c.bottom(LABEL, 5) + 2.0;
+            c.set_rect(Caption, 5, 220.0, 690.0, 175.0, 20.0);
+            c.text(5, &text);
+            c.show(Caption, 5);
+            let y = c.bottom(Caption, 5) + 2.0;
             c.show_text(EffectText::Line, 220.0, y, 175);
             let x = c.player_rect(0)[2] + 10.0;
             label(c, 4, IDS_MESSAGE, x, 616.0, 225.0, 20.0);
-            let y = c.bottom(LABEL, 4) + 3.0;
+            let y = c.bottom(Caption, 4) + 3.0;
             c.show_text(EffectText::Dialogue, x, y, 225);
-            let x = c.right(LABEL, 4) + 5.0;
+            let x = c.right(Caption, 4) + 5.0;
             label(c, 7, IDS_CAMERA_SCROLL_SPEED, x, 616.0, 160.0, 20.0);
-            let (x, y) = (c.left(LABEL, 7), c.bottom(LABEL, 7) + 1.0);
-            c.set_rect(SLIDER, 0, x, y, 110.0, 20.0);
-            c.show(SLIDER, 0);
+            let (x, y) = (c.left(Caption, 7), c.bottom(Caption, 7) + 1.0);
+            c.set_rect(Slider, 0, x, y, 110.0, 20.0);
+            c.show(Slider, 0);
             c.set_role(0, SliderRole::Dialogue);
             c.range(0, 0, 0xb);
             c.set_slider(0, 0);
-            let x2 = c.right(SLIDER, 0) + 1.0;
-            c.set_rect(LABEL, 8, x2, y, 49.0, 20.0);
-            c.show(LABEL, 8);
-            c.align(LABEL, 8, AL_RIGHT);
+            let x2 = c.right(Slider, 0) + 1.0;
+            c.set_rect(Caption, 8, x2, y, 49.0, 20.0);
+            c.show(Caption, 8);
+            c.align(8, AL_RIGHT);
             let v = c.slider(0);
-            c.number(LABEL, 8, v);
-            let (x, y) = (c.left(LABEL, 7), c.bottom(LABEL, 8) + 5.0);
+            c.number(8, v);
+            let (x, y) = (c.left(Caption, 7), c.bottom(Caption, 8) + 5.0);
             label(c, 3, IDS_DURATION_IN_SECONDS, x, y, 160.0, 20.0);
-            let y = c.bottom(LABEL, 3) + 1.0;
+            let y = c.bottom(Caption, 3) + 1.0;
             c.set_amount(0);
             c.show_amount(x, y);
             label(c, 6, IDS_TRIGGER_SCREEN_TAB_OBJECT, 10.0, 690.0, 200.0, 20.0);
-            let y = c.bottom(LABEL, 6) + 2.0;
+            let y = c.bottom(Caption, 6) + 2.0;
             c.show_target(1, [10.0, y], 200, Some((MODE_OBJECT, NAMES_OBJECTS)));
             c.form_display(CONTROL_8, false);
         }
@@ -234,11 +234,11 @@ fn media<H: SeplHost + ?Sized>(c: &mut Fx<H>, k: u32, slot: u32) {
             c.set_effect_text(EE_SCREENS_SEET_S_MESSAGE, &message);
         }
         (3, EE_SCREENS_SEET_HIDE) => {
-            c.hide(LABEL, 2);
+            c.hide(Caption, 2);
             c.display_player(0, false);
-            c.hide(LABEL, 3);
+            c.hide(Caption, 3);
             c.hide_amount();
-            c.hide(LABEL, 4);
+            c.hide(Caption, 4);
             c.hide_text(EffectText::Message);
         }
         (3, EE_SCREENS_SEET_LOAD) => {
@@ -250,18 +250,18 @@ fn media<H: SeplHost + ?Sized>(c: &mut Fx<H>, k: u32, slot: u32) {
         }
         (3, EE_SCREENS_SEET_SHOW) => {
             label(c, 2, IDS_SE_PLAYER, 220.0, 616.0, 175.0, 20.0);
-            let y = c.bottom(LABEL, 2) + 3.0;
+            let y = c.bottom(Caption, 2) + 3.0;
             c.locate_player(0, 220.0, y);
             c.player_flags(0, 0x8a);
             c.display_player(0, true);
             let y = c.player_rect(0)[3] + 5.0;
             label(c, 3, IDS_DURATION_IN_SECONDS, 220.0, y, 175.0, 20.0);
-            let y = c.bottom(LABEL, 3) + 3.0;
+            let y = c.bottom(Caption, 3) + 3.0;
             c.set_amount(0);
             c.show_amount(220.0, y);
             let x = c.player_rect(0)[2] + 10.0;
             label(c, 4, IDS_MESSAGE, x, 616.0, 250.0, 20.0);
-            let y = c.bottom(LABEL, 4) + 3.0;
+            let y = c.bottom(Caption, 4) + 3.0;
             c.show_text(EffectText::Message, x, y, 250);
         }
         _ => {}
@@ -272,9 +272,9 @@ fn media<H: SeplHost + ?Sized>(c: &mut Fx<H>, k: u32, slot: u32) {
 /// speed (the value - 1) into `mLabels[8]`.
 pub fn show_camera_scroll_speed<H: SeplHost + ?Sized>(c: &mut Fx<H>) {
     match c.slider(0) {
-        0 => c.text_id(LABEL, 8, IDS_GAME_OFF),
-        1 => c.text_id(LABEL, 8, IDS_SNAP),
-        v => c.number(LABEL, 8, v.wrapping_sub(1)),
+        0 => c.text_id(8, IDS_GAME_OFF),
+        1 => c.text_id(8, IDS_SNAP),
+        v => c.number(8, v.wrapping_sub(1)),
     }
 }
 
@@ -310,8 +310,8 @@ impl GameTypes {
                 self.sub(c, cur(), EE_SCREENS_SEET_STORE);
             }
             EE_SCREENS_SEET_HIDE => {
-                c.hide(LABEL, 0);
-                c.hide(LABEL, 1);
+                c.hide(Caption, 0);
+                c.hide(Caption, 1);
                 c.hide_choice(0);
                 self.sub(c, cur(), EE_SCREENS_SEET_HIDE);
             }
@@ -351,37 +351,37 @@ fn hour_slider<H: SeplHost + ?Sized>(c: &mut Fx<H>, speed: bool, slot: u32) {
             c.e().mDaylightHour = v as u32;
         }
         EE_SCREENS_SEET_HIDE => {
-            c.align(LABEL, 2, AL_LEFT);
-            c.hide(LABEL, 2);
-            c.hide(SLIDER, 0);
+            c.align(2, AL_LEFT);
+            c.hide(Caption, 2);
+            c.hide(Slider, 0);
             c.set_role(0, SliderRole::None);
-            c.align(LABEL, 3, AL_LEFT);
-            c.hide(LABEL, 3);
+            c.align(3, AL_LEFT);
+            c.hide(Caption, 3);
         }
         EE_SCREENS_SEET_LOAD => {
             let hour = c.e().mDaylightHour;
             if speed {
                 let text = c.format_float(b"%#2.1f\0", (hour as f32 + 1.0) * 0.1);
-                c.text(LABEL, 3, &text);
+                c.text(3, &text);
             }
             c.set_slider(0, hour as i32);
         }
         EE_SCREENS_SEET_SHOW => {
-            c.set_rect(LABEL, 2, 220.0, 641.0, 100.0, 20.0);
-            c.text_id(LABEL, 2, if speed { IDS_MSG_GAME_SPEED } else { IDS_24_HOUR_TIME });
-            c.align(LABEL, 2, AL_CENTER);
-            c.show(LABEL, 2);
-            let y = c.bottom(LABEL, 2) + 5.0;
+            c.set_rect(Caption, 2, 220.0, 641.0, 100.0, 20.0);
+            c.text_id(2, if speed { IDS_MSG_GAME_SPEED } else { IDS_24_HOUR_TIME });
+            c.align(2, AL_CENTER);
+            c.show(Caption, 2);
+            let y = c.bottom(Caption, 2) + 5.0;
             c.range(0, 0, if speed { 0x1d } else { 0x17 });
-            c.locate(SLIDER, 0, 220.0, y);
-            c.show(SLIDER, 0);
+            c.locate(Slider, 0, 220.0, y);
+            c.show(Slider, 0);
             c.set_role(0, if speed { SliderRole::Speed } else { SliderRole::Hour });
-            let (x, y) = (c.left(SLIDER, 0) + 40.0, c.bottom(SLIDER, 0) + 5.0);
-            c.set_rect(LABEL, 3, x, y, if speed { 40.0 } else { 20.0 }, 20.0);
+            let (x, y) = (c.left(Slider, 0) + 40.0, c.bottom(Slider, 0) + 5.0);
+            c.set_rect(Caption, 3, x, y, if speed { 40.0 } else { 20.0 }, 20.0);
             let v = c.slider(0);
-            c.number(LABEL, 3, v);
-            c.align(LABEL, 3, AL_CENTER);
-            c.show(LABEL, 3);
+            c.number(3, v);
+            c.align(3, AL_CENTER);
+            c.show(Caption, 3);
         }
         _ => {}
     }
@@ -395,21 +395,21 @@ fn cycle_time<H: SeplHost + ?Sized>(c: &mut Fx<H>, slot: u32) {
             c.e().mCycleTime = v as u32;
         }
         EE_SCREENS_SEET_HIDE => {
-            c.align(LABEL, 2, AL_LEFT);
-            c.hide(LABEL, 2);
+            c.align(2, AL_LEFT);
+            c.hide(Caption, 2);
             c.hide_amount();
-            c.hide(LABEL, 3);
+            c.hide(Caption, 3);
         }
         EE_SCREENS_SEET_LOAD => {
             let v = c.e().mCycleTime;
             c.set_amount(v as i32);
         }
         EE_SCREENS_SEET_SHOW => {
-            c.set_rect(LABEL, 2, 220.0, 641.0, 200.0, 20.0);
-            c.text_id(LABEL, 2, IDS_TRIGGER_EDITOR_DAY_NIGHT_CYCLE_TIME);
-            c.align(LABEL, 2, AL_CENTER);
-            c.show(LABEL, 2);
-            let (x, y) = (c.left(LABEL, 2) + 50.0, c.bottom(LABEL, 2) + 3.0);
+            c.set_rect(Caption, 2, 220.0, 641.0, 200.0, 20.0);
+            c.text_id(2, IDS_TRIGGER_EDITOR_DAY_NIGHT_CYCLE_TIME);
+            c.align(2, AL_CENTER);
+            c.show(Caption, 2);
+            let (x, y) = (c.left(Caption, 2) + 50.0, c.bottom(Caption, 2) + 3.0);
             c.set_amount(0);
             c.show_amount(x, y);
             let x = c.amount().rect()[2] + 1.0;
@@ -440,11 +440,11 @@ fn place<H: SeplHost + ?Sized>(c: &mut Fx<H>, list: &RefCell<Vec<i32>>, graphic:
             }
         }
         EE_SCREENS_SEET_HIDE => {
-            c.hide(LABEL, 2);
+            c.hide(Caption, 2);
             c.hide_choice(1);
             c.hide_radio(0);
             c.hide_radio(1);
-            c.hide(LABEL, 3);
+            c.hide(Caption, 3);
             c.hide_choice(2);
         }
         EE_SCREENS_SEET_LOAD => {
@@ -500,14 +500,14 @@ fn place<H: SeplHost + ?Sized>(c: &mut Fx<H>, list: &RefCell<Vec<i32>>, graphic:
                 lines.push(c.string(name));
             }
             c.show_choice(1, [220.0, 666.0], 200, lines);
-            let x = c.right(LABEL, 2) + 10.0;
+            let x = c.right(Caption, 2) + 10.0;
             radio(c, 0, IDS_USE_AREA, x, 616.0);
             let y = c.radio_edge(0, 3) + 1.0;
             radio(c, 1, IDS_TRIGGER_EDITOR_USE_OBJECT_76AF, x, y);
-            c.set_rect(LABEL, 3, x, 666.0, 200.0, 20.0);
-            c.text(LABEL, 3, b"");
-            c.show(LABEL, 3);
-            let y = c.bottom(LABEL, 3) + 3.0;
+            c.set_rect(Caption, 3, x, 666.0, 200.0, 20.0);
+            c.text(3, b"");
+            c.show(Caption, 3);
+            let y = c.bottom(Caption, 3) + 3.0;
             c.show_choice(2, [x, y], 200, Vec::new());
         }
         _ => {}
@@ -570,11 +570,11 @@ impl AiTypes {
                 self.sub(c, cur(), EE_SCREENS_SEET_STORE);
             }
             EE_SCREENS_SEET_HIDE => {
-                c.hide(LABEL, 0);
-                c.hide(LABEL, 1);
+                c.hide(Caption, 0);
+                c.hide(Caption, 1);
                 c.hide_choice(0);
                 c.display_player(0, false);
-                c.hide(LABEL, 2);
+                c.hide(Caption, 2);
                 self.sub(c, cur(), EE_SCREENS_SEET_HIDE);
             }
             EE_SCREENS_SEET_LOAD => {
@@ -635,12 +635,12 @@ impl AiTypes {
                 c.hide_radio(0);
                 c.hide_radio(1);
                 c.hide_target(1);
-                c.hide(LABEL, 3);
+                c.hide(Caption, 3);
                 c.hide_check(1);
                 c.hide_check(0);
-                c.hide(LABEL, 4);
-                c.hide(LABEL, 5);
-                c.align(LABEL, 5, AL_LEFT);
+                c.hide(Caption, 4);
+                c.hide(Caption, 5);
+                c.align(5, AL_LEFT);
                 c.model.lock().trigger_draft.military.visible = false;
                 c.form_display(CONTROL_8, true);
             }
@@ -665,17 +665,17 @@ impl AiTypes {
                 let y = c.radio_edge(0, 3) + 1.0;
                 radio(c, 1, IDS_TRIGGER_EDITOR_USE_OBJECT_76AF, x, y);
                 let x = c.radio_edge(0, 2) + 5.0;
-                c.set_rect(LABEL, 3, x, 692.0, 175.0, 20.0);
-                c.text(LABEL, 3, b"----");
-                c.show(LABEL, 3);
-                let y = c.bottom(LABEL, 3) + 3.0;
+                c.set_rect(Caption, 3, x, 692.0, 175.0, 20.0);
+                c.text(3, b"----");
+                c.show(Caption, 3);
+                let y = c.bottom(Caption, 3) + 3.0;
                 c.show_target(1, [x, y], 175, None);
                 label(c, 4, IDS_OBJECTS_TO_ADD, 405.0, 616.0, 195.0, 20.0);
-                let x = c.right(LABEL, 4) + 1.0;
-                c.set_rect(LABEL, 5, x, 616.0, 195.0, 20.0);
-                c.text_id(LABEL, 5, IDS_OBJECTS_ADDED);
-                c.align(LABEL, 5, AL_RIGHT);
-                c.show(LABEL, 5);
+                let x = c.right(Caption, 4) + 1.0;
+                c.set_rect(Caption, 5, x, 616.0, 195.0, 20.0);
+                c.text_id(5, IDS_OBJECTS_ADDED);
+                c.align(5, AL_RIGHT);
+                c.show(Caption, 5);
                 c.model.lock().trigger_draft.military.visible = true;
                 c.form_display(CONTROL_8, false);
             }
@@ -695,35 +695,35 @@ impl AiTypes {
                 };
                 let scale = c.behavior(b as u32, EE_SCREENS_SEET_B_FLOAT_SCALE);
                 c.e().mAIAttribute = b as u32;
-                let v = c.text_int(LABEL, 6);
+                let v = c.text_int(6);
                 c.e().mIntValue1 = v as i32;
-                let v = c.text_int(LABEL, 9);
+                let v = c.text_int(9);
                 c.e().mIntValue2 = v as i32;
                 let v = c.slider(2);
                 c.e().mFloatValue = v as f32 / scale as f32;
             }
             EE_SCREENS_SEET_HIDE => {
                 for k in [4, 7, 10, 3] {
-                    c.hide(LABEL, k);
+                    c.hide(Caption, k);
                 }
                 c.hide_choice(1);
                 for k in 0..3 {
-                    c.hide(SLIDER, k);
+                    c.hide(Slider, k);
                 }
                 for k in [6, 9, 12] {
-                    c.hide(LABEL, k);
+                    c.hide(Caption, k);
                 }
                 for k in [6, 9, 12] {
-                    c.align(LABEL, k, AL_LEFT);
+                    c.align(k, AL_LEFT);
                 }
                 for k in [5, 8, 11] {
-                    c.hide(LABEL, k);
+                    c.hide(Caption, k);
                 }
                 for k in [5, 8, 11] {
-                    c.align(LABEL, k, AL_LEFT);
+                    c.align(k, AL_LEFT);
                 }
                 for k in 0..3 {
-                    c.hide(SLIDER, k);
+                    c.hide(Slider, k);
                 }
                 for k in 0..3 {
                     c.set_role(k, SliderRole::None);
@@ -739,9 +739,9 @@ impl AiTypes {
                 let Some(b) = self.attributes.borrow().get(at).copied() else { return };
                 self.show_ranges(c, at as u32);
                 c.set_slider(0, e.mIntValue1 as i32);
-                c.number(LABEL, 6, e.mIntValue1 as i32);
+                c.number(6, e.mIntValue1 as i32);
                 c.set_slider(1, e.mIntValue2 as i32);
-                c.number(LABEL, 9, e.mIntValue2 as i32);
+                c.number(9, e.mIntValue2 as i32);
                 let mut scale = c.behavior(b as u32, EE_SCREENS_SEET_B_FLOAT_SCALE);
                 if scale == 0 {
                     scale = 1;
@@ -749,7 +749,7 @@ impl AiTypes {
                 let v = (e.mFloatValue * scale as f32 + 0.0001f32) as i32;
                 c.set_slider(2, v);
                 let text = c.format_float(b"%g\0", e.mFloatValue);
-                c.text(LABEL, 12, &text);
+                c.text(12, &text);
             }
             EE_SCREENS_SEET_SHOW => {
                 label(c, 3, IDS_TRIGGER_EDITOR_ATTRIBUTE_7695, 405.0, 641.0, 200.0, 20.0);
@@ -771,23 +771,23 @@ impl AiTypes {
                     let k = row as u32;
                     let x = EffectHelp::LEFT[row] as f32;
                     let (title, range, value) = (4 + 3 * k, 5 + 3 * k, 6 + 3 * k);
-                    c.set_rect(LABEL, title, x, EffectHelp::TOP as f32, 125.0, 20.0);
-                    c.text_id(LABEL, title, name);
+                    c.set_rect(Caption, title, x, EffectHelp::TOP as f32, 125.0, 20.0);
+                    c.text_id(title, name);
                     if k != 1 {
-                        c.show(LABEL, title);
+                        c.show(Caption, title);
                     }
-                    let x2 = c.right(LABEL, title) + 1.0;
-                    c.set_rect(LABEL, range, x2, EffectHelp::TOP as f32, 49.0, 20.0);
-                    c.show(LABEL, range);
-                    c.align(LABEL, range, AL_RIGHT);
-                    let y = c.bottom(LABEL, title) + 1.0;
-                    c.set_rect(SLIDER, k, x, y, 125.0, 20.0);
-                    c.show(SLIDER, k);
+                    let x2 = c.right(Caption, title) + 1.0;
+                    c.set_rect(Caption, range, x2, EffectHelp::TOP as f32, 49.0, 20.0);
+                    c.show(Caption, range);
+                    c.align(range, AL_RIGHT);
+                    let y = c.bottom(Caption, title) + 1.0;
+                    c.set_rect(Slider, k, x, y, 125.0, 20.0);
+                    c.show(Slider, k);
                     c.set_role(k, SliderRole::Attribute { label: value, scale: 1 });
-                    let x2 = c.right(SLIDER, k) + 1.0;
-                    c.set_rect(LABEL, value, x2, y, 49.0, 20.0);
-                    c.show(LABEL, value);
-                    c.align(LABEL, value, AL_RIGHT);
+                    let x2 = c.right(Slider, k) + 1.0;
+                    c.set_rect(Caption, value, x2, y, 49.0, 20.0);
+                    c.show(Caption, value);
+                    c.align(value, AL_RIGHT);
                 }
             }
             _ => {}
@@ -805,7 +805,7 @@ impl AiTypes {
         for k in 0..3u32 {
             let (lo, hi) = (c.behavior(b, 1 + 2 * k as i32), c.behavior(b, 2 + 2 * k as i32));
             let (title, range, value) = (4 + 3 * k, 5 + 3 * k, 6 + 3 * k);
-            let controls = [(LABEL, title), (LABEL, value), (SLIDER, k), (LABEL, range)];
+            let controls = [(Caption, title), (Caption, value), (Slider, k), (Caption, range)];
             c.model.lock().trigger_draft.effect_help.show(k as usize, help, lo != hi);
             if lo == hi {
                 for (a, i) in controls {
@@ -813,12 +813,12 @@ impl AiTypes {
                 }
                 continue;
             }
-            c.text(LABEL, range, format!("{lo}:{hi}").as_bytes());
+            c.text(range, format!("{lo}:{hi}").as_bytes());
             if k < 2 {
                 c.range(k, lo, hi);
                 c.set_slider(k, lo);
                 let v = c.slider(k);
-                c.number(LABEL, value, v);
+                c.number(value, v);
             } else {
                 let mut scale = c.behavior(b, EE_SCREENS_SEET_B_FLOAT_SCALE);
                 if scale == 0 {
@@ -830,7 +830,7 @@ impl AiTypes {
                 let scale = scale as f32;
                 let v = c.slider(k);
                 let text = c.format_float(b"%g\0", v as f32 / scale);
-                c.text(LABEL, value, &text);
+                c.text(value, &text);
             }
             for (a, i) in controls {
                 c.show(a, i);
@@ -855,7 +855,7 @@ impl AiTypes {
             }
             EE_SCREENS_SEET_HIDE => {
                 for k in [3, 4, 5] {
-                    c.hide(LABEL, k);
+                    c.hide(Caption, k);
                 }
                 for k in [1, 2, 3] {
                     c.hide_choice(k);
@@ -890,12 +890,12 @@ impl AiTypes {
                 }
                 let y = c.player_rect(0)[3] + 5.0;
                 label(c, 3, IDS_FAVORITE_AIR, 10.0, y, 200.0, 20.0);
-                let x = c.right(LABEL, 3) + 10.0;
+                let x = c.right(Caption, 3) + 10.0;
                 label(c, 4, IDS_FAVORITE_LAND, x, y, 200.0, 20.0);
-                let x = c.right(LABEL, 4) + 10.0;
+                let x = c.right(Caption, 4) + 10.0;
                 label(c, 5, IDS_FAVORITE_SEA, x, y, 200.0, 20.0);
                 for (k, list) in lists {
-                    let (x, y) = (c.left(LABEL, k + 2), c.bottom(LABEL, k + 2) + 3.0);
+                    let (x, y) = (c.left(Caption, k + 2), c.bottom(Caption, k + 2) + 3.0);
                     let mut lines = Vec::new();
                     for t in snapshot(list) {
                         let name = c.op(EE_SCREENS_SEET_OP_UNIT_NAME, 0, 0, t, 0);
@@ -935,7 +935,7 @@ fn military_target<H: SeplHost + ?Sized>(c: &mut Fx<H>, slot: u32) {
                 c.hide_radio(k);
             }
             c.hide_target(1);
-            c.hide(LABEL, 3);
+            c.hide(Caption, 3);
         }
         EE_SCREENS_SEET_LOAD => {
             let e = *c.e();
@@ -960,10 +960,10 @@ fn military_target<H: SeplHost + ?Sized>(c: &mut Fx<H>, slot: u32) {
             let y = c.radio_edge(2, 3) + 1.0;
             radio(c, 3, IDS_TRIGGER_EDITOR_USE_OBJECT_76AF, 270.0, y);
             let y = c.player_rect(0)[3] + 5.0;
-            c.set_rect(LABEL, 3, 405.0, y, 175.0, 20.0);
-            c.text(LABEL, 3, b"----");
-            c.show(LABEL, 3);
-            let y = c.bottom(LABEL, 3) + 3.0;
+            c.set_rect(Caption, 3, 405.0, y, 175.0, 20.0);
+            c.text(3, b"----");
+            c.show(Caption, 3);
+            let y = c.bottom(Caption, 3) + 3.0;
             c.show_target(1, [405.0, y], 0xaf, None);
         }
         _ => {}
@@ -979,7 +979,7 @@ fn build_object<H: SeplHost + ?Sized>(c: &mut Fx<H>, slot: u32) {
             }
         }
         EE_SCREENS_SEET_HIDE => {
-            c.hide(LABEL, 3);
+            c.hide(Caption, 3);
             c.hide_target(1);
         }
         EE_SCREENS_SEET_LOAD => {
@@ -988,7 +988,7 @@ fn build_object<H: SeplHost + ?Sized>(c: &mut Fx<H>, slot: u32) {
         }
         EE_SCREENS_SEET_SHOW => {
             label(c, 3, IDS_TRIGGER_SCREEN_TAB_OBJECT, 405.0, 641.0, 200.0, 20.0);
-            let y = c.bottom(LABEL, 3) + 3.0;
+            let y = c.bottom(Caption, 3) + 3.0;
             c.show_target(1, [405.0, y], 200, Some((MODE_OBJECT, NAMES_OBJECTS)));
         }
         _ => {}
@@ -1006,7 +1006,7 @@ fn toggle_ai<H: SeplHost + ?Sized>(c: &mut Fx<H>, slot: u32) {
             }
         }
         EE_SCREENS_SEET_HIDE => {
-            c.hide(LABEL, 3);
+            c.hide(Caption, 3);
             c.hide_choice(1);
             c.hide_radio(0);
             c.hide_radio(1);
@@ -1018,7 +1018,7 @@ fn toggle_ai<H: SeplHost + ?Sized>(c: &mut Fx<H>, slot: u32) {
         }
         EE_SCREENS_SEET_SHOW => {
             label(c, 3, IDS_AI_TOGGLE, 405.0, 641.0, 200.0, 20.0);
-            let y = c.bottom(LABEL, 3) + 3.0;
+            let y = c.bottom(Caption, 3) + 3.0;
             c.show_choice_ids(1, [405.0, y], 200, IDS_TRIGGER_ACTIVE..=IDS_TRIGGER_GATHER);
             radio(c, 0, IDS_GAME_ON, 405.0, 692.0);
             let y = c.radio_edge(0, 3) + 1.0;
