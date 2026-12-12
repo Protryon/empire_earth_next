@@ -130,11 +130,13 @@ Part 2 is about this second kind.
 | scenario_editor | the editor form (`u32::MAX`, `ui_make.rs:1513`); `editor_form.rs` (63 atomic slots, `EDITOR_TABS`) | `bridge/editor.rs:195` over `LiveScenarioEditorHost`: generic label / list / check / visible / slider readers; terrain lists; the minimap via `LiveHudHost` | brush, map, terrain, elevation, unit and player controls; tabs switched by toolkit button checks | L |
 | editor_subscreens | same form, Players / Instructions tabs | `bridge/editor.rs:328`; diplomacy and colour controls (`uit_direct`) | player rows, diplomacy matrix, instruction texts, map-creation fields | L |
 | editor_triggers | same form, Triggers tab | `bridge/editor.rs:455-569 read_detail_controls`: hard-coded control id ranges, **their rects too** (the layout comes from the toolkit) | every condition / effect / trigger / object field; the trigger tree | L (largest) |
-| campaign_editor (24) | `campaign_editor.rs` ("keeps no state of its own"), `campaign_model.rs` | `bridge/setup.rs:251-319`: edits, lists, combos | field texts, lists and selections | M |
+| campaign_editor (24) | `campaign_editor.rs` ("keeps no state of its own"), `campaign_model.rs` | `bridge/setup.rs:251-319`: edits, lists, combos | field texts, lists and selections | M (**model-backed**, p3-5d) |
 | lan_lobby | the WON LanScreen (RootScreen tabs) and staging; "form 30" is only iced's id | `won/lan.rs` over `lanview`: mostly logic objects; the tab (`rootscreen::cur_tab_id`) and the help browser (`browserobj`) are GUI | the tab, the help page, the options checkbox mirror | M |
+| campaign_editor (24) | `campaign_editor.rs` ("keeps no state of its own"), `campaign_model.rs` | `bridge/setup.rs:251-319`: edits, lists, combos | field texts, lists and selections | M |
+| lan_lobby | the WON LanScreen (RootScreen tabs) and staging; "form 30" is only iced's id | `won/lan.rs` over `lanview`: logic objects and models (p3-6i: the tab is `rootscreen::TabModel`, the help page GameBrowserCtrl's `BrowserPage`, the options the preferences) | none (p3-6i); the GUI controls only mirror the models | M |
 | won_internet | LoginScreen, CreateAccount, InternetScreen | `won/live.rs:111-209`: the current screen from `LobbyContainer` / `compmem::is_visible`; motd, news, rooms, games and chat are **not wired** (empty) | login fields, page, lists, chat; Login / CreateAccount / JoinRoom / ... are no-ops (`live.rs:314-326`) | L; needs the WON servers |
 | won_dialogs | GUI modal dialogs (`dlglogic` RunDialog, `lobbyops`, `logicshell`, `lobbydlg`, `hostops`) | `lanview::active_dialog()` (a Rust stack) and rows from the live dialog objects | inputs (`set_dialog_input`), selections, `EndDialog`: **every caller blocks in a nested WM loop** | L (the linchpin) |
-| won_staging | GameStagingCtrl | `won/staging.rs:13-138`: logic (eegame, modelobj, stagingobj); the bottom tab from `tabobj` | the bottom tab; the game type combo read back by `change_game_type` | M |
+| won_staging | GameStagingCtrl | `won/staging.rs`: logic (eegame, modelobj, stagingobj); the bottom tab is GameStagingCtrl's model (p3-6i) | none (p3-6i): the game type is given to `game_type_chosen`, the combo box mirrors it | M |
 
 **The lobby's nested loop.**
 - `won_glue.rs:1164` (`Op::LobbyRun`) calls `lobbyrun::game_run`. That runs `wmobj::message_loop` (`wmobj.rs:921`)
@@ -1521,3 +1523,285 @@ Decided by the owner on 2026-12-10 (recorded by `p3-0`). They override the secti
       the model-backed form 13 and diverges at the first tick (oos, units) exactly as rust's own EE-SIM (cb7469e17)
       does on the same run (`tools/saveload_expect.txt` says END): a regression on rust, not this lane's;
     - the harness selftest's fixture and slot parts: ALL PASS.
+  - **Merged with origin/rust 35d11e447** (p3-3a's model-backed chat log, pause menu, chat input, diplomacy; r4dl4):
+    one trigger model, p3-3a's (`nav::Trigger`, which gained `DoubleClick` for the lobby's load screen's list; the
+    first draft's untyped `(control, trigger)` map and `Hung` are gone), p3-3a's top-form routing of the formless
+    host's edit box, trigger and show, p3-1c's file lists, event's-form list reads and kept open events. Checks on
+    the merge tip: both builds link; workspace clippy `-D warnings` and rustfmt clean; the census ratchet against
+    origin/rust passes; `cargo test -p ee_game --lib` 1,729 pass; `gates.sh` GATES PASS (tour; ai-game time-cap,
+    alive_computers [2, 3], classic_lua both, units [5, 28, 28]; lan-game); `iced_compare --reference --exercise iced`
+    COMPARE PASS, no milestone failing (load-game 0.30%, scenario-picker 0.28%, save-game 0.66%, in-game-load 0.34%,
+    pause-menu 1.24% / non-text 0.30%); EE-SIM oracle seed 2 equal to `ref` in every EE-AI line but the folder hash
+    (time-cap), effects seed 2 PASS.
+  - **Not done (handed off):** step 7 (splash) is on branch `p3-1c-s7` (9ad04604a, based on 6c277bf62, before this
+    merge; unverified: compiled and its unit and golden tests passed, never run in a game): the loading screen's
+    labels and bars on the model, the UI thread's and the game members' splash ops by form id with the goldens
+    rewritten in their replays (`splash_by_id`), toolkit `SwapForm`s that swap a model-backed top screen out
+    (`iced_ui::swap_toolkit_form`). Step 8 (modal_dialog) not started.
+- 2026-12-11, `p3-6h` (P3-6 step 3's leftovers, part 3; branch `p3-6h`; part 1, 45e5d8f6a, merged as 9614f9cb1):
+  - The two tests that failed with `--features test_profile` (`the_golden_logics_replays`,
+    `init_logic_error_state_and_retry_restart`): the test profile's instant master-server lookup failure was taken in
+    the drivers too; it is now the game's only (66a944262).
+  - RoutingLogic's flows as continuations (45e5d8f6a): its status waits begun (`wait_then`: ConnectToServer's three,
+    CreateGroup, JoinGroup's runs with the password asked again, Quick Play's game list and pings, the moderation op,
+    the bad user list, the add-friend user-id lookup, the room directory's query), its six dialogs asked
+    (`ask_then`, a typed `RouteDialog`; the add friend and password texts from the answer), Quick Play's question
+    asked, its boxes shown; `LobbyLeaveGame(true)` asked through the staging logic (`leave_game_asked`). HostGame
+    and JoinGame answer 2 while their waits run; the staging logic's host is pending like its join (`host_pending`,
+    `net_host_finished`). A driver's world runs the continuations inside the call, so golden_routelogic replays
+    unchanged against the new form. `set_dialog_input`, `push_dialog_with_input` and `DialogInputTarget` are gone.
+  - The lobby's events from the game's pump (a579329fa): while the lobby is driven, `window_pump` reads the event,
+    the iced screens over the lobby take theirs (`offer_lobby`, the filter's routing), the rest is the lobby window
+    manager's pass event (`gamewin::drive(Some(event))`, `EeWonPlatEventSource::Given`, `EeWonPlatEvent::of_input`
+    from the header and the union's widest member, read where the pump read them). Deleted: PlatWindowWaitEvent's
+    filter (`set_wait_filter`, `wait_filter`, `PlatInput`), `install_lobby_filter`, `ModalPumpState` and its tests.
+  - Not deleted, and why: `EndDialog`'s loop path, `wmobj::do_dialog` and `message_loop` still have a game caller,
+    the WON GUI shell's message box (`shell_msgbox::ee_won_msgbox_run`), reached only from the config reader's
+    parse-time box (`ShowParseTime`, a debug setting); the driver worlds and goldens use them too
+    (wmobj_tests, golden_dlglogic over DialogLogic's nested halves).
+  - Still able to run a nested loop in the game: only that parse-time box. Unreachable in the game now, kept for the
+    drivers and their goldens (P3-7 deletes them with their classes): DialogLogic's nested halves (`do_dialog`,
+    `show_status`, `run_op_with_status`, `show_ok_cancel`) and their game-side handlers (hostops `DoDialog`, gameprv
+    `DoDialog` / `RunDialog`, lobbyops `YesNo` / `RunOpWithStatusMode` / `RunOpWithStatusRows`,
+    `lobbyprv::run_with_status`), the staging logic's nested `yes_no` (`leave_game(true)`), the old LAN and staging
+    composites (`StJoinOpRun`, `LanConnectTo`, `LanRecvReply`, `RunWaitOp`), lobbyrun's `Run` (`MessageLoop`, the
+    failure dialog's run), eeglue's `run_connect_dialog`.
+  - Census (against 487bc1125, ee_won_lobby): unsafe blocks 579 -> 578, unsafe total 660 -> 659, ptr casts 821 -> 820;
+    ee_won_gui, ee_base and ee_game unchanged. A draft's `which: isize` dialog number and `kind: u32` event header
+    counted as integer dispatchers: typed (`RouteDialog`, `&PlatInputEvent`). The ratchet passes.
+  - Checks (Windows): part 1 (45e5d8f6a): both builds; clippy `-D warnings`; the ratchet; `gates.sh` GATES PASS (tour;
+    ai-game time-cap, alive_computers [2, 3], classic_lua both; lan-game); `iced_compare --reference --exercise won`
+    COMPARE PASS 33/33 (`--password-join` in it). The tip (a579329fa merged with origin/rust 487bc1125..d7519f590):
+    both builds; workspace tests 7,649 pass, 0 fail (the gate's own run first aborted in ee_render,
+    STATUS_STACK_BUFFER_OVERRUN under load, the known flake); workspace clippy `-D warnings` and rustfmt clean;
+    `gates.sh`: the first run's tour failed once ("no 3D drawn" after a camera move, both builds compiling beside it)
+    with ai-game and lan-game passing, the rerun GATES PASS (tour; ai-game time-cap, alive_computers [2, 3],
+    classic_lua both, units [5, 28, 27]; lan-game); `iced_compare --reference --exercise won` COMPARE PASS 33/33,
+    the iced dialogs typed and clicked through the pump's routing. The harness is unchanged (no selftest needed).
+    EE-SIM not run: no screen or path it drives changed.
+- 2026-12-11, `p3-3a` (P3-3 steps 1 and 2: chat_log, pause_menu; branch `p3-3a`, not merged):
+  - **chat_log (form 29) model-backed.** No form 29: opened by the main game form's Previous Messages (SwitchTo) or
+    the pause menu's (Open) through the screen stack, over the main game form. Its open (CL_OPEN at the push: the
+    game paused, the lines) writes the log label on the screen's model: the formless host maps CL_BEGIN, CL_CENTER,
+    CL_END and TEXT_CL_APPEND to typed `ControlCall`s (`LabelClear`, `CenterLabel`, `LabelStartLine`,
+    `AppendLabel`). The dialog reads the model's lines (centred: the empty log's message); its own copy of the
+    lines' formatting is gone. Close is control 2 (`chat_log::control_event`). The chat golden is unchanged.
+  - **pause_menu (form 28) model-backed.** Its opener's open event (GO_OPEN) is the screen's, run at the push on the
+    formless host, which writes the top screen's model: the buttons' texts (Unpause, Return to Editor), display
+    modes, help strings, release events (`ControlCall::Trigger`, `StringId`) and the Escape hot key
+    (`ControlCall::HotKey` / `ClearHotKeys`, `nav::HotKey`). The menu's Texts come from the model (its copy of the
+    open's visibility rules is gone); Escape fires the model's hot key on the press. The save and load screens'
+    `CURRENT_FORM_IS 28` and `SWAP_FORM` go to the screen stack (the ops were nav-aware already). The options golden
+    is unchanged. The fixture's `click` / `clickevent` take the events the open hung on the buttons.
+  - **Swaps leave the form below alone** (`nav_pop_swapped` in `OP_SWAP_FORM` and the UI thread's swap): the main
+    game form's activation between two screens would resume the game the first one paused.
+  - Old code deleted: the toolkit's chat log ops (`chat_log_label`, `K::TK_*`), `scr_direct::tp_cl_append` and its
+    shim and Calls arm, the iced chat log's and pause menu's game reads.
+  - `fixture_game.MODEL_BACKED` lists `chat_log` and `pause_menu`.
+- 2026-12-11, `p3-3a` (P3-3 steps 3 and 4: chat_input, diplomacy; branch `p3-3a`, not merged):
+  - **The formless host is the model.** Both screens' readers (`Snapshot::read`), their logic (`screens::chat`,
+    `screens::diplomacy`) and their goldens are unchanged: the host with no form answers the toolkit ops from the top
+    screen's model (`menus_ffi::Form::op` / `put` / `get_checked`).
+  - **chat_input (form 18) model-backed.** Its open (CH_OPEN at the push) hangs Enter, Escape, Tab and Shift+Tab as
+    the model's hot keys (`nav::HotKey` with its modifier) and checks the player's recipients' radio (`check_radio`,
+    one radio group per screen; hidden for an observer). The radios' check fires the event hung on it once (the old
+    executor dispatched it a second time). The hot keys fire on the press, also while the text input has the focus
+    (Enter then stays the input's submit). Its close, `CloseForm(the main game form)` (0x419 with a form, PopTo),
+    closes the screens over the toolkit's top form (`nav_pop_over_toolkit`). The fixture's `chat_input observer`
+    line reads the model.
+  - **diplomacy (form 27) model-backed.** The pending tributes are the model's typed ledger (`tributes`, an `i32` per
+    tribute button), not the buttons' texts; the check boxes (`set_checked` fires the check or uncheck event), the
+    labels as numbers and the clicked button as the event's entity (`set_entity`) are the model's too. The icons'
+    texture coordinates, the rows' colours and the locked teams' disabled boxes are drawn by the iced dialog from the
+    players' records (no-ops on the formless host).
+  - The model's triggers are keyed by kind (`nav::Trigger`). `fixture_game.MODEL_BACKED` lists both screens.
+  - Old code deleted: `bridge::menus::control_shown`, the chat input's and diplomacy's toolkit-control executors
+    (`form_control_by_id` entities, the radio's second dispatch), `ToggleCheckbox`'s and `SelectRecipient`'s event
+    fields.
+  - **The help strip under an overlay.** The first reference compare of steps 1 and 2 failed chat-log and pause-menu
+    (non-text drift 0.20%): the main game form stays the toolkit's top under a model-backed overlay and its mouse pass
+    showed its help strip again on a hover. The HUD hides the strip while a model-backed screen covers it
+    (`LiveHudHost::is_visible`); the form's other hover effects still run under the overlay (the manager's mouse pass
+    should skip a covered form: an `ee_ui` change for the HUD step).
+  - Checks (Windows, tip 60f279b28 merged with origin/rust at 913433733):
+    - both builds link; `cargo clippy -p ee_game --all-targets -D warnings` and rustfmt clean (the workspace clippy
+      ran clean on steps 1 and 2); the census ratchet against origin/rust passes (an op-coded `model_op` helper and a
+      `ModelHost` per screen were the first draft: +6 int-dispatch, +2 untyped fns; the mapping in `Form::op` keeps
+      both flat);
+    - ee_game's 1,729 tests pass; `rust_build.py gate` on steps 1 and 2: all but ee_won_net `golden_asyncop` (the
+      known wall-clock flake; passes alone);
+    - `gates.sh`: GATES PASS (tour; ai-game time-cap, alive_computers [2, 3], classic_lua both, units [5, 28, 28];
+      lan-game), on steps 1-2 and again on the tip;
+    - `iced_compare --reference --exercise iced`: COMPARE PASS, 71 milestones (session timeout raised to 2400 s with
+      `-- --timeout 2400`: the default 900 s ran out twice on the loaded machine, at settings-in-game and at the
+      confirm dialog). pause-menu 1.25% (non-text 0.30%, drift 0.00 / 0.00), chat-log 0.69% (0.37%, 0.01 / 0.00),
+      chat-input 1.02% (0.48%, 0.00 / 0.00), chat-input-observer 0.57% (0.28%), diplomacy 1.15% (0.39%, 0.10 / 0.00),
+      hud 0.46%, hud-selected 0.64%, hud-one-unit 0.48%, hud-building 0.56%, hud-training-queue 0.89% (drift 0.00),
+      settings-in-game, save-game, in-game-load, confirm-dialog and post-game at their frozen values;
+    - EE-SIM oracle seed 2 (steps 1-4): the trace equals the main checkout's `ref` in every line but the first (the AI
+      folder hash) and the AIPROF timing lines; report-2.json equal but the wall-clock fields; time-cap PT 43204;
+      `sim_capture check --profile effects --seeds 2`: PASS (3 digests);
+    - the harness selftest's fixture and slot parts: ALL PASS.
+  - **The HUD (step 5) not started.** What it needs, from the census: `LiveHudHost` reads 17 kinds of toolkit state
+    from form 11 (labels, visibility with entity groups, rects, pressed, bars and their side labels, icons, disabled,
+    queue counts, help ids, the unit icon bar, the portrait's progress, the minimap, covering rects); the writers are
+    the game's main form, status box and icon bar code (`status_box_calls`, `shells_icon_bar`, `main_form*`), and the
+    clicks are synthesized mouse slots (`hud::Action::TriggerControl`). The main game form also carries the world
+    view's input (`render_object.rs` SelectUnits from control 28), so form 11 cannot simply go: the first step is a
+    HUD model the writers fill beside the controls, read by `LiveHudHost`, one view kind at a time. `EE_GX_STATS` was
+    not measured.
+
+- 2026-12-11, `p3-5d` (P3-5 step 1: campaign_editor; branch `p3-5d`, not merged):
+  - **campaign_editor model-backed** (form 24). No form 24: its edit boxes' texts, list boxes' lines and selections,
+    the background file combo box's lines and selection, its labels and its entity groups are the screen's model
+    (`nav::Model`). The editor's events (`campaign_editor.rs`) call the form's controls through a typed host method,
+    `CampaignEditorHost::control(control, ControlOp)`, which the model-backed host `apply`s to the model; the
+    editor's model's ops (`campaign_model.rs`) and the formless host's stay op-coded. The original's `dynamic_cast`s
+    (`ControlOp::IsKind`) answer from the form row's classes (`control_kind`). (A first draft decoded the old op
+    codes back into typed calls: three new integer dispatchers, which the census ratchet refused.)
+    The open (`CE_OPEN`, with the campaign list's selection event hung as its trigger was) runs at the push; Back and
+    the posted save close it through `CloseForm(NULL)`; the row's music (`EEIntro.mp3`); its buttons are form 24's
+    controls 4, 5, 16..21, 37, 39 (`campaign_editor::control_event`). The questions go to the game's manager (the
+    form's manager was the game's; a null form's would have shown none).
+  - **The background files** (`UIFileComboBox::CreateEntries(1)` over `data\Scenarios\`): the names ending exactly in
+    `.jpg` / `.JPG`, whole, inserted at the case-folded `lower_bound` (`background_lines`, over the new shared
+    `startup_files`, which the civilization builder's dialogs now use too).
+  - **The description box** (`UIEditBox`, multi-line, its bar): `ee_ui::text_box` runs the toolkit's edit model
+    (`SetText`'s wrap) and slider over pure hosts. The model keeps the text and the bar's value (back to 0 on each
+    set, as `SetText` put the caret at the start); the screen lays out the lines, the visible count and the thumb with
+    the control's toolkit font and turns its arrows, drag and track clicks into a new value
+    (`Action::DescriptionTop`). Single-line boxes keep 50 characters (`mMaxChars`), the description drops `\r` and
+    expands tabs (`edit_box_text`).
+  - **Goldens.** `golden_campaign_editor.txt` is unchanged: the driver answers the typed calls with the lines it
+    printed for the ops, and keeps a model beside its fakes, fed by the same `apply`; the replay compares the model's
+    lists, combo box and single-line edit boxes with the fakes' after each case where every control is of its class
+    (460 of 2,000 cases). The snapshot goldens are unchanged.
+  - **Fixture.** A model-backed top screen's `nav::Model` lists are reported as `list` lines; `mselect 24 <list>
+    <line>` selects as `lselect` did (the hung event fires) and the new `medit 24 <edit> <n>` sets a number as
+    `editnum` did; `fixture_game.MODEL_BACKED` has `campaign_editor`, and the editor exercise uses them.
+  - **EE-SIM's editor script** (`tools/sim_editor.py`) panicked on rust: `sed_digest` read an element's name inside
+    the closure that borrowed its fields from the scenario store (nested World access). Each name is read first now
+    (fc20ba0fa). The script then runs to its end; its output differs from `tools/sim_editor/expected.txt` (last
+    updated 2026-11-30) by a 13th map type in the random map's type box and one more combo box per player row on the
+    Players page (4,686 diff lines from the row shift). Neither is this lane's (the editor's form and data come from
+    earlier merges); `expected.txt` is not updated here.
+  - **Harness**: the editor exercise's check-box checks (the AI page's Active box, the options page's boxes) wait up
+    to 15 s for the UI thread's pump instead of reading the boxes after a fixed second (they failed twice on the
+    loaded machine, each time a different box).
+  - **Deleted**: the toolkit's CE ops (`EE_SCREENS_OP_CE_LIST_SELECT`, `_CLEAR_SELECTION`, `_COMBO_SELECTION`,
+    `_COMBO_COUNT`, `EE_SCREENS_TEXT_CE_ALL_TEXT` in `toolkit.rs`), `OP_CE_IS`'s shims (`sc_ce_is_edit/label/list/
+    combo`), `TEXT_CE_APPEND` / `_BG_EQUALS` and their shims (`tp_ce_lines_*` with their scratch list,
+    `tp_ce_bg_equals`), `GAME_CE_OPEN` / `OP_CE_BG_NONE` and the file combo shims (`combo_add_extension`,
+    `_set_paths`, `_create`, `_insert_line`, `_select`), the posted save's form lookup, the one-call `dispatch` shim,
+    the bridge's toolkit reader and the edit-box scroll readers (`read_edit_scroll`, `dispatch_edit_scroll`), and the
+    CE op codes only those used (`EE_SCREENS_OP_CE_IS`, `_LIST_SELECT`, `_CLEAR_SELECTION`, `_COMBO_SELECTION`,
+    `_COMBO_COUNT`, `_BG_NONE`, `EE_SCREENS_GAME_CE_OPEN`, `EE_SCREENS_TEXT_CE_ALL_TEXT`, `_APPEND`, `_BG_EQUALS`).
+  - Census (ee_game, against origin/rust f1a7b50ec; the ratchet passes): unsafe blocks 1952 -> 1947, unsafe total
+    2360 -> 2355, untyped fns 1004 -> 997, pointer casts 2712 -> 2711, C types 3918 -> 3915; int-dispatch fns
+    unchanged (1466).
+  - Checks (Windows, on the tip merged with rust f1a7b50ec; the machine at 100% from other lanes):
+    - both builds link (`build_game.py -j 10` and `--test-profile`); clippy `-D warnings` (ee_game, ee_ui, all
+      targets) and rustfmt clean; the campaign editor's, nav's, the screens' calls' and `text_box`'s tests pass,
+      the campaign editor golden included; the workspace's tests pass
+      (`cargo test --workspace --no-fail-fast`, 7,662), and workspace clippy `-D warnings` is clean.
+      `rust_build.py gate` itself stopped twice: first at this lane's `the_model_backed_screens_and_the_others`
+      (the campaign editor added to its list), then at ee_render's GPU tests (`STATUS_STACK_BUFFER_OVERRUN` after
+      the `device_*` tests ran over 60 s on the loaded machine; ee_render is untouched here and passed in the
+      workspace run);
+    - the census ratchet against origin/rust passes;
+    - `gates.sh` GATES PASS: tour; ai-game time-cap, alive_computers [2, 3], classic_lua both, units [5, 28, 28];
+      lan-game;
+    - `fixture_game.py --exercise editor` PASS at 1226 x 768 and at 1024 x 768 (CAMPAIGN EDITOR PASS: 4242 saved and
+      reloaded with ['UI Test A', 'UI Test B'], through the model-backed screen's `mselect` / `medit`); two earlier
+      runs failed at the options page's check boxes (the fixed one-second read; fixed above);
+    - `iced_compare --reference --exercise iced`: COMPARE PASS, every milestone; campaign-editor 1.55% (non-text
+      0.28%), drift 0.09 / 0.08; the editor rows at their frozen values (editor 0.88 / 0.48, players tab 1.30 /
+      0.16, epoch list 1.63 / 0.02, options pair 1.06 / 0.18, triggers 0.55..1.77, ...);
+    - EE-SIM: the oracle, seed 2, against the main checkout's `ref`: every line identical but the `Datai` folder
+      hash (and the `EE-AIPROF` timing lines); `sim_capture check --profile effects --seeds 2`: `sim capture: PASS
+      (3 digests equal to golden_cpp_effects.txt)`; `sim_editor.py` runs through (it panicked before the
+      `sed_digest` fix) and differs from its stale `expected.txt` as above;
+    - the harness selftest's fixture and slot parts: ALL PASS.
+  - Not done this round: P3-5 step 2 (one editor model for the three editor screens) and steps 3-5.
+- 2026-12-11, `p3-6i` (P3-6 step 3's last leftover, steps 4 and 5; branch `p3-6i`, not merged):
+  - Step 0 (17691755b): the config reader's parse-time box (`ShowParseTime`) is begun like the other boxes
+    (`shell_msgbox::ee_won_msgbox_begin` over `gamewin::begin_dialog`; the host op `MsgRunDialog` gone). No game code
+    runs a nested WON loop now. `EeWonWm::do_dialog`, `message_loop` and their `DoDialog` / `MessageLoop` calls are
+    `#[cfg(test)]`: golden_wmobj's replay (its `call 5` and `call 8` lines) and wmobj_tests' `-1 without windows`
+    test still run them. The game arms that named them (gameprv's `WindowRunFailureDialog` and DialogLogic's
+    `RunDialog`, lobbyrun's `MessageLoop`) were unreachable and are deleted. Kept: `EndDialog`'s loop path, because a
+    driven loop (`begin_loop`) also ends through it; DialogLogic's nested halves (golden_dlglogic runs them over its
+    driver host, which answers `RunDialog`; P3-7).
+  - Step 4 (568dc43f1), lan_lobby:
+    - **the tab**: `rootscreen::TabModel` on the screen's `GameRoot` (the Internet screen's too). It is filled from
+      the tab control at InitComponent and has the control's rules (range, selected, disabled, the neighbour on a
+      disable). The logic's `SetCurTab`, `SetCurTabByName` and `EnableTab` change it, and the control mirrors it. A
+      new `TabChanged` call runs `HandleTabCtrlTabSelected`'s body. The control's own event runs it only for a
+      selection of the control's own (switches off), and that selection is taken into the model.
+    - **the help page**: GameBrowserCtrl's `BrowserPage` (location, text). Reset, home and refresh set it, and the
+      browser shows it (`EeWonBrowser::page_for` / `show_page`). It is shown as the help tab is selected and after
+      Home (paint still does it for the toolkit).
+    - **the options**: the preferences are the model. `apply_check` (LobbyOptionsCtrl's check box arms, shared with
+      its `HandleButton`) applies an option with or without an options tab up, and a live tab's check box mirrors it.
+    - iced reads all three through `lanview`, unchanged.
+  - Step 5 (5a8481f9a), won_staging:
+    - **the bottom tab**: GameStagingCtrl's model (`lanview::StagingBottomTab`); its BottomTabCtrl mirrors it.
+    - **the game type**: given as a typed `StagingGameType` to `game_type_chosen`, ChangeGameType past its combo box
+      read (the control's own path still reads the combo box); the combo box mirrors it.
+  - Goldens unchanged (no re-record). New tests: `the_tab_model_selects_as_the_tab_control_does`,
+    `disabling_the_selected_tab_selects_its_neighbour_first`, `the_message_box_is_begun_in_its_own_window`.
+  - Census (ee_won_lobby, against origin/rust cb7469e17): unsafe blocks 578 -> 577, unsafe total 659 -> 658, raw
+    pointer fns 302 -> 301, ptr casts 820 -> 818, C types 874 -> 873; ee_won_gui unchanged. The ratchet passes. (A
+    draft's `screen: *mut c_void` helpers and a 3-int op fn tripped it: the screen is `GameRoot::screen` now, the op
+    a closure, the combo box found again from its member slot.)
+  - Checks (Windows):
+    - Before merging origin/rust, on 5a8481f9a: both builds; `iced_compare --reference --exercise won` COMPARE PASS,
+      33/33 (host-lobby-help 2.35%, host-lobby-options 1.48%, host-staging-ready 2.13%: their frozen values; both LAN
+      games PASS, `--password-join` included).
+    - On the merge with origin/rust 67b40fd41 (p3-3a):
+      - both builds link; workspace clippy `-D warnings` and rustfmt clean; the census ratchet PASS;
+      - `gates.sh` GATES PASS: tour; ai-game time-cap, alive_computers [2, 3], classic_lua both, units [5, 28, 28];
+        lan-game;
+      - workspace tests 6,726 pass, 0 fail. ee_render's test binary aborted under load (STATUS_STACK_BUFFER_OVERRUN,
+        the known flake). In the gate's own run it ran: 930 pass, with only
+        `device_dropped_bind_groups_stay_bounded_when_the_gpu_lags` failing.
+    - The won compare on the merged tip failed twice, each time on two different milestones, and both runs' LAN
+      games PASS. Every milestone passed in one of the two runs:
+      - run 1, 31/33: host-dialog-add-friend (the capture equals the Internet lobby: the box not yet up) and
+        host-pause-menu-mp (the splash's "Waiting for players" captured instead of p3-3a's model-backed pause menu);
+      - run 2, 31/33: joiner-lan-screen and joiner-lobby-open (the joiner still on the Internet init failure, "Unable
+        to locate master servers", p3-6c's network-init timing).
+      None of these screens is drawn from this lane's models. They are timing under the machine's load. The pause
+      menu is new from the merge; it is still to confirm on a quieter machine or on rust alone.
+- 2026-12-11, `p3-3b` (P3-3 step 5, the HUD, first round; branch `p3-3b`, not merged; handed off):
+  - **Chat log: a press outside closes it again.** The view takes the presses under the dialog and keeps the form's
+    rectangle opaque; an outside press sends `CL_CLOSE` (what `CL_MOUSE_PRESSED` did).
+  - **The manager skips a covered top form's mouse pass** (`ee_ui` `EeUiManager::set_top_covered`, kept by the
+    screen stack on each push, pop and pump pass). The HUD's help-strip stopgap is removed.
+  - **The HUD model** (`iced_ui/hud_model.rs`, on the mailbox): holds the status box's side channel (bars' icons and
+    colours, improvement icons) and the icon bar snapshot. Every other HUD view kind is still read from form 11.
+  - **Not done, parked on `p3-3b-hud-model-wip` (not merge quality):** labels, bars and the command buttons'/
+    portrait's faces read from the model, the writers hooked (`hud_label_written`, `hud_bar_written`,
+    `hud_button_written`), seeded at the HUD's open, with a temporary model-vs-control cross-check
+    (`EE_HUD_MODEL_CHECK`) and `TRACE` tracing to remove. It fails: the hooks key by the control's `mIndex`, which for
+    most form-11 labels is not its form index (5 of 116 writes matched in a tour), so the model's labels freeze at
+    the seed; the help strip and constructor texts are written inside ee_ui. One cross-check tour hung (no frame
+    after the HUD opened); not reproduced without the cross-check, cause not found.
+  - Remaining HUD inventory (all read from form 11 by `LiveHudHost`): labels, visibility with entity groups, rects,
+    pressed, the bars' values and value labels and enabled flag, the command buttons' icons, dither and queue counts,
+    the portrait's icon and progress, help ids and the help strip, the minimap, covering rects, background states;
+    clicks are synthesized mouse slots (`hud::Action::TriggerControl`, `Minimap`, `UnitIconClick`); then the world
+    view (`ro_views.rs`, `render_object.rs` control 28). render_compare's `ui-world2d` box select not looked at.
+  - `EE_GX_STATS` was not measured: the tours run with `EE_GX_STATS=600` logged no stats lines in the evidence
+    (the fixture's game log did not carry them), and this round's code does not touch the HUD's per-frame path.
+  - Two tours of an earlier tip stalled the graphics thread after the civilization builder's pop (no frame after
+    "layers [Hud]"; the sim and the UI thread ran on); the same build passed the gates' tour twice after, and the
+    baseline passed both of its tours. Not reproduced, cause not found: watch for it.
+  - Checks (tip 0d36bf453, origin/rust 59070e24d merged): both builds link; workspace clippy `-D warnings`, rustfmt
+    and `rust_build.py gate` clean; the census ratchet against origin/rust passes; `gates.sh` GATES PASS (tour;
+    ai-game time-cap PT 9938, units [5, 28, 28], alive_computers [2, 3], classic_lua x2; lan-game PT 2874/2874);
+    `iced_compare --reference --exercise iced`: COMPARE PASS, 71 milestones (pause-menu 1.25% / non-text 0.30%,
+    drift 0.00/0.00; chat-log 0.69% / 0.37%, 0.02/0.00; diplomacy 1.16% / 0.39%, 0.09/0.00; hud 0.46%,
+    hud-selected 0.64%, hud-one-unit 0.48%, hud-building 0.56%, hud-training-queue 0.89%, drift 0.00 each) with the
+    help-strip stopgap removed; EE-SIM oracle seed 2 equal to `ref` but the AI folder hash and the wall-clock fields
+    (time-cap PT 43204); `sim_capture check --profile effects --seeds 2` PASS (3 digests).

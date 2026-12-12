@@ -36,10 +36,6 @@ use ee_ui::statusobj::EeUiStatusBarCall;
 use crate::screens::camera::{
     EE_SCREENS_CAM_GRAB_EDITOR, EE_SCREENS_CAM_GRAB_MAIN, EE_SCREENS_OP_CAM_GRAB_BEGIN, EE_SCREENS_OP_CAM_GRAB_END,
 };
-use crate::screens::campaign_editor::{
-    EE_SCREENS_OP_CE_CLEAR_SELECTION, EE_SCREENS_OP_CE_COMBO_COUNT, EE_SCREENS_OP_CE_COMBO_SELECTION,
-    EE_SCREENS_OP_CE_LIST_SELECT, EE_SCREENS_TEXT_CE_ALL_TEXT,
-};
 use crate::screens::chat::*;
 use crate::screens::custom_campaign::*;
 use crate::screens::debug_sound::EE_SCREENS_OP_DSU_SLIDER;
@@ -65,12 +61,6 @@ use crate::screens::splash::EE_SCREENS_OP_SS_BAR_VALUE;
 struct K;
 
 impl K {
-    /// `kTextAlignLeft`, `kTextAlignCenter` (rust/render/gestate.h).
-    const TK_ALIGN_LEFT: isize = 0;
-    const TK_ALIGN_CENTER: isize = 1;
-    /// `kFormChatLog`, `kChatLogChatLogTextBox` (ee/EEUIManager.h): the chat log's label.
-    const TK_FORM_CHAT_LOG: u32 = 29;
-    const TK_CHAT_LOG_TEXT_BOX: u32 = 1;
     /// `kPostGameLineGraph` (ee/EEUIManager.h): the summary's line graph, control 0 of its form.
     const TK_PGS_LINE_GRAPH: u32 = 0;
     /// The summary's combined graph and its two parts (`GAME_PGS_COMBINE`).
@@ -172,6 +162,10 @@ fn event_group(form: Cpp, op: u32, a: u32, b: u32, c: u32, d: u32) -> Option<u32
         EE_SCREENS_OP_OPEN_EVENT if a == crate::iced_ui::FORM_IN_GAME_LOAD => {
             crate::iced_ui::set_nav_open_event(a, b);
         }
+        // the in-game options menu's too: its one opener hangs its one open event, which its screen's push runs
+        // (`main_game_options_ffi::opened`)
+        EE_SCREENS_OP_OPEN_EVENT
+            if a == crate::iced_ui::FORM_PAUSE_MENU && b == crate::screens::main_game_options::EE_SCREENS_GO_OPEN => {}
         EE_SCREENS_OP_OPEN_EVENT | EE_SCREENS_OP_CLOSE_EVENT | EE_SCREENS_OP_TRIGGER => {
             let event = new_event(if op == EE_SCREENS_OP_TRIGGER { d } else { b });
             let target = form_by_id(form, a);
@@ -347,26 +341,6 @@ fn list_ops(form: Cpp, op: u32, a: u32, b: u32, c: u32) -> Option<u32> {
         EE_SCREENS_OP_LIST_CLEAR => {
             list_op(ctl(form, a), EeUiOp::ListDeleteAll, 0, 0, 0);
             0
-        }
-        EE_SCREENS_OP_CE_LIST_SELECT => {
-            list_select(ctl(form, a), b, false, c != 0);
-            0
-        }
-        EE_SCREENS_OP_CE_CLEAR_SELECTION => {
-            list_op(ctl(form, a), EeUiOp::ListClearSelection, 0, 0, 0);
-            0
-        }
-        EE_SCREENS_OP_CE_COMBO_SELECTION => {
-            // the combo box's own selection (`GetCurrentSelection`: kErrorOK unless it is -1)
-            let s = direct::combo_call(ctl(form, a), EeUiComboCall::Selection, 0, 0).unwrap_or(-1) as u32;
-            if s != u32::MAX {
-                s
-            } else {
-                0xffff_ffff
-            }
-        }
-        EE_SCREENS_OP_CE_COMBO_COUNT => {
-            list_op(direct::combo_list(ctl(form, a)), EeUiOp::ListLineCount, 0, 0, 0) as u32
         }
         EE_SCREENS_OP_FORM_LIST_CLEAR => {
             list_op(ctl(form_by_id(form, a), b), EeUiOp::ListDeleteAll, 0, 0, 0);
@@ -600,7 +574,7 @@ pub(crate) fn op(form: *mut c_void, entity: *mut c_void, op: u32, a: u32, b: u32
         }
         EE_SCREENS_OP_SWAP_FORM => {
             let m = mgr(form);
-            if crate::iced_ui::nav_pop() {
+            if crate::iced_ui::nav_pop_swapped() {
                 // the top screen of all was a model-backed one: it goes, and `a` comes over the toolkit's top
                 if !crate::iced_ui::nav_push(a) {
                     direct::manager_call(m, EeUiManagerCall::Push, direct::form_by_id(m, a as u32) as isize, 0, 0);
@@ -721,33 +695,9 @@ pub(crate) fn op(form: *mut c_void, entity: *mut c_void, op: u32, a: u32, b: u32
             label(ctl(form, a), EeUiLabelCall::SetStartingDisplayLine, b as isize, 0);
             0
         }
-        EE_SCREENS_OP_CL_BEGIN => {
-            let l = chat_log_label(form);
-            label(l, EeUiLabelCall::DeleteArray, 0, 0);
-            label(l, EeUiLabelCall::SetAlignment, K::TK_ALIGN_LEFT, 0);
-            0
-        }
-        EE_SCREENS_OP_CL_CENTER => {
-            label(chat_log_label(form), EeUiLabelCall::SetAlignment, K::TK_ALIGN_CENTER, 0);
-            0
-        }
-        EE_SCREENS_OP_CL_END => {
-            let l = chat_log_label(form);
-            let lines = label(l, EeUiLabelCall::LineCount, 0, 0);
-            label(l, EeUiLabelCall::SetStartingDisplayLine, lines.wrapping_sub(1) as u32 as isize, 0);
-            0
-        }
         _ => return None,
     };
     Some(r)
-}
-
-/// The chat log form's text label (`gUIManager`'s form 29, control 1: the chat log ops name the game's manager).
-fn chat_log_label(_form: Cpp) -> Cpp {
-    direct::control(
-        direct::form_by_id(direct::manager_of(core::ptr::null_mut()), K::TK_FORM_CHAT_LOG),
-        K::TK_CHAT_LOG_TEXT_BOX,
-    )
 }
 
 /// A text of the screens (`EE_SCREENS_TEXT_*`) when it is a toolkit read: `Some(text)`; `None` for the host's.
@@ -760,11 +710,6 @@ pub(crate) fn text(form: *mut c_void, which: u32, arg: u32) -> Option<Vec<u8>> {
         EE_SCREENS_TEXT_EDIT => {
             let p = direct::edit_call(ctl(form, arg), EeUiEditCall::Line, 0, 0).unwrap_or(0) as *const c_void;
             // SAFETY: the edit box's NUL-terminated first line
-            Some(unsafe { direct::c_bytes(p) })
-        }
-        EE_SCREENS_TEXT_CE_ALL_TEXT => {
-            let p = direct::edit_call(ctl(form, arg), EeUiEditCall::AllText, 0, 0).unwrap_or(0) as *const c_void;
-            // SAFETY: the edit box's NUL-terminated text
             Some(unsafe { direct::c_bytes(p) })
         }
         _ => None,

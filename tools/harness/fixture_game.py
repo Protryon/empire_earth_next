@@ -44,7 +44,7 @@ fixture_driver.py's, shared with posix_game.py.
                the exit without saving (the form's destructor) back to a menu (the fixture's clickevent and
                screenevent commands); then the Campaign Editor from the editors' menu:
                two scenarios added (synthetic ones the run stages in Data/Scenarios, tools/harness/synth_scenario.py
-               from the tree's Pacific campaign), the campaign named (the fixture's editnum) and saved, a new
+               from the tree's Pacific campaign), the campaign named (the fixture's medit: the editor is model-backed) and saved, a new
                campaign, the saved one selected and opened again with its two scenarios, then its Back to the menus
                ("CAMPAIGN EDITOR PASS ...")
   ai-game      as game_session.py's ai-game: the lobby set up (the human idles in slot 0, N computers), Start, the
@@ -629,7 +629,8 @@ EDITOR_FORMS = (0xffffffff, 0xffffffffffffffff)
 EXIT_WITHOUT_SAVING = 0x242d
 
 
-# the campaign editor step (form 24, ee_screens campaign_editor.rs): its events and controls
+# the campaign editor step (form 24, ee_screens campaign_editor.rs): its events and controls; the editor is model-backed
+# (its lists and edit boxes are its screen model's: the fixture's mselect / medit, its `list` lines)
 CAMPAIGN_EDITOR_OPEN, CAMPAIGN_EDITOR = 0x0903, 24
 CE_ADD_SCENARIO, CE_SAVE, CE_SELECTED, CE_NEW, CE_MAIN_SCREEN = 0x1803, 0x1807, 0x1809, 0x180c, 0x180d
 CE_NAME_EDIT, CE_FILE_LIST, CE_AVAILABLE_LIST, CE_SCENARIOS_LIST = 2, 10, 14, 40
@@ -726,18 +727,18 @@ def campaign_editor(g, results, form):
     for name in CE_SCENARIOS:
         lists = ui_lists(g)
         index = next(i for i, v in enumerate(lists[CE_AVAILABLE_LIST][1]) if name.lower() in v.lower())
-        run(f'lselect {CAMPAIGN_EDITOR} {CE_AVAILABLE_LIST} {index}', 'list-selected', f'{name} selected')
+        run(f'mselect {CAMPAIGN_EDITOR} {CE_AVAILABLE_LIST} {index}', 'model-queued', f'{name} selected')
         run(f'screenevent {CAMPAIGN_EDITOR} {CE_ADD_SCENARIO}', None, f'{name} added')
         lists = lists_where(lambda l, n=name: has(l, CE_SCENARIOS_LIST, n), f'{name} in the campaign')
         g.note(f'UI campaign editor: {name} added ({lists[CE_SCENARIOS_LIST][1]})')
-    run(f'editnum {CAMPAIGN_EDITOR} {CE_NAME_EDIT} {CE_NAME}', 'edit-set', 'the campaign named')
+    run(f'medit {CAMPAIGN_EDITOR} {CE_NAME_EDIT} {CE_NAME}', 'model-queued', 'the campaign named')
     run(f'screenevent {CAMPAIGN_EDITOR} {CE_SAVE}', None, 'the campaign saved')
     lists = lists_where(lambda l: has(l, CE_FILE_LIST, str(CE_NAME)), 'the saved campaign', 120)
     g.note(f'UI campaign editor: saved ({lists[CE_FILE_LIST][1]})')
     run(f'screenevent {CAMPAIGN_EDITOR} {CE_NEW}', None, 'a new campaign')
     lists = lists_where(lambda l: not l.get(CE_SCENARIOS_LIST, (0, []))[1], 'a new campaign (no scenarios)')
     index = next(i for i, v in enumerate(lists[CE_FILE_LIST][1]) if str(CE_NAME) in v)
-    run(f'lselect {CAMPAIGN_EDITOR} {CE_FILE_LIST} {index}', 'list-selected', 'the saved campaign selected')
+    run(f'mselect {CAMPAIGN_EDITOR} {CE_FILE_LIST} {index}', 'model-queued', 'the saved campaign selected')
     run(f'screenevent {CAMPAIGN_EDITOR} {CE_SELECTED}', None, 'the saved campaign opened')
     lists = lists_where(lambda l: all(has(l, CE_SCENARIOS_LIST, n) for n in CE_SCENARIOS), 'the campaign reloaded')
     milestone(g, results, 'campaign-reloaded', CAMPAIGN_EDITOR)
@@ -910,6 +911,16 @@ def editor_players(g, results, form):
         g.note(f'EDITOR MAP PASS: {checks}')
 
 
+def wait_checked(g, done, timeout=15):
+    """The top form's checked boxes once `done(checked)` holds, or as they are after `timeout` s."""
+    end = time.monotonic() + timeout
+    while True:
+        now = checked_boxes(g.raw())
+        if done(now) or time.monotonic() > end:
+            return now
+        time.sleep(0.25)
+
+
 def checked_boxes(raw):
     """The toolkit's checked check boxes and radios of the top form (ui-state `check <index> 1` lines)."""
     return {line.split()[1] for line in raw.splitlines() if line.startswith('check ') and line.split()[2:3] == ['1']}
@@ -927,7 +938,7 @@ def editor_players_controls(g, results, form):
     frame0 = fixture_driver.capture_frame(g, 'editor-players-ai-before')
     pclick(g, form, int(192 * s), int(84 * s), 'the Active box')
     time.sleep(1.0)
-    after = checked_boxes(g.raw())
+    after = wait_checked(g, lambda now: len(now - before) == 1 and not before - now)
     if len(after - before) != 1 or before - after:
         raise RuntimeError(f'the AI page: the Active box did not check the toolkit box ({sorted(before)} -> '
                            f'{sorted(after)})')
@@ -973,11 +984,12 @@ def editor_diplomacy_help(g, results, form):
     for name, x, y in EDITOR_OPTIONS_EDITS:
         before = checked_boxes(g.raw())
         pclick(g, form, int(x * s), int(y * s), f'the options page: {name}', settle=1.0)
-        after = checked_boxes(g.raw())
+        # (the UI thread takes the click on its next pump, which a loaded machine holds back for seconds)
+        after = wait_checked(g, lambda now: len(now - before) == 1 and not before - now)
         if len(after - before) != 1 or before - after:
             raise RuntimeError(f'the options page: {name} did not check the toolkit box')
         pclick(g, form, int(x * s), int(y * s), f'the options page: {name} again', settle=1.0)
-        if checked_boxes(g.raw()) != before:
+        if wait_checked(g, lambda now: now == before) != before:
             raise RuntimeError(f'the options page: a second click did not uncheck {name}')
     checks['boxes'] = 'checked and unchecked'
     seq = g.command(f'pointer {form} {int(900 * s)} {int(420 * s)} 0')
@@ -1248,8 +1260,8 @@ ICED_SWITCHES = ('main_menu', 'single_player', 'settings', 'random_map', 'campai
 # The model-backed screens (docs/progress/iced-phase3-plan.md, "The pattern"; crates/ee_game/src/iced_ui/nav.rs): no
 # toolkit form, so iced always draws them, whatever their switch says.
 MODEL_BACKED = ('main_menu', 'game_tools', 'single_player', 'campaign', 'custom_campaign', 'campaign_scenario',
-                'scenario_intro', 'civ_choice', 'civ_builder', 'random_map', 'settings', 'load_save', 'scenario_picker',
-                'save_game')
+                'scenario_intro', 'civ_choice', 'civ_builder', 'random_map', 'settings', 'chat_log', 'pause_menu',
+                'chat_input', 'diplomacy', 'campaign_editor', 'load_save', 'scenario_picker', 'save_game')
 # The model-backed game tools' buttons the editor exercises click (its screen events' iced keys).
 SCREEN_CLICK_KEYS = {(EDITORS, EDITORS_SCENARIO_EDITOR): 'scenario_editor',
                      (EDITORS, CAMPAIGN_EDITOR_OPEN): 'campaign_editor'}

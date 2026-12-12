@@ -133,7 +133,10 @@ impl ws::WonStagingHost for LiveWonStagingHost {
     }
 
     fn active_tab(&mut self) -> ws::StagingTab {
-        ws::StagingTab::from_index(lanview::staging_bottom_tab())
+        match lanview::staging_bottom_tab() {
+            lanview::StagingBottomTab::GameOptions => ws::StagingTab::GameOptions,
+            lanview::StagingBottomTab::TeamChat => ws::StagingTab::TeamChat,
+        }
     }
 }
 
@@ -141,12 +144,12 @@ pub(in super::super) fn read_won_staging_snapshot() -> ws::Snapshot {
     ws::Snapshot::read(&mut LiveWonStagingHost)
 }
 
-/// The lobby's Game Type combo box's line of `mode`.
-fn game_type_selection(mode: ws::GameMode) -> u32 {
+/// The lobby's Game Type of `mode`.
+fn game_type(mode: ws::GameMode) -> lanview::StagingGameType {
     match mode {
-        ws::GameMode::RandomMap => 0,
-        ws::GameMode::SavedGame => 1,
-        ws::GameMode::Scenario => 2,
+        ws::GameMode::RandomMap => lanview::StagingGameType::RandomMap,
+        ws::GameMode::SavedGame => lanview::StagingGameType::SavedGame,
+        ws::GameMode::Scenario => lanview::StagingGameType::Scenario,
     }
 }
 
@@ -176,7 +179,7 @@ pub(in super::super) fn dispatch_won_staging_action(action: ws::Action) {
         }
         A::KickPlayer { player_id, ban } => lanview::kick(lanview::ClientId(player_id), ban),
         // the lobby's own Game Type change: a saved game through its file dialog (the room reverts on a cancel)
-        A::SetGameMode(mode) => lanview::choose_game_type(game_type_selection(mode)),
+        A::SetGameMode(mode) => lanview::choose_game_type(game_type(mode)),
         A::SetMapType(v) => option(GameOption::MapType, v),
         A::SetMapSize(v) => option(GameOption::MapSize, v),
         A::SetEpochRange { start, end } => {
@@ -206,7 +209,10 @@ pub(in super::super) fn dispatch_won_staging_action(action: ws::Action) {
         A::SendTeamChat(text) => {
             lanview::send_chat(&text, true);
         }
-        A::SelectTab(tab) => lanview::set_staging_bottom_tab(tab.index()),
+        A::SelectTab(tab) => lanview::set_staging_bottom_tab(match tab {
+            ws::StagingTab::GameOptions => lanview::StagingBottomTab::GameOptions,
+            ws::StagingTab::TeamChat => lanview::StagingBottomTab::TeamChat,
+        }),
         A::SetReady(_) | A::LaunchGame => lanview::toggle_ready_or_start(),
         A::LeaveGame => lanview::leave(),
         A::SetObserverKind { .. } => {}

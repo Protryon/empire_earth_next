@@ -371,7 +371,9 @@ pub fn work() {
         Some(4) => ee_won_lobby::lanview::internet_show_credits(),
         Some(6) => ee_won_lobby::lanview::internet_show_add_friend(),
         Some(n) if (DEFERRED_GAME_TYPE..=DEFERRED_GAME_TYPE + 2).contains(&n) => {
-            ee_won_lobby::lanview::choose_game_type((n - DEFERRED_GAME_TYPE) as u32)
+            use ee_won_lobby::lanview::StagingGameType as T;
+            let choice = [T::RandomMap, T::SavedGame, T::Scenario][(n - DEFERRED_GAME_TYPE) as usize];
+            ee_won_lobby::lanview::choose_game_type(choice)
         }
         _ => {}
     }

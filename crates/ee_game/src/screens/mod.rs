@@ -144,7 +144,7 @@ pub mod campaign_editor;
 pub(crate) mod campaign_editor_ffi;
 pub mod campaign_model;
 #[cfg(not(test))]
-mod campaign_model_ffi;
+pub(crate) mod campaign_model_ffi;
 pub mod chat;
 #[cfg(not(test))]
 pub(crate) mod chat_ffi;
@@ -490,6 +490,8 @@ pub(crate) mod scr_rec;
 pub(crate) mod screens_calls;
 pub(crate) mod screens_more_calls;
 pub(crate) mod select_units_ops;
+#[cfg(not(test))]
+pub(crate) mod startup_files;
 pub(crate) mod status_bar_calls;
 pub(crate) mod status_box_calls;
 pub(crate) mod status_button_calls;

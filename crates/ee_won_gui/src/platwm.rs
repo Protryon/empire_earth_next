@@ -94,6 +94,25 @@ pub struct EeWonPlatEvent {
 }
 
 impl EeWonPlatEvent {
+    /// The platform event `input` (its header) with its union read as its widest member (`mText`: all 72 bytes).
+    pub fn of_input(
+        input: &ee_base::plat_ui::event::PlatInputEvent,
+        union: &ee_base::plat_ui::event::PlatTextData,
+    ) -> Self {
+        let mut data = [0u32; 18];
+        for (k, w) in data[..16].iter_mut().enumerate() {
+            *w = u32::from_ne_bytes([
+                union.text[k * 4],
+                union.text[k * 4 + 1],
+                union.text[k * 4 + 2],
+                union.text[k * 4 + 3],
+            ]);
+        }
+        data[16] = union.cursor as u32;
+        data[17] = union.length as u32;
+        EeWonPlatEvent { kind: input.event_type, time: input.time, window: input.window, data }
+    }
+
     fn u(&self, i: usize) -> u32 {
         self.data[i]
     }

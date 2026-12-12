@@ -17,10 +17,8 @@ use core::ffi::c_void;
 use ee_render::ge::smallobj::{ee_ge_text_color, ee_ge_text_font, ee_ge_text_string, EeGeText};
 use ee_ui::bgobj::{EeUiBackgroundFields, EeUiBgCall};
 use ee_ui::buttonobj::EeUiButtonCall;
-use ee_ui::comboobj::EeUiComboCall;
 use ee_ui::controlobj::EeUiControlCall;
 use ee_ui::direct::{self, Cpp as UiCpp, Kind};
-use ee_ui::filelistobj::{ee_ui_file_list_call, EeUiFileList, EeUiFileListCall};
 use ee_ui::formobj::EeUiFormCall;
 use ee_ui::groupobj::EeUiEntityGroupCall;
 use ee_ui::hotkeyobj::EeUiHotKeyCall;
@@ -31,7 +29,7 @@ use ee_ui::statusobj::EeUiStatusBarCall;
 use crate::gamecpp::globals::get;
 use crate::screens::game_cpp::{EeScreensShimOut, EeScreensShimText, EeScreensShimULongOut};
 use crate::screens::hud_direct::{atoi, label_set_text, label_text, wide_bytes, CppWide};
-use crate::screens::ui_ids::{EEChatControl, EEChatLogControl, EEFormID, EEMainGameControl};
+use crate::screens::ui_ids::{EEChatControl, EEFormID, EEMainGameControl};
 use crate::screens::ui_objects;
 
 fn ui(p: usize) -> UiCpp {
@@ -110,15 +108,6 @@ fn list_selection(list: UiCpp, selection: EeScreensShimULongOut) -> i32 {
     };
     // SAFETY: a live list box; the out number of the call
     unsafe { ee_ui::listobj::ee_ui_list_current_selection(&l, selection.0) as i32 }
-}
-
-/// One of the file lists' methods on a `UIFileListBox` or `UIFileComboBox` (0 for another control).
-fn file_list(control: UiCpp, call: EeUiFileListCall, a: isize) -> isize {
-    let Some(l) = direct::get_ref::<EeUiFileList>(Kind::FileList, control as *const c_void) else {
-        return 0;
-    };
-    // SAFETY: a live file list
-    unsafe { ee_ui_file_list_call(&l, call, a) }
 }
 
 /// One of `UIHotKey`'s methods.
@@ -333,16 +322,6 @@ pub(crate) fn control_set_string_id(form: usize, control: u32, id: u32) {
     direct::with_fields(ctl(ui(form), control), |r| r.mStringTableID = id as u32);
 }
 
-/// `dynamic_cast<UIEditBox*>(form->GetControl(control)) != NULL`.
-pub(crate) fn sc_ce_is_edit(form: usize, control: u32) -> bool {
-    is(Kind::Edit, ctl(ui(form), control))
-}
-
-/// `dynamic_cast<UITextLabel*>(form->GetControl(control)) != NULL`.
-pub(crate) fn sc_ce_is_label(form: usize, control: u32) -> bool {
-    is(Kind::Label, ctl(ui(form), control))
-}
-
 // ---- labels
 
 /// `label->GetText(0)`.
@@ -385,12 +364,6 @@ pub(crate) fn debug_sound_label(id: u32) -> usize {
     } else {
         0
     }
-}
-
-/// `gUIManager->GetFormByID(kFormChatLog)->GetControl(kChatLogChatLogTextBox)->AppendText(text)`.
-pub(crate) fn tp_cl_append(t: EeScreensShimText) {
-    let form = form_by_id(EEFormID::kFormChatLog as u32);
-    label_append(ctl(form, EEChatLogControl::kChatLogChatLogTextBox as u32), text(t));
 }
 
 // ---- buttons
@@ -437,39 +410,7 @@ pub(crate) fn sel_combo(control: usize, selection: EeScreensShimULongOut) -> i32
     unsafe { direct::combo_current_selection(control as *mut c_void, selection.0) as i32 }
 }
 
-/// `static_cast<UIFileComboBox*>(form->GetControl(control))->InsertLine(text, index)` (UIComboBox's).
-pub(crate) fn combo_insert_line(form: usize, control: u32, t: EeScreensShimText, index: u32) {
-    let line = direct::c_text(text(t));
-    direct::combo_call(
-        ctl(ui(form), control),
-        EeUiComboCall::InsertLine,
-        line.as_ptr() as isize,
-        index as u32 as isize,
-    );
-}
-
-/// `static_cast<UIFileComboBox*>(form->GetControl(control))->SetCurrentSelection(index)` (UIComboBox's).
-pub(crate) fn combo_select(form: usize, control: u32, index: u32) {
-    direct::combo_call(ctl(ui(form), control), EeUiComboCall::SetCurrentSelection, index as u32 as isize, 0);
-}
-
 // ---- file lists (UIFileListBox, UIFileComboBox: their own Rust file list)
-
-/// `static_cast<UIFileComboBox*>(form->GetControl(control))->AddValidExtension(extension)`.
-pub(crate) fn combo_add_extension(form: usize, control: u32, extension: EeScreensShimText) {
-    let e = direct::c_text(text(extension));
-    file_list(ctl(ui(form), control), EeUiFileListCall::AddExtension, e.as_ptr() as isize);
-}
-
-/// `static_cast<UIFileComboBox*>(form->GetControl(control))->SetSearchPaths(path)`.
-pub(crate) fn combo_set_paths(form: usize, control: u32, path: usize) {
-    file_list(ctl(ui(form), control), EeUiFileListCall::SetSearchPaths, path as isize);
-}
-
-/// `static_cast<UIFileComboBox*>(form->GetControl(control))->CreateEntries(1)`.
-pub(crate) fn combo_create(form: usize, control: u32) {
-    file_list(ctl(ui(form), control), EeUiFileListCall::CreateEntries, 1);
-}
 
 // ---- hot keys
 
@@ -632,17 +573,6 @@ pub(crate) fn sc_pgs_apply_r(form: usize, control: u32) {
     let mut v = [bottom, left, right, top];
     // SAFETY: the live control and its record; four floats in `UIF4`'s order
     unsafe { ee_ui::controlobj::ee_ui_control_set_rectangle(r, c, v.as_mut_ptr()) };
-}
-
-/// `static_cast<UIFileComboBox*>(form->GetControl(kCampaignEditorBackgroundImageComboBox))->GetListBox()
-/// ->GetData(index).EqualsIgnoreCase(text)` (`PlatMbsICmp`).
-pub(crate) fn tp_ce_bg_equals(form: usize, index: u32, t: EeScreensShimText) -> bool {
-    let id = crate::screens::ui_ids::EECampaignEditorControl::kCampaignEditorBackgroundImageComboBox as u32;
-    let list = direct::combo_list(ctl(ui(form), id));
-    let line = direct::list_line(list, index as u32 as isize).unwrap_or_default();
-    let (a, b) = (direct::c_text(&line), direct::c_text(text(t)));
-    // SAFETY: two NUL-terminated strings
-    unsafe { ee_base::plat_core::string::PlatMbsICmp(a.as_ptr(), b.as_ptr()) == 0 }
 }
 
 // ---- the events' members (LLE/UI round 11: a UIEvent's class is its record's kind, ee_ui eventobj.rs)

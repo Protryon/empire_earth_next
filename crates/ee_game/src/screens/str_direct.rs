@@ -671,57 +671,6 @@ pub(crate) fn sh_text_from_file(index: u32) {
     });
 }
 
-// ---- the campaign editor's lines (LLE/UI round 7): EEScratch<std::vector<UWideString>>(kScratchCELines), cleared,
-// pushed and handed to a list's `AppendStringArray`, is a Rust list of texts; the list box copies each line in
-// (`UIListBox<UWideString>::AppendStringArray`: ee_ui listobj.rs append_n over the strings' handles)
-
-static CE_LINES: std::sync::Mutex<Vec<Vec<u8>>> = std::sync::Mutex::new(Vec::new());
-
-fn ce_lines() -> std::sync::MutexGuard<'static, Vec<Vec<u8>>> {
-    CE_LINES.lock().unwrap_or_else(|e| e.into_inner())
-}
-
-/// `EEScratch<std::vector<UWideString>>(kScratchCELines).clear()`.
-pub(crate) fn tp_ce_lines_clear() {
-    ce_lines().clear();
-}
-/// `EEScratch<std::vector<UWideString>>(kScratchCELines).push_back(EEShimText(text))`: the text up to its first 0.
-pub(crate) fn tp_ce_lines_add(t: EeScreensShimText) {
-    // SAFETY: the call's bytes
-    let bytes = unsafe { core::slice::from_raw_parts(t.ptr, t.len) };
-    let text = bytes.split(|&b| b == 0).next().unwrap_or(&[]);
-    ce_lines().push(text.to_vec());
-}
-/// `static_cast<UIListBox<UWideString>*>(F(form)->GetControl(control))->AppendStringArray(lines)`.
-pub(crate) fn tp_ce_lines_append(form: usize, control: u32) {
-    let Some(list) = direct::list(direct::control(form as direct::Cpp, control as u32)) else {
-        return;
-    };
-    let lines = ce_lines();
-    // the lines as UWideStrings (handles), copied in by the list, then freed
-    let strings: Vec<*mut EeUWideString> = lines
-        .iter()
-        .map(|l| {
-            let mut z = l.clone();
-            z.push(0);
-            // SAFETY: a C string
-            unsafe { ee_uwstring_new_text(z.as_ptr().cast::<c_char>()) }
-        })
-        .collect();
-    // SAFETY: a live list of UWideStrings; the handles are live UWideStrings
-    unsafe {
-        ee_ui::listobj::ee_ui_list_append_n(
-            &list,
-            strings.as_ptr().cast::<c_void>(),
-            strings.len(),
-            core::mem::size_of::<*mut EeUWideString>(),
-        );
-        for s in strings {
-            ee_uwstring_delete(s);
-        }
-    }
-}
-
 // ---- the prints (LLE/UI round 7): `sprintf(wide, format, ...)` of a language string, formatted here as the CRT
 // formats it (`UFormat`'s vsprintf), the result assigned
 

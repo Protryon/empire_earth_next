@@ -209,6 +209,7 @@ pub(crate) mod status;
 pub mod statusobj;
 pub mod tableobj;
 pub mod text;
+pub mod text_box;
 pub(crate) mod variantobj;
 pub mod wrap;
 

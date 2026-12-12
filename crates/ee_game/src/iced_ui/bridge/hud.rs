@@ -115,13 +115,17 @@ impl hud::HudHost for LiveHudHost {
         } else {
             String::new()
         };
-        let (icon_index, color_code) = mailbox(|m| {
-            (
-                m.hud_box_visuals.bar_icons.get(&control).copied(),
-                m.hud_box_visuals.bar_colors.get(&control).copied().unwrap_or(3),
-            )
-        });
-        Some(hud::StatusBarDetail { cur, max, value_top, value_bottom, icon_index, color_code, enabled: refs.enabled })
+        let mut detail = hud::StatusBarDetail {
+            cur,
+            max,
+            value_top,
+            value_bottom,
+            icon_index: None,
+            color_code: 0,
+            enabled: refs.enabled,
+        };
+        mailbox(|m| m.hud.bar_visuals(control, &mut detail));
+        Some(detail)
     }
 
     fn button_icon_id(&mut self, control: u32) -> Option<i32> {
@@ -174,11 +178,11 @@ impl hud::HudHost for LiveHudHost {
     }
 
     fn attr_icon_indices(&mut self, control: u32) -> (Option<usize>, Option<usize>) {
-        mailbox(|m| m.hud_box_visuals.attr_icons.get(&control).copied().unwrap_or((None, None)))
+        mailbox(|m| m.hud.attr_icons(control))
     }
 
     fn unit_icon_bar(&mut self) -> hud::UnitIconBarSnapshot {
-        mailbox(|m| m.hud_icon_bar.clone())
+        mailbox(|m| m.hud.icon_bar.clone())
     }
 
     fn portrait_progress(&mut self) -> hud::PortraitProgress {
@@ -326,7 +330,7 @@ pub(crate) fn dispatch_hud_action(form: Cpp, action: hud::Action) {
         hud::Action::UnitIconClick(click) => {
             let ctl = direct::control(form, hud::CTL_UNIT_ICON_BAR);
             if !ctl.is_null() {
-                let (icon_w, spacing) = mailbox(|m| (m.hud_icon_bar.icon_w, m.hud_icon_bar.spacing));
+                let (icon_w, spacing) = mailbox(|m| (m.hud.icon_bar.icon_w, m.hud.icon_bar.spacing));
                 if let Some(r) = direct::with_fields(ctl, |f| {
                     [f.mRectangle.left, f.mRectangle.top, f.mRectangle.right, f.mRectangle.bottom]
                 }) {
@@ -370,15 +374,15 @@ pub(super) fn run_in_game_action(form: Cpp, action: InGameAction) {
         }
         InGameAction::Hud(act) => dispatch_hud_action(form, act),
         InGameAction::Diplomacy(act) => match act {
-            diplomacy::Action::ToggleCheckbox { control, checked, event } => {
-                let entity = direct::form_control_by_id(form, control);
-                let mut host = crate::screens::menus_ffi::Form(form, entity);
+            // the box set on the screen's model, which fires the event its open hung on the check or uncheck
+            diplomacy::Action::ToggleCheckbox { control, checked } => {
+                let mut host = crate::screens::menus_ffi::Form(form, std::ptr::null_mut());
                 host.op(crate::screens::settings_form::EE_SCREENS_OP_SET_CHECKBOX, control, checked as u32, 0, 0);
-                crate::screens::diplomacy_ffi::dispatch(&mut host, event);
             }
+            // the clicked button is the event's entity (its index, the model's)
             diplomacy::Action::TributeClick { control, event } => {
-                let entity = direct::form_control_by_id(form, control);
-                let mut host = crate::screens::menus_ffi::Form(form, entity);
+                super::super::with_nav_model(super::super::FORM_DIPLOMACY, |m| m.set_entity(control));
+                let mut host = crate::screens::menus_ffi::Form(form, std::ptr::null_mut());
                 crate::screens::diplomacy_ffi::dispatch(&mut host, event);
             }
             diplomacy::Action::Event(event) => {
@@ -392,10 +396,11 @@ pub(super) fn run_in_game_action(form: Cpp, action: InGameAction) {
                 let mut host = crate::screens::menus_ffi::Form(form, std::ptr::null_mut());
                 host.set_edit_text(chat_input::CTL_EDIT, text.as_bytes());
             }
-            chat_input::Action::SelectRecipient { control, event } => {
+            // the radio checked on the screen's model, which fires the event its open hung on the radio's check
+            // (the recipients' chat type), as the toolkit's radio did
+            chat_input::Action::SelectRecipient(control) => {
                 let mut host = crate::screens::menus_ffi::Form(form, std::ptr::null_mut());
                 host.op(crate::screens::settings_form::EE_SCREENS_OP_CHECK_RADIO, control, 0, 0, 0);
-                crate::screens::chat_ffi::dispatch(&mut host, event);
             }
             chat_input::Action::Event(event) => {
                 let mut host = crate::screens::menus_ffi::Form(form, std::ptr::null_mut());

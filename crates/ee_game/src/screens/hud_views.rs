@@ -647,7 +647,7 @@ pub(crate) fn ui_message_manager(op: u32, a: i64) -> Option<i64> {
         EE_SCREENS_UI_OP_FORM_BY_ID => direct::form_by_id(manager(), a as u32) as i64,
         EE_SCREENS_UI_OP_SWAP => {
             // a model-backed screen on top of all is swapped out (the screen stack's), the form pushed in its place
-            if crate::iced_ui::nav_pop() {
+            if crate::iced_ui::nav_pop_swapped() {
                 call(EeUiManagerCall::Push, a as isize);
             } else {
                 call(EeUiManagerCall::SwapForm, a as isize);
@@ -678,6 +678,11 @@ pub(crate) fn ui_message_manager(op: u32, a: i64) -> Option<i64> {
             0
         }
         EE_SCREENS_UI_OP_POP_TO => {
+            // the form the toolkit's top: the model-backed screens over it close (the chat input over the main game
+            // form), as the toolkit's forms over it did
+            if call(EeUiManagerCall::CurrentForm, 0) == a {
+                crate::iced_ui::nav_pop_over_toolkit();
+            }
             call(EeUiManagerCall::PopTo, a as isize);
             0
         }

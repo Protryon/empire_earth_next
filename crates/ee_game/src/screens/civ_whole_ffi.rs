@@ -35,38 +35,12 @@ impl CbHost for Host {
 
 /// The civilizations' directory (`gStartupDirectory` + `Users\default\Civilizations\`), in the game's form.
 fn civilizations_directory() -> Vec<u8> {
-    let mut out = EeScreensCbOut::default();
-    let op = civ_whole::EE_SCREENS_CBW_STARTUP_DIRECTORY;
-    crate::screens::civ_host::op(&mut crate::screens::game_cpp::Ffi, op, 0, 0, 0, 0, &[], &mut out);
-    let mut directory = out.text;
-    directory.extend_from_slice(b"Users\\default\\Civilizations\\");
-    directory
-}
-
-/// A game-form path on the native file system.
-pub(crate) fn native(path: &[u8]) -> Option<std::path::PathBuf> {
-    #[cfg(unix)]
-    {
-        use std::os::unix::ffi::OsStringExt;
-        let bytes = ee_base::plat_core::path::resolve_path(path)?;
-        Some(std::path::PathBuf::from(std::ffi::OsString::from_vec(bytes)))
-    }
-    #[cfg(windows)]
-    {
-        Some(std::path::PathBuf::from(String::from_utf8_lossy(path).into_owned()))
-    }
+    crate::screens::startup_files::directory(b"Users\\default\\Civilizations\\")
 }
 
 /// `UIFileListBox::CreateEntries(1)` on the dialog `form`'s file list: the civilization files listed, sorted.
 fn fill_file_list(form: i64) {
-    let mut names = Vec::new();
-    if let Some(entries) = native(&civilizations_directory()).and_then(|d| std::fs::read_dir(d).ok()) {
-        for entry in entries.flatten() {
-            if entry.file_type().is_ok_and(|t| t.is_file()) {
-                names.push(entry.file_name().to_string_lossy().into_owned().into_bytes());
-            }
-        }
-    }
+    let names = crate::screens::startup_files::file_names(&civilizations_directory());
     let lines = crate::screens::civ_builder_model::civilization_file_lines(names);
     crate::iced_ui::with_civ_builder(|m| {
         let control = if form == civ_whole::FORM_SAVE { civ_whole::CTL_SAVE_LIST } else { civ_whole::CTL_LOAD_LIST };
@@ -91,7 +65,7 @@ fn delete_selected_file(form: i64) -> i64 {
     let mut path = civilizations_directory();
     path.extend_from_slice(&name);
     path.extend_from_slice(b".civ");
-    if !native(&path).is_some_and(|p| std::fs::remove_file(p).is_ok()) {
+    if !crate::screens::startup_files::native(&path).is_some_and(|p| std::fs::remove_file(p).is_ok()) {
         return ERROR_FAILED;
     }
     crate::iced_ui::with_civ_builder(|m| {

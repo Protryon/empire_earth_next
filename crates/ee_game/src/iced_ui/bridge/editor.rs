@@ -197,40 +197,6 @@ fn control_top(ctl: Cpp) -> Option<i32> {
     direct::with_fields(ctl, |f| f.mRectangle.top.round() as i32)
 }
 
-/// Multi-line edit box `id`'s lines and scroll bar, as the toolkit's box holds them (none for another control).
-#[cfg(not(test))]
-pub(crate) fn read_edit_scroll(form: Cpp, id: u32) -> Option<editor_subscreens::scroll::EditScroll> {
-    use ee_ui::editobj::EeUiEditCall as E;
-    let edit = control_by_id(form, id);
-    let lines = direct::edit_lines(edit)?;
-    let lines = lines.iter().map(|l| String::from_utf8_lossy(l).into_owned()).collect();
-    let (bar, slider) = list_bar(form, id);
-    let rect =
-        direct::with_fields(bar, |f| [f.mRectangle.left, f.mRectangle.top, f.mRectangle.right, f.mRectangle.bottom])
-            .unwrap_or_default()
-            .map(|v| v.round() as i32);
-    let shown = direct::edit_call(edit, E::ScrollBarVisible, 0, 0).unwrap_or(0) != 0;
-    let top = direct::slider_call(slider, ee_ui::sliderobj::EeUiSliderCall::CurrentRangeValue, 0, 0);
-    let visible = direct::edit_call(edit, E::VisibleLineCount, 0, 0).unwrap_or(0);
-    let mut f = [0.0f32; 4];
-    let thumb = (shown
-        && direct::slider_call_f(slider, ee_ui::sliderobj::EeUiSliderCall::ThumbRectangle, 0, 0, &mut f).is_some())
-    .then(|| [f[1] as i32, f[3] as i32, f[2] as i32, f[0] as i32]);
-    let scroll = editor_subscreens::scroll::ListScroll {
-        top: top.unwrap_or(0).max(0) as usize,
-        shown: visible.max(0) as usize,
-        thumb,
-        track_top: control_top(slider),
-    };
-    Some(editor_subscreens::scroll::EditScroll { lines, scroll, bar: rect })
-}
-
-/// A multi-line edit box's scroll bar input on the toolkit box's bar.
-#[cfg(not(test))]
-pub(crate) fn dispatch_edit_scroll(form: Cpp, call: editor_subscreens::scroll::ListScrollCall) {
-    dispatch_list_scroll(form, call);
-}
-
 /// The toolkit form's mouse location set to the design point (`UIForm::UpdateMouseLocation`: its mouse-over control
 /// and help label follow the iced pointer).
 #[cfg(not(test))]

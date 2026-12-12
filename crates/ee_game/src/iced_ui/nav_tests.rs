@@ -393,7 +393,7 @@ fn a_file_list_is_its_models() {
     assert_eq!(m.list_select(4, line, true), Some(0x306));
     assert_eq!(m.list_find(4, b"z"), None);
     assert_eq!(m.selected_file(), Some((4, 1, br"data\Saved Games\b.ees".to_vec())));
-    assert_eq!(m.lists(), vec![(4, Some(1), vec![b"a".to_vec(), b"b".to_vec(), b"c".to_vec()])]);
+    assert_eq!(m.list_view(), vec![(4, Some(1), vec![b"a".to_vec(), b"b".to_vec(), b"c".to_vec()])]);
     assert!(m.has_list(4) && !m.has_list(5));
     // DeleteLine: the selection stays on its line, moves up past the new end
     m.list_delete(4, 1);
@@ -411,13 +411,13 @@ fn an_openers_triggers_and_open_event_are_kept() {
     // the lobby's load screen hangs its Load and Cancel on form 4's buttons, for that push only
     let mut nav = Nav::default();
     nav.push(ScreenId::InGameLoad, &[]);
-    nav.model_mut().unwrap().set_trigger(1, Hung { trigger: 0x3f0, event: 0x1a04 });
-    assert_eq!(nav.model_of(FORM_IN_GAME_LOAD).unwrap().trigger(1, 0x3f0), Some(0x1a04));
-    assert_eq!(nav.model_of(FORM_IN_GAME_LOAD).unwrap().trigger(1, 0x3ec), None);
+    nav.model_mut().unwrap().set_trigger(1, Trigger::ButtonUp, 0x1a04);
+    assert_eq!(nav.model_of(FORM_IN_GAME_LOAD).unwrap().trigger(1, Trigger::ButtonUp), Some(0x1a04));
+    assert_eq!(nav.model_of(FORM_IN_GAME_LOAD).unwrap().trigger(1, Trigger::DoubleClick), None);
     assert_eq!(nav.last_form(), Some(FORM_IN_GAME_LOAD));
     assert_eq!(nav.pop(&[]), Some(ScreenId::InGameLoad));
     nav.push(ScreenId::InGameLoad, &[]);
-    assert_eq!(nav.model_mut().unwrap().trigger(1, 0x3f0), None, "a new push, a new model");
+    assert_eq!(nav.model_mut().unwrap().trigger(1, Trigger::ButtonUp), None, "a new push, a new model");
     // its open event stays across pushes, as the form kept it, until its setter clears it
     nav.set_open_event(FORM_IN_GAME_LOAD, 0x1a0b);
     assert_eq!(nav.open_event(FORM_IN_GAME_LOAD), Some(0x1a0b));
@@ -441,4 +441,57 @@ fn the_loading_screen_is_model_backed_and_its_bars_are_its_models() {
     assert_eq!(m.bar(2), Bar { value: 75, colour: None });
     m.set_display_mode(4, 1);
     assert_eq!((m.shown(4), m.shown(5)), (Some(true), None));
+}
+
+#[test]
+fn an_in_game_overlay_is_drawn_over_the_main_game_form() {
+    // the chat log (form 29) pushed over the main game form (11, the toolkit's): drawn over it, its form id on top of
+    // the merged stack, popped back to the game; the model's label holds the log
+    const GAME: u32 = 11;
+    assert_eq!(model_backed(FORM_CHAT_LOG), Some(ScreenId::ChatLog));
+    let mut nav = Nav::default();
+    nav.push(ScreenId::MainMenu, &[]);
+    nav.push(ScreenId::ChatLog, &[GAME]);
+    assert_eq!(nav.top(&[GAME]), Some(ScreenId::ChatLog));
+    assert_eq!(nav.drawn(&[GAME]), vec![(ScreenId::ChatLog, 1)]);
+    assert_eq!(nav.merged(&[GAME]), vec![MAIN, GAME, FORM_CHAT_LOG]);
+    let model = nav.model_of(FORM_CHAT_LOG).unwrap();
+    model.label_append(1, b"  - a\n");
+    model.label_append(1, b"  - b\n");
+    assert_eq!(model.label(1), b"  - a\n  - b\n");
+    assert!(!model.label_centered(1));
+    model.set_label_centered(1, true);
+    assert!(model.label_centered(1));
+    assert_eq!(nav.pop(&[GAME]), Some(ScreenId::ChatLog));
+    assert_eq!(nav.top(&[GAME]), None);
+    assert_eq!(nav.merged(&[GAME]), vec![MAIN, GAME]);
+}
+
+#[test]
+fn the_campaign_editor_is_model_backed_and_its_model_keeps_its_controls() {
+    use crate::screens::campaign_editor::{EE_SCREENS_CE_MAIN_SCREEN, EE_SCREENS_CE_NEW};
+    assert_eq!(model_backed(24), Some(ScreenId::CampaignEditor));
+    assert!(covers(24));
+    assert_eq!(control_event(ScreenId::CampaignEditor, 37), Some(EE_SCREENS_CE_NEW));
+    assert_eq!(event_control(ScreenId::CampaignEditor, EE_SCREENS_CE_MAIN_SCREEN), Some(21));
+    let mut m = Model::default();
+    // the description's bar: scrolled, then back at the top when its text is set
+    m.set_edit_top(11, 6);
+    assert_eq!(m.edit_top(11), 6);
+    m.set_edit_text(11, b"text");
+    assert_eq!(m.edit_top(11), 0);
+    // a list's selection cleared; the fixture's view of the lists
+    m.list_append(10, b"a");
+    m.list_append(10, b"b");
+    m.list_select(10, 1, false);
+    m.list_append(14, b"x");
+    assert_eq!(m.list_view(), vec![(10, Some(1), vec![b"a".to_vec(), b"b".to_vec()]), (14, None, vec![b"x".to_vec()])]);
+    m.list_clear_selection(10);
+    assert_eq!(m.list_selection_checked(10), None);
+    // a file combo box refilled, a line put first
+    m.combo_fill(44, vec![b"b.jpg".to_vec()]);
+    m.combo_insert(44, b"<NONE>", 0);
+    m.combo_insert(44, b"z.jpg", 9);
+    assert_eq!(m.combo_lines(44), vec![b"<NONE>".to_vec(), b"b.jpg".to_vec(), b"z.jpg".to_vec()]);
+    assert_eq!(m.combo_selection_checked(44), None);
 }

@@ -1796,13 +1796,16 @@ pub(crate) fn upx_upgrade(call: usize, a: i64, b: i64) {
 /// The arrow's model (`CreateModel(2, 4, 1, 0, 1, 0, "Unit Direction Model", 1)` and the constructor's quad), built
 /// in Rust (R4.5b step 3): its mesh, material 0's ranges, its bounding volumes.
 pub(crate) fn cu_model_new(cu: usize) {
-    use ee_render::gfx::raster::{EeGfxModel, Raster};
-    let mut x = crate::gamecpp::ro_raster::ee_gamecpp_ro_raster();
-    let model = x.create_model(2, 4, 0, "Unit Direction Model", 1);
+    use ee_render::gfx::raster::EeGfxModel;
+    use ee_render::renderer::built_models::ModelCounts;
+    let table = crate::gamecpp::ro_raster::ee_gamecpp_ro_raster();
+    let mut x = table.list(false);
+    let model = x.create_model(ModelCounts { polygons: 2, vertices: 4, sub_models: 0 }, "Unit Direction Model", 1);
     let (vertices, triangles) = crate::screens::command_units_calls::arrow_mesh();
     x.store_mesh(model, &vertices, &triangles);
     x.material_ranges(model, 2, 4);
     x.model_bounds(model);
+    x.replay(table);
     let raw = match model {
         EeGfxModel::Built(id) => id.to_raw(),
         EeGfxModel::None | EeGfxModel::Loaded(_) => 0,

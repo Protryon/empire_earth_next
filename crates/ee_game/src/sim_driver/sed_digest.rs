@@ -250,11 +250,13 @@ pub fn scenario_list_state(out: &mut Vec<String>) {
         }
         out.push(s);
     }
+    // (each name read before its element's fields are borrowed: the store takes no nested access)
     for (i, &c) in sm_list(L_CONDITIONS).iter().enumerate() {
+        let name = ht(O::ConditionName, c, 0);
         with_condition_fields(c, |f| {
             out.push(format!(
                 "  condition {i} {} id {} type {} object {} trigger {}",
-                ht(O::ConditionName, c, 0),
+                name,
                 num(f.mID),
                 num(f.mType),
                 num(f.mObjectIndex),
@@ -266,11 +268,12 @@ pub fn scenario_list_state(out: &mut Vec<String>) {
     let mut all = effects.clone();
     all.extend(sm_list(L_PENDING));
     for (i, &e) in all.iter().enumerate() {
+        let name = ht(O::EffectName, e, 0);
         let mut s = with_effect_fields(e, |f| {
             format!(
                 "{}{i} {} id {} areas {} {} {} {} objects {} {} {} {} {} trigger {} list",
                 if i < effects.len() { "  effect " } else { "  pending " },
-                ht(O::EffectName, e, 0),
+                name,
                 num(f.mID),
                 num(f.mTaskArea),
                 num(f.mTargetArea),
@@ -290,10 +293,11 @@ pub fn scenario_list_state(out: &mut Vec<String>) {
         out.push(s);
     }
     for (i, &o) in sm_list(L_OBJECTS).iter().enumerate() {
+        let name = ht(O::ObjectName, o, 0);
         with_object_fields(o, |f| {
             out.push(format!(
                 "  object {i} {} id {} area {} parent {} near {}",
-                ht(O::ObjectName, o, 0),
+                name,
                 num(f.mL64),
                 num(f.mArea),
                 num(f.mParent),
@@ -1251,11 +1255,12 @@ pub fn trigger_digest(out: &mut Vec<String>) {
         let e = effect_entry(h(O::TriggerGetEffectAt, t, &[i]) as usize);
         effects += &format!("{}{}:{}/{}", if i == 0 { "" } else { "," }, e.mDelay, e.mEffectIndex, e.mOperator);
     }
+    let (name, text) = (ht(O::TriggerName, t, 0), ht(O::TriggerText, t, 0));
     with_trigger_fields(t, |f| {
         out.push(format!(
             "  trigger '{}' text='{}' on={} duration={} looping={} cinematic={} conditions={conditions} effects={effects}",
-            ht(O::TriggerName, t, 0),
-            ht(O::TriggerText, t, 0),
+            name,
+            text,
             f.mIsOn as i32,
             f.mConditionDuration,
             f.mIsLooping as i32,
@@ -1275,11 +1280,12 @@ pub fn object_digest(out: &mut Vec<String>) {
     }
     let units: Vec<String> =
         (0..h(O::ObjectUnitCount, o, &[])).map(|i| (h(O::ObjectUnitAt, o, &[i]) as u32).to_string()).collect();
+    let name = ht(O::ObjectName, o, 0);
     with_object_fields(o, |f| {
         out.push(format!(
             "  object '{}' map={} units={} count={},{} dynamic={} owner={} family={} class={} parent={} \
              checks={},{},{},{},{},{} area={} near={},{} attribute={},{},{},{} visible={} state={} selected={}",
-            ht(O::ObjectName, o, 0),
+            name,
             f.mIsSelectOnMap as i32,
             units.join(","),
             f.mMinCount,

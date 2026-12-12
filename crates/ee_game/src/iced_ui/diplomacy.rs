@@ -12,10 +12,10 @@ use super::theme::{self, DESIGN};
 use super::toolkit_text::{Align, FontCache, TextLayout};
 use super::ui_db::{ScreenFonts, UiDb};
 use crate::screens::diplomacy::{
-    DiplomacyHost, EE_SCREENS_DS_ALLIED, EE_SCREENS_DS_CANCEL, EE_SCREENS_DS_CLEAR, EE_SCREENS_DS_CUSTOM_CHAT,
-    EE_SCREENS_DS_OK, EE_SCREENS_DS_TRIBUTE_LOWER, EE_SCREENS_DS_TRIBUTE_RAISE, EE_SCREENS_GAME_DS_CURRENT,
-    EE_SCREENS_GAME_DS_PLAYERS, EE_SCREENS_GAME_DS_TEAMS_LOCKED, EE_SCREENS_OP_DS_BUTTON_NUMBER,
-    EE_SCREENS_OP_DS_LABEL_NUMBER, EE_SCREENS_TEXT_DS_CIVILIZATION, EE_SCREENS_TEXT_DS_NAME,
+    DiplomacyHost, EE_SCREENS_DS_CANCEL, EE_SCREENS_DS_CLEAR, EE_SCREENS_DS_OK, EE_SCREENS_DS_TRIBUTE_LOWER,
+    EE_SCREENS_DS_TRIBUTE_RAISE, EE_SCREENS_GAME_DS_CURRENT, EE_SCREENS_GAME_DS_PLAYERS,
+    EE_SCREENS_GAME_DS_TEAMS_LOCKED, EE_SCREENS_OP_DS_BUTTON_NUMBER, EE_SCREENS_OP_DS_LABEL_NUMBER,
+    EE_SCREENS_TEXT_DS_CIVILIZATION, EE_SCREENS_TEXT_DS_NAME,
 };
 use crate::screens::settings_form::EE_SCREENS_OP_CHECKBOX;
 
@@ -286,8 +286,9 @@ pub enum Message {
 /// Actions sent from the graphics thread back to the UI thread.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Action {
-    /// Set a toolkit checkbox (`row_control + 1` or `row_control + 5`) and dispatch its diplomacy event.
-    ToggleCheckbox { control: u32, checked: bool, event: u32 },
+    /// A check box (`row_control + 1` or `row_control + 5`) set on the screen's model (its check fires the diplomacy
+    /// event the open hung on it).
+    ToggleCheckbox { control: u32, checked: bool },
     /// Dispatch a tribute raise/lower event with the target button control as the event entity.
     TributeClick { control: u32, event: u32 },
     /// Dispatch a form-level diplomacy event (`EE_SCREENS_DS_OK`, `CLEAR`, `CANCEL`).
@@ -428,7 +429,7 @@ impl DiplomacyDialog {
             Message::ToggleChat(idx, checked) => {
                 let row = self.snapshot.rows.get_mut(idx)?;
                 row.custom_chat = checked;
-                Some(Action::ToggleCheckbox { control: row.row_control + 1, checked, event: EE_SCREENS_DS_CUSTOM_CHAT })
+                Some(Action::ToggleCheckbox { control: row.row_control + 1, checked })
             }
             Message::ToggleAlly(idx, checked) => {
                 if self.snapshot.teams_locked {
@@ -436,7 +437,7 @@ impl DiplomacyDialog {
                 }
                 let row = self.snapshot.rows.get_mut(idx)?;
                 row.allied = checked;
-                Some(Action::ToggleCheckbox { control: row.row_control + 5, checked, event: EE_SCREENS_DS_ALLIED })
+                Some(Action::ToggleCheckbox { control: row.row_control + 5, checked })
             }
             Message::RaiseTribute { row, resource } => {
                 if resource >= 5 {

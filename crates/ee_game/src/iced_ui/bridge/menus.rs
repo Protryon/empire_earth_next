@@ -55,8 +55,19 @@ pub(crate) fn read_opened(screen: ScreenId, form: Cpp) -> OpenedTexts {
             let snap = file_picker::Snapshot::read(&mut host, file_picker::FilePickerKind::Scenario);
             OpenedTexts::FilePicker(file_picker::FilePickerKind::Scenario, snap)
         }
-        ScreenId::PauseMenu => OpenedTexts::PauseMenu(pause_menu::Texts::read(&mut host)),
-        ScreenId::ChatLog => OpenedTexts::ChatLog(chat_log::Texts::read(&mut host)),
+        // model-backed: its open set its buttons on the screen's model
+        ScreenId::PauseMenu => {
+            let model = super::super::with_nav_model(super::super::FORM_PAUSE_MENU, |m| m.clone()).unwrap_or_default();
+            OpenedTexts::PauseMenu(pause_menu::Texts::read(&mut host, &model))
+        }
+        // model-backed: the log's lines are its label's in the screen's model (its open event wrote them)
+        ScreenId::ChatLog => {
+            let (log, centered) = super::super::with_nav_model(super::super::FORM_CHAT_LOG, |m| {
+                (m.label(chat_log::CTL_LOG), m.label_centered(chat_log::CTL_LOG))
+            })
+            .unwrap_or_default();
+            OpenedTexts::ChatLog(chat_log::Texts::read(&mut host, &log, centered))
+        }
         ScreenId::PostGame => OpenedTexts::PostGame(Box::new(post_game::Texts::read(&mut host))),
         ScreenId::CivBuilder | ScreenId::CivName | ScreenId::CivSave | ScreenId::CivLoad => {
             OpenedTexts::CivBuilder(Box::new(read_civ_builder_snapshot(form_id_of(form))))
@@ -102,10 +113,8 @@ pub(crate) fn read_opened(screen: ScreenId, form: Cpp) -> OpenedTexts {
             let snap = read_editor_subscreens_snapshot(form);
             OpenedTexts::EditorSubscreens(Box::new(snap))
         }
-        ScreenId::CampaignEditor => {
-            let snap = read_campaign_editor_snapshot(form);
-            OpenedTexts::CampaignEditor(Box::new(snap))
-        }
+        // model-backed: its controls are the model's
+        ScreenId::CampaignEditor => OpenedTexts::CampaignEditor(Box::new(read_campaign_editor_snapshot())),
         ScreenId::EditorTriggers => {
             let snap = read_editor_triggers_snapshot(form);
             OpenedTexts::EditorTriggers(Box::new(snap))
@@ -239,7 +248,7 @@ pub(crate) fn poll_screen(screen: ScreenId, form: Cpp) {
             }
         });
     } else if screen == ScreenId::CampaignEditor {
-        let snap = read_campaign_editor_snapshot(form);
+        let snap = read_campaign_editor_snapshot();
         mailbox(|m| {
             if m.last_campaign_editor.as_ref() != Some(&snap) {
                 m.last_campaign_editor = Some(snap.clone());
@@ -296,13 +305,6 @@ pub(crate) fn poll_screen(screen: ScreenId, form: Cpp) {
             }
         });
     }
-}
-
-/// Whether the toolkit `form`'s control `control` is shown (its display mode 1).
-#[cfg(not(test))]
-pub(crate) fn control_shown(form: Cpp, control: u32) -> bool {
-    let ctl = direct::control(form, control);
-    !ctl.is_null() && direct::with_fields(ctl, |f| f.mDisplayMode == 1).unwrap_or(false)
 }
 
 /// The loading screen's model (form 23 is model-backed: its labels and bars are its screen's model's, written by its
@@ -387,6 +389,36 @@ pub(in crate::iced_ui) fn nav_opened(screen: ScreenId) {
                 &mut host,
                 crate::screens::scenario_screens::EE_SCREENS_CS_OPEN,
             );
+        }
+        // the background files, a new campaign and the form filled from the editor's model (the screen's model's), the
+        // campaign list's selection event hung as the form row's trigger hung it: the editor form's open event
+        ScreenId::CampaignEditor => {
+            use super::super::FORM_CAMPAIGN_EDITOR;
+            use crate::screens::campaign_editor::{EE_SCREENS_CE_OPEN, EE_SCREENS_CE_SELECTED};
+            crate::screens::menus_ffi::control_call(
+                FORM_CAMPAIGN_EDITOR,
+                super::super::campaign_editor::CTL_FILE_LIST,
+                crate::screens::menus_ffi::ControlCall::SetSelectionEvent(EE_SCREENS_CE_SELECTED),
+            );
+            let mut host = crate::screens::menus_ffi::Form(std::ptr::null_mut(), std::ptr::null_mut());
+            crate::screens::campaign_editor::dispatch(&mut host, EE_SCREENS_CE_OPEN);
+        }
+        // the game paused, its buttons' texts, visibility, help strings and events, its Escape (the screen's model's)
+        ScreenId::PauseMenu => crate::screens::main_game_options_ffi::opened(),
+        // its hot keys, the player's recipients checked (hidden for an observer), the radios' events (the model's)
+        ScreenId::ChatInput => {
+            let mut host = crate::screens::menus_ffi::Form(std::ptr::null_mut(), std::ptr::null_mut());
+            crate::screens::chat_ffi::dispatch(&mut host, crate::screens::chat::EE_SCREENS_CH_OPEN);
+        }
+        // the players' rows: names, stances, check boxes, the pending tributes at 0, the buttons' events (the model's)
+        ScreenId::Diplomacy => {
+            let mut host = crate::screens::menus_ffi::Form(std::ptr::null_mut(), std::ptr::null_mut());
+            crate::screens::diplomacy_ffi::dispatch(&mut host, crate::screens::diplomacy::EE_SCREENS_DS_OPEN);
+        }
+        // the game paused, the log's lines into its label (the screen's model's)
+        ScreenId::ChatLog => {
+            let mut host = crate::screens::menus_ffi::Form(std::ptr::null_mut(), std::ptr::null_mut());
+            crate::screens::chat_ffi::dispatch(&mut host, crate::screens::chat::EE_SCREENS_CL_OPEN);
         }
         // the map backdrop, the buttons that apply, then the sound, the briefing or the start (the screen's model's):
         // the intro form's open event (its factory's)

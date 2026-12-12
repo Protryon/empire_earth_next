@@ -13,17 +13,13 @@ use ee_render::gfx::lighting::EeGfxLighting;
 use ee_render::gfx::raster::{EeGfxModel, EeGfxRaster, EeGfxScreenLine, EeGfxTexture};
 
 use super::render_object::{
-    ee_gamecpp_ro_depth_range, ee_gamecpp_ro_draw_text, ee_gamecpp_ro_fog_factor, ee_gamecpp_ro_lighting,
-    ee_gamecpp_ro_screen_line,
+    ee_gamecpp_ro_depth_range, ee_gamecpp_ro_draw_text, ee_gamecpp_ro_lighting, ee_gamecpp_ro_screen_line,
 };
 use super::ro_units::{ee_gamecpp_ru_bar_set, ee_gamecpp_ru_label, ee_gamecpp_ru_screen_lines};
 use super::P;
 
 fn lighting(kind: EeGfxLighting) {
     ee_gamecpp_ro_lighting(kind as u32);
-}
-fn fog_factor(location: *const Ge3DPoint, fog: u32) -> f32 {
-    ee_gamecpp_ro_fog_factor(*super::records::ref_of(location), fog)
 }
 fn model_draw(model: EeGfxModel, opacity: f32) -> i32 {
     if !super::ro_models::record(model, opacity) {
@@ -96,7 +92,6 @@ fn can_modulate_alpha() -> bool {
 /// The rasterizer as the Rust draws call it, on the current screen (was `gEERustRaster`).
 static RASTER: EeGfxRaster = EeGfxRaster {
     lighting,
-    fog_factor,
     model_draw,
     camera,
     depth_range: ee_gamecpp_ro_depth_range,

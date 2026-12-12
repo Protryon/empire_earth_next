@@ -1468,14 +1468,6 @@ pub(crate) fn bitmap_stretch_to_control(b: usize, form: usize, control: u32, wid
 pub(crate) fn sc_pgs_is_bitmap(form: usize, control: u32) -> bool {
     direct::is_bitmap(direct::control(ui(form), control as u32))
 }
-/// `dynamic_cast<UIListBox<UWideString>*>(F(form)->GetControl(control)) != NULL`.
-pub(crate) fn sc_ce_is_list(form: usize, control: u32) -> bool {
-    direct::is_string_list(direct::control(ui(form), control as u32))
-}
-/// `dynamic_cast<UIFileComboBox*>(F(form)->GetControl(control)) != NULL`.
-pub(crate) fn sc_ce_is_combo(form: usize, control: u32) -> bool {
-    direct::is_file_combo(direct::control(ui(form), control as u32))
-}
 /// `dynamic_cast<UIRadioButton*>(control) != NULL`.
 pub(crate) fn sh_is_radio(control: usize) -> bool {
     direct::is_radio(ui(control))
@@ -1622,17 +1614,21 @@ pub(crate) fn arrow_model(ctl: usize) -> ee_render::gfx::raster::EeGfxModel {
     ee_render::renderer::built_models::BuiltModelId::from_raw(raw).map_or(EeGfxModel::NULL, EeGfxModel::Built)
 }
 pub(crate) fn cu_model_reference(cu: usize) {
-    use ee_render::gfx::raster::Raster;
     let model = arrow_model(cu);
     if !model.is_null() {
-        crate::gamecpp::ro_raster::ee_gamecpp_ro_raster().model_reference(model);
+        let table = crate::gamecpp::ro_raster::ee_gamecpp_ro_raster();
+        let mut x = table.list(false);
+        x.model_reference(model);
+        x.replay(table);
     }
 }
 pub(crate) fn cu_model_dereference(cu: usize) {
-    use ee_render::gfx::raster::Raster;
     let model = arrow_model(cu);
     if !model.is_null() {
-        crate::gamecpp::ro_raster::ee_gamecpp_ro_raster().model_dereference(model);
+        let table = crate::gamecpp::ro_raster::ee_gamecpp_ro_raster();
+        let mut x = table.list(false);
+        x.model_dereference(model);
+        x.replay(table);
     }
 }
 /// The portrait's bitmap.

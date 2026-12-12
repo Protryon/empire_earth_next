@@ -7,11 +7,8 @@ use core::ffi::c_void;
 
 use ee_base::codec::ffi::ee_ue_decrypt_ustring;
 
-use crate::screens::campaign_editor::{
-    EE_SCREENS_CE_ASK_EDITOR, EE_SCREENS_CE_ASK_MAIN, EE_SCREENS_TEXT_CE_APPEND, EE_SCREENS_TEXT_CE_BG_EQUALS,
-    EE_SCREENS_TEXT_CE_QUESTION, EE_SCREENS_TEXT_CE_TRANSLATE,
-};
-use crate::screens::chat::{EE_SCREENS_TEXT_CH_CHAT, EE_SCREENS_TEXT_CL_APPEND};
+use crate::screens::campaign_editor::{EE_SCREENS_TEXT_CE_QUESTION, EE_SCREENS_TEXT_CE_TRANSLATE};
+use crate::screens::chat::EE_SCREENS_TEXT_CH_CHAT;
 use crate::screens::civ_choice::{EE_SCREENS_TEXT_PDCS_CIV_FILE, EE_SCREENS_TEXT_PDCS_CIV_NAME};
 use crate::screens::custom_campaign::{
     EE_SCREENS_TEXT_CAMPAIGN_BUILT_IN, EE_SCREENS_TEXT_CAMPAIGN_FILES, EE_SCREENS_TEXT_MESSAGE_NONE_FOUND,
@@ -234,10 +231,6 @@ pub(crate) fn put<C: Cpp + ?Sized>(c: &mut C, form: usize, which: u32, arg: u32,
             c.tp_ch_chat(t);
             0
         }
-        EE_SCREENS_TEXT_CL_APPEND => {
-            c.tp_cl_append(t);
-            0
-        }
         EE_SCREENS_TEXT_CAMPAIGN_NAME => {
             c.tp_campaign_name(t);
             0
@@ -315,31 +308,13 @@ pub(crate) fn put<C: Cpp + ?Sized>(c: &mut C, form: usize, which: u32, arg: u32,
             c.tp_pgs_campaign_name(t);
             0
         }
-        // the campaign editor's (campaign_editor.rs): the main screen's and the editor's questions on the form's
-        // manager, the others on the game's
+        // the campaign editor's (campaign_editor.rs), on the game's manager: the main screen's and the editor's
+        // questions were on the editor form's manager, which was the game's (the editor is model-backed: no form)
         EE_SCREENS_TEXT_CE_QUESTION => {
-            let manager = if arg == EE_SCREENS_CE_ASK_MAIN || arg == EE_SCREENS_CE_ASK_EDITOR {
-                c.form_manager(form)
-            } else {
-                c.tp_ui_manager()
-            };
+            let manager = c.tp_ui_manager();
             c.tp_ce_question(manager, form, arg % 5, t);
             0
         }
-        EE_SCREENS_TEXT_CE_APPEND => {
-            // the texts, each ended by a 0 byte (a last one without its 0 is not appended)
-            c.tp_ce_lines_clear();
-            let mut start = 0;
-            for (i, b) in text.iter().enumerate() {
-                if *b == 0 {
-                    c.tp_ce_lines_add(Text::of(&text[start..i]));
-                    start = i + 1;
-                }
-            }
-            c.tp_ce_lines_append(form, arg);
-            0
-        }
-        EE_SCREENS_TEXT_CE_BG_EQUALS => c.tp_ce_bg_equals(form, arg, t) as u32,
         EE_SCREENS_TEXT_CE_TRANSLATE => {
             crate::screens::ui_helpers::translate(c, text);
             0
@@ -351,6 +326,7 @@ pub(crate) fn put<C: Cpp + ?Sized>(c: &mut C, form: usize, which: u32, arg: u32,
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::screens::campaign_editor::EE_SCREENS_CE_ASK_MAIN;
     use crate::screens::game_cpp::Fake;
 
     #[test]
@@ -424,10 +400,11 @@ mod tests {
         put(&mut f, 0x10, EE_SCREENS_TEXT_GO_QUESTION, EE_SCREENS_GO_RESTART_YES, b"q");
         put(&mut f, 0, EE_SCREENS_TEXT_GO_QUESTION, 99, b"q");
         put(&mut f, 0x10, EE_SCREENS_TEXT_CE_QUESTION, 7, b"q");
+        put(&mut f, 0, EE_SCREENS_TEXT_CE_QUESTION, EE_SCREENS_CE_ASK_MAIN, b"m");
         assert_eq!(
             f.calls(),
             "form_manager(16)\ntp_go_question(48, 1, \"q\")\ntp_ui_manager()\ntp_go_question(64, 3, \"q\")\n\
-             tp_ui_manager()\ntp_ce_question(0, 16, 2, \"q\")"
+             tp_ui_manager()\ntp_ce_question(0, 16, 2, \"q\")\ntp_ui_manager()\ntp_ce_question(0, 0, 2, \"m\")"
         );
     }
 
@@ -435,13 +412,8 @@ mod tests {
     fn the_puts_split_their_parts_and_lines() {
         let mut f = Fake::default();
         put(&mut f, 0x10, EE_SCREENS_TEXT_SAVE_ACTION, 0, b"a\0b");
-        put(&mut f, 0x10, EE_SCREENS_TEXT_CE_APPEND, 3, b"x\0yz\0w");
         put(&mut f, 0x10, EE_SCREENS_TEXT_SAVE_QUESTION, 5, b"s");
-        assert_eq!(
-            f.calls(),
-            "tp_save_action(\"a\", \"b\")\ntp_ce_lines_clear()\ntp_ce_lines_add(\"x\")\ntp_ce_lines_add(\"yz\")\n\
-             tp_ce_lines_append(16, 3)\ntp_save_question(1, \"s\")"
-        );
+        assert_eq!(f.calls(), "tp_save_action(\"a\", \"b\")\ntp_save_question(1, \"s\")");
         let mut f = Fake::default();
         f.answer("tp_pgs_campaign_load", &[1]);
         assert_eq!(put(&mut f, 0, EE_SCREENS_TEXT_PGS_CAMPAIGN_LOAD, 0, b"c"), Some(1));
@@ -457,7 +429,6 @@ mod tests {
             EE_SCREENS_TEXT_MESSAGE,
             EE_SCREENS_TEXT_MG_CHAT_LOG,
             EE_SCREENS_TEXT_CH_CHAT,
-            EE_SCREENS_TEXT_CL_APPEND,
             EE_SCREENS_TEXT_CAMPAIGN_NAME,
             EE_SCREENS_TEXT_CAMPAIGN_DESCRIPTION,
             EE_SCREENS_TEXT_CAMPAIGN_FIRST,
@@ -469,7 +440,6 @@ mod tests {
             EE_SCREENS_TEXT_LE_BOOT_QUESTION,
             EE_SCREENS_TEXT_PGS_BAR,
             EE_SCREENS_TEXT_PGS_CAMPAIGN_NAME,
-            EE_SCREENS_TEXT_CE_BG_EQUALS,
             EE_SCREENS_TEXT_CE_TRANSLATE,
         ] {
             let mut f = Fake::default();

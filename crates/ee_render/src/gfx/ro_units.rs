@@ -23,7 +23,7 @@ use crate::gfx::mesh::{
 };
 use crate::gfx::models::{area_effect_ring, selection_model, selection_segments};
 use crate::gfx::raster::{
-    BuiltSlot, EeGfxModel, EeGfxObject, EeGfxScreenLine, EeGfxTexture, EeGfxTextureLoad, Raster, BLEND_INV_SRC_ALPHA,
+    BuiltSlot, EeGfxModel, EeGfxObject, EeGfxScreenLine, EeGfxTexture, EeGfxTextureLoad, BLEND_INV_SRC_ALPHA,
     BLEND_ONE, BLEND_SRC_ALPHA, BLEND_ZERO, COMPARE_LESS, COMPARE_LESS_EQUAL, CULL_CW, STAGE_OP_MODULATE,
     ZBUFFER_TEST_AND_WRITE, ZBUFFER_TEST_ONLY,
 };
@@ -417,7 +417,7 @@ fn draw_rings(x: &mut DrawList, l: &Lists, camera_yaw: f32) {
             let colored = |color| EeGfxMeshVertex { color, ..vertex(EE_GFX_MESH_COLOR) };
             let mut vertices = vec![colored(RING_COLOR); s.ring as usize * 3];
             vertices.extend(std::iter::repeat_n(colored(RING_HIGHLIGHT_COLOR), s.highlight as usize * 3));
-            x.store_mesh(ring, &vertices, &[]);
+            x.refill_mesh(ring, &vertices, &[]);
             draw_ring(x, ring, &t, u.selection_size);
         }
     }
@@ -778,69 +778,67 @@ fn draw_bars(x: &mut DrawList, s: &EeGfxUnitsScene, l: &Lists) {
 
 /// `RenderScene` (0x518203): the selections and rings (not in cinematics), the object and unit models, the buildings
 /// being placed, the air rings and the bars, then the effects' pass 5; the alpha reference put back.
-pub fn render_scene<R: Raster>(x: &mut R, s: &EeGfxUnitsScene<'_>) {
+///
+/// Its draws are lists made, recorded and replayed in turn by `drawn` (the raster table's `drawn` in the game: `drawn(
+/// draws, record)` makes a list, with reads taken then when `draws`, records into it, replays it), around the hosts'
+/// calls.
+pub fn render_scene(s: &EeGfxUnitsScene<'_>, mut drawn: impl FnMut(bool, &mut dyn FnMut(&mut DrawList))) {
     let l = s.lists();
+    let mut alpha_ref = 0.0;
     // the states, the selection and the rings: before the models' recording starts
-    let mut d = DrawList::new(x.resources(), x.scene_reads());
-    let alpha_ref = d.get_alpha_ref();
-    d.lighting(EeGfxLighting::SceneFog);
-    if !s.cinematic {
-        d.depth_range(0.0, 0.0);
-        d.set_zbuffer(ZBUFFER_TEST_ONLY);
-        d.set_zcompare(COMPARE_LESS);
-        d.set_shading_source(1);
-        draw_object_selection(&mut d, &l);
-        draw_selection(&mut d, &l, s.collision_spheres);
-        draw_rings(&mut d, &l, s.camera_yaw);
-        d.depth_range(0.0, 1.0);
-        d.set_zbuffer(ZBUFFER_TEST_AND_WRITE);
-        d.set_zcompare(COMPARE_LESS_EQUAL);
-    }
-    d.set_shading_source(0);
-    d.lighting(EeGfxLighting::SceneFog);
-    d.replay(x);
+    drawn(true, &mut |d| {
+        alpha_ref = d.get_alpha_ref();
+        d.lighting(EeGfxLighting::SceneFog);
+        if !s.cinematic {
+            d.depth_range(0.0, 0.0);
+            d.set_zbuffer(ZBUFFER_TEST_ONLY);
+            d.set_zcompare(COMPARE_LESS);
+            d.set_shading_source(1);
+            draw_object_selection(d, &l);
+            draw_selection(d, &l, s.collision_spheres);
+            draw_rings(d, &l, s.camera_yaw);
+            d.depth_range(0.0, 1.0);
+            d.set_zbuffer(ZBUFFER_TEST_AND_WRITE);
+            d.set_zcompare(COMPARE_LESS_EQUAL);
+        }
+        d.set_shading_source(0);
+        d.lighting(EeGfxLighting::SceneFog);
+    });
     // the models, recorded into the models' pass
     (s.models)(true);
-    let mut d = DrawList::new(x.resources(), x.scene_reads());
-    draw_object_models(&mut d, &l, l.objects0, s.camera_yaw);
-    draw_unit_models(&mut d, s, &l, l.units0);
-    draw_unit_models(&mut d, s, &l, l.units1);
-    draw_object_models(&mut d, &l, l.objects1, s.camera_yaw);
-    d.replay(x);
+    drawn(true, &mut |d| {
+        draw_object_models(d, &l, l.objects0, s.camera_yaw);
+        draw_unit_models(d, s, &l, l.units0);
+        draw_unit_models(d, s, &l, l.units1);
+        draw_object_models(d, &l, l.objects1, s.camera_yaw);
+    });
     (s.models)(false);
     // the ghosts, the selection rings and the bars, then the effects
-    let mut d = DrawList::new(x.resources(), x.scene_reads());
-    d.set_blending(BLEND_SRC_ALPHA, BLEND_INV_SRC_ALPHA);
-    for g in l.ghosts {
-        draw_placement(&mut d, s, g);
-    }
-    if !s.cinematic {
-        d.set_shading_source(1);
-        draw_selection_rings(&mut d, &l);
-        d.depth_range(0.0, 0.0);
-        d.set_zbuffer(ZBUFFER_TEST_ONLY);
-        d.set_zcompare(COMPARE_LESS);
-        draw_bars(&mut d, s, &l);
-        d.depth_range(0.0, 1.0);
-        d.set_zbuffer(ZBUFFER_TEST_AND_WRITE);
-        d.set_zcompare(COMPARE_LESS_EQUAL);
-    }
-    d.set_culling(CULL_NONE);
-    d.replay(x);
+    drawn(true, &mut |d| {
+        d.set_blending(BLEND_SRC_ALPHA, BLEND_INV_SRC_ALPHA);
+        for g in l.ghosts {
+            draw_placement(d, s, g);
+        }
+        if !s.cinematic {
+            d.set_shading_source(1);
+            draw_selection_rings(d, &l);
+            d.depth_range(0.0, 0.0);
+            d.set_zbuffer(ZBUFFER_TEST_ONLY);
+            d.set_zcompare(COMPARE_LESS);
+            draw_bars(d, s, &l);
+            d.depth_range(0.0, 1.0);
+            d.set_zbuffer(ZBUFFER_TEST_AND_WRITE);
+            d.set_zcompare(COMPARE_LESS_EQUAL);
+        }
+        d.set_culling(CULL_NONE);
+    });
     (s.draw_effects)(s.context);
-    x.set_alpha_ref(alpha_ref);
+    drawn(false, &mut |d| d.set_alpha_ref(alpha_ref));
 }
 
 /// `DrawLabels` (0x516692): the units' labels (a command's name starting with a blank at the unit, the debug label
 /// above its unit's bars in its player's colour), clipped beside the main game form's bottom strip.
-pub fn draw_labels<R: Raster>(x: &mut R, s: &EeGfxUnitsScene<'_>) {
-    let mut d = DrawList::unread(x.resources());
-    labels(&mut d, s);
-    d.replay(x);
-}
-
-/// The labels of `draw_labels` into a list.
-fn labels(x: &mut DrawList, s: &EeGfxUnitsScene<'_>) {
+pub fn draw_labels(x: &mut DrawList, s: &EeGfxUnitsScene<'_>) {
     let l = s.lists();
     let vp = s.viewport();
     let clip = label_clip(vp.view_rectangle, s.window_width, s.window_height, s.free_camera, s.panel_active);
@@ -864,17 +862,13 @@ fn labels(x: &mut DrawList, s: &EeGfxUnitsScene<'_>) {
 }
 
 /// `EEROUnits::LoadMedia`'s textures and models.
-pub fn ee_gfx_ro_units_load(mut raster: &crate::gfx::raster::EeGfxRaster, detail: i32) {
-    let mut list = DrawList::unread(raster.resources());
-    load_media(&mut list, detail);
-    list.replay(&mut raster);
+pub fn ee_gfx_ro_units_load(raster: &crate::gfx::raster::EeGfxRaster, detail: i32) {
+    raster.drawn(false, |l| load_media(l, detail))
 }
 
 /// `EEROUnits::ReleaseMedia`'s textures and models.
-pub fn ee_gfx_ro_units_release(mut raster: &crate::gfx::raster::EeGfxRaster) {
-    let mut list = DrawList::unread(raster.resources());
-    release_media(&mut list);
-    list.replay(&mut raster);
+pub fn ee_gfx_ro_units_release(raster: &crate::gfx::raster::EeGfxRaster) {
+    raster.drawn(false, release_media)
 }
 
 #[cfg(test)]

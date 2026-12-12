@@ -37,7 +37,7 @@ fn cancel_load() {
 pub(crate) fn file_lines(source: &FileSource) -> Vec<Vec<u8>> {
     let mut names = Vec::new();
     let folder = [startup_directory(), &source.directory].concat();
-    if let Some(entries) = crate::screens::civ_whole_ffi::native(&folder).and_then(|d| std::fs::read_dir(d).ok()) {
+    if let Some(entries) = crate::screens::startup_files::native(&folder).and_then(|d| std::fs::read_dir(d).ok()) {
         for entry in entries.flatten() {
             if entry.file_type().is_ok_and(|t| t.is_file()) {
                 names.push(entry.file_name().to_string_lossy().into_owned().into_bytes());
@@ -93,7 +93,7 @@ fn delete_selected_file() {
         return;
     };
     let path = [startup_directory(), &file].concat();
-    if crate::screens::civ_whole_ffi::native(&path).is_some_and(|p| std::fs::remove_file(p).is_ok()) {
+    if crate::screens::startup_files::native(&path).is_some_and(|p| std::fs::remove_file(p).is_ok()) {
         crate::iced_ui::with_nav_model(form, |m| m.list_delete(control, line));
     }
 }

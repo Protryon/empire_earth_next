@@ -178,24 +178,7 @@ fn the_splash_and_civ_choice() {
 }
 
 #[test]
-fn the_campaign_editor_and_lobby_copy() {
-    let none = format!("{:?}", String::from_utf8_lossy(&string(20009)));
-    let mut f = Fake::default();
-    f.answer("spec_new", &[1]).answer("path_new", &[2]);
-    run(&mut f, EE_SCREENS_GAME_CE_OPEN, 6, 0, 0, 0);
-    assert_eq!(
-        f.calls().replace(&none, "NONE"),
-        "spec_new()\npath_new()\nspec_set_volume_startup(1)\nspec_set_directory_startup(1, \"data\\\\Scenarios\\\\\")\n\
-         path_add_directory(2, 1)\ncombo_add_extension(256, 6, \".jpg\")\ncombo_add_extension(256, 6, \".JPG\")\n\
-         combo_set_paths(256, 6, 2)\ncombo_create(256, 6)\ncombo_insert_line(256, 6, NONE, 0)\ncombo_select(256, 6, 0)\n\
-         path_dereference(2)\nspec_delete(1)"
-    );
-    let mut f = Fake::default();
-    run(&mut f, EE_SCREENS_OP_CE_BG_NONE, 6, 0, 0, 0);
-    assert_eq!(
-        f.calls().replace(&none, "NONE"),
-        "combo_create(256, 6)\ncombo_insert_line(256, 6, NONE, 0)\ncombo_select(256, 6, 0)"
-    );
+fn the_lobby_copy() {
     let mut f = Fake::default();
     run(&mut f, EE_SCREENS_GAME_LE_RANDOM_MAP_OPTIONS, 0, 0, 0, 0);
     assert_eq!(

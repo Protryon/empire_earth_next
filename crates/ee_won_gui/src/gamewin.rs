@@ -691,20 +691,21 @@ pub mod made {
     /// `GetNextEvent()`: one platform event, the queued events, the paint (platloop.rs), with the platform's wait,
     /// clock and sleep (`kLoopFns`, WindowManager.cpp's until R6 WON round 54).
     pub fn next_event(m: isize) {
-        pass(m, u32::MAX);
+        pass(m, u32::MAX, crate::platloop::EeWonPlatEventSource::Platform);
     }
 
-    /// One pass of the manager `m` over the events waiting now (no wait: the lobby driver's, from the game's pump):
-    /// the events handled, the queued ones processed, the paint; then its ended dialogs and its driven loop's end.
-    pub fn drive(m: isize) {
-        pass(m, 0);
+    /// One pass of the manager `m` (the lobby driver's, from the game's pump) over `event`, the platform event the
+    /// pump read and its screens did not take (none: none waiting): it handled, the queued ones processed, the
+    /// paint; then its ended dialogs and its driven loop's end.
+    pub fn drive(m: isize, event: Option<crate::platwm::EeWonPlatEvent>) {
+        pass(m, 0, crate::platloop::EeWonPlatEventSource::Given(event));
         if let Some(wm) = wm_obj(m) {
             wm.run_ended_dialogs();
             wm.run_ended_loop();
         }
     }
 
-    fn pass(m: isize, max_wait: u32) {
+    fn pass(m: isize, max_wait: u32, source: crate::platloop::EeWonPlatEventSource) {
         static LOOP_FNS: crate::platloop::EeWonPlatLoopFns = crate::platloop::EeWonPlatLoopFns {
             wait: crate::gamehost::plat::PlatWindowWaitEvent,
             now: ee_base::plat_core::time::PlatTimeMilliseconds64,
@@ -713,7 +714,7 @@ pub mod made {
         let s = of(m);
         let (Some(plat), Some(wm)) = (s.plat.clone(), s.wm.clone()) else { return };
         // SAFETY: its live parts, the platform's calls
-        unsafe { crate::platloop::ee_won_plat_wm_next_event(&plat, &LOOP_FNS, &wm, s.forward, max_wait) };
+        unsafe { crate::platloop::ee_won_plat_wm_next_event(&plat, &LOOP_FNS, &wm, s.forward, max_wait, source) };
     }
 }
 
@@ -919,8 +920,8 @@ pub fn driving() -> bool {
 }
 
 /// One driven pass of the game's window manager ([`made::drive`]).
-pub fn drive() {
-    made::drive(ee_won_wm_default() as isize);
+pub fn drive(event: Option<crate::platwm::EeWonPlatEvent>) {
+    made::drive(ee_won_wm_default() as isize, event);
 }
 
 /// The game's window manager's ended dialogs run ([`crate::wmobj::EeWonWm::run_ended_dialogs`]).
@@ -2246,7 +2247,7 @@ fn root_obj_of(root: isize) -> Option<RootRef> {
 }
 
 /// MSMessageBox::Msg's statements on the game's window `window` (shell_msgbox.rs's host ops; R6 WON GUI round 38:
-/// GuiShell.cpp's cases went): its parent, title, style, creation, component, modal run and close, and the focus on
+/// GuiShell.cpp's cases went): its parent, title, style, creation, component and close, and the focus on
 /// the component `window`. None for a window no game binds (the drivers'), and for the box's making and kind op.
 /// (`MSMessageBoxMsg` is reached only by a config's SHOWPARSETIME: WONCfgLoad.inl's ParseTimeBox.)
 pub(crate) fn msgbox_op(op: crate::shell::EeWonShellHostOp, window: isize, b: isize, c: isize) -> Option<isize> {
@@ -2263,13 +2264,7 @@ pub(crate) fn msgbox_op(op: crate::shell::EeWonShellHostOp, window: isize, b: is
     }
     if !matches!(
         op,
-        H::MsgWinParent
-            | H::MsgWinTitle
-            | H::MsgWinStyle
-            | H::MsgWinCreate
-            | H::MsgWinAdd
-            | H::MsgRunDialog
-            | H::MsgWinClose
+        H::MsgWinParent | H::MsgWinTitle | H::MsgWinStyle | H::MsgWinCreate | H::MsgWinAdd | H::MsgWinClose
     ) {
         return None;
     }
@@ -2294,7 +2289,6 @@ pub(crate) fn msgbox_op(op: crate::shell::EeWonShellHostOp, window: isize, b: is
             z(plat(&me, P::Create, r.as_ptr() as isize, 0, 0, 0))
         }
         H::MsgWinAdd => z(win_call(&me, C::AddComponent, b)),
-        H::MsgRunDialog => wm(EeWonWmCall::DoDialog, window, b)? as i32 as isize,
         _ => z(win_call(&me, C::Close, 0)),
     })
 }
