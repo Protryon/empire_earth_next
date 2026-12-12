@@ -7,9 +7,9 @@
 //! (`ee_screenscpp_sepl`, below 100) and its own (`ee_screenscpp_sets`, from 400).
 //!
 //! A host call can come back into the tab (a sub-screen's store or load refreshes it, the editor's events call its
-//! members): it is only used through `&self`, its current sub-screen and control group are `Cell`s.
+//! members). Read the selected screen from the editor model and release the lock before calling the host.
 
-use core::cell::Cell;
+use crate::screens::editor_form::SharedEditorModel;
 
 use crate::screens::editor_object::*;
 use crate::screens::editor_players::*;
@@ -111,9 +111,7 @@ pub struct TriggerTab {
     pub name_edit: usize,
     pub text_label: usize,
     pub text_edit: usize,
-    /// the open sub-screen (0 trigger .. 4 area) and its control group (9 .. 13)
-    pub screen: Cell<i32>,
-    pub group: Cell<i32>,
+    model: SharedEditorModel,
 }
 
 fn op<H: SeplHost + ?Sized>(h: &mut H, op: u32, p: [usize; 3], ints: [i32; 4], floats: [f32; 4]) -> i32 {
@@ -147,12 +145,26 @@ fn label(id: u32, string: u32, x: f32, y: f32, w: f32) -> EeScreensSeplCtl {
 }
 
 impl TriggerTab {
+    pub(crate) fn screen(&self) -> i32 {
+        self.model.lock().trigger_screen.unwrap_or(0) as i32
+    }
+
+    pub(crate) fn group(&self) -> i32 {
+        self.model.lock().trigger_screen.map_or(0, |index| EE_SCREENS_SETS_GROUPS[index])
+    }
+
     /// `EESETriggerScreen`'s constructor, up to its sub-screens: the entry list, the five sub-tabs, the new,
     /// duplicate and delete buttons, the sort and priority buttons, the debug ids box, the name and description;
     /// `index` is the form's next control index (advanced). The shell makes the sub-screens next, then calls
     /// [`TriggerTab::finish`].
-    pub fn new<H: SeplHost + ?Sized>(h: &mut H, shell: usize, form: usize, index: &mut u32) -> TriggerTab {
-        let mut t = TriggerTab { shell, ..TriggerTab::default() };
+    pub(crate) fn new<H: SeplHost + ?Sized>(
+        h: &mut H,
+        shell: usize,
+        form: usize,
+        index: &mut u32,
+        model: SharedEditorModel,
+    ) -> TriggerTab {
+        let mut t = TriggerTab { shell, model, ..TriggerTab::default() };
         let mut m = Maker { h, form, index: *index };
         t.list = m.make(
             EeScreensSeplCtl::new(EE_SCREENS_SEPL_UNIT_LIST, 0x7da, 4.0, 480.0, 300.0, 105.0)
@@ -222,8 +234,7 @@ impl TriggerTab {
     /// The constructor's end, after the sub-screens: their groups disabled, the trigger sub-screen open.
     pub fn finish<H: SeplHost + ?Sized>(&self, h: &mut H) {
         self.hide_groups(h);
-        self.screen.set(0);
-        self.group.set(GROUP_FIRST);
+        self.model.lock().trigger_screen = Some(0);
     }
 
     /// The destructor (the shell deletes the sub-screens between the tabs and the name box: `delete_screens`).
@@ -254,12 +265,12 @@ impl TriggerTab {
     }
 
     fn screen_call<H: SeplHost + ?Sized>(&self, h: &mut H, what: i32) {
-        op(h, EE_SCREENS_SETS_OP_SCREEN, [self.shell, 0, 0], [self.screen.get(), what, 0, 0], [0.0; 4]);
+        op(h, EE_SCREENS_SETS_OP_SCREEN, [self.shell, 0, 0], [self.screen(), what, 0, 0], [0.0; 4]);
     }
 
     /// The open sub-screen's selection and whether it has one.
     fn selection_of<H: SeplHost + ?Sized>(&self, h: &mut H) -> (u32, bool) {
-        let (mut i, mut f) = ([self.screen.get(), 0, 0, 0], [0.0f32; 4]);
+        let (mut i, mut f) = ([self.screen(), 0, 0, 0], [0.0f32; 4]);
         let s = h.op(EE_SCREENS_SETS_OP_SELECTION, [self.shell, 0, 0], &mut i, &mut f);
         (s as u32, i[1] != 0)
     }
@@ -267,7 +278,7 @@ impl TriggerTab {
     fn set_selection<H: SeplHost + ?Sized>(&self, h: &mut H, selection: Option<u32>, has: Option<bool>) {
         let s = selection.map_or(-1, |s| s as i32);
         let b = has.map_or(-1, |b| b as i32);
-        op(h, EE_SCREENS_SETS_OP_SET_SELECTION, [self.shell, 0, 0], [self.screen.get(), s, b, 0], [0.0; 4]);
+        op(h, EE_SCREENS_SETS_OP_SET_SELECTION, [self.shell, 0, 0], [self.screen(), s, b, 0], [0.0; 4]);
     }
 
     fn list_selection<H: SeplHost + ?Sized>(&self, h: &mut H) -> Option<u32> {
@@ -382,13 +393,12 @@ impl TriggerTab {
     /// sub-screen's entry selected again (the last one when out of range), the sub-screen activated.
     pub fn show_tab<H: SeplHost + ?Sized>(&self, h: &mut H, id: u32) {
         self.store_entry(h);
-        self.group_on(h, self.new_button, self.group.get(), false);
+        self.group_on(h, self.new_button, self.group(), false);
         self.screen_call(h, EE_SCREENS_SETS_SCREEN_DEACTIVATE);
         self.hide_text(h);
         let k = id.wrapping_sub(EE_SCREENS_SETS_TAB_FIRST);
         if k < 5 {
-            self.group.set(EE_SCREENS_SETS_GROUPS[k as usize]);
-            self.screen.set(k as i32);
+            self.model.lock().trigger_screen = Some(k as usize);
         }
         self.fill_list(h);
         let (s, has) = self.selection_of(h);
@@ -449,7 +459,7 @@ impl TriggerTab {
         } else {
             self.set_selection(h, None, Some(false));
         }
-        self.group_on(h, self.name_edit, self.group.get(), shown.is_some());
+        self.group_on(h, self.name_edit, self.group(), shown.is_some());
         for c in [self.name_edit, self.name_label, self.delete_button, self.duplicate_button] {
             display(h, c, shown.is_some());
         }
@@ -495,7 +505,7 @@ impl TriggerTab {
     /// sub-screen's entry selected again when still valid, the sub-screen activated.
     pub fn enter<H: SeplHost + ?Sized>(&self, h: &mut H) {
         op(h, EE_SCREENS_SETS_OP_VIEW, [self.new_button, 0, 0], [1, 0, 0, 0], [0.0; 4]);
-        self.group_on(h, self.new_button, self.group.get(), true);
+        self.group_on(h, self.new_button, self.group(), true);
         self.fill_list(h);
         let (s, has) = self.selection_of(h);
         if has {
@@ -523,9 +533,9 @@ impl TriggerTab {
     pub fn fill_list<H: SeplHost + ?Sized>(&self, h: &mut H) {
         call(h, EE_SCREENS_SEPL_OP_LIST_CLEAR, [self.list, 0, 0], [0; 4]);
         self.set_selection(h, None, Some(false));
-        op(h, EE_SCREENS_SETS_OP_NAMES, [self.list, self.shell, 0], [self.screen.get(), 0, 0, 0], [0.0; 4]);
+        op(h, EE_SCREENS_SETS_OP_NAMES, [self.list, self.shell, 0], [self.screen(), 0, 0, 0], [0.0; 4]);
         let any = self.line_count(h) > 0;
-        self.group_on(h, self.list, self.group.get(), any);
+        self.group_on(h, self.list, self.group(), any);
         if any {
             self.set_selection(h, None, Some(true));
         }
@@ -540,7 +550,7 @@ impl TriggerTab {
     /// `UpdateKeys`, `MouseMove`, `RefreshScreen`: the open sub-screen's, when it has a selection.
     pub fn when_selected<H: SeplHost + ?Sized>(&self, h: &mut H, what: i32, x: f32, y: f32) {
         if self.selection_of(h).1 {
-            op(h, EE_SCREENS_SETS_OP_SCREEN, [self.shell, 0, 0], [self.screen.get(), what, 0, 0], [x, y, 0.0, 0.0]);
+            op(h, EE_SCREENS_SETS_OP_SCREEN, [self.shell, 0, 0], [self.screen(), what, 0, 0], [x, y, 0.0, 0.0]);
         }
     }
 }
@@ -625,7 +635,7 @@ mod tests {
 
     fn tab(r: &mut Rec) -> TriggerTab {
         let mut index = 100;
-        let t = TriggerTab::new(r, 7, 8, &mut index);
+        let t = TriggerTab::new(r, 7, 8, &mut index, SharedEditorModel::default());
         t.finish(r);
         t
     }
@@ -634,7 +644,7 @@ mod tests {
     fn the_constructor_makes_the_controls_at_their_indexes() {
         let mut r = Rec::default();
         let mut index = 100;
-        let t = TriggerTab::new(&mut r, 7, 8, &mut index);
+        let t = TriggerTab::new(&mut r, 7, 8, &mut index, SharedEditorModel::default());
         assert_eq!(index, 100 + 1 + 5 + 3 + 3 + 1 + 4);
         let ids: Vec<(u32, u32)> = r.made.iter().map(|c| (c.id, c.index)).collect();
         assert_eq!(
@@ -656,7 +666,7 @@ mod tests {
         assert_eq!(r.made[7].y, 5.0);
         assert_ne!(t.show_ids, 0);
         t.finish(&mut r);
-        assert_eq!((t.screen.get(), t.group.get()), (0, 9));
+        assert_eq!((t.screen(), t.group()), (0, 9));
     }
 
     #[test]
@@ -705,6 +715,23 @@ mod tests {
     }
 
     #[test]
+    fn all_trigger_pages_share_one_screen_with_the_editor() {
+        let model = SharedEditorModel::default();
+        let mut host = Rec::default();
+        let mut index = 100;
+        let tab = TriggerTab::new(&mut host, 7, 8, &mut index, model.clone());
+        assert_eq!(model.lock().trigger_screen, None);
+        tab.finish(&mut host);
+        for (index, group) in EE_SCREENS_SETS_GROUPS.into_iter().enumerate() {
+            tab.show_tab(&mut host, EE_SCREENS_SETS_TAB_FIRST + index as u32);
+            assert_eq!(model.lock().trigger_screen, Some(index));
+            assert_eq!(tab.group(), group);
+        }
+        tab.show_tab(&mut host, EE_SCREENS_SETS_TAB_FIRST - 1);
+        assert_eq!(model.lock().trigger_screen, Some(4));
+    }
+
+    #[test]
     fn show_tab_switches_screens_and_groups() {
         let mut r = Rec::default();
         let t = tab(&mut r);
@@ -712,7 +739,7 @@ mod tests {
         r.screens[2] = (7, true);
         r.log.clear();
         t.show_tab(&mut r, EE_SCREENS_SETS_TAB_FIRST + 2);
-        assert_eq!((t.screen.get(), t.group.get()), (2, 13));
+        assert_eq!((t.screen(), t.group()), (2, 13));
         // out of range: the last entry
         assert_eq!(r.selected, Some(2));
         assert_eq!(r.screens[2], (2, true));

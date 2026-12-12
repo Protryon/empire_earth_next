@@ -299,8 +299,8 @@ pub const EE_SCREENS_SETSX_DRAW_PANEL: u32 = 443;
 // ---------------------------------------------------------------- the statements: ee_screenscpp_searx (500..)
 /// The scenario's area i0 (found); an area p0's `GetName()`, `GetText()`, its rectangle's left, top, right, bottom
 /// (`EE_SCREENS_SEARX_RECT + n`, into f0), anchor x, y, flags
-/// (1 has a rectangle, 2 an anchor), select mode; `mName = the text`, `mText = the text`, the combo p1's
-/// `GetCurrentSelection(p0's mSelectMode)`, `SetRectangle(f)`, `SetAnchor(i0, i1)`.
+/// (1 has a rectangle, 2 an anchor), select mode; `mName = the text`, `mText = the text`,
+/// `mSelectMode = i0`, `SetRectangle(f)`, `SetAnchor(i0, i1)`.
 pub const EE_SCREENS_SEARX_AREA: u32 = 500;
 pub const EE_SCREENS_SEARX_NAME: u32 = 501;
 pub const EE_SCREENS_SEARX_TEXT: u32 = 502;
@@ -310,7 +310,7 @@ pub const EE_SCREENS_SEARX_HAS: u32 = 506;
 pub const EE_SCREENS_SEARX_SELECT_MODE: u32 = 507;
 pub const EE_SCREENS_SEARX_SET_NAME: u32 = 508;
 pub const EE_SCREENS_SEARX_SET_TEXT: u32 = 509;
-pub const EE_SCREENS_SEARX_GET_SELECTION: u32 = 510;
+pub const EE_SCREENS_SEARX_SET_SELECT_MODE: u32 = 510;
 pub const EE_SCREENS_SEARX_SET_RECT: u32 = 511;
 pub const EE_SCREENS_SEARX_SET_ANCHOR: u32 = 512;
 pub const EE_SCREENS_SEARX_RECT: u32 = 530;
@@ -1606,8 +1606,7 @@ pub fn sear(x: &mut Trgx, op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [f32
             i[1] = st(x, EE_SCREENS_SEARX_ANCHOR_X, [area, 0, 0], [0; 4]);
             i[2] = st(x, EE_SCREENS_SEARX_ANCHOR_Y, [area, 0, 0], [0; 4]);
             i[3] = st(x, EE_SCREENS_SEARX_HAS, [area, 0, 0], [0; 4]);
-            let mode = st(x, EE_SCREENS_SEARX_SELECT_MODE, [area, 0, 0], [0; 4]);
-            st(x, EE_SCREENS_TRGX_R_COMBO_SELECT, [p[0], 0, 0], [mode, 0, 0, 0]);
+            i[0] = st(x, EE_SCREENS_SEARX_SELECT_MODE, [area, 0, 0], [0; 4]);
             1
         }
         EE_SCREENS_SEAR_OP_STORE => {
@@ -1622,7 +1621,7 @@ pub fn sear(x: &mut Trgx, op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [f32
             let b = trigger_box(x, true);
             let all = text(x, EE_SCREENS_TRGX_R_EDIT_ALL_TEXT, b, 0, [0; 3]);
             put(x, EE_SCREENS_SEARX_SET_TEXT, area, c_str(&all), [0; 3]);
-            st(x, EE_SCREENS_SEARX_GET_SELECTION, [area, p[0], 0], [0; 4]);
+            st(x, EE_SCREENS_SEARX_SET_SELECT_MODE, [area, 0, 0], [i[1], 0, 0, 0]);
             0
         }
         EE_SCREENS_SEAR_OP_SET_RECT | EE_SCREENS_SEAR_OP_SET_ANCHOR => {

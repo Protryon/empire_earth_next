@@ -12,8 +12,8 @@ mod real {
     use core::ffi::c_void;
 
     use crate::screens::{
-        editor_area_ffi, editor_effects_ffi, editor_form_ffi, editor_groups_ffi, editor_map_ffi, editor_players_ffi,
-        editor_tscreen_ffi, editor_unit_ffi, editor_whole_ffi,
+        editor_effects_ffi, editor_form_ffi, editor_groups_ffi, editor_map_ffi, editor_players_ffi, editor_tscreen_ffi,
+        editor_unit_ffi, editor_whole_ffi,
     };
 
     pub use editor_players_ffi::{
@@ -60,14 +60,8 @@ mod real {
     pub fn sets_sub_op(tab: usize, k: u32, what: u32, a: u32, b: u32) -> u32 {
         unsafe { editor_tscreen_ffi::ee_screens_sets_sub_op(tab as *const _, k, what, a, b) }
     }
-    pub fn sets_sub(tab: usize, k: u32) -> usize {
-        unsafe {
-            editor_tscreen_ffi::ee_screens_sets_sub(tab as *const _, k, core::ptr::null_mut(), core::ptr::null_mut())
-                as usize
-        }
-    }
-    pub fn sear_center(screen: usize, out: &mut [f32; 2]) -> bool {
-        unsafe { editor_area_ffi::ee_screens_sear_center(screen as *const _, out.as_mut_ptr()) }
+    pub fn area_center() -> Option<[f32; 2]> {
+        editor_form_ffi::editor_snapshot().trigger_area.center()
     }
     pub fn seet_event(types: usize, controls: usize, what: u32, a: u32, b: u32) {
         unsafe { editor_effects_ffi::ee_screens_seet_event(types as *const _, controls as *mut c_void, what, a, b) }
@@ -127,11 +121,8 @@ mod real {
     pub(crate) fn sets_sub_op(_: usize, _: u32, _: u32, _: u32, _: u32) -> u32 {
         0
     }
-    pub(crate) fn sets_sub(_: usize, _: u32) -> usize {
-        0
-    }
-    pub(crate) fn sear_center(_: usize, _: &mut [f32; 2]) -> bool {
-        false
+    pub(crate) fn area_center() -> Option<[f32; 2]> {
+        None
     }
     pub(crate) fn seet_event(_: usize, _: usize, _: u32, _: u32, _: u32) {}
     pub(crate) fn semp_call(_: usize, _: u32, _: i32) {}

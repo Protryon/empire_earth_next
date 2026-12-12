@@ -425,6 +425,10 @@ unsafe fn scenario(op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [f32; 4]) -
                 store::with_area_mut(eid(), |a| a.mText.assign_bytes(&t));
                 0
             }
+            EE_SCREENS_SEARX_SET_SELECT_MODE => {
+                store::with_area_mut(eid(), |a| a.mFields.mSelectMode = i[0] as _);
+                0
+            }
             EE_SCREENS_SEARX_SET_RECT => {
                 ee_scenario_en_area_set_rectangle(e, f[0], f[1], f[2], f[3]);
                 0

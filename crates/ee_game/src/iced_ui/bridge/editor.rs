@@ -248,14 +248,8 @@ fn read_slider_thumb(form: Cpp, id: u32) -> Option<[i32; 4]> {
 
 #[cfg(not(test))]
 fn read_area_state() -> ([f32; 4], [f32; 2], u32) {
-    let area_sub = crate::sim_driver::sed_host::trigger_sub(4);
-    if area_sub == 0 {
-        return ([0.0; 4], [0.0; 2], 0);
-    }
-    let mut rect = [0.0f32; 4];
-    let mut point = [0.0f32; 2];
-    let flags = crate::sim_driver::sed_host::ee_screens_sear_state(area_sub, &mut rect, &mut point);
-    (rect, point, flags)
+    let area = crate::screens::editor_form_ffi::editor_snapshot().trigger_area;
+    (area.rectangle, area.point, area.flags())
 }
 
 #[cfg(not(test))]
@@ -662,7 +656,7 @@ pub(crate) fn is_editor_triggers_tab_active(form: Cpp) -> bool {
 }
 
 #[cfg(not(test))]
-struct LiveEditorTriggersHost(Cpp);
+struct LiveEditorTriggersHost(Cpp, crate::screens::editor_form::EditorModel);
 
 #[cfg(not(test))]
 impl editor_triggers::EditorTriggersHost for LiveEditorTriggersHost {
@@ -696,8 +690,12 @@ impl editor_triggers::EditorTriggersHost for LiveEditorTriggersHost {
         read_slider_value(self.0, control)
     }
 
-    fn area_state(&mut self) -> ([f32; 4], [f32; 2], u32) {
-        read_area_state()
+    fn area_state(&mut self) -> crate::screens::editor_area::TriggerArea {
+        self.1.trigger_area
+    }
+
+    fn ui_hidden(&mut self) -> bool {
+        self.1.ui_hidden
     }
 
     fn detail_controls(&mut self, sub: editor_triggers::TriggerSubScreen) -> Vec<editor_triggers::DetailControl> {
@@ -709,16 +707,7 @@ impl editor_triggers::EditorTriggersHost for LiveEditorTriggersHost {
     }
 
     fn active_sub_index(&mut self) -> Option<usize> {
-        let tab = crate::sim_driver::sed_host::trigger_tab();
-        if tab == 0 {
-            return None;
-        }
-        let idx = crate::sim_driver::sed_host::ee_screens_sets_control(
-            tab,
-            crate::screens::editor_tscreen_ffi::EE_SCREENS_SETS_CURRENT_SCREEN,
-            0,
-        );
-        (idx < 5).then_some(idx)
+        self.1.trigger_screen
     }
 
     fn minimap(&mut self, rect_w: f32, rect_h: f32) -> hud::MinimapSnapshot {
@@ -853,12 +842,18 @@ fn read_detail_controls(form: Cpp, sub: editor_triggers::TriggerSubScreen) -> Ve
 
 #[cfg(not(test))]
 pub(crate) fn read_editor_triggers_snapshot(form: Cpp) -> editor_triggers::Snapshot {
-    editor_triggers::Snapshot::read(&mut LiveEditorTriggersHost(form))
+    editor_triggers::Snapshot::read(&mut LiveEditorTriggersHost(
+        form,
+        crate::screens::editor_form_ffi::editor_snapshot(),
+    ))
 }
 
 #[cfg(not(test))]
 pub(crate) fn dispatch_editor_triggers_action(form: Cpp, action: editor_triggers::Action) {
     match action {
+        editor_triggers::Action::SetAreaMode(mode) => {
+            crate::screens::editor_tabsx::select_area_mode(form as usize, mode);
+        }
         editor_triggers::Action::ScenarioEvent(event) => {
             let mut host = crate::screens::menus_ffi::Form(form, std::ptr::null_mut());
             crate::screens::scenario_editor_ffi::dispatch(&mut host, event);

@@ -153,7 +153,8 @@ pub const EE_SCREENS_SETS_CURRENT_GROUP: u32 = 6;
 pub unsafe fn ee_screens_sets_new(form: *mut c_void, index: *mut u32) -> *mut EeScreensSeTriggerTab {
     let s = Box::<Subs>::default();
     let mut next = unsafe { *index };
-    let t = TriggerTab::new(&mut Host, &*s as *const Subs as usize, form as usize, &mut next);
+    let model = crate::screens::editor_form_ffi::building_model(form as usize);
+    let t = TriggerTab::new(&mut Host, &*s as *const Subs as usize, form as usize, &mut next, model);
     unsafe {
         let made: [usize; SUB_COUNT] = [
             subs::ee_screens_setr_new(form, &mut next) as usize,
@@ -339,8 +340,8 @@ pub unsafe fn ee_screens_sets_control(tab: *const EeScreensSeTriggerTab, what: u
         EE_SCREENS_SETS_NAME_EDIT => t.name_edit,
         EE_SCREENS_SETS_TEXT_EDIT => t.text_edit,
         EE_SCREENS_SETS_TAB => t.tabs.get(a as usize).copied().unwrap_or(0),
-        EE_SCREENS_SETS_CURRENT_SCREEN => t.screen.get() as usize,
-        EE_SCREENS_SETS_CURRENT_GROUP => t.group.get() as usize,
+        EE_SCREENS_SETS_CURRENT_SCREEN => t.screen() as usize,
+        EE_SCREENS_SETS_CURRENT_GROUP => t.group() as usize,
         _ => 0,
     };
     v as *mut c_void
