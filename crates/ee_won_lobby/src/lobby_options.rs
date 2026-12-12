@@ -44,3 +44,19 @@ pub(crate) fn connection_speed_index(speed: i32) -> i32 {
     }
     i - 1
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn the_connection_speeds_and_their_entries() {
+        let speeds: Vec<i32> = (-2..8).map(connection_speed).collect();
+        assert_eq!(speeds, [5, 5, 5, 15, 25, 35, 45, 55, 55, 55]);
+        assert_eq!(connection_speed_index(4), 0);
+        assert_eq!(connection_speed_index(5), 0);
+        assert_eq!(connection_speed_index(15), 1);
+        assert_eq!(connection_speed_index(54), 4);
+        assert_eq!(connection_speed_index(55), 5);
+        assert_eq!(connection_speed_index(1000), 5);
+    }
+}

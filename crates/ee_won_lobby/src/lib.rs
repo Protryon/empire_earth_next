@@ -8,8 +8,6 @@
 pub(crate) mod account_validation;
 #[cfg(test)]
 mod chat_golden;
-#[cfg(test)]
-pub(crate) mod chatctl;
 pub(crate) mod chatobj;
 pub(crate) mod dialogs;
 pub(crate) mod dirread;
@@ -34,11 +32,7 @@ pub(crate) mod lanown;
 pub mod lanview;
 mod lobby_data;
 mod lobby_options;
-#[cfg(test)]
-pub(crate) mod lobbycfgrd;
 pub(crate) mod lobbyconf;
-#[cfg(test)]
-pub(crate) mod lobbyctl;
 #[cfg(test)]
 pub(crate) mod lobbydlg;
 pub(crate) mod lobbyevt;
@@ -58,8 +52,6 @@ pub(crate) mod logics;
 pub(crate) mod model;
 pub(crate) mod modelbuf;
 pub mod modelobj;
-#[cfg(test)]
-pub(crate) mod netctl;
 pub(crate) mod netdisp;
 pub(crate) mod netlogicops;
 pub(crate) mod netops;
@@ -77,8 +69,6 @@ pub(crate) mod routing;
 #[cfg(test)]
 pub(crate) mod scrolltext;
 pub mod server_filter;
-#[cfg(test)]
-pub mod srvlistctl;
 pub(crate) mod staging;
 pub(crate) mod stagingobj;
 pub mod statusstr;
