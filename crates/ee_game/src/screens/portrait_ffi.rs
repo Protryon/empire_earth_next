@@ -42,6 +42,7 @@ impl PortraitHost for Portrait {
 /// `EEUICPortrait::Update`.
 pub fn ee_screens_portrait_update(portrait: *mut c_void) {
     portrait::update(&mut Portrait(portrait));
+    crate::iced_ui::hud_model::record_portrait(portrait);
 }
 
 /// `EEUICPortrait::DrawPolygons`.
@@ -69,6 +70,7 @@ pub fn ee_screens_portrait_mouse_down(portrait: *mut c_void) -> i64 {
 /// `EEUICPortrait::SetUnit(unit)` (an `EEUnit*`, NULL for none).
 pub fn ee_screens_portrait_set_unit(portrait: *mut c_void, unit: *mut c_void) {
     portrait::set_unit(&mut Portrait(portrait), unit as i64);
+    crate::iced_ui::hud_model::record_portrait(portrait);
 }
 
 /// The constructor's body (`EEUICPortrait::EEUICPortrait`: the rectangle, the level shown).

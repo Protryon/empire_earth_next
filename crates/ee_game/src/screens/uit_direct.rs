@@ -321,6 +321,11 @@ pub(crate) fn hud_status_bar_refs(ctl: Cpp) -> HudStatusBarRefs {
     })
 }
 
+/// SetUnit(NULL) releases the button and clears the unit id, but leaves the old button field in place.
+pub(crate) fn hud_portrait_selected(ctl: Cpp) -> bool {
+    with_rec_ptr!(ctl, Portrait, PtF, |r| r.mUnitID != NO_UNIT)
+}
+
 /// Reads the button object icon ID of an `EEUICPortrait` control, if any.
 pub(crate) fn hud_portrait_icon_id(ctl: Cpp) -> Option<i32> {
     let btn = with_rec_ptr!(ctl, Portrait, PtF, |r| r.mButton);
@@ -329,12 +334,12 @@ pub(crate) fn hud_portrait_icon_id(ctl: Cpp) -> Option<i32> {
 
 /// Reads the live training/research (`mShowFirstBar`) and improvement (`mShowSecondBar`) progress fractions
 /// (`0.0..=1.0`) from an `EEUICPortrait` control and its `hud_draw` bar shapes.
-pub(crate) fn hud_portrait_progress(ctl: Cpp, rect: [f32; 4]) -> (Option<f32>, Option<f32>) {
+pub(crate) fn hud_portrait_progress(ctl: Cpp, width: f32) -> (Option<f32>, Option<f32>) {
     let (show_first, show_second) = with_rec_ptr!(ctl, Portrait, PtF, |r| (r.mShowFirstBar, r.mShowSecondBar));
     if !show_first && !show_second {
         return (None, None);
     }
-    let width = (rect[2] - rect[0]).max(1.0);
+    let width = width.max(1.0);
     crate::screens::hud_draw::with(ctl, |draws| {
         let frac = |idx: usize| -> f32 {
             draws
