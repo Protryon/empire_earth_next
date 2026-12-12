@@ -1230,6 +1230,23 @@ class IcedReferenceRatchetTests(unittest.TestCase):
             freeze.assert_called_once_with('iced', pathlib.Path('a'), [pathlib.Path('b')],
                                            pathlib.Path('ab'), [pathlib.Path('bb')], source='', add=None)
 
+    def test_xvfb_does_not_connect_to_the_parent_wayland_session(self):
+        desktop = {'WAYLAND_DISPLAY': 'wayland-0', 'WAYLAND_SOCKET': '5', 'EE_HARNESS_SLOT': '0'}
+        with patch.dict(os.environ, desktop, clear=True), patch.object(sys, 'platform', 'linux'), \
+                patch.object(iced_compare.shutil, 'which', return_value='/usr/bin/xvfb-run'), \
+                patch.object(iced_compare.subprocess, 'run') as launch:
+            launch.return_value = iced_compare.subprocess.CompletedProcess([], 0, 'EVIDENCE live\nRESULT PASS iced\n', '')
+            iced_compare.run('iced', None, [], 'test')
+            self.assertEqual(launch.call_args.args[0][0], 'xvfb-run')
+            for name in ('WAYLAND_DISPLAY', 'WAYLAND_SOCKET'):
+                self.assertNotIn(name, launch.call_args.kwargs['env'])
+                self.assertEqual(os.environ[name], desktop[name])
+            os.environ['DISPLAY'] = ':0'
+            iced_compare.run('iced', None, [], 'test')
+            self.assertNotIn('xvfb-run', launch.call_args.args[0])
+            for name in ('WAYLAND_DISPLAY', 'WAYLAND_SOCKET'):
+                self.assertEqual(launch.call_args.kwargs['env'][name], desktop[name])
+
     def test_live_reference_uses_only_normal_and_blank_iced_captures(self):
         with patch.object(iced_compare, 'reference_gate', return_value={'passed': False}) as gate, \
                 patch.object(iced_compare.subprocess, 'run') as launch, patch.dict(os.environ, {'EE_HARNESS_SLOT': '0'}):

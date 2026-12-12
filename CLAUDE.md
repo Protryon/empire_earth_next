@@ -37,7 +37,7 @@ python -I update.py                                                # pull, refre
   still reads `C:\EEX\...`. Don't set `EE_ORIG_SRC_ROOT` (it moves the staging root), and never stage into `C:\`.
 - Builds reuse objects from a content-addressed cache shared by all worktrees (`tools/objcache.py`, `C:\EEX-objcache-store`; `EE_OBJ_CACHE=off` disables it).
 - New units without an original address go into `units.EXTRA_UNITS` (`tools/units.py`, per module).
-- Linux/macOS: `python -I tools/fetch_posix.py sdl3 fonts`, then `python -I tools/xbuild.py game -j 8`.
+- Linux/macOS: `python -I tools/fetch_posix.py fonts fonts-cjk`, then `python -I tools/xbuild.py game -j 8`.
   - `xbuild.py test` runs the platform tests (`tests/platform`).
   - `xbuild.py targets` lists what this machine can build.
   - `posix_game.py` drives the game (see README.md).
@@ -47,8 +47,8 @@ python -I update.py                                                # pull, refre
 The owner also develops on an Apple Silicon Mac. There the Windows build, its harness (`tools/harness/game_session.py`,
 a Win32 debugger) and `tools/gates.sh` cannot run; the POSIX tooling below stands in for them.
 
-- Setup: `brew install cmake ninja python@3.12 rustup`, then `rustup-init -y`. The system `python3` is 3.9: run every tool with
-  `/opt/homebrew/bin/python3.12 -I ...`. Then `fetch_posix.py sdl3 fonts` (above).
+- Setup: `brew install python@3.12 rustup`, then `rustup-init -y`. The system `python3` is 3.9: run every tool with
+  `/opt/homebrew/bin/python3.12 -I ...`. Then `fetch_posix.py fonts fonts-cjk` (above).
 - Build: `python3.12 -I tools/xbuild.py game -j 12` -> `build/xbuild/macos-arm64/game/ee-aoc` and `Empire Earth AoC.app`
   (about 40 s).
   - `--sanitize address` (or `undefined`) builds into `game-address/`. Run it first for any crash: ASan stops at the

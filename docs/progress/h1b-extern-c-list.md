@@ -3,10 +3,10 @@
 Verified by `python3 -I tools/port/extern_c_classify.py --check` (uses the same non-test file filter and
 regex as `tools/port/unsafe_census.py`, so totals match `extern_c_fn` 1-to-1).
 
-- **Total `extern "C" fn` definitions:** 98
+- **Total `extern "C" fn` definitions:** 95
 - **(a) Foreign callbacks (keep):** 5
-- **(b) Rust-only seams (burn down):** 93
-  - Active core crates (`ee_game` non-screens, `ee_base`, `ee_data`, `ee_sim`, `ee_net`): 18
+- **(b) Rust-only seams (burn down):** 90
+  - Active core crates (`ee_game` non-screens, `ee_base`, `ee_data`, `ee_sim`, `ee_net`): 15
   - Legacy UI / WON / render (`ee_game/src/screens/`, `ee_won_lobby`, `ee_won_net`, `ee_render`): 75
 
 > Note: Win32 `extern "system" fn` callbacks (e.g. `WndProc`, VEH, `timeSetEvent`, `CreateThread` thunk) and
@@ -50,9 +50,6 @@ regex as `tools/port/unsafe_census.py`, so totals match `extern_c_fn` 1-to-1).
 | `ee_base/src/plat_core/string.rs` | `PlatCp1252ByteOf` | former C++ `Plat*` seam (only called by Rust) |
 | `ee_base/src/plat_core/time.rs` | `PlatTimeMilliseconds64` | former C++ `Plat*` seam (only called by Rust) |
 | `ee_base/src/plat_core/time.rs` | `PlatSleep` | former C++ `Plat*` seam (only called by Rust) |
-| `ee_base/src/plat_sdl/exports.rs` | `PlatCursorShow` | former C++ `Plat*` seam (only called by Rust) |
-| `ee_base/src/plat_sdl/exports.rs` | `PlatClipboardSetText` | former C++ `Plat*` seam (only called by Rust) |
-| `ee_base/src/plat_sdl/exports.rs` | `PlatClipboardGetText` | former C++ `Plat*` seam (only called by Rust) |
 
 ### Legacy UI / WON / render crates
 

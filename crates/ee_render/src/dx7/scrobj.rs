@@ -502,16 +502,8 @@ mod ffi {
     pub type EeDx7NewWindowFn = unsafe fn(window: *mut c_void, width: u32, height: u32, style: u32) -> *mut c_void;
     pub type EeDx7WindowErrorFn = unsafe fn(error: *const core::ffi::c_char);
 
-    /// cbindgen:ignore
-    mod plat {
-
-        pub(crate) use ee_base::plat_sdl::exports::PlatCursorShow;
-        pub(crate) use ee_base::plat_sdl::exports::PlatWindowCreate;
-        pub(crate) use ee_base::plat_sdl::exports::PlatWindowCreateAt;
-        pub(crate) use ee_base::plat_sdl::exports::PlatWindowGetDisplayLogicalSize;
-        pub(crate) use ee_base::plat_sdl::exports::PlatWindowLastError;
-        pub(crate) use ee_base::plat_sys::thread::imp::PlatGetLastError;
-    }
+    use ee_base::plat_sys::thread::imp::PlatGetLastError;
+    use ee_base::plat_winit::exports as plat;
 
     struct PlatWindowCalls {
         title: *const core::ffi::c_char,
@@ -536,13 +528,13 @@ mod ffi {
         }
         fn failed(&mut self) {
             unsafe {
-                (self.error)(plat::PlatWindowLastError());
-                ee_base::error::ee_error_record_native(plat::PlatGetLastError() as u32);
+                (self.error)(plat::PlatWindowLastError().as_ptr());
+                ee_base::error::ee_error_record_native(PlatGetLastError() as u32);
             }
             ee_base::error::ee_error_native();
         }
         fn shown(&mut self) {
-            unsafe { plat::PlatCursorShow(0) };
+            plat::PlatCursorShow(0);
             ee_base::ts::ee_ts_dispatch_window_events();
         }
         fn new_window(&mut self, window: H, width: u32, height: u32, style: u32) -> H {

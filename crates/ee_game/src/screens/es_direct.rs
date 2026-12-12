@@ -267,10 +267,10 @@ pub fn won_rejoin_room(flag: bool) -> bool {
 
 /// cbindgen:ignore
 mod plat {
-    pub(crate) use ee_base::plat_sdl::exports::PlatWindowGetDisplayLogicalSize;
-    pub(crate) use ee_base::plat_sdl::exports::PlatWindowSetFixedSize;
-    pub(crate) use ee_base::plat_sdl::exports::PlatWindowSetFullscreen;
-    pub(crate) use ee_base::plat_sdl::exports::PlatWindowSetSize;
+    pub(crate) use ee_base::plat_winit::exports::PlatWindowGetDisplayLogicalSize;
+    pub(crate) use ee_base::plat_winit::exports::PlatWindowSetFixedSize;
+    pub(crate) use ee_base::plat_winit::exports::PlatWindowSetFullscreen;
+    pub(crate) use ee_base::plat_winit::exports::PlatWindowSetSize;
     extern "C" {
         pub fn srand(seed: core::ffi::c_uint);
         pub fn rand() -> core::ffi::c_int;

@@ -57,14 +57,13 @@ jobs:
         with:
           python-version: "3.12"
 
-      # SDL3 (built from sdl3-src in ee_base/build.rs), ALSA (cpal/ee_audio), and Vulkan/lavapipe
+      # cpal uses ALSA. winit loads the X11 or Wayland client libraries at runtime.
       - name: Install Linux build dependencies
         run: |
           sudo apt-get update
-          sudo apt-get install -y --no-install-recommends cmake ninja-build pkg-config \
-            libasound2-dev libx11-dev libxext-dev libxrandr-dev libxcursor-dev libxi-dev libxss-dev \
-            libxfixes-dev libxtst-dev libxkbcommon-dev libwayland-dev wayland-protocols \
-            libegl1-mesa-dev libgl1-mesa-dev libdbus-1-dev mesa-vulkan-drivers libvulkan1
+          sudo apt-get install -y --no-install-recommends pkg-config libasound2-dev \
+            libx11-6 libx11-xcb1 libxcursor1 libxi6 libxkbcommon-x11-0 libwayland-client0 libxkbcommon0 \
+            mesa-vulkan-drivers libvulkan1
 
       - uses: Swatinem/rust-cache@v2
 

@@ -41,6 +41,8 @@ fi
 if [ "$(uname -s)" = "Linux" ] && [ -z "${DISPLAY:-}" ] && command -v xvfb-run >/dev/null 2>&1; then
   XVFB_RES="1280x1024x24"
   if [ "$1" = "--iced" ]; then XVFB_RES="1280x960x24"; fi
+  # winit prefers Wayland if the parent shell advertises both display servers.
+  unset WAYLAND_DISPLAY WAYLAND_SOCKET
   exec xvfb-run -a -s "-screen 0 $XVFB_RES" bash tools/gates.sh "$@"
 fi
 if [ -z "$EE_HARNESS_SLOT" ]; then

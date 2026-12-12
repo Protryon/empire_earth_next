@@ -18,14 +18,13 @@ jobs:
         with:
           python-version: "3.12"
 
-      # SDL3 (built from sdl3-src by ee_base/build.rs), ALSA (cpal/ee_audio), and Xvfb + Mesa lavapipe
+      # Build cpal against ALSA and exercise winit under Xvfb with Mesa lavapipe.
       - name: Packages
         run: |
           sudo apt-get update
-          sudo apt-get install -y --no-install-recommends cmake ninja-build pkg-config \
-            libasound2-dev libx11-dev libxext-dev libxrandr-dev libxcursor-dev libxi-dev libxss-dev libxfixes-dev libxtst-dev \
-            libxkbcommon-dev libwayland-dev wayland-protocols libegl1-mesa-dev libgl1-mesa-dev libdbus-1-dev \
-            libibus-1.0-dev libdecor-0-dev xvfb xauth mesa-vulkan-drivers libvulkan1
+          sudo apt-get install -y --no-install-recommends pkg-config libasound2-dev \
+            libx11-6 libx11-xcb1 libxcursor1 libxi6 libxkbcommon-x11-0 libwayland-client0 libxkbcommon0 \
+            mesa-vulkan-drivers libvulkan1 xvfb xauth libxtst6
 
       - uses: Swatinem/rust-cache@v2
 
@@ -54,7 +53,7 @@ jobs:
         run: |
           exe=build/game/ee-aoc
           rc=0
-          xvfb-run -a -s "-screen 0 1280x1024x24" $exe --smoke-test || rc=$?
+          env -u WAYLAND_DISPLAY -u WAYLAND_SOCKET xvfb-run -a -s "-screen 0 1280x1024x24" $exe --smoke-test || rc=$?
           echo "smoke test: exit $rc"
           if [ "$rc" = "2" ]; then echo "::warning::smoke test: no display or adapter"; elif [ "$rc" != "0" ]; then exit 1; fi
           rc=0
@@ -71,11 +70,6 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
-
-      - name: Tools
-        run: |
-          brew install ninja || true
-          cmake --version
 
       - uses: Swatinem/rust-cache@v2
 

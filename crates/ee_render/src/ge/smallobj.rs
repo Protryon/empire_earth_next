@@ -81,19 +81,10 @@ impl Host {
 ///
 /// # Safety
 /// The operation's arguments are as `EeGeObjOp` describes.
-// platform/PlatWindow.h (ee_base plat_sdl)
-/// cbindgen:ignore
-#[cfg(not(test))]
-mod plat_window {
-
-    pub(crate) use ee_base::plat_sdl::exports::PlatWindowDestroy;
-    pub(crate) use ee_base::plat_sdl::exports::PlatWindowGetPosition;
-    pub(crate) use ee_base::plat_sdl::exports::PlatWindowSetSize;
-}
-
 #[cfg(not(test))]
 unsafe fn platform_op(op: EeGeObjOp, obj: usize, a: isize, b: isize) -> Option<isize> {
     use ee_base::plat_ui::font::{PlatFont, PlatFontCreate, PlatFontDestroy, PlatFontGetMetrics, PlatFontMetrics};
+    use ee_base::plat_winit::exports as plat_window;
     Some(match op {
         EeGeObjOp::PlatFontCreate => {
             let flag = |bit: isize| ((b >> bit) & 1) as std::ffi::c_int;

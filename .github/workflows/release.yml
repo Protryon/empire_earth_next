@@ -87,10 +87,8 @@ jobs:
       - name: Packages
         run: |
           sudo apt-get update
-          sudo apt-get install -y --no-install-recommends cmake ninja-build pkg-config \
-            libasound2-dev libx11-dev libxext-dev libxrandr-dev libxcursor-dev libxi-dev libxss-dev libxfixes-dev libxtst-dev \
-            libxkbcommon-dev libwayland-dev wayland-protocols libegl1-mesa-dev libgl1-mesa-dev libdbus-1-dev \
-            libibus-1.0-dev libdecor-0-dev
+          sudo apt-get install -y --no-install-recommends pkg-config libasound2-dev \
+            libx11-6 libx11-xcb1 libxcursor1 libxi6 libxkbcommon-x11-0 libwayland-client0 libxkbcommon0
 
       - uses: Swatinem/rust-cache@v2
 
@@ -135,9 +133,6 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
-
-      - name: Tools
-        run: brew install ninja || true
 
       - uses: Swatinem/rust-cache@v2
 

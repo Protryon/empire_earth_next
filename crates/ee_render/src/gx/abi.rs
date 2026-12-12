@@ -208,30 +208,9 @@ pub type PresentHook = extern "C" fn(*mut c_void, *mut c_void);
 /// `PLAT_FONT_TARGET_PREMULTIPLIED`.
 pub const PLAT_FONT_TARGET_PREMULTIPLIED: u32 = 1;
 
-/// cbindgen:ignore
-/// `platform/PlatWindow.h`'s `PlatNativeWindow`.
-#[repr(C)]
-#[derive(Clone, Copy, Debug)]
-pub struct NativeWindow {
-    pub kind: i32,
-    pub display: *mut c_void,
-    pub window: *mut c_void,
-}
-
-impl Default for NativeWindow {
-    fn default() -> Self {
-        NativeWindow { kind: 0, display: std::ptr::null_mut(), window: std::ptr::null_mut() }
-    }
-}
-
-/// cbindgen:ignore
-pub const PLAT_NATIVE_WIN32: i32 = 1;
-/// cbindgen:ignore
-pub const PLAT_NATIVE_X11: i32 = 2;
-/// cbindgen:ignore
-pub const PLAT_NATIVE_WAYLAND: i32 = 3;
-/// cbindgen:ignore
-pub const PLAT_NATIVE_METAL: i32 = 4;
+pub use ee_base::plat_ui::window::{
+    PlatNativeWindow as NativeWindow, PLAT_NATIVE_APPKIT, PLAT_NATIVE_WAYLAND, PLAT_NATIVE_WIN32, PLAT_NATIVE_X11,
+};
 
 #[cfg(test)]
 mod tests {

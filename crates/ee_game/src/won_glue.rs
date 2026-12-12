@@ -971,12 +971,12 @@ fn host(op: Op, a: isize, b: isize, c: isize) -> Option<isize> {
         use crate::gamecpp::globals::{get, have, set};
         use crate::rts::mouse::MouseCpp;
         use ee_base::input::system as input;
-        use ee_base::plat_sdl::exports::PlatCursorSet;
-        use ee_base::plat_sdl::exports::PlatCursorShow;
-        use ee_base::plat_sdl::exports::PlatMouseGetState;
-        use ee_base::plat_sdl::exports::PlatMouseWarp;
-        use ee_base::plat_sdl::exports::PlatTextInputStart;
-        use ee_base::plat_sdl::exports::PlatWindowGetClientSize;
+        use ee_base::plat_winit::exports::PlatCursorSet;
+        use ee_base::plat_winit::exports::PlatCursorShow;
+        use ee_base::plat_winit::exports::PlatMouseGetState;
+        use ee_base::plat_winit::exports::PlatMouseWarp;
+        use ee_base::plat_winit::exports::PlatTextInputStart;
+        use ee_base::plat_winit::exports::PlatWindowGetClientSize;
         use ee_base::shim::ShimFfi;
         use ee_won_lobby::eeglue::EeWonEeGlueCall as GL;
         use ee_won_lobby::gluesplit::game as lobby_game;

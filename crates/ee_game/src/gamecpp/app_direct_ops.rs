@@ -121,7 +121,7 @@ mod imp {
         pub(crate) use crate::screens::ui_objects_ffi::ee_screens_ui_destroy;
 
         pub(crate) use ee_base::plat_core::message::PlatMessageShow;
-        pub(crate) use ee_base::plat_sdl::exports::PlatWindowGetDisplayLogicalSize;
+        pub(crate) use ee_base::plat_winit::exports::PlatWindowGetDisplayLogicalSize;
         pub(crate) use ee_base::plat_sys::file::imp::PlatPathGetAttributes;
         pub(crate) use ee_render::gfx::geffect_table::ee_gfx_geffect_sort_media;
         pub(crate) use ee_render::gx::ffi::gx_game_size;

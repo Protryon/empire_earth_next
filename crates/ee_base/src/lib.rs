@@ -29,9 +29,9 @@ pub mod panic;
 /// The crate ee_plat_core before the restructure.
 /// cbindgen:ignore
 pub mod plat_core;
-/// The crate ee_plat_sdl before the restructure.
+/// The crate ee_plat_winit before the restructure.
 /// cbindgen:ignore
-pub mod plat_sdl;
+pub mod plat_winit;
 /// The crate ee_plat_sys before the restructure.
 /// cbindgen:ignore
 pub mod plat_sys;

@@ -17,7 +17,7 @@ use std::ptr;
 use std::sync::atomic::{AtomicPtr, Ordering};
 
 #[cfg(not(test))]
-use crate::plat_sdl::exports::PlatMouseSetRelative;
+use crate::plat_winit::exports::PlatMouseSetRelative;
 
 /// The test build's window layer: records the calls.
 #[cfg(test)]
