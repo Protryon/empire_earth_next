@@ -13,11 +13,6 @@ pub struct UiPoint {
 }
 
 impl UiRect {
-    /// `GERectangle(float left, float top, float right, float bottom)`.
-    pub const fn new(left: f32, top: f32, right: f32, bottom: f32) -> Self {
-        UiRect { bottom, left, right, top }
-    }
-
     /// `GetWidth`: right - left.
     pub fn width(&self) -> f32 {
         self.right - self.left
