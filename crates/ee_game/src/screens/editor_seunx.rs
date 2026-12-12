@@ -94,11 +94,6 @@ pub const EE_SCREENS_SEUNX_MINIMAP: u32 = 76;
 pub const EE_SCREENS_SEUNX_MINIMAP_REFRESH: u32 = 77;
 pub const EE_SCREENS_SEUNX_REDRAW_ALL: u32 = 78;
 pub const EE_SCREENS_SEUNX_ALL_DIRTY: u32 = 79;
-/// The tab p1's panel rectangle `And` the rectangle p2 into the rectangle *p0; the form's `DrawBackground(bitmap
-/// p2, the rectangle *p0, (0, 0, 255, 255), the panel)`; the panel's left,
-/// top, right, bottom set to f0; the panel added dirty to control p2's form.
-pub const EE_SCREENS_SEUNX_PANEL_AND: u32 = 80;
-pub const EE_SCREENS_SEUNX_DRAW_PANEL: u32 = 81;
 pub const EE_SCREENS_SEUNX_PANEL_LEFT: u32 = 83;
 pub const EE_SCREENS_SEUNX_PANEL_TOP: u32 = 84;
 pub const EE_SCREENS_SEUNX_PANEL_RIGHT: u32 = 85;
@@ -517,15 +512,6 @@ pub unsafe fn compose(
         EE_SCREENS_SEUN_OP_PLACE_UNIT => {
             let action = mk(x, EE_SCREENS_SEUNX_SEW_ACTION, p[0], 0, [0; 4], z);
             sew(SewCall::PlaceUnit(action, i[0]));
-            0
-        }
-        EE_SCREENS_SEUN_OP_DRAW => {
-            // the clipped panel (the original's local), written by the And, drawn
-            let mut clip = ee_base::math::types::GeRectangle::default();
-            let c = &mut clip as *mut ee_base::math::types::GeRectangle as usize;
-            if x(EE_SCREENS_SEUNX_PANEL_AND, [c, p[0], p[2]], &mut [0; 4], &mut [0.0; 4]) != 0 {
-                x(EE_SCREENS_SEUNX_DRAW_PANEL, [c, p[0], p[1]], &mut [0; 4], &mut [0.0; 4]);
-            }
             0
         }
         EE_SCREENS_SEUN_OP_DIRTY => {

@@ -348,10 +348,6 @@ pub(crate) fn form_floats(form: isize, call: F, f: &[f32]) {
 pub(crate) fn mgr_screen(m: usize) -> u32 {
     mgr_call(m as Cpp, M::Screen, 0, 0, 0) as u32
 }
-/// `form->GetManager()->GetScreen()`.
-pub(crate) fn form_screen(form: usize) -> u32 {
-    mgr_screen(mgr(form as Cpp) as usize)
-}
 /// `m->GetUITextureBitDepth()`.
 pub(crate) fn mgr_ui_depth(m: usize) -> u32 {
     mgr_call(m as Cpp, M::TextureBitDepth, 0, 0, 0) as u32

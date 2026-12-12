@@ -25,7 +25,7 @@ use crate::screens::editor_effects::*;
 use crate::screens::editor_instructions::*;
 use crate::screens::editor_object::*;
 use crate::screens::editor_trigger::*;
-use crate::screens::editor_tscreen::{EE_SCREENS_SETS_OP_DRAW, EE_SCREENS_SETS_OP_VIEW};
+use crate::screens::editor_tscreen::EE_SCREENS_SETS_OP_VIEW;
 use crate::screens::shells::EE_SCREENS_SKOP_SET_MODE;
 
 /// One statement: `x(op, p, i, f)`; the answer, i and f as the statement leaves them.
@@ -232,12 +232,6 @@ pub const EE_SCREENS_SETSX_MINIMAP: u32 = 437;
 pub const EE_SCREENS_SETSX_MINIMAP_REFRESH: u32 = 438;
 pub const EE_SCREENS_SETSX_REDRAW_ALL: u32 = 439;
 pub const EE_SCREENS_SETSX_ALL_DIRTY: u32 = 440;
-/// The editor form's `GetWasUIHidden()`; the rectangle p0 `And` the panel (0, 448, width - 1, 606) into the kept clip
-/// (whether they meet); the editor's `UIForm::DrawBackground(its panel background, the clip, 256 x 256, the
-/// panel)`.
-pub const EE_SCREENS_SETSX_WAS_UI_HIDDEN: u32 = 441;
-pub const EE_SCREENS_SETSX_CLIP_PANEL: u32 = 442;
-pub const EE_SCREENS_SETSX_DRAW_PANEL: u32 = 443;
 
 // ---------------------------------------------------------------- the statements: ee_screenscpp_searx (500..)
 /// The scenario's area i0 (found); an area p0's `GetName()`, `GetText()`, its rectangle's left, top, right, bottom
@@ -1301,15 +1295,6 @@ pub fn sets(x: &mut Trgx, op: u32, p: [usize; 3], i: &mut [i32; 4], _f: &mut [f3
     Some(match op {
         EE_SCREENS_SETS_OP_VIEW => {
             sets_view(x, p[0], i[0] != 0);
-            0
-        }
-        EE_SCREENS_SETS_OP_DRAW => {
-            // (the panel: the tab's +0x18)
-            if st(x, EE_SCREENS_SETSX_WAS_UI_HIDDEN, [0; 3], [0; 4]) == 0
-                && st(x, EE_SCREENS_SETSX_CLIP_PANEL, [p[1], 0, 0], [0; 4]) != 0
-            {
-                st(x, EE_SCREENS_SETSX_DRAW_PANEL, [0; 3], [0; 4]);
-            }
             0
         }
         _ => return None,

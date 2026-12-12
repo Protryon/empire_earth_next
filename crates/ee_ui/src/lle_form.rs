@@ -58,20 +58,6 @@ pub(crate) fn form_call<C: Cpp + ?Sized>(c: &mut C, h: &HostArgs) -> Option<isiz
             }) as isize
         }
         Op::FormLockNew => new_lock(c, 1743) as isize,
-        Op::FormBitmapTexSize => {
-            let screen = c.form_screen(form);
-            let texture = c.bitmap_texture(h.pa(), screen);
-            h.set_f(0, c.texture_width(texture) as f32);
-            let screen = c.form_screen(form);
-            let texture = c.bitmap_texture(h.pa(), screen);
-            h.set_f(1, c.texture_height(texture) as f32);
-            0
-        }
-        Op::FormBitmapSetTexCoords => {
-            let [u0, v0, u1, v1] = h.f4();
-            c.bitmap_set_uvs(h.pa(), u0, v0, u1, v0, u0, v1, u1, v1);
-            0
-        }
         _ => return None,
     })
 }

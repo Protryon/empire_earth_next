@@ -265,7 +265,6 @@ pub const EE_SCREENS_SEUN_CANCEL_WALL: u32 = 2001;
 pub const EE_SCREENS_SEUN_SHOW_CARGO: u32 = 13;
 pub const EE_SCREENS_SEUN_MOUSE_MOVE: u32 = 14;
 pub const EE_SCREENS_SEUN_SHOW_UNIT: u32 = 15;
-pub const EE_SCREENS_SEUN_DRAW: u32 = 16;
 /// Values: `GetLayer`, `GetSortMode`, the unit under the mouse, the placement flags (1 placing, 2 a wall, 4 a gate,
 /// 8 a held gate), the palette, sort and owner last listed; `GetRotationAngle` through `ee_screens_seun_angle`.
 pub const EE_SCREENS_SEUN_GET_LAYER: u32 = 20;
@@ -342,7 +341,6 @@ pub unsafe fn ee_screens_seun_call(tab: *const EeScreensSeUnit, what: u32, a: i3
         EE_SCREENS_SEUN_SHOW_CARGO => u.show_cargo(h, a != 0),
         EE_SCREENS_SEUN_MOUSE_MOVE => u.mouse_move(h, x, y),
         EE_SCREENS_SEUN_SHOW_UNIT => u.show_unit_status(h, p as usize),
-        EE_SCREENS_SEUN_DRAW => u.draw(h, p as usize),
         EE_SCREENS_SEUN_CANCEL_GATE => u.cancel_gate(h, p as usize),
         EE_SCREENS_SEUN_CANCEL_WALL => u.cancel_wall(h, p as usize),
         _ => {}

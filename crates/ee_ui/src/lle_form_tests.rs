@@ -38,25 +38,15 @@ fn hot_key_events_events_and_mouse_asks_pick_by_b() {
 }
 
 #[test]
-fn keys_lock_and_bitmap_draws() {
+fn keys_and_lock() {
     let mut fake = Fake::default();
     let mut f = [0.25, 0.5, 0.75, 1.0];
     run(&mut fake, Op::FormKeysFetch, [0; 4], &mut f);
     run(&mut fake, Op::FormLockNew, [0; 4], &mut f);
-    run(&mut fake, Op::FormBitmapSetTexCoords, [6, 0, 0, 0], &mut f);
     assert_eq!(
         fake.calls(),
         "form_fetch_tab_key()\nform_fetch_shift_key()\nlock_create(out)\n\
-         es_verify(1743, \"TSScheduler::CreateCriticalSection(theLock) == keseOK\")\n\
-         bitmap_set_uvs(6, 0.25, 0.5, 0.75, 0.5, 0.25, 1.0, 0.75, 1.0)"
-    );
-    let mut fake = Fake::default();
-    fake.answer("bitmap_texture", &[8, 8]).answer("texture_width", &[64]).answer("texture_height", &[32]);
-    run(&mut fake, Op::FormBitmapTexSize, [6, 0, 0, 0], &mut f);
-    assert_eq!(f[..2], [64.0, 32.0]);
-    assert_eq!(
-        fake.calls(),
-        "form_screen(256)\nbitmap_texture(6, 0)\ntexture_width(8)\nform_screen(256)\nbitmap_texture(6, 0)\ntexture_height(8)"
+         es_verify(1743, \"TSScheduler::CreateCriticalSection(theLock) == keseOK\")"
     );
     assert_eq!(run(&mut fake, Op::FormCtlType, [0; 4], &mut f), None);
 }

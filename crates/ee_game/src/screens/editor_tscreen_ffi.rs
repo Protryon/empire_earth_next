@@ -130,7 +130,6 @@ pub const EE_SCREENS_SETS_ENABLE: u32 = 22;
 pub const EE_SCREENS_SETS_UPDATE_KEYS: u32 = 23;
 pub const EE_SCREENS_SETS_MOUSE_MOVE: u32 = 24;
 pub const EE_SCREENS_SETS_REFRESH_SCREEN: u32 = 25;
-pub const EE_SCREENS_SETS_DRAW: u32 = 26;
 pub const EE_SCREENS_SETS_FINISH: u32 = 27;
 pub const EE_SCREENS_SETS_CHOOSE_ENTRY: u32 = 30;
 /// Reserve retired control indices and construct the five detail pages in order.
@@ -263,7 +262,7 @@ pub unsafe fn ee_screens_sets_call(
     a: u32,
     x: f32,
     y: f32,
-    p: *mut c_void,
+    _p: *mut c_void,
 ) {
     if tab.is_null() {
         return;
@@ -303,7 +302,6 @@ pub unsafe fn ee_screens_sets_call(
         EE_SCREENS_SETS_REFRESH_SCREEN => {
             t.when_selected(h, crate::screens::editor_tscreen::EE_SCREENS_SETS_SCREEN_REFRESH, 0.0, 0.0)
         }
-        EE_SCREENS_SETS_DRAW => t.draw(h, p as usize),
         EE_SCREENS_SETS_FINISH => t.finish(h),
         EE_SCREENS_SETS_CHOOSE_ENTRY => t.choose_entry(h, a),
         _ => {}

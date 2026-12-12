@@ -177,7 +177,6 @@ pub fn ee_screens_segr_call(g: *const EeScreensSeGroup, slot: i32, x: f32, y: f3
             let what = match slot {
                 EE_SCREENS_SEFM_GROUP_UPDATE => EE_SCREENS_SEUN_UPDATE,
                 EE_SCREENS_SEFM_GROUP_LEAVE => EE_SCREENS_SEUN_LEAVE,
-                EE_SCREENS_SEFM_GROUP_DRAW => EE_SCREENS_SEUN_DRAW,
                 EE_SCREENS_SEFM_GROUP_ENTER => EE_SCREENS_SEUN_ENTER,
                 EE_SCREENS_SEFM_GROUP_MOUSE_MOVE => EE_SCREENS_SEUN_MOUSE_MOVE,
                 _ => EE_SCREENS_SEUN_UPDATE_KEYS,
@@ -188,7 +187,6 @@ pub fn ee_screens_segr_call(g: *const EeScreensSeGroup, slot: i32, x: f32, y: f3
             let what = match slot {
                 EE_SCREENS_SEFM_GROUP_UPDATE => EE_SCREENS_SETS_UPDATE,
                 EE_SCREENS_SEFM_GROUP_LEAVE => EE_SCREENS_SETS_LEAVE,
-                EE_SCREENS_SEFM_GROUP_DRAW => EE_SCREENS_SETS_DRAW,
                 EE_SCREENS_SEFM_GROUP_DISABLE => EE_SCREENS_SETS_DISABLE,
                 EE_SCREENS_SEFM_GROUP_LOAD => EE_SCREENS_SETS_SHOW_SELECTION,
                 EE_SCREENS_SEFM_GROUP_ENTER => EE_SCREENS_SETS_ENTER,

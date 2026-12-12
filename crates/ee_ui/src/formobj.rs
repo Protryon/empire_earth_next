@@ -12,7 +12,7 @@
 //!
 //! The algorithms are rounds 1-9's: the focus walk and hit test (`form.rs`), the dirty rectangles and the open,
 //! close, copy and popup sequences (`form_state.rs`), the mouse pass (`mouse.rs`), the keyboard pass (`hotkey.rs`),
-//! the clipped text (`draw.rs`) and the tiles (`background.rs`); this object is their host.
+//! and the clipped text.
 //!
 //! **Threads.** The UI thread (the mouse and keyboard passes, the setters) and the graphics thread (`CopyData`, the
 //! draws) both reach the form, as they reached the C++ members, with no lock but the draw-background lock the
@@ -24,7 +24,6 @@ use core::ffi::{c_char, c_void};
 use std::collections::VecDeque;
 use std::sync::{Arc, Mutex};
 
-use crate::background::{self, FormTileHost};
 use crate::draw::{self, Clipping, TextDraw};
 use crate::form::{self, FormHost, HitHost};
 use crate::form_state::{self, intersects, DirtyRect, FormEvent, Handle, LifeHost, Lists, HIDDEN, SHOWN};
@@ -96,12 +95,6 @@ pub enum EeUiFormCall {
     /// high, each at most 0xffff), the group in `b`'s low 32 bits, always-fire above.
     AddHotKeyBuild = 24,
     ClearAllClipRectangles = 25,
-    /// `DrawBackground(bitmap a, f, location)`: the location's x and y float bits in `b` (low, high) -> the draw's.
-    DrawBitmap = 26,
-    /// Stages rectangle `a` (0..2) for `DrawTiles`.
-    StageRect = 27,
-    /// `DrawBackground(bitmap a, staged 0, staged 1, staged 2)` -> OK.
-    DrawTiles = 28,
     /// `DrawClippedText(f, text a, control b)` -> its result.
     DrawClippedText = 29,
     /// `GetAvailableIndex` -> the index, or -1 for false.
@@ -293,8 +286,6 @@ struct State {
     exclusive: bool,
     /// `AddHotKey`'s four events between `AddHotKeyEvents` and `AddHotKeyBuild`.
     pending_events: [isize; 4],
-    /// `DrawTiles`' three rectangles.
-    staged: [UiRect; 3],
     /// The mouse pass's six input entities.
     mouse_entities: [isize; 6],
 }
@@ -439,7 +430,6 @@ impl EeUiForm {
             use_gdi: false,
             exclusive: false,
             pending_events: [0; 4],
-            staged: [UiRect::default(); 3],
             mouse_entities: [0; 6],
         }
     }
@@ -854,27 +844,6 @@ impl EeUiForm {
             draw_all(&mut result);
         }
         result
-    }
-
-    /// `DrawBackground(bitmap, rect, location)`: the part of the bitmap's texture under the rectangle (one pixel wider
-    /// and taller) drawn at the location.
-    pub fn draw_bitmap(&self, bitmap: isize, rect: UiRect, location: UiPoint) -> isize {
-        let size = self.host.get_point(Op::FormBitmapTexSize, bitmap);
-        let (w, h) = (size.x, size.y);
-        let mut r = rect;
-        r.right += 1.0;
-        r.bottom += 1.0;
-        let (u0, v0) = (r.left / w, r.top / h);
-        let (u1, v1) = (r.right / w, r.bottom / h);
-        crate::geometry::bitmap_set_location(bitmap, location.x, location.y, || {
-            self.host.op_point(Op::BitmapSetLocation, bitmap, location)
-        });
-        let (sx, sy) = (r.width() / w, r.height() / h);
-        crate::geometry::bitmap_set_scale(bitmap, sx, sy, || {
-            self.host.op_f(Op::BitmapSetScale, bitmap, 0, 0, 0, &mut [sx, sy, 0.0, 0.0])
-        });
-        self.host.op_f(Op::FormBitmapSetTexCoords, bitmap, 0, 0, 0, &mut [u0, v0, u1, v1]);
-        self.op(Op::FormBitmapDraw, bitmap, 0)
     }
 
     pub fn draw_clipped_text(&self, r: UiRect, text: isize, control: isize) -> isize {
@@ -1427,15 +1396,6 @@ impl EeUiForm {
             }),
             C::AddHotKeyBuild => self.add_hot_key_build(a, b as u32, (b as u64 >> 32) != 0),
             C::ClearAllClipRectangles => self.with(|s| s.clips.clear()),
-            C::DrawBitmap => {
-                let p = UiPoint { x: f32::from_bits(b as u64 as u32), y: f32::from_bits((b as u64 >> 32) as u32) };
-                return self.draw_bitmap(a, rect, p);
-            }
-            C::StageRect => self.with(|s| s.staged[(a as usize).min(2)] = rect),
-            C::DrawTiles => {
-                let [r, d, t] = self.with(|s| s.staged);
-                background::form_tiles(&mut Tiles { f: self, bitmap: a }, r, d, t);
-            }
             C::DrawClippedText => return self.draw_clipped_text(rect, a, b),
             C::AvailableIndex => return self.available_index().map_or(-1, |i| i as isize),
             C::ControlById => return self.control_by_id(a as u32),
@@ -1574,18 +1534,6 @@ struct TextOut<'a> {
 impl TextDraw for TextOut<'_> {
     fn draw(&mut self, r: UiRect) -> i32 {
         self.f.op_rect(Op::FormTextDraw, self.text, r) as i32
-    }
-}
-
-/// The tiles of `DrawBackground(bitmap, rect, draw, tile)`: each piece through `DrawBackground(bitmap, piece, at)`.
-struct Tiles<'a> {
-    f: &'a EeUiForm,
-    bitmap: isize,
-}
-
-impl FormTileHost for Tiles<'_> {
-    fn draw(&mut self, piece: UiRect, location: (f32, f32)) {
-        self.f.draw_bitmap(self.bitmap, piece, UiPoint { x: location.0, y: location.1 });
     }
 }
 
@@ -2029,21 +1977,6 @@ pub unsafe fn ee_ui_form_add_hot_key(
         s.pending_events = [just_pressed as isize, pressed as isize, just_unpressed as isize, double_pressed as isize]
     });
     form.add_hot_key_build(crate::lle_form::ee_ui_form_pack_keys(key, m1, m2, m3), group, always);
-}
-
-/// `DrawBackground(bitmap, rectangle, draw rectangle, tile rectangle)`: the bitmap tiled -> OK.
-///
-/// # Safety
-/// `bitmap` is a live `GEBitmap`.
-pub unsafe fn ee_ui_form_draw_tiles(
-    form: &EeUiForm,
-    bitmap: *mut c_void,
-    rect: UiRect,
-    draw: UiRect,
-    tile: UiRect,
-) -> i32 {
-    background::form_tiles(&mut Tiles { f: form, bitmap: bitmap as isize }, rect, draw, tile);
-    0
 }
 
 /// The destructor: the events, hot keys, groups, backgrounds, database controls, poll, form manager and lock

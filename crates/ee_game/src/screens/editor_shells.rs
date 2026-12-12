@@ -8,7 +8,6 @@
 use core::cell::RefCell;
 use core::ffi::{c_char, c_void};
 
-use ee_base::math::types::GeRectangle;
 use ee_base::ustring::EeUWideStringObj;
 use ee_ui::direct::{self, Cpp};
 use ee_ui::rect::UiRect;
@@ -333,18 +332,7 @@ pub(crate) fn setnx(op: u32, p: [usize; 3], i: &[i32; 4], f: &[f32; 4]) -> Optio
     Some(0)
 }
 
-thread_local! {
-    /// The trigger tab's kept clip of its panel (`EE_SCREENS_SETSX_CLIP_PANEL`; was the C++'s `sSetsClip`).
-    static SETS_CLIP: core::cell::Cell<GeRectangle> =
-        const { core::cell::Cell::new(GeRectangle { bottom: 0.0, left: 0.0, right: 0.0, top: 0.0 }) };
-}
-
-/// The trigger tab's panel, (0, 448, 1023, 606) across the editor's width (issue #8).
-fn sets_panel() -> GeRectangle {
-    GeRectangle { bottom: 606.0, left: 0.0, right: crate::screens::editor_form::editor_width() - 1.0, top: 448.0 }
-}
-
-/// Trigger group and panel operations.
+/// Trigger group operations.
 pub(crate) fn setsx(op: u32, p: [usize; 3], i: &[i32; 4], _f: &[f32; 4]) -> Option<i32> {
     use crate::screens::editor_trigx::*;
     let t = p[0] as Cpp;
@@ -353,35 +341,6 @@ pub(crate) fn setsx(op: u32, p: [usize; 3], i: &[i32; 4], _f: &[f32; 4]) -> Opti
             let by_id = ee_ui::formobj::EeUiFormCall::EntityGroupById;
             let g = direct::form_call(t, by_id, i[0] as u32 as isize, 0);
             direct::group_call(g as Cpp, ee_ui::groupobj::EeUiEntityGroupCall::Enable, 0);
-        }
-        EE_SCREENS_SETSX_CLIP_PANEL => {
-            let (panel, mut clip) = (sets_panel(), SETS_CLIP.get());
-            // SAFETY: p0 a live rectangle
-            let r = unsafe { ee_base::math::ffi::ee_ge_rect_and(p[0] as *const GeRectangle, &panel, &mut clip) };
-            SETS_CLIP.set(clip);
-            return Some(r as i32);
-        }
-        EE_SCREENS_SETSX_DRAW_PANEL => {
-            use crate::screens::editor_form::EE_SCREENS_SEFM_PANEL_BACKGROUND;
-            let form = crate::screens::ui_objects::editor_form();
-            if let Some(o) = direct::form(form) {
-                let bg = crate::screens::editor_calls::sefm_get(
-                    crate::screens::editor_form_ffi::editor_rust() as usize,
-                    EE_SCREENS_SEFM_PANEL_BACKGROUND,
-                );
-                let ui = |r: GeRectangle| UiRect::new(r.left, r.top, r.right, r.bottom);
-                let (clip, panel) = (ui(SETS_CLIP.get()), ui(sets_panel()));
-                // SAFETY: the live editor form and its panel bitmap
-                unsafe {
-                    ee_ui::formobj::ee_ui_form_draw_tiles(
-                        &o,
-                        bg as *mut c_void,
-                        clip,
-                        UiRect::new(0.0, 0.0, 256.0, 256.0),
-                        panel,
-                    )
-                };
-            }
         }
         _ => return None,
     }
