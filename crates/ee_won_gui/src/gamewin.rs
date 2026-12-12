@@ -691,20 +691,21 @@ pub mod made {
     /// `GetNextEvent()`: one platform event, the queued events, the paint (platloop.rs), with the platform's wait,
     /// clock and sleep (`kLoopFns`, WindowManager.cpp's until R6 WON round 54).
     pub fn next_event(m: isize) {
-        pass(m, u32::MAX);
+        pass(m, u32::MAX, crate::platloop::EeWonPlatEventSource::Platform);
     }
 
-    /// One pass of the manager `m` over the events waiting now (no wait: the lobby driver's, from the game's pump):
-    /// the events handled, the queued ones processed, the paint; then its ended dialogs and its driven loop's end.
-    pub fn drive(m: isize) {
-        pass(m, 0);
+    /// One pass of the manager `m` (the lobby driver's, from the game's pump) over `event`, the platform event the
+    /// pump read and its screens did not take (none: none waiting): it handled, the queued ones processed, the
+    /// paint; then its ended dialogs and its driven loop's end.
+    pub fn drive(m: isize, event: Option<crate::platwm::EeWonPlatEvent>) {
+        pass(m, 0, crate::platloop::EeWonPlatEventSource::Given(event));
         if let Some(wm) = wm_obj(m) {
             wm.run_ended_dialogs();
             wm.run_ended_loop();
         }
     }
 
-    fn pass(m: isize, max_wait: u32) {
+    fn pass(m: isize, max_wait: u32, source: crate::platloop::EeWonPlatEventSource) {
         static LOOP_FNS: crate::platloop::EeWonPlatLoopFns = crate::platloop::EeWonPlatLoopFns {
             wait: crate::gamehost::plat::PlatWindowWaitEvent,
             now: ee_base::plat_core::time::PlatTimeMilliseconds64,
@@ -713,7 +714,7 @@ pub mod made {
         let s = of(m);
         let (Some(plat), Some(wm)) = (s.plat.clone(), s.wm.clone()) else { return };
         // SAFETY: its live parts, the platform's calls
-        unsafe { crate::platloop::ee_won_plat_wm_next_event(&plat, &LOOP_FNS, &wm, s.forward, max_wait) };
+        unsafe { crate::platloop::ee_won_plat_wm_next_event(&plat, &LOOP_FNS, &wm, s.forward, max_wait, source) };
     }
 }
 
@@ -919,8 +920,8 @@ pub fn driving() -> bool {
 }
 
 /// One driven pass of the game's window manager ([`made::drive`]).
-pub fn drive() {
-    made::drive(ee_won_wm_default() as isize);
+pub fn drive(event: Option<crate::platwm::EeWonPlatEvent>) {
+    made::drive(ee_won_wm_default() as isize, event);
 }
 
 /// The game's window manager's ended dialogs run ([`crate::wmobj::EeWonWm::run_ended_dialogs`]).

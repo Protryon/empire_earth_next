@@ -411,13 +411,13 @@ fn an_openers_triggers_and_open_event_are_kept() {
     // the lobby's load screen hangs its Load and Cancel on form 4's buttons, for that push only
     let mut nav = Nav::default();
     nav.push(ScreenId::InGameLoad, &[]);
-    nav.model_mut().unwrap().set_trigger(1, Hung { trigger: 0x3f0, event: 0x1a04 });
-    assert_eq!(nav.model_of(FORM_IN_GAME_LOAD).unwrap().trigger(1, 0x3f0), Some(0x1a04));
-    assert_eq!(nav.model_of(FORM_IN_GAME_LOAD).unwrap().trigger(1, 0x3ec), None);
+    nav.model_mut().unwrap().set_trigger(1, Trigger::ButtonUp, 0x1a04);
+    assert_eq!(nav.model_of(FORM_IN_GAME_LOAD).unwrap().trigger(1, Trigger::ButtonUp), Some(0x1a04));
+    assert_eq!(nav.model_of(FORM_IN_GAME_LOAD).unwrap().trigger(1, Trigger::DoubleClick), None);
     assert_eq!(nav.last_form(), Some(FORM_IN_GAME_LOAD));
     assert_eq!(nav.pop(&[]), Some(ScreenId::InGameLoad));
     nav.push(ScreenId::InGameLoad, &[]);
-    assert_eq!(nav.model_mut().unwrap().trigger(1, 0x3f0), None, "a new push, a new model");
+    assert_eq!(nav.model_mut().unwrap().trigger(1, Trigger::ButtonUp), None, "a new push, a new model");
     // its open event stays across pushes, as the form kept it, until its setter clears it
     nav.set_open_event(FORM_IN_GAME_LOAD, 0x1a0b);
     assert_eq!(nav.open_event(FORM_IN_GAME_LOAD), Some(0x1a0b));
@@ -426,4 +426,28 @@ fn an_openers_triggers_and_open_event_are_kept() {
     nav.set_open_event(FORM_IN_GAME_LOAD, 0);
     assert_eq!(nav.open_event(FORM_IN_GAME_LOAD), None);
     assert_eq!(Nav::default().last_form(), None);
+}
+
+#[test]
+fn an_in_game_overlay_is_drawn_over_the_main_game_form() {
+    // the chat log (form 29) pushed over the main game form (11, the toolkit's): drawn over it, its form id on top of
+    // the merged stack, popped back to the game; the model's label holds the log
+    const GAME: u32 = 11;
+    assert_eq!(model_backed(FORM_CHAT_LOG), Some(ScreenId::ChatLog));
+    let mut nav = Nav::default();
+    nav.push(ScreenId::MainMenu, &[]);
+    nav.push(ScreenId::ChatLog, &[GAME]);
+    assert_eq!(nav.top(&[GAME]), Some(ScreenId::ChatLog));
+    assert_eq!(nav.drawn(&[GAME]), vec![(ScreenId::ChatLog, 1)]);
+    assert_eq!(nav.merged(&[GAME]), vec![MAIN, GAME, FORM_CHAT_LOG]);
+    let model = nav.model_of(FORM_CHAT_LOG).unwrap();
+    model.label_append(1, b"  - a\n");
+    model.label_append(1, b"  - b\n");
+    assert_eq!(model.label(1), b"  - a\n  - b\n");
+    assert!(!model.label_centered(1));
+    model.set_label_centered(1, true);
+    assert!(model.label_centered(1));
+    assert_eq!(nav.pop(&[GAME]), Some(ScreenId::ChatLog));
+    assert_eq!(nav.top(&[GAME]), None);
+    assert_eq!(nav.merged(&[GAME]), vec![MAIN, GAME]);
 }

@@ -55,8 +55,19 @@ pub(crate) fn read_opened(screen: ScreenId, form: Cpp) -> OpenedTexts {
             let snap = file_picker::Snapshot::read(&mut host, file_picker::FilePickerKind::Scenario);
             OpenedTexts::FilePicker(file_picker::FilePickerKind::Scenario, snap)
         }
-        ScreenId::PauseMenu => OpenedTexts::PauseMenu(pause_menu::Texts::read(&mut host)),
-        ScreenId::ChatLog => OpenedTexts::ChatLog(chat_log::Texts::read(&mut host)),
+        // model-backed: its open set its buttons on the screen's model
+        ScreenId::PauseMenu => {
+            let model = super::super::with_nav_model(super::super::FORM_PAUSE_MENU, |m| m.clone()).unwrap_or_default();
+            OpenedTexts::PauseMenu(pause_menu::Texts::read(&mut host, &model))
+        }
+        // model-backed: the log's lines are its label's in the screen's model (its open event wrote them)
+        ScreenId::ChatLog => {
+            let (log, centered) = super::super::with_nav_model(super::super::FORM_CHAT_LOG, |m| {
+                (m.label(chat_log::CTL_LOG), m.label_centered(chat_log::CTL_LOG))
+            })
+            .unwrap_or_default();
+            OpenedTexts::ChatLog(chat_log::Texts::read(&mut host, &log, centered))
+        }
         ScreenId::PostGame => OpenedTexts::PostGame(Box::new(post_game::Texts::read(&mut host))),
         ScreenId::CivBuilder | ScreenId::CivName | ScreenId::CivSave | ScreenId::CivLoad => {
             OpenedTexts::CivBuilder(Box::new(read_civ_builder_snapshot(form_id_of(form))))
@@ -298,13 +309,6 @@ pub(crate) fn poll_screen(screen: ScreenId, form: Cpp) {
     }
 }
 
-/// Whether the toolkit `form`'s control `control` is shown (its display mode 1).
-#[cfg(not(test))]
-pub(crate) fn control_shown(form: Cpp, control: u32) -> bool {
-    let ctl = direct::control(form, control);
-    !ctl.is_null() && direct::with_fields(ctl, |f| f.mDisplayMode == 1).unwrap_or(false)
-}
-
 #[cfg(not(test))]
 struct LiveSplashHost(Cpp);
 
@@ -398,6 +402,23 @@ pub(in crate::iced_ui) fn nav_opened(screen: ScreenId) {
                 &mut host,
                 crate::screens::scenario_screens::EE_SCREENS_CS_OPEN,
             );
+        }
+        // the game paused, its buttons' texts, visibility, help strings and events, its Escape (the screen's model's)
+        ScreenId::PauseMenu => crate::screens::main_game_options_ffi::opened(),
+        // its hot keys, the player's recipients checked (hidden for an observer), the radios' events (the model's)
+        ScreenId::ChatInput => {
+            let mut host = crate::screens::menus_ffi::Form(std::ptr::null_mut(), std::ptr::null_mut());
+            crate::screens::chat_ffi::dispatch(&mut host, crate::screens::chat::EE_SCREENS_CH_OPEN);
+        }
+        // the players' rows: names, stances, check boxes, the pending tributes at 0, the buttons' events (the model's)
+        ScreenId::Diplomacy => {
+            let mut host = crate::screens::menus_ffi::Form(std::ptr::null_mut(), std::ptr::null_mut());
+            crate::screens::diplomacy_ffi::dispatch(&mut host, crate::screens::diplomacy::EE_SCREENS_DS_OPEN);
+        }
+        // the game paused, the log's lines into its label (the screen's model's)
+        ScreenId::ChatLog => {
+            let mut host = crate::screens::menus_ffi::Form(std::ptr::null_mut(), std::ptr::null_mut());
+            crate::screens::chat_ffi::dispatch(&mut host, crate::screens::chat::EE_SCREENS_CL_OPEN);
         }
         // the map backdrop, the buttons that apply, then the sound, the briefing or the start (the screen's model's):
         // the intro form's open event (its factory's)

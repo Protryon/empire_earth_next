@@ -50,7 +50,7 @@ pub mod ui_db;
 mod won;
 pub use won::lobby_covered;
 #[cfg(not(test))]
-pub use won::{drive_lobby, install_lobby_filter};
+pub use won::{drive_lobby, PumpedEvent};
 pub mod won_dialogs;
 pub mod won_internet;
 pub mod won_staging;
@@ -553,14 +553,11 @@ pub(crate) fn nav_click(form: u32, control: u32) -> Option<bool> {
     Some(true)
 }
 
-/// The toolkit's button trigger (`kControlTriggerButtonUp`).
-const TRIGGER_BUTTON_UP: u32 = 0x3f0;
-
 /// The event of control `control` of the model-backed `screen`: the one its opener hung on the button (its model's),
 /// else the one its form's factory made, in the game's state now.
 fn nav_control_event(screen: ScreenId, control: u32) -> Option<u32> {
     let form = screen.toolkit_form()?;
-    let hung = mailbox(|m| m.nav.model_of(form).and_then(|model| model.trigger(control, TRIGGER_BUTTON_UP)));
+    let hung = mailbox(|m| m.nav.model_of(form).and_then(|model| model.trigger(control, nav::Trigger::ButtonUp)));
     hung.or_else(|| nav::control_event(screen, control, game_state()))
 }
 
@@ -683,7 +680,9 @@ pub(crate) fn queue_nav_event(event: u32) {
 /// `clickevent`, EE-SIM's search): `None` when `form` is not that screen or no control has it.
 pub(crate) fn nav_event_control(form: u32, event: u32) -> Option<u32> {
     let screen = nav_top_screen(form)?;
-    nav::event_control(event, |control| nav_control_event(screen, control))
+    // the control its open hung the event on, else the first whose event it is
+    let hung = mailbox(|m| m.nav.model_of(form).and_then(|model| model.control_of_trigger(event)));
+    hung.or_else(|| nav::event_control(event, |control| nav_control_event(screen, control)))
 }
 
 /// The screen event `event` on form `form` when that is the model-backed top screen of all (the fixture's
@@ -699,6 +698,25 @@ pub(crate) fn nav_screen_event(form: u32, event: u32) -> bool {
 /// The screens' pop (`EE_SCREENS_OP_POP`): the top screen of all closes when it is a model-backed one -> true (the
 /// toolkit pops nothing); false when the toolkit's top form is the top.
 pub(crate) fn nav_pop() -> bool {
+    pop_screen(true)
+}
+
+/// [`nav_pop`] for a swap (`EE_SCREENS_OP_SWAP_FORM`, the UI thread's swap): the screen below is not activated, as
+/// the toolkit's `SwapForm` left the form below alone (the main game form's activation would resume the game the
+/// screen's opening paused, between the two screens).
+pub(crate) fn nav_pop_swapped() -> bool {
+    pop_screen(false)
+}
+
+/// `PopTo(form)` (the UI thread's 0x419 with a form) of the toolkit's top form: the model-backed screens over it
+/// close, the top first, as the toolkit's forms over it did. (When toolkit forms lie over it, their pops prune the
+/// screens over them.)
+pub(crate) fn nav_pop_over_toolkit() {
+    let toolkit = toolkit_stack();
+    while mailbox(|m| m.nav.top(&toolkit)).is_some() && pop_screen(true) {}
+}
+
+fn pop_screen(activate_below: bool) -> bool {
     let toolkit = toolkit_stack();
     match mailbox(|m| m.nav.pop(&toolkit)) {
         Some(screen) => {
@@ -721,9 +739,11 @@ pub(crate) fn nav_pop() -> bool {
             }
             // the screen below activated as `UIManager::Pop` activated the form below: a model-backed one's music, or
             // the toolkit's top form (the main game form resumes the game its leaving paused)
-            match mailbox(|m| m.nav.top(&toolkit)) {
-                Some(below) => play_row_music(below),
-                None => toolkit_top_call(crate::screens::shells::EE_SCREENS_SV_ACTIVATE),
+            if activate_below {
+                match mailbox(|m| m.nav.top(&toolkit)) {
+                    Some(below) => play_row_music(below),
+                    None => toolkit_top_call(crate::screens::shells::EE_SCREENS_SV_ACTIVATE),
+                }
             }
             true
         }
@@ -1240,9 +1260,10 @@ pub fn offer(event_type: u32, key: &PlatKeyData, mouse: &PlatMouseData, text: &P
     if !route.deliver {
         return false;
     }
-    if owns_keys && !focused {
-        if let Some(action) = mailbox(|m| m.stack.last().copied()).and_then(|top| hot_key_action(top, &event)) {
-            // a hot key of its form's: its event on the key's release, as the toolkit's hot keys
+    if owns_keys {
+        let top = mailbox(|m| m.stack.last().copied());
+        if let Some(action) = top.and_then(|top| hot_key_action(top, &event, focused)) {
+            // a hot key of its form's: its event in the key's slot (press or release), as the toolkit's hot keys
             mailbox(|m| m.outbox.push(action));
             return true;
         }
@@ -1251,14 +1272,44 @@ pub fn offer(event_type: u32, key: &PlatKeyData, mouse: &PlatMouseData, text: &P
     route.consume
 }
 
-/// The action of a hot key of the model-backed screen `screen` (what its form's hot keys did) for a key event.
-fn hot_key_action(screen: ScreenId, event: &Event) -> Option<actions::ScreenAction> {
-    let Event::Keyboard(iced_core::keyboard::Event::KeyReleased { key, modifiers, .. }) = event else { return None };
-    match screen {
-        ScreenId::MainMenu => main_menu::hot_key_event(key, *modifiers)
-            .map(|code| actions::ScreenAction::Menu(actions::MenuAction::MainGameEvent(code))),
+/// The action of a hot key of the model-backed screen `screen` (what its form's hot keys did) for a key event, with
+/// a text input of the screen focused or not (`focused`: the main menu's keys and Enter are the input's then).
+fn hot_key_action(screen: ScreenId, event: &Event, focused: bool) -> Option<actions::ScreenAction> {
+    use actions::{InGameAction, ScreenAction};
+    use iced_core::keyboard::{key::Named, Event as Key, Key as K};
+    match (screen, event) {
+        (ScreenId::MainMenu, Event::Keyboard(Key::KeyReleased { key, modifiers, .. })) if !focused => {
+            main_menu::hot_key_event(key, *modifiers)
+                .map(|code| ScreenAction::Menu(actions::MenuAction::MainGameEvent(code)))
+        }
+        // the hot keys its open added on the screen's model, which fire on the key's press: the pause menu's Escape
+        // (Return to Game), the chat input's Escape, Tab and Shift+Tab (the recipients) and Enter (sent)
+        (
+            ScreenId::PauseMenu | ScreenId::ChatInput,
+            Event::Keyboard(Key::KeyPressed { key: K::Named(named), modifiers, repeat: false, .. }),
+        ) => {
+            let key = match named {
+                Named::Escape => nav::HotKey::KEY_ESCAPE,
+                Named::Tab => nav::HotKey::KEY_TAB,
+                // a focused input's Enter is its submit (the line it holds sent with it)
+                Named::Enter if !focused => nav::HotKey::KEY_RETURN,
+                _ => return None,
+            };
+            let modifier = if modifiers.shift() { nav::HotKey::KEY_SHIFT } else { nav::HotKey::NO_MODIFIER };
+            let code = nav_hot_key(screen, key, modifier)?;
+            Some(match screen {
+                ScreenId::PauseMenu => ScreenAction::InGame(InGameAction::PauseMenuEvent(code)),
+                _ => ScreenAction::InGame(InGameAction::ChatInput(chat_input::Action::Event(code))),
+            })
+        }
         _ => None,
     }
+}
+
+/// The event of model-backed `screen`'s hot key on `key` with `modifier`, if the screen is up and has one.
+fn nav_hot_key(screen: ScreenId, key: u32, modifier: u32) -> Option<u32> {
+    let form = screen.toolkit_form()?;
+    mailbox(|m| m.nav.model_of(form).and_then(|model| model.hot_key(key, modifier)))
 }
 
 /// A keyboard, text or window event to the top screen; for a paste into its focused input (`focused`), the
@@ -1466,22 +1517,22 @@ pub fn fixture_splash_line(form: ee_ui::direct::Cpp) -> String {
     splash::fixture_line(&bridge::menus::read_splash_snapshot(form))
 }
 
-/// The toolkit's chat input `form` (`chat_input::FORM_CHAT_INPUT`): the fixture's `chat_input observer <0|1> radios
-/// <n>` line (the observer answer the screens read, and how many of the four recipient radios the toolkit shows).
+/// The chat input's fixture line, while it is the top screen: `chat_input observer <0|1> radios <n>` (the observer
+/// answer the screens read, and how many of the four recipient radios its open left shown on its model).
 #[cfg(not(test))]
-pub fn fixture_chat_input_line(form: ee_ui::direct::Cpp) -> String {
+pub fn fixture_chat_input_line() -> Option<String> {
     use crate::screens::chat::ChatHost;
-    let mut host = crate::screens::menus_ffi::Form(form, std::ptr::null_mut());
+    if nav_top_form() != Some(FORM_CHAT_INPUT) {
+        return None;
+    }
+    let mut host = crate::screens::menus_ffi::Form(std::ptr::null_mut(), std::ptr::null_mut());
     let observer = host.call(crate::screens::chat::EE_SCREENS_GAME_CH_OBSERVER, 0, 0, 0) != 0;
-    let radios = [chat_input::CTL_ALLY, chat_input::CTL_ALL, chat_input::CTL_ENEMY, chat_input::CTL_CUSTOM]
-        .into_iter()
-        .filter(|&c| bridge::menus::control_shown(form, c))
-        .count();
-    format!(
-        "chat_input observer {} radios {radios}
-",
-        u8::from(observer)
-    )
+    let radios = mailbox(|m| {
+        let model = m.nav.model_of(FORM_CHAT_INPUT)?;
+        let radios = [chat_input::CTL_ALLY, chat_input::CTL_ALL, chat_input::CTL_ENEMY, chat_input::CTL_CUSTOM];
+        Some(radios.into_iter().filter(|&c| model.shown(c) != Some(false)).count())
+    })?;
+    Some(format!("chat_input observer {} radios {radios}\n", u8::from(observer)))
 }
 
 /// The fixture's `iclick <form> <n>`: a left click at the centre of the top screen's probed widget `n`.

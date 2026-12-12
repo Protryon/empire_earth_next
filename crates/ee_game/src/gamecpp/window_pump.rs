@@ -87,10 +87,20 @@ pub fn pump() -> bool {
         {
             let _relock = Relock(section, depth);
             if ee_won_gui::gamewin::driving() {
-                // the WON lobby, driven from here (P3-6 step 3): the iced screens and the lobby's window manager
-                // take this pass's events (the lobby forwards the game window's own to the user interface)
-                crate::iced_ui::drive_lobby();
-                return false;
+                // the WON lobby, driven from here (P3-6 step 3): this pass's event offered to the iced screens, the
+                // rest the lobby window manager's (the lobby forwards the game window's own to the user interface)
+                if sys::PlatWindowPollEvent(&mut event) == 0 {
+                    crate::iced_ui::drive_lobby(None);
+                    return false;
+                }
+                let (key, mouse, text) = (event.data.key, event.data.mouse, event.data.text);
+                crate::iced_ui::drive_lobby(Some(crate::iced_ui::PumpedEvent {
+                    input: &event,
+                    key: &key,
+                    mouse: &mouse,
+                    text: &text,
+                }));
+                return true;
             }
             crate::iced_ui::pump_begin();
         }

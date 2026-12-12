@@ -11,7 +11,7 @@ use crate::screens::campaign_editor::{
     EE_SCREENS_CE_ASK_EDITOR, EE_SCREENS_CE_ASK_MAIN, EE_SCREENS_TEXT_CE_APPEND, EE_SCREENS_TEXT_CE_BG_EQUALS,
     EE_SCREENS_TEXT_CE_QUESTION, EE_SCREENS_TEXT_CE_TRANSLATE,
 };
-use crate::screens::chat::{EE_SCREENS_TEXT_CH_CHAT, EE_SCREENS_TEXT_CL_APPEND};
+use crate::screens::chat::EE_SCREENS_TEXT_CH_CHAT;
 use crate::screens::civ_choice::{EE_SCREENS_TEXT_PDCS_CIV_FILE, EE_SCREENS_TEXT_PDCS_CIV_NAME};
 use crate::screens::custom_campaign::{
     EE_SCREENS_TEXT_CAMPAIGN_BUILT_IN, EE_SCREENS_TEXT_CAMPAIGN_FILES, EE_SCREENS_TEXT_MESSAGE_NONE_FOUND,
@@ -234,10 +234,6 @@ pub(crate) fn put<C: Cpp + ?Sized>(c: &mut C, form: usize, which: u32, arg: u32,
             c.tp_ch_chat(t);
             0
         }
-        EE_SCREENS_TEXT_CL_APPEND => {
-            c.tp_cl_append(t);
-            0
-        }
         EE_SCREENS_TEXT_CAMPAIGN_NAME => {
             c.tp_campaign_name(t);
             0
@@ -457,7 +453,6 @@ mod tests {
             EE_SCREENS_TEXT_MESSAGE,
             EE_SCREENS_TEXT_MG_CHAT_LOG,
             EE_SCREENS_TEXT_CH_CHAT,
-            EE_SCREENS_TEXT_CL_APPEND,
             EE_SCREENS_TEXT_CAMPAIGN_NAME,
             EE_SCREENS_TEXT_CAMPAIGN_DESCRIPTION,
             EE_SCREENS_TEXT_CAMPAIGN_FIRST,
