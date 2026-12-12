@@ -1,13 +1,10 @@
 //! Live operations shared by the gameplay and editor forms and their manager.
 
-#![cfg_attr(test, allow(dead_code, unused_macros, unused_imports))]
-
 use core::ffi::c_void;
 
 use crate::obj::EeUiOp;
 
 /// Register the gameplay form before binding its shortcuts.
-#[cfg(not(test))]
 pub fn attach_hud(manager: usize, form: usize) {
     chains::mgr_add_form(manager, form);
 }
@@ -17,7 +14,6 @@ pub fn attach_hud(manager: usize, form: usize) {
 /// # Safety
 /// The caller supplies the live object for the selected table and the operation's live
 /// arguments. A non-null float buffer must contain four writable elements.
-#[cfg(not(test))]
 pub unsafe fn dispatch<const MANAGER: bool>(
     obj: *mut c_void,
     op: EeUiOp,
@@ -27,16 +23,6 @@ pub unsafe fn dispatch<const MANAGER: bool>(
     d: isize,
     f: *mut f32,
 ) -> isize {
-    if op == EeUiOp::FormEventCall {
-        // The manager retains queued events and a form retains its bindings.
-        // Form-only initialize and uninitialize markers carry no live operation.
-        if b == 1 {
-            chains::ref_release(a as usize);
-        } else if MANAGER || b == 2 {
-            chains::ref_reference(a as usize);
-        }
-        return 0;
-    }
     // SAFETY: the host supplies four writable floats or no buffer.
     let buf = if f.is_null() { &mut [][..] } else { unsafe { core::slice::from_raw_parts_mut(f, 4) } };
     let table = if MANAGER { manager } else { form };
@@ -48,7 +34,6 @@ pub unsafe fn dispatch<const MANAGER: bool>(
 macro_rules! tables {
     ($( $(#[$m:meta])* $name:ident { $( $op:ident => $kind:ident $sym:path, )* } )*) => {$(
         $(#[$m])*
-        #[cfg(not(test))]
         #[allow(clippy::too_many_arguments, unused_variables)]
         pub(crate) fn $name(
             o: *mut c_void,
@@ -71,13 +56,11 @@ macro_rules! tables {
 }
 
 /// The ops that were C++ chains of non-virtual forwarders, made through [`crate::direct`] (LLE/UI round 2, pass 2).
-#[cfg(not(test))]
 #[path = "lle_chains.rs"]
 pub(crate) mod chains;
 include!("lle_hosts_tables.rs");
 
 /// The manager's form calls (`b`: managerobj.rs F_OPEN .. F_DELETE) -> the call's result (0 for the void ones).
-#[cfg(not(test))]
 fn mgr_form_call(_o: *mut c_void, a: isize, b: isize, _c: isize, _d: isize, _f: &mut [f32]) -> isize {
     use crate::formobj::EeUiFormSlot as S;
     // the form a's once-virtual members by its kind (formobj.rs EeUiForm::virt), its clears, its delete (C++)
@@ -106,7 +89,6 @@ fn mgr_form_call(_o: *mut c_void, a: isize, b: isize, _c: isize, _d: isize, _f: 
 }
 
 /// The manager's form calls with a rectangle or a point in `f` (`b`: managerobj.rs R_RELAYOUT or R_MOUSE_LOCATION).
-#[cfg(not(test))]
 fn mgr_form_rect_call(_o: *mut c_void, a: isize, b: isize, _c: isize, _d: isize, f: &mut [f32]) -> isize {
     use crate::formobj::EeUiFormCall as F;
     // the form a's non-virtual calls (chains.rs), its virtual RelayoutForm a shim
@@ -134,7 +116,6 @@ fn mgr_form_rect_call(_o: *mut c_void, a: isize, b: isize, _c: isize, _d: isize,
 
 /// The input system's devices and entities (ee_base's: `gISKeyboard`, `gISMouse`, `ISEntity`), which the toolkit's
 /// C++ shims called (LLE/UI round 3).
-#[cfg(not(test))]
 pub(crate) mod input {
     use core::ffi::c_void;
 
@@ -160,7 +141,6 @@ pub(crate) mod input {
 // ---- the ops whose C++ shim was one call on a Rust object of another crate (LLE/UI round 2): Rust's own calls
 
 /// Timer for held hotkeys.
-#[cfg(not(test))]
 mod polls {
     use core::ffi::c_void;
     use ee_base::time::{self as t, EeTimePoll};
@@ -182,7 +162,6 @@ mod polls {
 }
 
 /// Form time and shared input operations.
-#[cfg(not(test))]
 mod own {
     use core::ffi::c_void;
 

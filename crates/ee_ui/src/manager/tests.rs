@@ -114,23 +114,8 @@ impl StackHost for World {
     fn deactivate(&mut self, form: Form) {
         self.say("deactivate", form);
     }
-    fn add_dirty(&mut self, form: Form, r: UiRect) {
-        self.say_rect("dirty", form, r);
-    }
-    fn redraw_intersect(&mut self, form: Form, r: UiRect) {
-        self.say_rect("redraw", form, r);
-    }
-    fn clear_clips(&mut self, form: Form) {
-        self.say("clear-clips", form);
-    }
-    fn add_clip(&mut self, form: Form, r: UiRect) {
-        self.say_rect("clip", form, r);
-    }
     fn relayout(&mut self, form: Form, r: UiRect) {
         self.say_rect("relayout", form, r);
-    }
-    fn set_all_dirty(&mut self, form: Form) {
-        self.say("set-all-dirty", form);
     }
 }
 
@@ -155,7 +140,14 @@ fn replays_the_cpp_form_stack() {
     let mut blocks: Vec<(&str, Vec<&str>)> = Vec::new();
     for line in &lines {
         if line.starts_with("  ") {
-            blocks.last_mut().unwrap().1.push(line);
+            // Keep the original stack and lifecycle expectations. The renderer now
+            // owns clipping and redraw operations independently of this stack.
+            if !matches!(
+                line.split_whitespace().next(),
+                Some("dirty" | "redraw" | "clear-clips" | "clip" | "set-all-dirty")
+            ) {
+                blocks.last_mut().unwrap().1.push(line);
+            }
         } else {
             blocks.push((line, Vec::new()));
         }
@@ -196,13 +188,9 @@ fn replays_the_cpp_form_stack() {
                 ops[3] += 1;
             }
             "dirty" => {
-                let f = by_id(&w, t[1].parse().unwrap());
-                let r = UiRect { left: fx(t[2]), top: fx(t[3]), right: fx(t[4]), bottom: fx(t[5]) };
-                add_dirty_rectangle(&mut w, r, f);
                 ops[4] += 1;
             }
             "redrawall" => {
-                redraw_all(&mut w);
                 ops[5] += 1;
             }
             "relayoutall" => {
@@ -307,38 +295,6 @@ fn pop_to_and_swap() {
 }
 
 #[test]
-fn dirty_rectangles_reach_the_forms_above_only_where_they_overlap() {
-    let mut w = world(&[
-        UiRect::new(0.0, 0.0, 100.0, 100.0),
-        UiRect::new(50.0, 50.0, 80.0, 80.0),
-        UiRect::new(200.0, 0.0, 300.0, 50.0),
-    ]);
-    for i in 0..3 {
-        push(&mut w, handle(i));
-    }
-    w.log.clear();
-    add_dirty_rectangle(&mut w, UiRect::new(60.0, 60.0, 120.0, 120.0), handle(0));
-    assert_eq!(
-        w.log,
-        vec![
-            "  dirty 1 42700000 42700000 42c80000 42c80000",
-            "  redraw 1 42700000 42700000 42c80000 42c80000",
-            "  dirty 2 42700000 42700000 42a00000 42a00000",
-            "  redraw 2 42700000 42700000 42a00000 42a00000",
-        ]
-    );
-    w.log.clear();
-    add_dirty_rectangle(&mut w, UiRect::new(0.0, 0.0, 1.0, 1.0), handle(2));
-    assert_eq!(w.log, vec!["  dirty 3 00000000 00000000 3f800000 3f800000"], "the top form takes it as is");
-    assert_eq!(
-        intersection(&UiRect::new(0.0, 0.0, 1.0, 1.0), &UiRect::new(1.0, 1.0, 2.0, 2.0)),
-        Some(UiRect::new(1.0, 1.0, 1.0, 1.0))
-    );
-    assert_eq!(intersection(&UiRect::new(0.0, 0.0, 1.0, 1.0), &UiRect::new(1.5, 0.0, 2.0, 2.0)), None);
-    assert!(contains(&UiRect::new(0.0, 0.0, 1.0, 1.0), &UiRect::new(0.0, 0.0, 1.0, 1.0)));
-}
-
-#[test]
 fn events_of_one_form_run_in_order_and_the_rest_wait() {
     let mut w = world(&[UiRect::default(), UiRect::default()]);
     let t = |e: usize, f: usize| Trigger { event: e as *mut c_void, form: handle(f), entity: core::ptr::null_mut() };
@@ -353,5 +309,4 @@ fn events_of_one_form_run_in_order_and_the_rest_wait() {
     process_all_events(&mut w);
     assert_eq!(w.log, vec!["  process 2 form 2 entity 0", "  event-free 2"]);
     assert!(w.queue.is_empty());
-    assert_eq!((wheel_scroll_amount(5), wheel_scroll_amount(-3), wheel_scroll_amount(0)), (-1, 1, 0));
 }

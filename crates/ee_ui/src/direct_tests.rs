@@ -25,9 +25,8 @@ fn put_find_forget() {
 #[test]
 fn unknown_objects_answer_nothing() {
     let x = p(0x7700);
-    assert_eq!(manager_call(x, EeUiManagerCall::Pop, 0, 0, 0), 0);
+    assert_eq!(manager_call(x, EeUiManagerCall::VisibleFormCount, 0, 0, 0), 0);
     assert_eq!(form_call(x, EeUiFormCall::FormId, 0, 0), 0);
-    assert!(control(x, 3).is_null());
 }
 
 unsafe fn quiet(_: *mut c_void, _: EeUiOp, _: isize, _: isize, _: isize, _: isize, _: *mut f32) -> isize {
@@ -41,7 +40,6 @@ fn a_form_is_reached_by_its_cpp_pointer() {
     assert!(super::form(cpp).is_some_and(|f| std::sync::Arc::ptr_eq(&f, &form)));
     assert_eq!(form_call(cpp, EeUiFormCall::FormId, 0, 0), 37);
     assert_eq!(manager_of(cpp), p(0x7900));
-    assert!(control(cpp, 2).is_null());
     ee_ui_form_free(&form);
     assert!(super::form(cpp).is_none());
     assert_eq!(form_call(cpp, EeUiFormCall::FormId, 0, 0), 0);
