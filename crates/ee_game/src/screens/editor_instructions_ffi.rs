@@ -9,8 +9,9 @@ const SOURCES: [(&[u8], &[u8]); 3] =
 
 pub(super) fn create(form: usize, index: &mut u32) -> SharedEditorModel {
     // Keep the original script indices of any controls constructed after this tab.
-    *index += 18;
     let model = super::editor_form_ffi::building_model(form);
+    model.lock().instructions_mut().first_index = *index;
+    *index += 18;
     for (dir, _) in SOURCES {
         if let Some(path) = native(&directory(dir)) {
             let _ = std::fs::create_dir_all(path);

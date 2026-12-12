@@ -94,6 +94,45 @@ fn object_radio(word: &str) -> Option<crate::screens::editor_object::ObjectMode>
     }
 }
 
+/// The Instructions controls retain their original script indices. Hints and History share the retail id 0x457.
+fn instruction_control(word: &str, first: u32) -> Option<u32> {
+    use crate::screens::editor_instructions::{HISTORY, LOCALIZATION};
+    use ee_render::gx::cformat::strtoul_0;
+    if let Some(index) = word.strip_prefix('%') {
+        return Some(match strtoul_0(index).checked_sub(first)? {
+            7 => 0x453,
+            8 => 0x455,
+            9 => 0x457,
+            10 => HISTORY,
+            11 => 0x44d,
+            12 => 0x44f,
+            13 => 0x451,
+            14 => 0x458,
+            15 => 0x459,
+            17 => LOCALIZATION,
+            _ => return None,
+        });
+    }
+    match strtoul_0(word) {
+        id @ (0x453 | 0x455 | 0x457 | HISTORY | LOCALIZATION | 0x44d | 0x44f | 0x451 | 0x458 | 0x459) => Some(id),
+        _ => None,
+    }
+}
+
+#[test]
+fn instructions_script_addresses_are_relative_to_the_tab() {
+    assert_eq!(instruction_control("0x453", 896), Some(0x453));
+    assert_eq!(instruction_control("0x455", 896), Some(0x455));
+    assert_eq!(instruction_control("%889", 896), None);
+    assert_eq!(instruction_control("%889", 880), Some(0x457));
+    assert_eq!(instruction_control("%906", 896), Some(crate::screens::editor_instructions::HISTORY));
+}
+
+#[cfg(not(test))]
+fn instruction_id(word: &str) -> Option<u32> {
+    instruction_control(word, super::sed_host::editor_snapshot().instructions.first_index)
+}
+
 fn object_number(word: &str) -> Option<crate::screens::editor_object::ObjectNumber> {
     use crate::screens::editor_object::ObjectNumber;
     match (word, strtoul_0(word)) {
@@ -1334,6 +1373,13 @@ pub fn step(w: &[String]) -> Step {
             let w2 = w.get(2).map_or("", |s| s.as_str());
             let text = if w2 == "-" { "" } else { w2 };
             #[cfg(not(test))]
+            if let Some(id) = instruction_id(w1) {
+                crate::screens::editor_form_ffi::update_model(x::editor(), |m| {
+                    m.instructions_mut().edit(id, text.as_bytes().to_vec());
+                });
+                return;
+            }
+            #[cfg(not(test))]
             if let Some(player) =
                 x::player_row_id(w1).and_then(crate::screens::editor_players::PlayerIdentity::name_row)
             {
@@ -1398,6 +1444,13 @@ pub fn step(w: &[String]) -> Step {
             hs(O::EditSetText, x::editor_control(w1), text);
         }),
         "buttonup" => Box::new(|_: &mut Vec<String>| {
+            #[cfg(not(test))]
+            if let Some(id @ (0x458 | 0x459)) = instruction_id(w1) {
+                return crate::screens::editor_instructions_ffi::localization_event(
+                    x::editor() as ee_ui::direct::Cpp,
+                    id == 0x458,
+                );
+            }
             if let Some(filter) = x::tech_filter(w1) {
                 return x::select_tech_filter(filter);
             }
@@ -1445,6 +1498,12 @@ pub fn step(w: &[String]) -> Step {
                 x::player_row_id(w1).and_then(crate::screens::editor_players::epochs::EpochField::by_id)
             {
                 return x::pick_epoch(field, l(2) as u32);
+            }
+            #[cfg(not(test))]
+            if let Some(i) = instruction_id(w1).and_then(crate::screens::editor_instructions::media_index) {
+                return crate::screens::editor_form_ffi::update_model(x::editor(), |m| {
+                    m.instructions_mut().files[i].pick(l(2) as usize);
+                });
             }
             if x::player_selector(w1) {
                 return x::choose_player(l(2) as usize);
@@ -1495,6 +1554,20 @@ pub fn step(w: &[String]) -> Step {
             h(O::ComboChange, b, &[]);
         }),
         "enter" => Box::new(|_: &mut Vec<String>| {
+            #[cfg(not(test))]
+            if let Some(id) = instruction_id(w1) {
+                // SetText and Load place the caret at the start, where a multiline Enter inserts a newline.
+                crate::screens::editor_form_ffi::update_model(x::editor(), |m| {
+                    if id != crate::screens::editor_instructions::LOCALIZATION {
+                        if let Some(bytes) = m.instructions.field(id) {
+                            let mut value = bytes.to_vec();
+                            value.insert(0, b'\n');
+                            m.instructions_mut().edit(id, value);
+                        }
+                    }
+                });
+                return;
+            }
             #[cfg(not(test))]
             if matches!(
                 object_number(w1),

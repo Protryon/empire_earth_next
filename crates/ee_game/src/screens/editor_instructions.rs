@@ -3,6 +3,7 @@
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub(crate) struct Instructions {
+    pub first_index: u32,
     pub files: [Media; 3],
     pub texts: [Vec<u8>; 4],
     pub localization: Vec<u8>,
