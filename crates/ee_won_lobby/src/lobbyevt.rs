@@ -31,14 +31,19 @@ use ee_won_net::ipobj::EeWonIpAddr;
 pub enum EeWonLobbyEvtKind {
     #[cfg(test)]
     AcceptClient = 0,
+    #[cfg(test)]
     Alert = 1,
+    #[cfg(test)]
     AnnounceClientLocation = 2,
+    #[cfg(test)]
     AnnounceFriend = 3,
     #[cfg(test)]
     FriendAction = 4,
+    #[cfg(test)]
     FriendChanged = 5,
     #[cfg(test)]
     GameAction = 6,
+    #[cfg(test)]
     GameChanged = 7,
     #[cfg(test)]
     JoinFriendsRoom = 8,
@@ -46,36 +51,54 @@ pub enum EeWonLobbyEvtKind {
     JoinGame = 9,
     #[cfg(test)]
     PingGame = 10,
+    #[cfg(test)]
     PlayerChanged = 11,
+    #[cfg(test)]
     PlayerTeamChanged = 12,
+    #[cfg(test)]
     ServerChanged = 13,
     #[cfg(test)]
     ClientAction = 14,
+    #[cfg(test)]
     GotHttpDocument = 15,
     ChangeDirectConnect = 16,
+    #[cfg(test)]
     ClientChanged = 17,
+    #[cfg(test)]
     ClientModerated = 18,
+    #[cfg(test)]
     GroupChanged = 19,
+    #[cfg(test)]
     GroupInvitation = 20,
+    #[cfg(test)]
     GroupJoinAttempt = 21,
+    #[cfg(test)]
     JoinedRoom = 22,
+    #[cfg(test)]
     RecvChat = 23,
     #[cfg(test)]
     SetRoomSpecFlags = 24,
+    #[cfg(test)]
     LoginInitStatus = 25,
+    #[cfg(test)]
     SetLoginFields = 26,
+    #[cfg(test)]
     QueryAccountResult = 27,
     Login = 28,
     GetLostPassword = 29,
     GetLostUserName = 30,
+    #[cfg(test)]
     LeftRoom = 31,
+    #[cfg(test)]
     SetChatInput = 32,
+    #[cfg(test)]
     ChatCommandError = 33,
     #[cfg(test)]
     CreateRoom = 34,
     #[cfg(test)]
     JoinRoom = 35,
     CreateAccount = 36,
+    #[cfg(test)]
     SyncGameList = 37,
     #[cfg(test)]
     JumpToRoom = 38,
@@ -87,8 +110,10 @@ pub enum EeWonLobbyEvtKind {
     #[cfg(test)]
     QueryServerGroups = 42,
     /// The EE game's slot changed (`EELobbySyncPlayerEvent`, R6 WON lobby and network round 37: its slot in `Value`).
+    #[cfg(test)]
     EELobbySyncPlayer = 43,
     /// The EE game's option changed (`EELobbySyncOptionEvent`: its option in `Value`).
+    #[cfg(test)]
     EELobbySyncOption = 44,
 }
 
@@ -99,51 +124,80 @@ pub enum EeWonLobbyEvtField {
     ChangeKind = 0,
     Client = 1,
     Accepted = 2,
+    #[cfg(test)]
     Kind = 3,
     Value = 4,
+    #[cfg(test)]
     Severity = 5,
+    #[cfg(test)]
     Text = 6,
+    #[cfg(test)]
     Server = 7,
+    #[cfg(test)]
     Room = 8,
+    #[cfg(test)]
     RoomId = 9,
+    #[cfg(test)]
     Handled = 10,
     Friend = 11,
+    #[cfg(test)]
     Location = 12,
     Action = 13,
     Game = 14,
     Flag = 15,
+    #[cfg(test)]
     Op = 16,
     RoomSpec = 17,
     RoomName = 18,
+    #[cfg(test)]
     ModerationKind = 19,
+    #[cfg(test)]
     Duration = 20,
+    #[cfg(test)]
     Comment = 21,
+    #[cfg(test)]
     Group = 22,
+    #[cfg(test)]
     GameName = 23,
+    #[cfg(test)]
     GameId = 24,
+    #[cfg(test)]
     Invite = 25,
+    #[cfg(test)]
     Clients = 26,
+    #[cfg(test)]
     ServerName = 27,
+    #[cfg(test)]
     GroupName = 28,
+    #[cfg(test)]
     ClientId = 29,
+    #[cfg(test)]
     Sender = 30,
+    #[cfg(test)]
     Target = 31,
+    #[cfg(test)]
     Flags = 32,
+    #[cfg(test)]
     Status = 33,
+    #[cfg(test)]
     Description = 34,
+    #[cfg(test)]
     AllowIgnore = 35,
     UserName = 36,
     Password = 37,
     Remember = 38,
     Email = 39,
     Newsletter = 40,
+    #[cfg(test)]
     Forced = 41,
+    #[cfg(test)]
     Command = 42,
     Address = 43,
     GroupId = 44,
     Month = 45,
     Day = 46,
     Year = 47,
+    #[cfg(test)]
     Games = 48,
     GameType = 49,
     #[cfg(test)]
@@ -191,30 +245,42 @@ pub fn layout(k: K) -> &'static [(F, Ty)] {
     match k {
         #[cfg(test)]
         K::AcceptClient => &[(F::Client, Ref), (F::Accepted, Int)],
+        #[cfg(test)]
         K::Alert => &[(F::Kind, Int), (F::Value, Int), (F::Severity, Int), (F::Text, Ref)],
+        #[cfg(test)]
         K::EELobbySyncPlayer | K::EELobbySyncOption => &[(F::Value, Int)],
+        #[cfg(test)]
         K::AnnounceClientLocation => {
             &[(F::Client, Ref), (F::Server, Ref), (F::Room, Ref), (F::RoomId, Int), (F::Handled, Int)]
         }
+        #[cfg(test)]
         K::AnnounceFriend => &[(F::ChangeKind, Int), (F::Friend, Ref), (F::Location, Int), (F::Handled, Int)],
         #[cfg(test)]
         K::FriendAction => &[(F::Action, Int), (F::Friend, Ref), (F::Value, Int)],
+        #[cfg(test)]
         K::FriendChanged => &[(F::ChangeKind, Int), (F::Friend, Ref)],
         #[cfg(test)]
         K::GameAction => &[(F::Action, Int), (F::Game, Ref)],
-        K::GameChanged | K::ChangeDirectConnect => &[(F::ChangeKind, Int), (F::Game, Ref)],
+        #[cfg(test)]
+        K::GameChanged => &[(F::ChangeKind, Int), (F::Game, Ref)],
+        K::ChangeDirectConnect => &[(F::ChangeKind, Int), (F::Game, Ref)],
         #[cfg(test)]
         K::JoinFriendsRoom => &[(F::Friend, Ref)],
         #[cfg(test)]
         K::JoinGame => &[(F::Game, Ref)],
         #[cfg(test)]
         K::PingGame => &[(F::Game, Ref), (F::Flag, Int)],
+        #[cfg(test)]
         K::PlayerChanged | K::PlayerTeamChanged => &[(F::ChangeKind, Int), (F::Client, Ref)],
+        #[cfg(test)]
         K::ServerChanged => &[(F::ChangeKind, Int), (F::Server, Ref)],
         #[cfg(test)]
         K::ClientAction => &[(F::Action, Int), (F::RoomSpec, Int), (F::Client, Ref)],
+        #[cfg(test)]
         K::GotHttpDocument => &[(F::Op, Ref)],
+        #[cfg(test)]
         K::ClientChanged => &[(F::ChangeKind, Int), (F::Client, Ref), (F::RoomSpec, Int)],
+        #[cfg(test)]
         K::ClientModerated => &[
             (F::Client, Ref),
             (F::RoomSpec, Int),
@@ -224,7 +290,9 @@ pub fn layout(k: K) -> &'static [(F, Ty)] {
             (F::Flag, Int),
             (F::Comment, Ref),
         ],
+        #[cfg(test)]
         K::GroupChanged => &[(F::ChangeKind, Int), (F::Server, Ref), (F::Group, Ref)],
+        #[cfg(test)]
         K::GroupInvitation => &[
             (F::Kind, Int),
             (F::GameName, Ref),
@@ -234,21 +302,30 @@ pub fn layout(k: K) -> &'static [(F, Ty)] {
             (F::Flag, Int),
             (F::Comment, Ref),
         ],
+        #[cfg(test)]
         K::GroupJoinAttempt => &[(F::Kind, Int), (F::Client, Ref), (F::Comment, Ref)],
+        #[cfg(test)]
         K::JoinedRoom => {
             &[(F::Clients, Ref), (F::ServerName, Ref), (F::GroupName, Ref), (F::ClientId, Int), (F::RoomSpec, Int)]
         }
+        #[cfg(test)]
         K::RecvChat => &[(F::Sender, Ref), (F::Target, Ref), (F::RoomSpec, Int), (F::Flags, Int), (F::Text, Ref)],
         #[cfg(test)]
         K::SetRoomSpecFlags => &[(F::Flags, Int)],
+        #[cfg(test)]
         K::LoginInitStatus => &[(F::Status, Ref), (F::Description, Ref), (F::AllowIgnore, Int), (F::Kind, Int)],
+        #[cfg(test)]
         K::SetLoginFields => &[(F::UserName, Ref), (F::Password, Ref), (F::Remember, Int)],
+        #[cfg(test)]
         K::QueryAccountResult => &[(F::Email, Ref), (F::Newsletter, Int)],
         K::Login => &[(F::UserName, Bytes), (F::Password, Bytes), (F::Remember, Int)],
         K::GetLostPassword => &[(F::UserName, Bytes)],
         K::GetLostUserName => &[(F::Email, Bytes)],
+        #[cfg(test)]
         K::LeftRoom => &[(F::RoomSpec, Int), (F::Forced, Int), (F::Flag, Int)],
+        #[cfg(test)]
         K::SetChatInput => &[(F::Command, Int), (F::Text, Ref), (F::RoomSpec, Int), (F::Handled, Int)],
+        #[cfg(test)]
         K::ChatCommandError => &[(F::Text, Ref)],
         #[cfg(test)]
         K::CreateRoom | K::QueryServerGroups => &[(F::Address, Addr)],
@@ -263,6 +340,7 @@ pub fn layout(k: K) -> &'static [(F, Ty)] {
             (F::Year, Int),
             (F::Newsletter, Int),
         ],
+        #[cfg(test)]
         K::SyncGameList => &[(F::Games, Ref)],
         #[cfg(test)]
         K::JumpToRoom => &[(F::RoomName, Ref), (F::GroupId, Int), (F::Address, Addr)],
