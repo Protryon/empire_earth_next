@@ -40,7 +40,7 @@ use crate::screens::editor_players::{
 use crate::screens::scenario_editor::{
     EE_SCREENS_SE_ALPHA_SORT, EE_SCREENS_SE_CENTER_CAMERA_ON_AREA, EE_SCREENS_SE_DEC_PRIORITY,
     EE_SCREENS_SE_DELETE_ENTRY, EE_SCREENS_SE_DUPLICATE_ENTRY, EE_SCREENS_SE_INC_PRIORITY, EE_SCREENS_SE_NEW_ENTRY,
-    EE_SCREENS_SE_NEW_PLAYER, EE_SCREENS_SE_OPEN_CIV_BUILDER, EE_SCREENS_SE_SHOW_TAB,
+    EE_SCREENS_SE_NEW_PLAYER, EE_SCREENS_SE_OPEN_CIV_BUILDER,
 };
 use help::HelpPopup;
 
@@ -1121,6 +1121,7 @@ pub enum Action {
     MoveTechnology(TechArrow),
     /// Dispatch a scenario editor screen event through `screens::scenario_editor_ffi::dispatch`.
     ScenarioEvent(u32),
+    ShowTriggerTab(super::editor_triggers::TriggerSubScreen),
     /// Trigger a toolkit control's `ButtonUp` on the live `EEUIFScenarioEditor` form.
     TriggerControl(u32),
     /// Select a line in a toolkit list box / combo box control on the live `EEUIFScenarioEditor` form.
@@ -1486,7 +1487,7 @@ impl EditorSubscreensScreen {
                     actions.push(Action::TriggerControl(CTL_TAB_BASE + tab));
                 }
                 if kind == SubscreenKind::Areas {
-                    actions.push(Action::ScenarioEvent(EE_SCREENS_SE_SHOW_TAB));
+                    actions.push(Action::ShowTriggerTab(super::editor_triggers::TriggerSubScreen::Areas));
                 }
                 actions
             }

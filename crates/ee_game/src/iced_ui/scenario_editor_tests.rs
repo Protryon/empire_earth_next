@@ -326,10 +326,13 @@ fn update_dispatches_tab_toolbar_brush_and_property_actions() {
     assert_eq!(screen.update(Message::SelectTab(EditorTab::Elevation)), vec![Action::TriggerControl(CTL_TAB_BASE + 1)]);
     assert_eq!(screen.snapshot().active_tab, EditorTab::Elevation);
 
-    // Areas switches to triggers tab + fires EE_SCREENS_SE_SHOW_TAB
+    // Open Triggers first so that Areas receives the page switch.
     assert_eq!(
         screen.update(Message::SelectTab(EditorTab::Areas)),
-        vec![Action::TriggerControl(CTL_TAB_BASE + 4), Action::ScenarioEvent(EE_SCREENS_SE_SHOW_TAB)]
+        vec![
+            Action::TriggerControl(CTL_TAB_BASE + 4),
+            Action::ShowTriggerTab(crate::iced_ui::editor_triggers::TriggerSubScreen::Areas)
+        ]
     );
 
     // Tech opens Civ Builder without leaving current tab

@@ -8,6 +8,7 @@
 
 /// The trigger tab's events (`EESEEvents.cpp`'s classes). The tab's buttons (`EESETriggerScreen`): the clicked tab,
 /// the list's pick, new, duplicate, delete, up, down, sort, the debug ids, a name or text box's Enter.
+#[cfg(test)]
 pub const EE_SCREENS_SE_SHOW_TAB: u32 = 0x2401;
 pub const EE_SCREENS_SE_SELECT_ENTRY: u32 = 0x2402;
 pub const EE_SCREENS_SE_NEW_ENTRY: u32 = 0x2403;
@@ -19,6 +20,7 @@ pub const EE_SCREENS_SE_ALPHA_SORT: u32 = 0x2408;
 pub const EE_SCREENS_SE_SHOW_DEBUG_IDS: u32 = 0x2409;
 pub const EE_SCREENS_SE_SELECT_NAME: u32 = 0x240a;
 /// The object screen (`EESETSObject`): its mode radios, its check boxes, its unit list's pick.
+#[cfg(test)]
 pub const EE_SCREENS_SE_OBJECT_DETAIL: u32 = 0x240b;
 // Only the historical event replay still dispatches toolkit tri-state changes.
 #[cfg(test)]
@@ -40,10 +42,13 @@ pub const EE_SCREENS_SE_CHANGE_EFFECT_TYPE: u32 = 0x2411;
 pub const EE_SCREENS_SE_CHANGE_EFFECT_ACTION: u32 = 0x2412;
 /// The trigger screen (`EESETSTrigger`): an and/or combo box, the condition timer's check box, the pairs' back and
 /// forward buttons, a remove button.
+#[cfg(test)]
 pub const EE_SCREENS_SE_TRIGGER_OPERATOR: u32 = 0x2413;
 #[cfg(test)]
 pub const EE_SCREENS_SE_TRIGGER_CONDITION_TIMER: u32 = 0x2414;
+#[cfg(test)]
 pub const EE_SCREENS_SE_TRIGGER_CHANGE_INDEX: u32 = 0x2415;
+#[cfg(test)]
 pub const EE_SCREENS_SE_TRIGGER_REMOVE: u32 = 0x2416;
 
 /// The editor form's own events and its tabs' (group 2): the player combo box's change, the camera's home rotation,
@@ -54,6 +59,7 @@ pub const EE_SCREENS_SE_NEW_PLAYER: u32 = 0x2420;
 pub const EE_SCREENS_SE_HOME_ROTATION: u32 = 0x2421;
 pub const EE_SCREENS_SE_OPEN_CIV_BUILDER: u32 = 0x2422;
 pub const EE_SCREENS_SE_LOAD_TRIGGERS_ONLY: u32 = 0x2423;
+#[cfg(test)]
 pub const EE_SCREENS_SE_ELEVATION_TOOL: u32 = 0x2424;
 pub const EE_SCREENS_SE_DISPLAY_EPOCH: u32 = 0x2425;
 pub const EE_SCREENS_SE_LOAD_SCENARIO: u32 = 0x2428;
@@ -68,6 +74,7 @@ pub const EE_SCREENS_SE_FIND_TEXT: u32 = 0x242e;
 // ---- the host's ops (ee_screenscpp_se on the event's form, the editor's, and entity)
 
 /// -> the entity's control id.
+#[cfg(test)]
 pub const EE_SCREENS_SE_OP_ENTITY_ID: u32 = 1;
 /// (method, arg) a call of the trigger tab (`EE_SCREENS_SE_TAB_*`).
 pub const EE_SCREENS_SE_OP_TAB: u32 = 2;
@@ -119,15 +126,19 @@ pub const EE_SCREENS_SE_OP_EFFECT_TYPE: u32 = 21;
 /// The effect screen's `ChangeEffectAction`.
 pub const EE_SCREENS_SE_OP_EFFECT_ACTION: u32 = 22;
 /// (control id) the trigger screen's `ChangeOperator`.
+#[cfg(test)]
 pub const EE_SCREENS_SE_OP_TRIGGER_OPERATOR: u32 = 23;
 /// (step: 0 conditions back, 1 forward, 2 effects back, 3 forward) the trigger screen's pair index.
+#[cfg(test)]
 pub const EE_SCREENS_SE_OP_TRIGGER_STEP: u32 = 24;
 /// (control id) the trigger screen's `RemoveEntry`.
+#[cfg(test)]
 pub const EE_SCREENS_SE_OP_TRIGGER_REMOVE: u32 = 25;
 /// -> the entity (a check box) checked.
 #[cfg(test)]
 pub const EE_SCREENS_SE_OP_CHECKED: u32 = 26;
 /// (control id, mode) the form's control of the id (`GetControlById`) shown or hidden.
+#[cfg(test)]
 pub const EE_SCREENS_SE_OP_SHOW: u32 = 27;
 
 /// The unit tab's `ReselectUnitType`.
@@ -141,8 +152,10 @@ pub const EE_SCREENS_SE_OP_OPEN_CIV_BUILDER: u32 = 31;
 /// The scenario manager loaded from "ScenarioTriggers.scn" (when it opens).
 pub const EE_SCREENS_SE_OP_LOAD_TRIGGERS: u32 = 32;
 /// (control id) -> the form's slider's range value.
+#[cfg(test)]
 pub const EE_SCREENS_SE_OP_RANGE: u32 = 33;
 /// (control id, value) the form's text label's number.
+#[cfg(test)]
 pub const EE_SCREENS_SE_OP_LABEL_NUMBER: u32 = 34;
 /// The player tab's `RebuildTechLists`.
 pub const EE_SCREENS_SE_OP_PLAYER_REBUILD_TECH: u32 = 35;
@@ -170,6 +183,7 @@ pub const EE_SCREENS_SE_ACTION_TEST: u32 = 1;
 pub const EE_SCREENS_SE_ACTION_EXIT: u32 = 2;
 
 /// The trigger tab's calls (`EE_SCREENS_SE_OP_TAB`'s method): `ShowTab(arg)`, then the argless ones.
+#[cfg(test)]
 pub const EE_SCREENS_SE_TAB_SHOW: u32 = 0;
 pub const EE_SCREENS_SE_TAB_SELECT_ENTRY: u32 = 1;
 pub const EE_SCREENS_SE_TAB_NEW_ENTRY: u32 = 2;
@@ -181,6 +195,7 @@ pub const EE_SCREENS_SE_TAB_ALPHA_SORT: u32 = 7;
 pub const EE_SCREENS_SE_TAB_SELECT_NAME: u32 = 8;
 
 // the editor's control ids (editor_ids.rs)
+#[cfg(test)]
 const SE_OBJECT_UNITS_RADIO: u32 = 0x834;
 #[cfg(test)]
 const SE_CONDITION_AMOUNT: u32 = 0x910;
@@ -192,31 +207,39 @@ const SE_CONDITION_OTHER_PLAYER: u32 = 0x92f;
 const SE_CONDITION_OTHER_ATTRIBUTE: u32 = 0x935;
 #[cfg(test)]
 const SE_TRIGGER_SECONDS_LABEL: u32 = 0x9cb;
+#[cfg(test)]
 const SE_TRIGGER_PREV_CONDITIONS: u32 = 0x9dc;
+#[cfg(test)]
 const SE_TRIGGER_NEXT_CONDITIONS: u32 = 0x9dd;
+#[cfg(test)]
 const SE_TRIGGER_PREV_EFFECTS: u32 = 0x9de;
+#[cfg(test)]
 const SE_TRIGGER_NEXT_EFFECTS: u32 = 0x9df;
 #[cfg(test)]
 const SE_TRIGGER_DURATION_BOX: u32 = 0x9e2;
+#[cfg(test)]
 const SE_ELEVATION_RAISE: u32 = 0x96;
+#[cfg(test)]
 const SE_ELEVATION_LOWER: u32 = 0x97;
+#[cfg(test)]
 const SE_ELEVATION_TITLE: u32 = 0x98;
+#[cfg(test)]
 const SE_ELEVATION_STRENGTH_TITLE: u32 = 0x99;
+#[cfg(test)]
 const SE_ELEVATION_SLIDER: u32 = 0x9d;
+#[cfg(test)]
 const SE_ELEVATION_STRENGTH_LABEL: u32 = 0x9f;
+#[cfg(test)]
 const SE_ELEVATION_LEVEL: u32 = 0xa0;
+#[cfg(test)]
 const SE_ELEVATION_STRENGTH_SLIDER: u32 = 0xa2;
+#[cfg(test)]
 const SE_HIDDEN: u32 = 0;
+#[cfg(test)]
 const SE_SHOWN: u32 = 1;
 
 /// The editor's C++ objects, one call each.
 pub trait SeHost {
-    /// The original form host updates the controls in order. A model-backed host
-    /// selects the tool directly and derives visibility and label text from it.
-    fn select_elevation_tool(&mut self) {
-        elevation_tool(self);
-    }
-
     fn call(&mut self, op: u32, a: u32, b: u32) -> u32;
     /// A text (`EE_SCREENS_SE_TEXT_*`).
     #[cfg(test)]
@@ -239,6 +262,7 @@ fn tab(h: &mut dyn SeHost, method: u32, arg: u32) {
 /// One of the editor's events; `None` for another form's. Every handler answers `kErrorOK`.
 pub fn dispatch(h: &mut dyn SeHost, event: u32) -> Option<i32> {
     match event {
+        #[cfg(test)]
         EE_SCREENS_SE_SHOW_TAB => {
             let id = h.call(EE_SCREENS_SE_OP_ENTITY_ID, 0, 0);
             tab(h, EE_SCREENS_SE_TAB_SHOW, id);
@@ -255,6 +279,7 @@ pub fn dispatch(h: &mut dyn SeHost, event: u32) -> Option<i32> {
             tab(h, EE_SCREENS_SE_TAB_SELECT_ENTRY, 0);
         }
         EE_SCREENS_SE_SELECT_NAME => tab(h, EE_SCREENS_SE_TAB_SELECT_NAME, 0),
+        #[cfg(test)]
         EE_SCREENS_SE_OBJECT_DETAIL => object_detail(h),
         #[cfg(test)]
         EE_SCREENS_SE_OBJECT_CHECK => {
@@ -295,6 +320,7 @@ pub fn dispatch(h: &mut dyn SeHost, event: u32) -> Option<i32> {
         EE_SCREENS_SE_CHANGE_EFFECT_ACTION => {
             h.call(EE_SCREENS_SE_OP_EFFECT_ACTION, 0, 0);
         }
+        #[cfg(test)]
         EE_SCREENS_SE_TRIGGER_OPERATOR => {
             let id = h.call(EE_SCREENS_SE_OP_ENTITY_ID, 0, 0);
             h.call(EE_SCREENS_SE_OP_TRIGGER_OPERATOR, id, 0);
@@ -305,6 +331,7 @@ pub fn dispatch(h: &mut dyn SeHost, event: u32) -> Option<i32> {
             h.call(EE_SCREENS_SE_OP_SHOW, SE_TRIGGER_DURATION_BOX, mode);
             h.call(EE_SCREENS_SE_OP_SHOW, SE_TRIGGER_SECONDS_LABEL, mode);
         }
+        #[cfg(test)]
         EE_SCREENS_SE_TRIGGER_CHANGE_INDEX => {
             let step = match h.call(EE_SCREENS_SE_OP_ENTITY_ID, 0, 0) {
                 SE_TRIGGER_PREV_CONDITIONS => Some(0),
@@ -317,6 +344,7 @@ pub fn dispatch(h: &mut dyn SeHost, event: u32) -> Option<i32> {
                 h.call(EE_SCREENS_SE_OP_TRIGGER_STEP, step, 0);
             }
         }
+        #[cfg(test)]
         EE_SCREENS_SE_TRIGGER_REMOVE => {
             let id = h.call(EE_SCREENS_SE_OP_ENTITY_ID, 0, 0);
             h.call(EE_SCREENS_SE_OP_TRIGGER_REMOVE, id, 0);
@@ -334,7 +362,8 @@ pub fn dispatch(h: &mut dyn SeHost, event: u32) -> Option<i32> {
         EE_SCREENS_SE_LOAD_TRIGGERS_ONLY => {
             h.call(EE_SCREENS_SE_OP_LOAD_TRIGGERS, 0, 0);
         }
-        EE_SCREENS_SE_ELEVATION_TOOL => h.select_elevation_tool(),
+        #[cfg(test)]
+        EE_SCREENS_SE_ELEVATION_TOOL => elevation_tool(h),
         EE_SCREENS_SE_DISPLAY_EPOCH => {
             h.call(EE_SCREENS_SE_OP_PLAYER_REBUILD_TECH, 0, 0);
         }
@@ -372,7 +401,8 @@ pub fn dispatch(h: &mut dyn SeHost, event: u32) -> Option<i32> {
 /// The elevation tab's tool radios: raise shows the elevation slider, lower the strength slider (each with the
 /// titles and the value label, the value 40 less the elevation, or 40 less four times the strength); level hides
 /// them all.
-fn elevation_tool(h: &mut (impl SeHost + ?Sized)) {
+#[cfg(test)]
+fn elevation_tool(h: &mut dyn SeHost) {
     const TITLES: [u32; 3] = [SE_ELEVATION_TITLE, SE_ELEVATION_STRENGTH_TITLE, SE_ELEVATION_STRENGTH_LABEL];
     let value = match h.call(EE_SCREENS_SE_OP_ENTITY_ID, 0, 0) {
         SE_ELEVATION_RAISE => {
@@ -406,6 +436,7 @@ fn elevation_tool(h: &mut (impl SeHost + ?Sized)) {
 }
 
 /// The C cast `(long)` of a float as x86-64 compiles it: toward zero, `i32::MIN` for NaN or out of range.
+#[cfg(test)]
 fn ftol(value: f32) -> i32 {
     if (-2_147_483_648.0..2_147_483_648.0).contains(&value) {
         value as i32
@@ -474,6 +505,7 @@ pub(crate) fn lookup_text(lines: u32, mut read: impl FnMut(u32, u32) -> Vec<u8>)
 
 /// The object screen's mode radios: picking units on the map or not; leaving map mode clears the editor's unit
 /// selection (the manager's form's and the event's form's, the same form) and the object's unit list.
+#[cfg(test)]
 fn object_detail(h: &mut dyn SeHost) {
     let id = h.call(EE_SCREENS_SE_OP_ENTITY_ID, 0, 0);
     set_object_mode(h, id == SE_OBJECT_UNITS_RADIO);

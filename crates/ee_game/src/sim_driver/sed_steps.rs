@@ -1768,9 +1768,8 @@ pub fn step(w: &[String]) -> Step {
             if strtoul_0(w1) == 0x89a {
                 #[cfg(not(test))]
                 {
-                    let mut form = crate::screens::menus_ffi::Form(x::editor() as _, std::ptr::null_mut());
                     crate::screens::scenario_editor_ffi::dispatch(
-                        &mut form,
+                        x::editor(),
                         crate::screens::scenario_editor::EE_SCREENS_SE_CENTER_CAMERA_ON_AREA,
                     );
                 }

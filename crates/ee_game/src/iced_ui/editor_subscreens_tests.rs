@@ -334,7 +334,10 @@ fn players_areas_instructions_groups_tech_dispatch_correctly() {
     // Areas subscreen
     assert_eq!(
         screen.update(Message::SelectSubscreen(SubscreenKind::Areas)),
-        vec![Action::TriggerControl(CTL_TAB_BASE + TAB_TRIGGERS), Action::ScenarioEvent(EE_SCREENS_SE_SHOW_TAB)]
+        vec![
+            Action::TriggerControl(CTL_TAB_BASE + TAB_TRIGGERS),
+            Action::ShowTriggerTab(crate::iced_ui::editor_triggers::TriggerSubScreen::Areas)
+        ]
     );
     assert_eq!(
         screen.update(Message::SelectAreaMode(AreaMode::TownTile)),
@@ -515,9 +518,9 @@ fn emitted_subscreen_events_are_valid_scenario_editor_events() {
     let mut host = FakeSubscreensHost::sample(0);
     let mut screen = EditorSubscreensScreen::new(synthetic_assets(), Snapshot::read(&mut host));
     let actions = screen.update(Message::SelectSubscreen(SubscreenKind::Areas));
-    assert!(actions.iter().any(
-        |a| matches!(a, Action::ScenarioEvent(ev) if *ev == crate::screens::scenario_editor::EE_SCREENS_SE_SHOW_TAB)
-    ));
+    assert!(actions
+        .iter()
+        .any(|a| matches!(a, Action::ShowTriggerTab(crate::iced_ui::editor_triggers::TriggerSubScreen::Areas))));
     let actions = screen.update(Message::CenterOnArea);
     assert!(actions.iter().any(|a| matches!(a, Action::ScenarioEvent(ev) if *ev == crate::screens::scenario_editor::EE_SCREENS_SE_CENTER_CAMERA_ON_AREA)));
 }

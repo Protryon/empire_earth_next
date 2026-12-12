@@ -540,17 +540,10 @@ impl MenuHost for Form {
         self.op(EE_SCREENS_OP_OPEN_EVENT, form, event, 0, 0);
     }
     fn edit_text(&mut self, control: u32) -> Vec<u8> {
-        // The scenario editor shares this host and still supplies a live form for its edit boxes.
-        if self.0.is_null() {
-            return crate::iced_ui::nav_edit_text(control);
-        }
-        self.get(EE_SCREENS_TEXT_EDIT, control)
+        crate::iced_ui::nav_edit_text(control)
     }
     fn set_edit_text(&mut self, control: u32, text: &[u8]) {
-        if self.0.is_null() {
-            return crate::iced_ui::nav_set_edit_text(control, text);
-        }
-        self.put(EE_SCREENS_TEXT_EDIT, control, text);
+        crate::iced_ui::nav_set_edit_text(control, text);
     }
     fn set_close_event(&mut self, form: u32, event: u32) {
         self.op(EE_SCREENS_OP_CLOSE_EVENT, form, event, 0, 0);
@@ -603,7 +596,7 @@ pub unsafe fn ee_screens_event(event: u32, form: *mut c_void, entity: *mut c_voi
     if let Some(result) = crate::screens::campaign_editor_ffi::dispatch(event) {
         return result;
     }
-    if let Some(result) = crate::screens::scenario_editor_ffi::dispatch(&mut host, event) {
+    if let Some(result) = crate::screens::scenario_editor_ffi::dispatch(form as usize, event) {
         return result;
     }
     if let Some(result) = crate::screens::splash_ffi::dispatch(&mut host, event) {

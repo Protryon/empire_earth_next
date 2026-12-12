@@ -86,7 +86,6 @@ mod real {
     pub(crate) const EE_SCREENS_SETS_DEC_PRIORITY: u32 = 5;
     pub(crate) const EE_SCREENS_SETS_DELETE_ENTRY: u32 = 6;
     pub(crate) const EE_SCREENS_SETS_DUPLICATE_ENTRY: u32 = 7;
-    pub(crate) const EE_SCREENS_SETS_SHOW_TAB: u32 = 8;
     pub(crate) const EE_SCREENS_SETS_INC_PRIORITY: u32 = 16;
     pub(crate) const EE_SCREENS_SETS_NEW_ENTRY: u32 = 18;
     pub(crate) const EE_SCREENS_SETS_SELECT_NAME: u32 = 20;
