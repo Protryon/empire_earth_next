@@ -3,7 +3,7 @@ use super::scroll::{ListScroll, ListScrollCall, ListTrack};
 use crate::screens::editor_players::tech::{Lists, Side, TechList};
 
 fn track(side: Side) -> ListTrack {
-    ListTrack { x: if side == Side::Enabled { 471 } else { 771 }, y: 77, height: 443, shown: TechList::SHOWN }
+    ListTrack { x: if side == Side::Enabled { 474 } else { 774 }, y: 77, height: 443, shown: TechList::SHOWN }
 }
 
 pub(crate) fn window(list: &TechList, side: Side) -> ListScroll {
@@ -26,9 +26,9 @@ fn both_lists_scroll_independently_and_preserve_selection() {
     scroll(&mut lists, Wheel { control, by: 1 });
     assert_eq!(lists[0].top, 1);
     scroll(&mut lists, Release { control, x: 480, y: 425 });
-    assert_eq!(lists[0].top, 27);
+    assert_eq!(lists[0].top, 26);
     scroll(&mut lists, Drag { control, x: 480, y: 540 });
-    assert_eq!(lists[0].top, 33);
+    assert_eq!(lists[0].top, 34);
     assert_eq!(lists[0].selected, Some(0));
     assert_eq!(lists[1].top, 0);
     assert!(window(&lists[1], Side::Disabled).thumb.is_none());

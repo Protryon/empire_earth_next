@@ -19,7 +19,8 @@ pub struct ClassRow {
 }
 
 impl UnitClasses {
-    pub const SHOWN: usize = (480 - 6) / 11;
+    // List rows use the font height plus one design pixel.
+    pub const SHOWN: usize = (480 - 6) / 12;
     pub fn new(mut rows: Vec<ClassRow>, sort: UnitSort) -> Self {
         rows.sort_by(|a, b| a.rank.cmp(&b.rank).then_with(|| a.name.cmp(&b.name)));
         let selected = (!rows.is_empty()).then_some(0);
