@@ -293,3 +293,15 @@ fn model_picks_publish_terrain_and_colour_without_reading_controls() {
         assert_eq!(TerrainPaintMode::from_radio(mode.control_id()), Some(mode));
     }
 }
+
+#[test]
+fn palette_follows_the_paint_tables_instead_of_control_handles() {
+    let mut t = tab(&mut Rec::new());
+    t.load_palette(|table| (format!("{table:x}"), String::new()), |table| vec![[table as f32; 3]]);
+    assert_eq!(t.entries.iter().map(|(name, _)| name.as_str()).collect::<Vec<_>>(), ["100", "200", "300"]);
+    assert_eq!(t.ramps, [vec![[16.0; 3]], vec![[32.0; 3]], vec![[48.0; 3]]]);
+    t.pick_type(&mut Rec::new(), 0);
+    let selection = t.model.lock().terrain;
+    assert_eq!(t.entries[selection.kind.unwrap() as usize].0, "100");
+    assert_eq!(t.ramps[selection.colour.unwrap() as usize], [[32.0; 3]]);
+}

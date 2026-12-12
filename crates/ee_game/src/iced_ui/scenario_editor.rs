@@ -13,6 +13,8 @@
 //! All state reads go through [`ScenarioEditorHost`] and all actions dispatch through `screens::scenario_editor_ffi` or
 //! safe toolkit control triggers — never `with_world_mut`, pure safe Rust.
 
+pub(crate) mod terrain_scroll;
+
 use ee_iced::{
     toggle_tree_node, EditorWidgetSkin, Element, FlatButton, FlatButtonSkin, HudMinimap, PaletteItem, ProbeWrap,
     PropertyChange, PropertyGrid, PropertyRow, PropertyValue, Rgba, TreeNode, TreeView, UiRenderer,
@@ -389,11 +391,11 @@ pub trait ScenarioEditorHost {
     fn brush_size(&mut self) -> usize {
         (0..BRUSH_SIZE_COUNT).find(|&i| self.is_checked(CTL_BRUSH_BASE + i as u32)).unwrap_or(0)
     }
-    /// Live `(name, category)` pairs from `EESEUITerrainTypeLB` (`dbterrain` + `dbterraintype`).
+    /// Sorted terrain names and categories (`dbterrain` + `dbterraintype`).
     fn terrain_entries(&mut self) -> Vec<(String, String)> {
         self.list_lines(CTL_TERRAIN_TYPE_LIST).into_iter().map(|name| (name, String::new())).collect()
     }
-    /// Live terrain color ramps from `EESEUITerrainColorLB` (`dbterraincolor`).
+    /// Terrain colour ramps (`dbterraincolor`).
     fn terrain_color_ramps(&mut self) -> Vec<Vec<[f32; 3]>> {
         Vec::new()
     }
@@ -565,12 +567,9 @@ impl Snapshot {
         } else {
             TerrainPaintMode::Terrain
         };
-        let terrain_mode_labels = [
-            ctl_or_str(host, CTL_TERRAIN_PAINT, IDS_SE_TERRAIN),
-            ctl_or_str(host, CTL_TERRAIN_BULLDOZER, IDS_BULLDOZER),
-        ];
-        let terrain_type_header = ctl_or_str(host, CTL_TERRAIN_TYPE_LABEL, IDS_TERRAIN_TYPE);
-        let terrain_color_header = ctl_or_str(host, CTL_TERRAIN_COLOR_LABEL, IDS_TERRAIN_COLOR);
+        let terrain_mode_labels = [tr(host, IDS_SE_TERRAIN), tr(host, IDS_BULLDOZER)];
+        let terrain_type_header = tr(host, IDS_TERRAIN_TYPE);
+        let terrain_color_header = tr(host, IDS_TERRAIN_COLOR);
         let terrain_palette: Vec<PaletteItem> = host
             .terrain_entries()
             .into_iter()

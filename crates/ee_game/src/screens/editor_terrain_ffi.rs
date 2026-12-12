@@ -122,10 +122,33 @@ pub unsafe fn ee_screens_setn_new(
 ) -> Arc<TerrainTab> {
     let mut next = unsafe { *index };
     let model = crate::screens::editor_form_ffi::building_model(form as usize);
-    let t =
+    let mut t =
         TerrainTab::new(&mut Host, tab as usize, form as usize, scroll as usize, brushes as usize, &mut next, model);
+    t.load_palette(terrain_entry, colour_ramp);
     unsafe { *index = next };
     Arc::new(t)
+}
+
+fn terrain_entry(table: usize) -> (String, String) {
+    use ee_data::tables::{ee_data_list_count, ee_data_list_get, EeDataList::TerrainTypes};
+    let resource = |id: i32| {
+        ee_base::util::strings::resource_string_for_get(id as u16)
+            .map(|b| String::from_utf8_lossy(&b).trim_end_matches('\0').to_owned())
+    };
+    let terrain = crate::gamecpp::records::terrain(table);
+    let Some(name) = resource(terrain.mNameID) else { return Default::default() };
+    let index = terrain.mTerrainType as usize;
+    let category = (index < ee_data_list_count(TerrainTypes))
+        .then(|| ee_data_list_get(TerrainTypes, index))
+        .filter(|p| !p.is_null())
+        .and_then(|p| resource(crate::gamecpp::records::terrain_type(p as usize).mNameID))
+        .unwrap_or_default();
+    (name, category)
+}
+
+fn colour_ramp(table: usize) -> Vec<[f32; 3]> {
+    let ty = crate::gamecpp::records::terrain_type(table);
+    (ty.mFirstColor..=ty.mLastColor).map(|i| crate::gamecpp::db_media::terrain_color_at(i as u32)).collect()
 }
 
 /// The destructor: every control deleted (the original's order), the previews released, the object freed.
@@ -186,10 +209,14 @@ pub unsafe fn ee_screens_sebr_build(
     }
 }
 
+pub(crate) fn active_tab() -> Option<Arc<TerrainTab>> {
+    let group = crate::screens::editor_form_ffi::editor_handle(crate::screens::editor_form::EE_SCREENS_SEFM_GROUP + 2);
+    crate::screens::editor_groups_ffi::terrain_tab(group)
+}
+
 /// Select a row without synthesizing a toolkit list event.
 pub(crate) fn pick_terrain(row: u32, colour: bool) {
-    let group = crate::screens::editor_form_ffi::editor_handle(crate::screens::editor_form::EE_SCREENS_SEFM_GROUP + 2);
-    if let Some(tab) = crate::screens::editor_groups_ffi::terrain_tab(group) {
+    if let Some(tab) = active_tab() {
         if colour {
             tab.pick_colour(row);
         } else {
