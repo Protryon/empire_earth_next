@@ -743,11 +743,6 @@ pub(crate) fn dispatch_editor_subscreens_action(form: Cpp, action: editor_subscr
 }
 
 #[cfg(not(test))]
-pub(crate) fn is_editor_triggers_tab_active(form: Cpp) -> bool {
-    scenario_editor::ScenarioEditorHost::active_tab_index(&mut LiveScenarioEditorHost(form)) == 4
-}
-
-#[cfg(not(test))]
 struct LiveEditorTriggersHost(Cpp, crate::screens::editor_form::EditorModel);
 
 #[cfg(not(test))]
