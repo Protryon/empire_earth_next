@@ -16,9 +16,8 @@ use crate::gameprv::{
 };
 use crate::hostops::rc;
 use crate::lobbyconf::{self, EeWonLobbyConfNum};
-use crate::lobbyevt::{self, EeWonLobbyEvtField as EF, EeWonLobbyEvtKind as EK};
+use crate::lobbyevt::{self, EeWonLobbyEvtField as EF};
 use crate::lobbyhost::{ee_won_lobby_sink, EeWonLobbyOp, EeWonLobbyResult};
-use crate::lobbyids;
 use crate::lobbyprv::{self, ee_won_lobbyprv_my_address, ee_won_lobbyprv_tou_newer};
 use crate::lobbytext;
 use crate::logics::{ee_won_pingop_body, EeWonLogicOp};
