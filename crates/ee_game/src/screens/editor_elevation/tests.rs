@@ -96,3 +96,15 @@ fn elevation_tools_keep_separate_ranges_and_hide_both_for_paths() {
     state.tool = ElevationTool::Hills;
     assert_eq!(state.value(), 32);
 }
+
+#[test]
+fn model_panel_only_owns_the_world_canvas() {
+    let mut h = Rec::default();
+    let mut index = 38;
+    let tab = ElevationTab::canvas(&mut h, 0x50, [0x60, 0], &mut index);
+    assert_eq!(index, 39);
+    tab.destroy(&mut h);
+    assert_eq!(h.log.len(), 2);
+    assert!(h.log[0].starts_with(&format!("{EE_SCREENS_SEEL_OP_PAINT} ix 38")));
+    assert!(h.log[1].starts_with(&format!("{EE_SCREENS_SEPL_OP_DELETE} {:#x}", tab.paint)));
+}

@@ -561,6 +561,9 @@ fn objects(op: u32, p: [usize; 3], i: &mut [i32; 4], f: &[f32; 4]) -> Option<i32
             EE_SCREENS_SEFMX_INDEX_SET => SEFX_INDEX.store(i[0] as u32, Ordering::Relaxed),
             EE_SCREENS_SEFMX_INDEX_GET => return Some(SEFX_INDEX.load(Ordering::Relaxed) as i32),
             EE_SCREENS_SEFMX_NEW_BRUSH_GROUP => {
+                if crate::screens::editor_form_ffi::model_panels() {
+                    return Some(out(i, 0));
+                }
                 use crate::screens::editor_seplx::{ee_screens_sebr_group_new, EeScreensSeBrushGroup};
                 let model = crate::screens::editor_form_ffi::building_model(p[1]);
                 let g = Box::into_raw(Box::new(EeScreensSeBrushGroup { model, ..Default::default() }));

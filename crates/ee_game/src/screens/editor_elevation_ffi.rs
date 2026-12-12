@@ -35,7 +35,11 @@ pub fn ee_screens_seel_new(
     brushes: *mut c_void,
     index: &mut u32,
 ) -> Arc<ElevationTab> {
-    Arc::new(ElevationTab::new(&mut Host, form as usize, scroll as usize, brushes as usize, index))
+    Arc::new(if super::editor_form_ffi::model_panels() {
+        ElevationTab::canvas(&mut Host, form as usize, [scroll as usize, brushes as usize], index)
+    } else {
+        ElevationTab::new(&mut Host, form as usize, scroll as usize, brushes as usize, index)
+    })
 }
 
 /// The destructor: every control deleted (the original's order), the object freed.

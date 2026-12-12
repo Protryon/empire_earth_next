@@ -305,3 +305,22 @@ fn palette_follows_the_paint_tables_instead_of_control_handles() {
     assert_eq!(t.entries[selection.kind.unwrap() as usize].0, "100");
     assert_eq!(t.ramps[selection.colour.unwrap() as usize], [[32.0; 3]]);
 }
+
+#[test]
+fn model_panel_loads_and_unloads_the_selected_terrain_without_preview_controls() {
+    let mut h = Rec::new();
+    let mut index = 20;
+    let mut t = TerrainTab::from_tables(&mut h, 0x50, SharedEditorModel::default());
+    t.add_canvas(&mut h, [0x60, 0, 0xabc], &mut index);
+    assert_eq!(index, 21);
+    assert_eq!(t.sets, [1, 0, 0]);
+    assert_eq!(t.model.lock().terrain.colour, Some(1));
+    t.enter(&mut h);
+    t.leave(&mut h);
+    t.destroy(&mut h);
+    assert_eq!(h.log.len(), 4);
+    assert!(h.log[0].starts_with(&format!("{EE_SCREENS_SETN_OP_PAINT} [20,")));
+    assert!(h.log[1].starts_with(&format!("{EE_SCREENS_SETN_OP_POST} 0x50 0x0 [{LOAD}, 7,")));
+    assert!(h.log[2].starts_with(&format!("{EE_SCREENS_SETN_OP_POST} 0x50 0x0 [{UNLOAD}, 7,")));
+    assert!(h.log[3].starts_with(&format!("{EE_SCREENS_SEPL_OP_DELETE} {:#x}", t.paint)));
+}

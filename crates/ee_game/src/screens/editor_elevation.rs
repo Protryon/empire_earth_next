@@ -208,13 +208,17 @@ pub struct ElevationTab {
 }
 
 impl ElevationTab {
-    /// The constructor on `form` from the control index `index` (advanced); `scroll` and `brushes` the form's.
-    pub fn new<H: SeplHost + ?Sized>(h: &mut H, form: usize, scroll: usize, brushes: usize, index: &mut u32) -> Self {
+    pub(crate) fn canvas<H: SeplHost + ?Sized>(h: &mut H, form: usize, pair: [usize; 2], index: &mut u32) -> Self {
         let mut t = ElevationTab { form, ..Default::default() };
-        let pair = [scroll, brushes];
         t.paint = make(h, EE_SCREENS_SEEL_OP_PAINT, form, pair.as_ptr() as usize, *index, [0.0; 4]).0;
         *index += 1;
 
+        t
+    }
+
+    /// The constructor on `form` from the control index `index` (advanced); `scroll` and `brushes` the form's.
+    pub fn new<H: SeplHost + ?Sized>(h: &mut H, form: usize, scroll: usize, brushes: usize, index: &mut u32) -> Self {
+        let mut t = Self::canvas(h, form, [scroll, brushes], index);
         let radio = |id: u32, string: u32, y: f32, on: bool| {
             EeScreensSeplCtl::new(EE_SCREENS_SEPL_RADIO, id, 130.0, y, 140.0, 20.0)
                 .font(EE_SCREENS_SEPL_FONT_534)
