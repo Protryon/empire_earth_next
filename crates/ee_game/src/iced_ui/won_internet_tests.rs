@@ -1165,6 +1165,18 @@ fn pixels_login_and_internet_lobby_800x600_and_1024x768() {
         let mut ui = simulator_at(&s, SIZE_1024);
         check(&mut ui, "won_internet_login_1024x768")
     };
+    // The server list without a rooms sidebar uses the narrow skill icon column.
+    // Keep a populated sample with real epoch and map labels and an active sort.
+    let mut servers = sample_lobby_snapshot(true);
+    servers.rooms.clear();
+    servers.games[0].starting_epoch = "Prehistoric Age".into();
+    servers.games[0].map_type = "Continental".into();
+    servers.games[2].starting_epoch = "Nano Age".into();
+    servers.games[2].map_type = "Mediterranean".into();
+    let mut s = WonRootScreen::new(Assets::synthetic(), servers);
+    s.update(Message::ServerList(server_list::Edit::Sort(Column::Name)));
+    check(&mut simulator_at(&s, SIZE_800), "won_internet_servers_800x600");
+
     let lobby_800 = {
         let s = WonRootScreen::new(Assets::synthetic(), sample_lobby_snapshot(true));
         let mut ui = simulator_at(&s, SIZE_800);

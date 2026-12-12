@@ -3163,17 +3163,26 @@ impl<'a> WonInternetLobbyView<'a> {
         for (vis_idx, (orig_idx, game)) in visible.iter().enumerate() {
             let selected = s.snapshot.selected_game == Some(*orig_idx);
             let name_lbl = if game.has_password { format!("* {}", game.name) } else { game.name.clone() };
+            // Match the LAN browser's narrow Skill column with the lobby's own 16px icons.
+            let skill: Element<'a, Message, R> = match game.skill_level {
+                n @ 1..=4 => image(won.skill_icons[usize::from(n) - 1].clone())
+                    .width(16.0 * sx)
+                    .height(16.0 * sy)
+                    .content_fit(iced_core::ContentFit::Contain)
+                    .into(),
+                _ => Space::new().into(),
+            };
             let r = row![
                 Space::new().width(Length::Fixed(lan.col_icon_w * sx)),
-                container(self.screen.label(t.skill_level(game.skill_level), LobbyFontId::Default, sy, MUTED_TEXT))
-                    .width(Length::Fixed(lan.col_skill_w * sx)),
+                container(skill).align_x(alignment::Horizontal::Center).width(Length::Fixed(lan.col_skill_w * sx)),
                 container(self.screen.label(
                     &name_lbl,
                     if selected { LobbyFontId::Bold } else { LobbyFontId::Default },
                     sy,
                     Color::WHITE
                 ))
-                .width(Length::Fill),
+                .width(Length::Fill)
+                .clip(true),
                 container(self.screen.label(&game.starting_epoch, LobbyFontId::Default, sy, Color::WHITE))
                     .width(Length::Fixed(150.0 * sx))
                     .clip(true),
@@ -3181,9 +3190,11 @@ impl<'a> WonInternetLobbyView<'a> {
                     .width(Length::Fixed(150.0 * sx))
                     .clip(true),
                 container(self.screen.label(&game.players_label(), LobbyFontId::Default, sy, Color::WHITE))
-                    .width(Length::Fixed(lan.col_players_w * sx)),
+                    .width(Length::Fixed(lan.col_players_w * sx))
+                    .clip(true),
                 container(self.screen.label(&game.ping_label(), LobbyFontId::Default, sy, MUTED_TEXT))
-                    .width(Length::Fixed(lan.col_ping_w * sx)),
+                    .width(Length::Fixed(lan.col_ping_w * sx))
+                    .clip(true),
             ]
             .align_y(alignment::Vertical::Center)
             .padding([3.0 * sy, 4.0 * sx]);
@@ -3610,6 +3621,10 @@ impl<'a> WonInternetLobbyView<'a> {
         ]
         .width(Length::Fill);
 
+        // Status is a complete localized sentence. Give it a quarter of the row,
+        // reserving the two horizontal insets and space for the scrollbar.
+        let panel = won.layout.internet.games_panel;
+        let status_width = (panel[2] - panel[0] - 40.0) * sx / 4.0;
         let mut rows_col = column![].spacing(2.0 * sy).width(Length::Fill);
         for (vis_idx, (orig_idx, game)) in visible.into_iter().enumerate() {
             let selected = s.snapshot.selected_game == Some(orig_idx);
@@ -3621,15 +3636,27 @@ impl<'a> WonInternetLobbyView<'a> {
                     sy,
                     Color::WHITE
                 ))
-                .width(Length::FillPortion(4)),
+                .width(Length::FillPortion(4))
+                .clip(true),
                 container(self.screen.label(&game.players_label(), LobbyFontId::Default, sy, Color::WHITE))
-                    .width(Length::FillPortion(2)),
+                    .width(Length::FillPortion(2))
+                    .clip(true),
                 container(self.screen.label(t.skill_level(game.skill_level), LobbyFontId::Default, sy, MUTED_TEXT))
-                    .width(Length::FillPortion(2)),
-                container(self.screen.label(t.game_status(game.status), LobbyFontId::Bold, sy, game.status.color()))
-                    .width(Length::FillPortion(3)),
+                    .width(Length::FillPortion(2))
+                    .clip(true),
+                container(self.screen.paragraph(
+                    t.game_status(game.status),
+                    LobbyFontId::Bold,
+                    sy,
+                    game.status.color(),
+                    status_width,
+                    false
+                ))
+                .width(Length::FillPortion(3))
+                .clip(true),
                 container(self.screen.label(&game.ping_label(), LobbyFontId::Default, sy, MUTED_TEXT))
-                    .width(Length::FillPortion(1)),
+                    .width(Length::FillPortion(1))
+                    .clip(true),
             ]
             .align_y(alignment::Vertical::Center)
             .padding([3.0 * sy, 6.0 * sx]);
