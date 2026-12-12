@@ -141,7 +141,7 @@ pub(crate) fn manager_update_ui() {
             }
             let _frame = FrameGuard::hold();
             let form = manager.current_form_ptr();
-            let Some(world) = ee_ui::direct::form(form) else { continue };
+            let Some(world) = super::world_form::get(form) else { continue };
             let changed = match pass {
                 Keyboard => ee_input_keyboard_should_update(system_keyboard()),
                 Mouse => ee_input_mouse_should_update(system_mouse()),
@@ -163,6 +163,7 @@ pub(crate) fn manager_update_ui() {
         {
             let _frame = FrameGuard::hold();
             manager.process_events();
+            crate::iced_ui::dispatch_nav_events(super::cpp_events::dispatch_nav_event);
         }
         ee_audio::sound::menu_music::update(get!(gSoundManager) as usize);
     }

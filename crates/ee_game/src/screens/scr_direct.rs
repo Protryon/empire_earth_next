@@ -82,9 +82,7 @@ pub(crate) fn form_set_music(form: u32, t: EeScreensShimText) {
 
 /// `form->GetRectangle().Contains(form->GetMouseLocation())` (edges included).
 pub(crate) fn sc_ch_mouse_inside(form: usize) -> bool {
-    let Some(rect) = direct::form_rect(ui(form)) else { return false };
-    let Some((x, y)) = direct::form_mouse_location(ui(form)) else { return false };
-    rect.contains(ee_base::plat_ui::rect::UiPoint { x, y })
+    super::world_form::get(ui(form)).is_some_and(|world| world.rectangle().contains(world.mouse_location()))
 }
 
 /// Play Scenario closes the pause overlay before replacing the world with the picker.

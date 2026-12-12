@@ -8,7 +8,7 @@
 
 use core::ffi::c_void;
 
-use ee_ui::direct::{self, Cpp};
+use ee_ui::direct::Cpp;
 
 use crate::screens::game_cpp::EeScreensShimText;
 use crate::screens::hud_direct::{wide_bytes, BoxCallHead, FormCallHead};
@@ -293,19 +293,13 @@ pub(crate) fn dlg_font16_height() -> f32 {
     // SAFETY: the live font
     unsafe { ee_render::ge::smallobj::ee_ge_font_value(f, ee_render::ge::smallobj::EeGeFontValue::Height) as f32 }
 }
-// ---- the main game form's (its call record's form), the upgrade and status buttons' and the main group's toolkit
-// calls
-
-use ee_ui::formobj::EeUiFormCall as F;
-
-fn form_call(rec: usize, call: F, a: isize, b: isize) -> isize {
-    direct::form_call(rec_form(rec), call, a, b)
-}
 pub(crate) fn mf_tooltip_shadow(rec: usize) -> bool {
-    form_call(rec, F::DrawToolTipShadow, 0, 0) != 0
+    super::world_form::get(rec_form(rec)).is_some_and(|form| form.tooltip_shadow())
 }
 pub(crate) fn mf_set_tooltip_shadow(rec: usize, value: bool) {
-    form_call(rec, F::SetDrawToolTipShadow, value as isize, 0);
+    if let Some(form) = super::world_form::get(rec_form(rec)) {
+        form.set_tooltip_shadow(value);
+    }
 }
 /// Mouse modes inspect the same panel visibility as the HUD renderer.
 pub(crate) fn md_entity_enabled(_rec: usize, group: i64) -> bool {

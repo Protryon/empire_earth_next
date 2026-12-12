@@ -4,9 +4,9 @@
 use std::ffi::CStr;
 use std::mem::offset_of;
 
+use crate::screens::world_form::FormSpec;
 use ee_base::{plat_core::utf8, plat_ui::layout::Layout};
 use ee_data::generated::specs_gen::records::UIDbDataForms as Row;
-use ee_ui::formobj::FormSpec;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(crate) enum Table {
@@ -76,9 +76,12 @@ fn read_hud(
                 top_type: word(offset_of!(Row, top_offset_type)),
                 bottom_type: word(offset_of!(Row, bottom_offset_type)),
             },
+            #[cfg(test)]
             designed_width: word(offset_of!(Row, designed_width)),
+            #[cfg(test)]
             designed_height: word(offset_of!(Row, designed_height)),
             use_tool_tips: record[offset_of!(Row, use_tool_tips)] != 0,
+            #[cfg(test)]
             use_exclusive_coords: record[offset_of!(Row, use_exclusive_coords)] != 0,
         }));
     }

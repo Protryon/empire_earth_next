@@ -333,11 +333,6 @@ pub fn ee_rust_init(log: fn(line: &str)) {
         },
         sound_sample_id: |sound| preload_media::sound_sample_id(sound as usize),
     });
-    // the game's form classes' overrides (ee_ui formobj.rs EeUiFormKind: screens list_kinds.rs)
-    #[cfg(not(test))]
-    ee_ui::formobj::register_form_kinds(screens::list_kinds::form_virt);
-    #[cfg(not(test))]
-    ee_ui::formobj::register_form_drop(screens::ui_make::drop_form);
     // Rust-owned global objects (was Empire Earth.cpp's EE_CONSTRUCT_GLOBAL; constructed in original link order)
     #[cfg(not(test))]
     // SAFETY: called once at startup before any game thread reads global objects
