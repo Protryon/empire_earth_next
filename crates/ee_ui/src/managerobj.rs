@@ -51,10 +51,6 @@ pub enum EeUiManagerCall {
     CopyData = 9,
     /// `CreateBitmapForScaledControl(bitmap a, f)` -> the new bitmap.
     ScaledBitmap = 10,
-    /// `CreateControlEvent(form a, id b)` -> the event or NULL.
-    CreateControlEvent = 11,
-    /// `CreateFormEvent(id a)` -> the event or NULL.
-    CreateFormEvent = 12,
     /// `CreateIMECandidateWindow(font a)`.
     CreateCandidateWindow = 13,
     DrawPolygons = 14,
@@ -90,10 +86,6 @@ pub enum EeUiManagerCall {
     ProcessAllEventsForForm = 38,
     Push = 39,
     RedrawAll = 40,
-    /// `RegisterControlEventCallback(a)`.
-    RegisterControlCallback = 41,
-    /// `RegisterFormEventCallback(a)`.
-    RegisterFormCallback = 42,
     RelayoutAllForms = 43,
     /// `SetFont(a, font b)`.
     SetFont = 44,
@@ -238,8 +230,6 @@ const C_DELETE: isize = 4;
 struct State {
     lock: isize,
     draw_lock: isize,
-    form_callbacks: Vec<isize>,
-    control_callbacks: Vec<isize>,
     stack: Vec<isize>,
     forms: Vec<isize>,
     visible: Vec<isize>,
@@ -312,8 +302,6 @@ impl EeUiManager {
         let s = State {
             lock: 0,
             draw_lock: 0,
-            form_callbacks: Vec::new(),
-            control_callbacks: Vec::new(),
             stack: Vec::new(),
             forms: Vec::new(),
             visible: Vec::new(),
@@ -503,22 +491,6 @@ impl EeUiManager {
         made
     }
 
-    /// `CreateFormEvent` (`form` 0) / `CreateControlEvent(form)`: the factories in turn until one makes the event.
-    fn create_event(&self, control: bool, form: isize, id: isize) -> isize {
-        let mut event = 0;
-        let mut i = 0;
-        while event == 0 {
-            let Some(cb) =
-                self.with(|s| if control { &s.control_callbacks } else { &s.form_callbacks }.get(i).copied())
-            else {
-                break;
-            };
-            event = self.op(Op::MgrCallback, cb, control as isize, id, form);
-            i += 1;
-        }
-        event
-    }
-
     /// The base `UpdateKeyboard`: the top form's keyboard pass when the keyboard changed, a control holds it, or an
     /// update is forced.
     fn update_keyboard(&self) -> isize {
@@ -629,8 +601,6 @@ impl EeUiManager {
             C::CloseComposition => return self.ime(ImeCall::CloseComposition, 0),
             C::CopyData => return self.copy_data(),
             C::ScaledBitmap => return self.scaled_bitmap(a, buf_rect(&fl)),
-            C::CreateControlEvent => return self.create_event(true, a, b),
-            C::CreateFormEvent => return self.create_event(false, 0, a),
             C::CreateCandidateWindow => {
                 let w = self.op(Op::MgrCandidateNew, a, 0, 0, 0);
                 self.with(|s| s.candidate = w);
@@ -677,8 +647,6 @@ impl EeUiManager {
                 manager::redraw_all(&mut Stack(self));
                 self.leave(false);
             }
-            C::RegisterControlCallback => self.with(|s| s.control_callbacks.push(a)),
-            C::RegisterFormCallback => self.with(|s| s.form_callbacks.push(a)),
             C::RelayoutAllForms => {
                 let size = self.op(Op::MgrWindowSize, 0, 0, 0, 0) as u64;
                 manager::relayout_all_forms(&mut Stack(self), (size & 0xffff_ffff) as u32, (size >> 32) as u32);

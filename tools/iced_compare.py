@@ -1,6 +1,6 @@
 """Side by side: the toolkit's screens against their iced versions (docs/progress/iced-migration-plan.md, "Playbook").
 
-  python -I tools/iced_compare.py --switch ui_iced.main_menu [--switch ...] [--exercise tour] [--data TREE]
+  python -I tools/iced_compare.py --switch ui_iced.hud [--switch ...] [--exercise tour] [--data TREE]
   python -I tools/iced_compare.py --a EVIDENCE_DIR --b EVIDENCE_DIR        # two runs already made
 
 Runs the fixture driver's exercise twice through a harness slot (tools/harness/slot.py): A with the switches off
@@ -260,38 +260,11 @@ WRONG_VIEW_PEERS = {
     'civ-builder': ('civ-save', 'civ-choice', 'main-menu'),
 }
 
-# All 30 ui_iced config switches (crates/ee_game/src/app/settings.rs).
+# Model-backed forms always use iced. Only shared screens still have switches.
 ALL_ICED_SWITCHES = (
-    'ui_iced.main_menu',
-    'ui_iced.single_player',
-    'ui_iced.settings',
-    'ui_iced.random_map',
-    'ui_iced.campaign',
-    'ui_iced.load_save',
-    'ui_iced.scenario_picker',
-    'ui_iced.pause_menu',
-    'ui_iced.chat_log',
-    'ui_iced.post_game',
-    'ui_iced.civ_builder',
     'ui_iced.hud',
-    'ui_iced.save_game',
-    'ui_iced.game_tools',
-    'ui_iced.scenario_intro',
-    'ui_iced.diplomacy',
-    'ui_iced.scenario_editor',
-    'ui_iced.custom_campaign',
-    'ui_iced.campaign_scenario',
-    'ui_iced.civ_choice',
-    'ui_iced.chat_input',
-    'ui_iced.splash',
     'ui_iced.editor_subscreens',
-    'ui_iced.campaign_editor',
     'ui_iced.editor_triggers',
-    'ui_iced.lan_lobby',
-    'ui_iced.won_internet',
-    'ui_iced.won_dialogs',
-    'ui_iced.won_staging',
-    'ui_iced.modal_dialog',
 )
 
 # Built-in per-milestone overrides: {milestone_name: {"max_diff": float_percent, "reason": str}}.
@@ -1721,9 +1694,9 @@ def reference_main(ap, a):
 
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument('--switch', action='append', default=[], help='a ui_iced config key (block.key), e.g. ui_iced.main_menu')
+    ap.add_argument('--switch', action='append', default=[], help='a ui_iced config key (block.key), e.g. ui_iced.hud')
     ap.add_argument('--all-switches', action='store_true',
-                    help='enable/disable all 29 ui_iced switches (instead of listing each --switch)')
+                    help='enable/disable all remaining ui_iced switches (instead of listing each --switch)')
     ap.add_argument('--exercise', default=None,
                     help='fixture_game exercise (tour, iced, ...) or won (lan_game); defaults to tour when running')
     ap.add_argument('--data', help='the data tree (fixture_game.py --data)')

@@ -314,10 +314,29 @@ pub fn check_label(control: u32) -> Option<u32> {
     CHECK_LABELS.iter().find(|&&(c, _)| c == control).map(|&(_, id)| id)
 }
 
-/// Whether a host call on `form` is the model's: the lobby's form, or the event's when the event is the lobby's
-/// (else the load screen's form 4, a toolkit form).
-pub fn on_lobby(form: u32, event_is_lobby: bool) -> bool {
-    form == LE_FORM_LOBBY || form == LE_FORM_EVENT && event_is_lobby
+/// The lobby owns two screens. A load event addresses the file picker even when dispatched
+/// without a form handle. Calls naming form 26 still address the lobby explicitly.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum LobbyPage {
+    Setup,
+    Load,
+}
+
+impl LobbyPage {
+    pub fn for_event(event: u32) -> Self {
+        match event {
+            EE_SCREENS_LE_CANCEL_LOAD
+            | EE_SCREENS_LE_LOAD_SAVED_GAME
+            | EE_SCREENS_LE_OPEN_LOAD_SAVED_GAME
+            | EE_SCREENS_LE_LOAD_SCENARIO
+            | EE_SCREENS_LE_OPEN_LOAD_SCENARIO => Self::Load,
+            _ => Self::Setup,
+        }
+    }
+
+    pub fn on_lobby(self, form: u32) -> bool {
+        form == LE_FORM_LOBBY || form == LE_FORM_EVENT && self == Self::Setup
+    }
 }
 
 #[cfg(test)]

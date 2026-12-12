@@ -29,16 +29,6 @@ fn main_button<C: Cpp + ?Sized>(c: &mut C, which: i64) -> usize {
     }
 }
 
-/// The push of a model-backed screen's form `form` (its screen and its open event).
-fn push_model_backed(form: u32) {
-    #[cfg(not(test))]
-    if form == FORM_CHOICE as u32 {
-        crate::screens::civ_choice_ffi::push();
-    }
-    #[cfg(test)]
-    let _ = form;
-}
-
 /// The op `op` (`EE_SCREENS_CBW_*`) on `p` with `a`, `b`, `cc` and `text`; its texts and values in `out`.
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn op<C: Cpp + ?Sized>(
@@ -53,16 +43,6 @@ pub(crate) fn op<C: Cpp + ?Sized>(
 ) -> i64 {
     let t = EeScreensShimText::of(c_str(text));
     match op {
-        // a model-backed screen's form is never created: its screen pushed (and its open event run), found on the
-        // screen stack, its events its own
-        EE_SCREENS_CBW_PUSH if !crate::iced_ui::creates_toolkit_form(a as u32) => {
-            push_model_backed(a as u32);
-            0
-        }
-        EE_SCREENS_CBW_CURRENT_IS if !crate::iced_ui::creates_toolkit_form(a as u32) => {
-            (crate::iced_ui::nav_top_form() == Some(a as u32)) as i64
-        }
-        EE_SCREENS_CBW_FORM_EVENTS if !crate::iced_ui::creates_toolkit_form(a as u32) => 0,
         EE_SCREENS_CBW_CLOSE_FORM => c.cbh_close_form() as i64,
         EE_SCREENS_CBW_STRING => {
             let result = c.cbh_string_load(a as u32);
@@ -235,6 +215,9 @@ pub(crate) fn op<C: Cpp + ?Sized>(
         EE_SCREENS_CBW_MAIN_DISPLAY => {
             let button = main_button(c, a);
             c.control_set_display_mode(button, (b != 0) as u32);
+            use crate::iced_ui::hud::{CTL_CIV_BUILDER, CTL_LARGE_CIV_BUILDER_ALERT};
+            let index = if a == 0 { CTL_CIV_BUILDER } else { CTL_LARGE_CIV_BUILDER_ALERT };
+            crate::iced_ui::hud_model::record_visible(index, b != 0);
             0
         }
         EE_SCREENS_CBW_F_DIRECTORY => {
@@ -297,13 +280,6 @@ pub(crate) fn op<C: Cpp + ?Sized>(
         }
         _ => 0,
     }
-}
-
-/// Encodes a `UiRect` in the `[bottom, left, right, top]` float order expected by
-/// `ee_ui::formobj::EeUiFormCall::DrawClippedText` (`ee_ui::obj::buf_rect`).
-#[allow(dead_code)] // called from #[cfg(not(test))] civ_direct2::cbl_draw_clipped and unit tests
-pub(crate) fn cbl_clip_rect_buf(r: ee_ui::rect::UiRect) -> [f32; 4] {
-    [r.bottom, r.left, r.right, r.top]
 }
 
 #[cfg(test)]
@@ -399,19 +375,5 @@ mod tests {
         let (_, out) = run(&mut fake, EE_SCREENS_CBW_PERCENT, 0, 12.5f32.to_bits() as i64, 0, 0, b"");
         assert_eq!(out.text, b" 12.5%");
         assert_eq!(fake.calls(), "cbh_format_percent()\ncbh_print_float(12.5)\ncbh_string_out(out)");
-    }
-
-    #[test]
-    fn cbl_clip_rect_buf_uses_bottom_left_right_top_order() {
-        // Available Bonuses (EECBUIListBox, control type 1011) line rectangle at 1024x768:
-        // left=512, top=160, right=890, bottom=176.
-        // ee_ui::formobj::EeUiFormCall::DrawClippedText decodes f as [bottom, left, right, top].
-        let r = ee_ui::rect::UiRect { bottom: 176.0, left: 512.0, right: 890.0, top: 160.0 };
-        let f = cbl_clip_rect_buf(r);
-        assert_eq!(f, [176.0, 512.0, 890.0, 160.0]);
-        let (bottom, left, right, top) = (f[0], f[1], f[2], f[3]);
-        assert!(top < bottom, "clip rect must not invert top ({top}) and bottom ({bottom})");
-        assert!(left < right, "clip rect must not invert left ({left}) and right ({right})");
-        assert_eq!((left, top, right, bottom), (r.left, r.top, r.right, r.bottom));
     }
 }

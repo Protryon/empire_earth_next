@@ -25,7 +25,6 @@ use crate::comboobj::{ee_ui_combo_call, EeUiCombo, EeUiComboCall};
 use crate::controlobj::{ee_ui_control_call, EeUiControlCall, EeUiControlFields};
 use crate::editobj::{ee_ui_edit_call, EeUiEdit, EeUiEditCall};
 use crate::formobj::{ee_ui_form_call, EeUiFormCall, FormRef};
-use crate::graphobj::EeUiGraph;
 use crate::groupobj::{EeUiEntityGroup, EeUiEntityGroupCall};
 use crate::labelobj::{ee_ui_label_call, EeUiLabel, EeUiLabelCall};
 use crate::listobj::{ee_ui_list_call, EeUiList, EeUiListCall};
@@ -57,8 +56,6 @@ pub enum Kind {
     Edit,
     /// `UISlider`'s [`EeUiSlider`].
     Slider,
-    /// `UIGraph`'s [`EeUiGraph`] (the line graph's and the post-game summary's).
-    Graph,
     /// `UIListBox<T>`'s [`EeUiList`] (every instantiation; its lines too, UI round 15).
     List,
     /// `UIStatusBar`'s [`EeUiStatusBar`].
@@ -611,12 +608,6 @@ pub fn combo_list_open(control: Cpp) -> bool {
     get_ref::<EeUiCombo>(Kind::Combo, control).is_some_and(|c| c.is_list_open())
 }
 
-/// The graph `control` (a `UIGraph`) handed to `f`; `None` when `control` is not a graph.
-pub fn with_graph<R>(control: Cpp, f: impl FnOnce(&EeUiGraph) -> R) -> Option<R> {
-    let g = get_ref::<EeUiGraph>(Kind::Graph, control)?;
-    Some(f(&g))
-}
-
 /// A toolkit control made by its class's constructor over `args` (the controls table's makers, `TblMake`; LLE/UI
 /// round 5): the C++ object (its `UIControl*`); NULL in a build without the C++.
 pub fn make(args: &crate::tableobj::EeUiTableMake) -> Cpp {
@@ -748,14 +739,6 @@ pub extern "C" fn EETestUIFormControlCount(form: *mut c_void) -> u32 {
 pub extern "C" fn EETestUIFormControl(form: *mut c_void, index: u32) -> *mut c_void {
     control(form, index)
 }
-/// `kUIFormManagerPostGame` (lle/UIFormManager.h): the post-game summary's manager, Rust-made (LLE/UI round 12).
-pub const FORM_MANAGER_POST_GAME: usize = 1;
-/// `new EEPGSFormManager`: the manager's kind word alone (the class had no other member); the form deletes it
-/// (lle_chains.rs `form_manager_delete`).
-pub fn post_game_manager_new() -> usize {
-    Box::into_raw(Box::new(FORM_MANAGER_POST_GAME)) as usize
-}
-
 /// Whether the control is exactly the class `name` (`EeUiControlKind::class_name`; the bridge compared vtables
 /// before the control family lost them, LLE/UI round 11).
 ///

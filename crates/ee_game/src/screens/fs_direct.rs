@@ -178,27 +178,6 @@ pub(crate) fn tt_spec_fopen_read(s: usize) -> i32 {
     fopen(s, c"r")
 }
 
-/// `search->GetFirstFile(UString(pattern), *found)`.
-pub(crate) fn spec_first_file(search: usize, pattern: EeScreensShimText, found: usize) -> i32 {
-    let p = c_text(pattern);
-    // SAFETY: two live C++ files (different ones), a C string, the startup strings
-    unsafe {
-        cppfile::ee_fs_file_first_file(
-            spec_of(search),
-            p.as_ptr().cast::<c_char>(),
-            spec_of(found),
-            startup(false),
-            startup(true),
-        ) as i32
-    }
-}
-
-/// `search->GetNextFile(*found)`.
-pub(crate) fn spec_next_file(search: usize, found: usize) -> i32 {
-    // SAFETY: two live C++ files
-    unsafe { cppfile::ee_fs_file_next_file(spec_of(search), spec_of(found)) as i32 }
-}
-
 // ---- the search paths (an `FSPath`: the reference-counted object over its Rust path)
 
 /// The Rust path of a C++ `FSPath*`.

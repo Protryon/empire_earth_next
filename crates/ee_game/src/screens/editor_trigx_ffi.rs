@@ -10,10 +10,9 @@ use ee_base::ustring::{ee_uwstring_assign, EeUWideStringObj};
 use ee_ui::comboobj::EeUiComboCall;
 use ee_ui::controlobj::EeUiControlCall;
 use ee_ui::direct::{self, Cpp};
-use ee_ui::editobj::EeUiEditCall;
 use ee_ui::obj::EeUiOp;
 
-use crate::screens::editor_direct::{combo_append, edit_line, edit_set_text, list_append};
+use crate::screens::editor_direct::{combo_append, list_append};
 use crate::screens::editor_trigx::{self as trgx, *};
 use crate::screens::hud_direct::{label_set_text, resource_string};
 
@@ -425,6 +424,10 @@ unsafe fn scenario(op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [f32; 4]) -
                 store::with_area_mut(eid(), |a| a.mText.assign_bytes(&t));
                 0
             }
+            EE_SCREENS_SEARX_SET_SELECT_MODE => {
+                store::with_area_mut(eid(), |a| a.mFields.mSelectMode = i[0] as _);
+                0
+            }
             EE_SCREENS_SEARX_SET_RECT => {
                 ee_scenario_en_area_set_rectangle(e, f[0], f[1], f[2], f[3]);
                 0
@@ -449,14 +452,15 @@ fn statement(op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [f32; 4]) -> i32 
                 label_set_text(c, &bytes(p[1], i[0]));
                 0
             }
-            EE_SCREENS_TRGX_R_EDIT_SET_TEXT => {
-                edit_set_text(c, &bytes(p[1], i[0]));
+            EE_SCREENS_TRGX_R_SET_TRIGGER_TEXT => {
+                crate::screens::editor_form_ffi::set_trigger_text(i[1] != 0, &bytes(p[1], i[0]));
                 0
             }
-            EE_SCREENS_TRGX_R_EDIT_LINE => out(p, i, &edit_line(c)),
-            EE_SCREENS_TRGX_R_EDIT_ALL_TEXT => {
-                let t = direct::edit_call(c, EeUiEditCall::AllText, 0, 0).unwrap_or(0);
-                out(p, i, &direct::c_bytes(t as *const c_void))
+            EE_SCREENS_TRGX_R_TRIGGER_NAME => {
+                out(p, i, &crate::screens::editor_form_ffi::editor_snapshot().trigger_draft.name)
+            }
+            EE_SCREENS_TRGX_R_TRIGGER_DESCRIPTION => {
+                out(p, i, &crate::screens::editor_form_ffi::editor_snapshot().trigger_draft.description)
             }
             EE_SCREENS_TRGX_R_COMBO_TEXT => {
                 let label = direct::combo_call(c, EeUiComboCall::Part, 4, 0).unwrap_or(0) as Cpp;
@@ -502,12 +506,6 @@ fn statement(op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [f32; 4]) -> i32 
                 let s = crate::screens::editor_direct::slot(p[0], i[0] != 0, i[1] as u32, i[2] as u32);
                 found(p, if s.is_null() { 0 } else { *s })
             }
-            EE_SCREENS_TRGX_R_SETS_CONTROL => {
-                let tab = p[0] as *const crate::screens::editor_tscreen_ffi::EeScreensSeTriggerTab;
-                let control =
-                    crate::screens::editor_tscreen_ffi::ee_screens_sets_control(tab, i[0] as u32, i[1] as u32);
-                found(p, control as usize)
-            }
             EE_SCREENS_TRGX_R_SETS_SUB_SELECT => {
                 let tab = p[0] as *const crate::screens::editor_tscreen_ffi::EeScreensSeTriggerTab;
                 crate::screens::editor_tscreen_ffi::ee_screens_sets_sub_select(tab, i[0] as u32, i[1]);
@@ -539,7 +537,6 @@ fn statement(op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [f32; 4]) -> i32 
             // the counted objects' releases (a path, an event, a paint action, a lasso: UReferenceCounter's, Rust's)
             EE_SCREENS_SEINX_PATH_RELEASE
             | EE_SCREENS_SEINX_EVENT_RELEASE
-            | EE_SCREENS_SETSX_EVENT_RELEASE
             | EE_SCREENS_SEARX_PAINT_RELEASE
             | EE_SCREENS_SEOBX_LASSO_RELEASE => {
                 crate::screens::obj_direct::ref_release(p[0]);

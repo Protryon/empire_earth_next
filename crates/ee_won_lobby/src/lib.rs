@@ -65,6 +65,7 @@ pub(crate) mod rootscreen;
 pub(crate) mod routelogic;
 pub(crate) mod routing;
 pub(crate) mod rows;
+#[cfg(test)]
 pub(crate) mod scrolltext;
 pub mod srvlistctl;
 pub(crate) mod staging;

@@ -58,14 +58,8 @@ impl hud::HudHost for LiveHudHost {
         direct::form_rect(self.0).map(|r| (r.width(), r.height())).unwrap_or((1024.0, 768.0))
     }
 
-    fn background_state(&mut self, bg_id: u32) -> Option<(bool, [f32; 4])> {
-        let bg = direct::form_background_by_id(self.0, bg_id);
-        if bg.is_null() {
-            return None;
-        }
-        direct::with_background(bg, |b| {
-            (b.mIsVisible, [b.mRectangle.left, b.mRectangle.top, b.mRectangle.right, b.mRectangle.bottom])
-        })
+    fn background_state(&mut self, bg: &hud::BgDef) -> Option<(bool, [f32; 4])> {
+        Some((mailbox(|m| m.hud.background_visible(bg)), hud::layout_pixels(bg.rect_frac, self.form_size())))
     }
 
     fn string(&mut self, id: u32) -> String {
@@ -86,36 +80,20 @@ impl hud::HudHost for LiveHudHost {
         String::from_utf8_lossy(&crate::screens::hud_direct::label_text(ctl)).into_owned()
     }
 
-    fn is_visible(&mut self, control: u32) -> bool {
-        let ctl = direct::control(self.0, control);
-        if ctl.is_null() {
-            return false;
+    fn is_visible(&mut self, ctl: &hud::ControlDef) -> bool {
+        if ctl.index == hud::CTL_HELP_INFO {
+            return direct::with_fields(direct::control(self.0, ctl.index), |f| f.mDisplayMode == 1).unwrap_or(false);
         }
-        let (shown, id) = direct::with_fields(ctl, |f| (f.mDisplayMode == 1, f.mId)).unwrap_or((false, 0));
-        if !shown {
-            return false;
-        }
-        let group = direct::form_entity_group_by_id(self.0, id);
-        if !group.is_null() && direct::group_call(group, ee_ui::groupobj::EeUiEntityGroupCall::IsEnabled, 0) == 0 {
-            return false;
-        }
-        true
+        mailbox(|m| m.hud.visible(ctl))
     }
 
-    fn control_rect(&mut self, control: u32) -> Option<[f32; 4]> {
-        let ctl = direct::control(self.0, control);
-        if ctl.is_null() {
-            return None;
+    fn control_rect(&mut self, ctl: &hud::ControlDef) -> Option<[f32; 4]> {
+        if matches!(ctl.index, 12..=23 | hud::CTL_GAME_CLOCK) {
+            return direct::with_fields(direct::control(self.0, ctl.index), |f| {
+                [f.mRectangle.left, f.mRectangle.top, f.mRectangle.right, f.mRectangle.bottom]
+            });
         }
-        direct::with_fields(ctl, |f| [f.mRectangle.left, f.mRectangle.top, f.mRectangle.right, f.mRectangle.bottom])
-    }
-
-    fn is_pressed(&mut self, control: u32) -> bool {
-        let ctl = direct::control(self.0, control);
-        if ctl.is_null() {
-            return false;
-        }
-        direct::with_fields(ctl, |f| f.mLeftButtonDown).unwrap_or(false)
+        Some(ctl.layout_pixels(self.form_size()))
     }
 
     fn status_bar(&mut self, control: u32) -> Option<(i32, i32)> {
@@ -123,32 +101,12 @@ impl hud::HudHost for LiveHudHost {
     }
 
     fn status_bar_detail(&mut self, control: u32) -> Option<hud::StatusBarDetail> {
-        if let Some(detail) = mailbox(|m| m.hud.bar(control)) {
-            return Some(detail);
-        }
-        // A visible bar before its first write (including when returning to a previously covered HUD).
-        let ctl = direct::control(self.0, control);
-        if ctl.is_null() || !direct::with_fields(ctl, |f| f.mDisplayMode != 0).unwrap_or(false) {
-            return None;
-        }
-        let mut detail = read_bar(ctl);
-        mailbox(|m| m.hud.bar_visuals(control, &mut detail));
-        Some(detail)
+        // Fill sets the range and current value before showing any bar, including garrisons.
+        mailbox(|m| m.hud.bar(control))
     }
 
     fn command_face(&mut self, control: u32) -> hud::CommandFace {
-        if super::super::hud_model::command_slot(hud::FORM_MAIN_GAME, control).is_none() {
-            return hud::CommandFace::default();
-        }
-        if let Some(face) = mailbox(|m| m.hud.command(control)) {
-            return face;
-        }
-        // A new selection can be visible before CopyData has run on its commands.
-        let ctl = direct::control(self.0, control);
-        if ctl.is_null() {
-            return hud::CommandFace::default();
-        }
-        crate::screens::uit_direct::hud_status_button_state(ctl).into()
+        mailbox(|m| m.hud.command(control).unwrap_or_default())
     }
 
     fn attr_icon_indices(&mut self, control: u32) -> (Option<usize>, Option<usize>) {
@@ -156,7 +114,15 @@ impl hud::HudHost for LiveHudHost {
     }
 
     fn unit_icon_bar(&mut self) -> hud::UnitIconBarSnapshot {
-        mailbox(|m| m.hud.icon_bar.clone())
+        mailbox(|m| {
+            let mut bar = m.hud.icon_bar.clone();
+            for &index in &m.hud.icon_selection.select_icons {
+                if let Some(slot) = bar.slots.get_mut(index as usize) {
+                    slot.marked = true;
+                }
+            }
+            bar
+        })
     }
 
     fn portrait(&mut self) -> hud::PortraitFace {
@@ -164,11 +130,7 @@ impl hud::HudHost for LiveHudHost {
     }
 
     fn control_help_id(&mut self, control: u32) -> u32 {
-        let ctl = direct::control(self.0, control);
-        if ctl.is_null() {
-            return 0;
-        }
-        direct::with_fields(ctl, |f| f.mStringTableID).unwrap_or(0)
+        mailbox(|m| m.hud.help_ids.get(&control).copied().unwrap_or_default())
     }
 
     fn minimap(&mut self, rect_w: f32, rect_h: f32) -> hud::MinimapSnapshot {
@@ -236,15 +198,6 @@ pub(crate) fn read_hud_snapshot(form: Cpp) -> hud::Snapshot {
 
 #[cfg(not(test))]
 pub(crate) fn dispatch_hud_action(form: Cpp, action: hud::Action) {
-    use ee_ui::controlobj::EeUiControlSlot as S;
-    use ee_ui::ctlslots::{slot_of, NO_F};
-    use ee_ui::formobj::EeUiFormCall;
-
-    let set_form_mouse = |x: f32, y: f32| {
-        let mut pts = [x, y, 0.0, 0.0];
-        direct::form_call_f(form, EeUiFormCall::UpdateMouseLocation, 0, 0, &mut pts);
-    };
-
     match action {
         hud::Action::MainGameEvent(event) => {
             let mut host = crate::screens::menus_ffi::Form(form, std::ptr::null_mut());
@@ -255,46 +208,68 @@ pub(crate) fn dispatch_hud_action(form: Cpp, action: hud::Action) {
             crate::screens::main_game_options_ffi::dispatch(&mut host, event);
         }
         hud::Action::Command { control, right_button, shift } => {
-            let ctl = direct::control(form, control);
-            crate::screens::status_button::dispatch_live_click(form, ctl, right_button, shift);
+            let Some((target, mut last)) = mailbox(|m| m.hud.command_input(control)) else { return };
+            let previous = last;
+            crate::screens::status_button::dispatch_live_click(form, target, &mut last, right_button, shift);
+            if last != previous {
+                mailbox(|m| m.hud.command_refused(control, last));
+            }
         }
         hud::Action::SelectIdle { unit, shift } => {
             let mut host = crate::screens::menus_ffi::Form(form, std::ptr::null_mut());
             unit.select(&mut host, shift);
         }
         hud::Action::SavedGroup { group, click } => {
-            let ctl = direct::control(form, hud::CTL_CONTROL_GROUP_FIRST + group);
-            crate::screens::shells_ffi::with_kind(ctl, |kind, c| kind.hud_saved_group_click(c, group, click));
+            let Some(occupied) = mailbox(|m| m.hud.saved_groups.get(group as usize).copied()) else { return };
+            crate::screens::shells_saved::hud_saved_group_click(
+                &mut crate::screens::game_cpp::Ffi,
+                group,
+                click,
+                occupied,
+                super::super::hud_model::record_saved_group,
+            );
         }
         hud::Action::Upgrade { control, right_button } => {
-            let ctl = direct::control(form, control);
-            crate::screens::ctl_slots::hud_upgrade_click(ctl, right_button);
+            let Some(mut improvement) = mailbox(|m| m.hud.improvement(control)) else { return };
+            let last = improvement.last_message;
+            crate::screens::upgrade::dispatch_hud(form, &mut improvement, right_button);
+            if improvement.last_message != last {
+                mailbox(|m| m.hud.record_refusal(control, improvement.last_message));
+            }
         }
-        hud::Action::Minimap(ev) => {
-            let ctl = direct::control(form, hud::CTL_MINIMAP);
-            if !ctl.is_null() {
-                if let Some(r) = direct::with_fields(ctl, |f| {
-                    [f.mRectangle.left, f.mRectangle.top, f.mRectangle.right, f.mRectangle.bottom]
-                }) {
-                    let mx = r[0] + ev.u.clamp(0.0, 1.0) * (r[2] - r[0]);
-                    let my = r[1] + ev.v.clamp(0.0, 1.0) * (r[3] - r[1]);
-                    set_form_mouse(mx, my);
-                }
-                match ev.button {
-                    ee_iced::MinimapButton::Right => {
-                        slot_of(ctl, S::MouseRButtonDown, 0, 0, &NO_F);
-                        slot_of(ctl, S::MouseRButtonUp, 0, 0, &NO_F);
-                    }
-                    ee_iced::MinimapButton::Left => {
-                        slot_of(ctl, S::MouseLButtonDown, 0, 0, &NO_F);
-                        slot_of(ctl, S::MouseLButtonUp, 0, 0, &NO_F);
-                    }
+        hud::Action::Minimap { event, size_fraction, border } => {
+            use crate::screens::mini_map_calls::{hud_target, HudTarget};
+            let Some(target) = hud_target(&mut crate::screens::game_cpp::Ffi, event, size_fraction, border) else {
+                return;
+            };
+            match target {
+                HudTarget::Queued(action) => crate::screens::actions_ffi::post_minimap(action),
+                HudTarget::Flare { x, y } => {
+                    crate::screens::ui14a_direct::mm_send_flare(x, y);
+                    crate::screens::uit_direct::mm_pointer_clear();
+                    crate::screens::main_form_ffi::set_ui_state_of(form, 0);
                 }
             }
         }
         hud::Action::UnitIconClick(click) => {
-            let ctl = direct::control(form, hud::CTL_UNIT_ICON_BAR);
-            crate::screens::shells_ffi::with_kind(ctl, |kind, c| kind.hud_unit_icon_click(c, click));
+            // Game sends can re-enter the UI. Only collecting a mark mutates this input state.
+            let (mut selection, count) = mailbox(|m| (m.hud.icon_selection.clone(), m.hud.icon_count));
+            let before = selection.select_ids.len();
+            selection.hud_click(&mut crate::screens::icon_bar::HudInput, count, click);
+            if selection.select_ids.len() != before {
+                mailbox(|m| m.hud.icon_selection = selection);
+            }
+        }
+        hud::Action::FinishIconSelection => {
+            let mut selection = mailbox(|m| {
+                let selection = &mut m.hud.icon_selection;
+                let show_cargo = selection.show_cargo;
+                std::mem::replace(
+                    selection,
+                    crate::screens::icon_bar::IconSelection { show_cargo, ..Default::default() },
+                )
+            });
+            selection.finish(&mut crate::screens::icon_bar::HudInput);
         }
     }
 }
@@ -315,12 +290,11 @@ pub(super) fn run_in_game_action(form: Cpp, action: InGameAction) {
         InGameAction::Diplomacy(act) => match act {
             // the box set on the screen's model, which fires the event its open hung on the check or uncheck
             diplomacy::Action::ToggleCheckbox { control, checked } => {
-                let mut host = crate::screens::menus_ffi::Form(form, std::ptr::null_mut());
-                host.op(crate::screens::settings_form::EE_SCREENS_OP_SET_CHECKBOX, control, checked as u32, 0, 0);
+                crate::screens::diplomacy_ffi::set_checked(control, checked);
             }
             // the clicked button is the event's entity (its index, the model's)
             diplomacy::Action::TributeClick { control, event } => {
-                super::super::with_nav_model(super::super::FORM_DIPLOMACY, |m| m.set_entity(control));
+                diplomacy::with_model(|m| m.set_entity(control));
                 let mut host = crate::screens::menus_ffi::Form(form, std::ptr::null_mut());
                 crate::screens::diplomacy_ffi::dispatch(&mut host, event);
             }

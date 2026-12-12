@@ -37,7 +37,6 @@ fn every_kind_is_made_with_its_class_name() {
     let names = [
         (EE_SCREENS_SK_COLOR, "EEUIBColor"),
         (EE_SCREENS_SK_SET_PLAYERS, "EESEPSSetPlayers"),
-        (EE_SCREENS_SK_BRUSH, "EEUIFSERBBrush"),
         (EE_SCREENS_SK_CONDITION_COMBO, "EESETSCComboBox"),
         (EE_SCREENS_SK_EFFECT_COMBO, "EESETSEComboBox"),
         (EE_SCREENS_SK_SCENARIO_COMBO, "EESETSEScenarioComboBox"),
@@ -45,7 +44,6 @@ fn every_kind_is_made_with_its_class_name() {
         (EE_SCREENS_SK_OBJECT_COMBO, "EESETSAComboBox"),
         (EE_SCREENS_SK_PLAYER_COMBO, "EESETSUICBPlayer"),
         (EE_SCREENS_SK_ERROR_LOG, "EEUIFMGErrorLog"),
-        (EE_SCREENS_SK_ELEVATION_SLIDER, "EEUIFSEESElevation"),
         (EE_SCREENS_SK_OBJECT_EDIT, "EESETSAEditBox"),
         (EE_SCREENS_SK_UNIT_LIST, "EESETSOUnitList"),
     ];
@@ -138,20 +136,11 @@ fn the_scenario_combo_refreshes_its_screen_and_jumps() {
 }
 
 #[test]
-fn the_unit_list_always_fires_and_the_elevation_slider_shows_its_level() {
+fn the_unit_list_always_fires() {
     let h = Rec::new(&[]);
     let mut f = [0.0; 4];
     make_kind(EE_SCREENS_SK_UNIT_LIST, &[]).unwrap().virt(&ctx(&h), EE_SCREENS_SV_CHANGE_SELECTION_INDEX, 5, 3, &mut f);
     assert_eq!(h.ops(), vec![(BASE + EE_SCREENS_SV_CHANGE_SELECTION_INDEX, 5, 2), (EE_SCREENS_SH_FIRE, 0x3eb, 0)]);
-    let h = Rec::new(&[(EE_SCREENS_SH_SLIDER_VALUE, 10), (EE_SCREENS_SH_SLIDER_MAX, 300)]);
-    make_kind(EE_SCREENS_SK_ELEVATION_SLIDER, &[]).unwrap().virt(&ctx(&h), EE_SCREENS_SV_CHANGE_RANGE, 20, 0, &mut f);
-    // 300 - 20 - 24 = 256: 0 as a char
-    assert_eq!(h.ops()[2], (EE_SCREENS_SH_LABEL_NUMBER, 0x9f, 0));
-    assert_eq!(h.ops()[3], (BASE + EE_SCREENS_SV_CHANGE_RANGE, 20, 0));
-    // the same value: no label
-    let h = Rec::new(&[(EE_SCREENS_SH_SLIDER_VALUE, 20)]);
-    make_kind(EE_SCREENS_SK_ELEVATION_SLIDER, &[]).unwrap().virt(&ctx(&h), EE_SCREENS_SV_CHANGE_RANGE, 20, 0, &mut f);
-    assert_eq!(h.ops().len(), 2);
 }
 
 #[test]

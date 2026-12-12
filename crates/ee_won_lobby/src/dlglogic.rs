@@ -11,7 +11,7 @@
 //! the order the original's assignments and destructors did (an assignment releases the old pointer, then adds a
 //! reference to the new one, and does nothing when they are equal).
 //!
-//! Re-entry: `RunDialog` runs a modal loop in which any lobby code runs, this object's calls included (a nested
+//! Re-entry in the test driver: `RunDialog` runs a modal loop in which any lobby code runs, this object's calls included (a nested
 //! dialog, the status operation's completion, a reset); `RunOp` may complete at once. So the state is in `Cell`s and
 //! one `RefCell` stack that is never borrowed across an op, and DoDialog finds its own entry again by id after the
 //! loop (the original kept a reference into its `std::list`, which a nested ClearDialogs never erases: the entry
@@ -32,11 +32,13 @@ const WS_PENDING: i32 = 100_000;
 pub enum EeWonDlgLogicOp {
     /// `SafeGetComponent(a, aPtr, "OkCancelDialog", "DialogLogic.cpp", 48)` into a `SmartPtr<OkCancelDialog>`: the
     /// dialog with a reference added, or NULL.
+    #[cfg(test)]
     FindOkCancel = 1,
     /// `SafeGetComponent(a, aPtr, "StatusDialog", "DialogLogic.cpp", 49)`: the dialog with a reference, or NULL.
+    #[cfg(test)]
     FindStatus,
     /// `WindowManager::GetDefaultWindowManager()`: -1 when NULL, else its `GetPopupsInOwnWindow()` (0 or 1).
-    WmPopups,
+    WmPopups = 3,
     /// `a->Release()` of a component (a dialog, a container).
     ReleaseComponent,
     /// `a->AddRef()` of a component.
@@ -58,9 +60,10 @@ pub enum EeWonDlgLogicOp {
     /// `this->RunOp(a, new LogicCompletion<DialogLogic>(&DialogLogic::StatusOpComplete, this), b)`.
     RunOp,
     /// `GetLobbyWindow()->EndDialog(-1, NULL, a)` (the status dialog).
+    #[cfg(test)]
     EndDialog,
     /// `GetLobbyRoot()` (not held).
-    LobbyRoot,
+    LobbyRoot = 15,
     /// `LobbyGetRootWindow()` (not held).
     RootWindow,
     /// `a->mParent` (a component).
@@ -94,29 +97,36 @@ pub enum EeWonDlgLogicOp {
     /// `((Window*)a)->Show(true)`.
     WindowShow,
     /// `((Window*)a)->RunDialog(b)`: the dialog's result.
+    #[cfg(test)]
     RunDialog,
     /// `LobbyIsSuspended()` (0 or 1).
-    LobbySuspended,
+    LobbySuspended = 32,
     /// `((StatusDialog*)a)->SetText(*(GUIString*)b, *(GUIString*)c, d != 0)`.
+    #[cfg(test)]
     StatusSetText,
     /// `((StatusDialog*)a)->mStartTick = WONTickCount()`.
+    #[cfg(test)]
     StatusSetStartTick,
     /// `((StatusDialog*)a)->SetStatus(GetWONStatusString(b), false)`.
+    #[cfg(test)]
     StatusSetStatus,
     /// `LobbyGetLobbySoundEffects()` (0 or 1).
-    SoundEffects,
+    SoundEffects = 36,
     /// `LobbyPlaySound(LobbyGlobal_Error_Sound.get())`.
     PlayErrorSound,
     /// `((OkCancelDialog*)a)->SetText(*(GUIString*)b, *(GUIString*)c, OK or Yes, Cancel or No)`: Yes/No when
     /// `d != 0`.
+    #[cfg(test)]
     OkCancelSetText,
     /// `a->GetRootWindow()` (a component; not held).
+    #[cfg(test)]
     RootWindowOf,
     /// `((Container*)a)->InvalidateRect(WONRectangle(*(int(*)[4])b))`.
+    #[cfg(test)]
     InvalidateRect,
     // R6 WON lobby and network round 35: the statements of the cases logicsplit.rs composes in the game
     /// `WindowManager::GetDefaultWindowManager()` (not held).
-    WmDefault,
+    WmDefault = 41,
     /// `((WindowManager*)a)->GetPopupsInOwnWindow()` (0 or 1).
     WmPopupsOf,
     /// `a->GetBounds().x` (a component).
@@ -146,14 +156,19 @@ pub enum EeWonDlgLogicOp {
     /// `((Window*)a)->mRoot->SetColorScheme(LobbyGetColorScheme())`.
     WindowRootSetScheme,
     /// `sDlgStatusText = GetWONStatusString(a)` (StatusSetStatus's local).
+    #[cfg(test)]
     StatusTextOf,
     /// `((StatusDialog*)a)->SetStatus(sDlgStatusText, false)`.
+    #[cfg(test)]
     StatusSetHeldText,
     /// `sDlgStatusText = GUIString()`.
+    #[cfg(test)]
     StatusTextDrop,
     /// `sDlgButtons[a] = &gLobbyResources[b].mString` (OkCancelSetText's local).
+    #[cfg(test)]
     ButtonTextSet,
     /// `((OkCancelDialog*)a)->SetText(*(GUIString*)b, *(GUIString*)c, sDlgButtons)`.
+    #[cfg(test)]
     OkCancelSetHeldText,
 }
 
@@ -173,22 +188,29 @@ pub enum EeWonDlgLogicCall {
     /// `ClearDialogs()`.
     ClearDialogs,
     /// `DoDialog(a)`: the dialog's result.
+    #[cfg(test)]
     DoDialog,
     /// `RunOpWithStatus(a, title b, status c, mode d, timeout e)`.
+    #[cfg(test)]
     RunOpWithStatus,
     /// `ShowStatus(title a, status b, cancel c != 0)`.
+    #[cfg(test)]
     ShowStatus,
     /// `ShowError(title a, text b)`.
+    #[cfg(test)]
     ShowError,
     /// `UpdateStatus(a)`.
+    #[cfg(test)]
     UpdateStatus,
     /// `ShowOkCancel(title a, text b, sound c != 0)`.
+    #[cfg(test)]
     ShowOkCancel,
     /// `ShowYesNo(title a, text b, sound c != 0)`.
+    #[cfg(test)]
     ShowYesNo,
     /// a field: 0 `mStatusCancelled`, 1 `mPopupWindows`, 2 `mStatusVisible`, 3 `mStatusMode`, 4 `mStatusOp`,
     /// 5 the OK/Cancel dialog, 6 the status dialog, 7 the stack's depth.
-    Field,
+    Field = 13,
 }
 
 /// The host: `(logic, op, a, b, c, d) -> result`; `logic` is the C++ DialogLogic.
@@ -223,7 +245,9 @@ pub struct EeWonDlgLogic {
     next_id: AtomicU64,
     popup_windows: AtomicBool,
     status_cancelled: AtomicBool,
+    #[cfg(test)]
     ok_cancel: AtomicIsize,
+    #[cfg(test)]
     status: AtomicIsize,
     /// unset by the original's constructor (InitComponent sets it): false here
     status_visible: AtomicBool,
@@ -241,7 +265,9 @@ impl EeWonDlgLogic {
             next_id: AtomicU64::new(1),
             popup_windows: AtomicBool::new(false),
             status_cancelled: AtomicBool::new(false),
+            #[cfg(test)]
             ok_cancel: AtomicIsize::new(0),
+            #[cfg(test)]
             status: AtomicIsize::new(0),
             status_visible: AtomicBool::new(false),
             status_op: AtomicIsize::new(0),
@@ -250,11 +276,6 @@ impl EeWonDlgLogic {
     }
 
     fn op(&self, op: Op, a: isize, b: isize, c: isize, d: isize) -> isize {
-        // the game's texts and dialog calls (lobbytext.rs), then its compound cases (logicsplit.rs) over the host's
-        // one-statement ones
-        if let Some(r) = crate::lobbytext::dlglogic_op(op, a, b, c, d) {
-            return r;
-        }
         if let Some(r) = crate::logicshell::dlg_op(self.logic as *mut c_void, op, a, b) {
             return r;
         }
@@ -302,6 +323,7 @@ impl EeWonDlgLogic {
     }
 
     /// `SafeGetComponent` into a member: the found dialog (a reference added by the op) replaces the old one.
+    #[cfg(test)]
     fn find(&self, cell: &AtomicIsize, op: Op, config: isize) {
         let found = self.op1(op, config);
         let old = cell.swap(found, Ordering::Relaxed);
@@ -310,12 +332,16 @@ impl EeWonDlgLogic {
         }
     }
 
-    fn init(&self, config: isize) {
+    fn init(&self, _config: isize) {
         self.status_visible.store(false, Ordering::Relaxed);
         self.status_mode.store(0, Ordering::Relaxed);
         self.assign(&self.status_op, 0, Op::AddRefOp, Op::ReleaseOp);
-        self.find(&self.ok_cancel, Op::FindOkCancel, config);
-        self.find(&self.status, Op::FindStatus, config);
+        // Only the scripted original uses toolkit status and confirmation boxes.
+        #[cfg(test)]
+        {
+            self.find(&self.ok_cancel, Op::FindOkCancel, _config);
+            self.find(&self.status, Op::FindStatus, _config);
+        }
         let popups = self.op(Op::WmPopups, 0, 0, 0, 0);
         if popups >= 0 {
             self.popup_windows.store(popups != 0, Ordering::Relaxed);
@@ -332,16 +358,28 @@ impl EeWonDlgLogic {
     }
 
     fn status_op_complete(&self, op: isize) {
-        if op != self.status_op.load(Ordering::Relaxed) {
+        if op != self.status_op.load(Ordering::Relaxed) || self.status_cancelled.load(Ordering::Relaxed) {
             return;
         }
         let mode = self.status_mode.load(Ordering::Relaxed);
         let done = mode == 2 || (mode == 1 && self.op1(Op::OpGetStatus, op) as i32 == WS_SUCCESS);
+        let wait = ee_won_net::rc::WonObj::from_addr(op as usize);
         if done {
-            self.op1(Op::EndDialog, self.status.load(Ordering::Relaxed));
+            let _closed = crate::lanview::finish_status(wait, None);
+            #[cfg(test)]
+            if !_closed {
+                self.op1(Op::EndDialog, self.status.load(Ordering::Relaxed));
+            }
         } else {
-            let status = self.op1(Op::OpGetStatus, op);
-            self.update_status(status as i32);
+            let status = self.op1(Op::OpGetStatus, op) as i32;
+            if crate::lanview::finish_status(wait, Some(status)) {
+                if status != WS_SUCCESS {
+                    self.play_error_sound();
+                }
+            } else {
+                #[cfg(test)]
+                self.update_status(status);
+            }
         }
     }
 
@@ -426,6 +464,7 @@ impl EeWonDlgLogic {
         w
     }
 
+    #[cfg(test)]
     fn do_dialog(&self, dialog: isize) -> i32 {
         let Some(run) = self.enter_dialog(dialog) else { return -1 };
         let result = self.op(Op::RunDialog, run.window, dialog, 0, 0) as i32;
@@ -550,6 +589,7 @@ impl EeWonDlgLogic {
         }
     }
 
+    #[cfg(test)]
     fn run_op_with_status(&self, op: isize, title: isize, status: isize, mode: i32, timeout: isize) {
         if self.status_visible.load(Ordering::Relaxed) {
             self.op1(Op::OpForceFinishKilled, op);
@@ -564,17 +604,14 @@ impl EeWonDlgLogic {
         self.op_with_status_ended();
     }
 
-    /// RunOpWithStatus without its nested loop: the AsyncOp `wait_op` (a WON RefCount object) run behind the status
-    /// dialog, which is shown modal (`begin_dialog`); `then` runs once the dialog has ended (the operation done, or
-    /// the dialog cancelled: a pending operation then killed), as RunOpWithStatus returned. With the status already up the operation is
-    /// finished as killed and `then` runs at once.
+    /// Begin a cancellable operation. The callback owns the held operation until cancellation,
+    /// automatic completion, or dismissal of a result that requires acknowledgement.
     pub(crate) fn begin_op_with_status(
         self: &Arc<Self>,
         wait_op: ee_won_net::rc::WonObj,
-        title: isize,
-        status: isize,
+        dialog: crate::lanview::LobbyDialog,
         mode: i32,
-        timeout: isize,
+        timeout: u32,
         then: Box<dyn FnOnce() + Send>,
     ) {
         if self.status_visible.load(Ordering::Relaxed) {
@@ -583,18 +620,19 @@ impl EeWonDlgLogic {
         }
         self.assign(&self.status_op, wait_op.addr() as isize, Op::AddRefOp, Op::ReleaseOp);
         self.status_cancelled.store(false, Ordering::Relaxed);
-        self.op(Op::RunOp, self.status_op.load(Ordering::Relaxed), timeout, 0, 0);
         self.status_mode.store(mode, Ordering::Relaxed);
+        self.status_visible.store(true, Ordering::Relaxed);
         let me = Arc::clone(self);
-        self.begin_status(
-            title,
-            status,
-            true,
-            Box::new(move || {
-                me.op_with_status_ended();
-                then();
-            }),
-        );
+        crate::lanview::ask_status(dialog, wait_op, move || {
+            me.op_with_status_ended();
+            me.status_visible.store(false, Ordering::Relaxed);
+            then();
+        });
+        let suspended = self.op(Op::LobbySuspended, 0, 0, 0, 0) != 0;
+        self.op(Op::RunOp, wait_op.addr() as isize, timeout as isize, 0, 0);
+        if suspended {
+            crate::lanview::finish_status(wait_op, None);
+        }
     }
 
     /// RunOpWithStatus after its status dialog: a still pending operation cancelled and killed, the operation let go.
@@ -608,57 +646,37 @@ impl EeWonDlgLogic {
         self.assign(&self.status_op, 0, Op::AddRefOp, Op::ReleaseOp);
     }
 
-    /// ShowStatus without its nested loop: `then` runs once the status dialog has ended (at once when it is up
-    /// already or the lobby is suspended, as ShowStatus returned then).
-    pub(crate) fn begin_status(
+    /// An error shares the status slot with network waits. Release it before resuming the caller.
+    pub(crate) fn begin_notice(
         self: &Arc<Self>,
-        title: isize,
-        status: isize,
-        cancel: bool,
+        dialog: crate::lanview::LobbyDialog,
+        sound: bool,
         then: Box<dyn FnOnce() + Send>,
     ) {
-        if self.status_visible.load(Ordering::Relaxed) || self.op(Op::LobbySuspended, 0, 0, 0, 0) != 0 {
-            return then();
-        }
-        self.status_visible.store(true, Ordering::Relaxed);
-        let dialog = self.status.load(Ordering::Relaxed);
-        self.op(Op::StatusSetText, dialog, title, status, cancel as isize);
-        let me = Arc::clone(self);
-        self.begin_dialog(
-            dialog,
-            Box::new(move |_| {
-                me.op1(Op::StatusSetStartTick, me.status.load(Ordering::Relaxed));
-                me.status_visible.store(false, Ordering::Relaxed);
-                then();
-            }),
-        );
-    }
-
-    /// ShowError without its nested loop: `then` runs once the box has ended (at once while a status is up).
-    pub(crate) fn begin_error(self: &Arc<Self>, title: isize, text: isize, then: Box<dyn FnOnce() + Send>) {
         if self.status_visible.load(Ordering::Relaxed) {
             return then();
         }
-        self.play_error_sound();
-        self.begin_status(title, text, false, then);
-    }
-
-    /// ShowOkCancel / ShowYesNo without the nested loop: `then` gets the dialog's result once it has ended.
-    pub(crate) fn begin_ok_cancel(
-        self: &Arc<Self>,
-        title: isize,
-        text: isize,
-        sound: bool,
-        yes_no: bool,
-        then: ee_won_gui::wmobj::DialogEnd,
-    ) {
-        self.op(Op::OkCancelSetText, self.ok_cancel.load(Ordering::Relaxed), title, text, yes_no as isize);
         if sound {
             self.play_error_sound();
         }
-        self.begin_dialog(self.ok_cancel.load(Ordering::Relaxed), then)
+        if self.op(Op::LobbySuspended, 0, 0, 0, 0) != 0 {
+            return then();
+        }
+        self.status_visible.store(true, Ordering::Relaxed);
+        let me = Arc::clone(self);
+        crate::lanview::ask_prompt(dialog, move |_| {
+            me.status_visible.store(false, Ordering::Relaxed);
+            then();
+        });
     }
 
+    /// A question may cover a file picker or another prompt. Its caller receives the decision.
+    pub(crate) fn begin_question(&self, dialog: crate::lanview::LobbyDialog, then: Box<dyn FnOnce(bool) + Send>) {
+        self.play_error_sound();
+        crate::lanview::ask_prompt(dialog, move |answer| then(answer.accepted));
+    }
+
+    #[cfg(test)]
     fn show_status(&self, title: isize, status: isize, cancel: bool) {
         if self.status_visible.load(Ordering::Relaxed) || self.op(Op::LobbySuspended, 0, 0, 0, 0) != 0 {
             return;
@@ -677,6 +695,7 @@ impl EeWonDlgLogic {
         }
     }
 
+    #[cfg(test)]
     fn show_error(&self, title: isize, text: isize) {
         if self.status_visible.load(Ordering::Relaxed) {
             return;
@@ -685,6 +704,7 @@ impl EeWonDlgLogic {
         self.show_status(title, text, false);
     }
 
+    #[cfg(test)]
     fn update_status(&self, status: i32) {
         let dialog = self.status.load(Ordering::Relaxed);
         let mut old = [0i32; 4];
@@ -716,6 +736,7 @@ impl EeWonDlgLogic {
         }
     }
 
+    #[cfg(test)]
     fn show_ok_cancel(&self, title: isize, text: isize, sound: bool, yes_no: bool) -> i32 {
         self.op(Op::OkCancelSetText, self.ok_cancel.load(Ordering::Relaxed), title, text, yes_no as isize);
         if sound {
@@ -727,17 +748,26 @@ impl EeWonDlgLogic {
     /// One inward call.
     pub fn call(&self, call: EeWonDlgLogicCall, a: isize, b: isize, c: isize, d: isize, e: isize) -> isize {
         use EeWonDlgLogicCall as C;
+        #[cfg(not(test))]
+        let _ = (b, c, d, e);
         match call {
             C::Init => self.init(a),
             C::KillHook => self.kill_hook(),
             C::Reset | C::ClearDialogs => self.clear_dialogs(),
             C::StatusOpComplete => self.status_op_complete(a),
+            #[cfg(test)]
             C::DoDialog => return self.do_dialog(a) as isize,
+            #[cfg(test)]
             C::RunOpWithStatus => self.run_op_with_status(a, b, c, d as i32, e),
+            #[cfg(test)]
             C::ShowStatus => self.show_status(a, b, c != 0),
+            #[cfg(test)]
             C::ShowError => self.show_error(a, b),
+            #[cfg(test)]
             C::UpdateStatus => self.update_status(a as i32),
+            #[cfg(test)]
             C::ShowOkCancel => return self.show_ok_cancel(a, b, c != 0, false) as isize,
+            #[cfg(test)]
             C::ShowYesNo => return self.show_ok_cancel(a, b, c != 0, true) as isize,
             C::Field => {
                 return match a {
@@ -746,7 +776,9 @@ impl EeWonDlgLogic {
                     2 => self.status_visible.load(Ordering::Relaxed) as isize,
                     3 => self.status_mode.load(Ordering::Relaxed) as isize,
                     4 => self.status_op.load(Ordering::Relaxed),
+                    #[cfg(test)]
                     5 => self.ok_cancel.load(Ordering::Relaxed),
+                    #[cfg(test)]
                     6 => self.status.load(Ordering::Relaxed),
                     7 => self.stack.lock().unwrap().len() as isize,
                     _ => 0,
@@ -763,6 +795,7 @@ impl EeWonDlgLogic {
         if op != 0 {
             self.op1(Op::ReleaseOp, op);
         }
+        #[cfg(test)]
         for cell in [&self.status, &self.ok_cancel] {
             let c = cell.swap(0, Ordering::Relaxed);
             if c != 0 {

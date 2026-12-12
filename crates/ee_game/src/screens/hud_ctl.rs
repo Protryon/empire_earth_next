@@ -1,6 +1,5 @@
-//! The game's own HUD controls whole on their Rust records (R6 game screens round 29): the lobby's ping meter
-//! (`EEUICPing`, [`crate::ping`]), a chat line (`EEUICChatLine`, [`crate::chat_line`]), the box selection
-//! (`EEUICSelectUnits`, [`crate::select_units`]) and the right-drag command (`EEUICCommandUnits`,
+//! The game's own HUD controls on Rust records include a chat line (`EEUICChatLine`, [`crate::chat_line`]),
+//! the box selection (`EEUICSelectUnits`, [`crate::select_units`]) and the right-drag command (`EEUICCommandUnits`,
 //! [`crate::command_units`]). Each C++ class is a `UIControl` (through `EEUIRustControl`, `User Interface
 //! Thread/EEUIRustControl.cpp`) whose own members are a Rust record (`EeScreens*Fields`, the class's protected base,
 //! the members under their C++ names); the C++ objects a control owns (texts, timers, rhombi, lines, the model,
@@ -69,11 +68,10 @@ pub const EE_SCREENS_HC_CLASS: u32 = 64;
 
 /// `kDisplayModeHidden`, `kDisplayModeShown`.
 /// `EEUIRustControl`'s kinds (`mKind`; LLE/UI round 8: the subclasses' overrides are `ee_screens_rc_virtual`'s
-/// match): none (the control shell's base, `EEUIShellControl`), the lobby's ping meter, the portrait, the selection
+/// match): none (the control shell's base, `EEUIShellControl`), the portrait, the selection
 /// box, the scenario editor's trigger selection box, the command control (the editor's too: its record's `mEditor`)
 /// and the mini map.
 pub const EE_SCREENS_RC_NONE: u32 = 0;
-pub const EE_SCREENS_RC_PING: u32 = 1;
 pub const EE_SCREENS_RC_PORTRAIT: u32 = 2;
 pub const EE_SCREENS_RC_SELECT_UNITS: u32 = 3;
 pub const EE_SCREENS_RC_TRIGGER_SELECT_UNITS: u32 = 4;
@@ -107,7 +105,6 @@ pub const fn rc_mask(kind: u32) -> u32 {
         m
     }
     match kind {
-        EE_SCREENS_RC_PING => bits(&[EE_SCREENS_RCV_DRAW_POLYGONS, EE_SCREENS_RCV_GET_TABABLE]),
         EE_SCREENS_RC_PORTRAIT => bits(&[
             EE_SCREENS_RCV_DRAW_POLYGONS,
             EE_SCREENS_RCV_DRAW_TEXT,
@@ -158,7 +155,6 @@ pub const fn rc_mask(kind: u32) -> u32 {
 pub fn ee_screens_rc_control_kind(kind: u32) -> ee_ui::controlobj::EeUiControlKind {
     use ee_ui::controlobj::EeUiControlKind as C;
     match kind {
-        EE_SCREENS_RC_PING => C::Ping,
         EE_SCREENS_RC_PORTRAIT => C::Portrait,
         EE_SCREENS_RC_SELECT_UNITS => C::SelectUnits,
         EE_SCREENS_RC_TRIGGER_SELECT_UNITS => C::TriggerSelectUnits,

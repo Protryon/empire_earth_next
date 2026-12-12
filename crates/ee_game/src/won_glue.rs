@@ -330,6 +330,39 @@ fn eegame_layer(op: ee_won_lobby::eegame::EeWonEeGameOp) -> Option<isize> {
 static LOBBY_OPEN: AtomicBool = AtomicBool::new(false);
 static LOBBY_SHOWN: AtomicBool = AtomicBool::new(false);
 
+/// A host can send StartLoading before the joining UI has finished ConnectWait. In the driven
+/// lobby the UI keeps processing thread messages during that wait. Posting the splash too soon
+/// would put the game form on top of it. Only delay the UI post, leaving simulation setup in order.
+#[derive(PartialEq, Eq)]
+enum JoinLoad {
+    Idle,
+    Connecting,
+    Pending,
+}
+
+impl JoinLoad {
+    fn defer(&mut self) -> bool {
+        if *self == Self::Idle {
+            return false;
+        }
+        *self = Self::Pending;
+        true
+    }
+
+    fn finish(&mut self) -> bool {
+        std::mem::replace(self, Self::Idle) == Self::Pending
+    }
+}
+
+fn join_load() -> std::sync::MutexGuard<'static, JoinLoad> {
+    static LOAD: std::sync::Mutex<JoinLoad> = std::sync::Mutex::new(JoinLoad::Idle);
+    LOAD.lock().unwrap_or_else(|e| e.into_inner())
+}
+
+pub(crate) fn defer_join_loading() -> bool {
+    join_load().defer()
+}
+
 /// `sEELobbyAddressList` (the hosts of LobbyGetNetAddresses' list) and `sEELobbyColor` (EELobbyGlueHost.cpp's).
 #[cfg(not(test))]
 static ADDRESSES: std::sync::Mutex<Vec<isize>> = std::sync::Mutex::new(Vec::new());
@@ -1056,6 +1089,7 @@ fn lobby_host(op: Op, a: isize, b: isize) -> Option<isize> {
                 0
             }
             Op::JoinConnect => {
+                *join_load() = JoinLoad::Connecting;
                 let j = JOIN.lock().unwrap_or_else(|e| e.into_inner());
                 let client = crate::gamecpp::net::global().client;
                 let r = ee_net::net::ffi_client::ee_net_cl_connect_text(client, &j.address, &j.service, &j.game_name);
@@ -1079,6 +1113,8 @@ fn lobby_host(op: Op, a: isize, b: isize) -> Option<isize> {
             // the network objects
             Op::CommDelete => {
                 Ffi.delete_communications();
+                // A cancelled connection cannot start loading on a later launch.
+                *join_load() = JoinLoad::Idle;
                 0
             }
             Op::ClientNew => {
@@ -1140,7 +1176,15 @@ fn host(op: Op, a: isize, b: isize, c: isize) -> Option<isize> {
             }
             Op::LobbyClose => glue(GL::Close, 0),
             Op::ShowGameScreen => glue(GL::ShowGameScreen, 0),
-            Op::Hide => glue(GL::Hide, 0),
+            Op::Hide => {
+                let result = glue(GL::Hide, 0);
+                // ShowGameScreen and LobbySuspend have both completed. Post outside the lock.
+                let pending = join_load().finish();
+                if pending {
+                    crate::screens::ui_objects::ui_post_start_loading();
+                }
+                result
+            }
             Op::JoinGame => glue(GL::JoinGame, 0),
             Op::SierraUpdate => glue(GL::RunSierraUpdate, 0),
             Op::Show => glue(GL::Show, 1),
@@ -1524,6 +1568,18 @@ unsafe extern "C" fn sound_host(_: *mut c_void, op: ee_won_lobby::eesound::EeWon
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn join_loading_posts_once_in_either_order() {
+        let mut early = JoinLoad::Connecting;
+        assert!(early.defer());
+        assert!(early.finish());
+        assert!(!early.finish());
+
+        let mut late = JoinLoad::Connecting;
+        assert!(!late.finish());
+        assert!(!late.defer());
+    }
 
     #[test]
     fn the_reads_cast_as_the_cases_did() {

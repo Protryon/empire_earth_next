@@ -454,7 +454,6 @@ shims! {
     fn won_net() -> usize = es_direct::won_net;
     fn won_clear_game_list() = es_direct::won_clear_game_list;
     fn won_rejoin_room(flag: bool) -> bool = es_direct::won_rejoin_room;
-    fn won_leave_room() = es_direct::won_leave_room;
     fn won_info_reset() = es_direct::won_info_reset;
     fn lobby_start_time_now() = es_direct::lobby_start_time_now;
     fn server_allow_new_players(allow: bool) = es_direct::server_allow_new_players;
@@ -544,7 +543,6 @@ shims! {
     fn lobby_header_delete() = fs_direct::lobby_header_delete;
     fn lobby_header_new() = fs_direct::lobby_header_new;
     fn lobby_file_clear() = es_direct::lobby_file_clear;
-    fn debug_sound_label(id: u32) -> usize = scr_direct::debug_sound_label;
     fn label_set_text(label: usize, text: EeScreensShimText) = scr_direct::label_set_text_in;
     fn pgs_send(host: EeScreensShimText, port: u32, payload: EeScreensShimText) = ui15a_direct::pgs_send;
     fn pdcs_name_reset() = str_direct::pdcs_name_reset;
@@ -598,19 +596,6 @@ shims! {
     fn formation_set_b5c(formation: usize) = es_direct::formation_set_b5c;
     fn selected_group_set_formation(formation: usize) = ui15a_direct::selected_group_set_formation;
     fn formation_dereference(formation: usize) = es_direct::formation_dereference;
-    fn bitmap_set_corners(form: usize, control: u32, tlu: f32, tlv: f32, tru: f32, trv: f32, bru: f32, brv: f32, blu: f32, blv: f32) = scr_direct::bitmap_set_corners;
-    fn button_text_player_colour(form: usize, control: u32, player: u32) = scr_direct::button_text_player_colour;
-    fn label_text_player_colour(form: usize, control: u32, player: u32) = scr_direct::label_text_player_colour;
-    fn control_id(control: usize) -> u32 = scr_direct::control_id;
-    fn control_index(control: usize) -> u32 = scr_direct::control_index;
-    fn control_border(control: usize) -> u32 = scr_direct::control_border;
-    fn pgs_status_bar_new(id: u32, form: usize, index: u32, border: u32) -> usize = obj_direct::pgs_status_bar_new;
-    fn status_bar_clear_text(bar: usize) = scr_direct::status_bar_clear_text;
-    fn form_add_control(form: usize, control: usize, group: u32) = scr_direct::form_add_control;
-    fn control_string_id(form: usize, control: u32) -> u32 = scr_direct::control_string_id;
-    fn control_set_string_id(form: usize, control: u32, id: u32) = scr_direct::control_set_string_id;
-    fn bar_copy_text_style(form: usize, from: u32, to: u32) = scr_direct::bar_copy_text_style;
-    fn form_ui_bit_depth(form: usize) -> u32 = scr_direct::form_ui_bit_depth;
     fn form_screen(form: usize) -> u32 = scr_direct::form_screen;
     fn texture_load(name: EeScreensShimText, description: usize) -> usize = ui15a_direct::texture_load;
     fn texture_alpha_modulate(texture: usize) = obj_direct::texture_alpha_modulate;
@@ -622,12 +607,7 @@ shims! {
     fn texture_clamp(texture: usize) = obj_direct::texture_clamp;
     fn bitmap_new() -> usize = obj_direct::bitmap_new;
     fn bitmap_set_texture(bitmap: usize, texture: usize, screen: u32) = obj_direct::bitmap_set_texture;
-    fn bitmap_stretch_to_control(bitmap: usize, form: usize, control: u32, width: f32, height: f32, screen: u32) = obj_direct::bitmap_stretch_to_control;
-    fn ui_bitmap_new(id: u32, bitmap: usize, form: usize, rectangle: u32, index: u32) -> usize = obj_direct::ui_bitmap_new;
     fn bitmap_dereference(bitmap: usize) = obj_direct::ref_release;
-    fn spec_first_file(search: usize, pattern: EeScreensShimText, found: usize) -> i32 = fs_direct::spec_first_file;
-    fn spec_next_file(search: usize, found: usize) -> i32 = fs_direct::spec_next_file;
-    fn form_remove_control(form: usize, control: usize, flag: u32) = scr_direct::form_remove_control;
     fn control_delete(control: usize) = scr_direct::control_delete;
     fn pgs_campaign_first_from_civ() = es_direct::pgs_campaign_first_from_civ;
     fn pgs_campaign_description() = es_direct::pgs_campaign_description;
@@ -975,14 +955,7 @@ shims! {
     fn view_bottom() -> f32 = obj_direct::view_bottom;
     // EEUIManager.cpp's (ui_manager_calls.rs)
     fn um_call_manager(call: usize) -> usize = uit_direct::um_call_manager;
-    fn um_register_game_event(manager: usize) = ui15a_direct::um_register_game_event;
-    fn um_register_wns_event(manager: usize) = ui15a_direct::um_register_wns_event;
-    fn um_register_form_event(manager: usize) = ui15a_direct::um_register_form_event;
     fn um_load_database(manager: usize) = ui15a_direct::um_load_database;
-    fn um_add_like(manager: usize, control: usize) -> i64 = ui15a_direct::um_add_like;
-    fn um_move(moves: usize) -> i64 = ui15a_direct::um_move;
-    fn um_clear_u138(manager: usize) = uit_direct::um_clear_u138;
-    fn um_save_form_set_activate(manager: usize, event: usize) = ui15a_direct::um_save_form_set_activate;
     fn um_set_in_editor(manager: usize) = uit_direct::um_set_in_editor;
     fn um_clear_multiplayer() = uit_direct::um_clear_multiplayer;
     fn comms_present() -> bool = uit_globals::comms_present;
@@ -1010,11 +983,9 @@ shims! {
     fn form_keyboard_captured(form: usize) -> bool = uit_direct::form_keyboard_captured;
     fn loading_saved_game() -> bool = uit_direct::loading_saved_game;
     fn form_manager(form: usize) -> usize = uit_direct::form_manager;
-    fn um_in_editor(manager: usize) -> bool = uit_direct::um_in_editor;
     fn game_screen_active() -> bool = uit_direct::game_screen_active;
     fn um_editor_form(manager: usize) -> usize = obj_direct::um_editor_form;
     fn um_main_game_form(manager: usize) -> usize = obj_direct::um_main_game_form;
-    fn um_new_cancel(form: usize) -> usize = ui_make::um_new_cancel;
     fn um_new_load_unit() -> usize = ui14a_direct::um_new_load_unit;
     fn um_new_wns_open() -> usize = ui_make::um_new_wns_open;
     fn um_new_wns_cancel() -> usize = ui_make::um_new_wns_cancel;
@@ -1057,10 +1028,6 @@ shims! {
     fn um_button_set_normal(button: usize, bitmap: usize) = obj_direct::um_button_set_normal;
     fn um_button_set_pressed(button: usize, bitmap: usize) = obj_direct::um_button_set_pressed;
     fn um_bitmap_dereference(bitmap: usize) = obj_direct::ref_release;
-    fn ct_new_pgs_graph(table: usize, form: usize) -> usize = ui15a_direct::ct_new_pgs_graph;
-    fn ct_graph_font(graph: usize, table: usize) = ui15a_direct::ct_graph_font;
-    fn ct_graph_font_color(graph: usize, table: usize) = ui15a_direct::ct_graph_font_color;
-    fn ct_new_ping(table: usize, form: usize) -> usize = ui_make::ct_new_ping;
     fn um_button_control(button: usize) -> usize = obj_direct::um_button_control;
     // EEUIFMGStatusBox.cpp's (status_box_calls.rs)
     fn sb_upgrade_queued(call: usize, ctl: i64) -> i64 = uit_direct::sb_upgrade_queued;
@@ -1551,7 +1518,6 @@ shims! {
     fn gv_display_rasterizers() -> u32 = es_direct::gv_display_rasterizers;
     fn gv_not_korean() -> bool = cpp_direct::gv_not_korean;
     fn gv_pgs_page() -> i32 = es_direct::gv_pgs_page;
-    fn gv_pgs_screenshots() -> bool = es_direct::gv_pgs_screenshots;
     fn gv_grab_scroll_speed() -> f32 = es_direct::gv_grab_scroll_speed;
     fn gv_settings_zoom() -> bool = scr_rec::gv_settings_zoom;
     fn gv_zoom_enabled() -> bool = es_direct::gv_zoom_enabled;
@@ -1802,11 +1768,7 @@ shims! {
     fn pr_increases(record: u32, series: u32) -> u32 = crate::gamecpp::stats_history::ee_screenscpp_pr_increases;
     fn pr_series_load(record: u32, series: u32) = crate::gamecpp::stats_history::ee_screenscpp_pr_series_load;
     fn pr_series_count() -> u32 = crate::gamecpp::stats_history::ee_screenscpp_pr_series_count;
-    fn pr_series_time(index: u32) -> u32 = crate::gamecpp::stats_history::ee_screenscpp_pr_series_time;
     fn pr_series_value(index: u32) -> u32 = crate::gamecpp::stats_history::ee_screenscpp_pr_series_value;
-    fn pgs_graph_add_series(form: usize, pairs: usize, count: u32, series: u32, record: u32) = scr_direct::pgs_graph_add_series;
-    fn pgs_window_width(form: usize) -> u32 = ui15a_direct::pgs_window_width;
-    fn pgs_window_height(form: usize) -> u32 = ui15a_direct::pgs_window_height;
     // EEScreens.cpp's dispatcher chain (screens_calls.rs)
     fn sc_hk_update_selection() = es_direct::sc_hk_update_selection;
     fn sc_hk_reset_saved() = ui15a_direct::sc_hk_reset_saved;
@@ -1839,13 +1801,7 @@ shims! {
     fn sc_cam_changed() = scr_rec::sc_cam_changed;
     fn sc_cam_set_zoom(zoom: f32) = scr_rec::sc_cam_set_zoom;
     fn sc_cam_cos(angle: f32) -> f32 = ee_base::math::ffi::ee_ge_um_cos;
-    fn sc_ds_button_number(form: usize, control: u32) -> u32 = scr_direct::sc_ds_button_number;
-    fn sc_ds_label_number(form: usize, control: u32) -> u32 = scr_direct::sc_ds_label_number;
     fn sc_pgs_set_page(page: i32) = scr_rec::sc_pgs_set_page;
-    fn sc_pgs_set_r(index: u32, value: f32) = es_direct::sc_pgs_set_r;
-    fn sc_pgs_apply_r(form: usize, control: u32) = scr_direct::sc_pgs_apply_r;
-    fn sc_pgs_new_manager(form: usize) = scr_direct::pgs_new_manager;
-    fn sc_pgs_is_bitmap(form: usize, control: u32) -> bool = obj_direct::sc_pgs_is_bitmap;
     fn sc_pgs_protocol() = ui15a_direct::sc_pgs_protocol;
     fn sc_preferences_save() -> i32 = cpp_direct::sc_preferences_save;
     // (the shim sweep: Rust called directly, by its symbol)
@@ -1897,7 +1853,6 @@ shims! {
     fn tp_le_boot_question(text: EeScreensShimText) = scr_direct::tp_le_boot_question;
     fn tp_ui_manager() -> usize = es_direct::tp_ui_manager;
     fn tp_go_question(manager: usize, yes: u32, text: EeScreensShimText) = scr_direct::tp_go_question;
-    fn tp_pgs_bar(form: usize, control: u32, text: EeScreensShimText) = scr_direct::tp_pgs_bar;
     fn tp_csel_form() = scr_direct::tp_csel_form;
     fn tp_pgs_campaign_get() = es_direct::tp_pgs_campaign_get;
     fn tp_pgs_file_name(text: EeScreensShimText) = str_direct::tp_pgs_file_name;
@@ -1973,7 +1928,6 @@ shims! {
     fn rc_campaign_update_checksum() = es_direct::rc_campaign_update_checksum;
     fn rc_le_disconnect() = es_direct::rc_le_disconnect;
     fn rc_le_save_last_options() = crate::gamecpp::preferences::set_last_lobby_options;
-    fn rc_le_start_ping() = es_direct::rc_le_start_ping;
     fn rc_le_rule(which: u32, arg: u32) -> u32 = lobby_form::le_rule;
     fn rc_go_request_pause() = es_direct::rc_go_request_pause;
     fn rc_go_exit() = cpp_direct::rc_go_exit;
@@ -2152,8 +2106,6 @@ shims! {
     fn sh_left_down(control: usize) -> bool = obj_direct::sh_left_down;
     fn sh_has_capture(control: usize) -> bool = obj_direct::sh_has_capture;
     fn sh_paint_area(paint: usize, left: i32, top: i32, right: i32, bottom: i32) -> i64 = ui14a_direct::sh_paint_area;
-    fn sh_slider_max(control: usize, id: i64) -> i64 = obj_direct::sh_slider_max;
-    fn sh_slider_current(control: usize, id: i64) -> u32 = obj_direct::sh_slider_current;
     fn sh_rasterizer(control: usize) -> usize = obj_direct::sh_rasterizer;
     fn sh_screen_index(control: usize) -> u32 = obj_direct::sh_screen_index;
     fn sh_copied_draw_rectangle(control: usize) -> usize = obj_direct::sh_copied_draw_rectangle;
@@ -2321,7 +2273,7 @@ shims! {
     fn cur_sel_priest(ctx: usize, index: u32) -> bool = ui14a_direct::cur_sel_priest;
     fn cur_sel_can_attack(ctx: usize, index: u32) -> bool = ui15a_direct::cur_sel_can_attack;
     fn cur_cargo_can_attack(ctx: usize, index: u32, cargo: u32) -> bool = ui15a_direct::cur_cargo_can_attack;
-    // EEScreens.cpp's hot keys and selections (screens_more_calls.rs)
+    // EEScreens.cpp's hot keys (screens_more_calls.rs)
     fn hk_target_reset() = es_direct::hk_target_reset;
     fn hk_location_at() -> bool = ui15a_direct::hk_location_at;
     fn hk_tile_at(x: EeScreensShimLongOut, y: EeScreensShimLongOut) = ui15a_direct::hk_tile_at;
@@ -2329,9 +2281,6 @@ shims! {
     fn hk_target_y() -> f32 = es_direct::hk_target_y;
     fn hk_units_clear() = es_direct::hk_units_clear;
     fn hk_units_push(unit: u64) = es_direct::hk_units_push;
-    fn sel_control(form: usize, control: u32) -> usize = scr_direct::sel_control;
-    fn sel_list(control: usize, selection: EeScreensShimULongOut) -> i32 = scr_direct::sel_list;
-    fn sel_combo(control: usize, selection: EeScreensShimULongOut) -> i32 = scr_direct::sel_combo;
     // EEScreens.cpp's chat log file (chat_log_ffi.rs)
     fn cl_read_ulong(file: usize, value: EeScreensShimULongOut) -> i32 = es_direct::cl_read_ulong;
     fn cl_read_string(file: usize) -> i32 = es_direct::cl_read_string;

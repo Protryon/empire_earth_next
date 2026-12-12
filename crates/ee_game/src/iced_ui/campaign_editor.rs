@@ -9,9 +9,9 @@
 //!
 //! The UI thread applies edits to the navigation model and dispatches events through the campaign editor host.
 
+use ee_base::plat_ui::rect::{UiPoint, UiRect};
+use ee_base::plat_ui::text_box::{self, BarInput, TextBoxGeometry};
 use ee_iced::{ButtonSkin, Element, FlatButton, FlatButtonSkin, ProbeWrap, SkinnedButton, SkinnedCombo, UiRenderer};
-use ee_ui::rect::{UiPoint, UiRect};
-use ee_ui::text_box::{self, BarInput, TextBoxGeometry};
 use iced_core::{Background, Border, Color, ContentFit, Length, Rectangle, Size};
 use iced_widget::{button, column, container, image, row, scrollable, text_input, Space, Stack};
 
@@ -23,7 +23,7 @@ use crate::screens::campaign_editor::{
     AUTHOR_LABEL, BACKGROUND_LABEL, CIVILIZATION_LABEL, DESCRIPTION_LABEL, EE_SCREENS_CE_ADD_SCENARIO,
     EE_SCREENS_CE_DELETE, EE_SCREENS_CE_EDITOR, EE_SCREENS_CE_MAIN_SCREEN, EE_SCREENS_CE_MOVE_DOWN,
     EE_SCREENS_CE_MOVE_UP, EE_SCREENS_CE_NAME_CHANGED, EE_SCREENS_CE_NEW, EE_SCREENS_CE_PASSWORD,
-    EE_SCREENS_CE_REMOVE_SCENARIO, EE_SCREENS_CE_SAVE, EE_SCREENS_CE_SELECTED, EMAIL_LABEL,
+    EE_SCREENS_CE_REMOVE_SCENARIO, EE_SCREENS_CE_SAVE, EMAIL_LABEL,
 };
 
 /// The campaign editor's form id (`dbuiforms.csv`, `campaign_editor_form`).
@@ -515,10 +515,7 @@ impl CampaignEditorScreen {
                     return Vec::new();
                 }
                 self.snapshot.selected_campaign = Some(idx);
-                vec![
-                    Action::SelectListLine { control: CTL_FILE_LIST, line: idx as u32 },
-                    Action::Event(EE_SCREENS_CE_SELECTED),
-                ]
+                vec![Action::SelectListLine { control: CTL_FILE_LIST, line: idx as u32 }]
             }
             Message::SelectAvailable(idx) => {
                 if idx >= self.snapshot.available_scenarios.len() {

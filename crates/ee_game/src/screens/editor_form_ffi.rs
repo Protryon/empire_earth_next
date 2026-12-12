@@ -91,7 +91,19 @@ pub(crate) fn building_model(shell: usize) -> SharedEditorModel {
 
 /// A radio check can immediately run the elevation file callback. Publish the mode first.
 pub(crate) fn select_map_mode(shell: usize, mode: crate::screens::editor_map::MapMode) {
-    read_editor(shell, |form| form.model.lock().map_mode = mode);
+    update_model(shell, |model| model.map_mode = mode);
+}
+
+/// Edit one form's state without accessing its controls. Do not call the host from the edit.
+pub(crate) fn update_model(shell: usize, edit: impl FnOnce(&mut EditorModel)) {
+    read_editor(shell, |form| edit(&mut form.model.lock()));
+}
+
+/// Update one field without holding a model lock across any callbacks.
+pub(crate) fn set_trigger_text(description: bool, bytes: &[u8]) {
+    read_editor(crate::screens::ui_objects::editor_form() as usize, |form| {
+        form.model.lock().trigger_draft.set(description, bytes);
+    });
 }
 
 pub(crate) fn editor_snapshot() -> EditorModel {
@@ -127,10 +139,9 @@ pub(crate) fn manager_editor_select_units() -> usize {
     }
 }
 
-/// `gUIManager->GetScenarioEditorForm()->GetBrushGroup()` (NULL without an editor).
-#[cfg(not(test))]
-pub(crate) fn manager_editor_brush_group() -> *const crate::screens::editor_seplx::EeScreensSeBrushGroup {
-    editor_handle(EE_SCREENS_SEFM_BRUSH_GROUP) as *const _
+/// World actions and the paint area share the live editor's brush.
+pub(crate) fn update_brush(edit: impl FnOnce(&mut EditorBrush)) {
+    update_model(crate::screens::ui_objects::editor_form() as usize, |model| edit(&mut model.brush));
 }
 
 /// The scenario editor form's (`EEUIFScenarioEditor`) members by slot (LLE/UI round 11: once EEUserInterface.cpp's
@@ -292,4 +303,10 @@ pub unsafe fn ee_screens_sefm_call(
 /// result.
 pub(crate) fn save_triggers() -> i32 {
     EditorForm::save_triggers(&mut Host)
+}
+
+/// EE-SIM still issues control queries against these panels. The graphical iced editor
+/// only needs the two world paint areas, which remain on the game form.
+pub(crate) fn model_panels() -> bool {
+    ee_base::plat_core::sim::gPlatSimMode.get() == 0
 }

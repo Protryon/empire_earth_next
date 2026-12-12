@@ -300,10 +300,8 @@ ops! {
     tbl_form_designed_height => |o, a, b, f| ul(form_call(p(a), F::DesignedHeight, 0, 0));
     /// `TF->GetUseGDIForText()`.
     tbl_form_gdi => |o, a, b, f| bl(form_call(p(a), F::UseGdiForText, 0, 0));
-    /// `TF->ReserveControlIndex(b)`.
-    tbl_reserve_index => |o, a, b, f| form_call(p(a), F::ReserveControlIndex, ul(b), 0) * 0;
     /// `TF->GetManager()->CreateControlEvent(TF, b)`.
-    tbl_event_new => |o, a, b, f| mgr_call(mgr(p(a)), M::CreateControlEvent, a, ul(b), 0);
+    tbl_event_new => |o, a, b, f| (crate::lle_hosts::hooks().create_control_event)(b as u32) as isize;
     /// `TF->GetControl(b)`.
     tbl_form_control => |o, a, b, f| form_call(p(a), F::Control, ul(b), 0);
     // ---- the form's (o the form, a the control, group or background)
@@ -357,7 +355,7 @@ ops! {
     /// `theForm->GetManager()->StopMusic()`.
     form_music_stop => |o, a, b, f| mgr_call(mgr(o), M::StopMusic, 0, 0, 0) * 0;
     /// `theForm->GetManager()->CreateFormEvent(a)`.
-    form_create_form_event => |o, a, b, f| mgr_call(mgr(o), M::CreateFormEvent, ul(a), 0, 0);
+    form_create_form_event => |o, a, b, f| (crate::lle_hosts::hooks().create_form_event)(a as u32) as isize;
     // ---- the entity groups' (a the entity, a control)
     /// `ctl->GetDisplayMode() == kDisplayModeShown`.
     group_shown => |o, a, b, f| (ctl(p(a), |r| r.mDisplayMode) == crate::ids::UIDisplayMode::kDisplayModeShown as u32) as isize;
@@ -392,7 +390,7 @@ ops! {
     mgr_form_clear_clips => |o, a, b, f| form_call(p(a), F::ClearAllClipRectangles, 0, 0) * 0;
     /// `a->SetAllControlsDirty()`.
     mgr_form_all_dirty => |o, a, b, f| form_call(p(a), F::SetAllControlsDirty, 0, 0) * 0;
-    // ---- the labels', lists', edit boxes' and graphs' (o the control)
+    // ---- the labels', lists' and edit boxes' (o the control)
     /// `l->GetForm()->RedrawIntersectControls(rect f)`.
     label_redraw_intersect => |o, a, b, f| form_f(form_of(o), F::RedrawIntersectControls, 0, 0, f) * 0;
     /// `l->SetBgRectangle(rect f)`.
@@ -533,19 +531,7 @@ fn table_call(t: Cpp, call: crate::tableobj::EeUiTableCall, a: isize, b: isize) 
     // SAFETY: a live table
     unsafe { crate::tableobj::ee_ui_controls_table_call(&o, call, a, b, core::ptr::null_mut()) }
 }
-/// `UIControlsTable::GetUIControlsTable(index)`.
-fn table_at(index: isize) -> isize {
-    // SAFETY: the static array's lookup (no host, no floats)
-    unsafe {
-        crate::tableobj::ee_ui_controls_tables(
-            crate::tableobj::EeUiTablesCall::At,
-            index,
-            0,
-            None,
-            core::ptr::null_mut(),
-        )
-    }
-}
+use crate::tableobj::table_at;
 
 // ---- the hot keys (a `UIHotKey*`: its Arc<EeUiHotKey> found by direct.rs)
 
@@ -873,7 +859,6 @@ pub(crate) fn table_add_event(t: usize, id: u32, kind: u32) {
 // manager's LoadDatabase and RemoveDatabase, the controls table's fonts)
 
 use crate::fonttableobj::{ee_ui_font_tables, EeUiFontsCall};
-use crate::tableobj::{ee_ui_controls_tables, EeUiTablesCall};
 
 /// `UIFontTable::Create(*file, m)`.
 ///
@@ -903,7 +888,13 @@ pub(crate) unsafe fn db_forms(file: usize, m: usize) -> i32 {
 /// `file` a live `FSFileSpec`.
 pub(crate) unsafe fn db_backgrounds(file: usize) -> i32 {
     // SAFETY: the contract
-    unsafe { crate::bgtableobj::ee_ui_bgtable_create(file as *mut c_void, Some(crate::lle_hosts::ee_ui_bg_table_host)) }
+    unsafe {
+        crate::bgtableobj::ee_ui_bgtable_create(
+            file as *mut c_void,
+            Some(crate::lle_hosts::ee_ui_bg_table_host),
+            crate::lle_hosts::hooks().creates_toolkit_form,
+        )
+    }
 }
 /// `UIManager::CreateBackgrounds`: the backgrounds of every table entry on their forms.
 pub(crate) fn db_create_backgrounds(m: usize) {
@@ -914,16 +905,12 @@ pub(crate) fn db_create_backgrounds(m: usize) {
 /// # Safety
 /// As [`db_fonts`].
 pub(crate) unsafe fn db_controls(file: usize, m: usize) {
-    // SAFETY: the contract
-    unsafe {
-        ee_ui_controls_tables(
-            EeUiTablesCall::Create,
-            file as isize,
-            m as isize,
-            Some(crate::lle_table::ee_ui_table_host),
-            core::ptr::null_mut(),
-        )
-    };
+    crate::tableobj::create(
+        file as isize,
+        m as isize,
+        Some(crate::lle_table::ee_ui_table_host),
+        crate::lle_hosts::hooks().creates_toolkit_form,
+    );
 }
 /// `UIEvent::CreateControlEvents(*file)`.
 ///
@@ -965,8 +952,7 @@ pub(crate) unsafe fn db_hot_keys(file: usize) {
 }
 /// `UIControlsTable::DeleteAll()`.
 pub(crate) fn db_remove_controls() {
-    // SAFETY: no host, no floats
-    unsafe { ee_ui_controls_tables(EeUiTablesCall::DeleteAll, 0, 0, None, core::ptr::null_mut()) };
+    crate::tableobj::delete_all();
 }
 /// `UIBackgroundTable::DeleteAll()`.
 pub(crate) fn db_remove_backgrounds() {
@@ -1081,14 +1067,6 @@ fn combo(c: Cpp, call: crate::comboobj::EeUiComboCall, a: isize, b: isize, mut v
     // SAFETY: a live combo box
     unsafe { crate::comboobj::ee_ui_combo_call(&o, call, a, b, v.as_mut_ptr()) }
 }
-/// One of `UIGraph`'s methods (`a`, `b`, `c` and the floats `v`).
-fn graph(g: Cpp, call: crate::graphobj::EeUiGraphCall, a: isize, mut v: [f32; 4]) -> isize {
-    let Some(o) = direct::get_ref::<crate::graphobj::EeUiGraph>(Kind::Graph, g) else {
-        return 0;
-    };
-    // SAFETY: a live graph
-    unsafe { crate::graphobj::ee_ui_graph_call(&o, call, a, 0, 0, v.as_mut_ptr()) }
-}
 
 use crate::buttonobj::EeUiButtonCall as Bt;
 use crate::comboobj::EeUiComboCall as Cb;
@@ -1136,10 +1114,6 @@ setters! {
     tbl_set_list_focused_rect => |a, c, d, f| list(p(a), Ls::SetFocusedRectColor, 0, 0, rgb(f));
     /// `SetScrollBarBgOpacity(f[0])`.
     tbl_set_list_scroll_opacity => |a, c, d, f| list(p(a), Ls::SetScrollBarBgOpacity, 0, 0, one(f));
-    /// `SetFont(c)` (a graph).
-    tbl_set_graph_font => |a, c, d, f| graph(p(a), crate::graphobj::EeUiGraphCall::SetFont, c, [0.0; 4]);
-    /// `SetFontColor(GEColor(f))`.
-    tbl_set_graph_font_color => |a, c, d, f| graph(p(a), crate::graphobj::EeUiGraphCall::SetFontColor, 0, rgb(f));
     /// `SetUpUncheckedBitmap(c)` (a radio button).
     tbl_set_radio_up_unchecked => |a, c, d, f| button(p(a), Bt::RadioSetUpUnchecked, c, 0, [0.0; 4]);
     /// `SetRange(c, d)` (a scroll bar).
@@ -1407,8 +1381,7 @@ pub(crate) fn radio_set_up_checked(control: usize, bitmap: usize) {
     button(control as Cpp, Bt::RadioSetUpChecked, bitmap as isize, 0, [0.0; 4]);
 }
 
-// ---- the made controls' texts (`SetupText`'s, lle_hosts.rs TEXT: `a` the control) and the label's, edit box's and
-// graph's text calls
+// ---- the made controls' texts (`SetupText`'s, lle_hosts.rs TEXT: `a` the control) and the label's and edit box's text calls
 
 /// The text of the label `l` (`GetGEText()`).
 fn label_text_of(l: Cpp) -> isize {
@@ -1432,13 +1405,7 @@ ops! {
     tbl_text_label => |o, a, b, f| label_text_of(p(a));
     /// `static_cast<UIStatusBar*>(a)->GetGEText()`.
     tbl_text_status => |o, a, b, f| status(p(a), St::Text, 0, 0, [0.0; 4]);
-    /// `*(GEColor*)f = a->GetFgColor()` (a graph's text).
-    graph_text_fg_color => |o, a, b, f| {
-        let text = *(a as *const *mut ee_render::ge::smallobj::EeGeText);
-        let c = core::slice::from_raw_parts(ee_render::ge::smallobj::ee_ge_text_color(text, true), 3);
-        put(f, c);
-        0
-    };
+
 }
 
 /// `label->GetGEText()` (lle_combo.rs).
@@ -1700,15 +1667,11 @@ ops! {
     };
 }
 
-// ---- the forms' managers (LLE/UI round 12): the post-game summary's is Rust-made, its kind word alone
-// (`UIFormManager::mKind`, lle/UIFormManager.h; EEPGSFormManager had no other member); the game's other managers are
-// Rust-made too since round 13, deleted by the game (ee_game screens form_managers.rs, its manager hook)
+// The game owns all remaining form managers (ee_game screens/form_managers.rs).
 ops! {
-    /// The form's manager `a` deleted by its kind (`UIForm::SetFormManager`'s and the form's destructor's).
+    /// Release the manager when it is replaced or its form is destroyed.
     form_manager_delete => |o, a, b, f| {
-        if a != 0 && *(a as *const usize) == direct::FORM_MANAGER_POST_GAME {
-            drop(Box::from_raw(a as *mut usize));
-        } else if a != 0 {
+        if a != 0 {
             (crate::lle_hosts::hooks().form_manager_delete)(a as usize);
         }
         0

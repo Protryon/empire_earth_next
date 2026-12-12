@@ -356,6 +356,15 @@ pub(crate) fn hud_portrait_progress(ctl: Cpp, width: f32) -> (Option<f32>, Optio
     .unwrap_or((show_first.then_some(0.0), show_second.then_some(0.0)))
 }
 
+/// ShowCommands can expose the new selection before CopyData has refreshed the icon and dither.
+/// Publish the existing drawing flags against the newly assigned object for that first frame.
+pub(crate) fn set_status_object(button: usize, object: Cpp) {
+    let ctl = ui(button);
+    with_rec_ptr!(ctl, StatusButtonObjects, SboF, |r| r.mButtonObject = object);
+    #[cfg(not(test))]
+    crate::iced_ui::hud_model::record_command(hud_status_button_state(ctl));
+}
+
 /// Reads an `EEUIFMGStatusButton` control's icon ID, availability, and queue count.
 pub(crate) fn hud_status_button_state(ctl: Cpp) -> HudStatusButtonState {
     let (hud_slot, draw_icon, available, show_count, count) =
@@ -441,14 +450,8 @@ pub(crate) fn mm_flare_blink(map: usize) -> bool {
     with_rec!(map, MiniMap, MmF, |r| r.mFlareBlink)
 }
 
-pub(crate) fn um_clear_u138(manager: usize) {
-    with_rec!(manager, UiManager, UmF, |r| r.mU138 = 0)
-}
 pub(crate) fn um_set_in_editor(manager: usize) {
     with_rec!(manager, UiManager, UmF, |r| r.mInScenarioEditor = true)
-}
-pub(crate) fn um_in_editor(manager: usize) -> bool {
-    with_rec!(manager, UiManager, UmF, |r| r.mInScenarioEditor)
 }
 pub(crate) fn um_clear_editor(manager: usize) {
     with_rec!(manager, UiManager, UmF, |r| r.mScenarioEditorForm = core::ptr::null_mut())
@@ -1287,8 +1290,8 @@ pub(crate) fn sbt_class_naval_building(class: usize) -> bool {
         .is_some_and(|c| c.category() == EEUnitCategory::kUnitCategoryNavalBuilding as u64)
 }
 /// The unit's class's improvement factor of the call's button's attribute (None past the factors or without one).
-fn up_factor(call: usize, unit: usize) -> Option<ee_data::tables::EeDataUpgradeFactor> {
-    let attribute = usize::try_from(up_attribute(call)).ok()?;
+fn up_factor(attribute: i64, unit: usize) -> Option<ee_data::tables::EeDataUpgradeFactor> {
+    let attribute = usize::try_from(attribute).ok()?;
     with_unit_class(unit, None, |c| {
         let improvements = c.links().mImprovements;
         if improvements.is_null() {
@@ -1300,10 +1303,13 @@ fn up_factor(call: usize, unit: usize) -> Option<ee_data::tables::EeDataUpgradeF
 }
 /// `mUnitClass->mImprovements->mFactors[UPB(call)->mAttribute].mOffset`.
 pub(crate) fn up_step(call: usize, unit: usize) -> f32 {
-    up_factor(call, unit).map_or(0.0, |f| f.mOffset)
+    improvement_step(unit, up_attribute(call))
+}
+pub(crate) fn improvement_step(unit: usize, attribute: i64) -> f32 {
+    up_factor(attribute, unit).map_or(0.0, |f| f.mOffset)
 }
 pub(crate) fn up_cost_factor(call: usize, unit: usize) -> f32 {
-    up_factor(call, unit).map_or(0.0, |f| f.mScale)
+    up_factor(up_attribute(call), unit).map_or(0.0, |f| f.mScale)
 }
 /// `gUnitClassTable[R(rec)->mNode->mData->mUnitClass] != NULL`.
 pub(crate) fn mf_node_class_exists(rec: usize) -> bool {

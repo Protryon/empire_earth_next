@@ -10,6 +10,9 @@
 //! `Scenario Editor/EEUIFSEMap.cpp`). The tab is only made and called from the UI thread; a host call does not
 //! come back into it.
 
+mod draft;
+pub(crate) use draft::MapDraft;
+
 use crate::screens::editor_form::SharedEditorModel;
 use crate::screens::editor_object::EE_SCREENS_SEPL_COMBO_PLAIN;
 use crate::screens::editor_players::{
@@ -317,7 +320,7 @@ pub(crate) struct MapElevation {
 /// The map tab (`EEUIFSEMap`): its controls and the editor's terrains (their ids, the default terrain box's lines).
 #[derive(Default, Clone)]
 pub struct MapTab {
-    model: SharedEditorModel,
+    pub(super) model: SharedEditorModel,
     pub create_map: usize,
     pub default_terrain_label: usize,
     pub random_size_label: usize,
@@ -346,15 +349,7 @@ pub struct MapTab {
 }
 
 impl MapTab {
-    /// The constructor (0x5a1be6) on `form` from the control index `*index` (advanced); `shell` is the C++
-    /// `EEUIFSEMap` (the create button's and the elevation event's).
-    pub(crate) fn new<H: SeplHost + ?Sized>(
-        h: &mut H,
-        shell: usize,
-        form: usize,
-        index: &mut u32,
-        model: SharedEditorModel,
-    ) -> MapTab {
+    pub(crate) fn from_tables<H: SeplHost + ?Sized>(h: &mut H, model: SharedEditorModel) -> Self {
         let mut t = MapTab { model, ..MapTab::default() };
         let mut names = Vec::new();
         let n = op(h, EE_SCREENS_SEMP_OP_TERRAIN_COUNT, 0, 0, 0);
@@ -365,6 +360,20 @@ impl MapTab {
                 names.push(i[2] as u32);
             }
         }
+        t.model.lock().map_mut().terrain_names = names;
+        t
+    }
+
+    /// The constructor (0x5a1be6) on `form` from the control index `*index` (advanced); `shell` is the C++
+    /// `EEUIFSEMap` (the create button's and the elevation event's).
+    pub(crate) fn new<H: SeplHost + ?Sized>(
+        h: &mut H,
+        shell: usize,
+        form: usize,
+        index: &mut u32,
+        model: SharedEditorModel,
+    ) -> MapTab {
+        let mut t = Self::from_tables(h, model);
         let mut m = Maker { h, form, index: *index };
 
         t.width_label = m.make(label(ID_WIDTH_LABEL, IDS_MAP_WIDTH, 130.0, 616.0, 75.0, 0.0));
@@ -392,7 +401,8 @@ impl MapTab {
         op(m.h, EE_SCREENS_SEMP_OP_LINES_GENERATORS, 0, 0, 0);
         let msl = rect(m.h, t.map_style_label);
         t.map_style = m.make(combo(ID_MAP_STYLE, wl[0], msl[3] + 5.0, hl[2] - wl[0]));
-        for name in names {
+        let draft = t.model.lock().map.clone();
+        for &name in &draft.terrain_names {
             line_push(m.h, crate::screens::editor_players::EE_SCREENS_SEPL_TEXT_STRING, name, 0);
         }
         let dtl = rect(m.h, t.default_terrain_label);
@@ -516,7 +526,7 @@ impl MapTab {
             self.water_depth_label,
             self.elevation_file,
         ];
-        for c in order {
+        for c in order.into_iter().filter(|c| *c != 0) {
             op(h, EE_SCREENS_SEPL_OP_DELETE, c, 0, 0);
         }
     }
@@ -835,6 +845,71 @@ mod tests {
                 ]
             );
         }
+    }
+
+    #[test]
+    fn draft_creation_uses_only_world_actions_and_keeps_the_request_stable() {
+        let mut h = Rec::default();
+        let tab = MapTab::from_tables(&mut h, SharedEditorModel::default());
+        tab.enter(&mut h);
+        assert_eq!(tab.terrains, [100, 102]);
+        assert_eq!(h.next, 0);
+        {
+            let mut model = tab.model.lock();
+            let draft = model.map_mut();
+            draft.refresh_files(vec![b"ridge.dat".to_vec()]);
+            draft.styles = vec!["A".into(), "B".into()];
+            draft.sizes = vec![11, 12, 13];
+            for (id, row) in [
+                (ID_WIDTH, 2),
+                (ID_HEIGHT, 3),
+                (ID_DEFAULT_TERRAIN, 1),
+                (ID_ELEVATION_FILE, 1),
+                (ID_MAP_STYLE, 1),
+                (ID_RANDOM_SIZE, 2),
+                (ID_WIDTH, usize::MAX),
+            ] {
+                draft.pick(id, row);
+            }
+            for (id, text) in [
+                (ID_WATER_CUTOFF, "20"),
+                (ID_WATER_DEPTH, "15"),
+                (ID_LAND_HEIGHT, "25"),
+                (ID_LAND_CUTOFF, "40"),
+                (ID_SEED_EDIT, "004321"),
+            ] {
+                draft.edit(id, text.into());
+            }
+        }
+        h.ops.clear();
+        tab.create_from_model(&mut h);
+        assert_eq!(
+            h.ops,
+            [(EE_SCREENS_SEMP_OP_BLANK_MAP, 0, [50, 60, 102, 0]), (EE_SCREENS_SEMP_OP_SEED_DRAW, 0, [0; 4]),]
+        );
+        tab.model.lock().map_mut().pick(ID_ELEVATION_FILE, 0);
+        assert_eq!(
+            tab.model.lock().map_elevation,
+            Some(MapElevation {
+                file: b"ridge".to_vec(),
+                water_cutoff: 20,
+                water_depth: 15,
+                land_height: 25,
+                land_cutoff: 40
+            })
+        );
+        for (mode, seed_call) in [
+            (MapMode::Seeded, (EE_SCREENS_SEMP_OP_SEED_SET, 0, [4321, 0, 0, 0])),
+            (MapMode::Random, (EE_SCREENS_SEMP_OP_SEED_DRAW, 0, [0; 4])),
+        ] {
+            tab.model.lock().map_mode = mode;
+            h.ops.clear();
+            h.values.insert(0, 9876);
+            tab.create_from_model(&mut h);
+            assert_eq!(h.ops, [seed_call, (EE_SCREENS_SEMP_OP_RANDOM_MAP, 0, [2, 1, 0, 0])]);
+            assert!(tab.model.lock().map_elevation.is_none());
+        }
+        assert_eq!(tab.model.lock().map.text(ID_SEED_LABEL, &mut |_| unreachable!()), "9876");
     }
 
     #[test]

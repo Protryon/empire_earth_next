@@ -25,11 +25,7 @@ use crate::screens::editor_effects::*;
 use crate::screens::editor_instructions::*;
 use crate::screens::editor_object::*;
 use crate::screens::editor_trigger::*;
-use crate::screens::editor_tscreen::{
-    EE_SCREENS_SETS_OP_DRAW, EE_SCREENS_SETS_OP_IMAGE_BUTTON, EE_SCREENS_SETS_OP_NAMES, EE_SCREENS_SETS_OP_SHOW_IDS,
-    EE_SCREENS_SETS_OP_TAB, EE_SCREENS_SETS_OP_VIEW,
-};
-use crate::screens::scenario_editor::{EE_SCREENS_SE_SHOW_DEBUG_IDS, EE_SCREENS_SE_SHOW_TAB};
+use crate::screens::editor_tscreen::{EE_SCREENS_SETS_OP_DRAW, EE_SCREENS_SETS_OP_VIEW};
 use crate::screens::shells::{EE_SCREENS_SKOP_SELECTED_PLAYER, EE_SCREENS_SKOP_SET_FLAGS, EE_SCREENS_SKOP_SET_MODE};
 use crate::screens::shells::{EE_SCREENS_SKOP_SET_PLAYER_COUNT, EE_SCREENS_SKOP_SET_SELECTED_PLAYER};
 
@@ -123,9 +119,8 @@ pub const EE_SCREENS_SEETX_NODE_NAME_ID: u32 = 64;
 pub const EE_SCREENS_SEETX_NODE_ID: u32 = 65;
 pub const EE_SCREENS_SEETX_CLASS_EXISTS: u32 = 66;
 pub const EE_SCREENS_SEETX_CLASS_NAME_ID: u32 = 67;
-/// The editor form's `TriggerCall(i0)`, its `GetTriggerBox(i0 != 0)` (found).
+/// The editor form's `TriggerCall(i0)`.
 pub const EE_SCREENS_SEETX_TRIGGER_CALL: u32 = 68;
-pub const EE_SCREENS_SEETX_TRIGGER_BOX: u32 = 69;
 /// The scenario's effect i0 (found, its packed store id); the condition's. (71 and 73, an entry's record, went: the
 /// screens read it in the scenario store by id)
 pub const EE_SCREENS_SEETX_EFFECT_ENTRY: u32 = 70;
@@ -219,9 +214,8 @@ pub const EE_SCREENS_SETRX_BUTTON_KEPT_TEXT: u32 = 317;
 /// The scenario's condition i0 is an object condition (`GetType() == kSMConditionObject`), the conditions' count.
 pub const EE_SCREENS_SETRX_CONDITION_IS_OBJECT: u32 = 318;
 pub const EE_SCREENS_SETRX_CONDITION_COUNT: u32 = 319;
-/// The editor form's trigger tab (found); the radio button p0's `Check()`.
+/// The editor form's trigger tab (found).
 pub const EE_SCREENS_SETRX_TRIGGER_TAB: u32 = 320;
-pub const EE_SCREENS_SETRX_RADIO_CHECK: u32 = 321;
 /// The combo box p0's text label's `SetText(the text)`.
 pub const EE_SCREENS_SETRX_COMBO_LABEL_TEXT: u32 = 322;
 /// The trigger p0's value `EE_SCREENS_SETRX_GET + EE_SCREENS_SETR_V_*` (mIsOn, mConditionDuration, mIsLooping,
@@ -234,42 +228,7 @@ pub const EE_SCREENS_SETRX_SET_CONDITION: u32 = 340;
 pub const EE_SCREENS_SETRX_SET_EFFECT: u32 = 341;
 
 // ------------------------------------------ the statements (400..): Rust, editor_hosts.rs setsx, editor_shells.rs
-/// `new UIRadioButton(2000 + i0, the text p1, gU531930, (f0, f1, f2, f3), form p0, i1, 2, true, i0 == 0, false)`
-/// (made); a radio p0's four bitmaps set to NULL (up checked, down checked, down unchecked, up unchecked), its text
-/// label's `SetRectangle(f)`, its `SetBgOpacity(f0)`, its text label's GEText (found).
-pub const EE_SCREENS_SETSX_NEW_TAB: u32 = 400;
-pub const EE_SCREENS_SETSX_UP_CHECKED_NULL: u32 = 401;
-pub const EE_SCREENS_SETSX_DOWN_CHECKED_NULL: u32 = 402;
-pub const EE_SCREENS_SETSX_DOWN_UNCHECKED_NULL: u32 = 403;
-pub const EE_SCREENS_SETSX_UP_UNCHECKED_NULL: u32 = 404;
-pub const EE_SCREENS_SETSX_LABEL_RECT: u32 = 405;
-pub const EE_SCREENS_SETSX_BG_OPACITY: u32 = 406;
-pub const EE_SCREENS_SETSX_RADIO_GETEXT: u32 = 407;
-/// Form p0's manager's bitmaps (found, `EE_SCREENS_SETSX_BITMAP + n`): the alpha sort's up and down, the scroll
-/// bar's up normal and pressed, its down normal and pressed.
-pub const EE_SCREENS_SETSX_BITMAP: u32 = 408;
-/// `new UIButton(i0, up p1, NULL, down: the word p2 points at on the way in, (305, f0) and the up bitmap's size,
-/// form p0, i1, 0)` (made).
-pub const EE_SCREENS_SETSX_NEW_IMAGE_BUTTON: u32 = 416;
-/// `new EEUIShellCheck(EE_SCREENS_SK_SHOW_IDS, {}, 0x7de, gEmptyString, gU531930, (305, f0) and the size of form
-/// p0's manager's check-on bitmap, form p0, i0, 0, false)` (made).
-pub const EE_SCREENS_SETSX_NEW_SHOW_IDS: u32 = 419;
-/// `EECreateScreenEvent(i0)` (made), control p0's `SetTriggerEvent(i0, event p1)`, the event p0's
-/// `Dereference()`; form p0's `AddControl(p1, 14)`.
-pub const EE_SCREENS_SETSX_SCREEN_EVENT: u32 = 420;
-pub const EE_SCREENS_SETSX_SET_TRIGGER: u32 = 421;
-pub const EE_SCREENS_SETSX_EVENT_RELEASE: u32 = 422;
-pub const EE_SCREENS_SETSX_ADD_CONTROL: u32 = 423;
-/// The kept names cleared; the sub-screen object p1's names into them (`EE_SCREENS_SETSX_SUB_NAMES + n`: the
-/// trigger, condition, effect, object, area screens' `GetNames`, Rust's); the list p0's `AppendStringArray` of them.
-pub const EE_SCREENS_SETSX_NAMES_CLEAR: u32 = 424;
-pub const EE_SCREENS_SETSX_LIST_APPEND_NAMES: u32 = 425;
-pub const EE_SCREENS_SETSX_SUB_NAMES: u32 = 444;
-/// Control p0's editor (found); the editor p0's control i0 (found); control p0's `SetDisplayMode(i0)`; the editor
-/// p0's `SetGameView(f, false)`; `EESetGameViewRectangle(f)`; the hide-UI event's views (`ee_screens_see_hide_ui_views`
-/// of control p0's checked event: unchecked f, checked the four floats at p1); the check box p0's
-/// `SetChecked(true)`; the editor p0's entity group i0's `Enable()`.
-pub const EE_SCREENS_SETSX_EDITOR: u32 = 426;
+/// Editor form and view operations.
 pub const EE_SCREENS_SETSX_CONTROL_BY_ID: u32 = 427;
 pub const EE_SCREENS_SETSX_SET_DISPLAY: u32 = 428;
 pub const EE_SCREENS_SETSX_SET_GAME_VIEW: u32 = 429;
@@ -299,8 +258,8 @@ pub const EE_SCREENS_SETSX_DRAW_PANEL: u32 = 443;
 // ---------------------------------------------------------------- the statements: ee_screenscpp_searx (500..)
 /// The scenario's area i0 (found); an area p0's `GetName()`, `GetText()`, its rectangle's left, top, right, bottom
 /// (`EE_SCREENS_SEARX_RECT + n`, into f0), anchor x, y, flags
-/// (1 has a rectangle, 2 an anchor), select mode; `mName = the text`, `mText = the text`, the combo p1's
-/// `GetCurrentSelection(p0's mSelectMode)`, `SetRectangle(f)`, `SetAnchor(i0, i1)`.
+/// (1 has a rectangle, 2 an anchor), select mode; `mName = the text`, `mText = the text`,
+/// `mSelectMode = i0`, `SetRectangle(f)`, `SetAnchor(i0, i1)`.
 pub const EE_SCREENS_SEARX_AREA: u32 = 500;
 pub const EE_SCREENS_SEARX_NAME: u32 = 501;
 pub const EE_SCREENS_SEARX_TEXT: u32 = 502;
@@ -310,7 +269,7 @@ pub const EE_SCREENS_SEARX_HAS: u32 = 506;
 pub const EE_SCREENS_SEARX_SELECT_MODE: u32 = 507;
 pub const EE_SCREENS_SEARX_SET_NAME: u32 = 508;
 pub const EE_SCREENS_SEARX_SET_TEXT: u32 = 509;
-pub const EE_SCREENS_SEARX_GET_SELECTION: u32 = 510;
+pub const EE_SCREENS_SEARX_SET_SELECT_MODE: u32 = 510;
 pub const EE_SCREENS_SEARX_SET_RECT: u32 = 511;
 pub const EE_SCREENS_SEARX_SET_ANCHOR: u32 = 512;
 pub const EE_SCREENS_SEARX_RECT: u32 = 530;
@@ -416,13 +375,13 @@ pub const EE_SCREENS_SEINX_M_HINTS: i32 = 5;
 pub const EE_SCREENS_SEINX_M_HISTORY: i32 = 6;
 
 // ---------------------------------------------------------------- the toolkit's calls, answered in Rust (900..)
-/// The label's `SetText(the text)`; the edit box's `SetText(the text)`, its line 0, its whole text; the combo box's
+/// The label's `SetText(the text)`; the draft's field writer (i1 selects description), name and description; the combo box's
 /// text label's line 0, its `AppendLine(the text)`, `DeleteAllEntries()`, `SetCurrentSelection(i0)`; the list
 /// box's `DeleteAllEntries()`, `AppendLine(the text)`.
 pub const EE_SCREENS_TRGX_R_LABEL_SET_TEXT: u32 = 900;
-pub const EE_SCREENS_TRGX_R_EDIT_SET_TEXT: u32 = 901;
-pub const EE_SCREENS_TRGX_R_EDIT_LINE: u32 = 902;
-pub const EE_SCREENS_TRGX_R_EDIT_ALL_TEXT: u32 = 903;
+pub const EE_SCREENS_TRGX_R_SET_TRIGGER_TEXT: u32 = 901;
+pub const EE_SCREENS_TRGX_R_TRIGGER_NAME: u32 = 902;
+pub const EE_SCREENS_TRGX_R_TRIGGER_DESCRIPTION: u32 = 903;
 pub const EE_SCREENS_TRGX_R_COMBO_TEXT: u32 = 904;
 pub const EE_SCREENS_TRGX_R_COMBO_APPEND: u32 = 905;
 pub const EE_SCREENS_TRGX_R_COMBO_CLEAR: u32 = 906;
@@ -438,9 +397,7 @@ pub const EE_SCREENS_TRGX_R_EVENT_CALL: u32 = 912;
 pub const EE_SCREENS_TRGX_R_STRING: u32 = 913;
 /// The controls record p0's member i1, i2 (i0 != 0: the condition screen's) (found; `editor_direct::slot`).
 pub const EE_SCREENS_TRGX_R_SLOT: u32 = 914;
-/// The trigger tab p0's control i0, i1 (`ee_screens_sets_control`, found), its `ee_screens_sets_sub_select(i0, i1)`,
-/// its `ee_screens_sets_call(i0, i1)`.
-pub const EE_SCREENS_TRGX_R_SETS_CONTROL: u32 = 915;
+/// Select an entry and open the target trigger sub-screen.
 pub const EE_SCREENS_TRGX_R_SETS_SUB_SELECT: u32 = 916;
 pub const EE_SCREENS_TRGX_R_SETS_CALL: u32 = 917;
 
@@ -448,17 +405,13 @@ pub const EE_SCREENS_TRGX_R_SETS_CALL: u32 = 917;
 /// `kSETriggerScreenObject`, `kSETriggerScreenArea`.
 const SCREEN_OBJECT: i32 = 3;
 const SCREEN_AREA: i32 = 4;
-/// `kControlTriggerChecked`, `kControlTriggerSelectionChanged`.
-const TRIGGER_CHECKED: i32 = 0x3e9;
+/// `kControlTriggerSelectionChanged`.
 const TRIGGER_SELECTION: i32 = 0x3eb;
-/// `kControlTriggerButtonUp`.
-const TRIGGER_BUTTON_UP: i32 = 0x3f0;
-/// `IDS_TRIGGER_SCREEN_TAB_OBJECT`, `IDS_AREA`, `IDS_DEL`, `IDS_TRIGGER_EDITOR_END`, `IDS_TRIGGER_SCREEN_TAB_FIRST`.
+/// `IDS_TRIGGER_SCREEN_TAB_OBJECT`, `IDS_AREA`, `IDS_DEL`, `IDS_TRIGGER_EDITOR_END`.
 const IDS_TRIGGER_SCREEN_TAB_OBJECT: i32 = 30302;
 const IDS_AREA: i32 = 30303;
 const IDS_DEL: i32 = 30398;
 const IDS_TRIGGER_EDITOR_END: i32 = 30397;
-const IDS_TRIGGER_SCREEN_TAB_FIRST: i32 = 30299;
 /// `kMovementAir`, `kMovementSea`.
 const MOVEMENT_AIR: i32 = 1;
 const MOVEMENT_SEA: i32 = 4;
@@ -472,9 +425,8 @@ const HIDE_UI_CHECK_BOX: i32 = 0x12;
 /// `kDisplayModeShown`, `kDisplayModeHidden`.
 const DISPLAY_SHOWN: i32 = 1;
 const DISPLAY_HIDDEN: i32 = 0;
-/// The trigger tab's calls and controls (`EE_SCREENS_SETS_*` of editor_tscreen_ffi.rs): its sub-tab radios, the
+/// The trigger tab's calls (`EE_SCREENS_SETS_*` of editor_tscreen_ffi.rs): the
 /// sub-tab shown, the texts' and the alpha sort's shows and hides.
-const SETS_TAB: i32 = 4;
 const SETS_SHOW_TAB: i32 = 8;
 const SETS_HIDE_TEXT: i32 = 11;
 const SETS_SHOW_TEXT: i32 = 12;
@@ -573,11 +525,6 @@ fn names(x: &mut Trgx, list: i32, kind: u32) -> Vec<Vec<u8>> {
 const NAMES_OWN: i32 = 1;
 /// The NAMES op's list (the effect types read it back name by name).
 const NAMES_OP: i32 = 0;
-
-/// The editor form's name (false) or description (true) box.
-fn trigger_box(x: &mut Trgx, text_box: bool) -> usize {
-    find(x, EE_SCREENS_SEETX_TRIGGER_BOX, 0, 0, [text_box as i32, 0, 0, 0])
-}
 
 /// The combo box's `AppendLine` of each name.
 fn combo_append_all(x: &mut Trgx, combo: usize, names: &[Vec<u8>]) {
@@ -952,8 +899,7 @@ pub fn seet(x: &mut Trgx, condition: bool, op: u32, p: [usize; 3], i: &mut [i32;
             0
         }
         EE_SCREENS_SEET_OP_TEXT_BOX => {
-            let b = trigger_box(x, true);
-            let t = text(x, EE_SCREENS_TRGX_R_EDIT_ALL_TEXT, b, 0, [0; 3]);
+            let t = text(x, EE_SCREENS_TRGX_R_TRIGGER_DESCRIPTION, 0, 0, [0; 3]);
             out(&t)
         }
         // ---- the entry's ops (ee_screenscpp_seet's and ee_screenscpp_sect's own)
@@ -1166,8 +1112,7 @@ pub fn seob(x: &mut Trgx, op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [f32
             0
         }
         EE_SCREENS_SEOB_OP_OBJ_NAME_FROM_SCREEN => {
-            let b = trigger_box(x, false);
-            let t = text(x, EE_SCREENS_TRGX_R_EDIT_LINE, b, 0, [0; 3]);
+            let t = text(x, EE_SCREENS_TRGX_R_TRIGGER_NAME, 0, 0, [0; 3]);
             put(x, EE_SCREENS_SEOBX_SET_NAME, o, c_str(&t), [0; 3]);
             0
         }
@@ -1177,9 +1122,8 @@ pub fn seob(x: &mut Trgx, op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [f32
         }
         EE_SCREENS_SEOB_OP_OBJ_EXISTS => (o != 0) as i32,
         EE_SCREENS_SEOB_OP_NAME_TO_EDIT => {
-            let b = trigger_box(x, false);
             let t = text(x, EE_SCREENS_SEETX_OBJECT_NAME, o, 0, [0; 3]);
-            put(x, EE_SCREENS_TRGX_R_EDIT_SET_TEXT, b, &t, [0; 3]);
+            put(x, EE_SCREENS_TRGX_R_SET_TRIGGER_TEXT, 0, &t, [0; 3]);
             0
         }
         EE_SCREENS_SEOB_OP_SELECT_OBJECT_UNITS => {
@@ -1231,9 +1175,8 @@ pub fn seob(x: &mut Trgx, op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [f32
             // SAFETY: p0 holds i1 bytes (the op's contract)
             let t = unsafe { bytes(p[0], i[1]) };
             put(x, EE_SCREENS_SEOBX_SET_NAME, o, c_str(&t), [0; 3]);
-            let b = trigger_box(x, false);
             let t = text(x, EE_SCREENS_SEETX_OBJECT_NAME, o, 0, [0; 3]);
-            put(x, EE_SCREENS_TRGX_R_EDIT_SET_TEXT, b, &t, [0; 3]);
+            put(x, EE_SCREENS_TRGX_R_SET_TRIGGER_TEXT, 0, &t, [0; 3]);
             0
         }
         EE_SCREENS_SEOB_OP_VIEW_PRESS => {
@@ -1349,21 +1292,17 @@ pub fn setr(x: &mut Trgx, op: u32, p: [usize; 3], i: &mut [i32; 4]) -> Option<i3
             0
         }
         EE_SCREENS_SETR_OP_TEXTS_FROM_SCREEN => {
-            let b = trigger_box(x, false);
-            let name = text(x, EE_SCREENS_TRGX_R_EDIT_LINE, b, 0, [0; 3]);
+            let name = text(x, EE_SCREENS_TRGX_R_TRIGGER_NAME, 0, 0, [0; 3]);
             put(x, EE_SCREENS_SETRX_SET_NAME, t, c_str(&name), [0; 3]);
-            let b = trigger_box(x, true);
-            let all = text(x, EE_SCREENS_TRGX_R_EDIT_ALL_TEXT, b, 0, [0; 3]);
+            let all = text(x, EE_SCREENS_TRGX_R_TRIGGER_DESCRIPTION, 0, 0, [0; 3]);
             put(x, EE_SCREENS_SETRX_SET_TEXT, t, c_str(&all), [0; 3]);
             0
         }
         EE_SCREENS_SETR_OP_TEXTS_TO_SCREEN => {
-            let b = trigger_box(x, false);
             let name = text(x, EE_SCREENS_SETRX_NAME, t, 0, [0; 3]);
-            put(x, EE_SCREENS_TRGX_R_EDIT_SET_TEXT, b, &name, [0; 3]);
-            let b = trigger_box(x, true);
+            put(x, EE_SCREENS_TRGX_R_SET_TRIGGER_TEXT, 0, &name, [0; 3]);
             let all = text(x, EE_SCREENS_SETRX_TEXT, t, 0, [0; 3]);
-            put(x, EE_SCREENS_TRGX_R_EDIT_SET_TEXT, b, &all, [0; 3]);
+            put(x, EE_SCREENS_TRGX_R_SET_TRIGGER_TEXT, 0, &all, [1, 0, 0]);
             0
         }
         EE_SCREENS_SETR_OP_ENTRY => {
@@ -1420,7 +1359,7 @@ pub fn setr(x: &mut Trgx, op: u32, p: [usize; 3], i: &mut [i32; 4]) -> Option<i3
 }
 
 /// `EESETriggerJump`: the trigger screen's tab of the entry right-clicked in a combo box opened (which tab and entry:
-/// `ee_screens_trigger_jump`), the tab's radio checked without its event.
+/// `ee_screens_trigger_jump`). Set the target entry before showing its page.
 pub fn trigger_jump(x: &mut Trgx, kind: u32, selection: u32) {
     let tab = find(x, EE_SCREENS_SETRX_TRIGGER_TAB, 0, 0, [0; 4]);
     let count = st(x, EE_SCREENS_SETRX_CONDITION_COUNT, [0; 3], [0; 4]) as u32;
@@ -1435,14 +1374,6 @@ pub fn trigger_jump(x: &mut Trgx, kind: u32, selection: u32) {
         return;
     };
     let (screen, entry) = (screen as i32, entry as u32 as i32);
-    let button = find(x, EE_SCREENS_TRGX_R_SETS_CONTROL, tab, 0, [SETS_TAB, screen as i32, 0, 0]);
-    let event = find(x, EE_SCREENS_TRGX_R_TRIGGER_EVENT, button, 0, [TRIGGER_CHECKED, 0, 0, 0]);
-    if event != 0 {
-        st(x, EE_SCREENS_TRGX_R_EVENT_CALL, [button, event, 0], [2, 0, 0, 0]);
-    }
-    st(x, EE_SCREENS_TRGX_R_SET_TRIGGER, [button, 0, 0], [TRIGGER_CHECKED, 0, 0, 0]);
-    st(x, EE_SCREENS_SETRX_RADIO_CHECK, [button, 0, 0], [0; 4]);
-    st(x, EE_SCREENS_TRGX_R_SET_TRIGGER, [button, event, 0], [TRIGGER_CHECKED, 0, 0, 0]);
     st(x, EE_SCREENS_TRGX_R_SETS_SUB_SELECT, [tab, 0, 0], [screen as i32, entry, 0, 0]);
     st(x, EE_SCREENS_TRGX_R_SETS_CALL, [tab, 0, 0], [SETS_SHOW_TAB, TAB_TRIGGER + screen as i32, 0, 0]);
 }
@@ -1450,84 +1381,10 @@ pub fn trigger_jump(x: &mut Trgx, kind: u32, selection: u32) {
 // ---------------------------------------------------------------------------------------- the trigger tab's host
 
 /// The trigger tab's host op composed (`ee_screenscpp_sets`), or `None` for the C++ host's.
-pub fn sets(x: &mut Trgx, op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [f32; 4]) -> Option<i32> {
-    let form = p[1];
-    let event = |x: &mut Trgx, control: usize, trigger: i32, code: i32| {
-        let e = find(x, EE_SCREENS_SETSX_SCREEN_EVENT, 0, 0, [code, 0, 0, 0]);
-        st(x, EE_SCREENS_SETSX_SET_TRIGGER, [control, e, 0], [trigger, 0, 0, 0]);
-        st(x, EE_SCREENS_SETSX_EVENT_RELEASE, [e, 0, 0], [0; 4]);
-    };
-    let yellow = |x: &mut Trgx, t: usize| {
-        st(x, EE_SCREENS_SEETX_YELLOW, [t, 0, 0], [0; 4]);
-        st(x, EE_SCREENS_SEETX_TRANSPARENT, [t, 0, 0], [0; 4]);
-    };
-    let out = |made: usize| {
-        // SAFETY: p0 is the out word (the op's contract)
-        unsafe { *(p[0] as *mut usize) = made };
-    };
+pub fn sets(x: &mut Trgx, op: u32, p: [usize; 3], i: &mut [i32; 4], _f: &mut [f32; 4]) -> Option<i32> {
     Some(match op {
-        EE_SCREENS_SETS_OP_TAB => {
-            let k = i[1] as u32;
-            let t = string_new(x, IDS_TRIGGER_SCREEN_TAB_FIRST + k as i32);
-            let left = k as f32 * 60.0 + 4.0;
-            let tab = {
-                let mut a = [k as i32, i[0], t.len() as i32, 0];
-                let mut r = [left, 458.0, left + 57.0, 477.0];
-                let mut made = 0usize;
-                x(
-                    EE_SCREENS_SETSX_NEW_TAB,
-                    [form, t.as_ptr() as usize, &mut made as *mut usize as usize],
-                    &mut a,
-                    &mut r,
-                );
-                made
-            };
-            st(x, EE_SCREENS_SETSX_UP_CHECKED_NULL, [tab, 0, 0], [0; 4]);
-            st(x, EE_SCREENS_SETSX_DOWN_CHECKED_NULL, [tab, 0, 0], [0; 4]);
-            st(x, EE_SCREENS_SETSX_DOWN_UNCHECKED_NULL, [tab, 0, 0], [0; 4]);
-            st(x, EE_SCREENS_SETSX_UP_UNCHECKED_NULL, [tab, 0, 0], [0; 4]);
-            stf(x, EE_SCREENS_SETSX_LABEL_RECT, [tab, 0, 0], [0; 4], [left + 2.0, 460.0, left + 54.0, 474.0]);
-            stf(x, EE_SCREENS_SETSX_BG_OPACITY, [tab, 0, 0], [0; 4], [0.4, 0.0, 0.0, 0.0]);
-            event(x, tab, TRIGGER_CHECKED, EE_SCREENS_SE_SHOW_TAB as i32);
-            let g = find(x, EE_SCREENS_SETSX_RADIO_GETEXT, tab, 0, [0; 4]);
-            yellow(x, g);
-            st(x, EE_SCREENS_SETSX_ADD_CONTROL, [form, tab, 0], [0; 4]);
-            out(tab);
-            0
-        }
-        EE_SCREENS_SETS_OP_IMAGE_BUTTON => {
-            let (up, down) = match i[1] {
-                0 => (0, 1),
-                1 => (2, 3),
-                _ => (4, 5),
-            };
-            let up = find(x, EE_SCREENS_SETSX_BITMAP + up, form, 0, [0; 4]);
-            let down = find(x, EE_SCREENS_SETSX_BITMAP + down, form, 0, [0; 4]);
-            let id = if i[1] == 0 { 0x7dd } else { 0x7d8 + i[1] - 1 };
-            let b = find_in(x, EE_SCREENS_SETSX_NEW_IMAGE_BUTTON, form, up, down, [id, i[0], 0, 0], *f);
-            event(x, b, TRIGGER_BUTTON_UP, i[2]);
-            st(x, EE_SCREENS_SETSX_ADD_CONTROL, [form, b, 0], [0; 4]);
-            out(b);
-            0
-        }
-        EE_SCREENS_SETS_OP_SHOW_IDS => {
-            let c = find_f(x, EE_SCREENS_SETSX_NEW_SHOW_IDS, form, 0, [i[0], 0, 0, 0], *f);
-            event(x, c, TRIGGER_BUTTON_UP, EE_SCREENS_SE_SHOW_DEBUG_IDS as i32);
-            st(x, EE_SCREENS_SETSX_ADD_CONTROL, [form, c, 0], [0; 4]);
-            out(c);
-            0
-        }
-        EE_SCREENS_SETS_OP_NAMES => {
-            // (the trigger, condition, effect, object screens; any other the area screen's)
-            let n = if (0..4).contains(&i[0]) { i[0] as u32 } else { 4 };
-            st(x, EE_SCREENS_SETSX_NAMES_CLEAR, [0; 3], [0; 4]);
-            st(x, EE_SCREENS_SETSX_SUB_NAMES + n, [0, p[1], 0], [0; 4]);
-            st(x, EE_SCREENS_SETSX_LIST_APPEND_NAMES, [p[0], 0, 0], [0; 4]);
-            0
-        }
         EE_SCREENS_SETS_OP_VIEW => {
-            let editor = find(x, EE_SCREENS_SETSX_EDITOR, p[0], 0, [0; 4]);
-            sets_view(x, editor, i[0] != 0);
+            sets_view(x, p[0], i[0] != 0);
             0
         }
         EE_SCREENS_SETS_OP_DRAW => {
@@ -1592,12 +1449,10 @@ pub fn sear(x: &mut Trgx, op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [f32
                 return Some(0);
             }
             st(x, EE_SCREENS_SEETX_TRIGGER_CALL, [0; 3], [SETS_SHOW_TEXT, 0, 0, 0]);
-            let b = trigger_box(x, false);
             let name = text(x, EE_SCREENS_SEARX_NAME, area, 0, [0; 3]);
-            put(x, EE_SCREENS_TRGX_R_EDIT_SET_TEXT, b, &name, [0; 3]);
-            let b = trigger_box(x, true);
+            put(x, EE_SCREENS_TRGX_R_SET_TRIGGER_TEXT, 0, &name, [0; 3]);
             let t = text(x, EE_SCREENS_SEARX_TEXT, area, 0, [0; 3]);
-            put(x, EE_SCREENS_TRGX_R_EDIT_SET_TEXT, b, &t, [0; 3]);
+            put(x, EE_SCREENS_TRGX_R_SET_TRIGGER_TEXT, 0, &t, [1, 0, 0]);
             for (n, v) in f.iter_mut().enumerate() {
                 let mut g = [0.0f32; 4];
                 x(EE_SCREENS_SEARX_RECT + n as u32, [area, 0, 0], &mut [0; 4], &mut g);
@@ -1606,8 +1461,7 @@ pub fn sear(x: &mut Trgx, op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [f32
             i[1] = st(x, EE_SCREENS_SEARX_ANCHOR_X, [area, 0, 0], [0; 4]);
             i[2] = st(x, EE_SCREENS_SEARX_ANCHOR_Y, [area, 0, 0], [0; 4]);
             i[3] = st(x, EE_SCREENS_SEARX_HAS, [area, 0, 0], [0; 4]);
-            let mode = st(x, EE_SCREENS_SEARX_SELECT_MODE, [area, 0, 0], [0; 4]);
-            st(x, EE_SCREENS_TRGX_R_COMBO_SELECT, [p[0], 0, 0], [mode, 0, 0, 0]);
+            i[0] = st(x, EE_SCREENS_SEARX_SELECT_MODE, [area, 0, 0], [0; 4]);
             1
         }
         EE_SCREENS_SEAR_OP_STORE => {
@@ -1616,13 +1470,11 @@ pub fn sear(x: &mut Trgx, op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [f32
             if area == 0 {
                 return Some(0);
             }
-            let b = trigger_box(x, false);
-            let name = text(x, EE_SCREENS_TRGX_R_EDIT_LINE, b, 0, [0; 3]);
+            let name = text(x, EE_SCREENS_TRGX_R_TRIGGER_NAME, 0, 0, [0; 3]);
             put(x, EE_SCREENS_SEARX_SET_NAME, area, c_str(&name), [0; 3]);
-            let b = trigger_box(x, true);
-            let all = text(x, EE_SCREENS_TRGX_R_EDIT_ALL_TEXT, b, 0, [0; 3]);
+            let all = text(x, EE_SCREENS_TRGX_R_TRIGGER_DESCRIPTION, 0, 0, [0; 3]);
             put(x, EE_SCREENS_SEARX_SET_TEXT, area, c_str(&all), [0; 3]);
-            st(x, EE_SCREENS_SEARX_GET_SELECTION, [area, p[0], 0], [0; 4]);
+            st(x, EE_SCREENS_SEARX_SET_SELECT_MODE, [area, 0, 0], [i[1], 0, 0, 0]);
             0
         }
         EE_SCREENS_SEAR_OP_SET_RECT | EE_SCREENS_SEAR_OP_SET_ANCHOR => {

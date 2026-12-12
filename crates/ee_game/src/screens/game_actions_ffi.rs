@@ -406,7 +406,6 @@ fn record_case(key: u32, p: usize, i: &[i64; 8], f: &mut [f32; 8]) -> Option<i64
         _ if key == EE_SCREENS_GAH_N_NEW_CLIENT => h(O::EntryNewClient, 0, &[]),
         _ if key == EE_SCREENS_GAH_N_OPT_LOCK => h(O::EntryOptionsWriteLock, 0, &[]),
         _ if key == EE_SCREENS_GAH_N_OPT_UNLOCK => h(O::EntryOptionsWriteUnlock, 0, &[]),
-        _ if key == EE_SCREENS_GAH_N_EVENT_RELEASE => h(O::EntryDereferenceEvent, p, &[]),
         (EE_SCREENS_GA_OP_EDITOR, EE_SCREENS_GA_E_JIT) => {
             crate::gamecpp::msg_direct::ui_update_jit();
             0
@@ -515,6 +514,12 @@ unsafe fn with<R>(r: *mut EeScreensGaFields, code: impl FnOnce(&mut Ga<'_, Host>
     let mut host = Host;
     let mut ga = unsafe { Ga::new(r, &mut host) };
     code(&mut ga)
+}
+
+/// The minimap matrix belongs to the current world. Sample it when processing the queue.
+pub(crate) fn run_minimap(action: crate::screens::actions::MinimapAction) {
+    let m = crate::gamecpp::global_objects::minimap_transformation().m;
+    Ga::hud_minimap(&mut Host, action, [m[0][0], m[0][1], m[0][3], m[1][0], m[1][1], m[1][3]]);
 }
 
 /// The constructor's members (the record value-initialised): its kind set, then the kind's defaults.

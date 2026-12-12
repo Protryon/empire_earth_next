@@ -40,11 +40,14 @@ pub(crate) enum MenuAction {
 
 impl MenuAction {
     pub(super) fn plays_click_sound(&self) -> bool {
+        if let Self::Settings(action) = self {
+            return action.plays_click_sound();
+        }
         matches!(
             self,
             MenuAction::Event(_)
-                | MenuAction::Settings(settings::Action::Event(_))
                 | MenuAction::SaveLoadEvent(_)
+                | MenuAction::ListSelect { form: save_game::FORM_SAVE_GAME, .. }
                 | MenuAction::Press(_)
                 | MenuAction::ScenarioIntroEvent(_)
                 | MenuAction::CustomCampaign(custom_campaign::Action::Event(_))
@@ -69,7 +72,7 @@ pub(crate) fn single_player(
 }
 
 pub(crate) fn settings(screen: &mut settings::SettingsScreen, message: settings::Message) -> Vec<ScreenAction> {
-    super::sent(screen.update(message).into_iter().map(MenuAction::Settings))
+    super::sent(screen.update(message).map(MenuAction::Settings))
 }
 
 pub(crate) fn campaign(screen: &mut campaign::CampaignPicker, message: campaign::Message) -> Vec<ScreenAction> {

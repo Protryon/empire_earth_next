@@ -26,7 +26,6 @@ use ee_net::net::ffi_protocol::{ee_net_pr_get, ee_net_pr_reset, ee_net_pr_send_s
 use ee_net::net::ffi_server::{ee_net_sv_protocol, ee_net_sv_server, ee_net_sv_xfer_file_to_client};
 use ee_render::ge::cppobj;
 use ee_render::ge::rastobj::{ee_ge_rast_screen, EeGeRasterizer};
-use ee_render::ge::smallobj::{ee_ge_win_size, EeGeWin};
 use ee_render::ge::texobj::{ee_ge_texman_load, EeGeTextureDescription, EeGeTextureManager};
 use ee_render::geval::viewport::GeViewport;
 use ee_sim::units::group_obj::EeUnitsGroup;
@@ -726,7 +725,7 @@ pub(crate) fn ll_check_load(header: usize) -> bool {
     )
 }
 
-// ---- display, post-game window, screens calls, mouse entities, PDCS, debug sound, texts, editor start
+// ---- display, screens calls, mouse entities, PDCS, debug sound, texts, editor start
 
 /// `GXGameSize(percent, windowed, width, height)`.
 pub(crate) fn disp_game_size(
@@ -737,30 +736,6 @@ pub(crate) fn disp_game_size(
 ) {
     // SAFETY: caller's out pointers
     unsafe { sys::gx_game_size(percent as u32, windowed, width.0, height.0) };
-}
-
-fn form_window_size(form: usize, height: bool) -> u32 {
-    let mgr = direct::manager_of(form as Cpp);
-    let rast = direct::manager_call(mgr, M::Rasterizer, 0, 0, 0) as usize;
-    let screen = direct::manager_call(mgr, M::Screen, 0, 0, 0) as u32;
-    // SAFETY: live rasterizer and screen's window (`GEWindow` holds `mRust` at offset 0)
-    unsafe {
-        let win = (*ee_ge_rast_screen(rast_rust(rast), screen)).window as usize;
-        let rust_win = cppobj::plain::<EeGeWin>(win);
-        if rust_win.is_null() {
-            0
-        } else {
-            ee_ge_win_size(rust_win, height) as u32
-        }
-    }
-}
-
-pub(crate) fn pgs_window_width(form: usize) -> u32 {
-    form_window_size(form, false)
-}
-
-pub(crate) fn pgs_window_height(form: usize) -> u32 {
-    form_window_size(form, true)
 }
 
 /// `gWorld.GetCurrentPlayer()->mSavedGroups.Reset(0x14, true)`.
@@ -1040,21 +1015,21 @@ fn se_trigger_tab() -> *const crate::screens::editor_tscreen_ffi::EeScreensSeTri
 /// `ee_screenscpp_shell`'s Rust-answerable cases (25 of 27; only `PAINT_NEW` and `SE_DIPLOMACY` stay C++).
 pub(crate) fn shell_case(c: usize, op: u32, a: i64, b: i64, f: &mut [f32; 4]) -> Option<i64> {
     unsafe {
+        use crate::screens::editor_form_ffi;
         use crate::screens::editor_ids::EE_SCREENS_SE_TRIGGER_SCREEN_OBJECT;
         use crate::screens::editor_object::EE_SCREENS_SEOB_UPDATE_SELECTION;
         use crate::screens::editor_players_ffi::{
             EE_SCREENS_SEPL_COPY_FIRST_TO_ALL, EE_SCREENS_SEPL_FILL_TECH_LISTS, EE_SCREENS_SEPL_SELECT_PAGE,
             EE_SCREENS_SEPL_SET_PLAYER_COUNT,
         };
-        use crate::screens::editor_seplx::EeScreensSeBrushGroup;
         use crate::screens::editor_tscreen::{EE_SCREENS_SETS_SCREEN_REFRESH, EE_SCREENS_SETS_SCREEN_STORE};
         use crate::screens::editor_tscreen_ffi::EE_SCREENS_SETS_REFRESH_SCREEN;
         use crate::screens::editor_unit_ffi::EE_SCREENS_SEUN_SELECT;
         use crate::screens::shells::EE_SCREENS_SH_CLOSE_FORM;
         use crate::screens::shells::{
-            EE_SCREENS_SH_BG_PLAYER_COLOR, EE_SCREENS_SH_BRUSH_SIZE, EE_SCREENS_SH_COPY_FIRST_TO_ALL,
-            EE_SCREENS_SH_OBJECT_STORE, EE_SCREENS_SH_OBJECT_UPDATE_SELECTION, EE_SCREENS_SH_SELECTION_INDEX,
-            EE_SCREENS_SH_TRIGGER_JUMP, EE_SCREENS_SH_TRIGGER_REFRESH, EE_SCREENS_SH_TRIGGER_REFRESH_SCREEN,
+            EE_SCREENS_SH_BG_PLAYER_COLOR, EE_SCREENS_SH_COPY_FIRST_TO_ALL, EE_SCREENS_SH_OBJECT_STORE,
+            EE_SCREENS_SH_OBJECT_UPDATE_SELECTION, EE_SCREENS_SH_SELECTION_INDEX, EE_SCREENS_SH_TRIGGER_JUMP,
+            EE_SCREENS_SH_TRIGGER_REFRESH, EE_SCREENS_SH_TRIGGER_REFRESH_SCREEN,
         };
         use crate::screens::shells_editor::{
             EE_SCREENS_SH_FILL_TECH_LISTS, EE_SCREENS_SH_PLAYER_PAGE, EE_SCREENS_SH_SET_PLAYER_COUNT,
@@ -1135,15 +1110,10 @@ pub(crate) fn shell_case(c: usize, op: u32, a: i64, b: i64, f: &mut [f32; 4]) ->
                 0
             }
             EE_SCREENS_SH_BRUSH_HIGHLIGHT => {
-                let bg = crate::screens::editor_form_ffi::manager_editor_brush_group() as *mut EeScreensSeBrushGroup;
-                // SAFETY: live brush group
-                crate::screens::editor_seplx::ee_screens_sebr_group_highlight(bg, f[0], f[1], a != 0);
+                editor_form_ffi::update_brush(|brush| brush.highlight(f[0], f[1], a != 0));
                 0
             }
-            EE_SCREENS_SH_BRUSH_GROUP_SIZE => {
-                // SAFETY: live brush group
-                (*(a as *const EeScreensSeBrushGroup)).brush().size as i64
-            }
+            EE_SCREENS_SH_BRUSH_GROUP_SIZE => editor_form_ffi::editor_snapshot().brush.size as i64,
             EE_SCREENS_SH_TERRAIN_RUST => {
                 // SAFETY: live editor tab group
                 crate::screens::editor_groups_ffi::ee_screens_segr_tab(a as *const _) as i64
@@ -1219,11 +1189,6 @@ pub(crate) fn shell_case(c: usize, op: u32, a: i64, b: i64, f: &mut [f32; 4]) ->
             }
             EE_SCREENS_SH_COPY_FIRST_TO_ALL => {
                 se_player_call(EE_SCREENS_SEPL_COPY_FIRST_TO_ALL, 0, 0);
-                0
-            }
-            EE_SCREENS_SH_BRUSH_SIZE => {
-                // SAFETY: live brush group
-                (*(a as *mut EeScreensSeBrushGroup)).set_size(b as u32);
                 0
             }
             _ => return None,
@@ -1701,6 +1666,10 @@ pub(crate) fn upx_upgrade(call: usize, a: i64, b: i64) {
     let (attr, se) = with_rec!(btn, Upgrade, crate::screens::hud_fields::EeScreensUpgradeFields, |f| {
         (f.mAttribute, f.mScenarioEditor)
     });
+    begin_improvement(a, attr, b != 0, !se);
+}
+
+pub(crate) fn begin_improvement(unit: i64, attribute: i32, buy: bool, game: bool) {
     // SAFETY: plain C++ maker for `EEARust(EE_SCREENS_GA_UPGRADE)` and live unit
     unsafe {
         let action =
@@ -1708,10 +1677,10 @@ pub(crate) fn upx_upgrade(call: usize, a: i64, b: i64) {
         let fields = rec::<crate::screens::game_actions::EeScreensGaFields>(action, Rec::Action);
         crate::screens::game_actions_ffi::ee_screens_ga_upgrade_begin(
             fields,
-            core::ptr::with_exposed_provenance_mut::<c_void>(a as usize),
-            attr as i32,
-            b != 0,
-            !se,
+            core::ptr::with_exposed_provenance_mut::<c_void>(unit as usize),
+            attribute,
+            buy,
+            game,
         );
         crate::screens::obj_direct::ref_release(action);
     }
@@ -3104,48 +3073,6 @@ pub(crate) fn um_base_mouse(call: *mut c_void) -> i64 {
     direct::manager_call_f(mgr, M::UpdateMouse, 0, 0, 0, &mut f) as i64
 }
 
-/// `UMG(manager)->RegisterControlEventCallback(EECreateGameEvent)`.
-pub(crate) fn um_register_game_event(manager: usize) {
-    extern "C" fn cb(form: usize, id: u32) -> usize {
-        crate::screens::ui_manager_calls::game_event(&mut crate::screens::game_cpp::Ffi, form, id as u32)
-    }
-    direct::manager_call(
-        ptr::<c_void>(manager as usize),
-        M::RegisterControlCallback,
-        cb as *const () as usize as isize,
-        0,
-        0,
-    );
-}
-
-/// `UMG(manager)->RegisterControlEventCallback(EECreateWonNetServerSelectEvent)`.
-pub(crate) fn um_register_wns_event(manager: usize) {
-    extern "C" fn cb(_form: usize, id: u32) -> usize {
-        crate::screens::ui_manager_calls::wns_event(&mut crate::screens::game_cpp::Ffi, id as u32)
-    }
-    direct::manager_call(
-        ptr::<c_void>(manager as usize),
-        M::RegisterControlCallback,
-        cb as *const () as usize as isize,
-        0,
-        0,
-    );
-}
-
-/// `UMG(manager)->RegisterFormEventCallback(EECreateFormEvent)`.
-pub(crate) fn um_register_form_event(manager: usize) {
-    extern "C" fn cb(_manager: usize, id: u32) -> usize {
-        crate::screens::ui_manager_calls::form_event(&mut crate::screens::game_cpp::Ffi, id as u32)
-    }
-    direct::manager_call(
-        ptr::<c_void>(manager as usize),
-        M::RegisterFormCallback,
-        cb as *const () as usize as isize,
-        0,
-        0,
-    );
-}
-
 /// `UMG(manager)->LoadDatabase(gDataPath, UString())`.
 pub(crate) fn um_load_database(manager: usize) {
     let mut empty = EeUStringObj::blank();
@@ -3156,59 +3083,6 @@ pub(crate) fn um_load_database(manager: usize) {
         sys::ee_ui_manager_load_database(ptr::<c_void>(manager as usize), path, core::ptr::from_ref(&empty).cast());
         empty.free();
     }
-}
-
-/// `UIControlsTable::AddControlLike(...)`.
-pub(crate) fn um_add_like(manager: usize, control: usize) -> i64 {
-    // SAFETY: live EeScreensManagerControl
-    let c = unsafe { &*(control as *const crate::screens::ui_manager::EeScreensManagerControl) };
-    let like = ee_ui::tableobj::EeUiTableLike {
-        template_id: c.template_id as i32,
-        id: c.id as i32,
-        form_index: c.form_index as i32,
-        group: c.group as u32,
-        left: c.left,
-        right: c.right,
-        top: c.top,
-        bottom: c.bottom,
-        string_table_begin: c.string_begin as i32,
-        string_table_end: c.string_end as i32,
-        help_string_id: c.help as u32,
-    };
-    // SAFETY: static UIControlsTable dispatcher
-    unsafe {
-        ee_ui::tableobj::ee_ui_controls_tables(
-            ee_ui::tableobj::EeUiTablesCall::AddControlLike,
-            manager as isize,
-            (core::ptr::from_ref(&like)) as isize,
-            None,
-            core::ptr::null_mut(),
-        ) as i32 as i64
-    }
-}
-
-/// `UIControlsTable::MoveControlsHorizontally(...)`.
-pub(crate) fn um_move(moves: usize) -> i64 {
-    // SAFETY: live EeScreensManagerMove
-    let m = unsafe { &*(moves as *const crate::screens::ui_manager::EeScreensManagerMove) };
-    let packed = (m.first as u32 as u64) | ((m.last as u32 as u64) << 32);
-    let mut f = [m.left_delta, m.right_delta, 0.0, 0.0];
-    // SAFETY: static UIControlsTable dispatcher
-    unsafe {
-        ee_ui::tableobj::ee_ui_controls_tables(
-            ee_ui::tableobj::EeUiTablesCall::MoveControlsHorizontally,
-            m.form as i32 as isize,
-            packed as isize,
-            None,
-            f.as_mut_ptr(),
-        ) as i32 as i64
-    }
-}
-
-/// `UMG(manager)->GetFormByID(kFormSaveGame)->SetFormActivateEvent(event)`.
-pub(crate) fn um_save_form_set_activate(manager: usize, event: usize) {
-    let form = direct::form_by_id(manager as Cpp, crate::screens::ui_ids::EEFormID::kFormSaveGame as u32);
-    direct::form_call(form, ee_ui::formobj::EeUiFormCall::SetEvent, 14, event as isize);
 }
 
 /// `gResource->GetString(IDS_SE_HUMAN, UMCALL(call).mNames[0])`.
@@ -3313,49 +3187,6 @@ pub(crate) fn ct_pressed_bitmap(table: usize, form: usize) -> usize {
     // SAFETY: scratch rectangle
     let rect = unsafe { &*plain::<ee_base::math::types::GeRectangle>(S::kScratchUMRect) };
     table_create_bitmap(table, mgr, rect, true)
-}
-
-/// `reinterpret_cast<UIGraph*>(graph)->SetFont(UMCT(table).GetFont())`.
-pub(crate) fn ct_graph_font(graph: usize, table: usize) {
-    let Some(t_rust) = direct::table(table as Cpp) else {
-        return;
-    };
-    let font = ee_ui::tableobj::ee_ui_controls_table_data(&t_rust).font;
-    if let Some(g_rust) = direct::get_ref::<ee_ui::graphobj::EeUiGraph>(direct::Kind::Graph, graph as Cpp) {
-        // SAFETY: live UIGraph
-        unsafe {
-            ee_ui::graphobj::ee_ui_graph_call(
-                &g_rust,
-                ee_ui::graphobj::EeUiGraphCall::SetFont,
-                font as isize,
-                0,
-                0,
-                core::ptr::null_mut(),
-            );
-        }
-    }
-}
-
-/// `reinterpret_cast<UIGraph*>(graph)->SetFontColor(UMCT(table).GetTextForeground())`.
-pub(crate) fn ct_graph_font_color(graph: usize, table: usize) {
-    let Some(t_rust) = direct::table(table as Cpp) else {
-        return;
-    };
-    let c = ee_ui::tableobj::ee_ui_controls_table_data(&t_rust).text_foreground;
-    let mut f = [c.red, c.green, c.blue, 0.0];
-    if let Some(g_rust) = direct::get_ref::<ee_ui::graphobj::EeUiGraph>(direct::Kind::Graph, graph as Cpp) {
-        // SAFETY: live UIGraph
-        unsafe {
-            ee_ui::graphobj::ee_ui_graph_call(
-                &g_rust,
-                ee_ui::graphobj::EeUiGraphCall::SetFontColor,
-                0,
-                0,
-                0,
-                f.as_mut_ptr(),
-            );
-        }
-    }
 }
 
 // ---- EEUIMiniMap.cpp's 7 shims
@@ -3767,27 +3598,6 @@ pub(crate) fn uh_intro_media_copy() {
 /// `new UIHotKey(group->mOwner, *key)` (Rust-allocated `UIHotKey`).
 pub(crate) fn mg_hot_key_copy(group: usize, key: usize) -> usize {
     direct::hot_key_copy(mg_head(group).m_owner.expose_provenance(), HotKey(key)).0
-}
-
-/// `new UIGraph(table.id, kScratchUMRect, form, table.index, table.border, PostGame, ee_screens_pgs_format)`.
-pub(crate) fn ct_new_pgs_graph(table: usize, form: usize) -> usize {
-    let Some(rust) = direct::table(table as Cpp) else {
-        return 0;
-    };
-    let d = ee_ui::tableobj::ee_ui_controls_table_data(&rust);
-    // SAFETY: live kScratchUMRect
-    unsafe {
-        let rect = *plain::<ee_ui::rect::UiRect>(S::kScratchUMRect);
-        ee_ui::lle_make::make_graph(
-            d.fields.id as u32,
-            rect,
-            ptr::<c_void>(form as usize),
-            d.fields.form_index as u32,
-            d.fields.border_thickness as u32,
-            ee_ui::graphobj::EeUiGraphKind::PostGame,
-            Some(crate::screens::post_game_ffi::ee_screens_pgs_format),
-        ) as usize
-    }
 }
 
 pub(crate) fn um_strings_slot() -> usize {

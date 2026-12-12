@@ -11,7 +11,6 @@ use core::ffi::c_void;
 use ee_base::math::types::{Ge2DPoint, Ge3DLine, Ge3DPoint, GeRectangle};
 use ee_base::ustring::EeUWideStringObj;
 use ee_sim::scenario::entry::{ee_scenario_en_list_names, EeScenarioNames};
-use ee_sim::scenario::lists::*;
 use ee_ui::buttonobj::EeUiButtonCall;
 use ee_ui::comboobj::EeUiComboCall;
 use ee_ui::controlobj::EeUiControlCall;
@@ -27,7 +26,6 @@ use crate::screens::editor_ids::*;
 use crate::screens::editor_object::*;
 use crate::screens::editor_trigger::*;
 use crate::screens::editor_trigx::*;
-use crate::screens::editor_tscreen::*;
 use crate::screens::game_cpp::{Cpp as _, Ffi};
 use crate::screens::hud_direct::{label_set_text, label_text};
 
@@ -62,9 +60,8 @@ fn see_of(event: *mut c_void) -> Option<crate::screens::editor_whole_ffi::SeeEve
 }
 
 thread_local! {
-    /// The kept name lists: the seet NAMES op's (0) and the sequences' own (1) (were `sSeetNames`), the trigger
-    /// tab's (were `sSetsNames`).
-    static NAMES: RefCell<[EeScenarioNames; 3]> = const { RefCell::new([Vec::new(), Vec::new(), Vec::new()]) };
+    /// The effect/condition name lists (NAMES and sequences).
+    static NAMES: RefCell<[EeScenarioNames; 2]> = const { RefCell::new([Vec::new(), Vec::new()]) };
     /// The remove button's kept text (was `sSetrText`).
     static SETR_TEXT: RefCell<Vec<u8>> = const { RefCell::new(Vec::new()) };
 }
@@ -82,15 +79,6 @@ struct Sear {
 
 thread_local! {
     static SEAR: RefCell<Sear> = RefCell::new(Sear::default());
-}
-
-/// The trigger tab's list in [`NAMES`].
-const SETS_NAMES: usize = 2;
-
-/// The scenario manager's name list `which` (`GetNames`) appended to the list at `out`.
-fn names_into(which: u32, out: usize) {
-    let m = crate::screens::editor_trigx_ffi::scenario_manager();
-    ee_scenario_en_list_names(m, which, crate::gamecpp::records::at_head_mut::<EeScenarioNames>(out, 0));
 }
 
 /// The kept list `k`, borrowed for `f`.
@@ -162,11 +150,6 @@ fn combo_label(c: Cpp) -> Cpp {
     direct::combo_call(c, EeUiComboCall::Part, 4, 0).unwrap_or(0) as Cpp
 }
 
-/// The radio button's virtual `Check()`.
-fn radio_check(c: Cpp) {
-    direct::control_virtual(c, EeUiOp::RadioCheck, 0, 0, &mut [0.0; 4]);
-}
-
 /// A button's `SetText(text, font)` (`kind` the button's, check box's or radio button's call).
 fn button_text(c: Cpp, kind: EeUiButtonCall, text: &[u8], font: *mut c_void) {
     let mut s = EeUWideStringObj::from_bytes(text);
@@ -188,7 +171,6 @@ pub(crate) fn setrx(op: u32, p: [usize; 3], i: &mut [i32; 4], _f: &mut [f32; 4])
     // SAFETY: (every arm) the statement's contract: live controls, p0 an out word or a name list where named
     unsafe {
         match op {
-            EE_SCREENS_SETR_OP_GET_NAMES => names_into(EE_SCENARIO_NAMES_TRIGGERS, p[0]),
             EE_SCREENS_SETR_OP_NEW_EVENT => {
                 found(p[0], Ffi.screen_event_new(crate::screens::scenario_editor::EE_SCREENS_SE_TRIGGER_OPERATOR));
             }
@@ -206,7 +188,6 @@ pub(crate) fn setrx(op: u32, p: [usize; 3], i: &mut [i32; 4], _f: &mut [f32; 4])
             EE_SCREENS_SETRX_TRIGGER_TAB => {
                 found(p[2], trigger_tab());
             }
-            EE_SCREENS_SETRX_RADIO_CHECK => radio_check(c),
             EE_SCREENS_SETRX_COMBO_LABEL_TEXT => label_set_text(combo_label(c), &bytes(p[1], i[0])),
             _ => {}
         }
@@ -218,27 +199,14 @@ pub(crate) fn setrx(op: u32, p: [usize; 3], i: &mut [i32; 4], _f: &mut [f32; 4])
 
 /// The area screen's statements (`EE_SCREENS_SEAR_OP_*` from 600, `EE_SCREENS_SEARX_*` from 500).
 pub(crate) fn searx(op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [f32; 4]) -> i32 {
-    use crate::screens::editor_seplx::EeScreensSeBrushGroup;
-    let brush = || calls::sefm_get(editor(), EE_SCREENS_SEFM_BRUSH_GROUP) as *mut EeScreensSeBrushGroup;
-    // SAFETY: (every arm) the statement's contract: a live name list, area, combo box or brush group
+    use crate::screens::editor_form_ffi::update_brush;
+    // SAFETY: the statement's contract: a live paint action
     unsafe {
         match op {
-            EE_SCREENS_SEAR_OP_NAMES => names_into(EE_SCENARIO_NAMES_USER_AREAS, p[0]),
-            EE_SCREENS_SEAR_OP_HIGHLIGHT => (*brush()).show(i[0] != 0),
+            EE_SCREENS_SEAR_OP_HIGHLIGHT => update_brush(|brush| brush.shown = i[0] != 0),
             EE_SCREENS_SEAR_OP_PAINT_AREA => {
                 // (`GERectangle(left, top, right, bottom)`)
-                (*brush()).set_area(*f);
-            }
-            EE_SCREENS_SEAR_OP_UI_HIDDEN => {
-                return (calls::sefm_get(editor(), EE_SCREENS_SEFM_UI_HIDDEN) != 0) as i32;
-            }
-            EE_SCREENS_SEARX_GET_SELECTION => {
-                if let Some(id) = ee_sim::ids::ScenarioElementId::from_raw(p[0] as u64) {
-                    let mut s: u32 =
-                        ee_sim::scenario::store::with_area(id, |a| a.mFields.mSelectMode as u32).unwrap_or(0);
-                    direct::combo_current_selection(p[1] as Cpp, &mut s);
-                    ee_sim::scenario::store::with_area_mut(id, |a| a.mFields.mSelectMode = s as _);
-                }
+                update_brush(|brush| brush.rect = *f);
             }
             EE_SCREENS_SEAR_OP_IN_VIEW => {
                 let (x, y) = if i[0] != 0 { (Ffi.mouse_x(), Ffi.mouse_y()) } else { (f[0], f[1]) };
@@ -359,7 +327,7 @@ fn window_size(height: bool) -> f32 {
 /// The object screen's statements (`EE_SCREENS_SEOB_OP_*` from 100, `EE_SCREENS_SEOBX_*` from 200).
 pub(crate) fn seobx(op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [f32; 4]) -> i32 {
     let selected = |k: isize| calls::sefm_selected(editor(), k);
-    // SAFETY: (every arm) the statement's contract: a live name list or unit where named
+    // SAFETY: (every arm) the statement's contract: a live unit where named
     unsafe {
         match op {
             EE_SCREENS_SEOB_OP_CLEAR_SELECTION => {
@@ -370,7 +338,6 @@ pub(crate) fn seobx(op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [f32; 4]) 
                 return calls::sepl_call(players, crate::screens::editor_players_ffi::EE_SCREENS_SEPL_PLAYER_COUNT)
                     as i32;
             }
-            EE_SCREENS_SEOB_OP_GET_NAMES => names_into(EE_SCENARIO_NAMES_USER_OBJECTS, p[0]),
             EE_SCREENS_SEOB_OP_SELECTED_UNIT_ID => return selected(i[0] as u32 as isize) as i32,
             EE_SCREENS_SEOB_OP_SELECTED_COUNT | EE_SCREENS_SEOBX_SELECTED_COUNT => return selected(-1) as i32,
             EE_SCREENS_SEOBX_WORLD_UNIT => {
@@ -393,24 +360,8 @@ pub(crate) fn seobx(op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [f32; 4]) 
 
 // ---------------------------------------------------------------------------------------- the trigger tab
 
-/// The trigger tab's ops (`EE_SCREENS_SETS_OP_*` from 400; editor_tscreen_ffi.rs).
-pub(crate) fn sets(op: u32, _p: [usize; 3], i: &mut [i32; 4], _f: &mut [f32; 4]) -> i32 {
-    match op {
-        EE_SCREENS_SETS_OP_FONT_HEIGHT => font_height(crate::gamecpp::globals::get!(gU531930)) as i32,
-        EE_SCREENS_SETS_OP_REDRAW => {
-            redraw_all();
-            0
-        }
-        EE_SCREENS_SETS_OP_STORING => {
-            crate::gamecpp::globals::set!(gB4C3220, i[0] != 0);
-            0
-        }
-        _ => 0,
-    }
-}
-
 /// `gUIManager->RedrawAll()`.
-fn redraw_all() {
+pub(crate) fn redraw_all() {
     let m = ui_manager();
     direct::manager_call(m, ee_ui::managerobj::EeUiManagerCall::RedrawAll, 0, 0, 0);
 }
@@ -437,60 +388,9 @@ pub(crate) fn font_height(font: *mut c_void) -> i32 {
 /// The trigger tab's statements (`EE_SCREENS_SETSX_*`, 400..).
 pub(crate) fn setsx(op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [f32; 4]) -> i32 {
     let (c, form) = (p[0] as Cpp, p[0] as Cpp);
-    let sub = EE_SCREENS_SETSX_SUB_NAMES;
     // SAFETY: (every arm) the statement's contract: live controls and objects, p2 an out word where named
     unsafe {
         match op {
-            EE_SCREENS_SETSX_UP_CHECKED_NULL => {
-                direct::button_call(c, EeUiButtonCall::RadioSetUpChecked, 0, 0);
-            }
-            EE_SCREENS_SETSX_DOWN_CHECKED_NULL => {
-                direct::button_call(c, EeUiButtonCall::RadioSetDownChecked, 0, 0);
-            }
-            EE_SCREENS_SETSX_DOWN_UNCHECKED_NULL => {
-                direct::button_call(c, EeUiButtonCall::RadioSetDownUnchecked, 0, 0);
-            }
-            EE_SCREENS_SETSX_UP_UNCHECKED_NULL => {
-                direct::button_call(c, EeUiButtonCall::RadioSetUpUnchecked, 0, 0);
-            }
-            EE_SCREENS_SETSX_SCREEN_EVENT => {
-                found(p[2], Ffi.screen_event_new(i[0] as u32));
-            }
-            EE_SCREENS_SETSX_SET_TRIGGER => {
-                direct::control_call(c, EeUiControlCall::SetTrigger, i[0] as u32 as isize, p[1] as isize);
-            }
-            EE_SCREENS_SETSX_EVENT_RELEASE => Ffi.event_dereference(p[0]),
-            EE_SCREENS_SETSX_ADD_CONTROL => {
-                direct::form_call(form, EeUiFormCall::AddControl, p[1] as isize, 14);
-            }
-            EE_SCREENS_SETSX_NAMES_CLEAR => with_names(SETS_NAMES, |n| n.clear()),
-            _ if (sub..sub + 5).contains(&op) => {
-                let mut v = with_names(SETS_NAMES, core::mem::take);
-                let out = core::ptr::from_mut(&mut v).cast();
-                match (op - sub) as i32 {
-                    EE_SCREENS_SE_TRIGGER_SCREEN_TRIGGER => {
-                        crate::screens::editor_trigger_ffi::ee_screens_setr_get_names(p[1] as *const _, out)
-                    }
-                    EE_SCREENS_SE_TRIGGER_SCREEN_CONDITION => {
-                        crate::screens::editor_subscreens_ffi::ee_screens_secd_names(p[1] as *const _, out)
-                    }
-                    EE_SCREENS_SE_TRIGGER_SCREEN_EFFECT => {
-                        crate::screens::editor_subscreens_ffi::ee_screens_sefx_names(p[1] as *const _, out)
-                    }
-                    EE_SCREENS_SE_TRIGGER_SCREEN_OBJECT => {
-                        crate::screens::editor_object_ffi::ee_screens_seob_get_names(p[1] as *const _, out)
-                    }
-                    _ => crate::screens::editor_area_ffi::ee_screens_sear_names(p[1] as *const _, out),
-                }
-                with_names(SETS_NAMES, |n| *n = v);
-            }
-            EE_SCREENS_SETSX_LIST_APPEND_NAMES => {
-                let names = with_names(SETS_NAMES, |n| n.clone());
-                list_append_lines(c, &names);
-            }
-            EE_SCREENS_SETSX_EDITOR => {
-                found(p[2], direct::with_fields(c, |r| r.mForm as usize).unwrap_or(0));
-            }
             EE_SCREENS_SETSX_CONTROL_BY_ID => {
                 found(p[2], direct::form_call(form, EeUiFormCall::ControlById, i[0] as u32 as isize, 0) as usize);
             }
@@ -537,20 +437,6 @@ fn ui_manager() -> Cpp {
 /// `gMiniMap`.
 fn minimap() -> *mut c_void {
     crate::gamecpp::globals::get!(gMiniMap)
-}
-
-/// A string list box's `AppendStringArray(lines)` (its kind's slot, the lines as `UWideString`s).
-fn list_append_lines(c: Cpp, lines: &[Vec<u8>]) {
-    let Some(list) = direct::list(c) else {
-        return;
-    };
-    let mut v: Vec<EeUWideStringObj> = lines.iter().map(|l| EeUWideStringObj::from_bytes(l)).collect();
-    // `v` holds live strings one handle apart (the list copies them)
-    list.virt(ee_ui::listobj::EeUiListSlot::AppendStringArray, v.as_ptr() as isize, v.len() as isize, 0, &mut [0.0; 4]);
-    for s in v.iter_mut() {
-        // SAFETY: each temporary freed once (the list copied them)
-        unsafe { s.free() };
-    }
 }
 
 // ---------------------------------------------------------------------------------------- the effect screens
@@ -611,9 +497,6 @@ pub(crate) fn seetx(op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [f32; 4]) 
             }
             EE_SCREENS_SEETX_TRIGGER_CALL => {
                 calls::sets_call(trigger_tab(), i[0] as u32, 0);
-            }
-            EE_SCREENS_SEETX_TRIGGER_BOX => {
-                found(p[2], trigger_box(i[0] != 0));
             }
             EE_SCREENS_SEETX_SHELL_OP => {
                 return crate::screens::shells_ffi::ee_screens_shell_op_at(
@@ -693,38 +576,24 @@ fn seetx_set(op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [f32; 4]) -> Opti
     Some(0)
 }
 
-/// The editor's trigger name (false) or description (true) box (`GetTriggerBox`).
-fn trigger_box(text: bool) -> usize {
-    use crate::screens::editor_tscreen_ffi::*;
-    let which = if text { EE_SCREENS_SETS_TEXT_EDIT } else { EE_SCREENS_SETS_NAME_EDIT };
-    // SAFETY: the live trigger tab (or NULL)
-    unsafe { ee_screens_sets_control(trigger_tab() as *const EeScreensSeTriggerTab, which, 0) as usize }
-}
-
 /// The effect (`condition` false) or condition screen's ops left to the host (`EE_SCREENS_SEET_OP_*`).
 pub(crate) fn seet(condition: bool, op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [f32; 4]) -> i32 {
-    // SAFETY: (every arm) the op's contract: p1 a live name list, p2 a buffer of i1 bytes where named
+    // SAFETY: (every arm) the op's contract: p2 a buffer of i1 bytes where named
     unsafe {
         match op {
-            EE_SCREENS_SEET_OP_GET_NAMES => {
-                let which = if condition { EE_SCENARIO_NAMES_USER_CONDITIONS } else { EE_SCENARIO_NAMES_USER_EFFECTS };
-                names_into(which, p[1]);
-                0
-            }
             EE_SCREENS_SEET_OP_NAME => {
                 let t = with_names(0, |n| n[i[2] as usize].clone());
                 write(p[2], i[1], &t)
             }
-            EE_SCREENS_SEET_OP_SET_NAME_BOX => {
-                crate::screens::editor_direct::edit_set_text(trigger_box(false) as Cpp, &bytes(p[2], i[2]));
-                0
-            }
-            EE_SCREENS_SEET_OP_SET_TEXT_BOX => {
-                crate::screens::editor_direct::edit_set_text(trigger_box(true) as Cpp, &bytes(p[2], i[2]));
+            EE_SCREENS_SEET_OP_SET_NAME_BOX | EE_SCREENS_SEET_OP_SET_TEXT_BOX => {
+                crate::screens::editor_form_ffi::set_trigger_text(
+                    op == EE_SCREENS_SEET_OP_SET_TEXT_BOX,
+                    &bytes(p[2], i[2]),
+                );
                 0
             }
             EE_SCREENS_SEET_OP_NAME_BOX => {
-                write(p[2], i[1], &crate::screens::editor_direct::edit_line(trigger_box(false) as Cpp))
+                write(p[2], i[1], &crate::screens::editor_form_ffi::editor_snapshot().trigger_draft.name)
             }
             EE_SCREENS_SEET_OP_EVENT_RELEASE => {
                 Ffi.event_dereference(p[1]);

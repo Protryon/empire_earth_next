@@ -221,10 +221,6 @@ fn set(op: u32, p: [usize; 3], i: &[i32; 4], f: &[f32; 4]) -> Option<i32> {
                 unsafe { ee_ui::listobj::ee_ui_list_call(&l, call, 0, 0, v.as_mut_ptr()) };
             }
         }
-        EE_SCREENS_SEPX_HIDE => {
-            let hidden = ee_ui::ids::UIDisplayMode::kDisplayModeHidden as isize;
-            direct::control_call(h, ee_ui::controlobj::EeUiControlCall::SetDisplayMode, hidden, 0);
-        }
         EE_SCREENS_SEPX_ADD_CONTROL => {
             let group = i[0] as u32 as isize;
             direct::form_call(p[1] as Cpp, ee_ui::formobj::EeUiFormCall::AddControl, h as isize, group);
@@ -333,7 +329,6 @@ fn make(op: u32, p: [usize; 3], i: &[i32; 4], f: &[f32; 4]) -> Option<usize> {
             m.pressed = sb(if right { 7 } else { 5 });
             toolkit(K::Button, &m, None)
         }
-        EE_SCREENS_SEPX_MAKE_LIST_PLAIN => shell(EE_SCREENS_SHELL_LIST, 0, &[], &m(3), b"", &[]),
         EE_SCREENS_SEPX_MAKE_LIST_EFFECT => {
             let mut m = m(2);
             m.flag_a = true;
@@ -370,9 +365,7 @@ pub(crate) fn sefmx(op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [f32; 4]) 
     use crate::screens::editor_form::EeScreensSefmButton;
     use crate::screens::editor_ids::*;
     use crate::screens::editor_sefmx::*;
-    use crate::screens::editor_tabsx::{
-        EE_SCREENS_SEELX_NEW_ELEVATION_SLIDER, EE_SCREENS_SEELX_NEW_PAINT, EE_SCREENS_SEELX_NEW_STRENGTH_SLIDER,
-    };
+    use crate::screens::editor_tabsx::EE_SCREENS_SEELX_NEW_PAINT;
     use crate::screens::shells_paint::EE_SCREENS_SK_PAINT_ELEVATION;
     use crate::screens::shells_seditor::EE_SCREENS_SK_ACTION_BUTTON;
     let form = p[1];
@@ -423,24 +416,11 @@ pub(crate) fn sefmx(op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [f32; 4]) 
             toolkit(K::CheckBox, &m, Some(b""))
         }
         _ if op == seelx(EE_SCREENS_SEELX_NEW_PAINT) => {
-            // SAFETY: p2 the two words of the paint area's arguments
-            let a = unsafe { *(p[2] as *const [usize; 2]) }.map(|v| v as i64);
+            let a = [p[2] as i64];
             let w = crate::screens::editor_form::editor_width();
             let r = sized(0.0, 0.0, w, 606.0);
             let m = args(EE_SCREENS_SE_ELEVATION_PAINT as u32, form, i[0] as u32, 0, r);
             shell(CONTROL, EE_SCREENS_SK_PAINT_ELEVATION, &a, &m, b"", &[])
-        }
-        _ if op == seelx(EE_SCREENS_SEELX_NEW_ELEVATION_SLIDER) => {
-            let r = sized(f[0], f[1], 20.0, f[2] as u32 as f32);
-            let mut m = args(EE_SCREENS_SE_ELEVATION_ELEVATION_SLIDER as u32, form, i[0] as u32, 2, r);
-            m.style = 1;
-            shell(SLIDER, EE_SCREENS_SK_ELEVATION_SLIDER, &[], &m, b"", &[])
-        }
-        _ if op == seelx(EE_SCREENS_SEELX_NEW_STRENGTH_SLIDER) => {
-            let r = sized(f[0], f[1], 20.0, f[2]);
-            let mut m = args(EE_SCREENS_SE_ELEVATION_STRENGTH_SLIDER as u32, form, i[0] as u32, 2, r);
-            m.style = 1;
-            toolkit(K::Slider, &m, None)
         }
         _ => return None,
     };
@@ -505,52 +485,12 @@ pub(crate) fn setnx(op: u32, p: [usize; 3], i: &[i32; 4], f: &[f32; 4]) -> Optio
     if op != EE_SCREENS_SETNX_PAINT_NEW {
         return None;
     }
-    // SAFETY: p2 the kind's arguments (`EESEArgs`: their count, then each)
-    let a = unsafe {
-        let n = *(p[2] as *const i64) as usize;
-        core::slice::from_raw_parts((p[2] as *const i64).add(1), n).to_vec()
-    };
+    // SAFETY: TerrainTab::add_canvas passes the scroll and tab handles together.
+    let a = unsafe { *(p[2] as *const [usize; 2]) }.map(|v| v as i64);
     let m = args(205, p[1], i[0] as u32, 0, *f);
     let c = shell(CONTROL, EE_SCREENS_SK_TERRAIN_PAINT, &a, &m, b"", &[]);
     // SAFETY: p0 the statement's out slot
     unsafe { *(p[0] as *mut usize) = c };
-    Some(0)
-}
-
-/// The trigger tab's statements answered in Rust (were `ee_screenscpp_setsx` cases): its tabs, image buttons and
-/// show-ids check box on the form p0, out in the word p2.
-pub(crate) fn setsx(op: u32, p: [usize; 3], i: &[i32; 4], f: &[f32; 4]) -> Option<i32> {
-    use crate::screens::editor_trigx::{
-        EE_SCREENS_SETSX_NEW_IMAGE_BUTTON, EE_SCREENS_SETSX_NEW_SHOW_IDS, EE_SCREENS_SETSX_NEW_TAB,
-    };
-    let form = p[0];
-    let c = match op {
-        EE_SCREENS_SETSX_NEW_TAB => {
-            let mut m = args(2000 + i[0] as u32, form, i[1] as u32, 2, *f);
-            (m.font, m.flag_a, m.flag_b) = (font!(gU531930) as isize, true, i[0] == 0);
-            // SAFETY: p1 holds i2 bytes
-            let t = unsafe { core::slice::from_raw_parts(p[1] as *const u8, i[2].max(0) as usize) };
-            let t = &t[..t.iter().position(|&b| b == 0).unwrap_or(t.len())];
-            toolkit(K::RadioButton, &m, Some(t))
-        }
-        EE_SCREENS_SETSX_NEW_IMAGE_BUTTON => {
-            let (w, h) = bitmap_size(p[1]);
-            let mut m = args(i[0] as u32, form, i[1] as u32, 0, sized(305.0, f[0], w, h));
-            // SAFETY: p2 the statement's out word, holding the pressed bitmap
-            (m.normal, m.pressed) = (p[1] as isize, unsafe { *(p[2] as *const usize) } as isize);
-            toolkit(K::Button, &m, None)
-        }
-        EE_SCREENS_SETSX_NEW_SHOW_IDS => {
-            let (w, h) = bitmap_size(manager_bitmap(form, 13));
-            let r = sized(305.0, f[0], w as u32 as f32, h as u32 as f32);
-            let mut m = args(0x7de, form, i[0] as u32, 0, r);
-            m.font = font!(gU531930) as isize;
-            shell(CHECK, EE_SCREENS_SK_SHOW_IDS, &[], &m, b"", &[])
-        }
-        _ => return setsx_set(op, p, i, f),
-    };
-    // SAFETY: p2 the statement's out word
-    unsafe { *(p[2] as *mut usize) = c };
     Some(0)
 }
 
@@ -565,31 +505,11 @@ fn sets_panel() -> GeRectangle {
     GeRectangle { bottom: 606.0, left: 0.0, right: crate::screens::editor_form::editor_width() - 1.0, top: 448.0 }
 }
 
-/// The trigger tab's statements on its radio buttons p0, the form's bitmaps and groups and its panel (were
-/// `ee_screenscpp_setsx` cases).
-fn setsx_set(op: u32, p: [usize; 3], i: &[i32; 4], f: &[f32; 4]) -> Option<i32> {
+/// Trigger group and panel operations.
+pub(crate) fn setsx(op: u32, p: [usize; 3], i: &[i32; 4], _f: &[f32; 4]) -> Option<i32> {
     use crate::screens::editor_trigx::*;
-    use ee_ui::buttonobj::EeUiButtonCall as B;
     let t = p[0] as Cpp;
-    let label = || direct::button_call(t, B::TextLabel, 0, 0).unwrap_or(0) as Cpp;
-    // SAFETY: p2 the statement's out word where named
-    let found = |v: usize| unsafe { *(p[2] as *mut usize) = v };
-    let bitmap = |k: isize| found(manager_bitmap(p[0], k));
     match op {
-        EE_SCREENS_SETSX_LABEL_RECT => {
-            let l = label();
-            let mut v = [f[3], f[0], f[2], f[1]];
-            // SAFETY: the radio button's live label (its record and itself), four floats in `UIF4`'s order
-            unsafe { ee_ui::controlobj::ee_ui_control_set_rectangle(direct::fields(l), l, v.as_mut_ptr()) };
-        }
-        EE_SCREENS_SETSX_BG_OPACITY => direct::control_set_bg(t, false, [f[0], 0.0, 0.0, 0.0]),
-        EE_SCREENS_SETSX_RADIO_GETEXT => {
-            found(direct::label_call(label(), ee_ui::labelobj::EeUiLabelCall::Text, 0, 0).unwrap_or(0) as usize)
-        }
-        // the manager's AlphaSortUp, AlphaSortDown, SBUpNormal, SBUpPressed, SBDownNormal, SBDownPressed
-        _ if (EE_SCREENS_SETSX_BITMAP..EE_SCREENS_SETSX_BITMAP + 6).contains(&op) => {
-            bitmap([0, 1, 8, 9, 2, 3][(op - EE_SCREENS_SETSX_BITMAP) as usize])
-        }
         EE_SCREENS_SETSX_GROUP_ENABLE => {
             let by_id = ee_ui::formobj::EeUiFormCall::EntityGroupById;
             let g = direct::form_call(t, by_id, i[0] as u32 as isize, 0);

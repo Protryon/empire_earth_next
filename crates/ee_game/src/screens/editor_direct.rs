@@ -523,13 +523,6 @@ pub fn se(form: Cpp, entity: Cpp, op: u32, a: u32, b: u32) -> Option<u32> {
             }
             0
         }
-        EE_SCREENS_SE_OP_RANGE => {
-            direct::slider_call(by_id(a), EeUiSliderCall::CurrentRangeValue, 0, 0).unwrap_or(0) as i32 as u32
-        }
-        EE_SCREENS_SE_OP_LABEL_NUMBER => {
-            label_set_long(by_id(a), b as i32 as i32);
-            0
-        }
         EE_SCREENS_SE_OP_EDIT_LINES => direct::edit_call(entity, EeUiEditCall::LineCount, 0, 0).unwrap_or(0) as u32,
         _ => return None,
     })
@@ -835,30 +828,8 @@ pub fn sets(op: u32, p: [usize; 3], i: &[i32; 4]) -> Option<i32> {
         )
         .and_then(|mid| ee_sim::scenario::store::with_manager(mid, |mgr| mgr.fields.mShowDebugIDs as i32))
         .unwrap_or(0),
-        EE_SCREENS_SETS_OP_LIST_SELECTION => match direct::list_op(c, EeUiOp::ListSelection, 0, 0, 0) {
-            Some((0, f)) => f[0].to_bits() as i32,
-            _ => -1,
-        },
-        EE_SCREENS_SETS_OP_LIST_COUNT => {
-            direct::list_op(c, EeUiOp::ListLineCount, 0, 0, 0).map_or(0, |(n, _)| n as i32)
-        }
-        EE_SCREENS_SETS_OP_LIST_SELECT => {
-            let (line, b, d) = (i[0] as u32 as isize, (i[1] != 0) as isize, (i[2] != 0) as isize);
-            direct::list_op(c, EeUiOp::ListChangeSelection, line, b, d);
-            0
-        }
         EE_SCREENS_SETS_OP_GROUP => {
-            group_enable(c, i[0], i[1] != 0);
-            0
-        }
-        EE_SCREENS_SETS_OP_CARET_END => {
-            // the caret after the edit box's last character (`UWideString::GetLength`: `PlatMbsLen`), line 0
-            let all = direct::edit_call(c, EeUiEditCall::AllText, 0, 0).unwrap_or(0);
-            // SAFETY: the edit box's text bytes (or NULL)
-            let text = direct::c_text(&unsafe { direct::c_bytes(all as *const c_void) });
-            // SAFETY: a NUL-terminated copy
-            let n = unsafe { ee_base::plat_core::string::PlatMbsLen(text.as_ptr()) };
-            direct::edit_call(c, EeUiEditCall::SetCaretLocation, n as u32 as isize, 0);
+            form_group_enable(c, i[0], i[1] != 0);
             0
         }
         EE_SCREENS_SETR_OP_SET_EVENT => {
@@ -873,6 +844,10 @@ pub fn sets(op: u32, p: [usize; 3], i: &[i32; 4]) -> Option<i32> {
 /// `inControl->GetForm()->GetEntityGroup(group)->Enable()` / `Disable()`.
 fn group_enable(c: Cpp, group: i32, on: bool) {
     let form = direct::with_fields(c, |r| r.mForm).unwrap_or(core::ptr::null_mut()) as Cpp;
+    form_group_enable(form, group, on);
+}
+
+fn form_group_enable(form: Cpp, group: i32, on: bool) {
     let g = direct::form_call(form, ee_ui::formobj::EeUiFormCall::EntityGroup, group as u32 as isize, 0);
     let call =
         if on { ee_ui::groupobj::EeUiEntityGroupCall::Enable } else { ee_ui::groupobj::EeUiEntityGroupCall::Disable };

@@ -127,6 +127,9 @@ fn command_copy_updates_the_icon_dither_and_visible_count_together() {
         show_count: true,
         count: 4,
     };
+    // Assignment publishes before CopyData, then the count and availability can change.
+    model.set_command(HudStatusButtonState { available: true, count: 0, ..state() });
+    assert_eq!(model.command(111), Some(CommandFace { icon_id: Some(7), ..Default::default() }));
     model.set_command(state());
     let mut expected = CommandFace { icon_id: Some(7), disabled: true, queue_count: 4 };
     assert_eq!(model.command(111), Some(expected));
@@ -140,6 +143,88 @@ fn command_copy_updates_the_icon_dither_and_visible_count_together() {
     assert_eq!(model.command(112), None);
     model.set_command(HudStatusButtonState { draw_icon: false, icon_id: None, show_count: false, ..state() });
     assert_eq!(model.command(111), Some(CommandFace::default()));
+    model.clear_commands();
     model.set_command(HudStatusButtonState { hud_slot: None, ..state() });
-    assert_eq!(model.command(111), Some(CommandFace::default()));
+    assert_eq!(model.command(111), None);
+}
+
+#[test]
+fn improvement_ids_follow_the_writer_and_throttle_by_button_across_selections() {
+    let mut hud = HudModel::default();
+    *hud.improvement_slot_mut(11, 0).unwrap() = Some(4);
+    *hud.improvement_slot_mut(11, 8).unwrap() = Some(2);
+    assert!(hud.improvement_slot_mut(12, 0).is_none());
+    assert!(hud.improvement_slot_mut(11, 9).is_none());
+    assert!(hud.improvement_slot_mut(11, -1).is_none());
+    hud.record_refusal(69, 500);
+    assert_eq!(hud.improvement(69), Some(Improvement { attribute: 4, last_message: 500 }));
+    assert_eq!(hud.improvement(77), Some(Improvement { attribute: 2, last_message: 0 }));
+    for control in [68, 70, 78, u32::MAX] {
+        assert_eq!(hud.improvement(control), None);
+    }
+    hud.box_visuals = BoxVisuals::default();
+    assert_eq!(hud.improvement(69), None);
+    *hud.improvement_slot_mut(11, 0).unwrap() = Some(1);
+    assert_eq!(hud.improvement(69), Some(Improvement { attribute: 1, last_message: 500 }));
+}
+
+#[test]
+fn command_input_tracks_the_binding_before_the_first_frame_and_clears_on_selection() {
+    use crate::screens::status_button::Research;
+    let mut model = HudModel::default();
+    let citizen = CommandTarget::Research(Research { technology: 12, unit_type: 41, unit_id: 7 });
+    model.bind_command(111, citizen);
+    model.bind_command(78, CommandTarget::Button(3));
+    model.bind_command(77, citizen);
+    assert_eq!(model.command_input(111), Some((citizen, 0)));
+    assert_eq!(model.command_input(78), Some((CommandTarget::Button(3), 0)));
+    assert_eq!(model.command_input(77), None);
+    model.command_refused(111, 33);
+    model.clear_commands();
+    assert_eq!(model.command_input(78), None);
+    assert_eq!(model.command_input(111), None);
+    model.bind_command(111, citizen);
+    assert_eq!(model.command_input(111), Some((citizen, 33)));
+}
+
+#[test]
+fn hud_layout_matches_the_game_tables_and_preserves_individual_visibility_across_group_changes() {
+    use crate::iced_ui::hud::*;
+    let db = Form11Db::parse_bytes(
+        include_bytes!(concat!(env!("CARGO_MANIFEST_DIR"), "/../../data/db/dbuiback.csv")),
+        include_bytes!(concat!(env!("CARGO_MANIFEST_DIR"), "/../../data/db/dbuicontrols.csv")),
+    )
+    .unwrap();
+    let size = (1023.0, 639.0);
+    let ctl = |index| db.controls.iter().find(|c| c.index == index).unwrap();
+    let bg = db.backgrounds.iter().find(|bg| bg.id == 100).unwrap();
+    let mut model = HudModel::default();
+    assert!(!model.background_visible(bg));
+    model.backgrounds.insert(bg.id, true);
+    assert!(model.background_visible(bg));
+    assert_eq!(layout_pixels(bg.rect_frac, size), [0.0, 461.0, 173.0, 602.0]);
+    assert_eq!(ctl(0).layout_pixels(size), [48.0, 0.0, 87.0, 17.0]);
+    assert_eq!(ctl(30).layout_pixels(size), [56.0, 496.0, 152.0, 529.0]);
+    assert_eq!(ctl(69).layout_pixels(size), [6.0, 532.0, 54.0, 565.0]);
+    assert!(model.visible(ctl(0)));
+    assert!(!model.visible(ctl(78)));
+    assert!(!model.visible(ctl(228)));
+    model.shown.insert(78, true);
+    assert!(model.visible(ctl(78)));
+    model.groups.insert(1, false);
+    assert!(!model.visible(ctl(78)));
+    model.groups.insert(1, true);
+    assert!(model.visible(ctl(78)));
+    assert!(!model.visible(ctl(79)));
+}
+
+#[test]
+fn status_box_visibility_uses_the_form_slots() {
+    let expected =
+        [69, 70, 71, 72, 73, 74, 75, 76, 77, 32, 33, 34, 35, 36, 37, 38, 39, 40, 30, 31, 42, 43, 100, 41, 51, 50];
+    assert_eq!(box_index(-1), None);
+    for (slot, index) in expected.into_iter().enumerate() {
+        assert_eq!(box_index(slot as i64), Some(index));
+    }
+    assert_eq!(box_index(26), None);
 }

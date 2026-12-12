@@ -1,8 +1,7 @@
 //! WON Multiplayer Modals, Direct Connect, Launch Wait & Saved-Game File Dialogs
 //! (Phase 2.4c, `docs/progress/iced-migration-plan.md`) in iced.
 //!
-//! Replaces the legacy `ee_won_gui` / `ee_won_lobby` dialog suite with safe Rust iced views behind
-//! `config.yaml` `ui_iced.won_dialogs` (default `false`):
+//! Replaces the legacy `ee_won_gui` / `ee_won_lobby` dialog suite with safe Rust iced views.
 //! 1. [`DirectConnectDialog`]: IP/Hostname + Port inputs, Recent/Saved IP history with Add/Remove/Select, Connect & Cancel.
 //! 2. [`LanNameDialog`] & [`LanPortDialog`]: LAN player name entry; LAN broadcast port with exact
 //!    `ee_won_lobby::dialogs` validation (`5000..=65535` and not clashing with the active game port).
@@ -16,6 +15,7 @@
 //! title and details (a status wait's, a message box's) come with it from the lobby.
 
 use ee_iced::{ButtonSkin, Element, FlatButton, ProbeWrap, SkinnedButton, UiRenderer};
+use ee_won_lobby::lanview::{CreateGame, GameAccess};
 use iced_core::{alignment, Border, Color, Font, Length, Size};
 use iced_widget::{button, column, container, image, row, text, text_input, Space, Stack};
 
@@ -23,10 +23,11 @@ use super::theme::{self, DESIGN};
 use super::toolkit_text::FontCache;
 use super::won::fonts::{self as won_fonts, LobbyFontId, LobbyFonts};
 use super::won::skin::{
-    place_design, EtchedSeparator, NineSlicePanel, SunkenFrame3D, WonButton, WonSkinAssets, WonSpriteButton,
+    place_design, EtchedSeparator, NineSlicePanel, SunkenFrame3D, WonButton, WonCheck, WonCombo, WonSkinAssets,
+    WonSpriteButton,
 };
 
-/// Synthetic form ID for the WON dialogs overlay (`ui_iced.won_dialogs`).
+/// Synthetic form ID for the WON dialogs overlay.
 pub const FORM_WON_DIALOGS: u32 = 0xEE00_07D1;
 
 /// Default Empire Earth game port (used as default Direct Connect port and LAN port clash check).
@@ -112,6 +113,15 @@ pub struct Texts {
     pub direct_connect: String,
     /// `DirectConnectDialog.Title`, `.Name`, `.Address`; `DirectConnectionOptionsCtrl.Connect`
     pub direct_connect_title: String,
+    pub create_title: String,
+    pub game_name: String,
+    pub skill_level: String,
+    pub skills: [String; 5],
+    pub open_to_public: String,
+    pub password_protect: String,
+    pub invite_only: String,
+    pub ask_to_join: String,
+    pub create_game: String,
     pub direct_connect_name: String,
     pub direct_connect_address: String,
     pub connect: String,
@@ -179,6 +189,21 @@ impl Texts {
             username_prompt: get("LobbyGlobal", "UsernamePrompt"),
             options: get("LobbyGlobal", "Options"),
             direct_connect: get("LobbyGlobal", "DirectConnect"),
+            create_title: get("CreateGameDialog", "Title"),
+            game_name: get("CreateGameDialog", "GameName"),
+            skill_level: get("CreateGameDialog", "SkillLevel"),
+            skills: [
+                get("CreateGameDialog", "Open"),
+                get("LobbyGlobal", "Novice"),
+                get("LobbyGlobal", "Intermediate"),
+                get("LobbyGlobal", "Advanced"),
+                get("LobbyGlobal", "Expert"),
+            ],
+            open_to_public: get("CreateGameDialog", "OpenToPublic"),
+            password_protect: get("LobbyGlobal", "PasswordProtect"),
+            invite_only: get("CreateGameDialog", "InviteOnly"),
+            ask_to_join: get("CreateGameDialog", "AskToJoin"),
+            create_game: get("CreateGameDialog", "CreateGame"),
             direct_connect_title: get("DirectConnectDialog", "Title"),
             direct_connect_name: get("DirectConnectDialog", "Name"),
             direct_connect_address: get("DirectConnectDialog", "Address"),
@@ -235,6 +260,14 @@ impl Texts {
             &self.options,
             &self.direct_connect,
             &self.direct_connect_title,
+            &self.create_title,
+            &self.game_name,
+            &self.skill_level,
+            &self.open_to_public,
+            &self.password_protect,
+            &self.invite_only,
+            &self.ask_to_join,
+            &self.create_game,
             &self.direct_connect_name,
             &self.direct_connect_address,
             &self.connect,
@@ -273,6 +306,7 @@ impl Texts {
             &self.init_failed_details,
         ]
         .into_iter()
+        .chain(self.skills.iter())
         .map(String::as_str)
         .collect()
     }
@@ -786,6 +820,7 @@ impl ErrorScreen {
 /// Every WON multiplayer dialog/modal variant.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum WonDialog {
+    CreateGame { internet: bool, form: CreateGame },
     DirectConnect(DirectConnectDialog),
     LanName(LanNameDialog),
     LanPort(LanPortDialog),
@@ -829,6 +864,13 @@ impl Snapshot {
 /// Widget messages produced by any active [`WonDialog`].
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Message {
+    GameNameChanged(String),
+    GamePasswordChanged(String),
+    GameAccessChanged(GameAccess),
+    ToggleGameSkills,
+    SelectGameSkill(u8),
+    ConfirmGame,
+    CancelGame,
     // Direct Connect
     DirectConnectNameChanged(String),
     DirectConnectAddressChanged(String),
@@ -873,6 +915,7 @@ pub enum Message {
 /// Actions dispatched from the graphics thread back to the UI thread / WON lobby controller.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Action {
+    CreateGame(CreateGame),
     /// the Direct Connect dialog's Add: its name and address into the lobby's dialog
     DirectConnect {
         name: String,
@@ -940,13 +983,14 @@ pub struct WonDialogsScreen {
     assets: Assets,
     texts: Texts,
     dialog: WonDialog,
+    skills_open: bool,
     /// the toolkit fonts the lobby's texts are laid out and drawn with (`won::fonts::lobby_text`)
     fonts: FontCache,
 }
 
 impl WonDialogsScreen {
     pub fn new(assets: Assets, texts: Texts, dialog: WonDialog) -> Self {
-        WonDialogsScreen { assets, texts, dialog, fonts: FontCache::default() }
+        WonDialogsScreen { assets, texts, dialog, skills_open: false, fonts: FontCache::default() }
     }
 
     /// The scale the frame is drawn at (the mono text is drawn where it is 1, see `won::fonts::lobby_text`).
@@ -978,15 +1022,16 @@ impl WonDialogsScreen {
     }
 
     pub fn from_snapshot(assets: Assets, snapshot: Snapshot) -> Self {
-        WonDialogsScreen { assets, texts: snapshot.texts, dialog: snapshot.dialog, fonts: FontCache::default() }
+        Self::new(assets, snapshot.texts, snapshot.dialog)
     }
 
     pub fn set_snapshot(&mut self, snapshot: Snapshot) {
         self.texts = snapshot.texts;
-        self.dialog = snapshot.dialog;
+        self.set_dialog(snapshot.dialog);
     }
 
     pub fn set_dialog(&mut self, dialog: WonDialog) {
+        self.skills_open = false;
         self.dialog = dialog;
     }
 
@@ -1000,7 +1045,39 @@ impl WonDialogsScreen {
 
     /// Processes a widget [`Message`], mutating dialog state and returning any [`Action`]s.
     pub fn update(&mut self, msg: Message) -> Vec<Action> {
+        if !matches!(msg, Message::ToggleGameSkills) {
+            self.skills_open = false;
+        }
         match (&mut self.dialog, msg) {
+            (WonDialog::CreateGame { form, .. }, Message::GameNameChanged(text)) => {
+                form.name = text.chars().take(CreateGame::NAME_LIMIT).collect();
+                Vec::new()
+            }
+            (WonDialog::CreateGame { form, .. }, Message::GamePasswordChanged(text)) => {
+                if form.access == GameAccess::Password {
+                    form.password = text.chars().take(CreateGame::PASSWORD_LIMIT).collect();
+                }
+                Vec::new()
+            }
+            (WonDialog::CreateGame { internet, form }, Message::GameAccessChanged(mode)) => {
+                if form.access != mode && (*internet || matches!(mode, GameAccess::Public | GameAccess::Password)) {
+                    form.access = mode;
+                    form.password.clear();
+                }
+                Vec::new()
+            }
+            (WonDialog::CreateGame { .. }, Message::ToggleGameSkills) => {
+                self.skills_open = !self.skills_open;
+                Vec::new()
+            }
+            (WonDialog::CreateGame { form, .. }, Message::SelectGameSkill(skill)) if skill < 5 => {
+                form.skill = skill;
+                Vec::new()
+            }
+            (WonDialog::CreateGame { form, internet }, Message::ConfirmGame) if form.valid(*internet) => {
+                vec![Action::CreateGame(form.clone())]
+            }
+            (WonDialog::CreateGame { .. }, Message::CancelGame) => vec![Action::DismissDialog],
             // ---- Direct Connect
             (WonDialog::DirectConnect(d), Message::DirectConnectNameChanged(v)) => {
                 d.name_input = v.chars().take(DC_NAME_MAX_CHARS).collect();
@@ -1160,6 +1237,7 @@ impl WonDialogsScreen {
                     | WonDialog::Status(_)
                     | WonDialog::LanName(_)
                     | WonDialog::LanPort(_)
+                    | WonDialog::CreateGame { .. }
                     | WonDialog::DirectConnect(_)
                     | WonDialog::ChooseNetworkAdapter(_)
                     | WonDialog::ConnectWait(_)
@@ -1170,6 +1248,9 @@ impl WonDialogsScreen {
                 vec![bg, backdrop]
             };
         match &self.dialog {
+            WonDialog::CreateGame { internet, form } => {
+                self.push_create_game(&mut layers, form, *internet, size, sx, sy)
+            }
             WonDialog::DirectConnect(d) => self.push_direct_connect(&mut layers, d, size, sx, sy),
             WonDialog::LanName(d) => self.push_lan_name(&mut layers, d, size, sx, sy),
             WonDialog::LanPort(d) => self.push_lan_port(&mut layers, d, size, sx, sy),
@@ -1188,6 +1269,127 @@ impl WonDialogsScreen {
     // =================================================================================================================
     // Dialog View Builders
     // =================================================================================================================
+
+    /// CreateGameDialog.cfg uses two columns of exclusive access choices and a skill combo.
+    #[allow(clippy::too_many_arguments)]
+    fn push_create_game<'a, R: UiRenderer + 'static>(
+        &'a self,
+        layers: &mut Vec<Element<'a, Message, R>>,
+        form: &'a CreateGame,
+        internet: bool,
+        size: Size,
+        sx: f32,
+        sy: f32,
+    ) {
+        let t = &self.texts;
+        let won = &self.assets.won;
+        let font = self.assets.fonts.get(LobbyFontId::Default);
+        let px = font.px(sy) as f32;
+        self.push_lobby_frame(layers, [332., 248., 692., 520.], &t.create_title, Message::CancelGame, size, sx, sy);
+        self.push_lobby_label(layers, &t.game_name, [352., 294., 444., 316.], size, sy);
+        Self::push_lobby_input(
+            layers,
+            "won_create_name",
+            &form.name,
+            Message::GameNameChanged,
+            Message::ConfirmGame,
+            [448., 294., 672., 316.],
+            size,
+            sx,
+            sy,
+        );
+        self.push_lobby_label(layers, &t.skill_level, [352., 326., 444., 348.], size, sy);
+        let skill = t.skills.get(usize::from(form.skill)).unwrap_or(&t.skills[0]);
+        let combo: Element<'_, Message, R> = WonCombo::new(won.combo_button.clone(), skill, px, sx, sy, true)
+            .lobby_font(&self.fonts, font, sy)
+            .on_press_maybe(Some(Message::ToggleGameSkills))
+            .into();
+        layers.push(place_design(
+            [448., 326., 672., 348.],
+            size,
+            ProbeWrap::new("won_create_skill", skill.clone(), combo),
+        ));
+        for (key, mode, label, x, y) in [
+            ("won_create_public", GameAccess::Public, &t.open_to_public, 352., 358.),
+            ("won_create_password_mode", GameAccess::Password, &t.password_protect, 352., 385.),
+            ("won_create_invite", GameAccess::InviteOnly, &t.invite_only, 520., 358.),
+            ("won_create_ask", GameAccess::AskToJoin, &t.ask_to_join, 520., 385.),
+        ] {
+            if !internet && matches!(mode, GameAccess::InviteOnly | GameAccess::AskToJoin) {
+                continue;
+            }
+            let choice: Element<'_, Message, R> =
+                WonCheck::new(won.radio.clone(), form.access == mode, label, px, sx, sy)
+                    .lobby_font(&self.fonts, font, sy)
+                    .on_press_maybe(Some(Message::GameAccessChanged(mode)))
+                    .into();
+            layers.push(place_design([x, y, x + 152., y + 22.], size, ProbeWrap::new(key, label.clone(), choice)));
+        }
+        if form.access == GameAccess::Password {
+            self.push_lobby_label(layers, &t.password, [352., 417., 444., 439.], size, sy);
+            let rect = [448., 417., 672., 439.];
+            layers.push(place_design(rect, size, SunkenFrame3D { thickness: 2., fill: Some(Color::BLACK) }));
+            let input = text_input("", &form.password)
+                .secure(true)
+                .on_input(Message::GamePasswordChanged)
+                .on_submit(Message::ConfirmGame)
+                .size(px)
+                .padding([2. * sy, 5. * sx])
+                .style(input_style);
+            layers.push(place_design(
+                rect,
+                size,
+                ProbeWrap::new("won_create_password", "*".repeat(form.password.chars().count()), input),
+            ));
+        }
+        self.push_lobby_button(
+            layers,
+            "won_create_ok",
+            &t.create_game,
+            form.valid(internet).then_some(Message::ConfirmGame),
+            [374., 459., 506., 493.],
+            size,
+            sx,
+            sy,
+        );
+        self.push_lobby_button(
+            layers,
+            "won_create_cancel",
+            &t.cancel,
+            Some(Message::CancelGame),
+            [518., 459., 650., 493.],
+            size,
+            sx,
+            sy,
+        );
+        if self.skills_open {
+            layers.push(place_design(
+                [448., 348., 672., 442.],
+                size,
+                SunkenFrame3D { thickness: 2., fill: Some(Color::BLACK) },
+            ));
+            let keys = [
+                "won_skill_open",
+                "won_skill_novice",
+                "won_skill_intermediate",
+                "won_skill_advanced",
+                "won_skill_expert",
+            ];
+            for (i, (key, name)) in keys.into_iter().zip(&t.skills).enumerate() {
+                let top = 350. + i as f32 * 18.;
+                layers.push(lobby_list_row(
+                    [450., top, 670., top + 18.],
+                    size,
+                    sx,
+                    i == usize::from(form.skill),
+                    Message::SelectGameSkill(i as u8),
+                    Some(key),
+                    name.clone(),
+                    lobby_text(name, px, Color::WHITE),
+                ));
+            }
+        }
+    }
 
     /// The lobby's DirectConnectDialog: the Name and Address labels with their inputs, Add and Cancel centred under
     /// them (DirectConnectDialog.cfg in GenericDialog.cfg), at 1024 x 768.

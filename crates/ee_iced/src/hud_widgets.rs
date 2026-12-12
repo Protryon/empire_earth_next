@@ -188,8 +188,8 @@ pub struct SpriteButton<'a, M> {
     text_color: Color,
     text_shadow: Option<f32>,
     align_x: text::Alignment,
-    forced_pressed: bool,
     disabled: bool,
+    allow_cancel: bool,
     width: Length,
     height: Length,
     on_press: Option<M>,
@@ -216,8 +216,8 @@ impl<'a, M: Clone> SpriteButton<'a, M> {
             text_color: Color::WHITE,
             text_shadow: None,
             align_x: text::Alignment::Center,
-            forced_pressed: false,
             disabled: false,
+            allow_cancel: false,
             width: Length::Fill,
             height: Length::Fill,
             on_press: None,
@@ -291,8 +291,9 @@ impl<'a, M: Clone> SpriteButton<'a, M> {
         self
     }
 
-    pub fn forced_pressed(mut self, pressed: bool) -> Self {
-        self.forced_pressed = pressed;
+    /// A queued item can still be cancelled when buying another is disabled.
+    pub fn allow_cancel(mut self, allow: bool) -> Self {
+        self.allow_cancel = allow;
         self
     }
 
@@ -379,10 +380,12 @@ impl<M: Clone, R: crate::UiRenderer> Widget<M, iced_core::Theme, R> for SpriteBu
         }
         if self.disabled {
             state.pressed = false;
-            state.right_pressed = false;
-            return;
+            if !self.allow_cancel {
+                state.right_pressed = false;
+                return;
+            }
         }
-        let interactive = self.on_press.is_some() || self.on_click.is_some();
+        let interactive = !self.disabled && (self.on_press.is_some() || self.on_click.is_some());
         match event {
             Event::Mouse(mouse::Event::ButtonPressed(mouse::Button::Left)) if over && interactive => {
                 state.pressed = true;
@@ -434,7 +437,10 @@ impl<M: Clone, R: crate::UiRenderer> Widget<M, iced_core::Theme, R> for SpriteBu
         _viewport: &Rectangle,
         _renderer: &R,
     ) -> mouse::Interaction {
-        if !self.disabled && (self.on_press.is_some() || self.on_click.is_some()) && cursor.is_over(layout.bounds()) {
+        if (!self.disabled || self.allow_cancel)
+            && (self.on_press.is_some() || self.on_click.is_some())
+            && cursor.is_over(layout.bounds())
+        {
             mouse::Interaction::Pointer
         } else {
             mouse::Interaction::None
@@ -454,7 +460,7 @@ impl<M: Clone, R: crate::UiRenderer> Widget<M, iced_core::Theme, R> for SpriteBu
         let bounds = layout.bounds();
         let Some(clip) = bounds.intersection(viewport) else { return };
         let state = tree.state.downcast_ref::<SpriteButtonState>();
-        let is_pressed = self.forced_pressed || (state.pressed && state.hovered);
+        let is_pressed = state.pressed && state.hovered;
 
         if self.backdrop.is_some() || self.border_color.is_some() {
             let border = match self.border_color {
@@ -1447,6 +1453,7 @@ pub struct HudUnitIconBar<'a, M> {
     width: Length,
     height: Length,
     on_click: Option<Box<dyn Fn(UnitIconClick) -> M + 'a>>,
+    on_shift_release: Option<Box<dyn Fn() -> M + 'a>>,
 }
 
 impl<'a, M> HudUnitIconBar<'a, M> {
@@ -1459,11 +1466,17 @@ impl<'a, M> HudUnitIconBar<'a, M> {
             width: Length::Fill,
             height: Length::Fill,
             on_click: None,
+            on_shift_release: None,
         }
     }
 
     pub fn on_click(mut self, handler: impl Fn(UnitIconClick) -> M + 'a) -> Self {
         self.on_click = Some(Box::new(handler));
+        self
+    }
+
+    pub fn on_shift_release(mut self, handler: impl Fn() -> M + 'a) -> Self {
+        self.on_shift_release = Some(Box::new(handler));
         self
     }
 
@@ -1517,6 +1530,11 @@ impl<M, R: crate::UiRenderer> Widget<M, iced_core::Theme, R> for HudUnitIconBar<
     ) {
         let state = tree.state.downcast_mut::<HudUnitIconBarState>();
         if let Event::Keyboard(keyboard::Event::ModifiersChanged(mods)) = event {
+            if state.modifiers.shift() && !mods.shift() {
+                if let Some(release) = &self.on_shift_release {
+                    shell.publish(release());
+                }
+            }
             state.modifiers = *mods;
         }
         let bounds = layout.bounds();

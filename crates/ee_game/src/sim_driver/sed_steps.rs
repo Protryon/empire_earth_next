@@ -64,7 +64,7 @@ const MESSAGE_ADD_AND_REMOVE_UNITS: i64 = 0x50;
 const MESSAGE_ALWAYS_ADD_UNIT_TO_SELECTED_GROUP: i64 = 0x76;
 // the trigger tab's members (editor_tscreen_ffi.rs EE_SCREENS_SETS_*)
 const SETS_ALPHA_SORT: u32 = 1;
-const SETS_SELECT_ENTRY: u32 = 2;
+const SETS_CHOOSE_ENTRY: u32 = 30;
 const SETS_DEC_PRIORITY: u32 = 5;
 const SETS_DELETE_ENTRY: u32 = 6;
 const SETS_DUPLICATE_ENTRY: u32 = 7;
@@ -72,8 +72,6 @@ const SETS_SHOW_TAB: u32 = 8;
 const SETS_INC_PRIORITY: u32 = 16;
 const SETS_NEW_ENTRY: u32 = 18;
 const SETS_SELECT_NAME: u32 = 20;
-const SETS_LIST: u32 = 1;
-const SETS_CURRENT_SCREEN: u32 = 5;
 // the unit tab's (editor_unit_ffi.rs EE_SCREENS_SEUN_*)
 const SEUN_SELECT: u32 = 10;
 const SEUN_GET_UNDER_MOUSE: u32 = 22;
@@ -298,7 +296,11 @@ pub fn step(w: &[String]) -> Step {
         "tab" => Box::new(|_: &mut Vec<String>| {
             x::shell_op(x::slot(19 + l(1) as u32), crate::screens::shells_editor::EE_SCREENS_SKOP_CHECK_DIRECT, 0, 0);
         }),
-        "blank" => Box::new(|_: &mut Vec<String>| x::deref(x::sea_new(SEA_BLANK_MAP, 0, &[l(1), l(2), l(3)]))),
+        "blank" => Box::new(|_: &mut Vec<String>| {
+            #[cfg(not(test))]
+            crate::screens::editor_map_ffi::capture_blank_map_inputs();
+            x::deref(x::sea_new(SEA_BLANK_MAP, 0, &[l(1), l(2), l(3)]));
+        }),
         "random" => Box::new(|_: &mut Vec<String>| x::deref(x::sea_new(SEA_RANDOM_MAP, 0, &[l(1), l(2)]))),
         "terrain" => Box::new(|_: &mut Vec<String>| {
             let color = h(O::TerrainColorType, 0, &[l(1) as i64]);
@@ -310,13 +312,13 @@ pub fn step(w: &[String]) -> Step {
             paint(a, [l(1), l(2), l(3), l(4)]);
         }),
         "elevation" => Box::new(|_: &mut Vec<String>| {
-            // kSEElevationRaiseButton, kSEElevationLowerButton, kSEElevationLevelButton
-            let button = match w1 {
-                "raise" => 0x96,
-                "hills" => 0x97,
-                _ => 0xa0,
+            use crate::screens::editor_elevation::ElevationTool;
+            let tool = match w1 {
+                "raise" => ElevationTool::Hills,
+                "hills" => ElevationTool::Cliffs,
+                _ => ElevationTool::CliffPaths,
             };
-            h(O::RadioCheck, x::control_by_id(button), &[]);
+            x::select_elevation_tool(tool);
             let a = h(O::PaintNew, 0, &[PAINT_ELEVATION, l(2) as i8 as i64, 0]) as usize;
             paint(a, [l(3), l(4), l(5), l(6)]);
         }),
@@ -695,9 +697,35 @@ pub fn step(w: &[String]) -> Step {
         "effectstate" => Box::new(|out: &mut Vec<String>| d::effect_state(out)),
         "ui" => Box::new(|out: &mut Vec<String>| d::controls_digest(w1 == "c", out)),
         "combo" | "slider" | "radio" => Box::new(|_: &mut Vec<String>| {
+            // The retired area combo now selects the model mode directly, just as the iced dropdown does.
+            if c == "combo" && strtoul_0(w1) == 0x898 {
+                let mode = l(2) as u32;
+                if mode < crate::screens::editor_area::AreaMode::ALL.len() as u32 {
+                    x::ee_screens_sets_sub_op(
+                        x::trigger_tab(),
+                        4,
+                        crate::screens::editor_area::EE_SCREENS_SEAR_SET_MODE,
+                        mode,
+                        0,
+                    );
+                }
+                return;
+            }
             // combo|slider ID VALUE | radio ID: an editor control by id: a combo box's line picked and its
             // selection-changed event processed, a slider moved and its range-changed event processed, a radio
             // checked (it fires unless it was checked)
+            use crate::screens::editor_elevation::ElevationRow;
+            match (c, x::elevation_row(w1)) {
+                ("radio", Some(ElevationRow::Radio(tool))) => return x::select_elevation_tool(tool),
+                ("slider", Some(ElevationRow::Slider(tool))) => return x::set_elevation(tool, l(2)),
+                _ => {}
+            }
+            if c == "radio" {
+                if let Some(crate::screens::editor_brush::BrushRow::Preset(size)) = x::brush_row(w1) {
+                    x::select_brush(size);
+                    return;
+                }
+            }
             let control = x::editor_control(w1);
             if c == "radio" {
                 h(O::RadioCheck, control, &[]);
@@ -715,6 +743,24 @@ pub fn step(w: &[String]) -> Step {
         "controls" => Box::new(|out: &mut Vec<String>| {
             // controls ID...: editor controls' display modes (and a label's first line)
             for word in &w[1..] {
+                if let Some(row) = x::elevation_row(word) {
+                    use crate::screens::editor_elevation::ElevationRow;
+                    let state = x::editor_snapshot().elevation;
+                    let mut line = format!("  {word} mode={}", u8::from(row.visible(state.tool)));
+                    if matches!(row, ElevationRow::Terrain | ElevationRow::Elevation | ElevationRow::Value) {
+                        line += &format!(" '{}'", row.text(state, d::editor_string));
+                    }
+                    out.push(line);
+                    continue;
+                }
+                if let Some(row) = x::brush_row(word) {
+                    let mut line = format!("  {word} mode=1");
+                    if row == crate::screens::editor_brush::BrushRow::Header {
+                        line += &format!(" '{}'", d::brush_label(row));
+                    }
+                    out.push(line);
+                    continue;
+                }
                 let control = x::editor_control(word);
                 let mut s = format!("  {word} mode={}", x::display_mode(control));
                 let kind = h(O::ControlType, control, &[]) as u32;
@@ -844,7 +890,13 @@ pub fn step(w: &[String]) -> Step {
         "edit" => Box::new(|_: &mut Vec<String>| {
             // edit ID TEXT: an editor edit box's text set ("-" for none)
             let w2 = w.get(2).map_or("", |s| s.as_str());
-            hs(O::EditSetText, x::editor_control(w1), if w2 == "-" { "" } else { w2 });
+            let text = if w2 == "-" { "" } else { w2 };
+            #[cfg(not(test))]
+            if matches!(strtoul_0(w1), 0x7db | 0x963) {
+                crate::screens::editor_form_ffi::set_trigger_text(strtoul_0(w1) == 0x963, text.as_bytes());
+                return;
+            }
+            hs(O::EditSetText, x::editor_control(w1), text);
         }),
         "buttonup" => Box::new(|_: &mut Vec<String>| {
             h(O::ButtonUp, x::editor_control(w1), &[]);
@@ -856,16 +908,16 @@ pub fn step(w: &[String]) -> Step {
             h(O::ComboChange, b, &[]);
         }),
         "enter" => Box::new(|_: &mut Vec<String>| {
-            h(O::EditEnter, x::editor_control(w1), &[]);
+            if strtoul_0(w1) == 0x7db {
+                x::trigger_call(SETS_SELECT_NAME, 0);
+            } else {
+                h(O::EditEnter, x::editor_control(w1), &[]);
+            }
         }),
         "tscreen" => Box::new(|_: &mut Vec<String>| {
             // tscreen select N|new|dup|delete|up|down|sort|name: the trigger tab's list buttons
             match w1 {
-                "select" => {
-                    let list = x::ee_screens_sets_control(x::trigger_tab(), SETS_LIST, 0);
-                    h(O::ListChangeSelection, list, &[l(2) as u32 as i64, 0, 0]);
-                    x::trigger_call(SETS_SELECT_ENTRY, 0);
-                }
+                "select" => x::trigger_call(SETS_CHOOSE_ENTRY, l(2) as u32),
                 "new" => x::trigger_call(SETS_NEW_ENTRY, 0),
                 "dup" => x::trigger_call(SETS_DUPLICATE_ENTRY, 0),
                 "delete" => x::trigger_call(SETS_DELETE_ENTRY, 0),
@@ -884,18 +936,32 @@ pub fn step(w: &[String]) -> Step {
             x::post_action(a);
             x::deref(a);
         }),
-        "fire" => Box::new(|_: &mut Vec<String>| fire(x::editor_control(w1), x::TRIGGER_BUTTON_UP)),
+        "fire" => Box::new(|_: &mut Vec<String>| {
+            if strtoul_0(w1) == 0x89a {
+                #[cfg(not(test))]
+                {
+                    let mut form = crate::screens::menus_ffi::Form(x::editor() as _, std::ptr::null_mut());
+                    crate::screens::scenario_editor_ffi::dispatch(
+                        &mut form,
+                        crate::screens::scenario_editor::EE_SCREENS_SE_CENTER_CAMERA_ON_AREA,
+                    );
+                }
+            } else {
+                fire(x::editor_control(w1), x::TRIGGER_BUTTON_UP);
+            }
+        }),
         "tscreenstate" => Box::new(|out: &mut Vec<String>| {
             // the trigger tab's list, open sub-screen and the sub-screens' selections
             let s = x::trigger_tab();
-            let list = x::ee_screens_sets_control(s, SETS_LIST, 0);
-            let screen = x::ee_screens_sets_control(s, SETS_CURRENT_SCREEN, 0) as isize as i32;
-            let n = x::line_count(list);
+            let state = x::editor_snapshot();
+            let screen = state.trigger_screen.unwrap_or(0);
+            let entries = state.trigger_entries;
+            let n = entries.names.len();
             let mut line = format!("  tscreen screen={screen} storing={} list {n}:", h(O::TriggerStoring, 0, &[]));
-            for k in 0..n.min(6) {
-                line += &format!(" '{}'", ht(O::ListData, list, k as i64));
+            for name in entries.names.iter().take(6) {
+                line += &format!(" '{name}'");
             }
-            match sel(O::ListSelection, list) {
+            match entries.selected {
                 Some(v) => line += &format!(" selected {v}"),
                 None => line += " none",
             }
@@ -991,7 +1057,7 @@ pub fn step(w: &[String]) -> Step {
             }
         }),
         "brushhl" => Box::new(|_: &mut Vec<String>| {
-            hf(O::BrushSetHighlight, x::brush_group(), &[(l(3) != 0) as i64], &[f(1), f(2)]);
+            x::brush_highlight([f(1), f(2)], l(3) != 0);
         }),
         "techfill" => Box::new(|_: &mut Vec<String>| {
             x::shell_op(

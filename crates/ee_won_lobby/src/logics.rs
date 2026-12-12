@@ -992,8 +992,8 @@ impl EeWonLogic {
                     | (Res::LobbyContainer_VersionOutOfDataDetails_String as isize) << 16;
                 crate::lobbyops::begin_yes_no(
                     rows,
-                    Box::new(|result| {
-                        if result as isize == DIALOG_OK {
+                    Box::new(|yes| {
+                        if yes {
                             if let Some(acct) = crate::lobbyprv::account() {
                                 acct.op1(Op::Exit, 3);
                             }
@@ -1008,20 +1008,19 @@ impl EeWonLogic {
         true
     }
 
-    /// ShowCredits: the credits dialog, scrolling while it is up. In the game it is shown without a nested loop
-    /// (`logicshell::show_credits`); a test's host runs it (`ShowCredits`).
+    /// The view scrolls the lines loaded from CreditsDialog.cfg.
     fn show_credits(&self) {
         if in_game() {
-            return crate::logicshell::show_credits(self.obj);
+            return crate::lanview::ask_input(crate::lanview::LobbyDialogKind::Credits, |_| {});
         }
         self.op0(Op::ShowCredits);
     }
 
-    /// ShowTOU: `then` gets the account logic and whether the terms were accepted (in the game once the dialog has
-    /// ended: `logicshell::ask_tou`).
+    /// Resume the account logic only after the user has accepted or declined the terms.
     fn ask_tou(&self, then: impl FnOnce(&EeWonLogic, bool) + Send + 'static) {
         if in_game() {
-            return crate::logicshell::ask_tou(self.obj, move |accepted| {
+            let paths = [crate::gameprv::tou_path(0), crate::gameprv::tou_path(1)];
+            return crate::lanview::ask_terms(paths, move |accepted| {
                 if let Some(acct) = crate::lobbyprv::account() {
                     then(&acct, accepted);
                 }
@@ -1549,9 +1548,9 @@ impl EeWonLogic {
             2 => {
                 self.op0(Op::ShowInternet);
             }
-            // the adapter dialog: asked in the game (its OK sets the adapter: `logicshell::ask_adapter`); a test's
+            // the adapter dialog: asked in the game (its OK sets the adapter: `lanview::ask_adapter`); a test's
             // host runs it
-            3 if ee_won_net::cppnet::bound() => crate::logicshell::ask_adapter(self.obj),
+            3 if ee_won_net::cppnet::bound() => crate::lanview::ask_adapter(),
             3 if self.op0(Op::AdapterDialog) == DIALOG_OK => {
                 self.op0(Op::SetAdapter);
             }

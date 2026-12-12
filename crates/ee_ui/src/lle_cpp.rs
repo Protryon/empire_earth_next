@@ -340,8 +340,6 @@ shims! {
     fn hot_key_set_pressed(key: usize, event: usize) = gecalls::hot_key_set_pressed;
     fn hot_key_set_just_unpressed(key: usize, event: usize) = gecalls::hot_key_set_just_unpressed;
     fn hot_key_set_double_pressed(key: usize, event: usize) = gecalls::hot_key_set_double_pressed;
-    fn callback_manager(callback: usize, m: usize, id: u32) -> usize = gecalls::callback_manager;
-    fn callback_form(callback: usize, form: usize, id: u32) -> usize = gecalls::callback_form;
     fn mgr_rasterizer_screen(m: usize) = gecalls::mgr_rasterizer_screen;
     fn mgr_window(m: usize) -> usize = gecalls::mgr_window;
     fn window_origin_x(w: usize) -> f32 = gecalls::window_origin_x;

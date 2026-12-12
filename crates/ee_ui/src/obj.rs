@@ -666,7 +666,8 @@ pub enum EeUiOp {
     MgrTranslatedKey = 430,
     /// Event `a`'s `ProcessEvent(form b, entity c)`.
     MgrEventProcess = 431,
-    /// Event factory `a`: `b` 0 a form event factory called `(manager, c)`, 1 a control one `(form d, c)` -> the event.
+    /// Historical manager callback invocation, only used by the golden replay.
+    #[cfg(test)]
     MgrCallback = 432,
     /// `new UIIMECandidate(manager, 0.2, 0.35, font a)` -> the candidate window.
     MgrCandidateNew = 433,
@@ -735,6 +736,7 @@ pub enum EeUiOp {
     /// Form `a`'s `AddDatabaseControl({b, NULL})`.
     TblAddDatabaseControl = 476,
     /// Form `a`'s `ReserveControlIndex(b)`.
+    #[cfg(test)]
     TblReserveIndex = 477,
     /// A new `UWideString`: the string table's string `a`, empty for 0 -> the string.
     TblStringNew = 478,
@@ -978,8 +980,10 @@ pub enum EeUiOp {
     /// Path `a`'s `Dereference()`.
     FlPathRelease = 667,
     /// Line `a`'s `SetOpacity(f[0])`.
+    #[cfg(test)]
     LineSetOpacity = 668,
     /// The virtual `DrawBorder(f, a)` -> its result.
+    #[cfg(test)]
     DrawBorder = 669,
 
     // ---- the list boxes' lines for the direct path (R6 game screens B, round 3: `UIListBoxRust<T>::Op`)

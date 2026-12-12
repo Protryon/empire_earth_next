@@ -64,6 +64,10 @@ enum Mk {
     Gui(Make),
 }
 
+// The configuration still declares these dialog classes. Their prompts are owned by
+// lanview, so parsing only needs the standard container and its layout properties.
+const PLAIN_DIALOG: Mk = Mk::Gui(Make::Made(M::Dialog));
+
 const CTL_AT: isize = 0;
 const DLG_CTL_AT: isize = 1;
 const DIALOG_AT: isize = 2;
@@ -154,21 +158,21 @@ pub(crate) fn prv(op: Op) -> bool {
         Op::AllocServerListCtrl => ("ServerListCtrl", C::LobbyServerList, Mk::Ctl(K::ServerList)),
         Op::AllocUpdateAccountCtrl => ("UpdateAccountCtrl", C::Container, Mk::Ctl(K::UpdateAccount)),
         Op::AllocUserListCtrl => ("UserListCtrl", C::LobbyUserList, Mk::Ctl(K::Users)),
-        Op::AllocAddFriendDialog => ("AddFriendDialog", C::Dialog, Mk::Dialog(D::AddFriend)),
+        Op::AllocAddFriendDialog => ("AddFriendDialog", C::Dialog, PLAIN_DIALOG),
         Op::AllocAdminActionDialog => ("AdminActionDialog", C::Dialog, Mk::Dialog(D::AdminAction)),
         Op::AllocBadUserDialog => ("BadUserDialog", C::Dialog, Mk::Dialog(D::BadUser)),
-        Op::AllocChooseNetworkAdapterDialog => ("ChooseNetworkAdapterDialog", C::Dialog, Mk::Dialog(D::ChooseAdapter)),
-        Op::AllocCreditsDialog => ("CreditsDialog", C::LobbyCredits, Mk::Dialog(D::Credits)),
-        Op::AllocCreateGameDialog => ("CreateGameDialog", C::Dialog, Mk::Dialog(D::CreateGame)),
+        Op::AllocChooseNetworkAdapterDialog => ("ChooseNetworkAdapterDialog", C::Dialog, PLAIN_DIALOG),
+        Op::AllocCreditsDialog => ("CreditsDialog", C::LobbyCredits, PLAIN_DIALOG),
+        Op::AllocCreateGameDialog => ("CreateGameDialog", C::Dialog, PLAIN_DIALOG),
         Op::AllocCreateRoomDialog => ("CreateRoomDialog", C::Dialog, Mk::Dialog(D::CreateRoom)),
-        Op::AllocDirectConnectDialog => ("DirectConnectDialog", C::Dialog, Mk::Dialog(D::DirectConnect)),
-        Op::AllocLanNameDialog => ("LanNameDialog", C::Dialog, Mk::Dialog(D::LanName)),
-        Op::AllocLanPortDialog => ("LanPortDialog", C::Dialog, Mk::Dialog(D::LanPort)),
-        Op::AllocOkCancelDialog => ("OkCancelDialog", C::Dialog, Mk::Dialog(D::OkCancel)),
-        Op::AllocPasswordDialog => ("PasswordDialog", C::Dialog, Mk::Dialog(D::Password)),
+        Op::AllocDirectConnectDialog => ("DirectConnectDialog", C::Dialog, PLAIN_DIALOG),
+        Op::AllocLanNameDialog => ("LanNameDialog", C::Dialog, PLAIN_DIALOG),
+        Op::AllocLanPortDialog => ("LanPortDialog", C::Dialog, PLAIN_DIALOG),
+        Op::AllocOkCancelDialog => ("OkCancelDialog", C::Dialog, PLAIN_DIALOG),
+        Op::AllocPasswordDialog => ("PasswordDialog", C::Dialog, PLAIN_DIALOG),
         Op::AllocRoomDialog => ("RoomDialog", C::Dialog, Mk::Dialog(D::Room)),
-        Op::AllocStatusDialog => ("StatusDialog", C::Dialog, Mk::Dialog(D::Status)),
-        Op::AllocTOUDialog => ("TOUDialog", C::Dialog, Mk::Dialog(D::Tou)),
+        Op::AllocStatusDialog => ("StatusDialog", C::Dialog, PLAIN_DIALOG),
+        Op::AllocTOUDialog => ("TOUDialog", C::Dialog, PLAIN_DIALOG),
         Op::AllocCrossPromotionButton => {
             ("CrossPromotionButton", C::LobbyCrossPromotion, Mk::ImgText(I::CrossPromotion))
         }
@@ -195,8 +199,8 @@ pub(crate) fn glue(op: G) -> bool {
         G::ResAllocGameOptions => ("GameOptionsCtrl", C::Container, Mk::Ctl(K::GameOptions)),
         G::ResAllocPlayerOptions => ("PlayerOptionsCtrl", C::Container, Mk::Ctl(K::PlayerOptions)),
         G::ResAllocColorButton => ("EELobbyColorButton", C::Button, Mk::Color),
-        G::ResAllocFileDialog => ("EELobbyFileDialog", C::Dialog, Mk::Dialog(D::File)),
-        G::ResAllocConnectDialog => ("EELobbyConnectDialog", C::Dialog, Mk::Dialog(D::Connect)),
+        G::ResAllocFileDialog => ("EELobbyFileDialog", C::Dialog, PLAIN_DIALOG),
+        G::ResAllocConnectDialog => ("EELobbyConnectDialog", C::Dialog, PLAIN_DIALOG),
         _ => return false,
     };
     add(name, config, mk);

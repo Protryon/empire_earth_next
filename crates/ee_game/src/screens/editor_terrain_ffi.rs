@@ -108,7 +108,7 @@ pub fn ee_screens_setnx_terrain_less(first: i32, second: i32) -> bool {
 use std::sync::Arc;
 
 /// `EEUIFSETerrain`'s constructor: every control made on `form` from the control index `*index` (advanced), the
-/// lists' events over the C++ `tab`, the paint area over the form's edge `scroll` and `brushes`. Freed by
+/// lists' events over the C++ `tab`, the paint area over the form's edge `scroll`. Freed by
 /// `ee_screens_setn_free`.
 ///
 /// # Safety
@@ -117,13 +117,42 @@ pub unsafe fn ee_screens_setn_new(
     tab: *mut c_void,
     form: *mut c_void,
     scroll: *mut c_void,
-    brushes: *mut c_void,
     index: *mut u32,
 ) -> Arc<TerrainTab> {
     let mut next = unsafe { *index };
-    let t = TerrainTab::new(&mut Host, tab as usize, form as usize, scroll as usize, brushes as usize, &mut next);
+    let model = crate::screens::editor_form_ffi::building_model(form as usize);
+    let mut t = if super::editor_form_ffi::model_panels() {
+        let mut t = TerrainTab::from_tables(&mut Host, form as usize, model);
+        t.add_canvas(&mut Host, [scroll as usize, tab as usize], &mut next);
+        t
+    } else {
+        TerrainTab::new(&mut Host, tab as usize, form as usize, scroll as usize, &mut next, model)
+    };
+    t.load_palette(terrain_entry, colour_ramp);
     unsafe { *index = next };
     Arc::new(t)
+}
+
+fn terrain_entry(table: usize) -> (String, String) {
+    use ee_data::tables::{ee_data_list_count, ee_data_list_get, EeDataList::TerrainTypes};
+    let resource = |id: i32| {
+        ee_base::util::strings::resource_string_for_get(id as u16)
+            .map(|b| String::from_utf8_lossy(&b).trim_end_matches('\0').to_owned())
+    };
+    let terrain = crate::gamecpp::records::terrain(table);
+    let Some(name) = resource(terrain.mNameID) else { return Default::default() };
+    let index = terrain.mTerrainType as usize;
+    let category = (index < ee_data_list_count(TerrainTypes))
+        .then(|| ee_data_list_get(TerrainTypes, index))
+        .filter(|p| !p.is_null())
+        .and_then(|p| resource(crate::gamecpp::records::terrain_type(p as usize).mNameID))
+        .unwrap_or_default();
+    (name, category)
+}
+
+fn colour_ramp(table: usize) -> Vec<[f32; 3]> {
+    let ty = crate::gamecpp::records::terrain_type(table);
+    (ty.mFirstColor..=ty.mLastColor).map(|i| crate::gamecpp::db_media::terrain_color_at(i as u32)).collect()
 }
 
 /// The destructor: every control deleted (the original's order), the previews released, the object freed.
@@ -152,6 +181,9 @@ pub fn ee_screens_setn_paint(tab: &TerrainTab, paint: *mut c_void) -> *mut c_voi
 
 /// A paint type radio's `Check` on `form` (after the base's): its id's controls shown or hidden.
 pub fn ee_screens_setn_check(form: *mut c_void, id: u32) {
+    if let Some(mode) = crate::screens::editor_terrain::TerrainPaintMode::from_radio(id) {
+        crate::screens::editor_form_ffi::update_model(form as usize, |model| model.terrain.mode = mode);
+    }
     paint_type_check(&mut Host, form as usize, id);
 }
 
@@ -160,23 +192,18 @@ pub fn ee_screens_setn_get(tab: &TerrainTab, what: u32, k: u32) -> i32 {
     tab.get(what, k)
 }
 
-/// `EEUIFSEBrushGroup`'s constructor's controls on `form` at (`x`, `y`) from the control index `*index` (advanced),
-/// the radios over the C++ `group`: the title into `out[0]`, the tiny .. huge radios into `out[1..6]`.
-///
-/// # Safety
-/// `index` points at the form's next control index, `out` at six handles.
-pub unsafe fn ee_screens_sebr_build(
-    group: *mut c_void,
-    form: *mut c_void,
-    x: f32,
-    y: f32,
-    index: *mut u32,
-    out: *mut usize,
-) {
-    let mut next = unsafe { *index };
-    let c = crate::screens::editor_brush::build(&mut Host, group as usize, form as usize, [x, y], &mut next);
-    unsafe {
-        *index = next;
-        core::ptr::copy_nonoverlapping(c.as_ptr(), out, c.len());
+pub(crate) fn active_tab() -> Option<Arc<TerrainTab>> {
+    let group = crate::screens::editor_form_ffi::editor_handle(crate::screens::editor_form::EE_SCREENS_SEFM_GROUP + 2);
+    crate::screens::editor_groups_ffi::terrain_tab(group)
+}
+
+/// Select a row without synthesizing a toolkit list event.
+pub(crate) fn pick_terrain(row: u32, colour: bool) {
+    if let Some(tab) = active_tab() {
+        if colour {
+            tab.pick_colour(row);
+        } else {
+            tab.pick_type(&mut Host, row);
+        }
     }
 }

@@ -108,8 +108,7 @@ pub enum EeSimDriverSed {
     BrushHighlight,
     BrushCentered,
     BrushSize,
-    BrushSetHighlight,
-    EdgeScrollEdges,
+    EdgeScrollEdges = Self::BrushSize as u32 + 2,
     LoadThreadPostDone,
     LoadThreadWaitDone,
     LoadThreadClearDone,
@@ -345,10 +344,6 @@ mod screens_sys {
             p as *mut c_void
         ))
     }
-    pub fn ee_screens_sets_control(tab: usize, what: u32, a: u32) -> usize {
-        let _ = (tab, what, a);
-        fwd_unsafe!(crate::screens::editor_tscreen_ffi::ee_screens_sets_control(tab as *const _, what, a) as usize)
-    }
     pub fn ee_screens_sets_sub(tab: usize, k: u32, selection: Option<&mut i32>, has: Option<&mut bool>) -> usize {
         let _ = (tab, k, &selection, &has);
         fwd_unsafe!({
@@ -399,18 +394,6 @@ mod screens_sys {
     pub fn ee_screens_sefx_handle(screen: usize, which: u32) -> usize {
         let _ = (screen, which);
         fwd_unsafe!(crate::screens::editor_subscreens_ffi::ee_screens_sefx_handle(screen as *const _, which) as usize)
-    }
-    pub fn ee_screens_sear_state(screen: usize, rect: &mut [f32; 4], point: &mut [f32; 2]) -> u32 {
-        let _ = (screen, &rect, &point);
-        fwd_unsafe!(crate::screens::editor_area_ffi::ee_screens_sear_state(
-            screen as *const _,
-            rect.as_mut_ptr(),
-            point.as_mut_ptr(),
-        ))
-    }
-    pub fn ee_screens_sear_center(screen: usize, out: &mut [f32; 2]) -> bool {
-        let _ = (screen, &out);
-        fwd_unsafe!(crate::screens::editor_area_ffi::ee_screens_sear_center(screen as *const _, out.as_mut_ptr()))
     }
     pub fn ee_screens_setn_get(tab: usize, what: u32, k: u32) -> i32 {
         let _ = (tab, what, k);
@@ -501,6 +484,22 @@ mod screens_sys {
             let ptr = if out.is_empty() { std::ptr::null_mut() } else { out.as_mut_ptr() };
             crate::screens::civ_whole_ffi::ee_screens_cb_last_file(ptr, out.len())
         })
+    }
+    pub(crate) fn select_elevation_tool(tool: crate::screens::editor_elevation::ElevationTool) {
+        let _ = tool;
+        fwd!(crate::screens::editor_form_ffi::update_model(super::editor(), |m| m.elevation.select(tool)))
+    }
+    pub(crate) fn set_elevation(tool: crate::screens::editor_elevation::ElevationTool, value: i32) {
+        let _ = (tool, value);
+        fwd!(crate::screens::editor_form_ffi::update_model(super::editor(), |m| m.elevation.set_position(tool, value)))
+    }
+    pub(crate) fn select_brush(size: u32) {
+        let _ = size;
+        fwd!(crate::screens::editor_form_ffi::update_brush(|brush| brush.size = size))
+    }
+    pub(crate) fn brush_highlight(at: [f32; 2], centered: bool) {
+        let _ = (at, centered);
+        fwd!(crate::screens::editor_form_ffi::update_brush(|brush| brush.highlight(at[0], at[1], centered)))
     }
     pub(crate) fn editor_snapshot() -> crate::screens::editor_form::EditorModel {
         fwd!(crate::screens::editor_form_ffi::editor_snapshot())
@@ -679,12 +678,6 @@ fn direct(op: O, p: usize, a: &[i64; 6], f: &[f32; 4], s: Option<&[u8]>) -> Opti
         O::GhostAt => ee_sim::app::ghosts::at(a[0] as usize).map_or(0, |g| g.to_raw() as i64),
         O::GhostFillSquare => {
             sys::ee_units_ghost_body(GHOST_DO_FILL_SQUARE, (cpp as usize as u64, 0), None);
-            0
-        }
-        #[cfg(not(test))]
-        O::BrushSetHighlight => {
-            // SAFETY: the editor's live brush group (its Rust record)
-            unsafe { crate::screens::editor_seplx::ee_screens_sebr_group_highlight(cpp.cast(), f[0], f[1], a[0] != 0) };
             0
         }
         // the scenario manager's lists and texts (ee_sim scenario entry.rs)
@@ -1035,14 +1028,30 @@ pub fn player_tab() -> usize {
     tab(5)
 }
 
-/// The brush group (kSlotBrushGroup).
-pub fn brush_group() -> usize {
-    slot(9)
-}
-
 /// An editor control by its id.
 pub fn control_by_id(id: i64) -> usize {
     h(O::ControlById, editor(), &[id]) as usize
+}
+
+pub(crate) fn elevation_row(word: &str) -> Option<crate::screens::editor_elevation::ElevationRow> {
+    use crate::screens::editor_elevation::ElevationRow;
+    use ee_render::gx::cformat::strtoul_0;
+    let first = editor_snapshot().elevation_start?;
+    match word.strip_prefix('%') {
+        Some(n) => ElevationRow::at(first, strtoul_0(n)),
+        None => ElevationRow::from_id(strtoul_0(word)),
+    }
+}
+
+/// Resolve script references to the logical brush rows without a toolkit handle.
+pub(crate) fn brush_row(word: &str) -> Option<crate::screens::editor_brush::BrushRow> {
+    use crate::screens::editor_brush::BrushRow;
+    use ee_render::gx::cformat::strtoul_0;
+    let first = editor_snapshot().brush_start?;
+    match word.strip_prefix('%') {
+        Some(n) => BrushRow::at(first, strtoul_0(n)),
+        None => BrushRow::from_id(strtoul_0(word)),
+    }
 }
 
 /// An editor control by its id (decimal or 0x), or "%N": the form's control N (ids repeat on the trigger screens).

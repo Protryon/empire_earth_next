@@ -1,7 +1,8 @@
 //! The controls table object's tests: its golden (the round's base UIControlsTable over random call sequences,
 //! `build/ui18`), the first sequences replayed, and changed answers that must fail. Its two movie controls (type 0x1d:
 //! op 491, the bitmap colour and opacity sets on the control, its address returned) became no control when movies
-//! left the game (2026-11-17): the ops taken out, the result 0.
+//! left the game (2026-11-17). The seven line graphs (type 0x1e) also return 0 after the summary migration.
+//! Both retain the original font setup and release, without the allocation or setters.
 
 use super::*;
 use crate::obj::replay::{host_current, Replay};
@@ -169,6 +170,24 @@ fn run(golden: &str) -> usize {
     replay.run(|_, _| false);
     assert!(tables().is_empty(), "DeleteAll left tables");
     replay.checked.get()
+}
+
+#[test]
+fn model_owned_control_rows_leave_slots_without_allocating() {
+    // The zero-initialized record is a valid control (ID 0) on form 0.
+    fn host(_: *mut c_void, op: Op, _: isize, _: isize, _: isize, _: isize, _: *mut f32) -> isize {
+        match op {
+            Op::TblFileReadCount => 2_isize << 32,
+            Op::TblFileOpen | Op::TblFileClose | Op::TblFileRead => 0,
+            _ => panic!("unexpected operation on a skipped control: {op:?}"),
+        }
+    }
+    let _serial = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
+    tables().clear();
+    assert_eq!(create(0, MANAGER, Some(host), |id| id != 0), 0);
+    assert_eq!(tables().len(), 2);
+    assert!(tables().iter().all(Option::is_none));
+    delete_all();
 }
 
 #[test]

@@ -1957,3 +1957,32 @@ Decided by the owner on 2026-12-10 (recorded by `p3-0`). They override the secti
   Both Linux builds, unsafe ratchet, Rust gate (7,714 passed, 10 ignored), gameplay tour, AI and LAN passed.
   EE-SIM editor matched all 14,528 pre-change lines. Internet delivery tested offline only. The previous
   checkpoint's WON comparison passed 32/33. The host adapter dialog exceeded its text limit on Linux.
+
+- 2026-12-12, integration d0afcf9e9. HUD now routes 27 database button bindings and nine attribute
+  upgrades through typed commands. Blank-map elevation reads a single input snapshot. Campaign selection
+  fires once and locked campaign editor controls are read-only. Random Map handles long lists, relative
+  end epochs, reverse colour cycling and unavailable AI engines. Settings preserves device order and
+  refreshes defaults. Scenario summaries now show six tabs. The fixture waits for the existing server
+  hold before starting production. Three diplomacy captures agreed and both reference comparisons in
+  the fixture worktree passed diplomacy at 0.0998% non-text drift, with 12 editor views outside limits.
+  Both integrated Linux release builds, unsafe ratchet, Rust gate (7,731 passed, 10 ignored), tour,
+  AI and LAN passed. The 14,528-line editor replay matched its baseline. Seed 2 passed the C++ oracle
+  (106 matching digests, four with no golden) and effects (three matching). Tour visual gate passed.
+  The combined iced exercise completed both 70-milestone captures. Frozen comparison passed 59/70,
+  including diplomacy and editor Players. Eleven editor views still exceeded limits. The real wrong-view
+  region tests passed. WON passed 32/33 including both launch holds. The Linux adapter dialog
+  exceeded its frozen text limit (0.62% versus 0.20%).
+
+- 2026-12-12, Linux screen integration through 8c51d579f. Retired 22 screen switches and redundant
+  form reads, moved common controls and shortcuts to ee_base, routed HUD actions from model bindings,
+  and moved WON account, room, player and game actions into the lobby logic. Internet tests are offline.
+  The combined release and test-profile builds linked. The Rust gate passed 7,784 tests with 10 ignored,
+  strict Clippy, formatting and the unsafe ratchet. Tour, AI, LAN and both WON launch holds passed.
+  Seed 2 matched 106 C++ oracle digests (four lack goldens) and all three effects digests. The frozen tour
+  passed, and WON passed 32/33 with adapter text drift of 0.64% (limit 0.20%).
+  The first editor replay caught area mode and centering differences. After 2c34b90db all 14,501
+  remaining lines matched the previous release. Raw comparison still reports 27 deleted widget lines
+  (nine each of controls 264–266). The original traces and frozen visual limits are unchanged.
+  Two captures exposed a duplicate Civ Builder layer during Save. After 8c51d579f the normal iced
+  exercise passed, including Save and Load. The blank-glyph comparison is still running. The two fixes
+  passed 27 navigation tests and seven editor area tests plus strict Clippy.

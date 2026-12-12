@@ -339,13 +339,18 @@ pub(crate) fn sbt_send_unload(rec: usize) {
 }
 pub(crate) fn sbt_send_research(rec: usize, shift: bool) {
     let b = call_button(rec);
-    let values = [V::integer(b.mUnitID as i64), V::integer(b.mTechnology as i64), V::integer(shift as i64)];
+    send_research(b.mUnitID, b.mTechnology, shift)
+}
+pub(crate) fn send_research(unit: u32, technology: i32, shift: bool) {
+    let values = [V::integer(unit as i64), V::integer(technology as i64), V::integer(shift as i64)];
     send(M::kMessageResearchTechnology, &values);
 }
 pub(crate) fn sbt_send_remove(rec: usize, shift: bool) {
     let b = call_button(rec);
-    let values =
-        [V::integer(b.mUnitID as i64), V::integer(b.mTechnology as i64), V::integer(0), V::integer(shift as i64)];
+    send_remove_research(b.mUnitID, b.mTechnology, shift)
+}
+pub(crate) fn send_remove_research(unit: u32, technology: i32, shift: bool) {
+    let values = [V::integer(unit as i64), V::integer(technology as i64), V::integer(0), V::integer(shift as i64)];
     send(M::kMessageRemoveTechnology, &values);
 }
 /// `gUnitClassTable[index]`.
@@ -436,7 +441,7 @@ use crate::screens::game_actions::{
     EeScreensGaFields as GaF, EE_SCREENS_GA_BUILD, EE_SCREENS_GA_CALAMITY, EE_SCREENS_GA_LASSO, EE_SCREENS_GA_MINI_MAP,
     EE_SCREENS_GA_MOUSE_CLICK, EE_SCREENS_GA_SCROLL,
 };
-use crate::screens::hud_fields::{EeScreensMiniMapFields as MmF, EeScreensStatusButtonObjects as SboF};
+use crate::screens::hud_fields::EeScreensMiniMapFields as MmF;
 
 fn action_new(kind: u32) -> *mut c_void {
     // SAFETY: allocates Rust-owned `EEARust(kind)`
@@ -549,7 +554,7 @@ pub(crate) fn sbt_button_object_of(rec: usize) -> usize {
     button_at(call_button(rec).mButton)
 }
 pub(crate) fn sbt_set_object(button: usize, index: u32) {
-    with_rec!(button, StatusButtonObjects, SboF, |r| r.mButtonObject = button_at(index as u32) as *mut c_void)
+    crate::screens::uit_direct::set_status_object(button, button_at(index) as *mut c_void)
 }
 pub(crate) fn button_cell_u(b: usize) -> f32 {
     button(b).members.mCellU
@@ -802,7 +807,7 @@ pub(crate) fn uim_delete_error_data(data: usize) {
 // ---- the main game form's members on a call record of the form alone (`EEUIFMGFormCall(form)`)
 
 /// `f` over a new call record of `form` (its three strings empty).
-fn with_form_call<R>(form: *mut c_void, f: impl FnOnce(*mut c_void) -> R) -> R {
+pub(crate) fn with_form_call<R>(form: *mut c_void, f: impl FnOnce(*mut c_void) -> R) -> R {
     use crate::screens::hud_direct::EeScreensFormCallObjects;
     use ee_base::ustring::{ee_uwstring_delete, ee_uwstring_new, EeUWideStringObj};
     let wide = || EeUWideStringObj { rec: ee_uwstring_new() };
@@ -869,28 +874,24 @@ fn up_attribute(call: usize) -> i64 {
         .mAttribute) as i64
 }
 /// `ee_units_player_econ(EEPlayerRefs(unit->mPlayer), kind, NULL, unit type, attribute, 0, 0, 0, 0.0f, text)`.
-fn up_econ(call: usize, unit: i64, kind: u32, unit_type: i64, text: *mut c_void) -> i64 {
+fn up_econ(attribute: i64, unit: i64, kind: u32, text: *mut c_void) -> i64 {
+    let unit_type = r::uc(class_of(unit as usize)).mUnitType as i32 as i64;
     let refs = ee_sim::units::player::ee_units_player_refs(core::ptr::with_exposed_provenance::<c_void>(
         r::unit_player(unit as usize),
     ));
     let none = core::ptr::null_mut();
-    ee_sim::units::player_econ::game::ee_units_player_econ(
-        &refs,
-        kind,
-        none,
-        unit_type,
-        up_attribute(call),
-        0,
-        0,
-        0,
-        0.0,
-        text,
-    )
+    ee_sim::units::player_econ::game::ee_units_player_econ(&refs, kind, none, unit_type, attribute, 0, 0, 0, 0.0, text)
 }
 pub(crate) fn upx_can_buy(call: usize, a: i64, _b: i64) -> i64 {
-    let unit_type = r::uc(class_of(a as usize)).mUnitType as i32 as i64;
-    (up_econ(call, a, ee_sim::units::player_econ::EE_UNITS_ECON_CAN_BUY, unit_type, upc(call).o.mOut) != 0) as i64
+    let kind = ee_sim::units::player_econ::EE_UNITS_ECON_CAN_BUY;
+    (up_econ(up_attribute(call), a, kind, upc(call).o.mOut) != 0) as i64
 }
+
+pub(crate) fn can_buy_improvement(unit: i64, attribute: i64, reason: &mut ee_base::ustring::EeUWideStringObj) -> i64 {
+    let kind = ee_sim::units::player_econ::EE_UNITS_ECON_CAN_BUY;
+    (up_econ(attribute, unit, kind, core::ptr::from_mut(reason).cast()) != 0) as i64
+}
+
 pub(crate) fn upx_can_raise(call: usize, a: i64, _b: i64) -> i64 {
     // SAFETY: a read of the unit's stats
     let t = crate::gamecpp::records::world_read();
@@ -900,14 +901,15 @@ pub(crate) fn upx_can_raise(call: usize, a: i64, _b: i64) -> i64 {
     ee_sim::units::improve::ee_units_improve_can_upgrade_class(r::uc(class), up_attribute(call) as i32) as i64
 }
 pub(crate) fn upx_maxed(call: usize, a: i64, _b: i64) -> i64 {
-    let unit_type = r::uc(class_of(a as usize)).mUnitType as i32 as i64;
+    improvement_maxed(a, up_attribute(call))
+}
+pub(crate) fn improvement_maxed(unit: i64, attribute: i64) -> i64 {
     let kind = ee_sim::units::player_econ::EE_UNITS_ECON_IS_IMPROVEMENT_MAXED;
-    (up_econ(call, a, kind, unit_type, core::ptr::null_mut()) != 0) as i64
+    (up_econ(attribute, unit, kind, core::ptr::null_mut()) != 0) as i64
 }
 pub(crate) fn upx_level(call: usize, a: i64, _b: i64) -> i64 {
-    let unit_type = r::uc(class_of(a as usize)).mUnitType as i32 as i64;
     let kind = ee_sim::units::player_econ::EE_UNITS_ECON_IMPROVEMENT_LEVEL;
-    up_econ(call, a, kind, unit_type, core::ptr::null_mut()) as i32 as i64
+    up_econ(up_attribute(call), a, kind, core::ptr::null_mut()) as i32 as i64
 }
 pub(crate) fn upx_text_string(call: usize, a: i64, _b: i64) {
     load_string(a as i32 as i64, &mut upc(call).text)
@@ -925,8 +927,13 @@ fn can_produce(technology: i32, class: i32, count: i32, reason: *mut c_void) -> 
 }
 pub(crate) fn sbt_can_produce(rec: usize, count: i64) -> bool {
     let b = call_button(rec);
+    let research =
+        super::status_button::Research { unit_id: b.mUnitID, technology: b.mTechnology, unit_type: b.mUnitType };
+    can_produce_research(rec, research, count)
+}
+pub(crate) fn can_produce_research(rec: usize, research: super::status_button::Research, count: i64) -> bool {
     let reason = &mut fc(rec).text as *mut _ as *mut c_void;
-    can_produce(b.mTechnology, b.mUnitType as i32, count as i32, reason)
+    can_produce(research.technology, research.unit_type as i32, count as i32, reason)
 }
 pub(crate) fn sbt_can_produce_quiet(rec: usize) -> bool {
     let b = call_button(rec);
@@ -966,7 +973,10 @@ pub(crate) fn mg_node_available(node: usize) -> bool {
     tt::is_available(tt::live(node))
 }
 pub(crate) fn sbt_node(rec: usize) -> usize {
-    tt::handle_of(tt::get(current_tree(), call_button(rec).mTechnology))
+    research_node(call_button(rec).mTechnology)
+}
+pub(crate) fn research_node(technology: i32) -> usize {
+    tt::handle_of(tt::get(current_tree(), technology))
 }
 pub(crate) fn mf_node_load(rec: usize, technology: i64) {
     fc(rec).o.mNode = tt::get(current_tree(), technology as i32)
@@ -982,7 +992,7 @@ fn tree_node(tree: usize, technology: i64) -> ee_sim::ids::TechNodeId {
 }
 pub(crate) fn sbt_set_node_object(button: usize, technology: i64) {
     let object = tt::button(tree_node(current_tree(), technology)) as *mut c_void;
-    with_rec!(button, StatusButtonObjects, SboF, |r| r.mButtonObject = object)
+    crate::screens::uit_direct::set_status_object(button, object)
 }
 /// `mBuildGate.mWallType = the node's first unit class`.
 pub(crate) fn mf_gate_wall_type_from_node(rec: usize) {

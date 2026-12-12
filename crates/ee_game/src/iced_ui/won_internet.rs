@@ -9,8 +9,7 @@
 //!   Player List sidebar with Friend/Muted/Ignored/Mod badges + Whisper/Add Friend/Ignore/Admin Action modal +
 //!   Bad User list viewer, and Multi-channel Chat (Room, Whispers, System/MOTD) with `/w` whisper parsing.
 //!
-//! Pure-Rust, 0-`unsafe` state machine over [`WonInternetHost`], wired in `iced_ui/mod.rs` behind
-//! `config.yaml` `ui_iced.won_internet` (default `false`).
+//! Pure-Rust, 0-`unsafe` state machine over [`WonInternetHost`], wired in `iced_ui/mod.rs`.
 
 use ee_iced::{Element, ProbeWrap, UiRenderer};
 use iced_core::{alignment, Border, Color, Font, Length, Size};
@@ -639,7 +638,7 @@ impl AdminActionKind {
 /// One chat room in the Room List sidebar.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct WonRoomRow {
-    pub id: u32,
+    pub id: ee_won_lobby::lanview::RoomId,
     pub name: String,
     pub user_count: u16,
     pub max_users: u16,
@@ -656,13 +655,28 @@ pub struct WonGameRow {
     pub max_players: u8,
     pub skill_level: u8,
     pub status: GameStatus,
-    pub ping_ms: u16,
+    pub ping_ms: Option<u16>,
+    pub join_allowed: bool,
     pub has_password: bool,
 }
 
 impl WonGameRow {
+    fn ping_label(&self) -> String {
+        self.ping_ms.map(|ms| ms.to_string()).unwrap_or_default()
+    }
+
+    fn players_label(&self) -> String {
+        if self.max_players == 0 {
+            self.players.to_string()
+        } else {
+            format!("{}/{}", self.players, self.max_players)
+        }
+    }
+
     pub fn is_joinable(&self) -> bool {
-        self.status == GameStatus::Open && self.players < self.max_players
+        self.join_allowed
+            && self.status == GameStatus::Open
+            && (self.max_players == 0 || self.players < self.max_players)
     }
 }
 
@@ -695,15 +709,7 @@ impl WonPlayerRow {
     }
 }
 
-/// One entry in the moderator Bad User list (`BadUserDialog`).
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub struct BadUserEntry {
-    pub name: String,
-    pub is_banned: bool,
-    pub is_muted: bool,
-    pub reason: String,
-    pub remaining_mins: u32,
-}
+pub use ee_won_lobby::lanview::{InternetRestriction as BadUserEntry, RestrictionKey};
 
 /// One line in the multi-channel lobby chat log.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -869,7 +875,7 @@ pub trait WonInternetHost {
     fn is_logged_in(&mut self) -> bool;
     fn is_moderator(&mut self) -> bool;
     fn tou_text(&mut self) -> String;
-    fn credits_text(&mut self) -> String;
+    fn credits(&mut self) -> Vec<ee_won_lobby::lanview::CreditLine>;
     fn rooms(&mut self) -> Vec<WonRoomRow>;
     fn games(&mut self) -> Vec<WonGameRow>;
     fn players(&mut self) -> Vec<WonPlayerRow>;
@@ -895,7 +901,7 @@ pub struct WonInternetSnapshot {
     pub is_logged_in: bool,
     pub is_moderator: bool,
     pub tou_text: String,
-    pub credits_text: String,
+    pub credits: Vec<ee_won_lobby::lanview::CreditLine>,
     pub rooms: Vec<WonRoomRow>,
     pub selected_room: Option<usize>,
     pub games: Vec<WonGameRow>,
@@ -925,7 +931,7 @@ impl Default for WonInternetSnapshot {
             is_logged_in: false,
             is_moderator: false,
             tou_text: String::new(),
-            credits_text: String::new(),
+            credits: Vec::new(),
             rooms: Vec::new(),
             selected_room: None,
             games: Vec::new(),
@@ -963,7 +969,7 @@ impl WonInternetSnapshot {
             is_logged_in,
             is_moderator: host.is_moderator(),
             tou_text: host.tou_text(),
-            credits_text: host.credits_text(),
+            credits: host.credits(),
             rooms,
             selected_room,
             games,
@@ -1059,7 +1065,7 @@ pub enum Message {
     AdminCommentChanged(String),
     ConfirmAdminAction,
     OpenBadUserList,
-    RemoveBadUser(String),
+    RemoveBadUser(RestrictionKey),
     // Internet Lobby: chat
     SetChatFilter(Option<ChatChannel>),
     ChatInputChanged(String),
@@ -1078,11 +1084,11 @@ pub enum WonInternetAction {
     BackToMainMenu,
     RetryInit,
     Login { username: String, password: String, remember_password: bool },
-    CreateAccount { username: String, password: String, email: String },
+    CreateAccount { username: String, password: String, email: String, month: u8, day: u8, year: u16, newsletter: bool },
     AcceptTou,
     DeclineTou,
     CloseCredits,
-    JoinRoom { room_id: u32, room_name: String },
+    JoinRoom { room_id: ee_won_lobby::lanview::RoomId, room_name: String },
     CreateRoom { name: String, password: Option<String> },
     JoinGame { game_id: u32, game_name: String },
     HostGame,
@@ -1092,7 +1098,8 @@ pub enum WonInternetAction {
     AddFriend { player_id: u16, player_name: String },
     ToggleIgnore { player_id: u16, player_name: String, ignored: bool },
     AdminAction { kind: AdminActionKind, target_id: u16, target_name: String, duration_mins: u32, comment: String },
-    RemoveBadUser(String),
+    RefreshBadUsers,
+    RemoveBadUser(RestrictionKey),
     Logout,
 }
 
@@ -1397,10 +1404,7 @@ impl WonRootScreen {
                     let password = self.login_form.password.clone();
                     let remember_password = self.login_form.remember_password;
                     self.login_form.error = None;
-                    self.snapshot.username = username.clone();
-                    self.snapshot.is_logged_in = true;
-                    self.snapshot.connection_status = ConnectionStatus::Authenticated;
-                    self.snapshot.sub_view = WonSubView::InternetLobby;
+                    // Only a successful response from AccountLogic changes the active screen.
                     vec![WonInternetAction::Login { username, password, remember_password }]
                 }
                 Err(err) => {
@@ -1483,11 +1487,17 @@ impl WonRootScreen {
                     let email = self.create_account_form.email.trim().to_owned();
                     self.create_account_form.error = None;
                     self.login_form.username = username.clone();
-                    self.snapshot.username = username.clone();
-                    self.snapshot.is_logged_in = true;
-                    self.snapshot.connection_status = ConnectionStatus::Authenticated;
-                    self.snapshot.sub_view = WonSubView::InternetLobby;
-                    vec![WonInternetAction::CreateAccount { username, password, email }]
+                    // Only a successful response from AccountLogic changes the active screen.
+                    let form = &self.create_account_form;
+                    vec![WonInternetAction::CreateAccount {
+                        username,
+                        password,
+                        email,
+                        month: form.birth_month.parse().unwrap_or_default(),
+                        day: form.birth_day.parse().unwrap_or_default(),
+                        year: form.birth_year.parse().unwrap_or_default(),
+                        newsletter: form.newsletter,
+                    }]
                 }
                 Err(err) => {
                     self.create_account_form.error = Some(err);
@@ -1537,15 +1547,7 @@ impl WonRootScreen {
                         let name = self.create_room_form.name.trim().to_owned();
                         let password =
                             self.create_room_form.password_protected.then(|| self.create_room_form.password.clone());
-                        let next_id = self.snapshot.rooms.iter().map(|r| r.id).max().unwrap_or(100) + 1;
-                        self.snapshot.rooms.push(WonRoomRow {
-                            id: next_id,
-                            name: name.clone(),
-                            user_count: 1,
-                            max_users: 64,
-                            has_password: password.is_some(),
-                        });
-                        self.snapshot.selected_room = Some(self.snapshot.rooms.len() - 1);
+                        // Wait for the server's group list before displaying or selecting a new room.
                         self.lobby_modal = LobbyModal::None;
                         vec![WonInternetAction::CreateRoom { name, password }]
                     }
@@ -1664,42 +1666,25 @@ impl WonRootScreen {
                 let duration_mins = self.admin_form.duration_mins;
                 let comment = self.admin_form.comment.trim().to_owned();
 
-                match kind {
-                    AdminActionKind::Mute => {
-                        if let Some(p) = self.snapshot.players.iter_mut().find(|p| p.id == target_id) {
-                            p.is_muted = true;
-                        }
-                        self.upsert_bad_user(&target_name, false, true, &comment, duration_mins);
-                    }
-                    AdminActionKind::Unmute => {
-                        if let Some(p) = self.snapshot.players.iter_mut().find(|p| p.id == target_id) {
-                            p.is_muted = false;
-                        }
-                        self.snapshot.bad_users.retain(|b| !(b.name == target_name && !b.is_banned));
-                    }
-                    AdminActionKind::Kick => {
-                        self.snapshot.players.retain(|p| p.id != target_id);
-                    }
-                    AdminActionKind::Ban => {
-                        self.snapshot.players.retain(|p| p.id != target_id);
-                        self.upsert_bad_user(&target_name, true, false, &comment, duration_mins);
-                    }
-                    AdminActionKind::Warn => {}
-                }
-
+                // A routing request can fail. Only its server snapshot changes the roster or lists.
                 self.lobby_modal = LobbyModal::None;
                 vec![WonInternetAction::AdminAction { kind, target_id, target_name, duration_mins, comment }]
             }
             Message::OpenBadUserList => {
-                self.lobby_modal = LobbyModal::BadUserList;
-                Vec::new()
-            }
-            Message::RemoveBadUser(name) => {
-                self.snapshot.bad_users.retain(|b| b.name != name);
-                if let Some(p) = self.snapshot.players.iter_mut().find(|p| p.name == name) {
-                    p.is_muted = false;
+                if !self.snapshot.is_moderator {
+                    return Vec::new();
                 }
-                vec![WonInternetAction::RemoveBadUser(name)]
+                self.lobby_modal = LobbyModal::BadUserList;
+                vec![WonInternetAction::RefreshBadUsers]
+            }
+            Message::RemoveBadUser(key) => {
+                if !self.snapshot.is_moderator
+                    || self.lobby_modal != LobbyModal::BadUserList
+                    || !self.snapshot.bad_users.iter().any(|row| row.key == key)
+                {
+                    return Vec::new();
+                }
+                vec![WonInternetAction::RemoveBadUser(key)]
             }
             Message::SetChatFilter(filter) => {
                 self.snapshot.chat_filter = filter;
@@ -1750,25 +1735,6 @@ impl WonRootScreen {
 
     fn selected_player(&self) -> Option<&WonPlayerRow> {
         self.snapshot.selected_player.and_then(|i| self.snapshot.players.get(i))
-    }
-
-    fn upsert_bad_user(&mut self, name: &str, is_banned: bool, is_muted: bool, reason: &str, remaining_mins: u32) {
-        if let Some(entry) = self.snapshot.bad_users.iter_mut().find(|b| b.name == name) {
-            entry.is_banned |= is_banned;
-            entry.is_muted |= is_muted;
-            if !reason.is_empty() {
-                entry.reason = reason.to_owned();
-            }
-            entry.remaining_mins = remaining_mins;
-        } else {
-            self.snapshot.bad_users.push(BadUserEntry {
-                name: name.to_owned(),
-                is_banned,
-                is_muted,
-                reason: reason.to_owned(),
-                remaining_mins,
-            });
-        }
     }
 
     /// Builds the iced view tree for the active WON Internet sub-view at logical `size`.
@@ -2595,14 +2561,17 @@ impl<'a> WonLoginView<'a> {
         let credits_box: Element<'a, Message, R> = Stack::with_children(vec![
             Element::from(SunkenFrame3D { thickness: 1.0, fill: Some(Color::WHITE) }),
             container(
-                scrollable(self.screen.paragraph(
-                    &s.snapshot.credits_text,
-                    LobbyFontId::Default,
-                    sy,
-                    Color::BLACK,
-                    261.0 * sx,
-                    true,
-                ))
+                scrollable(column(s.snapshot.credits.iter().map(|line| {
+                    let [_, r, g, b] = line.color.to_be_bytes();
+                    self.screen.paragraph(
+                        &line.text,
+                        LobbyFontId::Default,
+                        sy,
+                        Color::from_rgb8(r, g, b),
+                        261.0 * sx,
+                        true,
+                    )
+                })))
                 .width(Length::Fill)
                 .height(Length::Fill),
             )
@@ -2811,14 +2780,9 @@ impl<'a> WonInternetLobbyView<'a> {
                 ))
                 .width(Length::Fill),
                 Space::new().width(Length::Fixed(300.0 * sx)),
-                container(self.screen.label(
-                    &format!("{}/{}", game.players, game.max_players),
-                    LobbyFontId::Default,
-                    sy,
-                    Color::WHITE
-                ))
-                .width(Length::Fixed(lan.col_players_w * sx)),
-                container(self.screen.label(&game.ping_ms.to_string(), LobbyFontId::Default, sy, MUTED_TEXT))
+                container(self.screen.label(&game.players_label(), LobbyFontId::Default, sy, Color::WHITE))
+                    .width(Length::Fixed(lan.col_players_w * sx)),
+                container(self.screen.label(&game.ping_label(), LobbyFontId::Default, sy, MUTED_TEXT))
                     .width(Length::Fixed(lan.col_ping_w * sx)),
             ]
             .align_y(alignment::Vertical::Center)
@@ -3249,18 +3213,13 @@ impl<'a> WonInternetLobbyView<'a> {
                     Color::WHITE
                 ))
                 .width(Length::FillPortion(4)),
-                container(self.screen.label(
-                    &format!("{}/{}", game.players, game.max_players),
-                    LobbyFontId::Default,
-                    sy,
-                    Color::WHITE
-                ))
-                .width(Length::FillPortion(2)),
+                container(self.screen.label(&game.players_label(), LobbyFontId::Default, sy, Color::WHITE))
+                    .width(Length::FillPortion(2)),
                 container(self.screen.label(t.skill_level(game.skill_level), LobbyFontId::Default, sy, MUTED_TEXT))
                     .width(Length::FillPortion(2)),
                 container(self.screen.label(t.game_status(game.status), LobbyFontId::Bold, sy, game.status.color()))
                     .width(Length::FillPortion(3)),
-                container(self.screen.label(&game.ping_ms.to_string(), LobbyFontId::Default, sy, MUTED_TEXT))
+                container(self.screen.label(&game.ping_label(), LobbyFontId::Default, sy, MUTED_TEXT))
                     .width(Length::FillPortion(1)),
             ]
             .align_y(alignment::Vertical::Center)
@@ -3391,7 +3350,11 @@ impl<'a> WonInternetLobbyView<'a> {
             ignore_label.as_str(),
             has_remote_target.then_some(Message::ToggleIgnoreSelected),
         );
-        let bad_users_btn = opt_btn("won_player_bad_users", t.bad_users_title.as_str(), Some(Message::OpenBadUserList));
+        let bad_users_btn = opt_btn(
+            "won_player_bad_users",
+            t.bad_users_title.as_str(),
+            s.snapshot.is_moderator.then_some(Message::OpenBadUserList),
+        );
 
         let mut action_rows = column![
             row![
@@ -3770,12 +3733,7 @@ impl<'a> WonInternetLobbyView<'a> {
         let t = &s.snapshot.texts;
         let mut list = column![].spacing(4.0 * sy).width(Length::Fill);
         for b in &s.snapshot.bad_users {
-            let kind = [(b.is_banned, &t.ban), (b.is_muted, &t.mute)]
-                .into_iter()
-                .filter(|(on, _)| *on)
-                .map(|(_, name)| name.as_str())
-                .collect::<Vec<_>>()
-                .join(", ");
+            let kind = if b.key.muted { &t.mute } else { &t.ban };
             let time = ee_won_lobby::lobbystrings::fill(&t.x_minutes, &[&b.remaining_mins.to_string()]);
             let remove_btn: Element<'a, Message, R> = ProbeWrap::new(
                 "won_bad_user_remove",
@@ -3783,7 +3741,7 @@ impl<'a> WonInternetLobbyView<'a> {
                 self.screen
                     .option_button(t.remove.as_str(), sx, sy)
                     .translucent(true)
-                    .on_press(Message::RemoveBadUser(b.name.clone())),
+                    .on_press(Message::RemoveBadUser(b.key)),
             )
             .into();
             list = list.push(

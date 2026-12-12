@@ -7,29 +7,22 @@
 //!
 //! The C++ class keeps every member ([`TableFields`] is its record from `mBackgroundOpacity` on; the layout is the
 //! Rust [`Layout`], the colours [`UiColor`]s, the texture rectangles [`UiRect`]s), its `UString`s, its static array
-//! of tables (seen through [`TablesHost`]) and everything that makes GE objects: the textures, bitmaps, fonts and the
+//! of tables (seen through `TablesHost` in replays) and everything that makes GE objects: the textures, bitmaps, fonts and the
 //! controls' constructors.
 
 use crate::button::UiColor;
+#[cfg(test)]
 use crate::ids::UIDbControlType as T;
-use crate::layout::{Layout, PROPORTIONAL};
+use crate::layout::Layout;
+#[cfg(test)]
+use crate::layout::PROPORTIONAL;
 use crate::rect::{um_floor, UiRect};
 
 /// The control types `CreateControl` dispatches on (`UIDbControlType`; private: the generated header would clash with
 /// wingdi's BITMAP).
 #[cfg(test)]
 const BITMAP: u32 = T::kDbControlBitmap as u32;
-const EDITABLE_COMBO_BOX: u32 = T::kDbControlEditableComboBox as u32;
-const COMBO_BOX: u32 = T::kDbControlComboBox as u32;
-const NUMBER_MULTI_LINE_EDIT_BOX: u32 = T::kDbControlNumberMultiLineEditBox as u32;
-const MULTI_LINE_EDIT_BOX: u32 = T::kDbControlMultiLineEditBox as u32;
-const LIST_BOX: u32 = T::kDbControlListBox as u32;
-const AUTO_SELECT_LIST_BOX: u32 = T::kDbControlAutoSelectListBox as u32;
-const MULTI_LINE_TEXT_LABEL: u32 = T::kDbControlMultiLineTextLabel as u32;
-const NUMBER_MULTI_LINE_TEXT_LABEL: u32 = T::kDbControlNumberMultiLineTextLabel as u32;
-const FILE_LIST_BOX: u32 = T::kDbControlFileListBox as u32;
-const MULTI_LINE_HELP_TEXT_LABEL: u32 = T::kDbControlMultiLineHelpTextLabel as u32;
-const SCROLLING_TEXT_LABEL: u32 = T::kDbControlScrollingTextLabel as u32;
+pub use ee_base::plat_ui::control::font_scales_to_window;
 
 /// `kScrollBarWidth`: a combo box's closed height when its font is not scaled to it.
 const SCROLL_BAR_WIDTH: f32 = 20.0;
@@ -288,6 +281,7 @@ pub(crate) fn record_is_control(id: i32) -> bool {
 
 /// A table's identity as `AddControlLike` and `MoveControlsHorizontally` search the static array.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[cfg(test)]
 pub struct TableKey {
     pub id: i32,
     pub form_id: i32,
@@ -296,6 +290,7 @@ pub struct TableKey {
 
 /// The static array of tables (`sUIControlsArray`), a slot at a time.
 #[allow(clippy::len_without_is_empty)]
+#[cfg(test)]
 pub trait TablesHost {
     /// `sUIControlsArray.size()`.
     fn len(&self) -> usize;
@@ -309,6 +304,7 @@ pub trait TablesHost {
 
 /// `AddControlLike`'s searches: the slot of the template (the last table with that id) when no table has the new
 /// id and no table of the template's form has the form index; `None` is `kErrorNotFound`.
+#[cfg(test)]
 pub(crate) fn find_template(h: &impl TablesHost, template_id: i32, id: i32, form_index: i32) -> Option<usize> {
     let mut template = None;
     for i in 0..h.len() {
@@ -336,6 +332,7 @@ pub(crate) fn find_template(h: &impl TablesHost, template_id: i32, id: i32, form
 /// `AddControlLike`'s edits to the template's copy: its own id, form index and group, a rectangle in fractions of
 /// the window, its string range and help string, no start selection (the C++ also clears the events and the font).
 #[allow(clippy::too_many_arguments)]
+#[cfg(test)]
 pub fn like(
     fields: &mut TableFields,
     layout: &mut Layout,
@@ -371,6 +368,7 @@ pub fn like(
 
 /// `MoveControlsHorizontally`: the deltas added to the left and right offsets of the form's controls with a form
 /// index in `first..=last` whose left and right are fractions of the window -> how many moved.
+#[cfg(test)]
 pub(crate) fn move_horizontally(
     h: &mut impl TablesHost,
     form_id: i32,
@@ -395,26 +393,6 @@ pub(crate) fn move_horizontally(
         count += 1;
     }
     count
-}
-
-/// `SetupFont`: a scaled font's size follows the window (not the control) when asked, and always for the controls
-/// with lines of text (combo boxes, multi-line edit boxes and labels, list boxes, the scrolling label).
-pub fn font_scales_to_window(control_type: u32, scale_to_window: bool) -> bool {
-    scale_to_window
-        || matches!(
-            control_type,
-            EDITABLE_COMBO_BOX
-                | COMBO_BOX
-                | NUMBER_MULTI_LINE_EDIT_BOX
-                | MULTI_LINE_EDIT_BOX
-                | LIST_BOX
-                | AUTO_SELECT_LIST_BOX
-                | MULTI_LINE_TEXT_LABEL
-                | NUMBER_MULTI_LINE_TEXT_LABEL
-                | FILE_LIST_BOX
-                | MULTI_LINE_HELP_TEXT_LABEL
-                | SCROLLING_TEXT_LABEL
-        )
 }
 
 /// A font scaled to the control: the control's height less twice the border.

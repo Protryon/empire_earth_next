@@ -401,7 +401,7 @@ pub enum EeWonWmCall {
     EndDialog,
     ExitMessageLoop,
     /// `MessageLoop()` (the result). As `DoDialog`: golden_wmobj's replay only (the game drives its loop,
-    /// [`EeWonWm::begin_loop`]).
+    /// [`WmRef::begin_dispatch`]).
     #[cfg(test)]
     MessageLoop,
     /// `AdjustPopupPosition((Window*)a, (Component*)b, c != 0, *(EeWonRect4*)d)`.
@@ -607,15 +607,6 @@ pub struct EeWonWm {
     pub(crate) cur_depth: AtomicI32,
     /// the dialogs shown without a message loop of their own ([`EeWonWm::begin_dialog`]), the last the newest
     begun: Mutex<Vec<BegunDialog>>,
-    /// the message loop driven from the game's pump instead of run ([`EeWonWm::begin_loop`]): its depth and its end
-    driven: Mutex<Option<DrivenLoop>>,
-}
-
-/// A message loop begun with [`EeWonWm::begin_loop`]: the depth `MessageLoop` would have run at, and its end (run
-/// with the loop's result, as `MessageLoop` returned it).
-struct DrivenLoop {
-    depth: i32,
-    on_end: DialogEnd,
 }
 
 /// What a dialog's end hands on ([`EeWonWm::begin_dialog`]): run with the dialog's result once the dialog has left
@@ -643,7 +634,43 @@ impl std::ops::Deref for WmRef {
     }
 }
 
+/// The lobby's event queue while the game's pump is dispatching it. Keep the manager alive until
+/// dispatch ends, including when the last window closes during the pass.
+pub struct Dispatch(WmRef);
+
+impl Dispatch {
+    /// Stop draining the queue after the current event. Its callback runs at the end of the pass.
+    pub fn exit(&self) {
+        self.0.exit_message_loop();
+    }
+
+    /// ExitMessageLoop, the last window closing or an EndDialog outside a dialog ends dispatch.
+    pub fn result(&self) -> Option<i32> {
+        let state = self.0.st.borrow();
+        (state.target_depth < 1).then_some(state.dialog_result)
+    }
+}
+
+impl Drop for Dispatch {
+    fn drop(&mut self) {
+        self.0.cur_depth.store(0, Ordering::SeqCst);
+        self.0.op(Op::WmSelfRelease, 0, 0, 0, 0);
+    }
+}
+
 impl WmRef {
+    /// Start dispatching posted events from the game pump. A queue has one consumer. PostEvent
+    /// reads the depth to decide whether it must wake the waiting thread.
+    pub fn begin_dispatch(&self) -> Option<Dispatch> {
+        if self.lp.borrow().windows.is_empty() || self.cur_depth.load(Ordering::SeqCst) != 0 {
+            return None;
+        }
+        self.op(Op::WmSelfHold, 0, 0, 0, 0);
+        self.cur_depth.store(1, Ordering::SeqCst);
+        self.st.borrow_mut().target_depth = 1;
+        Some(Dispatch(self.clone()))
+    }
+
     /// A new Rust WindowManager for the shell `manager`, its calls out through `host`.
     pub fn new(manager: *mut c_void, host: EeWonGuiHostFn) -> Self {
         Self(Arc::new(EeWonWm::new(manager, host)))
@@ -684,7 +711,6 @@ impl EeWonWm {
             events: Mutex::new(VecDeque::new()),
             cur_depth: AtomicI32::new(0),
             begun: Mutex::new(Vec::new()),
-            driven: Mutex::new(None),
         }
     }
 
@@ -933,57 +959,6 @@ impl EeWonWm {
         }
     }
 
-    /// `MessageLoop` without its loop (the lobby driver, P3-6 step 3): the loop's depth entered as `MessageLoop`
-    /// enters it, and this call returns. The game's pump then passes the events ([`crate::gamewin::made::drive`]);
-    /// once `ExitMessageLoop` has left the depth, [`EeWonWm::run_ended_loop`] leaves it as `MessageLoop` did and runs
-    /// `on_end` with the result. Without windows (`MessageLoop`'s -1) or with a loop begun already, `on_end` comes
-    /// back.
-    pub fn begin_loop(&self, on_end: DialogEnd) -> Result<(), DialogEnd> {
-        if self.lp.borrow().windows.is_empty() {
-            return Err(on_end);
-        }
-        let mut driven = self.driven_lock();
-        if driven.is_some() {
-            return Err(on_end);
-        }
-        self.op(Op::WmSelfHold, 0, 0, 0, 0);
-        let depth = self.cur_depth.load(Ordering::SeqCst).wrapping_add(1);
-        self.cur_depth.store(depth, Ordering::SeqCst);
-        self.st.borrow_mut().target_depth = depth;
-        *driven = Some(DrivenLoop { depth, on_end });
-        Ok(())
-    }
-
-    /// The loop begun with [`EeWonWm::begin_loop`], once exited: left (the depth back, the result read, the
-    /// manager's reference given back, as `MessageLoop` after its loop) and its end run.
-    pub fn run_ended_loop(&self) {
-        let ended = {
-            let mut driven = self.driven_lock();
-            let running = driven.as_ref().is_some_and(|d| {
-                self.cur_depth.load(Ordering::SeqCst) == d.depth && d.depth <= self.st.borrow().target_depth
-            });
-            if running || driven.is_none() {
-                return;
-            }
-            driven.take()
-        };
-        let Some(d) = ended else { return };
-        self.cur_depth.store(d.depth.wrapping_sub(1), Ordering::SeqCst);
-        let result = self.st.borrow().dialog_result;
-        self.op(Op::WmSelfRelease, 0, 0, 0, 0);
-        (d.on_end)(result);
-    }
-
-    /// The manager is driven from the game's pump: a loop begun ([`EeWonWm::begin_loop`]) and not yet over. (A
-    /// dialog begun without a loop waits for the next loop: the game's own screens take the pump meanwhile.)
-    pub fn driving(&self) -> bool {
-        self.driven_lock().is_some()
-    }
-
-    fn driven_lock(&self) -> std::sync::MutexGuard<'_, Option<DrivenLoop>> {
-        self.driven.lock().unwrap_or_else(|e| e.into_inner())
-    }
-
     /// The number of dialogs begun with [`EeWonWm::begin_dialog`] and not yet over.
     pub fn begun_dialogs(&self) -> usize {
         self.begun_lock().len()
@@ -1057,7 +1032,7 @@ impl EeWonWm {
 
     /// `MessageLoop`: the platform's events until the loop is exited; the dialog result, or -1 without windows.
     /// The result is read before the manager's reference is given back (the last one deletes the manager). Kept for
-    /// golden_wmobj's replay and its test: the game drives its loop ([`EeWonWm::begin_loop`]).
+    /// golden_wmobj's replay and its test: the game drives its loop ([`WmRef::begin_dispatch`]).
     #[cfg(test)]
     pub fn message_loop(&self) -> i32 {
         if self.lp.borrow().windows.is_empty() {
@@ -1545,8 +1520,6 @@ impl EeWonWm {
     /// The held members given back as the original's destructor did (the members in reverse order: the owner
     /// component, the input component, the saved popup window).
     pub fn release_members(&self) {
-        // a driven loop: its end dropped unrun (the manager is going: its own reference is not given back again)
-        drop(self.driven_lock().take());
         // the dialogs still begun: their held dialogs and windows given back, their ends dropped unrun
         let begun = std::mem::take(&mut *self.begun_lock());
         for d in begun.into_iter().rev() {

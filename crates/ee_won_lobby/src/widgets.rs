@@ -16,7 +16,9 @@ use ee_won_gui::comboobj::{EeWonComboBox, EeWonComboCall};
 use ee_won_gui::compmem as m;
 use ee_won_gui::compobj::{host, Comp, EeWonCompCall as K};
 use ee_won_gui::ctobj::{EeWonContainer, EeWonCtCall};
-use ee_won_gui::dialogobj::{EeWonDialog, EeWonDlgCall, EeWonDlgField};
+#[cfg(test)]
+use ee_won_gui::dialogobj::EeWonDlgField;
+use ee_won_gui::dialogobj::{EeWonDialog, EeWonDlgCall};
 use ee_won_gui::guihost::EeWonGuiField;
 use ee_won_gui::inputobj::EeWonInput;
 use ee_won_gui::listobj::{EeWonList, EeWonListCall as L};
@@ -28,7 +30,6 @@ use ee_won_gui::treeobj::{EeWonTNode, EeWonTNodeCall, EeWonTree, EeWonTreeCall};
 use crate::lobbyctl::EeWonLobbyCtlOp as COp;
 use crate::lobbydlg::EeWonLobbyDlgOp as DOp;
 use crate::lobbypopup::EeWonLobbyPopupOp as POp;
-use crate::scrolltext::EeWonScrollTextCall as ST;
 
 pub(crate) fn input(a: isize) -> Option<std::sync::Arc<EeWonInput>> {
     ee_won_gui::registry::lookup_arc(a)
@@ -190,21 +191,6 @@ pub(crate) fn graphics_string_width(g: isize, s: isize) -> isize {
     font_string_width(ee_won_gui::platfont::made_plat_font(font).as_ref(), s)
 }
 
-/// `((Label*)label)->mWrappedText` and its call `which` (`c` its argument).
-fn label_wrap(label: isize, which: ee_won_gui::guihost::EeWonWbText, c: isize) -> isize {
-    // SAFETY: a live C++ Label (the op's): its wrapped text at LABEL_WRAP_AT
-    unsafe {
-        let wrap = *((label as usize + LABEL_WRAP_AT) as *const *mut std::ffi::c_void);
-        ee_won_gui::wrapobj::ee_won_wrapt_call(wrap, which, c)
-    }
-}
-
-/// The label's wrapped text's font's platform font (`aLabel->mWrappedText->GetFont()->mRust`).
-fn label_font(label: isize) -> Option<ee_won_gui::platfont::PlatFontRef> {
-    let font = label_wrap(label, ee_won_gui::guihost::EeWonWbText::GetFont, 0);
-    ee_won_gui::platfont::made_plat_font(font)
-}
-
 /// `font->GetStringWidth(*(const GUIString*)s)` (`s` a GUIString, one text pointer).
 pub(crate) fn font_string_width(font: Option<&ee_won_gui::platfont::PlatFontRef>, s: isize) -> isize {
     let Some(font) = font else { return 0 };
@@ -278,6 +264,7 @@ pub(crate) fn hi(v: isize) -> i32 {
 }
 
 /// `sprintf(aBuf, "%d", n)` as a text's units.
+#[cfg(test)]
 fn number_units(n: i32) -> Vec<u32> {
     n.to_string().bytes().map(u32::from).collect()
 }
@@ -297,12 +284,15 @@ pub(crate) fn list_call(a: isize, call: L, x: isize, y: isize) -> Option<isize> 
 pub(crate) fn dlg_op(dialog: isize, op: DOp, a: isize, b: isize, c: isize) -> Option<isize> {
     let bi = b as i32 as isize;
     match op {
-        // the dialog itself: `aDialog->Dialog::HandleComponentEvent(e)`, `AddChild(c)`, the drag flag, its roots
+        // the dialog itself: `aDialog->Dialog::HandleComponentEvent(e)`, the drag flag, its roots
         DOp::BaseEvent => Some(zero(dialog_obj(dialog)?.call(EeWonDlgCall::HandleComponentEvent, a, 0, 0))),
+        #[cfg(test)]
         DOp::AddChild => Some(zero(container(dialog)?.call(EeWonCtCall::AddChild, a, 0, 0))),
+        #[cfg(test)]
         DOp::IsDragging => Some(
             (dialog_obj(dialog)?.call(EeWonDlgCall::GetField, EeWonDlgField::Dragging as isize, 0, 0) != 0) as isize,
         ),
+        #[cfg(test)]
         DOp::SetDragging => Some(zero(dialog_obj(dialog)?.call(
             EeWonDlgCall::SetField,
             EeWonDlgField::Dragging as isize,
@@ -313,61 +303,13 @@ pub(crate) fn dlg_op(dialog: isize, op: DOp, a: isize, b: isize, c: isize) -> Op
         // `Component*` is the same address), `Relayout` on the dialog's container, the clock, an adapter row's host
         DOp::SetEnabled => Some(zero(kcall(a, K::SetEnabled, (b != 0) as isize, 0))),
         DOp::SetVisible => Some(zero(kcall(a, K::SetVisible, (b != 0) as isize, 0))),
-        DOp::Invalidate => Some(zero(kcall(a, K::Invalidate, 0, 0))),
         DOp::Relayout => {
             container(dialog)?.relayout();
             Some(0)
         }
-        DOp::TickCount => Some(ee_won_net::ops::tick() as isize),
-        // SAFETY: the op's row is a NetworkAdapterListItem (its record at EE_WON_ADAPTER_ITEM_AT)
-        DOp::AdapterHost => Some(unsafe { (*ee_won_gui::records::adapter_item(a)).mHost } as isize),
-        // the credits' scrolling text (`((ScrollingTextComponent*)a)->Start()` ..: its Rust object)
-        DOp::ScrollStart => Some(zero(crate::scrolltext::of_comp(a)?.call(ST::Start, 0, 0))),
-        DOp::ScrollStop => Some(zero(crate::scrolltext::of_comp(a)?.call(ST::Stop, 0, 0))),
-        DOp::ScrollReset => Some(zero(crate::scrolltext::of_comp(a)?.call(ST::Reset, 0, 0))),
-        DOp::ScrollAddLine => Some(zero(crate::scrolltext::of_comp(a)?.call(ST::AddLine, b, c as u32 as isize))),
-        // `aGame->SetName(((InputBox*)b)->GetText())`, `SetPassword(..)`: the box's real text set on the game
-        DOp::GameSetName | DOp::GameSetPassword => {
-            let field = if op == DOp::GameSetName {
-                crate::modelobj::ModelText::GameName
-            } else {
-                crate::modelobj::ModelText::GamePassword
-            };
-            let text = crate::lobbytext::won_text(crate::lobbytext::of(input(b)?.real_text_ptr() as isize));
-            crate::modelobj::set_text(a, field, text);
-            Some(0)
-        }
-        // the labels' and buttons' texts: a number, a resource string, a text (NULL: the empty one); the label's
-        // vertical pad
-        DOp::LabelSetNumber => {
-            let t = crate::lobbytext::held_units(&number_units(b as i32));
-            let r = label_set(a, t, true);
-            crate::lobbytext::release(t);
-            r
-        }
         DOp::LabelSetRes => label_set(a, crate::lobbytext::res(b), true),
         DOp::ButtonSetRes => button_set(a, crate::lobbytext::res(b)),
         DOp::LabelSetText => label_set(a, crate::lobbytext::of(b), true),
-        DOp::ButtonSetText => button_set(a, crate::lobbytext::of(b)),
-        // the label's wrapped text's font and text
-        DOp::FontStringWidth | DOp::FontStringWidthRange => Some(font_string_width(label_font(a).as_ref(), b)),
-        DOp::FontCharWidth => Some(label_font(a).map_or(0, |f| f.char_width(b as i32) as isize)),
-        DOp::FontHeight => Some(label_font(a).map_or(0, |f| f.metric(0) as isize)),
-        DOp::TitleText => Some(label_wrap(a, ee_won_gui::guihost::EeWonWbText::Text, 0)),
-        DOp::SetVertPad => Some(zero(labelobj(a)?.call(
-            ee_won_gui::labelobj::EeWonLabelCall::SetVertPad,
-            b as i32 as isize,
-            c as i32 as isize,
-            0,
-        ))),
-        // `WONShell::Op(a, GetFrameBorder, 0 or 2)`: the frame's shell kind (0 for a widget that is not a shell)
-        DOp::FrameLeft | DOp::FrameRight => {
-            let side = if op == DOp::FrameLeft { 0 } else { 2 };
-            let shell = lookup::<ee_won_gui::shell::EeWonShell>(a);
-            Some(shell.map_or(0, |s| s.op(ee_won_gui::shell::EeWonShellOp::GetFrameBorder, side, 0)))
-        }
-        DOp::Root => Some(comp(dialog, K::Root, 0, 0)),
-        DOp::RootWindow => Some(comp(dialog, K::RootWindow, 0, 0)),
         // InputBox
         DOp::InputClear | DOp::InputSetEmpty => {
             input(a)?.set_text(&[], b != 0);
@@ -375,18 +317,22 @@ pub(crate) fn dlg_op(dialog: isize, op: DOp, a: isize, b: isize, c: isize) -> Op
         }
         DOp::InputTextLength => Some(input(a)?.real_text().len() as isize),
         DOp::InputShownLength => Some(input(a)?.shown_len() as isize),
+        #[cfg(test)]
         DOp::InputToInt => {
             Some(ee_won_core::guistring::to_int(&input(a)?.real_text(), 0, &ee_won_net::chat::CrtChat) as isize)
         }
+        #[cfg(test)]
         DOp::InputSetNumber => {
             input(a)?.set_text(&number_units(b as i32), c != 0);
             Some(0)
         }
+        #[cfg(test)]
         DOp::InputSelectRange => {
             input(a)?.select_range(b as i32, c as i32);
             Some(0)
         }
         // Button and the component members
+        #[cfg(test)]
         DOp::ButtonIsDisabled => Some(m::is_disabled(a) as isize),
         DOp::ButtonIsChecked => {
             Some(((button(a)?.call(EeWonBtnCall::GetField, EeWonBtnField::Flags as isize, 0, 0) & 4) != 0) as isize)
@@ -394,6 +340,7 @@ pub(crate) fn dlg_op(dialog: isize, op: DOp, a: isize, b: isize, c: isize) -> Op
         DOp::ButtonSetCheck => {
             Some(zero(button(a)?.call(EeWonBtnCall::SetCheck, (b != 0) as isize, (c != 0) as isize, 0)))
         }
+        #[cfg(test)]
         DOp::ButtonSetControlId => {
             m::set_control_id(a, b as i32);
             Some(0)
@@ -408,12 +355,6 @@ pub(crate) fn dlg_op(dialog: isize, op: DOp, a: isize, b: isize, c: isize) -> Op
         DOp::ListRewind => list_call(a, L::RewindSelections, 0, 0).map(|_| 0),
         DOp::ListHasMore => list_call(a, L::HasMoreSelections, 0, 0).map(|r| (r != 0) as isize),
         DOp::ListNextSel => list_call(a, L::GetNextSelection, 0, 0),
-        DOp::ListSetSel => list_call(a, L::SetSelItemAt, bi, (c != 0) as isize).map(|_| 0),
-        DOp::ListNumItems => list_call(a, L::NumItems, 0, 0).map(|r| r as i32 as isize),
-        DOp::ListGetSel => list_call(a, L::SelItem, 0, 0),
-        DOp::ListGetItem => list_call(a, L::GetItem, bi, 0),
-        DOp::ListRefresh => list_call(a, L::RefreshItem, b, 0).map(|_| 0),
-        DOp::ListRemove => list_call(a, L::RemoveItem, b, 0).map(|_| 0),
         _ => None,
     }
 }
@@ -645,7 +586,6 @@ pub(crate) fn dlglogic_op(op: crate::dlglogic::EeWonDlgLogicOp, a: isize, b: isi
         // `((Container*)a)->AddChild(b)`, `RemoveChild(b)`
         O::AddChild => zero(container(a)?.call(EeWonCtCall::AddChild, b, 0, 0)),
         O::RemoveChild => zero(kcall(a, K::RemoveChild, b, 0)),
-        O::RootWindowOf => kcall(a, K::RootWindow, 0, 0),
         O::LobbySuspended => {
             (crate::lobbyprv::ee_won_lobbyprv_get(crate::lobbyprv::EeWonLobbyPrvField::Suspended) != 0) as isize
         }

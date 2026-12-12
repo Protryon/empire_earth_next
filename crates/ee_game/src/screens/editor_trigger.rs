@@ -20,10 +20,8 @@ use crate::screens::scenario_editor::{
 
 /// The triggers' list: i0 the operation (`EE_SCREENS_SEOB_SM_*`) on the trigger i1.
 pub const EE_SCREENS_SETR_OP_SM: u32 = 200;
-/// The scenario's condition (i0 = 0) or effect (1) names appended to the combo boxes p0 and p1 / set into the
-/// vector p0 (the triggers' names, `GetNames`).
+/// The scenario's condition (i0 = 0) or effect (1) names appended to the combo boxes p0 and p1.
 pub const EE_SCREENS_SETR_OP_APPEND_NAMES: u32 = 201;
-pub const EE_SCREENS_SETR_OP_GET_NAMES: u32 = 202;
 /// The trigger screen's description and alphabetical sort hidden / its description shown.
 pub const EE_SCREENS_SETR_OP_HIDE_TEXT: u32 = 203;
 pub const EE_SCREENS_SETR_OP_SHOW_TEXT: u32 = 204;
@@ -626,11 +624,6 @@ impl Trigger {
             first.set(index as i32 - 1);
         }
         self.load(h, selection);
-    }
-
-    /// `GetNames`: the triggers' names into the C++ vector `out`.
-    pub fn get_names<H: SeplHost + ?Sized>(&self, h: &mut H, out: usize) {
-        call(h, EE_SCREENS_SETR_OP_GET_NAMES, [out, 0, 0], [0; 4]);
     }
 }
 

@@ -13,6 +13,9 @@
 //! All state reads go through [`ScenarioEditorHost`] and all actions dispatch through `screens::scenario_editor_ffi` or
 //! safe toolkit control triggers — never `with_world_mut`, pure safe Rust.
 
+pub(crate) mod map;
+pub(crate) mod terrain_scroll;
+
 use ee_iced::{
     toggle_tree_node, EditorWidgetSkin, Element, FlatButton, FlatButtonSkin, HudMinimap, PaletteItem, ProbeWrap,
     PropertyChange, PropertyGrid, PropertyRow, PropertyValue, Rgba, TreeNode, TreeView, UiRenderer,
@@ -30,9 +33,8 @@ use crate::gamecpp::startup::{FONT_U531930, FONT_U531934};
 use crate::screens::editor_form::{EDITOR_TABS, TOOLBAR_BUTTONS};
 use crate::screens::editor_map::MapMode;
 use crate::screens::scenario_editor::{
-    EE_SCREENS_SE_ELEVATION_TOOL, EE_SCREENS_SE_EXIT_SCENARIO, EE_SCREENS_SE_HOME_ROTATION,
-    EE_SCREENS_SE_LOAD_SCENARIO, EE_SCREENS_SE_NEW_PLAYER, EE_SCREENS_SE_OPEN_CIV_BUILDER, EE_SCREENS_SE_SAVE_SCENARIO,
-    EE_SCREENS_SE_SHOW_TAB, EE_SCREENS_SE_TEST_SCENARIO,
+    EE_SCREENS_SE_EXIT_SCENARIO, EE_SCREENS_SE_HOME_ROTATION, EE_SCREENS_SE_LOAD_SCENARIO, EE_SCREENS_SE_NEW_PLAYER,
+    EE_SCREENS_SE_OPEN_CIV_BUILDER, EE_SCREENS_SE_SAVE_SCENARIO, EE_SCREENS_SE_SHOW_TAB, EE_SCREENS_SE_TEST_SCENARIO,
 };
 
 /// The scenario editor's form id (`ui_make.rs`: `EEUIFScenarioEditor` is constructed with `u32::MAX`).
@@ -51,7 +53,8 @@ pub const CTL_TAB_BASE: u32 = 220;
 pub(crate) fn ui_hidden(box_visible: bool, box_checked: bool) -> bool {
     box_visible && !box_checked
 }
-pub const CTL_BRUSH_BASE: u32 = 2;
+use crate::screens::editor_brush::BrushRow;
+pub const CTL_BRUSH_BASE: u32 = BrushRow::FIRST_ID;
 pub const CTL_MAP_CREATE: u32 = 0x65;
 pub const CTL_MAP_WIDTH_LABEL: u32 = 0x66;
 pub const CTL_MAP_HEIGHT_LABEL: u32 = 0x67;
@@ -69,6 +72,7 @@ pub const CTL_ELEV_CLIFFS: u32 = 0x97;
 pub const CTL_ELEV_TITLE: u32 = 0x98;
 pub const CTL_ELEV_STRENGTH_TITLE: u32 = 0x99;
 pub const CTL_ELEV_SLIDER: u32 = 0x9d;
+pub const CTL_ELEV_STRENGTH_SLIDER: u32 = 0xa2;
 pub const CTL_ELEV_STRENGTH_LABEL: u32 = 0x9f;
 pub const CTL_ELEV_CLIFF_PATHS: u32 = 0xa0;
 pub const CTL_TERRAIN_PAINT: u32 = 0xc8;
@@ -97,8 +101,6 @@ const IDS_CREATE_MAP: u32 = 20012;
 const IDS_MAP_WIDTH: u32 = 20013;
 const IDS_SE_MAP_TERRAIN: u32 = 20018;
 const IDS_SE_MAP_ELEVATION: u32 = 20019;
-const IDS_BRUSH_SIZE: u32 = 20500;
-const IDS_SE_TINY: u32 = 20501;
 const IDS_SE_TERRAIN: u32 = 20508;
 const IDS_BULLDOZER: u32 = 20510;
 const IDS_TERRAIN_TYPE: u32 = 20511;
@@ -109,9 +111,6 @@ const IDS_UNIT_FAMILY: u32 = 20538;
 const IDS_UNIT_SORT: u32 = 20541;
 const IDS_TERRAIN_COLOR: u32 = 20542;
 const IDS_WORLD_PLAYER: u32 = 20553;
-const IDS_PAINT_HILLS: u32 = 30465;
-const IDS_PAINT_CLIFFS: u32 = 30466;
-const IDS_PAINT_CLIFF_PATHS: u32 = 30467;
 const IDS_ELEVATION_FILE: u32 = 30482;
 const IDS_HIDE_UI: u32 = 8538;
 pub const CTL_UNIT_LIST: u32 = 0x3f1;
@@ -127,7 +126,7 @@ pub const CTL_LOAD_TEXT: u32 = 9;
 pub const CTL_HELP_LABEL: u32 = 0x10;
 pub const CTL_PLAYER_COMBO: u32 = 0x149;
 
-/// The map tab's controls (`editor_map.rs` `kSEMap*`), each drawn where and while the toolkit shows it: the radios
+/// The map tab's controls (`editor_map.rs` `kSEMap*`), in panel drawing order: the radios
 /// choose which (a blank map: size and default terrain; a random one: its size and style; an elevation file: the
 /// file, the seed and the four depth boxes).
 pub const MAP_TAB_CONTROLS: [(u32, DetailControlKind); 25] = [
@@ -172,35 +171,12 @@ pub const RECT_MINIMAP: [f32; 4] = [(1024.0 - 169.84) / 1024.0, (768.0 - 169.84)
 pub const RECT_HIDE_UI_CHECKBOX: [f32; 4] = [849.0 / 1024.0, 718.0 / 768.0, 869.0 / 1024.0, 738.0 / 768.0];
 
 /// Number of brush size presets (`editor_brush.rs`, ids 2..=6).
-pub const BRUSH_SIZE_COUNT: usize = 5;
+pub const BRUSH_SIZE_COUNT: usize = BrushRow::PRESETS as usize;
 
-/// Elevation sculpting tools (`editor_elevation.rs`, ids 0x96, 0x97, 0xa0).
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum ElevationTool {
-    Hills,
-    Cliffs,
-    CliffPaths,
-}
+use crate::screens::editor_elevation::ElevationRow;
+pub use crate::screens::editor_elevation::ElevationTool;
 
 impl ElevationTool {
-    pub const ALL: [ElevationTool; 3] = [ElevationTool::Hills, ElevationTool::Cliffs, ElevationTool::CliffPaths];
-
-    pub const fn string_id(self) -> u32 {
-        match self {
-            ElevationTool::Hills => IDS_PAINT_HILLS,
-            ElevationTool::Cliffs => IDS_PAINT_CLIFFS,
-            ElevationTool::CliffPaths => IDS_PAINT_CLIFF_PATHS,
-        }
-    }
-
-    pub const fn control_id(self) -> u32 {
-        match self {
-            ElevationTool::Hills => CTL_ELEV_HILLS,
-            ElevationTool::Cliffs => CTL_ELEV_CLIFFS,
-            ElevationTool::CliffPaths => CTL_ELEV_CLIFF_PATHS,
-        }
-    }
-
     pub const fn probe_key(self) -> &'static str {
         match self {
             ElevationTool::Hills => "se_elev_hills",
@@ -210,21 +186,7 @@ impl ElevationTool {
     }
 }
 
-/// Terrain paint modes (`editor_terrain.rs`, ids 0xc8, 0xca).
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum TerrainPaintMode {
-    Terrain,
-    Bulldozer,
-}
-
-impl TerrainPaintMode {
-    pub const fn control_id(self) -> u32 {
-        match self {
-            TerrainPaintMode::Terrain => CTL_TERRAIN_PAINT,
-            TerrainPaintMode::Bulldozer => CTL_TERRAIN_BULLDOZER,
-        }
-    }
-}
+pub use crate::screens::editor_terrain::TerrainPaintMode;
 
 /// Top-level tabs exposed by the Scenario Editor main shell.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -403,11 +365,11 @@ pub trait ScenarioEditorHost {
     fn brush_size(&mut self) -> usize {
         (0..BRUSH_SIZE_COUNT).find(|&i| self.is_checked(CTL_BRUSH_BASE + i as u32)).unwrap_or(0)
     }
-    /// Live `(name, category)` pairs from `EESEUITerrainTypeLB` (`dbterrain` + `dbterraintype`).
+    /// Sorted terrain names and categories (`dbterrain` + `dbterraintype`).
     fn terrain_entries(&mut self) -> Vec<(String, String)> {
         self.list_lines(CTL_TERRAIN_TYPE_LIST).into_iter().map(|name| (name, String::new())).collect()
     }
-    /// Live terrain color ramps from `EESEUITerrainColorLB` (`dbterraincolor`).
+    /// Terrain colour ramps (`dbterraincolor`).
     fn terrain_color_ramps(&mut self) -> Vec<Vec<[f32; 3]>> {
         Vec::new()
     }
@@ -455,10 +417,6 @@ pub struct Snapshot {
     pub map_default_terrain_label: String,
     pub map_elevation_file_label: String,
     pub map_create_label: String,
-    pub map_width_text: String,
-    pub map_height_text: String,
-    pub map_default_terrain_text: String,
-    pub map_elevation_file_text: String,
     /// The map tab's shown controls ([`MAP_TAB_CONTROLS`]), read while the tab shows.
     pub map_controls: Vec<DetailControl>,
     pub terrain_mode: TerrainPaintMode,
@@ -526,12 +484,6 @@ fn ctl_or_str(host: &mut impl ScenarioEditorHost, control: u32, id: u32) -> Stri
     }
 }
 
-fn selected_list_text(host: &mut impl ScenarioEditorHost, control: u32) -> String {
-    let lines = host.list_lines(control);
-    let sel = host.list_selection(control).unwrap_or(0);
-    lines.get(sel).cloned().unwrap_or_default()
-}
-
 impl Snapshot {
     /// Reads the live Scenario Editor state from `host`. Empty live lists stay empty (no demo/placeholder data).
     pub fn read(host: &mut impl ScenarioEditorHost) -> Self {
@@ -553,25 +505,16 @@ impl Snapshot {
         let players = host.list_lines(CTL_PLAYER_COMBO);
         let active_player = host.list_selection(CTL_PLAYER_COMBO).filter(|&i| i < players.len()).unwrap_or(0);
         let brush_size = host.brush_size();
-        let brush_size_header = tr(host, IDS_BRUSH_SIZE);
-        let brush_size_labels =
-            core::array::from_fn(|i| ctl_or_str(host, CTL_BRUSH_BASE + i as u32, IDS_SE_TINY + i as u32));
+        let brush_size_header = tr(host, BrushRow::Header.string());
+        let brush_size_labels = core::array::from_fn(|i| tr(host, BrushRow::Preset(i as u32).string()));
 
         let map_mode = host.map_mode();
-        let map_mode_labels = [
-            ctl_or_str(host, CTL_MAP_BLANK_RADIO, IDS_BLANK),
-            ctl_or_str(host, CTL_MAP_RANDOM_RADIO, IDS_RANDOM),
-            ctl_or_str(host, CTL_MAP_SEED_RADIO, IDS_SEED),
-        ];
-        let map_width_label = ctl_or_str(host, CTL_MAP_WIDTH_LABEL, IDS_MAP_WIDTH);
-        let map_height_label = ctl_or_str(host, CTL_MAP_HEIGHT_LABEL, IDS_MAP_HEIGHT);
+        let map_mode_labels = [tr(host, IDS_BLANK), tr(host, IDS_RANDOM), tr(host, IDS_SEED)];
+        let map_width_label = tr(host, IDS_MAP_WIDTH);
+        let map_height_label = tr(host, IDS_MAP_HEIGHT);
         let map_default_terrain_label = tr(host, IDS_DEFAULT_TERRAIN);
-        let map_elevation_file_label = ctl_or_str(host, CTL_MAP_ELEVATION_FILE_LABEL, IDS_ELEVATION_FILE);
-        let map_create_label = ctl_or_str(host, CTL_MAP_CREATE, IDS_CREATE_MAP);
-        let map_width_text = selected_list_text(host, CTL_MAP_WIDTH);
-        let map_height_text = selected_list_text(host, CTL_MAP_HEIGHT);
-        let map_default_terrain_text = selected_list_text(host, CTL_MAP_DEFAULT_TERRAIN);
-        let map_elevation_file_text = selected_list_text(host, CTL_MAP_ELEVATION_FILE);
+        let map_elevation_file_label = tr(host, IDS_ELEVATION_FILE);
+        let map_create_label = tr(host, IDS_CREATE_MAP);
         let map_controls =
             if matches!(active_tab, EditorTab::Map) { host.controls(&MAP_TAB_CONTROLS) } else { Vec::new() };
 
@@ -580,12 +523,9 @@ impl Snapshot {
         } else {
             TerrainPaintMode::Terrain
         };
-        let terrain_mode_labels = [
-            ctl_or_str(host, CTL_TERRAIN_PAINT, IDS_SE_TERRAIN),
-            ctl_or_str(host, CTL_TERRAIN_BULLDOZER, IDS_BULLDOZER),
-        ];
-        let terrain_type_header = ctl_or_str(host, CTL_TERRAIN_TYPE_LABEL, IDS_TERRAIN_TYPE);
-        let terrain_color_header = ctl_or_str(host, CTL_TERRAIN_COLOR_LABEL, IDS_TERRAIN_COLOR);
+        let terrain_mode_labels = [tr(host, IDS_SE_TERRAIN), tr(host, IDS_BULLDOZER)];
+        let terrain_type_header = tr(host, IDS_TERRAIN_TYPE);
+        let terrain_color_header = tr(host, IDS_TERRAIN_COLOR);
         let terrain_palette: Vec<PaletteItem> = host
             .terrain_entries()
             .into_iter()
@@ -610,7 +550,7 @@ impl Snapshot {
         };
         let elevation_tool_labels = core::array::from_fn(|i| {
             let tool = ElevationTool::ALL[i];
-            ctl_or_str(host, tool.control_id(), tool.string_id())
+            tr(host, tool.string_id())
         });
         let elevation_title = {
             let live = host.label_text(CTL_ELEV_TITLE);
@@ -646,8 +586,10 @@ impl Snapshot {
                 live
             }
         };
-        let elevation_slider_value = host.slider_value(CTL_ELEV_SLIDER).unwrap_or(40).clamp(0, 64);
-        let elevation_slider_thumb = host.slider_thumb(CTL_ELEV_SLIDER);
+        let slider = elevation_tool.slider();
+        let elevation_slider_value =
+            host.slider_value(slider).unwrap_or(elevation_tool.default_value()).clamp(0, elevation_tool.maximum());
+        let elevation_slider_thumb = host.slider_thumb(slider);
 
         let opt_ctl_or_str = |host: &mut dyn ScenarioEditorHost, ctl: u32, id: u32, fallback: &str| -> String {
             let live = host.label_text(ctl);
@@ -722,10 +664,6 @@ impl Snapshot {
             map_default_terrain_label,
             map_elevation_file_label,
             map_create_label,
-            map_width_text,
-            map_height_text,
-            map_default_terrain_text,
-            map_elevation_file_text,
             map_controls,
             terrain_mode,
             terrain_mode_labels,
@@ -1032,27 +970,48 @@ impl Assets {
 pub enum Action {
     /// Dispatch a scenario editor screen event through `screens::scenario_editor_ffi::dispatch`.
     ScenarioEvent(u32),
+    SelectElevationTool(ElevationTool),
     /// Trigger a toolkit control's `ButtonUp` on the live `EEUIFScenarioEditor` form.
     TriggerControl(u32),
     /// Select a line in a toolkit list control on the live `EEUIFScenarioEditor` form.
-    SelectListLine { control: u32, line: u32 },
+    SelectListLine {
+        control: u32,
+        line: u32,
+    },
     /// Select the active editing player (fires `EE_SCREENS_SE_NEW_PLAYER`).
     SelectPlayer(usize),
     /// Commit line `line` of the toolkit combo box `control` as a click on it in its open list does
     /// (`EeUiComboCall::CommitLine`: the selection, then the virtual `ChangeSelection` and its trigger).
-    CommitComboLine { control: u32, line: usize },
+    CommitComboLine {
+        control: u32,
+        line: usize,
+    },
     /// Set the text of the toolkit edit box `control`.
-    SetEditText { control: u32, text: String },
+    SetEditText {
+        control: u32,
+        text: String,
+    },
     /// The toolkit slider `control`'s thumb dragged to the design point (`EeUiSliderCall::DragTo`).
-    SliderDragTo { control: u32, x: i32, y: i32 },
+    SliderDragTo {
+        control: u32,
+        x: i32,
+        y: i32,
+    },
     /// A click on the toolkit slider `control`'s track released at the design point (`EeUiSliderCall::ButtonUpAt`).
-    SliderReleaseAt { control: u32, x: i32, y: i32 },
+    SliderReleaseAt {
+        control: u32,
+        x: i32,
+        y: i32,
+    },
     /// The rotation button stepped as a left (1) or right (-1) click does (`EE_SCREENS_SKOP_ROTATION_STEP`).
     RotateStep(i32),
     /// A list's scroll bar or wheel input on the toolkit's bar.
     ListScroll(ListScrollCall),
     /// The toolkit form's mouse location set to the design point (`UIForm::UpdateMouseLocation`).
-    PointerAt { x: i32, y: i32 },
+    PointerAt {
+        x: i32,
+        y: i32,
+    },
 }
 
 /// Messages produced by the Scenario Editor widgets.
@@ -1297,10 +1256,6 @@ impl ScenarioEditorScreen {
         self.snapshot.map_default_terrain_label = snapshot.map_default_terrain_label;
         self.snapshot.map_elevation_file_label = snapshot.map_elevation_file_label;
         self.snapshot.map_create_label = snapshot.map_create_label;
-        self.snapshot.map_width_text = snapshot.map_width_text;
-        self.snapshot.map_height_text = snapshot.map_height_text;
-        self.snapshot.map_default_terrain_text = snapshot.map_default_terrain_text;
-        self.snapshot.map_elevation_file_text = snapshot.map_elevation_file_text;
         self.snapshot.map_controls = snapshot.map_controls;
         self.snapshot.terrain_mode = snapshot.terrain_mode;
         self.snapshot.terrain_mode_labels = snapshot.terrain_mode_labels;
@@ -1439,7 +1394,7 @@ impl ScenarioEditorScreen {
             }
             Message::SelectElevationTool(tool) => {
                 self.snapshot.elevation_tool = tool;
-                vec![Action::TriggerControl(tool.control_id()), Action::ScenarioEvent(EE_SCREENS_SE_ELEVATION_TOOL)]
+                vec![Action::SelectElevationTool(tool)]
             }
             Message::SelectUnit(id) => {
                 self.snapshot.selected_unit = Some(id);
@@ -2097,8 +2052,8 @@ impl ScenarioEditorScreen {
                     let label = self.snapshot.elevation_tool_labels[i].as_str();
                     let active = self.snapshot.elevation_tool == tool;
                     let icon = if active { radio_on } else { radio_off };
-                    let y = 616.0 + i as f32 * 20.0;
-                    let rect = Rectangle { x: 0.0, y: 0.0, width: 140.0 * sx, height: 20.0 * sy };
+                    let [x, y, w, h] = ElevationRow::Radio(tool).bounds();
+                    let rect = Rectangle { x: 0.0, y: 0.0, width: w * sx, height: h * sy };
                     let bg_row = row![
                         image::Image::new(icon.clone())
                             .width(Length::Fixed(20.0 * sx))
@@ -2155,13 +2110,7 @@ impl ScenarioEditorScreen {
                             ..button::Style::default()
                         })
                         .on_press(Message::SelectElevationTool(tool));
-                    layers.push(place(
-                        130.0,
-                        y,
-                        140.0,
-                        20.0,
-                        ProbeWrap::new(tool.probe_key(), label.to_string(), btn).into(),
-                    ));
+                    layers.push(place(x, y, w, h, ProbeWrap::new(tool.probe_key(), label.to_string(), btn).into()));
                 }
 
                 // Terrain & Elevation headers (`editor_elevation.rs:141-145`: x=280, y=616/628, w=60, h=11)
@@ -2186,77 +2135,70 @@ impl ScenarioEditorScreen {
                         })
                         .into()
                 };
-                layers.push(place(
-                    280.0,
-                    616.0,
-                    60.0,
-                    11.0,
-                    make_elev_hdr(self.snapshot.elevation_title.as_str(), 60.0, 11.0),
-                ));
-                layers.push(place(
-                    280.0,
-                    627.0,
-                    60.0,
-                    11.0,
-                    make_elev_hdr(self.snapshot.strength_title.as_str(), 60.0, 11.0),
-                ));
+                let tool = self.snapshot.elevation_tool;
+                if ElevationRow::Value.visible(tool) {
+                    let slider_id = tool.slider();
+                    for (row, caption) in [
+                        (ElevationRow::Terrain, self.snapshot.elevation_title.as_str()),
+                        (ElevationRow::Elevation, self.snapshot.strength_title.as_str()),
+                    ] {
+                        let [x, y, w, h] = row.bounds();
+                        layers.push(place(x, y, w, h, make_elev_hdr(caption, w, h)));
+                    }
 
-                // Vertical Elevation slider (`editor_elevation.rs:147-168`: x=297, y=640, w=20, h=80; 0..64, default 40)
-                let slider_h = 80.0f32;
-                let track = container(Space::new().width(Length::Fill).height(Length::Fill))
+                    // The inset track begins inside the two-pixel bevel.
+                    let [slider_x, outer_y, slider_w, outer_h] = ElevationRow::Slider(tool).bounds();
+                    let slider_y = outer_y + 2.0;
+                    let slider_h = outer_h - 3.0;
+                    let track = container(Space::new().width(Length::Fill).height(Length::Fill))
+                        .width(Length::Fill)
+                        .height(Length::Fill)
+                        .style(move |_| container::Style {
+                            background: Some(Background::Color(dark_bg)),
+                            border: Border::default(),
+                            ..container::Style::default()
+                        });
+                    let track_bevel = theme::bevel_frame(track.into(), 2.0, true);
+                    let frac = (self.snapshot.elevation_slider_value as f32 / tool.maximum() as f32).clamp(0.0, 1.0);
+                    // the thumb where the toolkit's is (its value's place before the first read)
+                    let thumb =
+                        self.snapshot.elevation_slider_thumb.map(|[_, t, _, b]| (t as f32, b as f32)).unwrap_or_else(
+                            || {
+                                let at = slider_y + (frac * (slider_h - 20.0)).round();
+                                (at, at + 19.0)
+                            },
+                        );
+                    let thumb_y = (thumb.0 - slider_y) * sy;
+                    let input = EditorSliderInput::new(
+                        "se_elevation_slider",
+                        self.snapshot.elevation_slider_value.to_string(),
+                        thumb,
+                        (sx, sy),
+                        move |p| Message::SliderDrag { control: slider_id, x: p.x as i32, y: p.y as i32 },
+                        move |p| Message::SliderRelease { control: slider_id, x: p.x as i32, y: p.y as i32 },
+                    )
+                    .vertical();
+                    let slider_el = Stack::with_children(vec![
+                        track_bevel,
+                        theme::place(
+                            image::Image::new(self.assets.chrome.scroll_thumb.clone())
+                                .width(Length::Fixed(20.0 * sx))
+                                .height(Length::Fixed(20.0 * sy))
+                                .content_fit(ContentFit::Fill),
+                            0.0,
+                            thumb_y,
+                            Length::Fixed(20.0 * sx),
+                            Length::Fixed(20.0 * sy),
+                        ),
+                        input.into(),
+                    ])
                     .width(Length::Fill)
-                    .height(Length::Fill)
-                    .style(move |_| container::Style {
-                        background: Some(Background::Color(dark_bg)),
-                        border: Border::default(),
-                        ..container::Style::default()
-                    });
-                let track_bevel = theme::bevel_frame(track.into(), 2.0, true);
-                let frac = (self.snapshot.elevation_slider_value as f32 / 64.0).clamp(0.0, 1.0);
-                // the thumb where the toolkit's is (its value's place before the first read)
-                let thumb =
-                    self.snapshot.elevation_slider_thumb.map(|[_, t, _, b]| (t as f32, b as f32)).unwrap_or_else(
-                        || {
-                            let at = 640.0 + (frac * (slider_h - 20.0)).round();
-                            (at, at + 19.0)
-                        },
-                    );
-                let thumb_y = (thumb.0 - 640.0) * sy;
-                let input = EditorSliderInput::new(
-                    "se_elevation_slider",
-                    self.snapshot.elevation_slider_value.to_string(),
-                    thumb,
-                    (sx, sy),
-                    |p| Message::SliderDrag { control: CTL_ELEV_SLIDER, x: p.x as i32, y: p.y as i32 },
-                    |p| Message::SliderRelease { control: CTL_ELEV_SLIDER, x: p.x as i32, y: p.y as i32 },
-                )
-                .vertical();
-                let slider_el = Stack::with_children(vec![
-                    track_bevel,
-                    theme::place(
-                        image::Image::new(self.assets.chrome.scroll_thumb.clone())
-                            .width(Length::Fixed(20.0 * sx))
-                            .height(Length::Fixed(20.0 * sy))
-                            .content_fit(ContentFit::Fill),
-                        0.0,
-                        thumb_y,
-                        Length::Fixed(20.0 * sx),
-                        Length::Fixed(20.0 * sy),
-                    ),
-                    input.into(),
-                ])
-                .width(Length::Fill)
-                .height(Length::Fill);
-                layers.push(place(297.0, 640.0, 20.0, slider_h, slider_el.into()));
+                    .height(Length::Fill);
+                    layers.push(place(slider_x, slider_y, slider_w, slider_h, slider_el.into()));
 
-                // Strength value label (`editor_elevation.rs:145`: x=297, y=721, w=20, h=11)
-                layers.push(place(
-                    297.0,
-                    721.0,
-                    20.0,
-                    11.0,
-                    make_elev_hdr(self.snapshot.strength_value_text.as_str(), 20.0, 11.0),
-                ));
+                    let [x, y, w, h] = ElevationRow::Value.bounds();
+                    layers.push(place(x, y, w, h, make_elev_hdr(self.snapshot.strength_value_text.as_str(), w, h)));
+                }
             }
             EditorTab::Units | EditorTab::Groups => {
                 let text_layout = TextLayout {
@@ -2561,14 +2503,20 @@ impl ScenarioEditorScreen {
             ["se_brush_tiny", "se_brush_small", "se_brush_medium", "se_brush_large", "se_brush_huge"];
         let radio_on = &self.assets.chrome.controls.radio.checked;
         let radio_off = &self.assets.chrome.controls.radio.unchecked;
-        let gold = Color::from_rgb8(255, 248, 32);
-        let dark_bg = Color::from_rgba(0.0, 0.0, 0.0, 0.40);
+        let [r, g, b] = BrushRow::FOREGROUND;
+        let gold = Color::from_rgb8(r, g, b);
+        let dark_bg = Color::from_rgba(0.0, 0.0, 0.0, BrushRow::OPACITY);
         let text_layout =
             TextLayout { fonts: &self.fonts, window_height: sy * DESIGN.height, designed_height: DESIGN.height };
         // the brush group's `gSeplScreenFont` (the small font, `gU531930`)
         let small_font = ControlFont::global(FONT_U531930);
 
-        let hdr_rect = Rectangle { x: 0.0, y: 0.0, width: 100.0 * sx, height: 11.0 * sy };
+        let scaled = |row: BrushRow| {
+            let [x, y, w, h] = row.bounds();
+            Rectangle { x: x * sx, y: y * sy, width: w * sx, height: h * sy }
+        };
+        let header = scaled(BrushRow::Header);
+        let hdr_rect = Rectangle { x: 0.0, y: 0.0, ..header };
         let hdr_inner: Element<'_, Message, R> = if let Some(placed) = text_layout.label(
             self.snapshot.brush_size_header.as_str(),
             hdr_rect,
@@ -2591,13 +2539,14 @@ impl ScenarioEditorScreen {
                 background: Some(Background::Color(dark_bg)),
                 ..container::Style::default()
             });
-        layers.push(place_rect(Rectangle { x: 5.0 * sx, y: 616.0 * sy, width: 100.0 * sx, height: 11.0 * sy }, hdr));
+        layers.push(place_rect(header, hdr));
 
         for (idx, &key) in BRUSH_KEYS.iter().enumerate() {
             let label = self.snapshot.brush_size_labels[idx].as_str();
             let active = self.snapshot.brush_size == idx;
             let icon = if active { radio_on } else { radio_off };
-            let r_rect = Rectangle { x: 0.0, y: 0.0, width: 100.0 * sx, height: 20.0 * sy };
+            let bounds = scaled(BrushRow::Preset(idx as u32));
+            let r_rect = Rectangle { x: 0.0, y: 0.0, ..bounds };
             // `editor_setnx.rs`: brush radios set `0.4` dark background on the full 100x20 control (behind the icon too).
             let bg_row = container(
                 row![
@@ -2650,10 +2599,7 @@ impl ScenarioEditorScreen {
                 .height(Length::Fill)
                 .style(|_, _| button::Style { background: None, border: Border::default(), ..button::Style::default() })
                 .on_press(Message::SelectBrushSize(idx));
-            layers.push(place_rect(
-                Rectangle { x: 5.0 * sx, y: (627.0 + idx as f32 * 20.0) * sy, width: 100.0 * sx, height: 20.0 * sy },
-                ProbeWrap::new(key, label.to_string(), btn),
-            ));
+            layers.push(place_rect(bounds, ProbeWrap::new(key, label.to_string(), btn)));
         }
     }
 }

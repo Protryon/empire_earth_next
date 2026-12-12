@@ -36,9 +36,8 @@ pub(crate) enum ControlCall<'a> {
     ListSelection,
     ListLine(u32),
     ListAppend(&'a [u8]),
-    /// a text label's `DeleteArray` and `AppendText`, and its text read back
+    /// a text label's `DeleteArray` and `AppendText`
     SetLabel(&'a [u8]),
-    Label,
     /// `SetTriggerEvent(kListSelectionChanged, event)` on a list or a combo box (a button's trigger is the iced
     /// screen's own press)
     SetSelectionEvent(u32),
@@ -47,7 +46,6 @@ pub(crate) enum ControlCall<'a> {
     ComboAppend(&'a [u8]),
     /// `SetCurrentSelection(line)`: the selection-changed trigger's event fires
     ComboSelect(u32),
-    ComboSelection,
     /// a text label's `AppendText`
     AppendLabel(&'a [u8]),
     /// a text label's `SetAlignment`: centred (true) or left aligned
@@ -66,16 +64,6 @@ pub(crate) enum ControlCall<'a> {
     RadioChecked,
     /// an edit box's text (`GetText`)
     EditText,
-    /// a check box's `SetChecked` (the event hung on its check or uncheck fires) and `GetIsChecked`
-    SetChecked(bool),
-    Checked,
-    /// a text label's text as a number (`GetTextAsInt(0)`)
-    LabelNumber,
-    /// diplomacy's tribute buttons: the pending tribute set (what their texts held) and read
-    SetTribute(i32),
-    Tribute,
-    /// the control whose trigger fired the running event (its index; 0 for none)
-    Entity,
     /// the form's map backdrop's `RemoveBackground` (background -2; the control is unused)
     RemoveBackdrop,
     /// a background's `SetVisibility` (the control is the background's id)
@@ -138,7 +126,6 @@ fn apply(m: &mut crate::iced_ui::nav::Model, control: u32, call: ControlCall<'_>
             m.set_label(control, text);
             (Value(0), None)
         }
-        ControlCall::Label => (Text(m.label(control)), None),
         ControlCall::AppendLabel(text) => {
             m.label_append(control, text);
             (Value(0), None)
@@ -160,7 +147,6 @@ fn apply(m: &mut crate::iced_ui::nav::Model, control: u32, call: ControlCall<'_>
             (Value(0), None)
         }
         ControlCall::ComboSelect(line) => (Value(0), m.combo_select(control, line)),
-        ControlCall::ComboSelection => (Value(m.combo_selection(control)), None),
         ControlCall::DisplayMode(mode) => {
             m.set_display_mode(control, mode);
             (Value(0), None)
@@ -184,15 +170,6 @@ fn apply(m: &mut crate::iced_ui::nav::Model, control: u32, call: ControlCall<'_>
         ControlCall::CheckRadio => (Value(0), m.check_radio(control)),
         ControlCall::RadioChecked => (Value(m.radio_checked(control) as u32), None),
         ControlCall::EditText => (Text(m.edit_text(control)), None),
-        ControlCall::SetChecked(checked) => (Value(0), m.set_checked(control, checked)),
-        ControlCall::Checked => (Value(m.checked(control) as u32), None),
-        ControlCall::LabelNumber => (Value(crate::campaign::atoi(&m.label(control)) as u32), None),
-        ControlCall::SetTribute(amount) => {
-            m.set_tribute(control, amount);
-            (Value(0), None)
-        }
-        ControlCall::Tribute => (Value(m.tribute(control) as u32), None),
-        ControlCall::Entity => (Value(m.entity()), None),
         ControlCall::RemoveBackdrop => {
             m.remove_backdrop();
             (Value(0), None)
@@ -269,7 +246,16 @@ impl ControlAnswer {
 }
 
 impl Form {
+    /// Host for menu events whose controls and state live on the navigation stack.
+    pub(crate) fn model() -> Self {
+        Self(core::ptr::null_mut(), core::ptr::null_mut())
+    }
+
     pub(crate) fn op(&mut self, op: u32, a: u32, b: u32, c: u32, d: u32) -> u32 {
+        if op == EE_SCREENS_OP_OPEN_EVENT && a == crate::screens::lobby_form::LE_FORM_LOBBY {
+            crate::screens::lobby_form_ffi::set_open_event(b);
+            return 0;
+        }
         // no form: a model-backed screen's open or event. The chat log's label ops name its form; the others are
         // the top screen's controls' and hot keys' (the in-game options menu's open)
         if self.0.is_null() {
@@ -278,18 +264,11 @@ impl Form {
                 EE_SCREENS_OP_CH_SEND_KEYS, EE_SCREENS_OP_CH_TABBED_TO, EE_SCREENS_OP_CH_TAB_STOP,
                 EE_SCREENS_OP_CL_BEGIN, EE_SCREENS_OP_CL_CENTER, EE_SCREENS_OP_CL_END,
             };
-            use crate::screens::diplomacy::{
-                EE_SCREENS_OP_DS_BG, EE_SCREENS_OP_DS_BUTTON_NUMBER, EE_SCREENS_OP_DS_DISABLE, EE_SCREENS_OP_DS_FG,
-                EE_SCREENS_OP_DS_LABEL_NUMBER, EE_SCREENS_OP_DS_UV,
-            };
             use crate::screens::main_game_options::{
                 EE_SCREENS_OP_GO_HOT_KEY, EE_SCREENS_OP_GO_REMOVE_HOT_KEYS, EE_SCREENS_OP_GO_STRING_ID,
             };
             use crate::screens::settings_form::EE_SCREENS_OP_TRIGGER_HERE;
-            use crate::screens::settings_form::{
-                EE_SCREENS_OP_CHECKBOX, EE_SCREENS_OP_CHECK_RADIO, EE_SCREENS_OP_LABEL_NUMBER, EE_SCREENS_OP_RADIO,
-                EE_SCREENS_OP_SET_CHECKBOX,
-            };
+            use crate::screens::settings_form::{EE_SCREENS_OP_CHECK_RADIO, EE_SCREENS_OP_RADIO};
             const LOG: (u32, u32) = (crate::iced_ui::FORM_CHAT_LOG, crate::iced_ui::chat_log::CTL_LOG);
             let top = || crate::iced_ui::nav_top_form();
             let call = match op {
@@ -334,26 +313,6 @@ impl Form {
                 }
                 EE_SCREENS_OP_CHECK_RADIO => top().map(|f| (f, a, ControlCall::CheckRadio)),
                 EE_SCREENS_OP_RADIO => top().map(|f| (f, a, ControlCall::RadioChecked)),
-                // diplomacy's: its check boxes, labels as numbers, the pending tributes and the clicked button
-                EE_SCREENS_OP_SET_CHECKBOX => top().map(|f| (f, a, ControlCall::SetChecked(b != 0))),
-                EE_SCREENS_OP_CHECKBOX => top().map(|f| (f, a, ControlCall::Checked)),
-                EE_SCREENS_OP_LABEL_NUMBER => {
-                    if let Some(f) = top() {
-                        let text = (b as i32).to_string();
-                        return control_call(f, a, ControlCall::SetLabel(text.as_bytes())).value();
-                    }
-                    None
-                }
-                EE_SCREENS_OP_DS_LABEL_NUMBER => top().map(|f| (f, a, ControlCall::LabelNumber)),
-                EE_SCREENS_OP_DS_BUTTON_NUMBER => top().map(|f| (f, a, ControlCall::Tribute)),
-                EE_SCREENS_OP_ENTITY_INDEX => top().map(|f| (f, 0, ControlCall::Entity)),
-                // the status icons' pictures, the rows' colours and the locked teams' disabled boxes: the iced dialog
-                // draws them from the players' records
-                EE_SCREENS_OP_DS_UV | EE_SCREENS_OP_DS_BG | EE_SCREENS_OP_DS_FG | EE_SCREENS_OP_DS_DISABLE
-                    if top().is_some() =>
-                {
-                    return 0
-                }
                 // the keyboard's focus: the iced screen's text input keeps it
                 EE_SCREENS_OP_CH_TABBED_TO
                 | EE_SCREENS_OP_CH_KEYBOARD_EVENT
@@ -453,12 +412,11 @@ impl Form {
             }
         }
         {
-            use crate::screens::custom_campaign::{EE_SCREENS_TEXT_FORM_LABEL, EE_SCREENS_TEXT_FORM_LIST_DATA};
+            use crate::screens::custom_campaign::EE_SCREENS_TEXT_FORM_LIST_DATA;
             let call = match which {
                 EE_SCREENS_TEXT_FORM_LIST_DATA if model_backed(arg >> 24) => {
                     Some((arg >> 24, arg >> 16 & 0xff, ControlCall::ListLine(arg & 0xffff)))
                 }
-                EE_SCREENS_TEXT_FORM_LABEL => Some((arg >> 16, arg & 0xffff, ControlCall::Label)),
                 // the event's form's list line and edit box (the load and save screens')
                 crate::screens::settings_form::EE_SCREENS_TEXT_LIST_DATA => {
                     event_form(self).map(|f| (f, arg >> 16, ControlCall::ListLine(arg & 0xffff)))
@@ -506,9 +464,6 @@ impl Form {
                 crate::screens::main_game_options::EE_SCREENS_TEXT_GO_BUTTON | EE_SCREENS_TEXT_LABEL => {
                     crate::iced_ui::nav_top_form().map(|f| (f, arg, ControlCall::SetLabel(text)))
                 }
-                // a tribute button's text: its pending tribute (diplomacy's ledger, typed on the model)
-                crate::screens::diplomacy::EE_SCREENS_TEXT_DS_BUTTON => crate::iced_ui::nav_top_form()
-                    .map(|f| (f, arg, ControlCall::SetTribute(crate::campaign::atoi(text)))),
                 _ => None,
             };
             if let Some((form, control, call)) = call {
@@ -592,10 +547,10 @@ impl crate::screens::custom_campaign::CustomCampaignHost for Form {
 
 impl MenuHost for Form {
     fn push(&mut self, form: u32) {
-        self.op(EE_SCREENS_OP_PUSH, form, 0, 0, 0);
+        crate::iced_ui::nav_push(form);
     }
     fn pop(&mut self) {
-        self.op(EE_SCREENS_OP_POP, 0, 0, 0, 0);
+        crate::iced_ui::nav_pop();
     }
     fn switch_to(&mut self, form: u32) {
         self.op(EE_SCREENS_OP_SWITCH, form, 0, 0, 0);
@@ -604,7 +559,7 @@ impl MenuHost for Form {
         self.op(EE_SCREENS_OP_OPEN_EVENT, form, event, 0, 0);
     }
     fn edit_text(&mut self, control: u32) -> Vec<u8> {
-        // no form: a model-backed screen's, whose edit boxes are its model's (iced_ui::nav)
+        // The scenario editor shares this host and still supplies a live form for its edit boxes.
         if self.0.is_null() {
             return crate::iced_ui::nav_edit_text(control);
         }
@@ -661,10 +616,10 @@ impl MenuHost for Form {
 pub unsafe fn ee_screens_event(event: u32, form: *mut c_void, entity: *mut c_void) -> i32 {
     let mut host = Form(form, entity);
     // (first: its posted loads' codes carry a slot in bits 16..23)
-    if let Some(result) = crate::screens::civ_choice_ffi::dispatch(&mut host, event) {
+    if let Some(result) = crate::screens::civ_choice_ffi::dispatch(event) {
         return result;
     }
-    if let Some(result) = crate::screens::campaign_editor::dispatch(&mut host, event) {
+    if let Some(result) = crate::screens::campaign_editor_ffi::dispatch(event) {
         return result;
     }
     if let Some(result) = crate::screens::scenario_editor_ffi::dispatch(&mut host, event) {
@@ -673,10 +628,10 @@ pub unsafe fn ee_screens_event(event: u32, form: *mut c_void, entity: *mut c_voi
     if let Some(result) = crate::screens::splash_ffi::dispatch(&mut host, event) {
         return result;
     }
-    if let Some(result) = crate::screens::post_game_ffi::dispatch(&mut host, event) {
+    if let Some(result) = crate::screens::post_game_ffi::dispatch(event) {
         return result;
     }
-    if let Some(result) = crate::screens::settings_form_ffi::dispatch(&mut host, event) {
+    if let Some(result) = crate::screens::settings_form_ffi::dispatch(event) {
         return result;
     }
     if crate::screens::custom_campaign::dispatch(&mut host, event) {
@@ -688,7 +643,7 @@ pub unsafe fn ee_screens_event(event: u32, form: *mut c_void, entity: *mut c_voi
     if crate::screens::scenario_screens_ffi::dispatch(&mut host, event) {
         return 0;
     }
-    if crate::screens::lobby_form_ffi::dispatch(&mut host, event) {
+    if crate::screens::lobby_form_ffi::dispatch(event) {
         return 0;
     }
     if let Some(result) = crate::screens::main_game_options_ffi::dispatch(&mut host, event) {
@@ -709,7 +664,7 @@ pub unsafe fn ee_screens_event(event: u32, form: *mut c_void, entity: *mut c_voi
     if let Some(result) = crate::screens::camera_ffi::dispatch(&mut host, event) {
         return result;
     }
-    if let Some(result) = crate::screens::civ_builder_ffi::dispatch(&mut host, event) {
+    if let Some(result) = crate::screens::civ_builder_ffi::dispatch(event) {
         return result;
     }
     if let Some(result) = crate::screens::debug_sound_ffi::dispatch(&mut host, event) {

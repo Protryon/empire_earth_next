@@ -99,13 +99,3 @@ pub unsafe fn ee_screens_seob_mouse_move(screen: *const EeScreensSeObject, x: f3
         unsafe { &(*screen).0 }.mouse_move(&mut Host, x, y);
     }
 }
-
-/// `GetNames`: the user's objects' names into the C++ `std::vector<UWideString>` `out`.
-///
-/// # Safety
-/// `screen` comes from `ee_screens_seob_new` (or is NULL); `out` is a vector.
-pub unsafe fn ee_screens_seob_get_names(screen: *const EeScreensSeObject, out: *mut c_void) {
-    if !screen.is_null() {
-        unsafe { &(*screen).0 }.get_names(&mut Host, out as usize);
-    }
-}

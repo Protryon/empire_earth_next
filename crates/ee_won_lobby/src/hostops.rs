@@ -27,6 +27,7 @@ pub(crate) fn rc(hold: bool, p: isize) -> Option<isize> {
 pub(crate) fn dlg_ref(op: crate::lobbydlg::EeWonLobbyDlgOp, a: isize) -> Option<isize> {
     use crate::lobbydlg::EeWonLobbyDlgOp as O;
     match op {
+        #[cfg(test)]
         O::AddRef => rc(true, a),
         O::Release => rc(false, a),
         _ => None,
@@ -67,9 +68,8 @@ pub(crate) fn game_ctl_op(op: Op, a: isize, b: isize, c: isize, out: Out) -> Opt
     if !ee_won_net::cppnet::bound() {
         return None;
     }
-    use crate::dlglogic::EeWonDlgLogicCall as DC;
     use crate::lobbyconf::{num_of, EeWonLobbyConfNum as N};
-    use crate::lobbyprv::{dlg_call, logic_call, route_call, staging_call, Logic};
+    use crate::lobbyprv::{logic_call, route_call, staging_call, Logic};
     use crate::logics::EeWonLogicCall as LC;
     use crate::routelogic::EeWonRouteLogicCall as RC;
     use crate::stagingobj::EeWonStagingCall as SC;
@@ -81,12 +81,11 @@ pub(crate) fn game_ctl_op(op: Op, a: isize, b: isize, c: isize, out: Out) -> Opt
         Op::BehindFirewall => return Some(crate::lobbyprv::firewall_flag(true)),
         Op::MyPlayer => return crate::netdisp::game_call(crate::netdisp::EeWonNetDispCall::MyPlayer, 0, 0),
         // the lobby's routing, ping and dialog logics (LobbyServiceSupport.cpp's forwards until R6 WON lobby and
-        // network round 41): the server the player is on, the chat room, the pings, a dialog's modal run
+        // network round 41): the server the player is on, the chat room, the pings
         Op::CurrentServer => return route_call(RC::Field, 0, 0),
         Op::ChatGroup => return route_call(RC::Field, 1, 0),
         Op::PingsToDo => return logic_call(Logic::Ping, LC::PingNumToDo, 0, 0, 0).map(|r| r as i32 as isize),
         Op::KillPings => return logic_call(Logic::Ping, LC::PingKill, 0, 0, 0).map(|_| 0),
-        Op::DoDialog => return dlg_call(DC::DoDialog, a, 0, 0).map(|r| r as i32 as isize),
         // `GetMyLobbyGame()`, `GetMyLobbyClient()` (the staging logic's slots), `LobbyGetServerList()` (the routing's)
         Op::MyGame => return crate::lobbyprv::my_game(),
         Op::MyClient => return crate::lobbyprv::my_client(),

@@ -1,7 +1,7 @@
 //! The Empire Earth lobby's glue to the game (R6 WONLobby round 6; the original EELobbyInit.cpp, EELobbyMisc.cpp
 //! and the decisions of EELobbyInterface.cpp): the lobby's set-up for Empire Earth (the server list's epoch and map
 //! type columns, the factories, the resources, the game options, the player colours), the server list's game
-//! details, the file and connect dialogs' accessors and the connect wait, the saved games in the game room (header
+//! details, the launch wait, the saved games in the game room (header
 //! checks, the room set up from the saved options and players), the game options copied to the room and from it
 //! (the game's `EEGameOptions` and its players), the network adapter, the game screen's return to the lobby and the
 //! lobby's run loop.
@@ -16,10 +16,13 @@
 //! A text the lobby draws or compares is a `(EeWonEeGlueText, value)` pair the host makes a `GUIString` of: one of
 //! the EE lobby's resource strings (`eeresource.rs`'s row), a number, a random map type's name, a `GUIStringData`.
 
-use std::sync::atomic::{AtomicBool, AtomicIsize, AtomicUsize, Ordering};
+#[cfg(test)]
+use std::sync::atomic::AtomicIsize;
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 
 use crate::eegame::{game_call, game_call4, EeWonEeGameCall as GC};
 use crate::eeresource::EE_RESOURCES;
+#[cfg(test)]
 use crate::lobbydlg::EeWonLobbyDlgCall as DC;
 
 /// A text's kind (the `value` it goes with).
@@ -800,7 +803,9 @@ pub struct EeWonEeGlue {
     /// The host is the game's (`ee_won_eeglue_set_game_host`): gluesplit.rs answers the multi-statement ops.
     game: AtomicBool,
     /// `gEELobbyFileDialog`, `gEELobbyConnectDialog` (held `SmartPtr`s)
+    #[cfg(test)]
     file_dialog: AtomicIsize,
+    #[cfg(test)]
     connect_dialog: AtomicIsize,
     /// `gEELobbyClosing` (the run loop is running), `gEELobbyGameDone` (the lobby game dissolved while a game ran)
     closing: AtomicBool,
@@ -816,7 +821,9 @@ impl EeWonEeGlue {
         Self {
             host: AtomicUsize::new(0),
             game: AtomicBool::new(false),
+            #[cfg(test)]
             file_dialog: AtomicIsize::new(0),
+            #[cfg(test)]
             connect_dialog: AtomicIsize::new(0),
             closing: AtomicBool::new(false),
             game_done: AtomicBool::new(false),
@@ -902,12 +909,6 @@ impl EeWonEeGlue {
                 Op::AddRef | Op::Release => return crate::hostops::rc(op == Op::AddRef, a).unwrap_or(0),
                 Op::Config => return crate::lobbyconf::ee_won_lobbyconf_current() as isize,
                 Op::BehindFirewall => return crate::lobbyprv::firewall_flag(true),
-                // `((LobbyRustDialog*)a)->mLobbyDlg`, `((MultiListArea*)a)->mFont->GetHeight()` (R6 WON lobby/net 44)
-                Op::DialogRust => {
-                    if let Some(r) = crate::lobbytext::dialog_rust(a) {
-                        return r.id();
-                    }
-                }
                 Op::ListFontHeight => return crate::widgets::list_font_height(a),
                 // `((LobbyClient*)a)->GetPlayer().mPtr` (the shell's member)
                 // SAFETY: the glue passes a live client
@@ -962,6 +963,7 @@ impl EeWonEeGlue {
     }
 
     /// A call on a C++ lobby dialog's Rust object (`mLobbyDlg`).
+    #[cfg(test)]
     fn dialog(&self, dialog: isize, call: DC, a: isize, b: isize) -> isize {
         let id = self.op1(Op::DialogRust, dialog);
         crate::lobbydlg::lookup(id).map_or(0, |d| d.call(call, a, b, 0))
@@ -982,6 +984,7 @@ impl EeWonEeGlue {
 
     /// A held dialog replaced by `new` (which comes with a reference: the look-up's, or 0): the old one released
     /// (the same one again gives the look-up's reference back, as its `SmartPtr` assignment took none).
+    #[cfg(test)]
     fn assign(&self, member: &AtomicIsize, new: isize) {
         let old = member.swap(new, Ordering::Relaxed);
         if old != 0 {
@@ -1159,7 +1162,11 @@ impl EeWonEeGlue {
         self.op1(Op::SetProductName, 0);
     }
 
+    #[cfg(test)]
     fn get_components(&self, config: isize) {
+        if self.game.load(Ordering::Relaxed) {
+            return;
+        }
         let file = self.op2(Op::FindDialog, config, 0);
         self.assign(&self.file_dialog, file);
         let connect = self.op2(Op::FindDialog, config, 1);
@@ -1170,8 +1177,11 @@ impl EeWonEeGlue {
     fn shutdown(&self) {
         self.op1(Op::LobbyClose, 0);
         self.op1(Op::ResourceDestroy, 0);
-        self.assign(&self.file_dialog, 0);
-        self.assign(&self.connect_dialog, 0);
+        #[cfg(test)]
+        {
+            self.assign(&self.file_dialog, 0);
+            self.assign(&self.connect_dialog, 0);
+        }
     }
 
     fn file_transfer_port(&self) -> isize {
@@ -1184,6 +1194,7 @@ impl EeWonEeGlue {
 
     /// EELobbyRunConnectDialog: the wait for every player; on failure the host cancels the launch, a client
     /// reports it and leaves (unless the dialog was ended for it).
+    #[cfg(test)]
     fn run_connect_dialog(&self) -> bool {
         // SmartPtr<EELobbyConnectDialog> theDialog = EELobbyGetConnectDialog()
         let dialog = self.connect_dialog.load(Ordering::Relaxed);
@@ -1196,6 +1207,7 @@ impl EeWonEeGlue {
         result
     }
 
+    #[cfg(test)]
     fn run_connect(&self, dialog: isize) -> bool {
         let game = self.op1(Op::MyGame, 0);
         if game == 0 {
@@ -1203,38 +1215,25 @@ impl EeWonEeGlue {
         }
         let host = self.op1(Op::GameIsHost, game) != 0;
         let result = self.dialog(dialog, DC::ConnectRun, game, 0) != 0;
-        self.connect_ended(dialog, host, result)
+        self.connect_ended(host, result, || self.dialog(dialog, DC::Field, 8, 0) != 0)
     }
 
-    /// EELobbyRunConnectDialog without the dialog's nested loop (the lobby driver, P3-6 step 3): the connect dialog
-    /// begun (`connect_begin`); `then` gets the launch's go-ahead once it has ended, after `connect_ended`.
+    /// The game pump drives a separate run while the seated clients connect.
     fn begin_connect_dialog(&self, then: Box<dyn FnOnce(bool) + Send>) {
-        let dialog = self.connect_dialog.load(Ordering::Relaxed);
-        if dialog == 0 {
-            return then(false);
-        }
-        self.op1(Op::AddRef, dialog);
+        use crate::lanview::connect::{self, Launch};
         let game = self.op1(Op::MyGame, 0);
         if game == 0 {
-            self.op1(Op::Release, dialog);
             return then(false);
         }
         let host = self.op1(Op::GameIsHost, game) != 0;
-        let ended: Box<dyn FnOnce(bool) + Send> = Box::new(move |result| {
-            let go = GLUE.connect_ended(dialog, host, result);
-            GLUE.op1(Op::Release, dialog);
-            then(go);
+        connect::begin(host, move |result| {
+            then(GLUE.connect_ended(host, result == Launch::Ready, || result == Launch::HostAborted));
         });
-        let id = self.op1(Op::DialogRust, dialog);
-        match crate::lobbydlg::lookup(id) {
-            Some(d) => d.connect_begin(game, ended),
-            None => ended(false),
-        }
     }
 
     /// EELobbyRunConnectDialog after the dialog's `result`: no launch without the game; a failed wait cancels the
     /// host's launch, or reports the client's and leaves (unless the dialog was ended for it). The launch's go-ahead.
-    fn connect_ended(&self, dialog: isize, host: bool, result: bool) -> bool {
+    fn connect_ended(&self, host: bool, result: bool, host_aborted: impl FnOnce() -> bool) -> bool {
         let game = self.op1(Op::MyGame, 0);
         if game == 0 {
             return false;
@@ -1243,7 +1242,7 @@ impl EeWonEeGlue {
             if host {
                 self.op1(Op::SetGameInProgress, 0);
                 self.game(game, GC::SendCancelConnect, 0, 0);
-            } else if self.dialog(dialog, DC::Field, 8, 0) == 0 {
+            } else if !host_aborted() {
                 self.game(game, GC::SendConnectStatus, 0, 0);
                 self.op1(Op::LeaveGame, 0);
             }
@@ -1581,9 +1580,16 @@ impl EeWonEeGlue {
             return finished();
         }
         self.closing.store(true, Ordering::Relaxed);
-        if ee_won_core::game::is_game() {
-            return self.drive_run(finished);
+        #[cfg(test)]
+        if !ee_won_core::game::is_game() {
+            return self.replay_run(finished);
         }
+        self.drive_run(finished);
+    }
+
+    /// Golden traces supply synchronous host calls in place of the game's pump.
+    #[cfg(test)]
+    fn replay_run(&self, finished: Box<dyn FnOnce() + Send>) {
         self.op1(Op::LocksRelease, 0);
         loop {
             let result = self.op1(Op::LobbyRun, 0) as i32;
@@ -1718,11 +1724,18 @@ impl EeWonEeGlue {
                 let t = self.map_type_text(self.op1(Op::ItemGame, a));
                 return self.keep(t, b) as isize;
             }
+            #[cfg(test)]
             C::GetComponents => self.get_components(a),
+            // Preserve the numbered calls for golden replays. The game has no dialog handles.
+            #[cfg(not(test))]
+            C::GetComponents | C::FileDialog | C::ConnectDialog | C::RunConnectDialog => return 0,
             C::Shutdown => self.shutdown(),
             C::FileTransferPort => return self.file_transfer_port(),
+            #[cfg(test)]
             C::FileDialog => return self.file_dialog.load(Ordering::Relaxed),
+            #[cfg(test)]
             C::ConnectDialog => return self.connect_dialog.load(Ordering::Relaxed),
+            #[cfg(test)]
             C::RunConnectDialog => return self.run_connect_dialog() as isize,
             C::SetSlotConnected => {
                 #[cfg(feature = "test_profile")]
@@ -1730,16 +1743,26 @@ impl EeWonEeGlue {
                     held.push((a as u8, b != 0));
                     return 0;
                 }
-                let d = self.connect_dialog.load(Ordering::Relaxed);
-                if d != 0 {
-                    self.dialog(d, DC::ConnectSetConnected, a as u8 as isize, (b != 0) as isize);
+                #[cfg(test)]
+                if !self.game.load(Ordering::Relaxed) {
+                    let d = self.connect_dialog.load(Ordering::Relaxed);
+                    if d != 0 {
+                        self.dialog(d, DC::ConnectSetConnected, a as u8 as isize, (b != 0) as isize);
+                    }
+                    return 0;
                 }
+                crate::lanview::connect::set_connected(a as u8, b != 0);
             }
             C::CancelConnectDialog => {
-                let d = self.connect_dialog.load(Ordering::Relaxed);
-                if d != 0 && self.op1(Op::IAmCaptain, 0) == 0 {
-                    self.dialog(d, DC::ConnectEnd, 0, 0);
+                #[cfg(test)]
+                if !self.game.load(Ordering::Relaxed) {
+                    let d = self.connect_dialog.load(Ordering::Relaxed);
+                    if d != 0 && self.op1(Op::IAmCaptain, 0) == 0 {
+                        self.dialog(d, DC::ConnectEnd, 0, 0);
+                    }
+                    return 0;
                 }
+                crate::lanview::connect::host_aborted();
             }
             C::PostConnectStatus => {
                 let w = self.op1(Op::LobbyWindow, 0);
@@ -1754,8 +1777,12 @@ impl EeWonEeGlue {
                 }
             }
             C::IsConnectDialogRunning => {
-                let d = self.connect_dialog.load(Ordering::Relaxed);
-                return if d != 0 { (self.dialog(d, DC::Field, 7, 0) != 0) as isize } else { 0 };
+                #[cfg(test)]
+                if !self.game.load(Ordering::Relaxed) {
+                    let d = self.connect_dialog.load(Ordering::Relaxed);
+                    return if d != 0 { (self.dialog(d, DC::Field, 7, 0) != 0) as isize } else { 0 };
+                }
+                return isize::from(crate::lanview::connect::running());
             }
             C::SavedGameInfo => {
                 let s = self.op1(Op::SaveNew, a);
@@ -1794,7 +1821,9 @@ impl EeWonEeGlue {
             }
             C::Field => {
                 return match a {
+                    #[cfg(test)]
                     0 => self.file_dialog.load(Ordering::Relaxed),
+                    #[cfg(test)]
                     1 => self.connect_dialog.load(Ordering::Relaxed),
                     2 => self.closing.load(Ordering::Relaxed) as isize,
                     3 => self.game_done.load(Ordering::Relaxed) as isize,
@@ -1813,7 +1842,9 @@ impl EeWonEeGlue {
             C::LocalAddress => return self.local_address(a, b),
             C::Reset => {
                 window::reset();
+                #[cfg(test)]
                 self.file_dialog.store(0, Ordering::Relaxed);
+                #[cfg(test)]
                 self.connect_dialog.store(0, Ordering::Relaxed);
                 self.closing.store(false, Ordering::Relaxed);
                 self.game_done.store(false, Ordering::Relaxed);
@@ -1869,6 +1900,11 @@ pub(crate) struct EeLobbyTimeouts {
 #[allow(dead_code)]
 pub(crate) const TIMEOUTS: EeLobbyTimeouts =
     EeLobbyTimeouts { l00: 3, l04: 2000, l08: 45000, s1c: 1, l30: 0, b44: false, l58: 0 };
+
+/// The LAN picker passes a native path directly to the existing saved game checks.
+pub(crate) fn load_saved_game(path: &std::ffi::CStr) -> bool {
+    GLUE.load_saved_game(path.as_ptr() as isize)
+}
 
 /// Sets the glue's host (tests).
 #[cfg(test)]

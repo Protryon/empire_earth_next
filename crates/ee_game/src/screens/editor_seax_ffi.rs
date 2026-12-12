@@ -163,6 +163,10 @@ unsafe fn record(op: u32, p: usize, i0: impl FnOnce() -> i32) -> Option<isize> {
 pub(crate) struct Seax;
 
 impl SeaxHost for Seax {
+    fn elevation_tool(&self) -> crate::screens::editor_elevation::ElevationTool {
+        crate::screens::editor_form_ffi::editor_snapshot().elevation.tool
+    }
+
     fn set_file(&mut self, spec: usize, file: &[u8]) {
         crate::screens::fs_direct::spec_set_file(spec, crate::screens::game_cpp::EeScreensShimText::of(file));
     }

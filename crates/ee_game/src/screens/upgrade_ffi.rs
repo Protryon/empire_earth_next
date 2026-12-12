@@ -4,36 +4,97 @@
 
 use core::ffi::c_void;
 
+use crate::iced_ui::hud_model::Improvement;
 use crate::screens::upgrade::{self, UpgradeHost};
+use ee_base::ustring::{EeUWideString, EeUWideStringObj};
 
-struct Call(*mut c_void);
+enum Call<'a> {
+    Control(*mut c_void),
+    Hud { form: ee_ui::direct::Cpp, improvement: &'a mut Improvement, reason: EeUWideString },
+}
 
-impl UpgradeHost for Call {
-    fn op(&mut self, op: u32, a: i64, b: i64, c: i64) -> i64 {
-        if let Some(r) = crate::screens::hud_views::upgrade(op) {
-            return r;
+impl Drop for Call<'_> {
+    fn drop(&mut self) {
+        if let Self::Hud { reason, .. } = self {
+            reason.free_buffer();
         }
-        if let Some(r) =
-            crate::screens::upgrade_calls::call(&mut crate::screens::game_cpp::Ffi, self.0 as usize, op, a, b, c)
-        {
-            return r;
-        }
-        crate::screens::upgrade_ops::op(&mut crate::screens::game_cpp::Ffi, self.0 as usize, op, a, b).unwrap_or(0)
     }
 }
 
-pub(crate) fn hud_click(call: ee_ui::direct::Cpp, right_button: bool) {
-    upgrade::hud_click(&mut Call(call), right_button);
+impl UpgradeHost for Call<'_> {
+    fn op(&mut self, op: u32, a: i64, b: i64, c: i64) -> i64 {
+        use super::upgrade::*;
+        if let Some(r) = super::hud_views::upgrade(op) {
+            return r;
+        }
+        match self {
+            Self::Control(call) => {
+                let ffi = &mut super::game_cpp::Ffi;
+                super::upgrade_calls::call(ffi, *call as usize, op, a, b, c)
+                    .or_else(|| super::upgrade_ops::op(ffi, *call as usize, op, a, b))
+                    .unwrap_or(0)
+            }
+            Self::Hud { form, improvement, reason } => {
+                let attribute = i64::from(improvement.attribute);
+                match op {
+                    EE_SCREENS_UP_OP_FIELD if a == EE_SCREENS_UP_FIELD_EDITOR => 0,
+                    EE_SCREENS_UP_OP_FIELD if a == EE_SCREENS_UP_FIELD_ATTRIBUTE => attribute,
+                    EE_SCREENS_UP_OP_FIELD if a == EE_SCREENS_UP_FIELD_LAST_MESSAGE => {
+                        i64::from(improvement.last_message)
+                    }
+                    EE_SCREENS_UP_OP_SET_FIELD if a == EE_SCREENS_UP_FIELD_LAST_MESSAGE => {
+                        improvement.last_message = b as u32;
+                        0
+                    }
+                    EE_SCREENS_UP_OP_ALLOWED => super::uit_world::upx_allowed(0, 0, 0),
+                    EE_SCREENS_UP_OP_CAN_BUY => {
+                        // The economy call borrows a UWideString for the refusal reason.
+                        let mut out = EeUWideStringObj { rec: reason };
+                        super::ui14a_direct::can_buy_improvement(a, attribute, &mut out)
+                    }
+                    EE_SCREENS_UP_OP_MAXED => super::ui14a_direct::improvement_maxed(a, attribute),
+                    EE_SCREENS_UP_OP_STEP => {
+                        super::uit_direct::improvement_step(a as usize, attribute).to_bits() as i64
+                    }
+                    EE_SCREENS_UP_OP_SOUND => {
+                        super::uit_sound::up_sound((a == 1) as u32);
+                        0
+                    }
+                    EE_SCREENS_UP_OP_UPGRADE => {
+                        super::ui15a_direct::begin_improvement(a, improvement.attribute, b != 0, true);
+                        0
+                    }
+                    EE_SCREENS_UP_OP_OUT_LENGTH => i64::from(reason.length),
+                    EE_SCREENS_UP_OP_REFUSAL_INTERVAL => super::uit_lobby::upx_refusal_interval(0, 0, 0),
+                    EE_SCREENS_UP_OP_TIME => ee_base::time::ee_time_get() as i64,
+                    EE_SCREENS_UP_OP_CHAT => {
+                        super::tk_direct::chat_line(reason.as_bytes());
+                        0
+                    }
+                    EE_SCREENS_UP_OP_UPDATE_HELP => {
+                        ee_ui::direct::form_call(*form, ee_ui::formobj::EeUiFormCall::UpdateHelpString, 0, 0);
+                        0
+                    }
+                    _ => unreachable!("unexpected improvement input op {op}"),
+                }
+            }
+        }
+    }
+}
+
+/// HUD clicks use the bound improvement and the live selection without a toolkit button.
+pub(crate) fn dispatch_hud(form: ee_ui::direct::Cpp, improvement: &mut Improvement, right_button: bool) {
+    upgrade::hud_click(&mut Call::Hud { form, improvement, reason: EeUWideString::new() }, right_button);
 }
 
 /// `EEUIBUpgrade::ButtonUp` (the call's out text is the reason's).
 pub fn ee_screens_upgrade_button_up(call: *mut c_void) {
-    upgrade::button_up(&mut Call(call));
+    upgrade::button_up(&mut Call::Control(call));
 }
 
 /// `EEUIBUpgrade::GetCanUpgrade`: `unit` gets the unit it stores (left alone when none).
 pub unsafe fn ee_screens_upgrade_can_upgrade(call: *mut c_void, unit: *mut i64) -> bool {
-    let (can, stored) = upgrade::can_upgrade(&mut Call(call));
+    let (can, stored) = upgrade::can_upgrade(&mut Call::Control(call));
     if let Some(u) = stored {
         *unit = u;
     }
@@ -42,32 +103,32 @@ pub unsafe fn ee_screens_upgrade_can_upgrade(call: *mut c_void, unit: *mut i64) 
 
 /// `EEUIBUpgrade::GetDisabled`.
 pub fn ee_screens_upgrade_disabled(call: *mut c_void) -> bool {
-    upgrade::disabled(&mut Call(call))
+    upgrade::disabled(&mut Call::Control(call))
 }
 
 /// `EEUIBUpgrade::GetHelpString` (appending to the call's out text).
 pub fn ee_screens_upgrade_help(call: *mut c_void) -> bool {
-    upgrade::help(&mut Call(call))
+    upgrade::help(&mut Call::Control(call))
 }
 
 /// `EEUIBUpgrade::MouseMove` (the call's location).
 pub fn ee_screens_upgrade_mouse_move(call: *mut c_void) -> i64 {
-    upgrade::mouse_move(&mut Call(call))
+    upgrade::mouse_move(&mut Call::Control(call))
 }
 
 /// `EEUIBUpgrade::MouseRButtonUp`.
 pub fn ee_screens_upgrade_mouse_r_up(call: *mut c_void) -> i64 {
-    upgrade::mouse_r_up(&mut Call(call))
+    upgrade::mouse_r_up(&mut Call::Control(call))
 }
 
 /// `EEUIBUpgrade::UpdateCost` (the call's out text is the new cost).
 pub fn ee_screens_upgrade_update_cost(call: *mut c_void) {
-    upgrade::update_cost(&mut Call(call));
+    upgrade::update_cost(&mut Call::Control(call));
 }
 
 /// `EEUIFMGStatusBar`'s mouse handler `which` (`EE_SCREENS_UP_BAR_*`; the call's location is `MouseMove`'s).
 pub fn ee_screens_upgrade_bar_mouse(call: *mut c_void, which: u32) -> i64 {
-    upgrade::bar_mouse(&mut Call(call), which)
+    upgrade::bar_mouse(&mut Call::Control(call), which)
 }
 
 /// `EEUIBUpgrade`'s overrides for its subclass kinds (LLE/UI round 8): the virtual `which` (`EE_SCREENS_UPV_*`, one

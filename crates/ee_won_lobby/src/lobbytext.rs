@@ -591,14 +591,6 @@ pub(crate) fn status_string(status: i32) -> isize {
     r
 }
 
-/// `GetWONStatusString` for the C++ (WONLobbyCore.h's inline): a text with one reference.
-pub(crate) fn ee_won_lobby_status_string(status: i32) -> *mut EeWonGstr {
-    status_string(status) as *mut EeWonGstr
-}
-
-/// The item text's bytes ItemText gave (`sDlgItemText`: valid until the next).
-static ITEM_BYTES: std::sync::Mutex<Vec<u8>> = std::sync::Mutex::new(Vec::new());
-
 /// The dialogs' text and event ops (lobbydlg.rs and dlgsplit.rs, in the game; `None`: the host's).
 pub(crate) fn dlg_op(op: crate::lobbydlg::EeWonLobbyDlgOp, a: isize, b: isize) -> Option<isize> {
     use crate::lobbydlg::EeWonLobbyDlgOp as D;
@@ -606,8 +598,6 @@ pub(crate) fn dlg_op(op: crate::lobbydlg::EeWonLobbyDlgOp, a: isize, b: isize) -
         return None;
     }
     let r = match op {
-        D::EventDoubleClick => ev(a)?.flag as isize,
-        D::EventButton => ev(a)?.button as isize,
         D::TextCompare => read(GRead::Compare, a, b, 0, 0),
         D::TextRecord => held_units(&wide_units(a, b as usize)),
         D::TextFormatRes => format(res(a), b),
@@ -627,25 +617,6 @@ pub(crate) fn dlg_op(op: crate::lobbydlg::EeWonLobbyDlgOp, a: isize, b: isize) -
         D::TitleFree => {
             gstring_free(a);
             0
-        }
-        // `GUIString((const char*)a).length()`
-        D::NameLength => {
-            // SAFETY: a NUL-terminated string
-            let n = unsafe { std::ffi::CStr::from_ptr(a as *const std::ffi::c_char) }.to_bytes().len();
-            let s = held(narrow_new(a, n));
-            let l = len(s);
-            release(s);
-            l
-        }
-        // the text row's text as narrow bytes, valid until the next
-        D::ItemText => {
-            // SAFETY: a live text row's text
-            let text = unsafe { *item_text(a) } as isize;
-            let mut v = ee_won_core::guistring::narrow(&units(text), gs::EE_WON_GSTR_WCHAR as u32);
-            v.push(0);
-            let mut g = ITEM_BYTES.lock().unwrap_or_else(|e| e.into_inner());
-            *g = v;
-            g.as_ptr() as isize
         }
         _ => return None,
     };
@@ -769,13 +740,11 @@ pub(crate) fn route_op(op: crate::routelogic::EeWonRouteLogicOp, logic: isize, a
             set_parser_input(a, b);
             0
         }
-        // (the routing dialogs' slots: 0 add friend, 1 admin action, 3 create room, 5 password)
+        // (the routing dialogs' slots: 1 admin action, 3 create room)
         R::DialogText => gstring_new(match a {
             1 => dialog_input(logic, 3, 0)?,
             2 => input_text(dlg_call(logic_dialog(logic, 3), C::GetPassword, 0, 0, 0)?),
-            3 => dialog_input(logic, 5, 0)?,
             4 => dialog_input(logic, 1, 2)?,
-            5 => dialog_input(logic, 0, 0)?,
             _ => return None,
         }),
         R::TextLength => len(of(a)),
@@ -857,47 +826,6 @@ pub(crate) fn dialog_rust(d: isize) -> Option<crate::lobbydlg::LobbyDlgRef> {
 fn dlg_call(d: isize, call: crate::lobbydlg::EeWonLobbyDlgCall, a: isize, b: isize, c: isize) -> Option<isize> {
     let dlg = dialog_rust(d)?;
     Some(dlg.call(call, a, b, c))
-}
-
-/// DialogLogic's dialog texts (dlglogic.rs, in the game): the status dialog's texts and status, the OK/Cancel
-/// dialog's texts and buttons.
-pub(crate) fn dlglogic_op(
-    op: crate::dlglogic::EeWonDlgLogicOp,
-    a: isize,
-    b: isize,
-    c: isize,
-    d: isize,
-) -> Option<isize> {
-    use crate::dlglogic::EeWonDlgLogicOp as L;
-    use crate::lobbydlg::EeWonLobbyDlgCall as C;
-    use crate::resource::EeWonLobbyRes as Res;
-    match op {
-        L::StatusSetText => dlg_call(a, C::SetText, b, c, isize::from(d != 0)).map(|_| 0),
-        // `((LobbyRustDialog*)a)->LCall(SetStartTick, WONTickCount())`
-        L::StatusSetStartTick => dlg_call(a, C::SetStartTick, ee_won_net::ops::tick() as isize, 0, 0).map(|_| 0),
-        // `GUIString aStatus = GetWONStatusString(b); a->SetStatus(aStatus, false)`
-        L::StatusSetStatus => {
-            if LOGIC_DIALOGS_AT.load(std::sync::atomic::Ordering::Acquire) == 0 || a == 0 || !is_game() {
-                return None;
-            }
-            let status = status_string(b as i32);
-            let slot = status;
-            dlg_call(a, C::SetStatus, &slot as *const isize as isize, 0, 0);
-            release(status);
-            Some(0)
-        }
-        // `const GUIString* aButtons[2] = {&(Yes or OK), &(No or Cancel)}; a->SetText(b, c, aButtons)`
-        L::OkCancelSetText => {
-            let (first, second) = if d != 0 {
-                (Res::LobbyGlobal_Yes_String, Res::LobbyGlobal_No_String)
-            } else {
-                (Res::LobbyGlobal_OK_String, Res::LobbyGlobal_Cancel_String)
-            };
-            let buttons = [crate::resource::string_slot(first as usize), crate::resource::string_slot(second as usize)];
-            dlg_call(a, C::SetText, b, c, buttons.as_ptr() as isize).map(|_| 0)
-        }
-        _ => None,
-    }
 }
 
 /// The EE game's text comparison (eegame.rs, in the game).

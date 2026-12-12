@@ -79,15 +79,18 @@ fn table() -> std::sync::MutexGuard<'static, Vec<usize>> {
 }
 
 /// `Create`'s file and this list: the host's object is the file (`FSFileSpec*`).
-struct Tables(Host);
+struct Tables {
+    host: Host,
+    creates_form: fn(u32) -> bool,
+}
 
 impl BackgroundTablesHost for Tables {
     fn open(&mut self) {
-        self.0.op(Op::BgtFileOpen, 0, 0, 0, 0);
+        self.host.op(Op::BgtFileOpen, 0, 0, 0, 0);
     }
     fn read_count(&mut self, count: &mut u32) -> i32 {
         let mut f = [0.0f32; 4];
-        let r = self.0.op_f(Op::BgtFileCount, 0, 0, 0, 0, &mut f);
+        let r = self.host.op_f(Op::BgtFileCount, 0, 0, 0, 0, &mut f);
         *count = f[0].to_bits();
         r as i32
     }
@@ -96,14 +99,14 @@ impl BackgroundTablesHost for Tables {
     }
     fn read_record(&mut self, record: &mut DbBackground) -> i32 {
         let n = core::mem::size_of::<DbBackground>() as isize;
-        self.0.op(Op::BgtFileRead, 0, (record as *mut DbBackground) as isize, n, 0) as i32
+        self.host.op(Op::BgtFileRead, 0, (record as *mut DbBackground) as isize, n, 0) as i32
     }
     fn set(&mut self, index: u32, record: Option<&DbBackground>) {
-        let e = record.map_or(0, |r| make(self.0, r));
+        let e = record.filter(|r| (self.creates_form)(r.form_id)).map_or(0, |r| make(self.host, r));
         table()[index as usize] = e;
     }
     fn close(&mut self) {
-        self.0.op(Op::BgtFileClose, 0, 0, 0, 0);
+        self.host.op(Op::BgtFileClose, 0, 0, 0, 0);
     }
 }
 
@@ -208,8 +211,8 @@ pub(crate) fn create_backgrounds(host: Host) {
 ///
 /// # Safety
 /// `file` is a live `FSFileSpec`.
-pub(crate) unsafe fn ee_ui_bgtable_create(file: *mut c_void, host: EeUiHostFn) -> i32 {
-    background_table::create(&mut Tables(Host::new(file, host)))
+pub(crate) unsafe fn ee_ui_bgtable_create(file: *mut c_void, host: EeUiHostFn, creates_form: fn(u32) -> bool) -> i32 {
+    background_table::create(&mut Tables { host: Host::new(file, host), creates_form })
 }
 
 /// `UIBackgroundTable::DeleteAll()`: each entry deleted (`BgtDelete`) in order, the array emptied.

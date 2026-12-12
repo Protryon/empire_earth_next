@@ -18,7 +18,7 @@
 
 use core::ffi::{c_char, c_short, c_void, CStr};
 
-use crate::edit::{Edit, EditFields, EditHost, EditState, SCROLL_BAR_WIDTH};
+use crate::edit::{Edit, EditFields, EditHost, EditState, Position, SCROLL_BAR_WIDTH};
 use crate::edit_draw::{self, EditIme, EditSelection, ImeHost};
 use crate::edit_keys::{EditKey, EditKeysHost, EditPoll, PollOp};
 use crate::obj::SyncCell;
@@ -913,7 +913,7 @@ impl EeUiEdit {
             C::Cut => self.run(|e| e.cut()),
             C::DeleteSelectedText => self.run(|e| e.delete_selected_text()),
             C::DeleteRange => {
-                self.run(|e| e.delete_range(a as u32, b as u32, c as u32, d as u32));
+                self.run(|e| e.delete_range(Position::new(b as u32, a as u32), Position::new(d as u32, c as u32)));
             }
             C::Clear => self.run(|e| e.clear()),
             C::DrawPolygons => return self.draw_polygons(),
@@ -922,7 +922,7 @@ impl EeUiEdit {
                 let text = self.run(|e| {
                     let last = e.h.line_count().wrapping_sub(1) as u32;
                     let end = e.len(last);
-                    e.text(0, last, 0, end)
+                    e.text(Position::default(), Position::new(last, end))
                 });
                 return self.answer(text);
             }
@@ -959,7 +959,7 @@ impl EeUiEdit {
             C::ImeOpen => return self.run(|e| e.ime_open()) as isize,
             C::ReleaseKeyboard => self.release_keyboard(),
             C::SelectAll => self.run(|e| e.select_all()),
-            C::Select => self.run(|e| e.select(a as u32, b as u32, c as u32, d as u32)),
+            C::Select => self.run(|e| e.select(Position::new(c as u32, a as u32), Position::new(d as u32, b as u32))),
             C::SetCaretLocation => self.run(|e| e.set_caret_location(a as u32, b as u32)),
             C::SetCharScroll => self.update(|f| f.char_scroll = a as u32),
             C::SetCursorColor => self.cursor_color.set(color),

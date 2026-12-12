@@ -196,7 +196,6 @@ fn the_rest_of_the_shells_round_9() {
         EE_SCREENS_SH_LIST_INSERT_BYTES,
         EE_SCREENS_SH_UNIT_NAME_AND_ID,
         EE_SCREENS_SH_MOUSE_BUTTONS,
-        EE_SCREENS_SH_SLIDER_OF,
         EE_SCREENS_SH_FILL,
         EE_SCREENS_SH_MAP_CREATE,
     ] {

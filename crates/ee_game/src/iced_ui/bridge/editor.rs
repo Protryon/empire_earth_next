@@ -78,12 +78,14 @@ fn read_control_text(form: Cpp, id: u32) -> String {
 
 #[cfg(not(test))]
 fn read_list_lines(form: Cpp, id: u32) -> Vec<String> {
+    if id == scenario_editor::CTL_TERRAIN_TYPE_LIST {
+        return crate::screens::editor_terrain_ffi::active_tab()
+            .map(|tab| tab.entries.iter().map(|(name, _)| name.clone()).collect())
+            .unwrap_or_default();
+    }
     let ctl = control_by_id(form, id);
     if ctl.is_null() {
         return Vec::new();
-    }
-    if id == scenario_editor::CTL_TERRAIN_TYPE_LIST {
-        return crate::screens::editor_terrain::terrain_type_names(ctl);
     }
     let combo_l = direct::combo_list(ctl);
     let list_ctl = if combo_l.is_null() { ctl } else { combo_l };
@@ -247,18 +249,6 @@ fn read_slider_thumb(form: Cpp, id: u32) -> Option<[i32; 4]> {
 }
 
 #[cfg(not(test))]
-fn read_area_state() -> ([f32; 4], [f32; 2], u32) {
-    let area_sub = crate::sim_driver::sed_host::trigger_sub(4);
-    if area_sub == 0 {
-        return ([0.0; 4], [0.0; 2], 0);
-    }
-    let mut rect = [0.0f32; 4];
-    let mut point = [0.0f32; 2];
-    let flags = crate::sim_driver::sed_host::ee_screens_sear_state(area_sub, &mut rect, &mut point);
-    (rect, point, flags)
-}
-
-#[cfg(not(test))]
 pub(crate) struct LiveScenarioEditorHost(pub(crate) Cpp);
 
 #[cfg(not(test))]
@@ -270,6 +260,9 @@ impl scenario_editor::ScenarioEditorHost for LiveScenarioEditorHost {
     }
 
     fn label_text(&mut self, control: u32) -> String {
+        if let Some(row) = crate::screens::editor_elevation::ElevationRow::from_id(control) {
+            return row.text(crate::screens::editor_form_ffi::editor_snapshot().elevation, |id| self.string(id));
+        }
         read_control_text(self.0, control)
     }
 
@@ -278,12 +271,27 @@ impl scenario_editor::ScenarioEditorHost for LiveScenarioEditorHost {
     }
 
     fn list_selection(&mut self, control: u32) -> Option<usize> {
-        read_list_selection(self.0, control)
+        use scenario_editor::{CTL_TERRAIN_COLOR_LIST, CTL_TERRAIN_TYPE_LIST};
+        match control {
+            CTL_TERRAIN_TYPE_LIST => {
+                crate::screens::editor_form_ffi::editor_snapshot().terrain.kind.map(|row| row as usize)
+            }
+            CTL_TERRAIN_COLOR_LIST => {
+                crate::screens::editor_form_ffi::editor_snapshot().terrain.colour.map(|row| row as usize)
+            }
+            _ => read_list_selection(self.0, control),
+        }
     }
 
     fn is_checked(&mut self, control: u32) -> bool {
         if let Some(mode) = crate::screens::editor_map::MapMode::from_radio(control) {
             return crate::screens::editor_form_ffi::editor_snapshot().map_mode == mode;
+        }
+        if let Some(mode) = scenario_editor::TerrainPaintMode::from_radio(control) {
+            return crate::screens::editor_form_ffi::editor_snapshot().terrain.mode == mode;
+        }
+        if let Some(tool) = scenario_editor::ElevationTool::from_radio(control) {
+            return crate::screens::editor_form_ffi::editor_snapshot().elevation.tool == tool;
         }
         read_is_checked(self.0, control)
     }
@@ -297,7 +305,8 @@ impl scenario_editor::ScenarioEditorHost for LiveScenarioEditorHost {
     }
 
     fn slider_value(&mut self, control: u32) -> Option<i32> {
-        read_slider_value(self.0, control)
+        let elevation = crate::screens::editor_form_ffi::editor_snapshot().elevation;
+        (elevation.tool.slider() == control).then(|| elevation.value())
     }
 
     fn unit_type_mode(&mut self) -> usize {
@@ -313,13 +322,11 @@ impl scenario_editor::ScenarioEditorHost for LiveScenarioEditorHost {
     }
 
     fn terrain_entries(&mut self) -> Vec<(String, String)> {
-        let ctl = control_by_id(self.0, scenario_editor::CTL_TERRAIN_TYPE_LIST);
-        crate::screens::editor_terrain::terrain_type_entries(ctl)
+        crate::screens::editor_terrain_ffi::active_tab().map(|tab| tab.entries.clone()).unwrap_or_default()
     }
 
     fn terrain_color_ramps(&mut self) -> Vec<Vec<[f32; 3]>> {
-        let ctl = control_by_id(self.0, scenario_editor::CTL_TERRAIN_COLOR_LIST);
-        crate::screens::editor_terrain::terrain_color_ramps(ctl)
+        crate::screens::editor_terrain_ffi::active_tab().map(|tab| tab.ramps.clone()).unwrap_or_default()
     }
 
     fn minimap(&mut self, rect_w: f32, rect_h: f32) -> hud::MinimapSnapshot {
@@ -330,11 +337,16 @@ impl scenario_editor::ScenarioEditorHost for LiveScenarioEditorHost {
         &mut self,
         wanted: &[(u32, editor_triggers::DetailControlKind)],
     ) -> Vec<editor_triggers::DetailControl> {
+        if wanted == scenario_editor::MAP_TAB_CONTROLS {
+            let model = crate::screens::editor_form_ffi::editor_snapshot();
+            return scenario_editor::map::controls(&model.map, model.map_mode, |id| self.string(id));
+        }
         wanted.iter().filter_map(|&(id, kind)| read_control(self.0, id, kind, false)).collect()
     }
 
     fn slider_thumb(&mut self, control: u32) -> Option<[i32; 4]> {
-        read_slider_thumb(self.0, control)
+        let elevation = crate::screens::editor_form_ffi::editor_snapshot().elevation;
+        (elevation.tool.slider() == control).then(|| elevation.thumb())
     }
 
     fn help_popup(&mut self) -> Option<editor_subscreens::help::HelpPopup> {
@@ -342,6 +354,13 @@ impl scenario_editor::ScenarioEditorHost for LiveScenarioEditorHost {
     }
 
     fn list_scroll(&mut self, control: u32) -> Option<editor_subscreens::scroll::ListScroll> {
+        if matches!(control, scenario_editor::CTL_TERRAIN_TYPE_LIST | scenario_editor::CTL_TERRAIN_COLOR_LIST) {
+            let tab = crate::screens::editor_terrain_ffi::active_tab()?;
+            let total =
+                if control == scenario_editor::CTL_TERRAIN_TYPE_LIST { tab.entries.len() } else { tab.ramps.len() };
+            let selection = crate::screens::editor_form_ffi::editor_snapshot().terrain;
+            return Some(scenario_editor::terrain_scroll::window(&selection, control, total));
+        }
         read_list_scroll(self.0, control)
     }
 
@@ -363,6 +382,9 @@ pub(crate) fn read_scenario_editor_snapshot(form: Cpp) -> scenario_editor::Snaps
 #[cfg(not(test))]
 pub(crate) fn dispatch_scenario_editor_action(form: Cpp, action: scenario_editor::Action) {
     match action {
+        scenario_editor::Action::SelectElevationTool(tool) => {
+            crate::screens::editor_form_ffi::update_model(form as usize, |m| m.elevation.select(tool));
+        }
         scenario_editor::Action::ScenarioEvent(event) => {
             let mut host = crate::screens::menus_ffi::Form(form, std::ptr::null_mut());
             crate::screens::scenario_editor_ffi::dispatch(&mut host, event);
@@ -378,6 +400,23 @@ pub(crate) fn dispatch_scenario_editor_action(form: Cpp, action: scenario_editor
                 );
             }
             TriggerControlTarget::ButtonUp(control) => {
+                if let Some(mode) = crate::screens::editor_map::MapMode::from_radio(control) {
+                    crate::screens::editor_form_ffi::select_map_mode(form as usize, mode);
+                    return;
+                }
+                if control == scenario_editor::CTL_MAP_CREATE {
+                    crate::screens::editor_map_ffi::create_from_model();
+                    return;
+                }
+                if let Some(mode) = scenario_editor::TerrainPaintMode::from_radio(control) {
+                    crate::screens::editor_form_ffi::update_model(form as usize, |model| model.terrain.mode = mode);
+                    return;
+                }
+                use crate::screens::editor_brush::BrushRow;
+                if let Some(BrushRow::Preset(size)) = BrushRow::from_id(control) {
+                    crate::screens::editor_form_ffi::update_model(form as usize, |model| model.brush.size = size);
+                    return;
+                }
                 let ctl = control_by_id(form, control);
                 if !ctl.is_null() {
                     direct::button_virtual_up(ctl);
@@ -385,35 +424,47 @@ pub(crate) fn dispatch_scenario_editor_action(form: Cpp, action: scenario_editor
             }
         },
         scenario_editor::Action::SelectListLine { control, line } => {
+            if matches!(control, scenario_editor::CTL_TERRAIN_TYPE_LIST | scenario_editor::CTL_TERRAIN_COLOR_LIST) {
+                crate::screens::editor_terrain_ffi::pick_terrain(
+                    line,
+                    control == scenario_editor::CTL_TERRAIN_COLOR_LIST,
+                );
+                return;
+            }
             let ctl = control_by_id(form, control);
             if !ctl.is_null() {
                 let combo_l = direct::combo_list(ctl);
                 let list_ctl = if combo_l.is_null() { ctl } else { combo_l };
-                // the unit and terrain colour lists act on their selection's trigger, as a click on a line fires it
-                let fire = isize::from(matches!(
-                    control,
-                    scenario_editor::CTL_UNIT_LIST | scenario_editor::CTL_TERRAIN_COLOR_LIST
-                ));
+                let fire = isize::from(control == scenario_editor::CTL_UNIT_LIST);
                 direct::list_call(list_ctl, ee_ui::listobj::EeUiListCall::ChangeSelectionIndex, line as isize, fire);
             }
         }
         scenario_editor::Action::CommitComboLine { control, line } => {
+            if scenario_editor::MAP_TAB_CONTROLS.contains(&(control, editor_triggers::DetailControlKind::Combo)) {
+                crate::screens::editor_form_ffi::update_model(form as usize, |m| m.map_mut().pick(control, line));
+                return;
+            }
             let ctl = control_by_id(form, control);
             direct::combo_call(ctl, ee_ui::comboobj::EeUiComboCall::CommitLine, line as isize, 0);
         }
         scenario_editor::Action::SetEditText { control, text } => {
-            use crate::screens::menus::MenuHost;
-            let ctl = control_by_id(form, control);
-            if let Some(idx) = direct::with_fields(ctl, |f| f.mIndex) {
-                let mut host = crate::screens::menus_ffi::Form(form, std::ptr::null_mut());
-                host.set_edit_text(idx, text.as_bytes());
+            crate::screens::editor_form_ffi::update_model(form as usize, |m| m.map_mut().edit(control, text));
+        }
+        scenario_editor::Action::SliderDragTo { control, y, .. } => {
+            crate::screens::editor_form_ffi::update_model(form as usize, |m| m.elevation.drag(control, y));
+        }
+        scenario_editor::Action::ListScroll(call) => {
+            let mut handled = false;
+            if let Some(tab) = crate::screens::editor_terrain_ffi::active_tab() {
+                let counts = [tab.entries.len(), tab.ramps.len()];
+                crate::screens::editor_form_ffi::update_model(form as usize, |model| {
+                    handled = scenario_editor::terrain_scroll::scroll(&mut model.terrain, &call, counts);
+                });
+            }
+            if !handled {
+                dispatch_list_scroll(form, call);
             }
         }
-        scenario_editor::Action::SliderDragTo { control, x, y } => {
-            let mut f = [x as f32, y as f32, 0.0, 0.0];
-            direct::slider_call_f(control_by_id(form, control), ee_ui::sliderobj::EeUiSliderCall::DragTo, 0, 0, &mut f);
-        }
-        scenario_editor::Action::ListScroll(call) => dispatch_list_scroll(form, call),
         scenario_editor::Action::PointerAt { x, y } => pointer_at(form, x, y),
         scenario_editor::Action::RotateStep(step) => {
             let ctl = control_by_id(form, scenario_editor::CTL_UNIT_ROTATION);
@@ -422,10 +473,8 @@ pub(crate) fn dispatch_scenario_editor_action(form: Cpp, action: scenario_editor
                 crate::sim_driver::sed_host::shell_op(ctl as usize, op, i64::from(step), 0);
             }
         }
-        scenario_editor::Action::SliderReleaseAt { control, x, y } => {
-            let mut f = [x as f32, y as f32, 0.0, 0.0];
-            let call = ee_ui::sliderobj::EeUiSliderCall::ButtonUpAt;
-            direct::slider_call_f(control_by_id(form, control), call, 0, 0, &mut f);
+        scenario_editor::Action::SliderReleaseAt { control, y, .. } => {
+            crate::screens::editor_form_ffi::update_model(form as usize, |m| m.elevation.page(control, y));
         }
         scenario_editor::Action::SelectPlayer(idx) => {
             let ctl = control_by_id(form, scenario_editor::CTL_PLAYER_COMBO);
@@ -537,8 +586,14 @@ impl editor_subscreens::EditorSubscreensHost for LiveScenarioEditorHost {
         ]
     }
 
-    fn area_state(&mut self) -> ([f32; 4], [f32; 2], u32) {
-        read_area_state()
+    fn trigger_draft(&mut self) -> crate::screens::editor_tscreen::TriggerDraft {
+        crate::screens::editor_form_ffi::editor_snapshot().trigger_draft
+    }
+    fn trigger_entries(&mut self) -> crate::screens::editor_tscreen::TriggerEntries {
+        crate::screens::editor_form_ffi::editor_snapshot().trigger_entries
+    }
+    fn area_state(&mut self) -> crate::screens::editor_area::TriggerArea {
+        crate::screens::editor_form_ffi::editor_snapshot().trigger_area
     }
 }
 
@@ -550,6 +605,12 @@ pub(crate) fn read_editor_subscreens_snapshot(form: Cpp) -> editor_subscreens::S
 #[cfg(not(test))]
 pub(crate) fn dispatch_editor_subscreens_action(form: Cpp, action: editor_subscreens::Action) {
     match action {
+        editor_subscreens::Action::ChooseEntry(row) => {
+            crate::screens::editor_tabsx::choose_trigger_entry(form as usize, row);
+        }
+        editor_subscreens::Action::SetAreaMode(mode) => {
+            crate::screens::editor_tabsx::select_area_mode(form as usize, mode);
+        }
         editor_subscreens::Action::ScenarioEvent(event) => {
             let mut host = crate::screens::menus_ffi::Form(form, std::ptr::null_mut());
             crate::screens::scenario_editor_ffi::dispatch(&mut host, event);
@@ -662,7 +723,7 @@ pub(crate) fn is_editor_triggers_tab_active(form: Cpp) -> bool {
 }
 
 #[cfg(not(test))]
-struct LiveEditorTriggersHost(Cpp);
+struct LiveEditorTriggersHost(Cpp, crate::screens::editor_form::EditorModel);
 
 #[cfg(not(test))]
 impl editor_triggers::EditorTriggersHost for LiveEditorTriggersHost {
@@ -696,8 +757,22 @@ impl editor_triggers::EditorTriggersHost for LiveEditorTriggersHost {
         read_slider_value(self.0, control)
     }
 
-    fn area_state(&mut self) -> ([f32; 4], [f32; 2], u32) {
-        read_area_state()
+    fn trigger_draft(&mut self) -> crate::screens::editor_tscreen::TriggerDraft {
+        self.1.trigger_draft.clone()
+    }
+    fn trigger_entries(&mut self) -> crate::screens::editor_tscreen::TriggerEntries {
+        self.1.trigger_entries.clone()
+    }
+    fn area_state(&mut self) -> crate::screens::editor_area::TriggerArea {
+        self.1.trigger_area
+    }
+
+    fn toolbar(&mut self) -> crate::screens::editor_tscreen::TriggerToolbar {
+        self.1.trigger_toolbar
+    }
+
+    fn ui_hidden(&mut self) -> bool {
+        self.1.ui_hidden
     }
 
     fn detail_controls(&mut self, sub: editor_triggers::TriggerSubScreen) -> Vec<editor_triggers::DetailControl> {
@@ -709,16 +784,7 @@ impl editor_triggers::EditorTriggersHost for LiveEditorTriggersHost {
     }
 
     fn active_sub_index(&mut self) -> Option<usize> {
-        let tab = crate::sim_driver::sed_host::trigger_tab();
-        if tab == 0 {
-            return None;
-        }
-        let idx = crate::sim_driver::sed_host::ee_screens_sets_control(
-            tab,
-            crate::screens::editor_tscreen_ffi::EE_SCREENS_SETS_CURRENT_SCREEN,
-            0,
-        );
-        (idx < 5).then_some(idx)
+        self.1.trigger_screen
     }
 
     fn minimap(&mut self, rect_w: f32, rect_h: f32) -> hud::MinimapSnapshot {
@@ -853,12 +919,24 @@ fn read_detail_controls(form: Cpp, sub: editor_triggers::TriggerSubScreen) -> Ve
 
 #[cfg(not(test))]
 pub(crate) fn read_editor_triggers_snapshot(form: Cpp) -> editor_triggers::Snapshot {
-    editor_triggers::Snapshot::read(&mut LiveEditorTriggersHost(form))
+    editor_triggers::Snapshot::read(&mut LiveEditorTriggersHost(
+        form,
+        crate::screens::editor_form_ffi::editor_snapshot(),
+    ))
 }
 
 #[cfg(not(test))]
 pub(crate) fn dispatch_editor_triggers_action(form: Cpp, action: editor_triggers::Action) {
     match action {
+        editor_triggers::Action::ShowTab(page) => {
+            crate::screens::editor_tabsx::show_trigger_tab(form as usize, page.tab_control_id());
+        }
+        editor_triggers::Action::ChooseEntry(row) => {
+            crate::screens::editor_tabsx::choose_trigger_entry(form as usize, row);
+        }
+        editor_triggers::Action::SetAreaMode(mode) => {
+            crate::screens::editor_tabsx::select_area_mode(form as usize, mode);
+        }
         editor_triggers::Action::ScenarioEvent(event) => {
             let mut host = crate::screens::menus_ffi::Form(form, std::ptr::null_mut());
             crate::screens::scenario_editor_ffi::dispatch(&mut host, event);
@@ -916,11 +994,20 @@ pub(crate) fn dispatch_editor_triggers_action(form: Cpp, action: editor_triggers
         }
         editor_triggers::Action::SetEditText { control, text, commit_event } => {
             use crate::screens::menus::MenuHost;
-            let ctl = control_by_id(form, control);
-            if let Some(idx) = direct::with_fields(ctl, |f| f.mIndex) {
-                let mut host = crate::screens::menus_ffi::Form(form, std::ptr::null_mut());
-                host.set_edit_text(idx, text.as_bytes());
-            }
+            let ctl = if matches!(control, editor_triggers::CTL_NAME_EDIT | editor_triggers::CTL_TEXT_EDIT) {
+                crate::screens::editor_form_ffi::set_trigger_text(
+                    control == editor_triggers::CTL_TEXT_EDIT,
+                    text.as_bytes(),
+                );
+                std::ptr::null_mut()
+            } else {
+                let ctl = control_by_id(form, control);
+                if let Some(idx) = direct::with_fields(ctl, |f| f.mIndex) {
+                    let mut host = crate::screens::menus_ffi::Form(form, std::ptr::null_mut());
+                    host.set_edit_text(idx, text.as_bytes());
+                }
+                ctl
+            };
             if let Some(ev) = commit_event {
                 let mut ev_host = crate::screens::menus_ffi::Form(form, ctl);
                 crate::screens::scenario_editor_ffi::dispatch(&mut ev_host, ev);

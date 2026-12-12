@@ -25,8 +25,7 @@ use crate::screens::shells_files::{EE_SCREENS_SH_FILE_APPEND_LISTED, EE_SCREENS_
 use crate::screens::shells_icon_bar::{EE_SCREENS_SH_IB_FREE, EE_SCREENS_SH_SIZE};
 use crate::screens::shells_paint::{
     EE_SCREENS_SH_MAP_TILE, EE_SCREENS_SH_MOUSE_AT, EE_SCREENS_SH_MOUSE_BUTTONS, EE_SCREENS_SH_PAINT_AREA,
-    EE_SCREENS_SH_PICK, EE_SCREENS_SH_SCREEN_LINE, EE_SCREENS_SH_SLIDER_OF, EE_SCREENS_SH_SPACE,
-    EE_SCREENS_SH_VIEW_RECT,
+    EE_SCREENS_SH_PICK, EE_SCREENS_SH_SCREEN_LINE, EE_SCREENS_SH_SPACE, EE_SCREENS_SH_VIEW_RECT,
 };
 use crate::screens::shells_saved::{
     EE_SCREENS_SH_SG_DRAW, EE_SCREENS_SH_SG_FACE, EE_SCREENS_SH_SG_FIRST_UNIT, EE_SCREENS_SH_SG_SEND,
@@ -473,7 +472,6 @@ pub(crate) fn call<C: Cpp + ?Sized>(c: &mut C, ctl: usize, op: u32, a: i64, b: i
             let found = c.sh_key_load(2) == 0;
             (found && c.sh_key_value() > 0) as i64
         }
-        EE_SCREENS_SH_SLIDER_OF => c.sh_slider_max(ctl, a) << 32 | c.sh_slider_current(ctl, a) as i64,
         EE_SCREENS_SH_FILL => {
             // the control's copied draw rectangle filled with f's colour at f[3]
             let (rasterizer, screen) = (c.sh_rasterizer(ctl), c.sh_screen_index(ctl));

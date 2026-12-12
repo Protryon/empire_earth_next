@@ -147,8 +147,12 @@ pub(crate) fn clear_hud_box_visuals() {
 
 /// The selected units' icon bar (`EEUICUnitIconBar`) as its last update left it.
 #[cfg_attr(test, allow(dead_code))]
-pub(crate) fn set_hud_icon_bar_snapshot(snapshot: hud::UnitIconBarSnapshot) {
+pub(crate) fn set_hud_icon_bar_snapshot(snapshot: hud::UnitIconBarSnapshot, updated: Option<(usize, bool)>) {
     mailbox(|m| {
+        if let Some((count, show_cargo)) = updated {
+            m.hud.icon_count = count;
+            m.hud.icon_selection = crate::screens::icon_bar::IconSelection { show_cargo, ..Default::default() };
+        }
         m.hud.icon_bar = snapshot;
     });
 }
@@ -156,9 +160,7 @@ pub(crate) fn set_hud_icon_bar_snapshot(snapshot: hud::UnitIconBarSnapshot) {
 /// The selected units' icon bar freed.
 #[cfg_attr(test, allow(dead_code))]
 pub(crate) fn clear_hud_icon_bar_snapshot() {
-    mailbox(|m| {
-        m.hud.icon_bar = hud::UnitIconBarSnapshot::default();
-    });
+    set_hud_icon_bar_snapshot(hud::UnitIconBarSnapshot::default(), Some((0, false)));
 }
 
 /// What the threads hand each other.

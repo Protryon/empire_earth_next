@@ -598,25 +598,6 @@ pub unsafe fn ee_ge_rast_new(host: EeGeRastHostFn, owner: *mut c_void, name: *co
     EeGeRasterizer::create(host, owner as usize, name as usize)
 }
 
-/// `GERasterizer(name)` whole: the rasterizer, then the 2D draw list's executor and vertex host set (the game's;
-/// `None` leaves the list as it is, as a rasterizer made in a test does).
-///
-/// # Safety
-/// As [`ee_ge_rast_new`].
-pub unsafe fn ee_ge_rast_new_drawing(
-    host: EeGeRastHostFn,
-    owner: *mut c_void,
-    name: *const c_void,
-    exec: crate::ge::list2d::EeGeDraw2DExecFn,
-    vertex_host: crate::ge::list2d::EeGeDraw2DVertexHost,
-) -> *mut EeGeRasterizer {
-    let p = ee_ge_rast_new(host, owner, name);
-    if exec.is_some() || vertex_host.is_some() {
-        crate::ge::list2d::ee_ge_draw2d_init(exec, vertex_host);
-    }
-    p
-}
-
 /// `AddValidScreen(inScreen)` (the base's): a record for another screen.
 ///
 /// # Safety

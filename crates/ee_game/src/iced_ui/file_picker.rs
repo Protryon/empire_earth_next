@@ -17,12 +17,6 @@ use super::nav::GameState;
 use super::theme;
 use super::toolkit_text::{Align, FontCache, TextLayout};
 use super::ui_db::{ScreenFonts, UiDb};
-use crate::screens::custom_campaign::{
-    EE_SCREENS_OP_FORM_LIST_COUNT, EE_SCREENS_OP_FORM_LIST_SELECT, EE_SCREENS_TEXT_FORM_LABEL,
-    EE_SCREENS_TEXT_FORM_LIST_DATA,
-};
-use crate::screens::save_load::{SaveLoadHost, EE_SCREENS_OP_FORM_LIST_SELECTED};
-
 /// Which file picker form this screen represents.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum FilePickerKind {
@@ -101,7 +95,13 @@ impl FilePickerKind {
     pub(crate) fn control_event(self, control: u32, game: GameState) -> Option<u32> {
         let at = self.buttons().iter().position(|&c| c == control)?;
         let id = self.button_events()[at];
-        let event = crate::screens::factories::control_event_for(id as _, game.screen_active, game.in_editor);
+        let event = match self {
+            FilePickerKind::LoadGame => crate::screens::save_load::sp_load_event_for(id),
+            FilePickerKind::Scenario => crate::screens::save_load::scenario_load_event_for(id),
+            FilePickerKind::InGameLoad => {
+                crate::screens::factories::save_load_event_for(id, game.screen_active, game.in_editor)
+            }
+        };
         (event != 0).then_some(event)
     }
 }
@@ -138,7 +138,7 @@ pub enum Message {
 /// Actions sent from the graphics thread back to the UI thread.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Action {
-    /// The file list's selection on the screen's model (`EE_SCREENS_OP_FORM_LIST_SELECT`).
+    /// Select a row on the file picker's model.
     SelectLine { form: u32, control: u32, line: u32 },
     /// Button `control` pressed: its event run (the one its opener hung on it, else its form's factory's).
     Press(u32),
@@ -157,32 +157,24 @@ pub struct Snapshot {
 }
 
 impl Snapshot {
-    pub fn read(host: &mut impl SaveLoadHost, kind: FilePickerKind) -> Snapshot {
-        let form = kind.form_id();
-        // (the title its opener set on its label: the lobby's load screen names a scenario's "Play Scenario")
-        let set_title = host.text(EE_SCREENS_TEXT_FORM_LABEL, form << 16 | kind.text_controls()[0]);
-        let mut string = |id: u32| String::from_utf8_lossy(&host.string(id)).into_owned();
-        let title = if set_title.is_empty() {
-            string(kind.title_string())
-        } else {
-            String::from_utf8_lossy(&set_title).into_owned()
-        };
-        let list_label = string(kind.list_label_string());
-        let load_label = string(STR_LOAD);
-        let cancel_label = string(STR_CANCEL);
-        let delete_label = string(STR_DELETE);
-
-        let control = kind.list_control();
-        let count = host.call(EE_SCREENS_OP_FORM_LIST_COUNT, form, control, 0) as usize;
-        let mut files = Vec::with_capacity(count);
-        for i in 0..count {
-            let raw = host.text(EE_SCREENS_TEXT_FORM_LIST_DATA, (form << 24) | (control << 16) | ((i as u32) & 0xffff));
-            files.push(String::from_utf8_lossy(&raw).into_owned());
+    pub(super) fn localized(kind: FilePickerKind, mut string: impl FnMut(u32) -> String) -> Self {
+        Self {
+            title: string(kind.title_string()),
+            list_label: string(kind.list_label_string()),
+            load_label: string(STR_LOAD),
+            cancel_label: string(STR_CANCEL),
+            delete_label: string(STR_DELETE),
+            ..Self::default()
         }
-        let sel_raw = host.call(EE_SCREENS_OP_FORM_LIST_SELECTED, form + 1, control, 0);
-        let selected = (sel_raw != u32::MAX && (sel_raw as usize) < files.len()).then_some(sel_raw as usize);
+    }
 
-        Snapshot { title, list_label, load_label, cancel_label, delete_label, files, selected }
+    pub(super) fn read_model(&mut self, kind: FilePickerKind, model: &super::nav::Model) {
+        // The lobby overrides the in-game load title for Play Scenario.
+        let title = model.label(kind.text_controls()[0]);
+        if !title.is_empty() {
+            self.title = String::from_utf8_lossy(&title).into_owned();
+        }
+        (self.files, self.selected) = model.file_list(kind.list_control());
     }
 }
 
@@ -434,9 +426,6 @@ type ButtonRow<'a> = (&'static str, &'a str, Message, [f32; 4], bool, u32);
 
 /// The buttons' border (`dbuicontrols`: 2).
 const BUTTON_BORDER: f32 = 2.0;
-
-/// Explicit re-export of the list selection op used by `iced_ui/mod.rs` when dispatching `Action::SelectLine`.
-pub const OP_FORM_LIST_SELECT: u32 = EE_SCREENS_OP_FORM_LIST_SELECT;
 
 #[cfg(test)]
 #[path = "file_picker_tests.rs"]

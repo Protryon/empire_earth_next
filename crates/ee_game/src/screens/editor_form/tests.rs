@@ -149,7 +149,7 @@ impl SeplHost for Rec {
                 self.log.push("basics".into());
                 return 0;
             }
-            EE_SCREENS_SEFM_OP_BRUSH_GROUP | EE_SCREENS_SEFM_OP_TAB_GROUP => {
+            EE_SCREENS_SEFM_OP_TAB_GROUP => {
                 let index = unsafe { &mut *(p[2] as *mut u32) };
                 self.log.push(format!("{op} {} at {}", i[0], *index));
                 *index += 3;
@@ -211,30 +211,27 @@ impl SeplHost for Rec {
     }
 }
 
-/// The constructor: the controls' indices in the original's order (the brush group and the groups take three
-/// each here), the tab buttons' and tool bar buttons' records, the hot keys, the map tab checked last.
+/// The six logical brush rows precede the remaining controls. The fake tab groups take three indices each.
 #[test]
 fn build_makes_the_controls_in_order() {
     let form = EditorForm::new(0x50);
     let mut h = Rec::default();
     form.build(&mut h);
     let log = h.log.join("\n");
-    // the mini map 0, the combo 1, the labels 2 and 3, the brush group from 4 (to 7), undo 7, redo 8, the seven
-    // groups from 9 (to 30), the tab buttons 30 .. 36, the civilization builder 37, the tool bar 38 .. 43, hide UI 44
     assert!(log.contains("801 [0, 0, 0, 0]"), "{log}");
     assert!(log.contains("802 [1, 0, 0, 0]"));
     assert!(log.contains("803 [0, 2, 0, 0]") && log.contains("803 [1, 3, 0, 0]"));
-    assert!(log.contains("804 0 at 4"));
-    assert!(log.contains("805 [0, 7, 0, 0]") && log.contains("805 [1, 8, 0, 0]"));
-    assert!(log.contains("806 0 at 9") && log.contains("806 6 at 27"));
-    assert!(log.contains("button 0 id 220 ix 30 help 0x213a"));
-    assert!(log.contains("button 0 id 226 ix 36 help 0x2143"));
+    assert_eq!(form.snapshot().brush_start, Some(4));
+    assert!(log.contains("805 [0, 10, 0, 0]") && log.contains("805 [1, 11, 0, 0]"));
+    assert!(log.contains("806 0 at 12") && log.contains("806 6 at 30"));
+    assert!(log.contains("button 0 id 220 ix 33 help 0x213a"));
+    assert!(log.contains("button 0 id 226 ix 39 help 0x2143"));
     assert!(log.contains(
-        "button 1 id 17 ix 37 help 0x2159 ev 0x2422 [307.0, 735.0, 338.0, 766.0] [307.0, 735.0, 338.0, 766.0]"
+        "button 1 id 17 ix 40 help 0x2159 ev 0x2422 [307.0, 735.0, 338.0, 766.0] [307.0, 735.0, 338.0, 766.0]"
     ));
-    assert!(log.contains("button 1 id 12 ix 38 help 0x2140 ev 0x3 [647.0, 736.0, 678.0, 767.0]"));
-    assert!(log.contains("button 1 id 15 ix 43 help 0x213f ev 0x242b"));
-    assert!(log.contains("809 [44, 0, 0, 0]"));
+    assert!(log.contains("button 1 id 12 ix 41 help 0x2140 ev 0x3 [647.0, 736.0, 678.0, 767.0]"));
+    assert!(log.contains("button 1 id 15 ix 46 help 0x213f ev 0x242b"));
+    assert!(log.contains("809 [47, 0, 0, 0]"));
     assert_eq!(form.get(EE_SCREENS_SEFM_ENTITY_GROUP), 1);
     assert_eq!(form.get(EE_SCREENS_SEFM_CURRENT_TAB), 0);
     assert_ne!(form.get(EE_SCREENS_SEFM_QUICK_SAVE_BUTTON), 0);
@@ -255,19 +252,19 @@ fn select_tab_switches_groups() {
     for g in 0..7 {
         form.set(EE_SCREENS_SEFM_GROUP + g, 0x300 + g as usize);
     }
-    form.set(EE_SCREENS_SEFM_BRUSH_GROUP, 0x400);
+    form.model().brush.shown = true;
     form.set(EE_SCREENS_SEFM_MINI_MAP, 0x401);
     form.set(EE_SCREENS_SEFM_ENTITY_GROUP, 1);
     form.set(EE_SCREENS_SEFM_ENTITY_GROUP_ENABLED, 1);
     let mut h = Rec::default();
     form.select_tab(&mut h, 4, 5);
+    assert!(!form.snapshot().brush.shown);
     assert_eq!(
         h.log,
         [
             "822 0x0,0x0,0x0 [1, 0, 0, 0] [0.0, 0.0, 0.0, 0.0]",
             "4 0x401,0x0,0x0 [0, 0, 0, 0] [0.0, 0.0, 0.0, 0.0]",
             "823 0x0,0x0,0x0 [0, 0, 0, 0] [0.0, 0.0, 0.0, 0.0]",
-            "824 0x400,0x0,0x0 [0, 0, 0, 0] [0.0, 0.0, 0.0, 0.0]",
             "821 0x300,0x0,0x0 [1, 0, 0, 0] [0.0, 0.0, 0.0, 0.0]",
             "810 0x0,0x50,0x0 [1, 0, 0, 0] [0.0, 0.0, 0.0, 0.0]",
             "810 0x0,0x50,0x0 [4, 1, 0, 0] [0.0, 0.0, 0.0, 0.0]",
@@ -280,8 +277,8 @@ fn select_tab_switches_groups() {
     form.set(EE_SCREENS_SEFM_SWITCHING, 1);
     form.select_tab(&mut h, 3, 2);
     assert_eq!(h.log[0], "822 0x0,0x0,0x0 [0, 0, 0, 0] [0.0, 0.0, 0.0, 0.0]");
+    assert!(form.snapshot().brush.shown);
     assert!(!h.log.iter().any(|l| l.starts_with("821 0x305")), "switching: the old group not left");
-    assert_eq!(h.log.last().unwrap(), "824 0x400,0x0,0x0 [1, 0, 0, 0] [0.0, 0.0, 0.0, 0.0]");
 }
 
 /// The selection: carriers counted (the cargo panel shown with the first, hidden with the last), the status of the

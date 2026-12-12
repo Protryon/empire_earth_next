@@ -491,7 +491,7 @@ fn move_horizontally_takes_proportional_edges_of_the_form_range() {
 
 #[test]
 fn font_sizes_and_the_window_rule() {
-    assert!(font_scales_to_window(COMBO_BOX, false));
+    assert!(font_scales_to_window(T::kDbControlComboBox as u32, false));
     assert!(font_scales_to_window(1, true));
     assert!(!font_scales_to_window(1, false));
     assert_eq!(control_font_size(30.0, 2), 26);

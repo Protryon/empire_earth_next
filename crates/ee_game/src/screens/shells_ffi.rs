@@ -11,6 +11,10 @@ use crate::screens::shells::{make_kind, Cpp, Ctx, EeScreensShell, ShellHost, EE_
 struct CppHost;
 
 impl ShellHost for CppHost {
+    fn elevation_paint(&self) -> (crate::screens::editor_elevation::ElevationTool, i8) {
+        crate::screens::editor_form_ffi::editor_snapshot().elevation.paint()
+    }
+
     fn call(&self, ctl: Cpp, op: u32, a: i64, b: i64, f: &mut [f32; 4]) -> i64 {
         use crate::screens::shells_editor::{EE_SCREENS_SH_MAP_KIND, EE_SCREENS_SH_TERRAIN_CHECK};
         let form = || ee_ui::direct::with_fields(ctl, |r| r.mForm).unwrap_or(core::ptr::null_mut());

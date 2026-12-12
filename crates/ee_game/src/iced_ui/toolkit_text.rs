@@ -1,5 +1,5 @@
 //! Text laid out the toolkit's way for the iced screens: the toolkit's own font (the same face, pixel size and
-//! style: its whole-pixel advances, ascent and line height) breaks the lines (`ee_ui::wrap`, the multi-line label's
+//! style: its whole-pixel advances, ascent and line height) breaks the lines (`ee_base::plat_ui::wrap`, the multi-line label's
 //! word wrap) and places each glyph; iced ([`ee_iced::PlacedText`]) rasterizes them. Only the glyphs' antialiasing then
 //! differs from the toolkit's screen.
 
@@ -14,7 +14,7 @@ use super::theme;
 
 /// `kScrollBarWidth` (20, `ee_ui` label_fit.rs) plus the pixel between it and the text: what a multi-line label's
 /// text loses to its scroll bar.
-const SCROLL_BAR_SPAN: f32 = 20.0 + 1.0;
+const SCROLL_BAR_SPAN: f32 = SCROLL_BAR_WIDTH + 1.0;
 
 /// A face of the toolkit's ("Tahoma", the built-in Liberation Sans, or "Times New Roman", Liberation Serif).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -92,8 +92,8 @@ impl ToolkitFont {
         let mut source = text.as_bytes().to_vec();
         source.push(0);
         let mut lines = Vec::new();
-        ee_ui::wrap::split_lines(
-            &ee_ui::text::Platform,
+        ee_base::plat_ui::wrap::split_lines(
+            &ee_base::plat_ui::text::Platform,
             &mut |word: &[u8]| self.measure(&String::from_utf8_lossy(word)) as f32,
             &source,
             width,
@@ -242,7 +242,7 @@ pub enum Align {
 }
 
 /// `UITextLabel`'s margin (`kTextLabelMargin`, `ee_ui::draw::TEXT_LABEL_MARGIN`).
-const LABEL_MARGIN: f32 = 6.0;
+const LABEL_MARGIN: f32 = ee_base::plat_ui::label_fit::TEXT_LABEL_MARGIN;
 
 /// The toolkit's inclusive rectangle of an iced one (`UiRect`: `right - left` is a pixel less than the count).
 fn ui_rect(rect: Rectangle) -> (f32, f32, f32, f32) {
@@ -340,7 +340,7 @@ pub fn list_row(font: &ToolkitFont, text: &str, border: f32, i: usize) -> Vec<Pl
 }
 
 /// `kScrollBarWidth`: the check box's and radio button's bitmap column.
-const SCROLL_BAR_WIDTH: f32 = 20.0;
+const SCROLL_BAR_WIDTH: f32 = ee_base::plat_ui::label_fit::SCROLL_BAR_WIDTH;
 
 /// How a control's font is sized (`UITableControl::SetupFont`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

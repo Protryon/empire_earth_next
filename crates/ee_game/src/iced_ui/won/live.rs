@@ -3,6 +3,7 @@
 
 use ee_base::plat_ui::event::{PlatInputEvent, PlatKeyData, PlatMouseData, PlatTextData};
 use ee_iced::events::{self, KeyInput, TextInput};
+use ee_won_lobby::lobbyrun;
 
 use super::super::{won_dialogs, won_internet, ScreenId};
 use super::{lobby_covered, LobbyState};
@@ -25,26 +26,32 @@ pub struct PumpedEvent<'a> {
 
 /// The lobby driver's pass, from the game's pump while the lobby's window manager is driven: the iced screens
 /// pumped (the screen stack chosen, its actions run, its frame drawn by the normal frame), the pump's `event`
-/// offered to them, then the lobby's window manager over the event they did not take (`gamewin::drive`).
+/// offered to them, then the lobby's window manager over the event they did not take (`lobbyrun::dispatch`).
 pub fn drive_lobby(event: Option<PumpedEvent<'_>>) {
     use ee_won_lobby::lanview::LobbyDialogKind;
     super::super::pump_begin();
+    let model = ee_won_lobby::lanview::model_dialog_active();
     let depth = ee_won_lobby::lanview::dialog_depth();
     let internet_dialog = matches!(
-        ee_won_lobby::lanview::active_dialog().map(|d| d.kind),
+        ee_won_lobby::lanview::active_dialog_kind(),
         Some(LobbyDialogKind::TermsOfUse | LobbyDialogKind::Credits)
     );
-    let won_dialogs_on = ScreenId::WonDialogs.is_enabled() || (internet_dialog && ScreenId::WonInternet.is_enabled());
-    if !(won_dialogs_on && depth > 0) && lobby_covered() && lobby_modal_open() {
+    let owner = if internet_dialog { ScreenId::WonInternet } else { ScreenId::WonDialogs };
+    if !model && depth == 0 && lobby_covered() && lobbyrun::modal_open() {
         super::super::mailbox(|m| m.stack.clear());
     }
-    let rest = event.filter(|e| !offer_lobby(e)).map(|e| ee_won_gui::platwm::EeWonPlatEvent::of_input(e.input, e.text));
-    ee_won_gui::gamewin::drive(rest);
-}
-
-/// The lobby's window manager has a modal dialog up (UI thread).
-fn lobby_modal_open() -> bool {
-    ee_won_gui::gamewin::modal_open()
+    let rest = event
+        .filter(|e| {
+            if model && super::dialog_input(e.input.event_type) {
+                if super::super::mailbox(|m| m.stack.last() == Some(&owner)) {
+                    offer_lobby(e);
+                }
+                return false;
+            }
+            !offer_lobby(e)
+        })
+        .map(|e| (e.input, e.text));
+    lobbyrun::dispatch(rest, lobby_covered());
 }
 
 /// The screens iced shows while the WON lobby is up (see [`super::choose_stack`]).
@@ -52,12 +59,12 @@ pub(in super::super) fn lobby_screens() -> Option<Vec<ScreenId>> {
     use ee_won_lobby::lanview::LobbyDialogKind;
     let shown = crate::won_glue::ee_app_won_lobby_state(1) && ee_won_lobby::lanview::is_open();
     let state = shown.then(|| {
-        let dlg = ee_won_lobby::lanview::active_dialog();
-        let internet_dialog =
-            matches!(dlg.as_ref().map(|d| d.kind), Some(LobbyDialogKind::TermsOfUse | LobbyDialogKind::Credits));
+        let dlg = ee_won_lobby::lanview::active_dialog_kind();
+        let internet_dialog = matches!(dlg, Some(LobbyDialogKind::TermsOfUse | LobbyDialogKind::Credits));
         LobbyState {
-            modal: lobby_modal_open(),
+            modal: lobbyrun::modal_open(),
             iced_dialog: dlg.is_some() && !internet_dialog,
+            model_dialog: ee_won_lobby::lanview::model_dialog_active(),
             internet_dialog,
             // the staging screen once the lobby shows its own (the game entered), not during a join's prompts
             in_game: ee_won_lobby::lanview::in_staging(),
@@ -66,7 +73,7 @@ pub(in super::super) fn lobby_screens() -> Option<Vec<ScreenId>> {
             lan: ee_won_lobby::lanview::on_lan_screen(),
         }
     });
-    super::choose_stack(state, ScreenId::is_enabled)
+    super::choose_stack(state)
 }
 
 /// A pumped event offered to the iced screens over the lobby: true when one took it.
@@ -137,21 +144,19 @@ impl won_internet::WonInternetHost for LiveWonInternetHost {
         ee_won_lobby::lanview::internet_is_moderator()
     }
 
-    // the terms of use and the credits are the servers' too (none yet: the screen shows the lobby's request to
-    // agree to the terms)
     fn tou_text(&mut self) -> String {
-        String::new()
+        ee_won_lobby::lanview::active_dialog_details(ee_won_lobby::lanview::LobbyDialogKind::TermsOfUse)
     }
 
-    fn credits_text(&mut self) -> String {
-        String::new()
+    fn credits(&mut self) -> Vec<ee_won_lobby::lanview::CreditLine> {
+        ee_won_lobby::lanview::active_credits()
     }
 
     fn rooms(&mut self) -> Vec<won_internet::WonRoomRow> {
         ee_won_lobby::lanview::internet_rooms()
             .into_iter()
             .map(|room| won_internet::WonRoomRow {
-                id: room.id.into(),
+                id: room.id,
                 name: room.name,
                 user_count: room.users,
                 max_users: room.capacity,
@@ -161,7 +166,28 @@ impl won_internet::WonInternetHost for LiveWonInternetHost {
     }
 
     fn games(&mut self) -> Vec<won_internet::WonGameRow> {
-        Vec::new()
+        use won_internet::GameStatus;
+        ee_won_lobby::lanview::internet_games()
+            .into_iter()
+            .map(|g| won_internet::WonGameRow {
+                id: g.id.into(),
+                name: g.name,
+                host: g.host,
+                players: g.players,
+                max_players: g.capacity,
+                skill_level: g.skill,
+                status: if g.in_progress {
+                    GameStatus::InProgress
+                } else if g.capacity > 0 && g.players >= g.capacity {
+                    GameStatus::Full
+                } else {
+                    GameStatus::Open
+                },
+                ping_ms: g.ping,
+                join_allowed: g.join_allowed,
+                has_password: g.password,
+            })
+            .collect()
     }
 
     fn players(&mut self) -> Vec<won_internet::WonPlayerRow> {
@@ -180,7 +206,7 @@ impl won_internet::WonInternetHost for LiveWonInternetHost {
     }
 
     fn bad_users(&mut self) -> Vec<won_internet::BadUserEntry> {
-        Vec::new()
+        ee_won_lobby::lanview::internet_restrictions()
     }
 
     fn chat_log(&mut self) -> Vec<won_internet::WonChatEntry> {
@@ -207,8 +233,8 @@ impl won_internet::WonInternetHost for LiveWonInternetHost {
 
     fn active_sub_view(&mut self) -> Option<won_internet::WonSubView> {
         use ee_won_lobby::lanview::LobbyDialogKind;
-        if let Some(d) = ee_won_lobby::lanview::active_dialog() {
-            match d.kind {
+        if let Some(kind) = ee_won_lobby::lanview::active_dialog_kind() {
+            match kind {
                 LobbyDialogKind::TermsOfUse => return Some(won_internet::WonSubView::TermsOfUse),
                 LobbyDialogKind::Credits => return Some(won_internet::WonSubView::Credits),
                 _ => {}
@@ -295,6 +321,10 @@ impl won_dialogs::WonDialogsHost for LiveWonDialogsHost {
                 let (names, selected) = ee_won_lobby::lanview::file_dialog()?;
                 won_dialogs::WonDialog::LobbyFile(won_dialogs::LobbyFileDialog::from_lobby(names, selected))
             }
+            ee_won_lobby::lanview::LobbyDialogKind::CreateGame { internet } => won_dialogs::WonDialog::CreateGame {
+                internet,
+                form: ee_won_lobby::lanview::create_game_defaults(internet),
+            },
             // Direct Connect -> Add: both inputs start empty, as the dialog's Reset leaves them
             ee_won_lobby::lanview::LobbyDialogKind::DirectConnect => {
                 won_dialogs::WonDialog::DirectConnect(won_dialogs::DirectConnectDialog::new())
@@ -319,13 +349,47 @@ pub(in super::super) fn dispatch_won_internet_action(action: won_internet::Actio
         won_internet::Action::RefreshGames => ee_won_lobby::lanview::internet_refresh_games(),
         won_internet::Action::HostGame => ee_won_lobby::gameprv::lan_host_game(),
         won_internet::Action::Logout => ee_won_lobby::lanview::internet_logout(),
-        won_internet::Action::SelectRootTab(won_internet::RootTab::Lan) => ee_won_lobby::lanview::show_lan_screen(),
+        won_internet::Action::SelectRootTab(tab) => {
+            use ee_won_lobby::lanview::{self, LanTab};
+            match tab {
+                won_internet::RootTab::Internet => lanview::return_to_internet(),
+                won_internet::RootTab::Lan => lanview::open_lan_tab(LanTab::Lan),
+                won_internet::RootTab::DirectConnect => lanview::open_lan_tab(LanTab::DirectConnect),
+            }
+        }
+        won_internet::Action::OpenOptions => {
+            ee_won_lobby::lanview::open_lan_tab(ee_won_lobby::lanview::LanTab::Options)
+        }
         won_internet::Action::OpenCreateAccount => ee_won_lobby::lanview::open_create_account(),
         won_internet::Action::OpenTou => ee_won_lobby::lanview::open_tou(),
         won_internet::Action::OpenCredits => ee_won_lobby::lanview::open_credits(),
         won_internet::Action::AcceptTou => ee_won_lobby::lanview::end_dialog(true),
         won_internet::Action::DeclineTou | won_internet::Action::CloseCredits => {
             ee_won_lobby::lanview::end_dialog(false);
+        }
+        won_internet::Action::Login { username, password, remember_password } => {
+            ee_won_lobby::lanview::submit_account(ee_won_lobby::lanview::AccountRequest::Login {
+                username: &username,
+                password: &password,
+                remember: remember_password,
+            })
+        }
+        won_internet::Action::CreateAccount { username, password, email, month, day, year, newsletter } => {
+            ee_won_lobby::lanview::submit_account(ee_won_lobby::lanview::AccountRequest::Create {
+                username: &username,
+                password: &password,
+                email: &email,
+                month,
+                day,
+                year,
+                newsletter,
+            })
+        }
+        won_internet::Action::JoinGame { game_id, game_name } => {
+            ee_won_lobby::lanview::internet_join_game(game_id, &game_name)
+        }
+        won_internet::Action::CreateRoom { name, password } => {
+            ee_won_lobby::lanview::internet_create_room(&name, password.as_deref())
         }
         won_internet::Action::JoinRoom { room_id, room_name } => {
             ee_won_lobby::lanview::internet_join_room(room_id, &room_name)
@@ -346,14 +410,24 @@ pub(in super::super) fn dispatch_won_internet_action(action: won_internet::Actio
         won_internet::Action::SendWhisper { target, text } => {
             ee_won_lobby::lanview::internet_send_chat(&text, Some(&target))
         }
-        won_internet::Action::SelectRootTab(_)
-        | won_internet::Action::OpenOptions
-        | won_internet::Action::Login { .. }
-        | won_internet::Action::CreateAccount { .. }
-        | won_internet::Action::CreateRoom { .. }
-        | won_internet::Action::JoinGame { .. }
-        | won_internet::Action::AdminAction { .. }
-        | won_internet::Action::RemoveBadUser(_) => {}
+        won_internet::Action::AdminAction { kind, target_id, target_name, duration_mins, comment } => {
+            use ee_won_lobby::lanview::{self, Moderation, ModerationKind};
+            use won_internet::AdminActionKind;
+            let kind = match kind {
+                AdminActionKind::Warn => ModerationKind::Warn,
+                AdminActionKind::Kick => ModerationKind::Kick,
+                AdminActionKind::Ban => ModerationKind::Ban,
+                AdminActionKind::Mute => ModerationKind::Mute,
+                AdminActionKind::Unmute => ModerationKind::Unmute,
+            };
+            lanview::internet_player_action(
+                lanview::ClientId(target_id),
+                &target_name,
+                lanview::InternetPlayerAction::Moderate(Moderation { kind, duration_mins, comment }),
+            );
+        }
+        won_internet::Action::RefreshBadUsers => ee_won_lobby::lanview::internet_refresh_restrictions(),
+        won_internet::Action::RemoveBadUser(key) => ee_won_lobby::lanview::internet_remove_restriction(key),
     }
 }
 
@@ -383,8 +457,6 @@ pub(in super::super) fn dispatch_won_dialogs_action(action: won_dialogs::Action)
         won_dialogs::Action::SubmitPassword(password) => {
             ee_won_lobby::lanview::submit_password(&password);
         }
-        // the adapter dialog's Activate: its row selected in the lobby's list, the dialog ended with OK (the lobby
-        // then takes the selected adapter)
         won_dialogs::Action::SelectNetworkAdapter(host) => {
             ee_won_lobby::lanview::activate_adapter(host);
         }
@@ -395,6 +467,9 @@ pub(in super::super) fn dispatch_won_dialogs_action(action: won_dialogs::Action)
         }
         won_dialogs::Action::DeleteSavedGame { index } => {
             ee_won_lobby::lanview::delete_saved_game(index);
+        }
+        won_dialogs::Action::CreateGame(form) => {
+            ee_won_lobby::lanview::submit_create_game(form);
         }
         // the Direct Connect dialog's Add: its name and address into the lobby's dialog, which adds the game
         won_dialogs::Action::DirectConnect { name, address } => {

@@ -150,13 +150,10 @@ fn a_covering_screen_takes_every_click_and_the_hud_only_those_on_its_panels() {
 
 #[test]
 fn the_editor_sub_dialogs_cover_only_the_tabs_that_cover_the_game_view() {
-    // (triggers tab, a sub-dialog tab, the main shell on)
-    assert_eq!(editor_screen(true, true, true), Some(ScreenId::EditorTriggers));
-    assert_eq!(editor_screen(false, true, false), Some(ScreenId::EditorSubscreens));
-    assert_eq!(editor_screen(false, true, true), Some(ScreenId::EditorSubscreens));
-    // a map-editing tab (terrain, units): the main shell, or the toolkit's editor, never the sub-dialogs
-    assert_eq!(editor_screen(false, false, true), Some(ScreenId::ScenarioEditor));
-    assert_eq!(editor_screen(false, false, false), None);
+    assert_eq!(editor_screen(true, true), ScreenId::EditorTriggers);
+    assert_eq!(editor_screen(true, false), ScreenId::EditorTriggers);
+    assert_eq!(editor_screen(false, true), ScreenId::EditorSubscreens);
+    assert_eq!(editor_screen(false, false), ScreenId::ScenarioEditor);
     // the tabs that cover the game view (`editor_form.rs`: only Players and Instructions have `full_view: true`)
     use crate::screens::editor_groups::{TAB_INSTRUCTIONS, TAB_MAP, TAB_PLAYERS, TAB_TERRAIN, TAB_UNITS};
     for tab in [TAB_PLAYERS, TAB_INSTRUCTIONS] {
@@ -486,12 +483,13 @@ fn every_screen_with_a_full_screen_background_preloads_it() {
 fn screen_action_click_sound_classification() {
     use super::actions::{InGameAction, LobbyAction, MenuAction};
     assert!(ScreenAction::Menu(MenuAction::Event(1)).plays_click_sound());
-    assert!(ScreenAction::Menu(MenuAction::Settings(settings::Action::Event(1))).plays_click_sound());
+    use crate::screens::settings_model::SettingsAct;
+    let settings_action = |control, act| ScreenAction::Menu(MenuAction::Settings(settings::Action::new(control, act)));
+    assert!(settings_action(18, SettingsAct::Click).plays_click_sound());
     assert!(ScreenAction::InGame(InGameAction::PauseMenuEvent(1)).plays_click_sound());
     assert!(ScreenAction::Menu(MenuAction::SaveLoadEvent(1)).plays_click_sound());
     assert!(!ScreenAction::Menu(MenuAction::SetEditText { control: 1, text: "hi".into() }).plays_click_sound());
-    assert!(!ScreenAction::Menu(MenuAction::Settings(settings::Action::SetRange { control: 1, value: 50 }))
-        .plays_click_sound());
+    assert!(!settings_action(settings::CTL_MUSIC_VOLUME, SettingsAct::Range(50)).plays_click_sound());
     assert!(!ScreenAction::Menu(MenuAction::ListSelect { form: 1, control: 1, line: 0 }).plays_click_sound());
     assert!(!ScreenAction::PlaySound(theme::BUTTON_DOWN_SOUND).plays_click_sound());
     assert!(ScreenAction::Lobby(LobbyAction::WonInternet(won_internet::Action::RefreshGames)).plays_click_sound());
@@ -934,7 +932,7 @@ fn every_iced_screen_string_id_resolves_in_real_string_table() {
         fn form_size(&mut self) -> (f32, f32) {
             (1024.0, 768.0)
         }
-        fn background_state(&mut self, _bg_id: u32) -> Option<(bool, [f32; 4])> {
+        fn background_state(&mut self, _bg: &hud::BgDef) -> Option<(bool, [f32; 4])> {
             None
         }
         fn string(&mut self, id: u32) -> String {
@@ -943,14 +941,11 @@ fn every_iced_screen_string_id_resolves_in_real_string_table() {
         fn label_text(&mut self, _control: u32) -> String {
             String::new()
         }
-        fn is_visible(&mut self, _control: u32) -> bool {
+        fn is_visible(&mut self, _control: &hud::ControlDef) -> bool {
             true
         }
-        fn control_rect(&mut self, _control: u32) -> Option<[f32; 4]> {
+        fn control_rect(&mut self, _control: &hud::ControlDef) -> Option<[f32; 4]> {
             None
-        }
-        fn is_pressed(&mut self, _control: u32) -> bool {
-            false
         }
         fn status_bar(&mut self, _control: u32) -> Option<(i32, i32)> {
             None
@@ -1076,28 +1071,6 @@ fn every_iced_screen_string_id_resolves_in_real_string_table() {
         }
     }
 
-    impl crate::screens::custom_campaign::CustomCampaignHost for RealStringHost {
-        fn set_trigger(&mut self, _form: u32, _control: u32, _trigger: u32, _event: u32) {}
-        fn set_open_event(&mut self, _form: u32, _event: u32) {}
-        fn set_close_event(&mut self, _form: u32, _event: u32) {}
-        fn call(&mut self, _op: u32, _a: u32, _b: u32, _c: u32) -> u32 {
-            0
-        }
-        fn text(&mut self, _which: u32, _arg: u32) -> Vec<u8> {
-            Vec::new()
-        }
-        fn put_text(&mut self, _which: u32, _arg: u32, _text: &[u8]) -> u32 {
-            0
-        }
-        fn string(&mut self, id: u32) -> Vec<u8> {
-            self.resolve(id).into_bytes()
-        }
-        fn string_checked(&mut self, id: u32) -> Option<Vec<u8>> {
-            let s = self.resolve(id);
-            (!s.is_empty()).then(|| s.into_bytes())
-        }
-    }
-
     impl crate::screens::diplomacy::DiplomacyHost for RealStringHost {
         fn call(&mut self, _op: u32, _a: u32, _b: u32, _c: u32, _d: u32) -> u32 {
             0
@@ -1108,7 +1081,14 @@ fn every_iced_screen_string_id_resolves_in_real_string_table() {
         fn text(&mut self, _which: u32, _arg: u32) -> Vec<u8> {
             Vec::new()
         }
-        fn put_text(&mut self, _which: u32, _arg: u32, _text: &[u8]) {}
+        fn set_label(&mut self, _control: u32, _text: &[u8]) {}
+        fn label_number(&mut self, _control: u32) -> i32 {
+            0
+        }
+        fn tribute(&mut self, _control: u32) -> i32 {
+            0
+        }
+        fn set_tribute(&mut self, _control: u32, _amount: i32) {}
         fn string(&mut self, id: u32) -> Vec<u8> {
             self.resolve(id).into_bytes()
         }
@@ -1127,21 +1107,6 @@ fn every_iced_screen_string_id_resolves_in_real_string_table() {
             }
         }
         fn put_text(&mut self, _which: u32, _arg: u32, _text: &[u8]) {}
-        fn string(&mut self, id: u32) -> Vec<u8> {
-            self.resolve(id).into_bytes()
-        }
-    }
-
-    impl crate::screens::save_load::SaveLoadHost for RealStringHost {
-        fn call(&mut self, _op: u32, _a: u32, _b: u32, _c: u32) -> u32 {
-            0
-        }
-        fn text(&mut self, _which: u32, _arg: u32) -> Vec<u8> {
-            Vec::new()
-        }
-        fn put_text(&mut self, _which: u32, _arg: u32, _text: &[u8]) -> u32 {
-            0
-        }
         fn string(&mut self, id: u32) -> Vec<u8> {
             self.resolve(id).into_bytes()
         }
@@ -1332,7 +1297,7 @@ fn every_iced_screen_string_id_resolves_in_real_string_table() {
     let _ = campaign::Texts::read(&mut host, &Default::default());
     let _ = campaign_scenario::Snapshot::read(&mut host);
     let _ = scenario_intro::Snapshot::read(&mut host);
-    let _ = custom_campaign::Snapshot::read(&mut host);
+    let _ = custom_campaign::Snapshot::localized(|id| host.resolve(id));
 
     // 13-16. In-game Chat Input, Chat Log, Diplomacy, Pause Menu
     let _ = chat_input::Snapshot::read(&mut host);
@@ -1355,10 +1320,14 @@ fn every_iced_screen_string_id_resolves_in_real_string_table() {
     let _ = random_map::Snapshot::read(&mut host);
     let _ = settings::Texts::read(&mut host, false);
     let _ = settings::Texts::read(&mut host, true);
-    let _ = save_game::Snapshot::read(&mut host);
-    let _ = file_picker::Snapshot::read(&mut host, file_picker::FilePickerKind::LoadGame);
-    let _ = file_picker::Snapshot::read(&mut host, file_picker::FilePickerKind::InGameLoad);
-    let _ = file_picker::Snapshot::read(&mut host, file_picker::FilePickerKind::Scenario);
+    let _ = save_game::Snapshot::localized(false, |id| host.resolve(id));
+    for kind in [
+        file_picker::FilePickerKind::LoadGame,
+        file_picker::FilePickerKind::InGameLoad,
+        file_picker::FilePickerKind::Scenario,
+    ] {
+        let _ = file_picker::Snapshot::localized(kind, |id| host.resolve(id));
+    }
     let _ = splash::Snapshot::read(&mut host);
 
     // 26-29. WON / LAN screens (LobbyStrings key lookups: lan_lobby, won_internet, won_staging, won_dialogs)

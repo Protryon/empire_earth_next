@@ -93,8 +93,6 @@ const fn bit(v: u32) -> u64 {
 pub const EE_SCREENS_SK_COLOR: u32 = 1;
 /// `EESEPSSetPlayers` (a button; args: the font).
 pub const EE_SCREENS_SK_SET_PLAYERS: u32 = 2;
-/// `EEUIFSERBBrush` (a radio button; args: the brush group, the brush size).
-pub const EE_SCREENS_SK_BRUSH: u32 = 3;
 /// `EESETSCComboBox` (a combo box).
 pub const EE_SCREENS_SK_CONDITION_COMBO: u32 = 4;
 /// `EESETSEComboBox` (a combo box).
@@ -109,8 +107,6 @@ pub const EE_SCREENS_SK_OBJECT_COMBO: u32 = 8;
 pub const EE_SCREENS_SK_PLAYER_COMBO: u32 = 9;
 /// `EEUIFMGErrorLog` (a string list box).
 pub const EE_SCREENS_SK_ERROR_LOG: u32 = 10;
-/// `EEUIFSEESElevation` (a slider).
-pub const EE_SCREENS_SK_ELEVATION_SLIDER: u32 = 11;
 /// `EESETSAEditBox` (an edit box).
 pub const EE_SCREENS_SK_OBJECT_EDIT: u32 = 12;
 /// `EESETSOUnitList` (a string list box).
@@ -122,8 +118,6 @@ pub const EE_SCREENS_SK_UNIT_LIST: u32 = 13;
 pub const EE_SCREENS_SKOP_COLOR: u32 = 1;
 /// `EEUIBColor::SetColor(a)`.
 pub const EE_SCREENS_SKOP_SET_COLOR: u32 = 2;
-/// `EEUIFSERBBrush::mBrushSize`.
-pub const EE_SCREENS_SKOP_BRUSH_SIZE: u32 = 3;
 /// `EESETSEScenarioComboBox::mMode = a`.
 pub const EE_SCREENS_SKOP_SET_MODE: u32 = 4;
 /// `EESETSEScenarioComboBox::mMode`.
@@ -182,12 +176,6 @@ pub const EE_SCREENS_SH_CLOSE_FORM: u32 = 0x96;
 pub const EE_SCREENS_SH_RELEASE_MOUSE: u32 = 14;
 /// `FireTriggerEvent(a)`.
 pub const EE_SCREENS_SH_FIRE: u32 = 15;
-/// A slider's `GetCurrentRangeValue()`.
-pub const EE_SCREENS_SH_SLIDER_VALUE: u32 = 16;
-/// A slider's `GetMaxRange()`.
-pub const EE_SCREENS_SH_SLIDER_MAX: u32 = 17;
-/// The form's label of id `a`: `SetText((long)b)`.
-pub const EE_SCREENS_SH_LABEL_NUMBER: u32 = 18;
 /// `GetId()`.
 pub const EE_SCREENS_SH_ID: u32 = 19;
 /// The trigger screen's sub-screen `a`: `RefreshControls()`.
@@ -202,20 +190,23 @@ pub const EE_SCREENS_SH_OBJECT_UPDATE_SELECTION: u32 = 0x43;
 pub const EE_SCREENS_SH_OBJECT_STORE: u32 = 0x44;
 /// The player tab's `CopyFirstPlayerToAll()`.
 pub const EE_SCREENS_SH_COPY_FIRST_TO_ALL: u32 = 0x45;
-/// The brush group `a`'s `mBrushSize = b`.
-pub const EE_SCREENS_SH_BRUSH_SIZE: u32 = 0x46;
-
 /// `kControlTriggerSelectionChanged` (lle/UIControl.h).
 const TRIGGER_SELECTION_CHANGED: i64 = 0x3eb;
 /// `kSETriggerScreenCondition`, `kSETriggerScreenEffect`, `kSETriggerScreenArea` (editor_ids.rs).
 const SCREEN_CONDITION: i64 = 1;
 const SCREEN_EFFECT: i64 = 2;
 const SCREEN_AREA: i64 = 4;
-/// `kSEElevationStrengthLabel` (editor_ids.rs).
-const ELEVATION_STRENGTH_LABEL: i64 = 0x9f;
 
 /// The shells' calls out: one op of `ee_screenscpp_shell` on the control `ctl`.
 pub trait ShellHost {
+    /// The active sculpting tool and its signed paint level, read together.
+    #[cfg(not(test))]
+    fn elevation_paint(&self) -> (crate::screens::editor_elevation::ElevationTool, i8);
+    #[cfg(test)]
+    fn elevation_paint(&self) -> (crate::screens::editor_elevation::ElevationTool, i8) {
+        unreachable!("only the elevation canvas reads the sculpting tool")
+    }
+
     fn call(&self, ctl: Cpp, op: u32, a: i64, b: i64, f: &mut [f32; 4]) -> i64;
 }
 
@@ -261,10 +252,6 @@ pub trait Kind {
     fn dialog_pressed(&self) -> bool {
         false
     }
-    /// A saved group click carries its number and Shift state from the HUD.
-    fn hud_saved_group_click(&self, _c: &Ctx, _group: u32, _click: ee_iced::ButtonClick) {}
-    /// A selected unit's icon, already hit-tested by the HUD.
-    fn hud_unit_icon_click(&self, _c: &Ctx, _click: ee_iced::UnitIconClick) {}
     /// The overridden virtuals (bits of `EE_SCREENS_SV_*`).
     fn overrides(&self) -> u64 {
         0
@@ -298,7 +285,6 @@ pub fn make_kind(kind: u32, args: &[i64]) -> Option<Box<dyn Kind>> {
     Some(match kind {
         EE_SCREENS_SK_COLOR => Box::new(Color { color: Cell::new(arg(args, 0) as i32) }),
         EE_SCREENS_SK_SET_PLAYERS => Box::new(SetPlayers { font: arg(args, 0) }),
-        EE_SCREENS_SK_BRUSH => Box::new(Brush { group: arg(args, 0), size: arg(args, 1) as i32 }),
         EE_SCREENS_SK_CONDITION_COMBO => {
             Box::new(RefreshCombo { name: c"EESETSCComboBox", screen: SCREEN_CONDITION, refresh_screen: false })
         }
@@ -312,7 +298,6 @@ pub fn make_kind(kind: u32, args: &[i64]) -> Option<Box<dyn Kind>> {
         EE_SCREENS_SK_OBJECT_COMBO => Box::new(ObjectCombo),
         EE_SCREENS_SK_PLAYER_COMBO => Box::new(PlayerCombo { flags: Cell::new(0), count: Cell::new(0) }),
         EE_SCREENS_SK_ERROR_LOG => Box::new(ErrorLog),
-        EE_SCREENS_SK_ELEVATION_SLIDER => Box::new(ElevationSlider),
         EE_SCREENS_SK_OBJECT_EDIT => Box::new(ObjectEdit),
         EE_SCREENS_SK_UNIT_LIST => Box::new(UnitList),
         _ => return crate::screens::shells_editor::make(kind, args),
@@ -405,38 +390,6 @@ impl Kind for SetPlayers {
             c.call(EE_SCREENS_SH_COPY_FIRST_TO_ALL, 0, 0);
         }
         c.base(v, a, b, f)
-    }
-}
-
-/// `EEUIFSERBBrush`: a brush size radio button of the paint tabs' brush group.
-struct Brush {
-    group: i64,
-    /// `mBrushSize`.
-    size: i32,
-}
-
-impl Kind for Brush {
-    fn name(&self) -> &'static CStr {
-        c"EEUIFSERBBrush"
-    }
-    fn overrides(&self) -> u64 {
-        bit(EE_SCREENS_SV_CHECK)
-    }
-    fn init(&self, c: &Ctx) {
-        c.call_f(EE_SCREENS_SH_BG_OPACITY, 0, [0.4, 0.0, 0.0, 0.0]);
-    }
-    fn virt(&self, c: &Ctx, v: u32, a: i64, b: i64, f: &mut [f32; 4]) -> i64 {
-        if v == EE_SCREENS_SV_CHECK {
-            c.call(EE_SCREENS_SH_BRUSH_SIZE, self.group, i64::from(self.size));
-        }
-        c.base(v, a, b, f)
-    }
-    fn op(&self, _c: &Ctx, op: u32, _a: i64, _b: i64, _f: &mut [f32; 4]) -> i64 {
-        if op == EE_SCREENS_SKOP_BRUSH_SIZE {
-            i64::from(self.size)
-        } else {
-            0
-        }
     }
 }
 
@@ -693,27 +646,6 @@ impl Kind for ErrorLog {
             c.call(EE_SCREENS_SH_RELEASE_MOUSE, 0, 0);
         }
         r
-    }
-}
-
-/// `EEUIFSEESElevation`: the elevation tab's slider; a move shows the level (max - value - 24, as a `char`) in the
-/// strength label first.
-struct ElevationSlider;
-
-impl Kind for ElevationSlider {
-    fn name(&self) -> &'static CStr {
-        c"EEUIFSEESElevation"
-    }
-    fn overrides(&self) -> u64 {
-        bit(EE_SCREENS_SV_CHANGE_RANGE)
-    }
-    fn virt(&self, c: &Ctx, v: u32, a: i64, b: i64, f: &mut [f32; 4]) -> i64 {
-        if v == EE_SCREENS_SV_CHANGE_RANGE && c.call(EE_SCREENS_SH_SLIDER_VALUE, 0, 0) as u32 != a as u32 {
-            let max = c.call(EE_SCREENS_SH_SLIDER_MAX, 0, 0) as i32;
-            let level = max.wrapping_sub(a as i32).wrapping_sub(24) as i8;
-            c.call(EE_SCREENS_SH_LABEL_NUMBER, ELEVATION_STRENGTH_LABEL, i64::from(level));
-        }
-        c.base(v, a, b, f)
     }
 }
 

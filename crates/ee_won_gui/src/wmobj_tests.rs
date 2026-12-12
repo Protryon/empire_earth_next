@@ -86,28 +86,17 @@ fn message_loop_without_windows_answers_minus_one() {
 }
 
 #[test]
-fn a_driven_loop_ends_at_its_exit_with_the_result_and_its_reference() {
-    use std::sync::{Arc, Mutex};
-    let w = new_wm();
-    // without windows: MessageLoop's -1, the end handed back
-    assert!(w.begin_loop(Box::new(|_| {})).is_err());
+fn dispatch_holds_the_manager_until_the_lobby_releases_the_queue() {
+    let w = WmRef(Arc::new(new_wm()));
+    assert!(w.begin_dispatch().is_none());
     w.add_window(0x40);
-    let got = Arc::new(Mutex::new(None));
-    let seen = Arc::clone(&got);
     take();
-    assert!(w.begin_loop(Box::new(move |r| *seen.lock().unwrap() = Some(r))).is_ok());
-    assert!(w.driving());
-    // a second loop is not begun while one is driven
-    assert!(w.begin_loop(Box::new(|_| {})).is_err());
-    // passes before the exit leave it running; a nested loop's depth comes back to it
-    w.run_ended_loop();
-    assert_eq!(*got.lock().unwrap(), None);
-    // the exit (an EndDialog naming no window: its result kept, the loop left): the next pass ends it with the
-    // result, as MessageLoop returned it
+    let queue = w.begin_dispatch().unwrap();
+    assert!(w.begin_dispatch().is_none());
+    assert_eq!(queue.result(), None);
     w.end_dialog(7, 0, 0);
-    w.run_ended_loop();
-    assert_eq!(*got.lock().unwrap(), Some(7));
-    assert!(!w.driving());
+    assert_eq!(queue.result(), Some(7));
+    drop(queue);
     assert_eq!(w.cur_depth.load(Ordering::SeqCst), 0);
     // the manager's own reference held for the loop and given back at its end
     let ops: Vec<Op> = take().iter().map(|e| e.0).collect();

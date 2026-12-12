@@ -1,62 +1,15 @@
-//! `UIGraph`, `UILineGraph` and the post-game summary's `EEUIPGSLineGraph` as one whole Rust object (R6 game
-//! screens B, round 3).
-//!
-//! The three C++ classes were a control that draws a `UGraph` (a grid, its values, a title and axis labels, zoomed
-//! by a scale), the line graph that draws each enabled series as segments, and the summary's line graph with 31
-//! stored graphs and its own value formats. They are one class now (`lle/UIGraph.h`): a C++ shell whose methods
-//! forward to [`ee_ui_graph_call`] and whose host ([`EeUiOp`]s: the base control's, the texts', a line's) is the
-//! only way out. This object holds every member: the texts (C++ `GEText`s by address), the rectangles, the zoom, the
-//! flags, the shown graph and its copy for drawing, and for the summary the stored graphs (its 31, then the 8 its
-//! form manager kept: `EEPGSFormManager`'s graphs live here now). A graph is a [`UiGraph`]: `ee_util`'s series and
-//! range and the three strings `UGraph` kept in C++.
-//!
-//! The arithmetic (the layout, the zoom, the grid, the clipped series) is `graph.rs`'s, pinned by its golden; the
-//! order of the calls out is the C++'s, pinned by `golden_graphobj.txt` (`graphobj_tests.rs`).
-//!
-//! The screens' Rust reaches the summary's graphs through [`EeUiGraph::graph_at`] (`direct::graph`), where the C++
-//! host's cases used to.
+//! Toolkit line graphs hold a displayed graph and a copy for drawing. Layout, zoom, grid and clipping
+//! live in `graph.rs`. Only the C++ host replay needs the extra stored graphs of `EEUIPGSLineGraph`.
+//! The game renders its post-game summary in iced from statistics.
 
-use core::ffi::{c_int, c_void};
-use std::sync::{Arc, Mutex};
+use core::ffi::c_int;
+use std::sync::Mutex;
 
 use ee_base::util::graph::{EeUtilColor, EeUtilGraph, EeUtilPoint, EeUtilSeries};
 
 use crate::graph::{self, GraphAxis, GraphHost, GraphRange, GraphText, GraphTexts, SeriesHost, SeriesListHost};
-use crate::obj::{read_buf, EeUiHostFn, EeUiOp as Op, Host};
+use crate::obj::{EeUiOp as Op, Host};
 use crate::rect::{UiPoint, UiRect};
-
-/// The inward calls (the C++ shell's methods).
-#[repr(u32)]
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum EeUiGraphCall {
-    /// `CopyData()` -> the base's result.
-    CopyData = 1,
-    /// `DrawPolygons()`: the frame, the grid, then the series.
-    DrawPolygons = 2,
-    /// `DrawTextA()`.
-    DrawText = 3,
-    /// `SetFont(font a)`.
-    SetFont = 4,
-    /// `SetFontColor(f[0..3])`.
-    SetFontColor = 5,
-    /// `TabbedTo()`.
-    TabbedTo = 6,
-    /// `TabbedFrom()`.
-    TabbedFrom = 7,
-    /// `ZoomIn((f[0], f[1]))`.
-    ZoomIn = 8,
-    /// `ZoomOut()`.
-    ZoomOut = 9,
-    /// `SetLabelXAxis(a != 0)`.
-    SetLabelXAxis = 10,
-    /// `SetLabelYAxis(a != 0)`.
-    SetLabelYAxis = 11,
-    /// The summary's `AddGraphSeries`: a series of the `c` (time, value) pairs of `long`s at `b`, in the colour
-    /// `f[0..3]`, added to the stored graph `a`.
-    AddGraphSeries = 12,
-    /// The summary's `ShowGraph(a)` ([`EeUiGraph::show_graph`]).
-    ShowGraph = 13,
-}
 
 /// What the graph is: which values it formats and whether it stores graphs.
 #[repr(u32)]
@@ -81,10 +34,6 @@ pub struct UiGraph {
     pub x_label: Vec<u8>,
     pub y_label: Vec<u8>,
 }
-
-// SAFETY: `EeUtilGraph` owns its heap-allocated `EeUtilSeries` entries exclusively and is only
-// accessed behind a `Mutex` inside `EeUiGraph`.
-unsafe impl Send for UiGraph {}
 
 /// The summary's stored graphs: its line graph's 31, then its form manager's 8.
 const STORED_GRAPHS: usize = 31;
@@ -138,16 +87,12 @@ struct State {
 /// The Rust graph.
 pub struct EeUiGraph {
     host: Host,
-    kind: EeUiGraphKind,
     format: EeUiGraphFormatFn,
     s: Mutex<State>,
     graph: Mutex<UiGraph>,
     copied: Mutex<UiGraph>,
     stored: Mutex<Vec<UiGraph>>,
 }
-
-/// Typed shared reference to a [`EeUiGraph`].
-pub type GraphRef = Arc<EeUiGraph>;
 
 /// `kDefaultLineOpacity`, `kDefaultZoomIncrement`.
 const DEFAULT_LINE_OPACITY: f32 = 0.25;
@@ -188,7 +133,6 @@ impl EeUiGraph {
         };
         EeUiGraph {
             host,
-            kind,
             format,
             s: Mutex::new(State {
                 texts: [0; 7],
@@ -239,11 +183,6 @@ impl EeUiGraph {
         if t[GRID] != 0 {
             self.host.op(Op::TextDelete, t[GRID], 0, 0, 0);
         }
-    }
-
-    /// The kind the graph was made as.
-    pub fn kind(&self) -> EeUiGraphKind {
-        self.kind
     }
 
     /// The graph `index` in the summary's numbering (0..30 stored, [`EE_UI_GRAPH_SHOWN`] the shown one, 32..39 the
@@ -400,11 +339,9 @@ impl EeUiGraph {
         let result = h.op(Op::BaseDrawPolygons, 0, 0, 0, 0) as i32;
         let s = self.st();
         let c = s.grid_color;
-        crate::draw2d::line_set_color(line, [c[0], c[1], c[2]], || {
-            h.op_f(Op::LineSetColor, line, 0, 0, 0, &mut [c[0], c[1], c[2], 0.0])
-        });
+        h.op_f(Op::LineSetColor, line, 0, 0, 0, &mut [c[0], c[1], c[2], 0.0]);
         let o = s.copied_line_opacity;
-        crate::draw2d::line_set_opacity(line, o, || h.op_f(Op::LineSetOpacity, line, 0, 0, 0, &mut [o, 0.0, 0.0, 0.0]));
+        h.op_f(Op::LineSetOpacity, line, 0, 0, 0, &mut [o, 0.0, 0.0, 0.0]);
         let result = graph::draw_grid(
             &mut Draw { g: self, line },
             result,
@@ -429,9 +366,7 @@ impl EeUiGraph {
         let h = &self.host;
         let line = h.op(Op::LineCreate, 0, 0, 0, 0);
         let c = [color.red, color.green, color.blue];
-        crate::draw2d::line_set_color(line, c, || {
-            h.op_f(Op::LineSetColor, line, 0, 0, 0, &mut [c[0], c[1], c[2], 0.0])
-        });
+        h.op_f(Op::LineSetColor, line, 0, 0, 0, &mut [c[0], c[1], c[2], 0.0]);
         let s = self.st();
         let result = graph::draw_series(
             &mut Points { g: self, points: &points, line },
@@ -514,50 +449,6 @@ impl EeUiGraph {
         series.set_color(EeUtilColor { red: color[0], green: color[1], blue: color[2] });
         self.graph_at(index, |g| g.data.add_series(&series));
     }
-
-    /// One inward call.
-    ///
-    /// # Safety
-    /// `f` is NULL or four live floats; for [`EeUiGraphCall::AddGraphSeries`], `b` points at `c` pairs of `long`.
-    pub unsafe fn call(&self, call: EeUiGraphCall, a: isize, b: isize, c: isize, f: *mut f32) -> isize {
-        use EeUiGraphCall as C;
-        // SAFETY: the contract
-        let v = unsafe { read_buf(f) };
-        match call {
-            C::CopyData => return self.copy_data(),
-            C::DrawPolygons => return self.draw_polygons() as isize,
-            C::DrawText => return self.draw_text() as isize,
-            C::SetFont => self.set_font(a),
-            C::SetFontColor => self.set_font_color([v[0], v[1], v[2]]),
-            C::TabbedTo => {
-                self.host.op(Op::SetDirty, 1, 0, 0, 0);
-            }
-            C::TabbedFrom => {
-                self.host.op(Op::ReleaseMouse, 0, 0, 0, 0);
-                self.host.op(Op::ReleaseKeyboard, 0, 0, 0, 0);
-                self.host.op(Op::SetDirty, 1, 0, 0, 0);
-            }
-            C::ZoomIn => {
-                self.s.lock().unwrap_or_else(|e| e.into_inner()).zoom_location = UiPoint { x: v[0], y: v[1] };
-                self.zoom(true);
-            }
-            C::ZoomOut => self.zoom(false),
-            C::SetLabelXAxis => self.set_label_x(a != 0),
-            C::SetLabelYAxis => self.set_label_y(a != 0),
-            C::ShowGraph => self.show_graph(a as u32),
-            C::AddGraphSeries => {
-                let points: Vec<(i32, i32)> = if b == 0 || c <= 0 {
-                    Vec::new()
-                } else {
-                    // SAFETY: the contract: c pairs of longs at b
-                    let raw = unsafe { core::slice::from_raw_parts(b as *const i32, c as usize * 2) };
-                    raw.chunks(2).map(|p| (p[0], p[1])).collect()
-                };
-                self.add_graph_series(a as u32, &points, [v[0], v[1], v[2]]);
-            }
-        }
-        0
-    }
 }
 
 /// The graph's draws and texts (`graph.rs`'s host) over the C++, with the line they draw with (0 for none).
@@ -593,8 +484,8 @@ impl GraphHost for Draw<'_> {
     fn line(&mut self, from: UiPoint, to: UiPoint) -> i32 {
         let h = &self.g.host;
         let mut p = [from.x, from.y, to.x, to.y];
-        crate::draw2d::line_set_points(self.line, p, || h.op_f(Op::LineSetPoints, self.line, 0, 0, 0, &mut p));
-        crate::draw2d::line(self.line, || h.op(Op::LineDraw, self.line, 0, 0, 0)) as i32
+        h.op_f(Op::LineSetPoints, self.line, 0, 0, 0, &mut p);
+        h.op(Op::LineDraw, self.line, 0, 0, 0) as i32
     }
     fn border(&mut self, rect: UiRect, thickness: u32) -> i32 {
         self.g.host.op_rect(Op::DrawBorder, thickness as isize, 0, rect) as i32
@@ -638,44 +529,5 @@ impl SeriesHost for Points<'_> {
     }
 }
 
-// ---- the C interface (lle/UIGraph.h)
-
-/// The constructor's part after `UIControl`'s ([`EeUiGraph::new`]); the graph recorded for the direct path.
-pub(crate) fn ee_ui_graph_new(
-    graph: *mut c_void,
-    host: EeUiHostFn,
-    kind: EeUiGraphKind,
-    format: EeUiGraphFormatFn,
-) -> GraphRef {
-    crate::direct::made_ref(
-        crate::direct::Kind::Graph,
-        graph,
-        Arc::new(EeUiGraph::new(Host::new(graph, host), kind, format)),
-    )
-}
-
-/// The destructor: deletes the texts and unregisters the object.
-pub(crate) fn ee_ui_graph_free(graph: &EeUiGraph) {
-    crate::direct::forget_cpp(crate::direct::Kind::Graph, graph.host.obj_ptr());
-    graph.release();
-}
-
-/// One of the graph's methods ([`EeUiGraphCall`]).
-///
-/// # Safety
-/// `f` is NULL or four live floats; see [`EeUiGraph::call`].
-pub unsafe fn ee_ui_graph_call(
-    graph: &EeUiGraph,
-    call: EeUiGraphCall,
-    a: isize,
-    b: isize,
-    c: isize,
-    f: *mut f32,
-) -> isize {
-    // SAFETY: the contract
-    unsafe { graph.call(call, a, b, c, f) }
-}
-
-#[cfg(test)]
 #[path = "graphobj_tests.rs"]
 mod tests;

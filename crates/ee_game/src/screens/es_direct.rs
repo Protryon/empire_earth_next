@@ -263,12 +263,6 @@ pub fn won_rejoin_room(flag: bool) -> bool {
     unsafe { ee_won_wonnet_call(won(), EeWonNetCall::RejoinRoom, flag as isize, 0, 0) != 0 }
 }
 
-/// `gWonNet->LeaveRoom()`.
-pub fn won_leave_room() {
-    // SAFETY: as won_clear_game_list
-    unsafe { ee_won_wonnet_call(won(), EeWonNetCall::LeaveRoom, 0, 0, 0) };
-}
-
 // ---- the window's platform calls (platform/PlatWindow.h: ee_base's)
 
 /// cbindgen:ignore
@@ -509,11 +503,6 @@ pub fn server_start_threads() {
 /// `->StopPing()`.
 pub fn server_stop_ping() {
     net::global().sv_set(ee_net::net::ffi_server::EeNetSvSet::Ping, 0)
-}
-
-/// `->StartPing()`.
-pub fn rc_le_start_ping() {
-    net::global().sv_set(ee_net::net::ffi_server::EeNetSvSet::Ping, 1)
 }
 
 /// `->AllowNewPlayers(allow)`.
@@ -939,11 +928,6 @@ pub fn gv_pgs_page() -> i32 {
     records::settings().mLastOpenPostGameStatsPage as i32
 }
 
-/// `gGamePreferences.GetSettings().mTakeEndGameScreenshots`.
-pub fn gv_pgs_screenshots() -> bool {
-    records::settings().mTakeEndGameScreenshots
-}
-
 /// `gGamePreferences.mSettings.GetGrabScrollSpeed()`.
 pub fn gv_grab_scroll_speed() -> f32 {
     records::settings().mGrabScrollSpeed
@@ -1081,12 +1065,6 @@ pub fn tt_server_host(out: EeScreensShimOut) {
 /// `EEShimOutC(out, EEScratch<char[20]>(kScratchServerPort))`.
 pub fn tt_server_port(out: EeScreensShimOut) {
     out_c_string(out, plain::<[core::ffi::c_char; 20]>(S::kScratchServerPort) as *const core::ffi::c_char);
-}
-
-/// `EEScratch<float[4]>(kScratchPgsRectangle)[index & 3] = value`.
-pub fn sc_pgs_set_r(index: u32, value: f32) {
-    // SAFETY: the plain slot of four floats
-    unsafe { (*plain::<[f32; 4]>(S::kScratchPgsRectangle))[(index & 3) as usize] = value }
 }
 
 /// `ee_gamecpp_first_selected_unit(&EEScratch<EEComplexUnit*>(kScratchDsuUnit))`.

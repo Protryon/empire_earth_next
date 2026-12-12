@@ -249,6 +249,7 @@ pub(crate) fn call<C: Cpp + ?Sized>(
             c.mf_info_set_text(rec);
             let text = c.mf_control(rec, EE_SCREENS_MF_CTL_DIALOG_MESSAGE as u32);
             c.control_set_display_mode(text, MODE_SHOWN);
+            crate::iced_ui::hud_model::record_visible(EE_SCREENS_MF_CTL_DIALOG_MESSAGE as u32, true);
             0
         }
         EE_SCREENS_MF_OP_INFO_HAS_BUTTON => {
@@ -262,6 +263,7 @@ pub(crate) fn call<C: Cpp + ?Sized>(
             c.mf_info_set_face(rec, bitmap, portrait);
             c.ui_bitmap_set_bitmap(portrait, bitmap);
             c.control_set_display_mode(portrait, MODE_SHOWN);
+            crate::iced_ui::hud_model::record_visible(EE_SCREENS_MF_CTL_DIALOG_PORTRAIT as u32, true);
             c.control_refresh_opacity(portrait);
             c.bitmap_dereference(bitmap);
             0

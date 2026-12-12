@@ -4,9 +4,8 @@
 //! `EECreateFormEvent`, `EECreateWonNetServerSelectEvent`) and the members `CreateScenarioEditor`,
 //! `DeleteScenarioEditor`, `CreateForm`, `CreateUserDefinedBackground` and `CreateUserDefinedControl`.
 
-use crate::screens::factories::{EE_SCREENS_CPP_CANCEL_LOAD, EE_SCREENS_CPP_LOAD_UNIT, EE_SCREENS_CPP_WNS_OPEN};
+use crate::screens::factories::{EE_SCREENS_CPP_LOAD_UNIT, WON_STATS_OPEN};
 use crate::screens::game_cpp::Cpp;
-use crate::screens::save_load::EE_SCREENS_SL_ACTIVATE;
 use crate::screens::ui_ids::EEFormID;
 use crate::screens::ui_manager::*;
 
@@ -29,7 +28,9 @@ pub const EE_SCREENS_UMC_CHAT_LINE: u32 = 0x3f2;
 pub const EE_SCREENS_UMC_WON_STAT_BOX: u32 = 0x3f5;
 pub const EE_SCREENS_UMC_UNIT_ICON_BAR: u32 = 0x3f6;
 pub const EE_SCREENS_UMC_SAVED_GROUP: u32 = 0x3f7;
+#[cfg(test)]
 pub const EE_SCREENS_UMC_PGS_LINE_GRAPH: u32 = 0x3f8;
+#[cfg(test)]
 pub const EE_SCREENS_UMC_PING: u32 = 0x3f9;
 pub const EE_SCREENS_UMC_WON_ROOMS_BOX: u32 = 0x3fa;
 pub const EE_SCREENS_UMC_WON_GAMES_BOX: u32 = 0x3fb;
@@ -37,27 +38,9 @@ pub const EE_SCREENS_UMC_WON_GAMES_BOX: u32 = 0x3fb;
 /// `EEUIManager::HostOp`'s cases of more than one call on the call record `call`; `None` for the others.
 pub(crate) fn call(c: &mut impl Cpp, call: usize, op: u32, a: i64, cc: i64) -> Option<i64> {
     match op {
-        EE_SCREENS_UM_OP_REGISTER => {
-            let m = c.um_call_manager(call);
-            c.um_register_game_event(m);
-            c.um_register_wns_event(m);
-            c.um_register_form_event(m);
-        }
         EE_SCREENS_UM_OP_LOAD_DATABASE => {
             let m = c.um_call_manager(call);
             c.um_load_database(m);
-        }
-        EE_SCREENS_UM_OP_ADD_LIKE => {
-            let m = c.um_call_manager(call);
-            return Some(c.um_add_like(m, cc as usize));
-        }
-        EE_SCREENS_UM_OP_MOVE => return Some(c.um_move(cc as usize)),
-        EE_SCREENS_UM_OP_SAVE_EVENT => {
-            let m = c.um_call_manager(call);
-            c.um_clear_u138(m);
-            let event = c.screen_event_new(EE_SCREENS_SL_ACTIVATE);
-            c.um_save_form_set_activate(m, event);
-            c.event_dereference(event);
         }
         EE_SCREENS_UM_OP_LOBBY_LOCK => {
             if a != 0 {
@@ -123,35 +106,22 @@ pub(crate) fn call(c: &mut impl Cpp, call: usize, op: u32, a: i64, cc: i64) -> O
     Some(0)
 }
 
-/// `EECreateGameEvent`: a game form's event for a control id (the factories' code; the save/load screens' Cancel
-/// opens the form the load was made for), 0 for an id no factory knows.
-pub(crate) fn game_event(c: &mut impl Cpp, form: usize, id: u32) -> usize {
-    let m = c.form_manager(form);
-    let active = c.game_screen_active();
-    let code = crate::screens::factories::control_event_for(id as _, active, c.um_in_editor(m));
-    if code == EE_SCREENS_CPP_CANCEL_LOAD {
-        let back = if !c.game_screen_active() { c.um_editor_form(m) } else { c.um_main_game_form(m) };
-        return c.um_new_cancel(back);
-    }
-    if code == EE_SCREENS_CPP_LOAD_UNIT {
-        return c.um_new_load_unit();
-    }
-    c.screen_event_new(code)
-}
-
-/// `EECreateFormEvent`: the event a form fires when it opens, closes or activates.
-pub(crate) fn form_event(c: &mut impl Cpp, id: u32) -> usize {
-    let code = crate::screens::factories::form_event_for(id as _);
-    if code == EE_SCREENS_CPP_WNS_OPEN {
-        return c.um_new_wns_open();
-    }
-    c.screen_event_new(code)
-}
-
-/// `EECreateWonNetServerSelectEvent`: the server select form's cancel event, 0 for other ids.
-pub(crate) fn wns_event(c: &mut impl Cpp, id: u32) -> usize {
+/// Only the main game, debug sound panel and WON stats still allocate toolkit control events.
+pub(crate) fn game_event(c: &mut impl Cpp, id: u32) -> usize {
     if id == EE_SCREENS_UMC_WNS_CANCEL {
         return c.um_new_wns_cancel();
+    }
+    match crate::screens::factories::toolkit_control_event_for(id) {
+        0 => 0,
+        EE_SCREENS_CPP_LOAD_UNIT => c.um_new_load_unit(),
+        code => c.screen_event_new(code),
+    }
+}
+
+/// Model-backed forms handle their lifecycle directly. Only WON stats retains an open event.
+pub(crate) fn form_event(c: &mut impl Cpp, id: u32) -> usize {
+    if id == WON_STATS_OPEN {
+        return c.um_new_wns_open();
     }
     0
 }
@@ -189,6 +159,9 @@ pub(crate) fn create_background(c: &mut impl Cpp, m: usize, table: usize) -> usi
         return 0;
     }
     let id = c.bt_form_id(table);
+    if !crate::iced_ui::creates_toolkit_form(id) {
+        return 0;
+    }
     let form = c.um_form_by_id(m, id);
     if form == 0 {
         return 0;
@@ -202,7 +175,13 @@ pub(crate) fn create_background(c: &mut impl Cpp, m: usize, table: usize) -> usi
 /// out in the window, its strings set up), 0 for a type the game does not make.
 pub(crate) fn create_control(c: &mut impl Cpp, m: usize, t: usize) -> usize {
     let id = c.ct_form_id(t);
+    if !crate::iced_ui::creates_toolkit_form(id) {
+        return 0;
+    }
     let form = c.um_form_by_id(m, id);
+    if form == 0 {
+        return 0;
+    }
     let (width, height) = (c.um_window_width(m), c.um_window_height(m));
     let exclusive = if c.form_exclusive_coords(form) { 0.0f32 } else { 1.0f32 };
     c.um_parent_set(0.0, 0.0, width as f32 - exclusive, height as f32 - exclusive);
@@ -232,13 +211,6 @@ pub(crate) fn create_control(c: &mut impl Cpp, m: usize, t: usize) -> usize {
             c.um_button_control(button)
         }
         EE_SCREENS_UMC_UNIT_ICON_BAR => crate::screens::shell_factories::icon_bar(c, t, form),
-        EE_SCREENS_UMC_PGS_LINE_GRAPH => {
-            let graph = c.ct_new_pgs_graph(t, form);
-            c.ct_graph_font(graph, t);
-            c.ct_graph_font_color(graph, t);
-            graph
-        }
-        EE_SCREENS_UMC_PING => c.ct_new_ping(t, form),
         _ => 0,
     };
     c.um_strings_clear();

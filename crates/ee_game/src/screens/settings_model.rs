@@ -361,11 +361,17 @@ pub fn specs(db: &crate::iced_ui::ui_db::UiDb, form: u32, string: &mut dyn FnMut
     let mut out = Vec::new();
     for row in db.controls_of(form) {
         let mut spec = make(row.form_index, row, row.strings, string);
-        spec.events = db
-            .control_events_at(form, row.form_index)
-            .map(|e| (e.trigger, crate::screens::settings_form::event_for_control(e.event_id)))
-            .filter(|&(_, event)| event != 0)
-            .collect();
+        // Battlefield ambients participates in the preset calculation but has no check or
+        // uncheck event in dbuicontrolevents. Explicit table entries still take precedence.
+        if row.form_index == crate::screens::settings::BATTLEFIELD_AMBIENTS {
+            let event = crate::screens::settings_form::EE_SCREENS_GS_ADVANCED_CHANGED;
+            spec.events.extend([(TRIGGER_CHECKED, event), (TRIGGER_UNCHECKED, event)]);
+        }
+        spec.events.extend(
+            db.control_events_at(form, row.form_index)
+                .map(|e| (e.trigger, crate::screens::settings_form::event_for_control(e.event_id)))
+                .filter(|&(_, event)| event != 0),
+        );
         out.push(spec);
     }
     for (index, template, strings) in crate::screens::ui_manager::settings_port_controls() {

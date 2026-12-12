@@ -244,7 +244,7 @@ pub fn ee_screenscpp_pr_increases(record: u32, index: u32) -> u32 {
     series(record, |s| s.count_increases(index as usize)) as u32
 }
 
-/// `mStatistics.GetSeries(series)` kept for the three reads below.
+/// `mStatistics.GetSeries(series)` kept for the two reads below.
 pub fn ee_screenscpp_pr_series_load(record: u32, index: u32) {
     let points = series(record, |s| s.series.get(index as usize).map(|x| x.points.clone()).unwrap_or_default());
     *SERIES.lock().unwrap_or_else(|e| e.into_inner()) = points;
@@ -252,10 +252,6 @@ pub fn ee_screenscpp_pr_series_load(record: u32, index: u32) {
 
 pub fn ee_screenscpp_pr_series_count() -> u32 {
     SERIES.lock().unwrap_or_else(|e| e.into_inner()).len() as u32
-}
-
-pub fn ee_screenscpp_pr_series_time(index: u32) -> u32 {
-    SERIES.lock().unwrap_or_else(|e| e.into_inner()).get(index as usize).map_or(0, |p| p.time as u32)
 }
 
 pub fn ee_screenscpp_pr_series_value(index: u32) -> u32 {

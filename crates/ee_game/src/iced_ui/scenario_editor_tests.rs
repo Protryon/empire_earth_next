@@ -337,7 +337,7 @@ fn update_dispatches_tab_toolbar_brush_and_property_actions() {
     );
     assert_eq!(
         screen.update(Message::SelectElevationTool(ElevationTool::Cliffs)),
-        vec![Action::TriggerControl(CTL_ELEV_CLIFFS), Action::ScenarioEvent(EE_SCREENS_SE_ELEVATION_TOOL)]
+        vec![Action::SelectElevationTool(ElevationTool::Cliffs)]
     );
 
     // Player cycle

@@ -1,5 +1,5 @@
 //! The game screens' host calls that were the original's dispatcher chain under `ee_screenscpp_call`
-//! (`UI Events/EEScreens.cpp`: `EEScreensHotKeyCall`, `_ChatCall`, `_MainGameCall`, `_CameraCall`, `_DiplomacyCall`,
+//! (`UI Events/EEScreens.cpp`: `EEScreensHotKeyCall`, `_ChatCall`, `_MainGameCall`, `_CameraCall`,
 //! `_PostGameCall`, `_SplashCall`, `_CivChoiceCall`, `_DebugSoundCall`, and the root's
 //! multi-statement cases) in Rust over one-statement C++ shims (UI lane round 9; the shims are `ee_screenscpp_sc_*`
 //! in `EEScreens.cpp`). `game_calls_more.rs` asks [`call`] for the ops it does not have.
@@ -12,7 +12,6 @@ use crate::screens::camera::{
 use crate::screens::chat::{EE_SCREENS_GAME_CL_UNPAUSE, EE_SCREENS_OP_CH_MOUSE_INSIDE};
 use crate::screens::civ_choice::EE_SCREENS_GAME_PDCS_PAUSE;
 use crate::screens::debug_sound::{EE_SCREENS_GAME_DSU_SOUND, EE_SCREENS_GAME_DSU_VOLUME};
-use crate::screens::diplomacy::{EE_SCREENS_OP_DS_BUTTON_NUMBER, EE_SCREENS_OP_DS_LABEL_NUMBER};
 use crate::screens::game_cpp::Cpp;
 use crate::screens::hot_keys::{
     EE_SCREENS_GAME_HK_RESET_SAVED, EE_SCREENS_GAME_HK_SHIFT, EE_SCREENS_GAME_HK_UPDATE_SELECTION,
@@ -21,7 +20,7 @@ use crate::screens::hot_keys::{
 use crate::screens::lobby_form::{
     EE_SCREENS_GAME_LE_DISCONNECT, EE_SCREENS_GAME_LE_PLAYER_INFO, EE_SCREENS_GAME_LE_RULE,
     EE_SCREENS_GAME_LE_SAVE_LAST_OPTIONS, EE_SCREENS_GAME_LE_SEND_OPTION, EE_SCREENS_GAME_LE_SET_OPTION,
-    EE_SCREENS_GAME_LE_START_LOADING, EE_SCREENS_GAME_LE_START_PING,
+    EE_SCREENS_GAME_LE_START_LOADING,
 };
 use crate::screens::main_game::{
     EE_SCREENS_GAME_MG_CLEAR_GATE_GHOSTS, EE_SCREENS_GAME_MG_ENTITY_GROUP, EE_SCREENS_GAME_MG_MARK_HIDDEN_MOVED,
@@ -38,11 +37,9 @@ use crate::screens::menus::{
     EE_SCREENS_GAME_START_EDITOR,
 };
 use crate::screens::post_game::{
-    EE_SCREENS_GAME_PGS_ADD_SERIES, EE_SCREENS_GAME_PGS_NEW_MANAGER, EE_SCREENS_GAME_PGS_PROTOCOL,
-    EE_SCREENS_GAME_PGS_SAVE, EE_SCREENS_GAME_PGS_SCI_DELETE, EE_SCREENS_GAME_PGS_SET_PAGE, EE_SCREENS_GAME_PGS_WINDOW,
-    EE_SCREENS_OP_PGS_APPLY_R, EE_SCREENS_OP_PGS_IS_BITMAP, EE_SCREENS_OP_PGS_SET_R,
+    EE_SCREENS_GAME_PGS_PROTOCOL, EE_SCREENS_GAME_PGS_SAVE, EE_SCREENS_GAME_PGS_SCI_DELETE,
+    EE_SCREENS_GAME_PGS_SET_PAGE,
 };
-use crate::screens::post_game_calls;
 use crate::screens::save_load::{
     EE_SCREENS_GAME_OPEN_SAVED_MAIN_FORM, EE_SCREENS_GAME_SAVE_POST, EE_SCREENS_GAME_SAVE_SEND,
 };
@@ -163,32 +160,11 @@ pub(crate) fn call<C: Cpp + ?Sized>(c: &mut C, form: usize, op: u32, a: u32, b: 
             0
         }
         EE_SCREENS_GAME_CAM_COS => c.sc_cam_cos(float(a)).to_bits(),
-        // the diplomacy form's (diplomacy.rs)
-        EE_SCREENS_OP_DS_BUTTON_NUMBER => c.sc_ds_button_number(form, a),
-        EE_SCREENS_OP_DS_LABEL_NUMBER => c.sc_ds_label_number(form, a),
         // the post-game summary's (post_game.rs)
         EE_SCREENS_GAME_PGS_SET_PAGE => {
             c.sc_pgs_set_page(a as i32);
             0
         }
-        EE_SCREENS_OP_PGS_SET_R => {
-            c.sc_pgs_set_r(a, float(b));
-            0
-        }
-        EE_SCREENS_OP_PGS_APPLY_R => {
-            c.sc_pgs_apply_r(form, a);
-            0
-        }
-        EE_SCREENS_GAME_PGS_ADD_SERIES => {
-            post_game_calls::add_series(c, form, a, b);
-            0
-        }
-        EE_SCREENS_GAME_PGS_NEW_MANAGER => {
-            c.sc_pgs_new_manager(form);
-            0
-        }
-        EE_SCREENS_GAME_PGS_WINDOW => post_game_calls::window(c, form, a),
-        EE_SCREENS_OP_PGS_IS_BITMAP => c.sc_pgs_is_bitmap(form, a) as u32,
         EE_SCREENS_GAME_PGS_PROTOCOL => {
             c.sc_pgs_protocol();
             0
@@ -408,10 +384,6 @@ fn root<C: Cpp + ?Sized>(c: &mut C, form: usize, op: u32, a: u32, b: u32) -> Opt
             c.rc_le_save_last_options();
             0
         }
-        EE_SCREENS_GAME_LE_START_PING => {
-            c.rc_le_start_ping();
-            0
-        }
         EE_SCREENS_GAME_LE_RULE => c.rc_le_rule(a, b),
         // the in-game options menu's (main_game_options.rs)
         EE_SCREENS_GAME_GO_REQUEST_PAUSE => {
@@ -524,18 +496,10 @@ mod tests {
             EE_SCREENS_GAME_CAM_RESET_ZOOM,
             EE_SCREENS_GAME_CAM_CHANGED,
             EE_SCREENS_GAME_CAM_SET_ZOOM,
-            EE_SCREENS_OP_DS_BUTTON_NUMBER,
-            EE_SCREENS_OP_DS_LABEL_NUMBER,
             EE_SCREENS_GAME_PGS_SET_PAGE,
-            EE_SCREENS_OP_PGS_SET_R,
-            EE_SCREENS_OP_PGS_APPLY_R,
-            EE_SCREENS_GAME_PGS_NEW_MANAGER,
-            EE_SCREENS_GAME_PGS_WINDOW,
-            EE_SCREENS_OP_PGS_IS_BITMAP,
             EE_SCREENS_GAME_PGS_PROTOCOL,
             EE_SCREENS_GAME_PGS_SCI_DELETE,
             EE_SCREENS_GAME_PGS_SAVE,
-            EE_SCREENS_GAME_PGS_ADD_SERIES,
             EE_SCREENS_GAME_PDCS_PAUSE,
             EE_SCREENS_GAME_DSU_VOLUME,
             EE_SCREENS_GAME_SINGLE,
@@ -593,7 +557,6 @@ mod tests {
             EE_SCREENS_GAME_CAMPAIGN_UPDATE_CHECKSUM,
             EE_SCREENS_GAME_LE_DISCONNECT,
             EE_SCREENS_GAME_LE_SAVE_LAST_OPTIONS,
-            EE_SCREENS_GAME_LE_START_PING,
             EE_SCREENS_GAME_LE_RULE,
             EE_SCREENS_GAME_GO_REQUEST_PAUSE,
             EE_SCREENS_GAME_GO_BRIEFING,

@@ -11,6 +11,7 @@
 use std::collections::BTreeMap;
 
 use super::hud::{CommandFace, PortraitFace, StatusBarDetail, UnitIconBarSnapshot};
+use crate::screens::status_button::CommandTarget;
 use crate::screens::uit_direct::HudStatusButtonState;
 
 /// The status box's bars, icons and colours, cleared on a selection change.
@@ -22,6 +23,8 @@ pub(crate) struct BoxVisuals {
     pub(crate) bar_icons: BTreeMap<u32, usize>,
     /// Bar control -> bar colour code (`1` blue, `2` yellow, `3` green).
     pub(crate) bar_colors: BTreeMap<u32, u8>,
+    /// Current selection's improvement IDs, independent of the two sprite indices.
+    improvements: [Option<i32>; super::hud::CTL_UPGRADE_COUNT],
     /// Improvement button (`69..=77`) -> `(normal icon, pressed icon)`.
     pub(crate) attr_icons: BTreeMap<u32, (Option<usize>, Option<usize>)>,
 }
@@ -31,10 +34,87 @@ pub(crate) struct BoxVisuals {
 pub(crate) struct HudModel {
     /// Line zero by form slot. A missing entry still belongs to the toolkit. An empty line is an explicit clear.
     labels: BTreeMap<u32, String>,
+    /// Bar help changes independently of the selection's icons and persists until the next write.
+    pub(crate) help_ids: BTreeMap<u32, u32>,
+    /// Visibility changes made after the form was loaded. Groups gate, but never erase, a control's own mode.
+    shown: BTreeMap<u32, bool>,
+    groups: BTreeMap<u32, bool>,
+    backgrounds: BTreeMap<u32, bool>,
     commands: BTreeMap<u32, CommandFace>,
+    targets: BTreeMap<u32, CommandTarget>,
+    command_refusals: BTreeMap<u32, u32>,
+    /// Occupancy as of the latest refresh, hotkey or HUD click.
+    pub(crate) saved_groups: [bool; super::hud::CTL_CONTROL_GROUP_COUNT],
     pub(crate) portrait: PortraitFace,
     pub(crate) box_visuals: BoxVisuals,
+    /// The refusal message is throttled by button, across selection changes.
+    refusal_times: [u32; super::hud::CTL_UPGRADE_COUNT],
     pub(crate) icon_bar: UnitIconBarSnapshot,
+    /// Ctrl selects across the whole group, including icons beyond the visible strip.
+    pub(crate) icon_count: usize,
+    pub(crate) icon_selection: crate::screens::icon_bar::IconSelection,
+}
+
+pub(crate) fn record_visible(index: u32, shown: bool) {
+    super::mailbox::mailbox(|m| m.hud.shown.insert(index, shown));
+}
+
+pub(crate) fn record_group(group: u32, enabled: bool) {
+    super::mailbox::mailbox(|m| m.hud.groups.insert(group, enabled));
+}
+
+pub(crate) fn record_background(id: u32, shown: bool) {
+    super::mailbox::mailbox(|m| m.hud.backgrounds.insert(id, shown));
+}
+
+/// Status box slots differ from both the form indices and the order in which the panel binds them.
+pub(crate) fn box_index(slot: i64) -> Option<u32> {
+    use super::hud::*;
+    use crate::screens::status_box::*;
+    match slot {
+        0..=8 => Some(CTL_UPGRADE_FIRST + slot as u32),
+        9..=17 => Some(CTL_STAT_FIRST + (slot - EE_SCREENS_BOX_CTL_LABEL) as u32),
+        EE_SCREENS_BOX_CTL_PORTRAIT => Some(CTL_PORTRAIT),
+        EE_SCREENS_BOX_CTL_NAME => Some(CTL_UNIT_NAME),
+        EE_SCREENS_BOX_CTL_CIV => Some(CTL_CIV_NAME),
+        EE_SCREENS_BOX_CTL_ARMOR_TITLE => Some(41),
+        _ => crate::screens::status_box_calls::bar_control_index(slot),
+    }
+}
+
+/// A saved group's presence decides whether a left click saves the selection or recalls it.
+#[cfg(not(test))]
+pub(crate) fn record_saved_group(group: u32, occupied: bool) {
+    super::mailbox::mailbox(|m| {
+        if let Some(slot) = m.hud.saved_groups.get_mut(group as usize) {
+            *slot = occupied;
+        }
+    });
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct Improvement {
+    pub(crate) attribute: i32,
+    pub(crate) last_message: u32,
+}
+
+/// The editor shares the box. Its writes and the adjacent labels and bars cannot bind HUD buttons.
+#[cfg(not(test))]
+pub(crate) fn record_improvement(ctl: ee_ui::direct::Cpp, slot: i64, attribute: i32) {
+    let Some(form) = ee_ui::direct::with_fields(ctl, |f| f.mForm) else { return };
+    let form = super::form_id_of(form);
+    super::mailbox::mailbox(|m| {
+        if let Some(binding) = m.hud.improvement_slot_mut(form, slot) {
+            *binding = Some(attribute);
+        }
+    });
+}
+
+/// The game status box changes a bar's help when displaying a garrison.
+pub(crate) fn record_bar_help(slot: i64, id: u32) {
+    if let Some(index) = crate::screens::status_box_calls::bar_control_index(slot) {
+        super::mailbox::mailbox(|m| m.hud.help_ids.insert(index, id));
+    }
 }
 
 /// The colour code a bar has before the status box set one (green).
@@ -97,7 +177,7 @@ pub(crate) fn record_portrait(ctl: ee_ui::direct::Cpp) {
     super::mailbox::mailbox(|m| m.hud.portrait = portrait);
 }
 
-/// CopyData has computed all three fields and can publish them together.
+/// Publish at object assignment and again when CopyData updates the icon, dither and count.
 #[cfg(not(test))]
 pub(crate) fn record_command(state: HudStatusButtonState) {
     super::mailbox::mailbox(|m| m.hud.set_command(state));
@@ -105,7 +185,12 @@ pub(crate) fn record_command(state: HudStatusButtonState) {
 
 /// ShowCommands releases the old buttons before binding the selection's commands.
 pub(crate) fn clear_commands() {
-    super::mailbox::mailbox(|m| m.hud.commands.clear());
+    super::mailbox::mailbox(|m| m.hud.clear_commands());
+}
+
+/// Bind on ShowCommands, before the first CopyData. A copied icon alone cannot identify its action.
+pub(crate) fn bind_command(slot: u32, target: CommandTarget) {
+    super::mailbox::mailbox(|m| m.hud.bind_command(slot, target));
 }
 
 /// The main group can change a shown count between CopyData calls.
@@ -114,6 +199,34 @@ pub(crate) fn record_queue_count(slot: u32, count: i32) {
 }
 
 impl HudModel {
+    pub(crate) fn visible(&self, ctl: &super::hud::ControlDef) -> bool {
+        self.shown.get(&ctl.index).copied().unwrap_or(ctl.default_visible)
+            && self.groups.get(&ctl.group).copied().unwrap_or(!matches!(ctl.group, 2 | 8 | 9))
+    }
+
+    pub(crate) fn background_visible(&self, bg: &super::hud::BgDef) -> bool {
+        self.backgrounds.get(&bg.id).copied().unwrap_or(bg.default_visible)
+    }
+
+    fn clear_commands(&mut self) {
+        self.commands.clear();
+        self.targets.clear();
+    }
+
+    fn bind_command(&mut self, slot: u32, target: CommandTarget) {
+        if let Some(slot) = command_slot(super::hud::FORM_MAIN_GAME, slot) {
+            self.targets.insert(slot, target);
+        }
+    }
+
+    pub(crate) fn command_input(&self, slot: u32) -> Option<(CommandTarget, u32)> {
+        Some((*self.targets.get(&slot)?, self.command_refusals.get(&slot).copied().unwrap_or_default()))
+    }
+
+    pub(crate) fn command_refused(&mut self, slot: u32, time: u32) {
+        self.command_refusals.insert(slot, time);
+    }
+
     fn set_command(&mut self, state: HudStatusButtonState) {
         if let Some(slot) = state.hud_slot {
             self.commands.insert(slot, state.into());
@@ -149,9 +262,29 @@ impl HudModel {
     }
 
     /// The status box can change an icon or colour independently of a value write.
-    pub(crate) fn bar_visuals(&self, control: u32, detail: &mut StatusBarDetail) {
+    fn bar_visuals(&self, control: u32, detail: &mut StatusBarDetail) {
         detail.icon_index = self.box_visuals.bar_icons.get(&control).copied();
         detail.color_code = self.box_visuals.bar_colors.get(&control).copied().unwrap_or(DEFAULT_BAR_COLOR);
+    }
+
+    fn improvement_slot_mut(&mut self, form: u32, slot: i64) -> Option<&mut Option<i32>> {
+        if form != super::hud::FORM_MAIN_GAME {
+            return None;
+        }
+        self.box_visuals.improvements.get_mut(usize::try_from(slot).ok()?)
+    }
+
+    pub(crate) fn improvement(&self, control: u32) -> Option<Improvement> {
+        let slot = control.checked_sub(super::hud::CTL_UPGRADE_FIRST)? as usize;
+        let attribute = (*self.box_visuals.improvements.get(slot)?)?;
+        Some(Improvement { attribute, last_message: self.refusal_times[slot] })
+    }
+
+    pub(crate) fn record_refusal(&mut self, control: u32, time: u32) {
+        let Some(slot) = control.checked_sub(super::hud::CTL_UPGRADE_FIRST) else { return };
+        if let Some(value) = self.refusal_times.get_mut(slot as usize) {
+            *value = time;
+        }
     }
 
     /// Improvement button `control`'s `(normal, pressed)` icons.

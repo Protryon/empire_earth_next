@@ -297,12 +297,6 @@ pub(crate) fn call<C: Cpp + ?Sized>(c: &mut C, form: usize, op: u32, a: u32, b: 
             }
             close as u32
         }
-        EE_SCREENS_GAME_LE_WON_LEAVE => {
-            if c.won_net() != 0 {
-                c.won_leave_room();
-            }
-            0
-        }
         EE_SCREENS_GAME_LE_START_SERVER => {
             // Start: the server closed to new players (WON's game told the humans and players), its transfers reset
             c.won_info_reset();

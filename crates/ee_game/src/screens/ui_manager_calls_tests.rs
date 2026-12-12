@@ -12,20 +12,6 @@ fn not_moved_ops_go_to_the_host() {
 }
 
 #[test]
-fn register_and_save_event() {
-    let mut f = Fake::default();
-    f.answer("um_call_manager", &[7, 7]).answer("screen_event_new", &[9]);
-    call(&mut f, CALL, EE_SCREENS_UM_OP_REGISTER, 0, 0);
-    call(&mut f, CALL, EE_SCREENS_UM_OP_SAVE_EVENT, 0, 0);
-    assert_eq!(
-        f.calls(),
-        "um_call_manager(48)\num_register_game_event(7)\num_register_wns_event(7)\num_register_form_event(7)\n\
-         um_call_manager(48)\num_clear_u138(7)\nscreen_event_new(769)\num_save_form_set_activate(7, 9)\n\
-         event_dereference(9)"
-    );
-}
-
-#[test]
 fn the_editor_start_cases() {
     let mut f = Fake::default();
     f.answer("comms_present", &[1, 0]);
@@ -85,18 +71,34 @@ fn the_keys() {
 #[test]
 fn the_event_factories() {
     let mut f = Fake::default();
-    assert_eq!(wns_event(&mut f, EE_SCREENS_UMC_WNS_CANCEL + 1), 0);
-    f.answer("um_new_wns_cancel", &[4]);
-    assert_eq!(wns_event(&mut f, EE_SCREENS_UMC_WNS_CANCEL), 4);
-    // an id no factory knows: the screen event factory's answer for code 0
-    let mut f = Fake::default();
-    f.answer("form_manager", &[2]).answer("screen_event_new", &[0]);
-    assert_eq!(game_event(&mut f, 1, 0xffff_ff00), 0);
-    assert_eq!(f.log[0], "form_manager(1)");
-    assert!(f.log.last().unwrap().starts_with("screen_event_new("));
-    let mut f = Fake::default();
-    form_event(&mut f, 0xffff_ff00);
-    assert!(f.calls().starts_with("screen_event_new("));
+    for id in [15, 0xffff_ff00] {
+        assert_eq!(game_event(&mut f, id), 0);
+    }
+    for id in [1, 0xffff_ff00] {
+        assert_eq!(form_event(&mut f, id), 0);
+    }
+    assert!(f.log.is_empty());
+    f.answer("um_new_wns_cancel", &[4]).answer("um_new_wns_open", &[5]).answer("um_new_load_unit", &[6]);
+    assert_eq!(game_event(&mut f, EE_SCREENS_UMC_WNS_CANCEL), 4);
+    assert_eq!(form_event(&mut f, 8), 5);
+    assert_eq!(game_event(&mut f, 27), 6);
+}
+
+#[test]
+fn toolkit_events_match_remaining_database_controls() {
+    use crate::screens::factories::{control_event_for, toolkit_control_event_for};
+
+    let db = crate::iced_ui::ui_db::UiDb::repo();
+    for form in 0..40 {
+        for control in db.controls_of(form) {
+            for event in db.control_events_at(form, control.form_index) {
+                let id = event.event_id;
+                let expected =
+                    if crate::iced_ui::creates_toolkit_form(form) { control_event_for(id, false, false) } else { 0 };
+                assert_eq!(toolkit_control_event_for(id), expected, "form {form}, event {id}");
+            }
+        }
+    }
 }
 
 #[test]
@@ -131,6 +133,22 @@ fn the_generic_background() {
 }
 
 #[test]
+fn model_backed_forms_skip_control_layout_and_background_lookup() {
+    for id in [3, 4, 25, 26] {
+        let mut f = Fake::default();
+        f.answer("ct_form_id", &[id])
+            .answer("bt_form_id", &[id])
+            .answer("bt_type", &[EE_SCREENS_UMC_BACKGROUND_GENERIC as i64]);
+        assert_eq!(create_control(&mut f, 1, 2), 0);
+        assert_eq!(create_background(&mut f, 1, 2), 0);
+        assert_eq!(f.calls(), "ct_form_id(2)\nbt_type(2)\nbt_form_id(2)");
+    }
+    let mut f = Fake::default();
+    assert_eq!(create_control(&mut f, 1, 2), 0);
+    assert_eq!(f.calls(), "ct_form_id(2)\num_form_by_id(1, 0)");
+}
+
+#[test]
 fn the_user_defined_controls() {
     let mut f = Fake::default();
     f.answer("um_form_by_id", &[6]).answer("um_window_width", &[800]).answer("um_window_height", &[600]);
@@ -145,15 +163,16 @@ fn the_user_defined_controls() {
          ct_pressed_bitmap(2, 6)\num_button_set_pressed(20, 22)\num_bitmap_dereference(22)\num_button_control(20)\n\
          um_strings_clear()"
     );
+    // Neither retired type should allocate a control even on a live toolkit form.
+    for kind in [EE_SCREENS_UMC_PGS_LINE_GRAPH, EE_SCREENS_UMC_PING] {
+        let mut f = Fake::default();
+        f.answer("um_form_by_id", &[6]).answer("form_exclusive_coords", &[1]).answer("ct_type", &[kind as i64]);
+        assert_eq!(create_control(&mut f, 1, 2), 0);
+        assert!(f.calls().contains("um_parent_set(0.0, 0.0, 0.0, 0.0)\n"));
+        assert!(f.calls().ends_with("ct_type(2)\num_strings_clear()"));
+    }
     let mut f = Fake::default();
-    f.answer("form_exclusive_coords", &[1]).answer("ct_type", &[EE_SCREENS_UMC_PGS_LINE_GRAPH as i64]);
-    f.answer("ct_new_pgs_graph", &[30]);
-    assert_eq!(create_control(&mut f, 1, 2), 30);
-    assert!(f.calls().contains("um_parent_set(0.0, 0.0, 0.0, 0.0)\n"));
-    assert!(f
-        .calls()
-        .contains("ct_new_pgs_graph(2, 0)\nct_graph_font(30, 2)\nct_graph_font_color(30, 2)\num_strings_clear()"));
-    let mut f = Fake::default();
+    f.answer("um_form_by_id", &[6]);
     f.answer("ct_type", &[0]);
     assert_eq!(create_control(&mut f, 1, 2), 0);
 }

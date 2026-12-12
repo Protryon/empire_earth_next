@@ -15,6 +15,7 @@
 //! Pure safe Rust, generic over [`ee_iced::UiRenderer`] for both `iced_wgpu` and `iced_tiny_skia`,
 //! dispatching strictly through `screens::scenario_editor_ffi` and safe toolkit control triggers (never `with_world_mut`).
 
+use crate::screens::editor_area::{AreaMode, TriggerArea};
 use std::collections::BTreeMap;
 
 use ee_iced::{
@@ -37,10 +38,9 @@ use crate::screens::editor_players::{
     EE_SCREENS_SEPL_IDS_UNIT_TYPES,
 };
 use crate::screens::scenario_editor::{
-    EE_SCREENS_SE_ALPHA_SORT, EE_SCREENS_SE_AREA_CHECK, EE_SCREENS_SE_CENTER_CAMERA_ON_AREA,
-    EE_SCREENS_SE_DEC_PRIORITY, EE_SCREENS_SE_DELETE_ENTRY, EE_SCREENS_SE_DUPLICATE_ENTRY, EE_SCREENS_SE_FIND_TEXT,
-    EE_SCREENS_SE_INC_PRIORITY, EE_SCREENS_SE_NEW_ENTRY, EE_SCREENS_SE_NEW_PLAYER, EE_SCREENS_SE_OPEN_CIV_BUILDER,
-    EE_SCREENS_SE_SHOW_TAB,
+    EE_SCREENS_SE_ALPHA_SORT, EE_SCREENS_SE_CENTER_CAMERA_ON_AREA, EE_SCREENS_SE_DEC_PRIORITY,
+    EE_SCREENS_SE_DELETE_ENTRY, EE_SCREENS_SE_DUPLICATE_ENTRY, EE_SCREENS_SE_FIND_TEXT, EE_SCREENS_SE_INC_PRIORITY,
+    EE_SCREENS_SE_NEW_ENTRY, EE_SCREENS_SE_NEW_PLAYER, EE_SCREENS_SE_OPEN_CIV_BUILDER, EE_SCREENS_SE_SHOW_TAB,
 };
 use help::HelpPopup;
 
@@ -115,11 +115,6 @@ pub const CTL_TECH_DISABLED_LIST: u32 = 0x155;
 pub const CTL_TECH_SELECT_BASE: u32 = 0x156;
 pub const CTL_TECH_DISPLAY_EPOCH: u32 = 0x15e;
 pub const CTL_UNIT_LIST: u32 = 0x3f1;
-pub const CTL_AREA_ENTRY_LIST: u32 = 0x7da;
-pub const CTL_AREA_NAME_EDIT: u32 = 0x7db;
-pub const CTL_AREA_NAME_LABEL: u32 = 0x7dc;
-pub const CTL_AREA_MODE_COMBO: u32 = 0x898;
-pub const CTL_AREA_CENTER_BTN: u32 = 0x89a;
 pub const CTL_INSTR_MAP_LABEL: u32 = 0x44c;
 pub const CTL_INSTR_MAP_FILES: u32 = 0x44d;
 pub const CTL_INSTR_MOVIE_LABEL: u32 = 0x44e;
@@ -307,22 +302,6 @@ impl DiplomaticStance {
     }
 }
 
-/// Area selection mode (`editor_area.rs`: rectangular area vs town tile anchor).
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum AreaMode {
-    Rectangle,
-    TownTile,
-}
-
-impl AreaMode {
-    pub const fn string_id(self) -> u32 {
-        match self {
-            AreaMode::Rectangle => IDS_SELECT_RECT_AREA,
-            AreaMode::TownTile => IDS_SELECT_TOWN_TILE,
-        }
-    }
-}
-
 /// Read-only host interface for populating an [`EditorSubscreensScreen`] [`Snapshot`].
 pub trait EditorSubscreensHost {
     fn string(&mut self, id: u32) -> String;
@@ -361,8 +340,14 @@ pub trait EditorSubscreensHost {
     fn player_color_rgb(&mut self, _player_idx: usize) -> [u8; 3] {
         [0, 0, 0]
     }
-    fn area_state(&mut self) -> ([f32; 4], [f32; 2], u32) {
-        ([0.0; 4], [0.0; 2], 0)
+    fn trigger_draft(&mut self) -> crate::screens::editor_tscreen::TriggerDraft {
+        Default::default()
+    }
+    fn trigger_entries(&mut self) -> crate::screens::editor_tscreen::TriggerEntries {
+        crate::screens::editor_tscreen::TriggerEntries::default()
+    }
+    fn area_state(&mut self) -> TriggerArea {
+        TriggerArea::default()
     }
     /// The editor form's help label as the toolkit shows it (none while hidden).
     fn help_popup(&mut self) -> Option<HelpPopup> {
@@ -894,39 +879,23 @@ impl Snapshot {
             }
         }
 
-        let area_mode =
-            if host.list_selection(CTL_AREA_MODE_COMBO) == Some(1) { AreaMode::TownTile } else { AreaMode::Rectangle };
-        let area_mode_lines = host.list_lines(CTL_AREA_MODE_COMBO);
-        let area_mode_labels = [
-            area_mode_lines
-                .first()
-                .filter(|s| !s.is_empty())
-                .cloned()
-                .unwrap_or_else(|| tr(host, AreaMode::Rectangle.string_id())),
-            area_mode_lines
-                .get(1)
-                .filter(|s| !s.is_empty())
-                .cloned()
-                .unwrap_or_else(|| tr(host, AreaMode::TownTile.string_id())),
-        ];
+        let area = host.area_state();
+        let area_mode = area.mode;
+        let area_mode_labels = [tr(host, IDS_SELECT_RECT_AREA), tr(host, IDS_SELECT_TOWN_TILE)];
         let area_list_labels = [tr(host, IDS_AREA_NEW), tr(host, IDS_AREA_DUPLICATE), tr(host, IDS_AREA_DELETE)];
         let area_sort_labels = [tr(host, IDS_UP), tr(host, IDS_DOWN), tr(host, IDS_SORT)];
-        let area_center_label = ctl_or_str(host, CTL_AREA_CENTER_BTN, IDS_CENTER_CAMERA_ON_AREA);
-        let areas_tree: Vec<TreeNode> = host
-            .list_lines(CTL_AREA_ENTRY_LIST)
-            .into_iter()
-            .enumerate()
-            .map(|(i, name)| TreeNode::leaf(i as u32 + 1, name))
-            .collect();
-        let selected_area =
-            host.list_selection(CTL_AREA_ENTRY_LIST).filter(|&i| i < areas_tree.len()).map(|i| i as u32 + 1);
-        let (area_rect, area_point, area_flags) = host.area_state();
+        let area_center_label = tr(host, IDS_CENTER_CAMERA_ON_AREA);
+        let entries = host.trigger_entries();
+        let areas_tree: Vec<TreeNode> =
+            entries.names.iter().enumerate().map(|(i, name)| TreeNode::leaf(i as u32 + 1, name.clone())).collect();
+        let selected_area = entries.selected.filter(|&i| (i as usize) < areas_tree.len()).map(|i| i + 1);
+        let (area_rect, area_point) = (area.rectangle, area.point);
         let mut area_props = vec![PropertyRow {
             id: 1,
-            label: ctl_or_str(host, CTL_AREA_NAME_LABEL, IDS_AREA_NAME),
-            value: PropertyValue::Text(host.label_text(CTL_AREA_NAME_EDIT)),
+            label: tr(host, IDS_AREA_NAME),
+            value: PropertyValue::Text(String::from_utf8_lossy(&host.trigger_draft().name).into_owned()),
         }];
-        if (area_flags & 2) != 0 {
+        if area.has_rectangle {
             area_props.extend([
                 PropertyRow {
                     id: 2,
@@ -949,7 +918,7 @@ impl Snapshot {
                     value: PropertyValue::Number { value: area_rect[3].round() as i32, min: 0, max: 400, step: 1 },
                 },
             ]);
-        } else if (area_flags & 4) != 0 {
+        } else if area.has_point {
             area_props.extend([
                 PropertyRow {
                     id: 2,
@@ -1187,35 +1156,60 @@ impl Assets {
 /// Actions dispatched from [`EditorSubscreensScreen::update`] to the UI thread (pure safe Rust, never `with_world_mut`).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Action {
+    ChooseEntry(u32),
+    SetAreaMode(AreaMode),
     /// Dispatch a scenario editor screen event through `screens::scenario_editor_ffi::dispatch`.
     ScenarioEvent(u32),
     /// Trigger a toolkit control's `ButtonUp` on the live `EEUIFScenarioEditor` form.
     TriggerControl(u32),
     /// Select a line in a toolkit list box / combo box control on the live `EEUIFScenarioEditor` form.
-    SelectListLine { control: u32, line: usize },
+    SelectListLine {
+        control: u32,
+        line: usize,
+    },
     /// Select a player on the live `EEUIFScenarioEditor` form.
     SelectPlayer(usize),
     /// Commit line `line` of the toolkit combo box `control` as a click on it in the open list does
     /// (`UIComboBox`'s commit: its selection, then its `ChangeSelection` and the selection-changed trigger, so the
     /// start epoch keeps the end epoch at or after it and the max players box sets the player count).
-    CommitComboLine { control: u32, line: usize },
+    CommitComboLine {
+        control: u32,
+        line: usize,
+    },
     /// Set the text of the toolkit edit box `control` (a Players cell: the tab stores its edits when it is left).
-    SetEditText { control: u32, text: String },
+    SetEditText {
+        control: u32,
+        text: String,
+    },
     /// The toolkit slider `control`'s thumb dragged to the design point (`x`, `y`) (`EeUiSliderCall::DragTo`: the
     /// value, its trigger and the count label's update are the slider's).
-    SliderDragTo { control: u32, x: i32, y: i32 },
+    SliderDragTo {
+        control: u32,
+        x: i32,
+        y: i32,
+    },
     /// A click on the toolkit slider `control`'s track released at (`x`, `y`): a page toward it
     /// (`EeUiSliderCall::ButtonUpAt`).
-    SliderReleaseAt { control: u32, x: i32, y: i32 },
+    SliderReleaseAt {
+        control: u32,
+        x: i32,
+        y: i32,
+    },
     /// The player colour button `control` clicked: the next colour, or the previous (`back`: a right click).
-    CycleColor { control: u32, back: bool },
+    CycleColor {
+        control: u32,
+        back: bool,
+    },
     /// Enter in the toolkit edit box `control` (its `ProcessEnterKey`: a line break in a text box, then the box's
     /// Enter event, the `///` text lookup).
     EnterKey(u32),
     /// A list's scroll bar or wheel input on the toolkit's bar.
     ListScroll(scroll::ListScrollCall),
     /// The toolkit form's mouse location set to the design point (`UIForm::UpdateMouseLocation`).
-    PointerAt { x: i32, y: i32 },
+    PointerAt {
+        x: i32,
+        y: i32,
+    },
 }
 
 /// Messages produced by [`EditorSubscreensScreen`] widgets.
@@ -1572,11 +1566,11 @@ impl EditorSubscreensScreen {
             }
             Message::SelectAreaMode(mode) => {
                 self.snapshot.area_mode = mode;
-                vec![Action::ScenarioEvent(EE_SCREENS_SE_AREA_CHECK)]
+                vec![Action::SetAreaMode(mode)]
             }
             Message::AreaTreeSelect(id) => {
                 self.snapshot.selected_area = Some(id);
-                Vec::new()
+                vec![Action::ChooseEntry(id.saturating_sub(1))]
             }
             Message::AreaTreeToggle(id) => {
                 toggle_tree_node(&mut self.snapshot.areas_tree, id);

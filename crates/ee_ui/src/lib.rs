@@ -27,9 +27,9 @@ pub mod cutoff;
 pub mod direct;
 pub(crate) mod draw;
 pub mod draw2d;
-pub(crate) mod edit;
+pub(crate) use ee_base::plat_ui::edit;
 pub(crate) mod edit_draw;
-pub(crate) mod edit_keys;
+pub(crate) use ee_base::plat_ui::edit_keys;
 pub mod editobj;
 pub(crate) mod entity_group;
 pub(crate) mod event;
@@ -41,14 +41,17 @@ pub mod fonttableobj;
 pub(crate) mod form;
 pub(crate) mod form_state;
 pub mod formobj;
-pub(crate) mod graph;
+// The old graph algorithms and object are kept only for the original host replays.
+#[cfg(test)]
+mod graph;
+#[cfg(test)]
 pub mod graphobj;
 pub mod groupobj;
 pub(crate) use ee_base::input::hotkey;
 pub(crate) use ee_base::input::hotkeyobj;
 pub mod iced_forms;
 pub mod ids;
-pub(crate) mod label_fit;
+pub(crate) use ee_base::plat_ui::label_fit;
 pub mod labelobj;
 pub mod layout;
 pub(crate) mod list;
@@ -67,7 +70,6 @@ pub mod lle_make {
     use core::ffi::c_void;
     use ee_render::ge::cppobj::CppUWideString;
 
-    use crate::graphobj::{EeUiGraphFormatFn, EeUiGraphKind};
     use crate::ids::UIControlType;
     use crate::listobj::{EeUiLineOps, EeUiList, EeUiListKind};
     use crate::lle_control::RustControlHead;
@@ -154,18 +156,6 @@ pub mod lle_make {
         unreachable!()
     }
     #[allow(clippy::too_many_arguments)]
-    pub unsafe fn make_graph(
-        _: u32,
-        _: UiRect,
-        _: *mut c_void,
-        _: u32,
-        _: u32,
-        _: EeUiGraphKind,
-        _: EeUiGraphFormatFn,
-    ) -> *mut c_void {
-        unreachable!()
-    }
-    #[allow(clippy::too_many_arguments)]
     pub unsafe fn make_tristate(
         _: u32,
         _: *const c_void,
@@ -195,20 +185,19 @@ pub mod managerobj;
 pub mod mediaobj;
 pub(crate) mod mouse;
 pub mod obj;
-pub mod rect;
-pub(crate) mod scrollbar;
+pub use ee_base::plat_ui::rect;
+pub(crate) use ee_base::plat_ui::scrollbar;
 pub mod scrollbarobj;
 pub(crate) mod scrolling;
-pub(crate) mod slider;
+pub(crate) use ee_base::plat_ui::slider;
 pub mod slider_change;
 pub mod sliderobj;
 pub(crate) mod status;
 pub mod statusobj;
 pub mod tableobj;
-pub mod text;
-pub mod text_box;
+pub use ee_base::plat_ui::text;
 pub(crate) mod variantobj;
-pub mod wrap;
+pub use ee_base::plat_ui::wrap;
 
 // imports the C++ controls' and form's mouse calls (UIControl.cpp, UIForm.cpp), absent from a test binary
 #[cfg(not(test))]
@@ -216,6 +205,5 @@ pub mod mouse_ffi;
 // imports the C++ scrolling label's members, timers and lines (UITLScrolling.cpp), absent from a test binary
 // imports the C++ text measuring (UITextLabel.cpp)
 
-pub use controls_table::font_scales_to_window;
 pub use layout::{Edge, Layout};
 pub use rect::{float_to_long, UiPoint, UiRect};

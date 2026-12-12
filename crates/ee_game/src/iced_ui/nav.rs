@@ -318,6 +318,21 @@ impl Model {
         self.lists.contains_key(&control)
     }
 
+    /// File names and the selected row for a single snapshot, without packing row numbers into a form op.
+    pub(crate) fn file_list(&self, control: u32) -> (Vec<String>, Option<usize>) {
+        let Some(list) = self.lists.get(&control) else { return Default::default() };
+        let files = list.lines.iter().map(|line| String::from_utf8_lossy(line).into_owned()).collect();
+        let selected = list.selection.map(|row| row as usize).filter(|&row| row < list.lines.len());
+        (files, selected)
+    }
+
+    /// Campaign and scenario lists default to their first row when the list has just been populated.
+    pub(crate) fn campaign_list(&self, control: u32) -> (Vec<String>, Option<usize>) {
+        let (rows, selected) = self.file_list(control);
+        let selected = (!rows.is_empty()).then_some(selected.unwrap_or(0));
+        (rows, selected)
+    }
+
     /// The lines of list `control`.
     pub(crate) fn list_lines(&self, control: u32) -> Vec<Vec<u8>> {
         self.lists.get(&control).map(|l| l.lines.clone()).unwrap_or_default()
@@ -717,17 +732,17 @@ impl Nav {
             .iter()
             .rev()
             .filter(|e| toolkit.starts_with(&e.under) && toolkit[e.under.len()..].iter().all(|&f| !covers(f)));
-        // Modal boxes occupy the same rectangle. The stack keeps every request, while
-        // the graphics thread draws only the foremost modal above the underlying screen.
-        let mut modal_visible = false;
+        // Only the foremost screen in each graphics layer supplies its snapshot. In
+        // particular, a builder dialog includes its own builder background. Publishing
+        // both lets the renderer take the bare builder snapshot between the two writes.
+        let mut visible = super::ScreenSet::default();
         for e in live {
-            if e.screen == ScreenId::ModalDialog {
-                if modal_visible {
-                    continue;
-                }
-                modal_visible = true;
+            if !visible.contains(e.screen) {
+                visible.insert(e.screen);
+                drawn.push((e.screen, e.under.len()));
             }
-            drawn.push((e.screen, e.under.len()));
+            // A full-screen entry still covers lower layers even when its dialog
+            // already supplied the snapshot for this layer.
             if e.screen.toolkit_form().is_none_or(covers) {
                 break;
             }

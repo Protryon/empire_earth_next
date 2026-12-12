@@ -281,17 +281,13 @@ pub(crate) fn hud_op(ctl: *mut c_void, op: u32, a: i64, f: &[f32]) -> Option<i64
 
 // ---- the shells' host cases (`ee_screenscpp_shell`)
 
-/// `ee_screenscpp_shell`'s cases on a toolkit combo box, slider, label or button, the mouse, the sound manager and
+/// `ee_screenscpp_shell`'s cases on a toolkit combo box or button, the mouse, the sound manager and
 /// the world's current player, answered here; `None` for the C++ host's other cases.
 pub(crate) fn shell_case(c: usize, op: u32, a: i64, b: i64, f: &[f32; 4]) -> Option<i64> {
-    use crate::screens::shells::{
-        EE_SCREENS_SH_DELETE_ALL, EE_SCREENS_SH_LABEL_NUMBER, EE_SCREENS_SH_SET_SELECTION, EE_SCREENS_SH_SLIDER_MAX,
-        EE_SCREENS_SH_SLIDER_VALUE,
-    };
+    use crate::screens::shells::{EE_SCREENS_SH_DELETE_ALL, EE_SCREENS_SH_SET_SELECTION};
     use crate::screens::shells_editor::EE_SCREENS_SH_BUTTON_TEXT_BYTES;
     use crate::screens::shells_paint::EE_SCREENS_SH_MOUSE_BOUNDS;
     use crate::screens::shells_saved::{EE_SCREENS_SH_SG_PLAY, EE_SCREENS_SH_SG_PLAYER};
-    use ee_ui::sliderobj::EeUiSliderCall as Sl;
     let c = ui(c);
     Some(match op {
         EE_SCREENS_SH_SET_SELECTION => {
@@ -300,15 +296,6 @@ pub(crate) fn shell_case(c: usize, op: u32, a: i64, b: i64, f: &[f32; 4]) -> Opt
         }
         EE_SCREENS_SH_DELETE_ALL => {
             direct::combo_call(c, Co::DeleteAllEntries, 0, 0);
-            0
-        }
-        EE_SCREENS_SH_SLIDER_VALUE => direct::slider_call(c, Sl::CurrentRangeValue, 0, 0).unwrap_or(0) as u32 as i64,
-        EE_SCREENS_SH_SLIDER_MAX => direct::slider_call(c, Sl::MaxRange, 0, 0).unwrap_or(0) as i32 as i64,
-        // the form's control by id, a label: SetText(long)
-        EE_SCREENS_SH_LABEL_NUMBER => {
-            let form = direct::with_fields(c, |r| r.mForm).unwrap_or(core::ptr::null_mut());
-            let label = direct::form_call(form, ee_ui::formobj::EeUiFormCall::ControlById, a as u32 as isize, 0);
-            crate::screens::hud_direct::label_set_long(label as Cpp, b as i32);
             0
         }
         EE_SCREENS_SH_BUTTON_TEXT_BYTES => {
@@ -984,9 +971,11 @@ fn display_mode(c: Cpp, mode: i64) {
 }
 pub(crate) fn mg_hide(group: usize, control: u32) {
     display_mode(mg_control_of(group, control), crate::screens::hud_ctl::EE_SCREENS_HC_HIDDEN);
+    crate::iced_ui::hud_model::record_visible(control, false);
 }
 pub(crate) fn mg_show(group: usize, control: u32) {
     display_mode(mg_control_of(group, control), crate::screens::hud_ctl::EE_SCREENS_HC_SHOWN);
+    crate::iced_ui::hud_model::record_visible(control, true);
 }
 pub(crate) fn mg_control(group: usize, control: u32) -> usize {
     mg_control_of(group, control) as usize
@@ -1073,7 +1062,7 @@ pub(crate) fn uim_delete_dialog(dialog: usize) {
 // ---- the call records' held texts: a system chat line, the length, the suffix
 
 /// `gUserInterface->AddChatLogEntry(text, 0)` (a white system line, posted).
-fn chat_line(t: &[u8]) {
+pub(crate) fn chat_line(t: &[u8]) {
     crate::screens::es_direct::add_chat_log(EeScreensShimText { ptr: t.as_ptr(), len: t.len() }, 0);
 }
 pub(crate) fn upx_chat(call: usize, _a: i64, _b: i64) {

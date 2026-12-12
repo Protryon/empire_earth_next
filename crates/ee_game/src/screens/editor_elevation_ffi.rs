@@ -27,18 +27,15 @@ impl SeplHost for Host {
 
 use std::sync::Arc;
 
-/// `EEUIFSEElevation`'s constructor: every control made on `form` from the control index `*index` (advanced), the
-/// paint area over the form's edge `scroll` and `brushes`. Freed by `ee_screens_seel_free`.
-pub fn ee_screens_seel_new(
-    form: *mut c_void,
-    scroll: *mut c_void,
-    brushes: *mut c_void,
-    index: &mut u32,
-) -> Arc<ElevationTab> {
-    Arc::new(ElevationTab::new(&mut Host, form as usize, scroll as usize, brushes as usize, index))
+/// Add the world canvas and reserve logical form indices for the iced controls.
+pub fn ee_screens_seel_new(form: *mut c_void, scroll: *mut c_void, index: &mut u32) -> Arc<ElevationTab> {
+    let canvas = ElevationTab::canvas(&mut Host, form as usize, scroll as usize, index);
+    super::editor_form_ffi::building_model(form as usize).lock().elevation_start = Some(*index);
+    *index += super::editor_elevation::ElevationRow::ALL.len() as u32;
+    Arc::new(canvas)
 }
 
-/// The destructor: every control deleted (the original's order), the object freed.
+/// Remove the world canvas.
 pub fn ee_screens_seel_free(tab: &ElevationTab) {
     tab.destroy(&mut Host);
 }

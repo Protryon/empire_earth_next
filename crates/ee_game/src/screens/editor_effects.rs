@@ -189,8 +189,6 @@ pub const EE_SCREENS_SEET_OP_CONTROLS_FREE: u32 = 84;
 pub const EE_SCREENS_SEET_OP_ENTRY: u32 = 85;
 /// The conditions' / effects' list operation i2 (`EE_SCREENS_SEOB_SM_*`) on the entry i3.
 pub const EE_SCREENS_SEET_OP_LIST: u32 = 86;
-/// The user conditions' / effects' names into the `std::vector<UWideString>` p1.
-pub const EE_SCREENS_SEET_OP_GET_NAMES: u32 = 87;
 /// The trigger tab's i2 (`EE_SCREENS_SEET_TS_*`).
 pub const EE_SCREENS_SEET_OP_TSCREEN: u32 = 88;
 /// The trigger tab's description box's whole text into p2 (capacity i1) / set to the i2 bytes at p2.
@@ -783,9 +781,6 @@ impl<H: SeplHost + ?Sized, F> Fx<'_, H, F> {
     /// The list operation `op` (`EE_SCREENS_SEOB_SM_*`) on the entry `k`.
     pub(crate) fn list(&mut self, op: i32, k: i32) {
         self.op(EE_SCREENS_SEET_OP_LIST, 0, 0, op, k);
-    }
-    pub(crate) fn get_names(&mut self, names: usize) {
-        self.call(EE_SCREENS_SEET_OP_GET_NAMES, [names, 0], [0; 4], [0.0; 4]);
     }
     pub(crate) fn tscreen(&mut self, what: i32) {
         self.op(EE_SCREENS_SEET_OP_TSCREEN, 0, 0, what, 0);
