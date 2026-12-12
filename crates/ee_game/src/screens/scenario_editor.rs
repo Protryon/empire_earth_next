@@ -29,9 +29,11 @@ pub const EE_SCREENS_SE_OBJECT_UNIT_SELECT: u32 = 0x240d;
 pub const EE_SCREENS_SE_AREA_CHECK: u32 = 0x240e;
 pub const EE_SCREENS_SE_CENTER_CAMERA_ON_AREA: u32 = 0x240f;
 /// The condition and effect screens' type and action combo boxes.
+#[cfg(test)]
 pub const EE_SCREENS_SE_CHANGE_CONDITION_TYPE: u32 = 0x2410;
 /// The player-attribute condition's radios (`EESETSCTPlayerResource`'s event; its `Load` also runs it).
 pub const EE_SCREENS_SE_CONDITION_PLAYER_RESOURCE: u32 = 0x2417;
+#[cfg(test)]
 pub const EE_SCREENS_SE_CHANGE_EFFECT_TYPE: u32 = 0x2411;
 pub const EE_SCREENS_SE_CHANGE_EFFECT_ACTION: u32 = 0x2412;
 /// The trigger screen (`EESETSTrigger`): an and/or combo box, the condition timer's check box, the pairs' back and
@@ -105,8 +107,10 @@ pub const EE_SCREENS_SE_OP_AREA_CENTER: u32 = 18;
 /// A centre-camera action on the kept centre (each coordinate truncated to an integer).
 pub const EE_SCREENS_SE_OP_CENTER_ON_AREA: u32 = 19;
 /// The condition screen's `ChangeConditionType`.
+#[cfg(test)]
 pub const EE_SCREENS_SE_OP_CONDITION_TYPE: u32 = 20;
 /// The effect screen's `ChangeEffectType`.
+#[cfg(test)]
 pub const EE_SCREENS_SE_OP_EFFECT_TYPE: u32 = 21;
 /// The effect screen's `ChangeEffectAction`.
 pub const EE_SCREENS_SE_OP_EFFECT_ACTION: u32 = 22;
@@ -261,6 +265,7 @@ pub fn dispatch(h: &mut dyn SeHost, event: u32) -> Option<i32> {
                 h.call(EE_SCREENS_SE_OP_CENTER_ON_AREA, 0, 0);
             }
         }
+        #[cfg(test)]
         EE_SCREENS_SE_CHANGE_CONDITION_TYPE => {
             h.call(EE_SCREENS_SE_OP_CONDITION_TYPE, 0, 0);
         }
@@ -272,6 +277,7 @@ pub fn dispatch(h: &mut dyn SeHost, event: u32) -> Option<i32> {
             h.call(EE_SCREENS_SE_OP_SHOW, SE_CONDITION_OTHER_PLAYER, b);
             h.call(EE_SCREENS_SE_OP_SHOW, SE_CONDITION_OTHER_ATTRIBUTE, b);
         }
+        #[cfg(test)]
         EE_SCREENS_SE_CHANGE_EFFECT_TYPE => {
             h.call(EE_SCREENS_SE_OP_EFFECT_TYPE, 0, 0);
         }

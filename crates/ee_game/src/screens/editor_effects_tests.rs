@@ -153,18 +153,12 @@ fn ops(m: &Mock, op: u32) -> Vec<[i32; 4]> {
 }
 
 #[test]
-fn no_effect_hides_and_shows_the_entry_controls() {
+fn no_effect_never_touches_form_controls() {
     let (mut m, mut e) = (Mock::default(), EeScenarioEffectFields::default());
     let types = run(&mut m, &mut e, EffectTypes::new);
     m.log.clear();
     run(&mut m, &mut e, |c| types.call(c, 0, EE_SCREENS_SEET_SHOW));
-    let shown: Vec<_> = ops(&m, EE_SCREENS_SEET_OP_FORM_DISPLAY).iter().map(|i| (i[2], i[3])).collect();
-    assert_eq!(shown, EE_SCREENS_SEET_NO_EFFECT_CONTROLS.iter().map(|&id| (id, 0)).collect::<Vec<_>>());
-    m.log.clear();
-    run(&mut m, &mut e, |c| types.call(c, 0, EE_SCREENS_SEET_HIDE));
-    assert!(ops(&m, EE_SCREENS_SEET_OP_FORM_DISPLAY).iter().all(|i| i[3] == 1));
-    // the six families' events (the object family two)
-    assert_eq!(m.next_event, 6);
+    assert!(m.log.is_empty());
 }
 
 #[test]

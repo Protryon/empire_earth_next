@@ -110,14 +110,6 @@ pub(crate) fn manager_call<C: Cpp + ?Sized>(c: &mut C, h: &HostArgs) -> Option<i
         }
         #[cfg(test)]
         Op::MgrLockNew => new_lock(c, h.a as u32) as isize,
-        Op::MgrInstanceRef => {
-            if h.b == 0 {
-                c.instance_reference(h.pa());
-            } else {
-                c.instance_dereference(h.pa());
-            }
-            0
-        }
         _ => return None,
     })
 }
@@ -188,22 +180,19 @@ pub(crate) unsafe fn ee_ui_event_host(
 }
 
 /// The database's tables in load order: (their file, the find's two assert lines, the create's).
-const DB_TABLES: [(u32, u32, u32); 6] =
-    [(1081, 1082, 1084), (1089, 1090, 1092), (1097, 1098, 1100), (1106, 1107, 0), (1113, 1114, 0), (1127, 1128, 0)];
+const DB_TABLES: [(u32, u32, u32); 5] =
+    [(1081, 1082, 1084), (1089, 1090, 1092), (1106, 1107, 0), (1113, 1114, 0), (1127, 1128, 0)];
 
 /// The UI database's table files, in load order (once lle/UIManager.h's `gDbUI*FileName` globals).
-const DB_NAMES: [&[u8]; 6] = [
+const DB_NAMES: [&[u8]; 5] = [
     b"DB\\dbuifonts.dat",
     b"DB\\dbuiforms.dat",
-    b"DB\\dbuiback.dat",
     b"DB\\dbuicontrols.dat",
     b"DB\\dbuicontrolevents.dat",
     b"DB\\dbuihotkey.dat",
 ];
 
-/// `UIManager::LoadDatabase(path, directory)`: the fonts, forms, backgrounds (and their creation), controls, control
-/// events and hot keys, each from its table file found under the directory; every find and the first
-/// three creates verified.
+/// Load fonts, forms, controls, events and hot keys. Iced reads its own background data.
 pub(crate) fn load_database<C: Cpp + ?Sized>(c: &mut C, m: usize, path: usize, directory: usize) {
     for (table, &(find_line, file_line, create_line)) in DB_TABLES.iter().enumerate() {
         let mut file = 0usize;
@@ -217,12 +206,11 @@ pub(crate) fn load_database<C: Cpp + ?Sized>(c: &mut C, m: usize, path: usize, d
         let created: i32 = match table {
             0 => c.db_fonts(file, m),
             1 => c.db_forms(file, m),
-            2 => c.db_backgrounds(file),
-            3 => {
+            2 => {
                 c.db_controls(file, m);
                 0
             }
-            4 => {
+            3 => {
                 c.db_control_events(file);
                 0
             }
@@ -234,17 +222,13 @@ pub(crate) fn load_database<C: Cpp + ?Sized>(c: &mut C, m: usize, path: usize, d
         if create_line != 0 && created != 0 {
             c.es_verify(create_line, Text::of(b"theResult == keseOK"));
         }
-        if table == 2 {
-            c.db_create_backgrounds(m);
-        }
         c.file_delete(file);
     }
 }
 
-/// `UIManager::RemoveDatabase()`: the controls', backgrounds' and fonts' tables deleted.
+/// `UIManager::RemoveDatabase()`: the controls' and fonts' tables deleted.
 pub(crate) fn remove_database<C: Cpp + ?Sized>(c: &mut C) {
     c.db_remove_controls();
-    c.db_remove_backgrounds();
     c.db_remove_fonts();
 }
 

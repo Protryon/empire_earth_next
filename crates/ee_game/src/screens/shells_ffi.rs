@@ -103,10 +103,9 @@ fn cpp_shell(ctl: Cpp, op: u32, a: i64, b: i64, f: &mut [f32; 4]) -> i64 {
     } else if matches!(
         op,
         crate::screens::shells_files::EE_SCREENS_SH_FILE_PATH_RELEASE
-            | crate::screens::shells_saved::EE_SCREENS_SH_BITMAP_RELEASE
             | crate::screens::shells_paint::EE_SCREENS_SH_ACTION_RELEASE
     ) {
-        // a path's, a bitmap's or an action's release (UReferenceCounter's: Rust's)
+        // a path's or an action's release (UReferenceCounter's: Rust's)
         crate::screens::obj_direct::ref_release(a as usize);
         0
     } else if let Some(r) = crate::screens::obj_direct::shell_op(ctl as usize, op, a, b, f) {

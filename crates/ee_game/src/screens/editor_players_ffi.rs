@@ -20,6 +20,34 @@ impl SeplHost for Host {
         crate::screens::editor_form_ffi::player_changed();
     }
 
+    fn player_name(&mut self, player: u32) -> Vec<u8> {
+        let mut name = Vec::new();
+        crate::screens::editor_world::host(
+            crate::screens::editor_players::EE_SCREENS_SEPL_OP_NAME_TO_EDIT,
+            &mut [player as i32, 0, 0, 0],
+            &mut [0.0; 4],
+            |_, _| {
+                let player = crate::gamecpp::records::g_player(player as usize);
+                name = ee_sim::units::player_objects::player_name(player as u64);
+                0
+            },
+        );
+        name
+    }
+
+    fn set_player_name(&mut self, player: u32, name: &[u8]) {
+        crate::screens::editor_world::host(
+            crate::screens::editor_players::EE_SCREENS_SEPL_OP_NAME_FROM_EDIT,
+            &mut [player as i32, 0, 0, 0],
+            &mut [0.0; 4],
+            |_, _| {
+                let player = crate::gamecpp::records::g_player(player as usize);
+                ee_sim::units::player_objects::set_player_name(player as u64, name);
+                0
+            },
+        );
+    }
+
     fn diplomacy_name(&mut self, player: u32) -> String {
         let mut name = String::new();
         crate::screens::editor_world::host(

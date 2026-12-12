@@ -128,20 +128,6 @@ pub struct EeScreensStatusButtonObjects {
     pub mBuildQueue: *mut c_void,
 }
 
-/// `EEUIBGenericBackground`'s numbers (ee/EEUIBGenericBackground.h): the opacity, the scale, the frame flags, the
-/// tint.
-#[derive(Clone, Copy, Debug, Default, PartialEq)]
-pub struct EeScreensBackgroundFields {
-    pub mOpacity: f32,
-    /// EEUIFError::Open: the game window's width / 1024 and height / 768
-    pub mScaleX: f32,
-    pub mScaleY: f32,
-    /// (3 from EEUIFError)
-    pub mFrameFlags: u32,
-    /// the tint (a `GEColor`: red, green, blue; the constructor's)
-    pub mColor: [f32; 3],
-}
-
 /// The box selection's and the right-drag command's C++ objects (ee/EEUICSelectUnits.h, EEUICCommandUnits.h):
 /// the `EEAMouseClick*` (the click; the command's listener), the `EEALasso*`, the arrow's `GEModel*` and
 /// `GETexture*`.

@@ -240,7 +240,6 @@ pub(crate) fn hud_op(ctl: *mut c_void, op: u32, a: i64, f: &[f32]) -> Option<i64
 pub(crate) fn shell_case(c: usize, op: u32, a: i64, _b: i64, f: &[f32; 4]) -> Option<i64> {
     use crate::screens::shells::{EE_SCREENS_SH_DELETE_ALL, EE_SCREENS_SH_SET_SELECTION};
     use crate::screens::shells_paint::EE_SCREENS_SH_MOUSE_BOUNDS;
-    use crate::screens::shells_saved::{EE_SCREENS_SH_SG_PLAY, EE_SCREENS_SH_SG_PLAYER};
     let c = ui(c);
     Some(match op {
         EE_SCREENS_SH_SET_SELECTION => {
@@ -255,26 +254,11 @@ pub(crate) fn shell_case(c: usize, op: u32, a: i64, _b: i64, f: &[f32; 4]) -> Op
             mouse_set_bounds(f[0], f[1], f[2], f[3]);
             0
         }
-        EE_SCREENS_SH_SG_PLAY => {
-            crate::screens::civ_direct::cbh_sound_play(a as u32);
-            0
-        }
-        EE_SCREENS_SH_SG_PLAYER => crate::screens::es_direct::current_player() as i64,
         _ => return None,
     })
 }
 
-// ---- the campaign map background's load (backgrounds_calls.rs `load_map`): its file, search path, surfaces and
-// cells. The background is its toolkit record (`UIBackground` derives from `EeUiBackgroundFields` alone), the file
-// specs and paths their ee_base records (fs_direct.rs), the screen and the rasterizer their ee_render objects; the
-// image's attributes and load stay the C++ shims' (GESurface's file host).
-
-use ee_render::ge::texobj::EeGeSurfaceDescription as SurfDesc;
-use ee_ui::bgobj::{ee_ui_bg_call, EeUiBackgroundFields as BgF, EeUiBgCall as Bg};
-
-fn bg(b: usize) -> *mut BgF {
-    b as *mut BgF
-}
+// Find campaign and scenario maps in the save resources or on the data path.
 /// A plain scratch slot (`&EEScratch<T>(slot)`, zeros until written).
 fn scratch<'a, T>(s: S) -> &'a mut T {
     // SAFETY: the slot's storage, sized and aligned for `T`, a plain type; the UI thread's
@@ -289,15 +273,6 @@ fn scratch<'a, T>(s: S) -> &'a mut T {
 }
 fn mb_directory() -> *mut ee_base::fs::spec::EeFsSpec {
     crate::screens::fs_direct::spec_slot(S::kScratchMBDirectory)
-}
-/// The background's texture file name (`GetTextureFileName()`).
-fn mb_name(b: usize) -> Vec<u8> {
-    // SAFETY: the live background's record; its name NULL or NUL-terminated
-    unsafe { direct::c_bytes((*bg(b)).mName as *const c_void) }
-}
-/// `EEOpenSaveGameFile(GetTextureFileName(), "", EEScratch<FSFileSpec*>(kScratchMBFile))`.
-pub(crate) fn mb_open_save_game_file(b: usize) -> i64 {
-    open_save_game_file(&mb_name(b))
 }
 /// `EEOpenSaveGameFile(name, "", EEScratch<FSFileSpec*>(kScratchMBFile))`.
 fn open_save_game_file(name: &[u8]) -> i64 {
@@ -320,10 +295,6 @@ pub(crate) fn mb_directory_directory() {
 pub(crate) fn mb_path_add(path: usize) {
     crate::screens::fs_direct::path_add_directory(path, mb_directory() as usize);
 }
-/// `path->FindFile(GetTextureFileName(), EEScratch<FSFileSpec*>(kScratchMBFile))`.
-pub(crate) fn mb_path_find(path: usize, b: usize) -> i64 {
-    path_find(path, &mb_name(b))
-}
 /// `path->FindFile(name, EEScratch<FSFileSpec*>(kScratchMBFile))`.
 fn path_find(path: usize, name: &[u8]) -> i64 {
     use ee_base::fs::spec::EeFsString;
@@ -342,26 +313,7 @@ fn path_find(path: usize, name: &[u8]) -> i64 {
         r as i64
     }
 }
-/// The found file's name ends in ".png" (case blind).
-pub(crate) fn mb_is_png() -> bool {
-    let file = *scratch::<*mut ee_base::fs::spec::EeFsSpec>(S::kScratchMBFile);
-    // SAFETY: the live found spec
-    let name = unsafe { (*file).file.bytes() };
-    name.len() >= 4 && name[name.len() - 4..].eq_ignore_ascii_case(b".png")
-}
-/// Keeps the loaded image on the background as a picture for the iced UI (`mPicture`): the found file's bytes (the
-/// toolkit's own image source: the saved game's resource or the file on the search path), decoded once here.
-pub(crate) fn mb_keep_picture(b: usize) {
-    let file = *scratch::<*mut ee_base::fs::spec::EeFsSpec>(S::kScratchMBFile) as usize;
-    let picture = ee_base::fs::spec::read_spec_bytes(file)
-        .and_then(|(_, bytes)| crate::iced_ui::scenario_intro::decode_backdrop_bytes(&bytes));
-    direct::with_background_mut(bg(b).cast(), |r| {
-        r.mPicture = picture.map(|h| Box::new(h) as Box<dyn core::any::Any + Send + Sync>);
-    });
-}
-/// The map picture `name` (a model-backed screen's backdrop: it has no background object), found as
-/// `EEUIBMapBackground::LoadBackground` finds its file (the saved game's resources, else the startup path) and decoded
-/// once, as [`mb_keep_picture`] decodes it; None when it is not found or does not decode.
+/// Decode the map once for the iced model, preferring the saved game resource.
 pub(crate) fn map_picture(name: &[u8]) -> Option<crate::iced_ui::theme::MapBackdrop> {
     use crate::screens::obj_direct;
     obj_direct::mb_file_clear();
@@ -387,89 +339,11 @@ pub(crate) fn map_picture(name: &[u8]) -> Option<crate::iced_ui::theme::MapBackd
     }
     picture
 }
-/// Drops the background's kept picture (a load starting again).
-pub(crate) fn mb_forget_picture(b: usize) {
-    direct::with_background_mut(bg(b).cast(), |r| r.mPicture = None);
-}
 /// `FSDeleteFile(EEScratch<FSFileSpec*>(kScratchMBFile))`.
 pub(crate) fn mb_file_delete() {
     crate::screens::fs_direct::spec_delete(*scratch::<usize>(S::kScratchMBFile));
 }
 
-/// The active rasterizer's screen state on the UI manager's screen.
-fn with_mb_rast<R>(f: impl FnOnce(&mut ee_render::ge::rastobj::EeGeRastScreen) -> R) -> R {
-    let screen = direct::manager_call(
-        direct::manager_of(core::ptr::null_mut()),
-        ee_ui::managerobj::EeUiManagerCall::Screen,
-        0,
-        0,
-        0,
-    );
-    f(crate::rts::ge_direct::rs(ee_render::ge::rastobj::ee_ge_rast_active() as usize, screen as u32))
-}
-pub(crate) fn mb_secondary_surface() -> usize {
-    with_mb_rast(|r| r.secondary_surface as usize)
-}
-pub(crate) fn mb_screen() -> usize {
-    with_mb_rast(|r| r.screen as usize)
-}
-/// `screen->CreateSurface(description, &surface)` from the scratch description into the scratch surface.
-fn create_surface(screen: usize, description: S, surface: S) -> i64 {
-    let d = scratch::<SurfDesc>(description) as *mut SurfDesc as *const c_void;
-    crate::rts::ge_direct::screen_create_surface(screen, d, scratch::<*mut c_void>(surface)) as i64
-}
-pub(crate) fn mb_create_image(screen: usize) {
-    create_surface(screen, S::kScratchMBDescription, S::kScratchMBImage);
-}
-pub(crate) fn mb_create_cell(screen: usize) -> i64 {
-    create_surface(screen, S::kScratchMBCellDescription, S::kScratchMBCell)
-}
-/// `screen->GetTextureManager()->MakeTexture(cell)` (the screen's first member the manager, the manager's its Rust
-/// object).
-pub(crate) fn mb_make_texture(screen: usize) -> usize {
-    // SAFETY: a live GEScreen and its texture manager; the scratch cell surface
-    unsafe {
-        let manager = *(screen as *const *const *mut ee_render::ge::texobj::EeGeTextureManager);
-        ee_render::ge::texobj::ee_ge_texman_make(*manager, *scratch::<*mut c_void>(S::kScratchMBCell)) as usize
-    }
-}
-/// The background's call `call` (`UIBackground::Call`, `row` in the floats' first's bits).
-fn bg_call(b: usize, call: Bg, a: isize, c: isize, row: u32) {
-    let mut f = [f32::from_bits(row), 0.0, 0.0, 0.0];
-    // SAFETY: the live background's record; four floats
-    unsafe { ee_ui_bg_call(bg(b), call, a, c, f.as_mut_ptr()) };
-}
-pub(crate) fn mb_columns_rows(b: usize, columns: u32, rows: u32) {
-    bg_call(b, Bg::BFullSetGrid, columns as isize, rows as isize, 0);
-}
-pub(crate) fn mb_cell_texture_set(b: usize, texture: usize, column: u32, row: u32) {
-    bg_call(b, Bg::BFullSetBitmapTexture, texture as isize, column as isize, row);
-}
-/// `SetTextureDescription({cell's volatility, 0, the game's bit depth, 0, cell's 3D, cell's transparency, alpha,
-/// mip maps, the texture pack})`.
-pub(crate) fn mb_texture_description(b: usize) {
-    let cell = *scratch::<SurfDesc>(S::kScratchMBCellDescription);
-    let depth = crate::gamecpp::records::settings().mGameBitDepth;
-    // SAFETY: the live background's record
-    unsafe {
-        (*bg(b)).mTextureDescription = ee_ui::bgobj::EeUiTextureDescription {
-            mSurfaceVolatility: cell.surface_volatility,
-            mFrameFormat: 0,
-            mPixelDepth: depth as u32,
-            mNumMipLevelsToDrop: 0,
-            mIs3DRenderable: cell.is_3d_renderable,
-            mIsTransparencyEnabled: cell.is_transparency_enabled,
-            mHasAlpha: true,
-            mCreateMIPMaps: true,
-            mUseTexturePack: true,
-        }
-    };
-}
-/// `SetTextureRectangle(GERectangle(0, 0, right, bottom))`.
-pub(crate) fn mb_texture_rectangle(b: usize, right: f32, bottom: f32) {
-    // SAFETY: the live background's record
-    unsafe { (*bg(b)).mTextureRectangle = ee_ui::rect::UiRect { left: 0.0, top: 0.0, right, bottom } };
-}
 // ---- the platform: the C runtime's locale, the FPU, the game window, the mixer's mute, the IME; the mouse's lock
 
 /// The C runtime's `LC_ALL`, `LC_CTYPE`, `LC_NUMERIC`.
@@ -635,36 +509,9 @@ pub(crate) fn mg_hot_key_unpressed_event(key: usize, event: usize) {
     }
 }
 
-// ---- the backgrounds (their toolkit records), the fonts (their ee_render objects behind the reference count)
-
-pub(crate) fn sb_background_set_visible(b: usize, visible: bool) {
-    bg_call(b, Bg::SetVisibility, visible as isize, 0, 0);
-}
-pub(crate) fn mfb_background_visible(b: usize) -> bool {
-    // SAFETY: the live background's record
-    unsafe { (*bg(b)).mIsVisible }
-}
-/// `GetRectangle().Contains(GE2DPoint(x, y))` (edges included).
-pub(crate) fn mfb_background_contains(b: usize, x: f32, y: f32) -> bool {
-    // SAFETY: the live background's record
-    let r = unsafe { (*bg(b)).mRectangle };
-    x >= r.left && x <= r.right && y >= r.top && y <= r.bottom
-}
 fn rec_form(rec: usize) -> Cpp {
     // SAFETY: the host's live call record
     unsafe { (*(rec as *const FormCallHead)).o.mForm as Cpp }
-}
-/// The main game form's `GetBackgroundByID(id)`.
-pub(crate) fn mf_background(rec: usize, id: u32) -> usize {
-    direct::form_call(rec_form(rec), ee_ui::formobj::EeUiFormCall::BackgroundById, id as isize, 0) as usize
-}
-/// `mUnitInfoBackground = GetBackgroundByID(0x64)`.
-pub(crate) fn mf_unit_info_background(rec: usize) {
-    let b = mf_background(rec, 0x64);
-    let form = rec_form(rec) as usize;
-    with_rec!(form, MainFormObjects, crate::screens::main_form_fields::EeScreensMainFormObjects, |r| {
-        r.mUnitInfoBackground = b as *mut c_void
-    });
 }
 /// A `GEFont*`'s Rust font.
 fn font(f: usize) -> *const ee_render::ge::smallobj::EeGeFont {

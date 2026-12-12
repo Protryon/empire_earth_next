@@ -131,19 +131,8 @@ pub(super) fn live_minimap((fw, fh): (f32, f32), rect_w: f32, rect_h: f32) -> hu
 pub(crate) fn read_hud_snapshot() -> hud::Snapshot {
     // Take a consistent copy of the model in one lock. Localized strings and the minimap
     // resolve outside the lock, and the immutable layout is shared across frames.
-    let (db, model) = mailbox(|m| {
-        let db = m.hud_db.get_or_insert_with(|| {
-            hud::Form11Db::load_from_root(std::path::Path::new("."))
-                .unwrap_or_else(|e| panic!("failed to load form 11 UI tables: {e}"))
-                .into()
-        });
-        (db.clone(), m.hud.clone())
-    });
-    // Form 11 fills the game window and uses inclusive right and bottom edges.
-    let size = (
-        crate::screens::obj_direct::window_size(false).saturating_sub(1) as f32,
-        crate::screens::obj_direct::window_size(true).saturating_sub(1) as f32,
-    );
+    let (db, model) = mailbox(|m| (super::super::hud_model::layout(m).clone(), m.hud.clone()));
+    let size = super::super::hud_model::form_size();
     hud::Snapshot::read_with_db(&mut LiveHudHost { db: &db, model, size }, &db)
 }
 
@@ -177,12 +166,12 @@ pub(crate) fn dispatch_hud_action(form: Cpp, action: hud::Action) {
             unit.select(&mut host, shift);
         }
         hud::Action::SavedGroup { group, click } => {
-            let Some(occupied) = mailbox(|m| m.hud.saved_groups.get(group as usize).copied()) else { return };
+            let Some(saved) = mailbox(|m| m.hud.saved_groups.get(group as usize).copied()) else { return };
             crate::screens::shells_saved::hud_saved_group_click(
                 &mut crate::screens::game_cpp::Ffi,
                 group,
                 click,
-                occupied,
+                saved.occupied,
                 super::super::hud_model::record_saved_group,
             );
         }

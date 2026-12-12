@@ -4,7 +4,7 @@
 //!
 //! [`EeUiBackgroundFields`] is the C++ classes' base (`UIBackground` and the root class `UIFullBackground` derive
 //! from it), the field names the C++ members' (`controlobj.rs`'s pattern): the C++ inline getters and the game's
-//! subclasses (`EEUIBGenericBackground`, `EEUIBMapBackground`) read them in place. Every method is a call here
+//! the form reads them in place. Every method is a call here
 //! ([`EeUiBgCall`]), each C++ class's member passing its own call (a qualified `UIBFull::DrawBackground` stays
 //! that class's); the tiling and drawing plans are `background.rs`'s (round 5).
 //!
@@ -98,10 +98,6 @@ pub struct EeUiBackgroundFields {
     pub mKind: EeUiBgKind,
     /// Deallocator for Rust-allocated background subclasses (`Box::from_raw`), or `None` for plain `EeUiBackgroundFields`.
     pub mRustFree: Option<unsafe fn(*mut c_void)>,
-    /// The picture the background was cut from, kept by the game's kinds' `LoadBackground` for the iced UI (the
-    /// campaign map's: an `iced_core::image::Handle`, decoded once from the toolkit's own image file); dropped with
-    /// the record.
-    pub mPicture: Option<Box<dyn std::any::Any + Send + Sync>>,
 }
 
 /// A background's class (`UIBackground`'s family: the kind its most derived constructor sets).
@@ -116,10 +112,6 @@ pub enum EeUiBgKind {
     BFull = 2,
     /// `UIFullBackground` (a root class of its own).
     Full = 3,
-    /// The game's `EEUIBGenericBackground` (a `UIBitmapBackground`): its `DrawBackground` and `Open`.
-    Generic = 4,
-    /// The game's `EEUIBMapBackground` (a `UIBFull`): its `LoadBackground`.
-    Map = 5,
 }
 
 /// The family's once-virtual members ([`ee_ui_bg_virtual`]).
@@ -136,17 +128,6 @@ pub enum EeUiBgSlot {
     Unload = 3,
     /// The destructors' own releases (before the base's [`ee_ui_bg_free`]).
     Release = 4,
-}
-
-/// The game's kinds' overrides (ee_game registers them at start: ee_ui cannot depend on ee_game): `(kind, the
-/// background, slot, f)` -> `Some(result)` when the kind overrides the slot, `None` for its base class's.
-pub type BgKindFn = fn(EeUiBgKind, *mut EeUiBackgroundFields, EeUiBgSlot, &[f32; 4]) -> Option<isize>;
-
-static BG_KINDS: std::sync::OnceLock<BgKindFn> = std::sync::OnceLock::new();
-
-/// Registers the game's kinds' overrides (once).
-pub fn register_bg_kinds(f: BgKindFn) {
-    let _ = BG_KINDS.set(f);
 }
 
 /// The inward calls (each C++ class's methods forward here with their own call).
@@ -307,20 +288,20 @@ impl Bg {
         f[..4].copy_from_slice(&rect_buf(source));
         f[4..8].copy_from_slice(&rect_buf(destination));
         f[8..].copy_from_slice(&rect_buf(texture));
-        crate::draw2d::bitmap_stretch(bitmap, source, destination, texture, || {
+        crate::geometry::bitmap_stretch(bitmap, source, destination, texture, || {
             h.op_wide(Op::BgBitmapStretch, bitmap, 0, 0, 0, &mut f)
         });
-        crate::draw2d::bitmap_set_location(bitmap, destination.left, destination.top, || {
+        crate::geometry::bitmap_set_location(bitmap, destination.left, destination.top, || {
             h.op_f(Op::BgBitmapSetLocation, bitmap, 0, 0, 0, &mut [destination.left, destination.top, 0.0, 0.0])
         });
         if opacity {
             let mut fade = [0.0f32; 4];
             h.op_f(Op::BgFormFade, 0, 0, 0, 0, &mut fade);
-            crate::draw2d::bitmap_set_opacity(bitmap, fade[0], || {
+            crate::geometry::bitmap_set_opacity(bitmap, fade[0], || {
                 h.op_f(Op::BgBitmapSetOpacity, bitmap, 0, 0, 0, &mut [fade[0], 0.0, 0.0, 0.0])
             });
         }
-        crate::draw2d::bitmap(bitmap, || h.op(Op::BgBitmapDraw, bitmap, 0, 0, 0)) as i32
+        h.op(Op::BgBitmapDraw, bitmap, 0, 0, 0) as i32
     }
 
     /// A grid tile's draw: the first tile's texture's size the texture rectangle.
@@ -409,7 +390,6 @@ impl Bg {
                 mIsVisible: visible,
                 mKind: EeUiBgKind::Bitmap,
                 mRustFree: None,
-                mPicture: None,
             }
         });
         self.op(Op::BgAdd, 0, 0);
@@ -473,7 +453,6 @@ impl Bg {
                 mIsVisible: false,
                 mKind: EeUiBgKind::Full,
                 mRustFree: None,
-                mPicture: None,
             }
         });
         self.set_name(name);
@@ -500,14 +479,9 @@ impl Bg {
         use EeUiBgKind as K;
         use EeUiBgSlot as S;
         let kind = self.get(|r| r.mKind);
-        if matches!(kind, K::Generic | K::Map) {
-            if let Some(v) = BG_KINDS.get().and_then(|g| g(kind, self.0, slot, &f)) {
-                return v;
-            }
-        }
         let mut w = f;
         let w = w.as_mut_ptr();
-        let grid = matches!(kind, K::BFull | K::Map);
+        let grid = matches!(kind, K::BFull);
         let call = match (slot, kind) {
             (S::Open, K::Full) => return 0,
             (S::Open, _) => EeUiBgCall::Open,

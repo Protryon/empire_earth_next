@@ -164,6 +164,34 @@ fn command_copy_updates_the_icon_dither_and_visible_count_together() {
 }
 
 #[test]
+fn bar_writes_preserve_lines_and_independent_upgrade_state() {
+    use crate::screens::status_box::*;
+    let mut hud = HudModel::default();
+    for (slot, control) in [
+        (EE_SCREENS_BOX_CTL_LEFT_BAR, 30),
+        (EE_SCREENS_BOX_CTL_MIDDLE_BAR, 31),
+        (EE_SCREENS_BOX_CTL_THIRD_BAR, 51),
+        (EE_SCREENS_BOX_CTL_FOURTH_BAR, 50),
+    ] {
+        assert!(owns_control(control));
+        hud.write_box(11, slot, BoxWrite::Improvement(slot as i32));
+        hud.write_box(11, slot, BoxWrite::Bar(BarWrite::Line { top: false, text: "3/7".into() }));
+        assert!(!hud.bar_line_changed(control, false, b"3/7"));
+        assert!(hud.bar_line_changed(control, true, b"3/7"));
+        assert!(hud.bar_line_changed(control, false, b"4/7"));
+        hud.record_refusal(control, control);
+    }
+    hud.write_box(11, EE_SCREENS_BOX_CTL_MIDDLE_BAR, BoxWrite::Bar(BarWrite::Enabled(false)));
+    assert_eq!(hud.improvement(31), None);
+    for control in [30, 50, 51] {
+        assert_eq!(hud.improvement(control).unwrap().last_message, control);
+    }
+    hud.write_box(11, 0, BoxWrite::Reset);
+    assert!(hud.bar_line_changed(30, false, b"3/7"));
+    assert_eq!(hud.improvement(30), None);
+}
+
+#[test]
 fn improvement_ids_follow_the_writer_and_throttle_by_button_across_selections() {
     let mut hud = HudModel::default();
     *hud.improvement_slot_mut(11, 0).unwrap() = Some(4);
@@ -371,4 +399,19 @@ fn restarting_an_active_blink_preserves_the_poll_and_stopping_does_not_force_vis
     model.set_blink(234, false, 90);
     assert_eq!(model.shown.get(&234), Some(&false));
     assert_eq!(model.blinking.get(&234), None);
+}
+
+#[test]
+fn unit_panel_blocks_world_clicks_only_inside_visible_inclusive_edges() {
+    use crate::iced_ui::hud::{Form11Db, BG_UNIT_INFO_TRANSLUCENT};
+    let mut model = super::HudModel::default();
+    let db = Form11Db::builtin();
+    let size = (999.0, 999.0);
+    assert!(!model.unit_info_contains(&db, size, 0.0, 721.0));
+    model.backgrounds.insert(BG_UNIT_INFO_TRANSLUCENT, true);
+    assert!(model.unit_info_contains(&db, size, 0.0, 721.0));
+    assert!(model.unit_info_contains(&db, size, 169.0, 941.0));
+    assert!(!model.unit_info_contains(&db, size, 170.0, 941.0));
+    assert!(!model.unit_info_contains(&db, size, 169.0, 942.0));
+    assert!(!model.unit_info_contains(&db, size, 0.0, 720.0));
 }

@@ -198,7 +198,6 @@ const SEUN_GET_LISTED_MODE: u32 = 24;
 const SEUN_GET_LISTED_SORT: u32 = 25;
 const SEUN_GET_LISTED_LAYER: u32 = 26;
 // the sub-screens' (EE_SCREENS_SESC_*)
-const SESC_CHANGE_TYPE: u32 = 13;
 const SESC_CHANGE_ACTION: u32 = 14;
 
 /// An identity transformation turned by `yaw` (SetOrientationYPR) and put at (x, y, z) (SetPosition).
@@ -647,6 +646,11 @@ pub fn step(w: &[String]) -> Step {
             #[cfg(not(test))]
             {
                 use crate::screens::editor_trigger::{ClauseEdit, TriggerFlag};
+                if let Some(check) = x::player_check(w1) {
+                    return crate::screens::editor_form_ffi::update_model(x::editor(), |m| {
+                        *check.value(&mut m.player_checks) = l(2) != 0;
+                    });
+                }
                 if let Some(id) = x::game_option(w1) {
                     return crate::screens::editor_form_ffi::update_model(x::editor(), |model| {
                         if let Some(check) = model.game_options.check(id) {
@@ -707,16 +711,18 @@ pub fn step(w: &[String]) -> Step {
         "trigger" => Box::new(|_: &mut Vec<String>| x::trigger_call(SETS_SHOW_TAB, (0x7d0 + l(1)) as u32)),
         "newentry" => Box::new(|_: &mut Vec<String>| x::trigger_call(SETS_NEW_ENTRY, 0)),
         "ctype" => Box::new(|_: &mut Vec<String>| {
-            // ctype TYPE: the condition's type combo box (types from 2), as a person picks it
-            let combo = x::ee_screens_secd_handle(x::trigger_sub(1), 1);
-            h(O::ComboSetSelection, combo, &[(l(1) - 2) as u32 as i64]);
-            x::trigger_sub_op(1, SESC_CHANGE_TYPE);
+            #[cfg(not(test))]
+            crate::screens::editor_tabsx::select_trigger_type(
+                x::editor(),
+                crate::screens::editor_subscreens::TypeChoice::Condition(l(1) as u32),
+            );
         }),
         "etype" => Box::new(|_: &mut Vec<String>| {
-            // etype TYPE ACTION: the effect's type combo box (types from 1), then its action combo
-            let combo = x::ee_screens_sefx_handle(x::trigger_sub(2), 1);
-            h(O::ComboSetSelection, combo, &[(l(1) - 1) as u32 as i64]);
-            x::trigger_sub_op(2, SESC_CHANGE_TYPE);
+            #[cfg(not(test))]
+            crate::screens::editor_tabsx::select_trigger_type(
+                x::editor(),
+                crate::screens::editor_subscreens::TypeChoice::Effect(l(1) as u32),
+            );
             h(O::ComboSetSelection, x::effect_controls().combos[0], &[l(2) as u32 as i64]);
             x::trigger_sub_op(2, SESC_CHANGE_ACTION);
         }),
@@ -799,8 +805,14 @@ pub fn step(w: &[String]) -> Step {
             let i = l(2) as usize;
             let text = spaced(w.get(3));
             match w1 {
-                "edit" | "text" => {
-                    hs(O::EditSetText, if w1 == "edit" { t.edits[i] } else { t.text_edit }, &text);
+                "edit" => {
+                    hs(O::EditSetText, t.edits[i], &text);
+                }
+                "text" => {
+                    #[cfg(not(test))]
+                    crate::screens::editor_form_ffi::update_model(x::editor(), |m| {
+                        m.trigger_draft.set_chat(text.as_bytes())
+                    });
                 }
                 "player" => {
                     x::shell_op(t.players[i], EE_SCREENS_SKOP_SET_SELECTED_PLAYER, l(3) as u32 as i64, 0);
@@ -982,6 +994,23 @@ pub fn step(w: &[String]) -> Step {
             let editor = x::editor_snapshot();
             let headings = editor.player_headings;
             for word in &w[1..] {
+                use crate::screens::editor_players::PlayerIdentity;
+                let row_id = x::player_row_id(word);
+                let title = if word.starts_with('%') {
+                    row_id.and_then(PlayerIdentity::title_row)
+                } else {
+                    (row_id == Some(0x13d)).then_some(16)
+                };
+                if let Some(player) = title {
+                    let identity = &editor.player_identities[player];
+                    let title = PlayerIdentity::title(player, d::editor_string);
+                    out.push(format!("  {word} mode={} '{title}'", u8::from(identity.title_shown)));
+                    continue;
+                }
+                if let Some(player) = row_id.and_then(PlayerIdentity::name_row) {
+                    out.push(format!("  {word} mode={}", u8::from(editor.player_identities[player].name_shown)));
+                    continue;
+                }
                 use crate::screens::editor_form::{
                     HELP_ID, HELP_INDEX, MINIMAP_ID, MINIMAP_INDEX, STATUS_ID, STATUS_INDEX,
                 };
@@ -990,6 +1019,18 @@ pub fn step(w: &[String]) -> Step {
                     .map_or_else(|| strtoul_0(word) == MINIMAP_ID, |i| strtoul_0(i) == MINIMAP_INDEX)
                 {
                     out.push(format!("  {word} mode={}", u8::from(x::editor_snapshot().minimap_visible)));
+                    continue;
+                }
+                if let Some(field) =
+                    x::player_row_id(word).and_then(crate::screens::editor_players::PlayerResource::by_id)
+                {
+                    let (shown, _) = field.read(&editor.player_resources);
+                    out.push(format!("  {word} mode={}", u8::from(shown)));
+                    continue;
+                }
+                if let Some(check) = x::player_check(word) {
+                    let (shown, _) = check.state(&x::editor_snapshot().player_checks);
+                    out.push(format!("  {word} mode={}", u8::from(shown)));
                     continue;
                 }
                 if x::player_selector(word) {
@@ -1232,6 +1273,29 @@ pub fn step(w: &[String]) -> Step {
             let w2 = w.get(2).map_or("", |s| s.as_str());
             let text = if w2 == "-" { "" } else { w2 };
             #[cfg(not(test))]
+            if let Some(player) =
+                x::player_row_id(w1).and_then(crate::screens::editor_players::PlayerIdentity::name_row)
+            {
+                crate::screens::editor_form_ffi::update_model(x::editor(), |m| {
+                    m.player_identities[player].edit(text.as_bytes())
+                });
+                return;
+            }
+            #[cfg(not(test))]
+            if let Some(field) = x::player_row_id(w1).and_then(crate::screens::editor_players::PlayerResource::by_id) {
+                crate::screens::editor_form_ffi::update_model(x::editor(), |m| {
+                    field.edit(&mut m.player_resources, text)
+                });
+                return;
+            }
+            #[cfg(not(test))]
+            if w1 == "%165" || strtoul_0(w1) == 0x915 {
+                crate::screens::editor_form_ffi::update_model(x::editor(), |m| {
+                    m.trigger_draft.set_chat(text.as_bytes())
+                });
+                return;
+            }
+            #[cfg(not(test))]
             if let Some(field) = object_number(w1) {
                 crate::screens::editor_form_ffi::update_model(x::editor(), |m| field.edit(&mut m.object_fields, text));
                 return;
@@ -1367,7 +1431,7 @@ pub fn step(w: &[String]) -> Step {
                 crate::screens::editor_tabsx::commit_object_counts(x::editor());
                 return;
             }
-            if strtoul_0(w1) == 0x7db {
+            if w1 == "%165" || matches!(strtoul_0(w1), 0x7db | 0x915) {
                 x::trigger_call(SETS_SELECT_NAME, 0);
             } else {
                 h(O::EditEnter, x::editor_control(w1), &[]);

@@ -34,39 +34,6 @@ fn the_toolkit_shells() {
 }
 
 #[test]
-fn the_saved_groups() {
-    let mut f = Fake::default();
-    f.answer("sound_object", &[5]).answer("sound_sample_id", &[44]);
-    assert_eq!(run(&mut f, EE_SCREENS_SH_SG_SOUND, 1, 0, [0.0; 4]).0, Some(44));
-    assert_eq!(f.calls(), "sound_object(520)\nsound_load_media(5)\nsound_sample_id(5)");
-    let mut f = Fake::default();
-    f.answer("sound_object", &[5]);
-    assert_eq!(run(&mut f, EE_SCREENS_SH_SG_SOUND, 0, 1, [0.0; 4]).0, Some(0));
-    assert_eq!(f.calls(), "sound_object(519)\nsound_unload_media(5)");
-    let mut f = Fake::default();
-    f.answer("player_group", &[6]).answer("group_count", &[2]).answer("group_first_unit", &[7]);
-    assert_eq!(run(&mut f, EE_SCREENS_SH_SG_FIRST_UNIT, 3, 1, [0.0; 4]).0, Some(7));
-    assert_eq!(f.calls(), "player_group(3)\ngroup_count(6)\ngroup_first_unit(6)");
-    let mut f = Fake::default();
-    run(&mut f, EE_SCREENS_SH_SG_SEND, 0, 0x104, [0.0; 4]);
-    run(&mut f, EE_SCREENS_SH_SG_SEND, 3, 0x2, [0.0; 4]);
-    assert_eq!(f.calls(), "send_saved_group_select(4, true)\nsend_saved_group_clear(2)");
-    let mut f = Fake::default();
-    f.answer("unit_stats_button", &[9]).answer("button_cell_u", &[1]).answer("button_texture", &[11]);
-    let (r, fl) = run(&mut f, EE_SCREENS_SH_SG_FACE, 3, 4, [0.0; 4]);
-    assert_eq!((r, fl[0], fl[1]), (Some(11), 1.0, 0.0));
-    assert_eq!(
-        f.calls(),
-        "unit_stats_button(3)\nbutton_set_face(9, 4, 128)\nbutton_cell_u(9)\nbutton_cell_v(9)\nbutton_texture(9)"
-    );
-    let mut f = Fake::default();
-    run(&mut f, EE_SCREENS_SH_SG_TEXTURE_REF, 0, 1, [0.0; 4]);
-    run(&mut f, EE_SCREENS_SH_SG_TEXTURE_REF, 5, 1, [0.0; 4]);
-    run(&mut f, EE_SCREENS_SH_SG_TEXTURE_REF, 5, 0, [0.0; 4]);
-    assert_eq!(f.calls(), "texture_reference(5)\ntexture_dereference(5)");
-}
-
-#[test]
 fn the_icon_bar_and_chat_line() {
     let mut f = Fake::default();
     f.answer("sound_object", &[5, 0]).answer("shell_slot", &[0, 8]);

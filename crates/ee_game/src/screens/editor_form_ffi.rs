@@ -237,6 +237,23 @@ pub(crate) fn tech_filter(shell: usize) -> crate::screens::editor_players::TechF
     read_editor(shell, |form| form.model.lock().tech_filter).unwrap_or_default()
 }
 
+pub(crate) fn player_identity(shell: usize, player: usize) -> crate::screens::editor_players::PlayerIdentity {
+    read_editor(shell, |form| form.model.lock().player_identities[player].clone()).unwrap_or_default()
+}
+
+pub(crate) fn player_resource(shell: usize, field: crate::screens::editor_players::PlayerResource) -> (bool, String) {
+    read_editor(shell, |form| {
+        let model = form.model.lock();
+        let (shown, text) = field.read(&model.player_resources);
+        (shown, text.to_owned())
+    })
+    .unwrap_or_default()
+}
+
+pub(crate) fn player_check(shell: usize, check: crate::screens::editor_players::PlayerCheck) -> (bool, bool) {
+    read_editor(shell, |form| check.state(&form.model.lock().player_checks)).unwrap_or_default()
+}
+
 pub(crate) fn display_epochs(shell: usize) -> bool {
     read_editor(shell, |form| form.model.lock().display_epochs).unwrap_or_default()
 }

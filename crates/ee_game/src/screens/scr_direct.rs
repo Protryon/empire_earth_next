@@ -17,7 +17,6 @@ use core::ffi::c_void;
 use ee_base::input::hotkey::{HotKey, HotKeyEvent};
 use ee_base::input::hotkeyobj::hotkey;
 use ee_render::ge::smallobj::{ee_ge_text_font, EeGeText};
-use ee_ui::bgobj::{EeUiBackgroundFields, EeUiBgCall};
 use ee_ui::buttonobj::EeUiButtonCall;
 use ee_ui::controlobj::EeUiControlCall;
 use ee_ui::direct::{self, Cpp as UiCpp};
@@ -103,26 +102,6 @@ pub(crate) fn tp_csel_form() {
     form_by_id(EEFormID::kFormCampaignScenarioSelect as u32);
 }
 
-/// `form->GetBackgroundByID(id)`.
-pub(crate) fn form_background(form: usize, id: u32) -> usize {
-    direct::form_call(ui(form), EeUiFormCall::BackgroundById, id as u32 as isize, 0) as usize
-}
-
-/// `form->RemoveBackground(background)`.
-pub(crate) fn form_remove_background(form: usize, background: usize) {
-    direct::form_call(ui(form), EeUiFormCall::RemoveBackground, background as isize, 0);
-}
-
-/// `form->LockDrawBackground()`.
-pub(crate) fn form_lock_background(form: usize) {
-    direct::form_call(ui(form), EeUiFormCall::LockDraw, 1, 0);
-}
-
-/// `form->UnlockDrawBackground()`.
-pub(crate) fn form_unlock_background(form: usize) {
-    direct::form_call(ui(form), EeUiFormCall::LockDraw, 0, 0);
-}
-
 /// `gUIManager->GetFormByID(form)->GetMusicFileName()`.
 pub(crate) fn form_music(form: u32, o: EeScreensShimOut) {
     if form == crate::screens::civ_whole::FORM_BUILDER as u32 {
@@ -176,7 +155,7 @@ pub(crate) fn manager_swap(form: u32) {
 
 /// `gUIManager->SetMusicVolume(volume)`.
 pub(crate) fn rc_ui_music_volume(volume: f32) {
-    direct::manager_call_f(manager(), EeUiManagerCall::SetMusicVolume, 0, 0, 0, &mut [volume, 0.0, 0.0, 0.0]);
+    ee_audio::sound::menu_music::set_volume(crate::gamecpp::globals::get!(gSoundManager) as usize, volume);
 }
 
 // ---- the game manager's record
@@ -203,10 +182,9 @@ pub(crate) fn main_form_group_disable(group: u32) {
     direct::group_call(g as UiCpp, EeUiEntityGroupCall::Disable, 0);
 }
 
-/// `gUIManager->GetMainGameForm()->GetBackgroundByID(id)->SetVisibility(visible)`.
+/// Update the formation panel in the HUD model.
 pub(crate) fn main_form_background_visible(id: u32, visible: bool) {
-    let b = direct::form_call(main_form(), EeUiFormCall::BackgroundById, id as u32 as isize, 0);
-    direct::background_call(b as UiCpp, EeUiBgCall::SetVisibility, visible as isize, 0);
+    crate::iced_ui::hud_model::record_background(id, visible);
 }
 
 // ---- controls
@@ -277,16 +255,6 @@ pub(crate) fn hot_key_set_just_pressed(key: usize, event: usize) {
 // ---- the screens' control calls (LLE/UI round 11: once EEScreens.cpp's one-statement shims; each the same inward
 // call the C++ forwarder made, on the control's Rust object)
 
-/// `static_cast<UITextureBackground*>(background)->GetTextureFileName()`.
-pub(crate) fn background_texture_file(background: usize, o: EeScreensShimOut) {
-    if let Some(bytes) = direct::with_background(background as *mut c_void, |r| {
-        // SAFETY: a live background record; its name NULL or NUL-terminated
-        unsafe { direct::c_bytes(r.mName as *const c_void) }
-    }) {
-        out(o, &bytes);
-    }
-}
-
 /// `static_cast<UIButton*>(form->GetControl(control))->SetText(text, font)`.
 pub(crate) fn button_set_text(form: usize, control: u32, t: EeScreensShimText, font: usize) {
     let mut w = CppWide::from_bytes(text(t));
@@ -294,21 +262,6 @@ pub(crate) fn button_set_text(form: usize, control: u32, t: EeScreensShimText, f
     direct::button_call(ctl(ui(form), control), EeUiButtonCall::SetText, p, font as isize);
     // SAFETY: made here; the button copied it
     unsafe { w.free() };
-}
-
-/// `EEUIShell::Op(form->GetControl(control), EE_SCREENS_SKOP_SG_SET_UNIT, the current player's first selected unit)`.
-pub(crate) fn sc_hk_group_button(form: usize, control: u32) {
-    let player = crate::screens::es_direct::current_player();
-    if player == 0 {
-        return;
-    }
-    // SAFETY: a live player's objects record and its selected group
-    let unit = unsafe {
-        let g = (*ee_sim::units::player_objects::objects_of(player as u64)).mSelectedGroup;
-        ee_sim::units::group_host::ee_units_group_unit(g.cast(), 0)
-    };
-    let op = crate::screens::shells_saved::EE_SCREENS_SKOP_SG_SET_UNIT;
-    crate::screens::shells_ffi::op_of(ctl(ui(form), control), op, unit as i64, 0);
 }
 
 // ---- the events' members (LLE/UI round 11: a UIEvent's class is its record's kind, ee_ui eventobj.rs)
@@ -464,28 +417,4 @@ pub(crate) fn control_delete(control: usize) {
 /// `delete key` (a `UIHotKey*`).
 pub(crate) fn hot_key_delete(key: usize) {
     ee_base::input::hotkeyobj::EeUiHotKey::destroy(HotKey(key));
-}
-
-/// `background->Open()` (UIBackground's record is its first base).
-pub(crate) fn background_open(background: usize) {
-    // SAFETY: a live background
-    unsafe {
-        ee_ui::bgobj::ee_ui_bg_virtual(
-            background as *mut EeUiBackgroundFields,
-            ee_ui::bgobj::EeUiBgSlot::Open,
-            core::ptr::null(),
-        )
-    };
-}
-
-/// `background->LoadBackground()`.
-pub(crate) fn background_load(background: usize) {
-    // SAFETY: a live background
-    unsafe {
-        ee_ui::bgobj::ee_ui_bg_virtual(
-            background as *mut EeUiBackgroundFields,
-            ee_ui::bgobj::EeUiBgSlot::Load,
-            core::ptr::null(),
-        )
-    };
 }

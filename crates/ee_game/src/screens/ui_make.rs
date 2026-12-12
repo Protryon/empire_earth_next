@@ -1,23 +1,14 @@
-//! Rust-allocated game UI backgrounds and controls (UI round 16): replaces C++ `new` shims for
-//! `EEUIBGenericBackground`, `EEUIBMapBackground`, `EEUICPortrait`,
-//! `EEUICCommandUnits`, `EEUIFMGAttribute`, and `EEUIFMGStatusBar` with direct `Box::into_raw`
-//! allocations, allowing all 11 corresponding C++ headers to be deleted.
+//! Allocate the remaining game input controls and world forms.
 
 #![cfg(not(test))]
 #![allow(clippy::unnecessary_cast)]
 
-use core::ffi::{c_char, c_void};
+use core::ffi::c_void;
 use core::mem::offset_of;
 use core::ptr::{self, addr_of_mut};
 
-use ee_base::plat_ui::layout::Layout;
 use ee_base::ustring::{ee_uwstring_delete, ee_uwstring_new, ee_uwstring_new_text, EeUWideStringObj};
-use ee_render::ge::cppobj::{CppUString, CppUWideString};
-use ee_ui::bgobj::{
-    ee_ui_bg_call, ee_ui_bg_init, ee_ui_bg_texture, EeUiBackgroundFields, EeUiBgCall, EeUiBgKind,
-    EeUiTextureDescription,
-};
-use ee_ui::bgtableobj::EeUiBgTableFields;
+use ee_render::ge::cppobj::CppUWideString;
 use ee_ui::buttonobj::{ee_ui_button_call, ee_ui_button_new, EeUiButton, EeUiButtonCall};
 use ee_ui::checkobj::ee_ui_button_box_rect;
 use ee_ui::comboobj::EeUiCombo;
@@ -41,7 +32,6 @@ use ee_ui::tableobj::{ee_ui_controls_table_data, EeUiTableKind, EeUiTableMake};
 mod ui_sys {
 
     // the toolkit's game-side hosts and makers (ee_ui lle_*.rs)
-    pub(crate) use ee_ui::lle_bg_edit::ee_ui_background_host;
     pub(crate) use ee_ui::lle_combo::ee_ui_combo_construct;
     pub(crate) use ee_ui::lle_control::ee_ui_control_construct;
     pub(crate) use ee_ui::lle_form::ee_ui_form_host;
@@ -51,11 +41,10 @@ mod ui_sys {
     pub(crate) use ee_ui::lle_manager::ee_ui_manager_start;
 }
 use ui_sys::{
-    ee_ui_background_host, ee_ui_button_host, ee_ui_combo_construct, ee_ui_control_construct, ee_ui_form_host,
-    ee_ui_manager_destroy, ee_ui_manager_host, ee_ui_manager_start, ee_ui_slider_host,
+    ee_ui_button_host, ee_ui_combo_construct, ee_ui_control_construct, ee_ui_form_host, ee_ui_manager_destroy,
+    ee_ui_manager_host, ee_ui_manager_start, ee_ui_slider_host,
 };
 
-use crate::screens::backgrounds_calls::ffi::ee_screens_gb_construct;
 use crate::screens::command_units::{EeScreensCommandUnitsFields, EE_SCREENS_CU_DO_INIT};
 use crate::screens::command_units_calls::ffi::ee_screens_cu_construct;
 use crate::screens::editor_shells::{
@@ -63,7 +52,6 @@ use crate::screens::editor_shells::{
     LIST as SH_LIST, RADIO as SH_RADIO, SLIDER as SH_SLIDER,
 };
 use crate::screens::editor_whole::EE_SCREENS_SEW_ROTATE;
-use crate::screens::game_cpp::EeScreensShimText;
 use crate::screens::hud_bodies_ffi::ee_screens_upb_construct;
 use crate::screens::hud_ctl::{
     ee_screens_rc_control_kind, ee_screens_upk_control_kind, EE_SCREENS_RC_COMMAND_UNITS, EE_SCREENS_RC_MINI_MAP,
@@ -71,9 +59,9 @@ use crate::screens::hud_ctl::{
 };
 use crate::screens::hud_ctl_ffi::{ee_screens_command_units, ee_screens_su_construct};
 use crate::screens::hud_fields::{
-    EeScreensAttributeFields, EeScreensBackgroundFields, EeScreensCommandUnitsObjects, EeScreensMiniMapFields,
-    EeScreensPortraitFields, EeScreensSelectUnitsObjects, EeScreensShellSlots, EeScreensStatusBarFields,
-    EeScreensStatusButtonObjects, EeScreensUpgradeFields,
+    EeScreensAttributeFields, EeScreensCommandUnitsObjects, EeScreensMiniMapFields, EeScreensPortraitFields,
+    EeScreensSelectUnitsObjects, EeScreensShellSlots, EeScreensStatusBarFields, EeScreensStatusButtonObjects,
+    EeScreensUpgradeFields,
 };
 use crate::screens::hud_more_ffi::ee_screens_att_construct;
 use crate::screens::main_form_fields::{ee_screens_status_button_fields, EeScreensStatusButtonFields};
@@ -86,28 +74,12 @@ use crate::screens::shells_chat::EE_SCREENS_SK_CHAT_LINE;
 use crate::screens::shells_ffi::ee_screens_shell_make;
 use crate::screens::shells_files::EE_SCREENS_SK_FILE_COMBO;
 use crate::screens::shells_icon_bar::EE_SCREENS_SK_ICON_BAR;
-use crate::screens::shells_saved::EE_SCREENS_SK_SAVED_GROUP;
 use crate::screens::status_bar_calls::ffi::ee_screens_sba_construct;
 use crate::screens::status_button_calls::ffi::ee_screens_sbt_construct;
-use crate::screens::str_direct;
 use crate::screens::uit_direct::Rec;
 use crate::screens::upgrade::{EE_SCREENS_UPK_ATTRIBUTE, EE_SCREENS_UPK_STATUS_BAR};
 
 // ---- Layouts ----
-
-/// `EEUIBGenericBackground`: `UIBitmapBackground` (`EeUiBackgroundFields`) + `EeScreensBackgroundFields`.
-#[repr(C)]
-pub(crate) struct RustGenericBackground {
-    pub base: EeUiBackgroundFields,
-    pub fields: EeScreensBackgroundFields,
-}
-
-/// `UIBackgroundTable`: `EeUiBgTableFields` + `UString mTextureFile` (verified by `static_assert` in `User Interface.cpp`).
-#[repr(C)]
-struct RustBgTable {
-    fields: EeUiBgTableFields,
-    texture_file: CppUString,
-}
 
 /// `EEUICPortrait`: `EEUIRustControl` (`RustControlHead`) + `EeScreensPortraitFields`.
 #[repr(C)]
@@ -254,7 +226,6 @@ struct RustEeActionHead {
 /// Record offsets for game UI and sim types (replaced `ee_screenscpp_rec_offset`).
 pub(crate) fn rec_offset(kind: Rec) -> isize {
     match kind {
-        Rec::Background => offset_of!(RustGenericBackground, fields) as isize,
         Rec::Portrait => offset_of!(RustPortrait, fields) as isize,
         Rec::MiniMap => offset_of!(RustMiniMap, fields) as isize,
         Rec::Upgrade => offset_of!(RustUpgradeHead, upgrade) as isize,
@@ -400,108 +371,6 @@ fn scratch_plain<T>(slot: S) -> *mut T {
 fn scratch_um_rect() -> UiRect {
     // SAFETY: `kScratchUMRect` holds a `UiRect` (`GERectangle`)
     unsafe { *scratch_plain::<UiRect>(S::kScratchUMRect) }
-}
-
-// ---- Backgrounds ----
-
-/// `new EEUIBMapBackground(id, file, *description, GERectangle(), UILayoutUtility(), form, priority, 0, 0, true)`.
-pub(crate) fn map_background_new(
-    id: u32,
-    file: EeScreensShimText,
-    description: usize,
-    form: usize,
-    priority: u32,
-) -> usize {
-    let name = str_direct::shim_c_text(file);
-    let layout = Layout::default();
-    let zero_rect = [0.0f32; 4];
-    // SAFETY: zeroed storage initialized immediately below
-    let bg = Box::into_raw(Box::new(unsafe { core::mem::zeroed::<EeUiBackgroundFields>() }));
-    // SAFETY: `bg` is freshly allocated; `description` is a live `EeUiTextureDescription`
-    unsafe {
-        ee_ui_bg_init(
-            bg,
-            bg.cast(),
-            Some(ee_ui_background_host),
-            id as u32,
-            &layout,
-            form as *mut c_void,
-            priority as u32,
-            true,
-            bg.cast(),
-        );
-        ee_ui_bg_texture(bg, zero_rect.as_ptr(), description as *const EeUiTextureDescription, name.as_ptr().cast());
-        ee_ui_bg_call(bg, EeUiBgCall::BFullInit, 0, 0, ptr::null_mut());
-        (*bg).mKind = EeUiBgKind::Map;
-    }
-    bg as usize
-}
-
-#[allow(clippy::too_many_arguments)]
-unsafe fn make_generic_background(
-    id: u32,
-    file_cstr: *const c_char,
-    desc: &EeUiTextureDescription,
-    layout: &Layout,
-    form: *mut c_void,
-    priority: u32,
-    color: [f32; 3],
-    visible: bool,
-    opacity: f32,
-    scale_x: f32,
-    scale_y: f32,
-    flags: u32,
-) -> usize {
-    let zero_rect = [0.0f32; 4];
-    // SAFETY: zeroed storage initialized immediately below
-    let bg = Box::into_raw(Box::new(unsafe { core::mem::zeroed::<RustGenericBackground>() }));
-    // SAFETY: `bg` is freshly allocated
-    unsafe {
-        let base = addr_of_mut!((*bg).base);
-        ee_ui_bg_init(base, base.cast(), Some(ee_ui_background_host), id, layout, form, priority, visible, bg.cast());
-        (*base).mRustFree = Some(free_box::<RustGenericBackground>);
-        ee_ui_bg_texture(base, zero_rect.as_ptr(), desc, file_cstr);
-        ee_ui_bg_call(base, EeUiBgCall::BitmapInit, 0, 0, ptr::null_mut());
-        (*base).mKind = EeUiBgKind::Bitmap;
-        ee_screens_gb_construct(bg as usize, opacity, flags, color.as_ptr() as usize, scale_x, scale_y);
-        (*base).mKind = EeUiBgKind::Generic;
-    }
-    bg as usize
-}
-
-/// `new EEUIBGenericBackground(...)` from `UIManager::CreateUserDefinedBackground`.
-pub(crate) fn um_new_generic_background(manager: usize, table: usize, form: usize, flags: u32) -> usize {
-    // SAFETY: `table` is a live `RustBgTable` (`UIBackgroundTable`), `manager` is a live `UIManager`
-    unsafe {
-        let t = &*(table as *const RustBgTable);
-        let depth = direct::manager_call(manager as Cpp, EeUiManagerCall::TextureBitDepth, 0, 0, 0) as u32;
-        let desc = EeUiTextureDescription {
-            mSurfaceVolatility: 1,
-            mFrameFormat: 0,
-            mPixelDepth: depth,
-            mNumMipLevelsToDrop: 0,
-            mIs3DRenderable: false,
-            mIsTransparencyEnabled: false,
-            mHasAlpha: t.fields.mHasAlpha,
-            mCreateMIPMaps: true,
-            mUseTexturePack: false,
-        };
-        let file = ee_base::ustring::ee_ustring_text(t.texture_file.rec);
-        make_generic_background(
-            t.fields.mBackgroundID,
-            file,
-            &desc,
-            &t.fields.mLayout,
-            form as *mut c_void,
-            t.fields.mDrawPriority,
-            [t.fields.mColor.red, t.fields.mColor.green, t.fields.mColor.blue],
-            t.fields.mVisible,
-            t.fields.mOpacity,
-            1.0,
-            1.0,
-            flags,
-        )
-    }
 }
 
 // ---- Controls ----
@@ -788,21 +657,6 @@ pub(crate) fn make_status_bar(
         ee_screens_sba_construct(ctl as usize, &rect as *const UiRect as usize, form, scenario_editor, arg10);
         ctl as usize
     }
-}
-
-/// `new EEUIFMGStatusBar(table.form_id, table.index, ..., kScratchUMRect, form, false, true, table.loop_movie)`.
-pub(crate) fn ct_new_status_bar(table: usize, form: usize) -> usize {
-    // SAFETY: live `UIControlsTable`
-    let d = table_data(table);
-    make_status_bar(
-        d.fields.form_id as u32,
-        d.fields.form_index as u32,
-        scratch_um_rect(),
-        form,
-        false,
-        true,
-        d.fields.loop_movie,
-    )
 }
 
 // ---- Rust-allocated EEUIShell* control makers (replaces ee_screenscpp_shell_new & EEUIShell.h control classes) ----
@@ -1107,22 +961,6 @@ pub(crate) fn ct_new_error_log(table: usize, form: usize) -> usize {
     unsafe { make_shell(&m, SH_LIST, EE_SCREENS_SK_ERROR_LOG, &[], ptr::null(), 0) as usize }
 }
 
-/// `new EEUIShellButton(EE_SCREENS_SK_SAVED_GROUP, {}, table.id, NULL, NULL, NULL, kScratchUMRect, form, table.index, 0)`.
-pub(crate) fn ct_new_saved_group(table: usize, form: usize) -> usize {
-    // SAFETY: live `UIControlsTable`
-    let d = table_data(table);
-    let m = EeUiTableMake::of(
-        EeUiTableKind::Button,
-        d.fields.id as u32,
-        form as *mut c_void,
-        d.fields.form_index as u32,
-        0,
-        scratch_um_rect(),
-    );
-    // SAFETY: live form
-    unsafe { make_shell(&m, SH_BUTTON, EE_SCREENS_SK_SAVED_GROUP, &[], ptr::null(), 0) as usize }
-}
-
 /// `new EEUIShellControl(EE_SCREENS_SK_ICON_BAR, {}, table.id, kScratchUMRect, form, table.index, 0)`.
 pub(crate) fn sf_icon_bar_new(table: usize, form: usize) -> usize {
     // SAFETY: live `UIControlsTable`
@@ -1362,6 +1200,7 @@ pub(crate) unsafe fn ui_manager_delete(mgr: *mut c_void) {
         drop_form((*m).fields.mScenarioEditorForm);
         crate::screens::ui_objects::ee_screens_ui_manager_fields_drop(&mut *addr_of_mut!((*m).fields));
         if let Some(rust) = (*m).rust.take() {
+            ee_audio::sound::menu_music::release(crate::gamecpp::globals::get!(gSoundManager) as usize);
             ee_ui_manager_destroy(&rust);
         }
         drop(Box::from_raw(m));

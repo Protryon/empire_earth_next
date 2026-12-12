@@ -17,7 +17,6 @@
 
 use ee_sim::records::{EeRtsWorldFields, EeWorldFields};
 use ee_sim::world::{ClassView, GroupView, PlayerView, UnitView, WorldRead};
-use ee_ui::bgobj::EeUiBgCall;
 use ee_ui::direct;
 use ee_ui::formobj::EeUiFormCall;
 use ee_ui::groupobj::EeUiEntityGroupCall;
@@ -541,8 +540,6 @@ pub(crate) fn main_group_toolkit(
             for (group, bg) in [(9, 0x97), (8, 0x98)] {
                 let g = direct::form_call(form, EeUiFormCall::EntityGroup, group, 0) as direct::Cpp;
                 direct::group_call(g, EeUiEntityGroupCall::Disable, 0);
-                let b = direct::form_call(form, EeUiFormCall::BackgroundById, bg, 0) as direct::Cpp;
-                direct::background_call(b, EeUiBgCall::SetVisibility, 0, 0);
                 crate::iced_ui::hud_model::record_group(group as u32, false);
                 crate::iced_ui::hud_model::record_background(bg as u32, false);
             }

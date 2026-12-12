@@ -14,13 +14,12 @@ pub(crate) const EE_SCREENS_UMC_FORM_MAIN_GAME: u32 = EEFormID::kFormMainGame as
 /// `kControlEventWNSCancel` (the retired WON statistics form's cancel).
 #[cfg(test)]
 pub const EE_SCREENS_UMC_WNS_CANCEL: u32 = 106;
-/// `kBackgroundGeneric` (the background table's type the game makes).
-pub const EE_SCREENS_UMC_BACKGROUND_GENERIC: u32 = 101;
 /// The game's control types (`kDbControl*`, `CreateUserDefinedControl`'s cases).
 pub const EE_SCREENS_UMC_STATUS_BUTTON: u32 = 0x3e8;
 pub const EE_SCREENS_UMC_MINI_MAP: u32 = 0x3e9;
 pub const EE_SCREENS_UMC_ERROR_LOG: u32 = 0x3eb;
 pub const EE_SCREENS_UMC_ATTRIBUTE: u32 = 0x3ed;
+#[cfg(test)]
 pub const EE_SCREENS_UMC_MAIN_GAME_STATUS_BAR: u32 = 0x3ee;
 pub const EE_SCREENS_UMC_SELECT_UNITS: u32 = 0x3ef;
 pub const EE_SCREENS_UMC_COMMAND_UNITS: u32 = 0x3f0;
@@ -29,6 +28,7 @@ pub const EE_SCREENS_UMC_CHAT_LINE: u32 = 0x3f2;
 #[cfg(test)]
 pub const EE_SCREENS_UMC_WON_STAT_BOX: u32 = 0x3f5;
 pub const EE_SCREENS_UMC_UNIT_ICON_BAR: u32 = 0x3f6;
+#[cfg(test)]
 pub const EE_SCREENS_UMC_SAVED_GROUP: u32 = 0x3f7;
 #[cfg(test)]
 pub const EE_SCREENS_UMC_PGS_LINE_GRAPH: u32 = 0x3f8;
@@ -136,25 +136,6 @@ pub(crate) fn create_form(c: &mut impl Cpp, m: usize, data: usize) -> usize {
     c.um_new_main_game(m, data)
 }
 
-/// `EEUIManager::CreateUserDefinedBackground`: the framed generic background of a table entry (flags from its
-/// attributes), 0 for another type or a form that is missing.
-pub(crate) fn create_background(c: &mut impl Cpp, m: usize, table: usize) -> usize {
-    if c.bt_type(table) != EE_SCREENS_UMC_BACKGROUND_GENERIC {
-        return 0;
-    }
-    let id = c.bt_form_id(table);
-    if !crate::iced_ui::creates_toolkit_form(id) {
-        return 0;
-    }
-    let form = c.um_form_by_id(m, id);
-    if form == 0 {
-        return 0;
-    }
-    let flags =
-        c.bt_attribute1(table) as u32 | (c.bt_attribute2(table) as u32) << 1 | (c.bt_attribute3(table) as u32) << 2;
-    c.um_new_generic_background(m, table, form, flags)
-}
-
 /// `EEUIManager::CreateUserDefinedControl`: the game's own control of a controls table entry (its rectangle laid
 /// out in the window, its strings set up), 0 for a type the game does not make.
 pub(crate) fn create_control(c: &mut impl Cpp, m: usize, t: usize) -> usize {
@@ -176,21 +157,10 @@ pub(crate) fn create_control(c: &mut impl Cpp, m: usize, t: usize) -> usize {
         EE_SCREENS_UMC_STATUS_BUTTON => c.ct_new_status_button(m, t),
         EE_SCREENS_UMC_ERROR_LOG => c.ct_new_error_log(t, form),
         EE_SCREENS_UMC_ATTRIBUTE => c.ct_new_attribute(t, form),
-        EE_SCREENS_UMC_MAIN_GAME_STATUS_BAR => c.ct_new_status_bar(t, form),
         EE_SCREENS_UMC_SELECT_UNITS => c.ct_new_select_units(m, t, form),
         EE_SCREENS_UMC_COMMAND_UNITS => c.ct_new_command_units(m, t, form),
         EE_SCREENS_UMC_PORTRAIT => c.ct_new_portrait(t, form),
         EE_SCREENS_UMC_CHAT_LINE => crate::screens::shell_factories::chat_line(c, t, form),
-        EE_SCREENS_UMC_SAVED_GROUP => {
-            let button = c.ct_new_saved_group(t, form);
-            let bitmap = c.ct_normal_bitmap(t, form);
-            c.um_button_set_normal(button, bitmap);
-            c.um_bitmap_dereference(bitmap);
-            let bitmap = c.ct_pressed_bitmap(t, form);
-            c.um_button_set_pressed(button, bitmap);
-            c.um_bitmap_dereference(bitmap);
-            c.um_button_control(button)
-        }
         EE_SCREENS_UMC_UNIT_ICON_BAR => crate::screens::shell_factories::icon_bar(c, t, form),
         _ => 0,
     };

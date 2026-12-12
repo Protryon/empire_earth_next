@@ -157,6 +157,7 @@ impl<'a, M: 'a, R: crate::UiRenderer + 'a> From<TiledSprite> for Element<'a, M, 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct ButtonClick {
     pub right_button: bool,
+    pub double: bool,
     pub shift: bool,
     pub ctrl: bool,
     pub alt: bool,
@@ -164,6 +165,7 @@ pub struct ButtonClick {
 
 #[derive(Default)]
 struct SpriteButtonState {
+    last_click: Option<mouse::Click>,
     pressed: bool,
     right_pressed: bool,
     hovered: bool,
@@ -403,8 +405,15 @@ impl<M: Clone, R: crate::UiRenderer> Widget<M, iced_core::Theme, R> for SpriteBu
                 state.pressed = false;
                 if over {
                     if let Some(on_click) = &self.on_click {
+                        let click = mouse::Click::new(
+                            cursor.position().unwrap_or(layout.bounds().center()),
+                            mouse::Button::Left,
+                            state.last_click,
+                        );
+                        state.last_click = Some(click);
                         shell.publish(on_click(ButtonClick {
                             right_button: false,
+                            double: click.kind() == mouse::click::Kind::Double,
                             shift: state.modifiers.shift(),
                             ctrl: state.modifiers.control(),
                             alt: state.modifiers.alt(),
@@ -423,8 +432,10 @@ impl<M: Clone, R: crate::UiRenderer> Widget<M, iced_core::Theme, R> for SpriteBu
                 state.right_pressed = false;
                 if over {
                     if let Some(on_click) = &self.on_click {
+                        state.last_click = None;
                         shell.publish(on_click(ButtonClick {
                             right_button: true,
+                            double: false,
                             shift: state.modifiers.shift(),
                             ctrl: state.modifiers.control(),
                             alt: state.modifiers.alt(),
@@ -1319,7 +1330,7 @@ impl<'a, M: 'a, R: crate::UiRenderer + 'a> From<HudStatusBar> for Element<'a, M,
 // =====================================================================================================================
 
 /// Translucent training/research (green) and unit-improvement (yellow) progress bars drawn over the
-/// selected unit/building portrait (`EEUICPortrait`), with a translucent red remainder (`hud_draw.rs`).
+/// selected unit/building portrait (`EEUICPortrait`), with a translucent red remainder.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct PortraitProgressOverlay {
     /// Training / research progress (`0.0..=1.0`), rendered in translucent green + red remainder.
@@ -2114,7 +2125,7 @@ mod tests {
             Event::Mouse(mouse::Event::ButtonReleased(mouse::Button::Right)),
         ]);
         let clicks: Vec<_> = sim.into_messages().collect();
-        assert_eq!(clicks, vec![ButtonClick { right_button: true, shift: false, ctrl: false, alt: false }]);
+        assert_eq!(clicks, vec![ButtonClick { right_button: true, ..Default::default() }]);
 
         // Shift + left-click
         let mut sim = Simulator::with_size(iced_core::Settings::default(), size, build());
@@ -2126,7 +2137,18 @@ mod tests {
             Event::Mouse(mouse::Event::ButtonReleased(mouse::Button::Left)),
         ]);
         let clicks: Vec<_> = sim.into_messages().collect();
-        assert_eq!(clicks, vec![ButtonClick { right_button: false, shift: true, ctrl: false, alt: false }]);
+        assert_eq!(clicks, vec![ButtonClick { shift: true, ..Default::default() }]);
+
+        let mut sim = Simulator::with_size(iced_core::Settings::default(), size, build());
+        sim.point_at(center);
+        for _ in 0..2 {
+            sim.simulate([
+                Event::Mouse(mouse::Event::ButtonPressed(mouse::Button::Left)),
+                Event::Mouse(mouse::Event::ButtonReleased(mouse::Button::Left)),
+            ]);
+        }
+        let clicks: Vec<_> = sim.into_messages().collect();
+        assert_eq!(clicks, vec![ButtonClick::default(), ButtonClick { double: true, ..Default::default() }]);
     }
 
     #[test]
