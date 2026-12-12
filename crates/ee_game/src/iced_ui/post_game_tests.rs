@@ -5,7 +5,8 @@ use crate::iced_ui::{nav, ScreenId};
 use crate::screens::menus::EE_SCREENS_OP_OPEN_FORM;
 use crate::screens::post_game::{
     dispatch_model, event_for_control, EE_SCREENS_GAME_PGS_CAMPAIGN_CLEAR, EE_SCREENS_GAME_PGS_CAMPAIGN_SETUP,
-    EE_SCREENS_TEXT_PGS_CAMPAIGN,
+    EE_SCREENS_GAME_PGS_PROTOCOL, EE_SCREENS_PGS_OPEN, EE_SCREENS_TEXT_PGS_CAMPAIGN, EE_SCREENS_TEXT_PGS_SEND,
+    EE_SCREENS_TEXT_PGS_SERVER,
 };
 use crate::screens::settings_form::EE_SCREENS_OP_CLOSE_FORM;
 use ee_sim::units::player_stats::EeUnitsStatPoint;
@@ -19,6 +20,8 @@ const SIZE: Size = Size::new(1024.0, 768.0);
 #[derive(Debug, PartialEq)]
 enum CampaignAction {
     Page(u32),
+    Protocol,
+    Send(u32, Vec<u8>),
     Cleanup,
     Save,
     Rejoin,
@@ -36,6 +39,8 @@ struct FakePostGameHost {
     records: Vec<EeScreensPgsRecord>,
     names: Vec<String>,
     saved_page: u32,
+    server: Option<Vec<u8>>,
+    series_reads: Vec<(u32, u32)>,
     campaign_loads: bool,
     actions: Vec<CampaignAction>,
 }
@@ -44,6 +49,7 @@ impl PostGameHost for FakePostGameHost {
     fn call(&mut self, op: u32, a: u32, _b: u32, _c: u32, _d: u32) -> u32 {
         self.actions.push(match op {
             EE_SCREENS_GAME_PGS_PAGE => return self.saved_page,
+            EE_SCREENS_GAME_PGS_PROTOCOL => CampaignAction::Protocol,
             crate::screens::post_game::EE_SCREENS_GAME_PGS_SET_PAGE => CampaignAction::Page(a),
             crate::screens::post_game::EE_SCREENS_GAME_PGS_SCI_DELETE => CampaignAction::Cleanup,
             crate::screens::post_game::EE_SCREENS_GAME_PGS_SAVE => CampaignAction::Save,
@@ -59,6 +65,7 @@ impl PostGameHost for FakePostGameHost {
 
     fn text(&mut self, which: u32, arg: u32) -> Option<Vec<u8>> {
         match which {
+            EE_SCREENS_TEXT_PGS_SERVER => self.server.clone(),
             EE_SCREENS_TEXT_PGS_CAMPAIGN => Some(b"Greek".to_vec()),
             EE_SCREENS_TEXT_STRING => Some(format!("S{arg}").into_bytes()),
             EE_SCREENS_TEXT_PGS_NAME => self.names.get(arg as usize).map(|s| s.as_bytes().to_vec()),
@@ -66,7 +73,9 @@ impl PostGameHost for FakePostGameHost {
         }
     }
 
-    fn put_text(&mut self, _which: u32, _arg: u32, _text: &[u8]) -> u32 {
+    fn put_text(&mut self, which: u32, arg: u32, text: &[u8]) -> u32 {
+        assert_eq!(which, EE_SCREENS_TEXT_PGS_SEND);
+        self.actions.push(CampaignAction::Send(arg, text.to_vec()));
         0
     }
 
@@ -83,6 +92,7 @@ impl PostGameHost for FakePostGameHost {
     fn series(&mut self, record: u32, index: u32) -> Vec<EeUnitsStatPoint> {
         assert!(record > 0 && record < self.history.records);
         assert!(matches!(index, 3 | 4 | 12..=14));
+        self.series_reads.push((record, index));
         self.points.get(&(record, index)).cloned().unwrap_or_default()
     }
 
@@ -343,7 +353,7 @@ fn campaign_exit_swaps_the_summary_for_scenario_selection_without_installing_for
 
 #[test]
 fn summary_lifecycle_keeps_preferences_and_uses_no_form_controls() {
-    use crate::screens::post_game::{EE_SCREENS_PGS_CLOSE, EE_SCREENS_PGS_OPEN};
+    use crate::screens::post_game::EE_SCREENS_PGS_CLOSE;
     use CampaignAction::*;
     let mut host = FakePostGameHost {
         history: EeScreensPgsHistory { records: 2, is_scenario: true, ..Default::default() },
@@ -360,6 +370,78 @@ fn summary_lifecycle_keeps_preferences_and_uses_no_form_controls() {
         assert_eq!(dispatch_model(&mut host, ev), Some(0));
     }
     assert_eq!(host.actions, [Page(1), Cleanup, Page(2), Save, Rejoin]);
+}
+
+fn reporting_host() -> FakePostGameHost {
+    let human = EeScreensPgsRecord { human: true, result: 1, ..Default::default() };
+    let computer = EeScreensPgsRecord { result: 2, ..Default::default() };
+    FakePostGameHost {
+        history: EeScreensPgsHistory {
+            records: 4,
+            victory_enabled: true,
+            current_slot: 0xfe,
+            start_time: 100,
+            end_time: 600,
+            ..Default::default()
+        },
+        records: vec![EeScreensPgsRecord::default(), human, computer, human],
+        names: ["Gaia", "Ann", "CPU", "Bob"].map(String::from).into(),
+        server: Some(b"stats\x001234".to_vec()),
+        ..Default::default()
+    }
+}
+
+#[test]
+fn summary_reports_finished_games_in_record_order_with_graph_maxima() {
+    use CampaignAction::*;
+    let mut host = reporting_host();
+    for (record, kills, losses) in [(1, 7, 3), (2, 5, 6), (3, 4, 1)] {
+        // The corrected sample replaces 99 at the same time. The peak precedes the final sample.
+        host.points.insert(
+            (record, 3),
+            vec![
+                EeUnitsStatPoint { time: 1, value: 99 },
+                EeUnitsStatPoint { time: 1, value: kills },
+                EeUnitsStatPoint { time: 2, value: 0 },
+            ],
+        );
+        host.points.insert((record, 4), vec![EeUnitsStatPoint { time: 2, value: losses }]);
+    }
+    let packet = |fields: [i32; 5], tail: &[u8]| {
+        let mut bytes = b"stats\0".to_vec();
+        bytes.extend(fields.into_iter().flat_map(i32::to_le_bytes));
+        bytes.extend_from_slice(tail);
+        Send(1234, bytes)
+    };
+    assert_eq!(dispatch_model(&mut host, EE_SCREENS_PGS_OPEN), Some(0));
+    assert_eq!(
+        host.actions,
+        [
+            Protocol,
+            packet([1000, 100, 600, 3, 2], b""),
+            packet([1001, 100, 3, 7, 1], b"\x01Ann\0"),
+            packet([1001, 100, 6, 5, 2], b"\x00CPU01\0"),
+            packet([1001, 100, 1, 4, 1], b"\x01Bob\0"),
+            Page(1),
+            Cleanup,
+        ]
+    );
+}
+
+#[test]
+fn summary_skips_report_graphs_when_no_report_will_be_sent() {
+    use CampaignAction::*;
+    let mut hosts = std::array::from_fn::<_, 5, _>(|_| reporting_host());
+    hosts[0].history.victory_enabled = false;
+    hosts[1].history.current_slot = 1;
+    hosts[2].records[3].human = false;
+    hosts[3].records[2].result = 0;
+    hosts[4].server = None;
+    for mut host in hosts {
+        assert_eq!(dispatch_model(&mut host, EE_SCREENS_PGS_OPEN), Some(0));
+        assert!(host.series_reads.is_empty());
+        assert_eq!(host.actions, [Page(1), Cleanup]);
+    }
 }
 
 // ---- Level 2: Interaction

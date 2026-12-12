@@ -352,6 +352,14 @@ pub(crate) struct HistoryGraphs {
     pub timeline: [PlayerSeries; TIMELINE_GRAPH_IDS.len()],
 }
 
+fn history_series(host: &mut (impl PostGameHost + ?Sized), record: u32, index: u32) -> EeUtilSeries {
+    let mut series = EeUtilSeries::default();
+    for point in host.series(record, index) {
+        series.add_point(EeUtilPoint { x: point.time as i32, y: point.value as i32 });
+    }
+    series
+}
+
 impl HistoryGraphs {
     pub fn read(host: &mut impl PostGameHost, players: u32) -> Self {
         // Use the same integer arithmetic as BuildGraphs. add_point replaces a duplicate at the tail,
@@ -359,11 +367,7 @@ impl HistoryGraphs {
         let mut graph = |index| {
             let mut data = EeUtilGraph::default();
             for record in 1..=players {
-                let mut series = EeUtilSeries::default();
-                for point in host.series(record, index) {
-                    series.add_point(EeUtilPoint { x: point.time as i32, y: point.value as i32 });
-                }
-                data.add_series(&series);
+                data.add_series(&history_series(host, record, index));
             }
             data.prune();
             data
@@ -824,6 +828,42 @@ fn player_message(report: &PlayerReport) -> Vec<u8> {
     out
 }
 
+/// Send a complete match in record order, beginning with the game totals.
+fn send_reports<H: PostGameHost + ?Sized>(h: &mut H, s: &mut PostGame, toolkit: bool) {
+    let Some(server) = h.text(EE_SCREENS_TEXT_PGS_SERVER, 0) else {
+        return;
+    };
+    if toolkit {
+        // Preserve the original form's host call sequence for replay. Its bars supplied both maxima.
+        if (1..=s.game.players).any(|i| h.record(i).result == 0) {
+            return;
+        }
+    } else {
+        if s.reports.iter().any(|report| report.result == 0) {
+            return;
+        }
+        // Rebuild the kills and losses maxima only for a report we will send.
+        for (record, report) in (1..=s.game.players).zip(&mut s.reports) {
+            report.units_killed = history_series(h, record, 3).range().max_y;
+            report.units_lost = history_series(h, record, 4).range().max_y;
+        }
+    }
+    let mut parts = server.splitn(2, |&c| c == 0);
+    let mut host = parts.next().unwrap_or_default().to_vec();
+    host.push(0);
+    let port = atoi(parts.next().unwrap_or_default()) as u32;
+    op(h, EE_SCREENS_GAME_PGS_PROTOCOL, 0);
+    let mut send = |message: Vec<u8>| {
+        let mut payload = host.clone();
+        payload.extend_from_slice(&message);
+        h.put_text(EE_SCREENS_TEXT_PGS_SEND, port, &payload);
+    };
+    send(game_message(&s.game));
+    for report in &s.reports {
+        send(player_message(report));
+    }
+}
+
 /// `EEUIEPGSEOpen`: the graphs built, each player's name and bars on every tab, the reports sent to the stats server
 /// (a victory game with several humans, from the server's slot, every player with a result), the victory or defeat
 /// backdrop, the end-game screenshot, the last page's tab checked.
@@ -840,12 +880,14 @@ fn open<H: PostGameHost + ?Sized>(h: &mut H, state: Option<&Mutex<PostGame>>) {
         build_graphs(h, &mut s);
     }
     let history = h.history();
-    // (no records before the game's end: none, where `records - 1` wrapped and the resize aborted)
-    let players = history.records.saturating_sub(1) as usize;
-    s.reports.resize(players, PlayerReport::default());
+    // The iced screen already reads its own player rows. Only the reporting slot needs them again,
+    // and a report requires at least two players in addition to record zero (Gaia).
+    let can_report = history.victory_enabled && history.current_slot == 0xfe && history.records > 2;
+    let players = if state.is_some() || can_report { history.records.saturating_sub(1) } else { 0 };
+    s.reports.resize(players as usize, PlayerReport::default());
     let mut humans: u32 = 0;
     let mut others: u32 = 0;
-    for i in 1..history.records {
+    for i in 1..=players {
         let record = h.record(i);
         let name = h.text(EE_SCREENS_TEXT_PGS_NAME, i).unwrap_or_default();
         let counted = if record.human {
@@ -864,16 +906,6 @@ fn open<H: PostGameHost + ?Sized>(h: &mut H, state: Option<&Mutex<PostGame>>) {
             report.name.extend_from_slice(two_digits(others as i32).as_bytes());
         }
         if state.is_none() {
-            // The toolkit read the maxima of the kills and losses graphs. Rebuild just these two series.
-            let mut max = |index| {
-                let mut series = EeUtilSeries::default();
-                for point in h.series(i, index) {
-                    series.add_point(EeUtilPoint { x: point.time as i32, y: point.value as i32 });
-                }
-                series.range().max_y
-            };
-            report.units_killed = max(3);
-            report.units_lost = max(4);
             continue;
         }
         show_name(h, &record, &name, i);
@@ -916,27 +948,9 @@ fn open<H: PostGameHost + ?Sized>(h: &mut H, state: Option<&Mutex<PostGame>>) {
             &|_, _| Vec::new(),
         );
     }
-    s.game = GameReport { start_time: history.start_time, end_time: history.end_time, players: players as u32, humans };
-    if history.victory_enabled && humans > 1 && history.current_slot == 0xfe {
-        if let Some(server) = h.text(EE_SCREENS_TEXT_PGS_SERVER, 0) {
-            let mut parts = server.splitn(2, |&c| c == 0);
-            let host = parts.next().unwrap_or_default().to_vec();
-            let port = atoi(parts.next().unwrap_or_default());
-            let finished = (1..history.records).all(|i| h.record(i).result != 0);
-            if finished {
-                op(h, EE_SCREENS_GAME_PGS_PROTOCOL, 0);
-                let mut payload = host.clone();
-                payload.push(0);
-                payload.extend_from_slice(&game_message(&s.game));
-                h.put_text(EE_SCREENS_TEXT_PGS_SEND, port as u32, &payload);
-                for report in &s.reports[..players] {
-                    let mut payload = host.clone();
-                    payload.push(0);
-                    payload.extend_from_slice(&player_message(report));
-                    h.put_text(EE_SCREENS_TEXT_PGS_SEND, port as u32, &payload);
-                }
-            }
-        }
+    s.game = GameReport { start_time: history.start_time, end_time: history.end_time, players, humans };
+    if can_report && humans > 1 {
+        send_reports(h, &mut s, state.is_some());
     }
     let Some(state) = state else {
         // The graphics thread still saves the end-game screenshot. The screenshot backdrop belonged to the
