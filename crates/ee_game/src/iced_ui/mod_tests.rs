@@ -347,6 +347,7 @@ fn the_model_backed_screens_and_the_others() {
         CivLoad,
         RandomMap,
         Settings,
+        CampaignEditor,
     ];
     for screen in ALL_SCREENS {
         assert_eq!(screen.is_model_backed(), backed.contains(&screen), "{screen:?}");
@@ -358,6 +359,7 @@ fn the_model_backed_screens_and_the_others() {
     assert!(!creates_toolkit_form(FORM_CAMPAIGN_SCENARIO) && !creates_toolkit_form(FORM_SCENARIO_INTRO));
     assert!(!creates_toolkit_form(FORM_CIV_CHOICE) && !creates_toolkit_form(FORM_CIV_BUILDER));
     assert!(!creates_toolkit_form(FORM_CIV_LOAD) && !creates_toolkit_form(FORM_SETTINGS));
+    assert!(!creates_toolkit_form(FORM_CAMPAIGN_EDITOR));
     assert!(creates_toolkit_form(FORM_PAUSE_MENU));
 }
 
