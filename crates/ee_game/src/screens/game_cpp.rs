@@ -951,7 +951,6 @@ shims! {
     fn ct_strings(manager: usize, table: usize) = ui15a_direct::ct_strings;
     fn um_strings_clear() = ui15a_direct::um_strings_clear;
     fn ct_new_mini_map(table: usize, form: usize) -> usize = ui_make::ct_new_mini_map;
-    fn ct_new_status_button(manager: usize, table: usize) -> usize = ui_make::ct_new_status_button;
     fn ct_new_select_units(manager: usize, table: usize, form: usize) -> usize = ui_make::ct_new_select_units;
     fn ct_new_command_units(manager: usize, table: usize, form: usize) -> usize = ui_make::ct_new_command_units;
     // EEUIFMGStatusBox.cpp's (status_box_calls.rs)
@@ -1030,14 +1029,6 @@ shims! {
     fn sbt_first_category(rec: usize) -> i64 = ui14a_direct::sbt_first_category;
     fn sbt_first_type(rec: usize) -> i64 = ui14a_direct::sbt_first_type;
     fn sbt_send_unload(rec: usize) = ui14a_direct::sbt_send_unload;
-    fn sbt_send_research(rec: usize, shift: bool) = ui14a_direct::sbt_send_research;
-    fn sbt_send_remove(rec: usize, shift: bool) = ui14a_direct::sbt_send_remove;
-    fn sbt_start_patrol(rec: usize) = ui14a_direct::sbt_start_patrol;
-    fn sbt_start_flare(rec: usize) = ui14a_direct::sbt_start_flare;
-    fn sbt_build_unit(rec: usize) = ui14a_direct::sbt_build_unit;
-    fn sbt_start_wall(rec: usize) = ui14a_direct::sbt_start_wall;
-    fn sbt_start_gate(rec: usize) = ui14a_direct::sbt_start_gate;
-    fn sbt_start_calamity(rec: usize) = ui14a_direct::sbt_start_calamity;
     fn sbt_game_resources() -> i64 = uit_direct::sbt_game_resources;
     fn sbt_game_clock() -> f32 = uit_globals::sbt_game_clock;
     fn sbt_world_long(constant: i64) -> i64 = uit_lobby::sbt_world_long;
@@ -1045,15 +1036,7 @@ shims! {
     fn sbt_string_load(id: i64) = str_direct::sbt_string_load;
     fn sbt_chat_add_string() = tk_direct::sbt_chat_add_string;
     fn sbt_shift() -> bool = obj_direct::sbt_shift;
-    fn sbt_is_command(rec: usize) -> bool = uit_direct::sbt_is_command;
-    fn sbt_node(rec: usize) -> usize = ui14a_direct::sbt_node;
     fn sbt_node_kind(node: usize) -> i64 = uit_direct::sbt_node_kind;
-    fn sbt_node_class(node: usize) -> i64 = uit_direct::sbt_node_class;
-    fn sbt_node_makes_unit(node: usize) -> i64 = uit_direct::sbt_node_makes_unit;
-    fn sbt_node_calamity(node: usize) -> i64 = uit_direct::sbt_node_calamity;
-    fn sbt_node_name_id(node: usize) -> i64 = uit_direct::sbt_node_name_id;
-    fn sbt_node_contains(node: usize, unit: i64) -> bool = ui14a_direct::sbt_node_contains;
-    fn sbt_node_calamity_class(node: usize) -> usize = ui15a_direct::sbt_node_calamity_class;
     fn sbt_calamity_class(calamity: i64) -> usize = ui15a_direct::sbt_calamity_class;
     fn sbt_calamity_cost(calamity: usize) -> i64 = ui14a_direct::sbt_calamity_cost;
     fn sbt_class(index: i64) -> usize = ui14a_direct::sbt_class;
@@ -1061,47 +1044,20 @@ shims! {
     fn sbt_class_naval_building(class: usize) -> bool = uit_direct::sbt_class_naval_building;
     fn sbt_class_upgrade_named(class: usize) -> bool = ui15a_direct::sbt_class_upgrade_named;
     fn sbt_class_population(class: usize) -> i64 = ui14a_direct::sbt_class_population;
-    fn sbt_can_produce(rec: usize, count: i64) -> bool = ui14a_direct::sbt_can_produce;
-    fn sbt_can_produce_quiet(rec: usize) -> bool = ui14a_direct::sbt_can_produce_quiet;
-    fn sbt_button_up(rec: usize) = ctl_slots::sbt_button_up;
-    fn sbt_mouse_inside(rec: usize) -> bool = tk_direct::sbt_mouse_inside;
     fn sbt_in_fanatic_set(unit: i64) -> bool = ui14a_direct::sbt_in_fanatic_set;
     fn sbt_text_string(rec: usize, id: i64) = ui14a_direct::sbt_text_string;
-    fn sbt_button_object_of(rec: usize) -> usize = ui14a_direct::sbt_button_object_of;
-    fn sbt_object_hot_key(object: usize) -> usize = ui14a_direct::sbt_object_hot_key;
     fn sbt_node_hot_key(node: usize) -> usize = uit_globals::sbt_node_hot_key;
-    fn sbt_hot_key_name(rec: usize, hot_key: usize) = ui15a_direct::sbt_hot_key_name;
     fn sbt_text_upgrade_name(rec: usize, class: i64) = ui15a_direct::sbt_text_upgrade_name;
-    fn sbt_text_node_cost(rec: usize, node: usize) = ui14a_direct::sbt_text_node_cost;
     fn sbt_text_length(rec: usize) -> i64 = tk_direct::sbt_text_length;
     fn sbt_trade_price(resource: i64, buy: bool) -> i64 = ui14a_direct::sbt_trade_price;
-    fn sbt_has_object(rec: usize) -> bool = uit_direct::sbt_has_object;
-    fn sbt_set_draw_icon(rec: usize, draw: bool) = uit_direct::sbt_set_draw_icon;
     fn sbt_main_group_l1c(value: i64) = ui14a_direct::sbt_main_group_l1c;
     fn sbt_main_group_reset() = ui14a_direct::sbt_main_group_reset;
-    fn sbt_object(button: usize) -> usize = uit_direct::sbt_object;
-    fn sbt_object_release(button: usize) = uit_sound::sbt_object_release;
-    fn sbt_object_clear(button: usize) = uit_direct::sbt_object_clear;
-    fn sbt_object_acquire(button: usize) = uit_sound::sbt_object_acquire;
-    fn sbt_set_object(button: usize, index: u32) = ui14a_direct::sbt_set_object;
-    fn sbt_set_node_object(button: usize, technology: i64) = ui14a_direct::sbt_set_node_object;
-    fn sbt_set_count(button: usize, count: i64) = uit_direct::sbt_set_count;
-    fn sbt_set_command(button: usize, command: bool) = uit_direct::sbt_set_command;
-    fn sbt_set_button(button: usize, index: u32) = uit_direct::sbt_set_button;
-    fn sbt_set_technology(button: usize, technology: i64) = uit_direct::sbt_set_technology;
-    fn sbt_set_unit_type(button: usize, kind: u32) = uit_direct::sbt_set_unit_type;
-    fn sbt_set_unit_id(button: usize, id: u32) = uit_direct::sbt_set_unit_id;
-    fn sbt_pressed(button: usize) -> bool = obj_direct::sbt_pressed;
-    fn sbt_up(button: usize) = ctl_slots::sbt_up;
-    fn sbt_base_set_location(button: usize, x: f32, y: f32) = obj_direct::sbt_base_set_location;
-    fn sbt_set_f13x(button: usize, value: f32) = uit_direct::sbt_set_f13x;
     // EEUIFMGMainGroup.cpp's (main_group_calls.rs)
     fn mg_owner(group: usize) -> usize = ui15a_direct::mg_owner;
     fn mg_main_form() -> usize = obj_direct::mg_main_form;
     fn mg_remove_hot_keys(group: usize) = ui15a_direct::mg_remove_hot_keys;
     fn mg_hide(group: usize, control: u32) = tk_direct::mg_hide;
     fn mg_show(group: usize, control: u32) = tk_direct::mg_show;
-    fn mg_button(group: usize, control: u32) -> usize = tk_direct::mg_button;
     fn mg_control(group: usize, control: u32) -> usize = tk_direct::mg_control;
     fn mg_cancel_hidden(group: usize) -> bool = tk_direct::mg_cancel_hidden;
     fn mg_mode(group: usize) -> i64 = uit_direct::mg_mode;
@@ -1145,7 +1101,6 @@ shims! {
     fn ev_load_unit(form: usize) = ui14a_direct::ev_load_unit;
     fn ev_timer_expired() -> i32 = crate::screens::civ_whole_ffi::ee_screens_cb_timer_expired;
     fn ev_end_cinematic() = ui14a_direct::ev_end_cinematic;
-    fn mg_button_hot_key_down(button: usize) = ui15a_direct::mg_button_hot_key_down;
     fn mg_saved_groups_reset() = ui15a_direct::mg_saved_groups_reset;
     fn mg_remove_cloak(unit: usize) = ui14a_direct::mg_remove_cloak;
     fn mg_add_cloak(unit: usize) = ui14a_direct::mg_add_cloak;
@@ -2563,12 +2518,6 @@ shims! {
     fn disp_current_bits(screen: u32) -> u64 = es_direct::disp_current_bits;
     fn disp_game_size(percent: u32, windowed: bool, width: EeScreensShimULongOut, height: EeScreensShimULongOut) = ui15a_direct::disp_game_size;
     // the status button's bodies (hud_more.rs, UI lane round 13)
-    fn sbm_is_command(button: usize) -> bool = uit_direct::sbm_is_command;
-    fn sbm_capture_mouse(button: usize) = tk_direct::sbm_capture_mouse;
-    fn sbm_base_button_down(button: usize) = tk_direct::sbm_base_button_down;
-    fn sbm_state(button: usize) -> u32 = uit_sound::sbm_state;
-    fn sbm_hot_key_up(button: usize) = uit_globals::sbm_hot_key_up;
-    fn sbm_base_tabbed_from(button: usize) = tk_direct::sbm_base_tabbed_from;
     fn mff_read_bool(file: usize, field: usize) -> i64 = ui15a_direct::mff_read_bool;
     fn mff_write_bool(file: usize, value: bool) -> i64 = ui15a_direct::mff_write_bool;
     // the free UI helpers' (ui_helpers.rs; EEScreens.cpp, EEUIManager.cpp)

@@ -643,29 +643,6 @@ pub(crate) fn upb_capture(b: usize) {
 pub(crate) fn upb_button_down(b: usize) {
     slot_long(ui(b), Slot::ButtonDown);
 }
-pub(crate) fn sbm_capture_mouse(b: usize) {
-    upb_capture(b);
-}
-pub(crate) fn sbm_base_button_down(b: usize) {
-    upb_base_button_down(b);
-}
-pub(crate) fn sbm_base_tabbed_from(b: usize) {
-    direct::button_call(ui(b), B::TabbedFrom, 0, 0);
-}
-/// The call's status button's `IsMouseInside()`: its rectangle holds its form's mouse (edges included).
-pub(crate) fn sbt_mouse_inside(rec: usize) -> bool {
-    // SAFETY: the host's live call record
-    let b = unsafe { (*(rec as *const FormCallHead)).o.mButton } as Cpp;
-    let Some(r) = direct::with_fields(b, |r| r.mRectangle) else { return false };
-    let p = direct::form_call(button_form(b), F::MouseLocation, 0, 0) as *const f32;
-    if p.is_null() {
-        return false;
-    }
-    // SAFETY: the form's GE2DPoint
-    let (x, y) = unsafe { (*p, *p.add(1)) };
-    x >= r.left && x <= r.right && y >= r.top && y <= r.bottom
-}
-
 /// The main group's owner's (the main game form's) control `control`.
 fn mg_control_of(group: usize, control: u32) -> Cpp {
     direct::control(crate::screens::ui15a_direct::mg_owner(group) as Cpp, control)
@@ -687,10 +664,6 @@ pub(crate) fn mg_show(group: usize, control: u32) {
 }
 pub(crate) fn mg_control(group: usize, control: u32) -> usize {
     mg_control_of(group, control) as usize
-}
-/// The control as a status button (its first base the control).
-pub(crate) fn mg_button(group: usize, control: u32) -> usize {
-    mg_control(group, control)
 }
 pub(crate) fn mg_cancel_hidden(_group: usize) -> bool {
     crate::iced_ui::hud_model::cancel_hidden()

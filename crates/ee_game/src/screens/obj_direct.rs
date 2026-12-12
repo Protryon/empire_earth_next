@@ -334,9 +334,6 @@ fn control_set_location(c: usize, x: f32, y: f32) {
     direct::control_call_f(ui(c), C::SetLocation, 0, 0, &mut [x, y, 0.0, 0.0]);
 }
 
-/// `kButtonStatePressed` (ui ids.h).
-const BUTTON_PRESSED: u32 = 2;
-
 pub(crate) fn control_width(c: usize) -> f32 {
     let r = rect(c);
     r.right - r.left
@@ -392,15 +389,6 @@ pub(crate) fn ib_contains(p: usize) -> bool {
 }
 
 // ---- the status button's (`SBB(button)`, an EEUIFMGStatusButton: a button with its records)
-
-/// `GetState() == kButtonStatePressed`.
-pub(crate) fn sbt_pressed(button: usize) -> bool {
-    direct::button_call(ui(button), B::State, 0, 0).unwrap_or(0) as u32 == BUTTON_PRESSED
-}
-/// `UIButton::SetLocation(GE2DPoint(x, y))`.
-pub(crate) fn sbt_base_set_location(button: usize, x: f32, y: f32) {
-    direct::button_call_f(ui(button), B::SetLocation, 0, 0, &mut [x, y, 0.0, 0.0]);
-}
 
 /// The manager's `GetScreen()`.
 fn manager_screen(manager: usize) -> u32 {

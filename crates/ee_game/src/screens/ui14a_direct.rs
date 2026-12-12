@@ -23,9 +23,7 @@ use crate::gamecpp::records as r;
 use crate::screens::es_direct;
 use crate::screens::hud_direct::{BoxCallHead, EeScreensCursorRead, FormCallHead};
 use crate::screens::main_form_ffi;
-use crate::screens::main_form_fields::{
-    EeScreensMainFormObjects as MfO, EeScreensStatusBoxFields, EeScreensStatusButtonFields as SbbF,
-};
+use crate::screens::main_form_fields::{EeScreensMainFormObjects as MfO, EeScreensStatusBoxFields};
 use crate::screens::main_group::{EE_SCREENS_MGR_DO_OPEN, EE_SCREENS_MGR_DO_REFRESH, EE_SCREENS_MGR_DO_WANTS_REFRESH};
 use crate::screens::main_group_ffi::ee_screens_main_group_member;
 use crate::screens::uit_direct::{rec, with_rec, Rec};
@@ -313,10 +311,6 @@ pub(crate) fn sb_portrait_update(call: usize) {
 
 // ---- the command buttons' (EEUIFMGStatusButton.cpp)
 
-/// The call's button's record (`SBRB(inRec)`: `mButton`, an `EEUIFMGStatusButton*`).
-fn call_button<'a>(rec: usize) -> &'a mut SbbF {
-    with_rec!(fc(rec).o.mButton as usize, StatusButton, SbbF, |r| r)
-}
 pub(crate) fn sbt_unit_get_power(unit: usize) -> i64 {
     r::cx(unit).mPower as i64
 }
@@ -337,17 +331,9 @@ pub(crate) fn sbt_send_unload(rec: usize) {
     let u = r::rts(first);
     send(M::kMessageUnloadTransport, &[id_of(first), V::integer(u.mTileX as i64), V::integer(u.mTileY as i64)]);
 }
-pub(crate) fn sbt_send_research(rec: usize, shift: bool) {
-    let b = call_button(rec);
-    send_research(b.mUnitID, b.mTechnology, shift)
-}
 pub(crate) fn send_research(unit: u32, technology: i32, shift: bool) {
     let values = [V::integer(unit as i64), V::integer(technology as i64), V::integer(shift as i64)];
     send(M::kMessageResearchTechnology, &values);
-}
-pub(crate) fn sbt_send_remove(rec: usize, shift: bool) {
-    let b = call_button(rec);
-    send_remove_research(b.mUnitID, b.mTechnology, shift)
 }
 pub(crate) fn send_remove_research(unit: u32, technology: i32, shift: bool) {
     let values = [V::integer(unit as i64), V::integer(technology as i64), V::integer(0), V::integer(shift as i64)];
@@ -547,12 +533,6 @@ pub(crate) fn mg_object_has_hot_key(index: u32) -> bool {
 pub(crate) fn mg_object_hot_key(index: u32) -> usize {
     hot_key_of(button_at(index as u32))
 }
-pub(crate) fn sbt_object_hot_key(object: usize) -> usize {
-    hot_key_of(object)
-}
-pub(crate) fn sbt_button_object_of(rec: usize) -> usize {
-    button_at(call_button(rec).mButton)
-}
 pub(crate) fn command_icon(target: super::status_button::CommandTarget) -> Option<i32> {
     use super::status_button::CommandTarget;
     let object = match target {
@@ -563,10 +543,6 @@ pub(crate) fn command_icon(target: super::status_button::CommandTarget) -> Optio
         }
     };
     (object != 0).then(|| button(object).fields.mID)
-}
-
-pub(crate) fn sbt_set_object(button: usize, index: u32) {
-    crate::screens::uit_direct::set_status_object(button, button_at(index) as *mut c_void)
 }
 
 // ---- the events, the players, the mini map's flare, the texts
@@ -797,32 +773,6 @@ pub(crate) fn with_form_call<R>(form: *mut c_void, f: impl FnOnce(*mut c_void) -
     }
     result
 }
-/// `SBRF(rec)`: the call's button's form.
-fn button_form(rec: usize) -> *mut c_void {
-    crate::screens::uit_direct::sh_control_form(fc(rec).o.mButton as usize)
-}
-fn start_mode(rec: usize, mode: u32, technology: i64) {
-    with_form_call(button_form(rec), |call| main_form_ffi::ee_screens_main_form_start(call, mode, technology))
-}
-pub(crate) fn sbt_start_gate(rec: usize) {
-    start_mode(rec, 0, call_button(rec).mTechnology as i64)
-}
-pub(crate) fn sbt_start_wall(rec: usize) {
-    start_mode(rec, 1, call_button(rec).mTechnology as i64)
-}
-pub(crate) fn sbt_start_calamity(rec: usize) {
-    start_mode(rec, 2, call_button(rec).mTechnology as i64)
-}
-pub(crate) fn sbt_start_flare(rec: usize) {
-    start_mode(rec, 3, 0)
-}
-pub(crate) fn sbt_start_patrol(rec: usize) {
-    start_mode(rec, 4, 0)
-}
-pub(crate) fn sbt_build_unit(rec: usize) {
-    let (unit, technology) = (call_button(rec).mUnitID as i64, call_button(rec).mTechnology as i64);
-    with_form_call(button_form(rec), |call| main_form_ffi::ee_screens_main_form_build_unit(call, unit, technology))
-}
 pub(crate) fn md_set_entity_group(rec: usize, group: i64) {
     let group = group as i32 as i64;
     with_form_call(form(rec), |call| main_form_ffi::ee_screens_main_form_entity_group(call, group))
@@ -901,22 +851,12 @@ fn can_produce(technology: i32, class: i32, count: i32, reason: *mut c_void) -> 
         ee_sim::units::player_kind::ee_units_player_can_produce(player, technology, class, count, true, 3, reason)
     }
 }
-pub(crate) fn sbt_can_produce(rec: usize, count: i64) -> bool {
-    let b = call_button(rec);
-    let research =
-        super::status_button::Research { unit_id: b.mUnitID, technology: b.mTechnology, unit_type: b.mUnitType };
-    can_produce_research(rec, research, count)
-}
 pub(crate) fn can_produce_research(rec: usize, research: super::status_button::Research, count: i64) -> bool {
     let reason = &mut fc(rec).text as *mut _ as *mut c_void;
     can_produce(research.technology, research.unit_type as i32, count as i32, reason)
 }
 pub(crate) fn can_produce_quiet(r: super::status_button::Research) -> bool {
     can_produce(r.technology, r.unit_type as i32, 1, core::ptr::null_mut())
-}
-pub(crate) fn sbt_can_produce_quiet(rec: usize) -> bool {
-    let b = call_button(rec);
-    can_produce(b.mTechnology, b.mUnitType as i32, 1, core::ptr::null_mut())
 }
 pub(crate) fn mf_can_produce(rec: usize, technology: i64) -> i64 {
     let class = r::uc(class_of(complex_of(fc(rec).o.mUnit as usize))).mUnitType as i32;
@@ -951,9 +891,6 @@ fn current_tree() -> usize {
 pub(crate) fn mg_node_available(node: usize) -> bool {
     tt::is_available(tt::live(node))
 }
-pub(crate) fn sbt_node(rec: usize) -> usize {
-    research_node(call_button(rec).mTechnology)
-}
 pub(crate) fn research_node(technology: i32) -> usize {
     tt::handle_of(tt::get(current_tree(), technology))
 }
@@ -968,10 +905,6 @@ pub(crate) fn sbt_node_contains(node: usize, unit: i64) -> bool {
 /// The current tree's node of a technology (the buttons and the shell ask for the tree's own).
 fn tree_node(tree: usize, technology: i64) -> ee_sim::ids::TechNodeId {
     tt::get(tree, technology as i32).expect("the tree's tech node")
-}
-pub(crate) fn sbt_set_node_object(button: usize, technology: i64) {
-    let object = tt::button(tree_node(current_tree(), technology)) as *mut c_void;
-    crate::screens::uit_direct::set_status_object(button, object)
 }
 /// `mBuildGate.mWallType = the node's first unit class`.
 pub(crate) fn mf_gate_wall_type_from_node(rec: usize) {
@@ -1015,10 +948,6 @@ pub(crate) fn hud_node_cost(rec: usize, r: super::status_button::Research) {
         1.0,
         out,
     )
-}
-pub(crate) fn sbt_text_node_cost(rec: usize, node: usize) {
-    let out = &mut fc(rec).text as *mut _ as *mut c_void;
-    crate::tech_tree::host::ee_gamecpp_tech_cost_string(tt::live(node), call_button(rec).mUnitType as i32, 1.0, out)
 }
 pub(crate) fn up_text_cost(call: usize, node: usize, unit: usize, factor: f32) {
     improvement_cost(node, unit, factor, &mut upc(call).text)

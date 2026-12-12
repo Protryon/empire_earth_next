@@ -7,7 +7,7 @@ use crate::screens::main_group_calls;
 
 /// `EEUIELoadUnit` (the main game form's debug unit reload): the unit hack of the form it runs on loads.
 pub const EE_SCREENS_EV_LOAD_UNIT: u32 = 0x7e00_0002;
-/// `EEUIEMGHotKeyStatusButton`: a the command button (`EEUIFMGStatusButton*`), b 1 pressed, 0 released.
+/// `EEUIEMGHotKeyStatusButton`: a the HUD command slot, b 1 pressed, 0 released.
 pub const EE_SCREENS_EV_HOT_KEY: u32 = 0x7e00_0003;
 /// `EEUIEProcessTimerExpired` (posted by `EEMCivTimerExpired::Execute`): `EEProcessTimerExpired`.
 pub const EE_SCREENS_EV_TIMER_EXPIRED: u32 = 0x7e00_0004;

@@ -100,8 +100,6 @@ pub(crate) enum Rec {
     MiniMap = 2,
     Upgrade = 3,
     StatusBar = 5,
-    StatusButton = 6,
-    StatusButtonObjects = 7,
     UiManager = 8,
     MainForm = 9,
     MainFormObjects = 10,
@@ -161,9 +159,8 @@ pub(crate) use with_rec;
 
 use crate::screens::hud_fields::{
     EeScreensMiniMapFields as MmF, EeScreensPortraitFields as PtF, EeScreensStatusBarFields as SbaF,
-    EeScreensStatusButtonObjects as SboF, EeScreensUpgradeFields as UpF,
+    EeScreensUpgradeFields as UpF,
 };
-use crate::screens::main_form_fields::EeScreensStatusButtonFields as SbbF;
 use crate::screens::ui_objects::EeScreensUiManagerFields as UmF;
 
 pub(crate) fn pt_level(p: usize) -> u64 {
@@ -191,15 +188,6 @@ pub(crate) fn pt_set_show_level(p: usize, v: bool) {
 pub(crate) fn sba_set_pressed(bar: usize, pressed: bool) {
     with_rec!(bar, StatusBar, SbaF, |r| r.mPressed = pressed)
 }
-/// Typed snapshot of an `EEUIFMGStatusButton` control's icon, availability, and queue count.
-pub(crate) struct HudStatusButtonState {
-    pub hud_slot: Option<u32>,
-    pub icon_id: Option<i32>,
-    pub draw_icon: bool,
-    pub available: bool,
-    pub show_count: bool,
-    pub count: i32,
-}
 
 /// A cancellation must target a living unit on the map.
 pub(crate) fn portrait_unit_alive(unit: usize) -> bool {
@@ -208,41 +196,6 @@ pub(crate) fn portrait_unit_alive(unit: usize) -> bool {
 
 pub(crate) fn pt_bar_width(p: usize, bar: usize, width: f32) {
     with_rec!(p, Portrait, PtF, |r| r.mBarWidths[bar] = width);
-}
-
-/// ShowCommands can expose the new selection before CopyData has refreshed the icon and dither.
-/// Publish the existing drawing flags against the newly assigned object for that first frame.
-pub(crate) fn set_status_object(button: usize, object: Cpp) {
-    let ctl = ui(button);
-    with_rec_ptr!(ctl, StatusButtonObjects, SboF, |r| r.mButtonObject = object);
-    #[cfg(not(test))]
-    crate::iced_ui::hud_model::record_command(hud_status_button_state(ctl));
-}
-
-/// Reads an `EEUIFMGStatusButton` control's icon ID, availability, and queue count.
-pub(crate) fn hud_status_button_state(ctl: Cpp) -> HudStatusButtonState {
-    let (hud_slot, draw_icon, available, show_count, count) =
-        with_rec_ptr!(ctl, StatusButton, SbbF, |r| (r.hud_slot, r.mDrawIcon, r.mAvailable, r.mShowCount, r.mCount));
-    let icon_id = if draw_icon {
-        let btn = with_rec_ptr!(ctl, StatusButtonObjects, SboF, |r| r.mButtonObject);
-        (!btn.is_null()).then(|| with_rec_ptr!(btn, ButtonObject, ButtonF, |r| r.mID))
-    } else {
-        None
-    };
-    HudStatusButtonState { hud_slot, icon_id, draw_icon, available, show_count, count }
-}
-
-pub(crate) fn sbt_object_clear(button: usize) {
-    with_rec!(button, StatusButtonObjects, SboF, |r| r.mButtonObject = core::ptr::null_mut())
-}
-pub(crate) fn sbt_set_button(button: usize, index: u32) {
-    with_rec!(button, StatusButton, SbbF, |r| r.mButton = index as u32)
-}
-pub(crate) fn sbt_set_unit_id(button: usize, id: u32) {
-    with_rec!(button, StatusButton, SbbF, |r| r.mUnitID = id as u32)
-}
-pub(crate) fn sbm_is_command(button: usize) -> bool {
-    with_rec!(button, StatusButton, SbbF, |r| r.mIsCommand)
 }
 
 pub(crate) fn um_set_in_editor(manager: usize) {
@@ -380,30 +333,6 @@ use crate::screens::hud_direct::EeScreensFormCallObjects as FormCall;
 /// The main game form call record's pointers (`R(rec)`: an `EEUIFMGFormCall`, whose first base they are).
 fn form_call(rec: usize) -> *mut FormCall {
     ui(rec).cast::<FormCall>()
-}
-
-/// `SBRB(rec)`: the call record's status button.
-pub(crate) fn call_button(rec: usize) -> usize {
-    with_call(rec, |c| c.mButton as usize)
-}
-
-pub(crate) fn sbt_is_command(rec: usize) -> bool {
-    with_rec!(call_button(rec), StatusButton, SbbF, |r| r.mIsCommand)
-}
-pub(crate) fn sbt_set_draw_icon(rec: usize, draw: bool) {
-    with_rec!(call_button(rec), StatusButton, SbbF, |r| r.mDrawIcon = draw)
-}
-pub(crate) fn sbt_set_count(button: usize, count: i64) {
-    with_rec!(button, StatusButton, SbbF, |r| r.mCount = count as i32)
-}
-pub(crate) fn sbt_set_command(button: usize, command: bool) {
-    with_rec!(button, StatusButton, SbbF, |r| r.mIsCommand = command)
-}
-pub(crate) fn sbt_set_technology(button: usize, technology: i64) {
-    with_rec!(button, StatusButton, SbbF, |r| r.mTechnology = technology as i32)
-}
-pub(crate) fn sbt_set_unit_type(button: usize, kind: u32) {
-    with_rec!(button, StatusButton, SbbF, |r| r.mUnitType = kind as u32)
 }
 
 // ---- the main game form's (`R(rec)->mForm`, an `EEUIFMainGame*`), its call record's, its actions' (`EEARust`'s
@@ -967,20 +896,6 @@ pub(crate) fn md_is_caster(rec: usize) -> bool {
 }
 pub(crate) fn upb_cost_label(button: usize) -> usize {
     with_rec!(button, Upgrade, UpF, |r| r.mCostLabel as usize)
-}
-/// `SBRB(rec)->mButtonObject != NULL`.
-pub(crate) fn sbt_has_object(rec: usize) -> bool {
-    with_rec!(call_button(rec), StatusButtonObjects, SboF, |r| !r.mButtonObject.is_null())
-}
-pub(crate) fn sbt_object(button: usize) -> usize {
-    with_rec!(button, StatusButtonObjects, SboF, |r| r.mButtonObject as usize)
-}
-/// `mF138 = mF134 = value`.
-pub(crate) fn sbt_set_f13x(button: usize, value: f32) {
-    with_rec!(button, StatusButton, SbbF, |r| {
-        r.mF134 = value;
-        r.mF138 = value;
-    })
 }
 pub(crate) fn mm_action(map: usize) -> usize {
     with_rec!(map, MiniMap, MmF, |r| r.mAction as usize)

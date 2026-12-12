@@ -642,6 +642,9 @@ mod live {
                     game::hud_node_cost(self.call as usize, r);
                     return tk_direct::sbt_text_length(self.call as usize);
                 }
+                (EE_SCREENS_SB_OP_SHOW_CANCEL, _) => {
+                    hud_model::record_visible(crate::iced_ui::hud::CTL_CANCEL_UI_MODE, true);
+                }
                 (EE_SCREENS_SB_OP_TIME, _) => return ee_base::time::ee_time_get() as i64,
                 (EE_SCREENS_SB_OP_LAST_ERROR, _) => return i64::from(*self.last_error),
                 (EE_SCREENS_SB_OP_SET_LAST_ERROR, _) => *self.last_error = a as u32,
@@ -908,12 +911,6 @@ fn help_bytes(host: &mut impl ButtonHost) -> Vec<u8> {
 
 /// The form's host's status button ops: `EE_SCREENS_MF_OP_SB + EE_SCREENS_SB_OP_*`.
 pub const EE_SCREENS_MF_OP_SB: u32 = 256;
-
-/// `EEUIFMainGame::ButtonCall`'s members (`which`): `ButtonUp`, `MouseRButtonUp`, `CopyData`, `GetHelpString`.
-pub const EE_SCREENS_SB_DO_UP: u32 = 0;
-pub const EE_SCREENS_SB_DO_RIGHT_UP: u32 = 1;
-pub const EE_SCREENS_SB_DO_COPY_DATA: u32 = 2;
-pub const EE_SCREENS_SB_DO_HELP: u32 = 3;
 
 /// `kResourceGold` (`mResourceCaps`' index).
 pub const EE_SCREENS_SB_RESOURCE_GOLD: i64 = 5;

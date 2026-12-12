@@ -2,7 +2,7 @@
 //! in `User Interface Thread/EEUIFMGMainGroup.cpp`): its host (`ee_screenscpp_main_group`'s ops that the records
 //! and the views do not answer), `ShowCommands` (the panel's buttons for the selected unit; the layout itself is
 //! `command_panel.rs`'), the hot keys of a status button (`EEMainGroupHotKey`) and the hot key event's
-//! `ProcessEvent`. `group` is an `EEUIFMGMainGroup*`, units are `EEUnit*`, buttons `EEUIFMGStatusButton*`.
+//! `ProcessEvent`. `group` is an `EEUIFMGMainGroup*`, units are `EEUnit*`, buttons are HUD slots.
 
 // `c_ulong` is `u32` on Windows and `u64` on LP64: the casts to the shims' `u32` stay
 #![allow(clippy::unnecessary_cast)]

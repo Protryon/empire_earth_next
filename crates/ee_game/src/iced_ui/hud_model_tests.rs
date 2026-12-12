@@ -134,18 +134,18 @@ fn only_the_action_and_research_ranges_of_form_11_own_command_slots() {
 #[test]
 fn command_copy_updates_the_icon_dither_and_visible_count_together() {
     let mut model = HudModel::default();
-    let state = || HudStatusButtonState {
-        hud_slot: Some(111),
-        icon_id: Some(7),
-        draw_icon: true,
-        available: false,
-        show_count: true,
-        count: 4,
-    };
-    // Assignment publishes before CopyData, then the count and availability can change.
-    model.set_command(HudStatusButtonState { available: true, count: 0, ..state() });
+    model.bind_command(111, CommandTarget::Button(7));
+    model.publish_command(
+        111,
+        CommandTarget::Button(7),
+        CommandFace { icon_id: Some(7), disabled: false, queue_count: 0 },
+    );
     assert_eq!(model.command(111), Some(CommandFace { icon_id: Some(7), ..Default::default() }));
-    model.set_command(state());
+    model.publish_command(
+        111,
+        CommandTarget::Button(7),
+        CommandFace { icon_id: Some(7), disabled: true, queue_count: 4 },
+    );
     let mut expected = CommandFace { icon_id: Some(7), disabled: true, queue_count: 4 };
     assert_eq!(model.command(111), Some(expected));
     model.set_queue_count(111, 0);
@@ -156,10 +156,10 @@ fn command_copy_updates_the_icon_dither_and_visible_count_together() {
     assert_eq!(model.command(111), Some(expected));
     model.set_queue_count(112, 1);
     assert_eq!(model.command(112), None);
-    model.set_command(HudStatusButtonState { draw_icon: false, icon_id: None, show_count: false, ..state() });
+    model.bind_command(111, CommandTarget::Button(8));
+    model.publish_command(111, CommandTarget::Button(7), expected);
     assert_eq!(model.command(111), Some(CommandFace::default()));
     model.clear_commands();
-    model.set_command(HudStatusButtonState { hud_slot: None, ..state() });
     assert_eq!(model.command(111), None);
 }
 

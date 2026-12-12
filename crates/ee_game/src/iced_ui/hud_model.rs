@@ -17,7 +17,6 @@ use std::collections::BTreeMap;
 
 use super::hud::{CommandFace, PortraitFace, StatusBarDetail, UnitIconBarSnapshot};
 use crate::screens::status_button::CommandTarget;
-use crate::screens::uit_direct::HudStatusButtonState;
 
 /// The status box's bars, icons and colours, cleared on a selection change.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -291,16 +290,6 @@ pub(crate) fn command_slot(form: u32, index: u32) -> Option<u32> {
     (form == FORM_MAIN_GAME && (action || (110..=205).contains(&index))).then_some(index)
 }
 
-impl From<HudStatusButtonState> for CommandFace {
-    fn from(state: HudStatusButtonState) -> Self {
-        Self {
-            icon_id: state.icon_id,
-            disabled: state.draw_icon && !state.available,
-            queue_count: if state.show_count { state.count } else { 0 },
-        }
-    }
-}
-
 #[derive(Clone, Debug, Default, PartialEq)]
 pub(crate) struct SelectedPortrait {
     pub(crate) unit_id: Option<u32>,
@@ -316,12 +305,6 @@ pub(crate) fn set_chat_offset(offset: i32) {
 #[cfg(not(test))]
 pub(crate) fn record_portrait(portrait: SelectedPortrait) {
     super::mailbox::mailbox(|m| m.hud.portrait = portrait);
-}
-
-/// Publish at object assignment and again when CopyData updates the icon, dither and count.
-#[cfg(not(test))]
-pub(crate) fn record_command(state: HudStatusButtonState) {
-    super::mailbox::mailbox(|m| m.hud.set_command(state));
 }
 
 /// Applied both while building a command card and on choosing a new behavior or formation.
@@ -350,9 +333,7 @@ pub(crate) fn command_snapshot() -> Vec<(u32, CommandTarget, CommandFace)> {
 pub(crate) fn publish_commands(commands: Vec<(u32, CommandTarget, CommandFace)>) {
     super::mailbox::mailbox(|m| {
         for (slot, target, face) in commands {
-            if m.hud.targets.get(&slot) == Some(&target) {
-                m.hud.commands.insert(slot, face);
-            }
+            m.hud.publish_command(slot, target, face);
         }
     });
 }
@@ -505,9 +486,9 @@ impl HudModel {
         self.command_refusals.insert(slot, time);
     }
 
-    fn set_command(&mut self, state: HudStatusButtonState) {
-        if let Some(slot) = state.hud_slot {
-            self.commands.insert(slot, state.into());
+    fn publish_command(&mut self, slot: u32, target: CommandTarget, face: CommandFace) {
+        if self.targets.get(&slot) == Some(&target) {
+            self.commands.insert(slot, face);
         }
     }
 

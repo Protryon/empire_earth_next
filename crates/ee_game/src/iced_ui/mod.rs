@@ -1428,7 +1428,7 @@ fn update_focus_on_mouse(event: &Event, point: Point, focusable_bounds: &[Rectan
     }
 }
 
-fn offer_mouse(event: Event) -> bool {
+pub(crate) fn offer_mouse(event: Event) -> bool {
     let pointer = crate::gamecpp::msg_direct::mouse_position();
     let point = Point::new(pointer.x, pointer.y);
     mailbox(|m| {

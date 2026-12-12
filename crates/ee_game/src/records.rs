@@ -25,11 +25,10 @@ pub use crate::screens::hud_direct::EeScreensFormCallObjects;
 pub use crate::screens::hud_fields::{
     EeScreensCommandUnitsObjects, EeScreensManagerCallObjects, EeScreensMiniMapFields, EeScreensPortraitFields,
     EeScreensSciFormFields, EeScreensSelectUnitsObjects, EeScreensStatusBarFields, EeScreensStatusBoxCallObjects,
-    EeScreensStatusButtonObjects, EeScreensUpgradeCallObjects, EeScreensUpgradeFields,
+    EeScreensUpgradeCallObjects, EeScreensUpgradeFields,
 };
 pub use crate::screens::main_form_fields::{
     EeScreensMainFormFields, EeScreensMainFormObjects, EeScreensMainGroupFields, EeScreensStatusBoxFields,
-    EeScreensStatusButtonFields,
 };
 pub use crate::screens::select_units::EeScreensSelectUnitsFields;
 pub use crate::screens::ui_objects::{EeScreensUiManagerFields, EeScreensUserInterfaceFields};
