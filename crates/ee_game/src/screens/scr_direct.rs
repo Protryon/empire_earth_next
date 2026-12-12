@@ -492,17 +492,6 @@ pub(crate) fn bar_copy_text_style(form: usize, from: u32, to: u32) {
     }
 }
 
-/// The post-game line graph's `AddGraphSeries(pairs, count, series, the record's colour)`.
-pub(crate) fn pgs_graph_add_series(form: usize, pairs: usize, count: u32, series: u32, record: u32) {
-    use crate::gamecpp::stats_history::{ee_screenscpp_pr_blue, ee_screenscpp_pr_green, ee_screenscpp_pr_red};
-    let graph = ctl(ui(form), crate::screens::ui_ids::EEPostGameSummaryControl::kPostGameLineGraph as u32);
-    let mut f = [ee_screenscpp_pr_red(record), ee_screenscpp_pr_green(record), ee_screenscpp_pr_blue(record), 0.0];
-    let call = ee_ui::graphobj::EeUiGraphCall::AddGraphSeries;
-    let (a, b, c) = (series as u32 as isize, pairs as isize, count as u32 as isize);
-    // SAFETY: a live graph; the pairs live for the call
-    direct::with_graph(graph, |g| unsafe { g.call(call, a, b, c, f.as_mut_ptr()) });
-}
-
 /// `EEUIShell::Op(form->GetControl(control), EE_SCREENS_SKOP_SG_SET_UNIT, the current player's first selected unit)`.
 pub(crate) fn sc_hk_group_button(form: usize, control: u32) {
     let player = crate::screens::es_direct::current_player();
@@ -731,10 +720,6 @@ pub(crate) fn tp_ce_question(m: usize, form: usize, index: u32, t: EeScreensShim
     question(ui(m), text(t), ui(form), answer(EE_SCREENS_QA_CE_YES, index), answer(EE_SCREENS_QA_CE_NO, index))
 }
 
-/// `form->SetFormManager(new EEPGSFormManager)` (a Rust-made manager: ee_ui direct.rs).
-pub(crate) fn pgs_new_manager(form: usize) {
-    direct::form_call(ui(form), EeUiFormCall::SetFormManager, direct::post_game_manager_new() as isize, 0);
-}
 /// `delete control` (a `UIControl*` no form holds).
 pub(crate) fn control_delete(control: usize) {
     direct::control_delete(ui(control));

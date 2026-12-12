@@ -1057,9 +1057,6 @@ shims! {
     fn um_button_set_normal(button: usize, bitmap: usize) = obj_direct::um_button_set_normal;
     fn um_button_set_pressed(button: usize, bitmap: usize) = obj_direct::um_button_set_pressed;
     fn um_bitmap_dereference(bitmap: usize) = obj_direct::ref_release;
-    fn ct_new_pgs_graph(table: usize, form: usize) -> usize = ui15a_direct::ct_new_pgs_graph;
-    fn ct_graph_font(graph: usize, table: usize) = ui15a_direct::ct_graph_font;
-    fn ct_graph_font_color(graph: usize, table: usize) = ui15a_direct::ct_graph_font_color;
     fn ct_new_ping(table: usize, form: usize) -> usize = ui_make::ct_new_ping;
     fn um_button_control(button: usize) -> usize = obj_direct::um_button_control;
     // EEUIFMGStatusBox.cpp's (status_box_calls.rs)
@@ -1802,11 +1799,7 @@ shims! {
     fn pr_increases(record: u32, series: u32) -> u32 = crate::gamecpp::stats_history::ee_screenscpp_pr_increases;
     fn pr_series_load(record: u32, series: u32) = crate::gamecpp::stats_history::ee_screenscpp_pr_series_load;
     fn pr_series_count() -> u32 = crate::gamecpp::stats_history::ee_screenscpp_pr_series_count;
-    fn pr_series_time(index: u32) -> u32 = crate::gamecpp::stats_history::ee_screenscpp_pr_series_time;
     fn pr_series_value(index: u32) -> u32 = crate::gamecpp::stats_history::ee_screenscpp_pr_series_value;
-    fn pgs_graph_add_series(form: usize, pairs: usize, count: u32, series: u32, record: u32) = scr_direct::pgs_graph_add_series;
-    fn pgs_window_width(form: usize) -> u32 = ui15a_direct::pgs_window_width;
-    fn pgs_window_height(form: usize) -> u32 = ui15a_direct::pgs_window_height;
     // EEScreens.cpp's dispatcher chain (screens_calls.rs)
     fn sc_hk_update_selection() = es_direct::sc_hk_update_selection;
     fn sc_hk_reset_saved() = ui15a_direct::sc_hk_reset_saved;
@@ -1844,7 +1837,6 @@ shims! {
     fn sc_pgs_set_page(page: i32) = scr_rec::sc_pgs_set_page;
     fn sc_pgs_set_r(index: u32, value: f32) = es_direct::sc_pgs_set_r;
     fn sc_pgs_apply_r(form: usize, control: u32) = scr_direct::sc_pgs_apply_r;
-    fn sc_pgs_new_manager(form: usize) = scr_direct::pgs_new_manager;
     fn sc_pgs_is_bitmap(form: usize, control: u32) -> bool = obj_direct::sc_pgs_is_bitmap;
     fn sc_pgs_protocol() = ui15a_direct::sc_pgs_protocol;
     fn sc_preferences_save() -> i32 = cpp_direct::sc_preferences_save;

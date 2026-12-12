@@ -4,11 +4,6 @@ use core::ptr::null_mut;
 use ee_ui::formobj::{ee_ui_form_free, ee_ui_form_new};
 
 thread_local! {
-    /// The records' colours `GAME_PGS_COMBINE` reads (the statistics' in the game).
-    pub(super) static RECORD_COLOURS: core::cell::RefCell<Vec<[f32; 3]>> = const { core::cell::RefCell::new(Vec::new()) };
-}
-
-thread_local! {
     /// The events the tests' helper made and the reference changes it saw: (op, event, code).
     pub(super) static EVENTS: core::cell::RefCell<Vec<(u32, usize, u32)>> = const { core::cell::RefCell::new(Vec::new()) };
 }

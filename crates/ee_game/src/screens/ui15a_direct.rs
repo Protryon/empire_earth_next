@@ -28,7 +28,6 @@ use ee_net::net::ffi_protocol::{ee_net_pr_get, ee_net_pr_reset, ee_net_pr_send_s
 use ee_net::net::ffi_server::{ee_net_sv_protocol, ee_net_sv_server, ee_net_sv_xfer_file_to_client};
 use ee_render::ge::cppobj;
 use ee_render::ge::rastobj::{ee_ge_rast_screen, EeGeRasterizer};
-use ee_render::ge::smallobj::{ee_ge_win_size, EeGeWin};
 use ee_render::ge::texobj::{ee_ge_texman_load, EeGeTextureDescription, EeGeTextureManager};
 use ee_render::geval::viewport::GeViewport;
 use ee_sim::units::group_obj::EeUnitsGroup;
@@ -729,7 +728,7 @@ pub(crate) fn ll_check_load(header: usize) -> bool {
     )
 }
 
-// ---- display, post-game window, screens calls, mouse entities, PDCS, debug sound, texts, editor start
+// ---- display, screens calls, mouse entities, PDCS, debug sound, texts, editor start
 
 /// `GXGameSize(percent, windowed, width, height)`.
 pub(crate) fn disp_game_size(
@@ -740,30 +739,6 @@ pub(crate) fn disp_game_size(
 ) {
     // SAFETY: caller's out pointers
     unsafe { sys::gx_game_size(percent as u32, windowed, width.0, height.0) };
-}
-
-fn form_window_size(form: usize, height: bool) -> u32 {
-    let mgr = direct::manager_of(form as Cpp);
-    let rast = direct::manager_call(mgr, M::Rasterizer, 0, 0, 0) as usize;
-    let screen = direct::manager_call(mgr, M::Screen, 0, 0, 0) as u32;
-    // SAFETY: live rasterizer and screen's window (`GEWindow` holds `mRust` at offset 0)
-    unsafe {
-        let win = (*ee_ge_rast_screen(rast_rust(rast), screen)).window as usize;
-        let rust_win = cppobj::plain::<EeGeWin>(win);
-        if rust_win.is_null() {
-            0
-        } else {
-            ee_ge_win_size(rust_win, height) as u32
-        }
-    }
-}
-
-pub(crate) fn pgs_window_width(form: usize) -> u32 {
-    form_window_size(form, false)
-}
-
-pub(crate) fn pgs_window_height(form: usize) -> u32 {
-    form_window_size(form, true)
 }
 
 /// `gWorld.GetCurrentPlayer()->mSavedGroups.Reset(0x14, true)`.
@@ -3347,49 +3322,6 @@ pub(crate) fn ct_pressed_bitmap(table: usize, form: usize) -> usize {
     table_create_bitmap(table, mgr, rect, true)
 }
 
-/// `reinterpret_cast<UIGraph*>(graph)->SetFont(UMCT(table).GetFont())`.
-pub(crate) fn ct_graph_font(graph: usize, table: usize) {
-    let Some(t_rust) = direct::table(table as Cpp) else {
-        return;
-    };
-    let font = ee_ui::tableobj::ee_ui_controls_table_data(&t_rust).font;
-    if let Some(g_rust) = direct::get_ref::<ee_ui::graphobj::EeUiGraph>(direct::Kind::Graph, graph as Cpp) {
-        // SAFETY: live UIGraph
-        unsafe {
-            ee_ui::graphobj::ee_ui_graph_call(
-                &g_rust,
-                ee_ui::graphobj::EeUiGraphCall::SetFont,
-                font as isize,
-                0,
-                0,
-                core::ptr::null_mut(),
-            );
-        }
-    }
-}
-
-/// `reinterpret_cast<UIGraph*>(graph)->SetFontColor(UMCT(table).GetTextForeground())`.
-pub(crate) fn ct_graph_font_color(graph: usize, table: usize) {
-    let Some(t_rust) = direct::table(table as Cpp) else {
-        return;
-    };
-    let c = ee_ui::tableobj::ee_ui_controls_table_data(&t_rust).text_foreground;
-    let mut f = [c.red, c.green, c.blue, 0.0];
-    if let Some(g_rust) = direct::get_ref::<ee_ui::graphobj::EeUiGraph>(direct::Kind::Graph, graph as Cpp) {
-        // SAFETY: live UIGraph
-        unsafe {
-            ee_ui::graphobj::ee_ui_graph_call(
-                &g_rust,
-                ee_ui::graphobj::EeUiGraphCall::SetFontColor,
-                0,
-                0,
-                0,
-                f.as_mut_ptr(),
-            );
-        }
-    }
-}
-
 // ---- EEUIMiniMap.cpp's 7 shims
 
 fn ctl_rasterizer(ctl: usize) -> *mut c_void {
@@ -3799,27 +3731,6 @@ pub(crate) fn uh_intro_media_copy() {
 /// `new UIHotKey(group->mOwner, *key)` (Rust-allocated `UIHotKey`).
 pub(crate) fn mg_hot_key_copy(group: usize, key: usize) -> usize {
     ee_ui::lle_make::hot_key_copy(mg_head(group).m_owner, cptr::<c_void>(key as usize)) as usize
-}
-
-/// `new UIGraph(table.id, kScratchUMRect, form, table.index, table.border, PostGame, ee_screens_pgs_format)`.
-pub(crate) fn ct_new_pgs_graph(table: usize, form: usize) -> usize {
-    let Some(rust) = direct::table(table as Cpp) else {
-        return 0;
-    };
-    let d = ee_ui::tableobj::ee_ui_controls_table_data(&rust);
-    // SAFETY: live kScratchUMRect
-    unsafe {
-        let rect = *plain::<ee_ui::rect::UiRect>(S::kScratchUMRect);
-        ee_ui::lle_make::make_graph(
-            d.fields.id as u32,
-            rect,
-            ptr::<c_void>(form as usize),
-            d.fields.form_index as u32,
-            d.fields.border_thickness as u32,
-            ee_ui::graphobj::EeUiGraphKind::PostGame,
-            Some(crate::screens::post_game_ffi::ee_screens_pgs_format),
-        ) as usize
-    }
 }
 
 pub(crate) fn um_strings_slot() -> usize {

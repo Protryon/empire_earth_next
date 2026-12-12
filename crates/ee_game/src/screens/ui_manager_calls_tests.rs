@@ -146,13 +146,11 @@ fn the_user_defined_controls() {
          um_strings_clear()"
     );
     let mut f = Fake::default();
+    // Form 25 draws its own graphs. The old line graph type no longer allocates a toolkit control.
     f.answer("form_exclusive_coords", &[1]).answer("ct_type", &[EE_SCREENS_UMC_PGS_LINE_GRAPH as i64]);
-    f.answer("ct_new_pgs_graph", &[30]);
-    assert_eq!(create_control(&mut f, 1, 2), 30);
+    assert_eq!(create_control(&mut f, 1, 2), 0);
     assert!(f.calls().contains("um_parent_set(0.0, 0.0, 0.0, 0.0)\n"));
-    assert!(f
-        .calls()
-        .contains("ct_new_pgs_graph(2, 0)\nct_graph_font(30, 2)\nct_graph_font_color(30, 2)\num_strings_clear()"));
+    assert!(f.calls().ends_with("ct_type(2)\num_strings_clear()"));
     let mut f = Fake::default();
     f.answer("ct_type", &[0]);
     assert_eq!(create_control(&mut f, 1, 2), 0);

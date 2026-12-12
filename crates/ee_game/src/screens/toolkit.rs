@@ -16,8 +16,6 @@
 use core::ffi::c_void;
 use std::sync::Mutex;
 
-use ee_base::util::graph::{EeUtilColor, EeUtilGraph, EeUtilPoint, EeUtilSeries};
-
 use ee_ui::bgobj::EeUiBgCall;
 use ee_ui::buttonobj::EeUiButtonCall;
 use ee_ui::comboobj::EeUiComboCall;
@@ -25,7 +23,6 @@ use ee_ui::controlobj::EeUiControlCall;
 use ee_ui::direct::{self, Cpp, Kind};
 use ee_ui::editobj::EeUiEditCall;
 use ee_ui::formobj::EeUiFormCall;
-use ee_ui::graphobj::UiGraph;
 use ee_ui::groupobj::EeUiEntityGroupCall;
 use ee_ui::labelobj::EeUiLabelCall;
 use ee_ui::managerobj::EeUiManagerCall;
@@ -54,19 +51,6 @@ use crate::screens::scenario_screens::{
     EE_SCREENS_OP_LABEL_START_LINE, EE_SCREENS_OP_REMOVE_BACKGROUND, EE_SCREENS_OP_TAB_STOP,
 };
 use crate::screens::settings_form::*;
-
-/// The toolkit's constants the ops use (lle/UIControl.h, rust/render/gestate.h, ee/EEUIManager.h; associated, so
-/// the header generator leaves them out).
-struct K;
-
-impl K {
-    /// `kPostGameLineGraph` (ee/EEUIManager.h): the summary's line graph, control 0 of its form.
-    const TK_PGS_LINE_GRAPH: u32 = 0;
-    /// The summary's combined graph and its two parts (`GAME_PGS_COMBINE`).
-    const TK_PGS_COMBINED: u32 = 0x17;
-    const TK_PGS_COMBINE_FIRST: u32 = 0x0d;
-    const TK_PGS_COMBINE_SECOND: u32 = 0x0e;
-}
 
 /// `kKeyNone` (rust/base/lle_enums.h): no key, no modifier.
 const KEY_NONE: u64 = 0x7fff;
@@ -371,134 +355,6 @@ fn list_text(form: Cpp, which: u32, arg: u32) -> Option<Vec<u8>> {
     Some(direct::list_line(list, line as isize).unwrap_or_default())
 }
 
-/// The summary's series register (`BuildGraphs`' series: `PGS_SERIES_CLEAR`, `_POINT`, `_ADD`).
-static PGS_SERIES: Mutex<Option<EeUtilSeries>> = Mutex::new(None);
-
-fn pgs_series<R>(f: impl FnOnce(&mut EeUtilSeries) -> R) -> R {
-    let mut s = PGS_SERIES.lock().unwrap_or_else(|e| e.into_inner());
-    f(s.get_or_insert_with(EeUtilSeries::default))
-}
-
-/// The summary's graph `index` (0..30 its line graph's stored ones, 31 the shown one, 32..39 its form manager's)
-/// handed to `f`; `None` without the line graph or the graph.
-fn pgs_graph<R>(form: Cpp, index: u32, f: impl FnOnce(&mut UiGraph) -> R) -> Option<R> {
-    direct::with_graph(ctl(form, K::TK_PGS_LINE_GRAPH), |g| g.graph_at(index, f)).flatten()
-}
-
-/// The colours of the statistics' records (`gWorld.mStatistics.mRecords[i].mColor`; the first is no player's).
-#[cfg(not(test))]
-fn pgs_record_colours() -> Vec<[f32; 3]> {
-    crate::screens::post_game_ffi::record_colours()
-}
-#[cfg(test)]
-fn pgs_record_colours() -> Vec<[f32; 3]> {
-    tests::RECORD_COLOURS.with(|c| c.borrow().clone())
-}
-
-/// `GAME_PGS_COMBINE`: graph 0x17's series become those of 0x0e combined with 0x0d (`CombineGraph`), the first
-/// `records - 1` of them, each in its record's colour (records 1..); its title and labels stay.
-fn pgs_combine(form: Cpp) {
-    let Some(first) = pgs_graph(form, K::TK_PGS_COMBINE_FIRST, |g| g.data.clone()) else {
-        return;
-    };
-    let Some(second) = pgs_graph(form, K::TK_PGS_COMBINE_SECOND, |g| g.data.clone()) else {
-        return;
-    };
-    let mut both = EeUtilGraph::default();
-    second.combine(&first, &mut both);
-    let colours = pgs_record_colours();
-    let mut combined = EeUtilGraph::default();
-    for (i, c) in colours.iter().enumerate().skip(1) {
-        if i > both.len() {
-            break;
-        }
-        let mut series = both.series(i - 1).clone();
-        series.set_color(EeUtilColor { red: c[0], green: c[1], blue: c[2] });
-        combined.add_series(&series);
-    }
-    pgs_graph(form, K::TK_PGS_COMBINED, |g| g.data = combined);
-}
-
-/// The series `series` of the summary's graph `graph` handed to `f`; `None` without it.
-fn pgs_series_of<R>(form: Cpp, graph: u32, series: u32, f: impl FnOnce(&EeUtilSeries) -> R) -> Option<R> {
-    pgs_graph(form, graph, |g| {
-        if (series as usize) < g.data.len() {
-            Some(f(g.data.series(series as usize)))
-        } else {
-            None
-        }
-    })
-    .flatten()
-}
-
-/// The summary's graph ops (`EE_SCREENS_OP_PGS_*` on its line graph's graphs, `GAME_PGS_COMBINE`).
-fn pgs_op(form: Cpp, op: u32, a: u32, b: u32, c: u32, d: u32) -> Option<u32> {
-    let r = match op {
-        EE_SCREENS_OP_PGS_SERIES_ENABLED => {
-            pgs_graph(form, a, |g| {
-                if (b as usize) < g.data.len() {
-                    g.data.set_enabled(b as usize, c != 0);
-                }
-            });
-            0
-        }
-        EE_SCREENS_OP_PGS_SHOW_GRAPH => {
-            direct::with_graph(ctl(form, K::TK_PGS_LINE_GRAPH), |g| g.show_graph(a));
-            0
-        }
-        EE_SCREENS_OP_PGS_CLEAR_GRAPH => {
-            pgs_graph(form, a, |g| g.data.clear());
-            0
-        }
-        EE_SCREENS_OP_PGS_PRUNE => {
-            pgs_graph(form, a, |g| g.data.prune());
-            0
-        }
-        EE_SCREENS_OP_PGS_SERIES_CLEAR => {
-            pgs_series(|s| s.clear());
-            0
-        }
-        EE_SCREENS_OP_PGS_SERIES_POINT => {
-            pgs_series(|s| s.add_point(EeUtilPoint { x: a as i32 as i32, y: b as i32 as i32 }));
-            0
-        }
-        EE_SCREENS_OP_PGS_SERIES_ADD => {
-            let series = pgs_series(|s| s.clone());
-            pgs_graph(form, a, |g| g.data.add_series(&series));
-            0
-        }
-        EE_SCREENS_GAME_PGS_COMBINE => {
-            pgs_combine(form);
-            0
-        }
-        EE_SCREENS_OP_PGS_AXES => {
-            direct::with_graph(ctl(form, K::TK_PGS_LINE_GRAPH), |g| {
-                g.set_label_y(false);
-                g.set_label_x(true);
-            });
-            0
-        }
-        EE_SCREENS_OP_PGS_MAX_Y => pgs_graph(form, a, |g| g.data.range().max_y as u32).unwrap_or(0),
-        EE_SCREENS_OP_PGS_MIN_Y => pgs_graph(form, a, |g| g.data.range().min_y as u32).unwrap_or(0),
-        EE_SCREENS_OP_PGS_SERIES_MAX_Y => pgs_series_of(form, a, b, |s| s.range().max_y as u32).unwrap_or(0),
-        EE_SCREENS_OP_PGS_SERIES_COUNT => pgs_graph(form, a, |g| g.data.len() as u32).unwrap_or(0),
-        EE_SCREENS_OP_PGS_POINT_COUNT => pgs_series_of(form, a, b, |s| s.points().len() as u32).unwrap_or(0),
-        EE_SCREENS_OP_PGS_POINT => pgs_series_of(form, a, b, |s| {
-            s.points().get(c as usize).map_or(0, |p| if d != 0 { p.y as u32 } else { p.x as u32 })
-        })
-        .unwrap_or(0),
-        EE_SCREENS_GAME_PGS_NEW_MANAGER => {
-            // the new form manager came with empty graphs, and the series register was reset: the graphs are the
-            // line graph's now; the C++ still makes the manager (None: the host's case runs)
-            pgs_series(|s| *s = EeUtilSeries::default());
-            direct::with_graph(ctl(form, K::TK_PGS_LINE_GRAPH), |g| g.reset_manager_graphs());
-            return None;
-        }
-        _ => return None,
-    };
-    Some(r)
-}
-
 fn mgr(form: Cpp) -> Cpp {
     direct::manager_of(form)
 }
@@ -534,9 +390,6 @@ pub(crate) fn op(form: *mut c_void, entity: *mut c_void, op: u32, a: u32, b: u32
     if let Some(r) = crate::screens::hud_direct::main_game(form, op, a) {
         return Some(r);
     }
-    if let Some(r) = pgs_op(form, op, a, b, c, d) {
-        return Some(r);
-    }
     if let Some(r) = event_group(form, op, a, b, c, d) {
         return Some(r);
     }
@@ -545,9 +398,6 @@ pub(crate) fn op(form: *mut c_void, entity: *mut c_void, op: u32, a: u32, b: u32
     }
     if let Some(r) = control_ops(form, op, a, b, c, d) {
         return Some(r);
-    }
-    if op == EE_SCREENS_GAME_PGS_NEW_MANAGER {
-        return None;
     }
     let r = match op {
         // ---- the manager's
@@ -742,15 +592,6 @@ pub(crate) fn put_text(form: *mut c_void, which: u32, arg: u32, text: &[u8]) -> 
         EE_SCREENS_TEXT_FORM_LIST_APPEND => {
             let target = form_by_id(core::ptr::null_mut(), arg >> 16);
             list_op(ctl(target, arg & 0xffff), EeUiOp::ListAppendText, p, 0, 0);
-        }
-        // the post-game summary's graph `arg`'s title and labels
-        EE_SCREENS_TEXT_PGS_TITLE | EE_SCREENS_TEXT_PGS_Y_LABEL | EE_SCREENS_TEXT_PGS_X_LABEL => {
-            let text = t[..t.len() - 1].to_vec();
-            pgs_graph(form, arg, |g| match which {
-                EE_SCREENS_TEXT_PGS_TITLE => g.title = text,
-                EE_SCREENS_TEXT_PGS_Y_LABEL => g.y_label = text,
-                _ => g.x_label = text,
-            });
         }
         _ => return None,
     }
