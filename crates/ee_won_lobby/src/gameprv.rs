@@ -18,7 +18,6 @@ use crate::lobbyprv::{
     self, ee_won_lobbyprv_call, ee_won_lobbyprv_drop, ee_won_lobbyprv_get, ee_won_lobbyprv_set, EeWonLobbyPrvCall,
     EeWonLobbyPrvField, EeWonLobbyPrvOp, EE_WON_LOBBY_THROWN,
 };
-use crate::lobbyscreens::{ee_won_lobbyscreens_game_call, ee_won_lobbyscreens_make, EeWonLobbyScreensCall};
 use crate::logicmgr::{ee_won_logicmgr_call, ee_won_logicmgr_free, ee_won_logicmgr_new, EeWonLogicMgrCall};
 use crate::logics::{EeWonLogicCall, EeWonLogicKind, LogicRef};
 use crate::logicshell::{self, EeWonLogicShellKind, EeWonLogicShellV};
@@ -68,6 +67,8 @@ struct GamePrv {
     servers: [usize; 6],
     auth_context: usize,
     cd_key: usize,
+    screen: Screen,
+    browser: crate::lanview::LanBrowser,
     login_page: LoginPage,
     login_community: Vec<u16>,
     sys_tou_path: Vec<u8>,
@@ -371,7 +372,8 @@ fn game_prv_host(prv_ptr: *mut c_void, op: EeWonLobbyPrvOp, a: isize) -> isize {
             0
         }
         O::LobbyContainerNew => {
-            let c = ee_won_lobbyscreens_make() as usize;
+            let c =
+                ee_won_gui::compmade::ee_won_comp_made_new(ee_won_gui::compmade::EeWonMadeClass::Container, 0) as usize;
             let old = rc_assign(&mut p.lobby_container, c);
             rc_drop_val(old);
             0
@@ -781,6 +783,8 @@ pub(crate) fn add_loader(table: *mut c_void) -> bool {
         servers: [0; 6],
         auth_context: 0,
         cd_key: unsafe { ee_won_cdkey_obj_new(null(), 0) } as usize,
+        screen: Screen::Login,
+        browser: Default::default(),
         login_page: LoginPage::default(),
         login_community: Vec::new(),
         sys_tou_path: Vec::new(),
@@ -956,15 +960,34 @@ pub(crate) fn ee_won_lobby_dispatch_event(event: *mut c_void) {
     rc(false, event as isize);
 }
 
-fn screens_call(call: EeWonLobbyScreensCall, a: isize) -> isize {
-    let c = lobby_container();
-    if c == 0 {
-        return 0;
-    }
-    ee_won_lobbyscreens_game_call(c as *mut c_void, call, a)
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Screen {
+    Login,
+    Internet,
+    Lan,
 }
 
-/// Screen queries and switches (`LobbyShow*`, `LobbyOn*`, `LobbyGet*`).
+impl Screen {
+    fn game_type(self, tab: crate::lanview::LanTab) -> i32 {
+        use crate::lanview::LanTab;
+        match (self, tab) {
+            (Self::Internet, _) => 2,
+            (Self::Lan, LanTab::Lan) => 1,
+            (Self::Lan, LanTab::DirectConnect) => 3,
+            _ => 0,
+        }
+    }
+}
+
+fn current_screen() -> Option<Screen> {
+    lock().prv.as_ref().map(|p| p.screen)
+}
+
+/// Access the session-owned browser. Query staging and dispatch events outside this lock.
+pub(crate) fn with_lan<T: Default>(f: impl FnOnce(&crate::lanview::LanBrowser) -> T) -> T {
+    lock().prv.as_ref().map(|p| f(&p.browser)).unwrap_or_default()
+}
+
 /// The right panel belongs to this lobby session, independent of window visibility.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum LoginPage {
@@ -1000,19 +1023,19 @@ pub fn login_page() -> LoginPage {
 }
 
 pub(crate) fn ee_won_lobby_on_internet_screen() -> bool {
-    screens_call(EeWonLobbyScreensCall::OnInternet, 0) != 0
+    current_screen() == Some(Screen::Internet)
 }
 
 pub fn ee_won_lobby_on_lan_screen() -> bool {
-    screens_call(EeWonLobbyScreensCall::OnLan, 0) != 0
+    current_screen() == Some(Screen::Lan)
 }
 
 pub fn ee_won_lobby_on_login_screen() -> bool {
-    screens_call(EeWonLobbyScreensCall::OnLogin, 0) != 0
+    current_screen() == Some(Screen::Login)
 }
 
 pub fn ee_won_lobby_game_screen_type() -> i32 {
-    screens_call(EeWonLobbyScreensCall::GameScreenType, 0) as i32
+    current_screen().map_or(0, |screen| screen.game_type(crate::lanview::active_tab()))
 }
 
 pub fn ee_won_lobby_root_window() -> *mut c_void {
@@ -1027,43 +1050,26 @@ pub(crate) fn ee_won_lobby_root() -> *mut c_void {
     lobby_container() as *mut c_void
 }
 
-#[cfg(test)]
-pub(crate) fn ee_won_lobby_current_screen() -> *mut c_void {
-    if ee_won_lobby_on_internet_screen() {
-        return screens_call(EeWonLobbyScreensCall::Screen, 1) as *mut c_void;
-    }
-    if ee_won_lobby_on_lan_screen() {
-        return screens_call(EeWonLobbyScreensCall::Screen, 2) as *mut c_void;
-    }
-    if ee_won_lobby_on_login_screen() {
-        return screens_call(EeWonLobbyScreensCall::Screen, 0) as *mut c_void;
-    }
-    null_mut()
-}
-
-fn show_screen(call: EeWonLobbyScreensCall, idx: isize) {
-    if !has_prv() {
-        return;
-    }
-    screens_call(call, 0);
-    let scr = screens_call(EeWonLobbyScreensCall::Screen, idx);
-    if scr != 0 {
-        let ev = compobj::new_comp_event(0, 100014, 0);
-        crate::widgets::kcall(scr, EeWonCompCall::BroadcastDown, ev, 0);
-    }
-}
-
 pub(crate) fn ee_won_lobby_show_internet_screen() {
-    screens_call(EeWonLobbyScreensCall::ShowInternet, 0);
+    if let Some(p) = lock().prv.as_mut() {
+        p.screen = Screen::Internet;
+    }
 }
 
 pub(crate) fn ee_won_lobby_show_lan_screen() {
-    screens_call(EeWonLobbyScreensCall::ShowLan, 0);
+    {
+        let mut g = lock();
+        let Some(p) = g.prv.as_mut() else { return };
+        p.screen = Screen::Lan;
+    }
     crate::lanview::enter_browser();
 }
 
 pub(crate) fn ee_won_lobby_show_login_screen() {
-    show_screen(EeWonLobbyScreensCall::ShowLogin, 0);
+    if let Some(p) = lock().prv.as_mut() {
+        p.screen = Screen::Login;
+        p.login_page = LoginPage::Announcements;
+    }
 }
 
 /// `LobbyGetRoomChatParser(flags)`.
@@ -1455,7 +1461,7 @@ pub(crate) fn ctl_op(op: crate::lobbyctl::EeWonLobbyCtlOp, a: isize, b: isize) -
             ee_won_lobby_set_network_adapter(addr);
             0
         }
-        O::CurrentScreen => ee_won_lobby_current_screen() as isize,
+        O::CurrentScreen => 0, // No legacy filter controls remain to receive BroadcastDown.
         O::OnLoginScreen => isize::from(ee_won_lobby_on_login_screen()),
         O::OnLanScreen => isize::from(ee_won_lobby_on_lan_screen()),
         O::IconSetRes => {

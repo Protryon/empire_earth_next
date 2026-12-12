@@ -52,7 +52,8 @@ pub(crate) mod lobbypopup;
 pub mod lobbyprv;
 pub(crate) mod lobbyqueue;
 pub mod lobbyrun;
-pub(crate) mod lobbyscreens;
+#[cfg(test)]
+mod lobbyscreens;
 pub mod lobbystrings;
 pub mod lobbytext;
 pub(crate) mod logics;
