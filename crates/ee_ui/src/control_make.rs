@@ -31,12 +31,14 @@ pub enum EeUiTableKind {
     ListBox = 11,
     #[cfg(test)]
     RadioButton = 12,
+    #[cfg(test)]
     ScrollBar = 13,
     #[cfg(test)]
     ScrollingLabel = 14,
     Slider = 15,
     #[cfg(test)]
     StatusBar = 16,
+    #[cfg(test)]
     TextLabel = 17,
 }
 

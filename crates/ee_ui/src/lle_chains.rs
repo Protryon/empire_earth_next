@@ -10,7 +10,7 @@
 use core::ffi::c_void;
 
 use crate::controlobj::{EeUiControlCall as C, EeUiControlFields};
-use crate::direct::{self, Cpp, Kind};
+use crate::direct::{self, Cpp};
 use crate::formobj::EeUiFormCall as F;
 use crate::groupobj::EeUiEntityGroupCall as G;
 use crate::managerobj::EeUiManagerCall as M;
@@ -66,11 +66,6 @@ fn mgr(form: Cpp) -> Cpp {
 }
 fn form_call(form: Cpp, call: F, a: isize, b: isize) -> isize {
     direct::form_call(form, call, a, b)
-}
-/// A form call with the op's floats (a copy: the forwarder's rectangle).
-fn form_f(form: Cpp, call: F, a: isize, b: isize, f: &[f32]) -> isize {
-    let mut v = f4(f);
-    direct::form_call_f(form, call, a, b, &mut v)
 }
 fn mgr_call(m: Cpp, call: M, a: isize, b: isize, c: isize) -> isize {
     direct::manager_call(m, call, a, b, c)
@@ -147,10 +142,6 @@ ops! {
     form_ctl_release_mouse => |o, a, b, f| ctl_call(p(a), C::ReleaseMouse, 0) * 0;
     /// `a->FireEvents()` (the form's hot key).
     form_hot_key_fire => |o, a, b, f| hot_key(p(a), |k| k.fire_events()) as isize;
-    /// `l->CheckScrollBar()` (o the label).
-    label_check_scroll_bar => |o, a, b, f| direct::label_call(o, crate::labelobj::EeUiLabelCall::CheckScrollBar, 0, 0).unwrap_or(0) * 0;
-    /// `l->RecomputeDisplayRange()` (o the label).
-    label_recompute => |o, a, b, f| direct::label_call(o, crate::labelobj::EeUiLabelCall::RecomputeDisplayRange, 0, 0).unwrap_or(0) * 0;
     // ---- every whole object's (o the control)
     /// `ctl->UIControl::CopyData()`.
     obj_base_copy_data => |o, a, b, f| ctl_call(o, C::CopyData, 0) as i32 as isize;
@@ -251,11 +242,6 @@ ops! {
     mgr_part_rect => |o, a, b, f| { ctl(p(a), |r| put_rect(f, &r.mRectangle)); 0 };
     /// `a->SetAllControlsDirty()`.
     mgr_form_all_dirty => |o, a, b, f| form_call(p(a), F::SetAllControlsDirty, 0, 0) * 0;
-    // ---- the labels' and lists' (o the control)
-    /// `l->GetForm()->RedrawIntersectControls(rect f)`.
-    label_redraw_intersect => |o, a, b, f| form_f(form_of(o), F::RedrawIntersectControls, 0, 0, f) * 0;
-    /// `l->SetBgRectangle(rect f)`.
-    set_bg_rectangle => |o, a, b, f| ctl_f(o, C::SetBgRectangle, f) * 0;
 }
 
 /// The form `form`'s call `call` with the rectangle or point `f` (the manager's AddDirtyRectangle,
@@ -302,30 +288,12 @@ fn hot_key<R: Default>(k: Cpp, g: impl FnOnce(&crate::hotkeyobj::EeUiHotKey) -> 
 // ---- UIControl's virtuals that only toolkit classes overrode (LLE/UI round 3): the override of the control's kind
 // (direct.rs finds each Rust object by the C++ pointer), else UIControl's body
 
-/// `c->SetBgOpacity(v[0])` (`color` false) or `c->SetBgColor(v[0..3])`: the scroll bar's,
-/// else UIControl's.
-pub(crate) fn virt_bg(c: Cpp, color: bool, mut v: [f32; 4]) {
-    if direct::is(Kind::ScrollBar, c) {
-        if let Some(o) = direct::get_ref::<crate::scrollbarobj::EeUiScrollBar>(Kind::ScrollBar, c) {
-            let call = if color { B::SetBgColor } else { B::SetBgOpacity };
-            crate::scrollbarobj::ee_ui_scroll_bar_call_f(&o, call, 0, 0, &v);
-        }
-        return;
-    }
-    direct::control_call_f(c, if color { C::SetBgColor } else { C::SetBgOpacity }, 0, 0, &mut v);
+/// Set a control's background opacity or color.
+pub(crate) fn virt_bg(c: Cpp, color: bool, v: [f32; 4]) {
+    direct::control_set_bg(c, color, v);
 }
 pub(crate) fn virt_release_keyboard(c: Cpp) {
     ctl_call(c, C::ReleaseKeyboard, 0);
-}
-/// `c->MouseWheelTurned(delta)`: the label's, else kErrorFailed.
-fn virt_wheel(c: Cpp, delta: isize) -> isize {
-    let d = delta as i32 as isize;
-    let r = if direct::is(Kind::Label, c) {
-        direct::label_call(c, crate::labelobj::EeUiLabelCall::MouseWheelTurned, d, 0)
-    } else {
-        Some(9)
-    };
-    lg(r.unwrap_or(0))
 }
 
 ops! {
@@ -348,27 +316,7 @@ ops! {
     /// Iced owns all editable controls and their IME composition.
     part_ime_enabled => |o, a, b, f| 0;
     /// `a->MouseWheelTurned(b)` (the form's control).
-    part_wheel_turned => |o, a, b, f| virt_wheel(p(a), b);
-}
-
-// ---- the scroll bars (a `UIScrollBar*`) and sliders (a `UISlider*`) the controls own
-
-use crate::scrollbarobj::EeUiScrollBarCall as B;
-use crate::sliderobj::EeUiSliderCall as S;
-
-fn bar_call(bar: Cpp, call: B, a: isize, b: isize) -> isize {
-    let Some(o) = direct::get_ref::<crate::scrollbarobj::EeUiScrollBar>(Kind::ScrollBar, bar) else {
-        return 0;
-    };
-    let v = [0.0f32; 4];
-    crate::scrollbarobj::ee_ui_scroll_bar_call_f(&o, call, a, b, &v)
-}
-fn slider(s: Cpp, call: S, a: isize, b: isize) -> isize {
-    direct::slider_call(s, call, a, b).unwrap_or(0)
-}
-/// `(long)` of a number answer.
-fn lg(x: isize) -> isize {
-    x as i32 as isize
+    part_wheel_turned => |o, a, b, f| 9; // kErrorFailed: native controls never consume the wheel.
 }
 
 ops! {
@@ -391,40 +339,8 @@ ops! {
     form_hot_key_set_always => |o, a, b, f| { hot_key(p(a), |k| k.set_always_fire(b != 0)); 0 };
     /// `static_cast<UIHotKey*>(a)->SetEnabled(b != 0)` (a group's hot key).
     group_set_enabled => |o, a, b, f| { hot_key(p(a), |k| k.set_enabled(b != 0)); 0 };
-    // a control's scroll bar (a the bar)
-    /// `a->SetRange(0, b)`.
-    bar_set_range => |o, a, b, f| bar_call(p(a), B::SetRange, 0, ul(b)) * 0;
-    /// `a->SetPageSize(b)`.
-    bar_set_page_size => |o, a, b, f| bar_call(p(a), B::SetPageSize, ul(b), 0) * 0;
-    /// `a->GetSlider()->GetCurrentRangeValue()`.
-    bar_value => |o, a, b, f| lg(slider(bar_call(p(a), B::Slider, 0, 0) as Cpp, S::CurrentRangeValue, 0, 0));
-    /// `a->SetCurrentRangeValue(b)`.
-    bar_set_value => |o, a, b, f| bar_call(p(a), B::SetCurrentRangeValue, ul(b), 0) * 0;
-    /// `a->IncrementBy(b)`.
-    bar_increment_by => |o, a, b, f| bar_call(p(a), B::IncrementBy, lg(b), 0) * 0;
-    // a scroll bar's slider (a the slider)
-    /// `a->GetSliderStyle()`.
-    bar_slider_style => |o, a, b, f| ul(slider(p(a), S::Style, 0, 0));
-    /// `a->GetCurrentRangeValue()`.
-    bar_slider_value => |o, a, b, f| lg(slider(p(a), S::CurrentRangeValue, 0, 0));
-    /// `a->SetCurrentRangeValue(b)`.
-    bar_slider_set_value => |o, a, b, f| slider(p(a), S::SetCurrentRangeValue, lg(b), 0) * 0;
-    /// `a->DecrementByPageSize()`.
-    bar_slider_decrement_page => |o, a, b, f| slider(p(a), S::DecrementByPageSize, 0, 0) * 0;
-    /// `a->IncrementByPageSize()`.
-    bar_slider_increment_page => |o, a, b, f| slider(p(a), S::IncrementByPageSize, 0, 0) * 0;
-    /// `a->SetPageSize(b)`.
-    bar_slider_set_page_size => |o, a, b, f| slider(p(a), S::SetPageSize, ul(b), 0) * 0;
 }
 
-/// `a->SetRange(b, c)` (a slider).
-///
-/// # Safety
-/// The host contract.
-pub(crate) fn bar_slider_set_range(_o: *mut c_void, a: isize, b: isize, c: isize, _d: isize, _f: &mut [f32]) -> isize {
-    slider(p(a), S::SetRange, ul(b), ul(c));
-    0
-}
 /// `a->SetModifier(b, (unsigned char)c)` (a hot key).
 pub(crate) fn form_hot_key_set_modifier(
     _o: *mut c_void,
@@ -440,21 +356,6 @@ pub(crate) fn form_hot_key_set_modifier(
 ops! {
     /// `UIHotKey::DeleteHotKeys()` (the manager's).
     mgr_hot_keys_delete => |o, a, b, f| { crate::hotkeyobj::delete_all(); 0 };
-}
-
-/// One of `UITextLabel`'s methods with the floats `v`.
-fn label(c: Cpp, call: crate::labelobj::EeUiLabelCall, a: isize, b: isize, mut v: [f32; 4]) -> isize {
-    let Some(o) = direct::get_ref::<crate::labelobj::EeUiLabel>(Kind::Label, c) else {
-        return 0;
-    };
-    // SAFETY: a live label
-    unsafe { crate::labelobj::ee_ui_label_call(&o, call, a, b, v.as_mut_ptr()) }
-}
-use crate::labelobj::EeUiLabelCall as Lb;
-
-ops! {
-    /// `static_cast<UITextLabel*>(a)->GetFitRectToText()`.
-    form_label_fit => |o, a, b, f| bl(label(p(a), Lb::FitRectToText, 0, 0, [0.0; 4]));
 }
 
 macro_rules! event_ops {
@@ -497,13 +398,21 @@ pub(crate) fn virt_set_dirty(c: Cpp, dirty: bool) {
         ctl_call(c, C::SetDirty, dirty as isize);
     }
 }
-/// `c->SetRectangle(rect f)`: a text label's own, else UIControl's.
+/// Set the rectangle of a control.
 pub(crate) fn virt_set_rect(c: Cpp, f: &mut [f32]) {
     let r = direct::fields(c);
     if !r.is_null() {
         let mut v = f4(f);
         // SAFETY: a live control's record; four floats
-        unsafe { crate::controlobj::ee_ui_control_set_rectangle(r, c, v.as_mut_ptr()) };
+        unsafe {
+            crate::controlobj::ee_ui_control_call(
+                r,
+                crate::controlobj::EeUiControlCall::SetRectangle,
+                0,
+                0,
+                v.as_mut_ptr(),
+            )
+        };
     }
 }
 
@@ -514,8 +423,6 @@ ops! {
     ctl_form_ctl_set_dirty => |o, a, b, f| { virt_set_dirty(p(a), b != 0); 0 };
     /// `((UIControl*)a)->SetDirty(true)` (a group's control).
     group_set_dirty => |o, a, b, f| { virt_set_dirty(p(a), true); 0 };
-    /// `o->SetRectangle(rect f)`.
-    obj_virt_set_rectangle => |o, a, b, f| { virt_set_rect(o, f); 0 };
     /// `((UIControl*)a)->SetRectangle(rect f)`.
     obj_part_set_rectangle => |o, a, b, f| { virt_set_rect(p(a), f); 0 };
     /// The scroll bar uses the standard slider range handler.
@@ -578,8 +485,6 @@ ops! {
     part_mouse_up => |o, a, b, f| vl(p(a), Vs::MouseLButtonUp);
     /// `((UIControl*)a)->MouseMove(point f)`.
     part_mouse_move => |o, a, b, f| vp(p(a), Vs::MouseMove, f);
-    /// `((UIButton*)a)->ButtonDown()`.
-    part_button_down => |o, a, b, f| { vl(p(a), Vs::ButtonDown); 0 };
 }
 
 // ---- the counted objects (LLE/UI round 12: UReferenceCounter's members are Rust's, ee_base util refcount.rs)

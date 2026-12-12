@@ -23,7 +23,6 @@ use crate::buttonobj::{EeUiButton, EeUiButtonCall};
 use crate::controlobj::{ee_ui_control_call, EeUiControlCall, EeUiControlFields};
 use crate::formobj::{ee_ui_form_call, EeUiFormCall, FormRef};
 use crate::groupobj::{EeUiEntityGroup, EeUiEntityGroupCall};
-use crate::labelobj::{ee_ui_label_call, EeUiLabel, EeUiLabelCall};
 use crate::managerobj::{ee_ui_manager_call, EeUiManagerCall, ManagerRef};
 use crate::obj::EeUiOp;
 use crate::sliderobj::{EeUiSlider, EeUiSliderCall};
@@ -41,12 +40,8 @@ pub enum Kind {
     Control,
     /// `UIButton`'s [`EeUiButton`] (and its subclasses': check box, radio button, blinking button...).
     Button,
-    /// `UITextLabel`'s [`EeUiLabel`].
-    Label,
     /// `UISlider`'s [`EeUiSlider`].
     Slider,
-    /// `UIScrollBar`'s [`EeUiScrollBar`](crate::scrollbarobj::EeUiScrollBar).
-    ScrollBar,
     /// `UIControlsTable`'s [`EeUiControlsTable`](crate::tableobj::EeUiControlsTable).
     #[cfg(test)]
     Table,
@@ -361,10 +356,6 @@ pub fn button_virtual_up(control: Cpp) {
     }
 }
 
-/// One of `UITextLabel`'s methods; `None` when `control` is not a label.
-pub fn label_call(control: Cpp, call: EeUiLabelCall, a: isize, b: isize) -> Option<isize> {
-    label_call_f(control, call, a, b, &mut buf())
-}
 /// One of `UISlider`'s methods; `None` when `control` is not a slider.
 pub fn slider_call(control: Cpp, call: EeUiSliderCall, a: isize, b: isize) -> Option<isize> {
     let o = get_ref::<EeUiSlider>(Kind::Slider, control)?;
@@ -384,38 +375,10 @@ pub fn button_call_f(control: Cpp, call: EeUiButtonCall, a: isize, b: isize, f: 
     Some(o.call_f(call, a, b, f))
 }
 
-/// `control->SetBgOpacity(v[0])` (`color` false) or `SetBgColor(GEColor(v[0], v[1], v[2]))`: the override of the
-/// control's kind, else UIControl's (the C++ inline's `ee_ui_control_virt`; only toolkit classes override them).
+/// Set a control's background opacity or color.
 pub fn control_set_bg(control: Cpp, color: bool, mut v: [f32; 4]) {
-    use crate::scrollbarobj::{ee_ui_scroll_bar_call_f, EeUiScrollBar, EeUiScrollBarCall as B};
-    if is(Kind::ScrollBar, control) {
-        if let Some(bar) = get_ref::<EeUiScrollBar>(Kind::ScrollBar, control) {
-            let call = if color { B::SetBgColor } else { B::SetBgOpacity };
-            ee_ui_scroll_bar_call_f(&bar, call, 0, 0, &v);
-        }
-        return;
-    }
     let call = if color { EeUiControlCall::SetBgColor } else { EeUiControlCall::SetBgOpacity };
     control_call_f(control, call, 0, 0, &mut v);
-}
-
-/// One of `UIScrollBar`'s methods with the float buffer `f`; `None` when `control` is not a scroll bar.
-pub fn scroll_bar_call_f(
-    control: Cpp,
-    call: crate::scrollbarobj::EeUiScrollBarCall,
-    a: isize,
-    b: isize,
-    f: &[f32; 4],
-) -> Option<isize> {
-    let bar = get_ref::<crate::scrollbarobj::EeUiScrollBar>(Kind::ScrollBar, control)?;
-    Some(crate::scrollbarobj::ee_ui_scroll_bar_call_f(&bar, call, a, b, f))
-}
-
-/// One of `UITextLabel`'s methods with the float buffer `f`; `None` when `control` is not a label.
-pub fn label_call_f(control: Cpp, call: EeUiLabelCall, a: isize, b: isize, f: &mut [f32; 4]) -> Option<isize> {
-    let o = get_ref::<EeUiLabel>(Kind::Label, control)?;
-    // SAFETY: a live label
-    Some(unsafe { ee_ui_label_call(&o, call, a, b, f.as_mut_ptr()) })
 }
 
 /// One of `UIEntityGroup`'s methods on the group `group`.

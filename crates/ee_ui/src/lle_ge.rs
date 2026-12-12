@@ -240,10 +240,6 @@ ops! {
     form_ctl_entity_type => |o, a, b, c, d, f| *(a as *const u32) as isize;
     /// `theForm->GetManager()->GetStringTable()->GetString(b, *(UWideString*)a)` (o the control).
     ctl_help_string => |o, a, b, c, d, f| { super::own::mgr_string(0, b as u32 as u32, a as usize); 0 };
-    /// `new UWideString((const char*)a)` (a label's line; `label_string_delete` frees it).
-    label_string_new => |o, a, b, c, d, f| ee_render::ge::cppobj::owned::wstr_new_text(a as *const core::ffi::c_char) as isize;
-    /// `delete (UWideString*)a`.
-    label_string_delete => |o, a, b, c, d, f| { ee_render::ge::cppobj::owned::wstr_delete(a as usize); 0 };
 }
 
 // ---- Batch A: remaining toolkit C++ shims moved to Rust (User Interface.cpp) ----
@@ -364,12 +360,6 @@ ops! {
     /// `s->GetSoundManager()->Play(a, 1.0, 0.0, 1.0, false, NULL)`.
     button_sound_play => |o, a, b, c, d, f| {
         ee_audio::sound::managerobj::ee_sound_manager_play(mgr_sound(ctl_mgr(o as usize)) as usize, a as u32 as u32, 1.0, 0.0, 1.0, false);
-        0
-    };
-    /// `static_cast<UITextLabel*>(a)->SetText(sUIFormHelpString, true)`.
-    form_help_set_text => |o, a, b, c, d, f| {
-        let text = with_tl_wstr(&HELP_STRING, |s| ee_base::ustring::ee_uwstring_text(s.rec));
-        direct::label_call(a as Cpp, crate::labelobj::EeUiLabelCall::SetText, text as isize, 1);
         0
     };
     /// `new UIEntityGroup`.

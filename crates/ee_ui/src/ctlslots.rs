@@ -13,8 +13,6 @@ use crate::controlobj::{
     EeUiControlSlot as S,
 };
 use crate::direct::{self, Cpp, Kind};
-use crate::labelobj::{ee_ui_label_call, EeUiLabel, EeUiLabelCall as L};
-use crate::scrollbarobj::{ee_ui_scroll_bar_call, EeUiScrollBar, EeUiScrollBarCall as Sb};
 use crate::sliderobj::{ee_ui_slider_call, EeUiSlider, EeUiSliderCall as Sl};
 
 /// A game kind's override of a slot (exactly that kind's: its base kinds are asked after it): `(kind, the control's
@@ -27,9 +25,6 @@ static GAME: OnceLock<ControlSlotFn> = OnceLock::new();
 pub fn register(f: ControlSlotFn) {
     let _ = GAME.set(f);
 }
-
-/// `kErrorFailed` (a text label's `UpdateKeyboard`).
-const FAILED: isize = 9;
 
 /// The slot `slot` on the control (its record `r`), from the kind `from` up its base chain: the first kind that
 /// overrides it answers (`UIControl`'s, the plain kind, answers every slot).
@@ -48,7 +43,7 @@ pub unsafe fn run_from(r: *mut EeUiControlFields, from: K, slot: S, a: isize, b:
             GAME.get().and_then(|g| g(c, r, slot, a, b, v.as_mut_ptr()))
         } else {
             // SAFETY: the contract
-            unsafe { toolkit(c, r, slot, a, b, &mut v) }
+            unsafe { toolkit(c, r, slot, a, &mut v) }
         };
         if let Some(x) = got {
             return x;
@@ -111,7 +106,7 @@ pub fn base_of(c: Cpp, base: K, slot: S, a: isize, b: isize, f: &[f32; 4]) -> is
 ///
 /// # Safety
 /// `r` a live control's record of kind `k` (or a subclass's).
-unsafe fn toolkit(k: K, r: *mut EeUiControlFields, slot: S, a: isize, _b: isize, v: &mut [f32; 4]) -> Option<isize> {
+unsafe fn toolkit(k: K, r: *mut EeUiControlFields, slot: S, a: isize, v: &mut [f32; 4]) -> Option<isize> {
     // SAFETY: the contract
     let cpp = unsafe { (*r).mCpp };
     let f = v.as_mut_ptr();
@@ -148,22 +143,6 @@ unsafe fn toolkit(k: K, r: *mut EeUiControlFields, slot: S, a: isize, _b: isize,
                 };
                 Some(ee_ui_button_call(&o, call, 0, 0, f))
             }
-            K::TextLabel => {
-                let o = direct::get_ref::<EeUiLabel>(Kind::Label, cpp)?;
-                let call = match slot {
-                    S::CopyData => L::CopyData,
-                    S::SetLocation => L::SetLocation,
-                    S::MouseLButtonDown => L::MouseLButtonDown,
-                    S::MouseLButtonUp => L::MouseLButtonUp,
-                    S::MouseMove => L::MouseMove,
-                    S::UpdateKeyboard => return Some(FAILED),
-                    S::GetTabable | S::MouseRButtonDown | S::MouseRButtonUp | S::TabbedTo | S::TabbedFrom => {
-                        return zero()
-                    }
-                    _ => return None,
-                };
-                Some(ee_ui_label_call(&o, call, 0, 0, f))
-            }
             K::Slider => {
                 let o = direct::get_ref::<EeUiSlider>(Kind::Slider, cpp)?;
                 let call = match slot {
@@ -183,25 +162,6 @@ unsafe fn toolkit(k: K, r: *mut EeUiControlFields, slot: S, a: isize, _b: isize,
                 };
                 Some(ee_ui_slider_call(&o, call, 0, 0, f))
             }
-            K::ScrollBar => {
-                let o = direct::get_ref::<EeUiScrollBar>(Kind::ScrollBar, cpp)?;
-                let call = match slot {
-                    S::CopyData => Sb::CopyData,
-                    S::SetLocation => Sb::SetLocation,
-                    S::MouseLButtonDown => Sb::MouseLButtonDown,
-                    S::MouseLButtonUp => Sb::MouseLButtonUp,
-                    S::MouseMove => Sb::MouseMove,
-                    S::GetTabable
-                    | S::UpdateKeyboard
-                    | S::MouseRButtonDown
-                    | S::MouseRButtonUp
-                    | S::TabbedTo
-                    | S::TabbedFrom => return zero(),
-                    _ => return None,
-                };
-                Some(ee_ui_scroll_bar_call(&o, call, 0, 0, f))
-            }
-            // TLScrolling: their bases'
             _ => None,
         }
     }
@@ -227,27 +187,17 @@ pub fn drop_kinds(r: &mut EeUiControlFields) {
 /// As [`drop_kinds`].
 #[cfg(not(test))]
 fn toolkit_drop(k: K, cpp: Cpp) {
-    use crate::{buttonobj as bo, labelobj as lo};
-    use crate::{scrollbarobj as so, sliderobj as sl};
+    use crate::buttonobj as bo;
+    use crate::sliderobj as sl;
     match k {
         K::Button => {
             if let Some(b) = direct::get_ref::<bo::EeUiButton>(Kind::Button, cpp) {
                 bo::ee_ui_button_free(&b);
             }
         }
-        K::TextLabel => {
-            if let Some(l) = direct::get_ref::<lo::EeUiLabel>(Kind::Label, cpp) {
-                lo::ee_ui_label_free(&l);
-            }
-        }
         K::Slider => {
             if let Some(s) = direct::get_ref::<sl::EeUiSlider>(Kind::Slider, cpp) {
                 sl::ee_ui_slider_free(&s);
-            }
-        }
-        K::ScrollBar => {
-            if let Some(s) = direct::get_ref::<so::EeUiScrollBar>(Kind::ScrollBar, cpp) {
-                so::ee_ui_scroll_bar_free(&s);
             }
         }
         _ => {}
