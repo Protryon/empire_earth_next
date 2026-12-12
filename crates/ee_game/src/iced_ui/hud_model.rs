@@ -338,6 +338,18 @@ impl HudModel {
         Some((*self.targets.get(&slot)?, self.command_refusals.get(&slot).copied().unwrap_or_default()))
     }
 
+    pub(crate) fn fixture_command_center(&self, button: u32, probes: &[ee_iced::Probed]) -> Option<(f32, f32)> {
+        use super::hud::{COMMAND_SLOT_KEYS, CTL_ACTION_FIRST};
+        COMMAND_SLOT_KEYS.iter().enumerate().find_map(|(index, key)| {
+            let slot = CTL_ACTION_FIRST + index as u32;
+            if self.command_input(slot)?.0 != CommandTarget::Button(button) {
+                return None;
+            }
+            let point = probes.iter().find(|p| p.key == *key)?.bounds.center();
+            Some((point.x, point.y))
+        })
+    }
+
     pub(crate) fn command_refused(&mut self, slot: u32, time: u32) {
         self.command_refusals.insert(slot, time);
     }

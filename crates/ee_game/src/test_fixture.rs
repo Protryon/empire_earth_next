@@ -484,29 +484,6 @@ pub fn fixture_direct(c: &mut EeFixtureCall) -> Option<i64> {
             }
             #[cfg(test)]
             Op::FxCenterCameraAt => 0,
-            Op::FxStatusButtonShows => {
-                if c.h == 0 {
-                    return Some(0);
-                }
-                let shown = ee_ui::direct::with_fields(ptr(c.h as usize), |r| r.mDisplayMode == 1).unwrap_or(false);
-                // SAFETY: c.h is a live EEUIFMGStatusButton*
-                let sb = {
-                    &*crate::screens::uit_direct::rec::<crate::screens::main_form_fields::EeScreensStatusButtonFields>(
-                        c.h as usize,
-                        crate::screens::uit_direct::Rec::StatusButton,
-                    )
-                };
-                i64::from(sb.mIsCommand && sb.mButton == i[0] as u32 && shown)
-            }
-            Op::FxStatusButtonCenter => {
-                if c.h == 0 {
-                    c.f[0] = 0.0;
-                    return Some(0);
-                }
-                let r = ee_ui::direct::with_fields(ptr(c.h as usize), |r| r.mRectangle).unwrap_or_default();
-                c.f[0] = if i[0] == 0 { (r.left + r.right) * 0.5 } else { (r.top + r.bottom) * 0.5 };
-                0
-            }
             Op::FxPickUnit => {
                 let picker = gc::picker::unit_picker();
                 if picker == 0 {
@@ -2212,8 +2189,6 @@ mod tests {
             EeFixtureOp::FxWindowWidth,
             EeFixtureOp::FxWindowHeight,
             EeFixtureOp::FxSelectCaptured,
-            EeFixtureOp::FxStatusButtonShows,
-            EeFixtureOp::FxStatusButtonCenter,
             EeFixtureOp::FxGoalKind,
             EeFixtureOp::FxBuildQueueSize,
             EeFixtureOp::FxBuildQueueAt,

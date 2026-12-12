@@ -13,17 +13,8 @@ use crate::sim_driver::sed_host::{self as sed, EeSimDriverSed as E};
 use crate::sim_driver::sim_ops::{self as sim, EeSimDriverSim as S};
 
 use ee_base::plat_core::time::{PlatSimGetTimeFactor, PlatTimeMilliseconds};
-use ee_ui::controlobj::EeUiControlKind as K;
 use ee_ui::direct as ui;
 
-/// `dynamic_cast<T*>(control)` for `class`'s `T` (each a primary base chain: the same address), by the kind.
-fn as_kind(control: u64, class: K) -> u64 {
-    if ui::control_is(core::ptr::with_exposed_provenance_mut::<c_void>(control as usize), class) {
-        control
-    } else {
-        0
-    }
-}
 use ee_ui::managerobj::EeUiManagerCall as M;
 use std::ffi::c_void;
 use std::ptr::null_mut as null;
@@ -49,32 +40,6 @@ fn fl(op: Op, h: u64, i: &[i64]) -> f32 {
     on(op, h).i(i).run().f(0)
 }
 
-/// The control `k` of form `form` (0: none: no form or no such control).
-fn control_of(form: u64, k: i64) -> u64 {
-    if form == 0 || (k as u32 as i64) >= sim_go(S::FormControlCount, form, &[]) {
-        return 0;
-    }
-    sim_go(S::FormControl, form, &[k]) as u64
-}
-
-/// A list's first 64 lines into the sink.
-fn lines(list: u64, sink: &mut EeFixtureSink) {
-    if list == 0 {
-        return;
-    }
-    let count = sim_go(S::ListLineCount, list, &[]);
-    for k in 0..count.min(64) {
-        sink.texts.extend(on(Op::FxListLine, list).i(&[k]).run().sink.texts);
-    }
-}
-
-/// A combo's or list's current selection (32-bit; 0xffffffff none).
-fn selection(op: S, h: u64) -> i64 {
-    let mut line: u32 = 0xffff_ffff;
-    sim_go(op, h, &[&mut line as *mut u32 as i64]);
-    line as i32 as i64
-}
-
 /// EE-SIM's operation `op` on handle `h` (sim_driver sim_ops.rs: the same call; its C++ host, EETestFixture.cpp, is in both exes).
 fn sim_go(op: S, h: u64, i: &[i64]) -> i64 {
     sim::h(op, h as usize, i)
@@ -84,9 +49,6 @@ fn sim_go(op: S, h: u64, i: &[i64]) -> i64 {
 fn sed_go(op: E, h: u64, i: &[i64]) -> i64 {
     sed::h(op, h as usize, i)
 }
-
-/// The controls' trigger event (UIControl::GetTriggerEvent / FireTriggerEvent's id; was EETestFixture.cpp's kTriggerEvent).
-const TRIGGER_EVENT: i64 = 0x3f0;
 
 /// The compound operations: Some(result) when `call` is one (its outputs written), None for a host operation.
 pub(super) fn run(call: &mut EeFixtureCall, sink: &mut EeFixtureSink) -> Option<i64> {
@@ -152,51 +114,6 @@ pub(super) fn run(call: &mut EeFixtureCall, sink: &mut EeFixtureSink) -> Option<
                 } else {
                     c.i[0] = go(Op::FxWindowWidth, window, &[]);
                     c.i[1] = go(Op::FxWindowHeight, window, &[]);
-                    1
-                }
-            }
-            Op::Control => {
-                let control = control_of(c.h, i[0]);
-                if control == 0 {
-                    -1
-                } else {
-                    c.i[1] = i64::from(sim_go(S::ControlTriggerEvent, control, &[TRIGGER_EVENT]) != 0);
-                    let combo = sim_go(S::ComboOf, control, &[]) as u64;
-                    let check = if combo == 0 { as_kind(control, K::CheckBox) } else { 0 };
-                    let list = if combo == 0 && check == 0 { as_kind(control, K::LBString) } else { 0 };
-                    if combo != 0 {
-                        c.i[2] = selection(S::ComboSelection, combo);
-                        let box_ = sim_go(S::ComboList, combo, &[]) as u64;
-                        c.i[3] = if box_ != 0 { sim_go(S::ListLineCount, box_, &[]) } else { 0 };
-                        c.i[4] = i64::from(ee_ui::direct::combo_list_open(core::ptr::with_exposed_provenance_mut(
-                            combo as usize,
-                        )));
-                        lines(box_, sink);
-                        1
-                    } else if check != 0 {
-                        c.i[2] = sed_go(E::CheckIsChecked, check, &[]);
-                        2
-                    } else if list != 0 {
-                        c.i[2] = selection(S::ListSelection, list);
-                        c.i[3] = sim_go(S::ListLineCount, list, &[]);
-                        lines(list, sink);
-                        3
-                    } else {
-                        0
-                    }
-                }
-            }
-            Op::Click => {
-                let _world = crate::gamecpp::WorldReadGuard::acquire();
-                let control = control_of(c.h, i[0]);
-                if control == 0 || i64::from(sim_go(S::ControlTriggerEvent, control, &[TRIGGER_EVENT]) != 0) == 0 {
-                    0
-                } else {
-                    let radio = go(Op::FxAsRadio, control, &[]) as u64;
-                    if radio != 0 {
-                        sed_go(E::RadioCheck, radio, &[]);
-                    }
-                    sim_go(S::ControlFire, control, &[TRIGGER_EVENT]);
                     1
                 }
             }
@@ -285,23 +202,6 @@ pub(super) fn run(call: &mut EeFixtureCall, sink: &mut EeFixtureSink) -> Option<
                 go(Op::FxCenterCameraAt, action, &[i[0], i[1]]);
                 crate::screens::obj_direct::ref_release(action as usize);
                 0
-            }
-            Op::StatusButton => {
-                let mut found = 0;
-                let _frame = ee_base::plat_ui::frame::FrameGuard::hold();
-                let form = go(Op::FxCurrentForm, 0, &[]) as u64;
-                let count = if form != 0 { sim_go(S::FormControlCount, form, &[]) } else { 0 };
-                for k in 0..count {
-                    let button = as_kind(sim_go(S::FormControl, form, &[k]) as u64, K::StatusButton);
-                    if button == 0 || go(Op::FxStatusButtonShows, button, &[i[0]]) == 0 {
-                        continue;
-                    }
-                    c.f[0] = fl(Op::FxStatusButtonCenter, button, &[0]);
-                    c.f[1] = fl(Op::FxStatusButtonCenter, button, &[1]);
-                    found = 1;
-                    break;
-                }
-                found
             }
             Op::WorldLock => {
                 if !crate::sim_driver::sim_host::world_map_and_lock().1 {
@@ -500,18 +400,6 @@ pub(super) fn run(call: &mut EeFixtureCall, sink: &mut EeFixtureSink) -> Option<
                 })
                 .unwrap_or(0)
             }
-            Op::FxAsRadio => {
-                (if ui::is_radio(core::ptr::with_exposed_provenance_mut::<c_void>(c.h as usize)) { c.h } else { 0 })
-                    as i64
-            }
-            Op::FxListLine => {
-                if let Some(line) =
-                    ui::list_line(core::ptr::with_exposed_provenance_mut::<c_void>(c.h as usize), i[0] as u32 as isize)
-                {
-                    sink.texts.push(line);
-                }
-                0
-            }
             Op::FxMousePresent => i64::from(!gc::globals::get!(gMouse).is_null()),
             Op::FxCommsPresent => i64::from(!gc::globals::get!(gCommunications).is_null()),
             Op::FxUnitPatrolGroup => {
@@ -596,11 +484,6 @@ mod tests {
         sorted.sort();
         sorted.dedup();
         assert_eq!(sorted.len(), 7);
-    }
-
-    #[test]
-    fn a_selection_is_thirty_two_bits() {
-        assert_eq!(0xffff_ffffi64 as u32 as i32 as i64, -1);
     }
 }
 

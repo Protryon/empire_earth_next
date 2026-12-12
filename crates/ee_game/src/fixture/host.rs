@@ -22,14 +22,8 @@ pub enum EeFixtureOp {
     TopForm = 5,
     /// the window -> 1 (i0, i1 its size in the game's pixels), 0 none
     Window,
-    /// control i0 of form h -> -1 none, else its kind (0 other, 1 combo, 2 check, 3 list); i1 whether it has a
-    /// trigger event; a combo's or list's selection (i2, 32-bit), its line count (i3) and its first 64 lines into the
-    /// sink; a check box's state (i2)
-    Control,
-    /// control i0 of form h: its trigger event fired (a radio button checked first) -> 1, 0 no trigger
-    Click,
     /// the screen event i0 on form h
-    ScreenEvent,
+    ScreenEvent = 9,
     /// the chat log's test line -> 1, 0 no user interface
     Chat,
     /// the pointer set to (f0, f1) under the input lock -> 1 and (f0, f1) where it is now, 0 no mouse
@@ -51,10 +45,8 @@ pub enum EeFixtureOp {
     Post,
     /// EEACenterCamera on tile (i0, i1)
     CenterCamera,
-    /// the visible status button of the form on top for button object i0 -> 1 and its centre (f0, f1), 0 none
-    StatusButton,
     /// the world's lock: i0 0 read, 1 read unlock, 2 write, 3 write unlock -> 0 no lock
-    WorldLock,
+    WorldLock = 21,
     /// the physics -> 1 and i0 its game time, i1 its ticks done, i2 game over, 0 none
     Physics,
     /// the communications -> 1 and i0 the CTs processed, i1 the last received, i2 paused, i3 multiplayer, 0 none
@@ -117,9 +109,7 @@ pub enum EeFixtureOp {
     FxWindowAt,
     FxWindowWidth,
     FxWindowHeight,
-    FxAsRadio,
-    FxListLine,
-    FxMousePresent,
+    FxMousePresent = 58,
     FxMouseLock,
     FxMouseUnlock,
     FxMouseX,
@@ -135,9 +125,7 @@ pub enum EeFixtureOp {
     FxNewCenterCamera,
     FxCenterCameraAt,
     FxActionDereference,
-    FxStatusButtonShows,
-    FxStatusButtonCenter,
-    FxPhysicsValue,
+    FxPhysicsValue = 75,
     FxCommsPresent,
     FxCommsValue,
     FxMapSize,

@@ -597,10 +597,9 @@ pub fn click_order(points: &[Point]) -> Vec<Point> {
     order.iter().map(|&(_, i)| points[i]).collect()
 }
 
-/// The visible status button of the game form for button object `button` -> its centre.
+/// Find the current command in the selection model and click the rendered widget.
 fn find_button(button: i64) -> Option<Point> {
-    let a = Call::new(Op::StatusButton).i(&[button]).run();
-    (a.result != 0).then(|| (a.f(0), a.f(1)))
+    crate::iced_ui::fixture_command_center(u32::try_from(button).ok()?)
 }
 
 /// The local player's selected group (the UI's) equals `ids` (as sets).
