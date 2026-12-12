@@ -686,7 +686,21 @@ impl EeUiForm {
 
     // ---- events
 
-    /// One of the event setters: the old event uninitialized and released, the new one referenced and initialized.
+    /// Retain the replacement before releasing the old event. Reinstalling the
+    /// same event is valid even if the form holds its only reference.
+    #[cfg(not(test))]
+    fn set_event(&self, i: usize, event: isize) {
+        if event != 0 {
+            crate::lle_hosts::chains::ref_reference(event as usize);
+        }
+        let old = self.with(|s| core::mem::replace(&mut s.events[i], event));
+        if old != 0 {
+            crate::lle_hosts::chains::ref_release(old as usize);
+        }
+    }
+
+    /// Original initialization notifications for the historical trace.
+    #[cfg(test)]
     fn set_event(&self, i: usize, e: isize) {
         let old = self.with(|s| s.events[i]);
         if old != 0 {

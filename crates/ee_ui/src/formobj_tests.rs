@@ -18,10 +18,40 @@ fn fnv(bytes: &[u8]) -> isize {
     h as isize
 }
 
+/// Only operations in the surviving trace are legal here. Referencing the
+/// variants by name makes an accidental deletion a build error.
+fn replay_call(id: u32) -> Option<EeUiFormCall> {
+    use EeUiFormCall::*;
+    #[rustfmt::skip]
+    let calls = [
+        Activate, Deactivate, Close, Open, CopyData, DrawPolygons, DrawText, DrawBackground, RelayoutForm, SetHelpTextPopupLocation,
+        UpdateKeyboard, UpdateMouse, SetRectangle, AddClipRectangle, AddControl, AddDatabaseControl,
+        ReserveControlIndex, AddDrawControl, AddEvent, AddHotKey, AddHotKeyEvents, AddHotKeyEvents2, AddHotKeyBuild,
+        ClearAllClipRectangles, DrawClippedText, AvailableIndex, ControlById, EntityGroupById, ToolTipShadow,
+        LockDraw, RedrawIntersectControls, RemoveAllHotKeys, RemoveAllHotKeysForAGroup, RemoveControl,
+        RemoveHotKeyKeys, RemoveHotKeyAt, SetAllControlsDirty, SetEvent, SetFormEvent, SetFormManager,
+        SetHelpTextLabel, SetHelpTextTimeDelay, SetHotKeyGroupEnabled, SetLayout, SetMusicFileName, SetPopup,
+        SetTabbing, SetTabStop, SetUseToolTips, ShiftTab, Tab, UpdateHelpString, UpdateMouseLocation,
+        SetKeyboardCaptured, SetMouseCaptured, SetMouseOverControl, UpdateHelpText, CheckedRadioButton,
+        AddCopyDirtyRectangle, AddDirtyRectangle, Control, DesignedHeight, EntityGroup, FadeOpacity, Event, FormId,
+        FormManager, HelpTextLabel, HowLongOpen, KeyboardCaptured, MouseCaptured, UseExclusiveCoords, Manager,
+        MouseLocation, MouseOverControl, MusicFileName, Rectangle, TabbingOn, DrawToolTipShadow,
+        SetDrawToolTipShadow,
+    ];
+    calls.into_iter().find(|call| *call as u32 == id)
+}
+
+#[test]
+fn rejects_retired_form_operations() {
+    assert_eq!(replay_call(32), Some(EeUiFormCall::ControlById));
+    assert_eq!(replay_call(40), Some(EeUiFormCall::RemoveAllHotKeysForAGroup));
+    for retired in [0, 14, 31, 41, 60, 95, u32::MAX] {
+        assert_eq!(replay_call(retired), None);
+    }
+}
+
 unsafe fn dispatch(target: *const c_void, call: u32, a: isize, b: isize, f: *mut f32) -> isize {
-    assert!(matches!(call, 1..=13 | 15..=25 | 29..=30 | 32..=35 | 37..=40 | 42..=59 | 61..=94));
-    // SAFETY: the ranges above cover only the remaining EeUiFormCall discriminants.
-    let call: EeUiFormCall = unsafe { core::mem::transmute(call) };
+    let call = replay_call(call).unwrap_or_else(|| panic!("unknown form operation {call}"));
     // SetMusicFileName's bytes travel as their hash
     let a = if call == EeUiFormCall::SetMusicFileName {
         MUSIC.iter().find(|m| fnv(m) == a).expect("a driver music name").as_ptr() as isize

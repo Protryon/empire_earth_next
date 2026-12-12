@@ -78,30 +78,33 @@ mod tests {
     }
 
     #[test]
-    fn queued_event_outlives_its_form_binding_and_releases_once() {
-        use ee_ui::direct;
-        use ee_ui::formobj::{ee_ui_form_free, ee_ui_form_new, EeUiFormCall};
-        use ee_ui::lle_hosts::dispatch;
-        use ee_ui::obj::{EeUiOp, Host};
-        use std::sync::atomic::Ordering;
+    fn form_replacement_and_queued_shutdown_respect_event_ownership() {
+        use core::ptr::from_mut;
+        use ee_ui::{
+            direct::{form_call, manager_call},
+            formobj::{ee_ui_form_free, ee_ui_form_new, EeUiFormCall},
+            managerobj::{ee_ui_manager_free, ee_ui_manager_new, EeUiManagerCall},
+        };
+        use std::sync::atomic::Ordering::SeqCst;
 
-        let mut form_token = 0u8;
-        let form_id = core::ptr::from_mut(&mut form_token).cast();
-        let manager = Host::new(core::ptr::null_mut(), Some(dispatch::<true>));
-        let form = ee_ui_form_new(form_id, Some(dispatch::<false>), core::ptr::null_mut(), 11, false);
+        let (mut owner, mut window) = (0u8, 0u8);
+        let manager = from_mut(&mut owner).cast();
+        let form = from_mut(&mut window).cast();
+        let queue = ee_ui_manager_new(manager, None, || (800, 600));
+        let screen = ee_ui_form_new(form, None, manager, 7, false);
         let probe = Probe::default();
         let dropped = Arc::clone(&probe.0);
-        let event = event_new(3, 42, probe).expose_provenance();
-        direct::form_call(form_id, EeUiFormCall::SetEvent, 0, event as isize);
-        crate::screens::obj_direct::ref_release(event);
-        assert!(!dropped.load(Ordering::SeqCst));
-
-        // Enqueuing acquires a reference independent of the form's original binding.
-        manager.op(EeUiOp::FormEventCall, event as isize, 2, 0, 0);
-        ee_ui_form_free(&form);
-        assert!(!dropped.load(Ordering::SeqCst));
-        manager.op(EeUiOp::FormEventCall, event as isize, 1, 0, 0);
-        assert!(dropped.load(Ordering::SeqCst));
+        let event = event_new(3, 42, probe) as isize;
+        form_call(form, EeUiFormCall::SetEvent, 0, event);
+        crate::screens::obj_direct::ref_release(event as usize);
+        assert!(!dropped.load(SeqCst));
+        form_call(form, EeUiFormCall::SetEvent, 0, event);
+        assert!(!dropped.load(SeqCst));
+        manager_call(manager, EeUiManagerCall::AddEventToTrigger, event, form as isize, 0);
+        ee_ui_form_free(&screen);
+        assert!(!dropped.load(SeqCst));
+        ee_ui_manager_free(&queue);
+        assert!(dropped.load(SeqCst));
     }
 
     #[test]
