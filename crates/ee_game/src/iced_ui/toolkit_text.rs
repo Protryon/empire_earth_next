@@ -12,8 +12,7 @@ use iced_core::{Color, Font, Rectangle, Size, Vector};
 
 use super::theme;
 
-/// `kScrollBarWidth` (20, `ee_ui` label_fit.rs) plus the pixel between it and the text: what a multi-line label's
-/// text loses to its scroll bar.
+/// Multiline labels reserve a 20-pixel scrollbar and a one-pixel gap beside the text.
 const SCROLL_BAR_SPAN: f32 = SCROLL_BAR_WIDTH + 1.0;
 
 /// A face of the toolkit's ("Tahoma", the built-in Liberation Sans, or "Times New Roman", Liberation Serif).

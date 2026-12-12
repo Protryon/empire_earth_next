@@ -103,7 +103,7 @@ impl<M, R: crate::UiRenderer> Widget<M, iced_core::Theme, R> for TiledSprite {
         if bounds.width <= 0.0 || bounds.height <= 0.0 {
             return;
         }
-        // Match `UIStretchedTiledBackground` (`ee_ui/src/background.rs`): inclusive `rect.width() = bounds.width - 1.0`,
+        // The original stretched tiles use inclusive `rect.width() = bounds.width - 1.0`,
         // tile span `w = rect_w / across`, stride `w + 1.0`, each tile's `[x, x + w]` rounded to nearest inclusive
         // pixel (`+ 1.0` exclusive). Single-tile sprites (`across == 1.0`, `down == 1.0`) fill `bounds` directly.
         if (self.across - 1.0).abs() < 1e-4 && (self.down - 1.0).abs() < 1e-4 {
@@ -1952,7 +1952,7 @@ impl<'a, M: 'a, R: crate::UiRenderer + 'a> From<LayeredQuad> for Element<'a, M, 
 // =====================================================================================================================
 
 /// Splits `bounds` into non-overlapping rectangles outside every rectangle in `clips`
-/// (matching `UIForm::DrawClippedText` / `ee_ui::draw::draw_clipped_text`).
+/// (matching `UIForm::DrawClippedText`).
 pub fn subtract_rects(bounds: Rectangle, clips: &[Rectangle]) -> Vec<Rectangle> {
     if bounds.width <= 0.0 || bounds.height <= 0.0 {
         return Vec::new();

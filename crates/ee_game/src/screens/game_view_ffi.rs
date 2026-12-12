@@ -1,7 +1,5 @@
-//! The view's host in the game (`game_view.rs`): the two fills (`game_view_calls.rs` over `UI Events/EEScreens.cpp`'s
-//! shims), the sound manager's
-//! and the conductor's Rust objects (`ee_sound`), the chat log's store, the toolkit's Rust controls (`ee_ui
-//! direct.rs`) and the lobby's slot record.
+//! Game data for the screen view, including player state, sound, chat and lobby slots.
+//! Progress bar colours are applied to the splash screen model.
 // `c_ulong` is `u32` on Windows and `u64` on LP64: the casts between it and the host's `u32` stay
 #![allow(clippy::unnecessary_cast)]
 

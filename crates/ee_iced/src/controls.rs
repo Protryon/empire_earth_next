@@ -489,7 +489,7 @@ fn snap_rect(r: Rectangle) -> Rectangle {
     Rectangle { x: x0, y: y0, width: (x1 - x0).max(0.0), height: (y1 - y0).max(0.0) }
 }
 
-/// Draws a toolkit-style 3D bevelled border (`UIControl::DrawBorder`, `ee_ui/src/draw.rs`).
+/// Draws a toolkit-style 3D bevelled border (`UIControl::DrawBorder`).
 /// `raised`: top/left light and bottom/right dark; `!raised` (sunken): top/left dark and bottom/right light.
 pub fn draw_bevel_border<R: crate::UiRenderer>(renderer: &mut R, bounds: Rectangle, thickness: f32, raised: bool) {
     let bounds = snap_rect(bounds);

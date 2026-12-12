@@ -1388,7 +1388,7 @@ impl CivBuilderScreen {
     }
 
     /// Rectangle of the covering modal form (Form 15 uses `RECT_NAME_BG`, Forms 16/17 use `RECT_DIALOG_BG`),
-    /// matching toolkit `ResetClippedForms` (`ee_ui/manager.rs:226-235`).
+    /// matching the original `ResetClippedForms` bounds.
     pub(crate) fn modal_covering_rect(&self, size: Size) -> Option<Rectangle> {
         match self.snap.dialog {
             DialogSnapshot::None => None,
@@ -1830,9 +1830,8 @@ impl CivBuilderScreen {
             Length::Fixed(r.height),
         ));
 
-        // When a modal sub-dialog (Form 15/16/17) is open above Form 7, toolkit `ResetClippedForms`
-        // (`ee_ui/manager.rs:226-235`) + `DrawClippedText` (`ee_ui/draw.rs:106`) clips underlying
-        // `EECBUIListBox` text out of each covering form's own rectangle (leaving highlight quads unclipped).
+        // Dialogs 15–17 clip the list text underneath them on Form 7.
+        // The selection highlights retain their original bounds.
         let covering_rect = self.modal_covering_rect(size);
 
         // Control 7 (203): Available Bonuses List Box (right column)
