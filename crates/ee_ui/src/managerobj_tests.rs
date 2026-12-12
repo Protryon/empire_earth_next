@@ -212,8 +212,16 @@ fn a_manager_without_a_host_answers_its_getters() {
         assert_eq!(call(EeUiManagerCall::IsFormOnStack, 0x40, 0), 1);
         assert_eq!(call(EeUiManagerCall::IsFormVisible, 0x40, 0), 1);
         assert_eq!(call(EeUiManagerCall::FormCount, 0, 0), 1);
+        let snapshot =
+            || m.stack_snapshot().into_iter().map(|(ptr, visible)| (ptr as usize, visible)).collect::<Vec<_>>();
+        assert_eq!(snapshot(), [(0x40, true)]);
+        call(EeUiManagerCall::Push, 0x50, 0);
+        assert_eq!(snapshot(), [(0x40, false), (0x50, true)]);
+        call(EeUiManagerCall::Pop, 0, 0);
+        assert_eq!(snapshot(), [(0x40, true)]);
         call(EeUiManagerCall::Pop, 0, 0);
         assert_eq!(call(EeUiManagerCall::FormCount, 0, 0), 0);
+        assert!(snapshot().is_empty());
         // a pop of an empty stack does nothing
         call(EeUiManagerCall::Pop, 0, 0);
         assert_eq!(call(EeUiManagerCall::VisibleFormCount, 0, 0), 0);

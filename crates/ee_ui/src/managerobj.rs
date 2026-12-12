@@ -64,8 +64,10 @@ pub enum EeUiManagerCall {
     /// `GetFormByID(a)` -> the form or NULL.
     FormById = 21,
     /// The stack's size.
+    #[cfg(test)]
     FormCount = 22,
     /// `GetStackedForm(a)`.
+    #[cfg(test)]
     StackedForm = 23,
     NumberOfSurfaces = 24,
     Rasterizer = 25,
@@ -677,8 +679,18 @@ impl EeUiManager {
         core::ptr::with_exposed_provenance_mut(self.with(|s| at(&s.stack, index)) as usize)
     }
 
-    pub(crate) fn is_form_visible(&self, form: crate::direct::Cpp) -> bool {
-        self.with(|s| s.visible.contains(&(form as isize)))
+    /// Read the stack bottom first, including hidden forms so navigation keeps its indices.
+    pub fn stack_snapshot(&self) -> Vec<(crate::direct::Cpp, bool)> {
+        self.with(|s| {
+            s.stack
+                .iter()
+                .map(|&form| (core::ptr::with_exposed_provenance_mut(form as usize), s.visible.contains(&form)))
+                .collect()
+        })
+    }
+
+    pub(crate) fn form_count(&self) -> usize {
+        self.with(|s| s.stack.len())
     }
 
     /// One inward call ([`EeUiManagerCall`]).
@@ -727,9 +739,11 @@ impl EeUiManager {
             C::FormById => {
                 return manager::form_by_id(&Stack(self), a as u32).unwrap_or(core::ptr::null_mut()) as isize
             }
+            #[cfg(test)]
             C::FormCount => return self.with(|s| s.stack.len() as isize),
             #[cfg(test)]
             C::UiLock => return self.with(|s| s.lock),
+            #[cfg(test)]
             C::StackedForm => return self.with(|s| at(&s.stack, a as usize)),
             C::NumberOfSurfaces => return self.with(|s| s.surfaces as isize),
             C::Rasterizer => return self.with(|s| s.rasterizer),

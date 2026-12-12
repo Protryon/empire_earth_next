@@ -248,16 +248,6 @@ pub fn manager_current_form(manager: Cpp) -> Cpp {
     self::manager(manager).map_or(core::ptr::null_mut(), |m| m.current_form_ptr())
 }
 
-/// The manager's `GetStackedForm(index)`, or null if out of bounds.
-pub fn manager_stacked_form(manager: Cpp, index: usize) -> Cpp {
-    self::manager(manager).map_or(core::ptr::null_mut(), |m| m.stacked_form_ptr(index))
-}
-
-/// Whether `form` is currently visible in `manager`.
-pub fn manager_is_form_visible(manager: Cpp, form: Cpp) -> bool {
-    self::manager(manager).is_some_and(|m| m.is_form_visible(form))
-}
-
 /// The Rust `UIForm` for `form`, if registered.
 pub fn form(form: Cpp) -> Option<FormRef> {
     get_ref(Kind::Form, form)
@@ -600,17 +590,17 @@ pub extern "C" fn EETestUILock(manager: *mut c_void) -> *mut c_void {
 /// The number of forms on the manager's stack.
 #[no_mangle]
 pub extern "C" fn EETestUIFormCount(manager: *mut c_void) -> u32 {
-    manager_call(manager, EeUiManagerCall::FormCount, 0, 0, 0) as u32
+    self::manager(manager).map_or(0, |m| m.form_count() as u32)
 }
 /// The stacked form `index`.
 #[no_mangle]
 pub extern "C" fn EETestUIForm(manager: *mut c_void, index: u32) -> *mut c_void {
-    manager_call(manager, EeUiManagerCall::StackedForm, index as isize, 0, 0) as *mut c_void
+    self::manager(manager).map_or(core::ptr::null_mut(), |m| m.stacked_form_ptr(index as usize))
 }
 /// The form's id.
 #[no_mangle]
 pub extern "C" fn EETestUIFormID(form: *mut c_void) -> u32 {
-    form_call(form, EeUiFormCall::FormId, 0, 0) as u32
+    self::form(form).map_or(0, |f| f.id())
 }
 /// The form's control count.
 #[no_mangle]

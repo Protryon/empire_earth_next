@@ -74,10 +74,6 @@ use std::collections::BTreeSet;
 use ee_base::plat_ui::event::{PlatKeyData, PlatMouseData, PlatTextData};
 #[cfg(not(test))]
 use ee_ui::direct::{self, Cpp};
-#[cfg(not(test))]
-use ee_ui::formobj::EeUiFormCall;
-#[cfg(not(test))]
-use ee_ui::managerobj::EeUiManagerCall;
 use iced_core::{Event, Point, Rectangle};
 use mailbox::mailbox;
 
@@ -442,16 +438,9 @@ fn ui_manager() -> Cpp {
 /// The toolkit's stacked forms' ids, bottom first (the manager's whole stack, shown or not).
 #[cfg(not(test))]
 fn toolkit_stack() -> Vec<u32> {
-    let manager = ui_manager();
-    if manager.is_null() {
-        return Vec::new();
-    }
-    let count = direct::manager_call(manager, EeUiManagerCall::FormCount, 0, 0, 0).max(0) as usize;
-    (0..count)
-        .map(|i| direct::manager_stacked_form(manager, i))
-        .filter(|form| !form.is_null())
-        .map(form_id_of)
-        .collect()
+    direct::manager(ui_manager()).map_or_else(Vec::new, |m| {
+        m.stack_snapshot().into_iter().filter(|(form, _)| !form.is_null()).map(|(form, _)| form_id_of(form)).collect()
+    })
 }
 
 #[cfg(test)]
@@ -834,7 +823,7 @@ fn toolkit_top_call(member: u32) {
     if manager.is_null() {
         return;
     }
-    let top = direct::manager_call(manager, EeUiManagerCall::CurrentForm, 0, 0, 0) as Cpp;
+    let top = direct::manager_current_form(manager);
     if !top.is_null() {
         crate::screens::list_kinds::shell_form_self(top, member);
     }
@@ -1086,15 +1075,8 @@ fn hud_mouseover(m: &mailbox::Mailbox, point: Point) -> Option<i64> {
 #[cfg(not(test))]
 /// The top form and its id (0 when there is none).
 fn top_form() -> (Cpp, u32) {
-    let manager = ui_manager();
-    if manager.is_null() {
-        return (std::ptr::null_mut(), 0);
-    }
-    let form = direct::manager_current_form(manager);
-    if form.is_null() {
-        return (form, 0);
-    }
-    (form, direct::form_call(form, EeUiFormCall::FormId, 0, 0) as u32)
+    let form = direct::manager_current_form(ui_manager());
+    (form, form_id_of(form))
 }
 
 /// The UI thread, before each window event: the iced screens up (and the forms the toolkit draws), each new one's
@@ -1212,10 +1194,7 @@ fn pump_pass() {
 /// The toolkit id of `form` (0 for none).
 #[cfg(not(test))]
 fn form_id_of(form: Cpp) -> u32 {
-    if form.is_null() {
-        return 0;
-    }
-    direct::form_call(form, EeUiFormCall::FormId, 0, 0) as u32
+    direct::form(form).map_or(0, |f| f.id())
 }
 
 /// Visible layers, bottom first. Lobby layers replace the underlying world forms.
@@ -1225,24 +1204,27 @@ fn iced_stack() -> Vec<(ScreenId, Cpp)> {
         let (top, _) = top_form();
         return lobby.into_iter().map(|screen| (screen, top)).collect();
     }
-    let manager = ui_manager();
-    if manager.is_null() {
+    let Some(manager) = direct::manager(ui_manager()) else {
         return Vec::new();
+    };
+    let stack = manager.stack_snapshot();
+    let mut toolkit = Vec::with_capacity(stack.len());
+    let mut visible = Vec::new();
+    for (index, (form, shown)) in stack.into_iter().enumerate() {
+        if form.is_null() {
+            continue;
+        }
+        let id = form_id_of(form);
+        toolkit.push(id);
+        if shown {
+            visible.push((id, form, index));
+        }
     }
-    let count = direct::manager_call(manager, EeUiManagerCall::FormCount, 0, 0, 0).max(0) as usize;
-    let visible: Vec<(u32, Cpp, usize)> = (0..count)
-        .filter_map(|i| {
-            let form = direct::manager_stacked_form(manager, i);
-            let shown = !form.is_null() && direct::manager_is_form_visible(manager, form);
-            shown.then(|| (direct::form_call(form, EeUiFormCall::FormId, 0, 0) as u32, form, i))
-        })
-        .collect();
     let layers = visible_layers(&visible, |&(id, form, _)| screen_for(id, form));
     let toolkit_iced: Vec<(ScreenId, Cpp, usize)> =
         layers.into_iter().map(|(screen, (_, form, index))| (screen, form, index)).collect();
     // the model-backed screens drawn, each under the toolkit's forms stacked over it: no toolkit form (a null one;
     // their hosts reach the manager without it)
-    let toolkit = toolkit_stack();
     let drawn = mailbox(|m| {
         m.nav.prune(&toolkit);
         m.nav.drawn(&toolkit)

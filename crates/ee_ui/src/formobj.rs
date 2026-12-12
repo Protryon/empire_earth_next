@@ -494,6 +494,10 @@ impl EeUiForm {
         f
     }
 
+    pub fn id(&self) -> u32 {
+        self.with(|s| s.form_id)
+    }
+
     /// The state, for a closure that makes no call out.
     fn with<R>(&self, f: impl FnOnce(&mut State) -> R) -> R {
         f(&mut self.s.lock().unwrap_or_else(|e| e.into_inner()))
@@ -1501,7 +1505,7 @@ impl EeUiForm {
                 unsafe { write_buf(f, [v, 0.0, 0.0, 0.0]) };
             }
             C::Event => return self.with(|s| s.events.get(a as usize).copied().unwrap_or(0)),
-            C::FormId => return self.with(|s| s.form_id) as isize,
+            C::FormId => return self.id() as isize,
             #[cfg(test)]
             C::FormManager => return self.with(|s| s.form_manager),
             C::HelpTextLabel => return self.with(|s| s.help_label),
