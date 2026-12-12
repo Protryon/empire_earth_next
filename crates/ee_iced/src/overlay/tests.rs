@@ -270,3 +270,51 @@ fn synthetic_click_does_not_leave_the_hover_at_the_widget() {
     assert_eq!(draw(&mut session), [pointer]);
     assert!(draw(&mut session).is_empty(), "an unchanged pointer should stay at rest");
 }
+
+fn has_preedit(buffer: &BackBuffer) -> bool {
+    // The gold underline distinguishes a pending composition from committed text and the blinking caret.
+    (0..H).any(|y| (0..W).any(|x| buffer.rgb(x, y) == (255, 219, 113)))
+}
+
+#[test]
+fn composition_draws_until_cancel_or_commit_without_publishing_partial_input() {
+    use iced_core::input_method::Event::{Commit, Preedit};
+    let mut buffer = BackBuffer::new();
+    let mut session = Session::default();
+    let stack: [(u32, View<Typed>); 1] = [(18, name_input)];
+    let run = |session: &mut Session, buffer: &mut BackBuffer| {
+        frame_layers(buffer, session, Backdrop::Clear(Color::BLACK), &stack)
+    };
+    let at = Point::new(5.0, 5.0);
+    session.push_at(crate::events::click_at(at), at);
+    assert!(run(&mut session, &mut buffer).is_empty());
+    assert!(!has_preedit(&buffer));
+    session.push(Event::InputMethod(Preedit("éA".into(), Some(2..3))));
+    for _ in 0..2 {
+        assert!(run(&mut session, &mut buffer).is_empty());
+        assert!(has_preedit(&buffer));
+    }
+    session.push(Event::InputMethod(Preedit(String::new(), None)));
+    assert!(run(&mut session, &mut buffer).is_empty());
+    assert!(!has_preedit(&buffer));
+    session.push(Event::InputMethod(Preedit("é".into(), Some(2..2))));
+    assert!(run(&mut session, &mut buffer).is_empty());
+    assert!(has_preedit(&buffer));
+    session.push(Event::InputMethod(Commit("é".into())));
+    assert_eq!(run(&mut session, &mut buffer), vec![Typed::Input("é".into())]);
+    assert!(!has_preedit(&buffer));
+}
+
+#[test]
+fn password_fields_never_draw_pending_composition_in_plain_text() {
+    let mut buffer = BackBuffer::new();
+    let mut session = Session::default();
+    let stack: [(u32, View<Typed>); 1] =
+        [(18, |_| iced_widget::text_input("", "").on_input(Typed::Input).secure(true).into())];
+    let at = Point::new(5.0, 5.0);
+    session.push_at(crate::events::click_at(at), at);
+    session.push(Event::InputMethod(iced_core::input_method::Event::Preedit("secret".into(), None)));
+    assert!(frame_layers(&mut buffer, &mut session, Backdrop::Clear(Color::BLACK), &stack).is_empty());
+    assert!(session.text_focused());
+    assert!(!has_preedit(&buffer));
+}
