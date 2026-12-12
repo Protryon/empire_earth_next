@@ -282,59 +282,14 @@ pub enum EeWonEeGlueOp {
     CoreSetPumpThread,
     /// `gEELobbyWindowManager->Startup()`.
     CoreStartup,
-    /// `gEELobbyRootWindow = new PlatWindowManager`.
-    #[cfg(test)]
-    RootNew,
-    /// `gEELobbyRootWindow->SetPopupsInOwnWindow(false)`.
-    #[cfg(test)]
-    RootNoPopupWindows,
-    /// `JPGDecoder::Add(&gEELobbyRootWindow->mImageDecoder)`.
-    #[cfg(test)]
-    RootAddJpg,
-    /// `PNGDecoder::Add(&gEELobbyRootWindow->mImageDecoder)`.
-    #[cfg(test)]
-    RootAddPng,
     /// Install the sound decoder before loading the localized lobby resources.
     RootSoundDecoder = 309,
     /// `gRasterizer->GetSecondarySurface(gScreenIndex)`.
     SecondarySurface,
-    /// `gEELobbyRootWindow->SetSurfaceSize(1024, 768)` (the lobby surface's size).
-    #[cfg(test)]
-    RootSetSurfaceSize,
-    /// `gEELobbyRootWindow->SetEventForward(EELobbyForwardEvent)`.
-    #[cfg(test)]
-    RootSetEventForward,
-    /// `gEELobbyPlatformWindow = CreateNativeWindow()`.
-    #[cfg(test)]
-    WindowNew = 313,
-    /// `((PlatGUIWindow*)gEELobbyPlatformWindow.get())->SetForwardKeyMsgToParent(true)`.
-    #[cfg(test)]
-    WindowForwardKeys,
-    /// `gGamePreferences.mSettings.mFullScreen`.
-    #[cfg(test)]
-    FullScreen = 315,
-    /// `gEELobbyPlatformWindow->SetStyle(a)`.
-    #[cfg(test)]
-    WindowSetStyle,
-    /// `gEELobbyPlatformWindow->Create(WONRectangle(0, 0, 100, 100))`.
-    #[cfg(test)]
-    WindowCreate,
     /// `EELobbyInit()`.
     GlueInit = 318,
-    /// `LobbyGetContainer()` with a reference.
-    #[cfg(test)]
-    ScreenHold,
-    /// `root->Fn2F6140((Container*)a, 3, root, 0, 0, 0, 0, 0)` of the lobby window's root.
-    #[cfg(test)]
-    RootLayoutScreen,
-    /// `root->AddChild((Container*)a)` of the lobby window's root.
-    #[cfg(test)]
-    RootAddScreen,
     /// `LobbyStart()`.
     LobbyStart = 322,
-    /// `gEELobbyPlatformWindow.get() != NULL`.
-    #[cfg(test)]
-    WindowExists,
     /// `gGameWindow->GetOSRepresentation()`.
     GameOsWindow = 324,
     /// `gMouse != NULL`.
@@ -347,9 +302,6 @@ pub enum EeWonEeGlueOp {
     SurfaceWidth,
     /// `(long)((GESurface*)a)->GetHeight()`.
     SurfaceHeight,
-    /// `gEELobbyPlatformWindow->Show(a != 0)`.
-    #[cfg(test)]
-    WindowShow,
     /// `EELobbyLock()`.
     LobbyLock = 331,
     /// `EELobbyUnlock()`.
@@ -380,16 +332,10 @@ pub enum EeWonEeGlueOp {
     MouseWarp,
     /// `PlatMouseGetState((PlatWindow*)a, &((int32_t*)b)[0], &((int32_t*)b)[1])`.
     MouseGetState,
-    /// `gEELobbyPlatformWindow->InvalidateRoot()`.
-    #[cfg(test)]
-    WindowInvalidateRoot,
     /// `gUIManager->RedrawAll()`.
     RedrawAll = 347,
     /// `gMouse->SetPosition(GE2DPoint(((const float*)a)[0], ((const float*)a)[1]))`.
     MouseSetPosition,
-    /// `gEELobbyRootWindow->CloseAllWindows()`.
-    #[cfg(test)]
-    RootCloseAll,
     /// `LobbyShutdown()`.
     GlueLobbyShutdown = 350,
     /// `gEELobbyWindowManager->Shutdown()`.
@@ -398,12 +344,6 @@ pub enum EeWonEeGlueOp {
     CoreDelete,
     /// `gEELobbyWindowManager = NULL`.
     CoreClear,
-    /// `gEELobbyPlatformWindow = NULL`.
-    #[cfg(test)]
-    WindowClear,
-    /// `gEELobbyRootWindow = NULL`.
-    #[cfg(test)]
-    RootClear,
     /// Menu music is available when the sound manager is live.
     HasSoundManager = 356,
     /// Restore the configured volume when leaving the lobby.
