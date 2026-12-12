@@ -236,15 +236,6 @@ pub(crate) fn read_hud_snapshot(form: Cpp) -> hud::Snapshot {
 
 #[cfg(not(test))]
 pub(crate) fn dispatch_hud_action(form: Cpp, action: hud::Action) {
-    use ee_ui::controlobj::EeUiControlSlot as S;
-    use ee_ui::ctlslots::{slot_of, NO_F};
-    use ee_ui::formobj::EeUiFormCall;
-
-    let set_form_mouse = |x: f32, y: f32| {
-        let mut pts = [x, y, 0.0, 0.0];
-        direct::form_call_f(form, EeUiFormCall::UpdateMouseLocation, 0, 0, &mut pts);
-    };
-
     match action {
         hud::Action::MainGameEvent(event) => {
             let mut host = crate::screens::menus_ffi::Form(form, std::ptr::null_mut());
@@ -270,25 +261,17 @@ pub(crate) fn dispatch_hud_action(form: Cpp, action: hud::Action) {
             let ctl = direct::control(form, control);
             crate::screens::ctl_slots::hud_upgrade_click(ctl, right_button);
         }
-        hud::Action::Minimap(ev) => {
-            let ctl = direct::control(form, hud::CTL_MINIMAP);
-            if !ctl.is_null() {
-                if let Some(r) = direct::with_fields(ctl, |f| {
-                    [f.mRectangle.left, f.mRectangle.top, f.mRectangle.right, f.mRectangle.bottom]
-                }) {
-                    let mx = r[0] + ev.u.clamp(0.0, 1.0) * (r[2] - r[0]);
-                    let my = r[1] + ev.v.clamp(0.0, 1.0) * (r[3] - r[1]);
-                    set_form_mouse(mx, my);
-                }
-                match ev.button {
-                    ee_iced::MinimapButton::Right => {
-                        slot_of(ctl, S::MouseRButtonDown, 0, 0, &NO_F);
-                        slot_of(ctl, S::MouseRButtonUp, 0, 0, &NO_F);
-                    }
-                    ee_iced::MinimapButton::Left => {
-                        slot_of(ctl, S::MouseLButtonDown, 0, 0, &NO_F);
-                        slot_of(ctl, S::MouseLButtonUp, 0, 0, &NO_F);
-                    }
+        hud::Action::Minimap { event, size_fraction, border } => {
+            use crate::screens::mini_map_calls::{hud_target, HudTarget};
+            let Some(target) = hud_target(&mut crate::screens::game_cpp::Ffi, event, size_fraction, border) else {
+                return;
+            };
+            match target {
+                HudTarget::Queued(action) => crate::screens::actions_ffi::post_minimap(action),
+                HudTarget::Flare { x, y } => {
+                    crate::screens::ui14a_direct::mm_send_flare(x, y);
+                    crate::screens::uit_direct::mm_pointer_clear();
+                    crate::screens::main_form_ffi::set_ui_state_of(form, 0);
                 }
             }
         }

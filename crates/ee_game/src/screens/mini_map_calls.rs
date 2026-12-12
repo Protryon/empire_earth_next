@@ -6,6 +6,7 @@
 
 use ee_base::math::types::{Ge2DPoint, GeRectangle};
 
+use crate::screens::actions::MinimapAction;
 use crate::screens::game_cpp::{Cpp, EeScreensShimText};
 use crate::screens::mini_map::*;
 
@@ -167,6 +168,10 @@ fn mm_point(c: &mut impl Cpp, map: usize, press: bool) -> Ge2DPoint {
     let rect = c.mm_map_rect(map);
     let (w, h) = (c.mm_rect_right(rect) - c.mm_rect_left(rect), c.mm_rect_bottom(rect) - c.mm_rect_top(rect));
     let scale = ee_render::gfx::minimap::map_scale(width, height, w, h);
+    scaled_point(c, mouse, origin, scale, press)
+}
+
+fn scaled_point(c: &mut impl Cpp, mouse: Ge2DPoint, origin: Ge2DPoint, scale: (f32, f32), press: bool) -> Ge2DPoint {
     let bounds = GeRectangle {
         left: c.mm_bounds_edge(0),
         top: c.mm_bounds_edge(1),
@@ -178,6 +183,46 @@ fn mm_point(c: &mut impl Cpp, map: usize, press: bool) -> Ge2DPoint {
     } else {
         ee_render::gfx::minimap::center_point_scaled(mouse, origin, scale, &bounds)
     }
+}
+
+/// A camera jump and an order use the game's minimap coordinates. A flare uses a world tile.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) enum HudTarget {
+    Queued(MinimapAction),
+    Flare { x: i64, y: i64 },
+}
+
+/// The HUD supplies a normalized point relative to the visible control. Never read back the form's
+/// mouse, recheck its capture or poll the keyboard after the event was queued.
+pub(crate) fn hud_target(
+    c: &mut impl Cpp,
+    event: ee_iced::MinimapEvent,
+    size_fraction: (f32, f32),
+    border: f32,
+) -> Option<HudTarget> {
+    let (width, height) = (c.mm_window_width(), c.mm_window_height());
+    let (w, h) = (size_fraction.0 * width as f32, size_fraction.1 * height as f32);
+    if !(w > 0.0 && h > 0.0 && w.is_finite() && h.is_finite() && event.u.is_finite() && event.v.is_finite()) {
+        return None;
+    }
+    let local = Ge2DPoint { x: event.u.clamp(0.0, 1.0) * w, y: event.v.clamp(0.0, 1.0) * h };
+    let order = event.button == ee_iced::MinimapButton::Right;
+    if !order && c.mm_pointer() == FLARE_POINTER {
+        if event.drag {
+            return None;
+        }
+        let matrix = MM_ENTRIES.map(|(row, column)| c.mm_pixel_to_map(row, column));
+        let (x, y) = flare_tile(&matrix, [local.x, local.y]);
+        return c.mm_tile_exists(x, y).then_some(HudTarget::Flare { x, y });
+    }
+    let scale = ee_render::gfx::minimap::map_scale(width, height, w, h);
+    let point = scaled_point(c, local, Ge2DPoint { x: border, y: border }, scale, order);
+    Some(HudTarget::Queued(if order {
+        let modifiers = u32::from(event.shift) | (u32::from(event.ctrl) << 1) | (u32::from(event.alt) << 2);
+        MinimapAction::Order { point, modifiers }
+    } else {
+        MinimapAction::Camera(point)
+    }))
 }
 
 /// `MouseRButtonDown`: a mini map action (mode 1, the keyboard's modifiers) posted at the clicked map point, the

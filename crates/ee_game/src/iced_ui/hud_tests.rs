@@ -604,7 +604,7 @@ fn unit_selected_detail_status_bar_and_icon_bar_render() {
 }
 
 #[test]
-fn simulator_minimap_left_click_drag_and_right_click_reach_toolkit_action() {
+fn simulator_minimap_left_click_drag_and_right_click_capture_the_view_layout() {
     let mut host = FakeHudHost::idle();
     let mut screen = HudScreen::new(Assets::synthetic(), Snapshot::read(&mut host));
     let size = DESIGN;
@@ -627,7 +627,7 @@ fn simulator_minimap_left_click_drag_and_right_click_reach_toolkit_action() {
     assert!(
         actions.iter().any(|a| matches!(
             a,
-            Action::Minimap(MinimapEvent { button: MinimapButton::Left, drag: false, u, v, .. })
+            Action::Minimap { event: MinimapEvent { button: MinimapButton::Left, drag: false, u, v, .. }, .. }
                 if (*u - 0.25).abs() < 0.05 && (*v - 0.75).abs() < 0.05
         )),
         "expected left-click Action::Minimap, got {actions:?}"
@@ -635,7 +635,7 @@ fn simulator_minimap_left_click_drag_and_right_click_reach_toolkit_action() {
     assert!(
         actions.iter().any(|a| matches!(
             a,
-            Action::Minimap(MinimapEvent { button: MinimapButton::Left, drag: true, u, v, .. })
+            Action::Minimap { event: MinimapEvent { button: MinimapButton::Left, drag: true, u, v, .. }, .. }
                 if (*u - 0.75).abs() < 0.05 && (*v - 0.50).abs() < 0.05
         )),
         "expected left-drag Action::Minimap, got {actions:?}"
@@ -656,7 +656,7 @@ fn simulator_minimap_left_click_drag_and_right_click_reach_toolkit_action() {
     assert!(
         actions.iter().any(|a| matches!(
             a,
-            Action::Minimap(MinimapEvent { button: MinimapButton::Right, drag: false, shift: true, u, v, .. })
+            Action::Minimap { event: MinimapEvent { button: MinimapButton::Right, drag: false, shift: true, u, v, .. }, .. }
                 if (*u - 0.5).abs() < 0.05 && (*v - 0.5).abs() < 0.05
         )),
         "expected right-click Action::Minimap, got {actions:?}"
