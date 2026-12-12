@@ -194,9 +194,8 @@ pub(crate) fn choose_player(line: usize) {
 pub(crate) fn player_changed() {
     let shell = crate::screens::ui_objects::editor_form();
     if !shell.is_null() {
-        let mut host = crate::screens::menus_ffi::Form(shell, std::ptr::null_mut());
         crate::screens::scenario_editor_ffi::dispatch(
-            &mut host,
+            shell as usize,
             crate::screens::scenario_editor::EE_SCREENS_SE_NEW_PLAYER,
         );
     }

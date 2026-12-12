@@ -125,7 +125,7 @@ pub const EE_SCREENS_SEFM_OP_GRAB_SCROLL: u32 = 816;
 pub const EE_SCREENS_SEFM_OP_RELEASE_GRAB_SCROLL: u32 = 817;
 /// p0 dereferenced as an event (i0 = 0), a bitmap (1), an action (2) or the edge scroll (3).
 pub const EE_SCREENS_SEFM_OP_DEREFERENCE: u32 = 819;
-/// p0 deleted as a control (i0 = 0), a tab group (1), the poll (2) or the full background (3).
+/// Release the tab group (1) or poll (2) at p0.
 pub const EE_SCREENS_SEFM_OP_DELETE: u32 = 820;
 /// The tab group p0's member i0 (`EE_SCREENS_SEFM_GROUP_*`) with the point (f0, f1) or rectangle f.
 pub const EE_SCREENS_SEFM_OP_GROUP_CALL: u32 = 821;

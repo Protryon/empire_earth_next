@@ -115,14 +115,14 @@ fn the_editor_events() {
     use crate::screens::scenario_editor::*;
     let (r, log) = run(
         |_, op, _| (op == EE_SCREENS_SEX_DEBUG_IDS) as i32,
-        |x, y| se(x, y, 0x50, EE_SCREENS_SE_OP_TOGGLE_DEBUG_IDS, 0, 0),
+        |x, y| se(x, y, 0x50, EE_SCREENS_SE_OP_TOGGLE_DEBUG_IDS, 0),
     );
     assert_eq!(r, Some(0));
     assert_eq!(log[1].3[0], 0);
     // the test action posted and released
     let (_, log) = run(
         |_, op, _| if op == EE_SCREENS_SEX_NEW_TEST_ACTION { MAKE } else { 0 },
-        |x, y| se(x, y, 0x50, EE_SCREENS_SE_OP_POST_ACTION, EE_SCREENS_SE_ACTION_TEST, 0),
+        |x, y| se(x, y, 0x50, EE_SCREENS_SE_OP_POST_ACTION, EE_SCREENS_SE_ACTION_TEST),
     );
     assert_eq!(
         ops(&log),
@@ -134,10 +134,10 @@ fn the_editor_events() {
     );
     assert_eq!(log[1].2[0], 0x1001);
     // no area screen: no centre
-    let (r, _) = run(|_, _, _| 0, |x, y| se(x, y, 0x50, EE_SCREENS_SE_OP_AREA_CENTER, 0, 0));
+    let (r, _) = run(|_, _, _| 0, |x, y| se(x, y, 0x50, EE_SCREENS_SE_OP_AREA_CENTER, 0));
     assert_eq!(r, Some(0));
     // the home rotation: a fresh turn as the view, then the editor's turn as the offset
-    let (_, log) = run(|_, _, _| 0, |x, y| se(x, y, 0x50, EE_SCREENS_SE_OP_HOME_ROTATION, 0, 0));
+    let (_, log) = run(|_, _, _| 0, |x, y| se(x, y, 0x50, EE_SCREENS_SE_OP_HOME_ROTATION, 0));
     assert_eq!(
         ops(&log),
         vec![
@@ -148,7 +148,7 @@ fn the_editor_events() {
         ]
     );
     // an op left to the C++
-    let (r, _) = run(|_, _, _| 0, |x, y| se(x, y, 0x50, EE_SCREENS_SE_OP_OPEN_CIV_BUILDER, 0, 0));
+    let (r, _) = run(|_, _, _| 0, |x, y| se(x, y, 0x50, EE_SCREENS_SE_OP_OPEN_CIV_BUILDER, 0));
     assert_eq!(r, None);
 }
 

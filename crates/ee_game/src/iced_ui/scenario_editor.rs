@@ -35,7 +35,7 @@ use crate::screens::editor_map::MapMode;
 use crate::screens::editor_unit::{UnitFilter, UnitFilters, UnitPalette, EE_SCREENS_SEUN_IDS_SORT};
 use crate::screens::scenario_editor::{
     EE_SCREENS_SE_EXIT_SCENARIO, EE_SCREENS_SE_HOME_ROTATION, EE_SCREENS_SE_LOAD_SCENARIO, EE_SCREENS_SE_NEW_PLAYER,
-    EE_SCREENS_SE_OPEN_CIV_BUILDER, EE_SCREENS_SE_SAVE_SCENARIO, EE_SCREENS_SE_SHOW_TAB, EE_SCREENS_SE_TEST_SCENARIO,
+    EE_SCREENS_SE_OPEN_CIV_BUILDER, EE_SCREENS_SE_SAVE_SCENARIO, EE_SCREENS_SE_TEST_SCENARIO,
 };
 
 /// The scenario editor's form id (`ui_make.rs`: `EEUIFScenarioEditor` is constructed with `u32::MAX`).
@@ -1004,6 +1004,7 @@ pub enum Action {
     Minimap(EditorMinimapInput),
     /// Dispatch a scenario editor screen event through `screens::scenario_editor_ffi::dispatch`.
     ScenarioEvent(u32),
+    ShowTriggerTab(super::editor_triggers::TriggerSubScreen),
     SelectElevationTool(ElevationTool),
     SelectUnitPalette(UnitPalette),
     SelectUnitFilter(UnitFilter),
@@ -1396,7 +1397,7 @@ impl ScenarioEditorScreen {
                     actions.push(Action::TriggerControl(CTL_TAB_BASE + idx as u32));
                 }
                 if tab == EditorTab::Areas {
-                    actions.push(Action::ScenarioEvent(EE_SCREENS_SE_SHOW_TAB));
+                    actions.push(Action::ShowTriggerTab(super::editor_triggers::TriggerSubScreen::Areas));
                 }
                 actions
             }

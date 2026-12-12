@@ -21,9 +21,6 @@ use crate::screens::editor_form::*;
 pub const EE_SCREENS_SEFMX_NEW_SCROLL: u32 = 2;
 pub const EE_SCREENS_SEFMX_NEW_POLL: u32 = 3;
 pub const EE_SCREENS_SEFMX_POLL_START: u32 = 4;
-/// The form's `AddControl(p0, i0)`; p0's `SetDisplayMode(kDisplayModeHidden)`.
-pub const EE_SCREENS_SEFMX_ADD_CONTROL: u32 = 25;
-pub const EE_SCREENS_SEFMX_HIDE: u32 = 26;
 /// `EECreateScreenEvent(i0)`; `new EESEERust(i0, p2)`; the event p0's `Dereference()`.
 pub const EE_SCREENS_SEFMX_SCREEN_EVENT: u32 = 41;
 pub const EE_SCREENS_SEFMX_SEE_EVENT: u32 = 42;
@@ -67,8 +64,7 @@ pub const EE_SCREENS_SEFMX_RELEASE_GRAB_SCROLL: u32 = 84;
 /// Release an action or the edge scroll.
 pub const EE_SCREENS_SEFMX_DEREF_ACTION: u32 = 88;
 pub const EE_SCREENS_SEFMX_DEREF_SCROLL: u32 = 89;
-/// `delete` p0 as a control, a tab group (`editor_groups_ffi::remove`'s unit tab parts deleted), the poll or the full background.
-pub const EE_SCREENS_SEFMX_DELETE_CONTROL: u32 = 90;
+/// Release the tab group or poll.
 pub const EE_SCREENS_SEFMX_DELETE_TAB_GROUP: u32 = 91;
 pub const EE_SCREENS_SEFMX_DELETE_POLL: u32 = 92;
 /// `gGraphics->PostClearRenderObjects()`, `PostPushRenderObject(gU56534C)`, `EEPostGraphicsAll()`.
@@ -407,10 +403,14 @@ pub unsafe fn compose(x: &mut Sefmx, op: u32, p: [usize; 3], i: &mut [i32; 4], f
             0
         }
         EE_SCREENS_SEFM_OP_DELETE => {
-            const KINDS: [u32; 3] =
-                [EE_SCREENS_SEFMX_DELETE_CONTROL, EE_SCREENS_SEFMX_DELETE_TAB_GROUP, EE_SCREENS_SEFMX_DELETE_POLL];
-            if let Some(&k) = KINDS.get(ii[0] as usize) {
-                on(x, k, out, form);
+            match ii[0] {
+                1 => {
+                    on(x, EE_SCREENS_SEFMX_DELETE_TAB_GROUP, out, form);
+                }
+                2 => {
+                    on(x, EE_SCREENS_SEFMX_DELETE_POLL, out, form);
+                }
+                _ => {}
             }
             0
         }

@@ -7,9 +7,6 @@
 #[cfg(not(test))]
 use core::ffi::c_void;
 
-use ee_ui::direct::{self, Cpp};
-use ee_ui::obj::EeUiOp;
-
 use crate::screens::editor_effects::*;
 use crate::screens::hud_direct::resource_string;
 
@@ -58,27 +55,6 @@ pub unsafe fn seet(condition: bool, op: u32, p: [usize; 3], i: &mut [i32; 4], _f
     })
 }
 
-// ---------------------------------------------------------------------------------------- the editor's events
-
-/// The editor events' host ops on the toolkit answered in Rust (`ee_screenscpp_se`, `Scenario Editor/EESEEvents.cpp`):
-/// `form` is the editor's form, `entity` the event's control. `None`: the C++ host's.
-pub fn se(form: Cpp, entity: Cpp, op: u32, a: u32, b: u32) -> Option<u32> {
-    use crate::screens::scenario_editor::*;
-    let by_id =
-        |id: u32| direct::form_call(form, ee_ui::formobj::EeUiFormCall::ControlById, id as u32 as isize, 0) as Cpp;
-    Some(match op {
-        EE_SCREENS_SE_OP_ENTITY_ID => direct::with_fields(entity, |r| r.mId).unwrap_or(0) as u32,
-        EE_SCREENS_SE_OP_SHOW => {
-            let c = by_id(a);
-            if !c.is_null() {
-                direct::control_virtual(c, EeUiOp::SetDisplayMode, b as u32 as isize, 0, &mut [0.0; 4]);
-            }
-            0
-        }
-        _ => return None,
-    })
-}
-
 /// Shared world and player operations for the scenario editor.
 ///
 /// # Safety
@@ -117,7 +93,7 @@ pub(crate) unsafe fn sepl(op: u32, p: *const *mut c_void, i: &mut [i32; 4], f: &
         return r;
     }
     // (the C++ host, `ee_screenscpp_sepl`, is gone since UI round 14: an op nothing answers is 0, as its default was)
-    crate::screens::editor_more_direct::sepl(op, q, i).unwrap_or(0)
+    crate::screens::editor_more_direct::sepl(op, i).unwrap_or(0)
 }
 
 // ---------------------------------------------------------------------------------------- the object screen's host

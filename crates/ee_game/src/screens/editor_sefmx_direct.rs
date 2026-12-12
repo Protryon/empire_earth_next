@@ -13,7 +13,6 @@ use ee_base::input::hotkey::{HotKeyEvent, ScanCode};
 use ee_base::math::types::GeTransformation;
 use ee_base::time::EeTimePoll;
 
-use ee_ui::controlobj::EeUiControlCall;
 use ee_ui::direct::{self, Cpp};
 use ee_ui::formobj::EeUiFormCall;
 
@@ -54,18 +53,10 @@ fn form_base(form: Cpp, slot: ee_ui::formobj::EeUiFormSlot) -> i32 {
 /// The form's statements answered in Rust: p0 the statement's object, p1 the form, p2 a second object (as
 /// `ee_screenscpp_sefmx` takes them); None for the C++ host's.
 pub(crate) fn answer(op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [f32; 4]) -> Option<i32> {
-    let (c, form) = (p[0] as Cpp, p[1] as Cpp);
+    let form = p[1] as Cpp;
     let seelx = |k: u32| EE_SCREENS_SEFMX_SEELX + k;
     unsafe {
         match op {
-            // ---- the controls
-            EE_SCREENS_SEFMX_ADD_CONTROL => {
-                direct::form_call(form, EeUiFormCall::AddControl, c as isize, i[0] as u32 as isize);
-            }
-            EE_SCREENS_SEFMX_HIDE => {
-                let hidden = ee_ui::ids::UIDisplayMode::kDisplayModeHidden as isize;
-                direct::control_call(c, EeUiControlCall::SetDisplayMode, hidden, 0);
-            }
             EE_SCREENS_SEFMX_FORM_OPEN => {
                 form_base(form, ee_ui::formobj::EeUiFormSlot::Open);
             }
@@ -316,8 +307,6 @@ fn objects(op: u32, p: [usize; 3], i: &mut [i32; 4], f: &[f32; 4]) -> Option<i32
                 let t = text_of(&SEFX_TEXT);
                 direct::form_call(p[1] as Cpp, EeUiFormCall::SetMusicFileName, t.as_ptr() as isize, 0);
             }
-            // ---- the controls and hot keys
-            EE_SCREENS_SEFMX_DELETE_CONTROL => Ffi.control_delete(p[0]),
             // ---- the keyboard's keys
             EE_SCREENS_SEFMX_KEY_FETCH => {
                 SEFX_KEY.bind_key(ScanCode(sefm_key(i[0])));

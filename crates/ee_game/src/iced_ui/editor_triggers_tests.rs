@@ -589,16 +589,12 @@ fn update_dispatches_trigger_statement_and_toolbar_events() {
     // Trigger properties: name, description, timer toggle
     assert_eq!(
         screen.update(Message::PropertyChanged(PropertyChange::Text(1, "Siege Begin".into()))),
-        vec![Action::SetEditText {
-            control: CTL_NAME_EDIT,
-            text: "Siege Begin".into(),
-            commit_event: Some(EE_SCREENS_SE_SELECT_NAME),
-        }]
+        vec![Action::SetTriggerName("Siege Begin".into())]
     );
     assert_eq!(screen.snapshot().entry_name, "Siege Begin");
     assert_eq!(
         screen.update(Message::PropertyChanged(PropertyChange::Text(2, "Starts wave 1".into()))),
-        vec![Action::SetEditText { control: CTL_TEXT_EDIT, text: "Starts wave 1".into(), commit_event: None }]
+        vec![Action::SetTriggerDescription("Starts wave 1".into())]
     );
     assert_eq!(
         screen.update(Message::PropertyChanged(PropertyChange::Toggle(4, true))),
@@ -1060,16 +1056,12 @@ fn edit_boxes_lists_and_sliders_dispatch_their_actions() {
     let mut screen = screen_with_details();
     assert_eq!(
         screen.update(Message::EditText { control: CTL_NAME_EDIT, text: "Ambush".into() }),
-        vec![Action::SetEditText {
-            control: CTL_NAME_EDIT,
-            text: "Ambush".into(),
-            commit_event: Some(EE_SCREENS_SE_SELECT_NAME)
-        }]
+        vec![Action::SetTriggerName("Ambush".into())]
     );
     assert_eq!(screen.snapshot().entry_name, "Ambush");
     assert_eq!(
         screen.update(Message::EditText { control: CTL_TEXT_EDIT, text: "at dawn".into() }),
-        vec![Action::SetEditText { control: CTL_TEXT_EDIT, text: "at dawn".into(), commit_event: None }]
+        vec![Action::SetTriggerDescription("at dawn".into())]
     );
     assert_eq!(
         screen.update(Message::EditText { control: 0x910, text: "40".into() }),
@@ -1547,7 +1539,7 @@ fn description_cursor_selects_the_clicked_line_and_scrolls_independently() {
     let actions: Vec<_> = msgs.into_iter().flat_map(|msg| screen.update(msg)).collect();
     let text = format!("first\nnew second{}", "\nrow".repeat(8));
     assert_eq!(screen.snapshot.entry_description, text);
-    assert_eq!(actions.last(), Some(&Action::SetEditText { control: CTL_TEXT_EDIT, text, commit_event: None }));
+    assert_eq!(actions.last(), Some(&Action::SetTriggerDescription(text)));
     assert!(screen.description_top > 0);
     assert_eq!(screen.effect_top, 0);
 }
