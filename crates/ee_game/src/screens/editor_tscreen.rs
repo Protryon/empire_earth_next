@@ -307,7 +307,8 @@ pub struct TriggerDraft {
     pub(crate) effect_sliders: [sliders::EffectSlider; sliders::COUNT],
     pub(crate) effect_slider_start: Option<u32>,
     pub chat: std::sync::Arc<[u8]>,
-    pub effect_choices: [EffectChoice; 2],
+    /// Action, three plain parameters and two parameters that also refresh the generated name.
+    pub effect_choices: [EffectChoice; 6],
     pub effect_players: [EffectPlayer; 2],
     pub condition_players: ConditionPlayers,
     pub choices: [ConditionChoice; 3],

@@ -945,7 +945,7 @@ fn read_detail_controls(form: Cpp, sub: editor_triggers::TriggerSubScreen) -> Ve
             for id in 0x96a..=0x976 {
                 push(id, K::Label, false);
             }
-            for id in [0x997, 0x998, 0x999, 0x99a, 0x99d, 0x99e, 0x99f, 0x9a0] {
+            for id in 0x99d..=0x9a0 {
                 push(id, K::Combo, false);
             }
             for id in 0x988..=0x98d {
@@ -1001,7 +1001,7 @@ pub(crate) fn dispatch_editor_triggers_action(form: Cpp, action: editor_triggers
             })
         }
         editor_triggers::Action::SetEffectChoice(index, line) => {
-            crate::screens::editor_tabsx::select_effect_choice(form as usize, index, line)
+            crate::screens::editor_tabsx::select_effect_choice(form as usize, (index, line))
         }
         editor_triggers::Action::SetEffectPlayer(role, line) => {
             crate::screens::editor_tabsx::select_effect_player(form as usize, role, line)
@@ -1086,16 +1086,11 @@ pub(crate) fn dispatch_editor_triggers_action(form: Cpp, action: editor_triggers
         editor_triggers::Action::SetObjectCategory(category, line) => {
             crate::screens::editor_tabsx::select_object_category(form as usize, category, line)
         }
-        editor_triggers::Action::SelectListLine { control, line, event } => {
+        editor_triggers::Action::SelectListLine { control, line } => {
             let ctl = direct::form_control_by_id(form, control);
             if !ctl.is_null() {
-                let combo_l = direct::combo_list(ctl);
-                let list_ctl = if combo_l.is_null() { ctl } else { combo_l };
-                direct::list_call(list_ctl, ee_ui::listobj::EeUiListCall::ChangeSelectionIndex, line as isize, 0);
-            }
-            if let Some(ev) = event {
-                let mut host = crate::screens::menus_ffi::Form(form, ctl);
-                crate::screens::scenario_editor_ffi::dispatch(&mut host, ev);
+                let list = direct::combo_list(ctl);
+                direct::list_call(list, ee_ui::listobj::EeUiListCall::ChangeSelectionIndex, line as isize, 0);
             }
         }
         editor_triggers::Action::TriggerControl(control) => {

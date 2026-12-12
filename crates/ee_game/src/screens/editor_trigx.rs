@@ -564,12 +564,6 @@ pub fn seet(x: &mut Trgx, condition: bool, op: u32, p: [usize; 3], i: &mut [i32;
             fill_scenario(x, combo, label, i[3] != 0);
             0
         }
-        EE_SCREENS_SEET_OP_FILL_PLACE => {
-            let label = at(x, EE_SCREENS_SEET_A_LABEL, i[2]);
-            let combo = at(x, EE_SCREENS_SEET_A_COMBO, k);
-            fill_place(x, i[3] != 0, label, combo);
-            0
-        }
         EE_SCREENS_SEET_OP_LIST_OPACITY => {
             let list = at(x, EE_SCREENS_SEET_A_LIST, k);
             stf(x, EE_SCREENS_SEETX_LIST_BG_OPACITY, [list, 0, 0], [0; 4], *f);
@@ -782,7 +776,7 @@ fn slot(x: &mut Trgx, controls: usize, condition: bool, a: u32, k: i32) -> usize
 
 /// `SeetC::Combo`: the control of array `a` when it holds combo boxes, else none.
 fn combo_at(x: &mut Trgx, controls: usize, condition: bool, a: u32, k: i32) -> usize {
-    if matches!(a, EE_SCREENS_SEET_A_COMBO | EE_SCREENS_SEET_A_SCEN) {
+    if a == EE_SCREENS_SEET_A_SCEN {
         slot(x, controls, condition, a, k)
     } else {
         0

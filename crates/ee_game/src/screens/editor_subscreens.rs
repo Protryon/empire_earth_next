@@ -32,6 +32,9 @@ pub const EE_SCREENS_SESC_REFRESH: u32 = 12;
 /// `ChangeConditionType` / `ChangeEffectType`; `ChangeEffectAction`.
 pub const EE_SCREENS_SESC_CHANGE_TYPE: u32 = 13;
 pub const EE_SCREENS_SESC_CHANGE_ACTION: u32 = 14;
+pub const EE_SCREENS_SESC_AI_ATTRIBUTE: u32 = 15;
+pub const EE_SCREENS_SESC_PLACE_AREA: u32 = 16;
+pub const EE_SCREENS_SESC_PLACE_OBJECT: u32 = 17;
 
 /// Scenario type IDs, including the two built-in entries (ID 0) which have no selector.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -337,11 +340,10 @@ impl EffectScreen {
         EffectScreen { controls, types, ty: Cell::new(1) }
     }
 
-    /// The destructor: the controls, then the types (`me`: their handle).
+    /// Destroy the remaining form controls.
     pub fn destroy<S: SeplHost + ?Sized, H: SeplHost + ?Sized>(&self, s: &mut S, h: &mut H, me: usize) {
         delete_controls(s, h, self.controls, &EFFECT_DELETE_ORDER);
         at::<H, ()>(h, self.types.model.clone(), self.controls, None, me).controls_free();
-        self.types.destroy(&mut at(h, self.types.model.clone(), self.controls, None, me));
     }
 
     fn with_fx<H: SeplHost + ?Sized, R>(
@@ -439,6 +441,16 @@ impl EffectScreen {
                 if e.is_some() {
                     self.type_call(h, me, EE_SCREENS_SEET_LOAD, e);
                 }
+            }
+            EE_SCREENS_SESC_AI_ATTRIBUTE => {
+                let mut c = self.fx(h, None, me);
+                let line = c.choice(1).selected.unwrap_or(u32::MAX);
+                self.types.ai.show_ranges(&mut c, line);
+            }
+            EE_SCREENS_SESC_PLACE_AREA | EE_SCREENS_SESC_PLACE_OBJECT => {
+                let mut c = self.fx(h, None, me);
+                c.fill_place(3, 2, what == EE_SCREENS_SESC_PLACE_AREA);
+                c.select_choice(2, 0);
             }
             EE_SCREENS_SESC_CHANGE_ACTION => {
                 // the original passes a missing effect on: not here
@@ -560,12 +572,12 @@ mod tests {
         let screen = EffectScreen { ty: Cell::new(3), ..Default::default() };
         let mut h = log(0);
         screen.call(&mut h, 0, EE_SCREENS_SESC_ACTIVATE, 0);
-        assert!(screen.types.model.lock().trigger_draft.effect_choices[1].bounds.is_some());
+        assert!(screen.types.model.lock().trigger_draft.effect_choices[5].bounds.is_some());
         h.ops.clear();
         screen.call(&mut h, 0, EE_SCREENS_SESC_DELETE, 2);
         assert_eq!(h.ops[0].0, EE_SCREENS_SEET_OP_LIST);
         assert_eq!((h.ops[0].2[2], h.ops[0].2[3]), (EE_SCREENS_SEOB_SM_DELETE, 3));
-        assert!(screen.types.model.lock().trigger_draft.effect_choices[1].bounds.is_none());
+        assert!(screen.types.model.lock().trigger_draft.effect_choices[5].bounds.is_none());
         assert_eq!(h.ops.len(), 5);
     }
 
@@ -596,7 +608,7 @@ mod tests {
         let screen = EffectScreen { ty: Cell::new(3), ..Default::default() };
         let mut h = log(3);
         screen.call(&mut h, 0, EE_SCREENS_SESC_ACTIVATE, 0);
-        screen.types.model.lock().trigger_draft.effect_choices[1].select(3);
+        screen.types.model.lock().trigger_draft.effect_choices[5].select(3);
         h.picks = Some(5);
         screen.call(&mut h, 0, EE_SCREENS_SESC_CHANGE_ACTION, 0);
         let numbers = ee_sim::scenario::store::with_effect(h.effect, |e| e.mFields).unwrap();

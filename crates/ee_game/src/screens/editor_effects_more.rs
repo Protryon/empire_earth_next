@@ -29,7 +29,7 @@ impl MediaTypes {
         match slot {
             EE_SCREENS_SEET_CHANGE_ACTION => {
                 media(c, cur(), EE_SCREENS_SEET_HIDE);
-                if let Some(s) = c.selection(COMBO, 0) {
+                if let Some(s) = c.choice(0).selected {
                     self.family.current.set(s);
                 }
                 media(c, cur(), EE_SCREENS_SEET_SHOW);
@@ -37,18 +37,17 @@ impl MediaTypes {
                 rename_by_action(c, cur().wrapping_add(IDS_TRIGGER_MEDIA_EFFECT_FIRST));
             }
             EE_SCREENS_SEET_STORE => {
-                if let Some(s) = c.selection(COMBO, 0) {
+                if let Some(s) = c.choice(0).selected {
                     c.e().mMediaAction = s as u32;
                     self.family.current.set(s);
                 }
                 media(c, cur(), EE_SCREENS_SEET_HIDE);
                 media(c, cur(), EE_SCREENS_SEET_STORE);
-                c.event_null(COMBO, 0, T_SELECTION);
             }
             EE_SCREENS_SEET_HIDE => {
                 c.hide(LABEL, 0);
                 c.hide(LABEL, 1);
-                c.hide(COMBO, 0);
+                c.hide_choice(0);
                 media(c, cur(), EE_SCREENS_SEET_HIDE);
             }
             EE_SCREENS_SEET_LOAD => {
@@ -98,7 +97,7 @@ fn media<H: SeplHost + ?Sized>(c: &mut Fx<H>, k: u32, slot: u32) {
         }
         // change text: the text object (`mEffectComboBoxes[1]`), clear or add a line (`mRadioButtons[0..2]`), the line
         (1, EE_SCREENS_SEET_STORE) => {
-            if let Some(s) = c.choice(1).selected {
+            if let Some(s) = c.choice(5).selected {
                 c.e().mTextObject = s as u32;
             }
             let clear = c.checked(RADIO, 0);
@@ -110,7 +109,7 @@ fn media<H: SeplHost + ?Sized>(c: &mut Fx<H>, k: u32, slot: u32) {
         }
         (1, EE_SCREENS_SEET_HIDE) => {
             c.hide(LABEL, 2);
-            c.hide_choice(1);
+            c.hide_choice(5);
             c.hide(RADIO, 0);
             c.hide(RADIO, 1);
             c.hide(LABEL, 3);
@@ -120,7 +119,7 @@ fn media<H: SeplHost + ?Sized>(c: &mut Fx<H>, k: u32, slot: u32) {
         }
         (1, EE_SCREENS_SEET_LOAD) => {
             let (object, clear) = (c.e().mTextObject, c.e().mIsClearText);
-            c.select_choice(1, object as u32);
+            c.select_choice(5, object as u32);
             if clear {
                 c.check(0);
                 c.hide_text(EffectText::Line);
@@ -132,8 +131,8 @@ fn media<H: SeplHost + ?Sized>(c: &mut Fx<H>, k: u32, slot: u32) {
         }
         (1, EE_SCREENS_SEET_SHOW) => {
             label(c, 2, IDS_TEXT_OBJECT, 220.0, 641.0, 150.0, 20.0);
-            c.show_choice_ids(1, [220.0, 666.0], 0x96, IDS_TRIGGER_HINTS..=IDS_TRIGGER_HISTORY);
-            let x = c.choice_rect(1)[2] + 10.0;
+            c.show_choice_ids(5, [220.0, 666.0], 0x96, IDS_TRIGGER_HINTS..=IDS_TRIGGER_HISTORY);
+            let x = c.choice_rect(5)[2] + 10.0;
             c.text_font(RADIO, 0, IDS_CLEAR, FONT_534);
             let ev = c.screen_event(EE_SCREENS_SE_CLEAR_ADD_LINE);
             c.event_set(RADIO, 0, T_CHECKED, ev);
@@ -147,7 +146,7 @@ fn media<H: SeplHost + ?Sized>(c: &mut Fx<H>, k: u32, slot: u32) {
             c.yellow(RADIO, 1);
             c.locate(RADIO, 1, x, y);
             c.show(RADIO, 1);
-            let (x, y) = (c.choice_rect(1)[0], c.choice_rect(1)[3] + 5.0);
+            let (x, y) = (c.choice_rect(5)[0], c.choice_rect(5)[3] + 5.0);
             label(c, 3, IDS_DESCRIPTION_76A8, x, y, 150.0, 20.0);
             let x = c.left(RADIO, 0);
             c.show_text(EffectText::Line, x, y, 250);
@@ -311,7 +310,7 @@ impl GameTypes {
         match slot {
             EE_SCREENS_SEET_CHANGE_ACTION => {
                 self.sub(c, cur(), EE_SCREENS_SEET_HIDE);
-                if let Some(s) = c.selection(COMBO, 0) {
+                if let Some(s) = c.choice(0).selected {
                     self.family.current.set(s);
                 }
                 self.sub(c, cur(), EE_SCREENS_SEET_SHOW);
@@ -319,18 +318,17 @@ impl GameTypes {
                 rename_by_action(c, cur().wrapping_add(IDS_TRIGGER_GAME_EFFECT_FIRST));
             }
             EE_SCREENS_SEET_STORE => {
-                if let Some(s) = c.selection(COMBO, 0) {
+                if let Some(s) = c.choice(0).selected {
                     c.e().mGameAction = s as u32;
                     self.family.current.set(s);
                 }
                 self.sub(c, cur(), EE_SCREENS_SEET_HIDE);
                 self.sub(c, cur(), EE_SCREENS_SEET_STORE);
-                c.event_null(COMBO, 0, T_SELECTION);
             }
             EE_SCREENS_SEET_HIDE => {
                 c.hide(LABEL, 0);
                 c.hide(LABEL, 1);
-                c.hide(COMBO, 0);
+                c.hide_choice(0);
                 self.sub(c, cur(), EE_SCREENS_SEET_HIDE);
             }
             EE_SCREENS_SEET_LOAD => {
@@ -442,14 +440,14 @@ fn cycle_time<H: SeplHost + ?Sized>(c: &mut Fx<H>, slot: u32) {
 fn place<H: SeplHost + ?Sized>(c: &mut Fx<H>, list: &RefCell<Vec<i32>>, graphic: bool, slot: u32) {
     match slot {
         EE_SCREENS_SEET_STORE => {
-            if let Some(s) = c.selection(COMBO, 1) {
+            if let Some(s) = c.choice(1).selected {
                 if let Some(&id) = list.borrow().get(s as usize) {
                     c.e().mPlacedEffect = id as u32;
                 }
             }
             let area = c.checked(RADIO, 0);
             c.e().mUsesPlaceArea = area;
-            if let Some(s) = c.selection(COMBO, 2) {
+            if let Some(s) = c.choice(2).selected {
                 if area {
                     c.e().mPlaceArea = s as u32;
                 } else {
@@ -461,11 +459,11 @@ fn place<H: SeplHost + ?Sized>(c: &mut Fx<H>, list: &RefCell<Vec<i32>>, graphic:
         }
         EE_SCREENS_SEET_HIDE => {
             c.hide(LABEL, 2);
-            c.hide(COMBO, 1);
+            c.hide_choice(1);
             c.hide(RADIO, 0);
             c.hide(RADIO, 1);
             c.hide(LABEL, 3);
-            c.hide(COMBO, 2);
+            c.hide_choice(2);
             c.event_null(RADIO, 0, T_CHECKED);
             c.event_null(RADIO, 1, T_CHECKED);
         }
@@ -474,10 +472,10 @@ fn place<H: SeplHost + ?Sized>(c: &mut Fx<H>, list: &RefCell<Vec<i32>>, graphic:
             let pick = |c: &mut Fx<H>| {
                 let found = list.borrow().iter().position(|&x| x == e.mPlacedEffect as i32);
                 match found {
-                    Some(p) => c.select(COMBO, 1, p as u32),
+                    Some(p) => c.select_choice(1, p as u32),
                     None => {
-                        if c.line_count(COMBO, 1) > 0 {
-                            c.select(COMBO, 1, 0);
+                        if !c.choice(1).lines.is_empty() {
+                            c.select_choice(1, 0);
                         }
                     }
                 }
@@ -485,16 +483,14 @@ fn place<H: SeplHost + ?Sized>(c: &mut Fx<H>, list: &RefCell<Vec<i32>>, graphic:
             let area = e.mUsesPlaceArea;
             let at = if area { e.mPlaceArea } else { e.mPlaceObject };
             if graphic {
-                let held = c.event_hold(COMBO, 1, T_SELECTION);
                 pick(c);
-                c.event_restore(COMBO, 1, T_SELECTION, held);
                 place_event(c);
                 c.fill_place(3, 2, area);
                 let radio = if area { 0 } else { 1 };
                 let held = c.event_hold(RADIO, radio, T_CHECKED);
                 c.check(radio);
                 c.event_restore(RADIO, radio, T_CHECKED, held);
-                c.select(COMBO, 2, at as u32);
+                c.select_choice(2, at as u32);
             } else {
                 c.event_null(RADIO, 0, T_CHECKED);
                 c.event_null(RADIO, 1, T_CHECKED);
@@ -506,7 +502,7 @@ fn place<H: SeplHost + ?Sized>(c: &mut Fx<H>, list: &RefCell<Vec<i32>>, graphic:
                     c.fill_place(3, 2, false);
                     c.check(1);
                 }
-                c.select(COMBO, 2, at as u32);
+                c.select_choice(2, at as u32);
                 place_event(c);
             }
         }
@@ -520,16 +516,14 @@ fn place<H: SeplHost + ?Sized>(c: &mut Fx<H>, list: &RefCell<Vec<i32>>, graphic:
                 200.0,
                 20.0,
             );
-            c.clear(COMBO, 1);
+            let mut lines = Vec::new();
             list.borrow_mut().clear();
             let entries = if graphic { c.graphic_effects() } else { c.calamities() };
             for (id, name) in entries {
                 list.borrow_mut().push(id as i32);
-                c.append_id(COMBO, 1, name);
+                lines.push(c.string(name));
             }
-            c.width(COMBO, 1, 200);
-            c.locate(COMBO, 1, 220.0, 666.0);
-            c.show(COMBO, 1);
+            c.show_choice(1, [220.0, 666.0], 200, lines);
             let x = c.right(LABEL, 2) + 10.0;
             radio(c, 0, IDS_USE_AREA, x, 616.0);
             let y = c.bottom(RADIO, 0) + 1.0;
@@ -538,10 +532,7 @@ fn place<H: SeplHost + ?Sized>(c: &mut Fx<H>, list: &RefCell<Vec<i32>>, graphic:
             c.text(LABEL, 3, b"");
             c.show(LABEL, 3);
             let y = c.bottom(LABEL, 3) + 3.0;
-            c.clear(COMBO, 2);
-            c.width(COMBO, 2, 200);
-            c.locate(COMBO, 2, x, y);
-            c.show(COMBO, 2);
+            c.show_choice(2, [x, y], 200, Vec::new());
         }
         _ => {}
     }
@@ -595,7 +586,7 @@ impl AiTypes {
         match slot {
             EE_SCREENS_SEET_CHANGE_ACTION => {
                 self.sub(c, cur(), EE_SCREENS_SEET_HIDE);
-                if let Some(s) = c.selection(COMBO, 0) {
+                if let Some(s) = c.choice(0).selected {
                     self.family.current.set(s);
                 }
                 self.sub(c, cur(), EE_SCREENS_SEET_SHOW);
@@ -603,7 +594,7 @@ impl AiTypes {
                 rename_by_action(c, cur().wrapping_add(IDS_TRIGGER_AI_EFFECT_FIRST));
             }
             EE_SCREENS_SEET_STORE => {
-                if let Some(s) = c.selection(COMBO, 0) {
+                if let Some(s) = c.choice(0).selected {
                     c.e().mAIAction = s as u32;
                     self.family.current.set(s);
                 }
@@ -611,12 +602,11 @@ impl AiTypes {
                 c.e().mPlayer = p as u32;
                 self.sub(c, cur(), EE_SCREENS_SEET_HIDE);
                 self.sub(c, cur(), EE_SCREENS_SEET_STORE);
-                c.event_null(COMBO, 0, T_SELECTION);
             }
             EE_SCREENS_SEET_HIDE => {
                 c.hide(LABEL, 0);
                 c.hide(LABEL, 1);
-                c.hide(COMBO, 0);
+                c.hide_choice(0);
                 c.display_player(0, false);
                 c.hide(LABEL, 2);
                 self.sub(c, cur(), EE_SCREENS_SEET_HIDE);
@@ -793,7 +783,7 @@ impl AiTypes {
         match slot {
             EE_SCREENS_SEET_STORE => {
                 // the original indexes its list with an unset selection when there is none: nothing stored then
-                let Some(b) = c.selection(COMBO, 1).and_then(|s| self.attributes.borrow().get(s as usize).copied())
+                let Some(b) = c.choice(1).selected.and_then(|s| self.attributes.borrow().get(s as usize).copied())
                 else {
                     return;
                 };
@@ -810,7 +800,7 @@ impl AiTypes {
                 for k in [4, 7, 10, 3] {
                     c.hide(LABEL, k);
                 }
-                c.hide(COMBO, 1);
+                c.hide_choice(1);
                 for k in 0..3 {
                     c.hide(SLIDER, k);
                 }
@@ -833,14 +823,12 @@ impl AiTypes {
                     c.set_role(k, SliderRole::None);
                 }
                 c.model.lock().trigger_draft.effect_help = EffectHelp::default();
-                c.event_null(COMBO, 1, T_SELECTION);
             }
             EE_SCREENS_SEET_LOAD => {
-                c.event_null(COMBO, 1, T_SELECTION);
                 let e = *c.e();
                 let found = self.attributes.borrow().iter().position(|&a| a == e.mAIAttribute as i32);
                 let at = found.unwrap_or(0);
-                c.select(COMBO, 1, at as u32);
+                c.select_choice(1, at as u32);
                 // the original reads past an empty list: nothing more then
                 let Some(b) = self.attributes.borrow().get(at).copied() else { return };
                 self.show_ranges(c, at as u32);
@@ -856,30 +844,20 @@ impl AiTypes {
                 c.set_slider(2, v);
                 let text = c.format_float(b"%g\0", e.mFloatValue);
                 c.text(LABEL, 12, &text);
-                let ev = c.event_new(
-                    EE_SCREENS_SEET_EV_OBJECTS,
-                    [EE_SCREENS_SEE_SAA_ATTRIBUTE as i32, 0, 0],
-                    [0.0; 2],
-                    c.me,
-                );
-                c.event_set(COMBO, 1, T_SELECTION, ev);
-                c.release(ev);
             }
             EE_SCREENS_SEET_SHOW => {
                 label(c, 3, IDS_TRIGGER_EDITOR_ATTRIBUTE_7695, 405.0, 641.0, 200.0, 20.0);
-                c.locate(COMBO, 1, 405.0, 666.0);
-                c.width(COMBO, 1, 200);
-                c.clear(COMBO, 1);
+                let mut lines = Vec::new();
                 self.attributes.borrow_mut().clear();
                 let n = c.op(EE_SCREENS_SEET_OP_BEHAVIOR_COUNT, 0, 0, 0, 0).max(0) as u32;
                 for i in 0..n {
                     if c.behavior(i, EE_SCREENS_SEET_B_SETTABLE) == 0 {
                         continue;
                     }
-                    c.append_id(COMBO, 1, i + IDS_CP_BEHAVIOR_FIRST);
+                    lines.push(c.string(i + IDS_CP_BEHAVIOR_FIRST));
                     self.attributes.borrow_mut().push(i as i32);
                 }
-                c.show(COMBO, 1);
+                c.show_choice(1, [405.0, 666.0], 200, lines);
                 // the three sliders' rows: the name (the second is never shown), range label, slider, value label
                 for (row, name) in
                     [IDS_SET_INT_VALUE_1, IDS_SET_INT_VALUE_2, IDS_SET_FLOAT_VALUE].into_iter().enumerate()
@@ -960,7 +938,7 @@ impl AiTypes {
         match slot {
             EE_SCREENS_SEET_STORE => {
                 for (k, list) in lists {
-                    let Some(s) = c.selection(COMBO, k) else { continue };
+                    let Some(s) = c.choice(k).selected else { continue };
                     let Some(&t) = list.borrow().get(s as usize) else { continue };
                     match k {
                         1 => c.e().mObject = t as u32,
@@ -974,7 +952,7 @@ impl AiTypes {
                     c.hide(LABEL, k);
                 }
                 for k in [1, 2, 3] {
-                    c.hide(COMBO, k);
+                    c.hide_choice(k);
                 }
             }
             EE_SCREENS_SEET_LOAD => {
@@ -986,7 +964,7 @@ impl AiTypes {
                         _ => e.mIntValue2 as i32,
                     };
                     let found = list.borrow().iter().position(|&t| t == want);
-                    c.select(COMBO, k, found.map_or(0, |p| p as u32));
+                    c.select_choice(k, found.map_or(0, |p| p as u32));
                 }
             }
             EE_SCREENS_SEET_SHOW => {
@@ -1012,14 +990,12 @@ impl AiTypes {
                 label(c, 5, IDS_FAVORITE_SEA, x, y, 200.0, 20.0);
                 for (k, list) in lists {
                     let (x, y) = (c.left(LABEL, k + 2), c.bottom(LABEL, k + 2) + 3.0);
-                    c.locate(COMBO, k, x, y);
-                    c.width(COMBO, k, 200);
-                    c.clear(COMBO, k);
+                    let mut lines = Vec::new();
                     for t in snapshot(list) {
                         let name = c.op(EE_SCREENS_SEET_OP_UNIT_NAME, 0, 0, t, 0);
-                        c.append_id(COMBO, k, name as u32);
+                        lines.push(c.string(name as u32));
                     }
-                    c.show(COMBO, k);
+                    c.show_choice(k, [x, y], 200, lines);
                 }
             }
             _ => {}
@@ -1137,29 +1113,25 @@ fn toggle_ai<H: SeplHost + ?Sized>(c: &mut Fx<H>, slot: u32) {
         EE_SCREENS_SEET_STORE => {
             let on = c.checked(RADIO, 0);
             c.e().mIsOn = on;
-            if let Some(s) = c.selection(COMBO, 1) {
+            if let Some(s) = c.choice(1).selected {
                 c.e().mAIToggle = s as u32;
             }
         }
         EE_SCREENS_SEET_HIDE => {
             c.hide(LABEL, 3);
-            c.hide(COMBO, 1);
+            c.hide_choice(1);
             c.hide(RADIO, 0);
             c.hide(RADIO, 1);
         }
         EE_SCREENS_SEET_LOAD => {
             let (on, toggle) = (c.e().mIsOn, c.e().mAIToggle);
             c.check(if on { 0 } else { 1 });
-            c.select_silent(COMBO, 1, toggle as u32);
+            c.select_choice(1, toggle as u32);
         }
         EE_SCREENS_SEET_SHOW => {
             label(c, 3, IDS_AI_TOGGLE, 405.0, 641.0, 200.0, 20.0);
             let y = c.bottom(LABEL, 3) + 3.0;
-            c.locate(COMBO, 1, 405.0, y);
-            c.width(COMBO, 1, 200);
-            c.clear(COMBO, 1);
-            c.append_ids(COMBO, 1, IDS_TRIGGER_ACTIVE, IDS_TRIGGER_GATHER);
-            c.show(COMBO, 1);
+            c.show_choice_ids(1, [405.0, y], 200, IDS_TRIGGER_ACTIVE..=IDS_TRIGGER_GATHER);
             radio(c, 0, IDS_GAME_ON, 405.0, 692.0);
             let y = c.bottom(RADIO, 0) + 1.0;
             radio(c, 1, IDS_GAME_OFF, 405.0, y);

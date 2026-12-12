@@ -126,7 +126,7 @@ fn prestep_sets_the_text_and_the_lines() {
     // the pending lines taken
     let mut r = Rec::default();
     let c = ctl(0, 0, 0, crate::screens::editor_map::EE_SCREENS_SEPL_COMBO_LINES_PENDING);
-    r.run(|x| prestep(x, EE_SCREENS_SEPX_MAKE_PLAIN_COMBO, &c));
+    r.run(|x| prestep(x, EE_SCREENS_SEPX_MAKE_SCENARIO_COMBO, &c));
     assert_eq!(
         r.names(),
         [EE_SCREENS_SEPX_LINES_CLEAR, EE_SCREENS_SEPX_LINES_TAKE_PENDING, EE_SCREENS_SEPX_PENDING_CLEAR]

@@ -22,12 +22,11 @@ use crate::screens::hud_direct::{atoi, label_set_long, label_set_text, label_tex
 type Member = (u32, usize, usize);
 
 /// Effect fields still backed by editor controls.
-const EFFECT: [Member; 5] = [
+const EFFECT: [Member; 4] = [
     (EE_SCREENS_SEET_A_LABEL, 0, 13),
-    (EE_SCREENS_SEET_A_COMBO, 13, 4),
-    (EE_SCREENS_SEET_A_SCEN, 17, 4),
-    (EE_SCREENS_SEET_A_RADIO, 21, 6),
-    (EE_SCREENS_SEET_A_LIST, 27, 2),
+    (EE_SCREENS_SEET_A_SCEN, 13, 4),
+    (EE_SCREENS_SEET_A_RADIO, 17, 6),
+    (EE_SCREENS_SEET_A_LIST, 23, 2),
 ];
 
 /// The slot number of the member `a`, `k` (`None`: the record has no such member, or the index is past its array).
@@ -263,27 +262,15 @@ pub unsafe fn seet(condition: bool, op: u32, p: [usize; 3], i: &mut [i32; 4], f:
             }
             0
         }
-        EE_SCREENS_SEET_OP_APPEND_STRING | EE_SCREENS_SEET_OP_APPEND => {
-            let text = if op == EE_SCREENS_SEET_OP_APPEND_STRING {
-                string(i[2])
-            } else {
-                // SAFETY: p2 holds i2 bytes
-                unsafe { bytes(p[2], i[2]) }
-            };
-            if a == EE_SCREENS_SEET_A_LIST {
-                list_append(at(), &text);
-            } else {
-                combo_append(at(), &text);
-            }
+        EE_SCREENS_SEET_OP_APPEND => {
+            // SAFETY: p2 holds i2 bytes.
+            list_append(at(), &unsafe { bytes(p[2], i[2]) });
             0
         }
         EE_SCREENS_SEET_OP_SELECTION => direct::combo_call(at(), EeUiComboCall::Selection, 0, 0).unwrap_or(-1) as i32,
         EE_SCREENS_SEET_OP_SET_SELECTION => {
             direct::combo_call(at(), EeUiComboCall::SetCurrentSelection, i[2] as u32 as u32 as isize, 0);
             0
-        }
-        EE_SCREENS_SEET_OP_LINE_COUNT => {
-            direct::list_op(direct::combo_list(at()), EeUiOp::ListLineCount, 0, 0, 0).map_or(0, |(n, _)| n as i32)
         }
         EE_SCREENS_SEET_OP_EVENT_HOLD => {
             let c = at();
@@ -518,7 +505,6 @@ pub fn see(op: u32, p: [usize; 3], i: &[i32; 4]) -> Option<i32> {
             Some((0, f)) => f[0].to_bits() as i32,
             _ => -1,
         },
-        EE_SCREENS_SEE_OP_COMBO_SELECTION => direct::combo_call(c, EeUiComboCall::Selection, 0, 0).unwrap_or(-1) as i32,
         _ => return None,
     })
 }

@@ -1293,7 +1293,6 @@ pub fn process_event(event: usize, control: usize) {
 #[repr(C)]
 pub struct EffControls {
     pub labels: [usize; 13],
-    pub combos: [usize; 4],
     pub scenario: [usize; 4],
     pub radios: [usize; 6],
 

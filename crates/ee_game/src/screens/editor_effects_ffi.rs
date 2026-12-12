@@ -45,28 +45,15 @@ fn fx(
     }
 }
 
-/// The effect types' events (`EESEERust`, made by `EE_SCREENS_SEET_EV_OBJECTS` with these types and the controls):
-/// 0 the military group's object moved in (`a` 1) or out (`a` 0) of the group (`b`: the list's line),
-/// 2 the AI attribute's ranges shown (`b`: the attribute combo box's line).
-///
+/// Move one military group object into or out of the group.
 /// # Safety
 /// `types` are an effect screen's types (`ee_screens_sefx_new`; or NULL); `controls` are its controls.
-pub unsafe fn ee_screens_seet_event(
-    types: *const EeScreensSeEffects,
-    controls: *mut c_void,
-    what: u32,
-    a: u32,
-    b: u32,
-) {
+pub unsafe fn move_military_object(types: *const EeScreensSeEffects, controls: *mut c_void, add: bool, line: u32) {
     if types.is_null() {
         return;
     }
     let t = unsafe { &(*types).0 };
     let mut h = Host;
     let mut c = fx(&mut h, t.model.clone(), types, controls);
-    match what {
-        0 => t.ai.move_object(&mut c, a != 0, b),
-        2 => t.ai.show_ranges(&mut c, b),
-        _ => {}
-    }
+    t.ai.move_object(&mut c, add, line);
 }

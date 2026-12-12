@@ -235,7 +235,6 @@ const SEUN_GET_LISTED_MODE: u32 = 24;
 const SEUN_GET_LISTED_SORT: u32 = 25;
 const SEUN_GET_LISTED_LAYER: u32 = 26;
 // the sub-screens' (EE_SCREENS_SESC_*)
-const SESC_CHANGE_ACTION: u32 = 14;
 
 /// An identity transformation turned by `yaw` (SetOrientationYPR) and put at (x, y, z) (SetPosition).
 fn placed(yaw: f32, x: f32, y: f32, z: f32) -> GeTransformation {
@@ -768,23 +767,20 @@ pub fn step(w: &[String]) -> Step {
                 x::editor(),
                 crate::screens::editor_subscreens::TypeChoice::Effect(l(1) as u32),
             );
-            h(O::ComboSetSelection, x::effect_controls().combos[0], &[l(2) as u32 as i64]);
-            x::trigger_sub_op(2, SESC_CHANGE_ACTION);
+            #[cfg(not(test))]
+            crate::screens::editor_tabsx::select_effect_choice(x::editor(), (0, l(2) as usize));
         }),
         "ctl" if w.len() > 2 && (w[2] == "list" || w[2] == "combo") => Box::new(|_: &mut Vec<String>| {
             // ctl e list|combo INDEX LINE: an effect list box's line clicked (its selection, then its button-up
             // event) or a combo box's line picked (its selection, then its selection-changed event)
-            let t = x::effect_controls();
-            let (control, trigger) = if w[2] == "list" {
-                let list = t.lists[l(3) as usize];
+            if w[2] == "list" {
+                let list = x::effect_controls().lists[l(3) as usize];
                 h(O::ListChangeSelection, list, &[l(4) as u32 as i64, 0, 0]);
-                (list, x::TRIGGER_BUTTON_UP)
+                fire(list, x::TRIGGER_BUTTON_UP);
             } else {
-                let combo = t.combos[l(3) as usize];
-                h(O::ComboSetSelection, combo, &[l(4) as u32 as i64]);
-                (combo, x::TRIGGER_SELECTION_CHANGED)
-            };
-            fire(control, trigger);
+                #[cfg(not(test))]
+                crate::screens::editor_tabsx::select_effect_choice(x::editor(), (l(3) as usize, l(4) as usize));
+            }
         }),
         "ctl" => Box::new(|_: &mut Vec<String>| {
             // ctl c|e check|slide|radio INDEX [VALUE]: a condition (c) or effect (e) control
@@ -883,7 +879,7 @@ pub fn step(w: &[String]) -> Step {
                 _ => {
                     #[cfg(not(test))]
                     crate::screens::editor_form_ffi::update_model(x::editor(), |m| {
-                        if let Some(choice) = m.trigger_draft.effect_choices.get_mut(i) {
+                        if let Some(choice) = m.trigger_draft.effect_choices.get_mut(i.saturating_add(4)) {
                             choice.select(l(3) as u32);
                         }
                     });

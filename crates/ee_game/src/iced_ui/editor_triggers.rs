@@ -50,10 +50,9 @@ use crate::screens::editor_trigger::{
 use crate::screens::editor_tscreen::EffectText;
 use crate::screens::editor_tscreen::TriggerPlayer;
 use crate::screens::scenario_editor::{
-    EE_SCREENS_SE_ALPHA_SORT, EE_SCREENS_SE_CENTER_CAMERA_ON_AREA, EE_SCREENS_SE_CHANGE_EFFECT_ACTION,
-    EE_SCREENS_SE_CLEAR_ADD_LINE, EE_SCREENS_SE_DEC_PRIORITY, EE_SCREENS_SE_DELETE_ENTRY,
-    EE_SCREENS_SE_DUPLICATE_ENTRY, EE_SCREENS_SE_INC_PRIORITY, EE_SCREENS_SE_NEW_ENTRY, EE_SCREENS_SE_PLACE,
-    EE_SCREENS_SE_SELECT_NAME, EE_SCREENS_SE_SHOW_DEBUG_IDS,
+    EE_SCREENS_SE_ALPHA_SORT, EE_SCREENS_SE_CENTER_CAMERA_ON_AREA, EE_SCREENS_SE_CLEAR_ADD_LINE,
+    EE_SCREENS_SE_DEC_PRIORITY, EE_SCREENS_SE_DELETE_ENTRY, EE_SCREENS_SE_DUPLICATE_ENTRY, EE_SCREENS_SE_INC_PRIORITY,
+    EE_SCREENS_SE_NEW_ENTRY, EE_SCREENS_SE_PLACE, EE_SCREENS_SE_SELECT_NAME, EE_SCREENS_SE_SHOW_DEBUG_IDS,
 };
 
 // Toolkit control IDs on `EESETriggerScreen` and its five sub-screens (`editor_tscreen.rs`, `editor_trigger.rs`,
@@ -112,7 +111,6 @@ pub const CTL_EFFECT_OBJECT_RADIO: u32 = 0x989;
 pub const CTL_EFFECT_PLAYER_COMBO: u32 = 0x992;
 pub const CTL_EFFECT_ACTION_COMBO: u32 = 0x997;
 pub const CTL_EFFECT_CHOICE: u32 = 0x99b;
-pub const CTL_EFFECT_COMBO_1: u32 = 0x998;
 pub const CTL_EFFECT_SCEN_COMBO: u32 = 0x99d;
 pub const CTL_EFFECT_CHECK_0: u32 = 0x9b5;
 
@@ -965,14 +963,16 @@ impl Snapshot {
         let condition_props = read_condition_props(host, condition_type, &draft);
         let effect_type = EffectType::from_combo_index(types.effect.saturating_sub(1) as usize);
         let effect_category = effect_type_labels[effect_type.combo_index() as usize].clone();
-        let action_palette: Vec<PaletteItem> = host
-            .list_lines(CTL_EFFECT_ACTION_COMBO)
-            .into_iter()
+        let actions = &draft.effect_choices[0];
+        let action_palette: Vec<PaletteItem> = actions
+            .lines
+            .iter()
             .enumerate()
-            .map(|(i, label)| PaletteItem::new(i as u32, effect_category.clone(), label))
+            .map(|(i, label)| {
+                PaletteItem::new(i as u32, effect_category.clone(), String::from_utf8_lossy(label).into_owned())
+            })
             .collect();
-        let selected_action =
-            host.list_selection(CTL_EFFECT_ACTION_COMBO).filter(|&i| i < action_palette.len()).map(|i| i as u32);
+        let selected_action = actions.selected;
         if active_sub == TriggerSubScreen::Effects && has_sel && draft.effect_amount.visible {
             detail_controls.push(DetailControl {
                 id: CTL_EFFECT_NUM_EDIT,
@@ -1035,7 +1035,7 @@ impl Snapshot {
             for (index, choice) in draft.effect_choices.iter().enumerate() {
                 let Some(rect) = choice.bounds else { continue };
                 detail_controls.push(DetailControl {
-                    id: CTL_EFFECT_CHOICE + index as u32,
+                    id: CTL_EFFECT_ACTION_COMBO + index as u32,
                     kind: DetailControlKind::Combo,
                     rect: rect.map(|v| v as f32),
                     text: String::from_utf8_lossy(choice.text()).into_owned(),
@@ -1731,6 +1731,17 @@ fn read_effect_props(
     let amount = draft.effect_amount.value();
     let first = draft.effect_checks[0];
     let player = draft.effect_players[0];
+    let choice_row = |host: &mut _, label| {
+        let choice = &draft.effect_choices[1];
+        PropertyRow {
+            id: 2,
+            label: tr(host, label),
+            value: PropertyValue::Cycle {
+                options: choice.lines.iter().map(|v| String::from_utf8_lossy(v).into_owned()).collect(),
+                selected: choice.selected.unwrap_or_default() as usize,
+            },
+        }
+    };
     let player_row = |host: &mut _| PropertyRow {
         id: 1,
         label: tr(host, IDS_SE_PLAYER),
@@ -1760,7 +1771,7 @@ fn read_effect_props(
         ],
         EffectType::Player => vec![
             player_row(host),
-            read_combo_row(host, (2, IDS_ATTRIBUTE, CTL_EFFECT_COMBO_1)),
+            choice_row(host, IDS_ATTRIBUTE),
             PropertyRow {
                 id: 3,
                 label: tr(host, IDS_AMOUNT),
@@ -1793,7 +1804,7 @@ fn read_effect_props(
         ],
         EffectType::Game => vec![
             player_row(host),
-            read_combo_row(host, (2, IDS_WEATHER, CTL_EFFECT_COMBO_1)),
+            choice_row(host, IDS_WEATHER),
             PropertyRow {
                 id: 3,
                 label: tr(host, IDS_GAME_SPEED),
@@ -1813,10 +1824,9 @@ fn read_effect_props(
                 value: PropertyValue::Number { value: amount, min: 0, max: 100, step: 1 },
             },
         ],
-        EffectType::Trigger => vec![
-            read_combo_row(host, (1, IDS_TARGET_TRIGGER, CTL_EFFECT_SCEN_COMBO)),
-            read_combo_row(host, (2, IDS_STATE, CTL_EFFECT_COMBO_1)),
-        ],
+        EffectType::Trigger => {
+            vec![read_combo_row(host, (1, IDS_TARGET_TRIGGER, CTL_EFFECT_SCEN_COMBO)), choice_row(host, IDS_STATE)]
+        }
     }
 }
 
@@ -1951,11 +1961,10 @@ pub enum Action {
         event: u32,
     },
     SetObjectCategory(ObjectCategory, usize),
-    /// Select a line in a toolkit list/combo box, optionally followed by a scenario editor screen event.
+    /// Select a scenario reference in the current effect.
     SelectListLine {
         control: u32,
         line: u32,
-        event: Option<u32>,
     },
     /// Trigger a toolkit control's `ButtonUp` on the live `EEUIFScenarioEditor` form.
     TriggerControl(u32),
@@ -2342,7 +2351,7 @@ impl EditorTriggersScreen {
                 if let Some(item) = self.snapshot.action_palette.iter().find(|a| a.id == id) {
                     self.snapshot.status_text = item.label.clone();
                 }
-                vec![Action::ScenarioEvent(EE_SCREENS_SE_CHANGE_EFFECT_ACTION)]
+                vec![Action::SetEffectChoice(0, id as usize)]
             }
             Message::ActionCategory(cat) => {
                 self.action_category = cat;
@@ -2390,8 +2399,8 @@ impl EditorTriggersScreen {
                         dc.text = txt.clone();
                     }
                 }
-                if (CTL_EFFECT_CHOICE..=CTL_EFFECT_CHOICE + 1).contains(&control) {
-                    return vec![Action::SetEffectChoice((control - CTL_EFFECT_CHOICE) as usize, line)];
+                if (CTL_EFFECT_ACTION_COMBO..=CTL_EFFECT_CHOICE + 1).contains(&control) {
+                    return vec![Action::SetEffectChoice((control - CTL_EFFECT_ACTION_COMBO) as usize, line)];
                 }
                 if (CTL_EFFECT_PLAYER_COMBO..=CTL_EFFECT_PLAYER_COMBO + 1).contains(&control) {
                     let role =
@@ -2433,9 +2442,7 @@ impl EditorTriggersScreen {
                 if matches!(control, 0x9ce..=0x9d1 | 0x9d4..=0x9d7) {
                     return vec![Action::EditClause(ClauseEdit::Select(control, line as u32))];
                 }
-                let event =
-                    if control == CTL_EFFECT_ACTION_COMBO { Some(EE_SCREENS_SE_CHANGE_EFFECT_ACTION) } else { None };
-                vec![Action::SelectListLine { control, line: line as u32, event }]
+                vec![Action::SelectListLine { control, line: line as u32 }]
             }
             Message::ClickDetailControl(control) => {
                 self.open_combo = None;

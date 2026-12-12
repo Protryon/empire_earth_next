@@ -561,11 +561,6 @@ pub(crate) fn sear(op: u32, i: &mut [i32; 4], f: &mut [f32; 4]) -> Option<i32> {
 
 // ---- the C ABI (the C++ that still calls these by name forwards here)
 
-/// `FillPlaceComboBox(areas, label, combo)` ([`fill_place`]).
-pub fn ee_screens_trgx_fill_place(areas: bool, label: *mut c_void, combo: *mut c_void) {
-    trgx::fill_place(&mut live(), areas, label as usize, combo as usize);
-}
-
 /// `FillScenarioComboBox(combo, label, areas)` ([`fill_scenario`]).
 pub fn ee_screens_trgx_fill_scenario(combo: *mut c_void, label: *mut c_void, areas: bool) {
     trgx::fill_scenario(&mut live(), combo as usize, label as usize, areas);
