@@ -66,6 +66,44 @@ impl LanTab {
     }
 }
 
+/// Browser page opened over a joined game. The staging room owns this until the
+/// player returns to Game or the connection ends.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum StagingBrowser {
+    Lan(LanTab),
+    Internet(InternetTab),
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum InternetTab {
+    QuickPlay,
+    Lobby,
+    News,
+    Options,
+    Help,
+}
+
+pub fn staging_browser() -> Option<StagingBrowser> {
+    if !is_open() {
+        return None;
+    }
+    crate::lobbyprv::staging().filter(|room| room.in_staging())?.browser.get()
+}
+
+pub fn show_staging_browser(page: Option<StagingBrowser>) {
+    if !is_open() {
+        return;
+    }
+    if let Some(room) = crate::lobbyprv::staging().filter(|room| room.in_staging()) {
+        match page {
+            Some(StagingBrowser::Lan(LanTab::Game)) => (),
+            Some(StagingBrowser::Lan(_)) if !on_lan_screen() => (),
+            Some(StagingBrowser::Internet(_)) if !on_internet_screen() => (),
+            _ => room.browser.set(page),
+        }
+    }
+}
+
 /// A toggleable boolean preference in the WON lobby Options tab.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum LobbyOptionFlag {
@@ -292,7 +330,9 @@ pub fn on_lan_screen() -> bool {
 
 /// The active top tab on the WON LAN screen (`LAN`, `Direct Connect`, `Game`, `Options`, `Help`).
 pub fn active_tab() -> LanTab {
-    if in_staging() {
+    if let Some(StagingBrowser::Lan(tab)) = staging_browser() {
+        tab
+    } else if in_staging() {
         LanTab::Game
     } else {
         crate::gameprv::with_lan(|lan| lan.selected.get())
@@ -340,7 +380,9 @@ fn save_browser_preferences() {
 
 /// Switch the browser tab when the model has enabled it.
 pub fn set_active_tab(tab: LanTab) {
-    if is_open() && !in_staging() && crate::gameprv::with_lan(|lan| lan.select(tab)) {
+    if in_staging() {
+        show_staging_browser((tab != LanTab::Game).then_some(StagingBrowser::Lan(tab)));
+    } else if is_open() && crate::gameprv::with_lan(|lan| lan.select(tab)) {
         save_browser_preferences();
     }
 }
@@ -619,6 +661,9 @@ fn selected_game(games: isize, id: u32, name: &str) -> Option<isize> {
 
 /// Re-resolve the row before joining. The game may have filled, started or been replaced since the last frame.
 pub fn internet_join_game(id: u32, name: &str) {
+    if in_staging() {
+        return;
+    }
     let Some(route) = internet_route() else { return };
     let Some((_, games)) = route.current_games() else { return };
     let Some(game) = selected_game(games, id, name) else { return };
@@ -662,6 +707,9 @@ pub enum QuickPlaySkill {
 }
 
 pub fn internet_quick_play(skill: QuickPlaySkill) {
+    if in_staging() {
+        return;
+    }
     if let Some(route) = internet_route() {
         route.play_skill(skill);
     }
@@ -1172,6 +1220,9 @@ pub fn clients() -> Vec<LanClient> {
 
 /// The chat lines of the current game, oldest first.
 pub fn chat() -> Vec<LanChatLine> {
+    if on_internet_screen() {
+        return internet_route().map(|route| route.game_lines()).unwrap_or_default();
+    }
     crate::gameprv::lan_logic().map(|l| l.chat_lines()).unwrap_or_default()
 }
 
@@ -1283,7 +1334,7 @@ pub fn refresh() {
 /// Join the same browser entry that was selected. An address can appear in both
 /// lists, or be reused by a new game while the password prompt is open.
 pub fn join(server: server::Server, name: &str, password: &str) -> bool {
-    if matches!(server, server::Server::Internet(_)) {
+    if in_staging() || matches!(server, server::Server::Internet(_)) {
         return false;
     }
     let Some(game) = server::find(server) else { return false };
@@ -1304,6 +1355,9 @@ pub fn join(server: server::Server, name: &str, password: &str) -> bool {
 
 /// Hosts a game named `name` (`password` empty: open to all) without the create dialog.
 pub fn host(name: &str, password: &str) {
+    if in_staging() {
+        return;
+    }
     if let Some(staging) = crate::lobbyprv::staging() {
         staging.host_game_named(&units(name), &units(password));
     }
@@ -1311,6 +1365,9 @@ pub fn host(name: &str, password: &str) {
 
 /// Sends a chat line to the current game (`team`: to this player's team); false when not in a game.
 pub fn send_chat(line: &str, team: bool) -> bool {
+    if on_internet_screen() {
+        return internet_route().is_some_and(|route| route.send_game_line(line, team));
+    }
     let units: Vec<u16> = line.encode_utf16().collect();
     crate::gameprv::lan_logic().is_some_and(|l| l.send_chat_line(&units, team))
 }

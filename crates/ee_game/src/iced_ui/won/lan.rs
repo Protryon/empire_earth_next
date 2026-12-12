@@ -40,6 +40,9 @@ impl lan_lobby::LanLobbyHost for LiveLanLobbyHost {
         texts
     }
 
+    fn in_staging(&mut self) -> bool {
+        lanview::in_staging()
+    }
     fn active_tab(&mut self) -> lanview::LanTab {
         lanview::active_tab()
     }

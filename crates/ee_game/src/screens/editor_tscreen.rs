@@ -108,10 +108,35 @@ impl ConditionHour {
     }
 }
 
+/// Trigger references preserve the original name bytes used by generated condition names.
+#[derive(Default, Clone, Debug, PartialEq, Eq)]
+pub struct ConditionTrigger {
+    pub names: std::sync::Arc<[Vec<u8>]>,
+    pub selected: Option<usize>,
+}
+
+impl ConditionTrigger {
+    /// A selection outside the list leaves the previous selection intact.
+    pub fn select(&mut self, index: usize) {
+        if index < self.names.len() {
+            self.selected = Some(index);
+        }
+    }
+
+    pub fn name(&self) -> &[u8] {
+        self.selected.and_then(|i| self.names.get(i)).map_or(&[], Vec::as_slice)
+    }
+
+    pub fn lines(&self) -> Vec<String> {
+        self.names.iter().map(|line| String::from_utf8_lossy(line).into_owned()).collect()
+    }
+}
+
 /// The shared trigger entry editors. Keep source bytes intact when an unmodified entry is stored again.
 #[derive(Default, Clone, Debug, PartialEq, Eq)]
 pub struct TriggerDraft {
     pub chat: std::sync::Arc<[u8]>,
+    pub condition_trigger: ConditionTrigger,
     pub condition_captions: crate::screens::editor_conditions::ConditionCaptions,
     pub hour: ConditionHour,
     pub condition_checks: [bool; 3],

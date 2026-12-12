@@ -69,17 +69,16 @@ fn basics_makes_the_scroll_and_poll_in_order() {
 }
 
 #[test]
-fn copy_world_and_cargo() {
-    let mut r = Rec::new(makes);
-    let (mut i, mut f) = ([2, 0, 0, 0], [0.0; 4]);
-    r.run(|x| unsafe { compose(x, EE_SCREENS_SEFM_OP_COPY_WORLD, [0, 0x50, 0], &mut i, &mut f) });
-    assert_eq!(r.ops(), vec![EE_SCREENS_SEFMX_PREVIEW_PLACEMENT]);
-    let mut r = Rec::new(makes);
-    i[0] = 1;
-    r.run(|x| unsafe { compose(x, EE_SCREENS_SEFM_OP_COPY_WORLD, [0, 0x50, 0], &mut i, &mut f) });
-    let ops = r.ops();
-    assert_eq!(ops[4..], [EE_SCREENS_SEFMX_ADD_DIRTY]);
-    assert_eq!(r.log[4].3[2], 1022.0);
+fn placement_preview_redraw_and_cargo() {
+    let (mut i, mut f) = ([0; 4], [0.0; 4]);
+    for (op, expected) in [
+        (EE_SCREENS_SEFM_OP_PREVIEW_PLACEMENT, EE_SCREENS_SEFMX_PREVIEW_PLACEMENT),
+        (EE_SCREENS_SEFM_OP_REDRAW_ALL, EE_SCREENS_SEFMX_REDRAW_ALL),
+    ] {
+        let mut r = Rec::new(makes);
+        r.run(|x| unsafe { compose(x, op, [0; 3], &mut i, &mut f) });
+        assert_eq!(r.ops(), [expected]);
+    }
     // placed, no room: the cargo count asked
     let mut r =
         Rec::new(|op, _| (op == EE_SCREENS_SEFMX_UNIT_PLACED || op == EE_SCREENS_SEFMX_UNIT_CARGO_COUNT) as i32);

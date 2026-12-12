@@ -22,11 +22,14 @@ impl Sprite {
         if count == 0 || !matches!(channels, 3 | 4) || pixels.len() != count.checked_mul(channels as usize)? {
             return None;
         }
-        let mut rgba =
-            if channels == 4 { pixels } else { pixels.chunks_exact(3).flat_map(|c| [c[0], c[1], c[2], 255]).collect() };
+        let mut rgba = if channels == 4 {
+            pixels
+        } else {
+            pixels.as_chunks::<3>().0.iter().flat_map(|c| [c[0], c[1], c[2], 255]).collect()
+        };
         let white = Handle::from_rgba(width, height, rgba.clone());
         // The original blink alternates white and red modulation, retaining alpha.
-        for pixel in rgba.chunks_exact_mut(4) {
+        for pixel in rgba.as_chunks_mut::<4>().0 {
             pixel[1] = 0;
             pixel[2] = 0;
         }

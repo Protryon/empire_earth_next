@@ -1,5 +1,5 @@
 //! The HUD classes' remaining multi-statement C++ bodies in Rust over one-statement shims (UI lane round 12):
-//! `EEUIFMainGame`'s destructor and `CreateGroup`; `EEUIBUpgrade`'s constructor body and its draw,
+//! `EEUIFMainGame`'s destructor and `CreateGroup`; `EEUIBUpgrade`'s constructor body and its copy,
 //! dirty, mouse-over and press overrides; `EECBUIListBox`'s constructor body, `AppendStringArray` and `CopyData`. Each
 //! C++ member is now one forward; the order of the calls is the original's.
 
@@ -64,16 +64,6 @@ pub(crate) fn upgrade_copy_data<C: Cpp + ?Sized>(c: &mut C, b: usize) -> i64 {
     if result == 0 && label != 0 {
         c.upb_label_dirty_rect(b, label);
         result = c.upb_label_copy_data(label);
-    }
-    result
-}
-
-/// `DrawTextA`: the button's text, then the cost label's.
-pub(crate) fn upgrade_draw_text<C: Cpp + ?Sized>(c: &mut C, b: usize) -> i64 {
-    let mut result = c.upb_base_draw_text(b);
-    let label = c.upb_cost_label(b);
-    if result == 0 && label != 0 {
-        result = c.upb_label_draw_text(label);
     }
     result
 }
@@ -144,9 +134,8 @@ mod tests {
             "upb_disabled(4)\nupb_update_help(4)\nupb_disabled(4)\nupb_base_button_down(4)\nupb_update_help(4)"
         );
         let mut fake = Fake::default();
-        fake.answer("upb_base_copy_data", &[0]).answer("upb_cost_label", &[7, 7]).answer("upb_label_copy_data", &[3]);
+        fake.answer("upb_base_copy_data", &[0]).answer("upb_cost_label", &[7]).answer("upb_label_copy_data", &[3]);
         assert_eq!(upgrade_copy_data(&mut fake, 4), 3);
-        assert_eq!(upgrade_draw_text(&mut fake, 4), 0);
         assert!(fake.calls().contains("upb_label_dirty_rect(4, 7)\nupb_label_copy_data(7)"));
         let mut fake = Fake::default();
         fake.answer("upb_cost_label", &[7]);

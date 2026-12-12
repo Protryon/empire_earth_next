@@ -311,8 +311,7 @@ pub unsafe fn ee_screens_seun_new(shell: *mut c_void, form: *mut c_void, index: 
     Box::into_raw(Box::new(EeScreensSeUnit(u)))
 }
 
-/// The destructor: every control deleted, the actions, bitmaps and event released (the original's order), the
-/// object freed.
+/// Release the controls, actions and upgrade panel before dropping the tab.
 ///
 /// # Safety
 /// `tab` comes from `ee_screens_seun_new` (or is NULL) and is not used again.

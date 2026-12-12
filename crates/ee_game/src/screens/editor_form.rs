@@ -130,7 +130,7 @@ pub const EE_SCREENS_SEFM_OP_DELETE: u32 = 820;
 pub const EE_SCREENS_SEFM_OP_GROUP_CALL: u32 = 821;
 /// The game's render list set to its base object (i0 = 1, the full view) or every object (0).
 pub const EE_SCREENS_SEFM_OP_RENDER_LIST: u32 = 822;
-/// The manager redraws everything and the current form's controls are made dirty.
+/// Request the next editor frame.
 pub const EE_SCREENS_SEFM_OP_REDRAW_ALL: u32 = 823;
 /// The unit of id i0 (`EEUnitHandleResolve`) -> into p0 / the unit p0's id (`EEUnitHandleID`).
 pub const EE_SCREENS_SEFM_OP_RESOLVE: u32 = 825;
@@ -158,9 +158,8 @@ pub const EE_SCREENS_SEFM_OP_OPEN_WORLD: u32 = 836;
 pub const EE_SCREENS_SEFM_OP_OPEN_FORM: u32 = 837;
 /// The editor's exit action posted.
 pub const EE_SCREENS_SEFM_OP_POST_EXIT: u32 = 839;
-/// `CopyData`'s world: the view rectangle (less a pixel) made dirty (i0 = 1), the
-/// placement's ghost at the mouse.
-pub const EE_SCREENS_SEFM_OP_COPY_WORLD: u32 = 840;
+/// Update the placement ghost at the pointer.
+pub const EE_SCREENS_SEFM_OP_PREVIEW_PLACEMENT: u32 = 840;
 /// -> whether a control holds the mouse (i0 = 0) or the keyboard (1).
 pub const EE_SCREENS_SEFM_OP_CAPTURED: u32 = 841;
 /// The edge scroll p0 updated at the mouse.
@@ -805,17 +804,14 @@ impl EditorForm {
         self.model().exit_after_save = false;
     }
 
-    /// `CopyData` before the form's own: the game view dirty (unless full view), the ghost at
-    /// the mouse, the group updated, the edge scroll updated (unless full view or a control holds the mouse outside
-    /// the elevation and terrain tabs).
+    /// Update the placement ghost, then the group and edge scrolling. Full view disables
+    /// scrolling, as does mouse capture outside the elevation and terrain tabs.
     pub fn copy_data<H: SeplHost + ?Sized>(&self, h: &mut H) {
-        let t = self.current_tab();
-        op(h, EE_SCREENS_SEFM_OP_COPY_WORLD, [0, self.shell, 0], [i32::from(!t.full_view), 0, 0, 0], [0.0; 4]);
         {
             let mut state = self.model();
             state.was_ui_hidden = state.ui_hidden;
         }
-        op(h, EE_SCREENS_SEFM_OP_COPY_WORLD, [0, self.shell, 0], [2, 0, 0, 0], [0.0; 4]);
+        op(h, EE_SCREENS_SEFM_OP_PREVIEW_PLACEMENT, [0; 3], [0; 4], [0.0; 4]);
         self.group_call(h, EE_SCREENS_SEFM_GROUP_UPDATE, [0.0; 4]);
         let t = self.current_tab();
         if !t.full_view

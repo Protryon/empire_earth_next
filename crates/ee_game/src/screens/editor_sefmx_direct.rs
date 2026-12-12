@@ -19,7 +19,6 @@ use ee_ui::controlobj::EeUiControlCall;
 use ee_ui::direct::{self, Cpp};
 use ee_ui::formobj::EeUiFormCall;
 use ee_ui::labelobj::EeUiLabelCall as L;
-use ee_ui::managerobj::EeUiManagerCall;
 
 use crate::gamecpp::globals::{get, set};
 use crate::screens::actions;
@@ -80,11 +79,6 @@ fn hot_key(key: usize, which: HotKeyEvent, event: usize) {
     if let Some(k) = hotkey(HotKey(key)) {
         k.set_event(which, event);
     }
-}
-
-/// `gUIManager`.
-fn ui_manager() -> Cpp {
-    get!(gUIManager)
 }
 
 /// The form's statements answered in Rust: p0 the statement's object, p1 the form, p2 a second object (as
@@ -171,10 +165,6 @@ pub(crate) fn answer(op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [f32; 4])
             EE_SCREENS_SEFMX_MANAGER_EDITOR => return Some(out(i, crate::screens::ui_objects::editor_form() as usize)),
             EE_SCREENS_SEFMX_REDRAW_ALL => {
                 ee_base::plat_ui::frame::request_redraw();
-            }
-            EE_SCREENS_SEFMX_CURRENT_FORM_DIRTY => {
-                let current = direct::manager_call(ui_manager(), EeUiManagerCall::CurrentForm, 0, 0, 0);
-                direct::form_call(current as Cpp, EeUiFormCall::SetAllControlsDirty, 0, 0);
             }
             // ---- the fonts and the game's flags
             EE_SCREENS_SEFMX_FONT_SMALL => {
@@ -465,19 +455,6 @@ fn objects(op: u32, p: [usize; 3], i: &mut [i32; 4], f: &[f32; 4]) -> Option<i32
                     r.as_mut_ptr(),
                 );
             }
-            EE_SCREENS_SEFMX_ADD_DIRTY => {
-                // the form's manager's `AddDirtyRectangle(GERectangle(f0, f1, f2, f3), form)` (a GERectangle's order:
-                // bottom, left, right, top)
-                let mut r = [f[3], f[0], f[2], f[1]];
-                direct::manager_call_f(
-                    direct::manager_of(p[1] as Cpp),
-                    EeUiManagerCall::AddDirtyRectangle,
-                    p[1] as isize,
-                    0,
-                    0,
-                    &mut r,
-                );
-            }
             EE_SCREENS_SEFMX_MOUSE_BOUNDS_WINDOW => {
                 let (w, h) = (Ffi.game_window_width() as f32, Ffi.game_window_height() as f32);
                 let m = crate::gamecpp::records::g_mouse_rts();
@@ -535,32 +512,6 @@ fn objects(op: u32, p: [usize; 3], i: &mut [i32; 4], f: &[f32; 4]) -> Option<i32
         }
     }
     Some(0)
-}
-
-/// The texture `GETexture*`'s step `k` of the editor's set-up (`SetFrame(0)`, `SetStageAlphaMode(kStageOpTexture,
-/// -1)`, `SetStageColorMode(kStageOpTexture, -1)`, `SetStageMinFilterMode(0, -1)`, `SetStageMagFilterMode(0, -1)`,
-/// `SetStageMipFilterMode(kMipFilterNone, -1)`, `SetStageMipMapBias(-1.0f, -1)`,
-/// `SetStageTextureAddressingMode(kAddressingWrap, -1)`): each the header's inline call on its Rust texture.
-fn texture_setup(texture: usize, k: u32) {
-    use ee_render::ge::texobj_tex::{
-        ee_ge_tex_set_frame, ee_ge_tex_set_stage, ee_ge_tex_set_stage_bias, EeGeTexStageField as S, EeGeTexture,
-    };
-    use ee_render::gestate::{GEAddressingMode, GEMipMapFilter, GEStageOperation};
-    // SAFETY: a live GETexture (its Rust texture)
-    unsafe {
-        let t = ee_render::ge::cppobj::counted::<EeGeTexture>(texture);
-        let op = GEStageOperation::kStageOpTexture as u32;
-        match k {
-            0 => ee_ge_tex_set_frame(t, 0),
-            1 => ee_ge_tex_set_stage(t, S::AlphaMode, op),
-            2 => ee_ge_tex_set_stage(t, S::ColorMode, op),
-            3 => ee_ge_tex_set_stage(t, S::MinFilterMode, 0),
-            4 => ee_ge_tex_set_stage(t, S::MagFilterMode, 0),
-            5 => ee_ge_tex_set_stage(t, S::MipFilterMode, GEMipMapFilter::kMipFilterNone as u32),
-            6 => ee_ge_tex_set_stage_bias(t, -1.0),
-            _ => ee_ge_tex_set_stage(t, S::TextureAddressingMode, GEAddressingMode::kAddressingWrap as u32),
-        }
-    }
 }
 
 /// cbindgen:ignore
@@ -641,14 +592,6 @@ pub(crate) fn seunx(op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [f32; 4]) 
                 // SAFETY: the button's live text
                 ee_render::ge::smallobj::ee_ge_text_set_transparent(ge_text(t), true)
             }
-            EE_SCREENS_SEUNX_TEX_FRAME => texture_setup(p[1], 0),
-            EE_SCREENS_SEUNX_TEX_ALPHA => texture_setup(p[1], 1),
-            EE_SCREENS_SEUNX_TEX_COLOR => texture_setup(p[1], 2),
-            EE_SCREENS_SEUNX_TEX_MIN => texture_setup(p[1], 3),
-            EE_SCREENS_SEUNX_TEX_MAG => texture_setup(p[1], 4),
-            EE_SCREENS_SEUNX_TEX_MIP => texture_setup(p[1], 5),
-            EE_SCREENS_SEUNX_TEX_BIAS => texture_setup(p[1], 6),
-            EE_SCREENS_SEUNX_TEX_WRAP => texture_setup(p[1], 7),
             EE_SCREENS_SEUNX_UPGRADE_PANEL => {
                 let ids = ptr::<u32>(p[2]);
                 // SAFETY: p2 the panel's two words (its id and index), p1 the form
@@ -669,10 +612,6 @@ pub(crate) fn seunx(op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [f32; 4]) 
             EE_SCREENS_SEUNX_MINIMAP_REFRESH => crate::gamecpp::minimap::refresh_view(get!(gMiniMap)),
             EE_SCREENS_SEUNX_REDRAW_ALL => {
                 ee_base::plat_ui::frame::request_redraw();
-            }
-            EE_SCREENS_SEUNX_ALL_DIRTY => {
-                let current = direct::manager_call(ui_manager(), EeUiManagerCall::CurrentForm, 0, 0, 0);
-                direct::form_call(current as Cpp, EeUiFormCall::SetAllControlsDirty, 0, 0);
             }
             EE_SCREENS_SEUNX_TYPE_AT => {
                 let classes = crate::screens::editor_form_ffi::unit_classes(p[1]);
@@ -812,7 +751,6 @@ pub(crate) fn sempx(op: u32, p: [usize; 3], i: &mut [i32; 4]) -> Option<i32> {
 pub(crate) fn sepx(op: u32, p: [usize; 3], i: &mut [i32; 4]) -> Option<i32> {
     use crate::screens::editor_sepl::*;
     use crate::screens::editor_seplx::*;
-    let c = p[0] as Cpp;
     match op {
         EE_SCREENS_SEPX_POST_ACTION => crate::screens::actions_ffi::ee_screens_actions_post(ptr::<c_void>(p[0])),
         EE_SCREENS_SEPX_ACTION_RELEASE => Ffi.action_dereference(p[0]),

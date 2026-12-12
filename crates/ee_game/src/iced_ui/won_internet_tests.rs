@@ -251,6 +251,7 @@ fn sample_chat() -> Vec<WonChatEntry> {
 
 fn sample_login_snapshot() -> WonInternetSnapshot {
     WonInternetSnapshot {
+        staging_tab: None,
         texts: english(),
         login_names: Default::default(),
         login_help: "Login screen help\n\nChoose an online play mode.".into(),
@@ -2256,5 +2257,40 @@ fn double_click_joins_only_the_same_visible_game_in_both_layouts() {
         data.games[0].name = "Reused".into();
         screen.refresh_snapshot(data);
         assert!(screen.update(activation).is_empty());
+    }
+}
+
+#[test]
+fn internet_staging_browser_opens_requested_page_and_returns_without_rejoining() {
+    theme::load_test_fonts();
+    for tab in [InternetTab::QuickPlay, InternetTab::Lobby, InternetTab::Options, InternetTab::Help, InternetTab::News]
+    {
+        let mut snap = sample_lobby_snapshot(false);
+        snap.staging_tab = Some(tab);
+        snap.settings.common.default_tab = snap.texts.options.clone();
+        let mut s = WonRootScreen::new(Assets::synthetic(), snap.clone());
+        assert_eq!(s.options_active(), tab == InternetTab::Options);
+        assert_eq!(s.quick_play_active(), tab == InternetTab::QuickPlay);
+        assert_eq!(
+            s.active_page(),
+            match tab {
+                InternetTab::Help => Some(Page::Help),
+                InternetTab::News => Some(Page::News),
+                _ => None,
+            }
+        );
+        assert!(s.update(Message::PlayNow).is_empty());
+        s.update(Message::SelectRootTab(RootTab::Internet));
+        s.refresh_snapshot(snap);
+        assert!(!s.options_active() && !s.quick_play_active() && s.active_page().is_none());
+        assert!(s.update(Message::JoinSelectedGame).is_empty());
+        assert!(s.update(Message::HostGame).is_empty());
+        for size in [SIZE_800, SIZE_1024] {
+            assert_eq!(click_key(&s, size, "won_tab_game"), [Message::ReturnToGame]);
+        }
+        assert_eq!(s.update(Message::ReturnToGame), [Action::ReturnToGame]);
+        s.refresh_snapshot(sample_lobby_snapshot(false));
+        assert!(s.update(Message::ReturnToGame).is_empty());
+        assert!(click_key(&s, SIZE_1024, "won_tab_game").is_empty());
     }
 }

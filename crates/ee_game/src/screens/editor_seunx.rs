@@ -1,6 +1,6 @@
 //! The unit tab's host ops that were C++ statement sequences (`ee_screenscpp_seun`, Scenario Editor/EESEUnit.cpp;
-//! the scenario editor lane's round 4): the type buttons, the cargo button, the tools, the panel's
-//! background, the build tools' wall and gate (placement, previews at the mouse, start, hold, cancel), the game
+//! the scenario editor lane's round 4): the type buttons, the cargo button, the tools, the
+//! build tools' wall and gate (placement, previews at the mouse, start, hold, cancel), the game
 //! view, the class pick, the mouse and keys; composed here of single C++ statements (`EE_SCREENS_SEUNX_*`,
 //! `ee_screenscpp_seunx`) in the C++'s order. The placement action's calls (`ee_screens_sew_*`) are Rust and are
 //! called through [`Sew`]. [`compose`] answers an `EE_SCREENS_SEUN_OP_*` op or `None` for the C++'s.
@@ -13,8 +13,6 @@ use ee_base::math::types::Ge2DPoint;
 use crate::screens::editor_unit::*;
 
 // ---- the statements (p0 the made object's out slot, else as named; p1, p2 the operands)
-/// `new GEBitmap` for the panel background.
-pub const EE_SCREENS_SEUNX_NEW_BITMAP: u32 = 0;
 /// `IDS_SE_REMOVE` into the host's text; button p1's `SetText(the text, the screen font)`, `SetBgOpacity(1)`, its
 /// text white and transparent; added to form p1 (p2, layer i0).
 pub const EE_SCREENS_SEUNX_STRING_REMOVE: u32 = 16;
@@ -37,24 +35,10 @@ pub const EE_SCREENS_SEUNX_SELECT_UNITS: u32 = 31;
 pub const EE_SCREENS_SEUNX_ADD_SELECT_UNITS: u32 = 32;
 pub const EE_SCREENS_SEUNX_COMMAND_UNITS: u32 = 33;
 pub const EE_SCREENS_SEUNX_ADD_COMMAND_UNITS: u32 = 34;
-/// `textures\scenunit` loaded (mip maps off); texture p1's `SetFrame(0)`, alpha and colour modes texture, min and
-/// mag filters 0, no mip filter, mip map bias -1, wrap addressing; bitmap p1's `SetTexture(texture p2,
-/// gScreenIndex)`.
-pub const EE_SCREENS_SEUNX_LOAD_SCENUNIT: u32 = 35;
-pub const EE_SCREENS_SEUNX_TEX_FRAME: u32 = 36;
-pub const EE_SCREENS_SEUNX_TEX_ALPHA: u32 = 37;
-pub const EE_SCREENS_SEUNX_TEX_COLOR: u32 = 38;
-pub const EE_SCREENS_SEUNX_TEX_MIN: u32 = 39;
-pub const EE_SCREENS_SEUNX_TEX_MAG: u32 = 40;
-pub const EE_SCREENS_SEUNX_TEX_MIP: u32 = 41;
-pub const EE_SCREENS_SEUNX_TEX_BIAS: u32 = 42;
-pub const EE_SCREENS_SEUNX_TEX_WRAP: u32 = 43;
-pub const EE_SCREENS_SEUNX_BITMAP_TEXTURE_SCREEN: u32 = 44;
 /// The upgrade panel (p2 the id and the index, two `unsigned long`s it takes by reference, form p1); p1's `Dereference()` as
-/// an action or a bitmap; the panel p1 deleted.
+/// an action; the panel p1 deleted.
 pub const EE_SCREENS_SEUNX_UPGRADE_PANEL: u32 = 45;
 pub const EE_SCREENS_SEUNX_RELEASE_ACTION: u32 = 46;
-pub const EE_SCREENS_SEUNX_RELEASE_BITMAP: u32 = 47;
 pub const EE_SCREENS_SEUNX_DELETE_PANEL: u32 = 49;
 /// The placement action p1's Rust action (`mAction`); the tab p1's wall start and end (f0, f1), technology, state;
 /// its gate's tile x, y, technology, direction.
@@ -85,7 +69,7 @@ pub const EE_SCREENS_SEUNX_CREATE_GATE: u32 = 69;
 pub const EE_SCREENS_SEUNX_PREVIEW_GATE: u32 = 70;
 pub const EE_SCREENS_SEUNX_SET_DIRECTION: u32 = 71;
 /// `EESetGameViewRectangle(f)`, `gB529066 = false`, `gCameraFollowing = false`, `gB529068 = false`, `gMiniMap !=
-/// NULL`, its `RefreshView()`, `gUIManager->RedrawAll()`, the current form's `SetAllControlsDirty()`.
+/// NULL`, its `RefreshView()`, a frame redraw.
 pub const EE_SCREENS_SEUNX_GAME_VIEW: u32 = 72;
 pub const EE_SCREENS_SEUNX_CLEAR_B529066: u32 = 73;
 pub const EE_SCREENS_SEUNX_CLEAR_FOLLOWING: u32 = 74;
@@ -93,12 +77,6 @@ pub const EE_SCREENS_SEUNX_CLEAR_B529068: u32 = 75;
 pub const EE_SCREENS_SEUNX_MINIMAP: u32 = 76;
 pub const EE_SCREENS_SEUNX_MINIMAP_REFRESH: u32 = 77;
 pub const EE_SCREENS_SEUNX_REDRAW_ALL: u32 = 78;
-pub const EE_SCREENS_SEUNX_ALL_DIRTY: u32 = 79;
-pub const EE_SCREENS_SEUNX_PANEL_LEFT: u32 = 83;
-pub const EE_SCREENS_SEUNX_PANEL_TOP: u32 = 84;
-pub const EE_SCREENS_SEUNX_PANEL_RIGHT: u32 = 85;
-pub const EE_SCREENS_SEUNX_PANEL_BOTTOM: u32 = 86;
-pub const EE_SCREENS_SEUNX_PANEL_DIRTY: u32 = 87;
 /// The tab p1's gate and wall `Cancel()`.
 pub const EE_SCREENS_SEUNX_GATE_CANCEL: u32 = 88;
 pub const EE_SCREENS_SEUNX_WALL_CANCEL: u32 = 89;
@@ -399,26 +377,6 @@ pub unsafe fn compose(
             unsafe { put(p[0], 0, t) };
             0
         }
-        EE_SCREENS_SEUN_OP_BACKGROUND => {
-            let texture = mk(x, EE_SCREENS_SEUNX_LOAD_SCENUNIT, 0, 0, [0; 4], z);
-            for s in [
-                EE_SCREENS_SEUNX_TEX_FRAME,
-                EE_SCREENS_SEUNX_TEX_ALPHA,
-                EE_SCREENS_SEUNX_TEX_COLOR,
-                EE_SCREENS_SEUNX_TEX_MIN,
-                EE_SCREENS_SEUNX_TEX_MAG,
-                EE_SCREENS_SEUNX_TEX_MIP,
-                EE_SCREENS_SEUNX_TEX_BIAS,
-                EE_SCREENS_SEUNX_TEX_WRAP,
-            ] {
-                on(x, s, texture);
-            }
-            let b = mk(x, EE_SCREENS_SEUNX_NEW_BITMAP, 0, 0, [0; 4], z);
-            st(x, EE_SCREENS_SEUNX_BITMAP_TEXTURE_SCREEN, b, texture, [0; 4], z);
-            // SAFETY: p0 the op's out slot
-            unsafe { put(p[0], 0, b) };
-            0
-        }
         EE_SCREENS_SEUN_OP_UPGRADE_PANEL => {
             // the id and the index (the constructor's references; the id it may change is dropped)
             let mut ids: [u32; 2] = [UPGRADE_PANEL_ID, i[0] as u32];
@@ -431,7 +389,6 @@ pub unsafe fn compose(
         EE_SCREENS_SEUN_OP_RELEASE => {
             let what = match i[0] {
                 0 => EE_SCREENS_SEUNX_RELEASE_ACTION,
-                1 => EE_SCREENS_SEUNX_RELEASE_BITMAP,
                 _ => EE_SCREENS_SEUNX_DELETE_PANEL,
             };
             on(x, what, p[0]);
@@ -487,7 +444,6 @@ pub unsafe fn compose(
                 on(x, EE_SCREENS_SEUNX_MINIMAP_REFRESH, 0);
             }
             on(x, EE_SCREENS_SEUNX_REDRAW_ALL, 0);
-            on(x, EE_SCREENS_SEUNX_ALL_DIRTY, 0);
             0
         }
         EE_SCREENS_SEUN_OP_MOVING => {
@@ -512,18 +468,6 @@ pub unsafe fn compose(
         EE_SCREENS_SEUN_OP_PLACE_UNIT => {
             let action = mk(x, EE_SCREENS_SEUNX_SEW_ACTION, p[0], 0, [0; 4], z);
             sew(SewCall::PlaceUnit(action, i[0]));
-            0
-        }
-        EE_SCREENS_SEUN_OP_DIRTY => {
-            for (s, v) in [
-                (EE_SCREENS_SEUNX_PANEL_LEFT, 0.0),
-                (EE_SCREENS_SEUNX_PANEL_TOP, 0.0),
-                (EE_SCREENS_SEUNX_PANEL_RIGHT, 224.0),
-                (EE_SCREENS_SEUNX_PANEL_BOTTOM, 605.0),
-            ] {
-                st(x, s, p[1], 0, [0; 4], [v, 0.0, 0.0, 0.0]);
-            }
-            st(x, EE_SCREENS_SEUNX_PANEL_DIRTY, p[1], p[0], [0; 4], z);
             0
         }
         EE_SCREENS_SEUN_OP_CANCEL_BUILD => {

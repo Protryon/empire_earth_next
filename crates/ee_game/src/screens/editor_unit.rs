@@ -25,11 +25,9 @@ pub const EE_SCREENS_SEUN_OP_SELECT_UNITS: u32 = 306;
 /// The command tool: p0 -> its handle (`EESEUICCommandUnits` on the form p1 at the index i0, the click p2), added
 /// to group 0.
 pub const EE_SCREENS_SEUN_OP_COMMAND_UNITS: u32 = 307;
-/// The panel's background (`textures\scenunit`) -> its handle in p0.
-pub const EE_SCREENS_SEUN_OP_BACKGROUND: u32 = 308;
 /// The upgrade panel: p0 -> its handle, made on the form p1 from the index i0 -> the next index.
 pub const EE_SCREENS_SEUN_OP_UPGRADE_PANEL: u32 = 309;
-/// p0 released: i0 0 an action, 1 a bitmap, 3 the upgrade panel (`delete`).
+/// p0 released: i0 0 an action, 3 the upgrade panel (`delete`).
 pub const EE_SCREENS_SEUN_OP_RELEASE: u32 = 310;
 /// The wall (p0 the shell, p1 the place wall action) placed from the build tool's start to its end for the player
 /// i0 / the gate (p1 the place gate action) on its tile and direction.
@@ -49,7 +47,7 @@ pub const EE_SCREENS_SEUN_OP_UNLOAD_WALL: u32 = 2003;
 /// A frame's preview (p0 the shell): i0 0 the unit ghost at the mouse, 1 the wall ghosts, 2 the gate on a wall.
 pub const EE_SCREENS_SEUN_OP_PREVIEW: u32 = 315;
 /// The game view (i0: 1 right of the panel, 0 the full view), the camera flags cleared, the mini map's view, the
-/// manager redrawn and the current form's controls dirty.
+/// next frame requested.
 pub const EE_SCREENS_SEUN_OP_GAME_VIEW: u32 = 316;
 /// The form of the control p0: its manager redrawn / the editor's selection cleared.
 pub const EE_SCREENS_SEUN_OP_REDRAW: u32 = 317;
@@ -63,10 +61,6 @@ pub const EE_SCREENS_SEUN_OP_PUT_DOWN: u32 = 322;
 pub const EE_SCREENS_SEUN_OP_PLACE_UNIT: u32 = 323;
 /// The upgrade panel p0 shows the unit p1 (NULL: none).
 pub const EE_SCREENS_SEUN_OP_SHOW_UNIT: u32 = 324;
-/// The background p1 drawn on the form where the shell p0's panel rectangle overlaps the rectangle p2.
-/// The shell p1's panel rectangle set to (0, 0)-(224, 605) and added to the dirty rectangles of the manager of the
-/// editor form p0.
-pub const EE_SCREENS_SEUN_OP_DIRTY: u32 = 328;
 /// The list p0's selection -> it, -1 for none / its line count / the line i0 selected / its scroll at 0.
 pub const EE_SCREENS_SEUN_OP_LIST_SELECTION: u32 = 329;
 pub const EE_SCREENS_SEUN_OP_LIST_COUNT: u32 = 330;
@@ -337,7 +331,6 @@ pub struct UnitTab {
     pub move_unit: usize,
     pub select_units: usize,
     pub command_units: usize,
-    pub background: usize,
     pub upgrade_panel: usize,
     /// the palette, sort and owner the list was last filled for
     pub type_mode: Cell<i32>,
@@ -455,7 +448,6 @@ impl UnitTab {
         let ints = [m.index as i32, 0, 0, 0];
         u.command_units = made(m.h, EE_SCREENS_SEUN_OP_COMMAND_UNITS, form, u.mouse_click, ints, [0.0; 4]);
         m.index += 1;
-        u.background = made(m.h, EE_SCREENS_SEUN_OP_BACKGROUND, 0, 0, [0; 4], [0.0; 4]);
         let h = m.h;
         let mut next = m.index;
         u.under_mouse.set(-1);
@@ -483,7 +475,6 @@ impl UnitTab {
         for a in [self.mouse_click, self.lasso, self.place_unit, self.place_gate, self.place_wall, self.move_unit] {
             release(h, a, 0);
         }
-        release(h, self.background, 1);
         release(h, self.upgrade_panel, 3);
     }
 
@@ -605,7 +596,7 @@ impl UnitTab {
     }
 
     /// `Enter`: the game view right of the panel, the player combo under the owner radios (shown with Players
-    /// checked), the panel's rectangle dirty, the class list refreshed.
+    /// checked), the class list refreshed.
     pub fn enter<H: SeplHost + ?Sized>(&self, h: &mut H) {
         op(h, EE_SCREENS_SEUN_OP_GAME_VIEW, [0; 3], [1, 0, 0, 0], [0.0; 4]);
         {
@@ -613,7 +604,6 @@ impl UnitTab {
             state.player_selector.origin = [0, 72];
             state.player_selector.visible = !state.unit_filters.world;
         }
-        op(h, EE_SCREENS_SEUN_OP_DIRTY, [self.form, self.shell, 0], [0; 4], [0.0; 4]);
         self.refresh_unit_list(h);
     }
 
@@ -840,8 +830,7 @@ mod tests {
                 EE_SCREENS_SEUN_OP_REMOVE_CARGO
                 | EE_SCREENS_SEUN_OP_ACTION
                 | EE_SCREENS_SEUN_OP_SELECT_UNITS
-                | EE_SCREENS_SEUN_OP_COMMAND_UNITS
-                | EE_SCREENS_SEUN_OP_BACKGROUND => {
+                | EE_SCREENS_SEUN_OP_COMMAND_UNITS => {
                     self.next += 1;
                     out(8000 + self.next);
                 }
@@ -1119,7 +1108,6 @@ mod tests {
         u.destroy(&mut r);
         assert_eq!(logged(&r, EE_SCREENS_SEPL_OP_DELETE).len(), 5);
         let released = logged(&r, EE_SCREENS_SEUN_OP_RELEASE);
-        assert_eq!(released.len(), 6 + 1 + 1);
-        assert_eq!(released.last().unwrap()[0], 3);
+        assert_eq!(released.iter().map(|args| args[0]).collect::<Vec<_>>(), [0, 0, 0, 0, 0, 0, 3]);
     }
 }

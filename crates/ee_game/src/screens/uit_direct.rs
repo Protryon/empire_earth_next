@@ -198,28 +198,9 @@ pub(crate) fn att_queued(attr: usize) -> i64 {
 pub(crate) fn att_set_show(attr: usize, show: bool) {
     with_rec!(attr, Attribute, AttF, |r| r.mShowLevel = show)
 }
-pub(crate) fn att_show(attr: usize) -> bool {
-    with_rec!(attr, Attribute, AttF, |r| r.mShowLevel)
-}
 
 pub(crate) fn sba_set_pressed(bar: usize, pressed: bool) {
     with_rec!(bar, StatusBar, SbaF, |r| r.mPressed = pressed)
-}
-pub(crate) fn sba_set_show_count(bar: usize, show: bool) {
-    with_rec!(bar, StatusBar, SbaF, |r| r.mShowCount = show)
-}
-/// The status bar's queued count (its improvement button's).
-pub(crate) fn sba_queued(bar: usize) -> i64 {
-    with_rec!(bar, Upgrade, UpF, |r| r.mNumQueued as i64)
-}
-pub(crate) fn sba_copy_enabled(bar: usize) {
-    with_rec!(bar, StatusBar, SbaF, |r| r.mCopiedEnabled = r.mEnabled)
-}
-pub(crate) fn sba_copied_enabled(bar: usize) -> bool {
-    with_rec!(bar, StatusBar, SbaF, |r| r.mCopiedEnabled)
-}
-pub(crate) fn sba_show_count(bar: usize) -> bool {
-    with_rec!(bar, StatusBar, SbaF, |r| r.mShowCount)
 }
 /// Typed snapshot of an `EEUIFMGStatusButton` control's icon, availability, and queue count.
 pub(crate) struct HudStatusButtonState {
@@ -270,9 +251,6 @@ pub(crate) fn sbt_set_button(button: usize, index: u32) {
 }
 pub(crate) fn sbt_set_unit_id(button: usize, id: u32) {
     with_rec!(button, StatusButton, SbbF, |r| r.mUnitID = id as u32)
-}
-pub(crate) fn sbt_show_count(button: usize) -> bool {
-    with_rec!(button, StatusButton, SbbF, |r| r.mShowCount)
 }
 pub(crate) fn sbm_is_command(button: usize) -> bool {
     with_rec!(button, StatusButton, SbbF, |r| r.mIsCommand)

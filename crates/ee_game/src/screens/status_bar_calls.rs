@@ -1,9 +1,5 @@
-//! The status bar buttons' (`EEUIFMGStatusBar`, an improvement button drawn as an icon, a bar and two value labels)
-//! C++ bodies in Rust over one-statement C++ shims (UI lane round 8; the shims are `ee_screenscpp_sba_*` in
-//! `User Interface Thread/EEUIFMGStatusBar.cpp`): the constructor's layout, the destructor, `CopyData`,
-//! `DrawPolygons` and `DrawTextA`. `bar` is the `EEUIFMGStatusBar*`.
-
-use crate::screens::game_cpp::{Cpp, EeScreensShimText};
+//! Status button layout and copying for the icon, bar and two value labels.
+use crate::screens::game_cpp::Cpp;
 
 /// `kScenarioEditorInset`, `kInset`: the bar's inset in the button's height.
 const SBA_EDITOR_INSET: f32 = 0.43;
@@ -64,14 +60,6 @@ pub(crate) fn construct(c: &mut impl Cpp, bar: usize, rect: usize, form: usize, 
     c.sba_value_new(bar, SBA_VALUE2, font, form, left + border, value2_top, right - border, value2_bottom);
     c.sba_font_dereference(font);
     sba_value_style(c, bar, SBA_VALUE2);
-    c.sba_bitmap140_new(bar);
-    c.sba_bitmap144_new(bar);
-    c.sba_count_new(bar, font);
-    let (x, y) = (c.sba_left(bar) + border * 2.0, c.sba_top(bar) + border * 2.0);
-    c.sba_count_at(bar, x, y);
-    c.sba_count_white(bar);
-    c.sba_count_transparent(bar);
-    c.sba_set_show_count(bar, false);
     if editor {
         c.sba_black(bar);
         c.sba_bg_opaque(bar);
@@ -84,56 +72,15 @@ pub(crate) fn destroy(c: &mut impl Cpp, bar: usize) {
     c.sba_icon_delete(bar);
     c.sba_value_delete(bar, SBA_VALUE);
     c.sba_value_delete(bar, SBA_VALUE2);
-    c.sba_bitmap140_dereference(bar);
-    c.sba_bitmap144_dereference(bar);
-    c.sba_count_delete(bar);
 }
 
-/// `CopyData`: the button and its parts; the number of queued improvements shown.
+/// Copy the control and children in order, preserving the last label's result.
 pub(crate) fn copy_data(c: &mut impl Cpp, bar: usize) -> i64 {
     c.sba_base_copy_data(bar);
     c.sba_bar_copy_data(bar);
     c.sba_icon_copy_data(bar);
     c.sba_value_copy_data(bar, SBA_VALUE);
-    let result = c.sba_value_copy_data(bar, SBA_VALUE2);
-    let queued = c.sba_queued(bar) as i32;
-    if queued > 0 {
-        let text = format!("{queued}");
-        c.sba_count_text(bar, EeScreensShimText::of(text.as_bytes()));
-        c.sba_set_show_count(bar, true);
-    } else {
-        c.sba_set_show_count(bar, false);
-    }
-    c.sba_copy_enabled(bar);
-    result
-}
-
-/// `DrawPolygons`: the button's face (when enabled), the icon, the bar and the labels.
-pub(crate) fn draw_polygons(c: &mut impl Cpp, bar: usize) -> i64 {
-    if c.sba_copied_enabled(bar) {
-        c.sba_button_draw_polygons(bar);
-    }
-    c.sba_icon_draw_polygons(bar);
-    c.sba_bar_draw_polygons(bar);
-    c.sba_value_draw_polygons(bar, SBA_VALUE);
-    c.sba_value_draw_polygons(bar, SBA_VALUE2)
-}
-
-/// `DrawTextA`: the parts' texts, the second label when it has text, and the queued count.
-pub(crate) fn draw_text(c: &mut impl Cpp, bar: usize) -> i64 {
-    let (x, y) = (c.sba_count_x(bar), c.sba_count_y(bar));
-    let (bottom, right) = (y + c.sba_height(bar), x + c.sba_width(bar));
-    c.sba_control_draw_text(bar);
-    c.sba_bar_draw_text(bar);
-    c.sba_icon_draw_text(bar);
-    let mut result = c.sba_value_draw_text(bar, SBA_VALUE);
-    if c.sba_value2_has_text(bar) {
-        result = c.sba_value_draw_text(bar, SBA_VALUE2);
-    }
-    if c.sba_show_count(bar) {
-        result = c.sba_draw_count(bar, x, y, right, bottom);
-    }
-    result
+    c.sba_value_copy_data(bar, SBA_VALUE2)
 }
 
 #[cfg(not(test))]
@@ -152,14 +99,6 @@ pub(crate) mod ffi {
     pub fn ee_screens_sba_copy_data(bar: usize) -> i64 {
         super::copy_data(&mut Ffi, bar)
     }
-    /// `EEUIFMGStatusBar::DrawPolygons`.
-    pub fn ee_screens_sba_draw_polygons(bar: usize) -> i64 {
-        super::draw_polygons(&mut Ffi, bar)
-    }
-    /// `EEUIFMGStatusBar::DrawTextA`.
-    pub fn ee_screens_sba_draw_text(bar: usize) -> i64 {
-        super::draw_text(&mut Ffi, bar)
-    }
 }
 
 #[cfg(test)]
@@ -176,15 +115,14 @@ mod tests {
         f.answer("sba_rect_left", &[10]).answer("sba_rect_top", &[20]).answer("sba_rect_right", &[110]);
         f.answer("sba_rect_bottom", &[70]).answer("sba_rect_height", &[50]).answer("sba_rect_width", &[100]);
         f.answer("sba_border", &[1, 1]).answer("sba_bar_bottom", &[50]).answer("sba_bar_top", &[43]);
-        f.answer("sba_closest_font", &[5, 6]).answer("sba_left", &[10]).answer("sba_top", &[20]);
+        f.answer("sba_closest_font", &[5, 6]);
         construct(&mut f, BAR, 1, 2, false, false);
         let calls = f.calls();
         assert!(calls.contains("sba_icon_new(176, 2, 11.0, 21.0, 58.875, 68.875)"));
         assert!(calls.contains("sba_bar_new(176, 2, 57.875, 43.0, 107.0, 47.0)"));
         assert!(calls.contains("sba_closest_font(17)\nsba_value_new(176, 0, 5, 2, 11.0, 52.0, 109.0, 69.0)"));
         assert!(calls.contains("sba_value_new(176, 1, 6, 2, 11.0, 23.0, 109.0, 43.0)\nsba_font_dereference(6)"));
-        assert!(calls.contains("sba_count_new(176, 6)\nsba_left(176)\nsba_top(176)\nsba_count_at(176, 12.0, 22.0)"));
-        assert!(calls.ends_with("sba_set_show_count(176, false)"));
+        assert!(calls.ends_with("sba_value_transparent(176, 1)"));
     }
 
     #[test]
@@ -197,20 +135,17 @@ mod tests {
     }
 
     #[test]
-    fn copy_and_draw() {
+    fn copy_and_destroy_keep_the_editor_children_in_order() {
         let mut f = Fake::default();
-        f.answer("sba_queued", &[3]).answer("sba_value_copy_data", &[0, 9]);
+        f.answer("sba_value_copy_data", &[0, 9]);
         assert_eq!(copy_data(&mut f, BAR), 9);
-        assert!(f.calls().contains("sba_count_text(176, \"3\")\nsba_set_show_count(176, true)\nsba_copy_enabled(176)"));
-        let mut f = Fake::default();
-        f.answer("sba_value_draw_text", &[4]).answer("sba_show_count", &[1]).answer("sba_draw_count", &[8]);
-        f.answer("sba_count_x", &[1]).answer("sba_width", &[10]).answer("sba_height", &[5]);
-        assert_eq!(draw_text(&mut f, BAR), 8);
-        assert!(f.calls().ends_with("sba_show_count(176)\nsba_draw_count(176, 1.0, 0.0, 11.0, 5.0)"));
-        let mut f = Fake::default();
-        f.answer("sba_value_draw_polygons", &[0, 2]);
-        assert_eq!(draw_polygons(&mut f, BAR), 2);
         destroy(&mut f, BAR);
-        assert!(f.calls().ends_with("sba_count_delete(176)"));
+        assert_eq!(
+            f.calls(),
+            "sba_base_copy_data(176)\nsba_bar_copy_data(176)\nsba_icon_copy_data(176)\n\
+         sba_value_copy_data(176, 0)\nsba_value_copy_data(176, 1)\n\
+         sba_bar_delete(176)\nsba_icon_delete(176)\n\
+         sba_value_delete(176, 0)\nsba_value_delete(176, 1)"
+        );
     }
 }

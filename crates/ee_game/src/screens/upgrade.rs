@@ -401,8 +401,6 @@ pub const EE_SCREENS_UPK_STATUS_BAR: u32 = 2;
 
 /// The toolkit virtuals a subclass kind overrides (bit n of [`upk_mask`]).
 pub const EE_SCREENS_UPV_COPY_DATA: u32 = 0;
-pub const EE_SCREENS_UPV_DRAW_POLYGONS: u32 = 1;
-pub const EE_SCREENS_UPV_DRAW_TEXT: u32 = 2;
 pub const EE_SCREENS_UPV_MOUSE: u32 = 3;
 pub const EE_SCREENS_UPV_TABS: u32 = 4;
 
@@ -410,15 +408,8 @@ pub const EE_SCREENS_UPV_TABS: u32 = 4;
 /// presses, releases and the drag, as `EE_SCREENS_UP_BAR_*`; `TABS`: the tab slots and the keyboard, inert).
 pub const fn upk_mask(kind: u32) -> u32 {
     match kind {
-        EE_SCREENS_UPK_ATTRIBUTE => {
-            (1 << EE_SCREENS_UPV_COPY_DATA) | (1 << EE_SCREENS_UPV_DRAW_TEXT) | (1 << EE_SCREENS_UPV_TABS)
-        }
-        EE_SCREENS_UPK_STATUS_BAR => {
-            (1 << EE_SCREENS_UPV_COPY_DATA)
-                | (1 << EE_SCREENS_UPV_DRAW_POLYGONS)
-                | (1 << EE_SCREENS_UPV_DRAW_TEXT)
-                | (1 << EE_SCREENS_UPV_MOUSE)
-        }
+        EE_SCREENS_UPK_ATTRIBUTE => (1 << EE_SCREENS_UPV_COPY_DATA) | (1 << EE_SCREENS_UPV_TABS),
+        EE_SCREENS_UPK_STATUS_BAR => (1 << EE_SCREENS_UPV_COPY_DATA) | (1 << EE_SCREENS_UPV_MOUSE),
         _ => 0,
     }
 }

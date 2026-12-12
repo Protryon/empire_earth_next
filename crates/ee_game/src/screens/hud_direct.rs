@@ -248,7 +248,9 @@ pub(crate) unsafe fn main_form(
         }
         // ---- the dialog message's scrolling text and portrait
         EE_SCREENS_MF_OP_INFO_HAS_TEXT => (!ctl(form, MF_CTL_DIALOG_MESSAGE).is_null()) as i64,
-        EE_SCREENS_MF_OP_INFO_HAS_PORTRAIT => (!ctl(form, EE_SCREENS_MF_CTL_DIALOG_PORTRAIT).is_null()) as i64,
+        EE_SCREENS_MF_OP_INFO_HAS_PORTRAIT => {
+            (!form.is_null() && crate::iced_ui::hud_model::has_control(EE_SCREENS_MF_CTL_DIALOG_PORTRAIT as u32)) as i64
+        }
         EE_SCREENS_MF_OP_INFO_SCROLL => {
             let t = ctl(form, MF_CTL_DIALOG_MESSAGE);
             direct::label_call(t, EeUiLabelCall::ScrollTextFor, a as u32 as isize, b as u32 as isize);

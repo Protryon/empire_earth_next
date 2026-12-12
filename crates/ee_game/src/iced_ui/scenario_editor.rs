@@ -781,7 +781,7 @@ impl EditorChromeAssets {
         };
         let unit_panel_bg = match unit_panel_rgba {
             Some(u) if u.width >= 224 && u.height >= 256 => {
-                // `scenunit.png` is 256x256 tiled vertically at 255px stride to cover 224x606 (`editor_unit.rs:82`).
+                // `scenunit.png` is 256x256 tiled vertically at 255px stride to cover 224x606.
                 let tile = u.cut(0..224, 0..255);
                 let tiled = Rgba::tiles(&[tile.clone(), tile.clone(), tile], 1);
                 tiled.cut(0..224, 0..606.min(tiled.height)).handle()

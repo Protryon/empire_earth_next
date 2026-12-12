@@ -841,8 +841,14 @@ pub fn step(w: &[String]) -> Step {
                 "player" => {
                     x::shell_op(t.players[i], EE_SCREENS_SKOP_SET_SELECTED_PLAYER, l(3) as u32 as i64, 0);
                 }
-                "scen" => {
-                    h(O::ComboSetSelection, t.scenario[i], &[l(3) as u32 as i64]);
+                "scen" =>
+                {
+                    #[cfg(not(test))]
+                    if i == 0 {
+                        crate::screens::editor_form_ffi::update_model(x::editor(), |m| {
+                            m.trigger_draft.condition_trigger.select(l(3) as usize)
+                        });
+                    }
                 }
                 _ => {
                     h(O::ComboSetSelection, t.combos[i], &[l(3) as u32 as i64]);
@@ -966,6 +972,9 @@ pub fn step(w: &[String]) -> Step {
             }
             #[cfg(not(test))]
             if c == "combo" {
+                if w1 == "%159" || strtoul_0(w1) == 0x936 {
+                    return crate::screens::editor_tabsx::select_condition_trigger(x::editor(), l(2) as usize);
+                }
                 if let Some(category) = object_category(w1) {
                     return crate::screens::editor_tabsx::select_object_category(x::editor(), category, l(2) as usize);
                 }

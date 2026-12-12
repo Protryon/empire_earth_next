@@ -40,8 +40,6 @@ pub const EE_SCREENS_SEPL_NO_RANGE: u32 = 32;
 
 /// `kSETriggerScreenTrigger`, `kSETriggerScreenCondition`, `kSETriggerScreenEffect` (a scenario combo box's
 /// screen and mode).
-const SCREEN_TRIGGER: i32 = 0;
-const SCREEN_CONDITION: i32 = 1;
 const SCREEN_EFFECT: i32 = 2;
 
 /// The controls' groups on the trigger form: the condition screen's, the effect screen's.
@@ -121,17 +119,13 @@ fn slider(id: u32, page: i32, group: u32) -> EeScreensSeplCtl {
         .group(group)
 }
 
-/// `EESETSConditionControls`' constructor as a table, in its order: 3 condition combo boxes, 4 scenario
-/// combo boxes (of the trigger list), 2 player pickers (group 12).
+/// Three condition combo boxes and two player pickers (group 12).
 pub fn condition_controls() -> Vec<ControlSlot> {
     let g = GROUP_CONDITION;
     let mut t = Vec::new();
-    t.extend(
-        (0..3).map(|k| slot(EE_SCREENS_SEET_A_COMBO, k, combo(EE_SCREENS_SEPL_COMBO_CONDITION, 0x933 + k, 290.0, g))),
-    );
-    t.extend((0..4).map(|k| ControlSlot {
-        skip: if k == 3 { 8 } else { 0 }, // Edits, checks and comparison radios (163..170).
-        ..slot(EE_SCREENS_SEET_A_SCEN, k, scenario(0x936 + k, SCREEN_CONDITION, SCREEN_TRIGGER as u32, g))
+    t.extend((0..3).map(|k| ControlSlot {
+        skip: if k == 2 { 12 } else { 0 }, // Trigger references, edits, checks and radios (159..170).
+        ..slot(EE_SCREENS_SEET_A_COMBO, k, combo(EE_SCREENS_SEPL_COMBO_CONDITION, 0x933 + k, 290.0, g))
     }));
     t.extend((0..2).map(|k| ControlSlot {
         skip: k, // Hour slider (173) follows both player pickers.
@@ -181,8 +175,7 @@ pub fn effect_controls() -> Vec<ControlSlot> {
 }
 
 /// `EESETSConditionControls`' destructor's order: (array, count).
-pub const CONDITION_DELETE_ORDER: [(u32, u32); 3] =
-    [(EE_SCREENS_SEET_A_COMBO, 3), (EE_SCREENS_SEET_A_SCEN, 4), (EE_SCREENS_SEET_A_PLAYER, 2)];
+pub const CONDITION_DELETE_ORDER: [(u32, u32); 2] = [(EE_SCREENS_SEET_A_COMBO, 3), (EE_SCREENS_SEET_A_PLAYER, 2)];
 
 /// `EESETSEffectControls`' destructor's order: (array, count).
 pub const EFFECT_DELETE_ORDER: [(u32, u32); 13] = [
@@ -259,19 +252,18 @@ mod tests {
     #[test]
     fn condition_table_has_the_original_ids_and_order() {
         let t = condition_controls();
-        assert_eq!(t.len(), 3 + 4 + 2);
+        assert_eq!(t.len(), 3 + 2);
         let ids: Vec<u32> = t.iter().map(|s| s.c.id).collect();
-        assert_eq!(&ids[..7], &[0x933, 0x934, 0x935, 0x936, 0x937, 0x938, 0x939]);
-        assert_eq!(t[6].skip, 8);
+        assert_eq!(&ids[..], &[0x933, 0x934, 0x935, 0x92e, 0x92f]);
+        assert_eq!(t[2].skip, 12);
         assert_eq!(*ids.last().unwrap(), 0x92f);
         assert!(t.iter().all(|s| s.c.groups == 1 << 12
             && s.skip
                 == match s.c.id {
-                    0x939 => 8,
+                    0x935 => 12,
                     0x92f => 1,
                     _ => 0,
                 }));
-        assert_eq!((t[3].c.number, t[3].c.string), (SCREEN_CONDITION, SCREEN_TRIGGER as u32));
         // the delete order covers every control once
         let n: u32 = CONDITION_DELETE_ORDER.iter().map(|o| o.1).sum();
         assert_eq!(n as usize, t.len());

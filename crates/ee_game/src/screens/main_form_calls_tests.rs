@@ -96,13 +96,9 @@ fn the_form() {
         "mf_info_unit_type(64)\nunit_class_count()\nunit_class_exists(4)\nplayer_class_has_button(4)"
     );
     let mut f = Fake::default();
-    f.answer("mf_control", &[30]).answer("bitmap_new", &[31]);
+    f.answer("mf_info_portrait_id", &[31]);
     run(&mut f, EE_SCREENS_MF_OP_INFO_PORTRAIT, 0, 0);
-    assert_eq!(
-        f.calls(),
-        "mf_control(64, 223)\nbitmap_new()\nmf_info_set_face(64, 31, 30)\nui_bitmap_set_bitmap(30, 31)\n\
-         control_set_display_mode(30, 1)\ncontrol_refresh_opacity(30)\nbitmap_dereference(31)"
-    );
+    assert_eq!(f.calls(), "mf_info_portrait_id(64)");
     let mut f = Fake::default();
     f.answer("screen_event_new", &[50, 51]);
     let mut io = EeScreensMainFormIo { n: [(EE_SCREENS_MF_NO_EVENT as i64) | (3 << 32), 4], ..Default::default() };

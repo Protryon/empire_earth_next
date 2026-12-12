@@ -14,7 +14,6 @@ struct Fake {
 
 /// The ops whose p0 is an out slot.
 const MAKERS: &[u32] = &[
-    EE_SCREENS_SEUNX_NEW_BITMAP,
     EE_SCREENS_SEUNX_NEW_BUTTON,
     EE_SCREENS_SEUNX_ACTION_CLICK,
     EE_SCREENS_SEUNX_ACTION_LASSO,
@@ -24,7 +23,6 @@ const MAKERS: &[u32] = &[
     EE_SCREENS_SEUNX_ACTION_MOVE_UNIT,
     EE_SCREENS_SEUNX_SELECT_UNITS,
     EE_SCREENS_SEUNX_COMMAND_UNITS,
-    EE_SCREENS_SEUNX_LOAD_SCENUNIT,
     EE_SCREENS_SEUNX_UPGRADE_PANEL,
     EE_SCREENS_SEUNX_SEW_ACTION,
     EE_SCREENS_SEUNX_PLAYER,
@@ -300,7 +298,17 @@ fn pick_keys_mouse_and_the_rest() {
     let mut fake = Fake::new();
     run(&mut fake, EE_SCREENS_SEUN_OP_GAME_VIEW, [0; 3], &mut [1, 0, 0, 0], &mut [0.0; 4]);
     assert_eq!(fake.lines[0].4, [225.0, 0.0, 1024.0, 606.0]);
-    assert!(!fake.ops().contains(&EE_SCREENS_SEUNX_MINIMAP_REFRESH));
+    assert_eq!(
+        fake.ops(),
+        [
+            EE_SCREENS_SEUNX_GAME_VIEW,
+            EE_SCREENS_SEUNX_CLEAR_B529066,
+            EE_SCREENS_SEUNX_CLEAR_FOLLOWING,
+            EE_SCREENS_SEUNX_CLEAR_B529068,
+            EE_SCREENS_SEUNX_MINIMAP,
+            EE_SCREENS_SEUNX_REDRAW_ALL,
+        ]
+    );
     let mut fake = Fake::new();
     assert_eq!(run(&mut fake, EE_SCREENS_SEUN_OP_LIST_COUNT, [0; 3], &mut [0; 4], &mut [0.0; 4]).0, None);
 }
