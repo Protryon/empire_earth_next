@@ -490,12 +490,12 @@ impl Snapshot {
                 utf8(host.string(id))
             })
             .collect();
-        let epoch_ends: Vec<String> = (0..epoch_count)
-            .map(|i| {
-                let id = rule(host, EE_SCREENS_LE_RULE_EPOCH_TITLE, i);
-                utf8(host.string(id))
-            })
-            .collect();
+        // lobby_form::update_epoch_end trims earlier epochs. The lobby adds the start back to the
+        // selected line, except for a random start (the final start-only entry).
+        let epoch_start = o.epoch_start.max(0) as usize;
+        let first_end = if epoch_start < epoch_count as usize { epoch_start } else { 0 };
+        let epoch_ends = epoch_starts[first_end..epoch_count as usize].to_vec();
+        let epoch_end = (o.epoch_end.max(0) as usize).saturating_sub(first_end);
 
         let unit_min = rule(host, EE_SCREENS_LE_RULE_UNIT_MINIMUM, 0);
         let unit_max = rule(host, EE_SCREENS_LE_RULE_UNIT_MAXIMUM, 0);
@@ -548,8 +548,8 @@ impl Snapshot {
             (map_sizes, o.map_size as usize),
             (map_types, map_type_sel),
             (resources, o.resources as usize),
-            (epoch_starts, o.epoch_start.max(0) as usize),
-            (epoch_ends, o.epoch_end.max(0) as usize),
+            (epoch_starts, epoch_start),
+            (epoch_ends, epoch_end),
             (unit_limits, unit_sel),
             (wonders, o.wonders as usize),
             (variants, variant_sel),

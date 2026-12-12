@@ -160,6 +160,7 @@ fn simulator(s: &RandomMap) -> Simulator<'_, Message, Theme, Cpu> {
 #[derive(Default)]
 struct FakeLobbyHost {
     mutations: usize,
+    random_start: bool,
 }
 
 impl LobbyHost for FakeLobbyHost {
@@ -262,7 +263,7 @@ impl LobbyHost for FakeLobbyHost {
         EeScreensLobbyOptionsRecord {
             map_size: 2,
             resources: 1,
-            epoch_start: 1,
+            epoch_start: if self.random_start { 3 } else { 1 },
             epoch_end: 2,
             unit_limit: 150,
             wonders: 2,
@@ -385,6 +386,35 @@ fn snapshot_reads_strings_options_and_slots_from_lobby_host() {
 
     // 5 checkboxes
     assert_eq!(snap.checks.iter().map(|c| c.checked).collect::<Vec<_>>(), [true, false, true, false, true]);
+}
+
+#[test]
+fn end_epoch_lines_are_relative_to_the_start_unless_it_is_random() {
+    let mut host = FakeLobbyHost::default();
+    let mut s = screen();
+    s.set_snapshot(Snapshot::read(&mut host));
+    assert_eq!(s.snapshot.combos[3].options, ["S300", "S301", "S302", "S303"]);
+    assert_eq!(s.snapshot.combos[4].options, ["S301", "S302"]);
+    assert_eq!(s.snapshot.combos[4].selected, 1);
+
+    let id = ComboId::Option(4);
+    s.update(Message::ToggleCombo(id));
+    let mut ui = simulator(&s);
+    let rect = theme::scale_rect(OPTION_COMBOS[4].box_rect, SIZE);
+    let first = iced_core::Point::new(rect.center().x, rect.y + rect.height + LIST_BEVEL + LIST_LINE_PITCH / 2.0);
+    ui.point_at(first);
+    ui.simulate(ee_iced::events::click_at(first));
+    let messages: Vec<_> = ui.into_messages().collect();
+    assert_eq!(messages, [Message::SelectCombo(id, 0)]);
+    assert_eq!(
+        s.update(messages.into_iter().next().unwrap()),
+        Some(Action::LobbyCombo { control: CTL_EPOCH_END, selection: 0, event: EE_SCREENS_LE_EPOCH_END })
+    );
+
+    host.random_start = true;
+    s.refresh_snapshot(Snapshot::read(&mut host));
+    assert_eq!(s.snapshot.combos[4].options, ["S300", "S301", "S302"]);
+    assert_eq!(s.snapshot.combos[4].selected, 2);
 }
 
 #[test]
