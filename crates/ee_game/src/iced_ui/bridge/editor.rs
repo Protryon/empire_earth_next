@@ -832,14 +832,6 @@ impl editor_triggers::EditorTriggersHost for LiveEditorTriggersHost {
         read_control_text(self.0, control)
     }
 
-    fn list_lines(&mut self, control: u32) -> Vec<String> {
-        read_list_lines(self.0, control)
-    }
-
-    fn list_selection(&mut self, control: u32) -> Option<usize> {
-        read_list_selection(self.0, control)
-    }
-
     fn is_checked(&mut self, control: u32) -> bool {
         read_is_checked(self.0, control)
     }
@@ -917,7 +909,7 @@ fn read_control(
         return None;
     }
     let (text, lines, selected, checked) = match kind {
-        K::Combo | K::List => {
+        K::List => {
             let lines = read_list_lines(form, id);
             let sel = read_list_selection(form, id);
             let text = sel
@@ -945,10 +937,6 @@ fn read_detail_controls(form: Cpp, sub: editor_triggers::TriggerSubScreen) -> Ve
             for id in 0x96a..=0x976 {
                 push(id, K::Label, false);
             }
-            for id in 0x99d..=0x9a0 {
-                push(id, K::Combo, false);
-            }
-
             for id in 0x9bf..=0x9c0 {
                 push(id, K::List, false);
             }
@@ -1081,12 +1069,8 @@ pub(crate) fn dispatch_editor_triggers_action(form: Cpp, action: editor_triggers
         editor_triggers::Action::SetObjectCategory(category, line) => {
             crate::screens::editor_tabsx::select_object_category(form as usize, category, line)
         }
-        editor_triggers::Action::SelectListLine { control, line } => {
-            let ctl = direct::form_control_by_id(form, control);
-            if !ctl.is_null() {
-                let list = direct::combo_list(ctl);
-                direct::list_call(list, ee_ui::listobj::EeUiListCall::ChangeSelectionIndex, line as isize, 0);
-            }
+        editor_triggers::Action::SetEffectTarget(index, line) => {
+            crate::screens::editor_tabsx::select_effect_target(form as usize, (index, line))
         }
         editor_triggers::Action::TriggerControl(control) => {
             if dispatch_toolbar(control) {
@@ -1208,12 +1192,6 @@ mod tests {
         }
         fn label_text(&mut self, _control: u32) -> String {
             String::new()
-        }
-        fn list_lines(&mut self, _control: u32) -> Vec<String> {
-            Vec::new()
-        }
-        fn list_selection(&mut self, _control: u32) -> Option<usize> {
-            None
         }
         fn ui_hidden(&mut self) -> bool {
             false

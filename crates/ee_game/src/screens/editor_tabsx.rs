@@ -323,6 +323,27 @@ pub(crate) fn select_effect_choice(form: usize, (index, line): (usize, usize)) {
 }
 
 #[cfg(not(test))]
+pub(crate) fn select_effect_target(form: usize, (index, line): (usize, usize)) {
+    use crate::screens::editor_subscreens::{EE_SCREENS_SESC_CHANGE_ACTION, EE_SCREENS_SESC_REFRESH};
+    let mut selected = false;
+    crate::screens::editor_form_ffi::update_model(form, |m| {
+        let Some(field) = m.trigger_draft.effect_targets.choices.get_mut(index) else { return };
+        if field.bounds.is_some() && line < field.lines.len() {
+            field.select(line as u32);
+            selected = true;
+        }
+    });
+    if !selected {
+        return;
+    }
+    let tab = tab_of(&mut crate::screens::editor_sefmx::cpp, form, TABSX_TAB_TRIGGERS);
+    if tab != 0 {
+        let op = if index == 0 { EE_SCREENS_SESC_CHANGE_ACTION } else { EE_SCREENS_SESC_REFRESH };
+        calls::sets_sub_op(tab, TABSX_SCREEN_EFFECT, op, 0, 0);
+    }
+}
+
+#[cfg(not(test))]
 pub(crate) fn select_effect_player(form: usize, role: crate::screens::editor_tscreen::TriggerPlayer, line: u32) {
     crate::screens::editor_form_ffi::update_model(form, |m| m.trigger_draft.effect_players[role as usize].select(line));
     refresh_trigger_screen(form);

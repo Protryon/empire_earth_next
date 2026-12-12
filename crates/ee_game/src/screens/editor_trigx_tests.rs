@@ -182,44 +182,6 @@ fn yellow_colours_the_control_text_by_its_array() {
 }
 
 #[test]
-fn fill_names_appends_the_array_or_each_line() {
-    let (_, fake) = with(&[], |x| {
-        seet(
-            x,
-            false,
-            EE_SCREENS_SEET_OP_FILL_NAMES,
-            [9, 0, 0],
-            &mut [EE_SCREENS_SEET_A_SCEN as i32, 0, 5, 1],
-            &mut [0.0; 4],
-        )
-    });
-    assert_eq!(
-        fake.ops(),
-        [
-            EE_SCREENS_TRGX_R_SLOT,
-            EE_SCREENS_SEETX_NAMES_CLEAR,
-            EE_SCREENS_SEETX_NAMES_GET,
-            EE_SCREENS_SEETX_COMBO_APPEND_NAMES
-        ]
-    );
-    assert_eq!(fake.seen[2].i[..2], [1, 5]);
-    let (_, fake) = with(&[(EE_SCREENS_SEETX_NAMES_COUNT, 2)], |x| {
-        seet(
-            x,
-            false,
-            EE_SCREENS_SEET_OP_FILL_NAMES,
-            [9, 0, 0],
-            &mut [EE_SCREENS_SEET_A_SCEN as i32, 0, 5, 0],
-            &mut [0.0; 4],
-        )
-    });
-    let appended = fake.of(EE_SCREENS_TRGX_R_COMBO_APPEND);
-    assert_eq!(appended.len(), 2);
-    assert_eq!(appended[0].text, format!("t{EE_SCREENS_SEETX_NAMES_AT}").into_bytes());
-    assert_eq!(appended[0].p0, handle(EE_SCREENS_TRGX_R_SLOT));
-}
-
-#[test]
 fn fill_area_object_fills_then_selects_the_first_silently() {
     let (_, fake) = with(&[(EE_SCREENS_SEETX_NAMES_COUNT, 1)], |x| {
         fill_area_object(x, 11, 22, true);

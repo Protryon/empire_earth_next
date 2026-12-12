@@ -4,29 +4,29 @@ use super::*;
 fn the_remaining_controls_have_dense_slots() {
     assert_eq!(slot_index(false, EE_SCREENS_SEET_A_LABEL, 12), Some(12));
     assert_eq!(slot_index(false, EE_SCREENS_SEET_A_LABEL, 13), None);
-    assert_eq!(slot_index(false, EE_SCREENS_SEET_A_LIST, 1), Some(18));
+    assert_eq!(slot_index(false, EE_SCREENS_SEET_A_LIST, 1), Some(14));
     assert_eq!(slot_index(false, EE_SCREENS_SEET_A_SLIDER, 0), None);
     assert_eq!(slot_index(false, EE_SCREENS_SEET_A_LIST, 1).unwrap() + 1, EE_SCREENS_SEET_EFFECT_SLOTS);
     assert_eq!(controls_new(true), 0);
-    assert_eq!(slot_index(true, EE_SCREENS_SEET_A_SCEN, 0), None);
+    assert_eq!(slot_index(true, EE_SCREENS_SEET_A_LABEL, 0), None);
 }
 
 #[test]
 fn a_record_starts_empty_and_holds_its_slots() {
     let r = controls_new(false);
-    let mut i = [EE_SCREENS_SEET_A_SCEN as i32, 3, 1, 0];
+    let mut i = [EE_SCREENS_SEET_A_LABEL as i32, 3, 1, 0];
     let mut f = [0.0; 4];
     // SAFETY: a live record; the slot ops' buffers
     unsafe {
-        assert_eq!(ee_screens_seet_slot(r as *mut c_void, false, EE_SCREENS_SEET_A_SCEN, 3), core::ptr::null_mut());
+        assert_eq!(ee_screens_seet_slot(r as *mut c_void, false, EE_SCREENS_SEET_A_LABEL, 3), core::ptr::null_mut());
         assert_eq!(seet(false, EE_SCREENS_SEET_OP_SLOT, [r, 0, 0x1234], &mut i, &mut f), Some(0));
-        assert_eq!(ee_screens_seet_slot(r as *mut c_void, false, EE_SCREENS_SEET_A_SCEN, 3) as usize, 0x1234);
+        assert_eq!(ee_screens_seet_slot(r as *mut c_void, false, EE_SCREENS_SEET_A_LABEL, 3) as usize, 0x1234);
         let mut out = 0usize;
         i[2] = 0;
         seet(false, EE_SCREENS_SEET_OP_SLOT, [r, 0, &mut out as *mut usize as usize], &mut i, &mut f);
         assert_eq!(out, 0x1234);
         // a member the record has not: nothing stored, NULL read
-        i = [EE_SCREENS_SEET_A_SCEN as i32, 4, 0, 0];
+        i = [EE_SCREENS_SEET_A_LABEL as i32, 13, 0, 0];
         seet(false, EE_SCREENS_SEET_OP_SLOT, [r, 0, &mut out as *mut usize as usize], &mut i, &mut f);
         assert_eq!(out, 0);
         controls_free(r, false);

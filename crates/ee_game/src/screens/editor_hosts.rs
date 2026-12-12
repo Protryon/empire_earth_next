@@ -454,38 +454,13 @@ pub(crate) fn seet(condition: bool, op: u32, p: [usize; 3], i: &mut [i32; 4], f:
                     .mCalamityClasses
                     .len() as i32
             }
-            _ => seet_op(condition, op, p, i)
-                .or_else(|| crate::screens::editor_more_direct::seet(condition, op, p, i, f))
-                .unwrap_or(0),
+            EE_SCREENS_SEET_OP_FORM_DISPLAY => {
+                let form = crate::screens::ui_objects::editor_form() as Cpp;
+                let c = direct::form_call(form, EeUiFormCall::ControlById, i[2] as u32 as isize, 0) as Cpp;
+                direct::control_call(c, EeUiControlCall::SetDisplayMode, i[3] as u32 as isize, 0);
+                0
+            }
+            _ => crate::screens::editor_more_direct::seet(condition, op, p, i, f).unwrap_or(0),
         }
     }
-}
-
-/// `EEUIShell::Op(control, op, a)`.
-fn shell_op(control: Cpp, op: u32, a: i64) -> i64 {
-    // SAFETY: no floats
-    unsafe { crate::screens::shells_ffi::ee_screens_shell_op_at(control, op, a, 0, core::ptr::null_mut()) }
-}
-
-/// The effect (`condition` false) or condition screen's shared ops on its controls p0 by array i0 and index i1 (were
-/// `SeetOp` cases): None for the C++ host's.
-fn seet_op(condition: bool, op: u32, p: [usize; 3], i: &[i32; 4]) -> Option<i32> {
-    use crate::screens::shells::*;
-    // SAFETY: the screen's live record p0 (or NULL)
-    let at = |a: u32, k: i32| unsafe {
-        crate::screens::editor_direct::ee_screens_seet_slot(p[0] as *mut c_void, condition, a, k as u32) as Cpp
-    };
-    let k = i[1];
-    match op {
-        EE_SCREENS_SEET_OP_SCEN_MODE => {
-            shell_op(at(EE_SCREENS_SEET_A_SCEN, k), EE_SCREENS_SKOP_SET_MODE, i[2] as i64);
-        }
-        EE_SCREENS_SEET_OP_FORM_DISPLAY => {
-            let form = crate::screens::ui_objects::editor_form() as Cpp;
-            let c = direct::form_call(form, EeUiFormCall::ControlById, i[2] as u32 as isize, 0) as Cpp;
-            direct::control_call(c, EeUiControlCall::SetDisplayMode, i[3] as u32 as isize, 0);
-        }
-        _ => return None,
-    }
-    Some(0)
 }

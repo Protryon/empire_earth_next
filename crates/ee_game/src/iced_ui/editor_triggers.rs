@@ -545,8 +545,6 @@ pub struct DetailControl {
 pub trait EditorTriggersHost {
     fn string(&mut self, id: u32) -> String;
     fn label_text(&mut self, control: u32) -> String;
-    fn list_lines(&mut self, control: u32) -> Vec<String>;
-    fn list_selection(&mut self, control: u32) -> Option<usize>;
     fn is_checked(&mut self, control: u32) -> bool;
     fn ui_hidden(&mut self) -> bool;
     fn toolbar(&mut self) -> crate::screens::editor_tscreen::TriggerToolbar {
@@ -652,6 +650,7 @@ pub struct Snapshot {
     pub action_palette: Vec<PaletteItem>,
     pub selected_action: Option<u32>,
     pub effect_props: Vec<PropertyRow>,
+    pub effect_target_pages: [u32; 4],
     // Object sub-screen state
     pub object_select_on_map: bool,
     pub object_props: Vec<PropertyRow>,
@@ -1038,10 +1037,12 @@ impl Snapshot {
                     });
                 }
             }
-            for (index, choice) in draft.effect_choices.iter().enumerate() {
+            for (id, choice) in
+                (CTL_EFFECT_ACTION_COMBO..).zip(draft.effect_choices.iter().chain(draft.effect_targets.choices.iter()))
+            {
                 let Some(rect) = choice.bounds else { continue };
                 detail_controls.push(DetailControl {
-                    id: CTL_EFFECT_ACTION_COMBO + index as u32,
+                    id,
                     kind: DetailControlKind::Combo,
                     rect: rect.map(|v| v as f32),
                     text: String::from_utf8_lossy(choice.text()).into_owned(),
@@ -1139,6 +1140,7 @@ impl Snapshot {
             action_palette,
             selected_action,
             effect_props,
+            effect_target_pages: draft.effect_targets.pages,
             object_select_on_map,
             object_props,
             selected_map_units,
@@ -1383,14 +1385,6 @@ fn append_object_labels(host: &mut impl EditorTriggersHost, controls: &mut Vec<D
 
 fn detect_active_sub(host: &mut impl EditorTriggersHost) -> TriggerSubScreen {
     host.active_sub_index().and_then(TriggerSubScreen::from_screen_index).unwrap_or(TriggerSubScreen::Triggers)
-}
-
-fn read_combo_row(host: &mut impl EditorTriggersHost, ids: (u32, u32, u32)) -> PropertyRow {
-    let (id, label_id, control) = ids;
-    let label = tr(host, label_id);
-    let options = host.list_lines(control);
-    let selected = host.list_selection(control).filter(|&i| i < options.len()).unwrap_or(0);
-    PropertyRow { id, label, value: PropertyValue::Cycle { options, selected } }
 }
 
 /// Reproduce the two visible clauses of each kind, including their original geometry.
@@ -1739,6 +1733,17 @@ fn read_effect_props(
     let amount = draft.effect_amount.value();
     let first = draft.effect_checks[0];
     let player = draft.effect_players[0];
+    let target_row = |host: &mut _, label, index: usize| {
+        let choice = &draft.effect_targets.choices[index];
+        PropertyRow {
+            id: 1,
+            label: tr(host, label),
+            value: PropertyValue::Cycle {
+                options: choice.lines.iter().map(|v| String::from_utf8_lossy(v).into_owned()).collect(),
+                selected: choice.selected.unwrap_or_default() as usize,
+            },
+        }
+    };
     let choice_row = |host: &mut _, label| {
         let choice = &draft.effect_choices[1];
         PropertyRow {
@@ -1760,7 +1765,7 @@ fn read_effect_props(
     };
     match ty {
         EffectType::Object => vec![
-            read_combo_row(host, (1, IDS_TAB_OBJECT, CTL_EFFECT_SCEN_COMBO)),
+            target_row(host, IDS_TAB_OBJECT, 1),
             PropertyRow {
                 id: 2,
                 label: tr(host, IDS_USE_AREA),
@@ -1833,7 +1838,7 @@ fn read_effect_props(
             },
         ],
         EffectType::Trigger => {
-            vec![read_combo_row(host, (1, IDS_TARGET_TRIGGER, CTL_EFFECT_SCEN_COMBO)), choice_row(host, IDS_STATE)]
+            vec![target_row(host, IDS_TARGET_TRIGGER, 0), choice_row(host, IDS_STATE)]
         }
     }
 }
@@ -1966,11 +1971,7 @@ pub enum Action {
     /// Dispatch a scenario editor screen event with `control` as the event's entity (`EE_SCREENS_SE_OP_ENTITY_ID`).
     ChooseEffectRadio(usize),
     SetObjectCategory(ObjectCategory, usize),
-    /// Select a scenario reference in the current effect.
-    SelectListLine {
-        control: u32,
-        line: u32,
-    },
+    SetEffectTarget(usize, usize),
     /// Trigger a toolkit control's `ButtonUp` on the live `EEUIFScenarioEditor` form.
     TriggerControl(u32),
     /// Write text into an edit box and optionally fire a commit event (e.g. `EE_SCREENS_SE_SELECT_NAME`).
@@ -2213,6 +2214,7 @@ impl EditorTriggersScreen {
         self.snapshot.action_palette = snapshot.action_palette;
         self.snapshot.selected_action = snapshot.selected_action;
         self.snapshot.effect_props = snapshot.effect_props;
+        self.snapshot.effect_target_pages = snapshot.effect_target_pages;
         self.snapshot.object_select_on_map = snapshot.object_select_on_map;
         self.snapshot.object_props = snapshot.object_props;
         self.snapshot.selected_map_units = snapshot.selected_map_units;
@@ -2450,7 +2452,10 @@ impl EditorTriggersScreen {
                 if matches!(control, 0x9ce..=0x9d1 | 0x9d4..=0x9d7) {
                     return vec![Action::EditClause(ClauseEdit::Select(control, line as u32))];
                 }
-                vec![Action::SelectListLine { control, line: line as u32 }]
+                if (CTL_EFFECT_SCEN_COMBO..=CTL_EFFECT_SCEN_COMBO + 3).contains(&control) {
+                    return vec![Action::SetEffectTarget((control - CTL_EFFECT_SCEN_COMBO) as usize, line)];
+                }
+                Vec::new()
             }
             Message::ClickDetailControl(control) => {
                 self.open_combo = None;
@@ -3416,6 +3421,9 @@ impl EditorTriggersScreen {
                         .on_press(Message::ToggleCombo(dc.id));
                     let page = match dc.id {
                         CTL_CONDITION_SCEN_COMBO => Some(0),
+                        id if (CTL_EFFECT_SCEN_COMBO..=CTL_EFFECT_SCEN_COMBO + 3).contains(&id) => {
+                            Some(self.snapshot.effect_target_pages[(id - CTL_EFFECT_SCEN_COMBO) as usize])
+                        }
                         0x9ce | 0x9cf => Some(1),
                         0x9d4 | 0x9d5 => Some(2),
                         0x847 => Some(4),

@@ -1281,7 +1281,6 @@ pub fn process_event(event: usize, control: usize) {
 #[repr(C)]
 pub struct EffControls {
     pub labels: [usize; 13],
-    pub scenario: [usize; 4],
     pub lists: [usize; 2],
 }
 

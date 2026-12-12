@@ -114,6 +114,20 @@ pub enum TriggerPlayer {
     Other,
 }
 
+/// The four named scenario references on the effects page. Several actions
+/// switch the same picker between an area and an object.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct EffectTargets {
+    pub choices: [EffectChoice; 4],
+    pub pages: [u32; 4],
+}
+
+impl Default for EffectTargets {
+    fn default() -> Self {
+        Self { choices: Default::default(), pages: [0, 3, 3, 4] }
+    }
+}
+
 /// The effect detail selectors display the first option until a line is selected.
 /// Only an explicit selection is written to the scenario. Automatic effect names
 /// use the original bytes even when the UI needs a lossy conversion.
@@ -310,6 +324,7 @@ pub struct TriggerDraft {
     pub chat: std::sync::Arc<[u8]>,
     /// Action, three plain parameters and two parameters that also refresh the generated name.
     pub effect_choices: [EffectChoice; 6],
+    pub effect_targets: EffectTargets,
     pub effect_players: [EffectPlayer; 2],
     pub condition_players: ConditionPlayers,
     pub choices: [ConditionChoice; 3],

@@ -661,11 +661,11 @@ fn control_text(name: &str, index: usize, control: usize) -> String {
 
 /// The condition's or effect's controls (display modes, labels, combos, sliders).
 pub fn controls_digest(condition: bool, out: &mut Vec<String>) {
-    let (labels, scenario, lists) = if condition {
-        (Vec::new(), Vec::new(), vec![])
+    let (labels, lists) = if condition {
+        (Vec::new(), vec![])
     } else {
         let t = x::effect_controls();
-        (t.labels.to_vec(), t.scenario.to_vec(), t.lists.to_vec())
+        (t.labels.to_vec(), t.lists.to_vec())
     };
     out.push(if condition { "  condition controls" } else { "  effect controls" }.into());
     for (i, &l) in labels.iter().enumerate() {
@@ -730,14 +730,17 @@ pub fn controls_digest(condition: bool, out: &mut Vec<String>) {
             out.push(format!("  scenario{i} mode=0 kind=0 lines=0 selection=none"));
         }
     }
-    for (i, &c) in scenario.iter().enumerate() {
-        out.push(format!(
-            "{} kind={} lines={} selection={}",
-            control_text("scenario", i, c),
-            x::shell_op(c, crate::screens::shells::EE_SCREENS_SKOP_MODE, 0, 0),
-            x::line_count(h(O::ComboList, c, &[]) as usize),
-            selection_text(sel(O::ComboSelection, c))
-        ));
+    if !condition {
+        let targets = &x::editor_snapshot().trigger_draft.effect_targets;
+        for (i, field) in targets.choices.iter().enumerate() {
+            out.push(format!(
+                "  scenario{i} mode={} kind={} lines={} selection={}",
+                u8::from(field.bounds.is_some()),
+                targets.pages[i],
+                field.lines.len(),
+                selection_text(field.selected)
+            ));
+        }
     }
     for (i, &l) in lists.iter().enumerate() {
         let mut s = format!("{} lines={}", control_text("list", i, l), x::line_count(l));

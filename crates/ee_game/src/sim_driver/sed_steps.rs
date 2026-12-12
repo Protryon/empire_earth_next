@@ -850,7 +850,7 @@ pub fn step(w: &[String]) -> Step {
             // ectl edit|edit2|text INDEX TEXT | player|scen|ecombo INDEX LINE: an effect control's text typed
             // ('_' a space) or its line set (the player picker's player, a scenario or effect combo box's line;
             // no event: the next Store reads them)
-            let t = x::effect_controls();
+            #[cfg(not(test))]
             let i = l(2) as usize;
             #[cfg(not(test))]
             let text = spaced(w.get(3));
@@ -890,7 +890,12 @@ pub fn step(w: &[String]) -> Step {
                     });
                 }
                 "scen" => {
-                    h(O::ComboSetSelection, t.scenario[i], &[l(3) as u32 as i64]);
+                    #[cfg(not(test))]
+                    crate::screens::editor_form_ffi::update_model(x::editor(), |m| {
+                        if let Some(choice) = m.trigger_draft.effect_targets.choices.get_mut(i) {
+                            choice.select(l(3) as u32);
+                        }
+                    });
                 }
                 _ => {
                     #[cfg(not(test))]

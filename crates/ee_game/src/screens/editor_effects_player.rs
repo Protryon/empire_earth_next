@@ -353,9 +353,7 @@ fn load_area_object<H: SeplHost + ?Sized>(
         c.check(radio + 1);
     }
     c.fill_area_object(label, scen, area);
-    let held = c.event_hold(SCEN, scen, T_SELECTION);
-    c.select(SCEN, scen, if area { which.0 } else { which.1 });
-    c.event_restore(SCEN, scen, T_SELECTION, held);
+    c.select_target(scen, if area { which.0 } else { which.1 });
 }
 
 /// "----" over an area/object combo box (`mLabels[k]`, 175 by 18).
@@ -380,7 +378,7 @@ fn camera<H: SeplHost + ?Sized>(c: &mut Fx<H>, slot: u32) {
         EE_SCREENS_SEET_STORE => {
             let area = c.radio_checked(0);
             c.e().mUsesLocationArea = area;
-            if let Some(s) = c.selection(SCEN, 1) {
+            if let Some(s) = c.target(1).selected {
                 if area {
                     c.e().mLocationArea = s as u32;
                 } else {
@@ -389,7 +387,7 @@ fn camera<H: SeplHost + ?Sized>(c: &mut Fx<H>, slot: u32) {
             }
             let area = c.radio_checked(2);
             c.e().mUsesTargetArea = area;
-            if let Some(s) = c.selection(SCEN, 2) {
+            if let Some(s) = c.target(2).selected {
                 if area {
                     c.e().mTargetArea = s as u32;
                 } else {
@@ -407,7 +405,7 @@ fn camera<H: SeplHost + ?Sized>(c: &mut Fx<H>, slot: u32) {
         }
         EE_SCREENS_SEET_HIDE => {
             c.hide(LABEL, 3);
-            c.hide(SCEN, 1);
+            c.hide_target(1);
             c.hide_radio(1);
             c.hide_radio(0);
             c.hide(LABEL, 5);
@@ -415,7 +413,7 @@ fn camera<H: SeplHost + ?Sized>(c: &mut Fx<H>, slot: u32) {
             c.hide_check(1);
             c.hide_check(0);
             c.hide(LABEL, 4);
-            c.hide(SCEN, 2);
+            c.hide_target(2);
             c.hide_radio(3);
             c.hide_radio(2);
             c.hide(SLIDER, 0);
@@ -451,11 +449,7 @@ fn camera<H: SeplHost + ?Sized>(c: &mut Fx<H>, slot: u32) {
             let y = c.radio_edge(1, 3) + 3.0;
             dashes(c, 3, 220.0, y);
             let y = c.bottom(LABEL, 3) + 1.0;
-            c.locate(SCEN, 1, 220.0, y);
-            c.width(SCEN, 1, 0xaf);
-            c.clear(SCEN, 1);
-            c.show(SCEN, 1);
-            c.event_null(SCEN, 1, T_SELECTION);
+            c.show_target(1, [220.0, y], 0xaf, None);
             player_below(c, 10.0, 690.0, 713.0);
             label(c, 5, IDS_MOVE_CAMERA, 220.0, 616.0, 175.0, 20.0);
             let x = c.right(LABEL, 5) + 5.0;
@@ -465,10 +459,7 @@ fn camera<H: SeplHost + ?Sized>(c: &mut Fx<H>, slot: u32) {
             let (x, y) = (c.right(LABEL, 5) + 5.0, c.radio_edge(3, 3) + 3.0);
             dashes(c, 4, x, y);
             let y = c.bottom(LABEL, 4) + 1.0;
-            c.locate(SCEN, 2, x, y);
-            c.width(SCEN, 2, 0xaf);
-            c.clear(SCEN, 2);
-            c.show(SCEN, 2);
+            c.show_target(2, [x, y], 0xaf, None);
             player_below(c, 10.0, 690.0, 713.0);
             let x = c.right(LABEL, 5) + 5.0;
             label(c, 6, IDS_FACE_CAMERA, x, 616.0, 175.0, 20.0);
@@ -510,7 +501,7 @@ fn flare<H: SeplHost + ?Sized>(c: &mut Fx<H>, slot: u32) {
         EE_SCREENS_SEET_STORE => {
             let area = c.radio_checked(0);
             c.e().mUsesLocationArea = area;
-            if let Some(s) = c.selection(SCEN, 1) {
+            if let Some(s) = c.target(1).selected {
                 if area {
                     c.e().mLocationArea = s as u32;
                 } else {
@@ -520,7 +511,7 @@ fn flare<H: SeplHost + ?Sized>(c: &mut Fx<H>, slot: u32) {
         }
         EE_SCREENS_SEET_HIDE => {
             c.hide(LABEL, 3);
-            c.hide(SCEN, 1);
+            c.hide_target(1);
             c.hide_radio(1);
             c.hide_radio(0);
             c.form_display(CONTROL_8, true);
@@ -539,11 +530,7 @@ fn flare<H: SeplHost + ?Sized>(c: &mut Fx<H>, slot: u32) {
             let x = c.radio_edge(1, 2) + 10.0;
             dashes(c, 3, x, 641.0);
             let y = c.bottom(LABEL, 3) + 1.0;
-            c.locate(SCEN, 1, x, y);
-            c.width(SCEN, 1, 0xaf);
-            c.clear(SCEN, 1);
-            c.show(SCEN, 1);
-            c.event_null(SCEN, 1, T_SELECTION);
+            c.show_target(1, [x, y], 0xaf, None);
             player_below(c, 220.0, 641.0, 666.0);
             c.form_display(CONTROL_8, false);
         }

@@ -344,12 +344,6 @@ impl editor_triggers::EditorTriggersHost for RealAuditHost {
     fn label_text(&mut self, _control: u32) -> String {
         "Victory Trigger".into()
     }
-    fn list_lines(&mut self, _control: u32) -> Vec<String> {
-        vec!["Trigger 1".into(), "Trigger 2".into()]
-    }
-    fn list_selection(&mut self, _control: u32) -> Option<usize> {
-        Some(0)
-    }
     fn ui_hidden(&mut self) -> bool {
         true
     }

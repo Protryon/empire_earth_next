@@ -16,8 +16,6 @@ const SIZE: Size = Size::new(1024.0, 768.0);
 struct FakeTriggersHost {
     strings: BTreeMap<u32, String>,
     labels: BTreeMap<u32, String>,
-    lists: BTreeMap<u32, Vec<String>>,
-    selections: BTreeMap<u32, usize>,
     visible: BTreeSet<u32>,
     checked: BTreeSet<u32>,
     object_mode: Option<ObjectMode>,
@@ -170,14 +168,6 @@ impl EditorTriggersHost for FakeTriggersHost {
         self.labels.get(&control).cloned().unwrap_or_default()
     }
 
-    fn list_lines(&mut self, control: u32) -> Vec<String> {
-        self.lists.get(&control).cloned().unwrap_or_default()
-    }
-
-    fn list_selection(&mut self, control: u32) -> Option<usize> {
-        self.selections.get(&control).copied()
-    }
-
     fn object_mode(&mut self) -> Option<ObjectMode> {
         self.object_mode
     }
@@ -237,6 +227,26 @@ fn check_snapshot(ui: &mut Simulator<'_, Message, Theme, Cpu>, name: &str) -> St
 // =====================================================================================================================
 // Level 1: Logic, Host Reads, Sub-Screen Metadata, Action Dispatch & 3D Pass-Through Hit Rects
 // =====================================================================================================================
+
+#[test]
+fn effect_area_target_routes_both_selection_and_jump_to_its_own_page() {
+    let mut h = FakeTriggersHost::sample();
+    h.active_sub = Some(2);
+    let targets = &mut h.draft.effect_targets;
+    targets.pages[1] = 4;
+    let target = &mut targets.choices[1];
+    target.lines = vec![b"Town".to_vec(), b"Harbor".to_vec()].into();
+    target.bounds = Some([405, 713, 580, 731]);
+    target.select(1);
+    let snapshot = Snapshot::read(&mut h);
+    let control = CTL_EFFECT_SCEN_COMBO + 1;
+    let field = snapshot.detail_controls.iter().find(|d| d.id == control).unwrap();
+    assert_eq!(field.text, "Harbor");
+    assert_eq!(field.selected, Some(1));
+    assert_eq!(snapshot.effect_target_pages, [0, 4, 3, 4]);
+    let mut screen = EditorTriggersScreen::new(synthetic_assets(), snapshot);
+    assert_eq!(screen.update(Message::SelectDetailCombo { control, line: 0 }), vec![Action::SetEffectTarget(1, 0)]);
+}
 
 #[test]
 fn effect_choice_defaults_to_the_first_caption_without_storing_a_selection() {
@@ -489,7 +499,6 @@ fn snapshot_reads_live_area_coords_hour_slider_status_and_string_table_labels() 
 
     // Selecting point mode before placing an anchor clears every flag. A stale combo must not override it.
     h.area_state = TriggerArea { mode: AreaMode::ContinentTile, ..Default::default() };
-    h.selections.insert(CTL_AREA_MODE_COMBO, 0);
     assert_eq!(Snapshot::read(&mut h).area_mode, AreaMode::ContinentTile);
 
     // Town-tile anchor mode

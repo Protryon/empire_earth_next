@@ -485,8 +485,6 @@ mod tests {
     struct Log {
         ops: Vec<(u32, [usize; 3], [i32; 4])>,
         effect: ee_sim::ids::ScenarioElementId,
-        /// a combo box's selection (`EE_SCREENS_SEET_OP_SELECTION`; none: 0)
-        picks: Option<i32>,
     }
 
     impl Drop for Log {
@@ -504,7 +502,6 @@ mod tests {
                     unsafe { *(p[2] as *mut usize) = self.effect.to_raw() as usize };
                     0
                 }
-                EE_SCREENS_SEET_OP_SELECTION => self.picks.unwrap_or(0),
                 EE_SCREENS_SEET_OP_RECT => {
                     *f = [0.0; 4];
                     0
@@ -519,7 +516,7 @@ mod tests {
         ee_sim::scenario::store::with_effect_mut(effect, |e| {
             e.mFields = EeScenarioEffectFields { mType: ty as u32, ..Default::default() };
         });
-        Log { ops: Vec::new(), effect, picks: None }
+        Log { ops: Vec::new(), effect }
     }
 
     fn effect_type(h: &Log) -> u32 {
@@ -573,7 +570,7 @@ mod tests {
         assert_eq!(h.ops[0].0, EE_SCREENS_SEET_OP_LIST);
         assert_eq!((h.ops[0].2[2], h.ops[0].2[3]), (EE_SCREENS_SEOB_SM_DELETE, 3));
         assert!(screen.types.model.lock().trigger_draft.effect_choices[5].bounds.is_none());
-        assert_eq!(h.ops.len(), 5);
+        assert_eq!(h.ops.len(), 4);
     }
 
     #[test]
@@ -604,7 +601,11 @@ mod tests {
         let mut h = log(3);
         screen.call(&mut h, 0, EE_SCREENS_SESC_ACTIVATE, 0);
         screen.types.model.lock().trigger_draft.effect_choices[5].select(3);
-        h.picks = Some(5);
+        {
+            let target = &mut screen.types.model.lock().trigger_draft.effect_targets.choices[0];
+            target.lines = vec![Vec::new(); 6].into();
+            target.select(5);
+        }
         screen.call(&mut h, 0, EE_SCREENS_SESC_CHANGE_ACTION, 0);
         let numbers = ee_sim::scenario::store::with_effect(h.effect, |e| e.mFields).unwrap();
         assert_eq!((numbers.mTrigger, numbers.mTriggerState, numbers.mType), (5, 3, 3));

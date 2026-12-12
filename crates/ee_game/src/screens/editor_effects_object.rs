@@ -50,7 +50,7 @@ impl ObjectTypes {
                     c.e().mObjectAction = s as u32;
                     self.family.current.set(s);
                 }
-                if let Some(s) = c.selection(SCEN, 1) {
+                if let Some(s) = c.target(1).selected {
                     c.e().mObject = s as u32;
                 }
                 self.sub(c, cur(), EE_SCREENS_SEET_HIDE);
@@ -61,7 +61,7 @@ impl ObjectTypes {
                 c.hide(LABEL, 1);
                 c.hide_choice(0);
                 c.hide(LABEL, 2);
-                c.hide(SCEN, 1);
+                c.hide_target(1);
                 self.sub(c, cur(), EE_SCREENS_SEET_HIDE);
             }
             EE_SCREENS_SEET_LOAD => {
@@ -70,18 +70,13 @@ impl ObjectTypes {
                 c.select_choice(0, action as u32);
                 self.sub(c, cur(), EE_SCREENS_SEET_SHOW);
                 let o = c.e().mObject;
-                c.select(SCEN, 1, o as u32);
+                c.select_target(1, o as u32);
                 self.sub(c, cur(), EE_SCREENS_SEET_LOAD);
             }
             EE_SCREENS_SEET_SHOW => {
                 show_actions(c, IDS_OBJECT_EFFECT, 300.0, IDS_TRIGGER_OBJECT_EFFECT_FIRST, IDS_CLASS_ATTRIBUTE);
                 label(c, 2, IDS_TRIGGER_SCREEN_TAB_OBJECT, 220.0, 641.0, 200.0, 20.0);
-                c.locate(SCEN, 1, 220.0, 666.0);
-                c.width(SCEN, 1, 200);
-                c.clear(SCEN, 1);
-                c.scen_mode(1, MODE_OBJECT);
-                c.fill_names(SCEN, 1, NAMES_OBJECTS, false);
-                c.show(SCEN, 1);
+                c.show_target(1, [220.0, 666.0], 200, Some((MODE_OBJECT, NAMES_OBJECTS)));
             }
             EE_SCREENS_SEET_UPDATE_NAME => self.update_name(c),
             _ => {}
@@ -98,7 +93,7 @@ impl ObjectTypes {
         let mut name = b"<".to_vec();
         name.extend_from_slice(first_word(&text));
         // the original reads an unset selection when there is none: no object then
-        let object = match c.selection(SCEN, 1).and_then(|s| c.object_name(s)) {
+        let object = match c.target(1).selected.and_then(|s| c.object_name(s)) {
             Some(n) => n,
             None => c.string(IDS_NONE),
         };
@@ -156,7 +151,7 @@ fn task<H: SeplHost + ?Sized>(c: &mut Fx<H>, actions: &RefCell<Vec<i32>>, area: 
     let (scen, combo) = if area { (3, 0) } else { (2, 1) };
     match slot {
         EE_SCREENS_SEET_STORE => {
-            if let Some(s) = c.selection(SCEN, scen) {
+            if let Some(s) = c.target(scen).selected {
                 if area {
                     c.e().mTaskArea = s as u32;
                 } else {
@@ -175,13 +170,13 @@ fn task<H: SeplHost + ?Sized>(c: &mut Fx<H>, actions: &RefCell<Vec<i32>>, area: 
             c.align(LABEL, 5, AL_LEFT);
             c.hide(LABEL, 3);
             c.hide(LABEL, 4);
-            c.hide(SCEN, scen);
+            c.hide_target(scen);
             c.hide_choice(combo + 4);
         }
         EE_SCREENS_SEET_LOAD => {
             let target = if area { c.e().mTaskArea } else { c.e().mTaskObject };
             let value = c.e().mTaskAction as i32;
-            c.select(SCEN, scen, target as u32);
+            c.select_target(scen, target as u32);
             let found = actions.borrow().iter().position(|&a| a == value);
             match found {
                 Some(p) => c.select_choice(combo + 4, p as u32),
@@ -198,13 +193,13 @@ fn task<H: SeplHost + ?Sized>(c: &mut Fx<H>, actions: &RefCell<Vec<i32>>, area: 
             let title = if area { IDS_AREA } else { IDS_TRIGGER_SCREEN_TAB_OBJECT };
             label(c, 3, title, x, 616.0, 200.0, 20.0);
             let y = c.bottom(LABEL, 3) + 5.0;
-            c.locate(SCEN, scen, x, y);
-            c.width(SCEN, scen, 200);
-            c.clear(SCEN, scen);
-            c.scen_mode(scen, if area { MODE_AREA } else { MODE_OBJECT });
-            c.fill_names(SCEN, scen, if area { NAMES_AREAS } else { NAMES_OBJECTS }, false);
-            c.show(SCEN, scen);
-            let y = c.bottom(SCEN, scen) + 10.0;
+            c.show_target(
+                scen,
+                [x, y],
+                200,
+                Some(if area { (MODE_AREA, NAMES_AREAS) } else { (MODE_OBJECT, NAMES_OBJECTS) }),
+            );
+            let y = c.target_rect(scen)[3] + 10.0;
             label(c, 4, IDS_ACTION, x, y, 200.0, 20.0);
             let y = c.bottom(LABEL, 4) + 5.0;
             let mut lines = Vec::new();
@@ -389,14 +384,14 @@ fn face_object<H: SeplHost + ?Sized>(c: &mut Fx<H>, slot: u32) {
             c.set_checked(0, snap);
         }
         EE_SCREENS_SEET_SHOW => {
-            let x = c.right(SCEN, 1) + 5.0;
+            let x = c.target_rect(1)[2] + 5.0;
             label(c, 3, IDS_DEGREES, x, 641.0, 100.0, 20.0);
-            let (x, y) = (c.right(SCEN, 1) + 5.0, c.top(SCEN, 1));
+            let (x, y) = (c.target_rect(1)[2] + 5.0, c.target_rect(1)[1]);
             c.set_amount(0);
             c.show_amount(x, y);
             let x = c.amount().rect()[2] + 50.0;
             label(c, 4, IDS_SNAP, x, 641.0, 100.0, 20.0);
-            let (x, y) = (c.amount().rect()[2] + 50.0, c.top(SCEN, 1));
+            let (x, y) = (c.amount().rect()[2] + 50.0, c.target_rect(1)[1]);
             c.show_check(0, None, x, y, 20);
         }
         _ => {}

@@ -142,7 +142,7 @@ fn media<H: SeplHost + ?Sized>(c: &mut Fx<H>, k: u32, slot: u32) {
         }
         // send dialogue (`EESETSETMediaSendDialog`)
         (2, EE_SCREENS_SEET_STORE) => {
-            if let Some(s) = c.selection(SCEN, 1) {
+            if let Some(s) = c.target(1).selected {
                 c.e().mObject = s as u32;
             }
             let p = c.player(0);
@@ -166,7 +166,7 @@ fn media<H: SeplHost + ?Sized>(c: &mut Fx<H>, k: u32, slot: u32) {
             c.hide_text(EffectText::Line);
             c.hide(LABEL, 5);
             c.hide(LABEL, 6);
-            c.hide(SCEN, 1);
+            c.hide_target(1);
             c.hide(SLIDER, 0);
             c.hide(LABEL, 7);
             c.hide(LABEL, 8);
@@ -178,7 +178,7 @@ fn media<H: SeplHost + ?Sized>(c: &mut Fx<H>, k: u32, slot: u32) {
             c.set_amount(d as i32);
             let message = c.effect_text(EE_SCREENS_SEET_S_MESSAGE);
             c.set_edit_text(EffectText::Dialogue, &message);
-            c.select_silent(SCEN, 1, o as u32);
+            c.select_target(1, o as u32);
             let file = c.effect_text(EE_SCREENS_SEET_S_FILE_NAME);
             c.set_edit_text(EffectText::Line, &file);
             c.set_slider(0, v.wrapping_add(1) as i32);
@@ -221,12 +221,7 @@ fn media<H: SeplHost + ?Sized>(c: &mut Fx<H>, k: u32, slot: u32) {
             c.show_amount(x, y);
             label(c, 6, IDS_TRIGGER_SCREEN_TAB_OBJECT, 10.0, 690.0, 200.0, 20.0);
             let y = c.bottom(LABEL, 6) + 2.0;
-            c.locate(SCEN, 1, 10.0, y);
-            c.width(SCEN, 1, 200);
-            c.clear(SCEN, 1);
-            c.scen_mode(1, MODE_OBJECT);
-            c.fill_names(SCEN, 1, NAMES_OBJECTS, false);
-            c.show(SCEN, 1);
+            c.show_target(1, [10.0, y], 200, Some((MODE_OBJECT, NAMES_OBJECTS)));
             c.form_display(CONTROL_8, false);
         }
         // send chat message (`EESETSETMediaSendMessage`)
@@ -634,7 +629,7 @@ impl AiTypes {
     fn military_group<H: SeplHost + ?Sized>(&self, c: &mut Fx<H>, slot: u32) {
         match slot {
             EE_SCREENS_SEET_STORE => {
-                let s = c.selection(SCEN, 1);
+                let s = c.target(1).selected;
                 let area = c.radio_checked(0);
                 c.e().mUsesTargetArea = area;
                 // the original stores an unset selection when there is none: kept then
@@ -655,7 +650,7 @@ impl AiTypes {
             EE_SCREENS_SEET_HIDE => {
                 c.hide_radio(0);
                 c.hide_radio(1);
-                c.hide(SCEN, 1);
+                c.hide_target(1);
                 c.hide(LABEL, 3);
                 c.hide_check(1);
                 c.hide_check(0);
@@ -673,9 +668,7 @@ impl AiTypes {
                 let area = e.mUsesTargetArea;
                 c.check(if area { 0 } else { 1 });
                 c.fill_scenario(3, 1, area);
-                let held = c.event_hold(SCEN, 1, T_SELECTION);
-                c.select(SCEN, 1, if area { e.mTargetArea as u32 } else { e.mTargetObject as u32 });
-                c.event_restore(SCEN, 1, T_SELECTION, held);
+                c.select_target(1, if area { e.mTargetArea as u32 } else { e.mTargetObject as u32 });
                 c.set_checked(0, e.mIsAttack);
                 c.set_checked(1, e.mUsesFavorites);
                 self.to_add.borrow_mut().clear();
@@ -708,10 +701,7 @@ impl AiTypes {
                 c.text(LABEL, 3, b"----");
                 c.show(LABEL, 3);
                 let y = c.bottom(LABEL, 3) + 3.0;
-                c.locate(SCEN, 1, x, y);
-                c.width(SCEN, 1, 175);
-                c.clear(SCEN, 1);
-                c.show(SCEN, 1);
+                c.show_target(1, [x, y], 175, None);
                 label(c, 4, IDS_OBJECTS_TO_ADD, 405.0, 616.0, 195.0, 20.0);
                 let x = c.right(LABEL, 4) + 1.0;
                 c.set_rect(LABEL, 5, x, 616.0, 195.0, 20.0);
@@ -974,7 +964,7 @@ impl AiTypes {
 fn military_target<H: SeplHost + ?Sized>(c: &mut Fx<H>, slot: u32) {
     match slot {
         EE_SCREENS_SEET_STORE => {
-            let s = c.selection(SCEN, 1);
+            let s = c.target(1).selected;
             let area = c.radio_checked(2);
             c.e().mUsesTargetArea = area;
             // the original stores an unset selection when there is none: kept then
@@ -994,18 +984,15 @@ fn military_target<H: SeplHost + ?Sized>(c: &mut Fx<H>, slot: u32) {
             for k in [0, 1, 3, 2, 4, 5] {
                 c.hide_radio(k);
             }
-            c.hide(SCEN, 1);
+            c.hide_target(1);
             c.hide(LABEL, 3);
         }
         EE_SCREENS_SEET_LOAD => {
             let e = *c.e();
-            let held = c.event_hold(SCEN, 1, T_SELECTION);
             let area = e.mUsesTargetArea;
             c.check(if area { 2 } else { 3 });
             c.fill_scenario(3, 1, area);
-            c.select(SCEN, 1, if area { e.mTargetArea as u32 } else { e.mTargetObject as u32 });
-            c.scen_mode(1, if area { MODE_AREA } else { MODE_OBJECT });
-            c.event_restore(SCEN, 1, T_SELECTION, held);
+            c.select_target(1, if area { e.mTargetArea as u32 } else { e.mTargetObject as u32 });
             c.check(if e.mIsAddTarget { 0 } else { 1 });
             c.check(if e.mIsAttack { 4 } else { 5 });
             c.bind_pair(2, RadioAction::Scenario);
@@ -1027,10 +1014,7 @@ fn military_target<H: SeplHost + ?Sized>(c: &mut Fx<H>, slot: u32) {
             c.text(LABEL, 3, b"----");
             c.show(LABEL, 3);
             let y = c.bottom(LABEL, 3) + 3.0;
-            c.locate(SCEN, 1, 405.0, y);
-            c.width(SCEN, 1, 0xaf);
-            c.clear(SCEN, 1);
-            c.show(SCEN, 1);
+            c.show_target(1, [405.0, y], 0xaf, None);
         }
         _ => {}
     }
@@ -1040,27 +1024,22 @@ fn military_target<H: SeplHost + ?Sized>(c: &mut Fx<H>, slot: u32) {
 fn build_object<H: SeplHost + ?Sized>(c: &mut Fx<H>, slot: u32) {
     match slot {
         EE_SCREENS_SEET_STORE => {
-            if let Some(s) = c.selection(SCEN, 1) {
+            if let Some(s) = c.target(1).selected {
                 c.e().mTargetObject = s as u32;
             }
         }
         EE_SCREENS_SEET_HIDE => {
             c.hide(LABEL, 3);
-            c.hide(SCEN, 1);
+            c.hide_target(1);
         }
         EE_SCREENS_SEET_LOAD => {
             let o = c.e().mTargetObject;
-            c.select_silent(SCEN, 1, o as u32);
+            c.select_target(1, o as u32);
         }
         EE_SCREENS_SEET_SHOW => {
             label(c, 3, IDS_TRIGGER_SCREEN_TAB_OBJECT, 405.0, 641.0, 200.0, 20.0);
             let y = c.bottom(LABEL, 3) + 3.0;
-            c.locate(SCEN, 1, 405.0, y);
-            c.width(SCEN, 1, 200);
-            c.scen_mode(1, MODE_OBJECT);
-            c.clear(SCEN, 1);
-            c.fill_names(SCEN, 1, NAMES_OBJECTS, true);
-            c.show(SCEN, 1);
+            c.show_target(1, [405.0, y], 200, Some((MODE_OBJECT, NAMES_OBJECTS)));
         }
         _ => {}
     }

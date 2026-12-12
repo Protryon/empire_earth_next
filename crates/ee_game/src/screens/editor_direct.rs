@@ -22,8 +22,7 @@ use crate::screens::hud_direct::{atoi, label_set_long, label_set_text, label_tex
 type Member = (u32, usize, usize);
 
 /// Effect fields still backed by editor controls.
-const EFFECT: [Member; 3] =
-    [(EE_SCREENS_SEET_A_LABEL, 0, 13), (EE_SCREENS_SEET_A_SCEN, 13, 4), (EE_SCREENS_SEET_A_LIST, 17, 2)];
+const EFFECT: [Member; 2] = [(EE_SCREENS_SEET_A_LABEL, 0, 13), (EE_SCREENS_SEET_A_LIST, 13, 2)];
 
 /// The slot number of the member `a`, `k` (`None`: the record has no such member, or the index is past its array).
 pub fn slot_index(condition: bool, a: u32, k: u32) -> Option<usize> {
@@ -245,45 +244,13 @@ pub unsafe fn seet(condition: bool, op: u32, p: [usize; 3], i: &mut [i32; 4], f:
             unsafe { write(p[2], i[3], &line) }
         }
         EE_SCREENS_SEET_OP_TEXT_INT => atoi(&label_text(at())),
-        EE_SCREENS_SEET_OP_WIDTH => {
-            let w = i[2] as u32 as isize;
-            direct::combo_call(at(), EeUiComboCall::ChangeWidth, w, 0);
-            0
-        }
         EE_SCREENS_SEET_OP_CLEAR => {
-            if a == EE_SCREENS_SEET_A_LIST {
-                direct::list_op(at(), EeUiOp::ListDeleteAll, 0, 0, 0);
-            } else {
-                direct::combo_call(at(), EeUiComboCall::DeleteAllEntries, 0, 0);
-            }
+            direct::list_op(at(), EeUiOp::ListDeleteAll, 0, 0, 0);
             0
         }
         EE_SCREENS_SEET_OP_APPEND => {
             // SAFETY: p2 holds i2 bytes.
             list_append(at(), &unsafe { bytes(p[2], i[2]) });
-            0
-        }
-        EE_SCREENS_SEET_OP_SELECTION => direct::combo_call(at(), EeUiComboCall::Selection, 0, 0).unwrap_or(-1) as i32,
-        EE_SCREENS_SEET_OP_SET_SELECTION => {
-            direct::combo_call(at(), EeUiComboCall::SetCurrentSelection, i[2] as u32 as u32 as isize, 0);
-            0
-        }
-        EE_SCREENS_SEET_OP_EVENT_HOLD => {
-            let c = at();
-            let trigger = i[2] as u32 as isize;
-            let event = direct::control_call(c, EeUiControlCall::TriggerEvent, trigger, 0);
-            if event != 0 {
-                direct::control_virtual(c, EeUiOp::FormEventCall, event, 2, &mut [0.0; 4]);
-                direct::control_call(c, EeUiControlCall::SetTrigger, trigger, 0);
-            }
-            // SAFETY: p2 is the out word
-            unsafe { *(p[2] as *mut usize) = event as usize };
-            0
-        }
-        EE_SCREENS_SEET_OP_EVENT_RESTORE => {
-            let c = at();
-            direct::control_call(c, EeUiControlCall::SetTrigger, i[2] as u32 as isize, p[1] as isize);
-            direct::control_virtual(c, EeUiOp::FormEventCall, p[1] as isize, 1, &mut [0.0; 4]);
             0
         }
         EE_SCREENS_SEET_OP_EVENT_NULL => {

@@ -519,30 +519,6 @@ pub fn seet(x: &mut Trgx, condition: bool, op: u32, p: [usize; 3], i: &mut [i32;
             st(x, EE_SCREENS_SEETX_YELLOW, [c, 0, 0], [array as i32, 0, 0, 0]);
             0
         }
-        EE_SCREENS_SEET_OP_FILL_NAMES => {
-            let combo = combo_at(x, p[0], condition, a as u32, k);
-            if i[3] != 0 {
-                st(x, EE_SCREENS_SEETX_NAMES_CLEAR, [0; 3], [NAMES_OWN, 0, 0, 0]);
-                st(x, EE_SCREENS_SEETX_NAMES_GET, [0; 3], [NAMES_OWN, i[2], 0, 0]);
-                st(x, EE_SCREENS_SEETX_COMBO_APPEND_NAMES, [combo, 0, 0], [NAMES_OWN, 0, 0, 0]);
-            } else {
-                let names = names(x, NAMES_OWN, i[2] as u32);
-                combo_append_all(x, combo, &names);
-            }
-            0
-        }
-        EE_SCREENS_SEET_OP_FILL_AREA_OBJECT => {
-            let label = at(x, EE_SCREENS_SEET_A_LABEL, i[2]);
-            let combo = at(x, EE_SCREENS_SEET_A_SCEN, k);
-            fill_area_object(x, label, combo, i[3] != 0);
-            0
-        }
-        EE_SCREENS_SEET_OP_FILL_SCENARIO => {
-            let combo = at(x, EE_SCREENS_SEET_A_SCEN, k);
-            let label = at(x, EE_SCREENS_SEET_A_LABEL, i[2]);
-            fill_scenario(x, combo, label, i[3] != 0);
-            0
-        }
         EE_SCREENS_SEET_OP_LIST_OPACITY => {
             let list = at(x, EE_SCREENS_SEET_A_LIST, k);
             stf(x, EE_SCREENS_SEETX_LIST_BG_OPACITY, [list, 0, 0], [0; 4], *f);
@@ -738,15 +714,6 @@ pub fn seet(x: &mut Trgx, condition: bool, op: u32, p: [usize; 3], i: &mut [i32;
 /// The controls record's member `a`, `k` (`SeetC::At`).
 fn slot(x: &mut Trgx, controls: usize, condition: bool, a: u32, k: i32) -> usize {
     find(x, EE_SCREENS_TRGX_R_SLOT, controls, 0, [condition as i32, a as i32, k, 0])
-}
-
-/// `SeetC::Combo`: the control of array `a` when it holds combo boxes, else none.
-fn combo_at(x: &mut Trgx, controls: usize, condition: bool, a: u32, k: i32) -> usize {
-    if a == EE_SCREENS_SEET_A_SCEN {
-        slot(x, controls, condition, a, k)
-    } else {
-        0
-    }
 }
 
 /// `SeetBytes`' input: the `n` bytes at `p`.

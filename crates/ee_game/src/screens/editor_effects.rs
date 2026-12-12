@@ -38,8 +38,6 @@ pub(crate) const EE_SCREENS_SEET_EFFECT_SLOTS: usize = {
 pub const EE_SCREENS_SEET_A_LABEL: u32 = 0;
 /// `mEffectComboBoxes` (`EESETSEComboBox`).
 /// `mScenarioComboBoxes` (`EESETSEScenarioComboBox`).
-pub const EE_SCREENS_SEET_A_SCEN: u32 = 4;
-
 pub(crate) use crate::screens::editor_tscreen::EffectText;
 pub const EE_SCREENS_SEET_A_SLIDER: u32 = 9;
 /// `mPlayers` (`EESETSUICBPlayer`).
@@ -67,35 +65,16 @@ pub const EE_SCREENS_SEET_OP_NUMBER: u32 = 8;
 pub const EE_SCREENS_SEET_OP_LIST_DATA: u32 = 11;
 /// -> the label's first line as an integer (`GetTextAsInt(0)`).
 pub const EE_SCREENS_SEET_OP_TEXT_INT: u32 = 12;
-/// The control's width changed to i2 (`ChangeWidth`).
-pub const EE_SCREENS_SEET_OP_WIDTH: u32 = 13;
 
-/// Clear a combo or list, or append the i2 bytes at p2 to a list.
+/// Clear a list or append the i2 bytes at p2 to a list.
 pub const EE_SCREENS_SEET_OP_CLEAR: u32 = 15;
 pub const EE_SCREENS_SEET_OP_APPEND: u32 = 17;
-/// -> the combo box's selection (-1 when `GetCurrentSelection` fails) / set to i2.
-pub const EE_SCREENS_SEET_OP_SELECTION: u32 = 18;
-pub const EE_SCREENS_SEET_OP_SET_SELECTION: u32 = 19;
-/// The control's trigger i2's event held off: referenced and removed, its handle (NULL: none) into p2's first word
-/// / the held event p1 set back and released.
-pub const EE_SCREENS_SEET_OP_EVENT_HOLD: u32 = 20;
-pub const EE_SCREENS_SEET_OP_EVENT_RESTORE: u32 = 79;
 /// The control's trigger i2's event removed / set to the event p1.
 pub const EE_SCREENS_SEET_OP_EVENT_NULL: u32 = 22;
 pub const EE_SCREENS_SEET_OP_EVENT_SET: u32 = 23;
 /// The list box's text is yellow and transparent.
 pub const EE_SCREENS_SEET_OP_YELLOW: u32 = 28;
 /// The combo box's text font set to `gU531930`.
-/// The scenario combo box's kind set to i2 (`mMode`, `kSETriggerScreen*`).
-pub const EE_SCREENS_SEET_OP_SCEN_MODE: u32 = 40;
-/// The combo box given the scenario's names of the kind i2 (`EE_SCENARIO_NAMES_*`) line by line (i3 = 0) or as one
-/// array (`AppendStringArray`).
-pub const EE_SCREENS_SEET_OP_FILL_NAMES: u32 = 41;
-/// The label i2 and the scenario combo box (the index) refilled with the areas (i3) or the objects:
-/// `FillAreaObjectComboBox` / `FillScenarioComboBox`; the label i2 and the combo box (the index):
-/// `FillPlaceComboBox`.
-pub const EE_SCREENS_SEET_OP_FILL_AREA_OBJECT: u32 = 42;
-pub const EE_SCREENS_SEET_OP_FILL_SCENARIO: u32 = 43;
 /// The list box's and its scroll bar's background opacity set to f0.
 pub const EE_SCREENS_SEET_OP_LIST_OPACITY: u32 = 45;
 /// The i2 bytes at p2 inserted as the list box's line i3 / its line i2 deleted.
@@ -214,13 +193,11 @@ pub const EE_SCREENS_SEET_UPDATE_NAME: u32 = 6;
 // ---- shared values
 
 pub(crate) const LABEL: u32 = EE_SCREENS_SEET_A_LABEL;
-pub(crate) const SCEN: u32 = EE_SCREENS_SEET_A_SCEN;
 
 pub(crate) const SLIDER: u32 = EE_SCREENS_SEET_A_SLIDER;
 pub(crate) const LIST: u32 = EE_SCREENS_SEET_A_LIST;
 
 /// `kControlTriggerRangeChanged`, `Checked`, `SelectionChanged`, `ButtonUp`.
-pub(crate) const T_SELECTION: i32 = 0x3eb;
 pub(crate) const T_BUTTON_UP: i32 = 0x3f0;
 
 /// `kTextAlignLeft`, `Center`, `Right`.
@@ -243,7 +220,6 @@ pub(crate) const CONTROL_8: i32 = 8;
 
 /// The screen events (`EE_SCREENS_SE_*`) and the editor events (`kSEE*`) the types make.
 pub(crate) use crate::screens::editor_events::EE_SCREENS_SEE_CAMG_MODIFY_OBJECT;
-pub(crate) use crate::screens::scenario_editor::EE_SCREENS_SE_CHANGE_EFFECT_ACTION;
 
 pub(crate) use crate::screens::editor_effects_ids::*;
 
@@ -413,10 +389,6 @@ impl<H: SeplHost + ?Sized, F> Fx<'_, H, F> {
     pub(crate) fn text_int(&mut self, a: u32, k: u32) -> i32 {
         self.op(EE_SCREENS_SEET_OP_TEXT_INT, a, k, 0, 0)
     }
-    pub(crate) fn width(&mut self, a: u32, k: u32, w: i32) {
-        self.op(EE_SCREENS_SEET_OP_WIDTH, a, k, w, 0);
-    }
-
     pub(crate) fn clear(&mut self, a: u32, k: u32) {
         self.op(EE_SCREENS_SEET_OP_CLEAR, a, k, 0, 0);
     }
@@ -427,37 +399,6 @@ impl<H: SeplHost + ?Sized, F> Fx<'_, H, F> {
             [a as i32, k as i32, text.len() as i32, 0],
             [0.0; 4],
         );
-    }
-    /// `GetCurrentSelection`: `None` when it fails.
-    pub(crate) fn selection(&mut self, a: u32, k: u32) -> Option<u32> {
-        let s = self.op(EE_SCREENS_SEET_OP_SELECTION, a, k, 0, 0);
-        (s >= 0).then_some(s as u32)
-    }
-    pub(crate) fn select(&mut self, a: u32, k: u32, line: u32) {
-        self.op(EE_SCREENS_SEET_OP_SET_SELECTION, a, k, line as i32, 0);
-    }
-    /// The selection set with the combo box's selection-changed event held off (referenced, removed, restored).
-    pub(crate) fn select_silent(&mut self, a: u32, k: u32, line: u32) {
-        let held = self.event_hold(a, k, T_SELECTION);
-        self.select(a, k, line);
-        self.event_restore(a, k, T_SELECTION, held);
-    }
-    /// The control's trigger's event held off: referenced and removed (0: there was none).
-    pub(crate) fn event_hold(&mut self, a: u32, k: u32, trigger: i32) -> usize {
-        let mut out = 0usize;
-        self.call(
-            EE_SCREENS_SEET_OP_EVENT_HOLD,
-            [0, &mut out as *mut usize as usize],
-            [a as i32, k as i32, trigger, 0],
-            [0.0; 4],
-        );
-        out
-    }
-    /// A held event set back and released (none: nothing).
-    pub(crate) fn event_restore(&mut self, a: u32, k: u32, trigger: i32, held: usize) {
-        if held != 0 {
-            self.call(EE_SCREENS_SEET_OP_EVENT_RESTORE, [held, 0], [a as i32, k as i32, trigger, 0], [0.0; 4]);
-        }
     }
     pub(crate) fn event_null(&mut self, a: u32, k: u32, trigger: i32) {
         self.op(EE_SCREENS_SEET_OP_EVENT_NULL, a, k, trigger, 0);
@@ -504,7 +445,7 @@ impl<H: SeplHost + ?Sized, F> Fx<'_, H, F> {
             }
             RadioAction::Scenario => {
                 self.fill_scenario(3, 1, first);
-                self.select(SCEN, 1, 0);
+                self.select_target(1, 0);
             }
             RadioAction::Camera => {
                 let pair = (k / 2) as u32;
@@ -610,19 +551,48 @@ impl<H: SeplHost + ?Sized, F> Fx<'_, H, F> {
     pub(crate) fn player_rect(&self, k: usize) -> [f32; 4] {
         self.model.lock().trigger_draft.effect_players[k].rect()
     }
-    pub(crate) fn scen_mode(&mut self, k: u32, mode: i32) {
-        self.op(EE_SCREENS_SEET_OP_SCEN_MODE, SCEN, k, mode, 0);
+    pub(crate) fn target(&self, k: u32) -> crate::screens::editor_tscreen::EffectChoice {
+        self.model.lock().trigger_draft.effect_targets.choices[k as usize].clone()
     }
-    pub(crate) fn fill_names(&mut self, a: u32, k: u32, kind: i32, as_array: bool) {
-        self.op(EE_SCREENS_SEET_OP_FILL_NAMES, a, k, kind, as_array as i32);
+    pub(crate) fn target_rect(&self, k: u32) -> [f32; 4] {
+        self.target(k).bounds.unwrap_or_default().map(|v| v as f32)
     }
-    /// `FillAreaObjectComboBox(mLabels[label], mScenarioComboBoxes[scen], areas)`.
+    pub(crate) fn show_target(&mut self, k: u32, origin: [f32; 2], width: i32, source: Option<(i32, i32)>) {
+        let [x, y] = origin.map(|v| v as i32);
+        let lines = source.map_or_else(Vec::new, |(_, kind)| self.names(kind));
+        let targets = &mut self.model.lock().trigger_draft.effect_targets;
+        if let Some((mode, _)) = source {
+            targets.pages[k as usize] = mode as u32;
+        }
+        targets.choices[k as usize] = crate::screens::editor_tscreen::EffectChoice {
+            lines: lines.into(),
+            selected: None,
+            bounds: Some([x, y, x + width, y + 18]),
+        };
+    }
+    pub(crate) fn hide_target(&self, k: u32) {
+        self.model.lock().trigger_draft.effect_targets.choices[k as usize].bounds = None;
+    }
+    pub(crate) fn select_target(&self, k: u32, line: u32) {
+        self.model.lock().trigger_draft.effect_targets.choices[k as usize].select(line);
+    }
     pub(crate) fn fill_area_object(&mut self, label: u32, scen: u32, areas: bool) {
-        self.op(EE_SCREENS_SEET_OP_FILL_AREA_OBJECT, SCEN, scen, label as i32, areas as i32);
+        self.fill_scenario(label, scen, areas);
+        self.select_target(scen, 0);
     }
-    /// `FillScenarioComboBox(mScenarioComboBoxes[scen], mLabels[label], areas)`.
     pub(crate) fn fill_scenario(&mut self, label: u32, scen: u32, areas: bool) {
-        self.op(EE_SCREENS_SEET_OP_FILL_SCENARIO, SCEN, scen, label as i32, areas as i32);
+        let (title, mode, kind) = if areas {
+            (IDS_AREA, MODE_AREA, NAMES_AREAS)
+        } else {
+            (IDS_TRIGGER_SCREEN_TAB_OBJECT, MODE_OBJECT, NAMES_OBJECTS)
+        };
+        self.text_id(LABEL, label, title);
+        let names = self.names(kind);
+        let targets = &mut self.model.lock().trigger_draft.effect_targets;
+        targets.pages[scen as usize] = mode as u32;
+        let field = &mut targets.choices[scen as usize];
+        field.lines = names.into();
+        field.selected = None;
     }
     /// `FillPlaceComboBox(areas, mLabels[label], mComboBoxes[combo])`.
     pub(crate) fn fill_place(&mut self, label: u32, combo: u32, areas: bool) {
@@ -663,9 +633,6 @@ impl<H: SeplHost + ?Sized, F> Fx<'_, H, F> {
             [f[0], f[1], 0.0, 0.0],
         );
         out
-    }
-    pub(crate) fn screen_event(&mut self, code: u32) -> usize {
-        self.event_new(EE_SCREENS_SEET_EV_SCREEN, [code as i32, 0, 0], [0.0; 2], 0)
     }
     pub(crate) fn release(&mut self, event: usize) {
         self.call(EE_SCREENS_SEET_OP_EVENT_RELEASE, [event, 0], [0; 4], [0.0; 4]);
@@ -934,7 +901,7 @@ fn trigger<H: SeplHost + ?Sized>(c: &mut Fx<H>, slot: u32) {
             c.set_effect_text(EE_SCREENS_SEET_S_NAME, &name);
         }
         EE_SCREENS_SEET_STORE => {
-            if let Some(s) = c.selection(SCEN, 0) {
+            if let Some(s) = c.target(0).selected {
                 c.e().mTrigger = s as u32;
             }
             if let Some(s) = c.choice(5).selected {
@@ -944,27 +911,19 @@ fn trigger<H: SeplHost + ?Sized>(c: &mut Fx<H>, slot: u32) {
         EE_SCREENS_SEET_HIDE => {
             c.hide(LABEL, 2);
             c.hide(LABEL, 0);
-            c.hide(SCEN, 0);
+            c.hide_target(0);
             c.hide(LABEL, 1);
             c.hide_choice(5);
         }
         EE_SCREENS_SEET_LOAD => {
             let (t, s) = (c.e().mTrigger, c.e().mTriggerState);
-            c.select_silent(SCEN, 0, t as u32);
+            c.select_target(0, t as u32);
             c.select_choice(5, s as u32);
         }
         EE_SCREENS_SEET_SHOW => {
             label(c, 2, IDS_TRIGGER_EFFECT, 4.0, 616.0, 206.0, 20.0);
             label(c, 0, IDS_TRIGGER_SCREEN_TAB_TRIGGER, 10.0, 641.0, 200.0, 20.0);
-            c.locate(SCEN, 0, 10.0, 666.0);
-            c.width(SCEN, 0, 200);
-            c.clear(SCEN, 0);
-            c.scen_mode(0, MODE_TRIGGER);
-            c.fill_names(SCEN, 0, NAMES_TRIGGERS, false);
-            c.show(SCEN, 0);
-            let ev = c.screen_event(EE_SCREENS_SE_CHANGE_EFFECT_ACTION);
-            c.event_set(SCEN, 0, T_SELECTION, ev);
-            c.release(ev);
+            c.show_target(0, [10.0, 666.0], 200, Some((MODE_TRIGGER, NAMES_TRIGGERS)));
             let x = c.right(LABEL, 0) + 10.0;
             label(c, 1, IDS_STATE, x, 641.0, 200.0, 20.0);
             c.show_choice_ids(5, [x, 666.0], 200, IDS_TRIGGER_SWITCH_STATE_FIRST..=IDS_NOT_FIRED);

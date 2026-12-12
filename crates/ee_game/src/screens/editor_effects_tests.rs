@@ -15,7 +15,6 @@ struct Mock {
     model: crate::screens::editor_form::SharedEditorModel,
     log: Vec<(u32, [i32; 4], Vec<u8>)>,
     rects: HashMap<(i32, i32), [f32; 4]>,
-    selections: HashMap<(i32, i32), i32>,
     effect_texts: HashMap<i32, Vec<u8>>,
     events: HashMap<(i32, i32, i32), usize>,
     next_event: usize,
@@ -58,11 +57,8 @@ impl SeplHost for Mock {
                 0
             }
             EE_SCREENS_SEET_OP_LIST_DATA => write(p[2], i[3], format!("line{}", i[2]).as_bytes()),
-            EE_SCREENS_SEET_OP_SELECTION => *self.selections.get(&key).unwrap_or(&-1),
-            EE_SCREENS_SEET_OP_SET_SELECTION => {
-                self.selections.insert(key, i[2]);
-                0
-            }
+            EE_SCREENS_SEET_OP_NAMES => 5,
+            EE_SCREENS_SEET_OP_NAME => write(p[2], i[1], format!("Entry{}", i[2]).as_bytes()),
             EE_SCREENS_SEET_OP_EVENT_NEW => {
                 self.next_event += 1;
                 unsafe { *(p[2] as *mut usize) = self.next_event };
@@ -74,15 +70,6 @@ impl SeplHost for Mock {
             }
             EE_SCREENS_SEET_OP_EVENT_NULL => {
                 self.events.remove(&(i[0], i[1], i[2]));
-                0
-            }
-            EE_SCREENS_SEET_OP_EVENT_HOLD => {
-                let e = self.events.remove(&(i[0], i[1], i[2])).unwrap_or(0);
-                unsafe { *(p[2] as *mut usize) = e };
-                0
-            }
-            EE_SCREENS_SEET_OP_EVENT_RESTORE => {
-                self.events.insert((i[0], i[1], i[2]), p[1]);
                 0
             }
             EE_SCREENS_SEET_OP_STRING => write(p[2], i[1], format!("S{}", i[2]).as_bytes()),
@@ -144,7 +131,10 @@ fn trigger_store_keeps_fields_without_a_selection() {
     let (mut m, mut e) =
         (Mock::default(), EeScenarioEffectFields { mTrigger: 7, mTriggerState: 2, ..Default::default() });
     let types = run(&mut m, &mut e, EffectTypes::new);
-    m.selections.insert((SCEN as i32, 0), 4);
+    run(&mut m, &mut e, |c| {
+        types.call(c, 3, EE_SCREENS_SEET_SHOW);
+        c.select_target(0, 4);
+    });
     run(&mut m, &mut e, |c| types.call(c, 3, EE_SCREENS_SEET_STORE));
     assert_eq!((e.mTrigger, e.mTriggerState), (4, 2));
 }
@@ -362,23 +352,12 @@ fn effect_pairs_refill_the_matching_selector_only_on_a_change() {
         c.hide_radio(1);
         c.choose_radio(1);
     });
-    let recorded: Vec<_> = m
-        .log
-        .iter()
-        .filter_map(|(op, args, _)| {
-            matches!(*op, EE_SCREENS_SEET_OP_FILL_SCENARIO | EE_SCREENS_SEET_OP_FILL_AREA_OBJECT)
-                .then_some((*op, args[1], args[2], args[3]))
-        })
-        .collect();
-    assert_eq!(
-        recorded,
-        [
-            (EE_SCREENS_SEET_OP_FILL_AREA_OBJECT, 1, 3, 1),
-            (EE_SCREENS_SEET_OP_FILL_AREA_OBJECT, 2, 4, 0),
-            (EE_SCREENS_SEET_OP_FILL_SCENARIO, 1, 3, 0),
-            (EE_SCREENS_SEET_OP_FILL_SCENARIO, 1, 3, 1)
-        ]
-    );
+    let kinds: Vec<_> = ops(&m, EE_SCREENS_SEET_OP_NAMES).iter().map(|i| i[2]).collect();
+    assert_eq!(kinds, [NAMES_AREAS, NAMES_OBJECTS, NAMES_OBJECTS, NAMES_AREAS]);
+    let targets = m.model.lock().trigger_draft.effect_targets.clone();
+    assert_eq!(targets.pages, [0, 4, 3, 4]);
+    assert_eq!(targets.choices[1].selected, Some(0));
+    assert_eq!(targets.choices[2].selected, Some(0));
     assert!(m.model.lock().trigger_draft.effect_radios[0].checked);
 }
 

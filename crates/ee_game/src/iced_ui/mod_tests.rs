@@ -544,12 +544,6 @@ fn probed_editor_state_reports_rendered_tab_and_trigger_sub_independently_of_too
         fn label_text(&mut self, _control: u32) -> String {
             String::new()
         }
-        fn list_lines(&mut self, _control: u32) -> Vec<String> {
-            Vec::new()
-        }
-        fn list_selection(&mut self, _control: u32) -> Option<usize> {
-            None
-        }
         fn ui_hidden(&mut self) -> bool {
             false
         }
@@ -696,12 +690,6 @@ fn render_time_font_audit_rejects_unknown_families_and_passes_real_screens() {
         fn label_text(&mut self, _control: u32) -> String {
             "Sample".into()
         }
-        fn list_lines(&mut self, _control: u32) -> Vec<String> {
-            vec!["Trigger 1".into()]
-        }
-        fn list_selection(&mut self, _control: u32) -> Option<usize> {
-            Some(0)
-        }
         fn ui_hidden(&mut self) -> bool {
             true
         }
@@ -807,12 +795,6 @@ fn every_iced_screen_string_id_resolves_in_real_string_table() {
         }
         fn label_text(&mut self, _control: u32) -> String {
             String::new()
-        }
-        fn list_lines(&mut self, _control: u32) -> Vec<String> {
-            Vec::new()
-        }
-        fn list_selection(&mut self, _control: u32) -> Option<usize> {
-            None
         }
         fn ui_hidden(&mut self) -> bool {
             false

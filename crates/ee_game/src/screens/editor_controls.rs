@@ -1,11 +1,10 @@
 //! The effect screen's remaining controls. The maker stores them in the shared effect
 //! table in constructor order. Each group starts hidden and is freed in destructor order.
 
-use crate::screens::editor_effects::{EE_SCREENS_SEET_A_LABEL, EE_SCREENS_SEET_A_LIST, EE_SCREENS_SEET_A_SCEN};
-use crate::screens::editor_object::EE_SCREENS_SEPL_COMBO_SCENARIO;
+use crate::screens::editor_effects::{EE_SCREENS_SEET_A_LABEL, EE_SCREENS_SEET_A_LIST};
 use crate::screens::editor_players::{
-    display, EeScreensSeplCtl, Maker, SeplHost, EE_SCREENS_SEPL_FG, EE_SCREENS_SEPL_LABEL, EE_SCREENS_SEPL_LIST_COMBO,
-    EE_SCREENS_SEPL_OP_DELETE, EE_SCREENS_SEPL_UNIT_LIST,
+    display, EeScreensSeplCtl, Maker, SeplHost, EE_SCREENS_SEPL_FG, EE_SCREENS_SEPL_LABEL, EE_SCREENS_SEPL_OP_DELETE,
+    EE_SCREENS_SEPL_UNIT_LIST,
 };
 
 /// The control slot i0, i1 (array, index) of the controls p0: its handle into p2's first word, or (i2 = 1) set to
@@ -15,10 +14,6 @@ pub const EE_SCREENS_SEET_OP_SLOT: u32 = 94;
 /// The maker's list kind (`EeScreensSeplCtl::extra[0]` of an `EE_SCREENS_SEPL_UNIT_LIST`): a `UILBString` with the
 /// constructor's flag set and a border of 2 (the effect controls' two lists).
 pub const EE_SCREENS_SEPL_LIST_EFFECT: i32 = 4;
-
-/// `kSETriggerScreenTrigger`, `kSETriggerScreenCondition`, `kSETriggerScreenEffect` (a scenario combo box's
-/// screen and mode).
-const SCREEN_EFFECT: i32 = 2;
 
 /// The effect screen's group on the trigger form.
 const GROUP_EFFECT: u32 = 13;
@@ -46,34 +41,12 @@ fn label(id: u32, group: u32) -> EeScreensSeplCtl {
         .group(group)
 }
 
-/// A combo box of the kind `kind`, `w` wide (no lines, a border of 2, its list always dirty).
-fn combo(kind: i32, id: u32, w: f32, group: u32) -> EeScreensSeplCtl {
-    EeScreensSeplCtl::new(EE_SCREENS_SEPL_LIST_COMBO, id, 0.0, 0.0, w, 20.0)
-        .bg(1.0)
-        .bg2(BG)
-        .flags(EE_SCREENS_SEPL_FG)
-        .extra([kind, 0, 2, 1])
-        .group(group)
-}
-
-/// A scenario combo box of the screen `screen` listing the mode `mode`.
-fn scenario(id: u32, screen: i32, mode: u32, group: u32) -> EeScreensSeplCtl {
-    let mut c = combo(EE_SCREENS_SEPL_COMBO_SCENARIO, id, 290.0, group);
-    c.number = screen;
-    c.string = mode;
-    c
-}
-
-/// The remaining 13 labels, four scenario choices and two
-/// lists (group 13).
+/// The remaining 13 labels and two lists (group 13).
 pub fn effect_controls() -> Vec<ControlSlot> {
     let g = GROUP_EFFECT;
     let mut t = Vec::new();
     t.extend((0..13).map(|k| slot(EE_SCREENS_SEET_A_LABEL, k, label(0x96a + k, g))));
-    t.last_mut().unwrap().skip = 8; // Model-owned checkboxes and six choices (189..196).
-    let modes = [0u32, 3, 3, 4];
-    t.extend((0..4).map(|k| slot(EE_SCREENS_SEET_A_SCEN, k, scenario(0x99d + k, SCREEN_EFFECT, modes[k as usize], g))));
-    t.last_mut().unwrap().skip = 22; // Keep indices 201..222 for model fields.
+    t.last_mut().unwrap().skip = 34; // Model-owned fields at indices 189..222.
     t.extend((0..2).map(|k| {
         let c = EeScreensSeplCtl::new(EE_SCREENS_SEPL_UNIT_LIST, 0x9bf + k, 0.0, 0.0, 150.0, 150.0)
             .bg(BG)
@@ -86,8 +59,7 @@ pub fn effect_controls() -> Vec<ControlSlot> {
 }
 
 /// `EESETSEffectControls`' destructor's order: (array, count).
-pub const EFFECT_DELETE_ORDER: [(u32, u32); 3] =
-    [(EE_SCREENS_SEET_A_LABEL, 13), (EE_SCREENS_SEET_A_SCEN, 4), (EE_SCREENS_SEET_A_LIST, 2)];
+pub const EFFECT_DELETE_ORDER: [(u32, u32); 2] = [(EE_SCREENS_SEET_A_LABEL, 13), (EE_SCREENS_SEET_A_LIST, 2)];
 
 fn slot_get<H: SeplHost + ?Sized>(h: &mut H, controls: usize, a: u32, k: u32) -> usize {
     let mut out = 0usize;
@@ -147,11 +119,9 @@ mod tests {
     #[test]
     fn effect_table_reserves_the_old_radio_and_edit_indices() {
         let t = effect_controls();
-        assert_eq!(t.len(), 13 + 4 + 2);
-        let scen: Vec<u32> = t.iter().filter(|s| s.a == EE_SCREENS_SEET_A_SCEN).map(|s| s.c.string).collect();
-        assert_eq!(scen, vec![0, 3, 3, 4]);
-        assert!(!t.iter().any(|s| (0x9a6..=0x9a9).contains(&s.c.id)));
-        assert_eq!(t.iter().find(|s| s.c.id == 0x9a0).unwrap().skip, 22);
+        assert_eq!(t.len(), 15);
+        assert_eq!(t[12].skip, 34);
+        assert_eq!(t[13].c.id, 0x9bf);
         let n: u32 = EFFECT_DELETE_ORDER.iter().map(|o| o.1).sum();
         assert_eq!(n as usize, t.len());
     }
