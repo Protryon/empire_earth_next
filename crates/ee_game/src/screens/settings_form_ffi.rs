@@ -55,6 +55,10 @@ pub(crate) fn dispatch(_host: &mut Form, event: u32) -> Option<i32> {
     let mut host = Form(core::ptr::null_mut(), core::ptr::null_mut());
     let result = crate::screens::settings_form::dispatch(&mut host, &SETTINGS, event);
     run_fired(&mut host);
+    if event == EE_SCREENS_GS_RESTORE_YES {
+        crate::iced_ui::settings::defaults_restored(&mut host, is_in_game());
+        crate::screens::uit_direct::mm_redraw_all();
+    }
     result
 }
 
@@ -237,6 +241,10 @@ impl SettingsHost for Form {
     fn list_append(&mut self, control: u32, text: &[u8]) {
         // only the settings form had it: the model's
         crate::iced_ui::with_settings(|m| m.control(control).append(text));
+    }
+    fn output_devices(&mut self) -> Vec<Vec<u8>> {
+        // port_show_audio fills the combo once. A later system query can have a different device order.
+        SETTINGS.lock().unwrap_or_else(|e| e.into_inner()).output_devices.clone()
     }
     fn combo_data(&mut self, control: u32, line: u32) -> Vec<u8> {
         if let Some(text) = model(self, |m| m.control(control).lines.get(line as usize).cloned().unwrap_or_default()) {
