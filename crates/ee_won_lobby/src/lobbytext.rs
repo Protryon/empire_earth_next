@@ -46,16 +46,6 @@ fn compare(a: isize, b: isize) -> isize {
     ee_won_core::guistring::compare(&units(a), &units(b)) as isize
 }
 
-/// `a.findNoCase(b, 0)` of two texts.
-pub(crate) fn find_no_case(a: isize, b: isize) -> isize {
-    ee_won_core::guistring::find_no_case(&units(a), &units(b), 0, &ee_won_net::chat::CrtChat) as isize
-}
-
-/// `a.CompareNoCase(b)` of two texts.
-pub(crate) fn compare_no_case(a: isize, b: isize) -> isize {
-    ee_won_core::guistring::compare_no_case(&units(a), &units(b), &ee_won_net::chat::CrtChat) as isize
-}
-
 /// Resource string `row`'s text (`gLobbyResources[row].mString`, read in place).
 pub(crate) fn res(row: isize) -> isize {
     crate::resource::string_data(row as usize)

@@ -97,12 +97,6 @@ DIRECT_OR_REPLAY = {
     """,  # Async account flows, typed documents, model prompts and the ping op's own timer and send.
     "EeWonEeGameOp": "ClientName SyncPlayer SyncOption TeamChanged LobbyEvent",  # Staging reads model fields.
     "EeWonEeXferOp": "WaitForWrite Send TimeLeft",  # SocketBody owns the socket and timeout.
-    "EeWonEeGlueOp": """
-        ItemGame FindDialog SetColor DrawText TextWidth FontHeight ListFontHeight ComboClear ComboAddMapType
-        LobbyRun GfxTextWidthHeld ResInit ResAllocGameOptions ResAllocPlayerOptions ResAllocColorButton
-        ResAllocFileDialog ResAllocConnectDialog ResAddMusic ResAddLoader ResDone FindConnectDialog
-        FindFileDialog StringLength StringUnitAt
-    """,  # Replay drawing and resource setup. The game reads string units directly.
     "EeWonRunOp": "BroadcastLobbyEvent",  # Exit and ping notifications for legacy listeners.
 }
 
