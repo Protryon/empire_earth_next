@@ -3671,7 +3671,7 @@ impl<'a> WonInternetLobbyView<'a> {
             [11.0, 412.0 + dy, 756.0 + dx, 655.0],
             tab_bg,
             size,
-            container(scrollable(lines).width(Length::Fill).height(Length::Fill))
+            container(scrollable(lines).anchor_bottom().width(Length::Fill).height(Length::Fill))
                 .padding([4.0 * sy, 6.0 * sx])
                 .width(Length::Fill)
                 .height(Length::Fill),
@@ -4250,7 +4250,7 @@ impl<'a> WonInternetLobbyView<'a> {
 
         let log_box: Element<'a, Message, R> = Stack::with_children(vec![
             Element::from(SunkenFrame3D { thickness: 1.0, fill: None }),
-            container(scrollable(lines).width(Length::Fill).height(Length::Fill))
+            container(scrollable(lines).anchor_bottom().width(Length::Fill).height(Length::Fill))
                 .padding([4.0 * sy, 6.0 * sx])
                 .width(Length::Fill)
                 .height(Length::Fill)

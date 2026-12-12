@@ -685,7 +685,12 @@ fn host_launch_and_kick_interactive_simulator() {
     let host = WonStagingScreen::new(Assets::synthetic(), sample_host_snapshot(false, true));
     let mut ui = simulator(&host, SIZE_1024);
 
-    ui.click("Kick").expect("Kick button on slot 1");
+    // The roster also has a Kick button, disabled until its own row is selected.
+    let mut renderer = Cpu::new(iced_core::Font::DEFAULT, iced_core::Pixels(16.0));
+    let probes = ee_iced::probe::probe(host.view::<Cpu>(SIZE_1024), SIZE_1024, &mut renderer);
+    let center = probes.iter().find(|p| p.key == "ws_slot_kick_1").unwrap().bounds.center();
+    ui.point_at(center);
+    ui.simulate(ee_iced::events::click_at(center));
     ui.click("Start Game").expect("Start Game button");
 
     let msgs: Vec<Message> = ui.into_messages().collect();
@@ -1075,4 +1080,106 @@ fn commands_dispatch_separately_and_use_the_staging_chat_template() {
     assert_eq!(emote.display(&s.snapshot.texts).0, "Caesar waves");
     emote.is_team = true;
     assert_eq!(emote.display(&s.snapshot.texts).0, "Caesar waves");
+}
+
+#[test]
+fn overflow_keeps_the_newest_messages_and_join_decisions_visible() {
+    theme::load_test_fonts();
+    let mut snap = sample_host_snapshot(false, true);
+    snap.internet = true;
+    snap.active_tab = StagingTab::TeamChat;
+    snap.chat = (0..120)
+        .map(|n| ChatEntry {
+            sender: "Caesar".into(),
+            text: format!("message {n}"),
+            is_team: n % 2 == 1,
+            ..Default::default()
+        })
+        .collect();
+    snap.join_requests.push(JoinRequest { key: 13, player: "Ada".into(), comment: "Team 1".into() });
+    let path = std::env::temp_dir().join(format!("ee-staging-overflow-{}", std::process::id()));
+    let file = path.with_file_name(format!("ee-staging-overflow-{}-tiny-skia.sha256", std::process::id()));
+    let _ = std::fs::remove_file(&file);
+    let matches = |snap: &Snapshot| {
+        let screen = WonStagingScreen::new(Assets::synthetic(), snap.clone());
+        let mut ui = simulator(&screen, SIZE_800);
+        ui.snapshot(&Theme::Dark).unwrap().matches_hash(&path).unwrap()
+    };
+    assert!(matches(&snap));
+    snap.chat[0].text = "old game".into();
+    snap.chat[1].text = "old team".into();
+    assert!(matches(&snap));
+    for i in [118, 119] {
+        let old = std::mem::replace(&mut snap.chat[i].text, "latest".into());
+        assert!(!matches(&snap), "the newest line {i} must be visible");
+        snap.chat[i].text = old;
+    }
+    snap.join_requests[0].player = "Lin".into();
+    assert!(!matches(&snap));
+    std::fs::remove_file(file).unwrap();
+}
+
+#[test]
+fn roster_kick_requires_a_current_explicit_selection() {
+    use ee_won_lobby::lanview::ClientId;
+    theme::load_test_fonts();
+    let mut snap = sample_host_snapshot(false, true);
+    let peer = WhisperTarget { id: ClientId(7), name: "Scipio".into(), user_id: 37 };
+    snap.slots[2].kind =
+        SlotKind::Human { player_id: peer.id.0, name: peer.name.clone(), ping_ms: 0, is_host: false, is_local: false };
+    snap.chat_peers.push(peer.clone());
+    for size in [SIZE_800, SIZE_1024] {
+        let mut screen = WonStagingScreen::new(Assets::synthetic(), snap.clone());
+        let click = |s: &WonStagingScreen, key: &str| {
+            let mut renderer = Cpu::new(iced_core::Font::DEFAULT, iced_core::Pixels(16.0));
+            let probes = ee_iced::probe::probe(s.view::<Cpu>(size), size, &mut renderer);
+            let center = probes.iter().find(|p| p.key == key).unwrap().bounds.center();
+            let mut ui = simulator(s, size);
+            ui.point_at(center);
+            ui.simulate(ee_iced::events::click_at(center));
+            ui.into_messages().collect::<Vec<_>>()
+        };
+        assert!(click(&screen, "ws_user_kick").is_empty());
+        screen.update(click(&screen, "ws_user_0").pop().unwrap());
+        assert!(click(&screen, "ws_user_kick").is_empty());
+        let mut selected = click(&screen, "ws_user_2");
+        assert_eq!(selected, [Message::SelectUser(peer.clone())]);
+        screen.update(selected.pop().unwrap());
+        screen.refresh_snapshot(snap.clone());
+        let mut kick = click(&screen, "ws_user_kick");
+        assert_eq!(kick, [Message::KickSelected(peer.clone())]);
+        let mut replaced = snap.clone();
+        replaced.chat_peers[0].user_id += 1;
+        screen.refresh_snapshot(replaced);
+        assert!(screen.update(kick.pop().unwrap()).is_empty());
+        assert!(click(&screen, "ws_user_kick").is_empty());
+        screen.refresh_snapshot(snap.clone());
+        screen.update(click(&screen, "ws_user_2").pop().unwrap());
+        assert_eq!(
+            screen.update(click(&screen, "ws_user_kick").pop().unwrap()),
+            [Action::KickPlayer { player_id: 7, ban: false }]
+        );
+        assert_eq!(screen.snapshot().slots[1], snap.slots[1]);
+        assert!(click(&screen, "ws_user_kick").is_empty());
+    }
+}
+
+#[test]
+fn roster_and_team_controls_clear_the_native_banner() {
+    theme::load_test_fonts();
+    for size in [SIZE_800, SIZE_1024] {
+        for tab in [StagingTab::GameOptions, StagingTab::TeamChat] {
+            let mut snap = sample_host_snapshot(false, true);
+            snap.active_tab = tab;
+            let screen = WonStagingScreen::new(Assets::synthetic(), snap);
+            let floor = screen.assets.won.layout.root.tab_bg[3] + size.height - DESIGN.height;
+            let mut renderer = Cpu::new(iced_core::Font::DEFAULT, iced_core::Pixels(16.0));
+            let probes = ee_iced::probe::probe(screen.view::<Cpu>(size), size, &mut renderer);
+            for p in probes.iter().filter(|p| {
+                p.key.starts_with("ws_obs_") || p.key.starts_with("ws_slot_") || p.key.starts_with("ws_team_chat_")
+            }) {
+                assert!(p.bounds.y + p.bounds.height <= floor, "{} overlaps the footer at {size:?}", p.key);
+            }
+        }
+    }
 }
