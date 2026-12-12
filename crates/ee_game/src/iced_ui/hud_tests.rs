@@ -842,8 +842,8 @@ fn command_click_uses_captured_shift_and_hit_test() {
     use crate::screens::status_button::{
         self, ButtonHost, EE_SCREENS_SB_OP_CAN_PRODUCE, EE_SCREENS_SB_OP_CLASS_LAND_BUILDING,
         EE_SCREENS_SB_OP_CLASS_PRESENT, EE_SCREENS_SB_OP_IS_COMMAND, EE_SCREENS_SB_OP_MOUSE_INSIDE,
-        EE_SCREENS_SB_OP_NODE_CLASS, EE_SCREENS_SB_OP_NODE_KIND, EE_SCREENS_SB_OP_SEND, EE_SCREENS_SB_OP_SHIFT,
-        EE_SCREENS_SB_SEND_REMOVE, EE_SCREENS_SB_SEND_RESEARCH,
+        EE_SCREENS_SB_OP_NODE_CLASS, EE_SCREENS_SB_OP_NODE_KIND, EE_SCREENS_SB_OP_RELEASE_MOUSE, EE_SCREENS_SB_OP_SEND,
+        EE_SCREENS_SB_OP_SHIFT, EE_SCREENS_SB_SEND_REMOVE, EE_SCREENS_SB_SEND_RESEARCH,
     };
 
     struct MockUnitTrainHost {
@@ -866,7 +866,7 @@ fn command_click_uses_captured_shift_and_hit_test() {
                 EE_SCREENS_SB_OP_NODE_CLASS => 7,
                 EE_SCREENS_SB_OP_CLASS_PRESENT => 1,
                 EE_SCREENS_SB_OP_CLASS_LAND_BUILDING => 0,
-                EE_SCREENS_SB_OP_MOUSE_INSIDE => panic!("iced already hit-tested the command"),
+                EE_SCREENS_SB_OP_MOUSE_INSIDE | EE_SCREENS_SB_OP_RELEASE_MOUSE => panic!("iced owns the pointer"),
                 EE_SCREENS_SB_OP_SHIFT => self.live_shift as i64,
                 EE_SCREENS_SB_OP_CAN_PRODUCE => {
                     self.can_produce_counts.push(a);
@@ -1096,7 +1096,9 @@ fn right_click_on_a_market_command_preserves_shift_without_toolkit_redispatch() 
                 EE_SCREENS_SB_OP_IS_COMMAND | EE_SCREENS_SB_OP_CAN_AFFORD_TRADE => 1,
                 EE_SCREENS_SB_OP_BUTTON => 0x5dc,
                 EE_SCREENS_SB_OP_DECODE_TRADE => 3,
-                EE_SCREENS_SB_OP_BUTTON_UP | EE_SCREENS_SB_OP_SHIFT => panic!("command must use captured shift"),
+                EE_SCREENS_SB_OP_BUTTON_UP | EE_SCREENS_SB_OP_SHIFT | EE_SCREENS_SB_OP_RELEASE_MOUSE => {
+                    panic!("iced owns the pointer and modifiers")
+                }
                 EE_SCREENS_SB_OP_SEND => {
                     self.0.push((a, b, c));
                     0

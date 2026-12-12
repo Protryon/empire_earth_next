@@ -139,7 +139,6 @@ fn hud_improvements_buy_and_sell_without_a_second_pointer_hit_test() {
             op(EE_SCREENS_UP_OP_SOUND, SOUND_PRESS, 0, 0),
             op(EE_SCREENS_UP_OP_UPGRADE, 11, 1, 0),
             help(),
-            op(EE_SCREENS_UP_OP_PRESSED, 0, 0, 0),
         ],
     );
     run(true, vec![game(), group(), unit(), op(EE_SCREENS_UP_OP_UPGRADE, 11, 0, 0), help()]);
