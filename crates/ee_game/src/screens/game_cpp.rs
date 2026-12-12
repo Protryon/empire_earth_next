@@ -1,12 +1,5 @@
-//! The one-statement C++ shims the UI lane's moved host cases call (UI lane round 7: "calling C++ from Rust is
-//! fine"). Each shim is an `extern "C"` function of ONE statement in the host's own C++ file (`ee_screenscpp_*`, the
-//! lane's files): a call on a C++ object of another lane (a form's backgrounds, a texture, the communications, the
-//! campaign managers, the file specs), no logic. The logic that called them is Rust's (`game_calls.rs` and the
-//! other `*_calls.rs` modules), generic over [`Cpp`] so that its tests run on [`Fake`], which logs every call.
-//!
-//! [`shims!`] makes, from one list, the trait, the FFI implementation ([`Ffi`], absent from a test binary) and the
-//! fake. A shim's arguments are plain numbers, pointers (`usize`), [`EeScreensShimText`] (bytes handed in) and
-//! [`EeScreensShimOut`] (a text the shim appends to with `ee_screens_shim_out`).
+//! Screen host calls. The production implementation dispatches directly to Rust functions.
+//! Tests use a recording fake generated from the same list of signatures.
 
 use core::ffi::c_void;
 use core::fmt;
@@ -107,7 +100,7 @@ pub unsafe fn ee_screens_shim_out(out: *mut c_void, text: *const u8, length: usi
 
 /// A shim's argument type (only the fake asks it).
 #[cfg_attr(not(test), allow(dead_code))]
-pub(crate) trait ShimArg: Copy + fmt::Debug {
+pub(crate) trait ShimArg: Sized + fmt::Debug {
     /// The fake's part of the call (an out text gets the fake's next text for the shim).
     #[cfg(test)]
     fn fake(self, _name: &'static str, _fake: &mut Fake) {}
@@ -117,6 +110,33 @@ macro_rules! plain_args {
     ($($t:ty),*) => { $(impl ShimArg for $t {})* };
 }
 plain_args!(u8, u32, i32, u64, i64, usize, isize, f32, bool, EeScreensShimText);
+
+impl ShimArg for &mut Vec<u8> {
+    #[cfg(test)]
+    fn fake(self, name: &'static str, fake: &mut Fake) {
+        if let Some(queue) = fake.texts.get_mut(name).filter(|q| !q.is_empty()) {
+            self.extend(queue.remove(0));
+        }
+    }
+}
+
+impl ShimArg for &mut u32 {
+    #[cfg(test)]
+    fn fake(self, name: &'static str, fake: &mut Fake) {
+        if let Some(queue) = fake.outs.get_mut(name).filter(|q| !q.is_empty()) {
+            *self = queue.remove(0) as u32;
+        }
+    }
+}
+
+impl ShimArg for &mut i32 {
+    #[cfg(test)]
+    fn fake(self, name: &'static str, fake: &mut Fake) {
+        if let Some(queue) = fake.outs.get_mut(name).filter(|q| !q.is_empty()) {
+            *self = queue.remove(0) as i32;
+        }
+    }
+}
 
 impl ShimArg for EeScreensShimOut {
     #[cfg(test)]
@@ -330,40 +350,9 @@ recorded_calls! {
     fn dlg_pressed(button: usize) -> bool;
 }
 
-/// The FFI implementation of [`Cpp`]: the shims themselves.
+/// The production screen host.
 #[cfg(not(test))]
 pub(crate) struct Ffi;
-
-/// One shim's FFI declaration: a C++ shim's symbol (one name), or nothing for a call Rust answers itself (a path:
-/// `civ_direct::name`).
-#[cfg(not(test))]
-macro_rules! shim_extern {
-    ([$sym:ident] ($($arg:ident : $ty:ty),*) $(-> $ret:ty)?) => {
-        extern "C" {
-            pub fn $sym($($arg: $ty),*) $(-> $ret)?;
-        }
-    };
-    ([$($path:ident)::+] ($($arg:ident : $ty:ty),*) $(-> $ret:ty)?) => {};
-}
-
-/// One shim's FFI call: the C++ shim, or the Rust function that answers it (a path: the same arguments and answer,
-/// made on the Rust objects directly; civ_direct.rs).
-#[cfg(not(test))]
-macro_rules! shim_call {
-    ([$sym:ident] ($($arg:ident),*)) => {
-        // SAFETY: the shim's own contract: the pointers the moved logic hands it are the C++ host's live objects,
-        // as the C++ case had them
-        unsafe { sys::$sym($($arg),*) }
-    };
-    ([$($path:ident)::+] ($($arg:ident),*)) => {
-        // SAFETY: as the shims': some of the Rust functions are the former shims, their pointer arguments the
-        // live objects the moved logic hands them
-        #[allow(unused_unsafe)]
-        unsafe {
-            $($path)::+($($arg),*)
-        }
-    };
-}
 
 #[cfg(not(test))]
 use crate::gamecpp::persist_parts;
@@ -432,8 +421,7 @@ use crate::screens::uit_world;
 
 macro_rules! shims {
     ($( fn $name:ident ( $($arg:ident : $ty:ty),* ) $(-> $ret:ty)? = $($sym:ident)::+ ; )*) => {
-        /// The C++ shims (one statement each; some are only the FFI hosts', absent from a test binary), and the
-        /// calls Rust answers itself (`= module::name`; the tests' fake records both alike).
+        /// The screen operations shared by the game and its recording fake.
         #[allow(clippy::too_many_arguments)]
         #[cfg_attr(test, allow(dead_code))]
         pub(crate) trait Cpp {
@@ -441,16 +429,9 @@ macro_rules! shims {
         }
 
         #[cfg(not(test))]
-        mod sys {
-            #[allow(unused_imports)]
-            use super::*;
-            $( shim_extern!([$($sym)::+] ($($arg: $ty),*) $(-> $ret)?); )*
-        }
-
-        #[cfg(not(test))]
         impl Cpp for Ffi {
             $( fn $name(&mut self, $($arg: $ty),*) $(-> $ret)? {
-                shim_call!([$($sym)::+] ($($arg),*))
+                $($sym)::+($($arg),*)
             } )*
         }
 
@@ -876,7 +857,7 @@ shims! {
     fn gate_preview_at_mouse(direction: EeScreensShimLongOut) = ui15a_direct::gate_preview_at_mouse;
     fn mf_wall_start_x(rec: usize) -> f32 = uit_direct::mf_wall_start_x;
     fn mf_wall_start_y(rec: usize) -> f32 = uit_direct::mf_wall_start_y;
-    fn team_wonder_countdown(team: u32, value: EeScreensShimULongOut) -> usize = crate::gamecpp::teams::ee_screenscpp_team_wonder_countdown;
+    fn team_wonder_countdown(team: u32, value: &mut u32) -> usize = crate::gamecpp::teams::ee_screenscpp_team_wonder_countdown;
     fn mf_info_set_text(rec: usize) = tk_direct::mf_info_set_text;
     fn mf_info_unit_type(rec: usize) -> u32 = uit_direct::mf_info_unit_type;
     fn unit_class_count() -> u32 = ui14a_direct::unit_class_count;
@@ -1261,9 +1242,9 @@ shims! {
     fn gt_player(index: u32) -> usize = es_direct::gt_player;
     fn gt_player_name_of(player: usize, out: EeScreensShimOut) = es_direct::gt_player_name_of;
     fn gt_player_civilization(player: usize, out: EeScreensShimOut) = es_direct::gt_player_civilization;
-    fn gt_world_campaign_name(out: EeScreensShimOut) = crate::gamecpp::stats_history::ee_screenscpp_gt_world_campaign_name;
+    fn gt_world_campaign_name(out: &mut Vec<u8>) = crate::gamecpp::stats_history::ee_screenscpp_gt_world_campaign_name;
     fn gt_record_count() -> u32 = crate::gamecpp::stats_history::ee_screenscpp_gt_record_count;
-    fn gt_record_name(index: u32, out: EeScreensShimOut) = crate::gamecpp::stats_history::ee_screenscpp_gt_record_name;
+    fn gt_record_name(index: u32, out: &mut Vec<u8>) = crate::gamecpp::stats_history::ee_screenscpp_gt_record_name;
     fn gt_map_type(options: usize, out: EeScreensShimOut) = es_direct::gt_map_type;
     // EEUICCommandUnits.cpp's (command_units_calls.rs)
     // EEScreens.cpp's lobby (lobby_calls.rs)
@@ -2107,7 +2088,7 @@ shims! {
     fn ael_strength(effect: usize) -> i64 = crate::screens::area_effect_ffi::ee_screens_ae_strength;
     fn ael_remove(list: usize, effect: usize) = ae_direct::ael_remove;
     fn ael_add(list: usize, effect: usize) = ae_direct::ael_add;
-    fn ael_modify(effect: usize, kind: i64, value: usize, out: usize) -> bool = crate::screens::area_effect_ffi::ee_screens_ae_modify;
+    fn ael_modify(effect: usize, kind: i32, value: i32, out: &mut i32) -> bool = crate::screens::area_effect_ffi::ee_screens_ae_modify;
     fn ael_show_on(effect: usize, unit: usize) = crate::screens::area_effect_ffi::ee_screens_ae_show_on;
     fn ael_mark_dirty(effect: usize) = crate::screens::area_effect_ffi::ee_screens_ae_mark_dirty;
     fn ael_set_location(effect: usize, x: f32, y: f32) = civ_direct::ael_set_location;

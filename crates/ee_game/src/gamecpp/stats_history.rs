@@ -9,7 +9,6 @@
 //! A record's statistics are the player's series copied (`EeUnitsPlayerStats`, ee_sim units player_stats.rs); the
 //! strings are the UTF-8 bytes a UWideString holds.
 
-use std::ffi::c_void;
 use std::sync::Mutex;
 
 use ee_sim::units::player_stats::{
@@ -97,23 +96,9 @@ fn series<R: Default>(record: u32, f: impl FnOnce(&EeUnitsPlayerStats) -> R) -> 
     with(|h| h.records.get(record as usize).map(|r| f(&r.statistics)).unwrap_or_default())
 }
 
-/// Appends to a shim's text (`EEShimOut`).
-///
-/// # Safety
-/// `out` is an `EeScreensShimOut` of a live `Vec<u8>`.
-unsafe fn shim_out(out: *mut c_void, text: &[u8]) {
-    crate::screens::game_cpp::ee_screens_shim_out(out, text.as_ptr(), text.len());
-}
-
-// ---- the game view's texts and the game form (were EEScreens.cpp's and EEUserInterface.cpp's shims)
-
-/// `gWorld.mStatistics.mCampaignName`.
-///
-/// # Safety
-/// `out` is an `EeScreensShimOut` of a live `Vec<u8>`.
-pub unsafe fn ee_screenscpp_gt_world_campaign_name(out: crate::screens::game_cpp::EeScreensShimOut) {
-    let name = with(|h| h.campaign_name.clone());
-    shim_out(out.0, &name);
+/// Append the campaign name without a terminator.
+pub fn ee_screenscpp_gt_world_campaign_name(out: &mut Vec<u8>) {
+    with(|h| out.extend_from_slice(&h.campaign_name));
 }
 
 /// The records' count.
@@ -121,13 +106,13 @@ pub fn ee_screenscpp_gt_record_count() -> u32 {
     with(|h| h.records.len() as u32)
 }
 
-/// Record `index`'s name.
-///
-/// # Safety
-/// `out` is an `EeScreensShimOut` of a live `Vec<u8>`.
-pub unsafe fn ee_screenscpp_gt_record_name(index: u32, out: crate::screens::game_cpp::EeScreensShimOut) {
-    let name = with(|h| h.records.get(index as usize).map(|r| r.name.clone()).unwrap_or_default());
-    shim_out(out.0, &name);
+/// Append the record name when the record exists.
+pub fn ee_screenscpp_gt_record_name(index: u32, out: &mut Vec<u8>) {
+    with(|h| {
+        if let Some(record) = h.records.get(index as usize) {
+            out.extend_from_slice(&record.name);
+        }
+    });
 }
 
 /// `gWorld.mStatistics.GetRecords().size() == 1`.

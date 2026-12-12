@@ -123,10 +123,14 @@ pub(crate) fn texts(c: &mut impl Cpp, group: u32, arg: u32) -> Vec<u8> {
                     add(&mut |o| c.gt_player_civilization(player, o));
                 }
             }
-            EE_SCREENS_VIEW_TEXTS_WORLD => add(&mut |o| c.gt_world_campaign_name(o)),
+            EE_SCREENS_VIEW_TEXTS_WORLD => {
+                c.gt_world_campaign_name(&mut out);
+                out.push(0);
+            }
             EE_SCREENS_VIEW_TEXTS_RECORD => {
                 if arg < c.gt_record_count() {
-                    add(&mut |o| c.gt_record_name(arg, o));
+                    c.gt_record_name(arg, &mut out);
+                    out.push(0);
                 }
             }
             EE_SCREENS_VIEW_TEXTS_MAP_TYPE => {

@@ -209,17 +209,15 @@ pub fn ee_screens_aes_load(file: *mut c_void) -> i32 {
     crate::screens::area_effect_running::load(&mut crate::screens::game_cpp::Ffi, &mut io)
 }
 
-/// `EEUnitAreaEffectList::ApplyModifiers(kind, value, out, unit)` on the list (`value` and `out` the caller's longs).
-pub fn ee_screens_ael_apply_modifiers(
-    list: *mut c_void,
-    kind: i32,
-    value: *const i32,
-    out: *mut i32,
-    unit: *mut c_void,
-) {
-    let ffi = &mut crate::screens::game_cpp::Ffi;
-    let (l, v, o) = (list as usize, value as usize, out as usize);
-    crate::screens::area_effect_lists::apply_modifiers(ffi, l, kind as i64, v, o, unit as usize)
+/// Apply each matching effect to the supplied value and return the last result.
+pub fn ee_screens_ael_apply_modifiers(list: *mut c_void, kind: i32, value: i32, unit: *mut c_void) -> i32 {
+    crate::screens::area_effect_lists::apply_modifiers(
+        &mut crate::screens::game_cpp::Ffi,
+        list as usize,
+        kind,
+        value,
+        unit as usize,
+    )
 }
 
 /// `EEUnitAreaEffectList::Remove(kind)` on the list -> whether one was removed.

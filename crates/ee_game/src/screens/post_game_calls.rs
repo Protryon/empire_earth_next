@@ -93,7 +93,7 @@ mod tests {
         assert!(history_text(&mut f, EE_SCREENS_TEXT_PGS_NAME, 2).is_empty());
         assert_eq!(
             f.calls(),
-            "gt_world_campaign_name(out)\ngt_record_count()\ngt_record_name(1, out)\ngt_record_count()"
+            "gt_world_campaign_name([])\ngt_record_count()\ngt_record_name(1, [])\ngt_record_count()"
         );
     }
 

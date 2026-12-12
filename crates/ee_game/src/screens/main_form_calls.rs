@@ -232,7 +232,7 @@ pub(crate) fn call<C: Cpp + ?Sized>(
         }
         EE_SCREENS_MF_OP_COUNTDOWN => {
             let mut value: u32 = 0;
-            let winner = c.team_wonder_countdown(a as u32, OutUL::of(&mut value));
+            let winner = c.team_wonder_countdown(a as u32, &mut value);
             io.n[0] = value as i64;
             winner as i64
         }
