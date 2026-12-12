@@ -298,6 +298,7 @@ fn tex(texture: P) -> *mut EeGeTexture {
     super::cppobj_counted::<EeGeTexture>(texture)
 }
 
+#[cfg(not(test))]
 pub(crate) fn tex_get(texture: P, val: EeGeTexVal) -> isize {
     tex_op(texture, Some(val), false)
 }
