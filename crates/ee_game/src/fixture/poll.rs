@@ -485,9 +485,16 @@ fn execute(dir: &str, target: Target, last: &mut u64) -> bool {
         std::thread::spawn(|| {
             // not under the UI lock: the UI thread reads the button between the two
             host::sleep_ms(300);
-            host::input(host::EE_FIXTURE_MOUSE_DOWN, 1);
+            // Follow the window pump's mouse routing. Sending button events directly
+            // to the world would clear the selection underneath an Iced command.
+            use iced_core::mouse::{Button, Event};
+            if !crate::iced_ui::offer_mouse(iced_core::Event::Mouse(Event::ButtonPressed(Button::Left))) {
+                host::input(host::EE_FIXTURE_MOUSE_DOWN, 1);
+            }
             host::sleep_ms(200);
-            host::input(host::EE_FIXTURE_MOUSE_UP, 1);
+            if !crate::iced_ui::offer_mouse(iced_core::Event::Mouse(Event::ButtonReleased(Button::Left))) {
+                host::input(host::EE_FIXTURE_MOUSE_UP, 1);
+            }
         });
         result = "clicked";
     } else if op == "key" && five && on_form && b > 0 && b < 0x100 && c <= 10000 {

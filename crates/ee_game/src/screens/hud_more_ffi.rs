@@ -1,15 +1,7 @@
-//! Status button input and main form callbacks.
+//! Main form persistence callbacks.
 
 use crate::screens::game_cpp::Ffi;
 use crate::screens::hud_more as b;
-
-pub fn ee_screens_sbm_right_down(button: usize) -> i64 {
-    b::status_right_down(&mut Ffi, button)
-}
-
-pub fn ee_screens_sbm_tabbed_from(button: usize) {
-    b::status_tabbed_from(&mut Ffi, button)
-}
 
 pub fn ee_screens_mff_load(info: usize, button: usize, major: u32, minor: u32, file: usize) -> i64 {
     b::main_load(&mut Ffi, info, button, major, minor, file)

@@ -115,11 +115,6 @@ pub(crate) fn label_set_long(control: Cpp, value: i32) {
     label_set_text(control, value.to_string().as_bytes());
 }
 
-/// The form's control `index`.
-fn ctl(form: Cpp, index: i64) -> Cpp {
-    direct::control(form, index as u32)
-}
-
 /// The form's manager (`GetManager()`).
 fn manager(form: Cpp) -> Cpp {
     direct::manager_of(form)
@@ -145,8 +140,6 @@ pub struct EeScreensFormCallObjects {
     pub mTile: *mut c_void,
     pub mWall: *mut c_void,
     pub mGate: *mut c_void,
-    pub mButton: *mut c_void,
-    pub mOut: *mut c_void,
 }
 
 /// The whole call record (`EEUIFMGFormCall`): the objects and the held text.
@@ -298,11 +291,6 @@ pub(crate) unsafe fn main_form(
             (direct::manager_call(manager(form), EeUiManagerCall::IsFormVisible, form as isize, 0, 0) != 0) as i64
         }
         EE_SCREENS_MF_OP_BASE_COPY_DATA => direct::form_call(form, EeUiFormCall::CopyData, 0, 0) as i32 as i64,
-        op if op >= crate::screens::status_button::EE_SCREENS_MF_OP_SB => {
-            // SAFETY: the contract
-            let (button, out) = unsafe { ((*call).o.mButton, (*call).o.mOut as *mut CppWide) };
-            return status_button(button, out, op - crate::screens::status_button::EE_SCREENS_MF_OP_SB, a, b);
-        }
         EE_SCREENS_MF_OP_BASE => {
             let call = match a {
                 EE_SCREENS_MF_BASE_ACTIVATE => EeUiFormCall::Activate,
@@ -327,105 +315,20 @@ pub(crate) unsafe fn main_form(
 
 // ------------------------------------------------------------------------------------------ the command buttons
 
-/// The command button's ops of the form's host (`EEStatusButtonOp`, `EE_SCREENS_SB_OP_*`) on its record
-/// (`EeScreensStatusButtonFields`), its `UIButton` and its form's controls: `out` the help string's result.
-pub(crate) fn status_button(button: Cpp, out: *mut CppWide, op: u32, a: i64, b: i64) -> Option<i64> {
-    use crate::screens::status_button::*;
-    use ee_ui::buttonobj::EeUiButtonCall as B;
-    // A targeting action can show Cancel without a source button record.
-    if op == EE_SCREENS_SB_OP_SHOW_CANCEL {
-        crate::iced_ui::hud_model::record_visible(EE_SCREENS_MF_CTL_CANCEL_UI_MODE as u32, true);
-        return Some(0);
-    }
-    let rec = crate::screens::main_form_fields::button_record(button)?;
-    // SAFETY: the live button's record; no call out while the reference lives
-    let field = |f: &mut dyn FnMut(&mut crate::screens::main_form_fields::EeScreensStatusButtonFields) -> i64| {
-        f(unsafe { &mut *rec })
-    };
-    let bitmap = |c: B| direct::button_call(button, c, 0, 0).unwrap_or(0);
-    Some(match op {
-        EE_SCREENS_SB_OP_IS_COMMAND => field(&mut |r| r.mIsCommand as i64),
-        EE_SCREENS_SB_OP_BUTTON => field(&mut |r| r.mButton as i64),
-        EE_SCREENS_SB_OP_LAST_ERROR => field(&mut |r| r.mLastErrorTime as u32 as i64),
-        EE_SCREENS_SB_OP_SET_LAST_ERROR => field(&mut |r| {
-            r.mLastErrorTime = a as u32;
-            0
-        }),
-        EE_SCREENS_SB_OP_SET_SHOW_COUNT => field(&mut |r| {
-            r.mShowCount = a != 0;
-            0
-        }),
-        EE_SCREENS_SB_OP_COUNT => field(&mut |r| r.mCount as i64),
-        EE_SCREENS_SB_OP_SET_AVAILABLE => field(&mut |r| {
-            r.mAvailable = a != 0;
-            0
-        }),
-        EE_SCREENS_SB_OP_TIME => ee_base::time::ee_time_get() as i64,
-        EE_SCREENS_SB_OP_STATE => direct::button_call(button, B::State, 0, 0).unwrap_or(0) as u32 as i64,
-        EE_SCREENS_SB_OP_BITMAPS => {
-            let (normal, pressed, focused) =
-                (bitmap(B::NormalBitmap), bitmap(B::PressedBitmap), bitmap(B::FocusedBitmap));
-            ((normal == pressed) as i64) | (((focused == pressed) as i64) << 1) | (((pressed == 0) as i64) << 2)
-        }
-        EE_SCREENS_SB_OP_BASE_COPY_DATA => direct::button_call(button, B::CopyData, 0, 0).unwrap_or(0) as i32 as i64,
-        EE_SCREENS_SB_OP_BASE_BUTTON_UP => {
-            direct::button_call(button, B::ButtonUp, 0, 0);
-            0
-        }
-        EE_SCREENS_SB_OP_RELEASE_MOUSE => {
-            direct::control_virtual(button, EeUiOp::ReleaseMouse, 0, 0, &mut [0.0; 4]);
-            0
-        }
-        EE_SCREENS_SB_OP_HELP_OUT => {
-            if !out.is_null() {
-                // SAFETY: the Rust caller's `b` bytes at `a`; out the help string's live result
-                unsafe { wide_assign(out, core::slice::from_raw_parts(a as *const u8, b.max(0) as usize)) };
-            }
-            0
-        }
-        _ => return None,
-    })
-}
-
-/// The main panel group's ops on its command buttons' records (`ee_screenscpp_main_group`, `EE_SCREENS_MGR_OP_*`):
-/// `owner` the group's form (`mOwner`), whose control a is the button.
-pub(crate) fn main_group(owner: impl FnOnce() -> Cpp, op: u32, a: i64, b: i64) -> Option<i64> {
+/// Resolve command sprites and queue bindings by form slot, including the first
+/// refresh before the new selection has published any icons.
+pub(crate) fn main_group(op: u32, a: i64, b: i64) -> Option<i64> {
     use crate::screens::main_group::*;
-    if op == EE_SCREENS_MGR_OP_COPY_BITMAPS {
-        crate::iced_ui::hud_model::copy_command_sprites(a as u32, b as u32);
-        return Some(0);
+    match op {
+        EE_SCREENS_MGR_OP_COPY_BITMAPS => {
+            crate::iced_ui::hud_model::copy_command_sprites(a as u32, b as u32);
+            Some(0)
+        }
+        EE_SCREENS_MGR_OP_RESET_COUNT | EE_SCREENS_MGR_OP_ADD_COUNT | EE_SCREENS_MGR_OP_BUTTON_TECH => {
+            Some(crate::iced_ui::hud_model::command_queue(a as u32, op, b as i32))
+        }
+        _ => None,
     }
-    if !matches!(op, EE_SCREENS_MGR_OP_RESET_COUNT | EE_SCREENS_MGR_OP_ADD_COUNT | EE_SCREENS_MGR_OP_BUTTON_TECH) {
-        return None;
-    }
-    let button = ctl(owner(), a);
-    let rec = crate::screens::main_form_fields::button_record(button)?;
-    // SAFETY: the live button's record; the borrow ends before the dirty call
-    let r = unsafe { &mut *rec };
-    Some(match op {
-        EE_SCREENS_MGR_OP_RESET_COUNT => {
-            if r.mShowCount && r.mCount != 0 {
-                crate::iced_ui::hud_model::record_queue_count(a as u32, 0);
-            }
-            r.mCount = 0;
-            direct::control_virtual(button, EeUiOp::SetDirty, 1, 0, &mut [0.0; 4]);
-            0
-        }
-        EE_SCREENS_MGR_OP_ADD_COUNT => {
-            r.mCount = r.mCount.wrapping_add(b as i32);
-            if r.mShowCount {
-                crate::iced_ui::hud_model::record_queue_count(a as u32, r.mCount);
-            }
-            0
-        }
-        _ => {
-            if r.mIsCommand {
-                EE_SCREENS_MGR_COMMAND
-            } else {
-                r.mTechnology as i64
-            }
-        }
-    })
 }
 
 // --------------------------------------------------------------------------------------------- the status box

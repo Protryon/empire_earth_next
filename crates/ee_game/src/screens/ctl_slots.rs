@@ -7,14 +7,13 @@
 //!   override when its mask has the slot (`ee_screens_rc_virtual`); the plain Rust control's pure slots answer 0;
 //! - the improvement buttons (`EEUIBUpgrade`, the attribute button, the status bar): the subclass kinds' masked
 //!   slots, then the improvement button's own (upgrade.rs, over its call record);
-//! - the command button (`EEUIFMGStatusButton`): its members (status_button.rs, over the main form's call record).
 
 use core::ffi::c_void;
 
 use ee_ui::controlobj::{EeUiControlFields, EeUiControlKind as K, EeUiControlSlot as S};
 
 use crate::screens::hud_ctl::*;
-use crate::screens::hud_direct::{CppWide, EeScreensFormCallObjects, FormCallHead};
+use crate::screens::hud_direct::CppWide;
 use crate::screens::hud_fields::EeScreensUpgradeCallObjects;
 use crate::screens::shells::*;
 use crate::screens::upgrade::*;
@@ -32,7 +31,6 @@ pub(crate) fn slot(k: K, r: *mut EeUiControlFields, s: S, a: isize, _b: isize, f
             rust_control(k, r, ctl, s, a, x, y)
         }
         K::Upgrade | K::Attribute | K::MgStatusBar => upgrade(k, ctl, s, a, x, y),
-        K::StatusButton => status_button(r, ctl, s, a, x, y),
         _ => None,
     }
 }
@@ -70,7 +68,6 @@ pub(crate) fn drop(k: K, r: *mut EeUiControlFields) {
             crate::screens::mini_map_calls::ffi::ee_screens_mm_destroy(c);
         }
         K::MgStatusBar => crate::screens::status_bar_calls::ffi::ee_screens_sba_destroy(c),
-        K::StatusButton => crate::screens::status_button_calls::ffi::ee_screens_sbt_destroy(c),
         _ => {}
     }
 }
@@ -263,62 +260,6 @@ pub(crate) fn upgrade_own(ctl: *mut c_void, s: S, a: isize, x: f32, y: f32) -> O
     })
 }
 
-/// A command button's member `which` (`EE_SCREENS_SB_DO_*`) on the main form's call record (`EEUIFMGFormCall(form,
-/// button, out)`).
-fn status_member(form: *mut c_void, button: *mut c_void, which: u32, out: *mut c_void) -> i64 {
-    use ee_base::ustring::ee_uwstring_new;
-    // SAFETY: an all-NULL objects record is the C++ constructor's (the form, the button and the out text set)
-    let mut objects: EeScreensFormCallObjects = unsafe { core::mem::zeroed() };
-    objects.mForm = form;
-    objects.mButton = button;
-    objects.mOut = out;
-    let wide = || CppWide { rec: ee_uwstring_new() };
-    let mut call = FormCallHead { o: objects, text: wide() };
-    let r = crate::screens::status_button_ffi::ee_screens_status_button_member(
-        core::ptr::from_mut(&mut call).cast(),
-        which,
-    );
-    // SAFETY: the three strings were made here and nothing holds them
-    unsafe {
-        call.text.free();
-    }
-    r
-}
-
-/// The command button's overrides (`EEUIFMGStatusButton`).
-fn status_button(r: *mut EeUiControlFields, ctl: *mut c_void, s: S, a: isize, x: f32, y: f32) -> Option<isize> {
-    use crate::screens::hud_more_ffi as sbm;
-    use crate::screens::status_button::*;
-    use crate::screens::status_button_calls::ffi as sbt;
-    let btn = ctl as usize;
-    // SAFETY: the live control's record
-    let form = unsafe { (*r).mForm };
-    let member = |which: u32, out: *mut c_void| status_member(form, ctl, which, out) as i32 as isize;
-    Some(match s {
-        S::ButtonUp => {
-            member(EE_SCREENS_SB_DO_UP, core::ptr::null_mut());
-            0
-        }
-        S::CopyData => {
-            let result = member(EE_SCREENS_SB_DO_COPY_DATA, core::ptr::null_mut());
-            crate::iced_ui::hud_model::record_command(crate::screens::uit_direct::hud_status_button_state(ctl));
-            result
-        }
-        S::GetHelpString => (member(EE_SCREENS_SB_DO_HELP, a as *mut c_void) != 0) as isize,
-        S::MouseRButtonUp => member(EE_SCREENS_SB_DO_RIGHT_UP, core::ptr::null_mut()),
-        S::MouseRButtonDown => sbm::ee_screens_sbm_right_down(btn) as i32 as isize,
-        S::SetLocation => {
-            sbt::ee_screens_sbt_set_location(btn, x, y);
-            0
-        }
-        S::TabbedFrom => {
-            sbm::ee_screens_sbm_tabbed_from(btn);
-            0
-        }
-        _ => return None,
-    })
-}
-
 /// The control slot of a shell virtual (`EE_SCREENS_SV_*`), if it is one.
 fn sv_slot(v: u32) -> Option<S> {
     Some(match v {
@@ -441,14 +382,4 @@ pub(crate) fn upx_bar_base_r_down(call: usize) -> i64 {
 /// `static_cast<UIControl*>(ctl)->MouseLButtonDown()`.
 pub(crate) fn su_left_down(ctl: usize) -> i64 {
     ee_ui::ctlslots::slot_long(ctl as *mut c_void, S::MouseLButtonDown) as i64
-}
-/// `SBRB(rec)->ButtonUp()`: the command button of the form's call record `rec`.
-pub(crate) fn sbt_button_up(rec: usize) {
-    // SAFETY: the shim's contract: a live EEUIFMGFormCall
-    let b = unsafe { (*(rec as *const EeScreensFormCallObjects)).mButton };
-    ee_ui::ctlslots::slot_long(b, S::ButtonUp);
-}
-/// `SBB(button)->ButtonUp()`.
-pub(crate) fn sbt_up(button: usize) {
-    ee_ui::ctlslots::slot_long(button as *mut c_void, S::ButtonUp);
 }

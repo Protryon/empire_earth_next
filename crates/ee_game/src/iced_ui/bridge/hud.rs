@@ -117,13 +117,20 @@ impl hud::HudHost for LiveHudHost<'_> {
     }
 
     fn improvement_help(&mut self, ctl: &hud::ControlDef) -> Option<String> {
-        let improvement = self.model.improvement(ctl.index)?;
+        let improvement = self.model.improvement(ctl.index);
+        let command = self.model.command_input(ctl.index);
+        if improvement.is_none() && command.is_none() {
+            return None;
+        }
         let [left, top, right, bottom] = ctl.layout_pixels(self.size);
         let point = crate::gamecpp::msg_direct::mouse_position();
         if point.x < left || point.x > right || point.y < top || point.y > bottom {
             return None;
         }
-        crate::screens::upgrade::hud_help(improvement)
+        if let Some((target, _)) = command {
+            return Some(crate::screens::status_button::hud_command_help(target));
+        }
+        crate::screens::upgrade::hud_help(improvement?)
     }
 
     fn control_help_id(&mut self, control: u32) -> u32 {
@@ -186,12 +193,7 @@ pub(crate) fn dispatch_hud_action(form: Cpp, action: hud::Action) {
             crate::screens::main_game_options_ffi::dispatch(&mut host, event);
         }
         hud::Action::Command { control, right_button, shift } => {
-            let Some((target, mut last)) = mailbox(|m| m.hud.command_input(control)) else { return };
-            let previous = last;
-            crate::screens::status_button::dispatch_live_click(form, target, &mut last, right_button, shift);
-            if last != previous {
-                mailbox(|m| m.hud.command_refused(control, last));
-            }
+            super::super::hud_model::dispatch_command(form, control, right_button, shift);
         }
         hud::Action::SelectIdle { unit, shift } => {
             let mut host = crate::screens::menus_ffi::Form::model();

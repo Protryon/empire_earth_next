@@ -80,10 +80,6 @@ pub(crate) fn ug_collect_computers() {
 pub(crate) fn civ_builder_button_blinking(blinking: bool) {
     crate::screens::civ_whole_ffi::ee_screens_cb_set_blinking(blinking);
 }
-pub(crate) fn sbm_hot_key_up(button: usize) {
-    crate::screens::status_button_calls::ffi::ee_screens_sbt_hot_key_up(button)
-}
-
 // ---- the button objects (`EEButtonObject`'s reference)
 
 pub(crate) fn ib_button_acquire(button: usize) {

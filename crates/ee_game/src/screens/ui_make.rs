@@ -22,7 +22,7 @@ use ee_ui::ids::UIControlType;
 use ee_ui::listobj::EeUiListKind;
 use ee_ui::lle_control::{free_box, RustControlHead};
 use ee_ui::lle_make::{init_head, init_lbstring_in_place, manager_bitmap, CppWideVec, RustLBString};
-use ee_ui::managerobj::{ee_ui_manager_new, EeUiManagerCall, ManagerRef};
+use ee_ui::managerobj::{ee_ui_manager_new, ManagerRef};
 use ee_ui::rect::UiRect;
 use ee_ui::sliderobj::{ee_ui_slider_new, EeUiSlider};
 use ee_ui::tableobj::{ee_ui_controls_table_data, EeUiTableKind, EeUiTableMake};
@@ -59,16 +59,14 @@ use crate::screens::hud_ctl::{
 use crate::screens::hud_ctl_ffi::{ee_screens_command_units, ee_screens_su_construct};
 use crate::screens::hud_fields::{
     EeScreensCommandUnitsObjects, EeScreensMiniMapFields, EeScreensPortraitFields, EeScreensSelectUnitsObjects,
-    EeScreensShellSlots, EeScreensStatusBarFields, EeScreensStatusButtonObjects, EeScreensUpgradeFields,
+    EeScreensShellSlots, EeScreensStatusBarFields, EeScreensUpgradeFields,
 };
-use crate::screens::main_form_fields::{ee_screens_status_button_fields, EeScreensStatusButtonFields};
 use crate::screens::mini_map_calls::ffi::ee_screens_mm_construct;
 use crate::screens::scratch::{ee_screens_scratch, EeScreensScratch as S};
 use crate::screens::select_units::EeScreensSelectUnitsFields;
 use crate::screens::shells::EeScreensShell;
 use crate::screens::shells_ffi::ee_screens_shell_make;
 use crate::screens::shells_icon_bar::EE_SCREENS_SK_ICON_BAR;
-use crate::screens::status_button_calls::ffi::ee_screens_sbt_construct;
 use crate::screens::uit_direct::Rec;
 
 // ---- Layouts ----
@@ -148,15 +146,6 @@ pub(crate) struct RustSelectUnits {
     pub objects: EeScreensSelectUnitsObjects,
 }
 
-/// `EEUIFMGStatusButton`: `UIButton` + `EeScreensStatusButtonFields` + `EeScreensStatusButtonObjects`.
-#[repr(C)]
-pub(crate) struct RustStatusButton {
-    pub head: RustControlHead,
-    pub rust: Option<ee_ui::buttonobj::ButtonRef>,
-    pub fields: EeScreensStatusButtonFields,
-    pub objects: EeScreensStatusButtonObjects,
-}
-
 /// `EEUIShellForm`: `UIForm` + `EEUIShell`.
 #[repr(C)]
 pub(crate) struct RustShellForm {
@@ -208,8 +197,6 @@ pub(crate) fn rec_offset(kind: Rec) -> isize {
         Rec::MiniMap => offset_of!(RustMiniMap, fields) as isize,
         Rec::Upgrade => offset_of!(RustUpgradeHead, upgrade) as isize,
         Rec::StatusBar => offset_of!(RustStatusBar, status_bar) as isize,
-        Rec::StatusButton => offset_of!(RustStatusButton, fields) as isize,
-        Rec::StatusButtonObjects => offset_of!(RustStatusButton, objects) as isize,
         Rec::UiManager => offset_of!(RustUiManager, fields) as isize,
         Rec::MainForm => offset_of!(RustMainGameForm, fields) as isize,
         Rec::MainFormObjects => offset_of!(RustMainGameForm, objects) as isize,
@@ -411,47 +398,6 @@ pub(crate) fn ct_new_select_units(manager: usize, table: usize, form: usize) -> 
     }
 }
 
-/// `new EEUIFMGStatusButton(manager, kScratchUMRect, table)`.
-pub(crate) fn ct_new_status_button(manager: usize, table: usize) -> usize {
-    let rect = scratch_um_rect();
-    let rf = rect_floats(rect);
-    // SAFETY: live `UIManager` and `UIControlsTable`; `mRustFree` pairs with `free_box::<RustStatusButton>`
-    unsafe {
-        let d = table_data(table);
-        let form = direct::manager_call(manager as Cpp, EeUiManagerCall::FormById, d.fields.form_id as isize, 0, 0)
-            as *mut c_void;
-        let ctl = Box::into_raw(Box::new(core::mem::zeroed::<RustStatusButton>()));
-        (*ctl).head.entity_type = 1;
-        ee_ui_control_construct(
-            &mut *addr_of_mut!((*ctl).head.fields),
-            ctl as *mut c_void,
-            UIControlType::kControlTypeButton as u32,
-            d.fields.id as u32,
-            rf.as_ptr(),
-            form,
-            d.fields.form_index as u32,
-            0,
-            1,
-        );
-        (*ctl).head.fields.mRustFree = Some(free_box::<RustStatusButton>);
-        ptr::write(
-            addr_of_mut!((*ctl).rust),
-            Some(ee_ui_button_new(
-                ctl as *mut c_void,
-                Some(ee_ui_button_host),
-                ptr::null_mut(),
-                ptr::null_mut(),
-                ptr::null_mut(),
-            )),
-        );
-        (*ctl).head.fields.mControlKind = EeUiControlKind::StatusButton;
-        (*ctl).fields.hud_slot =
-            crate::iced_ui::hud_model::command_slot(d.fields.form_id as u32, d.fields.form_index as u32);
-        ee_screens_status_button_fields(ctl as *mut c_void, addr_of_mut!((*ctl).fields));
-        ee_screens_sbt_construct(ctl as usize);
-        ctl as usize
-    }
-}
 
 // ---- Rust-allocated EEUIShell* control makers (replaces ee_screenscpp_shell_new & EEUIShell.h control classes) ----
 

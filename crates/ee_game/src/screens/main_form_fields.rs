@@ -72,32 +72,6 @@ pub struct EEUIFMGMainGroup {
     _opaque: [u8; 0],
 }
 
-/// `EEUIFMGStatusButton`'s plain members (ee/EEUIFMGStatusButton.h), in the class's order (the UI cluster lane,
-/// round 1); its C++ objects (the button object, the icon, the dither, the queue text, `mU104`) stay members.
-#[derive(Clone, Copy, Debug, Default, PartialEq)]
-pub struct EeScreensStatusButtonFields {
-    /// `TMGetTime()` of the last "cannot" chat line
-    pub mLastErrorTime: u32,
-    /// the technology (the main group matches the queued items' key)
-    pub mTechnology: i32,
-    pub mUnitType: u32,
-    /// (= 40)
-    pub mF134: f32,
-    pub mF138: f32,
-    pub mUnitID: u32,
-    /// the main group's queue counts
-    pub mCount: i32,
-    /// the `EEButtonObject` index
-    pub mButton: u32,
-    /// an `EEButtonObject` command (else a tech tree node)
-    pub mIsCommand: bool,
-    pub mShowCount: bool,
-    pub mAvailable: bool,
-    pub mDrawIcon: bool,
-    /// The command's form slot from its table row. CopyData receives only the button.
-    pub hud_slot: Option<u32>,
-}
-
 /// `EEUIFMGStatusBox`'s members (ee/EEUIFMGStatusBox.h) as the record the class is (its only base, at offset 0:
 /// the box's pointer is the record's): the attributes shown, the main game form's controls it fills (`UIControl*`s),
 /// its form, the counts (the UI cluster lane, round 1).
@@ -196,21 +170,6 @@ pub unsafe fn ee_screens_status_box_set_controls(
 pub unsafe fn ee_screens_status_box_control(record: *const EeScreensStatusBoxFields, id: i64) -> *mut c_void {
     // SAFETY: the contract
     unsafe { (*record).control(id) }
-}
-
-/// The button record's offset in `EEUIFMGStatusButton` (one class, one offset).
-static BUTTON_OFFSET: AtomicUsize = AtomicUsize::new(usize::MAX);
-
-/// `EEUIFMGStatusButton`'s constructor: the button `button` and its record `fields`.
-pub fn ee_screens_status_button_fields(button: *mut c_void, fields: *mut EeScreensStatusButtonFields) {
-    BUTTON_OFFSET.store(fields as usize - button as usize, Ordering::Relaxed);
-}
-
-/// The record of the command button `button` (an `EEUIFMGStatusButton*`); None before a button registered the
-/// offset or for NULL.
-pub(crate) fn button_record(button: *mut c_void) -> Option<*mut EeScreensStatusButtonFields> {
-    let offset = BUTTON_OFFSET.load(Ordering::Relaxed);
-    (!button.is_null() && offset != usize::MAX).then(|| (button as usize + offset) as *mut EeScreensStatusButtonFields)
 }
 
 /// The record's offset in `EEUIFMainGame` (the C++ registers it; one class, one offset).

@@ -134,18 +134,18 @@ fn only_the_action_and_research_ranges_of_form_11_own_command_slots() {
 #[test]
 fn command_copy_updates_the_icon_dither_and_visible_count_together() {
     let mut model = HudModel::default();
-    let state = || HudStatusButtonState {
-        hud_slot: Some(111),
-        icon_id: Some(7),
-        draw_icon: true,
-        available: false,
-        show_count: true,
-        count: 4,
-    };
-    // Assignment publishes before CopyData, then the count and availability can change.
-    model.set_command(HudStatusButtonState { available: true, count: 0, ..state() });
+    model.bind_command(111, CommandTarget::Button(7));
+    model.publish_command(
+        111,
+        CommandTarget::Button(7),
+        CommandFace { icon_id: Some(7), disabled: false, queue_count: 0 },
+    );
     assert_eq!(model.command(111), Some(CommandFace { icon_id: Some(7), ..Default::default() }));
-    model.set_command(state());
+    model.publish_command(
+        111,
+        CommandTarget::Button(7),
+        CommandFace { icon_id: Some(7), disabled: true, queue_count: 4 },
+    );
     let mut expected = CommandFace { icon_id: Some(7), disabled: true, queue_count: 4 };
     assert_eq!(model.command(111), Some(expected));
     model.set_queue_count(111, 0);
@@ -156,10 +156,10 @@ fn command_copy_updates_the_icon_dither_and_visible_count_together() {
     assert_eq!(model.command(111), Some(expected));
     model.set_queue_count(112, 1);
     assert_eq!(model.command(112), None);
-    model.set_command(HudStatusButtonState { draw_icon: false, icon_id: None, show_count: false, ..state() });
+    model.bind_command(111, CommandTarget::Button(8));
+    model.publish_command(111, CommandTarget::Button(7), expected);
     assert_eq!(model.command(111), Some(CommandFace::default()));
     model.clear_commands();
-    model.set_command(HudStatusButtonState { hud_slot: None, ..state() });
     assert_eq!(model.command(111), None);
 }
 
@@ -455,4 +455,32 @@ fn hidden_error_log_keeps_only_the_latest_diagnostic_without_a_control() {
     model.set_label(CTL_ERROR_LOG, "checksum mismatch".into());
     assert_eq!(model.label(CTL_ERROR_LOG), Some("checksum mismatch"));
     assert_eq!(HudModel::default().label(CTL_ERROR_LOG), None);
+}
+
+#[test]
+fn command_counts_and_keyboard_releases_follow_the_current_selection() {
+    use crate::screens::{main_group::*, status_button::Research};
+    let mut panel = HudModel::default();
+    let unit = CommandTarget::Research(Research { technology: 42, unit_id: 3, unit_type: 7 });
+    for slot in (78..=86).chain(110..=205) {
+        assert!(!crate::iced_ui::creates_toolkit_control(11, slot));
+    }
+    panel.bind_command(78, CommandTarget::Button(3));
+    panel.bind_command(110, unit);
+    assert_eq!(panel.queue_op(78, EE_SCREENS_MGR_OP_BUTTON_TECH, 0), EE_SCREENS_MGR_COMMAND);
+    assert_eq!(panel.queue_op(110, EE_SCREENS_MGR_OP_BUTTON_TECH, 0), 42);
+    for amount in [1, 2] {
+        panel.queue_op(110, EE_SCREENS_MGR_OP_ADD_COUNT, amount);
+    }
+    assert_eq!(panel.command(110).unwrap().queue_count, 3);
+    panel.queue_op(110, EE_SCREENS_MGR_OP_RESET_COUNT, 0);
+    assert_eq!(panel.command(110).unwrap().queue_count, 0);
+    assert!(!panel.command_key(110, true));
+    assert!(panel.command_key(110, false));
+    assert!(!panel.command_key(110, false));
+    assert!(!panel.command_key(110, true));
+    panel.clear_commands();
+    assert_eq!(panel.queue_op(110, EE_SCREENS_MGR_OP_BUTTON_TECH, 0), EE_SCREENS_MGR_COMMAND);
+    panel.bind_command(110, unit);
+    assert!(!panel.command_key(110, false));
 }

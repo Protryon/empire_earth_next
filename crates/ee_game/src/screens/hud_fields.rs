@@ -88,12 +88,6 @@ pub struct EeScreensPortraitFields {
     pub mUnitID: u32,
 }
 
-/// The command object is retained while the button is bound.
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub struct EeScreensStatusButtonObjects {
-    pub mButtonObject: *mut c_void,
-}
-
 /// The box selection's and the right-drag command's C++ objects (ee/EEUICSelectUnits.h, EEUICCommandUnits.h):
 /// the `EEAMouseClick*` (the click; the command's listener), the `EEALasso*`, the arrow's `GEModel*` and
 /// `GETexture*`.

@@ -2234,10 +2234,6 @@ pub(crate) fn mg_add_hot_key(group: usize, key: usize) {
     direct::form_call(mg_head(group).m_owner, ee_ui::formobj::EeUiFormCall::AddHotKey, key as isize, 2);
 }
 
-pub(crate) fn mg_button_hot_key_down(button: usize) {
-    ee_ui::ctlslots::slot_long(button as Cpp, ee_ui::controlobj::EeUiControlSlot::ButtonDown);
-}
-
 pub(crate) fn mg_saved_groups_reset() {
     sc_hk_reset_saved();
 }

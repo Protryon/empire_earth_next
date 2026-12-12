@@ -7,7 +7,6 @@ use ee_audio::sound::managerobj::{
     ee_sound_manager_stop_all_one_shots,
 };
 use ee_sim::game_ids::EESoundID;
-use ee_ui::buttonobj::EeUiButtonCall;
 use ee_ui::controlobj::EeUiControlCall;
 use ee_ui::direct;
 
@@ -62,27 +61,4 @@ pub(crate) fn su_always_dirty(control: usize) {
 /// `ReleaseCapturedMouse()`.
 pub(crate) fn mm_release(control: usize) {
     direct::control_call(control as direct::Cpp, EeUiControlCall::ReleaseMouse, 0, 0);
-}
-/// `GetState()`.
-pub(crate) fn sbm_state(button: usize) -> u32 {
-    direct::button_call(button as direct::Cpp, EeUiButtonCall::State, 0, 0).unwrap_or(0) as u32
-}
-/// The status button's button object (`SBB(button)->mButtonObject`) released / acquired.
-pub(crate) fn sbt_object_release(button: usize) {
-    let o = crate::screens::uit_direct::with_rec!(
-        button,
-        StatusButtonObjects,
-        crate::screens::hud_fields::EeScreensStatusButtonObjects,
-        |r| r.mButtonObject
-    );
-    crate::gamecpp::db_media::ee_gamecpp_db_button_release(o);
-}
-pub(crate) fn sbt_object_acquire(button: usize) {
-    let o = crate::screens::uit_direct::with_rec!(
-        button,
-        StatusButtonObjects,
-        crate::screens::hud_fields::EeScreensStatusButtonObjects,
-        |r| r.mButtonObject
-    );
-    crate::gamecpp::db_media::ee_gamecpp_db_button_acquire(o);
 }

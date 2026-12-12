@@ -124,7 +124,6 @@ pub enum EeUiControlKind {
     Upgrade,
     Attribute,
     MgStatusBar,
-    StatusButton,
     /// Retain the shell tags after retiring the civilization, terrain and WON lists.
     ShellButton = 36,
     ShellRadio,
@@ -145,7 +144,7 @@ impl EeUiControlKind {
             K::Button | K::ComboBox | K::EditBox | K::TextLabel | K::Slider | K::StatusBar => K::Plain,
             K::ScrollBar | K::Bitmap | K::ListBox | K::RustControl => K::Plain,
             K::BlinkingButton | K::CheckBox | K::RadioButton | K::TriStateCheckBox | K::Upgrade => K::Button,
-            K::StatusButton | K::ShellButton => K::Button,
+            K::ShellButton => K::Button,
             K::ShellCombo => K::ComboBox,
             K::TLScrolling => K::TextLabel,
             K::LBString => K::ListBox,
@@ -200,7 +199,6 @@ impl EeUiControlKind {
             K::Upgrade => "EEUIBUpgrade",
             K::Attribute => "EEUIFMGAttribute",
             K::MgStatusBar => "EEUIFMGStatusBar",
-            K::StatusButton => "EEUIFMGStatusButton",
         }
     }
 

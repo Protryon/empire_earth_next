@@ -153,44 +153,11 @@ fn the_cursor_reads_answer_zero_without_units() {
 }
 
 #[test]
-fn the_command_buttons_ops_need_a_registered_button() {
-    use crate::screens::status_button::*;
-    // no button: the C++'s (which never sees one)
-    let r = status_button(core::ptr::null_mut(), core::ptr::null_mut(), EE_SCREENS_SB_OP_COUNT, 0, 0);
-    assert_eq!(r, None);
-}
-
-#[test]
 fn the_main_groups_button_ops_pass_the_others_on() {
     use crate::screens::main_group::*;
-    let mut asked = false;
-    assert_eq!(
-        main_group(
-            || {
-                asked = true;
-                core::ptr::null_mut()
-            },
-            EE_SCREENS_MGR_OP_FORMS,
-            0,
-            0
-        ),
-        None
-    );
-    assert!(!asked, "the form is asked only for a button op");
-    // The menu's two sprites come from the HUD database without resolving a form or button.
-    assert_eq!(main_group(|| panic!("unexpected form read"), EE_SCREENS_MGR_OP_COPY_BITMAPS, 1, 2), Some(0));
-    assert_eq!(main_group(core::ptr::null_mut, EE_SCREENS_MGR_OP_RESET_COUNT, 1, 0), None);
-}
-
-#[test]
-fn the_button_record_is_found_by_its_offset() {
-    use crate::screens::main_form_fields::*;
-    let mut object = [0u64; 16];
-    let base = object.as_mut_ptr() as *mut c_void;
-    let fields = unsafe { (base as *mut u8).add(24) } as *mut EeScreensStatusButtonFields;
-    ee_screens_status_button_fields(base, fields);
-    assert_eq!(button_record(base), Some(fields));
-    assert_eq!(button_record(core::ptr::null_mut()), None);
+    assert_eq!(main_group(EE_SCREENS_MGR_OP_FORMS, 0, 0), None);
+    assert_eq!(main_group(EE_SCREENS_MGR_OP_COPY_BITMAPS, 1, 2), Some(0));
+    assert_eq!(main_group(EE_SCREENS_MGR_OP_BUTTON_TECH, 1, 0), Some(EE_SCREENS_MGR_COMMAND));
 }
 
 fn new_box() -> crate::screens::main_form_fields::EeScreensStatusBoxFields {

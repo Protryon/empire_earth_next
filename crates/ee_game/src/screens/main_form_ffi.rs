@@ -110,7 +110,9 @@ pub(crate) fn op(call: *mut c_void, op: u32, a: i64, b: i64, io: &mut EeScreensM
 
 /// `EEUIFMainGame::CopyData` over the host's call record: `UIForm::CopyData`'s result.
 pub fn ee_screens_main_form_copy_data(call: *mut c_void) -> i64 {
-    main_form::copy_data(&mut Host(call))
+    let result = main_form::copy_data(&mut Host(call));
+    crate::screens::status_button::refresh_commands(call);
+    result
 }
 
 /// `EEUIFMainGame::ShowInformation` of the host's call record's dialog message.
