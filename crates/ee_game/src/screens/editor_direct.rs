@@ -773,9 +773,6 @@ pub fn see(op: u32, p: [usize; 3], i: &[i32; 4]) -> Option<i32> {
             _ => -1,
         },
         EE_SCREENS_SEE_OP_COMBO_SELECTION => direct::combo_call(c, EeUiComboCall::Selection, 0, 0).unwrap_or(-1) as i32,
-        EE_SCREENS_SEE_OP_LINE_COUNT => {
-            direct::list_op(direct::combo_list(c), EeUiOp::ListLineCount, 0, 0, 0).map_or(0, |(n, _)| n as i32)
-        }
         _ => return None,
     })
 }

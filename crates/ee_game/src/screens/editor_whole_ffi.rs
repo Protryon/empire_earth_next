@@ -219,7 +219,6 @@ impl SeeHost for Host {
         use crate::screens::editor_events as ev;
         let statement = match op {
             ev::EE_SCREENS_SEE_OP_HAS_EDITOR => ev::EE_SCREENS_SEEX_HAS_EDITOR,
-            ev::EE_SCREENS_SEE_OP_EPOCH_COUNT => tabsx::EE_SCREENS_SEEX_EPOCH_COUNT,
             _ => return 0,
         };
         tabsx::seex(statement, p, i, f)

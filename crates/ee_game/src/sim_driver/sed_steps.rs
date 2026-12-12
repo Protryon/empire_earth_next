@@ -873,6 +873,13 @@ pub fn step(w: &[String]) -> Step {
         "effectstate" => Box::new(|out: &mut Vec<String>| d::effect_state(out)),
         "ui" => Box::new(|out: &mut Vec<String>| d::controls_digest(w1 == "c", out)),
         "combo" | "slider" | "radio" => Box::new(|_: &mut Vec<String>| {
+            if c == "combo" {
+                if let Some(field) =
+                    x::player_row_id(w1).and_then(crate::screens::editor_players::epochs::EpochField::by_id)
+                {
+                    return x::pick_epoch(field, l(2) as u32);
+                }
+            }
             #[cfg(not(test))]
             if c == "slider" {
                 if let Some(id) = x::game_option(w1).or_else(|| {
@@ -1002,6 +1009,10 @@ pub fn step(w: &[String]) -> Step {
             for word in &w[1..] {
                 use crate::screens::editor_players::PlayerIdentity;
                 let row_id = x::player_row_id(word);
+                if let Some(field) = row_id.and_then(crate::screens::editor_players::epochs::EpochField::by_id) {
+                    out.push(format!("  {word} mode={}", u8::from(editor.player_epochs[field.row].shown)));
+                    continue;
+                }
                 if let Some((id, row)) =
                     row_id.and_then(|id| crate::screens::editor_players::citizens_row(id & !1).map(|row| (id, row)))
                 {
@@ -1266,19 +1277,16 @@ pub fn step(w: &[String]) -> Step {
         }),
         "epoch" => Box::new(|out: &mut Vec<String>| {
             // epoch ROW START END: a player row's end epoch set, then its start epoch picked
-            use crate::screens::editor_players::{EE_SCREENS_SEPL_ROW_END_EPOCH, EE_SCREENS_SEPL_ROW_START_EPOCH};
-            let screen = x::player_tab();
-            let start = x::ee_screens_sepl_control(screen, l(1) as u32, EE_SCREENS_SEPL_ROW_START_EPOCH);
-            let end = x::ee_screens_sepl_control(screen, l(1) as u32, EE_SCREENS_SEPL_ROW_END_EPOCH);
-            h(O::ComboSetSelection, end, &[l(3) as u32 as i64]);
-            h(O::ComboSetSelection, start, &[l(2) as u32 as i64]);
-            fire(start, x::TRIGGER_SELECTION_CHANGED);
-            let selected = sel(O::ComboSelection, end);
-            out.push(format!(
-                "  end epochs {} selection {}",
-                x::line_count(h(O::ComboList, end, &[]) as usize),
-                selected.map_or_else(|| "none".to_string(), |v| v.to_string())
-            ));
+            use crate::screens::editor_players::epochs::EpochField;
+            let row = l(1) as usize;
+            if row > 16 {
+                out.push("  end epochs 0 selection none".into());
+                return;
+            }
+            x::pick_epoch(EpochField { row, start: false }, l(3) as u32);
+            x::pick_epoch(EpochField { row, start: true }, l(2) as u32);
+            let range = x::editor_snapshot().player_epochs[row];
+            out.push(format!("  end epochs {} selection {}", range.end_count(), range.end_index()));
         }),
         "form" => Box::new(|out: &mut Vec<String>| {
             // form FIRST LAST [GROUP]: the editor form's controls by index
@@ -1397,6 +1405,11 @@ pub fn step(w: &[String]) -> Step {
             h(O::ButtonUp, x::editor_control(w1), &[]);
         }),
         "changesel" => Box::new(|_: &mut Vec<String>| {
+            if let Some(field) =
+                x::player_row_id(w1).and_then(crate::screens::editor_players::epochs::EpochField::by_id)
+            {
+                return x::pick_epoch(field, l(2) as u32);
+            }
             if x::player_selector(w1) {
                 return x::choose_player(l(2) as usize);
             }

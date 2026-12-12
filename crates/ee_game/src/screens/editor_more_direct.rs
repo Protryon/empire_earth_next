@@ -427,9 +427,6 @@ pub(crate) fn sepx(op: u32, p: [usize; 3], i: &mut [i32; 4]) -> Option<i32> {
     // SAFETY: (every arm) live controls, players, and buffers per the statement contract
     unsafe {
         match op {
-            EE_SCREENS_SEPX_EVENT_SLIDER => {
-                return Some(out_i(i, slider_change_event_new(ptr::<c_void>(p[1] as usize), 1.0, 0) as usize));
-            }
             EE_SCREENS_SEPX_COLOR_DIFFERS | EE_SCREENS_SEPX_SET_PLAYER_COLOR => {
                 let idx = crate::screens::shells_ffi::ee_screens_shell_op_at(
                     p[0] as Cpp,

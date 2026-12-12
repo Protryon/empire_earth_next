@@ -610,6 +610,10 @@ impl editor_subscreens::EditorSubscreensHost for LiveScenarioEditorHost {
                 .map(|(lists, ..)| lists[side as usize].labels.to_vec())
                 .unwrap_or_default();
         }
+        if let Some(field) = crate::screens::editor_players::epochs::EpochField::by_id(control) {
+            let row = crate::screens::editor_form_ffi::player_epochs(self.0 as usize, field.row);
+            return field.lines(row, |id| <Self as scenario_editor::ScenarioEditorHost>::string(self, id));
+        }
         <Self as scenario_editor::ScenarioEditorHost>::list_lines(self, control)
     }
 
@@ -619,6 +623,10 @@ impl editor_subscreens::EditorSubscreensHost for LiveScenarioEditorHost {
         }
         if let Some(side) = crate::screens::editor_players::tech::Side::from_id(control) {
             return crate::screens::editor_form_ffi::technologies(self.0 as usize)?.0[side as usize].selected;
+        }
+        if let Some(field) = crate::screens::editor_players::epochs::EpochField::by_id(control) {
+            let row = crate::screens::editor_form_ffi::player_epochs(self.0 as usize, field.row);
+            return Some(field.index(row) as usize);
         }
         <Self as scenario_editor::ScenarioEditorHost>::list_selection(self, control)
     }
@@ -643,6 +651,9 @@ impl editor_subscreens::EditorSubscreensHost for LiveScenarioEditorHost {
         }
         if let Some(field) = crate::screens::editor_players::PlayerResource::by_id(control) {
             return crate::screens::editor_form_ffi::player_resource(self.0 as usize, field).0;
+        }
+        if let Some(field) = crate::screens::editor_players::epochs::EpochField::by_id(control) {
+            return crate::screens::editor_form_ffi::player_epochs(self.0 as usize, field.row).shown;
         }
         <Self as scenario_editor::ScenarioEditorHost>::is_visible(self, control)
     }
@@ -799,6 +810,11 @@ pub(crate) fn dispatch_editor_subscreens_action(form: Cpp, action: editor_subscr
             });
         }
         editor_subscreens::Action::CommitComboLine { control, line } => {
+            if let Some(field) = crate::screens::editor_players::epochs::EpochField::by_id(control) {
+                return crate::screens::editor_form_ffi::update_model(form as usize, |m| {
+                    field.select(&mut m.player_epochs, line as u32)
+                });
+            }
             if control == scenario_editor::CTL_PLAYER_COMBO {
                 return crate::screens::editor_form_ffi::choose_player(line);
             }

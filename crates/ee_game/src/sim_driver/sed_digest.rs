@@ -1134,6 +1134,24 @@ pub fn form_digest(first: u32, last: u32, group: i32, out: &mut Vec<String>) {
             continue;
         }
         if let Some(id) = snapshot.player_headings.player_row_id(i) {
+            if let Some(field) = crate::screens::editor_players::epochs::EpochField::by_id(id) {
+                if group < 0 || group == 4 {
+                    let row = snapshot.player_epochs[field.row];
+                    let (x, y) = field.origin();
+                    let lines = field.lines(row, editor_string);
+                    let label = lines.get(field.index(row) as usize).map_or("", String::as_str);
+                    let sel = selection_text(field.highlight(row));
+                    let mut line = format!("  c{i} UIComboBox id=0x{id:x} ix={i} g={} r={x},{y},{},{} m={} bg=0,0,0,0 b=0 h=0 tb=1 fg=0.996078,0.968627,0.12549 tr=1 fh=16 '' lines=1 '{label}' n={} sel={sel}",player_groups[0],x+174,y+19,u8::from(row.shown),lines.len());
+                    for (k, name) in lines.iter().take(6).enumerate() {
+                        line += &format!("{}'{name}'", if k == 0 { " " } else { "|" });
+                    }
+                    if field.start {
+                        line += " e3=EESEERust";
+                    }
+                    out.push(line);
+                }
+                continue;
+            }
             if let Some(row) = crate::screens::editor_players::citizens_row(id & !1) {
                 if group < 0 || group == 4 {
                     let settings = snapshot.player_checks[row];

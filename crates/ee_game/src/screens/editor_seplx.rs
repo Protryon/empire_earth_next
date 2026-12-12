@@ -28,10 +28,8 @@ pub const EE_SCREENS_SEPX_PLAYER_CIV_CLEAR: u32 = 208;
 pub const EE_SCREENS_SEPX_PLAYER_CIV_POINTS: u32 = 209;
 pub const EE_SCREENS_SEPX_PLAYER_SET_CIV: u32 = 210;
 pub const EE_SCREENS_SEPX_PLAYER_APPLY_CIV: u32 = 211;
-/// The host's lines: cleared, the text pushed, p0's `AppendStringArray(them)`.
+/// Clear the host's pending lines.
 pub const EE_SCREENS_SEPX_LINES_CLEAR: u32 = 212;
-pub const EE_SCREENS_SEPX_LINES_PUSH: u32 = 213;
-pub const EE_SCREENS_SEPX_COMBO_APPEND_LINES: u32 = 214;
 /// The maker's text and lines (the C++'s `SeplText`, `SeplComboLines`, `SeplMaxPlayerLines`, `SeplEpochLines`, built
 /// here before a making statement, [`prestep`]): the text the next statements take (`sSepxText`); the host's lines
 /// swapped with the pending ones (`sSeplLines`), the pending ones cleared, a pending line pushed.
@@ -173,20 +171,6 @@ pub fn civ_apply(x: &mut Sepx, combo: usize, player: i32) -> bool {
     false
 }
 
-/// The epochs' combo: the titles from epoch `first` on, replacing its lines.
-pub fn fill_epochs(x: &mut Sepx, combo: usize, first: i32) {
-    let mut title = Vec::new();
-    st(x, EE_SCREENS_SEPX_LINES_CLEAR, 0, [0; 4]);
-    let mut e = first as u32;
-    while (e as i64) < ee_sim::tech::tech_ids::ee_tech_epoch_count() as i64 {
-        get_string(ee_sim::tech::tech_ids::ee_tech_epoch_title_id(e as i32) as i64, &mut title);
-        st_text(x, EE_SCREENS_SEPX_LINES_PUSH, 0, 0, &title);
-        e += 1;
-    }
-    st(x, EE_SCREENS_SEPX_R_COMBO_CLEAR, combo, [0; 4]);
-    st(x, EE_SCREENS_SEPX_COMBO_APPEND_LINES, combo, [0; 4]);
-}
-
 /// Whether the making or setting statement `op` takes the maker's text or lines ([`prestep`]).
 pub fn needs_prestep(op: u32) -> bool {
     use crate::screens::editor_sepl::*;
@@ -197,35 +181,18 @@ pub fn needs_prestep(op: u32) -> bool {
             | EE_SCREENS_SEPX_MAKE_RADIO
             | EE_SCREENS_SEPX_EDIT_TEXT
             | EE_SCREENS_SEPX_BUTTON_TEXT
-            | EE_SCREENS_SEPX_MAKE_COMBO_EPOCHS
             | EE_SCREENS_SEPX_MAKE_SHELL_COMBO
             | EE_SCREENS_SEPX_MAKE_SCENARIO_COMBO
             | EE_SCREENS_SEPX_MAKE_PLAIN_COMBO
     )
 }
 
-/// The language string `id`, empty when there is none (`GetString` into a fresh string).
-fn string_or_empty(id: i64) -> Vec<u8> {
-    resource_string(id).unwrap_or_default().to_vec()
-}
-
-/// Before the maker's statement `op` on the record `c`: the text it takes (`SeplText` of the record's kind, string
-/// and number) or the lines its combo box is made with (the epochs' titles, the counts 2..16 in the record's text,
-/// the pending lines, the record's strings).
+/// Prepare a newly made control's text or pending lines.
 pub fn prestep(x: &mut Sepx, op: u32, c: &EeScreensSeplCtl) {
     use crate::screens::editor_direct::sepl_text;
     use crate::screens::editor_map::EE_SCREENS_SEPL_COMBO_LINES_PENDING;
     use crate::screens::editor_sepl::*;
-    let push = |x: &mut Sepx, line: &[u8]| {
-        st_text(x, EE_SCREENS_SEPX_LINES_PUSH, 0, 0, line);
-    };
     match op {
-        EE_SCREENS_SEPX_MAKE_COMBO_EPOCHS => {
-            st(x, EE_SCREENS_SEPX_LINES_CLEAR, 0, [0; 4]);
-            for e in 0..ee_sim::tech::tech_ids::ee_tech_epoch_count().max(0) {
-                push(x, &string_or_empty(ee_sim::tech::tech_ids::ee_tech_epoch_title_id(e) as i64));
-            }
-        }
         EE_SCREENS_SEPX_MAKE_SHELL_COMBO | EE_SCREENS_SEPX_MAKE_SCENARIO_COMBO | EE_SCREENS_SEPX_MAKE_PLAIN_COMBO => {
             st(x, EE_SCREENS_SEPX_LINES_CLEAR, 0, [0; 4]);
             if c.extra[1] == EE_SCREENS_SEPL_COMBO_LINES_PENDING {
@@ -251,10 +218,6 @@ pub fn compose(x: &mut Sepx, op: u32, p: [usize; 3], i: &mut [i32; 4], _f: &mut 
             0
         }
         EE_SCREENS_SEPL_OP_CIV_APPLY => civ_apply(x, p[0], i[0]) as i32,
-        EE_SCREENS_SEPL_OP_FILL_EPOCHS => {
-            fill_epochs(x, p[0], i[0]);
-            0
-        }
         crate::screens::editor_map::EE_SCREENS_SEPL_OP_LINE_PUSH => {
             let line = crate::screens::editor_direct::sepl_text(i[0] as u32, i[1] as u32, i[2] as i32);
             st_text(x, EE_SCREENS_SEPX_PENDING_PUSH, 0, 0, &line);
