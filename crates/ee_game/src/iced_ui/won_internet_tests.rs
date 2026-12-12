@@ -43,7 +43,7 @@ struct FakeWonInternetHost {
     is_logged_in: bool,
     is_moderator: bool,
     tou_text: String,
-    credits_text: String,
+    credits: Vec<ee_won_lobby::lanview::CreditLine>,
     rooms: Vec<WonRoomRow>,
     games: Vec<WonGameRow>,
     players: Vec<WonPlayerRow>,
@@ -76,8 +76,8 @@ impl WonInternetHost for FakeWonInternetHost {
     fn tou_text(&mut self) -> String {
         self.tou_text.clone()
     }
-    fn credits_text(&mut self) -> String {
-        self.credits_text.clone()
+    fn credits(&mut self) -> Vec<ee_won_lobby::lanview::CreditLine> {
+        self.credits.clone()
     }
     fn rooms(&mut self) -> Vec<WonRoomRow> {
         self.rooms.clone()
@@ -233,7 +233,7 @@ fn sample_login_snapshot() -> WonInternetSnapshot {
         is_logged_in: false,
         is_moderator: false,
         tou_text: "1. Respect all players.".into(),
-        credits_text: "Stainless Steel Studios".into(),
+        credits: vec![ee_won_lobby::lanview::CreditLine { text: "Stainless Steel Studios".into(), color: 0 }],
         rooms: sample_rooms(),
         selected_room: Some(0),
         games: sample_games(),
@@ -273,7 +273,7 @@ fn snapshot_read_builds_login_and_lobby_from_host() {
         is_logged_in: false,
         is_moderator: false,
         tou_text: String::new(),
-        credits_text: String::new(),
+        credits: Vec::new(),
         rooms: sample_rooms(),
         games: sample_games(),
         players: sample_players(),
@@ -289,7 +289,7 @@ fn snapshot_read_builds_login_and_lobby_from_host() {
     assert_eq!(snap.texts, english());
     // what the lobby has not: nothing invented in its place
     assert!(snap.tou_text.is_empty());
-    assert!(snap.credits_text.is_empty());
+    assert!(snap.credits.is_empty());
 
     host.is_logged_in = true;
     host.is_moderator = true;
@@ -826,7 +826,7 @@ fn init_failed_state_and_retry_init_dispatch() {
         is_logged_in: false,
         is_moderator: false,
         tou_text: String::new(),
-        credits_text: String::new(),
+        credits: Vec::new(),
         rooms: Vec::new(),
         games: Vec::new(),
         players: Vec::new(),
@@ -929,10 +929,17 @@ fn create_account_tou_and_credits_interaction() {
 
     // Credits dialog: GenericDialog (`Dialog2.png`) with Close button and close X
     s.update(Message::DeclineTou);
+    s.snapshot.credits.extend([
+        ee_won_lobby::lanview::CreditLine { text: String::new(), color: 0x80 },
+        ee_won_lobby::lanview::CreditLine { text: "Sierra Management".into(), color: 0x80 },
+        ee_won_lobby::lanview::CreditLine { text: "Rich Robinson".into(), color: 0x800000 },
+    ]);
     s.update(Message::OpenCredits);
     let mut ui = simulator_at(&s, SIZE_1024);
     ui.find(t.credits_title.as_str()).expect("Credits title");
     ui.find("Stainless Steel Studios").expect("Credits body");
+    ui.find("Sierra Management").expect("Credits heading after blank row");
+    ui.find("Rich Robinson").expect("Credits name");
     ui.click(t.close.as_str()).expect("Close button");
     assert_eq!(ui.into_messages().collect::<Vec<_>>(), vec![Message::CloseCredits]);
     assert_eq!(click_key(&s, SIZE_1024, "won_credits_close_x"), vec![Message::CloseCredits]);

@@ -1008,7 +1008,7 @@ impl EeWonLogic {
         true
     }
 
-    /// The view owns the credits scroll position. The original UpdateCredits supplied no lines.
+    /// The view scrolls the lines loaded from CreditsDialog.cfg.
     fn show_credits(&self) {
         if in_game() {
             return crate::lanview::ask_input(crate::lanview::LobbyDialogKind::Credits, |_| {});

@@ -30,7 +30,6 @@ use ee_won_gui::treeobj::{EeWonTNode, EeWonTNodeCall, EeWonTree, EeWonTreeCall};
 use crate::lobbyctl::EeWonLobbyCtlOp as COp;
 use crate::lobbydlg::EeWonLobbyDlgOp as DOp;
 use crate::lobbypopup::EeWonLobbyPopupOp as POp;
-use crate::scrolltext::EeWonScrollTextCall as ST;
 
 pub(crate) fn input(a: isize) -> Option<std::sync::Arc<EeWonInput>> {
     ee_won_gui::registry::lookup_arc(a)
@@ -285,8 +284,9 @@ pub(crate) fn list_call(a: isize, call: L, x: isize, y: isize) -> Option<isize> 
 pub(crate) fn dlg_op(dialog: isize, op: DOp, a: isize, b: isize, c: isize) -> Option<isize> {
     let bi = b as i32 as isize;
     match op {
-        // the dialog itself: `aDialog->Dialog::HandleComponentEvent(e)`, `AddChild(c)`, the drag flag, its roots
+        // the dialog itself: `aDialog->Dialog::HandleComponentEvent(e)`, the drag flag, its roots
         DOp::BaseEvent => Some(zero(dialog_obj(dialog)?.call(EeWonDlgCall::HandleComponentEvent, a, 0, 0))),
+        #[cfg(test)]
         DOp::AddChild => Some(zero(container(dialog)?.call(EeWonCtCall::AddChild, a, 0, 0))),
         #[cfg(test)]
         DOp::IsDragging => Some(
@@ -307,11 +307,6 @@ pub(crate) fn dlg_op(dialog: isize, op: DOp, a: isize, b: isize, c: isize) -> Op
             container(dialog)?.relayout();
             Some(0)
         }
-        // the credits' scrolling text (`((ScrollingTextComponent*)a)->Start()` ..: its Rust object)
-        DOp::ScrollStart => Some(zero(crate::scrolltext::of_comp(a)?.call(ST::Start, 0, 0))),
-        DOp::ScrollStop => Some(zero(crate::scrolltext::of_comp(a)?.call(ST::Stop, 0, 0))),
-        DOp::ScrollReset => Some(zero(crate::scrolltext::of_comp(a)?.call(ST::Reset, 0, 0))),
-        DOp::ScrollAddLine => Some(zero(crate::scrolltext::of_comp(a)?.call(ST::AddLine, b, c as u32 as isize))),
         DOp::LabelSetRes => label_set(a, crate::lobbytext::res(b), true),
         DOp::ButtonSetRes => button_set(a, crate::lobbytext::res(b)),
         DOp::LabelSetText => label_set(a, crate::lobbytext::of(b), true),

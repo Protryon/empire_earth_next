@@ -63,7 +63,7 @@ fn replay(golden: &'static str) -> Result<usize, String> {
         lines.iter().enumerate().filter(|(_, l)| l.starts_with("sseq ")).map(|(i, _)| i).collect();
     starts.push(lines.len());
     for w in starts.windows(2) {
-        let st = ScrollTextRef::new(0x5C0 as *mut c_void, Some(replay_host));
+        let st = EeWonScrollText::new(0x5C0 as *mut c_void, Some(replay_host));
         REPLAY.with(|r| *r.borrow_mut() = Some(Replay { lines: lines[w[0] + 1..w[1]].to_vec(), at: 0, failed: None }));
         while let Some(line) = next_line() {
             let t: Vec<&str> = line.split(' ').collect();
@@ -76,7 +76,7 @@ fn replay(golden: &'static str) -> Result<usize, String> {
                         fail(format!("{line}: expected '{ret}', the Rust returned {r}"));
                     }
                 }
-                "free" => st.free(),
+                "free" => st.free_lines(),
                 _ => fail(format!("unexpected line '{line}'")),
             }
             let failed = REPLAY.with(|r| r.borrow().as_ref().unwrap().failed.clone());
