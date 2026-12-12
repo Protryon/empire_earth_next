@@ -1,6 +1,7 @@
 //! Terrain preview colours follow the four corners of the original bitmap.
 use super::TerrainTab;
 use ee_iced::Rgba;
+use iced_core::image::Handle;
 
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) struct Preview {
@@ -17,19 +18,21 @@ fn corners(ramp: &[[f32; 3]]) -> [[f32; 3]; 4] {
     [ramp[0], ramp[third], ramp[n - third - 1], ramp[n - 1]]
 }
 
-fn tinted(source: &Rgba, corners: [[f32; 3]; 4]) -> Rgba {
-    let mut pixels = source.pixels.clone();
+fn tinted(source: &Handle, corners: [[f32; 3]; 4]) -> Handle {
+    let Handle::Rgba { width, height, pixels, .. } = source else { return source.clone() };
+    let (width, height) = (*width, *height);
+    let mut pixels = pixels.to_vec();
     let [tl, tr, br, bl] = corners;
     for (k, pixel) in pixels.as_chunks_mut::<4>().0.iter_mut().enumerate() {
-        let x = (k as u32 % source.width) as f32 / (source.width - 1).max(1) as f32;
-        let y = (k as u32 / source.width) as f32 / (source.height - 1).max(1) as f32;
+        let x = (k as u32 % width) as f32 / (width - 1).max(1) as f32;
+        let y = (k as u32 / width) as f32 / (height - 1).max(1) as f32;
         for c in 0..3 {
             let top = tl[c] + x * (tr[c] - tl[c]);
             let bottom = bl[c] + x * (br[c] - bl[c]);
             pixel[c] = (f32::from(pixel[c]) * (top + y * (bottom - top))).round() as u8;
         }
     }
-    Rgba { width: source.width, height: source.height, pixels }
+    Handle::from_rgba(width, height, pixels)
 }
 
 impl TerrainTab {
@@ -42,7 +45,7 @@ impl TerrainTab {
                 while image.width >= 128 && image.height >= 128 {
                     image = image.downsample_2x();
                 }
-                Some(image)
+                Some(Handle::from_rgba(image.width, image.height, image.pixels))
             })
             .collect();
     }
@@ -54,7 +57,7 @@ impl TerrainTab {
         };
         let ramp = selection.colour.and_then(|k| self.ramps.get(k as usize)).map_or(&[][..], Vec::as_slice);
         let corners = corners(ramp);
-        self.model.lock().terrain_preview = Some(Preview { image: tinted(image, corners).handle(), corners });
+        self.model.lock().terrain_preview = Some(Preview { image: tinted(image, corners), corners });
     }
 }
 
@@ -64,9 +67,9 @@ fn tints_match_the_bitmap_corners_and_keep_alpha() {
     let ramp = std::array::from_fn::<_, 8, _>(|i| [i as f32 / 7.; 3]);
     let colors = corners(&ramp);
     assert_eq!(colors, [ramp[0], ramp[2], ramp[5], ramp[7]]);
-    let result = tinted(&source, colors);
-    assert_eq!(result.pixels.as_chunks::<4>().0.iter().map(|p| p[0]).collect::<Vec<_>>(), [0, 60, 210, 150]);
-    assert!(result.pixels.as_chunks::<4>().0.iter().all(|p| p[3] == 32));
+    let Handle::Rgba { pixels, .. } = tinted(&source.handle(), colors) else { panic!("preview must be decoded") };
+    assert_eq!(pixels.as_chunks::<4>().0.iter().map(|p| p[0]).collect::<Vec<_>>(), [0, 60, 210, 150]);
+    assert!(pixels.as_chunks::<4>().0.iter().all(|p| p[3] == 32));
     assert_eq!(corners(&[]), [[1.; 3]; 4]);
     assert_eq!(corners(&ramp[..2]), [ramp[0], ramp[0], ramp[1], ramp[1]]);
 }

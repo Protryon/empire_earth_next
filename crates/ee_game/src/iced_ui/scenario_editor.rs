@@ -369,6 +369,9 @@ pub trait ScenarioEditorHost {
     fn terrain_entries(&mut self) -> Vec<(String, String)> {
         self.list_lines(CTL_TERRAIN_TYPE_LIST).into_iter().map(|name| (name, String::new())).collect()
     }
+    fn terrain_thumbnails(&mut self) -> std::sync::Arc<[Option<iced_core::image::Handle>]> {
+        Default::default()
+    }
     fn terrain_preview(&mut self) -> Option<iced_core::image::Handle> {
         None
     }
@@ -428,6 +431,7 @@ pub struct Snapshot {
     pub terrain_color_header: String,
     pub terrain_palette: Vec<PaletteItem>,
     pub selected_terrain: Option<u32>,
+    pub terrain_thumbnails: std::sync::Arc<[Option<iced_core::image::Handle>]>,
     pub terrain_preview: Option<iced_core::image::Handle>,
     pub terrain_color_ramps: Vec<Vec<[f32; 3]>>,
     pub selected_terrain_color: Option<usize>,
@@ -675,6 +679,7 @@ impl Snapshot {
             terrain_color_header,
             terrain_palette,
             selected_terrain,
+            terrain_thumbnails: host.terrain_thumbnails(),
             terrain_preview: host.terrain_preview(),
             terrain_color_ramps,
             selected_terrain_color,
@@ -1268,6 +1273,7 @@ impl ScenarioEditorScreen {
         self.snapshot.terrain_color_header = snapshot.terrain_color_header;
         self.snapshot.terrain_palette = snapshot.terrain_palette;
         self.snapshot.selected_terrain = snapshot.selected_terrain;
+        self.snapshot.terrain_thumbnails = snapshot.terrain_thumbnails;
         self.snapshot.terrain_preview = snapshot.terrain_preview;
         self.snapshot.terrain_color_ramps = snapshot.terrain_color_ramps;
         self.snapshot.selected_terrain_color = snapshot.selected_terrain_color;
@@ -1870,6 +1876,20 @@ impl ScenarioEditorScreen {
                             .height(Length::Fill)
                             .align_y(alignment::Vertical::Center)
                             .into()
+                    };
+                    // The original list reserves the first sixteen design pixels of each line for the texture.
+                    let row_content = if let Some(Some(handle)) = self.snapshot.terrain_thumbnails.get(item.id as usize)
+                    {
+                        let icon = image::Image::new(handle.clone())
+                            .width(Length::Fixed(16. * sx))
+                            .height(Length::Fixed(row_h))
+                            .content_fit(ContentFit::Fill);
+                        Stack::with_children(vec![row_content, icon.into()])
+                            .width(Length::Fill)
+                            .height(Length::Fill)
+                            .into()
+                    } else {
+                        row_content
                     };
                     let b = button(row_content)
                         .width(Length::Fill)
