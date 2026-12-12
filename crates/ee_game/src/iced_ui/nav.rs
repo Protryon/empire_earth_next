@@ -732,17 +732,17 @@ impl Nav {
             .iter()
             .rev()
             .filter(|e| toolkit.starts_with(&e.under) && toolkit[e.under.len()..].iter().all(|&f| !covers(f)));
-        // Modal boxes occupy the same rectangle. The stack keeps every request, while
-        // the graphics thread draws only the foremost modal above the underlying screen.
-        let mut modal_visible = false;
+        // Only the foremost screen in each graphics layer supplies its snapshot. In
+        // particular, a builder dialog includes its own builder background. Publishing
+        // both lets the renderer take the bare builder snapshot between the two writes.
+        let mut visible = super::ScreenSet::default();
         for e in live {
-            if e.screen == ScreenId::ModalDialog {
-                if modal_visible {
-                    continue;
-                }
-                modal_visible = true;
+            if !visible.contains(e.screen) {
+                visible.insert(e.screen);
+                drawn.push((e.screen, e.under.len()));
             }
-            drawn.push((e.screen, e.under.len()));
+            // A full-screen entry still covers lower layers even when its dialog
+            // already supplied the snapshot for this layer.
             if e.screen.toolkit_form().is_none_or(covers) {
                 break;
             }

@@ -187,6 +187,24 @@ fn a_screen_request_names_its_screens_form() {
 }
 
 #[test]
+fn only_the_top_builder_form_supplies_the_shared_layer_snapshot() {
+    use ScreenId::{CivBuilder, CivLoad, CivName, CivSave, GameTools, ModalDialog};
+    let mut nav = Nav::default();
+    nav.push(GameTools, &[]);
+    nav.push(CivBuilder, &[]);
+    for dialog in [CivName, CivSave, CivLoad] {
+        nav.push(dialog, &[]);
+        assert_eq!(nav.drawn(&[]), [(dialog, 0)]);
+        assert_eq!(nav.up(&[]), [GameTools, CivBuilder, dialog]);
+        nav.push(ModalDialog, &[]);
+        assert_eq!(nav.drawn(&[]), [(dialog, 0), (ModalDialog, 0)]);
+        assert_eq!(nav.pop(&[]), Some(ModalDialog));
+        assert_eq!(nav.pop(&[]), Some(dialog));
+        assert_eq!(nav.drawn(&[]), [(CivBuilder, 0)]);
+    }
+}
+
+#[test]
 fn the_modal_dialog_leaves_the_screen_drawn_under_it() {
     let mut nav = Nav::default();
     nav.push(ScreenId::MainMenu, &[]);
