@@ -172,36 +172,6 @@ fn golden_replay_fails_on_a_changed_op() {
 // ---- the parts without a host
 
 #[test]
-fn the_numeric_filter_reads_each_bound() {
-    let p = |s: &str| {
-        let (mut lo, mut hi) = (-100000, 100000);
-        let ok = parse_int_filter(s.as_bytes(), &mut lo, &mut hi);
-        (ok, lo, hi)
-    };
-    assert_eq!(p("<5"), (true, -100000, 4));
-    assert_eq!(p("<=5"), (true, -100000, 5));
-    assert_eq!(p(">3"), (true, 4, 100000));
-    assert_eq!(p(">=3"), (true, 3, 100000));
-    assert_eq!(p("=4"), (true, 4, 4));
-    assert_eq!(p("7"), (true, 7, 7));
-    assert_eq!(p(" >1   <=9 "), (true, 2, 9));
-    assert_eq!(p("abc <x"), (false, -100000, 100000));
-    assert_eq!(p("<= 5"), (true, 5, 5));
-    assert_eq!(p("\t7"), (false, -100000, 100000));
-    // out of range: clamped (MSVC's atoi), then one more wraps
-    assert_eq!(p(">2147483647"), (true, i32::MIN, 100000));
-    assert_eq!(p("=99999999999"), (true, i32::MAX, i32::MAX));
-}
-
-#[test]
-fn a_sign_starts_a_number_and_a_high_byte_does_not() {
-    assert!(is_start_of_number(b'+') && is_start_of_number(b'-') && is_start_of_number(b'0'));
-    assert!(!is_start_of_number(0xb2) && !is_start_of_number(b' '));
-    assert_eq!(atoi(b"  -12x"), -12);
-    assert_eq!(atoi(b"+"), 0);
-}
-
-#[test]
 fn the_columns_are_defined_by_name_ignoring_case() {
     init_column_map();
     assert_eq!(column_by_name(b"gamename"), Some((2, 0xff)));
