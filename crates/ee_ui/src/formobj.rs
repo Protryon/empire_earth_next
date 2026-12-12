@@ -21,7 +21,7 @@ use crate::form_state::{DirtyRect, Lists};
 use crate::hotkey::{self, HotKey, KeyboardHost};
 use crate::layout::Layout;
 use crate::mouse::{self, Control, EntityQuery, FormMouseEvent, FormMouseHost, MouseEntity};
-use crate::obj::{buf_rect, read_buf, rect_buf, write_buf, EeUiHostFn, EeUiOp as Op, Host};
+use crate::obj::{buf_rect, read_buf, write_buf, EeUiHostFn, EeUiOp as Op, Host};
 use crate::rect::{UiPoint, UiRect};
 
 /// `kControlTriggerMouseOver`, `kControlTriggerMouseOut`.
@@ -1332,7 +1332,7 @@ impl EeUiForm {
             #[cfg(test)]
             C::ToolTipShadow => {
                 // SAFETY: the contract
-                unsafe { write_buf(f, rect_buf(form_state::tool_tip_shadow(&rect))) };
+                unsafe { write_buf(f, crate::obj::rect_buf(form_state::tool_tip_shadow(&rect))) };
             }
             #[cfg(test)]
             C::LockDraw => {
