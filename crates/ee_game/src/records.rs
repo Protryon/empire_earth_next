@@ -23,9 +23,9 @@ pub use crate::screens::form_managers::{EeScreensCampaignForm, EeScreensSciForm}
 pub use crate::screens::game_actions::EeScreensGaFields;
 pub use crate::screens::hud_direct::EeScreensFormCallObjects;
 pub use crate::screens::hud_fields::{
-    EeScreensCommandUnitsObjects, EeScreensManagerCallObjects, EeScreensMiniMapFields, EeScreensPortraitFields,
-    EeScreensSciFormFields, EeScreensSelectUnitsObjects, EeScreensStatusBarFields, EeScreensStatusBoxCallObjects,
-    EeScreensUpgradeCallObjects, EeScreensUpgradeFields,
+    EeScreensCommandUnitsObjects, EeScreensManagerCallObjects, EeScreensMiniMapFields, EeScreensSciFormFields,
+    EeScreensSelectUnitsObjects, EeScreensStatusBarFields, EeScreensStatusBoxCallObjects, EeScreensUpgradeCallObjects,
+    EeScreensUpgradeFields,
 };
 pub use crate::screens::main_form_fields::{
     EeScreensMainFormFields, EeScreensMainFormObjects, EeScreensMainGroupFields, EeScreensStatusBoxFields,
