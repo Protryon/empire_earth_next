@@ -217,6 +217,10 @@ pub(crate) fn tech_filter(shell: usize) -> crate::screens::editor_players::TechF
     read_editor(shell, |form| form.model.lock().tech_filter).unwrap_or_default()
 }
 
+pub(crate) fn player_check(shell: usize, check: crate::screens::editor_players::PlayerCheck) -> (bool, bool) {
+    read_editor(shell, |form| check.state(&form.model.lock().player_checks)).unwrap_or_default()
+}
+
 pub(crate) fn display_epochs(shell: usize) -> bool {
     read_editor(shell, |form| form.model.lock().display_epochs).unwrap_or_default()
 }

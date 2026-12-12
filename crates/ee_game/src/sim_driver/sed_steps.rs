@@ -646,6 +646,11 @@ pub fn step(w: &[String]) -> Step {
             #[cfg(not(test))]
             {
                 use crate::screens::editor_trigger::{ClauseEdit, TriggerFlag};
+                if let Some(check) = x::player_check(w1) {
+                    return crate::screens::editor_form_ffi::update_model(x::editor(), |m| {
+                        *check.value(&mut m.player_checks) = l(2) != 0;
+                    });
+                }
                 if x::display_epochs(w1) {
                     return crate::screens::editor_form_ffi::set_display_epochs(x::editor(), l(2) != 0);
                 }
@@ -974,6 +979,11 @@ pub fn step(w: &[String]) -> Step {
                     .map_or_else(|| strtoul_0(word) == MINIMAP_ID, |i| strtoul_0(i) == MINIMAP_INDEX)
                 {
                     out.push(format!("  {word} mode={}", u8::from(x::editor_snapshot().minimap_visible)));
+                    continue;
+                }
+                if let Some(check) = x::player_check(word) {
+                    let (shown, _) = check.state(&x::editor_snapshot().player_checks);
+                    out.push(format!("  {word} mode={}", u8::from(shown)));
                     continue;
                 }
                 if x::player_selector(word) {

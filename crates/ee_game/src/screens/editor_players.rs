@@ -525,9 +525,82 @@ pub const EE_SCREENS_SEPL_TRIGGER_SELECTION: i32 = 0x3eb;
 
 // ---- the object
 
+use crate::screens::editor_form::SharedEditorModel;
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(crate) struct RowChecks {
+    cpu_only: bool,
+    shared_los: bool,
+    ai: [bool; EE_SCREENS_SEPL_AI_COUNT],
+    show_cpu: bool,
+    show_los: bool,
+    show_ai: bool,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum PlayerFlag {
+    CpuOnly,
+    SharedLos,
+    Ai(usize),
+}
+
+/// A player checkbox's logical address. Row zero supplies only the eight AI defaults.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct PlayerCheck {
+    row: usize,
+    flag: PlayerFlag,
+}
+
+impl PlayerCheck {
+    pub(crate) fn by_id(id: u32) -> Option<Self> {
+        if (408..416).contains(&id) {
+            return Some(Self { row: 0, flag: PlayerFlag::Ai((id - 408) as usize) });
+        }
+        let offset = id.checked_sub(418)?;
+        if offset >= 16 * 24 {
+            return None;
+        }
+        let flag = match offset % 24 {
+            11 => PlayerFlag::CpuOnly,
+            12 => PlayerFlag::SharedLos,
+            k @ 14..=21 => PlayerFlag::Ai((k - 14) as usize),
+            _ => return None,
+        };
+        Some(Self { row: 1 + (offset / 24) as usize, flag })
+    }
+
+    pub(crate) fn state(self, rows: &[RowChecks; 17]) -> (bool, bool) {
+        let row = &rows[self.row];
+        match self.flag {
+            PlayerFlag::CpuOnly => (row.show_cpu, row.cpu_only),
+            PlayerFlag::SharedLos => (row.show_los, row.shared_los),
+            PlayerFlag::Ai(i) => (row.show_ai, row.ai[i]),
+        }
+    }
+
+    pub(crate) fn value(self, rows: &mut [RowChecks; 17]) -> &mut bool {
+        let row = &mut rows[self.row];
+        match self.flag {
+            PlayerFlag::CpuOnly => &mut row.cpu_only,
+            PlayerFlag::SharedLos => &mut row.shared_los,
+            PlayerFlag::Ai(i) => &mut row.ai[i],
+        }
+    }
+
+    pub(crate) fn origin(self) -> (usize, usize) {
+        let left = match self.flag {
+            PlayerFlag::CpuOnly => 519,
+            PlayerFlag::SharedLos => 574,
+            PlayerFlag::Ai(k) => 182 + 50 * k,
+        };
+        (left, if self.row == 0 { 74 } else { 130 + (self.row - 1) * 26 })
+    }
+}
+
 /// A player row (`EESEPlayerRow`): row 0 edits all players (no title, name, colour, CPU-only or shared LOS).
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct Row {
+    player: usize,
     pub title: usize,
     pub values: [usize; 5],
     pub start_epoch: usize,
@@ -535,12 +608,8 @@ pub struct Row {
     pub color: usize,
     pub name: usize,
     pub control: usize,
-    pub cpu_only: usize,
-    pub shared_los: usize,
     /// the computer player's AI (Classic, Random, the manifest's AIs; none on the all-players row)
     pub engine: usize,
-    /// active, cheat, attack, defend, build/repair, explore, ignore, gather (the computer player's flags' order)
-    pub ai: [usize; EE_SCREENS_SEPL_AI_COUNT],
     pub slider: usize,
     pub slider_label: usize,
 }
@@ -796,6 +865,12 @@ impl PlayerHeadings {
     const PLAYERS: u32 = 25;
     const TECH: u32 = 4;
 
+    /// Row controls reserve an index for each ID, including the reused player title.
+    pub(crate) fn player_row_id(self, slot: u32) -> Option<u32> {
+        let offset = slot.checked_sub(self.players? + Self::PLAYERS + 2)?;
+        (offset < 18 + 16 * 24).then(|| 400 + offset)
+    }
+
     pub(crate) fn is_max_players(self, slot: u32) -> bool {
         self.players.is_some_and(|first| slot.checked_sub(first) == Some(Self::PLAYERS))
     }
@@ -1015,7 +1090,7 @@ impl Players {
 
 /// `EESEPlayerRow`'s constructor: row `player` at `y`, its controls' ids from `id` (advanced).
 fn make_row<H: SeplHost + ?Sized>(m: &mut Maker<'_, H>, id: &mut u32, y: f32, player: u32, global: bool) -> Row {
-    let mut row = Row::default();
+    let mut row = Row { player: player as usize, ..Default::default() };
     let next = |m: &mut Maker<'_, H>, id: &mut u32, mut c: EeScreensSeplCtl| {
         c.id = *id;
         *id += 1;
@@ -1052,7 +1127,6 @@ fn make_row<H: SeplHost + ?Sized>(m: &mut Maker<'_, H>, id: &mut u32, y: f32, pl
     let (t, e) = (EE_SCREENS_SEPL_TRIGGER_SELECTION, EE_SCREENS_SEPL_EVENT_START_EPOCH);
     event(m.h, row.start_epoch, t, e, row.end_epoch);
     row.control = next(m, id, combo(325.0, EE_SCREENS_SEPL_LINES_NONE, -1));
-    let check = |x: f32| EeScreensSeplCtl::new(EE_SCREENS_SEPL_CHECK, 0, x, y, 20.0, 20.0);
     if !global {
         let c = EeScreensSeplCtl::new(EE_SCREENS_SEPL_EDIT, 0, 145.0, y, 175.0, 20.0)
             .flags(EE_SCREENS_SEPL_FG)
@@ -1061,14 +1135,14 @@ fn make_row<H: SeplHost + ?Sized>(m: &mut Maker<'_, H>, id: &mut u32, y: f32, pl
         row.name = next(m, id, c);
         let c = EeScreensSeplCtl::new(EE_SCREENS_SEPL_COLOR, 0, 110.0, y, 0.0, 0.0).extra([player as i32, 0, 0, 0]);
         row.color = next(m, id, c);
-        row.cpu_only = next(m, id, check(519.0));
-        row.shared_los = next(m, id, check(574.0));
+        // CPU only and Shared LOS are model-backed.
+        *id += 2;
+        m.index += 2;
         // the computer player's AI, on the page with the civilization, the name and the CPU-only box
         row.engine = next(m, id, combo(605.0, EE_SCREENS_SEPL_LINES_NONE, -1));
     }
-    for k in 0..EE_SCREENS_SEPL_AI_COUNT {
-        row.ai[k] = next(m, id, check(182.0 + 50.0 * k as f32));
-    }
+    *id += EE_SCREENS_SEPL_AI_COUNT as u32;
+    m.index += EE_SCREENS_SEPL_AI_COUNT as u32;
     let c = EeScreensSeplCtl::new(EE_SCREENS_SEPL_SLIDER, 0, 570.0, y, 116.0, 20.0)
         .flags(EE_SCREENS_SEPL_RANGE_FIRST)
         .extra([0, 100, 1, i32::MIN]);
@@ -1111,23 +1185,30 @@ pub(crate) const NONE: u32 = u32::MAX;
 
 impl Row {
     /// `Hide`: every control hidden.
-    pub fn hide<H: SeplHost + ?Sized>(&self, h: &mut H) {
+    fn hide<H: SeplHost + ?Sized>(&self, h: &mut H, model: &SharedEditorModel) {
+        {
+            let flags = &mut model.lock().player_checks[self.player];
+            flags.show_cpu = false;
+            flags.show_los = false;
+            flags.show_ai = false;
+        }
         let optional = [self.title, self.start_epoch, self.end_epoch, self.color, self.control, self.name];
-        for c in optional.into_iter().chain([self.cpu_only, self.shared_los, self.engine]).chain(self.values) {
+        for c in optional.into_iter().chain([self.engine]).chain(self.values) {
             if c != 0 {
                 display(h, c, false);
             }
         }
-        for c in self.ai.into_iter().chain([self.slider, self.slider_label]) {
+        for c in [self.slider, self.slider_label] {
             display(h, c, false);
         }
     }
 
     /// `Show`: the controls of a page (epochs, colour, resource caps; civilization, name, shared LOS and computer
     /// players' CPU-only; computer players' AI settings).
-    pub fn show<H: SeplHost + ?Sized>(&self, h: &mut H, page: u32, player: u32) {
+    fn show<H: SeplHost + ?Sized>(&self, h: &mut H, page: u32, model: &SharedEditorModel) {
+        let player = self.player as u32;
         let exists = player > 0 && player_exists(h, player);
-        self.hide(h);
+        self.hide(h, model);
         let maybe = |h: &mut H, c: usize| {
             if c != 0 {
                 display(h, c, true);
@@ -1151,11 +1232,11 @@ impl Row {
                 if !exists {
                     return;
                 }
-                display(h, self.shared_los, true);
+                model.lock().player_checks[self.player].show_los = true;
                 if !is_computer(h, player) {
                     return;
                 }
-                display(h, self.cpu_only, true);
+                model.lock().player_checks[self.player].show_cpu = true;
                 maybe(h, self.engine);
             }
             EE_SCREENS_SEPL_AI_SETTINGS => {
@@ -1164,7 +1245,8 @@ impl Row {
                 if exists && !is_computer(h, player) {
                     return;
                 }
-                for c in self.ai.into_iter().chain([self.slider, self.slider_label]) {
+                model.lock().player_checks[self.player].show_ai = true;
+                for c in [self.slider, self.slider_label] {
                     display(h, c, true);
                 }
             }
@@ -1173,7 +1255,7 @@ impl Row {
     }
 
     /// `CopyFrom`: another row's settings into this row's shown controls.
-    pub fn copy_from<H: SeplHost + ?Sized>(&self, h: &mut H, from: &Row) {
+    fn copy_from<H: SeplHost + ?Sized>(&self, h: &mut H, from: &Row, model: &SharedEditorModel) {
         if from.color != 0 && self.color != 0 && is_shown(h, self.color) {
             let c = color(h, from.color);
             call(h, EE_SCREENS_SEPL_OP_SET_COLOR, [self.color, 0, 0], [c, 0, 0, 0]);
@@ -1194,12 +1276,6 @@ impl Row {
         if from.name != 0 && self.name != 0 {
             edit_copy(h, self.name, from.name);
         }
-        for (to, src) in [(self.cpu_only, from.cpu_only), (self.shared_los, from.shared_los)] {
-            if src != 0 && to != 0 && is_shown(h, to) {
-                let on = checked(h, src);
-                set_checked(h, to, on);
-            }
-        }
         if from.engine != 0 && self.engine != 0 && is_shown(h, self.engine) {
             let engine = selection(h, from.engine);
             if engine != NONE {
@@ -1211,10 +1287,18 @@ impl Row {
                 edit_copy(h, self.values[i], from.values[i]);
             }
         }
-        for k in 0..EE_SCREENS_SEPL_AI_COUNT {
-            if is_shown(h, self.ai[k]) {
-                let on = checked(h, from.ai[k]);
-                set_checked(h, self.ai[k], on);
+        {
+            let rows = &mut model.lock().player_checks;
+            let source = rows[from.player];
+            let target = &mut rows[self.player];
+            if from.player != 0 && target.show_cpu {
+                target.cpu_only = source.cpu_only;
+            }
+            if from.player != 0 && target.show_los {
+                target.shared_los = source.shared_los;
+            }
+            if target.show_ai {
+                target.ai = source.ai;
             }
         }
         if is_shown(h, self.slider) {
@@ -1224,7 +1308,8 @@ impl Row {
     }
 
     /// `Load`: the civilizations; for a player its caps, colour, flags, epochs, name, civilization and AI.
-    pub fn load<H: SeplHost + ?Sized>(&self, h: &mut H, player: u32) {
+    fn load<H: SeplHost + ?Sized>(&self, h: &mut H, model: &SharedEditorModel) {
+        let player = self.player as u32;
         call(h, EE_SCREENS_SEPL_OP_CIV_FILL, [self.control, 0, 0], [0; 4]);
         if player == 0 {
             return;
@@ -1236,9 +1321,9 @@ impl Row {
         let c = player_get(h, player, EE_SCREENS_SEPL_PV_OPTIONS_COLOR, 0);
         call(h, EE_SCREENS_SEPL_OP_SET_COLOR, [self.color, 0, 0], [c, 0, 0, 0]);
         let cpu = player_get(h, player, EE_SCREENS_SEPL_PV_OPTIONS_CPU, 0) != 0;
-        set_checked(h, self.cpu_only, cpu);
+        model.lock().player_checks[self.player].cpu_only = cpu;
         let los = player_get(h, player, EE_SCREENS_SEPL_PV_SHARED_LOS, 0) != 0;
-        set_checked(h, self.shared_los, los);
+        model.lock().player_checks[self.player].shared_los = los;
         let start = player_get(h, player, EE_SCREENS_SEPL_PV_CURRENT_EPOCH, 0);
         set_selection(h, self.start_epoch, start as u32);
         call(h, EE_SCREENS_SEPL_OP_FILL_EPOCHS, [self.end_epoch, 0, 0], [start, 0, 0, 0]);
@@ -1260,7 +1345,7 @@ impl Row {
         }
         for k in 0..EE_SCREENS_SEPL_AI_COUNT {
             let on = player_get(h, player, EE_SCREENS_SEPL_PV_AI, k as i32) != 0;
-            set_checked(h, self.ai[k], on);
+            model.lock().player_checks[self.player].ai[k] = on;
         }
         let (mut i, mut f) = ([player as i32, EE_SCREENS_SEPL_PV_CITIZENS, 0, 0], [0.0f32; 4]);
         h.op(EE_SCREENS_SEPL_OP_PLAYER_GET, [0; 3], &mut i, &mut f);
@@ -1391,12 +1476,12 @@ impl Players {
     pub fn set_player_count<H: SeplHost + ?Sized>(&self, h: &mut H, count: u32) {
         let page = self.model.lock().player_page as u32;
         for i in 1..=count.min(16) {
-            self.rows[i as usize].show(h, page, i);
+            self.rows[i as usize].show(h, page, &self.model);
         }
         self.model.lock().player_selector.reset(count);
         h.player_changed();
         for i in count.wrapping_add(1)..=16 {
-            self.rows[i as usize].hide(h);
+            self.rows[i as usize].hide(h, &self.model);
         }
         self.game.set_player_count(h, count);
         call(h, EE_SCREENS_SEPL_OP_POST_PLAYER_COUNT, [0; 3], [count.wrapping_add(1) as i32, 0, 0, 0]);
@@ -1406,14 +1491,14 @@ impl Players {
     fn show_rows<H: SeplHost + ?Sized>(&self, h: &mut H, page: u32, count: u32) {
         let mut i = 0u32;
         loop {
-            self.rows[i as usize].show(h, page, i);
+            self.rows[i as usize].show(h, page, &self.model);
             i += 1;
             if i > count || i > 16 {
                 break;
             }
         }
         for i in count.wrapping_add(1)..=16 {
-            self.rows[i as usize].hide(h);
+            self.rows[i as usize].hide(h, &self.model);
         }
     }
 
@@ -1435,7 +1520,7 @@ impl Players {
         self.refresh(h);
         let n = num_players(h);
         for i in 0..n.min(17) {
-            self.rows[i as usize].load(h, i);
+            self.rows[i as usize].load(h, &self.model);
         }
         self.game.load(h, &self.model);
     }
@@ -1541,7 +1626,8 @@ impl Players {
         }
         let c = color(h, row.color);
         player_set(h, player, EE_SCREENS_SEPL_PV_OPTIONS_COLOR, 0, c);
-        let cpu = checked(h, row.cpu_only) as i32;
+        let flags = self.model.lock().player_checks[row.player];
+        let cpu = i32::from(flags.cpu_only);
         player_set(h, player, EE_SCREENS_SEPL_PV_OPTIONS_CPU, 0, cpu);
         let engine = if row.engine != 0 {
             let choice = selection(h, row.engine);
@@ -1558,12 +1644,12 @@ impl Players {
             player_set(h, player, EE_SCREENS_SEPL_PV_OPTIONS_ENGINE, 0, engine as i32);
         }
         call(h, EE_SCREENS_SEPL_OP_NAME_FROM_EDIT, [row.name, 0, 0], [player as i32, 0, 0, 0]);
-        let los = checked(h, row.shared_los) as i32;
+        let los = i32::from(flags.shared_los);
         player_set(h, player, EE_SCREENS_SEPL_PV_SHARED_LOS, 0, los);
         let changed = call(h, EE_SCREENS_SEPL_OP_CIV_APPLY, [row.control, 0, 0], [player as i32, 0, 0, 0]) != 0;
         if is_computer(h, player) {
             for k in 0..EE_SCREENS_SEPL_AI_COUNT {
-                let on = checked(h, row.ai[k]) as i32;
+                let on = i32::from(flags.ai[k]);
                 player_set(h, player, EE_SCREENS_SEPL_PV_AI, k as i32, on);
             }
             let v = slider(h, row.slider);
@@ -1582,7 +1668,7 @@ impl Players {
     pub fn copy_first_to_all<H: SeplHost + ?Sized>(&self, h: &mut H) {
         let n = num_players(h);
         for i in 1..n.min(17) {
-            self.rows[i as usize].copy_from(h, &self.rows[0]);
+            self.rows[i as usize].copy_from(h, &self.rows[0], &self.model);
         }
     }
 
@@ -1667,9 +1753,8 @@ impl Players {
         }
         for row in &self.rows {
             let mut order = vec![row.title, row.start_epoch, row.end_epoch, row.name, row.color, row.control];
-            order.extend([row.cpu_only, row.shared_los, row.engine]);
+            order.push(row.engine);
             order.extend(row.values);
-            order.extend(row.ai);
             order.extend([row.slider, row.slider_label]);
             for c in order {
                 delete(h, c);
@@ -1790,20 +1875,22 @@ mod tests {
         // sliders, 5 boxes
         let player_controls = 1 + 1 + 18 + 16 * 24 + 5;
         let count = 25 + player_controls + 4 + 4 + 2 + 4 + 1 + 45 + 120 + 2 + 6 + 2 + 5;
-        assert_eq!(h.made.len(), count - 212);
+        let checks = 8 + 16 * 10;
+        assert_eq!(h.made.len(), count - 212 - checks);
         assert_eq!(index, 270 + count as u32);
-        for (k, c) in h.made.iter().enumerate() {
-            let reserved = if k < player_controls - 7 {
-                27
-            } else if k == player_controls - 7 {
-                40
-            } else if k == player_controls - 6 {
-                44
-            } else {
-                212
-            };
-            assert_eq!(c.index, 270 + reserved + k as u32);
-        }
+        let headings = p.model.lock().player_headings;
+        let slots: Vec<_> = (270..index)
+            .filter(|&slot| {
+                if let Some(id) = headings.player_row_id(slot) {
+                    return PlayerCheck::by_id(id).is_none();
+                }
+                let offset = (slot - 270) as usize;
+                offset == 25 + player_controls + 8
+                    || offset == 25 + player_controls + 13
+                    || offset >= 25 + player_controls + 15 + 167
+            })
+            .collect();
+        assert_eq!(h.made.iter().map(|c| c.index).collect::<Vec<_>>(), slots);
         // the rows' ids from 400: row 0 takes 18, the others 24 (the title keeps 0x13d but takes an id)
         assert_eq!(h.made[p.rows[0].values[0] - 1].id, 400);
         assert_eq!(h.made[p.rows[1].values[0] - 1].id, 419);
@@ -1950,19 +2037,38 @@ mod tests {
     fn rows_show_their_page_controls_by_player_kind() {
         let (mut h, p, _) = made();
         let r = p.rows[2];
-        r.show(&mut h, EE_SCREENS_SEPL_PAGE2, 2);
-        assert_eq!(h.mode[&r.shared_los], EE_SCREENS_SEPL_SHOWN);
-        assert_eq!(h.mode[&r.cpu_only], EE_SCREENS_SEPL_HIDDEN, "a human player has no CPU-only box");
-        r.show(&mut h, EE_SCREENS_SEPL_AI_SETTINGS, 2);
-        assert_eq!(h.mode[&r.ai[0]], EE_SCREENS_SEPL_HIDDEN);
+        r.show(&mut h, EE_SCREENS_SEPL_PAGE2, &p.model);
+        assert!(p.model.lock().player_checks[2].show_los);
+        assert!(!p.model.lock().player_checks[2].show_cpu, "a human player has no CPU-only box");
+        r.show(&mut h, EE_SCREENS_SEPL_AI_SETTINGS, &p.model);
+        assert!(!p.model.lock().player_checks[2].show_ai);
         h.computer = true;
-        r.show(&mut h, EE_SCREENS_SEPL_AI_SETTINGS, 2);
-        assert_eq!(h.mode[&r.ai[7]], EE_SCREENS_SEPL_SHOWN);
+        r.show(&mut h, EE_SCREENS_SEPL_AI_SETTINGS, &p.model);
+        assert!(p.model.lock().player_checks[2].show_ai);
         assert_eq!(h.mode[&r.slider_label], EE_SCREENS_SEPL_SHOWN);
         // a row past the players: the AI settings shown (no player to ask)
         h.computer = false;
-        p.rows[9].show(&mut h, EE_SCREENS_SEPL_AI_SETTINGS, 9);
-        assert_eq!(h.mode[&p.rows[9].ai[0]], EE_SCREENS_SEPL_SHOWN);
+        p.rows[9].show(&mut h, EE_SCREENS_SEPL_AI_SETTINGS, &p.model);
+        assert!(p.model.lock().player_checks[9].show_ai);
+    }
+
+    #[test]
+    fn all_players_copies_ai_only_to_visible_computer_rows() {
+        let (mut host, tab, _) = made();
+        let all = PlayerCheck::by_id(409).unwrap();
+        let second = PlayerCheck::by_id(418 + 24 + 15).unwrap();
+        let mut state = tab.model.lock();
+        *all.value(&mut state.player_checks) = true;
+        drop(state);
+        host.computer = true;
+        tab.rows[2].show(&mut host, EE_SCREENS_SEPL_AI_SETTINGS, &tab.model);
+        tab.copy_first_to_all(&mut host);
+        let state = tab.model.lock();
+        assert_eq!(second.state(&state.player_checks), (true, true));
+        assert!(!state.player_checks[1].ai[1]);
+        assert_eq!(second.origin(), (232, 156));
+        assert_eq!(PlayerCheck::by_id(418 + 24 + 13), None);
+        assert_eq!(PlayerCheck::by_id(418 + 16 * 24 + 14), None);
     }
 
     #[test]
@@ -1990,14 +2096,14 @@ mod tests {
         h.sel.insert(src.start_epoch, 4);
         h.sel.insert(src.end_epoch, 6);
         h.sel.insert(dst.start_epoch, 1);
-        h.on.insert(src.ai[1], true);
+        p.model.lock().player_checks[0].ai[1] = true;
         h.value.insert(src.slider, 40);
-        h.mode.insert(dst.ai[1], EE_SCREENS_SEPL_HIDDEN);
+        p.model.lock().player_checks[3].show_ai = false;
         h.log.clear();
-        dst.copy_from(&mut h, &src);
+        dst.copy_from(&mut h, &src, &p.model);
         assert_eq!(h.sel[&dst.start_epoch], 4);
         assert_eq!(h.sel[&dst.end_epoch], 6 - 1 + 4);
-        assert!(!h.on.get(&dst.ai[1]).copied().unwrap_or(false), "hidden: not copied");
+        assert!(!p.model.lock().player_checks[3].ai[1], "hidden: not copied");
         assert_eq!(h.value[&dst.slider], 40);
         let copies = h.log.iter().filter(|e| e.0 == EE_SCREENS_SEPL_OP_EDIT_COPY).count();
         assert_eq!(copies, 5, "the caps (row 0 has no name)");
