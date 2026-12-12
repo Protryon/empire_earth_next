@@ -46,6 +46,10 @@ pub(super) fn draw<R: crate::UiRenderer>(renderer: &mut R, viewport: Size, metho
                 }
             }
         }
-        renderer.fill_text(text.with_content(preedit.content), Point::new(x + 2.0, y), Color::WHITE, bounds);
+        // Use finite bounds for the cached GPU text. Transforming an infinite size
+        // can leave the glyph cache with a zero-width line after the first glyph.
+        let mut run = text.with_content(preedit.content);
+        run.bounds = Size::new(paragraph.min_width().ceil() + 1.0, height);
+        renderer.fill_text(run, Point::new(x + 2.0, y), Color::WHITE, bounds);
     });
 }
