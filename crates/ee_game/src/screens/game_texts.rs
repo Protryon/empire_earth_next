@@ -6,7 +6,6 @@
 use crate::screens::chat::EE_SCREENS_TEXT_CH_CHEAT;
 use crate::screens::civ_choice::EE_SCREENS_TEXT_PDCS_LOAD;
 use crate::screens::debug_sound::EE_SCREENS_TEXT_DSU_LABEL;
-use crate::screens::diplomacy::EE_SCREENS_TEXT_DS_BUTTON;
 use crate::screens::game_calls::{new_local_server, string};
 use crate::screens::game_cpp::{
     Cpp, EeScreensShimLongOut as OutL, EeScreensShimOut as Out, EeScreensShimPtrOut as OutPtr,
@@ -141,7 +140,7 @@ pub(crate) fn put<C: Cpp + ?Sized>(c: &mut C, form: usize, which: u32, arg: u32,
             }
             0
         }
-        EE_SCREENS_TEXT_DS_BUTTON | EE_SCREENS_TEXT_GO_BUTTON => {
+        EE_SCREENS_TEXT_GO_BUTTON => {
             // a button's text in its own font
             let font = c.button_font(form, arg);
             c.button_set_text(form, arg, t, font);

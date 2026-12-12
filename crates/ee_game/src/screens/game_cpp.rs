@@ -598,9 +598,6 @@ shims! {
     fn formation_set_b5c(formation: usize) = es_direct::formation_set_b5c;
     fn selected_group_set_formation(formation: usize) = ui15a_direct::selected_group_set_formation;
     fn formation_dereference(formation: usize) = es_direct::formation_dereference;
-    fn bitmap_set_corners(form: usize, control: u32, tlu: f32, tlv: f32, tru: f32, trv: f32, bru: f32, brv: f32, blu: f32, blv: f32) = scr_direct::bitmap_set_corners;
-    fn button_text_player_colour(form: usize, control: u32, player: u32) = scr_direct::button_text_player_colour;
-    fn label_text_player_colour(form: usize, control: u32, player: u32) = scr_direct::label_text_player_colour;
     fn form_screen(form: usize) -> u32 = scr_direct::form_screen;
     fn texture_load(name: EeScreensShimText, description: usize) -> usize = ui15a_direct::texture_load;
     fn texture_alpha_modulate(texture: usize) = obj_direct::texture_alpha_modulate;
@@ -1816,8 +1813,6 @@ shims! {
     fn sc_cam_changed() = scr_rec::sc_cam_changed;
     fn sc_cam_set_zoom(zoom: f32) = scr_rec::sc_cam_set_zoom;
     fn sc_cam_cos(angle: f32) -> f32 = ee_base::math::ffi::ee_ge_um_cos;
-    fn sc_ds_button_number(form: usize, control: u32) -> u32 = scr_direct::sc_ds_button_number;
-    fn sc_ds_label_number(form: usize, control: u32) -> u32 = scr_direct::sc_ds_label_number;
     fn sc_pgs_set_page(page: i32) = scr_rec::sc_pgs_set_page;
     fn sc_pgs_protocol() = ui15a_direct::sc_pgs_protocol;
     fn sc_preferences_save() -> i32 = cpp_direct::sc_preferences_save;
