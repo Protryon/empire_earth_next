@@ -673,7 +673,7 @@ pub(crate) fn cbh_sound_load(name: EeScreensShimText) -> u32 {
     if m == 0 {
         return 0;
     }
-    let name = direct::c_text(text(name));
+    let name = ee_base::plat_ui::font::c_terminated(text(name));
     ee_sound_manager_load(m, name.strip_suffix(b"\0").unwrap_or(&name), 0, 1)
 }
 

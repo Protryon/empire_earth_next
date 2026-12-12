@@ -29,7 +29,7 @@ fn atoi_is_the_crt_s() {
 #[test]
 fn strings_differ_as_platmbscmp() {
     let differs = |a: &[u8], b: &[u8]| {
-        let (a, b) = (direct::c_text(a), direct::c_text(b));
+        let (a, b) = (ee_base::plat_ui::font::c_terminated(a), ee_base::plat_ui::font::c_terminated(b));
         // SAFETY: two NUL-terminated strings.
         unsafe { ee_base::plat_core::string::PlatMbsCmp(a.as_ptr(), b.as_ptr()) != 0 }
     };

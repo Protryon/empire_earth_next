@@ -122,7 +122,7 @@ pub(crate) fn mb_path_add(path: usize) {
 /// `path->FindFile(name, EEScratch<FSFileSpec*>(kScratchMBFile))`.
 fn path_find(path: usize, name: &[u8]) -> i64 {
     use ee_base::fs::spec::EeFsString;
-    let name = direct::c_text(name);
+    let name = ee_base::plat_ui::font::c_terminated(name);
     let mut n = EeFsString::blank();
     // SAFETY: a live FSPath (the counted head, then its Rust path); a record to initialise, a C string; the slot
     unsafe {
@@ -186,7 +186,7 @@ mod sys {
 }
 use sys::{setlocale, PlatWindowMinimize};
 fn locale(category: i32, name: Option<&[u8]>) {
-    let z = name.map(direct::c_text);
+    let z = name.map(ee_base::plat_ui::font::c_terminated);
     // SAFETY: a C string or NULL (the query)
     unsafe { setlocale(category, z.as_ref().map_or(core::ptr::null(), |z| z.as_ptr().cast::<core::ffi::c_char>())) };
 }

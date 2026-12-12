@@ -49,12 +49,6 @@ fn a_form_is_reached_by_its_cpp_pointer() {
 
 #[test]
 fn texts() {
-    assert_eq!(label_number_text(0), b"0\0");
-    assert_eq!(label_number_text(-2147483648), b"-2147483648\0");
-    assert_eq!(label_number_text(905), b"905\0");
-    assert_eq!(c_text(b"ab\0cd"), b"ab\0");
-    assert_eq!(c_text(b""), b"\0");
-    assert_eq!(c_text("é".as_bytes()), "é\0".as_bytes());
     // SAFETY: a NUL-terminated literal
     assert_eq!(unsafe { c_bytes(c"xy".as_ptr() as *const c_void) }, b"xy");
     // SAFETY: NULL

@@ -36,7 +36,7 @@ pub(crate) unsafe fn wide_bytes(w: *const CppWide) -> Vec<u8> {
 /// # Safety
 /// `w` is a live `UWideString`.
 pub(crate) unsafe fn wide_assign(w: *mut CppWide, text: &[u8]) {
-    let t = direct::c_text(text);
+    let t = ee_base::plat_ui::font::c_terminated(text);
     // SAFETY: the contract; the text is NUL-terminated
     unsafe { ee_uwstring_assign_text((*w).rec, t.as_ptr().cast::<c_char>()) }
 }

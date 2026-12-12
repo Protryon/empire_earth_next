@@ -7,7 +7,6 @@
 use core::ffi::c_void;
 
 use ee_base::input::{bindings::EntityHandle, hotkey::HotKeyEvent};
-use ee_ui::direct;
 
 use crate::gamecpp::globals::get;
 use crate::gamecpp::records::{cx, g_player, g_world, uc_fields, world_current_player};
@@ -344,7 +343,7 @@ pub(crate) fn sepx(op: u32, p: [usize; 3], i: &mut [i32; 4], _f: &mut [f32; 4]) 
             EE_SCREENS_SEPX_PLAYER_SET_CIV => {
                 let names = ee_sim::units::player_objects::names_of(player() as u64);
                 let bytes = core::slice::from_raw_parts(p[1] as *const u8, i[2].max(0) as usize);
-                let text = direct::c_text(bytes);
+                let text = ee_base::plat_ui::font::c_terminated(bytes);
                 ee_base::ustring::ee_ustring_assign_text((*names).mCivilizationFile.as_ptr(), text.as_ptr().cast());
             }
             _ => return None,

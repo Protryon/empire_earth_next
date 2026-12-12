@@ -210,20 +210,6 @@ pub fn hotkey(key: Cpp) -> Option<crate::hotkeyobj::HotKeyRef> {
     found
 }
 
-/// `UITextLabel::SetText(long)`'s text: `PlatIToA(value, 10)` (the sign, then the decimal digits).
-pub fn label_number_text(value: i32) -> Vec<u8> {
-    let mut t = value.to_string().into_bytes();
-    t.push(0);
-    t
-}
-
-/// A text as the C++'s `UWideString(std::string(bytes).c_str())` passes it on: cut at its first NUL, NUL-ended.
-pub fn c_text(text: &[u8]) -> Vec<u8> {
-    let n = text.iter().position(|&b| b == 0).unwrap_or(text.len());
-    let mut t = text[..n].to_vec();
-    t.push(0);
-    t
-}
 
 /// The NUL-terminated bytes at `p` (none for NULL).
 ///

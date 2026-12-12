@@ -38,7 +38,9 @@ impl Request {
             DLG_CALLBACK_FIRST => self.answers[0].take(),
             DLG_CALLBACK_SECOND => self.answers[1].take(),
             DLG_CALLBACK_EDIT_TEXT => match self.answers[0].take()? {
-                Answer::Call(callback, _) => Some(Answer::Edit(callback, ee_ui::direct::c_text(&edit()))),
+                Answer::Call(callback, _) => {
+                    Some(Answer::Edit(callback, ee_base::plat_ui::font::c_terminated(&edit())))
+                }
                 _ => None,
             },
             _ => None,

@@ -36,7 +36,6 @@ use ee_base::ustring::{
     ee_uwstring_new_text, ee_uwstring_text, EeUString, EeUStringObj, EeUWideString,
 };
 use ee_base::util::strings::ee_util_resource_string_get;
-use ee_ui::direct;
 
 use crate::gamecpp::global_objects as gobj;
 use crate::screens::game_cpp::{ee_screens_shim_out, EeScreensShimOut, EeScreensShimText};
@@ -150,7 +149,7 @@ pub(crate) fn shim_c_text(t: EeScreensShimText) -> Vec<u8> {
         // SAFETY: a shim's text lives for the call it is handed to
         unsafe { core::slice::from_raw_parts(t.ptr, t.len) }
     };
-    direct::c_text(bytes)
+    ee_base::plat_ui::font::c_terminated(bytes)
 }
 
 /// `x = EEShimText(text)`: the temporary `UWideString` made from the text, assigned (`operator=(const

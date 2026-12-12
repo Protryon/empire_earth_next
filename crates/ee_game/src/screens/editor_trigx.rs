@@ -7,9 +7,8 @@
 //! (`ee_screenscpp_sein`, EESEInstructions.cpp); composed here of single C++ statements in the C++'s order.
 //!
 //! The statements are numbered once for the family (one C++ statement host per file: `ee_screenscpp_seetx` 0..199,
-//! `_seobx` 200.., `_setrx` 300.., `_setsx` 400.., `_searx` 500.., `_seinx` 600..) and the toolkit's own calls
-//! (`EE_SCREENS_TRGX_R_*`, 900..) are answered in Rust by the live adapter (`editor_trigx_ffi.rs`) through
-//! `ee_ui::direct`, so the streams below are the whole sequence in the tests. A statement's arguments: p0 (and p1)
+//! `_seobx` 200.., `_setrx` 300.., `_setsx` 400.., `_searx` 500.., `_seinx` 600..). The live adapter
+//! (`editor_trigx_ffi.rs`) handles the model updates. A statement's arguments: p0 (and p1)
 //! its objects, i and f its numbers; a statement that makes or finds an object writes it to the word p2 points at;
 //! a statement that reads a text writes it into the buffer p2 (capacity i3) and answers its whole length; a text
 //! passed in is p1's bytes, i0 of them (p0's for a statement with no object).
@@ -360,7 +359,7 @@ pub fn tech_less(x: &mut Trgx, a: i32, b: i32) -> bool {
 
 /// `UWCompare(a, b) < 0` (`PlatMbsCmp`).
 pub fn mbs_less(a: &[u8], b: &[u8]) -> bool {
-    let (a, b) = (ee_ui::direct::c_text(a), ee_ui::direct::c_text(b));
+    let (a, b) = (ee_base::plat_ui::font::c_terminated(a), ee_base::plat_ui::font::c_terminated(b));
     // SAFETY: two NUL-terminated strings
     unsafe { ee_base::plat_core::string::PlatMbsCmp(a.as_ptr(), b.as_ptr()) < 0 }
 }
