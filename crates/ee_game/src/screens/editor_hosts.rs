@@ -4,7 +4,7 @@
 use core::cell::RefCell;
 use core::ffi::c_void;
 
-use ee_base::math::types::{Ge2DPoint, Ge3DLine, Ge3DPoint, GeRectangle};
+use ee_base::math::types::{Ge2DPoint, Ge3DLine, Ge3DPoint};
 use ee_sim::scenario::entry::{ee_scenario_en_list_names, EeScenarioNames};
 
 use crate::screens::editor_area::*;
@@ -188,21 +188,13 @@ pub(crate) fn searx(op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [f32; 4]) 
             EE_SCREENS_SEARX_WINDOW_WIDTH => f[0] = window_size(false),
             EE_SCREENS_SEARX_WINDOW_HEIGHT => f[0] = window_size(true),
             EE_SCREENS_SEARX_SET_EDGES => {
-                let scroll = calls::sefm_get(editor(), EE_SCREENS_SEFM_EDGE_SCROLL) as *mut ScrollAction;
-                (*scroll).edges = GeRectangle { left: f[0], top: f[1], right: f[2], bottom: f[3] };
+                let scroll = calls::sefm_get(editor(), EE_SCREENS_SEFM_EDGE_SCROLL);
+                crate::screens::ui15a_direct::ga_set_edges(scroll, f[0], f[1], f[2], f[3]);
             }
             _ => {}
         }
     }
     0
-}
-
-/// The edge scroll (`EEAScroll`, an `EEARust`, ee/EEARust.h): the action's record, then `mPoint` and `mEdges`.
-#[repr(C)]
-struct ScrollAction {
-    action: crate::screens::actions::RustAction,
-    point: Ge2DPoint,
-    edges: GeRectangle,
 }
 
 /// The game window's width (`height` false) or height as a float (`ee_ge_win_size`).

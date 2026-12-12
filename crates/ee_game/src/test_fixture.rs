@@ -948,19 +948,6 @@ pub fn sim_direct_float(op: EeSimDriverSim, p: usize, a: &[i64; 6]) -> Option<f6
     })
 }
 
-/// Only the live editor owns an editor form. Fixtures may retain a handle across a close.
-fn live_editor(shell: usize) -> usize {
-    if shell == 0 || shell != gc::editor_form() {
-        return 0;
-    }
-    #[cfg(not(test))]
-    {
-        crate::screens::editor_form_ffi::editor_rust() as usize
-    }
-    #[cfg(test)]
-    0
-}
-
 /// Direct Rust answers for [`EeSimDriverSed`] cases moved out of `EETestFixture.cpp`'s `ee_simcpp_sed`.
 pub fn sed_direct(op: EeSimDriverSed, p: usize, a: &[i64; 6], f: &[f32; 4], s: Option<&[u8]>) -> Option<i64> {
     use ee_sim::units::ghost_more::EE_UNITS_GHOST_M_DO_SET_FARM_SLOT_TILE;
@@ -970,14 +957,6 @@ pub fn sed_direct(op: EeSimDriverSed, p: usize, a: &[i64; 6], f: &[f32; 4], s: O
     let r = unsafe {
         match op {
             O::TriggerStoring => i64::from(gc::globals::get!(gB4C3220)),
-            O::EdgeScrollEdges => {
-                if p == 0 {
-                    0
-                } else {
-                    (p + core::mem::size_of::<crate::screens::actions::RustAction>()
-                        + core::mem::size_of::<Ge2DPoint>()) as i64
-                }
-            }
             O::ClickSetMessage => {
                 if p != 0 {
                     // SAFETY: p is a live EEARust*
@@ -1047,14 +1026,6 @@ pub fn sed_direct(op: EeSimDriverSed, p: usize, a: &[i64; 6], f: &[f32; 4], s: O
             }
             #[cfg(test)]
             O::PostAction => 0,
-            O::ViewportRect => {
-                // SAFETY: gViewport is process-wide static storage
-                {
-                    let v = core::ptr::addr_of!(gc::global_objects::gViewport)
-                        as *const ee_render::geval::viewport::GeViewport;
-                    core::ptr::addr_of!((*v).view_rectangle) as usize as i64
-                }
-            }
             O::GhostSetPosition => {
                 if p == 0 {
                     return Some(0);
@@ -1239,84 +1210,6 @@ pub fn sed_direct(op: EeSimDriverSed, p: usize, a: &[i64; 6], f: &[f32; 4], s: O
                         i64::from(a[0] as i32),
                         0,
                     );
-                }
-                0
-            }
-            O::FormRust => live_editor(p) as i64,
-            O::SelectedUnit | O::SelectedUnitId => {
-                let editor = live_editor(p);
-                if editor == 0 {
-                    return Some(0);
-                }
-                let id = crate::sim_driver::sed_host::ee_screens_sefm_selected(editor, a[0] as u32 as isize);
-                let unit = crate::rts::units::ee_rts_unit_resolve(id) as usize;
-                if op == O::SelectedUnit {
-                    unit as i64
-                } else if unit == 0 {
-                    0
-                } else {
-                    rec::rts(unit).mUnitID as i64
-                }
-            }
-            O::LoadThreadPostDone => {
-                if p == 0 {
-                    return Some(0);
-                }
-                #[repr(C)]
-                struct LoadThread {
-                    _editor: *mut c_void,
-                    thread: *const ee_base::ts::EeTsThread,
-                    _created: *mut c_void,
-                    _done: *mut c_void,
-                    _queue_done: *const ee_base::ts::EeTsEvent,
-                }
-                // SAFETY: p is a live EESELoadThread*
-                {
-                    let t = &*(cptr::<LoadThread>(p));
-                    ee_base::ts::ee_ts_thread_post(
-                        t.thread,
-                        crate::screens::editor_ids::EE_SCREENS_SE_LOAD_THREAD_MESSAGE_QUEUE_DONE as u32,
-                        null_mut(),
-                        null_mut(),
-                        true,
-                    ) as i64
-                }
-            }
-            O::LoadThreadWaitDone => {
-                if p == 0 {
-                    return Some(0);
-                }
-                #[repr(C)]
-                struct LoadThread {
-                    _editor: *mut c_void,
-                    _thread: *const ee_base::ts::EeTsThread,
-                    _created: *mut c_void,
-                    _done: *mut c_void,
-                    queue_done: *const ee_base::ts::EeTsEvent,
-                }
-                // SAFETY: p is a live EESELoadThread*
-                {
-                    let t = &*(cptr::<LoadThread>(p));
-                    ee_base::ts::ee_ts_event_wait(t.queue_done, u32::MAX);
-                }
-                0
-            }
-            O::LoadThreadClearDone => {
-                if p == 0 {
-                    return Some(0);
-                }
-                #[repr(C)]
-                struct LoadThread {
-                    _editor: *mut c_void,
-                    _thread: *const ee_base::ts::EeTsThread,
-                    _created: *mut c_void,
-                    _done: *mut c_void,
-                    queue_done: *const ee_base::ts::EeTsEvent,
-                }
-                // SAFETY: p is a live EESELoadThread*
-                {
-                    let t = &*(cptr::<LoadThread>(p));
-                    ee_base::ts::ee_ts_event_clear(t.queue_done);
                 }
                 0
             }
@@ -1624,13 +1517,6 @@ mod tests {
     use std::ptr::null;
 
     #[test]
-    fn editor_queries_ignore_a_handle_after_the_editor_closes() {
-        for op in [EeSimDriverSed::FormRust, EeSimDriverSed::SelectedUnit, EeSimDriverSed::SelectedUnitId] {
-            assert_eq!(sed_direct(op, 1, &[0; 6], &[0.; 4], None), Some(0));
-        }
-    }
-
-    #[test]
     fn constants_match_cpp_headers() {
         assert_eq!(K_ACTION_GET_NEXT_PATROL_POINT, 8020);
         assert_eq!(K_MODIFIER_SHIFT, 1);
@@ -1742,15 +1628,12 @@ mod tests {
         assert_eq!(sim_direct_float(EeSimDriverSim::DmCxWpX, 0, &zeros), Some(0.0));
 
         for op in [
-            EeSimDriverSed::EdgeScrollEdges,
             EeSimDriverSed::SpecGets,
             EeSimDriverSed::GhostSetPosition,
             EeSimDriverSed::OptionsPlayerColor,
             EeSimDriverSed::PlayerResourceCap,
             EeSimDriverSed::PlayerEnemy,
             EeSimDriverSed::GhostUnitType,
-            EeSimDriverSed::FormRust,
-            EeSimDriverSed::SelectedUnitId,
             EeSimDriverSed::UnitBuildWall,
             EeSimDriverSed::UnitBuildGate,
             EeSimDriverSed::MemLoad,
