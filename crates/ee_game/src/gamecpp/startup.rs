@@ -812,7 +812,6 @@ pub fn ee_gamecpp_startup_graphics_shutdown() {
     super::app_direct_ops::delete_game_window();
     ee_render::gfx::effect_batch::release_vertices();
     super::rast::rast().deactivate();
-    crate::rts::render_objects::new_user_interface(core::ptr::null_mut());
     super::app_direct_ops::delete_texture_manager();
     // (was `delete gModelManager`: its destructor's `RemoveAllModels`; the model cache is the renderer's)
     ee_render::model_cache::cache().remove_all();
