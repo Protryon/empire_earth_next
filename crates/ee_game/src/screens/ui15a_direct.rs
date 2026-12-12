@@ -864,17 +864,6 @@ pub(crate) fn rc_start_editor(manager: usize) {
 
 // ---- Batch 2: hud_ctl, shell host cases, icon bar, shell/bars/sf shims
 
-/// `UIControl::SetRectangle(GERectangle(left, top, right, bottom))`.
-pub(crate) fn control_set_rect(ctl: Cpp, left: f32, top: f32, right: f32, bottom: f32) {
-    let fields = direct::fields(ctl);
-    if fields.is_null() {
-        return;
-    }
-    let mut f = [bottom, left, right, top];
-    // SAFETY: live control and its record
-    unsafe { ee_ui::controlobj::ee_ui_control_set_rectangle(fields, ctl, f.as_mut_ptr()) };
-}
-
 /// `gUserInterface->CloseForm(form)` (`Post(0x419, form)`).
 pub(crate) fn ui_close_form(form: Cpp) {
     ui_post(0x419, form as usize, 0);

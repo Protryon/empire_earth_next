@@ -1,6 +1,6 @@
 //! The generic C++ shells' kinds (UI cluster round 3): the game's control classes whose C++ classes are gone.
 //!
-//! Each remaining list or paint control can hold a
+//! A paint control can hold a
 //! [`Shell`]: the kind (`EE_SCREENS_SK_*`, one per deleted class) with its state and its overrides. A shell's virtual
 //! asks the kind when the kind's mask ([`Kind::overrides`]) has its bit (`EE_SCREENS_SV_*`), else runs the base's;
 //! the kind calls the base's back (`EE_SCREENS_SH_BASE + v`). Everything else the kind needs from C++ (the toolkit's
@@ -49,10 +49,8 @@ pub const EE_SCREENS_SV_SET_DIRTY: u32 = 12;
 pub const EE_SCREENS_SV_GET_TABABLE: u32 = 13;
 /// `GetHelpString(*a)` (a `UWideString*`).
 pub const EE_SCREENS_SV_HELP_STRING: u32 = 14;
-/// A list box's `ButtonUp()`.
+/// A button's `ButtonUp()`.
 pub const EE_SCREENS_SV_BUTTON_UP: u32 = 16;
-/// A list box's `ChangeSelectionIndex(a, b & 1, b & 2)`.
-pub const EE_SCREENS_SV_CHANGE_SELECTION_INDEX: u32 = 21;
 /// A form's (`EEUIShellForm`): `Activate()`, `Deactivate()`, `RelayoutForm(f[0..4])`,
 /// `SetHelpTextPopupLocation()`, `UpdateMouse()`, `UpdateTranslatedKey((const char*)a, b)`, `Close()`, `Open()`,
 /// `SetRectangle(f[0..4])` (and the common `CopyData` and `UpdateKeyboard`); rectangles as

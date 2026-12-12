@@ -112,10 +112,8 @@ pub enum EeUiControlKind {
     Upgrade = 26,
     Attribute,
     MgStatusBar,
-    // Preserve remaining shell discriminants after retiring the button shells.
-    ShellList = 40,
-    // Preserve the discriminant after retiring the edit and slider shells.
-    ShellControl = Self::ShellList as u8 + 3,
+    // Preserve the paint control's original shell discriminant.
+    ShellControl = 43,
 }
 
 impl EeUiControlKind {
@@ -129,7 +127,6 @@ impl EeUiControlKind {
             K::ScrollBar | K::ListBox | K::RustControl => K::Plain,
             K::TLScrolling => K::TextLabel,
             K::LBString => K::ListBox,
-            K::ShellList => K::LBString,
             K::ShellControl => K::RustControl,
             K::Attribute | K::MgStatusBar => K::Upgrade,
         })
@@ -162,7 +159,7 @@ impl EeUiControlKind {
             K::StatusBar => "UIStatusBar",
             K::ScrollBar => "UIScrollBar",
             K::ListBox => "UIListBox<class UWideString>",
-            K::LBString | K::ShellList => "UILBString",
+            K::LBString => "UILBString",
             K::RustControl | K::ShellControl => "EEUIRustControl",
             K::Upgrade => "EEUIBUpgrade",
             K::Attribute => "EEUIFMGAttribute",
@@ -177,7 +174,7 @@ impl EeUiControlKind {
 
     /// Whether the control is a shell (`EEUIShell`).
     pub fn is_shell(self) -> bool {
-        self as u8 >= EeUiControlKind::ShellList as u8
+        self == Self::ShellControl
     }
 }
 

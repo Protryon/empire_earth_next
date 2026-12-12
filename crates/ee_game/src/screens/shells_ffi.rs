@@ -88,7 +88,7 @@ pub(crate) fn with_kind<T>(ctl: Cpp, call: impl FnOnce(&dyn crate::screens::shel
 }
 
 /// The kind's override of the virtual `v` on the shell control `ctl` (`None`: `ctl` is no shell, or its kind does
-/// not override `v`; the shells' string list's once-virtual members: screens list_kinds.rs).
+/// not override `v`).
 pub(crate) fn virt_of(ctl: Cpp, v: u32, a: i64, b: i64) -> Option<i64> {
     virt_of_f(ctl, v, a, b, &mut [0.0f32; 4])
 }

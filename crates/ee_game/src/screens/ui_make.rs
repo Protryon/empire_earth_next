@@ -8,7 +8,7 @@ use core::mem::offset_of;
 use core::ptr::{self, addr_of_mut};
 
 use ee_base::ustring::{ee_uwstring_new, EeUWideStringObj};
-use ee_ui::control_make::{EeUiTableKind, EeUiTableMake};
+use ee_ui::control_make::EeUiTableMake;
 use ee_ui::controlobj::EeUiControlKind;
 use ee_ui::direct;
 use ee_ui::formobj::{
@@ -16,9 +16,7 @@ use ee_ui::formobj::{
     EeUiFormKind, EeUiFormSlot, FormRef,
 };
 use ee_ui::ids::UIControlType;
-use ee_ui::listobj::EeUiListKind;
 use ee_ui::lle_control::{free_box, RustControlHead};
-use ee_ui::lle_make::{init_lbstring_in_place, CppWideVec, RustLBString};
 use ee_ui::managerobj::{ee_ui_manager_new, ManagerRef};
 use ee_ui::rect::UiRect;
 
@@ -37,7 +35,6 @@ use ui_sys::{
     ee_ui_control_construct, ee_ui_form_host, ee_ui_manager_destroy, ee_ui_manager_host, ee_ui_manager_start,
 };
 
-use crate::screens::editor_shells::{CONTROL as SH_CONTROL, LIST as SH_LIST};
 use crate::screens::hud_fields::{EeScreensStatusBarFields, EeScreensUpgradeFields};
 use crate::screens::shells::EeScreensShell;
 use crate::screens::shells_ffi::ee_screens_shell_make;
@@ -65,13 +62,6 @@ pub(crate) struct RustStatusBar {
 pub(crate) struct RustShellData {
     pub state: *mut EeScreensShell,
     pub over: u64,
-}
-
-/// `EEUIShellList`: `UILBString` + `EEUIShell`.
-#[repr(C)]
-pub(crate) struct RustShellList {
-    pub base: RustLBString,
-    pub shell: RustShellData,
 }
 
 /// `EEUIShellControl`: `EEUIRustControl` + `EEUIShell`.
@@ -181,17 +171,10 @@ unsafe fn init_rust_control<T>(
 
 // ---- Rust-allocated EEUIShell* control makers (replaces ee_screenscpp_shell_new & EEUIShell.h control classes) ----
 
-fn shell_control_kind(base: u32) -> EeUiControlKind {
-    match base {
-        SH_LIST => EeUiControlKind::ShellList,
-        _ => EeUiControlKind::ShellControl,
-    }
-}
-
-unsafe fn finish_shell(head: *mut RustControlHead, shell: *mut RustShellData, base: u32, kind: u32, args: &[i64]) {
+unsafe fn finish_shell(head: *mut RustControlHead, shell: *mut RustShellData, kind: u32, args: &[i64]) {
     // SAFETY: `head` and `shell` are freshly allocated inside the same control
     unsafe {
-        (*head).fields.mControlKind = shell_control_kind(base);
+        (*head).fields.mControlKind = EeUiControlKind::ShellControl;
         ee_screens_shell_make(
             addr_of_mut!((*shell).state),
             addr_of_mut!((*shell).over),
@@ -203,66 +186,28 @@ unsafe fn finish_shell(head: *mut RustControlHead, shell: *mut RustShellData, ba
     }
 }
 
-/// Replaces `ee_screenscpp_shell_new` (EEUIFScenarioEditor.cpp): allocates `EEUIShell*`
-/// control classes or toolkit lists directly in Rust.
+/// Allocate the editor paint control and initialize its shell.
 ///
 /// # Safety
-/// `m` holds valid pointers for `base`; `lines` points to `line_count` live `UWideString`s (or is null).
-pub(crate) unsafe fn make_shell(
-    m: &EeUiTableMake,
-    base: u32,
-    kind: u32,
-    args: &[i64],
-    lines: *const c_void,
-    line_count: u32,
-) -> *mut c_void {
+/// The form in `m` must be live, and `args` must match `kind`.
+pub(crate) unsafe fn make_shell(m: &EeUiTableMake, kind: u32, args: &[i64]) -> *mut c_void {
     let form = m.form as *mut c_void;
-    let font = m.font as *mut c_void;
     let rect = m.rect;
-    // SAFETY: every arm mirrors its C++ shell constructor's exact base-init sequence
+    // SAFETY: initialize both the control and shell before publishing the pointer.
     unsafe {
-        match base {
-            SH_LIST => {
-                let ctl = Box::into_raw(Box::new(core::mem::zeroed::<RustShellList>()));
-                let vec = CppWideVec::from_raw(lines, line_count as usize);
-                init_lbstring_in_place::<RustShellList>(
-                    addr_of_mut!((*ctl).base),
-                    m.id,
-                    core::ptr::from_ref(&vec).cast(),
-                    font,
-                    m.flag_a,
-                    rect,
-                    form,
-                    m.index,
-                    m.border,
-                    EeUiListKind::ShellList,
-                );
-                finish_shell(addr_of_mut!((*ctl).base.head), addr_of_mut!((*ctl).shell), base, kind, args);
-                ctl.cast()
-            }
-            SH_CONTROL => {
-                let ctl = Box::into_raw(Box::new(core::mem::zeroed::<RustShellControl>()));
-                init_rust_control::<RustShellControl>(
-                    ctl.cast(),
-                    &mut *addr_of_mut!((*ctl).head),
-                    m.id,
-                    rect,
-                    form,
-                    m.index,
-                    m.border,
-                    ptr::null_mut(),
-                );
-                finish_shell(addr_of_mut!((*ctl).head), addr_of_mut!((*ctl).shell), base, kind, args);
-                ctl.cast()
-            }
-            _ => {
-                let vec = CppWideVec::from_raw(lines, line_count as usize);
-                let mut m2 = *m;
-                m2.kind = EeUiTableKind::ListBox;
-                m2.strings = (&vec as *const CppWideVec) as isize;
-                ee_ui::lle_make::make_control(&m2)
-            }
-        }
+        let ctl = Box::into_raw(Box::new(core::mem::zeroed::<RustShellControl>()));
+        init_rust_control::<RustShellControl>(
+            ctl.cast(),
+            &mut *addr_of_mut!((*ctl).head),
+            m.id,
+            rect,
+            form,
+            m.index,
+            m.border,
+            ptr::null_mut(),
+        );
+        finish_shell(addr_of_mut!((*ctl).head), addr_of_mut!((*ctl).shell), kind, args);
+        ctl.cast()
     }
 }
 
