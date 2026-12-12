@@ -471,10 +471,11 @@ def local_row(tel):
 
 
 def civ_preempt(g):
-    """The civilization timer pre-empt (ai_game.py): open the civilization builder (game form control 5) and cancel it
+    """The civilization timer pre-empt (ai_game.py): open the civilization builder (EE_SCREENS_MG_DISPLAY_CIV_BUILDER) and cancel it
     at once, so the timer's inputs never land on a wall-time-dependent PT -> evidence dict."""
     before = g.state()['telemetry']
-    seq = g.command(f'click {GAME} 5')
+    # Dispatch the event directly at the scheduled tick. The HUD no longer allocates toolkit button 5.
+    seq = g.command(f'screenevent {GAME} {0x0b08}')
     st = g.wait(lambda s: s['command'] >= seq and s['form'] in DISMISS, 'the civilization builder', 30)
     opened = st['telemetry']
     dismiss(g, st)

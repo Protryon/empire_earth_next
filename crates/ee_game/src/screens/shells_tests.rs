@@ -39,7 +39,6 @@ fn every_kind_is_made_with_its_class_name() {
         (EE_SCREENS_SK_CONDITION_COMBO, "EESETSCComboBox"),
         (EE_SCREENS_SK_EFFECT_COMBO, "EESETSEComboBox"),
         (EE_SCREENS_SK_SCENARIO_COMBO, "EESETSEScenarioComboBox"),
-        (EE_SCREENS_SK_OBJECT_COMBO, "EESETSAComboBox"),
         (EE_SCREENS_SK_PLAYER_COMBO, "EESETSUICBPlayer"),
         (EE_SCREENS_SK_ERROR_LOG, "EEUIFMGErrorLog"),
         (EE_SCREENS_SK_UNIT_LIST, "EESETSOUnitList"),

@@ -197,20 +197,6 @@ fn prestep_sets_the_text_and_the_lines() {
     r.run(|x| prestep(x, EE_SCREENS_SEPX_MAKE_LABEL, &c));
     let none = resource_string(EE_SCREENS_SEPX_IDS_NONE).unwrap();
     assert_eq!(r.texts, [(EE_SCREENS_SEPX_SET_TEXT, [none, b" 7"].concat())]);
-    // the families and the shown sets
-    let mut r = Rec::default();
-    r.answer(EE_SCREENS_SEPX_SETS_COUNT, &[2]);
-    r.answer(EE_SCREENS_SEPX_SET_SHOWN, &[0, 1]);
-    r.texts_out.insert((EE_SCREENS_SEPX_SET_NAME, 1), b"Ships".to_vec());
-    let c = ctl(0, 0, 0, crate::screens::editor_object::EE_SCREENS_SEPL_COMBO_LINES_FAMILIES);
-    r.run(|x| prestep(x, EE_SCREENS_SEPX_MAKE_SHELL_COMBO, &c));
-    let families = crate::screens::editor_object::EE_SCREENS_SEOB_FAMILIES as usize;
-    assert_eq!(r.texts.len(), families + 1);
-    let set = resource_string(EE_SCREENS_SEPX_IDS_SET).unwrap();
-    assert_eq!(
-        r.texts[families].1,
-        crate::screens::editor_selt::c_format(set, &[crate::screens::editor_selt::EeScreensSeltArg::Text(b"Ships")])
-    );
     // the pending lines taken
     let mut r = Rec::default();
     let c = ctl(0, 0, 0, crate::screens::editor_map::EE_SCREENS_SEPL_COMBO_LINES_PENDING);

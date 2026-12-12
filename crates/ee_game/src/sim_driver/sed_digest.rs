@@ -1092,6 +1092,23 @@ pub fn form_digest(first: u32, last: u32, group: i32, out: &mut Vec<String>) {
     while i <= last && i < count {
         i += 1;
         let i = i - 1;
+        if i == crate::screens::editor_form::PLAYER_INDEX {
+            if group <= 0 {
+                let selector = snapshot.player_selector;
+                let [left, top] = selector.origin;
+                let (right, bottom) = (left + 139, top + 19);
+                let mode = u8::from(selector.visible);
+                let labels = selector.labels(editor_string);
+                let selected = selection_text(selector.selected.map(|line| line as u32));
+                let text = labels.get(selector.index()).map(String::as_str).unwrap_or_default();
+                let entries = labels.iter().take(6).map(|label| format!("'{label}'")).collect::<Vec<_>>().join("|");
+                out.push(format!(
+                    "  c{i} UIComboBox id=0x149 ix={i} g={toolbar_group} r={left},{top},{right},{bottom} m={mode} bg=0,0,0,0 b=0 h=0 tb=1 fg=0.996078,0.968627,0.12549 tr=1 fh=16 '' lines=1 '{text}' n={} sel={selected} {entries} e3=EEScreenEvent",
+                    labels.len()
+                ));
+            }
+            continue;
+        }
         if i == crate::screens::editor_form::MINIMAP_INDEX {
             if group <= 0 {
                 use crate::screens::editor_form::{MINIMAP_BORDER, MINIMAP_ID, MINIMAP_RECT};

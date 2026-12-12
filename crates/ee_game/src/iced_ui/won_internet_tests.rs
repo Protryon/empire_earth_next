@@ -172,6 +172,7 @@ fn sample_games() -> Vec<WonGameRow> {
 fn sample_players() -> Vec<WonPlayerRow> {
     vec![
         WonPlayerRow {
+            options: Default::default(),
             id: 1,
             name: "Caesar".into(),
             is_friend: false,
@@ -181,6 +182,7 @@ fn sample_players() -> Vec<WonPlayerRow> {
             is_local: true,
         },
         WonPlayerRow {
+            options: Default::default(),
             id: 2,
             name: "Hannibal".into(),
             is_friend: true,
@@ -190,6 +192,7 @@ fn sample_players() -> Vec<WonPlayerRow> {
             is_local: false,
         },
         WonPlayerRow {
+            options: Default::default(),
             id: 3,
             name: "Troublemaker".into(),
             is_friend: false,
@@ -1721,5 +1724,87 @@ fn pixels_friends_selection_and_options() {
         let panel = if main { Size::new(236.0 * sx, 238.0 * sy) } else { Size::new(262.0 * sx, 216.0 * sy) };
         let mut ui = Simulator::with_size(Settings::default(), panel, s.lobby_view().friend_panel::<Cpu>(sx, sy));
         check(&mut ui, name);
+    }
+}
+
+fn user_menu_screen(main: bool) -> WonRootScreen {
+    let mut s = friends_screen(main);
+    for player in &mut s.snapshot.players {
+        player.options = ee_won_lobby::lanview::PlayerOptions {
+            user_id: u32::from(player.id) + 70_000,
+            blocked: (!player.is_local).then_some(false),
+            chat: "Main Lobby".into(),
+            ..Default::default()
+        };
+    }
+    s
+}
+
+#[test]
+fn user_menu_rejects_reused_ids_and_stale_capabilities() {
+    use ee_won_lobby::lanview::PlayerCommand as Cmd;
+    use users::Edit::*;
+    let mut s = user_menu_screen(false);
+    let open = |id, user_id, name: &str| Message::Users(Open(users::Target { id, user_id, name: name.to_owned() }));
+    let command = |cmd| Message::Users(Run(cmd));
+    s.update(open(2, 70002, "Hannibal"));
+    let mut snapshot = s.snapshot().clone();
+    snapshot.players[1].options.user_id = 77;
+    s.refresh_snapshot(snapshot);
+    assert!(s.user_menu.is_none());
+    s.update(open(2, 70002, "Hannibal"));
+    assert!(s.update(command(Cmd::Block(true))).is_empty());
+    s.update(open(1, 70001, "Caesar"));
+    assert!(s.update(command(Cmd::Ignore(true))).is_empty());
+    s.update(open(1, 70001, "Caesar"));
+    assert!(matches!(
+        s.update(command(Cmd::Away(true))).as_slice(),
+        [Action::PlayerMenu { command: Cmd::Away(true), .. }]
+    ));
+    s.update(open(2, 77, "Hannibal"));
+    assert!(s.update(command(Cmd::Invite(true))).is_empty());
+    s.update(open(2, 77, "Hannibal"));
+    s.snapshot.is_moderator = false;
+    s.update(Message::Users(Moderate(AdminActionKind::Ban)));
+    assert_eq!(s.lobby_modal(), &LobbyModal::None);
+}
+
+#[test]
+fn user_context_menu_clicks_route_to_the_right_account_in_both_layouts() {
+    use ee_won_lobby::lanview::PlayerCommand as Cmd;
+    use iced_core::{mouse, Event};
+    use users::Edit::*;
+    theme::load_test_fonts();
+    for (main, size) in [(false, SIZE_1024), (true, SIZE_800)] {
+        let mut s = user_menu_screen(main);
+        let mut ui = simulator_at(&s, size);
+        ui.click(if main { "Hannibal" } else { "Hannibal [Friends]" }).unwrap();
+        ui.simulate([Event::Mouse(mouse::Event::ButtonPressed(mouse::Button::Right))]);
+        let messages: Vec<_> = ui.into_messages().collect();
+        let target = users::Target { id: 2, user_id: 70002, name: "Hannibal".into() };
+        let open = Message::Users(Open(target.clone()));
+        assert_eq!(messages.last(), Some(&open));
+        s.update(open.clone());
+        let mut ui = simulator_at(&s, size);
+        ui.find("Hannibal is chatting in Main Lobby.").expect("current room");
+        ui.find("Remove from Friends").expect("localized client label");
+        ui.find("Block").expect("blocking available");
+        drop(ui);
+        let click = |s: &mut WonRootScreen, key, edit| {
+            let messages = click_key(s, size, key);
+            assert_eq!(messages, [Message::Users(edit)], "{main} {key}");
+            s.update(messages[0].clone())
+        };
+        assert_eq!(
+            click(&mut s, "won_user_friend", Run(Cmd::Friend(false))),
+            [Action::PlayerMenu { target: target.clone(), command: Cmd::Friend(false) }]
+        );
+        s.update(open.clone());
+        click(&mut s, "won_user_whisper", Whisper);
+        assert!(s.chat_input().ends_with("Hannibal "));
+        s.update(open);
+        click(&mut s, "won_user_kick", Moderate(AdminActionKind::Kick));
+        assert_eq!(s.lobby_modal(), &LobbyModal::AdminAction { target_id: 2, target_name: "Hannibal".into() });
+        assert_eq!(s.admin_form.kind, AdminActionKind::Kick);
     }
 }

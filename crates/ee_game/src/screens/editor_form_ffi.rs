@@ -29,6 +29,10 @@ impl EditorFormHost for Host {
 }
 
 impl SeplHost for Host {
+    fn player_changed(&mut self) {
+        player_changed();
+    }
+
     fn op(&mut self, op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [f32; 4]) -> i32 {
         let p = p.map(|x| x as *mut c_void);
         unsafe {
@@ -131,6 +135,29 @@ pub(crate) fn set_trigger_text(description: bool, bytes: &[u8]) {
     read_editor(crate::screens::ui_objects::editor_form() as usize, |form| {
         form.model.lock().trigger_draft.set(description, bytes);
     });
+}
+
+pub(crate) fn player_selector(shell: usize) -> crate::screens::editor_players::PlayerSelector {
+    read_editor(shell, |form| form.model.lock().player_selector).unwrap_or_default()
+}
+
+/// Release the editor registry and model before the event refreshes Units and Tech.
+pub(crate) fn choose_player(line: usize) {
+    let shell = crate::screens::ui_objects::editor_form() as usize;
+    if read_editor(shell, |form| form.model.lock().player_selector.select(line)) == Some(true) {
+        player_changed();
+    }
+}
+
+pub(crate) fn player_changed() {
+    let shell = crate::screens::ui_objects::editor_form();
+    if !shell.is_null() {
+        let mut host = crate::screens::menus_ffi::Form(shell, std::ptr::null_mut());
+        crate::screens::scenario_editor_ffi::dispatch(
+            &mut host,
+            crate::screens::scenario_editor::EE_SCREENS_SE_NEW_PLAYER,
+        );
+    }
 }
 
 pub(crate) fn player_counts(shell: usize) -> crate::screens::editor_players::PlayerCounts {

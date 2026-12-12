@@ -51,16 +51,11 @@ pub const EE_SCREENS_SEPX_DIPLO_NORMAL: u32 = 223;
 pub const EE_SCREENS_SEPX_DIPLO_UPDATE_HELP: u32 = 224;
 /// The maker's text and lines (the C++'s `SeplText`, `SeplComboLines`, `SeplMaxPlayerLines`, `SeplEpochLines`, built
 /// here before a making statement, [`prestep`]): the text the next statements take (`sSepxText`); the host's lines
-/// swapped with the pending ones (`sSeplLines`), the pending ones cleared, a pending line pushed; the unit sets'
-/// `gUnitSetManager.GetSize()`, set i0 shown in the editor (`GetSet(i0) != NULL && ShowInEditor()`), its `GetName()`
-/// (out).
+/// swapped with the pending ones (`sSeplLines`), the pending ones cleared, a pending line pushed.
 pub const EE_SCREENS_SEPX_SET_TEXT: u32 = 225;
 pub const EE_SCREENS_SEPX_LINES_TAKE_PENDING: u32 = 226;
 pub const EE_SCREENS_SEPX_PENDING_CLEAR: u32 = 227;
 pub const EE_SCREENS_SEPX_PENDING_PUSH: u32 = 228;
-pub const EE_SCREENS_SEPX_SETS_COUNT: u32 = 229;
-pub const EE_SCREENS_SEPX_SET_SHOWN: u32 = 230;
-pub const EE_SCREENS_SEPX_SET_NAME: u32 = 231;
 /// The toolkit's (answered by [`direct`]; p0 the combo box or button): `DeleteAllEntries()`, `AppendLine(the text)`,
 /// `SetCurrentSelection(i0)`, `GetCurrentSelection`, the list's line count, its line i0 (out), the text label's line 0
 /// (out), its `SetText(the text)`; the control's `SetStringTableID(i0)`.
@@ -290,14 +285,11 @@ fn string_or_empty(id: i64) -> Vec<u8> {
 
 /// Before the maker's statement `op` on the record `c`: the text it takes (`SeplText` of the record's kind, string
 /// and number) or the lines its combo box is made with (the epochs' titles, the counts 2..16 in the record's text,
-/// the unit families and the editor's unit sets, the pending lines, the record's strings).
+/// the pending lines, the record's strings).
 pub fn prestep(x: &mut Sepx, op: u32, c: &EeScreensSeplCtl) {
     use crate::screens::editor_direct::sepl_text;
     use crate::screens::editor_map::EE_SCREENS_SEPL_COMBO_LINES_PENDING;
-    use crate::screens::editor_object::{
-        EE_SCREENS_SEOB_FAMILIES, EE_SCREENS_SEPL_COMBO_LINES_FAMILIES, EE_SCREENS_SEPL_COMBO_LINES_STRINGS,
-    };
-    use crate::screens::editor_selt::{c_format, EeScreensSeltArg};
+    use crate::screens::editor_object::EE_SCREENS_SEPL_COMBO_LINES_STRINGS;
     use crate::screens::editor_sepl::*;
     let push = |x: &mut Sepx, line: &[u8]| {
         st_text(x, EE_SCREENS_SEPX_LINES_PUSH, 0, 0, line);
@@ -311,19 +303,7 @@ pub fn prestep(x: &mut Sepx, op: u32, c: &EeScreensSeplCtl) {
         }
         EE_SCREENS_SEPX_MAKE_SHELL_COMBO | EE_SCREENS_SEPX_MAKE_SCENARIO_COMBO | EE_SCREENS_SEPX_MAKE_PLAIN_COMBO => {
             st(x, EE_SCREENS_SEPX_LINES_CLEAR, 0, [0; 4]);
-            if c.extra[1] == EE_SCREENS_SEPL_COMBO_LINES_FAMILIES {
-                for k in 0..EE_SCREENS_SEOB_FAMILIES as i64 {
-                    push(x, &string_or_empty(k + EE_SCREENS_SEPX_IDS_UNIT_FAMILY_FIRST));
-                }
-                let format = string_or_empty(EE_SCREENS_SEPX_IDS_SET);
-                for j in 0..st(x, EE_SCREENS_SEPX_SETS_COUNT, 0, [0; 4]) {
-                    if st(x, EE_SCREENS_SEPX_SET_SHOWN, 0, [j, 0, 0, 0]) == 0 {
-                        continue;
-                    }
-                    let name = read_text(x, EE_SCREENS_SEPX_SET_NAME, 0, j);
-                    push(x, &c_format(&format, &[EeScreensSeltArg::Text(&name)]));
-                }
-            } else if c.extra[1] == EE_SCREENS_SEPL_COMBO_LINES_PENDING {
+            if c.extra[1] == EE_SCREENS_SEPL_COMBO_LINES_PENDING {
                 st(x, EE_SCREENS_SEPX_LINES_TAKE_PENDING, 0, [0; 4]);
                 st(x, EE_SCREENS_SEPX_PENDING_CLEAR, 0, [0; 4]);
             } else if c.extra[1] == EE_SCREENS_SEPL_COMBO_LINES_STRINGS {

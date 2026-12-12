@@ -43,7 +43,7 @@ pub struct EeScreensMainFormFields {
 /// its uses: the unit information background, the wheel zoom and grab scroll events, the error strings' lock, the
 /// unit hack, the 200 ms poll and the mouse actions (scroll, click, lasso, build, calamity); and its wall and gate
 /// placements (LLE/UI round 4); the main panel group (game core round 26; the C++ reads it typed).
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct EeScreensMainFormObjects {
     /// the background 0x64 (Open)
     pub mUnitInfoBackground: *mut c_void,
@@ -54,7 +54,7 @@ pub struct EeScreensMainFormObjects {
     /// a `TSCriticalSection*` guarding the error strings
     pub mErrorCriticalSection: *mut c_void,
     /// the unit hack (a `Box` the form owns: ui14a_direct.rs)
-    pub mUnitHack: *mut crate::screens::unit_hack::UnitHack,
+    pub(crate) mUnitHack: Option<Box<crate::screens::unit_hack_calls::UnitHackState>>,
     /// a `TMPoll*` (200 ms)
     pub mPoll: *mut c_void,
     /// the actions: `EEAScroll*`, `EEAMouseClick*`, `EEALasso*`, `EEABuild*`, `EEACalamity*`

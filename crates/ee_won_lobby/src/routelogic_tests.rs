@@ -752,3 +752,39 @@ fn locate_friend_checks_only_other_servers() {
     assert_eq!(made(Op::StatusOpRun).len(), 1);
     lg.release_all();
 }
+
+#[test]
+fn player_menu_validates_account_and_separates_self_actions() {
+    use crate::lanview::{InternetPlayerAction, PlayerCommand::*};
+    let lg = with_script(Box::new(|op, v| match op {
+        Op::ServerNum if v[1] == S_CONNECTION => 44,
+        Op::ServerNum if v[1] == S_MY_CLIENT => 7,
+        Op::ClientNum if v[1] == C_WON_ID => v[0] + 70000,
+        Op::ClientNum if v[1] == C_FRIEND => 1,
+        Op::FindFriend => 14,
+        Op::FriendNum if v[1] == F_USER_ID => 70008,
+        Op::ServerFindByWonId => 8,
+        _ => 0,
+    }));
+    let command =
+        |client, user_id, command| lg.selected_player_action(client, InternetPlayerAction::Menu { user_id, command });
+    lg.current.set(1);
+    command(8, 70008, Away(true));
+    command(7, 70007, Ignore(true));
+    command(8, 70007, Block(true));
+    lg.pending.set(2);
+    command(8, 70008, Friend(false));
+    lg.pending.set(0);
+    for op in [Op::ConnSetClientFlags, Op::SetIgnored, Op::SetBlocked, Op::RemoveFriend] {
+        assert!(made(op).is_empty());
+    }
+    command(7, 70007, Away(true));
+    command(8, 70008, Ignore(true));
+    command(8, 70008, Block(false));
+    command(8, 70008, Friend(false));
+    assert_eq!(made(Op::ConnSetClientFlags), [[44, AWAY, AWAY, 0, 0]]);
+    assert_eq!(made(Op::SetIgnored), [[8, 1, 0, 0, 0]]);
+    assert_eq!(made(Op::SetBlocked), [[8, 0, 0, 0, 0]]);
+    assert_eq!(made(Op::RemoveFriend), [[70008, 0, 0, 0, 0]]);
+    lg.release_all();
+}

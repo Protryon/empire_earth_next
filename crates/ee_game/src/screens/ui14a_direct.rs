@@ -645,30 +645,23 @@ pub(crate) fn sh_unit_id(unit: usize) -> u32 {
 
 use crate::screens::game_cpp::Ffi;
 use crate::screens::unit_hack::UnitHack;
-use crate::screens::unit_hack_calls::FormHost;
+use crate::screens::unit_hack_calls::{FormHost, UnitHackState, UnitLists};
 
-/// `mUnitHack = new EEUIFMGUnitHack(form)`.
 pub(crate) fn mf_new_unit_hack(rec: usize) {
-    let form = form(rec);
-    let hack = UnitHack::new(&mut FormHost { c: &mut Ffi, form: form as usize });
-    objects(form).mUnitHack = Box::into_raw(Box::new(hack));
+    let mut lists = UnitLists::default();
+    let units = UnitHack::new(&mut FormHost { c: &mut Ffi, lists: &mut lists });
+    objects(form(rec)).mUnitHack = Some(Box::new(UnitHackState { units, lists }));
 }
-/// `delete mUnitHack`.
+
 pub(crate) fn mfb_unit_hack_delete(form: usize) {
-    let hack = core::mem::replace(&mut objects(form as *mut c_void).mUnitHack, core::ptr::null_mut());
-    if !hack.is_null() {
-        // SAFETY: the Box mf_new_unit_hack made, taken out of the form once (its destructor)
-        drop(unsafe { Box::from_raw(hack) });
-    }
+    objects(form as *mut c_void).mUnitHack = None;
 }
-/// The form's hack with its host, taken out of the form for the call (a call the host's ops re-enter finds none,
-/// as the handle table's `with` had it).
+
+/// A reentrant call finds no active tool, as with the original form host.
 fn with_hack(form: *mut c_void, f: impl FnOnce(&UnitHack, &mut FormHost<'_, Ffi>)) {
-    let hack = core::mem::replace(&mut objects(form).mUnitHack, core::ptr::null_mut());
-    // SAFETY: the Box mf_new_unit_hack made, out of the form while it is borrowed here
-    if let Some(h) = unsafe { hack.as_ref() } {
-        f(h, &mut FormHost { c: &mut Ffi, form: form as usize });
-        objects(form).mUnitHack = hack;
+    if let Some(mut state) = objects(form).mUnitHack.take() {
+        f(&state.units, &mut FormHost { c: &mut Ffi, lists: &mut state.lists });
+        objects(form).mUnitHack = Some(state);
     }
 }
 pub(crate) fn hack_update(rec: usize, x: f32, y: f32) {

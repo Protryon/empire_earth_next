@@ -628,11 +628,6 @@ pub unsafe fn sepl_direct(op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [f32
             group_enable(c, i[0], i[1] != 0);
             0
         }
-        EE_SCREENS_SEPL_OP_SET_LOCATION => {
-            let mut g = [f[0], f[1], 0.0, 0.0];
-            direct::control_virtual(c, EeUiOp::VirtSetLocation, 0, 0, &mut g);
-            0
-        }
         EE_SCREENS_SEPL_OP_LIST_CLEAR => {
             direct::list_op(c, EeUiOp::ListDeleteAll, 0, 0, 0);
             0
@@ -671,15 +666,10 @@ pub(crate) unsafe fn sepl(op: u32, p: *const *mut c_void, i: &mut [i32; 4], f: &
     }
     // the statement sequences composed in Rust (editor_sepl.rs) over the C++'s single statements
     let mut x = |op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [f32; 4]| -> i32 {
-        use crate::screens::editor_players::EE_SCREENS_SEPL_OP_COMBO_SELECTION;
         if op >= crate::screens::editor_seplx::EE_SCREENS_SEPX_R_FIRST {
             if let Some(r) = crate::screens::editor_seplx::direct(op, p, i) {
                 return r;
             }
-        }
-        if op == crate::screens::editor_sepl::EE_SCREENS_SEPL_OP_COMBO_SELECTION_RAW {
-            // SAFETY: p0 the op's live combo box
-            return unsafe { sepl_direct(EE_SCREENS_SEPL_OP_COMBO_SELECTION, p, i, f) }.unwrap_or(-1);
         }
         let mut cpp = |op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [f32; 4]| -> i32 {
             if let Some(r) =
@@ -727,41 +717,15 @@ pub(crate) fn combo_lines(c: Cpp) -> usize {
     direct::list_op(direct::combo_list(c), EeUiOp::ListLineCount, 0, 0, 0).map_or(0, |(n, _)| n as usize)
 }
 
-/// The object screen's remaining toolkit operations (`ee_screenscpp_seob`,
-/// `Scenario Editor/EESETSObject.cpp`). `None`: the C++ host's.
+/// Read the object editor's localized strings.
 ///
 /// # Safety
 /// `p` are the host's arguments for `op` (live controls, the buffers the op names).
 pub unsafe fn seob(op: u32, p: [usize; 3], i: &mut [i32; 4]) -> Option<i32> {
     use crate::screens::editor_object::*;
-    let combo = p[0] as Cpp;
     Some(match op {
-        EE_SCREENS_SEOB_OP_CLASS_NAMES => {
-            // "any class", then the classes p1 holds (i0 of them, the first the "any" slot) by their names
-            direct::combo_call(combo, EeUiComboCall::DeleteAllEntries, 0, 0);
-            combo_append(combo, &string(EE_SCREENS_SEOB_IDS_ANY_CLASS as i32));
-            let types = p[1] as *const u32;
-            for k in 1..i[0].max(0) as usize {
-                // SAFETY: p1 holds i0 class numbers
-                let class = unsafe { *types.add(k) } as usize;
-                // SAFETY: the editor's reads hold the world (editor_world.rs's note)
-                let t = crate::gamecpp::records::world_read();
-                let name =
-                    ee_sim::world::ClassView::by_index(&t, class).map_or(0, |c| c.unit_class().fields.mNameStringID);
-                drop(t);
-                combo_append(combo, &string(name as i32));
-            }
-            0
-        }
-        EE_SCREENS_SEOB_OP_TEXT if i[0] == EE_SCREENS_SEOB_TEXT_STRING || i[0] == EE_SCREENS_SEOB_TEXT_LINE => {
-            let text = if i[0] == EE_SCREENS_SEOB_TEXT_STRING {
-                string(i[1])
-            } else if (i[1] as u32 as usize) < combo_lines(p[1] as Cpp) {
-                // (a line past the list: the original read past it; none here)
-                combo_line(p[1] as Cpp, i[1] as u32 as isize)
-            } else {
-                Vec::new()
-            };
+        EE_SCREENS_SEOB_OP_TEXT if i[0] == EE_SCREENS_SEOB_TEXT_STRING => {
+            let text = string(i[1]);
             // SAFETY: p0 holds i2 bytes
             unsafe { write(p[0], i[2], &text) }
         }
@@ -895,10 +859,6 @@ pub unsafe fn sefm(op: u32, p: [usize; 3], i: &[i32; 4]) -> Option<i32> {
         EE_SCREENS_SEFM_OP_CAPTURED => {
             let call = if i[0] != 0 { EeUiFormCall::KeyboardCaptured } else { EeUiFormCall::MouseCaptured };
             (direct::form_call(form, call, 0, 0) != 0) as i32
-        }
-        EE_SCREENS_SEFM_OP_COMBO_SELECT => {
-            direct::combo_call(p[0] as Cpp, EeUiComboCall::SetCurrentSelection, i[0] as u32 as isize, 0);
-            0
         }
         _ => return None,
     })

@@ -2015,7 +2015,7 @@ shims! {
     fn sh_combo_append_text(control: usize) = tk_direct::sh_combo_append_text;
     fn sh_numbered_format(id: i64) = str_direct::sh_numbered_format;
     fn sh_numbered_print(number: u32) = str_direct::sh_numbered_print;
-    fn sh_editor_player(selection: EeScreensShimULongOut) = ui15a_direct::sh_editor_player;
+    fn sh_editor_player() -> u32 = ui15a_direct::sh_editor_player;
     fn sh_list_current(control: usize, selection: EeScreensShimULongOut) -> i64 = obj_direct::sh_list_current;
     fn sh_tech_filter(control: usize) -> i32 = ui15a_direct::sh_tech_filter;
     fn sh_display_epochs(control: usize) -> bool = ui15a_direct::sh_display_epochs;
@@ -2130,14 +2130,6 @@ shims! {
     fn uh_class_enabled(index: i32) -> bool = uit_direct::uh_class_enabled;
     fn uh_class_placeable(index: i32) -> bool = uit_direct::uh_class_placeable;
     fn uh_class_name(index: i32, name: EeScreensShimOut) = ui15a_direct::uh_class_name;
-    fn uh_combo_append(form: usize, line: EeScreensShimText) = tk_direct::uh_combo_append;
-    fn uh_combo_trigger(form: usize) -> usize = tk_direct::uh_combo_trigger;
-    fn uh_combo_set_trigger(form: usize, event: usize) = tk_direct::uh_combo_set_trigger;
-    fn uh_combo_select_first(form: usize) = tk_direct::uh_combo_select_first;
-    fn event_reference(event: usize) = obj_direct::ref_reference;
-    fn uh_combo_selection(form: usize, selection: EeScreensShimULongOut) = tk_direct::uh_combo_selection;
-    fn uh_object_list_selection(form: usize, selection: EeScreensShimULongOut) -> i32 = obj_direct::uh_object_list_selection;
-    fn uh_player_list_selection(form: usize, selection: EeScreensShimULongOut) -> i32 = obj_direct::uh_player_list_selection;
     fn uh_control_value() -> i32 = input_direct::uh_control_value;
     fn uh_send_place(unit_type: i32, x: f32, y: f32, flag: i32) = ui14a_direct::uh_send_place;
     fn uh_point(x: f32, y: f32) -> bool = ui15a_direct::uh_point;
@@ -2191,7 +2183,6 @@ shims! {
     fn uh_class_count() -> i32 = ui14a_direct::uh_class_count;
     fn uh_class_category(index: i32) -> i32 = uit_direct::uh_class_category;
     fn uh_class_type(index: i32) -> i32 = uit_direct::uh_class_type;
-    fn uh_combo_clear(form: usize) = tk_direct::uh_combo_clear;
     fn uh_tile(x: f32, y: f32) -> bool = ui14a_direct::uh_tile;
     fn uh_player_skipped(player: i32) -> bool = uit_world::uh_player_skipped;
     fn uh_local_player() -> i32 = ui14a_direct::uh_local_player;

@@ -12,6 +12,31 @@ use crate::screens::editor_players::SeplHost;
 struct Host;
 
 impl ObjectHost for Host {
+    fn unit_sets(&mut self) -> Vec<(u32, Vec<u8>)> {
+        use ee_sim::app::unit_sets;
+        (0..unit_sets::ee_unit_sets_count())
+            .filter(|&id| unit_sets::set_shown(id))
+            .map(|id| {
+                let mut name = unit_sets::set_name(id).unwrap_or_default();
+                if name.last() == Some(&0) {
+                    name.pop();
+                }
+                (id as u32, name)
+            })
+            .collect()
+    }
+
+    fn class_name(&mut self, id: u32) -> Vec<u8> {
+        let name = if id == 0 {
+            EE_SCREENS_SEOB_IDS_ANY_CLASS
+        } else {
+            let token = crate::gamecpp::records::world_read();
+            ee_sim::world::ClassView::by_index(&token, id as usize)
+                .map_or(0, |c| c.unit_class().fields.mNameStringID as u32)
+        };
+        crate::screens::hud_direct::resource_string(name as i64).unwrap_or_default().to_vec()
+    }
+
     fn scenario_names(&mut self, kind: u32) -> Vec<String> {
         let manager = crate::screens::editor_trigx_ffi::scenario_manager();
         let mut names = Vec::new();

@@ -289,6 +289,7 @@ fn internet_rows_read_routing_flags_and_exclude_game_groups() {
         lanview::InternetPlayer {
             id: lanview::ClientId(6),
             name: "Alice".into(),
+            options: lanview::PlayerOptions::default(),
             is_me: false,
             friend: true,
             moderator: true,

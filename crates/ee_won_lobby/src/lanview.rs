@@ -800,10 +800,32 @@ pub fn internet_friend_action(action: InternetFriendAction) {
     }
 }
 
+/// Capabilities and public status for the selected user's options menu.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct PlayerOptions {
+    pub user_id: u32,
+    pub away: bool,
+    pub blocked: Option<bool>,
+    pub invited: Option<bool>,
+    pub anonymous: bool,
+    pub chat: String,
+    pub game: String,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum PlayerCommand {
+    Away(bool),
+    Block(bool),
+    Invite(bool),
+    Ignore(bool),
+    Friend(bool),
+}
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct InternetPlayer {
     pub id: ClientId,
     pub name: String,
+    pub options: PlayerOptions,
     pub is_me: bool,
     pub friend: bool,
     pub muted: bool,
@@ -820,10 +842,39 @@ pub fn internet_players() -> Vec<InternetPlayer> {
         return Vec::new();
     }
     let me = route.call(Call::MyClient, 0, 0);
+    let server = route.call(Call::Field, 0, 0);
+    let captain = me != 0 && modelobj::get(me, MF::ClientGameCaptain) != 0;
+    let blocking = crate::lobbyconf::current_num(crate::lobbyconf::EeWonLobbyConfNum::CdKeyCheck) != 0;
     (0..modelobj::call(list, MC::ListCount, 0, 0, 0))
         .map(|i| modelobj::call(list, MC::ListAt, i, 0, 0))
         .filter(|&c| c != 0)
-        .map(|c| internet_player(c, me))
+        .map(|c| {
+            let mut player = internet_player(c, me);
+            if c != me && captain && modelobj::get(c, MF::ClientGameGroupId) != modelobj::get(me, MF::ClientGameGroupId)
+            {
+                player.options.invited = Some(modelobj::get(c, MF::ClientInvited) != 0);
+            }
+            if c != me && blocking {
+                player.options.blocked = Some(modelobj::get(c, MF::ClientBlocked) != 0);
+            }
+            if server != 0 && !player.options.anonymous {
+                let group_name = |field| {
+                    let id = modelobj::get(c, field) as u16;
+                    if id == u16::MAX {
+                        return String::new();
+                    }
+                    let group = modelobj::call(server, MC::ServerGroup, id as isize, 0, 0);
+                    if group == 0 {
+                        String::new()
+                    } else {
+                        modelobj::text(group, ModelText::GroupName).to_string()
+                    }
+                };
+                player.options.chat = group_name(MF::ClientChatGroupId);
+                player.options.game = group_name(MF::ClientGameGroupId);
+            }
+            player
+        })
         .collect()
 }
 
@@ -831,6 +882,12 @@ pub(crate) fn internet_player(c: isize, me: isize) -> InternetPlayer {
     InternetPlayer {
         id: ClientId(modelobj::get(c, MF::ClientId) as u16),
         name: modelobj::text(c, ModelText::ClientName).to_string(),
+        options: PlayerOptions {
+            user_id: modelobj::get(c, MF::ClientWonUserId) as u32,
+            away: modelobj::call(c, MC::ClientAway, 0, 0, 0) != 0,
+            anonymous: modelobj::call(c, MC::ClientAnonymous, 0, 0, 0) != 0,
+            ..Default::default()
+        },
         is_me: c == me,
         friend: modelobj::get(c, MF::ClientIsFriend) != 0,
         ignored: modelobj::get(c, MF::ClientIgnored) != 0,
@@ -841,6 +898,7 @@ pub(crate) fn internet_player(c: isize, me: isize) -> InternetPlayer {
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum InternetPlayerAction {
+    Menu { user_id: u32, command: PlayerCommand },
     AddFriend,
     Ignore(bool),
     Moderate(Moderation),
@@ -2198,6 +2256,7 @@ mod tests {
         let mut players = vec![InternetPlayer {
             id: ClientId(0x4007),
             name: "Alice".into(),
+            options: PlayerOptions::default(),
             is_me: false,
             friend: false,
             ignored: false,

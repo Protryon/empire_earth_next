@@ -259,9 +259,7 @@ pub fn compose(x: &mut Sepx, op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [
             0
         }
         EE_SCREENS_SEPL_OP_FILL_TECHS => {
-            // p0 the list, p1 the other, p2 the player combo (its selection + 1 the player), i0 the tech list
-            let selection = st(x, EE_SCREENS_SEPL_OP_COMBO_SELECTION_RAW, [p[2], 0, 0], [0; 4]);
-            let player = selection.wrapping_add(1);
+            let player = i[1];
             st(x, EE_SCREENS_SEPX_TECH_CLEAR, [p[1], 0, 0], [0; 4]);
             st(x, EE_SCREENS_SEPX_TECH_CLEAR, [p[0], 0, 0], [0; 4]);
             let count = st(x, EE_SCREENS_SEPX_FT_COUNT, p, [i[0], 0, 0, 0]) as u32;
@@ -278,9 +276,6 @@ pub fn compose(x: &mut Sepx, op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [
         _ => return crate::screens::editor_seplx::compose(x, op, p, i, f),
     })
 }
-
-/// The combo box p0's `GetCurrentSelection` as the C++ wrote it into its `unsigned long` (`ee_screenscpp_sepx`).
-pub const EE_SCREENS_SEPL_OP_COMBO_SELECTION_RAW: u32 = 117;
 
 // ---- the shared maker's control (`SeplMake`): its statements on the record p0, the form p1 and the made control p2
 // (`ee_screenscpp_sepx`); the rectangle in f (left, top, right, bottom)
@@ -353,9 +348,7 @@ unsafe fn make(x: &mut Sepx, p: [usize; 3]) -> i32 {
     };
     use crate::screens::editor_elevation::EE_SCREENS_SEPL_LABEL_BG;
     use crate::screens::editor_map::EE_SCREENS_SEPL_FG_WHITE;
-    use crate::screens::editor_object::{
-        EE_SCREENS_SEPL_COMBO_OBJECT, EE_SCREENS_SEPL_COMBO_PLAYER, EE_SCREENS_SEPL_COMBO_SCENARIO,
-    };
+    use crate::screens::editor_object::{EE_SCREENS_SEPL_COMBO_PLAYER, EE_SCREENS_SEPL_COMBO_SCENARIO};
     use crate::screens::editor_unit::{EE_SCREENS_SEPL_LIST_OBJECT, EE_SCREENS_SEPL_LIST_UNIT_TYPES};
     use crate::screens::shells::*;
     // SAFETY: the contract
@@ -492,9 +485,6 @@ unsafe fn make(x: &mut Sepx, p: [usize; 3]) -> i32 {
         EE_SCREENS_SEPL_DIPLOMACY => made(x, EE_SCREENS_SEPX_MAKE_DIPLOMACY, sized(23.0, 23.0), [0; 4]),
         EE_SCREENS_SEPL_LIST_COMBO => {
             let shell = match c.extra[0] {
-                EE_SCREENS_SEPL_COMBO_OBJECT => {
-                    Some((EE_SCREENS_SEPX_MAKE_SHELL_COMBO, EE_SCREENS_SK_OBJECT_COMBO, false))
-                }
                 EE_SCREENS_SEPL_COMBO_PLAYER => {
                     Some((EE_SCREENS_SEPX_MAKE_SHELL_COMBO, EE_SCREENS_SK_PLAYER_COMBO, false))
                 }

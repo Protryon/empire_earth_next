@@ -133,8 +133,6 @@ struct Rec {
     next: usize,
     captured: [bool; 2],
     keys: Vec<(i32, i32)>,
-    shown: bool,
-    players: i32,
 }
 
 impl EditorFormHost for Rec {
@@ -148,6 +146,10 @@ impl EditorFormHost for Rec {
 }
 
 impl SeplHost for Rec {
+    fn player_changed(&mut self) {
+        self.log.push("PlayerChanged".into());
+    }
+
     fn op(&mut self, op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [f32; 4]) -> i32 {
         let out = |v: usize| unsafe { *(p[0] as *mut usize) = v };
         match op {
@@ -167,8 +169,7 @@ impl SeplHost for Rec {
                 out(0x200 + self.next);
                 return 0;
             }
-            EE_SCREENS_SEFM_OP_PLAYER_COMBO
-            | EE_SCREENS_SEFM_OP_QUICK_ACTION
+            EE_SCREENS_SEFM_OP_QUICK_ACTION
             | EE_SCREENS_SEFM_OP_SCREEN_EVENT
             | EE_SCREENS_SEFM_OP_SEE_EVENT
             | EE_SCREENS_SEFM_OP_GRAB_SCROLL
@@ -192,10 +193,6 @@ impl SeplHost for Rec {
             EE_SCREENS_SEFM_OP_UNIT_CARGO => return i32::from(p[0] >= 0x1000 + 100),
             EE_SCREENS_SEFM_OP_CAPTURED => return i32::from(self.captured[i[0] as usize]),
             EE_SCREENS_SEFM_OP_KEY => return self.keys.iter().find(|k| k.0 == i[0]).map_or(0, |k| k.1),
-            EE_SCREENS_SEFM_OP_PLAYER_COUNT => return self.players,
-            crate::screens::editor_players::EE_SCREENS_SEPL_OP_DISPLAY => {
-                return if self.shown { crate::screens::editor_players::EE_SCREENS_SEPL_SHOWN } else { 0 }
-            }
             crate::screens::editor_players::EE_SCREENS_SEPL_OP_RECT => {
                 *f = [264.0, 735.0, 295.0, 766.0];
                 return 0;
@@ -215,7 +212,7 @@ fn build_makes_the_controls_in_order() {
     form.build(&mut h);
     let log = h.log.join("\n");
     assert!(!form.snapshot().minimap_visible);
-    assert!(log.contains("802 [1, 0, 0, 0]"));
+    assert!(!form.snapshot().player_selector.visible);
     assert!(!log.contains("803 ["));
     assert_eq!(form.snapshot().brush_start, Some(4));
     assert!(!h.log.iter().any(|entry| entry.starts_with("805 ")));
@@ -318,22 +315,24 @@ fn selection_counts_cargo() {
 #[test]
 fn update_keyboard_keys() {
     let form = EditorForm::new(0x50);
-    form.set(EE_SCREENS_SEFM_PLAYER_COMBO, 0x500);
+    form.model().player_selector.reset(11);
+    form.model().player_selector.visible = true;
     let mut h = Rec { keys: vec![(EE_SCREENS_SEFM_KEY_SEMICOLON, 1)], ..Default::default() };
     assert!(!form.update_keyboard(&mut h));
     assert!(h.log.iter().any(|l| l == "QuickSave"));
     let mut h = Rec { keys: vec![(EE_SCREENS_SEFM_KEY_SLASH, 1)], ..Default::default() };
     assert!(!form.update_keyboard(&mut h));
     assert!(h.log.iter().any(|l| l == "QuickLoad"));
-    let mut h = Rec {
-        keys: vec![(EE_SCREENS_SEFM_KEY_1 + 2, 1), (EE_SCREENS_SEFM_KEY_ALT, 2)],
-        shown: true,
-        players: 11,
-        ..Default::default()
-    };
+    let mut h = Rec { keys: vec![(EE_SCREENS_SEFM_KEY_1 + 2, 1), (EE_SCREENS_SEFM_KEY_ALT, 2)], ..Default::default() };
     assert!(!form.update_keyboard(&mut h));
-    assert!(h.log.iter().any(|l| l.starts_with("849 0x500,0x0,0x0 [10,")), "{:?}", h.log);
-    let mut h = Rec { shown: true, players: 2, ..Default::default() };
+    assert_eq!(form.snapshot().player_selector.selected, Some(10));
+    assert!(h.log.iter().any(|l| l == "PlayerChanged"));
+    form.model().player_selector.reset(2);
+    h.log.clear();
+    assert!(!form.update_keyboard(&mut h));
+    assert_eq!(form.snapshot().player_selector.selected, None);
+    assert!(!h.log.iter().any(|l| l == "PlayerChanged"));
+    let mut h = Rec::default();
     assert!(form.update_keyboard(&mut h));
     assert!(h.log.iter().any(|l| l.starts_with("821 ") && l.ends_with("[9, 0, 0, 0] [0.0, 0.0, 0.0, 0.0]")));
     form.set(EE_SCREENS_SEFM_SUSPENDED, 1);
