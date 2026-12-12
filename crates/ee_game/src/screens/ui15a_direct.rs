@@ -2687,14 +2687,13 @@ pub(crate) fn mg_box_bind(group: usize, slot: u32, control: u32) {
 pub(crate) fn mg_box_pair(group: usize, index: u32) {
     let h = mg_head(group);
     let icon = direct::control(h.m_owner, (index + 0x45) as u32);
-    let label = direct::control(h.m_owner, (index + 0x20) as u32);
     // SAFETY: live status box record
     unsafe {
         crate::screens::main_form_fields::ee_screens_status_box_set_controls(
             h.m_status_box.cast(),
             index as i32 as i64,
             icon,
-            label,
+            core::ptr::null_mut(),
         );
     }
 }

@@ -299,7 +299,12 @@ fn editor_box_changes_cannot_replace_the_main_games_selection_or_visibility() {
 fn skip_model_owned_hud_labels_on_the_world_input_form() {
     use crate::iced_ui::creates_toolkit_control;
     use crate::iced_ui::hud::*;
-    for slot in (CTL_FOOD..=11).chain([CTL_POPULATION, CTL_TITLE, CTL_UNIT_NAME, CTL_CIV_NAME, 41]) {
+    for slot in (CTL_FOOD..=11).chain(CTL_STAT_FIRST..=CTL_ARMOR_TITLE).chain([
+        CTL_POPULATION,
+        CTL_TITLE,
+        CTL_UNIT_NAME,
+        CTL_CIV_NAME,
+    ]) {
         assert!(fixed_label(slot));
         assert!(!creates_toolkit_control(FORM_MAIN_GAME, slot));
         assert!(creates_toolkit_control(9999, slot));
@@ -312,4 +317,25 @@ fn skip_model_owned_hud_labels_on_the_world_input_form() {
         assert!(creates_toolkit_control(FORM_MAIN_GAME, slot));
     }
     assert!(!creates_toolkit_control(crate::iced_ui::FORM_SETTINGS, CTL_COMMAND_UNITS));
+}
+
+#[test]
+fn upgrade_costs_follow_bindings_and_do_not_leak_to_a_new_selection() {
+    use crate::iced_ui::hud::*;
+    use crate::screens::status_box::EE_SCREENS_BOX_CTL_LABEL;
+    let mut model = HudModel::default();
+    for i in 0..CTL_STAT_COUNT as i64 {
+        model.write_box(FORM_MAIN_GAME, i, BoxWrite::CostLabel(EE_SCREENS_BOX_CTL_LABEL + i));
+        model.write_box(FORM_MAIN_GAME, i, BoxWrite::Cost(i.to_string()));
+    }
+    for i in 0..CTL_STAT_COUNT as i64 {
+        model.write_box(22, i, BoxWrite::Cost("editor".into()));
+        assert_eq!(model.label(CTL_STAT_FIRST + i as u32), Some(i.to_string().as_str()));
+    }
+    model.write_box(FORM_MAIN_GAME, 0, BoxWrite::CostLabel(-1));
+    model.write_box(FORM_MAIN_GAME, 0, BoxWrite::Cost("detached".into()));
+    assert_eq!(model.label(CTL_STAT_FIRST), Some("0"));
+    model.write_box(FORM_MAIN_GAME, 0, BoxWrite::Reset);
+    model.write_box(FORM_MAIN_GAME, 1, BoxWrite::Cost("stale".into()));
+    assert_eq!(model.label(CTL_STAT_FIRST + 1), Some("1"));
 }
