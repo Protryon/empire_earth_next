@@ -1197,7 +1197,7 @@ pub fn image(row: usize) -> isize {
 /// Resource string `row`'s units (none when unbound).
 pub fn text(row: usize) -> Vec<u32> {
     // SAFETY: a slot's string is a live `GUIStringData` (or NULL)
-    unsafe { ee_won_gui::guistrobj::data_units(string_data(row) as *const std::ffi::c_void) }
+    unsafe { crate::text_handle::data_units(string_data(row) as *const std::ffi::c_void) }
 }
 
 /// Releases every image and sound and empties every string in `gLobbyResources` (`LobbyShutdown`).
@@ -1205,7 +1205,7 @@ pub(crate) fn clear_all() {
     if !SLOTS_INIT.load(Ordering::Acquire) {
         return;
     }
-    let empty = ee_won_gui::guistrobj::ee_won_gstr_empty() as isize;
+    let empty = crate::text_handle::ee_won_gstr_empty() as isize;
     for (i, row) in RESOURCES.iter().enumerate() {
         match row.kind {
             EeWonResKind::String => {

@@ -12,12 +12,6 @@
 /// T1 RTTI AlertEvent: its ctor passes 100001 to LobbyEvent
 #[cfg(test)]
 pub const LobbyEvent_Alert: i32 = 100001;
-/// T1 RTTI AcceptClientEvent: its ctor passes 100002 to LobbyEvent
-#[cfg(test)]
-pub const LobbyEvent_AcceptClient: i32 = 100002;
-/// T1 RTTI ClientActionEvent: its ctor passes 100005 to LobbyEvent
-#[cfg(test)]
-pub const LobbyEvent_ClientAction: i32 = 100005;
 /// T1 RTTI ChangeDirectConnectEvent: its ctor passes 100008 to LobbyChangeEvent
 #[cfg(test)]
 pub const LobbyEvent_ChangeDirectConnect: i32 = 100008;
@@ -29,36 +23,12 @@ pub const LobbyEvent_CreateRoom: i32 = 100011;
 /// T1 RTTI FriendActionEvent: its ctor passes 100015 to LobbyEvent
 #[cfg(test)]
 pub const LobbyEvent_FriendAction: i32 = 100015;
-/// T1 RTTI GameActionEvent: its ctor passes 100017 to LobbyEvent
-#[cfg(test)]
-pub const LobbyEvent_GameAction: i32 = 100017;
 /// T1 RTTI GetLostPasswordEvent: its ctor passes 100018 to LobbyEvent
 pub const LobbyEvent_GetLostPassword: i32 = 100018;
 /// T1 RTTI GetLostUserNameEvent: its ctor passes 100019 to LobbyEvent
 pub const LobbyEvent_GetLostUserName: i32 = 100019;
-/// T1 RTTI JoinFriendsRoomEvent: its ctor passes 100026 to LobbyEvent
-#[cfg(test)]
-pub const LobbyEvent_JoinFriendsRoom: i32 = 100026;
-/// T1 RTTI JoinGameEvent: its ctor passes 100027 to LobbyEvent
-#[cfg(test)]
-pub const LobbyEvent_JoinGame: i32 = 100027;
-/// T1 RTTI JoinRoomEvent: its ctor passes 100028 to LobbyEvent
-#[cfg(test)]
-pub const LobbyEvent_JoinRoom: i32 = 100028;
-/// T1 RTTI JumpToRoomEvent: its ctor passes 100031 to LobbyEvent
-#[cfg(test)]
-pub const LobbyEvent_JumpToRoom: i32 = 100031;
 /// T1 RTTI LoginEvent: its ctor passes 100035 to LobbyEvent
 pub const LobbyEvent_Login: i32 = 100035;
-/// T1 RTTI PingGameEvent: its ctor passes 100037 to LobbyEvent
-#[cfg(test)]
-pub const LobbyEvent_PingGame: i32 = 100037;
-/// T1 RTTI QueryServerGroupsEvent: its ctor passes 100042 to LobbyEvent
-#[cfg(test)]
-pub const LobbyEvent_QueryServerGroups: i32 = 100042;
-/// T1 RTTI QuickPlayEvent: its ctor passes 100043 to LobbyEvent
-#[cfg(test)]
-pub const LobbyEvent_QuickPlay: i32 = 100043;
 /// T1 RTTI SetRoomSpecFlagsEvent: its ctor passes 100054 to LobbyEvent
 #[cfg(test)]
 pub const LobbyEvent_SetRoomSpecFlags: i32 = 100054;

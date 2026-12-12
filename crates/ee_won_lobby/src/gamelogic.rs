@@ -33,8 +33,8 @@ use crate::prefsobj::{EeWonPrefsFlag, EeWonPrefsText};
 use crate::resource::{self, EeWonLobbyRes};
 use crate::routelogic::EeWonRouteLogicOp;
 use crate::stagingobj::{ee_won_staging_call, EeWonStaging, EeWonStagingCall};
+use crate::text_handle::{self, EE_WON_GSTR_WCHAR};
 use ee_won_core::text::WonText;
-use ee_won_gui::guistrobj::{self, EE_WON_GSTR_WCHAR};
 use ee_won_net::authcpp::made_auth_core;
 use ee_won_net::authlogin::{ee_won_auth_login_set_wide, EE_WON_AUTH_LOGIN_NAME, EE_WON_AUTH_LOGIN_PASSWORD};
 use ee_won_net::authobj::{
@@ -150,10 +150,10 @@ fn ev_bytes(ev: isize, f: EF) -> Vec<u8> {
 
 fn gstr_ptr(gstring_ptr: isize) -> isize {
     if gstring_ptr != 0 {
-        // SAFETY: `gstring_ptr` is a live `GUIString*` (one `EeWonGstr*` pointer)
+        // SAFETY: `gstring_ptr` is a live `GUIString*` (one `TextHandle*` pointer)
         unsafe { *(gstring_ptr as *const isize) }
     } else {
-        guistrobj::ee_won_gstr_empty() as isize
+        text_handle::ee_won_gstr_empty() as isize
     }
 }
 
@@ -177,7 +177,7 @@ fn rt_text_gstr(op: isize, which: i32) -> isize {
         // SAFETY: `r` is a live `EeWonRouteOp*`
         unsafe { ee_won_routeop_text(r, which, u16_to_u32_sink, &mut units as *mut Vec<u32> as *mut c_void) };
     }
-    guistrobj::gstr_from_units(&units) as isize
+    text_handle::gstr_from_units(&units) as isize
 }
 
 unsafe extern "C" fn vec_u8_sink(ctx: *mut c_void, data: *const u8, len: usize) {
