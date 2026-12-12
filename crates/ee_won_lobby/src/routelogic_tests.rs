@@ -464,3 +464,37 @@ fn peer_chat_rejects_other_rooms_and_filtered_senders_before_the_ui_event() {
     assert_eq!(made(Op::EvRecvChat), [[5, 0, 0x4010, 0, 0], [4, 4, 0x4012, 2, 0x4007]]);
     lg.release_all();
 }
+
+#[test]
+fn room_creation_needs_valid_fields_and_an_idle_server() {
+    let lg = with_script(Box::new(|_, _| panic!("invalid room request reached routing")));
+    lg.create_current_room("Offline", None);
+    lg.current.set(8);
+    lg.create_current_room(" ", None);
+    lg.create_current_room("Room", Some(" "));
+    lg.create_current_room("Room", Some(&"z".repeat(25)));
+    lg.create_current_room(&"a".repeat(33), None);
+    lg.pending.set(8);
+    lg.create_current_room("Busy", None);
+    lg.pending.set(0);
+    lg.current.set(0);
+}
+
+#[test]
+fn room_creation_uses_routing_without_requesting_a_second_dialog() {
+    let lg = with_script(Box::new(|op, v| match op {
+        Op::ServerNum if v[1] == S_CONNECTED => 1,
+        Op::ServerNum if v[1] == S_CONNECTION => 0,
+        Op::TextFree => {
+            crate::lobbytext::gstring_free(v[0]);
+            0
+        }
+        Op::AddRef | Op::Release => 0,
+        _ => panic!("unexpected {op:?}"),
+    }));
+    lg.current.set(8);
+    lg.create_current_room("New Room", Some("test"));
+    assert_eq!(made(Op::TextFree).len(), 2);
+    assert_eq!(lg.pending.get(), 0);
+    lg.release_all();
+}

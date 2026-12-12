@@ -553,6 +553,12 @@ pub fn internet_rooms() -> Vec<InternetRoom> {
         .collect()
 }
 
+pub fn internet_create_room(name: &str, password: Option<&str>) {
+    if let Some(route) = internet_route() {
+        route.create_current_room(name, password);
+    }
+}
+
 /// Ignore a click if the group disappeared or its id was reused after the snapshot.
 pub fn internet_join_room(id: u32, name: &str) {
     let (Some(route), Ok(id)) = (internet_route(), u16::try_from(id)) else { return };

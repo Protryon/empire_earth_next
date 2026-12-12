@@ -675,7 +675,9 @@ impl WonGameRow {
     }
 
     pub fn is_joinable(&self) -> bool {
-        self.join_allowed && self.status == GameStatus::Open && (self.max_players == 0 || self.players < self.max_players)
+        self.join_allowed
+            && self.status == GameStatus::Open
+            && (self.max_players == 0 || self.players < self.max_players)
     }
 }
 
@@ -1550,15 +1552,7 @@ impl WonRootScreen {
                         let name = self.create_room_form.name.trim().to_owned();
                         let password =
                             self.create_room_form.password_protected.then(|| self.create_room_form.password.clone());
-                        let next_id = self.snapshot.rooms.iter().map(|r| r.id).max().unwrap_or(100) + 1;
-                        self.snapshot.rooms.push(WonRoomRow {
-                            id: next_id,
-                            name: name.clone(),
-                            user_count: 1,
-                            max_users: 64,
-                            has_password: password.is_some(),
-                        });
-                        self.snapshot.selected_room = Some(self.snapshot.rooms.len() - 1);
+                        // Wait for the server's group list before displaying or selecting a new room.
                         self.lobby_modal = LobbyModal::None;
                         vec![WonInternetAction::CreateRoom { name, password }]
                     }
@@ -2824,13 +2818,8 @@ impl<'a> WonInternetLobbyView<'a> {
                 ))
                 .width(Length::Fill),
                 Space::new().width(Length::Fixed(300.0 * sx)),
-                container(self.screen.label(
-                    &game.players_label(),
-                    LobbyFontId::Default,
-                    sy,
-                    Color::WHITE
-                ))
-                .width(Length::Fixed(lan.col_players_w * sx)),
+                container(self.screen.label(&game.players_label(), LobbyFontId::Default, sy, Color::WHITE))
+                    .width(Length::Fixed(lan.col_players_w * sx)),
                 container(self.screen.label(&game.ping_label(), LobbyFontId::Default, sy, MUTED_TEXT))
                     .width(Length::Fixed(lan.col_ping_w * sx)),
             ]
@@ -3262,13 +3251,8 @@ impl<'a> WonInternetLobbyView<'a> {
                     Color::WHITE
                 ))
                 .width(Length::FillPortion(4)),
-                container(self.screen.label(
-                    &game.players_label(),
-                    LobbyFontId::Default,
-                    sy,
-                    Color::WHITE
-                ))
-                .width(Length::FillPortion(2)),
+                container(self.screen.label(&game.players_label(), LobbyFontId::Default, sy, Color::WHITE))
+                    .width(Length::FillPortion(2)),
                 container(self.screen.label(t.skill_level(game.skill_level), LobbyFontId::Default, sy, MUTED_TEXT))
                     .width(Length::FillPortion(2)),
                 container(self.screen.label(t.game_status(game.status), LobbyFontId::Bold, sy, game.status.color()))
