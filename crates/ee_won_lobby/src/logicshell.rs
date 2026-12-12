@@ -800,61 +800,12 @@ fn dlg_lcall(
     Some(d.call(call, a, b, 0))
 }
 
-/// `LobbyDoDialog(logic->mDialog[slot])` asked instead of run (P3-6 step 2): the dialog shown modal without a
-/// nested loop (shown to an external UI as `kind`; none: the lobby's own dialog only), and `then` given its answer
-/// once it has ended: the external UI's ([`crate::lanview::answer_dialog`]), else read from the dialog's own
-/// controls ([`crate::lobbydlg::EeWonLobbyDlg::answer`]). Without the dialog `then` runs at once with a cancel.
-fn ask(
-    logic: usize,
-    slot: i32,
-    kind: Option<crate::lanview::LobbyDialogKind>,
-    then: impl FnOnce(crate::lanview::DialogAnswer) + Send + 'static,
-) {
+/// The remaining toolkit dialogs still read their controls when the window manager completes them.
+fn ask(logic: usize, slot: i32, then: impl FnOnce(crate::lanview::DialogAnswer) + Send + 'static) {
     let Some((d, cpp)) = dialog(std::ptr::with_exposed_provenance_mut(logic), slot) else {
         return then(crate::lanview::DialogAnswer::cancel());
     };
-    let shown = kind.map(crate::lanview::push_dialog_asked);
-    crate::lobbyprv::dlg_begin(
-        cpp,
-        Box::new(move |result| {
-            let answer = shown.as_ref().and_then(|_| crate::lanview::take_answer()).unwrap_or_else(|| d.answer(result));
-            drop(shown);
-            then(answer);
-        }),
-    );
-}
-
-/// LanLogic's ChangeLanName dialog asked (`Reset`, then the dialog): its answer the name.
-pub(crate) fn ask_lan_name(logic: usize, then: impl FnOnce(crate::lanview::DialogAnswer) + Send + 'static) {
-    let shell = std::ptr::with_exposed_provenance_mut(logic);
-    let _ = dlg_lcall(shell, LAN_NAME, crate::lobbydlg::EeWonLobbyDlgCall::Reset, 0, 0);
-    ask(logic, LAN_NAME, Some(crate::lanview::LobbyDialogKind::LanName), then);
-}
-
-/// LanLogic's ChangeLanPort dialog asked for the broadcast port `port` (the game's port set, the port, `Reset`,
-/// then the dialog): its answer the port's text.
-pub(crate) fn ask_lan_port(logic: usize, port: u16, then: impl FnOnce(crate::lanview::DialogAnswer) + Send + 'static) {
-    let shell = std::ptr::with_exposed_provenance_mut(logic);
-    use crate::lobbydlg::EeWonLobbyDlgCall as LD;
-    let game_port = crate::lobbyprv::ee_won_lobbyprv_get(crate::lobbyprv::EeWonLobbyPrvField::LobbyPort) as u16;
-    let _ = dlg_lcall(shell, LAN_PORT, LD::SetGamePort, game_port as isize, 0);
-    let _ = dlg_lcall(shell, LAN_PORT, LD::SetPort, port as isize, 0);
-    let _ = dlg_lcall(shell, LAN_PORT, LD::Reset, 0, 0);
-    ask(logic, LAN_PORT, Some(crate::lanview::LobbyDialogKind::LanPort), then);
-}
-
-/// LanLogic's direct connect dialog asked (`Reset`, then the dialog): its answer the name and the address.
-pub(crate) fn ask_direct_connect(logic: usize, then: impl FnOnce(crate::lanview::DialogAnswer) + Send + 'static) {
-    let shell = std::ptr::with_exposed_provenance_mut(logic);
-    let _ = dlg_lcall(shell, LAN_DIRECT_CONNECT, crate::lobbydlg::EeWonLobbyDlgCall::Reset, 0, 0);
-    ask(logic, LAN_DIRECT_CONNECT, Some(crate::lanview::LobbyDialogKind::DirectConnect), then);
-}
-
-/// LanLogic's join password dialog asked (`Reset`, then the dialog): its answer the password.
-pub(crate) fn ask_lan_password(logic: usize, then: impl FnOnce(crate::lanview::DialogAnswer) + Send + 'static) {
-    let shell = std::ptr::with_exposed_provenance_mut(logic);
-    let _ = dlg_lcall(shell, LAN_PASSWORD, crate::lobbydlg::EeWonLobbyDlgCall::Reset, 0, 0);
-    ask(logic, LAN_PASSWORD, Some(crate::lanview::LobbyDialogKind::Password), then);
+    crate::lobbyprv::dlg_begin(cpp, Box::new(move |result| then(d.answer(result))));
 }
 
 /// InitLogic's network adapter dialog asked (`Reset`, then the dialog, which an external UI reads and presses as
@@ -919,15 +870,15 @@ pub(crate) fn ask_route_dialog(
 ) {
     use crate::lanview::LobbyDialogKind as K;
     use crate::routelogic::RouteDialog as D;
-    let (slot, kind) = match dialog {
-        D::AddFriend => (ROUTING_ADD_FRIEND, Some(K::AddFriend)),
-        D::AdminAction => (ROUTING_ADMIN_ACTION, None),
-        D::BadUser => (ROUTING_BAD_USER, None),
-        D::CreateRoom => (ROUTING_CREATE_ROOM, None),
-        D::Password => (ROUTING_PASSWORD, Some(K::Password)),
-        D::Room => (ROUTING_ROOM, None),
+    let slot = match dialog {
+        D::AddFriend => return crate::lanview::ask_input(K::AddFriend, then),
+        D::Password => return crate::lanview::ask_input(K::Password, then),
+        D::AdminAction => ROUTING_ADMIN_ACTION,
+        D::BadUser => ROUTING_BAD_USER,
+        D::CreateRoom => ROUTING_CREATE_ROOM,
+        D::Room => ROUTING_ROOM,
     };
-    ask(logic, slot, kind, then);
+    ask(logic, slot, then);
 }
 
 /// StagingLogic's create game dialog asked for the game type `game_type` (`SetGameType`, `Reset`, then the dialog; no
@@ -941,23 +892,17 @@ pub(crate) fn ask_create_game(
     use crate::lobbydlg::EeWonLobbyDlgCall as LD;
     let _ = dlg_lcall(shell, STAGING_CREATE_GAME, LD::SetGameType, game_type as isize, 0);
     let _ = dlg_lcall(shell, STAGING_CREATE_GAME, LD::Reset, 0, 0);
-    ask(logic, STAGING_CREATE_GAME, None, then);
+    ask(logic, STAGING_CREATE_GAME, then);
 }
 
 /// The dialog slots (WONLobbyLogic.h's, WONLobbyLan.h's and WONLobbyStaging.h's enums).
-const ROUTING_ADD_FRIEND: i32 = 0;
 const ROUTING_ADMIN_ACTION: i32 = 1;
 const ROUTING_BAD_USER: i32 = 2;
 const ROUTING_CREATE_ROOM: i32 = 3;
 const ROUTING_ROOM: i32 = 4;
-const ROUTING_PASSWORD: i32 = 5;
 const ACCOUNT_CREDITS: i32 = 0;
 const ACCOUNT_TOU: i32 = 1;
 const INIT_ADAPTER: i32 = 0;
-const LAN_DIRECT_CONNECT: i32 = 0;
-const LAN_NAME: i32 = 1;
-const LAN_PORT: i32 = 2;
-const LAN_PASSWORD: i32 = 3;
 const STAGING_CREATE_GAME: i32 = 0;
 /// The staging kind's slots (`kStagingGame`, `kStagingMyClient`, `kStagingJoinOp`: WONLobbyStaging.h).
 const STAGING_GAME: i32 = 0;
@@ -1055,10 +1000,8 @@ pub(crate) fn route_op(
         R::DialogReset => {
             use crate::lobbydlg::EeWonLobbyDlgCall::Reset;
             match a {
-                1 => dlg_lcall(logic, ROUTING_ADD_FRIEND, Reset, 0, 0)?,
                 2 => dlg_lcall(logic, ROUTING_ADMIN_ACTION, Reset, b as i32 as isize, c)?,
                 4 => dlg_lcall(logic, ROUTING_CREATE_ROOM, Reset, (b != 0) as isize, 0)?,
-                5 => dlg_lcall(logic, ROUTING_PASSWORD, Reset, 0, 0)?,
                 _ => 0,
             };
             return Some(0);
