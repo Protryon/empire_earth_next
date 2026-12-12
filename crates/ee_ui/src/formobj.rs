@@ -184,57 +184,21 @@ pub enum EeUiFormCall {
     WheelScroll = 95,
 }
 
-/// `UIDbDataForms`, the form record the database constructor reads (268 bytes on every target; UI round 13: the C++
-/// struct is this one, generated under its name with the C++ members' names; the field docs are the offsets).
-/// cbindgen:field-names=[mLabel, mMusicFile, mUnusedID, mFormID, mControlCount, mControlGroupCount, mLeftOffset, mRightOffset, mBottomOffset, mTopOffset, mDesignedWidth, mDesignedHeight, mHelpTextTimeDelay, mUnused, mLeftOffsetType, mRightOffsetType, mTopOffsetType, mBottomOffsetType, mTabbingOn, mUseToolTips, mUseExclusiveCoords]
-#[repr(C)]
-#[derive(Clone, Copy)]
-pub struct DbForm {
-    /// +0x000
-    pub label: [u8; 0x64],
-    /// +0x064 "none" stops the music
-    pub music_file: [u8; 0x64],
-    /// +0x0c8 (provisional name)
-    pub unused_id: i32,
-    /// +0x0cc 0 or less: no form
-    pub form_id: i32,
-    /// +0x0d0
+/// Initial state for a form with a custom layout. The caller resolves the
+/// layout, flags and music before handing ownership to the form.
+pub struct FormSpec {
+    pub form_id: u32,
     pub control_count: u32,
-    /// +0x0d4
     pub control_group_count: u32,
-    /// +0x0d8
-    pub left_offset: f32,
-    /// +0x0dc
-    pub right_offset: f32,
-    /// +0x0e0
-    pub bottom_offset: f32,
-    /// +0x0e4
-    pub top_offset: f32,
-    /// +0x0e8
+    pub layout: Layout,
     pub designed_width: u32,
-    /// +0x0ec
     pub designed_height: u32,
-    /// +0x0f0
+    pub music: Vec<u8>,
     pub help_text_time_delay: u32,
-    /// +0x0f4 (provisional name)
-    pub unused: u32,
-    /// +0x0f8
-    pub left_offset_type: u32,
-    /// +0x0fc
-    pub right_offset_type: u32,
-    /// +0x100
-    pub top_offset_type: u32,
-    /// +0x104
-    pub bottom_offset_type: u32,
-    /// +0x108
     pub tabbing_on: bool,
-    /// +0x109
     pub use_tool_tips: bool,
-    /// +0x10a
     pub use_exclusive_coords: bool,
 }
-
-const _: () = assert!(core::mem::size_of::<DbForm>() == 268);
 
 /// The form's members.
 struct State {
@@ -458,31 +422,23 @@ impl EeUiForm {
         f
     }
 
-    /// The constructor from the database record (`music`: its file name, lower-cased, NUL-terminated): the counts,
-    /// tool tips and help delay, `Init`, the layout and designed size, then `SetTabbing`.
-    pub fn new_db(host: Host, manager: isize, d: &DbForm, music: &[u8], gdi: bool) -> Self {
+    /// Apply the form flags before initialization, then the layout and tab order.
+    fn with_layout(host: Host, manager: isize, d: FormSpec, gdi: bool) -> Self {
         let mut s = Self::blank(manager);
         s.control_count = d.control_count as i32;
         s.group_count = d.control_group_count as i32;
-        s.form_id = d.form_id as u32;
+        s.form_id = d.form_id;
         s.use_tool_tips = d.use_tool_tips;
         s.draw_shadow = d.use_tool_tips;
         s.help_delay = d.help_text_time_delay;
-        s.music = music.to_vec();
+        s.music = d.music;
         if s.music.last() != Some(&0) {
             s.music.push(0);
         }
         let f = EeUiForm { host, s: Mutex::new(s), kind: Mutex::new(EeUiFormKind::Plain) };
         f.init();
         f.with(|s| {
-            s.layout.left_type = d.left_offset_type;
-            s.layout.left_offset = d.left_offset;
-            s.layout.top_type = d.top_offset_type;
-            s.layout.top_offset = d.top_offset;
-            s.layout.right_type = d.right_offset_type;
-            s.layout.right_offset = d.right_offset;
-            s.layout.bottom_type = d.bottom_offset_type;
-            s.layout.bottom_offset = d.bottom_offset;
+            s.layout = d.layout;
             s.designed_height = d.designed_height;
             s.designed_width = d.designed_width;
             s.use_gdi = gdi;
@@ -1983,17 +1939,18 @@ pub fn ee_ui_form_new(
     )
 }
 
-/// The game HUD from its typed database record, with the music file name lower-cased.
-pub fn ee_ui_form_new_db(form: *mut c_void, host: EeUiHostFn, manager: *mut c_void, d: &DbForm, gdi: bool) -> FormRef {
-    let n = d.music_file.iter().position(|&b| b == 0).unwrap_or(d.music_file.len());
-    let mut music = d.music_file[..n].to_vec();
-    music.push(0);
-    // SAFETY: NUL-terminated
-    unsafe { ee_base::plat_core::string::PlatMbsLwr(music.as_mut_ptr()) };
+/// Register a form with the caller's layout.
+pub fn ee_ui_form_with_layout(
+    form: *mut c_void,
+    host: EeUiHostFn,
+    manager: *mut c_void,
+    spec: FormSpec,
+    gdi: bool,
+) -> FormRef {
     crate::direct::made_ref(
         crate::direct::Kind::Form,
         form,
-        Arc::new(EeUiForm::new_db(Host::new(form, host), manager as isize, d, &music, gdi)),
+        Arc::new(EeUiForm::with_layout(Host::new(form, host), manager as isize, spec, gdi)),
     )
 }
 

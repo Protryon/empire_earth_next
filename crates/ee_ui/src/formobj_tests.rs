@@ -84,30 +84,29 @@ fn run(golden: &str) -> usize {
             let made = if n(1) == 1 {
                 EeUiForm::new(host, n(2) as u32, n(3) as u32, 0x77, n(4) as u32, n(5) != 0)
             } else {
-                let d = DbForm {
-                    label: [0; 0x64],
-                    music_file: [0; 0x64],
-                    unused_id: 0,
-                    form_id: n(4) as i32,
+                let spec = FormSpec {
+                    music: MUSIC[n(6) as usize].to_vec(),
+                    form_id: n(4) as u32,
                     control_count: n(2) as u32,
                     control_group_count: n(3) as u32,
-                    left_offset: hexf(w[15]),
-                    right_offset: hexf(w[16]),
-                    bottom_offset: hexf(w[18]),
-                    top_offset: hexf(w[17]),
+                    layout: Layout {
+                        left_offset: hexf(w[15]),
+                        right_offset: hexf(w[16]),
+                        bottom_offset: hexf(w[18]),
+                        top_offset: hexf(w[17]),
+                        left_type: n(11) as u32,
+                        right_type: n(12) as u32,
+                        top_type: n(13) as u32,
+                        bottom_type: n(14) as u32,
+                    },
                     designed_width: 800,
                     designed_height: 600,
                     help_text_time_delay: n(7) as u32,
-                    unused: 0,
-                    left_offset_type: n(11) as u32,
-                    right_offset_type: n(12) as u32,
-                    top_offset_type: n(13) as u32,
-                    bottom_offset_type: n(14) as u32,
                     tabbing_on: n(9) != 0,
                     use_tool_tips: n(8) != 0,
                     use_exclusive_coords: n(10) != 0,
                 };
-                EeUiForm::new_db(host, 0x77, &d, MUSIC[n(6) as usize], n(5) != 0)
+                EeUiForm::with_layout(host, 0x77, spec, n(5) != 0)
             };
             let b = Box::new(made);
             r.target.set(&*b as *const EeUiForm as *const c_void);

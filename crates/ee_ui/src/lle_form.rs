@@ -1,10 +1,9 @@
-//! Form host operations, the retail HUD record, and keyboard and IME input for
+//! Form host operations, keyboard and IME input for
 //! the focused control. Form state lives in `formobj.rs`.
 
 // the logic is the game's hosts (absent from the crate's own tests)
 #![cfg_attr(test, allow(dead_code))]
 
-use crate::formobj::DbForm;
 use crate::lle_cpp::{Cpp, HostArgs};
 #[cfg(test)]
 use crate::lle_manager::new_lock;
@@ -14,8 +13,6 @@ use crate::obj::EeUiOp as Op;
 const ERROR_OK: i32 = 0;
 /// `kErrorFailed`.
 const ERROR_FAILED: i32 = 9;
-/// `sizeof(UIDbDataForms)`: the forms file's record.
-const RECORD_SIZE: usize = core::mem::size_of::<DbForm>();
 
 /// The form's host's moved cases (`UIForm::HostOp`); `None` for the C++ host's.
 pub(crate) fn form_call<C: Cpp + ?Sized>(c: &mut C, h: &HostArgs) -> Option<isize> {
@@ -79,75 +76,6 @@ pub unsafe fn ee_ui_form_host(
 ) -> isize {
     // SAFETY: the host contract, the arguments as given
     unsafe { crate::lle_cpp::host(form_call, &[crate::lle_hosts::form], obj, op, a, b, c, d, f) }
-}
-
-/// Decode only the gameplay form. Its music, geometry, control count and help flags
-/// come from the installed game. Other database forms are owned by iced.
-fn read_hud(
-    count: u32,
-    hud_id: u32,
-    mut read: impl FnMut(&mut [u8; RECORD_SIZE]) -> i32,
-) -> Result<Option<DbForm>, i32> {
-    let mut record = [0; RECORD_SIZE];
-    for _ in 0..count {
-        let status = read(&mut record);
-        if status != ERROR_OK {
-            return Err(status);
-        }
-        let word = |at: usize| u32::from_le_bytes(record[at..at + 4].try_into().unwrap());
-        let form_id = word(0xcc) as i32;
-        if form_id <= 0 || form_id as u32 != hud_id {
-            continue;
-        }
-        return Ok(Some(DbForm {
-            label: record[..0x64].try_into().unwrap(),
-            music_file: record[0x64..0xc8].try_into().unwrap(),
-            unused_id: word(0xc8) as i32,
-            form_id,
-            control_count: word(0xd0),
-            control_group_count: word(0xd4),
-            left_offset: f32::from_bits(word(0xd8)),
-            right_offset: f32::from_bits(word(0xdc)),
-            bottom_offset: f32::from_bits(word(0xe0)),
-            top_offset: f32::from_bits(word(0xe4)),
-            designed_width: word(0xe8),
-            designed_height: word(0xec),
-            help_text_time_delay: word(0xf0),
-            unused: word(0xf4),
-            left_offset_type: word(0xf8),
-            right_offset_type: word(0xfc),
-            top_offset_type: word(0x100),
-            bottom_offset_type: word(0x104),
-            tabbing_on: record[0x108] != 0,
-            use_tool_tips: record[0x109] != 0,
-            use_exclusive_coords: record[0x10a] != 0,
-        }));
-    }
-    Ok(None)
-}
-
-/// Read the HUD layout before registering the game's hotkeys.
-/// Always close the file, including when a record or its count fails.
-pub fn hud_layout(file: &mut ee_base::fs::CppFile, id: u32) -> Result<Option<DbForm>, i32> {
-    use ee_base::fs::FsFile;
-    const READ: u32 = 1;
-    file.open(READ);
-    let mut count = 0;
-    let status = file.read_u32(&mut count);
-    let result = if status == ERROR_OK {
-        read_hud(count, id, |record| {
-            let (status, n) = file.read_bytes(record);
-            if status == ERROR_OK && n as usize != RECORD_SIZE {
-                ERROR_FAILED
-            } else {
-                status
-            }
-        })
-    } else {
-        Err(status)
-    };
-    file.close();
-    result
 }
 
 /// Make the gameplay form available for hotkey binding.

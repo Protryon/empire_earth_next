@@ -10,7 +10,7 @@ use core::ptr::{self, addr_of_mut};
 use ee_base::ustring::{ee_uwstring_new, EeUWideStringObj};
 use ee_ui::direct;
 use ee_ui::formobj::{
-    ee_ui_form_free, ee_ui_form_kind, ee_ui_form_new, ee_ui_form_new_db, ee_ui_form_set_kind, ee_ui_form_virtual,
+    ee_ui_form_free, ee_ui_form_kind, ee_ui_form_new, ee_ui_form_set_kind, ee_ui_form_virtual, ee_ui_form_with_layout,
     EeUiFormKind, EeUiFormSlot, FormRef,
 };
 use ee_ui::lle_control::RustControlHead;
@@ -173,15 +173,15 @@ pub(crate) unsafe fn drop_form(form: *mut c_void) {
 }
 
 /// Allocates an `EEUIFMainGame` (`new EEUIFMainGame(manager, *data)`).
-pub(crate) fn new_hud(manager: usize, data: &ee_ui::formobj::DbForm) -> usize {
-    debug_assert_eq!(data.form_id as u32, crate::iced_ui::FORM_MAIN_GAME);
+pub(crate) fn new_hud(manager: usize, data: ee_ui::formobj::FormSpec) -> usize {
+    debug_assert_eq!(data.form_id, crate::iced_ui::FORM_MAIN_GAME);
     // SAFETY: zeroed fields/objects match C++ value-initialization
     let form = Box::into_raw(Box::new(unsafe {
         RustMainGameForm { rust: None, fields: core::mem::zeroed(), objects: core::mem::zeroed() }
     }));
     // SAFETY: `form`, `manager`, and `data` are live
     unsafe {
-        let rust = ee_ui_form_new_db(form.cast(), Some(ee_ui_form_host), manager as *mut c_void, data, true);
+        let rust = ee_ui_form_with_layout(form.cast(), Some(ee_ui_form_host), manager as *mut c_void, data, true);
         (*form).rust = Some(rust.clone());
         (*form).objects.mBuildWall = crate::screens::placement_ffi::ee_screens_wall_new(false);
         (*form).objects.mBuildGate = crate::screens::placement_ffi::ee_screens_gate_new(false);
