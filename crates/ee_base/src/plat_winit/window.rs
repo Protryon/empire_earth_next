@@ -1,7 +1,7 @@
 //! One game window. Only the event loop owns the OS window. The render thread
 //! reads its client extent and native handles without waiting on the UI pump.
 
-use std::ffi::{c_char, c_int};
+use std::ffi::c_int;
 use std::ptr;
 use std::sync::{Arc, Mutex};
 
@@ -199,37 +199,16 @@ fn create(
     }
 }
 
-/// # Safety
-/// A non-null title must be NUL-terminated for this call.
-pub unsafe fn PlatWindowCreate(title: *const c_char, width: i32, height: i32, flags: u32) -> *mut PlatWindow {
-    // SAFETY: copy the caller's optional title before dispatch.
-    let title = unsafe { crate::plat_core::c_text::bytes(title) };
-    create(String::from_utf8_lossy(title).into_owned(), None, LogicalSize::new(width, height), flags)
+pub fn PlatWindowCreate(title: &str, width: i32, height: i32, flags: u32) -> *mut PlatWindow {
+    create(title.to_owned(), None, LogicalSize::new(width, height), flags)
 }
 
-/// # Safety
-/// A non-null title must be NUL-terminated for this call.
-pub unsafe fn PlatWindowCreateAt(
-    title: *const c_char,
-    x: i32,
-    y: i32,
-    width: i32,
-    height: i32,
-    flags: u32,
-) -> *mut PlatWindow {
-    // SAFETY: copy the caller's optional title before dispatch.
-    let title = unsafe { crate::plat_core::c_text::bytes(title) };
-    create(
-        String::from_utf8_lossy(title).into_owned(),
-        Some(LogicalPosition::new(x, y)),
-        LogicalSize::new(width, height),
-        flags,
-    )
+pub fn PlatWindowCreateAt(title: &str, x: i32, y: i32, width: i32, height: i32, flags: u32) -> *mut PlatWindow {
+    create(title.to_owned(), Some(LogicalPosition::new(x, y)), LogicalSize::new(width, height), flags)
 }
 
-/// # Safety
-/// Release any graphics surface before destroying its window. NULL is accepted.
-pub unsafe fn PlatWindowDestroy(window: *mut PlatWindow) {
+/// Release any graphics surface before destroying its window. A null token is accepted.
+pub fn PlatWindowDestroy(window: *mut PlatWindow) {
     if !window.is_null() && window == token() {
         if crate::plat_core::sim::sim_display_size().is_some() {
             reset();
@@ -249,15 +228,11 @@ fn with_window<R: Send + 'static>(f: impl FnOnce(&Window) -> R + Send + 'static)
     on_main(move |_, state| state.window.as_deref().map(f)).flatten()
 }
 
-/// # Safety
-/// Pass the token of the active game window.
-pub unsafe fn PlatWindowShow(_window: *mut PlatWindow, show: c_int) {
+pub fn PlatWindowShow(_window: *mut PlatWindow, show: c_int) {
     with_window(move |window| window.set_visible(show != 0));
 }
 
-/// # Safety
-/// Pass the token of the active game window.
-pub unsafe fn PlatWindowSetFullscreen(_window: *mut PlatWindow, fullscreen: c_int) -> c_int {
+pub fn PlatWindowSetFullscreen(_window: *mut PlatWindow, fullscreen: c_int) -> c_int {
     let enabled = fullscreen != 0;
     if crate::plat_core::sim::sim_display_size().is_some() {
         if let Some(info) = snapshot().as_mut() {
@@ -283,17 +258,13 @@ pub unsafe fn PlatWindowSetFullscreen(_window: *mut PlatWindow, fullscreen: c_in
     .unwrap_or(0)
 }
 
-/// # Safety
-/// Pass the token of the active game window.
-pub unsafe fn PlatWindowSetFixedSize(_window: *mut PlatWindow, fixed: c_int) {
+pub fn PlatWindowSetFixedSize(_window: *mut PlatWindow, fixed: c_int) {
     if let Some(info) = snapshot().as_mut() {
         info.fixed = fixed != 0;
     }
 }
 
-/// # Safety
-/// Pass the token of the active game window.
-pub unsafe fn PlatWindowSetSize(_window: *mut PlatWindow, width: i32, height: i32) {
+pub fn PlatWindowSetSize(_window: *mut PlatWindow, width: i32, height: i32) {
     if width <= 0 || height <= 0 {
         return;
     }
@@ -321,43 +292,27 @@ pub unsafe fn PlatWindowSetSize(_window: *mut PlatWindow, width: i32, height: i3
     });
 }
 
-/// # Safety
-/// The two output pointers must be writable.
-pub unsafe fn PlatWindowGetPosition(_window: *mut PlatWindow, out_x: *mut i32, out_y: *mut i32) {
+pub fn PlatWindowGetPosition(_window: *mut PlatWindow) -> (i32, i32) {
     let pos = with_window(|w| w.inner_position().ok().map(|p| p.to_logical::<i32>(w.scale_factor())))
         .flatten()
         .unwrap_or_default();
-    // SAFETY: both outputs belong to the caller.
-    unsafe {
-        out_x.write(pos.x);
-        out_y.write(pos.y);
-    }
+    (pos.x, pos.y)
 }
 
-/// # Safety
-/// Pass the token of the active game window.
-pub unsafe fn PlatWindowMinimize(_window: *mut PlatWindow) {
+pub fn PlatWindowMinimize(_window: *mut PlatWindow) {
     with_window(|window| window.set_minimized(true));
 }
 
-/// # Safety
-/// Pass the token of the active game window.
-pub unsafe fn PlatWindowRaise(_window: *mut PlatWindow) {
+pub fn PlatWindowRaise(_window: *mut PlatWindow) {
     with_window(|window| {
         window.set_minimized(false);
         window.focus_window();
     });
 }
 
-/// # Safety
-/// The two output pointers must be writable.
-pub unsafe fn PlatWindowGetClientSize(_window: *mut PlatWindow, out_width: *mut i32, out_height: *mut i32) {
+pub fn PlatWindowGetClientSize(_window: *mut PlatWindow) -> (i32, i32) {
     let size = snapshot().as_ref().map(|info| info.size).unwrap_or_default();
-    // SAFETY: both outputs belong to the caller.
-    unsafe {
-        out_width.write(size.width as i32);
-        out_height.write(size.height as i32);
-    }
+    (size.width as i32, size.height as i32)
 }
 
 fn display_size(primary: bool, logical: bool) -> Option<(i32, i32)> {
@@ -379,44 +334,24 @@ fn display_size(primary: bool, logical: bool) -> Option<(i32, i32)> {
     .flatten()
 }
 
-/// # Safety
-/// The outputs must be writable. A null window selects the primary display.
-pub unsafe fn PlatWindowGetDisplaySize(window: *mut PlatWindow, out_width: *mut i32, out_height: *mut i32) -> c_int {
-    let Some((width, height)) = display_size(window.is_null(), false) else { return 0 };
-    // SAFETY: both outputs belong to the caller.
-    unsafe {
-        out_width.write(width);
-        out_height.write(height);
-    }
-    1
+/// A null window selects the primary display.
+pub fn PlatWindowGetDisplaySize(window: *mut PlatWindow) -> Option<(i32, i32)> {
+    display_size(window.is_null(), false)
 }
 
-/// # Safety
-/// The outputs must be writable. A null window selects the primary display.
-pub unsafe fn PlatWindowGetDisplayLogicalSize(
-    window: *mut PlatWindow,
-    out_width: *mut i32,
-    out_height: *mut i32,
-) -> c_int {
-    let Some((width, height)) = display_size(window.is_null(), true) else { return 0 };
-    // SAFETY: both outputs belong to the caller.
-    unsafe {
-        out_width.write(width);
-        out_height.write(height);
-    }
-    1
+/// A null window selects the primary display.
+pub fn PlatWindowGetDisplayLogicalSize(window: *mut PlatWindow) -> Option<(i32, i32)> {
+    display_size(window.is_null(), true)
 }
 
-/// # Safety
-/// The destination must be writable. The handles remain borrowed from the live window.
-pub unsafe fn PlatWindowGetNative(_window: *mut PlatWindow, out: *mut PlatNativeWindow) -> c_int {
+/// The renderer borrows these handles for the lifetime of the active window.
+pub fn PlatWindowGetNative(window: *mut PlatWindow) -> Option<PlatNativeWindow> {
     let native = snapshot().as_ref().and_then(|info| info.native);
-    // SAFETY: the caller provides storage for one native descriptor.
-    unsafe { out.write(native.map(Native::export).unwrap_or_default()) };
-    if native.is_none() {
+    if window.is_null() || native.is_none() {
         set_last_error(b"no native handle for this window");
+        return None;
     }
-    c_int::from(native.is_some())
+    native.map(Native::export)
 }
 
 #[cfg(test)]
@@ -468,30 +403,23 @@ mod tests {
 
         let _guard = crate::plat_core::test_globals();
         gPlatSimMode.set(1);
-        // SAFETY: the title is null, the window remains live through the last
-        // operation, and the outputs are separate local integers.
-        unsafe {
-            let window = PlatWindowCreate(ptr::null(), 800, 600, PLAT_WINDOW_HIDDEN);
-            assert!(!window.is_null());
-            assert_eq!(token(), window);
-            let mut width = 0;
-            let mut height = 0;
-            assert_eq!(PlatWindowGetDisplaySize(ptr::null_mut(), &mut width, &mut height), 1);
-            assert_eq!((width, height), SIM_DISPLAY_SIZE);
-            PlatWindowSetFixedSize(window, 1);
-            PlatWindowSetSize(window, 320, 200);
-            PlatWindowSetFixedSize(window, 0);
-            assert_eq!(PlatWindowSetFullscreen(window, 1), 1);
-            PlatWindowSetSize(window, 640, 480);
-            PlatWindowGetClientSize(window, &mut width, &mut height);
-            assert_eq!((width, height), (800, 600));
-            PlatWindowSetFullscreen(window, 0);
-            PlatWindowSetSize(window, 1024, 768);
-            PlatWindowGetClientSize(window, &mut width, &mut height);
-            assert_eq!((width, height), (1024, 768));
-            PlatWindowDestroy(window);
-            assert!(token().is_null());
-        }
+        let window = PlatWindowCreate("", 800, 600, PLAT_WINDOW_HIDDEN);
+        assert!(!window.is_null());
+        assert_eq!(token(), window);
+        assert_eq!(PlatWindowGetDisplaySize(ptr::null_mut()), Some(SIM_DISPLAY_SIZE));
+        assert_eq!(PlatWindowGetDisplayLogicalSize(window), Some(SIM_DISPLAY_SIZE));
+        PlatWindowSetFixedSize(window, 1);
+        PlatWindowSetSize(window, 320, 200);
+        assert_eq!(PlatWindowGetClientSize(window), (800, 600));
+        PlatWindowSetFixedSize(window, 0);
+        assert_eq!(PlatWindowSetFullscreen(window, 1), 1);
+        PlatWindowSetSize(window, 640, 480);
+        assert_eq!(PlatWindowGetClientSize(window), (800, 600));
+        PlatWindowSetFullscreen(window, 0);
+        PlatWindowSetSize(window, 1024, 768);
+        assert_eq!(PlatWindowGetClientSize(window), (1024, 768));
+        PlatWindowDestroy(window);
+        assert!(token().is_null());
         gPlatSimMode.set(0);
     }
 }

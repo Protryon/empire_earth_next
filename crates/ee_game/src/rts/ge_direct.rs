@@ -406,11 +406,13 @@ pub fn sim_mode() -> bool {
 
 // ---- the input system, the display and the window (their Rust objects)
 
-/// `PlatWindowGetDisplaySize(NULL, outWidth, outHeight)`.
+/// Read the primary display in physical pixels.
 pub fn display_size(width: ee_base::shim::ShimOut<i32>, height: ee_base::shim::ShimOut<i32>) {
     use ee_base::plat_winit::exports::PlatWindowGetDisplaySize;
-    // SAFETY: the caller's outs (ee_base plat_winit's export)
-    unsafe { PlatWindowGetDisplaySize(core::ptr::null_mut(), width.0, height.0) };
+    if let Some(size) = PlatWindowGetDisplaySize(core::ptr::null_mut()) {
+        // SAFETY: the shim supplies a writable integer for each dimension.
+        unsafe { (*width.0, *height.0) = size };
+    }
 }
 /// `gISMouse->RefreshXY()`.
 pub fn mouse_refresh_xy() {

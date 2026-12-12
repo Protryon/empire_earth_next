@@ -279,29 +279,28 @@ mod plat {
 
 /// `PlatWindowSetFixedSize(window, fixed)`.
 pub fn window_set_fixed_size(window: usize, fixed: i32) {
-    // SAFETY: the game's live window
-    unsafe { plat::PlatWindowSetFixedSize(window as *mut _, fixed) }
+    plat::PlatWindowSetFixedSize(core::ptr::with_exposed_provenance_mut(window), fixed);
 }
 
 /// `PlatWindowSetFullscreen(window, full)`.
 pub fn window_set_fullscreen(window: usize, full: i32) {
-    // SAFETY: as window_set_fixed_size
-    unsafe { plat::PlatWindowSetFullscreen(window as *mut _, full) };
+    plat::PlatWindowSetFullscreen(core::ptr::with_exposed_provenance_mut(window), full);
 }
 
 /// `PlatWindowSetSize(window, width, height)`.
 pub fn window_set_size(window: usize, width: i32, height: i32) {
-    // SAFETY: as window_set_fixed_size
-    unsafe { plat::PlatWindowSetSize(window as *mut _, width, height) }
+    plat::PlatWindowSetSize(core::ptr::with_exposed_provenance_mut(window), width, height);
 }
 
-/// `PlatWindowGetDisplayLogicalSize(NULL, width, height)`.
+/// Read the primary display in logical units.
 pub fn display_logical_size(
     width: crate::screens::game_cpp::EeScreensShimI32Out,
     height: crate::screens::game_cpp::EeScreensShimI32Out,
 ) -> i32 {
-    // SAFETY: the out arguments are the caller's live numbers
-    unsafe { plat::PlatWindowGetDisplayLogicalSize(core::ptr::null_mut(), width.0, height.0) }
+    let Some(size) = plat::PlatWindowGetDisplayLogicalSize(core::ptr::null_mut()) else { return 0 };
+    // SAFETY: the shim supplies a writable integer for each dimension.
+    unsafe { (*width.0, *height.0) = size };
+    1
 }
 
 // ---- the user interface thread's posts (ee/EEUserInterface.h: Rust's)

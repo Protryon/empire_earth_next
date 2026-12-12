@@ -29,6 +29,7 @@ mod sys {
     pub(crate) use ee_base::plat_core::path::PlatPathEnterDataRoot;
     pub(crate) use ee_base::plat_core::path::PlatPathGetDataRoot;
     pub(crate) use ee_base::plat_core::time::PlatSleep;
+    pub(crate) use ee_base::plat_sys::file::imp::PlatPathGetAttributes;
     pub(crate) use ee_base::plat_winit::exports::PlatWindowCreate;
     pub(crate) use ee_base::plat_winit::exports::PlatWindowDestroy;
     pub(crate) use ee_base::plat_winit::exports::PlatWindowLastError;
@@ -36,7 +37,6 @@ mod sys {
     pub(crate) use ee_base::plat_winit::exports::PlatWindowSetAppName;
     pub(crate) use ee_base::plat_winit::exports::PlatWindowSystemStart;
     pub(crate) use ee_base::plat_winit::exports::PlatWindowSystemStop;
-    pub(crate) use ee_base::plat_sys::file::imp::PlatPathGetAttributes;
     pub(crate) use ee_render::gx::ffi::gx_direct_draw_create;
     pub(crate) use ee_render::gx::ffi::gx_direct_draw_create_surface;
     pub(crate) use ee_render::gx::ffi::gx_direct_draw_release;
@@ -181,7 +181,7 @@ fn smoke_test() -> i32 {
             eprintln!("smoke test: no window system: {}", last_error());
             return 2;
         }
-        let window = plat::PlatWindowCreate(c"Empire Earth: The Art of Conquest (smoke test)".as_ptr(), 640, 480, 0);
+        let window = plat::PlatWindowCreate("Empire Earth: The Art of Conquest (smoke test)", 640, 480, 0);
         if window.is_null() {
             eprintln!("smoke test: no window: {}", last_error());
             return 2;

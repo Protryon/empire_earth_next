@@ -121,8 +121,8 @@ mod imp {
         pub(crate) use crate::screens::ui_objects_ffi::ee_screens_ui_destroy;
 
         pub(crate) use ee_base::plat_core::message::PlatMessageShow;
-        pub(crate) use ee_base::plat_winit::exports::PlatWindowGetDisplayLogicalSize;
         pub(crate) use ee_base::plat_sys::file::imp::PlatPathGetAttributes;
+        pub(crate) use ee_base::plat_winit::exports::PlatWindowGetDisplayLogicalSize;
         pub(crate) use ee_render::gfx::geffect_table::ee_gfx_geffect_sort_media;
         pub(crate) use ee_render::gx::ffi::gx_game_size;
         pub(crate) use ee_sim::scenario::entry::game::ee_scenario_en_manager;
@@ -179,7 +179,6 @@ mod imp {
         StPlayerIsLocalName(P, bool),
         MessageShowError(P, P),
         WindowResize(u32, u32),
-        DisplayLogicalSize(&'a mut i32, &'a mut i32),
         GameSizeFromPreferences,
         ScreenModeCount(u32),
         ScreenSetMode(u32, u32),
@@ -262,9 +261,6 @@ mod imp {
                 AppCmd::WindowResize(w, h) => {
                     ee_ge_win_resize(game_window_rust(), w, h);
                     0
-                }
-                AppCmd::DisplayLogicalSize(w, h) => {
-                    sys::PlatWindowGetDisplayLogicalSize(core::ptr::null_mut(), w, h) as i64
                 }
                 AppCmd::GameSizeFromPreferences => {
                     let pr = gobj::settings();
@@ -638,7 +634,9 @@ mod imp {
         exec(AppCmd::WindowResize(w, h));
     }
     pub(crate) fn display_logical_size(w: &mut i32, h: &mut i32) -> i32 {
-        exec(AppCmd::DisplayLogicalSize(w, h)) as i32
+        let Some(size) = sys::PlatWindowGetDisplayLogicalSize(core::ptr::null_mut()) else { return 0 };
+        (*w, *h) = size;
+        1
     }
     pub(crate) fn game_size_from_preferences() {
         exec(AppCmd::GameSizeFromPreferences);
