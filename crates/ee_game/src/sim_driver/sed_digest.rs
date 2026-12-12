@@ -172,7 +172,7 @@ pub fn digest(label: &str, out: &mut Vec<String>) {
     let e = x::editor();
     let ids: String = (0..x::selected_count(e)).map(|i| format!(" {}", h(O::SelectedUnitId, e, &[i]) as u32)).collect();
     out.push(format!("  selection{ids}"));
-    out.push(format!("  paint area {}", rect_text(x::brush_rect(x::brush_group()))));
+    out.push(format!("  paint area {}", rect_text(x::editor_snapshot().brush.rect)));
     save_digest(out);
 }
 
@@ -624,15 +624,15 @@ pub fn area_digest(out: &mut Vec<String>) {
     let mut middle = [0f32; 2];
     let flags = x::ee_screens_sear_state(s, &mut r, &mut p);
     let center = x::ee_screens_sear_center(s, &mut middle);
-    let b = x::brush_group();
+    let brush = x::editor_snapshot().brush;
     let c = if center { format!("{},{}", f6(middle[0]), f6(middle[1])) } else { "none".into() };
     out.push(format!(
         "  areascreen flags={flags} rect={} point={},{} center={c} highlight={} paint={}",
         rect_text(r),
         g(p[0]),
         g(p[1]),
-        h(O::BrushHighlight, b, &[]),
-        rect_text(x::brush_rect(b))
+        u8::from(brush.shown),
+        rect_text(brush.rect)
     ));
     for (i, &a) in sm_list(L_AREAS).iter().enumerate() {
         let area_rect = ee_sim::ids::ScenarioElementId::from_raw(a as u64)
@@ -1053,14 +1053,18 @@ pub fn terrain_digest(out: &mut Vec<String>) {
     let centered =
         x::shell_op(x::control_by_id(205), crate::screens::shells_paint::EE_SCREENS_SKOP_PAINT_CENTERED, 0, 0);
     s += &format!(" centered={}", if centered != 0 { "1" } else { "0" });
-    let b = x::brush_group();
-    out.push(format!(
-        "{s} brush size={} shown={} centered={} rect={}",
-        h(O::BrushSize, b, &[]) as u32,
-        h(O::BrushHighlight, b, &[]),
-        h(O::BrushCentered, b, &[]),
-        rect_text(x::brush_rect(b))
-    ));
+    let brush = x::editor_snapshot().brush;
+    out.push(format!("{s} {}", brush_text(brush)));
+}
+
+pub(crate) fn brush_text(brush: crate::screens::editor_form::EditorBrush) -> String {
+    format!(
+        "brush size={} shown={} centered={} rect={}",
+        brush.size,
+        u8::from(brush.shown),
+        u8::from(brush.centered),
+        rect_text(brush.rect)
+    )
 }
 
 /// The player tab's two tech lists: each one's techs (ids, in order), lines, selection and the lines CopyData marks.
@@ -1137,7 +1141,7 @@ pub fn form_state(out: &mut Vec<String>) {
         x::display_mode(s(EE_SCREENS_SEFM_MINI_MAP)),
         x::display_mode(s(EE_SCREENS_SEFM_HELP_LABEL)),
         x::display_mode(load_text),
-        h(O::BrushHighlight, x::brush_group(), &[]),
+        u8::from(state.brush.shown),
         rect_text(state.saved_view),
         rect_text(state.panel),
         rect_text(x::rect(h(O::EdgeScrollEdges, s(EE_SCREENS_SEFM_EDGE_SCROLL), &[]) as usize))

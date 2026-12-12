@@ -246,22 +246,14 @@ impl SubscreenKind {
     }
 }
 
-/// Map creation mode (`editor_map.rs`: Blank, Random, Elevation File).
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum MapMode {
-    Blank,
-    Random,
-    ElevationFile,
-}
+pub use crate::screens::editor_map::MapMode;
 
 impl MapMode {
-    pub const ALL: [MapMode; 3] = [MapMode::Blank, MapMode::Random, MapMode::ElevationFile];
-
     pub const fn string_id(self) -> u32 {
         match self {
             MapMode::Blank => IDS_BLANK,
             MapMode::Random => IDS_RANDOM,
-            MapMode::ElevationFile => IDS_SEED,
+            MapMode::Seeded => IDS_SEED,
         }
     }
 
@@ -269,15 +261,7 @@ impl MapMode {
         match self {
             MapMode::Blank => "esub_map_mode_blank",
             MapMode::Random => "esub_map_mode_random",
-            MapMode::ElevationFile => "esub_map_mode_elev",
-        }
-    }
-
-    pub const fn radio_control(self) -> u32 {
-        match self {
-            MapMode::Blank => CTL_MAP_BLANK_RADIO,
-            MapMode::Random => CTL_MAP_RANDOM_RADIO,
-            MapMode::ElevationFile => CTL_MAP_SEED_RADIO,
+            MapMode::Seeded => "esub_map_mode_elev",
         }
     }
 }
@@ -349,6 +333,9 @@ pub trait EditorSubscreensHost {
     }
     fn is_checked(&mut self, _control: u32) -> bool {
         false
+    }
+    fn map_mode(&mut self) -> MapMode {
+        MapMode::from_checked(|control| self.is_checked(control))
     }
     fn is_visible(&mut self, _control: u32) -> bool {
         false
@@ -648,13 +635,7 @@ impl Snapshot {
         };
         let help_text = host.label_text(CTL_HELP_LABEL);
 
-        let map_mode = if host.is_checked(CTL_MAP_RANDOM_RADIO) {
-            MapMode::Random
-        } else if host.is_checked(CTL_MAP_SEED_RADIO) {
-            MapMode::ElevationFile
-        } else {
-            MapMode::Blank
-        };
+        let map_mode = host.map_mode();
         let map_mode_labels = core::array::from_fn(|i| {
             let mode = MapMode::ALL[i];
             ctl_or_str(host, mode.radio_control(), mode.string_id())

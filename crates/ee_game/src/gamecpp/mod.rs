@@ -777,11 +777,7 @@ pub(crate) fn selection_is_drawn(p: P) -> bool {
 pub(crate) fn brush_highlight_shown() -> bool {
     #[cfg(not(test))]
     {
-        records::at_head_mut::<crate::screens::editor_seplx::EeScreensSeBrushGroup>(
-            crate::screens::ui_objects::editor_brush_group() as P,
-            0,
-        )
-        .highlight_shown
+        crate::screens::editor_form_ffi::editor_snapshot().brush.shown
     }
     #[cfg(test)]
     false

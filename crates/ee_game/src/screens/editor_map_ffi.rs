@@ -6,7 +6,7 @@
 use core::ffi::c_void;
 
 use crate::screens::editor_map::{
-    kind_check, MapTab, EE_SCREENS_SEMP_CREATE_MAP, EE_SCREENS_SEMP_ENTER, EE_SCREENS_SEMP_SHOW_ELEVATION,
+    kind_check, MapMode, MapTab, EE_SCREENS_SEMP_CREATE_MAP, EE_SCREENS_SEMP_ENTER, EE_SCREENS_SEMP_SHOW_ELEVATION,
 };
 use crate::screens::editor_players::SeplHost;
 
@@ -32,7 +32,8 @@ use std::sync::Arc;
 /// `EEUIFSEMap`'s constructor: every control made on `form` from the control index `*index` (advanced); `shell` is
 /// the C++ `EEUIFSEMap` (the create button's and the elevation file event's). Freed by `ee_screens_semp_free`.
 pub fn ee_screens_semp_new(shell: *mut c_void, form: *mut c_void, index: &mut u32) -> Arc<MapTab> {
-    Arc::new(MapTab::new(&mut Host, shell as usize, form as usize, index))
+    let model = crate::screens::editor_form_ffi::building_model(form as usize);
+    Arc::new(MapTab::new(&mut Host, shell as usize, form as usize, index, model))
 }
 
 /// The destructor: every control deleted (the original's order), the object freed.
@@ -54,5 +55,8 @@ pub fn ee_screens_semp_call(tab: &MapTab, what: u32, a: i32) {
 /// A kind radio button's `Check` after the radio button's own (`id`: 0x6e blank, 0x6f random, 0x6d seeded) or its
 /// `HideControls` (`id` 0), over the controls of `form` by id.
 pub fn ee_screens_semp_kind(form: *mut c_void, id: u32) {
+    if let Some(mode) = MapMode::from_radio(id) {
+        crate::screens::editor_form_ffi::select_map_mode(form as usize, mode);
+    }
     kind_check(&mut Host, form as usize, id);
 }

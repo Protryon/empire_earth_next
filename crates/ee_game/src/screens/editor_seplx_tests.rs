@@ -236,17 +236,10 @@ fn prestep_sets_the_text_and_the_lines() {
 
 #[test]
 fn the_brush_group_is_built_in_the_screen_font() {
-    let mut g = EeScreensSeBrushGroup {
-        bottom: 0.0,
-        left: 0.0,
-        right: 0.0,
-        top: 0.0,
-        buttons: [0; 5],
-        title: 0,
-        brush_size: 9,
-        highlight_shown: true,
-        centered: true,
-    };
+    let mut g = EeScreensSeBrushGroup::default();
+    g.set_size(9);
+    g.show(true);
+    brush_group_highlight(&g, 0.0, 0.0, true);
     let mut r = Rec::default();
     r.answer(EE_SCREENS_SEPX_BRUSH_SIZE, &[2]);
     let mut index: u32 = 5;
@@ -265,7 +258,7 @@ fn the_brush_group_is_built_in_the_screen_font() {
     });
     assert_eq!(index, 11);
     assert_eq!(
-        (g.title, g.buttons, g.brush_size, g.highlight_shown, g.centered),
+        (g.title, g.buttons, g.brush().size, g.brush().shown, g.brush().centered),
         (10, [11, 12, 13, 14, 15], 2, false, false)
     );
     let n: Vec<_> = r.ops.iter().map(|o| (o.0, o.1)).collect();
@@ -278,25 +271,15 @@ fn the_brush_group_is_built_in_the_screen_font() {
             (EE_SCREENS_SEPX_BRUSH_SIZE, 11)
         ]
     );
-    brush_group_highlight(&mut g, 3.0, 4.0, true);
+    brush_group_highlight(&g, 3.0, 4.0, true);
     let r = crate::screens::editor_brush::highlight(3.0, 4.0, 2, true);
-    assert_eq!([g.left, g.top, g.right, g.bottom], r);
-    assert!(g.centered);
+    assert_eq!(g.brush().rect, r);
+    assert!(g.brush().centered);
 }
 
 #[test]
 fn the_brush_group_deletes_its_buttons_then_its_title() {
-    let g = EeScreensSeBrushGroup {
-        bottom: 0.0,
-        left: 0.0,
-        right: 0.0,
-        top: 0.0,
-        buttons: [11, 12, 13, 14, 15],
-        title: 10,
-        brush_size: 0,
-        highlight_shown: false,
-        centered: false,
-    };
+    let g = EeScreensSeBrushGroup { buttons: [11, 12, 13, 14, 15], title: 10, ..Default::default() };
     let mut deleted = Vec::new();
     brush_group_free(
         &mut |op: u32, p: [usize; 3], _: &mut [i32; 4], _: &mut [f32; 4]| {
@@ -307,4 +290,42 @@ fn the_brush_group_deletes_its_buttons_then_its_title() {
         &g,
     );
     assert_eq!(deleted, [11, 12, 13, 14, 15, 10]);
+}
+
+/// Round 8 of the EE-SIM editor script selects a medium brush, moves its highlight,
+/// then leaves and reenters terrain. The form snapshot must see changes from the controls.
+#[test]
+fn editor_brush_model_matches_sim_terrain_highlights() {
+    use crate::screens::editor_form::EditorForm;
+    use crate::sim_driver::sed_digest::brush_text;
+    let golden =
+        std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/../../tools/sim_editor/expected.txt")).unwrap();
+    let mut rows = golden
+        .lines()
+        .skip_while(|line| !line.contains(" brushhl "))
+        .filter_map(|line| line.split_once(" brush size="));
+    let form = EditorForm::new(0);
+    let g = EeScreensSeBrushGroup { model: form.model.clone(), ..Default::default() };
+    let mut check = || {
+        let (_, expected) = rows.next().unwrap();
+        assert_eq!(brush_text(form.snapshot().brush), format!("brush size={expected}"));
+    };
+    g.set_size(2);
+    g.show(true);
+    for (x, y, centered) in [(10.3, 20.7, false), (10.3, 20.7, true), (-3.6, 5.5, true)] {
+        brush_group_highlight(&g, x, y, centered);
+        check();
+    }
+    g.show(false);
+    check();
+    g.show(true);
+    check();
+
+    // A trigger-area edit replaces only the rectangle, preserving the active brush.
+    g.set_area([4.0, 8.0, 10.0, 12.0]);
+    let brush = form.snapshot().brush;
+    assert_eq!(brush.rect, [4.0, 8.0, 10.0, 12.0]);
+    assert!(brush.centered && brush.shown);
+    assert_eq!(brush.size, 2);
+    assert_eq!(EditorForm::new(0).snapshot().brush, Default::default());
 }
