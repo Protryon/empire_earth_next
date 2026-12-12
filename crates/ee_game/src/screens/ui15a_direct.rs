@@ -18,7 +18,7 @@ use ee_base::fs::spec::{ee_fs_spec_assign, EeFsSpec, EeFsString};
 use ee_base::input::bindings::CachedBinding;
 use ee_base::input::hotkey::{HotKey, HotKeyEvent, ScanCode};
 use ee_base::lle_enums::ISMouseEntity;
-use ee_base::math::types::{Ge2DPoint, Ge3DPoint};
+use ee_base::math::types::{Ge2DPoint, Ge3DPoint, GeTransformation};
 use ee_base::ustring::{
     ee_ustring_assign_text, ee_ustring_init_text, ee_ustring_text, ee_uwstring_assign, ee_uwstring_delete,
     ee_uwstring_new, ee_uwstring_text, EeUStringObj, EeUWideStringObj,
@@ -33,6 +33,7 @@ use ee_sim::units::player_civ::{ee_civ_upgrades_clear, EeGameCivFields};
 
 use crate::gamecpp::global_objects::{self as gobj, GameOptionsM};
 use crate::gamecpp::globals::get;
+use crate::gamecpp::map::tile_height;
 use crate::gamecpp::{cheats, net, options, persist_parts, persist_save, records as r, server_direct, startup, wstr};
 use crate::preload_media::{ee_preload_sound_load_media, EeGameSound};
 use crate::screens::es_direct;
@@ -354,8 +355,7 @@ pub(crate) fn server_xfer_lobby_file(slot: u8, id: EeScreensShimULongOut) {
     let sv = net::global().server;
     let file = es_direct::lobby_file();
     let header = es_direct::lobby_header();
-    // SAFETY: live server, file spec, save header, and caller's out id
-    let checksum = unsafe { (*(header as *const persist_parts::EeGameSaveHeaderFields)).mChecksum } as u32;
+    let checksum = persist_parts::hdr_mut(header).mChecksum as u32;
     let send_to = crate::gamecpp::session_objs::ee_gamecpp_server_send_to_slot(slot);
     let mut out_id = 0u32;
     if ee_net_sv_xfer_file_to_client(sv, file, checksum, send_to, &mut out_id) == 0 && !id.0.is_null() {
@@ -466,8 +466,7 @@ pub(crate) fn mf_tiles_clear() {
 }
 
 pub(crate) fn mf_tiles_add() {
-    // SAFETY: `kScratchMFTile` is an `EETileCoordinate` (`[c_long; 2]`)
-    let tile = unsafe { *plain::<[i32; 2]>(S::kScratchMFTile) };
+    let tile = super::scratch::slot_get::<[i32; 2]>(S::kScratchMFTile);
     MF_TILES.lock().unwrap_or_else(|e| e.into_inner()).push(tile);
 }
 
@@ -639,8 +638,7 @@ pub(crate) fn lobby_copy_from_options() {
 }
 
 pub(crate) fn lobby_copy_clear_load_type() {
-    // SAFETY: live copied options (`EeAppOptionsFields` is its base)
-    unsafe { (*(es_direct::lobby_copy() as *mut crate::app::game_options::EeAppOptionsFields)).mLoadType = 0 };
+    r::opt_mut(es_direct::lobby_copy()).mLoadType = 0;
 }
 
 pub(crate) fn options_from_lobby_copy() {
@@ -669,8 +667,7 @@ pub(crate) fn ll_options_from_header(header: usize) {
 }
 
 fn header_max_players(header: usize) -> i32 {
-    // SAFETY: live save game header
-    unsafe { (*(header as *const persist_parts::EeGameSaveHeaderFields)).mNumPlayers.wrapping_sub(1) as i32 }
+    persist_parts::hdr_mut(header).mNumPlayers.wrapping_sub(1) as i32
 }
 
 pub(crate) fn ll_check_start(header: usize) -> bool {
@@ -945,11 +942,6 @@ pub(crate) fn ib_select_these(ids: usize, count: u64) -> usize {
 
 // ---- shell / bars / sf shims
 
-fn tile_height(tile: usize) -> f32 {
-    // SAFETY: live `Tile`
-    unsafe { (*(tile as *const ee_sim::world::Tile)).height() }
-}
-
 pub(crate) fn shim_tile_height() -> f32 {
     tile_height(ptr_slot(S::kScratchUIShellShimTile))
 }
@@ -987,9 +979,8 @@ pub(crate) fn move_technology(form: usize, arrow: crate::screens::editor_players
 }
 
 pub(crate) fn sh_tree_mark_player(tree: usize) {
-    let player = crate::tech_tree::load::player_pointer(tree) as u64;
-    // SAFETY: live player's RTS record
-    let pid = unsafe { (*ee_sim::world::player_fields::rts_of(player)).mPlayerID as u32 };
+    let player = crate::tech_tree::load::player_pointer(tree);
+    let pid = ee_sim::world::PlayerView::of(&r::world_read(), player as u64).expect("live tech tree player").id();
     se_player_call(|tab, _| tab.mark_changed(pid, false));
 }
 
@@ -1010,29 +1001,28 @@ pub(crate) fn sh_ghost_turns(index: u32) -> bool {
     r::uc(r::uc_at(unit_type)).mAngularAcceleration > 0.0
 }
 
+// A placement edit copies the transform in, changes its orientation, then writes it back.
+// Keep the zero initial matrix and release the lock before calling into the simulation.
+static PLACEMENT: std::sync::Mutex<GeTransformation> = std::sync::Mutex::new(GeTransformation { m: [[0.0; 4]; 4] });
+
 pub(crate) fn sh_tr_from_ghost(index: u32) {
     let Some(g) = ee_sim::app::ghosts::at(index as usize) else { return };
     let Some(t) = r::ghost(g.to_raw()).map(|o| o.transformation) else { return };
-    // SAFETY: plain scratch slot
-    unsafe { *plain::<ee_base::math::types::GeTransformation>(S::kScratchShTransformation) = t };
+    *PLACEMENT.lock().unwrap_or_else(|e| e.into_inner()) = t;
 }
 
 pub(crate) fn sh_tr_orient(angle: f32) {
-    // SAFETY: plain scratch transformation slot
-    unsafe {
-        (*plain::<ee_base::math::types::GeTransformation>(S::kScratchShTransformation)).set_orientation(
-            ee_base::math::transform::RotationOrder::Ypr,
-            angle,
-            0.0,
-            0.0,
-        );
-    }
+    PLACEMENT.lock().unwrap_or_else(|e| e.into_inner()).set_orientation(
+        ee_base::math::transform::RotationOrder::Ypr,
+        angle,
+        0.0,
+        0.0,
+    );
 }
 
 pub(crate) fn sh_tr_to_ghost(index: u32) {
     let Some(g) = ee_sim::app::ghosts::at(index as usize) else { return };
-    // SAFETY: plain scratch slot
-    let t = unsafe { *plain::<ee_base::math::types::GeTransformation>(S::kScratchShTransformation) };
+    let t = *PLACEMENT.lock().unwrap_or_else(|e| e.into_inner());
     ee_sim::units::obj_fields::with_ghost_mut(g.to_raw(), |o| o.transformation = t);
 }
 
@@ -1050,17 +1040,12 @@ pub(crate) fn sh_tr_from_unit(unit: usize) {
         let cid = units.get_by_handle(unit as u64).and_then(|u| u.unit.mComplexUnit).expect("live complex unit");
         units.get(cid).expect("live complex unit").physical_model.location
     });
-    // SAFETY: plain scratch slot
-    unsafe {
-        *plain::<ee_base::math::types::GeTransformation>(S::kScratchShTransformation) = loc;
-    }
+    *PLACEMENT.lock().unwrap_or_else(|e| e.into_inner()) = loc;
 }
 
 pub(crate) fn sh_tr_to_unit(unit: usize) {
     let cx = r::complex_ptr(unit);
-    let tr = plain::<ee_base::math::types::GeTransformation>(S::kScratchShTransformation);
-    // SAFETY: live transformation scratch
-    let m = unsafe { (*tr).m };
+    let m = PLACEMENT.lock().unwrap_or_else(|e| e.into_inner()).m;
     ee_sim::units::u12a_small::game::ee_units_cu_set_transformation(cx as usize as u64, &m, true);
 }
 
@@ -1336,11 +1321,11 @@ pub(crate) fn cur_convert(ctx: usize, index: u32) -> bool {
     let cr = cursor_read(ctx);
     let grp = rec::<EeUnitsGroup>(cr.group as usize, Rec::SelectedGroup);
     let target_cx = r::complex_ptr(cr.target as usize);
-    // SAFETY: live selected group, target complex unit, and scratch bool slot
-    unsafe {
-        let u = ee_sim::units::group_host::ee_units_group_unit(grp, index as i32);
-        sys::ee_units_ucp_can_convert(u, target_cx, &mut *plain::<bool>(S::kScratchCurShielded))
-    }
+    let u = ee_sim::units::group_host::ee_units_group_unit(grp, index as i32);
+    let mut shielded = super::obj_direct::cur_shielded();
+    let result = sys::ee_units_ucp_can_convert(u, target_cx, &mut shielded);
+    super::obj_direct::cur_set_shielded(shielded);
+    result
 }
 
 pub(crate) fn cur_seen(ctx: usize) -> bool {
@@ -1555,8 +1540,7 @@ pub(crate) fn mf_ghost_of_node(call: usize) {
 
 pub(crate) fn mf_ghost_of_calamity(call: usize) {
     let kl = fc(call).o.mCalamity as usize;
-    // SAFETY: live calamity class
-    let unit_class = unsafe { (*r::kl_fields(kl)).mUnitClassIndex as i64 };
+    let unit_class = r::kl_mut(kl).mUnitClassIndex as i64;
     let pl = es_direct::current_player() as *mut c_void;
     // SAFETY: live current player
     sys::ee_units_ghost_create(unit_class, pl, 0.0, 0);
@@ -1583,10 +1567,10 @@ pub(crate) fn mff_write_bool(file: usize, value: bool) -> i64 {
 }
 
 pub(crate) fn mf_find_gate_wall(direction: EeScreensShimLongOut) -> bool {
-    let tile = plain::<[i32; 2]>(S::kScratchMFTile);
-    // SAFETY: live scratch tile coordinate and out direction
-    let (packed, out) =
-        unsafe { (((*tile)[0] as u32 as i64) | (((*tile)[1] as u32 as u64) << 32) as i64, &mut *direction.0) };
+    let [x, y] = super::scratch::slot_get::<[i32; 2]>(S::kScratchMFTile);
+    let packed = (x as u32 as i64) | ((y as u32 as u64) << 32) as i64;
+    // SAFETY: the caller supplies a writable direction.
+    let out = unsafe { &mut *direction.0 };
     sys::ee_units_ucb_gate(
         ee_sim::units::ucb_gate::EE_UNITS_UCB_DO_FIND_GATE_WALL,
         (0, 0),
@@ -1740,14 +1724,14 @@ pub(crate) fn md_tile_seen(call: usize) -> bool {
 
 pub(crate) fn md_can_convert(call: usize, unit: i64) -> bool {
     let pl = es_direct::current_player();
-    // SAFETY: live current player's selected group and picked unit
-    unsafe {
-        let sg = (*ee_sim::units::player_objects::objects_of(pl as u64)).mSelectedGroup.raw();
-        let grp = rec::<EeUnitsGroup>(sg, Rec::SelectedGroup);
-        let u = ee_sim::units::group_host::ee_units_group_unit(grp, unit as u32 as i32);
-        let picked_cx = r::complex_ptr(fc(call).o.mPicked as usize);
-        sys::ee_units_ucp_can_convert(u, picked_cx, &mut *plain::<bool>(S::kScratchMFInRange))
-    }
+    let sg = crate::gamecpp::message::selected_group(pl);
+    let grp = rec::<EeUnitsGroup>(sg, Rec::SelectedGroup);
+    let u = ee_sim::units::group_host::ee_units_group_unit(grp, unit as u32 as i32);
+    let picked_cx = r::complex_ptr(fc(call).o.mPicked as usize);
+    let mut in_range = super::obj_direct::md_in_range();
+    let result = sys::ee_units_ucp_can_convert(u, picked_cx, &mut in_range);
+    super::obj_direct::md_in_range_set(in_range);
+    result
 }
 
 pub(crate) fn md_order_at_picked(call: usize, x: f32, y: f32) {
