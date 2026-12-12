@@ -404,8 +404,23 @@ pub(in super::super) fn dispatch_won_internet_action(action: won_internet::Actio
         won_internet::Action::SendWhisper { target, text } => {
             ee_won_lobby::lanview::internet_send_chat(&text, Some(&target))
         }
-        won_internet::Action::AdminAction { .. }
-        | won_internet::Action::RemoveBadUser(_) => {}
+        won_internet::Action::AdminAction { kind, target_id, target_name, duration_mins, comment } => {
+            use ee_won_lobby::lanview::{self, Moderation, ModerationKind};
+            use won_internet::AdminActionKind;
+            let kind = match kind {
+                AdminActionKind::Warn => ModerationKind::Warn,
+                AdminActionKind::Kick => ModerationKind::Kick,
+                AdminActionKind::Ban => ModerationKind::Ban,
+                AdminActionKind::Mute => ModerationKind::Mute,
+                AdminActionKind::Unmute => ModerationKind::Unmute,
+            };
+            lanview::internet_player_action(
+                lanview::ClientId(target_id),
+                &target_name,
+                lanview::InternetPlayerAction::Moderate(Moderation { kind, duration_mins, comment }),
+            );
+        }
+        won_internet::Action::RemoveBadUser(_) => {}
     }
 }
 
