@@ -911,7 +911,7 @@ fn read_detail_controls(form: Cpp, sub: editor_triggers::TriggerSubScreen) -> Ve
         Sub::Triggers => {}
         Sub::Objects => {
             push(0x836, K::List, false);
-            for id in [0x841, 0x842, 0x843, 0x847, 0x84f, 0x851, 0x853, 0x854, 0x859] {
+            for id in [0x841, 0x842, 0x843, 0x847, 0x84f, 0x853, 0x854, 0x859] {
                 push(id, K::Combo, false);
             }
         }

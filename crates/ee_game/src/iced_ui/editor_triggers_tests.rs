@@ -1151,9 +1151,11 @@ fn proximity_is_always_available_and_attribute_choices_follow_the_filter() {
     assert!(!snapshot.detail_controls.iter().any(|c| c.id == 0x84b));
     let mut fields = ObjectFields { proximity: 2, attribute: 4, ..Default::default() };
     fields.filters[ObjectFilter::Attribute as usize] = FilterState::Negated;
+    fields.filters[ObjectFilter::HasState as usize] = FilterState::On;
+    fields.state_line = Some(3);
     snapshot.detail_controls.clear();
     append_object_fields(&mut host, &mut snapshot.detail_controls, true, &fields);
-    for (id, label, count) in [(CTL_OBJECT_NEAR_MODE, "Near", 3), (0x84b, "Wood", 75)] {
+    for (id, label, count) in [(CTL_OBJECT_NEAR_MODE, "Near", 3), (0x84b, "Wood", 75), (0x851, "Fly", 24)] {
         let combo = snapshot.detail_controls.iter().find(|c| c.id == id).unwrap();
         assert_eq!(combo.text, label);
         assert_eq!(combo.lines.len(), count);

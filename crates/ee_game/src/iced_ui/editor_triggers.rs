@@ -928,6 +928,7 @@ fn object_combo_key(id: u32) -> Option<&'static str> {
         CTL_OBJECT_PARENT => Some("et_obj_parent"),
         CTL_OBJECT_NEAR_MODE => Some("et_obj_proximity"),
         0x84b => Some("et_obj_attribute_kind"),
+        0x851 => Some("et_obj_action"),
         _ => None,
     }
 }
@@ -950,24 +951,27 @@ fn append_object_fields(
 ) {
     use DetailControlKind as K;
     let has_attr = fields.filters[ObjectFilter::Attribute as usize] != FilterState::Off;
-    let mut choice = |field: ObjectChoice, id, rect, value: u32| {
-        let lines: Vec<_> = field.strings().map(|entry| host.string(entry)).collect();
-        let selected = value as usize;
+    let mut choice = |field: ObjectChoice, id, rect, value: Option<u32>| {
+        let lines = field.labels(|entry| host.string(entry));
+        let selected = value.map(|line| line as usize);
         controls.push(DetailControl {
             id,
             kind: K::Combo,
             rect,
-            text: lines.get(selected).cloned().unwrap_or_default(),
+            text: selected.and_then(|line| lines.get(line)).cloned().unwrap_or_default(),
             checked: false,
             centered: false,
             lines,
-            selected: Some(selected),
+            selected,
             thumb: None,
         });
     };
-    choice(ObjectChoice::Proximity, CTL_OBJECT_NEAR_MODE, [27.0, 652.0, 106.0, 671.0], fields.proximity);
+    choice(ObjectChoice::Proximity, CTL_OBJECT_NEAR_MODE, [27.0, 652.0, 106.0, 671.0], Some(fields.proximity));
     if has_attr {
-        choice(ObjectChoice::Attribute, 0x84b, [4.0, 708.0, 228.0, 727.0], fields.attribute);
+        choice(ObjectChoice::Attribute, 0x84b, [4.0, 708.0, 228.0, 727.0], Some(fields.attribute));
+    }
+    if fields.filters[ObjectFilter::HasState as usize] != FilterState::Off {
+        choice(ObjectChoice::State, 0x851, [508.0, 652.0, 657.0, 671.0], fields.state_line);
     }
     let font = controls.iter().find(|c| c.id == CTL_OBJECT_OWNER_COMBO).map_or(16.0, |c| c.rect[1] - 458.0);
     let mut add = |id, kind, rect, text, checked| {
