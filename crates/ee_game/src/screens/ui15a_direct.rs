@@ -1013,14 +1013,6 @@ fn se_player_call(what: u32, a: u32, b: u32) {
     }
 }
 
-fn se_unit_call(what: u32, a: i32, p: *mut c_void) {
-    let tab = se_tab(crate::screens::editor_ids::EE_SCREENS_SE_EDITOR_TAB_UNITS);
-    // SAFETY: live unit tab
-    unsafe {
-        crate::screens::editor_unit_ffi::ee_screens_seun_call(tab.cast(), what, a, 0.0, 0.0, p);
-    }
-}
-
 fn se_trigger_tab() -> *const crate::screens::editor_tscreen_ffi::EeScreensSeTriggerTab {
     se_tab(crate::screens::editor_ids::EE_SCREENS_SE_EDITOR_TAB_TRIGGERS).cast()
 }
@@ -1031,7 +1023,6 @@ pub(crate) fn shell_case(c: usize, op: u32, a: i64, b: i64, f: &mut [f32; 4]) ->
         use crate::screens::editor_form_ffi;
         use crate::screens::editor_tscreen::EE_SCREENS_SETS_SCREEN_REFRESH;
         use crate::screens::editor_tscreen_ffi::EE_SCREENS_SETS_REFRESH_SCREEN;
-        use crate::screens::editor_unit_ffi::EE_SCREENS_SEUN_SELECT;
         use crate::screens::shells::EE_SCREENS_SH_CLOSE_FORM;
         use crate::screens::shells::{
             EE_SCREENS_SH_BG_PLAYER_COLOR, EE_SCREENS_SH_SELECTION_INDEX, EE_SCREENS_SH_TRIGGER_JUMP,
@@ -1042,9 +1033,7 @@ pub(crate) fn shell_case(c: usize, op: u32, a: i64, b: i64, f: &mut [f32; 4]) ->
             EE_SCREENS_SH_CAPTURE_MOUSE, EE_SCREENS_SH_MAP_HALF, EE_SCREENS_SH_PAINT_NEW, EE_SCREENS_SH_SCROLL_EDGES,
             EE_SCREENS_SH_TERRAIN_RUST,
         };
-        use crate::screens::shells_unit::{
-            EE_SCREENS_SH_DELETE_UNIT, EE_SCREENS_SH_ENTER_KEY, EE_SCREENS_SH_UNIT_SELECT_TYPE,
-        };
+        use crate::screens::shells_unit::EE_SCREENS_SH_DELETE_UNIT;
         let ctl = c as Cpp;
         Some(match op {
             EE_SCREENS_SH_BG_PLAYER_COLOR => {
@@ -1056,11 +1045,6 @@ pub(crate) fn shell_case(c: usize, op: u32, a: i64, b: i64, f: &mut [f32; 4]) ->
             EE_SCREENS_SH_SELECTION_INDEX => {
                 direct::combo_call(ctl, ee_ui::comboobj::EeUiComboCall::Selection, 0, 0).unwrap_or(0) as u32 as i64
             }
-            EE_SCREENS_SH_UNIT_SELECT_TYPE => {
-                se_unit_call(EE_SCREENS_SEUN_SELECT, 0, core::ptr::null_mut());
-                0
-            }
-            EE_SCREENS_SH_ENTER_KEY => (ee_base::input::bindings::UiKey::Enter.value() != 0) as i64,
             EE_SCREENS_SH_DELETE_UNIT => {
                 sea_new_and_release(crate::screens::editor_whole::EE_SCREENS_SEW_DELETE_UNIT, [a as i32, 0, 0, 0]);
                 0

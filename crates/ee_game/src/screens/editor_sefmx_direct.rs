@@ -671,23 +671,11 @@ pub(crate) fn seunx(op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [f32; 4]) 
             EE_SCREENS_SEUN_OP_SHOW_UNIT => {
                 crate::screens::editor_tabsx::ee_screens_seup_show(ptr::<c_void>(p[0]), ptr::<c_void>(p[1]))
             }
-            EE_SCREENS_SEUN_OP_LIST_TOP => {
-                direct::list_call(p[0] as Cpp, ee_ui::listobj::EeUiListCall::SetScrollValue, 0, 0);
-            }
             EE_SCREENS_SEUN_OP_CARGO_CLEAR => {
                 shell_op(p[0], EE_SCREENS_SKOP_CARGO_CLEAR, 0);
             }
             EE_SCREENS_SEUN_OP_SELECTED_COUNT => {
                 return Some(crate::screens::editor_calls::sefm_selected(editor(), -1) as i32);
-            }
-            EE_SCREENS_SEUN_OP_LIST_SORT => {
-                shell_op(p[0], EE_SCREENS_SKOP_UL_SORT, i[0] as i64);
-            }
-            EE_SCREENS_SEUN_OP_LIST_EMPTY => {
-                shell_op(p[0], EE_SCREENS_SKOP_UL_CLEAR, 0);
-            }
-            EE_SCREENS_SEUN_OP_LIST_ADD => {
-                shell_op(p[0], EE_SCREENS_SKOP_UL_ADD, i[0] as i64);
             }
             EE_SCREENS_SEUN_OP_IN_VIEW => return Some(Ffi.view_contains(f[0], f[1]) as i32),
             // ---- the statements
@@ -740,7 +728,8 @@ pub(crate) fn seunx(op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [f32; 4]) 
                 direct::form_call(current as Cpp, EeUiFormCall::SetAllControlsDirty, 0, 0);
             }
             EE_SCREENS_SEUNX_TYPE_AT => {
-                return Some(shell_op(p[1], EE_SCREENS_SKOP_UL_TYPE_AT, i[0] as u32 as i64) as i32 as i32);
+                let classes = crate::screens::editor_form_ffi::unit_classes(p[1]);
+                return Some(classes.ids.get(i[0] as usize).copied().unwrap_or(-1));
             }
             EE_SCREENS_SEUNX_L_PRESSED => return Some(Ffi.mouse_left_just_pressed() as i32),
             EE_SCREENS_SEUNX_L_RELEASED => return Some(Ffi.mouse_left_just_unpressed() as i32),

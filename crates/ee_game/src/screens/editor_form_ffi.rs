@@ -294,6 +294,23 @@ pub(crate) fn unit_palette(shell: usize) -> crate::screens::editor_unit::UnitPal
     read_editor(shell, |form| form.model.lock().unit_palette).unwrap_or_default()
 }
 
+pub(crate) fn unit_classes(shell: usize) -> crate::screens::editor_unit::classes::UnitClasses {
+    read_editor(shell, |form| form.model.lock().unit_classes.clone()).unwrap_or_default()
+}
+
+pub(crate) fn select_unit_class(shell: usize, line: usize) {
+    use crate::screens::editor_calls::{segr_tab, seun_call};
+    let group = read_editor(shell, |form| {
+        if !form.model.lock().unit_classes.select(line) {
+            return 0;
+        }
+        form.get(EE_SCREENS_SEFM_GROUP + 3)
+    });
+    if let Some(group) = group.filter(|&g| g != 0) {
+        seun_call(segr_tab(group), crate::screens::editor_unit_ffi::EE_SCREENS_SEUN_SELECT, 0, 0);
+    }
+}
+
 pub(crate) fn unit_filters(shell: usize) -> crate::screens::editor_unit::UnitFilters {
     read_editor(shell, |form| form.model.lock().unit_filters).unwrap_or_default()
 }

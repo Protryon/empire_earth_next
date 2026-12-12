@@ -191,7 +191,6 @@ const SETS_INC_PRIORITY: u32 = 16;
 const SETS_NEW_ENTRY: u32 = 18;
 const SETS_SELECT_NAME: u32 = 20;
 // the unit tab's (editor_unit_ffi.rs EE_SCREENS_SEUN_*)
-const SEUN_SELECT: u32 = 10;
 const SEUN_GET_UNDER_MOUSE: u32 = 22;
 const SEUN_GET_FLAGS: u32 = 23;
 const SEUN_GET_LISTED_MODE: u32 = 24;
@@ -1179,12 +1178,10 @@ pub fn step(w: &[String]) -> Step {
             }
         }),
         "unitlist" => Box::new(|out: &mut Vec<String>| {
-            // the unit tab's unit list (0x3f1): its line count and first lines
-            let list = x::editor_control("0x3f1");
-            let n = x::line_count(list);
-            let mut s = format!("  units {n}:");
-            for k in 0..n.min(6) {
-                s += &format!(" '{}'", ht(O::ListData, list, k as i64));
+            let classes = x::editor_snapshot().unit_classes;
+            let mut s = format!("  units {}:", classes.labels.len());
+            for label in classes.labels.iter().take(6) {
+                s += &format!(" '{label}'");
             }
             out.push(s);
         }),
@@ -1218,16 +1215,12 @@ pub fn step(w: &[String]) -> Step {
         }),
         "unitpick" => Box::new(|out: &mut Vec<String>| {
             // unitpick NAME: the unit list's first line starting with NAME ('_' a space) picked
-            let list = x::editor_control("0x3f1");
             let name = spaced(w.get(1));
-            for k in 0..x::line_count(list) {
-                let line = x::htb(O::ListData, list, k as i64);
-                if !line.starts_with(name.as_bytes()) {
-                    continue;
-                }
-                h(O::ListChangeSelection, list, &[k as i64, 1, 0]);
-                x::unit_call(SEUN_SELECT); // as the list's ButtonUp
-                out.push(format!("  picked {k} '{}'", String::from_utf8_lossy(&line)));
+            let classes = x::editor_snapshot().unit_classes;
+            if let Some((k, line)) = classes.labels.iter().enumerate().find(|(_, line)| line.starts_with(&name)) {
+                #[cfg(not(test))]
+                crate::screens::editor_form_ffi::select_unit_class(x::editor(), k);
+                out.push(format!("  picked {k} '{line}'"));
                 return;
             }
             out.push(format!("  no line {name}"));

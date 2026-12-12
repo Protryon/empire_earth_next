@@ -324,6 +324,9 @@ impl scenario_editor::ScenarioEditorHost for LiveScenarioEditorHost {
     }
 
     fn list_lines(&mut self, control: u32) -> Vec<String> {
+        if control == scenario_editor::CTL_UNIT_LIST {
+            return crate::screens::editor_form_ffi::unit_classes(self.0 as usize).labels.to_vec();
+        }
         if control == scenario_editor::CTL_PLAYER_COMBO {
             return crate::screens::editor_form_ffi::player_selector(self.0 as usize).labels(|id| self.string(id));
         }
@@ -331,6 +334,9 @@ impl scenario_editor::ScenarioEditorHost for LiveScenarioEditorHost {
     }
 
     fn list_selection(&mut self, control: u32) -> Option<usize> {
+        if control == scenario_editor::CTL_UNIT_LIST {
+            return crate::screens::editor_form_ffi::unit_classes(self.0 as usize).selected;
+        }
         use scenario_editor::{CTL_TERRAIN_COLOR_LIST, CTL_TERRAIN_TYPE_LIST};
         match control {
             CTL_TERRAIN_TYPE_LIST => {
@@ -430,6 +436,10 @@ impl scenario_editor::ScenarioEditorHost for LiveScenarioEditorHost {
     }
 
     fn list_scroll(&mut self, control: u32) -> Option<editor_subscreens::scroll::ListScroll> {
+        if control == scenario_editor::CTL_UNIT_LIST {
+            let classes = crate::screens::editor_form_ffi::unit_classes(self.0 as usize);
+            return Some(editor_subscreens::scroll::ListTrack::CLASSES.window(classes.top, classes.ids.len()));
+        }
         if matches!(control, scenario_editor::CTL_TERRAIN_TYPE_LIST | scenario_editor::CTL_TERRAIN_COLOR_LIST) {
             let tab = crate::screens::editor_terrain_ffi::active_tab()?;
             let total =
@@ -511,6 +521,9 @@ pub(crate) fn dispatch_scenario_editor_action(form: Cpp, action: scenario_editor
             }
         }
         scenario_editor::Action::SelectListLine { control, line } => {
+            if control == scenario_editor::CTL_UNIT_LIST {
+                return crate::screens::editor_form_ffi::select_unit_class(form as usize, line as usize);
+            }
             if matches!(control, scenario_editor::CTL_TERRAIN_TYPE_LIST | scenario_editor::CTL_TERRAIN_COLOR_LIST) {
                 crate::screens::editor_terrain_ffi::pick_terrain(
                     line,
@@ -544,6 +557,12 @@ pub(crate) fn dispatch_scenario_editor_action(form: Cpp, action: scenario_editor
             crate::screens::editor_form_ffi::update_model(form as usize, |m| m.elevation.drag(control, y));
         }
         scenario_editor::Action::ListScroll(call) => {
+            if call.control() == scenario_editor::CTL_UNIT_LIST {
+                return crate::screens::editor_form_ffi::update_model(form as usize, |model| {
+                    let list = &mut model.unit_classes;
+                    list.top = editor_subscreens::scroll::ListTrack::CLASSES.scroll(list.top, list.ids.len(), &call);
+                });
+            }
             let mut handled = false;
             if let Some(tab) = crate::screens::editor_terrain_ffi::active_tab() {
                 let counts = [tab.entries.len(), tab.ramps.len()];
@@ -780,6 +799,9 @@ pub(crate) fn dispatch_editor_subscreens_action(form: Cpp, action: editor_subscr
             }
         }
         editor_subscreens::Action::SelectListLine { control, line } => {
+            if control == scenario_editor::CTL_UNIT_LIST {
+                return crate::screens::editor_form_ffi::select_unit_class(form as usize, line);
+            }
             if let Some(side) = crate::screens::editor_players::tech::Side::from_id(control) {
                 return crate::screens::editor_form_ffi::update_model(form as usize, |state| {
                     state.tech_lists[side as usize].select(line)

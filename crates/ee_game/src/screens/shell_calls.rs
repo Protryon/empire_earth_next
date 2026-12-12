@@ -22,7 +22,7 @@ use crate::screens::shells_paint::{
     EE_SCREENS_SH_PICK, EE_SCREENS_SH_SCREEN_LINE, EE_SCREENS_SH_SPACE, EE_SCREENS_SH_VIEW_RECT,
 };
 use crate::screens::shells_unit::{
-    EE_SCREENS_SH_LIST_CURRENT, EE_SCREENS_SH_LIST_INSERT_BYTES, EE_SCREENS_SH_LIST_LINE, EE_SCREENS_SH_UNIT_CLASS,
+    EE_SCREENS_SH_LIST_CURRENT, EE_SCREENS_SH_LIST_INSERT_BYTES, EE_SCREENS_SH_LIST_LINE,
     EE_SCREENS_SH_UNIT_NAME_AND_ID,
 };
 
@@ -186,11 +186,6 @@ pub(crate) fn call<C: Cpp + ?Sized>(c: &mut C, ctl: usize, op: u32, a: i64, b: i
                 -1
             }
         }
-        EE_SCREENS_SH_UNIT_CLASS => match b {
-            0 => c.sh_class_name_id(a),
-            1 => c.sh_class_epoch(a),
-            _ => c.sh_class_family(a),
-        },
         EE_SCREENS_SH_LIST_INSERT_BYTES => {
             c.sh_list_insert(ctl, a as usize, b);
             0
