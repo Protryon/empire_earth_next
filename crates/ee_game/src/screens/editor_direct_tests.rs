@@ -4,7 +4,7 @@ use super::*;
 fn the_remaining_controls_have_dense_slots() {
     assert_eq!(slot_index(false, EE_SCREENS_SEET_A_LABEL, 12), Some(12));
     assert_eq!(slot_index(false, EE_SCREENS_SEET_A_LABEL, 13), None);
-    assert_eq!(slot_index(false, EE_SCREENS_SEET_A_LIST, 1), Some(30));
+    assert_eq!(slot_index(false, EE_SCREENS_SEET_A_LIST, 1), Some(28));
     assert_eq!(slot_index(false, EE_SCREENS_SEET_A_SLIDER, 0), None);
     assert_eq!(slot_index(false, EE_SCREENS_SEET_A_LIST, 1).unwrap() + 1, EE_SCREENS_SEET_EFFECT_SLOTS);
     assert_eq!(controls_new(true), 0);
@@ -45,7 +45,6 @@ fn the_texts_are_written_as_the_host_did() {
         assert_eq!(bytes(b"hi\0there".as_ptr() as usize, 8), b"hi\0there".to_vec());
         assert_eq!(bytes(0, 3), Vec::<u8>::new());
     }
-    assert!(is_combo(EE_SCREENS_SEET_A_SCEN) && !is_combo(EE_SCREENS_SEET_A_LABEL));
 }
 
 #[test]

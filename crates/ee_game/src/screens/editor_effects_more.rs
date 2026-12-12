@@ -98,7 +98,7 @@ fn media<H: SeplHost + ?Sized>(c: &mut Fx<H>, k: u32, slot: u32) {
         }
         // change text: the text object (`mEffectComboBoxes[1]`), clear or add a line (`mRadioButtons[0..2]`), the line
         (1, EE_SCREENS_SEET_STORE) => {
-            if let Some(s) = c.selection(ECOMBO, 1) {
+            if let Some(s) = c.choice(1).selected {
                 c.e().mTextObject = s as u32;
             }
             let clear = c.checked(RADIO, 0);
@@ -110,7 +110,7 @@ fn media<H: SeplHost + ?Sized>(c: &mut Fx<H>, k: u32, slot: u32) {
         }
         (1, EE_SCREENS_SEET_HIDE) => {
             c.hide(LABEL, 2);
-            c.hide(ECOMBO, 1);
+            c.hide_choice(1);
             c.hide(RADIO, 0);
             c.hide(RADIO, 1);
             c.hide(LABEL, 3);
@@ -120,7 +120,7 @@ fn media<H: SeplHost + ?Sized>(c: &mut Fx<H>, k: u32, slot: u32) {
         }
         (1, EE_SCREENS_SEET_LOAD) => {
             let (object, clear) = (c.e().mTextObject, c.e().mIsClearText);
-            c.select_silent(ECOMBO, 1, object as u32);
+            c.select_choice(1, object as u32);
             if clear {
                 c.check(0);
                 c.hide_text(EffectText::Line);
@@ -132,12 +132,8 @@ fn media<H: SeplHost + ?Sized>(c: &mut Fx<H>, k: u32, slot: u32) {
         }
         (1, EE_SCREENS_SEET_SHOW) => {
             label(c, 2, IDS_TEXT_OBJECT, 220.0, 641.0, 150.0, 20.0);
-            c.locate(ECOMBO, 1, 220.0, 666.0);
-            c.width(ECOMBO, 1, 0x96);
-            c.clear(ECOMBO, 1);
-            c.append_ids(ECOMBO, 1, IDS_TRIGGER_HINTS, IDS_TRIGGER_HISTORY);
-            c.show(ECOMBO, 1);
-            let x = c.right(ECOMBO, 1) + 10.0;
+            c.show_choice_ids(1, [220.0, 666.0], 0x96, IDS_TRIGGER_HINTS..=IDS_TRIGGER_HISTORY);
+            let x = c.choice_rect(1)[2] + 10.0;
             c.text_font(RADIO, 0, IDS_CLEAR, FONT_534);
             let ev = c.screen_event(EE_SCREENS_SE_CLEAR_ADD_LINE);
             c.event_set(RADIO, 0, T_CHECKED, ev);
@@ -151,7 +147,7 @@ fn media<H: SeplHost + ?Sized>(c: &mut Fx<H>, k: u32, slot: u32) {
             c.yellow(RADIO, 1);
             c.locate(RADIO, 1, x, y);
             c.show(RADIO, 1);
-            let (x, y) = (c.left(ECOMBO, 1), c.bottom(ECOMBO, 1) + 5.0);
+            let (x, y) = (c.choice_rect(1)[0], c.choice_rect(1)[3] + 5.0);
             label(c, 3, IDS_DESCRIPTION_76A8, x, y, 150.0, 20.0);
             let x = c.left(RADIO, 0);
             c.show_text(EffectText::Line, x, y, 250);

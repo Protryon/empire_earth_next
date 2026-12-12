@@ -559,11 +559,14 @@ mod tests {
         assert_eq!(list_op(EE_SCREENS_SESC_LOAD, 5), None);
         let screen = EffectScreen { ty: Cell::new(3), ..Default::default() };
         let mut h = log(0);
+        screen.call(&mut h, 0, EE_SCREENS_SESC_ACTIVATE, 0);
+        assert!(screen.types.model.lock().trigger_draft.effect_choices[1].bounds.is_some());
+        h.ops.clear();
         screen.call(&mut h, 0, EE_SCREENS_SESC_DELETE, 2);
         assert_eq!(h.ops[0].0, EE_SCREENS_SEET_OP_LIST);
         assert_eq!((h.ops[0].2[2], h.ops[0].2[3]), (EE_SCREENS_SEOB_SM_DELETE, 3));
-        // then the trigger type's hide: five controls
-        assert_eq!(h.ops.len(), 6);
+        assert!(screen.types.model.lock().trigger_draft.effect_choices[1].bounds.is_none());
+        assert_eq!(h.ops.len(), 5);
     }
 
     #[test]
@@ -592,11 +595,12 @@ mod tests {
     fn switch_trigger_change_action_writes_the_trigger_and_state_back() {
         let screen = EffectScreen { ty: Cell::new(3), ..Default::default() };
         let mut h = log(3);
-        // the trigger and state combo boxes' picks
+        screen.call(&mut h, 0, EE_SCREENS_SESC_ACTIVATE, 0);
+        screen.types.model.lock().trigger_draft.effect_choices[1].select(3);
         h.picks = Some(5);
         screen.call(&mut h, 0, EE_SCREENS_SESC_CHANGE_ACTION, 0);
         let numbers = ee_sim::scenario::store::with_effect(h.effect, |e| e.mFields).unwrap();
-        assert_eq!((numbers.mTrigger, numbers.mTriggerState, numbers.mType), (5, 5, 3));
+        assert_eq!((numbers.mTrigger, numbers.mTriggerState, numbers.mType), (5, 3, 3));
     }
 
     #[test]

@@ -34,8 +34,7 @@ const BASE: u32 = EE_SCREENS_SH_BASE;
 
 #[test]
 fn every_kind_is_made_with_its_class_name() {
-    let names =
-        [(EE_SCREENS_SK_EFFECT_COMBO, "EESETSEComboBox"), (EE_SCREENS_SK_SCENARIO_COMBO, "EESETSEScenarioComboBox")];
+    let names = [(EE_SCREENS_SK_SCENARIO_COMBO, "EESETSEScenarioComboBox")];
     for (k, n) in names {
         assert_eq!(make_kind(k, &[]).unwrap().name().to_str().unwrap(), n);
     }

@@ -192,21 +192,6 @@ fn yellow_colours_the_control_text_by_its_array() {
 }
 
 #[test]
-fn font_530_takes_the_combo() {
-    let (_, fake) = with(&[], |x| {
-        seet(
-            x,
-            false,
-            EE_SCREENS_SEET_OP_FONT_530,
-            [9, 0, 0],
-            &mut [EE_SCREENS_SEET_A_COMBO as i32, 0, 1, 0],
-            &mut [0.0; 4],
-        )
-    });
-    assert_eq!(fake.ops(), [EE_SCREENS_TRGX_R_SLOT, EE_SCREENS_SEETX_COMBO_FONT_530]);
-}
-
-#[test]
 fn fill_names_appends_the_array_or_each_line() {
     let (_, fake) = with(&[], |x| {
         seet(

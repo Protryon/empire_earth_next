@@ -244,13 +244,6 @@ pub(crate) fn seetx(op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [f32; 4]) 
     use crate::screens::editor_trigx::*;
     // SAFETY: p2 the statement's out word where named
     let out = |v: usize| unsafe { *(ptr::<usize>(p[2] as usize)) = v };
-    let font = |text: usize| {
-        let font = get!(gU531930);
-        // SAFETY: the control's live text; the game's font
-        unsafe {
-            ee_render::ge::smallobj::ee_ge_text_set_font(crate::screens::editor_sefmx_direct::ge_text(text), font)
-        }
-    };
     let behavior = |k: i32| ee_data::tables::cp_behavior(k as usize);
     match op {
         EE_SCREENS_SEETX_LIST_GETEXT => out(direct::list_text(p[0] as Cpp)),
@@ -286,7 +279,6 @@ pub(crate) fn seetx(op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [f32; 4]) 
             // SAFETY: p2 holds i3 bytes
             return Some(unsafe { write_bytes(p[2], i[3], &text) });
         }
-        EE_SCREENS_SEETX_COMBO_FONT_530 => font(direct::combo_ge_text(p[0] as Cpp) as usize),
         EE_SCREENS_SEETX_GRAPHIC => out(ee_render::gfx::geffect_table::ee_gfx_geffect_get(i[0] as u32 as u32) as usize),
         EE_SCREENS_SEETX_UNIT_TYPE_CLASS => {
             out(crate::gamecpp::records::uc_at(ee_sim::units::uc_rest::ee_units_unit_type_at(i[0] as u32) as usize)

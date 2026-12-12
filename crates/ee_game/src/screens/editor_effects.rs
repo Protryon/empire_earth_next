@@ -38,7 +38,6 @@ pub(crate) const EE_SCREENS_SEET_EFFECT_SLOTS: usize = {
 pub const EE_SCREENS_SEET_A_LABEL: u32 = 0;
 pub const EE_SCREENS_SEET_A_COMBO: u32 = 2;
 /// `mEffectComboBoxes` (`EESETSEComboBox`).
-pub const EE_SCREENS_SEET_A_ECOMBO: u32 = 3;
 /// `mScenarioComboBoxes` (`EESETSEScenarioComboBox`).
 pub const EE_SCREENS_SEET_A_SCEN: u32 = 4;
 
@@ -66,9 +65,7 @@ pub const EE_SCREENS_SEET_OP_TEXT_STRING: u32 = 6;
 pub const EE_SCREENS_SEET_OP_TEXT: u32 = 7;
 /// The label's text set to the number i2 (`SetText(long)`).
 pub const EE_SCREENS_SEET_OP_NUMBER: u32 = 8;
-/// The label's or effect combo box's first line / the list box's line i2,
-/// into p2 (capacity i3) -> its length.
-pub const EE_SCREENS_SEET_OP_GET_TEXT: u32 = 9;
+/// The list entry i2 into p2 (capacity i3), returning its length.
 pub const EE_SCREENS_SEET_OP_LIST_DATA: u32 = 11;
 /// -> the label's first line as an integer (`GetTextAsInt(0)`).
 pub const EE_SCREENS_SEET_OP_TEXT_INT: u32 = 12;
@@ -98,7 +95,6 @@ pub const EE_SCREENS_SEET_OP_TEXT_FONT: u32 = 27;
 /// The check box's, radio button's (its text label's) or list box's text yellow and transparent.
 pub const EE_SCREENS_SEET_OP_YELLOW: u32 = 28;
 /// The combo box's text font set to `gU531930`.
-pub const EE_SCREENS_SEET_OP_FONT_530: u32 = 35;
 /// The scenario combo box's kind set to i2 (`mMode`, `kSETriggerScreen*`).
 pub const EE_SCREENS_SEET_OP_SCEN_MODE: u32 = 40;
 /// The combo box given the scenario's names of the kind i2 (`EE_SCENARIO_NAMES_*`) line by line (i3 = 0) or as one
@@ -231,7 +227,6 @@ pub const EE_SCREENS_SEET_UPDATE_NAME: u32 = 6;
 
 pub(crate) const LABEL: u32 = EE_SCREENS_SEET_A_LABEL;
 pub(crate) const COMBO: u32 = EE_SCREENS_SEET_A_COMBO;
-pub(crate) const ECOMBO: u32 = EE_SCREENS_SEET_A_ECOMBO;
 pub(crate) const SCEN: u32 = EE_SCREENS_SEET_A_SCEN;
 
 pub(crate) const RADIO: u32 = EE_SCREENS_SEET_A_RADIO;
@@ -434,9 +429,6 @@ impl<H: SeplHost + ?Sized, F> Fx<'_, H, F> {
     pub(crate) fn number(&mut self, a: u32, k: u32, n: i32) {
         self.op(EE_SCREENS_SEET_OP_NUMBER, a, k, n, 0);
     }
-    pub(crate) fn get_text(&mut self, a: u32, k: u32) -> Vec<u8> {
-        self.read(EE_SCREENS_SEET_OP_GET_TEXT, self.effect, [a as i32, k as i32, 0, 0], 3).unwrap_or_default()
-    }
     pub(crate) fn list_data(&mut self, k: u32, line: u32) -> Vec<u8> {
         self.read(EE_SCREENS_SEET_OP_LIST_DATA, self.effect, [LIST as i32, k as i32, line as i32, 0], 3)
             .unwrap_or_default()
@@ -565,9 +557,30 @@ impl<H: SeplHost + ?Sized, F> Fx<'_, H, F> {
             self.text(LABEL, label, &text);
         }
     }
-
-    pub(crate) fn font_530(&mut self, a: u32, k: u32) {
-        self.op(EE_SCREENS_SEET_OP_FONT_530, a, k, 0, 0);
+    pub(crate) fn show_choice(&self, k: u32, origin: [f32; 2], width: i32, lines: Vec<Vec<u8>>) {
+        let [x, y] = origin.map(|v| v as i32);
+        // ChangeWidth used the requested width and the combo's 18-unit text height.
+        self.model.lock().trigger_draft.effect_choices[k as usize] = crate::screens::editor_tscreen::EffectChoice {
+            lines: lines.into(),
+            selected: None,
+            bounds: Some([x, y, x + width, y + 18]),
+        };
+    }
+    pub(crate) fn show_choice_ids(&mut self, k: u32, origin: [f32; 2], width: i32, ids: std::ops::RangeInclusive<u32>) {
+        let lines = ids.map(|id| self.string(id)).collect();
+        self.show_choice(k, origin, width, lines);
+    }
+    pub(crate) fn hide_choice(&self, k: u32) {
+        self.model.lock().trigger_draft.effect_choices[k as usize].bounds = None;
+    }
+    pub(crate) fn choice(&self, k: u32) -> crate::screens::editor_tscreen::EffectChoice {
+        self.model.lock().trigger_draft.effect_choices[k as usize].clone()
+    }
+    pub(crate) fn choice_rect(&self, k: u32) -> [f32; 4] {
+        self.choice(k).bounds.unwrap_or_default().map(|v| v as f32)
+    }
+    pub(crate) fn select_choice(&self, k: u32, line: u32) {
+        self.model.lock().trigger_draft.effect_choices[k as usize].select(line);
     }
     pub(crate) fn player(&self, k: usize) -> u32 {
         self.model.lock().trigger_draft.effect_players[k].player()
@@ -940,7 +953,7 @@ fn trigger<H: SeplHost + ?Sized>(c: &mut Fx<H>, slot: u32) {
             if let Some(s) = c.selection(SCEN, 0) {
                 c.e().mTrigger = s as u32;
             }
-            if let Some(s) = c.selection(ECOMBO, 1) {
+            if let Some(s) = c.choice(1).selected {
                 c.e().mTriggerState = s as u32;
             }
         }
@@ -949,12 +962,12 @@ fn trigger<H: SeplHost + ?Sized>(c: &mut Fx<H>, slot: u32) {
             c.hide(LABEL, 0);
             c.hide(SCEN, 0);
             c.hide(LABEL, 1);
-            c.hide(ECOMBO, 1);
+            c.hide_choice(1);
         }
         EE_SCREENS_SEET_LOAD => {
             let (t, s) = (c.e().mTrigger, c.e().mTriggerState);
             c.select_silent(SCEN, 0, t as u32);
-            c.select_silent(ECOMBO, 1, s as u32);
+            c.select_choice(1, s as u32);
         }
         EE_SCREENS_SEET_SHOW => {
             label(c, 2, IDS_TRIGGER_EFFECT, 4.0, 616.0, 206.0, 20.0);
@@ -970,11 +983,7 @@ fn trigger<H: SeplHost + ?Sized>(c: &mut Fx<H>, slot: u32) {
             c.release(ev);
             let x = c.right(LABEL, 0) + 10.0;
             label(c, 1, IDS_STATE, x, 641.0, 200.0, 20.0);
-            c.locate(ECOMBO, 1, x, 666.0);
-            c.width(ECOMBO, 1, 200);
-            c.clear(ECOMBO, 1);
-            c.append_ids(ECOMBO, 1, IDS_TRIGGER_SWITCH_STATE_FIRST, IDS_NOT_FIRED);
-            c.show(ECOMBO, 1);
+            c.show_choice_ids(1, [x, 666.0], 200, IDS_TRIGGER_SWITCH_STATE_FIRST..=IDS_NOT_FIRED);
         }
         EE_SCREENS_SEET_UPDATE_NAME if default_named(c) => {
             let t = c.e().mTrigger;
@@ -983,7 +992,7 @@ fn trigger<H: SeplHost + ?Sized>(c: &mut Fx<H>, slot: u32) {
                 None => c.string(IDS_NONE),
             };
             // the original reads an unset selection when there is none: no state word then
-            let state = match c.selection(ECOMBO, 1) {
+            let state = match c.choice(1).selected {
                 Some(s) => c.string(s.wrapping_add(IDS_TRIGGER_SWITCH_STATE_FIRST)),
                 None => Vec::new(),
             };

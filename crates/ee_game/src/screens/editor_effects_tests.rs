@@ -8,7 +8,7 @@ use crate::screens::editor_effects::*;
 use crate::screens::editor_effects_more::AiTypes;
 use crate::screens::editor_players::SeplHost;
 
-/// A recording host: the controls' rectangles, selections, checks, sliders, players and texts as maps; strings are
+/// A recording host: the controls' rectangles, selections, checks, sliders and effect texts as maps; strings are
 /// "S<id>", a formatted number "F<id>:<n>".
 #[derive(Default)]
 struct Mock {
@@ -17,7 +17,6 @@ struct Mock {
     rects: HashMap<(i32, i32), [f32; 4]>,
     selections: HashMap<(i32, i32), i32>,
     checked: HashMap<(i32, i32), bool>,
-    texts: HashMap<(i32, i32), Vec<u8>>,
     effect_texts: HashMap<i32, Vec<u8>>,
     events: HashMap<(i32, i32, i32), usize>,
     next_event: usize,
@@ -57,14 +56,7 @@ impl SeplHost for Mock {
             }
             EE_SCREENS_SEET_OP_TEXT | EE_SCREENS_SEET_OP_APPEND => {
                 text = bytes(p[2], i[2]);
-                if op == EE_SCREENS_SEET_OP_TEXT {
-                    self.texts.insert(key, text.clone());
-                }
                 0
-            }
-            EE_SCREENS_SEET_OP_GET_TEXT => {
-                let t = self.texts.get(&key).cloned().unwrap_or_default();
-                write(p[2], i[3], &t)
             }
             EE_SCREENS_SEET_OP_LIST_DATA => write(p[2], i[3], format!("line{}", i[2]).as_bytes()),
             EE_SCREENS_SEET_OP_SELECTION => *self.selections.get(&key).unwrap_or(&-1),
@@ -165,7 +157,6 @@ fn player_diplomacy_names_both_players_and_the_stance() {
     let (mut m, mut e) = (Mock::default(), EeScenarioEffectFields::default());
     let types = run(&mut m, &mut e, EffectTypes::new);
     m.effect_texts.insert(EE_SCREENS_SEET_S_NAME, b"<Effect1>".to_vec());
-    m.texts.insert((ECOMBO as i32, 1), b"Allied".to_vec());
     run(&mut m, &mut e, |c| {
         for picker in &mut c.model.lock().trigger_draft.effect_players {
             picker.count = 2;
@@ -174,6 +165,7 @@ fn player_diplomacy_names_both_players_and_the_stance() {
         c.player_flags(1, 0x99);
         c.set_player(0, 2);
         c.set_player(1, 8);
+        c.show_choice(1, [435.0, 713.0], 100, vec![b"Allied".to_vec(), b"Enemy".to_vec()]);
     });
     types.player.family.current.set(3);
     run(&mut m, &mut e, |c| types.call(c, 2, EE_SCREENS_SEET_UPDATE_NAME));
@@ -206,8 +198,8 @@ fn task_area_lists_the_actions_then_the_calamities() {
     want.extend([16, 18]);
     assert_eq!(*types.object.to_area.borrow(), want);
     // the stored action 18 (the calamity class 2, id 12) is the last line
-    assert_eq!(m.selections[&(ECOMBO as i32, 0)], want.len() as i32 - 1);
-    m.selections.insert((ECOMBO as i32, 0), 0);
+    assert_eq!(m.model.lock().trigger_draft.effect_choices[0].selected, Some(want.len() as u32 - 1));
+    m.model.lock().trigger_draft.effect_choices[0].select(0);
     m.selections.insert((COMBO as i32, 0), 6);
     run(&mut m, &mut e, |c| types.call(c, 1, EE_SCREENS_SEET_STORE));
     assert_eq!(e.mTaskAction, want[0] as u32);
@@ -270,18 +262,15 @@ fn attribute_ranges_hide_an_empty_range_and_scale_the_float() {
 }
 
 #[test]
-fn silent_selection_holds_the_event_and_gives_it_back() {
+fn loading_stance_selects_the_line_without_a_toolkit_event() {
     let (mut m, mut e) =
         (Mock::default(), EeScenarioEffectFields { mStance: 2, mObjectAction: 7, ..Default::default() });
-    m.events.insert((ECOMBO as i32, 1, 0x3eb), 77);
     let types = run(&mut m, &mut e, EffectTypes::new);
     m.log.clear();
     run(&mut m, &mut e, |c| types.call(c, 1, EE_SCREENS_SEET_LOAD));
-    let at = |op| m.log.iter().position(|x| x.0 == op && x.1[0] == ECOMBO as i32 && x.1[1] == 1).unwrap();
-    assert!(at(EE_SCREENS_SEET_OP_EVENT_HOLD) < at(EE_SCREENS_SEET_OP_SET_SELECTION));
-    assert!(at(EE_SCREENS_SEET_OP_SET_SELECTION) < at(EE_SCREENS_SEET_OP_EVENT_RESTORE));
-    assert_eq!(m.events[&(ECOMBO as i32, 1, 0x3eb)], 77);
-    assert_eq!(m.selections[&(ECOMBO as i32, 1)], 2);
+    let draft = &m.model.lock().trigger_draft;
+    assert_eq!(draft.effect_choices[1].selected, Some(2));
+    assert_eq!(draft.effect_choices[1].lines.len(), (IDS_AGGRESSIVE - IDS_TRIGGER_UNIT_BEHAVIOR_FIRST + 1) as usize);
 }
 
 #[test]

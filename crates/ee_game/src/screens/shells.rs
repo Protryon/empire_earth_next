@@ -88,8 +88,6 @@ const fn bit(v: u32) -> u64 {
 
 // ---- the kinds (one per deleted C++ class; `EEUIShell::KindName` keeps the class's name)
 
-/// `EESETSEComboBox` (a combo box).
-pub const EE_SCREENS_SK_EFFECT_COMBO: u32 = 5;
 /// `EESETSEScenarioComboBox` (a combo box; args: the screen, the mode).
 pub const EE_SCREENS_SK_SCENARIO_COMBO: u32 = 6;
 
@@ -130,7 +128,6 @@ pub const EE_SCREENS_SH_TRIGGER_REFRESH_SCREEN: u32 = 0x41;
 /// `EESETriggerJump(a, b)` (the jump to the entry of kind `a`, line `b`).
 pub const EE_SCREENS_SH_TRIGGER_JUMP: u32 = 0x42;
 /// `kSETriggerScreenCondition`, `kSETriggerScreenEffect`, `kSETriggerScreenArea` (editor_ids.rs).
-const SCREEN_EFFECT: i64 = 2;
 const SCREEN_AREA: i64 = 4;
 
 /// The shells' calls out: one op of `ee_screenscpp_shell` on the control `ctl`.
@@ -219,7 +216,6 @@ fn arg(args: &[i64], i: usize) -> i64 {
 /// The kind `kind` made with the constructor's arguments `args`; `None` for an unknown kind.
 pub fn make_kind(kind: u32, args: &[i64]) -> Option<Box<dyn Kind>> {
     Some(match kind {
-        EE_SCREENS_SK_EFFECT_COMBO => Box::new(EffectCombo),
         EE_SCREENS_SK_SCENARIO_COMBO => {
             Box::new(ScenarioCombo { screen: arg(args, 0) as i32, mode: Cell::new(arg(args, 1) as u32) })
         }
@@ -228,25 +224,6 @@ pub fn make_kind(kind: u32, args: &[i64]) -> Option<Box<dyn Kind>> {
 }
 
 // ---- the kinds
-
-/// A changed `EESETSEComboBox` selection refreshes the effect screen.
-struct EffectCombo;
-
-impl Kind for EffectCombo {
-    fn name(&self) -> &'static CStr {
-        c"EESETSEComboBox"
-    }
-    fn overrides(&self) -> u64 {
-        bit(EE_SCREENS_SV_CHANGE_SELECTION)
-    }
-    fn virt(&self, c: &Ctx, v: u32, a: i64, b: i64, f: &mut [f32; 4]) -> i64 {
-        let r = c.base(v, a, b, f);
-        if v == EE_SCREENS_SV_CHANGE_SELECTION {
-            c.call(EE_SCREENS_SH_TRIGGER_REFRESH, SCREEN_EFFECT, 0);
-        }
-        r
-    }
-}
 
 /// `EESETSEScenarioComboBox`: a trigger screen's list of the scenario's entries (triggers, conditions, effects,
 /// objects, areas); a changed selection refreshes its screen, a right click jumps to the entry.

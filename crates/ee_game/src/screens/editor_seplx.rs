@@ -128,7 +128,6 @@ pub fn needs_prestep(op: u32) -> bool {
             | EE_SCREENS_SEPX_MAKE_CHECK
             | EE_SCREENS_SEPX_MAKE_RADIO
             | EE_SCREENS_SEPX_BUTTON_TEXT
-            | EE_SCREENS_SEPX_MAKE_SHELL_COMBO
             | EE_SCREENS_SEPX_MAKE_SCENARIO_COMBO
             | EE_SCREENS_SEPX_MAKE_PLAIN_COMBO
     )
@@ -140,7 +139,7 @@ pub fn prestep(x: &mut Sepx, op: u32, c: &EeScreensSeplCtl) {
     use crate::screens::editor_map::EE_SCREENS_SEPL_COMBO_LINES_PENDING;
     use crate::screens::editor_sepl::*;
     match op {
-        EE_SCREENS_SEPX_MAKE_SHELL_COMBO | EE_SCREENS_SEPX_MAKE_SCENARIO_COMBO | EE_SCREENS_SEPX_MAKE_PLAIN_COMBO => {
+        EE_SCREENS_SEPX_MAKE_SCENARIO_COMBO | EE_SCREENS_SEPX_MAKE_PLAIN_COMBO => {
             st(x, EE_SCREENS_SEPX_LINES_CLEAR, 0, [0; 4]);
             if c.extra[1] == EE_SCREENS_SEPL_COMBO_LINES_PENDING {
                 st(x, EE_SCREENS_SEPX_LINES_TAKE_PENDING, 0, [0; 4]);

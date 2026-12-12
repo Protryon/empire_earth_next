@@ -114,6 +114,27 @@ pub enum TriggerPlayer {
     Other,
 }
 
+/// The effect detail selectors display the first option until a line is selected.
+/// Only an explicit selection is written to the scenario. Automatic effect names
+/// use the original bytes even when the UI needs a lossy conversion.
+#[derive(Default, Clone, Debug, PartialEq, Eq)]
+pub struct EffectChoice {
+    pub lines: std::sync::Arc<[Vec<u8>]>,
+    pub selected: Option<u32>,
+    pub bounds: Option<[i32; 4]>,
+}
+
+impl EffectChoice {
+    pub fn select(&mut self, line: u32) {
+        if (line as usize) < self.lines.len() {
+            self.selected = Some(line);
+        }
+    }
+    pub fn text(&self) -> &[u8] {
+        self.lines.get(self.selected.unwrap_or_default() as usize).map_or(&[], Vec::as_slice)
+    }
+}
+
 /// Each effect player picker can offer different player groups, including in diplomacy.
 #[derive(Default, Clone, Copy, Debug, PartialEq, Eq)]
 pub struct EffectPlayer {
@@ -286,6 +307,7 @@ pub struct TriggerDraft {
     pub(crate) effect_sliders: [sliders::EffectSlider; sliders::COUNT],
     pub(crate) effect_slider_start: Option<u32>,
     pub chat: std::sync::Arc<[u8]>,
+    pub effect_choices: [EffectChoice; 2],
     pub effect_players: [EffectPlayer; 2],
     pub condition_players: ConditionPlayers,
     pub choices: [ConditionChoice; 3],

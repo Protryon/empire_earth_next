@@ -228,7 +228,6 @@ fn make(op: u32, p: [usize; 3], i: &[i32; 4], f: &[f32; 4]) -> Option<usize> {
             m.flag_b = c.extra[0] != 0;
             toolkit(K::RadioButton, &m, Some(&text))
         }
-        EE_SCREENS_SEPX_MAKE_SHELL_COMBO => shell(COMBO, i[0] as u32, &[], &table(&c), b"", &lines()),
         EE_SCREENS_SEPX_MAKE_SCENARIO_COMBO => {
             let a = [c.number as i64, c.string as u32 as i64];
             shell(COMBO, i[0] as u32, &a, &table(&c), b"", &lines())

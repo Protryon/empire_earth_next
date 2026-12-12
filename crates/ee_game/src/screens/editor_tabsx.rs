@@ -308,6 +308,19 @@ pub(crate) fn compare_condition_player(form: usize, compare: bool) {
 }
 
 #[cfg(not(test))]
+pub(crate) fn select_effect_choice(form: usize, index: usize, line: usize) {
+    crate::screens::editor_form_ffi::update_model(form, |m| {
+        if let Some(choice) = m.trigger_draft.effect_choices.get_mut(index) {
+            choice.select(line as u32);
+        }
+    });
+    let tab = tab_of(&mut crate::screens::editor_sefmx::cpp, form, TABSX_TAB_TRIGGERS);
+    if tab != 0 {
+        calls::sets_sub_op(tab, TABSX_SCREEN_EFFECT, crate::screens::editor_subscreens::EE_SCREENS_SESC_REFRESH, 0, 0);
+    }
+}
+
+#[cfg(not(test))]
 pub(crate) fn select_effect_player(form: usize, role: crate::screens::editor_tscreen::TriggerPlayer, line: u32) {
     crate::screens::editor_form_ffi::update_model(form, |m| m.trigger_draft.effect_players[role as usize].select(line));
     refresh_trigger_screen(form);

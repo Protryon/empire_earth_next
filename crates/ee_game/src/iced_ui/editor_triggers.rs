@@ -111,6 +111,7 @@ pub const CTL_EFFECT_AREA_RADIO: u32 = 0x988;
 pub const CTL_EFFECT_OBJECT_RADIO: u32 = 0x989;
 pub const CTL_EFFECT_PLAYER_COMBO: u32 = 0x992;
 pub const CTL_EFFECT_ACTION_COMBO: u32 = 0x997;
+pub const CTL_EFFECT_CHOICE: u32 = 0x99b;
 pub const CTL_EFFECT_COMBO_1: u32 = 0x998;
 pub const CTL_EFFECT_SCEN_COMBO: u32 = 0x99d;
 pub const CTL_EFFECT_CHECK_0: u32 = 0x9b5;
@@ -1031,6 +1032,20 @@ impl Snapshot {
                     });
                 }
             }
+            for (index, choice) in draft.effect_choices.iter().enumerate() {
+                let Some(rect) = choice.bounds else { continue };
+                detail_controls.push(DetailControl {
+                    id: CTL_EFFECT_CHOICE + index as u32,
+                    kind: DetailControlKind::Combo,
+                    rect: rect.map(|v| v as f32),
+                    text: String::from_utf8_lossy(choice.text()).into_owned(),
+                    checked: false,
+                    centered: false,
+                    lines: choice.lines.iter().map(|v| String::from_utf8_lossy(v).into_owned()).collect(),
+                    selected: choice.selected.map(|v| v as usize),
+                    thumb: None,
+                });
+            }
             for (index, picker) in draft.effect_players.iter().enumerate().filter(|(_, picker)| picker.visible) {
                 let selected = picker.line.map(|v| v as usize);
                 let lines = player_labels(host, picker.list());
@@ -1917,6 +1932,7 @@ pub enum Action {
     CompareConditionPlayer(bool),
     SetConditionCheck(usize, bool),
     SetConditionTrigger(usize),
+    SetEffectChoice(usize, usize),
     SetEffectPlayer(TriggerPlayer, u32),
     SetConditionPlayer(TriggerPlayer, u32),
     SetConditionChoice(usize, usize),
@@ -2370,6 +2386,9 @@ impl EditorTriggersScreen {
                     if let Some(txt) = dc.lines.get(line) {
                         dc.text = txt.clone();
                     }
+                }
+                if (CTL_EFFECT_CHOICE..=CTL_EFFECT_CHOICE + 1).contains(&control) {
+                    return vec![Action::SetEffectChoice((control - CTL_EFFECT_CHOICE) as usize, line)];
                 }
                 if (CTL_EFFECT_PLAYER_COMBO..=CTL_EFFECT_PLAYER_COMBO + 1).contains(&control) {
                     let role =

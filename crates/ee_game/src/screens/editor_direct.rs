@@ -22,13 +22,12 @@ use crate::screens::hud_direct::{atoi, label_set_long, label_set_text, label_tex
 type Member = (u32, usize, usize);
 
 /// Effect fields still backed by editor controls.
-const EFFECT: [Member; 6] = [
+const EFFECT: [Member; 5] = [
     (EE_SCREENS_SEET_A_LABEL, 0, 13),
     (EE_SCREENS_SEET_A_COMBO, 13, 4),
-    (EE_SCREENS_SEET_A_ECOMBO, 17, 2),
-    (EE_SCREENS_SEET_A_SCEN, 19, 4),
-    (EE_SCREENS_SEET_A_RADIO, 23, 6),
-    (EE_SCREENS_SEET_A_LIST, 29, 2),
+    (EE_SCREENS_SEET_A_SCEN, 17, 4),
+    (EE_SCREENS_SEET_A_RADIO, 21, 6),
+    (EE_SCREENS_SEET_A_LIST, 27, 2),
 ];
 
 /// The slot number of the member `a`, `k` (`None`: the record has no such member, or the index is past its array).
@@ -118,17 +117,6 @@ unsafe fn bytes(p: usize, n: i32) -> Vec<u8> {
 /// The language string `id` (`gResource->GetString` into an empty string: empty when there is none).
 fn string(id: i32) -> Vec<u8> {
     resource_string(id as u32 as i64).unwrap_or_default().to_vec()
-}
-
-/// Whether the array `a` holds combo boxes (`SeetCombo`'s arrays: the effect's own, the scenario and player ones).
-fn is_combo(a: u32) -> bool {
-    matches!(a, EE_SCREENS_SEET_A_COMBO | EE_SCREENS_SEET_A_ECOMBO | EE_SCREENS_SEET_A_SCEN)
-}
-
-/// The combo box's text label's line 0 (`GetTextLabel()->GetText(0)`).
-pub(crate) fn combo_text(c: Cpp) -> Vec<u8> {
-    let label = direct::combo_call(c, EeUiComboCall::Part, 4, 0).unwrap_or(0) as Cpp;
-    label_text(label)
 }
 
 /// `UIComboBox::AppendLine(text)`: dirty, the line appended to the list, an open list reopened.
@@ -255,11 +243,6 @@ pub unsafe fn seet(condition: bool, op: u32, p: [usize; 3], i: &mut [i32; 4], f:
         EE_SCREENS_SEET_OP_NUMBER => {
             label_set_long(at(), i[2]);
             0
-        }
-        EE_SCREENS_SEET_OP_GET_TEXT => {
-            let text = if is_combo(a) { combo_text(at()) } else { label_text(at()) };
-            // SAFETY: p2 holds i3 bytes
-            unsafe { write(p[2], i[3], &text) }
         }
         EE_SCREENS_SEET_OP_LIST_DATA if !condition => {
             let line = direct::list_line(at(), i[2] as u32 as isize).unwrap_or_default();

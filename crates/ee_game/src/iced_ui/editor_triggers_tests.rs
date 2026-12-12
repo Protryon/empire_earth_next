@@ -241,6 +241,24 @@ fn check_snapshot(ui: &mut Simulator<'_, Message, Theme, Cpu>, name: &str) -> St
 // =====================================================================================================================
 
 #[test]
+fn effect_choice_defaults_to_the_first_caption_without_storing_a_selection() {
+    let mut h = FakeTriggersHost::sample();
+    h.active_sub = Some(2);
+    let choice = &mut h.draft.effect_choices[1];
+    choice.lines = vec![b"Allied".to_vec(), b"Enemy".to_vec()].into();
+    choice.bounds = Some([435, 713, 535, 731]);
+    choice.select(u32::MAX);
+    let snapshot = Snapshot::read(&mut h);
+    let control = CTL_EFFECT_CHOICE + 1;
+    let target = snapshot.detail_controls.iter().find(|d| d.id == control).unwrap();
+    assert_eq!(target.lines, ["Allied", "Enemy"]);
+    assert_eq!(target.text, "Allied");
+    assert_eq!(target.selected, None);
+    let mut screen = EditorTriggersScreen::new(synthetic_assets(), snapshot);
+    assert_eq!(screen.update(Message::SelectDetailCombo { control, line: 1 }), vec![Action::SetEffectChoice(1, 1)]);
+}
+
+#[test]
 fn effect_player_picker_uses_its_own_groups_and_updates_the_other_player() {
     let mut h = FakeTriggersHost::sample();
     h.active_sub = Some(2);

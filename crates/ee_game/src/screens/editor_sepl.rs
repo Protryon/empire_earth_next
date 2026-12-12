@@ -206,7 +206,6 @@ pub const EE_SCREENS_SEPX_MAKE_LABEL: u32 = 121;
 pub const EE_SCREENS_SEPX_MAKE_COMBO: u32 = 123;
 pub const EE_SCREENS_SEPX_MAKE_CHECK: u32 = 126;
 pub const EE_SCREENS_SEPX_MAKE_RADIO: u32 = 135;
-pub const EE_SCREENS_SEPX_MAKE_SHELL_COMBO: u32 = 138;
 pub const EE_SCREENS_SEPX_MAKE_SCENARIO_COMBO: u32 = 140;
 pub const EE_SCREENS_SEPX_MAKE_PLAIN_COMBO: u32 = 141;
 pub const EE_SCREENS_SEPX_MAKE_BUTTON: u32 = 142;
@@ -244,7 +243,7 @@ pub const EE_SCREENS_SEPX_ADD_CONTROL: u32 = 173;
 /// p1 points to a live record, p0 to the out pointer.
 unsafe fn make(x: &mut Sepx, p: [usize; 3]) -> i32 {
     use crate::screens::editor_area::{EE_SCREENS_SEPL_FG_RED, EE_SCREENS_SEPL_NO_SELECT_COLOR};
-    use crate::screens::editor_controls::{EE_SCREENS_SEPL_COMBO_EFFECT, EE_SCREENS_SEPL_LIST_EFFECT};
+    use crate::screens::editor_controls::EE_SCREENS_SEPL_LIST_EFFECT;
     use crate::screens::editor_elevation::EE_SCREENS_SEPL_LABEL_BG;
     use crate::screens::editor_map::EE_SCREENS_SEPL_FG_WHITE;
     use crate::screens::editor_object::EE_SCREENS_SEPL_COMBO_SCENARIO;
@@ -260,7 +259,6 @@ unsafe fn make(x: &mut Sepx, p: [usize; 3]) -> i32 {
     // GERectangle(location, w, h): right = left + (w - 1), bottom = top + (h - 1)
     let sized = |w: f32, h: f32| [c.x, c.y, c.x + (w - 1.0), c.y + (h - 1.0)];
     let rect = sized(c.w, height);
-    let whole = |v: f32| (v as u32) as f32;
     let fg = c.flags & EE_SCREENS_SEPL_FG != 0;
     let colored = c.flags & (EE_SCREENS_SEPL_FG | EE_SCREENS_SEPL_FG_WHITE | EE_SCREENS_SEPL_FG_RED) != 0;
     // a making statement over the rectangle `r`, a setting on the made control `h`
@@ -330,21 +328,15 @@ unsafe fn make(x: &mut Sepx, p: [usize; 3]) -> i32 {
             h
         }
         EE_SCREENS_SEPL_LIST_COMBO => {
-            let shell = match c.extra[0] {
-                EE_SCREENS_SEPL_COMBO_SCENARIO => {
-                    Some((EE_SCREENS_SEPX_MAKE_SCENARIO_COMBO, EE_SCREENS_SK_SCENARIO_COMBO, true))
-                }
-                EE_SCREENS_SEPL_COMBO_EFFECT => {
-                    Some((EE_SCREENS_SEPX_MAKE_SHELL_COMBO, EE_SCREENS_SK_EFFECT_COMBO, false))
-                }
-                _ => None,
-            };
-            let h = match shell {
-                // the scenario's combo boxes are as wide as the record, the others' a whole number
-                Some((op, kind, exact)) => {
-                    made(x, op, sized(if exact { c.w } else { whole(c.w) }, 20.0), [kind as i32, 0, 0, 0])
-                }
-                None => made(x, EE_SCREENS_SEPX_MAKE_PLAIN_COMBO, rect, [0; 4]),
+            let h = if c.extra[0] == EE_SCREENS_SEPL_COMBO_SCENARIO {
+                made(
+                    x,
+                    EE_SCREENS_SEPX_MAKE_SCENARIO_COMBO,
+                    sized(c.w, 20.0),
+                    [EE_SCREENS_SK_SCENARIO_COMBO as i32, 0, 0, 0],
+                )
+            } else {
+                made(x, EE_SCREENS_SEPX_MAKE_PLAIN_COMBO, rect, [0; 4])
             };
             if c.bg2 >= 0.0 {
                 set(x, h, EE_SCREENS_SEPX_COMBO_TEXT_BG, [0; 4], c.bg2);

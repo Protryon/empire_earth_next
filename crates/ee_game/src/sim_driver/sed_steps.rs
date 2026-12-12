@@ -881,7 +881,12 @@ pub fn step(w: &[String]) -> Step {
                     h(O::ComboSetSelection, t.scenario[i], &[l(3) as u32 as i64]);
                 }
                 _ => {
-                    h(O::ComboSetSelection, t.effect_combos[i], &[l(3) as u32 as i64]);
+                    #[cfg(not(test))]
+                    crate::screens::editor_form_ffi::update_model(x::editor(), |m| {
+                        if let Some(choice) = m.trigger_draft.effect_choices.get_mut(i) {
+                            choice.select(l(3) as u32);
+                        }
+                    });
                 }
             }
         }),
