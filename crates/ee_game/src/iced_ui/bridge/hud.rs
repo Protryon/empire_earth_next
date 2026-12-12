@@ -49,8 +49,8 @@ impl hud::HudHost for LiveHudHost<'_> {
         Some(ctl.layout_pixels(self.form_size()))
     }
 
-    fn label_color(&self, control: u32) -> Option<[f32; 3]> {
-        self.model.label_colors.get(&control).copied()
+    fn player_color(&self, control: u32) -> Option<[f32; 3]> {
+        self.model.player_colors.get(&control).copied()
     }
 
     fn status_bar(&mut self, control: u32) -> Option<(i32, i32)> {
