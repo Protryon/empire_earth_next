@@ -703,10 +703,12 @@ pub(crate) fn op(form: *mut c_void, entity: *mut c_void, op: u32, a: u32, b: u32
         EE_SCREENS_OP_LABEL_NUMBER => {
             let t = direct::label_number_text(b as i32);
             label(ctl(form, a), EeUiLabelCall::SetText, t.as_ptr() as isize, 1);
+            crate::iced_ui::hud_label_written(ctl(form, a));
             0
         }
         EE_SCREENS_OP_LABEL_CLEAR => {
             label(ctl(form, a), EeUiLabelCall::DeleteArray, 0, 0);
+            crate::iced_ui::hud_label_written(ctl(form, a));
             0
         }
         EE_SCREENS_OP_LABEL_LINE_COUNT => label(ctl(form, a), EeUiLabelCall::LineCount, 0, 0),
@@ -755,6 +757,7 @@ pub(crate) fn put_text(form: *mut c_void, which: u32, arg: u32, text: &[u8]) -> 
         }
         EE_SCREENS_TEXT_LABEL => {
             direct::label_call(ctl(form, arg), EeUiLabelCall::SetText, p, 1);
+            crate::iced_ui::hud_label_written(ctl(form, arg));
         }
         // the list boxes' and combo boxes' appends
         EE_SCREENS_TEXT_COMBO_APPEND => {

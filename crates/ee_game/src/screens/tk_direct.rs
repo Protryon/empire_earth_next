@@ -99,9 +99,11 @@ pub(crate) fn sb_value2_differs(call: usize, ctl: i64) -> bool {
 }
 pub(crate) fn sb_set_value(call: usize, ctl: i64) {
     label_set_text(sb_value(call, ctl, false), &box_text(call));
+    crate::iced_ui::hud_bar_written(ui(box_control(call, ctl)));
 }
 pub(crate) fn sb_set_value2(call: usize, ctl: i64) {
     label_set_text(sb_value(call, ctl, true), &box_text(call));
+    crate::iced_ui::hud_bar_written(ui(box_control(call, ctl)));
 }
 
 // ---- the improvement button's cost and help labels (`EEUIBUpgradeCall`: its pointers, then the held text)
@@ -163,6 +165,7 @@ pub(crate) fn label_append_wide(label: usize, w: usize) {
     // SAFETY: the caller's live string
     let t = direct::c_text(&unsafe { wide_bytes(w as *const CppWide) });
     direct::label_call(ui(label), ee_ui::labelobj::EeUiLabelCall::SetText, t.as_ptr() as isize, 0);
+    crate::iced_ui::hud_label_written(ui(label));
 }
 
 // ---- the unit hack's object list (the main game form's kMainGameTempObjectList combo box)

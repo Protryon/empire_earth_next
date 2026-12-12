@@ -361,6 +361,7 @@ pub(crate) fn label_set_text_in(label: usize, t: EeScreensShimText) {
 fn label_append(label: UiCpp, bytes: &[u8]) {
     let t = direct::c_text(bytes);
     direct::label_call(label, EeUiLabelCall::SetText, t.as_ptr() as isize, 0);
+    crate::iced_ui::hud_label_written(label);
 }
 
 /// `label->AppendText(text)`.
@@ -371,6 +372,7 @@ pub(crate) fn label_append_text(label: usize, t: EeScreensShimText) {
 /// `label->DeleteArray()`.
 pub(crate) fn label_delete_array(label: usize) {
     direct::label_call(ui(label), EeUiLabelCall::DeleteArray, 0, 0);
+    crate::iced_ui::hud_label_written(ui(label));
 }
 
 /// `static_cast<UITextLabel*>(form->GetControl(control))->GetTextAsInt(0)` (`atoi` of line 0).

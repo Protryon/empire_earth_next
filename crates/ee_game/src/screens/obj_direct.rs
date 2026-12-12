@@ -809,6 +809,7 @@ pub(crate) fn up_icon_top(call: usize) -> f32 {
 pub(crate) fn sb_bar_value(call: usize, c: i64, value: i64) {
     let bar = sba_bar(crate::screens::uit_direct::box_control(call, c));
     direct::status_call(ui(bar), S::SetCurrentRangeValue, value as i32 as isize, 0, &mut [0.0; 4]);
+    crate::iced_ui::hud_bar_written(ui(crate::screens::uit_direct::box_control(call, c)));
 }
 
 // ---- the main game form's (`R(rec)->mForm`)
@@ -1235,6 +1236,7 @@ pub(crate) fn dlg_message_align(label: usize, alignment: u32) {
 pub(crate) fn sb_bar_range(call: usize, c: i64, value: i64) {
     let bar = sba_bar(crate::screens::uit_direct::box_control(call, c));
     direct::status_call(ui(bar), S::SetRange, 0, value as i32 as u32 as isize, &mut [0.0; 4]);
+    crate::iced_ui::hud_bar_written(ui(crate::screens::uit_direct::box_control(call, c)));
 }
 /// `UICheckBox::GetIsChecked()`.
 fn check_checked(c: usize) -> bool {

@@ -9,10 +9,93 @@ use super::super::actions::InGameAction;
 #[cfg(not(test))]
 use super::super::mailbox::mailbox;
 #[cfg(not(test))]
-use super::super::{chat_input, diplomacy, hud};
+use super::super::{chat_input, diplomacy, hud, hud_model::{BarModel, ButtonModel}};
 
 #[cfg(not(test))]
 pub(super) struct LiveHudHost(pub(super) Cpp);
+
+#[cfg(not(test))]
+impl LiveHudHost {
+    /// Whether status bar `control` is shown (`mDisplayMode != 0`: the visibility kind, still the control's).
+    fn bar_shown(&self, control: u32) -> bool {
+        let ctl = direct::control(self.0, control);
+        !ctl.is_null() && direct::with_fields(ctl, |f| f.mDisplayMode != 0).unwrap_or(false)
+    }
+}
+
+/// Status bar `ctl`'s state (`EEUIFMGStatusBar`) for the HUD's model: its inner bar's range and value as the toolkit
+/// clamped them, its value labels' line 0 and `mEnabled`.
+#[cfg(not(test))]
+pub(crate) fn bar_model(ctl: Cpp) -> BarModel {
+    use ee_ui::statusobj::EeUiStatusBarCall as S;
+    let refs = crate::screens::uit_direct::hud_status_bar_refs(ctl);
+    let target = if !refs.bar.is_null() { refs.bar } else { ctl };
+    let mut f = [0.0f32; 4];
+    let range = direct::status_call(target, S::CurrentRangeValue, 0, 0, &mut f)
+        .zip(direct::status_call(target, S::MaxRange, 0, 0, &mut f))
+        .map(|(cur, max)| (cur as i32, max as i32));
+    let line = |label: Cpp| {
+        if label.is_null() {
+            String::new()
+        } else {
+            String::from_utf8_lossy(&crate::screens::hud_direct::label_text(label)).into_owned()
+        }
+    };
+    BarModel { range, value_top: line(refs.value_top), value_bottom: line(refs.value_bottom), enabled: refs.enabled }
+}
+
+/// Whether form 11's control `control` is a command button (`EEUIFMGStatusButton`).
+#[cfg(not(test))]
+fn is_command_button(control: u32) -> bool {
+    (hud::CTL_ACTION_FIRST..hud::CTL_ACTION_FIRST + hud::CTL_ACTION_COUNT as u32).contains(&control)
+        || (110..=205).contains(&control)
+}
+
+/// Form 11's control `control` (`ctl`)'s face for the HUD's model: the portrait's icon, a command button's icon,
+/// dither and queue count; `None` for another control.
+#[cfg(not(test))]
+pub(crate) fn button_model(control: u32, ctl: Cpp) -> Option<ButtonModel> {
+    if control == hud::CTL_PORTRAIT {
+        let icon_id = crate::screens::uit_direct::hud_portrait_icon_id(ctl);
+        return Some(ButtonModel { icon_id, ..ButtonModel::default() });
+    }
+    if !is_command_button(control) {
+        return None;
+    }
+    let st = crate::screens::uit_direct::hud_status_button_state(ctl);
+    Some(ButtonModel {
+        icon_id: st.icon_id,
+        disabled: st.draw_icon && !st.available,
+        queue_count: if st.show_count { st.count } else { 0 },
+    })
+}
+
+/// The HUD's open: the model's labels and status bars read once from form `form` (`db`'s controls); the game's writers
+/// keep them from here ([`super::super::hud_label_written`], [`super::super::hud_bar_written`]).
+#[cfg(not(test))]
+fn seed_hud_model(form: Cpp, db: &hud::Form11Db) {
+    let mut labels = Vec::new();
+    let mut bars = Vec::new();
+    let mut buttons = Vec::new();
+    for def in &db.controls {
+        let ctl = direct::control(form, def.index);
+        if ctl.is_null() {
+            continue;
+        }
+        match def.role {
+            hud::ControlRole::Label | hud::ControlRole::Button | hud::ControlRole::Portrait => {
+                let line = String::from_utf8_lossy(&crate::screens::hud_direct::label_text(ctl)).into_owned();
+                labels.push((def.index, line));
+            }
+            hud::ControlRole::StatusBar => bars.push((def.index, bar_model(ctl))),
+            _ => {}
+        }
+        if let Some(button) = button_model(def.index, ctl) {
+            buttons.push((def.index, button));
+        }
+    }
+    mailbox(|m| m.hud.seed(labels, bars, buttons));
+}
 
 #[cfg(not(test))]
 impl hud::HudHost for LiveHudHost {
@@ -37,11 +120,12 @@ impl hud::HudHost for LiveHudHost {
     }
 
     fn label_text(&mut self, control: u32) -> String {
-        let ctl = direct::control(self.0, control);
-        if ctl.is_null() {
-            return String::new();
+        // the help strip is the toolkit's help pass's (the help kind); the other labels are the model's
+        if control == hud::CTL_HELP_INFO {
+            let ctl = direct::control(self.0, control);
+            return String::from_utf8_lossy(&crate::screens::hud_direct::label_text(ctl)).into_owned();
         }
-        String::from_utf8_lossy(&crate::screens::hud_direct::label_text(ctl)).into_owned()
+        mailbox(|m| m.hud.label(control))
     }
 
     fn is_visible(&mut self, control: u32) -> bool {
@@ -83,108 +167,37 @@ impl hud::HudHost for LiveHudHost {
     }
 
     fn status_bar(&mut self, control: u32) -> Option<(i32, i32)> {
-        let ctl = direct::control(self.0, control);
-        if ctl.is_null() || !direct::with_fields(ctl, |f| f.mDisplayMode != 0).unwrap_or(false) {
+        if !self.bar_shown(control) {
             return None;
         }
-        let refs = crate::screens::uit_direct::hud_status_bar_refs(ctl);
-        let target = if !refs.bar.is_null() { refs.bar } else { ctl };
-        let mut f = [0.0f32; 4];
-        let cur = direct::status_call(target, ee_ui::statusobj::EeUiStatusBarCall::CurrentRangeValue, 0, 0, &mut f)?;
-        let max = direct::status_call(target, ee_ui::statusobj::EeUiStatusBarCall::MaxRange, 0, 0, &mut f)?;
-        Some((cur as i32, max as i32))
+        mailbox(|m| m.hud.bar_range(control))
     }
 
     fn status_bar_detail(&mut self, control: u32) -> Option<hud::StatusBarDetail> {
-        let ctl = direct::control(self.0, control);
-        if ctl.is_null() || !direct::with_fields(ctl, |f| f.mDisplayMode != 0).unwrap_or(false) {
+        if !self.bar_shown(control) {
             return None;
         }
-        let refs = crate::screens::uit_direct::hud_status_bar_refs(ctl);
-        let (cur, max) = if !refs.bar.is_null() {
-            let mut f = [0.0f32; 4];
-            let c = direct::status_call(refs.bar, ee_ui::statusobj::EeUiStatusBarCall::CurrentRangeValue, 0, 0, &mut f)
-                .unwrap_or(0) as i32;
-            let m = direct::status_call(refs.bar, ee_ui::statusobj::EeUiStatusBarCall::MaxRange, 0, 0, &mut f)
-                .unwrap_or(0) as i32;
-            (c, m)
-        } else {
-            (0, 0)
-        };
-        let value_bottom = if !refs.value_bottom.is_null() {
-            String::from_utf8_lossy(&crate::screens::hud_direct::label_text(refs.value_bottom)).into_owned()
-        } else {
-            String::new()
-        };
-        let value_top = if !refs.value_top.is_null() {
-            String::from_utf8_lossy(&crate::screens::hud_direct::label_text(refs.value_top)).into_owned()
-        } else {
-            String::new()
-        };
-        let (icon_index, color_code) = mailbox(|m| {
-            (
-                m.hud_box_visuals.bar_icons.get(&control).copied(),
-                m.hud_box_visuals.bar_colors.get(&control).copied().unwrap_or(3),
-            )
-        });
-        Some(hud::StatusBarDetail { cur, max, value_top, value_bottom, icon_index, color_code, enabled: refs.enabled })
+        Some(mailbox(|m| m.hud.bar_detail(control)))
     }
 
     fn button_icon_id(&mut self, control: u32) -> Option<i32> {
-        let ctl = direct::control(self.0, control);
-        if ctl.is_null() {
-            return None;
-        }
-        if control == hud::CTL_PORTRAIT {
-            return crate::screens::uit_direct::hud_portrait_icon_id(ctl);
-        }
-        let is_cmd = (hud::CTL_ACTION_FIRST..hud::CTL_ACTION_FIRST + hud::CTL_ACTION_COUNT as u32).contains(&control)
-            || (110..=205).contains(&control);
-        if is_cmd {
-            return crate::screens::uit_direct::hud_status_button_state(ctl).icon_id;
-        }
-        None
+        mailbox(|m| m.hud.button(control).icon_id)
     }
 
     fn button_disabled(&mut self, control: u32) -> bool {
-        let ctl = direct::control(self.0, control);
-        if ctl.is_null() {
-            return false;
-        }
-        let is_cmd = (hud::CTL_ACTION_FIRST..hud::CTL_ACTION_FIRST + hud::CTL_ACTION_COUNT as u32).contains(&control)
-            || (110..=205).contains(&control);
-        if is_cmd {
-            let st = crate::screens::uit_direct::hud_status_button_state(ctl);
-            return st.draw_icon && !st.available;
-        }
-        false
+        mailbox(|m| m.hud.button(control).disabled)
     }
 
     fn button_queue_count(&mut self, control: u32) -> i32 {
-        let ctl = direct::control(self.0, control);
-        if ctl.is_null() {
-            return 0;
-        }
-        let is_cmd = (hud::CTL_ACTION_FIRST..hud::CTL_ACTION_FIRST + hud::CTL_ACTION_COUNT as u32).contains(&control)
-            || (110..=205).contains(&control);
-        if is_cmd {
-            let st = crate::screens::uit_direct::hud_status_button_state(ctl);
-            if st.show_count {
-                st.count
-            } else {
-                0
-            }
-        } else {
-            0
-        }
+        mailbox(|m| m.hud.button(control).queue_count)
     }
 
     fn attr_icon_indices(&mut self, control: u32) -> (Option<usize>, Option<usize>) {
-        mailbox(|m| m.hud_box_visuals.attr_icons.get(&control).copied().unwrap_or((None, None)))
+        mailbox(|m| m.hud.attr_icons(control))
     }
 
     fn unit_icon_bar(&mut self) -> hud::UnitIconBarSnapshot {
-        mailbox(|m| m.hud_icon_bar.clone())
+        mailbox(|m| m.hud.icon_bar.clone())
     }
 
     fn portrait_progress(&mut self) -> hud::PortraitProgress {
@@ -255,17 +268,67 @@ impl hud::HudHost for LiveHudHost {
     }
 }
 
+/// The HUD's snapshot when it opens: its model seeded from the form first.
+#[cfg(not(test))]
+pub(crate) fn open_hud_snapshot(form: Cpp) -> hud::Snapshot {
+    let db = hud_db();
+    seed_hud_model(form, &db);
+    hud::Snapshot::read_with_db(&mut LiveHudHost(form), &db)
+}
+
 #[cfg(not(test))]
 pub(crate) fn read_hud_snapshot(form: Cpp) -> hud::Snapshot {
-    let db = mailbox(|m| {
+    let db = hud_db();
+    if std::env::var_os("EE_HUD_MODEL_CHECK").is_some() {
+        // TEMP-HUD-CHECK
+        for def in &db.controls {
+            let ctl = direct::control(form, def.index);
+            if ctl.is_null() || def.index == hud::CTL_HELP_INFO {
+                continue;
+            }
+            match def.role {
+                hud::ControlRole::Label | hud::ControlRole::Button | hud::ControlRole::Portrait => {
+                    let c = String::from_utf8_lossy(&crate::screens::hud_direct::label_text(ctl)).into_owned();
+                    let m = mailbox(|m| m.hud.label(def.index));
+                    if c != m {
+                        super::super::debug_out(&format!("HUDCHECK label {} control {:?} model {:?}
+", def.index, c, m));
+                    }
+                }
+                hud::ControlRole::StatusBar => {
+                    let c = bar_model(ctl);
+                    let m = mailbox(|m| m.hud.bar_detail(def.index));
+                    let mc = c.range.unwrap_or((0, 0));
+                    if (mc.0, mc.1, &c.value_top, &c.value_bottom, c.enabled) != (m.cur, m.max, &m.value_top, &m.value_bottom, m.enabled) {
+                        super::super::debug_out(&format!("HUDCHECK bar {} control {:?} model {:?}
+", def.index, c, m));
+                    }
+                }
+                _ => {}
+            }
+            if let Some(c) = button_model(def.index, ctl) {
+                let m = mailbox(|m| m.hud.button(def.index));
+                if c != m {
+                    super::super::debug_out(&format!("HUDCHECK button {} control {:?} model {:?}
+", def.index, c, m));
+                }
+            }
+        }
+    }
+    hud::Snapshot::read_with_db(&mut LiveHudHost(form), &db)
+}
+
+/// Form 11's tables, loaded on the HUD's first read.
+#[cfg(not(test))]
+fn hud_db() -> hud::Form11Db {
+    mailbox(|m| {
         if m.hud_db.is_none() {
             let loaded = hud::Form11Db::load_from_root(std::path::Path::new("."))
                 .unwrap_or_else(|e| panic!("failed to load form 11 UI tables: {e}"));
             m.hud_db = Some(loaded);
         }
         m.hud_db.clone().expect("hud_db initialized")
-    });
-    hud::Snapshot::read_with_db(&mut LiveHudHost(form), &db)
+    })
 }
 
 #[cfg(not(test))]
@@ -332,7 +395,7 @@ pub(crate) fn dispatch_hud_action(form: Cpp, action: hud::Action) {
         hud::Action::UnitIconClick(click) => {
             let ctl = direct::control(form, hud::CTL_UNIT_ICON_BAR);
             if !ctl.is_null() {
-                let (icon_w, spacing) = mailbox(|m| (m.hud_icon_bar.icon_w, m.hud_icon_bar.spacing));
+                let (icon_w, spacing) = mailbox(|m| (m.hud.icon_bar.icon_w, m.hud.icon_bar.spacing));
                 if let Some(r) = direct::with_fields(ctl, |f| {
                     [f.mRectangle.left, f.mRectangle.top, f.mRectangle.right, f.mRectangle.bottom]
                 }) {

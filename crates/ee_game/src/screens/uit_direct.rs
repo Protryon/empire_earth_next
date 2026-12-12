@@ -401,7 +401,8 @@ pub(crate) fn editor_color_index(ctl: Cpp) -> usize {
 }
 
 pub(crate) fn sbt_object_clear(button: usize) {
-    with_rec!(button, StatusButtonObjects, SboF, |r| r.mButtonObject = core::ptr::null_mut())
+    with_rec!(button, StatusButtonObjects, SboF, |r| r.mButtonObject = core::ptr::null_mut());
+    crate::iced_ui::hud_button_written(ui(button));
 }
 pub(crate) fn sbt_set_button(button: usize, index: u32) {
     with_rec!(button, StatusButton, SbbF, |r| r.mButton = index as u32)
@@ -563,7 +564,10 @@ pub(crate) fn sb_upgrade_cost_label_clear(call: usize, ctl: i64) {
 pub(crate) fn sb_bar_enabled(call: usize, ctl: i64, enabled: bool) {
     match box_control(call, ctl) {
         0 => {}
-        c => with_rec!(c, StatusBar, SbaF, |r| r.mEnabled = enabled),
+        c => {
+            with_rec!(c, StatusBar, SbaF, |r| r.mEnabled = enabled);
+            crate::iced_ui::hud_bar_written(ui(c));
+        }
     }
 }
 
@@ -585,10 +589,12 @@ pub(crate) fn sbt_is_command(rec: usize) -> bool {
     with_rec!(call_button(rec), StatusButton, SbbF, |r| r.mIsCommand)
 }
 pub(crate) fn sbt_set_draw_icon(rec: usize, draw: bool) {
-    with_rec!(call_button(rec), StatusButton, SbbF, |r| r.mDrawIcon = draw)
+    with_rec!(call_button(rec), StatusButton, SbbF, |r| r.mDrawIcon = draw);
+    crate::iced_ui::hud_button_written(ui(call_button(rec)));
 }
 pub(crate) fn sbt_set_count(button: usize, count: i64) {
-    with_rec!(button, StatusButton, SbbF, |r| r.mCount = count as i32)
+    with_rec!(button, StatusButton, SbbF, |r| r.mCount = count as i32);
+    crate::iced_ui::hud_button_written(ui(button));
 }
 pub(crate) fn sbt_set_command(button: usize, command: bool) {
     with_rec!(button, StatusButton, SbbF, |r| r.mIsCommand = command)
@@ -1431,7 +1437,8 @@ pub(crate) fn pt_set_unit(p: usize, unit: usize) {
 /// `mButton = mUnit->mStats->mButton`.
 pub(crate) fn pt_button_take(p: usize) {
     let button = unit_stats_button(pt_unit(p));
-    with_rec!(p, Portrait, PtF, |r| r.mButton = ui(button))
+    with_rec!(p, Portrait, PtF, |r| r.mButton = ui(button));
+    crate::iced_ui::hud_button_written(ui(p));
 }
 pub(crate) fn pt_unit_hp_positive(p: usize) -> bool {
     with_unit(pt_unit(p), false, |u| u.hit_points() > 0)

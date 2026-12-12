@@ -125,6 +125,7 @@ pub(crate) fn label_all_lines(control: Cpp) -> Vec<u8> {
 pub(crate) fn label_set_text(control: Cpp, text: &[u8]) {
     let t = direct::c_text(text);
     direct::label_call(control, EeUiLabelCall::SetText, t.as_ptr() as isize, 1);
+    crate::iced_ui::hud_label_written(control);
 }
 
 /// `UITextLabel::SetText(long)`: the value as `PlatIToA` writes it in base 10.
@@ -406,7 +407,7 @@ pub(crate) fn status_button(form: Cpp, button: Cpp, out: *mut CppWide, op: u32, 
         f(unsafe { &mut *rec })
     };
     let bitmap = |c: B| direct::button_call(button, c, 0, 0).unwrap_or(0);
-    Some(match op {
+    let result = match op {
         EE_SCREENS_SB_OP_IS_COMMAND => field(&mut |r| r.mIsCommand as i64),
         EE_SCREENS_SB_OP_BUTTON => field(&mut |r| r.mButton as i64),
         EE_SCREENS_SB_OP_LAST_ERROR => field(&mut |r| r.mLastErrorTime as u32 as i64),
@@ -452,7 +453,11 @@ pub(crate) fn status_button(form: Cpp, button: Cpp, out: *mut CppWide, op: u32, 
             0
         }
         _ => return None,
-    })
+    };
+    if matches!(op, EE_SCREENS_SB_OP_SET_SHOW_COUNT | EE_SCREENS_SB_OP_SET_AVAILABLE) {
+        crate::iced_ui::hud_button_written(button);
+    }
+    Some(result)
 }
 
 /// The main panel group's ops on its command buttons' records (`ee_screenscpp_main_group`, `EE_SCREENS_MGR_OP_*`):
@@ -487,10 +492,12 @@ pub(crate) fn main_group(owner: impl FnOnce() -> Cpp, op: u32, a: i64, b: i64) -
         EE_SCREENS_MGR_OP_RESET_COUNT => {
             r.mCount = 0;
             direct::control_virtual(button, EeUiOp::SetDirty, 1, 0, &mut [0.0; 4]);
+            crate::iced_ui::hud_button_written(button);
             0
         }
         EE_SCREENS_MGR_OP_ADD_COUNT => {
             r.mCount = r.mCount.wrapping_add(b as i32);
+            crate::iced_ui::hud_button_written(button);
             0
         }
         _ => {

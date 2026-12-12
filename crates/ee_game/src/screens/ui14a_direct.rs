@@ -549,7 +549,8 @@ pub(crate) fn sbt_button_object_of(rec: usize) -> usize {
     button_at(call_button(rec).mButton)
 }
 pub(crate) fn sbt_set_object(button: usize, index: u32) {
-    with_rec!(button, StatusButtonObjects, SboF, |r| r.mButtonObject = button_at(index as u32) as *mut c_void)
+    with_rec!(button, StatusButtonObjects, SboF, |r| r.mButtonObject = button_at(index as u32) as *mut c_void);
+    crate::iced_ui::hud_button_written(core::ptr::with_exposed_provenance_mut(button));
 }
 pub(crate) fn button_cell_u(b: usize) -> f32 {
     button(b).members.mCellU
@@ -988,7 +989,8 @@ fn tree_node(tree: usize, technology: i64) -> ee_sim::ids::TechNodeId {
 }
 pub(crate) fn sbt_set_node_object(button: usize, technology: i64) {
     let object = tt::button(tree_node(current_tree(), technology)) as *mut c_void;
-    with_rec!(button, StatusButtonObjects, SboF, |r| r.mButtonObject = object)
+    with_rec!(button, StatusButtonObjects, SboF, |r| r.mButtonObject = object);
+    crate::iced_ui::hud_button_written(core::ptr::with_exposed_provenance_mut(button));
 }
 /// `mBuildGate.mWallType = the node's first unit class`.
 pub(crate) fn mf_gate_wall_type_from_node(rec: usize) {

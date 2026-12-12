@@ -32,6 +32,7 @@ pub mod game_tools;
 #[cfg(test)]
 mod golden;
 pub mod hud;
+pub(crate) mod hud_model;
 pub mod lan_lobby;
 pub mod main_menu;
 pub mod modal_dialog;
@@ -79,8 +80,6 @@ use ee_ui::formobj::EeUiFormCall;
 use ee_ui::managerobj::EeUiManagerCall;
 use iced_core::{Event, Point, Rectangle};
 use mailbox::mailbox;
-#[cfg(not(test))]
-use mailbox::HudBoxVisuals;
 
 /// The main menu's form (`dbuiforms.csv`, `main_menu_screen`).
 pub const FORM_MAIN_MENU: u32 = 12;
@@ -510,6 +509,7 @@ pub(crate) fn nav_push(form: u32) -> bool {
         toolkit_top_call(crate::screens::shells::EE_SCREENS_SV_DEACTIVATE);
     }
     mailbox(|m| m.nav.push(screen, &toolkit));
+    sync_top_covered();
     debug_out(&format!("iced: {} pushed (screen stack, over forms {toolkit:?})\n", screen.name()));
     // what its form's open event did, as the toolkit's push ran it: at once, on the pusher's lock, before its row's
     // music (`UIManager::Push` opened the form, then activated it)
@@ -670,6 +670,7 @@ fn pop_screen(activate_below: bool) -> bool {
     let toolkit = toolkit_stack();
     match mailbox(|m| m.nav.pop(&toolkit)) {
         Some(screen) => {
+            sync_top_covered();
             debug_out(&format!("iced: {} popped (screen stack)\n", screen.name()));
             // its form's close event (the toolkit's Pop closed the form)
             #[cfg(not(test))]
@@ -878,6 +879,100 @@ pub(crate) fn nav_top_form() -> Option<u32> {
     mailbox(|m| m.nav.top(&toolkit)).and_then(ScreenId::toolkit_form)
 }
 
+/// The toolkit's top form loses the manager's mouse pass (`UIManager::UpdateMouse`) while a model-backed screen
+/// covers it, as it did under a toolkit form pushed over it: its hover effects (the HUD's help strip, the world's
+/// pointer) stay as its deactivation left them.
+#[cfg(not(test))]
+fn sync_top_covered() {
+    debug_out("TRACE m
+");
+    let covered = nav_top_form().is_some();
+    if let Some(manager) = direct::manager(ui_manager()) {
+        debug_out("TRACE n
+");
+        manager.set_top_covered(covered);
+    }
+    debug_out("TRACE o
+");
+}
+
+#[cfg(test)]
+fn sync_top_covered() {}
+
+/// The main game form's control `ctl`'s index when it is one of that form's (the HUD's model is keyed by it).
+#[cfg(not(test))]
+fn main_game_control_index(ctl: Cpp) -> Option<u32> {
+    debug_out("TRACE a
+");
+    let (form, index) = direct::with_fields(ctl, |f| (f.mForm, f.mIndex))?;
+    debug_out("TRACE b
+");
+    if form.is_null() || form_id_of(form) != hud::FORM_MAIN_GAME {
+        return None;
+    }
+    debug_out("TRACE c
+");
+    if direct::control(form, index) != ctl {
+        return None;
+    }
+    debug_out("TRACE d
+");
+    Some(index)
+}
+
+/// A label's text written (set, appended, cleared): when it is the main game form's, its line 0 as the toolkit laid it
+/// out goes on the HUD's model.
+#[cfg(not(test))]
+pub(crate) fn hud_label_written(ctl: Cpp) {
+    let Some(index) = main_game_control_index(ctl) else { return };
+    let line = String::from_utf8_lossy(&crate::screens::hud_direct::label_text(ctl)).into_owned();
+    debug_out("TRACE e
+");
+    mailbox(|m| m.hud.set_label(index, line));
+    debug_out("TRACE f
+");
+}
+
+/// A status bar of the main game form written by the status box (its range, value, value labels or enabled flag):
+/// its state as the toolkit clamped it goes on the HUD's model.
+#[cfg(not(test))]
+pub(crate) fn hud_bar_written(ctl: Cpp) {
+    let Some(index) = main_game_control_index(ctl) else { return };
+    debug_out("TRACE g
+");
+    let bar = bridge::hud::bar_model(ctl);
+    debug_out("TRACE h
+");
+    mailbox(|m| m.hud.set_bar(index, bar));
+    debug_out("TRACE i
+");
+}
+
+/// A command button's or the portrait's face written (its object, availability, icon or count): it goes on the HUD's
+/// model when the control is the main game form's.
+#[cfg(not(test))]
+pub(crate) fn hud_button_written(ctl: Cpp) {
+    let Some(index) = main_game_control_index(ctl) else { return };
+    debug_out("TRACE j
+");
+    if let Some(button) = bridge::hud::button_model(index, ctl) {
+        debug_out("TRACE k
+");
+        mailbox(|m| m.hud.set_button(index, button));
+    }
+    debug_out("TRACE l
+");
+}
+
+#[cfg(test)]
+pub(crate) fn hud_button_written(_ctl: ee_ui::direct::Cpp) {}
+
+#[cfg(test)]
+pub(crate) fn hud_label_written(_ctl: ee_ui::direct::Cpp) {}
+
+#[cfg(test)]
+pub(crate) fn hud_bar_written(_ctl: ee_ui::direct::Cpp) {}
+
 /// The fixture's `stack` line: the toolkit's stacked form ids (`toolkit`) with each model-backed screen's form id
 /// where it was pushed.
 pub(crate) fn fixture_stack(toolkit: &[u32]) -> Vec<u32> {
@@ -943,6 +1038,8 @@ fn pump_pass() {
         let drawn =
             ALL_SCREENS.into_iter().filter(|s| s.is_enabled() && (*s != ScreenId::EditorSubscreens || ids.contains(s)));
         ee_ui::iced_forms::replace(iced_drawn_forms(drawn, &toolkit_drawn));
+        // (a toolkit form pushed or popped since: whether the toolkit's top is covered)
+        sync_top_covered();
         // the fixture's iclick / itype name the screen's form: a lobby screen stands in for the lobby's own window (its
         // stack entry carries the toolkit's form under the lobby), so it names its own
         let top_form = stack.last().map_or(0, |&(screen, form)| {
@@ -988,8 +1085,7 @@ fn pump_pass() {
             m.focusable_bounds.clear();
         }
         if !ids.contains(&ScreenId::Hud) && was.contains(&ScreenId::Hud) {
-            m.hud_box_visuals = HudBoxVisuals::default();
-            m.hud_icon_bar = hud::UnitIconBarSnapshot::default();
+            m.hud = hud_model::HudModel::default();
         }
         if ids.is_empty() {
             m.sound_cache.clear();

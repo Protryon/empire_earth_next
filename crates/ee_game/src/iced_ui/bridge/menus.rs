@@ -21,7 +21,7 @@ use super::dialogs::read_modal_dialog_snapshot;
 #[cfg(not(test))]
 use super::editor::{read_editor_subscreens_snapshot, read_editor_triggers_snapshot, read_scenario_editor_snapshot};
 #[cfg(not(test))]
-use super::hud::read_hud_snapshot;
+use super::hud::{open_hud_snapshot, read_hud_snapshot};
 #[cfg(not(test))]
 use super::setup::{read_civ_builder_snapshot, read_civ_choice_snapshot, read_random_map_snapshot};
 
@@ -73,7 +73,7 @@ pub(crate) fn read_opened(screen: ScreenId, form: Cpp) -> OpenedTexts {
             OpenedTexts::CivBuilder(Box::new(read_civ_builder_snapshot(form_id_of(form))))
         }
         ScreenId::Hud => {
-            let snap = read_hud_snapshot(form);
+            let snap = open_hud_snapshot(form);
             OpenedTexts::Hud(Box::new(snap))
         }
         ScreenId::SaveGame => {

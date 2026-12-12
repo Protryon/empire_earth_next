@@ -1,7 +1,7 @@
 //! Unit tests (Levels 1–3) for the iced in-game chat log dialog (form 29, `chat_log_form`).
 
 use super::*;
-use iced_core::{Settings, Theme};
+use iced_core::{Point, Settings, Theme};
 use iced_test::simulator::Simulator;
 
 type Cpu = iced_tiny_skia::Renderer;
@@ -169,6 +169,28 @@ fn close_button_clicks_to_close_message_and_probe_matches() {
     assert_eq!(found[0].key, "close");
     assert_eq!(found[0].label, "Close");
     assert_eq!(found[0].bounds, close_button_rect(SIZE));
+}
+
+/// A press outside the form's rectangle closes the log (`EE_SCREENS_CL_MOUSE_PRESSED`); one inside it does nothing.
+#[test]
+fn a_press_outside_the_form_closes_the_log() {
+    theme::load_test_fonts();
+    let s = ChatLogDialog::new(Assets::synthetic(), texts_with_messages());
+    let panel = theme::scale_frac_rect(PANEL_RECT, SIZE);
+    let mut ui = simulator(&s);
+    // inside the panel, off the close button: the form keeps the press
+    let inside = Point::new(panel.x + 20.0, panel.y + panel.height * 0.5);
+    ui.point_at(inside);
+    ui.simulate(ee_iced::events::click_at(inside));
+    // below the panel: outside the form
+    let outside = Point::new(SIZE.width * 0.5, panel.y + panel.height + 40.0);
+    ui.point_at(outside);
+    ui.simulate(ee_iced::events::click_at(outside));
+    let msgs: Vec<Message> = ui.into_messages().collect();
+    assert_eq!(msgs, vec![Message::PressedOutside]);
+
+    let mut s = s;
+    assert_eq!(s.update(Message::PressedOutside), Some(EE_SCREENS_CL_CLOSE));
 }
 
 #[test]

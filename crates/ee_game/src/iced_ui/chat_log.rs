@@ -4,7 +4,7 @@
 
 use ee_iced::{Element, FlatButton, PanelSkin, SkinnedPanel, UiRenderer};
 use iced_core::{Border, Color, Length, Rectangle, Size};
-use iced_widget::{container, scrollable, Space, Stack};
+use iced_widget::{container, mouse_area, opaque, scrollable, Space, Stack};
 
 use super::theme::{self, DESIGN};
 use super::toolkit_text::{self, Align, FontCache, TextLayout};
@@ -30,6 +30,9 @@ const IDS_NO_CHAT_MESSAGES: u32 = 31707;
 pub enum Message {
     /// Close button pressed (dispatches `EE_SCREENS_CL_CLOSE`).
     Close,
+    /// A mouse button pressed outside the dialog (form 29's rectangle): the form's mouse press events (19, 20) ran
+    /// `EE_SCREENS_CL_MOUSE_PRESSED`, which closes the log when the mouse is not inside the form.
+    PressedOutside,
 }
 
 /// Snapshot of localized strings and the log's lines when form 29 opens.
@@ -140,10 +143,11 @@ impl ChatLogDialog {
         self.texts = texts;
     }
 
-    /// Processes a widget message; returns `Some(EE_SCREENS_CL_CLOSE)` when Close is clicked.
+    /// Processes a widget message; returns `Some(EE_SCREENS_CL_CLOSE)` when Close is clicked or a mouse button is
+    /// pressed outside the dialog.
     pub fn update(&mut self, message: Message) -> Option<u32> {
         match message {
-            Message::Close => Some(EE_SCREENS_CL_CLOSE),
+            Message::Close | Message::PressedOutside => Some(EE_SCREENS_CL_CLOSE),
         }
     }
 
@@ -154,8 +158,17 @@ impl ChatLogDialog {
         let (psx, psy) = (size.width / 800.0, size.height / 600.0);
         let mut layers: Vec<Element<'_, Message, R>> = Vec::new();
 
-        // Olive-brown translucent panel fill (`dbuiback.csv` row 146: rgb(75,75,35), op 0.75) + ornate silver frame
+        // A press outside the form closes the log (`EE_SCREENS_CL_MOUSE_PRESSED`): the whole screen under the dialog
+        // takes the presses, and the form's rectangle (the panel's) keeps its own
+        let outside = mouse_area(Space::new().width(Length::Fill).height(Length::Fill))
+            .on_press(Message::PressedOutside)
+            .on_right_press(Message::PressedOutside);
+        layers.push(outside.into());
         let pr = theme::scale_frac_rect(PANEL_RECT, size);
+        let inside = opaque(Space::new().width(Length::Fill).height(Length::Fill));
+        layers.push(theme::place(inside, pr.x, pr.y, Length::Fixed(pr.width), Length::Fixed(pr.height)));
+
+        // Olive-brown translucent panel fill (`dbuiback.csv` row 146: rgb(75,75,35), op 0.75) + ornate silver frame
         let fill = container(Space::new().width(Length::Fill).height(Length::Fill))
             .width(Length::Fill)
             .height(Length::Fill)
