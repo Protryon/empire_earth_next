@@ -1,9 +1,6 @@
 use super::*;
-use crate::lobbydlg::{
-    slot_name, EeWonLobbyDlgCall, EeWonLobbyDlgKind, EeWonLobbyDlgOp, EeWonLobbyDlgSlot, LobbyDlgRef,
-};
+use crate::lobbydlg::{find_trace, EeWonLobbyDlgCall, EeWonLobbyDlgKind, EeWonLobbyDlgOp, LobbyDlgRef};
 use std::cell::RefCell;
-use std::ffi::CStr;
 
 // ---- the golden replay: golden_dlglogic.txt, recorded by tests/won/won_dlglogic_test.cpp over the original
 // statements. "logic" sequences drive a DialogLogic object, "kind" sequences a Status or OkCancel dialog. Every op
@@ -129,38 +126,21 @@ fn logic_host(_logic: *mut c_void, op: EeWonDlgLogicOp, a: isize, b: isize, c: i
 
 fn dlg_call_of(n: isize) -> EeWonLobbyDlgCall {
     use EeWonLobbyDlgCall as C;
-    [
-        C::Init,
-        C::Event,
-        C::Reset,
-        C::Slot,
-        C::CheckInput,
-        C::UpdatePasswordVisibility,
-        C::SetPort,
-        C::SetGamePort,
-        C::GetPort,
-        C::SetGameType,
-        C::GetGame,
-        C::GetPassword,
-        C::ApplyToServer,
-        C::NumSeconds,
-        C::Field,
-        C::SetText,
-        C::SetStatus,
-        C::SetStartTick,
-    ][n as usize - 1]
+    match n {
+        1 => C::Init,
+        2 => C::Event,
+        4 => C::Slot,
+        15 => C::Field,
+        16 => C::SetText,
+        17 => C::SetStatus,
+        18 => C::SetStartTick,
+        _ => panic!("unexpected recorded dialog call {n}"),
+    }
 }
 
 fn dlg_host(_dialog: *mut c_void, op: EeWonLobbyDlgOp, a: isize, b: isize, c: isize) -> isize {
-    let made = if op == EeWonLobbyDlgOp::Find {
-        // SAFETY: a Find's b is a slot of the table
-        let slot = unsafe { &*(b as *const EeWonLobbyDlgSlot) };
-        // SAFETY: static C strings
-        let file = unsafe { CStr::from_ptr(slot.file) }.to_str().unwrap();
-        format!("op {} {} {} {} {} {}", op as u32, a, slot_name(slot), file, slot.line, slot.ty as u32)
-    } else {
-        format!("op {} {} {} {}", op as u32, a, b, c)
-    };
+    let made =
+        if op == EeWonLobbyDlgOp::Find { find_trace(a, b, c) } else { format!("op {} {} {} {}", op as u32, a, b, c) };
     let Some(line) = next_line() else {
         fail(format!("op past the end: {made}"));
         return 0;
@@ -209,12 +189,12 @@ fn replay_dialog(kind: EeWonLobbyDlgKind, body: Vec<&'static str>) {
             "call" => {
                 let n = nums(&t[1..]);
                 let call = dlg_call_of(n[0]);
-                let c = if call == EeWonLobbyDlgCall::SetText && kind == EeWonLobbyDlgKind::OkCancel {
-                    BUTTONS.as_ptr() as isize
+                let r = if call == EeWonLobbyDlgCall::SetText && kind == EeWonLobbyDlgKind::OkCancel {
+                    dlg.ok_cancel_set_text(n[1], n[2], BUTTONS[0], BUTTONS[1]);
+                    0
                 } else {
-                    n[3]
+                    dlg.call(call, n[1], n[2], n[3])
                 };
-                let r = dlg.call(call, n[1], n[2], c);
                 let ret = next_line().unwrap_or("-");
                 if ret != format!("ret {r}") {
                     fail(format!("{line}: expected '{ret}', the Rust returned {r}"));
