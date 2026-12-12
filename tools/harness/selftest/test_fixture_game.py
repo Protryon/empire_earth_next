@@ -156,6 +156,20 @@ class FixtureRoutes(unittest.TestCase):
         clicks = [c.args for c in pointer.call_args_list if c.args[-1] == 'lclick']
         self.assertEqual(clicks, [(g, fg.GAME, 0.44, 0.47, 'lclick')])
 
+    def test_editor_world_pointer_restored_after_players_and_hide_ui(self):
+        form = fg.EDITOR_FORMS[0]
+        for tab, key, pointer, expected in (
+                (4, 'se_tab_triggers', None, '640 480'),
+                (1, 'se_tab_elevation', None, '640 480'),
+                (3, 'se_tab_units', (851, 728), '851 728')):
+            with self.subTest(tab=tab), patch.object(fg.time, 'sleep'):
+                g = game(state(form, key), dict(state(form, command=7), editor_tab=tab), state(form, command=7))
+                g.state.return_value = dict(window=(1280, 960))
+                g.pointer_at = (900, 420)
+                fg.editor_tab(g, {}, form, tab, (key,), key, pointer=pointer)
+                self.assertEqual([c.args[0] for c in g.command.call_args_list],
+                                 [f'iclick {form} 0', f'pointer {form} {expected} 0'])
+
     def test_editor_tab_records_the_visible_subscreen_button(self):
         form = fg.EDITOR_FORMS[0]
         g = game(state(form, 'esub_tab_map'), dict(state(form, command=7), editor_tab=0))

@@ -1236,11 +1236,16 @@ def editor_pointer_back(g, form, what, at=None):
     g.wait(lambda s: s['command'] >= seq, f'{what}: the pointer back', 30)
 
 
-def editor_tab(g, coverage, form, tab, keys, what):
+def editor_tab(g, coverage, form, tab, keys, what, *, pointer=None):
     """The shell and the sub-dialog can expose different keys for the same tab."""
     seq = click_widget(g, coverage, form, keys, what, 30)
     g.wait(lambda s: s['command'] >= seq and s.get('editor_tab') == tab, what, 30)
-    editor_pointer_back(g, form, what)
+    # Triggers and Elevation originally showed the world pointer at window center.
+    # Avoid carrying the later Players edits or the Hide UI checkbox into those views.
+    if tab in (4, 1):
+        width, height = g.state().get('window') or (1024, 768)
+        pointer = (width // 2, height // 2)
+    editor_pointer_back(g, form, what, pointer)
     time.sleep(2)
 
 
@@ -1542,9 +1547,11 @@ def iced_tour(g, a, summary):
     editor_toggle_hide_ui(g, cov, form, 'editor-hidden-ui off')
     editor_tab(g, cov, form, 2, ('se_tab_terrain',), 'editor-terrain-tab')
     ms('editor-terrain-tab', form, differ=prev_trig)
+    # Units and Map, like Terrain, have the pointer back on the checkbox.
+    terrain_pointer = g.pointer_at
     editor_tab(g, cov, form, 1, ('se_tab_elevation',), 'editor-elevation-tab')
     ms('editor-elevation-tab', form, differ='editor-terrain-tab')
-    editor_tab(g, cov, form, 3, ('se_tab_units',), 'editor-units-tab')
+    editor_tab(g, cov, form, 3, ('se_tab_units',), 'editor-units-tab', pointer=terrain_pointer)
     ms('editor-units-tab', form, differ='editor-elevation-tab')
     editor_tab(g, cov, form, 0, ('se_tab_map', 'esub_tab_map'), 'editor-map-tab')
     editor_step(g, form, 'blank 40 40 3')
