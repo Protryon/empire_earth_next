@@ -1,4 +1,4 @@
-//! Game-owned events shared by forms, keyboard bindings and queued editor actions.
+//! Game-owned events for keyboard bindings and queued editor actions.
 use core::{any::Any, ffi::c_void};
 use std::sync::Arc;
 
@@ -56,58 +56,6 @@ pub(crate) unsafe fn process(rec: *mut c_void, form: *mut c_void, entity: *mut c
     unsafe { handler.process(form, entity) }
 }
 
-/// Event slots on the two world forms, indexed by their existing lifecycle
-/// and pointer bindings. A callback can synchronously replace its own slot.
-#[derive(Default, Debug)]
-pub(crate) struct FormEvents(std::sync::Mutex<[usize; 17]>);
-
-impl FormEvents {
-    pub(crate) fn set(&self, index: usize, event: usize) {
-        let previous = {
-            let mut slots = self.0.lock().unwrap_or_else(|e| e.into_inner());
-            let Some(slot) = slots.get_mut(index) else { return };
-            if *slot == event {
-                return;
-            }
-            if event != 0 {
-                super::obj_direct::ref_reference(event);
-            }
-            core::mem::replace(slot, event)
-        };
-        if previous != 0 {
-            super::obj_direct::ref_release(previous);
-        }
-    }
-
-    #[cfg(test)]
-    pub(crate) fn get(&self, index: usize) -> usize {
-        self.0.lock().unwrap_or_else(|e| e.into_inner()).get(index).copied().unwrap_or_default()
-    }
-
-    pub(crate) fn fire(&self, index: usize, form: usize) -> Option<i32> {
-        let handler = {
-            let slots = self.0.lock().unwrap_or_else(|e| e.into_inner());
-            let event = *slots.get(index)?;
-            if event == 0 {
-                return None;
-            }
-            Arc::clone(&crate::gamecpp::records::ui_event(event).handler)
-        };
-        // SAFETY: a form fires its own event without an originating control.
-        Some(unsafe { handler.process(form as *mut c_void, core::ptr::null_mut()) })
-    }
-}
-
-impl Drop for FormEvents {
-    fn drop(&mut self) {
-        for &event in self.0.get_mut().unwrap_or_else(|e| e.into_inner()).iter() {
-            if event != 0 {
-                super::obj_direct::ref_release(event);
-            }
-        }
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -127,49 +75,6 @@ mod tests {
             assert!(!self.0.load(std::sync::atomic::Ordering::SeqCst));
             73
         }
-    }
-
-    #[test]
-    fn a_form_event_can_clear_its_own_slot() {
-        use std::sync::{
-            atomic::{AtomicBool, Ordering::SeqCst},
-            Weak,
-        };
-        #[derive(Debug)]
-        struct ClearSlot(Weak<FormEvents>, Arc<AtomicBool>);
-        impl Event for ClearSlot {
-            unsafe fn process(&self, form: *mut c_void, entity: *mut c_void) -> i32 {
-                assert_eq!(form.addr(), 7);
-                assert!(entity.is_null());
-                self.0.upgrade().unwrap().set(0, 0);
-                assert!(!self.1.load(SeqCst));
-                42
-            }
-        }
-        impl Drop for ClearSlot {
-            fn drop(&mut self) {
-                self.1.store(true, SeqCst);
-            }
-        }
-
-        let slots = Arc::new(FormEvents::default());
-        let dropped = Arc::new(AtomicBool::new(false));
-        let event = event_new(3, 42, ClearSlot(Arc::downgrade(&slots), dropped.clone())) as usize;
-        slots.set(0, event);
-        crate::screens::obj_direct::ref_release(event);
-        slots.set(0, event);
-        assert_eq!(slots.get(0), event);
-        assert_eq!(slots.fire(0, 7), Some(42));
-        assert!(dropped.load(SeqCst));
-        assert_eq!(slots.fire(0, 7), None);
-
-        let probe = Probe::default();
-        let dropped = probe.0.clone();
-        let event = event_new(3, 42, probe) as usize;
-        slots.set(16, event);
-        crate::screens::obj_direct::ref_release(event);
-        drop(slots);
-        assert!(dropped.load(SeqCst));
     }
 
     #[test]
