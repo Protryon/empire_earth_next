@@ -18,8 +18,6 @@
 use ee_sim::records::{EeRtsWorldFields, EeWorldFields};
 use ee_sim::world::{ClassView, GroupView, PlayerView, UnitView, WorldRead};
 use ee_ui::direct;
-use ee_ui::formobj::EeUiFormCall;
-use ee_ui::groupobj::EeUiEntityGroupCall;
 
 use ee_base::math::types::Ge3DPoint;
 
@@ -518,19 +516,16 @@ pub(crate) fn main_form_toolkit(form: direct::Cpp, op: u32, a: i64, b: i64) -> O
     })
 }
 
-/// The main game form is needed only when closing the behaviour and formation panels.
+/// Main panel visibility lives in the HUD model.
 #[cfg_attr(test, allow(dead_code))]
-pub(crate) fn main_group_toolkit(main: impl FnOnce() -> direct::Cpp, op: u32, a: i64, b: i64) -> Option<i64> {
+pub(crate) fn main_group_visibility(op: u32, a: i64, b: i64) -> Option<i64> {
     match op {
         EE_SCREENS_MGR_OP_SET_MODE => crate::iced_ui::hud_model::record_visible(a as u32, b == 1),
         EE_SCREENS_MGR_OP_PANELS_OFF => {
             // the behaviours' (9, background 0x97) and the formations' (8, 0x98) panels closed
-            let form = main();
             for (group, bg) in [(9, 0x97), (8, 0x98)] {
-                let g = direct::form_call(form, EeUiFormCall::EntityGroup, group, 0) as direct::Cpp;
-                direct::group_call(g, EeUiEntityGroupCall::Disable, 0);
-                crate::iced_ui::hud_model::record_group(group as u32, false);
-                crate::iced_ui::hud_model::record_background(bg as u32, false);
+                crate::iced_ui::hud_model::record_group(group, false);
+                crate::iced_ui::hud_model::record_background(bg, false);
             }
         }
         _ => return None,

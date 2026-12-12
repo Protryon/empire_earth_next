@@ -10,7 +10,6 @@ use core::ffi::{c_char, c_void};
 use ee_base::ustring::ee_uwstring_assign_text;
 use ee_ui::direct::{self, Cpp};
 use ee_ui::formobj::EeUiFormCall;
-use ee_ui::groupobj::EeUiEntityGroupCall;
 use ee_ui::managerobj::EeUiManagerCall;
 
 use crate::screens::main_form::*;
@@ -221,9 +220,6 @@ pub(crate) unsafe fn main_form(
             0
         }
         EE_SCREENS_MF_OP_ENTITY_GROUP => {
-            let g = direct::form_call(form, EeUiFormCall::EntityGroup, a as isize, 0) as Cpp;
-            let call = if b != 0 { EeUiEntityGroupCall::Enable } else { EeUiEntityGroupCall::Disable };
-            direct::group_call(g, call, 0);
             crate::iced_ui::hud_model::record_group(a as u32, b != 0);
             0
         }

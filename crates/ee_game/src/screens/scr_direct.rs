@@ -16,7 +16,6 @@ use core::ffi::c_void;
 
 use ee_ui::direct::{self, Cpp as UiCpp};
 use ee_ui::formobj::EeUiFormCall;
-use ee_ui::groupobj::EeUiEntityGroupCall;
 
 use crate::screens::game_cpp::{EeScreensShimOut, EeScreensShimText};
 use crate::screens::ui_ids::EEFormID;
@@ -126,10 +125,9 @@ pub(crate) fn civf_in_scenario_editor() -> bool {
     ui_objects::manager().is_some_and(|m| unsafe { (*m).mInScenarioEditor })
 }
 
-/// `gUIManager->GetMainGameForm()->GetEntityGroup(group)->Disable()`.
+/// Hide the formation controls when a new formation is selected.
 pub(crate) fn main_form_group_disable(group: u32) {
-    let g = direct::form_call(main_form(), EeUiFormCall::EntityGroup, group as u32 as isize, 0);
-    direct::group_call(g as UiCpp, EeUiEntityGroupCall::Disable, 0);
+    crate::iced_ui::hud_model::record_group(group, false);
 }
 
 /// Update the formation panel in the HUD model.

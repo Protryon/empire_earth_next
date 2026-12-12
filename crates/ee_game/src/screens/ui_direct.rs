@@ -11,8 +11,6 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use crate::screens::uit_globals::sound_manager;
 use ee_audio::sound::managerobj as sound;
 use ee_ui::direct;
-use ee_ui::formobj::EeUiFormCall;
-use ee_ui::groupobj::EeUiEntityGroupCall;
 
 use crate::screens::main_form::*;
 use crate::screens::ui_objects;
@@ -41,9 +39,6 @@ pub(crate) fn main_form(op: u32, a: i64, b: i64) -> Option<i64> {
             crate::screens::main_form_fields::record(main()).map_or(0, |r| unsafe { (*r).mUIState } as i64)
         }
         EE_SCREENS_MF_OP_MAIN_ENTITY_GROUP => {
-            let g = direct::form_call(main(), EeUiFormCall::EntityGroup, a as isize, 0) as direct::Cpp;
-            let call = if b != 0 { EeUiEntityGroupCall::Enable } else { EeUiEntityGroupCall::Disable };
-            direct::group_call(g, call, 0);
             crate::iced_ui::hud_model::record_group(a as u32, b != 0);
             0
         }
@@ -128,9 +123,6 @@ pub(crate) fn screens(op: u32, a: u32, b: u32) -> Option<u32> {
         }
         EE_SCREENS_GAME_MG_CLOSE_BEHAVIORS => {
             // the behaviours' panel (entity group 9, background 0x97) closed
-            let form = main();
-            let g = direct::form_call(form, EeUiFormCall::EntityGroup, 9, 0) as direct::Cpp;
-            direct::group_call(g, EeUiEntityGroupCall::Disable, 0);
             crate::iced_ui::hud_model::record_group(9, false);
             crate::iced_ui::hud_model::record_background(0x97, false);
         }

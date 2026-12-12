@@ -273,7 +273,19 @@ fn hud_layout_matches_the_game_tables_and_preserves_individual_visibility_across
     assert!(!model.visible(ctl(228)));
     model.shown.insert(78, true);
     assert!(model.visible(ctl(78)));
+    assert!(model.group_enabled(1));
+    for group in [2, 8, 9] {
+        assert!(!model.group_enabled(group));
+        let mut item = ctl(78).clone();
+        item.group = group;
+        assert!(!model.visible(&item));
+        model.groups.insert(group, true);
+        assert!(model.visible(&item));
+        model.groups.insert(group, false);
+        assert!(!model.visible(&item));
+    }
     model.groups.insert(1, false);
+    assert!(!model.group_enabled(1));
     assert!(!model.visible(ctl(78)));
     model.groups.insert(1, true);
     assert!(model.visible(ctl(78)));

@@ -43,7 +43,7 @@ impl GroupHost for Host {
             super::hud_shortcuts::live::clear(self.form(0), a as usize);
             return 0;
         }
-        if let Some(r) = crate::screens::hud_views::main_group_toolkit(|| self.form(1), op, a, b) {
+        if let Some(r) = crate::screens::hud_views::main_group_visibility(op, a, b) {
             return r;
         }
         if let Some(r) = crate::screens::hud_direct::main_group(op, a, b) {

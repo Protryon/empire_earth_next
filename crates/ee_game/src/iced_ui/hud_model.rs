@@ -93,6 +93,11 @@ pub(crate) fn record_group(group: u32, enabled: bool) {
     super::mailbox::mailbox(|m| m.hud.groups.insert(group, enabled));
 }
 
+#[cfg(not(test))]
+pub(crate) fn group_enabled(group: u32) -> bool {
+    super::mailbox::mailbox(|m| m.hud.group_enabled(group))
+}
+
 pub(crate) fn record_background(id: u32, shown: bool) {
     super::mailbox::mailbox(|m| m.hud.backgrounds.insert(id, shown));
 }
@@ -444,6 +449,10 @@ impl HudModel {
         }
     }
 
+    fn group_enabled(&self, group: u32) -> bool {
+        self.groups.get(&group).copied().unwrap_or(!matches!(group, 2 | 8 | 9))
+    }
+
     pub(crate) fn visible(&self, ctl: &super::hud::ControlDef) -> bool {
         if let Some(slot) = chat::slot(ctl.index) {
             return self.chat.lines[slot].expires > ee_base::plat_core::time::PlatTimeMilliseconds64()
@@ -453,8 +462,7 @@ impl HudModel {
             // The hover strip is inserted by HudScreen only while resting on a button.
             return false;
         }
-        self.shown.get(&ctl.index).copied().unwrap_or(ctl.default_visible)
-            && self.groups.get(&ctl.group).copied().unwrap_or(!matches!(ctl.group, 2 | 8 | 9))
+        self.shown.get(&ctl.index).copied().unwrap_or(ctl.default_visible) && self.group_enabled(ctl.group)
     }
 
     pub(crate) fn background_visible(&self, bg: &super::hud::BgDef) -> bool {

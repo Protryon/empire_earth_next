@@ -315,10 +315,9 @@ pub(crate) fn mf_tooltip_shadow(rec: usize) -> bool {
 pub(crate) fn mf_set_tooltip_shadow(rec: usize, value: bool) {
     form_call(rec, F::SetDrawToolTipShadow, value as isize, 0);
 }
-/// `GetEntityGroup(group)->GetIsEnabled()`.
-pub(crate) fn md_entity_enabled(rec: usize, group: i64) -> bool {
-    let g = form_call(rec, F::EntityGroup, group as u32 as isize, 0) as Cpp;
-    direct::group_call(g, ee_ui::groupobj::EeUiEntityGroupCall::IsEnabled, 0) != 0
+/// Mouse modes inspect the same panel visibility as the HUD renderer.
+pub(crate) fn md_entity_enabled(_rec: usize, group: i64) -> bool {
+    crate::iced_ui::hud_model::group_enabled(group as u32)
 }
 /// `AddHotKey(key, modifiers, the four events, group, always fire)`.
 #[allow(clippy::too_many_arguments)]
