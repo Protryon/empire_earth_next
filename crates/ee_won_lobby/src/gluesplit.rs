@@ -57,7 +57,7 @@ fn game_one(op: Op, a: isize, b: isize) -> Option<isize> {
             0
         }
         Op::ScreenHold => {
-            let ct = crate::gameprv::ee_won_lobby_get_container();
+            let ct = crate::gameprv::ee_won_lobby_root();
             if !ct.is_null() {
                 crate::hostops::rc(true, ct as isize);
             }

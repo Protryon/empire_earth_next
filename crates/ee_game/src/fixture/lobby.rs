@@ -278,6 +278,7 @@ fn won_dialog_kind_name(kind: Option<ee_won_lobby::lanview::LobbyDialogKind>) ->
     match kind {
         None => "none",
         Some(K::MessageBox) => "message_box",
+        Some(K::StartupError) => "startup_error",
         Some(K::YesNo) => "yes_no",
         Some(K::StatusWait { .. }) => "status_wait",
         Some(K::TermsOfUse) => "tou",
@@ -455,6 +456,7 @@ mod tests {
         assert_eq!(won_subview_name(false, false, false, false, false), "none");
         assert_eq!(won_dialog_kind_name(None), "none");
         assert_eq!(won_dialog_kind_name(Some(K::TermsOfUse)), "tou");
+        assert_eq!(won_dialog_kind_name(Some(K::StartupError)), "startup_error");
         assert_eq!(won_dialog_kind_name(Some(K::Credits)), "credits");
         assert_eq!(won_dialog_kind_name(Some(K::AddFriend)), "add_friend");
         assert_eq!(won_dialog_kind_name(Some(K::Password)), "password");

@@ -57,6 +57,10 @@ pub fn drive_lobby(event: Option<PumpedEvent<'_>>) {
 /// The screens iced shows while the WON lobby is up (see [`super::choose_stack`]).
 pub(in super::super) fn lobby_screens() -> Option<Vec<ScreenId>> {
     use ee_won_lobby::lanview::LobbyDialogKind;
+    // A failed initialization has no lobby singleton or base screen.
+    if ee_won_lobby::lanview::active_dialog_kind() == Some(LobbyDialogKind::StartupError) {
+        return Some(vec![ScreenId::WonDialogs]);
+    }
     let shown = crate::won_glue::ee_app_won_lobby_state(1) && ee_won_lobby::lanview::is_open();
     let state = shown.then(|| {
         let dlg = ee_won_lobby::lanview::active_dialog_kind();
@@ -260,6 +264,17 @@ impl won_dialogs::WonDialogsHost for LiveWonDialogsHost {
     fn active_dialog(&mut self) -> Option<won_dialogs::WonDialog> {
         let d = ee_won_lobby::lanview::active_dialog()?;
         Some(match d.kind {
+            ee_won_lobby::lanview::LobbyDialogKind::StartupError => {
+                let ok = ee_won_lobby::lobbystrings::strings()
+                    .get("LobbyGlobal", "OK")
+                    .filter(|s| !s.is_empty())
+                    .unwrap_or("Ok");
+                won_dialogs::WonDialog::StartupError(won_dialogs::StartupError {
+                    title: d.title,
+                    details: d.details,
+                    ok: ok.to_owned(),
+                })
+            }
             ee_won_lobby::lanview::LobbyDialogKind::MessageBox => {
                 won_dialogs::WonDialog::Error(won_dialogs::ErrorScreen::new(d.title, d.details, false))
             }

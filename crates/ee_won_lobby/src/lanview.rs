@@ -1373,6 +1373,8 @@ pub fn help_action(action: HelpAction) {
 /// Which kind of modal dialog `lobbyops.rs` / `logicshell.rs` is currently running on the UI thread.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum LobbyDialogKind {
+    /// Lobby initialization failed before any screens could be created.
+    StartupError,
     /// `Op::MessageBox | Op::MessageBoxRows` (OK-only message/error box).
     MessageBox,
     /// `Op::YesNo` (Yes/No confirmation dialog).

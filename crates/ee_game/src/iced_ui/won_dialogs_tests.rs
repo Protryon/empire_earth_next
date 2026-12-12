@@ -28,6 +28,17 @@ fn screen(dialog: WonDialog) -> WonDialogsScreen {
     WonDialogsScreen::new(Assets::synthetic(), english(), dialog)
 }
 
+#[test]
+fn initialization_error_is_dismissible_even_without_lobby_assets() {
+    let error = StartupError { title: "Lobby Error".into(), details: "Missing configuration".into(), ok: "Ok".into() };
+    let mut ui =
+        Simulator::<_, Theme, Cpu>::with_size(Settings::default(), SIZE_800X600, error.view::<Cpu>(SIZE_800X600));
+    ui.find("Lobby Error").expect("title");
+    ui.find("Missing configuration").expect("init error");
+    ui.click("Ok").expect("dismiss");
+    assert_eq!(ui.into_messages().collect::<Vec<_>>(), vec![Message::ErrorBack]);
+}
+
 fn sim(s: &WonDialogsScreen) -> Simulator<'_, Message, Theme, Cpu> {
     Simulator::with_size(Settings::default(), SIZE_800X600, s.view::<Cpu>(SIZE_800X600))
 }

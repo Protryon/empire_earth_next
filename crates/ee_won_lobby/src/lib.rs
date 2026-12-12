@@ -79,6 +79,7 @@ pub mod wonnet;
 pub use ee_won_net::cfgval; // (ee_won_net's since R6 WON lobby and network round 46)
 pub(crate) mod dlgsplit;
 pub(crate) mod eesplit;
+#[cfg(test)]
 pub(crate) mod errscreen;
 pub(crate) mod lobbyids;
 pub(crate) mod logicmgr;
