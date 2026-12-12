@@ -49,10 +49,7 @@ fn windows_link_setup() {
         println!("cargo:rustc-link-lib={lib}");
     }
     if std::env::var_os("CARGO_FEATURE_TEST_PROFILE").is_some() {
-        for sym in [
-            "EETestCommsRefresh",
-            "gEETestComms",
-        ] {
+        for sym in ["EETestCommsRefresh", "gEETestComms"] {
             println!("cargo:rustc-link-arg-bin=ee-aoc=/INCLUDE:{sym}");
         }
     }
