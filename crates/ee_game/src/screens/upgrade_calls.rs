@@ -57,10 +57,7 @@ pub(crate) fn call<C: Cpp + ?Sized>(c: &mut C, call: usize, op: u32, a: i64, b: 
             0
         }
         EE_SCREENS_UP_OP_HELP_LABEL => {
-            let label = c.up_help_label(call);
-            if label != 0 {
-                c.up_help_label_set(label, call);
-            }
+            c.up_help_label(call);
             0
         }
         EE_SCREENS_UP_OP_BG_OPACITY => {
@@ -119,7 +116,6 @@ mod tests {
     #[test]
     fn the_rest_are_one_call_or_a_choice() {
         let mut f = Fake::default();
-        f.answer("up_help_label", &[0, 0x50]);
         call(&mut f, CALL, EE_SCREENS_UP_OP_HELP_LABEL, 0, 0, 0);
         call(&mut f, CALL, EE_SCREENS_UP_OP_HELP_LABEL, 0, 0, 0);
         call(&mut f, CALL, EE_SCREENS_UP_OP_SOUND, 1, 0, 0);
@@ -128,7 +124,7 @@ mod tests {
         call(&mut f, CALL, EE_SCREENS_UP_OP_BORDER_OPACITY, 0, 0, 0);
         assert_eq!(
             f.calls(),
-            "up_help_label(32)\nup_help_label(32)\nup_help_label_set(80, 32)\nup_sound(1)\n\
+            "up_help_label(32)\nup_help_label(32)\nup_sound(1)\n\
              up_editor_complex(32)\nup_cost_factor(32, 5)\nup_border_opacity(32, 0.0)"
         );
         assert_eq!(call(&mut f, CALL, 0xffff, 0, 0, 0), None);

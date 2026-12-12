@@ -29,9 +29,6 @@ fn retired_settings_operations_stay_out_of_the_toolkit() {
     for o in [0x126, 0x127, 0x12a, 0x12c, 0x12d, 0x12f, 0x132] {
         assert_eq!(op(null_mut(), null_mut(), o, 1, 2, 3), None, "{o:#x}");
     }
-    // Form music and list append.
-    assert_eq!(put_text(null_mut(), 0x20, 0, b"x"), None);
-    assert_eq!(put_text(null_mut(), 0x2c, 0, b"x"), None);
 }
 
 #[test]
@@ -49,7 +46,6 @@ fn the_game_ops_go_to_the_host() {
     // The model-backed lobby checks its screen stack without consulting the toolkit.
     let visible = crate::screens::lobby_form::EE_SCREENS_OP_LE_FORM_VISIBLE;
     assert_eq!(op(null_mut(), null_mut(), visible, crate::iced_ui::FORM_RANDOM_MAP, 0, 0), None);
-    assert_eq!(put_text(p(0x6100), EE_SCREENS_TEXT_QUESTION, 0, b"x"), None);
 }
 
 #[test]
@@ -62,15 +58,16 @@ fn checkbox_and_radio_operations_are_model_only() {
 #[test]
 fn unknown_controls_answer_as_missing_ones() {
     let f = p(0x6300);
-    for o in [EE_SCREENS_OP_CONTROL_ID, EE_SCREENS_OP_LABEL_LINE_COUNT, EE_SCREENS_OP_SHOW, EE_SCREENS_OP_PUSH] {
+    for o in [EE_SCREENS_OP_CONTROL_ID, EE_SCREENS_OP_SHOW, EE_SCREENS_OP_PUSH] {
         assert_eq!(op(f, p(0x6400), o, 1, 1, 1), Some(0), "{o:#x}");
+    }
+    for o in [0x182, 0x183, 0x184] {
+        assert_eq!(op(f, null_mut(), o, 1, 0, 0), None);
     }
     // no current form and no such form: equal, as the C++'s two NULLs
     assert_eq!(op(f, null_mut(), EE_SCREENS_OP_CURRENT_FORM_IS, crate::iced_ui::FORM_MAIN_GAME, 0, 0), Some(1));
     // A model-backed screen never has a toolkit handle. An empty manager must not make it current.
     assert_eq!(op(f, null_mut(), EE_SCREENS_OP_CURRENT_FORM_IS, crate::iced_ui::FORM_PAUSE_MENU, 0, 0), Some(0));
-    assert_eq!(put_text(f, EE_SCREENS_TEXT_EDIT, 2, b"new"), None);
-    assert_eq!(put_text(f, EE_SCREENS_TEXT_LABEL, 2, b"x"), Some(0));
 }
 
 unsafe fn quiet(_: *mut c_void, _: ee_ui::obj::EeUiOp, _: isize, _: isize, _: isize, _: isize, _: *mut f32) -> isize {

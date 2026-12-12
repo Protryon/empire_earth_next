@@ -452,8 +452,6 @@ mod polls {
         poll => |q, _b| t::ee_time_poll_poll(q) as isize;
         start => |q, _b| { t::ee_time_poll_start(q); 0 };
         stop => |q, _b| { t::ee_time_poll_stop(q); 0 };
-        pause => |q, _b| { t::ee_time_poll_pause(q); 0 };
-        resume => |q, _b| { t::ee_time_poll_resume(q); 0 };
         set_delay => |q, b| { t::ee_time_poll_set_time_delay(q, b as u32); 0 };
     }
 
@@ -506,14 +504,6 @@ mod own {
         // SAFETY: the contract (the class's one member)
         unsafe { *(a as *const *mut EeGeText) }
     }
-    /// `((GEFont*)font)->GetHeight()`.
-    ///
-    /// # Safety
-    /// `font` is a live `GEFont`.
-    unsafe fn height(font: usize) -> isize {
-        // SAFETY: the contract
-        unsafe { ge::ee_ge_font_value(ee_render::ge::cppobj::counted(font), ge::EeGeFontValue::Height) as isize }
-    }
     /// # Safety
     /// `f` holds three floats; `t` a live text.
     unsafe fn set_fg_color(t: isize, f: &[f32]) -> isize {
@@ -548,15 +538,6 @@ mod own {
         text_length => |a, b, f| ee_base::ustring::ee_uwstring_length(ee_render::ge::cppobj::wstr(ge::ee_ge_text_string(text(a)) as usize)) as isize;
         /// `a->SetText(*(const UWideString*)b)`.
         text_set_text => |a, b, f| { ge::ee_ge_text_set_text(text(a), b as *const c_void); 0 };
-        /// `a->SetText(UWideString((const char*)b))`.
-        text_set_bytes => |a, b, f| {
-            let w = ee_base::ustring::ee_uwstring_new_text(b as *const core::ffi::c_char);
-            ge::ee_ge_text_set_text(text(a), &w as *const _ as *const c_void);
-            ee_base::ustring::ee_uwstring_delete(w);
-            0
-        };
-        /// `a->GetFont()->GetHeight()`.
-        text_font_height => |a, b, f| height(ge::ee_ge_text_font(text(a)) as usize);
         /// A wide string's length.
         string_length => |a, b, f| ee_base::ustring::ee_uwstring_length(ee_render::ge::cppobj::wstr(a as usize)) as isize;
     }

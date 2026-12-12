@@ -86,8 +86,10 @@ pub const EE_SCREENS_UP_OP_CONTAINS: u32 = 35;
 /// Releases the captured mouse.
 pub const EE_SCREENS_UP_OP_RELEASE_MOUSE: u32 = 36;
 /// -> whether the button has a cost label whose text differs from the out text.
+#[cfg(test)]
 pub const EE_SCREENS_UP_OP_COST_DIFFERS: u32 = 37;
 /// The cost label's text = the out text.
+#[cfg(test)]
 pub const EE_SCREENS_UP_OP_COST_SET: u32 = 38;
 /// `SetDirty(true)`.
 pub const EE_SCREENS_UP_OP_DIRTY: u32 = 39;
@@ -351,6 +353,7 @@ pub fn mouse_r_up<H: UpgradeHost + ?Sized>(h: &mut H) -> i64 {
 
 /// `UpdateCost` (the out text is the new cost): the cost label's text when it changed; when the greyed-out state
 /// changed, the button's tint and border (none when greyed out), dirty.
+#[cfg(test)]
 pub fn update_cost<H: UpgradeHost + ?Sized>(h: &mut H) {
     if op(h, EE_SCREENS_UP_OP_COST_DIFFERS, 0) != 0 {
         op(h, EE_SCREENS_UP_OP_COST_SET, 0);

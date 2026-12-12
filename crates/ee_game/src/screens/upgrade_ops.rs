@@ -74,11 +74,6 @@ pub(crate) fn op<C: Cpp + ?Sized>(c: &mut C, call: usize, op: u32, a: i64, b: i6
             c.upx_release_mouse(call, a, b);
             0
         }
-        EE_SCREENS_UP_OP_COST_DIFFERS => c.upx_cost_differs(call, a, b),
-        EE_SCREENS_UP_OP_COST_SET => {
-            c.upx_cost_set(call, a, b);
-            0
-        }
         EE_SCREENS_UP_OP_DIRTY => {
             c.upx_dirty(call, a, b);
             0

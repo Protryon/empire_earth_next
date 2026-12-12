@@ -489,9 +489,6 @@ impl Form {
                 _ => {}
             }
         }
-        if let Some(r) = crate::screens::toolkit::put_text(self.0, which, arg, text) {
-            return r;
-        }
         if let Some(r) =
             crate::screens::game_texts::put(&mut crate::screens::game_cpp::Ffi, self.0 as usize, which, arg, text)
         {

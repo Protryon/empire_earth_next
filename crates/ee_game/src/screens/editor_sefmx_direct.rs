@@ -17,7 +17,6 @@ use ee_base::time::EeTimePoll;
 use ee_ui::controlobj::EeUiControlCall;
 use ee_ui::direct::{self, Cpp};
 use ee_ui::formobj::EeUiFormCall;
-use ee_ui::labelobj::EeUiLabelCall as L;
 
 use crate::gamecpp::globals::{get, set};
 use crate::screens::actions;
@@ -73,9 +72,6 @@ pub(crate) fn answer(op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [f32; 4])
             EE_SCREENS_SEFMX_HIDE => {
                 let hidden = ee_ui::ids::UIDisplayMode::kDisplayModeHidden as isize;
                 direct::control_call(c, EeUiControlCall::SetDisplayMode, hidden, 0);
-            }
-            EE_SCREENS_SEFMX_LABEL_ALIGN => {
-                direct::label_call(c, L::SetAlignment, i[0] as u32 as isize, 0);
             }
             EE_SCREENS_SEFMX_FORM_OPEN => {
                 form_base(form, ee_ui::formobj::EeUiFormSlot::Open);

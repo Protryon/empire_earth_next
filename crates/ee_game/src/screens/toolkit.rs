@@ -20,7 +20,6 @@ use ee_ui::controlobj::EeUiControlCall;
 use ee_ui::direct::{self, Cpp};
 use ee_ui::formobj::EeUiFormCall;
 use ee_ui::groupobj::EeUiEntityGroupCall;
-use ee_ui::labelobj::EeUiLabelCall;
 use ee_ui::managerobj::EeUiManagerCall;
 use ee_ui::obj::EeUiOp;
 
@@ -33,10 +32,7 @@ use crate::screens::main_game_options::{
 };
 use crate::screens::menus::*;
 use crate::screens::save_load::{EE_SCREENS_OP_CURRENT_FORM_IS, EE_SCREENS_OP_SWAP_FORM};
-use crate::screens::scenario_screens::{
-    EE_SCREENS_OP_ADD_TRIGGER, EE_SCREENS_OP_LABEL_CLEAR, EE_SCREENS_OP_LABEL_LINE_COUNT,
-    EE_SCREENS_OP_LABEL_START_LINE, EE_SCREENS_OP_TAB_STOP,
-};
+use crate::screens::scenario_screens::{EE_SCREENS_OP_ADD_TRIGGER, EE_SCREENS_OP_TAB_STOP};
 use crate::screens::settings_form::*;
 
 /// `kKeyNone` (rust/base/lle_enums.h): no key, no modifier.
@@ -226,10 +222,6 @@ fn virt(control: Cpp, op: EeUiOp, a: isize) -> isize {
     direct::control_virtual(control, op, a, 0, &mut [0.0; 4])
 }
 
-fn label(control: Cpp, call: EeUiLabelCall, a: isize, b: isize) -> u32 {
-    direct::label_call(control, call, a, b).unwrap_or(0) as u32
-}
-
 fn id_of(control: Cpp) -> Option<u32> {
     direct::with_fields(control, |r| r.mId as u32)
 }
@@ -331,33 +323,9 @@ pub(crate) fn op(form: *mut c_void, entity: *mut c_void, op: u32, a: u32, b: u32
             direct::with_fields(ctl(form, a), |r| r.mStringTableID = b as u32);
             0
         }
-        // ---- the labels'
-        EE_SCREENS_OP_LABEL_CLEAR => {
-            label(ctl(form, a), EeUiLabelCall::DeleteArray, 0, 0);
-            0
-        }
-        EE_SCREENS_OP_LABEL_LINE_COUNT => label(ctl(form, a), EeUiLabelCall::LineCount, 0, 0),
-        EE_SCREENS_OP_LABEL_START_LINE => {
-            label(ctl(form, a), EeUiLabelCall::SetStartingDisplayLine, b as isize, 0);
-            0
-        }
         _ => return None,
     };
     Some(r)
-}
-
-/// A text into the screens (`EE_SCREENS_TEXT_*`) when it is a toolkit write: `Some(result)`; `None` for the host's.
-pub(crate) fn put_text(form: *mut c_void, which: u32, arg: u32, text: &[u8]) -> Option<u32> {
-    direct::check_op("put", which);
-    let t = direct::c_text(text);
-    let p = t.as_ptr() as isize;
-    match which {
-        EE_SCREENS_TEXT_LABEL => {
-            direct::label_call(ctl(form, arg), EeUiLabelCall::SetText, p, 1);
-        }
-        _ => return None,
-    }
-    Some(0)
 }
 
 #[cfg(test)]
