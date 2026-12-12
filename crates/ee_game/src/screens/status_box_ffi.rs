@@ -16,7 +16,12 @@ impl BoxHost for Host {
             return r;
         }
         // the rest: Rust over the C++ shims (status_box_calls.rs)
-        crate::screens::status_box_calls::call(&mut crate::screens::game_cpp::Ffi, self.0 as usize, op, a, b, c)
+        let result =
+            crate::screens::status_box_calls::call(&mut crate::screens::game_cpp::Ffi, self.0 as usize, op, a, b, c);
+        if let Some(index) = crate::screens::status_box_calls::written_bar(op, a) {
+            crate::iced_ui::record_hud_bar(index, crate::screens::uit_direct::box_control_ptr(self.0, a));
+        }
+        result
     }
     fn view(&mut self, fill: bool) -> EeScreensHudUnit {
         // the host's live call record: its unit, and its box's third and fourth bars (uit_direct.rs)

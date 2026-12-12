@@ -11,6 +11,44 @@ use super::super::mailbox::mailbox;
 #[cfg(not(test))]
 use super::super::{chat_input, diplomacy, hud};
 
+/// Record the final clamped value and both laid-out lines, including writes while the bar is still hidden.
+/// The editor has its own status box and must never publish into the game HUD.
+#[cfg(not(test))]
+pub(crate) fn record_hud_bar(index: u32, ctl: Cpp) {
+    let Some(form) = direct::with_fields(ctl, |f| f.mForm) else { return };
+    if super::super::form_id_of(form) != hud::FORM_MAIN_GAME {
+        return;
+    }
+    let detail = read_bar(ctl);
+    mailbox(|m| m.hud.set_bar(index, detail));
+}
+
+#[cfg(not(test))]
+fn read_bar(ctl: Cpp) -> hud::StatusBarDetail {
+    let refs = crate::screens::uit_direct::hud_status_bar_refs(ctl);
+    let (cur, max) = if !refs.bar.is_null() {
+        let mut f = [0.0f32; 4];
+        let c = direct::status_call(refs.bar, ee_ui::statusobj::EeUiStatusBarCall::CurrentRangeValue, 0, 0, &mut f)
+            .unwrap_or(0) as i32;
+        let m = direct::status_call(refs.bar, ee_ui::statusobj::EeUiStatusBarCall::MaxRange, 0, 0, &mut f).unwrap_or(0)
+            as i32;
+        (c, m)
+    } else {
+        (0, 0)
+    };
+    let value_bottom = if !refs.value_bottom.is_null() {
+        String::from_utf8_lossy(&crate::screens::hud_direct::label_text(refs.value_bottom)).into_owned()
+    } else {
+        String::new()
+    };
+    let value_top = if !refs.value_top.is_null() {
+        String::from_utf8_lossy(&crate::screens::hud_direct::label_text(refs.value_top)).into_owned()
+    } else {
+        String::new()
+    };
+    hud::StatusBarDetail { cur, max, value_top, value_bottom, icon_index: None, color_code: 0, enabled: refs.enabled }
+}
+
 #[cfg(not(test))]
 pub(super) struct LiveHudHost(pub(super) Cpp);
 
@@ -81,53 +119,19 @@ impl hud::HudHost for LiveHudHost {
     }
 
     fn status_bar(&mut self, control: u32) -> Option<(i32, i32)> {
-        let ctl = direct::control(self.0, control);
-        if ctl.is_null() || !direct::with_fields(ctl, |f| f.mDisplayMode != 0).unwrap_or(false) {
-            return None;
-        }
-        let refs = crate::screens::uit_direct::hud_status_bar_refs(ctl);
-        let target = if !refs.bar.is_null() { refs.bar } else { ctl };
-        let mut f = [0.0f32; 4];
-        let cur = direct::status_call(target, ee_ui::statusobj::EeUiStatusBarCall::CurrentRangeValue, 0, 0, &mut f)?;
-        let max = direct::status_call(target, ee_ui::statusobj::EeUiStatusBarCall::MaxRange, 0, 0, &mut f)?;
-        Some((cur as i32, max as i32))
+        self.status_bar_detail(control).map(|d| (d.cur, d.max))
     }
 
     fn status_bar_detail(&mut self, control: u32) -> Option<hud::StatusBarDetail> {
+        if let Some(detail) = mailbox(|m| m.hud.bar(control)) {
+            return Some(detail);
+        }
+        // A visible bar before its first write (including when returning to a previously covered HUD).
         let ctl = direct::control(self.0, control);
         if ctl.is_null() || !direct::with_fields(ctl, |f| f.mDisplayMode != 0).unwrap_or(false) {
             return None;
         }
-        let refs = crate::screens::uit_direct::hud_status_bar_refs(ctl);
-        let (cur, max) = if !refs.bar.is_null() {
-            let mut f = [0.0f32; 4];
-            let c = direct::status_call(refs.bar, ee_ui::statusobj::EeUiStatusBarCall::CurrentRangeValue, 0, 0, &mut f)
-                .unwrap_or(0) as i32;
-            let m = direct::status_call(refs.bar, ee_ui::statusobj::EeUiStatusBarCall::MaxRange, 0, 0, &mut f)
-                .unwrap_or(0) as i32;
-            (c, m)
-        } else {
-            (0, 0)
-        };
-        let value_bottom = if !refs.value_bottom.is_null() {
-            String::from_utf8_lossy(&crate::screens::hud_direct::label_text(refs.value_bottom)).into_owned()
-        } else {
-            String::new()
-        };
-        let value_top = if !refs.value_top.is_null() {
-            String::from_utf8_lossy(&crate::screens::hud_direct::label_text(refs.value_top)).into_owned()
-        } else {
-            String::new()
-        };
-        let mut detail = hud::StatusBarDetail {
-            cur,
-            max,
-            value_top,
-            value_bottom,
-            icon_index: None,
-            color_code: 0,
-            enabled: refs.enabled,
-        };
+        let mut detail = read_bar(ctl);
         mailbox(|m| m.hud.bar_visuals(control, &mut detail));
         Some(detail)
     }

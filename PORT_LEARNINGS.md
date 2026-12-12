@@ -47722,3 +47722,11 @@ The text and label items own their bytes through replay. Passing a borrowed slic
 the temporary allocation and the unbounded C string read. Preserve the old first-NUL boundary on replay because
 a Rust string or byte vector can contain a zero followed by padding. The table can point directly at the bar
 and placement-line recorders when it keeps the draw list's slot, optional values and line slice intact.
+
+## HUD status bars on the main form (P3-3, 2026-12-12)
+
+The status box's third and fourth bars bind to slots 51 and 50, respectively. Use the same slot mapping as
+the icons. Fill sets range and value before showing a bar. Refresh can rewrite either label separately, and
+SetRange resets the current value. Record the resulting value and both lines after each write, even on a
+hidden bar. Clear the records with the status box when the selection changes. A bar that reappears before
+its first write can still be read from its existing control.

@@ -463,13 +463,17 @@ pub(crate) fn up_button(call: usize) -> usize {
 /// The status box's control `ctl` (`SBX(call, ctl)`: `GetBoxControl` on the call record's box; the box is its
 /// record, at offset 0), 0 for none (the C++ would have crashed).
 pub(crate) fn box_control(call: usize, ctl: i64) -> usize {
+    box_control_ptr(ui(call), ctl) as usize
+}
+
+pub(crate) fn box_control_ptr(call: Cpp, ctl: i64) -> Cpp {
     // SAFETY: the shim's contract: a live EEUIFMGStatusBoxCall (its pointers first) of a live box or NULL
     unsafe {
-        let b = (*ui(call).cast::<BoxCall>()).mBox.cast::<BoxF>();
+        let b = (*call.cast::<BoxCall>()).mBox.cast::<BoxF>();
         if b.is_null() {
-            0
+            core::ptr::null_mut()
         } else {
-            (*b).control(ctl) as usize
+            (*b).control(ctl)
         }
     }
 }
