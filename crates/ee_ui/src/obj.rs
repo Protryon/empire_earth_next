@@ -156,8 +156,10 @@ pub enum EeUiOp {
     /// Part `a`'s virtual `SetRectangle(f)`.
     PartSetRectangle = 53,
     /// *Pure*: the slider `a`'s `GetCurrentRangeValue()`.
+    #[cfg(test)]
     SliderValue = 55,
     /// The slider `a`'s `SetCurrentRangeValue(b)`.
+    #[cfg(test)]
     SliderSetValue = 56,
     /// Part `a`'s virtual `SetBgColor(f[0..3])`.
     PartSetBgColor = 61,
@@ -888,7 +890,7 @@ impl EeUiOp {
     pub fn is_pure(self) -> bool {
         use EeUiOp::*;
         #[cfg(test)]
-        if matches!(self, MgrFormUseGdi | MgrBlending | TblFormGdi | TblFontHasBitmap) {
+        if matches!(self, SliderValue | MgrFormUseGdi | MgrBlending | TblFormGdi | TblFontHasBitmap) {
             return true;
         }
         matches!(
@@ -916,7 +918,6 @@ impl EeUiOp {
                 | BorderOpacity
                 | BitmapTextureWidth
                 | PartRect
-                | SliderValue
                 | RhombusRect
                 | TextLength
                 | TextExtent

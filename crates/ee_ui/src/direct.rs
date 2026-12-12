@@ -19,6 +19,7 @@ use core::ffi::c_void;
 use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex};
 
+#[cfg(test)]
 use crate::buttonobj::{EeUiButton, EeUiButtonCall};
 use crate::controlobj::{ee_ui_control_call, EeUiControlCall, EeUiControlFields};
 use crate::formobj::{ee_ui_form_call, EeUiFormCall, FormRef};
@@ -37,6 +38,7 @@ pub enum Kind {
     Group,
     /// `UIControl`'s base record ([`EeUiControlFields`]).
     Control,
+    #[cfg(test)]
     /// `UIButton`'s [`EeUiButton`] (and its subclasses': check box, radio button, blinking button...).
     Button,
     /// `UIControlsTable`'s [`EeUiControlsTable`](crate::tableobj::EeUiControlsTable).
@@ -341,18 +343,7 @@ pub fn with_fields<R>(control: Cpp, read: impl FnOnce(&mut EeUiControlFields) ->
     Some(read(unsafe { &mut *r }))
 }
 
-/// One of `UIButton`'s (or a subclass's) methods; `None` when `control` is not a button.
-pub fn button_call(control: Cpp, call: EeUiButtonCall, a: isize, b: isize) -> Option<isize> {
-    button_call_f(control, call, a, b, &mut buf())
-}
-
-/// Invokes the virtual `ButtonUp()` on a button control (reaches shell overrides such as `EEUIFError` buttons).
-pub fn button_virtual_up(control: Cpp) {
-    if let Some(b) = get_ref::<EeUiButton>(Kind::Button, control) {
-        b.dispatch_button_up();
-    }
-}
-
+#[cfg(test)]
 /// One of `UIButton`'s (or a subclass's) methods with the float buffer `f`; `None` when `control` is not a button.
 pub fn button_call_f(control: Cpp, call: EeUiButtonCall, a: isize, b: isize, f: &mut [f32; 4]) -> Option<isize> {
     let o = get_ref::<EeUiButton>(Kind::Button, control)?;

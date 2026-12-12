@@ -2,11 +2,10 @@
 
 use core::ffi::c_void;
 
-use crate::controlobj::EeUiControlFields;
 use crate::direct::{self, Cpp};
 use crate::formobj::EeUiFormCall as F;
 use crate::managerobj::EeUiManagerCall as M;
-use ee_render::ge::cppobj::{plain, str_text};
+use ee_render::ge::cppobj::plain;
 use ee_render::ge::rastobj::{ee_ge_rast_screen, EeGeRastScreen};
 use ee_render::ge::smallobj::ee_ge_win_size;
 
@@ -16,10 +15,6 @@ fn mgr_call(m: usize, call: M) -> isize {
 /// `form->GetManager()`.
 fn form_mgr(form: usize) -> usize {
     direct::form_call(form as Cpp, F::Manager, 0, 0) as usize
-}
-/// `control->GetForm()->GetManager()`.
-fn ctl_mgr(control: usize) -> usize {
-    form_mgr(direct::with_fields(control as Cpp, |r: &mut EeUiControlFields| r.mForm as usize).unwrap_or(0))
 }
 /// `m->GetScreen()`.
 fn screen(m: usize) -> u32 {
@@ -102,20 +97,6 @@ ops! {
 }
 
 // ---- Batch A: remaining toolkit C++ shims moved to Rust (User Interface.cpp) ----
-
-/// `EeSoundWide`: preserves all-ones sentinel values (`-1`, `-2`) on LP64.
-fn sound_wide(v: u32) -> u32 {
-    if v >= 0xffff_fffe {
-        v as i32 as u32
-    } else {
-        v
-    }
-}
-
-/// `m->GetSoundManager()`.
-fn mgr_sound(m: usize) -> *mut c_void {
-    mgr_call(m, M::SoundManager) as *mut c_void
-}
 
 thread_local! {
     /// `sUIFormHelpString`: the UI thread's shared help string.
@@ -206,21 +187,6 @@ pub(crate) fn event_uninitialize(event: usize) {
 // ---- Host table ops (`lle_hosts_tables.rs` `x`) ----
 
 ops! {
-    /// `s->GetSoundManager()->Load(*(const UString*)a, 0, 1)`.
-    button_sound_load => |o, a, b, c, d, f| {
-        let name = core::ffi::CStr::from_ptr(str_text(a as usize)).to_bytes();
-        sound_wide(ee_audio::sound::managerobj::ee_sound_manager_load(mgr_sound(ctl_mgr(o as usize)) as usize, name, 0, 1)) as isize
-    };
-    /// `s->GetSoundManager()->Unload(a)`.
-    button_sound_unload => |o, a, b, c, d, f| {
-        ee_audio::sound::managerobj::ee_sound_manager_unload(mgr_sound(ctl_mgr(o as usize)) as usize, a as u32 as u32);
-        0
-    };
-    /// `s->GetSoundManager()->Play(a, 1.0, 0.0, 1.0, false, NULL)`.
-    button_sound_play => |o, a, b, c, d, f| {
-        ee_audio::sound::managerobj::ee_sound_manager_play(mgr_sound(ctl_mgr(o as usize)) as usize, a as u32 as u32, 1.0, 0.0, 1.0, false);
-        0
-    };
     /// `new UIEntityGroup`.
     form_group_new => |o, a, b, c, d, f| {
         let g = Box::into_raw(Box::new(None::<crate::groupobj::GroupRef>));

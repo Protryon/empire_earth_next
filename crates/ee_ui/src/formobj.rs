@@ -1956,12 +1956,6 @@ pub(crate) fn form_rect_of(form: &EeUiForm) -> UiRect {
     form.with(|s| s.rect)
 }
 
-/// Returns the form's mouse location.
-#[cfg(not(test))]
-pub(crate) fn form_mouse_of(form: &EeUiForm) -> UiPoint {
-    form.with(|s| s.mouse)
-}
-
 /// A once-virtual member of the form `cpp` (the C++ `UIForm*`) by its kind ([`EeUiForm::virt`]).
 ///
 /// # Safety
