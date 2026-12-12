@@ -227,32 +227,6 @@ fn delete_game_objects(_shutdown: bool) {
     ee_gamecpp_startup_delete_game_objects();
 }
 
-/// The slots of `gEEGameUI` (ee/EEGameUI.h: function pointers the UI's units fill at static initialization) the
-/// start-up calls: mLoadIcons, mUnloadIcons, mReloadIcons (its `long` result unused), mMiniMapLoadMedia,
-/// mMiniMapUnloadMedia.
-const UI_LOAD_ICONS: usize = 2;
-const UI_UNLOAD_ICONS: usize = 3;
-const UI_RELOAD_ICONS: usize = 4;
-const UI_MINIMAP_LOAD_MEDIA: usize = 5;
-const UI_MINIMAP_UNLOAD_MEDIA: usize = 6;
-
-/// Direct Rust dispatch for the icon/minimap hooks formerly stored in `gEEGameUI`.
-fn game_ui(slot: usize) {
-    #[cfg(not(test))]
-    match slot {
-        UI_LOAD_ICONS => crate::screens::status_box_calls::ffi::ee_screens_sb_load_icons(),
-        UI_UNLOAD_ICONS => crate::screens::status_box_calls::ffi::ee_screens_sb_unload_icons(),
-        UI_RELOAD_ICONS => {
-            let _ = crate::screens::status_box_calls::ffi::ee_screens_sb_reload_icons();
-        }
-        UI_MINIMAP_LOAD_MEDIA => crate::iced_ui::minimap_flare::load(),
-        UI_MINIMAP_UNLOAD_MEDIA => crate::iced_ui::minimap_flare::unload(),
-        _ => unreachable!("unexpected game_ui slot {slot}"),
-    }
-    #[cfg(test)]
-    let _ = slot;
-}
-
 fn verify(ok: bool, line: i64) {
     crate::gamecpp::gameops_direct::verify(0, &[ok as i64, line], &[]);
 }
@@ -526,8 +500,8 @@ pub(super) fn create_plane_models() {
 /// EELoadGameMedia: the status box's icons, the mini map's, the effects', the units', the sky's and the ground
 /// shadows' media.
 pub fn ee_gamecpp_startup_load_media() {
-    game_ui(UI_LOAD_ICONS);
-    game_ui(UI_MINIMAP_LOAD_MEDIA);
+    #[cfg(not(test))]
+    crate::iced_ui::minimap_flare::load();
     create_plane_models();
     super::ro_units::ee_gamecpp_ru_load_media();
     super::ro_views::ee_gamecpp_te_create_sky_model();
@@ -537,8 +511,8 @@ pub fn ee_gamecpp_startup_load_media() {
 
 /// EEUnloadGameMedia: the same released.
 pub fn ee_gamecpp_startup_unload_media() {
-    game_ui(UI_UNLOAD_ICONS);
-    game_ui(UI_MINIMAP_UNLOAD_MEDIA);
+    #[cfg(not(test))]
+    crate::iced_ui::minimap_flare::unload();
     // SAFETY: the render objects' rasterizer
     ee_render::gfx::ffi::ee_gfx_effect_planes_release(super::ro_raster::ee_gamecpp_ro_raster());
     super::ro_units::ee_gamecpp_ru_release_media();
@@ -948,11 +922,6 @@ pub fn ee_gamecpp_startup_change_screen(width: u32, height: u32, full_screen: bo
     let r = exec_startup(StartupCmd::TexmanRefreshAll);
     verify(r == KESE_OK, 3070);
     super::db_media::ee_gamecpp_db_button_reload();
-    if crate::gamecpp::globals::get!(sIconsLoaded) {
-        game_ui(UI_RELOAD_ICONS);
-        game_ui(UI_UNLOAD_ICONS);
-        game_ui(UI_LOAD_ICONS);
-    }
     if had_pointer {
         crate::rts::mouse_pointer::create();
         verify(crate::gamecpp::globals::have!(gMousePointer), 3094);

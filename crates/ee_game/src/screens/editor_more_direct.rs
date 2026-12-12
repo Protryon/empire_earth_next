@@ -9,7 +9,6 @@ use std::sync::Mutex;
 use ee_base::math::types::{Ge2DPoint, GeRectangle};
 use ee_base::time::EeTimePoll;
 use ee_base::ustring::EeUWideStringObj;
-use ee_render::ge::texobj::EeGeTextureDescription;
 use ee_ui::controlobj::EeUiControlCall;
 use ee_ui::direct::{self, Cpp};
 
@@ -214,14 +213,6 @@ struct ActionWithText {
     file_name: ee_base::ustring::EeUStringObj,
     description: ee_base::ustring::EeUStringObj,
     name: ee_base::ustring::EeUStringObj,
-}
-
-/// `EEUIFMGStatusBoxCall` (ee/EEUIFMGStatusBox.h: pointers record, `UWideString mText`, `GETextureDescription`).
-#[repr(C)]
-struct StatusBoxCall {
-    obj: crate::screens::hud_fields::EeScreensStatusBoxCallObjects,
-    text: EeUWideStringObj,
-    desc: EeGeTextureDescription,
 }
 
 /// The question answer callback `ee_screens_question_answer(group, which)` as a dialog callback.
@@ -700,15 +691,13 @@ pub(crate) fn unit_status(unit: usize) -> crate::screens::editor_unit::status::U
     // Fill reads the selected unit under the world guard and keeps no pointers to the call.
     unsafe {
         ee_screens_status_box_init(fields.as_mut_ptr(), core::ptr::null_mut());
-        let mut call = StatusBoxCall {
-            obj: crate::screens::hud_fields::EeScreensStatusBoxCallObjects {
+        let mut call = crate::screens::hud_direct::BoxCallHead {
+            o: crate::screens::hud_fields::EeScreensStatusBoxCallObjects {
                 mBox: fields.as_mut_ptr().cast(),
                 mUnit: ptr::<c_void>(unit),
                 mComplex: core::ptr::null_mut(),
-                mTextures: [core::ptr::null_mut(); 4],
             },
             text: EeUWideStringObj::from_bytes(b""),
-            desc: core::mem::zeroed(),
         };
         crate::screens::status_box_ffi::fill_editor(core::ptr::from_mut(&mut call).cast(), unit != 0, &mut model);
         call.text.free();

@@ -5,10 +5,7 @@
 
 #![allow(non_snake_case)]
 
-use core::cell::UnsafeCell;
 use core::ffi::c_void;
-
-use ee_base::math::types::GeRectangle;
 
 /// `EEUIBUpgrade`'s members (ee/EEUIBUpgrade.h).
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -118,31 +115,6 @@ pub struct EeScreensCommandUnitsObjects {
     pub mRotateAction: *mut c_void,
 }
 
-/// One loaded icon of the status box (the original's `EEUIFMGStatusBox::sIconBitmaps[50]`, 0x14 bytes each): its
-/// cell in the icon textures and its `GEBitmap*`.
-#[derive(Clone, Copy, Debug)]
-pub struct EeScreensIconBitmap {
-    pub mRectangle: GeRectangle,
-    pub mBitmap: *mut c_void,
-}
-
-/// The status box's icons (`LoadIcons` fills them; the UI and graphics threads read them).
-const ICON_COUNT: usize = 50;
-struct Icons(UnsafeCell<[EeScreensIconBitmap; ICON_COUNT]>);
-// SAFETY: the C++ reaches the icons through the pointer below, as it did its static array
-unsafe impl Sync for Icons {}
-// SAFETY: a zeroed rectangle and a null pointer are the icons' values before LoadIcons
-static ICONS: Icons = Icons(UnsafeCell::new(unsafe { core::mem::zeroed() }));
-
-/// The status box's icon `icon` (0..50).
-pub fn ee_screens_icon_bitmap(icon: i64) -> *mut EeScreensIconBitmap {
-    if !(0..ICON_COUNT as i64).contains(&icon) {
-        std::process::abort();
-    }
-    // SAFETY: the index is in the array
-    unsafe { (ICONS.0.get() as *mut EeScreensIconBitmap).add(icon as usize) }
-}
-
 /// The improvement button's call record's pointers (the C++ `EEUIBUpgradeCall` derives from it; its held text and
 /// reason follow): the `EEUIBUpgrade*`, the out text (a `UWideString*`: the tooltip, the refusal's reason, the new
 /// cost), the mouse location (a `const GE2DPoint*`).
@@ -161,13 +133,9 @@ pub struct EeScreensManagerCallObjects {
     pub mManager: *mut c_void,
 }
 
-/// The status box's call record's pointers (the C++ `EEUIFMGStatusBoxCall` derives from it; the held text and
-/// LoadIcons' description follow, hud_direct.rs `BoxCallHead`): the box (an `EEUIFMGStatusBox*`, its record
-/// first), the unit (Fill, Refresh), the complex unit (UpdateQueuedCounts), LoadIcons' four `GETexture*`s.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct EeScreensStatusBoxCallObjects {
     pub mBox: *mut c_void,
     pub mUnit: *mut c_void,
     pub mComplex: *mut c_void,
-    pub mTextures: [*mut c_void; 4],
 }

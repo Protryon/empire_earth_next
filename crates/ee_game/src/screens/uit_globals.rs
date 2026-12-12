@@ -42,9 +42,6 @@ pub(crate) fn ug_free_camera() -> bool {
 pub(crate) fn ug_sight_on() {
     set!(gSightUpdatesEnabled, true);
 }
-pub(crate) fn sb_icons_set_loaded(loaded: bool) {
-    set!(sIconsLoaded, loaded);
-}
 
 // ---- other modules' exports
 

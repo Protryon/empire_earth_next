@@ -325,11 +325,6 @@ pub(crate) fn up_inside_location(call: usize) -> bool {
 pub(crate) fn upx_dirty(call: usize, _a: i64, _b: i64) {
     crate::screens::hud_bodies_ffi::ee_screens_upb_set_dirty(up_button(call), true);
 }
-/// `reinterpret_cast<EEUIFMGStatusBar*>(bar)->SetDirty(true)`: EEUIBUpgrade's override.
-#[cfg(not(test))]
-pub(crate) fn sb_bar_dirty(bar: usize) {
-    crate::screens::hud_bodies_ffi::ee_screens_upb_set_dirty(bar, true);
-}
 /// `UIControl::SetDirty(dirty)`.
 pub(crate) fn upb_base_set_dirty(button: usize, dirty: bool) {
     control_set_dirty(button, dirty);
@@ -385,75 +380,14 @@ fn bitmap_texture(b: usize, texture: usize, screen: u32) {
     }
 }
 
-/// `bitmap->SetTextureCoordinates(top left, top right, bottom right, bottom left)` (u, v each).
-fn bitmap_uvs(b: usize, uv: [[f32; 2]; 4]) {
-    let p = bitmap(b);
-    if !p.is_null() {
-        let c = |i: usize| &uv[i] as *const [f32; 2] as *const c_void;
-        // SAFETY: a live bitmap; the coordinates live for the call
-        unsafe { ee_ge_bmp_quad(p, Quad::SetUvs, c(0), c(1), c(2), c(3)) };
-    }
-}
-
-/// `bitmap->ComputeStretchedCoordsAndScale(texture, source, destination, screen)`.
-fn bitmap_stretch(b: usize, t: &GeRectangle, s: &GeRectangle, d: &GeRectangle, screen: u32) {
-    let p = bitmap(b);
-    if !p.is_null() {
-        // SAFETY: a live bitmap; the rectangles live for the call
-        unsafe { ee_ge_bmp_stretch(p, t, s, d, screen) };
-    }
-}
-
 /// `gScreenIndex`.
 fn screen_index() -> u32 {
     // SAFETY: the reference global's settings member
     unsafe { *(crate::gamecpp::global_objects::gScreenIndex.0 as *const u32) }
 }
 
-/// `ee_screens_icon_bitmap(icon)->mBitmap`.
-fn icon_bitmap(icon: i64) -> usize {
-    let i = crate::screens::hud_fields::ee_screens_icon_bitmap(icon);
-    if i.is_null() {
-        return 0;
-    }
-    // SAFETY: the icon's live record
-    unsafe { (*i).mBitmap as usize }
-}
-
 pub(crate) fn bitmap_set_texture(b: usize, texture: usize, screen: u32) {
     bitmap_texture(b, texture, screen as u32);
-}
-pub(crate) fn sb_bitmap_set_coordinates(icon: i64, u0: f32, v0: f32, u1: f32, v1: f32) {
-    bitmap_uvs(icon_bitmap(icon), [[u0, v0], [u1, v0], [u1, v1], [u0, v1]]);
-}
-pub(crate) fn sb_bitmap_scale(icon: i64, x: f32, y: f32) {
-    let p = bitmap(icon_bitmap(icon));
-    if !p.is_null() {
-        // SAFETY: a live bitmap
-        unsafe { ee_ge_bmp_set_xy_scale(p, x, y) };
-    }
-}
-/// `SetTexture(SBC(call).mTextures[index], gScreenIndex)`.
-pub(crate) fn sb_bitmap_set_texture(icon: i64, call: usize, index: i64) {
-    // SAFETY: the shim's contract: a live EEUIFMGStatusBoxCall (its pointers first)
-    let texture = unsafe { (*(call as *const BoxCall)).mTextures.get(index as usize).copied() };
-    bitmap_texture(icon_bitmap(icon), texture.unwrap_or(core::ptr::null_mut()) as usize, screen_index());
-}
-pub(crate) fn sb_button_set_normal(call: usize, c: i64, icon: i64) {
-    let b = crate::screens::uit_direct::box_control(call, c);
-    direct::button_call(ui(b), B::SetNormalBitmap, icon_bitmap(icon) as isize, 0);
-}
-pub(crate) fn sb_button_set_pressed(call: usize, c: i64, icon: i64) {
-    let b = crate::screens::uit_direct::box_control(call, c);
-    direct::button_call(ui(b), B::SetPressedBitmap, icon_bitmap(icon) as isize, 0);
-}
-pub(crate) fn sb_button_normal_is(call: usize, c: i64, icon: i64) -> bool {
-    let b = crate::screens::uit_direct::box_control(call, c);
-    direct::button_call(ui(b), B::NormalBitmap, 0, 0).unwrap_or(0) as usize == icon_bitmap(icon)
-}
-pub(crate) fn sb_button_pressed_is(call: usize, c: i64, icon: i64) -> bool {
-    let b = crate::screens::uit_direct::box_control(call, c);
-    direct::button_call(ui(b), B::PressedBitmap, 0, 0).unwrap_or(0) as usize == icon_bitmap(icon)
 }
 /// The right-drag command's `mTexture->Dereference()`: its use of the renderer's texture given back.
 pub(crate) fn cu_texture_dereference(cu: usize) {
@@ -488,15 +422,9 @@ pub(crate) fn cu_load_texture() -> u64 {
 }
 
 use core::ffi::c_void;
-use ee_render::ge::bmpobj::{
-    ee_ge_bmp_quad, ee_ge_bmp_set_texture, ee_ge_bmp_set_xy_scale, ee_ge_bmp_stretch, EeGeBmpQuadCall as Quad,
-};
-use ee_render::ge::texobj_tex::EeGeTexture;
+use ee_render::ge::bmpobj::ee_ge_bmp_set_texture;
 
-use crate::screens::hud_fields::{
-    EeScreensCommandUnitsObjects as CuO, EeScreensStatusBoxCallObjects as BoxCall,
-    EeScreensUpgradeCallObjects as UpCall,
-};
+use crate::screens::hud_fields::{EeScreensCommandUnitsObjects as CuO, EeScreensUpgradeCallObjects as UpCall};
 
 // ---- gViewport (a Rust record in Rust's storage: global_objects.rs)
 
@@ -633,96 +561,13 @@ pub(crate) fn cur_command_units(ctx: usize) -> usize {
     direct::control(f, Mg::kMainGameCommandUnits as u32) as usize
 }
 
-// ---- a texture's stage setters (GETexture's inline members over its Rust object; the stage argument unused)
-
-use ee_render::ge::texobj_tex::{
-    ee_ge_tex_get, ee_ge_tex_set_stage, ee_ge_tex_set_stage_bias, EeGeTexStageField as Stage, EeGeTexVal,
-};
-
-/// `kStageOpTexture`, `kStageOpModulate`, `kMipFilterPoint`, `kAddressingClamp`, `kAddressingWrap` (gestate.h).
+/// `kStageOpTexture`, `kMipFilterPoint`, `kAddressingClamp` (gestate.h).
 const STAGE_OP_TEXTURE: u32 = 1;
-const STAGE_OP_MODULATE: u32 = 2;
 const MIP_FILTER_POINT: u32 = 1;
 const ADDRESSING_CLAMP: u32 = 0;
 
-fn texture(t: usize) -> *mut EeGeTexture {
-    // SAFETY: a GETexture* or NULL (the C++ asserts the layout)
-    unsafe { cppobj::counted::<EeGeTexture>(t) }
-}
-
-/// `texture->SetStage<field>(mode, -1)`.
-fn stage(t: usize, field: Stage, mode: u32) {
-    let p = texture(t);
-    if !p.is_null() {
-        // SAFETY: a live texture
-        unsafe { ee_ge_tex_set_stage(p, field, mode) };
-    }
-}
-
-pub(crate) fn texture_alpha_modulate(t: usize) {
-    stage(t, Stage::AlphaMode, STAGE_OP_MODULATE);
-}
-pub(crate) fn texture_color_modulate(t: usize) {
-    stage(t, Stage::ColorMode, STAGE_OP_MODULATE);
-}
-pub(crate) fn texture_min_filter(t: usize, mode: u32) {
-    stage(t, Stage::MinFilterMode, mode as u32);
-}
-pub(crate) fn texture_mag_filter(t: usize, mode: u32) {
-    stage(t, Stage::MagFilterMode, mode as u32);
-}
-pub(crate) fn texture_mip_point(t: usize) {
-    stage(t, Stage::MipFilterMode, MIP_FILTER_POINT);
-}
-pub(crate) fn texture_clamp(t: usize) {
-    stage(t, Stage::TextureAddressingMode, ADDRESSING_CLAMP);
-}
-/// `texture->SetStageMipMapBias(bias, -1)`.
-pub(crate) fn texture_mip_bias(t: usize, bias: f32) {
-    let p = texture(t);
-    if !p.is_null() {
-        // SAFETY: a live texture
-        unsafe { ee_ge_tex_set_stage_bias(p, bias) };
-    }
-}
-
-/// `texture->GetWidth()` (`height` false) / `GetHeight()`: its surface's logical size (`GESurface::GetWidth`).
-pub(crate) fn texture_size(t: usize, height: bool) -> u32 {
-    let p = texture(t);
-    if p.is_null() {
-        return 0;
-    }
-    // SAFETY: a live texture and its live surface
-    unsafe {
-        let surface = ee_ge_tex_get(p, EeGeTexVal::Surface) as usize;
-        if surface == 0 {
-            return 0;
-        }
-        cppobj::surface_logical_size(surface, height)
-    }
-}
-/// `SBC(call).mTextures[index]`.
-fn box_texture(call: usize, index: i64) -> usize {
-    // SAFETY: the shim's contract: a live EEUIFMGStatusBoxCall (its pointers first)
-    unsafe { (*(call as *const BoxCall)).mTextures.get(index as usize).copied() }.map_or(0, |t| t as usize)
-}
-pub(crate) fn sb_texture_width(call: usize, index: i64) -> u32 {
-    texture_size(box_texture(call, index), false) as u32
-}
-pub(crate) fn sb_texture_height(call: usize, index: i64) -> u32 {
-    texture_size(box_texture(call, index), true) as u32
-}
-
 // ---- more GEText and GEBitmap statements over controls' rectangles
 
-/// `bitmap->ComputeStretchedCoordsAndScale(icon rect, icon rect, *rectangle, bar->GetScreenIndex())`.
-pub(crate) fn sb_bar_stretch(bar: usize, b: usize, rectangle: usize) {
-    let icon = rect(sba!(bar, |r| r.mIcon) as usize);
-    let i = GeRectangle { bottom: icon.bottom, left: icon.left, right: icon.right, top: icon.top };
-    let d = ge_rect(rectangle);
-    let screen = manager_screen(ctl_manager(bar));
-    bitmap_stretch(b, &i, &i, &d, screen);
-}
 // ---- the toolkit controls the shims made (LLE/UI round 5): the controls table's makers (`direct::make`) over the
 // same constructor arguments
 
@@ -750,11 +595,6 @@ pub(crate) fn ref_reference(object: usize) {
 pub(crate) fn ref_release(object: usize) {
     // SAFETY: a live counted object the caller holds a reference to
     unsafe { cppobj::release(object) }
-}
-/// The status box icon's bitmap released.
-pub(crate) fn sb_bitmap_dereference(icon: i64) {
-    // SAFETY: the icon's live record (hud_fields.rs)
-    ref_release(unsafe { (*crate::screens::hud_fields::ee_screens_icon_bitmap(icon)).mBitmap } as usize)
 }
 /// The command units' listener (an `EEAMouseClick`) and model.
 pub(crate) fn cu_listener_reference(cu: usize) {
@@ -1000,14 +840,6 @@ mod round13 {
     }
     pub(crate) fn ct_form_id(table: usize) -> u32 {
         table_data(table).fields.form_id as u32
-    }
-    /// The status box's icon `icon`'s new bitmap.
-    pub(crate) fn sb_new_bitmap(icon: i64) {
-        let i = crate::screens::hud_fields::ee_screens_icon_bitmap(icon);
-        if !i.is_null() {
-            // SAFETY: the icon's live record
-            unsafe { (*i).mBitmap = bitmap_new() as *mut c_void }
-        }
     }
 
     // ---- the units' releases (`EEUnit::Dereference()`: ee_sim's unit view; LLE/UI round 13)

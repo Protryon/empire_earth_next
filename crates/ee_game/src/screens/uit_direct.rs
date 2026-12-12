@@ -427,14 +427,6 @@ pub(crate) fn cu_set_texture(cu: usize, texture: u64) {
 pub(crate) fn uim_icon_bar_posted_clear(ui: usize) {
     with_rec!(ui, UserInterface, UiF, |r| r.mIconBarUpdatePosted = false)
 }
-/// `SBC(call).mTextures[index] = texture` (an index past the four: nothing).
-pub(crate) fn sb_set_texture(call: usize, index: i64, texture: usize) {
-    // SAFETY: the shim's contract: a live EEUIFMGStatusBoxCall (its pointers first)
-    let c = unsafe { &mut *ui(call).cast::<BoxCall>() };
-    if let Some(slot) = usize::try_from(index).ok().and_then(|i| c.mTextures.get_mut(i)) {
-        *slot = ui(texture);
-    }
-}
 /// The status box call's unit (`(int64_t)mUnit`).
 pub(crate) fn status_box_unit(call: Cpp) -> i64 {
     // SAFETY: the shim's contract: a live EEUIFMGStatusBoxCall
@@ -1219,32 +1211,6 @@ pub(crate) fn sf_slot_set(control: usize, slot: u32, value: usize) {
     })
 }
 
-// ---- the status box's icons (hud_fields.rs' `ee_screens_icon_bitmap`),
-// the cursor's target's targetability (ee_sim's): Rust's own functions, called directly (LLE/UI round 4, fork D)
-
-use crate::screens::hud_fields::ee_screens_icon_bitmap;
-
-/// `&ee_screens_icon_bitmap(icon)->mRectangle`.
-pub(crate) fn sb_icon_rect(icon: i64) -> usize {
-    // SAFETY: the icon's live record (ee_screens_icon_bitmap aborts past the icons)
-    unsafe { core::ptr::addr_of_mut!((*ee_screens_icon_bitmap(icon)).mRectangle) as usize }
-}
-/// `mRectangle = GERectangle(left, top, right, bottom)`.
-pub(crate) fn sb_set_rect(icon: i64, left: f32, top: f32, right: f32, bottom: f32) {
-    // SAFETY: as above
-    unsafe {
-        (*ee_screens_icon_bitmap(icon)).mRectangle = ee_base::math::types::GeRectangle { bottom, left, right, top };
-    }
-}
-/// The icon's `mBitmap`.
-pub(crate) fn sb_bitmap(icon: i64) -> usize {
-    // SAFETY: as above
-    unsafe { (*ee_screens_icon_bitmap(icon)).mBitmap as usize }
-}
-pub(crate) fn sb_bitmap_clear(icon: i64) {
-    // SAFETY: as above
-    unsafe { (*ee_screens_icon_bitmap(icon)).mBitmap = core::ptr::null_mut() }
-}
 /// `ee_units_uu_targetable(0, CR(ctx)->mTarget->mUnitClass, 0)` (false without a target).
 pub(crate) fn cur_t_targetable(ctx: usize) -> bool {
     let target = with_cursor(ctx, |c| c.target as usize);

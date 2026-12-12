@@ -156,8 +156,3 @@ pub fn ee_screens_status_box_update_queued(call: *mut c_void) {
 pub fn ee_screens_status_box_hide_backgrounds(call: *mut c_void) {
     status_box::hide_backgrounds(&mut Host { call, editor: None });
 }
-
-/// `EEUIFMGStatusBox::LoadIcons`.
-pub fn ee_screens_status_box_load_icons(call: *mut c_void) {
-    status_box::load_icons(&mut Host { call, editor: None });
-}

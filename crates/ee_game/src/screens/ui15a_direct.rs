@@ -26,7 +26,7 @@ use ee_net::net::ffi_protocol::{ee_net_pr_get, ee_net_pr_reset, ee_net_pr_send_s
 use ee_net::net::ffi_server::{ee_net_sv_protocol, ee_net_sv_server, ee_net_sv_xfer_file_to_client};
 use ee_render::ge::cppobj;
 use ee_render::ge::rastobj::{ee_ge_rast_screen, EeGeRasterizer};
-use ee_render::ge::texobj::{ee_ge_texman_load, EeGeTextureDescription, EeGeTextureManager};
+use ee_render::ge::texobj::EeGeTextureManager;
 use ee_render::geval::viewport::GeViewport;
 use ee_sim::units::group_obj::EeUnitsGroup;
 use ee_sim::units::player_civ::{ee_civ_upgrades_clear, EeGameCivFields};
@@ -612,16 +612,6 @@ pub(crate) fn selected_group_set_formation(formation: usize) {
     let group = rec::<EeUnitsGroup>(g, Rec::SelectedGroup);
     // SAFETY: live selected group and formation
     ee_sim::units::group_host::ee_units_group_set_formation(group, ptr::<c_void>(formation as usize));
-}
-
-/// `gTextureManager->LoadTexture(EEShimString(name), *description)`.
-pub(crate) fn texture_load(name: EeScreensShimText, description: usize) -> usize {
-    let c = str_direct::shim_c_text(name);
-    let tm_ptr = get!(gTextureManager) as *const *mut EeGeTextureManager;
-    // SAFETY: live `gTextureManager` (its first member is `mRust`), C string, live description
-    unsafe {
-        ee_ge_texman_load(*tm_ptr, c.as_ptr().cast::<c_char>(), description as *const EeGeTextureDescription) as usize
-    }
 }
 
 // ---- lobby options scratch (`kScratchLobbyCopy`, `kScratchLLOptions`, `kScratchLLCurrent`)
@@ -1918,22 +1908,6 @@ pub(crate) fn mf_info_portrait_id(call: usize) -> i64 {
     crate::screens::uit_direct::mg_object_id(button.raw())
 }
 
-pub(crate) fn ui_bitmap_set_bitmap(control: usize, bitmap: usize) {
-    let fields = direct::with_fields(control as Cpp, |f| f.mKindRecord).unwrap_or(core::ptr::null_mut())
-        as *mut ee_ui::mediaobj::EeUiBitmapFields;
-    if !fields.is_null() {
-        // SAFETY: live `UIBitmap` record
-        unsafe {
-            ee_ui::mediaobj::bitmap_call(
-                fields,
-                (*fields).mBitmapHost,
-                ee_ui::mediaobj::EeUiBitmapCall::SetBitmap,
-                bitmap as isize,
-            );
-        }
-    }
-}
-
 pub(crate) fn mf_info_load_sound(call: usize, sample: EeScreensShimULongOut, length: EeScreensShimULongOut) {
     let mut joined = Vec::from(&b"Sounds\\"[..]);
     if let Some(sound) = ee_sim::ids::ScenarioMessageId::from_raw(fc(call).o.mMessage as usize as u64)
@@ -2268,43 +2242,20 @@ pub(crate) fn mg_saved_groups_reset() {
     sc_hk_reset_saved();
 }
 
-/// `EEUIFMGStatusBoxCall` (ee/EEUIFMGStatusBox.h): pointers, then `mText`, then `mDescription`.
-#[repr(C)]
-struct BoxCallFull {
-    head: crate::screens::hud_direct::BoxCallHead,
-    description: EeGeTextureDescription,
-}
-
 fn with_box_call(box_: *mut c_void, unit: *mut c_void, complex: *mut c_void, f: impl FnOnce(*mut c_void)) {
-    let mut call = BoxCallFull {
-        head: crate::screens::hud_direct::BoxCallHead {
-            o: crate::screens::hud_fields::EeScreensStatusBoxCallObjects {
-                mBox: box_,
-                mUnit: unit,
-                mComplex: complex,
-                mTextures: [core::ptr::null_mut(); 4],
-            },
-            text: EeUWideStringObj { rec: ee_uwstring_new() },
-        },
-        // SAFETY: zeroed texture description
-        description: unsafe { core::mem::zeroed() },
+    let mut call = crate::screens::hud_direct::BoxCallHead {
+        o: crate::screens::hud_fields::EeScreensStatusBoxCallObjects { mBox: box_, mUnit: unit, mComplex: complex },
+        text: EeUWideStringObj { rec: ee_uwstring_new() },
     };
     f(core::ptr::from_mut(&mut call).cast());
     // SAFETY: fresh string created above
-    unsafe { ee_uwstring_delete(call.head.text.rec) };
+    unsafe { ee_uwstring_delete(call.text.rec) };
 }
 
 pub(crate) fn mg_box_fill(group: usize, unit: usize) {
     let box_ = mg_head(group).m_status_box;
     with_box_call(box_, ptr::<c_void>(unit as usize), core::ptr::null_mut(), |c| {
         crate::screens::status_box_ffi::ee_screens_status_box_fill(c, unit != 0);
-    });
-}
-
-/// `EEUIFMGStatusBox::LoadIcons()`.
-pub(crate) fn sb_load_icons() {
-    with_box_call(core::ptr::null_mut(), core::ptr::null_mut(), core::ptr::null_mut(), |c| {
-        crate::screens::status_box_ffi::ee_screens_status_box_load_icons(c);
     });
 }
 
@@ -2407,13 +2358,13 @@ pub(crate) fn sba_value_delete(bar: usize, which: u32) {
     direct::control_delete(p);
 }
 
-fn box_full<'a>(call: usize) -> &'a mut BoxCallFull {
+fn box_call<'a>(call: usize) -> &'a mut crate::screens::hud_direct::BoxCallHead {
     // SAFETY: live `EEUIFMGStatusBoxCall`
-    unsafe { &mut *(call as *mut BoxCallFull) }
+    unsafe { &mut *(call as *mut crate::screens::hud_direct::BoxCallHead) }
 }
 
 fn sb_control(call: usize, ctl: i64) -> Cpp {
-    let box_ = box_full(call).head.o.mBox.cast();
+    let box_ = box_call(call).o.mBox.cast();
     // SAFETY: live `EEUIFMGStatusBox`
     unsafe { crate::screens::main_form_fields::ee_screens_status_box_control(box_, ctl) }
 }
@@ -2424,7 +2375,7 @@ fn upgrade_name(upgrade: usize) -> Vec<u8> {
 }
 
 pub(crate) fn sb_name_empty_fill(call: usize) -> bool {
-    let stats = ee_sim::ids::StatsHandle::opt_raw(r::un(box_full(call).head.o.mUnit as usize).mStats);
+    let stats = ee_sim::ids::StatsHandle::opt_raw(r::un(box_call(call).o.mUnit as usize).mStats);
     upgrade_name(stats).is_empty()
 }
 
@@ -2433,22 +2384,18 @@ pub(crate) fn sb_name_empty(call: usize) -> bool {
 }
 
 pub(crate) fn sb_text_stats_name(call: usize) {
-    let b = box_full(call);
-    let stats = ee_sim::ids::StatsHandle::opt_raw(r::un(b.head.o.mUnit as usize).mStats);
-    b.head.text.assign_bytes(&upgrade_name(stats));
+    let b = box_call(call);
+    let stats = ee_sim::ids::StatsHandle::opt_raw(r::un(b.o.mUnit as usize).mStats);
+    b.text.assign_bytes(&upgrade_name(stats));
 }
 
 pub(crate) fn sb_text_civ(call: usize) {
-    let b = box_full(call);
-    let pl = r::unit_player(b.head.o.mUnit as usize);
+    let b = box_call(call);
+    let pl = r::unit_player(b.o.mUnit as usize);
     let civ_off = core::mem::offset_of!(ee_sim::world::heads::PlayerHead, civilization);
     // SAFETY: live `EEPlayer::mCivilization`
     let name = unsafe { (*((pl + civ_off) as *const EeGameCivFields)).mName.bytes_vec() };
-    b.head.text.assign_bytes(&name);
-}
-
-pub(crate) fn sb_bar_control(call: usize, ctl: i64) -> usize {
-    sb_control(call, ctl) as usize
+    b.text.assign_bytes(&name);
 }
 
 pub(crate) fn sb_bar_color(call: usize, ctl: i64, color: u32) {
@@ -2463,81 +2410,12 @@ pub(crate) fn sb_bar_color(call: usize, ctl: i64, color: u32) {
     direct::status_call(status, ee_ui::statusobj::EeUiStatusBarCall::SetStatusBarColor, 0, 0, &mut f);
 }
 
-pub(crate) fn sb_stretch(call: usize, icon: i64, rectangle: i64, ctl: i64) {
-    let attr = sb_control(call, rectangle);
-    let r = direct::with_fields(attr, |f| f.mRectangle).unwrap_or_default();
-    let icon_rect = if !get!(gFreeCamera) {
-        ee_base::math::types::GeRectangle { bottom: r.bottom, left: r.left, right: r.right, top: r.top }
-    } else {
-        ee_base::math::types::GeRectangle { bottom: r.bottom, left: r.left, right: r.left + 17.0, top: r.top }
-    };
-    let scr = crate::screens::obj_direct::sh_screen_index(sb_control(call, ctl) as usize);
-    let ib = crate::screens::hud_fields::ee_screens_icon_bitmap(icon);
-    // SAFETY: live icon bitmap (`GEBitmap` derives from `UReferenceCounter`; `mRust` via `cppobj::counted`)
-    unsafe {
-        let bmp_rust = cppobj::counted::<ee_render::ge::bmpobj::EeGeBitmap>((*ib).mBitmap as usize);
-        ee_render::ge::bmpobj::ee_ge_bmp_stretch(bmp_rust, &icon_rect, &icon_rect, &(*ib).mRectangle, scr as u32);
-    }
-}
-
 pub(crate) fn sb_verify_armor_count() {
     ee_base::error::verify("EEUserInterface.cpp", 367, "this->mArmorAttributeCount <= keeuifmgsbMaxAttributes");
 }
 
 pub(crate) fn sb_verify_count() {
     ee_base::error::verify("EEUserInterface.cpp", 708, "this->mAttributeCount <= keeuifmgsbMaxAttributes");
-}
-
-pub(crate) fn sb_primary_width() -> u32 {
-    let rast = rast_rust(get!(gRasterizer) as usize);
-    // SAFETY: live rasterizer's primary surface
-    unsafe {
-        let surf = (*ee_ge_rast_screen(rast, screen_index())).primary_surface as usize;
-        cppobj::surface_logical_size(surf, false) as u32
-    }
-}
-
-fn sb_tex_desc(drop: i32) -> EeGeTextureDescription {
-    // SAFETY: live global pixel depth
-    let depth = unsafe { *(gobj::gTexturePixelDepth.0 as *const u32) };
-    EeGeTextureDescription {
-        surface_volatility: 1,
-        frame_format: 0,
-        pixel_depth: depth,
-        num_mip_levels_to_drop: drop as i32,
-        is_3d_renderable: false,
-        is_transparency_enabled: false,
-        has_alpha: true,
-        create_mipmaps: false,
-        use_texture_pack: false,
-    }
-}
-
-pub(crate) fn sb_set_description(call: usize, drop: i32) {
-    box_full(call).description = sb_tex_desc(drop);
-}
-
-pub(crate) fn sb_description(call: usize) -> usize {
-    core::ptr::addr_of!(box_full(call).description) as usize
-}
-
-pub(crate) fn sb_set_reload_description(drop: i32) {
-    // SAFETY: plain scratch texture description
-    unsafe { *plain::<EeGeTextureDescription>(S::kScratchSBReload) = sb_tex_desc(drop) };
-}
-
-pub(crate) fn sb_reload(index: i64) -> i64 {
-    const NAMES: [&core::ffi::CStr; 4] =
-        [c"", c"textures\\unit improvements_01", c"textures\\unit improvements_02", c"textures\\unit upgrades_03"];
-    let tm = get!(gTextureManager) as *const *mut EeGeTextureManager;
-    let desc = plain::<EeGeTextureDescription>(S::kScratchSBReload);
-    // SAFETY: live `gTextureManager` and scratch description
-    unsafe { ee_render::ge::texobj::ee_ge_texman_reload(*tm, NAMES[index as usize].as_ptr(), desc) as i64 }
-}
-
-pub(crate) fn sb_bar_bitmap(bar: usize, bitmap: usize) {
-    let icon = with_rec!(bar, StatusBar, crate::screens::hud_fields::EeScreensStatusBarFields, |f| f.mIcon as usize);
-    ui_bitmap_set_bitmap(icon, bitmap);
 }
 
 pub(crate) fn sbt_conversion_cost(unit: usize) -> i64 {
