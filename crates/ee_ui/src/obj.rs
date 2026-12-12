@@ -1,15 +1,8 @@
-//! The toolkit's whole objects (R6 ui round 10): a control class whose state and every method live in a Rust object,
-//! the C++ class a shim of one-line forwarders, its constructor and destructor and one host function (the op
-//! switch). The pattern of ee_won's widgets (`ctobj.rs`, `guihost.rs`).
+//! Operations shared by the form and manager hosts.
 //!
-//! Every call out of a Rust object is one [`EeUiOp`] on its C++ object: `UIControl`'s members (the base class stays
-//! C++: the form, the trigger events, the background rhombus, the capture), the virtuals a subclass may override
-//! (they go through the C++ object so the override runs), and the C++ objects the class owns (bitmaps, texts,
-//! rhombi) named by their address. Integers travel in `a`..`d`; floats (points, rectangles,
-//! colours) in a four-float buffer `f`, read by the host for inputs and written for outputs. A rectangle is
-//! `GERectangle`'s member order (bottom, left, right, top), a point (x, y), a colour (red, green, blue).
-//!
-//! The ops marked *pure* only read; the goldens answer them from the world's state, the rest are traced call by call.
+//! Integer inputs use `a` through `d`. Points, rectangles and colors use a four-float buffer `f`.
+//! Rectangles have the original GE member order (bottom, left, right, top).
+//! Historical replay tests answer pure queries from the recorded state and check the other operations in order.
 
 use core::ffi::c_void;
 use std::sync::{Mutex, MutexGuard};
@@ -69,16 +62,6 @@ impl<T> SyncCell<T> {
 #[repr(u32)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum EeUiOp {
-    // ---- UIControl (the base class, on the object itself)
-    /// The virtual `SetDirty(a != 0)`.
-    SetDirty = 5,
-    /// The virtual `ReleaseCapturedMouse()`.
-    ReleaseMouse = 9,
-    /// *Pure*: the form's `GetTabStop()`.
-    TabStop = 16,
-    /// *Pure*: the form's `GetTabbingOn()`.
-    TabbingOn = 17,
-
     /// Bitmap `a`'s `Dereference()`.
     BitmapRelease = 24,
     /// Scale the bitmap used by a replayed manager.
@@ -104,18 +87,14 @@ pub enum EeUiOp {
     /// Part `a`'s virtual `SetLocation(f[0], f[1])`.
     #[cfg(test)]
     PartSetLocation = 52,
-    /// Part `a`'s virtual `SetBgColor(f[0..3])`.
-    PartSetBgColor = 61,
 
     // ---- Background rhombus operations.
     /// Rhombus `a`'s `SetRectangle(f)`.
+    #[cfg(test)]
     RhombusSetRect = 71,
-    /// Copy a background rhombus.
-    RhombusCopy = 72,
     /// Rhombus `a`'s `SetOpacity(f[0])`.
+    #[cfg(test)]
     RhombusSetOpacity = 73,
-    /// Rhombus `a`'s `SetColor(f[0..3])`.
-    RhombusSetColor = 74,
 
     /// *Pure*: bitmap `a`'s `GetXScale()`, `GetYScale()` -> `f[0]`, `f[1]`.
     #[cfg(test)]
@@ -138,19 +117,9 @@ pub enum EeUiOp {
     #[cfg(test)]
     PollSetDelay = 137,
 
-    // ---- Display and background settings.
-    /// The virtual `SetDisplayMode(a)`.
-    SetDisplayMode = 142,
-    /// *Pure*: `GetBgOpacity()` -> `f[0]`.
-    BgOpacity = 143,
-    /// The virtual `SetBgOpacity(f[0])`.
-    SetBgOpacity = 145,
-
     /// *Pure*: part `a`'s `GetCopiedDrawRectangle()` -> `f`.
     #[cfg(test)]
     PartCopiedDrawRect = 164,
-    /// The virtual `SetLocation(f[0], f[1])`.
-    VirtSetLocation = 169,
 
     /// `new GERhombus` -> the rhombus.
     RhombusCreate = 186,
@@ -534,52 +503,6 @@ pub enum EeUiOp {
     #[cfg(test)]
     MgrInstanceRef = 447,
 
-    // ---- UIControl's record (R6 ui round 19, controlobj.rs): on the control's C++ object; the rhombus ops take 0 the
-    // background, 1 its copy; the record also uses SetDirty, RhombusSetRect, RhombusCopy, RhombusSetOpacity,
-    // RhombusSetColor, VirtSetLocation, TabStop, TabbingOn, FormSurfaces, FormCtlSetDirty and FormEventCall
-    /// *Pure*: the form's `GetControl(a)`.
-    CtlFormControl = 520,
-    /// *Pure*: the form's `GetControl(a)`'s left button flag.
-    CtlSlotLeftDown = 521,
-    /// *Pure*: the form's `GetControl(a)`'s right button flag.
-    CtlSlotRightDown = 522,
-    /// *Pure*: the form's `GetEntityGroupById(a)->GetIsEnabled()`.
-    CtlGroupEnabled = 523,
-    /// *Pure*: the manager's `GetCurrentForm()`.
-    CtlCurrentForm = 524,
-    /// *Pure*: the form's `GetKeyboardCaptured()`.
-    CtlKeyboardCaptured = 525,
-    /// *Pure*: the form's `GetMouseCaptured()`.
-    CtlMouseCaptured = 526,
-    /// The form's `SetKeyboardCaptured(control a)`.
-    CtlSetKeyboardCaptured = 527,
-    /// The form's `SetMouseCaptured(control a)`.
-    CtlSetMouseCaptured = 528,
-    /// The virtual `HideControl()`.
-    CtlHide = 529,
-    /// The manager's `AddDirtyRectangle(f, the form)`.
-    CtlAddDirty = 530,
-    /// The form's `Tab()`.
-    CtlTab = 531,
-    /// The manager's `AddEventToTrigger(event a, the form, this)`.
-    CtlAddEvent = 532,
-    /// The string table's `GetString(b, *(UWideString*)a)`.
-    #[cfg(test)]
-    CtlHelpString = 533,
-    /// The virtual `TabbedTo()` (the direct path's, `direct.rs`; `ReleaseMouse`, `SetDisplayMode` and `SetBgOpacity`
-    /// are its other virtuals on the record's host).
-    CtlTabbedTo = 534,
-    /// The rasterizer's `Draw(the copied background rhombus, the screen)` (`UIControl::DrawPolygons`, UI round 16).
-    #[cfg(test)]
-    CtlDrawCopiedBg = 535,
-    /// The virtual `DrawBorder(f, a)` -> its result.
-    #[cfg(test)]
-    CtlVirtDrawBorder = 536,
-    /// The virtual `MouseLButtonDown()` -> its result.
-    CtlVirtMouseDown = 537,
-    /// *Pure*: the background rhombus's opacity (`GetOpacityPerVertex`'s last vertex) -> `f[0]`.
-    CtlBgRhombusOpacity = 538,
-
     /// The file's `Open(kFileAccessRead)`.
     BgtFileOpen = 597,
     /// The file's count read -> its result, the count's bits in f[0].
@@ -646,11 +569,8 @@ impl EeUiOp {
         use EeUiOp::*;
         matches!(
             self,
-            TabStop
-                | TabbingOn
-                | BitmapScale
+            BitmapScale
                 | PollRunning
-                | BgOpacity
                 | PartRect
                 | PartCopiedDrawRect
                 | FormCtlType
@@ -698,14 +618,6 @@ impl EeUiOp {
                 | MgrWindow
                 | MgrWindowSize
                 | MgrTextureSize
-                | CtlFormControl
-                | CtlSlotLeftDown
-                | CtlSlotRightDown
-                | CtlGroupEnabled
-                | CtlCurrentForm
-                | CtlKeyboardCaptured
-                | CtlMouseCaptured
-                | CtlBgRhombusOpacity
                 | GrpIsButton
                 | GrpShown
                 | GrpOnCurrentForm

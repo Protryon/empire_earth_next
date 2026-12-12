@@ -10,10 +10,6 @@
 // only those.
 #![cfg_attr(not(windows), allow(clippy::unnecessary_cast, clippy::useless_conversion))]
 
-#[cfg(test)]
-pub mod controlobj;
-#[cfg(test)]
-pub mod ctlslots;
 pub mod direct;
 #[cfg(test)]
 pub(crate) mod draw;
@@ -27,8 +23,6 @@ mod eventobj;
 pub(crate) mod form;
 pub(crate) mod form_state;
 pub mod formobj;
-#[cfg(test)]
-mod geometry;
 #[cfg(test)]
 pub mod groupobj;
 #[cfg(test)]

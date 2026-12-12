@@ -68,7 +68,7 @@ mod tests {
         for b in 0..4 {
             assert_eq!(control_call(&mut fake, &HostArgs::new(1, Op::FormEventCall, [6, b, 0, 0], &mut f)), Some(0));
         }
-        assert_eq!(control_call(&mut fake, &HostArgs::new(1, Op::CtlHide, [0; 4], &mut f)), None);
+        assert_eq!(control_call(&mut fake, &HostArgs::new(1, Op::BitmapRelease, [0; 4], &mut f)), None);
         assert_eq!(
             fake.calls(),
             "event_uninitialize(6)\nevent_dereference(6)\nevent_reference(6)\nevent_initialize(6)"
