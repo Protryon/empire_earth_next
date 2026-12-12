@@ -9,25 +9,31 @@ pub(crate) const RECTS: [[f32; 4]; 2] = [[405.0, 641.0, 600.0, 731.0], [601.0, 6
 pub(crate) struct MilitaryGroup {
     pub visible: bool,
     names: Arc<[Vec<u8>]>,
-    available: Vec<u32>,
+    included: Vec<bool>,
     pub added: Vec<u32>,
 }
 
 impl MilitaryGroup {
     pub fn load(&mut self, names: Vec<Vec<u8>>, added: Vec<u32>) {
-        // Object zero is the editor's placeholder, never an available target.
-        self.available = (1..names.len() as u32).filter(|id| !added.contains(id)).collect();
+        // Renumbering scenario objects can leave the saved IDs out of order.
+        // Display rows in scenario order while preserving the original save data.
+        self.included = vec![false; names.len()];
+        for &id in &added {
+            if let Some(included) = self.included.get_mut(id as usize) {
+                *included = true;
+            }
+        }
         self.names = names.into();
         self.added = added;
     }
 
     fn ids(&self, side: usize) -> impl Iterator<Item = u32> + '_ {
-        let ids = match side {
-            0 => self.available.as_slice(),
-            1 => self.added.as_slice(),
-            _ => &[],
-        };
-        ids.iter().copied().filter(|&id| id != 0 && (id as usize) < self.names.len())
+        // Object zero is the editor's placeholder.
+        self.included
+            .iter()
+            .enumerate()
+            .skip(1)
+            .filter_map(move |(id, &included)| (usize::from(included) == side).then_some(id as u32))
     }
 
     pub fn lines(&self, side: usize) -> Vec<String> {
@@ -41,11 +47,13 @@ impl MilitaryGroup {
         let Some(id) = self.ids(side).nth(line) else {
             return;
         };
-        let (from, to) =
-            if side == 0 { (&mut self.available, &mut self.added) } else { (&mut self.added, &mut self.available) };
-        from.retain(|&item| item != id);
-        let at = to.iter().position(|&item| id < item).unwrap_or(to.len());
-        to.insert(at, id);
+        self.included[id as usize] = side == 0;
+        if side == 0 {
+            let at = self.added.iter().position(|&item| id < item).unwrap_or(self.added.len());
+            self.added.insert(at, id);
+        } else {
+            self.added.retain(|&item| item != id);
+        }
     }
 }
 
@@ -66,7 +74,7 @@ mod tests {
         group.move_line(1, 0);
         group.move_line(2, 0);
         group.move_line(0, 9);
-        assert_eq!(group.available, [1, 2, 5]);
+        assert_eq!(group.ids(0).collect::<Vec<_>>(), [1, 2, 5]);
         assert_eq!(group.lines(1), ["Object 3", "Object 4"]);
     }
 
@@ -77,7 +85,19 @@ mod tests {
         group.visible = true;
         assert_eq!(group.lines(1), ["Camp"]);
         group.move_line(1, 0);
-        assert_eq!(group.available, [1, 2]);
+        assert_eq!(group.ids(0).collect::<Vec<_>>(), [1, 2]);
         assert_eq!(group.added, [98]);
+    }
+
+    #[test]
+    fn renumbered_objects_use_scenario_order_without_rewriting_the_save() {
+        let mut group = MilitaryGroup::default();
+        group.load(vec![vec![], b"Scout".to_vec(), b"Cart".to_vec(), b"Guard".to_vec()], vec![3, 0, 1]);
+        group.visible = true;
+        assert_eq!(group.lines(1), ["Scout", "Guard"]);
+        assert_eq!(group.added, [3, 0, 1]);
+        group.move_line(1, 0);
+        assert_eq!(group.lines(0), ["Scout", "Cart"]);
+        assert_eq!(group.added, [3, 0]);
     }
 }

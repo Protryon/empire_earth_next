@@ -1603,3 +1603,31 @@ fn effect_captions_follow_action_visibility_and_alignment() {
     host.draft.effect_captions[5].visible = false;
     assert!(Snapshot::read(&mut host).detail_controls.iter().all(|d| d.id != 0x96f));
 }
+
+#[test]
+fn military_list_rows_receive_pointer_clicks_on_both_sides() {
+    let mut host = FakeTriggersHost::sample();
+    host.active_sub = Some(2);
+    host.trigger_types.effect = 6;
+    host.draft.effect_choices[0].lines =
+        vec![b"Modify AI Military Target".to_vec(), b"Create AI Military Group".to_vec()].into();
+    host.draft.effect_choices[0].select(1);
+    host.draft.military.load(vec![vec![], b"Scout".to_vec(), b"Officer".to_vec(), b"Scout".to_vec()], vec![2]);
+    host.draft.military.visible = true;
+    for viewport in crate::iced_ui::golden::LAYOUT_VIEWPORTS {
+        let mut screen = EditorTriggersScreen::new(synthetic_assets(), Snapshot::read(&mut host));
+        let mut renderer = Cpu::new(Font::DEFAULT, Pixels(16.0));
+        let probes = ee_iced::probe::probe(screen.view::<Cpu>(viewport), viewport, &mut renderer);
+        for (side, key, line) in [(0, "et_military_available", 1), (1, "et_military_added", 0)] {
+            let row = probes.iter().filter(|p| p.key == key).nth(line).expect("visible military object");
+            let at = row.bounds.center();
+            let mut ui: Simulator<'_, Message, Theme, Cpu> =
+                Simulator::with_size(Settings::default(), viewport, screen.view::<Cpu>(viewport));
+            ui.point_at(at);
+            ui.simulate(ee_iced::events::click_at(at));
+            let clicks: Vec<_> = ui.into_messages().filter(|m| !matches!(m, Message::PointerMoved { .. })).collect();
+            assert_eq!(clicks, [Message::SelectDetailListLine { control: 0x9bf + side as u32, line }], "{viewport:?}");
+            assert_eq!(screen.update(clicks[0].clone()), [Action::MoveMilitaryObject { side, line }]);
+        }
+    }
+}
