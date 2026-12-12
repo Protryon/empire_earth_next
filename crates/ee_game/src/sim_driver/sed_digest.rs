@@ -661,14 +661,13 @@ fn control_text(name: &str, index: usize, control: usize) -> String {
 
 /// The condition's or effect's controls (display modes, labels, combos, sliders).
 pub fn controls_digest(condition: bool, out: &mut Vec<String>) {
-    let (labels, sliders, checks, radios, combos, scenario, lists) = if condition {
-        (Vec::new(), Vec::new(), Vec::new(), Vec::new(), Vec::new(), Vec::new(), vec![])
+    let (labels, sliders, radios, combos, scenario, lists) = if condition {
+        (Vec::new(), Vec::new(), Vec::new(), Vec::new(), Vec::new(), vec![])
     } else {
         let t = x::effect_controls();
         (
             t.labels.to_vec(),
             t.sliders.to_vec(),
-            t.checks.to_vec(),
             t.radios.to_vec(),
             t.combos.to_vec(),
             t.scenario.to_vec(),
@@ -683,8 +682,14 @@ pub fn controls_digest(condition: bool, out: &mut Vec<String>) {
     for (i, &s) in sliders.iter().enumerate() {
         out.push(format!("{} value={}", control_text("slider", i, s), h(O::SliderValue, s, &[]) as i32));
     }
-    for (i, &c) in checks.iter().enumerate() {
-        out.push(format!("{} checked={}", control_text("check", i, c), h(O::CheckIsChecked, c, &[])));
+    if !condition {
+        for (i, field) in x::editor_snapshot().trigger_draft.effect_checks.iter().enumerate() {
+            out.push(format!(
+                "  check{i} mode={} checked={}",
+                u8::from(field.bounds.is_some()),
+                u8::from(field.checked)
+            ));
+        }
     }
     if condition {
         let model = x::editor_snapshot();

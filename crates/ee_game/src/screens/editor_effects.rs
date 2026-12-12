@@ -24,9 +24,8 @@ use crate::screens::editor_players::SeplHost;
 
 // ---- the control arrays (`EESETSEffectControls`' members)
 
-pub(crate) const EE_SCREENS_SEET_EFFECT_SLOTS: usize = 44;
+pub(crate) const EE_SCREENS_SEET_EFFECT_SLOTS: usize = 42;
 pub const EE_SCREENS_SEET_A_LABEL: u32 = 0;
-pub const EE_SCREENS_SEET_A_CHECK: u32 = 1;
 pub const EE_SCREENS_SEET_A_COMBO: u32 = 2;
 /// `mEffectComboBoxes` (`EESETSEComboBox`).
 pub const EE_SCREENS_SEET_A_ECOMBO: u32 = 3;
@@ -87,7 +86,6 @@ pub const EE_SCREENS_SEET_OP_EVENT_NULL: u32 = 22;
 pub const EE_SCREENS_SEET_OP_EVENT_SET: u32 = 23;
 /// -> whether the check box or radio button is checked / the check box set to i2 / the radio button checked.
 pub const EE_SCREENS_SEET_OP_CHECKED: u32 = 24;
-pub const EE_SCREENS_SEET_OP_SET_CHECKED: u32 = 25;
 pub const EE_SCREENS_SEET_OP_CHECK: u32 = 26;
 /// The check box's or radio button's text set to the string i2 in the font i3 (`EE_SCREENS_SEPL_FONT_*`).
 pub const EE_SCREENS_SEET_OP_TEXT_FONT: u32 = 27;
@@ -247,7 +245,6 @@ pub const EE_SCREENS_SEET_UPDATE_NAME: u32 = 6;
 // ---- shared values
 
 pub(crate) const LABEL: u32 = EE_SCREENS_SEET_A_LABEL;
-pub(crate) const CHECK: u32 = EE_SCREENS_SEET_A_CHECK;
 pub(crate) const COMBO: u32 = EE_SCREENS_SEET_A_COMBO;
 pub(crate) const ECOMBO: u32 = EE_SCREENS_SEET_A_ECOMBO;
 pub(crate) const SCEN: u32 = EE_SCREENS_SEET_A_SCEN;
@@ -272,7 +269,6 @@ pub(crate) const AL_RIGHT: i32 = 2;
 
 /// The fonts (`EE_SCREENS_SEPL_FONT_534`, `_538`).
 pub(crate) const FONT_534: i32 = 2;
-pub(crate) const FONT_538: i32 = 3;
 
 /// The scenario combo boxes' kinds (`kSETriggerScreenTrigger`, `Object`, `Area`).
 pub(crate) const MODE_TRIGGER: i32 = 0;
@@ -501,15 +497,25 @@ impl<H: SeplHost + ?Sized, F> Fx<'_, H, F> {
     pub(crate) fn checked(&mut self, a: u32, k: u32) -> bool {
         self.op(EE_SCREENS_SEET_OP_CHECKED, a, k, 0, 0) != 0
     }
-    pub(crate) fn set_checked(&mut self, k: u32, on: bool) {
-        self.op(EE_SCREENS_SEET_OP_SET_CHECKED, CHECK, k, on as i32, 0);
+    pub(crate) fn effect_check(&self, index: usize) -> bool {
+        self.model.lock().trigger_draft.effect_checks[index].checked
     }
-    /// The check box set to `on` only when it differs (the types' `GetIsChecked() != value` guard).
-    pub(crate) fn set_checked_if(&mut self, k: u32, on: bool) {
-        if self.checked(CHECK, k) != on {
-            self.set_checked(k, on);
-        }
+
+    pub(crate) fn set_checked(&self, index: usize, on: bool) {
+        self.model.lock().trigger_draft.effect_checks[index].checked = on;
     }
+
+    pub(crate) fn show_check(&self, index: usize, label: Option<u32>, x: f32, y: f32, width: i32) {
+        let field = &mut self.model.lock().trigger_draft.effect_checks[index];
+        let (x, y) = (x as i32, y as i32);
+        field.bounds = Some([x, y, x + width - 1, y + 19]);
+        field.label = label;
+    }
+
+    pub(crate) fn hide_check(&self, index: usize) {
+        self.model.lock().trigger_draft.effect_checks[index].bounds = None;
+    }
+
     pub(crate) fn check(&mut self, k: u32) {
         self.op(EE_SCREENS_SEET_OP_CHECK, RADIO, k, 0, 0);
     }

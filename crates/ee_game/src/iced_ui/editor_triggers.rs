@@ -963,7 +963,23 @@ impl Snapshot {
                 thumb: None,
             });
         }
-        let effect_props = read_effect_props(host, effect_type, draft.effect_amount.value());
+        if active_sub == TriggerSubScreen::Effects && has_sel {
+            for (index, field) in draft.effect_checks.iter().enumerate() {
+                let Some(rect) = field.bounds else { continue };
+                detail_controls.push(DetailControl {
+                    id: CTL_EFFECT_CHECK_0 + index as u32,
+                    kind: DetailControlKind::Check,
+                    rect: rect.map(|v| v as f32),
+                    text: field.label.map(|id| tr(host, id)).unwrap_or_default(),
+                    checked: field.checked,
+                    centered: false,
+                    lines: Vec::new(),
+                    selected: None,
+                    thumb: None,
+                });
+            }
+        }
+        let effect_props = read_effect_props(host, effect_type, &draft);
 
         let object_props = read_object_props(host, &object_fields, object_mode.is_some());
         let selected_map_units = object_fields.unit_labels.to_vec();
@@ -1614,7 +1630,13 @@ fn read_condition_props(
     }
 }
 
-fn read_effect_props(host: &mut impl EditorTriggersHost, ty: EffectType, amount: i32) -> Vec<PropertyRow> {
+fn read_effect_props(
+    host: &mut impl EditorTriggersHost,
+    ty: EffectType,
+    draft: &crate::screens::editor_tscreen::TriggerDraft,
+) -> Vec<PropertyRow> {
+    let amount = draft.effect_amount.value();
+    let first = draft.effect_checks[0];
     match ty {
         EffectType::Object => vec![
             read_combo_row(host, (1, IDS_TAB_OBJECT, CTL_EFFECT_SCEN_COMBO)),
@@ -1625,8 +1647,8 @@ fn read_effect_props(host: &mut impl EditorTriggersHost, ty: EffectType, amount:
             },
             PropertyRow {
                 id: 3,
-                label: ctl_or_str(host, CTL_EFFECT_CHECK_0, IDS_USE_PERCENT),
-                value: PropertyValue::Toggle(host.is_checked(CTL_EFFECT_CHECK_0)),
+                label: tr(host, first.label.unwrap_or(IDS_USE_PERCENT)),
+                value: PropertyValue::Toggle(first.checked),
             },
             PropertyRow {
                 id: 4,
@@ -1673,8 +1695,8 @@ fn read_effect_props(host: &mut impl EditorTriggersHost, ty: EffectType, amount:
             read_combo_row(host, (1, IDS_SE_PLAYER, CTL_EFFECT_PLAYER_COMBO)),
             PropertyRow {
                 id: 2,
-                label: ctl_or_str(host, CTL_EFFECT_CHECK_0, IDS_AI_TOGGLE),
-                value: PropertyValue::Toggle(host.is_checked(CTL_EFFECT_CHECK_0)),
+                label: tr(host, first.label.unwrap_or(IDS_AI_TOGGLE)),
+                value: PropertyValue::Toggle(first.checked),
             },
             PropertyRow {
                 id: 3,
@@ -1796,6 +1818,7 @@ pub enum Action {
     SetConditionChat(String),
     SetConditionNumber(usize, String),
     SetEffectAmount(String),
+    SetEffectCheck(usize, bool),
     CompareConditionPlayer(bool),
     SetConditionCheck(usize, bool),
     SetConditionTrigger(usize),
@@ -2268,6 +2291,13 @@ impl EditorTriggersScreen {
             }
             Message::ClickDetailControl(control) => {
                 self.open_combo = None;
+                if (CTL_EFFECT_CHECK_0..=CTL_EFFECT_CHECK_0 + 1).contains(&control) {
+                    if let Some(c) = self.snapshot.detail_controls.iter_mut().find(|c| c.id == control) {
+                        c.checked = !c.checked;
+                        return vec![Action::SetEffectCheck((control - CTL_EFFECT_CHECK_0) as usize, c.checked)];
+                    }
+                    return Vec::new();
+                }
                 if (CTL_CONDITION_CHECK_0..=CTL_CONDITION_CHECK_2).contains(&control) {
                     if let Some(c) = self.snapshot.detail_controls.iter_mut().find(|c| c.id == control) {
                         c.checked = !c.checked;
@@ -2468,6 +2498,11 @@ impl EditorTriggersScreen {
                 if self.snapshot.condition_type == ConditionType::PlayerAttribute =>
             {
                 vec![Action::CompareConditionPlayer(!use_amount)]
+            }
+            (TriggerSubScreen::Effects, PropertyChange::Toggle(id, value))
+                if matches!((self.snapshot.effect_type, *id), (EffectType::Object, 3) | (EffectType::Ai, 2)) =>
+            {
+                vec![Action::SetEffectCheck(0, *value)]
             }
             (TriggerSubScreen::Effects, PropertyChange::Toggle(2, use_area))
                 if self.snapshot.effect_type == EffectType::Object =>

@@ -275,7 +275,7 @@ fn stance<H: SeplHost + ?Sized>(c: &mut Fx<H>, slot: u32) {
 fn attribute<H: SeplHost + ?Sized>(c: &mut Fx<H>, class: bool, slot: u32) {
     match slot {
         EE_SCREENS_SEET_STORE => {
-            let percent = c.checked(CHECK, 0);
+            let percent = c.effect_check(0);
             c.e().mUsesPercent = percent;
             // the original stores an unset selection when there is none: kept then
             if let Some(s) = c.selection(ECOMBO, 1) {
@@ -291,7 +291,7 @@ fn attribute<H: SeplHost + ?Sized>(c: &mut Fx<H>, class: bool, slot: u32) {
             c.hide(ECOMBO, 1);
             c.hide(ECOMBO, 0);
             c.hide(LABEL, 3);
-            c.hide(CHECK, 0);
+            c.hide_check(0);
             c.hide_amount();
         }
         EE_SCREENS_SEET_LOAD => {
@@ -311,7 +311,7 @@ fn attribute<H: SeplHost + ?Sized>(c: &mut Fx<H>, class: bool, slot: u32) {
                 c.select_silent(ECOMBO, 0, a as u32);
                 c.select_silent(ECOMBO, 1, mode as u32);
                 c.set_amount(amount as i32);
-                c.set_checked_if(0, percent);
+                c.set_checked(0, percent);
             }
         }
         EE_SCREENS_SEET_SHOW => {
@@ -332,10 +332,7 @@ fn attribute<H: SeplHost + ?Sized>(c: &mut Fx<H>, class: bool, slot: u32) {
             c.append_ids(ECOMBO, 1, IDS_INCREASE, if class { IDS_DECREASE } else { IDS_EXACTLY });
             c.show(ECOMBO, 1);
             let y = c.bottom(ECOMBO, 1) + 5.0;
-            radio_text(c, CHECK, 0, IDS_USE_PERCENT);
-            c.locate(CHECK, 0, 430.0, y);
-            c.width(CHECK, 0, 100);
-            c.show(CHECK, 0);
+            c.show_check(0, Some(IDS_USE_PERCENT), 430.0, y, 100);
             let (x, y) = (c.right(ECOMBO, 1) + 5.0, c.top(ECOMBO, 1));
             c.set_amount(0);
             c.show_amount(x, y);
@@ -408,19 +405,19 @@ fn face_object<H: SeplHost + ?Sized>(c: &mut Fx<H>, slot: u32) {
         EE_SCREENS_SEET_STORE => {
             let degrees = c.amount().value();
             c.e().mAttributeAmount = degrees as u32;
-            let snap = c.checked(CHECK, 0);
+            let snap = c.effect_check(0);
             c.e().mUsesPercent = snap;
         }
         EE_SCREENS_SEET_HIDE => {
             c.hide(LABEL, 3);
             c.hide(LABEL, 4);
-            c.hide(CHECK, 0);
+            c.hide_check(0);
             c.hide_amount();
         }
         EE_SCREENS_SEET_LOAD => {
             let (degrees, snap) = (c.e().mAttributeAmount, c.e().mUsesPercent);
             c.set_amount(degrees as i32);
-            c.set_checked_if(0, snap);
+            c.set_checked(0, snap);
         }
         EE_SCREENS_SEET_SHOW => {
             let x = c.right(SCEN, 1) + 5.0;
@@ -431,9 +428,7 @@ fn face_object<H: SeplHost + ?Sized>(c: &mut Fx<H>, slot: u32) {
             let x = c.amount().rect()[2] + 50.0;
             label(c, 4, IDS_SNAP, x, 641.0, 100.0, 20.0);
             let (x, y) = (c.amount().rect()[2] + 50.0, c.top(SCEN, 1));
-            c.locate(CHECK, 0, x, y);
-            c.width(CHECK, 0, 0x14);
-            c.show(CHECK, 0);
+            c.show_check(0, None, x, y, 20);
         }
         _ => {}
     }

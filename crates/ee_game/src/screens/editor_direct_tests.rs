@@ -7,13 +7,12 @@ fn the_remaining_controls_have_dense_slots() {
     assert_eq!(slot_index(false, EE_SCREENS_SEET_A_TEXT, 5), Some(15));
     assert_eq!(slot_index(false, EE_SCREENS_SEET_A_EDIT48, 0), Some(16));
     assert_eq!(slot_index(false, EE_SCREENS_SEET_A_PLAYER, 2), Some(29));
-    assert_eq!(slot_index(false, EE_SCREENS_SEET_A_LIST, 1), Some(43));
+    assert_eq!(slot_index(false, EE_SCREENS_SEET_A_LIST, 1), Some(41));
     assert_eq!(slot_index(false, EE_SCREENS_SEET_A_LIST, 1).unwrap() + 1, EE_SCREENS_SEET_EFFECT_SLOTS);
     // EESETSConditionControls: mPlayers[2]
     assert_eq!(slot_index(true, EE_SCREENS_SEET_A_COMBO, 0), None);
     assert_eq!(slot_index(true, EE_SCREENS_SEET_A_SCEN, 0), None);
     assert_eq!(slot_index(true, EE_SCREENS_SEET_A_LABEL, 0), None);
-    assert_eq!(slot_index(true, EE_SCREENS_SEET_A_CHECK, 2), None);
     assert_eq!(slot_index(true, EE_SCREENS_SEET_A_SLIDER, 0), None);
     assert_eq!(slot_index(true, EE_SCREENS_SEET_A_PLAYER, 1).unwrap() + 1, EE_SCREENS_SEET_CONDITION_SLOTS);
     assert_eq!(slot_index(true, EE_SCREENS_SEET_A_LIST, 0), None);

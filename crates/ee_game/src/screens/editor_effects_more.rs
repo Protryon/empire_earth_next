@@ -586,20 +586,16 @@ fn place_event<H: SeplHost + ?Sized>(c: &mut Fx<H>) {
 fn ambient_weather<H: SeplHost + ?Sized>(c: &mut Fx<H>, slot: u32) {
     match slot {
         EE_SCREENS_SEET_STORE => {
-            let on = c.checked(CHECK, 0);
+            let on = c.effect_check(0);
             c.e().mIsOn = on;
         }
-        EE_SCREENS_SEET_HIDE => c.hide(CHECK, 0),
+        EE_SCREENS_SEET_HIDE => c.hide_check(0),
         EE_SCREENS_SEET_LOAD => {
             let on = c.e().mIsOn;
             c.set_checked(0, on);
         }
         EE_SCREENS_SEET_SHOW => {
-            c.text_font(CHECK, 0, IDS_ACTIVE_AMBIENT_WEATHER, FONT_538);
-            c.locate(CHECK, 0, 220.0, 666.0);
-            c.width(CHECK, 0, 200);
-            c.yellow(CHECK, 0);
-            c.show(CHECK, 0);
+            c.show_check(0, Some(IDS_ACTIVE_AMBIENT_WEATHER), 220.0, 666.0, 200);
         }
         _ => {}
     }
@@ -714,9 +710,9 @@ impl AiTypes {
                         c.e().mTargetObject = s as u32;
                     }
                 }
-                let attack = c.checked(CHECK, 0);
+                let attack = c.effect_check(0);
                 c.e().mIsAttack = attack;
-                let favorites = c.checked(CHECK, 1);
+                let favorites = c.effect_check(1);
                 c.e().mUsesFavorites = favorites;
                 let added = snapshot(&self.added);
                 c.set_objects(&added);
@@ -728,8 +724,8 @@ impl AiTypes {
                 c.hide(RADIO, 1);
                 c.hide(SCEN, 1);
                 c.hide(LABEL, 3);
-                c.hide(CHECK, 1);
-                c.hide(CHECK, 0);
+                c.hide_check(1);
+                c.hide_check(0);
                 c.hide(LABEL, 4);
                 c.hide(LABEL, 5);
                 c.align(LABEL, 5, AL_LEFT);
@@ -749,8 +745,8 @@ impl AiTypes {
                 let held = c.event_hold(SCEN, 1, T_SELECTION);
                 c.select(SCEN, 1, if area { e.mTargetArea as u32 } else { e.mTargetObject as u32 });
                 c.event_restore(SCEN, 1, T_SELECTION, held);
-                c.set_checked_if(0, e.mIsAttack);
-                c.set_checked_if(1, e.mUsesFavorites);
+                c.set_checked(0, e.mIsAttack);
+                c.set_checked(1, e.mUsesFavorites);
                 self.to_add.borrow_mut().clear();
                 self.added.borrow_mut().clear();
                 c.clear(LIST, 1);
@@ -773,15 +769,9 @@ impl AiTypes {
                 c.release(ev);
             }
             EE_SCREENS_SEET_SHOW => {
-                for (k, id) in [(0, IDS_SE_ATTACK), (1, IDS_FAVORITES)] {
-                    let y = if k == 0 { 692.0 } else { c.bottom(CHECK, 0) + 1.0 };
-                    c.locate(CHECK, k, 4.0, y);
-                    c.text_font(CHECK, k, id, FONT_534);
-                    c.width(CHECK, k, 0x55);
-                    c.show(CHECK, k);
-                    c.yellow(CHECK, k);
-                }
-                let x = c.right(CHECK, 0) + 5.0;
+                c.show_check(0, Some(IDS_SE_ATTACK), 4.0, 692.0, 85);
+                c.show_check(1, Some(IDS_FAVORITES), 4.0, 712.0, 85);
+                let x = 93.0;
                 radio(c, 0, IDS_USE_AREA, x, 692.0);
                 let y = c.bottom(RADIO, 0) + 1.0;
                 radio(c, 1, IDS_TRIGGER_EDITOR_USE_OBJECT_76AF, x, y);

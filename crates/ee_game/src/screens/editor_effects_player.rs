@@ -422,9 +422,9 @@ fn camera<H: SeplHost + ?Sized>(c: &mut Fx<H>, slot: u32) {
                     c.e().mTargetObject = s as u32;
                 }
             }
-            let follow = c.checked(CHECK, 1);
+            let follow = c.effect_check(1);
             c.e().mIsAttack = follow;
-            let track = c.checked(CHECK, 0);
+            let track = c.effect_check(0);
             c.e().mUsesFavorites = track;
             let v = c.slider(0);
             c.e().mIntValue1 = v as i32;
@@ -441,8 +441,8 @@ fn camera<H: SeplHost + ?Sized>(c: &mut Fx<H>, slot: u32) {
             c.hide(RADIO, 0);
             c.hide(LABEL, 5);
             c.hide(LABEL, 6);
-            c.hide(CHECK, 1);
-            c.hide(CHECK, 0);
+            c.hide_check(1);
+            c.hide_check(0);
             c.hide(LABEL, 4);
             c.hide(SCEN, 2);
             c.hide(RADIO, 3);
@@ -467,8 +467,8 @@ fn camera<H: SeplHost + ?Sized>(c: &mut Fx<H>, slot: u32) {
             let e = *c.e();
             load_area_object(c, 0, 3, 1, e.mUsesLocationArea, (e.mLocationArea as u32, e.mLocationObject as u32));
             load_area_object(c, 2, 4, 2, e.mUsesTargetArea, (e.mTargetArea as u32, e.mTargetObject as u32));
-            c.set_checked_if(1, e.mIsAttack);
-            c.set_checked_if(0, e.mUsesFavorites);
+            c.set_checked(1, e.mIsAttack);
+            c.set_checked(0, e.mUsesFavorites);
             c.set_slider_if(0, e.mIntValue1 as i32);
             c.fire_range(0);
             c.set_slider_if(1, e.mIntValue2 as i32);
@@ -505,14 +505,8 @@ fn camera<H: SeplHost + ?Sized>(c: &mut Fx<H>, slot: u32) {
             let x = c.right(LABEL, 5) + 5.0;
             label(c, 6, IDS_FACE_CAMERA, x, 616.0, 175.0, 20.0);
             let x = c.right(LABEL, 6) + 5.0;
-            for (k, id) in [(1, IDS_FOLLOW), (0, IDS_TRACK)] {
-                let x = if k == 1 { x } else { c.right(CHECK, 1) + 10.0 };
-                c.locate(CHECK, k, x, 616.0);
-                c.text_font(CHECK, k, id, FONT_534);
-                c.width(CHECK, k, 100);
-                c.show(CHECK, k);
-                c.yellow(CHECK, k);
-            }
+            c.show_check(1, Some(IDS_FOLLOW), x, 616.0, 100);
+            c.show_check(0, Some(IDS_TRACK), x + 109.0, 616.0, 100);
             let (x, y) = (c.right(LABEL, 6) + 5.0, c.bottom(RADIO, 3) + 3.0);
             label(c, 8, IDS_ZOOM_LEVEL, x, y, 140.0, 20.0);
             let x2 = c.right(LABEL, 8) + 1.0;
