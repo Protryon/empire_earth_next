@@ -10,7 +10,6 @@ use std::sync::Mutex;
 
 use ee_ui::direct::{self, Cpp};
 use ee_ui::formobj::EeUiFormCall;
-use ee_ui::managerobj::EeUiManagerCall;
 
 #[cfg(test)]
 use crate::screens::camera::{
@@ -18,7 +17,6 @@ use crate::screens::camera::{
 };
 use crate::screens::menus::*;
 use crate::screens::save_load::{EE_SCREENS_OP_CURRENT_FORM_IS, EE_SCREENS_OP_SWAP_FORM};
-use crate::screens::scenario_screens::EE_SCREENS_OP_ADD_TRIGGER;
 
 /// Indices for `UIForm::SetEvent` in the native forms and the mouse grab replay.
 const FORM_EVENT_OPEN: isize = 0;
@@ -123,13 +121,6 @@ fn event_group(form: Cpp, op: u32, a: u32, b: u32) -> Option<u32> {
                 if let Some(slot) = GRAB_SAVED.lock().unwrap_or_else(|e| e.into_inner()).get_mut(a as usize) {
                     *slot = 0;
                 }
-            }
-        }
-        EE_SCREENS_OP_ADD_TRIGGER => {
-            let event = new_event(a);
-            direct::manager_call(mgr(form), EeUiManagerCall::AddEventToTrigger, event as isize, form as isize, 0);
-            if !event.is_null() {
-                dereference(event);
             }
         }
         _ => return None,

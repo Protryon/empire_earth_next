@@ -567,7 +567,7 @@ fn nav_top_screen(form: u32) -> Option<ScreenId> {
 }
 
 /// A click of control `control` of form `form` when that is the model-backed top screen of all (the fixture's
-/// `click`, EE-SIM's), as the toolkit's trigger fired it: the control's event on the manager's event queue, which the
+/// `click`, EE-SIM's), as the toolkit's trigger fired it: the control's event on the navigation queue, which the
 /// UI thread's update runs (with no form). `None` when `form` is not that screen; `Some(false)` when the control has
 /// no event.
 pub(crate) fn nav_click(form: u32, control: u32) -> Option<bool> {
@@ -722,19 +722,25 @@ pub(crate) fn nav_list_select(screen: ScreenId, control: u32, line: u32) -> bool
     }
 }
 
-/// A model-backed screen's event on the manager's event queue (as its form's control triggers added theirs), for the
-/// UI thread's update: it runs without the iced pump too (EE-SIM has none).
+/// Model-backed screens have no native form or originating control. Queue
+/// only the code, including when the UI thread runs without an Iced pump.
 pub(crate) fn queue_nav_event(event: u32) {
+    if event == 0 {
+        return;
+    }
     #[cfg(not(test))]
-    crate::screens::menus_ffi::Form(std::ptr::null_mut(), std::ptr::null_mut()).op(
-        crate::screens::scenario_screens::EE_SCREENS_OP_ADD_TRIGGER,
-        event,
-        0,
-        0,
-        0,
-    );
-    #[cfg(test)]
-    let _ = event;
+    if crate::screens::ui_objects::manager().is_none() {
+        return;
+    }
+    mailbox(|m| m.nav_events.push_back(event));
+}
+
+/// Release the mailbox before each callback. It can navigate and enqueue
+/// more work, which belongs after events already pending in this pass.
+pub(crate) fn dispatch_nav_events(mut dispatch: impl FnMut(u32)) {
+    while let Some(event) = mailbox(|m| m.nav_events.pop_front()) {
+        dispatch(event);
+    }
 }
 
 /// The control of the model-backed top screen of all (form `form`) whose event is `event` (the fixture's
@@ -747,7 +753,7 @@ pub(crate) fn nav_event_control(form: u32, event: u32) -> Option<u32> {
 }
 
 /// The screen event `event` on form `form` when that is the model-backed top screen of all (the fixture's
-/// `screenevent`), on the manager's event queue -> whether it was.
+/// `screenevent`), on the navigation queue -> whether it was.
 pub(crate) fn nav_screen_event(form: u32, event: u32) -> bool {
     if nav_top_screen(form).is_none() {
         return false;
@@ -919,7 +925,10 @@ pub(crate) fn sci_form_manager() -> usize {
 /// deleted the forms that held them), outside the mailbox's lock.
 #[cfg(not(test))]
 pub(crate) fn drop_form_managers() {
-    drop(mailbox(|m| (m.campaign_form.take(), m.intro_form.take())));
+    drop(mailbox(|m| {
+        m.nav_events.clear();
+        (m.campaign_form.take(), m.intro_form.take())
+    }));
 }
 
 /// What the fixture reports of model-backed form `form` when it is the top screen of all (the lobby's: its combo

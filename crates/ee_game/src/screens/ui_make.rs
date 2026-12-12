@@ -33,16 +33,11 @@ unsafe fn host<const MANAGER: bool>(
     f: *mut f32,
 ) -> isize {
     use crate::screens::game_event;
-    // SAFETY: form events originate on obj. Queued events retain their
-    // originating form and entity in b and c until dispatch completes.
+    // SAFETY: form events originate on obj, with no control. Other calls preserve the host arguments.
     unsafe {
         match op {
             EeUiOp::FormEventProcess if !MANAGER => {
                 game_event::process(a as *mut c_void, obj, ptr::null_mut()) as isize
-            }
-            EeUiOp::MgrEventProcess if MANAGER => {
-                game_event::process(a as *mut c_void, b as *mut c_void, c as *mut c_void);
-                0
             }
             _ => ee_ui::lle_hosts::dispatch::<MANAGER>(obj, op, a, b, c, d, f),
         }
