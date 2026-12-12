@@ -482,3 +482,15 @@ fn editor_model_legacy_slots_round_trip() {
     form.set(u32::MAX, 1);
     assert_eq!(form.get(u32::MAX), 0);
 }
+
+#[test]
+fn editing_instructions_keeps_the_previous_frame_unchanged() {
+    use crate::screens::editor_instructions::HISTORY;
+
+    let form = EditorForm::new(0x50);
+    form.model().instructions_mut().edit(HISTORY, b"Before".to_vec());
+    let frame = form.snapshot();
+    form.model().instructions_mut().edit(HISTORY, b"After".to_vec());
+    assert_eq!(frame.instructions.field(HISTORY), Some(b"Before".as_slice()));
+    assert_eq!(form.snapshot().instructions.field(HISTORY), Some(b"After".as_slice()));
+}
