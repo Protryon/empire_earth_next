@@ -499,8 +499,10 @@ pub enum EeUiOp {
     /// `delete` group `a`.
     FormGroupDelete = 242,
     /// Group `a`'s `AddEntity(control b)`.
+    #[cfg(test)]
     FormGroupAdd = 243,
     /// Group `a`'s `RemoveEntity(control b)`.
+    #[cfg(test)]
     FormGroupRemove = 244,
     /// Control `a`'s virtual `SetDirty(b != 0)`.
     FormCtlSetDirty = 245,
@@ -950,24 +952,34 @@ pub enum EeUiOp {
 
     // ---- the entity groups (R6 ui round 21, groupobj.rs): on entity a
     /// *Pure*: entity `a` is a button (`GetType() == kControlTypeButton`).
+    #[cfg(test)]
     GrpIsButton = 640,
     /// *Pure*: control `a`'s display mode is `kDisplayModeShown`.
+    #[cfg(test)]
     GrpShown = 641,
     /// *Pure*: control `a`'s form is its manager's current form.
+    #[cfg(test)]
     GrpOnCurrentForm = 642,
     /// The manager's `AddDirtyRectangle` of control `a`'s rectangle on its form.
+    #[cfg(test)]
     GrpAddDirty = 643,
     /// Control `a`'s `HideControl()`.
+    #[cfg(test)]
     GrpHide = 644,
     /// Control `a`'s `SetDirty(true)`.
+    #[cfg(test)]
     GrpSetDirty = 645,
     /// *Pure*: control `a`'s form's `GetTabbingOn()`.
+    #[cfg(test)]
     GrpTabbing = 646,
     /// *Pure*: control `a`'s form's tab stop is its index.
+    #[cfg(test)]
     GrpIsTabStop = 647,
     /// Control `a`'s form's `Tab()`.
+    #[cfg(test)]
     GrpTab = 648,
     /// Hot key `a`'s `SetEnabled(b != 0)`.
+    #[cfg(test)]
     GrpSetEnabled = 649,
 }
 

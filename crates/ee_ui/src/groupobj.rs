@@ -9,10 +9,15 @@
 use core::ffi::c_void;
 use std::sync::{Arc, Mutex};
 
+#[cfg(test)]
 use crate::entity_group::{self, GroupHost};
-use crate::obj::{EeUiHostFn, EeUiOp as Op, Host};
+#[cfg(test)]
+use crate::obj::EeUiOp as Op;
+use crate::obj::{EeUiHostFn, Host};
 
+#[cfg(test)]
 const ERROR_OK: i32 = 0;
+#[cfg(test)]
 const ERROR_NOT_FOUND: i32 = 3;
 
 /// UIEntityGroup's inward calls.
@@ -24,8 +29,10 @@ pub enum EeUiEntityGroupCall {
     /// `Enable()`: the count 0, the buttons redrawn, the hot keys on.
     Enable = 2,
     /// `AddEntity(a)` -> `kErrorOK`.
+    #[cfg(test)]
     Add = 3,
     /// `RemoveEntity(a)` -> `kErrorOK`, or `kErrorNotFound` when `a` is not a member.
+    #[cfg(test)]
     Remove = 4,
     /// `GetEntity(a)` (NULL past the end).
     Entity = 5,
@@ -49,8 +56,10 @@ pub struct EeUiEntityGroup {
 /// Typed shared reference to a [`EeUiEntityGroup`].
 pub type GroupRef = Arc<EeUiEntityGroup>;
 
+#[cfg(test)]
 struct Loop<'a>(&'a EeUiEntityGroup);
 
+#[cfg(test)]
 impl Loop<'_> {
     fn at(&self, i: usize) -> isize {
         self.0.state.lock().unwrap_or_else(|e| e.into_inner()).entities.get(i).copied().unwrap_or(0) as isize
@@ -63,6 +72,7 @@ impl Loop<'_> {
     }
 }
 
+#[cfg(test)]
 impl GroupHost for Loop<'_> {
     fn count(&self) -> usize {
         self.0.state.lock().unwrap_or_else(|e| e.into_inner()).entities.len()
@@ -111,16 +121,20 @@ impl EeUiEntityGroup {
         match call {
             C::Disable => {
                 self.state.lock().unwrap_or_else(|e| e.into_inner()).disable_count = 1;
+                #[cfg(test)]
                 entity_group::disable(&mut Loop(self));
             }
             C::Enable => {
                 self.state.lock().unwrap_or_else(|e| e.into_inner()).disable_count = 0;
+                #[cfg(test)]
                 entity_group::enable(&mut Loop(self));
             }
+            #[cfg(test)]
             C::Add => {
                 self.state.lock().unwrap_or_else(|e| e.into_inner()).entities.push(a as usize);
                 return ERROR_OK as isize;
             }
+            #[cfg(test)]
             C::Remove => {
                 let mut s = self.state.lock().unwrap_or_else(|e| e.into_inner());
                 return match s.entities.iter().position(|&x| x as isize == a) {
@@ -131,7 +145,16 @@ impl EeUiEntityGroup {
                     None => ERROR_NOT_FOUND as isize,
                 };
             }
-            C::Entity => return Loop(self).at(a as usize),
+            C::Entity => {
+                return self
+                    .state
+                    .lock()
+                    .unwrap_or_else(|e| e.into_inner())
+                    .entities
+                    .get(a as usize)
+                    .copied()
+                    .unwrap_or(0) as isize
+            }
             C::Count => return self.state.lock().unwrap_or_else(|e| e.into_inner()).entities.len() as isize,
             C::IsEnabled => return (self.state.lock().unwrap_or_else(|e| e.into_inner()).disable_count == 0) as isize,
         }

@@ -77,6 +77,7 @@ pub enum EeUiFormCall {
     #[cfg(test)]
     AddClipRectangle = 15,
     /// `AddControl(a, group b)`.
+    #[cfg(test)]
     AddControl = 16,
     /// `AddDatabaseControl({a, b})`.
     #[cfg(test)]
@@ -107,6 +108,7 @@ pub enum EeUiFormCall {
     #[cfg(test)]
     DrawClippedText = 29,
     /// `GetAvailableIndex` -> the index, or -1 for false.
+    #[cfg(test)]
     AvailableIndex = 30,
     // Historical form replay dispatches operation 32 by number.
     #[cfg(test)]
@@ -125,6 +127,7 @@ pub enum EeUiFormCall {
     #[cfg(test)]
     RemoveAllHotKeysForAGroup = 40,
     /// `RemoveControl(a, group b)`.
+    #[cfg(test)]
     RemoveControl = 42,
     /// `RemoveHotKey(key, m1, m2, m3, group b)`: `a` packed as `AddHotKeyBuild`'s.
     #[cfg(test)]
@@ -174,8 +177,11 @@ pub enum EeUiFormCall {
     #[cfg(test)]
     AddCopyDirtyRectangle = 68,
     AddDirtyRectangle = 69,
+    #[cfg(test)]
     Control = 70,
+    #[cfg(test)]
     ControlCount = 71,
+    #[cfg(test)]
     ControlGroupCount = 72,
     DesignedHeight = 73,
     DesignedWidth = 74,
@@ -902,6 +908,7 @@ impl EeUiForm {
 
     // ---- controls and groups
 
+    #[cfg(test)]
     pub fn add_control(&self, c: isize, group: u32) {
         let i = self.op(Op::FormCtlIndex, c, 0) as u32 as usize;
         let g = self.with(|s| {
@@ -915,6 +922,7 @@ impl EeUiForm {
         self.op(Op::FormGroupAdd, g, c);
     }
 
+    #[cfg(test)]
     pub fn remove_control(&self, c: isize, group: u32) {
         let i = self.op(Op::FormCtlIndex, c, 0) as u32 as usize;
         let g = self.with(|s| {
@@ -953,6 +961,7 @@ impl EeUiForm {
         group
     }
 
+    #[cfg(test)]
     fn available_index(&self) -> Option<u32> {
         self.with(|s| {
             let mut i = s.control_count - 1;
@@ -1315,6 +1324,7 @@ impl EeUiForm {
             C::SetRectangle => self.with(|s| s.rect = rect),
             #[cfg(test)]
             C::AddClipRectangle => self.with(|s| s.clips.push(rect)),
+            #[cfg(test)]
             C::AddControl => self.add_control(a, b as u32),
             #[cfg(test)]
             C::AddDatabaseControl => self.with(|s| s.db.push((a as u32, b))),
@@ -1347,6 +1357,7 @@ impl EeUiForm {
             C::ClearAllClipRectangles => self.with(|s| s.clips.clear()),
             #[cfg(test)]
             C::DrawClippedText => return self.draw_clipped_text(rect, a, b),
+            #[cfg(test)]
             C::AvailableIndex => return self.available_index().map_or(-1, |i| i as isize),
             #[cfg(test)]
             C::ControlById => return self.control_by_id(a as u32),
@@ -1367,6 +1378,7 @@ impl EeUiForm {
             C::RemoveAllHotKeys => self.remove_all_hot_keys(),
             #[cfg(test)]
             C::RemoveAllHotKeysForAGroup => self.remove_all_hot_keys_for_group(a as u32),
+            #[cfg(test)]
             C::RemoveControl => self.remove_control(a, b as u32),
             #[cfg(test)]
             C::RemoveHotKeyKeys => self.remove_hot_key_keys(a, b as u32),
@@ -1456,8 +1468,11 @@ impl EeUiForm {
                     form_state::add_dirty_rectangle(&mut Life(self), rect, n);
                 }
             }
+            #[cfg(test)]
             C::Control => return self.control(a as u32 as i32),
+            #[cfg(test)]
             C::ControlCount => return self.with(|s| s.control_count) as isize,
+            #[cfg(test)]
             C::ControlGroupCount => return self.with(|s| s.group_count) as isize,
             C::DesignedHeight => return self.with(|s| s.designed_height) as isize,
             C::DesignedWidth => return self.with(|s| s.designed_width) as isize,

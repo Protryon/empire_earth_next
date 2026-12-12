@@ -56,10 +56,6 @@ fn put_rect(f: &mut [f32], r: &UiRect) {
 fn ctl<R: Default>(c: Cpp, g: impl FnOnce(&mut EeUiControlFields) -> R) -> R {
     direct::with_fields(c, g).unwrap_or_default()
 }
-/// The control `c`'s form (`GetForm()`).
-fn form_of(c: Cpp) -> Cpp {
-    ctl(c, |r| r.mForm as usize) as Cpp
-}
 /// The form's manager (`GetManager()`).
 fn mgr(form: Cpp) -> Cpp {
     form_call(form, F::Manager, 0, 0) as Cpp
@@ -107,31 +103,10 @@ ops! {
     form_group_count => |o, a, b, f| ul(direct::group_call(p(a), G::Count, 0));
     /// `a->GetEntity(b)`.
     form_group_entity => |o, a, b, f| direct::group_call(p(a), G::Entity, ul(b));
-    /// `a->AddEntity(b)`.
-    form_group_add => |o, a, b, f| direct::group_call(p(a), G::Add, b) * 0;
-    /// `a->RemoveEntity(b)`.
-    form_group_remove => |o, a, b, f| direct::group_call(p(a), G::Remove, b) * 0;
     /// `theForm->GetManager()->ProcessAllEventsForForm(theForm)`.
     form_manager_process_events => |o, a, b, f| mgr_call(mgr(o), M::ProcessAllEventsForForm, o as isize, 0, 0) * 0;
     /// `theForm->GetManager()->AddDirtyRectangle(rect f, theForm)`.
     form_manager_add_dirty => |o, a, b, f| mgr_f(mgr(o), M::AddDirtyRectangle, o as isize, f) * 0;
-    // ---- the entity groups' (a the entity, a control)
-    /// `ctl->GetDisplayMode() == kDisplayModeShown`.
-    group_shown => |o, a, b, f| (ctl(p(a), |r| r.mDisplayMode) == crate::ids::UIDisplayMode::kDisplayModeShown as u32) as isize;
-    /// `ctl->GetForm() == ctl->GetForm()->GetManager()->GetCurrentForm()`.
-    group_on_current_form => |o, a, b, f| (direct::manager_current_form(mgr(form_of(p(a)))) as isize == form_of(p(a)) as isize) as isize;
-    /// `ctl->GetForm()->GetManager()->AddDirtyRectangle(ctl->GetRectangle(), ctl->GetForm())`.
-    group_add_dirty => |o, a, b, f| {
-        let mut v = [0.0f32; 4];
-        ctl(p(a), |r| put_rect(&mut v, &r.mRectangle));
-        direct::manager_call_f(mgr(form_of(p(a))), M::AddDirtyRectangle, form_of(p(a)) as isize, 0, 0, &mut v) * 0
-    };
-    /// `ctl->GetForm()->GetTabbingOn()`.
-    group_tabbing => |o, a, b, f| bl(form_call(form_of(p(a)), F::TabbingOn, 0, 0));
-    /// `ctl->GetForm()->GetTabStop() == ctl->GetIndex()`.
-    group_is_tab_stop => |o, a, b, f| (form_call(form_of(p(a)), F::TabStop, 0, 0) as u32 == ctl(p(a), |r| r.mIndex)) as isize;
-    /// `ctl->GetForm()->Tab()`.
-    group_tab => |o, a, b, f| form_call(form_of(p(a)), F::Tab, 0, 0) * 0;
     // ---- the manager's (o the manager, a the form or control)
     /// `f = a->GetRectangle()` (a form).
     mgr_form_rect => |o, a, b, f| { form_rect(p(a), f); 0 };
@@ -173,13 +148,6 @@ pub(crate) fn form_enable_group0(form: usize) {
     direct::group_call(form_call(form as Cpp, F::EntityGroup, 0, 0) as Cpp, G::Enable, 0);
 }
 
-// ---- the hot keys (a `UIHotKey*`: its Arc<EeUiHotKey> found by direct.rs)
-
-/// The Rust `EeUiHotKey` of `k`, passed to `g`.
-fn hot_key<R: Default>(k: Cpp, g: impl FnOnce(&crate::hotkeyobj::EeUiHotKey) -> R) -> R {
-    direct::hotkey(k).map_or_else(R::default, |hk| g(&hk))
-}
-
 // ---- UIControl's virtuals that only toolkit classes overrode (LLE/UI round 3): the override of the control's kind
 // (direct.rs finds each Rust object by the C++ pointer), else UIControl's body
 
@@ -196,11 +164,6 @@ ops! {
     form_ctl_release_keyboard => |o, a, b, f| { virt_release_keyboard(p(a)); 0 };
     /// `a->HideControl()` (the form's or group's control).
     part_hide => |o, a, b, f| 0;
-}
-
-ops! {
-    /// `static_cast<UIHotKey*>(a)->SetEnabled(b != 0)` (a group's hot key).
-    group_set_enabled => |o, a, b, f| { hot_key(p(a), |k| k.set_enabled(b != 0)); 0 };
 }
 
 ops! {
@@ -240,8 +203,6 @@ pub(crate) fn virt_set_dirty(c: Cpp, dirty: bool) {
 ops! {
     /// `((UIControl*)a)->SetDirty(b)`.
     ctl_form_ctl_set_dirty => |o, a, b, f| { virt_set_dirty(p(a), b != 0); 0 };
-    /// `((UIControl*)a)->SetDirty(true)` (a group's control).
-    group_set_dirty => |o, a, b, f| { virt_set_dirty(p(a), true); 0 };
 }
 
 // ---- UIControl's once-virtual members by the kind (LLE/UI round 11: ctlslots.rs): the C++ shims that only made
