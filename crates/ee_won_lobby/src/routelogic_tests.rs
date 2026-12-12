@@ -673,6 +673,9 @@ fn friends_snapshot_preserves_account_ids_and_hides_anonymous_locations() {
     use crate::modelobj::{made_new_friend_held, release};
     let first = made_new_friend_held("Sam".into(), 70001);
     let second = made_new_friend_held("Sam".into(), 70002);
+    for friend in [first, second] {
+        crate::modelobj::set_text(friend, crate::modelobj::ModelText::FriendLocation, "Rome".into());
+    }
     let lg = with_script(Box::new(move |op, v| match op {
         Op::FriendCount => 3,
         Op::FriendAt => [first, 0, second][v[0] as usize],
@@ -691,6 +694,8 @@ fn friends_snapshot_preserves_account_ids_and_hides_anonymous_locations() {
     let rows = lg.friends();
     release(first);
     release(second);
+    assert_eq!(rows[0].location, "Rome");
+    assert!(rows[1].location.is_empty());
     assert_eq!(rows.len(), 2);
     assert_eq!((rows[0].user_id, rows[0].name.as_str(), rows[0].status), (70001, "Sam", FriendStatus::InChat));
     assert_eq!((rows[1].user_id, rows[1].name.as_str(), rows[1].status), (70002, "Sam", FriendStatus::Offline));

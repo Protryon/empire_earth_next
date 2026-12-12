@@ -768,6 +768,7 @@ pub struct InternetFriend {
     pub user_id: u32,
     pub name: String,
     pub status: FriendStatus,
+    pub location: String,
 }
 
 /// Friend identities persist across servers. Client IDs only identify a connection.

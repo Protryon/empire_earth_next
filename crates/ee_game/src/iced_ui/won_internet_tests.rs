@@ -261,6 +261,7 @@ fn sample_login_snapshot() -> WonInternetSnapshot {
         game_filter: GameFilter::All,
         players: sample_players(),
         selected_player: Some(1),
+        friends: Vec::new(),
         bad_users: sample_bad_users(),
         chat: sample_chat(),
         chat_filter: None,
@@ -1433,4 +1434,101 @@ fn default_options_tab_is_applied_once_per_session() {
     screen.refresh_snapshot(sample_login_snapshot());
     screen.refresh_snapshot(lobby);
     assert!(screen.options_active());
+}
+
+fn friends_screen(main_tab: bool) -> WonRootScreen {
+    use ee_won_lobby::lanview::FriendStatus;
+    let mut snapshot = sample_lobby_snapshot(true);
+    if main_tab {
+        snapshot.rooms.clear();
+        snapshot.selected_room = None;
+    }
+    snapshot.friends = vec![
+        InternetFriend { user_id: 70_001, name: "Dido".into(), status: FriendStatus::InChat, location: "Rome".into() },
+        InternetFriend {
+            user_id: 70_002,
+            name: "Augustus".into(),
+            status: FriendStatus::Offline,
+            location: String::new(),
+        },
+    ];
+    WonRootScreen::new(Assets::synthetic(), snapshot)
+}
+
+#[test]
+fn friends_menu_tracks_account_across_refresh_and_rejects_stale_actions() {
+    use friends::Edit::*;
+    use InternetFriendAction as Act;
+    let mut screen = friends_screen(false);
+    let run = |cmd| Message::Friends(Run(cmd));
+    assert!(screen.update(run(Act::Add)).is_empty());
+    screen.update(Message::Friends(Show(true)));
+    screen.update(Message::Friends(Menu(70_001)));
+    let mut next = screen.snapshot().clone();
+    next.friends.reverse();
+    screen.refresh_snapshot(next.clone());
+    assert_eq!(screen.update(run(Act::JoinRoom(70_001))), vec![Action::Friend(Act::JoinRoom(70_001))]);
+    screen.update(Message::Friends(Select(70_002)));
+    assert!(screen.update(run(Act::Remove(70_001))).is_empty());
+    assert!(screen.update(run(Act::JoinRoom(70_002))).is_empty());
+    next.friends.clear();
+    screen.refresh_snapshot(next);
+    assert!(screen.update(run(Act::Remove(70_002))).is_empty());
+    assert_eq!(screen.update(run(Act::Add)), vec![Action::Friend(Act::Add)]);
+    screen.update(Message::Logout);
+    assert!(screen.update(run(Act::Refresh)).is_empty());
+}
+
+#[test]
+fn friends_controls_and_context_menu_in_both_lobby_layouts() {
+    use friends::Edit::*;
+    use iced_core::{mouse, Event};
+    use InternetFriendAction as Act;
+    theme::load_test_fonts();
+    for (main, size) in [(false, SIZE_1024), (true, SIZE_800)] {
+        let mut s = friends_screen(main);
+        let click = |s: &mut WonRootScreen, key, edit| {
+            let messages = click_key(s, size, key);
+            assert_eq!(messages, [Message::Friends(edit)], "{main} {key}");
+            s.update(messages[0].clone())
+        };
+        click(&mut s, "won_friends_tab", Show(true));
+        assert!(click_key(&s, size, "won_friend_remove").is_empty());
+        assert_eq!(click(&mut s, "won_friend_add", Run(Act::Add)), [Action::Friend(Act::Add)]);
+        let mut ui = simulator_at(&s, size);
+        ui.click("Dido").unwrap();
+        let msg: Vec<_> = ui.into_messages().collect();
+        assert_eq!(msg, [Message::Friends(Select(70_001))]);
+        s.update(msg[0].clone());
+        assert_eq!(click(&mut s, "won_friend_locate", Run(Act::Locate(70_001))), [Action::Friend(Act::Locate(70_001))]);
+        let mut ui = simulator_at(&s, size);
+        ui.click("Dido").unwrap();
+        ui.simulate([Event::Mouse(mouse::Event::ButtonPressed(mouse::Button::Right))]);
+        let messages: Vec<_> = ui.into_messages().collect();
+        assert_eq!(messages.last(), Some(&Message::Friends(Menu(70_001))));
+        s.update(messages.last().unwrap().clone());
+        let mut ui = simulator_at(&s, size);
+        ui.find("Dido is chatting on Rome.").expect("location");
+        ui.find("Remove From Friends").expect("localized menu");
+        ui.find("Refresh List").expect("localized menu");
+        drop(ui);
+        assert_eq!(
+            click(&mut s, "won_friend_join", Run(Act::JoinRoom(70_001))),
+            [Action::Friend(Act::JoinRoom(70_001))]
+        );
+        click(&mut s, "won_users_tab", Show(false));
+        assert_eq!(click_key(&s, size, "won_player_whisper"), [Message::PrepareWhisperSelected]);
+    }
+}
+
+#[test]
+fn friends_menu_layout_and_long_location_fit_sidebar() {
+    theme::load_test_fonts();
+    let mut s = friends_screen(false);
+    s.snapshot.friends[0].location = "A remote lobby server with a long name".repeat(4);
+    s.update(Message::Friends(friends::Edit::Show(true)));
+    s.update(Message::Friends(friends::Edit::Select(70_001)));
+    crate::iced_ui::golden::assert_layout_at_800x600_and_1920x1080("Friends", |size| s.view(size));
+    s.update(Message::Friends(friends::Edit::Menu(70_001)));
+    crate::iced_ui::golden::assert_layout_at_800x600_and_1920x1080("Friend options", |size| s.view(size));
 }
