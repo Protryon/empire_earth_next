@@ -72,11 +72,12 @@ class FixtureRoutes(unittest.TestCase):
         self.assertEqual(fg.combo_open_view('iced 2 map_size'), 'combo_closed')
         self.assertEqual(fg.combo_open_view('iced 2 map_size\niced 4 combo_popup'), 'combo_open')
 
-    def test_disabled_hud_keeps_screen_event(self):
-        g = game(state(fg.GAME), state(fg.PAUSE, command=7), verdict='screen-event')
+    def test_stale_hud_flag_still_uses_iced_buttons(self):
         a = SimpleNamespace(config=['ui_iced.hud=false'])
-        fg.press_hud(g, a, {}, 'hud_options', fg.EV['mg_options'], (fg.PAUSE,), 'pause')
-        g.command.assert_called_once_with(f'screenevent {fg.GAME} {fg.EV["mg_options"]}')
+        self.assertIn('hud', fg.iced_switches(a))
+        g = game(state(fg.GAME, 'hud_options'), state(fg.PAUSE, command=7))
+        fg.press(g, {}, fg.GAME, 'hud_options', (fg.PAUSE,), 'pause')
+        g.command.assert_called_once_with(f'iclick {fg.GAME} 0')
 
 
 if __name__ == '__main__':

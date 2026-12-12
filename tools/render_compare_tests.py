@@ -125,18 +125,22 @@ class IcedPinsTest(unittest.TestCase):
             config = pins
         return fixture_game.iced_switches(Args)
 
-    def test_renderer_runs_pin_the_hud_and_editors_off(self):
-        on = self.switches(render_compare.session_configs({}, []))
-        for key in ('hud', 'scenario_editor', 'editor_subscreens', 'editor_triggers', 'campaign_editor'):
+    def test_renderer_pins_only_optional_editor_pages(self):
+        pins = render_compare.session_configs({}, [])
+        self.assertEqual(pins, ['ui_iced.editor_subscreens=false', 'ui_iced.editor_triggers=false'])
+        on = self.switches(pins)
+        for key in ('hud', 'scenario_editor', 'campaign_editor'):
+            self.assertIn(key, on)
+        for key in ('editor_subscreens', 'editor_triggers'):
             self.assertNotIn(key, on)
 
     def test_iced_keeps_the_defaults(self):
         self.assertEqual(render_compare.session_configs({}, [], iced=True), [])
 
     def test_session_and_run_pins_come_later_and_win(self):
-        pins = render_compare.session_configs({'config': ['graphics.trilinear_filter=true']}, ['ui_iced.hud=true'])
-        self.assertEqual(pins[-2:], ['graphics.trilinear_filter=true', 'ui_iced.hud=true'])
-        self.assertIn('hud', self.switches(pins))
+        pins = render_compare.session_configs({'config': ['graphics.trilinear_filter=true']}, ['ui_iced.editor_subscreens=true'])
+        self.assertEqual(pins[-2:], ['graphics.trilinear_filter=true', 'ui_iced.editor_subscreens=true'])
+        self.assertIn('editor_subscreens', self.switches(pins))
 
 
 if __name__ == '__main__':
