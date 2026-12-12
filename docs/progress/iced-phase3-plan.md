@@ -1521,6 +1521,21 @@ Decided by the owner on 2026-12-10 (recorded by `p3-0`). They override the secti
       the model-backed form 13 and diverges at the first tick (oos, units) exactly as rust's own EE-SIM (cb7469e17)
       does on the same run (`tools/saveload_expect.txt` says END): a regression on rust, not this lane's;
     - the harness selftest's fixture and slot parts: ALL PASS.
+  - **Merged with origin/rust 35d11e447** (p3-3a's model-backed chat log, pause menu, chat input, diplomacy; r4dl4):
+    one trigger model, p3-3a's (`nav::Trigger`, which gained `DoubleClick` for the lobby's load screen's list; the
+    first draft's untyped `(control, trigger)` map and `Hung` are gone), p3-3a's top-form routing of the formless
+    host's edit box, trigger and show, p3-1c's file lists, event's-form list reads and kept open events. Checks on
+    the merge tip: both builds link; workspace clippy `-D warnings` and rustfmt clean; the census ratchet against
+    origin/rust passes; `cargo test -p ee_game --lib` 1,729 pass; `gates.sh` GATES PASS (tour; ai-game time-cap,
+    alive_computers [2, 3], classic_lua both, units [5, 28, 28]; lan-game); `iced_compare --reference --exercise iced`
+    COMPARE PASS, no milestone failing (load-game 0.30%, scenario-picker 0.28%, save-game 0.66%, in-game-load 0.34%,
+    pause-menu 1.24% / non-text 0.30%); EE-SIM oracle seed 2 equal to `ref` in every EE-AI line but the folder hash
+    (time-cap), effects seed 2 PASS.
+  - **Not done (handed off):** step 7 (splash) is on branch `p3-1c-s7` (9ad04604a, based on 6c277bf62, before this
+    merge; unverified: compiled and its unit and golden tests passed, never run in a game): the loading screen's
+    labels and bars on the model, the UI thread's and the game members' splash ops by form id with the goldens
+    rewritten in their replays (`splash_by_id`), toolkit `SwapForm`s that swap a model-backed top screen out
+    (`iced_ui::swap_toolkit_form`). Step 8 (modal_dialog) not started.
 - 2026-12-11, `p3-6h` (P3-6 step 3's leftovers, part 3; branch `p3-6h`; part 1, 45e5d8f6a, merged as 9614f9cb1):
   - The two tests that failed with `--features test_profile` (`the_golden_logics_replays`,
     `init_logic_error_state_and_retry_restart`): the test profile's instant master-server lookup failure was taken in
