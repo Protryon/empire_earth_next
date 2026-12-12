@@ -2511,8 +2511,16 @@ def run(a):
         g.note('MAIN MENU reached')
         time.sleep(2)
         if 'main_menu' in iced_switches(a):
-            # the pointer rests on Multiplayer from the start: the capture waits for its help banner, which the
-            # toolkit's form shows after its help delay (2 s) and the frozen captures show, not for a time
+            # The frozen captures show Multiplayer's help banner. Xvfb can start with no pointer
+            # event at all, so move to the actual widget before waiting for the normal help delay.
+            if sys.platform.startswith('linux'):
+                widgets = iced_listing(g, MAIN, True, keys=('multiplayer',))
+                rect = next((w['rect'] for w in widgets.values() if w['key'] == 'multiplayer'), None)
+                if not rect:
+                    raise RuntimeError('main menu has no Multiplayer widget to hover')
+                x, y, width, height = rect
+                fixture_driver._command(g, f'pointer {MAIN} {int(x + width / 2)} {int(y + height / 2)}',
+                                        ('pointer-moved',), 'hover Multiplayer')
             wait_iced_help(g, 'the main menu help banner')
         milestone(g, summary['milestones'], 'main-menu', MAIN)
         if a.exercise == 'menu':
