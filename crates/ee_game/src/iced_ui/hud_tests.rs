@@ -1308,6 +1308,8 @@ fn model_buttons_show_fitted_help_only_after_rest_and_drop_it_on_cover_or_remova
         assert!(!crate::iced_ui::creates_toolkit_control(FORM_MAIN_GAME, slot));
     }
     let mut host = FakeHudHost::idle();
+    // A HUD with no toolkit hover has no native help strip row.
+    host.visible_ctls.remove(&CTL_HELP_INFO);
     let mut screen = HudScreen::new(Assets::synthetic(), Snapshot::read(&mut host));
     let point = collect_probes(&screen, DESIGN).into_iter().find(|p| p.key == "hud_diplomacy").unwrap().bounds.center();
     let help = |s: &HudScreen| s.controls().find(|ctl| ctl.index == CTL_HELP_INFO).map(|ctl| ctl.text.clone());
