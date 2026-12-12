@@ -969,6 +969,19 @@ pub fn sim_direct_float(op: EeSimDriverSim, p: usize, a: &[i64; 6]) -> Option<f6
     })
 }
 
+/// Only the live editor owns an editor form. Fixtures may retain a handle across a close.
+fn live_editor(shell: usize) -> usize {
+    if shell == 0 || shell != gc::editor_form() {
+        return 0;
+    }
+    #[cfg(not(test))]
+    {
+        crate::screens::editor_form_ffi::editor_rust() as usize
+    }
+    #[cfg(test)]
+    0
+}
+
 /// Direct Rust answers for [`EeSimDriverSed`] cases moved out of `EETestFixture.cpp`'s `ee_simcpp_sed`.
 pub fn sed_direct(op: EeSimDriverSed, p: usize, a: &[i64; 6], f: &[f32; 4], s: Option<&[u8]>) -> Option<i64> {
     use ee_sim::units::ghost_more::EE_UNITS_GHOST_M_DO_SET_FARM_SLOT_TILE;
@@ -1253,36 +1266,13 @@ pub fn sed_direct(op: EeSimDriverSed, p: usize, a: &[i64; 6], f: &[f32; 4], s: O
                 }
                 0
             }
-            O::FormRust => {
-                if p == 0 {
-                    return Some(0);
-                }
-                #[repr(C)]
-                struct SeEditorForm {
-                    _ui_form: *mut ee_ui::formobj::EeUiForm,
-                    _civ: ee_sim::units::player_civ::EeGameCivFields,
-                    rust: *mut c_void,
-                }
-                // SAFETY: p is a live EEUIFScenarioEditor*
-                (*(cptr::<SeEditorForm>(p))).rust as usize as i64
-            }
+            O::FormRust => live_editor(p) as i64,
             O::SelectedUnit | O::SelectedUnitId => {
-                if p == 0 {
+                let editor = live_editor(p);
+                if editor == 0 {
                     return Some(0);
                 }
-                #[repr(C)]
-                struct SeEditorForm {
-                    _ui_form: *mut ee_ui::formobj::EeUiForm,
-                    _civ: ee_sim::units::player_civ::EeGameCivFields,
-                    rust: *mut c_void,
-                }
-                // SAFETY: p is a live EEUIFScenarioEditor*
-                let id = {
-                    crate::sim_driver::sed_host::ee_screens_sefm_selected(
-                        (*(cptr::<SeEditorForm>(p))).rust as usize,
-                        a[0] as u32 as isize,
-                    )
-                };
+                let id = crate::sim_driver::sed_host::ee_screens_sefm_selected(editor, a[0] as u32 as isize);
                 let unit = crate::rts::units::ee_rts_unit_resolve(id) as usize;
                 if op == O::SelectedUnit {
                     unit as i64
@@ -1656,6 +1646,13 @@ pub fn sed_direct_text(op: EeSimDriverSed, p: usize, a: i64, s: Option<&str>) ->
 mod tests {
     use super::*;
     use std::ptr::null;
+
+    #[test]
+    fn editor_queries_ignore_a_handle_after_the_editor_closes() {
+        for op in [EeSimDriverSed::FormRust, EeSimDriverSed::SelectedUnit, EeSimDriverSed::SelectedUnitId] {
+            assert_eq!(sed_direct(op, 1, &[0; 6], &[0.; 4], None), Some(0));
+        }
+    }
 
     #[test]
     fn constants_match_cpp_headers() {
