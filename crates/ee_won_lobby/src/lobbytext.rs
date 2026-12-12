@@ -1,26 +1,24 @@
-//! Lobby text arguments are counted handles to immutable model values. A slot holds a single handle.
+//! Text conversions for lobby logic and the network model.
+//! A null text argument denotes the empty string. A held text carries one reference.
+//! A `GUIString` is a single pointer to its text, boxed by [`gstring_new`] when needed.
 
 use std::ffi::c_void;
 use std::sync::atomic::{AtomicPtr, Ordering};
 
 use crate::text_handle::{self as gs, data_units, ee_won_gstr_empty, gstr_ref, gstr_release, TextHandle};
-#[cfg(not(test))]
 use ee_won_core::game::is_game;
-#[cfg(test)]
-use ee_won_gui::compobj::{event_rec, is_game, EeWonCompEventRec};
 
-#[cfg(test)]
-use crate::lobbyctl::EeWonLobbyCtlOp as Op;
 use crate::resource::EeWonLobbyRes as R;
 use ee_won_core::sound::SoundCall as SC;
 use ee_won_core::text::WonText;
 
-// `offsetof(TextListItem, mText)` (LobbyNetCtrlHost.cpp asserts it): the item's text pointer (its colour is its
-// record): ee_won_gui records.rs's, one per platform.
-#[cfg(test)]
-use ee_won_gui::records::EE_WON_TEXT_ITEM_TEXT_AT;
 /// `offsetof(ChatCommandParser, mParser)` (LobbyNetCtrlHost.cpp asserts it): the parser's Rust object.
 pub const EE_WON_CHAT_PARSER_AT: usize = 16;
+
+#[cfg(test)]
+pub(crate) fn empty_data() -> isize {
+    t(0) as isize
+}
 
 // ---- the texts
 
@@ -134,27 +132,14 @@ impl Drop for GuiText {
     }
 }
 
-/// A model text member as a control's text argument: in the game the model's value made a text (given back on
-/// drop); in a driver's world the host's own text (its `MGet`, borrowed).
+/// A scripted control borrows its text from the replay host.
 #[cfg(test)]
-pub(crate) enum TextArg {
-    Borrowed(isize),
-    Made(GuiText),
-}
+pub(crate) struct TextArg(pub(crate) isize);
 
 #[cfg(test)]
-#[cfg(test)]
 impl TextArg {
-    /// The model's text member `t` of `obj` made a text.
-    pub(crate) fn model(obj: isize, t: crate::modelobj::ModelText) -> Self {
-        TextArg::Made(GuiText::new(&crate::modelobj::text(obj, t)))
-    }
-    /// The text's `GUIStringData*`, live while this is.
     pub(crate) fn data(&self) -> isize {
-        match self {
-            TextArg::Borrowed(p) => *p,
-            TextArg::Made(t) => t.data(),
-        }
+        self.0
     }
 }
 
@@ -184,19 +169,6 @@ unsafe fn append(slot: *mut *mut TextHandle, text: isize) {
 pub(crate) unsafe fn append_text(slot: *mut *mut TextHandle, text: isize) {
     // SAFETY: the contract
     unsafe { append(slot, text) }
-}
-
-/// `slot->append(ch)`.
-///
-/// # Safety
-/// As [`append`].
-#[cfg(test)]
-unsafe fn append_unit(slot: *mut *mut TextHandle, ch: i32) {
-    // SAFETY: the contract
-    let unit = held_units(&[ch as u32]);
-    // SAFETY: the slot is live and unit has a reference.
-    unsafe { append(slot, unit) };
-    release(unit);
 }
 
 /// `slot->append(GUIString(s))` of a narrow literal.
@@ -235,24 +207,6 @@ impl Slot {
             self.0.store(new, Ordering::Release);
             release(old as isize);
         }
-    }
-}
-
-/// `*slot = GUIString(p)`: the new text referenced, the old one released (nothing for the same text; NULL: empty).
-///
-/// # Safety
-/// `slot` is a `GUIString` (NULL or a held text).
-#[cfg(test)]
-pub(crate) unsafe fn assign(slot: *mut *mut TextHandle, p: isize) {
-    let new = t(p);
-    // SAFETY: the contract
-    let old = unsafe { *slot };
-    if old != new {
-        // SAFETY: a live text
-        unsafe { gstr_ref(new) };
-        // SAFETY: the contract
-        unsafe { *slot = new };
-        release(old as isize);
     }
 }
 
@@ -298,274 +252,9 @@ fn set_parser_input(p: isize, client: isize) {
     crate::chatobj::with_parser_mut(p, |cp| cp.set_text(crate::chatobj::EeWonChatParserText::Input, name));
 }
 
-// ---- the events
-
-/// A game event's record (`None` outside the game: the host's world answers).
-#[cfg(test)]
-fn ev(e: isize) -> Option<EeWonCompEventRec> {
-    // SAFETY: a live ComponentEvent (the hosts' argument)
-    event_rec(e).map(|r| unsafe { *r })
-}
-
-/// A game event's kind (0 outside the game).
-#[cfg(test)]
-pub(crate) fn event_kind(e: isize) -> i32 {
-    ev(e).map_or(0, |r| r.kind)
-}
-
-/// `((ComponentEvent*)e)->GetControlId()`: the event's component's control id (compmem.rs, read in place).
-#[cfg(test)]
-pub(crate) fn event_control_id(e: isize) -> Option<isize> {
-    Some(ee_won_gui::compmem::control_id(ev(e)?.comp) as isize)
-}
-
-/// The logic manager's reads of a click and its item (WONLobbyPrv.cpp's LogicMgrHost until R6 WON round 54; `None`:
-/// the host's): the clicked item and button, whether the item is a menu item (its kind: a Rust-made item has no
-/// vtable) and its menu id, the event's control id.
-#[cfg(test)]
-pub(crate) fn logicmgr_op(op: crate::logicmgr::EeWonLogicMgrOp, a: isize) -> Option<isize> {
-    use crate::logicmgr::EeWonLogicMgrOp as M;
-    if !is_game() {
-        return None;
-    }
-    Some(match op {
-        M::ClickItem => ev(a)?.item,
-        M::ClickButton => ev(a)?.button as isize,
-        M::IsMenuItem => (a != 0 && item_rec(a).mKind == ee_won_gui::records::EeWonListItemKind::Menu) as isize,
-        // SAFETY: a live menu item (the op's contract)
-        M::MenuId => (unsafe { (*ee_won_gui::records::menu_item(a)).mMenuId }) as isize,
-        M::ControlId => event_control_id(a)?,
-        _ => return None,
-    })
-}
-
-// ---- the list items (TextListItem's text and colour, ListItem's members: read in place)
-
-#[cfg(test)]
-fn item_text(item: isize) -> *mut *mut TextHandle {
-    (item as usize + EE_WON_TEXT_ITEM_TEXT_AT) as *mut *mut TextHandle
-}
-
-#[cfg(test)]
-fn item_rec(item: isize) -> &'static mut ee_won_gui::records::EeWonListItemRec {
-    // SAFETY: a live game list item (the hosts' argument)
-    unsafe { &mut *ee_won_gui::records::list_item(item) }
-}
-
-// ---- the C++ statics of the compound cases
-
-/// ChatAddFormatted's strings and the array of their `GUIString*`s (`sEELobbyFmtStrings`, `sEELobbyFmtText`).
-#[cfg(test)]
-static FMT: [Slot; 2] = [Slot::new(), Slot::new()];
-#[cfg(test)]
-struct FmtTexts([*const *mut TextHandle; 2]);
-// SAFETY: two pointers to the statics above, never written
-#[cfg(test)]
-#[cfg(test)]
-unsafe impl Sync for FmtTexts {}
-#[cfg(test)]
-static FMT_TEXTS: FmtTexts = FmtTexts([FMT[0].0.as_ptr().cast_const(), FMT[1].0.as_ptr().cast_const()]);
-/// EeColumn's text (`sEELobbyColumnText`).
-#[cfg(test)]
-static COLUMN: Slot = Slot::new();
 /// `LOBBY_SOUND(row)->call(a)` (R6 WON GUI round 41: the sounds are soundobj.rs's).
 fn snd(row: crate::resource::EeWonLobbyRes, call: ee_won_core::sound::SoundCall, a: isize) -> isize {
     crate::eesound::res_sound(row, call, a)
-}
-
-/// The controls' text and event ops (lobbyctl.rs and rows.rs, in the game; `None`: the host's).
-#[cfg(test)]
-pub(crate) fn ctl_op(op: Op, a: isize, b: isize, c: isize) -> Option<isize> {
-    if !is_game() {
-        return None;
-    }
-    let r = match op {
-        Op::ResText => res(a),
-        // the lobby music and the click and logon sounds
-        Op::MusicResume => snd(R::LobbyGlobal_LobbyMusic_Sound, SC::Resume, 0),
-        Op::MusicStop => snd(R::LobbyGlobal_LobbyMusic_Sound, SC::Stop, 0),
-        Op::ClickSoundMute => snd(R::LobbyGlobal_ButtonClick_Sound, SC::SetMuted, a),
-        Op::LogonSoundStop => snd(R::LobbyGlobal_SierraLogon_Sound, SC::Stop, 0),
-        Op::TextFind => ee_won_core::guistring::find(&units(a), &units(b), 0) as isize,
-        Op::TextToInt => ee_won_core::guistring::to_int(&units(a), 0, &ee_won_net::chat::CrtChat) as isize,
-        Op::TextCompareNoCase => compare_no_case(a, b),
-        Op::TextFindNoCase => find_no_case(a, b),
-        Op::TextFindRes => find_no_case(a, res(b)),
-        Op::TextLen => len(a),
-        Op::TextAt => units(a).get(b as usize).map_or(0, |&u| u as i32 as isize),
-        Op::TextEquals => isize::from(compare(a, b) == 0),
-        Op::TextAlloc => narrow_new(a, b as usize) as isize,
-        // an input box's `GetText()`, a combo box's `mEdit->GetText()` (no reference added)
-        Op::InputText => input_text(a),
-        Op::ComboEditText => input_text(combo_edit(a)),
-        // `LobbyAddFilterValue(Txt(a), Txt(b))`, `LobbyRemoveFilterValue(Txt(a), Txt(b))`
-        Op::AddFilterValue => {
-            crate::persistobj::game_call_texts(crate::persistobj::EeWonPersistCall::AddFilterValue, a, b, 0)?
-        }
-        Op::RemoveFilterValue => {
-            crate::persistobj::game_call_texts(crate::persistobj::EeWonPersistCall::RemoveFilterValue, a, b, 0)?
-        }
-        // the text's narrow bytes (UTF-8) into the buffer `b` of `c` bytes (as many as fit); their count
-        Op::TextBytes => {
-            let bytes = ee_won_core::guistring::narrow(&units(a), gs::EE_WON_GSTR_WCHAR as u32);
-            let n = bytes.len().min(c as usize);
-            if n > 0 {
-                // SAFETY: the caller's buffer of `c` bytes
-                unsafe { std::ptr::copy_nonoverlapping(bytes.as_ptr(), b as *mut u8, n) };
-            }
-            bytes.len() as isize
-        }
-        // the held text `a` (its reference now the result's) with the text `b`, or the bytes `b` of `c`, after it
-        Op::TextAppend | Op::TextAppendBytes => {
-            let mut s = a as *mut TextHandle;
-            if op == Op::TextAppend {
-                // SAFETY: `s` holds `a`'s reference
-                unsafe { append(&mut s, b) };
-            } else {
-                let n = held(narrow_new(b, c as usize));
-                // SAFETY: as above
-                unsafe { append(&mut s, n) };
-                release(n);
-            }
-            s as isize
-        }
-        // the chat parser's members
-        Op::ParserNumber => {
-            use crate::chatobj::EeWonChatParserNumber as N;
-            let n = match b {
-                0 => N::Prefix,
-                1 => N::Error,
-                _ => N::Command,
-            };
-            crate::chatobj::with_parser(a, |cp| cp.number(n) as i32 as isize)
-        }
-        Op::ParserText => {
-            use crate::chatobj::EeWonChatParserText as T;
-            let which = if b == 0 { T::TargetName } else { T::Text };
-            crate::chatobj::with_parser(a, |cp| held_units(cp.text(which)))
-        }
-        Op::ParserHelp => crate::chatobj::with_parser_mut(a, |cp| held_units(cp.help(b as u16))),
-        Op::ParserClients => crate::chatobj::with_parser(a, |cp| cp.object(0)),
-        Op::ParserHandleInput => {
-            let input_units = units(b);
-            isize::from(crate::chatobj::with_parser_mut(a, |cp| cp.handle_input_list(&input_units)))
-        }
-        // `Held(LobbyFormatString(LOBBY_STRING(a), ((ChatCommandParser*)b)->GetTargetName()))`
-        Op::FormatTarget => {
-            let target = crate::chatobj::with_parser(b, |cp| {
-                held_units(cp.text(crate::chatobj::EeWonChatParserText::TargetName))
-            });
-            let r = format(res(a), target);
-            release(target);
-            r
-        }
-        // the parser's prefix and command `b`, then the quoted name (`c`, else the target's), one reference
-        Op::ParserCommandText => {
-            let (prefix, cmd_units, target_units) = crate::chatobj::with_parser(a, |cp| {
-                (
-                    cp.number(crate::chatobj::EeWonChatParserNumber::Prefix) as i32,
-                    cp.command_string(b as i32).to_vec(),
-                    if c == 0 { cp.text(crate::chatobj::EeWonChatParserText::TargetName).to_vec() } else { Vec::new() },
-                )
-            });
-            let mut s = held(ee_won_gstr_empty()) as *mut TextHandle;
-            // SAFETY: `s` is the built text's reference
-            unsafe {
-                append_unit(&mut s, prefix);
-                let command = held_units(&cmd_units);
-                append(&mut s, command);
-                release(command);
-                append_str(&mut s, " \"");
-                if c != 0 {
-                    append(&mut s, c);
-                } else {
-                    let target = held_units(&target_units);
-                    append(&mut s, target);
-                    release(target);
-                }
-                append_str(&mut s, "\" ");
-            }
-            s as isize
-        }
-        Op::FmtSetString => {
-            FMT.get(a as usize)?.set(b);
-            0
-        }
-        Op::FmtTexts => FMT_TEXTS.0.as_ptr() as isize,
-        Op::ColumnTextSet => {
-            COLUMN.set(a);
-            0
-        }
-        Op::ColumnText => COLUMN.ptr() as isize,
-        // the events' members
-        Op::EvType => ev(a)?.kind as isize,
-        Op::EvComboItem | Op::EvTreeItem | Op::EvListItem => ev(a)?.item,
-        Op::EventX => ev(a)?.x as isize,
-        Op::EventY => ev(a)?.y as isize,
-        Op::EventActiveSel | Op::EventDoubleClick => ev(a)?.flag as isize,
-        Op::EventButton => ev(a)?.button as isize,
-        Op::EventControlId => event_control_id(a)?,
-        // a text row's text and colour
-        Op::ItemSetText => {
-            // SAFETY: a live text row's text
-            unsafe { assign(item_text(a), b) };
-            0
-        }
-        Op::ItemSetTextRes => {
-            // SAFETY: as above
-            unsafe { assign(item_text(a), res(b)) };
-            0
-        }
-        Op::ItemTextErase => {
-            // SAFETY: as above
-            unsafe { assign(item_text(a), 0) };
-            0
-        }
-        Op::ItemTextAppend => {
-            // SAFETY: as above
-            unsafe { append(item_text(a), b) };
-            0
-        }
-        // SAFETY: two live text rows' texts
-        Op::ItemTextCompare => compare_no_case(unsafe { *item_text(a) } as isize, unsafe { *item_text(b) } as isize),
-        // SAFETY: a live text row's text
-        Op::TextItemIs => isize::from(compare(unsafe { *item_text(a) } as isize, b) == 0),
-        // SAFETY: a live text row's colour
-        // SAFETY: a live text row's colour
-        Op::ItemGetColor => (unsafe { (*ee_won_gui::records::text_list_item(a)).mColor }) as isize,
-        Op::ItemSetColor => {
-            // SAFETY: as above
-            unsafe { (*ee_won_gui::records::text_list_item(a)).mColor = b as i32 };
-            0
-        }
-        Op::ItemGetHeight => item_rec(a).mHeight as isize,
-        Op::ItemGetTop => item_rec(a).mTop as isize,
-        Op::ItemGetWidth => item_rec(a).mWidth as isize,
-        Op::ItemGetSelected => isize::from(item_rec(a).mSelected),
-        Op::ItemGetSelectable => isize::from(item_rec(a).mSelectable),
-        Op::ItemSetHeight => {
-            item_rec(a).mHeight = b as i32;
-            0
-        }
-        Op::ItemSetTop => {
-            item_rec(a).mTop = b as i32;
-            0
-        }
-        Op::ItemSetWidth => {
-            item_rec(a).mWidth = b as i32;
-            0
-        }
-        Op::ItemSetSelected => {
-            item_rec(a).mSelected = b != 0;
-            0
-        }
-        Op::ItemSetSelectable => {
-            item_rec(a).mSelectable = b != 0;
-            0
-        }
-        _ => return None,
-    };
-    Some(r)
 }
 
 /// A wide text of `count` UTF-16 units at `p` (`WonWideSink`: as they are with a 2-byte `wchar_t`, else UTF-32).
@@ -713,33 +402,9 @@ pub(crate) fn route_op(op: crate::routelogic::EeWonRouteLogicOp, a: isize, b: is
             }
             u.len() as isize
         }
-        #[cfg(test)]
-        R::EventComponent => ev(a)?.comp,
-        #[cfg(test)]
-        R::EventType => ev(a)?.kind as isize,
         _ => return None,
     };
     Some(r)
-}
-
-/// A combo box's `mEdit.get()` (0 outside the game).
-#[cfg(test)]
-pub(crate) fn combo_edit(combo: isize) -> isize {
-    let at = ee_won_gui::records::EE_WON_COMBO_PARTS_AT;
-    if !is_game() || combo == 0 {
-        return 0;
-    }
-    // SAFETY: a live ComboBox: its input box pointer at its recorded offset
-    of(combo + at as isize)
-}
-
-/// An input box's `GetText()` (its Rust box's real text; the empty text for NULL or outside the game).
-#[cfg(test)]
-fn input_text(input: isize) -> isize {
-    if input == 0 {
-        return ee_won_gstr_empty() as isize;
-    }
-    ee_won_gui::inputobj::game_real_text(input).unwrap_or_else(|| ee_won_gstr_empty() as isize)
 }
 
 /// The EE game's text comparison (eegame.rs, in the game).
@@ -766,8 +431,6 @@ pub(crate) fn lobby_op(op: crate::lobbyhost::EeWonLobbyOp, a: isize, b: isize) -
         0
     };
     let r = match op {
-        #[cfg(test)]
-        L::EventComponent => ev(a)?.comp,
         L::LogonSoundStop => is_game().then(|| snd(R::LobbyGlobal_SierraLogon_Sound, SC::Stop, 0))?,
         // `Take(b, LanUtf16(((LobbyClient*)a)->GetName()))`
         L::ClientNameTake => take(crate::routelogic::utf16le(

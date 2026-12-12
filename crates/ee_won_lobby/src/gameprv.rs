@@ -24,16 +24,11 @@ use crate::logicshell::{self, EeWonLogicShellKind, EeWonLogicShellV};
 use crate::modelobj::{self, EeWonModelField, EeWonModelKind};
 use crate::persistobj::{self, EeWonPersistCall};
 use crate::resource::{self, EeWonLobbyRes};
-#[cfg(test)]
-use crate::routelogic::EeWonRouteLogicCall;
 use crate::routelogic::RouteLogicRef;
 use crate::stagingobj::{ee_won_staging_call, ee_won_staging_new_model, EeWonStaging, EeWonStagingCall};
 use crate::text_handle::{self, TextHandle};
-#[cfg(not(test))]
 use ee_won_core::game::is_game as is_real_game;
 use ee_won_core::sound::SoundCall;
-#[cfg(test)]
-use ee_won_gui::compobj::is_real_game;
 use ee_won_net::authcpp::{ee_won_authctx_made_new, made_auth_core};
 use ee_won_net::authlogin::{ee_won_auth_login_set_wide, EE_WON_AUTH_LOGIN_CDKEY, EE_WON_AUTH_LOGIN_SET_COMMUNITY};
 use ee_won_net::authobj::{ee_won_authctx_kill, ee_won_authctx_login, ee_won_authctx_set_server_context};
@@ -924,24 +919,6 @@ pub(crate) fn ee_won_lobby_show_login_screen() {
     }
 }
 
-/// `LobbyGetRoomChatParser(flags)`.
-#[cfg(test)]
-pub(crate) fn ee_won_lobby_room_chat_parser(flags: i32) -> *mut c_void {
-    let cp = lock().prv.as_ref().map_or(0, |p| p.chat_parser);
-    if cp == 0 {
-        return null_mut();
-    }
-    let clients = if ee_won_lobby_on_internet_screen() {
-        lobbyprv::route_call(EeWonRouteLogicCall::ClientList, 0, 0).unwrap_or(0)
-    } else if ee_won_lobby_on_lan_screen() {
-        lan_logic().map_or(0, |r| r.call(EeWonLanCall::ClientList, null_mut(), null_mut(), 0, 0))
-    } else {
-        0
-    };
-    chatobj::with_parser_mut(cp as isize, |parser| parser.set_client_list(clients, flags));
-    cp as *mut c_void
-}
-
 /// `GetLobbyAuthContext()`.
 pub(crate) fn ee_won_lobby_auth_context() -> *mut c_void {
     let (auth, comm) = {
@@ -1053,12 +1030,6 @@ pub(crate) fn ee_won_lobby_reset_room_dir() {
 pub(crate) fn ee_won_lobby_exit(status: i32) {
     // SAFETY: `lobbyrun.rs` answers all ops in Rust in the game
     crate::lobbyrun::ee_won_lobbyrun_call(None, crate::lobbyrun::EeWonRunCall::Exit, status as isize);
-}
-
-/// `GetMyLobbyPlayer()` C++ entry.
-#[cfg(test)]
-pub(crate) fn ee_won_lobby_my_player() -> *mut c_void {
-    crate::netdisp::ee_won_netdisp_call(None, crate::netdisp::EeWonNetDispCall::MyPlayer, 0, 0) as *mut c_void
 }
 
 pub(crate) fn run_op(op: crate::lobbyrun::EeWonRunOp, _a: isize) -> Option<isize> {
@@ -1189,9 +1160,6 @@ pub(crate) fn netdisp_op(op: crate::netdisp::EeWonNetDispOp, a: isize, b: isize,
 
 // ---- LobbyCtrlHost, LobbyDialogHost, DialogLogicHost in Rust (R6 WON round 56)
 
-#[cfg(test)]
-static EE_LOBBY_BYTES: Mutex<Vec<u8>> = Mutex::new(Vec::new());
-
 pub(crate) fn host_of(op: isize) -> *mut ee_won_net::hostop::EeWonHostOp {
     ee_won_net::cppcore::object_of(op as *mut c_void, ee_won_net::cppcore::EeWonCoreObject::HostOp)
         as *mut ee_won_net::hostop::EeWonHostOp
@@ -1266,98 +1234,6 @@ pub(crate) fn allow_profile_request(entered: &str) -> bool {
         p.profile.password_error = !valid;
     }
     valid
-}
-
-/// Remaining `LobbyCtrlHost` ops answered in Rust (`ctlgame.rs::ctl_op` delegates here).
-#[cfg(test)]
-pub(crate) fn ctl_op(op: crate::lobbyctl::EeWonLobbyCtlOp, a: isize, b: isize) -> Option<isize> {
-    use crate::lobbyctl::EeWonLobbyCtlOp as O;
-    if !is_real_game() {
-        return None;
-    }
-    Some(match op {
-        O::BroadcastWhisper | O::BroadcastLobbyEvent => 0,
-        O::ResetNetworkAdapter => {
-            let addr = persistobj::lobby_call_num(EeWonPersistCall::NetworkAdapter, 0, 0) as i32;
-            ee_won_lobby_set_network_adapter(addr);
-            0
-        }
-        O::CurrentScreen => 0, // No legacy filter controls remain to receive BroadcastDown.
-        O::OnLoginScreen => isize::from(ee_won_lobby_on_login_screen()),
-        O::OnLanScreen => isize::from(ee_won_lobby_on_lan_screen()),
-        O::IconSetRes => {
-            ee_won_gui::compmade::ee_won_image_comp_set(a as *mut c_void, resource::image(b as usize) as *mut c_void);
-            0
-        }
-        O::MyPlayerReady => {
-            let p = ee_won_lobby_my_player() as isize;
-            if p != 0 {
-                isize::from(modelobj::get(p, EeWonModelField::PlayerReady) != 0)
-            } else {
-                0
-            }
-        }
-        O::BytesOfHttpDocSys => {
-            *EE_LOBBY_BYTES.lock().unwrap_or_else(|e| e.into_inner()) = host_bytes(
-                a,
-                ee_won_net::httpdoc::EE_WON_HTTPDOC_PATH,
-                ee_won_net::httpdoc::EeWonHttpDocOwner::HTTPDocOwner_Sys as isize,
-            );
-            0
-        }
-        O::BytesOfHttpDocGame => {
-            *EE_LOBBY_BYTES.lock().unwrap_or_else(|e| e.into_inner()) = host_bytes(
-                a,
-                ee_won_net::httpdoc::EE_WON_HTTPDOC_PATH,
-                ee_won_net::httpdoc::EeWonHttpDocOwner::HTTPDocOwner_Game as isize,
-            );
-            0
-        }
-        O::BytesLen => EE_LOBBY_BYTES.lock().unwrap_or_else(|e| e.into_inner()).len() as isize,
-        O::BytesCopy => {
-            let bytes = EE_LOBBY_BYTES.lock().unwrap_or_else(|e| e.into_inner());
-            let n = (b as usize).min(bytes.len());
-            if a != 0 && n > 0 {
-                // SAFETY: caller's destination buffer of at least `n` bytes
-                unsafe { std::ptr::copy_nonoverlapping(bytes.as_ptr(), a as *mut u8, n) };
-            }
-            0
-        }
-        O::BytesDrop => {
-            EE_LOBBY_BYTES.lock().unwrap_or_else(|e| e.into_inner()).clear();
-            0
-        }
-        O::RoomChatParser => ee_won_lobby_room_chat_parser(a as i32) as isize,
-        O::AuthContext => ee_won_lobby_auth_context() as isize,
-        O::InputSetAuthName => {
-            let units = auth_login_units(b, 1);
-            let u16s: Vec<u16> = units.iter().map(|&u| u as u16).collect();
-            if let Some(inp) = crate::widgets::input(a) {
-                inp.call(ee_won_gui::inputobj::EeWonInputCall::SetText, u16s.as_ptr() as isize, u16s.len() as isize, 1);
-            }
-            0
-        }
-        O::AuthPassword => {
-            let units = auth_login_units(a, 2);
-            let g = text_handle::gstr_from_units(&units);
-            // SAFETY: fresh text; caller expects 1 ref (Held)
-            unsafe { text_handle::gstr_ref(g) };
-            g as isize
-        }
-        O::HttpDocIsMotd => {
-            let h = host_of(a);
-            if h.is_null() {
-                0
-            } else {
-                // SAFETY: live `EeWonHostOp*`
-                isize::from(
-                    unsafe { ee_won_net::hostop::ee_won_hostop_num(h, ee_won_net::httpdoc::EE_WON_HTTPDOC_TYPE, 0) }
-                        == ee_won_net::httpdoc::EeWonHttpDocType::HTTPDocType_MOTD as i64,
-                )
-            }
-        }
-        _ => return None,
-    })
 }
 
 /// `DialogLogicHost` ops answered in Rust (`dlglogic.rs::op` delegates here).

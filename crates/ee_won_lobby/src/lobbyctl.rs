@@ -1,26 +1,10 @@
-//! The lobby screens' four controls as one Rust object (R6 WONLobby round 4): GameBrowserCtrl (the help and news
-//! browser tabs: navigation, find, status line), GameStagingCtrl (the game room's leave/dissolve and start/ready
-//! buttons), LobbyOptionsCtrl (the LAN and Internet options tabs) and GameUserListCtrl (the game room's player list
-//! with its Kick/Ban button). Each was a `Container` whose members were its controls (`SmartPtr`s looked up by name in
-//! the resource config) and a few flags; its code was the look-ups, the event dispatch and the rules between the
-//! lobby's state and the controls.
-//!
-//! The C++ keeps one shell, `LobbyRustCtrl : Container` (InitComponent and HandleComponentEvent forward here; the
-//! event's type is mapped to `EeWonLobbyCtlEvent` in C++), and the four class names as subclasses, so the resource
-//! factories, RootScreen (`ResetBrowser`) and the browser's config reader (`SetHomeLocation`) did not change.
-//! GameBrowserCtrl keeps its home location (a `GUIString`) and its `Paint` override in C++; GameUserListItem (the
-//! player row: paint, size, order) stays a C++ list row, its icon rule (`UpdateIcon`) is here. Every call on a
-//! control, an event, the lobby's model, its settings or a global is one op of the host given to
-//! `ee_won_lobbyctl_new` (`LobbyCtrlHost` in `WONLobby/LobbyCtrlHost.cpp`), the original's statements with no
-//! decision between them. A check box set with its event (`SetCheck(x, true)`) or a list or combo cleared with its
-//! event delivers that event back into this object, so the state is in `Cell`s behind a shared reference and nothing
-//! is borrowed across an op.
+//! Replay coverage for the original browser, staging, settings and player list controls.
+//! Calls are answered by the scripted host. A single operation can deliver a nested event,
+//! so no member stays borrowed across an operation.
 
-use std::collections::{BTreeMap, HashMap};
 use std::ffi::{c_char, c_void};
 use std::ops::Deref;
-use std::sync::atomic::{AtomicUsize, Ordering};
-use std::sync::{Arc, Mutex, Weak};
+use std::sync::Arc;
 
 use ee_won_core::handles::SyncCell as Cell;
 
@@ -369,6 +353,7 @@ pub enum EeWonLobbyCtlImage {
 /// A player row's client tests (`item->mClient->...`).
 #[repr(u32)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[allow(clippy::enum_variant_names)]
 pub enum EeWonLobbyCtlClientTest {
     IsIgnored = 0,
     IsBlocked,
@@ -379,7 +364,6 @@ pub enum EeWonLobbyCtlClientTest {
     IsModerator,
     /// `IsCaptain(1)`
     IsCaptain,
-    HasPlayer,
 }
 
 /// The saved settings the options tab reads and writes (`LobbyGet*` / `LobbySet*`).
@@ -403,6 +387,8 @@ pub enum EeWonLobbyCtlPref {
 /// The ops (`a`, `b`, `c` as documented; "the control" is the C++ control this object belongs to).
 #[repr(u32)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+// Keep the original numeric order for golden traces, including ops once emitted only by row widgets.
+#[allow(dead_code)]
 pub enum EeWonLobbyCtlOp {
     /// `dynamic_cast<T*>(ComponentConfigGet(a, slot->name))` of the slot `b`'s type, its absence reported
     /// (`ComponentConfigMissing(name, file, line)`); no reference added (the `SmartPtr` assignment follows).
@@ -625,8 +611,7 @@ pub enum EeWonLobbyCtlOp {
     /// `LobbyEvtGet(a, LobbyEvtField::Value)` (a sync event's slot or option; R6 WON lobby and network round 37).
     EventParam,
     /// The saved game's choice: `EELobbyFn2988E9()`'s directory, `EELobbyGetFileDialog()`, its
-    /// `ListFiles(dir, ".ees")` and `LobbyDoDialog`'s result (-1 without a dialog). A test's host answers it; the
-    /// game's control asks the dialog (`choose_saved_game`).
+    /// `ListFiles(dir, ".ees")` and `LobbyDoDialog`'s result (-1 without a dialog).
     ChooseSavedGame,
     /// `((ComboBox*)a)->SetText(GUIString(b))` (`b` a `GUIStringData`, 0 the empty string; round 5:
     /// EELobbyPlayerOptionsCtrl).
@@ -1284,23 +1269,6 @@ pub(crate) fn string_row(s: isize) -> Option<crate::resource::EeWonLobbyRes> {
     T.iter().find(|(k, _)| *k as isize == s).map(|&(_, r)| r)
 }
 
-/// The op that sends a string op's string as its resource row in the game.
-fn game_string_op(op: EeWonLobbyCtlOp) -> Option<EeWonLobbyCtlOp> {
-    match op {
-        EeWonLobbyCtlOp::ButtonSetText => Some(EeWonLobbyCtlOp::ButtonSetRes),
-        EeWonLobbyCtlOp::LabelSetText => Some(EeWonLobbyCtlOp::LabelSetRes),
-        _ => None,
-    }
-}
-
-/// The op that sends a picture op's picture as its resource row in the game.
-fn game_image_op(op: EeWonLobbyCtlOp) -> Option<EeWonLobbyCtlOp> {
-    match op {
-        EeWonLobbyCtlOp::IconSetImage => Some(EeWonLobbyCtlOp::IconSetRes),
-        _ => None,
-    }
-}
-
 /// The inward calls.
 #[repr(u32)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -1668,11 +1636,8 @@ fn member_count(kind: Kind) -> usize {
 use crate::lobby_options::{connection_speed, connection_speed_index};
 /// One control's Rust half.
 pub struct EeWonLobbyCtl {
-    id: usize,
     pub(crate) ctl: usize,
     host: EeWonLobbyCtlHostFn,
-    /// the model's ops answered by its Rust objects (modelobj.rs; the game's), not the host
-    pub(crate) model: Cell<bool>,
     pub(crate) kind: Kind,
     /// the `SmartPtr` members, in the original's member order (see the `B_`, `S_`, `O_` and `U_` indices)
     pub(crate) members: [Cell<isize>; MEMBERS],
@@ -1703,19 +1668,6 @@ impl Deref for LobbyCtlRef {
     fn deref(&self) -> &Self::Target {
         &self.0
     }
-}
-
-static NEXT_ID: AtomicUsize = AtomicUsize::new(1);
-/// Weak back-references by unique id (for `Op::ListOwnerCtl` bridges in `rows.rs`).
-static BY_ID: Mutex<Option<HashMap<usize, Weak<EeWonLobbyCtl>>>> = Mutex::new(None);
-
-/// Looks up a live `LobbyCtlRef` by its unique id (upgrading its `Weak` back-reference).
-pub fn lookup(id: isize) -> Option<LobbyCtlRef> {
-    if id <= 0 {
-        return None;
-    }
-    let weak = BY_ID.lock().unwrap_or_else(|e| e.into_inner()).as_ref()?.get(&(id as usize))?.clone();
-    weak.upgrade().map(LobbyCtlRef)
 }
 
 /// `LobbyOptionsCtrl::HandleButton`'s check box arms (the button with control id `id` checked or not) over the
@@ -1785,41 +1737,14 @@ fn apply_check(op: &dyn Fn(Op, isize, isize, isize) -> isize, id: isize, checked
 }
 
 impl LobbyCtlRef {
-    fn insert(c: EeWonLobbyCtl) -> Self {
-        let id = c.id;
-        let arc = Arc::new(c);
-        BY_ID
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .get_or_insert_with(HashMap::new)
-            .insert(id, Arc::downgrade(&arc));
-        Self(arc)
-    }
-
     /// Creates a new lobby control object.
     #[cfg(test)]
     pub fn new(ctl: *mut c_void, kind: EeWonLobbyCtlKind, host: EeWonLobbyCtlHostFn) -> Self {
-        Self::insert(EeWonLobbyCtl::new(ctl, kind, host))
+        Self(Arc::new(EeWonLobbyCtl::new(ctl, kind, host)))
     }
 
-    /// The unique non-zero id for `isize`-typed op bridges (`Op::ListOwnerCtl`).
-    pub fn id(&self) -> isize {
-        self.0.id as isize
-    }
-
-    /// Releases the members (reverse member order) and removes the weak back-references.
+    /// Releases the members in reverse order.
     pub fn free(&self) {
-        if let Some(m) = BY_ID.lock().unwrap_or_else(|e| e.into_inner()).as_mut() {
-            m.remove(&self.0.id);
-        }
-        {
-            let mut m = models();
-            let ctl = self.0.ctl;
-            let target = Arc::downgrade(&self.0);
-            if m.get(&ctl).is_some_and(|w| Weak::ptr_eq(w, &target)) {
-                m.remove(&ctl);
-            }
-        }
         self.0.release_all();
     }
 }
@@ -1827,9 +1752,7 @@ impl LobbyCtlRef {
 impl EeWonLobbyCtl {
     pub fn new(ctl: *mut c_void, kind: Kind, host: EeWonLobbyCtlHostFn) -> Self {
         Self {
-            id: NEXT_ID.fetch_add(1, Ordering::Relaxed),
             ctl: ctl as usize,
-            model: Cell::new(false),
             host,
             kind,
             members: std::array::from_fn(|_| Cell::new(0)),
@@ -1850,97 +1773,13 @@ impl EeWonLobbyCtl {
         }
     }
 
-    pub(crate) fn op(&self, op: Op, a: isize, b: isize, c: isize) -> isize {
-        if self.model.get() {
-            if let Some(r) = crate::modelobj::ctl_op(op, a, b, c) {
-                return r;
-            }
-            if let Some(r) = crate::chatlink::ctl_op(self.ctl as isize, op, a, b) {
-                return r;
-            }
-            if let Some(r) = self.game_small(op, a, b, c) {
-                return r;
-            }
-            if let Some(r) = crate::widgets::ctl_op(self.ctl as isize, op, a, b, c) {
-                return r;
-            }
-            if let Some(r) = crate::ctlgame::ctl_op(self.ctl as isize, op, a, b, c) {
-                return r;
-            }
-            if let Some(r) = crate::persistobj::game_ctl_op(op, a, b) {
-                return r;
-            }
-            if let Some(r) = crate::rows::ctl_op(op, a, b, c) {
-                return r;
-            }
-            if let Some(r) = crate::lobbyevt::ctl_op(op, a, b) {
-                return r;
-            }
-            if let Some(r) = crate::lobbytext::ctl_op(op, a, b, c) {
-                return r;
-            }
-            if let Some(r) = crate::hostops::game_ctl_op(op, a, b, c, &|op, a, b, c| self.op(op, a, b, c)) {
-                return r;
-            }
-            if let (Some(res), Some(row)) = (game_string_op(op), string_row(b)) {
-                return self.op(res, a, row as isize, c);
-            }
-            if let Some(res) = game_image_op(op) {
-                return self.host_op(res, a, crate::rows::icon_res(b) as isize, c);
-            }
-        }
-        self.host_op(op, a, b, c)
-    }
-
-    /// The game's small ops (LobbyCtrlHost's statements until R6 WON round 55): a screen container's screen shown,
-    /// the browser sent home, the colour button's colour, the default fonts.
-    fn game_small(&self, op: Op, a: isize, b: isize, c: isize) -> Option<isize> {
-        use crate::eecolor::{ee_won_eecolor_of, EeWonEeColorCall as CC, EeWonEeColorKind};
-        if !ee_won_core::game::is_game() {
-            return None;
-        }
-        let color = |call: CC, v: isize| {
-            ee_won_eecolor_of(a as *const c_void, EeWonEeColorKind::Button).map_or(0, |col| col.call(call, v, 0, 0))
-        };
-        Some(match op {
-            // `((ScreenContainer*)a)->ShowScreen((Component*)b, c != 0)`: its `mCurScreen` after the container
-            Op::ScreenShow => {
-                let cur = (a as usize + ee_won_gui::records::EE_WON_COMPONENT_SIZE) as *mut *mut c_void;
-                // SAFETY: the live screen container and screen
-                unsafe { ee_won_gui::ctobj::ee_won_ct_show_screen(a as *mut c_void, cur, b as *mut c_void, c != 0) };
-                0
-            }
-            // `WONBrowserGo(aComp, GUIString(home))`: navigate to the control's home page
-            Op::BrowserGoHome => {
-                let home = self.call(EeWonLobbyCtlCall::Home, 0, 0, 0);
-                let location = crate::lobbytext::units(home);
-                if let Some(br) = ee_won_gui::browserobj::lookup(a) {
-                    br.go(&location);
-                }
-                0
-            }
-            Op::ColorSetColor => {
-                color(CC::SetColor, b);
-                0
-            }
-            Op::ColorGetColor => color(CC::GetColor, 0),
-            Op::DefaultFont => ee_won_gui::gamewin::default_font(),
-            Op::DefaultFontMod => ee_won_gui::gamewin::ee_won_wm_default_font_mod(b as i32, c as i32) as isize,
-            _ => return None,
-        })
-    }
-
     /// The model text member `t` of `obj` as a text argument (P3-6b: the model keeps values; a driver's world
     /// answers `MGet` with its own text).
     pub(crate) fn mtext(&self, obj: isize, t: crate::modelobj::ModelText) -> crate::lobbytext::TextArg {
-        if self.model.get() {
-            crate::lobbytext::TextArg::model(obj, t)
-        } else {
-            crate::lobbytext::TextArg::Borrowed(self.host_op(Op::MGet, obj, t.field() as isize, 0))
-        }
+        crate::lobbytext::TextArg(self.op(Op::MGet, obj, t.field() as isize, 0))
     }
 
-    fn host_op(&self, op: Op, a: isize, b: isize, c: isize) -> isize {
+    pub(crate) fn op(&self, op: Op, a: isize, b: isize, c: isize) -> isize {
         match self.host {
             Some(f) => f(self.ctl as *mut c_void, op, a, b, c),
             None => 0,
@@ -2715,16 +2554,8 @@ impl EeWonLobbyCtl {
     /// 2: [`EeWonLobbyCtl::saved_game_chosen`] takes its result). A test's control has its
     /// host run the dialog (`ChooseSavedGame`).
     fn choose_saved_game(&self, old: i32) {
-        if !self.model.get() {
-            let result = self.op(Op::ChooseSavedGame, 0, 0, 0);
-            return self.saved_game_chosen(old, result == 100001);
-        }
-        let id = self.id as isize;
-        crate::lanview::ask_saved_game(move |loaded| {
-            if let Some(ctl) = lookup(id) {
-                ctl.saved_game_chosen(old, loaded);
-            }
-        });
+        let result = self.op(Op::ChooseSavedGame, 0, 0, 0);
+        self.saved_game_chosen(old, result == 100001);
     }
 
     /// ChangeGameType after the file dialog ends: a successful load makes the game a saved game and sends it;
@@ -3052,7 +2883,7 @@ impl EeWonLobbyCtl {
             }
             C::Home => {
                 let h = self.home.get();
-                return if h != 0 { h } else { ee_won_gui::guistrobj::ee_won_gstr_empty() as isize };
+                return if h != 0 { h } else { crate::lobbytext::empty_data() };
             }
             C::Row => {
                 let Some(call) = crate::srvlistctl::row_call_of(a) else {
@@ -3186,18 +3017,6 @@ impl Ext {
 #[cfg(test)]
 pub(crate) fn ee_won_lobbyctl_slot(index: u32) -> *const EeWonLobbyCtlSlot {
     SLOTS.get(index as usize).map_or(std::ptr::null(), |s| s as *const _)
-}
-
-/// Weak back-references to the game's controls' Rust objects by their control handle.
-fn models() -> std::sync::MutexGuard<'static, BTreeMap<usize, Weak<EeWonLobbyCtl>>> {
-    static M: Mutex<BTreeMap<usize, Weak<EeWonLobbyCtl>>> = Mutex::new(BTreeMap::new());
-    M.lock().unwrap_or_else(|e| e.into_inner())
-}
-
-/// The Rust object of the game's control `ctl`, when it has one.
-pub(crate) fn of_ctl(ctl: isize) -> Option<LobbyCtlRef> {
-    let weak = models().get(&(ctl as usize))?.clone();
-    weak.upgrade().map(LobbyCtlRef)
 }
 
 #[cfg(test)]

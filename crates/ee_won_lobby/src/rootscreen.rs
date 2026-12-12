@@ -190,6 +190,9 @@ static RESIZED: AtomicBool = AtomicBool::new(false);
 static OLD_HEIGHT: AtomicI32 = AtomicI32::new(0);
 
 /// The lobby events the screen handles (WONLobbyEvents.h's ids).
+// WindowEventType values used in the recorded screen traces.
+const BUTTON_PRESSED: i32 = 15;
+const TAB_SELECTED: i32 = 29;
 const EVENT_ENTERED_SCREEN: i32 = 100014;
 const EVENT_JOINED_GAME: i32 = 100029;
 const EVENT_LEFT_GAME: i32 = 100032;
@@ -200,12 +203,6 @@ struct Screen<'a> {
 
 impl Screen<'_> {
     fn op(&self, op: Op, a: isize, b: isize, c: isize) -> isize {
-        // the game's event's control id read in place (R6 WON GUI round 40: lobbytext.rs)
-        if op == Op::EventControlId {
-            if let Some(r) = crate::lobbytext::event_control_id(a) {
-                return r;
-            }
-        }
         (self.host)(op, a, b, c)
     }
     fn on(&self, op: Op) -> isize {
@@ -312,10 +309,9 @@ impl Screen<'_> {
     }
 
     fn event(&self, event: isize, ty: i32) {
-        use ee_won_gui::guihost::{ee_won_gui_event_type, EeWonGuiEvent as E};
         match ty {
-            t if t == ee_won_gui_event_type(E::TabCtrlTabSelected) => self.tab_selected(event),
-            t if t == ee_won_gui_event_type(E::ButtonPressed) => {
+            TAB_SELECTED => self.tab_selected(event),
+            BUTTON_PRESSED => {
                 if self.op(Op::EventControlId, event, 0, 0) == 3 {
                     self.on(Op::Relayout);
                     return;
@@ -441,11 +437,6 @@ pub(crate) struct TabModel {
 }
 
 impl TabModel {
-    /// The model of a screen whose tab control has these tabs (none selected: -1).
-    pub(crate) fn of(seen: ee_won_gui::tabobj::TabsSeen, help: i32) -> TabModel {
-        TabModel { cur: seen.cur, names: seen.names, enabled: seen.enabled, help }
-    }
-
     fn in_range(&self, id: i32) -> bool {
         id >= 0 && (id as usize) < self.names.len()
     }
@@ -610,16 +601,15 @@ mod tests {
 
     #[test]
     fn events_tabs_and_the_swat_resize() {
-        use ee_won_gui::guihost::{ee_won_gui_event_type, EeWonGuiEvent as E};
         let w = World::default();
-        let pressed = ee_won_gui_event_type(E::ButtonPressed) as isize;
+        let pressed = BUTTON_PRESSED as isize;
         w.call(EeWonRootScreenCall::Event, 3, pressed);
         assert_eq!(w.take(), vec!["Relayout 0 0 0"]);
         w.call(EeWonRootScreenCall::Event, 4, pressed);
         assert_eq!(w.take(), vec!["BaseEvent 4 0 0"]);
         w.call(EeWonRootScreenCall::Event, 0, EVENT_ENTERED_SCREEN as isize);
         assert_eq!(w.take(), vec!["HelpReset 0 0 0", "NewsReset 0 0 0", "TabSetCurByPref 0 0 0"]);
-        let selected = ee_won_gui_event_type(E::TabCtrlTabSelected) as isize;
+        let selected = TAB_SELECTED as isize;
         w.call(EeWonRootScreenCall::Event, 8, selected);
         assert_eq!(w.take(), vec!["SaveUserPrefs 0 0 0", "BaseEvent 8 0 0"]);
         w.fields.borrow_mut().insert(F::IsSwat as u32, 1);
@@ -648,14 +638,12 @@ mod tests {
     /// leaves it, LAN selected.
     fn lan_tabs() -> TabModel {
         let names = ["LAN", "Direct Connect", "Game", "Options", "Help"];
-        TabModel::of(
-            ee_won_gui::tabobj::TabsSeen {
-                names: names.iter().map(|n| n.chars().map(u32::from).collect()).collect(),
-                enabled: vec![true, true, false, true, true],
-                cur: 0,
-            },
-            4,
-        )
+        TabModel {
+            names: names.iter().map(|n| n.chars().map(u32::from).collect()).collect(),
+            enabled: vec![true, true, false, true, true],
+            cur: 0,
+            help: 4,
+        }
     }
 
     #[test]

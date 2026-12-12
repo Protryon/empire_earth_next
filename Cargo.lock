@@ -781,7 +781,6 @@ version = "0.1.0"
 dependencies = [
  "ee_base",
  "ee_won_core",
- "ee_won_gui",
  "ee_won_net",
 ]
 

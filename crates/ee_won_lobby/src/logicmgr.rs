@@ -99,10 +99,6 @@ impl EeWonLogicMgr {
             if let Some(r) = crate::hostops::logicmgr_ref(op, a) {
                 return r;
             }
-            #[cfg(test)]
-            if let Some(r) = crate::lobbytext::logicmgr_op(op, a) {
-                return r;
-            }
             if crate::logicshell::is_made(a as *const std::ffi::c_void) {
                 use crate::logicshell::EeWonLogicShellV as V;
                 use EeWonLogicMgrOp as O;
@@ -115,11 +111,6 @@ impl EeWonLogicMgr {
                     }
                     O::HandleControlEvent => {
                         return crate::logicshell::made_virtual(l, V::HandleControlEvent, b, 0, 0, 0);
-                    }
-                    #[cfg(test)]
-                    O::HandleComponentEvent => {
-                        let kind = crate::lobbytext::event_kind(b);
-                        return crate::logicshell::made_virtual(l, V::HandleComponentEvent, b, kind as isize, 0, 0);
                     }
                     O::Reset => return crate::logicshell::made_virtual(l, V::Reset, 0, 0, 0, 0),
                     _ => {}
