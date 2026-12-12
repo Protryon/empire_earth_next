@@ -754,6 +754,43 @@ pub fn internet_join_room(id: RoomId, name: &str) {
     }
 }
 
+/// Account-wide friend status. Anonymous accounts expose no location.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum FriendStatus {
+    Offline,
+    Locating,
+    Online,
+    InChat,
+    InGame,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct InternetFriend {
+    pub user_id: u32,
+    pub name: String,
+    pub status: FriendStatus,
+}
+
+/// Friend identities persist across servers. Client IDs only identify a connection.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum InternetFriendAction {
+    Add,
+    Refresh,
+    Locate(u32),
+    Remove(u32),
+    JoinRoom(u32),
+}
+
+pub fn internet_friends() -> Vec<InternetFriend> {
+    internet_route().map_or_else(Vec::new, |route| route.friends())
+}
+
+pub fn internet_friend_action(action: InternetFriendAction) {
+    if let Some(route) = internet_route() {
+        route.selected_friend_action(action);
+    }
+}
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct InternetPlayer {
     pub id: ClientId,
