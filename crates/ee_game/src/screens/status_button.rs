@@ -133,6 +133,7 @@ pub const EE_SCREENS_SB_OP_SET_SHOW_COUNT: u32 = 51;
 /// The button's `mCount`.
 pub const EE_SCREENS_SB_OP_COUNT: u32 = 52;
 /// The queue count a as the build queue's text ("%ld").
+#[cfg(test)]
 pub const EE_SCREENS_SB_OP_COUNT_TEXT: u32 = 53;
 /// The node's data `GetCalamity()`.
 pub const EE_SCREENS_SB_OP_NODE_CALAMITY: u32 = 54;
@@ -371,6 +372,8 @@ pub fn copy_data(host: &mut impl ButtonHost) -> i64 {
     } else {
         let count = h.o(EE_SCREENS_SB_OP_COUNT);
         if count != 0 {
+            // Iced reads mCount directly. Keep the old text callback only for captured traces.
+            #[cfg(test)]
             h.a(EE_SCREENS_SB_OP_COUNT_TEXT, count);
             h.a(EE_SCREENS_SB_OP_SET_SHOW_COUNT, 1);
         }

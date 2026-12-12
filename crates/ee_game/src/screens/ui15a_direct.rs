@@ -68,7 +68,6 @@ mod sys {
     pub(crate) use ee_sim::units::ucp_people::game::ee_units_ucp_can_convert;
     pub(crate) use ee_sim::units::uu_ffi::ee_units_uu_pick_wall_pieces;
     pub(crate) use ee_sim::units::uu_fill::game::ee_units_lf_can_heal;
-    pub(crate) use ee_ui::lle_hosts::ee_ui_table_setup_text;
     pub(crate) use ee_ui::lle_manager::ee_ui_manager_load_database;
     pub(crate) use ee_ui::lle_table::ee_ui_table_create_bitmap;
     pub(crate) use ee_ui::lle_table::ee_ui_table_setup_strings;
@@ -1414,11 +1413,6 @@ pub(crate) fn sf_normal_bitmap(table: usize, form: usize, left: f32, top: f32, r
     table_create_bitmap(table, mgr, &rect, false)
 }
 
-pub(crate) fn sf_table_setup_text(table: usize, text: usize) {
-    // SAFETY: live `UIControlsTable` and `GEText`
-    unsafe { sys::ee_ui_table_setup_text(ptr::<c_void>(table as usize), ptr::<c_void>(text as usize)) };
-}
-
 /// `EEUIBUpgradeCall` (ee/EEUIBUpgrade.h): pointers, then `mText`, then `mReason`.
 #[repr(C)]
 struct UpgradeCallHead {
@@ -2688,87 +2682,12 @@ pub(crate) fn sbt_text_upgrade_name(call: usize, class: i64) {
     fc(call).text.assign_bytes(&upgrade_name(upgrade));
 }
 
-fn sbt_object_icon(call: usize, face: bool) {
-    let btn = fc(call).o.mButton as usize;
-    let (obj, icon) =
-        with_rec!(btn, StatusButtonObjects, crate::screens::hud_fields::EeScreensStatusButtonObjects, |f| {
-            (f.mButtonObject, f.mIcon)
-        });
-    let rect = direct::with_fields(btn as Cpp, |f| f.mRectangle).unwrap_or_default();
-    let scr = crate::screens::obj_direct::sh_screen_index(btn);
-    crate::gamecpp::db_media::ee_gamecpp_db_button_bitmap(
-        obj,
-        face,
-        icon,
-        core::ptr::from_ref(&rect).cast(),
-        scr as u32,
-    );
-}
-
-pub(crate) fn sbt_object_pressed_icon(call: usize) {
-    sbt_object_icon(call, false);
-}
-
-pub(crate) fn sbt_object_face_icon(call: usize) {
-    sbt_object_icon(call, true);
-}
-
-pub(crate) fn sbt_normal_bitmap(button: usize, manager: usize, table: usize) -> usize {
-    let r = direct::with_fields(button as Cpp, |f| f.mRectangle).unwrap_or_default();
-    let gr = ee_base::math::types::GeRectangle { bottom: r.bottom, left: r.left, right: r.right, top: r.top };
-    table_create_bitmap(table, manager, &gr, false)
-}
-
-pub(crate) fn sbt_pressed_bitmap(button: usize, manager: usize, table: usize) -> usize {
-    let r = direct::with_fields(button as Cpp, |f| f.mRectangle).unwrap_or_default();
-    let gr = ee_base::math::types::GeRectangle { bottom: r.bottom, left: r.left, right: r.right, top: r.top };
-    table_create_bitmap(table, manager, &gr, true)
-}
-
-pub(crate) fn sbt_queue_verify(button: usize) {
-    let q = with_rec!(button, StatusButtonObjects, crate::screens::hud_fields::EeScreensStatusButtonObjects, |f| f
-        .mBuildQueue);
-    if q.is_null() {
-        ee_base::error::verify("EEUserInterface.cpp", 195, "mBuildQueue");
-    }
-}
-
-pub(crate) fn sbt_queue_setup(button: usize, table: usize) {
-    let q = with_rec!(button, StatusButtonObjects, crate::screens::hud_fields::EeScreensStatusButtonObjects, |f| f
-        .mBuildQueue
-        as usize);
-    sf_table_setup_text(table, q);
-}
-
 /// `GEScreen` (lle/GEScreen.h): no vtable; `mTextureManager`, `mRasterizerIndex`, `mDX7`.
 #[repr(C)]
 struct CppGeScreen {
     m_texture_manager: *mut *mut EeGeTextureManager,
     m_rasterizer_index: u32,
     m_dx7: *mut ee_render::dx7::scrobj::EeDx7Screen,
-}
-
-pub(crate) fn sbt_load_dither(manager: usize) -> usize {
-    let mgr = manager as Cpp;
-    let rast = direct::manager_call(mgr, M::Rasterizer, 0, 0, 0) as usize;
-    let scr = direct::manager_call(mgr, M::Screen, 0, 0, 0) as u32;
-    let depth = direct::manager_call(mgr, M::TextureBitDepth, 0, 0, 0) as u32;
-    let desc = EeGeTextureDescription {
-        surface_volatility: 1,
-        frame_format: 0,
-        pixel_depth: depth,
-        num_mip_levels_to_drop: 0,
-        is_3d_renderable: false,
-        is_transparency_enabled: false,
-        has_alpha: true,
-        create_mipmaps: true,
-        use_texture_pack: false,
-    };
-    // SAFETY: live rasterizer screen and its texture manager
-    unsafe {
-        let ge_scr = (*ee_ge_rast_screen(rast_rust(rast), scr)).screen as *const CppGeScreen;
-        ee_ge_texman_load(*(*ge_scr).m_texture_manager, c"textures\\Dither".as_ptr(), &desc) as usize
-    }
 }
 
 // ================================================================================================

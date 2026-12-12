@@ -6,8 +6,8 @@
 //! `HotKeyUp`, `SetCommandButton`, `SetTechButton`, `SetLocation`, and
 //! `EEUIManager::Fn26FA55`/`Fn26FA6A` (the main group's refill).
 
-use crate::screens::command_panel::{EE_SCREENS_BUTTON_ICON_NONE, EE_SCREENS_BUTTON_ICON_PRESSED};
-use crate::screens::game_cpp::{Cpp, EeScreensShimText};
+use crate::screens::command_panel::EE_SCREENS_BUTTON_ICON_NONE;
+use crate::screens::game_cpp::Cpp;
 use crate::screens::status_button::*;
 
 /// The tech tree node of the record's button (none for a command button).
@@ -79,10 +79,6 @@ pub(crate) fn call(c: &mut impl Cpp, rec: usize, op: u32, a: i64, b: i64, _cc: i
         EE_SCREENS_SB_OP_START_CALAMITY => c.sbt_start_calamity(rec),
         EE_SCREENS_SB_OP_BUTTON_UP => c.sbt_button_up(rec),
         EE_SCREENS_SB_OP_MOUSE_INSIDE => return c.sbt_mouse_inside(rec) as i64,
-        EE_SCREENS_SB_OP_COUNT_TEXT => {
-            let text = format!("{}", a as i32);
-            c.sbt_count_text(rec, EeScreensShimText::of(text.as_bytes()));
-        }
         EE_SCREENS_SB_OP_NODE_CALAMITY => {
             let node = sbt_node_of(c, rec);
             return c.sbt_node_calamity(node);
@@ -120,18 +116,8 @@ pub(crate) fn call(c: &mut impl Cpp, rec: usize, op: u32, a: i64, b: i64, _cc: i
             return c.sbt_class_population(class);
         }
         EE_SCREENS_SB_OP_HAS_OBJECT => return c.sbt_has_object(rec) as i64,
-        EE_SCREENS_SB_OP_ICON => {
-            if a == EE_SCREENS_BUTTON_ICON_NONE as i64 {
-                c.sbt_set_draw_icon(rec, false);
-            } else {
-                if a == EE_SCREENS_BUTTON_ICON_PRESSED as i64 {
-                    c.sbt_object_pressed_icon(rec);
-                } else {
-                    c.sbt_object_face_icon(rec);
-                }
-                c.sbt_set_draw_icon(rec, true);
-            }
-        }
+        // Iced renders pressed and normal faces using the current button object's icon ID.
+        EE_SCREENS_SB_OP_ICON => c.sbt_set_draw_icon(rec, a != EE_SCREENS_BUTTON_ICON_NONE as i64),
         EE_SCREENS_SB_OP_CAN_PRODUCE_QUIET => return c.sbt_can_produce_quiet(rec) as i64,
         _ => {}
     }
@@ -177,47 +163,10 @@ fn main_group_refill(c: &mut impl Cpp, set: bool) {
     c.sbt_main_group_reset();
 }
 
-/// The constructor's body after the base and the record (`manager` a `UIManager*`, `rectangle` its
-/// `GERectangle*`, `table` its `UIControlsTable*`): the bitmaps, the icon, the queue count text and the dither.
-pub(crate) fn construct(c: &mut impl Cpp, button: usize, manager: usize, rectangle: usize, table: usize) {
+/// Initialize the command state. Iced owns the icon, count and disabled-button overlay.
+pub(crate) fn construct(c: &mut impl Cpp, button: usize) {
     c.sbt_object_clear(button);
-    let normal = c.sbt_normal_bitmap(button, manager, table);
-    let pressed = c.sbt_pressed_bitmap(button, manager, table);
-    c.sbt_set_pressed_bitmap(button, pressed);
-    c.sbt_set_normal_bitmap(button, normal);
-    c.um_bitmap_dereference(normal);
-    c.um_bitmap_dereference(pressed);
     c.sbt_set_f13x(button, 40.0);
-    c.sbt_icon_new(button);
-    let (left, top) = (c.sbt_left(button), c.sbt_top(button));
-    c.sbt_icon_at(button, left, top);
-    c.sbt_queue_new(button, table);
-    c.sbt_queue_verify(button);
-    c.sbt_queue_at(button, left + 3.0, top + 1.0);
-    c.sbt_queue_setup(button, table);
-    let texture = c.sbt_load_dither(manager);
-    if texture != 0 {
-        c.texture_alpha_modulate(texture);
-        c.texture_color_modulate(texture);
-        c.texture_min_filter(texture, 1);
-        c.texture_mag_filter(texture, 1);
-        c.texture_mip_point(texture);
-        c.texture_mip_bias(texture, -0.75);
-        c.texture_clamp(texture);
-        c.sbt_dither_new(button);
-        c.sbt_dither_texture(button, texture, manager);
-        let height = c.sbt_texture_height(texture);
-        let width = c.sbt_texture_width(texture);
-        c.sbt_dither_stretch(button, rectangle, width, height, manager);
-    }
-}
-
-/// The destructor's body.
-pub(crate) fn destroy(c: &mut impl Cpp, button: usize) {
-    c.sbt_icon_dereference(button);
-    c.sbt_queue_delete(button);
-    c.sbt_dither_dereference(button);
-    release(c, button);
 }
 
 /// `ReleaseButton`: the button object released.
@@ -257,10 +206,7 @@ pub(crate) fn set_tech(c: &mut impl Cpp, button: usize, technology: i64, kind: u
     c.sbt_object_acquire(button);
 }
 
-/// `SetLocation`: the button, its icon and its queue count text (3, 1 to the right and down) moved.
 pub(crate) fn set_location(c: &mut impl Cpp, button: usize, x: f32, y: f32) {
-    c.sbt_icon_at(button, x, y);
-    c.sbt_queue_at(button, x + 3.0, y + 1.0);
     c.sbt_base_set_location(button, x, y);
 }
 
@@ -268,14 +214,12 @@ pub(crate) fn set_location(c: &mut impl Cpp, button: usize, x: f32, y: f32) {
 pub(crate) mod ffi {
     use crate::screens::game_cpp::Ffi;
 
-    /// `EEUIFMGStatusButton`'s constructor's body (`rectangle` the `GERectangle*`, `table` the
-    /// `UIControlsTable*`).
-    pub fn ee_screens_sbt_construct(button: usize, manager: usize, rectangle: usize, table: usize) {
-        super::construct(&mut Ffi, button, manager, rectangle, table)
+    pub fn ee_screens_sbt_construct(button: usize) {
+        super::construct(&mut Ffi, button)
     }
     /// `~EEUIFMGStatusButton`'s body.
     pub fn ee_screens_sbt_destroy(button: usize) {
-        super::destroy(&mut Ffi, button)
+        super::release(&mut Ffi, button)
     }
     /// `EEUIFMGStatusButton::HotKeyUp`.
     pub fn ee_screens_sbt_hot_key_up(button: usize) {

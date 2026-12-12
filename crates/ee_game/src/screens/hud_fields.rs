@@ -91,15 +91,10 @@ pub struct EeScreensPortraitFields {
     pub mUnitID: u32,
 }
 
-/// `EEUIFMGStatusButton`'s C++ objects (ee/EEUIFMGStatusButton.h): the `EEButtonObject*`, the dither and icon
-/// `GEBitmap*`s, the queue count's `GEText*`.
+/// The command object is retained while the button is bound.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct EeScreensStatusButtonObjects {
     pub mButtonObject: *mut c_void,
-    /// textures\Dither over a disabled button
-    pub mDither: *mut c_void,
-    pub mIcon: *mut c_void,
-    pub mBuildQueue: *mut c_void,
 }
 
 /// The box selection's and the right-drag command's C++ objects (ee/EEUICSelectUnits.h, EEUICCommandUnits.h):

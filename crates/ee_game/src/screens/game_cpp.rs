@@ -889,7 +889,6 @@ shims! {
     fn unit_stats_button(unit: usize) -> usize = uit_direct::unit_stats_button;
     fn shell_slot(control: usize, slot: u32) -> usize = uit_direct::shell_slot;
     fn shell_clear_slot(control: usize, slot: u32) = uit_direct::shell_clear_slot;
-    fn text_delete(text: usize) = obj_direct::text_delete;
     fn control_width(control: usize) -> f32 = obj_direct::control_width;
     fn control_height(control: usize) -> f32 = obj_direct::control_height;
     fn shim_tile_clear() = uit_pick::shim_tile_clear;
@@ -961,7 +960,6 @@ shims! {
     fn ct_new_error_log(table: usize, form: usize) -> usize = ui_make::ct_new_error_log;
     fn ct_new_select_units(manager: usize, table: usize, form: usize) -> usize = ui_make::ct_new_select_units;
     fn ct_new_command_units(manager: usize, table: usize, form: usize) -> usize = ui_make::ct_new_command_units;
-    fn um_bitmap_dereference(bitmap: usize) = obj_direct::ref_release;
     // EEUIFMGStatusBox.cpp's (status_box_calls.rs)
     fn sb_upgrade_queued(call: usize, ctl: i64) -> i64 = uit_direct::sb_upgrade_queued;
     fn sb_control_set_dirty(call: usize, ctl: i64) = obj_direct::sb_control_set_dirty;
@@ -1073,7 +1071,6 @@ shims! {
     fn sbt_can_produce_quiet(rec: usize) -> bool = ui14a_direct::sbt_can_produce_quiet;
     fn sbt_button_up(rec: usize) = ctl_slots::sbt_button_up;
     fn sbt_mouse_inside(rec: usize) -> bool = tk_direct::sbt_mouse_inside;
-    fn sbt_count_text(rec: usize, text: EeScreensShimText) = obj_direct::sbt_count_text;
     fn sbt_in_fanatic_set(unit: i64) -> bool = ui14a_direct::sbt_in_fanatic_set;
     fn sbt_text_string(rec: usize, id: i64) = ui14a_direct::sbt_text_string;
     fn sbt_button_object_of(rec: usize) -> usize = ui14a_direct::sbt_button_object_of;
@@ -1086,8 +1083,6 @@ shims! {
     fn sbt_trade_price(resource: i64, buy: bool) -> i64 = ui14a_direct::sbt_trade_price;
     fn sbt_has_object(rec: usize) -> bool = uit_direct::sbt_has_object;
     fn sbt_set_draw_icon(rec: usize, draw: bool) = uit_direct::sbt_set_draw_icon;
-    fn sbt_object_pressed_icon(rec: usize) = ui15a_direct::sbt_object_pressed_icon;
-    fn sbt_object_face_icon(rec: usize) = ui15a_direct::sbt_object_face_icon;
     fn sbt_main_group_l1c(value: i64) = ui14a_direct::sbt_main_group_l1c;
     fn sbt_main_group_reset() = ui14a_direct::sbt_main_group_reset;
     fn sbt_object(button: usize) -> usize = uit_direct::sbt_object;
@@ -1102,31 +1097,10 @@ shims! {
     fn sbt_set_technology(button: usize, technology: i64) = uit_direct::sbt_set_technology;
     fn sbt_set_unit_type(button: usize, kind: u32) = uit_direct::sbt_set_unit_type;
     fn sbt_set_unit_id(button: usize, id: u32) = uit_direct::sbt_set_unit_id;
-    fn sbt_icon_dereference(button: usize) = obj_direct::sbt_icon_dereference;
-    fn sbt_queue_delete(button: usize) = obj_direct::sbt_queue_delete;
-    fn sbt_dither_dereference(button: usize) = obj_direct::sbt_dither_dereference;
     fn sbt_pressed(button: usize) -> bool = obj_direct::sbt_pressed;
     fn sbt_up(button: usize) = ctl_slots::sbt_up;
-    fn sbt_icon_at(button: usize, x: f32, y: f32) = obj_direct::sbt_icon_at;
-    fn sbt_queue_at(button: usize, x: f32, y: f32) = obj_direct::sbt_queue_at;
     fn sbt_base_set_location(button: usize, x: f32, y: f32) = obj_direct::sbt_base_set_location;
-    fn sbt_normal_bitmap(button: usize, manager: usize, table: usize) -> usize = ui15a_direct::sbt_normal_bitmap;
-    fn sbt_pressed_bitmap(button: usize, manager: usize, table: usize) -> usize = ui15a_direct::sbt_pressed_bitmap;
-    fn sbt_set_pressed_bitmap(button: usize, bitmap: usize) = obj_direct::sbt_set_pressed_bitmap;
-    fn sbt_set_normal_bitmap(button: usize, bitmap: usize) = obj_direct::sbt_set_normal_bitmap;
     fn sbt_set_f13x(button: usize, value: f32) = uit_direct::sbt_set_f13x;
-    fn sbt_icon_new(button: usize) = obj_direct::sbt_icon_new;
-    fn sbt_left(button: usize) -> f32 = obj_direct::sbt_left;
-    fn sbt_top(button: usize) -> f32 = obj_direct::sbt_top;
-    fn sbt_queue_new(button: usize, table: usize) = obj_direct::sbt_queue_new;
-    fn sbt_queue_verify(button: usize) = ui15a_direct::sbt_queue_verify;
-    fn sbt_queue_setup(button: usize, table: usize) = ui15a_direct::sbt_queue_setup;
-    fn sbt_load_dither(manager: usize) -> usize = ui15a_direct::sbt_load_dither;
-    fn sbt_dither_new(button: usize) = obj_direct::sbt_dither_new;
-    fn sbt_dither_texture(button: usize, texture: usize, manager: usize) = obj_direct::sbt_dither_texture;
-    fn sbt_texture_width(texture: usize) -> f32 = obj_direct::sbt_texture_width;
-    fn sbt_texture_height(texture: usize) -> f32 = obj_direct::sbt_texture_height;
-    fn sbt_dither_stretch(button: usize, rectangle: usize, width: f32, height: f32, manager: usize) = obj_direct::sbt_dither_stretch;
     // EEUIFMGMainGroup.cpp's (main_group_calls.rs)
     fn mg_owner(group: usize) -> usize = ui15a_direct::mg_owner;
     fn mg_main_form() -> usize = obj_direct::mg_main_form;

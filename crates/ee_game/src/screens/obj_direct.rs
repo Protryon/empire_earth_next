@@ -23,8 +23,7 @@ use ee_base::math::types::{Ge2DPoint, GeRectangle};
 use ee_render::ge::bmpobj::{ee_ge_bmp_set_location, EeGeBitmap};
 use ee_render::ge::cppobj;
 use ee_render::ge::smallobj::{
-    ee_ge_text_color, ee_ge_text_location, ee_ge_text_set_transparent, ee_ge_win_os, ee_ge_win_size, text_set_c_string,
-    EeGeText, EeGeWin,
+    ee_ge_text_color, ee_ge_text_set_transparent, ee_ge_win_os, ee_ge_win_size, EeGeText, EeGeWin,
 };
 use ee_ui::buttonobj::EeUiButtonCall as B;
 use ee_ui::controlobj::{EeUiControlCall as C, EeUiControlFields};
@@ -35,7 +34,6 @@ use ee_ui::rect::UiRect;
 use ee_ui::statusobj::EeUiStatusBarCall as S;
 use ee_ui::tableobj::{EeUiTableKind as K, EeUiTableMake as Make};
 
-use crate::screens::game_cpp::EeScreensShimText;
 use crate::screens::hud_direct::CppWide;
 use crate::screens::hud_fields::{EeScreensPortraitFields as PtF, EeScreensStatusBarFields as SbaF};
 use crate::screens::scratch::{ee_screens_scratch, EeScreensScratch};
@@ -102,15 +100,6 @@ fn text(t: usize) -> *mut EeGeText {
     unsafe { cppobj::plain::<EeGeText>(t) }
 }
 
-/// `text->SetLocation(x, y)`.
-fn text_at(t: usize, x: f32, y: f32) {
-    let p = text(t);
-    if !p.is_null() {
-        // SAFETY: a live text's location
-        unsafe { *ee_ge_text_location(p) = Ge2DPoint { x, y } };
-    }
-}
-
 /// `text->SetFgColor(GEColor(red, green, blue))`.
 fn text_fg(t: usize, rgb: [f32; 3]) {
     let p = text(t);
@@ -127,23 +116,6 @@ fn text_transparent(t: usize) {
         // SAFETY: a live text
         unsafe { ee_ge_text_set_transparent(p, true) };
     }
-}
-
-/// `text->SetText(EEShimText(text))`: a `UWideString` of the bytes cut at their first NUL.
-fn text_set(t: usize, s: EeScreensShimText) {
-    let p = text(t);
-    if p.is_null() {
-        return;
-    }
-    let bytes: &[u8] = if s.len == 0 || s.ptr.is_null() {
-        &[]
-    } else {
-        // SAFETY: the call's text, live for the call
-        unsafe { core::slice::from_raw_parts(s.ptr, s.len) }
-    };
-    let c = direct::c_text(bytes);
-    // SAFETY: a live text; `c` NUL-terminated
-    unsafe { text_set_c_string(p, c.as_ptr().cast::<core::ffi::c_char>()) };
 }
 
 // ---- GEBitmap (reference-counted: the vtable, the count, then its Rust object)
@@ -430,22 +402,6 @@ pub(crate) fn ib_contains(p: usize) -> bool {
 
 // ---- the status button's (`SBB(button)`, an EEUIFMGStatusButton: a button with its records)
 
-fn sbb_objects<R>(button: usize, read: impl FnOnce(&mut SboF) -> R) -> R {
-    with_rec!(button, StatusButtonObjects, SboF, |r| read(r))
-}
-
-pub(crate) fn sbt_icon_at(button: usize, x: f32, y: f32) {
-    bitmap_at(sbb_objects(button, |r| r.mIcon) as usize, x, y);
-}
-pub(crate) fn sbt_queue_at(button: usize, x: f32, y: f32) {
-    text_at(sbb_objects(button, |r| r.mBuildQueue) as usize, x, y);
-}
-pub(crate) fn sbt_left(button: usize) -> f32 {
-    rect(button).left
-}
-pub(crate) fn sbt_top(button: usize) -> f32 {
-    rect(button).top
-}
 /// `GetState() == kButtonStatePressed`.
 pub(crate) fn sbt_pressed(button: usize) -> bool {
     direct::button_call(ui(button), B::State, 0, 0).unwrap_or(0) as u32 == BUTTON_PRESSED
@@ -453,29 +409,6 @@ pub(crate) fn sbt_pressed(button: usize) -> bool {
 /// `UIButton::SetLocation(GE2DPoint(x, y))`.
 pub(crate) fn sbt_base_set_location(button: usize, x: f32, y: f32) {
     direct::button_call_f(ui(button), B::SetLocation, 0, 0, &mut [x, y, 0.0, 0.0]);
-}
-pub(crate) fn sbt_set_pressed_bitmap(button: usize, b: usize) {
-    direct::button_call(ui(button), B::SetPressedBitmap, b as isize, 0);
-}
-pub(crate) fn sbt_set_normal_bitmap(button: usize, b: usize) {
-    direct::button_call(ui(button), B::SetNormalBitmap, b as isize, 0);
-}
-/// `SBRB(rec)->mBuildQueue->SetText(EEShimText(text))`.
-pub(crate) fn sbt_count_text(rec: usize, t: EeScreensShimText) {
-    let button = crate::screens::uit_direct::call_button(rec);
-    text_set(sbb_objects(button, |r| r.mBuildQueue) as usize, t);
-}
-/// `mDither->SetTexture(texture, manager->GetScreen())`.
-pub(crate) fn sbt_dither_texture(button: usize, texture: usize, manager: usize) {
-    let screen = manager_screen(manager);
-    bitmap_texture(sbb_objects(button, |r| r.mDither) as usize, texture, screen);
-}
-/// `mDither->ComputeStretchedCoordsAndScale(*rect, *rect, GERectangle(0, 0, width, height), manager->GetScreen())`.
-pub(crate) fn sbt_dither_stretch(button: usize, rectangle: usize, width: f32, height: f32, manager: usize) {
-    let screen = manager_screen(manager);
-    let r = ge_rect(rectangle);
-    let d = GeRectangle { bottom: height, left: 0.0, right: width, top: 0.0 };
-    bitmap_stretch(sbb_objects(button, |r| r.mDither) as usize, &r, &r, &d, screen);
 }
 
 /// The manager's `GetScreen()`.
@@ -681,7 +614,7 @@ use ee_render::ge::texobj_tex::EeGeTexture;
 
 use crate::screens::hud_fields::{
     EeScreensCommandUnitsObjects as CuO, EeScreensStatusBoxCallObjects as BoxCall,
-    EeScreensStatusButtonObjects as SboF, EeScreensUpgradeCallObjects as UpCall,
+    EeScreensUpgradeCallObjects as UpCall,
 };
 
 // ---- gViewport (a Rust record in Rust's storage: global_objects.rs)
@@ -941,12 +874,6 @@ pub(crate) fn texture_size(t: usize, height: bool) -> u32 {
         cppobj::surface_logical_size(surface, height)
     }
 }
-pub(crate) fn sbt_texture_width(t: usize) -> f32 {
-    texture_size(t, false) as f32
-}
-pub(crate) fn sbt_texture_height(t: usize) -> f32 {
-    texture_size(t, true) as f32
-}
 /// `SBC(call).mTextures[index]`.
 fn box_texture(call: usize, index: i64) -> usize {
     // SAFETY: the shim's contract: a live EEUIFMGStatusBoxCall (its pointers first)
@@ -1025,11 +952,6 @@ pub(crate) fn ref_reference(object: usize) {
     // SAFETY: a live counted object (the shim's contract)
     unsafe { cppobj::reference(object) }
 }
-/// `object->Dereference()` of a counted object (`UReferenceCounter`'s: not a texture's or a model's own).
-pub(crate) fn ref_release(object: usize) {
-    // SAFETY: a live counted object the caller holds a reference to
-    unsafe { cppobj::release(object) }
-}
 /// The status box icon's bitmap released.
 pub(crate) fn sb_bitmap_dereference(icon: i64) {
     // SAFETY: the icon's live record (hud_fields.rs)
@@ -1070,13 +992,6 @@ pub(crate) fn cu_model_dereference(cu: usize) {
 pub(crate) fn pt_bitmap_release(p: usize) {
     ref_release(with_rec!(p, Portrait, crate::screens::hud_fields::EeScreensPortraitFields, |r| r.mPortrait) as usize)
 }
-/// The status button's icon and dither bitmaps.
-pub(crate) fn sbt_icon_dereference(button: usize) {
-    ref_release(with_rec!(button, StatusButtonObjects, SboF, |r| r.mIcon) as usize)
-}
-pub(crate) fn sbt_dither_dereference(button: usize) {
-    ref_release(with_rec!(button, StatusButtonObjects, SboF, |r| r.mDither) as usize)
-}
 /// The mini map's action (an `EEAMiniMap`).
 pub(crate) fn mm_action_dereference(map: usize) {
     ref_release(with_rec!(map, MiniMap, crate::screens::hud_fields::EeScreensMiniMapFields, |r| r.mAction) as usize)
@@ -1108,25 +1023,11 @@ pub(crate) use round13::*;
 mod round13 {
     use super::*;
 
-    // ---- the GEBitmaps and GETexts the UI thread makes, frees and draws (LLE/UI round 13: both classes are Rust-made,
-    // cppobj.rs `made`; were EEUserInterface.cpp's `new GEBitmap`, `new GEText(font)`, `delete text` and rasterizer
-    // `Draw(bitmap, screen)` shims)
-
-    use ee_render::ge::cppobj::made::{ee_ge_bitmap_make, ee_ge_text_free, ee_ge_text_make};
+    use ee_render::ge::cppobj::made::ee_ge_bitmap_make;
 
     /// `new GEBitmap`.
     pub(crate) fn bitmap_new() -> usize {
         ee_ge_bitmap_make() as usize
-    }
-    /// `new GEText(font)`.
-    pub(crate) fn text_new(font: usize) -> usize {
-        // SAFETY: a GEFont* (or NULL) the caller hands over
-        unsafe { ee_ge_text_make(font as *mut c_void) as usize }
-    }
-    /// `delete text`.
-    pub(crate) fn text_delete(t: usize) {
-        // SAFETY: a text of `text_new`, not used again
-        unsafe { ee_ge_text_free(t as *mut c_void) }
     }
     /// `UIFontTable::CreateClosestFont(index, height)`.
     fn closest_font(index: u32, height: u32) -> usize {
@@ -1146,10 +1047,6 @@ mod round13 {
         let rust = ee_ui::direct::table(table as *mut c_void).expect("live UIControlsTable");
         ee_ui::tableobj::ee_ui_controls_table_data(&rust)
     }
-    /// `table->GetFont()`.
-    pub(crate) fn sf_table_font(table: usize) -> usize {
-        table_data(table).font as usize
-    }
     /// `UIFontTable::CreateClosestFont(1, height)`.
     pub(crate) fn sba_closest_font(height: u32) -> usize {
         closest_font(1, height as u32)
@@ -1158,22 +1055,6 @@ mod round13 {
     pub(crate) fn pt_new_bitmap(p: usize) {
         let b = bitmap_new();
         with_rec!(p, Portrait, PtF, |r| r.mPortrait = b as *mut c_void);
-    }
-    pub(crate) fn sbt_icon_new(button: usize) {
-        let b = bitmap_new();
-        sbb_objects(button, |r| r.mIcon = b as *mut c_void);
-    }
-    pub(crate) fn sbt_dither_new(button: usize) {
-        let b = bitmap_new();
-        sbb_objects(button, |r| r.mDither = b as *mut c_void);
-    }
-    /// The build queue's count in the table's font.
-    pub(crate) fn sbt_queue_new(button: usize, table: usize) {
-        let t = text_new(sf_table_font(table));
-        sbb_objects(button, |r| r.mBuildQueue = t as *mut c_void);
-    }
-    pub(crate) fn sbt_queue_delete(button: usize) {
-        text_delete(sbb_objects(button, |r| r.mBuildQueue) as usize);
     }
     /// `ee_screenscpp_shell`'s cases on a toolkit control, a GE bitmap or the game window, answered here (LLE/UI round
     /// 13); `None` for the C++ host's other cases.
