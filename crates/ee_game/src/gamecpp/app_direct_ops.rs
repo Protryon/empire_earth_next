@@ -583,7 +583,7 @@ mod imp {
                         y,
                         w,
                         h,
-                        c"Empire Earth: The Art of Conquest".as_ptr(),
+                        "Empire Earth: The Art of Conquest",
                         flags,
                         &mut win,
                     ) as i64;
