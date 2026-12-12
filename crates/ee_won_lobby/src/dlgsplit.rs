@@ -9,15 +9,15 @@
 //!   name, moderator and comment, the ids as `%d`, the expiry in days, hours, minutes or seconds) are made here.
 //! - AdminTitleRes: the title text built over the host's `GUIString` local.
 //! - AdapterAddDefault: the default row and its name.
-//! - ConnectInsert / ConnectItemSlot: ConnectListItem is a Rust text row (rows.rs `Connect`).
-//! - The file dialog's search (FindFirst .. FindClose): the platform search is Rust's (ee_base's PlatFind); the
-//!   names' lengths and the rows are the host's.
 
-use std::ffi::{c_char, c_void};
+#[cfg(test)]
+use std::ffi::c_char;
+use std::ffi::c_void;
 
 use crate::lobbyctl::EeWonLobbyCtlOp as COp;
 use crate::lobbydlg::{EeWonLobbyDlgHostFn, EeWonLobbyDlgOp as Op};
 use crate::resource::EeWonLobbyRes as R;
+#[cfg(test)]
 use ee_base::plat_sys::constants::PlatFindData;
 use ee_won_net::routeop::{EeWonRouteRecord, EE_WON_RTR_BAD_USER};
 
@@ -25,10 +25,13 @@ use ee_won_net::routeop::{EeWonRouteRecord, EE_WON_RTR_BAD_USER};
 pub(crate) type Out<'a> = &'a dyn Fn(Op, isize, isize, isize) -> isize;
 
 // the platform layer's search (ee_base plat_sys)
+#[cfg(test)]
 use ee_base::plat_sys::constants::PlatFileResult;
+#[cfg(test)]
 use ee_base::plat_sys::file::imp::{PlatFind, PlatFindClose, PlatFindFirst, PlatFindNext};
 
 /// The file dialog's search record (EELobbyFind as it was: the search and its entry).
+#[cfg(test)]
 struct Find {
     find: *mut PlatFind,
     data: PlatFindData,
@@ -92,19 +95,7 @@ pub(crate) fn game_op(op: Op, a: isize, b: isize, c: isize, out: Out, host: EeWo
             out(Op::AdapterSetDefaultName, a, 0, 0);
             Some(0)
         }
-        // `new ConnectListItem(name, image, slot)` (a Rust text row) into the list; whether its image is not the
-        // ready one
-        Op::ConnectInsert => {
-            let res = if (c >> 8) == 0 { R::GameUserListCtrl_Ready_Image } else { R::LobbyGlobal_Searching_Image };
-            let item = crate::rows::connect_new(c as u8);
-            crate::rows::ctl(COp::ItemSetText, item, b, 0);
-            crate::rows::ctl(COp::ItemSetImageRes, item, res as isize, 0);
-            crate::rows::ctl(COp::ListInsert, a, item, 0);
-            let image = crate::rows::ctl(COp::ResImage, res as isize, 0, 0);
-            let ready = crate::rows::ctl(COp::ResImage, R::GameUserListCtrl_Ready_Image as isize, 0, 0);
-            Some((image != ready) as isize)
-        }
-        Op::ConnectItemSlot => Some(crate::rows::connect_slot(a).map_or(0, isize::from)),
+        #[cfg(test)]
         Op::FindFirst => {
             // SAFETY: a plain record of bytes and a number
             let mut f = Box::new(Find { find: std::ptr::null_mut(), data: unsafe { std::mem::zeroed() } });
@@ -112,14 +103,18 @@ pub(crate) fn game_op(op: Op, a: isize, b: isize, c: isize, out: Out, host: EeWo
             f.find = unsafe { PlatFindFirst(a as *const c_char, &mut f.data) };
             Some(if f.find.is_null() { 0 } else { Box::into_raw(f) as isize })
         }
+        #[cfg(test)]
         Op::FindNameLength => Some(out(Op::NameLength, find_name(a), 0, 0)),
+        #[cfg(test)]
         Op::FileListInsert => Some(out(Op::FileListInsertName, a, find_name(b), c)),
+        #[cfg(test)]
         Op::FindNext => {
             // SAFETY: a record FindFirst made
             let f = unsafe { &mut *(a as *mut Find) };
             // SAFETY: its live search
             Some((unsafe { PlatFindNext(f.find, &mut f.data) } == PlatFileResult::Ok) as isize)
         }
+        #[cfg(test)]
         Op::FindClose => {
             // SAFETY: a record FindFirst made, freed once
             let f = unsafe { Box::from_raw(a as *mut Find) };
@@ -132,6 +127,7 @@ pub(crate) fn game_op(op: Op, a: isize, b: isize, c: isize, out: Out, host: EeWo
 }
 
 /// A search record's entry name (NUL-terminated).
+#[cfg(test)]
 fn find_name(find: isize) -> isize {
     // SAFETY: a record FindFirst made
     unsafe { (*(find as *const Find)).data.mName.as_ptr() as isize }

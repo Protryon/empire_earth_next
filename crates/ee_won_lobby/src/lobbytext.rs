@@ -591,9 +591,6 @@ pub(crate) fn status_string(status: i32) -> isize {
     r
 }
 
-/// The item text's bytes ItemText gave (`sDlgItemText`: valid until the next).
-static ITEM_BYTES: std::sync::Mutex<Vec<u8>> = std::sync::Mutex::new(Vec::new());
-
 /// The dialogs' text and event ops (lobbydlg.rs and dlgsplit.rs, in the game; `None`: the host's).
 pub(crate) fn dlg_op(op: crate::lobbydlg::EeWonLobbyDlgOp, a: isize, b: isize) -> Option<isize> {
     use crate::lobbydlg::EeWonLobbyDlgOp as D;
@@ -601,8 +598,6 @@ pub(crate) fn dlg_op(op: crate::lobbydlg::EeWonLobbyDlgOp, a: isize, b: isize) -
         return None;
     }
     let r = match op {
-        D::EventDoubleClick => ev(a)?.flag as isize,
-        D::EventButton => ev(a)?.button as isize,
         D::TextCompare => read(GRead::Compare, a, b, 0, 0),
         D::TextRecord => held_units(&wide_units(a, b as usize)),
         D::TextFormatRes => format(res(a), b),
@@ -622,25 +617,6 @@ pub(crate) fn dlg_op(op: crate::lobbydlg::EeWonLobbyDlgOp, a: isize, b: isize) -
         D::TitleFree => {
             gstring_free(a);
             0
-        }
-        // `GUIString((const char*)a).length()`
-        D::NameLength => {
-            // SAFETY: a NUL-terminated string
-            let n = unsafe { std::ffi::CStr::from_ptr(a as *const std::ffi::c_char) }.to_bytes().len();
-            let s = held(narrow_new(a, n));
-            let l = len(s);
-            release(s);
-            l
-        }
-        // the text row's text as narrow bytes, valid until the next
-        D::ItemText => {
-            // SAFETY: a live text row's text
-            let text = unsafe { *item_text(a) } as isize;
-            let mut v = ee_won_core::guistring::narrow(&units(text), gs::EE_WON_GSTR_WCHAR as u32);
-            v.push(0);
-            let mut g = ITEM_BYTES.lock().unwrap_or_else(|e| e.into_inner());
-            *g = v;
-            g.as_ptr() as isize
         }
         _ => return None,
     };

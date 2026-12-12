@@ -1710,13 +1710,6 @@ pub(crate) fn dlg_op(dialog: isize, op: crate::lobbydlg::EeWonLobbyDlgOp, a: isi
                 crate::widgets::font_string_width(ee_won_gui::platfont::made_plat_font(font).as_ref(), data)
             }
         }
-        O::EndDialog => {
-            let wm = gamewin::ee_won_wm_default() as isize;
-            if let Some(w) = gamewin::made::wm_obj(wm) {
-                w.call(EeWonWmCall::EndDialog, b as i32 as isize, a, dialog, 0);
-            }
-            0
-        }
         _ => return None,
     })
 }

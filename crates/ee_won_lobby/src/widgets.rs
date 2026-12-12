@@ -366,8 +366,6 @@ pub(crate) fn dlg_op(dialog: isize, op: DOp, a: isize, b: isize, c: isize) -> Op
             let shell = lookup::<ee_won_gui::shell::EeWonShell>(a);
             Some(shell.map_or(0, |s| s.op(ee_won_gui::shell::EeWonShellOp::GetFrameBorder, side, 0)))
         }
-        DOp::Root => Some(comp(dialog, K::Root, 0, 0)),
-        DOp::RootWindow => Some(comp(dialog, K::RootWindow, 0, 0)),
         // InputBox
         DOp::InputClear | DOp::InputSetEmpty => {
             input(a)?.set_text(&[], b != 0);
@@ -411,9 +409,6 @@ pub(crate) fn dlg_op(dialog: isize, op: DOp, a: isize, b: isize, c: isize) -> Op
         DOp::ListSetSel => list_call(a, L::SetSelItemAt, bi, (c != 0) as isize).map(|_| 0),
         DOp::ListNumItems => list_call(a, L::NumItems, 0, 0).map(|r| r as i32 as isize),
         DOp::ListGetSel => list_call(a, L::SelItem, 0, 0),
-        DOp::ListGetItem => list_call(a, L::GetItem, bi, 0),
-        DOp::ListRefresh => list_call(a, L::RefreshItem, b, 0).map(|_| 0),
-        DOp::ListRemove => list_call(a, L::RemoveItem, b, 0).map(|_| 0),
         _ => None,
     }
 }

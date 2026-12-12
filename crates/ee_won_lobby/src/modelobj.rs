@@ -3422,8 +3422,6 @@ pub(crate) fn dlg_op(op: crate::lobbydlg::EeWonLobbyDlgOp, a: isize, bb: isize) 
     use crate::lobbydlg::EeWonLobbyDlgOp as O;
     let f = match op {
         O::GameCreate => return Some(made_new_game_held(bb)),
-        O::GameIsHost => return Some(b(game_is_host(a))),
-        O::GameRust => return Some(shell_ee(a) as isize),
         O::GameSetAskToJoin => EeWonModelField::GameAskToJoin,
         O::GameSetInviteOnly => EeWonModelField::GameInviteOnly,
         O::GameSetSkill => EeWonModelField::GameSkill,
