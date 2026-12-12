@@ -31,7 +31,6 @@ sys.path.insert(0, str(HERE))
 from ai_game import CITIZENS, DEFAULTS, DISMISS, LOBBY, GAME, NAMED, PLAYER_TYPE, TEAM, VISIBLE_SLOTS, parse_state, resolve
 
 MAIN, SINGLE, SETTINGS = 12, 6, 5
-SETTINGS_BUTTON, SETTINGS_OK = 3, 18   # main menu 'Game Settings Button', settings 'GS OK Button'
 GAME_SPEED = 209
 WINDOWS = sys.platform == 'win32'
 

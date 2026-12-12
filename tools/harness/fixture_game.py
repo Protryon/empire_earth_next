@@ -1244,19 +1244,19 @@ def iced_listing(g, form, wanted, settle=60.0, keys=None):
 def widget(g, form, key, what):
     """Wait for a named button on the expected form, including after a screen transition."""
     listing = iced_listing(g, form, True, keys=(key,))
-    keys = sorted({w['key'] for w in listing.values()})
     for i, w in listing.items():
         if w['key'] == key:
-            return i, keys
+            return i, listing
+    keys = sorted({w['key'] for w in listing.values()})
     raise RuntimeError(f'{what}: no iced widget {key!r} on form {form}: {keys}')
 
 
 def click_widget(g, coverage, form, key, what, timeout=60):
-    i, keys = widget(g, form, key, what)
+    i, listing = widget(g, form, key, what)
     seq = fixture_driver._command(g, f'iclick {form} {i}', ('iced-clicked',), what, timeout)
     if coverage is not None:
         seen = coverage.setdefault(str(form), dict(switch=ICED_SWITCH[form], iced=True, keys=[], clicked=[]))
-        seen['keys'] = sorted(set(seen['keys']) | set(keys))
+        seen['keys'] = sorted(set(seen['keys']) | {w['key'] for w in listing.values()})
         seen['clicked'].append(key)
     return seq
 
