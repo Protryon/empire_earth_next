@@ -7,9 +7,9 @@
 
 use core::ffi::{c_char, c_void};
 
+use super::world_form;
 use ee_base::ustring::ee_uwstring_assign_text;
 use ee_ui::direct::{self, Cpp};
-use ee_ui::formobj::EeUiFormCall;
 
 use crate::screens::main_form::*;
 
@@ -237,7 +237,7 @@ pub(crate) unsafe fn main_form(
             0
         }
         EE_SCREENS_MF_OP_FORM_VISIBLE => direct::manager(manager(form)).is_some_and(|m| m.is_visible(form)) as i64,
-        EE_SCREENS_MF_OP_BASE_COPY_DATA => direct::form_call(form, EeUiFormCall::CopyData, 0, 0) as i32 as i64,
+        EE_SCREENS_MF_OP_BASE_COPY_DATA => world_form::get(form).map_or(0, |form| i64::from(form.copy_data())),
         #[cfg(not(test))]
         EE_SCREENS_MF_OP_BASE if a == EE_SCREENS_MF_BASE_UPDATE_MOUSE && crate::iced_ui::hud_model::world_capture() => {
             if crate::iced_ui::hud_model::world_selection().active() {
@@ -263,18 +263,15 @@ pub(crate) unsafe fn main_form(
                 crate::screens::ui14a_direct::cancel_selection();
                 crate::screens::ui14a_direct::cancel_command();
             }
-            let call = match a {
-                EE_SCREENS_MF_BASE_ACTIVATE => {
-                    #[cfg(not(test))]
-                    super::list_kinds::play_form_music(direct::form(form));
-                    EeUiFormCall::Activate
+            if let Some(state) = world_form::get(form) {
+                match a {
+                    EE_SCREENS_MF_BASE_ACTIVATE => state.activate(),
+                    EE_SCREENS_MF_BASE_DEACTIVATE => state.deactivate(),
+                    EE_SCREENS_MF_BASE_OPEN => state.open(),
+                    EE_SCREENS_MF_BASE_CLOSE => state.close(),
+                    _ => return None,
                 }
-                EE_SCREENS_MF_BASE_DEACTIVATE => EeUiFormCall::Deactivate,
-                EE_SCREENS_MF_BASE_OPEN => EeUiFormCall::Open,
-                EE_SCREENS_MF_BASE_CLOSE => EeUiFormCall::Close,
-                _ => return None,
-            };
-            direct::form_call(form, call, 0, 0);
+            }
             0
         }
         _ => return None,

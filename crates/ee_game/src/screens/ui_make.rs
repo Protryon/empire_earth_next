@@ -1,4 +1,4 @@
-//! Allocate the remaining game input controls and world forms.
+//! Allocate game actions, HUD and scenario editor records.
 
 #![cfg(not(test))]
 #![allow(clippy::unnecessary_cast)]
@@ -7,32 +7,25 @@ use core::ffi::c_void;
 use core::mem::offset_of;
 use core::ptr::{self, addr_of_mut};
 
+use super::world_form::{self, FormSpec, Slot};
 use ee_base::ustring::{ee_uwstring_new, EeUWideStringObj};
-use ee_ui::direct;
-use ee_ui::formobj::{
-    ee_ui_form_free, ee_ui_form_kind, ee_ui_form_new, ee_ui_form_set_kind, ee_ui_form_virtual, ee_ui_form_with_layout,
-    EeUiFormKind, EeUiFormSlot, FormRef,
-};
 use ee_ui::managerobj::{ee_ui_manager_free, ee_ui_manager_new, ManagerRef};
 
 use crate::screens::uit_direct::Rec;
 
 // ---- Layouts ----
 
-/// `EEUIFMainGame`: `UIForm` + `EeScreensMainFormFields` + `EeScreensMainFormObjects`.
+/// HUD fields used by game actions and panel updates.
 #[repr(C)]
 pub(crate) struct RustMainGameForm {
-    pub rust: Option<FormRef>,
     pub fields: crate::screens::main_form_fields::EeScreensMainFormFields,
     pub objects: crate::screens::main_form_fields::EeScreensMainFormObjects,
 }
 
-/// `EEUIFScenarioEditor`: `UIForm` + `EECivilization mC1A0` + `EeScreensSeForm* mRust`.
+/// The scenario editor owns the civilization used by the player tab.
 #[repr(C)]
 pub(crate) struct RustScenarioEditorForm {
-    pub rust: Option<FormRef>,
     pub civ: ee_sim::units::player_civ::EeGameCivFields,
-    pub se_rust: *mut crate::screens::editor_form_ffi::EeScreensSeForm,
 }
 
 /// `UIManager` / `EEUIManager`: `EeScreensUiManagerFields` + `mRust: Option<ManagerRef>`.
@@ -115,51 +108,37 @@ pub(crate) fn uim_capture_delete(capture: usize) {
 
 // ---- Rust-allocated UIForm family, UIManager, and EECBUIListBox (UI round 23) ----
 
-/// Drops any Rust-allocated `UIForm` (`Plain`, `MainGame`, `ScenarioEditor`).
+/// Release the game callbacks before dropping the corresponding record.
 ///
 /// # Safety
 /// `form` is NULL or a live form allocated by `ui_make`.
 pub(crate) unsafe fn drop_form(form: *mut c_void) {
-    if form.is_null() {
-        return;
-    }
-    // SAFETY: every Rust-allocated form begins with `rust: Option<FormRef>`
+    let Some(state) = world_form::get(form) else { return };
+    super::list_kinds::form_member(form, Slot::Destroy);
+    world_form::unregister(form);
+    // SAFETY: only these constructors register a world form, each with its own ID.
     unsafe {
-        let rust = direct::form(form);
-        let kind = rust.as_ref().map_or(EeUiFormKind::Plain, |r| ee_ui_form_kind(r));
-        ee_ui_form_virtual(form, EeUiFormSlot::Destroy, 0, 0, ptr::null_mut());
-        if let Some(r) = rust {
-            ee_ui_form_free(&r);
-        }
-        match kind {
-            EeUiFormKind::Plain => unreachable!("game forms are tagged by their constructor"),
-
-            EeUiFormKind::MainGame => drop(Box::from_raw(form as *mut RustMainGameForm)),
-            EeUiFormKind::ScenarioEditor => {
+        match state.id() {
+            crate::iced_ui::FORM_MAIN_GAME => drop(Box::from_raw(form as *mut RustMainGameForm)),
+            crate::iced_ui::FORM_SCENARIO_EDITOR => {
                 let mut boxed = Box::from_raw(form as *mut RustScenarioEditorForm);
                 ee_sim::units::player_civ::ee_civ_free(&mut boxed.civ);
             }
+            _ => unreachable!("unknown world form"),
         }
     }
 }
 
 /// Allocates an `EEUIFMainGame` (`new EEUIFMainGame(manager, *data)`).
-pub(crate) fn new_hud(manager: usize, data: ee_ui::formobj::FormSpec) -> usize {
+pub(crate) fn new_hud(_manager: usize, data: FormSpec) -> usize {
     debug_assert_eq!(data.form_id, crate::iced_ui::FORM_MAIN_GAME);
     // SAFETY: zeroed fields/objects match C++ value-initialization
     let form = Box::into_raw(Box::new(unsafe {
-        RustMainGameForm { rust: None, fields: core::mem::zeroed(), objects: core::mem::zeroed() }
+        RustMainGameForm { fields: core::mem::zeroed(), objects: core::mem::zeroed() }
     }));
-    // SAFETY: `form`, `manager`, and `data` are live
+    world_form::register(form.cast(), data);
+    // SAFETY: the newly allocated form is live and registered for event binding.
     unsafe {
-        let rust = ee_ui_form_with_layout(
-            form.cast(),
-            Some(ee_ui::lle_hosts::dispatch::<false>),
-            manager as *mut c_void,
-            data,
-            true,
-        );
-        (*form).rust = Some(rust.clone());
         (*form).objects.mBuildWall = crate::screens::placement_ffi::ee_screens_wall_new(false);
         (*form).objects.mBuildGate = crate::screens::placement_ffi::ee_screens_gate_new(false);
         let wide = || EeUWideStringObj { rec: ee_uwstring_new() };
@@ -171,33 +150,23 @@ pub(crate) fn new_hud(manager: usize, data: ee_ui::formobj::FormSpec) -> usize {
             &mut *addr_of_mut!((*form).fields),
         );
         call.text.free();
-        ee_ui_form_set_kind(&rust, EeUiFormKind::MainGame);
     }
     form as usize
 }
 
 /// Allocates an `EEUIFScenarioEditor` and stores it in `manager->mScenarioEditorForm`.
 pub(crate) fn um_new_editor(manager: usize) {
-    let form = Box::into_raw(Box::new(RustScenarioEditorForm {
-        rust: None,
-        civ: ee_sim::units::player_civ::EeGameCivFields::default(),
-        se_rust: ptr::null_mut(),
-    }));
-    // SAFETY: `form` and `manager` are live
+    let form =
+        Box::into_raw(Box::new(RustScenarioEditorForm { civ: ee_sim::units::player_civ::EeGameCivFields::default() }));
+    world_form::register(
+        form.cast(),
+        FormSpec { form_id: crate::iced_ui::FORM_SCENARIO_EDITOR, ..FormSpec::default() },
+    );
+    // SAFETY: the new editor record and its owning manager are live.
     unsafe {
         (*form).civ.mName = ee_sim::wide_text::WideText::new();
-        // Keep manager events and hotkeys. Controls and group visibility live in the editor model.
-        let rust = ee_ui_form_new(
-            form.cast(),
-            Some(ee_ui::lle_hosts::dispatch::<false>),
-            manager as *mut c_void,
-            u32::MAX as u32,
-            true,
-        );
-        (*form).rust = Some(rust.clone());
         crate::civilization::ee_gamecpp_civ_init(addr_of_mut!((*form).civ).cast());
-        crate::screens::editor_form_ffi::ee_screens_sefm_construct(form.cast(), addr_of_mut!((*form).se_rust));
-        ee_ui_form_set_kind(&rust, EeUiFormKind::ScenarioEditor);
+        crate::screens::editor_form_ffi::construct_editor(form.cast());
         (*(manager as *mut RustUiManager)).fields.mScenarioEditorForm = form.cast();
     }
 }
@@ -210,18 +179,13 @@ pub(crate) fn um_delete_editor(manager: usize) {
     unsafe { drop_form(editor) };
 }
 
-/// Layout follows the live game window, independent of rasterizer replacement.
-fn window_size() -> (u32, u32) {
-    (super::obj_direct::window_size(false), super::obj_direct::window_size(true))
-}
-
 /// Allocate the UI manager and register it before the first form opens.
 pub(crate) fn ui_manager_new() -> *mut c_void {
     // SAFETY: zeroed fields are initialized by `ee_screens_ui_manager_new`
     let mgr = Box::into_raw(Box::new(unsafe { RustUiManager { fields: core::mem::zeroed(), rust: None } }));
     // SAFETY: the newly allocated manager is live until ui_manager_delete.
     unsafe {
-        let rust = ee_ui_manager_new(mgr.cast(), Some(ee_ui::lle_hosts::dispatch::<true>), window_size);
+        let rust = ee_ui_manager_new(mgr.cast(), Some(ee_ui::lle_hosts::dispatch::<true>), world_form::window_size);
         (*mgr).rust = Some(rust);
         crate::screens::ui_manager_ffi::ee_screens_ui_manager_new(addr_of_mut!((*mgr).fields));
     }
