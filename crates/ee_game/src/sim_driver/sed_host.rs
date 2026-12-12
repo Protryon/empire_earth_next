@@ -505,6 +505,10 @@ mod screens_sys {
         let _ = tool;
         fwd!(crate::screens::editor_form_ffi::update_model(super::editor(), |m| m.elevation.tool = tool))
     }
+    pub(crate) fn select_brush(size: u32) {
+        let _ = size;
+        fwd!(crate::screens::editor_form_ffi::update_brush(|brush| brush.size = size))
+    }
     pub(crate) fn brush_highlight(at: [f32; 2], centered: bool) {
         let _ = (at, centered);
         fwd!(crate::screens::editor_form_ffi::update_brush(|brush| brush.highlight(at[0], at[1], centered)))
@@ -1039,6 +1043,17 @@ pub fn player_tab() -> usize {
 /// An editor control by its id.
 pub fn control_by_id(id: i64) -> usize {
     h(O::ControlById, editor(), &[id]) as usize
+}
+
+/// Resolve script references to the logical brush rows without a toolkit handle.
+pub(crate) fn brush_row(word: &str) -> Option<crate::screens::editor_brush::BrushRow> {
+    use crate::screens::editor_brush::BrushRow;
+    use ee_render::gx::cformat::strtoul_0;
+    let first = editor_snapshot().brush_start?;
+    match word.strip_prefix('%') {
+        Some(n) => BrushRow::at(first, strtoul_0(n)),
+        None => BrushRow::from_id(strtoul_0(word)),
+    }
 }
 
 /// An editor control by its id (decimal or 0x), or "%N": the form's control N (ids repeat on the trigger screens).

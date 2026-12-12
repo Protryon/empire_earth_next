@@ -34,6 +34,8 @@ impl SharedEditorModel {
 #[derive(Clone, Debug, Default, PartialEq)]
 pub(crate) struct EditorModel {
     pub brush: EditorBrush,
+    /// First logical form index of the iced brush rows, when they replace toolkit controls.
+    pub brush_start: Option<u32>,
     pub elevation: crate::screens::editor_elevation::ElevationState,
     pub terrain: crate::screens::editor_terrain::TerrainSelection,
     pub map: std::sync::Arc<crate::screens::editor_map::MapDraft>,
