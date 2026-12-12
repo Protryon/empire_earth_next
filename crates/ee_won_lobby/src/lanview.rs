@@ -1220,6 +1220,9 @@ pub fn clients() -> Vec<LanClient> {
 
 /// The chat lines of the current game, oldest first.
 pub fn chat() -> Vec<LanChatLine> {
+    if on_internet_screen() {
+        return internet_route().map(|route| route.game_lines()).unwrap_or_default();
+    }
     crate::gameprv::lan_logic().map(|l| l.chat_lines()).unwrap_or_default()
 }
 
@@ -1362,6 +1365,9 @@ pub fn host(name: &str, password: &str) {
 
 /// Sends a chat line to the current game (`team`: to this player's team); false when not in a game.
 pub fn send_chat(line: &str, team: bool) -> bool {
+    if on_internet_screen() {
+        return internet_route().is_some_and(|route| route.send_game_line(line, team));
+    }
     let units: Vec<u16> = line.encode_utf16().collect();
     crate::gameprv::lan_logic().is_some_and(|l| l.send_chat_line(&units, team))
 }

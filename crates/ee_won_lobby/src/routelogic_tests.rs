@@ -789,3 +789,98 @@ fn player_menu_validates_account_and_separates_self_actions() {
     assert_eq!(made(Op::RemoveFriend), [[70008, 0, 0, 0, 0]]);
     lg.release_all();
 }
+
+#[test]
+fn staging_chat_addresses_game_or_teammates_without_falling_back_to_lobby() {
+    use std::cell::Cell;
+    let next = Cell::new(0);
+    let lg = with_script(Box::new(move |op, v| match op {
+        Op::ServerNum if v[1] == S_CONNECTION => 44,
+        Op::ServerNum if v[1] == S_MY_CLIENT => 7,
+        Op::GroupNum if v[1] == G_ID => v[0],
+        Op::GroupNum if v[1] == G_CLIENTS => 10,
+        Op::IterNew => {
+            assert_eq!(v[0], 10);
+            33
+        }
+        Op::IterHasMore => isize::from(next.get() < 3),
+        Op::IterNext => {
+            next.set(next.get() + 1);
+            6 + next.get()
+        }
+        Op::ClientIsTeammate => isize::from(v[0] == 7 && v[1] != 8),
+        Op::ClientNum if v[1] == C_ID => 0x4000 + v[0],
+        Op::ConnSendChatTo | Op::ConnSendChat => {
+            let units = crate::lobbytext::units(crate::lobbytext::of(v[1]));
+            assert_eq!(
+                utf16le(&units),
+                ee_won_net::text::utf16_to_le_bytes(&"Hi 🌍".encode_utf16().collect::<Vec<_>>())
+            );
+            if op == Op::ConnSendChatTo {
+                assert_eq!(ids::<u16>(v[4], v[3]), " 16391 16393");
+            }
+            0
+        }
+        _ => 0,
+    }));
+    lg.current.set(1);
+    lg.set_chat_room(2);
+    assert!(!lg.send_game_line("no game", false));
+    lg.set_game_room(6);
+    assert!(!lg.send_game_line("   ", false));
+    assert!(!lg.send_game_line(&"x".repeat(257), false));
+    lg.pending.set(3);
+    assert!(!lg.send_game_line("moving", true));
+    lg.pending.set(0);
+    assert!(lg.send_game_line("Hi 🌍", false));
+    assert!(lg.send_game_line("Hi 🌍", true));
+    assert!(!lg.send_game_line("empty team", true));
+    let requests = |op| made(op).into_iter().map(|v| (v[0], v[2], v[3])).collect::<Vec<_>>();
+    assert_eq!(requests(Op::ConnSendChat), [(44, 0, 6)]);
+    assert_eq!(requests(Op::ConnSendChatTo), [(44, 0x100, 2)]);
+    assert_eq!(made(Op::ListFree).len(), 2);
+    lg.release_all();
+}
+
+#[test]
+fn staging_transcript_follows_game_membership_independently_of_lobby_chat() {
+    let lg = with_script(Box::new(|op, v| match op {
+        Op::GroupNum if v[1] == G_ID => v[0],
+        Op::ClientNum if v[1] == C_IN_GAME => 1,
+        Op::ClientNum if v[1] == C_GAME_ID => {
+            if v[0] == 7 {
+                6
+            } else {
+                8
+            }
+        }
+        _ => 0,
+    }));
+    let push =
+        |spec, flags, sender, text: &str| lg.record_chat(spec, flags, sender, None, text.into(), |id| id.to_string());
+    lg.set_game_room(6);
+    push(6, 0, 7, "game");
+    push(0x16, 0x100, 7, "team");
+    push(0x16, 0x100, 8, "other game");
+    push(6, 4, 7, "misdirected whisper");
+    push(6, 0x100, 7, "bad flags");
+    lg.set_chat_room(1);
+    push(5, 0, 7, "lobby");
+    let lines = lg.game_lines();
+    assert_eq!(lines.len(), 2);
+    assert_eq!(lines[0].text, "game");
+    assert!(!lines[0].team);
+    assert_eq!(lines[1].sender, "7");
+    assert_eq!(lines[1].text, "team");
+    assert!(lines[1].team);
+    lg.set_chat_room(2);
+    assert_eq!(lg.game_lines(), lines);
+    assert!(lg.chat_lines().is_empty());
+    push(5, 0, 7, "new lobby");
+    lg.set_game_room(9);
+    assert!(lg.game_lines().is_empty());
+    assert_eq!(lg.chat_lines().len(), 1);
+    push(6, 0, 7, "next game");
+    lg.release_all();
+    assert!(lg.game_lines().is_empty());
+}

@@ -34,7 +34,11 @@ impl ws::WonStagingHost for LiveWonStagingHost {
     }
 
     fn local_player_name(&mut self) -> String {
-        lanview::player_name()
+        if lanview::on_internet_screen() {
+            lanview::internet_user_name()
+        } else {
+            lanview::player_name()
+        }
     }
 
     fn is_host(&mut self) -> bool {

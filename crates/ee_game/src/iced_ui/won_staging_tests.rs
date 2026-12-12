@@ -904,3 +904,15 @@ fn switching_top_tabs_keeps_the_current_room_and_never_crosses_networks() {
         assert!(screen.update(Message::Browse(wrong)).is_empty());
     }
 }
+
+#[test]
+fn both_staging_chat_inputs_limit_characters_without_splitting_unicode() {
+    let mut snap = sample_host_snapshot(false, true);
+    snap.internet = true;
+    let mut s = WonStagingScreen::new(Assets::synthetic(), snap);
+    let expected = "🌍".repeat(256);
+    s.update(Message::ChatInputChanged(format!("{expected}x")));
+    s.update(Message::TeamChatInputChanged(format!("{expected}y")));
+    assert_eq!(s.update(Message::SendChat), [Action::SendChat(expected.clone())]);
+    assert_eq!(s.update(Message::SendTeamChat), [Action::SendTeamChat(expected)]);
+}
