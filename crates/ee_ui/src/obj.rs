@@ -666,6 +666,9 @@ pub enum EeUiOp {
     MgrTranslatedKey = 430,
     /// Event `a`'s `ProcessEvent(form b, entity c)`.
     MgrEventProcess = 431,
+    /// Historical manager callback invocation, only used by the golden replay.
+    #[cfg(test)]
+    MgrCallback = 432,
     /// `new UIIMECandidate(manager, 0.2, 0.35, font a)` -> the candidate window.
     MgrCandidateNew = 433,
     /// Candidate window `a`'s call `b`: 0 `DrawPolygons`, 1 `DrawTextA`, 2 `CloseCandidateWindow`, 3 `CopyData`,

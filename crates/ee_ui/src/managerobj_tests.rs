@@ -13,8 +13,34 @@ const MUSIC: [&[u8]; 5] =
 /// The driver's translated keys (`UpdateTranslatedKey`'s one character), NUL-terminated.
 const KEYS: [&[u8]; 4] = [b"a\0", b"Z\0", b"\xc3\0", b"1\0"];
 
+/// The original event factory registry lives only in the replay driver. Its callback
+/// handles are opaque numbers passed back to the trace, never function pointers.
+struct ReplayManager {
+    manager: EeUiManager,
+    callbacks: [std::cell::RefCell<Vec<isize>>; 2],
+}
+
 unsafe fn dispatch(target: *const c_void, call: u32, a: isize, b: isize, f: *mut f32) -> isize {
-    // SAFETY: the golden's numbers are EeUiManagerCall's (the driver printed them from it)
+    // SAFETY: run keeps the boxed replay target alive for each call.
+    let target = unsafe { &*target.cast::<ReplayManager>() };
+    match call {
+        41 | 42 => {
+            target.callbacks[usize::from(call == 41)].borrow_mut().push(a);
+            return 0;
+        }
+        11 | 12 => {
+            let (control, id, form) = if call == 11 { (1, b, a) } else { (0, a, 0) };
+            let callbacks = target.callbacks[control].borrow().clone();
+            return callbacks
+                .into_iter()
+                .map(|cb| target.manager.op(Op::MgrCallback, cb, control as isize, id, form))
+                .find(|&event| event != 0)
+                .unwrap_or(0);
+        }
+        1..=10 | 13..=40 | 43..=61 => {}
+        _ => panic!("unknown manager call {call}"),
+    }
+    // SAFETY: the three accepted ranges contain only current EeUiManagerCall discriminants.
     let call: EeUiManagerCall = unsafe { core::mem::transmute(call) };
     // the string arguments travel as their hash (StartMusic) or their byte (UpdateTranslatedKey)
     let a = match call {
@@ -36,13 +62,13 @@ unsafe fn dispatch(target: *const c_void, call: u32, a: isize, b: isize, f: *mut
         _ => 0,
     };
     // SAFETY: the target is the live manager the test made; `f` is four live floats
-    unsafe { (*(target as *const EeUiManager)).call(call, a, b, c, f) }
+    unsafe { target.manager.call(call, a, b, c, f) }
 }
 
 /// Replays a golden -> the lines checked.
 fn run(golden: &str) -> usize {
     let replay = Replay::new(golden, dispatch);
-    let mut manager: Option<Box<EeUiManager>> = None;
+    let mut manager: Option<Box<ReplayManager>> = None;
     replay.run(|r, w| match w[0] {
         "new" => {
             let n = |i: usize| w[i].parse::<i64>().expect("an integer");
@@ -55,13 +81,16 @@ fn run(golden: &str) -> usize {
                 string_table: n(5) as isize,
                 screen: n(6) as u32,
             };
-            let b = Box::new(EeUiManager::new(Host::new(obj, f), c));
-            r.target.set(&*b as *const EeUiManager as *const c_void);
+            let b = Box::new(ReplayManager {
+                manager: EeUiManager::new(Host::new(obj, f), c),
+                callbacks: Default::default(),
+            });
+            r.target.set(&*b as *const ReplayManager as *const c_void);
             manager = Some(b);
             true
         }
         "free" => {
-            manager.take().expect("a manager").release();
+            manager.take().expect("a manager").manager.release();
             true
         }
         _ => false,
