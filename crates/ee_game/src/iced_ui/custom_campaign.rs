@@ -65,10 +65,20 @@ pub enum Message {
 /// Actions sent from the graphics thread back to the UI thread.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Action {
-    /// Update the toolkit list selection on form 34 control 2 and dispatch `EE_SCREENS_CC_SELECT`.
+    /// Select a campaign in the model and fire its selection event when the row changes.
     SelectCampaign(u32),
     /// Dispatch a `screens::custom_campaign` event (`EE_SCREENS_CC_OK` / `EE_SCREENS_CC_CANCEL`).
     Event(u32),
+}
+
+impl Action {
+    /// Update the screen model and return the one event to run before the next action in the batch.
+    pub(super) fn apply(self, model: &mut super::nav::Model) -> Option<u32> {
+        match self {
+            Self::SelectCampaign(line) => model.list_select(CTL_CAMPAIGN_LIST, line, true),
+            Self::Event(event) => Some(event),
+        }
+    }
 }
 
 /// Snapshot of localized strings, custom campaign entries, selection, and description (read on the UI thread).

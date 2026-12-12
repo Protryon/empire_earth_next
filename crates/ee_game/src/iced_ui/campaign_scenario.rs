@@ -90,6 +90,17 @@ pub enum Action {
     Event(u32),
 }
 
+impl Action {
+    /// Update the screen model and return the one event to run before the next action in the batch.
+    pub(super) fn apply(self, model: &mut super::nav::Model) -> Option<u32> {
+        match self {
+            Self::SelectScenario(line) => model.list_select(CTL_SCENARIO_LIST, line, true),
+            Self::SelectDifficulty(level) => model.combo_select(CTL_DIFFICULTY_COMBO, level),
+            Self::Event(event) => Some(event),
+        }
+    }
+}
+
 /// Snapshot of localized labels, scenarios, difficulty, and description (read on the UI thread).
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Snapshot {

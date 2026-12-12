@@ -77,6 +77,20 @@ fn simulator(s: &CustomCampaignDialog) -> Simulator<'_, Message, Theme, Cpu> {
 // ---- Level 1: Logic
 
 #[test]
+fn selection_fires_once_before_confirmation() {
+    let mut model = super::super::nav::Model::default();
+    let list = CTL_CAMPAIGN_LIST;
+    model.list_append(list, b"First");
+    model.list_append(list, b"Second");
+    model.set_selection_event(list, EVENT_SELECT);
+    model.list_select(list, 0, false);
+    let actions = [Action::SelectCampaign(1), Action::SelectCampaign(1), Action::Event(EE_SCREENS_CC_OK)];
+    let events: Vec<_> = actions.into_iter().filter_map(|action| action.apply(&mut model)).collect();
+    assert_eq!(events, [EVENT_SELECT, EE_SCREENS_CC_OK]);
+    assert_eq!(model.list_selection(list), 1);
+}
+
+#[test]
 fn update_dispatches_select_ok_and_cancel() {
     theme::load_test_fonts();
     let mut s = CustomCampaignDialog::new(Assets::synthetic(), sample_snapshot(Some(0)));

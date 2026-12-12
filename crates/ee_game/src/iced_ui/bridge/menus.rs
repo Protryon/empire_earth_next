@@ -498,55 +498,20 @@ pub(super) fn run_menu_action(form: Cpp, action: MenuAction) {
             let mut host = crate::screens::menus_ffi::Form(form, std::ptr::null_mut());
             crate::screens::scenario_screens_ffi::dispatch(&mut host, event);
         }
-        MenuAction::CustomCampaign(act) => match act {
-            custom_campaign::Action::SelectCampaign(line) => {
-                let mut host = crate::screens::menus_ffi::Form(form, std::ptr::null_mut());
-                host.op(
-                    file_picker::OP_FORM_LIST_SELECT,
-                    FORM_CUSTOM_CAMPAIGN,
-                    custom_campaign::CTL_CAMPAIGN_LIST,
-                    line,
-                    0,
-                );
-                crate::screens::custom_campaign::dispatch(&mut host, custom_campaign::EVENT_SELECT);
-            }
-            custom_campaign::Action::Event(event) => {
+        // Selection changes return the model's trigger directly. Dispatch it before a following OK or Start,
+        // outside the mailbox lock, without also queueing the same event on the UI manager.
+        MenuAction::CustomCampaign(act) => {
+            if let Some(event) = super::super::with_nav_model(FORM_CUSTOM_CAMPAIGN, |m| act.apply(m)).flatten() {
                 let mut host = crate::screens::menus_ffi::Form(form, std::ptr::null_mut());
                 crate::screens::custom_campaign::dispatch(&mut host, event);
             }
-        },
-        MenuAction::CampaignScenario(act) => match act {
-            campaign_scenario::Action::SelectScenario(line) => {
-                let mut host = crate::screens::menus_ffi::Form(form, std::ptr::null_mut());
-                host.op(
-                    file_picker::OP_FORM_LIST_SELECT,
-                    FORM_CAMPAIGN_SCENARIO,
-                    campaign_scenario::CTL_SCENARIO_LIST,
-                    line,
-                    0,
-                );
-                crate::screens::scenario_screens_ffi::dispatch(&mut host, campaign_scenario::EVENT_SELECT_SCENARIO);
-            }
-            campaign_scenario::Action::SelectDifficulty(level) => {
-                use crate::screens::scenario_screens::ScenarioHost;
-                use crate::screens::settings_form::EE_SCREENS_OP_COMBO_SELECT;
-                let mut host = crate::screens::menus_ffi::Form(form, std::ptr::null_mut());
-                // (the box's selection on the screen's model, as the toolkit's box took it)
-                host.call(
-                    FORM_CAMPAIGN_SCENARIO,
-                    EE_SCREENS_OP_COMBO_SELECT,
-                    campaign_scenario::CTL_DIFFICULTY_COMBO,
-                    level,
-                    0,
-                    0,
-                );
-                crate::screens::scenario_screens_ffi::dispatch(&mut host, campaign_scenario::EVENT_DIFFICULTY);
-            }
-            campaign_scenario::Action::Event(event) => {
+        }
+        MenuAction::CampaignScenario(act) => {
+            if let Some(event) = super::super::with_nav_model(FORM_CAMPAIGN_SCENARIO, |m| act.apply(m)).flatten() {
                 let mut host = crate::screens::menus_ffi::Form(form, std::ptr::null_mut());
                 crate::screens::scenario_screens_ffi::dispatch(&mut host, event);
             }
-        },
+        }
         MenuAction::ModalDialog(act) => {
             let toolkit = super::super::toolkit_stack();
             if mailbox(|m| m.nav.modal_action(&toolkit, act)) {
