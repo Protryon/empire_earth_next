@@ -226,99 +226,11 @@ fn the_completions() {
 }
 
 #[test]
-fn init_only_looks_up_remaining_toolkit_dialogs() {
-    let names =
-        |kind| dialogs(kind).iter().map(|r| (r.slot, r.kind, r.name.to_str().unwrap(), r.line)).collect::<Vec<_>>();
-    assert!(dialogs(K::Account).is_empty());
-    assert!(dialogs(K::Init).is_empty());
-    assert!(dialogs(K::Lan).is_empty());
-    // Keep the remaining routing slots stable.
-    assert_eq!(
-        names(K::Routing),
-        [
-            (1, Dk::AdminAction, "AdminActionDialog", 126),
-            (2, Dk::BadUser, "BadUserDialog", 127),
-            (3, Dk::CreateRoom, "CreateRoomDialog", 128),
-        ]
-    );
-    assert!(names(K::Staging).is_empty());
-    assert!(dialogs(K::Dialog).is_empty());
-    // the files a missing dialog's error names
-    assert!(dialogs(K::Routing).iter().all(|r| r.file.to_str().unwrap().ends_with("\\WONLobby\\RoutingLogic.cpp")));
-    // every slot within the shell's six, none twice in a kind
-    for kind in KINDS {
-        let mut slots: Vec<i32> = dialogs(kind).iter().map(|r| r.slot).collect();
-        slots.sort_unstable();
-        slots.dedup();
-        assert_eq!(slots.len(), dialogs(kind).len());
-        assert!(slots.iter().all(|s| (0..6).contains(s)));
+fn routing_and_lan_init_do_not_need_dialogs_or_a_window() {
+    for kind in [K::Routing, K::Lan] {
+        assert_eq!(route(kind, V::InitComponent, 0, 0, 0, 0), Route::Answer(0));
+        assert_eq!(route(kind, V::Suspend, 0, 0, 0, 0), Route::Answer(0));
     }
-}
-
-thread_local! {
-    static FOUND: std::cell::RefCell<Vec<(i32, Dk, String, i32)>> = const { std::cell::RefCell::new(Vec::new()) };
-    static THROW_AT: std::cell::Cell<i32> = const { std::cell::Cell::new(-1) };
-}
-
-fn find(
-    logic: *mut c_void,
-    config: *mut c_void,
-    slot: i32,
-    kind: Dk,
-    name: *const c_char,
-    _file: *const c_char,
-    line: i32,
-) -> isize {
-    assert_eq!(logic as usize, 0x1000);
-    assert_eq!(config as usize, 0x2000);
-    // SAFETY: the shell's NUL-ended static
-    let name = unsafe { CStr::from_ptr(name) }.to_str().unwrap().to_owned();
-    FOUND.with(|f| f.borrow_mut().push((slot, kind, name, line)));
-    if THROW_AT.get() == slot {
-        EE_WON_LOBBY_THROWN
-    } else {
-        0
-    }
-}
-
-#[test]
-fn init_component_looks_the_dialogs_up_and_stops_at_a_throw() {
-    FOUND.with(|f| f.borrow_mut().clear());
-    THROW_AT.set(-1);
-    // the LAN kind's InitComponent has no call on the Rust object: a null object is not entered
-    // SAFETY: no object is entered (the route is an answer); the hook is the test's
-    let got = unsafe {
-        ee_won_logicshell_virtual(K::Lan, None, V::InitComponent, 0x2000, 0, 0, 0, 0x1000 as *mut c_void, Some(find))
-    };
-    assert_eq!(got, 0);
-    assert!(FOUND.with(|f| f.borrow().is_empty()));
-    // the third lookup throws: the fourth is not made and the answer is the thrown mark
-    FOUND.with(|f| f.borrow_mut().clear());
-    THROW_AT.set(3);
-    // SAFETY: Routing InitComponent is also an answer.
-    let got = unsafe {
-        ee_won_logicshell_virtual(
-            K::Routing,
-            None,
-            V::InitComponent,
-            0x2000,
-            0,
-            0,
-            0,
-            0x1000 as *mut c_void,
-            Some(find),
-        )
-    };
-    assert_eq!(got, EE_WON_LOBBY_THROWN);
-    assert_eq!(FOUND.with(|f| f.borrow().iter().map(|x| x.0).collect::<Vec<_>>()), [1, 2, 3]);
-    // another virtual looks nothing up
-    FOUND.with(|f| f.borrow_mut().clear());
-    THROW_AT.set(-1);
-    // SAFETY: as above (Suspend of the LAN kind is an answer)
-    let got =
-        unsafe { ee_won_logicshell_virtual(K::Lan, None, V::Suspend, 0, 0, 0, 0, 0x1000 as *mut c_void, Some(find)) };
-    assert_eq!(got, 0);
-    assert!(FOUND.with(|f| f.borrow().is_empty()));
 }
 
 extern "C" fn untrack_never(_logic: *mut c_void, _op: *mut c_void) -> bool {
@@ -349,5 +261,4 @@ fn the_routes_as_numbers() {
     assert_eq!(route(K::Lan, V::Resume, 1, 2, 3, 4), Route::Answer(1));
     assert_eq!(done_route(K::Routing, D::RouteNotify, 21, 7), Some((Route::Routing(Rc::Notify, 21, 7), false)));
     assert_eq!(done_route(K::Account, D::RouteNotify, 21, 7), None);
-    assert!(dialogs(K::Routing).iter().all(|row| row.kind != Dk::Room));
 }

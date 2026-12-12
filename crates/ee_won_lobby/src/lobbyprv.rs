@@ -381,15 +381,6 @@ pub(crate) fn dialog_logic() -> Option<std::sync::Arc<crate::dlglogic::EeWonDlgL
     logic(Logic::Dialog).and_then(|p| crate::dlglogic::dlg_logic(p.addr()))
 }
 
-/// `LobbyDoDialog(dialog)` without its nested loop (`EeWonDlgLogic::begin_dialog`): `on_end` runs with the result
-/// once the dialog has ended; without a lobby at once with -1 (`LobbyDoDialog`'s).
-pub(crate) fn dlg_begin(dialog: isize, on_end: ee_won_gui::wmobj::DialogEnd) {
-    match dialog_logic() {
-        Some(d) => d.begin_dialog(dialog, on_end),
-        None => on_end(-1),
-    }
-}
-
 /// `LobbyPersist()` for `persistobj.rs`: the game's `EeWonPersist*` (NULL without a lobby).
 pub(crate) fn game_persist() -> Option<crate::persistobj::PersistRef> {
     crate::gameprv::game_persist()

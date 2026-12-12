@@ -1518,11 +1518,6 @@ impl EeWonLobbyDlg {
         self.on(CG_ASK, Op::SetVisible, internet as isize, 0);
     }
 
-    /// Routing prompts still return the window manager's result.
-    pub(crate) fn answer(&self, result: i32) -> crate::lanview::DialogAnswer {
-        crate::lanview::DialogAnswer { accepted: result as isize == DIALOG_OK, inputs: Vec::new() }
-    }
-
     #[cfg(test)]
     fn get_game(&self) -> isize {
         let game = self.op(Op::GameCreate, 0, self.game_type.get() as isize, 0);

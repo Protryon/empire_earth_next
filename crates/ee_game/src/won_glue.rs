@@ -300,7 +300,7 @@ pub fn ee_app_won_glue_init() {
             };
             ee_won_lobby::lobbyalloc::ee_won_lobby_alloc_hosts(&alloc_hosts);
         }
-        ee_won_lobby::lobbytext::ee_won_lobbytext_dialog_at(1, ee_won_gui::records::EE_WON_COMBO_PARTS_AT);
+        ee_won_lobby::lobbytext::register_combo_edit(ee_won_gui::records::EE_WON_COMBO_PARTS_AT);
         ee_won_lobby::gluesplit::set_field_layer(field);
         ee_won_lobby::eesound::ee_won_eesound_register(Some(sound_host));
         ee_won_lobby::eegame::set_game_layer(eegame_layer);
