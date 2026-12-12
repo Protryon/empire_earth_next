@@ -7,7 +7,7 @@ fn the_remaining_controls_have_dense_slots() {
     assert_eq!(slot_index(false, EE_SCREENS_SEET_A_TEXT, 5), Some(15));
     assert_eq!(slot_index(false, EE_SCREENS_SEET_A_EDIT48, 0), Some(16));
     assert_eq!(slot_index(false, EE_SCREENS_SEET_A_PLAYER, 2), Some(29));
-    assert_eq!(slot_index(false, EE_SCREENS_SEET_A_LIST, 1), Some(43));
+    assert_eq!(slot_index(false, EE_SCREENS_SEET_A_LIST, 1), Some(41));
     assert_eq!(slot_index(false, EE_SCREENS_SEET_A_LIST, 1).unwrap() + 1, EE_SCREENS_SEET_EFFECT_SLOTS);
     assert_eq!(controls_new(true), 0);
     assert_eq!(slot_index(true, EE_SCREENS_SEET_A_PLAYER, 0), None);

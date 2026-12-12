@@ -976,9 +976,7 @@ fn read_detail_controls(form: Cpp, sub: editor_triggers::TriggerSubScreen) -> Ve
             for id in 0x988..=0x98d {
                 push(id, K::Radio, false);
             }
-            for id in 0x9b5..=0x9b6 {
-                push(id, K::Check, false);
-            }
+
             for id in 0x9a6..=0x9a9 {
                 push(id, K::Slider, false);
             }
@@ -1041,6 +1039,13 @@ pub(crate) fn dispatch_editor_triggers_action(form: Cpp, action: editor_triggers
         }
         editor_triggers::Action::CompareConditionPlayer(compare) => {
             crate::screens::editor_tabsx::compare_condition_player(form as usize, compare)
+        }
+        editor_triggers::Action::SetEffectCheck(index, value) => {
+            crate::screens::editor_form_ffi::update_model(form as usize, |m| {
+                if let Some(field) = m.trigger_draft.effect_checks.get_mut(index) {
+                    field.checked = value;
+                }
+            });
         }
         editor_triggers::Action::SetEffectAmount(text) => {
             crate::screens::editor_form_ffi::update_model(form as usize, |m| {

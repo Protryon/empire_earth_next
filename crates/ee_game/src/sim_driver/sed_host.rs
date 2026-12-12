@@ -1289,7 +1289,7 @@ pub fn process_event(event: usize, control: usize) {
     h(O::ProcessEvent, event, &[control as i64]);
 }
 
-/// The effect screen's controls (EESETSEffectControls: 44 pointers).
+/// The effect screen's controls (EESETSEffectControls: 42 pointers).
 #[repr(C)]
 pub struct EffControls {
     pub labels: [usize; 13],
@@ -1302,7 +1302,6 @@ pub struct EffControls {
     pub players: [usize; 3],
     pub radios: [usize; 6],
     pub sliders: [usize; 4],
-    pub checks: [usize; 2],
     pub lists: [usize; 2],
 }
 

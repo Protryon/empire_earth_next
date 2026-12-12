@@ -34,11 +34,10 @@ pub type Trgx<'a> = dyn FnMut(u32, [usize; 3], &mut [i32; 4], &mut [f32; 4]) -> 
 /// p0's `SetAlignment(i0)`; the test's note of it (`gSeetAlignments[p0] = i0`).
 pub const EE_SCREENS_SEETX_ALIGN: u32 = 0;
 pub const EE_SCREENS_SEETX_ALIGN_NOTE: u32 = 1;
-/// The radio button's or check box's (p0) `SetText(the text, i1 the font: EE_SCREENS_SEPL_FONT_538 or 534)`.
+/// The radio button's (p0) `SetText(the text, i1 the font: EE_SCREENS_SEPL_FONT_538 or 534)`.
 pub const EE_SCREENS_SEETX_RADIO_TEXT: u32 = 2;
-pub const EE_SCREENS_SEETX_CHECK_TEXT: u32 = 3;
-/// The check box's, radio button's (their text label's) or list box's `GetGEText()`.
-pub const EE_SCREENS_SEETX_CHECK_GETEXT: u32 = 4;
+
+/// The radio button's (their text label's) or list box's `GetGEText()`.
 pub const EE_SCREENS_SEETX_RADIO_GETEXT: u32 = 5;
 pub const EE_SCREENS_SEETX_LIST_GETEXT: u32 = 6;
 /// The GEText p0's `SetFgColor(the editor's yellow)`, `SetIsTransparent(true)`.
@@ -562,19 +561,13 @@ pub fn seet(x: &mut Trgx, condition: bool, op: u32, p: [usize; 3], i: &mut [i32;
         }
         EE_SCREENS_SEET_OP_TEXT_FONT => {
             let t = string_new(x, i[2]);
-            let (array, set) = if a == EE_SCREENS_SEET_A_RADIO as i32 {
-                (EE_SCREENS_SEET_A_RADIO, EE_SCREENS_SEETX_RADIO_TEXT)
-            } else {
-                (EE_SCREENS_SEET_A_CHECK, EE_SCREENS_SEETX_CHECK_TEXT)
-            };
-            let c = at(x, array, k);
+            let set = EE_SCREENS_SEETX_RADIO_TEXT;
+            let c = at(x, EE_SCREENS_SEET_A_RADIO, k);
             put(x, set, c, &t, [i[3], 0, 0]);
             0
         }
         EE_SCREENS_SEET_OP_YELLOW => {
-            let (array, get) = if a == EE_SCREENS_SEET_A_CHECK as i32 {
-                (EE_SCREENS_SEET_A_CHECK, EE_SCREENS_SEETX_CHECK_GETEXT)
-            } else if a == EE_SCREENS_SEET_A_RADIO as i32 {
+            let (array, get) = if a == EE_SCREENS_SEET_A_RADIO as i32 {
                 (EE_SCREENS_SEET_A_RADIO, EE_SCREENS_SEETX_RADIO_GETEXT)
             } else {
                 (EE_SCREENS_SEET_A_LIST, EE_SCREENS_SEETX_LIST_GETEXT)

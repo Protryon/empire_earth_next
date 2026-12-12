@@ -303,3 +303,21 @@ fn civilization_points_round_trip_through_the_effect_draft() {
     run(&mut m, &mut e, |c| types.call(c, 2, EE_SCREENS_SEET_LOAD));
     assert_eq!(m.model.lock().trigger_draft.effect_amount.value(), 300);
 }
+
+#[test]
+fn ambient_weather_uses_the_draft_through_store_hide_and_load() {
+    let (mut m, mut e) = (Mock::default(), EeScenarioEffectFields::default());
+    let types = run(&mut m, &mut e, EffectTypes::new);
+    e.mGameAction = 6;
+    run(&mut m, &mut e, |c| types.call(c, 5, EE_SCREENS_SEET_SHOW));
+    run(&mut m, &mut e, |c| types.call(c, 5, EE_SCREENS_SEET_LOAD));
+    assert_eq!(m.model.lock().trigger_draft.effect_checks[0].bounds, Some([220, 666, 419, 685]));
+    m.model.lock().trigger_draft.effect_checks[0].checked = true;
+    run(&mut m, &mut e, |c| types.call(c, 5, EE_SCREENS_SEET_STORE));
+    assert!(e.mIsOn);
+    run(&mut m, &mut e, |c| types.call(c, 5, EE_SCREENS_SEET_HIDE));
+    assert!(m.model.lock().trigger_draft.effect_checks[0].bounds.is_none());
+    m.model.lock().trigger_draft.effect_checks[0].checked = false;
+    run(&mut m, &mut e, |c| types.call(c, 5, EE_SCREENS_SEET_LOAD));
+    assert!(m.model.lock().trigger_draft.effect_checks[0].checked);
+}

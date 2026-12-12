@@ -26,7 +26,7 @@ use crate::screens::hud_direct::{atoi, label_set_long, label_set_text, label_tex
 type Member = (u32, usize, usize);
 
 /// Effect fields still backed by editor controls.
-const EFFECT: [Member; 12] = [
+const EFFECT: [Member; 11] = [
     (EE_SCREENS_SEET_A_LABEL, 0, 13),
     (EE_SCREENS_SEET_A_EDIT2, 13, 2),
     (EE_SCREENS_SEET_A_TEXT, 15, 0),
@@ -37,8 +37,7 @@ const EFFECT: [Member; 12] = [
     (EE_SCREENS_SEET_A_PLAYER, 27, 3),
     (EE_SCREENS_SEET_A_RADIO, 30, 6),
     (EE_SCREENS_SEET_A_SLIDER, 36, 4),
-    (EE_SCREENS_SEET_A_CHECK, 40, 2),
-    (EE_SCREENS_SEET_A_LIST, 42, 2),
+    (EE_SCREENS_SEET_A_LIST, 40, 2),
 ];
 
 /// The slot number of the member `a`, `k` (`None`: the record has no such member, or the index is past its array).
@@ -326,9 +325,7 @@ pub unsafe fn seet(condition: bool, op: u32, p: [usize; 3], i: &mut [i32; 4], f:
         }
         EE_SCREENS_SEET_OP_WIDTH => {
             let w = i[2] as u32 as isize;
-            if a == EE_SCREENS_SEET_A_CHECK {
-                direct::button_call(at(), EeUiButtonCall::CheckChangeWidth, w, 0);
-            } else if is_edit(condition, a) {
+            if is_edit(condition, a) {
                 direct::edit_call(at(), EeUiEditCall::ChangeWidth, w, 0);
             } else {
                 direct::combo_call(at(), EeUiComboCall::ChangeWidth, w, 0);
@@ -398,21 +395,7 @@ pub unsafe fn seet(condition: bool, op: u32, p: [usize; 3], i: &mut [i32; 4], f:
             0
         }
         EE_SCREENS_SEET_OP_CHECKED => {
-            // (a radio button, else the check box of the index whatever the array)
-            let (call, array) = if a == EE_SCREENS_SEET_A_RADIO {
-                (EeUiButtonCall::RadioIsChecked, EE_SCREENS_SEET_A_RADIO)
-            } else {
-                (EeUiButtonCall::CheckIsChecked, EE_SCREENS_SEET_A_CHECK)
-            };
-            // SAFETY: the record
-            let c = unsafe { ee_screens_seet_slot(p[0] as *mut c_void, condition, array, k) };
-            (direct::button_call(c, call, 0, 0).unwrap_or(0) != 0) as i32
-        }
-        EE_SCREENS_SEET_OP_SET_CHECKED => {
-            // SAFETY: the record (the check boxes' array)
-            let c = unsafe { ee_screens_seet_slot(p[0] as *mut c_void, condition, EE_SCREENS_SEET_A_CHECK, k) };
-            direct::button_call(c, EeUiButtonCall::CheckSetChecked, (i[2] != 0) as isize, 0);
-            0
+            (direct::button_call(at(), EeUiButtonCall::RadioIsChecked, 0, 0).unwrap_or(0) != 0) as i32
         }
         EE_SCREENS_SEET_OP_SLIDER
         | EE_SCREENS_SEET_OP_SET_SLIDER

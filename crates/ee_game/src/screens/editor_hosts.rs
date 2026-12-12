@@ -486,10 +486,7 @@ fn seetx_set(op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [f32; 4]) -> Opti
             EE_SCREENS_SEETX_RADIO_TEXT => {
                 button_text(c, EeUiButtonCall::RadioSetText, &bytes(p[1], i[0]), seet_font(i[1]));
             }
-            EE_SCREENS_SEETX_CHECK_TEXT => {
-                button_text(c, EeUiButtonCall::CheckSetText, &bytes(p[1], i[0]), seet_font(i[1]));
-            }
-            EE_SCREENS_SEETX_CHECK_GETEXT | EE_SCREENS_SEETX_RADIO_GETEXT => {
+            EE_SCREENS_SEETX_RADIO_GETEXT => {
                 found(p[2], label_text());
             }
             EE_SCREENS_SEETX_CLASS_COUNT => {

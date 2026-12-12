@@ -791,7 +791,7 @@ pub fn step(w: &[String]) -> Step {
             // ctl c|e check|slide|radio INDEX [VALUE]: a condition (c) or effect (e) control
             let i = l(3) as usize;
             let w2 = w.get(2).map_or("", |s| s.as_str());
-            let (check, slider, radio) = if w1 == "c" {
+            let (slider, radio) = if w1 == "c" {
                 match w2 {
                     "check" => {
                         #[cfg(not(test))]
@@ -814,14 +814,20 @@ pub fn step(w: &[String]) -> Step {
             } else {
                 let t = x::effect_controls();
                 match w2 {
-                    "check" => (t.checks[i], 0, 0),
-                    "slide" => (0, t.sliders[i], 0),
-                    _ => (0, 0, t.radios[i]),
+                    "check" => {
+                        #[cfg(not(test))]
+                        crate::screens::editor_form_ffi::update_model(x::editor(), |m| {
+                            if let Some(field) = m.trigger_draft.effect_checks.get_mut(i) {
+                                field.checked = l(4) != 0;
+                            }
+                        });
+                        return;
+                    }
+                    "slide" => (t.sliders[i], 0),
+                    _ => (0, t.radios[i]),
                 }
             };
-            if check != 0 {
-                h(O::CheckSetChecked, check, &[(l(4) != 0) as i64]); // fires the box's checked or unchecked event
-            } else if slider != 0 {
+            if slider != 0 {
                 // a person's drag: the value set, then the range-changed event the slider fires
                 h(O::SliderSetValue, slider, &[l(4) as i64]);
                 fire(slider, x::TRIGGER_RANGE_CHANGED);

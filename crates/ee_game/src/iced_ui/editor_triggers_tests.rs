@@ -1364,3 +1364,13 @@ fn effect_amount_tracks_the_selected_action_and_accepts_six_digits() {
     host.draft.effect_amount.visible = false;
     assert!(Snapshot::read(&mut host).detail_controls.iter().all(|d| d.id != CTL_EFFECT_NUM_EDIT));
 }
+
+#[test]
+fn only_visible_effect_flags_accept_clicks() {
+    let mut host = FakeTriggersHost::sample();
+    host.active_sub = Some(2);
+    host.draft.effect_checks[0].bounds = Some([430, 692, 529, 711]);
+    let mut screen = EditorTriggersScreen::new(synthetic_assets(), Snapshot::read(&mut host));
+    assert_eq!(screen.update(Message::ClickDetailControl(CTL_EFFECT_CHECK_0)), vec![Action::SetEffectCheck(0, true)]);
+    assert!(screen.update(Message::ClickDetailControl(CTL_EFFECT_CHECK_0 + 1)).is_empty());
+}
