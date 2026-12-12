@@ -5,6 +5,7 @@
 // only those.
 #![cfg_attr(not(windows), allow(clippy::unnecessary_cast, clippy::useless_conversion))]
 
+pub(crate) mod account_validation;
 #[cfg(test)]
 mod chat_golden;
 pub(crate) mod chatctl;

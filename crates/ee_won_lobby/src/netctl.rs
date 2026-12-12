@@ -10,6 +10,7 @@
 
 use ee_won_core::handles::{StateCell as RefCell, SyncCell as Cell};
 
+use crate::account_validation::{is_valid_birth_date, is_valid_email};
 use crate::lobbyctl::{
     EeWonLobbyCtl, EeWonLobbyCtlEvField as EF, EeWonLobbyCtlEvent as Ev, EeWonLobbyCtlItemField as F,
     EeWonLobbyCtlKind as Kind, EeWonLobbyCtlOp as Op,
@@ -40,25 +41,6 @@ pub struct EeWonLobbyCtlFiles {
     pub sys_len: usize,
     pub game: *const u8,
     pub game_len: usize,
-}
-
-/// `LobbyIsValidEmail`: an `@` after the first character, a `.` after it with text after the dot.
-pub(crate) fn is_valid_email(email: &[u8]) -> bool {
-    if email.is_empty() {
-        return false;
-    }
-    let Some(at) = email.iter().skip(1).position(|&c| c == b'@').map(|p| p + 1) else {
-        return false;
-    };
-    let Some(dot) = email[at..].iter().position(|&c| c == b'.').map(|p| p + at) else {
-        return false;
-    };
-    email.len() > dot + 1
-}
-
-/// `IsValidBirthDate`: month 1-12, day 1-31, year 1890-1999.
-pub(crate) fn is_valid_birth_date(month: i32, day: i32, year: i32) -> bool {
-    !(month <= 0 || day <= 0 || year <= 1889 || month > 12 || day > 31 || year > 1999)
 }
 
 fn res(r: R) -> isize {
