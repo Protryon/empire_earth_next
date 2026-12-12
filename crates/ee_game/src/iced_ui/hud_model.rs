@@ -59,6 +59,8 @@ pub(crate) struct HudModel {
     pub(crate) saved_groups: [crate::screens::shells_saved::SavedGroup; super::hud::CTL_CONTROL_GROUP_COUNT],
     pub(crate) chat: chat::Chat,
     pub(crate) portrait: SelectedPortrait,
+    /// The scenario narrator is independent of selection changes.
+    dialog_portrait: Option<i32>,
     pub(crate) box_visuals: BoxVisuals,
     /// The refusal message is throttled by button, across selection changes.
     refusal_times: [u32; IMPROVEMENT_COUNT],
@@ -213,9 +215,26 @@ pub(crate) fn record_player_color(index: u32, rgb: [f32; 3]) {
     super::mailbox::mailbox(|m| m.hud.player_colors.insert(index, rgb));
 }
 
+pub(crate) fn has_control(index: u32) -> bool {
+    super::mailbox::mailbox(|m| {
+        #[cfg(not(test))]
+        let db = layout(m);
+        #[cfg(test)]
+        let Some(db) = m.hud_db.as_ref() else {
+            return false;
+        };
+        db.controls.iter().any(|c| c.index == index)
+    })
+}
+
+pub(crate) fn record_dialog_portrait(id: i64) {
+    super::mailbox::mailbox(|m| m.hud.set_dialog_portrait(id));
+}
+
 pub(crate) fn owns_control(index: u32) -> bool {
     // Unused statistics, the developer lists and hidden debug overlays have no runtime widgets.
     matches!(index, 95..=99 | 224 | 254)
+        || index == super::hud::CTL_DIALOG_PORTRAIT
         || chat::slot(index).is_some()
         || fixed_label(index)
         || super::hud::fits_text(index)
@@ -458,7 +477,15 @@ impl HudModel {
         }
     }
 
+    fn set_dialog_portrait(&mut self, id: i64) {
+        self.dialog_portrait = i32::try_from(id).ok().filter(|id| *id >= 0);
+        self.shown.insert(super::hud::CTL_DIALOG_PORTRAIT, self.dialog_portrait.is_some());
+    }
+
     pub(crate) fn command(&self, slot: u32) -> Option<CommandFace> {
+        if slot == super::hud::CTL_DIALOG_PORTRAIT {
+            return Some(CommandFace { icon_id: self.dialog_portrait, ..Default::default() });
+        }
         if let Some(group) =
             slot.checked_sub(super::hud::CTL_CONTROL_GROUP_FIRST).and_then(|g| self.saved_groups.get(g as usize))
         {

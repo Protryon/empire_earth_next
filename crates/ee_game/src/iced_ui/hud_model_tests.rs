@@ -245,6 +245,15 @@ fn hud_layout_matches_the_game_tables_and_preserves_individual_visibility_across
     let ctl = |index| db.controls.iter().find(|c| c.index == index).unwrap();
     let bg = db.backgrounds.iter().find(|bg| bg.id == 100).unwrap();
     let mut model = HudModel::default();
+    assert!(!super::super::creates_toolkit_control(FORM_MAIN_GAME, CTL_DIALOG_PORTRAIT));
+    assert!(!model.visible(ctl(CTL_DIALOG_PORTRAIT)));
+    model.set_dialog_portrait(31);
+    model.clear_commands();
+    assert!(model.visible(ctl(CTL_DIALOG_PORTRAIT)));
+    assert_eq!(model.command(CTL_DIALOG_PORTRAIT).unwrap().icon_id, Some(31));
+    model.set_dialog_portrait(-1);
+    assert!(!model.visible(ctl(CTL_DIALOG_PORTRAIT)));
+    assert_eq!(model.command(CTL_DIALOG_PORTRAIT).unwrap().icon_id, None);
     assert!(!model.background_visible(bg));
     model.backgrounds.insert(bg.id, true);
     assert!(model.background_visible(bg));

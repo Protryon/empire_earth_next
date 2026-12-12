@@ -579,12 +579,6 @@ pub(crate) fn control_height(c: usize) -> f32 {
 pub(crate) fn control_set_display_mode(c: usize, mode: u32) {
     display_mode(c, mode as u32);
 }
-/// `SetBgOpacity(GetBgOpacity())`.
-pub(crate) fn control_refresh_opacity(c: usize) {
-    let mut f = [0.0; 4];
-    direct::control_call_f(ui(c), C::BgOpacity, 0, 0, &mut f);
-    direct::control_set_bg(ui(c), false, [f[0], 0.0, 0.0, 0.0]);
-}
 /// `((UIForm*)form)->GetControl(control)` as a status bar: `SetCurrentRangeValue(value)` (a `long`).
 pub(crate) fn uim_status_value(form: usize, control: u64, value: i64) {
     let c = direct::control(ui(form), control as u32);
