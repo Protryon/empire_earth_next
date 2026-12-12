@@ -175,7 +175,7 @@ mod tests {
         screen.refresh_snapshot(snap(won_internet::WonSubView::CreateAccount));
         assert_eq!(screen.snapshot().sub_view, won_internet::WonSubView::CreateAccount);
 
-        assert_eq!(screen.update(won_internet::Message::OpenTou), vec![won_internet::Action::OpenTou]);
+        // AccountLogic opens the terms dialog after a valid form is submitted.
         screen.refresh_snapshot(snap(won_internet::WonSubView::TermsOfUse));
         assert_eq!(screen.snapshot().sub_view, won_internet::WonSubView::TermsOfUse);
 

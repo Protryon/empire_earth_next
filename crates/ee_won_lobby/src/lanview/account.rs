@@ -14,14 +14,20 @@ pub enum AccountHelp {
     Username,
 }
 
+pub(super) fn show_panel(id: i32) {
+    if super::on_login_screen() {
+        if let Some(account) = crate::lobbyprv::account() {
+            account.call(EeWonLogicCall::AcctControlId, id as isize, 0, 0);
+        }
+    }
+}
+
 impl AccountHelp {
     pub fn open(self) {
-        if super::on_login_screen() {
-            crate::gameprv::ee_won_lobby_show_login_page(match self {
-                Self::Password => 2,
-                Self::Username => 3,
-            });
-        }
+        show_panel(match self {
+            Self::Password => crate::lobbyids::ID_ShowLostPassword,
+            Self::Username => crate::lobbyids::ID_ShowLostUserName,
+        });
     }
 
     pub fn valid(self, input: &str) -> bool {
@@ -109,6 +115,9 @@ impl AccountRequest<'_> {
 
 pub fn submit_account(request: AccountRequest<'_>) {
     if !super::on_login_screen() || !request.allowed(crate::gameprv::login_page()) {
+        return;
+    }
+    if matches!(request, AccountRequest::Login { .. }) && !crate::gameprv::login_enabled() {
         return;
     }
     let Some(account) = crate::lobbyprv::account() else { return };

@@ -142,6 +142,9 @@ impl won_internet::WonInternetHost for LiveWonInternetHost {
         String::new()
     }
 
+    fn login_help(&mut self) -> std::sync::Arc<str> {
+        ee_won_lobby::gameprv::login_help()
+    }
     fn server_news(&mut self) -> String {
         ee_won_lobby::gameprv::init_detail()
     }
@@ -287,6 +290,7 @@ impl won_internet::WonInternetHost for LiveWonInternetHost {
         } else {
             use ee_won_lobby::{gameprv::LoginPage, lanview::AccountHelp};
             Some(match ee_won_lobby::gameprv::login_page() {
+                LoginPage::Help => won_internet::WonSubView::LoginHelp,
                 LoginPage::Announcements => won_internet::WonSubView::Login,
                 LoginPage::CreateAccount => won_internet::WonSubView::CreateAccount,
                 LoginPage::LostPassword => won_internet::WonSubView::AccountHelp(AccountHelp::Password),
@@ -425,7 +429,7 @@ pub(in super::super) fn dispatch_won_internet_action(action: won_internet::Actio
             ee_won_lobby::lanview::submit_account(ee_won_lobby::lanview::AccountRequest::Help(kind, &input));
         }
         won_internet::Action::OpenCreateAccount => ee_won_lobby::lanview::open_create_account(),
-        won_internet::Action::OpenTou => ee_won_lobby::lanview::open_tou(),
+        won_internet::Action::OpenLoginHelp => ee_won_lobby::lanview::open_login_help(),
         won_internet::Action::OpenCredits => ee_won_lobby::lanview::open_credits(),
         won_internet::Action::AcceptTou => ee_won_lobby::lanview::end_dialog(true),
         won_internet::Action::DeclineTou | won_internet::Action::CloseCredits => {
