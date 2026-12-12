@@ -787,6 +787,9 @@ pub fn step(w: &[String]) -> Step {
             // selection-changed event processed, a slider moved and its range-changed event processed, a radio
             // checked (it fires unless it was checked)
             use crate::screens::editor_elevation::ElevationRow;
+            if let ("radio", Some(filter)) = (c, x::unit_filter(w1)) {
+                return x::select_unit_filter(filter);
+            }
             if let ("radio", Some(palette)) = (c, x::unit_palette(w1)) {
                 return x::check_palette(palette);
             }
@@ -1026,6 +1029,9 @@ pub fn step(w: &[String]) -> Step {
             hs(O::EditSetText, x::editor_control(w1), text);
         }),
         "buttonup" => Box::new(|_: &mut Vec<String>| {
+            if let Some(filter) = x::unit_filter(w1) {
+                return x::select_unit_filter(filter);
+            }
             if let Some(palette) = x::unit_palette(w1) {
                 return x::check_palette(palette);
             }

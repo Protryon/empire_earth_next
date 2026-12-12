@@ -16,7 +16,7 @@ use crate::screens::editor_unit::*;
 /// `new GEBitmap` for the panel background.
 pub const EE_SCREENS_SEUNX_NEW_BITMAP: u32 = 0;
 /// `IDS_SE_REMOVE` into the host's text; button p1's `SetText(the text, the screen font)`, `SetBgOpacity(1)`, its
-/// text white and transparent; added to form p1 (p2, layer i0); button p1's `SetStringTableID(IDS_ROTATE)`.
+/// text white and transparent; added to form p1 (p2, layer i0).
 pub const EE_SCREENS_SEUNX_STRING_REMOVE: u32 = 16;
 pub const EE_SCREENS_SEUNX_BUTTON_SET_TEXT: u32 = 18;
 pub const EE_SCREENS_SEUNX_BUTTON_OPAQUE: u32 = 19;
@@ -51,11 +51,10 @@ pub const EE_SCREENS_SEUNX_TEX_BIAS: u32 = 42;
 pub const EE_SCREENS_SEUNX_TEX_WRAP: u32 = 43;
 pub const EE_SCREENS_SEUNX_BITMAP_TEXTURE_SCREEN: u32 = 44;
 /// The upgrade panel (p2 the id and the index, two `unsigned long`s it takes by reference, form p1); p1's `Dereference()` as
-/// an action, a bitmap, an event; the panel p1 deleted.
+/// an action or a bitmap; the panel p1 deleted.
 pub const EE_SCREENS_SEUNX_UPGRADE_PANEL: u32 = 45;
 pub const EE_SCREENS_SEUNX_RELEASE_ACTION: u32 = 46;
 pub const EE_SCREENS_SEUNX_RELEASE_BITMAP: u32 = 47;
-pub const EE_SCREENS_SEUNX_RELEASE_EVENT: u32 = 48;
 pub const EE_SCREENS_SEUNX_DELETE_PANEL: u32 = 49;
 /// The placement action p1's Rust action (`mAction`); the tab p1's wall start and end (f0, f1), technology, state;
 /// its gate's tile x, y, technology, direction.
@@ -455,7 +454,6 @@ pub unsafe fn compose(
             let what = match i[0] {
                 0 => EE_SCREENS_SEUNX_RELEASE_ACTION,
                 1 => EE_SCREENS_SEUNX_RELEASE_BITMAP,
-                2 => EE_SCREENS_SEUNX_RELEASE_EVENT,
                 _ => EE_SCREENS_SEUNX_DELETE_PANEL,
             };
             on(x, what, p[0]);

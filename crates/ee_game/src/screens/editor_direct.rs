@@ -852,16 +852,12 @@ fn form_group_enable(form: Cpp, group: i32, on: bool) {
 
 // ------------------------------------------------------------------------------------------- the unit tab's host
 
-/// The unit tab's host ops on its lists and events answered in Rust (`ee_screenscpp_seun`,
+/// The unit tab's host ops on its lists answered in Rust (`ee_screenscpp_seun`,
 /// `Scenario Editor/EESEUnit.cpp`; p0 the list or the control). `None`: the C++ host's.
 pub fn seun(op: u32, p: [usize; 3], i: &[i32; 4]) -> Option<i32> {
     use crate::screens::editor_unit::*;
     let c = p[0] as Cpp;
     Some(match op {
-        EE_SCREENS_SEUN_OP_SET_EVENT => {
-            direct::control_call(c, EeUiControlCall::SetTrigger, i[0] as u32 as isize, p[1] as isize);
-            0
-        }
         EE_SCREENS_SEUN_OP_LIST_SELECTION => match direct::list_op(c, EeUiOp::ListSelection, 0, 0, 0) {
             Some((0, f)) => f[0].to_bits() as i32,
             _ => -1,

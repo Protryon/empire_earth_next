@@ -90,7 +90,6 @@ mod real {
     pub(crate) const EE_SCREENS_SETS_NEW_ENTRY: u32 = 18;
     pub(crate) const EE_SCREENS_SETS_SELECT_NAME: u32 = 20;
     pub(crate) const EE_SCREENS_SEUN_RESELECT: u32 = 9;
-    pub(crate) const EE_SCREENS_SEUN_REFRESH: u32 = 12;
     pub(crate) const EE_SCREENS_SEUN_SHOW_CARGO: u32 = 13;
     pub(crate) const EE_SCREENS_SEUN_SHOW_UNIT: u32 = 15;
 

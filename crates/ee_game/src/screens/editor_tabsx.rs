@@ -740,10 +740,6 @@ pub fn see(x: &mut Sefmx, y: &mut Sefmx, op: u32, p: [usize; 3], i: &[i32; 4], f
                 0
             }
             EE_SCREENS_SEE_OP_FILL_AREA_OBJECT => st(y, EE_SCREENS_SEEX_FILL_AREA_OBJECT, [c, 0, 0], ii, none),
-            EE_SCREENS_SEE_OP_REFRESH_UNIT_LIST => {
-                seun_call(tab_of(x, c, TABSX_TAB_UNITS), EE_SCREENS_SEUN_REFRESH, 0, 0);
-                0
-            }
             EE_SCREENS_SEE_OP_FILL_EPOCHS => {
                 on(y, EE_SCREENS_SEEX_NAMES_CLEAR, 0, 0);
                 let count = on(y, EE_SCREENS_SEEX_EPOCH_COUNT, 0, 0);
