@@ -123,10 +123,38 @@ workspace gate passed 7,297 tests with 8 ignored, strict Clippy and
 rustfmt. All 20 platform tests also passed with both displays unset.
 The native input probe, 120-second gameplay tour, AI match and two-process
 LAN game passed. The LAN host reached physics tick 2,662 and the joiner
-reached 2,669. Seed 2 matched all 106 available C++ simulation digests.
+reached 2,669. Seed 2 matched all 106 available C++ simulation digests
+and all three effects digests.
 Four streams had no reference. The repository unsafe census passed its
 ratchet at 4,598 occurrences. See [the game breakdown](ee-game-unsafe.md)
 for the Linux compiler counts.
+
+### Frozen screenshots
+
+The Linux comparison on the initial winit build (`4a127c2c1`, before the
+grab correction and IME preview) passed 8/8 tour, 59/70 iced and 32/33 WON
+screenshots. The gate remains red. The same 11 editor views and the host
+adapter picker exceeded the unchanged limits in the
+[Phase 3 comparison](iced-phase3-plan.md#post-deletion-checkpoint-and-e1-handoff).
+Both WON runs completed the LAN lobby interactions. The negative tests
+for incorrect views also passed. Matching failure lists do not establish
+pixel equality.
+
+### IME composition
+
+The SDL and initial winit builds accepted committed text but left the
+field unchanged during composition. The iced overlay now draws pending
+text at the focused caret, including in the scenario editor's multiline
+instructions field. It skips password previews. Only the commit changes
+the model. Empty preedit and focus loss clear the preview.
+
+An X11 XIM test in the live game showed all four glyphs of `éété`
+during composition and a single insertion on commit. The English build
+did not load the Korean fallback face. A separate CPU rendering check
+with Noto Sans KR verified distinct glyphs for `가나다`.
+Both Linux release profiles built with the IME changes. The native X11
+input test passed. After fixing the localization scanner to preserve UTF-8,
+the workspace gate passed 7,300 tests with 8 ignored, Clippy and rustfmt.
 
 ### Coverage limits
 
