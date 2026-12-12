@@ -24,6 +24,7 @@ use crate::screens::editor_players::SeplHost;
 
 // ---- the control arrays (`EESETSEffectControls`' members)
 
+pub(crate) const EE_SCREENS_SEET_EFFECT_SLOTS: usize = 44;
 pub const EE_SCREENS_SEET_A_LABEL: u32 = 0;
 pub const EE_SCREENS_SEET_A_CHECK: u32 = 1;
 pub const EE_SCREENS_SEET_A_COMBO: u32 = 2;
@@ -31,7 +32,7 @@ pub const EE_SCREENS_SEET_A_COMBO: u32 = 2;
 pub const EE_SCREENS_SEET_A_ECOMBO: u32 = 3;
 /// `mScenarioComboBoxes` (`EESETSEScenarioComboBox`).
 pub const EE_SCREENS_SEET_A_SCEN: u32 = 4;
-pub const EE_SCREENS_SEET_A_EDIT: u32 = 5;
+
 pub const EE_SCREENS_SEET_A_EDIT2: u32 = 6;
 /// `mTextEditBox` (index 0).
 pub const EE_SCREENS_SEET_A_TEXT: u32 = 7;
@@ -68,7 +69,7 @@ pub const EE_SCREENS_SEET_OP_LIST_DATA: u32 = 11;
 pub const EE_SCREENS_SEET_OP_TEXT_INT: u32 = 12;
 /// The control's width changed to i2 (`ChangeWidth`) / -> the edit box's width.
 pub const EE_SCREENS_SEET_OP_WIDTH: u32 = 13;
-pub const EE_SCREENS_SEET_OP_GET_WIDTH: u32 = 14;
+
 /// The combo box or list box emptied / given the string i2 / given the i2 bytes at p2.
 pub const EE_SCREENS_SEET_OP_CLEAR: u32 = 15;
 pub const EE_SCREENS_SEET_OP_APPEND_STRING: u32 = 16;
@@ -250,7 +251,7 @@ pub(crate) const CHECK: u32 = EE_SCREENS_SEET_A_CHECK;
 pub(crate) const COMBO: u32 = EE_SCREENS_SEET_A_COMBO;
 pub(crate) const ECOMBO: u32 = EE_SCREENS_SEET_A_ECOMBO;
 pub(crate) const SCEN: u32 = EE_SCREENS_SEET_A_SCEN;
-pub(crate) const EDIT: u32 = EE_SCREENS_SEET_A_EDIT;
+
 pub(crate) const EDIT2: u32 = EE_SCREENS_SEET_A_EDIT2;
 pub(crate) const TEXT: u32 = EE_SCREENS_SEET_A_TEXT;
 pub(crate) const RADIO: u32 = EE_SCREENS_SEET_A_RADIO;
@@ -303,6 +304,7 @@ pub(crate) use crate::screens::editor_effects_ids::*;
 /// (`F`: an effect's `EeScenarioEffectFields`, a condition's `EeScenarioConditionFields`), the types' own handle
 /// (the events of the military group, dialogue and AI attribute types).
 pub struct Fx<'a, H: SeplHost + ?Sized, F = EeScenarioEffectFields> {
+    pub(crate) model: crate::screens::editor_form::SharedEditorModel,
     pub h: &'a mut H,
     pub controls: usize,
     pub effect: usize,
@@ -311,6 +313,24 @@ pub struct Fx<'a, H: SeplHost + ?Sized, F = EeScenarioEffectFields> {
 }
 
 impl<H: SeplHost + ?Sized, F> Fx<'_, H, F> {
+    pub(crate) fn amount(&self) -> crate::screens::editor_tscreen::EffectAmount {
+        self.model.lock().trigger_draft.effect_amount.clone()
+    }
+
+    pub(crate) fn set_amount(&self, value: i32) {
+        self.model.lock().trigger_draft.effect_amount.text = value.to_string().into();
+    }
+
+    pub(crate) fn show_amount(&self, x: f32, y: f32) {
+        let field = &mut self.model.lock().trigger_draft.effect_amount;
+        field.origin = [x as i32, y as i32];
+        field.visible = true;
+    }
+
+    pub(crate) fn hide_amount(&self) {
+        self.model.lock().trigger_draft.effect_amount.visible = false;
+    }
+
     /// The entry's numbers (never held across a host call).
     #[allow(clippy::mut_from_ref)]
     pub(crate) fn e(&self) -> &mut F {
@@ -417,9 +437,7 @@ impl<H: SeplHost + ?Sized, F> Fx<'_, H, F> {
     pub(crate) fn width(&mut self, a: u32, k: u32, w: i32) {
         self.op(EE_SCREENS_SEET_OP_WIDTH, a, k, w, 0);
     }
-    pub(crate) fn get_width(&mut self, a: u32, k: u32) -> i32 {
-        self.op(EE_SCREENS_SEET_OP_GET_WIDTH, a, k, 0, 0)
-    }
+
     pub(crate) fn clear(&mut self, a: u32, k: u32) {
         self.op(EE_SCREENS_SEET_OP_CLEAR, a, k, 0, 0);
     }
@@ -857,6 +875,7 @@ impl Family {
 /// Every effect type (`EESETSEffect::mTypes`): no effect, object, player, trigger, media, game, AI.
 #[derive(Debug, Default)]
 pub struct EffectTypes {
+    pub(crate) model: crate::screens::editor_form::SharedEditorModel,
     pub object: crate::screens::editor_effects_object::ObjectTypes,
     pub player: crate::screens::editor_effects_player::PlayerTypes,
     pub media: crate::screens::editor_effects_more::MediaTypes,
@@ -874,7 +893,7 @@ impl EffectTypes {
         let media = crate::screens::editor_effects_more::MediaTypes { family: Family::new(c) };
         let game = crate::screens::editor_effects_more::GameTypes { family: Family::new(c), ..Default::default() };
         let ai = crate::screens::editor_effects_more::AiTypes { family: Family::new(c), ..Default::default() };
-        EffectTypes { object, player, media, game, ai }
+        EffectTypes { model: c.model.clone(), object, player, media, game, ai }
     }
 
     /// The destructors: each family's events released (the object family's: its stance type's first).

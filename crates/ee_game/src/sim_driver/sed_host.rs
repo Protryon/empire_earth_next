@@ -1299,11 +1299,10 @@ pub struct CondControls {
     pub players: [usize; 2],
 }
 
-/// The effect screen's controls (EESETSEffectControls: 46 pointers).
+/// The effect screen's controls (EESETSEffectControls: 44 pointers).
 #[repr(C)]
 pub struct EffControls {
     pub labels: [usize; 13],
-    pub edits: [usize; 2],
     pub edits2: [usize; 2],
     pub text_edit: usize,
     pub edit48: usize,
@@ -1479,7 +1478,10 @@ mod tests {
     #[test]
     fn layouts() {
         assert_eq!(std::mem::size_of::<CondControls>(), 2 * std::mem::size_of::<usize>());
-        assert_eq!(std::mem::size_of::<EffControls>(), 46 * std::mem::size_of::<usize>());
+        assert_eq!(
+            std::mem::size_of::<EffControls>(),
+            crate::screens::editor_effects::EE_SCREENS_SEET_EFFECT_SLOTS * std::mem::size_of::<usize>()
+        );
         let r = [4.0f32, 1.0, 3.0, 2.0]; // bottom, left, right, top
         assert_eq!(rect(r.as_ptr() as usize), [1.0, 2.0, 3.0, 4.0]);
         assert_eq!(num(u32::MAX), "-1");

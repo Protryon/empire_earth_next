@@ -101,7 +101,7 @@ impl PlayerTypes {
                 detail.extend_from_slice(if c.checked(RADIO, 2) { b" + " } else { b" - " });
                 detail.extend_from_slice(&c.get_text(ECOMBO, 1));
             }
-            CIV_POINTS => detail = c.get_text(EDIT, 0),
+            CIV_POINTS => detail = c.amount().text.as_bytes().to_vec(),
             _ => {}
         }
         let mut name = b"<".to_vec();
@@ -194,24 +194,23 @@ impl PlayerTypes {
 fn civ_points<H: SeplHost + ?Sized>(c: &mut Fx<H>, slot: u32) {
     match slot {
         EE_SCREENS_SEET_STORE => {
-            let n = c.text_int(EDIT, 0);
+            let n = c.amount().value();
             c.e().mCivPoints = n as u32;
         }
         EE_SCREENS_SEET_HIDE => {
             c.hide(LABEL, 3);
-            c.hide(EDIT, 0);
+            c.hide_amount();
         }
         EE_SCREENS_SEET_LOAD => {
             let (p, n) = (c.e().mPlayer, c.e().mCivPoints);
             c.set_player_silent(0, p as u32);
-            c.number(EDIT, 0, n as i32);
+            c.set_amount(n as i32);
         }
         EE_SCREENS_SEET_SHOW => {
             label(c, 3, IDS_AMOUNT, 405.0, 641.0, 75.0, 20.0);
             let y = (f64::from(c.bottom(LABEL, 3)) + 5.0) as f32;
-            c.number(EDIT, 0, 1);
-            c.locate(EDIT, 0, 405.0, y);
-            c.show(EDIT, 0);
+            c.set_amount(1);
+            c.show_amount(405.0, y);
             c.player_flags(0, 0x88);
         }
         _ => {}
@@ -279,7 +278,7 @@ fn attribute<H: SeplHost + ?Sized>(c: &mut Fx<H>, slot: u32) {
             if let Some(s) = c.selection(COMBO, 2) {
                 c.e().mPlayerAttributeMode = s as u32;
             }
-            let n = c.text_int(EDIT, 0);
+            let n = c.amount().value();
             c.e().mPlayerAttributeAmount = n as u32;
         }
         EE_SCREENS_SEET_HIDE => {
@@ -287,7 +286,7 @@ fn attribute<H: SeplHost + ?Sized>(c: &mut Fx<H>, slot: u32) {
             c.hide(ECOMBO, 1);
             c.hide(COMBO, 2);
             c.hide(LABEL, 4);
-            c.hide(EDIT, 0);
+            c.hide_amount();
         }
         EE_SCREENS_SEET_LOAD => {
             let p = c.e().mPlayer;
@@ -303,7 +302,7 @@ fn attribute<H: SeplHost + ?Sized>(c: &mut Fx<H>, slot: u32) {
                 c.select(COMBO, 2, mode as u32);
             }
             let n = c.e().mPlayerAttributeAmount;
-            c.number(EDIT, 0, n as i32);
+            c.set_amount(n as i32);
         }
         EE_SCREENS_SEET_SHOW => {
             label(c, 3, IDS_TRIGGER_EDITOR_ATTRIBUTE, 405.0, 641.0, 75.0, 20.0);
@@ -347,10 +346,9 @@ fn attribute<H: SeplHost + ?Sized>(c: &mut Fx<H>, slot: u32) {
             c.show(COMBO, 2);
             let y = c.bottom(COMBO, 2) + 5.0;
             label(c, 4, IDS_AMOUNT, x, y, 75.0, 20.0);
-            let x = c.right(COMBO, 2) - c.get_width(EDIT, 0) as u32 as f32;
-            c.number(EDIT, 0, 0);
-            c.locate(EDIT, 0, x, y);
-            c.show(EDIT, 0);
+            let x = c.right(COMBO, 2) - 60.0;
+            c.set_amount(0);
+            c.show_amount(x, y);
             c.player_flags(0, 0x98);
         }
         _ => {}

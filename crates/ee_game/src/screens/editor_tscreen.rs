@@ -162,6 +162,7 @@ impl ConditionTrigger {
 /// The shared trigger entry editors. Keep source bytes intact when an unmodified entry is stored again.
 #[derive(Default, Clone, Debug, PartialEq, Eq)]
 pub struct TriggerDraft {
+    pub effect_amount: EffectAmount,
     pub chat: std::sync::Arc<[u8]>,
     pub choices: [ConditionChoice; 3],
     pub condition_trigger: ConditionTrigger,
@@ -172,6 +173,25 @@ pub struct TriggerDraft {
     pub condition_numbers: [std::sync::Arc<str>; 2],
     pub name: std::sync::Arc<[u8]>,
     pub description: std::sync::Arc<[u8]>,
+}
+
+/// The selected effect reuses one numeric field for amounts, angles and durations.
+#[derive(Default, Clone, Debug, PartialEq, Eq)]
+pub struct EffectAmount {
+    pub text: std::sync::Arc<str>,
+    pub visible: bool,
+    pub origin: [i32; 2],
+}
+
+impl EffectAmount {
+    pub fn value(&self) -> i32 {
+        self.text.parse().unwrap_or(0)
+    }
+
+    pub fn rect(&self) -> [f32; 4] {
+        let [x, y] = self.origin.map(|v| v as f32);
+        [x, y, x + 59.0, y + 19.0]
+    }
 }
 
 impl TriggerDraft {

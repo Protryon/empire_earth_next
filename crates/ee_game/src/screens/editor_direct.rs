@@ -33,28 +33,21 @@ use crate::screens::hud_direct::{atoi, label_set_long, label_set_text, label_tex
 /// ignored, as the C++'s `mTextEditBox`, `mEditBox48` and the condition's `mSlider`).
 type Member = (u32, usize, usize);
 
-/// `EESETSEffectControls`' members in declaration order (46 pointers). The original's record (no RTTI; sizeof 0xb8,
-/// EESETSEffect's +0x2c; ctor 0x181792, dtor 0x1824fc) is this table alone since round 6 (its C++ header went):
-/// mLabels[13] +0x00 (UITextLabel), mEditBoxes[2] +0x34, mEditBoxes2[2] +0x3c, mTextEditBox +0x44, mEditBox48 +0x48
-/// (UIEditBox), mComboBoxes[4] +0x4c, mEffectComboBoxes[2] +0x5c, mScenarioComboBoxes[4] +0x64, mPlayers[3] +0x74
-/// (UIComboBox), mRadioButtons[6] +0x80, mSliders[4] +0x98, mCheckBoxes[2] +0xa8, mListBoxes[2] +0xb0 (UILBString).
-const EFFECT: [Member; 13] = [
+/// Effect fields still backed by editor controls.
+const EFFECT: [Member; 12] = [
     (EE_SCREENS_SEET_A_LABEL, 0, 13),
-    (EE_SCREENS_SEET_A_EDIT, 13, 2),
-    (EE_SCREENS_SEET_A_EDIT2, 15, 2),
-    (EE_SCREENS_SEET_A_TEXT, 17, 0),
-    (EE_SCREENS_SEET_A_EDIT48, 18, 0),
-    (EE_SCREENS_SEET_A_COMBO, 19, 4),
-    (EE_SCREENS_SEET_A_ECOMBO, 23, 2),
-    (EE_SCREENS_SEET_A_SCEN, 25, 4),
-    (EE_SCREENS_SEET_A_PLAYER, 29, 3),
-    (EE_SCREENS_SEET_A_RADIO, 32, 6),
-    (EE_SCREENS_SEET_A_SLIDER, 38, 4),
-    (EE_SCREENS_SEET_A_CHECK, 42, 2),
-    (EE_SCREENS_SEET_A_LIST, 44, 2),
+    (EE_SCREENS_SEET_A_EDIT2, 13, 2),
+    (EE_SCREENS_SEET_A_TEXT, 15, 0),
+    (EE_SCREENS_SEET_A_EDIT48, 16, 0),
+    (EE_SCREENS_SEET_A_COMBO, 17, 4),
+    (EE_SCREENS_SEET_A_ECOMBO, 21, 2),
+    (EE_SCREENS_SEET_A_SCEN, 23, 4),
+    (EE_SCREENS_SEET_A_PLAYER, 27, 3),
+    (EE_SCREENS_SEET_A_RADIO, 30, 6),
+    (EE_SCREENS_SEET_A_SLIDER, 36, 4),
+    (EE_SCREENS_SEET_A_CHECK, 40, 2),
+    (EE_SCREENS_SEET_A_LIST, 42, 2),
 ];
-/// The effect record's size in pointers.
-pub const EE_SCREENS_SEET_EFFECT_SLOTS: usize = 46;
 
 /// Remaining condition controls, in the same order as the replay's CondControls.
 const CONDITION: [Member; 1] = [(EE_SCREENS_SEET_A_PLAYER, 0, 2)];
@@ -154,7 +147,7 @@ fn is_combo(a: u32) -> bool {
 
 /// Whether the array `a` holds edit boxes (`SeetEdit`'s arrays; the condition record has no second edit boxes).
 fn is_edit(condition: bool, a: u32) -> bool {
-    !condition && matches!(a, EE_SCREENS_SEET_A_EDIT | EE_SCREENS_SEET_A_EDIT2 | EE_SCREENS_SEET_A_TEXT)
+    !condition && matches!(a, EE_SCREENS_SEET_A_EDIT2 | EE_SCREENS_SEET_A_TEXT)
 }
 
 /// The edit box's line 0 (`GetText(0)`).
@@ -213,16 +206,6 @@ pub(crate) fn combo_append_lines(c: Cpp, lines: &[Vec<u8>]) {
 pub(crate) fn list_append(c: Cpp, text: &[u8]) {
     let t = direct::c_text(text);
     direct::list_op(c, EeUiOp::ListAppendText, t.as_ptr() as isize, 0, 0);
-}
-
-/// `UIControl::GetWidth()`: `UMFloor(width + 1)` (round to nearest, then down when above).
-fn width_of(c: Cpp) -> i32 {
-    let w = direct::with_fields(c, |r| r.mRectangle.right - r.mRectangle.left).unwrap_or(0.0) + 1.0;
-    let mut n = w.round_ties_even() as i32;
-    if n as f32 > w {
-        n -= 1;
-    }
-    n
 }
 
 /// The toolkit ops of the generic host answered in Rust: `p` and `i`, `f` as the host takes them (p0 the controls,
@@ -359,7 +342,6 @@ pub unsafe fn seet(condition: bool, op: u32, p: [usize; 3], i: &mut [i32; 4], f:
             }
             0
         }
-        EE_SCREENS_SEET_OP_GET_WIDTH => width_of(at()),
         EE_SCREENS_SEET_OP_CLEAR => {
             if a == EE_SCREENS_SEET_A_LIST {
                 direct::list_op(at(), EeUiOp::ListDeleteAll, 0, 0, 0);

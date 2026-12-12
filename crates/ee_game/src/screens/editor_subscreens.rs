@@ -107,8 +107,14 @@ fn effect_key(
     (bits, fields)
 }
 
-fn at<H: SeplHost + ?Sized, F>(h: &mut H, controls: usize, entry: Entry, me: usize) -> Fx<'_, H, F> {
-    Fx { h, controls, effect: entry.unwrap_or(0), fields: core::ptr::null_mut(), me }
+fn at<H: SeplHost + ?Sized, F>(
+    h: &mut H,
+    model: SharedEditorModel,
+    controls: usize,
+    entry: Entry,
+    me: usize,
+) -> Fx<'_, H, F> {
+    Fx { h, model, controls, effect: entry.unwrap_or(0), fields: core::ptr::null_mut(), me }
 }
 
 /// `Load`'s first lines: the trigger tab's text box shown, its name and text boxes set to the entry's.
@@ -160,7 +166,7 @@ impl ConditionScreen {
         index: &mut u32,
         model: SharedEditorModel,
     ) -> ConditionScreen {
-        let controls = at::<H, ()>(h, 0, None, 0).controls_new(form, index);
+        let controls = at::<H, ()>(h, model.clone(), 0, None, 0).controls_new(form, index);
         *index += 20; // All condition fields before the two player pickers (151..170).
         make_controls(s, h, controls, form, index, &condition_controls());
         // Preserve the form slots of the now model-owned title and selector.
@@ -172,7 +178,7 @@ impl ConditionScreen {
     /// The destructor: the controls, then the types.
     pub fn destroy<S: SeplHost + ?Sized, H: SeplHost + ?Sized>(&self, s: &mut S, h: &mut H) {
         delete_controls(s, h, self.controls, &CONDITION_DELETE_ORDER);
-        at::<H, ()>(h, self.controls, None, 0).controls_free();
+        at::<H, ()>(h, self.types.model.clone(), self.controls, None, 0).controls_free();
     }
 
     fn with_cx<H: SeplHost + ?Sized, R>(&self, h: &mut H, entry: Entry, f: impl FnOnce(&mut Cx<'_, H>) -> R) -> R {
@@ -183,7 +189,14 @@ impl ConditionScreen {
         let before = id.and_then(|id| ee_sim::scenario::store::with_condition(id, |c| c.mFields)).unwrap_or_default();
         let mut local = before;
         let r = {
-            let mut c = Fx { h, controls: self.controls, effect: entry.unwrap_or(0), fields: &mut local, me: 0 };
+            let mut c = Fx {
+                h,
+                model: self.types.model.clone(),
+                controls: self.controls,
+                effect: entry.unwrap_or(0),
+                fields: &mut local,
+                me: 0,
+            };
             f(&mut c)
         };
         if let Some(id) = id {
@@ -195,7 +208,7 @@ impl ConditionScreen {
     }
 
     fn cx<'a, H: SeplHost + ?Sized>(&self, h: &'a mut H, entry: Entry) -> Cx<'a, H> {
-        at(h, self.controls, entry, 0)
+        at(h, self.types.model.clone(), self.controls, entry, 0)
     }
 
     fn entry<H: SeplHost + ?Sized>(&self, h: &mut H, sel: i32) -> Entry {
@@ -327,7 +340,6 @@ impl ConditionScreen {
 /// The effect screen (`EESETSEffect`): its controls, types and current type.
 #[derive(Debug, Default)]
 pub struct EffectScreen {
-    model: SharedEditorModel,
     pub controls: usize,
     pub types: EffectTypes,
     pub ty: Cell<u32>,
@@ -341,19 +353,19 @@ impl EffectScreen {
         index: &mut u32,
         model: SharedEditorModel,
     ) -> EffectScreen {
-        let controls = at::<H, ()>(h, 0, None, 0).controls_new(form, index);
+        let controls = at::<H, ()>(h, model.clone(), 0, None, 0).controls_new(form, index);
         make_controls(s, h, controls, form, index, &effect_controls());
         // Preserve the form slots of the now model-owned title and selector.
         *index += 2;
-        let types = EffectTypes::new(&mut at(h, controls, None, 0));
-        EffectScreen { controls, model, types, ty: Cell::new(1) }
+        let types = EffectTypes::new(&mut at(h, model, controls, None, 0));
+        EffectScreen { controls, types, ty: Cell::new(1) }
     }
 
     /// The destructor: the controls, then the types (`me`: their handle).
     pub fn destroy<S: SeplHost + ?Sized, H: SeplHost + ?Sized>(&self, s: &mut S, h: &mut H, me: usize) {
         delete_controls(s, h, self.controls, &EFFECT_DELETE_ORDER);
-        at::<H, ()>(h, self.controls, None, me).controls_free();
-        self.types.destroy(&mut at(h, self.controls, None, me));
+        at::<H, ()>(h, self.types.model.clone(), self.controls, None, me).controls_free();
+        self.types.destroy(&mut at(h, self.types.model.clone(), self.controls, None, me));
     }
 
     fn with_fx<H: SeplHost + ?Sized, R>(
@@ -369,7 +381,14 @@ impl EffectScreen {
         let before = id.and_then(|id| ee_sim::scenario::store::with_effect(id, |ef| ef.mFields)).unwrap_or_default();
         let mut local = before;
         let r = {
-            let mut c = Fx { h, controls: self.controls, effect: entry.unwrap_or(0), fields: &mut local, me };
+            let mut c = Fx {
+                h,
+                model: self.types.model.clone(),
+                controls: self.controls,
+                effect: entry.unwrap_or(0),
+                fields: &mut local,
+                me,
+            };
             f(&mut c)
         };
         if let Some(id) = id {
@@ -381,7 +400,7 @@ impl EffectScreen {
     }
 
     fn fx<'a, H: SeplHost + ?Sized>(&self, h: &'a mut H, entry: Entry, me: usize) -> Fx<'a, H> {
-        at(h, self.controls, entry, me)
+        at(h, self.types.model.clone(), self.controls, entry, me)
     }
 
     fn entry<H: SeplHost + ?Sized>(&self, h: &mut H, sel: i32) -> Entry {
@@ -433,7 +452,7 @@ impl EffectScreen {
             }
             EE_SCREENS_SESC_CHANGE_TYPE => {
                 let e = self.entry(h, sel);
-                let ty = self.model.lock().trigger_types.effect;
+                let ty = self.types.model.lock().trigger_types.effect;
                 if ty == self.ty.get() {
                     return;
                 }
@@ -465,7 +484,7 @@ impl EffectScreen {
         });
         self.type_call(h, me, EE_SCREENS_SEET_HIDE, None);
         self.ty.set(entry_ty as u32);
-        self.model.lock().trigger_types.effect = entry_ty;
+        self.types.model.lock().trigger_types.effect = entry_ty;
         if (1..=6).contains(&entry_ty) {
             self.type_call(h, me, EE_SCREENS_SEET_SHOW, None);
         }
@@ -607,13 +626,13 @@ mod tests {
     #[test]
     fn change_type_does_nothing_for_the_shown_type() {
         let screen = EffectScreen { ty: Cell::new(3), ..Default::default() };
-        screen.model.lock().trigger_types.effect = 3;
+        screen.types.model.lock().trigger_types.effect = 3;
         let mut h = log(0);
         screen.call(&mut h, 0, EE_SCREENS_SESC_CHANGE_TYPE, 0);
         assert_eq!(h.ops.len(), 1);
         assert_eq!(screen.ty.get(), 3);
         // The newly requested type hides the current one before it loads.
-        screen.model.lock().trigger_types.effect = 1;
+        screen.types.model.lock().trigger_types.effect = 1;
         let mut h = log(0);
         screen.call(&mut h, 0, EE_SCREENS_SESC_CHANGE_TYPE, 0);
         assert_eq!(screen.ty.get(), 1);
@@ -625,7 +644,7 @@ mod tests {
         let mut h = log(0);
         screen.call(&mut h, 0, EE_SCREENS_SESC_LOAD, 0);
         assert_eq!(screen.ty.get(), 0);
-        assert_eq!(screen.model.lock().trigger_types.effect, 0);
+        assert_eq!(screen.types.model.lock().trigger_types.effect, 0);
     }
 
     #[test]

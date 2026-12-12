@@ -8,9 +8,9 @@
 //! the original constructors' loops did; the destructors' orders are the tables below.
 
 use crate::screens::editor_effects::{
-    EE_SCREENS_SEET_A_CHECK, EE_SCREENS_SEET_A_COMBO, EE_SCREENS_SEET_A_ECOMBO, EE_SCREENS_SEET_A_EDIT,
-    EE_SCREENS_SEET_A_EDIT2, EE_SCREENS_SEET_A_LABEL, EE_SCREENS_SEET_A_LIST, EE_SCREENS_SEET_A_PLAYER,
-    EE_SCREENS_SEET_A_RADIO, EE_SCREENS_SEET_A_SCEN, EE_SCREENS_SEET_A_SLIDER, EE_SCREENS_SEET_A_TEXT,
+    EE_SCREENS_SEET_A_CHECK, EE_SCREENS_SEET_A_COMBO, EE_SCREENS_SEET_A_ECOMBO, EE_SCREENS_SEET_A_EDIT2,
+    EE_SCREENS_SEET_A_LABEL, EE_SCREENS_SEET_A_LIST, EE_SCREENS_SEET_A_PLAYER, EE_SCREENS_SEET_A_RADIO,
+    EE_SCREENS_SEET_A_SCEN, EE_SCREENS_SEET_A_SLIDER, EE_SCREENS_SEET_A_TEXT,
 };
 use crate::screens::editor_object::{
     EE_SCREENS_SEPL_COMBO_PLAIN, EE_SCREENS_SEPL_COMBO_PLAYER, EE_SCREENS_SEPL_COMBO_SCENARIO,
@@ -130,7 +130,7 @@ pub fn condition_controls() -> Vec<ControlSlot> {
 }
 
 /// `EESETSEffectControls`' constructor as a table, in its order: 13 labels, 2 check boxes, 4 combo boxes, 2 effect
-/// combo boxes, 4 scenario combo boxes (modes 0, 3, 3, 4), 2 number boxes, 2 multi-line boxes, the text box, the
+/// combo boxes, 4 scenario combo boxes (modes 0, 3, 3, 4), 2 multi-line boxes, the text box, the
 /// fourth box, 6 radio buttons (an index skipped after each pair), 4 sliders (page size 1), 3 player pickers, 2
 /// lists (group 13).
 pub fn effect_controls() -> Vec<ControlSlot> {
@@ -144,7 +144,7 @@ pub fn effect_controls() -> Vec<ControlSlot> {
     );
     let modes = [0u32, 3, 3, 4];
     t.extend((0..4).map(|k| slot(EE_SCREENS_SEET_A_SCEN, k, scenario(0x99d + k, SCREEN_EFFECT, modes[k as usize], g))));
-    t.extend((0..2).map(|k| slot(EE_SCREENS_SEET_A_EDIT, k, edit(0x979 + k, 6, true, false, 60.0, 20.0, false, g))));
+    t.last_mut().unwrap().skip = 2; // The amount and unused second numeric field keep their original indices.
     t.extend((0..2).map(|k| {
         let w = if k == 0 { 250.0 } else { 225.0 };
         slot(EE_SCREENS_SEET_A_EDIT2, k, edit(0x97e + k, 5, false, true, w, 80.0, true, g))
@@ -173,14 +173,13 @@ pub fn effect_controls() -> Vec<ControlSlot> {
 pub const CONDITION_DELETE_ORDER: [(u32, u32); 1] = [(EE_SCREENS_SEET_A_PLAYER, 2)];
 
 /// `EESETSEffectControls`' destructor's order: (array, count).
-pub const EFFECT_DELETE_ORDER: [(u32, u32); 13] = [
+pub const EFFECT_DELETE_ORDER: [(u32, u32); 12] = [
     (EE_SCREENS_SEET_A_LABEL, 13),
     (EE_SCREENS_SEET_A_COMBO, 4),
     (EE_SCREENS_SEET_A_ECOMBO, 2),
     (EE_SCREENS_SEET_A_SCEN, 4),
     (EE_SCREENS_SEET_A_TEXT, 1),
     (EE_SCREENS_SEET_A_EDIT2, 2),
-    (EE_SCREENS_SEET_A_EDIT, 2),
     (EE_SCREENS_SEET_A_EDIT48, 1),
     (EE_SCREENS_SEET_A_RADIO, 6),
     (EE_SCREENS_SEET_A_PLAYER, 3),
@@ -259,8 +258,8 @@ mod tests {
     #[test]
     fn effect_table_skips_an_index_after_each_radio_pair() {
         let t = effect_controls();
-        assert_eq!(t.len(), 13 + 2 + 4 + 2 + 4 + 2 + 2 + 1 + 1 + 6 + 4 + 3 + 2);
-        let skips: Vec<u32> = t.iter().filter(|s| s.skip != 0).map(|s| s.c.id).collect();
+        assert_eq!(t.len(), 13 + 2 + 4 + 2 + 4 + 2 + 1 + 1 + 6 + 4 + 3 + 2);
+        let skips: Vec<u32> = t.iter().filter(|s| s.skip == 1).map(|s| s.c.id).collect();
         assert_eq!(skips, vec![0x989, 0x98b, 0x98d]);
         let scen: Vec<u32> = t.iter().filter(|s| s.a == EE_SCREENS_SEET_A_SCEN).map(|s| s.c.string).collect();
         assert_eq!(scen, vec![0, 3, 3, 4]);
@@ -299,7 +298,7 @@ mod tests {
         let (mut s, mut h) = (Rec::default(), Rec::default());
         let mut index = 40;
         make_controls(&mut s, &mut h, 77, 5, &mut index, &effect_controls());
-        assert_eq!(index, 40 + 46 + 3);
+        assert_eq!(index, 40 + 44 + 2 + 3);
         // each control stored into its slot, then hidden
         assert_eq!(h.ops[0], (EE_SCREENS_SEET_OP_SLOT, [77, 0, 1], [EE_SCREENS_SEET_A_LABEL as i32, 0, 1, 0]));
         assert_eq!(s.ops[1].0, crate::screens::editor_players::EE_SCREENS_SEPL_OP_SET_DISPLAY);

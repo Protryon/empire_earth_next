@@ -168,7 +168,7 @@ fn media<H: SeplHost + ?Sized>(c: &mut Fx<H>, k: u32, slot: u32) {
             }
             let p = c.player(0);
             c.e().mMessagePlayer = p as u32;
-            let d = c.text_int(EDIT, 0);
+            let d = c.amount().value();
             c.e().mDuration = d as u32;
             let message = c.get_all_text(EDIT2, 1);
             c.set_effect_text(EE_SCREENS_SEET_S_MESSAGE, &message);
@@ -181,7 +181,7 @@ fn media<H: SeplHost + ?Sized>(c: &mut Fx<H>, k: u32, slot: u32) {
             c.hide(LABEL, 2);
             c.hide(PLAYER, 0);
             c.hide(LABEL, 3);
-            c.hide(EDIT, 0);
+            c.hide_amount();
             c.hide(LABEL, 4);
             c.hide(EDIT2, 1);
             c.hide(TEXT, 0);
@@ -196,7 +196,7 @@ fn media<H: SeplHost + ?Sized>(c: &mut Fx<H>, k: u32, slot: u32) {
         (2, EE_SCREENS_SEET_LOAD) => {
             let (p, d, o, v) = (c.e().mMessagePlayer, c.e().mDuration, c.e().mObject, c.e().mIntValue1);
             c.set_player_silent(0, p as u32);
-            c.number(EDIT, 0, d as i32);
+            c.set_amount(d as i32);
             let message = c.effect_text(EE_SCREENS_SEET_S_MESSAGE);
             c.text(EDIT2, 1, &message);
             c.select_silent(SCEN, 1, o as u32);
@@ -250,9 +250,8 @@ fn media<H: SeplHost + ?Sized>(c: &mut Fx<H>, k: u32, slot: u32) {
             let (x, y) = (c.left(LABEL, 7), c.bottom(LABEL, 8) + 5.0);
             label(c, 3, IDS_DURATION_IN_SECONDS, x, y, 160.0, 20.0);
             let y = c.bottom(LABEL, 3) + 1.0;
-            c.number(EDIT, 0, 0);
-            c.locate(EDIT, 0, x, y);
-            c.show(EDIT, 0);
+            c.set_amount(0);
+            c.show_amount(x, y);
             label(c, 6, IDS_TRIGGER_SCREEN_TAB_OBJECT, 10.0, 690.0, 200.0, 20.0);
             let y = c.bottom(LABEL, 6) + 2.0;
             c.locate(SCEN, 1, 10.0, y);
@@ -267,7 +266,7 @@ fn media<H: SeplHost + ?Sized>(c: &mut Fx<H>, k: u32, slot: u32) {
         (3, EE_SCREENS_SEET_STORE) => {
             let p = c.player(0);
             c.e().mMessagePlayer = p as u32;
-            let d = c.text_int(EDIT, 0);
+            let d = c.amount().value();
             c.e().mDuration = d as u32;
             let message = c.get_all_text(EDIT2, 0);
             c.set_effect_text(EE_SCREENS_SEET_S_MESSAGE, &message);
@@ -276,14 +275,14 @@ fn media<H: SeplHost + ?Sized>(c: &mut Fx<H>, k: u32, slot: u32) {
             c.hide(LABEL, 2);
             c.hide(PLAYER, 0);
             c.hide(LABEL, 3);
-            c.hide(EDIT, 0);
+            c.hide_amount();
             c.hide(LABEL, 4);
             c.hide(EDIT2, 0);
         }
         (3, EE_SCREENS_SEET_LOAD) => {
             let (p, d) = (c.e().mMessagePlayer, c.e().mDuration);
             c.set_player_silent(0, p as u32);
-            c.number(EDIT, 0, d as i32);
+            c.set_amount(d as i32);
             let message = c.effect_text(EE_SCREENS_SEET_S_MESSAGE);
             c.text(EDIT2, 0, &message);
         }
@@ -296,9 +295,8 @@ fn media<H: SeplHost + ?Sized>(c: &mut Fx<H>, k: u32, slot: u32) {
             let y = c.bottom(PLAYER, 0) + 5.0;
             label(c, 3, IDS_DURATION_IN_SECONDS, 220.0, y, 175.0, 20.0);
             let y = c.bottom(LABEL, 3) + 3.0;
-            c.number(EDIT, 0, 0);
-            c.locate(EDIT, 0, 220.0, y);
-            c.show(EDIT, 0);
+            c.set_amount(0);
+            c.show_amount(220.0, y);
             let x = c.right(PLAYER, 0) + 10.0;
             label(c, 4, IDS_MESSAGE, x, 616.0, 250.0, 20.0);
             let y = c.bottom(LABEL, 4) + 3.0;
@@ -438,18 +436,18 @@ fn hour_slider<H: SeplHost + ?Sized>(c: &mut Fx<H>, speed: bool, slot: u32) {
 fn cycle_time<H: SeplHost + ?Sized>(c: &mut Fx<H>, slot: u32) {
     match slot {
         EE_SCREENS_SEET_STORE => {
-            let v = c.text_int(EDIT, 0);
+            let v = c.amount().value();
             c.e().mCycleTime = v as u32;
         }
         EE_SCREENS_SEET_HIDE => {
             c.align(LABEL, 2, AL_LEFT);
             c.hide(LABEL, 2);
-            c.hide(EDIT, 0);
+            c.hide_amount();
             c.hide(LABEL, 3);
         }
         EE_SCREENS_SEET_LOAD => {
             let v = c.e().mCycleTime;
-            c.number(EDIT, 0, v as i32);
+            c.set_amount(v as i32);
         }
         EE_SCREENS_SEET_SHOW => {
             c.set_rect(LABEL, 2, 220.0, 641.0, 200.0, 20.0);
@@ -457,10 +455,9 @@ fn cycle_time<H: SeplHost + ?Sized>(c: &mut Fx<H>, slot: u32) {
             c.align(LABEL, 2, AL_CENTER);
             c.show(LABEL, 2);
             let (x, y) = (c.left(LABEL, 2) + 50.0, c.bottom(LABEL, 2) + 3.0);
-            c.number(EDIT, 0, 0);
-            c.locate(EDIT, 0, x, y);
-            c.show(EDIT, 0);
-            let x = c.right(EDIT, 0) + 1.0;
+            c.set_amount(0);
+            c.show_amount(x, y);
+            let x = c.amount().rect()[2] + 1.0;
             label(c, 3, IDS_SECONDS, x, y, 90.0, 20.0);
         }
         _ => {}

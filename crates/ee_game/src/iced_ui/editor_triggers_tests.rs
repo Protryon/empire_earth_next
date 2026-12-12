@@ -1318,3 +1318,24 @@ fn reference_dropdowns_share_names_but_have_distinct_selections() {
         );
     }
 }
+
+#[test]
+fn effect_amount_tracks_the_selected_action_and_accepts_six_digits() {
+    let mut host = FakeTriggersHost::sample();
+    host.active_sub = Some(2);
+    let amount = &mut host.draft.effect_amount;
+    amount.visible = true;
+    amount.origin = [405, 667];
+    amount.text = "15".into();
+    let snapshot = Snapshot::read(&mut host);
+    let field = snapshot.detail_controls.iter().find(|d| d.id == CTL_EFFECT_NUM_EDIT).unwrap();
+    assert_eq!(field.rect, [405.0, 667.0, 464.0, 686.0]);
+    assert_eq!(field.text, "15");
+    let mut screen = EditorTriggersScreen::new(synthetic_assets(), snapshot);
+    assert_eq!(
+        screen.update(Message::EditText { control: CTL_EFFECT_NUM_EDIT, text: "1234567".into() }),
+        vec![Action::SetEffectAmount("123456".into())]
+    );
+    host.draft.effect_amount.visible = false;
+    assert!(Snapshot::read(&mut host).detail_controls.iter().all(|d| d.id != CTL_EFFECT_NUM_EDIT));
+}
