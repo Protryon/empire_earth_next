@@ -345,6 +345,12 @@ fn root<C: Cpp + ?Sized>(c: &mut C, form: usize, op: u32, a: u32, b: u32) -> Opt
             0
         }
         EE_SCREENS_GAME_OPEN_SAVED_MAIN_FORM => {
+            // Opening Play Scenario queues a server pause. Cancel can reactivate the
+            // HUD before that request takes effect, when Activate still sees a running
+            // game. Queue the matching resume in order, preserving an explicit F3 pause.
+            if !c.mf_user_paused() {
+                c.world_pause(false);
+            }
             c.rc_open_saved_main_form();
             0
         }
@@ -514,6 +520,17 @@ mod tests {
     }
 
     #[test]
+    fn cancel_scenario_balances_the_pending_pause_without_overriding_a_user_pause() {
+        let mut f = Fake::default();
+        run(&mut f, EE_SCREENS_GAME_OPEN_SAVED_MAIN_FORM, 0, 0, 0);
+        assert_eq!(f.calls(), "mf_user_paused()\nworld_pause(false)\nrc_open_saved_main_form()");
+        let mut f = Fake::default();
+        f.answer("mf_user_paused", &[1]);
+        run(&mut f, EE_SCREENS_GAME_OPEN_SAVED_MAIN_FORM, 0, 0, 0);
+        assert_eq!(f.calls(), "mf_user_paused()\nrc_open_saved_main_form()");
+    }
+
+    #[test]
     fn the_roots_cases_are_one_call_each_and_the_editors_take_the_forms_manager() {
         let mut f = Fake::default();
         f.answer("form_manager", &[0x30]).answer("tp_ui_manager", &[0x40]);
@@ -549,7 +566,6 @@ mod tests {
             EE_SCREENS_GAME_CAMPAIGN_ALL_OPEN,
             EE_SCREENS_GAME_SAVE_SEND,
             EE_SCREENS_GAME_SAVE_POST,
-            EE_SCREENS_GAME_OPEN_SAVED_MAIN_FORM,
             EE_SCREENS_GAME_SI_BLINK_OFF,
             EE_SCREENS_GAME_SI_OPEN_MAP,
             EE_SCREENS_GAME_SI_OPEN_SOUND,
