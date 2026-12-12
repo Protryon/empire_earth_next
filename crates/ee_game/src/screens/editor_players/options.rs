@@ -10,28 +10,38 @@ const IDS: [u32; 13] =
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct GameOptions {
     first_slot: Option<u32>,
-    pub population: OptionSlider,
-    pub wonders: OptionSlider,
+    pub population: PlayerSlider,
+    pub wonders: PlayerSlider,
     pub checks: [bool; 5],
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub struct OptionSlider {
+pub struct PlayerSlider {
     pub value: i32,
     min: i32,
     pub max: i32,
     left: i32,
-    pub top: i32,
+    pub rect: [i32; 4],
 }
 
-impl OptionSlider {
-    // The original 125 x 20 track uses right + 1 and bottom - top for the thumb size.
-    const TRAVEL: i32 = 125 - 19;
-    fn new(top: i32, [min, max, value]: [i32; 3]) -> Self {
-        let mut slider = Self { min, max: max.max(min), value: min, left: 600, top };
+impl PlayerSlider {
+    // Inclusive rectangles, with a square thumb measured as bottom minus top.
+    fn travel(self) -> i32 {
+        let [left, top, right, bottom] = self.rect;
+        right + 1 - left - (bottom - top)
+    }
+
+    fn new(rect: [i32; 4], [min, max, value]: [i32; 3]) -> Self {
+        let mut slider = Self { min, max: max.max(min), value: min, left: rect[0], rect };
         slider.set(value);
         slider
     }
+
+    pub(super) fn citizens(player: usize) -> Self {
+        let y = if player == 0 { 74 } else { 130 + (player as i32 - 1) * 26 };
+        Self::new([570, y, 685, y + 19], [0, 100, 0])
+    }
+
     pub fn set(&mut self, value: i32) {
         let value = value.clamp(self.min, self.max);
         if value == self.value {
@@ -39,25 +49,29 @@ impl OptionSlider {
         }
         self.value = value;
         self.left = if value == self.max {
-            600 + Self::TRAVEL
+            self.rect[0] + self.travel()
         } else {
-            (600.0 + (value - self.min) as f32 * (Self::TRAVEL as f32 / (self.max - self.min) as f32)).floor() as i32
+            (self.rect[0] as f32 + (value - self.min) as f32 * (self.travel() as f32 / (self.max - self.min) as f32))
+                .floor() as i32
         };
     }
     pub fn thumb(self) -> [i32; 4] {
-        [self.left, self.top, self.left + 19, self.top + 19]
+        let [_, top, _, bottom] = self.rect;
+        [self.left, top, self.left + bottom - top, bottom]
     }
     pub fn drag(&mut self, x: i32) {
-        self.left = x.clamp(600, 600 + Self::TRAVEL);
-        self.value = if self.left == 600 + Self::TRAVEL {
+        self.left = x.clamp(self.rect[0], self.rect[0] + self.travel());
+        self.value = if self.left == self.rect[0] + self.travel() {
             self.max
         } else {
-            ((self.left - 600) as f32 * ((self.max - self.min) as f32 / Self::TRAVEL as f32) + self.min as f32).floor()
-                as i32
+            ((self.left - self.rect[0]) as f32 * ((self.max - self.min) as f32 / self.travel() as f32)
+                + self.min as f32)
+                .floor() as i32
         };
     }
     pub fn page(&mut self, x: i32, y: i32) {
-        if (600..=724).contains(&x) && (self.top..self.top + 20).contains(&y) {
+        let [left, top, right, bottom] = self.rect;
+        if (left..=right).contains(&x) && (top..=bottom).contains(&y) {
             self.set(self.value + if x < self.left { -1 } else { 1 });
         }
     }
@@ -68,8 +82,8 @@ impl GameOptions {
     pub fn new(first_slot: u32, [min, max, default, _]: [i32; 4]) -> Self {
         Self {
             first_slot: Some(first_slot),
-            population: OptionSlider::new(114, [min, max, default]),
-            wonders: OptionSlider::new(166, [0, 6, 3]),
+            population: PlayerSlider::new([600, 114, 724, 133], [min, max, default]),
+            wonders: PlayerSlider::new([600, 166, 724, 185], [0, 6, 3]),
             checks: [false; 5],
         }
     }
@@ -82,7 +96,7 @@ impl GameOptions {
     pub fn per_player(&self, count: u32) -> u32 {
         (self.population.value as u32).checked_div(count).unwrap_or(0)
     }
-    pub fn slider(&mut self, id: u32) -> Option<&mut OptionSlider> {
+    pub fn slider(&mut self, id: u32) -> Option<&mut PlayerSlider> {
         match id {
             UNIT_LIMIT => Some(&mut self.population),
             WONDERS => Some(&mut self.wonders),
@@ -130,4 +144,25 @@ fn drag_keeps_the_thumb_between_steps_and_clicks_page_one_unit() {
     assert_eq!(options.wonders.value, 3);
     options.wonders.page(720, 186);
     assert_eq!(options.wonders.value, 3);
+}
+
+#[test]
+fn citizen_slider_retains_drag_pixels_until_the_value_changes() {
+    let mut slider = PlayerSlider::citizens(2);
+    assert_eq!(slider.thumb(), [570, 156, 589, 175]);
+    slider.set(45);
+    assert_eq!(slider.thumb(), [613, 156, 632, 175]);
+    slider.drag(618);
+    assert_eq!(slider.value, 49);
+    slider.set(49);
+    assert_eq!(slider.thumb()[0], 618);
+    slider.page(570, 156);
+    assert_eq!(slider.value, 48);
+    slider.drag(800);
+    assert_eq!(slider.value, 100);
+    assert_eq!(slider.thumb(), [667, 156, 686, 175]);
+    slider.page(570, 176);
+    assert_eq!(slider.value, 100);
+    slider.drag(-1);
+    assert_eq!(slider.value, 0);
 }

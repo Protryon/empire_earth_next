@@ -237,6 +237,10 @@ pub(crate) fn tech_filter(shell: usize) -> crate::screens::editor_players::TechF
     read_editor(shell, |form| form.model.lock().tech_filter).unwrap_or_default()
 }
 
+pub(crate) fn player_slider(shell: usize, id: u32) -> Option<crate::screens::editor_players::options::PlayerSlider> {
+    read_editor(shell, |form| form.model.lock().player_slider(id).copied()).flatten()
+}
+
 pub(crate) fn player_identity(shell: usize, player: usize) -> crate::screens::editor_players::PlayerIdentity {
     read_editor(shell, |form| form.model.lock().player_identities[player].clone()).unwrap_or_default()
 }

@@ -581,6 +581,13 @@ impl editor_subscreens::EditorSubscreensHost for LiveScenarioEditorHost {
     }
 
     fn label_text(&mut self, control: u32) -> String {
+        if let Some(id) =
+            control.checked_sub(1).filter(|&id| crate::screens::editor_players::citizens_row(id).is_some())
+        {
+            return crate::screens::editor_form_ffi::player_slider(self.0 as usize, id)
+                .map(|s| s.value.to_string())
+                .unwrap_or_default();
+        }
         if let Some(player) = crate::screens::editor_players::PlayerIdentity::name_row(control) {
             return crate::screens::editor_form_ffi::player_identity(self.0 as usize, player).text().into_owned();
         }
@@ -641,11 +648,11 @@ impl editor_subscreens::EditorSubscreensHost for LiveScenarioEditorHost {
     }
 
     fn slider_value(&mut self, control: u32) -> Option<i32> {
-        read_slider_value(self.0, control)
+        crate::screens::editor_form_ffi::player_slider(self.0 as usize, control).map(|s| s.value)
     }
 
     fn slider_thumb(&mut self, control: u32) -> Option<[i32; 4]> {
-        read_slider_thumb(self.0, control)
+        crate::screens::editor_form_ffi::player_slider(self.0 as usize, control).map(|s| s.thumb())
     }
 
     fn help_popup(&mut self) -> Option<editor_subscreens::help::HelpPopup> {
@@ -823,37 +830,19 @@ pub(crate) fn dispatch_editor_subscreens_action(form: Cpp, action: editor_subscr
                 host.set_edit_text(idx, text.as_bytes());
             }
         }
-        editor_subscreens::Action::SliderDragTo {
-            control: control @ (editor_subscreens::CTL_OPT_UNIT_LIMIT | editor_subscreens::CTL_OPT_WONDERS),
-            x,
-            ..
-        } => {
+        editor_subscreens::Action::SliderDragTo { control, x, .. } => {
             crate::screens::editor_form_ffi::update_model(form as usize, |model| {
-                if let Some(slider) = model.game_options.slider(control) {
+                if let Some(slider) = model.player_slider(control) {
                     slider.drag(x);
                 }
             });
         }
-        editor_subscreens::Action::SliderReleaseAt {
-            control: control @ (editor_subscreens::CTL_OPT_UNIT_LIMIT | editor_subscreens::CTL_OPT_WONDERS),
-            x,
-            y,
-        } => {
+        editor_subscreens::Action::SliderReleaseAt { control, x, y } => {
             crate::screens::editor_form_ffi::update_model(form as usize, |model| {
-                if let Some(slider) = model.game_options.slider(control) {
+                if let Some(slider) = model.player_slider(control) {
                     slider.page(x, y);
                 }
             });
-        }
-        editor_subscreens::Action::SliderDragTo { control, x, y } => {
-            let mut f = [x as f32, y as f32, 0.0, 0.0];
-            let ctl = control_by_id(form, control);
-            direct::slider_call_f(ctl, ee_ui::sliderobj::EeUiSliderCall::DragTo, 0, 0, &mut f);
-        }
-        editor_subscreens::Action::SliderReleaseAt { control, x, y } => {
-            let mut f = [x as f32, y as f32, 0.0, 0.0];
-            let ctl = control_by_id(form, control);
-            direct::slider_call_f(ctl, ee_ui::sliderobj::EeUiSliderCall::ButtonUpAt, 0, 0, &mut f);
         }
         editor_subscreens::Action::CycleColor { control, back } => {
             // `EEUIBColor`'s release: the next colour (left) or the previous (right), wrapping at 16

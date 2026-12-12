@@ -262,3 +262,16 @@ fn tooltip_refresh_retains_deadline_and_a_new_control_restarts_it() {
     assert!(!help.ready(u64::MAX));
     assert_eq!(help.text, "Changed");
 }
+
+impl EditorModel {
+    pub(crate) fn player_slider(
+        &mut self,
+        id: u32,
+    ) -> Option<&mut crate::screens::editor_players::options::PlayerSlider> {
+        if let Some(row) = crate::screens::editor_players::citizens_row(id) {
+            Some(&mut self.player_checks[row].citizens)
+        } else {
+            self.game_options.slider(id)
+        }
+    }
+}

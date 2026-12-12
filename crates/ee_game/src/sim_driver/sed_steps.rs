@@ -875,9 +875,11 @@ pub fn step(w: &[String]) -> Step {
         "combo" | "slider" | "radio" => Box::new(|_: &mut Vec<String>| {
             #[cfg(not(test))]
             if c == "slider" {
-                if let Some(id) = x::game_option(w1) {
+                if let Some(id) = x::game_option(w1).or_else(|| {
+                    x::player_row_id(w1).filter(|&id| crate::screens::editor_players::citizens_row(id).is_some())
+                }) {
                     return crate::screens::editor_form_ffi::update_model(x::editor(), |model| {
-                        if let Some(slider) = model.game_options.slider(id) {
+                        if let Some(slider) = model.player_slider(id) {
                             slider.set(l(2) as i32);
                         }
                     });
@@ -1000,6 +1002,17 @@ pub fn step(w: &[String]) -> Step {
             for word in &w[1..] {
                 use crate::screens::editor_players::PlayerIdentity;
                 let row_id = x::player_row_id(word);
+                if let Some((id, row)) =
+                    row_id.and_then(|id| crate::screens::editor_players::citizens_row(id & !1).map(|row| (id, row)))
+                {
+                    let settings = editor.player_checks[row];
+                    let mut line = format!("  {word} mode={}", u8::from(settings.show_ai));
+                    if !id.is_multiple_of(2) {
+                        line += &format!(" '{}'", settings.citizens.value);
+                    }
+                    out.push(line);
+                    continue;
+                }
                 let title = if word.starts_with('%') {
                     row_id.and_then(PlayerIdentity::title_row)
                 } else {
