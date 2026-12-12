@@ -106,26 +106,21 @@ impl DialogButton {
     }
 }
 
-/// `kMessageFocusedColor`, `kMessageButtonColor` and `kMessageButtonOpacity`.
+/// `kMessageFocusedColor`.
 const FOCUSED: [f32; 4] = [0.61, 0.46, 0.0, 0.0];
-const FILL: [f32; 4] = [1.0, 1.0, 1.0, 0.4];
 
 impl Kind for DialogButton {
     fn name(&self) -> &'static CStr {
         self.name
     }
     fn overrides(&self) -> u64 {
-        (1 << EE_SCREENS_SV_DRAW_POLYGONS) | (1 << EE_SCREENS_SV_BUTTON_UP)
+        1 << EE_SCREENS_SV_BUTTON_UP
     }
     fn init(&self, c: &Ctx) {
         c.call_f(EE_SCREENS_SH_FOCUSED_TEXT_COLOR, 0, FOCUSED);
     }
     fn virt(&self, c: &Ctx, v: u32, a: i64, b: i64, f: &mut [f32; 4]) -> i64 {
         match v {
-            EE_SCREENS_SV_DRAW_POLYGONS => {
-                c.call_f(EE_SCREENS_SH_FILL, 0, FILL);
-                c.base0(EE_SCREENS_SV_DRAW_POLYGONS)
-            }
             EE_SCREENS_SV_BUTTON_UP => {
                 self.pressed.set(true);
                 c.base0(EE_SCREENS_SV_BUTTON_UP);

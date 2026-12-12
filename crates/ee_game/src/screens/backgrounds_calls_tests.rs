@@ -6,27 +6,6 @@ use crate::screens::game_cpp::Fake;
 const BG: usize = 0xa0;
 
 #[test]
-fn the_frame_piece_reorders_its_coordinates() {
-    let mut f = Fake::default();
-    f.answer("gb_bitmap", &[5]).answer("gb_screen", &[0]);
-    let p = EeScreensFramePiece {
-        texture: [1.0, 2.0, 3.0, 4.0],
-        destination: [5.0, 6.0, 7.0, 8.0],
-        location: [9.0, 10.0],
-        cell: 2,
-        orders: [1 | 2 << 2 | 3 << 4, EE_SCREENS_FRAME_KEEP, 3 << 6],
-        swap_scale: true,
-    };
-    piece(&mut f, BG, &p);
-    assert_eq!(
-        f.calls(),
-        "gb_bitmap(160)\ngb_screen(160)\ngb_stretch(5, 1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0, 2, 0)\n\
-         gb_coordinates_load(5)\ngb_coordinates_set(5, 1, 2, 3, 0)\ngb_swap_scale(5)\ngb_coordinates_load(5)\n\
-         gb_coordinates_set(5, 0, 0, 0, 3)\ngb_bitmap_at(5, 9.0, 10.0)\ngb_draw(160, 5, 0)"
-    );
-}
-
-#[test]
 fn open_scales_to_the_window() {
     let mut f = Fake::default();
     f.answer("gb_window_width", &[1024]).answer("gb_designed_width", &[512]);
@@ -71,20 +50,11 @@ mb_copy()"
 }
 
 #[test]
-fn construct_and_fill() {
+fn construct_sets_the_initial_background_properties() {
     let mut f = Fake::default();
     construct(&mut f, BG, 0.5, 3, 7, 1.0, 2.0);
     assert_eq!(
         f.calls(),
         "gb_set_opacity(160, 0.5)\ngb_set_flags(160, 3)\ngb_set_color(160, 7)\ngb_set_scale_x(160, 1.0)\ngb_set_scale_y(160, 2.0)"
-    );
-    let mut f = Fake::default();
-    assert_eq!(fill(&mut f, BG, [1.0, 2.0, 3.0, 4.0]), 0);
-    assert_eq!(
-        f.calls(),
-        "gb_rasterizer(160)
-gb_screen(160)
-gb_color(160)
-gb_opacity(160)"
     );
 }

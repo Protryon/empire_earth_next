@@ -102,6 +102,8 @@ pub struct EeScreensPortraitFields {
     pub mLevel: u32,
     pub mShowFirstBar: bool,
     pub mShowSecondBar: bool,
+    /// Logical widths of the training and improvement bars, updated before publishing the portrait to iced.
+    pub mBarWidths: [f32; 2],
     pub mShowLevel: bool,
     /// the unit shown, referenced (`EEUnitHandle<EEUnit>`'s id: 0xffffffff none; resolved through the registry)
     pub mUnitID: u32,

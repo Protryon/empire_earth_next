@@ -31,7 +31,6 @@ use ee_render::geval::viewport::GeViewport;
 use ee_sim::units::group_obj::EeUnitsGroup;
 use ee_sim::units::player_civ::{ee_civ_upgrades_clear, EeGameCivFields};
 use ee_ui::direct::{self, Cpp};
-use ee_ui::listobj::EeUiListCall;
 use ee_ui::managerobj::EeUiManagerCall as M;
 
 use crate::gamecpp::global_objects::{self as gobj, GameOptionsM};
@@ -1517,25 +1516,6 @@ pub(crate) fn sf_bold_font(font: usize) -> usize {
 pub(crate) fn sf_table_setup_text(table: usize, text: usize) {
     // SAFETY: live `UIControlsTable` and `GEText`
     unsafe { sys::ee_ui_table_setup_text(ptr::<c_void>(table as usize), ptr::<c_void>(text as usize)) };
-}
-
-pub(crate) fn bars_copy_text_rect(control: usize, out: crate::screens::game_cpp::EeScreensShimF32Out) {
-    let ptr = direct::list_call(control as Cpp, EeUiListCall::CopyTextRectangle, 0, 0).unwrap_or(0)
-        as *const ee_base::math::types::GeRectangle;
-    if !ptr.is_null() {
-        // SAFETY: live rectangle and caller's 4-float out buffer (`PutRect` writes `[left, top, right, bottom]`)
-        unsafe {
-            let r = *ptr;
-            *out.0 = r.left;
-            *out.0.add(1) = r.top;
-            *out.0.add(2) = r.right;
-            *out.0.add(3) = r.bottom;
-        }
-    }
-}
-
-pub(crate) fn bars_line_height(control: usize) -> u64 {
-    direct::list_call(control as Cpp, EeUiListCall::LineHeight, 0, 0).unwrap_or(0) as u32 as u64
 }
 
 // ---- Batch 1: map background image, upgrade, command units, portrait, select units, unit hack, cursor

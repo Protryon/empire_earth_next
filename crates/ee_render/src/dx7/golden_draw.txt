@@ -102,20 +102,6 @@ ret 11
   arr 41c80000 c1380000
   arr 41c90000 c1390000
 pos 6 polys 0
-=== rhombus
-enter
-set2d
-settex NULL
-lock 4
-unlock
-drawidx 4 VB 0 4 0 1 2 2 1 3
-  v 43968ccd 4397199a 4397a666 3dcccccd 3e4ccccd 3e99999a 8011235f 42160000 c18e0000
-  v 43970ccd 4397999a 43982666 3dcccccd 3e4ccccd 3e99999a 80112360 42168000 c18e8000
-  v 43978ccd 4398199a 4398a666 3dcccccd 3e4ccccd 3e99999a 80112361 42170000 c18f0000
-  v 43980ccd 4398999a 43992666 3dcccccd 3e4ccccd 3e99999a 80112362 42178000 c18f8000
-leave
-ret 11
-pos 4 polys 0
 === polyarray_color
 enter
 set3d

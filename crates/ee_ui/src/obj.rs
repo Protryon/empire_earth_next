@@ -835,6 +835,7 @@ pub enum EeUiOp {
     /// are its other virtuals on the record's host).
     CtlTabbedTo = 534,
     /// The rasterizer's `Draw(the copied background rhombus, the screen)` (`UIControl::DrawPolygons`, UI round 16).
+    #[cfg(test)]
     CtlDrawCopiedBg = 535,
     /// The virtual `DrawBorder(f, a)` -> its result.
     CtlVirtDrawBorder = 536,

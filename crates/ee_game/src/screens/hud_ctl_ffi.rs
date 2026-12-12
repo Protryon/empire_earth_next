@@ -315,7 +315,6 @@ pub(crate) unsafe fn ee_screens_rc_virtual(
     // SAFETY: the contract (each arm the kind's member on its record and control)
     unsafe {
         match (kind, which) {
-            (EE_SCREENS_RC_PORTRAIT, EE_SCREENS_RCV_DRAW_POLYGONS) => pt::ee_screens_portrait_draw(ctl),
             (EE_SCREENS_RC_PORTRAIT, EE_SCREENS_RCV_DRAW_TEXT) => pt::ee_screens_portrait_draw_text(ctl),
             (EE_SCREENS_RC_PORTRAIT, EE_SCREENS_RCV_HELP_STRING) => pt::ee_screens_portrait_help(ctl, a) as i64,
             (EE_SCREENS_RC_PORTRAIT, EE_SCREENS_RCV_MOUSE_L_DOWN | EE_SCREENS_RCV_MOUSE_R_DOWN) => {

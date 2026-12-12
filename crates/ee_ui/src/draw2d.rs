@@ -1,7 +1,7 @@
 //! The toolkit's draws on the Graphics Engine's 2D draw list (`ee_render::ge::list2d`; the HUD 2D lane, round 1).
 //!
-//! A whole object's draw was one op on its C++ object (`BitmapDraw`, `RhombusDraw`, `LineDraw`, `FormBitmapDraw`,
-//! `FormRhombusDraw`, `BgBitmapDraw`), whose host made the rasterizer's draw of the object on the
+//! A whole object's draw was one op on its C++ object (`BitmapDraw`, `LineDraw`, `FormBitmapDraw`,
+//! `BgBitmapDraw`), whose host made the rasterizer's draw of the object on the
 //! manager's screen (`GetForm()->GetManager()->GetRasterizer()->Draw(object, GetScreen())`). In the game the
 //! command goes on the draw list instead, on the game's manager's rasterizer and screen ([`target`]); a replay (no
 //! executor registered: [`list2d::ready`] is false) still makes the op, so the goldens trace it unchanged.
@@ -37,11 +37,6 @@ pub(crate) fn or_op(cmd: Cmd, op: impl FnOnce() -> isize) -> isize {
 /// A `GEBitmap*` (`BitmapDraw`, `FormBitmapDraw`, `BgBitmapDraw`).
 pub fn bitmap(bitmap: isize, op: impl FnOnce() -> isize) -> isize {
     or_op(Cmd::Bitmap(bitmap as usize), op)
-}
-
-/// A `GERhombus*` (`RhombusDraw`, `FormRhombusDraw`).
-pub fn rhombus(rhombus: isize, op: impl FnOnce() -> isize) -> isize {
-    or_op(Cmd::Rhombus(rhombus as usize), op)
 }
 
 /// One `GELine*` (`LineDraw`).
@@ -228,7 +223,6 @@ mod tests {
             }),
             7
         );
-        assert_eq!(rhombus(5, || 8), 8);
         assert_eq!(line(5, || 9), 9);
         assert_eq!(made, 1);
     }

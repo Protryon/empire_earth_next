@@ -1,4 +1,4 @@
-//! Original DX7 bitmap, line and rhombus drawing, replayed against `golden_draw.txt`.
+//! Original DX7 bitmap and line drawing, replayed against `golden_draw.txt`.
 #![allow(clippy::unnecessary_cast)]
 
 use crate::dx7::draw::*;
@@ -10,7 +10,7 @@ const INDICES_QUAD: [u16; 6] = [0, 1, 2, 2, 1, 3];
 const LINE_OFFSET: f32 = 0.001;
 
 /// The per-object reads of the 2D draws. Handles are the C++ `GEBitmap*`, `GELine*` (array),
-/// `GERhombus*`, `GETexture*`.
+/// `GETexture*`.
 pub trait Draw2DHost: DrawHost {
     fn bitmap_texture(&mut self, bitmap: Handle) -> Handle;
     fn bitmap_vertices(&mut self, bitmap: Handle) -> *mut Dx7StdColorVertex;
@@ -18,7 +18,6 @@ pub trait Draw2DHost: DrawHost {
     fn line_texture(&mut self, lines: Handle) -> Handle;
     /// `GELine[index]`'s two vertices.
     fn line_vertices(&mut self, lines: Handle, index: u32) -> *mut Dx7StdColorVertex;
-    fn rhombus_vertices(&mut self, rhombus: Handle) -> *mut Dx7StdColorVertex;
     /// `GetFrameUVSize` and `GetFrameTopLeftCorner` of the texture.
     fn texture_frame(&mut self, texture: Handle) -> (f32, [f32; 2]);
 }
@@ -97,22 +96,6 @@ pub fn draw_lines(h: &mut impl Draw2DHost, lines: Handle, count: u32) -> LongRes
     result
 }
 
-/// `Draw(GERhombus*)`: an untextured quad.
-pub fn draw_rhombus(h: &mut impl Draw2DHost, rhombus: Handle) -> LongResult {
-    h.enter();
-    h.set_2d_mode();
-    h.set_texture(core::ptr::null_mut());
-    let vertices = h.rhombus_vertices(rhombus);
-    let buffer = h.lock_vb(4);
-    unsafe { core::ptr::copy_nonoverlapping(vertices, buffer.add(h.vb_position() as usize), 4) };
-    let result = h.unlock_vb();
-    let start = h.vb_position();
-    draw_indexed_retry(h, PT_TRIANGLELIST, start, 4, INDICES_QUAD.as_ptr(), 6);
-    h.advance_vb(4);
-    h.leave();
-    result
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -137,7 +120,7 @@ mod tests {
         rec: Rec,
         names: Vec<(Handle, &'static str)>,
         frames: Vec<(Handle, f32, [f32; 2])>,
-        // the "objects": bitmap/rhombus -> (texture, vertices); line/point arrays -> texture and per-element vertices
+        // the "objects": bitmap -> (texture, vertices); line/point arrays -> texture and per-element vertices
         objects: Vec<(Handle, Handle, Vec<*mut Dx7StdColorVertex>)>,
     }
     impl_draw_host_for_rec!(Host, names);
@@ -154,9 +137,6 @@ mod tests {
         }
         fn line_vertices(&mut self, l: Handle, i: u32) -> *mut Dx7StdColorVertex {
             self.objects.iter().find(|o| o.0 == l).unwrap().2[i as usize]
-        }
-        fn rhombus_vertices(&mut self, r: Handle) -> *mut Dx7StdColorVertex {
-            self.objects.iter().find(|o| o.0 == r).unwrap().2[0]
         }
         fn texture_frame(&mut self, t: Handle) -> (f32, [f32; 2]) {
             let f = self.frames.iter().find(|o| o.0 == t).unwrap();
@@ -257,15 +237,5 @@ mod tests {
     #[test]
     fn lines_without_texture_are_only_nudged() {
         run_lines(core::ptr::null_mut(), "lines_notex");
-    }
-
-    #[test]
-    fn rhombus_is_an_untextured_quad() {
-        let mut h = host();
-        let mut v: Vec<_> = (0..4).map(|i| cv(300.0 + i as f32)).collect();
-        h.objects.push((handle(4), core::ptr::null_mut(), vec![v.as_mut_ptr()]));
-        let r = draw_rhombus(&mut h, handle(4));
-        finish(&mut h, r, &[]);
-        assert_section(h, "rhombus");
     }
 }

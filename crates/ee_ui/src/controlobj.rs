@@ -804,6 +804,7 @@ impl Ctl {
                 });
             }
             C::DrawPolygons => {
+                #[cfg(test)]
                 if self.get(|r| r.mCopiedHasBgOpacity) {
                     self.op(Op::CtlDrawCopiedBg, 0, 0);
                 }

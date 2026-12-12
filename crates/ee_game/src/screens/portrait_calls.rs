@@ -3,7 +3,7 @@
 //! the tooltip's texts, the click's sound), its constructor's and destructor's bodies, `DrawTextA` and `MouseMove`.
 //! `portrait_ffi.rs`' host asks [`op`] before the C++ host.
 
-use crate::screens::game_cpp::{Cpp, EeScreensShimF32Out, EeScreensShimText};
+use crate::screens::game_cpp::{Cpp, EeScreensShimText};
 use crate::screens::portrait::*;
 
 /// The class op `op` (`EE_SCREENS_PT_OP_*`, without `EE_SCREENS_HC_CLASS`) on the portrait `p`; `None` for one of
@@ -12,6 +12,10 @@ pub(crate) fn op<C: Cpp + ?Sized>(c: &mut C, p: usize, op: u32, a: i64, b: i64, 
     let unit = a as usize;
     let node = a as usize;
     Some(match op {
+        EE_SCREENS_PT_OP_SET_BAR if (0..2).contains(&a) => {
+            c.pt_bar_width(p, a as usize, f[2] - f[0]);
+            0
+        }
         EE_SCREENS_PT_OP_HAS_UNIT => c.pt_has_unit(p) as i64,
         EE_SCREENS_PT_OP_RELEASE => {
             c.pt_button_release(p);
@@ -114,14 +118,12 @@ pub(crate) fn op<C: Cpp + ?Sized>(c: &mut C, p: usize, op: u32, a: i64, b: i64, 
     })
 }
 
-/// The constructor's body: the portrait bitmap at the top left, the bars (`hud_draw.rs`), no bars shown, no unit,
+/// The constructor's body: the portrait bitmap at the top left, no bars shown, no unit,
 /// level 0, the level text right aligned at the top right in a font half the rectangle's height.
 pub(crate) fn init<C: Cpp + ?Sized>(c: &mut C, p: usize, rect: [f32; 4], show_level: bool) {
     let [left, top, right, bottom] = rect;
     c.pt_new_bitmap(p);
     c.pt_bitmap_location(p, left, top);
-    let mut floats = rect;
-    c.pt_draw_init(p, EeScreensShimF32Out(floats.as_mut_ptr()));
     c.pt_set_first_bar(p, false);
     c.pt_set_second_bar(p, false);
     c.pt_set_unit(p, 0);
@@ -166,6 +168,15 @@ pub(crate) fn mouse_move<C: Cpp + ?Sized>(c: &mut C, p: usize) -> i64 {
 mod tests {
     use super::*;
     use crate::screens::game_cpp::Fake;
+
+    #[test]
+    fn iced_reads_bar_widths_relative_to_the_portraits_left_edge() {
+        let mut fake = Fake::default();
+        for (bar, right) in [(0, 64.0), (1, 82.0)] {
+            assert_eq!(op(&mut fake, 1, EE_SCREENS_PT_OP_SET_BAR, bar, 0, &[40.0, 18.0, right, 27.0]), Some(0));
+        }
+        assert_eq!(fake.calls(), "pt_bar_width(1, 0, 24.0)\npt_bar_width(1, 1, 42.0)");
+    }
 
     #[test]
     fn the_state_packs_the_level_and_the_bars() {

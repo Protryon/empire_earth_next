@@ -98,7 +98,7 @@ unsafe fn prim_at(array: Handle, index: u32) -> *const EeGePrim {
     *array.cast::<*const EeGePrim>().add(index as usize)
 }
 
-// a bitmap is its Rust object (`GEBitmap::GetRust`), a line, point or rhombus a C++ array of them; the vertices are
+// a bitmap is its Rust object (`GEBitmap::GetRust`), a line a C++ array of them; the vertices are
 // the C++ vertex array's
 impl Draw2DHost for Host {
     fn bitmap_texture(&mut self, bitmap: Handle) -> Handle {
@@ -112,9 +112,6 @@ impl Draw2DHost for Host {
     }
     fn line_vertices(&mut self, lines: Handle, index: u32) -> *mut Dx7StdColorVertex {
         unsafe { cppobj::vertices(ee_ge_prim_vertices(prim_at(lines, index)) as usize) as *mut Dx7StdColorVertex }
-    }
-    fn rhombus_vertices(&mut self, rhombus: Handle) -> *mut Dx7StdColorVertex {
-        unsafe { cppobj::vertices(ee_ge_prim_vertices(prim_at(rhombus, 0)) as usize) as *mut Dx7StdColorVertex }
     }
     fn texture_frame(&mut self, texture: Handle) -> (f32, [f32; 2]) {
         // SAFETY: a live texture (`GetFrameUVSize`, `GetFrameTopLeftCorner`)
@@ -134,9 +131,4 @@ pub unsafe fn ee_dx7r_draw_bitmap(rast: *mut EeDx7Rasterizer, screen: u32, bitma
 pub unsafe fn ee_dx7r_draw_lines(rast: *mut EeDx7Rasterizer, screen: u32, lines: Handle, count: u32) -> i32 {
     let mut h = Host::new(&mut *rast, screen);
     draw2d::draw_lines(&mut h, lines, count)
-}
-
-pub unsafe fn ee_dx7r_draw_rhombus(rast: *mut EeDx7Rasterizer, screen: u32, rhombus: Handle) -> i32 {
-    let mut h = Host::new(&mut *rast, screen);
-    draw2d::draw_rhombus(&mut h, rhombus)
 }

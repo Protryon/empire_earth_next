@@ -866,20 +866,6 @@ fn icon_bitmap(icon: i64) -> usize {
     unsafe { (*i).mBitmap as usize }
 }
 
-pub(crate) fn gb_bitmap_at(b: usize, x: f32, y: f32) {
-    bitmap_at(b, x, y);
-}
-/// `SetXYScale(GetYScale(), GetXScale())`.
-pub(crate) fn gb_swap_scale(b: usize) {
-    let p = bitmap(b);
-    if !p.is_null() {
-        // SAFETY: a live bitmap
-        unsafe {
-            let (x, y) = (ee_ge_bmp_getf(p, BmpF::XScale), ee_ge_bmp_getf(p, BmpF::YScale));
-            ee_ge_bmp_set_xy_scale(p, y, x);
-        }
-    }
-}
 pub(crate) fn bitmap_set_texture(b: usize, texture: usize, screen: u32) {
     bitmap_texture(b, texture, screen as u32);
 }
@@ -977,8 +963,7 @@ pub(crate) fn cu_load_texture() -> u64 {
 
 use core::ffi::c_void;
 use ee_render::ge::bmpobj::{
-    ee_ge_bmp_getf, ee_ge_bmp_quad, ee_ge_bmp_set_texture, ee_ge_bmp_set_xy_scale, ee_ge_bmp_stretch,
-    EeGeBmpFloat as BmpF, EeGeBmpQuadCall as Quad,
+    ee_ge_bmp_quad, ee_ge_bmp_set_texture, ee_ge_bmp_set_xy_scale, ee_ge_bmp_stretch, EeGeBmpQuadCall as Quad,
 };
 use ee_render::ge::texobj_tex::{ee_ge_tex_dereference, EeGeTexture};
 
@@ -1648,59 +1633,6 @@ mod round13 {
         let b = with_rec!(p, ShellSlots, crate::screens::hud_fields::EeScreensShellSlots, |r| r.mSlots[slot as usize]);
         control_draw_bitmap(p, b as usize)
     }
-    /// The generic background's bitmap drawn (`GetForm()->GetManager()->GetRasterizer()`: the game's one manager's).
-    pub(crate) fn gb_draw(_bg: usize, b: usize, screen: u32) -> i64 {
-        let manager = direct::manager_of(core::ptr::null_mut());
-        let rasterizer = direct::manager_call(manager, ee_ui::managerobj::EeUiManagerCall::Rasterizer, 0, 0, 0);
-        draw_bitmap_on(rasterizer as usize, b, screen as u32)
-    }
-    /// The frame's cells in its 64x64 texture (`kGBCells`): the edges, the large corners, the small corners, the side
-    /// ornaments.
-    const GB_CELLS: [GeRectangle; 4] = [
-        GeRectangle { left: 57.0, top: 0.0, right: 64.0, bottom: 64.0 },
-        GeRectangle { left: 0.0, top: 0.0, right: 28.0, bottom: 38.0 },
-        GeRectangle { left: 49.0, top: 0.0, right: 56.0, bottom: 7.0 },
-        GeRectangle { left: 30.0, top: 0.0, right: 48.0, bottom: 20.0 },
-    ];
-    /// `ComputeStretchedCoordsAndScale(texture, source, the cell, screen)`.
-    #[allow(clippy::too_many_arguments)]
-    pub(crate) fn gb_stretch(
-        b: usize,
-        t0: f32,
-        t1: f32,
-        t2: f32,
-        t3: f32,
-        d0: f32,
-        d1: f32,
-        d2: f32,
-        d3: f32,
-        cell: u32,
-        screen: u32,
-    ) {
-        let r = |left, top, right, bottom| GeRectangle { left, top, right, bottom };
-        bitmap_stretch(b, &r(t0, t1, t2, t3), &r(d0, d1, d2, d3), &GB_CELLS[cell as usize], screen as u32);
-    }
-    /// The frame piece's texture coordinates between `gb_coordinates_load` and `gb_coordinates_set` (the UI thread's;
-    /// were a scratch slot).
-    static GB_UVS: std::sync::Mutex<[[f32; 2]; 4]> = std::sync::Mutex::new([[0.0; 2]; 4]);
-    /// `GetTextureCoordinatesPerVertex` into the four kept coordinates.
-    pub(crate) fn gb_coordinates_load(b: usize) {
-        let p = bitmap(b);
-        if !p.is_null() {
-            let mut uv = GB_UVS.lock().unwrap_or_else(|e| e.into_inner());
-            let base = uv.as_mut_ptr();
-            // SAFETY: a live bitmap; the four coordinates live for the call
-            unsafe {
-                ee_ge_bmp_quad(p, Quad::Uvs, base.cast(), base.add(1).cast(), base.add(2).cast(), base.add(3).cast())
-            };
-        }
-    }
-    /// `SetTextureCoordinates` from the kept coordinates in the order `i0, i1, i2, i3`.
-    pub(crate) fn gb_coordinates_set(b: usize, i0: u32, i1: u32, i2: u32, i3: u32) {
-        let uv = *GB_UVS.lock().unwrap_or_else(|e| e.into_inner());
-        bitmap_uvs(b, [uv[i0 as usize], uv[i1 as usize], uv[i2 as usize], uv[i3 as usize]]);
-    }
-
     /// `ee_screenscpp_shell`'s cases on a toolkit control, a GE bitmap or the game window, answered here (LLE/UI round
     /// 13); `None` for the C++ host's other cases.
     pub(crate) fn shell_op(c: usize, op: u32, a: i64, b: i64, f: &[f32; 4]) -> Option<i64> {
@@ -1991,10 +1923,6 @@ mod round13 {
     pub(crate) fn sf_bg_color_of_table(c: usize, table: usize) {
         let b = table_data(table).background;
         direct::control_set_bg(ui(c), true, [b.red, b.green, b.blue, 0.0]);
-    }
-    /// `&GetCopiedDrawRectangle()`.
-    pub(crate) fn sh_copied_draw_rectangle(c: usize) -> usize {
-        rect_address(c, true)
     }
     /// The status box's icon `icon`'s new bitmap.
     pub(crate) fn sb_new_bitmap(icon: i64) {
