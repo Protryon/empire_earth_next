@@ -3794,3 +3794,9 @@ pub(crate) fn mg_research_tech(unit: usize, index: i64) -> i64 {
     // SAFETY: live EEUnit* and valid index into mResearchTechnologies
     unsafe { *(*uc_research_vec(unit)).add(index as usize) as i64 }
 }
+
+/// Technology list rebuilds read the state of the editor that owns the list.
+pub(crate) fn sh_tech_filter(control: usize) -> i32 {
+    let form = crate::screens::uit_direct::sh_control_form(control);
+    crate::screens::editor_form_ffi::tech_filter(form as usize) as i32
+}

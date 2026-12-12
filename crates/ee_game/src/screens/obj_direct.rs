@@ -1387,17 +1387,6 @@ pub(crate) fn sb_bar_stretch(bar: usize, b: usize, rectangle: usize) {
     let screen = manager_screen(ctl_manager(bar));
     bitmap_stretch(b, &i, &i, &d, screen);
 }
-// ---- the kind tests (the shims' `dynamic_cast`s, LLE/UI round 5): the control's Rust record answers
-
-/// `dynamic_cast<UIRadioButton*>(control) != NULL`.
-pub(crate) fn sh_is_radio(control: usize) -> bool {
-    direct::is_radio(ui(control))
-}
-/// `dynamic_cast<UIRadioButton*>(control)->GetIsChecked()`.
-pub(crate) fn sh_radio_checked(control: usize) -> bool {
-    direct::button_call(ui(control), B::RadioIsChecked, 0, 0).unwrap_or(0) != 0
-}
-
 // ---- the toolkit controls the shims made (LLE/UI round 5): the controls table's makers (`direct::make`) over the
 // same constructor arguments
 
