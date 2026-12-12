@@ -115,16 +115,6 @@ fn hot_key(key: usize, call: EeUiHotKeyCall, a: isize, b: isize) {
     direct::hotkey_call(key as *mut c_void, call, a, b);
 }
 
-/// One of `UIBackground`'s methods with the float buffer `f`.
-fn background_f(background: usize, call: EeUiBgCall, a: isize, f: &mut [f32; 4]) {
-    direct::background_call_f(background as *mut c_void, call, a, 0, f);
-}
-
-/// The background's rectangle (`GetRectangle()`), zero for an unknown one.
-fn background_rect(background: usize) -> ee_ui::rect::UiRect {
-    direct::with_background(background as *mut c_void, |r| r.mRectangle).unwrap_or_default()
-}
-
 // ---- forms and the manager
 
 /// `form->GetControl(control)`.
@@ -424,36 +414,6 @@ pub(crate) fn hot_key_set_key(key: usize, code: u32) {
 pub(crate) fn hot_key_set_just_pressed(key: usize, event: usize) {
     hot_key(key, EeUiHotKeyCall::SetEvent, 1, event as isize);
 }
-
-// ---- backgrounds
-
-/// `background->GetRectangle().mLeft`.
-pub(crate) fn background_left(background: usize) -> f32 {
-    background_rect(background).left
-}
-
-/// `background->GetRectangle().mTop`.
-pub(crate) fn background_top(background: usize) -> f32 {
-    background_rect(background).top
-}
-
-/// `background->GetRectangle().mRight`.
-pub(crate) fn background_right(background: usize) -> f32 {
-    background_rect(background).right
-}
-
-/// `background->SetRectangle(GERectangle(left, top, right, bottom))` (the floats as UIF4 lays a rectangle out:
-/// bottom, left, right, top).
-pub(crate) fn background_set_rect(background: usize, left: f32, top: f32, right: f32, bottom: f32) {
-    background_f(background, EeUiBgCall::SetRectangle, 0, &mut [bottom, left, right, top]);
-}
-
-/// `background->SetVisibility(visible)`.
-pub(crate) fn background_set_visible(background: usize, visible: bool) {
-    direct::background_call(ui(background), EeUiBgCall::SetVisibility, visible as isize, 0);
-}
-
-// ---- the predefined civilization form's controls
 
 // ---- the screens' control calls (LLE/UI round 11: once EEScreens.cpp's one-statement shims; each the same inward
 // call the C++ forwarder made, on the control's Rust object)

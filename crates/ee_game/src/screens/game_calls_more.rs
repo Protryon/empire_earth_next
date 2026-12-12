@@ -19,7 +19,7 @@ use crate::screens::post_game::{
     EE_SCREENS_GAME_PGS_SCREENSHOT, EE_SCREENS_OP_PGS_NEW_BAR, EE_SCREENS_OP_PGS_NEW_STAR, EE_SCREENS_OP_PGS_REMOVE,
     EE_SCREENS_OP_PGS_TEXT_STYLE,
 };
-use crate::screens::splash::{EE_SCREENS_GAME_SS_LOCK, EE_SCREENS_OP_SS_BACKGROUND};
+use crate::screens::splash::EE_SCREENS_GAME_SS_LOCK;
 
 fn f32_of(bits: u32) -> f32 {
     f32::from_bits(bits)
@@ -289,15 +289,6 @@ pub(crate) fn call<C: Cpp + ?Sized>(c: &mut C, form: usize, op: u32, a: u32, b: 
             } else {
                 c.lobby_options_read_unlock();
             }
-            0
-        }
-        EE_SCREENS_OP_SS_BACKGROUND => {
-            // the progress background's bottom at a, shown
-            let background = c.form_background(form, 0x84);
-            let (left, top, right) =
-                (c.background_left(background), c.background_top(background), c.background_right(background));
-            c.background_set_rect(background, left, top, right, f32_of(a));
-            c.background_set_visible(background, true);
             0
         }
         // the civilization choice form's (civ_choice.rs)

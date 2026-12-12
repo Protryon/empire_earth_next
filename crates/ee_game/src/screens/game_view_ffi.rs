@@ -5,12 +5,9 @@
 // `c_ulong` is `u32` on Windows and `u64` on LP64: the casts between it and the host's `u32` stay
 #![allow(clippy::unnecessary_cast)]
 
-use core::ffi::c_void;
-
 use ee_audio::sound::conductorobj;
 use ee_audio::sound::managerobj;
 use ee_ui::direct;
-use ee_ui::statusobj::EeUiStatusBarCall;
 
 use ee_sim::world::{PlayerView, WorldView};
 
@@ -80,16 +77,7 @@ impl ViewHost for Form {
         (p.r.kind as u32, p.r.is_local, p.r.color as u32, p.name)
     }
     fn set_bar_colour(&mut self, control: u32, colour: [f32; 3]) {
-        if self.0.is_null() {
-            // the loading screen is model-backed (its open's player bars: its model's)
-            let splash = crate::iced_ui::FORM_SPLASH;
-            if crate::iced_ui::nav_event_form() == Some(splash) {
-                crate::iced_ui::with_nav_model(splash, |m| m.set_bar_colour(control, colour));
-            }
-            return;
-        }
-        let c: *mut c_void = direct::control(self.0, control as u32);
-        direct::status_call(c, EeUiStatusBarCall::SetStatusBarColor, 0, 0, &mut [colour[0], colour[1], colour[2], 0.0]);
+        crate::iced_ui::with_nav_model(crate::iced_ui::FORM_SPLASH, |m| m.set_bar_colour(control, colour));
     }
 }
 

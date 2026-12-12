@@ -154,16 +154,7 @@ fn the_post_game() {
 }
 
 #[test]
-fn the_splash_and_civ_choice() {
-    let mut f = Fake::default();
-    f.answer("form_background", &[6]).answer("background_left", &[1]).answer("background_top", &[2]);
-    f.answer("background_right", &[3]);
-    run(&mut f, EE_SCREENS_OP_SS_BACKGROUND, 9.0f32.to_bits(), 0, 0, 0);
-    assert_eq!(
-        f.calls(),
-        "form_background(256, 132)\nbackground_left(6)\nbackground_top(6)\nbackground_right(6)\n\
-         background_set_rect(6, 1.0, 2.0, 3.0, 9.0)\nbackground_set_visible(6, true)"
-    );
+fn the_civ_choice() {
     let mut f = Fake::default();
     f.answer("civ_request_new", &[5]);
     run(&mut f, EE_SCREENS_GAME_PDCS_REQUEST, 0, 0, 0, 0);

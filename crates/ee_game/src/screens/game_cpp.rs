@@ -592,11 +592,6 @@ shims! {
     fn pgs_campaign_set_description(text: EeScreensShimText) = es_direct::pgs_campaign_set_description;
     fn lobby_options_read_lock() = es_direct::lobby_options_read_lock;
     fn lobby_options_read_unlock() = es_direct::lobby_options_read_unlock;
-    fn background_left(background: usize) -> f32 = scr_direct::background_left;
-    fn background_top(background: usize) -> f32 = scr_direct::background_top;
-    fn background_right(background: usize) -> f32 = scr_direct::background_right;
-    fn background_set_rect(background: usize, left: f32, top: f32, right: f32, bottom: f32) = scr_direct::background_set_rect;
-    fn background_set_visible(background: usize, visible: bool) = scr_direct::background_set_visible;
     fn pdcs_civs_clear() = ui15a_direct::pdcs_civs_clear;
     fn pdcs_civs_get() = ui15a_direct::pdcs_civs_get;
     fn pdcs_civs_count() -> u32 = ui15a_direct::pdcs_civs_count;

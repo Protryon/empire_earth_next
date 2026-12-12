@@ -54,6 +54,17 @@ def make_pair(base, name, diff_pixels, total_w=10, total_h=10, txt_a=None, txt_b
 
 
 class IcedCompareGateTests(unittest.TestCase):
+    def test_multiplayer_splash_needs_both_rows_and_drawn_progress(self):
+        from harness.lan_game import splash_view
+        raw = ('form 23 controls 0\nsplash load 100/100 players 2 rows lanhost:100/100,lanjoiner:100/100\n'
+               'iced 0 load_progress 206 704 602 21\n')
+        self.assertEqual(splash_view(raw), 'splash_multiplayer')
+        for old, new in [('lanhost:100/100,lanjoiner:100/100', '-'), (',lanjoiner:100/100', ''),
+                         ('lanjoiner', 'lanhost'), ('100/100', '0/0'), ('lanhost:100', 'lanhost:99'),
+                         ('load_progress', 'load_label')]:
+            with self.subTest(old=old, new=new):
+                self.assertNotEqual(splash_view(raw.replace(old, new)), 'splash_multiplayer')
+
     def test_threshold_pass_and_fail(self):
         with tempfile.TemporaryDirectory() as td:
             base = pathlib.Path(td)

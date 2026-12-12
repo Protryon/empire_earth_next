@@ -54,7 +54,6 @@ use crate::screens::scenario_screens::{
     EE_SCREENS_OP_LABEL_START_LINE, EE_SCREENS_OP_REMOVE_BACKGROUND, EE_SCREENS_OP_TAB_STOP,
 };
 use crate::screens::settings_form::*;
-use crate::screens::splash::EE_SCREENS_OP_SS_BAR_VALUE;
 
 /// The toolkit's constants the ops use (lle/UIControl.h, rust/render/gestate.h, ee/EEUIManager.h; associated, so
 /// the header generator leaves them out).
@@ -324,10 +323,6 @@ fn control_ops(form: Cpp, op: u32, a: u32, b: u32, c: u32, d: u32) -> Option<u32
         }
         EE_SCREENS_OP_PGS_BAR_COLOUR => {
             bar(ctl(form, a), EeUiStatusBarCall::SetStatusBarColor, 0, 0, floats(b, c, d));
-            0
-        }
-        EE_SCREENS_OP_SS_BAR_VALUE => {
-            bar(ctl(form, a), EeUiStatusBarCall::SetCurrentRangeValue, b as i32 as isize, 0, [0.0; 4]);
             0
         }
         _ => return None,

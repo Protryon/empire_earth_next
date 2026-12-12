@@ -99,9 +99,6 @@ pub(crate) enum ControlCall<'a> {
     },
     /// an edit box's `SetText`
     SetEdit(&'a [u8]),
-    /// a status bar's `SetCurrentRangeValue(value)` and `SetStatusBarColor(colour)`
-    BarValue(i32),
-    BarColour([f32; 3]),
 }
 
 /// The answer of a [`ControlCall`].
@@ -229,14 +226,6 @@ fn apply(m: &mut crate::iced_ui::nav::Model, control: u32, call: ControlCall<'_>
         }
         ControlCall::SetEdit(text) => {
             m.set_edit_text(control, text);
-            (Value(0), None)
-        }
-        ControlCall::BarValue(value) => {
-            m.set_bar_value(control, value);
-            (Value(0), None)
-        }
-        ControlCall::BarColour(colour) => {
-            m.set_bar_colour(control, colour);
             (Value(0), None)
         }
     }
@@ -398,34 +387,11 @@ impl Form {
             }
         }
         {
-            use crate::screens::post_game::{
-                EE_SCREENS_OP_PGS_BAR_COLOUR, EE_SCREENS_OP_PGS_BAR_OPACITY, EE_SCREENS_OP_PGS_RECT,
-            };
             use crate::screens::save_load::EE_SCREENS_OP_FORM_LIST_SELECTED;
-            use crate::screens::settings_form::EE_SCREENS_OP_BACKGROUND;
-            use crate::screens::splash::{EE_SCREENS_OP_SS_BACKGROUND, EE_SCREENS_OP_SS_BAR_VALUE};
-            let splash = || event_form(self).filter(|&f| f == crate::iced_ui::FORM_SPLASH);
-            // the loading screen's bars and its rows' backdrop (iced draws the backdrop under its rows; a control's
-            // rectangle is the iced screen's layout's)
-            if matches!(
-                op,
-                EE_SCREENS_OP_PGS_BAR_OPACITY
-                    | EE_SCREENS_OP_PGS_RECT
-                    | EE_SCREENS_OP_SS_BACKGROUND
-                    | EE_SCREENS_OP_BACKGROUND
-            ) && splash().is_some()
-            {
-                return 0;
-            }
             // the load and save screens' lists (the form + 1, or 0: the event's form), on a model-backed screen's model
             let call = match op {
                 EE_SCREENS_OP_FORM_LIST_SELECTED if a != 0 => Some((a - 1, b, ControlCall::ListSelected)),
                 EE_SCREENS_OP_FORM_LIST_SELECTED => event_form(self).map(|f| (f, b, ControlCall::ListSelected)),
-                EE_SCREENS_OP_SS_BAR_VALUE => splash().map(|f| (f, a, ControlCall::BarValue(b as i32))),
-                EE_SCREENS_OP_PGS_BAR_COLOUR => {
-                    let colour = [b, c, d].map(f32::from_bits);
-                    splash().map(|f| (f, a, ControlCall::BarColour(colour)))
-                }
                 _ => None,
             };
             if let Some((form, control, call)) = call.filter(|(form, _, _)| model_backed(*form)) {

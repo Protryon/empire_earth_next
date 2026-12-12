@@ -501,19 +501,16 @@ def load_held(raw):
 
 
 def splash_view(raw):
-    """The loading screen's view in this run: 'splash_multiplayer' when the toolkit's form 23 shows a full main bar
-    and a full row for each of the two players (the hold's frame), with the iced splash's bar drawn when iced draws;
-    else what it shows."""
+    """The held loading screen needs the main bar and a complete row for each named peer."""
     st = fixture_driver.parse_state(raw)
     sp = splash_line(raw)
     if st.get('form') != SPLASH or sp is None:
         return f'form {st.get("form")}'
-    full = sp['load'][0] == sp['load'][1] and sp['players'] == 2 and all(c == m for _, c, m in sp['rows'])
-    view = 'splash_multiplayer' if full else f'splash load {sp["load"]} rows {sp["rows"]}'
-    keys = iced_keys(raw)
-    if keys and 'load_progress' not in keys:
-        view += ':iced=' + ','.join(sorted(keys))
-    return view
+    if (sp['load'] == (100, 100) and sp['players'] == 2
+            and sp['rows'] == [('lanhost', 100, 100), ('lanjoiner', 100, 100)]
+            and 'load_progress' in iced_keys(raw)):
+        return 'splash_multiplayer'
+    return f'splash load {sp["load"]} rows {sp["rows"]} iced {sorted(iced_keys(raw))}'
 
 
 def pause_view(raw):
@@ -596,7 +593,7 @@ def launch_holds(host, joiner, a, launch, summary):
         g.wait(lambda s, g=g: load_held(g.raw()), 'the load held', 240)
     # the players' 100 percent reaches the other end as a message; then both screens stand still
     for g in ends:
-        g.wait(lambda s, g=g: splash_view(g.raw()).startswith('splash_multiplayer'), 'both players loaded', 60)
+        g.wait(lambda s, g=g: splash_view(g.raw()) == 'splash_multiplayer', 'both players loaded', 60)
     for g in ends:   # the pointer at one place in both runs (an iced Start click moved it)
         fixture_driver.pointer(g, SPLASH, *fixture_driver.PARK)
     time.sleep(1)
