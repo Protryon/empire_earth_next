@@ -1102,6 +1102,17 @@ pub(crate) fn tech_filter(word: &str) -> Option<crate::screens::editor_players::
     }
 }
 
+pub(crate) fn game_option(word: &str) -> Option<u32> {
+    use ee_render::gx::cformat::strtoul_0;
+    match word.strip_prefix('%') {
+        Some(n) => editor_snapshot().game_options.control_at(strtoul_0(n)),
+        None => {
+            let id = strtoul_0(word);
+            (0x15f..=0x17c).contains(&id).then_some(id).filter(|&id| editor_snapshot().game_options.has_control(id))
+        }
+    }
+}
+
 pub(crate) fn diplomacy_control(word: &str) -> Option<u32> {
     use ee_render::gx::cformat::strtoul_0;
     match word.strip_prefix('%') {

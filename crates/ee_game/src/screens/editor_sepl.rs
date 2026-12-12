@@ -37,11 +37,10 @@ pub const EE_SCREENS_SEPX_APPLY_ENGINE: u32 = 55;
 pub const EE_SCREENS_SEPX_AI_GET: u32 = 60;
 pub const EE_SCREENS_SEPX_AI_SET: u32 = 70;
 /// The events (their handle answered): `new EESEERust(kSEEStartEpoch, p1)`, `new UIESliderChange(p1, 1, 0)`,
-/// `EESEENewUnitLimit(p1, 1, 0)`, `EECreateScreenEvent(i0)`;
+/// `EECreateScreenEvent(i0)`;
 /// p0's `SetTriggerEvent(i0, p1)`; p1's `Dereference()`.
 pub const EE_SCREENS_SEPX_EVENT_START_EPOCH: u32 = 80;
 pub const EE_SCREENS_SEPX_EVENT_SLIDER: u32 = 81;
-pub const EE_SCREENS_SEPX_EVENT_UNIT_LIMIT: u32 = 82;
 pub const EE_SCREENS_SEPX_EVENT_SCREEN: u32 = 84;
 pub const EE_SCREENS_SEPX_SET_TRIGGER: u32 = 85;
 pub const EE_SCREENS_SEPX_EVENT_RELEASE: u32 = 86;
@@ -161,7 +160,6 @@ pub fn compose(x: &mut Sepx, op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [
             let make = match i[1] {
                 EE_SCREENS_SEPL_EVENT_START_EPOCH => EE_SCREENS_SEPX_EVENT_START_EPOCH,
                 EE_SCREENS_SEPL_EVENT_SLIDER => EE_SCREENS_SEPX_EVENT_SLIDER,
-                EE_SCREENS_SEPL_EVENT_UNIT_LIMIT => EE_SCREENS_SEPX_EVENT_UNIT_LIMIT,
                 _ => return None,
             };
             let event = mk(x, make, p, ii);
