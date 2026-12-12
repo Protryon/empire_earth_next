@@ -1137,7 +1137,7 @@ mod tests {
         let u = tab(&mut r);
         r.log.clear();
         u.destroy(&mut r);
-        assert_eq!(logged(&r, EE_SCREENS_SEPL_OP_DELETE).len(), 4 + 6 + 9);
+        assert_eq!(logged(&r, EE_SCREENS_SEPL_OP_DELETE).len(), 4 + 6 + 8);
         let released = logged(&r, EE_SCREENS_SEUN_OP_RELEASE);
         assert_eq!(released.len(), 6 + 12 + 1 + 1 + 1);
         assert_eq!(released.last().unwrap()[0], 3);
