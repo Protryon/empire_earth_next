@@ -137,6 +137,16 @@ struct Rec {
     players: i32,
 }
 
+impl EditorFormHost for Rec {
+    fn post_initial_tab(&mut self, _tab: &EditorTab) -> bool {
+        false
+    }
+
+    fn quick_file(&mut self, save: bool) {
+        self.log.push(if save { "QuickSave" } else { "QuickLoad" }.into());
+    }
+}
+
 impl SeplHost for Rec {
     fn op(&mut self, op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [f32; 4]) -> i32 {
         let out = |v: usize| unsafe { *(p[0] as *mut usize) = v };
@@ -157,22 +167,11 @@ impl SeplHost for Rec {
                 out(0x200 + self.next);
                 return 0;
             }
-            EE_SCREENS_SEFM_OP_BUTTON => {
-                let b = unsafe { *(p[2] as *const EeScreensSefmButton) };
-                self.log.push(format!(
-                    "button {} id {} ix {} help {:#x} ev {:#x} {:?} {:?}",
-                    b.kind, b.id, b.index, b.help, b.event, b.dest, b.rect
-                ));
-                self.next += 1;
-                out(0x200 + self.next);
-                return 0;
-            }
             EE_SCREENS_SEFM_OP_MINI_MAP
             | EE_SCREENS_SEFM_OP_PLAYER_COMBO
             | EE_SCREENS_SEFM_OP_LABEL
             | EE_SCREENS_SEFM_OP_UNDO_REDO
             | EE_SCREENS_SEFM_OP_QUICK_ACTION
-            | EE_SCREENS_SEFM_OP_HIDE_UI
             | EE_SCREENS_SEFM_OP_SCREEN_EVENT
             | EE_SCREENS_SEFM_OP_SEE_EVENT
             | EE_SCREENS_SEFM_OP_GRAB_SCROLL
@@ -224,21 +223,23 @@ fn build_makes_the_controls_in_order() {
     assert_eq!(form.snapshot().brush_start, Some(4));
     assert!(log.contains("805 [0, 10, 0, 0]") && log.contains("805 [1, 11, 0, 0]"));
     assert!(log.contains("806 0 at 12") && log.contains("806 6 at 30"));
-    assert!(log.contains("button 0 id 220 ix 33 help 0x213a"));
-    assert!(log.contains("button 0 id 226 ix 39 help 0x2143"));
-    assert!(log.contains(
-        "button 1 id 17 ix 40 help 0x2159 ev 0x2422 [307.0, 735.0, 338.0, 766.0] [307.0, 735.0, 338.0, 766.0]"
-    ));
-    assert!(log.contains("button 1 id 12 ix 41 help 0x2140 ev 0x3 [647.0, 736.0, 678.0, 767.0]"));
-    assert!(log.contains("button 1 id 15 ix 46 help 0x213f ev 0x242b"));
-    assert!(log.contains("809 [47, 0, 0, 0]"));
+    let start = form.snapshot().toolbar_start.unwrap();
+    assert_eq!(start, 33);
+    let rows = (start..start + TOOLBAR_ROWS).map(|index| ToolbarRow::at(start, index).unwrap()).collect::<Vec<_>>();
+    assert_eq!(
+        rows.iter().map(|r| r.id()).collect::<Vec<_>>(),
+        [220, 221, 222, 223, 224, 225, 226, 17, 12, 13, 11, 10, 14, 15, 18]
+    );
+    assert_eq!(rows[14], ToolbarRow::HideUi);
+    assert!(!rows[14].visible(&form.snapshot()));
+    assert_eq!(ToolbarRow::at(start, start + TOOLBAR_ROWS), None);
     assert_eq!(form.get(EE_SCREENS_SEFM_ENTITY_GROUP), 1);
     assert_eq!(form.get(EE_SCREENS_SEFM_CURRENT_TAB), 0);
-    assert_ne!(form.get(EE_SCREENS_SEFM_QUICK_SAVE_BUTTON), 0);
+    assert_ne!(form.quick_action.load(Ordering::Relaxed), 0);
     assert_eq!(form.get(EE_SCREENS_SEFM_BUTTON_TEXTURE), 0x100);
     assert_eq!(form.get(EE_SCREENS_SEFM_FULL_BACKGROUND), 0x104);
-    // the last op: the map tab's button checked
-    assert!(h.log.last().unwrap().starts_with(&format!("818 {:#x}", form.get(EE_SCREENS_SEFM_TAB_BUTTON))));
+    assert!(form.snapshot().entity_group_enabled);
+    assert!(h.log.last().unwrap().contains("[4, 0, 0, 0]"), "Map tab loaded");
     // eight hot keys and the Ctrl+S save as an EESEERust of kind 17
     assert_eq!(h.log.iter().filter(|l| l.starts_with("814 ") || l.starts_with("815 ")).count(), 9);
     assert!(log.contains("812 [17, 0, 0, 0]"));
@@ -322,7 +323,10 @@ fn update_keyboard_keys() {
     form.set(EE_SCREENS_SEFM_PLAYER_COMBO, 0x500);
     let mut h = Rec { keys: vec![(EE_SCREENS_SEFM_KEY_SEMICOLON, 1)], ..Default::default() };
     assert!(!form.update_keyboard(&mut h));
-    assert!(h.log.iter().any(|l| l.starts_with("846 0x0,0x50,0x0 [13,")));
+    assert!(h.log.iter().any(|l| l == "QuickSave"));
+    let mut h = Rec { keys: vec![(EE_SCREENS_SEFM_KEY_SLASH, 1)], ..Default::default() };
+    assert!(!form.update_keyboard(&mut h));
+    assert!(h.log.iter().any(|l| l == "QuickLoad"));
     let mut h = Rec {
         keys: vec![(EE_SCREENS_SEFM_KEY_1 + 2, 1), (EE_SCREENS_SEFM_KEY_ALT, 2)],
         shown: true,
@@ -366,13 +370,30 @@ fn draw_background_clips_the_panel() {
 #[test]
 fn exit_editor_posts_and_suspends() {
     let form = EditorForm::new(0x50);
-    form.set(EE_SCREENS_SEFM_TAB_BUTTON, 0x700);
+    form.set(EE_SCREENS_SEFM_CURRENT_TAB, 2);
     form.set(EE_SCREENS_SEFM_LOAD_THREAD, 0x701);
     let mut h = Rec::default();
     form.exit_editor(&mut h, false);
-    assert_eq!(h.log[0], "818 0x700,0x0,0x0 [1, 0, 0, 0] [0.0, 0.0, 0.0, 0.0]");
-    assert_eq!(h.log[1], "832 0x0,0x701,0x0 [1, 0, 0, 0] [0.0, 0.0, 0.0, 0.0]");
+    assert_eq!(form.snapshot().current_tab, 0);
+    assert_eq!(form.snapshot().entity_group, EDITOR_TABS[0].flag);
+    assert_eq!(h.log.last().unwrap(), "832 0x0,0x701,0x0 [1, 0, 0, 0] [0.0, 0.0, 0.0, 0.0]");
     assert_eq!((form.get(EE_SCREENS_SEFM_LOAD_THREAD), form.get(EE_SCREENS_SEFM_SUSPENDED)), (0, 1));
+}
+
+#[test]
+fn the_trigger_toolbar_changes_the_viewport_only_on_a_toggle() {
+    let form = EditorForm::new(0x50);
+    let mut h = Rec::default();
+    assert_eq!(form.model().viewport.request(true), Some([0.0; 4]));
+    form.select_tab(&mut h, EDITOR_TABS[4].flag, 4);
+    assert!(ToolbarRow::HideUi.visible(&form.snapshot()));
+    let mut view = form.snapshot().viewport;
+    assert_eq!(view.request(false), None);
+    assert_eq!(view.request(true), Some([0.0, 0.0, 1024.0, 606.0]));
+    assert_eq!(view.request(true), None);
+    assert_eq!(view.request(false), Some([0.0, 0.0, 1024.0, 447.0]));
+    form.select_tab(&mut h, EDITOR_TABS[0].flag, 0);
+    assert!(!ToolbarRow::HideUi.visible(&form.snapshot()));
 }
 
 /// The tables keep the original's values (0x4c46d0, 0x4c47b0).

@@ -981,14 +981,6 @@ pub unsafe fn sefm(op: u32, p: [usize; 3], i: &[i32; 4]) -> Option<i32> {
             direct::group_call(g as Cpp, call, 0);
             0
         }
-        EE_SCREENS_SEFM_OP_FIRE => {
-            // (`kControlTriggerButtonUp` of the form's control i0, when there is one)
-            let c = direct::form_call(form, EeUiFormCall::ControlById, i[0] as u32 as isize, 0) as Cpp;
-            if !c.is_null() {
-                direct::control_call(c, EeUiControlCall::FireTrigger, 0x3f0, 0);
-            }
-            0
-        }
         EE_SCREENS_SEFM_OP_CAPTURED => {
             let call = if i[0] != 0 { EeUiFormCall::KeyboardCaptured } else { EeUiFormCall::MouseCaptured };
             (direct::form_call(form, call, 0, 0) != 0) as i32

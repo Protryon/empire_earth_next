@@ -1063,6 +1063,19 @@ pub fn control_by_id(id: i64) -> usize {
     h(O::ControlById, editor(), &[id]) as usize
 }
 
+pub(crate) fn toolbar_row(word: &str) -> Option<crate::screens::editor_form::ToolbarRow> {
+    use crate::screens::editor_form::{ToolbarRow, TOOLBAR_ROWS};
+    use ee_render::gx::cformat::strtoul_0;
+    let first = editor_snapshot().toolbar_start?;
+    match word.strip_prefix('%') {
+        Some(n) => ToolbarRow::at(first, strtoul_0(n)),
+        None => {
+            let id = strtoul_0(word);
+            (0..TOOLBAR_ROWS).filter_map(|i| ToolbarRow::at(0, i)).find(|row| row.id() == id)
+        }
+    }
+}
+
 pub(crate) fn terrain_row(word: &str) -> Option<crate::screens::editor_terrain::TerrainRow> {
     use crate::screens::editor_terrain::TerrainRow;
     use ee_render::gx::cformat::strtoul_0;

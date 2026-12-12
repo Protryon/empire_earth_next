@@ -1,7 +1,7 @@
 //! The scenario editor's main form whole in Rust (`EEUIFScenarioEditor`, once `Scenario Editor/EEUIFScenarioEditor.cpp`
 //! 0x19cc39..0x1a0315): its constructor (the button texture, the edge scroll, the poll, the backgrounds, the mini
 //! map, the player combo box, the load text and help labels, the brush group, undo and redo, the seven tab groups,
-//! the tab and tool bar buttons, the hide-UI check box, the camera's events and the hot keys), the destructor, the
+//! the toolbar and viewport model, the camera's events and the hot keys), the destructor, the
 //! tabs (`SelectTab`, `LeaveTab`, the full view), `Open`, `CopyData`, `DrawBackground`, `UpdateKeyboard`,
 //! `UpdateMouse`, the load thread's posts, the selection (`SelectUnit`, `DeselectUnit`, `DeselectFirstUnit`,
 //! `ClearSelection`), `SetGameView`, `SetLoadText`, and the trigger-only save's report (Ctrl+S, once
@@ -23,7 +23,7 @@ use ee_sim::scenario::fields::{
     EeScenarioConditionFields, EeScenarioEffectFields, EeScenarioObjectFields, EeScenarioTriggerFields,
 };
 
-use crate::screens::editor_players::{display, is_shown, rect, SeplHost};
+use crate::screens::editor_players::{display, is_shown, SeplHost};
 
 // ---- the form's slots (`ee_screens_sefm_get` / `_set`)
 
@@ -40,16 +40,6 @@ pub const EE_SCREENS_SEFM_UNDO: u32 = 10;
 pub const EE_SCREENS_SEFM_REDO: u32 = 11;
 /// The tab groups, by group (`kEditorTab*`): 12 .. 18.
 pub const EE_SCREENS_SEFM_GROUP: u32 = 12;
-/// The tab buttons, by tab: 19 .. 25.
-pub const EE_SCREENS_SEFM_TAB_BUTTON: u32 = 19;
-pub const EE_SCREENS_SEFM_CIV_BUILDER: u32 = 26;
-pub const EE_SCREENS_SEFM_LOAD_BUTTON: u32 = 27;
-pub const EE_SCREENS_SEFM_TEST_BUTTON: u32 = 28;
-pub const EE_SCREENS_SEFM_SAVE_BUTTON: u32 = 29;
-pub const EE_SCREENS_SEFM_EXIT_BUTTON: u32 = 30;
-pub const EE_SCREENS_SEFM_QUICK_SAVE_BUTTON: u32 = 31;
-pub const EE_SCREENS_SEFM_QUICK_LOAD_BUTTON: u32 = 32;
-pub const EE_SCREENS_SEFM_HIDE_UI: u32 = 33;
 pub const EE_SCREENS_SEFM_NEW_PLAYER_EVENT: u32 = 34;
 pub const EE_SCREENS_SEFM_WHEEL_ZOOM_EVENT: u32 = 35;
 pub const EE_SCREENS_SEFM_ZOOM_IN_EVENT: u32 = 36;
@@ -129,12 +119,8 @@ pub const EE_SCREENS_SEFM_OP_LABEL: u32 = 803;
 pub const EE_SCREENS_SEFM_OP_UNDO_REDO: u32 = 805;
 /// The tab group i0 (`kEditorTab*`) made from the index *p1 (advanced) -> into p0 (NULL for another group).
 pub const EE_SCREENS_SEFM_OP_TAB_GROUP: u32 = 806;
-/// A button from the button texture (`EeScreensSefmButton` at p1) -> into p0.
-pub const EE_SCREENS_SEFM_OP_BUTTON: u32 = 807;
 /// The quick save/load action (`EESEAQuickSaveLoad` over the scenario extension) -> into p0.
 pub const EE_SCREENS_SEFM_OP_QUICK_ACTION: u32 = 808;
-/// The hide-UI check box (its `EESEERust` hide-UI event on both changes) at the index i0; group 0, hidden -> p0.
-pub const EE_SCREENS_SEFM_OP_HIDE_UI: u32 = 809;
 /// The form's control group i0 enabled (i1 = 1) or disabled.
 pub const EE_SCREENS_SEFM_OP_GROUP_ENABLE: u32 = 810;
 /// A screen event of code i0 (`EECreateScreenEvent`) / an `EESEERust` of kind i0 over the object p1 -> into p0.
@@ -151,8 +137,6 @@ pub const EE_SCREENS_SEFM_OP_ADD_HOT_KEY: u32 = 815;
 /// The grab scroll (`EECreateGrabScroll(1)`) -> into p0 / released (`EEReleaseGrabScroll(1)`).
 pub const EE_SCREENS_SEFM_OP_GRAB_SCROLL: u32 = 816;
 pub const EE_SCREENS_SEFM_OP_RELEASE_GRAB_SCROLL: u32 = 817;
-/// The tab button p0 checked (i0 = 0: `Check`, 1: `CheckDirect`).
-pub const EE_SCREENS_SEFM_OP_TAB_CHECK: u32 = 818;
 /// p0 dereferenced as an event (i0 = 0), a texture (1), a bitmap (2), an action (3) or the edge scroll (4).
 pub const EE_SCREENS_SEFM_OP_DEREFERENCE: u32 = 819;
 /// p0 deleted as a control (i0 = 0), a tab group (1), the poll (2) or the full background (3).
@@ -206,8 +190,6 @@ pub const EE_SCREENS_SEFM_OP_DRAW_FULL: u32 = 843;
 pub const EE_SCREENS_SEFM_OP_DRAW_PANEL: u32 = 844;
 /// -> the key i0 (`KEY_*`): 1 just pressed, 2 held (its value).
 pub const EE_SCREENS_SEFM_OP_KEY: u32 = 845;
-/// The form's control i0 fires its button-up event (if there is one).
-pub const EE_SCREENS_SEFM_OP_FIRE: u32 = 846;
 /// The terrain's grid mode stepped (backwards with i0 = 1).
 pub const EE_SCREENS_SEFM_OP_GRID: u32 = 847;
 /// -> the player tab p0's player count / the combo box p0's selection set to i0.
@@ -283,28 +265,6 @@ pub const EE_SCREENS_SEFM_KEY_CONTROL: i32 = 21;
 pub const EE_SCREENS_SEFM_KEY_NONE: i32 = 22;
 pub const EE_SCREENS_SEFM_KEY_COUNT: i32 = 23;
 
-/// A button the form makes from its button texture (`EE_SCREENS_SEFM_OP_BUTTON`): a tab button (`EEUIFSEMainButton`,
-/// kind 0: id, flag, tab, checked; the normal and pressed corners, `rect`'s top left its location) or a plain
-/// button (`UIButton`, kind 1: the normal and pressed sources 32 x 32 stretched over `dest`, the control `rect`, its
-/// button-up event a screen event of code `event` or, with `object`, an `EESEERust` of kind `event` over it); help
-/// string `help`, control index `index`, added to group 0.
-#[derive(Clone, Copy, Debug, Default, PartialEq)]
-pub struct EeScreensSefmButton {
-    pub kind: u32,
-    pub id: u32,
-    pub index: u32,
-    pub help: u32,
-    pub flag: u32,
-    pub tab: i32,
-    pub checked: u32,
-    pub event: u32,
-    pub object: usize,
-    pub normal: [f32; 2],
-    pub pressed: [f32; 2],
-    pub dest: [f32; 4],
-    pub rect: [f32; 4],
-}
-
 /// The trigger-only save event's kind (`EESEERust`: Ctrl+S runs `EE_SCREENS_SEFM_SAVE_TRIGGERS`).
 pub const EE_SCREENS_SEE_SAVE_TRIGGERS_ONLY: u32 = 17;
 
@@ -370,11 +330,47 @@ pub const TOOLBAR_BUTTONS: [ToolbarButton; 6] = [
     tool(0xf, 0x336, [0x80, 0xc4], [0xa0, 0xc4], 0x213f),
 ];
 
-const TOOLBAR_LOAD: u32 = 10;
-const TOOLBAR_SAVE: u32 = 11;
-const TOOLBAR_QUICK_LOAD: u32 = 12;
-const TOOLBAR_QUICK_SAVE: u32 = 13;
-const TOOLBAR_TEST: u32 = 14;
+pub(crate) const TOOLBAR_QUICK_LOAD: u32 = 12;
+pub(crate) const TOOLBAR_QUICK_SAVE: u32 = 13;
+pub(crate) const TOOLBAR_ROWS: u32 = EDITOR_TABS.len() as u32 + TOOLBAR_BUTTONS.len() as u32 + 2;
+pub(crate) const CIV_LEFT: u32 = 307;
+pub(crate) const TAB_BASE: u32 = 220;
+pub(crate) const HIDE_UI: u32 = crate::screens::editor_ids::EE_SCREENS_SE_SCENARIO_EDITOR_HIDE_UI_CHECK_BOX as u32;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum ToolbarRow {
+    Tab(usize),
+    CivBuilder,
+    Button(usize),
+    HideUi,
+}
+
+impl ToolbarRow {
+    pub(crate) fn at(start: u32, index: u32) -> Option<Self> {
+        let offset = index.checked_sub(start)? as usize;
+        let tabs = EDITOR_TABS.len();
+        Some(match offset {
+            i if i < tabs => Self::Tab(i),
+            i if i == tabs => Self::CivBuilder,
+            i if i < tabs + 1 + TOOLBAR_BUTTONS.len() => Self::Button(i - tabs - 1),
+            i if i == tabs + 1 + TOOLBAR_BUTTONS.len() => Self::HideUi,
+            _ => return None,
+        })
+    }
+
+    pub(crate) fn id(self) -> u32 {
+        match self {
+            Self::Tab(i) => TAB_BASE + i as u32,
+            Self::CivBuilder => CIV_BUILDER_ID,
+            Self::Button(i) => TOOLBAR_BUTTONS[i].id,
+            Self::HideUi => HIDE_UI,
+        }
+    }
+
+    pub(crate) fn visible(self, state: &EditorModel) -> bool {
+        self != Self::HideUi || state.current_tab == 4
+    }
+}
 
 /// The mini map's size and the screen height (0x444f88, 0x44507c).
 const MINI_MAP_SIZE: f32 = 169.84;
@@ -399,11 +395,8 @@ pub(crate) fn panel() -> [f32; 4] {
     [PANEL[0], PANEL[1], editor_width() - 1.0, PANEL[3]]
 }
 /// The civilization builder's button's id and help string, its normal and pressed sources.
-const CIV_BUILDER_ID: u32 = 17;
+pub(crate) const CIV_BUILDER_ID: u32 = 17;
 pub const EE_SCREENS_SEFM_IDS_CIVILIZATION_BUILDER_TOOL: u32 = 8537;
-/// The quick load and save events' `EESEERust` kinds (`kSEEQuickLoad`, `kSEEQuickSave`).
-const SEE_QUICK_LOAD: u32 = 3;
-const SEE_QUICK_SAVE: u32 = 4;
 /// What `EE_SCREENS_SEFM_OP_DEREFERENCE` releases.
 const DEREF_EVENT: i32 = 0;
 const DEREF_TEXTURE: i32 = 1;
@@ -441,11 +434,20 @@ fn ge(r: [f32; 4]) -> GeRectangle {
     GeRectangle { left: r[0], top: r[1], right: r[2], bottom: r[3] }
 }
 
+/// The main form can defer its first tab until the UI thread has installed it.
+/// Keyboard shortcuts share the toolbar commands with the iced actions.
+pub trait EditorFormHost: SeplHost {
+    fn post_initial_tab(&mut self, tab: &EditorTab) -> bool;
+    fn quick_file(&mut self, save: bool);
+}
+
 /// The editor form.
 pub struct EditorForm {
     /// the C++ `EEUIFScenarioEditor`
     shell: usize,
     handles: [AtomicUsize; HANDLE_SLOTS],
+    /// The form owns one quick-save file action, shared by Quick Save and Quick Load.
+    pub(crate) quick_action: AtomicUsize,
     pub(crate) model: SharedEditorModel,
     /// the selected units' ids (`mSelectedUnits`, in its order)
     selected: Mutex<Vec<u32>>,
@@ -456,6 +458,7 @@ impl EditorForm {
         EditorForm {
             shell,
             model: SharedEditorModel::default(),
+            quick_action: AtomicUsize::default(),
             handles: core::array::from_fn(|_| AtomicUsize::new(0)),
             selected: Mutex::new(Vec::new()),
         }
@@ -536,7 +539,7 @@ impl EditorForm {
 
     /// The constructor's controls and events (after `SetRectangle`; the civilization and the music name are the
     /// shell's), the map tab checked last.
-    pub fn build<H: SeplHost + ?Sized>(&self, h: &mut H) {
+    pub fn build<H: EditorFormHost + ?Sized>(&self, h: &mut H) {
         let mut index: u32 = 0;
         let mut basics = [0usize; 5];
         op(h, EE_SCREENS_SEFM_OP_BASICS, [basics.as_mut_ptr() as usize, self.shell, 0], [0; 4], [0.0; 4]);
@@ -586,13 +589,13 @@ impl EditorForm {
         index += 1;
 
         self.create_panels(h, &mut index);
-        self.create_tab_buttons(h, &mut index);
-        self.create_toolbar_buttons(h, &mut index);
-
-        let hide = make(h, EE_SCREENS_SEFM_OP_HIDE_UI, [self.shell, 0], [index as i32, 0, 0, 0], [0.0; 4]);
-        self.set(EE_SCREENS_SEFM_HIDE_UI, hide);
-        index += 1;
-        let _ = index;
+        self.quick_action.store(make(h, EE_SCREENS_SEFM_OP_QUICK_ACTION, [0, 0], [0; 4], [0.0; 4]), Ordering::Relaxed);
+        {
+            let mut state = self.model();
+            state.toolbar_start = Some(index);
+            state.entity_group = EDITOR_TABS[0].flag;
+            state.current_tab = 0;
+        }
         op(h, EE_SCREENS_SEFM_OP_GROUP_ENABLE, [0, self.shell, 0], [GROUP_FORM, 1, 0, 0], [0.0; 4]);
 
         self.create_camera_keys(h);
@@ -605,8 +608,9 @@ impl EditorForm {
             state.cargo_units = 0;
             state.exit_after_save = false;
         }
-        let map_button = self.get(EE_SCREENS_SEFM_TAB_BUTTON);
-        op(h, EE_SCREENS_SEFM_OP_TAB_CHECK, [map_button, 0, 0], [0; 4], [0.0; 4]);
+        if !h.post_initial_tab(&EDITOR_TABS[0]) {
+            self.select_tab(h, EDITOR_TABS[0].flag, 0);
+        }
     }
 
     fn screen_event<H: SeplHost + ?Sized>(h: &mut H, code: u32) -> usize {
@@ -696,105 +700,6 @@ impl EditorForm {
         }
     }
 
-    /// `CreateTabButtons`: the seven tab buttons along the bottom, the civilization builder's button after them.
-    fn create_tab_buttons<H: SeplHost + ?Sized>(&self, h: &mut H, index: &mut u32) {
-        for (i, t) in EDITOR_TABS.iter().enumerate() {
-            let b = EeScreensSefmButton {
-                kind: 0,
-                id: 220 + i as u32,
-                index: *index,
-                help: t.help,
-                flag: t.flag,
-                tab: i as i32,
-                checked: u32::from(i == 0),
-                normal: t.normal,
-                pressed: t.pressed,
-                rect: [t.order as f32 * 44.0, 735.0, 0.0, 0.0],
-                ..Default::default()
-            };
-            let c = make(
-                h,
-                EE_SCREENS_SEFM_OP_BUTTON,
-                [self.shell, &b as *const EeScreensSefmButton as usize],
-                [0; 4],
-                [0.0; 4],
-            );
-            self.set(EE_SCREENS_SEFM_TAB_BUTTON + i as u32, c);
-            *index += 1;
-        }
-        {
-            let mut state = self.model();
-            state.entity_group = EDITOR_TABS[0].flag;
-            state.current_tab = 0;
-        }
-        let x = rect(h, self.get(EE_SCREENS_SEFM_TAB_BUTTON + 6))[2] + 12.0;
-        let dest = [x, 735.0, x + 32.0 - 1.0, 735.0 + 32.0 - 1.0];
-        let b = EeScreensSefmButton {
-            kind: 1,
-            id: CIV_BUILDER_ID,
-            index: *index,
-            help: EE_SCREENS_SEFM_IDS_CIVILIZATION_BUILDER_TOOL,
-            event: crate::screens::scenario_editor::EE_SCREENS_SE_OPEN_CIV_BUILDER,
-            normal: [192.0, 116.0],
-            pressed: [224.0, 116.0],
-            dest,
-            rect: dest,
-            ..Default::default()
-        };
-        let c = make(
-            h,
-            EE_SCREENS_SEFM_OP_BUTTON,
-            [self.shell, &b as *const EeScreensSefmButton as usize],
-            [0; 4],
-            [0.0; 4],
-        );
-        self.set(EE_SCREENS_SEFM_CIV_BUILDER, c);
-        *index += 1;
-    }
-
-    /// `CreateToolbarButtons`: the six tool bar buttons and their events; the quick buttons share one action.
-    fn create_toolbar_buttons<H: SeplHost + ?Sized>(&self, h: &mut H, index: &mut u32) {
-        use crate::screens::scenario_editor::*;
-        let quick = make(h, EE_SCREENS_SEFM_OP_QUICK_ACTION, [0, 0], [0; 4], [0.0; 4]);
-        for t in &TOOLBAR_BUTTONS {
-            let (x, y) = (t.x as f32, t.y as f32);
-            let dest = [x, y, (t.x + 31) as f32, (t.y + 31) as f32];
-            let (event, object, slot) = match t.id {
-                TOOLBAR_LOAD => (EE_SCREENS_SE_LOAD_SCENARIO, 0, EE_SCREENS_SEFM_LOAD_BUTTON),
-                TOOLBAR_SAVE => (EE_SCREENS_SE_SAVE_SCENARIO, 0, EE_SCREENS_SEFM_SAVE_BUTTON),
-                TOOLBAR_QUICK_LOAD => (SEE_QUICK_LOAD, quick, EE_SCREENS_SEFM_QUICK_LOAD_BUTTON),
-                TOOLBAR_QUICK_SAVE => (SEE_QUICK_SAVE, quick, EE_SCREENS_SEFM_QUICK_SAVE_BUTTON),
-                TOOLBAR_TEST => (EE_SCREENS_SE_TEST_SCENARIO, 0, EE_SCREENS_SEFM_TEST_BUTTON),
-                // 15, the exit (the original's other ids are none of the table's)
-                _ => (EE_SCREENS_SE_EXIT_SCENARIO, 0, EE_SCREENS_SEFM_EXIT_BUTTON),
-            };
-            let b = EeScreensSefmButton {
-                kind: 1,
-                id: t.id,
-                index: *index,
-                help: t.help,
-                event,
-                object,
-                normal: [t.normal[0] as f32, t.normal[1] as f32],
-                pressed: [t.pressed[0] as f32, t.pressed[1] as f32],
-                dest,
-                // `GERectangle(GE2DPoint(left, top), 32, 32)`
-                rect: [x, y, x + (32.0 - 1.0), y + (32.0 - 1.0)],
-                ..Default::default()
-            };
-            let c = make(
-                h,
-                EE_SCREENS_SEFM_OP_BUTTON,
-                [self.shell, &b as *const EeScreensSefmButton as usize],
-                [0; 4],
-                [0.0; 4],
-            );
-            self.set(slot, c);
-            *index += 1;
-        }
-        op(h, EE_SCREENS_SEFM_OP_DEREFERENCE, [quick, 0, 0], [DEREF_ACTION, 0, 0, 0], [0.0; 4]);
-    }
-
     /// The destructor's releases and deletes, in the original's order.
     pub fn destroy<H: SeplHost + ?Sized>(&self, h: &mut H) {
         let deref = |h: &mut H, p: usize, kind: i32| {
@@ -818,28 +723,16 @@ impl EditorForm {
             deref(h, self.get(slot), kind);
         }
         for i in 0..7 {
-            delete(h, self.get(EE_SCREENS_SEFM_TAB_BUTTON + i), 0);
             delete(h, self.get(EE_SCREENS_SEFM_GROUP + i), 1);
         }
+        deref(h, self.quick_action.swap(0, Ordering::Relaxed), DEREF_ACTION);
         deref(h, self.get(EE_SCREENS_SEFM_BUTTON_TEXTURE), DEREF_TEXTURE);
         delete(h, self.get(EE_SCREENS_SEFM_MINI_MAP), 0);
         delete(h, self.get(EE_SCREENS_SEFM_POLL), 2);
         delete(h, self.get(EE_SCREENS_SEFM_UNDO), 0);
         delete(h, self.get(EE_SCREENS_SEFM_REDO), 0);
         delete(h, self.get(EE_SCREENS_SEFM_FULL_BACKGROUND), 3);
-        for slot in [
-            EE_SCREENS_SEFM_LOAD_TEXT,
-            EE_SCREENS_SEFM_LOAD_BUTTON,
-            EE_SCREENS_SEFM_TEST_BUTTON,
-            EE_SCREENS_SEFM_SAVE_BUTTON,
-            EE_SCREENS_SEFM_EXIT_BUTTON,
-            EE_SCREENS_SEFM_QUICK_SAVE_BUTTON,
-            EE_SCREENS_SEFM_QUICK_LOAD_BUTTON,
-            EE_SCREENS_SEFM_CIV_BUILDER,
-            EE_SCREENS_SEFM_HIDE_UI,
-            EE_SCREENS_SEFM_PLAYER_COMBO,
-            EE_SCREENS_SEFM_HELP_LABEL,
-        ] {
+        for slot in [EE_SCREENS_SEFM_LOAD_TEXT, EE_SCREENS_SEFM_PLAYER_COMBO, EE_SCREENS_SEFM_HELP_LABEL] {
             delete(h, self.get(slot), 0);
         }
         deref(h, self.get(EE_SCREENS_SEFM_ZOOM_IN_EVENT), DEREF_EVENT);
@@ -872,7 +765,13 @@ impl EditorForm {
             self.enter_full_view(h);
         }
         self.leave_tab(h);
-        self.model().current_tab = tab;
+        {
+            let mut state = self.model();
+            state.current_tab = tab;
+            if tab == 4 {
+                state.viewport.enter_triggers(editor_width());
+            }
+        }
         op(h, EE_SCREENS_SEFM_OP_GROUP_ENABLE, [0, self.shell, 0], [flag as i32, 1, 0, 0], [0.0; 4]);
         self.model().enable_group(flag);
         self.group_call(h, EE_SCREENS_SEFM_GROUP_ENTER, [0.0; 4]);
@@ -898,7 +797,7 @@ impl EditorForm {
     /// `ExitEditor(test)`: back on the map tab, the load thread asked to test the scenario (from the editor or the
     /// game) or to quit; the form suspended.
     pub fn exit_editor<H: SeplHost + ?Sized>(&self, h: &mut H, test: bool) {
-        op(h, EE_SCREENS_SEFM_OP_TAB_CHECK, [self.get(EE_SCREENS_SEFM_TAB_BUTTON), 0, 0], [1, 0, 0, 0], [0.0; 4]);
+        self.select_tab(h, EDITOR_TABS[0].flag, 0);
         self.model().switching = true;
         let post = if test {
             if op(h, EE_SCREENS_SEFM_OP_TEST_PREPARE, [0; 3], [1, 0, 0, 0], [0.0; 4]) != 0 {
@@ -1049,7 +948,7 @@ impl EditorForm {
     /// `UpdateKeyboard` before the form's own: `;` quick saves, `/` quick loads, T / Shift+T step the grid, 1-8 and
     /// Alt+1-8 pick a player while the player combo box is shown; else the group's keys. Returns whether the form's
     /// own runs (nothing handled, not suspended).
-    pub fn update_keyboard<H: SeplHost + ?Sized>(&self, h: &mut H) -> bool {
+    pub fn update_keyboard<H: EditorFormHost + ?Sized>(&self, h: &mut H) -> bool {
         if self.model().suspended {
             return false;
         }
@@ -1057,11 +956,11 @@ impl EditorForm {
         let mut handled = false;
         if !captured(h) {
             if Self::key(h, EE_SCREENS_SEFM_KEY_SEMICOLON) & 1 != 0 {
-                op(h, EE_SCREENS_SEFM_OP_FIRE, [0, self.shell, 0], [13, 0, 0, 0], [0.0; 4]);
+                h.quick_file(true);
                 handled = true;
             }
             if Self::key(h, EE_SCREENS_SEFM_KEY_SLASH) & 1 != 0 {
-                op(h, EE_SCREENS_SEFM_OP_FIRE, [0, self.shell, 0], [12, 0, 0, 0], [0.0; 4]);
+                h.quick_file(false);
                 handled = true;
             }
             if Self::key(h, EE_SCREENS_SEFM_KEY_T) & 1 != 0 {

@@ -159,7 +159,8 @@ pub type SeeEventRef = std::sync::Arc<std::sync::Mutex<Option<SeeKind>>>;
 #[derive(Clone, Debug, PartialEq)]
 pub enum SeeKind {
     /// the views posted unchecked and checked (the original's +0x0c and +0x1c rectangles): all zero when made,
-    /// set by the trigger tab's `Enter` (`ee_screens_see_hide_ui_views`)
+    /// Historical host replay of the retired Hide UI checkbox.
+    #[cfg(test)]
     HideUi {
         unchecked: [f32; 4],
         checked: [f32; 4],
@@ -247,6 +248,7 @@ impl SeeKind {
     /// The event of `kind` (`object`: the quick save/load action, referenced); None for an unknown kind.
     pub fn new<H: SeeHost + ?Sized>(h: &mut H, kind: u32, object: usize) -> Option<SeeKind> {
         Some(match kind {
+            #[cfg(test)]
             EE_SCREENS_SEE_HIDE_UI => SeeKind::HideUi { unchecked: [0.0; 4], checked: [0.0; 4] },
             EE_SCREENS_SEE_CHANGE_VIEWPORT => SeeKind::ChangeViewport { rectangle: [0.0; 4], hidden: false },
             EE_SCREENS_SEE_SLIDER_CHANGE => {
@@ -341,6 +343,7 @@ impl SeeKind {
     }
 
     /// The hide-UI event's two views (`EESETriggerScreen::Enter`: the original's inline `SetRectangles`).
+    #[cfg(test)]
     pub fn set_hide_ui_views(&mut self, to_unchecked: [f32; 4], to_checked: [f32; 4]) {
         if let SeeKind::HideUi { unchecked, checked } = self {
             *unchecked = to_unchecked;
@@ -356,6 +359,7 @@ impl SeeKind {
     /// `ProcessEvent(form, entity)` (only the area/object radios read the form: the editor's).
     pub fn process_in<H: SeeHost + ?Sized>(&self, h: &mut H, form: usize, entity: usize) -> i32 {
         match self {
+            #[cfg(test)]
             SeeKind::HideUi { unchecked, checked } => {
                 let is_checked = call(h, EE_SCREENS_SEE_OP_CHECKED, entity, [0; 2], [0.0; 4]) != 0;
                 let rectangle = if is_checked { *checked } else { *unchecked };

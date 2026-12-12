@@ -46,6 +46,9 @@ pub(crate) struct EditorModel {
     pub map: std::sync::Arc<crate::screens::editor_map::MapDraft>,
     pub map_elevation: Option<crate::screens::editor_map::MapElevation>,
     pub map_mode: crate::screens::editor_map::MapMode,
+    /// The last fifteen logical rows belong to the tab strip, toolbar and Hide UI toggle.
+    pub toolbar_start: Option<u32>,
+    pub viewport: EditorViewport,
     pub current_tab: usize,
     pub entity_group: u32,
     pub cargo_units: isize,
@@ -68,6 +71,30 @@ pub(crate) struct EditorModel {
     pub trigger_toolbar: crate::screens::editor_tscreen::TriggerToolbar,
     pub trigger_area: crate::screens::editor_area::TriggerArea,
     pub panel: [f32; 4],
+}
+
+/// Hide UI changes the viewport asynchronously. Keep the requested state separate from
+/// the applied state so a second click before delivery reverses the first request.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub(crate) struct EditorViewport {
+    pub hide_requested: bool,
+    width: Option<f32>,
+}
+
+impl EditorViewport {
+    pub(crate) fn enter_triggers(&mut self, width: f32) {
+        self.width = Some(width);
+        self.hide_requested = false;
+    }
+
+    pub(crate) fn request(&mut self, hide: bool) -> Option<[f32; 4]> {
+        if self.hide_requested == hide {
+            return None;
+        }
+        self.hide_requested = hide;
+        // Scripts can activate Hide UI before the trigger tab first supplies its views.
+        Some(self.width.map_or([0.0; 4], |width| [0.0, 0.0, width, if hide { 606.0 } else { 447.0 }]))
+    }
 }
 
 impl EditorModel {

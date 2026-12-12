@@ -312,7 +312,8 @@ pub fn step(w: &[String]) -> Step {
     let w1 = w.get(1).map_or("", |s| s.as_str());
     let code: Code = match c {
         "tab" => Box::new(|_: &mut Vec<String>| {
-            x::shell_op(x::slot(19 + l(1) as u32), crate::screens::shells_editor::EE_SCREENS_SKOP_CHECK_DIRECT, 0, 0);
+            #[cfg(not(test))]
+            crate::screens::editor_form_ffi::select_tab(l(1) as u32);
         }),
         "blank" => Box::new(|_: &mut Vec<String>| {
             #[cfg(not(test))]
@@ -546,6 +547,10 @@ pub fn step(w: &[String]) -> Step {
             #[cfg(not(test))]
             {
                 use crate::screens::editor_trigger::{ClauseEdit, TriggerFlag};
+                if x::toolbar_row(w1) == Some(crate::screens::editor_form::ToolbarRow::HideUi) {
+                    crate::screens::editor_form_ffi::show_panels(l(2) != 0);
+                    return;
+                }
                 if let Some(slot) = match (w1, strtoul_0(w1)) {
                     ("%126", _) | (_, 0x9cc) => Some(0),
                     ("%127", _) | (_, 0x9cd) => Some(1),
@@ -575,9 +580,8 @@ pub fn step(w: &[String]) -> Step {
             out.push(format!("  view {} hidden={}", rect_text(r), (x::slot(52) != 0) as i32));
         }),
         "click" => Box::new(|_: &mut Vec<String>| {
-            // click quicksave
-            let button = x::slot(31); // kSlotQuickSaveButton
-            x::process_event(x::trigger_event(button, x::TRIGGER_BUTTON_UP), button);
+            #[cfg(not(test))]
+            crate::screens::editor_form_ffi::quick_file(true);
         }),
         "editorsave" => Box::new(|out: &mut Vec<String>| {
             // the editor's own quick save file (EEQuickSave + the scenario extension)
@@ -738,6 +742,13 @@ pub fn step(w: &[String]) -> Step {
         "ui" => Box::new(|out: &mut Vec<String>| d::controls_digest(w1 == "c", out)),
         "combo" | "slider" | "radio" => Box::new(|_: &mut Vec<String>| {
             if c == "radio" {
+                #[cfg(not(test))]
+                if let Some(crate::screens::editor_form::ToolbarRow::Tab(tab)) = x::toolbar_row(w1) {
+                    if x::editor_snapshot().current_tab != tab {
+                        crate::screens::editor_form_ffi::select_tab(tab as u32);
+                    }
+                    return;
+                }
                 if let Some(page) = trigger_radio(w1) {
                     if x::editor_snapshot().trigger_screen != Some(page as usize) {
                         x::trigger_call(
@@ -807,6 +818,10 @@ pub fn step(w: &[String]) -> Step {
         "controls" => Box::new(|out: &mut Vec<String>| {
             // controls ID...: editor controls' display modes (and a label's first line)
             for word in &w[1..] {
+                if let Some(row) = x::toolbar_row(word) {
+                    out.push(format!("  {word} mode={}", u8::from(row.visible(&x::editor_snapshot()))));
+                    continue;
+                }
                 if let Some(row) = x::terrain_row(word) {
                     use crate::screens::editor_terrain::TerrainRow;
                     let mut line =

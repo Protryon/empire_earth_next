@@ -15,7 +15,6 @@ use ee_ui::buttonobj::EeUiButtonCall;
 use ee_ui::controlobj::EeUiControlCall;
 use ee_ui::direct::{self, Cpp};
 use ee_ui::formobj::EeUiFormCall;
-use ee_ui::obj::EeUiOp;
 
 use crate::screens::editor_area::*;
 use crate::screens::editor_calls as calls;
@@ -356,44 +355,26 @@ pub(crate) fn font_height(font: *mut c_void) -> i32 {
 
 /// The trigger tab's statements (`EE_SCREENS_SETSX_*`, 400..).
 pub(crate) fn setsx(op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [f32; 4]) -> i32 {
-    let (c, form) = (p[0] as Cpp, p[0] as Cpp);
-    // SAFETY: (every arm) the statement's contract: live controls and objects, p2 an out word where named
-    unsafe {
-        match op {
-            EE_SCREENS_SETSX_CONTROL_BY_ID => {
-                found(p[2], direct::form_call(form, EeUiFormCall::ControlById, i[0] as u32 as isize, 0) as usize);
-            }
-            EE_SCREENS_SETSX_SET_DISPLAY => {
-                direct::control_virtual(c, EeUiOp::SetDisplayMode, i[0] as u32 as isize, 0, &mut [0.0; 4]);
-            }
-            EE_SCREENS_SETSX_SET_GAME_VIEW => {
-                calls::sefm_call(editor(), EE_SCREENS_SEFM_SET_GAME_VIEW, 0, 0, f.as_ptr());
-            }
-            EE_SCREENS_SETSX_GAME_VIEW_RECT => Ffi.set_game_view(f[0], f[1], f[2], f[3]),
-            EE_SCREENS_SETSX_CHECKED_EVENT => {
-                // (kControlTriggerChecked)
-                let e = direct::control_call(c, EeUiControlCall::TriggerEvent, 1001, 0);
-                found(p[2], e as usize);
-            }
-            EE_SCREENS_SETSX_SET_CHECKED => {
-                direct::button_call(c, EeUiButtonCall::CheckSetChecked, 1, 0);
-            }
-            EE_SCREENS_SETSX_CLEAR_529066 => crate::gamecpp::globals::set!(gB529066, false),
-            EE_SCREENS_SETSX_CLEAR_FOLLOWING => crate::gamecpp::globals::set!(gCameraFollowing, false),
-            EE_SCREENS_SETSX_CLEAR_529068 => crate::gamecpp::globals::set!(gB529068, false),
-            EE_SCREENS_SETSX_MINIMAP => return !minimap().is_null() as i32,
-            EE_SCREENS_SETSX_MINIMAP_REFRESH => crate::gamecpp::minimap::refresh_view(minimap()),
-            EE_SCREENS_SETSX_REDRAW_ALL => redraw_all(),
-            EE_SCREENS_SETSX_ALL_DIRTY => {
-                let m = ui_manager();
-                let current = direct::manager_call(m, ee_ui::managerobj::EeUiManagerCall::CurrentForm, 0, 0, 0);
-                direct::form_call(current as Cpp, EeUiFormCall::SetAllControlsDirty, 0, 0);
-            }
-            EE_SCREENS_SETSX_WAS_UI_HIDDEN => {
-                return (calls::sefm_get(editor(), EE_SCREENS_SEFM_WAS_UI_HIDDEN) != 0) as i32;
-            }
-            _ => return crate::screens::editor_shells::setsx(op, p, i, f).unwrap_or(0),
+    match op {
+        EE_SCREENS_SETSX_SET_GAME_VIEW => {
+            calls::sefm_call(editor(), EE_SCREENS_SEFM_SET_GAME_VIEW, 0, 0, f.as_ptr());
         }
+        EE_SCREENS_SETSX_GAME_VIEW_RECT => Ffi.set_game_view(f[0], f[1], f[2], f[3]),
+        EE_SCREENS_SETSX_CLEAR_529066 => crate::gamecpp::globals::set!(gB529066, false),
+        EE_SCREENS_SETSX_CLEAR_FOLLOWING => crate::gamecpp::globals::set!(gCameraFollowing, false),
+        EE_SCREENS_SETSX_CLEAR_529068 => crate::gamecpp::globals::set!(gB529068, false),
+        EE_SCREENS_SETSX_MINIMAP => return !minimap().is_null() as i32,
+        EE_SCREENS_SETSX_MINIMAP_REFRESH => crate::gamecpp::minimap::refresh_view(minimap()),
+        EE_SCREENS_SETSX_REDRAW_ALL => redraw_all(),
+        EE_SCREENS_SETSX_ALL_DIRTY => {
+            let m = ui_manager();
+            let current = direct::manager_call(m, ee_ui::managerobj::EeUiManagerCall::CurrentForm, 0, 0, 0);
+            direct::form_call(current as Cpp, EeUiFormCall::SetAllControlsDirty, 0, 0);
+        }
+        EE_SCREENS_SETSX_WAS_UI_HIDDEN => {
+            return (calls::sefm_get(editor(), EE_SCREENS_SEFM_WAS_UI_HIDDEN) != 0) as i32;
+        }
+        _ => return crate::screens::editor_shells::setsx(op, p, i, f).unwrap_or(0),
     }
     0
 }

@@ -142,7 +142,6 @@ pub(crate) fn answer(op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [f32; 4])
             EE_SCREENS_SEFMX_BG_COLOR => direct::control_set_bg(c, true, [f[0], f[1], f[2], 0.0]),
             EE_SCREENS_SEFMX_ALWAYS_DIRTY => fields(c, |r| r.mAlwaysDirty = true),
             EE_SCREENS_SEFMX_STRING_ID => fields(c, |r| r.mStringTableID = i[0] as u32),
-            EE_SCREENS_SEFMX_HIDE_UI_HELP => fields(c, |r| r.mStringTableID = ee_base::string_ids::IDS_HIDE_UI as u32),
             EE_SCREENS_SEFMX_SET_TRIGGER => {
                 direct::control_call(c, EeUiControlCall::SetTrigger, i[0] as u32 as isize, p[2] as isize);
             }
@@ -152,21 +151,6 @@ pub(crate) fn answer(op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [f32; 4])
             }
             EE_SCREENS_SEFMX_LABEL_FIT => {
                 direct::label_call(c, L::SetFitRectToText, 1, 0);
-            }
-            EE_SCREENS_SEFMX_CHECK_SET => {
-                direct::button_call(c, B::CheckSetChecked, 1, 0);
-            }
-            EE_SCREENS_SEFMX_RADIO_CHECK => radio_check(c),
-            EE_SCREENS_SEFMX_CHECK_DIRECT => {
-                use crate::screens::shells_editor::EE_SCREENS_SKOP_CHECK_DIRECT;
-                // SAFETY: no floats
-                crate::screens::shells_ffi::ee_screens_shell_op_at(
-                    cptr::<c_void>(p[0]),
-                    EE_SCREENS_SKOP_CHECK_DIRECT,
-                    0,
-                    0,
-                    core::ptr::null_mut(),
-                );
             }
             EE_SCREENS_SEFMX_FORM_OPEN => {
                 form_base(form, ee_ui::formobj::EeUiFormSlot::Open);
@@ -214,13 +198,6 @@ pub(crate) fn answer(op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [f32; 4])
             }
             EE_SCREENS_SEFMX_FORM_MIDDLE_UNPRESSED => {
                 direct::form_call(form, EeUiFormCall::SetEvent, 6, p[0] as isize);
-            }
-            EE_SCREENS_SEFMX_FORM_SCREEN => {
-                return Some(direct::manager_call(direct::manager_of(form), EeUiManagerCall::Screen, 0, 0, 0) as i32);
-            }
-            EE_SCREENS_SEFMX_FORM_BUTTON_TEXTURE => {
-                let editor = crate::screens::editor_form_ffi::editor_rust() as usize;
-                return Some(out(i, crate::screens::editor_calls::sefm_get(editor, EE_SCREENS_SEFM_BUTTON_TEXTURE)));
             }
             EE_SCREENS_SEFMX_MOUSE_X | EE_SCREENS_SEFMX_MOUSE_Y => {
                 // `GetMouseLocation()`: the form's point (x, y)
@@ -558,17 +535,6 @@ fn objects(op: u32, p: [usize; 3], i: &mut [i32; 4], f: &[f32; 4]) -> Option<i32
                 return Some(out(i, g as usize));
             }
             // ---- the form's drawing, the mouse
-            EE_SCREENS_SEFMX_BITMAP_STRETCH => {
-                // `ComputeStretchedCoordsAndScale(dest, dest, source, i0)` of the eight floats at p2
-                // SAFETY: the eight floats
-                let r = { &*(p[2] as *const [f32; 8]) };
-                let (dest, source) = (ge_rect(&r[0..4]), ge_rect(&r[4..8]));
-                // SAFETY: the live bitmap's Rust object
-                {
-                    let b = ee_render::ge::cppobj::counted::<ee_render::ge::bmpobj::EeGeBitmap>(p[0]);
-                    ee_render::ge::bmpobj::ee_ge_bmp_stretch(b, &dest, &dest, &source, i[0] as u32);
-                }
-            }
             EE_SCREENS_SEFMX_DRAW_PANEL => {
                 // `UIForm::DrawBackground(p0, GERectangle(f0..f3), GERectangle(0, 0, 256, 256), the rectangle at p2)`
                 if let Some(o) = direct::form(p[1] as Cpp) {
