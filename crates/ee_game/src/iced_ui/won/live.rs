@@ -277,6 +277,10 @@ impl won_internet::WonInternetHost for LiveWonInternetHost {
         ee_won_lobby::lanview::internet_restrictions()
     }
 
+    fn reply_target(&mut self) -> Option<ee_won_lobby::lanview::WhisperTarget> {
+        ee_won_lobby::lanview::reply_target()
+    }
+
     fn chat_log(&mut self) -> Vec<won_internet::WonChatEntry> {
         use ee_won_lobby::lanview::InternetChatChannel::*;
         use won_internet::ChatChannel;
@@ -517,6 +521,7 @@ pub(in super::super) fn dispatch_won_internet_action(action: won_internet::Actio
             target.user_id,
             ee_won_lobby::lanview::InternetPlayerAction::Ignore(ignored),
         ),
+        won_internet::Action::Reply { target, text } => ee_won_lobby::lanview::reply_to_whisper(&target, &text),
         won_internet::Action::SendRoomChat(text) => ee_won_lobby::lanview::internet_send_chat(&text, None),
         won_internet::Action::SendWhisper { target, text } => {
             ee_won_lobby::lanview::internet_send_chat(&text, Some(&target))

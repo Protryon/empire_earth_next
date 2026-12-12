@@ -961,3 +961,44 @@ fn only_the_current_host_can_answer_each_request_once_for_the_same_client() {
     assert_eq!(made(Op::ConnAccept), [[44, 6, 0x4007, 1, 0], [44, 6, 0x4007, 0, 0]]);
     lg.release_all();
 }
+
+#[test]
+fn replies_use_only_the_last_incoming_whisper_until_a_room_or_account_change() {
+    use std::cell::Cell;
+    use std::rc::Rc;
+    let peer = Rc::new(Cell::new(8));
+    let lg = with_script(Box::new({
+        let peer = peer.clone();
+        move |op, v| match op {
+            Op::ServerNum if v[1] == S_CONNECTION => 44,
+            Op::ServerNum if v[1] == S_MY_CLIENT => 7,
+            Op::ClientNum if v[1] == C_ID => 0x4000 + v[0],
+            Op::ClientNum if v[1] == C_WON_ID => 50 + v[0],
+            Op::ServerClient if v[1] == 0x4008 => peer.get(),
+            Op::ServerClient if v[1] == 0x4009 => 9,
+            _ => 0,
+        }
+    }));
+    lg.current.set(1);
+    lg.set_chat_room(2);
+    let incoming = |from| lg.record_chat(4, 4, from, Some(7), "Hi".into(), |c| c.to_string());
+    incoming(8);
+    let target = lg.reply_target().unwrap();
+    assert_eq!(target.name, "8");
+    assert_eq!(target.user_id, 58);
+    lg.record_chat(4, 4, 7, Some(9), "elsewhere".into(), |c| c.to_string());
+    lg.record_chat(5, 0, 9, None, "public".into(), |c| c.to_string());
+    lg.reply_to_whisper(&target, "private");
+    peer.set(10);
+    lg.reply_to_whisper(&target, "client id reused");
+    peer.set(8);
+    incoming(9);
+    lg.reply_to_whisper(&target, "target changed while queued");
+    let last = lg.reply_target().unwrap();
+    lg.set_chat_room(3);
+    assert!(lg.reply_target().is_none());
+    lg.reply_to_whisper(&last, "other room");
+    let requests = made(Op::ConnSendChat).into_iter().map(|v| (v[0], v[2], v[3])).collect::<Vec<_>>();
+    assert_eq!(requests, [(44, 4, 0x4008)]);
+    lg.release_all();
+}

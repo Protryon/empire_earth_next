@@ -739,6 +739,7 @@ pub struct EeWonRouteLogic {
     restrictions: std::sync::Mutex<RoomRestrictions>,
     join_requests: std::sync::Mutex<Vec<PendingJoinRequest>>,
     game_lines: std::sync::Mutex<std::collections::VecDeque<crate::lanobj::LanChatLine>>,
+    reply_target: std::sync::Mutex<Option<crate::lanview::WhisperTarget>>,
     chat_lines: std::sync::Mutex<std::collections::VecDeque<crate::lanview::InternetChatLine>>,
     game: SyncCell<isize>,
     /// the logic's own shared reference (a continuation's hold on it past a wait)
@@ -891,6 +892,7 @@ impl EeWonRouteLogic {
             restrictions: Default::default(),
             join_requests: Default::default(),
             game_lines: Default::default(),
+            reply_target: Default::default(),
             chat_lines: Default::default(),
             game: SyncCell::new(0),
         }
@@ -1542,6 +1544,7 @@ impl EeWonRouteLogic {
         if client.p != 0 {
             if server == self.current.get() {
                 self.forget_request(id);
+                self.reply_target.lock().unwrap_or_else(|e| e.into_inner()).take_if(|p| p.id.0 == id);
             }
             if !self.cb(client.p, C_FRIEND) {
                 return;
@@ -2676,6 +2679,7 @@ impl EeWonRouteLogic {
     fn set_chat_room(&self, group: isize) {
         if group != self.chat.get() {
             self.chat_lines.lock().unwrap_or_else(|e| e.into_inner()).clear();
+            self.reply_target.lock().unwrap_or_else(|e| e.into_inner()).take();
             self.room_restrictions().invalidate();
             self.set_prompt(None);
             self.assign(&self.chat, group);
@@ -2723,7 +2727,13 @@ impl EeWonRouteLogic {
             (5, false, None) => Room,
             (4, true, Some(target)) => {
                 let me = self.my_client();
-                if me == target {
+                if me == target && me != sender {
+                    let peer = crate::lanview::WhisperTarget {
+                        id: crate::lanview::ClientId(self.cid(sender)),
+                        user_id: self.won_id(sender),
+                        name: name(sender),
+                    };
+                    *self.reply_target.lock().unwrap_or_else(|e| e.into_inner()) = Some(peer);
                     IncomingWhisper
                 } else if me == sender {
                     OutgoingWhisper(name(target))
@@ -2734,6 +2744,27 @@ impl EeWonRouteLogic {
             _ => return,
         };
         self.push_chat(crate::lanview::InternetChatLine { sender: name(sender), channel, text });
+    }
+
+    pub(crate) fn reply_target(&self) -> Option<crate::lanview::WhisperTarget> {
+        self.reply_target.lock().unwrap_or_else(|e| e.into_inner()).clone()
+    }
+
+    /// Resolve the peer once more on the routing thread. A later whisper or a
+    /// replaced account must never redirect an already composed private line.
+    pub(crate) fn reply_to_whisper(&self, target: &crate::lanview::WhisperTarget, text: &str) {
+        if self.reply_target().as_ref() != Some(target) || self.current.get() == 0 {
+            return;
+        }
+        let client = self.h(Op::ServerClient, &[self.current.get(), target.id.0 as isize]);
+        if client == 0
+            || self.won_id(client) != target.user_id
+            || self.cb(client, C_BLOCKED)
+            || self.cb(client, C_IGNORED)
+        {
+            return;
+        }
+        self.send_chat_line(text, Some(target.id.0));
     }
 
     pub(crate) fn invitation_notice(&self, text: String) {

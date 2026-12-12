@@ -283,6 +283,7 @@ fn sample_login_snapshot() -> WonInternetSnapshot {
         friends: Vec::new(),
         bad_users: sample_bad_users(),
         chat: sample_chat(),
+        reply_target: None,
         chat_filter: None,
     }
 }
@@ -2332,4 +2333,33 @@ fn chat_history_keeps_whisper_commands_intact_and_resets_between_rooms() {
         s.update(Message::RecallChat(Recall::Older));
         assert!(s.chat_input().is_empty());
     }
+}
+
+#[test]
+fn replies_never_become_public_or_follow_an_incoming_whisper_mid_draft() {
+    let mut snap = sample_lobby_snapshot(false);
+    snap.texts.reply_commands = "respond, answer".into();
+    let mut s = WonRootScreen::new(Assets::synthetic(), snap.clone());
+    s.update(Message::ChatInputChanged("/r secret".into()));
+    assert!(s.update(Message::SendChat).is_empty());
+    let first = WhisperTarget { id: ee_won_lobby::lanview::ClientId(0x4007), user_id: 37, name: "Jules César".into() };
+    snap.reply_target = Some(first.clone());
+    s.refresh_snapshot(snap.clone());
+    assert!(s.update(Message::SendChat).is_empty());
+    s.update(Message::ChatInputChanged(String::new()));
+    for alias in ["r", "REPLY", "Respond", "answer"] {
+        s.update(Message::ChatInputChanged(format!("/{alias}  secret")));
+        assert_eq!(s.update(Message::SendChat), [Action::Reply { target: first.clone(), text: "secret".into() }]);
+        s.update(Message::RecallChat(Recall::Older));
+        assert_eq!(s.chat_input(), "/w \"Jules César\" secret");
+    }
+    s.update(Message::ChatInputChanged("/reply".into()));
+    assert!(s.update(Message::SendChat).is_empty());
+    assert_eq!(s.chat_input(), "/w \"Jules César\" ");
+    s.update(Message::ChatInputChanged("/r hello".into()));
+    snap.reply_target = Some(WhisperTarget { user_id: 38, ..first });
+    s.refresh_snapshot(snap);
+    s.update(Message::ChatInputChanged("/r hello there".into()));
+    assert!(s.update(Message::SendChat).is_empty());
+    assert_eq!(s.chat_input(), "/r hello there");
 }

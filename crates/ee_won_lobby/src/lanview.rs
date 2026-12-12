@@ -1010,6 +1010,25 @@ pub fn internet_player_action(id: ClientId, name: &str, user_id: u32, action: In
     }
 }
 
+/// Identity captured when a private message arrives. The routing client id can be
+/// reassigned after a disconnect.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct WhisperTarget {
+    pub id: ClientId,
+    pub user_id: u32,
+    pub name: String,
+}
+
+pub fn reply_target() -> Option<WhisperTarget> {
+    internet_route()?.reply_target()
+}
+
+pub fn reply_to_whisper(target: &WhisperTarget, text: &str) {
+    if let Some(route) = internet_route() {
+        route.reply_to_whisper(target, text);
+    }
+}
+
 /// Only an outgoing whisper needs a recipient name for the lobby's chat templates.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum InternetChatChannel {
