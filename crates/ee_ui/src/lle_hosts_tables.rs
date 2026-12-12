@@ -228,7 +228,6 @@ tables! {
         EditKey => x ui_key,
         ListProcessHome => x chains::list_process_home,
         ListProcessEnd => x chains::list_process_end,
-        StringListCopyText => x crate::lle_cpp::gecalls::lbs_copy_text,
         PollCreate => x polls::create,
         PollDelete => x polls::delete,
         PollRunning => x polls::running,

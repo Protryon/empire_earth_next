@@ -904,8 +904,6 @@ pub enum EeUiOp {
     ListProcessEnd = 903,
     /// The virtual `AppendLine(*line a)` (a line the Rust made from text: the direct path's `ListAppendText`).
     ListAppendLine = 904,
-    /// The string list's `*mCopiedText = *mText` (`UILBString::CopyData`'s first statement).
-    StringListCopyText = 908,
 }
 
 impl EeUiOp {

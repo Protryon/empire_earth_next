@@ -1445,14 +1445,7 @@ pub fn sed_direct(op: EeSimDriverSed, p: usize, a: &[i64; 6], f: &[f32; 4], s: O
             O::ComboTextLabel => {
                 ee_ui::direct::combo_call(ptr(p), ee_ui::comboobj::EeUiComboCall::Part, 4, 0).unwrap_or(0) as i64
             }
-            O::ListGeText => {
-                if p == 0 {
-                    0
-                } else {
-                    // SAFETY: p is a live UILBString* (ee_ui::lle_make::RustLBString layout)
-                    (*(cptr::<ee_ui::lle_make::RustLBString>(p))).text as usize as i64
-                }
-            }
+            O::ListGeText => ee_ui::direct::list_text(ptr(p)) as i64,
             O::EditEnter => {
                 ee_ui::direct::edit_call(ptr(p), ee_ui::editobj::EeUiEditCall::ProcessEnterKey, 0, 0);
                 0
@@ -1752,8 +1745,7 @@ pub fn sed_direct_text(op: EeSimDriverSed, p: usize, a: i64, s: Option<&str>) ->
                     return Some(Vec::new());
                 };
                 // SAFETY: list is a live UILBString's EeUiList; line is a live UWideString* or null
-                let line = ee_ui::listobj::ee_ui_list_line(&list, 0, a as u32 as usize)
-                    as *const ee_base::ustring::EeUWideStringObj;
+                let line = list.line(a as u32 as usize) as *const ee_base::ustring::EeUWideStringObj;
                 if line.is_null() {
                     Vec::new()
                 } else {

@@ -21,14 +21,18 @@ pub struct ListFields {
     pub scroll_bar_bg_opacity: f32,
     pub number_lines_displayed: u32,
     pub current_selection: u32,
+    #[cfg(test)]
     pub draw_line_count: u32,
     pub line_height: u32,
     pub auto_select: bool,
     pub button_down: bool,
     pub scroll_bar_captured: bool,
+    #[cfg(test)]
     pub copied_has_focus: bool,
+    #[cfg(test)]
     pub copied_has_selection: bool,
     pub scroll_bar_removed: bool,
+    #[cfg(test)]
     pub copied_scroll_bar_visible: bool,
     pub has_selection: bool,
 }

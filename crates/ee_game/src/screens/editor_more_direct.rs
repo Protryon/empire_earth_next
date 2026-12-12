@@ -263,7 +263,7 @@ pub(crate) fn seetx(op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [f32; 4]) 
     };
     let behavior = |k: i32| ee_data::tables::cp_behavior(k as usize);
     match op {
-        EE_SCREENS_SEETX_LIST_GETEXT => out(direct::list_text(p[0] as Cpp, 0)),
+        EE_SCREENS_SEETX_LIST_GETEXT => out(direct::list_text(p[0] as Cpp)),
         EE_SCREENS_SEETX_EV_SLIDER => {
             out(slider_change_event_new(ptr::<c_void>(p[0] as usize), f[0], i[0] as i32) as usize);
         }
@@ -379,7 +379,7 @@ pub(crate) fn sepx(op: u32, p: [usize; 3], i: &mut [i32; 4]) -> Option<i32> {
                 crate::screens::editor_selt_direct::post_editor(msg, i[0] as isize as usize, epoch);
             }
             EE_SCREENS_SEPX_COLOR_LIST => {
-                let text = direct::list_text(p[2] as Cpp, 0);
+                let text = direct::list_text(p[2] as Cpp);
                 crate::screens::editor_seunx::ee_screens_sepl_color(
                     crate::screens::editor_sefmx_direct::ge_text(text),
                     i[0] as u32,

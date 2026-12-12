@@ -261,14 +261,14 @@ unsafe extern "C" fn eq(a: *const c_void, b: *const c_void) -> bool {
 unsafe fn host(o: *mut c_void, op: Op, _: isize, _: isize, _: isize, _: isize, _: *mut f32) -> isize {
     if op == Op::ListNumLines && !o.is_null() {
         // SAFETY: the test's list (set below)
-        return unsafe { (*(o as *const EeUiList)).line_count(0) as isize };
+        return unsafe { (*(o as *const EeUiList)).line_count() as isize };
     }
     0
 }
 
 fn numbers(o: &EeUiList) -> Vec<u32> {
     // SAFETY: boxed numbers
-    (0..o.line_count(0)).map(|i| unsafe { *(o.line(0, i) as *const u32) }).collect()
+    (0..o.line_count()).map(|i| unsafe { *(o.line(i) as *const u32) }).collect()
 }
 
 #[test]
@@ -280,7 +280,7 @@ fn the_lines_are_owned_inserted_found_and_freed() {
     unsafe { o.set_lines(ops, data.as_ptr() as *const c_void, 3, 4) };
     let o = Box::new(o);
     assert_eq!(numbers(&o), [5, 1, 9]);
-    let shown = o.line_count(1);
+    let shown = o.copy.borrow().len();
     let n = 7u32;
     // SAFETY: a number; the halving search over [1, 9] from index 1 puts 7 before 9
     unsafe { o.insert(&n as *const u32 as *const c_void, 1, core::ptr::null_mut(), Some(less)) };
@@ -294,11 +294,13 @@ fn the_lines_are_owned_inserted_found_and_freed() {
     // SAFETY: numbers
     assert_eq!(unsafe { o.find(&nine as *const u32 as *const c_void, eq) }, Some(3), "the object's own lines");
     o.copy_lines(shown + 2, 1, 3);
-    assert_eq!(o.line_count(1), shown + 2);
-    // SAFETY: boxed numbers
-    assert_eq!(unsafe { (*(o.line(1, 0) as *const u32), *(o.line(1, 1) as *const u32)) }, (1, 7));
-    assert!(o.line(0, 99).is_null());
+    assert_eq!(o.copy.borrow().len(), shown + 2);
+    let copy = o.copy.borrow();
+    // SAFETY: each copied entry is a boxed u32.
+    assert_eq!(unsafe { (*(copy[0] as *const u32), *(copy[1] as *const u32)) }, (1, 7));
+    drop(copy);
+    assert!(o.line(99).is_null());
     o.delete_all();
-    assert_eq!(o.line_count(0), 0);
+    assert_eq!(o.line_count(), 0);
     ee_ui_list_free(&o);
 }

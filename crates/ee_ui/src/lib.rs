@@ -68,19 +68,9 @@ pub mod lle_make {
     use crate::tableobj::EeUiTableMake;
 
     #[repr(C)]
-    pub struct RustLinesView {
-        pub list: *mut EeUiList,
-        pub which: u32,
-    }
-
-    #[repr(C)]
     pub struct RustLBString {
         pub head: RustControlHead,
         pub rust: *mut EeUiList,
-        pub data: RustLinesView,
-        pub copy: RustLinesView,
-        pub text: *mut c_void,
-        pub copied_text: *mut c_void,
     }
 
     #[repr(C)]

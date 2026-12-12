@@ -153,9 +153,6 @@ unsafe fn list_host(
 }
 
 // a line: boxed NUL-terminated bytes
-unsafe extern "C" fn line_make() -> *mut c_void {
-    Box::into_raw(Box::new(vec![0u8])) as *mut c_void
-}
 unsafe extern "C" fn line_clone(l: *const c_void) -> *mut c_void {
     // SAFETY: a boxed line
     Box::into_raw(Box::new(unsafe { (*(l as *const Vec<u8>)).clone() })) as *mut c_void
@@ -163,10 +160,6 @@ unsafe extern "C" fn line_clone(l: *const c_void) -> *mut c_void {
 unsafe extern "C" fn line_free(l: *mut c_void) {
     // SAFETY: a boxed line
     drop(unsafe { Box::from_raw(l as *mut Vec<u8>) });
-}
-unsafe extern "C" fn line_assign(to: *mut c_void, from: *const c_void) {
-    // SAFETY: boxed lines
-    unsafe { *(to as *mut Vec<u8>) = (*(from as *const Vec<u8>)).clone() };
 }
 unsafe extern "C" fn line_text(l: *const c_void) -> *const core::ffi::c_char {
     // SAFETY: a boxed line
@@ -182,10 +175,8 @@ fn the_list_ops_reach_the_list_s_lines() {
     use ee_ui::obj::EeUiOp as O;
     let cpp = p(0x6700);
     let ops = ee_ui::listobj::EeUiLineOps {
-        make: line_make,
         clone: line_clone,
         free: line_free,
-        assign: line_assign,
         text: line_text,
         from_text: line_from_text,
         wide: true,

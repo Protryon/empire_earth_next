@@ -917,7 +917,7 @@ macro_rules! list_ops {
 
 list_ops! {
     /// `CB->GetList()->GetLineCount()`.
-    combo_q_line_count => |o, a, b, c| on_list(part_of(o, 2), |l| l.line_count(0) as isize);
+    combo_q_line_count => |o, a, b, c| on_list(part_of(o, 2), |l| l.line_count() as isize);
     /// `CB->GetList()->GetData(a)`'s text.
     combo_q_line => |o, a, b, c| on_list(part_of(o, 2), |l| l.line_text(a as u32 as usize) as isize);
     /// `CB->GetList()->ChangeSelectionIndex(b, c & 1, c & 2)`.
@@ -1187,11 +1187,11 @@ pub(crate) fn edit_delete_text(edit: usize) {
 }
 /// `list->GetGEText()`.
 pub(crate) fn list_text(list_c: usize) -> usize {
-    on_list(list_c as Cpp, |l| l.text(0))
+    on_list(list_c as Cpp, |l| l.text())
 }
 /// `list->GetLineCount()`.
 pub(crate) fn list_line_count(list_c: usize) -> u32 {
-    on_list(list_c as Cpp, |l| l.line_count(0) as u32)
+    on_list(list_c as Cpp, |l| l.line_count() as u32)
 }
 /// `list->ChangeSelectionIndex(index, fire, scroll_to)`.
 pub(crate) fn list_change_selection(list_c: usize, index: u32, fire: bool, scroll_to: bool) {

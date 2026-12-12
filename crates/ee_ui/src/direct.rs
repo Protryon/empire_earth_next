@@ -101,9 +101,9 @@ pub fn list(control: Cpp) -> Option<crate::listobj::ListRef> {
     get_ref::<EeUiList>(Kind::List, control)
 }
 
-/// A string list's owned `GEText*` (`0`: `mText`, `1`: `mCopiedText`).
-pub fn list_text(control: Cpp, index: usize) -> usize {
-    list(control).map_or(0, |o| o.text(index))
+/// A string list's owned `GEText*`.
+pub fn list_text(control: Cpp) -> usize {
+    list(control).map_or(0, |o| o.text())
 }
 
 /// Records that the C++ object `cpp` has the typed Rust object `obj` of `kind`.

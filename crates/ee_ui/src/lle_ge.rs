@@ -581,11 +581,6 @@ ops! {
     form_wheel_event_new => |o, a, b, c, d, f| {
         crate::eventobj::event_new(crate::eventobj::EeUiEventKind::WheelScroll, 0, 0, 0) as isize
     };
-    /// `*LBS->mCopiedText = *LBS->mText`.
-    lbs_copy_text => |o, a, b, c, d, f| {
-        ee_render::ge::smallobj::ee_ge_text_assign(plain(direct::list_text(o, 1)), plain(direct::list_text(o, 0)));
-        0
-    };
     /// `new GEFont(*(const UString*)a, d, b, c)` + `Reference()`.
     font_create_ref => |o, a, b, c, d, f| {
         let font = ee_render::ge::cppobj::made::font_make(a as *const c_void, d as u32, b as u32, c as u32);

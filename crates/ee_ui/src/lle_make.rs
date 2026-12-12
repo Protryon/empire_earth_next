@@ -14,8 +14,7 @@ use core::mem::{offset_of, size_of};
 use core::ptr::{self, addr_of_mut};
 
 use ee_base::ustring::{
-    ee_uwstring_assign, ee_uwstring_delete, ee_uwstring_new, ee_uwstring_new_copy, ee_uwstring_new_text,
-    ee_uwstring_text,
+    ee_uwstring_delete, ee_uwstring_new, ee_uwstring_new_copy, ee_uwstring_new_text, ee_uwstring_text,
 };
 use ee_render::ge::cppobj::{counted, owned, wstr_text, CppUWideString};
 use ee_render::ge::smallobj::{ee_ge_font_value, EeGeFontValue};
@@ -66,22 +65,10 @@ struct RustControlBitmap {
     bitmap: EeUiBitmapFields,
 }
 
-/// `UILines<UWideString>` view embedded in `UIListBox<UWideString>`.
-#[repr(C)]
-pub struct RustLinesView {
-    pub list: Option<ListRef>,
-    pub which: u32,
-}
-
-/// `UILBString`: `UIListBox<UWideString>` + `mText` + `mCopiedText`.
 #[repr(C)]
 pub struct RustLBString {
     pub head: RustControlHead,
     pub rust: Option<ListRef>,
-    pub data: RustLinesView,
-    pub copy: RustLinesView,
-    pub text: *mut c_void,
-    pub copied_text: *mut c_void,
 }
 
 /// MSVC `std::vector<UWideString>` 3-pointer layout (verified by `static_assert`).
@@ -127,10 +114,6 @@ impl CppWideVec {
 
 // ---- UWideString line ops (mirrors C++ UILineOps<UWideString>) ----
 
-extern "C" fn wline_make() -> *mut c_void {
-    Box::into_raw(Box::new(CppUWideString { rec: ee_uwstring_new() })).cast()
-}
-
 unsafe extern "C" fn wline_clone(line: *const c_void) -> *mut c_void {
     // SAFETY: `line` is a live `UWideString`
     let rec = unsafe { ee_uwstring_new_copy((*(line as *const CppUWideString)).rec) };
@@ -139,17 +122,8 @@ unsafe extern "C" fn wline_clone(line: *const c_void) -> *mut c_void {
 
 unsafe extern "C" fn wline_free(line: *mut c_void) {
     if !line.is_null() {
-        // SAFETY: `line` was allocated by `wline_make`/`wline_clone`/`wline_from_text`
+        // SAFETY: `line` was allocated by `wline_clone`/`wline_from_text`
         unsafe { owned::wstr_delete(line as usize) };
-    }
-}
-
-unsafe extern "C" fn wline_assign(to: *mut c_void, from: *const c_void) {
-    // SAFETY: both are live `UWideString`s
-    unsafe {
-        let dst = (*(to as *const CppUWideString)).rec;
-        let src = (*(from as *const CppUWideString)).rec;
-        ee_uwstring_assign(dst, src);
     }
 }
 
@@ -165,15 +139,8 @@ unsafe extern "C" fn wline_from_text(text: *const c_char) -> *mut c_void {
 }
 
 /// `EeUiLineOps` for `UWideString` lines (identical semantics to `UILineOps<UWideString>::kOps`).
-pub static WSTRING_LINE_OPS: EeUiLineOps = EeUiLineOps {
-    make: wline_make,
-    clone: wline_clone,
-    free: wline_free,
-    assign: wline_assign,
-    text: wline_text,
-    from_text: wline_from_text,
-    wide: true,
-};
+pub static WSTRING_LINE_OPS: EeUiLineOps =
+    EeUiLineOps { clone: wline_clone, free: wline_free, text: wline_text, from_text: wline_from_text, wide: true };
 
 // ---- Helpers ----
 
@@ -339,13 +306,10 @@ pub unsafe fn init_lbstring_in_place<T>(
             border,
         );
         ptr::write(addr_of_mut!((*ctl).rust), Some(rust.clone()));
-        ptr::write(addr_of_mut!((*ctl).data), RustLinesView { list: Some(rust.clone()), which: 0 });
-        ptr::write(addr_of_mut!((*ctl).copy), RustLinesView { list: Some(rust.clone()), which: 1 });
         (*ctl).head.fields.mControlKind = ee_ui_list_control_kind(kind);
         ee_ui_list_call(&rust, EeUiListCall::CheckScrollBar, 0, 0, ptr::null_mut());
         ee_ui_list_set_kind(&rust, kind);
-        (*ctl).text = ee_ui_list_new_text(&rust, font);
-        (*ctl).copied_text = ee_ui_list_new_text(&rust, font);
+        ee_ui_list_new_text(&rust, font);
     }
 }
 

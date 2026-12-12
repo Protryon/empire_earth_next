@@ -224,6 +224,7 @@ pub(crate) fn label_line(
 
 /// `UIListBox::CopyData`: the lines copied (`first .. end`) and drawn (`mDrawLineCount`): the scroll bar's window of
 /// `shown` lines from its value, or every line.
+#[cfg(test)]
 pub(crate) fn list_line_range(scroll_value: Option<i32>, shown: u32, lines: u32) -> (u32, u32, u32) {
     match scroll_value {
         Some(v) => {
@@ -236,6 +237,7 @@ pub(crate) fn list_line_range(scroll_value: Option<i32>, shown: u32, lines: u32)
 
 /// `UIListBox::CopyData`: the selected line's rectangle when it is among the copied lines `first .. end`, across the
 /// text rectangle `tr`, `line_height` high less one.
+#[cfg(test)]
 pub fn list_selection(
     lines: u32,
     has_selection: bool,

@@ -1,22 +1,11 @@
-//! `UIListBox<T>` as a whole Rust object (R6 ui round 15): the template's state (the text rectangles, the colours,
-//! the selection record, the scroll bar, the key-repeat polls and the two selection rhombi), every method, and from
-//! UI round 15 the lines: `mData` and its drawn copy `mCopyLineArray` are boxed `T`s this object owns, made, copied
-//! and freed through the line type's C++ members ([`EeUiLineOps`], `UILineOps<T>` in lle/UIListBox.h); the C++
-//! template's members are one call each and `mData`/`mCopyLineArray` are views (`UILines<T>`). Every op goes to
-//! the shared host (`ee_ui_list_host`). The string list's (`UILBString`) draw and type-to-find are here too.
-//!
-//! LLE/UI round 9: the template and its subclasses have no virtuals of their own. A list box is of a kind
-//! ([`EeUiListKind`], set by its class's constructor), and its overridable members ([`EeUiListSlot`]: UIControl's
-//! slots the subclasses overrode, and UIListBox's own once-virtual `AppendStringArray`, `ChangeSelectionIndex`,
-//! `DeleteLine` and `ButtonUp`) are a match on it ([`EeUiList::virt`]): the plain and string lists' bodies here,
-//! the game's kinds (the civilization builder's list, the shells' string list, the WON boxes)
-//! through the bodies ee_game registers ([`register_list_kinds`]).
-//!
-//! The selection and scrolling algorithms are round 4's `list.rs` with their goldens; this object is their host
-//! ([`ListHost`]).
+//! List selection, scrolling, keyboard search and ownership of the live rows.
+//! The editor and combo boxes share one text object per string list. The
+//! original copied rows, highlight and focus rectangles are used only by
+//! the replay tests. Iced paints live lists from their screen models.
 
 use core::ffi::{c_char, c_void, CStr};
 
+#[cfg(test)]
 use crate::draw;
 use crate::list::{List, ListFields, ListHost, ListState};
 use crate::obj::SyncCell;
@@ -89,12 +78,14 @@ pub enum EeUiListCall {
 #[derive(Clone, Copy)]
 pub struct EeUiLineOps {
     /// `new T` (a slot of the drawn copy).
+    #[cfg(test)]
     pub make: unsafe extern "C" fn() -> *mut c_void,
     /// `new T(*line)`.
     pub clone: unsafe extern "C" fn(*const c_void) -> *mut c_void,
     /// `delete line`.
     pub free: unsafe extern "C" fn(*mut c_void),
     /// `*to = *from`.
+    #[cfg(test)]
     pub assign: unsafe extern "C" fn(*mut c_void, *const c_void),
     /// A `UWideString` line's NUL-terminated bytes (NULL for another line type).
     pub text: unsafe extern "C" fn(*const c_void) -> *const c_char,
@@ -178,22 +169,22 @@ pub fn register_list_kinds(f: ListKindFn) {
     let _ = LIST_KINDS.set(f);
 }
 
-/// The line array a view names (`UILines<T>`'s `mWhich`): 0 `mData`, 1 `mCopyLineArray`.
-const LINES_DATA: u32 = 0;
-
 /// The Rust UIListBox.
 pub struct EeUiList {
     pub(crate) host: Host,
     /// The selection record and `mTextRectangle` (`rect` and `border` are read from `UIControl` at each load).
     st: SyncCell<ListState>,
     /// `mCopyTextRectangle`.
+    #[cfg(test)]
     copy_text: SyncCell<UiRect>,
     /// `mScrollBarBgColor`, `mFocusedRectColor`, `mCopiedFocusedRectColor`.
     bar_color: SyncCell<[f32; 3]>,
     focused_color: SyncCell<[f32; 3]>,
+    #[cfg(test)]
     copied_focused_color: SyncCell<[f32; 3]>,
     /// `mSelectedBackground`, `mCopiedSelectedBackground` (rhombi by address).
     selected: isize,
+    #[cfg(test)]
     copied_selected: isize,
     /// `mScrollBar` (0 without one).
     bar: SyncCell<isize>,
@@ -208,10 +199,10 @@ pub struct EeUiList {
     kind: SyncCell<EeUiListKind>,
     /// `mData`, `mCopyLineArray`: the boxed lines (stored as `usize` addresses).
     lines: SyncCell<Vec<usize>>,
+    #[cfg(test)]
     copy: SyncCell<Vec<usize>>,
-    /// The string list's two `GEText`s (`UILBString::mText`, `mCopiedText`: GE shells it owns; LLE/UI round 11).
-    #[cfg_attr(test, allow(dead_code))]
-    texts: SyncCell<Vec<usize>>,
+    /// The only live string-list text, shared by the combo and editor.
+    text: SyncCell<usize>,
 }
 
 /// Typed shared reference to a [`EeUiList`].
@@ -315,6 +306,7 @@ impl EeUiList {
         let repeat = op(Op::PollCreate, 100);
         let delay = op(Op::PollCreate, 500);
         let selected = op(Op::RhombusCreate, 0);
+        #[cfg(test)]
         let copied_selected = op(Op::RhombusCreate, 0);
         let r = host.rect();
         let b = border as f32;
@@ -327,6 +319,7 @@ impl EeUiList {
             scroll_bar_bg_opacity: 0.0,
             number_lines_displayed: shown,
             current_selection: 0,
+            #[cfg(test)]
             draw_line_count: 0,
             line_height,
             auto_select,
@@ -337,11 +330,14 @@ impl EeUiList {
         EeUiList {
             host,
             st: SyncCell::new(ListState { f, text, rect: UiRect::default(), border: 0 }),
+            #[cfg(test)]
             copy_text: SyncCell::new(UiRect::default()),
             bar_color: SyncCell::new([0.0; 3]),
             focused_color: SyncCell::new(yellow),
+            #[cfg(test)]
             copied_focused_color: SyncCell::new(yellow),
             selected,
+            #[cfg(test)]
             copied_selected,
             bar: SyncCell::new(0),
             repeat,
@@ -350,13 +346,13 @@ impl EeUiList {
             stride: 0,
             kind: SyncCell::new(EeUiListKind::Plain),
             lines: SyncCell::new(Vec::new()),
+            #[cfg(test)]
             copy: SyncCell::new(Vec::new()),
-            texts: SyncCell::new(Vec::new()),
+            text: SyncCell::new(0),
         }
     }
 
-    /// The lines' part of the constructor: `count` lines at `data` (`stride` bytes apart) copied into `mData`, the
-    /// drawn copy made `GetNumberLinesDisplayed()` default lines long.
+    /// Copy `count` lines, `stride` bytes apart, from `data` into this list.
     ///
     /// # Safety
     /// `data` holds `count` live `T`s of `ops`' type.
@@ -367,24 +363,21 @@ impl EeUiList {
         let lines =
             (0..count).map(|i| unsafe { (ops.clone)((data as *const u8).add(i * stride) as *const c_void) } as usize);
         *self.lines.get_mut() = lines.collect();
-        let shown = self.fields().number_lines_displayed as usize;
-        // SAFETY: the line type's own constructor
-        *self.copy.get_mut() = (0..shown).map(|_| unsafe { (ops.make)() } as usize).collect();
-    }
-
-    /// Line `i` of `mData` (`which` 0) or `mCopyLineArray` (1), NULL past the end.
-    pub fn line(&self, which: u32, i: usize) -> *mut c_void {
-        let v = if which == LINES_DATA { self.lines.borrow() } else { self.copy.borrow() };
-        v.get(i).copied().unwrap_or(0) as *mut c_void
-    }
-
-    /// The lines of `mData` (`which` 0) or `mCopyLineArray` (1).
-    pub fn line_count(&self, which: u32) -> usize {
-        if which == LINES_DATA {
-            self.lines.borrow().len()
-        } else {
-            self.copy.borrow().len()
+        #[cfg(test)]
+        {
+            let shown = self.fields().number_lines_displayed as usize;
+            // SAFETY: the line type's own constructor.
+            *self.copy.get_mut() = (0..shown).map(|_| unsafe { (ops.make)() } as usize).collect();
         }
+    }
+
+    /// The live line at `i`, or null past the end.
+    pub fn line(&self, i: usize) -> *mut c_void {
+        self.lines.borrow().get(i).copied().unwrap_or(0) as *mut c_void
+    }
+
+    pub(crate) fn line_count(&self) -> usize {
+        self.lines.borrow().len()
     }
 
     fn ops(&self) -> EeUiLineOps {
@@ -468,18 +461,15 @@ impl EeUiList {
 
     /// `DeleteAllEntries()` (the base class's body): the lines freed, then `Cleared`.
     pub fn delete_all(&self) {
-        self.free_lines(false);
+        self.free_lines();
         self.list(|l| l.cleared());
     }
 
-    /// The lines (and with `copy` the drawn copy) freed.
-    fn free_lines(&self, copy: bool) {
+    fn free_lines(&self) {
         let Some(ops) = self.line_ops else { return };
-        let gone: Vec<_> = if copy { self.copy.borrow_mut().drain(..).collect() } else { Vec::new() };
-        let lines: Vec<_> = self.lines.borrow_mut().drain(..).collect();
-        for l in gone.into_iter().chain(lines) {
-            // SAFETY: lines this object made
-            unsafe { (ops.free)(l as *mut c_void) };
+        for line in self.lines.take() {
+            // SAFETY: lines this object made.
+            unsafe { (ops.free)(line as *mut c_void) };
         }
     }
 
@@ -490,7 +480,7 @@ impl EeUiList {
     pub unsafe fn find(&self, line: *const c_void, eq: EeUiLineEq) -> Option<usize> {
         let mut i = 0;
         while (i as u32) < self.num_lines() {
-            let l = self.line(LINES_DATA, i);
+            let l = self.line(i);
             // SAFETY: the contract; a live line
             if !l.is_null() && unsafe { eq(l, line) } {
                 return Some(i);
@@ -503,12 +493,13 @@ impl EeUiList {
     /// `GetCurrentSelection(out)`: the result (OK when there are lines and a selection, else 0xd) and the selection.
     pub fn current_selection(&self) -> (isize, u32) {
         let f = self.fields();
-        let ok = self.line_count(LINES_DATA) > 0 && f.has_selection;
+        let ok = self.line_count() > 0 && f.has_selection;
         (if ok { 0 } else { 0xd }, f.current_selection)
     }
 
     /// The visible lines copied: the drawn copy grown to `shown` lines if shorter, then lines `first .. last` copied
     /// to its start.
+    #[cfg(test)]
     fn copy_lines(&self, shown: usize, first: usize, last: usize) {
         let Some(ops) = self.line_ops else { return };
         while self.copy.borrow().len() < shown {
@@ -527,7 +518,7 @@ impl EeUiList {
 
     /// Line `i`'s text (a `UIListBox<UWideString>`'s), NULL for another type or past the end.
     pub fn line_text(&self, i: usize) -> *const c_char {
-        let l = self.line(LINES_DATA, i);
+        let l = self.line(i);
         match self.line_ops {
             // SAFETY: a live line of the ops' type
             Some(ops) if !l.is_null() => unsafe { (ops.text)(l) },
@@ -569,9 +560,8 @@ impl EeUiList {
         unsafe { self.with_text_line(text, |l| self.insert(l, index, ctx, less)) };
     }
 
-    /// The string list's `GEText` `i` (`mText` 0, `mCopiedText` 1; 0 when it has none).
-    pub fn text(&self, i: usize) -> usize {
-        self.texts.borrow().get(i).copied().unwrap_or(0)
+    pub fn text(&self) -> usize {
+        self.text.get()
     }
 
     /// `ChangeSelectionIndex(index, fire, scroll_to)` (`flags` bit 0 fire, bit 1 scroll to).
@@ -606,7 +596,7 @@ impl EeUiList {
                 self.append(a as *const c_void);
                 0
             },
-            Op::ListLineCount => self.line_count(LINES_DATA) as isize,
+            Op::ListLineCount => self.line_count() as isize,
             Op::ListLineText if a >= 0 => self.line_text(a as usize) as isize,
             Op::ListLineText => 0,
             Op::ListSelection => {
@@ -671,12 +661,7 @@ impl EeUiList {
         }
         let string = kind.is_string();
         match slot {
-            S::CopyData => {
-                if string {
-                    self.op(Op::StringListCopyText, 0, 0);
-                }
-                self.copy_data()
-            }
+            S::CopyData => self.copy_data(),
             S::TranslatedKey if string => {
                 // SAFETY: NUL-terminated bytes or NULL (the slot's contract)
                 let key = if a == 0 { &[][..] } else { unsafe { CStr::from_ptr(a as *const c_char) }.to_bytes() };
@@ -719,7 +704,7 @@ impl EeUiList {
     /// `GetNumLines()` (the goldens' lines are their world's: its answer).
     fn num_lines(&self) -> u32 {
         if self.line_ops.is_some() {
-            self.line_count(LINES_DATA) as u32
+            self.line_count() as u32
         } else {
             self.op(Op::ListNumLines, 0, 0) as u32
         }
@@ -746,22 +731,34 @@ impl EeUiList {
         self.op(Op::PollDelete, self.repeat, 0);
         self.op(Op::PollDelete, self.delay, 0);
         self.op(Op::RhombusDelete, self.selected, 0);
+        #[cfg(test)]
         self.op(Op::RhombusDelete, self.copied_selected, 0);
-        self.free_lines(true);
+        #[cfg(test)]
+        for line in self.copy.take() {
+            // SAFETY: the replay allocated this line through the list's ops.
+            unsafe { (self.ops().free)(line as *mut c_void) };
+        }
+        self.free_lines();
         #[cfg(not(test))]
-        for t in self.texts.take() {
-            // SAFETY: made by ee_ui_list_new_text, freed once
-            unsafe { crate::lle_hosts::ge::text_free(t) };
+        {
+            let text = self.text.take();
+            if text != 0 {
+                // SAFETY: made by ee_ui_list_new_text and taken exactly once.
+                unsafe { crate::lle_hosts::ge::text_free(text) };
+            }
         }
     }
 
     fn copy_data(&self) -> isize {
         let mut result = self.op(Op::BaseCopyData, 0, 0);
-        self.update(|f| {
-            f.copied_has_focus = false;
-            f.copied_has_selection = false;
-        });
-        self.copy_text.set(self.st.get().text);
+        #[cfg(test)]
+        {
+            self.update(|f| {
+                f.copied_has_focus = false;
+                f.copied_has_selection = false;
+            });
+            self.copy_text.set(self.st.get().text);
+        }
         if self.fields().scroll_bar_removed {
             self.op(Op::DeletePart, self.bar.get(), 0);
             self.bar.set(0);
@@ -771,31 +768,39 @@ impl EeUiList {
             });
         }
         let bar = self.bar.get();
-        let value = if bar != 0 { Some(self.op(Op::BarValue, bar, 0) as i32) } else { None };
-        let (first, last, count) = draw::list_line_range(value, self.fields().number_lines_displayed, self.num_lines());
-        self.update(|f| f.draw_line_count = count);
+        #[cfg(test)]
+        let (first, last) = {
+            let value = if bar != 0 { Some(self.op(Op::BarValue, bar, 0) as i32) } else { None };
+            let (first, last, count) =
+                draw::list_line_range(value, self.fields().number_lines_displayed, self.num_lines());
+            self.update(|f| f.draw_line_count = count);
+            (first, last)
+        };
         if bar != 0 {
             result = self.op(Op::PartCopyData, bar, 0);
         }
-        self.update(|f| f.copied_scroll_bar_visible = bar != 0);
-        let shown = self.fields().number_lines_displayed;
-        self.copy_lines(shown as usize, first as usize, last as usize);
-        let f = self.fields();
-        let ctr = self.copy_text.get();
-        let lines = self.num_lines();
-        if let Some(r) =
-            draw::list_selection(lines, f.has_selection, f.current_selection, first, last, &ctr, f.line_height)
+        #[cfg(test)]
         {
-            self.update(|f| f.copied_has_selection = true);
-            crate::geometry::rhombus_set_rect(self.selected, r, || {
-                self.host.op_rect(Op::RhombusSetRect, self.selected, 0, r)
-            });
-            crate::geometry::rhombus_assign(self.copied_selected, self.selected, || {
-                self.op(Op::RhombusAssign, self.copied_selected, self.selected)
-            });
-            if self.op(Op::TabbingOn, 0, 0) != 0 && self.op(Op::TabStop, 0, 0) == self.op(Op::Index, 0, 0) {
-                self.update(|f| f.copied_has_focus = true);
-                self.copied_focused_color.set(self.focused_color.get());
+            self.update(|f| f.copied_scroll_bar_visible = bar != 0);
+            let shown = self.fields().number_lines_displayed;
+            self.copy_lines(shown as usize, first as usize, last as usize);
+            let f = self.fields();
+            let ctr = self.copy_text.get();
+            let lines = self.num_lines();
+            if let Some(r) =
+                draw::list_selection(lines, f.has_selection, f.current_selection, first, last, &ctr, f.line_height)
+            {
+                self.update(|f| f.copied_has_selection = true);
+                crate::geometry::rhombus_set_rect(self.selected, r, || {
+                    self.host.op_rect(Op::RhombusSetRect, self.selected, 0, r)
+                });
+                crate::geometry::rhombus_assign(self.copied_selected, self.selected, || {
+                    self.op(Op::RhombusAssign, self.copied_selected, self.selected)
+                });
+                if self.op(Op::TabbingOn, 0, 0) != 0 && self.op(Op::TabStop, 0, 0) == self.op(Op::Index, 0, 0) {
+                    self.update(|f| f.copied_has_focus = true);
+                    self.copied_focused_color.set(self.focused_color.get());
+                }
             }
         }
         result
@@ -1043,11 +1048,6 @@ pub unsafe fn ee_ui_list_new(
     crate::direct::made_ref(crate::direct::Kind::List, list, std::sync::Arc::new(o))
 }
 
-/// Line `i` of `mData` (`which` 0) or `mCopyLineArray` (1): the `T` (NULL past the end).
-pub fn ee_ui_list_line(list: &EeUiList, which: u32, i: usize) -> *mut c_void {
-    list.line(which, i)
-}
-
 /// `AppendStringArray`: the `count` lines at `data`, `stride` bytes apart.
 ///
 /// # Safety
@@ -1115,16 +1115,15 @@ pub fn ee_ui_list_free(list: &EeUiList) {
     crate::direct::forget_cpp(crate::direct::Kind::List, list.host.obj_ptr());
 }
 
-/// A `GEText` of `font` the list owns (a string list's `mText` and `mCopiedText`, freed with the list).
+/// Initialize the string list's text once, using the supplied font.
 ///
 /// # Safety
 /// `font` is a live font (or NULL).
 #[cfg(not(test))]
-pub(crate) unsafe fn ee_ui_list_new_text(list: &EeUiList, font: *mut c_void) -> *mut c_void {
+pub(crate) unsafe fn ee_ui_list_new_text(list: &EeUiList, font: *mut c_void) {
     // SAFETY: the contract
     let t = unsafe { crate::lle_hosts::ge::text_new(font) };
-    list.texts.borrow_mut().push(t);
-    t as *mut c_void
+    list.text.set(t);
 }
 
 /// One of UIListBox's methods ([`EeUiListCall`]).
