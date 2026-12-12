@@ -358,11 +358,10 @@ fn list_ops(form: Cpp, op: u32, a: u32, b: u32, c: u32) -> Option<u32> {
     Some(r)
 }
 
-/// The list texts: a list box's or a combo box's line, by the host's numbering.
+/// A list box's line by the host's numbering.
 fn list_text(form: Cpp, which: u32, arg: u32) -> Option<Vec<u8>> {
     let (list, line) = match which {
         EE_SCREENS_TEXT_LIST_DATA => (ctl(form, arg >> 16), arg & 0xffff),
-        EE_SCREENS_TEXT_COMBO_DATA => (direct::combo_list(ctl(form, arg >> 16)), arg & 0xffff),
         EE_SCREENS_TEXT_FORM_LIST_DATA => {
             (ctl(form_by_id(core::ptr::null_mut(), arg >> 24), (arg >> 16) & 0xff), arg & 0xffff)
         }

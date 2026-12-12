@@ -104,7 +104,6 @@ pub const EE_SCREENS_TEXT_DISPLAY_RASTERIZER: u32 = 0x23; // (index) gDisplayRas
 pub const EE_SCREENS_TEXT_DISPLAY_SCREEN: u32 = 0x24; // (rasterizer << 16 | screen) a screen's name
 pub const EE_SCREENS_TEXT_RASTERIZER_NAME: u32 = 0x25; // (index) GERasterizer::GetRasterizer(index)->GetName()
 pub const EE_SCREENS_TEXT_LIST_DATA: u32 = 0x26; // (control << 16 | line) a list box's line
-pub const EE_SCREENS_TEXT_COMBO_DATA: u32 = 0x27; // (control << 16 | line) a combo box's list line
 pub const EE_SCREENS_TEXT_ADAPTERS: u32 = 0x28; // the network adapters, each ended by a 0 byte
 pub const EE_SCREENS_TEXT_OUTPUT_DEVICES: u32 = 0x29; // the output devices, each ended by a 0 byte
 pub const EE_SCREENS_TEXT_COMBO_APPEND: u32 = 0x2a; // put (control) AppendLine
