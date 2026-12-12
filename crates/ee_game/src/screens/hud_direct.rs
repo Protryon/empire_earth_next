@@ -419,7 +419,7 @@ pub(crate) fn main_game(form: Cpp, op: u32, a: u32) -> Option<u32> {
 
 /// The control's rectangle record as an op's floats (left, top, right, bottom).
 #[cfg(test)]
-fn put_ltrb(r: &ee_ui::rect::UiRect, f: &mut [f32]) {
+fn put_ltrb(r: &ee_base::plat_ui::rect::UiRect, f: &mut [f32]) {
     f[..4].copy_from_slice(&[r.left, r.top, r.right, r.bottom]);
 }
 

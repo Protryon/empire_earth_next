@@ -48,7 +48,7 @@ fn read_help_popup(form: Cpp) -> Option<editor_subscreens::help::HelpPopup> {
     use crate::iced_ui::toolkit_text::{ControlFont, ToolkitFont};
     use crate::screens::editor_form_ffi;
     use ee_base::plat_ui::label_fit::{location_rects, TEXT_LABEL_MARGIN};
-    use ee_ui::UiRect;
+    use ee_base::plat_ui::rect::{UiPoint, UiRect};
 
     let now = ee_base::plat_core::time::PlatTimeMilliseconds64();
     let mut active = None;
@@ -66,10 +66,8 @@ fn read_help_popup(form: Cpp) -> Option<editor_subscreens::help::HelpPopup> {
         let width = lines.iter().map(|line| font.measure(line)).max()? + TEXT_LABEL_MARGIN as i32;
         let height = font.line_height() * lines.len() as i32;
         let [x, y] = help.pointer;
-        let at = direct::form(form)?.tooltip_origin(
-            ee_ui::UiPoint { x: x as f32, y: y as f32 },
-            UiRect::new(0.0, 0.0, width as f32, height as f32),
-        )?;
+        let at = direct::form(form)?
+            .tooltip_origin(UiPoint { x: x as f32, y: y as f32 }, UiRect::new(0.0, 0.0, width as f32, height as f32))?;
         let (x, y) = (at.x as i32, at.y as i32);
         editor_form_ffi::update_model(form as usize, |state| {
             if state.help == help {

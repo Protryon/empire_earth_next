@@ -121,11 +121,12 @@ pub fn view(geometry: &TextBoxGeometry, text: &[u8], top: u32, measure: &mut dyn
     let lines: Vec<Vec<u8>> = wrap(geometry, text, measure).iter().map(|l| shown(l)).collect();
     let visible = geometry.visible();
     let range = (lines.len() as u32).saturating_sub(visible);
+    // Clamp before the slider converts the position to its signed coordinate.
+    let top = top.min(range);
     let bar = (lines.len() > visible as usize).then(|| {
         let (rect, slider) = geometry.slider(range, top);
         BarView { rect, track: slider.rect, thumb: slider.f.thumb }
     });
-    let top = bar.map_or(0, |_| top.min(range));
     TextBoxView { lines, top, visible, bar }
 }
 

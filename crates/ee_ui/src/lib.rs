@@ -24,7 +24,6 @@ pub mod controlobj;
 #[cfg(test)]
 pub(crate) mod controls_table;
 pub mod ctlslots;
-pub mod cutoff;
 pub mod direct;
 #[cfg(test)]
 pub(crate) mod draw;
@@ -45,7 +44,7 @@ pub(crate) mod replay_file;
 pub(crate) use ee_base::input::hotkey;
 pub(crate) use ee_base::input::hotkeyobj;
 pub mod ids;
-pub(crate) use ee_base::plat_ui::layout;
+use ee_base::plat_ui::{layout, rect, text};
 pub mod lle_control;
 pub mod lle_cpp;
 pub mod lle_form;
@@ -59,17 +58,11 @@ pub mod managerobj;
 mod mediaobj;
 pub(crate) mod mouse;
 pub mod obj;
-pub use ee_base::plat_ui::rect;
 #[cfg(test)]
 mod tableobj;
-pub use ee_base::plat_ui::text;
 #[cfg(test)]
 pub(crate) mod variantobj;
-pub use ee_base::plat_ui::wrap;
 
 // imports the C++ controls' and form's mouse calls (UIControl.cpp, UIForm.cpp), absent from a test binary
 #[cfg(not(test))]
 pub mod mouse_ffi;
-
-pub use layout::{Edge, Layout};
-pub use rect::{float_to_long, UiPoint, UiRect};

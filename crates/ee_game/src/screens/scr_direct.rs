@@ -108,7 +108,7 @@ pub(crate) fn form_add_hot_key(form: usize, key: usize) {
 
 /// `form->GetRectangle().Contains(form->GetMouseLocation())` (edges included).
 pub(crate) fn sc_ch_mouse_inside(form: usize) -> bool {
-    let r = direct::form_call(ui(form), EeUiFormCall::Rectangle, 0, 0) as *const ee_ui::rect::UiRect;
+    let r = direct::form_call(ui(form), EeUiFormCall::Rectangle, 0, 0) as *const ee_base::plat_ui::rect::UiRect;
     let m = direct::form_call(ui(form), EeUiFormCall::MouseLocation, 0, 0) as *const [f32; 2];
     if r.is_null() || m.is_null() {
         return false;

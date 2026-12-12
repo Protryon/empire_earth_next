@@ -39,7 +39,7 @@ pub(crate) fn call(c: &mut Fake, dialog: usize, slots: &mut [usize; 6], op: u32,
         EE_SCREENS_DLG_FONT => {
             if a == 0 {
                 let height = c.dlg_window_height() - 0.0;
-                let size = ee_ui::float_to_long(c.dlg_font16_height() * (1.0 / 768.0) * height);
+                let size = ee_base::plat_ui::rect::float_to_long(c.dlg_font16_height() * (1.0 / 768.0) * height);
                 c.dlg_font_create(size as i32);
             } else if a == 4 {
                 c.dlg_font_release();
