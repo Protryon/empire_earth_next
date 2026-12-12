@@ -247,12 +247,6 @@ fn read_slider_thumb(form: Cpp, id: u32) -> Option<[i32; 4]> {
 }
 
 #[cfg(not(test))]
-fn read_area_state() -> ([f32; 4], [f32; 2], u32) {
-    let area = crate::screens::editor_form_ffi::editor_snapshot().trigger_area;
-    (area.rectangle, area.point, area.flags())
-}
-
-#[cfg(not(test))]
 pub(crate) struct LiveScenarioEditorHost(pub(crate) Cpp);
 
 #[cfg(not(test))]
@@ -531,8 +525,8 @@ impl editor_subscreens::EditorSubscreensHost for LiveScenarioEditorHost {
         ]
     }
 
-    fn area_state(&mut self) -> ([f32; 4], [f32; 2], u32) {
-        read_area_state()
+    fn area_state(&mut self) -> crate::screens::editor_area::TriggerArea {
+        crate::screens::editor_form_ffi::editor_snapshot().trigger_area
     }
 }
 
@@ -544,6 +538,9 @@ pub(crate) fn read_editor_subscreens_snapshot(form: Cpp) -> editor_subscreens::S
 #[cfg(not(test))]
 pub(crate) fn dispatch_editor_subscreens_action(form: Cpp, action: editor_subscreens::Action) {
     match action {
+        editor_subscreens::Action::SetAreaMode(mode) => {
+            crate::screens::editor_tabsx::select_area_mode(form as usize, mode);
+        }
         editor_subscreens::Action::ScenarioEvent(event) => {
             let mut host = crate::screens::menus_ffi::Form(form, std::ptr::null_mut());
             crate::screens::scenario_editor_ffi::dispatch(&mut host, event);
