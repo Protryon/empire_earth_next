@@ -806,21 +806,41 @@ impl Snapshot {
             1 => ConditionType::Object,
             id => ConditionType::from_combo_index((id - 2) as usize),
         };
-        let chat = String::from_utf8_lossy(&draft.chat);
-        if active_sub == TriggerSubScreen::Conditions && has_sel && condition_type == ConditionType::ChatMessage {
-            detail_controls.push(DetailControl {
-                id: CTL_CONDITION_CHAT_EDIT,
-                kind: DetailControlKind::Edit,
-                rect: [14.0, 641.0, 304.0, 661.0],
-                text: chat.to_string(),
-                checked: false,
-                centered: false,
-                lines: Vec::new(),
-                selected: None,
-                thumb: None,
-            });
+        if active_sub == TriggerSubScreen::Conditions && has_sel {
+            let mut field = |id, rect, text| {
+                detail_controls.push(DetailControl {
+                    id,
+                    kind: DetailControlKind::Edit,
+                    rect,
+                    text,
+                    checked: false,
+                    centered: false,
+                    lines: Vec::new(),
+                    selected: None,
+                    thumb: None,
+                })
+            };
+            match condition_type {
+                ConditionType::ChatMessage => field(
+                    CTL_CONDITION_CHAT_EDIT,
+                    [14.0, 641.0, 304.0, 661.0],
+                    String::from_utf8_lossy(&draft.chat).into_owned(),
+                ),
+                ConditionType::PlayerAttribute if host.is_checked(CTL_CONDITION_USE_AMOUNT) => {
+                    field(CTL_CONDITION_NUM_EDIT, [506.0, 646.0, 565.0, 665.0], draft.condition_numbers[0].to_string());
+                }
+                ConditionType::GameAttribute if host.is_checked(CTL_CONDITION_CHECK_1) => {
+                    field(CTL_CONDITION_NUM_EDIT, [264.0, 691.0, 323.0, 710.0], draft.condition_numbers[0].to_string());
+                    field(
+                        CTL_CONDITION_NUM_EDIT_1,
+                        [334.0, 691.0, 393.0, 710.0],
+                        draft.condition_numbers[1].to_string(),
+                    );
+                }
+                _ => {}
+            }
         }
-        let condition_props = read_condition_props(host, condition_type, &chat);
+        let condition_props = read_condition_props(host, condition_type, &draft);
         let effect_type = EffectType::from_combo_index(types.effect.saturating_sub(1) as usize);
         let effect_category = effect_type_labels[effect_type.combo_index() as usize].clone();
         let action_palette: Vec<PaletteItem> = host
@@ -1376,7 +1396,11 @@ fn read_trigger_effects(rows: &TriggerRows) -> Vec<TriggerEffectClause> {
         .collect()
 }
 
-fn read_condition_props(host: &mut impl EditorTriggersHost, ty: ConditionType, chat: &str) -> Vec<PropertyRow> {
+fn read_condition_props(
+    host: &mut impl EditorTriggersHost,
+    ty: ConditionType,
+    draft: &crate::screens::editor_tscreen::TriggerDraft,
+) -> Vec<PropertyRow> {
     match ty {
         ConditionType::AlwaysTrue => Vec::new(),
         ConditionType::Object => vec![
@@ -1384,12 +1408,7 @@ fn read_condition_props(host: &mut impl EditorTriggersHost, ty: ConditionType, c
             PropertyRow {
                 id: 2,
                 label: tr(host, IDS_MIN),
-                value: PropertyValue::Number {
-                    value: read_number_edit(host, CTL_CONDITION_NUM_EDIT),
-                    min: 0,
-                    max: 500,
-                    step: 1,
-                },
+                value: PropertyValue::Number { value: draft.number(0) as i32, min: 0, max: 500, step: 1 },
             },
         ],
         ConditionType::PlayerAttribute => vec![
@@ -1404,12 +1423,7 @@ fn read_condition_props(host: &mut impl EditorTriggersHost, ty: ConditionType, c
             PropertyRow {
                 id: 5,
                 label: tr(host, IDS_AMOUNT),
-                value: PropertyValue::Number {
-                    value: read_number_edit(host, CTL_CONDITION_NUM_EDIT),
-                    min: 0,
-                    max: 100000,
-                    step: 50,
-                },
+                value: PropertyValue::Number { value: draft.number(0) as i32, min: 0, max: 100000, step: 50 },
             },
         ],
         ConditionType::PlayerTechnology => vec![
@@ -1453,22 +1467,12 @@ fn read_condition_props(host: &mut impl EditorTriggersHost, ty: ConditionType, c
                 PropertyRow {
                     id: 4,
                     label: tr(host, IDS_MIN),
-                    value: PropertyValue::Number {
-                        value: read_number_edit(host, CTL_CONDITION_NUM_EDIT),
-                        min: 0,
-                        max: 36000,
-                        step: 15,
-                    },
+                    value: PropertyValue::Number { value: draft.number(0) as i32, min: 0, max: 36000, step: 15 },
                 },
                 PropertyRow {
                     id: 5,
                     label: tr(host, IDS_MAX),
-                    value: PropertyValue::Number {
-                        value: read_number_edit(host, CTL_CONDITION_NUM_EDIT_1),
-                        min: 0,
-                        max: 36000,
-                        step: 15,
-                    },
+                    value: PropertyValue::Number { value: draft.number(1) as i32, min: 0, max: 36000, step: 15 },
                 },
                 PropertyRow {
                     id: 6,
@@ -1483,7 +1487,11 @@ fn read_condition_props(host: &mut impl EditorTriggersHost, ty: ConditionType, c
             ]
         }
         ConditionType::ChatMessage => {
-            vec![PropertyRow { id: 1, label: tr(host, IDS_GAME_CHAT), value: PropertyValue::Text(chat.into()) }]
+            vec![PropertyRow {
+                id: 1,
+                label: tr(host, IDS_GAME_CHAT),
+                value: PropertyValue::Text(String::from_utf8_lossy(&draft.chat).into_owned()),
+            }]
         }
     }
 }
@@ -1693,6 +1701,7 @@ pub enum Action {
     SelectTriggerType(TypeChoice),
     SetObjectNumber(ObjectNumber, String),
     SetConditionChat(String),
+    SetConditionNumber(usize, String),
     SetObjectFlag(ObjectFlag, bool),
     SetObjectChoice(ObjectChoice, u32),
     SetObjectPlayer(ObjectPlayer, u32),
@@ -2213,6 +2222,11 @@ impl EditorTriggersScreen {
                     }
                     _ => match self.snapshot.detail_controls.iter_mut().find(|d| d.id == control) {
                         Some(dc) if dc.kind == DetailControlKind::Edit => {
+                            if matches!(control, CTL_CONDITION_NUM_EDIT | CTL_CONDITION_NUM_EDIT_1) {
+                                let index = (control - CTL_CONDITION_NUM_EDIT) as usize;
+                                dc.text = crate::screens::editor_tscreen::TriggerDraft::number_text(&text);
+                                return vec![Action::SetConditionNumber(index, dc.text.clone())];
+                            }
                             if control == CTL_CONDITION_CHAT_EDIT {
                                 let line = crate::screens::editor_tscreen::TriggerDraft::chat_line(text.as_bytes());
                                 dc.text = String::from_utf8_lossy(line).into_owned();
@@ -2910,8 +2924,14 @@ impl EditorTriggersScreen {
                             _ => None,
                         },
                     );
-                    if control == CTL_CONDITION_CHAT_EDIT {
-                        ProbeWrap::new("et_condition_chat_edit", dc.text.as_str(), edit).into()
+                    let key = match control {
+                        CTL_CONDITION_CHAT_EDIT => Some("et_condition_chat_edit"),
+                        CTL_CONDITION_NUM_EDIT => Some("et_condition_number"),
+                        CTL_CONDITION_NUM_EDIT_1 => Some("et_condition_max"),
+                        _ => None,
+                    };
+                    if let Some(key) = key {
+                        ProbeWrap::new(key, dc.text.as_str(), edit).into()
                     } else {
                         edit
                     }

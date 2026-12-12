@@ -791,10 +791,14 @@ pub fn step(w: &[String]) -> Step {
             // space) or its line set (no event: the next Store reads them)
             let t = x::condition_controls();
             let i = l(2) as usize;
+            #[cfg(not(test))]
             let text = spaced(w.get(3));
             match w1 {
                 "edit" => {
-                    hs(O::EditSetText, t.edits[i], &text);
+                    #[cfg(not(test))]
+                    crate::screens::editor_form_ffi::update_model(x::editor(), |m| {
+                        m.trigger_draft.set_number(i, &text)
+                    });
                 }
                 "text" => {
                     #[cfg(not(test))]
@@ -1190,6 +1194,15 @@ pub fn step(w: &[String]) -> Step {
             // edit ID TEXT: an editor edit box's text set ("-" for none)
             let w2 = w.get(2).map_or("", |s| s.as_str());
             let text = if w2 == "-" { "" } else { w2 };
+            #[cfg(not(test))]
+            if let Some(index) = match (w1, strtoul_0(w1)) {
+                ("%163", _) | (_, 0x910) => Some(0),
+                ("%164", _) | (_, 0x911) => Some(1),
+                _ => None,
+            } {
+                crate::screens::editor_form_ffi::update_model(x::editor(), |m| m.trigger_draft.set_number(index, text));
+                return;
+            }
             #[cfg(not(test))]
             if w1 == "%165" || strtoul_0(w1) == 0x915 {
                 crate::screens::editor_form_ffi::update_model(x::editor(), |m| {

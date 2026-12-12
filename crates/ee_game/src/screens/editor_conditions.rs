@@ -71,7 +71,7 @@ impl ConditionTypes {
             PLAYER_TECHNOLOGY => self.player_technology(c, slot),
             TRIGGER_ATTRIBUTE => trigger_attribute(c, slot),
             PLAYER_DIPLOMACY => diplomacy(c, slot),
-            GAME_ATTRIBUTE => game(c, slot),
+            GAME_ATTRIBUTE => game(c, &self.model, slot),
             CHAT_MESSAGE => chat(c, &self.model, slot),
             _ => {}
         }
@@ -140,7 +140,7 @@ impl ConditionTypes {
                 if let Some(s) = c.selection(COMBO, 1) {
                     c.e().mOperator = s as u32;
                 }
-                c.e().mAmount = c.text_int(EDIT, 0) as u32;
+                c.e().mAmount = self.model.lock().trigger_draft.number(0);
                 c.e().mOtherPlayer = c.player(1) as u32;
                 if let Some(s) = c.selection(COMBO, 2) {
                     c.e().mOtherAttribute = s as u32;
@@ -156,7 +156,6 @@ impl ConditionTypes {
                     (COMBO, 1),
                     (RADIO, 0),
                     (RADIO, 1),
-                    (EDIT, 0),
                     (PLAYER, 1),
                     (COMBO, 2),
                 ] {
@@ -170,7 +169,7 @@ impl ConditionTypes {
                 c.set_player(0, e.mPlayer as u32);
                 c.select(COMBO, 0, e.mAttribute as u32);
                 c.select(COMBO, 1, e.mOperator as u32);
-                c.number(EDIT, 0, e.mAmount as i32);
+                self.model.lock().trigger_draft.set_number(0, &e.mAmount.to_string());
                 c.set_player(1, e.mOtherPlayer as u32);
                 c.select(COMBO, 2, e.mOtherAttribute as u32);
                 let k = if e.mUsesPlayerAttribute { 1 } else { 0 };
@@ -218,9 +217,7 @@ impl ConditionTypes {
 
                 let x = c.right(RADIO, 0) + 5.0;
                 let y = c.top(RADIO, 0);
-                c.number(EDIT, 0, 0);
-                c.locate(EDIT, 0, x, y);
-                c.show(EDIT, 0);
+                self.model.lock().trigger_draft.set_number(0, "0");
                 c.locate(PLAYER, 1, x, y);
                 c.player_flags(1, 0xde);
                 c.show(PLAYER, 1);
@@ -371,7 +368,7 @@ fn game_check<H: SeplHost + ?Sized>(c: &mut Cx<H>, k: u32, id: u32, x: f32, y: f
 }
 
 /// `EESETSCTGame`: the difficulty, an elapsed time window and the hour.
-fn game<H: SeplHost + ?Sized>(c: &mut Cx<H>, slot: u32) {
+fn game<H: SeplHost + ?Sized>(c: &mut Cx<H>, model: &SharedEditorModel, slot: u32) {
     match slot {
         EE_SCREENS_SEET_STORE => {
             c.e().mUsesDifficulty = c.checked(CHECK, 0);
@@ -379,8 +376,11 @@ fn game<H: SeplHost + ?Sized>(c: &mut Cx<H>, slot: u32) {
                 c.e().mDifficulty = s as u32;
             }
             c.e().mUsesElapsedTime = c.checked(CHECK, 1);
-            c.e().mMinTime = c.text_int(EDIT, 0) as u32;
-            c.e().mMaxTime = c.text_int(EDIT, 1) as u32;
+            {
+                let model = model.lock();
+                c.e().mMinTime = model.trigger_draft.number(0);
+                c.e().mMaxTime = model.trigger_draft.number(1);
+            }
             // a typed minimum above the maximum raises the maximum
             if c.e().mMinTime > c.e().mMaxTime {
                 c.e().mMaxTime = c.e().mMinTime;
@@ -389,8 +389,7 @@ fn game<H: SeplHost + ?Sized>(c: &mut Cx<H>, slot: u32) {
             c.e().mHour = c.slider(0) as u32;
         }
         EE_SCREENS_SEET_HIDE => {
-            for (a, k) in [(LABEL, 0), (CHECK, 0), (COMBO, 0), (CHECK, 1), (LABEL, 1), (EDIT, 0), (LABEL, 2), (EDIT, 1)]
-            {
+            for (a, k) in [(LABEL, 0), (CHECK, 0), (COMBO, 0), (CHECK, 1), (LABEL, 1), (LABEL, 2)] {
                 c.hide(a, k);
             }
             c.align(LABEL, 2, AL_LEFT);
@@ -409,8 +408,11 @@ fn game<H: SeplHost + ?Sized>(c: &mut Cx<H>, slot: u32) {
             c.set_checked(0, e.mUsesDifficulty);
             c.select(COMBO, 0, e.mDifficulty as u32);
             c.set_checked(1, e.mUsesElapsedTime);
-            c.number(EDIT, 0, e.mMinTime as i32);
-            c.number(EDIT, 1, e.mMaxTime as i32);
+            {
+                let mut model = model.lock();
+                model.trigger_draft.set_number(0, &e.mMinTime.to_string());
+                model.trigger_draft.set_number(1, &e.mMaxTime.to_string());
+            }
             c.set_checked(2, e.mUsesHour);
             c.set_slider(0, e.mHour as i32);
         }
@@ -428,7 +430,7 @@ fn game<H: SeplHost + ?Sized>(c: &mut Cx<H>, slot: u32) {
 
             let x = c.right(COMBO, 0) + 10.0;
             let y = c.top(CHECK, 0);
-            game_check(c, 1, IDS_ELAPSED_TIME_IS, x, y, &[(LABEL, 1), (EDIT, 0), (LABEL, 2), (EDIT, 1)]);
+            game_check(c, 1, IDS_ELAPSED_TIME_IS, x, y, &[(LABEL, 1), (LABEL, 2)]);
 
             let x = c.left(CHECK, 1) + 40.0;
             let y = c.bottom(CHECK, 1) + 3.0;
@@ -436,22 +438,13 @@ fn game<H: SeplHost + ?Sized>(c: &mut Cx<H>, slot: u32) {
             c.text_id(LABEL, 1, IDS_TRIGGER_EDITOR_MIN);
             c.align(LABEL, 1, AL_CENTER);
             c.show(LABEL, 1);
-            let y = c.bottom(LABEL, 1) + 3.0;
-            c.locate(EDIT, 0, x, y);
-            c.number(EDIT, 0, 0);
-            c.show(EDIT, 0);
-
             let x = c.right(LABEL, 1) + 10.0;
             let y = c.top(LABEL, 1);
             c.set_rect(LABEL, 2, x, y, 60.0, 20.0);
             c.text_id(LABEL, 2, IDS_TRIGGER_EDITOR_MAX);
             c.align(LABEL, 2, AL_CENTER);
             c.show(LABEL, 2);
-            let y = c.bottom(LABEL, 2) + 3.0;
-            c.locate(EDIT, 1, x, y);
-            c.number(EDIT, 1, 0);
-            c.show(EDIT, 1);
-
+            model.lock().trigger_draft.condition_numbers = ["0".into(), "0".into()];
             let x = c.right(CHECK, 1) + 10.0;
             let y = c.top(CHECK, 0);
             game_check(c, 2, IDS_HOUR_IS_AT_LEAST, x, y, &[(SLIDER, 0), (LABEL, 3)]);
@@ -544,7 +537,6 @@ mod tests {
                 }
                 EE_SCREENS_SEET_OP_SELECTION => 2,
                 EE_SCREENS_SEET_OP_PLAYER => 3,
-                EE_SCREENS_SEET_OP_TEXT_INT => 7,
                 EE_SCREENS_SEET_OP_SLIDER => 9,
                 EE_SCREENS_SEET_OP_CHECKED => 1,
                 EE_SCREENS_SEET_OP_TECHS => 3,
@@ -579,7 +571,9 @@ mod tests {
     #[test]
     fn game_store_raises_the_maximum_and_reads_the_hour() {
         let mut f = EeScenarioConditionFields::default();
-        run(GAME_ATTRIBUTE, EE_SCREENS_SEET_STORE, &mut f, &ConditionTypes::default());
+        let types = ConditionTypes::default();
+        types.model.lock().trigger_draft.condition_numbers = ["7".into(), "3".into()];
+        run(GAME_ATTRIBUTE, EE_SCREENS_SEET_STORE, &mut f, &types);
         assert!(f.mUsesDifficulty && f.mUsesElapsedTime && f.mUsesHour);
         assert_eq!((f.mDifficulty, f.mMinTime, f.mMaxTime, f.mHour), (2, 7, 7, 9));
     }
