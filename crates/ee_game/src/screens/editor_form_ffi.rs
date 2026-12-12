@@ -276,27 +276,23 @@ pub(crate) fn display_epochs(shell: usize) -> bool {
 }
 
 pub(crate) fn set_display_epochs(shell: usize, shown: bool) {
-    update_tech_lists(shell, crate::screens::editor_calls::EE_SCREENS_SEPL_REBUILD_TECH_LISTS, |model| {
-        model.display_epochs = shown;
-    });
+    if let Some(group) = update_tech_lists(shell, |model| model.display_epochs = shown) {
+        crate::screens::editor_calls::with_players(group, |tab, h| tab.rebuild_tech_lists(h));
+    }
 }
 
 pub(crate) fn select_tech_filter(shell: usize, filter: crate::screens::editor_players::TechFilter) {
-    update_tech_lists(shell, crate::screens::editor_calls::EE_SCREENS_SEPL_FILL_TECH_LISTS, |model| {
-        model.tech_filter = filter;
-    });
+    if let Some(group) = update_tech_lists(shell, |model| model.tech_filter = filter) {
+        crate::screens::editor_calls::with_players(group, |tab, h| tab.fill_tech_lists(h));
+    }
 }
 
-/// Copy the tab's handle before releasing the registry. Rebuilding reenters the model for sort keys.
-fn update_tech_lists(shell: usize, operation: u32, update: impl FnOnce(&mut EditorModel)) {
-    use crate::screens::editor_calls::{segr_tab, sepl_call};
-    let group = read_editor(shell, |form| {
+/// Return the group after releasing the model lock. Rebuilding reenters the model for sort keys.
+fn update_tech_lists(shell: usize, update: impl FnOnce(&mut EditorModel)) -> Option<usize> {
+    read_editor(shell, |form| {
         update(&mut form.model.lock());
         form.get(EE_SCREENS_SEFM_GROUP + crate::screens::editor_ids::EE_SCREENS_SE_EDITOR_TAB_PLAYERS as u32)
-    });
-    if let Some(group) = group.filter(|&g| g != 0) {
-        sepl_call(segr_tab(group), operation);
-    }
+    })
 }
 
 pub(crate) fn player_page(shell: usize) -> crate::screens::editor_players::PlayerPage {

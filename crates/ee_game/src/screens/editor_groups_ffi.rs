@@ -1,7 +1,5 @@
-//! `extern "C"` for the scenario editor's tab groups as Rust objects (`editor_groups.rs`): a group holds its tab's
-//! FFI object (`editor_map_ffi.rs` .. `editor_instructions_ffi.rs`), made, called by slot and freed here. The C++
-//! `EEUIFSEMainGroup` and its seven subclasses are gone: the editor form's slots hold the groups, and a C++ caller of
-//! a tab's own member asks for the tab (`ee_screens_segr_tab`) and calls its FFI.
+//! Scenario editor groups retain shared tabs. A group token identifies the
+//! active tab, and dispatch clones it before calling reentrant host code.
 
 use core::ffi::c_void;
 use std::sync::{Arc, Mutex};
@@ -13,12 +11,12 @@ use crate::screens::editor_groups::*;
 use crate::screens::editor_instructions_ffi;
 use crate::screens::editor_map::*;
 use crate::screens::editor_map_ffi::*;
-use crate::screens::editor_players_ffi::*;
 use crate::screens::editor_terrain::*;
 use crate::screens::editor_terrain_ffi::*;
 use crate::screens::editor_tscreen_ffi::*;
 use crate::screens::editor_unit::UnitTab;
 use crate::screens::editor_unit_ffi::*;
+use crate::screens::{editor_players::Players, editor_players_ffi};
 
 /// A tab group (opaque handle type; its integer value is 1-based `tab + 1` into [`GROUPS`]).
 pub struct EeScreensSeGroup;
@@ -31,7 +29,8 @@ enum TabObj {
     Elevation(Arc<ElevationTab>),
     Terrain(Arc<TerrainTab>),
     Units(Arc<UnitTab>),
-    Raw(usize),
+    Players(Arc<Players>),
+    Triggers(Arc<TriggerPages>),
 }
 
 struct GroupState {
@@ -85,6 +84,27 @@ pub(crate) fn unit_tab(g: usize) -> Option<Arc<UnitTab>> {
     }
 }
 
+/// Return a shared tab without retaining the registry lock across a callback.
+pub(crate) fn players_tab(g: usize) -> Option<Arc<Players>> {
+    let group = get_group(g)?;
+    let guard = group.obj.lock().unwrap_or_else(|e| e.into_inner());
+    match &*guard {
+        TabObj::Players(t) => Some(t.clone()),
+        _ => None,
+    }
+}
+
+/// Keep all detail pages alive during trigger dispatch and release the
+/// group registry before entering any of the five page callbacks.
+pub(crate) fn trigger_tab(g: usize) -> Option<Arc<TriggerPages>> {
+    let group = get_group(g)?;
+    let guard = group.obj.lock().unwrap_or_else(|e| e.into_inner());
+    match &*guard {
+        TabObj::Triggers(t) => Some(t.clone()),
+        _ => None,
+    }
+}
+
 /// `CreateTabGroup`: the tab `tab`'s group, its controls made on `form` from the control index `*index` (advanced);
 /// `scroll` the form's edge scroll (the elevation and terrain tabs'), `parts` the unit tab's C++ shell.
 ///
@@ -111,8 +131,8 @@ pub unsafe fn ee_screens_segr_new(
             TAB_ELEVATION => TabObj::Elevation(ee_screens_seel_new(form, scroll, &mut *index)),
             TAB_TERRAIN => TabObj::Terrain(ee_screens_setn_new(shell, form, scroll, index)),
             TAB_UNITS => TabObj::Units(ee_screens_seun_new(parts as usize, form as usize, &mut *index)),
-            TAB_TRIGGERS => TabObj::Raw(ee_screens_sets_new(form, index) as usize),
-            TAB_PLAYERS => TabObj::Raw(ee_screens_sepl_new(form, index) as usize),
+            TAB_TRIGGERS => TabObj::Triggers(Arc::new(TriggerPages::new(form, &mut *index))),
+            TAB_PLAYERS => TabObj::Players(editor_players_ffi::create(form as usize, &mut *index)),
             TAB_INSTRUCTIONS => TabObj::Instructions(editor_instructions_ffi::create(form as usize, &mut *index)),
             _ => TabObj::None,
         }
@@ -135,15 +155,12 @@ pub fn ee_screens_segr_free(g: *mut EeScreensSeGroup) -> *mut c_void {
         (TAB_ELEVATION, TabObj::Elevation(t)) => ee_screens_seel_free(&t),
         (TAB_TERRAIN, TabObj::Terrain(t)) => ee_screens_setn_free(&t),
         (TAB_UNITS, TabObj::Units(t)) => ee_screens_seun_free(&t),
-        (TAB_TRIGGERS, TabObj::Raw(p)) => unsafe { ee_screens_sets_free(p as *mut _) },
-        (TAB_PLAYERS, TabObj::Raw(p)) => unsafe { ee_screens_sepl_free(p as *mut _) },
         _ => {}
     }
     group.parts as *mut c_void
 }
 
-/// The group's tab's FFI object (an `EeScreensSeMap*` .. `EeScreensSeInstructions*` by its tab; NULL for NULL, and
-/// while the tab is being made).
+/// Return the one-based group token for an initialized tab, or null while building.
 pub fn ee_screens_segr_tab(g: *const EeScreensSeGroup) -> *mut c_void {
     let Some(group) = get_group(g as usize) else {
         return core::ptr::null_mut();
@@ -151,10 +168,7 @@ pub fn ee_screens_segr_tab(g: *const EeScreensSeGroup) -> *mut c_void {
     let guard = group.obj.lock().unwrap_or_else(|e| e.into_inner());
     match &*guard {
         TabObj::None => core::ptr::null_mut(),
-        TabObj::Instructions(_) | TabObj::Map(_) | TabObj::Elevation(_) | TabObj::Terrain(_) | TabObj::Units(_) => {
-            (group.tab as usize + 1) as *mut c_void
-        }
-        TabObj::Raw(p) => *p as *mut c_void,
+        _ => (group.tab as usize + 1) as *mut c_void,
     }
 }
 
@@ -165,7 +179,7 @@ pub fn ee_screens_segr_parts(g: *const EeScreensSeGroup) -> *mut c_void {
 
 /// The group's slot `slot` (`EE_SCREENS_SEFM_GROUP_*`: `Draw`'s `p` the dirty `GERectangle`, `MouseMove` at `x`,
 /// `y`): the tab's member when its class overrode the slot, else nothing (the base's empty slot).
-pub fn ee_screens_segr_call(g: *const EeScreensSeGroup, slot: i32, x: f32, y: f32, p: *mut c_void) {
+pub fn ee_screens_segr_call(g: *const EeScreensSeGroup, slot: i32, x: f32, y: f32, _p: *mut c_void) {
     let Some(group) = get_group(g as usize) else { return };
     if !overrides(group.tab, slot) {
         return;
@@ -197,7 +211,7 @@ pub fn ee_screens_segr_call(g: *const EeScreensSeGroup, slot: i32, x: f32, y: f3
             };
             dispatch_unit(&t, event);
         }
-        (TAB_TRIGGERS, TabObj::Raw(raw)) if raw != 0 => {
+        (TAB_TRIGGERS, TabObj::Triggers(tab)) => {
             let what = match slot {
                 EE_SCREENS_SEFM_GROUP_UPDATE => EE_SCREENS_SETS_UPDATE,
                 EE_SCREENS_SEFM_GROUP_LEAVE => EE_SCREENS_SETS_LEAVE,
@@ -209,16 +223,16 @@ pub fn ee_screens_segr_call(g: *const EeScreensSeGroup, slot: i32, x: f32, y: f3
                 EE_SCREENS_SEFM_GROUP_MOUSE_MOVE => EE_SCREENS_SETS_MOUSE_MOVE,
                 _ => EE_SCREENS_SETS_UPDATE_KEYS,
             };
-            unsafe { ee_screens_sets_call(raw as *const _, what, 0, x, y, p) };
+            tab.call(what, 0, x, y);
         }
-        (TAB_PLAYERS, TabObj::Raw(raw)) if raw != 0 => {
-            let what = match slot {
-                EE_SCREENS_SEFM_GROUP_LEAVE => EE_SCREENS_SEPL_LEAVE,
-                EE_SCREENS_SEFM_GROUP_LOAD => EE_SCREENS_SEPL_LOAD,
-                EE_SCREENS_SEFM_GROUP_ENTER => EE_SCREENS_SEPL_ENTER,
-                _ => EE_SCREENS_SEPL_STORE,
-            };
-            unsafe { ee_screens_sepl_call(raw as *const _, what, 0, 0) };
+        (TAB_PLAYERS, TabObj::Players(tab)) => {
+            let h = &mut editor_players_ffi::Host;
+            match slot {
+                EE_SCREENS_SEFM_GROUP_LEAVE => tab.leave(h),
+                EE_SCREENS_SEFM_GROUP_LOAD => tab.load(h),
+                EE_SCREENS_SEFM_GROUP_ENTER => tab.enter(h),
+                _ => tab.store(h),
+            }
         }
         (TAB_INSTRUCTIONS, TabObj::Instructions(model)) => editor_instructions_ffi::call(&model, slot),
         _ => {}

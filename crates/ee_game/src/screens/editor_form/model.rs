@@ -47,6 +47,7 @@ pub(crate) struct EditorModel {
     pub player_resources: [crate::screens::editor_players::RowResources; 17],
     pub player_checks: [crate::screens::editor_players::RowChecks; 17],
     pub player_selector: crate::screens::editor_players::PlayerSelector,
+    pub player_updates: crate::screens::editor_players::PlayerUpdates,
     pub player_counts: crate::screens::editor_players::PlayerCounts,
     pub player_headings: crate::screens::editor_players::PlayerHeadings,
     pub unit_start: Option<u32>,

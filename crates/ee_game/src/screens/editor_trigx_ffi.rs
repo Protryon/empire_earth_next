@@ -425,20 +425,13 @@ fn statement(op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [f32; 4]) -> i32 
                 found(p, if s.is_null() { 0 } else { *s })
             }
             EE_SCREENS_TRGX_R_SETS_SUB_SELECT => {
-                let tab = p[0] as *const crate::screens::editor_tscreen_ffi::EeScreensSeTriggerTab;
-                crate::screens::editor_tscreen_ffi::ee_screens_sets_sub_select(tab, i[0] as u32, i[1]);
+                if let Some(tab) = crate::screens::editor_groups_ffi::trigger_tab(p[0]) {
+                    tab.select(i[0] as u32, i[1]);
+                }
                 0
             }
             EE_SCREENS_TRGX_R_SETS_CALL => {
-                let tab = p[0] as *const crate::screens::editor_tscreen_ffi::EeScreensSeTriggerTab;
-                crate::screens::editor_tscreen_ffi::ee_screens_sets_call(
-                    tab,
-                    i[0] as u32,
-                    i[1] as u32,
-                    0.0,
-                    0.0,
-                    core::ptr::null_mut(),
-                );
+                crate::screens::editor_calls::sets_call(p[0], i[0] as u32, i[1] as u32);
                 0
             }
             _ => {

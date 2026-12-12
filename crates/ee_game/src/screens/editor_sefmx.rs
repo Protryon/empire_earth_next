@@ -494,7 +494,7 @@ pub unsafe fn compose(x: &mut Sefmx, op: u32, p: [usize; 3], i: &mut [i32; 4], f
         }
         EE_SCREENS_SEFM_OP_OPEN_WORLD => {
             on(x, EE_SCREENS_SEFMX_FADE_IN, 0, 0);
-            calls::sepl_call(calls::segr_tab(out), calls::EE_SCREENS_SEPL_REFRESH);
+            calls::with_players(out, |tab, h| tab.refresh(h));
             on(x, EE_SCREENS_SEFMX_MUSIC_PAUSE, 0, 0);
             on(x, EE_SCREENS_SEFMX_AMBIENT_STOP, 0, 0);
             on(x, EE_SCREENS_SEFMX_AMBIENT_PAUSE, 0, 0);
