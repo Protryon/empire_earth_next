@@ -93,7 +93,6 @@ pub(crate) fn sepl_font(font: u32) -> usize {
         EE_SCREENS_SEPL_FONT_530 => font!(gU531930),
         EE_SCREENS_SEPL_FONT_534 => font!(gU531934),
         EE_SCREENS_SEPL_FONT_538 => font!(gU531938),
-        EE_SCREENS_SEPL_FONT_ARIAL18 => font!(gFontArial18),
         _ => font!(gSeplScreenFont),
     }
 }
@@ -223,9 +222,7 @@ fn out(i: &mut [i32; 4], c: usize) -> i32 {
 
 /// The maker's controls (`EE_SCREENS_SEPX_MAKE_*`): the record p0's in the form p1 over the rectangle f.
 fn make(op: u32, p: [usize; 3], i: &[i32; 4], f: &[f32; 4]) -> Option<usize> {
-    if !(EE_SCREENS_SEPX_MAKE_LABEL..=EE_SCREENS_SEPX_MAKE_LIST_UNIT).contains(&op)
-        || op == EE_SCREENS_SEPX_MAKE_DIPLOMACY
-    {
+    if !(EE_SCREENS_SEPX_MAKE_LABEL..=EE_SCREENS_SEPX_MAKE_LIST_UNIT).contains(&op) {
         return None;
     }
     // SAFETY: the maker's live record p0

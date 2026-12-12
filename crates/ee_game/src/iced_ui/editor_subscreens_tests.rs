@@ -601,6 +601,15 @@ fn player_pages_dispatch_typed_selections_including_the_tech_tree() {
 struct PlayersPageHost(FakeSubscreensHost, usize);
 
 impl EditorSubscreensHost for PlayersPageHost {
+    fn diplomacy_grid(&mut self) -> Option<(crate::screens::editor_players::DiplomacyGrid, usize)> {
+        if !self.0.visible.contains(&CTL_PLAYERS_DIPLOMACY_BASE) {
+            return None;
+        }
+        let mut grid = crate::screens::editor_players::DiplomacyGrid::default();
+        grid.toggle(CTL_PLAYERS_DIPLOMACY_BASE);
+        grid.hide_sprites_for_test();
+        Some((grid, 3))
+    }
     fn string(&mut self, id: u32) -> String {
         self.0.string(id)
     }
@@ -916,9 +925,6 @@ fn live_players_host(page: usize) -> PlayersPageHost {
     h.visible.insert(PLAYER2 + ROW_SHARED_LOS);
     h.checked.insert(PLAYER2 + ROW_SHARED_LOS);
     // the options page: three players, their pairs (1-2 allies, 1-3 and 2-3 enemies), the unit limit's thumb
-    for c in 0..2 {
-        h.visible.insert(1200 + c);
-    }
     for (control, _, _) in diplomacy_pairs().filter(|&(_, r, c)| r <= 3 && c <= 3) {
         h.visible.insert(control);
     }
@@ -1003,7 +1009,7 @@ fn checks_sliders_and_buttons_reach_the_toolkit_controls() {
     );
     // the grid: a shown pair toggles, an unknown one does nothing
     let pair = CTL_PLAYERS_DIPLOMACY_BASE + 1;
-    assert_eq!(screen.update(Message::ToggleDiplomacy(pair)), vec![Action::TriggerControl(pair)]);
+    assert_eq!(screen.update(Message::ToggleDiplomacy(pair)), vec![Action::ToggleDiplomacy(pair)]);
     assert!(screen.snapshot().game_options_page.diplomacy_cells[1].allies);
     assert_eq!(screen.update(Message::ToggleDiplomacy(CTL_PLAYERS_DIPLOMACY_BASE + 100)), vec![]);
     // the toolbar is the editor form's

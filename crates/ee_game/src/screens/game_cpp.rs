@@ -596,7 +596,6 @@ shims! {
     fn formation_set_b5c(formation: usize) = es_direct::formation_set_b5c;
     fn selected_group_set_formation(formation: usize) = ui15a_direct::selected_group_set_formation;
     fn formation_dereference(formation: usize) = es_direct::formation_dereference;
-    fn form_screen(form: usize) -> u32 = scr_direct::form_screen;
     fn texture_load(name: EeScreensShimText, description: usize) -> usize = ui15a_direct::texture_load;
     fn texture_alpha_modulate(texture: usize) = obj_direct::texture_alpha_modulate;
     fn texture_color_modulate(texture: usize) = obj_direct::texture_color_modulate;

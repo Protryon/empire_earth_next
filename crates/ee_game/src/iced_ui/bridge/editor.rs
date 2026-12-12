@@ -640,30 +640,8 @@ impl editor_subscreens::EditorSubscreensHost for LiveScenarioEditorHost {
         <Self as scenario_editor::ScenarioEditorHost>::active_tab_index(self)
     }
 
-    fn diplomacy_stance(&mut self, a: usize, b: usize) -> Option<editor_subscreens::DiplomaticStance> {
-        if a == b {
-            return Some(editor_subscreens::DiplomaticStance::Ally);
-        }
-        if a >= 16 || b >= 16 {
-            return None;
-        }
-        let (lo, hi) = if a < b { (a, b) } else { (b, a) };
-        let idx = crate::screens::editor_players::pair_index((lo + 1) as u32) + (hi - lo - 1) as u32;
-        let ctl = control_by_id(self.0, editor_subscreens::CTL_PLAYERS_DIPLOMACY_BASE + idx);
-        if ctl.is_null() {
-            return None;
-        }
-        let state = crate::screens::uit_direct::editor_diplomacy_state(ctl);
-        Some(match state {
-            0 => editor_subscreens::DiplomaticStance::Ally,
-            1 => editor_subscreens::DiplomaticStance::Enemy,
-            _ => editor_subscreens::DiplomaticStance::Neutral,
-        })
-    }
-
-    fn diplomacy_drawn(&mut self, control: u32) -> bool {
-        let ctl = control_by_id(self.0, control);
-        direct::button_call(ctl, ee_ui::buttonobj::EeUiButtonCall::CopiedBitmap, 0, 0).unwrap_or(0) != 0
+    fn diplomacy_grid(&mut self) -> Option<(crate::screens::editor_players::DiplomacyGrid, usize)> {
+        crate::screens::editor_form_ffi::diplomacy_grid(self.0 as usize)
     }
 
     fn player_color_rgb(&mut self, player_idx: usize) -> [u8; 3] {
@@ -796,7 +774,13 @@ pub(crate) fn dispatch_editor_subscreens_action(form: Cpp, action: editor_subscr
             }
         }
         editor_subscreens::Action::ListScroll(call) => dispatch_list_scroll(form, call),
-        editor_subscreens::Action::PointerAt { x, y } => pointer_at(form, x, y),
+        editor_subscreens::Action::PointerAt { x, y } => {
+            pointer_at(form, x, y);
+            crate::screens::editor_form_ffi::hover_diplomacy(form as usize, x, y);
+        }
+        editor_subscreens::Action::ToggleDiplomacy(control) => {
+            crate::screens::editor_form_ffi::toggle_diplomacy(form as usize, control);
+        }
         editor_subscreens::Action::EnterKey(control) => {
             let ctl = control_by_id(form, control);
             direct::edit_call(ctl, ee_ui::editobj::EeUiEditCall::ProcessEnterKey, 0, 0);

@@ -313,24 +313,6 @@ pub(crate) fn hud_status_button_state(ctl: Cpp) -> HudStatusButtonState {
     HudStatusButtonState { hud_slot, icon_id, draw_icon, available, show_count, count }
 }
 
-/// Reads an editor diplomacy shell button's current stance (`EE_SCREENS_SKOP_DIPLOMACY_STATE`).
-#[cfg(not(test))]
-pub(crate) fn editor_diplomacy_state(ctl: Cpp) -> i64 {
-    if ctl.is_null() {
-        return 0;
-    }
-    // SAFETY: `ctl` is a live scenario-editor diplomacy `UIControl*`
-    unsafe {
-        crate::screens::shells_ffi::ee_screens_shell_op_at(
-            ctl,
-            crate::screens::shells_seditor::EE_SCREENS_SKOP_DIPLOMACY_STATE,
-            0,
-            0,
-            core::ptr::null_mut(),
-        )
-    }
-}
-
 /// Reads an editor player-color shell button's current color index (`EE_SCREENS_SKOP_COLOR`).
 #[cfg(not(test))]
 pub(crate) fn editor_color_index(ctl: Cpp) -> usize {

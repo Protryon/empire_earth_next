@@ -146,38 +146,6 @@ fn fill_epochs_replaces_the_lines() {
     assert_eq!(pushes as i32, ee_sim::tech::tech_ids::ee_tech_epoch_count().max(0));
 }
 
-#[test]
-fn the_diplomacy_bitmaps() {
-    let mut r = Rec::default();
-    r.answer(EE_SCREENS_SEPX_DIPLO_WIDTH, &[256]);
-    r.run(|x| diplomacy_load(x, 5));
-    assert_eq!(r.ops.len(), 1 + 2 * 3 * 4);
-    // the enemies' pressed cell: slot 2, state 1, from 69/256 to 92/256
-    let coords: Vec<_> = r.ops.iter().filter(|o| o.0 == EE_SCREENS_SEPX_DIPLO_COORDS).collect();
-    assert_eq!((coords[4].2[0], coords[4].2[1]), (2, 1));
-    assert_eq!(coords[4].3, [69.0 / 256.0, 92.0 / 256.0, 230.0 / 256.0, 253.0 / 256.0]);
-    let mut r = Rec::default();
-    r.run(diplomacy_release);
-    let slots: Vec<_> = r.ops.iter().map(|o| (o.2[0], o.2[1])).collect();
-    assert_eq!(slots, [(0, 0), (2, 0), (1, 0), (0, 1), (2, 1), (1, 1)]);
-    let mut r = Rec::default();
-    r.run(|x| diplomacy_show(x, 7, 1, true));
-    assert_eq!(
-        r.names(),
-        [
-            EE_SCREENS_SEPX_DIPLO_PRESSED,
-            EE_SCREENS_SEPX_DIPLO_FOCUSED,
-            EE_SCREENS_SEPX_DIPLO_NORMAL,
-            EE_SCREENS_SEPX_R_HELP_ID,
-            EE_SCREENS_SEPX_DIPLO_UPDATE_HELP
-        ]
-    );
-    assert_eq!(r.ops[3].2[0], EE_SCREENS_SEPX_IDS_PLAYERS_CURRENTLY_ENEMIES);
-    let mut r = Rec::default();
-    r.run(|x| diplomacy_show(x, 7, 2, false));
-    assert_eq!(r.names().len(), 3);
-}
-
 fn ctl(text: u32, string: u32, number: i32, extra1: i32) -> EeScreensSeplCtl {
     let mut c = EeScreensSeplCtl::new(0, 0, 0.0, 0.0, 0.0, 0.0);
     c.text = text;

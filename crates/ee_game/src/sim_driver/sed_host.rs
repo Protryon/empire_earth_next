@@ -526,6 +526,12 @@ mod screens_sys {
         let _ = line;
         fwd!(crate::screens::editor_form_ffi::choose_player(line))
     }
+
+    pub(crate) fn toggle_diplomacy(control: u32) {
+        let _ = control;
+        fwd!(crate::screens::editor_form_ffi::toggle_diplomacy(super::editor(), control))
+    }
+
     pub(crate) fn choose_player_count(line: usize) {
         let _ = line;
         fwd!(crate::screens::ui15a_direct::choose_player_count(line))
@@ -1093,6 +1099,17 @@ pub(crate) fn tech_filter(word: &str) -> Option<crate::screens::editor_players::
     match word.strip_prefix('%') {
         Some(n) => editor_snapshot().player_headings.tech_filter_at(strtoul_0(n)),
         None => TechFilter::from_id(strtoul_0(word)),
+    }
+}
+
+pub(crate) fn diplomacy_control(word: &str) -> Option<u32> {
+    use ee_render::gx::cformat::strtoul_0;
+    match word.strip_prefix('%') {
+        Some(n) => editor_snapshot().diplomacy.control_at(strtoul_0(n)),
+        None => {
+            let id = strtoul_0(word);
+            crate::screens::editor_players::DiplomacyGrid::position(id).map(|_| id)
+        }
     }
 }
 

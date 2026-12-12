@@ -396,7 +396,6 @@ pub(crate) fn seetx(op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [f32; 4]) 
 pub(crate) fn sepl(op: u32, p: [usize; 3], i: &mut [i32; 4]) -> Option<i32> {
     use crate::screens::editor_players::*;
     use crate::screens::shells::{EE_SCREENS_SKOP_COLOR, EE_SCREENS_SKOP_SET_COLOR};
-    use crate::screens::shells_seditor::{EE_SCREENS_SKOP_DIPLOMACY_SET, EE_SCREENS_SKOP_DIPLOMACY_STATE};
     let c = p[0] as Cpp;
     // SAFETY: no floats
     let shell = |op: u32, a: i64| unsafe {
@@ -408,10 +407,6 @@ pub(crate) fn sepl(op: u32, p: [usize; 3], i: &mut [i32; 4]) -> Option<i32> {
         EE_SCREENS_SEPL_OP_SET_COLOR => {
             shell(EE_SCREENS_SKOP_SET_COLOR, i[0] as i64);
         }
-        EE_SCREENS_SEPL_OP_DIPLOMACY => return Some(shell(EE_SCREENS_SKOP_DIPLOMACY_STATE, 0) as i32),
-        EE_SCREENS_SEPL_OP_SET_DIPLOMACY => {
-            shell(EE_SCREENS_SKOP_DIPLOMACY_SET, i[0] as i64);
-        }
         EE_SCREENS_SEPL_OP_SET_STANCE => crate::gamecpp::world::ee_gamecpp_world_set_stance(
             crate::gamecpp::records::g_world() as *mut c_void,
             i[0] as u32,
@@ -419,27 +414,15 @@ pub(crate) fn sepl(op: u32, p: [usize; 3], i: &mut [i32; 4]) -> Option<i32> {
             i[2] as i32,
         ),
         EE_SCREENS_SEPL_OP_MINIMAP_RECOLOR => crate::gamecpp::minimap::ee_gamecpp_minimap_recolor(get!(gMiniMap)),
-        EE_SCREENS_SEPL_OP_NAME_TO_EDIT | EE_SCREENS_SEPL_OP_NAME_FROM_EDIT | EE_SCREENS_SEPL_OP_NAME_TO_LABEL => {
-            // `gWorld.mPlayers[i0]->mName` to the edit box p0, from its line 0, or to the label p0
+        EE_SCREENS_SEPL_OP_NAME_TO_EDIT | EE_SCREENS_SEPL_OP_NAME_FROM_EDIT => {
+            // `gWorld.mPlayers[i0]->mName` to the edit box p0, from its line 0
             let player = crate::gamecpp::records::g_player(i[0] as usize);
             // SAFETY: the live player's names record; its name a live string
             let name = unsafe { &mut (*ee_sim::units::player_objects::names_of(player as u64)).mName };
-            match op {
-                EE_SCREENS_SEPL_OP_NAME_TO_EDIT => crate::screens::editor_direct::edit_set_text(c, &name.bytes_vec()),
-                EE_SCREENS_SEPL_OP_NAME_FROM_EDIT => {
-                    let line = crate::screens::editor_direct::edit_line(c);
-                    name.assign_bytes(&line);
-                }
-                _ => {
-                    let text = direct::c_text(&name.bytes_vec());
-                    direct::label_call_f(
-                        c,
-                        ee_ui::labelobj::EeUiLabelCall::SetText,
-                        text.as_ptr() as isize,
-                        1,
-                        &mut [0.0; 4],
-                    );
-                }
+            if op == EE_SCREENS_SEPL_OP_NAME_TO_EDIT {
+                crate::screens::editor_direct::edit_set_text(c, &name.bytes_vec());
+            } else {
+                name.assign_bytes(&crate::screens::editor_direct::edit_line(c));
             }
         }
         _ => return None,
