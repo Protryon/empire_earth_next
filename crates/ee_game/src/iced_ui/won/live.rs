@@ -184,7 +184,25 @@ impl won_internet::WonInternetHost for LiveWonInternetHost {
     }
 
     fn chat_log(&mut self) -> Vec<won_internet::WonChatEntry> {
-        Vec::new()
+        use ee_won_lobby::lanview::InternetChatChannel::*;
+        use won_internet::ChatChannel;
+        ee_won_lobby::lanview::internet_chat_lines()
+            .into_iter()
+            .map(|line| {
+                let (channel, recipient) = match line.channel {
+                    Room => (ChatChannel::Room, None),
+                    IncomingWhisper => (ChatChannel::Whisper, None),
+                    OutgoingWhisper(name) => (ChatChannel::Whisper, Some(name)),
+                };
+                won_internet::WonChatEntry {
+                    channel,
+                    recipient,
+                    sender: line.sender,
+                    text: line.text,
+                    timestamp: String::new(),
+                }
+            })
+            .collect()
     }
 
     fn active_sub_view(&mut self) -> Option<won_internet::WonSubView> {
@@ -324,14 +342,16 @@ pub(in super::super) fn dispatch_won_internet_action(action: won_internet::Actio
                 ee_won_lobby::lanview::InternetPlayerAction::Ignore(ignored),
             )
         }
+        won_internet::Action::SendRoomChat(text) => ee_won_lobby::lanview::internet_send_chat(&text, None),
+        won_internet::Action::SendWhisper { target, text } => {
+            ee_won_lobby::lanview::internet_send_chat(&text, Some(&target))
+        }
         won_internet::Action::SelectRootTab(_)
         | won_internet::Action::OpenOptions
         | won_internet::Action::Login { .. }
         | won_internet::Action::CreateAccount { .. }
         | won_internet::Action::CreateRoom { .. }
         | won_internet::Action::JoinGame { .. }
-        | won_internet::Action::SendRoomChat(_)
-        | won_internet::Action::SendWhisper { .. }
         | won_internet::Action::AdminAction { .. }
         | won_internet::Action::RemoveBadUser(_) => {}
     }

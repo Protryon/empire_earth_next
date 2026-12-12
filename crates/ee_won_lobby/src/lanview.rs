@@ -550,6 +550,43 @@ pub fn internet_player_action(id: ClientId, name: &str, action: InternetPlayerAc
     }
 }
 
+/// Only an outgoing whisper needs a recipient name for the lobby's chat templates.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum InternetChatChannel {
+    Room,
+    IncomingWhisper,
+    OutgoingWhisper(String),
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct InternetChatLine {
+    pub sender: String,
+    pub channel: InternetChatChannel,
+    pub text: String,
+}
+
+pub fn internet_chat_lines() -> Vec<InternetChatLine> {
+    internet_route().map(|route| route.chat_lines()).unwrap_or_default()
+}
+
+/// The target may have left since the input was composed. Never turn a failed whisper into room chat.
+pub fn internet_send_chat(text: &str, target: Option<&str>) {
+    let Some(route) = internet_route() else { return };
+    let recipient = if let Some(name) = target {
+        let Some(id) = whisper_recipient(&internet_players(), name) else { return };
+        Some(id.0)
+    } else {
+        None
+    };
+    route.send_chat_line(text, recipient);
+}
+
+fn whisper_recipient(players: &[InternetPlayer], name: &str) -> Option<ClientId> {
+    let mut matches = players.iter().filter(|p| p.name.eq_ignore_ascii_case(name));
+    let player = matches.next()?;
+    (!player.is_me && matches.next().is_none() && !name.trim().is_empty()).then_some(player.id)
+}
+
 /// Logs out of the Internet routing server and returns to the login screen.
 pub fn internet_logout() {
     if !is_open() {
@@ -1561,6 +1598,28 @@ mod tests {
         assert!(!internet_retry_init());
         assert!(!internet_is_moderator());
         assert!(internet_players().is_empty());
+        assert!(internet_chat_lines().is_empty());
+        internet_send_chat("test", None);
+        internet_send_chat("test", Some("someone"));
+    }
+
+    #[test]
+    fn whispers_require_a_unique_current_remote_player() {
+        let mut players = vec![InternetPlayer {
+            id: ClientId(0x4007),
+            name: "Alice".into(),
+            is_me: false,
+            friend: false,
+            ignored: false,
+            muted: false,
+            moderator: false,
+        }];
+        assert_eq!(whisper_recipient(&players, "alice"), Some(ClientId(0x4007)));
+        assert_eq!(whisper_recipient(&players, "Al"), None);
+        players[0].is_me = true;
+        assert_eq!(whisper_recipient(&players, "Alice"), None);
+        players.push(InternetPlayer { id: ClientId(0x4008), is_me: false, ..players[0].clone() });
+        assert_eq!(whisper_recipient(&players, "alice"), None);
     }
 
     #[test]
