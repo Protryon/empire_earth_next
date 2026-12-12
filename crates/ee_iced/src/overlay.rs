@@ -163,7 +163,6 @@ impl<K: Copy + PartialEq> Session<K> {
         let mut events = std::mem::take(&mut self.events);
         if self.last_cursor != Some(pointer) {
             events.insert(0, (Event::Mouse(mouse::Event::CursorMoved { position: pointer }), None));
-            self.last_cursor = Some(pointer);
         }
         let top = layers.len().checked_sub(1);
         let mut caches = Vec::with_capacity(layers.len());
@@ -186,7 +185,11 @@ impl<K: Copy + PartialEq> Session<K> {
                     let at = events[start].1;
                     let end = events[start..].iter().position(|e| e.1 != at).map_or(events.len(), |n| start + n);
                     let run: Vec<Event> = events[start..end].iter().map(|e| e.0.clone()).collect();
-                    let cursor = mouse::Cursor::Available(at.unwrap_or(pointer));
+                    // Cache the position the widgets actually received. A synthetic click can
+                    // temporarily move hover away from an otherwise stationary game pointer.
+                    let position = at.unwrap_or(pointer);
+                    self.last_cursor = Some(position);
+                    let cursor = mouse::Cursor::Available(position);
                     ui.update(&run, cursor, renderer, clipboard, &mut messages);
                     start = end;
                 }

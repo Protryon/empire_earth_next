@@ -249,3 +249,24 @@ fn a_text_input_takes_the_focus_the_platforms_text_and_enter_and_escape_lets_go(
     frame_layers(&mut buffer, &mut session, Backdrop::Keep, &stack);
     assert!(!session.text_focused(), "Escape lets the input go");
 }
+
+#[test]
+fn synthetic_click_does_not_leave_the_hover_at_the_widget() {
+    fn target(_: Size) -> Element<'static, Point, Cpu> {
+        iced_widget::mouse_area(iced_widget::Space::new().width(Length::Fill).height(Length::Fill))
+            .on_move(|point| point)
+            .into()
+    }
+
+    let mut buffer = BackBuffer::new();
+    let mut session = Session::default();
+    let stack: [(u32, View<Point>); 1] = [(9, target)];
+    let mut draw = |session: &mut Session| frame_layers(&mut buffer, session, Backdrop::Keep, &stack);
+    let pointer = Point::new(1.0, 1.0);
+    let tab = Point::new(37.0, 30.0);
+    assert_eq!(draw(&mut session), [pointer]);
+    session.push_at(crate::events::click_at(tab), tab);
+    assert_eq!(draw(&mut session), [tab]);
+    assert_eq!(draw(&mut session), [pointer]);
+    assert!(draw(&mut session).is_empty(), "an unchanged pointer should stay at rest");
+}
