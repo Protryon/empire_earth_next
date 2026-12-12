@@ -32,10 +32,10 @@ jobs:
         uses: actions/cache@v4
         with:
           path: toolchain
-          key: ${{ runner.os }}-toolchain-${{ hashFiles('tools/fetch_posix.py') }}
+          key: ${{ runner.os }}-toolchain-cjk-${{ hashFiles('tools/fetch_posix.py') }}
 
-      - name: Fetch built-in fonts
-        run: python3 -I tools/fetch_posix.py fonts
+      - name: Fetch built-in fonts and CJK audit fonts
+        run: python3 -I tools/fetch_posix.py fonts fonts-cjk
 
       - name: Targets
         run: python3 -I tools/xbuild.py targets
@@ -77,10 +77,10 @@ jobs:
         uses: actions/cache@v4
         with:
           path: toolchain
-          key: ${{ runner.os }}-toolchain-${{ hashFiles('tools/fetch_posix.py') }}
+          key: ${{ runner.os }}-toolchain-cjk-${{ hashFiles('tools/fetch_posix.py') }}
 
-      - name: Fetch built-in fonts
-        run: python3 -I tools/fetch_posix.py fonts
+      - name: Fetch built-in fonts and CJK audit fonts
+        run: python3 -I tools/fetch_posix.py fonts fonts-cjk
 
       - name: Targets
         run: python3 -I tools/xbuild.py targets
