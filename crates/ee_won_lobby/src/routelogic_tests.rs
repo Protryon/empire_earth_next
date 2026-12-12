@@ -884,3 +884,24 @@ fn staging_transcript_follows_game_membership_independently_of_lobby_chat() {
     lg.release_all();
     assert!(lg.game_lines().is_empty());
 }
+
+#[test]
+fn invitation_notices_follow_the_room_and_never_enter_the_game_transcript() {
+    let lg = with_script(Box::new(|_, _| 0));
+    lg.invitation_notice("offline".into());
+    lg.set_chat_room(1);
+    lg.set_game_room(2);
+    lg.invitation_notice("invited".into());
+    assert_eq!(
+        lg.chat_lines(),
+        [crate::lanview::InternetChatLine {
+            sender: String::new(),
+            text: "invited".into(),
+            channel: crate::lanview::InternetChatChannel::System
+        }]
+    );
+    assert!(lg.game_lines().is_empty());
+    lg.set_chat_room(3);
+    assert!(lg.chat_lines().is_empty());
+    lg.release_all();
+}

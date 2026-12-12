@@ -285,6 +285,7 @@ impl won_internet::WonInternetHost for LiveWonInternetHost {
             .map(|line| {
                 let (channel, recipient) = match line.channel {
                     Room => (ChatChannel::Room, None),
+                    System => (ChatChannel::System, None),
                     IncomingWhisper => (ChatChannel::Whisper, None),
                     OutgoingWhisper(name) => (ChatChannel::Whisper, Some(name)),
                 };

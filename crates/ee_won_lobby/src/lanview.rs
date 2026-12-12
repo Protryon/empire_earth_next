@@ -1013,6 +1013,7 @@ pub fn internet_player_action(id: ClientId, name: &str, user_id: u32, action: In
 /// Only an outgoing whisper needs a recipient name for the lobby's chat templates.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum InternetChatChannel {
+    System,
     Room,
     IncomingWhisper,
     OutgoingWhisper(String),
