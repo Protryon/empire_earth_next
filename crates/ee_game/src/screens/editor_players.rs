@@ -175,9 +175,7 @@ pub const EE_SCREENS_SEPL_OP_COMBO_SELECTION: u32 = 10;
 pub const EE_SCREENS_SEPL_OP_SET_SELECTION: u32 = 12;
 /// The edit box p0's text set to the number i0 ("%lu") / to the edit box p1's first line / -> its first line as
 /// an integer (`GetTextAsInt`).
-pub const EE_SCREENS_SEPL_OP_EDIT_NUMBER: u32 = 13;
 pub const EE_SCREENS_SEPL_OP_EDIT_COPY: u32 = 14;
-pub const EE_SCREENS_SEPL_OP_EDIT_INT: u32 = 15;
 /// -> the slider p0's value / its value set to i0.
 pub const EE_SCREENS_SEPL_OP_SLIDER: u32 = 16;
 pub const EE_SCREENS_SEPL_OP_SET_SLIDER: u32 = 17;
@@ -597,12 +595,60 @@ impl PlayerCheck {
     }
 }
 
+/// Cap edits stay as text until the page is applied, including empty and leading-zero drafts.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct RowResources {
+    caps: [std::sync::Arc<str>; 5],
+    shown: bool,
+}
+
+impl Default for RowResources {
+    fn default() -> Self {
+        let initial = std::sync::Arc::<str>::from("1000");
+        Self { caps: std::array::from_fn(|_| initial.clone()), shown: false }
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct PlayerResource {
+    row: usize,
+    column: usize,
+}
+
+impl PlayerResource {
+    // AddChar reads at most six input characters. Dropped non-digits still consume one position.
+    fn text(input: &str) -> std::sync::Arc<str> {
+        input.chars().take_while(|&c| c != '\0').take(6).filter(char::is_ascii_digit).collect::<String>().into()
+    }
+
+    pub(crate) fn by_id(id: u32) -> Option<Self> {
+        if (400..405).contains(&id) {
+            return Some(Self { row: 0, column: (id - 400) as usize });
+        }
+        let offset = id.checked_sub(419)?;
+        (offset < 16 * 24 && offset % 24 < 5)
+            .then_some(Self { row: 1 + (offset / 24) as usize, column: (offset % 24) as usize })
+    }
+
+    pub(crate) fn read(self, rows: &[RowResources; 17]) -> (bool, &str) {
+        let row = &rows[self.row];
+        (row.shown, &row.caps[self.column])
+    }
+
+    pub(crate) fn edit(self, rows: &mut [RowResources; 17], text: &str) {
+        rows[self.row].caps[self.column] = Self::text(text);
+    }
+
+    pub(crate) fn origin(self) -> (usize, usize) {
+        (145 + 55 * self.column, if self.row == 0 { 74 } else { 130 + (self.row - 1) * 26 })
+    }
+}
+
 /// A player row (`EESEPlayerRow`): row 0 edits all players (no title, name, colour, CPU-only or shared LOS).
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct Row {
     player: usize,
     pub title: usize,
-    pub values: [usize; 5],
     pub start_epoch: usize,
     pub end_epoch: usize,
     pub color: usize,
@@ -1107,14 +1153,9 @@ fn make_row<H: SeplHost + ?Sized>(m: &mut Maker<'_, H>, id: &mut u32, y: f32, pl
         row.title = m.make(c.flags(EE_SCREENS_SEPL_FG).align(EE_SCREENS_SEPL_ALIGN_LEFT).bg(YELLOW_BG).group(4));
         *id += 1;
     }
-    for i in 0..5usize {
-        let c = EeScreensSeplCtl::new(EE_SCREENS_SEPL_EDIT, 0, i as f32 * 55.0 + 145.0, y, 55.0, 24.0)
-            .text(EE_SCREENS_SEPL_TEXT_NUMBER, 0, 1000)
-            .flags(EE_SCREENS_SEPL_FG)
-            .bg(YELLOW_BG)
-            .extra([6, 1, 0, 0]);
-        row.values[i] = next(m, id, c);
-    }
+    // Model-backed resource caps retain the original five IDs and form positions.
+    *id += 5;
+    m.index += 5;
     let combo = |x: f32, lines: i32, first: i32| {
         EeScreensSeplCtl::new(EE_SCREENS_SEPL_COMBO, 0, x, y, 175.0, 20.0)
             .flags(EE_SCREENS_SEPL_FG)
@@ -1187,13 +1228,15 @@ impl Row {
     /// `Hide`: every control hidden.
     fn hide<H: SeplHost + ?Sized>(&self, h: &mut H, model: &SharedEditorModel) {
         {
-            let flags = &mut model.lock().player_checks[self.player];
+            let mut state = model.lock();
+            state.player_resources[self.player].shown = false;
+            let flags = &mut state.player_checks[self.player];
             flags.show_cpu = false;
             flags.show_los = false;
             flags.show_ai = false;
         }
         let optional = [self.title, self.start_epoch, self.end_epoch, self.color, self.control, self.name];
-        for c in optional.into_iter().chain([self.engine]).chain(self.values) {
+        for c in optional.into_iter().chain([self.engine]) {
             if c != 0 {
                 display(h, c, false);
             }
@@ -1220,9 +1263,7 @@ impl Row {
                 display(h, self.start_epoch, true);
                 display(h, self.end_epoch, true);
                 maybe(h, self.color);
-                for c in self.values {
-                    display(h, c, true);
-                }
+                model.lock().player_resources[self.player].shown = true;
             }
             EE_SCREENS_SEPL_PAGE2 => {
                 maybe(h, self.title);
@@ -1282,13 +1323,12 @@ impl Row {
                 set_selection(h, self.engine, engine);
             }
         }
-        for i in 0..5 {
-            if is_shown(h, self.values[i]) {
-                edit_copy(h, self.values[i], from.values[i]);
-            }
-        }
         {
-            let rows = &mut model.lock().player_checks;
+            let mut state = model.lock();
+            if state.player_resources[self.player].shown {
+                state.player_resources[self.player].caps = state.player_resources[from.player].caps.clone();
+            }
+            let rows = &mut state.player_checks;
             let source = rows[from.player];
             let target = &mut rows[self.player];
             if from.player != 0 && target.show_cpu {
@@ -1314,10 +1354,11 @@ impl Row {
         if player == 0 {
             return;
         }
-        for i in 0..5 {
+        let caps = std::array::from_fn(|i| {
             let cap = player_get(h, player, EE_SCREENS_SEPL_PV_CAP, i as i32 + 2);
-            call(h, EE_SCREENS_SEPL_OP_EDIT_NUMBER, [self.values[i], 0, 0], [cap, 0, 0, 0]);
-        }
+            PlayerResource::text(&(cap as u32).to_string())
+        });
+        model.lock().player_resources[self.player].caps = caps;
         let c = player_get(h, player, EE_SCREENS_SEPL_PV_OPTIONS_COLOR, 0);
         call(h, EE_SCREENS_SEPL_OP_SET_COLOR, [self.color, 0, 0], [c, 0, 0, 0]);
         let cpu = player_get(h, player, EE_SCREENS_SEPL_PV_OPTIONS_CPU, 0) != 0;
@@ -1617,8 +1658,11 @@ impl Players {
     /// `EESEPlayerRow::ApplySettings`: row `player` to its player.
     fn apply_row<H: SeplHost + ?Sized>(&self, h: &mut H, player: u32) {
         let row = &self.rows[player as usize];
-        for i in 0..5 {
-            let v = call(h, EE_SCREENS_SEPL_OP_EDIT_INT, [row.values[i], 0, 0], [0; 4]);
+        let caps = self.model.lock().player_resources[row.player]
+            .caps
+            .each_ref()
+            .map(|text| crate::screens::hud_direct::atoi(text.as_bytes()));
+        for (i, v) in caps.into_iter().enumerate() {
             player_set(h, player, EE_SCREENS_SEPL_PV_CAP, i as i32 + 2, v);
         }
         if call(h, EE_SCREENS_SEPL_OP_APPLY_COLOR, [row.color, 0, 0], [player as i32, 0, 0, 0]) != 0 {
@@ -1752,11 +1796,17 @@ impl Players {
             delete(h, c);
         }
         for row in &self.rows {
-            let mut order = vec![row.title, row.start_epoch, row.end_epoch, row.name, row.color, row.control];
-            order.push(row.engine);
-            order.extend(row.values);
-            order.extend([row.slider, row.slider_label]);
-            for c in order {
+            for c in [
+                row.title,
+                row.start_epoch,
+                row.end_epoch,
+                row.name,
+                row.color,
+                row.control,
+                row.engine,
+                row.slider,
+                row.slider_label,
+            ] {
                 delete(h, c);
             }
         }
@@ -1876,13 +1926,13 @@ mod tests {
         let player_controls = 1 + 1 + 18 + 16 * 24 + 5;
         let count = 25 + player_controls + 4 + 4 + 2 + 4 + 1 + 45 + 120 + 2 + 6 + 2 + 5;
         let checks = 8 + 16 * 10;
-        assert_eq!(h.made.len(), count - 212 - checks);
+        assert_eq!(h.made.len(), count - 212 - checks - 17 * 5);
         assert_eq!(index, 270 + count as u32);
         let headings = p.model.lock().player_headings;
         let slots: Vec<_> = (270..index)
             .filter(|&slot| {
                 if let Some(id) = headings.player_row_id(slot) {
-                    return PlayerCheck::by_id(id).is_none();
+                    return PlayerCheck::by_id(id).is_none() && PlayerResource::by_id(id).is_none();
                 }
                 let offset = (slot - 270) as usize;
                 offset == 25 + player_controls + 8
@@ -1892,11 +1942,11 @@ mod tests {
             .collect();
         assert_eq!(h.made.iter().map(|c| c.index).collect::<Vec<_>>(), slots);
         // the rows' ids from 400: row 0 takes 18, the others 24 (the title keeps 0x13d but takes an id)
-        assert_eq!(h.made[p.rows[0].values[0] - 1].id, 400);
-        assert_eq!(h.made[p.rows[1].values[0] - 1].id, 419);
+        assert_eq!(PlayerResource::by_id(400).unwrap().row, 0);
+        assert_eq!(PlayerResource::by_id(419).unwrap().row, 1);
         assert_eq!(h.made[p.rows[1].title - 1].id, 0x13d);
         assert_eq!(h.made[p.rows[1].name - 1].id, 427);
-        assert_eq!(h.made[p.rows[2].values[0] - 1].id, 443);
+        assert_eq!(PlayerResource::by_id(443).unwrap().row, 2);
         assert_eq!(h.made[p.rows[16].slider_label - 1].id, 418 + 16 * 24 - 1);
         // the game page's ids from 1200: 15 columns, 15 rows with names, then the grid
         let grid = p.model.lock().diplomacy.clone();
@@ -2077,16 +2127,24 @@ mod tests {
         let headings = tab.model.lock().player_headings;
         assert!(headings.is_set_all(270 + 26));
         assert!(!headings.is_set_all(270 + 25));
-        host.mode.insert(tab.rows[2].values[0], EE_SCREENS_SEPL_HIDDEN);
-        host.log.clear();
+        let all = PlayerResource::by_id(400).unwrap();
+        all.edit(&mut tab.model.lock().player_resources, "0034");
+        for i in [1, 3, 4, 5] {
+            tab.rows[i].show(&mut host, EE_SCREENS_SEPL_PAGE1, &tab.model);
+        }
         tab.copy_first_to_all(&mut host);
-        let copies: Vec<_> = host
-            .log
-            .iter()
-            .filter(|(op, p, _)| *op == EE_SCREENS_SEPL_OP_EDIT_COPY && p[1] == tab.rows[0].values[0])
-            .map(|(_, p, _)| p[0])
-            .collect();
-        assert_eq!(copies, [tab.rows[1].values[0], tab.rows[3].values[0], tab.rows[4].values[0]]);
+        let state = tab.model.lock();
+        let read = |id| PlayerResource::by_id(id).unwrap().read(&state.player_resources);
+        assert_eq!(read(419), (true, "0034"));
+        assert_eq!(read(443), (false, "1000"));
+        assert_eq!(read(467), (true, "0034"));
+        assert_eq!(read(491), (true, "0034"));
+        assert_eq!(read(515), (true, "1000"));
+        assert_eq!(&*PlayerResource::text("76d5c4a99"), "7654");
+        assert_eq!(&*PlayerResource::text("12345678"), "123456");
+        assert_eq!(PlayerResource::by_id(405), None);
+        assert_eq!(PlayerResource::by_id(418), None);
+        assert_eq!(PlayerResource::by_id(419 + 16 * 24), None);
     }
 
     #[test]
@@ -2098,6 +2156,8 @@ mod tests {
         h.sel.insert(dst.start_epoch, 1);
         p.model.lock().player_checks[0].ai[1] = true;
         h.value.insert(src.slider, 40);
+        p.model.lock().player_resources[0].caps = ["0", "", "27", "045", "900000"].map(Into::into);
+        p.model.lock().player_resources[3].shown = true;
         p.model.lock().player_checks[3].show_ai = false;
         h.log.clear();
         dst.copy_from(&mut h, &src, &p.model);
@@ -2105,8 +2165,8 @@ mod tests {
         assert_eq!(h.sel[&dst.end_epoch], 6 - 1 + 4);
         assert!(!p.model.lock().player_checks[3].ai[1], "hidden: not copied");
         assert_eq!(h.value[&dst.slider], 40);
-        let copies = h.log.iter().filter(|e| e.0 == EE_SCREENS_SEPL_OP_EDIT_COPY).count();
-        assert_eq!(copies, 5, "the caps (row 0 has no name)");
+        let state = p.model.lock();
+        assert_eq!(state.player_resources[3].caps, state.player_resources[0].caps);
     }
 
     #[test]

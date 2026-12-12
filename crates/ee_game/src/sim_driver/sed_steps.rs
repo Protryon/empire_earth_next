@@ -981,6 +981,13 @@ pub fn step(w: &[String]) -> Step {
                     out.push(format!("  {word} mode={}", u8::from(x::editor_snapshot().minimap_visible)));
                     continue;
                 }
+                if let Some(field) =
+                    x::player_row_id(word).and_then(crate::screens::editor_players::PlayerResource::by_id)
+                {
+                    let (shown, _) = field.read(&editor.player_resources);
+                    out.push(format!("  {word} mode={}", u8::from(shown)));
+                    continue;
+                }
                 if let Some(check) = x::player_check(word) {
                     let (shown, _) = check.state(&x::editor_snapshot().player_checks);
                     out.push(format!("  {word} mode={}", u8::from(shown)));
@@ -1212,6 +1219,13 @@ pub fn step(w: &[String]) -> Step {
             // edit ID TEXT: an editor edit box's text set ("-" for none)
             let w2 = w.get(2).map_or("", |s| s.as_str());
             let text = if w2 == "-" { "" } else { w2 };
+            #[cfg(not(test))]
+            if let Some(field) = x::player_row_id(w1).and_then(crate::screens::editor_players::PlayerResource::by_id) {
+                crate::screens::editor_form_ffi::update_model(x::editor(), |m| {
+                    field.edit(&mut m.player_resources, text)
+                });
+                return;
+            }
             #[cfg(not(test))]
             if let Some(field) = object_number(w1) {
                 crate::screens::editor_form_ffi::update_model(x::editor(), |m| field.edit(&mut m.object_fields, text));
