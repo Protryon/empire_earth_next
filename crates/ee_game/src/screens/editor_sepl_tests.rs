@@ -93,16 +93,6 @@ fn the_tech_types_sort_by_class() {
 }
 
 #[test]
-fn a_fill_puts_the_obsoleted_techs_on_the_other_list() {
-    let answers = [(EE_SCREENS_SEPX_FT_COUNT, 1), (EE_SCREENS_SEPX_FT_SHOWN, 1), (EE_SCREENS_SEPX_FT_OBSOLETED, 1)];
-    let (_, _, seen) = run(EE_SCREENS_SEPL_OP_FILL_TECHS, [10, 11, 0], [2, 2, 0, 0], &answers);
-    let add = seen.iter().find(|s| s.0 == EE_SCREENS_SEPX_TECH_ADD).unwrap();
-    assert_eq!((add.1, add.2), (11, [2, 0, 0, 0]));
-    let shown = seen.iter().find(|s| s.0 == EE_SCREENS_SEPX_FT_SHOWN).unwrap();
-    assert_eq!(shown.2[1], 2); // the selection's player
-}
-
-#[test]
 fn the_unit_limits_come_back_in_the_integers() {
     let (_, i, _) = run(
         EE_SCREENS_SEPL_OP_UNIT_LIMIT_RULES,

@@ -621,7 +621,7 @@ pub unsafe fn sepl_direct(op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [f32
             0
         }
         EE_SCREENS_SEPL_OP_GROUP => {
-            group_enable(c, i[0], i[1] != 0);
+            form_group_enable(c, i[0], i[1] != 0);
             0
         }
         EE_SCREENS_SEPL_OP_LIST_CLEAR => {
@@ -749,12 +749,6 @@ pub fn sets(op: u32, p: [usize; 3], i: &[i32; 4]) -> Option<i32> {
         }
         _ => return None,
     })
-}
-
-/// `inControl->GetForm()->GetEntityGroup(group)->Enable()` / `Disable()`.
-fn group_enable(c: Cpp, group: i32, on: bool) {
-    let form = direct::with_fields(c, |r| r.mForm).unwrap_or(core::ptr::null_mut()) as Cpp;
-    form_group_enable(form, group, on);
 }
 
 fn form_group_enable(form: Cpp, group: i32, on: bool) {

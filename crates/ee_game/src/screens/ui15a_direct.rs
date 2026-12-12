@@ -1029,7 +1029,6 @@ fn se_trigger_tab() -> *const crate::screens::editor_tscreen_ffi::EeScreensSeTri
 pub(crate) fn shell_case(c: usize, op: u32, a: i64, b: i64, f: &mut [f32; 4]) -> Option<i64> {
     unsafe {
         use crate::screens::editor_form_ffi;
-        use crate::screens::editor_players_ffi::EE_SCREENS_SEPL_FILL_TECH_LISTS;
         use crate::screens::editor_tscreen::EE_SCREENS_SETS_SCREEN_REFRESH;
         use crate::screens::editor_tscreen_ffi::EE_SCREENS_SETS_REFRESH_SCREEN;
         use crate::screens::editor_unit_ffi::EE_SCREENS_SEUN_SELECT;
@@ -1043,7 +1042,6 @@ pub(crate) fn shell_case(c: usize, op: u32, a: i64, b: i64, f: &mut [f32; 4]) ->
             EE_SCREENS_SH_CAPTURE_MOUSE, EE_SCREENS_SH_MAP_HALF, EE_SCREENS_SH_PAINT_NEW, EE_SCREENS_SH_SCROLL_EDGES,
             EE_SCREENS_SH_TERRAIN_RUST,
         };
-        use crate::screens::shells_tech::EE_SCREENS_SH_FILL_TECH_LISTS;
         use crate::screens::shells_unit::{
             EE_SCREENS_SH_DELETE_UNIT, EE_SCREENS_SH_ENTER_KEY, EE_SCREENS_SH_UNIT_SELECT_TYPE,
         };
@@ -1057,10 +1055,6 @@ pub(crate) fn shell_case(c: usize, op: u32, a: i64, b: i64, f: &mut [f32; 4]) ->
             }
             EE_SCREENS_SH_SELECTION_INDEX => {
                 direct::combo_call(ctl, ee_ui::comboobj::EeUiComboCall::Selection, 0, 0).unwrap_or(0) as u32 as i64
-            }
-            EE_SCREENS_SH_FILL_TECH_LISTS => {
-                se_player_call(EE_SCREENS_SEPL_FILL_TECH_LISTS, 0, 0);
-                0
             }
             EE_SCREENS_SH_UNIT_SELECT_TYPE => {
                 se_unit_call(EE_SCREENS_SEUN_SELECT, 0, core::ptr::null_mut());
@@ -1279,20 +1273,15 @@ pub(crate) fn shim_map_tile_height() -> f32 {
     tile_height(ptr_slot(S::kScratchShimMapTile))
 }
 
-pub(crate) fn sh_editor_player() -> u32 {
-    crate::screens::editor_form_ffi::player_selector(crate::screens::ui_objects::editor_form() as usize).index() as u32
-}
-
 /// Resolve the live list on every repeat so the previous transfer can change its selection.
 pub(crate) fn move_technology(form: usize, arrow: crate::screens::editor_players::TechArrow) {
     let from_enabled = arrow.moves_from_enabled();
-    let list = direct::form_control_by_id(form as Cpp, if from_enabled { 0x154 } else { 0x155 });
-    let Some((count, _)) = direct::list_op(list, ee_ui::obj::EeUiOp::ListLineCount, 0, 0, 0) else { return };
-    let Some(list) = direct::list(list) else { return };
-    let (status, index) = list.current_selection();
-    let selected = if status == 0 { index as i32 } else { -1 };
+    let Some((lists, owner, _, _)) = crate::screens::editor_form_ffi::technologies(form) else { return };
+    let list = &lists[usize::from(!from_enabled)];
+    let selected = list.selected.map_or(-1, |i| i as i32);
+    let count = list.ids.len();
     let Some([first, last]) = arrow.range(count as i32, selected) else { return };
-    let player = sh_editor_player() as i32;
+    let player = owner as i32;
     if (0..16).contains(&player) {
         sea_new_and_release(
             crate::screens::editor_whole::EE_SCREENS_SEW_TECH_TREE,
@@ -3755,15 +3744,4 @@ pub(crate) fn mg_research_count(unit: usize) -> i64 {
 pub(crate) fn mg_research_tech(unit: usize, index: i64) -> i64 {
     // SAFETY: live EEUnit* and valid index into mResearchTechnologies
     unsafe { *(*uc_research_vec(unit)).add(index as usize) as i64 }
-}
-
-pub(crate) fn sh_display_epochs(control: usize) -> bool {
-    let form = crate::screens::uit_direct::sh_control_form(control);
-    crate::screens::editor_form_ffi::display_epochs(form as usize)
-}
-
-/// Technology list rebuilds read the state of the editor that owns the list.
-pub(crate) fn sh_tech_filter(control: usize) -> i32 {
-    let form = crate::screens::uit_direct::sh_control_form(control);
-    crate::screens::editor_form_ffi::tech_filter(form as usize) as i32
 }

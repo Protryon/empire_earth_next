@@ -9,6 +9,13 @@ use crate::screens::editor_players::{Players, SeplHost};
 struct Host;
 
 impl SeplHost for Host {
+    fn technology_lists(
+        &mut self,
+        request: crate::screens::editor_players::tech::Request,
+    ) -> crate::screens::editor_players::tech::Lists {
+        request.run()
+    }
+
     fn player_changed(&mut self) {
         crate::screens::editor_form_ffi::player_changed();
     }

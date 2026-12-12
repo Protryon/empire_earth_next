@@ -1102,6 +1102,14 @@ pub(crate) fn tech_filter(word: &str) -> Option<crate::screens::editor_players::
     }
 }
 
+pub(crate) fn tech_side(word: &str) -> Option<crate::screens::editor_players::tech::Side> {
+    use ee_render::gx::cformat::strtoul_0;
+    match word.strip_prefix('%') {
+        Some(n) => editor_snapshot().player_headings.tech_side_at(strtoul_0(n)),
+        None => crate::screens::editor_players::tech::Side::from_id(strtoul_0(word)),
+    }
+}
+
 pub(crate) fn game_option(word: &str) -> Option<u32> {
     use ee_render::gx::cformat::strtoul_0;
     match word.strip_prefix('%') {

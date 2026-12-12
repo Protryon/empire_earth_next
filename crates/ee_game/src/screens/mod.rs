@@ -420,7 +420,6 @@ pub mod shells_files;
 pub mod shells_icon_bar;
 pub mod shells_paint;
 pub mod shells_saved;
-pub mod shells_tech;
 pub mod shells_unit;
 pub mod single_player;
 pub(crate) mod single_player_ffi;

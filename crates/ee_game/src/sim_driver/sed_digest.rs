@@ -1118,6 +1118,21 @@ pub fn form_digest(first: u32, last: u32, group: i32, out: &mut Vec<String>) {
             }
             continue;
         }
+        if let Some(side) = snapshot.player_headings.tech_side_at(i) {
+            if group < 0 || group == 5 {
+                let list = &snapshot.tech_lists[side as usize];
+                let id = side.id();
+                let left = 245 + 300 * side as usize;
+                let n = list.ids.len();
+                let selected = selection_text(list.selected.map(|index| index as u32));
+                let mut line=format!("  c{i} EESEUITechListBox id=0x{id:x} ix={i} g={} r={left},74,{},523 m=1 bg=0.4,0,0,0 b=3 h=0 fg=0.996078,0.968627,0.12549 tr=1 fh=16 '' n={n} sel={selected}",player_groups[1],left+249);
+                for (k, label) in list.labels.iter().take(6).enumerate() {
+                    line += &format!("{}'{label}'", if k == 0 { " " } else { "|" });
+                }
+                out.push(line);
+            }
+            continue;
+        }
         if let Some(arrow) = snapshot.player_headings.tech_arrow_at(i) {
             if group < 0 || group == 5 {
                 let y = 240 + arrow as u32 * 31;
@@ -1550,28 +1565,29 @@ pub(crate) fn brush_text(brush: crate::screens::editor_form::EditorBrush) -> Str
 
 /// The player tab's two tech lists: each one's techs (ids, in order), lines, selection and the lines CopyData marks.
 pub fn tech_digest(out: &mut Vec<String>) {
-    use crate::screens::shells_tech::*;
-    for id in [0x154i64, 0x155] {
-        // kSERBUnitTypesTechList, kSERBUnitTypesOtherTechList
-        let l = x::control_by_id(id);
-        h(O::ListCopyData, l, &[]);
-        let count = x::shell_op(l, EE_SCREENS_SKOP_TECH_COUNT, 0, 0) as i32;
+    use crate::screens::editor_players::tech::Side;
+    let model = x::editor_snapshot();
+    for side in Side::ALL {
+        let id = side.id();
+        let list = &model.tech_lists[side as usize];
         let mut s = format!(
-            "  techs {id} n={count} lines={} sel={} marked",
-            x::line_count(l),
-            selection_text(sel(O::ListSelection, l))
+            "  techs {id} n={} lines={} sel={} marked",
+            list.ids.len(),
+            list.labels.len(),
+            selection_text(list.selected.map(|i| i as u32))
         );
-        for d in 0..x::shell_op(l, EE_SCREENS_SKOP_TECH_MARKED_COUNT, 0, 0) as i32 {
-            s += &format!(" {}", x::shell_op(l, EE_SCREENS_SKOP_TECH_MARKED_AT, d as i64, 0));
+        #[cfg(not(test))]
+        for row in crate::screens::editor_players::tech::live::marks(list, side, model.player_selector.index() as u32) {
+            s += &format!(" {row}");
         }
         s += " ids";
-        for k in 0..count {
-            s += &format!(" {}", x::shell_op(l, EE_SCREENS_SKOP_TECH_AT, k as i64, 0));
+        for t in list.ids.iter() {
+            s += &format!(" {t}");
         }
         out.push(s);
         let mut s = "  lines".to_string();
-        for k in 0..x::line_count(l) {
-            s += &format!("{}'{}'", if k == 0 { " " } else { "|" }, ht(O::ListData, l, k as i64));
+        for (k, label) in list.labels.iter().enumerate() {
+            s += &format!("{}'{label}'", if k == 0 { " " } else { "|" });
         }
         out.push(s);
     }

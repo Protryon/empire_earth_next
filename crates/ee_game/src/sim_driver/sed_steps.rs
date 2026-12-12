@@ -1025,7 +1025,8 @@ pub fn step(w: &[String]) -> Step {
                     out.push(format!("  {word} mode={}", u8::from(shown)));
                     continue;
                 }
-                if x::tech_arrow(word).is_some()
+                if x::tech_side(word).is_some()
+                    || x::tech_arrow(word).is_some()
                     || x::display_epochs(word)
                     || x::max_players(word)
                     || x::set_all_players(word)
@@ -1540,12 +1541,10 @@ pub fn step(w: &[String]) -> Step {
             x::brush_highlight([f(1), f(2)], l(3) != 0);
         }),
         "techfill" => Box::new(|_: &mut Vec<String>| {
-            x::shell_op(
-                x::editor_control(w1),
-                crate::screens::shells_tech::EE_SCREENS_SKOP_TECH_FILL,
-                l(2) as i64,
-                l(3) as i64,
-            );
+            #[cfg(not(test))]
+            if let Some(side) = x::tech_side(w1) {
+                crate::screens::editor_players::tech::live::transfer(x::editor(), side, l(2) as usize..=l(3) as usize);
+            }
         }),
         "techstate" => Box::new(|out: &mut Vec<String>| d::tech_digest(out)),
         "digest" => Box::new(|out: &mut Vec<String>| {

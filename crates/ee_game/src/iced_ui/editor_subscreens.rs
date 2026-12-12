@@ -345,6 +345,9 @@ pub trait EditorSubscreensHost {
         None
     }
     /// List `control`'s window and its scroll bar's thumb, as the toolkit holds them.
+    fn tech_marks(&mut self, _control: u32) -> Vec<usize> {
+        Vec::new()
+    }
     fn list_scroll(&mut self, _control: u32) -> Option<scroll::ListScroll> {
         None
     }
@@ -524,6 +527,7 @@ pub struct Snapshot {
     pub tech_disable_label: String,
     pub tech_type_labels: [String; 4],
     pub tech_active_type: usize,
+    pub tech_marks: [Vec<usize>; 2],
     pub tech_enabled_items: Vec<String>,
     pub tech_enabled_selection: Option<usize>,
     pub tech_disabled_items: Vec<String>,
@@ -1078,6 +1082,11 @@ impl Snapshot {
             tech_disable_label,
             tech_type_labels,
             tech_active_type,
+            tech_marks: if active_subscreen == SubscreenKind::Tech {
+                [host.tech_marks(CTL_TECH_ENABLED_LIST), host.tech_marks(CTL_TECH_DISABLED_LIST)]
+            } else {
+                Default::default()
+            },
             tech_enabled_items,
             tech_enabled_selection,
             tech_disabled_items,
@@ -3325,7 +3334,9 @@ impl EditorSubscreensScreen {
             let scroll = self.snapshot.list_scroll.get(&control);
             let window = scroll.map(|s| s.window(items.len())).unwrap_or(0..items.len());
             for (idx, item) in items.iter().enumerate().skip(window.start).take(window.len()) {
-                let is_sel = selected == Some(idx) && idx > 0;
+                let is_sel = selected == Some(idx) && (idx > 0 || scroll.is_some());
+                let marked = self.snapshot.tech_marks[usize::from(control == CTL_TECH_DISABLED_LIST)]
+                    .contains(&(idx - window.start));
                 let item_lbl: Element<'a, Message, R> = if let Some(ref tf) = tech_list_font {
                     let mut glyphs = Vec::new();
                     let top = ((row_h - tf.line_height() as f32) * 0.5).floor().max(0.0);
@@ -3342,7 +3353,9 @@ impl EditorSubscreensScreen {
                 };
                 let row_btn =
                     button(item_lbl).width(Length::Fill).padding(0).on_press(on_select(idx)).style(move |_, status| {
-                        let bg = if is_sel {
+                        let bg = if marked {
+                            Color::from_rgb(0.38, 0.0, 0.0)
+                        } else if is_sel {
                             sel_blue
                         } else if matches!(status, button::Status::Hovered) {
                             Color::from_rgba(0.0, 0.0, 0.75, 0.45)
@@ -3685,6 +3698,7 @@ pub mod border;
 /// The editor lists' scroll bars (`editor_widgets/scroll.rs`).
 #[path = "editor_widgets/scroll.rs"]
 pub mod scroll;
+pub(crate) mod tech_scroll;
 
 /// The editor form's help label (`editor_widgets/help.rs`).
 #[path = "editor_widgets/help.rs"]

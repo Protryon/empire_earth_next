@@ -587,12 +587,20 @@ impl editor_subscreens::EditorSubscreensHost for LiveScenarioEditorHost {
             );
             return crate::screens::editor_form_ffi::player_counts(self.0 as usize).labels(&players);
         }
+        if let Some(side) = crate::screens::editor_players::tech::Side::from_id(control) {
+            return crate::screens::editor_form_ffi::technologies(self.0 as usize)
+                .map(|(lists, ..)| lists[side as usize].labels.to_vec())
+                .unwrap_or_default();
+        }
         <Self as scenario_editor::ScenarioEditorHost>::list_lines(self, control)
     }
 
     fn list_selection(&mut self, control: u32) -> Option<usize> {
         if control == editor_subscreens::CTL_PLAYERS_MAX_COMBO {
             return crate::screens::editor_form_ffi::player_counts(self.0 as usize).selection();
+        }
+        if let Some(side) = crate::screens::editor_players::tech::Side::from_id(control) {
+            return crate::screens::editor_form_ffi::technologies(self.0 as usize)?.0[side as usize].selected;
         }
         <Self as scenario_editor::ScenarioEditorHost>::list_selection(self, control)
     }
@@ -621,8 +629,18 @@ impl editor_subscreens::EditorSubscreensHost for LiveScenarioEditorHost {
         read_help_popup(self.0)
     }
 
+    fn tech_marks(&mut self, control: u32) -> Vec<usize> {
+        use crate::screens::editor_players::tech::{live, Side};
+        let Some(side) = Side::from_id(control) else { return Vec::new() };
+        let Some((lists, player, ..)) = crate::screens::editor_form_ffi::technologies(self.0 as usize) else {
+            return Vec::new();
+        };
+        live::marks(&lists[side as usize], side, player)
+    }
     fn list_scroll(&mut self, control: u32) -> Option<editor_subscreens::scroll::ListScroll> {
-        read_list_scroll(self.0, control)
+        let side = crate::screens::editor_players::tech::Side::from_id(control)?;
+        let lists = crate::screens::editor_form_ffi::technologies(self.0 as usize)?.0;
+        Some(editor_subscreens::tech_scroll::window(&lists[side as usize], side))
     }
 
     fn display_epochs(&mut self) -> bool {
@@ -727,6 +745,11 @@ pub(crate) fn dispatch_editor_subscreens_action(form: Cpp, action: editor_subscr
             }
         }
         editor_subscreens::Action::SelectListLine { control, line } => {
+            if let Some(side) = crate::screens::editor_players::tech::Side::from_id(control) {
+                return crate::screens::editor_form_ffi::update_model(form as usize, |state| {
+                    state.tech_lists[side as usize].select(line)
+                });
+            }
             let ctl = control_by_id(form, control);
             if !ctl.is_null() {
                 let combo_l = direct::combo_list(ctl);
@@ -806,7 +829,11 @@ pub(crate) fn dispatch_editor_subscreens_action(form: Cpp, action: editor_subscr
                 );
             }
         }
-        editor_subscreens::Action::ListScroll(call) => dispatch_list_scroll(form, call),
+        editor_subscreens::Action::ListScroll(call) => {
+            crate::screens::editor_form_ffi::update_model(form as usize, |state| {
+                editor_subscreens::tech_scroll::scroll(&mut state.tech_lists, call)
+            })
+        }
         editor_subscreens::Action::PointerAt { x, y } => {
             pointer_at(form, x, y);
             crate::screens::editor_form_ffi::hover_diplomacy(form as usize, x, y);
