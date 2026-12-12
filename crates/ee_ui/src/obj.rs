@@ -89,8 +89,10 @@ pub enum EeUiOp {
     /// *Pure*: form `a`'s `GetFormID()`.
     MgrFormId = 401,
     /// *Pure*: `gISKeyboard->GetShouldUpdate()`.
+    #[cfg(test)]
     MgrKeyboardShouldUpdate = 406,
     /// *Pure*: `gISMouse->GetShouldUpdate()`.
+    #[cfg(test)]
     MgrMouseShouldUpdate = 407,
     /// Form `a`'s call `b`: 0 `Open`, 1 `Close`, 2 `Activate`, 3 `Deactivate`, 4 `ClearAllClipRectangles`,
     /// 5 `SetAllControlsDirty`, 6 `CopyData`, 7 `DrawPolygons`, 8 `DrawTextA`, 9 `UpdateKeyboard`, 10 `UpdateMouse`,
@@ -100,6 +102,7 @@ pub enum EeUiOp {
     /// 3 `RelayoutForm`, 4 `UpdateMouseLocation(f[0], f[1])`.
     MgrFormRectCall = 428,
     /// `UIHotKey::UpdatePressedPollAmount()`.
+    #[cfg(test)]
     MgrHotKeyPoll = 438,
     /// `UIHotKey::DeleteHotKeys()`.
     MgrHotKeysDelete = 439,
