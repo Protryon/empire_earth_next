@@ -266,10 +266,6 @@ ALL_ICED_SWITCHES = (
     'ui_iced.scenario_editor',
     'ui_iced.editor_subscreens',
     'ui_iced.editor_triggers',
-    'ui_iced.lan_lobby',
-    'ui_iced.won_internet',
-    'ui_iced.won_dialogs',
-    'ui_iced.won_staging',
 )
 
 # Built-in per-milestone overrides: {milestone_name: {"max_diff": float_percent, "reason": str}}.

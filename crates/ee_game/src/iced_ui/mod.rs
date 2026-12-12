@@ -330,7 +330,7 @@ impl ScreenId {
 
     #[cfg(not(test))]
     pub(crate) fn is_enabled(self) -> bool {
-        if self.is_model_backed() {
+        if self.is_model_backed() || won::is_lobby_screen(self) {
             return true;
         }
         let s = crate::gamecpp::records::settings();
@@ -339,10 +339,6 @@ impl ScreenId {
             ScreenId::ScenarioEditor => s.mIcedScenarioEditor,
             ScreenId::EditorSubscreens => s.mIcedEditorSubscreens,
             ScreenId::EditorTriggers => s.mIcedEditorTriggers,
-            ScreenId::LanLobby => s.mIcedLanLobby,
-            ScreenId::WonInternet => s.mIcedWonInternet,
-            ScreenId::WonDialogs => s.mIcedWonDialogs,
-            ScreenId::WonStaging => s.mIcedWonStaging,
             _ => unreachable!("model-backed screens are always enabled"),
         };
         flag && !mailbox(|m| m.failed.contains(self))

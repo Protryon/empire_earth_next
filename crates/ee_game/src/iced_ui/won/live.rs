@@ -37,7 +37,7 @@ pub fn drive_lobby(event: Option<PumpedEvent<'_>>) {
         Some(LobbyDialogKind::TermsOfUse | LobbyDialogKind::Credits)
     );
     let owner = if internet_dialog { ScreenId::WonInternet } else { ScreenId::WonDialogs };
-    if !(model || (owner.is_enabled() && depth > 0)) && lobby_covered() && lobbyrun::modal_open() {
+    if !model && depth == 0 && lobby_covered() && lobbyrun::modal_open() {
         super::super::mailbox(|m| m.stack.clear());
     }
     let rest = event
@@ -73,7 +73,7 @@ pub(in super::super) fn lobby_screens() -> Option<Vec<ScreenId>> {
             lan: ee_won_lobby::lanview::on_lan_screen(),
         }
     });
-    super::choose_stack(state, ScreenId::is_enabled)
+    super::choose_stack(state)
 }
 
 /// A pumped event offered to the iced screens over the lobby: true when one took it.
