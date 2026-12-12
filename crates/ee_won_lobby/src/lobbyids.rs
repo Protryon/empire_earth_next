@@ -115,15 +115,19 @@ pub const LobbyEvent_EELobbySyncPlayer: i32 = 100063;
 pub const ID_ShowCreateAccount: i32 = 200001;
 pub const ID_ShowLostPassword: i32 = 200002;
 pub const ID_ShowLostUserName: i32 = 200003;
+#[cfg(test)]
 pub const ID_ShowMOTD: i32 = 200004;
+#[cfg(test)]
 pub const ID_ShowTOU: i32 = 200005;
 pub const ID_LoginScreenBack: i32 = 200006;
+#[cfg(test)]
 pub const ID_ShowLoginHelp: i32 = 200007;
 pub const ID_ShowInternetScreen: i32 = 200008;
 pub const ID_ShowLanScreen: i32 = 200009;
 pub const ID_Logout: i32 = 200010;
 pub const ID_HostGame: i32 = 200011;
 pub const ID_ChangeRoom: i32 = 200012;
+#[cfg(test)]
 pub const ID_JoinGame: i32 = 200013;
 pub const ID_LeaveGame: i32 = 200014;
 pub const ID_StartGame: i32 = 200015;
@@ -138,6 +142,7 @@ pub const ID_ChooseNetworkAdapter: i32 = 200023;
 
 /// The control numbers' names as LobbyResource_Init registers them on the resource table
 /// (`RegisterControlId(name, id)`), in its order.
+#[cfg(test)]
 pub(crate) const CONTROL_NAMES: [(&std::ffi::CStr, i32); 23] = [
     (c"ShowCreateAccount", ID_ShowCreateAccount),
     (c"ShowLostPassword", ID_ShowLostPassword),

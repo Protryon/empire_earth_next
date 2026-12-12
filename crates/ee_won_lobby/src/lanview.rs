@@ -1656,7 +1656,7 @@ pub(crate) fn finish_status(wait: ee_won_net::rc::WonObj, result: Option<i32>) -
 }
 
 /// Read a resource with the platform's binary reader (including case-insensitive paths).
-fn read_local(path: Vec<u8>) -> Option<Vec<u8>> {
+pub(crate) fn read_local(path: Vec<u8>) -> Option<Vec<u8>> {
     let path = std::ffi::CString::new(path).ok()?;
     let mut file = ee_won_net::file::EeWonFileReader::new();
     if !file.open_path(&path) {

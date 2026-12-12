@@ -29,8 +29,7 @@ use crate::routelogic::EeWonRouteLogicCall;
 use crate::routelogic::RouteLogicRef;
 use crate::stagingobj::{ee_won_staging_call, ee_won_staging_new_model, EeWonStaging, EeWonStagingCall};
 use ee_won_core::sound::SoundCall;
-use ee_won_gui::cfgkind::EeWonCfgKind;
-use ee_won_gui::compcfg::{ee_won_cc_table_made, ee_won_cfg_made_new, game_config_error, set_resource_folder};
+use ee_won_gui::compcfg::set_resource_folder;
 use ee_won_gui::compobj::{self, EeWonCompCall};
 use ee_won_gui::gamewin;
 use ee_won_gui::guistrobj::{self, EeWonGstr};
@@ -77,8 +76,6 @@ struct GamePrv {
     cur_game_type: i32,
     // Init() temporary locals
     tmp_parser: usize,
-    tmp_comp_cfg: usize,
-    tmp_table: usize,
 }
 
 struct Globals {
@@ -135,8 +132,6 @@ fn drop_prv(mut p: Box<GamePrv>) {
         // SAFETY: owned parser
         unsafe { ee_won_cfgp_free(p.tmp_parser as *mut EeWonCfgParser) };
     }
-    rc_drop_val(p.tmp_comp_cfg);
-    rc_drop_val(p.tmp_table);
     // Reverse member order of C++ `WONLobbyPrv`
     rc_drop_val(p.chat_parser);
     if p.cd_key != 0 {
@@ -365,12 +360,6 @@ fn game_prv_host(prv_ptr: *mut c_void, op: EeWonLobbyPrvOp, a: isize) -> isize {
             rc_drop_val(add);
             0
         }
-        O::ComponentConfigNew => {
-            let c = ee_won_cfg_made_new(EeWonCfgKind::Container) as usize;
-            let old = rc_assign(&mut p.tmp_comp_cfg, c);
-            rc_drop_val(old);
-            0
-        }
         O::LobbyContainerNew => {
             let c =
                 ee_won_gui::compmade::ee_won_comp_made_new(ee_won_gui::compmade::EeWonMadeClass::Container, 0) as usize;
@@ -400,32 +389,16 @@ fn game_prv_host(prv_ptr: *mut c_void, op: EeWonLobbyPrvOp, a: isize) -> isize {
             }
             0
         }
-        O::ReadMaster => {
-            // SAFETY: all pointers are live
-            let r = unsafe {
-                ee_won_gui::cfgload::ee_won_cfg_load(
-                    None,
-                    null_mut(),
-                    p.tmp_comp_cfg as *mut c_void,
-                    p.lobby_container as *mut c_void,
-                    c"_LobbyMaster.cfg".as_ptr(),
-                    p.tmp_table as *mut c_void,
-                    p.tmp_parser as *mut c_void,
-                )
-            };
-            if r == 2 {
-                return EE_WON_LOBBY_THROWN;
+        O::ReadMaster => match crate::lobby_data::load() {
+            Ok(()) => 1,
+            Err(reason) => {
+                let old = std::mem::replace(&mut p.init_error, gstr_from_ascii(reason.as_bytes()));
+                rc_drop_val(old);
+                0
             }
-            isize::from(r == 1)
-        }
-        O::ErrorFromConfig => {
-            let err = game_config_error(p.tmp_comp_cfg as *const c_void) as usize;
-            let old = rc_assign(&mut p.init_error, err);
-            rc_drop_val(old);
-            0
-        }
+        },
         O::LogicMgrInit => {
-            let r = ee_won_logicmgr_call(p.logic_mgr, EeWonLogicMgrCall::Init, p.tmp_comp_cfg as isize, 0);
+            let r = ee_won_logicmgr_call(p.logic_mgr, EeWonLogicMgrCall::Init, 0, 0);
             if r == EE_WON_LOBBY_THROWN {
                 EE_WON_LOBBY_THROWN
             } else {
@@ -441,16 +414,6 @@ fn game_prv_host(prv_ptr: *mut c_void, op: EeWonLobbyPrvOp, a: isize) -> isize {
         }
         O::ChatParserInitCommands => {
             chatobj::with_parser_mut(p.chat_parser as isize, |cp| cp.init_commands());
-            0
-        }
-        O::ResDone => {
-            let old = rc_assign(&mut p.tmp_table, 0);
-            rc_drop_val(old);
-            0
-        }
-        O::ComponentConfigDone => {
-            let old = rc_assign(&mut p.tmp_comp_cfg, 0);
-            rc_drop_val(old);
             0
         }
         O::ParserFree => {
@@ -699,18 +662,6 @@ fn game_prv_host(prv_ptr: *mut c_void, op: EeWonLobbyPrvOp, a: isize) -> isize {
             ee_won_logicmgr_call(p.logic_mgr, EeWonLogicMgrCall::AddLogic, p.logics[idx] as isize, 0);
             0
         }
-        O::ResInit => {
-            let t = if a != 0 { a as usize } else { ee_won_cc_table_made() as usize };
-            let old = rc_assign(&mut p.tmp_table, t);
-            rc_drop_val(old);
-            // `ResourceConfigTable::mTable` is the `RcBoxed` data at +16
-            // SAFETY: `t` is a live `RcBoxed` resource table
-            unsafe { ee_won_net::rckind::boxed_data(t as *const c_void) as isize }
-        }
-        O::ResGuiInit => {
-            ee_won_gui::guireg::game_config_init();
-            0
-        }
         _ => 0,
     }
 }
@@ -760,8 +711,8 @@ fn lobby_remove_event_hooks() {
     }
 }
 
-/// Create and initialize the lobby singleton from its resource table.
-pub(crate) fn add_loader(table: *mut c_void) -> bool {
+/// Create the lobby session and load the installed language and audio.
+pub(crate) fn add_loader() -> bool {
     crate::lanview::reset_credits();
     let old_prv = {
         let mut g = lock();
@@ -792,8 +743,6 @@ pub(crate) fn add_loader(table: *mut c_void) -> bool {
         chat_parser: 0,
         cur_game_type: 0,
         tmp_parser: 0,
-        tmp_comp_cfg: 0,
-        tmp_table: 0,
     });
     let raw = &mut *prv as *mut GamePrv as *mut c_void;
     {
@@ -801,7 +750,7 @@ pub(crate) fn add_loader(table: *mut c_void) -> bool {
     }
     // Construct + Init without holding `GLOBALS`'s lock (re-entrant calls read `GLOBALS`)
     ee_won_lobbyprv_call(raw, Some(game_prv_host), EeWonLobbyPrvCall::Construct, 0, 0);
-    let ok = ee_won_lobbyprv_call(raw, Some(game_prv_host), EeWonLobbyPrvCall::Init, table as isize, 0);
+    let ok = ee_won_lobbyprv_call(raw, Some(game_prv_host), EeWonLobbyPrvCall::Init, 0, 0);
     if ok == 0 || ok == EE_WON_LOBBY_THROWN {
         let wm = gamewin::ee_won_wm_default() as isize;
         if wm != 0 {

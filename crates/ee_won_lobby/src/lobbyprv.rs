@@ -759,18 +759,14 @@ fn init(input: isize, init_func: isize, op: &dyn Fn(Op, isize) -> isize) -> isiz
     let text = |t: &[u8]| [t.as_ptr() as usize, t.len()];
     let resource_directory = conf.map(|c| c.resource_directory.clone()).unwrap_or_default();
     op(Op::SetResourceFolder, text(&resource_directory).as_ptr() as isize);
-    // GetLobbyResourceConfigTable(input)
-    // (in the game the table's Rust object: its loader and control ids registered here, R6 WON round 54)
-    crate::resource::game_init(op(Op::ResInit, input));
-    on(Op::ResGuiInit);
-    for &a in ALLOCATORS {
-        // the allocators Rust adds in the game (lobbyalloc.rs, R6 WON round 54)
-        if !crate::lobbyalloc::prv(a) {
+    // The original operation order remains part of the scripted host protocol.
+    if !ee_won_core::game::is_game() {
+        op(Op::ResInit, input);
+        on(Op::ResGuiInit);
+        for &a in ALLOCATORS {
             on(a);
         }
     }
-    #[cfg(test)]
-    crate::srvlistctl::ee_won_lobbyctl_init_columns();
     for (name, value) in conf.map(|c| c.defines.clone()).unwrap_or_default() {
         let [a, b] = text(&name);
         let [c, d] = text(&value);
