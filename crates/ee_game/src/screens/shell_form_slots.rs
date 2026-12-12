@@ -7,8 +7,6 @@ fn shell_form_slots() -> &'static [(ee_ui::formobj::EeUiFormSlot, u32, bool)] {
         (S::Activate, sh::EE_SCREENS_SV_ACTIVATE, false),
         (S::Deactivate, sh::EE_SCREENS_SV_DEACTIVATE, false),
         (S::RelayoutForm, sh::EE_SCREENS_SV_RELAYOUT, true),
-        (S::UpdateKeyboard, sh::EE_SCREENS_SV_UPDATE_KEYBOARD, false),
-        (S::UpdateMouse, sh::EE_SCREENS_SV_UPDATE_MOUSE, false),
         (S::Close, sh::EE_SCREENS_SV_CLOSE, false),
         (S::CopyData, sh::EE_SCREENS_SV_COPY_DATA, false),
         (S::Open, sh::EE_SCREENS_SV_OPEN, false),
@@ -32,8 +30,8 @@ fn shell_form_slots_round_trip_without_the_retired_draw_slots() {
         assert_eq!(shell_form_virtual(slot), Some((id, rect)));
         assert_eq!(shell_form_slot_of(id), Some((slot, rect)));
     }
-    // The background, help popup and translated key slots were 26, 28 and 30.
-    for id in [EE_SCREENS_SV_DRAW_POLYGONS, EE_SCREENS_SV_DRAW_TEXT, 26, 28, 30] {
+    // Retired keyboard, mouse, draw and translated key handlers.
+    for id in [EE_SCREENS_SV_DRAW_POLYGONS, EE_SCREENS_SV_DRAW_TEXT, 8, 26, 28, 29, 30] {
         assert_eq!(shell_form_slot_of(id), None);
     }
 }

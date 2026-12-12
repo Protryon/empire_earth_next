@@ -410,8 +410,10 @@ pub enum EeUiOp {
     #[cfg(test)]
     MgrCtlIme = 405,
     /// *Pure*: `gISKeyboard->GetShouldUpdate()`.
+    #[cfg(test)]
     MgrKeyboardShouldUpdate = 406,
     /// *Pure*: `gISMouse->GetShouldUpdate()`.
+    #[cfg(test)]
     MgrMouseShouldUpdate = 407,
     /// *Pure*: the window of the manager's screen: 0 none, else 1 and its client origin in `f[0]`, `f[1]`.
     #[cfg(test)]
@@ -483,6 +485,7 @@ pub enum EeUiOp {
     #[cfg(test)]
     MgrSetBlending = 437,
     /// `UIHotKey::UpdatePressedPollAmount()`.
+    #[cfg(test)]
     MgrHotKeyPoll = 438,
     /// `UIHotKey::DeleteHotKeys()`.
     MgrHotKeysDelete = 439,

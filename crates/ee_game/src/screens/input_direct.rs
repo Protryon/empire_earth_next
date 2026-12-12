@@ -119,6 +119,10 @@ pub(crate) fn mf_mouse_position(x: f32, y: f32) {
 // ---- the UI manager, the world's lock, the rasterizer
 
 pub(crate) fn manager_update_ui() {
+    use super::ui_helpers::WorldInput::{Keyboard, Mouse};
+    use ee_base::input::ffi::{ee_input_keyboard_should_update, ee_input_mouse_should_update};
+    use ee_base::plat_ui::{frame::FrameGuard, rect::UiPoint};
+
     if let Some(manager) = super::ui_objects::live_manager() {
         let p = msg_direct::mouse_position();
         // A model-owned drag has no captured toolkit control. Keep sampling it even on
@@ -126,9 +130,38 @@ pub(crate) fn manager_update_ui() {
         if crate::iced_ui::hud_model::world_capture() {
             manager.request_input_update();
         }
-        manager.update_input(p.x, p.y, || super::ui_helpers::screenshot_shortcut(&mut super::game_cpp::Ffi));
+        // F9 may synchronously request a frame. Keep it outside the frame lock.
+        let screenshot =
+            !manager.current_form_ptr().is_null() && super::ui_helpers::screenshot_shortcut(&mut super::game_cpp::Ffi);
+        // Keyboard callbacks can switch forms or open a dialog. Reacquire the frame
+        // and read the active form again before offering the pointer.
+        for pass in [Keyboard, Mouse] {
+            if screenshot && pass == Keyboard {
+                continue;
+            }
+            let _frame = FrameGuard::hold();
+            let form = manager.current_form_ptr();
+            let Some(world) = super::world_form::get(form) else { continue };
+            let changed = match pass {
+                Keyboard => ee_input_keyboard_should_update(system_keyboard()),
+                Mouse => ee_input_mouse_should_update(system_mouse()),
+            };
+            if !pass.due(manager.top_covered(), manager.input_requested(), changed) {
+                continue;
+            }
+            if pass == Mouse {
+                world.update_mouse_location(UiPoint { x: p.x, y: p.y });
+            }
+            match (world.id(), pass) {
+                (crate::iced_ui::FORM_MAIN_GAME, pass) => super::main_form_ffi::update_input(form, pass),
+                (crate::iced_ui::FORM_SCENARIO_EDITOR, Keyboard) => super::editor_form_ffi::update_keyboard(form),
+                (crate::iced_ui::FORM_SCENARIO_EDITOR, Mouse) => super::editor_form_ffi::update_mouse(form),
+                _ => {}
+            }
+        }
+        manager.finish_input();
         {
-            let _frame = ee_base::plat_ui::frame::FrameGuard::hold();
+            let _frame = FrameGuard::hold();
             crate::iced_ui::dispatch_nav_events(super::cpp_events::dispatch_nav_event);
         }
         ee_audio::sound::menu_music::update(get!(gSoundManager) as usize);

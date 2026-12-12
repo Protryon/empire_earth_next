@@ -16,7 +16,9 @@ use crate::manager_media::{Instance, MusicHost};
 #[cfg(test)]
 use crate::obj::buf_rect;
 use crate::obj::{read_buf, rect_buf, write_buf, EeUiOp as Op, Host};
-use crate::rect::{UiPoint, UiRect};
+#[cfg(test)]
+use crate::rect::UiPoint;
+use crate::rect::UiRect;
 
 /// The inward calls (the C++ shim's methods). Rectangles and points travel in `f`.
 #[repr(u32)]
@@ -248,7 +250,9 @@ const F_COPY: isize = 6;
 const F_DRAW_POLYGONS: isize = 7;
 #[cfg(test)]
 const F_DRAW_TEXT: isize = 8;
+#[cfg(test)]
 const F_UPDATE_KEYBOARD: isize = 9;
+#[cfg(test)]
 const F_UPDATE_MOUSE: isize = 10;
 const F_DELETE: isize = 11;
 // MgrFormRectCall's
@@ -259,6 +263,7 @@ const R_REDRAW: isize = 1;
 #[cfg(test)]
 const R_ADD_CLIP: isize = 2;
 const R_RELAYOUT: isize = 3;
+#[cfg(test)]
 const R_MOUSE_LOCATION: isize = 4;
 // MgrCandidateCall's
 #[cfg(test)]
@@ -628,13 +633,13 @@ impl EeUiManager {
 
     /// The base `UpdateKeyboard`: the top form's keyboard pass when the keyboard changed, a control holds it, or an
     /// update is forced.
+    #[cfg(test)]
     fn update_keyboard(&self) -> isize {
         let mut result = 0;
         self.enter();
         let top = self.top();
         let should_update = top != 0 && {
             let changed = self.op(Op::MgrKeyboardShouldUpdate, 0, 0, 0, 0) != 0;
-            #[cfg(test)]
             let changed = changed || self.op(Op::MgrFormKeyboard, top, 0, 0, 0) != 0;
             changed || self.with(|s| s.force_update)
         };
@@ -648,13 +653,13 @@ impl EeUiManager {
 
     /// The base `UpdateMouse`: the top form's mouse pass when the mouse changed, it is captured, or an update is
     /// forced.
+    #[cfg(test)]
     fn update_mouse(&self, p: UiPoint) -> isize {
         let mut result = 0;
         self.enter();
         let top = self.top();
         let should_update = top != 0 && !self.with(|s| s.top_covered) && {
             let changed = self.op(Op::MgrMouseShouldUpdate, 0, 0, 0, 0) != 0;
-            #[cfg(test)]
             let changed = changed || self.op(Op::MgrFormMouse, top, 0, 0, 0) != 0;
             changed || self.with(|s| s.force_update)
         };
@@ -685,10 +690,10 @@ impl EeUiManager {
 
     /// Offer the game's shortcut when a form is active and no control owns the keyboard.
     /// Even when the shortcut consumes the keyboard, the mouse and queued events still run.
+    #[cfg(test)]
     pub fn update_input(&self, x: f32, y: f32, shortcut: impl FnOnce() -> bool) {
         let top = self.top();
         let defer = top == 0;
-        #[cfg(test)]
         let defer = defer || self.op(Op::MgrFormKeyboard, top, 0, 0, 0) != 0;
         if defer || !shortcut() {
             self.update_keyboard();
@@ -729,11 +734,31 @@ impl EeUiManager {
         result
     }
 
-    fn finish_update(&self) {
+    /// Input flags are sampled separately on each pass. A keyboard shortcut can switch
+    /// the active world or cover it before the mouse runs.
+    pub fn input_requested(&self) -> bool {
+        self.with(|s| s.force_update)
+    }
+
+    pub fn top_covered(&self) -> bool {
+        self.with(|s| s.top_covered)
+    }
+
+    /// Consume the request before processing events, since a callback can request another pass.
+    pub fn finish_input(&self) {
         self.with(|s| s.force_update = false);
-        self.enter();
+    }
+
+    /// Drain the queue while the game holds the frame guard.
+    pub fn process_events(&self) {
         manager::process_all_events(&mut Events(self));
-        #[cfg(test)]
+    }
+
+    #[cfg(test)]
+    fn finish_update(&self) {
+        self.finish_input();
+        self.enter();
+        self.process_events();
         manager_media::update_music(&mut Media { m: self, args: 0 });
         self.leave();
     }
@@ -743,8 +768,7 @@ impl EeUiManager {
         self.with(|s| if (0..BITMAPS as isize).contains(&i) { s.bitmaps[i as usize] } else { 0 })
     }
 
-    /// Whether a screen that is not the toolkit's covers the top form (`ee_game`'s screen stack): its mouse pass is
-    /// skipped while it is ([`Self::update_mouse`]), as under a toolkit form pushed over it.
+    /// An overlaid screen blocks pointer input to the world beneath it.
     pub fn set_top_covered(&self, covered: bool) {
         self.with(|s| s.top_covered = covered);
     }
