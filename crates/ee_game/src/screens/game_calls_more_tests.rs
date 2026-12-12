@@ -107,7 +107,7 @@ fn diplomacy_controls_do_not_reach_toolkit_or_game_shims() {
     let mut f = Fake::default();
     // Former diplomacy paint, disable and number reads, then the tribute button text.
     for op in (0x273..=0x278).chain([0x12e]) {
-        assert_eq!(toolkit::op(core::ptr::null_mut(), core::ptr::null_mut(), op, 2, 3, 1, 0), None);
+        assert_eq!(toolkit::op(core::ptr::null_mut(), op, 2, 3), None);
         assert_eq!(run(&mut f, op, 2, 3, 1, 0), None);
     }
     assert_eq!(game_texts::put(&mut f, FORM, 0x7d, 25, b"100"), None);
