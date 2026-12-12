@@ -121,9 +121,8 @@ impl Live {
             #[cfg(test)]
             match slot {
                 Slot::Open => state.open(),
-                Slot::Close => state.close(),
                 Slot::Activate => state.activate(),
-                Slot::Deactivate => state.deactivate(),
+                Slot::Close | Slot::Deactivate => {}
             }
         }
     }

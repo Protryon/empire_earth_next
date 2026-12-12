@@ -1,21 +1,9 @@
 //! Operations on form navigation and events shared by the screens.
 //! Individual controls and their triggers are owned by the screen models.
 
-use super::world_stack;
 use crate::screens::menus::*;
 use crate::screens::save_load::{EE_SCREENS_OP_CURRENT_FORM_IS, EE_SCREENS_OP_SWAP_FORM};
 use core::ffi::c_void;
-
-/// Only the HUD and editor still hold lifecycle handlers. A missing record
-/// needs no allocation, and a zero event clears the existing binding.
-fn set_form_event(form: *mut c_void, index: usize, code: u32) {
-    let Some(target) = super::world_form::get(form) else { return };
-    let event = super::cpp_events::screen_event(code, 0, 0) as usize;
-    target.events.set(index, event);
-    if event != 0 {
-        super::obj_direct::ref_release(event);
-    }
-}
 
 fn event_group(op: u32, a: u32, b: u32) -> Option<u32> {
     match op {
@@ -24,17 +12,12 @@ fn event_group(op: u32, a: u32, b: u32) -> Option<u32> {
         EE_SCREENS_OP_OPEN_EVENT if a == crate::iced_ui::FORM_SETTINGS => {
             crate::screens::settings_form_ffi::set_open_event(b);
         }
-        // and the load screen's (form 4, model-backed: the lobby's load screens set its open event; the screen stack
-        // runs it at the push)
+        // The lobby selects the load handler before pushing the screen.
         EE_SCREENS_OP_OPEN_EVENT if a == crate::iced_ui::FORM_IN_GAME_LOAD => {
             crate::iced_ui::set_nav_open_event(a, b);
         }
-        // Other model-backed screens have fixed lifecycle handlers in navigation (e.g. Single Player and
-        // Campaign). There is no toolkit form to hold an event or release it at close.
-        EE_SCREENS_OP_OPEN_EVENT | EE_SCREENS_OP_CLOSE_EVENT if !crate::iced_ui::creates_toolkit_form(a) => {}
-        EE_SCREENS_OP_OPEN_EVENT | EE_SCREENS_OP_CLOSE_EVENT => {
-            set_form_event(world_stack::form_by_id(a), usize::from(op == EE_SCREENS_OP_CLOSE_EVENT), b);
-        }
+        // Other screens use fixed lifecycle handlers in navigation.
+        EE_SCREENS_OP_OPEN_EVENT | EE_SCREENS_OP_CLOSE_EVENT => {}
         _ => return None,
     }
     Some(0)

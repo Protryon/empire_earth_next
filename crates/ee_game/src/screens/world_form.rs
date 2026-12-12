@@ -10,8 +10,6 @@ use ee_base::plat_ui::{
     rect::{UiPoint, UiRect},
 };
 
-use super::game_event::FormEvents;
-
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Slot {
     Open,
@@ -51,7 +49,6 @@ pub(crate) struct WorldForm {
     id: u32,
     layout: Layout,
     view: Mutex<View>,
-    pub(crate) events: FormEvents,
 }
 
 // A lookup retains only the Rust state. No game callback runs under either
@@ -73,7 +70,6 @@ pub(crate) fn register<T>(record: core::ptr::NonNull<T>, spec: FormSpec) {
         id: spec.form_id,
         layout: spec.layout,
         view: Mutex::new(View { music: spec.music, shadow: spec.use_tool_tips, ..View::default() }),
-        events: FormEvents::default(),
     };
     let old = FORMS.lock().unwrap().insert(address, Arc::new(state));
     assert!(old.is_none(), "world form registered twice");
@@ -98,7 +94,7 @@ impl WorldForm {
             crate::iced_ui::FORM_SCENARIO_EDITOR => {
                 match slot {
                     Slot::Activate => self.activate(),
-                    Slot::Deactivate => self.deactivate(),
+                    Slot::Deactivate => {}
                     _ => return super::editor_form_ffi::editor_slot(self, slot).unwrap_or_default(),
                 }
                 0
@@ -153,30 +149,12 @@ impl WorldForm {
 
     pub(crate) fn open(&self) {
         let (width, height) = window_size();
-        self.open_at(width, height);
-    }
-
-    fn open_at(&self, width: u32, height: u32) {
         self.relayout_at(width, height);
-        self.events.fire(0, self.address);
-    }
-
-    pub(crate) fn close(&self) {
-        self.events.fire(1, self.address);
-    }
-
-    pub(crate) fn copy_data(&self) -> i32 {
-        self.events.fire(13, self.address).unwrap_or_default()
     }
 
     pub(crate) fn activate(&self) {
         #[cfg(not(test))]
         ee_audio::sound::menu_music::select(super::uit_globals::sound_manager(), &self.activation_music());
-        self.events.fire(14, self.address);
-    }
-
-    pub(crate) fn deactivate(&self) {
-        self.events.fire(15, self.address);
     }
 }
 
@@ -189,7 +167,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn reopening_a_form_recomputes_its_bounds_and_preserves_its_view_state() {
+    fn resizing_a_form_recomputes_its_bounds_and_preserves_its_view_state() {
         let mut token = 0u8;
         let key = core::ptr::from_mut(&mut token).cast();
         register(core::ptr::NonNull::from(&mut token), FormSpec { form_id: 11, ..Default::default() });
@@ -199,7 +177,7 @@ mod tests {
         form.set_tooltip_shadow(true);
         form.update_mouse_location(UiPoint { x: 20., y: 40. });
         for (width, height) in [(800, 600), (1280, 960)] {
-            form.open_at(width, height);
+            form.relayout_at(width, height);
             assert_eq!(form.rectangle(), UiRect::new(0., 0., (width - 1) as f32, (height - 1) as f32));
             form.relayout_at(1024, 768);
             assert_eq!(form.rectangle(), UiRect::new(0., 0., 1023., 767.));
@@ -207,9 +185,6 @@ mod tests {
             assert!(form.tooltip_shadow());
             assert_eq!(form.mouse_location(), UiPoint { x: 20., y: 40. });
             form.activate();
-            assert_eq!(form.copy_data(), 0);
-            form.deactivate();
-            form.close();
         }
         form.unregister();
         assert!(get(key).is_none());
