@@ -61,11 +61,14 @@ fn keys_lock_and_bitmap_draws() {
     assert_eq!(run(&mut fake, Op::FormCtlType, [0; 4], &mut f), None);
 }
 
+const NO_HUD: crate::lle_hosts::HudFactory =
+    crate::lle_hosts::HudFactory { id: 11, create: |_, _| panic!("unexpected HUD creation") };
+
 #[test]
 fn hud_file_closes_even_when_the_count_fails_or_the_id_is_absent() {
     let mut fake = Fake::default();
     fake.out("file_read_count", 2);
-    assert_eq!(load_hud(&mut fake, 1, 2, 11, |_, _| panic!("no HUD")), 0);
+    assert_eq!(load_hud(&mut fake, 1, 2, NO_HUD), 0);
     // the fake's reads leave the record's id 0: no form
     assert_eq!(
         fake.calls(),
@@ -73,7 +76,7 @@ fn hud_file_closes_even_when_the_count_fails_or_the_id_is_absent() {
     );
     let mut fake = Fake::default();
     fake.answer("file_read_count", &[3]);
-    assert_eq!(load_hud(&mut fake, 1, 2, 11, |_, _| panic!("no HUD")), 3);
+    assert_eq!(load_hud(&mut fake, 1, 2, NO_HUD), 3);
     assert_eq!(fake.calls(), "file_open(1)\nfile_read_count(1, out)\nfile_close(1)");
 }
 
@@ -133,6 +136,6 @@ fn hud_comes_from_the_first_matching_record_and_retains_world_input_geometry() {
 fn a_failed_hud_read_never_installs_a_partial_record() {
     let mut fake = Fake::default();
     fake.out("file_read_count", 2).answer("file_read", &[3]);
-    assert_eq!(load_hud(&mut fake, 1, 2, 11, |_, _| panic!("partial HUD")), 3);
+    assert_eq!(load_hud(&mut fake, 1, 2, NO_HUD), 3);
     assert!(fake.calls().ends_with("file_read(1, out, 268)\nfile_close(1)"));
 }

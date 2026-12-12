@@ -58,10 +58,12 @@ pub unsafe fn ee_screens_ui_manager_new(rec: *mut EeScreensUiManagerFields) {
             crate::gamecpp::db_text::ee_gamecpp_db_find_file(path, name, out)
         }
         ee_ui::lle_hosts::register_manager_hooks(ee_ui::lle_hosts::ManagerHooks {
-            hud_id: crate::screens::ui_manager_calls::EE_SCREENS_UMC_FORM_MAIN_GAME,
+            hud: ee_ui::lle_hosts::HudFactory {
+                id: crate::screens::ui_manager_calls::EE_SCREENS_UMC_FORM_MAIN_GAME,
+                create: crate::screens::ui_make::new_hud,
+            },
             creates_toolkit_control: crate::iced_ui::creates_toolkit_control,
             create_control: create_ctl,
-            create_hud: crate::screens::ui_make::new_hud,
             create_control_event: |id| {
                 crate::screens::ui_manager_calls::game_event(&mut crate::screens::game_cpp::Ffi, id)
             },
