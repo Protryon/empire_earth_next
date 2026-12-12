@@ -820,9 +820,20 @@ fn pop_screen(activate_below: bool) -> bool {
     }
 }
 
+const INTRO_MUSIC: &[u8] = br"sounds\EEIntro.mp3";
+
+/// These forms temporarily suppress their usual track when entered from a game.
+pub(crate) fn set_row_music(screen: ScreenId, music: &[u8]) {
+    match screen {
+        ScreenId::ScenarioPicker => mailbox(|m| m.scenario_music = (music != INTRO_MUSIC).then(|| music.to_vec())),
+        ScreenId::CivBuilder => with_civ_builder(|m| m.music = music.to_vec()),
+        _ => {}
+    }
+}
+
 /// A model-backed screen's form row's music (`dbuiforms` `mMusicFile`), as `UIForm::Activate` played it: a track, or
 /// "none" to stop the music (the builder's row as the game set it: cleared while the builder opens in game).
-fn row_music(screen: ScreenId) -> Vec<u8> {
+pub(crate) fn row_music(screen: ScreenId) -> Vec<u8> {
     match screen {
         ScreenId::MainMenu
         | ScreenId::SinglePlayer
@@ -831,7 +842,9 @@ fn row_music(screen: ScreenId) -> Vec<u8> {
         | ScreenId::CustomCampaign
         | ScreenId::CampaignScenario
         | ScreenId::CampaignEditor
-        | ScreenId::RandomMap => b"sounds\\EEIntro.mp3".to_vec(),
+        | ScreenId::LoadSave
+        | ScreenId::RandomMap => INTRO_MUSIC.to_vec(),
+        ScreenId::ScenarioPicker => mailbox(|m| m.scenario_music.clone().unwrap_or_else(|| INTRO_MUSIC.to_vec())),
         // The original unbound form had an empty music name. A prompt must not
         // interrupt the track on the screen underneath.
         ScreenId::ModalDialog => Vec::new(),

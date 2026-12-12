@@ -78,27 +78,16 @@ pub(crate) fn tp_csel_form() {
     form_by_id(EEFormID::kFormCampaignScenarioSelect as u32);
 }
 
-/// `gUIManager->GetFormByID(form)->GetMusicFileName()`.
+/// Read the model's row before suppressing the intro track for an in-game transition.
 pub(crate) fn form_music(form: u32, o: EeScreensShimOut) {
-    if form == crate::screens::civ_whole::FORM_BUILDER as u32 {
-        // the builder's form is model-backed (civ_builder_model.rs): its music is the model's
-        out(o, &crate::iced_ui::with_civ_builder(|m| m.music.clone()));
-        return;
-    }
-    let p = direct::form_call(form_by_id(form), EeUiFormCall::MusicFileName, 0, 0);
-    // SAFETY: the form's NUL-terminated music file name (or NULL)
-    out(o, &unsafe { direct::c_bytes(p as *const c_void) });
+    let music = crate::iced_ui::ScreenId::from_form(form).map(crate::iced_ui::row_music).unwrap_or_default();
+    out(o, &music);
 }
 
-/// `gUIManager->GetFormByID(form)->SetMusicFileName(text)`.
 pub(crate) fn form_set_music(form: u32, t: EeScreensShimText) {
-    if form == crate::screens::civ_whole::FORM_BUILDER as u32 {
-        let music = text(t).to_vec();
-        crate::iced_ui::with_civ_builder(|m| m.music = music);
-        return;
+    if let Some(screen) = crate::iced_ui::ScreenId::from_form(form) {
+        crate::iced_ui::set_row_music(screen, text(t));
     }
-    let name = direct::c_text(text(t));
-    direct::form_call(form_by_id(form), EeUiFormCall::SetMusicFileName, name.as_ptr() as isize, 0);
 }
 
 /// `form->AddHotKey(*key, 0)`.
