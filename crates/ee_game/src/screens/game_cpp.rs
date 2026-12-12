@@ -700,7 +700,7 @@ shims! {
     fn set_locale_ctype_c() = tk_direct::set_locale_ctype_c;
     fn query_locale() = tk_direct::query_locale;
     fn gfx_push_ui_render_object() = gfx_direct::push_ui_render_object;
-    fn gfx_set_flag54(flag: bool) = gfx_direct::set_flag54;
+    fn request_redraw() = ee_base::plat_ui::frame::request_redraw;
     fn gfx_post_resume() = gfx_direct::post_resume;
     fn fpu_set_precision_53() = tk_direct::fpu_set_precision_53;
     fn fpu_precision_is_53() -> bool = tk_direct::fpu_precision_is_53;

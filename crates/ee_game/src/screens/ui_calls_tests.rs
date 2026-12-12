@@ -5,6 +5,13 @@ use crate::screens::game_cpp::Fake;
 use crate::screens::ui_thread::EE_SCREENS_UI_EV_MUSIC_VOLUME;
 
 #[test]
+fn graphics_start_requests_redraw_before_resuming() {
+    let mut f = Fake::default();
+    assert_eq!(ui_game(&mut f, 1, EE_SCREENS_UG_OP_GRAPHICS_START, 0, 0), Some(0));
+    assert_eq!(f.calls(), "request_redraw()\ngfx_post_resume()");
+}
+
+#[test]
 fn pause_graphics_waits() {
     let mut f = Fake::default();
     f.answer("gfx_paused", &[0, 0, 1]);

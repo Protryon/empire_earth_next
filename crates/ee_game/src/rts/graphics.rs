@@ -28,8 +28,6 @@ pub struct EeRtsGraphicsFields {
     /// message 0x40e: the overdraw display mode
     pub mShowOverdraw: bool,
     pub mL50: i32,
-    /// message 0x408 (clearing it redraws the UI)
-    pub mB54: bool,
     /// (= true; volatile)
     pub mIsPaused: bool,
     /// PostResume waits for it to clear (volatile)
@@ -102,7 +100,6 @@ ee_base::cpp_shims! {
     fn lobby_shown() -> bool = crate::won_glue::entry::lobby_shown;
     fn lobby_lock() = crate::won_glue::entry::lobby_lock;
     fn lobby_unlock() = crate::won_glue::entry::lobby_unlock;
-    fn ui_redraw_all() = ee_base::plat_ui::frame::request_redraw;
     fn raster_secondary(rasterizer: usize, screen: u32) -> usize = crate::rts::ge_direct::raster_secondary;
     fn raster_vsync(rasterizer: usize, on: bool, screen: u32) = crate::rts::ge_direct::raster_vsync;
     fn raster_overdraw(rasterizer: usize, on: bool, screen: u32) = crate::rts::ge_direct::raster_debug_mode;
@@ -283,7 +280,6 @@ pub fn construct<C: GraphicsCpp, P: GraphicsPlat>(
     c.set_mouse(graphics, mouse);
     f.mScreen = screen;
     f.mL50 = 0;
-    f.mB54 = false;
     f.mIsPaused = true;
     f.mIsQuitting = false;
     f.mIsPausePending = false;
@@ -427,12 +423,6 @@ pub fn handle_message<C: GraphicsCpp>(c: &mut C, graphics: usize, message: u32, 
         0x407 => {
             c.set_rasterizer(graphics, first);
             f.mScreen = second as u32;
-        }
-        0x408 => {
-            f.mB54 = on;
-            if !f.mB54 {
-                c.ui_redraw_all();
-            }
         }
         0x40a => f.mIsSlowPlayback = on,
         0x40e => {
@@ -779,7 +769,6 @@ mod tests {
             mScreen: 2,
             mShowOverdraw: false,
             mL50: 0,
-            mB54: false,
             mIsPaused: true,
             mIsPausePending: false,
             mIsResumePending: false,
@@ -849,8 +838,6 @@ mod tests {
         handle_message(&mut c, 1, 0x403, 0, 0);
         handle_message(&mut c, 1, 0x40e, 7, 0);
         handle_message(&mut c, 1, 0x407, 0x71, 5);
-        handle_message(&mut c, 1, 0x408, 1, 0);
-        handle_message(&mut c, 1, 0x408, 0, 0);
         handle_message(&mut c, 1, 0x401, 0, 0);
         assert!(!f.mIsPaused);
         assert!(f.mShowOverdraw);
@@ -859,7 +846,6 @@ mod tests {
         let calls = c.calls();
         assert!(calls.contains("raster_overdraw(112, true, 2)"));
         assert!(calls.contains("set_rasterizer(1, 113)"));
-        assert_eq!(calls.matches("ui_redraw_all()").count(), 1);
     }
 
     #[test]
