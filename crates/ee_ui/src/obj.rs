@@ -484,7 +484,8 @@ pub enum EeUiOp {
     FormEventCall = 274,
     /// Event `a`'s `ProcessEvent(this, NULL)` -> its result.
     FormEventProcess = 275,
-    /// `new UIEMouseWheelScroll` -> the event.
+    /// The historical form replay includes an implicit wheel callback.
+    #[cfg(test)]
     FormWheelEventNew = 276,
     /// The manager's `ProcessAllEventsForForm(this)`.
     FormManagerProcessEvents = 277,

@@ -36,17 +36,6 @@ impl EeUiEventFields {
     }
 }
 
-#[cfg(not(test))]
-#[derive(Debug)]
-pub(crate) struct WheelScroll;
-
-#[cfg(not(test))]
-impl Event for WheelScroll {
-    unsafe fn process(&self, form: *mut c_void, _: *mut c_void) -> i32 {
-        crate::direct::form_call(form.cast(), crate::formobj::EeUiFormCall::WheelScroll, 0, 0) as i32
-    }
-}
-
 /// The record of the C++ event `event` (a `UIEvent*`): its base after `UReferenceCounter`'s vtable and count
 /// (lle/UIEvent.h's static_assert).
 pub fn fields_of(event: *mut c_void) -> *mut EeUiEventFields {

@@ -87,7 +87,6 @@ tables! {
         FormTabJustPressed => x own::tab_just_pressed,
         FormShiftValue => x own::shift_value,
         FormEventProcess => x chains::form_event_process,
-        FormWheelEventNew => x crate::lle_cpp::gecalls::form_wheel_event_new,
         FormMouseWheel => x own::mouse_wheel,
         FormWheelAmount => x own::wheel_amount,
         FormMouseEntity => x form_mouse_entity,

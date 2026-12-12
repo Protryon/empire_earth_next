@@ -19,7 +19,7 @@ fn fnv(bytes: &[u8]) -> isize {
 }
 
 unsafe fn dispatch(target: *const c_void, call: u32, a: isize, b: isize, f: *mut f32) -> isize {
-    assert!(matches!(call, 1..=13 | 15..=25 | 29..=30 | 32..=35 | 37..=40 | 42..=59 | 61..=95));
+    assert!(matches!(call, 1..=13 | 15..=25 | 29..=30 | 32..=35 | 37..=40 | 42..=59 | 61..=94));
     // SAFETY: the ranges above cover only the remaining EeUiFormCall discriminants.
     let call: EeUiFormCall = unsafe { core::mem::transmute(call) };
     // SetMusicFileName's bytes travel as their hash
