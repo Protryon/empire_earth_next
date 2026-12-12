@@ -49,7 +49,7 @@ class Display:
         x.XSync.argtypes = [ptr, integer]
         x.XCloseDisplay.argtypes = [ptr]
         x.XFree.argtypes = [ptr]
-        t.XTestFakeMotionEvent.argtypes = [ptr, integer, integer, integer, win]
+        t.XTestFakeRelativeMotionEvent.argtypes = [ptr, integer, integer, win]
         t.XTestFakeButtonEvent.argtypes = t.XTestFakeKeyEvent.argtypes = [ptr, uint, integer, win]
         self.d = x.XOpenDisplay(None)
         if not self.d:
@@ -110,9 +110,8 @@ class Display:
         if self.geometry(self.window)[2:] != size:
             raise RuntimeError(f'X resize to {size} failed')
 
-    def move(self, x, y):
-        left, top, _, _ = self.geometry(self.window)
-        if not self.test.XTestFakeMotionEvent(self.d, 0, left + x, top + y, 0):
+    def move(self, dx, dy):
+        if not self.test.XTestFakeRelativeMotionEvent(self.d, dx, dy, 0):
             raise RuntimeError('XTest motion failed')
         self.sync()
 
@@ -130,20 +129,54 @@ class Display:
             self.sync()
 
 
+def cursor_deltas(origin, horizontal, vertical):
+    """Track the drawn cursor in the static upper-left corner, away from changing menu highlights.
+
+    The three cursor locations do not overlap. Each changed pixel belongs to the frame
+    that differs from the other two. Measure the two moves separately to catch swapped axes.
+    """
+    width, height, a = fg.bmp_pixels(origin)
+    _, _, b = fg.bmp_pixels(horizontal)
+    _, _, c = fg.bmp_pixels(vertical)
+    points = [[], [], []]
+    for y in range(height // 3):
+        for x in range(width // 3):
+            first, second, third = a(x, y), b(x, y), c(x, y)
+            if first != second == third:
+                points[0].append((x, y))
+            elif second != first == third:
+                points[1].append((x, y))
+            elif third != first == second:
+                points[2].append((x, y))
+    if not all(points):
+        raise RuntimeError('did not find three distinct cursor positions')
+    bounds = [(min(xs), min(ys)) for xs, ys in (zip(*group) for group in points)]
+    return [(x1 - x0, y1 - y0) for (x0, y0), (x1, y1) in zip(bounds, bounds[1:])]
+
+
 def exercise(g, x, evidence):
+    problems = []
+
     def check(label, request, expected):
         start = len(g.game_output())
         request()
         deadline = time.monotonic() + 15
+        settled = None
         while True:
             g.check_alive()
             events = EVENT.findall(g.game_output()[start:])
             kinds = [int(row[0]) for row in events]
             evidence['events'][label] = events
             if all(kind in kinds for kind in expected):
+                # Check the whole burst, including packets delivered on a later event-loop pass.
+                if settled is None:
+                    settled = time.monotonic() + 0.2
+                if time.monotonic() < settled:
+                    time.sleep(0.05)
+                    continue
                 observed = [kind for kind in kinds if kind in expected]
                 if observed != expected:
-                    raise RuntimeError(f'{label} expected ordered events {expected}, received {kinds}')
+                    problems.append(f'{label} expected ordered events {expected}, received {kinds}')
                 g.note(f'{label} received {kinds}')
                 return events
             if time.monotonic() >= deadline:
@@ -182,7 +215,19 @@ def exercise(g, x, evidence):
     x.find(size)
     x.focus(x.window)
     frame('menu')
-    check('motion', lambda: x.move(40, 40), [MOVE])
+    # Normalize the smallest movement observed by the game's input scaler on both axes.
+    check('prime', lambda: x.move(1, 1), [MOVE])
+    fg.fixture_driver.pointer(g, fg.MAIN, 0.10, 0.08)
+    origin = frame('origin')
+    check('horizontal', lambda: x.move(52, 0), [MOVE])
+    horizontal = frame('horizontal')
+    check('vertical', lambda: x.move(0, 39), [MOVE])
+    deltas = cursor_deltas(origin, horizontal, frame('vertical'))
+    g.note(f'cursor displacement {deltas}')
+    evidence['cursor_deltas'] = deltas
+    # Measured in the SDL baseline with default sensitivity at the pinned Xvfb resolution.
+    if deltas != [(65, 0), (0, 48)]:
+        problems.append(f'unexpected in-game cursor movement {deltas}')
     check('wheel', lambda: x.press(4), [WHEEL])
     grab('grab-before', True)
     check('focus-out', lambda: x.focus(x.root), [FOCUS_OUT])
@@ -215,7 +260,9 @@ def exercise(g, x, evidence):
         raise RuntimeError('typing did not change the campaign name')
     grabs = [evidence[key] for key in ('grab-before', 'grab-away', 'grab-after')]
     if grabs != [True, False, True]:
-        raise RuntimeError(f'expected pointer grab, release and recapture across focus change, got {grabs}')
+        problems.append(f'expected pointer grab, release and recapture across focus change, got {grabs}')
+    if problems:
+        raise RuntimeError(', '.join(problems))
     if errors := fg.gx_errors(g):
         raise RuntimeError(f'graphics errors: {errors}')
     g.check_alive()

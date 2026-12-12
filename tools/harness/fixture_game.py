@@ -278,6 +278,59 @@ def milestone(g, results, name, form, check=None, minimap=False, differ=None, vi
     return pixels
 
 
+def _focus_xvfb_game(x, dpy, pid):
+    """Supply the missing FocusIn on bare Xvfb before injecting native keys.
+
+    Without a window manager X11 can leave focus at PointerRoot even when the
+    pointer is inside the game. Winit discards keys until it receives FocusIn.
+    Leave explicit focus alone and identify the game by its own process ID.
+    """
+    import ctypes as ct
+    ptr, win = ct.c_void_p, ct.c_ulong
+    x.XGetInputFocus.argtypes = [ptr, ptr, ptr]
+    focus = win()
+    x.XGetInputFocus(dpy, ct.byref(focus), ct.byref(ct.c_int()))
+    if focus.value != 1:  # PointerRoot
+        return
+    x.XDefaultRootWindow.argtypes = [ptr]
+    x.XDefaultRootWindow.restype = win
+    x.XQueryTree.argtypes = [ptr, win, ptr, ptr, ptr, ptr]
+    x.XInternAtom.argtypes = [ptr, ct.c_char_p, ct.c_int]
+    x.XInternAtom.restype = win
+    x.XGetWindowProperty.argtypes = [ptr, win, win, ct.c_long, ct.c_long, ct.c_int, win, ptr, ptr, ptr, ptr, ptr]
+    x.XFree.argtypes = [ptr]
+    x.XSetInputFocus.argtypes = [ptr, win, ct.c_int, win]
+    prop = x.XInternAtom(dpy, b'_NET_WM_PID', 1)
+
+    def owned(wid):
+        kind, fmt, count, rest = win(), ct.c_int(), win(), win()
+        value = ct.POINTER(win)()
+        status = x.XGetWindowProperty(dpy, wid, prop, 0, 1, 0, 6,  # XA_CARDINAL
+                                      ct.byref(kind), ct.byref(fmt), ct.byref(count), ct.byref(rest), ct.byref(value))
+        try:
+            return (status == 0 and kind.value == 6 and fmt.value == 32 and count.value == 1
+                    and not rest.value and value[0] == pid)
+        finally:
+            if value:
+                x.XFree(value)
+
+    children, count = ct.POINTER(win)(), ct.c_uint()
+    if not prop or not x.XQueryTree(dpy, x.XDefaultRootWindow(dpy), ct.byref(win()), ct.byref(win()),
+                                    ct.byref(children), ct.byref(count)):
+        raise RuntimeError('input check: cannot identify the X11 game window')
+    try:
+        matches = [wid for wid in children[:count.value] if owned(wid)]
+    finally:
+        if children:
+            x.XFree(children)
+    if len(matches) != 1:
+        raise RuntimeError(f'input check: expected one X11 window for game pid {pid}, found {matches}')
+    x.XSetInputFocus(dpy, matches[0], 2, 0)  # RevertToParent, CurrentTime
+    x.XGetInputFocus(dpy, ct.byref(focus), ct.byref(ct.c_int()))
+    if focus.value != matches[0]:
+        raise RuntimeError(f'input check: game window did not get focus ({focus.value} != {matches[0]})')
+
+
 def input_check(g):
     """F3 (the game form's pause hot key) twice, posted to the game window as WM_KEYDOWN/UP (Windows) or via XTest
     (Linux/Xvfb): paused, then running again, read from the fixture's telemetry -> evidence; raises on failure
@@ -349,6 +402,8 @@ def input_check(g):
         while paused() and time.monotonic() < end:
             fixture_driver.dismiss(g, g.state())
             time.sleep(1)
+        if sys.platform.startswith('linux'):
+            _focus_xvfb_game(x11, dpy, g.proc.pid)
         states, held = [paused()], []
         for i in range(2):
             if i > 0 and not WINDOWS:
