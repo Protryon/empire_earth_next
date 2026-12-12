@@ -1,7 +1,13 @@
 //! Unit tests (Levels 1–3) for the iced post-game summary screen (form 25, `post_game_summary_screen`).
 
 use super::*;
-use crate::screens::post_game::event_for_control;
+use crate::iced_ui::{nav, ScreenId};
+use crate::screens::menus::EE_SCREENS_OP_OPEN_FORM;
+use crate::screens::post_game::{
+    dispatch, event_for_control, PostGame, EE_SCREENS_GAME_PGS_CAMPAIGN_CLEAR, EE_SCREENS_GAME_PGS_CAMPAIGN_SETUP,
+    EE_SCREENS_TEXT_PGS_CAMPAIGN,
+};
+use crate::screens::settings_form::EE_SCREENS_OP_CLOSE_FORM;
 use ee_sim::units::player_stats::EeUnitsStatPoint;
 use iced_core::{Settings, Theme};
 use iced_test::simulator::Simulator;
@@ -10,6 +16,15 @@ type Cpu = iced_tiny_skia::Renderer;
 
 const SIZE: Size = Size::new(1024.0, 768.0);
 
+#[derive(Debug, PartialEq)]
+enum CampaignAction {
+    Load,
+    Setup,
+    Open(ScreenId),
+    Clear,
+    Close,
+}
+
 #[derive(Default)]
 struct FakePostGameHost {
     points: std::collections::BTreeMap<(u32, u32), Vec<EeUnitsStatPoint>>,
@@ -17,18 +32,26 @@ struct FakePostGameHost {
     records: Vec<EeScreensPgsRecord>,
     names: Vec<String>,
     saved_page: u32,
+    campaign_loads: bool,
+    actions: Vec<CampaignAction>,
 }
 
 impl PostGameHost for FakePostGameHost {
-    fn call(&mut self, op: u32, _a: u32, _b: u32, _c: u32, _d: u32) -> u32 {
-        match op {
-            EE_SCREENS_GAME_PGS_PAGE => self.saved_page,
+    fn call(&mut self, op: u32, a: u32, _b: u32, _c: u32, _d: u32) -> u32 {
+        self.actions.push(match op {
+            EE_SCREENS_GAME_PGS_PAGE => return self.saved_page,
+            EE_SCREENS_GAME_PGS_CAMPAIGN_SETUP => CampaignAction::Setup,
+            EE_SCREENS_GAME_PGS_CAMPAIGN_CLEAR => CampaignAction::Clear,
+            EE_SCREENS_OP_CLOSE_FORM => CampaignAction::Close,
+            EE_SCREENS_OP_OPEN_FORM => CampaignAction::Open(nav::model_backed(a).expect("a screen on the nav stack")),
             _ => panic!("unexpected form operation {op:#x}"),
-        }
+        });
+        0
     }
 
     fn text(&mut self, which: u32, arg: u32) -> Option<Vec<u8>> {
         match which {
+            EE_SCREENS_TEXT_PGS_CAMPAIGN => Some(b"Greek".to_vec()),
             EE_SCREENS_TEXT_STRING => Some(format!("S{arg}").into_bytes()),
             EE_SCREENS_TEXT_PGS_NAME => self.names.get(arg as usize).map(|s| s.as_bytes().to_vec()),
             _ => None,
@@ -37,6 +60,12 @@ impl PostGameHost for FakePostGameHost {
 
     fn put_text(&mut self, _which: u32, _arg: u32, _text: &[u8]) -> u32 {
         0
+    }
+
+    fn reload_campaign(&mut self, campaign: &[u8]) -> bool {
+        assert_eq!(campaign, b"Greek");
+        self.actions.push(CampaignAction::Load);
+        self.campaign_loads
     }
 
     fn history(&mut self) -> EeScreensPgsHistory {
@@ -273,6 +302,34 @@ fn epoch_and_timeline_points_come_from_record_histories_without_a_form() {
     assert_eq!(graphs[0].series, [vec![(0, 4), (10, 7), (20, 12), (30, 9)], vec![(5, 8)]]);
     assert_eq!(graphs[1].series, [vec![(10, 3), (30, 7)], vec![(5, 8)]]);
     assert_eq!(graphs[2].series, [vec![(0, 4), (20, 9), (30, 2)], vec![]]);
+}
+
+#[test]
+fn campaign_exit_swaps_the_summary_for_scenario_selection_without_installing_form_events() {
+    use CampaignAction::*;
+    let state = std::sync::Mutex::new(PostGame::new());
+    let mut host = FakePostGameHost {
+        history: EeScreensPgsHistory { is_campaign: true, ..Default::default() },
+        campaign_loads: true,
+        ..Default::default()
+    };
+    let event = screen(true).update(Message::Exit).unwrap();
+    assert_eq!(dispatch(&mut host, &state, event), Some(0));
+    assert_eq!(host.actions, [Load, Setup, Open(ScreenId::CampaignScenario)]);
+
+    // The UI thread replaces form 25 with the requested screen, retaining the campaign menu below it.
+    let mut stack = nav::Nav::default();
+    stack.push(ScreenId::Campaign, &[]);
+    assert_eq!(stack.merged(&[crate::iced_ui::FORM_POST_GAME]), [8, 25]);
+    let Some(Open(destination)) = host.actions.pop() else { unreachable!() };
+    stack.push(destination, &[]);
+    assert_eq!(stack.top(&[]), Some(ScreenId::CampaignScenario));
+    assert_eq!(stack.merged(&[]), [8, 33]);
+
+    host.campaign_loads = false;
+    host.actions.clear();
+    assert_eq!(dispatch(&mut host, &state, event), Some(0));
+    assert_eq!(host.actions, [Load, Clear, Close]);
 }
 
 // ---- Level 2: Interaction

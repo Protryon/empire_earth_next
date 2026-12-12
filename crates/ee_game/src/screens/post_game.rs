@@ -182,7 +182,7 @@ const PGS_TAB_SOCIETY: u32 = 39;
 const PGS_TAB_MISC: u32 = 40;
 const PGS_MAIN_TITLE: u32 = 43;
 const PGS_GOLD_STAR: u32 = 790;
-const PGS_FORM_CAMPAIGN_SELECT: u32 = 33;
+const PGS_FORM_CAMPAIGN_SELECT: u32 = crate::iced_ui::FORM_CAMPAIGN_SCENARIO;
 const PGS_IDS_POST_GAME_STATISTICS: u32 = 31232;
 const PGS_IDS_SPACED_DASH: u32 = 31282;
 const PGS_IDS_TABS: [u32; 7] = [31237, 31238, 31239, 31240, 31241, 31242, 31244];
@@ -321,6 +321,18 @@ pub trait PostGameHost {
     fn history(&mut self) -> EeScreensPgsHistory;
     /// Record `index`.
     fn record(&mut self, index: u32) -> EeScreensPgsRecord;
+    /// Reload the campaign and preserve its name for the scenario selector only on success.
+    fn reload_campaign(&mut self, campaign: &[u8]) -> bool {
+        if self.put_text(EE_SCREENS_TEXT_PGS_CAMPAIGN_LOAD, 0, campaign) == 0 {
+            return false;
+        }
+        self.put_text(EE_SCREENS_TEXT_PGS_CAMPAIGN_NAME, 0, campaign);
+        true
+    }
+    /// Only a toolkit destination needs the summary to install its open and close handlers.
+    fn has_campaign_scenario_form(&self) -> bool {
+        crate::iced_ui::creates_toolkit_form(PGS_FORM_CAMPAIGN_SELECT)
+    }
     /// Raw statistics in recording order, before the summary prunes and combines the graphs.
     fn series(&mut self, record: u32, index: u32) -> Vec<EeUnitsStatPoint>;
 }
@@ -947,21 +959,24 @@ fn close<H: PostGameHost + ?Sized>(h: &mut H, state: &Mutex<PostGame>) {
 fn exit<H: PostGameHost + ?Sized>(h: &mut H) {
     let campaign = h.text(EE_SCREENS_TEXT_PGS_CAMPAIGN, 0).unwrap_or_default();
     if h.history().is_campaign {
-        if h.put_text(EE_SCREENS_TEXT_PGS_CAMPAIGN_LOAD, 0, &campaign) != 0 {
-            h.put_text(EE_SCREENS_TEXT_PGS_CAMPAIGN_NAME, 0, &campaign);
+        if h.reload_campaign(&campaign) {
             op(h, EE_SCREENS_GAME_PGS_CAMPAIGN_SETUP, 0);
-            op2(
-                h,
-                crate::screens::menus::EE_SCREENS_OP_OPEN_EVENT,
-                PGS_FORM_CAMPAIGN_SELECT,
-                crate::screens::scenario_screens::EE_SCREENS_CS_OPEN,
-            );
-            op2(
-                h,
-                crate::screens::menus::EE_SCREENS_OP_CLOSE_EVENT,
-                PGS_FORM_CAMPAIGN_SELECT,
-                crate::screens::scenario_screens::EE_SCREENS_CS_CLOSE,
-            );
+            // OpenForm queues a nav swap for the model-backed scenario selector. nav_opened runs CS_OPEN,
+            // and CS_CLOSE has no side effects. Only the original form needs to have the events attached.
+            if h.has_campaign_scenario_form() {
+                op2(
+                    h,
+                    crate::screens::menus::EE_SCREENS_OP_OPEN_EVENT,
+                    PGS_FORM_CAMPAIGN_SELECT,
+                    crate::screens::scenario_screens::EE_SCREENS_CS_OPEN,
+                );
+                op2(
+                    h,
+                    crate::screens::menus::EE_SCREENS_OP_CLOSE_EVENT,
+                    PGS_FORM_CAMPAIGN_SELECT,
+                    crate::screens::scenario_screens::EE_SCREENS_CS_CLOSE,
+                );
+            }
             op(h, crate::screens::menus::EE_SCREENS_OP_OPEN_FORM, PGS_FORM_CAMPAIGN_SELECT);
             return;
         }

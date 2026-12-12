@@ -47756,3 +47756,10 @@ thread-local iced runtime dropped a wgpu buffer after wgpu's lock-tracking threa
 The stack included `LockTrace::enter`, `Buffer::unmap_inner` and the iced overlay. Release the runtime on the
 graphics thread before signalling `mThreadDone`. A menu-only Xvfb run reproduced the panic before this change
 and completed without it afterwards. Inspect game.log after the fixture stops the game, even for a PASS.
+
+## Campaign exit from the post-game summary (P3-4, 2026-12-12)
+
+The campaign selector already opens through the UI thread's `OpenForm` request. For a model-backed target the
+screen stack runs `CS_OPEN` on entry, and `CS_CLOSE` is empty. Installing those handlers on the absent form 33
+before posting the request is redundant. Ask the host whether a toolkit destination exists before attaching
+handlers. The C++ golden driver had that form, so its replay still exercises the original sequence and hashes.
