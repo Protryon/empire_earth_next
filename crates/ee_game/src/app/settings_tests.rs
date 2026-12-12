@@ -96,9 +96,9 @@ fn an_empty_file_gets_every_default_in_the_rows_order() {
     read(&mut f, &mut t, s.records(), d.records(), false);
     read(&mut f, &mut t, s.records(), d.records(), true);
     assert_eq!(s.settings, EeAppSettingsFields::default());
-    assert_eq!(f.writes.len(), 91 + 17);
+    assert_eq!(f.writes.len(), 69 + 17);
     assert_eq!(&f.writes[..3], &["player.name", "player.computer_difficulty", "display.screen"]);
-    assert_eq!(f.writes[91], "game_options.map.size");
+    assert_eq!(f.writes[69], "game_options.map.size");
     assert_eq!(f.get("display", "window_width").unwrap(), "0");
     assert_eq!(f.get("display", "window_height").unwrap(), "0");
     assert_eq!(f.get("player", "name").unwrap(), "Unknown");
@@ -106,39 +106,36 @@ fn an_empty_file_gets_every_default_in_the_rows_order() {
     assert_eq!(f.get("audio.music", "volume").unwrap(), "65");
     assert_eq!(f.get("input", "mouse_sensitivity").unwrap(), "31");
     assert_eq!(f.get("debug", "game_log").unwrap(), "true");
-    assert_eq!(f.get("ui_iced", "main_menu").unwrap(), "true");
-    assert_eq!(f.get("ui_iced", "single_player").unwrap(), "true");
-    assert_eq!(f.get("ui_iced", "settings").unwrap(), "true");
-    assert_eq!(f.get("ui_iced", "random_map").unwrap(), "true");
+    // Model-backed screens have no toolkit control path to enable.
+    assert!(f.get("ui_iced", "main_menu").is_none());
+    assert!(f.get("ui_iced", "modal_dialog").is_none());
     assert!(f.get("render", "engine").is_none());
-    assert_eq!(f.get("ui_iced", "campaign").unwrap(), "true");
-    assert_eq!(f.get("ui_iced", "load_save").unwrap(), "true");
-    assert_eq!(f.get("ui_iced", "scenario_picker").unwrap(), "true");
-    assert_eq!(f.get("ui_iced", "pause_menu").unwrap(), "true");
-    assert_eq!(f.get("ui_iced", "chat_log").unwrap(), "true");
-    assert_eq!(f.get("ui_iced", "post_game").unwrap(), "true");
-    assert_eq!(f.get("ui_iced", "civ_builder").unwrap(), "true");
     assert_eq!(f.get("ui_iced", "hud").unwrap(), "true");
-    assert_eq!(f.get("ui_iced", "save_game").unwrap(), "true");
-    assert_eq!(f.get("ui_iced", "game_tools").unwrap(), "true");
-    assert_eq!(f.get("ui_iced", "scenario_intro").unwrap(), "true");
-    assert_eq!(f.get("ui_iced", "diplomacy").unwrap(), "true");
     assert_eq!(f.get("ui_iced", "scenario_editor").unwrap(), "true");
-    assert_eq!(f.get("ui_iced", "custom_campaign").unwrap(), "true");
-    assert_eq!(f.get("ui_iced", "campaign_scenario").unwrap(), "true");
-    assert_eq!(f.get("ui_iced", "civ_choice").unwrap(), "true");
-    assert_eq!(f.get("ui_iced", "chat_input").unwrap(), "true");
-    assert_eq!(f.get("ui_iced", "splash").unwrap(), "true");
     assert_eq!(f.get("ui_iced", "editor_subscreens").unwrap(), "true");
-    assert_eq!(f.get("ui_iced", "campaign_editor").unwrap(), "true");
     assert_eq!(f.get("ui_iced", "editor_triggers").unwrap(), "true");
     assert_eq!(f.get("ui_iced", "lan_lobby").unwrap(), "true");
     assert_eq!(f.get("ui_iced", "won_internet").unwrap(), "true");
     assert_eq!(f.get("ui_iced", "won_dialogs").unwrap(), "true");
     assert_eq!(f.get("ui_iced", "won_staging").unwrap(), "true");
-    assert_eq!(f.get("ui_iced", "modal_dialog").unwrap(), "true");
     assert_eq!(f.get("game_options", "unit_limit").unwrap(), "500");
     assert_eq!(f.get("game_options.epochs", "end").unwrap(), "14");
+}
+
+#[test]
+fn stale_screen_flags_are_ignored_but_the_remaining_controls_still_load() {
+    let mut t = Text::default();
+    let mut d = Pair::new();
+    let mut s = Pair::new();
+    let mut f = File::default();
+    f.put("ui_iced", "settings", "false");
+    f.put("ui_iced", "hud", "false");
+    read(&mut f, &mut t, s.records(), d.records(), false);
+    assert!(!s.settings.mIcedHud);
+    let mut saved = File::default();
+    assert_eq!(write(&mut saved, &mut t, s.records(), false), 0);
+    assert!(saved.get("ui_iced", "settings").is_none());
+    assert_eq!(saved.get("ui_iced", "hud").unwrap(), "false");
 }
 
 #[test]
@@ -213,7 +210,7 @@ fn writes_take_whole_percents_and_flags() {
     // the clamp applies to writes too
     assert_eq!(f.get("audio", "sound_volume").unwrap(), "100");
     assert_eq!(f.get("recent", "game_file").unwrap(), "x.ees");
-    assert_eq!(f.writes.len(), 91);
+    assert_eq!(f.writes.len(), 69);
 }
 
 #[test]

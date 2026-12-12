@@ -1,8 +1,7 @@
 //! The iced screens (docs/progress/iced-migration-plan.md): which form iced shows, its events and its frame.
 //!
-//! - `config.yaml`'s `ui_iced:` block turns screens on (`main_menu: true`, `single_player: true`, ...); the toolkit
-//!   then stops drawing those forms (`ee_ui::iced_forms`), and iced draws whichever enabled form is on top. The
-//!   toolkit's form stays: its open event runs as before, and the fixture's `click` still fires its (undrawn) controls.
+//! - Model-backed screens always use iced. For forms still shared with the toolkit, `ee_ui::iced_forms`
+//!   suppresses drawing the same controls twice.
 //! - The UI thread ([`pump_begin`], [`offer`], from `gamecpp::window_pump`): sets the active form, reads the screen's
 //!   texts when it opens, takes the mouse buttons and the wheel while a screen is up (the pointer's moves still go
 //!   to the game: the pointer is the game's), and runs the screen events the screen sent, under the UI's lock as
@@ -321,7 +320,7 @@ impl ScreenId {
     }
 
     /// Whether the screen is model-backed: its toolkit form is never created, and it lives on the screen stack
-    /// ([`nav`]). It has no off path (its `ui_iced` switch is not read).
+    /// ([`nav`]). It has no off path.
     const fn is_model_backed(self) -> bool {
         match self.toolkit_form() {
             Some(form) => matches!(nav::model_backed(form), Some(s) if s as u32 == self as u32),
@@ -336,36 +335,15 @@ impl ScreenId {
         }
         let s = crate::gamecpp::records::settings();
         let flag = match self {
-            ScreenId::MainMenu => s.mIcedMainMenu,
-            ScreenId::SinglePlayer => s.mIcedSinglePlayer,
-            ScreenId::Settings => s.mIcedSettings,
-            ScreenId::RandomMap => s.mIcedRandomMap && !crate::gamecpp::records::lobby_options().mIsMultiplayer,
-            ScreenId::Campaign => s.mIcedCampaign,
-            ScreenId::LoadSave | ScreenId::InGameLoad => s.mIcedLoadSave,
-            ScreenId::ScenarioPicker => s.mIcedScenarioPicker,
-            ScreenId::PauseMenu => s.mIcedPauseMenu,
-            ScreenId::ChatLog => s.mIcedChatLog,
-            ScreenId::PostGame => s.mIcedPostGame,
-            ScreenId::CivBuilder | ScreenId::CivName | ScreenId::CivSave | ScreenId::CivLoad => s.mIcedCivBuilder,
             ScreenId::Hud => s.mIcedHud,
-            ScreenId::SaveGame => s.mIcedSaveGame,
-            ScreenId::GameTools => s.mIcedGameTools,
-            ScreenId::ScenarioIntro => s.mIcedScenarioIntro,
-            ScreenId::Diplomacy => s.mIcedDiplomacy,
             ScreenId::ScenarioEditor => s.mIcedScenarioEditor,
-            ScreenId::CustomCampaign => s.mIcedCustomCampaign,
-            ScreenId::CampaignScenario => s.mIcedCampaignScenario,
-            ScreenId::CivChoice => s.mIcedCivChoice,
-            ScreenId::ChatInput => s.mIcedChatInput,
-            ScreenId::Splash => s.mIcedSplash,
             ScreenId::EditorSubscreens => s.mIcedEditorSubscreens,
-            ScreenId::CampaignEditor => s.mIcedCampaignEditor,
             ScreenId::EditorTriggers => s.mIcedEditorTriggers,
             ScreenId::LanLobby => s.mIcedLanLobby,
             ScreenId::WonInternet => s.mIcedWonInternet,
             ScreenId::WonDialogs => s.mIcedWonDialogs,
             ScreenId::WonStaging => s.mIcedWonStaging,
-            ScreenId::ModalDialog => s.mIcedModalDialog,
+            _ => unreachable!("model-backed screens are always enabled"),
         };
         flag && !mailbox(|m| m.failed.contains(self))
     }

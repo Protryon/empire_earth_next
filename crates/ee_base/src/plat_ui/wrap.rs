@@ -10,11 +10,11 @@
 //! 257th character (the line itself is copied from the source, so only the next line loses it); a line ends after a
 //! newline, which the stored line drops.
 
-use crate::rect::{um_floor, um_floor_unsigned};
-use crate::text::Mbcs;
-use crate::text::{at_end, ends_word, is_line_end};
+use crate::plat_ui::rect::{um_floor, um_floor_unsigned};
+use crate::plat_ui::text::Mbcs;
+use crate::plat_ui::text::{at_end, ends_word, is_line_end};
 #[cfg(test)]
-use crate::text::{Platform, SingleByte};
+use crate::plat_ui::text::{Platform, SingleByte};
 
 /// `ReadWord`: the next word of `text` (NUL-terminated), up to and including a space, tab or newline, at most 256
 /// characters -> (the character count, the word's bytes). The count is 257 when the cap stops a word that goes on.
@@ -115,8 +115,7 @@ pub fn split_lines(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::text::multi_byte_char;
-    use core::ffi::c_uint;
+    use crate::plat_ui::text::multi_byte_char;
 
     const GOLDEN: &str = include_str!("golden_label.txt");
 
@@ -312,16 +311,16 @@ mod tests {
             }
             at
         }
-        fn is_space(&self, c: c_uint) -> bool {
+        fn is_space(&self, c: u32) -> bool {
             c == 0x20 || c == 0xffff_8140 // the ideographic space as GetMultiByteChar gives it
         }
         fn is_lead(&self, b: u8) -> bool {
             (0x81..=0x9f).contains(&b)
         }
-        fn is_digit(&self, c: c_uint) -> bool {
+        fn is_digit(&self, c: u32) -> bool {
             SingleByte.is_digit(c)
         }
-        fn compare_no_case(&self, a: &[u8], b: &[u8]) -> core::ffi::c_int {
+        fn compare_no_case(&self, a: &[u8], b: &[u8]) -> i32 {
             SingleByte.compare_no_case(a, b)
         }
     }
@@ -333,7 +332,7 @@ mod tests {
         for at in 0..t.len() - 1 {
             assert_eq!(Platform.inc(&t, at), SingleByte.inc(&t, at));
             assert_eq!(Platform.ninc(&t, at, 3), SingleByte.ninc(&t, at, 3));
-            assert_eq!(Platform.is_space(t[at] as c_uint), SingleByte.is_space(t[at] as c_uint), "{at}");
+            assert_eq!(Platform.is_space(t[at] as u32), SingleByte.is_space(t[at] as u32), "{at}");
             assert!(!Platform.is_lead(t[at]));
         }
         assert_eq!(Platform.ninc(&t, 120, 50), t.len() - 1);
@@ -361,7 +360,7 @@ mod tests {
     #[test]
     fn utf8_words_wrap_by_code_point() {
         // one unit a character: the widths count code points, so a line holds as many accented letters as ASCII ones
-        let chars = |w: &[u8]| crate::text::char_len(&Platform, &terminated(w)) as f32;
+        let chars = |w: &[u8]| crate::plat_ui::text::char_len(&Platform, &terminated(w)) as f32;
         let t = terminated("ab é€ 😀x\u{a0}y z".as_bytes());
         let (count, word) = read_word(&Platform, &t);
         assert_eq!((count, word), (3, b"ab ".to_vec()));
