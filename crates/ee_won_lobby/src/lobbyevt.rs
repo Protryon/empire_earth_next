@@ -263,7 +263,9 @@ pub fn layout(k: K) -> &'static [(F, Ty)] {
         #[cfg(test)]
         K::GameAction => &[(F::Action, Int), (F::Game, Ref)],
         #[cfg(test)]
-        K::GameChanged | K::ChangeDirectConnect => &[(F::ChangeKind, Int), (F::Game, Ref)],
+        K::GameChanged => &[(F::ChangeKind, Int), (F::Game, Ref)],
+        #[cfg(test)]
+        K::ChangeDirectConnect => &[(F::ChangeKind, Int), (F::Game, Ref)],
         #[cfg(test)]
         K::JoinFriendsRoom => &[(F::Friend, Ref)],
         #[cfg(test)]

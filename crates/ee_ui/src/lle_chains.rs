@@ -354,8 +354,6 @@ ops! {
     form_manager_add_dirty => |o, a, b, f| mgr_f(mgr(o), M::AddDirtyRectangle, o as isize, f) * 0;
     /// `theForm->GetManager()->StopMusic()`.
     form_music_stop => |o, a, b, f| mgr_call(mgr(o), M::StopMusic, 0, 0, 0) * 0;
-    /// `theForm->GetManager()->CreateFormEvent(a)`.
-    form_create_form_event => |o, a, b, f| (crate::lle_hosts::hooks().create_form_event)(a as u32) as isize;
     // ---- the entity groups' (a the entity, a control)
     /// `ctl->GetDisplayMode() == kDisplayModeShown`.
     group_shown => |o, a, b, f| (ctl(p(a), |r| r.mDisplayMode) == crate::ids::UIDisplayMode::kDisplayModeShown as u32) as isize;
@@ -453,17 +451,9 @@ pub(crate) fn form_screen(form: usize) -> u32 {
 pub(crate) fn mgr_ui_depth(m: usize) -> u32 {
     mgr_call(m as Cpp, M::TextureBitDepth, 0, 0, 0) as u32
 }
-/// `m->GetFormByID(id)`.
-pub(crate) fn mgr_form_by_id(m: usize, id: u32) -> usize {
-    mgr_call(m as Cpp, M::FormById, id as isize, 0, 0) as usize
-}
 /// `m->AddForm(form)`.
 pub(crate) fn mgr_add_form(m: usize, form: usize) {
     mgr_call(m as Cpp, M::AppendForm, form as isize, 0, 0);
-}
-/// `form->AddEvent(id, kind)`.
-pub(crate) fn form_add_event(form: usize, id: u32, kind: u32) {
-    form_call(form as Cpp, F::AddEvent, id as isize, kind as isize);
 }
 /// `form->GetKeyboardCaptured()`.
 pub(crate) fn form_keyboard_captured(form: usize) -> usize {
@@ -927,21 +917,6 @@ pub(crate) unsafe fn db_control_events(file: usize) {
         )
     };
 }
-/// `UIEvent::CreateFormEvents(*file, m)`.
-///
-/// # Safety
-/// As [`db_fonts`].
-pub(crate) unsafe fn db_form_events(file: usize, m: usize) {
-    // SAFETY: the contract
-    unsafe {
-        crate::eventobj::ee_ui_event_create(
-            file as *mut c_void,
-            Some(crate::lle_manager::ee_ui_event_host),
-            1,
-            m as *mut c_void,
-        )
-    };
-}
 /// `UIHotKey::CreateHotKeys(*file)`.
 ///
 /// # Safety
@@ -1364,11 +1339,9 @@ ops! {
         }
         0
     };
-    /// `e->ProcessEnterKey()`: the kind's, else the edit box's.
+    /// Edit boxes now all use the toolkit's Enter behavior.
     edit_virt_process_enter_key => |o, a, b, f| {
-        if !kind_virt(o, Ks::ProcessEnterKey, 0) {
-            direct::edit_call(o, crate::editobj::EeUiEditCall::ProcessEnterKey, 0, 0);
-        }
+        direct::edit_call(o, crate::editobj::EeUiEditCall::ProcessEnterKey, 0, 0);
         0
     };
     /// `s->ChangeRange(a)`: the kind's, else the slider's.
@@ -1559,17 +1532,6 @@ ops! {
     hk_process => |o, a, b, f| {
         let form = direct::hotkey(o).map_or(core::ptr::null_mut(), |hk| core::ptr::with_exposed_provenance_mut(hk.form()));
         crate::eventobj::ee_ui_event_process(crate::eventobj::fields_of(a as *mut c_void), form, o);
-        0
-    };
-}
-
-// The game owns all remaining form managers (ee_game screens/form_managers.rs).
-ops! {
-    /// Release the manager when it is replaced or its form is destroyed.
-    form_manager_delete => |o, a, b, f| {
-        if a != 0 {
-            (crate::lle_hosts::hooks().form_manager_delete)(a as usize);
-        }
         0
     };
 }

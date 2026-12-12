@@ -295,7 +295,7 @@ pub const EE_SCREENS_SEPX_FONT_HEIGHT: u32 = 120;
 /// The controls by kind (their handle answered), each with the record's font, text, numbers and the rectangle f:
 /// a label, an edit box, a combo box (with the epochs' titles), the max player combo, a check box, a slider, the unit
 /// types radio, the tech list, the select, tab, set players, colour and diplomacy buttons, a radio, a tri-state, the
-/// object edit, the trigger screens' combo boxes (a shell of kind i0, the scenario's with its
+/// trigger screens' combo boxes (a shell of kind i0, the scenario's with its
 /// arguments, the plain one), a text button, the unit lists (plain, effect, object, the unit tab's).
 pub const EE_SCREENS_SEPX_MAKE_LABEL: u32 = 121;
 pub const EE_SCREENS_SEPX_MAKE_EDIT: u32 = 122;
@@ -313,7 +313,6 @@ pub const EE_SCREENS_SEPX_MAKE_COLOR: u32 = 133;
 pub const EE_SCREENS_SEPX_MAKE_DIPLOMACY: u32 = 134;
 pub const EE_SCREENS_SEPX_MAKE_RADIO: u32 = 135;
 pub const EE_SCREENS_SEPX_MAKE_TRISTATE: u32 = 136;
-pub const EE_SCREENS_SEPX_MAKE_OBJ_EDIT: u32 = 137;
 pub const EE_SCREENS_SEPX_MAKE_SHELL_COMBO: u32 = 138;
 pub const EE_SCREENS_SEPX_MAKE_SCENARIO_COMBO: u32 = 140;
 pub const EE_SCREENS_SEPX_MAKE_PLAIN_COMBO: u32 = 141;
@@ -532,16 +531,6 @@ unsafe fn make(x: &mut Sepx, p: [usize; 3]) -> i32 {
         }
         EE_SCREENS_SEPL_COLOR => made(x, EE_SCREENS_SEPX_MAKE_COLOR, sized(25.0, 25.0), [0; 4]),
         EE_SCREENS_SEPL_DIPLOMACY => made(x, EE_SCREENS_SEPX_MAKE_DIPLOMACY, sized(23.0, 23.0), [0; 4]),
-        EE_SCREENS_SEPL_OBJ_EDIT => {
-            let h = made(x, EE_SCREENS_SEPX_MAKE_OBJ_EDIT, sized(c.w, whole(height)), [0; 4]);
-            if c.bg >= 0.0 {
-                set(x, h, EE_SCREENS_SEPX_BG, [0; 4], c.bg);
-            }
-            if fg {
-                set(x, h, EE_SCREENS_SEPX_COLOR_EDIT, [yellow, 0, 0, 0], 0.0);
-            }
-            h
-        }
         EE_SCREENS_SEPL_LIST_COMBO => {
             let shell = match c.extra[0] {
                 EE_SCREENS_SEPL_COMBO_OBJECT => {

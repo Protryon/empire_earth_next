@@ -906,8 +906,11 @@ pub(crate) fn pack_color(rgb: [f32; 3]) -> u32 {
 }
 
 /// The game details' four columns: their counts, gaps and colours.
+#[cfg(test)]
 const DETAIL_COUNTS: [usize; 4] = [8, 8, 7, 7];
+#[cfg(test)]
 const DETAIL_GAPS: [isize; 4] = [10, 50, 10, 50];
+#[cfg(test)]
 const DETAIL_COLORS: [isize; 4] = [0x8000000f, 0x8000000e, 0x8000000f, 0x8000000e];
 /// The game room form's controls hidden once a game is done.
 const GAME_FORM_HIDDEN: [isize; 18] = [11, 5, 3, 4, 6, 16, 23, 26, 10, 9, 13, 22, 2, 1, 20, 27, 0, 7];
@@ -931,6 +934,7 @@ impl EeWonEeGlue {
                 Op::AddRef | Op::Release => return crate::hostops::rc(op == Op::AddRef, a).unwrap_or(0),
                 Op::Config => return crate::lobbyconf::ee_won_lobbyconf_current() as isize,
                 Op::BehindFirewall => return crate::lobbyprv::firewall_flag(true),
+                #[cfg(test)]
                 Op::ListFontHeight => return crate::widgets::list_font_height(a),
                 // `((LobbyClient*)a)->GetPlayer().mPtr` (the shell's member)
                 // SAFETY: the glue passes a live client
@@ -1035,6 +1039,7 @@ impl EeWonEeGlue {
         self.option_text(game, option, 0, 16)
     }
 
+    #[cfg(test)]
     fn on_off_text(&self, game: isize, option: isize) -> (T, isize) {
         if self.option(game, option) != 0 {
             (T::Resource, res("gEELobbyGameOptionsCtrl_OptionOn"))
@@ -1061,15 +1066,18 @@ impl EeWonEeGlue {
         (T::Resource, res("gEELobbyGameOptionsCtrl_GameType2"))
     }
 
+    #[cfg(test)]
     fn draw(&self, g: isize, t: (T, isize), x: isize, y: isize) {
         self.op(Op::DrawText, g, t.0 as isize, t.1, x, y, 0);
     }
 
+    #[cfg(test)]
     fn width(&self, g: isize, t: (T, isize)) -> isize {
         self.op(Op::TextWidth, g, t.0 as isize, t.1, 0, 0, 0) as i32 as isize
     }
 
     /// PaintDetailsHook: two label/value columns of the game's options, then the players' names.
+    #[cfg(test)]
     fn paint_details(&self, item: isize, g: isize) {
         let game = self.op1(Op::ItemGame, item);
         let r = |n: &str| (T::Resource, res(n));
@@ -1719,8 +1727,13 @@ impl EeWonEeGlue {
         use EeWonEeGlueCall as C;
         match call {
             C::Init => self.init(),
+            #[cfg(not(test))]
+            C::PaintDetails | C::DetailsHeight | C::EpochPaint | C::MapTypePaint | C::FillMapTypeCombo => return 0,
+            #[cfg(test)]
             C::PaintDetails => self.paint_details(a, b),
+            #[cfg(test)]
             C::DetailsHeight => return (self.op1(Op::ListFontHeight, a) as i32).wrapping_mul(9) as isize,
+            #[cfg(test)]
             C::EpochPaint => {
                 let game = self.op1(Op::ItemGame, b);
                 let t = self.epoch_text(game, true);
@@ -1732,6 +1745,7 @@ impl EeWonEeGlue {
                 let t = self.epoch_text(game, true);
                 return self.keep(t, b) as isize;
             }
+            #[cfg(test)]
             C::MapTypePaint => {
                 let game = self.op1(Op::ItemGame, b);
                 let t = self.map_type_text(game);
@@ -1820,6 +1834,7 @@ impl EeWonEeGlue {
                 return ok as isize;
             }
             C::LoadSavedGame => return self.load_saved_game(a) as isize,
+            #[cfg(test)]
             C::FillMapTypeCombo => {
                 // EELobbyFillMapTypeCombo: cleared, then every random map type's name
                 self.op1(Op::ComboClear, a);

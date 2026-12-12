@@ -171,12 +171,6 @@ pub enum EeUiListKind {
     CivBuilder = 2,
     /// `EEUIShellList` (a string list: the shells' kinds override its slots by their mask).
     ShellList = 3,
-    /// `EEUICWonNetGamesBox`.
-    WonGames = 4,
-    /// `EEUICWonNetRoomsBox`.
-    WonRooms = 5,
-    /// `EEUICWonNetStatBox`.
-    WonStat = 6,
 }
 
 /// The control class of a list box of the kind (`UIListBox`'s constructor sets the control's
@@ -188,9 +182,6 @@ pub fn ee_ui_list_control_kind(kind: EeUiListKind) -> crate::controlobj::EeUiCon
         EeUiListKind::String => C::LBString,
         EeUiListKind::CivBuilder => C::CivList,
         EeUiListKind::ShellList => C::ShellList,
-        EeUiListKind::WonGames => C::WonGamesBox,
-        EeUiListKind::WonRooms => C::WonRoomsBox,
-        EeUiListKind::WonStat => C::WonStatBox,
     }
 }
 

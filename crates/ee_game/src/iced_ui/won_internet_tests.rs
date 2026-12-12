@@ -1295,6 +1295,7 @@ fn login_help_forms_route_only_valid_input_for_the_visible_panel() {
         let open = Message::OpenAccountHelp(kind);
         assert_eq!(click_key(&s, SIZE_1024, key), std::slice::from_ref(&open));
         assert_eq!(s.update(open), [WonInternetAction::OpenAccountHelp(kind)]);
+        check(&mut simulator_at(&s, SIZE_1024), &format!("{key}_1024x768"));
         assert!(click_key(&s, SIZE_1024, "won_account_help_submit").is_empty());
         s.update(Message::HelpInputChanged(kind, "a".into()));
         assert!(s.update(Message::SubmitHelp(kind)).is_empty());

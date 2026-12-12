@@ -244,8 +244,6 @@ tables! {
         FormManagerAddDirty => x chains::form_manager_add_dirty,
         FormMusicStop => x chains::form_music_stop,
         FormMusicStart => x crate::lle_cpp::gecalls::form_music_start,
-        FormCreateFormEvent => x chains::form_create_form_event,
-        FormManagerDelete => x chains::form_manager_delete,
         FormNow => x own::now,
         FormLockDelete => x own::lock_delete,
         FormLockEnter => x own::lock_enter,

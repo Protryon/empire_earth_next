@@ -191,6 +191,21 @@ pub unsafe fn ee_screens_sew_place_push(
 // ---- the editor form's events whole in Rust (`editor_events.rs`; `EESEERust`; the host `ee_screenscpp_see` in
 // `EEUIFSETRBPaintType.cpp`)
 
+pub(crate) fn quick_file(owner: usize, save: bool) {
+    let event = if save { SeeKind::QuickSave { owner } } else { SeeKind::QuickLoad { owner } };
+    event.process(&mut Host, 0);
+}
+
+pub(crate) fn post_viewport(mut rect: [f32; 4], show: bool) {
+    SeeHost::op(
+        &mut Host,
+        crate::screens::editor_events::EE_SCREENS_SEE_OP_POST_VIEWPORT,
+        [0; 3],
+        &mut [i32::from(show), 0, 0, 0],
+        &mut rect,
+    );
+}
+
 impl SeeHost for Host {
     fn op(&mut self, op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [f32; 4]) -> i32 {
         // three pointers (the host's p[0], p[1], p[2]), four integers, four floats; the toolkit's ops in Rust first
@@ -254,19 +269,6 @@ pub unsafe fn ee_screens_see_viewport(event: &SeeEventRef, rectangle: *const f32
     let rect = [r[0], r[1], r[2], r[3]];
     if let Some(e) = event.lock().unwrap_or_else(|e| e.into_inner()).as_mut() {
         e.set_viewport(rect, hidden != 0);
-    }
-}
-
-/// The hide-UI event's views (four floats each: left, top, right, bottom), posted while the box is unchecked and
-/// checked (`EESETriggerScreen::Enter`; the original's inline `SetRectangles` on the event's two rectangles).
-///
-/// # Safety
-/// `unchecked` and `checked` point at four floats.
-pub unsafe fn ee_screens_see_hide_ui_views(event: &SeeEventRef, unchecked: *const f32, checked: *const f32) {
-    let (u, c) = unsafe { (core::slice::from_raw_parts(unchecked, 4), core::slice::from_raw_parts(checked, 4)) };
-    let (u, c) = ([u[0], u[1], u[2], u[3]], [c[0], c[1], c[2], c[3]]);
-    if let Some(e) = event.lock().unwrap_or_else(|e| e.into_inner()).as_mut() {
-        e.set_hide_ui_views(u, c);
     }
 }
 

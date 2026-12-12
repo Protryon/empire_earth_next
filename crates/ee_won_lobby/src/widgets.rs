@@ -13,6 +13,7 @@
 
 #[cfg(test)]
 use ee_won_gui::btnobj::{EeWonBtnCall, EeWonBtnField, EeWonButton};
+#[cfg(test)]
 use ee_won_gui::comboobj::{EeWonComboBox, EeWonComboCall};
 #[cfg(test)]
 use ee_won_gui::compmem as m;
@@ -54,6 +55,7 @@ pub(crate) fn input(a: isize) -> Option<std::sync::Arc<EeWonInput>> {
 pub(crate) fn button(a: isize) -> Option<std::sync::Arc<EeWonButton>> {
     lookup(a)
 }
+#[cfg(test)]
 pub(crate) fn combo(a: isize) -> Option<std::sync::Arc<EeWonComboBox>> {
     ee_won_gui::registry::lookup_arc(a)
 }
@@ -93,6 +95,7 @@ pub(crate) fn container(a: isize) -> Option<std::sync::Arc<EeWonContainer>> {
 }
 
 /// A void call's answer (the call made, 0).
+#[cfg(test)]
 pub(crate) fn zero(_: isize) -> isize {
     0
 }
@@ -156,6 +159,7 @@ pub(crate) fn label_set(label: isize, data: isize, invalidate: bool) -> Option<i
 
 /// Where a C++ `ListArea` keeps its font (`mFont`, a `SmartPtr<Font>`) and its selection colour (`mSelColor`, an
 /// `EeWonSelColor`); a MultiListArea's are the same (LobbyNetCtrlHost.cpp asserts them).
+#[cfg(test)]
 pub(crate) const LIST_FONT_AT: usize = 144;
 #[cfg(test)]
 const LIST_SEL_AT: usize = 152;
@@ -169,17 +173,20 @@ pub(crate) const ITEM_IMAGE_AT: usize = 56;
 pub(crate) const COMBO_LIST_AT: usize = 96;
 
 /// The pointer member at `at` bytes into the live C++ object `obj` (a `SmartPtr`'s `get()`).
+#[cfg(test)]
 pub(crate) fn member(obj: isize, at: usize) -> isize {
     // SAFETY: the caller's live object, a pointer-sized member at `at`
     unsafe { *((obj as usize + at) as *const isize) }
 }
 
 /// `((Font*)font)->GetHeight()` (its platform font's height).
+#[cfg(test)]
 fn font_height(font: isize) -> isize {
     ee_won_gui::platfont::made_plat_font(font).map_or(0, |f| f.metric(0) as isize)
 }
 
 /// `((ListArea*)list)->mFont->GetHeight()` (the glue's details height; the list's font set).
+#[cfg(test)]
 pub(crate) fn list_font_height(list: isize) -> isize {
     font_height(member(list, LIST_FONT_AT))
 }
@@ -219,6 +226,7 @@ fn gfx_text_width(g: isize, data: isize) -> isize {
 }
 
 /// `g->GetFont()->GetStringWidth(*(const GUIString*)s)` on the game's Graphics.
+#[cfg(test)]
 pub(crate) fn graphics_string_width(g: isize, s: isize) -> isize {
     // SAFETY: the game's Graphics (its record first) and its live font (the original dereferenced it too)
     let font = unsafe { (*(g as *const ee_won_gui::gfxrun::EeWonGraphics)).font };
@@ -226,6 +234,7 @@ pub(crate) fn graphics_string_width(g: isize, s: isize) -> isize {
 }
 
 /// `font->GetStringWidth(*(const GUIString*)s)` (`s` a GUIString, one text pointer).
+#[cfg(test)]
 pub(crate) fn font_string_width(font: Option<&ee_won_gui::platfont::PlatFontRef>, s: isize) -> isize {
     let Some(font) = font else { return 0 };
     let data = crate::lobbytext::of(s);
@@ -241,6 +250,7 @@ pub(crate) fn font_string_width(font: Option<&ee_won_gui::platfont::PlatFontRef>
 }
 
 /// `((Graphics*)g)->GetFont()->GetHeight()` on the game's Graphics (its record's font).
+#[cfg(test)]
 pub(crate) fn graphics_font_height(g: isize) -> isize {
     // SAFETY: the game's Graphics (its record first) and its live font (the original dereferenced it too)
     let font = unsafe { (*(g as *const ee_won_gui::gfxrun::EeWonGraphics)).font };
@@ -248,6 +258,7 @@ pub(crate) fn graphics_font_height(g: isize) -> isize {
 }
 
 /// `((ComboBox*)combo)->Clear(true)` on the combo box's Rust object (None for another component).
+#[cfg(test)]
 pub(crate) fn combo_clear(combo_box: isize) -> Option<isize> {
     Some(zero(combo(combo_box)?.call(EeWonComboCall::Clear, 1, 0, 0)))
 }
@@ -265,6 +276,7 @@ pub(crate) fn labelobj(a: isize) -> Option<std::sync::Arc<ee_won_gui::labelobj::
 
 /// A Graphics call on the game's Graphics `g` (its record first), as the C++ inline `GCall` made it.
 #[allow(clippy::too_many_arguments)]
+#[cfg(test)]
 pub(crate) fn gcall(
     g: isize,
     call: ee_won_gui::gfxobj::EeWonGfxCall,

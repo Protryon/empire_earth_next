@@ -352,7 +352,7 @@ pub enum EeUiOp {
     EditKey = 171,
     /// *Pure*: the scroll bar `a`'s `GetSlider()->GetMaxRange()`.
     BarMax = 172,
-    /// The virtual `ProcessEnterKey()` (the scenario editor's `EESETSAEditBox` overrides it).
+    /// The virtual `ProcessEnterKey()`.
     VirtProcessEnterKey = 173,
     /// `PlatClipboardSetText((const char*)a)` (the goldens trace the bytes' hash).
     ClipboardSet = 174,
@@ -566,6 +566,7 @@ pub enum EeUiOp {
     /// The manager's `StartMusic(UWideString((const char*)a))` (the goldens trace the bytes' hash).
     FormMusicStart = 280,
     /// The manager's `CreateFormEvent(a)` -> the event.
+    #[cfg(test)]
     FormCreateFormEvent = 281,
     /// Table `a`'s `CreateControl(the manager)` -> the control.
     FormTableCreateControl = 282,
@@ -574,6 +575,7 @@ pub enum EeUiOp {
     /// Table `a`'s `RelayoutControl(control b, the manager)`.
     FormTableRelayout = 284,
     /// `delete` form manager `a`.
+    #[cfg(test)]
     FormManagerDelete = 285,
     /// `TSScheduler::CreateCriticalSection` -> the lock.
     FormLockNew = 286,

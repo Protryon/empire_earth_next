@@ -148,6 +148,7 @@ pub(super) fn load() -> Result<(), String> {
     credits(&required("CreditsDialog.cfg")?, read("GameCredits.cfg").as_deref(), &mut HashMap::new(), &mut lines)?;
     let game =
         eeresource::EE_RESOURCES.iter().map(|r| text(&strings, r.section, r.key)).collect::<Result<Vec<_>, _>>()?;
+    let mut pending_sounds = Vec::new();
     let mut pending = Pending(Vec::with_capacity(RESOURCES.len()));
     for (index, row) in RESOURCES.iter().enumerate() {
         let held = match row.kind {
@@ -157,21 +158,22 @@ pub(super) fn load() -> Result<(), String> {
                 let name = row.key.to_string_lossy();
                 let desc = audio.get(name.as_ref()).ok_or_else(|| format!("Missing sound: {name}"))?;
                 let sound = if name == "LobbyMusic" {
-                    crate::eesound::ee_won_eesound_music() as isize
+                    crate::eesound::ee_won_eesound_music()
                 } else {
-                    ee_won_gui::soundobj::decode(desc.flags, &resource_file(desc.path.as_bytes())) as isize
+                    ee_won_core::sound::decode(desc.flags, &resource_file(desc.path.as_bytes()))
+                        .ok_or_else(|| format!("Could not decode sound: {}", desc.path))?
                 };
-                if sound == 0 {
-                    return Err(format!("Could not decode sound: {}", desc.path));
-                }
-                crate::hostops::rc(true, sound);
-                sound
+                pending_sounds.push((index, sound));
+                continue;
             }
         };
         pending.0.push((index, held));
     }
     for (index, held) in pending.0.drain(..) {
-        resource::install(index, held);
+        resource::install_text(index, held);
+    }
+    for (index, sound) in pending_sounds {
+        resource::install_sound(index, sound);
     }
     for (index, value) in game.iter().enumerate() {
         eeresource::set_text(index, value.units());

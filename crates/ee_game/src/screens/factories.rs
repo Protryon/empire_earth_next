@@ -9,7 +9,8 @@ use crate::screens::main_game_options::EE_SCREENS_GO_DISPLAY_INTRO;
 pub const EE_SCREENS_CPP_CANCEL_LOAD: u32 = 0x0001_0001;
 /// The main game form's debug unit reload (`EEUIELoadUnit`).
 pub const EE_SCREENS_CPP_LOAD_UNIT: u32 = 0x0001_0002;
-/// The only remaining toolkit form event in dbuiformevents.
+/// Original WON statistics form event used by the factory replay.
+#[cfg(test)]
 pub(crate) const WON_STATS_OPEN: u32 = 8;
 
 /// The main game form's (`EECreateMainGameEvent`).
@@ -49,7 +50,7 @@ pub(crate) fn save_load_event_for(id: u32, screen_active: bool, in_editor: bool)
     crate::screens::save_load::save_load_event_for(id, screen_active, in_editor)
 }
 
-/// Control codes still dispatched through toolkit events. WON stats has its own event type.
+/// Control codes still dispatched through toolkit events.
 pub(crate) fn toolkit_control_event_for(id: u32) -> u32 {
     main_game_event_for(id)
 }

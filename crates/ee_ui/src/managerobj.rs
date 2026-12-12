@@ -46,12 +46,15 @@ pub enum EeUiManagerCall {
     CloseCandidateWindow = 7,
     CloseComposition = 8,
     /// -> the last copy's result.
+    #[cfg(test)]
     CopyData = 9,
     /// `CreateBitmapForScaledControl(bitmap a, f)` -> the new bitmap.
     ScaledBitmap = 10,
     /// `CreateIMECandidateWindow(font a)`.
     CreateCandidateWindow = 13,
+    #[cfg(test)]
     DrawPolygons = 14,
+    #[cfg(test)]
     DrawText = 15,
     /// The control bitmap `a` ([`Bitmap`]).
     Bitmap = 16,
@@ -441,6 +444,13 @@ impl EeUiManager {
         0
     }
 
+    /// Copy the visible forms once per frame. Only the toolkit uses dirty rectangles, so
+    /// avoid consulting the rasterizer when there is no active form.
+    pub fn copy_frame(&self, needs_full_redraw: impl FnOnce() -> bool) {
+        let redraw = ee_base::plat_ui::frame::take_redraw() || (self.top() != 0 && needs_full_redraw());
+        self.copy_data(redraw);
+    }
+
     fn copy_data(&self, redraw: bool) -> isize {
         // The frame already owns either the copy and world read locks or the exclusive world lock.
         // Invalidate the visible controls here so background work never walks the UI stack.
@@ -462,7 +472,7 @@ impl EeUiManager {
         manager_media::copy_candidate_window(&mut Media { m: self, args: 0 }, result as i32) as isize
     }
 
-    fn draw_polygons(&self) -> isize {
+    pub fn draw_polygons(&self) -> isize {
         let blending = self.op(Op::MgrBlending, 0, 0, 0, 0);
         let (source, destination) = (blending as u64 & 0xffff_ffff, blending as u64 >> 32);
         self.op(Op::MgrSetBlending, BLEND_SRC_ALPHA, BLEND_INV_SRC_ALPHA, 0, 0);
@@ -488,7 +498,7 @@ impl EeUiManager {
         result
     }
 
-    fn draw_text(&self) -> isize {
+    pub fn draw_text(&self) -> isize {
         let mut result = 0;
         self.enter(true);
         let mut i = 0;
@@ -623,13 +633,16 @@ impl EeUiManager {
                 return manager_media::close_candidate_window(&mut Media { m: self, args: 0 }) as isize
             }
             C::CloseComposition => return self.ime(ImeCall::CloseComposition, 0),
-            C::CopyData => return self.copy_data(ee_base::plat_ui::frame::take_redraw()),
+            #[cfg(test)]
+            C::CopyData => return self.copy_data(false),
             C::ScaledBitmap => return self.scaled_bitmap(a, buf_rect(&fl)),
             C::CreateCandidateWindow => {
                 let w = self.op(Op::MgrCandidateNew, a, 0, 0, 0);
                 self.with(|s| s.candidate = w);
             }
+            #[cfg(test)]
             C::DrawPolygons => return self.draw_polygons(),
+            #[cfg(test)]
             C::DrawText => return self.draw_text(),
             C::Bitmap => return self.bitmap(a),
             C::CandidateWindow => return self.with(|s| s.candidate),

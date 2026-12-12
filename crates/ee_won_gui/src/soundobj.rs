@@ -1,3 +1,4 @@
+//! Reference-count adapter for legacy GUI controls and replays. Live lobby resources use ee_won_core::soundobj.
 //! The window manager's sounds (R6 WON GUI round 41): a sound (ee_won_core's `sound`) held as a RefCount
 //! (`SmartPtr<Sound>`, `Sound` an empty class): no vtable, its count at +8, the kind `EE_WON_RC_SOUND` at +12
 //! (`RefCount::Release` gives the last reference to `ee_won_gstr_free`, which frees it by its kind).

@@ -1,5 +1,5 @@
 //! The UI thread's calls (`User Interface Thread/EEUserInterface.cpp`) in Rust (UI lane round 7): the members
-//! `ChangeRasterizer`, `ResizeGameScreen`, `ShowMessageOfTheDay`, `OpenSelectServer`, `PauseGraphics` and
+//! `ChangeRasterizer`, `ResizeGameScreen`, `ShowMessageOfTheDay`, `PauseGraphics` and
 //! `UpdateInterface` (their C++ bodies forward here), and the multi-statement cases of the UI object's hosts
 //! (`ee_screenscpp_ui_game`, `ee_screenscpp_ui_message`, `ee_screenscpp_ui_event`, `ee_screenscpp_action`), over the
 //! one-statement shims of [`Cpp`] (`game_cpp.rs`). The hosts' adapters ask these before the C++ host.
@@ -32,9 +32,6 @@ const STRING_SAVE_GAME_ISNT_VALID: u32 = 7153;
 const STRING_THERE_WAS_ERROR_TRYING_TO_LOAD: u32 = 10047;
 const FORM_CIV_BUILDER: u32 = 7;
 const FORM_MULTIPLAYER: u32 = 30;
-const FORM_SELECT_SERVER: u32 = 38;
-const MULTIPLAYER_PASSWORD: u32 = 22;
-const MULTIPLAYER_REMEMBER_PASSWORD: u32 = 28;
 const MULTIPLAYER_MESSAGE_OF_THE_DAY: u32 = 29;
 /// The mouse pointer thread's hide and show messages.
 const POINTER_HIDE: u32 = 0x402;
@@ -113,28 +110,6 @@ pub(crate) fn show_message_of_the_day<C: Cpp + ?Sized>(c: &mut C, game: usize, s
         c.label_delete_array(label);
         c.label_append_wide(label, game);
         c.label_append_wide(label, system);
-    }
-    c.manager_unlock_for_copy();
-}
-
-/// `EEUserInterface::OpenSelectServer`: WON's server selection (the password remembered when asked).
-pub(crate) fn open_select_server<C: Cpp + ?Sized>(c: &mut C) {
-    c.manager_lock_for_copy();
-    if c.manager_form_visible(FORM_MULTIPLAYER) {
-        let event = c.select_server_event_new();
-        c.manager_form_set_open_event(FORM_SELECT_SERVER, event);
-        c.event_dereference(event);
-        let remember = c.manager_form_control(FORM_MULTIPLAYER, MULTIPLAYER_REMEMBER_PASSWORD);
-        let edit = c.manager_form_control(FORM_MULTIPLAYER, MULTIPLAYER_PASSWORD);
-        if c.check_box_checked(remember) {
-            c.won_password_from_edit(edit);
-        } else {
-            c.won_password_clear();
-        }
-        c.preferences_save();
-        c.multiplayer_string_from_edit(edit);
-        c.manager_pop_to(FORM_MULTIPLAYER);
-        c.manager_push(FORM_SELECT_SERVER);
     }
     c.manager_unlock_for_copy();
 }
@@ -290,7 +265,6 @@ pub(crate) fn ui_game<C: Cpp + ?Sized>(c: &mut C, ui: usize, op: u32, a: i64, b:
         }
         EE_SCREENS_UG_OP_CREATE_RENDER_OBJECT => {
             // the UI's render object to the graphics thread
-            c.ui_render_object_new();
             c.gfx_push_ui_render_object();
             0
         }
