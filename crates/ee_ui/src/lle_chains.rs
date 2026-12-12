@@ -840,13 +840,10 @@ pub(crate) unsafe fn db_fonts(file: usize, m: usize) -> i32 {
         Some(crate::lle_hosts::ee_ui_font_table_host),
     ) as i32
 }
-/// `UIForm::Create(*file, m)`.
-///
-/// # Safety
-/// As [`db_fonts`].
-pub(crate) unsafe fn db_forms(file: usize, m: usize) -> i32 {
-    // SAFETY: the contract
-    unsafe { crate::lle_form::ee_ui_form_create(file as *mut c_void, m as *mut c_void) }
+/// Initialize the game HUD from the forms file.
+pub(crate) fn db_hud(file: usize, manager: usize) -> i32 {
+    let hooks = crate::lle_hosts::hooks();
+    crate::lle_form::load_hud(&mut crate::lle_cpp::Ffi, file, manager, hooks.hud_id, hooks.create_hud)
 }
 /// `UIControlsTable::Create(*file, m)`.
 ///

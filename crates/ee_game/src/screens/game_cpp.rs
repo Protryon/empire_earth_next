@@ -952,9 +952,6 @@ shims! {
     fn um_new_editor(manager: usize) = ui_make::um_new_editor;
     fn um_delete_editor(manager: usize) = ui_make::um_delete_editor;
     fn um_clear_editor(manager: usize) = uit_direct::um_clear_editor;
-    fn um_form_data_id(data: usize) -> u32 = uit_direct::um_form_data_id;
-    fn um_base_create_form(manager: usize, data: usize) -> usize = ui_make::um_base_create_form;
-    fn um_new_main_game(manager: usize, data: usize) -> usize = ui_make::um_new_main_game;
     fn um_form_by_id(manager: usize, id: u32) -> usize = uit_direct::um_form_by_id;
     fn ct_form_id(table: usize) -> u32 = obj_direct::ct_form_id;
     fn ct_type(table: usize) -> u32 = tk_direct::ct_type;

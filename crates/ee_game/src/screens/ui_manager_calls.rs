@@ -2,14 +2,14 @@
 //! `ee_screenscpp_um_*`, `ct_*`, `bt_*` in `User Interface Thread/EEUIManager.cpp`): the host ops of
 //! `ui_manager.rs` that were more than one call (`EEUIManager::HostOp`), the control event factory
 //! (`EECreateGameEvent`) and the members `CreateScenarioEditor`,
-//! `DeleteScenarioEditor`, `CreateForm`, `CreateUserDefinedBackground` and `CreateUserDefinedControl`.
+//! `DeleteScenarioEditor` and `CreateUserDefinedControl`.
 
 use crate::screens::factories::EE_SCREENS_CPP_LOAD_UNIT;
 use crate::screens::game_cpp::Cpp;
 use crate::screens::ui_ids::EEFormID;
 use crate::screens::ui_manager::*;
 
-/// `kFormMainGame` (the form `CreateForm` makes as the game's class).
+/// Only gameplay loads its world input layout from the forms file.
 pub(crate) const EE_SCREENS_UMC_FORM_MAIN_GAME: u32 = EEFormID::kFormMainGame as u32;
 /// `kControlEventWNSCancel` (the retired WON statistics form's cancel).
 #[cfg(test)]
@@ -125,24 +125,11 @@ pub(crate) fn delete_editor(c: &mut impl Cpp, m: usize) {
     c.um_clear_editor(m);
 }
 
-/// `EEUIManager::CreateForm`: the main game form as the game's class, others as the base manager makes them; none
-/// (0) for retired forms or model-backed screens.
-pub(crate) fn create_form(c: &mut impl Cpp, m: usize, data: usize) -> usize {
-    let id = c.um_form_data_id(data);
-    if !crate::iced_ui::creates_toolkit_form(id) {
-        return 0;
-    }
-    if id != EE_SCREENS_UMC_FORM_MAIN_GAME {
-        return c.um_base_create_form(m, data);
-    }
-    c.um_new_main_game(m, data)
-}
-
 /// `EEUIManager::CreateUserDefinedControl`: the game's own control of a controls table entry (its rectangle laid
 /// out in the window, its strings set up), 0 for a type the game does not make.
 pub(crate) fn create_control(c: &mut impl Cpp, m: usize, t: usize) -> usize {
     let id = c.ct_form_id(t);
-    if !crate::iced_ui::creates_toolkit_form(id) {
+    if id != EE_SCREENS_UMC_FORM_MAIN_GAME {
         return 0;
     }
     let form = c.um_form_by_id(m, id);

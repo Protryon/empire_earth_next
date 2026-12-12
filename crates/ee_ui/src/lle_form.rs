@@ -1,12 +1,11 @@
-//! `UIForm.cpp`'s C++ logic in Rust over one-statement shims (UI lane round 10): the form's host's cases of more
-//! than one call ([`form_call`], plugged in as `ee_ui_form_host` before `UIForm::HostOp`), the database's forms
-//! (`UIForm::Create`) and the IME and typed keys passed to the control holding the keyboard. The form's state and
-//! methods were already Rust (`formobj.rs`).
+//! Form host operations, the retail HUD record, and keyboard and IME input for
+//! the focused control. Form state lives in `formobj.rs`.
 
 // the logic is the game's hosts (absent from the crate's own tests)
 #![cfg_attr(test, allow(dead_code))]
 
-use crate::lle_cpp::{Cpp, EeUiShimBytes as Bytes, EeUiShimU8Out as U8Out, EeUiShimULongOut as ULongOut, HostArgs};
+use crate::formobj::DbForm;
+use crate::lle_cpp::{Cpp, EeUiShimU8Out as U8Out, EeUiShimULongOut as ULongOut, HostArgs};
 use crate::lle_manager::new_lock;
 use crate::obj::EeUiOp as Op;
 
@@ -15,9 +14,7 @@ const ERROR_OK: i32 = 0;
 /// `kErrorFailed`.
 const ERROR_FAILED: i32 = 9;
 /// `sizeof(UIDbDataForms)`: the forms file's record.
-pub const EE_UI_FORM_RECORD_SIZE: usize = 268;
-/// `UIDbDataForms::mFormID`'s offset.
-const FORM_ID_OFFSET: usize = 0xcc;
+const RECORD_SIZE: usize = core::mem::size_of::<DbForm>();
 
 /// The form's host's moved cases (`UIForm::HostOp`); `None` for the C++ host's.
 pub(crate) fn form_call<C: Cpp + ?Sized>(c: &mut C, h: &HostArgs) -> Option<isize> {
@@ -97,37 +94,78 @@ pub unsafe fn ee_ui_form_host(
     unsafe { crate::lle_cpp::host(form_call, &[crate::lle_hosts::form], obj, op, a, b, c, d, f) }
 }
 
-/// `UIForm::Create(file, manager)`: every forms record read from the file; each with a form id above 0 made by the
-/// manager (`CreateForm`), added and its group 0 enabled (none that the manager does not make). The last read's result (the count's when it failed).
-pub(crate) fn create_forms<C: Cpp + ?Sized>(c: &mut C, file: usize, m: usize) -> i32 {
-    let mut count: u32 = 0;
-    c.file_open(file);
-    let mut result = c.file_read_count(file, ULongOut::of(&mut count));
-    if result == ERROR_OK {
-        // the record stays the last one read when a read fails (the original's)
-        let mut record = [0u8; EE_UI_FORM_RECORD_SIZE];
-        for _ in 0..count {
-            result = c.file_read(file, U8Out(record.as_mut_ptr()), EE_UI_FORM_RECORD_SIZE as u32);
-            let id = i32::from_le_bytes([
-                record[FORM_ID_OFFSET],
-                record[FORM_ID_OFFSET + 1],
-                record[FORM_ID_OFFSET + 2],
-                record[FORM_ID_OFFSET + 3],
-            ]);
-            if id <= 0 {
-                continue;
-            }
-            let form = c.mgr_create_form(m, Bytes::of(&record));
-            if form == 0 {
-                // a form the game does not create (a model-backed screen's: ee_game iced_ui::nav)
-                continue;
-            }
-            c.mgr_add_form(m, form);
-            c.form_enable_group0(form);
+/// Decode only the gameplay form. Its music, geometry, control count and help flags
+/// come from the installed game. Other database forms are owned by iced.
+fn read_hud(
+    count: u32,
+    hud_id: u32,
+    mut read: impl FnMut(&mut [u8; RECORD_SIZE]) -> i32,
+) -> Result<Option<DbForm>, i32> {
+    let mut record = [0; RECORD_SIZE];
+    for _ in 0..count {
+        let status = read(&mut record);
+        if status != ERROR_OK {
+            return Err(status);
         }
+        let word = |at: usize| u32::from_le_bytes(record[at..at + 4].try_into().unwrap());
+        let form_id = word(0xcc) as i32;
+        if form_id <= 0 || form_id as u32 != hud_id {
+            continue;
+        }
+        return Ok(Some(DbForm {
+            label: record[..0x64].try_into().unwrap(),
+            music_file: record[0x64..0xc8].try_into().unwrap(),
+            unused_id: word(0xc8) as i32,
+            form_id,
+            control_count: word(0xd0),
+            control_group_count: word(0xd4),
+            left_offset: f32::from_bits(word(0xd8)),
+            right_offset: f32::from_bits(word(0xdc)),
+            bottom_offset: f32::from_bits(word(0xe0)),
+            top_offset: f32::from_bits(word(0xe4)),
+            designed_width: word(0xe8),
+            designed_height: word(0xec),
+            help_text_time_delay: word(0xf0),
+            unused: word(0xf4),
+            left_offset_type: word(0xf8),
+            right_offset_type: word(0xfc),
+            top_offset_type: word(0x100),
+            bottom_offset_type: word(0x104),
+            tabbing_on: record[0x108] != 0,
+            use_tool_tips: record[0x109] != 0,
+            use_exclusive_coords: record[0x10a] != 0,
+        }));
     }
+    Ok(None)
+}
+
+/// The HUD must be in the manager before loading the controls and hotkeys.
+pub(crate) fn load_hud(
+    c: &mut impl Cpp,
+    file: usize,
+    manager: usize,
+    hud_id: u32,
+    make: fn(usize, &DbForm) -> usize,
+) -> i32 {
+    let mut count = 0;
+    c.file_open(file);
+    let result = c.file_read_count(file, ULongOut::of(&mut count));
+    let record = if result == ERROR_OK {
+        read_hud(count, hud_id, |out| c.file_read(file, U8Out(out.as_mut_ptr()), RECORD_SIZE as u32))
+    } else {
+        Err(result)
+    };
     c.file_close(file);
-    result
+    match record {
+        Ok(Some(data)) => {
+            let form = make(manager, &data);
+            c.mgr_add_form(manager, form);
+            c.form_enable_group0(form);
+            ERROR_OK
+        }
+        Ok(None) => ERROR_OK,
+        Err(error) => error,
+    }
 }
 
 /// The IME and typed-key passes to the control holding the keyboard (`UIForm::AddIMEResultString`,
@@ -156,15 +194,6 @@ pub(crate) fn pass_to_keyboard<C: Cpp + ?Sized>(
         3 => c.control_ime_open(control),
         _ => c.control_translated_key(control, a, cursor as i32),
     }
-}
-
-/// `UIForm::Create` (the C++ member's body).
-///
-/// # Safety
-/// `file` (an `FSFileSpec*`) and `manager` are the C++ caller's live objects.
-#[cfg(not(test))]
-pub(crate) unsafe fn ee_ui_form_create(file: *mut core::ffi::c_void, manager: *mut core::ffi::c_void) -> i32 {
-    create_forms(&mut crate::lle_cpp::Ffi, file as usize, manager as usize)
 }
 
 /// The form's IME and typed-key members' bodies ([`pass_to_keyboard`]).
