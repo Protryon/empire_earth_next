@@ -180,8 +180,7 @@ fn sample_players() -> Vec<WonPlayerRow> {
 fn sample_bad_users() -> Vec<BadUserEntry> {
     vec![BadUserEntry {
         name: "Troublemaker".into(),
-        is_banned: false,
-        is_muted: true,
+        key: RestrictionKey { revision: 7, user_id: 842, muted: true },
         reason: "Chat spam".into(),
         remaining_mins: 15,
     }]
@@ -548,17 +547,19 @@ fn player_actions_admin_moderation_and_bad_user_list() {
             comment: "Repeated flooding".into(),
         }]
     );
-    assert_eq!(s.snapshot().players.len(), 2);
-    assert!(s.snapshot().bad_users.iter().any(|b| b.name == "Troublemaker" && b.is_banned));
-
-    // Bad User list viewer + Remove
-    s.update(Message::OpenBadUserList);
+    assert_eq!(s.snapshot().players.len(), 3);
+    assert_eq!(s.snapshot().bad_users, sample_bad_users());
+    let key = s.snapshot().bad_users[0].key;
+    assert!(s.update(Message::RemoveBadUser(key)).is_empty());
+    assert_eq!(s.update(Message::OpenBadUserList), vec![WonInternetAction::RefreshBadUsers]);
     assert_eq!(*s.lobby_modal(), LobbyModal::BadUserList);
-    assert_eq!(
-        s.update(Message::RemoveBadUser("Troublemaker".into())),
-        vec![WonInternetAction::RemoveBadUser("Troublemaker".into())]
-    );
-    assert!(s.snapshot().bad_users.is_empty());
+    for stale in [RestrictionKey { muted: false, ..key }, RestrictionKey { revision: 6, ..key }] {
+        assert!(s.update(Message::RemoveBadUser(stale)).is_empty());
+    }
+    assert_eq!(s.update(Message::RemoveBadUser(key)), vec![WonInternetAction::RemoveBadUser(key)]);
+    s.refresh_snapshot(sample_lobby_snapshot(false));
+    assert!(s.update(Message::RemoveBadUser(key)).is_empty());
+    assert!(s.update(Message::OpenBadUserList).is_empty());
 }
 
 #[test]
@@ -1032,6 +1033,8 @@ fn internet_lobby_and_modals_interaction_and_probes() {
     s.update(Message::OpenBadUserList);
     let mut ui = simulator_at(&s, SIZE_1024);
     ui.find(format!("Troublemaker ({}, 15 minutes) - Chat spam", t.mute).as_str()).expect("a bad user");
+    ui.click(t.remove.as_str()).expect("remove restriction");
+    assert_eq!(ui.into_messages().collect::<Vec<_>>(), vec![Message::RemoveBadUser(sample_bad_users()[0].key)]);
 }
 
 // ---- Level 3: Pixels (Deterministic CPU tiny-skia golden hashes at 800x600 & 1024x768)
