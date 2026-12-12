@@ -581,14 +581,8 @@ pub(crate) unsafe fn status_box(call: *mut BoxCallHead, op: u32, a: i64, b: i64,
             0
         }
         EE_SCREENS_BOX_OP_SET_TEXT => {
-            let label = control(a);
-            label_set_text(label, &text());
-            if let Some(form) = direct::with_fields(label, |fields| fields.mForm) {
-                let id = direct::form_call(form, EeUiFormCall::FormId, 0, 0) as u32;
-                if let Some(index) = crate::iced_ui::hud_model::box_label_index(id, a) {
-                    crate::iced_ui::hud_model::record_label(index, &label_text(label));
-                }
-            }
+            // Only the editor still creates toolkit labels for its status box.
+            label_set_text(control(a), &text());
             0
         }
         EE_SCREENS_BOX_OP_TEXT_DIFFERS => differs(&label_text(control(a)), &text()) as i64,
