@@ -20,6 +20,7 @@ pub(crate) fn create_enabled(name_len: u32, password_shown: bool, password_len: 
 }
 
 /// `AddFriendDialog::CheckInput`: a name.
+#[cfg(test)]
 pub(crate) fn name_enabled(name_len: u32) -> bool {
     name_len != 0
 }
@@ -39,6 +40,7 @@ pub(crate) fn internet_access(game_type: i32) -> bool {
 }
 
 /// `LanPortDialog::CheckInput`: a port of 5000 to 65535 that is not the game port.
+#[cfg(test)]
 pub(crate) fn lan_port_ok(port: i32, game_port: u16) -> bool {
     port != i32::from(game_port) && port > 4999 && port < 65536
 }
