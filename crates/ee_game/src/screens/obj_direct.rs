@@ -334,11 +334,6 @@ fn control_set_location(c: usize, x: f32, y: f32) {
     direct::control_call_f(ui(c), C::SetLocation, 0, 0, &mut [x, y, 0.0, 0.0]);
 }
 
-/// `SetDisplayMode(mode)` (UIControl's non-virtual forwarder).
-fn display_mode(c: usize, mode: u32) {
-    direct::control_call(ui(c), C::SetDisplayMode, mode as isize, 0);
-}
-
 /// `kButtonStatePressed` (ui ids.h).
 const BUTTON_PRESSED: u32 = 2;
 
@@ -349,9 +344,6 @@ pub(crate) fn control_width(c: usize) -> f32 {
 pub(crate) fn control_height(c: usize) -> f32 {
     let r = rect(c);
     r.bottom - r.top
-}
-pub(crate) fn control_set_display_mode(c: usize, mode: u32) {
-    display_mode(c, mode as u32);
 }
 /// `((UIForm*)form)->GetControl(control)` as a status bar: `SetCurrentRangeValue(value)` (a `long`).
 pub(crate) fn uim_status_value(form: usize, control: u64, value: i64) {

@@ -90,6 +90,8 @@ const CTL_RALLY_ATOMIC: u32 = 210;
 pub const CTL_CONTROL_GROUP_FIRST: u32 = 212;
 pub const CTL_CONTROL_GROUP_COUNT: usize = 10;
 pub const CTL_UNIT_ICON_BAR: u32 = 222;
+pub const CTL_DIALOG_MESSAGE: u32 = crate::screens::main_form::EE_SCREENS_MF_CTL_DIALOG_MESSAGE as u32;
+pub use super::hud_model::dialog::Frame as DialogFrame;
 pub const CTL_DIALOG_PORTRAIT: u32 = crate::screens::main_form::EE_SCREENS_MF_CTL_DIALOG_PORTRAIT as u32;
 pub const CTL_HIDDEN_UNITS: u32 = 225;
 pub const CTL_MINIMAP_FLARE: u32 = 227;
@@ -371,7 +373,7 @@ fn blocks_world_clicks(index: u32, role: ControlRole) -> bool {
     match role {
         ControlRole::Label => {
             // Floating overlays over the 3D world (win/lose, countdowns, chat lines) must NOT block clicks.
-            !matches!(index, CTL_WIN_LOSE | 14..=23 | CTL_CHAT_LINE_FIRST..=107 | 211 | 95..=97)
+            !matches!(index, CTL_WIN_LOSE | 14..=23 | CTL_CHAT_LINE_FIRST..=107 | CTL_DIALOG_MESSAGE | 95..=97)
         }
         _ => true,
     }
@@ -1199,6 +1201,10 @@ pub trait HudHost {
     fn portrait_help(&mut self) -> [String; 2] {
         Default::default()
     }
+    fn dialog(&mut self) -> DialogFrame {
+        DialogFrame::default()
+    }
+
     fn chat_line(&mut self, _control: u32) -> Option<ChatLine> {
         None
     }
@@ -1266,6 +1272,7 @@ pub struct Snapshot {
     pub minimap: MinimapSnapshot,
     pub unit_icon_bar: UnitIconBarSnapshot,
     pub portrait_progress: PortraitProgress,
+    pub dialog: DialogFrame,
     pub chat: [Option<ChatLine>; CTL_CHAT_LINE_COUNT],
     pub portrait_help: [String; 2],
     /// Normalized `[x0, y0, x1, y1]` rectangles of visible dialogs stacked above form 11 (`DrawClippedText`).
@@ -1411,6 +1418,7 @@ impl Snapshot {
             minimap,
             unit_icon_bar,
             portrait_progress,
+            dialog: host.dialog(),
             chat: std::array::from_fn(|i| host.chat_line(CTL_CHAT_LINE_FIRST + i as u32)),
             portrait_help: host.portrait_help(),
             text_clip_rects,
@@ -2360,6 +2368,40 @@ impl HudScreen {
                     }
                 }
                 ControlRole::Label => {
+                    if live_ctl.index == CTL_DIALOG_MESSAGE && self.snapshot.dialog.line_height > 0 {
+                        let panel = ClippedLabel::new("", font, text_size, text_color, def.align.to_iced(), Vec::new())
+                            .background(def.backdrop.map(rgba_color))
+                            .border(Color::from_rgb8(120, 112, 92), def.border_width);
+                        items.push((rect, panel.into()));
+                        let frame = &self.snapshot.dialog;
+                        let height = frame.line_height as f32;
+                        let inset = def.border_width + 1.0;
+                        let top = rect.y + inset;
+                        let bottom = rect.y + rect.height - inset;
+                        let mut clips = text_clips.clone();
+                        clips.push(Rectangle { x: rect.x, y: top - height, width: rect.width, height });
+                        clips.push(Rectangle { x: rect.x, y: bottom, width: rect.width, height });
+                        let first = frame.offset / frame.line_height;
+                        let mut y = top - (frame.offset % frame.line_height) as f32;
+                        for line in frame.lines.iter().skip(first as usize) {
+                            if y >= bottom {
+                                break;
+                            }
+                            let bounds =
+                                Rectangle { x: rect.x + inset, y, width: (rect.width - inset * 2.0).max(1.0), height };
+                            let label = ClippedLabel::new(
+                                line,
+                                font,
+                                text_size,
+                                text_color,
+                                def.align.to_iced(),
+                                clips.clone(),
+                            );
+                            items.push((bounds, label.into()));
+                            y += height;
+                        }
+                        continue;
+                    }
                     if let Some(line) =
                         super::hud_model::chat::slot(live_ctl.index).and_then(|i| self.snapshot.chat[i].as_ref())
                     {

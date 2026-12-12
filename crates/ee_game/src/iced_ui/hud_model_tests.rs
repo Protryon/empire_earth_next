@@ -245,7 +245,10 @@ fn hud_layout_matches_the_game_tables_and_preserves_individual_visibility_across
     let ctl = |index| db.controls.iter().find(|c| c.index == index).unwrap();
     let bg = db.backgrounds.iter().find(|bg| bg.id == 100).unwrap();
     let mut model = HudModel::default();
-    assert!(!super::super::creates_toolkit_control(FORM_MAIN_GAME, CTL_DIALOG_PORTRAIT));
+    assert!(!crate::iced_ui::creates_toolkit_control(FORM_MAIN_GAME, CTL_DIALOG_PORTRAIT));
+    assert!(!crate::iced_ui::creates_toolkit_control(FORM_MAIN_GAME, CTL_DIALOG_MESSAGE));
+    assert!(!model.visible(ctl(CTL_DIALOG_MESSAGE)));
+    assert!(!ctl(CTL_DIALOG_MESSAGE).blocks_world_clicks);
     assert!(!model.visible(ctl(CTL_DIALOG_PORTRAIT)));
     model.set_dialog_portrait(31);
     model.clear_commands();

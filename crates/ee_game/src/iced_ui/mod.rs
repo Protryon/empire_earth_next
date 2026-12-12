@@ -1116,6 +1116,7 @@ pub fn await_pump(timeout: std::time::Duration) -> bool {
 
 #[cfg(not(test))]
 fn pump_pass() {
+    hud_model::dialog::pump();
     if let Some(copied) = mailbox(|m| m.clipboard_out.take()) {
         ee_base::plat_sdl::exports::set_clipboard_text(&copied);
     }

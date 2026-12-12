@@ -739,21 +739,16 @@ pub(crate) fn sf_sound_sample(sound: usize) -> usize {
 
 // ---- the scenario's dialog message (owned in `ee_sim::scenario::store`): the information panel's text, a chat entry's
 
-/// The form's information panel (`kMainGameDialogMessage`, a UITLScrolling) shows the call's message's text.
+/// Copy the posted text while the scenario message still owns it.
 pub(crate) fn mf_info_set_text(rec: usize) {
     // SAFETY: the host's live call record
     let m = unsafe { (*(rec as *const FormCallHead)).o.mMessage as usize as u64 };
-    let c = direct::control(rec_form(rec), crate::screens::ui_ids::EEMainGameControl::kMainGameDialogMessage as u32);
-    if let Some(mut obj) = ee_sim::ids::ScenarioMessageId::from_raw(m)
-        .and_then(|id| ee_sim::scenario::store::with_message(id, |msg| msg.mText.to_obj()))
-    {
-        label_set_wide(c, &obj);
-        let index = crate::screens::main_form::EE_SCREENS_MF_CTL_DIALOG_MESSAGE as u32;
-        crate::iced_ui::hud_model::record_label(index, &label_text(c));
-        // SAFETY: the copy made here, not used after
-        unsafe { obj.free() };
-    }
+    let text = ee_sim::ids::ScenarioMessageId::from_raw(m)
+        .and_then(|id| ee_sim::scenario::store::with_message(id, |msg| msg.mText.bytes_vec()))
+        .unwrap_or_default();
+    crate::iced_ui::hud_model::record_label(crate::iced_ui::hud::CTL_DIALOG_MESSAGE, &text);
 }
+
 pub(crate) fn chat_entry_text_from_dialog(entry: usize, dialog: usize) {
     if let Some(t) = ee_sim::ids::ScenarioMessageId::from_raw(dialog as u64)
         .and_then(|id| ee_sim::scenario::store::with_message(id, |msg| msg.mText.bytes_vec()))

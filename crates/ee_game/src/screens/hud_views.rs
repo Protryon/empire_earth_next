@@ -498,6 +498,9 @@ fn set_mode(form: direct::Cpp, index: i64, mode: i64) {
 /// The control's `GetDisplayMode()` (0 for a missing control, where the C++ ran on NULL).
 #[cfg_attr(test, allow(dead_code))]
 fn mode(form: direct::Cpp, index: i64) -> i64 {
+    if index == crate::screens::main_form::EE_SCREENS_MF_CTL_DIALOG_MESSAGE {
+        return crate::iced_ui::hud_model::dialog::shown() as i64;
+    }
     direct::with_fields(control(form, index), |r| r.mDisplayMode as i64).unwrap_or(0)
 }
 

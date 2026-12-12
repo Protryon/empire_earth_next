@@ -10,6 +10,8 @@
 
 #[path = "hud_chat.rs"]
 pub(crate) mod chat;
+#[path = "hud_dialog.rs"]
+pub(crate) mod dialog;
 
 use std::collections::BTreeMap;
 
@@ -61,6 +63,7 @@ pub(crate) struct HudModel {
     pub(crate) portrait: SelectedPortrait,
     /// The scenario narrator is independent of selection changes.
     dialog_portrait: Option<i32>,
+    pub(crate) dialog: dialog::Dialog,
     pub(crate) box_visuals: BoxVisuals,
     /// The refusal message is throttled by button, across selection changes.
     refusal_times: [u32; IMPROVEMENT_COUNT],
@@ -234,7 +237,7 @@ pub(crate) fn record_dialog_portrait(id: i64) {
 pub(crate) fn owns_control(index: u32) -> bool {
     // Unused statistics, the developer lists and hidden debug overlays have no runtime widgets.
     matches!(index, super::hud::CTL_ERROR_LOG | 95..=99 | 224 | 254)
-        || index == super::hud::CTL_DIALOG_PORTRAIT
+        || matches!(index, super::hud::CTL_DIALOG_PORTRAIT | super::hud::CTL_DIALOG_MESSAGE)
         || chat::slot(index).is_some()
         || fixed_label(index)
         || super::hud::fits_text(index)
@@ -344,14 +347,16 @@ pub(crate) fn record_queue_count(slot: u32, count: i32) {
 #[cfg(not(test))]
 pub(super) fn layout(m: &mut super::mailbox::Mailbox) -> &std::sync::Arc<super::hud::Form11Db> {
     m.hud_db.get_or_insert_with(|| {
-        super::hud::Form11Db::load_from_root(std::path::Path::new("."))
-            .unwrap_or_else(|e| panic!("failed to load form 11 UI tables: {e}"))
-            .into()
+        let mut db = super::hud::Form11Db::load_from_root(std::path::Path::new("."))
+            .unwrap_or_else(|e| panic!("failed to load form 11 UI tables: {e}"));
+        if let Ok(tables) = super::ui_db::UiDb::load_game() {
+            db.resolve_fonts(&tables);
+        }
+        db.into()
     })
 }
 
 /// Form 11 fills the window and uses inclusive right and bottom edges.
-#[cfg(not(test))]
 pub(super) fn form_size() -> (f32, f32) {
     (
         crate::screens::obj_direct::window_size(false).saturating_sub(1) as f32,
