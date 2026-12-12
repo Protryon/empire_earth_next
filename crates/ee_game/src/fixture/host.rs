@@ -1,7 +1,6 @@
-//! What the fixture asks of the game (TEST ONLY): one C++ function (`EETestFixture.cpp`'s `EEFixtureHost`) taking an
-//! operation and its arguments in an [`EeFixtureCall`]. The UI's controls, the input devices, the game's messages
-//! and actions, the picker and the units' methods are C++ calls; the world's plain members are read here through
-//! the world views (ee_sim::world).
+//! Game operations for the in-process fixture. [`Call::run`] dispatches each [`EeFixtureCall`]
+//! to the compound operations or the direct Rust game host. The fixture reads the exposed
+//! world fields through the views in ee_sim::world.
 
 use std::ffi::{c_char, CString};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -17,11 +16,8 @@ pub enum EeFixtureOp {
     Install,
     /// the harness clock: i0/i1 its factor, i2 PlatTimeMilliseconds
     Clock,
-    /// the form on top -> its handle (0: none); i0 its id, i1 its control count, i2 the control under the pointer
-    /// (-1: none); the stacked forms' ids into the sink (the manager's first 64)
-    TopForm = 5,
     /// the window -> 1 (i0, i1 its size in the game's pixels), 0 none
-    Window,
+    Window = 6,
     /// the screen event i0 on form h
     ScreenEvent = 9,
     /// the chat log's test line -> 1, 0 no user interface
@@ -30,14 +26,11 @@ pub enum EeFixtureOp {
     MouseSet,
     /// the pointer put back at (f0, f1) under the input lock when it is elsewhere -> 1 put back, 0 there, -1 no mouse
     MouseFix,
-    /// ForceUIUpdate
-    UiUpdate,
     /// the keyboard's Shift and Control -> 0 none, 1 Shift alone, 2 anything else
-    Modifiers,
-    /// the game form's selection control (form h's kMainGameSelectUnits) -> its handle, 0 none
-    SelectControl,
-    /// selection control h under the UI lock: i0 the form's mouse captured, i1 dragging, (f0, f1) the drag's end
-    SelectState,
+    Modifiers = 14,
+    /// The live selection on form h under the UI lock. Returns 1 if present.
+    /// i0 mouse captured by selection, i1 dragging, (f0, f1) the drag's end.
+    SelectState = 16,
     /// the game view's rectangle: f0 left, f1 top, f2 right, f3 bottom
     ViewRect,
     /// a game message sent as local input (a UI action): i0 0 EEMSelectTheseUnits(ids), 1 EEMKillUnit(0),
@@ -101,11 +94,7 @@ pub enum EeFixtureOp {
     // one's call)
     FxMessageType,
     FxMessageLocal,
-    FxCurrentForm,
-    FxFormMouseOver,
-    FxControlIndex,
-    FxUiScreen,
-    FxScreenCount,
+    FxScreenCount = 52,
     FxWindowAt,
     FxWindowWidth,
     FxWindowHeight,
@@ -116,11 +105,7 @@ pub enum EeFixtureOp {
     FxMouseY,
     FxModifierState,
     FxShiftModifier,
-    FxSelectCaptured,
-    FxSelectDragging,
-    FxSelectDragX,
-    FxSelectDragY,
-    FxViewSide,
+    FxViewSide = 69,
     /// the messages Post sends (a new EEMRecord each)
     FxNewCenterCamera,
     FxCenterCameraAt,
@@ -338,7 +323,7 @@ pub const EE_FIXTURE_STATE_LOBBY: i64 = 64;
 pub const EE_FIXTURE_STATE_UI_MANAGER: i64 = 128;
 
 /// The state bits: 1 gPhysics, 2 the map, 4 the world's lock, 8 gMouse, 16 gISKeyboard, 32 gUserInterface, 64 the WON
-/// lobby open, 128 gUIManager (0 in a unit test).
+/// lobby open, 128 registered UI manager (0 in a unit test).
 pub fn state() -> i64 {
     #[cfg(not(test))]
     {
@@ -353,7 +338,7 @@ pub fn state() -> i64 {
             | bit(keyboard, EE_FIXTURE_STATE_KEYBOARD)
             | bit(have!(gUserInterface), EE_FIXTURE_STATE_UI)
             | bit(Call::new(EeFixtureOp::FxLobbyOpen).go() != 0, EE_FIXTURE_STATE_LOBBY)
-            | bit(have!(gUIManager), EE_FIXTURE_STATE_UI_MANAGER)
+            | bit(crate::screens::ui_objects::manager().is_some(), EE_FIXTURE_STATE_UI_MANAGER)
     }
     #[cfg(test)]
     0
@@ -393,7 +378,9 @@ pub fn mouse_set(x: f32, y: f32) -> Option<(f32, f32)> {
 }
 
 pub fn ui_update() {
-    Call::new(EeFixtureOp::UiUpdate).go();
+    if let Some(manager) = crate::screens::ui_objects::live_manager() {
+        manager.request_input_update();
+    }
 }
 
 pub fn sleep_ms(ms: u64) {

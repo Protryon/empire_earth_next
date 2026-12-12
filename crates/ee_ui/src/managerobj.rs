@@ -122,6 +122,7 @@ pub enum EeUiManagerCall {
     ResetClippedForms = 57,
     #[cfg(test)]
     ChangeRasterizer = 58,
+    #[cfg(test)]
     ForceUiUpdate = 59,
     /// The constructor's work after `ee_ui_manager_new` (the C++ constructor's, once `mRust` is set: the host's ops
     /// read the manager through its forwarders).
@@ -617,6 +618,11 @@ impl EeUiManager {
         result
     }
 
+    /// Re-evaluate input even if no device reported motion on the next pass.
+    pub fn request_input_update(&self) {
+        self.with(|s| s.force_update = true);
+    }
+
     /// Offer the game's shortcut when a form is active and no control owns the keyboard.
     /// Even when the shortcut consumes the keyboard, the mouse and queued events still run.
     pub fn update_input(&self, x: f32, y: f32, shortcut: impl FnOnce() -> bool) {
@@ -795,7 +801,8 @@ impl EeUiManager {
             C::ResetClippedForms => manager::reset_clipped_forms(&mut Stack(self)),
             #[cfg(test)]
             C::ChangeRasterizer => self.change_rasterizer(core::ptr::with_exposed_provenance_mut(a as usize)),
-            C::ForceUiUpdate => self.with(|s| s.force_update = true),
+            #[cfg(test)]
+            C::ForceUiUpdate => self.request_input_update(),
             C::Init => self.init(),
         }
         // SAFETY: the contract

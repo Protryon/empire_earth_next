@@ -9,14 +9,10 @@ use ee_base::plat_core::sim::{gPlatSimNoHumanDefeat, gPlatSimPortOffset, gPlatSi
 
 use super::host::{Call, EeFixtureCall, EeFixtureOp as Op, EeFixtureSink};
 use crate::gamecpp as gc;
-use crate::sim_driver::sed_host::{self as sed, EeSimDriverSed as E};
-use crate::sim_driver::sim_ops::{self as sim, EeSimDriverSim as S};
-
 use ee_base::plat_core::time::{PlatSimGetTimeFactor, PlatTimeMilliseconds};
-use ee_ui::direct as ui;
-
-use ee_ui::managerobj::EeUiManagerCall as M;
+#[cfg(not(test))]
 use std::ffi::c_void;
+#[cfg(not(test))]
 use std::ptr::null_mut as null;
 
 /// A fine operation on handle `h`.
@@ -38,16 +34,6 @@ fn send_local(message: usize) {
 /// A fine operation's float answer (its f0).
 fn fl(op: Op, h: u64, i: &[i64]) -> f32 {
     on(op, h).i(i).run().f(0)
-}
-
-/// EE-SIM's operation `op` on handle `h` (sim_driver sim_ops.rs: the same call; its C++ host, EETestFixture.cpp, is in both exes).
-fn sim_go(op: S, h: u64, i: &[i64]) -> i64 {
-    sim::h(op, h as usize, i)
-}
-
-/// The editor driver's operation `op` on handle `h` (sim_driver sed_host.rs).
-fn sed_go(op: E, h: u64, i: &[i64]) -> i64 {
-    sed::h(op, h as usize, i)
 }
 
 /// The compound operations: Some(result) when `call` is one (its outputs written), None for a host operation.
@@ -89,24 +75,9 @@ pub(super) fn run(call: &mut EeFixtureCall, sink: &mut EeFixtureSink) -> Option<
                 c.i[2] = PlatTimeMilliseconds() as i64;
                 0
             }
-            Op::TopForm => {
-                let form = go(Op::FxCurrentForm, 0, &[]) as u64;
-                let over = if form != 0 { go(Op::FxFormMouseOver, form, &[]) as u64 } else { 0 };
-                c.i[0] = if form != 0 { sim_go(S::FormId, form, &[]) } else { 0 };
-                c.i[1] = if form != 0 { sim_go(S::FormControlCount, form, &[]) } else { 0 };
-                c.i[2] = if over != 0 { go(Op::FxControlIndex, over, &[]) } else { -1 };
-                let count = sed_go(E::UiFormCount, 0, &[]);
-                for k in 0..count.min(64) {
-                    let stacked = sed_go(E::UiFormStacked, 0, &[k]) as u64;
-                    if stacked != 0 {
-                        sink.ids.push(sim_go(S::FormId, stacked, &[]));
-                    }
-                }
-                form as i64
-            }
             Op::Window => {
                 // no screen while the rasterizer is re-activated (a settings change)
-                let screen = go(Op::FxUiScreen, 0, &[]);
+                let screen = i64::from(gc::rast::screen_index());
                 let window =
                     if screen < go(Op::FxScreenCount, 0, &[]) { go(Op::FxWindowAt, 0, &[screen]) as u64 } else { 0 };
                 if window == 0 {
@@ -144,14 +115,6 @@ pub(super) fn run(call: &mut EeFixtureCall, sink: &mut EeFixtureSink) -> Option<
                 s if s == go(Op::FxShiftModifier, 0, &[]) => 1,
                 _ => 2,
             },
-            Op::SelectState => {
-                // as UpdateMouse writes it
-                c.i[0] = go(Op::FxSelectCaptured, c.h, &[]);
-                c.i[1] = go(Op::FxSelectDragging, c.h, &[]);
-                c.f[0] = fl(Op::FxSelectDragX, c.h, &[]);
-                c.f[1] = fl(Op::FxSelectDragY, c.h, &[]);
-                0
-            }
             Op::ViewRect => {
                 for k in 0..4 {
                     c.f[k] = fl(Op::FxViewSide, 0, &[k as i64]);
@@ -381,24 +344,6 @@ pub(super) fn run(call: &mut EeFixtureCall, sink: &mut EeFixtureSink) -> Option<
                     null(),
                 );
                 0
-            }
-            Op::UiUpdate => {
-                ui::manager_call(ui::manager_of(null()), M::ForceUiUpdate, 0, 0, 0);
-                0
-            }
-            Op::FxCurrentForm => ui::manager_call(ui::manager_of(null()), M::CurrentForm, 0, 0, 0) as i64,
-            Op::FxUiScreen => ui::manager_call(ui::manager_of(null()), M::Screen, 0, 0, 0) as u32 as i64,
-            Op::FxFormMouseOver => ui::form_call(
-                core::ptr::with_exposed_provenance_mut::<c_void>(c.h as usize),
-                ee_ui::formobj::EeUiFormCall::MouseOverControl,
-                0,
-                0,
-            ) as i64,
-            Op::FxControlIndex => {
-                ui::with_fields(core::ptr::with_exposed_provenance_mut::<c_void>(c.h as usize), |r| {
-                    r.mIndex as i32 as i64
-                })
-                .unwrap_or(0)
             }
             Op::FxMousePresent => i64::from(!gc::globals::get!(gMouse).is_null()),
             Op::FxCommsPresent => i64::from(!gc::globals::get!(gCommunications).is_null()),
