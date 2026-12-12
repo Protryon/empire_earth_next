@@ -47,14 +47,10 @@ pub struct EeScreensStatusBarFields {
     pub mEnabled: bool,
 }
 
-/// The minimap's action, flare state and map origin.
+/// The minimap action and map origin.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct EeScreensMiniMapFields {
     pub mAction: *mut c_void,
-    /// gMiniMap's flare is on (and the camera is not free)
-    pub mShowFlare: bool,
-    /// toggles the flare colour each CopyData
-    pub mFlareBlink: bool,
     /// the map's top-left (the location plus the border)
     pub mOrigin: ee_base::math::types::Ge2DPoint,
 }

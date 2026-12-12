@@ -1,32 +1,21 @@
-//! The mini map control's C++ bodies in Rust over one-statement C++ shims (UI lane round 8; the shims are
-//! `ee_screenscpp_mm_*` in `User Interface Thread/EEUIMiniMap.cpp`): the constructor's body, the destructor,
-//! `CopyData`, `LoadMedia`, `UnloadMedia`, `MouseRButtonDown`, `CenterCamera`, `SetLocation`,
-//! `Update` and the `RustOp` cases. The numbers stay `mini_map.rs`' and ee_render's `gfx::minimap`. `map` is an
-//! `EEUIMiniMap*`.
+//! Minimap control state, world texture refresh and input handling.
 
 use ee_base::math::types::{Ge2DPoint, GeRectangle};
 
 use crate::screens::actions::MinimapAction;
-use crate::screens::game_cpp::{Cpp, EeScreensShimText};
+use crate::screens::game_cpp::Cpp;
 use crate::screens::mini_map::*;
 
-/// The three bitmaps (`kMMBitmaps`): the terrain, the units (twice the scale), the flare.
-const MM_MAP: u32 = 0;
-const MM_WORLD: u32 = 1;
-const MM_FLARE: u32 = 2;
-
 /// A transformation's 2D entries (m00 m01 m03 m10 m11 m13), as `EEUIMiniMapMatrix` took them.
-const MM_ENTRIES: [(u32, u32); 6] = [(0, 0), (0, 1), (0, 3), (1, 0), (1, 1), (1, 3)];
+pub(super) const MM_ENTRIES: [(u32, u32); 6] = [(0, 0), (0, 1), (0, 3), (1, 0), (1, 1), (1, 3)];
 
 /// The constructor's body (`rect` its `GERectangle*`, `border` its border thickness): the click action, the map's
-/// origin inside the border, no lines, no flare.
+/// origin inside the border.
 pub(crate) fn construct(c: &mut impl Cpp, map: usize, rect: usize, border: u32) {
     c.mm_action_new(map);
     let border = border as f32;
     let (x, y) = (c.mm_rect_left(rect) + border, c.mm_rect_top(rect) + border);
     c.mm_set_origin(map, x, y);
-    c.mm_set_show_flare(map, false);
-    c.mm_set_flare_blink(map, true);
 }
 
 /// The destructor's body: the click action released.
@@ -36,81 +25,10 @@ pub(crate) fn destroy(c: &mut impl Cpp, map: usize) {
     }
 }
 
-/// `CopyData`: the units texture refreshed, the map scaled to the window, the blinking flare
-/// placed (`mini_map.rs` copy_data's numbers), then the base's copy.
+/// Refresh the units layer before copying the control. Iced reads the current ping and camera.
 pub(crate) fn copy_data(c: &mut impl Cpp, map: usize) -> i64 {
-    let mut copy = EeScreensMiniMapCopy::default();
-    let rect = c.mm_map_rect(map);
-    copy.flare_on = c.mm_flare_on() as u8;
     c.mm_update_world_texture();
-    copy.rect = [c.mm_rect_left(rect), c.mm_rect_top(rect), c.mm_rect_right(rect), c.mm_rect_bottom(rect)];
-    copy.window_width = c.mm_window_width();
-    copy.window_height = c.mm_window_height();
-    copy.origin = [c.mm_origin_x(map), c.mm_origin_y(map)];
-    copy.flare_point = [c.mm_flare_point_x(), c.mm_flare_point_y()];
-    for (k, (row, column)) in MM_ENTRIES.into_iter().enumerate() {
-        copy.map_to_pixel[k] = c.mm_map_to_pixel(row, column);
-    }
-    let texture = c.mm_flare_texture();
-    if texture != 0 {
-        copy.flare_texture_height = c.mm_texture_height(texture);
-        copy.flare_texture_width = c.mm_texture_width(texture);
-    }
-    copy.flare_location = [c.mm_flare_location_x(), c.mm_flare_location_y()];
-    copy.flare_width = c.mm_flare_width();
-    copy.free_camera = c.mm_free_camera() as u8;
-    copy.show_flare = c.mm_show_flare(map) as u8;
-    copy.flare_blink = c.mm_flare_blink(map) as u8;
-    let scale = ee_render::gfx::minimap::map_scale(
-        copy.window_width,
-        copy.window_height,
-        copy.rect[2] - copy.rect[0],
-        copy.rect[3] - copy.rect[1],
-    );
-    crate::screens::mini_map::copy_data_at(&mut copy, scale);
-    c.mm_bitmap_at_origin(MM_MAP, map);
-    c.mm_bitmap_at_origin(MM_WORLD, map);
-    c.mm_bitmap_scale(MM_MAP, copy.map_scale[0], copy.map_scale[1]);
-    c.mm_bitmap_scale(MM_WORLD, copy.world_scale[0], copy.world_scale[1]);
-    c.mm_set_show_flare(map, copy.show_flare != 0);
-    c.mm_set_flare_blink(map, copy.flare_blink != 0);
-    if copy.flare_color != EE_SCREENS_MM_COLOR_NONE {
-        c.mm_flare_color(copy.flare_color != EE_SCREENS_MM_COLOR_FLARE);
-    }
-    if copy.redraw_all != 0 {
-        c.mm_redraw_all();
-    }
-    if copy.set_flare != 0 {
-        c.mm_flare_at(copy.flare_new_location[0], copy.flare_new_location[1]);
-        c.mm_bitmap_scale(MM_FLARE, copy.flare_scale[0], copy.flare_scale[1]);
-    }
     c.mm_base_copy_data(map)
-}
-
-/// `LoadMedia`: the terrain, units and flare bitmaps; the flare texture loaded.
-pub(crate) fn load_media(c: &mut impl Cpp) {
-    c.mm_set_description();
-    for bitmap in [MM_MAP, MM_WORLD, MM_FLARE] {
-        c.mm_bitmap_new(bitmap);
-    }
-    let description = c.mm_description();
-    let texture = c.texture_load(EeScreensShimText::of(b"textures\\Flare"), description);
-    c.texture_alpha_modulate(texture);
-    c.texture_color_modulate(texture);
-    c.texture_min_filter(texture, 1);
-    c.texture_mag_filter(texture, 1);
-    c.texture_mip_point(texture);
-    c.texture_mip_bias(texture, 0.0);
-    c.texture_wrap(texture);
-    c.mm_flare_texture_set(texture);
-}
-
-/// `UnloadMedia`: the three bitmaps released.
-pub(crate) fn unload_media(c: &mut impl Cpp) {
-    for bitmap in [MM_MAP, MM_WORLD, MM_FLARE] {
-        c.mm_bitmap_dereference(bitmap);
-        c.mm_bitmap_clear(bitmap);
-    }
 }
 
 /// The mouse at the map (`form`: the form's mouse, else the control's), its origin, the window and the bounds.
@@ -206,8 +124,7 @@ pub(crate) fn set_location(c: &mut impl Cpp, map: usize, x: f32, y: f32) {
     c.mm_set_origin(map, x + border, y + border);
 }
 
-/// `Update`: the bitmaps pointed at a new map's terrain and units textures, the bounds recomputed (`mini_map.rs`
-/// update's numbers). `minimap` is the `EEMiniMap*` (none: nothing).
+/// Recompute the bounds and transformation when a map is installed.
 pub(crate) fn update_map(c: &mut impl Cpp, minimap: usize) {
     if minimap == 0 {
         return;
@@ -222,17 +139,8 @@ pub(crate) fn update_map(c: &mut impl Cpp, minimap: usize) {
         u.map_to_pixel[k] = c.mm_update_map_to_pixel(minimap, row, column);
     }
     update(&mut u);
-    if c.mm_bitmap(MM_WORLD) != 0 {
-        c.mm_world_coordinates(u.extent);
-    }
     c.mm_set_bounds(u.bounds[0], u.bounds[1], u.bounds[2], u.bounds[3]);
     c.mm_set_transformation(minimap);
-    if c.mm_bitmap(MM_MAP) != 0 {
-        c.mm_terrain_texture_set(minimap);
-    }
-    if c.mm_bitmap(MM_WORLD) != 0 {
-        c.mm_world_texture_set(minimap);
-    }
 }
 
 /// The `RustOp` cases moved (`op` without `EE_SCREENS_HC_CLASS`; `mouse` the read's record): `None` for the others.
@@ -284,14 +192,6 @@ pub(crate) mod ffi {
     /// `EEUIMiniMap::CopyData`.
     pub fn ee_screens_mm_copy_data(map: usize) -> i64 {
         super::copy_data(&mut Ffi, map)
-    }
-    /// `EEUIMiniMap::LoadMedia`.
-    pub fn ee_screens_mm_load_media() {
-        super::load_media(&mut Ffi)
-    }
-    /// `EEUIMiniMap::UnloadMedia`.
-    pub fn ee_screens_mm_unload_media() {
-        super::unload_media(&mut Ffi)
     }
     /// `EEUIMiniMap::MouseRButtonDown`.
     pub fn ee_screens_mm_mouse_r_down(map: usize) -> i64 {

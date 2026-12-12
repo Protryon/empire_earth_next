@@ -370,19 +370,6 @@ pub(crate) fn sbm_is_command(button: usize) -> bool {
     with_rec!(button, StatusButton, SbbF, |r| r.mIsCommand)
 }
 
-pub(crate) fn mm_set_show_flare(map: usize, show: bool) {
-    with_rec!(map, MiniMap, MmF, |r| r.mShowFlare = show)
-}
-pub(crate) fn mm_set_flare_blink(map: usize, blink: bool) {
-    with_rec!(map, MiniMap, MmF, |r| r.mFlareBlink = blink)
-}
-pub(crate) fn mm_show_flare(map: usize) -> bool {
-    with_rec!(map, MiniMap, MmF, |r| r.mShowFlare)
-}
-pub(crate) fn mm_flare_blink(map: usize) -> bool {
-    with_rec!(map, MiniMap, MmF, |r| r.mFlareBlink)
-}
-
 pub(crate) fn um_set_in_editor(manager: usize) {
     with_rec!(manager, UiManager, UmF, |r| r.mInScenarioEditor = true)
 }

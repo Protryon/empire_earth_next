@@ -114,6 +114,7 @@ impl FakeHudHost {
                 [0.60, 0.85, 0.55, 0.55],
             ],
             show_camera_lines: true,
+            flare: None,
         };
 
         FakeHudHost {
@@ -1373,4 +1374,19 @@ fn blink_rates_and_face_opacity_follow_the_hud_table() {
         ctl.blink_start = None;
         assert_eq!(screen.button_opacity(&ctl), 1.0);
     }
+}
+
+#[test]
+fn editor_refresh_updates_and_clears_ping_while_keeping_last_image_and_camera() {
+    let mut mm = MinimapSnapshot::from_gpu_readback(1, 1, vec![128; 4], [[0.5; 4]; 4], false);
+    let original = mm.clone();
+    let ping = ee_iced::hud_widgets::MinimapFlare {
+        image: image::Handle::from_rgba(1, 1, vec![255; 4]),
+        bounds: [0.4, 0.4, 0.1, 0.1],
+    };
+    mm.refresh(MinimapSnapshot { flare: Some(ping.clone()), ..Default::default() });
+    assert_eq!(mm.flare, Some(ping));
+    assert_eq!(mm.source, original.source);
+    mm.refresh(MinimapSnapshot::default());
+    assert_eq!(mm, original);
 }

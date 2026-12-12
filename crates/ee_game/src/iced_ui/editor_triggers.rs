@@ -1942,9 +1942,7 @@ impl EditorTriggersScreen {
         self.snapshot.area_props = snapshot.area_props;
         self.snapshot.status_text = snapshot.status_text;
         self.snapshot.help_popup = snapshot.help_popup;
-        if snapshot.minimap.source.to_handle().is_some() || snapshot.minimap.source.gpu_view().is_some() {
-            self.snapshot.minimap = snapshot.minimap;
-        }
+        self.snapshot.minimap.refresh(snapshot.minimap);
     }
 
     /// Logical rectangles occupied by visible Trigger Editor panels (`y = 447..768`, or `y = 606..768` + minimap
@@ -2353,6 +2351,7 @@ impl EditorTriggersScreen {
             hidden_layers.push(scenario_editor::view_editor_minimap::<Message, R>(
                 size,
                 self.active_minimap(),
+                self.snapshot.minimap.flare.clone(),
                 Message::Minimap,
             ));
             let hide_rect = scenario_editor::editor_rect(RECT_HIDE_UI_CHECKBOX, size);
@@ -2791,7 +2790,12 @@ impl EditorTriggersScreen {
         ));
 
         // 8. Bottom-right minimap (`854.16..1024, 598.16..768`) + Hide-UI corner checkbox (`849, 718, 20x20`)
-        layers.push(scenario_editor::view_editor_minimap::<Message, R>(size, self.active_minimap(), Message::Minimap));
+        layers.push(scenario_editor::view_editor_minimap::<Message, R>(
+            size,
+            self.active_minimap(),
+            self.snapshot.minimap.flare.clone(),
+            Message::Minimap,
+        ));
         let hide_ui_icon = if self.snapshot.ui_hidden {
             &self.assets.chrome.controls.checkbox.unchecked
         } else {

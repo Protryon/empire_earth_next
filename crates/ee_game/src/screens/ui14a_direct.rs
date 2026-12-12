@@ -597,21 +597,6 @@ pub(crate) fn player_refresh_resource_centres(player: u32) {
         ee_sim::cp::player_game::ee_cp_pl_refresh_resource_centers(cp.raw() as u64)
     }
 }
-/// `gMiniMap`'s record.
-fn mini_map<'a>() -> &'a crate::rts::minimap::EeRtsMiniMapFields {
-    let map = crate::gamecpp::globals::get!(gMiniMap) as *const crate::rts::minimap::EeRtsMiniMapFields;
-    // SAFETY: the live mini map (its record is its first base)
-    unsafe { &*map }
-}
-pub(crate) fn mm_flare_on() -> bool {
-    mini_map().mB12185
-}
-pub(crate) fn mm_flare_point_x() -> f32 {
-    mini_map().mU1216C.x
-}
-pub(crate) fn mm_flare_point_y() -> f32 {
-    mini_map().mU1216C.y
-}
 /// `gResource->GetString(id, text)`: the text left alone without the string.
 fn load_string(id: i64, text: *mut crate::screens::hud_direct::CppWide) {
     if let Some(s) = crate::screens::hud_direct::resource_string(id) {

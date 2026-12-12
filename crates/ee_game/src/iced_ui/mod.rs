@@ -34,6 +34,7 @@ pub mod hud;
 pub(crate) mod hud_model;
 pub mod lan_lobby;
 pub mod main_menu;
+pub(crate) mod minimap_flare;
 pub mod modal_dialog;
 pub mod pause_menu;
 pub mod post_game;
