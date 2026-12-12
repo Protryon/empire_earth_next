@@ -608,6 +608,7 @@ fn pixels_message_boxes_and_prompts_golden_hashes() {
             "won_dialog_confirm",
             WonDialog::Confirm(ConfirmDialog::yes_no("Leave Game", "Do you want to dissolve this game?")),
         ),
+        ("won_dialog_create_game", WonDialog::CreateGame { internet: true, form: CreateGame::default() }),
         ("won_dialog_status", WonDialog::Status(StatusDialog::new("Joining Game", "Connecting to the game...", true))),
         ("won_dialog_password", WonDialog::Password(PasswordDialog::new("This game requires a password."))),
         ("won_dialog_lan_name", WonDialog::LanName(LanNameDialog::new("lanhost"))),
