@@ -754,7 +754,6 @@ pub fn step(w: &[String]) -> Step {
                 if let Some(flag) = flag {
                     let checked = l(2) != 0;
                     crate::screens::editor_form_ffi::change_trigger_options(|options| *options.flag(flag) = checked);
-                    return;
                 }
             }
         }),
@@ -1173,7 +1172,6 @@ pub fn step(w: &[String]) -> Step {
             if c == "radio" {
                 if let Some(crate::screens::editor_brush::BrushRow::Preset(size)) = x::brush_row(w1) {
                     x::select_brush(size);
-                    return;
                 }
             }
         }),
