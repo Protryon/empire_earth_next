@@ -47457,73 +47457,6 @@ docs/progress/scenario-rts.md "Round 6" has the round. What cost time or would h
 - **Python and backslashes.** A Python string's `\\n`, written into a Rust test, became a real line break and
   `\\\\` a single backslash; build such literals with `chr(92)` or edit the file with the editor.
 
-## RoutingLogic as continuations; the lobby's events from the game's pump (p3-6h, 2026-12-11)
-
-- One code path for the game and the drivers: each wait primitive (`wait_then`, `ask_then`, `yes_no_then`,
-  `leave_then`) runs the host's old op and calls the continuation at once in a driver's world, and begins or asks in
-  the game. The golden then replays against the continuation form itself, which is the proof the new form runs the
-  same ops: golden_routelogic was not re-recorded. What the proof needed: every local the original held over a wait
-  is dropped by hand, in the original's reverse-declaration order, before the caller's continuation (`Kept`,
-  `JoinRun::end`); a value the original read after a wait is still read after it (Quick Play's event, the friend's
-  user id), or the golden shows the op moved.
-- A continuation needs the logic again. `RouteLogicRef` keeps a `Weak` to itself (`Arc::new_cyclic`), so `&self`
-  methods can hand an owned reference to a closure; no global lookup and no address.
-- A call that must answer its caller (`HostGame`, `JoinGame`) answers with what the flow gave if it ended before the
-  call returned (a driver's world, an early failure), else "pending" (2), and the flow's end tells the caller later.
-  The staging logic's host got the pending path its join already had.
-- The census's integer-dispatch heuristic flagged `which: isize` (a dialog number) and `kind: u32` (an event's
-  header): the fixes were a typed `RouteDialog` and taking the header as `&PlatInputEvent`.
-- The wait filter could go once no lobby loop waits on the platform: the pump reads the event and offers it to the
-  iced screens, then hands what is left to the lobby's window manager as that pass's event. Reading the union's
-  widest member (`mText`, all 72 bytes) where the pump already read it carries any event across without a new
-  unsafe read.
-
-## The last nested WON loop: the parse-time box begun (p3-6i, 2026-12-11)
-
-- The config reader's parse-time box (`ShowParseTime`) ran the WON GUI shell's message box modally
-  (`MsgRunDialog` -> the manager's `DoDialog`). It is begun now like every other box
-  (`shell_msgbox::ee_won_msgbox_begin` over `gamewin::begin_dialog`): the window's close and the two references go
-  into the dialog's end. The texts can be given back at once: the box's label and buttons and the window's title
-  copy them (GUIString assignment), so nothing reads them after the call.
-- Deleting a nested-loop primitive that goldens still replay: compile it for the tests only (`#[cfg(test)]` on the
-  method, its call enum variant and its dispatch arm). The game build then proves there is no game caller left: the
-  arms that still named it (gameprv's failure-dialog run and DialogLogic's `RunDialog`, lobbyrun's `MessageLoop`)
-  stopped compiling and were deleted as unreachable. `EeWonWmCall` has no numeric users, so a test-only variant
-  renumbering the later ones in the game build is harmless; check that before gating a variant.
-- `EndDialog`'s "loop path" (result kept, target depth down) is not only `MessageLoop`'s: a driven loop
-  (`begin_loop`) also ends through it. It stays.
-
-## The LAN screen's tab, help page and options as models (p3-6i, P3-6 step 4, 2026-12-11)
-
-- A tab model has to carry the tab control's rules, or the logic's reads diverge from what the control would have
-  done: an id out of range (the root screen's `LastJoinTab` starts at -1), the selected tab, and a disabled tab
-  change nothing; disabling the selected tab selects its neighbour first. `rootscreen::TabModel` has them, with
-  tests; it is filled from the control once at InitComponent (texts for `SetCurTabByName`, enabled flags, the help
-  tab's id).
-- Model first, control as a mirror, without the handler running twice: the model's change mirrors into the control
-  (`SetCurTab`, whose event comes back), then runs the screen's `HandleTabCtrlTabSelected` body itself (a new
-  `TabChanged` call). The control's event only runs it when the control shows a tab the model does not (a click of
-  the control's own while the external UI is off), and that click is taken into the model. Echo check: control's
-  selection == model's.
-- A page that loaded on the control's first paint (GameBrowserCtrl's `mIsReset`) needs a model trigger: the help
-  tab's page is shown when the model selects the help tab (and after a Home), paint still doing it for the toolkit.
-  The page itself (location, text) is the control's model; `EeWonBrowser::page_for` / `show_page` split `Go` so the
-  browser shows the model's text instead of reading the file a second time.
-- An option applied only through a live options control skipped its side effects when no tab was built (the
-  preference alone). The check box arms are a free function over an op closure (`apply_check`), shared by the
-  control's `HandleButton` (so its golden keeps its ops) and the model path (the game's ops directly).
-- Census: a helper taking `screen: *mut c_void` is a raw pointer fn; the screen's own component kept on its Rust
-  object (`GameRoot::screen`, as its other component members) let `game_call` and the new helpers drop the
-  parameter, one cast moving into `game_call` from the layer.
-
-## The staging room's bottom tab and game type as models (p3-6i, P3-6 step 5, 2026-12-11)
-
-- A handler that reads its own control back (`ChangeGameType`: `ComboHasSel`, `ComboGetSel`) splits at the read:
-  the control's path reads as before (its golden unchanged) and calls the rest (`game_type_chosen`) with the value;
-  the external UI's path passes its typed choice (`StagingGameType`) and only mirrors the combo box. Reading a
-  member slot (`option_combo`) is no op, so the rest can find it again instead of taking a third integer parameter
-  (the census counts 3+ integer parameters as untyped).
-
 ## The chat log and the pause menu made model-backed (p3-3a, 2026-12-11)
 
 - **An overlay over a toolkit form is a screen entry like any other.** The chat log (29) and the pause menu (28) sit
@@ -47588,3 +47521,49 @@ docs/progress/scenario-rts.md "Round 6" has the round. What cost time or would h
   (non-text drift 0.20%). The HUD hides the strip while a model-backed screen covers it. The form's other hover
   effects (the world's pointer) still run under the overlay; the manager's mouse pass should skip a covered form
   (an `ee_ui` change, left for the HUD step).
+
+## The last nested WON loop: the parse-time box begun (p3-6i, 2026-12-11)
+
+- The config reader's parse-time box (`ShowParseTime`) ran the WON GUI shell's message box modally
+  (`MsgRunDialog` -> the manager's `DoDialog`). It is begun now like every other box
+  (`shell_msgbox::ee_won_msgbox_begin` over `gamewin::begin_dialog`): the window's close and the two references go
+  into the dialog's end. The texts can be given back at once: the box's label and buttons and the window's title
+  copy them (GUIString assignment), so nothing reads them after the call.
+- Deleting a nested-loop primitive that goldens still replay: compile it for the tests only (`#[cfg(test)]` on the
+  method, its call enum variant and its dispatch arm). The game build then proves there is no game caller left: the
+  arms that still named it (gameprv's failure-dialog run and DialogLogic's `RunDialog`, lobbyrun's `MessageLoop`)
+  stopped compiling and were deleted as unreachable. `EeWonWmCall` has no numeric users, so a test-only variant
+  renumbering the later ones in the game build is harmless; check that before gating a variant.
+- `EndDialog`'s "loop path" (result kept, target depth down) is not only `MessageLoop`'s: a driven loop
+  (`begin_loop`) also ends through it. It stays.
+
+## The LAN screen's tab, help page and options as models (p3-6i, P3-6 step 4, 2026-12-11)
+
+- A tab model has to carry the tab control's rules, or the logic's reads diverge from what the control would have
+  done: an id out of range (the root screen's `LastJoinTab` starts at -1), the selected tab, and a disabled tab
+  change nothing; disabling the selected tab selects its neighbour first. `rootscreen::TabModel` has them, with
+  tests; it is filled from the control once at InitComponent (texts for `SetCurTabByName`, enabled flags, the help
+  tab's id).
+- Model first, control as a mirror, without the handler running twice: the model's change mirrors into the control
+  (`SetCurTab`, whose event comes back), then runs the screen's `HandleTabCtrlTabSelected` body itself (a new
+  `TabChanged` call). The control's event only runs it when the control shows a tab the model does not (a click of
+  the control's own while the external UI is off), and that click is taken into the model. Echo check: control's
+  selection == model's.
+- A page that loaded on the control's first paint (GameBrowserCtrl's `mIsReset`) needs a model trigger: the help
+  tab's page is shown when the model selects the help tab (and after a Home), paint still doing it for the toolkit.
+  The page itself (location, text) is the control's model; `EeWonBrowser::page_for` / `show_page` split `Go` so the
+  browser shows the model's text instead of reading the file a second time.
+- An option applied only through a live options control skipped its side effects when no tab was built (the
+  preference alone). The check box arms are a free function over an op closure (`apply_check`), shared by the
+  control's `HandleButton` (so its golden keeps its ops) and the model path (the game's ops directly).
+- Census: a helper taking `screen: *mut c_void` is a raw pointer fn; the screen's own component kept on its Rust
+  object (`GameRoot::screen`, as its other component members) let `game_call` and the new helpers drop the
+  parameter, one cast moving into `game_call` from the layer.
+
+## The staging room's bottom tab and game type as models (p3-6i, P3-6 step 5, 2026-12-11)
+
+- A handler that reads its own control back (`ChangeGameType`: `ComboHasSel`, `ComboGetSel`) splits at the read:
+  the control's path reads as before (its golden unchanged) and calls the rest (`game_type_chosen`) with the value;
+  the external UI's path passes its typed choice (`StagingGameType`) and only mirrors the combo box. Reading a
+  member slot (`option_combo`) is no op, so the rest can find it again instead of taking a third integer parameter
+  (the census counts 3+ integer parameters as untyped).
