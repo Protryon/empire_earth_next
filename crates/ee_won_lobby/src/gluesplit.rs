@@ -51,26 +51,17 @@ fn game_one(op: Op, a: isize) -> Option<isize> {
 }
 
 /// A lobby text (`GlueText(kind, value)`: eeglue.rs's `EeWonEeGlueText`) with one reference: a map type's name is
-/// the host's (`MapTypeTextHeld`); in a driver's world the host's `TextHeld`.
+/// provided by the game through `MapTypeTextHeld`.
 fn text_held(kind: isize, value: isize, out: Out) -> isize {
     use crate::eeglue::EeWonEeGlueText as T;
     use crate::lobbytext as lt;
-    if !is_game() {
-        return out(Op::TextHeld, kind, value, 0, 0, 0, 0);
-    }
     let empty = || lt::held(crate::text_handle::ee_won_gstr_empty());
     match kind {
         k if k == T::Resource as isize => {
             // SAFETY: the string's GUIString (one text pointer)
             lt::held(crate::eeresource::string_data(value as i32 as usize))
         }
-        // `sprintf("%ld", (long)value)`
-        k if k == T::Number as isize => {
-            let s = (value as i32).to_string();
-            lt::held(lt::narrow_new(s.as_ptr() as isize, s.len()))
-        }
         k if k == T::MapType as isize => out(Op::MapTypeTextHeld, value, 0, 0, 0, 0, 0),
-        k if k == T::Data as isize && value != 0 => lt::held(value as *mut _),
         _ => empty(),
     }
 }
@@ -98,21 +89,6 @@ pub(crate) fn game_op(op: Op, v: [isize; 6], out: Out) -> Option<isize> {
         }
     }
     let r = match op {
-        // `GUIString aText = GlueText(b, c); return g->mFont->GetStringWidth(aText, 0, aText.length());`
-        #[cfg(test)]
-        Op::TextWidth => {
-            let t = text_held(b, c, out);
-            let w = o(Op::GfxTextWidthHeld, a, t);
-            o(Op::Release, t, 0);
-            w
-        }
-        // the lobby's texts (`GlueText(kind, value)`), in the game
-        Op::TextHeld => {
-            if !is_game() {
-                return None;
-            }
-            text_held(a, b, out)
-        }
         // `LobbyAddGameOption(a ? "MapType" : "Epoch", GlueText(b, c), true)`
         Op::AddGameOption => {
             if !is_game() {
@@ -368,11 +344,6 @@ mod tests {
 
     #[test]
     fn the_statements_run_in_the_original_order() {
-        let (r, log) = run(Op::TextWidth, [7, 2, 9, 0, 0, 0], &|op| if op == Op::TextHeld { 40 } else { 13 });
-        assert_eq!(
-            (r, log),
-            (Some(13), vec!["TextHeld 2 9".into(), "GfxTextWidthHeld 7 40".into(), "Release 40 0".into()])
-        );
         let (r, log) = run(Op::SaveNew, [5, 0, 0, 0, 0, 0], &|op| if op == Op::SaveAlloc { 80 } else { 0 });
         assert_eq!((r, log), (Some(80), vec!["SaveAlloc 0 0".into(), "SaveSetFile 80 5".into()]));
         let (r, log) = run(Op::SaveLength, [80, 0, 0, 0, 0, 0], &|op| if op == Op::SaveLengthValue { 1234 } else { 0 });

@@ -63,9 +63,84 @@ fn peek_line() -> Option<&'static str> {
 }
 
 fn call_of(n: isize) -> EeWonEeGlueCall {
-    assert!((1..=EeWonEeGlueCall::Reset as isize).contains(&n));
-    // SAFETY: a value of the enum (checked above: the variants are 1.. in order)
-    unsafe { std::mem::transmute::<u32, EeWonEeGlueCall>(n as u32) }
+    use EeWonEeGlueCall::*;
+    [
+        Init,
+        GetComponents,
+        Shutdown,
+        FileTransferPort,
+        FileDialog,
+        ConnectDialog,
+        RunConnectDialog,
+        SetSlotConnected,
+        CancelConnectDialog,
+        PostConnectStatus,
+        SendConnectStatus,
+        IsConnectDialogRunning,
+        SavedGameInfo,
+        LoadSavedGame,
+        SetDefaultGameOptions,
+        FillGameOptions,
+        SyncNetworkAdapter,
+        RunLoop,
+        ReturnFromGame,
+        SetQuitFlag,
+        Field,
+        Reset,
+    ]
+    .into_iter()
+    .find(|call| *call as isize == n)
+    .unwrap_or_else(|| panic!("unknown recorded glue call {n}"))
+}
+
+/// The historical recording also contains standalone server-list painting,
+/// combo population and the retired multiplayer form's open callback. None
+/// changes lobby state. Reject any backend operation inside those blocks.
+fn backend_records(golden: &str) -> Result<Vec<&str>, String> {
+    let mut lines = golden.lines().filter(|l| !l.is_empty());
+    let mut records = Vec::new();
+    let mut calls = 0;
+    while let Some(line) = lines.next() {
+        let Some(call) = line.strip_prefix("call ") else {
+            records.push(line);
+            continue;
+        };
+        let n: isize = call.split_whitespace().next().unwrap().parse().unwrap();
+        if matches!(n, 2..=9 | 23 | 27) {
+            loop {
+                let row = lines.next().ok_or("unterminated GUI call")?;
+                if row.starts_with("ret ") {
+                    break;
+                }
+                if n == 27 && row.starts_with("out ") {
+                    continue;
+                }
+                let op = row
+                    .strip_prefix("op ")
+                    .and_then(|t| t.split_whitespace().next())
+                    .and_then(|s| s.parse::<isize>().ok());
+                if !matches!((n, op), (2..=9, Some(8..=14 | 20)) | (23, Some(20 | 23 | 24)) | (27, Some(69 | 70 | 72)))
+                {
+                    return Err(format!("unexpected record in GUI call {n}: {row}"));
+                }
+            }
+            continue;
+        }
+        if n == EeWonEeGlueCall::Init as isize {
+            // Column callbacks and factories preceded real resource setup.
+            for registration in ["op 16 0 0 0 0 0 0 = 0", "op 16 1 0 0 0 0 0 = 0", "op 17 0 0 0 0 0 0 = 0"] {
+                if lines.next() != Some(registration) {
+                    return Err("unexpected initialization record".into());
+                }
+            }
+        }
+        calls += 1;
+        records.push(line);
+    }
+    if calls != 288 {
+        return Err(format!("expected 288 backend calls, got {calls}"));
+    }
+    Ok(records)
 }
 
 const NAME: isize = 0x9000;
@@ -119,7 +194,6 @@ unsafe extern "C" fn replay_host(
     use EeWonEeGlueOp as O;
     match op {
         O::GameRust => return with(|r| r.game.id()),
-        O::ItemGame => return if a != 0 { 0x3000 } else { 0 },
         O::SaveChecksum => return 0x1234,
         O::PlayerType => return with(|r| r.player_type),
         O::OptionsField => {
@@ -293,7 +367,7 @@ impl Drop for RestorePalette {
 fn replay(golden: &'static str) -> Result<usize, String> {
     let _l = testgame::lock();
     let _palette = RestorePalette;
-    let lines: Vec<&str> = golden.lines().filter(|l| !l.is_empty()).collect();
+    let lines = backend_records(golden)?;
     let mut starts: Vec<usize> =
         lines.iter().enumerate().filter(|(_, l)| l.starts_with("seq ")).map(|(i, _)| i).collect();
     starts.push(lines.len());
@@ -342,15 +416,6 @@ fn replay(golden: &'static str) -> Result<usize, String> {
                             }
                             r
                         }
-                        EeWonEeGlueCall::GameDone => {
-                            let mut count = n(3) as i32;
-                            let r = GLUE.call(call, n(2), &mut count as *mut i32 as isize, 0);
-                            let out = next_line().unwrap_or("-");
-                            if out != format!("out {count}") {
-                                fail(format!("{line}: expected '{out}', the Rust counted {count}"));
-                            }
-                            r
-                        }
                         _ => GLUE.call(call, n(2), n(3), n(4)),
                     };
                     let ret = next_line().unwrap_or("-");
@@ -394,14 +459,21 @@ const ORIGINAL_PALETTE: [u32; 16] = [
 #[test]
 fn golden_replay() {
     let n = replay(GOLDEN).unwrap();
-    assert!(n >= 80, "{n} sequences");
+    assert_eq!(n, 85);
+}
+
+#[test]
+fn retired_draw_calls_cannot_hide_game_operations() {
+    let changed = GOLDEN.replacen("op 9 ", "op 35 ", 1);
+    assert_ne!(changed, GOLDEN);
+    assert!(backend_records(&changed).is_err());
 }
 
 #[test]
 fn golden_replay_fails_on_a_changed_op() {
-    // the first text drawn recorded as measured
-    let a = format!("op {} ", EeWonEeGlueOp::DrawText as u32);
-    let b = format!("op {} ", EeWonEeGlueOp::TextWidth as u32);
+    // A saved game's header read must still request the recorded operation.
+    let a = format!("op {} ", EeWonEeGlueOp::SaveOpen as u32);
+    let b = format!("op {} ", EeWonEeGlueOp::SaveFree as u32);
     let changed = GOLDEN.replacen(&a, &b, 1);
     assert_ne!(changed, GOLDEN);
     assert!(replay(Box::leak(changed.into_boxed_str())).is_err());
@@ -441,22 +513,6 @@ extern "C" fn log_host(op: EeWonEeGlueOp, a: isize, b: isize, _c: isize, _d: isi
         EeWonEeGlueOp::LobbyRun => 0,
         EeWonEeGlueOp::IsLobbyOpen => 1,
         _ => 0,
-    }
-}
-
-#[test]
-fn the_second_open_of_each_game_form_posts_one_return() {
-    let glue = EeWonEeGlue::new();
-    glue.host.store(log_host as *const () as usize, Ordering::Relaxed);
-    for _ in 0..2 {
-        let mut count = 0_i32;
-        for open in 1..=3 {
-            LOG.with(|l| l.borrow_mut().clear());
-            glue.game_done(30, &mut count);
-            assert_eq!(count, open);
-            let returns = LOG.with(|l| l.borrow().iter().filter(|x| x.0 == EeWonEeGlueOp::PostReturnFromGame).count());
-            assert_eq!(returns, usize::from(open == 2));
-        }
     }
 }
 
