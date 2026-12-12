@@ -13,12 +13,12 @@
 //! The stack keeps no toolkit pointer: only form ids. It is the mailbox's, written by the UI thread (the screen
 //! events' push and pop, [`crate::iced_ui::nav_push`]) and read by its pump and the fixture's poll.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use super::{
-    ScreenId, FORM_CAMPAIGN, FORM_CAMPAIGN_SCENARIO, FORM_CIV_BUILDER, FORM_CIV_CHOICE, FORM_CIV_LOAD, FORM_CIV_NAME,
-    FORM_CIV_SAVE, FORM_CUSTOM_CAMPAIGN, FORM_GAME_TOOLS, FORM_MAIN_MENU, FORM_MODAL_DIALOG, FORM_RANDOM_MAP,
-    FORM_SCENARIO_INTRO, FORM_SETTINGS, FORM_SINGLE_PLAYER,
+    ScreenId, FORM_CAMPAIGN, FORM_CAMPAIGN_SCENARIO, FORM_CHAT_INPUT, FORM_CHAT_LOG, FORM_CIV_BUILDER, FORM_CIV_CHOICE,
+    FORM_CIV_LOAD, FORM_CIV_NAME, FORM_CIV_SAVE, FORM_CUSTOM_CAMPAIGN, FORM_DIPLOMACY, FORM_GAME_TOOLS, FORM_MAIN_MENU,
+    FORM_MODAL_DIALOG, FORM_PAUSE_MENU, FORM_RANDOM_MAP, FORM_SCENARIO_INTRO, FORM_SETTINGS, FORM_SINGLE_PLAYER,
 };
 
 /// One model-backed screen on the stack: the screen, the toolkit's form ids under it when it was pushed, and its
@@ -37,7 +37,9 @@ pub(crate) struct NavEntry {
 /// list's; a button's trigger is the iced screen's own press), its combo boxes' lines and selections, its controls'
 /// display modes and its map backdrop (the campaign scenario select screen's difficulty, progress line and campaign
 /// map), its other backgrounds' and entity groups' visibility, its labels' first shown lines and its tab stop (the
-/// scenario intro's text panel, buttons and pages). It lives and dies with the screen's entry.
+/// scenario intro's text panel, buttons and pages), its text labels' alignment (the chat log's lines, or its centred
+/// "no chat messages"), its buttons' release events, help strings and hot keys (the pause menu's). It lives and dies
+/// with the screen's entry.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub(crate) struct Model {
     edits: BTreeMap<u32, Vec<u8>>,
@@ -47,6 +49,24 @@ pub(crate) struct Model {
     selection_events: BTreeMap<u32, u32>,
     combos: BTreeMap<u32, ListModel>,
     shown: BTreeMap<u32, bool>,
+    /// the text labels centred (`SetAlignment(kTextAlignCenter)`; the others left aligned)
+    centered: BTreeSet<u32>,
+    /// the events its open hung on its controls' triggers (`SetTriggerEvent(trigger, event)`: the pause menu's
+    /// buttons, which depend on the game; the chat input's radios; diplomacy's buttons and check boxes)
+    triggers: BTreeMap<(u32, Trigger), u32>,
+    /// its controls' help strings set by its open (`SetStringTableID`)
+    string_ids: BTreeMap<u32, u32>,
+    /// its form's hot keys (`AddHotKey(key, modifier, ..)`: a key with its modifier key, or none, and the event its
+    /// press fires)
+    hot_keys: Vec<HotKey>,
+    /// its check boxes' checks (`SetChecked`: diplomacy's allied and custom chat boxes)
+    checks: BTreeMap<u32, bool>,
+    /// the pending tributes, by tribute button (diplomacy's: what the original kept in the buttons' texts)
+    tributes: BTreeMap<u32, i32>,
+    /// the control whose trigger fired the event that runs (`EEScreenEvent`'s entity: the tribute button clicked)
+    entity: Option<u32>,
+    /// its radio button checked (`UIRadioButton::Check`; one group per form: the chat input's recipients)
+    radio: Option<u32>,
     backgrounds: BTreeMap<u32, bool>,
     groups: BTreeMap<u32, bool>,
     tab_stop: Option<u32>,
@@ -59,6 +79,49 @@ pub(crate) struct Model {
 struct Backdrop {
     file: Vec<u8>,
     picture: Option<super::theme::MapBackdrop>,
+}
+
+/// A form's hot key: a key (a DirectInput scan code), its modifier key ([`HotKey::NO_MODIFIER`]: none), and the
+/// event its press fires.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct HotKey {
+    pub(crate) key: u32,
+    pub(crate) modifier: u32,
+    pub(crate) event: u32,
+}
+
+impl HotKey {
+    /// No modifier key (the toolkit's `kKeyNone`).
+    pub(crate) const NO_MODIFIER: u32 = 0x7fff;
+    /// The keys the screens' hot keys name (`DIK_*` scan codes): Escape, Tab, Return, and Shift as a modifier (`lle_enums.h`).
+    pub(crate) const KEY_ESCAPE: u32 = 0x01;
+    pub(crate) const KEY_TAB: u32 = 0x0f;
+    pub(crate) const KEY_RETURN: u32 = 0x1c;
+    pub(crate) const KEY_SHIFT: u32 = 0xe1;
+}
+
+/// A control's trigger an event hangs on (`lle/UIControl.h`'s `kButton*`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub(crate) enum Trigger {
+    /// a check box or radio button checked, or unchecked
+    Checked,
+    Unchecked,
+    /// a button's left or right button released over it
+    ButtonUp,
+    RightButtonUp,
+}
+
+impl Trigger {
+    /// The toolkit's trigger code (`kButtonChecked` 0x3e9, ...), if it is one of these.
+    pub(crate) const fn of(trigger: u32) -> Option<Trigger> {
+        match trigger {
+            0x3e9 => Some(Trigger::Checked),
+            0x3ea => Some(Trigger::Unchecked),
+            0x3f0 => Some(Trigger::ButtonUp),
+            0x3f6 => Some(Trigger::RightButtonUp),
+            _ => None,
+        }
+    }
 }
 
 /// A list box's lines and its selection (none until one is chosen, as the toolkit's `mHasSelection`).
@@ -123,6 +186,25 @@ impl Model {
         self.labels.get(&control).cloned().unwrap_or_default()
     }
 
+    /// `AppendText(text)` on text label `control`: its lines grow by the text's.
+    pub(crate) fn label_append(&mut self, control: u32, text: &[u8]) {
+        self.labels.entry(control).or_default().extend_from_slice(text);
+    }
+
+    /// `SetAlignment` of text label `control`: centred or left aligned.
+    pub(crate) fn set_label_centered(&mut self, control: u32, centered: bool) {
+        if centered {
+            self.centered.insert(control);
+        } else {
+            self.centered.remove(&control);
+        }
+    }
+
+    /// Whether text label `control` is centred.
+    pub(crate) fn label_centered(&self, control: u32) -> bool {
+        self.centered.contains(&control)
+    }
+
     /// The selection when the list has one (`GetCurrentSelection` succeeded).
     pub(crate) fn list_selection_checked(&self, control: u32) -> Option<u32> {
         self.lists.get(&control).and_then(|l| l.selection)
@@ -174,9 +256,95 @@ impl Model {
     }
 
     /// Whether control `control` was shown or hidden (`None`: never set, as its form row designed it).
-    #[cfg(test)]
     pub(crate) fn shown(&self, control: u32) -> Option<bool> {
         self.shown.get(&control).copied()
+    }
+
+    /// `SetTriggerEvent(trigger, event)` on control `control`.
+    pub(crate) fn set_trigger(&mut self, control: u32, trigger: Trigger, event: u32) {
+        self.triggers.insert((control, trigger), event);
+    }
+
+    /// The event hung on control `control`'s `trigger`, if any.
+    pub(crate) fn trigger(&self, control: u32, trigger: Trigger) -> Option<u32> {
+        self.triggers.get(&(control, trigger)).copied()
+    }
+
+    /// The first button whose release fires `event`.
+    pub(crate) fn control_of_trigger(&self, event: u32) -> Option<u32> {
+        self.triggers.iter().find(|&(&(_, t), &e)| t == Trigger::ButtonUp && e == event).map(|(&(c, _), _)| c)
+    }
+
+    /// `SetStringTableID(id)` on control `control` (its help string).
+    pub(crate) fn set_string_id(&mut self, control: u32, id: u32) {
+        self.string_ids.insert(control, id);
+    }
+
+    /// Control `control`'s help string id, when its open set one.
+    pub(crate) fn string_id(&self, control: u32) -> Option<u32> {
+        self.string_ids.get(&control).copied()
+    }
+
+    /// `UIRadioButton::Check` on radio button `control`: the checked one unchecked, this one checked -> the event hung
+    /// on its check (`kButtonChecked`: its trigger), when it was not checked already.
+    pub(crate) fn check_radio(&mut self, control: u32) -> Option<u32> {
+        if self.radio == Some(control) {
+            return None;
+        }
+        self.radio = Some(control);
+        self.trigger(control, Trigger::Checked)
+    }
+
+    /// Whether radio button `control` is checked.
+    pub(crate) fn radio_checked(&self, control: u32) -> bool {
+        self.radio == Some(control)
+    }
+
+    /// `UICheckBox::SetChecked(checked)` on check box `control` -> the event hung on its check or uncheck.
+    pub(crate) fn set_checked(&mut self, control: u32, checked: bool) -> Option<u32> {
+        self.checks.insert(control, checked);
+        self.trigger(control, if checked { Trigger::Checked } else { Trigger::Unchecked })
+    }
+
+    /// Whether check box `control` is checked.
+    pub(crate) fn checked(&self, control: u32) -> bool {
+        self.checks.get(&control).copied().unwrap_or(false)
+    }
+
+    /// Tribute button `control`'s pending tribute set.
+    pub(crate) fn set_tribute(&mut self, control: u32, amount: i32) {
+        self.tributes.insert(control, amount);
+    }
+
+    /// Tribute button `control`'s pending tribute (0 before one).
+    pub(crate) fn tribute(&self, control: u32) -> i32 {
+        self.tributes.get(&control).copied().unwrap_or(0)
+    }
+
+    /// The control whose trigger fires the next event (the clicked tribute button).
+    pub(crate) fn set_entity(&mut self, control: u32) {
+        self.entity = Some(control);
+    }
+
+    /// The control whose trigger fired the running event (0 when none: a form's own event).
+    pub(crate) fn entity(&self) -> u32 {
+        self.entity.unwrap_or(0)
+    }
+
+    /// `RemoveAllHotKeys`.
+    pub(crate) fn clear_hot_keys(&mut self) {
+        self.hot_keys.clear();
+    }
+
+    /// `AddHotKey(key, modifier, ..)`: its event fires on the key's press.
+    pub(crate) fn add_hot_key(&mut self, hot_key: HotKey) {
+        self.hot_keys.push(hot_key);
+    }
+
+    /// The event of the first hot key on `key` with `modifier` (DirectInput scan codes; [`HotKey::NO_MODIFIER`]), if
+    /// any.
+    pub(crate) fn hot_key(&self, key: u32, modifier: u32) -> Option<u32> {
+        self.hot_keys.iter().find(|h| h.key == key && h.modifier == modifier).map(|h| h.event)
     }
 
     /// A new map backdrop of `file`, with its decoded picture.
@@ -293,6 +461,10 @@ pub(crate) const fn model_backed(form: u32) -> Option<ScreenId> {
         FORM_CIV_CHOICE => Some(ScreenId::CivChoice),
         FORM_RANDOM_MAP => Some(ScreenId::RandomMap),
         FORM_SETTINGS => Some(ScreenId::Settings),
+        FORM_CHAT_LOG => Some(ScreenId::ChatLog),
+        FORM_CHAT_INPUT => Some(ScreenId::ChatInput),
+        FORM_DIPLOMACY => Some(ScreenId::Diplomacy),
+        FORM_PAUSE_MENU => Some(ScreenId::PauseMenu),
         FORM_CIV_BUILDER => Some(ScreenId::CivBuilder),
         FORM_CIV_NAME => Some(ScreenId::CivName),
         FORM_CIV_SAVE => Some(ScreenId::CivSave),
@@ -311,6 +483,7 @@ pub(crate) fn control_event(screen: ScreenId, control: u32) -> Option<u32> {
         ScreenId::Campaign => super::campaign::control_event(control),
         ScreenId::CustomCampaign => super::custom_campaign::control_event(control),
         ScreenId::CampaignScenario => super::campaign_scenario::control_event(control),
+        ScreenId::ChatLog => super::chat_log::control_event(control),
         ScreenId::ScenarioIntro => super::scenario_intro::control_event(control),
         _ => None,
     }
