@@ -1,17 +1,17 @@
 //! A multi-line edit box with its scroll bar, kept by a screen model rather than a form (`UIEditBox` with
 //! `kEditBoxMultiLine`, its `UIScrollBar` and that bar's `UISlider`): the box's lines as it wraps its text
-//! ([`crate::edit`]'s `SetText`), which of them show, and its bar's thumb ([`crate::slider`] over the bar's layout,
-//! [`crate::scrollbar::layout`]), all from the box's text and its bar's value. A model keeps only those two; this
+//! ([`crate::plat_ui::edit`]'s `SetText`), which of them show, and its bar's thumb ([`crate::plat_ui::slider`] over the bar's layout,
+//! [`crate::plat_ui::scrollbar::layout`]), all from the box's text and its bar's value. A model keeps only those two; this
 //! module derives the rest whenever it is asked, as the box held it.
 //!
 //! The box is the steady one, after its first frame: the constructor leaves the text area's right edge at the bar's
 //! left (`mRectangle.right - kScrollBarWidth`), and the first `CheckScrollBar` (each frame's `CopyData`) moves it in by
 //! the border, where it stays. Its width wraps the text.
 
-use crate::edit::{Edit, EditFields, EditHost, EditState, SCROLL_BAR_WIDTH};
-use crate::rect::{UiPoint, UiRect};
-use crate::slider::{SliderFields, SliderHost};
-use crate::text::Platform;
+use crate::plat_ui::edit::{Edit, EditFields, EditHost, EditState, SCROLL_BAR_WIDTH};
+use crate::plat_ui::rect::{UiPoint, UiRect};
+use crate::plat_ui::slider::{SliderFields, SliderHost};
+use crate::plat_ui::text::Platform;
 
 /// The box as its form row made it: its rectangle (on the form, whole pixels), its border and its font's height
 /// (`GEFont::GetHeight`).
@@ -66,7 +66,7 @@ impl TextBoxGeometry {
         if self.font_height <= 0 {
             return 0;
         }
-        crate::rect::um_floor(height / self.font_height as f32) as u32
+        crate::plat_ui::rect::um_floor(height / self.font_height as f32) as u32
     }
 
     /// The bar as the constructor laid it out (at the text area's top right as the constructor had it, the box's
@@ -74,12 +74,12 @@ impl TextBoxGeometry {
     fn slider(&self, range: u32, value: u32) -> (UiRect, PureSlider) {
         let (r, b) = (self.rect, self.border as f32);
         let at = UiPoint { x: r.right - SCROLL_BAR_WIDTH, y: r.top + b };
-        let layout = crate::scrollbar::layout(at, (r.bottom - b) - (r.top + b), 1);
+        let layout = crate::plat_ui::scrollbar::layout(at, (r.bottom - b) - (r.top + b), 1);
         let mut slider = PureSlider { f: blank_slider(), rect: layout.slider };
-        crate::slider::init(&mut slider.f, &layout.slider, 1);
+        crate::plat_ui::slider::init(&mut slider.f, &layout.slider, 1);
         slider.f.page_size = self.visible().saturating_sub(1);
-        crate::slider::set_range(&mut slider, 0, range);
-        crate::slider::set_current_range_value(&mut slider, value as i32);
+        crate::plat_ui::slider::set_range(&mut slider, 0, range);
+        crate::plat_ui::slider::set_current_range_value(&mut slider, value as i32);
         (layout.rect, slider)
     }
 }
@@ -93,9 +93,10 @@ fn wrap(geometry: &TextBoxGeometry, text: &[u8], measure: &mut dyn FnMut(&[u8]) 
         rect: geometry.rect,
         border: geometry.border,
     };
-    let mut host = PureEdit { s: state, lines: vec![crate::text::empty()], measure, font_height: geometry.font_height };
+    let mut host =
+        PureEdit { s: state, lines: vec![crate::plat_ui::text::empty()], measure, font_height: geometry.font_height };
     let mut edit = Edit::new(&Platform, &mut host);
-    edit.set_text(&crate::text::from_bytes(text));
+    edit.set_text(&crate::plat_ui::text::from_bytes(text));
     edit.finish();
     host.lines
 }
@@ -139,10 +140,10 @@ pub fn scroll(geometry: &TextBoxGeometry, lines: usize, top: u32, input: BarInpu
     match input {
         BarInput::Step(by) => {
             let value = slider.f.current.wrapping_add(by);
-            crate::slider::set_current_range_value(&mut slider, value);
+            crate::plat_ui::slider::set_current_range_value(&mut slider, value);
         }
-        BarInput::DragTo(at) => crate::slider::drag_to(&mut slider, at),
-        BarInput::ReleaseAt(at) => crate::slider::button_up(&mut slider, at),
+        BarInput::DragTo(at) => crate::plat_ui::slider::drag_to(&mut slider, at),
+        BarInput::ReleaseAt(at) => crate::plat_ui::slider::button_up(&mut slider, at),
     }
     slider.f.current.max(0) as u32
 }
@@ -214,7 +215,7 @@ impl EditHost for PureEdit<'_> {
         self.lines.len()
     }
     fn line(&self, i: usize) -> Vec<u8> {
-        self.lines.get(i).cloned().unwrap_or_else(crate::text::empty)
+        self.lines.get(i).cloned().unwrap_or_else(crate::plat_ui::text::empty)
     }
     fn set_line(&mut self, i: usize, text: &[u8]) {
         if let Some(line) = self.lines.get_mut(i) {

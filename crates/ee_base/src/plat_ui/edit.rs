@@ -3,7 +3,7 @@
 //! bookkeeping. The C++ object keeps every member; its lines stay a `std::vector<UWideString>` that the host reads and
 //! writes for Rust ([`EditHost`]), and its scalar members from `mCaretX` on are the pinned record [`EditFields`].
 //!
-//! Text is read only through [`crate::text`] (character stepping, lengths, line ends, spaces, digits), widths come
+//! Text is read only through [`crate::plat_ui::text`] (character stepping, lengths, line ends, spaces, digits), widths come
 //! from the box's own `GEText` through the host. A virtual host call can come back into this module for the same box
 //! (`SetRectangle` calls the virtual `SetLocation`), so [`Edit`] writes its state back before every host call with side
 //! effects and reads it again after.
@@ -12,10 +12,8 @@
 //! drawing index from `SetCaretLocation`) asked `UWideString::CopyString` for 2^32 - k characters, which padded that
 //! many NUL bytes into a small buffer; here it measures nothing (the caret at the text's left edge).
 
-use core::ffi::c_short;
-
-use crate::rect::{um_floor, UiPoint, UiRect};
-use crate::text::{
+use crate::plat_ui::rect::{um_floor, UiPoint, UiRect};
+use crate::plat_ui::text::{
     append, char_len, chars_in_bytes, empty, from_bytes, has_line_end, is_digit_at, is_space_at, masked, offset,
     prefix, starts_with, tail, Mbcs,
 };
@@ -129,6 +127,19 @@ fn idx(v: i32) -> usize {
     v as isize as usize
 }
 
+/// A line and a character offset within it. Both are zero-based.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Position {
+    line: u32,
+    index: u32,
+}
+
+impl Position {
+    pub const fn new(line: u32, index: u32) -> Self {
+        Self { line, index }
+    }
+}
+
 /// One call into the model: the members as of its start, written back by [`Edit::finish`].
 pub struct Edit<'a, M: Mbcs, H: EditHost> {
     pub(crate) m: &'a M,
@@ -167,7 +178,7 @@ impl<'a, M: Mbcs, H: EditHost> Edit<'a, M, H> {
     }
 
     /// `mLines[i].GetLength()`.
-    pub(crate) fn len(&self, i: u32) -> u32 {
+    pub fn len(&self, i: u32) -> u32 {
         char_len(self.m, &self.line(i)) as u32
     }
 
@@ -459,7 +470,7 @@ impl<'a, M: Mbcs, H: EditHost> Edit<'a, M, H> {
         let (end_index, end_line) = (self.s.f.caret_index, self.s.f.caret_line);
         self.s.f.caret_index = index;
         self.s.f.caret_line = line;
-        self.delete_range(index as u32, line, end_index as u32, end_line);
+        self.delete_range(Position::new(line, index as u32), Position::new(end_line, end_index as u32));
     }
 
     /// `DeleteLine`.
@@ -485,19 +496,15 @@ impl<'a, M: Mbcs, H: EditHost> Edit<'a, M, H> {
         self.set_dirty();
     }
 
-    /// The selection as (start index, start line, end index, end line), caret and anchor in text order.
-    fn selection(&self) -> (u32, u32, u32, u32) {
+    /// The caret and the anchor in text order. Compare signed offsets before conversion.
+    fn selection(&self) -> (Position, Position) {
         let f = &self.s.f;
-        if f.caret_line == f.selection_start_line {
-            if f.caret_index < f.selection_start_index {
-                (f.caret_index as u32, f.caret_line, f.selection_start_index as u32, f.caret_line)
-            } else {
-                (f.selection_start_index as u32, f.caret_line, f.caret_index as u32, f.caret_line)
-            }
-        } else if f.caret_line < f.selection_start_line {
-            (f.caret_index as u32, f.caret_line, f.selection_start_index as u32, f.selection_start_line)
+        let caret = Position::new(f.caret_line, f.caret_index as u32);
+        let anchor = Position::new(f.selection_start_line, f.selection_start_index as u32);
+        if (f.caret_line, f.caret_index) < (f.selection_start_line, f.selection_start_index) {
+            (caret, anchor)
         } else {
-            (f.selection_start_index as u32, f.selection_start_line, f.caret_index as u32, f.caret_line)
+            (anchor, caret)
         }
     }
 
@@ -508,15 +515,16 @@ impl<'a, M: Mbcs, H: EditHost> Edit<'a, M, H> {
         }
         self.s.f.is_text_selected = false;
         self.s.f.selecting = false;
-        let (si, sl, ei, el) = self.selection();
-        self.delete_range(si, sl, ei, el);
+        let (start, end) = self.selection();
+        self.delete_range(start, end);
     }
 
     /// `DeleteText(start index, start line, end index, end line)`: deletes, re-wraps the following lines and puts the
     /// caret at the start of the gap.
-    pub fn delete_range(&mut self, start_index: u32, start_line: u32, end_index: u32, end_line: u32) {
+    pub fn delete_range(&mut self, start: Position, end: Position) {
+        let Position { line: end_line, index: end_index } = end;
         let m = self.m;
-        let (mut si, mut sl) = (start_index, start_line);
+        let (mut si, mut sl) = (start.index, start.line);
         let first = self.line(sl);
         if sl == end_line {
             let mut s = prefix(m, &first, si as usize);
@@ -602,12 +610,14 @@ impl<'a, M: Mbcs, H: EditHost> Edit<'a, M, H> {
         if !self.s.f.is_text_selected {
             return None;
         }
-        let (si, sl, ei, el) = self.selection();
-        Some(self.text(sl, el, si, ei))
+        let (start, end) = self.selection();
+        Some(self.text(start, end))
     }
 
     /// `GetText(start line, end line, start index, end index)`.
-    pub fn text(&self, start_line: u32, end_line: u32, start_index: u32, end_index: u32) -> Vec<u8> {
+    pub fn text(&self, start: Position, end: Position) -> Vec<u8> {
+        let Position { line: start_line, index: start_index } = start;
+        let Position { line: end_line, index: end_index } = end;
         let m = self.m;
         let first = self.line(start_line);
         if start_line == end_line {
@@ -773,12 +783,14 @@ impl<'a, M: Mbcs, H: EditHost> Edit<'a, M, H> {
     pub fn select_all(&mut self) {
         if !self.s.f.ime_active && self.h.line_count() > 0 {
             let last = self.last_line() as u32;
-            self.select(0, self.len(last), 0, last);
+            self.select(Position::default(), Position::new(last, self.len(last)));
         }
     }
 
     /// `SelectText(caret index, anchor index, caret line, anchor line)`.
-    pub fn select(&mut self, caret_index: u32, start_index: u32, caret_line: u32, start_line: u32) {
+    pub fn select(&mut self, caret: Position, start: Position) {
+        let Position { line: caret_line, index: caret_index } = caret;
+        let Position { line: start_line, index: start_index } = start;
         if self.s.f.ime_active {
             return;
         }
@@ -899,7 +911,7 @@ impl<'a, M: Mbcs, H: EditHost> Edit<'a, M, H> {
     }
 
     /// `UpdateTranslatedKey`'s typing: `key` `repeat` times at the caret, or into the composition.
-    pub fn type_key(&mut self, key: &[u8], repeat: c_short) {
+    pub fn type_key(&mut self, key: &[u8], repeat: i16) {
         for _ in 0..repeat.max(0) {
             if !self.s.f.ime_active {
                 self.add_char(key);

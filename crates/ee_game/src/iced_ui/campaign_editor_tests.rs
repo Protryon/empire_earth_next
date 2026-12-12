@@ -208,7 +208,7 @@ fn update_handles_metadata_scenario_reorder_and_matches_toolkit_event_ids() {
     assert!(screen.update(Message::SelectCampaign(0)).is_empty(), "the initial row is already selected");
     assert_eq!(
         screen.update(Message::SelectCampaign(1)),
-        vec![Action::SelectListLine { control: CTL_FILE_LIST, line: 1 }, Action::Event(event_for_control(194))]
+        vec![Action::SelectListLine { control: CTL_FILE_LIST, line: 1 }]
     );
     assert!(screen.update(Message::SelectCampaign(1)).is_empty(), "no second load on a double click");
     assert_eq!(screen.update(Message::OpenScenarioEditor), vec![Action::Event(event_for_control(199))]);

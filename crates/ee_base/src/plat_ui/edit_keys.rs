@@ -1,7 +1,7 @@
 //! `UIEditBox`'s key dispatch (`User Interface/UIEditBox.cpp`): `UpdateKeyboard`'s repeat (a 500 ms delay, then
 //! 50 ms steps), `ProcessInput` and its Shift and Ctrl halves (which keys move, select, delete, cut, copy, paste,
 //! clear a line, scroll or fire Enter), the clipboard's `Cut`/`Copy`/`Paste`, `AddIMEResultString`'s typing of an
-//! IME result, and `MouseMove`'s drag selection with its auto-scroll. The text model they call is [`crate::edit`]'s.
+//! IME result, and `MouseMove`'s drag selection with its auto-scroll. The text model they call is [`crate::plat_ui::edit`]'s.
 //!
 //! Every key is a host question ([`EditKey`]): the C++ keeps `UIControl`'s key predicates (`DeleteKeyPressed` reads
 //! the keypad's Del when Num Lock is off, `CutKeyPressed` is Ctrl+X or Shift+Del, ...) and the input system's
@@ -13,9 +13,9 @@
 //! Game text is UTF-8 (decision D6): the caret moves and deletes by the model's whole characters, and an IME result
 //! is typed a whole character at a time.
 
-use crate::edit::{Edit, EditHost, ERROR_OK, TRIGGER_ENTER_PRESSED};
-use crate::rect::UiPoint;
-use crate::text::{empty, Mbcs};
+use crate::plat_ui::edit::{Edit, EditHost, ERROR_OK, TRIGGER_ENTER_PRESSED};
+use crate::plat_ui::rect::UiPoint;
+use crate::plat_ui::text::{empty, Mbcs};
 
 /// What the dispatch asks of the keyboard, as `UIEditBox.cpp` asked it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

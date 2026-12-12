@@ -4,12 +4,17 @@
 
 pub mod blank_glyphs;
 pub mod control;
+pub mod edit;
+pub mod edit_keys;
 pub mod event;
 pub mod font;
 pub mod keys;
 pub mod label_fit;
 pub mod rect;
+pub mod scrollbar;
+pub mod slider;
 pub mod text;
+pub mod text_box;
 pub mod ttf;
 pub mod window;
 pub mod wrap;
