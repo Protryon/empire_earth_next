@@ -1592,3 +1592,22 @@ Decided by the owner on 2026-12-10 (recorded by `p3-0`). They override the secti
     view's input (`render_object.rs` SelectUnits from control 28), so form 11 cannot simply go: the first step is a
     HUD model the writers fill beside the controls, read by `LiveHudHost`, one view kind at a time. `EE_GX_STATS` was
     not measured.
+- 2026-12-11, `p3-3b` (P3-3 step 5, the HUD, first round; branch `p3-3b`, not merged; handed off):
+  - **Chat log: a press outside closes it again.** The view takes the presses under the dialog and keeps the form's
+    rectangle opaque; an outside press sends `CL_CLOSE` (what `CL_MOUSE_PRESSED` did).
+  - **The manager skips a covered top form's mouse pass** (`ee_ui` `EeUiManager::set_top_covered`, kept by the
+    screen stack on each push, pop and pump pass). The HUD's help-strip stopgap is removed.
+  - **The HUD model** (`iced_ui/hud_model.rs`, on the mailbox): holds the status box's side channel (bars' icons and
+    colours, improvement icons) and the icon bar snapshot. Every other HUD view kind is still read from form 11.
+  - **Not done, parked on `p3-3b-hud-model-wip` (not merge quality):** labels, bars and the command buttons'/
+    portrait's faces read from the model, the writers hooked (`hud_label_written`, `hud_bar_written`,
+    `hud_button_written`), seeded at the HUD's open, with a temporary model-vs-control cross-check
+    (`EE_HUD_MODEL_CHECK`) and `TRACE` tracing to remove. It fails: the hooks key by the control's `mIndex`, which for
+    most form-11 labels is not its form index (5 of 116 writes matched in a tour), so the model's labels freeze at
+    the seed; the help strip and constructor texts are written inside ee_ui. One cross-check tour hung (no frame
+    after the HUD opened); not reproduced without the cross-check, cause not found.
+  - Remaining HUD inventory (all read from form 11 by `LiveHudHost`): labels, visibility with entity groups, rects,
+    pressed, the bars' values and value labels and enabled flag, the command buttons' icons, dither and queue counts,
+    the portrait's icon and progress, help ids and the help strip, the minimap, covering rects, background states;
+    clicks are synthesized mouse slots (`hud::Action::TriggerControl`, `Minimap`, `UnitIconClick`); then the world
+    view (`ro_views.rs`, `render_object.rs` control 28). render_compare's `ui-world2d` box select not looked at.
