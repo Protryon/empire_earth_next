@@ -374,7 +374,7 @@ pub(crate) fn editor_selection_box() -> Option<ee_base::math::types::GeRectangle
 
 /// The editor can be scaled after construction. Help popups and the minimap use the same live bounds.
 pub(crate) fn editor_bounds() -> Option<ee_base::plat_ui::rect::UiRect> {
-    ee_ui::direct::form_rect(crate::screens::ui_objects::editor_form())
+    super::world_form::get(super::ui_objects::editor_form()).map(|form| form.rectangle())
 }
 
 pub(crate) fn editor_snapshot() -> EditorModel {
@@ -439,38 +439,55 @@ pub(crate) fn update_brush(edit: impl FnOnce(&mut EditorBrush)) {
     update_model(crate::screens::ui_objects::editor_form() as usize, |model| edit(&mut model.brush));
 }
 
-/// Dispatch editor lifecycle and input directly. Return None for base form hooks.
-/// Leave the registry unlocked because updates can reenter through tab callbacks.
-pub(crate) fn editor_slot(form: *mut c_void, slot: ee_ui::formobj::EeUiFormSlot) -> Option<isize> {
-    use ee_ui::formobj::EeUiFormSlot as S;
-    let key = form as usize;
-    if slot == S::Destroy {
-        let object = editors().remove(&key)?;
-        // SAFETY: removal transfers sole ownership of the registered form to this call.
-        unsafe { ee_screens_sefm_free(object as *mut EeScreensSeForm) };
-        return Some(0);
-    }
-    let object = editors().get(&key).copied()?;
-    // SAFETY: lifecycle and input hooks run synchronously on the owning UI thread.
+/// Input and lifecycle callbacks can reenter the registry when a tab changes.
+/// Release its lock before calling the editor on its owning UI thread.
+fn with_live_editor<T>(form: *mut c_void, callback: impl FnOnce(&EditorForm) -> T) -> Option<T> {
+    let object = editors().get(&(form as usize)).copied()?;
+    // SAFETY: the UI thread owns the registered editor through this synchronous callback.
     let editor = unsafe { &(*(object as *const EeScreensSeForm)).0 };
-    match slot {
-        S::Open => editor.open(&mut Host),
-        S::Close => super::editor_sefmx::close(&mut super::editor_sefmx::cpp, key),
-        S::CopyData => {
-            editor.copy_data(&mut Host);
-            return Some(super::editor_sefmx_direct::copy_data(form) as isize);
-        }
-        S::UpdateKeyboard if editor.update_keyboard(&mut Host) => {
+    Some(callback(editor))
+}
+
+pub(crate) fn update_keyboard(form: *mut c_void) {
+    with_live_editor(form, |editor| {
+        if editor.update_keyboard(&mut Host) {
             super::hud_shortcuts::live::Owner::Editor(editor).dispatch();
         }
-        S::UpdateMouse if editor.update_mouse(&mut Host) => {
+    });
+}
+
+pub(crate) fn update_mouse(form: *mut c_void) {
+    with_live_editor(form, |editor| {
+        if editor.update_mouse(&mut Host) {
             super::camera_ffi::pointer(super::camera::View::Editor);
         }
-        // The tab consumed the input or editor updates are suspended.
-        S::UpdateKeyboard | S::UpdateMouse => {}
-        _ => return None,
+    });
+}
+
+/// The shared world form handles activation and deactivation.
+pub(crate) fn editor_slot(form: *mut c_void, slot: super::world_form::Slot) -> Option<isize> {
+    use super::world_form::Slot;
+    match slot {
+        Slot::Activate | Slot::Deactivate => None,
+        Slot::Destroy => {
+            let object = editors().remove(&(form as usize))?;
+            // SAFETY: removal transfers sole ownership of the registered form to this call.
+            unsafe { ee_screens_sefm_free(object as *mut EeScreensSeForm) };
+            Some(0)
+        }
+        Slot::Open => with_live_editor(form, |editor| {
+            editor.open(&mut Host);
+            0
+        }),
+        Slot::Close => with_live_editor(form, |editor| {
+            super::editor_sefmx::close(&mut super::editor_sefmx::cpp, editor.shell());
+            0
+        }),
+        Slot::CopyData => with_live_editor(form, |editor| {
+            editor.copy_data(&mut Host);
+            super::editor_sefmx_direct::copy_data(form) as isize
+        }),
     }
-    Some(0)
 }
 
 /// The destructor: the events released and the controls deleted (the original's order), the object freed.
