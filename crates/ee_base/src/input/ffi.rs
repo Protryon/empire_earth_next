@@ -152,6 +152,11 @@ fn keyboard_entity(active: bool, index: u32) -> (Option<&'static EeInputEntity>,
     (present.then(|| &KEY_ENTITIES[index as usize]), result)
 }
 
+/// An entity descriptor in the static keyboard table. Reads still use the currently active device.
+pub fn keyboard_key(scan: super::hotkey::ScanCode) -> Option<&'static EeInputEntity> {
+    keyboard_entity(!super::system::system_keyboard().is_null(), scan.0).0
+}
+
 pub(super) fn binding(scan: super::hotkey::ScanCode) -> (usize, i32) {
     let (entity, result) = keyboard_entity(!super::system::system_keyboard().is_null(), scan.0);
     (entity.map_or(0, |e| ptr::from_ref(e).addr()), result)
@@ -217,10 +222,20 @@ pub fn ee_input_mouse_destroy(_m: *const EeInputMouse) {
 /// # Safety
 /// `out` is valid.
 pub unsafe fn ee_input_mouse_entity(m: *const EeInputMouse, index: u32, out: *mut *const EeInputEntity) -> i32 {
-    let live = !m.is_null() && mouse_lock().is_some();
-    let (result, present) = if live { Mouse::entity(index) } else { (ERROR_BEYOND_END, false) };
-    *out = if present { &MOUSE_ENTITIES[index as usize] } else { ptr::null() };
+    let (entity, result) = mouse_entity(!m.is_null(), index);
+    *out = entity.map_or(ptr::null(), ptr::from_ref);
     result
+}
+
+fn mouse_entity(active: bool, index: u32) -> (Option<&'static EeInputEntity>, i32) {
+    let live = active && mouse_lock().is_some();
+    let (result, present) = if live { Mouse::entity(index) } else { (ERROR_BEYOND_END, false) };
+    (present.then(|| &MOUSE_ENTITIES[index as usize]), result)
+}
+
+/// The live mouse's logical entity handle, or zero if the button is unavailable.
+pub fn mouse_binding(index: u32) -> usize {
+    mouse_entity(!super::system::system_mouse().is_null(), index).0.map_or(0, |e| ptr::from_ref(e).addr())
 }
 
 /// `GetShouldUpdate`: events were read, a button changed or the mouse moved.
@@ -312,7 +327,11 @@ pub(super) fn key_value(handle: usize) -> i32 {
 
 /// `GetNormalizedValue`: a key or button 0x7fff held; an axis its motion over its granularity (the wheel in notches).
 pub fn ee_input_entity_normalized_value(e: *const EeInputEntity) -> i32 {
-    read(e.addr(), |k, i| k.normalized_value(i), |m, i| m.normalized_value(i))
+    normalized_value(e.addr())
+}
+
+pub(super) fn normalized_value(handle: usize) -> i32 {
+    read(handle, |k, i| k.normalized_value(i), |m, i| m.normalized_value(i))
 }
 
 /// `JustPressed`: pressed since the last refresh.
