@@ -357,7 +357,7 @@ pub fn work() {
         ee_won_lobby::lanview::internet_init_failed(),
         ee_won_lobby::lanview::on_login_screen(),
     );
-    let dialog = won_dialog_kind_name(ee_won_lobby::lanview::active_dialog().map(|d| d.kind));
+    let dialog = won_dialog_kind_name(ee_won_lobby::lanview::active_dialog_kind());
     text.push_str(&format!("wonstate subview {subview} dialog {dialog}\n"));
     // the Direct Connect list's games (the same in both runs): "wondirect <n> <name>|..."
     let direct: Vec<String> =

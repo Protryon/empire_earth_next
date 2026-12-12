@@ -42,7 +42,7 @@ pub(super) struct LobbyState {
     /// an active `lobbyops.rs` / `logicshell.rs` modal dialog (`MessageBox`, `YesNo`, `RunOpWithStatus*`,
     /// `AddFriend`, `Password`) is up for `WonDialogs`
     pub iced_dialog: bool,
-    /// An input prompt owned by the lobby model. It has no underlying toolkit window.
+    /// A prompt owned by the lobby model. It has no underlying toolkit window.
     pub model_dialog: bool,
     /// an active `AccountLogic` modal dialog (`TOUDialog`, `CreditsDialog`) rendered inside `WonInternet`
     pub internet_dialog: bool,
@@ -68,7 +68,7 @@ pub(super) fn choose_stack(state: Option<LobbyState>, enabled: impl Fn(ScreenId)
     } else {
         None
     };
-    if state.internet_dialog && enabled(ScreenId::WonInternet) {
+    if state.internet_dialog && (state.model_dialog || enabled(ScreenId::WonInternet)) {
         return Some(vec![ScreenId::WonInternet]);
     }
     if state.model_dialog || (state.iced_dialog && enabled(ScreenId::WonDialogs)) {
@@ -142,6 +142,8 @@ mod tests {
         use ee_iced::events::*;
         let s = LobbyState { model_dialog: true, lan: true, ..Default::default() };
         assert_eq!(choose_stack(Some(s), |_| false), Some(vec![ScreenId::WonDialogs]));
+        let terms = LobbyState { model_dialog: true, internet_dialog: true, ..Default::default() };
+        assert_eq!(choose_stack(Some(terms), |_| false), Some(vec![ScreenId::WonInternet]));
         let covered = LobbyState { modal: true, ..s };
         assert_eq!(
             choose_stack(Some(covered), only(ScreenId::LanLobby)),
