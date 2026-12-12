@@ -69,19 +69,6 @@ pub const EE_SCREENS_SEMPX_FILE_ENTRIES: u32 = 28;
 /// The paint area (`new EEUIShellControl(EE_SCREENS_SK_PAINT_ELEVATION, {the scroll action p2}, kSEElevationPaint,
 /// 1024 x 606 at the top left, form, i0, 0)`).
 pub const EE_SCREENS_SEELX_NEW_PAINT: u32 = 0;
-/// The elevation slider (`new EEUIShellSlider(EE_SCREENS_SK_ELEVATION_SLIDER, {}, kSEElevationElevationSlider, 20 x
-/// (unsigned long)f2 at (f0, f1), 1, form, i0, 2)`), the strength slider (`new UISlider(kSEElevationStrengthSlider,
-/// 20 x f2 at (f0, f1), 1, form, i0, 2)`); the slider p0's `SetRange(0, i0)`, `GetMaxRange()`,
-/// `SetCurrentRangeValue(i0)`, `GetCurrentRangeValue()`, `SetPageSize(1)`.
-pub const EE_SCREENS_SEELX_NEW_ELEVATION_SLIDER: u32 = 1;
-pub const EE_SCREENS_SEELX_NEW_STRENGTH_SLIDER: u32 = 2;
-pub const EE_SCREENS_SEELX_SLIDER_RANGE: u32 = 3;
-pub const EE_SCREENS_SEELX_SLIDER_MAX: u32 = 4;
-pub const EE_SCREENS_SEELX_SLIDER_SET: u32 = 5;
-pub const EE_SCREENS_SEELX_SLIDER_VALUE: u32 = 6;
-pub const EE_SCREENS_SEELX_SLIDER_PAGE: u32 = 7;
-/// `new UIESliderChange(p2, -4.0f, 0x28)` (an event).
-pub const EE_SCREENS_SEELX_NEW_SLIDER_CHANGE: u32 = 8;
 /// `gMouse->mPosition`'s x, y into f0; the form p0 is its manager's current form.
 pub const EE_SCREENS_SEELX_MOUSE_X: u32 = 9;
 pub const EE_SCREENS_SEELX_MOUSE_Y: u32 = 10;
@@ -99,8 +86,6 @@ pub const EE_SCREENS_SEELX_POINT_Y: u32 = 17;
 pub const EE_SCREENS_SEELX_TILE: u32 = 18;
 pub const EE_SCREENS_SEELX_TILE_X: u32 = 19;
 pub const EE_SCREENS_SEELX_TILE_Y: u32 = 20;
-/// The screen font's height.
-pub const EE_SCREENS_SEELX_FONT_HEIGHT: u32 = 21;
 
 // ---- the upgrade panel's statements (`ee_screenscpp_seupx`; p0 the box or a control, p1 the form or a control, p2
 // the layout or a control; i0 the id, i1 the index, i2 a row; f a rectangle; made objects answer their handles)
@@ -195,18 +180,16 @@ pub const EE_SCREENS_SEEX_COMBO_APPEND: u32 = 13;
 /// `EEEpochCount()`.
 pub const EE_SCREENS_SEEX_EPOCH_COUNT: u32 = 14;
 
-/// `TABSX_IDS_CREATE_MAP`, `TABSX_IDS_SAVE_SCENARIO_BEFORE_EXITING`; the map tab's yellow; the sliders' grey;
-/// `kControlTriggerSelectionChanged`, `kControlTriggerRangeChanged`; the trigger tab's sub-screens
+/// `TABSX_IDS_CREATE_MAP`, `TABSX_IDS_SAVE_SCENARIO_BEFORE_EXITING`; the map tab's yellow;
+/// `kControlTriggerSelectionChanged`; the trigger tab's sub-screens
 /// (`kSETriggerScreen*`); the editor's tab groups (`kEditorTab*`).
 const TABSX_IDS_CREATE_MAP: i32 = 20012;
 const TABSX_IDS_SAVE_SCENARIO_BEFORE_EXITING: i32 = 10014;
 const TABSX_YELLOW: [f32; 4] = [254.0 / 255.0, 247.0 / 255.0, 32.0 / 255.0, 0.0];
 const TABSX_WHITE: [f32; 4] = [1.0, 1.0, 1.0, 0.0];
 const TABSX_BLACK: [f32; 4] = [0.0, 0.0, 0.0, 0.0];
-const TABSX_GREY: [f32; 4] = [0.2, 0.2, 0.2, 0.0];
 const TABSX_BLUE: [f32; 4] = [0.0, 0.0, 1.0, 0.0];
 const TABSX_TRIGGER_SELECTION: i32 = 0x3eb;
-const TABSX_TRIGGER_RANGE: i32 = 0x3e8;
 const TABSX_SCREEN_TRIGGER: u32 = 0;
 const TABSX_SCREEN_CONDITION: u32 = 1;
 const TABSX_SCREEN_EFFECT: u32 = 2;
@@ -392,14 +375,6 @@ pub unsafe fn seel(x: &mut Sefmx, y: &mut Sefmx, op: u32, p: [usize; 3], i: &[i3
     let ff = *f;
     let none = [0.0f32; 4];
     let at = |k: i32| [k, 0, 0, 0];
-    let slider = |x: &mut Sefmx, y: &mut Sefmx, t: usize, range: i32, below: i32| {
-        st(y, EE_SCREENS_SEELX_SLIDER_RANGE, [t, form, 0], at(range), none);
-        let max = on(y, EE_SCREENS_SEELX_SLIDER_MAX, t, form);
-        st(y, EE_SCREENS_SEELX_SLIDER_SET, [t, form, 0], at((max as i32).wrapping_sub(below as i32) as i32), none);
-        on(y, EE_SCREENS_SEELX_SLIDER_PAGE, t, form);
-        st(x, EE_SCREENS_SEFMX_BG_COLOR, [t, form, 0], [0; 4], TABSX_GREY);
-        st(x, EE_SCREENS_SEFMX_BG_OPACITY, [t, form, 0], [0; 4], [0.4, 0.0, 0.0, 0.0]);
-    };
     match op {
         EE_SCREENS_SEEL_OP_PAINT => unsafe {
             let t = mk(y, EE_SCREENS_SEELX_NEW_PAINT, [0, form, p2], at(ii[0]), none);
@@ -407,32 +382,6 @@ pub unsafe fn seel(x: &mut Sefmx, y: &mut Sefmx, op: u32, p: [usize; 3], i: &[i3
             put(out, t);
             0
         },
-        EE_SCREENS_SEEL_OP_ELEVATION_SLIDER => unsafe {
-            let t = mk(y, EE_SCREENS_SEELX_NEW_ELEVATION_SLIDER, [0, form, 0], at(ii[0]), ff);
-            slider(x, y, t, 0x40, 0x18);
-            put(out, t);
-            let max = on(y, EE_SCREENS_SEELX_SLIDER_MAX, t, form) as i32;
-            let value = on(y, EE_SCREENS_SEELX_SLIDER_VALUE, t, form) as i32;
-            max.wrapping_sub(value).wrapping_sub(0x18) as i32
-        },
-        EE_SCREENS_SEEL_OP_STRENGTH_SLIDER => unsafe {
-            let t = mk(y, EE_SCREENS_SEELX_NEW_STRENGTH_SLIDER, [0, form, 0], at(ii[0]), ff);
-            slider(x, y, t, 0x10, 6);
-            let e = mk(y, EE_SCREENS_SEELX_NEW_SLIDER_CHANGE, [0, 0, p2], [0; 4], none);
-            st(x, EE_SCREENS_SEFMX_SET_TRIGGER, [t, form, e], at(TABSX_TRIGGER_RANGE), none);
-            on(x, EE_SCREENS_SEFMX_EVENT_RELEASE, e, form);
-            put(out, t);
-            0
-        },
-        EE_SCREENS_SEEL_OP_FONT_HEIGHT => on(y, EE_SCREENS_SEELX_FONT_HEIGHT, 0, 0),
-        EE_SCREENS_SEEL_OP_ADD => {
-            if ii[0] != 0 {
-                on(x, EE_SCREENS_SEFMX_HIDE, out, form);
-            } else {
-                st(x, EE_SCREENS_SEFMX_ADD_CONTROL, [out, form, 0], at(2), none);
-            }
-            0
-        }
         EE_SCREENS_SEEL_OP_MOUSE => {
             f[0] = fl(y, EE_SCREENS_SEELX_MOUSE_X, [0; 3], [0; 4]);
             f[1] = fl(y, EE_SCREENS_SEELX_MOUSE_Y, [0; 3], [0; 4]);
@@ -1010,31 +959,12 @@ pub fn sempx(op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [f32; 4]) -> i32 
 #[cfg(not(test))]
 static SEELX_PICK: std::sync::Mutex<(f32, f32, i32, i32)> = std::sync::Mutex::new((0.0, 0.0, 0, 0));
 
-/// The elevation tab's statements (once EEUIFSEElevation.cpp's `ee_screenscpp_seelx`): the sliders' range and value
-/// on the toolkit's Rust objects, the current form, the view's test, the brush group's highlight, the ground and
-/// tile picks (gamecpp utilities.rs); the controls made in C++, the mouse and the font are the form host's
-/// (`EE_SCREENS_SEFMX_SEELX` plus the op).
+/// Elevation and terrain share the game view's ground and tile picks, mouse and brush highlight.
 #[cfg(not(test))]
 pub fn seelx(op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [f32; 4]) -> i32 {
     use ee_ui::direct;
-    use ee_ui::sliderobj::EeUiSliderCall as S;
-    let slider = |call: S, a: isize| direct::slider_call(p[0] as direct::Cpp, call, a, 0).unwrap_or(0);
     let pick = || *SEELX_PICK.lock().unwrap_or_else(|e| e.into_inner());
     match op {
-        EE_SCREENS_SEELX_SLIDER_RANGE => {
-            direct::slider_call(p[0] as direct::Cpp, S::SetRange, 0, i[0] as u32 as isize);
-            0
-        }
-        EE_SCREENS_SEELX_SLIDER_MAX => slider(S::MaxRange, 0) as i32 as i32,
-        EE_SCREENS_SEELX_SLIDER_SET => {
-            slider(S::SetCurrentRangeValue, i[0] as u32 as isize);
-            0
-        }
-        EE_SCREENS_SEELX_SLIDER_VALUE => slider(S::CurrentRangeValue, 0) as i32 as i32,
-        EE_SCREENS_SEELX_SLIDER_PAGE => {
-            slider(S::SetPageSize, 1);
-            0
-        }
         EE_SCREENS_SEELX_IS_CURRENT => {
             let form = p[0] as direct::Cpp;
             let current = direct::manager_call(

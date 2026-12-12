@@ -194,6 +194,12 @@ const SE_SHOWN: u32 = 1;
 
 /// The editor's C++ objects, one call each.
 pub trait SeHost {
+    /// The original form host updates the controls in order. A model-backed host
+    /// selects the tool directly and derives visibility and label text from it.
+    fn select_elevation_tool(&mut self) {
+        elevation_tool(self);
+    }
+
     fn call(&mut self, op: u32, a: u32, b: u32) -> u32;
     /// A text (`EE_SCREENS_SE_TEXT_*`).
     fn text(&mut self, which: u32, arg: u32) -> Vec<u8>;
@@ -298,7 +304,7 @@ pub fn dispatch(h: &mut dyn SeHost, event: u32) -> Option<i32> {
         EE_SCREENS_SE_LOAD_TRIGGERS_ONLY => {
             h.call(EE_SCREENS_SE_OP_LOAD_TRIGGERS, 0, 0);
         }
-        EE_SCREENS_SE_ELEVATION_TOOL => elevation_tool(h),
+        EE_SCREENS_SE_ELEVATION_TOOL => h.select_elevation_tool(),
         EE_SCREENS_SE_DISPLAY_EPOCH => {
             h.call(EE_SCREENS_SE_OP_PLAYER_REBUILD_TECH, 0, 0);
         }
@@ -345,7 +351,7 @@ pub fn dispatch(h: &mut dyn SeHost, event: u32) -> Option<i32> {
 /// The elevation tab's tool radios: raise shows the elevation slider, lower the strength slider (each with the
 /// titles and the value label, the value 40 less the elevation, or 40 less four times the strength); level hides
 /// them all.
-fn elevation_tool(h: &mut dyn SeHost) {
+fn elevation_tool(h: &mut (impl SeHost + ?Sized)) {
     const TITLES: [u32; 3] = [SE_ELEVATION_TITLE, SE_ELEVATION_STRENGTH_TITLE, SE_ELEVATION_STRENGTH_LABEL];
     let value = match h.call(EE_SCREENS_SE_OP_ENTITY_ID, 0, 0) {
         SE_ELEVATION_RAISE => {

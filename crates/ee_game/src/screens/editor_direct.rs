@@ -523,13 +523,6 @@ pub fn se(form: Cpp, entity: Cpp, op: u32, a: u32, b: u32) -> Option<u32> {
             }
             0
         }
-        EE_SCREENS_SE_OP_RANGE => {
-            direct::slider_call(by_id(a), EeUiSliderCall::CurrentRangeValue, 0, 0).unwrap_or(0) as i32 as u32
-        }
-        EE_SCREENS_SE_OP_LABEL_NUMBER => {
-            label_set_long(by_id(a), b as i32 as i32);
-            0
-        }
         EE_SCREENS_SE_OP_EDIT_LINES => direct::edit_call(entity, EeUiEditCall::LineCount, 0, 0).unwrap_or(0) as u32,
         _ => return None,
     })

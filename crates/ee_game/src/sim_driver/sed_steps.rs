@@ -318,9 +318,7 @@ pub fn step(w: &[String]) -> Step {
                 "hills" => ElevationTool::Cliffs,
                 _ => ElevationTool::CliffPaths,
             };
-            // This step creates the paint action immediately, before the queued screen event runs.
             x::select_elevation_tool(tool);
-            h(O::RadioCheck, x::control_by_id(i64::from(tool.control_id())), &[]);
             let a = h(O::PaintNew, 0, &[PAINT_ELEVATION, l(2) as i8 as i64, 0]) as usize;
             paint(a, [l(3), l(4), l(5), l(6)]);
         }),
@@ -716,6 +714,12 @@ pub fn step(w: &[String]) -> Step {
             // combo|slider ID VALUE | radio ID: an editor control by id: a combo box's line picked and its
             // selection-changed event processed, a slider moved and its range-changed event processed, a radio
             // checked (it fires unless it was checked)
+            use crate::screens::editor_elevation::ElevationRow;
+            match (c, x::elevation_row(w1)) {
+                ("radio", Some(ElevationRow::Radio(tool))) => return x::select_elevation_tool(tool),
+                ("slider", Some(ElevationRow::Slider(tool))) => return x::set_elevation(tool, l(2)),
+                _ => {}
+            }
             if c == "radio" {
                 if let Some(crate::screens::editor_brush::BrushRow::Preset(size)) = x::brush_row(w1) {
                     x::select_brush(size);
@@ -739,6 +743,16 @@ pub fn step(w: &[String]) -> Step {
         "controls" => Box::new(|out: &mut Vec<String>| {
             // controls ID...: editor controls' display modes (and a label's first line)
             for word in &w[1..] {
+                if let Some(row) = x::elevation_row(word) {
+                    use crate::screens::editor_elevation::ElevationRow;
+                    let state = x::editor_snapshot().elevation;
+                    let mut line = format!("  {word} mode={}", u8::from(row.visible(state.tool)));
+                    if matches!(row, ElevationRow::Terrain | ElevationRow::Elevation | ElevationRow::Value) {
+                        line += &format!(" '{}'", row.text(state, d::editor_string));
+                    }
+                    out.push(line);
+                    continue;
+                }
                 if let Some(row) = x::brush_row(word) {
                     let mut line = format!("  {word} mode=1");
                     if row == crate::screens::editor_brush::BrushRow::Header {

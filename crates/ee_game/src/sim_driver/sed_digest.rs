@@ -791,6 +791,49 @@ pub(crate) fn brush_label(row: crate::screens::editor_brush::BrushRow) -> &'stat
     ee_base::util::strings::resource_string(row.string() as u16).unwrap_or_default()
 }
 
+pub(crate) fn editor_string(id: u32) -> String {
+    ee_base::util::strings::resource_string(id as u16).unwrap_or_default().to_owned()
+}
+
+/// The form query exposes logical controls in design coordinates, including the hidden slider.
+pub(crate) fn elevation_control(
+    index: u32,
+    row: crate::screens::editor_elevation::ElevationRow,
+    group: &str,
+    state: crate::screens::editor_elevation::ElevationState,
+    text: &str,
+) -> String {
+    use crate::screens::editor_elevation::{ElevationRow, ElevationTool};
+    let [x, y, w, h] = row.bounds();
+    let rect = rect_text([x, y, x + w - 1.0, y + h - 1.0]);
+    let fg = colour(
+        crate::screens::editor_seunx::sepl_color(crate::screens::editor_players::EE_SCREENS_SEPL_FG)
+            .unwrap_or_default(),
+    );
+    let label = |height: u32| format!(" fg={fg} tr=1 fh={height} '' lines=1 '{text}'");
+    let (kind, style, details) = match row {
+        ElevationRow::Radio(tool) => (
+            "UIRadioButton",
+            "0,0,0,0 b=0",
+            format!(" k={}{} btn fg=none e1=EEScreenEvent", u8::from(tool == state.tool), label(14)),
+        ),
+        ElevationRow::Slider(tool) => {
+            let (kind, event) = if tool == ElevationTool::Hills {
+                ("EEUIFSEESElevation", "")
+            } else {
+                ("UISlider", " e0=UIESliderChange")
+            };
+            (kind, "0.4,0.2,0.2,0.2 b=2", format!(" v={} max={}{event}", state.position(tool), tool.maximum()))
+        }
+        _ => ("UITextLabel", "0.4,0,0,0 b=0", label(11)),
+    };
+    format!(
+        "  c{index} {kind} id=0x{:x} ix={index} g={group} r={rect} m={} bg={style} h=0{details}",
+        row.id(),
+        u8::from(row.visible(state.tool))
+    )
+}
+
 /// Serialize the iced panel in the form query's native control vocabulary.
 pub(crate) fn brush_control(
     index: u32,
@@ -825,7 +868,9 @@ pub fn form_digest(first: u32, last: u32, group: i32, out: &mut Vec<String>) {
     use crate::screens::editor_brush::BrushRow;
     let form = x::editor();
     let snapshot = x::editor_snapshot();
+    use crate::screens::editor_elevation::ElevationRow;
     let mut brush_groups = Vec::new();
+    let mut elevation_group = String::new();
     let mut groups: Vec<(usize, String)> = Vec::new();
     for gi in 0..h(O::FormGroupCount, form, &[]) {
         let gr = h(O::FormGroup, form, &[gi]) as usize;
@@ -833,6 +878,9 @@ pub fn form_digest(first: u32, last: u32, group: i32, out: &mut Vec<String>) {
             continue;
         }
         let enabled = h(O::GroupIsEnabled, gr, &[]) != 0;
+        if gi as i32 == ElevationRow::GROUP {
+            elevation_group = format!("{gi}{}", if enabled { "" } else { "d" });
+        }
         if BrushRow::GROUPS.contains(&(gi as i32)) {
             brush_groups.push(format!("{gi}{}", if enabled { "" } else { "d" }));
         }
@@ -854,6 +902,13 @@ pub fn form_digest(first: u32, last: u32, group: i32, out: &mut Vec<String>) {
         let c = h(O::FormControl, form, &[i as i64]) as usize;
         i += 1;
         let i = i - 1;
+        if let Some(row) = snapshot.elevation_start.and_then(|first| ElevationRow::at(first, i)) {
+            if group < 0 || group == ElevationRow::GROUP {
+                let text = row.text(snapshot.elevation, editor_string);
+                out.push(elevation_control(i, row, &elevation_group, snapshot.elevation, &text));
+            }
+            continue;
+        }
         if let Some(row) = snapshot.brush_start.and_then(|first| BrushRow::at(first, i)) {
             if group < 0 || BrushRow::GROUPS.contains(&group) {
                 out.push(brush_control(i, row, &brush_groups.join(","), snapshot.brush.size, brush_label(row)));
