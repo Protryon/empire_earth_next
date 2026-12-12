@@ -1163,6 +1163,38 @@
       ]
     },
     {
+      "id": "won_internet_lost_username",
+      "screen": "won_internet",
+      "form_id": 31,
+      "view": "WON Internet — Lost Username",
+      "fixture_reach": "lan_game.py --internet-smoke, login screen → Lost Username (host-internet-lost-username)",
+      "milestone": null,
+      "exercise": null,
+      "golden": null,
+      "golden_exclusion_reason": "The shared help form uses the Lost Username action and email validation. Its test checks empty, invalid and valid input plus the resulting request.",
+      "simulator_test": "won_internet_tests::login_help_forms_route_only_valid_input_for_the_visible_panel",
+      "exclusion_reason": "The frozen original login capture shows the sign-in form. No original Lost Username panel was captured before the legacy renderer was removed.",
+      "code": [
+        "won_sub_view:AccountHelp"
+      ]
+    },
+    {
+      "id": "won_internet_lost_password",
+      "screen": "won_internet",
+      "form_id": 31,
+      "view": "WON Internet — Lost Password",
+      "fixture_reach": "lan_game.py --internet-smoke, login screen → Lost Password (host-internet-lost-password)",
+      "milestone": null,
+      "exercise": null,
+      "golden": null,
+      "golden_exclusion_reason": "The shared help form uses the Lost Password action and username validation. Its test checks empty, invalid and valid input plus the resulting request.",
+      "simulator_test": "won_internet_tests::login_help_forms_route_only_valid_input_for_the_visible_panel",
+      "exclusion_reason": "The frozen original login capture shows the sign-in form. No original Lost Password panel was captured before the legacy renderer was removed.",
+      "code": [
+        "won_sub_view:AccountHelp"
+      ]
+    },
+    {
       "id": "won_internet_create_account",
       "screen": "won_internet",
       "form_id": 36,
@@ -1218,6 +1250,36 @@
       "golden": "won_internet_lobby_1024x768",
       "simulator_test": "won_internet_tests::pixels_login_and_internet_lobby_800x600_and_1024x768",
       "exclusion_reason": null,
+      "code": [
+        "won_sub_view:InternetLobby"
+      ]
+    },
+    {
+      "id": "won_internet_quick_play_novice",
+      "screen": "won_internet",
+      "form_id": 32,
+      "view": "WON Internet — Quick Play (Novice)",
+      "fixture_reach": "lan_game.py --internet-smoke, Internet lobby → Quick Play → Novice (host-internet-quick-play-novice)",
+      "milestone": null,
+      "exercise": null,
+      "golden": "won_internet_quick_play_800x600",
+      "simulator_test": "won_internet_tests::quick_play_preference_keyboard_and_pixels",
+      "exclusion_reason": "The frozen original Internet lobby capture shows Lobby & Rooms. No original Quick Play tab was captured before the legacy renderer was removed.",
+      "code": [
+        "won_sub_view:InternetLobby"
+      ]
+    },
+    {
+      "id": "won_internet_quick_play_expert",
+      "screen": "won_internet",
+      "form_id": 32,
+      "view": "WON Internet — Quick Play (Expert)",
+      "fixture_reach": "lan_game.py --internet-smoke, Internet lobby → Quick Play → Expert (host-internet-quick-play-expert)",
+      "milestone": null,
+      "exercise": null,
+      "golden": "won_internet_quick_play_expert_1024x768",
+      "simulator_test": "won_internet_tests::quick_play_preference_keyboard_and_pixels",
+      "exclusion_reason": "The frozen original Internet lobby capture shows Lobby & Rooms. No original Quick Play tab was captured before the legacy renderer was removed.",
       "code": [
         "won_sub_view:InternetLobby"
       ]
@@ -1462,6 +1524,22 @@
       "code": [
         "won_dialog:Password",
         "won_dialog:AddFriend"
+      ]
+    },
+    {
+      "id": "won_dialog_startup_error",
+      "screen": "won_dialogs",
+      "form_id": null,
+      "view": "WON Dialog — Lobby Initialization Error",
+      "fixture_reach": "Start the lobby without its configuration. The fallback dialog must work before lobby assets load.",
+      "milestone": null,
+      "exercise": null,
+      "golden": null,
+      "golden_exclusion_reason": "Startup fails before normal lobby assets load. The fallback test checks the title, failure details and dismissal without loading any lobby assets.",
+      "simulator_test": "won_dialogs_tests::initialization_error_is_dismissible_even_without_lobby_assets",
+      "exclusion_reason": "The fallback renders before the lobby initializes. The original lobby fixture requires successful initialization and captures only in-lobby errors.",
+      "code": [
+        "won_dialog:StartupError"
       ]
     },
     {
