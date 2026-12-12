@@ -56,6 +56,7 @@ pub(crate) struct HudModel {
     commands: BTreeMap<u32, CommandFace>,
     command_sprites: BTreeMap<u32, u32>,
     targets: BTreeMap<u32, CommandTarget>,
+    pressed_commands: std::collections::BTreeSet<u32>,
     command_refusals: BTreeMap<u32, u32>,
     /// Occupancy as of the latest refresh, hotkey or HUD click.
     pub(crate) saved_groups: [crate::screens::shells_saved::SavedGroup; super::hud::CTL_CONTROL_GROUP_COUNT],
@@ -338,9 +339,41 @@ pub(crate) fn bind_command(slot: u32, target: CommandTarget) {
     super::mailbox::mailbox(|m| m.hud.bind_command(slot, target));
 }
 
-/// The main group can change a shown count between CopyData calls.
-pub(crate) fn record_queue_count(slot: u32, count: i32) {
-    super::mailbox::mailbox(|m| m.hud.set_queue_count(slot, count));
+#[cfg(not(test))]
+pub(crate) fn command_snapshot() -> Vec<(u32, CommandTarget, CommandFace)> {
+    super::mailbox::mailbox(|m| {
+        m.hud.targets.iter().map(|(&slot, &target)| (slot, target, m.hud.command(slot).unwrap_or_default())).collect()
+    })
+}
+
+#[cfg(not(test))]
+pub(crate) fn publish_commands(commands: Vec<(u32, CommandTarget, CommandFace)>) {
+    super::mailbox::mailbox(|m| {
+        for (slot, target, face) in commands {
+            if m.hud.targets.get(&slot) == Some(&target) {
+                m.hud.commands.insert(slot, face);
+            }
+        }
+    });
+}
+
+pub(crate) fn command_queue(slot: u32, op: u32, amount: i32) -> i64 {
+    super::mailbox::mailbox(|m| m.hud.queue_op(slot, op, amount))
+}
+
+/// Key releases for a different selection must not invoke its new command.
+pub(crate) fn command_hot_key(slot: u32, down: bool) -> bool {
+    super::mailbox::mailbox(|m| m.hud.command_key(slot, down))
+}
+
+#[cfg(not(test))]
+pub(crate) fn dispatch_command(form: ee_ui::direct::Cpp, control: u32, right_button: bool, shift: bool) {
+    let Some((target, mut last)) = super::mailbox::mailbox(|m| m.hud.command_input(control)) else { return };
+    let previous = last;
+    crate::screens::status_button::dispatch_live_click(form, target, &mut last, right_button, shift);
+    if last != previous {
+        super::mailbox::mailbox(|m| m.hud.command_refused(control, last));
+    }
 }
 
 /// Input may arrive before the first snapshot. Both paths share one immutable layout.
@@ -442,11 +475,13 @@ impl HudModel {
         self.commands.clear();
         self.command_sprites.clear();
         self.targets.clear();
+        self.pressed_commands.clear();
     }
 
     fn bind_command(&mut self, slot: u32, target: CommandTarget) {
         if let Some(slot) = command_slot(super::hud::FORM_MAIN_GAME, slot) {
             self.targets.insert(slot, target);
+            self.commands.insert(slot, CommandFace::default());
         }
     }
 
@@ -474,6 +509,34 @@ impl HudModel {
         if let Some(slot) = state.hud_slot {
             self.commands.insert(slot, state.into());
         }
+    }
+
+    fn command_key(&mut self, slot: u32, down: bool) -> bool {
+        if down {
+            if self.targets.contains_key(&slot) {
+                self.pressed_commands.insert(slot);
+            }
+            false
+        } else {
+            self.pressed_commands.remove(&slot)
+        }
+    }
+
+    fn queue_op(&mut self, slot: u32, op: u32, amount: i32) -> i64 {
+        use crate::screens::main_group::*;
+        let Some(CommandTarget::Research(research)) = self.targets.get(&slot) else {
+            return EE_SCREENS_MGR_COMMAND;
+        };
+        if op == EE_SCREENS_MGR_OP_BUTTON_TECH {
+            return i64::from(research.technology);
+        }
+        let count = if op == EE_SCREENS_MGR_OP_ADD_COUNT {
+            self.command(slot).unwrap_or_default().queue_count.wrapping_add(amount)
+        } else {
+            0
+        };
+        self.set_queue_count(slot, count);
+        0
     }
 
     fn set_queue_count(&mut self, slot: u32, count: i32) {

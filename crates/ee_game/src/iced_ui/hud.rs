@@ -1835,7 +1835,8 @@ pub(crate) fn status_bar_slot(index: u32) -> Option<usize> {
 
 /// Buttons whose actions, help and visibility no longer need a toolkit widget.
 pub(crate) fn model_button(slot: u32) -> bool {
-    if slot == CTL_PORTRAIT
+    if super::hud_model::command_slot(FORM_MAIN_GAME, slot).is_some()
+        || slot == CTL_PORTRAIT
         || status_bar_slot(slot).is_some()
         || (CTL_UPGRADE_FIRST..CTL_UPGRADE_FIRST + CTL_UPGRADE_COUNT as u32).contains(&slot)
     {

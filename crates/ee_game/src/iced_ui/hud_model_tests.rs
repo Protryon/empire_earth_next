@@ -456,3 +456,31 @@ fn hidden_error_log_keeps_only_the_latest_diagnostic_without_a_control() {
     assert_eq!(model.label(CTL_ERROR_LOG), Some("checksum mismatch"));
     assert_eq!(HudModel::default().label(CTL_ERROR_LOG), None);
 }
+
+#[test]
+fn command_counts_and_keyboard_releases_follow_the_current_selection() {
+    use crate::screens::{main_group::*, status_button::Research};
+    let mut panel = HudModel::default();
+    let unit = CommandTarget::Research(Research { technology: 42, unit_id: 3, unit_type: 7 });
+    for slot in (78..=86).chain(110..=205) {
+        assert!(!crate::iced_ui::creates_toolkit_control(11, slot));
+    }
+    panel.bind_command(78, CommandTarget::Button(3));
+    panel.bind_command(110, unit);
+    assert_eq!(panel.queue_op(78, EE_SCREENS_MGR_OP_BUTTON_TECH, 0), EE_SCREENS_MGR_COMMAND);
+    assert_eq!(panel.queue_op(110, EE_SCREENS_MGR_OP_BUTTON_TECH, 0), 42);
+    for amount in [1, 2] {
+        panel.queue_op(110, EE_SCREENS_MGR_OP_ADD_COUNT, amount);
+    }
+    assert_eq!(panel.command(110).unwrap().queue_count, 3);
+    panel.queue_op(110, EE_SCREENS_MGR_OP_RESET_COUNT, 0);
+    assert_eq!(panel.command(110).unwrap().queue_count, 0);
+    assert!(!panel.command_key(110, true));
+    assert!(panel.command_key(110, false));
+    assert!(!panel.command_key(110, false));
+    assert!(!panel.command_key(110, true));
+    panel.clear_commands();
+    assert_eq!(panel.queue_op(110, EE_SCREENS_MGR_OP_BUTTON_TECH, 0), EE_SCREENS_MGR_COMMAND);
+    panel.bind_command(110, unit);
+    assert!(!panel.command_key(110, false));
+}

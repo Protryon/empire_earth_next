@@ -387,45 +387,20 @@ pub(crate) fn status_button(button: Cpp, out: *mut CppWide, op: u32, a: i64, b: 
     })
 }
 
-/// The main panel group's ops on its command buttons' records (`ee_screenscpp_main_group`, `EE_SCREENS_MGR_OP_*`):
-/// `owner` the group's form (`mOwner`), whose control a is the button.
-pub(crate) fn main_group(owner: impl FnOnce() -> Cpp, op: u32, a: i64, b: i64) -> Option<i64> {
+/// Resolve command sprites and queue bindings by form slot, including the first
+/// refresh before the new selection has published any icons.
+pub(crate) fn main_group(op: u32, a: i64, b: i64) -> Option<i64> {
     use crate::screens::main_group::*;
-    if op == EE_SCREENS_MGR_OP_COPY_BITMAPS {
-        crate::iced_ui::hud_model::copy_command_sprites(a as u32, b as u32);
-        return Some(0);
+    match op {
+        EE_SCREENS_MGR_OP_COPY_BITMAPS => {
+            crate::iced_ui::hud_model::copy_command_sprites(a as u32, b as u32);
+            Some(0)
+        }
+        EE_SCREENS_MGR_OP_RESET_COUNT | EE_SCREENS_MGR_OP_ADD_COUNT | EE_SCREENS_MGR_OP_BUTTON_TECH => {
+            Some(crate::iced_ui::hud_model::command_queue(a as u32, op, b as i32))
+        }
+        _ => None,
     }
-    if !matches!(op, EE_SCREENS_MGR_OP_RESET_COUNT | EE_SCREENS_MGR_OP_ADD_COUNT | EE_SCREENS_MGR_OP_BUTTON_TECH) {
-        return None;
-    }
-    let button = ctl(owner(), a);
-    let rec = crate::screens::main_form_fields::button_record(button)?;
-    // SAFETY: the live button's record; the borrow ends before the dirty call
-    let r = unsafe { &mut *rec };
-    Some(match op {
-        EE_SCREENS_MGR_OP_RESET_COUNT => {
-            if r.mShowCount && r.mCount != 0 {
-                crate::iced_ui::hud_model::record_queue_count(a as u32, 0);
-            }
-            r.mCount = 0;
-            direct::control_virtual(button, EeUiOp::SetDirty, 1, 0, &mut [0.0; 4]);
-            0
-        }
-        EE_SCREENS_MGR_OP_ADD_COUNT => {
-            r.mCount = r.mCount.wrapping_add(b as i32);
-            if r.mShowCount {
-                crate::iced_ui::hud_model::record_queue_count(a as u32, r.mCount);
-            }
-            0
-        }
-        _ => {
-            if r.mIsCommand {
-                EE_SCREENS_MGR_COMMAND
-            } else {
-                r.mTechnology as i64
-            }
-        }
-    })
 }
 
 // --------------------------------------------------------------------------------------------- the status box

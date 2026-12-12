@@ -111,7 +111,7 @@ mod tests {
         // a hot key: pressed (the saved groups' state reset), released; no button: nothing
         let mut f = Fake::default();
         event_args(&mut f, EE_SCREENS_EV_HOT_KEY, 7, 1, 9);
-        assert_eq!(f.calls(), "mg_button_hot_key_down(7)\nmg_saved_groups_reset()");
+        assert_eq!(f.calls(), "mg_saved_groups_reset()");
         let mut f = Fake::default();
         event_args(&mut f, EE_SCREENS_EV_HOT_KEY, 0, 1, 9);
         assert_eq!(f.calls(), "");

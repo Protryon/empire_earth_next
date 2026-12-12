@@ -41,7 +41,7 @@ fn the_hot_keys() {
     let mut f = Fake::default();
     hot_key_event(&mut f, 30, true);
     hot_key_event(&mut f, 30, false);
-    assert_eq!(f.calls(), "mg_button_hot_key_down(30)\nmg_saved_groups_reset()\nsbt_pressed(30)");
+    assert_eq!(f.calls(), "mg_saved_groups_reset()");
 }
 
 #[test]
@@ -49,9 +49,9 @@ fn show_commands_hides_everything_without_a_unit() {
     let mut f = Fake::default();
     let mut members = Vec::new();
     show_commands(&mut f, GROUP, 0, |w, u, b| members.push((w, u, b)));
-    // 96 + 9 buttons hidden and released, the three rallies hidden, then the gate fails
+    // 96 + 9 command bindings hidden, the three rallies hidden, then the gate fails
     assert_eq!(f.log.iter().filter(|l| l.starts_with("mg_hide(")).count(), 96 + 9 + 3);
-    assert_eq!(f.log.iter().filter(|l| l.starts_with("sbt_object(")).count(), 96 + 9);
+    assert!(!f.log.iter().any(|l| l.starts_with("mg_button(")));
     assert!(f.calls().ends_with("mg_current_player()\nmg_player_observer(0)\nmg_cancel_hidden(128)"));
     assert!(members.is_empty());
 }

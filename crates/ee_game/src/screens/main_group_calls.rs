@@ -12,7 +12,6 @@ use crate::screens::command_panel::*;
 use crate::screens::game_cpp::{Cpp, EeScreensShimText, EeScreensShimULongOut};
 use crate::screens::main_group::*;
 use crate::screens::status_button::{CommandTarget, Research};
-use crate::screens::status_button_calls;
 use crate::screens::ui_ids::EEMainGameControl;
 
 /// `kMainGameActionButton1`: the stop button's control.
@@ -63,8 +62,6 @@ pub(crate) fn call(c: &mut impl Cpp, group: usize, op: u32, a: i64, b: i64, cc: 
         }
         EE_SCREENS_MGR_OP_BUTTON_OBJECT => return (c.mg_button_object(a as u32) != 0) as i64,
         EE_SCREENS_MGR_OP_SET_COMMAND => {
-            let button = c.mg_button(group, a as u32);
-            status_button_calls::set_command(c, button, b as u32);
             bind_command(a as u32, CommandTarget::Button(b as u32));
         }
         EE_SCREENS_MGR_OP_BEHAVIOR => {
@@ -80,7 +77,7 @@ pub(crate) fn call(c: &mut impl Cpp, group: usize, op: u32, a: i64, b: i64, cc: 
         EE_SCREENS_MGR_OP_HAS_HOT_KEY => return c.mg_object_has_hot_key(a as u32) as i64,
         EE_SCREENS_MGR_OP_HOT_KEY => {
             let key = c.mg_object_hot_key(a as u32);
-            let button = c.mg_button(group, cc as u32);
+            let button = cc as usize;
             hot_key(c, group, key, button, b);
         }
         EE_SCREENS_MGR_OP_TIME_LEFT => return c.mg_time_left(a as usize, b),
@@ -137,11 +134,17 @@ pub(crate) fn hot_key_event(c: &mut impl Cpp, button: usize, pressed: bool) {
     if button == 0 {
         return;
     }
+    let fire = crate::iced_ui::hud_model::command_hot_key(button as u32, pressed);
     if pressed {
-        c.mg_button_hot_key_down(button);
         c.mg_saved_groups_reset();
-    } else {
-        status_button_calls::hot_key_up(c, button);
+    } else if fire {
+        #[cfg(not(test))]
+        crate::iced_ui::hud_model::dispatch_command(
+            crate::screens::ui_objects::main_game_form(),
+            button as u32,
+            false,
+            c.sbt_shift(),
+        );
     }
 }
 
@@ -154,8 +157,6 @@ pub(crate) fn show_commands(c: &mut impl Cpp, group: usize, unit: usize, mut mem
     crate::iced_ui::hud_model::clear_commands();
     for control in (0x6e..0xce).chain(0x4e..0x57) {
         c.mg_hide(group, control);
-        let button = c.mg_button(group, control);
-        status_button_calls::release(c, button);
     }
     for control in EE_SCREENS_MGC_TIMED_RALLIES {
         c.mg_hide(group, control);
@@ -226,18 +227,15 @@ pub(crate) fn show_commands(c: &mut impl Cpp, group: usize, unit: usize, mut mem
             let b = entry.button as i64 | (entry.control as i64) << 32;
             member(EE_SCREENS_MGR_DO_COMMAND_BUTTON, unit, b);
         } else if entry.kind == EE_SCREENS_PANEL_STOP {
-            let button = c.mg_button(group, EE_SCREENS_MGC_ACTION_BUTTON1);
-            status_button_calls::set_command(c, button, 3);
             bind_command(EE_SCREENS_MGC_ACTION_BUTTON1, CommandTarget::Button(3));
             c.mg_show(group, EE_SCREENS_MGC_ACTION_BUTTON1);
         } else {
             let m = entry.research as usize;
             let node = nodes[m];
             let control = entry.control as u32;
-            let button = c.mg_button(group, control);
+            let button = control as usize;
             let technology = c.mg_research_tech(unit, m as i64);
             let (kind, id) = (c.mg_unit_class_type(unit), c.mg_unit_id(unit));
-            status_button_calls::set_tech(c, button, technology, kind, id);
             bind_command(
                 control,
                 CommandTarget::Research(Research { technology: technology as i32, unit_id: id, unit_type: kind }),

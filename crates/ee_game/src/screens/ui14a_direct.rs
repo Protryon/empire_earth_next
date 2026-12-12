@@ -553,6 +553,18 @@ pub(crate) fn sbt_object_hot_key(object: usize) -> usize {
 pub(crate) fn sbt_button_object_of(rec: usize) -> usize {
     button_at(call_button(rec).mButton)
 }
+pub(crate) fn command_icon(target: super::status_button::CommandTarget) -> Option<i32> {
+    use super::status_button::CommandTarget;
+    let object = match target {
+        CommandTarget::Button(index) => button_at(index),
+        CommandTarget::Research(research) => {
+            let node = tt::get(current_tree(), research.technology)?;
+            tt::button(node) as usize
+        }
+    };
+    (object != 0).then(|| button(object).fields.mID)
+}
+
 pub(crate) fn sbt_set_object(button: usize, index: u32) {
     crate::screens::uit_direct::set_status_object(button, button_at(index) as *mut c_void)
 }
@@ -899,6 +911,9 @@ pub(crate) fn can_produce_research(rec: usize, research: super::status_button::R
     let reason = &mut fc(rec).text as *mut _ as *mut c_void;
     can_produce(research.technology, research.unit_type as i32, count as i32, reason)
 }
+pub(crate) fn can_produce_quiet(r: super::status_button::Research) -> bool {
+    can_produce(r.technology, r.unit_type as i32, 1, core::ptr::null_mut())
+}
 pub(crate) fn sbt_can_produce_quiet(rec: usize) -> bool {
     let b = call_button(rec);
     can_produce(b.mTechnology, b.mUnitType as i32, 1, core::ptr::null_mut())
@@ -991,6 +1006,15 @@ pub(crate) fn pt_name_unit_class(node: usize) {
 pub(crate) fn mf_text_epoch_title(rec: usize) {
     let id = ee_sim::tech::tech_ids::ee_tech_epoch_title_id(tt::current_epoch(current_tree()) as i32);
     load_string(id as i32 as i64, &mut fc(rec).text)
+}
+pub(crate) fn hud_node_cost(rec: usize, r: super::status_button::Research) {
+    let out = &mut fc(rec).text as *mut _ as *mut c_void;
+    crate::tech_tree::host::ee_gamecpp_tech_cost_string(
+        tt::live(research_node(r.technology)),
+        r.unit_type as i32,
+        1.0,
+        out,
+    )
 }
 pub(crate) fn sbt_text_node_cost(rec: usize, node: usize) {
     let out = &mut fc(rec).text as *mut _ as *mut c_void;

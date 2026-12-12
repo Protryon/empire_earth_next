@@ -163,23 +163,9 @@ fn the_command_buttons_ops_need_a_registered_button() {
 #[test]
 fn the_main_groups_button_ops_pass_the_others_on() {
     use crate::screens::main_group::*;
-    let mut asked = false;
-    assert_eq!(
-        main_group(
-            || {
-                asked = true;
-                core::ptr::null_mut()
-            },
-            EE_SCREENS_MGR_OP_FORMS,
-            0,
-            0
-        ),
-        None
-    );
-    assert!(!asked, "the form is asked only for a button op");
-    // The menu's two sprites come from the HUD database without resolving a form or button.
-    assert_eq!(main_group(|| panic!("unexpected form read"), EE_SCREENS_MGR_OP_COPY_BITMAPS, 1, 2), Some(0));
-    assert_eq!(main_group(core::ptr::null_mut, EE_SCREENS_MGR_OP_RESET_COUNT, 1, 0), None);
+    assert_eq!(main_group(EE_SCREENS_MGR_OP_FORMS, 0, 0), None);
+    assert_eq!(main_group(EE_SCREENS_MGR_OP_COPY_BITMAPS, 1, 2), Some(0));
+    assert_eq!(main_group(EE_SCREENS_MGR_OP_BUTTON_TECH, 1, 0), Some(EE_SCREENS_MGR_COMMAND));
 }
 
 #[test]
