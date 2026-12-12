@@ -2,7 +2,7 @@
 //! over the farm's tiles on the terrain's heights and normals (`farm.rs`'s mesh), crop rows as its sub-model once the
 //! farm is built, their tops swaying around a shared circle in the simulation tick, and two draw copies (ground and
 //! crops) the queue refreshes and the draw renders at the farm unit's opacity. The models are made, filled and placed
-//! through the raster table (`create_model`, `create_sub_model`, `store_mesh`, `material_ranges`, `copy_vertices`),
+//! through a draw list (`create_model`, `create_sub_model`, `store_mesh`, `material_ranges`, `copy_vertices`),
 //! all built in Rust; the record keeps their handles (`farm`), released with the effect. The unit's physical model
 //! takes the ground's bounding volumes (`set_scaled_volumes`), not the model. The C++ keeps `IsTileVisible` (the
 //! farm's tiles or a doppelganger) and `ElevationChanged`'s rectangle test (then `Rebuild`).

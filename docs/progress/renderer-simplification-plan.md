@@ -1874,3 +1874,59 @@ merged; iced pinned off):
   (`labels`, `ortho`, `editor-grid`, `space`, `trilinear`) A/B: 0% but the strip;
 - `gates.sh` GATES PASS: tour; ai-game PT 9936, units [5, 28, 28], `alive_computers [2, 3]`, `classic_lua` x2;
   lan-game PT 2891/2893.
+
+### R4 step 5 (part 7): the `Raster` trait deleted (2026-12-11, branch `r4dl5`)
+
+Done (one commit):
+- **Replay takes the table.** `DrawList::replay(self, &EeGfxRaster)`: the state items set the 3D scene's draw state
+  (`raster_direct::scene`), the model and texture items go to `raster_direct`, the lighting set-ups, model draws,
+  depth range, screen texts, lines, bars, labels to the table's entries; the read-only items (`ScreenPoint`,
+  `SubModelOffset`, `Built`) hand nothing on. A `FogFactor` turns the scene's fog off itself (linear fog only), so
+  the table's `fog_factor` entry went with `picker::fog_factor` and `ee_gamecpp_ro_fog_factor`.
+- **The batch recorder.** `effect_batch::BatchRecorder` (concrete; `new(&EeGfxRaster)`): the list's sprites, ground
+  quads and strips into batch quads, a full or ended batch flushed with its states, over the scene state as replay
+  left it; the lighting set-ups, camera and batch draw are the table's. Its pins use a test target
+  (`BatchRecorder::log`: a line per state change, lighting set-up, `batch quad`, `batch draw`) over the test thread's
+  scene state.
+- **`log_lines` formats every item** (`DrawItem::log`, the lines `LogRaster`'s trait methods printed) and keeps what
+  the log kept (the models made, a loaded model's vertices, a refilled mesh stored). `LogRaster` is the tests'
+  answers: `scene_reads`, `resources`, `list(draws)`, `drawn(draws, f)` (the old `drawn_into`).
+- **The dispatchers take `&mut DrawList`** (`effect2d`, `effect3d`); their callers make it with the table's
+  `list(op.draws())` / `drawn(op.draws(), f)`. The scenes' entry points (`ro_terrain`, `shadows`, `ro_units`
+  `render_scene`) take a `drawn: FnMut(bool, &mut dyn FnMut(&mut DrawList))`, the table's `drawn` in the game and
+  `LogRaster::drawn` in the tests, so the hosts' calls between the lists stay in order; `draw_labels` records into a
+  list. ee_game's direct trait calls (the command units' arrow model, the volcano build) go through lists.
+
+`EeGfxRaster` keeps what replay hands on (`lighting`, `model_draw`, `depth_range`, `draw_text`, `screen_line`,
+`bar_set`, `bar_draw`, `screen_lines`, `label`, `batch_draw`) and what a list answers (`camera`, `camera_inverse`,
+`camera_yaw`, `camera_pitch`, `frame_view`, `can_modulate_alpha`, `lighting_inputs`, `load_texture`,
+`texture_32bit`): every entry is used; only `fog_factor` went.
+
+Left (next round):
+- the table's raw-pointer entries typed (`draw_text`/`label` text as `&[u8]`, `bar_set`'s `Option`s with a
+  `BarSlot`, `screen_lines` as a slice): ee_game's `ee_gamecpp_ru_bar_set`, `_label`, `_screen_lines` and
+  `ee_gamecpp_ro_draw_text` take them as given (only `ro_raster.rs` calls them);
+- the glue's split as planned (`rast.rs` the 2D rasterizer calls and the scene accessor, `ro_models.rs` the
+  recorders, `ro_raster.rs` the table): not started.
+
+Census (`origin/rust` -> `r4dl5`): ratchet PASS; `ee_render` `crust_int_dispatch` 100 -> 84, `crust_untyped_fns`
+188 -> 185 (the trait's `u32` methods); `ee_game` `crust_raw_ptr_fns` 1396 -> 1395, `crust_c_named_fns` 1184 -> 1183
+(`ee_gamecpp_ro_fog_factor`); `unsafe_total` unchanged (895, 2360).
+
+Verification (A = `origin/rust` `35d11e447` built in a clean worktree, B = this branch, `origin/rust` unchanged
+since; iced pinned off):
+- `ee_render` lib 779 passed, as before the change (`gx::gpu`/`renderer::` skipped); clippy `-D warnings` on
+  `ee_render` and `ee_game` (all targets) clean; both builds link (`tools/build_game.py`, release and `--test-profile`);
+- oracle seed 2 PASS (106 digests, 4 without a golden); `effects` seed 2 PASS (3 digests);
+- `core` A/B: 0% on every shot but the strip (17 shots, `stone` and `revealed`). First runs met two harness slips under
+  load, each passing on rerun: B's `stone` lost its zoom steps (the near frame at `stone-home-mid`/`-far`/`fog-edge`)
+  and A's `revealed` took `map-home-later` at another camera place; `middle-home-near` (a 0.0007% run on row 814) was
+  0% on A's rerun;
+- `extended` (`labels`, `ortho`, `editor-grid`, `space`, `trilinear`) A/B: 0% but the strip; A's `ui-world2d` failed
+  ("halt at PT 1000: the simulation is at PT 1470", known with the HUD pinned off) and stopped A's set, so the other
+  five ran again into it;
+- `procmodels` A/B: 0% on every shot;
+- `rust_build.py gate` PASS on its second run (the first met the known flake
+  `device_dropped_bind_groups_stay_bounded_when_the_gpu_lags`: 930 passed, 1 failed);
+- `gates.sh` GATES PASS: tour; ai-game PT 9945, units [5, 28, 28], `alive_computers [2, 3]`, `classic_lua` x2;
+  lan-game PT 2925/2931.

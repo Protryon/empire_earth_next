@@ -17,7 +17,6 @@ use ee_audio::sound::managerobj::ee_sound_manager_node_set_parameters;
 use ee_base::math::types::{Ge3DPoint, GeTransformation, GeVector};
 use ee_base::math::um;
 use ee_render::dx7::api::SurfaceDescription;
-use ee_render::gfx::draw_list::DrawList;
 use ee_render::gfx::effect_confirm::EeGfxConfirmGoal;
 use ee_render::gfx::effect_glow::EeGfxGlowArea;
 use ee_render::gfx::effect_obj::{
@@ -33,7 +32,7 @@ use ee_render::gfx::ffi_manager::EeGfxCaptureOp;
 use ee_render::gfx::ffi_mesh::{ee_gfx_volcano_build, ee_gfx_volcano_image, EeGfxFarmTerrain, EeGfxVolcanoTerrain};
 use ee_render::gfx::goal_markers::{EeGfxGoalPlayer, EeGfxGoalStep, EeGfxGoalUnit};
 use ee_render::gfx::mesh::{EeGfxMeshTriangle, EeGfxMeshVertex};
-use ee_render::gfx::raster::{EeGfxModel, EeGfxTexture, Raster};
+use ee_render::gfx::raster::{EeGfxModel, EeGfxTexture};
 use ee_sim::app::capture::{
     commit as ee_app_capture_commit, ee_app_capture_active, ee_app_capture_exclusive, ee_app_capture_keeps,
     ee_app_capture_only,
@@ -354,8 +353,8 @@ pub fn ee_gamecpp_fx_volcano_build(ask: *mut c_void, points: *mut Ge3DPoint, hei
     ee_gfx_volcano_image(height_scale, sizes.side, image_slice, row, &mut colors, heights_slice);
     super::gfxops_direct::surface_lock(surface, false);
     super::release_counted(surface);
-    let mut table = super::ro_raster::ee_gamecpp_ro_raster();
-    let mut x = DrawList::unread(table.resources());
+    let table = super::ro_raster::ee_gamecpp_ro_raster();
+    let mut x = table.list(false);
     let (polygons, vertices) = (sizes.polygons as u32, sizes.vertices as u32);
     let model = x.create_model(
         ee_render::renderer::built_models::ModelCounts { polygons, vertices, sub_models: 0 },
@@ -408,7 +407,7 @@ pub fn ee_gamecpp_fx_volcano_build(ask: *mut c_void, points: *mut Ge3DPoint, hei
         let texture = ee_render::gfx::effect_reads::Gobj(head(e).graphic_object as usize).texture(0);
         x.model_texture(model, EeGfxTexture::loaded(texture));
     }
-    x.replay(&mut table);
+    x.replay(table);
     result as i32
 }
 

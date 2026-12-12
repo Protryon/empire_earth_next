@@ -1614,17 +1614,21 @@ pub(crate) fn arrow_model(ctl: usize) -> ee_render::gfx::raster::EeGfxModel {
     ee_render::renderer::built_models::BuiltModelId::from_raw(raw).map_or(EeGfxModel::NULL, EeGfxModel::Built)
 }
 pub(crate) fn cu_model_reference(cu: usize) {
-    use ee_render::gfx::raster::Raster;
     let model = arrow_model(cu);
     if !model.is_null() {
-        crate::gamecpp::ro_raster::ee_gamecpp_ro_raster().model_reference(model);
+        let table = crate::gamecpp::ro_raster::ee_gamecpp_ro_raster();
+        let mut x = table.list(false);
+        x.model_reference(model);
+        x.replay(table);
     }
 }
 pub(crate) fn cu_model_dereference(cu: usize) {
-    use ee_render::gfx::raster::Raster;
     let model = arrow_model(cu);
     if !model.is_null() {
-        crate::gamecpp::ro_raster::ee_gamecpp_ro_raster().model_dereference(model);
+        let table = crate::gamecpp::ro_raster::ee_gamecpp_ro_raster();
+        let mut x = table.list(false);
+        x.model_dereference(model);
+        x.replay(table);
     }
 }
 /// The portrait's bitmap.
