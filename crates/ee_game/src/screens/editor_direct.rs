@@ -931,13 +931,6 @@ pub unsafe fn sefm(op: u32, p: [usize; 3], i: &[i32; 4]) -> Option<i32> {
             direct::combo_call(p[0] as Cpp, EeUiComboCall::SetCurrentSelection, i[0] as u32 as isize, 0);
             0
         }
-        EE_SCREENS_SEFM_OP_LABEL_TEXT => {
-            // SAFETY: p1 is a live UWideString (the contract)
-            let text =
-                unsafe { crate::screens::hud_direct::wide_bytes(p[1] as *const crate::screens::hud_direct::CppWide) };
-            label_set_text(p[0] as Cpp, &text);
-            0
-        }
         _ => return None,
     })
 }

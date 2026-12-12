@@ -51,11 +51,10 @@ pub const EE_SCREENS_SEFMX_HIDE: u32 = 26;
 pub const EE_SCREENS_SEFMX_NEW_PLAYER_COMBO: u32 = 27;
 pub const EE_SCREENS_SEFMX_COMBO_TEXTBOX_OPACITY: u32 = 28;
 pub const EE_SCREENS_SEFMX_COMBO_SELECTED_BG: u32 = 29;
-/// The `GEText` of the combo box, the label or the button p0 (a handle); the text p0's `SetFgColor(GEColor(f0, f1,
+/// The `GEText` of the combo box or label p0 (a handle); the text p0's `SetFgColor(GEColor(f0, f1,
 /// f2))`, `SetIsTransparent(true)`.
 pub const EE_SCREENS_SEFMX_COMBO_GETEXT: u32 = 30;
 pub const EE_SCREENS_SEFMX_LABEL_GETEXT: u32 = 31;
-pub const EE_SCREENS_SEFMX_BUTTON_GETEXT: u32 = 32;
 pub const EE_SCREENS_SEFMX_TEXT_FG: u32 = 33;
 pub const EE_SCREENS_SEFMX_TEXT_TRANSPARENT: u32 = 34;
 /// p0's `SetBgOpacity(f0)`, `SetBgColor(GEColor(f0, f1, f2))`, `SetAlwaysDirty(true)`, `SetStringTableID(i0)`,
@@ -70,24 +69,15 @@ pub const EE_SCREENS_SEFMX_SET_DIRTY: u32 = 40;
 pub const EE_SCREENS_SEFMX_SCREEN_EVENT: u32 = 41;
 pub const EE_SCREENS_SEFMX_SEE_EVENT: u32 = 42;
 pub const EE_SCREENS_SEFMX_EVENT_RELEASE: u32 = 43;
-/// The load text label (`new UITextLabel("", gU531930, 9, 300 x the font's height at (500, 0), form, 0, i0, 0)`),
-/// the help label (`("", gU531934, 0x10, 400 x 400 at (0, 0), form, 1, i0, 0)`); the label p0's `SetAlignment(i0)`,
-/// `SetFitRectToText(true)`.
-pub const EE_SCREENS_SEFMX_NEW_LOAD_LABEL: u32 = 44;
+/// The editor's help label, its alignment and fit-to-text flag.
 pub const EE_SCREENS_SEFMX_NEW_HELP_LABEL: u32 = 45;
 pub const EE_SCREENS_SEFMX_LABEL_ALIGN: u32 = 46;
 pub const EE_SCREENS_SEFMX_LABEL_FIT: u32 = 47;
 /// The form's `SetUseToolTips(true)`, `SetHelpTextTimeDelay(i0)`.
 pub const EE_SCREENS_SEFMX_FORM_TOOL_TIPS: u32 = 48;
 pub const EE_SCREENS_SEFMX_FORM_HELP_DELAY: u32 = 49;
-/// `new EEARust(kEEAEditorUndo)`, `(kEEAEditorRedo)`; the action button (`new EEUIShellButton(
-/// EE_SCREENS_SK_ACTION_BUTTON, {p0}, i0, no bitmaps, 65 x 25 at (f0, f1), form, i1, 0)`).
-pub const EE_SCREENS_SEFMX_NEW_UNDO_ACTION: u32 = 53;
-pub const EE_SCREENS_SEFMX_NEW_REDO_ACTION: u32 = 54;
-pub const EE_SCREENS_SEFMX_NEW_ACTION_BUTTON: u32 = 55;
-/// `gResource->GetString(i0, sSefxText)`; the button p0's `SetText(sSefxText, gU531930)`.
+/// Fetch the localized resource string for the following action.
 pub const EE_SCREENS_SEFMX_STRING: u32 = 56;
-pub const EE_SCREENS_SEFMX_BUTTON_TEXT: u32 = 57;
 /// `gSeplScreenFont = gU531930`, `= gU531938`; `new EESEUnit(form)`; the tab group (`ee_screens_segr_new(i0, form,
 /// its edge scroll and player combo box, the unit tab's parts p0, the index p2)`).
 pub const EE_SCREENS_SEFMX_FONT_SMALL: u32 = 58;
@@ -288,15 +278,12 @@ pub const EE_SCREENS_SEFMX_MUSIC_TEXT: u32 = 2005;
 /// `kTextAlignLeft`, `kTextAlignRight`; `kControlTriggerSelectionChanged`, `kControlTriggerButtonUp`,
 /// `kControlTriggerChecked`, `kControlTriggerUnchecked`; `EE_SCREENS_SE_NEW_PLAYER`; `kErrorOK`.
 const SEFMX_ALIGN_LEFT: i32 = 0;
-const SEFMX_ALIGN_RIGHT: i32 = 2;
 const SEFMX_TRIGGER_SELECTION: i32 = 0x3eb;
 
 const SEFMX_SE_NEW_PLAYER: i32 = crate::screens::scenario_editor::EE_SCREENS_SE_NEW_PLAYER as i32;
 const SEFMX_ERROR_OK: i32 = 0;
-/// `kEditorTabUnits`; `SEFMX_IDS_UNDO`, `SEFMX_IDS_REDO`.
+/// `kEditorTabUnits`.
 const SEFMX_TAB_UNITS: i32 = 3;
-const SEFMX_IDS_UNDO: i32 = 20506;
-const SEFMX_IDS_REDO: i32 = 20507;
 /// The form's text yellow (`kSefmYellow`), white (`GEColor()`), black.
 const SEFMX_YELLOW: [f32; 3] = [0.996_078_43, 0.968_627_45, 0.125_490_2];
 const SEFMX_WHITE: [f32; 3] = [1.0, 1.0, 1.0];
@@ -467,39 +454,18 @@ pub unsafe fn compose(x: &mut Sefmx, op: u32, p: [usize; 3], i: &mut [i32; 4], f
             0
         },
         EE_SCREENS_SEFM_OP_LABEL => unsafe {
-            let t;
-            if ii[0] == 0 {
-                t = mk(x, EE_SCREENS_SEFMX_NEW_LOAD_LABEL, [0, form, 0], [ii[1], 0, 0, 0], none);
-                st(x, EE_SCREENS_SEFMX_LABEL_ALIGN, [t, form, 0], [SEFMX_ALIGN_RIGHT, 0, 0, 0], none);
-                st(x, EE_SCREENS_SEFMX_BG_OPACITY, [t, form, 0], [0; 4], [0.4, 0.0, 0.0, 0.0]);
-                let g = mk(x, EE_SCREENS_SEFMX_LABEL_GETEXT, [t, form, 0], [0; 4], none);
-                color(x, g, SEFMX_YELLOW);
-            } else {
-                t = mk(x, EE_SCREENS_SEFMX_NEW_HELP_LABEL, [0, form, 0], [ii[1], 0, 0, 0], none);
-                st(x, EE_SCREENS_SEFMX_LABEL_ALIGN, [t, form, 0], [SEFMX_ALIGN_LEFT, 0, 0, 0], none);
-                st(x, EE_SCREENS_SEFMX_BG_OPACITY, [t, form, 0], [0; 4], [1.0, 0.0, 0.0, 0.0]);
-                st(x, EE_SCREENS_SEFMX_BG_COLOR, [t, form, 0], [0; 4], rgb(SEFMX_WHITE));
-                on(x, EE_SCREENS_SEFMX_FORM_TOOL_TIPS, 0, form);
-                st(x, EE_SCREENS_SEFMX_FORM_HELP_DELAY, [0, form, 0], [600, 0, 0, 0], none);
-                let g = mk(x, EE_SCREENS_SEFMX_LABEL_GETEXT, [t, form, 0], [0; 4], none);
-                color(x, g, SEFMX_BLACK);
-            }
+            let t = mk(x, EE_SCREENS_SEFMX_NEW_HELP_LABEL, [0, form, 0], [ii[1], 0, 0, 0], none);
+            st(x, EE_SCREENS_SEFMX_LABEL_ALIGN, [t, form, 0], [SEFMX_ALIGN_LEFT, 0, 0, 0], none);
+            st(x, EE_SCREENS_SEFMX_BG_OPACITY, [t, form, 0], [0; 4], [1.0, 0.0, 0.0, 0.0]);
+            st(x, EE_SCREENS_SEFMX_BG_COLOR, [t, form, 0], [0; 4], rgb(SEFMX_WHITE));
+            on(x, EE_SCREENS_SEFMX_FORM_TOOL_TIPS, 0, form);
+            st(x, EE_SCREENS_SEFMX_FORM_HELP_DELAY, [0, form, 0], [600, 0, 0, 0], none);
+            let g = mk(x, EE_SCREENS_SEFMX_LABEL_GETEXT, [t, form, 0], [0; 4], none);
+            color(x, g, SEFMX_BLACK);
             st(x, EE_SCREENS_SEFMX_ADD_CONTROL, [t, form, 0], [0; 4], none);
             on(x, EE_SCREENS_SEFMX_HIDE, t, form);
             on(x, EE_SCREENS_SEFMX_ALWAYS_DIRTY, t, form);
             on(x, EE_SCREENS_SEFMX_LABEL_FIT, t, form);
-            put(out, 0, t);
-            0
-        },
-        EE_SCREENS_SEFM_OP_UNDO_REDO => unsafe {
-            let redo = ii[0] != 0;
-            let kind = if redo { EE_SCREENS_SEFMX_NEW_REDO_ACTION } else { EE_SCREENS_SEFMX_NEW_UNDO_ACTION };
-            let a = mk(x, kind, [0; 3], [0; 4], none);
-            let t = mk(x, EE_SCREENS_SEFMX_NEW_ACTION_BUTTON, [a, form, 0], [redo as i32, ii[1], 0, 0], ff);
-            st(x, EE_SCREENS_SEFMX_STRING, [0; 3], [if redo { SEFMX_IDS_REDO } else { SEFMX_IDS_UNDO }, 0, 0, 0], none);
-            on(x, EE_SCREENS_SEFMX_BUTTON_TEXT, t, form);
-            let g = mk(x, EE_SCREENS_SEFMX_BUTTON_GETEXT, [t, form, 0], [0; 4], none);
-            color(x, g, SEFMX_WHITE);
             put(out, 0, t);
             0
         },

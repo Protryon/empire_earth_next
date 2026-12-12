@@ -69,6 +69,9 @@ fn nth_control_with_id(form: Cpp, id: u32, n: usize) -> Cpp {
 
 #[cfg(not(test))]
 fn read_control_text(form: Cpp, id: u32) -> String {
+    if id == crate::screens::editor_form::STATUS_ID {
+        return crate::screens::editor_form_ffi::editor_snapshot().status.text;
+    }
     let ctl = control_by_id(form, id);
     if ctl.is_null() {
         return String::new();
