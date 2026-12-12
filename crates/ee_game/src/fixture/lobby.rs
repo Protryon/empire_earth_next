@@ -210,6 +210,27 @@ fn model_snapshot() -> String {
         u8::from(clients != 0 && call(game, Action::GameAllReady) != 0),
         lobby_gui_text(lanview::game_name().encode_utf16()),
     );
+    // The offline command smoke can verify delivery without exposing any message body.
+    if game != 0 {
+        let lines = lanview::chat();
+        let mut incoming = 0;
+        let mut outgoing = 0;
+        let mut notices = 0;
+        let mut emotes = 0;
+        for line in &lines {
+            match &line.whisper {
+                Some(lanview::GameWhisper::Incoming(_)) => incoming += 1,
+                Some(lanview::GameWhisper::Outgoing(_)) => outgoing += 1,
+                None if line.system => notices += 1,
+                None if line.emote => emotes += 1,
+                None => {}
+            }
+        }
+        text.push_str(&format!(
+            "wonchat total {} incoming {incoming} outgoing {outgoing} notices {notices} emotes {emotes}\n",
+            lines.len()
+        ));
+    }
     let subview = won_subview_name(
         lanview::on_internet_screen(),
         lanview::on_lan_screen(),

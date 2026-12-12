@@ -6,6 +6,7 @@ named iced widgets and checks the lobby model's state through the in-process fix
 
   python -I tools/harness/lan_game.py [--exe EXE] [--data TREE] [--out DIR] [--play-seconds 60] [--timeout 900] [--slot K]
 
+With --chat-smoke, the two ends exchange whispers, a private reply and an emote, then verify local help and clearing.
 With --return-via-summary, the joiner exits through the pause menu and the post-game summary.
 Both the summary and the resumed LAN lobby must draw before the run passes.
 With --internet-smoke, one client opens both account help panels and selects a Quick Play
@@ -56,6 +57,8 @@ def parse_lobby(text):
                 for k in range(1, 23, 2):
                     row[p[k]] = p[k + 1] if p[k] == 'name' else int(p[k + 1])
                 out['lobby'] = row
+            elif p[:1] == ['wonchat'] and len(p) == 11:
+                out['chat'] = {p[i]: int(p[i + 1]) for i in range(1, 11, 2)}
             elif p[:1] == ['wonstate'] and len(p) >= 5 and p[1] == 'subview' and p[3] == 'dialog':
                 out['won_subview'] = p[2]
                 out['won_dialog'] = p[4]
@@ -90,7 +93,7 @@ class End(fixture_game.Game):
                 return st
             if time.monotonic() > end:
                 lines = [v for v in self.raw().splitlines()
-                         if v.split(' ')[0] in ('lobbyopen', 'lobby', 'wonstate', 'wondirect', 'iced', 'iced_top_form', 'form', 'stack')]
+                         if v.split(' ')[0] in ('lobbyopen', 'lobby', 'wonstate', 'wondirect', 'wonchat', 'iced', 'iced_top_form', 'form', 'stack')]
                 raise RuntimeError(f'[{self.label}] timeout waiting for {what}; the lobby state:\n' + '\n'.join(lines))
             time.sleep(0.25)
 
@@ -351,6 +354,40 @@ def capture_staging_team_chat(host, joiner):
     time.sleep(1)
     host.capture('staging-team-chat')
     joiner.capture('staging-team-chat')
+
+
+def check_staging_chat(host, joiner):
+    """Both clients connected through LAN. Count the received lines on each end independently."""
+    def send(g, text, team=False):
+        key = 'ws_team_chat' if team else 'ws_chat'
+        g.itype(key + '_input', text, 'staging chat command')
+        g.iclick(key + '_send', 'send staging chat input')
+
+    def expect(g, incoming=0, outgoing=0, notices=0, emotes=0):
+        expected = dict(total=incoming + outgoing + notices + emotes, incoming=incoming,
+                        outgoing=outgoing, notices=notices, emotes=emotes)
+        g.wait_lobby(lambda s: s.get('chat') == expected, f'chat counts {expected}', 30)
+
+    for g in (host, joiner):
+        expect(g)
+    send(host, '/w lanjoiner hello')
+    expect(host, outgoing=1)
+    expect(joiner, incoming=1)
+    # A private command in Team Chat must never become a team line.
+    send(joiner, '/r hi', team=True)
+    for g in (host, joiner):
+        expect(g, incoming=1, outgoing=1)
+    send(host, '/me waves')
+    for g in (host, joiner):
+        expect(g, incoming=1, outgoing=1, emotes=1)
+    send(joiner, '/help')
+    joiner.wait_lobby(lambda s: s.get('chat', {}).get('notices', 0) >= 6, 'local chat help lines', 30)
+    send(joiner, '/clr')
+    expect(joiner)
+    expect(host, incoming=1, outgoing=1, emotes=1)
+    send(host, '/clear')
+    expect(host)
+    host.note('STAGING CHAT PASS whisper, reply, emote, local help and clear')
 
 
 def capture_leave_confirm(g):
@@ -913,6 +950,9 @@ def exercise(a):
         host.wait_lobby(lambda s: s['lobby'] is not None and s['lobby']['allready'] == 1, 'everyone ready', 30)
         host.capture('staging-ready')
         capture_staging_team_chat(host, joiner)
+        if getattr(a, 'chat_smoke', False):
+            check_staging_chat(host, joiner)
+            summary['chat_smoke'] = True
         if getattr(a, 'lobby_only', False):
             capture_file_dialog(host)
             capture_leave_confirm(host)
@@ -1014,6 +1054,8 @@ def main():
     ap.add_argument('--timeout', type=float, default=1200, help='wall seconds the whole run may take')
     ap.add_argument('--config', action='append', default=[], help='block.key=VALUE in the fresh config.yaml')
     ap.add_argument('--play-seconds', type=float, default=60, help='wall seconds of play after both ends run')
+    ap.add_argument('--chat-smoke', action='store_true',
+                    help='verify two-client LAN staging commands and private delivery through the iced controls')
     ap.add_argument('--internet-smoke', action='store_true',
                     help='one offline client opens both account help panels and Quick Play without submitting')
     ap.add_argument('--lobby-only', action='store_true',
@@ -1034,7 +1076,7 @@ def main():
                     'slot fails the name check at the join)')
     ap.add_argument('--pt-rate', type=int, help='pin the PT rate (network.pt_rate.min = max = N)')
     a = ap.parse_args()
-    if a.internet_smoke and (a.browser_filters or a.password_join or a.launch_holds or a.lobby_only):
+    if a.internet_smoke and (a.chat_smoke or a.browser_filters or a.password_join or a.launch_holds or a.lobby_only):
         ap.error('--internet-smoke runs separately from the LAN exercises')
     a.time_factor = None
     a.seed = MP_SEED if a.launch_holds else None
