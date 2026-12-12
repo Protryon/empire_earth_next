@@ -1,5 +1,5 @@
 //! `UIManager` as a whole Rust object (R6 ui round 17): every member of the manager (the event factories, the form
-//! stack, the forms, the visible and copied forms, the queued events, the fonts, the music, the rasterizer, sound
+//! stack, the forms, the visible and copied forms, the queued events, the fonts, the rasterizer, sound
 //! manager and string table, the UI texture and the 21 control bitmaps cut from it, the IME candidate window, the draw
 //! lock, the counts and flags) and every method of `UIManager.cpp` and the header's but the database's
 //! (`LoadDatabase`, `CreateBackgrounds`, `RemoveDatabase`: the tables' statics, C++) and the mouse buttons' statics.
@@ -7,20 +7,22 @@
 //! The C++ `UIManager` stays the type the game holds and `EEUIManager` derives from: its methods are one-line
 //! forwarders to [`ee_ui_manager_call`], its constructor and destructor make and free this object, and every call out
 //! is an [`EeUiOp`] through its host (`UIManager::HostOp`, UIManager.cpp). The forms, events, bitmaps, texture,
-//! locks, sound instances and the candidate window stay C++ objects held by address.
+//! locks and the candidate window stay C++ objects held by address.
 //!
 //! The algorithms are rounds 4 and 9's: the form stack, the dirty and clip rectangles and the event queue
-//! (`manager.rs`), the music and the IME (`manager_media.rs`); this object is their host.
+//! (`manager.rs`), the IME (`manager_media.rs`); this object is their host.
 //!
 //! The game and manager share the recursive frame lock while processing UI events and copying
 //! frame data. Only the original C++ replay uses a separate draw pass and draw lock.
 
-use core::ffi::{c_char, c_void};
+use core::ffi::c_void;
 use std::collections::VecDeque;
 use std::sync::{Arc, Mutex};
 
 use crate::manager::{self, EventHost, Form, StackHost, Trigger};
-use crate::manager_media::{self, ImeCall, ImeHost, Instance, MusicHost};
+use crate::manager_media::{self, ImeCall, ImeHost};
+#[cfg(test)]
+use crate::manager_media::{Instance, MusicHost};
 use crate::obj::{buf_rect, read_buf, rect_buf, write_buf, EeUiHostFn, EeUiOp as Op, Host};
 use crate::rect::{UiPoint, UiRect};
 
@@ -92,10 +94,13 @@ pub enum EeUiManagerCall {
     SetFont = 44,
     SwapForm = 45,
     /// `SetMusicVolume(f[0])`.
+    #[cfg(test)]
     SetMusicVolume = 46,
     SetNumberOfFonts = 47,
     /// `StartMusic`: `a` the name's NUL-terminated bytes.
+    #[cfg(test)]
     StartMusic = 48,
+    #[cfg(test)]
     StopMusic = 49,
     /// `UpdateUI(f[0], f[1])` -> the mouse's result.
     #[cfg(test)]
@@ -108,8 +113,11 @@ pub enum EeUiManagerCall {
     /// The virtual `UpdateMouse(f[0], f[1])`'s base body.
     #[cfg(test)]
     UpdateMouse = 53,
+    #[cfg(test)]
     RemoveAndStopSoundInstance = 54,
+    #[cfg(test)]
     RemoveSoundInstance = 55,
+    #[cfg(test)]
     SetSoundInstance = 56,
     ResetClippedForms = 57,
     #[cfg(test)]
@@ -252,6 +260,7 @@ struct State {
     copied: Vec<isize>,
     fonts: Vec<isize>,
     /// The track's lower-cased name (bytes, no NUL).
+    #[cfg(test)]
     music_name: Vec<u8>,
     rasterizer: isize,
     sound: isize,
@@ -259,15 +268,20 @@ struct State {
     bitmaps: [isize; BITMAPS],
     string_table: isize,
     candidate: isize,
+    #[cfg(test)]
     music_id: i32,
+    #[cfg(test)]
     music_instance: isize,
+    #[cfg(test)]
     music_volume: f32,
     surfaces: u32,
     screen: u32,
     depth: u32,
     candidate_open: bool,
     draw_candidate: bool,
+    #[cfg(test)]
     stop_music: bool,
+    #[cfg(test)]
     start_music: bool,
     force_update: bool,
     /// The top form is covered by a screen that is not the toolkit's (an iced screen over it: `ee_game`'s screen
@@ -304,7 +318,7 @@ pub(crate) struct Config {
 }
 
 impl EeUiManager {
-    /// The constructor: the draw lock, the UI texture and the bitmaps cut from it, no music, no candidate window.
+    /// The constructor: the draw lock, the UI texture and the bitmaps cut from it, no candidate window.
     #[cfg(test)]
     pub(crate) fn new(host: Host, c: Config) -> Self {
         let m = Self::blank(host, c);
@@ -326,6 +340,7 @@ impl EeUiManager {
             #[cfg(test)]
             copied: Vec::new(),
             fonts: Vec::new(),
+            #[cfg(test)]
             music_name: Vec::new(),
             rasterizer: c.rasterizer,
             sound: c.sound,
@@ -333,15 +348,20 @@ impl EeUiManager {
             bitmaps: [0; BITMAPS],
             string_table: c.string_table,
             candidate: 0,
+            #[cfg(test)]
             music_id: -1,
+            #[cfg(test)]
             music_instance: 0,
+            #[cfg(test)]
             music_volume: 1.0,
             surfaces: c.surfaces,
             screen: c.screen,
             depth: c.depth,
             candidate_open: false,
             draw_candidate: false,
+            #[cfg(test)]
             stop_music: false,
+            #[cfg(test)]
             start_music: false,
             force_update: false,
             top_covered: false,
@@ -417,9 +437,10 @@ impl EeUiManager {
         }
     }
 
-    /// The destructor's work, before the object is freed: the music stopped, the draw lock, texture and bitmaps
+    /// The destructor's work, before the object is freed: the draw lock, texture and bitmaps
     /// released, the forms and hot keys deleted, the candidate window deleted (the C++ then deletes the database).
     fn release(&self) {
+        #[cfg(test)]
         manager_media::remove_and_stop_sound_instance(&mut Media { m: self, args: 0 });
         let (texture, bitmaps) = self.with(|s| (s.texture, s.bitmaps));
         #[cfg(test)]
@@ -595,7 +616,7 @@ impl EeUiManager {
     }
 
     /// Offer the game's shortcut when a form is active and no control owns the keyboard.
-    /// Even when the shortcut consumes the keyboard, the mouse, events and music still run.
+    /// Even when the shortcut consumes the keyboard, the mouse and queued events still run.
     pub fn update_input(&self, x: f32, y: f32, shortcut: impl FnOnce() -> bool) {
         let top = self.top();
         if top == 0 || self.op(Op::MgrFormKeyboard, top, 0, 0, 0) != 0 || !shortcut() {
@@ -627,6 +648,7 @@ impl EeUiManager {
         self.with(|s| s.force_update = false);
         self.enter();
         manager::process_all_events(&mut Events(self));
+        #[cfg(test)]
         manager_media::update_music(&mut Media { m: self, args: 0 });
         self.leave();
     }
@@ -742,13 +764,16 @@ impl EeUiManager {
                 }
             }),
             C::SwapForm => return self.locked(|h| manager::swap_form(h, a as Form)),
+            #[cfg(test)]
             C::SetMusicVolume => manager_media::set_music_volume(&mut Media { m: self, args: 0 }, fl[0]),
             C::SetNumberOfFonts => self.with(|s| s.fonts.resize(a as usize, 0)),
+            #[cfg(test)]
             C::StartMusic => {
                 // SAFETY: the contract (a NUL-terminated name)
-                let name = unsafe { core::ffi::CStr::from_ptr(a as *const c_char) }.to_bytes().to_vec();
+                let name = unsafe { core::ffi::CStr::from_ptr(a as *const core::ffi::c_char) }.to_bytes().to_vec();
                 manager_media::start_music(&mut Media { m: self, args: 0 }, &name);
             }
+            #[cfg(test)]
             C::StopMusic => manager_media::stop_music(&mut Media { m: self, args: 0 }),
             #[cfg(test)]
             C::UpdateUi => return self.update_ui(point),
@@ -757,10 +782,13 @@ impl EeUiManager {
             C::UpdateKeyboard => return self.update_keyboard(),
             #[cfg(test)]
             C::UpdateMouse => return self.update_mouse(point),
+            #[cfg(test)]
             C::RemoveAndStopSoundInstance => {
                 manager_media::remove_and_stop_sound_instance(&mut Media { m: self, args: 0 })
             }
+            #[cfg(test)]
             C::RemoveSoundInstance => manager_media::remove_sound_instance(&mut Media { m: self, args: 0 }),
+            #[cfg(test)]
             C::SetSoundInstance => manager_media::set_sound_instance(&mut Media { m: self, args: 0 }, a as Instance),
             C::ResetClippedForms => manager::reset_clipped_forms(&mut Stack(self)),
             #[cfg(test)]
@@ -887,13 +915,14 @@ impl EventHost for Events<'_> {
     }
 }
 
-/// The music's and the IME's host over the object; `args` the C++ call's own arguments (the IME strings, the
+/// The IME's host over the object; `args` the C++ call's own arguments (the IME strings, the
 /// candidate list), handed back to the host untouched.
 struct Media<'a> {
     m: &'a EeUiManager,
     args: isize,
 }
 
+#[cfg(test)]
 impl MusicHost for Media<'_> {
     fn has_sound_manager(&self) -> bool {
         self.m.with(|s| s.sound != 0)

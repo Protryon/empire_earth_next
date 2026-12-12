@@ -521,14 +521,6 @@ pub(crate) fn es_verify(line: u32, expression: EeUiShimText) {
     ee_base::error::verify_bytes(b"User Interface.cpp", line, expr.as_bytes());
 }
 
-pub(crate) fn instance_reference(instance: usize) {
-    ee_audio::sound::objects::ee_sound_node_reference(instance);
-}
-
-pub(crate) fn instance_dereference(instance: usize) {
-    ee_audio::sound::objects::ee_sound_node_dereference(instance);
-}
-
 /// `ee_gamecpp_db_find_file(path, *directory + name, file)`.
 ///
 /// # Safety
@@ -766,11 +758,6 @@ ops! {
     form_wheel_event_new => |o, a, b, c, d, f| {
         crate::eventobj::event_new(crate::eventobj::EeUiEventKind::WheelScroll, 0, 0, 0) as isize
     };
-    /// `theForm->GetManager()->StartMusic(UWideString((const char*)a))`.
-    form_music_start => |o, a, b, c, d, f| {
-        direct::manager_call(form_mgr(o as usize) as Cpp, M::StartMusic, a, 0, 0);
-        0
-    };
     /// `((GERhombus*)a)->SetColor(((UITextLabel*)b)->GetGEText()->GetFgColor())`.
     form_rhombus_label_color => |o, a, b, c, d, f| {
         let text = direct::label_call(b as Cpp, crate::labelobj::EeUiLabelCall::Text, 0, 0).unwrap_or(0) as usize;
@@ -811,34 +798,11 @@ ops! {
         let mut rect = [f[0], f[1], f[2], f[3]];
         direct::form_call_f(form, F::DrawClippedText, direct::list_text(o, 1) as isize, o as isize, &mut rect)
     };
-    /// `SOUNDS->Stop(INSTANCE, false)`.
-    mgr_sound_stop => |o, a, b, c, d, f| {
-        ee_audio::sound::managerobj::ee_sound_manager_stop_node(mgr_sound(o as usize) as usize, a as usize, false);
-        0
-    };
-    /// `SOUNDS->Unload((long)a)`.
-    mgr_sound_unload => |o, a, b, c, d, f| {
-        ee_audio::sound::managerobj::ee_sound_manager_unload(mgr_sound(o as usize) as usize, a as i32 as u32);
-        0
-    };
-    /// `SOUNDS->Load((const char*)a, 0, 1)`.
-    mgr_sound_load => |o, a, b, c, d, f| {
-        let name = core::ffi::CStr::from_ptr(a as *const core::ffi::c_char).to_bytes();
-        sound_wide(ee_audio::sound::managerobj::ee_sound_manager_load(mgr_sound(o as usize) as usize, name, 0, 1)) as isize
-    };
-    /// `SOUNDS->PlayAndReturnReferencedNode((long)a, f[0], 0.0, 1.0, true, NULL)`.
-    mgr_sound_play => |o, a, b, c, d, f| {
-        ee_audio::sound::managerobj::ee_sound_manager_play_node(mgr_sound(o as usize) as usize, a as i32 as u32, f[0], 0.0, 1.0, true) as isize
-    };
     /// `new GEFont(*(const UString*)a, d, b, c)` + `Reference()`.
     font_create_ref => |o, a, b, c, d, f| {
         let font = ee_render::ge::cppobj::made::font_make(a as *const c_void, d as u32, b as u32, c as u32);
         crate::lle_hosts::chains::ref_reference(font as usize);
         font as isize
     };
-    /// `SOUNDS->SetSoundParameters(INSTANCE, f[0], 0.0, 1.0)`.
-    mgr_sound_parameters => |o, a, b, c, d, f| {
-        ee_audio::sound::managerobj::ee_sound_manager_node_set_parameters(mgr_sound(o as usize) as usize, a as usize, f[0], 0.0, 1.0);
-        0
-    };
+
 }

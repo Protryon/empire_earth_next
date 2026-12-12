@@ -350,8 +350,6 @@ ops! {
     form_manager_process_events => |o, a, b, f| mgr_call(mgr(o), M::ProcessAllEventsForForm, o as isize, 0, 0) * 0;
     /// `theForm->GetManager()->AddDirtyRectangle(rect f, theForm)`.
     form_manager_add_dirty => |o, a, b, f| mgr_f(mgr(o), M::AddDirtyRectangle, o as isize, f) * 0;
-    /// `theForm->GetManager()->StopMusic()`.
-    form_music_stop => |o, a, b, f| mgr_call(mgr(o), M::StopMusic, 0, 0, 0) * 0;
     // ---- the entity groups' (a the entity, a control)
     /// `ctl->GetDisplayMode() == kDisplayModeShown`.
     group_shown => |o, a, b, f| (ctl(p(a), |r| r.mDisplayMode) == crate::ids::UIDisplayMode::kDisplayModeShown as u32) as isize;

@@ -662,6 +662,14 @@ impl EeUiForm {
     pub fn activate(&self) {
         let music = self.with(|s| s.music.clone());
         if music.len() > 1 {
+            #[cfg(not(test))]
+            {
+                let manager = self.with(|s| s.manager) as crate::direct::Cpp;
+                let sound =
+                    crate::direct::manager_call(manager, crate::managerobj::EeUiManagerCall::SoundManager, 0, 0, 0);
+                ee_audio::sound::menu_music::select(sound as usize, &music[..music.len() - 1]);
+            }
+            #[cfg(test)]
             if &music[..music.len() - 1] == b"none" {
                 self.op(Op::FormMusicStop, 0, 0);
             } else {

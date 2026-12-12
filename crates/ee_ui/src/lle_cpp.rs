@@ -323,8 +323,6 @@ shims! {
     fn key_copy(key: usize) = gecalls::key_copy;
     fn form_translated_key(form: usize, repeat: i32) -> i32 = gecalls::form_translated_key;
     fn es_verify(line: u32, expression: EeUiShimText) = gecalls::es_verify;
-    fn instance_reference(instance: usize) = gecalls::instance_reference;
-    fn instance_dereference(instance: usize) = gecalls::instance_dereference;
     fn db_find(path: usize, directory: usize, name: EeUiShimText, file: EeUiShimPtrOut) -> i32 = gecalls::db_find;
     fn form_help_clear() = gecalls::form_help_clear;
     fn control_help_string(control: usize) -> bool = gecalls::control_help_string;

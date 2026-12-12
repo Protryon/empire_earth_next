@@ -110,14 +110,6 @@ pub(crate) fn manager_call<C: Cpp + ?Sized>(c: &mut C, h: &HostArgs) -> Option<i
         }
         #[cfg(test)]
         Op::MgrLockNew => new_lock(c, h.a as u32) as isize,
-        Op::MgrInstanceRef => {
-            if h.b == 0 {
-                c.instance_reference(h.pa());
-            } else {
-                c.instance_dereference(h.pa());
-            }
-            0
-        }
         _ => return None,
     })
 }
