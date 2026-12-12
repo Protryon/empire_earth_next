@@ -13,6 +13,7 @@
 //! All state reads go through [`ScenarioEditorHost`] and all actions dispatch through `screens::scenario_editor_ffi` or
 //! safe toolkit control triggers — never `with_world_mut`, pure safe Rust.
 
+pub(crate) mod map;
 pub(crate) mod terrain_scroll;
 
 use ee_iced::{
@@ -129,7 +130,7 @@ pub const CTL_LOAD_TEXT: u32 = 9;
 pub const CTL_HELP_LABEL: u32 = 0x10;
 pub const CTL_PLAYER_COMBO: u32 = 0x149;
 
-/// The map tab's controls (`editor_map.rs` `kSEMap*`), each drawn where and while the toolkit shows it: the radios
+/// The map tab's controls (`editor_map.rs` `kSEMap*`), in panel drawing order: the radios
 /// choose which (a blank map: size and default terrain; a random one: its size and style; an elevation file: the
 /// file, the seed and the four depth boxes).
 pub const MAP_TAB_CONTROLS: [(u32, DetailControlKind); 25] = [
@@ -443,10 +444,6 @@ pub struct Snapshot {
     pub map_default_terrain_label: String,
     pub map_elevation_file_label: String,
     pub map_create_label: String,
-    pub map_width_text: String,
-    pub map_height_text: String,
-    pub map_default_terrain_text: String,
-    pub map_elevation_file_text: String,
     /// The map tab's shown controls ([`MAP_TAB_CONTROLS`]), read while the tab shows.
     pub map_controls: Vec<DetailControl>,
     pub terrain_mode: TerrainPaintMode,
@@ -514,12 +511,6 @@ fn ctl_or_str(host: &mut impl ScenarioEditorHost, control: u32, id: u32) -> Stri
     }
 }
 
-fn selected_list_text(host: &mut impl ScenarioEditorHost, control: u32) -> String {
-    let lines = host.list_lines(control);
-    let sel = host.list_selection(control).unwrap_or(0);
-    lines.get(sel).cloned().unwrap_or_default()
-}
-
 impl Snapshot {
     /// Reads the live Scenario Editor state from `host`. Empty live lists stay empty (no demo/placeholder data).
     pub fn read(host: &mut impl ScenarioEditorHost) -> Self {
@@ -545,20 +536,12 @@ impl Snapshot {
         let brush_size_labels = core::array::from_fn(|i| tr(host, IDS_SE_TINY + i as u32));
 
         let map_mode = host.map_mode();
-        let map_mode_labels = [
-            ctl_or_str(host, CTL_MAP_BLANK_RADIO, IDS_BLANK),
-            ctl_or_str(host, CTL_MAP_RANDOM_RADIO, IDS_RANDOM),
-            ctl_or_str(host, CTL_MAP_SEED_RADIO, IDS_SEED),
-        ];
-        let map_width_label = ctl_or_str(host, CTL_MAP_WIDTH_LABEL, IDS_MAP_WIDTH);
-        let map_height_label = ctl_or_str(host, CTL_MAP_HEIGHT_LABEL, IDS_MAP_HEIGHT);
+        let map_mode_labels = [tr(host, IDS_BLANK), tr(host, IDS_RANDOM), tr(host, IDS_SEED)];
+        let map_width_label = tr(host, IDS_MAP_WIDTH);
+        let map_height_label = tr(host, IDS_MAP_HEIGHT);
         let map_default_terrain_label = tr(host, IDS_DEFAULT_TERRAIN);
-        let map_elevation_file_label = ctl_or_str(host, CTL_MAP_ELEVATION_FILE_LABEL, IDS_ELEVATION_FILE);
-        let map_create_label = ctl_or_str(host, CTL_MAP_CREATE, IDS_CREATE_MAP);
-        let map_width_text = selected_list_text(host, CTL_MAP_WIDTH);
-        let map_height_text = selected_list_text(host, CTL_MAP_HEIGHT);
-        let map_default_terrain_text = selected_list_text(host, CTL_MAP_DEFAULT_TERRAIN);
-        let map_elevation_file_text = selected_list_text(host, CTL_MAP_ELEVATION_FILE);
+        let map_elevation_file_label = tr(host, IDS_ELEVATION_FILE);
+        let map_create_label = tr(host, IDS_CREATE_MAP);
         let map_controls =
             if matches!(active_tab, EditorTab::Map) { host.controls(&MAP_TAB_CONTROLS) } else { Vec::new() };
 
@@ -706,10 +689,6 @@ impl Snapshot {
             map_default_terrain_label,
             map_elevation_file_label,
             map_create_label,
-            map_width_text,
-            map_height_text,
-            map_default_terrain_text,
-            map_elevation_file_text,
             map_controls,
             terrain_mode,
             terrain_mode_labels,
@@ -1281,10 +1260,6 @@ impl ScenarioEditorScreen {
         self.snapshot.map_default_terrain_label = snapshot.map_default_terrain_label;
         self.snapshot.map_elevation_file_label = snapshot.map_elevation_file_label;
         self.snapshot.map_create_label = snapshot.map_create_label;
-        self.snapshot.map_width_text = snapshot.map_width_text;
-        self.snapshot.map_height_text = snapshot.map_height_text;
-        self.snapshot.map_default_terrain_text = snapshot.map_default_terrain_text;
-        self.snapshot.map_elevation_file_text = snapshot.map_elevation_file_text;
         self.snapshot.map_controls = snapshot.map_controls;
         self.snapshot.terrain_mode = snapshot.terrain_mode;
         self.snapshot.terrain_mode_labels = snapshot.terrain_mode_labels;

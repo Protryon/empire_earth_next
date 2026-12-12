@@ -342,6 +342,10 @@ impl scenario_editor::ScenarioEditorHost for LiveScenarioEditorHost {
         &mut self,
         wanted: &[(u32, editor_triggers::DetailControlKind)],
     ) -> Vec<editor_triggers::DetailControl> {
+        if wanted == scenario_editor::MAP_TAB_CONTROLS {
+            let model = crate::screens::editor_form_ffi::editor_snapshot();
+            return scenario_editor::map::controls(&model.map, model.map_mode, |id| self.string(id));
+        }
         wanted.iter().filter_map(|&(id, kind)| read_control(self.0, id, kind, false)).collect()
     }
 
@@ -397,6 +401,14 @@ pub(crate) fn dispatch_scenario_editor_action(form: Cpp, action: scenario_editor
                 );
             }
             TriggerControlTarget::ButtonUp(control) => {
+                if let Some(mode) = crate::screens::editor_map::MapMode::from_radio(control) {
+                    crate::screens::editor_form_ffi::select_map_mode(form as usize, mode);
+                    return;
+                }
+                if control == scenario_editor::CTL_MAP_CREATE {
+                    crate::screens::editor_map_ffi::create_from_model();
+                    return;
+                }
                 if let Some(mode) = scenario_editor::TerrainPaintMode::from_radio(control) {
                     crate::screens::editor_form_ffi::update_model(form as usize, |model| model.terrain.mode = mode);
                     return;
@@ -431,16 +443,15 @@ pub(crate) fn dispatch_scenario_editor_action(form: Cpp, action: scenario_editor
             }
         }
         scenario_editor::Action::CommitComboLine { control, line } => {
+            if scenario_editor::MAP_TAB_CONTROLS.contains(&(control, editor_triggers::DetailControlKind::Combo)) {
+                crate::screens::editor_form_ffi::update_model(form as usize, |m| m.map_mut().pick(control, line));
+                return;
+            }
             let ctl = control_by_id(form, control);
             direct::combo_call(ctl, ee_ui::comboobj::EeUiComboCall::CommitLine, line as isize, 0);
         }
         scenario_editor::Action::SetEditText { control, text } => {
-            use crate::screens::menus::MenuHost;
-            let ctl = control_by_id(form, control);
-            if let Some(idx) = direct::with_fields(ctl, |f| f.mIndex) {
-                let mut host = crate::screens::menus_ffi::Form(form, std::ptr::null_mut());
-                host.set_edit_text(idx, text.as_bytes());
-            }
+            crate::screens::editor_form_ffi::update_model(form as usize, |m| m.map_mut().edit(control, text));
         }
         scenario_editor::Action::SliderDragTo { control, x, y } => {
             let mut f = [x as f32, y as f32, 0.0, 0.0];

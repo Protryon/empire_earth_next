@@ -491,7 +491,7 @@ impl EditorForm {
     }
 
     pub(crate) fn snapshot(&self) -> EditorModel {
-        *self.model()
+        self.model().clone()
     }
 
     fn current_tab(&self) -> &'static EditorTab {
