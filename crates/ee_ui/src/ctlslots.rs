@@ -353,7 +353,7 @@ unsafe fn toolkit(k: K, r: *mut EeUiControlFields, slot: S, a: isize, b: isize, 
                 };
                 Some(ee_ui_list_call(&o, call, 0, 0, f))
             }
-            // FileComboBox, TLScrolling, LBString, FileListBox: their bases'
+            // TLScrolling, LBString, FileListBox: their bases'
             _ => None,
         }
     }
@@ -407,7 +407,7 @@ fn toolkit_drop(k: K, r: *mut EeUiControlFields, cpp: Cpp) {
                 co::ee_ui_combo_free(&c);
             }
         }
-        K::FileComboBox | K::FileListBox => {
+        K::FileListBox => {
             if let Some(fl) = direct::get_ref::<fo::EeUiFileList>(Kind::FileList, cpp) {
                 fo::ee_ui_file_list_free(&fl);
             }

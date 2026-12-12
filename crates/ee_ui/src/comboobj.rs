@@ -698,19 +698,6 @@ pub(crate) unsafe fn ee_ui_combo_call(
     unsafe { combo.call(call, a, b, f) }
 }
 
-/// `AppendLine(line)`: the combo box dirty, the line appended to its list (`list`, the list's Rust object), an open
-/// list reopened so it resizes.
-///
-/// # Safety
-/// `line` is a live `UWideString`.
-pub unsafe fn ee_ui_combo_append_line(combo: &EeUiCombo, list: &crate::listobj::EeUiList, line: *const c_void) {
-    Bridge(combo).act(EeUiComboAct::SetDirty, 0, 0);
-    // SAFETY: the contract
-    unsafe { crate::listobj::ee_ui_list_append(list, line) };
-    // SAFETY: live
-    unsafe { combo.call(EeUiComboCall::Reopen, 0, 0, core::ptr::null_mut()) };
-}
-
 /// `GetCurrentSelection(out)`: the selection in `out`; OK unless it is -1 (kErrorFailed).
 ///
 /// # Safety

@@ -26,7 +26,7 @@ use crate::comboobj::EeUiCombo;
 use crate::controlobj::EeUiControlKind;
 use crate::direct::{self, Cpp};
 use crate::editobj::{ee_ui_edit_flags, ee_ui_edit_new, EeUiEdit};
-use crate::filelistobj::{ee_ui_file_list_call, ee_ui_file_list_new, EeUiFileList, EeUiFileListCall, FileListRef};
+use crate::filelistobj::{ee_ui_file_list_call, EeUiFileList, EeUiFileListCall, FileListRef};
 use crate::formobj::EeUiFormCall;
 use crate::hotkeyobj::EeUiHotKey;
 use crate::ids::UIControlType;
@@ -39,8 +39,8 @@ use crate::lle_bg_edit::ee_ui_edit_host;
 use crate::lle_combo::ee_ui_combo_construct;
 use crate::lle_control::{delete_control_rust, ee_ui_control_construct, free_box, RustControlHead};
 use crate::lle_hosts::{
-    ee_ui_bitmap_host, ee_ui_button_host, ee_ui_file_combo_host, ee_ui_file_list_host,
-    ee_ui_label_host, ee_ui_list_host, ee_ui_scroll_bar_host, ee_ui_slider_host, ee_ui_status_bar_host, FormEvents,
+    ee_ui_bitmap_host, ee_ui_button_host, ee_ui_file_list_host, ee_ui_label_host, ee_ui_list_host,
+    ee_ui_scroll_bar_host, ee_ui_slider_host, ee_ui_status_bar_host, FormEvents,
 };
 use crate::managerobj::EeUiManagerCall;
 use crate::mediaobj::{ee_ui_bitmap_call, EeUiBitmapCall, EeUiBitmapFields};
@@ -64,14 +64,6 @@ struct RustControlObj<T> {
 struct RustControlBitmap {
     head: RustControlHead,
     bitmap: EeUiBitmapFields,
-}
-
-/// `UIFileComboBox`: `UIComboBox` (`head` + `combo`) + `FileListRef`.
-#[repr(C)]
-struct RustFileComboBox {
-    head: RustControlHead,
-    combo: Option<crate::comboobj::ComboRef>,
-    file_list: Option<FileListRef>,
 }
 
 /// `UILines<UWideString>` view embedded in `UIListBox<UWideString>`.
@@ -623,42 +615,6 @@ pub unsafe fn make_control(m: &EeUiTableMake) -> *mut c_void {
                 );
                 ctl.cast()
             }
-            K::FileComboBox => {
-                let ctl = Box::into_raw(Box::new(RustFileComboBox {
-                    head: core::mem::zeroed(),
-                    combo: None,
-                    file_list: None,
-                }));
-                let tl = rect.top_left();
-                let combo_rect = UiRect::new(tl.x, tl.y, tl.x + m.length, tl.y + 20.0);
-                init_head::<RustFileComboBox>(
-                    ctl.cast(),
-                    addr_of_mut!((*ctl).head),
-                    UIControlType::kControlTypeComboBox,
-                    m.id,
-                    combo_rect,
-                    form,
-                    m.index,
-                    0,
-                    0,
-                );
-                (*ctl).head.fields.mControlKind = EeUiControlKind::ComboBox;
-                let empty = CppWideVec::EMPTY;
-                (*ctl).combo = ee_ui_combo_construct(
-                    ctl.cast(),
-                    1,
-                    (&empty as *const CppWideVec).cast(),
-                    font,
-                    &combo_rect,
-                    m.list_height as u32,
-                    form,
-                    m.max_chars as u32,
-                    m.border,
-                );
-                (*ctl).head.fields.mControlKind = EeUiControlKind::FileComboBox;
-                (*ctl).file_list = Some(ee_ui_file_list_new(ctl.cast(), Some(ee_ui_file_combo_host), true));
-                ctl.cast()
-            }
             K::EditBox => {
                 let ctl = Box::into_raw(Box::new(RustControlObj::<EeUiEdit> { head: core::mem::zeroed(), rust: None }));
                 init_head::<RustControlObj<EeUiEdit>>(
@@ -699,7 +655,8 @@ pub unsafe fn make_control(m: &EeUiTableMake) -> *mut c_void {
                     EeUiListKind::String,
                 );
                 (*ctl).base.head.fields.mControlKind = EeUiControlKind::FileListBox;
-                (*ctl).file_list = Some(ee_ui_file_list_new(ctl.cast(), Some(ee_ui_file_list_host), false));
+                (*ctl).file_list =
+                    Some(EeUiFileList::new(crate::obj::Host::new(ctl.cast(), Some(ee_ui_file_list_host))).register());
                 ctl.cast()
             }
             K::ListBox => {
