@@ -1639,13 +1639,6 @@ pub fn form_digest(first: u32, last: u32, group: i32, out: &mut Vec<String>) {
         );
         if h(O::IsButton, c, &[]) != 0 {
             line += &ge_text_text(c, h(O::ButtonGeText, c, &[]) as usize);
-        } else if h(O::IsEdit, c, &[]) != 0 {
-            let n = h(O::EditLineCount, c, &[]) as u32;
-            line += &format!(
-                "{} lines={n} '{}'",
-                ge_text_text(c, h(O::EditGeText, c, &[]) as usize),
-                if n > 0 { ht(O::EditText, c, 0) } else { String::new() }
-            );
         } else if h(O::IsTextLabel, c, &[]) != 0 {
             line += &label_text(c);
         }

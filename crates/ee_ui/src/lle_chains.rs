@@ -257,17 +257,11 @@ ops! {
     mgr_part_rect => |o, a, b, f| { ctl(p(a), |r| put_rect(f, &r.mRectangle)); 0 };
     /// `a->SetAllControlsDirty()`.
     mgr_form_all_dirty => |o, a, b, f| form_call(p(a), F::SetAllControlsDirty, 0, 0) * 0;
-    // ---- the labels', lists' and edit boxes' (o the control)
+    // ---- the labels' and lists' (o the control)
     /// `l->GetForm()->RedrawIntersectControls(rect f)`.
     label_redraw_intersect => |o, a, b, f| form_f(form_of(o), F::RedrawIntersectControls, 0, 0, f) * 0;
     /// `l->SetBgRectangle(rect f)`.
     set_bg_rectangle => |o, a, b, f| ctl_f(o, C::SetBgRectangle, f) * 0;
-    /// `l->UIControl::MouseLButtonDoublePressed()`.
-    base_mouse_double_pressed => |o, a, b, f| ctl_call(o, C::MouseDoublePressed, 0) as i32 as isize;
-    /// `e->UIControl::ReleaseCapturedKeyboard()`.
-    base_release_keyboard => |o, a, b, f| ctl_call(o, C::ReleaseKeyboard, 0) * 0;
-    /// `e->GetForm()->GetManager()->UpdateTranslatedKey(a, 1)`.
-    edit_translated_key => |o, a, b, f| mgr_call(mgr(form_of(o)), M::UpdateTranslatedKey, a, 1, 0) * 0;
 }
 
 /// The form `form`'s call `call` with the rectangle or point `f` (the manager's AddDirtyRectangle,
@@ -334,93 +328,8 @@ pub(crate) fn virt_bg(c: Cpp, color: bool, mut v: [f32; 4]) {
     }
     direct::control_call_f(c, if color { C::SetBgColor } else { C::SetBgOpacity }, 0, 0, &mut v);
 }
-/// `c->ReleaseCapturedKeyboard()`: the edit box's, else UIControl's.
 pub(crate) fn virt_release_keyboard(c: Cpp) {
-    if direct::is(Kind::Edit, c) {
-        direct::edit_call(c, crate::editobj::EeUiEditCall::ReleaseKeyboard, 0, 0);
-    } else {
-        ctl_call(c, C::ReleaseKeyboard, 0);
-    }
-}
-/// `c->GetIMEEnabled()`: the edit box's, else false.
-fn virt_ime_enabled(c: Cpp) -> isize {
-    if direct::is(Kind::Edit, c) {
-        bl(direct::edit_call(c, crate::editobj::EeUiEditCall::ImeEnabled, 0, 0).unwrap_or(0))
-    } else {
-        0
-    }
-}
-/// `c->OpenIMECompositionString()` (`open`) or `CloseIMECompositionString()`: the edit box's, else kErrorFailed.
-fn virt_ime(c: Cpp, open: bool) -> isize {
-    use crate::editobj::EeUiEditCall as E;
-    if !direct::is(Kind::Edit, c) {
-        return 9;
-    }
-    direct::edit_call(c, if open { E::ImeOpen } else { E::ImeClose }, 0, 0).unwrap_or(0) as i32 as isize
-}
-/// `c->OpenIMECompositionString()`.
-pub(crate) fn control_ime_open(c: usize) -> i32 {
-    virt_ime(c as Cpp, true) as i32
-}
-/// `c->CloseIMECompositionString()`.
-pub(crate) fn control_ime_close(c: usize) -> i32 {
-    virt_ime(c as Cpp, false) as i32
-}
-/// A C++ `UWideString`'s `operator const char*` (through its record's pointer), or 0.
-///
-/// # Safety
-/// `s` is 0 or a live `UWideString`.
-unsafe fn cpp_string_text(s: usize) -> isize {
-    if s == 0 {
-        return 0;
-    }
-    // SAFETY: the contract (a UWideString is its record's pointer)
-    unsafe { (*(s as *const ee_base::ustring::EeUWideStringObj)).string() as isize }
-}
-/// A C++ `UString`'s `operator const char*` (through its record's pointer), or 0.
-///
-/// # Safety
-/// `s` is 0 or a live `UString`.
-unsafe fn cpp_ustring_text(s: usize) -> isize {
-    if s == 0 {
-        return 0;
-    }
-    // SAFETY: the contract (a UString is its record's pointer)
-    unsafe { (*(s as *const ee_base::ustring::EeUStringObj)).string() as isize }
-}
-/// `c->AddIMEResultString(*text)`: the edit box's, else nothing.
-///
-/// # Safety
-/// `text` is a live `UWideString`.
-pub(crate) unsafe fn control_ime_result(c: usize, text: usize) {
-    if direct::is(Kind::Edit, c as Cpp) {
-        // SAFETY: the contract
-        let t = unsafe { cpp_string_text(text) };
-        direct::edit_call(c as Cpp, crate::editobj::EeUiEditCall::AddImeResult, t, 0);
-    }
-}
-/// `c->ChangeIMECompositionString(*text, *attributes, cursor)`: the edit box's, else kErrorFailed.
-///
-/// # Safety
-/// `text` is a live `UWideString`, `attributes` a live `UString`.
-pub(crate) unsafe fn control_ime_change(c: usize, text: usize, attributes: usize, cursor: u32) -> i32 {
-    let Some(e) = direct::get_ref::<crate::editobj::EeUiEdit>(Kind::Edit, c as Cpp) else {
-        return 9;
-    };
-    // SAFETY: the contract; a live edit box
-    unsafe {
-        let (t, a) = (cpp_string_text(text), cpp_ustring_text(attributes));
-        let mut f = [0.0f32; 4];
-        crate::editobj::ee_ui_edit_call(
-            &e,
-            crate::editobj::EeUiEditCall::ImeChange,
-            t,
-            cursor as isize,
-            a,
-            0,
-            f.as_mut_ptr(),
-        ) as i32
-    }
+    ctl_call(c, C::ReleaseKeyboard, 0);
 }
 /// `c->MouseWheelTurned(delta)`: the label's, else kErrorFailed.
 fn virt_wheel(c: Cpp, delta: isize) -> isize {
@@ -450,8 +359,8 @@ ops! {
     ctl_hide => |o, a, b, f| 0;
     /// `a->HideControl()` (the form's or group's control).
     part_hide => |o, a, b, f| 0;
-    /// `a->GetIMEEnabled()` (the form's or manager's control).
-    part_ime_enabled => |o, a, b, f| virt_ime_enabled(p(a));
+    /// Iced owns all editable controls and their IME composition.
+    part_ime_enabled => |o, a, b, f| 0;
     /// `a->MouseWheelTurned(b)` (the form's control).
     part_wheel_turned => |o, a, b, f| virt_wheel(p(a), b);
 }
@@ -503,8 +412,6 @@ ops! {
     bar_set_page_size => |o, a, b, f| bar_call(p(a), B::SetPageSize, ul(b), 0) * 0;
     /// `a->GetSlider()->GetCurrentRangeValue()`.
     bar_value => |o, a, b, f| lg(slider(bar_call(p(a), B::Slider, 0, 0) as Cpp, S::CurrentRangeValue, 0, 0));
-    /// `a->GetSlider()->GetMaxRange()`.
-    bar_max => |o, a, b, f| lg(slider(bar_call(p(a), B::Slider, 0, 0) as Cpp, S::MaxRange, 0, 0));
     /// `a->SetCurrentRangeValue(b)`.
     bar_set_value => |o, a, b, f| bar_call(p(a), B::SetCurrentRangeValue, ul(b), 0) * 0;
     /// `a->IncrementBy(b)`.
@@ -625,11 +532,6 @@ ops! {
     obj_virt_set_rectangle => |o, a, b, f| { virt_set_rect(o, f); 0 };
     /// `((UIControl*)a)->SetRectangle(rect f)`.
     obj_part_set_rectangle => |o, a, b, f| { virt_set_rect(p(a), f); 0 };
-    /// Edit boxes now all use the toolkit's Enter behavior.
-    edit_virt_process_enter_key => |o, a, b, f| {
-        direct::edit_call(o, crate::editobj::EeUiEditCall::ProcessEnterKey, 0, 0);
-        0
-    };
     /// The scroll bar uses the standard slider range handler.
     slider_change_range => |o, a, b, f| {
         direct::slider_call(o, crate::sliderobj::EeUiSliderCall::ChangeRange, a as u32 as isize, 0);

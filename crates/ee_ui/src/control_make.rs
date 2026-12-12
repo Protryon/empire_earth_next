@@ -23,6 +23,7 @@ pub enum EeUiTableKind {
     ComboBox = 6,
     #[cfg(test)]
     FileComboBox = 7,
+    #[cfg(test)]
     EditBox = 8,
     #[cfg(test)]
     FileListBox = 9,

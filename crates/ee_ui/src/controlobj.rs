@@ -90,9 +90,8 @@ pub enum EeUiControlKind {
     #[default]
     Plain = 0,
     Button,
-    // 2..=7 were blinking buttons, check boxes, radios and combo boxes.
-    EditBox = 8,
-    TextLabel,
+    // Keep class numbers stable after removing controls 2..=8.
+    TextLabel = 9,
     TLScrolling,
     Slider,
     ScrollBar = 14,
@@ -112,7 +111,7 @@ impl EeUiControlKind {
         Some(match self {
             K::Plain => return None,
             K::Upgrade => K::Button,
-            K::Button | K::EditBox | K::TextLabel | K::Slider => K::Plain,
+            K::Button | K::TextLabel | K::Slider => K::Plain,
             K::ScrollBar | K::RustControl => K::Plain,
             K::TLScrolling => K::TextLabel,
             K::Attribute => K::Upgrade,
@@ -138,7 +137,6 @@ impl EeUiControlKind {
         match self {
             K::Plain => "UIControl",
             K::Button => "UIButton",
-            K::EditBox => "UIEditBox",
             K::TextLabel => "UITextLabel",
             K::TLScrolling => "UITLScrolling",
             K::Slider => "UISlider",
@@ -176,7 +174,7 @@ pub enum EeUiControlSlot {
     MouseRButtonUp = 11,
     /// `MouseOver()` (the buttons').
     MouseOver = 12,
-    /// `ButtonDown()` (the buttons', the edit box's, the slider's, the list boxes').
+    /// `ButtonDown()` (the buttons', the slider's, the list boxes').
     ButtonDown = 13,
     /// `ButtonUp()`.
     ButtonUp = 14,

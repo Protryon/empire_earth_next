@@ -202,53 +202,6 @@ fn form_mouse_entity(_o: *mut c_void, a: isize, _b: isize, _c: isize, _d: isize,
     ee_base::input::bindings::EntityHandle::mouse(a as u32).0 as isize
 }
 
-/// The edit and list boxes' key questions (`EditKey`, edit_keys.rs' numbering): UIControl's key predicates, Control's
-/// and Backspace's values, Enter's and the keypad Enter's presses; false for another number.
-#[cfg(not(test))]
-fn ui_key(_o: *mut c_void, a: isize, _b: isize, _c: isize, _d: isize, _f: &mut [f32]) -> isize {
-    use ee_base::input::bindings::{pressed as p, UiKey as K, UiKeyPress as P};
-    use ee_base::input::hotkey::HotKeyEvent;
-    (match a {
-        0 => p(P::Shift),
-        1 => K::Control.value() != 0,
-        2 => K::BackSpace.value() != 0,
-        3 => p(P::Delete),
-        4 => p(P::Right),
-        5 => p(P::Left),
-        6 => p(P::Home),
-        7 => p(P::End),
-        8 => p(P::Up),
-        9 => p(P::Down),
-        10 => p(P::Enter),
-        11 => p(P::Cut),
-        12 => p(P::Copy),
-        13 => p(P::Paste),
-        17 => K::Enter.test(HotKeyEvent::JustPressed),
-        18 => K::NumEnter.test(HotKeyEvent::JustPressed),
-        _ => false,
-    }) as isize
-}
-
-/// The edit box's paste text (`PlatClipboardGetText`'s copy, kept until the next ask, which frees it).
-#[cfg(not(test))]
-static CLIPBOARD: core::sync::atomic::AtomicPtr<core::ffi::c_char> =
-    core::sync::atomic::AtomicPtr::new(core::ptr::null_mut());
-
-/// The clipboard's text (NULL without one), the previous ask's freed.
-#[cfg(not(test))]
-fn clipboard_get(_o: *mut c_void, _a: isize, _b: isize, _c: isize, _d: isize, _f: &mut [f32]) -> isize {
-    use ee_base::plat_sdl::exports::PlatClipboardGetText;
-    extern "C" {
-        fn free(p: *mut c_void);
-    }
-    // SAFETY: the platform's malloc'ed copy; the previous one is not used again
-    unsafe {
-        let text = PlatClipboardGetText();
-        free(CLIPBOARD.swap(text, core::sync::atomic::Ordering::Relaxed) as *mut c_void);
-        text as isize
-    }
-}
-
 /// `UIObjHost::Media`'s text extent: the text `a`'s width and height in `f[0]`, `f[1]` (LLE/UI round 13: the
 /// Rust text's extent, no C++ shim).
 #[cfg(not(test))]
@@ -338,7 +291,7 @@ impl crate::hotkeyobj::HotKeyHost for FormEvents {
 pub mod ge {
     use core::ffi::c_void;
 
-    use ee_render::ge::game_hosts::{ee_ge_game_prim_new, ee_ge_game_prim_new_line, ee_ge_game_text_new};
+    use ee_render::ge::game_hosts::{ee_ge_game_prim_new, ee_ge_game_text_new};
     use ee_render::ge::prim::{ee_ge_prim_destroy, EeGePrim, EeGePrimKind};
     use ee_render::ge::smallobj::{ee_ge_text_destroy, EeGeText};
 
@@ -369,27 +322,7 @@ pub mod ge {
         // SAFETY: the game's vertex host; the shell lives until rhombus_delete
         make(|o| unsafe { ee_ge_game_prim_new(o, EeGePrimKind::Rhombus) }) as usize
     }
-    /// `new GELine`.
-    pub fn line_new() -> usize {
-        // SAFETY: as rhombus_new's
-        make(|o| unsafe { ee_ge_game_prim_new(o, EeGePrimKind::Line) }) as usize
-    }
-    /// `new GELine(origin, origin, black, black, 1.0f)`.
-    pub(crate) fn line_new_black() -> usize {
-        let (origin, black) = ([0.0f32; 2], [0.0f32; 3]);
-        // SAFETY: as rhombus_new's; the points and colours live for the call
-        make(|o| unsafe {
-            ee_ge_game_prim_new_line(
-                o,
-                origin.as_ptr().cast(),
-                origin.as_ptr().cast(),
-                black.as_ptr().cast(),
-                black.as_ptr().cast(),
-                1.0,
-            )
-        }) as usize
-    }
-    /// `delete` of a rhombus or line.
+    /// `delete` of a rhombus.
     ///
     /// # Safety
     /// As [`free`]'s.
@@ -428,30 +361,11 @@ pub mod ge {
         rhombus_create => |a| rhombus_new() as isize;
         /// `delete` of a rhombus `a`.
         rhombus_delete => |a| { prim_delete(a as usize); 0 };
-        /// `delete` of a line `a`.
-        line_delete => |a| { prim_delete(a as usize); 0 };
         /// `new GEText(font a)`.
         text_create => |a| make(|o| ee_ge_game_text_new(o, a as *mut c_void));
         /// `delete` of a text `a`.
         text_delete => |a| { free::<EeGeText>(a, ee_ge_text_destroy); 0 };
     }
-}
-
-/// The GE shells the game's records hold (ee_game: the mini map's lines): [`ge`]'s, none without the C++ game.
-pub mod ge_game {
-    #[cfg(not(test))]
-    pub use super::ge::{line_new, prim_delete};
-    /// No line without the C++ game.
-    #[cfg(test)]
-    pub fn line_new() -> usize {
-        0
-    }
-    /// Nothing to free without the C++ game.
-    ///
-    /// # Safety
-    /// None (the game's contract: `p` a shell [`line_new`] made).
-    #[cfg(test)]
-    pub fn prim_delete(_p: usize) {}
 }
 
 /// The input system's devices and entities (ee_base's: `gISKeyboard`, `gISMouse`, `ISEntity`), which the toolkit's
@@ -482,7 +396,7 @@ pub(crate) mod input {
 // ---- the ops whose C++ shim was one call on a Rust object of another crate (LLE/UI round 2): Rust's own calls
 
 /// The toolkit's polls (`TMPoll`, whose only member is ee_base's [`EeTimePoll`]): the objects' timers (the buttons',
-/// edit boxes', forms', labels' and lists' `PollCreate` .. `PollSetDelay`; `a` the poll, `b` a new delay) are Rust
+/// forms', labels' and lists' `PollCreate` .. `PollSetDelay`; `a` the poll, `b` a new delay) are Rust
 /// records made and freed here, never seen by the C++.
 #[cfg(not(test))]
 mod polls {
@@ -605,9 +519,9 @@ mod own {
     }
     /// # Safety
     /// `f` holds three floats; `t` a live text.
-    unsafe fn set_color(t: isize, foreground: bool, f: &[f32]) -> isize {
+    unsafe fn set_fg_color(t: isize, f: &[f32]) -> isize {
         // SAFETY: the contract
-        unsafe { core::ptr::copy(f.as_ptr(), ge::ee_ge_text_color(text(t), foreground), 3) };
+        unsafe { core::ptr::copy(f.as_ptr(), ge::ee_ge_text_color(text(t), true), 3) };
         0
     }
 
@@ -625,12 +539,6 @@ mod own {
         /// The wheel's scroll step: -1 rolled forward, 1 back, 0 still.
         wheel_amount => |a, b, f| crate::managerobj::ee_ui_manager_wheel_scroll_amount(
             UiKey::MouseWheel.normalized_value()) as isize;
-        /// The platform's clipboard set to the text `a` (the edit box's copy and cut).
-        clipboard_set => |a, b, f| {
-            let text = core::ffi::CStr::from_ptr(a as *const core::ffi::c_char).to_bytes();
-            ee_base::plat_sdl::exports::set_clipboard_text(&String::from_utf8_lossy(text));
-            0
-        };
         /// `a->SetFont(b)`.
         text_set_font => |a, b, f| { ge::ee_ge_text_set_font(text(a), b as *mut c_void); 0 };
         /// `*a = *b`.
@@ -638,11 +546,7 @@ mod own {
         /// `a->SetLocation(GE2DPoint(f[0], f[1]))`.
         text_set_location => |a, b, f| { *ge::ee_ge_text_location(text(a)) = Ge2DPoint { x: f[0], y: f[1] }; 0 };
         /// `a->SetFgColor(GEColor(f[0], f[1], f[2]))`.
-        text_set_fg_color => |a, b, f| set_color(a, true, f);
-        /// `a->SetBgColor(GEColor(f[0], f[1], f[2]))`.
-        text_set_bg_color => |a, b, f| set_color(a, false, f);
-        /// `a->SetIsTransparent(b != 0)`.
-        text_set_transparent => |a, b, f| { ge::ee_ge_text_set_transparent(text(a), b != 0); 0 };
+        text_set_fg_color => |a, b, f| set_fg_color(a, f);
         /// `a->GetText().GetLength()` (LLE/UI round 13: the shims below were C++ one-statement cases).
         text_length => |a, b, f| ee_base::ustring::ee_uwstring_length(ee_render::ge::cppobj::wstr(ge::ee_ge_text_string(text(a)) as usize)) as isize;
         /// `a->SetText(*(const UWideString*)b)`.
@@ -788,11 +692,6 @@ pub(crate) mod makers {
     /// `UIObjHost::Rect(f)`: the floats bottom, left, right, top.
     fn host_rect(f: &[f32]) -> UiRect {
         UiRect::new(f[1], f[3], f[2], f[0])
-    }
-
-    /// The edit box's scroll bar at (x, y).
-    pub(crate) fn edit_scroll_bar_new(edit: usize, x: f32, y: f32, length: f32) -> usize {
-        scroll_bar(edit as *mut c_void, x, y, length) as usize
     }
 
     /// `CreateScrollBar` of a list box or a label (`o`): at (f[0], f[1]), f[2] long.

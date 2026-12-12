@@ -233,14 +233,6 @@ pub(crate) fn hot_key_set_just_unpressed(key: usize, event: usize) {
 pub(crate) fn hot_key_set_double_pressed(key: usize, event: usize) {
     hot_key_set(key, HotKeyEvent::DoublePressed, event)
 }
-/// platform/PlatWindow.h (the platform layer's export).
-///
-/// cbindgen:ignore
-mod plat {
-    pub(super) use ee_base::plat_sdl::exports::PlatTextInputCancel;
-}
-use plat::PlatTextInputCancel;
-
 ops! {
     /// `((UIEntity*)a)->GetType() == kControlTypeButton` (the entity's type is its first member).
     group_is_button => |o, a, b, c, d, f| (*(a as *const u32) == crate::ids::UIControlType::kControlTypeButton as u32) as isize;
@@ -248,12 +240,6 @@ ops! {
     form_ctl_entity_type => |o, a, b, c, d, f| *(a as *const u32) as isize;
     /// `theForm->GetManager()->GetStringTable()->GetString(b, *(UWideString*)a)` (o the control).
     ctl_help_string => |o, a, b, c, d, f| { super::own::mgr_string(0, b as u32 as u32, a as usize); 0 };
-    /// `PlatTextInputCancel(e->GetRasterizer()->GetWindow(e->GetScreenIndex())->GetOSRepresentation())`.
-    edit_text_input_cancel => |o, a, b, c, d, f| {
-        let window = (*rast_screen(ctl_mgr(o as usize))).window as usize;
-        PlatTextInputCancel(ee_render::ge::smallobj::ee_ge_win_os(plain(window)).cast());
-        0
-    };
     /// `new UWideString((const char*)a)` (a label's line; `label_string_delete` frees it).
     label_string_new => |o, a, b, c, d, f| ee_render::ge::cppobj::owned::wstr_new_text(a as *const core::ffi::c_char) as isize;
     /// `delete (UWideString*)a`.

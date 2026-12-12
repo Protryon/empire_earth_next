@@ -1590,9 +1590,8 @@ pub fn step(w: &[String]) -> Step {
                 return;
             }
             if let Some(row) = x::map_row(w1) {
-                return x::edit_map(row.id, text.to_owned());
+                x::edit_map(row.id, text.to_owned());
             }
-            hs(O::EditSetText, x::editor_control(w1), text);
         }),
         "buttonup" => Box::new(|_: &mut Vec<String>| {
             #[cfg(not(test))]
@@ -1743,8 +1742,6 @@ pub fn step(w: &[String]) -> Step {
             }
             if w1 == "%165" || matches!(strtoul_0(w1), 0x7db | 0x915) {
                 x::trigger_call(SETS_SELECT_NAME, 0);
-            } else {
-                h(O::EditEnter, x::editor_control(w1), &[]);
             }
         }),
         "tscreen" => Box::new(|_: &mut Vec<String>| {

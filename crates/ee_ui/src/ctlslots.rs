@@ -9,11 +9,10 @@ use std::sync::OnceLock;
 
 use crate::buttonobj::{ee_ui_button_call, EeUiButton, EeUiButtonCall as B};
 use crate::controlobj::{
-    ee_ui_control_call, ee_ui_control_kind_virt, EeUiControlCall as C, EeUiControlFields, EeUiControlKind as K,
-    EeUiControlSlot, EeUiControlSlot as S,
+    ee_ui_control_call, EeUiControlCall as C, EeUiControlFields, EeUiControlKind as K, EeUiControlSlot,
+    EeUiControlSlot as S,
 };
 use crate::direct::{self, Cpp, Kind};
-use crate::editobj::{ee_ui_edit_call, EeUiEdit, EeUiEditCall as E};
 use crate::labelobj::{ee_ui_label_call, EeUiLabel, EeUiLabelCall as L};
 use crate::scrollbarobj::{ee_ui_scroll_bar_call, EeUiScrollBar, EeUiScrollBarCall as Sb};
 use crate::sliderobj::{ee_ui_slider_call, EeUiSlider, EeUiSliderCall as Sl};
@@ -149,31 +148,6 @@ unsafe fn toolkit(k: K, r: *mut EeUiControlFields, slot: S, a: isize, b: isize, 
                 };
                 Some(ee_ui_button_call(&o, call, 0, 0, f))
             }
-            K::EditBox => {
-                let o = direct::get_ref::<EeUiEdit>(Kind::Edit, cpp)?;
-                let (call, a, b) = match slot {
-                    S::CopyData => (E::CopyData, 0, 0),
-                    S::SetLocation => (E::SetLocation, 0, 0),
-                    S::UpdateKeyboard => (E::UpdateKeyboard, 0, 0),
-                    S::UpdateTranslatedKey => (E::UpdateTranslatedKey, a, b),
-                    S::MouseLButtonDoublePressed => (E::MouseDoublePressed, 0, 0),
-                    S::MouseLButtonDown => (E::MouseLButtonDown, 0, 0),
-                    S::MouseLButtonUp => (E::MouseLButtonUp, 0, 0),
-                    S::MouseMove => (E::MouseMove, 0, 0),
-                    S::TabbedTo => (E::TabbedTo, 0, 0),
-                    S::TabbedFrom => (E::TabbedFrom, 0, 0),
-                    S::MouseRButtonDown | S::MouseRButtonUp => return zero(),
-                    // SetDirty(true): the kind's, else UIControl's
-                    S::ButtonDown => {
-                        if !ee_ui_control_kind_virt(r, cpp, S::SetDirty, 1) {
-                            ee_ui_control_call(r, C::SetDirty, 1, 0, f);
-                        }
-                        return zero();
-                    }
-                    _ => return None,
-                };
-                Some(ee_ui_edit_call(&o, call, a, b, 0, 0, f))
-            }
             K::TextLabel => {
                 let o = direct::get_ref::<EeUiLabel>(Kind::Label, cpp)?;
                 let call = match slot {
@@ -253,17 +227,12 @@ pub fn drop_kinds(r: &mut EeUiControlFields) {
 /// As [`drop_kinds`].
 #[cfg(not(test))]
 fn toolkit_drop(k: K, cpp: Cpp) {
-    use crate::{buttonobj as bo, editobj as eo, labelobj as lo};
+    use crate::{buttonobj as bo, labelobj as lo};
     use crate::{scrollbarobj as so, sliderobj as sl};
     match k {
         K::Button => {
             if let Some(b) = direct::get_ref::<bo::EeUiButton>(Kind::Button, cpp) {
                 bo::ee_ui_button_free(&b);
-            }
-        }
-        K::EditBox => {
-            if let Some(e) = direct::get_ref::<eo::EeUiEdit>(Kind::Edit, cpp) {
-                eo::ee_ui_edit_free(&e);
             }
         }
         K::TextLabel => {

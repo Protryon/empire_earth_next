@@ -17,21 +17,19 @@ use ee_render::ge::cppobj::wstr_text;
 use crate::buttonobj::{ee_ui_button_new, EeUiButton};
 use crate::controlobj::EeUiControlKind;
 use crate::direct;
-use crate::editobj::{ee_ui_edit_flags, ee_ui_edit_new, EeUiEdit};
 
 use crate::control_make::{EeUiTableKind as K, EeUiTableMake};
 use crate::hotkeyobj::EeUiHotKey;
 use crate::ids::UIControlType;
 use crate::labelobj::{ee_ui_label_call, ee_ui_label_new, EeUiLabel, EeUiLabelCall};
 use crate::lle_control::{delete_control_rust, ee_ui_control_construct, free_box, RustControlHead};
-use crate::lle_edit::ee_ui_edit_host;
 use crate::lle_hosts::{ee_ui_button_host, ee_ui_label_host, ee_ui_scroll_bar_host, ee_ui_slider_host};
 use crate::rect::{UiPoint, UiRect};
 use crate::scrollbarobj::{ee_ui_scroll_bar_layout, ee_ui_scroll_bar_new, EeUiScrollBar};
 use crate::sliderobj::{ee_ui_slider_new, EeUiSlider};
 
 /// `UIControl` + typed shared `Arc<T>` (`UIButton`, `UISlider`, `UIScrollBar`, `UITextLabel`,
-/// `UIEditBox`, and their zero-member subclasses).
+/// and their zero-member subclasses).
 #[repr(C)]
 struct RustControlObj<T> {
     head: RustControlHead,
@@ -165,30 +163,6 @@ pub unsafe fn make_control(m: &EeUiTableMake) -> *mut c_void {
                 init_button_in_place::<RustControlObj<EeUiButton>>(
                     ctl, m.id, normal, focused, pressed, rect, form, m.index, m.border,
                 );
-                ctl.cast()
-            }
-            K::EditBox => {
-                let ctl = Box::into_raw(Box::new(RustControlObj::<EeUiEdit> { head: core::mem::zeroed(), rust: None }));
-                init_head::<RustControlObj<EeUiEdit>>(
-                    ctl.cast(),
-                    addr_of_mut!((*ctl).head),
-                    UIControlType::kControlTypeEditBox,
-                    m.id,
-                    rect,
-                    form,
-                    m.index,
-                    m.border,
-                    0,
-                );
-                (*ctl).rust = Some(ee_ui_edit_new(
-                    ctl.cast(),
-                    Some(ee_ui_edit_host),
-                    font,
-                    m.max_chars as u32,
-                    ee_ui_edit_flags(m.flag_a, m.flag_b, m.flag_c),
-                    m.border,
-                ));
-                (*ctl).head.fields.mControlKind = EeUiControlKind::EditBox;
                 ctl.cast()
             }
             K::ScrollBar => {

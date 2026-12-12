@@ -1,6 +1,7 @@
 //! Geometry and bitmap state shared by the remaining toolkit controls.
 //! A replay uses the supplied host operations instead of dereferencing its synthetic object handles.
 
+#[cfg(test)]
 use ee_base::math::types::Ge2DPoint;
 use ee_render::ge::cppobj::{counted, plain};
 use ee_render::ge::{bmpobj, prim};
@@ -66,24 +67,6 @@ pub(crate) fn rhombus_assign(target: isize, source: isize, op: impl FnOnce() -> 
     }
 }
 
-/// `LineSetPoints`: `SetStartPoint(p[0], p[1])`, `SetEndPoint(p[2], p[3])`.
-pub(crate) fn line_set_points(line: isize, p: [f32; 4], op: impl FnOnce() -> isize) {
-    if live(line) {
-        // SAFETY: a live GELine
-        unsafe {
-            prim::ee_ge_prim_set_xy(plain(line as usize), 0, &Ge2DPoint { x: p[0], y: p[1] });
-            prim::ee_ge_prim_set_xy(plain(line as usize), 1, &Ge2DPoint { x: p[2], y: p[3] });
-        }
-    } else {
-        op();
-    }
-}
-
-/// `LineSetColor`: `SetColor(GEColor(c))`.
-pub(crate) fn line_set_color(line: isize, c: [f32; 3], op: impl FnOnce() -> isize) {
-    set_color(line, 2, c, op);
-}
-
 /// `BitmapSetLocation`: `SetLocation(GE2DPoint(x, y))`.
 #[cfg(test)]
 pub(crate) fn bitmap_set_location(bitmap: isize, x: f32, y: f32, op: impl FnOnce() -> isize) {
@@ -147,7 +130,7 @@ mod tests {
             0
         };
         rhombus_set_rect(6, r, &mut record);
-        line_set_points(7, [1.0, 2.0, 3.0, 4.0], &mut record);
+        rhombus_set_color(7, [0.0, 0.5, 1.0], &mut record);
         assert_eq!(updates, 2);
     }
 }

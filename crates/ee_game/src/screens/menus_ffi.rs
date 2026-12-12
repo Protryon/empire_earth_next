@@ -413,9 +413,6 @@ impl Form {
                 return Some(control_call(form, control, call).text());
             }
         }
-        if let Some(t) = crate::screens::toolkit::text(self.0, which, arg) {
-            return Some(t);
-        }
         let begun = crate::screens::sgvw::begin();
         if let Some(t) = crate::screens::game_view::text(self, which, arg) {
             if let Some(g) = begun {
