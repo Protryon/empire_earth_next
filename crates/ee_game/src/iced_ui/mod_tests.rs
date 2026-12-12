@@ -1375,8 +1375,17 @@ fn every_iced_screen_string_id_resolves_in_real_string_table() {
     // and every numeric literal passed to `string(N)`, `tr(host, N)`, `read_str(host, N)`, `ctl_or_str(host, _, N)`.
     let manifest_dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
     let iced_dir = manifest_dir.join("src/iced_ui");
-    const NON_SCREEN_FILES: &[&str] =
-        &["mod.rs", "runtime.rs", "mailbox.rs", "nav.rs", "theme.rs", "toolkit_text.rs", "ui_db.rs", "golden.rs"];
+    const NON_SCREEN_FILES: &[&str] = &[
+        "mod.rs",
+        "runtime.rs",
+        "mailbox.rs",
+        "nav.rs",
+        "theme.rs",
+        "toolkit_text.rs",
+        "ui_db.rs",
+        "golden.rs",
+        "hud_model.rs",
+    ];
     let mut static_ids = BTreeSet::new();
     let mut screen_files = 0usize;
     let mut entries: Vec<_> = std::fs::read_dir(&iced_dir).expect("read src/iced_ui").filter_map(Result::ok).collect();
@@ -1829,8 +1838,17 @@ fn all_iced_screen_sources_have_no_hardcoded_user_facing_literals() {
 
     let manifest_dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
     let iced_dir = manifest_dir.join("src/iced_ui");
-    const NON_SCREEN_FILES: &[&str] =
-        &["mod.rs", "runtime.rs", "mailbox.rs", "nav.rs", "theme.rs", "toolkit_text.rs", "ui_db.rs", "golden.rs"];
+    const NON_SCREEN_FILES: &[&str] = &[
+        "mod.rs",
+        "runtime.rs",
+        "mailbox.rs",
+        "nav.rs",
+        "theme.rs",
+        "toolkit_text.rs",
+        "ui_db.rs",
+        "golden.rs",
+        "hud_model.rs",
+    ];
 
     let mut files_to_scan: Vec<(String, std::path::PathBuf)> = Vec::new();
     // 1. Top-level iced_ui screen modules
