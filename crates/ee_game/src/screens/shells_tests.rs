@@ -34,11 +34,8 @@ const BASE: u32 = EE_SCREENS_SH_BASE;
 
 #[test]
 fn every_kind_is_made_with_its_class_name() {
-    let names = [
-        (EE_SCREENS_SK_EFFECT_COMBO, "EESETSEComboBox"),
-        (EE_SCREENS_SK_SCENARIO_COMBO, "EESETSEScenarioComboBox"),
-        (EE_SCREENS_SK_PLAYER_COMBO, "EESETSUICBPlayer"),
-    ];
+    let names =
+        [(EE_SCREENS_SK_EFFECT_COMBO, "EESETSEComboBox"), (EE_SCREENS_SK_SCENARIO_COMBO, "EESETSEScenarioComboBox")];
     for (k, n) in names {
         assert_eq!(make_kind(k, &[]).unwrap().name().to_str().unwrap(), n);
     }
@@ -47,31 +44,23 @@ fn every_kind_is_made_with_its_class_name() {
 
 #[test]
 fn the_player_list_maps_lines_and_players() {
-    let k = PlayerCombo { flags: Cell::new(0), count: Cell::new(0) };
-    // the world, any human, then 4 players
-    k.flags.set(0x1 | 0x2 | 0x80);
-    k.count.set(4);
-    assert_eq!(k.choices().player_of(0), 0); // the world
-    assert_eq!(k.choices().player_of(1), 1); // any human
-    assert_eq!(k.choices().player_of(2), 7); // player 1 (players start at 7)
-    assert_eq!(k.choices().player_of(5), 10);
-    assert_eq!(k.choices().player_of(u32::MAX), 0);
-    assert_eq!(k.choices().line_of(0), 0);
-    assert_eq!(k.choices().line_of(1), 1);
-    assert_eq!(k.choices().line_of(7), 2);
-    assert_eq!(k.choices().line_of(10), 5);
-    // the fill: the flagged strings, then the numbered players
-    let h = Rec::new(&[]);
-    k.fill(&ctx(&h));
-    assert_eq!(
-        h.ops(),
-        vec![
-            (EE_SCREENS_SH_DELETE_ALL, 0, 0),
-            (EE_SCREENS_SH_APPEND_STRING, 29_050, 0),
-            (EE_SCREENS_SH_APPEND_STRING, 29_051, 0),
-            (EE_SCREENS_SH_APPEND_NUMBERED, IDS_TRIGGER_PLAYER, 4),
-        ]
-    );
+    let k = PlayerList { flags: 0x83, count: 4 };
+    assert_eq!(k.player_of(0), 0); // the world
+    assert_eq!(k.player_of(1), 1); // any human
+    assert_eq!(k.player_of(2), 7); // player 1 (players start at 7)
+    assert_eq!(k.player_of(5), 10);
+    assert_eq!(k.player_of(u32::MAX), 0);
+    assert_eq!(k.line_of(0), 0);
+    assert_eq!(k.line_of(1), 1);
+    assert_eq!(k.line_of(7), 2);
+    assert_eq!(k.line_of(10), 5);
+    assert_eq!(k.len(), 6);
+    let label = |i| k.label(i, |id| if id == 29057 { b"Player %d".to_vec() } else { id.to_string().into_bytes() });
+    assert_eq!(label(0), b"29050");
+    assert_eq!(label(1), b"29051");
+    assert_eq!(label(2), b"Player 1");
+    assert_eq!(label(5), b"Player 4");
+    assert!(label(6).is_empty());
 }
 
 #[test]

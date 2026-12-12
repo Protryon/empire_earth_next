@@ -955,7 +955,7 @@ fn read_detail_controls(form: Cpp, sub: editor_triggers::TriggerSubScreen) -> Ve
             for id in 0x96a..=0x976 {
                 push(id, K::Label, false);
             }
-            for id in [0x992, 0x993, 0x994, 0x997, 0x998, 0x999, 0x99a, 0x99b, 0x99c, 0x99d, 0x99e, 0x99f, 0x9a0] {
+            for id in [0x997, 0x998, 0x999, 0x99a, 0x99b, 0x99c, 0x99d, 0x99e, 0x99f, 0x9a0] {
                 push(id, K::Combo, false);
             }
             for id in 0x988..=0x98d {
@@ -1012,6 +1012,9 @@ pub(crate) fn dispatch_editor_triggers_action(form: Cpp, action: editor_triggers
                     choice.select(line);
                 }
             })
+        }
+        editor_triggers::Action::SetEffectPlayer(role, line) => {
+            crate::screens::editor_tabsx::select_effect_player(form as usize, role, line)
         }
         editor_triggers::Action::SetConditionPlayer(index, line) => {
             crate::screens::editor_tabsx::select_condition_player(form as usize, index, line)

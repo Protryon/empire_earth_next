@@ -7,11 +7,8 @@
 // (the casts of the C `long`s are no-ops on Windows and conversions on LP64)
 #![allow(clippy::unnecessary_cast)]
 
-use crate::screens::game_calls::string;
-use crate::screens::game_cpp::{Cpp, EeScreensShimLongOut as OutL, EeScreensShimText as Text};
+use crate::screens::game_cpp::{Cpp, EeScreensShimLongOut as OutL};
 use crate::screens::main_form::{EE_SCREENS_MF_SOUND_BUTTON1, EE_SCREENS_MF_SOUND_BUTTON2};
-use crate::screens::shells::EE_SCREENS_SH_APPEND_NUMBERED;
-use crate::screens::shells::EE_SCREENS_SH_APPEND_STRING;
 use crate::screens::shells_icon_bar::{EE_SCREENS_SH_IB_FREE, EE_SCREENS_SH_SIZE};
 use crate::screens::shells_paint::{
     EE_SCREENS_SH_MAP_TILE, EE_SCREENS_SH_MOUSE_AT, EE_SCREENS_SH_MOUSE_BUTTONS, EE_SCREENS_SH_PAINT_AREA,
@@ -53,11 +50,6 @@ pub(crate) fn rotate<C: Cpp + ?Sized>(c: &mut C, angle: f32) {
 /// not here.
 pub(crate) fn call<C: Cpp + ?Sized>(c: &mut C, ctl: usize, op: u32, a: i64, b: i64, f: &mut [f32; 4]) -> Option<i64> {
     Some(match op {
-        EE_SCREENS_SH_APPEND_STRING => {
-            let s = string(a as u32);
-            c.shell_combo_append(ctl, Text::of(&s));
-            0
-        }
         // the icon bar's (shells_icon_bar.rs): the slots let go as its destructor did
         EE_SCREENS_SH_IB_FREE => {
             for second in [false, true] {
@@ -126,15 +118,6 @@ pub(crate) fn call<C: Cpp + ?Sized>(c: &mut C, ctl: usize, op: u32, a: i64, b: i
             0
         }
         // ---- the rest of the multi-statement cases (UI lane round 9)
-        EE_SCREENS_SH_APPEND_NUMBERED => {
-            // string a printed with 1..=b
-            c.sh_numbered_format(a);
-            for i in 1..=(b as u32) {
-                c.sh_numbered_print(i as u32);
-                c.sh_combo_append_text(ctl);
-            }
-            0
-        }
         EE_SCREENS_SH_SCREEN_LINE => {
             // the screen line under (f[0], f[1]) into a's six floats (its start and direction)
             c.sh_screen_line(f[0], f[1]);

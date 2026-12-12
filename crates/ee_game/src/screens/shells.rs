@@ -92,8 +92,6 @@ const fn bit(v: u32) -> u64 {
 pub const EE_SCREENS_SK_EFFECT_COMBO: u32 = 5;
 /// `EESETSEScenarioComboBox` (a combo box; args: the screen, the mode).
 pub const EE_SCREENS_SK_SCENARIO_COMBO: u32 = 6;
-/// `EESETSUICBPlayer` (a combo box).
-pub const EE_SCREENS_SK_PLAYER_COMBO: u32 = 9;
 
 // ---- the kinds' ops (`EEUIShell::Op`: a deleted class's own methods)
 
@@ -101,14 +99,6 @@ pub const EE_SCREENS_SK_PLAYER_COMBO: u32 = 9;
 pub const EE_SCREENS_SKOP_SET_MODE: u32 = 4;
 /// `EESETSEScenarioComboBox::mMode`.
 pub const EE_SCREENS_SKOP_MODE: u32 = 9;
-/// `EESETSUICBPlayer::GetSelectedPlayer()`.
-pub const EE_SCREENS_SKOP_SELECTED_PLAYER: u32 = 5;
-/// `EESETSUICBPlayer::SetSelectedPlayer(a)`.
-pub const EE_SCREENS_SKOP_SET_SELECTED_PLAYER: u32 = 6;
-/// `EESETSUICBPlayer::SetFlags(a)` (then its list).
-pub const EE_SCREENS_SKOP_SET_FLAGS: u32 = 7;
-/// `EESETSUICBPlayer::SetPlayerCount(a)`.
-pub const EE_SCREENS_SKOP_SET_PLAYER_COUNT: u32 = 8;
 
 // ---- the host's ops (`ee_screenscpp_shell(control, op, a, b, f)`)
 
@@ -122,14 +112,6 @@ pub const EE_SCREENS_SH_FORM_SELF: u32 = 0xff;
 pub const EE_SCREENS_SH_BG_COLOR: u32 = 2;
 /// A combo box's `GetSelectionIndex()`.
 pub const EE_SCREENS_SH_SELECTION_INDEX: u32 = 8;
-/// A combo box's `SetCurrentSelection(a)`.
-pub const EE_SCREENS_SH_SET_SELECTION: u32 = 9;
-/// A combo box's `DeleteAllEntries()`.
-pub const EE_SCREENS_SH_DELETE_ALL: u32 = 10;
-/// A combo box's `AppendLine(resource string a)`.
-pub const EE_SCREENS_SH_APPEND_STRING: u32 = 11;
-/// A combo box's lines "resource string a" printed with 1..=b (`sprintf`), appended.
-pub const EE_SCREENS_SH_APPEND_NUMBERED: u32 = 12;
 /// A button's text focused colour `f[0..3]` (`SetFocusedTextColor`).
 pub const EE_SCREENS_SH_FOCUSED_TEXT_COLOR: u32 = 0x94;
 /// `gUserInterface->CloseForm(a)`.
@@ -241,7 +223,6 @@ pub fn make_kind(kind: u32, args: &[i64]) -> Option<Box<dyn Kind>> {
         EE_SCREENS_SK_SCENARIO_COMBO => {
             Box::new(ScenarioCombo { screen: arg(args, 0) as i32, mode: Cell::new(arg(args, 1) as u32) })
         }
-        EE_SCREENS_SK_PLAYER_COMBO => Box::new(PlayerCombo { flags: Cell::new(0), count: Cell::new(0) }),
         _ => return crate::screens::shells_paint::make(kind, args),
     })
 }
@@ -310,15 +291,6 @@ impl Kind for ScenarioCombo {
     }
 }
 
-/// `EESETSUICBPlayer`: a trigger screen's player list (the world, the "any" and "all" entries its flags choose, then
-/// the players).
-struct PlayerCombo {
-    /// `mFlags`.
-    flags: Cell<u32>,
-    /// `mPlayerCount`.
-    count: Cell<u32>,
-}
-
 /// The player list's entries by flag (`kPlayerListWorld` .. `kPlayerListAnyExcludeWorld`, editor_ids.rs)
 /// and their strings (`IDS_TRIGGER_PLAYER_WORLD`, `IDS_ANY_HUMAN`, `IDS_ANY_COMPUTER`, `IDS_ALL_HUMAN`,
 /// `IDS_ALL_COMPUTER`, `IDS_ANY_PLAYER`, `IDS_ANY_EXCLUDE_WORLD`).
@@ -328,7 +300,7 @@ const PLAYER_LIST_ENTRIES: [(u32, i64); 7] =
 const PLAYER_LIST_PLAYERS: u32 = 0x80;
 const IDS_TRIGGER_PLAYER: i64 = 29_057;
 
-/// Player selection and display order shared by the object model and the remaining player combos.
+/// Player selection and display order shared by the object, condition and effect models.
 #[derive(Clone, Copy)]
 pub(crate) struct PlayerList {
     pub flags: u32,
@@ -401,63 +373,6 @@ impl PlayerList {
         } else {
             let format = string(IDS_TRIGGER_PLAYER as u32);
             c_format(&format, &[EeScreensSeltArg::Number((player - 6) as i64)])
-        }
-    }
-}
-
-impl PlayerCombo {
-    fn choices(&self) -> PlayerList {
-        PlayerList { flags: self.flags.get(), count: self.count.get() }
-    }
-
-    /// `FillList`.
-    fn fill(&self, c: &Ctx) {
-        let flags = self.flags.get();
-        c.call(EE_SCREENS_SH_DELETE_ALL, 0, 0);
-        for (flag, string) in PLAYER_LIST_ENTRIES {
-            if flags & flag != 0 {
-                c.call(EE_SCREENS_SH_APPEND_STRING, string, 0);
-            }
-        }
-        if flags & PLAYER_LIST_PLAYERS != 0 {
-            c.call(EE_SCREENS_SH_APPEND_NUMBERED, IDS_TRIGGER_PLAYER, i64::from(self.count.get()));
-        }
-    }
-}
-
-impl Kind for PlayerCombo {
-    fn name(&self) -> &'static CStr {
-        c"EESETSUICBPlayer"
-    }
-    fn overrides(&self) -> u64 {
-        bit(EE_SCREENS_SV_CHANGE_SELECTION)
-    }
-    fn virt(&self, c: &Ctx, v: u32, a: i64, b: i64, f: &mut [f32; 4]) -> i64 {
-        let r = c.base(v, a, b, f);
-        if v == EE_SCREENS_SV_CHANGE_SELECTION {
-            c.call(EE_SCREENS_SH_TRIGGER_REFRESH_SCREEN, 0, 0);
-        }
-        r
-    }
-    fn op(&self, c: &Ctx, op: u32, a: i64, _b: i64, _f: &mut [f32; 4]) -> i64 {
-        match op {
-            EE_SCREENS_SKOP_SELECTED_PLAYER => {
-                i64::from(self.choices().player_of(c.call(EE_SCREENS_SH_SELECTION_INDEX, 0, 0) as u32))
-            }
-            EE_SCREENS_SKOP_SET_SELECTED_PLAYER => {
-                c.call(EE_SCREENS_SH_SET_SELECTION, i64::from(self.choices().line_of(a as u32)), 0);
-                0
-            }
-            EE_SCREENS_SKOP_SET_FLAGS => {
-                self.flags.set(a as u32);
-                self.fill(c);
-                0
-            }
-            EE_SCREENS_SKOP_SET_PLAYER_COUNT => {
-                self.count.set(a as u32);
-                0
-            }
-            _ => 0,
         }
     }
 }

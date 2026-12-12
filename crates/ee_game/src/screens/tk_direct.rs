@@ -14,7 +14,6 @@
 use core::ffi::c_void;
 
 use ee_ui::buttonobj::EeUiButtonCall as B;
-use ee_ui::comboobj::EeUiComboCall as Co;
 use ee_ui::controlobj::{EeUiControlCall as C, EeUiControlSlot as Slot};
 use ee_ui::ctlslots::slot_long;
 use ee_ui::direct::{self, Cpp};
@@ -45,11 +44,6 @@ fn text(t: EeScreensShimText) -> &'static [u8] {
 fn label_set_wide(c: Cpp, w: *const CppWide) {
     // SAFETY: the caller's live string
     label_set_text(c, &unsafe { wide_bytes(w) });
-}
-
-/// `UIComboBox::AppendLine(UWideString(text))`.
-fn combo_append(c: Cpp, text: &[u8]) {
-    crate::screens::editor_direct::combo_append(c, text);
 }
 
 /// The control's `CopyData()` / `DrawTextA()` (its kind's slot).
@@ -100,17 +94,6 @@ pub(crate) fn upx_cost_set(call: usize, _a: i64, _b: i64) {
 }
 pub(crate) fn up_help_label_set(label: usize, call: usize) {
     label_set_wide(ui(label), &up_call(call).text);
-}
-
-// ---- the shells' and the labels' texts
-
-pub(crate) fn shell_combo_append(control: usize, t: EeScreensShimText) {
-    combo_append(ui(control), text(t));
-}
-pub(crate) fn sh_combo_append_text(control: usize) {
-    // SAFETY: the slot's live string
-    let t = unsafe { wide_bytes(crate::screens::str_direct::scratch_handle(S::kScratchShText)) };
-    combo_append(ui(control), &t);
 }
 
 // ---- gMouse, gUnitPicker, the sound manager
@@ -203,31 +186,6 @@ pub(crate) fn hud_op(ctl: *mut c_void, op: u32, a: i64, f: &[f32]) -> Option<i64
         EE_SCREENS_CU_PICK => pick_at_mouse(0) as i64,
         EE_SCREENS_CU_UNIT_RELEASE => {
             crate::gamecpp::unit_dereference(a as usize as _);
-            0
-        }
-        _ => return None,
-    })
-}
-
-// ---- the shells' host cases (`ee_screenscpp_shell`)
-
-/// `ee_screenscpp_shell`'s cases on a toolkit combo box or button, the mouse, the sound manager and
-/// the world's current player, answered here; `None` for the C++ host's other cases.
-pub(crate) fn shell_case(c: usize, op: u32, a: i64, _b: i64, f: &[f32; 4]) -> Option<i64> {
-    use crate::screens::shells::{EE_SCREENS_SH_DELETE_ALL, EE_SCREENS_SH_SET_SELECTION};
-    use crate::screens::shells_paint::EE_SCREENS_SH_MOUSE_BOUNDS;
-    let c = ui(c);
-    Some(match op {
-        EE_SCREENS_SH_SET_SELECTION => {
-            direct::combo_call(c, Co::SetCurrentSelection, a as u32 as isize, 0);
-            0
-        }
-        EE_SCREENS_SH_DELETE_ALL => {
-            direct::combo_call(c, Co::DeleteAllEntries, 0, 0);
-            0
-        }
-        EE_SCREENS_SH_MOUSE_BOUNDS => {
-            mouse_set_bounds(f[0], f[1], f[2], f[3]);
             0
         }
         _ => return None,

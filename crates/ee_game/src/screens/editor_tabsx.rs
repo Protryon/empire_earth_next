@@ -311,7 +311,13 @@ pub(crate) fn compare_condition_player(form: usize, compare: bool) {
 }
 
 #[cfg(not(test))]
-pub(crate) fn select_condition_player(form: usize, role: crate::screens::editor_tscreen::ConditionPlayer, line: u32) {
+pub(crate) fn select_effect_player(form: usize, role: crate::screens::editor_tscreen::TriggerPlayer, line: u32) {
+    crate::screens::editor_form_ffi::update_model(form, |m| m.trigger_draft.effect_players[role as usize].select(line));
+    refresh_trigger_screen(form);
+}
+
+#[cfg(not(test))]
+pub(crate) fn select_condition_player(form: usize, role: crate::screens::editor_tscreen::TriggerPlayer, line: u32) {
     crate::screens::editor_form_ffi::update_model(form, |m| {
         m.trigger_draft.condition_players.select(role as usize, line)
     });

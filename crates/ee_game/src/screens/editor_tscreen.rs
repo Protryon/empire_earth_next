@@ -109,9 +109,44 @@ impl ConditionHour {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum ConditionPlayer {
+pub enum TriggerPlayer {
     Primary,
     Other,
+}
+
+/// Each effect player picker can offer different player groups, including in diplomacy.
+#[derive(Default, Clone, Copy, Debug, PartialEq, Eq)]
+pub struct EffectPlayer {
+    pub count: u32,
+    pub flags: u32,
+    pub line: Option<u32>,
+    pub origin: [i32; 2],
+    pub visible: bool,
+}
+
+impl EffectPlayer {
+    pub(crate) fn list(self) -> crate::screens::shells::PlayerList {
+        crate::screens::shells::PlayerList { count: self.count, flags: self.flags }
+    }
+
+    pub fn rect(self) -> [f32; 4] {
+        let [x, y] = self.origin.map(|v| v as f32);
+        [x, y, x + 174.0, y + 19.0]
+    }
+
+    pub fn select(&mut self, line: u32) {
+        if line < self.list().len() {
+            self.line = Some(line);
+        }
+    }
+
+    pub fn player(self) -> u32 {
+        self.list().player_of(self.line.unwrap_or(u32::MAX))
+    }
+
+    pub fn set_player(&mut self, player: u32) {
+        self.select(self.list().line_of(player));
+    }
 }
 
 /// Conditions offer the same player groups for each of their two selectors.
@@ -247,6 +282,7 @@ pub struct TriggerDraft {
     pub effect_text: [EffectField; 3],
     pub(crate) effect_help: EffectHelp,
     pub chat: std::sync::Arc<[u8]>,
+    pub effect_players: [EffectPlayer; 2],
     pub condition_players: ConditionPlayers,
     pub choices: [ConditionChoice; 3],
     pub condition_trigger: ConditionTrigger,

@@ -568,20 +568,8 @@ fn seet_op(condition: bool, op: u32, p: [usize; 3], i: &[i32; 4]) -> Option<i32>
     let k = i[1];
     match op {
         EE_SCREENS_SEET_OP_CHECK => crate::screens::editor_sefmx_direct::radio_check(at(EE_SCREENS_SEET_A_RADIO, k)),
-        EE_SCREENS_SEET_OP_PLAYER => {
-            return Some(shell_op(at(EE_SCREENS_SEET_A_PLAYER, k), EE_SCREENS_SKOP_SELECTED_PLAYER, 0) as i32);
-        }
-        EE_SCREENS_SEET_OP_SET_PLAYER => {
-            shell_op(at(EE_SCREENS_SEET_A_PLAYER, k), EE_SCREENS_SKOP_SET_SELECTED_PLAYER, i[2] as u32 as i64);
-        }
-        EE_SCREENS_SEET_OP_PLAYER_FLAGS => {
-            shell_op(at(EE_SCREENS_SEET_A_PLAYER, k), EE_SCREENS_SKOP_SET_FLAGS, i[2] as i64);
-        }
         EE_SCREENS_SEET_OP_SCEN_MODE => {
             shell_op(at(EE_SCREENS_SEET_A_SCEN, k), EE_SCREENS_SKOP_SET_MODE, i[2] as i64);
-        }
-        EE_SCREENS_SEET_OP_SET_PLAYER_COUNT => {
-            shell_op(at(EE_SCREENS_SEET_A_PLAYER, k), EE_SCREENS_SKOP_SET_PLAYER_COUNT, i[2] as u32 as i64);
         }
         EE_SCREENS_SEET_OP_FORM_DISPLAY => {
             let form = crate::screens::ui_objects::editor_form() as Cpp;

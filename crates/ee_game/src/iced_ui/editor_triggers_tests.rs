@@ -241,6 +241,31 @@ fn check_snapshot(ui: &mut Simulator<'_, Message, Theme, Cpu>, name: &str) -> St
 // =====================================================================================================================
 
 #[test]
+fn effect_player_picker_uses_its_own_groups_and_updates_the_other_player() {
+    let mut h = FakeTriggersHost::sample();
+    h.active_sub = Some(2);
+    let picker = &mut h.draft.effect_players[1];
+    picker.visible = true;
+    picker.count = 2;
+    picker.flags = 0x99;
+    picker.origin = [405, 666];
+    picker.set_player(8);
+    picker.select(5);
+    assert_eq!(picker.player(), 8);
+    let snapshot = Snapshot::read(&mut h);
+    let control = CTL_EFFECT_PLAYER_COMBO + 1;
+    let target = snapshot.detail_controls.iter().find(|d| d.id == control).unwrap();
+    assert_eq!(target.lines.len(), 5);
+    assert_eq!(target.selected, Some(4));
+    assert_eq!(target.rect, [405.0, 666.0, 579.0, 685.0]);
+    let mut screen = EditorTriggersScreen::new(synthetic_assets(), snapshot);
+    assert_eq!(
+        screen.update(Message::SelectDetailCombo { control, line: 2 }),
+        vec![Action::SetEffectPlayer(TriggerPlayer::Other, 2)]
+    );
+}
+
+#[test]
 fn diplomacy_uses_both_player_lists_and_their_separate_selections() {
     let mut h = FakeTriggersHost::sample();
     h.active_sub = Some(1);
@@ -256,7 +281,7 @@ fn diplomacy_uses_both_player_lists_and_their_separate_selections() {
     let mut screen = EditorTriggersScreen::new(synthetic_assets(), snapshot);
     assert_eq!(
         screen.update(Message::SelectDetailCombo { control: CTL_CONDITION_PLAYER2_COMBO, line: 2 }),
-        vec![Action::SetConditionPlayer(ConditionPlayer::Other, 2)]
+        vec![Action::SetConditionPlayer(TriggerPlayer::Other, 2)]
     );
 }
 

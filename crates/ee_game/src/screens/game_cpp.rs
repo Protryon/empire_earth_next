@@ -863,7 +863,6 @@ shims! {
     fn shell_op(control: usize, op: u32) = tk_direct::shell_op;
     fn mf_fps(rec: usize) -> f32 = ui15a_direct::mf_fps;
     // EEUIShell.cpp's (shell_calls.rs)
-    fn shell_combo_append(control: usize, text: EeScreensShimText) = tk_direct::shell_combo_append;
     fn sound_unload_media(sound: usize) = ui14a_direct::sound_unload_media;
     fn selected_first_unit() -> usize = uit_world::selected_first_unit;
     fn player_group(group: u32) -> usize = ui14a_direct::player_group;
@@ -1636,9 +1635,6 @@ shims! {
     fn md_set_entity_group(rec: usize, group: i64) = ui14a_direct::md_set_entity_group;
     fn md_gate_clear(rec: usize) = uit_direct::md_gate_clear;
     // EEUIShell.cpp's (shell_calls.rs)
-    fn sh_combo_append_text(control: usize) = tk_direct::sh_combo_append_text;
-    fn sh_numbered_format(id: i64) = str_direct::sh_numbered_format;
-    fn sh_numbered_print(number: u32) = str_direct::sh_numbered_print;
     fn sh_ghost_count() -> u32 = uit_globals::sh_ghost_count;
     fn sh_ghosts_enter() = es_direct::ghosts_lock_enter;
     fn sh_ghosts_leave() = es_direct::ghosts_lock_leave;
