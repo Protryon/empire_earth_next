@@ -188,6 +188,55 @@ impl Fake {
     }
 }
 
+// Only the original dialog call-trace tests need these methods. No live host dispatches
+// the toolkit's layout, control creation or button calls any more.
+#[cfg(test)]
+macro_rules! recorded_dialog_calls {
+    ($(fn $name:ident($($arg:ident: $ty:ty),*) $(-> $ret:ty)?;)*) => {
+        impl Fake {
+            $(pub(super) fn $name(&mut self, $($arg: $ty),*) $(-> $ret)? {
+                let args: Vec<String> = vec![$(format!("{:?}", $arg)),*];
+                self.log.push(format!("{}({})", stringify!($name), args.join(", ")));
+                ShimRet::from_fake(self.next(stringify!($name)))
+            })*
+        }
+    };
+}
+
+#[cfg(test)]
+recorded_dialog_calls! {
+    fn dlg_text_load(ids: u32);
+    fn dlg_button_set_text(button: usize);
+    fn dlg_rect_side(side: u32) -> f32;
+    fn dlg_show_button(button: usize);
+    fn dlg_button_text_color(button: usize);
+    fn dlg_button_text_transparent(button: usize);
+    fn dlg_window_width() -> f32;
+    fn dlg_window_height() -> f32;
+    fn dlg_layout_reset();
+    fn dlg_layout_left(v: f32);
+    fn dlg_layout_right(v: f32);
+    fn dlg_layout_top(v: f32);
+    fn dlg_layout_bottom(v: f32);
+    fn dlg_layout_calculate(width: f32, height: f32);
+    fn dlg_font16_height() -> f32;
+    fn dlg_font_create(height: i32);
+    fn dlg_font_release();
+    fn dlg_button_font(button: usize);
+    fn dlg_new_label(dialog: usize) -> usize;
+    fn dlg_new_edit(dialog: usize) -> usize;
+    fn dlg_new_button(dialog: usize, kind: u32, index: u32) -> usize;
+    fn dlg_edit_selected_color(edit: usize);
+    fn dlg_edit_bg_color(edit: usize);
+    fn dlg_edit_cursor_color(edit: usize);
+    fn dlg_float(index: u32) -> f32;
+    fn dlg_box_set_layout(dialog: usize);
+    fn dlg_new_background(dialog: usize) -> usize;
+    fn dlg_delete(control: usize);
+    fn dlg_scale_background(background: usize);
+    fn dlg_pressed(button: usize) -> bool;
+}
+
 /// The FFI implementation of [`Cpp`]: the shims themselves.
 #[cfg(not(test))]
 pub(crate) struct Ffi;
@@ -275,8 +324,6 @@ use crate::screens::ui14a_direct;
 use crate::screens::ui15a_direct;
 #[cfg(not(test))]
 use crate::screens::ui_make;
-#[cfg(not(test))]
-use crate::screens::uit_dialog;
 #[cfg(not(test))]
 use crate::screens::uit_direct;
 #[cfg(not(test))]
@@ -2274,37 +2321,6 @@ shims! {
     fn cur_sel_priest(ctx: usize, index: u32) -> bool = ui14a_direct::cur_sel_priest;
     fn cur_sel_can_attack(ctx: usize, index: u32) -> bool = ui15a_direct::cur_sel_can_attack;
     fn cur_cargo_can_attack(ctx: usize, index: u32, cargo: u32) -> bool = ui15a_direct::cur_cargo_can_attack;
-    // EEUIFError.cpp's (dialog_calls.rs)
-    fn dlg_text_load(ids: u32) = str_direct::dlg_text_load;
-    fn dlg_button_set_text(button: usize) = tk_direct::dlg_button_set_text;
-    fn dlg_rect_side(side: u32) -> f32 = uit_dialog::dlg_rect_side;
-    fn dlg_show_button(button: usize) = obj_direct::dlg_show_button;
-    fn dlg_button_text_color(button: usize) = obj_direct::dlg_button_text_color;
-    fn dlg_button_text_transparent(button: usize) = obj_direct::dlg_button_text_transparent;
-    fn dlg_window_width() -> f32 = obj_direct::dlg_window_width;
-    fn dlg_window_height() -> f32 = obj_direct::dlg_window_height;
-    fn dlg_layout_reset() = uit_dialog::dlg_layout_reset;
-    fn dlg_layout_left(v: f32) = uit_dialog::dlg_layout_left;
-    fn dlg_layout_right(v: f32) = uit_dialog::dlg_layout_right;
-    fn dlg_layout_top(v: f32) = uit_dialog::dlg_layout_top;
-    fn dlg_layout_bottom(v: f32) = uit_dialog::dlg_layout_bottom;
-    fn dlg_layout_calculate(width: f32, height: f32) = uit_dialog::dlg_layout_calculate;
-    fn dlg_font16_height() -> f32 = tk_direct::dlg_font16_height;
-    fn dlg_font_create(height: i32) = obj_direct::dlg_font_create;
-    fn dlg_font_release() = obj_direct::dlg_font_release;
-    fn dlg_button_font(button: usize) = obj_direct::dlg_button_font;
-    fn dlg_new_label(dialog: usize) -> usize = obj_direct::dlg_new_label;
-    fn dlg_new_edit(dialog: usize) -> usize = obj_direct::dlg_new_edit;
-    fn dlg_new_button(dialog: usize, kind: u32, index: u32) -> usize = ui_make::dlg_new_button;
-    fn dlg_edit_selected_color(edit: usize) = tk_direct::dlg_edit_selected_color;
-    fn dlg_edit_bg_color(edit: usize) = tk_direct::dlg_edit_bg_color;
-    fn dlg_edit_cursor_color(edit: usize) = tk_direct::dlg_edit_cursor_color;
-    fn dlg_float(index: u32) -> f32 = obj_direct::dlg_float;
-    fn dlg_box_set_layout(dialog: usize) = ui15a_direct::dlg_box_set_layout;
-    fn dlg_new_background(dialog: usize) -> usize = ui_make::dlg_new_background;
-    fn dlg_delete(control: usize) = tk_direct::dlg_delete;
-    fn dlg_scale_background(background: usize) = ui15a_direct::dlg_scale_background;
-    fn dlg_pressed(button: usize) -> bool = tk_direct::dlg_pressed;
     // EEScreens.cpp's hot keys and selections (screens_more_calls.rs)
     fn hk_target_reset() = es_direct::hk_target_reset;
     fn hk_location_at() -> bool = ui15a_direct::hk_location_at;

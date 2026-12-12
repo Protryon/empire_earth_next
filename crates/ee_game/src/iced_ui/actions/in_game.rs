@@ -22,8 +22,9 @@ impl InGameAction {
             InGameAction::Hud(
                 hud::Action::MainGameEvent(_)
                     | hud::Action::OptionsEvent(_)
+                    | hud::Action::SelectIdle { .. }
                     | hud::Action::Command { .. }
-                    | hud::Action::TriggerControl { .. },
+                    | hud::Action::Upgrade { .. },
             ) | InGameAction::PauseMenuEvent(_)
                 | InGameAction::ChatEvent(_)
                 | InGameAction::Diplomacy(diplomacy::Action::Event(_) | diplomacy::Action::TributeClick { .. })

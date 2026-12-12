@@ -358,6 +358,7 @@ fn the_model_backed_screens_and_the_others() {
         Diplomacy,
         Splash,
         PostGame,
+        ModalDialog,
     ];
     for screen in ALL_SCREENS {
         assert_eq!(screen.is_model_backed(), backed.contains(&screen), "{screen:?}");
@@ -373,6 +374,8 @@ fn the_model_backed_screens_and_the_others() {
     assert!(!creates_toolkit_form(FORM_PAUSE_MENU) && !creates_toolkit_form(FORM_CHAT_LOG));
     assert!(!creates_toolkit_form(FORM_CHAT_INPUT) && !creates_toolkit_form(FORM_DIPLOMACY));
     assert!(!creates_toolkit_form(FORM_SPLASH));
+    assert!(!creates_toolkit_form(FORM_MODAL_DIALOG));
+    assert!(row_music(ModalDialog).is_empty());
     assert!(creates_toolkit_form(FORM_MAIN_GAME));
 }
 

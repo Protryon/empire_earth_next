@@ -1928,3 +1928,46 @@ Decided by the owner on 2026-12-10 (recorded by `p3-0`). They override the secti
     results were 57/70, the same 12 editor views and diplomacy outside limits. All five HUD, four modal,
     seven post-game and one splash views passed. No new WON visual comparison on the combined build.
     Retail data.ssa and the Windows-only selftest remain unavailable here.
+
+- 2026-12-12, P3 screen integration from 20621a4b1.
+  - P3-3, 20bcddc28. Command buttons carry their form slot, mouse button and Shift state. Generic triggers no
+    longer use the status button record. All 105 focused tests passed. Live XTest left, right, right clicks on
+    Capitol slot 111 changed the queue from 1 to 2 to 1 to 0.
+  - P3-5, 7b6b92aa2. Nineteen editor state slots moved into EditorModel. The presentation layer and scripted
+    editor read the same state. The release EE-SIM run of all 1,557 script steps matched the pre-change run
+    line for line (14,528 lines). The older checked-in expectation already differs on the initial build.
+    Debug EE-SIM has an existing world guard assertion in the placement step. The isolated 44-line form-state
+    exercise passed on debug. No editor references changed.
+  - P3-6, 0ccc85629. Internet lobby room rows now come from chat groups on the current server. The player list
+    reads chat mute, ignore, moderator and friend status. Selection survives a refresh by id and name, and the
+    UI thread resolves selected rows again before submitting join, friend or ignore operations. The scripted
+    routing host and model tests cover disconnected, local and pending actions, game-group exclusion, player
+    status and selection changes. The original Internet servers are unavailable. Login, game listings,
+    messaging, account, moderation and other Internet operations still need work.
+  - P3-1 step 8, 45f6e2cde. The manager's empty modal shell and live toolkit path have been removed.
+    The queued request owns the model. Covering a question leaves its callback on the stack. The four
+    forced dialogs matched prior panels at tolerance zero, including the disabled-switch run. Nested
+    Cancel then No and Cancel then Yes preserved or removed the selected scratch save respectively.
+  - Integrated Linux checks at d7fba44eb passed both release builds, the unsafe ratchet, workspace
+    tests (7,702 passed, 10 ignored), Clippy, rustfmt, tour with input checks, AI game and LAN game
+    through the lobby on converted data. The screenshot comparisons are separate from these checks.
+
+- 2026-12-12, integration 63903c961. HUD unit selection, saved groups and idle input, editor brush and map
+  mode, modal Back navigation, Linux fixture pointer placement and Internet room and whisper history.
+  Both Linux builds, unsafe ratchet, Rust gate (7,714 passed, 10 ignored), gameplay tour, AI and LAN passed.
+  EE-SIM editor matched all 14,528 pre-change lines. Internet delivery tested offline only. The previous
+  checkpoint's WON comparison passed 32/33. The host adapter dialog exceeded its text limit on Linux.
+
+- 2026-12-12, integration d0afcf9e9. HUD now routes 27 database button bindings and nine attribute
+  upgrades through typed commands. Blank-map elevation reads a single input snapshot. Campaign selection
+  fires once and locked campaign editor controls are read-only. Random Map handles long lists, relative
+  end epochs, reverse colour cycling and unavailable AI engines. Settings preserves device order and
+  refreshes defaults. Scenario summaries now show six tabs. The fixture waits for the existing server
+  hold before starting production. Three diplomacy captures agreed and both reference comparisons in
+  the fixture worktree passed diplomacy at 0.0998% non-text drift, with 12 editor views outside limits.
+  Both integrated Linux release builds, unsafe ratchet, Rust gate (7,731 passed, 10 ignored), tour,
+  AI and LAN passed. The 14,528-line editor replay matched its baseline. Seed 2 passed the C++ oracle
+  (106 matching digests, four with no golden) and effects (three matching). Tour visual gate passed.
+  The combined iced exercise completed both 70-milestone captures. Frozen comparison passed 59/70,
+  including diplomacy and editor Players. Eleven editor views still exceeded limits. The real wrong-view
+  region tests passed. WON comparison is running separately.

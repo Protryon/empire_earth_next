@@ -12,6 +12,7 @@ use super::*;
 
 const GOLDEN: &str = include_str!("../golden_icon_bar.txt");
 
+#[derive(Default)]
 struct Op {
     op: u32,
     a: i64,
@@ -165,4 +166,89 @@ fn an_air_base_asks_the_family_s_queue() {
         assert!(h.1.contains(&(EE_SCREENS_IB_OP_QUEUED_GOAL, 10, queue)), "{family}");
         assert!(h.1.iter().any(|o| o.0 == EE_SCREENS_IB_OP_SCRAMBLE), "{family}");
     }
+}
+
+#[test]
+fn hud_click_uses_the_captured_slot_and_modifiers() {
+    let mut bar = IconBar::new(500.0, 40.0);
+    bar.buttons = vec![1, 2, 3];
+    let click = UnitIconClick { slot: 1, ctrl: false, shift: false, right_button: false };
+    let op = |op, a, b, ret| Op { op, a, b, ret, ..Op::default() };
+    let run = |bar: &mut IconBar, click: UnitIconClick, expected: Vec<Op>| {
+        let mut h = Replay { ops: expected.iter(), case: format!("{click:?}") };
+        bar.hud_click(&mut h, click);
+        assert!(h.ops.next().is_none(), "missing op for {click:?}");
+    };
+    let count = || op(EE_SCREENS_IB_OP_GROUP_COUNT, 0, 0, 3);
+    let unit = |i| op(EE_SCREENS_IB_OP_GROUP_UNIT, i, 0, 10 + i);
+    let id = |u| op(EE_SCREENS_IB_OP_UNIT_ID, u, 0, 100 + u);
+    let ty = |u| op(EE_SCREENS_IB_OP_UNIT_TYPE, u, 0, i64::from(u >= 11));
+    let sound = |s| op(EE_SCREENS_IB_OP_SOUND, s, 0, 0);
+
+    run(
+        &mut bar,
+        click,
+        vec![count(), unit(0), unit(1), unit(0), id(11), sound(SOUND_DOWN), op(EE_SCREENS_IB_OP_SELECT, 111, 0, 0)],
+    );
+    run(
+        &mut bar,
+        UnitIconClick { right_button: true, ..click },
+        vec![count(), unit(0), unit(1), id(11), op(EE_SCREENS_IB_OP_REMOVE, 111, 0, 0), sound(SOUND_DOWN)],
+    );
+    // Ctrl takes priority over Shift and selects the two units of the clicked type.
+    run(
+        &mut bar,
+        UnitIconClick { ctrl: true, shift: true, ..click },
+        vec![
+            count(),
+            unit(0),
+            unit(1),
+            unit(0),
+            ty(11),
+            count(),
+            unit(0),
+            unit(0),
+            ty(10),
+            count(),
+            unit(0),
+            unit(1),
+            ty(11),
+            id(11),
+            count(),
+            unit(0),
+            unit(2),
+            ty(12),
+            id(12),
+            sound(SOUND_DOWN),
+            Op { list: vec![111, 112], ..op(EE_SCREENS_IB_OP_SELECT_THESE, 0, 2, 0) },
+        ],
+    );
+    run(
+        &mut bar,
+        UnitIconClick { shift: true, ..click },
+        vec![count(), unit(0), unit(1), unit(0), id(11), sound(SOUND_UP), op(EE_SCREENS_IB_OP_DIRTY, 0, 0, 0)],
+    );
+    assert_eq!(bar.select_ids, [111]);
+    assert_eq!(bar.select_icons, [1]);
+
+    bar.show_cargo = true;
+    run(
+        &mut bar,
+        UnitIconClick { right_button: true, ..click },
+        vec![
+            count(),
+            unit(0),
+            op(EE_SCREENS_IB_OP_CARGO_COUNT, 10, 0, 3),
+            op(EE_SCREENS_IB_OP_CARGO, 10, 1, 21),
+            unit(0),
+            op(EE_SCREENS_IB_OP_CLASS, 10, 0, EE_SCREENS_IB_CLASS_TRANSPORT),
+            id(10),
+            id(21),
+            op(EE_SCREENS_IB_OP_UNLOAD, 110, 121, 0),
+            sound(SOUND_DOWN),
+        ],
+    );
+    bar.buttons.truncate(1);
+    run(&mut bar, click, vec![]);
+    run(&mut bar, UnitIconClick { slot: usize::MAX, ..click }, vec![]);
 }

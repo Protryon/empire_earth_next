@@ -10,13 +10,14 @@
 //! `Scenario Editor/EEUIFSEMap.cpp`). The tab is only made and called from the UI thread; a host call does not
 //! come back into it.
 
+use crate::screens::editor_form::SharedEditorModel;
 use crate::screens::editor_object::EE_SCREENS_SEPL_COMBO_PLAIN;
 use crate::screens::editor_players::{
     display, rect, EeScreensSeplCtl, Maker, SeplHost, EE_SCREENS_SEPL_ALIGN_CENTER, EE_SCREENS_SEPL_EDIT,
     EE_SCREENS_SEPL_FG, EE_SCREENS_SEPL_FONT_HEIGHT, EE_SCREENS_SEPL_LABEL, EE_SCREENS_SEPL_LIST_COMBO,
     EE_SCREENS_SEPL_OP_COMBO_SELECTION, EE_SCREENS_SEPL_OP_DELETE, EE_SCREENS_SEPL_OP_EDIT_ATOI,
-    EE_SCREENS_SEPL_OP_LABEL_NUMBER, EE_SCREENS_SEPL_OP_LIST_SELECTION, EE_SCREENS_SEPL_OP_RADIO_IS_CHECKED,
-    EE_SCREENS_SEPL_OP_SET_LOCATION, EE_SCREENS_SEPL_TEXT_NUMBER,
+    EE_SCREENS_SEPL_OP_LABEL_NUMBER, EE_SCREENS_SEPL_OP_LIST_SELECTION, EE_SCREENS_SEPL_OP_SET_LOCATION,
+    EE_SCREENS_SEPL_TEXT_NUMBER,
 };
 
 // ---- the shared maker's additions (`SeplMake`, `ee_screenscpp_sepl`)
@@ -160,11 +161,55 @@ const MODE_CONTROLS: [u32; 22] = [
     ID_WATER_CUTOFF,
 ];
 
+/// The map creation policy selected by the map tab's radio group.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum MapMode {
+    #[default]
+    Blank,
+    Random,
+    Seeded,
+}
+
+impl MapMode {
+    pub const ALL: [Self; 3] = [Self::Blank, Self::Random, Self::Seeded];
+
+    pub const fn radio_control(self) -> u32 {
+        match self {
+            Self::Blank => ID_BLANK_RADIO,
+            Self::Random => ID_RANDOM_RADIO,
+            Self::Seeded => ID_SEED_RADIO,
+        }
+    }
+
+    /// Compatibility for hosts that expose only the individual radio buttons.
+    pub(crate) fn from_checked(mut checked: impl FnMut(u32) -> bool) -> Self {
+        if checked(ID_RANDOM_RADIO) {
+            Self::Random
+        } else if checked(ID_SEED_RADIO) {
+            Self::Seeded
+        } else {
+            Self::Blank
+        }
+    }
+
+    /// HideControls (zero) must leave the selection intact.
+    pub(crate) fn from_radio(id: u32) -> Option<Self> {
+        match id {
+            ID_BLANK_RADIO => Some(Self::Blank),
+            ID_RANDOM_RADIO => Some(Self::Random),
+            ID_SEED_RADIO => Some(Self::Seeded),
+            _ => None,
+        }
+    }
+}
+
 /// What a kind radio button's `Check` shows, in its order (the blank kind then runs the elevation file's event).
 pub fn kind_controls(id: u32) -> &'static [u32] {
-    match id {
-        ID_RANDOM_RADIO => &[ID_MAP_STYLE_LABEL, ID_MAP_STYLE, ID_SEED_LABEL, ID_RANDOM_SIZE, ID_RANDOM_SIZE_LABEL],
-        ID_BLANK_RADIO => &[
+    match MapMode::from_radio(id) {
+        Some(MapMode::Random) => {
+            &[ID_MAP_STYLE_LABEL, ID_MAP_STYLE, ID_SEED_LABEL, ID_RANDOM_SIZE, ID_RANDOM_SIZE_LABEL]
+        }
+        Some(MapMode::Blank) => &[
             ID_DEFAULT_TERRAIN_LABEL,
             ID_DEFAULT_TERRAIN,
             ID_WIDTH,
@@ -174,8 +219,10 @@ pub fn kind_controls(id: u32) -> &'static [u32] {
             ID_ELEVATION_FILE,
             ID_ELEVATION_FILE_LABEL,
         ],
-        ID_SEED_RADIO => &[ID_MAP_STYLE_LABEL, ID_MAP_STYLE, ID_SEED_EDIT, ID_RANDOM_SIZE, ID_RANDOM_SIZE_LABEL],
-        _ => &[],
+        Some(MapMode::Seeded) => {
+            &[ID_MAP_STYLE_LABEL, ID_MAP_STYLE, ID_SEED_EDIT, ID_RANDOM_SIZE, ID_RANDOM_SIZE_LABEL]
+        }
+        None => &[],
     }
 }
 
@@ -257,9 +304,20 @@ fn label_rect<H: SeplHost + ?Sized>(h: &mut H, control: usize, radio: bool) -> [
     call(h, EE_SCREENS_SEMP_OP_LABEL_RECT, [control, 0, 0], [radio as i32, 0, 0, 0], [0.0; 4]).2
 }
 
+/// One blank-map elevation import. The base name is in the game's encoding, without an extension.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct MapElevation {
+    pub file: Vec<u8>,
+    pub water_cutoff: i32,
+    pub water_depth: i32,
+    pub land_height: i32,
+    pub land_cutoff: i32,
+}
+
 /// The map tab (`EEUIFSEMap`): its controls and the editor's terrains (their ids, the default terrain box's lines).
-#[derive(Debug, Default, Clone, PartialEq)]
+#[derive(Default, Clone)]
 pub struct MapTab {
+    model: SharedEditorModel,
     pub create_map: usize,
     pub default_terrain_label: usize,
     pub random_size_label: usize,
@@ -290,8 +348,14 @@ pub struct MapTab {
 impl MapTab {
     /// The constructor (0x5a1be6) on `form` from the control index `*index` (advanced); `shell` is the C++
     /// `EEUIFSEMap` (the create button's and the elevation event's).
-    pub fn new<H: SeplHost + ?Sized>(h: &mut H, shell: usize, form: usize, index: &mut u32) -> MapTab {
-        let mut t = MapTab::default();
+    pub(crate) fn new<H: SeplHost + ?Sized>(
+        h: &mut H,
+        shell: usize,
+        form: usize,
+        index: &mut u32,
+        model: SharedEditorModel,
+    ) -> MapTab {
+        let mut t = MapTab { model, ..MapTab::default() };
         let mut names = Vec::new();
         let n = op(h, EE_SCREENS_SEMP_OP_TERRAIN_COUNT, 0, 0, 0);
         for k in 0..n.max(0) {
@@ -457,14 +521,11 @@ impl MapTab {
         }
     }
 
-    fn checked<H: SeplHost + ?Sized>(&self, h: &mut H, k: usize) -> bool {
-        op(h, EE_SCREENS_SEPL_OP_RADIO_IS_CHECKED, self.map[k], 0, 0) != 0
-    }
-
     /// `CreateMap` (0x5a3c7d): the blank map of the chosen size and terrain (then a new seed drawn), or the random
     /// map of the chosen size and style with a new seed (shown in the seed label) or the typed one.
     pub fn create_map<H: SeplHost + ?Sized>(&self, h: &mut H) {
-        if self.checked(h, 0) {
+        let mode = self.model.lock().map_mode;
+        if mode == MapMode::Blank {
             let w = op(h, EE_SCREENS_SEMP_OP_COMBO_ATOI, self.width, 0, 0);
             let ht = op(h, EE_SCREENS_SEMP_OP_COMBO_ATOI, self.height, 0, 0);
             let terrain = op(h, EE_SCREENS_SEPL_OP_LIST_SELECTION, self.default_terrain, 0, 0);
@@ -474,7 +535,7 @@ impl MapTab {
             op(h, EE_SCREENS_SEMP_OP_SEED_DRAW, 0, 0, 0);
         } else {
             let size = op(h, EE_SCREENS_SEPL_OP_COMBO_SELECTION, self.random_size, 0, 0);
-            if self.checked(h, 1) {
+            if mode == MapMode::Random {
                 let seed = op(h, EE_SCREENS_SEMP_OP_SEED_DRAW, 0, 0, 0);
                 op(h, EE_SCREENS_SEPL_OP_LABEL_NUMBER, self.seed_label, seed, 0);
             } else {
@@ -484,6 +545,31 @@ impl MapTab {
             let style = op(h, EE_SCREENS_SEPL_OP_COMBO_SELECTION, self.map_style, 0, 0);
             op(h, EE_SCREENS_SEMP_OP_RANDOM_MAP, 0, size, style);
         }
+    }
+
+    /// Read the file choice and its four fields once at the map action boundary.
+    /// Row zero is `<NONE>`. A freshly populated file combo can also have no current row.
+    pub(crate) fn elevation_input<H: SeplHost + ?Sized>(
+        &self,
+        h: &mut H,
+        line: impl FnOnce(usize) -> Vec<u8>,
+    ) -> Option<MapElevation> {
+        let row = op(h, EE_SCREENS_SEPL_OP_COMBO_SELECTION, self.elevation_file, 0, 0);
+        if row <= 0 {
+            return None;
+        }
+        let file = line(row as usize);
+        if file.is_empty() {
+            return None;
+        }
+        let mut number = |control| op(h, EE_SCREENS_SEPL_OP_EDIT_ATOI, control, 0, 0);
+        Some(MapElevation {
+            file,
+            water_cutoff: number(self.water_cutoff),
+            water_depth: number(self.water_depth),
+            land_height: number(self.land_height),
+            land_cutoff: number(self.land_cutoff),
+        })
     }
 
     /// `ShowElevationControls` (0x5a3dec): in the blank kind the four boxes and their labels shown or hidden (the
@@ -499,7 +585,7 @@ impl MapTab {
             self.land_height,
             self.land_height_label,
         ];
-        let blank = self.checked(h, 0);
+        let blank = self.model.lock().map_mode == MapMode::Blank;
         for c in boxes {
             display(h, c, blank && show);
         }
@@ -538,7 +624,7 @@ pub fn kind_check<H: SeplHost + ?Sized>(h: &mut H, form: usize, id: u32) {
             display(h, c, true);
         }
     }
-    if id == ID_BLANK_RADIO {
+    if MapMode::from_radio(id) == Some(MapMode::Blank) {
         let c = control(h, form, ID_ELEVATION_FILE);
         if c != 0 {
             op(h, EE_SCREENS_SEMP_OP_PROCESS_SELECTION, c, 0, 0);
@@ -601,7 +687,7 @@ mod tests {
     struct Rec {
         ops: Vec<(u32, usize, [i32; 4])>,
         next: usize,
-        checked: bool,
+        values: std::collections::BTreeMap<usize, i32>,
     }
 
     impl SeplHost for Rec {
@@ -624,13 +710,12 @@ mod tests {
                     i[2] = 7;
                     return (i[0] != 1) as i32;
                 }
-                EE_SCREENS_SEPL_OP_RADIO_IS_CHECKED => return self.checked as i32,
                 EE_SCREENS_SEPL_OP_LIST_SELECTION => return 1,
                 EE_SCREENS_SEMP_OP_COMBO_ATOI => return 40,
                 _ => {}
             }
             self.ops.push((op, p[0], *i));
-            0
+            self.values.get(&p[0]).copied().unwrap_or_default()
         }
     }
 
@@ -638,7 +723,7 @@ mod tests {
     fn new_makes_26_controls_from_the_index_and_skips_hidden_terrains() {
         let mut h = Rec::default();
         let mut index = 12;
-        let t = MapTab::new(&mut h, 900, 5, &mut index);
+        let t = MapTab::new(&mut h, 900, 5, &mut index, SharedEditorModel::default());
         assert_eq!(index, 12 + 26);
         assert_eq!(t.terrains, vec![100, 102]);
         let mut all = vec![
@@ -670,7 +755,6 @@ mod tests {
         all.sort();
         assert_eq!(all, (1..=26).collect::<Vec<_>>());
         // the blank map: width and height read, the second editor terrain's id, then a seed drawn
-        h.checked = true;
         h.ops.clear();
         t.create_map(&mut h);
         let blank = h.ops.iter().find(|o| o.0 == EE_SCREENS_SEMP_OP_BLANK_MAP).unwrap();
@@ -682,15 +766,113 @@ mod tests {
     fn show_elevation_outside_the_blank_kind_hides_all_ten() {
         let mut h = Rec::default();
         let mut index = 0;
-        let t = MapTab::new(&mut h, 0, 0, &mut index);
+        let t = MapTab::new(&mut h, 0, 0, &mut index, SharedEditorModel::default());
+        t.model.lock().map_mode = MapMode::Random;
         h.ops.clear();
         t.show_elevation(&mut h, true);
         let shown: Vec<i32> = h.ops.iter().map(|o| o.2[0]).collect();
         assert_eq!(shown, vec![0; 10]);
-        h.checked = true;
+        t.model.lock().map_mode = MapMode::Blank;
         h.ops.clear();
         t.show_elevation(&mut h, true);
         let shown: Vec<i32> = h.ops.iter().map(|o| o.2[0]).collect();
         assert_eq!(shown, vec![1, 1, 1, 1, 1, 1, 1, 1, 0, 0]);
+    }
+
+    /// Round 6 of sim_editor opens the map tab and selects random and seeded in turn.
+    #[test]
+    fn mode_controls_match_the_scripted_editor() {
+        let golden =
+            std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/../../tools/sim_editor/expected.txt"))
+                .unwrap();
+        assert_eq!(MapMode::from_radio(0), None);
+        for (step, radio, mode) in [
+            (1375, ID_BLANK_RADIO, MapMode::Blank),
+            (1377, ID_RANDOM_RADIO, MapMode::Random),
+            (1379, ID_SEED_RADIO, MapMode::Seeded),
+        ] {
+            assert_eq!(MapMode::from_radio(radio), Some(mode));
+            assert_eq!(mode.radio_control(), radio);
+            let start = format!("step {step} form 0 999 1");
+            let rows = golden
+                .lines()
+                .skip_while(|line| *line != start)
+                .skip(1)
+                .take_while(|line| line.starts_with("  c"))
+                .collect::<Vec<_>>();
+            assert_eq!(rows.len(), 26);
+            let row = |id: u32| rows.iter().find(|row| row.contains(&format!(" id={id:#x} "))).unwrap();
+            for id in MODE_CONTROLS {
+                assert_eq!(row(id).contains(" m=1 "), kind_controls(radio).contains(&id), "{mode:?} {id:#x}");
+            }
+            for id in [ID_BLANK_RADIO, ID_RANDOM_RADIO, ID_SEED_RADIO] {
+                assert_eq!(row(id).contains(" k=1 "), MapMode::from_radio(id) == Some(mode));
+            }
+        }
+    }
+
+    #[test]
+    fn form_mode_drives_map_creation_and_seed_order() {
+        let form = crate::screens::editor_form::EditorForm::new(0);
+        let mut h = Rec::default();
+        let tab = MapTab::new(&mut h, 0, 0, &mut 0, form.model.clone());
+        assert_eq!(form.snapshot().map_mode, MapMode::Blank);
+        for (mode, seed_ops) in [
+            (MapMode::Random, [EE_SCREENS_SEMP_OP_SEED_DRAW, EE_SCREENS_SEPL_OP_LABEL_NUMBER]),
+            (MapMode::Seeded, [EE_SCREENS_SEPL_OP_EDIT_ATOI, EE_SCREENS_SEMP_OP_SEED_SET]),
+        ] {
+            form.model.lock().map_mode = mode;
+            h.ops.clear();
+            tab.create_map(&mut h);
+            assert_eq!(
+                h.ops.iter().map(|o| o.0).collect::<Vec<_>>(),
+                [
+                    EE_SCREENS_SEPL_OP_COMBO_SELECTION,
+                    seed_ops[0],
+                    seed_ops[1],
+                    EE_SCREENS_SEPL_OP_COMBO_SELECTION,
+                    EE_SCREENS_SEMP_OP_RANDOM_MAP
+                ]
+            );
+        }
+    }
+
+    #[test]
+    fn elevation_input_reads_only_the_picked_file_and_its_levels() {
+        let tab = MapTab {
+            elevation_file: 5,
+            water_cutoff: 1,
+            water_depth: 2,
+            land_height: 3,
+            land_cutoff: 4,
+            ..Default::default()
+        };
+        for selection in [-1, 0] {
+            let mut fields = Rec::default();
+            fields.values.insert(tab.elevation_file, selection);
+            assert_eq!(tab.elevation_input(&mut fields, |_| panic!("no file selected")), None);
+            assert_eq!(fields.ops, [(EE_SCREENS_SEPL_OP_COMBO_SELECTION, 5, [0; 4])]);
+        }
+        let mut fields = Rec { values: [(5, 3), (1, 12), (2, -24), (3, 35), (4, 8)].into(), ..Default::default() };
+        assert_eq!(tab.elevation_input(&mut fields, |_| Vec::new()), None);
+        assert_eq!(fields.ops, [(EE_SCREENS_SEPL_OP_COMBO_SELECTION, 5, [0; 4])]);
+        fields.ops.clear();
+        let input = tab
+            .elevation_input(&mut fields, |row| {
+                assert_eq!(row, 3);
+                b"Coast\xe9".to_vec()
+            })
+            .unwrap();
+        assert_eq!(fields.ops.iter().map(|o| o.1).collect::<Vec<_>>(), [5, 1, 2, 3, 4]);
+        assert_eq!(
+            input,
+            MapElevation {
+                file: b"Coast\xe9".to_vec(),
+                water_cutoff: 12,
+                water_depth: -24,
+                land_height: 35,
+                land_cutoff: 8
+            }
+        );
     }
 }

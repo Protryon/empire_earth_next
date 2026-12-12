@@ -272,6 +272,7 @@ impl PlayerStats {
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Texts {
     pub victory: bool,
+    pub is_scenario: bool,
     pub initial_tab: Tab,
     pub main_title_prefix: String,
     pub spaced_dash: String,
@@ -319,10 +320,7 @@ impl Texts {
             if history.current_record >= 0 { host.record(history.current_record as u32).result } else { 0 };
         let victory = current_result == 1;
         let page = host.call(EE_SCREENS_GAME_PGS_PAGE, 0, 0, 0, 0);
-        let mut initial_tab = Tab::from_page(page);
-        if initial_tab == Tab::Economy && history.is_scenario {
-            initial_tab = Tab::Summary;
-        }
+        let initial_tab = Tab::from_page(history.summary_page(page));
 
         let main_title_prefix = read_str(host, IDS_POST_GAME_STATISTICS);
         let spaced_dash = read_str(host, IDS_SPACED_DASH);
@@ -391,6 +389,7 @@ impl Texts {
 
         Texts {
             victory,
+            is_scenario: history.is_scenario,
             initial_tab,
             main_title_prefix,
             spaced_dash,
@@ -750,8 +749,21 @@ fn player_row_y(i: usize) -> (f32, f32) {
     (top, top + 0.0261)
 }
 
-pub(crate) fn tab_rect(def: &TabDef, size: Size) -> Rectangle {
-    theme::scale_frac_rect(def.rect, size)
+/// The scenario layout in `screens::post_game::hide_tabs` moves the top row over the three bottom tabs.
+fn tab_rect(def: &TabDef, size: Size, is_scenario: bool) -> Option<Rectangle> {
+    let mut rect = def.rect;
+    if is_scenario {
+        let column = match def.tab {
+            Tab::Economy => return None,
+            Tab::Summary => Tab::TimeLine,
+            Tab::Military => Tab::Epoch,
+            Tab::Society => Tab::Misc,
+            other => other,
+        };
+        rect[0] = TABS[column.index()].rect[0];
+        rect[2] = TABS[column.index()].rect[2];
+    }
+    Some(theme::scale_frac_rect(rect, size))
 }
 
 pub(crate) fn player_checkbox_rect(i: usize, size: Size) -> Rectangle {
@@ -823,6 +835,7 @@ impl PostGameScreen {
     /// Processes a widget message; returns the `screens::post_game` event code to dispatch on the UI thread.
     pub fn update(&mut self, message: Message) -> Option<u32> {
         match message {
+            Message::SelectTab(Tab::Economy) if self.texts.is_scenario => None,
             Message::SelectTab(tab) => {
                 self.active_tab = tab;
                 self.help = None;
@@ -1252,13 +1265,13 @@ impl PostGameScreen {
             .on_press(Message::Exit);
         layers.push(theme::place(exit_btn, er.x, er.y, Length::Fixed(er.width), Length::Fixed(er.height)));
 
-        // Seven tab radio buttons (`pgs_tab_*`, controls 34..=40 in exact toolkit control order)
+        // Tab radio buttons (`pgs_tab_*`, controls 34..=40 in exact toolkit control order)
         let mut tab_skin = self.assets.controls.radio.clone();
         tab_skin.text_size = 15.0 * sy;
         tab_skin.icon_size = 23.0 * sy;
         tab_skin.gap = 6.0 * sx;
         for (idx, def) in TABS.iter().enumerate() {
-            let r = tab_rect(def, size);
+            let Some(r) = tab_rect(def, size, self.texts.is_scenario) else { continue };
             let selected = self.active_tab == def.tab;
             let tab_fill =
                 container(Space::new()).width(Length::Fill).height(Length::Fill).style(|_| container::Style {

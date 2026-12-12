@@ -330,7 +330,7 @@ impl ScreenId {
     }
 
     #[cfg(not(test))]
-    pub(crate) fn is_enabled(self) -> bool {
+    fn is_enabled(self) -> bool {
         if self.is_model_backed() {
             return true;
         }
@@ -505,13 +505,28 @@ pub(crate) fn creates_toolkit_form(id: u32) -> bool {
 /// toolkit's forms -> true (the toolkit pushes nothing); false for a toolkit form.
 pub(crate) fn nav_push(form: u32) -> bool {
     let Some(screen) = nav::model_backed(form) else { return false };
+    if screen == ScreenId::ModalDialog {
+        return true; // no form to push by id alone, only an owned request can open a dialog
+    }
+    push_screen(screen, None);
+    true
+}
+
+fn push_screen(screen: ScreenId, modal: Option<Box<crate::screens::dialog::model::Model>>) {
     let toolkit = toolkit_stack();
     // the toolkit's top form loses the input as it did under a pushed form (`UIManager::Push` deactivated it), when
     // it is the top of all
     if mailbox(|m| m.nav.top(&toolkit)).is_none() {
         toolkit_top_call(crate::screens::shells::EE_SCREENS_SV_DEACTIVATE);
     }
-    mailbox(|m| m.nav.push(screen, &toolkit));
+    mailbox(|m| {
+        if modal.is_some() {
+            m.modal_changed = true;
+            m.nav.push_entry(screen, &toolkit, modal);
+        } else {
+            m.nav.push(screen, &toolkit);
+        }
+    });
     sync_top_covered();
     debug_out(&format!("iced: {} pushed (screen stack, over forms {toolkit:?})\n", screen.name()));
     // what its form's open event did, as the toolkit's push ran it: at once, on the pusher's lock, before its row's
@@ -519,7 +534,6 @@ pub(crate) fn nav_push(form: u32) -> bool {
     #[cfg(not(test))]
     bridge::menus::nav_opened(screen);
     play_row_music(screen);
-    true
 }
 
 /// Edit box `control`'s text in the model of the model-backed screen whose logic runs (its host has no form:
@@ -625,16 +639,40 @@ pub(crate) fn nav_open_event(form: u32) -> Option<u32> {
 /// for the UI thread's message (true; the caller posts it), else false (a toolkit form, posted with its form).
 pub(crate) fn request_screen(form: u32, open: bool) -> bool {
     let Some(screen) = nav::model_backed(form) else { return false };
+    if screen == ScreenId::ModalDialog {
+        return false;
+    }
     let request = if open { nav::ScreenRequest::Open(screen) } else { nav::ScreenRequest::SwitchTo(screen) };
     mailbox(|m| m.screen_requests.push_back(request));
     true
 }
 
-/// The UI thread's message took the oldest queued request: its screen's form id and whether it is swapped in (an
-/// `OpenForm`) rather than pushed.
+/// Queue the request and its wakeup together. A failed post must not leave an orphan
+/// for the next screen request's message to open.
+#[cfg(not(test))]
+pub(crate) fn request_modal(model: crate::screens::dialog::model::Model) {
+    use crate::screens::{ui_objects, ui_thread::EE_SCREENS_UI_MSG_SCREEN_REQUEST};
+    if ui_objects::ui().is_some() {
+        mailbox(|m| {
+            m.screen_requests.push_back(nav::ScreenRequest::Modal(Box::new(model)));
+            if ui_objects::ui_post(EE_SCREENS_UI_MSG_SCREEN_REQUEST, std::ptr::null_mut(), std::ptr::null_mut()) != 0 {
+                m.screen_requests.pop_back();
+            }
+        });
+    }
+}
+
+/// The UI thread processes one queued request. A modal carries its entire model and
+/// opens directly. Ordinary form requests continue through the screen push/swap ops.
 pub(crate) fn take_screen_request() -> Option<(u32, bool)> {
     let request = mailbox(|m| m.screen_requests.pop_front())?;
-    Some((request.form()?, matches!(request, nav::ScreenRequest::Open(_))))
+    match request {
+        nav::ScreenRequest::Modal(model) => {
+            push_screen(ScreenId::ModalDialog, Some(model));
+            None
+        }
+        other => Some((other.form()?, matches!(other, nav::ScreenRequest::Open(_)))),
+    }
 }
 
 /// `f` on the model of the model-backed screen of form `form` (its controls' state), if one is on the stack.
@@ -734,8 +772,17 @@ pub(crate) fn nav_pop_over_toolkit() {
 
 fn pop_screen(activate_below: bool) -> bool {
     let toolkit = toolkit_stack();
-    match mailbox(|m| m.nav.pop(&toolkit)) {
-        Some(screen) => {
+    match mailbox(|m| {
+        let entry = m.nav.pop_entry(&toolkit)?;
+        m.modal_changed |= entry.modal.is_some();
+        Some(entry)
+    }) {
+        Some(entry) => {
+            let screen = entry.screen;
+            #[cfg(not(test))]
+            if let Some(answer) = entry.modal.and_then(|model| model.finish()) {
+                crate::screens::dialog_inputs_ffi::post_answer(answer);
+            }
             sync_top_covered();
             debug_out(&format!("iced: {} popped (screen stack)\n", screen.name()));
             // its form's close event (the toolkit's Pop closed the form)
@@ -784,6 +831,9 @@ fn row_music(screen: ScreenId) -> Vec<u8> {
         | ScreenId::CampaignScenario
         | ScreenId::CampaignEditor
         | ScreenId::RandomMap => b"sounds\\EEIntro.mp3".to_vec(),
+        // The original unbound form had an empty music name. A prompt must not
+        // interrupt the track on the screen underneath.
+        ScreenId::ModalDialog => Vec::new(),
         ScreenId::PostGame => b"sounds\\Arthurian.mp3".to_vec(),
         ScreenId::CivBuilder => with_civ_builder(|m| m.music.clone()),
         // its events set it while it is open (silent in a game)
@@ -1070,40 +1120,42 @@ fn pump_pass() {
     if let Some(copied) = mailbox(|m| m.clipboard_out.take()) {
         ee_base::plat_sdl::exports::set_clipboard_text(&copied);
     }
-    let (stack, toolkit_drawn, ids, top_form, was, opened) = crate::gamecpp::with_world_read_lock(|| {
-        let (stack, toolkit_drawn) = iced_stack();
-        // all forms at once, to their final state (the graphics thread reads them while the toolkit draws)
-        let ids: Vec<ScreenId> = stack.iter().map(|&(screen, _)| screen).collect();
-        // (the editor's sub-dialogs only while up: on the editing tabs the editor's form is the main shell's or the
-        // toolkit's)
-        let drawn =
-            ALL_SCREENS.into_iter().filter(|s| s.is_enabled() && (*s != ScreenId::EditorSubscreens || ids.contains(s)));
-        ee_ui::iced_forms::replace(iced_drawn_forms(drawn, &toolkit_drawn));
-        // (a toolkit form pushed or popped since: whether the toolkit's top is covered)
-        sync_top_covered();
-        // the fixture's iclick / itype name the screen's form: a lobby screen stands in for the lobby's own window (its
-        // stack entry carries the toolkit's form under the lobby), so it names its own
-        let top_form = stack.last().map_or(0, |&(screen, form)| {
-            if won::is_lobby_screen(screen) {
-                screen.toolkit_form().unwrap_or(lan_lobby::FORM_LAN_LOBBY)
-            } else if screen.is_model_backed() {
-                screen.toolkit_form().unwrap_or(0)
-            } else {
-                form_id_of(form)
+    let (stack, toolkit_drawn, ids, top_form, was, opened, modal_changed) =
+        crate::gamecpp::with_world_read_lock(|| {
+            let (stack, toolkit_drawn) = iced_stack();
+            // all forms at once, to their final state (the graphics thread reads them while the toolkit draws)
+            let ids: Vec<ScreenId> = stack.iter().map(|&(screen, _)| screen).collect();
+            // (the editor's sub-dialogs only while up: on the editing tabs the editor's form is the main shell's or the
+            // toolkit's)
+            let drawn = ALL_SCREENS
+                .into_iter()
+                .filter(|s| s.is_enabled() && (*s != ScreenId::EditorSubscreens || ids.contains(s)));
+            ee_ui::iced_forms::replace(iced_drawn_forms(drawn, &toolkit_drawn));
+            // (a toolkit form pushed or popped since: whether the toolkit's top is covered)
+            sync_top_covered();
+            // the fixture's iclick / itype name the screen's form: a lobby screen stands in for the lobby's own window (its
+            // stack entry carries the toolkit's form under the lobby), so it names its own
+            let top_form = stack.last().map_or(0, |&(screen, form)| {
+                if won::is_lobby_screen(screen) {
+                    screen.toolkit_form().unwrap_or(lan_lobby::FORM_LAN_LOBBY)
+                } else if screen.is_model_backed() {
+                    screen.toolkit_form().unwrap_or(0)
+                } else {
+                    form_id_of(form)
+                }
+            });
+            let (was, modal_changed) = mailbox(|m| (m.stack.clone(), std::mem::take(&mut m.modal_changed)));
+            let mut opened = Vec::new();
+            for &(screen, form) in &stack {
+                if was.contains(&screen) && !(modal_changed && screen == ScreenId::ModalDialog) {
+                    bridge::menus::poll_screen(screen, form);
+                } else {
+                    opened.push(bridge::menus::read_opened(screen, form));
+                }
             }
+            (stack, toolkit_drawn, ids, top_form, was, opened, modal_changed)
         });
-        let was = mailbox(|m| m.stack.clone());
-        let mut opened = Vec::new();
-        for &(screen, form) in &stack {
-            if was.contains(&screen) {
-                bridge::menus::poll_screen(screen, form);
-            } else {
-                opened.push(bridge::menus::read_opened(screen, form));
-            }
-        }
-        (stack, toolkit_drawn, ids, top_form, was, opened)
-    });
-    let top_changed = was.last() != ids.last();
+    let top_changed = was.last() != ids.last() || (modal_changed && ids.last() == Some(&ScreenId::ModalDialog));
     if ids != was {
         // the UI thread's half of a screen change (the graphics thread logs its layers as it draws them): a screen
         // that never shows has this line and not the other
@@ -1575,11 +1627,10 @@ pub fn fixture_lines() -> String {
     })
 }
 
-/// The mode of the toolkit's message box `form` (`FORM_MODAL_DIALOG`), read from its controls as the iced screen
-/// reads it: the fixture's `modal_dialog mode` line.
+/// The foremost box's mode for the live fixture.
 #[cfg(not(test))]
-pub fn fixture_modal_dialog_mode(form: ee_ui::direct::Cpp) -> modal_dialog::DialogMode {
-    bridge::dialogs::read_modal_dialog_snapshot(form).mode
+pub fn fixture_modal_dialog_mode() -> Option<modal_dialog::DialogMode> {
+    mailbox(|m| m.nav.modal().map(|model| model.snapshot.mode))
 }
 
 /// The loading screen (`FORM_SPLASH`, model-backed), read from its model as the iced screen reads it: the fixture's

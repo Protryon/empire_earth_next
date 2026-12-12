@@ -103,3 +103,27 @@ fn shift_adds_and_refresh_follows_the_players_group() {
     k.free(&c2);
     assert_eq!(h2.ops.borrow()[0], (EE_SCREENS_SH_BITMAP_RELEASE, 0x40, 0));
 }
+
+#[test]
+fn hud_group_uses_its_slot_and_captured_shift_without_mouse_dispatch() {
+    let h = host(false, true);
+    let c = Ctx { ctl: core::ptr::null_mut(), host: &h };
+    let k = make(EE_SCREENS_SK_SAVED_GROUP, &[]).unwrap();
+    k.init(&c);
+    let click = ee_iced::ButtonClick::default();
+    k.hud_saved_group_click(&c, 9, click);
+    k.hud_saved_group_click(&c, 9, ee_iced::ButtonClick { shift: true, ..click });
+    k.hud_saved_group_click(&c, 9, click);
+    k.hud_saved_group_click(&c, 9, ee_iced::ButtonClick { right_button: true, ..click });
+    assert_eq!(
+        sent(&h),
+        vec![
+            (EE_SCREENS_SG_MSG_CREATE, 9),
+            (EE_SCREENS_SG_MSG_ADD, 9),
+            (EE_SCREENS_SG_MSG_SELECT, 9),
+            (EE_SCREENS_SG_MSG_CLEAR, 9)
+        ]
+    );
+    assert!(!h.ops.borrow().iter().any(|o| matches!(o.0, EE_SCREENS_SH_SG_SHIFT | EE_SCREENS_SH_SG_INDEX)
+        || o.0 == EE_SCREENS_SH_BASE + EE_SCREENS_SV_MOUSE_L_UP));
+}

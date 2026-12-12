@@ -171,6 +171,13 @@ pub const EE_SCREENS_SH_APPEND_STRING: u32 = 11;
 pub const EE_SCREENS_SH_APPEND_NUMBERED: u32 = 12;
 /// A list box's `GetScrollBarCaptured()`.
 pub const EE_SCREENS_SH_SCROLL_CAPTURED: u32 = 13;
+/// A button's text focused colour `f[0..3]` (`SetFocusedTextColor`).
+pub const EE_SCREENS_SH_FOCUSED_TEXT_COLOR: u32 = 0x94;
+/// Fill the copied draw rectangle at opacity `f[3]`.
+pub const EE_SCREENS_SH_FILL: u32 = 0x95;
+/// `gUserInterface->CloseForm(a)`.
+pub const EE_SCREENS_SH_CLOSE_FORM: u32 = 0x96;
+
 /// `ReleaseCapturedMouse()`.
 pub const EE_SCREENS_SH_RELEASE_MOUSE: u32 = 14;
 /// `FireTriggerEvent(a)`.
@@ -248,18 +255,16 @@ impl Ctx<'_> {
 pub trait Kind {
     /// The class's name, as the gates print it.
     fn name(&self) -> &'static CStr;
+    #[cfg(test)]
     fn display_dialog(&self, _c: &Ctx, _display: crate::screens::dialog::Display) {}
+    #[cfg(test)]
     fn dialog_pressed(&self) -> bool {
         false
     }
-    /// The modal shell can supply its controls directly while the manager owns its lifetime.
-    fn modal_snapshot(&self) -> Option<crate::iced_ui::modal_dialog::Snapshot> {
-        None
-    }
-    /// True when a visible button accepted this action and the box should close.
-    fn modal_action(&self, _action: crate::iced_ui::modal_dialog::Action) -> bool {
-        false
-    }
+    /// A saved group click carries its number and Shift state from the HUD.
+    fn hud_saved_group_click(&self, _c: &Ctx, _group: u32, _click: ee_iced::ButtonClick) {}
+    /// A selected unit's icon, already hit-tested by the HUD.
+    fn hud_unit_icon_click(&self, _c: &Ctx, _click: ee_iced::UnitIconClick) {}
     /// The overridden virtuals (bits of `EE_SCREENS_SV_*`).
     fn overrides(&self) -> u64 {
         0

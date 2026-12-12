@@ -16,8 +16,6 @@ use super::super::{
 #[cfg(not(test))]
 use super::campaign_editor::read_campaign_editor_snapshot;
 #[cfg(not(test))]
-use super::dialogs::read_modal_dialog_snapshot;
-#[cfg(not(test))]
 use super::editor::{read_editor_subscreens_snapshot, read_editor_triggers_snapshot, read_scenario_editor_snapshot};
 #[cfg(not(test))]
 use super::hud::read_hud_snapshot;
@@ -134,7 +132,7 @@ pub(crate) fn read_opened(screen: ScreenId, form: Cpp) -> OpenedTexts {
             let snap = won::read_won_staging_snapshot();
             OpenedTexts::WonStaging(Box::new(snap))
         }
-        ScreenId::ModalDialog => OpenedTexts::ModalDialog(read_modal_dialog_snapshot(form)),
+        ScreenId::ModalDialog => OpenedTexts::ModalDialog(read_modal_dialog_snapshot()),
     }
 }
 
@@ -296,7 +294,7 @@ pub(crate) fn poll_screen(screen: ScreenId, form: Cpp) {
             }
         });
     } else if screen == ScreenId::ModalDialog {
-        let snap = read_modal_dialog_snapshot(form);
+        let snap = read_modal_dialog_snapshot();
         mailbox(|m| {
             if m.last_modal_dialog.as_ref() != Some(&snap) {
                 m.last_modal_dialog = Some(snap.clone());
@@ -304,6 +302,11 @@ pub(crate) fn poll_screen(screen: ScreenId, form: Cpp) {
             }
         });
     }
+}
+
+#[cfg(not(test))]
+fn read_modal_dialog_snapshot() -> super::super::modal_dialog::Snapshot {
+    mailbox(|m| m.nav.modal().map(|model| model.snapshot.clone())).unwrap_or_default()
 }
 
 /// The loading screen's snapshot, from its model.
@@ -495,57 +498,23 @@ pub(super) fn run_menu_action(form: Cpp, action: MenuAction) {
             let mut host = crate::screens::menus_ffi::Form(form, std::ptr::null_mut());
             crate::screens::scenario_screens_ffi::dispatch(&mut host, event);
         }
-        MenuAction::CustomCampaign(act) => match act {
-            custom_campaign::Action::SelectCampaign(line) => {
-                let mut host = crate::screens::menus_ffi::Form(form, std::ptr::null_mut());
-                host.op(
-                    file_picker::OP_FORM_LIST_SELECT,
-                    FORM_CUSTOM_CAMPAIGN,
-                    custom_campaign::CTL_CAMPAIGN_LIST,
-                    line,
-                    0,
-                );
-                crate::screens::custom_campaign::dispatch(&mut host, custom_campaign::EVENT_SELECT);
-            }
-            custom_campaign::Action::Event(event) => {
+        // Selection changes return the model's trigger directly. Dispatch it before a following OK or Start,
+        // outside the mailbox lock, without also queueing the same event on the UI manager.
+        MenuAction::CustomCampaign(act) => {
+            if let Some(event) = super::super::with_nav_model(FORM_CUSTOM_CAMPAIGN, |m| act.apply(m)).flatten() {
                 let mut host = crate::screens::menus_ffi::Form(form, std::ptr::null_mut());
                 crate::screens::custom_campaign::dispatch(&mut host, event);
             }
-        },
-        MenuAction::CampaignScenario(act) => match act {
-            campaign_scenario::Action::SelectScenario(line) => {
-                let mut host = crate::screens::menus_ffi::Form(form, std::ptr::null_mut());
-                host.op(
-                    file_picker::OP_FORM_LIST_SELECT,
-                    FORM_CAMPAIGN_SCENARIO,
-                    campaign_scenario::CTL_SCENARIO_LIST,
-                    line,
-                    0,
-                );
-                crate::screens::scenario_screens_ffi::dispatch(&mut host, campaign_scenario::EVENT_SELECT_SCENARIO);
-            }
-            campaign_scenario::Action::SelectDifficulty(level) => {
-                use crate::screens::scenario_screens::ScenarioHost;
-                use crate::screens::settings_form::EE_SCREENS_OP_COMBO_SELECT;
-                let mut host = crate::screens::menus_ffi::Form(form, std::ptr::null_mut());
-                // (the box's selection on the screen's model, as the toolkit's box took it)
-                host.call(
-                    FORM_CAMPAIGN_SCENARIO,
-                    EE_SCREENS_OP_COMBO_SELECT,
-                    campaign_scenario::CTL_DIFFICULTY_COMBO,
-                    level,
-                    0,
-                    0,
-                );
-                crate::screens::scenario_screens_ffi::dispatch(&mut host, campaign_scenario::EVENT_DIFFICULTY);
-            }
-            campaign_scenario::Action::Event(event) => {
+        }
+        MenuAction::CampaignScenario(act) => {
+            if let Some(event) = super::super::with_nav_model(FORM_CAMPAIGN_SCENARIO, |m| act.apply(m)).flatten() {
                 let mut host = crate::screens::menus_ffi::Form(form, std::ptr::null_mut());
                 crate::screens::scenario_screens_ffi::dispatch(&mut host, event);
             }
-        },
+        }
         MenuAction::ModalDialog(act) => {
-            if crate::screens::shells_ffi::with_kind(form, |kind, _| kind.modal_action(act)) == Some(true) {
+            let toolkit = super::super::toolkit_stack();
+            if mailbox(|m| m.nav.modal_action(&toolkit, act)) {
                 crate::screens::ui15a_direct::ui_close_form(std::ptr::null_mut());
             }
         }

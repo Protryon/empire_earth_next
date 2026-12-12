@@ -28,6 +28,7 @@ use super::theme::{self, DESIGN};
 use super::toolkit_text::{Align, ControlFont, FontCache, TextLayout};
 use crate::gamecpp::startup::{FONT_U531930, FONT_U531934};
 use crate::screens::editor_form::{EDITOR_TABS, TOOLBAR_BUTTONS};
+use crate::screens::editor_map::MapMode;
 use crate::screens::scenario_editor::{
     EE_SCREENS_SE_ELEVATION_TOOL, EE_SCREENS_SE_EXIT_SCENARIO, EE_SCREENS_SE_HOME_ROTATION,
     EE_SCREENS_SE_LOAD_SCENARIO, EE_SCREENS_SE_NEW_PLAYER, EE_SCREENS_SE_OPEN_CIV_BUILDER, EE_SCREENS_SE_SAVE_SCENARIO,
@@ -385,6 +386,9 @@ pub trait ScenarioEditorHost {
     fn is_checked(&mut self, _control: u32) -> bool {
         false
     }
+    fn map_mode(&mut self) -> MapMode {
+        MapMode::from_checked(|control| self.is_checked(control))
+    }
     fn is_visible(&mut self, _control: u32) -> bool {
         false
     }
@@ -395,6 +399,10 @@ pub trait ScenarioEditorHost {
         0
     }
     fn active_tab_index(&mut self) -> usize;
+    /// Brush radius in tiles. Toolkit fixtures may expose only checked radio buttons.
+    fn brush_size(&mut self) -> usize {
+        (0..BRUSH_SIZE_COUNT).find(|&i| self.is_checked(CTL_BRUSH_BASE + i as u32)).unwrap_or(0)
+    }
     /// Live `(name, category)` pairs from `EESEUITerrainTypeLB` (`dbterrain` + `dbterraintype`).
     fn terrain_entries(&mut self) -> Vec<(String, String)> {
         self.list_lines(CTL_TERRAIN_TYPE_LIST).into_iter().map(|name| (name, String::new())).collect()
@@ -440,7 +448,7 @@ pub struct Snapshot {
     pub brush_size: usize,
     pub brush_size_header: String,
     pub brush_size_labels: [String; 5],
-    pub map_mode_index: usize,
+    pub map_mode: MapMode,
     pub map_mode_labels: [String; 3],
     pub map_width_label: String,
     pub map_height_label: String,
@@ -544,18 +552,12 @@ impl Snapshot {
 
         let players = host.list_lines(CTL_PLAYER_COMBO);
         let active_player = host.list_selection(CTL_PLAYER_COMBO).filter(|&i| i < players.len()).unwrap_or(0);
-        let brush_size = (0..BRUSH_SIZE_COUNT).find(|&i| host.is_checked(CTL_BRUSH_BASE + i as u32)).unwrap_or(0);
+        let brush_size = host.brush_size();
         let brush_size_header = tr(host, IDS_BRUSH_SIZE);
         let brush_size_labels =
             core::array::from_fn(|i| ctl_or_str(host, CTL_BRUSH_BASE + i as u32, IDS_SE_TINY + i as u32));
 
-        let map_mode_index = if host.is_checked(CTL_MAP_RANDOM_RADIO) {
-            1
-        } else if host.is_checked(CTL_MAP_SEED_RADIO) {
-            2
-        } else {
-            0
-        };
+        let map_mode = host.map_mode();
         let map_mode_labels = [
             ctl_or_str(host, CTL_MAP_BLANK_RADIO, IDS_BLANK),
             ctl_or_str(host, CTL_MAP_RANDOM_RADIO, IDS_RANDOM),
@@ -713,7 +715,7 @@ impl Snapshot {
             brush_size,
             brush_size_header,
             brush_size_labels,
-            map_mode_index,
+            map_mode,
             map_mode_labels,
             map_width_label,
             map_height_label,
@@ -1288,7 +1290,7 @@ impl ScenarioEditorScreen {
         self.snapshot.brush_size = snapshot.brush_size;
         self.snapshot.brush_size_header = snapshot.brush_size_header;
         self.snapshot.brush_size_labels = snapshot.brush_size_labels;
-        self.snapshot.map_mode_index = snapshot.map_mode_index;
+        self.snapshot.map_mode = snapshot.map_mode;
         self.snapshot.map_mode_labels = snapshot.map_mode_labels;
         self.snapshot.map_width_label = snapshot.map_width_label;
         self.snapshot.map_height_label = snapshot.map_height_label;
@@ -1682,10 +1684,7 @@ impl ScenarioEditorScreen {
                             combo_button_el("se_map_combo", c.id, c.text.as_str(), make_combo(c.text.as_str()))
                         }
                         DetailControlKind::Radio => {
-                            // the mode's radio (the blank map's when neither other is checked, as the toolkit
-                            // reads them)
-                            let mode = [CTL_MAP_BLANK_RADIO, CTL_MAP_RANDOM_RADIO, CTL_MAP_SEED_RADIO]
-                                [self.snapshot.map_mode_index.min(2)];
+                            let mode = self.snapshot.map_mode.radio_control();
                             let icon = if c.id == mode { radio_on } else { radio_off };
                             let lbl = container(text(c.text.as_str()).font(font).size(text_sz).color(gold))
                                 .width(Length::Fill)

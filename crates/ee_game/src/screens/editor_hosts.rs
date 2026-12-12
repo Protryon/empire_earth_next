@@ -224,11 +224,10 @@ pub(crate) fn searx(op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [f32; 4]) 
     unsafe {
         match op {
             EE_SCREENS_SEAR_OP_NAMES => names_into(EE_SCENARIO_NAMES_USER_AREAS, p[0]),
-            EE_SCREENS_SEAR_OP_HIGHLIGHT => (*brush()).highlight_shown = i[0] != 0,
+            EE_SCREENS_SEAR_OP_HIGHLIGHT => (*brush()).show(i[0] != 0),
             EE_SCREENS_SEAR_OP_PAINT_AREA => {
                 // (`GERectangle(left, top, right, bottom)`)
-                let b = &mut *brush();
-                (b.left, b.top, b.right, b.bottom) = (f[0], f[1], f[2], f[3]);
+                (*brush()).set_area(*f);
             }
             EE_SCREENS_SEAR_OP_UI_HIDDEN => {
                 return (calls::sefm_get(editor(), EE_SCREENS_SEFM_UI_HIDDEN) != 0) as i32;

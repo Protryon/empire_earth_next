@@ -314,22 +314,37 @@ pub fn mouse_move<H: UpgradeHost + ?Sized>(h: &mut H) -> i64 {
     op(h, EE_SCREENS_UP_OP_BASE_MOVE, 0)
 }
 
+fn sell<H: UpgradeHost + ?Sized>(h: &mut H) {
+    let unit = if field(h, EE_SCREENS_UP_FIELD_EDITOR) == 0 {
+        if op(h, EE_SCREENS_UP_OP_HAS_GROUP, 0) != 0 {
+            op(h, EE_SCREENS_UP_OP_FIRST_UNIT, 0)
+        } else {
+            0
+        }
+    } else {
+        op(h, EE_SCREENS_UP_OP_EDITOR_UNIT, 0)
+    };
+    if unit != 0 {
+        h.op(EE_SCREENS_UP_OP_UPGRADE, unit, 0, 0);
+    }
+}
+
+/// Iced hit-tested the improvement and owns the pointer. Only the toolkit path
+/// needs to recheck containment and release the toolkit's mouse capture.
+pub(crate) fn hud_click(h: &mut impl UpgradeHost, right_button: bool) {
+    if right_button {
+        sell(h);
+        op(h, EE_SCREENS_UP_OP_UPDATE_HELP, 0);
+    } else {
+        button_up(h);
+    }
+}
+
 /// `MouseRButtonUp`: over the button, sells back the improvement of the selected group's first unit (or the scenario
 /// editor's); the help text updated; the toolkit's release when it can be bought; the mouse released.
 pub fn mouse_r_up<H: UpgradeHost + ?Sized>(h: &mut H) -> i64 {
     if op(h, EE_SCREENS_UP_OP_CONTAINS, 0) != 0 {
-        let unit = if field(h, EE_SCREENS_UP_FIELD_EDITOR) == 0 {
-            if op(h, EE_SCREENS_UP_OP_HAS_GROUP, 0) != 0 {
-                op(h, EE_SCREENS_UP_OP_FIRST_UNIT, 0)
-            } else {
-                0
-            }
-        } else {
-            op(h, EE_SCREENS_UP_OP_EDITOR_UNIT, 0)
-        };
-        if unit != 0 {
-            h.op(EE_SCREENS_UP_OP_UPGRADE, unit, 0, 0);
-        }
+        sell(h);
     }
     op(h, EE_SCREENS_UP_OP_UPDATE_HELP, 0);
     if can_upgrade(h).0 {

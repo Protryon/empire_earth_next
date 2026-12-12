@@ -133,15 +133,6 @@ pub(crate) fn up_help_label_set(label: usize, call: usize) {
     label_set_wide(ui(label), &up_call(call).text);
 }
 
-// ---- the message box
-
-/// The button's text: the dialog's scratch text in Tahoma 12.
-pub(crate) fn dlg_button_set_text(button: usize) {
-    let w = crate::screens::str_direct::scratch_handle(S::kScratchDialogText);
-    let font = crate::gamecpp::globals::get!(gFontTahoma12) as isize;
-    direct::button_call(ui(button), B::SetText, w as isize, font);
-}
-
 // ---- the shells' and the labels' texts
 
 pub(crate) fn shell_button_set_text(control: usize, t: EeScreensShimText, font: usize) {
@@ -1046,29 +1037,6 @@ pub(crate) fn sf_sound_sample(sound: usize) -> usize {
     crate::screens::uit_pick::sound_sample_id(sound) as usize
 }
 
-// ---- the message box's edit box colours (the dialog's float registers)
-
-fn dlg_color(first: u32) -> [f32; 4] {
-    let f = crate::screens::obj_direct::dlg_float;
-    [f(first), f(first + 1), f(first + 2), 0.0]
-}
-fn edit_color(edit: usize, call: ee_ui::editobj::EeUiEditCall, first: u32) {
-    if let Some(o) = direct::get_ref::<ee_ui::editobj::EeUiEdit>(direct::Kind::Edit, ui(edit)) {
-        let mut f = dlg_color(first);
-        // SAFETY: a live edit box; four floats
-        unsafe { ee_ui::editobj::ee_ui_edit_call(&o, call, 0, 0, 0, 0, f.as_mut_ptr()) };
-    }
-}
-pub(crate) fn dlg_edit_selected_color(edit: usize) {
-    edit_color(edit, ee_ui::editobj::EeUiEditCall::SetSelectedBgColor, 0);
-}
-pub(crate) fn dlg_edit_bg_color(edit: usize) {
-    direct::control_set_bg(ui(edit), true, dlg_color(3));
-}
-pub(crate) fn dlg_edit_cursor_color(edit: usize) {
-    edit_color(edit, ee_ui::editobj::EeUiEditCall::SetCursorColor, 6);
-}
-
 // ---- the scenario's dialog message (owned in `ee_sim::scenario::store`): the information panel's text, a chat entry's
 
 /// The form's information panel (`kMainGameDialogMessage`, a UITLScrolling) shows the call's message's text.
@@ -1096,10 +1064,6 @@ pub(crate) fn chat_entry_text_from_dialog(entry: usize, dialog: usize) {
 pub(crate) fn uim_delete_dialog(dialog: usize) {
     // SAFETY: the posted message, not used again
     ee_sim::scenario::elements::ee_scenario_message_free(dialog);
-}
-/// `delete control` (the message box's control no form holds).
-pub(crate) fn dlg_delete(control: usize) {
-    direct::control_delete(ui(control));
 }
 
 // ---- the call records' held texts: a system chat line, the length, the suffix
@@ -1150,7 +1114,4 @@ pub(crate) fn sf_shell_op(c: usize, op: u32, a: i64, b: i64, f: crate::screens::
 }
 pub(crate) fn mg_icon_bar_update(c: usize) {
     shell_op(c, crate::screens::shells_icon_bar::EE_SCREENS_SKOP_IB_UPDATE);
-}
-pub(crate) fn dlg_pressed(button: usize) -> bool {
-    crate::screens::shells_ffi::with_kind(ui(button), |kind, _| kind.dialog_pressed()).unwrap_or(false)
 }

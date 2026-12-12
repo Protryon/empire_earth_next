@@ -443,19 +443,30 @@ pub fn ee_screens_sepl_diplomacy_show(button: *mut core::ffi::c_void, state: u32
     diplomacy_show(&mut sepx_statement, button as usize, state, help);
 }
 
-/// `EEUIFSEBrushGroup`'s members (ee/EEUIFSEBrushGroup.h, the layout asserted by EEUIEOpenCivBuilder.cpp): the
-/// highlight square (`mRectangle`'s bottom, left, right, top), the five radios, the title, the brush size, the
-/// highlight's and the centring's flags.
+/// Legacy controls share their owning form's model with the live editor and graphics pass.
+#[derive(Default)]
 pub struct EeScreensSeBrushGroup {
-    pub bottom: f32,
-    pub left: f32,
-    pub right: f32,
-    pub top: f32,
     pub buttons: [usize; 5],
     pub title: usize,
-    pub brush_size: u32,
-    pub highlight_shown: bool,
-    pub centered: bool,
+    pub(crate) model: crate::screens::editor_form::SharedEditorModel,
+}
+
+impl EeScreensSeBrushGroup {
+    pub(crate) fn brush(&self) -> crate::screens::editor_form::EditorBrush {
+        self.model.lock().brush
+    }
+
+    pub(crate) fn set_size(&self, size: u32) {
+        self.model.lock().brush.size = size;
+    }
+
+    pub(crate) fn show(&self, shown: bool) {
+        self.model.lock().brush.shown = shown;
+    }
+
+    pub(crate) fn set_area(&self, rect: [f32; 4]) {
+        self.model.lock().brush.rect = rect;
+    }
 }
 
 /// `EEUIFSEBrushGroup::EEUIFSEBrushGroup`'s body: the title and the five radios made (`build`, editor_brush.rs) in
@@ -467,7 +478,7 @@ pub fn brush_group_new(
     build: impl FnOnce(&mut u32) -> [usize; 6],
     index: &mut u32,
 ) {
-    g.highlight_shown = false;
+    g.show(false);
     let mut a = [0; 4];
     x(EE_SCREENS_SEPX_SCREEN_FONT, [0; 3], &mut a, &mut [0.0; 4]);
     let saved = (a[0] as u32 as usize) | ((a[1] as u32 as usize) << 32);
@@ -478,19 +489,14 @@ pub fn brush_group_new(
     *index = next as u32;
     g.title = controls[0];
     g.buttons.copy_from_slice(&controls[1..6]);
-    g.brush_size = st(x, EE_SCREENS_SEPX_BRUSH_SIZE, g.buttons[0], [0; 4]) as u32 as u32;
-    g.centered = false;
+    g.set_size(st(x, EE_SCREENS_SEPX_BRUSH_SIZE, g.buttons[0], [0; 4]) as u32);
+    g.model.lock().brush.centered = false;
 }
 
 /// `EEUIFSEBrushGroup::SetHighlight`: the square around the map position, one tile larger to the top left when
 /// centred (editor_brush.rs).
-pub fn brush_group_highlight(g: &mut EeScreensSeBrushGroup, px: f32, py: f32, centered: bool) {
-    let r = crate::screens::editor_brush::highlight(px, py, g.brush_size as u32, centered);
-    g.left = r[0];
-    g.top = r[1];
-    g.right = r[2];
-    g.bottom = r[3];
-    g.centered = centered;
+pub fn brush_group_highlight(g: &EeScreensSeBrushGroup, px: f32, py: f32, centered: bool) {
+    g.model.lock().brush.highlight(px, py, centered);
 }
 
 /// `EEUIFSEBrushGroup`'s destructor: its five buttons, then its title deleted (`delete` of each, the C++'s order).
@@ -548,7 +554,7 @@ pub unsafe fn ee_screens_sebr_group_new(
 #[cfg(not(test))]
 pub unsafe fn ee_screens_sebr_group_highlight(group: *mut EeScreensSeBrushGroup, x: f32, y: f32, centered: bool) {
     // SAFETY: the contract
-    brush_group_highlight(unsafe { &mut *group }, x, y, centered);
+    brush_group_highlight(unsafe { &*group }, x, y, centered);
 }
 
 /// A statement that only reads or stores a member of a Rust record (were `ee_screenscpp_sepx` cases): the world's

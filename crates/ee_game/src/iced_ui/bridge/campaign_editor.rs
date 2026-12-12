@@ -26,6 +26,10 @@ impl campaign_editor::CampaignEditorUiHost for ModelHost {
         text(self.0.edit_text(control))
     }
 
+    fn label(&mut self, control: u32) -> String {
+        text(self.0.label(control))
+    }
+
     fn list_lines(&mut self, control: u32) -> Vec<String> {
         self.0.list_lines(control).into_iter().map(text).collect()
     }

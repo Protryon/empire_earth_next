@@ -1,7 +1,7 @@
 //! The game settings screen (form 5, `game_settings_screen`) in iced: the collage background, the framed silver
 //! panels (`EEGenericBack`), the three tabs (Video, Audio, Interface), and all original and port-added controls.
 //!
-//! All state changes are synced to the toolkit form's controls and dispatched through `screens::settings_form`
+//! State changes are synced to the settings model and dispatched through `screens::settings_form`
 //! (`SettingsHost`), so OK/Cancel/Reset Defaults and live audio/video changes behave identically to the toolkit form.
 
 use ee_iced::{Element, FlatButton, PanelSkin, SkinnedCombo, SkinnedPanel, SkinnedSlider, SkinnedToggle, UiRenderer};
@@ -15,8 +15,8 @@ use crate::screens::settings::{graphics_quality, quality_preset, EeScreensGraphi
 use crate::screens::settings_form::{
     SettingsHost, EE_SCREENS_GAME_NOT_KOREAN, EE_SCREENS_GS_ADVANCED_CHANGED, EE_SCREENS_GS_AUDIO_TAB,
     EE_SCREENS_GS_CANCEL, EE_SCREENS_GS_INTERFACE_TAB, EE_SCREENS_GS_IN_GAME_OK, EE_SCREENS_GS_MUSIC_QUALITY,
-    EE_SCREENS_GS_MUSIC_VOLUME, EE_SCREENS_GS_OUT_OF_GAME_OK, EE_SCREENS_GS_PORT_QUALITY,
-    EE_SCREENS_GS_RESTORE_DEFAULT, EE_SCREENS_GS_TEST_SOUND, EE_SCREENS_GS_VIDEO_TAB, EE_SCREENS_TEXT_OUTPUT_DEVICES,
+    EE_SCREENS_GS_OUT_OF_GAME_OK, EE_SCREENS_GS_PORT_QUALITY, EE_SCREENS_GS_RESTORE_DEFAULT, EE_SCREENS_GS_TEST_SOUND,
+    EE_SCREENS_GS_VIDEO_TAB,
 };
 
 // Toolkit control indices on form 5 (`dbuicontrols.csv` and `screens::ui_manager::PORT_CONTROLS`).
@@ -158,7 +158,7 @@ pub enum Action {
     SetSoundVolume(i32),
 }
 
-/// Initial control values read from the toolkit form when it opens.
+/// Initial control values read from the settings model when it opens.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct InitialState {
     pub in_game: bool,
@@ -241,6 +241,8 @@ impl Default for InitialState {
 /// Localized strings and initial values read on the UI thread when form 5 opens.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Texts {
+    /// A fresh open starts on Video. Confirming Restore Defaults keeps the active tab.
+    pub tab: Tab,
     // Tabs & bottom buttons
     pub video_tab: String,
     pub audio_tab: String,
@@ -346,20 +348,6 @@ fn read_range(host: &mut impl SettingsHost, first: u32, last: u32) -> Vec<String
     (first..=last).map(|id| read_str(host, id)).collect()
 }
 
-fn split_nul(bytes: &[u8]) -> Vec<String> {
-    let mut out = Vec::new();
-    let mut start = 0;
-    for (i, &b) in bytes.iter().enumerate() {
-        if b == 0 {
-            if i > start {
-                out.push(String::from_utf8_lossy(&bytes[start..i]).into_owned());
-            }
-            start = i + 1;
-        }
-    }
-    out
-}
-
 fn combo_sel(host: &mut impl SettingsHost, ctl: u32, max_len: usize) -> usize {
     let (rc, sel) = host.combo_selection(ctl);
     if rc == 0 && (sel as usize) < max_len {
@@ -373,7 +361,7 @@ impl Texts {
     /// Reads all localized strings and current control values from `host` (called on the UI thread when form 5 opens).
     pub fn read(host: &mut impl SettingsHost, in_game: bool) -> Texts {
         let mut output_devices = vec![read_str(host, 33148)];
-        output_devices.extend(split_nul(&host.text(EE_SCREENS_TEXT_OUTPUT_DEVICES, 0)));
+        output_devices.extend(host.output_devices().iter().map(|name| String::from_utf8_lossy(name).into_owned()));
 
         let model_detail = if host.radio(CTL_MODEL_RADIOS[2]) {
             DetailLevel::Low
@@ -450,6 +438,7 @@ impl Texts {
         };
 
         Texts {
+            tab: Tab::Video,
             video_tab: read_str(host, 7006),
             audio_tab: read_str(host, 7007),
             interface_tab: read_str(host, 7008),
@@ -541,6 +530,24 @@ impl Texts {
             initial,
         }
     }
+}
+
+/// The dialog covers Settings without removing it from the stack. Its Yes callback changes the
+/// model on the UI thread, so the graphics thread needs a new snapshot even though the form stayed open.
+#[cfg(not(test))]
+pub(crate) fn defaults_restored(host: &mut impl SettingsHost, in_game: bool) {
+    // Reading the host takes the mailbox lock for individual controls. Publish only after the read.
+    let texts = Texts::read(host, in_game);
+    super::mailbox(|m| queue_restored(m, texts));
+}
+
+fn queue_restored(m: &mut super::mailbox::Mailbox, mut texts: Texts) {
+    texts.tab = match m.settings.groups.iter().find_map(|(&group, &enabled)| enabled.then_some(group)) {
+        Some(2) => Tab::Audio,
+        Some(3) => Tab::Interface,
+        _ => Tab::Video,
+    };
+    m.opened.push(super::mailbox::OpenedTexts::Settings(Box::new(texts)));
 }
 
 /// Pictures loaded once on the graphics thread: collage background, generic panel skin, and control skins.
@@ -640,13 +647,13 @@ impl SettingsScreen {
 
     pub fn new(assets: Assets, texts: Texts) -> SettingsScreen {
         let state = texts.initial.clone();
-        SettingsScreen { assets, texts, tab: Tab::Video, state, help: None, fonts: FontCache::default() }
+        SettingsScreen { assets, tab: texts.tab, texts, state, help: None, fonts: FontCache::default() }
     }
 
     pub fn set_texts(&mut self, texts: Texts) {
         self.state = texts.initial.clone();
+        self.tab = texts.tab;
         self.texts = texts;
-        self.tab = Tab::Video;
         self.help = None;
     }
 
@@ -790,10 +797,9 @@ impl SettingsScreen {
             Message::MusicVolume(v) => {
                 let v = v.clamp(0, 100);
                 self.state.music_volume = v;
-                vec![
-                    Action::SetRange { control: CTL_MUSIC_VOLUME, value: v },
-                    Action::Event(EE_SCREENS_GS_MUSIC_VOLUME),
-                ]
+                // The model fires the volume event on a range change. A second Event would also
+                // play the menu button sound at every step of the drag.
+                vec![Action::SetRange { control: CTL_MUSIC_VOLUME, value: v }]
             }
             Message::MusicQuality(q) => {
                 self.state.music_quality = q;

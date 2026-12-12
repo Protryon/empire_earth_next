@@ -562,8 +562,8 @@ fn objects(op: u32, p: [usize; 3], i: &mut [i32; 4], f: &[f32; 4]) -> Option<i32
             EE_SCREENS_SEFMX_INDEX_GET => return Some(SEFX_INDEX.load(Ordering::Relaxed) as i32),
             EE_SCREENS_SEFMX_NEW_BRUSH_GROUP => {
                 use crate::screens::editor_seplx::{ee_screens_sebr_group_new, EeScreensSeBrushGroup};
-                // SAFETY: the record is plain data (its rectangle zeroed, as GERectangle())
-                let g = Box::into_raw(Box::new(core::mem::zeroed::<EeScreensSeBrushGroup>()));
+                let model = crate::screens::editor_form_ffi::building_model(p[1]);
+                let g = Box::into_raw(Box::new(EeScreensSeBrushGroup { model, ..Default::default() }));
                 let mut index = SEFX_INDEX.load(Ordering::Relaxed) as u32;
                 let font = get!(gU531930);
                 // SAFETY: the new group; the index, advanced; the form and the small font
@@ -583,7 +583,7 @@ fn objects(op: u32, p: [usize; 3], i: &mut [i32; 4], f: &[f32; 4]) -> Option<i32
             }
             EE_SCREENS_SEFMX_BRUSH_HIGHLIGHT => {
                 // SAFETY: the live group's record
-                (*(ptr::<crate::screens::editor_seplx::EeScreensSeBrushGroup>(p[0]))).highlight_shown = i[0] != 0;
+                (*(ptr::<crate::screens::editor_seplx::EeScreensSeBrushGroup>(p[0]))).show(i[0] != 0);
             }
             // ---- the tab groups
             EE_SCREENS_SEFMX_NEW_TAB_GROUP => {

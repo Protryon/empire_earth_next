@@ -115,3 +115,33 @@ fn the_tint_follows_the_greyed_out_state() {
     assert!(h.0.contains(&(EE_SCREENS_UP_OP_BORDER_OPACITY, (0.15f32 * 3.0).to_bits() as i64)));
     assert!(h.0.contains(&(EE_SCREENS_UP_OP_BORDER_THICKNESS, 1)));
 }
+
+#[test]
+fn hud_improvements_buy_and_sell_without_a_second_pointer_hit_test() {
+    let op = |op, a, b, ret| Op { op, a, b, c: 0, ret, bytes: String::new() };
+    let run = |right, expected: Vec<Op>| {
+        let mut h = Replay { ops: expected.iter(), case: format!("HUD right button {right}") };
+        hud_click(&mut h, right);
+        assert!(h.ops.next().is_none());
+    };
+    let game = || op(EE_SCREENS_UP_OP_FIELD, EE_SCREENS_UP_FIELD_EDITOR, 0, 0);
+    let group = || op(EE_SCREENS_UP_OP_HAS_GROUP, 0, 0, 1);
+    let unit = || op(EE_SCREENS_UP_OP_FIRST_UNIT, 0, 0, 11);
+    let help = || op(EE_SCREENS_UP_OP_UPDATE_HELP, 0, 0, 0);
+    run(
+        false,
+        vec![
+            game(),
+            group(),
+            unit(),
+            op(EE_SCREENS_UP_OP_ALLOWED, 0, 0, 1),
+            op(EE_SCREENS_UP_OP_CAN_BUY, 11, 0, 1),
+            op(EE_SCREENS_UP_OP_SOUND, SOUND_PRESS, 0, 0),
+            op(EE_SCREENS_UP_OP_UPGRADE, 11, 1, 0),
+            help(),
+            op(EE_SCREENS_UP_OP_PRESSED, 0, 0, 0),
+        ],
+    );
+    run(true, vec![game(), group(), unit(), op(EE_SCREENS_UP_OP_UPGRADE, 11, 0, 0), help()]);
+    run(true, vec![game(), op(EE_SCREENS_UP_OP_HAS_GROUP, 0, 0, 0), help()]);
+}
