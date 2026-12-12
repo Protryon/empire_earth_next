@@ -35,7 +35,6 @@ pub type Trgx<'a> = dyn FnMut(u32, [usize; 3], &mut [i32; 4], &mut [f32; 4]) -> 
 pub const EE_SCREENS_SEETX_ALIGN: u32 = 0;
 pub const EE_SCREENS_SEETX_ALIGN_NOTE: u32 = 1;
 /// The radio button's (p0) `SetText(the text, i1 the font: EE_SCREENS_SEPL_FONT_538 or 534)`.
-pub const EE_SCREENS_SEETX_RADIO_TEXT: u32 = 2;
 /// Use transparent yellow text for the control p0 in array i0.
 pub const EE_SCREENS_SEETX_YELLOW: u32 = 7;
 /// The kept names i0 (0: the NAMES op's, 1: the sequences'): cleared, `GetNames(i1)` into them, their count, name
@@ -52,8 +51,6 @@ pub const EE_SCREENS_SEETX_LIST_SCROLL_OPACITY: u32 = 18;
 /// `EESEENewUseObjectArea(p0, combo p1, the radio
 /// i0 | i1 << 32)`, `EESEENewObjects(i0, types p1, controls p0)`.
 pub const EE_SCREENS_SEETX_EV_SCREEN: u32 = 19;
-pub const EE_SCREENS_SEETX_EV_SEE: u32 = 20;
-pub const EE_SCREENS_SEETX_EV_USE_OBJECT_AREA: u32 = 23;
 pub const EE_SCREENS_SEETX_EV_OBJECTS: u32 = 24;
 /// `sprintf(the kept text, the format p0 (i0 bytes), (unsigned long)i1)`; `sprintf(the kept text, the C format p0,
 /// (double)f0)`; the kept text.
@@ -516,18 +513,8 @@ pub fn seet(x: &mut Trgx, condition: bool, op: u32, p: [usize; 3], i: &mut [i32;
             st(x, EE_SCREENS_SEETX_ALIGN_NOTE, [label, 0, 0], [i[2], 0, 0, 0]);
             0
         }
-        EE_SCREENS_SEET_OP_TEXT_FONT => {
-            let t = string_new(x, i[2]);
-            let set = EE_SCREENS_SEETX_RADIO_TEXT;
-            let c = at(x, EE_SCREENS_SEET_A_RADIO, k);
-            put(x, set, c, &t, [i[3], 0, 0]);
-            0
-        }
         EE_SCREENS_SEET_OP_YELLOW => {
-            let array = match a as u32 {
-                EE_SCREENS_SEET_A_RADIO => EE_SCREENS_SEET_A_RADIO,
-                _ => EE_SCREENS_SEET_A_LIST,
-            };
+            let array = EE_SCREENS_SEET_A_LIST;
             let c = at(x, array, k);
             st(x, EE_SCREENS_SEETX_YELLOW, [c, 0, 0], [array as i32, 0, 0, 0]);
             0
@@ -566,19 +553,6 @@ pub fn seet(x: &mut Trgx, condition: bool, op: u32, p: [usize; 3], i: &mut [i32;
         EE_SCREENS_SEET_OP_EVENT_NEW => {
             let event = match a {
                 EE_SCREENS_SEET_EV_SCREEN => find(x, EE_SCREENS_SEETX_EV_SCREEN, 0, 0, [k, 0, 0, 0]),
-                EE_SCREENS_SEET_EV_SEE => find(x, EE_SCREENS_SEETX_EV_SEE, 0, 0, [k, 0, 0, 0]),
-                EE_SCREENS_SEET_EV_USE_OBJECT_AREA => {
-                    let label = at(x, EE_SCREENS_SEET_A_LABEL, k);
-                    let combo = at(x, EE_SCREENS_SEET_A_SCEN, i[2]);
-                    let radio = at(x, EE_SCREENS_SEET_A_RADIO, i[3]);
-                    find(
-                        x,
-                        EE_SCREENS_SEETX_EV_USE_OBJECT_AREA,
-                        label,
-                        combo,
-                        [radio as u32 as i32, (radio as u64 >> 32) as i32, 0, 0],
-                    )
-                }
                 EE_SCREENS_SEET_EV_OBJECTS => find(x, EE_SCREENS_SEETX_EV_OBJECTS, p[0], p[1], [k, 0, 0, 0]),
                 _ => 0,
             };

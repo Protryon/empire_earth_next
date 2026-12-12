@@ -16,7 +16,6 @@ struct Mock {
     log: Vec<(u32, [i32; 4], Vec<u8>)>,
     rects: HashMap<(i32, i32), [f32; 4]>,
     selections: HashMap<(i32, i32), i32>,
-    checked: HashMap<(i32, i32), bool>,
     effect_texts: HashMap<i32, Vec<u8>>,
     events: HashMap<(i32, i32, i32), usize>,
     next_event: usize,
@@ -64,7 +63,6 @@ impl SeplHost for Mock {
                 self.selections.insert(key, i[2]);
                 0
             }
-            EE_SCREENS_SEET_OP_CHECKED => *self.checked.get(&key).unwrap_or(&false) as i32,
             EE_SCREENS_SEET_OP_EVENT_NEW => {
                 self.next_event += 1;
                 unsafe { *(p[2] as *mut usize) = self.next_event };
@@ -344,4 +342,42 @@ fn media_dialogue_and_message_keep_independent_multiline_drafts() {
         media.call(c, EE_SCREENS_SEET_STORE);
     });
     assert_eq!(m.effect_texts[&EE_SCREENS_SEET_S_MESSAGE], b"chat");
+}
+
+#[test]
+fn effect_pairs_refill_the_matching_selector_only_on_a_change() {
+    let (mut m, mut e) = (Mock::default(), EeScenarioEffectFields::default());
+    run(&mut m, &mut e, |c| {
+        for k in 0..4 {
+            radio(c, k, IDS_USE_AREA, 220.0, 641.0);
+        }
+        c.bind_pair(0, RadioAction::Camera);
+        c.bind_pair(2, RadioAction::Camera);
+        c.choose_radio(0);
+        c.choose_radio(3);
+        c.choose_radio(3);
+        c.bind_pair(0, RadioAction::Scenario);
+        c.choose_radio(1);
+        c.choose_radio(0);
+        c.hide_radio(1);
+        c.choose_radio(1);
+    });
+    let recorded: Vec<_> = m
+        .log
+        .iter()
+        .filter_map(|(op, args, _)| {
+            matches!(*op, EE_SCREENS_SEET_OP_FILL_SCENARIO | EE_SCREENS_SEET_OP_FILL_AREA_OBJECT)
+                .then_some((*op, args[1], args[2], args[3]))
+        })
+        .collect();
+    assert_eq!(
+        recorded,
+        [
+            (EE_SCREENS_SEET_OP_FILL_AREA_OBJECT, 1, 3, 1),
+            (EE_SCREENS_SEET_OP_FILL_AREA_OBJECT, 2, 4, 0),
+            (EE_SCREENS_SEET_OP_FILL_SCENARIO, 1, 3, 0),
+            (EE_SCREENS_SEET_OP_FILL_SCENARIO, 1, 3, 1)
+        ]
+    );
+    assert!(m.model.lock().trigger_draft.effect_radios[0].checked);
 }

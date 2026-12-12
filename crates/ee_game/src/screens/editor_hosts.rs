@@ -11,7 +11,6 @@ use core::ffi::c_void;
 use ee_base::math::types::{Ge2DPoint, Ge3DLine, Ge3DPoint, GeRectangle};
 use ee_base::ustring::EeUWideStringObj;
 use ee_sim::scenario::entry::{ee_scenario_en_list_names, EeScenarioNames};
-use ee_ui::buttonobj::EeUiButtonCall;
 use ee_ui::controlobj::EeUiControlCall;
 use ee_ui::direct::{self, Cpp};
 use ee_ui::formobj::EeUiFormCall;
@@ -131,14 +130,6 @@ fn tab(group: i32) -> usize {
 /// The editor's trigger tab (`GetTriggerTab`).
 fn trigger_tab() -> usize {
     tab(EE_SCREENS_SE_EDITOR_TAB_TRIGGERS)
-}
-
-/// A button's `SetText(text, font)` (`kind` the button's, check box's or radio button's call).
-fn button_text(c: Cpp, kind: EeUiButtonCall, text: &[u8], font: *mut c_void) {
-    let mut s = EeUWideStringObj::from_bytes(text);
-    direct::button_call(c, kind, &s as *const EeUWideStringObj as isize, font as isize);
-    // SAFETY: the temporary, freed once (the button copied it)
-    unsafe { s.free() };
 }
 
 /// `new EESEERust(event)` of a Rust event.
@@ -362,19 +353,6 @@ pub(crate) fn seetx(op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [f32; 4]) 
             EE_SCREENS_SEETX_EV_SCREEN => {
                 found(p[2], Ffi.screen_event_new(i[0] as u32));
             }
-            EE_SCREENS_SEETX_EV_SEE => {
-                let e = crate::screens::editor_whole_ffi::ee_screens_see_new(i[0] as u32, core::ptr::null_mut());
-                found(p[2], see_wrap(e));
-            }
-            EE_SCREENS_SEETX_EV_USE_OBJECT_AREA => {
-                let area = (i[0] as u32 as u64 | (i[1] as u32 as u64) << 32) as usize;
-                let e = crate::screens::editor_whole_ffi::ee_screens_see_new_object_area(
-                    p[0] as *mut c_void,
-                    p[1] as *mut c_void,
-                    area as *mut c_void,
-                );
-                found(p[2], see_wrap(e));
-            }
             EE_SCREENS_SEETX_EV_OBJECTS => {
                 let e = crate::screens::editor_whole_ffi::ee_screens_see_new_objects(
                     i[0] as u32,
@@ -407,16 +385,6 @@ pub(crate) fn seetx(op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [f32; 4]) 
     0
 }
 
-/// `SeetFont`: gU531938 for the record's 538 font, else gU531934.
-fn seet_font(font: i32) -> *mut c_void {
-    use crate::screens::editor_players::EE_SCREENS_SEPL_FONT_538;
-    if font as u32 == EE_SCREENS_SEPL_FONT_538 {
-        crate::gamecpp::globals::get!(gU531938)
-    } else {
-        crate::gamecpp::globals::get!(gU531934)
-    }
-}
-
 /// The trigger tab family's statements on a label, a check box, a radio button, a text or a list p0 (were
 /// `ee_screenscpp_seetx` cases): None for the C++ host's.
 fn seetx_set(op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [f32; 4]) -> Option<i32> {
@@ -426,9 +394,6 @@ fn seetx_set(op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [f32; 4]) -> Opti
         match op {
             EE_SCREENS_SEETX_ALIGN => {
                 direct::label_call(c, ee_ui::labelobj::EeUiLabelCall::SetAlignment, i[0] as u32 as isize, 0);
-            }
-            EE_SCREENS_SEETX_RADIO_TEXT => {
-                button_text(c, EeUiButtonCall::RadioSetText, &bytes(p[1], i[0]), seet_font(i[1]));
             }
             EE_SCREENS_SEETX_CLASS_COUNT => {
                 let t = ee_sim::world::view::WorldRead::begin();
@@ -513,7 +478,6 @@ fn seet_op(condition: bool, op: u32, p: [usize; 3], i: &[i32; 4]) -> Option<i32>
     };
     let k = i[1];
     match op {
-        EE_SCREENS_SEET_OP_CHECK => crate::screens::editor_sefmx_direct::radio_check(at(EE_SCREENS_SEET_A_RADIO, k)),
         EE_SCREENS_SEET_OP_SCEN_MODE => {
             shell_op(at(EE_SCREENS_SEET_A_SCEN, k), EE_SCREENS_SKOP_SET_MODE, i[2] as i64);
         }

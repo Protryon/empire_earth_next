@@ -786,7 +786,7 @@ pub fn step(w: &[String]) -> Step {
             // ctl c|e check|slide|radio INDEX [VALUE]: a condition (c) or effect (e) control
             let i = l(3) as usize;
             let w2 = w.get(2).map_or("", |s| s.as_str());
-            let radio = if w1 == "c" {
+            if w1 == "c" {
                 match w2 {
                     "check" => {
                         #[cfg(not(test))]
@@ -823,11 +823,11 @@ pub fn step(w: &[String]) -> Step {
                         crate::screens::editor_form_ffi::update_effect_slider(x::editor(), i, |s| s.set(l(4) as i32));
                         return;
                     }
-                    _ => t.radios[i],
+                    _ => {
+                        #[cfg(not(test))]
+                        crate::screens::editor_tabsx::choose_effect_radio(x::editor(), i);
+                    }
                 }
-            };
-            if radio != 0 {
-                h(O::RadioCheck, radio, &[]); // fires the checked event unless it was checked
             }
         }),
         "ectl" => Box::new(|_: &mut Vec<String>| {

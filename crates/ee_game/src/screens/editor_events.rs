@@ -3,12 +3,7 @@
 //! change), the viewport change (`EESEEChangeViewport`: the editor's game view set, its UI shown or hidden, all
 //! redrawn), the toolbar's quick load and quick save (`EESEEQuickLoad`, `EESEEQuickSave`: the editor's shared quick
 //! save/load action, referenced while the event lives, shown loaded or saved through a quick save action); and the
-//! trigger controls (`EESEEUseObjectArea` refills a scenario combo box with the areas or the objects as the area
-//! radio or another was checked, its first line picked); and the effect editors' own events
-//! (`EESETSETCAMGModifyObject`: an object moved into or out of a military group by the list clicked;
-//! `EESETSETSAAAttributeChange`: the AI
-//! attribute's ranges shown; `EESEEUseAreaObject`, `EESEEMoveAreaObject`, `EESEEFaceAreaObject`: the form's location
-//! combo box refilled with the areas or the objects by the radio checked); and the editor tabs' own (`EEUIFSEEMapType`:
+//! The military group lists move the selected object into or out of the group. Map type controls determine whether
 //! the elevation boxes shown while an elevation file is picked).
 
 // ---- the kinds (`EESEERust`'s constructor)
@@ -21,15 +16,8 @@ pub const EE_SCREENS_SEE_CHANGE_VIEWPORT: u32 = 2;
 pub const EE_SCREENS_SEE_QUICK_LOAD: u32 = 3;
 /// `EESEEQuickSave` (object: the quick save/load action).
 pub const EE_SCREENS_SEE_QUICK_SAVE: u32 = 4;
-/// `EESEEUseObjectArea` (its label, combo box and area control: `ee_screens_see_object_area`).
-pub const EE_SCREENS_SEE_USE_OBJECT_AREA: u32 = 7;
 /// `EESETSETCAMGModifyObject` (the effect types `EeScreensSeEffects`, the effect controls: `ee_screens_see_objects`).
 pub const EE_SCREENS_SEE_CAMG_MODIFY_OBJECT: u32 = 8;
-/// `EESEEUseAreaObject` and `EESEEMoveAreaObject` (one body: ICF folded them): the label 0x96d, the combo box 0x99e,
-/// the area radio 0x988.
-pub const EE_SCREENS_SEE_USE_AREA_OBJECT: u32 = 11;
-/// `EESEEFaceAreaObject`: the label 0x96e, the combo box 0x99f, the area radio 0x98a.
-pub const EE_SCREENS_SEE_FACE_AREA_OBJECT: u32 = 12;
 /// `EEUIFSEEMapType` (object: the map tab, `EEUIFSEMap`).
 #[cfg(test)]
 pub const EE_SCREENS_SEE_MAP_TYPE: u32 = 13;
@@ -63,11 +51,6 @@ pub const EE_SCREENS_SEE_OP_REDRAW_ALL: u32 = 7;
 pub const EE_SCREENS_SEE_OP_SHOW_LOADED: u32 = 8;
 /// A quick save action of the quick save/load action p posted.
 pub const EE_SCREENS_SEE_OP_QUICK_SAVE: u32 = 9;
-/// The scenario combo box p refilled with the areas (i0 != 0) or the objects, the label q titled
-/// (`FillScenarioComboBox`).
-pub const EE_SCREENS_SEE_OP_FILL_SCENARIO: u32 = 13;
-/// The combo box p's selection set to i0.
-pub const EE_SCREENS_SEE_OP_SET_SELECTION: u32 = 14;
 /// -> the control p's id (`GetId`).
 pub const EE_SCREENS_SEE_OP_ENTITY_ID: u32 = 15;
 /// -> the list box p's selection, -1 for none.
@@ -79,9 +62,6 @@ pub const EE_SCREENS_SEE_OP_CAMG_REMOVE: u32 = 18;
 /// -> the combo box p's selection, -1 for none.
 #[cfg(test)]
 pub const EE_SCREENS_SEE_OP_COMBO_SELECTION: u32 = 20;
-/// The form p's label i0 and scenario combo box i1 refilled with the areas (i2 != 0) or the objects
-/// (`FillAreaObjectComboBox`).
-pub const EE_SCREENS_SEE_OP_FILL_AREA_OBJECT: u32 = 22;
 /// The map tab p's elevation boxes shown (i0 != 0) or hidden (`ShowElevationControls`).
 #[cfg(test)]
 pub const EE_SCREENS_SEE_OP_MAP_ELEVATION: u32 = 23;
@@ -134,12 +114,6 @@ pub enum SeeKind {
     QuickSave {
         owner: usize,
     },
-    /// `area`: the control whose check means areas (compared with the event's entity)
-    UseObjectArea {
-        label: usize,
-        combo: usize,
-        area: usize,
-    },
     /// `ty`: the effect types (`EeScreensSeEffects`); `first`: the effect's `EESETSEffectControls`; `second`: none
     CamgModifyObject {
         ty: usize,
@@ -149,12 +123,6 @@ pub enum SeeKind {
     #[cfg(test)]
     MapType {
         map: usize,
-    },
-    /// the form's label and combo box ids and the id of the radio that means areas
-    AreaObject {
-        label_id: i32,
-        combo_id: i32,
-        area_id: u32,
     },
     /// the terrain tab's list change: `group` the tab's group, `what` its `EE_SCREENS_SETN_*_CHANGE`
     #[cfg(test)]
@@ -174,10 +142,7 @@ impl SeeKind {
             #[cfg(test)]
             EE_SCREENS_SEE_HIDE_UI => SeeKind::HideUi { unchecked: [0.0; 4], checked: [0.0; 4] },
             EE_SCREENS_SEE_CHANGE_VIEWPORT => SeeKind::ChangeViewport { rectangle: [0.0; 4], hidden: false },
-            EE_SCREENS_SEE_USE_OBJECT_AREA => SeeKind::UseObjectArea { label: 0, combo: 0, area: 0 },
             EE_SCREENS_SEE_CAMG_MODIFY_OBJECT => SeeKind::CamgModifyObject { ty: 0, first: 0, second: 0 },
-            EE_SCREENS_SEE_USE_AREA_OBJECT => SeeKind::AreaObject { label_id: 0x96d, combo_id: 0x99e, area_id: 0x988 },
-            EE_SCREENS_SEE_FACE_AREA_OBJECT => SeeKind::AreaObject { label_id: 0x96e, combo_id: 0x99f, area_id: 0x98a },
             #[cfg(test)]
             EE_SCREENS_SEE_MAP_TYPE => SeeKind::MapType { map: object },
             #[cfg(test)]
@@ -211,15 +176,6 @@ impl SeeKind {
         }
     }
 
-    /// The object/area event's label, combo box and area control (the original's constructor).
-    pub fn set_object_area(&mut self, to_label: usize, to_combo: usize, to_area: usize) {
-        if let SeeKind::UseObjectArea { label, combo, area } = self {
-            *label = to_label;
-            *combo = to_combo;
-            *area = to_area;
-        }
-    }
-
     /// Associate a military group event with its type and both object lists.
     pub fn set_objects(&mut self, a: usize, b: usize, c: usize) {
         if let SeeKind::CamgModifyObject { ty, first, second } = self {
@@ -240,11 +196,6 @@ impl SeeKind {
 
     /// `ProcessEvent(form, entity)` for the events that do not read their form.
     pub fn process<H: SeeHost + ?Sized>(&self, h: &mut H, entity: usize) -> i32 {
-        self.process_in(h, 0, entity)
-    }
-
-    /// `ProcessEvent(form, entity)` (only the area/object radios read the form: the editor's).
-    pub fn process_in<H: SeeHost + ?Sized>(&self, h: &mut H, form: usize, entity: usize) -> i32 {
         match self {
             #[cfg(test)]
             SeeKind::HideUi { unchecked, checked } => {
@@ -269,12 +220,6 @@ impl SeeKind {
                 call(h, EE_SCREENS_SEE_OP_QUICK_SAVE, *owner, [0; 2], [0.0; 4]);
                 0
             }
-            SeeKind::UseObjectArea { label, combo, area } => {
-                let areas = i32::from(entity == *area);
-                call2(h, EE_SCREENS_SEE_OP_FILL_SCENARIO, *combo, *label, [areas, 0], [0.0; 4]);
-                call(h, EE_SCREENS_SEE_OP_SET_SELECTION, *combo, [0; 2], [0.0; 4]);
-                0
-            }
             SeeKind::CamgModifyObject { ty, first, second } => {
                 let selection = call(h, EE_SCREENS_SEE_OP_LIST_SELECTION, entity, [0; 2], [0.0; 4]);
                 if selection == -1 {
@@ -295,17 +240,6 @@ impl SeeKind {
                 // the original's unsigned `selection > 0` (none reads as -1: shown)
                 let selection = call(h, EE_SCREENS_SEE_OP_COMBO_SELECTION, entity, [0; 2], [0.0; 4]) as u32;
                 call(h, EE_SCREENS_SEE_OP_MAP_ELEVATION, *map, [i32::from(selection > 0), 0], [0.0; 4]);
-                0
-            }
-            SeeKind::AreaObject { label_id, combo_id, area_id } => {
-                let areas = call(h, EE_SCREENS_SEE_OP_ENTITY_ID, entity, [0; 2], [0.0; 4]) as u32 == *area_id;
-                call3(
-                    h,
-                    EE_SCREENS_SEE_OP_FILL_AREA_OBJECT,
-                    [form, 0, 0],
-                    [*label_id, *combo_id, i32::from(areas), 0],
-                    [0.0; 4],
-                );
                 0
             }
             #[cfg(test)]
@@ -346,18 +280,11 @@ mod tests {
                 EE_SCREENS_SEE_OP_LIST_SELECTION | EE_SCREENS_SEE_OP_COMBO_SELECTION => {
                     return self.selection;
                 }
-                EE_SCREENS_SEE_OP_CAMG_ADD
-                | EE_SCREENS_SEE_OP_CAMG_REMOVE
-                | EE_SCREENS_SEE_OP_FILL_AREA_OBJECT
-                | EE_SCREENS_SEE_OP_TERRAIN_CHANGE => {
+                EE_SCREENS_SEE_OP_CAMG_ADD | EE_SCREENS_SEE_OP_CAMG_REMOVE | EE_SCREENS_SEE_OP_TERRAIN_CHANGE => {
                     self.log.push(format!("{op} p{p} q{q} r{r} {i:?}"));
                     return 0;
                 }
                 EE_SCREENS_SEE_OP_CHECKED => return i32::from(self.checked),
-                EE_SCREENS_SEE_OP_FILL_SCENARIO => {
-                    self.log.push(format!("fill p{p} q{q} {}", i[0]));
-                    return 0;
-                }
                 EE_SCREENS_SEE_OP_HAS_EDITOR => return i32::from(self.editor),
                 EE_SCREENS_SEE_OP_POST_VIEWPORT => {
                     self.log.push(format!("post {f:?} {}", i[0]));
@@ -421,27 +348,6 @@ mod tests {
     }
 
     #[test]
-    fn object_area_refills_with_areas_from_the_area_control() {
-        let mut h = rec();
-        let mut e = SeeKind::new(&mut h, EE_SCREENS_SEE_USE_OBJECT_AREA, 0).unwrap();
-        e.set_object_area(0x30, 0x40, 0x50);
-        e.process(&mut h, 0x50);
-        e.process(&mut h, 0x60);
-        assert_eq!(
-            h.log,
-            [
-                "fill p64 q48 1",
-                "14 p64 [0, 0] [0.0, 0.0, 0.0, 0.0]",
-                "fill p64 q48 0",
-                "14 p64 [0, 0] [0.0, 0.0, 0.0, 0.0]"
-            ]
-        );
-        // the events without an action release nothing
-        e.free(&mut h);
-        assert_eq!(h.log.len(), 4);
-    }
-
-    #[test]
     fn military_group_lists_add_from_the_first_and_remove_from_the_second() {
         let mut h = rec();
         let mut e = SeeKind::new(&mut h, EE_SCREENS_SEE_CAMG_MODIFY_OBJECT, 0).unwrap();
@@ -455,22 +361,6 @@ mod tests {
         h.selection = -1;
         e.process(&mut h, 7);
         assert_eq!(h.log, ["17 p16 q32 r48 [2, 0, 0, 0]", "18 p16 q32 r48 [2, 0, 0, 0]"]);
-    }
-
-    #[test]
-    fn area_object_radios_refill_the_forms_combo() {
-        let mut h = rec();
-        let u = SeeKind::new(&mut h, EE_SCREENS_SEE_USE_AREA_OBJECT, 0).unwrap();
-        let f = SeeKind::new(&mut h, EE_SCREENS_SEE_FACE_AREA_OBJECT, 0).unwrap();
-        h.id = 0x988;
-        u.process_in(&mut h, 0x50, 1);
-        f.process_in(&mut h, 0x50, 1);
-        h.id = 0x98a;
-        f.process_in(&mut h, 0x50, 1);
-        assert_eq!(
-            h.log,
-            ["22 p80 q0 r0 [2413, 2462, 1, 0]", "22 p80 q0 r0 [2414, 2463, 0, 0]", "22 p80 q0 r0 [2414, 2463, 1, 0]"]
-        );
     }
 
     #[test]

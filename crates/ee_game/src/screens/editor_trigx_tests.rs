@@ -21,8 +21,6 @@ const FINDS: &[u32] = &[
     EE_SCREENS_TRGX_R_SLOT,
     EE_SCREENS_TRGX_R_TRIGGER_EVENT,
     EE_SCREENS_SEETX_EV_SCREEN,
-    EE_SCREENS_SEETX_EV_SEE,
-    EE_SCREENS_SEETX_EV_USE_OBJECT_AREA,
     EE_SCREENS_SEETX_OBJECT,
     EE_SCREENS_SEETX_TRIGGER,
     EE_SCREENS_SEETX_CALAMITY,
@@ -58,7 +56,6 @@ const PUTS: &[u32] = &[
     EE_SCREENS_TRGX_R_LABEL_SET_TEXT,
     EE_SCREENS_TRGX_R_SET_TRIGGER_TEXT,
     EE_SCREENS_TRGX_R_COMBO_APPEND,
-    EE_SCREENS_SEETX_RADIO_TEXT,
     EE_SCREENS_SEETX_FORMAT_NUMBER,
     EE_SCREENS_SEOBX_SET_NAME,
     EE_SCREENS_SETRX_SET_NAME,
@@ -173,9 +170,8 @@ fn align_sets_the_label_then_notes_it() {
 
 #[test]
 fn yellow_colours_the_control_text_by_its_array() {
-    for (a, array) in
-        [(EE_SCREENS_SEET_A_RADIO, EE_SCREENS_SEET_A_RADIO), (EE_SCREENS_SEET_A_LABEL, EE_SCREENS_SEET_A_LIST)]
     {
+        let (a, array) = (EE_SCREENS_SEET_A_LIST, EE_SCREENS_SEET_A_LIST);
         let (_, fake) =
             with(&[], |x| seet(x, true, EE_SCREENS_SEET_OP_YELLOW, [9, 0, 0], &mut [a as i32, 1, 0, 0], &mut [0.0; 4]));
         assert_eq!(fake.ops(), [EE_SCREENS_TRGX_R_SLOT, EE_SCREENS_SEETX_YELLOW]);

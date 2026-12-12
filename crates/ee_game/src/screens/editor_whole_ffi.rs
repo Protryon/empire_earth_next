@@ -200,7 +200,7 @@ pub(crate) fn post_viewport(mut rect: [f32; 4], show: bool) {
 impl SeeHost for Host {
     fn op(&mut self, op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [f32; 4]) -> i32 {
         // three pointers (the host's p[0], p[1], p[2]), four integers, four floats; the toolkit's ops in Rust first
-        if let Some(r) = crate::screens::editor_direct::see(op, p, i) {
+        if let Some(r) = crate::screens::editor_direct::see(op, p) {
             return r;
         }
         use crate::screens::editor_tabsx as tabsx;
@@ -231,15 +231,15 @@ pub fn ee_screens_see_new(kind: u32, object: *mut c_void) -> Option<SeeEventRef>
     SeeKind::new(&mut Host, kind, object as usize).map(|e| Arc::new(Mutex::new(Some(e))))
 }
 
-/// `ProcessEvent`: the event's `form` and control `entity`.
-pub fn ee_screens_see_process(event: &SeeEventRef, form: *mut c_void, entity: *mut c_void) -> i32 {
+/// `ProcessEvent`: the event’s control `entity`.
+pub fn ee_screens_see_process(event: &SeeEventRef, entity: *mut c_void) -> i32 {
     let Some(e) = event.lock().unwrap_or_else(|e| e.into_inner()).clone() else {
         return 0;
     };
     if e == SeeKind::SaveTriggersOnly {
         return crate::screens::editor_form_ffi::save_triggers();
     }
-    e.process_in(&mut Host, form as usize, entity as usize)
+    e.process(&mut Host, entity as usize)
 }
 
 /// The viewport change's rectangle (four floats: left, top, right, bottom) and whether the UI is hidden.
@@ -254,31 +254,12 @@ pub unsafe fn ee_screens_see_viewport(event: &SeeEventRef, rectangle: *const f32
     }
 }
 
-/// The object/area event's label, scenario combo box and area control (`EESEEUseObjectArea`'s constructor).
-pub fn ee_screens_see_object_area(event: &SeeEventRef, label: *mut c_void, combo: *mut c_void, area: *mut c_void) {
-    if let Some(e) = event.lock().unwrap_or_else(|e| e.into_inner()).as_mut() {
-        e.set_object_area(label as usize, combo as usize, area as usize);
-    }
-}
-
 /// The effect editors' events' objects (`EESETSETCAMGModifyObject`: the type and its two lists;
 /// `EESETSETSAAAttributeChange`: the type and the effect's controls, `c` NULL).
 pub fn ee_screens_see_objects(event: &SeeEventRef, a: *mut c_void, b: *mut c_void, c: *mut c_void) {
     if let Some(e) = event.lock().unwrap_or_else(|e| e.into_inner()).as_mut() {
         e.set_objects(a as usize, b as usize, c as usize);
     }
-}
-
-/// An `EESEEUseObjectArea` made with its label, combo box and area control (`EESEENewUseObjectArea`).
-pub fn ee_screens_see_new_object_area(
-    label: *mut c_void,
-    combo: *mut c_void,
-    area: *mut c_void,
-) -> Option<SeeEventRef> {
-    let event =
-        ee_screens_see_new(crate::screens::editor_events::EE_SCREENS_SEE_USE_OBJECT_AREA, core::ptr::null_mut())?;
-    ee_screens_see_object_area(&event, label, combo, area);
-    Some(event)
 }
 
 /// An effect editor's event of `kind` made with its objects (`EESEENewObjects`).

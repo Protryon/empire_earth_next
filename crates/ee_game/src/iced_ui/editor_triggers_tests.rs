@@ -643,12 +643,12 @@ fn update_dispatches_condition_effect_object_and_area_events() {
     );
     assert_eq!(
         screen.update(Message::PropertyChanged(PropertyChange::Toggle(2, false))),
-        vec![Action::ScenarioControlEvent { control: CTL_EFFECT_OBJECT_RADIO, event: EE_SCREENS_SE_PLACE }]
+        vec![Action::ChooseEffectRadio(1)]
     );
     screen.update(Message::SelectEffectType(EffectType::Media));
     assert_eq!(
         screen.update(Message::PropertyChanged(PropertyChange::Toggle(2, true))),
-        vec![Action::ScenarioControlEvent { control: CTL_EFFECT_AREA_RADIO, event: EE_SCREENS_SE_CLEAR_ADD_LINE }]
+        vec![Action::ChooseEffectRadio(0)]
     );
     assert_eq!(screen.update(Message::SelectAction(9)), vec![Action::SetEffectChoice(0, 9)]);
     assert_eq!(screen.snapshot().selected_action, Some(9));
@@ -1520,4 +1520,21 @@ fn description_cursor_selects_the_clicked_line_and_scrolls_independently() {
     assert_eq!(actions.last(), Some(&Action::SetEditText { control: CTL_TEXT_EDIT, text, commit_event: None }));
     assert!(screen.description_top > 0);
     assert_eq!(screen.effect_top, 0);
+}
+
+#[test]
+fn visible_effect_radio_pairs_toggle_independently() {
+    let mut host = FakeTriggersHost::sample();
+    host.active_sub = Some(2);
+    for (index, field) in host.draft.effect_radios.iter_mut().enumerate() {
+        field.visible = index < 4;
+        field.checked = index % 2 == 0;
+        field.label = IDS_USE_AREA;
+    }
+    let mut screen = EditorTriggersScreen::new(synthetic_assets(), Snapshot::read(&mut host));
+    assert!(screen.update(Message::ClickDetailControl(0x98d)).is_empty());
+    assert_eq!(screen.update(Message::ClickDetailControl(0x989)), vec![Action::ChooseEffectRadio(1)]);
+    assert!(screen.update(Message::ClickDetailControl(0x989)).is_empty());
+    let checked = |id| screen.snapshot.detail_controls.iter().find(|field| field.id == id).unwrap().checked;
+    assert!(!checked(0x988) && checked(0x989) && checked(0x98a));
 }

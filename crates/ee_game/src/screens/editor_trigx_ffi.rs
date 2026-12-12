@@ -543,16 +543,6 @@ pub(crate) fn sear(op: u32, i: &mut [i32; 4], f: &mut [f32; 4]) -> Option<i32> {
 
 // ---- the C ABI (the C++ that still calls these by name forwards here)
 
-/// `FillScenarioComboBox(combo, label, areas)` ([`fill_scenario`]).
-pub fn ee_screens_trgx_fill_scenario(combo: *mut c_void, label: *mut c_void, areas: bool) {
-    trgx::fill_scenario(&mut live(), combo as usize, label as usize, areas);
-}
-
-/// `FillAreaObjectComboBox(label, combo, areas)` ([`fill_area_object`]).
-pub fn ee_screens_trgx_fill_area_object(label: *mut c_void, combo: *mut c_void, areas: bool) {
-    trgx::fill_area_object(&mut live(), label as usize, combo as usize, areas);
-}
-
 /// `SeetTechNameLess`'s comparison ([`tech_less`]).
 pub fn ee_screens_trgx_tech_less(a: i32, b: i32) -> bool {
     trgx::tech_less(&mut live(), a, b)

@@ -300,6 +300,7 @@ pub(crate) mod sliders;
 /// The shared trigger entry editors. Keep source bytes intact when an unmodified entry is stored again.
 #[derive(Default, Clone, Debug, PartialEq, Eq)]
 pub struct TriggerDraft {
+    pub effect_radios: [EffectRadio; 6],
     pub effect_checks: [EffectCheck; 2],
     pub effect_amount: EffectAmount,
     pub effect_text: [EffectField; 3],
@@ -320,6 +321,25 @@ pub struct TriggerDraft {
     pub condition_numbers: [std::sync::Arc<str>; 2],
     pub name: std::sync::Arc<[u8]>,
     pub description: std::sync::Arc<[u8]>,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum RadioAction {
+    #[default]
+    None,
+    Message,
+    Place,
+    Scenario,
+    Camera,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct EffectRadio {
+    pub label: u32,
+    pub bounds: [i32; 4],
+    pub visible: bool,
+    pub checked: bool,
+    pub action: RadioAction,
 }
 
 /// Effects reuse the same values when switching between actions. The active

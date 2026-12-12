@@ -41,7 +41,6 @@ pub const EE_SCREENS_SEET_A_LABEL: u32 = 0;
 pub const EE_SCREENS_SEET_A_SCEN: u32 = 4;
 
 pub(crate) use crate::screens::editor_tscreen::EffectText;
-pub const EE_SCREENS_SEET_A_RADIO: u32 = 8;
 pub const EE_SCREENS_SEET_A_SLIDER: u32 = 9;
 /// `mPlayers` (`EESETSUICBPlayer`).
 /// `mListBoxes` (`UILBString`).
@@ -84,12 +83,7 @@ pub const EE_SCREENS_SEET_OP_EVENT_RESTORE: u32 = 79;
 /// The control's trigger i2's event removed / set to the event p1.
 pub const EE_SCREENS_SEET_OP_EVENT_NULL: u32 = 22;
 pub const EE_SCREENS_SEET_OP_EVENT_SET: u32 = 23;
-/// -> whether the check box or radio button is checked / the check box set to i2 / the radio button checked.
-pub const EE_SCREENS_SEET_OP_CHECKED: u32 = 24;
-pub const EE_SCREENS_SEET_OP_CHECK: u32 = 26;
-/// The check box's or radio button's text set to the string i2 in the font i3 (`EE_SCREENS_SEPL_FONT_*`).
-pub const EE_SCREENS_SEET_OP_TEXT_FONT: u32 = 27;
-/// The check box's, radio button's (its text label's) or list box's text yellow and transparent.
+/// The list box's text is yellow and transparent.
 pub const EE_SCREENS_SEET_OP_YELLOW: u32 = 28;
 /// The combo box's text font set to `gU531930`.
 /// The scenario combo box's kind set to i2 (`mMode`, `kSETriggerScreen*`).
@@ -182,8 +176,6 @@ pub const EE_SCREENS_SEET_TS_SHOW_TEXT: i32 = 2;
 /// an `EESEENewUseObjectArea(label i1, scenario combo box i2, radio i3)`, an
 /// `EESEENewObjects(i1, p1 the effect types, the controls)`.
 pub const EE_SCREENS_SEET_EV_SCREEN: i32 = 1;
-pub const EE_SCREENS_SEET_EV_SEE: i32 = 2;
-pub const EE_SCREENS_SEET_EV_USE_OBJECT_AREA: i32 = 5;
 pub const EE_SCREENS_SEET_EV_OBJECTS: i32 = 6;
 
 /// The effect's texts: its name, new name, message, file name, description.
@@ -224,12 +216,10 @@ pub const EE_SCREENS_SEET_UPDATE_NAME: u32 = 6;
 pub(crate) const LABEL: u32 = EE_SCREENS_SEET_A_LABEL;
 pub(crate) const SCEN: u32 = EE_SCREENS_SEET_A_SCEN;
 
-pub(crate) const RADIO: u32 = EE_SCREENS_SEET_A_RADIO;
 pub(crate) const SLIDER: u32 = EE_SCREENS_SEET_A_SLIDER;
 pub(crate) const LIST: u32 = EE_SCREENS_SEET_A_LIST;
 
 /// `kControlTriggerRangeChanged`, `Checked`, `SelectionChanged`, `ButtonUp`.
-pub(crate) const T_CHECKED: i32 = 0x3e9;
 pub(crate) const T_SELECTION: i32 = 0x3eb;
 pub(crate) const T_BUTTON_UP: i32 = 0x3f0;
 
@@ -239,7 +229,6 @@ pub(crate) const AL_CENTER: i32 = 1;
 pub(crate) const AL_RIGHT: i32 = 2;
 
 /// The fonts (`EE_SCREENS_SEPL_FONT_534`, `_538`).
-pub(crate) const FONT_534: i32 = 2;
 
 /// The scenario combo boxes' kinds (`kSETriggerScreenTrigger`, `Object`, `Area`).
 pub(crate) const MODE_TRIGGER: i32 = 0;
@@ -255,12 +244,8 @@ pub(crate) const NAMES_AREAS: i32 = ee_sim::scenario::lists::EE_SCENARIO_NAMES_A
 pub(crate) const CONTROL_8: i32 = 8;
 
 /// The screen events (`EE_SCREENS_SE_*`) and the editor events (`kSEE*`) the types make.
-pub(crate) use crate::screens::editor_events::{
-    EE_SCREENS_SEE_CAMG_MODIFY_OBJECT, EE_SCREENS_SEE_FACE_AREA_OBJECT, EE_SCREENS_SEE_USE_AREA_OBJECT,
-};
-pub(crate) use crate::screens::scenario_editor::{
-    EE_SCREENS_SE_CHANGE_EFFECT_ACTION, EE_SCREENS_SE_CLEAR_ADD_LINE, EE_SCREENS_SE_PLACE,
-};
+pub(crate) use crate::screens::editor_events::EE_SCREENS_SEE_CAMG_MODIFY_OBJECT;
+pub(crate) use crate::screens::scenario_editor::EE_SCREENS_SE_CHANGE_EFFECT_ACTION;
 
 pub(crate) use crate::screens::editor_effects_ids::*;
 
@@ -482,8 +467,52 @@ impl<H: SeplHost + ?Sized, F> Fx<'_, H, F> {
     pub(crate) fn event_set(&mut self, a: u32, k: u32, trigger: i32, event: usize) {
         self.call(EE_SCREENS_SEET_OP_EVENT_SET, [event, 0], [a as i32, k as i32, trigger, 0], [0.0; 4]);
     }
-    pub(crate) fn checked(&mut self, a: u32, k: u32) -> bool {
-        self.op(EE_SCREENS_SEET_OP_CHECKED, a, k, 0, 0) != 0
+    pub(crate) fn radio_checked(&self, k: usize) -> bool {
+        self.model.lock().trigger_draft.effect_radios[k].checked
+    }
+    pub(crate) fn radio_edge(&self, k: usize, edge: usize) -> f32 {
+        self.model.lock().trigger_draft.effect_radios[k].bounds[edge] as f32
+    }
+    pub(crate) fn hide_radio(&self, k: usize) {
+        let field = &mut self.model.lock().trigger_draft.effect_radios[k];
+        field.visible = false;
+        field.action = RadioAction::None;
+    }
+    pub(crate) fn bind_pair(&self, k: usize, action: RadioAction) {
+        for radio in &mut self.model.lock().trigger_draft.effect_radios[k..k + 2] {
+            radio.action = action;
+        }
+    }
+    pub(crate) fn choose_radio(&mut self, k: usize) {
+        let Some(radio) = self.model.lock().trigger_draft.effect_radios.get(k).copied() else { return };
+        if !radio.visible || radio.checked {
+            return;
+        }
+        self.check(k as u32);
+        let first = k.is_multiple_of(2);
+        match radio.action {
+            RadioAction::None => {}
+            RadioAction::Message => {
+                self.model.lock().trigger_draft.effect_text[EffectText::Line as usize].visible = !first;
+                if first {
+                    self.hide(LABEL, 3)
+                } else {
+                    self.show(LABEL, 3)
+                }
+            }
+            RadioAction::Place => {
+                self.fill_place(3, 2, first);
+                self.select_choice(2, 0);
+            }
+            RadioAction::Scenario => {
+                self.fill_scenario(3, 1, first);
+                self.select(SCEN, 1, 0);
+            }
+            RadioAction::Camera => {
+                let pair = (k / 2) as u32;
+                self.fill_area_object(3 + pair, 1 + pair, first);
+            }
+        }
     }
     pub(crate) fn effect_check(&self, index: usize) -> bool {
         self.model.lock().trigger_draft.effect_checks[index].checked
@@ -505,10 +534,9 @@ impl<H: SeplHost + ?Sized, F> Fx<'_, H, F> {
     }
 
     pub(crate) fn check(&mut self, k: u32) {
-        self.op(EE_SCREENS_SEET_OP_CHECK, RADIO, k, 0, 0);
-    }
-    pub(crate) fn text_font(&mut self, a: u32, k: u32, id: u32, font: i32) {
-        self.op(EE_SCREENS_SEET_OP_TEXT_FONT, a, k, id as i32, font);
+        let radios = &mut self.model.lock().trigger_draft.effect_radios;
+        radios[k as usize].checked = true;
+        radios[(k ^ 1) as usize].checked = false;
     }
     pub(crate) fn yellow(&mut self, a: u32, k: u32) {
         self.op(EE_SCREENS_SEET_OP_YELLOW, a, k, 0, 0);
@@ -640,9 +668,6 @@ impl<H: SeplHost + ?Sized, F> Fx<'_, H, F> {
     }
     pub(crate) fn screen_event(&mut self, code: u32) -> usize {
         self.event_new(EE_SCREENS_SEET_EV_SCREEN, [code as i32, 0, 0], [0.0; 2], 0)
-    }
-    pub(crate) fn see_event(&mut self, kind: u32) -> usize {
-        self.event_new(EE_SCREENS_SEET_EV_SEE, [kind as i32, 0, 0], [0.0; 2], 0)
     }
     pub(crate) fn release(&mut self, event: usize) {
         self.call(EE_SCREENS_SEET_OP_EVENT_RELEASE, [event, 0], [0; 4], [0.0; 4]);
@@ -812,17 +837,15 @@ pub(crate) fn label<H: SeplHost + ?Sized, F>(c: &mut Fx<H, F>, k: u32, id: u32, 
     c.show(LABEL, k);
 }
 
-/// A radio button's or check box's text (the string `id` in `gU531934`), yellow and transparent.
-pub(crate) fn radio_text<H: SeplHost + ?Sized, F>(c: &mut Fx<H, F>, a: u32, k: u32, id: u32) {
-    c.text_font(a, k, id, FONT_534);
-    c.yellow(a, k);
-}
+pub(crate) use crate::screens::editor_tscreen::RadioAction;
 
 /// A radio button of the effect screen at (x, y): its text, yellow, located, shown.
 pub(crate) fn radio<H: SeplHost + ?Sized, F>(c: &mut Fx<H, F>, k: u32, id: u32, x: f32, y: f32) {
-    radio_text(c, RADIO, k, id);
-    c.locate(RADIO, k, x, y);
-    c.show(RADIO, k);
+    let (x, y) = (x as i32, y as i32);
+    let field = &mut c.model.lock().trigger_draft.effect_radios[k as usize];
+    field.visible = true;
+    field.label = id;
+    field.bounds = [x, y, x + 124, y + 19];
 }
 
 /// The first word of a string (up to its first space when that is past the start), as the types' default names.

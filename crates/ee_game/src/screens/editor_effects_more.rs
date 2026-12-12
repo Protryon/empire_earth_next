@@ -100,7 +100,7 @@ fn media<H: SeplHost + ?Sized>(c: &mut Fx<H>, k: u32, slot: u32) {
             if let Some(s) = c.choice(5).selected {
                 c.e().mTextObject = s as u32;
             }
-            let clear = c.checked(RADIO, 0);
+            let clear = c.radio_checked(0);
             c.e().mIsClearText = clear;
             if !clear {
                 let text = c.edit_text(EffectText::Line);
@@ -110,18 +110,17 @@ fn media<H: SeplHost + ?Sized>(c: &mut Fx<H>, k: u32, slot: u32) {
         (1, EE_SCREENS_SEET_HIDE) => {
             c.hide(LABEL, 2);
             c.hide_choice(5);
-            c.hide(RADIO, 0);
-            c.hide(RADIO, 1);
+            c.hide_radio(0);
+            c.hide_radio(1);
             c.hide(LABEL, 3);
             c.hide_text(EffectText::Line);
-            c.event_null(RADIO, 0, T_CHECKED);
-            c.event_null(RADIO, 1, T_CHECKED);
         }
         (1, EE_SCREENS_SEET_LOAD) => {
             let (object, clear) = (c.e().mTextObject, c.e().mIsClearText);
             c.select_choice(5, object as u32);
             if clear {
                 c.check(0);
+                c.hide(LABEL, 3);
                 c.hide_text(EffectText::Line);
             } else {
                 c.check(1);
@@ -133,22 +132,12 @@ fn media<H: SeplHost + ?Sized>(c: &mut Fx<H>, k: u32, slot: u32) {
             label(c, 2, IDS_TEXT_OBJECT, 220.0, 641.0, 150.0, 20.0);
             c.show_choice_ids(5, [220.0, 666.0], 0x96, IDS_TRIGGER_HINTS..=IDS_TRIGGER_HISTORY);
             let x = c.choice_rect(5)[2] + 10.0;
-            c.text_font(RADIO, 0, IDS_CLEAR, FONT_534);
-            let ev = c.screen_event(EE_SCREENS_SE_CLEAR_ADD_LINE);
-            c.event_set(RADIO, 0, T_CHECKED, ev);
-            c.yellow(RADIO, 0);
-            c.locate(RADIO, 0, x, 641.0);
-            c.show(RADIO, 0);
-            let y = c.bottom(RADIO, 0) + 1.0;
-            c.text_font(RADIO, 1, IDS_ADD_LINE, FONT_534);
-            c.event_set(RADIO, 1, T_CHECKED, ev);
-            c.release(ev);
-            c.yellow(RADIO, 1);
-            c.locate(RADIO, 1, x, y);
-            c.show(RADIO, 1);
+            radio(c, 0, IDS_CLEAR, x, 641.0);
+            radio(c, 1, IDS_ADD_LINE, x, 661.0);
+            c.bind_pair(0, RadioAction::Message);
             let (x, y) = (c.choice_rect(5)[0], c.choice_rect(5)[3] + 5.0);
             label(c, 3, IDS_DESCRIPTION_76A8, x, y, 150.0, 20.0);
-            let x = c.left(RADIO, 0);
+            let x = c.radio_edge(0, 0);
             c.show_text(EffectText::Line, x, y, 250);
         }
         // send dialogue (`EESETSETMediaSendDialog`)
@@ -445,7 +434,7 @@ fn place<H: SeplHost + ?Sized>(c: &mut Fx<H>, list: &RefCell<Vec<i32>>, graphic:
                     c.e().mPlacedEffect = id as u32;
                 }
             }
-            let area = c.checked(RADIO, 0);
+            let area = c.radio_checked(0);
             c.e().mUsesPlaceArea = area;
             if let Some(s) = c.choice(2).selected {
                 if area {
@@ -454,18 +443,14 @@ fn place<H: SeplHost + ?Sized>(c: &mut Fx<H>, list: &RefCell<Vec<i32>>, graphic:
                     c.e().mPlaceObject = s as u32;
                 }
             }
-            c.event_null(RADIO, 0, T_CHECKED);
-            c.event_null(RADIO, 1, T_CHECKED);
         }
         EE_SCREENS_SEET_HIDE => {
             c.hide(LABEL, 2);
             c.hide_choice(1);
-            c.hide(RADIO, 0);
-            c.hide(RADIO, 1);
+            c.hide_radio(0);
+            c.hide_radio(1);
             c.hide(LABEL, 3);
             c.hide_choice(2);
-            c.event_null(RADIO, 0, T_CHECKED);
-            c.event_null(RADIO, 1, T_CHECKED);
         }
         EE_SCREENS_SEET_LOAD => {
             let e = *c.e();
@@ -484,16 +469,12 @@ fn place<H: SeplHost + ?Sized>(c: &mut Fx<H>, list: &RefCell<Vec<i32>>, graphic:
             let at = if area { e.mPlaceArea } else { e.mPlaceObject };
             if graphic {
                 pick(c);
-                place_event(c);
+                c.bind_pair(0, RadioAction::Place);
                 c.fill_place(3, 2, area);
                 let radio = if area { 0 } else { 1 };
-                let held = c.event_hold(RADIO, radio, T_CHECKED);
                 c.check(radio);
-                c.event_restore(RADIO, radio, T_CHECKED, held);
                 c.select_choice(2, at as u32);
             } else {
-                c.event_null(RADIO, 0, T_CHECKED);
-                c.event_null(RADIO, 1, T_CHECKED);
                 pick(c);
                 if area {
                     c.check(0);
@@ -503,7 +484,7 @@ fn place<H: SeplHost + ?Sized>(c: &mut Fx<H>, list: &RefCell<Vec<i32>>, graphic:
                     c.check(1);
                 }
                 c.select_choice(2, at as u32);
-                place_event(c);
+                c.bind_pair(0, RadioAction::Place);
             }
         }
         EE_SCREENS_SEET_SHOW => {
@@ -526,7 +507,7 @@ fn place<H: SeplHost + ?Sized>(c: &mut Fx<H>, list: &RefCell<Vec<i32>>, graphic:
             c.show_choice(1, [220.0, 666.0], 200, lines);
             let x = c.right(LABEL, 2) + 10.0;
             radio(c, 0, IDS_USE_AREA, x, 616.0);
-            let y = c.bottom(RADIO, 0) + 1.0;
+            let y = c.radio_edge(0, 3) + 1.0;
             radio(c, 1, IDS_TRIGGER_EDITOR_USE_OBJECT_76AF, x, y);
             c.set_rect(LABEL, 3, x, 666.0, 200.0, 20.0);
             c.text(LABEL, 3, b"");
@@ -536,14 +517,6 @@ fn place<H: SeplHost + ?Sized>(c: &mut Fx<H>, list: &RefCell<Vec<i32>>, graphic:
         }
         _ => {}
     }
-}
-
-/// The place radios' screen event (`EE_SCREENS_SE_PLACE`, one event on both).
-fn place_event<H: SeplHost + ?Sized>(c: &mut Fx<H>) {
-    let ev = c.screen_event(EE_SCREENS_SE_PLACE);
-    c.event_set(RADIO, 0, T_CHECKED, ev);
-    c.event_set(RADIO, 1, T_CHECKED, ev);
-    c.release(ev);
 }
 
 /// `EESETSETGameAmbientWeather`: on or off (`mCheckBoxes[0]`).
@@ -662,7 +635,7 @@ impl AiTypes {
         match slot {
             EE_SCREENS_SEET_STORE => {
                 let s = c.selection(SCEN, 1);
-                let area = c.checked(RADIO, 0);
+                let area = c.radio_checked(0);
                 c.e().mUsesTargetArea = area;
                 // the original stores an unset selection when there is none: kept then
                 if let Some(s) = s {
@@ -678,12 +651,10 @@ impl AiTypes {
                 c.e().mUsesFavorites = favorites;
                 let added = snapshot(&self.added);
                 c.set_objects(&added);
-                c.event_null(RADIO, 0, T_CHECKED);
-                c.event_null(RADIO, 1, T_CHECKED);
             }
             EE_SCREENS_SEET_HIDE => {
-                c.hide(RADIO, 0);
-                c.hide(RADIO, 1);
+                c.hide_radio(0);
+                c.hide_radio(1);
                 c.hide(SCEN, 1);
                 c.hide(LABEL, 3);
                 c.hide_check(1);
@@ -695,8 +666,6 @@ impl AiTypes {
                 c.hide(LIST, 1);
                 c.event_null(LIST, 0, T_BUTTON_UP);
                 c.event_null(LIST, 1, T_BUTTON_UP);
-                c.event_null(RADIO, 0, T_CHECKED);
-                c.event_null(RADIO, 1, T_CHECKED);
                 c.form_display(CONTROL_8, true);
             }
             EE_SCREENS_SEET_LOAD => {
@@ -725,19 +694,16 @@ impl AiTypes {
                     };
                     c.append(LIST, list, name);
                 }
-                let ev = c.event_new(EE_SCREENS_SEET_EV_USE_OBJECT_AREA, [3, 1, 0], [0.0; 2], 0);
-                c.event_set(RADIO, 0, T_CHECKED, ev);
-                c.event_set(RADIO, 1, T_CHECKED, ev);
-                c.release(ev);
+                c.bind_pair(0, RadioAction::Scenario);
             }
             EE_SCREENS_SEET_SHOW => {
                 c.show_check(0, Some(IDS_SE_ATTACK), 4.0, 692.0, 85);
                 c.show_check(1, Some(IDS_FAVORITES), 4.0, 712.0, 85);
                 let x = 93.0;
                 radio(c, 0, IDS_USE_AREA, x, 692.0);
-                let y = c.bottom(RADIO, 0) + 1.0;
+                let y = c.radio_edge(0, 3) + 1.0;
                 radio(c, 1, IDS_TRIGGER_EDITOR_USE_OBJECT_76AF, x, y);
-                let x = c.right(RADIO, 0) + 5.0;
+                let x = c.radio_edge(0, 2) + 5.0;
                 c.set_rect(LABEL, 3, x, 692.0, 175.0, 20.0);
                 c.text(LABEL, 3, b"----");
                 c.show(LABEL, 3);
@@ -1009,7 +975,7 @@ fn military_target<H: SeplHost + ?Sized>(c: &mut Fx<H>, slot: u32) {
     match slot {
         EE_SCREENS_SEET_STORE => {
             let s = c.selection(SCEN, 1);
-            let area = c.checked(RADIO, 2);
+            let area = c.radio_checked(2);
             c.e().mUsesTargetArea = area;
             // the original stores an unset selection when there is none: kept then
             if let Some(s) = s {
@@ -1019,21 +985,17 @@ fn military_target<H: SeplHost + ?Sized>(c: &mut Fx<H>, slot: u32) {
                     c.e().mTargetObject = s as u32;
                 }
             }
-            let add = c.checked(RADIO, 0);
+            let add = c.radio_checked(0);
             c.e().mIsAddTarget = add;
-            let attack = c.checked(RADIO, 4);
+            let attack = c.radio_checked(4);
             c.e().mIsAttack = attack;
-            c.event_null(RADIO, 2, T_CHECKED);
-            c.event_null(RADIO, 3, T_CHECKED);
         }
         EE_SCREENS_SEET_HIDE => {
             for k in [0, 1, 3, 2, 4, 5] {
-                c.hide(RADIO, k);
+                c.hide_radio(k);
             }
             c.hide(SCEN, 1);
             c.hide(LABEL, 3);
-            c.event_null(RADIO, 2, T_CHECKED);
-            c.event_null(RADIO, 3, T_CHECKED);
         }
         EE_SCREENS_SEET_LOAD => {
             let e = *c.e();
@@ -1046,22 +1008,19 @@ fn military_target<H: SeplHost + ?Sized>(c: &mut Fx<H>, slot: u32) {
             c.event_restore(SCEN, 1, T_SELECTION, held);
             c.check(if e.mIsAddTarget { 0 } else { 1 });
             c.check(if e.mIsAttack { 4 } else { 5 });
-            let ev = c.event_new(EE_SCREENS_SEET_EV_USE_OBJECT_AREA, [3, 1, 2], [0.0; 2], 0);
-            c.event_set(RADIO, 2, T_CHECKED, ev);
-            c.event_set(RADIO, 3, T_CHECKED, ev);
-            c.release(ev);
+            c.bind_pair(2, RadioAction::Scenario);
         }
         EE_SCREENS_SEET_SHOW => {
             radio(c, 0, IDS_TRIGGER_EDITOR_ADD, 405.0, 641.0);
-            let y = c.bottom(RADIO, 0) + 1.0;
+            let y = c.radio_edge(0, 3) + 1.0;
             radio(c, 1, IDS_SE_REMOVE, 405.0, y);
-            let x = c.right(RADIO, 1) + 5.0;
+            let x = c.radio_edge(1, 2) + 5.0;
             radio(c, 4, IDS_SE_ATTACK, x, 641.0);
-            let y = c.bottom(RADIO, 4) + 1.0;
+            let y = c.radio_edge(4, 3) + 1.0;
             radio(c, 5, IDS_SE_DEFEND, x, y);
             let y = c.player_rect(0)[3] + 5.0;
             radio(c, 2, IDS_USE_AREA, 270.0, y);
-            let y = c.bottom(RADIO, 2) + 1.0;
+            let y = c.radio_edge(2, 3) + 1.0;
             radio(c, 3, IDS_TRIGGER_EDITOR_USE_OBJECT_76AF, 270.0, y);
             let y = c.player_rect(0)[3] + 5.0;
             c.set_rect(LABEL, 3, 405.0, y, 175.0, 20.0);
@@ -1111,7 +1070,7 @@ fn build_object<H: SeplHost + ?Sized>(c: &mut Fx<H>, slot: u32) {
 fn toggle_ai<H: SeplHost + ?Sized>(c: &mut Fx<H>, slot: u32) {
     match slot {
         EE_SCREENS_SEET_STORE => {
-            let on = c.checked(RADIO, 0);
+            let on = c.radio_checked(0);
             c.e().mIsOn = on;
             if let Some(s) = c.choice(1).selected {
                 c.e().mAIToggle = s as u32;
@@ -1120,8 +1079,8 @@ fn toggle_ai<H: SeplHost + ?Sized>(c: &mut Fx<H>, slot: u32) {
         EE_SCREENS_SEET_HIDE => {
             c.hide(LABEL, 3);
             c.hide_choice(1);
-            c.hide(RADIO, 0);
-            c.hide(RADIO, 1);
+            c.hide_radio(0);
+            c.hide_radio(1);
         }
         EE_SCREENS_SEET_LOAD => {
             let (on, toggle) = (c.e().mIsOn, c.e().mAIToggle);
@@ -1133,7 +1092,7 @@ fn toggle_ai<H: SeplHost + ?Sized>(c: &mut Fx<H>, slot: u32) {
             let y = c.bottom(LABEL, 3) + 3.0;
             c.show_choice_ids(1, [405.0, y], 200, IDS_TRIGGER_ACTIVE..=IDS_TRIGGER_GATHER);
             radio(c, 0, IDS_GAME_ON, 405.0, 692.0);
-            let y = c.bottom(RADIO, 0) + 1.0;
+            let y = c.radio_edge(0, 3) + 1.0;
             radio(c, 1, IDS_GAME_OFF, 405.0, y);
         }
         _ => {}

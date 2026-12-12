@@ -54,7 +54,6 @@ pub const EE_SCREENS_SE_OPEN_CIV_BUILDER: u32 = 0x2422;
 pub const EE_SCREENS_SE_LOAD_TRIGGERS_ONLY: u32 = 0x2423;
 pub const EE_SCREENS_SE_ELEVATION_TOOL: u32 = 0x2424;
 pub const EE_SCREENS_SE_DISPLAY_EPOCH: u32 = 0x2425;
-pub const EE_SCREENS_SE_CLEAR_ADD_LINE: u32 = 0x2426;
 pub const EE_SCREENS_SE_PLACE: u32 = 0x2427;
 pub const EE_SCREENS_SE_LOAD_SCENARIO: u32 = 0x2428;
 pub const EE_SCREENS_SE_SAVE_SCENARIO: u32 = 0x2429;
@@ -204,8 +203,6 @@ const SE_ELEVATION_STRENGTH_LABEL: u32 = 0x9f;
 const SE_ELEVATION_LEVEL: u32 = 0xa0;
 const SE_ELEVATION_STRENGTH_SLIDER: u32 = 0xa2;
 const SE_AREA_RADIO: u32 = 0x988;
-const SE_TEXT_EDIT_BOX: u32 = 0x983;
-const SE_PLACE_LABEL: u32 = 0x96d;
 const SE_HIDDEN: u32 = 0;
 const SE_SHOWN: u32 = 1;
 
@@ -215,10 +212,6 @@ pub trait SeHost {
     /// selects the tool directly and derives visibility and label text from it.
     fn select_elevation_tool(&mut self) {
         elevation_tool(self);
-    }
-
-    fn show_effect_line(&mut self, visible: bool) {
-        self.call(EE_SCREENS_SE_OP_SHOW, SE_TEXT_EDIT_BOX, visible as u32);
     }
 
     fn call(&mut self, op: u32, a: u32, b: u32) -> u32;
@@ -339,12 +332,6 @@ pub fn dispatch(h: &mut dyn SeHost, event: u32) -> Option<i32> {
         EE_SCREENS_SE_ELEVATION_TOOL => h.select_elevation_tool(),
         EE_SCREENS_SE_DISPLAY_EPOCH => {
             h.call(EE_SCREENS_SE_OP_PLAYER_REBUILD_TECH, 0, 0);
-        }
-        EE_SCREENS_SE_CLEAR_ADD_LINE => {
-            // the text box and its label hidden for the clear radio, shown for the add-line one
-            let mode = if h.call(EE_SCREENS_SE_OP_ENTITY_ID, 0, 0) == SE_AREA_RADIO { SE_HIDDEN } else { SE_SHOWN };
-            h.show_effect_line(mode == SE_SHOWN);
-            h.call(EE_SCREENS_SE_OP_SHOW, SE_PLACE_LABEL, mode);
         }
         EE_SCREENS_SE_PLACE => {
             let areas = h.call(EE_SCREENS_SE_OP_ENTITY_ID, 0, 0) == SE_AREA_RADIO;
