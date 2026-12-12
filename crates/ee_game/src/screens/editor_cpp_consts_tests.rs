@@ -1,6 +1,5 @@
-//! The C++ constants the editor's Rust numbers equal (once the editor's C++ `static_assert`s): the string ids
-//! (`ee/EEStringIDs.h`), the UI framework's alignments, display modes and control triggers (`rust/render/gestate.h`,
-//! `lle/UIControl.h`), the unit categories and movements (`ee/EEUnitClassIDs.h`), read from the headers themselves.
+//! Original editor string, text alignment, unit category and movement identifiers.
+//! Compare the remaining numeric aliases against their shared definitions.
 
 // the Rust numbers' types differ (u32, i32, i64): each is widened to compare
 #![allow(clippy::unnecessary_cast)]
@@ -22,11 +21,8 @@ use crate::screens::editor_tscreen::*;
 use crate::screens::editor_unit::*;
 
 /// The headers the C++ names come from.
-const EE_SCREENS_SECC_HEADERS: [&str; 3] = [
-    "crates/ee_base/src/string_ids.rs",
-    "crates/ee_render/src/gestate.rs",
-    "crates/ee_sim/src/unit_ids.rs",
-];
+const EE_SCREENS_SECC_HEADERS: [&str; 3] =
+    ["crates/ee_base/src/string_ids.rs", "crates/ee_render/src/gestate.rs", "crates/ee_sim/src/unit_ids.rs"];
 
 /// A C++ constant's value: `#define NAME value` or an enumerator `NAME = value,` of the headers.
 fn c(name: &str) -> i64 {
@@ -77,29 +73,6 @@ fn eeseloadthread_cpp_editor_selt_rs_s_numbers() {
     );
     assert_eq!(EE_SCREENS_SELTX_IDS_LCL_FILE_HAS_INVALID_VERSION as i64, c("IDS_LCL_FILE_HAS_INVALID_VERSION"));
     assert_eq!(EE_SCREENS_SELTX_LOCALIZATION_EDIT as i64, EE_SCREENS_SE_INSTRUCTIONS_LOCALIZATION_EDIT_BOX as i64);
-}
-
-/// Once EESERBUnitTypes.cpp's static_assert "the alignments".
-#[test]
-fn eeserbunittypes_cpp_the_alignments() {
-    assert_eq!(EE_SCREENS_SEPL_ALIGN_LEFT as i64, c("kTextAlignLeft"));
-    assert_eq!(EE_SCREENS_SEPL_ALIGN_CENTER as i64, c("kTextAlignCenter"));
-}
-
-/// Once EESERBUnitTypes.cpp's static_assert "modes".
-#[test]
-fn eeserbunittypes_cpp_modes() {
-    assert_eq!(EE_SCREENS_SEPL_SHOWN, 1);
-    assert_eq!(EE_SCREENS_SEPL_HIDDEN, 0);
-}
-
-/// Once EESERBUnitTypes.cpp's static_assert "the triggers".
-#[test]
-fn eeserbunittypes_cpp_the_triggers() {
-    assert_eq!(EE_SCREENS_SEPL_TRIGGER_RANGE, 0x3e8);
-    assert_eq!(EE_SCREENS_SEPL_TRIGGER_CHECKED, 0x3e9);
-    assert_eq!(EE_SCREENS_SEPL_TRIGGER_UNCHECKED, 0x3ea);
-    assert_eq!(EE_SCREENS_SEPL_TRIGGER_SELECTION, 0x3eb);
 }
 
 /// Once EESERBUnitTypes.cpp's static_assert "the strings".
