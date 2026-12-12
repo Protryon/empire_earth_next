@@ -230,7 +230,9 @@ fn after_load_fixes_the_texture_resolution_and_the_switches() {
     assert!(!s.mShowBlood && !s.mFullScreen && !s.mWaitForVSync);
     let mut s = EeAppSettingsFields { mTextureResolution: 4, ..d };
     assert!(!after_load(&mut s, &d, false));
-    assert!(s.mShowBlood && s.mFullScreen && s.mWaitForVSync);
+    assert!(s.mShowBlood && s.mWaitForVSync);
+    // The presentation harness keeps mode zero windowed for concurrent game clients.
+    assert_eq!(s.mFullScreen, !cfg!(feature = "test_profile"));
 }
 
 #[test]
