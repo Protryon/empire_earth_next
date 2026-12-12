@@ -11,10 +11,10 @@ use ee_base::math::um::{lrintf, um_arctan2};
 
 use crate::screens::hud_ctl::{
     EeScreensPoint, EeScreensPoint3, EeScreensRect, HudHost, HudOps, Rec, EE_SCREENS_HC_CAPTURE_KEYBOARD,
-    EE_SCREENS_HC_CAPTURE_MOUSE, EE_SCREENS_HC_COPY_BASE, EE_SCREENS_HC_DRAW_BASE, EE_SCREENS_HC_FORM_REDRAW,
-    EE_SCREENS_HC_HIDDEN, EE_SCREENS_HC_MODIFIERS, EE_SCREENS_HC_RECT, EE_SCREENS_HC_RELEASE_KEYBOARD,
-    EE_SCREENS_HC_RELEASE_MOUSE, EE_SCREENS_HC_SET_DISPLAY_MODE, EE_SCREENS_HC_SET_RECTANGLE, EE_SCREENS_HC_SHOWN,
-    EE_SCREENS_HC_UPDATE_MOUSE, EE_SCREENS_HC_WINDOW_WIDTH,
+    EE_SCREENS_HC_CAPTURE_MOUSE, EE_SCREENS_HC_COPY_BASE, EE_SCREENS_HC_FORM_REDRAW, EE_SCREENS_HC_HIDDEN,
+    EE_SCREENS_HC_MODIFIERS, EE_SCREENS_HC_RECT, EE_SCREENS_HC_RELEASE_KEYBOARD, EE_SCREENS_HC_RELEASE_MOUSE,
+    EE_SCREENS_HC_SET_DISPLAY_MODE, EE_SCREENS_HC_SET_RECTANGLE, EE_SCREENS_HC_SHOWN, EE_SCREENS_HC_UPDATE_MOUSE,
+    EE_SCREENS_HC_WINDOW_WIDTH,
 };
 
 /// The facing arrow drawn at f[1..4] turned by f[0], over everything (the rasterizer's state restored after).
@@ -43,7 +43,6 @@ pub const EE_SCREENS_CU_UNIT_RELEASE: u32 = 82;
 /// `ee_screens_command_units`' members (`hud_ctl_ffi.rs`).
 pub const EE_SCREENS_CU_DO_INIT: u32 = 0;
 pub const EE_SCREENS_CU_DO_COPY_DATA: u32 = 1;
-pub const EE_SCREENS_CU_DO_DRAW: u32 = 2;
 pub const EE_SCREENS_CU_DO_MOUSE_MOVE: u32 = 3;
 pub const EE_SCREENS_CU_DO_MOUSE_R_UP: u32 = 4;
 pub const EE_SCREENS_CU_DO_START: u32 = 5;
@@ -109,7 +108,9 @@ pub fn copy_data(rec: &R, h: &mut impl HudHost) -> i64 {
 }
 
 /// `DrawPolygons`: the arrow when the snapshot has a facing, then the base's.
+#[cfg(test)]
 pub fn draw(rec: &R, h: &mut impl HudHost) -> i64 {
+    use crate::screens::hud_ctl::EE_SCREENS_HC_DRAW_BASE;
     if rec.get(|r| r.mDrawnHasFacing) {
         let (facing, p) = rec.get(|r| (r.mDrawnFacing, r.mPosition));
         h.op(EE_SCREENS_CU_DRAW_ARROW, 0, 0, &mut [facing, p.x, p.y, p.z]);

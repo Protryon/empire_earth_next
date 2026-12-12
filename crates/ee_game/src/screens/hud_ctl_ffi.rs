@@ -8,17 +8,11 @@ use crate::screens::command_units::{self, EeScreensCommandUnitsFields, *};
 use crate::screens::hud_ctl::{Cpp, Rec};
 use crate::screens::select_units::{self, EeScreensSelectUnitsFields, *};
 
-/// A HUD control's host. Selection boxes go through the world renderer and class reads use the world views.
+/// A HUD control's host reads classes through the world views.
 struct Views(*mut c_void, fn(u32, i64) -> Option<i64>);
 
 impl crate::screens::hud_ctl::HudHost for Views {
     fn op(&mut self, op: u32, a: i64, b: i64, f: &mut [f32]) -> i64 {
-        if op == EE_SCREENS_SU_DRAW_LINES {
-            if let Some(segments) = crate::gamecpp::ro_models::selection_box_segments(f) {
-                crate::gamecpp::ro_models::record_selection_box(segments);
-                return 0;
-            }
-        }
         if let Some(r) = (self.1)(op, a) {
             return r;
         }
@@ -63,7 +57,6 @@ pub unsafe fn ee_screens_select_units(
     let (r, h) = (&Rec::new(rec), &mut SuViews(ctl));
     match which {
         EE_SCREENS_SU_DO_COPY_DATA => select_units::copy_data(r, h),
-        EE_SCREENS_SU_DO_DRAW => select_units::draw(r, h),
         EE_SCREENS_SU_DO_DOUBLE_CLICK => select_units::double_click(r, h),
         EE_SCREENS_SU_DO_MOUSE_L_UP => select_units::mouse_l_up(r, h),
         EE_SCREENS_SU_DO_MOUSE_MOVE => select_units::mouse_move(r, h, x, y),
@@ -92,7 +85,6 @@ pub unsafe fn ee_screens_command_units(
             0
         }
         EE_SCREENS_CU_DO_COPY_DATA => command_units::copy_data(r, h),
-        EE_SCREENS_CU_DO_DRAW => command_units::draw(r, h),
         EE_SCREENS_CU_DO_MOUSE_MOVE => command_units::mouse_move(r, h, x, y),
         EE_SCREENS_CU_DO_MOUSE_R_UP => command_units::mouse_r_up(r, h),
         EE_SCREENS_CU_DO_START => {
@@ -151,7 +143,6 @@ pub(crate) unsafe fn ee_screens_rc_virtual(
             (EE_SCREENS_RC_SELECT_UNITS | EE_SCREENS_RC_TRIGGER_SELECT_UNITS, _) => {
                 let member = match which {
                     EE_SCREENS_RCV_COPY_DATA => EE_SCREENS_SU_DO_COPY_DATA,
-                    EE_SCREENS_RCV_DRAW_POLYGONS => EE_SCREENS_SU_DO_DRAW,
                     EE_SCREENS_RCV_MOUSE_L_UP => EE_SCREENS_SU_DO_MOUSE_L_UP,
                     EE_SCREENS_RCV_MOUSE_L_DOUBLE => EE_SCREENS_SU_DO_DOUBLE_CLICK,
                     EE_SCREENS_RCV_MOUSE_MOVE => EE_SCREENS_SU_DO_MOUSE_MOVE,
@@ -164,7 +155,6 @@ pub(crate) unsafe fn ee_screens_rc_virtual(
             (EE_SCREENS_RC_COMMAND_UNITS, _) => {
                 let member = match which {
                     EE_SCREENS_RCV_COPY_DATA => EE_SCREENS_CU_DO_COPY_DATA,
-                    EE_SCREENS_RCV_DRAW_POLYGONS => EE_SCREENS_CU_DO_DRAW,
                     EE_SCREENS_RCV_MOUSE_MOVE => EE_SCREENS_CU_DO_MOUSE_MOVE,
                     EE_SCREENS_RCV_MOUSE_R_UP => EE_SCREENS_CU_DO_MOUSE_R_UP,
                     _ => return 0,

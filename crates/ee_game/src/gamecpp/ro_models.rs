@@ -211,6 +211,7 @@ fn apply_model_slot(
 }
 
 /// Four shadow edges followed by four foreground edges, each [x0, y0, x1, y1].
+#[cfg(test)]
 pub(crate) fn selection_box_segments(points: &[f32]) -> Option<&[[f32; 4]; 8]> {
     points.as_chunks::<4>().0.first_chunk()
 }

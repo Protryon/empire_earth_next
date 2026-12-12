@@ -25,8 +25,10 @@ pub const EE_SCREENS_HC_SET_BG_OPACITY: u32 = 4;
 /// -> `UIControl::CopyData()`.
 pub const EE_SCREENS_HC_COPY_BASE: u32 = 5;
 /// -> `UIControl::DrawPolygons()`.
+#[cfg(test)]
 pub const EE_SCREENS_HC_DRAW_BASE: u32 = 6;
 /// -> `UIControl::DrawTextA()`.
+#[cfg(test)]
 pub const EE_SCREENS_HC_TEXT_BASE: u32 = 7;
 /// -> `UIControl::MouseLButtonDoublePressed()`.
 pub const EE_SCREENS_HC_DOUBLE_BASE: u32 = 8;
@@ -76,7 +78,6 @@ pub const EE_SCREENS_RC_COMMAND_UNITS: u32 = 5;
 
 /// The toolkit virtuals a kind answers (`EEUIRustControl`'s overrides; bit n of [`rc_mask`]).
 pub const EE_SCREENS_RCV_COPY_DATA: u32 = 0;
-pub const EE_SCREENS_RCV_DRAW_POLYGONS: u32 = 1;
 pub const EE_SCREENS_RCV_GET_TABABLE: u32 = 4;
 pub const EE_SCREENS_RCV_MOUSE_L_DOWN: u32 = 5;
 pub const EE_SCREENS_RCV_MOUSE_L_UP: u32 = 6;
@@ -103,7 +104,6 @@ pub const fn rc_mask(kind: u32) -> u32 {
             let base = bits(&[
                 EE_SCREENS_RCV_GET_TABABLE,
                 EE_SCREENS_RCV_COPY_DATA,
-                EE_SCREENS_RCV_DRAW_POLYGONS,
                 EE_SCREENS_RCV_MOUSE_L_UP,
                 EE_SCREENS_RCV_MOUSE_L_DOUBLE,
                 EE_SCREENS_RCV_MOUSE_MOVE,
@@ -117,7 +117,6 @@ pub const fn rc_mask(kind: u32) -> u32 {
         EE_SCREENS_RC_COMMAND_UNITS => bits(&[
             EE_SCREENS_RCV_GET_TABABLE,
             EE_SCREENS_RCV_COPY_DATA,
-            EE_SCREENS_RCV_DRAW_POLYGONS,
             EE_SCREENS_RCV_MOUSE_L_DOUBLE,
             EE_SCREENS_RCV_MOUSE_MOVE,
             EE_SCREENS_RCV_MOUSE_R_UP,
