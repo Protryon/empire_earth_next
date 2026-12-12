@@ -22,7 +22,7 @@ struct FakeSubscreensHost {
     active_tab: usize,
     diplomacy: BTreeMap<(usize, usize), DiplomaticStance>,
     player_colors: BTreeMap<usize, [u8; 3]>,
-    area_state: ([f32; 4], [f32; 2], u32),
+    area_state: TriggerArea,
     thumbs: BTreeMap<u32, [i32; 4]>,
 }
 
@@ -166,7 +166,7 @@ impl EditorSubscreensHost for FakeSubscreensHost {
         self.player_colors.get(&player_idx).copied().unwrap_or([0, 0, 0])
     }
 
-    fn area_state(&mut self) -> ([f32; 4], [f32; 2], u32) {
+    fn area_state(&mut self) -> TriggerArea {
         self.area_state
     }
 
@@ -245,7 +245,7 @@ fn snapshot_reads_live_diplomacy_colors_area_epochs_and_tech_selection() {
     h.diplomacy.insert((0, 2), DiplomaticStance::Ally);
     h.player_colors.insert(0, [12, 34, 56]);
     h.player_colors.insert(1, [200, 100, 50]);
-    h.area_state = ([10.0, 20.0, 80.0, 90.0], [0.0, 0.0], 1 | 2);
+    h.area_state = TriggerArea { rectangle: [10.0, 20.0, 80.0, 90.0], has_rectangle: true, ..Default::default() };
     // Live map sizes from combo
     h.lists.insert(CTL_MAP_WIDTH, vec!["50".into(), "100".into()]);
     h.selections.insert(CTL_MAP_WIDTH, 1);
@@ -330,7 +330,7 @@ fn players_areas_instructions_groups_tech_dispatch_correctly() {
     );
     assert_eq!(
         screen.update(Message::SelectAreaMode(AreaMode::TownTile)),
-        vec![Action::ScenarioEvent(EE_SCREENS_SE_AREA_CHECK)]
+        vec![Action::SetAreaMode(AreaMode::TownTile)]
     );
     assert_eq!(screen.update(Message::CenterOnArea), vec![Action::ScenarioEvent(EE_SCREENS_SE_CENTER_CAMERA_ON_AREA)]);
     assert_eq!(
