@@ -160,6 +160,10 @@ pub(crate) fn player_changed() {
     }
 }
 
+pub(crate) fn game_options(shell: usize) -> Option<crate::screens::editor_players::options::GameOptions> {
+    read_editor(shell, |form| form.model.lock().game_options)
+}
+
 pub(crate) fn diplomacy_grid(shell: usize) -> Option<(crate::screens::editor_players::DiplomacyGrid, usize)> {
     read_editor(shell, |form| {
         let model = form.model.lock();

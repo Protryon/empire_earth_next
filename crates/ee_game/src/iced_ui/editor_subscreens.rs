@@ -93,9 +93,9 @@ pub const CTL_PLAYERS_ALL_AI_FIRST: u32 = 408;
 pub const CTL_PLAYERS_ALL_SLIDER: u32 = 416;
 pub const CTL_PLAYERS_ALL_SLIDER_LABEL: u32 = 417;
 /// The options page's sliders (the game's unit limit, the wonders for victory) and its five check boxes.
-pub const CTL_OPT_UNIT_LIMIT: u32 = 0x160;
-pub const CTL_OPT_WONDERS: u32 = 0x164;
-pub const CTL_OPT_CHECKS: [u32; 5] = [0x166, 0x167, 0x168, 0x169, 0x17c];
+pub use crate::screens::editor_players::options::{
+    CHECKS as CTL_OPT_CHECKS, UNIT_LIMIT as CTL_OPT_UNIT_LIMIT, WONDERS as CTL_OPT_WONDERS,
+};
 /// The diplomacy grid's first button: the upper triangle's pairs from here in `pair_index` order.
 pub const CTL_PLAYERS_DIPLOMACY_BASE: u32 = crate::screens::editor_players::DIPLOMACY_FIRST;
 pub const CTL_TECH_ENABLED_LIST: u32 = 0x154;
@@ -321,6 +321,9 @@ pub trait EditorSubscreensHost {
         0
     }
     fn active_tab_index(&mut self) -> usize;
+    fn game_options(&mut self) -> Option<crate::screens::editor_players::options::GameOptions> {
+        None
+    }
     fn diplomacy_grid(&mut self) -> Option<(crate::screens::editor_players::DiplomacyGrid, usize)> {
         None
     }
@@ -666,11 +669,7 @@ impl Snapshot {
         let all_players_start_epoch = selected_list_text(host, CTL_PLAYERS_ALL_START_EPOCH);
         let all_players_end_epoch = selected_list_text(host, CTL_PLAYERS_ALL_END_EPOCH);
 
-        let opt_ctl_or_str = |host: &mut dyn EditorSubscreensHost, ctl: u32, id: u32, fallback: &str| -> String {
-            let live = host.label_text(ctl);
-            if !live.is_empty() {
-                return live;
-            }
+        let opt_ctl_or_str = |host: &mut dyn EditorSubscreensHost, id: u32, fallback: &str| -> String {
             let s = host.string(id);
             if s.is_empty() {
                 fallback.to_string()
@@ -782,68 +781,44 @@ impl Snapshot {
             let lbl = grid.as_ref().map(|g| g.names[i].clone()).unwrap_or_default();
             opt_player_names.push(if lbl.is_empty() && i == 0 { human_str.clone() } else { lbl });
         }
-        let unit_limit_value = host.slider_value(CTL_OPT_UNIT_LIMIT).unwrap_or(500);
-        let unit_limit_thumb = host.slider_thumb(CTL_OPT_UNIT_LIMIT);
-        let unit_limit_text = {
-            let s = host.label_text(0x16a);
-            if s.is_empty() {
-                unit_limit_value.to_string()
-            } else {
-                s
-            }
-        };
-        let per_player_text = {
-            let s = host.label_text(0x162);
-            if s.is_empty() {
-                (unit_limit_value / opt_player_count.max(1) as i32).to_string()
-            } else {
-                s
-            }
-        };
-        let wonders_value = host.slider_value(CTL_OPT_WONDERS).unwrap_or(3).clamp(0, 6);
-        let wonders_thumb = host.slider_thumb(CTL_OPT_WONDERS);
-        let wonders_text = {
-            let s = host.label_text(0x165);
-            if s.is_empty() {
-                wonders_value.to_string()
-            } else {
-                s
-            }
-        };
-        const OPT_CHECK_IDS: [(u32, u32, &str); 5] = [
-            (0x166, 30451, "Victory Allowed"),
-            (0x167, 30452, "Teams Locked"),
-            (0x168, 30453, "Cheat Codes"),
-            (0x169, 30454, "Unit Improvements"),
-            (0x17c, 30493, "Use Carbon Resource"),
+        let options = host.game_options();
+        let unit_limit_value = options.map_or(500, |o| o.population.value);
+        let unit_limit_thumb = options.map(|o| o.population.thumb());
+        let unit_limit_text = unit_limit_value.to_string();
+        let per_player_text = (unit_limit_value / opt_player_count.max(1) as i32).to_string();
+        let wonders_value = options.map_or(3, |o| o.wonders.value);
+        let wonders_thumb = options.map(|o| o.wonders.thumb());
+        let wonders_text = wonders_value.to_string();
+        const OPT_CHECK_IDS: [(u32, &str); 5] = [
+            (30451, "Victory Allowed"),
+            (30452, "Teams Locked"),
+            (30453, "Cheat Codes"),
+            (30454, "Unit Improvements"),
+            (30493, "Use Carbon Resource"),
         ];
         let game_options_page = GameOptionsPageSnapshot {
             diplomacy_title: opt_ctl_or_str(
                 host,
-                0,
                 crate::screens::editor_players::EE_SCREENS_SEPL_IDS_MUTUAL_DIPLOMACY_SETTINGS,
                 "Mutual Diplomacy Settings",
             ),
             options_title: opt_ctl_or_str(
                 host,
-                0,
                 crate::screens::editor_players::EE_SCREENS_SEPL_IDS_GAME_OPTIONS,
                 "Game Options",
             ),
             player_count: opt_player_count,
             player_names: opt_player_names,
-            unit_limit_label: opt_ctl_or_str(host, 0x15f, 30448, "Game Unit Limit"),
+            unit_limit_label: opt_ctl_or_str(host, 30448, "Game Unit Limit"),
             unit_limit_value,
             unit_limit_text,
-            per_player_label: opt_ctl_or_str(host, 0x161, 30449, "Per Player"),
+            per_player_label: opt_ctl_or_str(host, 30449, "Per Player"),
             per_player_text,
-            wonders_label: opt_ctl_or_str(host, 0x163, 30450, "Wonders For Victory"),
+            wonders_label: opt_ctl_or_str(host, 30450, "Wonders For Victory"),
             wonders_value,
             wonders_text,
-            check_labels: core::array::from_fn(|k| {
-                opt_ctl_or_str(host, OPT_CHECK_IDS[k].0, OPT_CHECK_IDS[k].1, OPT_CHECK_IDS[k].2)
-            }),
-            check_values: core::array::from_fn(|k| host.is_checked(OPT_CHECK_IDS[k].0)),
+            check_labels: core::array::from_fn(|k| opt_ctl_or_str(host, OPT_CHECK_IDS[k].0, OPT_CHECK_IDS[k].1)),
+            check_values: options.map_or([false; 5], |o| o.checks),
             unit_limit_thumb,
             wonders_thumb,
             diplomacy_cells: diplomacy_pairs()
@@ -967,7 +942,7 @@ impl Snapshot {
             instructions_text: host.label_text(CTL_INSTR_TEXT),
             hints_label: tr(host, IDS_INSTR_HINTS),
             hints_text: host.label_text(CTL_INSTR_HINTS),
-            history_label: opt_ctl_or_str(host, 0, 20555, "History"),
+            history_label: opt_ctl_or_str(host, 20555, "History"),
             history_text: host.label_text(CTL_INSTR_HISTORY),
             localization_label: ctl_or_str(host, CTL_INSTR_LOCALIZATION_LABEL, IDS_INSTR_LOCALIZATION),
             localization_text: host.label_text(CTL_INSTR_LOCALIZATION),

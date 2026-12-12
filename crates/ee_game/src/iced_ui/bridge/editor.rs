@@ -657,6 +657,10 @@ impl editor_subscreens::EditorSubscreensHost for LiveScenarioEditorHost {
         <Self as scenario_editor::ScenarioEditorHost>::active_tab_index(self)
     }
 
+    fn game_options(&mut self) -> Option<crate::screens::editor_players::options::GameOptions> {
+        crate::screens::editor_form_ffi::game_options(self.0 as usize)
+    }
+
     fn diplomacy_grid(&mut self) -> Option<(crate::screens::editor_players::DiplomacyGrid, usize)> {
         crate::screens::editor_form_ffi::diplomacy_grid(self.0 as usize)
     }
@@ -717,6 +721,13 @@ pub(crate) fn dispatch_editor_subscreens_action(form: Cpp, action: editor_subscr
             let mut host = crate::screens::menus_ffi::Form(form, std::ptr::null_mut());
             crate::screens::scenario_editor_ffi::dispatch(&mut host, event);
         }
+        editor_subscreens::Action::TriggerControl(control) if editor_subscreens::CTL_OPT_CHECKS.contains(&control) => {
+            crate::screens::editor_form_ffi::update_model(form as usize, |model| {
+                if let Some(check) = model.game_options.check(control) {
+                    *check = !*check;
+                }
+            });
+        }
         editor_subscreens::Action::TriggerControl(control) => {
             if let Some(check) = crate::screens::editor_players::PlayerCheck::by_id(control) {
                 crate::screens::editor_form_ffi::update_model(form as usize, |m| {
@@ -776,6 +787,28 @@ pub(crate) fn dispatch_editor_subscreens_action(form: Cpp, action: editor_subscr
                 let mut host = crate::screens::menus_ffi::Form(form, std::ptr::null_mut());
                 host.set_edit_text(idx, text.as_bytes());
             }
+        }
+        editor_subscreens::Action::SliderDragTo {
+            control: control @ (editor_subscreens::CTL_OPT_UNIT_LIMIT | editor_subscreens::CTL_OPT_WONDERS),
+            x,
+            ..
+        } => {
+            crate::screens::editor_form_ffi::update_model(form as usize, |model| {
+                if let Some(slider) = model.game_options.slider(control) {
+                    slider.drag(x);
+                }
+            });
+        }
+        editor_subscreens::Action::SliderReleaseAt {
+            control: control @ (editor_subscreens::CTL_OPT_UNIT_LIMIT | editor_subscreens::CTL_OPT_WONDERS),
+            x,
+            y,
+        } => {
+            crate::screens::editor_form_ffi::update_model(form as usize, |model| {
+                if let Some(slider) = model.game_options.slider(control) {
+                    slider.page(x, y);
+                }
+            });
         }
         editor_subscreens::Action::SliderDragTo { control, x, y } => {
             let mut f = [x as f32, y as f32, 0.0, 0.0];

@@ -1152,6 +1152,38 @@ pub fn form_digest(first: u32, last: u32, group: i32, out: &mut Vec<String>) {
             }
             continue;
         }
+        if let Some(id) = snapshot.game_options.control_at(i) {
+            if group < 0 || group == 8 {
+                let mut options = snapshot.game_options;
+                let group_name = &player_groups[2];
+                if let Some(slider) = options.slider(id) {
+                    let y = slider.top;
+                    let event = if id == crate::screens::editor_players::options::UNIT_LIMIT {
+                        "EESEERust"
+                    } else {
+                        "UIESliderChange"
+                    };
+                    out.push(format!("  c{i} UISlider id=0x{id:x} ix={i} g={group_name} r=600,{y},724,{} m=1 bg=0.4,0,0,0 b=2 h=0 v={} max={} e0={event}",y+19,slider.value,slider.max));
+                } else if let Some(label) = options.label(id, snapshot.player_counts.count(), editor_string) {
+                    let (kind, [left, top, right, bottom], checked) = match id {
+                        0x15f => ("UITextLabel", [600, 100, 774, 113], String::new()),
+                        0x16a => ("UITextLabel", [725, 114, 774, 127], String::new()),
+                        0x161 => ("UITextLabel", [600, 134, 724, 147], String::new()),
+                        0x162 => ("UITextLabel", [725, 134, 774, 147], String::new()),
+                        0x163 => ("UITextLabel", [600, 152, 774, 165], String::new()),
+                        0x165 => ("UITextLabel", [725, 166, 774, 179], String::new()),
+                        _ => {
+                            let index =
+                                crate::screens::editor_players::options::CHECKS.iter().position(|&k| k == id).unwrap();
+                            let y = 190 + 24 * index;
+                            ("UICheckBox", [600, y, 774, y + 19], format!(" k={}", u8::from(options.checks[index])))
+                        }
+                    };
+                    out.push(format!("  c{i} {kind} id=0x{id:x} ix={i} g={group_name} r={left},{top},{right},{bottom} m=1 bg=0.4,0,0,0 b=0 h=0{checked} fg=0.996078,0.968627,0.12549 tr=1 fh=14 '' lines=1 '{label}'"));
+                }
+            }
+            continue;
+        }
         if let Some(id) = snapshot.diplomacy.label_at(i) {
             if group < 0 || group == 8 {
                 if let Some((label, shown, [left, top, right, bottom])) =

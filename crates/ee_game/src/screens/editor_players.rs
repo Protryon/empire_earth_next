@@ -2,7 +2,9 @@
 //! The form model owns page navigation and player counts. Other controls use the player host.
 //! Host calls can reenter the tab, so drop model locks before invoking them.
 
+pub mod options;
 use core::cell::Cell;
+use options::GameOptions;
 
 // ---- the control kinds the host makes (`EeScreensSeplCtl::kind`)
 
@@ -255,11 +257,9 @@ pub const EE_SCREENS_SEPL_OP_LABEL_TEXT: u32 = 64;
 pub const EE_SCREENS_SEPL_OP_APPLY_ENGINE: u32 = 65;
 
 /// The trigger events: the start epoch's (`EESEERust` start epoch over the end epoch combo box p1), a slider's
-/// label (`UIESliderChange(p1, 1, 0)`), the unit limit's (`EESEENewUnitLimit(p1, 1, 0)`), the display epochs box's
-/// screen event.
+/// label (`UIESliderChange(p1, 1, 0)`).
 pub const EE_SCREENS_SEPL_EVENT_START_EPOCH: i32 = 1;
 pub const EE_SCREENS_SEPL_EVENT_SLIDER: i32 = 2;
-pub const EE_SCREENS_SEPL_EVENT_UNIT_LIMIT: i32 = 3;
 
 /// Player values (`EE_SCREENS_SEPL_OP_PLAYER_GET`/`SET`).
 pub const EE_SCREENS_SEPL_PV_CAP: i32 = 1;
@@ -760,21 +760,6 @@ impl DiplomacyGrid {
     }
 }
 
-/// The game options page (`EESEGamePage`).
-#[derive(Clone, Debug, Default, PartialEq)]
-pub struct GamePage {
-    pub unit_limit_label: usize,
-    pub unit_limit_count: usize,
-    pub per_player_label: usize,
-    pub per_player_count: usize,
-    pub wonders_label: usize,
-    pub wonders_count: usize,
-    pub unit_limit: usize,
-    pub wonders: usize,
-    /// victory, teams locked, cheat codes, unit improvements, carbon
-    pub checks: [usize; 5],
-}
-
 /// The player tab (`EESEPlayerScreen`).
 #[derive(Debug, Default)]
 pub struct Players {
@@ -782,7 +767,6 @@ pub struct Players {
     pub rows: [Row; 17],
     pub tech_list: usize,
     pub other_tech_list: usize,
-    pub game: GamePage,
     /// per player: changed, and a full tech tree reload
     pub changes: [Cell<(bool, bool)>; 17],
     pub dirty: Cell<bool>,
@@ -1063,9 +1047,6 @@ impl Players {
     }
 
     fn make_game_page<H: SeplHost + ?Sized>(&mut self, m: &mut Maker<'_, H>) {
-        const S: u32 = EE_SCREENS_SEPL_TEXT_STRING;
-        const N: u32 = EE_SCREENS_SEPL_TEXT_NUMBER;
-        let g = &mut self.game;
         m.index += 45; // 15 column numbers, 15 row numbers and 15 names
         {
             let mut model = self.model.lock();
@@ -1074,63 +1055,10 @@ impl Players {
         }
         m.index += PAIRS as u32 + 2; // diplomacy pairs and the two column titles
 
-        // Game options use the medium font and 125 x 20 sliders.
-        let label = |id: u32, text: u32, string: u32, x: f32, y: f32, w: f32| {
-            EeScreensSeplCtl::new(EE_SCREENS_SEPL_LABEL, id, x, y, w, 0.0)
-                .font(EE_SCREENS_SEPL_FONT_534)
-                .text(text, string, 0)
-                .flags(EE_SCREENS_SEPL_FG | EE_SCREENS_SEPL_FONT_HEIGHT)
-                .bg(YELLOW_BG)
-                .group(8)
-        };
-        let slider = |id: u32, x: f32, y: f32, range: [i32; 3]| {
-            EeScreensSeplCtl::new(EE_SCREENS_SEPL_SLIDER, id, x, y, 125.0, 20.0)
-                .bg(YELLOW_BG)
-                .group(8)
-                .extra([range[0], range[1], 1, range[2]])
-        };
-        let unit_limit = EE_SCREENS_SEPL_IDS_GAME_GAME_UNIT_LIMIT;
-        g.unit_limit_label = m.make(label(0x15f, S, unit_limit, 600.0, 100.0, 175.0));
         let mut rules = [0i32; 4];
         m.h.op(EE_SCREENS_SEPL_OP_UNIT_LIMIT_RULES, [0; 3], &mut rules, &mut [0.0; 4]);
-        let r = rect(m.h, g.unit_limit_label);
-        g.unit_limit = m.make(slider(0x160, 600.0, r[3] + 1.0, [rules[0], rules[1], rules[2]]));
-        let r = rect(m.h, g.unit_limit);
-        g.unit_limit_count = m.make(label(0x16a, N, 0, r[2] + 1.0, r[1], 50.0));
-        label_number(m.h, g.unit_limit_count, rules[2], false);
-        let (t, e) = (EE_SCREENS_SEPL_TRIGGER_RANGE, EE_SCREENS_SEPL_EVENT_UNIT_LIMIT);
-        event(m.h, g.unit_limit, t, e, g.unit_limit_count);
-        let r = rect(m.h, g.unit_limit);
-        g.per_player_label = m.make(label(0x161, S, IDS_PER_PLAYER, r[0], r[3] + 1.0, 125.0));
-        let pr = rect(m.h, g.per_player_label);
-        g.per_player_count = m.make(label(0x162, N, 0, pr[2] + 1.0, pr[1], 50.0));
-        label_number(m.h, g.per_player_count, rules[2] / 2, false);
-        g.wonders_label = m.make(label(0x163, S, IDS_WONDERS_FOR_VICTORY, pr[0], pr[3] + 5.0, 175.0));
-        let r = rect(m.h, g.wonders_label);
-        g.wonders = m.make(slider(0x164, pr[0], r[3] + 1.0, [0, 6, 3]));
-        let r = rect(m.h, g.wonders);
-        g.wonders_count = m.make(label(0x165, N, 0, r[2] + 1.0, r[1], 50.0));
-        label_number(m.h, g.wonders_count, 3, false);
-        event(m.h, g.wonders, EE_SCREENS_SEPL_TRIGGER_RANGE, EE_SCREENS_SEPL_EVENT_SLIDER, g.wonders_count);
-        // the five option boxes, each 5 below the one before
-        let boxes = [
-            (0x166, IDS_GAME_VICTORY_ALLOWED),
-            (0x167, IDS_TEAMS_LOCKED),
-            (0x168, IDS_GAME_CHEAT_CODES),
-            (0x169, IDS_UNIT_IMPROVEMENTS),
-            (0x17c, EE_SCREENS_SEPL_IDS_USE_CARBON_RESOURCE),
-        ];
-        let mut r = rect(m.h, g.wonders);
-        for (k, (id, string)) in boxes.into_iter().enumerate() {
-            let c = EeScreensSeplCtl::new(EE_SCREENS_SEPL_CHECK, id, r[0], r[3] + 5.0, 175.0, 20.0)
-                .font(EE_SCREENS_SEPL_FONT_534)
-                .string(string)
-                .flags(EE_SCREENS_SEPL_FG)
-                .bg(YELLOW_BG)
-                .group(8);
-            g.checks[k] = m.make(c);
-            r = rect(m.h, g.checks[k]);
-        }
+        self.model.lock().game_options = GameOptions::new(m.index, rules);
+        m.index += GameOptions::SLOTS;
     }
 }
 
@@ -1397,16 +1325,10 @@ impl Row {
     }
 }
 
-impl GamePage {
-    /// Recompute the displayed unit limit per player after the count changes.
-    pub fn set_player_count<H: SeplHost + ?Sized>(&self, h: &mut H, count: u32) {
-        // (unsigned long)GetCurrentRangeValue() / count (the original divided by zero for none)
-        let per = (slider(h, self.unit_limit) as u32).checked_div(count).unwrap_or(0);
-        label_number(h, self.per_player_count, per as i32, true);
-    }
-
+impl Players {
     /// `Load`: the players' names and pairs' stances (enemies if either side is), the options.
-    fn load<H: SeplHost + ?Sized>(&self, h: &mut H, model: &crate::screens::editor_form::SharedEditorModel) {
+    fn load_options<H: SeplHost + ?Sized>(&self, h: &mut H) {
+        let model = &self.model;
         let n = num_players(h).min(17);
         let mut pairs = [PairStance::default(); PAIRS];
         let mut names = core::array::from_fn(|_| String::new());
@@ -1427,28 +1349,29 @@ impl GamePage {
             model.diplomacy.pairs = pairs;
             model.diplomacy.names = std::sync::Arc::new(names);
         }
-        let v = world_get(h, EE_SCREENS_SEPL_WORLD_POPULATION);
-        set_slider(h, self.unit_limit, v);
-        let v = world_get(h, EE_SCREENS_SEPL_WORLD_WONDERS);
-        set_slider(h, self.wonders, v);
-        for (k, what) in [
+        let population = world_get(h, EE_SCREENS_SEPL_WORLD_POPULATION);
+        let wonders = world_get(h, EE_SCREENS_SEPL_WORLD_WONDERS);
+        let checks = [
             EE_SCREENS_SEPL_WORLD_VICTORY,
             EE_SCREENS_SEPL_WORLD_TEAMS,
             EE_SCREENS_SEPL_WORLD_CHEATS,
             EE_SCREENS_SEPL_WORLD_IMPROVEMENTS,
             EE_SCREENS_SEPL_WORLD_CARBON,
         ]
-        .into_iter()
-        .enumerate()
-        {
-            let on = world_get(h, what) != 0;
-            set_checked(h, self.checks[k], on);
-        }
+        .map(|what| world_get(h, what) != 0);
+        let options = &mut model.lock().game_options;
+        options.population.set(population);
+        options.wonders.set(wonders);
+        options.checks = checks;
     }
 
     /// `Save`: each existing pair's stance both ways; with a player 0, the options to the world (most also to its
     /// game options).
-    fn save<H: SeplHost + ?Sized>(&self, h: &mut H, grid: DiplomacyGrid) {
+    fn save_options<H: SeplHost + ?Sized>(&self, h: &mut H) {
+        let (grid, options) = {
+            let model = self.model.lock();
+            (model.diplomacy.clone(), model.game_options)
+        };
         for i in 1..=16u32 {
             if !player_exists(h, i) {
                 continue;
@@ -1466,10 +1389,10 @@ impl GamePage {
         if !player_exists(h, 0) {
             return;
         }
-        let v = slider(h, self.unit_limit);
+        let v = options.population.value;
         world_set(h, EE_SCREENS_SEPL_WORLD_POPULATION, v);
         world_set(h, EE_SCREENS_SEPL_WORLD_OPT_UNIT_LIMIT, v);
-        let v = slider(h, self.wonders);
+        let v = options.wonders.value;
         world_set(h, EE_SCREENS_SEPL_WORLD_WONDERS, v);
         world_set(h, EE_SCREENS_SEPL_WORLD_OPT_WONDERS, v);
         let pairs = [
@@ -1480,7 +1403,7 @@ impl GamePage {
             (EE_SCREENS_SEPL_WORLD_CARBON, 0),
         ];
         for (k, (world, option)) in pairs.into_iter().enumerate() {
-            let on = checked(h, self.checks[k]) as i32;
+            let on = options.checks[k] as i32;
             world_set(h, world, on);
             if option != 0 {
                 world_set(h, option, on);
@@ -1488,30 +1411,6 @@ impl GamePage {
         }
     }
 
-    /// The destructor's deletes, in its order.
-    fn destroy<H: SeplHost + ?Sized>(&self, h: &mut H) {
-        let rest = [
-            self.unit_limit_label,
-            self.unit_limit_count,
-            self.per_player_label,
-            self.per_player_count,
-            self.wonders_label,
-            self.wonders_count,
-            self.unit_limit,
-            self.wonders,
-            self.checks[0],
-            self.checks[1],
-            self.checks[2],
-            self.checks[3],
-            self.checks[4],
-        ];
-        for c in rest {
-            delete(h, c);
-        }
-    }
-}
-
-impl Players {
     /// `SetPlayerCount`: rows 1..count shown on the page and the rest hidden, the player combo refilled (Human,
     /// Player 2, ...), the diplomacy grid, and the world's player count posted as count + 1.
     pub fn set_player_count<H: SeplHost + ?Sized>(&self, h: &mut H, count: u32) {
@@ -1524,7 +1423,6 @@ impl Players {
         for i in count.wrapping_add(1)..=16 {
             self.rows[i as usize].hide(h, &self.model);
         }
-        self.game.set_player_count(h, count);
         call(h, EE_SCREENS_SEPL_OP_POST_PLAYER_COUNT, [0; 3], [count.wrapping_add(1) as i32, 0, 0, 0]);
     }
 
@@ -1563,7 +1461,7 @@ impl Players {
         for i in 0..n.min(17) {
             self.rows[i as usize].load(h, &self.model);
         }
-        self.game.load(h, &self.model);
+        self.load_options(h);
     }
 
     /// Reenter on the resources page, even when the previous visit ended on another page.
@@ -1725,8 +1623,7 @@ impl Players {
                 self.apply_row(h, i);
             }
         }
-        let grid = self.model.lock().diplomacy.clone();
-        self.game.save(h, grid);
+        self.save_options(h);
         call(h, EE_SCREENS_SEPL_OP_MINIMAP_RECOLOR, [0; 3], [0; 4]);
     }
 
@@ -1789,9 +1686,8 @@ impl Players {
         }
     }
 
-    /// The destructor: every control deleted in the original's order, the game page's among them.
+    /// The destructor: every control deleted in the original's order.
     pub fn destroy<H: SeplHost + ?Sized>(&self, h: &mut H) {
-        self.game.destroy(h);
         for c in [self.tech_list, self.other_tech_list] {
             delete(h, c);
         }
@@ -1854,6 +1750,10 @@ mod tests {
 
         fn op(&mut self, op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [f32; 4]) -> i32 {
             match op {
+                EE_SCREENS_SEPL_OP_UNIT_LIMIT_RULES => {
+                    *i = [100, 1200, 500, 0];
+                    0
+                }
                 EE_SCREENS_SEPL_OP_MAKE => {
                     let c = unsafe { *(p[1] as *const EeScreensSeplCtl) };
                     self.made.push(c);
@@ -1926,7 +1826,7 @@ mod tests {
         let player_controls = 1 + 1 + 18 + 16 * 24 + 5;
         let count = 25 + player_controls + 4 + 4 + 2 + 4 + 1 + 45 + 120 + 2 + 6 + 2 + 5;
         let checks = 8 + 16 * 10;
-        assert_eq!(h.made.len(), count - 212 - checks - 17 * 5);
+        assert_eq!(h.made.len(), count - 225 - checks - 17 * 5);
         assert_eq!(index, 270 + count as u32);
         let headings = p.model.lock().player_headings;
         let slots: Vec<_> = (270..index)
@@ -1935,9 +1835,7 @@ mod tests {
                     return PlayerCheck::by_id(id).is_none() && PlayerResource::by_id(id).is_none();
                 }
                 let offset = (slot - 270) as usize;
-                offset == 25 + player_controls + 8
-                    || offset == 25 + player_controls + 13
-                    || offset >= 25 + player_controls + 15 + 167
+                offset == 25 + player_controls + 8 || offset == 25 + player_controls + 13
             })
             .collect();
         assert_eq!(h.made.iter().map(|c| c.index).collect::<Vec<_>>(), slots);
@@ -2208,10 +2106,8 @@ mod tests {
     #[test]
     fn the_grid_shows_the_pairs_of_the_players_and_the_limit_per_player() {
         let (mut h, p, _) = made();
-        h.value.insert(p.game.unit_limit, 1000);
         h.log.clear();
-        p.game.set_player_count(&mut h, 3);
-        p.game.load(&mut h, &p.model);
+        p.load_options(&mut h);
         let grid = p.model.lock().diplomacy.clone();
         assert_eq!(grid.label(1201, 3), Some(("3".into(), true, [324, 100, 346, 122])));
         assert_eq!(grid.label(1218, 3), Some(("Player 2".into(), true, [7, 150, 131, 172])));
@@ -2225,8 +2121,9 @@ mod tests {
             let hit = DiplomacyGrid::hit(274 + (col as i32 - 1) * 25, 125 + (row as i32 - 1) * 25, 3);
             assert_eq!(hit.is_some(), shown, "button {k}");
         }
-        let per = h.log.iter().find(|e| e.0 == EE_SCREENS_SEPL_OP_LABEL_NUMBER).unwrap().2;
-        assert_eq!(per, [333, 1, 0, 0]);
+        let mut model = p.model.lock();
+        model.game_options.population.set(1000);
+        assert_eq!(model.game_options.per_player(3), 333);
     }
 
     #[test]
@@ -2246,11 +2143,48 @@ mod tests {
             assert_eq!(DiplomacyGrid::hit(274 + (col as i32 - 1) * 25, 125 + (row as i32 - 1) * 25, 16), Some(id));
         }
         grid.toggle(1260);
-        tab.game.save(&mut h, grid);
+        tab.model.lock().diplomacy = grid;
+        tab.save_options(&mut h);
         let pairs: Vec<_> = h.log.iter().filter(|e| e.0 == EE_SCREENS_SEPL_OP_SET_STANCE).map(|e| e.2).collect();
         assert_eq!(pairs.len(), 12);
         assert!(pairs.contains(&[2, 3, 0, 0]) && pairs.contains(&[3, 2, 0, 0]));
         assert!(pairs.contains(&[1, 2, 1, 0]) && pairs.contains(&[2, 1, 1, 0]));
+    }
+
+    #[test]
+    fn game_options_save_the_world_and_mirrored_game_settings() {
+        let (mut h, tab, index) = made();
+        {
+            let options = &mut tab.model.lock().game_options;
+            assert_eq!(options.control_at(index - 13), Some(0x15f));
+            assert_eq!(options.control_at(index - 1), Some(0x17c));
+            assert_eq!(options.control_at(index), None);
+            options.population.set(301);
+            assert_eq!(options.per_player(2), 150);
+            assert_eq!(options.per_player(0), 0);
+            options.wonders.set(9);
+            options.checks = [true, false, true, false, true];
+        }
+        h.log.clear();
+        tab.save_options(&mut h);
+        let writes: std::collections::BTreeMap<_, _> =
+            h.log.iter().filter(|e| e.0 == EE_SCREENS_SEPL_OP_WORLD_SET).map(|e| (e.2[0], e.2[1])).collect();
+        for (key, value) in [
+            (EE_SCREENS_SEPL_WORLD_POPULATION, 301),
+            (EE_SCREENS_SEPL_WORLD_OPT_UNIT_LIMIT, 301),
+            (EE_SCREENS_SEPL_WORLD_WONDERS, 6),
+            (EE_SCREENS_SEPL_WORLD_OPT_WONDERS, 6),
+            (EE_SCREENS_SEPL_WORLD_VICTORY, 1),
+            (EE_SCREENS_SEPL_WORLD_OPT_VICTORY, 1),
+            (EE_SCREENS_SEPL_WORLD_TEAMS, 0),
+            (EE_SCREENS_SEPL_WORLD_OPT_TEAMS, 0),
+            (EE_SCREENS_SEPL_WORLD_CHEATS, 1),
+            (EE_SCREENS_SEPL_WORLD_OPT_CHEATS, 1),
+            (EE_SCREENS_SEPL_WORLD_IMPROVEMENTS, 0),
+            (EE_SCREENS_SEPL_WORLD_CARBON, 1),
+        ] {
+            assert_eq!(writes[&key], value);
+        }
     }
 
     #[test]
@@ -2260,7 +2194,7 @@ mod tests {
         p.destroy(&mut h);
         let mut deleted: Vec<usize> =
             h.log.iter().filter(|e| e.0 == EE_SCREENS_SEPL_OP_DELETE).map(|e| e.1[0]).collect();
-        assert_eq!(deleted[0], p.game.unit_limit_label);
+        assert_eq!(deleted[0], p.tech_list);
         let n = deleted.len();
         deleted.sort_unstable();
         deleted.dedup();
