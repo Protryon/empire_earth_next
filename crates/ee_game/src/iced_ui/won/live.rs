@@ -232,6 +232,7 @@ impl won_internet::WonInternetHost for LiveWonInternetHost {
         ee_won_lobby::lanview::internet_players()
             .into_iter()
             .map(|c| won_internet::WonPlayerRow {
+                options: c.options,
                 id: c.id.0,
                 name: c.name,
                 is_friend: c.friend,
@@ -458,6 +459,11 @@ pub(in super::super) fn dispatch_won_internet_action(action: won_internet::Actio
         won_internet::Action::JoinRoom { room_id, room_name } => {
             ee_won_lobby::lanview::internet_join_room(room_id, &room_name)
         }
+        won_internet::Action::PlayerMenu { target, command } => ee_won_lobby::lanview::internet_player_action(
+            ee_won_lobby::lanview::ClientId(target.id),
+            &target.name,
+            ee_won_lobby::lanview::InternetPlayerAction::Menu { user_id: target.user_id, command },
+        ),
         won_internet::Action::Friend(action) => ee_won_lobby::lanview::internet_friend_action(action),
         won_internet::Action::AddFriend { player_id, player_name } => ee_won_lobby::lanview::internet_player_action(
             ee_won_lobby::lanview::ClientId(player_id),
