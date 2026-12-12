@@ -185,31 +185,24 @@ pub fn update<H: PortraitHost + ?Sized>(h: &mut H) {
             }
             let r = read_rect(h, EE_SCREENS_PT_OP_RECT, 0);
             let (width, height) = (r[2] - r[0], r[3] - r[1]);
-            if s.second && s.first {
+            if s.first {
                 let research = h.op(EE_SCREENS_PT_OP_RESEARCH, unit, 0, &mut []);
                 let node = h.op(EE_SCREENS_PT_OP_NODE, research, 0, &mut []);
-                let total = total_time(h, node);
-                let (left, top) = (r[0], r[1]);
-                let bottom = height * 0.5 + top + 1.0;
-                let right = width * (total.wrapping_sub(production) as f32 / total as f32) + left;
-                h.op(EE_SCREENS_PT_OP_SET_BAR, BAR_FIRST, 0, &mut [left, top, right, bottom]);
-                let maximum = improvement_time(h, unit, improvement);
-                let progress = f32::from_bits(h.op(EE_SCREENS_PT_OP_PROGRESS, unit, 0, &mut []) as u32);
-                let right = (maximum - progress) / maximum * width + r[0] + 1.0;
-                h.op(EE_SCREENS_PT_OP_SET_BAR, BAR_SECOND, 0, &mut [r[0], height * 0.5 + r[1], right, r[3] + 1.0]);
-            } else if s.second {
-                let maximum = improvement_time(h, unit, improvement);
-                let progress = f32::from_bits(h.op(EE_SCREENS_PT_OP_PROGRESS, unit, 0, &mut []) as u32);
-                let right = (maximum - progress) / maximum * width + r[0] + 1.0;
-                h.op(EE_SCREENS_PT_OP_SET_BAR, BAR_SECOND, 0, &mut [r[0], r[1], right, r[3] + 1.0]);
-            } else if s.first {
-                let research = h.op(EE_SCREENS_PT_OP_RESEARCH, unit, 0, &mut []);
-                let node = h.op(EE_SCREENS_PT_OP_NODE, research, 0, &mut []);
+                // Production can outlive the current research node. Its absence must not
+                // prevent the independent improvement timer from updating.
                 if node != 0 {
                     let total = total_time(h, node);
                     let right = width * (total.wrapping_sub(production) as f32 / total as f32) + r[0];
-                    h.op(EE_SCREENS_PT_OP_SET_BAR, BAR_FIRST, 0, &mut [r[0], r[1], right, height + r[1]]);
+                    let bottom = if s.second { height * 0.5 + r[1] + 1.0 } else { height + r[1] };
+                    h.op(EE_SCREENS_PT_OP_SET_BAR, BAR_FIRST, 0, &mut [r[0], r[1], right, bottom]);
                 }
+            }
+            if s.second {
+                let maximum = improvement_time(h, unit, improvement);
+                let progress = f32::from_bits(h.op(EE_SCREENS_PT_OP_PROGRESS, unit, 0, &mut []) as u32);
+                let right = (maximum - progress) / maximum * width + r[0] + 1.0;
+                let top = if s.first { height * 0.5 + r[1] } else { r[1] };
+                h.op(EE_SCREENS_PT_OP_SET_BAR, BAR_SECOND, 0, &mut [r[0], top, right, r[3] + 1.0]);
             }
         }
         s.level = h.op(EE_SCREENS_PT_OP_TOTAL_COST, unit, 0, &mut []) as u32;
@@ -347,3 +340,35 @@ pub fn mouse_down<H: PortraitHost + ?Sized>(h: &mut H) -> i64 {
 
 #[cfg(test)]
 mod golden;
+
+#[test]
+fn missing_research_node_still_updates_the_improvement_bar() {
+    struct Host(Option<[f32; 4]>);
+    impl PortraitHost for Host {
+        fn op(&mut self, op: u32, a: i64, _: i64, f: &mut [f32]) -> i64 {
+            match op {
+                EE_SCREENS_PT_OP_COMPLEX | EE_SCREENS_PT_OP_LOCAL => 1,
+                EE_SCREENS_PT_OP_PRODUCTION => 10,
+                EE_SCREENS_PT_OP_RESEARCHED => 3,
+                EE_SCREENS_PT_OP_RESEARCH => TECH_NONE,
+                EE_SCREENS_PT_OP_NODE => 0,
+                EE_SCREENS_PT_OP_SCALE | EE_SCREENS_PT_OP_BUILD_TIME => panic!("missing node lookup"),
+                EE_SCREENS_PT_OP_IMPROVEMENT_TIME => 40,
+                EE_SCREENS_PT_OP_PROGRESS => 10.0f32.to_bits() as i64,
+                EE_SCREENS_PT_OP_RECT => {
+                    f.copy_from_slice(&[0.0, 0.0, 80.0, 80.0]);
+                    0
+                }
+                EE_SCREENS_PT_OP_SET_BAR => {
+                    assert_eq!(a, BAR_SECOND);
+                    self.0 = Some([f[0], f[1], f[2], f[3]]);
+                    0
+                }
+                _ => 0,
+            }
+        }
+    }
+    let mut host = Host(None);
+    update(&mut host);
+    assert_eq!(host.0, Some([0.0, 40.0, 61.0, 81.0]));
+}
