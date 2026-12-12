@@ -23,8 +23,10 @@ pub type Cpp = *mut c_void;
 /// `CopyData()`.
 pub const EE_SCREENS_SV_COPY_DATA: u32 = 0;
 /// `DrawPolygons()`.
+#[cfg(test)]
 pub const EE_SCREENS_SV_DRAW_POLYGONS: u32 = 1;
 /// `DrawTextA()`.
+#[cfg(test)]
 pub const EE_SCREENS_SV_DRAW_TEXT: u32 = 2;
 /// `MouseLButtonDown()`.
 pub const EE_SCREENS_SV_MOUSE_L_DOWN: u32 = 3;

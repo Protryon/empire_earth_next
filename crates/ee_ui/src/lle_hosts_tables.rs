@@ -310,8 +310,6 @@ tables! {
     part {
         DeletePart => x crate::lle_make::delete_part,
         PartCopyData => x chains::part_copy_data,
-        PartDrawPolygons => x chains::part_draw_polygons,
-        PartDrawText => x chains::part_draw_text,
         PartRect => x chains::obj_part_rect,
         PartMouseDown => x chains::part_mouse_down,
         PartMouseUp => x chains::part_mouse_up,

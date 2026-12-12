@@ -1111,10 +1111,6 @@ ops! {
     part_tabable => |o, a, b, f| bl(slot_of(p(a), Vs::GetTabable, 0, 0, &NO_F));
     /// `((UIControl*)a)->CopyData()`.
     part_copy_data => |o, a, b, f| vl(p(a), Vs::CopyData);
-    /// `((UIControl*)a)->DrawPolygons()`.
-    part_draw_polygons => |o, a, b, f| vl(p(a), Vs::DrawPolygons);
-    /// `((UIControl*)a)->DrawTextA()`.
-    part_draw_text => |o, a, b, f| vl(p(a), Vs::DrawText);
     /// `((UIControl*)a)->SetLocation(point f)`.
     part_set_location => |o, a, b, f| { slot_of(p(a), Vs::SetLocation, 0, 0, &f4(f)); 0 };
     /// `((UIControl*)a)->TabbedFrom()`.

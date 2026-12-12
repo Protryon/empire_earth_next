@@ -263,10 +263,6 @@ pub enum EeUiControlSlot {
     GetHelpString = 21,
     /// `CopyData()`.
     CopyData = 22,
-    /// `DrawPolygons()`.
-    DrawPolygons = 23,
-    /// `DrawTextA()`.
-    DrawText = 24,
 }
 
 /// The game's kinds' overrides (ee_game registers them at start: ee_ui cannot depend on ee_game): `(kind, the C++

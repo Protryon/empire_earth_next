@@ -130,19 +130,12 @@ unsafe fn toolkit(k: K, r: *mut EeUiControlFields, slot: S, a: isize, b: isize, 
                 S::SetLocation => ee_ui_control_call(r, C::SetLocation, 0, 0, f),
                 S::GetHelpString => ee_ui_control_call(r, C::HelpString, a, 0, f),
                 S::CopyData => ee_ui_control_call(r, C::CopyData, 0, 0, f),
-                S::DrawPolygons => ee_ui_control_call(r, C::DrawPolygons, 0, 0, f),
-                S::DrawText => {
-                    (*r).mDrawCount = (*r).mDrawCount.wrapping_sub(1);
-                    0
-                }
                 _ => 0,
             }),
             K::Button | K::BlinkingButton | K::CheckBox | K::RadioButton | K::TriStateCheckBox => {
                 let o = direct::get_ref::<EeUiButton>(Kind::Button, cpp)?;
                 let call = match (k, slot) {
                     (K::Button, S::CopyData) => B::VirtCopyData,
-                    (K::Button, S::DrawPolygons) => B::VirtDrawPolygons,
-                    (K::Button, S::DrawText) => B::DrawText,
                     (K::Button, S::SetLocation) => B::SetLocation,
                     (K::Button, S::UpdateKeyboard) => B::VirtUpdateKeyboard,
                     (K::Button, S::ButtonDown) => B::VirtButtonDown,
@@ -158,8 +151,6 @@ unsafe fn toolkit(k: K, r: *mut EeUiControlFields, slot: S, a: isize, b: isize, 
                     (K::Button, S::TabbedFrom) => B::TabbedFrom,
                     (K::BlinkingButton, S::CopyData) => B::BlinkCopyData,
                     (K::CheckBox, S::CopyData) => B::CheckCopyData,
-                    (K::CheckBox, S::DrawPolygons) => B::CheckDrawPolygons,
-                    (K::CheckBox, S::DrawText) => B::CheckDrawText,
                     (K::CheckBox, S::SetLocation) => B::CheckSetLocation,
                     (K::CheckBox, S::ButtonUp) => B::CheckButtonUp,
                     (K::CheckBox, S::ButtonDown) => B::CheckButtonDown,
@@ -168,15 +159,11 @@ unsafe fn toolkit(k: K, r: *mut EeUiControlFields, slot: S, a: isize, b: isize, 
                     (K::CheckBox, S::MouseMove) => B::CheckMouseMove,
                     (K::CheckBox, S::MouseRButtonDown | S::MouseRButtonUp) => return zero(),
                     (K::RadioButton, S::CopyData) => B::RadioCopyData,
-                    (K::RadioButton, S::DrawPolygons) => B::RadioDrawPolygons,
-                    (K::RadioButton, S::DrawText) => B::RadioDrawText,
                     (K::RadioButton, S::GetTabable) => B::RadioTabable,
                     (K::RadioButton, S::SetLocation) => B::RadioSetLocation,
                     (K::RadioButton, S::ButtonUp) => B::RadioButtonUp,
                     (K::RadioButton, S::MouseLButtonDown) => B::RadioMouseLButtonDown,
                     (K::TriStateCheckBox, S::CopyData) => B::TriCopyData,
-                    (K::TriStateCheckBox, S::DrawPolygons) => B::TriDrawPolygons,
-                    (K::TriStateCheckBox, S::DrawText) => B::TriDrawText,
                     (K::TriStateCheckBox, S::SetLocation) => B::TriSetLocation,
                     (K::TriStateCheckBox, S::ButtonUp) => B::TriButtonUp,
                     _ => return None,
@@ -187,8 +174,6 @@ unsafe fn toolkit(k: K, r: *mut EeUiControlFields, slot: S, a: isize, b: isize, 
                 let o = direct::get_ref::<EeUiCombo>(Kind::Combo, cpp)?;
                 let (call, a, b) = match slot {
                     S::CopyData => (Cb::CopyData, 0, 0),
-                    S::DrawPolygons => (Cb::DrawPolygons, 0, 0),
-                    S::DrawText => (Cb::DrawText, 0, 0),
                     S::SetLocation => (Cb::SetLocation, 0, 0),
                     S::UpdateKeyboard => (Cb::UpdateKeyboard, 0, 0),
                     S::UpdateTranslatedKey => (Cb::UpdateTranslatedKey, a, b),
@@ -206,8 +191,6 @@ unsafe fn toolkit(k: K, r: *mut EeUiControlFields, slot: S, a: isize, b: isize, 
                 let o = direct::get_ref::<EeUiEdit>(Kind::Edit, cpp)?;
                 let (call, a, b) = match slot {
                     S::CopyData => (E::CopyData, 0, 0),
-                    S::DrawPolygons => (E::DrawPolygons, 0, 0),
-                    S::DrawText => (E::DrawText, 0, 0),
                     S::SetLocation => (E::SetLocation, 0, 0),
                     S::UpdateKeyboard => (E::UpdateKeyboard, 0, 0),
                     S::UpdateTranslatedKey => (E::UpdateTranslatedKey, a, b),
@@ -233,8 +216,6 @@ unsafe fn toolkit(k: K, r: *mut EeUiControlFields, slot: S, a: isize, b: isize, 
                 let o = direct::get_ref::<EeUiLabel>(Kind::Label, cpp)?;
                 let call = match slot {
                     S::CopyData => L::CopyData,
-                    S::DrawPolygons => L::DrawPolygons,
-                    S::DrawText => L::DrawText,
                     S::SetLocation => L::SetLocation,
                     S::MouseLButtonDown => L::MouseLButtonDown,
                     S::MouseLButtonUp => L::MouseLButtonUp,
@@ -251,7 +232,6 @@ unsafe fn toolkit(k: K, r: *mut EeUiControlFields, slot: S, a: isize, b: isize, 
                 let o = direct::get_ref::<EeUiSlider>(Kind::Slider, cpp)?;
                 let call = match slot {
                     S::CopyData => Sl::CopyData,
-                    S::DrawPolygons => Sl::DrawPolygons,
                     S::SetLocation => Sl::SetLocation,
                     S::ButtonUp => Sl::ButtonUp,
                     S::MouseLButtonDown => Sl::MouseLButtonDown,
@@ -272,8 +252,6 @@ unsafe fn toolkit(k: K, r: *mut EeUiControlFields, slot: S, a: isize, b: isize, 
                 let o = direct::get_ref::<EeUiStatusBar>(Kind::StatusBar, cpp)?;
                 let call = match slot {
                     S::CopyData => St::CopyData,
-                    S::DrawPolygons => St::DrawPolygons,
-                    S::DrawText => St::DrawText,
                     S::SetLocation => St::SetLocation,
                     S::GetTabable
                     | S::UpdateKeyboard
@@ -292,8 +270,6 @@ unsafe fn toolkit(k: K, r: *mut EeUiControlFields, slot: S, a: isize, b: isize, 
                 let o = direct::get_ref::<EeUiScrollBar>(Kind::ScrollBar, cpp)?;
                 let call = match slot {
                     S::CopyData => Sb::CopyData,
-                    S::DrawPolygons => Sb::DrawPolygons,
-                    S::DrawText => Sb::DrawText,
                     S::SetLocation => Sb::SetLocation,
                     S::MouseLButtonDown => Sb::MouseLButtonDown,
                     S::MouseLButtonUp => Sb::MouseLButtonUp,
@@ -315,8 +291,6 @@ unsafe fn toolkit(k: K, r: *mut EeUiControlFields, slot: S, a: isize, b: isize, 
                 }
                 let call = match slot {
                     S::CopyData => Bm::CopyData,
-                    S::DrawPolygons => Bm::DrawPolygons,
-                    S::DrawText => Bm::DrawText,
                     S::UpdateKeyboard
                     | S::MouseLButtonDown
                     | S::MouseLButtonUp
@@ -334,8 +308,6 @@ unsafe fn toolkit(k: K, r: *mut EeUiControlFields, slot: S, a: isize, b: isize, 
                 let virt = |s: Lv, a: isize, b: isize| Some(ee_ui_list_virtual(&o, s, a, b, 0, f));
                 let call = match slot {
                     S::CopyData => return virt(Lv::CopyData, 0, 0),
-                    S::DrawPolygons => return virt(Lv::DrawPolygons, 0, 0),
-                    S::DrawText => return virt(Lv::DrawText, 0, 0),
                     S::GetTabable => return virt(Lv::Tabable, 0, 0),
                     S::UpdateTranslatedKey => return virt(Lv::TranslatedKey, a, b),
                     S::ButtonUp => return virt(Lv::ButtonUp, 0, 0),

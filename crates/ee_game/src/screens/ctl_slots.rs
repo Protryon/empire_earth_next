@@ -87,8 +87,6 @@ fn shell(k: K, ctl: *mut c_void, s: S, a: isize, f: *mut f32) -> Option<isize> {
         S::UpdateKeyboard => EE_SCREENS_SV_UPDATE_KEYBOARD,
         S::GetHelpString => EE_SCREENS_SV_HELP_STRING,
         S::CopyData => EE_SCREENS_SV_COPY_DATA,
-        S::DrawPolygons => EE_SCREENS_SV_DRAW_POLYGONS,
-        S::DrawText => EE_SCREENS_SV_DRAW_TEXT,
         // the button shells' three (the string list's ButtonUp is its list kind's, list_kinds.rs)
         S::ButtonDown | S::ButtonUp | S::MouseOver if matches!(k, K::ShellButton | K::ShellRadio | K::ShellCheck) => {
             match s {
@@ -125,7 +123,6 @@ fn rust_control(k: K, r: *mut EeUiControlFields, ctl: *mut c_void, s: S, a: isiz
     let rk = rc_kind(k);
     let which = match s {
         S::CopyData => EE_SCREENS_RCV_COPY_DATA,
-        S::DrawPolygons => EE_SCREENS_RCV_DRAW_POLYGONS,
         S::GetHelpString => EE_SCREENS_RCV_HELP_STRING,
         S::GetTabable => EE_SCREENS_RCV_GET_TABABLE,
         S::MouseLButtonDown => EE_SCREENS_RCV_MOUSE_L_DOWN,
@@ -275,8 +272,6 @@ fn sv_slot(v: u32) -> Option<S> {
         EE_SCREENS_SV_UPDATE_KEYBOARD => S::UpdateKeyboard,
         EE_SCREENS_SV_HELP_STRING => S::GetHelpString,
         EE_SCREENS_SV_COPY_DATA => S::CopyData,
-        EE_SCREENS_SV_DRAW_POLYGONS => S::DrawPolygons,
-        EE_SCREENS_SV_DRAW_TEXT => S::DrawText,
         EE_SCREENS_SV_BUTTON_DOWN => S::ButtonDown,
         EE_SCREENS_SV_BUTTON_UP => S::ButtonUp,
         EE_SCREENS_SV_MOUSE_OVER => S::MouseOver,
