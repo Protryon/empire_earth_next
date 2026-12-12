@@ -117,13 +117,13 @@ pub const CTL_INSTR_HINTS_LABEL: u32 = 0x456;
 pub const CTL_INSTR_HINTS: u32 = 0x457;
 /// The History box: it reuses the hints box's id (as the original), so it is named here as the second control of
 /// that id (the bridge resolves it); the hints box is the first.
-pub const CTL_INSTR_HISTORY: u32 = 0x1_0000 | CTL_INSTR_HINTS;
+pub const CTL_INSTR_HISTORY: u32 = crate::screens::editor_instructions::HISTORY;
 /// The Instructions tab's text boxes: Enter runs the box's own Enter (the `///` text lookup's screen event).
 pub const INSTR_TEXT_BOXES: [u32; 3] = [CTL_INSTR_TEXT, CTL_INSTR_HINTS, CTL_INSTR_HISTORY];
 pub const CTL_INSTR_IMPORT: u32 = 0x458;
 pub const CTL_INSTR_EXPORT: u32 = 0x459;
 pub const CTL_INSTR_LOCALIZATION_LABEL: u32 = 0x45a;
-pub const CTL_INSTR_LOCALIZATION: u32 = 0x45b;
+pub const CTL_INSTR_LOCALIZATION: u32 = crate::screens::editor_instructions::LOCALIZATION;
 pub const CTL_LOAD_TEXT: u32 = 9;
 pub const CTL_HELP_LABEL: u32 = 0x10;
 pub const CTL_PLAYER_COMBO: u32 = 0x149;

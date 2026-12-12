@@ -135,17 +135,6 @@ fn civ_apply_sets_clears_or_keeps() {
     assert!(!r.run(|x| civ_apply(x, 9, 2)));
 }
 
-#[test]
-fn fill_epochs_replaces_the_lines() {
-    let mut r = Rec::default();
-    r.run(|x| fill_epochs(x, 9, 0));
-    let n = r.names();
-    assert_eq!(n[0], EE_SCREENS_SEPX_LINES_CLEAR);
-    assert_eq!(n[n.len() - 2..], [EE_SCREENS_SEPX_R_COMBO_CLEAR, EE_SCREENS_SEPX_COMBO_APPEND_LINES]);
-    let pushes = n.iter().filter(|&&o| o == EE_SCREENS_SEPX_LINES_PUSH).count();
-    assert_eq!(pushes as i32, ee_sim::tech::tech_ids::ee_tech_epoch_count().max(0));
-}
-
 fn ctl(text: u32, string: u32, number: i32, extra1: i32) -> EeScreensSeplCtl {
     let mut c = EeScreensSeplCtl::new(0, 0, 0.0, 0.0, 0.0, 0.0);
     c.text = text;

@@ -4,15 +4,13 @@
 //! redrawn), the toolbar's quick load and quick save (`EESEEQuickLoad`, `EESEEQuickSave`: the editor's shared quick
 //! save/load action, referenced while the event lives, shown loaded or saved through a quick save action); and the
 //! trigger screens' controls' events (`EESEESliderChange`: the slider's value times a scale plus an offset printed
-//! into a label through the host's `sprintf` of the event's format; `EESEECheckDisplay`: controls shown while a check
-//! box is checked; `EESEEUseObjectArea`: a scenario combo box refilled with the areas or the objects as the area
+//! into a label through the host's `sprintf` of the event's format; `EESEEUseObjectArea`: a scenario combo box refilled with the areas or the objects as the area
 //! radio or another was checked, its first line picked); and the effect editors' own events
 //! (`EESETSETCAMGModifyObject`: an object moved into or out of a military group by the list clicked;
 //! `EESETSETMSDCameraScrollChange`: the dialogue's camera scroll speed shown; `EESETSETSAAAttributeChange`: the AI
 //! attribute's ranges shown; `EESEEUseAreaObject`, `EESEEMoveAreaObject`, `EESEEFaceAreaObject`: the form's location
 //! combo box refilled with the areas or the objects by the radio checked); and the editor tabs' own (`EEUIFSEEMapType`:
-//! the elevation boxes shown while an elevation file is picked;
-//! `EESEEChangeStartEpoch`: a player row's end epochs refilled from the start epoch on, keeping the end epoch).
+//! the elevation boxes shown while an elevation file is picked).
 
 // ---- the kinds (`EESEERust`'s constructor)
 
@@ -26,8 +24,6 @@ pub const EE_SCREENS_SEE_QUICK_LOAD: u32 = 3;
 pub const EE_SCREENS_SEE_QUICK_SAVE: u32 = 4;
 /// `EESEESliderChange` (its label, format, scale and offset: `ee_screens_see_slider`).
 pub const EE_SCREENS_SEE_SLIDER_CHANGE: u32 = 5;
-/// `EESEECheckDisplay` (its controls: `ee_screens_see_push_control`).
-pub const EE_SCREENS_SEE_CHECK_DISPLAY: u32 = 6;
 /// `EESEEUseObjectArea` (its label, combo box and area control: `ee_screens_see_object_area`).
 pub const EE_SCREENS_SEE_USE_OBJECT_AREA: u32 = 7;
 /// `EESETSETCAMGModifyObject` (the effect types `EeScreensSeEffects`, the effect controls: `ee_screens_see_objects`).
@@ -44,8 +40,6 @@ pub const EE_SCREENS_SEE_FACE_AREA_OBJECT: u32 = 12;
 /// `EEUIFSEEMapType` (object: the map tab, `EEUIFSEMap`).
 #[cfg(test)]
 pub const EE_SCREENS_SEE_MAP_TYPE: u32 = 13;
-/// `EESEEChangeStartEpoch` (object: the row's end epoch combo box).
-pub const EE_SCREENS_SEE_START_EPOCH: u32 = 15;
 /// `EEUIETerrainTypeChange` (object: the terrain tab's group, `EeScreensSeGroup`): the tab's type change.
 #[cfg(test)]
 pub const EE_SCREENS_SEE_TERRAIN_TYPE: u32 = 4000;
@@ -81,8 +75,6 @@ pub const EE_SCREENS_SEE_OP_RANGE: u32 = 10;
 /// The label p's text set to the value f0 printed by the NUL-terminated format q (`sprintf` into a `UWideString`,
 /// the float passed as a double as through the original's `...`).
 pub const EE_SCREENS_SEE_OP_SLIDER_TEXT: u32 = 11;
-/// The control p's display mode set to i0.
-pub const EE_SCREENS_SEE_OP_SET_DISPLAY: u32 = 12;
 /// The scenario combo box p refilled with the areas (i0 != 0) or the objects, the label q titled
 /// (`FillScenarioComboBox`).
 pub const EE_SCREENS_SEE_OP_FILL_SCENARIO: u32 = 13;
@@ -108,14 +100,7 @@ pub const EE_SCREENS_SEE_OP_FILL_AREA_OBJECT: u32 = 22;
 /// The map tab p's elevation boxes shown (i0 != 0) or hidden (`ShowElevationControls`).
 #[cfg(test)]
 pub const EE_SCREENS_SEE_OP_MAP_ELEVATION: u32 = 23;
-/// -> the epoch count (`EEEpochCount`).
-pub const EE_SCREENS_SEE_OP_EPOCH_COUNT: u32 = 25;
-/// -> the combo box p's line count.
-pub const EE_SCREENS_SEE_OP_LINE_COUNT: u32 = 26;
-/// The combo box p emptied and given the epochs' titles from i0 on (one `AppendStringArray`).
-pub const EE_SCREENS_SEE_OP_FILL_EPOCHS: u32 = 27;
-/// `ee_screenscpp_seex`'s statement for the host's last ops (round 6): whether the editor's form exists (with
-/// `EE_SCREENS_SEEX_EPOCH_COUNT`, editor_tabsx.rs).
+/// Whether the editor form exists.
 pub const EE_SCREENS_SEEX_HAS_EDITOR: u32 = 4000;
 /// The terrain tab of the group p told of its list q's change i0 (`EE_SCREENS_SETN_TYPE_CHANGE` or
 /// `EE_SCREENS_SETN_COLOR_CHANGE`; `ee_screens_setn_call`, Rust).
@@ -171,9 +156,6 @@ pub enum SeeKind {
         scale: f32,
         offset: f32,
     },
-    CheckDisplay {
-        controls: Vec<usize>,
-    },
     /// `area`: the control whose check means areas (compared with the event's entity)
     UseObjectArea {
         label: usize,
@@ -200,9 +182,6 @@ pub enum SeeKind {
     MapType {
         map: usize,
     },
-    StartEpoch {
-        end_combo: usize,
-    },
     /// the form's label and combo box ids and the id of the radio that means areas
     AreaObject {
         label_id: i32,
@@ -218,11 +197,6 @@ pub enum SeeKind {
     /// the trigger-only save (Ctrl+S, once `EEUIESaveScenarioTriggersOnly`): run by the editor form's host
     /// (`editor_form.rs`), not by `process_in`
     SaveTriggersOnly,
-    /// the instructions screen's trigger text export or import button (`editor_selt.rs`): run by the adapter
-    /// (`ee_screens_see_process`), not by `process_in`
-    Text {
-        import: bool,
-    },
 }
 
 impl SeeKind {
@@ -235,7 +209,6 @@ impl SeeKind {
             EE_SCREENS_SEE_SLIDER_CHANGE => {
                 SeeKind::SliderChange { label: 0, format: vec![0], scale: 0.0, offset: 0.0 }
             }
-            EE_SCREENS_SEE_CHECK_DISPLAY => SeeKind::CheckDisplay { controls: Vec::new() },
             EE_SCREENS_SEE_USE_OBJECT_AREA => SeeKind::UseObjectArea { label: 0, combo: 0, area: 0 },
             EE_SCREENS_SEE_CAMG_MODIFY_OBJECT => SeeKind::CamgModifyObject { ty: 0, first: 0, second: 0 },
             EE_SCREENS_SEE_MSD_CAMERA_SCROLL => SeeKind::MsdCameraScroll { ty: 0, controls: 0 },
@@ -244,7 +217,6 @@ impl SeeKind {
             EE_SCREENS_SEE_FACE_AREA_OBJECT => SeeKind::AreaObject { label_id: 0x96e, combo_id: 0x99f, area_id: 0x98a },
             #[cfg(test)]
             EE_SCREENS_SEE_MAP_TYPE => SeeKind::MapType { map: object },
-            EE_SCREENS_SEE_START_EPOCH => SeeKind::StartEpoch { end_combo: object },
             #[cfg(test)]
             EE_SCREENS_SEE_TERRAIN_TYPE => SeeKind::TerrainChange {
                 group: object,
@@ -256,8 +228,6 @@ impl SeeKind {
                 what: crate::screens::editor_terrain::EE_SCREENS_SETN_COLOR_CHANGE,
             },
             crate::screens::editor_form::EE_SCREENS_SEE_SAVE_TRIGGERS_ONLY => SeeKind::SaveTriggersOnly,
-            crate::screens::editor_selt::EE_SCREENS_SEE_TEXT_EXPORT => SeeKind::Text { import: false },
-            crate::screens::editor_selt::EE_SCREENS_SEE_TEXT_IMPORT => SeeKind::Text { import: true },
             EE_SCREENS_SEE_QUICK_LOAD | EE_SCREENS_SEE_QUICK_SAVE => {
                 call(h, EE_SCREENS_SEE_OP_REFERENCE, object, [0; 2], [0.0; 4]);
                 if kind == EE_SCREENS_SEE_QUICK_LOAD {
@@ -285,13 +255,6 @@ impl SeeKind {
             *format = to_format.iter().copied().take_while(|&b| b != 0).chain(core::iter::once(0)).collect();
             *scale = to_scale;
             *offset = to_offset;
-        }
-    }
-
-    /// A control shown and hidden with the check box (the original's `mControls.push_back`).
-    pub fn push_control(&mut self, control: usize) {
-        if let SeeKind::CheckDisplay { controls } = self {
-            controls.push(control);
         }
     }
 
@@ -368,13 +331,6 @@ impl SeeKind {
                 call2(h, EE_SCREENS_SEE_OP_SLIDER_TEXT, *label, text, [0; 2], [value, 0.0, 0.0, 0.0]);
                 0
             }
-            SeeKind::CheckDisplay { controls } => {
-                let mode = i32::from(call(h, EE_SCREENS_SEE_OP_CHECKED, entity, [0; 2], [0.0; 4]) != 0);
-                for &control in controls {
-                    call(h, EE_SCREENS_SEE_OP_SET_DISPLAY, control, [mode, 0], [0.0; 4]);
-                }
-                0
-            }
             SeeKind::UseObjectArea { label, combo, area } => {
                 let areas = i32::from(entity == *area);
                 call2(h, EE_SCREENS_SEE_OP_FILL_SCENARIO, *combo, *label, [areas, 0], [0.0; 4]);
@@ -413,25 +369,6 @@ impl SeeKind {
                 call(h, EE_SCREENS_SEE_OP_MAP_ELEVATION, *map, [i32::from(selection > 0), 0], [0.0; 4]);
                 0
             }
-            SeeKind::StartEpoch { end_combo } => {
-                let start = call(h, EE_SCREENS_SEE_OP_COMBO_SELECTION, entity, [0; 2], [0.0; 4]);
-                if start == -1 {
-                    return 0;
-                }
-                let end = call(h, EE_SCREENS_SEE_OP_COMBO_SELECTION, *end_combo, [0; 2], [0.0; 4]);
-                if end == -1 {
-                    return 0;
-                }
-                // the end epoch's index in all the epochs (the list starts at the old start epoch); unsigned
-                let count = call(h, EE_SCREENS_SEE_OP_EPOCH_COUNT, 0, [0; 2], [0.0; 4]) as u32;
-                let lines = call(h, EE_SCREENS_SEE_OP_LINE_COUNT, *end_combo, [0; 2], [0.0; 4]) as u32;
-                let (start, end) = (start as u32, (end as u32).wrapping_add(count.wrapping_sub(lines)));
-                call(h, EE_SCREENS_SEE_OP_FILL_EPOCHS, *end_combo, [start as i32, 0], [0.0; 4]);
-                // the original: `start <= end ? end - start : 0`
-                let pick = end.saturating_sub(start);
-                call(h, EE_SCREENS_SEE_OP_SET_SELECTION, *end_combo, [pick as i32, 0], [0.0; 4]);
-                0
-            }
             SeeKind::AreaObject { label_id, combo_id, area_id } => {
                 let areas = call(h, EE_SCREENS_SEE_OP_ENTITY_ID, entity, [0; 2], [0.0; 4]) as u32 == *area_id;
                 call3(
@@ -449,7 +386,7 @@ impl SeeKind {
                 0
             }
             // the editor form's host runs it (`ee_screens_see_process`)
-            SeeKind::SaveTriggersOnly | SeeKind::Text { .. } => 0,
+            SeeKind::SaveTriggersOnly => 0,
         }
     }
 
@@ -472,8 +409,6 @@ mod tests {
         range: i32,
         id: i32,
         selection: i32,
-        end: i32,
-        lines: i32,
     }
 
     impl SeeHost for Rec {
@@ -482,10 +417,8 @@ mod tests {
             match op {
                 EE_SCREENS_SEE_OP_ENTITY_ID => return self.id,
                 EE_SCREENS_SEE_OP_LIST_SELECTION | EE_SCREENS_SEE_OP_COMBO_SELECTION => {
-                    return if p == 0xe0 { self.end } else { self.selection };
+                    return self.selection;
                 }
-                EE_SCREENS_SEE_OP_EPOCH_COUNT => return 15,
-                EE_SCREENS_SEE_OP_LINE_COUNT => return self.lines,
                 EE_SCREENS_SEE_OP_CAMG_ADD
                 | EE_SCREENS_SEE_OP_CAMG_REMOVE
                 | EE_SCREENS_SEE_OP_FILL_AREA_OBJECT
@@ -518,7 +451,7 @@ mod tests {
     }
 
     fn rec() -> Rec {
-        Rec { log: Vec::new(), checked: false, editor: true, range: 0, id: 0, selection: 0, end: 0, lines: 15 }
+        Rec { log: Vec::new(), checked: false, editor: true, range: 0, id: 0, selection: 0 }
     }
 
     #[test]
@@ -583,27 +516,6 @@ mod tests {
         if let SeeKind::SliderChange { format, .. } = &e {
             assert_eq!(format, b"%2.0f\0");
         }
-    }
-
-    #[test]
-    fn check_display_shows_its_controls_while_checked() {
-        let mut h = rec();
-        let mut e = SeeKind::new(&mut h, EE_SCREENS_SEE_CHECK_DISPLAY, 0).unwrap();
-        e.push_control(0x10);
-        e.push_control(0x20);
-        h.checked = true;
-        e.process(&mut h, 2);
-        h.checked = false;
-        e.process(&mut h, 2);
-        assert_eq!(
-            h.log,
-            [
-                "12 p16 [1, 0] [0.0, 0.0, 0.0, 0.0]",
-                "12 p32 [1, 0] [0.0, 0.0, 0.0, 0.0]",
-                "12 p16 [0, 0] [0.0, 0.0, 0.0, 0.0]",
-                "12 p32 [0, 0] [0.0, 0.0, 0.0, 0.0]"
-            ]
-        );
     }
 
     #[test]
@@ -682,32 +594,6 @@ mod tests {
         }
         let shows: Vec<&str> = h.log.iter().map(|x| &x[..9]).collect();
         assert_eq!(shows, ["23 p64 [0", "23 p64 [1", "23 p64 [1"]);
-    }
-
-    #[test]
-    fn start_epoch_refills_the_end_epochs_keeping_the_end() {
-        let mut h = rec();
-        let e = SeeKind::new(&mut h, EE_SCREENS_SEE_START_EPOCH, 0xe0).unwrap();
-        // all 15 listed, end 14; start 5: 10 lines, end at 9
-        (h.selection, h.end, h.lines) = (5, 14, 15);
-        e.process(&mut h, 1);
-        // 10 listed from 5, end line 3 (epoch 8); start 9: 6 lines, epoch 8 before it: the first
-        (h.selection, h.end, h.lines) = (9, 3, 10);
-        e.process(&mut h, 1);
-        // no start or no end: nothing
-        h.selection = -1;
-        e.process(&mut h, 1);
-        (h.selection, h.end) = (2, -1);
-        e.process(&mut h, 1);
-        assert_eq!(
-            h.log,
-            [
-                "27 p224 [5, 0] [0.0, 0.0, 0.0, 0.0]",
-                "14 p224 [9, 0] [0.0, 0.0, 0.0, 0.0]",
-                "27 p224 [9, 0] [0.0, 0.0, 0.0, 0.0]",
-                "14 p224 [0, 0] [0.0, 0.0, 0.0, 0.0]"
-            ]
-        );
     }
 
     #[test]

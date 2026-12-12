@@ -154,7 +154,7 @@ impl SeplHost for Rec {
         let out = |v: usize| unsafe { *(p[0] as *mut usize) = v };
         match op {
             EE_SCREENS_SEFM_OP_BASICS => {
-                let words = unsafe { core::slice::from_raw_parts_mut(p[0] as *mut usize, 4) };
+                let words = unsafe { core::slice::from_raw_parts_mut(p[0] as *mut usize, 2) };
                 for (k, w) in words.iter_mut().enumerate() {
                     *w = 0x100 + k;
                 }
@@ -231,7 +231,7 @@ fn build_makes_the_controls_in_order() {
     assert_eq!(form.get(EE_SCREENS_SEFM_CURRENT_TAB), 0);
     assert_ne!(form.quick_action.load(Ordering::Relaxed), 0);
     assert_eq!(form.get(EE_SCREENS_SEFM_EDGE_SCROLL), 0x100);
-    assert_eq!(form.get(EE_SCREENS_SEFM_FULL_BACKGROUND), 0x103);
+    assert_eq!(form.get(EE_SCREENS_SEFM_POLL), 0x101);
     assert!(form.snapshot().entity_group_enabled);
     assert!(h.log.last().unwrap().contains("[4, 0, 0, 0]"), "Map tab loaded");
     // eight hot keys and the Ctrl+S save as an EESEERust of kind 17
@@ -339,27 +339,6 @@ fn update_keyboard_keys() {
     let mut h = Rec { keys: vec![(EE_SCREENS_SEFM_KEY_SEMICOLON, 1)], ..Default::default() };
     assert!(!form.update_keyboard(&mut h));
     assert!(h.log.is_empty());
-}
-
-/// `DrawBackground`: the panel clipped to the rectangle (none when it misses the panel), the group drawn after;
-/// the full view's background and its result for the player tab.
-#[test]
-fn draw_background_clips_the_panel() {
-    let form = EditorForm::new(0x50);
-    form.set(EE_SCREENS_SEFM_PANEL_BACKGROUND, 0x600);
-    let mut h = Rec::default();
-    form.draw_background(&mut h, [100.0, 500.0, 300.0, 700.0]);
-    assert!(
-        h.log[0].starts_with("844 0x600,0x50,0x") && h.log[0].ends_with("[0, 0, 0, 0] [100.0, 606.0, 300.0, 700.0]")
-    );
-    assert!(h.log[1].starts_with("821 ") && h.log[1].contains("[2, 0, 0, 0] [100.0, 500.0, 300.0, 700.0]"));
-    h.log.clear();
-    form.draw_background(&mut h, [0.0, 0.0, 100.0, 100.0]);
-    assert_eq!(h.log.len(), 1);
-    form.set(EE_SCREENS_SEFM_CURRENT_TAB, 5);
-    h.log.clear();
-    form.draw_background(&mut h, [0.0, 0.0, 100.0, 100.0]);
-    assert!(h.log[0].starts_with("843 "));
 }
 
 /// `ExitEditor`: the map button checked directly, the load thread asked to test from the editor (Post404) and
@@ -502,4 +481,16 @@ fn editor_model_legacy_slots_round_trip() {
     }
     form.set(u32::MAX, 1);
     assert_eq!(form.get(u32::MAX), 0);
+}
+
+#[test]
+fn editing_instructions_keeps_the_previous_frame_unchanged() {
+    use crate::screens::editor_instructions::HISTORY;
+
+    let form = EditorForm::new(0x50);
+    form.model().instructions_mut().edit(HISTORY, b"Before".to_vec());
+    let frame = form.snapshot();
+    form.model().instructions_mut().edit(HISTORY, b"After".to_vec());
+    assert_eq!(frame.instructions.field(HISTORY), Some(b"Before".as_slice()));
+    assert_eq!(form.snapshot().instructions.field(HISTORY), Some(b"After".as_slice()));
 }

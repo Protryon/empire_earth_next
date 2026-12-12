@@ -245,8 +245,8 @@ fn game_ui(slot: usize) {
         UI_RELOAD_ICONS => {
             let _ = crate::screens::status_box_calls::ffi::ee_screens_sb_reload_icons();
         }
-        UI_MINIMAP_LOAD_MEDIA => crate::screens::mini_map_calls::ffi::ee_screens_mm_load_media(),
-        UI_MINIMAP_UNLOAD_MEDIA => crate::screens::mini_map_calls::ffi::ee_screens_mm_unload_media(),
+        UI_MINIMAP_LOAD_MEDIA => crate::iced_ui::minimap_flare::load(),
+        UI_MINIMAP_UNLOAD_MEDIA => crate::iced_ui::minimap_flare::unload(),
         _ => unreachable!("unexpected game_ui slot {slot}"),
     }
     #[cfg(test)]

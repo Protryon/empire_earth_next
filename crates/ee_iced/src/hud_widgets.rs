@@ -782,6 +782,14 @@ impl iced_wgpu::primitive::Primitive for GpuTexturePrimitive {
     }
 }
 
+/// A signal flare with bounds in normalized minimap coordinates, including any part outside the map.
+#[derive(Clone, Debug, PartialEq)]
+pub struct MinimapFlare {
+    pub image: image::Handle,
+    /// Left, top, width and height.
+    pub bounds: [f32; 4],
+}
+
 /// Minimap widget: black backdrop, minimap texture (CPU `image::Handle` or zero-readback `wgpu::TextureView`),
 /// 4 crisp 1px white camera viewport trapezoid lines clipped to `bounds`, and interactive click/drag handling.
 pub struct HudMinimap<'a, M> {
@@ -790,6 +798,7 @@ pub struct HudMinimap<'a, M> {
     /// Four line segments in normalized `[0..1]` minimap coordinates: `[x0, y0, x1, y1]`.
     camera_lines: [[f32; 4]; 4],
     show_lines: bool,
+    flare: Option<MinimapFlare>,
     width: Length,
     height: Length,
     on_event: Option<Box<dyn Fn(MinimapEvent) -> M + 'a>>,
@@ -802,10 +811,16 @@ impl<'a, M> HudMinimap<'a, M> {
             gpu_texture: None,
             camera_lines,
             show_lines,
+            flare: None,
             width: Length::Fill,
             height: Length::Fill,
             on_event: None,
         }
+    }
+
+    pub fn flare(mut self, flare: Option<MinimapFlare>) -> Self {
+        self.flare = flare;
+        self
     }
 
     /// Binds a shared GPU `wgpu::TextureView` directly for zero-readback rendering under `iced_wgpu`.
@@ -1032,6 +1047,21 @@ impl<M, R: crate::UiRenderer + 'static> Widget<M, iced_core::Theme, R> for HudMi
             if let Some(handle) = &self.image {
                 let picture = image::Image::new(handle.clone()).filter_method(image::FilterMethod::Nearest).snap(false);
                 renderer.draw_image(picture, bounds, clip);
+            }
+        }
+        if let Some(flare) = &self.flare {
+            let [x, y, width, height] = flare.bounds;
+            let rect = Rectangle {
+                x: bounds.x + bounds.width * x,
+                y: bounds.y + bounds.height * y,
+                width: bounds.width * width,
+                height: bounds.height * height,
+            };
+            // Keep the overlay separate from the cached texture. Off-map portions are clipped, never stretched.
+            if let Some(visible) = rect.intersection(&clip) {
+                renderer.with_layer(clip, |renderer| {
+                    renderer.draw_image(image::Image::new(flare.image.clone()).snap(false), rect, visible);
+                });
             }
         }
         if self.show_lines {

@@ -10,8 +10,7 @@ use crate::screens::editor_elevation::*;
 use crate::screens::editor_elevation_ffi::*;
 use crate::screens::editor_form::*;
 use crate::screens::editor_groups::*;
-use crate::screens::editor_instructions::*;
-use crate::screens::editor_instructions_ffi::*;
+use crate::screens::editor_instructions_ffi;
 use crate::screens::editor_map::*;
 use crate::screens::editor_map_ffi::*;
 use crate::screens::editor_players_ffi::*;
@@ -27,6 +26,7 @@ pub struct EeScreensSeGroup;
 enum TabObj {
     None,
     Map(Arc<MapTab>),
+    Instructions(super::editor_form::SharedEditorModel),
     Elevation(Arc<ElevationTab>),
     Terrain(Arc<TerrainTab>),
     Raw(usize),
@@ -100,7 +100,7 @@ pub unsafe fn ee_screens_segr_new(
             TAB_UNITS => TabObj::Raw(ee_screens_seun_new(parts, form, index) as usize),
             TAB_TRIGGERS => TabObj::Raw(ee_screens_sets_new(form, index) as usize),
             TAB_PLAYERS => TabObj::Raw(ee_screens_sepl_new(form, index) as usize),
-            TAB_INSTRUCTIONS => TabObj::Raw(ee_screens_sein_new(form, index) as usize),
+            TAB_INSTRUCTIONS => TabObj::Instructions(editor_instructions_ffi::create(form as usize, &mut *index)),
             _ => TabObj::None,
         }
     };
@@ -124,7 +124,6 @@ pub fn ee_screens_segr_free(g: *mut EeScreensSeGroup) -> *mut c_void {
         (TAB_UNITS, TabObj::Raw(p)) => unsafe { ee_screens_seun_free(p as *mut _) },
         (TAB_TRIGGERS, TabObj::Raw(p)) => unsafe { ee_screens_sets_free(p as *mut _) },
         (TAB_PLAYERS, TabObj::Raw(p)) => unsafe { ee_screens_sepl_free(p as *mut _) },
-        (TAB_INSTRUCTIONS, TabObj::Raw(p)) => unsafe { ee_screens_sein_free(p as *mut _) },
         _ => {}
     }
     group.parts as *mut c_void
@@ -139,7 +138,9 @@ pub fn ee_screens_segr_tab(g: *const EeScreensSeGroup) -> *mut c_void {
     let guard = group.obj.lock().unwrap_or_else(|e| e.into_inner());
     match &*guard {
         TabObj::None => core::ptr::null_mut(),
-        TabObj::Map(_) | TabObj::Elevation(_) | TabObj::Terrain(_) => (group.tab as usize + 1) as *mut c_void,
+        TabObj::Instructions(_) | TabObj::Map(_) | TabObj::Elevation(_) | TabObj::Terrain(_) => {
+            (group.tab as usize + 1) as *mut c_void
+        }
         TabObj::Raw(p) => *p as *mut c_void,
     }
 }
@@ -177,7 +178,6 @@ pub fn ee_screens_segr_call(g: *const EeScreensSeGroup, slot: i32, x: f32, y: f3
             let what = match slot {
                 EE_SCREENS_SEFM_GROUP_UPDATE => EE_SCREENS_SEUN_UPDATE,
                 EE_SCREENS_SEFM_GROUP_LEAVE => EE_SCREENS_SEUN_LEAVE,
-                EE_SCREENS_SEFM_GROUP_DRAW => EE_SCREENS_SEUN_DRAW,
                 EE_SCREENS_SEFM_GROUP_ENTER => EE_SCREENS_SEUN_ENTER,
                 EE_SCREENS_SEFM_GROUP_MOUSE_MOVE => EE_SCREENS_SEUN_MOUSE_MOVE,
                 _ => EE_SCREENS_SEUN_UPDATE_KEYS,
@@ -188,7 +188,6 @@ pub fn ee_screens_segr_call(g: *const EeScreensSeGroup, slot: i32, x: f32, y: f3
             let what = match slot {
                 EE_SCREENS_SEFM_GROUP_UPDATE => EE_SCREENS_SETS_UPDATE,
                 EE_SCREENS_SEFM_GROUP_LEAVE => EE_SCREENS_SETS_LEAVE,
-                EE_SCREENS_SEFM_GROUP_DRAW => EE_SCREENS_SETS_DRAW,
                 EE_SCREENS_SEFM_GROUP_DISABLE => EE_SCREENS_SETS_DISABLE,
                 EE_SCREENS_SEFM_GROUP_LOAD => EE_SCREENS_SETS_SHOW_SELECTION,
                 EE_SCREENS_SEFM_GROUP_ENTER => EE_SCREENS_SETS_ENTER,
@@ -208,15 +207,7 @@ pub fn ee_screens_segr_call(g: *const EeScreensSeGroup, slot: i32, x: f32, y: f3
             };
             unsafe { ee_screens_sepl_call(raw as *const _, what, 0, 0) };
         }
-        (TAB_INSTRUCTIONS, TabObj::Raw(raw)) if raw != 0 => {
-            let what = match slot {
-                EE_SCREENS_SEFM_GROUP_LOAD => EE_SCREENS_SEIN_LOAD,
-                EE_SCREENS_SEFM_GROUP_ENTER => EE_SCREENS_SEIN_ENTER,
-                // (Leave is Store)
-                _ => EE_SCREENS_SEIN_STORE,
-            };
-            unsafe { ee_screens_sein_call(raw as *const _, what) };
-        }
+        (TAB_INSTRUCTIONS, TabObj::Instructions(model)) => editor_instructions_ffi::call(&model, slot),
         _ => {}
     }
 }

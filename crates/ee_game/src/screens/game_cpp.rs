@@ -597,7 +597,6 @@ shims! {
     fn texture_mip_bias(texture: usize, bias: f32) = obj_direct::texture_mip_bias;
     fn texture_clamp(texture: usize) = obj_direct::texture_clamp;
     fn bitmap_new() -> usize = obj_direct::bitmap_new;
-    fn bitmap_set_texture(bitmap: usize, texture: usize, screen: u32) = obj_direct::bitmap_set_texture;
     fn bitmap_dereference(bitmap: usize) = obj_direct::ref_release;
     fn control_delete(control: usize) = scr_direct::control_delete;
     fn pgs_campaign_first_from_civ() = es_direct::pgs_campaign_first_from_civ;
@@ -881,8 +880,6 @@ shims! {
     fn shell_text_fg(control: usize, which: u32, red: f32, green: f32, blue: f32) = ui15a_direct::shell_text_fg;
     fn shell_text_transparent(control: usize, which: u32) = ui15a_direct::shell_text_transparent;
     fn shell_combo_append(control: usize, text: EeScreensShimText) = tk_direct::shell_combo_append;
-    fn shell_combo_line_count(control: usize) -> u32 = obj_direct::shell_combo_line_count;
-    fn shell_combo_line_is(control: usize, line: u32, text: usize) -> bool = obj_direct::shell_combo_line_is;
     fn sound_unload_media(sound: usize) = ui14a_direct::sound_unload_media;
     fn selected_first_unit() -> usize = uit_world::selected_first_unit;
     fn player_group(group: u32) -> usize = ui14a_direct::player_group;
@@ -952,9 +949,6 @@ shims! {
     fn um_new_editor(manager: usize) = ui_make::um_new_editor;
     fn um_delete_editor(manager: usize) = ui_make::um_delete_editor;
     fn um_clear_editor(manager: usize) = uit_direct::um_clear_editor;
-    fn um_form_data_id(data: usize) -> u32 = uit_direct::um_form_data_id;
-    fn um_base_create_form(manager: usize, data: usize) -> usize = ui_make::um_base_create_form;
-    fn um_new_main_game(manager: usize, data: usize) -> usize = ui_make::um_new_main_game;
     fn um_form_by_id(manager: usize, id: u32) -> usize = uit_direct::um_form_by_id;
     fn ct_form_id(table: usize) -> u32 = obj_direct::ct_form_id;
     fn ct_type(table: usize) -> u32 = tk_direct::ct_type;
@@ -968,7 +962,6 @@ shims! {
     fn ct_new_mini_map(table: usize, form: usize) -> usize = ui_make::ct_new_mini_map;
     fn ct_new_status_button(manager: usize, table: usize) -> usize = ui_make::ct_new_status_button;
     fn ct_new_error_log(table: usize, form: usize) -> usize = ui_make::ct_new_error_log;
-    fn ct_new_attribute(table: usize, form: usize) -> usize = ui_make::ct_new_attribute;
     fn ct_new_select_units(manager: usize, table: usize, form: usize) -> usize = ui_make::ct_new_select_units;
     fn ct_new_command_units(manager: usize, table: usize, form: usize) -> usize = ui_make::ct_new_command_units;
     fn um_bitmap_dereference(bitmap: usize) = obj_direct::ref_release;
@@ -1198,7 +1191,6 @@ shims! {
     fn mg_box_refresh(group: usize, unit: usize) = ui15a_direct::mg_box_refresh;
     fn mg_box_hide(group: usize) = ui15a_direct::mg_box_hide;
     fn mg_box_queued(group: usize, unit: usize) = ui15a_direct::mg_box_queued;
-    fn mg_box_pair(group: usize, index: u32) = ui15a_direct::mg_box_pair;
     fn mg_icon_bar_update(control: usize) = tk_direct::mg_icon_bar_update;
     fn mg_unit_behavior_is(unit: usize, behavior: i64) -> bool = ui15a_direct::mg_unit_behavior_is;
     fn mg_object_has_hot_key(index: u32) -> bool = ui14a_direct::mg_object_has_hot_key;
@@ -1217,10 +1209,6 @@ shims! {
     fn mm_rect_top(rect: usize) -> f32 = mm_direct::mm_rect_top;
     fn mm_action_new(map: usize) = ui14a_direct::mm_action_new;
     fn mm_set_origin(map: usize, x: f32, y: f32) = mm_direct::mm_set_origin;
-    fn mm_set_show_flare(map: usize, show: bool) = uit_direct::mm_set_show_flare;
-    fn mm_set_flare_blink(map: usize, blink: bool) = uit_direct::mm_set_flare_blink;
-    fn mm_show_flare(map: usize) -> bool = uit_direct::mm_show_flare;
-    fn mm_flare_blink(map: usize) -> bool = uit_direct::mm_flare_blink;
     fn mm_action(map: usize) -> usize = uit_direct::mm_action;
     fn mm_action_dereference(map: usize) = obj_direct::mm_action_dereference;
     fn mm_origin_x(map: usize) -> f32 = mm_direct::mm_origin_x;
@@ -1228,35 +1216,11 @@ shims! {
     fn mm_map_rect(map: usize) -> usize = obj_direct::mm_map_rect;
     fn mm_rect_right(rect: usize) -> f32 = mm_direct::mm_rect_right;
     fn mm_rect_bottom(rect: usize) -> f32 = mm_direct::mm_rect_bottom;
-    fn mm_flare_on() -> bool = ui14a_direct::mm_flare_on;
     fn mm_update_world_texture() = cpp_direct::mm_update_world_texture;
     fn mm_window_width() -> u32 = obj_direct::mm_window_width;
     fn mm_window_height() -> u32 = obj_direct::mm_window_height;
-    fn mm_flare_point_x() -> f32 = ui14a_direct::mm_flare_point_x;
-    fn mm_flare_point_y() -> f32 = ui14a_direct::mm_flare_point_y;
-    fn mm_map_to_pixel(row: u32, column: u32) -> f32 = mm_direct::mm_map_to_pixel;
     fn mm_pixel_to_map(row: u32, column: u32) -> f32 = mm_direct::mm_pixel_to_map;
-    fn mm_flare_texture() -> usize = mm_direct::mm_flare_texture;
-    fn mm_texture_height(texture: usize) -> u32 = obj_direct::mm_texture_height;
-    fn mm_texture_width(texture: usize) -> u32 = obj_direct::mm_texture_width;
-    fn mm_flare_location_x() -> f32 = mm_direct::mm_flare_location_x;
-    fn mm_flare_location_y() -> f32 = mm_direct::mm_flare_location_y;
-    fn mm_flare_width() -> f32 = mm_direct::mm_flare_width;
-    fn mm_free_camera() -> bool = uit_globals::mm_free_camera;
-    fn mm_bitmap_at_origin(bitmap: u32, map: usize) = mm_direct::mm_bitmap_at_origin;
-    fn mm_bitmap_scale(bitmap: u32, x: f32, y: f32) = mm_direct::mm_bitmap_scale;
-    fn mm_flare_color(blink: bool) = mm_direct::mm_flare_color;
-    fn mm_redraw_all() = uit_direct::mm_redraw_all;
-    fn mm_flare_at(x: f32, y: f32) = mm_direct::mm_flare_at;
     fn mm_base_copy_data(map: usize) -> i64 = obj_direct::mm_base_copy_data;
-    fn mm_description() -> usize = obj_direct::mm_description;
-    fn mm_set_description() = obj_direct::mm_set_description;
-    fn mm_bitmap_new(bitmap: u32) = mm_direct::mm_bitmap_new;
-    fn mm_bitmap(bitmap: u32) -> usize = mm_direct::mm_bitmap;
-    fn mm_bitmap_dereference(bitmap: u32) = obj_direct::mm_bitmap_dereference;
-    fn mm_bitmap_clear(bitmap: u32) = mm_direct::mm_bitmap_clear;
-    fn texture_wrap(texture: usize) = obj_direct::texture_wrap;
-    fn mm_flare_texture_set(texture: usize) = mm_direct::mm_flare_texture_set;
     fn mm_mouse_x(map: usize) -> f32 = obj_direct::mm_mouse_x;
     fn mm_mouse_y(map: usize) -> f32 = obj_direct::mm_mouse_y;
     fn mm_form_mouse_x(map: usize) -> f32 = uit_direct::mm_form_mouse_x;
@@ -1281,11 +1245,8 @@ shims! {
     fn mm_map_height() -> i32 = uit_direct::mm_map_height;
     fn mm_map_size() -> i32 = uit_direct::mm_map_size;
     fn mm_update_map_to_pixel(minimap: usize, row: u32, column: u32) -> f32 = mm_direct::mm_update_map_to_pixel;
-    fn mm_world_coordinates(extent: f32) = mm_direct::mm_world_coordinates;
     fn mm_set_bounds(left: f32, top: f32, right: f32, bottom: f32) = mm_direct::mm_set_bounds;
     fn mm_set_transformation(minimap: usize) = ui15a_direct::mm_set_transformation;
-    fn mm_terrain_texture_set(minimap: usize) = mm_direct::mm_terrain_texture_set;
-    fn mm_world_texture_set(minimap: usize) = mm_direct::mm_world_texture_set;
     // EEScreens.cpp's campaign editor model (campaign_model_calls.rs)
     fn cem_kept_clear() = str_direct::cem_kept_clear;
     fn cem_string(id: u32) -> u32 = str_direct::cem_string;
@@ -1871,18 +1832,10 @@ shims! {
     fn md_set_entity_group(rec: usize, group: i64) = ui14a_direct::md_set_entity_group;
     fn md_gate_clear(rec: usize) = uit_direct::md_gate_clear;
     // EEUIShell.cpp's (shell_calls.rs)
-    fn sh_files_clear() = str_direct::sh_files_clear;
-    fn sh_files_list(path: usize, pattern: usize) = str_direct::sh_files_list;
-    fn sh_files_count() -> u32 = str_direct::sh_files_count;
-    fn sh_text_from_file(index: u32) = str_direct::sh_text_from_file;
-    fn sh_text_trim4() = str_direct::sh_text_trim4;
     fn sh_combo_append_text(control: usize) = tk_direct::sh_combo_append_text;
     fn sh_numbered_format(id: i64) = str_direct::sh_numbered_format;
     fn sh_numbered_print(number: u32) = str_direct::sh_numbered_print;
     fn sh_list_current(control: usize, selection: EeScreensShimULongOut) -> i64 = obj_direct::sh_list_current;
-    fn sh_class_name_id(unit_class: i64) -> i64 = uit_direct::sh_class_name_id;
-    fn sh_class_epoch(unit_class: i64) -> i64 = uit_direct::sh_class_epoch;
-    fn sh_class_family(unit_class: i64) -> i64 = uit_direct::sh_class_family;
     fn sh_list_insert(control: usize, text: usize, index: i64) = ui15a_direct::sh_list_insert;
     fn sh_list_data(control: usize, index: i64, out: EeScreensShimOut) = obj_direct::sh_list_data;
     fn sh_unit_name_id(unit: usize) -> i64 = uit_direct::sh_unit_name_id;
@@ -2610,24 +2563,12 @@ shims! {
     // EEUIShell.cpp's factories and bars (shell_factories.rs, UI lane round 12)
     fn sf_shell_op(control: usize, op: u32, a: i64, b: i64, f: EeScreensShimF32Out) -> i64 = tk_direct::sf_shell_op;
     fn sf_slot_set(control: usize, slot: u32, value: usize) = uit_direct::sf_slot_set;
-    fn sf_slots(control: usize) -> usize = uit_direct::sf_slots;
     fn sf_bitmap_new() -> usize = obj_direct::bitmap_new;
     fn sf_normal_bitmap(table: usize, form: usize, left: f32, top: f32, right: f32, bottom: f32) -> usize = ui15a_direct::sf_normal_bitmap;
     fn sf_sound(id: u32) -> usize = ui14a_direct::sf_sound;
     fn sf_sound_load(sound: usize) = ui14a_direct::sf_sound_load;
     fn sf_sound_sample(sound: usize) -> usize = tk_direct::sf_sound_sample;
-    fn sf_table_bg_opacity(table: usize) -> f32 = obj_direct::sf_table_bg_opacity;
-    fn sf_table_always_dirty(table: usize) -> bool = obj_direct::sf_table_always_dirty;
-    fn sf_table_font(table: usize) -> usize = obj_direct::sf_table_font;
-    fn sf_set_always_dirty(control: usize, on: bool) = obj_direct::sf_set_always_dirty;
-    fn sf_bg_color_of_table(control: usize, table: usize) = obj_direct::sf_bg_color_of_table;
-    fn sf_bg_opacity(control: usize, opacity: f32) = obj_direct::sf_bg_opacity;
-    fn sf_bold_font(font: usize) -> usize = ui15a_direct::sf_bold_font;
-    fn sf_text_new(font: usize) -> usize = obj_direct::text_new;
-    fn sf_table_setup_text(table: usize, text: usize) = ui15a_direct::sf_table_setup_text;
-    fn sf_text_at_top_left(text: usize, control: usize) = obj_direct::sf_text_at_top_left;
     fn sf_icon_bar_new(table: usize, form: usize) -> usize = ui_make::sf_icon_bar_new;
-    fn sf_chat_line_new(table: usize, form: usize, opacity_bits: i64) -> usize = ui_make::sf_chat_line_new;
     // the HUD classes' bodies (hud_bodies.rs, UI lane round 12)
     fn mfb_group_main(form: usize) = ui15a_direct::mfb_group_main;
     fn mfb_grab_scroll_dereference(form: usize) = obj_direct::mfb_grab_scroll_dereference;

@@ -21,22 +21,6 @@ use crate::screens::editor_form::*;
 pub const EE_SCREENS_SEFMX_NEW_SCROLL: u32 = 2;
 pub const EE_SCREENS_SEFMX_NEW_POLL: u32 = 3;
 pub const EE_SCREENS_SEFMX_POLL_START: u32 = 4;
-/// The active rasterizer's `GetScreenCount()`, `GetIsScreenActivated(i0)`, `GetScreen(i0)` (a handle).
-pub const EE_SCREENS_SEFMX_SCREEN_COUNT: u32 = 5;
-pub const EE_SCREENS_SEFMX_SCREEN_ACTIVATED: u32 = 6;
-pub const EE_SCREENS_SEFMX_SCREEN: u32 = 7;
-/// The screen p0's texture manager's `LoadTexture("textures\\scenpart", 16 bits, no alpha)` -> the texture.
-pub const EE_SCREENS_SEFMX_PART_TEXTURE: u32 = 8;
-/// The texture p0's `SetFrame(0)`, `SetStageAlphaMode(kStageOpTexture, -1)`, `SetStageColorMode(kStageOpTexture,
-/// -1)`, `SetStageMinFilterMode(0, -1)`, `SetStageMagFilterMode(0, -1)`, `SetStageMipFilterMode(kMipFilterNone, -1)`,
-/// `SetStageMipMapBias(-1.0f, -1)`, `SetStageTextureAddressingMode(kAddressingWrap, -1)` (`_TEXTURE_SETUP + 0..7`).
-pub const EE_SCREENS_SEFMX_TEXTURE_SETUP: u32 = 10;
-/// `new GEBitmap`; p0's `SetTexture(p2, i0)`; `gScreenIndex`.
-pub const EE_SCREENS_SEFMX_NEW_BITMAP: u32 = 20;
-pub const EE_SCREENS_SEFMX_BITMAP_TEXTURE: u32 = 21;
-pub const EE_SCREENS_SEFMX_SCREEN_INDEX: u32 = 22;
-/// `new UIFullBackground("textures\\Scenfull", 4, 3, form, 1024, 768)`.
-pub const EE_SCREENS_SEFMX_NEW_FULL_BACKGROUND: u32 = 23;
 /// The form's `AddControl(p0, i0)`; p0's `SetDisplayMode(kDisplayModeHidden)`.
 pub const EE_SCREENS_SEFMX_ADD_CONTROL: u32 = 25;
 pub const EE_SCREENS_SEFMX_HIDE: u32 = 26;
@@ -56,7 +40,6 @@ pub const EE_SCREENS_SEFMX_FONT_SMALL: u32 = 58;
 pub const EE_SCREENS_SEFMX_FONT_LARGE: u32 = 59;
 pub const EE_SCREENS_SEFMX_NEW_UNIT_PARTS: u32 = 60;
 pub const EE_SCREENS_SEFMX_NEW_TAB_GROUP: u32 = 61;
-pub const EE_SCREENS_SEFMX_BITMAP_RELEASE: u32 = 67;
 /// `new EESEAQuickSaveLoad(gScenarioExtension)`.
 pub const EE_SCREENS_SEFMX_NEW_QUICK_ACTION: u32 = 68;
 /// The form's `SetMouseWheelMoveEvent(p0)`, `SetMouseMiddleButtonPressedEvent(p0)`, `...UnpressedEvent(p0)`.
@@ -84,7 +67,6 @@ pub const EE_SCREENS_SEFMX_DEREF_SCROLL: u32 = 89;
 pub const EE_SCREENS_SEFMX_DELETE_CONTROL: u32 = 90;
 pub const EE_SCREENS_SEFMX_DELETE_TAB_GROUP: u32 = 91;
 pub const EE_SCREENS_SEFMX_DELETE_POLL: u32 = 92;
-pub const EE_SCREENS_SEFMX_DELETE_FULL_BACKGROUND: u32 = 94;
 /// `gGraphics->PostClearRenderObjects()`, `PostPushRenderObject(gU56534C)`, `EEPostGraphicsAll()`.
 pub const EE_SCREENS_SEFMX_CLEAR_RENDER: u32 = 95;
 pub const EE_SCREENS_SEFMX_PUSH_BASE_RENDER: u32 = 96;
@@ -143,11 +125,6 @@ pub const EE_SCREENS_SEFMX_TURN_VIEW: u32 = 221;
 /// The form's `mRust` (an `EeScreensSeForm*`); `gUIManager->GetScenarioEditorForm()`.
 pub const EE_SCREENS_SEFMX_FORM_RUST: u32 = 222;
 pub const EE_SCREENS_SEFMX_MANAGER_EDITOR: u32 = 223;
-/// The full background p0's `LoadBackground(the screen's description)`, `DrawBackground(GERectangle(f0, f1, f2,
-/// f3))` (its result); the form's full background's `UnloadBackground()`.
-pub const EE_SCREENS_SEFMX_LOAD_BACKGROUND: u32 = 127;
-pub const EE_SCREENS_SEFMX_DRAW_FULL: u32 = 128;
-pub const EE_SCREENS_SEFMX_UNLOAD_BACKGROUND: u32 = 129;
 /// `gGraphics->PostFadeIn(0)`, `gMusicManager->Pause()`, `gAmbientSoundManager.StopSounds()`, `.Pause()`.
 pub const EE_SCREENS_SEFMX_FADE_IN: u32 = 130;
 pub const EE_SCREENS_SEFMX_MUSIC_PAUSE: u32 = 131;
@@ -184,9 +161,6 @@ pub const EE_SCREENS_SEFMX_PREVIEW_PLACEMENT: u32 = 153;
 pub const EE_SCREENS_SEFMX_ADD_DIRTY: u32 = 154;
 /// The edge scroll p0's `Update(gMouse->mPosition)`.
 pub const EE_SCREENS_SEFMX_SCROLL_UPDATE: u32 = 155;
-/// The form's `UIForm::DrawBackground(p0, GERectangle(f0, f1, f2, f3), GERectangle(0, 0, 256, 256), the four
-/// floats at p2)`.
-pub const EE_SCREENS_SEFMX_DRAW_PANEL: u32 = 156;
 /// `gISKeyboard->GetEntity(key i0, sSefxKey)`, its `JustPressed()`, `GetValue() != 0`.
 pub const EE_SCREENS_SEFMX_KEY_FETCH: u32 = 157;
 pub const EE_SCREENS_SEFMX_KEY_JUST_PRESSED: u32 = 158;
@@ -336,7 +310,6 @@ pub fn close(x: &mut Sefmx, form: usize) {
     st(x, EE_SCREENS_SEFMX_FREE_CAMERA, [0; 3], [0; 4], [0.0; 4]);
     on(x, EE_SCREENS_SEFMX_CAMERA_MODE_PREFERRED, 0, 0);
     on(x, EE_SCREENS_SEFMX_CAMERA_CHANGED, 0, 0);
-    on(x, EE_SCREENS_SEFMX_UNLOAD_BACKGROUND, 0, form);
     on(x, EE_SCREENS_SEFMX_CLEAR_RENDER, 0, 0);
     on(x, EE_SCREENS_SEFMX_PUSH_BASE_RENDER, 0, 0);
     on(x, EE_SCREENS_SEFMX_MOUSE_BOUNDS_WINDOW, 0, 0);
@@ -360,23 +333,6 @@ pub unsafe fn compose(x: &mut Sefmx, op: u32, p: [usize; 3], i: &mut [i32; 4], f
             let poll = mk(x, EE_SCREENS_SEFMX_NEW_POLL, [0; 3], [0; 4], none);
             on(x, EE_SCREENS_SEFMX_POLL_START, poll, form);
             put(out, 1, poll);
-            let mut screen = 0;
-            let count = st(x, EE_SCREENS_SEFMX_SCREEN_COUNT, [0; 3], [0; 4], none) as u32;
-            for k in 0..count {
-                if st(x, EE_SCREENS_SEFMX_SCREEN_ACTIVATED, [0; 3], [k as i32, 0, 0, 0], none) != 0 {
-                    screen = mk(x, EE_SCREENS_SEFMX_SCREEN, [0; 3], [k as i32, 0, 0, 0], none);
-                    break;
-                }
-            }
-            let t = mk(x, EE_SCREENS_SEFMX_PART_TEXTURE, [screen, form, 0], [0; 4], none);
-            for k in 0..8 {
-                on(x, EE_SCREENS_SEFMX_TEXTURE_SETUP + k, t, form);
-            }
-            let panel = mk(x, EE_SCREENS_SEFMX_NEW_BITMAP, [0; 3], [0; 4], none);
-            let index = st(x, EE_SCREENS_SEFMX_SCREEN_INDEX, [0; 3], [0; 4], none);
-            st(x, EE_SCREENS_SEFMX_BITMAP_TEXTURE, [panel, form, t], [index, 0, 0, 0], none);
-            put(out, 2, panel);
-            put(out, 3, mk(x, EE_SCREENS_SEFMX_NEW_FULL_BACKGROUND, [0, form, 0], [0; 4], none));
             0
         },
         EE_SCREENS_SEFM_OP_TAB_GROUP => unsafe {
@@ -439,24 +395,16 @@ pub unsafe fn compose(x: &mut Sefmx, op: u32, p: [usize; 3], i: &mut [i32; 4], f
         },
         EE_SCREENS_SEFM_OP_RELEASE_GRAB_SCROLL => on(x, EE_SCREENS_SEFMX_RELEASE_GRAB_SCROLL, 0, 0),
         EE_SCREENS_SEFM_OP_DEREFERENCE => {
-            const KINDS: [u32; 4] = [
-                EE_SCREENS_SEFMX_EVENT_RELEASE,
-                EE_SCREENS_SEFMX_BITMAP_RELEASE,
-                EE_SCREENS_SEFMX_DEREF_ACTION,
-                EE_SCREENS_SEFMX_DEREF_SCROLL,
-            ];
+            const KINDS: [u32; 3] =
+                [EE_SCREENS_SEFMX_EVENT_RELEASE, EE_SCREENS_SEFMX_DEREF_ACTION, EE_SCREENS_SEFMX_DEREF_SCROLL];
             if let Some(&k) = KINDS.get(ii[0] as usize) {
                 on(x, k, out, form);
             }
             0
         }
         EE_SCREENS_SEFM_OP_DELETE => {
-            const KINDS: [u32; 4] = [
-                EE_SCREENS_SEFMX_DELETE_CONTROL,
-                EE_SCREENS_SEFMX_DELETE_TAB_GROUP,
-                EE_SCREENS_SEFMX_DELETE_POLL,
-                EE_SCREENS_SEFMX_DELETE_FULL_BACKGROUND,
-            ];
+            const KINDS: [u32; 3] =
+                [EE_SCREENS_SEFMX_DELETE_CONTROL, EE_SCREENS_SEFMX_DELETE_TAB_GROUP, EE_SCREENS_SEFMX_DELETE_POLL];
             if let Some(&k) = KINDS.get(ii[0] as usize) {
                 on(x, k, out, form);
             }
@@ -551,7 +499,6 @@ pub unsafe fn compose(x: &mut Sefmx, op: u32, p: [usize; 3], i: &mut [i32; 4], f
             on(x, EE_SCREENS_SEFMX_CAMERA_CHANGED, 0, 0);
             0
         }
-        EE_SCREENS_SEFM_OP_LOAD_BACKGROUND => on(x, EE_SCREENS_SEFMX_LOAD_BACKGROUND, out, form),
         EE_SCREENS_SEFM_OP_OPEN_WORLD => {
             on(x, EE_SCREENS_SEFMX_FADE_IN, 0, 0);
             calls::sepl_call(calls::segr_tab(out), calls::EE_SCREENS_SEPL_REFRESH);
@@ -598,8 +545,6 @@ pub unsafe fn compose(x: &mut Sefmx, op: u32, p: [usize; 3], i: &mut [i32; 4], f
             0
         }
         EE_SCREENS_SEFM_OP_EDGE_SCROLL => on(x, EE_SCREENS_SEFMX_SCROLL_UPDATE, out, form),
-        EE_SCREENS_SEFM_OP_DRAW_FULL => st(x, EE_SCREENS_SEFMX_DRAW_FULL, [out, form, 0], [0; 4], ff),
-        EE_SCREENS_SEFM_OP_DRAW_PANEL => st(x, EE_SCREENS_SEFMX_DRAW_PANEL, [out, form, p2], [0; 4], ff),
         EE_SCREENS_SEFM_OP_KEY => {
             st(x, EE_SCREENS_SEFMX_KEY_FETCH, [0; 3], [ii[0], 0, 0, 0], none);
             let pressed = on(x, EE_SCREENS_SEFMX_KEY_JUST_PRESSED, 0, 0) != 0;

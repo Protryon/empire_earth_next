@@ -36,14 +36,6 @@ pub const EE_SCREENS_SEPX_SET_OPTIONS_ENGINE: u32 = 54;
 pub const EE_SCREENS_SEPX_APPLY_ENGINE: u32 = 55;
 pub const EE_SCREENS_SEPX_AI_GET: u32 = 60;
 pub const EE_SCREENS_SEPX_AI_SET: u32 = 70;
-/// The events (their handle answered): `new EESEERust(kSEEStartEpoch, p1)`, `new UIESliderChange(p1, 1, 0)`,
-/// `EECreateScreenEvent(i0)`;
-/// p0's `SetTriggerEvent(i0, p1)`; p1's `Dereference()`.
-pub const EE_SCREENS_SEPX_EVENT_START_EPOCH: u32 = 80;
-pub const EE_SCREENS_SEPX_EVENT_SLIDER: u32 = 81;
-pub const EE_SCREENS_SEPX_EVENT_SCREEN: u32 = 84;
-pub const EE_SCREENS_SEPX_SET_TRIGGER: u32 = 85;
-pub const EE_SCREENS_SEPX_EVENT_RELEASE: u32 = 86;
 /// `new EESEAChangeWorldPlayerCount(i0)`, `gUserInterface->PostAction(p0)`, its `Dereference()`.
 pub const EE_SCREENS_SEPX_COUNT_ACTION: u32 = 87;
 pub const EE_SCREENS_SEPX_POST_ACTION: u32 = 88;
@@ -83,7 +75,6 @@ const TT_HEROES: i32 = 2;
 const TT_TECHNOLOGIES: i32 = 3;
 /// `kAIKindHero`
 const AI_KIND_HERO: i32 = 0x1b;
-const TRIGGER_ENTER: i32 = 0x3f1;
 
 /// One statement: `x(op, p, i, f)` with p the three handles; the answer, i and f as the C++ leaves them.
 pub type Sepx<'a> = dyn FnMut(u32, [usize; 3], &mut [i32; 4], &mut [f32; 4]) -> i32 + 'a;
@@ -146,23 +137,6 @@ pub fn compose(x: &mut Sepx, op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [
                 }
                 _ => 0,
             }
-        }
-        EE_SCREENS_SEPL_OP_EVENT => {
-            let make = match i[1] {
-                EE_SCREENS_SEPL_EVENT_START_EPOCH => EE_SCREENS_SEPX_EVENT_START_EPOCH,
-                EE_SCREENS_SEPL_EVENT_SLIDER => EE_SCREENS_SEPX_EVENT_SLIDER,
-                _ => return None,
-            };
-            let event = mk(x, make, p, ii);
-            st(x, EE_SCREENS_SEPX_SET_TRIGGER, [p[0], event, 0], [i[0], 0, 0, 0]);
-            st(x, EE_SCREENS_SEPX_EVENT_RELEASE, [0, event, 0], [0; 4]);
-            0
-        }
-        EE_SCREENS_SEPL_OP_ENTER_EVENT => {
-            let event = mk(x, EE_SCREENS_SEPX_EVENT_SCREEN, p, ii);
-            st(x, EE_SCREENS_SEPX_SET_TRIGGER, [p[0], event, 0], [TRIGGER_ENTER, 0, 0, 0]);
-            st(x, EE_SCREENS_SEPX_EVENT_RELEASE, [0, event, 0], [0; 4]);
-            0
         }
         EE_SCREENS_SEPL_OP_POST_PLAYER_COUNT => {
             let action = mk(x, EE_SCREENS_SEPX_COUNT_ACTION, p, ii);
@@ -232,14 +206,13 @@ pub fn compose(x: &mut Sepx, op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [
 /// `SeplFont(i0)->GetHeight()`.
 pub const EE_SCREENS_SEPX_FONT_HEIGHT: u32 = 120;
 /// The controls by kind (their handle answered), each with the record's font, text, numbers and the rectangle f:
-/// a label, an edit box, a combo box (with the epochs' titles), the max player combo, a check box, a slider, the unit
+/// a label, an edit box, a combo box, a check box, a slider, the unit
 /// types radio, the tech list, colour button, a radio, the
 /// trigger screens' combo boxes (a shell of kind i0, the scenario's with its
 /// arguments, the plain one), a text button, the unit lists (plain, effect, object, the unit tab's).
 pub const EE_SCREENS_SEPX_MAKE_LABEL: u32 = 121;
 pub const EE_SCREENS_SEPX_MAKE_EDIT: u32 = 122;
 pub const EE_SCREENS_SEPX_MAKE_COMBO: u32 = 123;
-pub const EE_SCREENS_SEPX_MAKE_COMBO_EPOCHS: u32 = 124;
 pub const EE_SCREENS_SEPX_MAKE_CHECK: u32 = 126;
 pub const EE_SCREENS_SEPX_MAKE_SLIDER: u32 = 127;
 pub const EE_SCREENS_SEPX_MAKE_COLOR: u32 = 133;
@@ -296,7 +269,6 @@ unsafe fn make(x: &mut Sepx, p: [usize; 3]) -> i32 {
     use crate::screens::editor_elevation::EE_SCREENS_SEPL_LABEL_BG;
     use crate::screens::editor_map::EE_SCREENS_SEPL_FG_WHITE;
     use crate::screens::editor_object::{EE_SCREENS_SEPL_COMBO_PLAYER, EE_SCREENS_SEPL_COMBO_SCENARIO};
-    use crate::screens::editor_unit::EE_SCREENS_SEPL_LIST_UNIT_TYPES;
     use crate::screens::shells::*;
     // SAFETY: the contract
     let c = unsafe { *(p[1] as *const EeScreensSeplCtl) };
@@ -353,12 +325,7 @@ unsafe fn make(x: &mut Sepx, p: [usize; 3]) -> i32 {
             h
         }
         EE_SCREENS_SEPL_COMBO => {
-            let op = if c.extra[0] == EE_SCREENS_SEPL_LINES_EPOCHS {
-                EE_SCREENS_SEPX_MAKE_COMBO_EPOCHS
-            } else {
-                EE_SCREENS_SEPX_MAKE_COMBO
-            };
-            let h = made(x, op, rect, [0; 4]);
+            let h = made(x, EE_SCREENS_SEPX_MAKE_COMBO, rect, [0; 4]);
             if c.bg >= 0.0 {
                 set(x, h, EE_SCREENS_SEPX_BG, [0; 4], c.bg);
             }
@@ -475,13 +442,7 @@ unsafe fn make(x: &mut Sepx, p: [usize; 3]) -> i32 {
             let h = match c.extra[0] {
                 EE_SCREENS_SEPL_LIST_EFFECT => made(x, EE_SCREENS_SEPX_MAKE_LIST_EFFECT, rect, [0; 4]),
                 _ => {
-                    // the unit tab's lists (once EESEUnitNewList): the class list or the cargo list by kind
-                    use crate::screens::shells_unit::{EE_SCREENS_SK_CARGO_LIST, EE_SCREENS_SK_UNIT_CLASS_LIST};
-                    let kind = if c.extra[0] == EE_SCREENS_SEPL_LIST_UNIT_TYPES {
-                        EE_SCREENS_SK_UNIT_CLASS_LIST
-                    } else {
-                        EE_SCREENS_SK_CARGO_LIST
-                    };
+                    let kind = crate::screens::shells_unit::EE_SCREENS_SK_CARGO_LIST;
                     made(x, EE_SCREENS_SEPX_MAKE_LIST_UNIT, sized(whole(c.w), whole(c.h)), [kind as i32, 0, 0, 0])
                 }
             };

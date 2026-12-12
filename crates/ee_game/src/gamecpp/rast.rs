@@ -263,11 +263,6 @@ impl Rast {
     pub(crate) fn render_target(self) -> *mut c_void {
         self.screen_state().render_target
     }
-    /// `GetIsScreenActivated(screen)`.
-    #[cfg_attr(test, allow(dead_code))] // (the editor form, screens editor_sefmx_direct.rs, not built for the tests)
-    pub(crate) fn is_screen_activated(self) -> bool {
-        self.screen_state().is_screen_activated
-    }
     /// `GetTotalVideoMemory(screen, out)` -> (the result, the bytes).
     pub(crate) fn total_video_memory(self) -> (i32, u32) {
         let mut bytes: u32 = 0;

@@ -42,25 +42,6 @@ impl fmt::Debug for EeUiShimText {
     }
 }
 
-/// A record handed to a shim (valid for the call; the C++ reads it as its struct): the C++ side's `EeUiShimText`.
-#[derive(Clone, Copy)]
-pub struct EeUiShimBytes {
-    pub ptr: *const u8,
-    pub len: usize,
-}
-
-impl EeUiShimBytes {
-    pub fn of(bytes: &[u8]) -> Self {
-        EeUiShimBytes { ptr: bytes.as_ptr(), len: bytes.len() }
-    }
-}
-
-impl fmt::Debug for EeUiShimBytes {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(f, "bytes({})", self.len)
-    }
-}
-
 /// A number a shim writes (an out argument of the call it makes: `unsigned long&`, `FSFileSpec*&`, `int32_t*`).
 macro_rules! out_types {
     ($($(#[$m:meta])* $name:ident: $t:ty),*) => {$(
@@ -118,7 +99,7 @@ pub(crate) trait ShimArg: Copy + fmt::Debug {
 macro_rules! plain_args {
     ($($t:ty),*) => { $(impl ShimArg for $t {})* };
 }
-plain_args!(u8, u32, i32, u64, i64, usize, isize, f32, bool, EeUiShimText, EeUiShimBytes);
+plain_args!(u8, u32, i32, u64, i64, usize, isize, f32, bool, EeUiShimText);
 
 /// A shim's answer type (the fake's answers are i64s).
 #[cfg_attr(not(test), allow(dead_code))]
@@ -310,10 +291,7 @@ macro_rules! shims {
 }
 
 shims! {
-    // UI lane round 12: the backgrounds' and edit boxes' moved host cases (lle_bg_edit.rs)
     rust:
-    // UIManager.cpp's (lle_manager.rs)
-    fn mgr_create_form(m: usize, data: EeUiShimBytes) -> usize = crate::lle_hosts::hook_create_form;
     // UIControlsTable.cpp's strings (UI round 16: lle_make.rs)
     fn strings_new() -> usize = crate::lle_make::strings_new;
     fn strings_clear(strings: usize) = crate::lle_make::strings_clear;
@@ -345,7 +323,6 @@ shims! {
     fn mgr_texture_manager(m: usize) -> usize = gecalls::mgr_texture_manager;
     fn texture_load_ui(manager: usize, name: EeUiShimText, depth: u32, alpha: bool) -> usize = gecalls::texture_load_ui;
     fn texture_load_ui_string(manager: usize, name: usize, depth: u32, alpha: bool) -> usize = gecalls::texture_load_ui_string;
-    fn bg_texture_load(record: usize, name: EeUiShimText, description: usize) -> usize = gecalls::bg_texture_load;
     fn texture_stage_alpha(t: usize, mode: u32) = gecalls::texture_stage_alpha;
     fn texture_stage_color(t: usize, mode: u32) = gecalls::texture_stage_color;
     fn texture_stage_min(t: usize, mode: u32) = gecalls::texture_stage_min;
@@ -435,7 +412,6 @@ shims! {
     // UIControl's IME virtuals: the edit box's override, else the base's (LLE/UI round 3 pass 2)
     fn control_ime_result(control: usize, text: usize) = crate::lle_hosts::chains::control_ime_result;
     fn control_ime_change(control: usize, text: usize, attributes: usize, cursor: u32) -> i32 = crate::lle_hosts::chains::control_ime_change;
-    fn form_screen(form: usize) -> u32 = crate::lle_hosts::chains::form_screen;
     fn mgr_ui_depth(m: usize) -> u32 = crate::lle_hosts::chains::mgr_ui_depth;
     fn mgr_add_form(m: usize, form: usize) = crate::lle_hosts::chains::mgr_add_form;
     fn form_keyboard_captured(form: usize) -> usize = crate::lle_hosts::chains::form_keyboard_captured;
@@ -453,7 +429,7 @@ shims! {
     fn table_get(index: u32) -> usize = crate::lle_hosts::chains::table_get;
     fn table_add_event(table: usize, id: u32, kind: u32) = crate::lle_hosts::chains::table_add_event;
     fn db_fonts(file: usize, m: usize) -> i32 = crate::lle_hosts::chains::db_fonts;
-    fn db_forms(file: usize, m: usize) -> i32 = crate::lle_hosts::chains::db_forms;
+    fn db_hud(file: usize, m: usize) -> i32 = crate::lle_hosts::chains::db_hud;
     fn db_controls(file: usize, m: usize) = crate::lle_hosts::chains::db_controls;
     fn db_control_events(file: usize) = crate::lle_hosts::chains::db_control_events;
     fn db_hot_keys(file: usize) = crate::lle_hosts::chains::db_hot_keys;

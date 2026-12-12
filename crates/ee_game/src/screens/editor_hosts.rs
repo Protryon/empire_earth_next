@@ -50,11 +50,6 @@ pub(crate) fn seet_alignment_get(obj: usize) -> u32 {
     guard.as_ref().and_then(|m| m.get(&obj).copied()).unwrap_or(0)
 }
 
-/// An `EESEERust`'s typed event payload extracted from a `UIEvent*`.
-fn see_of(event: *mut c_void) -> Option<crate::screens::editor_whole_ffi::SeeEventRef> {
-    crate::screens::editor_whole_ffi::see_from_ui_event(event)
-}
-
 thread_local! {
     /// The effect/condition name lists (NAMES and sequences).
     static NAMES: RefCell<[EeScenarioNames; 2]> = const { RefCell::new([Vec::new(), Vec::new()]) };
@@ -370,9 +365,6 @@ pub(crate) fn setsx(op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [f32; 4]) 
             let current = direct::manager_call(m, ee_ui::managerobj::EeUiManagerCall::CurrentForm, 0, 0, 0);
             direct::form_call(current as Cpp, EeUiFormCall::SetAllControlsDirty, 0, 0);
         }
-        EE_SCREENS_SETSX_WAS_UI_HIDDEN => {
-            return (calls::sefm_get(editor(), EE_SCREENS_SEFM_WAS_UI_HIDDEN) != 0) as i32;
-        }
         _ => return crate::screens::editor_shells::setsx(op, p, i, f).unwrap_or(0),
     }
     0
@@ -578,11 +570,6 @@ fn seet_op(condition: bool, op: u32, p: [usize; 3], i: &[i32; 4]) -> Option<i32>
     };
     let k = i[1];
     match op {
-        EE_SCREENS_SEET_OP_EVENT_PUSH => {
-            if let Some(e) = see_of(p[1] as *mut c_void) {
-                crate::screens::editor_whole_ffi::ee_screens_see_push_control(&e, at(i[0] as u32, k));
-            }
-        }
         EE_SCREENS_SEET_OP_CHECK => crate::screens::editor_sefmx_direct::radio_check(at(EE_SCREENS_SEET_A_RADIO, k)),
         EE_SCREENS_SEET_OP_PLAYER => {
             return Some(shell_op(at(EE_SCREENS_SEET_A_PLAYER, k), EE_SCREENS_SKOP_SELECTED_PLAYER, 0) as i32);

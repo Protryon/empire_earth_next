@@ -1,23 +1,5 @@
 // The tables (lle_hosts.rs; UI lane round 14): per class, its ops' C++ shims.
 tables! {
-    /// the backgrounds' calls out (the form's questions, locks and redraws, the virtuals, the bitmaps)
-    background {
-        BgAdd => x chains::bg_add,
-        BgWindow => x crate::lle_cpp::gecalls::bg_window,
-        BgExclusive => x chains::bg_exclusive,
-        BgFormCurrent => x chains::bg_form_current,
-        BgLock => x chains::bg_lock,
-        BgRedraw => x chains::bg_redraw,
-        BgDirty => x chains::bg_dirty,
-        BgVirtStretched => x chains::bg_stretched,
-        BgVirtTiled => x chains::bg_tiled,
-        BgBitmapNew => x own::bitmap_new,
-        BgBitmapRelease => x chains::ref_release_a,
-        BgBitmapTexture => x crate::lle_cpp::gecalls::bg_bitmap_texture,
-        BgBitmapSetTexture => x crate::lle_cpp::gecalls::bg_bitmap_set_texture,
-        BgFormRect => x chains::bg_form_rect,
-        BgFormFade => x chains::bg_form_fade,
-    }
     /// the button's own ops (its virtuals, the sounds, the label, the radio group, the polls, the stretch)
     button {
         ButtonDown => x chains::obj_button_down,
@@ -171,17 +153,6 @@ tables! {
         FormGroupDelete => x crate::lle_cpp::gecalls::form_group_delete,
         FormGroupAdd => x chains::form_group_add,
         FormGroupRemove => x chains::form_group_remove,
-        FormBgPriority => x chains::form_bg_priority,
-        FormBgId => x chains::form_bg_id,
-        FormBgVisible => x chains::form_bg_visible,
-        FormBgRect => x chains::form_bg_rect,
-        FormBgOpen => x chains::form_bg_open,
-        FormBgClose => x chains::form_bg_close,
-        FormBgDelete => x crate::lle_cpp::gecalls::form_bg_delete,
-        FormBgDraw => x chains::form_bg_draw,
-        FormBgLoad => x chains::form_bg_load,
-        FormBgUnload => x chains::form_bg_unload,
-        FormBgRelayout => x chains::form_bg_relayout,
         FormHotKeyAlways => x chains::form_hot_key_always,
         FormHotKeyKeys => x chains::form_hot_key_keys,
         FormHotKeyKey => x chains::form_hot_key_key,

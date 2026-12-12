@@ -13,41 +13,16 @@ fn construct_and_destroy() {
     assert_eq!(
         f.calls(),
         "mm_action_new(144)\nmm_rect_left(5)\nmm_rect_top(5)\nmm_set_origin(144, 2.0, 2.0)\n\
-         mm_set_show_flare(144, false)\nmm_set_flare_blink(144, true)\nmm_action(144)"
+         mm_action(144)"
     );
 }
 
 #[test]
-fn copy_data_without_a_flare() {
+fn refreshes_world_before_copy() {
     let mut f = Fake::default();
-    f.answer("mm_window_width", &[800]).answer("mm_window_height", &[600]).answer("mm_flare_blink", &[0]);
     f.answer("mm_base_copy_data", &[3]);
     assert_eq!(copy_data(&mut f, MAP), 3);
-    let calls = f.calls();
-    assert!(calls.starts_with("mm_map_rect(144)\nmm_flare_on()\nmm_update_world_texture()\nmm_rect_left(0)"));
-    assert!(calls.contains(
-        "mm_bitmap_at_origin(0, 144)\nmm_bitmap_at_origin(1, 144)\nmm_bitmap_scale(0, 1.0, 1.0)\n\
-         mm_bitmap_scale(1, 2.0, 2.0)\nmm_set_show_flare(144, false)\n\
-         mm_set_flare_blink(144, true)"
-    ));
-    assert!(!calls.contains("mm_flare_color"));
-    assert!(calls.ends_with("mm_set_flare_blink(144, true)\nmm_base_copy_data(144)"));
-}
-
-#[test]
-fn the_media() {
-    let mut f = Fake::default();
-    f.answer("texture_load", &[7]);
-    load_media(&mut f);
-    unload_media(&mut f);
-    assert_eq!(
-        f.calls(),
-        "mm_set_description()\nmm_bitmap_new(0)\nmm_bitmap_new(1)\nmm_bitmap_new(2)\nmm_description()\n\
-         texture_load(\"textures\\\\Flare\", 0)\ntexture_alpha_modulate(7)\ntexture_color_modulate(7)\n\
-         texture_min_filter(7, 1)\ntexture_mag_filter(7, 1)\ntexture_mip_point(7)\ntexture_mip_bias(7, 0.0)\n\
-         texture_wrap(7)\nmm_flare_texture_set(7)\nmm_bitmap_dereference(0)\nmm_bitmap_clear(0)\n\
-         mm_bitmap_dereference(1)\nmm_bitmap_clear(1)\nmm_bitmap_dereference(2)\nmm_bitmap_clear(2)"
-    );
+    assert_eq!(f.calls(), "mm_update_world_texture()\nmm_base_copy_data(144)");
 }
 
 #[test]
@@ -81,12 +56,11 @@ fn the_update() {
     let mut f = Fake::default();
     update_map(&mut f, 0);
     assert!(f.log.is_empty());
-    f.answer("mm_bitmap", &[1, 0, 1]);
     update_map(&mut f, 5);
     let calls = f.calls();
     assert!(calls.starts_with("mm_map_width()\nmm_map_height()\nmm_map_size()\nmm_update_map_to_pixel(5, 0, 0)"));
-    assert!(calls.contains("mm_bitmap(1)\nmm_world_coordinates("));
-    assert!(calls.ends_with("mm_set_transformation(5)\nmm_bitmap(0)\nmm_bitmap(1)\nmm_world_texture_set(5)"));
+    assert!(calls.contains("mm_set_bounds("));
+    assert!(calls.ends_with("mm_set_transformation(5)"));
 }
 
 #[test]

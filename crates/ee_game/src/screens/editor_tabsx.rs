@@ -136,15 +136,6 @@ pub const EE_SCREENS_SEEX_LABEL_TEXT: u32 = 6;
 /// 0)`.
 pub const EE_SCREENS_SEEX_FILL_SCENARIO: u32 = 7;
 pub const EE_SCREENS_SEEX_FILL_AREA_OBJECT: u32 = 8;
-/// `sSeexNames.clear()`, epoch i0's title into `gSefxText`, `sSeexNames.push_back(gSefxText)`; the combo box p0's
-/// `DeleteAllEntries()`, `AppendStringArray(sSeexNames)`.
-pub const EE_SCREENS_SEEX_NAMES_CLEAR: u32 = 9;
-pub const EE_SCREENS_SEEX_EPOCH_TITLE: u32 = 10;
-pub const EE_SCREENS_SEEX_NAMES_PUSH: u32 = 11;
-pub const EE_SCREENS_SEEX_COMBO_CLEAR: u32 = 12;
-pub const EE_SCREENS_SEEX_COMBO_APPEND: u32 = 13;
-/// `EEEpochCount()`.
-pub const EE_SCREENS_SEEX_EPOCH_COUNT: u32 = 14;
 
 const TABSX_IDS_SAVE_SCENARIO_BEFORE_EXITING: i32 = 10014;
 const TABSX_BLACK: [f32; 4] = [0.0, 0.0, 0.0, 0.0];
@@ -519,6 +510,33 @@ pub(crate) fn compare_condition_player(form: usize, compare: bool) {
     }
 }
 
+#[cfg(not(test))]
+pub(crate) fn set_condition_check(form: usize, index: usize, checked: bool) {
+    if index >= 3 {
+        return;
+    }
+    crate::screens::editor_form_ffi::update_model(form, |m| m.trigger_draft.condition_checks[index] = checked);
+    refresh_condition_fields(form);
+}
+
+#[cfg(not(test))]
+pub(crate) fn update_condition_hour(
+    form: usize,
+    change: impl FnOnce(&mut crate::screens::editor_tscreen::ConditionHour),
+) {
+    crate::screens::editor_form_ffi::update_model(form, |m| change(&mut m.trigger_draft.hour));
+    refresh_condition_fields(form);
+}
+
+#[cfg(not(test))]
+fn refresh_condition_fields(form: usize) {
+    use crate::screens::editor_subscreens::EE_SCREENS_SESC_GAME_FIELDS;
+    let tab = tab_of(&mut crate::screens::editor_sefmx::cpp, form, TABSX_TAB_TRIGGERS);
+    if tab != 0 {
+        calls::sets_sub_op(tab, TABSX_SCREEN_CONDITION, EE_SCREENS_SESC_GAME_FIELDS, 0, 0);
+    }
+}
+
 /// Publish the requested scenario type before any hide/show callback re-enters the editor.
 #[cfg(not(test))]
 pub(crate) fn select_trigger_type(form: usize, choice: crate::screens::editor_subscreens::TypeChoice) {
@@ -811,19 +829,6 @@ pub fn see(x: &mut Sefmx, y: &mut Sefmx, op: u32, p: [usize; 3], i: &[i32; 4], f
                 0
             }
             EE_SCREENS_SEE_OP_FILL_AREA_OBJECT => st(y, EE_SCREENS_SEEX_FILL_AREA_OBJECT, [c, 0, 0], ii, none),
-            EE_SCREENS_SEE_OP_FILL_EPOCHS => {
-                on(y, EE_SCREENS_SEEX_NAMES_CLEAR, 0, 0);
-                let count = on(y, EE_SCREENS_SEEX_EPOCH_COUNT, 0, 0);
-                let mut k = ii[0] as u32;
-                while k < count as u32 {
-                    st(y, EE_SCREENS_SEEX_EPOCH_TITLE, [0; 3], [k as i32, 0, 0, 0], none);
-                    on(y, EE_SCREENS_SEEX_NAMES_PUSH, 0, 0);
-                    k += 1;
-                }
-                on(y, EE_SCREENS_SEEX_COMBO_CLEAR, c, 0);
-                on(y, EE_SCREENS_SEEX_COMBO_APPEND, c, 0);
-                0
-            }
             _ => return None,
         }
     })
@@ -992,19 +997,16 @@ pub fn sex(op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [f32; 4]) -> i32 {
         _ => cpp(EE_SCREENS_SEFMX_SEX + op, p, i, f),
     }
 }
-/// The kept text (`gSefxText` of the events' statements: the epoch titles and the slider's print) and the epoch
-/// titles (`sSeexNames`).
+/// The slider label between the print and label statements.
 #[cfg(not(test))]
-static SEEX_TEXTS: std::sync::Mutex<(Vec<u8>, Vec<Vec<u8>>)> = std::sync::Mutex::new((Vec::new(), Vec::new()));
+static SEEX_TEXTS: std::sync::Mutex<Vec<u8>> = std::sync::Mutex::new(Vec::new());
 
 /// The form events' statements (once EEUIFSETRBPaintType.cpp's `ee_screenscpp_seex`), all in Rust: the reference and
 /// the post through the UI's exports, the events and actions made by their C++ shells' makers, the slider's text
-/// printed in Rust (`c_float_text`), the place fills, the epoch titles' combo box on the toolkit's Rust objects.
+/// printed in Rust (`c_float_text`) and the place fills.
 #[cfg(not(test))]
 pub fn seex(op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [f32; 4]) -> i32 {
-    use crate::screens::editor_direct::combo_append_lines;
     use crate::screens::hud_direct::label_set_text;
-    use ee_ui::comboobj::EeUiComboCall;
     use ee_ui::direct;
     let out = |i: &mut [i32; 4], v: usize| {
         (i[0], i[1]) = (v as u32 as i32, (v as u64 >> 32) as u32 as i32);
@@ -1049,11 +1051,11 @@ pub fn seex(op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [f32; 4]) -> i32 {
             }
             EE_SCREENS_SEEX_PRINT => {
                 let format = core::ffi::CStr::from_ptr(p[1] as *const core::ffi::c_char).to_bytes();
-                texts().0 = c_float_text(format, f[0] as f64);
+                *texts() = c_float_text(format, f[0] as f64);
                 0
             }
             EE_SCREENS_SEEX_LABEL_TEXT => {
-                let t = texts().0.clone();
+                let t = texts().clone();
                 label_set_text(p[0] as direct::Cpp, &t);
                 0
             }
@@ -1074,37 +1076,6 @@ pub fn seex(op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [f32; 4]) -> i32 {
                 );
                 0
             }
-            EE_SCREENS_SEEX_NAMES_CLEAR => {
-                texts().1.clear();
-                0
-            }
-            EE_SCREENS_SEEX_EPOCH_TITLE => {
-                let id = ee_sim::tech::tech_ids::ee_tech_epoch_title_id(i[0] as u32 as i32 as i32);
-                // (UResourceFile::GetString: the text unchanged and the error recorded for a missing string)
-                match ee_base::util::strings::resource_string_for_get(id as u16) {
-                    Some(t) => texts().0 = t.into_iter().take_while(|&b| b != 0).collect(),
-                    None => {
-                        ee_base::error::ee_error_record_native(1814);
-                    }
-                }
-                0
-            }
-            EE_SCREENS_SEEX_NAMES_PUSH => {
-                let mut k = texts();
-                let t = k.0.clone();
-                k.1.push(t);
-                0
-            }
-            EE_SCREENS_SEEX_COMBO_CLEAR => {
-                direct::combo_call(p[0] as direct::Cpp, EeUiComboCall::DeleteAllEntries, 0, 0);
-                0
-            }
-            EE_SCREENS_SEEX_COMBO_APPEND => {
-                let names = texts().1.clone();
-                combo_append_lines(p[0] as direct::Cpp, &names);
-                0
-            }
-            EE_SCREENS_SEEX_EPOCH_COUNT => ee_sim::tech::tech_ids::ee_tech_epoch_count(),
             crate::screens::editor_events::EE_SCREENS_SEEX_HAS_EDITOR => {
                 !crate::screens::ui_objects::editor_form().is_null() as i32
             }

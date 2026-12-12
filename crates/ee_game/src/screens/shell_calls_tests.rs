@@ -21,20 +21,10 @@ fn the_toolkit_shells() {
     let mut f = Fake::default();
     run(&mut f, EE_SCREENS_SH_TEXT_FG, 1, 0, [0.5, 0.25, 1.0, 0.0]);
     assert_eq!(f.calls(), "shell_text_fg(128, 1, 0.5, 0.25, 1.0)\nshell_text_transparent(128, 1)");
-    let mut f = Fake::default();
-    f.answer("shell_combo_line_count", &[3, 3, 3]).answer("shell_combo_line_is", &[0, 1]);
-    assert_eq!(run(&mut f, EE_SCREENS_SH_FILE_FIND_LINE, 0x99, 0, [0.0; 4]).0, Some(1));
-    assert_eq!(
-        f.calls(),
-        "shell_combo_line_count(128)\nshell_combo_line_is(128, 0, 153)\nshell_combo_line_count(128)\n\
-         shell_combo_line_is(128, 1, 153)"
-    );
-    let mut f = Fake::default();
-    assert_eq!(run(&mut f, EE_SCREENS_SH_FILE_FIND_LINE, 0x99, 0, [0.0; 4]).0, Some(-1));
 }
 
 #[test]
-fn the_icon_bar_and_chat_line() {
+fn the_icon_bar() {
     let mut f = Fake::default();
     f.answer("sound_object", &[5, 0]).answer("shell_slot", &[0, 8]);
     run(&mut f, EE_SCREENS_SH_IB_FREE, 0, 0, [0.0; 4]);
@@ -43,10 +33,6 @@ fn the_icon_bar_and_chat_line() {
         "sound_object(519)\nsound_unload_media(5)\nsound_object(520)\nshell_slot(128, 0)\nshell_slot(128, 1)\n\
          bitmap_dereference(8)\nshell_clear_slot(128, 0)\nshell_clear_slot(128, 1)"
     );
-    let mut f = Fake::default();
-    f.answer("shell_slot", &[1, 2, 3, 4]);
-    run(&mut f, EE_SCREENS_SH_CHAT_FREE, 0, 0, [0.0; 4]);
-    assert_eq!(f.log.iter().filter(|l| l.starts_with("text_delete")).count(), 4);
 }
 
 #[test]
@@ -82,15 +68,6 @@ fn the_paint_areas() {
 
 #[test]
 fn the_rest_of_the_shells_round_9() {
-    // the listed files, their extensions cut; the numbered lines
-    let mut f = Fake::default();
-    f.answer("sh_files_count", &[2]);
-    run(&mut f, EE_SCREENS_SH_FILE_APPEND_LISTED, 0x10, 0x20, [0.0; 4]);
-    assert_eq!(
-        f.calls(),
-        "sh_files_clear()\nsh_files_list(16, 32)\nsh_files_count()\nsh_text_from_file(0)\n\
-         sh_text_trim4()\nsh_combo_append_text(128)\nsh_text_from_file(1)\nsh_text_trim4()\nsh_combo_append_text(128)"
-    );
     let mut f = Fake::default();
     run(&mut f, EE_SCREENS_SH_APPEND_NUMBERED, 7, 2, [0.0; 4]);
     assert!(f.calls().ends_with("sh_numbered_print(2)\nsh_combo_append_text(128)"));
@@ -128,12 +105,7 @@ fn the_rest_of_the_shells_round_9() {
     f.answer("sh_line_direction_z", &[3]);
     run(&mut f, EE_SCREENS_SH_SCREEN_LINE, out.as_mut_ptr() as i64, 0, [1.0, 2.0, 0.0, 0.0]);
     assert_eq!(out[5], 3.0);
-    for op in [
-        EE_SCREENS_SH_UNIT_CLASS,
-        EE_SCREENS_SH_LIST_INSERT_BYTES,
-        EE_SCREENS_SH_UNIT_NAME_AND_ID,
-        EE_SCREENS_SH_MOUSE_BUTTONS,
-    ] {
+    for op in [EE_SCREENS_SH_LIST_INSERT_BYTES, EE_SCREENS_SH_UNIT_NAME_AND_ID, EE_SCREENS_SH_MOUSE_BUTTONS] {
         let mut f = Fake::default();
         assert!(run(&mut f, op, 1, 2, [0.0; 4]).0.is_some(), "{op}");
     }

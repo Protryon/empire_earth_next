@@ -1,5 +1,5 @@
 //! The unit tab's and the trigger tab's object screen's statements answered in Rust (scenario/RTS round 6; were
-//! `ee_screenscpp_seunx` and `ee_screenscpp_seobx` cases): the makers (the bitmaps, the actions), the textures, the
+//! `ee_screenscpp_seunx` and `ee_screenscpp_seobx` cases): the action makers, the
 //! ghosts and the placements' players, the keys, the picker, the selection controls' start. Each answer issues the
 //! call the C++ statement made, on the Rust object it forwarded to.
 #![allow(clippy::unnecessary_cast)] // c_long and c_ulong are 32 bits on Windows, 64 on LP64
@@ -7,11 +7,10 @@
 use core::ffi::c_void;
 
 use ee_base::input::{bindings::EntityHandle, hotkey::HotKeyEvent};
-use ee_render::ge::texobj::EeGeTextureDescription;
 use ee_ui::direct::{self, Cpp};
 
 use crate::gamecpp::globals::get;
-use crate::gamecpp::records::{cx, g_player, g_world, settings, uc_fields, world_current_player};
+use crate::gamecpp::records::{cx, g_player, g_world, uc_fields, world_current_player};
 use crate::gamecpp::{h, O};
 use crate::screens::game_cpp::{Cpp as _, Ffi};
 
@@ -146,7 +145,6 @@ pub(crate) fn seunx(op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [f32; 4]) 
             EE_SCREENS_SEUN_OP_START_SELECTION => start(p[0], false, f[0], f[1]),
             EE_SCREENS_SEUN_OP_START_COMMAND => start(p[0], true, f[0], f[1]),
             // ---- the statements
-            EE_SCREENS_SEUNX_NEW_BITMAP => slot(Ffi.bitmap_new()),
             EE_SCREENS_SEUNX_STRING_REMOVE => {
                 if let Some(s) = crate::screens::hud_direct::resource_string(ee_base::string_ids::IDS_SE_REMOVE as i64)
                 {
@@ -182,25 +180,6 @@ pub(crate) fn seunx(op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [f32; 4]) 
             EE_SCREENS_SEUNX_DELETE_ACTION => {
                 slot(sea_new(EE_SCREENS_SEW_DELETE_UNIT, [-1, i[1], (i[0] != 0) as i32, 0]));
             }
-            EE_SCREENS_SEUNX_LOAD_SCENUNIT => {
-                let description = EeGeTextureDescription {
-                    surface_volatility: 1,
-                    frame_format: 0,
-                    pixel_depth: settings().mTextureBitDepth as u32,
-                    num_mip_levels_to_drop: 0,
-                    is_3d_renderable: false,
-                    is_transparency_enabled: false,
-                    has_alpha: true,
-                    create_mipmaps: false,
-                    use_texture_pack: true,
-                };
-                let name = crate::screens::game_cpp::EeScreensShimText::of(b"textures\\scenunit");
-                slot(Ffi.texture_load(name, &description as *const _ as usize));
-            }
-            EE_SCREENS_SEUNX_BITMAP_TEXTURE_SCREEN => {
-                Ffi.bitmap_set_texture(p[1], p[2], settings().mScreenID as u32 as u32);
-            }
-            EE_SCREENS_SEUNX_RELEASE_BITMAP => Ffi.bitmap_dereference(p[1]),
             EE_SCREENS_SEUNX_LOCK_ENTER => {
                 crate::gamecpp::app_direct::ghost_lock(g_world(), true);
             }

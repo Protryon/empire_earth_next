@@ -34,6 +34,7 @@ pub mod hud;
 pub(crate) mod hud_model;
 pub mod lan_lobby;
 pub mod main_menu;
+pub(crate) mod minimap_flare;
 pub mod modal_dialog;
 pub mod pause_menu;
 pub mod post_game;
@@ -459,15 +460,14 @@ fn toolkit_stack() -> Vec<u32> {
     Vec::new()
 }
 
-/// Skip model-backed screens and obsolete layouts. The latter are the developer test
-/// (2), old campaign menus (10, 14), original WON front end (21, 30–32, 36–38)
-/// and demo outro (39).
+/// Only gameplay and the separately constructed editor shell still have
+/// native forms. Unknown database IDs have no runtime owner.
 pub(crate) fn creates_toolkit_form(id: u32) -> bool {
-    !matches!(id, 2 | 10 | 14 | 21 | 30..=32 | 36..=39) && nav::model_backed(id).is_none()
+    matches!(id, FORM_MAIN_GAME | FORM_SCENARIO_EDITOR)
 }
 
 pub(crate) fn creates_toolkit_control(form: u32, slot: u32) -> bool {
-    creates_toolkit_form(form) && !(form == hud::FORM_MAIN_GAME && hud_model::owns_control(slot))
+    form == FORM_MAIN_GAME && !hud_model::owns_control(slot)
 }
 
 /// The screens' push of form `form` (`EE_SCREENS_OP_PUSH`): a model-backed screen goes on the screen stack, over the
