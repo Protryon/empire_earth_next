@@ -96,11 +96,11 @@ pub(crate) fn sc_ch_mouse_inside(form: usize) -> bool {
 
 /// Play Scenario closes the pause overlay before replacing the world with the picker.
 pub(crate) fn manager_pop() {
-    crate::iced_ui::close_top(manager());
+    crate::iced_ui::close_top(direct::manager(manager()));
 }
 
 pub(crate) fn manager_swap(form: u32) {
-    crate::iced_ui::navigate(manager(), form, true);
+    crate::iced_ui::navigate(direct::manager(manager()), form, true);
 }
 
 /// `gUIManager->SetMusicVolume(volume)`.

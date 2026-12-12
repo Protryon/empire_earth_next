@@ -469,10 +469,10 @@ pub(crate) fn form_available(id: u32) -> bool {
 
 /// Navigate by screen ID. A swap removes exactly one layer, even when it crosses
 /// between an iced overlay and the running game or editor.
-pub(crate) fn navigate(manager: *mut std::ffi::c_void, id: u32, swap: bool) {
+pub(crate) fn navigate(manager: Option<ee_ui::managerobj::ManagerRef>, id: u32, swap: bool) {
     let replace_world = swap && !nav_pop_swapped();
     if creates_toolkit_form(id) {
-        if let Some(manager) = ee_ui::direct::manager(manager) {
+        if let Some(manager) = manager {
             let form = manager.form_by_id(id);
             if replace_world {
                 manager.swap(form);
@@ -482,7 +482,7 @@ pub(crate) fn navigate(manager: *mut std::ffi::c_void, id: u32, swap: bool) {
         }
     } else {
         if replace_world {
-            if let Some(manager) = ee_ui::direct::manager(manager) {
+            if let Some(manager) = manager {
                 manager.pop();
             }
         }
@@ -491,20 +491,21 @@ pub(crate) fn navigate(manager: *mut std::ffi::c_void, id: u32, swap: bool) {
 }
 
 /// Close the top layer and reactivate the one below.
-pub(crate) fn close_top(manager: *mut std::ffi::c_void) {
+pub(crate) fn close_top(manager: Option<ee_ui::managerobj::ManagerRef>) {
     if !nav_pop() {
-        if let Some(manager) = ee_ui::direct::manager(manager) {
+        if let Some(manager) = manager {
             manager.pop();
         }
     }
 }
 
-pub(crate) fn current_form_is(manager: *mut std::ffi::c_void, id: u32) -> bool {
+pub(crate) fn current_form_is(manager: Option<ee_ui::managerobj::ManagerRef>, id: u32) -> bool {
     if let Some(top) = nav_top_form() {
         return top == id;
     }
     // Only the two world forms have handles. All other IDs are resolved by navigation.
-    creates_toolkit_form(id) && ee_ui::direct::manager_current_form(manager) == ee_ui::direct::form_by_id(manager, id)
+    // World-form lookups preserve the legacy equality of two absent handles.
+    creates_toolkit_form(id) && manager.is_none_or(|m| m.current_form_ptr() == m.form_by_id(id))
 }
 
 /// The screens' push of form `form` (`EE_SCREENS_OP_PUSH`): a model-backed screen goes on the screen stack, over the

@@ -333,7 +333,7 @@ pub fn uh_open_form(id: u32) {
 
 /// Whether the specified screen is on top of both the game and menu layers.
 pub fn uh_current_form_is(id: u32) -> bool {
-    crate::iced_ui::current_form_is(ee_ui::direct::manager_of(core::ptr::null_mut()), id)
+    crate::iced_ui::current_form_is(ee_ui::direct::manager(ee_ui::direct::manager_of(core::ptr::null_mut())), id)
 }
 
 /// `gUserInterface->PostAction(action)`.

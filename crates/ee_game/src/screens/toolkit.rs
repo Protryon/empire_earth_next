@@ -156,14 +156,14 @@ pub(crate) fn op(form: *mut c_void, op: u32, a: u32, b: u32) -> Option<u32> {
     }
     let r = match op {
         EE_SCREENS_OP_PUSH | EE_SCREENS_OP_SWAP_FORM => {
-            crate::iced_ui::navigate(mgr(form), a, op == EE_SCREENS_OP_SWAP_FORM);
+            crate::iced_ui::navigate(direct::manager(mgr(form)), a, op == EE_SCREENS_OP_SWAP_FORM);
             0
         }
         EE_SCREENS_OP_POP => {
-            crate::iced_ui::close_top(mgr(form));
+            crate::iced_ui::close_top(direct::manager(mgr(form)));
             0
         }
-        EE_SCREENS_OP_CURRENT_FORM_IS => crate::iced_ui::current_form_is(mgr(form), a) as u32,
+        EE_SCREENS_OP_CURRENT_FORM_IS => crate::iced_ui::current_form_is(direct::manager(mgr(form)), a) as u32,
         _ => return None,
     };
     Some(r)

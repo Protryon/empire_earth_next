@@ -577,7 +577,7 @@ impl TryFrom<(u32, [i64; 3])> for ById {
 pub(crate) fn ui_message_by_id(by_id: ById) -> i64 {
     match by_id {
         ById::Swap(form) | ById::Push(form) => {
-            crate::iced_ui::navigate(manager(), form, matches!(by_id, ById::Swap(_)));
+            crate::iced_ui::navigate(direct::manager(manager()), form, matches!(by_id, ById::Swap(_)));
             0
         }
         // Progress and visibility by id are only requested for the model-backed loading screen.
@@ -606,7 +606,9 @@ pub(crate) fn ui_message_manager(op: u32, a: i64) -> Option<i64> {
         }
         EE_SCREENS_UI_OP_HAS_MANAGER => (!manager().is_null()) as i64,
         EE_SCREENS_UI_OP_CURRENT_FORM => direct::manager_current_form(manager()) as i64,
-        EE_SCREENS_UI_OP_CURRENT_FORM_IS => crate::iced_ui::current_form_is(manager(), a as u32) as i64,
+        EE_SCREENS_UI_OP_CURRENT_FORM_IS => {
+            crate::iced_ui::current_form_is(direct::manager(manager()), a as u32) as i64
+        }
         // a model-backed form (iced_ui::nav) has no object: while its screen is the top one, the toolkit's current
         // form stands for it (the loading screen swaps the lobby's screen as it swapped its form)
         EE_SCREENS_UI_OP_FORM_BY_ID if !crate::iced_ui::creates_toolkit_form(a as u32) => {
@@ -628,12 +630,12 @@ pub(crate) fn ui_message_manager(op: u32, a: i64) -> Option<i64> {
             0
         }
         EE_SCREENS_UI_OP_POP => {
-            crate::iced_ui::close_top(manager());
+            crate::iced_ui::close_top(direct::manager(manager()));
             0
         }
         EE_SCREENS_UI_OP_SCREEN_REQUEST => {
             if let Some((form, swap)) = crate::iced_ui::take_screen_request() {
-                crate::iced_ui::navigate(manager(), form, swap);
+                crate::iced_ui::navigate(direct::manager(manager()), form, swap);
             }
             0
         }
@@ -675,7 +677,7 @@ pub(crate) fn ui_game(op: u32, a: i64, b: i64) -> Option<i64> {
         EE_SCREENS_UG_OP_CIV_CHOSEN => current(&t).is_some_and(|p| p.player().saved.mCivilizationChosen) as i64,
         // the loading screen is model-backed: the screens' swap and push by its id put it on the screen stack
         EE_SCREENS_UG_OP_SWAP_SPLASH => {
-            crate::iced_ui::navigate(manager(), FORM_SPLASH, true);
+            crate::iced_ui::navigate(direct::manager(manager()), FORM_SPLASH, true);
             0
         }
         EE_SCREENS_UG_OP_SWAP_ID | EE_SCREENS_UG_OP_PUSH_ID => {
@@ -683,7 +685,7 @@ pub(crate) fn ui_game(op: u32, a: i64, b: i64) -> Option<i64> {
                 // Drop pause/chat overlays first so the swap removes the HUD itself without resuming play.
                 while crate::iced_ui::nav_pop_swapped() {}
             }
-            crate::iced_ui::navigate(manager(), a as u32, op == EE_SCREENS_UG_OP_SWAP_ID);
+            crate::iced_ui::navigate(direct::manager(manager()), a as u32, op == EE_SCREENS_UG_OP_SWAP_ID);
             0
         }
         EE_SCREENS_UG_OP_POP => {

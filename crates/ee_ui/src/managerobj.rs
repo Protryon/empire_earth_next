@@ -699,7 +699,7 @@ impl EeUiManager {
         self.with(|s| s.top_covered = covered);
     }
 
-    pub(crate) fn current_form_ptr(&self) -> crate::direct::Cpp {
+    pub fn current_form_ptr(&self) -> crate::direct::Cpp {
         core::ptr::with_exposed_provenance_mut(self.top() as usize)
     }
 
