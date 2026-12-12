@@ -764,6 +764,9 @@ impl editor_triggers::EditorTriggersHost for LiveEditorTriggersHost {
     fn trigger_draft(&mut self) -> crate::screens::editor_tscreen::TriggerDraft {
         self.1.trigger_draft.clone()
     }
+    fn trigger_options(&mut self) -> crate::screens::editor_trigger::TriggerOptions {
+        self.1.trigger_options.clone()
+    }
     fn trigger_entries(&mut self) -> crate::screens::editor_tscreen::TriggerEntries {
         self.1.trigger_entries.clone()
     }
@@ -881,16 +884,16 @@ fn read_detail_controls(form: Cpp, sub: editor_triggers::TriggerSubScreen) -> Ve
             }
         }
         Sub::Triggers => {
-            for id in [0x9c4, 0x9c5, 0x9c6, 0x9c7, 0x9c8, 0x9c9, 0x9ca, 0x9cb, 0x9e4, 0x9e5, 0x9e6, 0x9e7] {
+            for id in [0x9c4, 0x9c5, 0x9c6, 0x9c7, 0x9c8, 0x9c9, 0x9ca, 0x9e4, 0x9e5, 0x9e6, 0x9e7] {
                 push(id, K::Label, matches!(id, 0x9c4 | 0x9c5 | 0x9c9 | 0x9ca));
             }
-            for id in [0x9cc, 0x9cd, 0x9e0, 0x9e1, 0x9e3, 0x9e8] {
+            for id in [0x9cc, 0x9cd] {
                 push(id, K::Check, false);
             }
             for id in [0x9ce, 0x9cf, 0x9d0, 0x9d1, 0x9d4, 0x9d5, 0x9d6, 0x9d7] {
                 push(id, K::Combo, false);
             }
-            for id in [0x9d2, 0x9d3, 0x9e2] {
+            for id in [0x9d2, 0x9d3] {
                 push(id, K::Edit, false);
             }
             for id in 0x9d8..=0x9df {
@@ -932,6 +935,12 @@ pub(crate) fn read_editor_triggers_snapshot(form: Cpp) -> editor_triggers::Snaps
 #[cfg(not(test))]
 pub(crate) fn dispatch_editor_triggers_action(form: Cpp, action: editor_triggers::Action) {
     match action {
+        editor_triggers::Action::SetTriggerFlag(flag, value) => {
+            crate::screens::editor_form_ffi::change_trigger_options(|options| *options.flag(flag) = value);
+        }
+        editor_triggers::Action::SetTriggerDuration(text) => {
+            crate::screens::editor_form_ffi::change_trigger_options(|options| options.duration = text.into());
+        }
         editor_triggers::Action::ShowTab(page) => {
             crate::screens::editor_tabsx::show_trigger_tab(form as usize, page.tab_control_id());
         }

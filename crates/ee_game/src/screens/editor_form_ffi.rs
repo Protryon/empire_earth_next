@@ -99,6 +99,10 @@ pub(crate) fn update_model(shell: usize, edit: impl FnOnce(&mut EditorModel)) {
     read_editor(shell, |form| edit(&mut form.model.lock()));
 }
 
+pub(crate) fn change_trigger_options(update: impl FnOnce(&mut crate::screens::editor_trigger::TriggerOptions)) {
+    update_model(crate::screens::ui_objects::editor_form() as usize, |model| update(&mut model.trigger_options));
+}
+
 /// Update one field without holding a model lock across any callbacks.
 pub(crate) fn set_trigger_text(description: bool, bytes: &[u8]) {
     read_editor(crate::screens::ui_objects::editor_form() as usize, |form| {

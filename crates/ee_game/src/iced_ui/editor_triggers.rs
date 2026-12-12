@@ -32,6 +32,7 @@ use crate::screens::editor_ids::{
     EE_SCREENS_SE_TRIGGER_SCREEN_TRIGGER, EE_SCREENS_SE_TRIGGER_TAB_AREA, EE_SCREENS_SE_TRIGGER_TAB_CONDITION,
     EE_SCREENS_SE_TRIGGER_TAB_EFFECT, EE_SCREENS_SE_TRIGGER_TAB_OBJECT, EE_SCREENS_SE_TRIGGER_TAB_TRIGGER,
 };
+use crate::screens::editor_trigger::{TriggerFlag, TriggerOptions};
 use crate::screens::editor_trigger::{
     EE_SCREENS_SETR_FIRST_CONDITION_OPERATOR, EE_SCREENS_SETR_FIRST_EFFECT_OPERATOR,
     EE_SCREENS_SETR_REMOVE_FIRST_CONDITION, EE_SCREENS_SETR_REMOVE_FIRST_EFFECT,
@@ -44,8 +45,8 @@ use crate::screens::scenario_editor::{
     EE_SCREENS_SE_CONDITION_PLAYER_RESOURCE, EE_SCREENS_SE_DEC_PRIORITY, EE_SCREENS_SE_DELETE_ENTRY,
     EE_SCREENS_SE_DUPLICATE_ENTRY, EE_SCREENS_SE_INC_PRIORITY, EE_SCREENS_SE_NEW_ENTRY, EE_SCREENS_SE_OBJECT_CHECK,
     EE_SCREENS_SE_OBJECT_DETAIL, EE_SCREENS_SE_OBJECT_UNIT_SELECT, EE_SCREENS_SE_PLACE, EE_SCREENS_SE_SELECT_NAME,
-    EE_SCREENS_SE_SHOW_DEBUG_IDS, EE_SCREENS_SE_TRIGGER_CHANGE_INDEX, EE_SCREENS_SE_TRIGGER_CONDITION_TIMER,
-    EE_SCREENS_SE_TRIGGER_OPERATOR, EE_SCREENS_SE_TRIGGER_REMOVE,
+    EE_SCREENS_SE_SHOW_DEBUG_IDS, EE_SCREENS_SE_TRIGGER_CHANGE_INDEX, EE_SCREENS_SE_TRIGGER_OPERATOR,
+    EE_SCREENS_SE_TRIGGER_REMOVE,
 };
 
 // Toolkit control IDs on `EESETriggerScreen` and its five sub-screens (`editor_tscreen.rs`, `editor_trigger.rs`,
@@ -552,6 +553,9 @@ pub trait EditorTriggersHost {
     fn toolbar(&mut self) -> crate::screens::editor_tscreen::TriggerToolbar {
         crate::screens::editor_tscreen::TriggerToolbar::default()
     }
+    fn trigger_options(&mut self) -> TriggerOptions {
+        TriggerOptions::default()
+    }
     fn trigger_draft(&mut self) -> crate::screens::editor_tscreen::TriggerDraft {
         Default::default()
     }
@@ -752,6 +756,10 @@ impl Snapshot {
         let entry_name = String::from_utf8_lossy(&draft.name).into_owned();
         let entry_description = String::from_utf8_lossy(&draft.description).into_owned();
         let mut detail_controls = host.detail_controls(active_sub);
+        let options = host.trigger_options();
+        if active_sub == TriggerSubScreen::Triggers && options.visible {
+            append_trigger_options(host, &options, &mut detail_controls);
+        }
         if active_sub == TriggerSubScreen::Objects && !detail_controls.is_empty() {
             // `editor_object.rs` shares control ID `0x849` between `near_mode` (visible "Los" combo) and
             // `near_object` (hidden), and `0x84a` between `attribute_check` (visible "Has Attribute" check) and
@@ -794,7 +802,7 @@ impl Snapshot {
             }
         }
 
-        let trigger_props = read_trigger_props(host, &entry_name, &entry_description);
+        let trigger_props = read_trigger_props(host, &options, &entry_name, &entry_description);
         let trigger_conditions = read_trigger_conditions(host);
         let trigger_effects = read_trigger_effects(host);
 
@@ -929,39 +937,60 @@ fn read_number_edit(host: &mut impl EditorTriggersHost, control: u32) -> i32 {
     host.label_text(control).trim().parse::<i32>().unwrap_or(0)
 }
 
-fn read_trigger_props(host: &mut impl EditorTriggersHost, name: &str, desc: &str) -> Vec<PropertyRow> {
+fn append_trigger_options(
+    host: &mut impl EditorTriggersHost,
+    options: &TriggerOptions,
+    controls: &mut Vec<DetailControl>,
+) {
+    use DetailControlKind as K;
+    let mut add = |id, kind, rect, text, checked| {
+        controls.push(DetailControl {
+            id,
+            kind,
+            rect,
+            text,
+            checked,
+            centered: false,
+            lines: Vec::new(),
+            selected: None,
+            thumb: None,
+        })
+    };
+    for (id, label, x, y, checked) in [
+        (CTL_TRIGGER_IS_ON, IDS_TRIGGER_IS_ON, 329.0, 510.0, options.on),
+        (CTL_TRIGGER_TIMER, IDS_CONDITIONS_TRUE_FOR, 329.0, 535.0, options.timer),
+        (CTL_TRIGGER_LOOPING, IDS_LOOPING, 329.0, 586.0, options.looping),
+        (CTL_TRIGGER_CINEMATIC, IDS_INCLUDE_IN_CINEMATIC, 583.0, 586.0, options.cinematic),
+    ] {
+        add(id, K::Check, [x, y, x + 249.0, y + 19.0], tr(host, label), checked);
+    }
+    if options.timer {
+        add(CTL_TRIGGER_DURATION, K::Edit, [349.0, 557.0, 408.0, 576.0], options.duration.to_string(), false);
+        add(0x9cb, K::Label, [411.0, 557.0, 510.0, 576.0], tr(host, IDS_SECONDS), false);
+    }
+}
+
+fn read_trigger_props(
+    host: &mut impl EditorTriggersHost,
+    options: &TriggerOptions,
+    name: &str,
+    desc: &str,
+) -> Vec<PropertyRow> {
     vec![
         PropertyRow { id: 1, label: tr(host, IDS_NAME), value: PropertyValue::Text(name.into()) },
         PropertyRow { id: 2, label: tr(host, IDS_DESCRIPTION), value: PropertyValue::Text(desc.into()) },
-        PropertyRow {
-            id: 3,
-            label: ctl_or_str(host, CTL_TRIGGER_IS_ON, IDS_TRIGGER_IS_ON),
-            value: PropertyValue::Toggle(host.is_checked(CTL_TRIGGER_IS_ON)),
-        },
-        PropertyRow {
-            id: 4,
-            label: ctl_or_str(host, CTL_TRIGGER_TIMER, IDS_CONDITIONS_TRUE_FOR),
-            value: PropertyValue::Toggle(host.is_checked(CTL_TRIGGER_TIMER)),
-        },
+        PropertyRow { id: 3, label: tr(host, IDS_TRIGGER_IS_ON), value: PropertyValue::Toggle(options.on) },
+        PropertyRow { id: 4, label: tr(host, IDS_CONDITIONS_TRUE_FOR), value: PropertyValue::Toggle(options.timer) },
         PropertyRow {
             id: 5,
             label: tr(host, IDS_SECONDS),
-            value: PropertyValue::Number {
-                value: read_number_edit(host, CTL_TRIGGER_DURATION),
-                min: 0,
-                max: 3600,
-                step: 5,
-            },
+            value: PropertyValue::Number { value: options.seconds(), min: 0, max: 3600, step: 5 },
         },
-        PropertyRow {
-            id: 6,
-            label: ctl_or_str(host, CTL_TRIGGER_LOOPING, IDS_LOOPING),
-            value: PropertyValue::Toggle(host.is_checked(CTL_TRIGGER_LOOPING)),
-        },
+        PropertyRow { id: 6, label: tr(host, IDS_LOOPING), value: PropertyValue::Toggle(options.looping) },
         PropertyRow {
             id: 7,
-            label: ctl_or_str(host, CTL_TRIGGER_CINEMATIC, IDS_INCLUDE_IN_CINEMATIC),
-            value: PropertyValue::Toggle(host.is_checked(CTL_TRIGGER_CINEMATIC)),
+            label: tr(host, IDS_INCLUDE_IN_CINEMATIC),
+            value: PropertyValue::Toggle(options.cinematic),
         },
     ]
 }
@@ -1308,6 +1337,8 @@ impl Assets {
 /// safe toolkit control ops, never `with_world_mut`).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Action {
+    SetTriggerFlag(TriggerFlag, bool),
+    SetTriggerDuration(String),
     ChooseEntry(u32),
     ShowTab(TriggerSubScreen),
     SetAreaMode(AreaMode),
@@ -1735,7 +1766,18 @@ impl EditorTriggersScreen {
             }
             Message::ClickDetailControl(control) => {
                 self.open_combo = None;
-                vec![Action::TriggerControl(control)]
+                let flag = match control {
+                    CTL_TRIGGER_IS_ON => TriggerFlag::On,
+                    CTL_TRIGGER_TIMER => TriggerFlag::Timer,
+                    CTL_TRIGGER_LOOPING => TriggerFlag::Looping,
+                    CTL_TRIGGER_CINEMATIC => TriggerFlag::Cinematic,
+                    _ => return vec![Action::TriggerControl(control)],
+                };
+                let Some(dc) = self.snapshot.detail_controls.iter_mut().find(|d| d.id == control) else {
+                    return Vec::new();
+                };
+                dc.checked = !dc.checked;
+                vec![Action::SetTriggerFlag(flag, dc.checked)]
             }
             Message::EditText { control, text } => {
                 let commit_event = match control {
@@ -1750,6 +1792,9 @@ impl EditorTriggersScreen {
                     _ => match self.snapshot.detail_controls.iter_mut().find(|d| d.id == control) {
                         Some(dc) if dc.kind == DetailControlKind::Edit => {
                             dc.text = text.clone();
+                            if control == CTL_TRIGGER_DURATION {
+                                return vec![Action::SetTriggerDuration(text)];
+                            }
                             None
                         }
                         _ => return Vec::new(),
@@ -1806,11 +1851,18 @@ impl EditorTriggersScreen {
                 self.snapshot.entry_description = text.clone();
                 vec![Action::SetEditText { control: CTL_TEXT_EDIT, text: text.clone(), commit_event: None }]
             }
-            (TriggerSubScreen::Triggers, PropertyChange::Toggle(4, _)) => {
-                vec![Action::ScenarioControlEvent {
-                    control: CTL_TRIGGER_TIMER,
-                    event: EE_SCREENS_SE_TRIGGER_CONDITION_TIMER,
-                }]
+            (TriggerSubScreen::Triggers, PropertyChange::Toggle(id, value)) => {
+                let flag = match id {
+                    3 => TriggerFlag::On,
+                    4 => TriggerFlag::Timer,
+                    6 => TriggerFlag::Looping,
+                    7 => TriggerFlag::Cinematic,
+                    _ => return Vec::new(),
+                };
+                vec![Action::SetTriggerFlag(flag, *value)]
+            }
+            (TriggerSubScreen::Triggers, PropertyChange::Number(5, value)) => {
+                vec![Action::SetTriggerDuration(value.to_string())]
             }
             (TriggerSubScreen::Conditions, PropertyChange::Toggle(4, use_amount))
                 if self.snapshot.condition_type == ConditionType::PlayerAttribute =>
@@ -2488,10 +2540,17 @@ impl EditorTriggersScreen {
                             ..button::Style::default()
                         })
                         .on_press(Message::ClickDetailControl(dc.id));
-                    if dc.id == CTL_OBJECT_UNITS_RADIO {
-                        ProbeWrap::new("et_obj_mode_map", dc.text.as_str(), btn).into()
-                    } else if dc.id == CTL_OBJECT_SPEC_RADIO {
-                        ProbeWrap::new("et_obj_mode_spec", dc.text.as_str(), btn).into()
+                    let key = match dc.id {
+                        CTL_OBJECT_UNITS_RADIO => Some("et_obj_mode_map"),
+                        CTL_OBJECT_SPEC_RADIO => Some("et_obj_mode_spec"),
+                        CTL_TRIGGER_IS_ON => Some("et_trigger_on"),
+                        CTL_TRIGGER_TIMER => Some("et_trigger_timer"),
+                        CTL_TRIGGER_LOOPING => Some("et_trigger_looping"),
+                        CTL_TRIGGER_CINEMATIC => Some("et_trigger_cinematic"),
+                        _ => None,
+                    };
+                    if let Some(key) = key {
+                        ProbeWrap::new(key, dc.text.as_str(), btn).into()
                     } else {
                         btn.into()
                     }

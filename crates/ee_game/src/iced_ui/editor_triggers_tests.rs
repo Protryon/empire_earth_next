@@ -21,6 +21,7 @@ struct FakeTriggersHost {
     sliders: BTreeMap<u32, i32>,
     visible: BTreeSet<u32>,
     checked: BTreeSet<u32>,
+    options: TriggerOptions,
     draft: crate::screens::editor_tscreen::TriggerDraft,
     entries: crate::screens::editor_tscreen::TriggerEntries,
     area_state: TriggerArea,
@@ -123,9 +124,7 @@ impl FakeTriggersHost {
         h.entries.selected = Some(0);
         h.draft.set(false, b"Intro Victory");
         h.draft.set(true, b"Checks victory resources");
-        h.labels.insert(CTL_TRIGGER_DURATION, "5".into());
-        h.checked.insert(CTL_TRIGGER_IS_ON);
-        h.checked.insert(CTL_TRIGGER_LOOPING);
+        h.options = TriggerOptions { duration: "5".into(), on: true, looping: true, ..Default::default() };
         h.visible.insert(CTL_HIDE_UI_CHECKBOX);
         h.checked.insert(CTL_HIDE_UI_CHECKBOX);
         // Live trigger conditions & effects
@@ -195,6 +194,9 @@ impl EditorTriggersHost for FakeTriggersHost {
         self.sliders.get(&control).copied()
     }
 
+    fn trigger_options(&mut self) -> TriggerOptions {
+        self.options.clone()
+    }
     fn trigger_draft(&mut self) -> crate::screens::editor_tscreen::TriggerDraft {
         self.draft.clone()
     }
@@ -396,7 +398,7 @@ fn update_dispatches_trigger_statement_and_toolbar_events() {
     );
     assert_eq!(
         screen.update(Message::PropertyChanged(PropertyChange::Toggle(4, true))),
-        vec![Action::ScenarioControlEvent { control: CTL_TRIGGER_TIMER, event: EE_SCREENS_SE_TRIGGER_CONDITION_TIMER }]
+        vec![Action::SetTriggerFlag(TriggerFlag::Timer, true)]
     );
 
     // Trigger statement builder: NOT, operator cycle, step, remove
@@ -965,4 +967,40 @@ fn golden_snapshot_of_the_live_detail_controls() {
     let mut ui: Simulator<'_, Message, Theme, Cpu> =
         Simulator::with_size(Settings::default(), SIZE, screen.view::<Cpu>(SIZE));
     check_snapshot(&mut ui, "editor_triggers_live_details");
+}
+
+#[test]
+fn trigger_flags_and_timer_are_driven_by_the_draft() {
+    let mut host = FakeTriggersHost::sample();
+    host.active_sub = Some(0);
+    host.options.visible = true;
+    host.checked.insert(CTL_TRIGGER_TIMER);
+    let snapshot = Snapshot::read(&mut host);
+    assert!(snapshot.detail_controls.iter().all(|dc| dc.id != CTL_TRIGGER_DURATION));
+    let mut screen = EditorTriggersScreen::new(synthetic_assets(), snapshot);
+    assert_eq!(
+        screen.update(Message::ClickDetailControl(CTL_TRIGGER_TIMER)),
+        vec![Action::SetTriggerFlag(TriggerFlag::Timer, true)]
+    );
+    host.options.timer = true;
+    let snapshot = Snapshot::read(&mut host);
+    let duration = snapshot.detail_controls.iter().find(|dc| dc.id == CTL_TRIGGER_DURATION).unwrap();
+    assert_eq!(duration.text, "5");
+    assert_eq!(duration.rect, [349.0, 557.0, 408.0, 576.0]);
+    let mut screen = EditorTriggersScreen::new(synthetic_assets(), snapshot);
+    assert_eq!(
+        screen.update(Message::EditText { control: CTL_TRIGGER_DURATION, text: "12".into() }),
+        vec![Action::SetTriggerDuration("12".into())]
+    );
+    for (control, flag, value) in [
+        (CTL_TRIGGER_TIMER, TriggerFlag::Timer, false),
+        (CTL_TRIGGER_LOOPING, TriggerFlag::Looping, false),
+        (CTL_TRIGGER_IS_ON, TriggerFlag::On, false),
+        (CTL_TRIGGER_CINEMATIC, TriggerFlag::Cinematic, true),
+    ] {
+        assert_eq!(screen.update(Message::ClickDetailControl(control)), vec![Action::SetTriggerFlag(flag, value)]);
+    }
+    host.active_sub = Some(1);
+    let snapshot = Snapshot::read(&mut host);
+    assert!(snapshot.detail_controls.iter().all(|dc| dc.id != CTL_TRIGGER_TIMER));
 }

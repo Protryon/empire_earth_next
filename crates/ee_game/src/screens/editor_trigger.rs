@@ -12,9 +12,7 @@ use core::cell::Cell;
 
 use crate::screens::editor_object::*;
 use crate::screens::editor_players::*;
-use crate::screens::scenario_editor::{
-    EE_SCREENS_SE_TRIGGER_CHANGE_INDEX, EE_SCREENS_SE_TRIGGER_CONDITION_TIMER, EE_SCREENS_SE_TRIGGER_REMOVE,
-};
+use crate::screens::scenario_editor::{EE_SCREENS_SE_TRIGGER_CHANGE_INDEX, EE_SCREENS_SE_TRIGGER_REMOVE};
 
 // ---- the trigger screen's host ops (`ee_screenscpp_setr`)
 
@@ -88,10 +86,6 @@ const IDS_DELAY: u32 = EE_SCREENS_SETR_IDS_IF + 3;
 const IDS_AND: u32 = EE_SCREENS_SETR_IDS_IF + 4;
 const IDS_OR: u32 = EE_SCREENS_SETR_IDS_IF + 5;
 const IDS_TRIGGER_STATEMENT: u32 = EE_SCREENS_SETR_IDS_IF + 6;
-const IDS_TRIGGER_IS_ON: u32 = EE_SCREENS_SETR_IDS_IF + 7;
-const IDS_CONDITIONS_TRUE_FOR: u32 = EE_SCREENS_SETR_IDS_IF + 8;
-const IDS_LOOPING: u32 = EE_SCREENS_SETR_IDS_IF + 9;
-
 /// The control ids the events tell apart: the operators, the remove buttons.
 pub const EE_SCREENS_SETR_FIRST_CONDITION_OPERATOR: u32 = 0x9d0;
 pub const EE_SCREENS_SETR_SECOND_CONDITION_OPERATOR: u32 = 0x9d1;
@@ -120,13 +114,48 @@ pub struct TriggerRow {
     pub label: usize,
 }
 
+/// Trigger-level choices, shared with iced and the scripted editor. The duration remains
+/// editable as text until Store so an empty input can be shown while typing.
+#[derive(Debug, Default, Clone, PartialEq, Eq)]
+pub struct TriggerOptions {
+    pub on: bool,
+    pub timer: bool,
+    pub duration: std::sync::Arc<str>,
+    pub looping: bool,
+    pub cinematic: bool,
+    pub visible: bool,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum TriggerFlag {
+    On,
+    Timer,
+    Looping,
+    Cinematic,
+}
+
+impl TriggerOptions {
+    pub fn flag(&mut self, flag: TriggerFlag) -> &mut bool {
+        match flag {
+            TriggerFlag::On => &mut self.on,
+            TriggerFlag::Timer => &mut self.timer,
+            TriggerFlag::Looping => &mut self.looping,
+            TriggerFlag::Cinematic => &mut self.cinematic,
+        }
+    }
+
+    pub fn seconds(&self) -> i32 {
+        crate::campaign::atoi(self.duration.as_bytes())
+    }
+}
+
 /// The trigger screen (`EESETSTrigger`).
 #[derive(Debug, Default)]
 pub struct Trigger {
     pub if_label: usize,
     pub then_label: usize,
     pub statement_label: usize,
-    pub seconds_label: usize,
+    model: crate::screens::editor_form::SharedEditorModel,
     /// the first and second condition rows, the first and second effect rows
     pub conditions: [TriggerRow; 2],
     pub effects: [TriggerRow; 2],
@@ -134,11 +163,6 @@ pub struct Trigger {
     pub next_conditions: usize,
     pub prev_effects: usize,
     pub next_effects: usize,
-    pub is_on: usize,
-    pub timer: usize,
-    pub duration: usize,
-    pub looping: usize,
-    pub cinematic: usize,
     /// the operator combo boxes' event
     pub operator_event: usize,
     /// the first condition and effect the rows show
@@ -182,8 +206,13 @@ fn set_event<H: SeplHost + ?Sized>(h: &mut H, combo: usize, event: usize) {
 impl Trigger {
     /// `EESETSTrigger`'s constructor on the form: the controls (group 9) from the control index `*index`
     /// (advanced), in the original's order; the operator event; the rows at the first condition and effect.
-    pub fn new<H: SeplHost + ?Sized>(h: &mut H, form: usize, index: &mut u32) -> Trigger {
-        let mut t = Trigger::default();
+    pub(crate) fn new<H: SeplHost + ?Sized>(
+        h: &mut H,
+        form: usize,
+        index: &mut u32,
+        model: crate::screens::editor_form::SharedEditorModel,
+    ) -> Trigger {
+        let mut t = Trigger { model, ..Trigger::default() };
         let mut m = Maker { h, form, index: *index };
         t.if_label = m.make(label(0x9c4, EE_SCREENS_SETR_IDS_IF, 3.0, 664.0, 40.0, false));
         t.then_label = m.make(label(0x9c5, IDS_THEN, 3.0, 711.0, 40.0, false));
@@ -192,8 +221,8 @@ impl Trigger {
         t.effects[1].header = m.make(label(0x9c8, IDS_DELAY, 353.0, 689.0, 45.0, false));
         t.conditions[0].header = m.make(label(0x9c9, IDS_NOT, 45.0, 641.0, 45.0, true));
         t.conditions[1].header = m.make(label(0x9ca, IDS_NOT, 353.0, 641.0, 45.0, true));
-        t.seconds_label = m.make(label(0x9cb, EE_SCREENS_SETR_IDS_SECONDS, 411.0, 557.0, 100.0, false));
-        // the four row labels: made with the last text ("seconds"), set by Load
+        m.index += 1; // the seconds label now belongs to iced
+                      // the four row labels: made with the last text ("seconds"), set by Load
         let s = EE_SCREENS_SETR_IDS_SECONDS;
         t.conditions[0].label = m.make(label(0x9e4, s, 103.0, 641.0, 200.0, true));
         t.conditions[1].label = m.make(label(0x9e5, s, 411.0, 641.0, 200.0, true));
@@ -278,27 +307,7 @@ impl Trigger {
                 _ => t.next_effects = b,
             }
         }
-        let check = |id, string, x, y| {
-            EeScreensSeplCtl::new(EE_SCREENS_SEPL_CHECK, id, x, y, 250.0, 20.0)
-                .string(string)
-                .flags(EE_SCREENS_SEPL_FG)
-                .bg(YELLOW_BG)
-                .group(GROUP)
-        };
-        t.is_on = m.make(check(0x9e0, IDS_TRIGGER_IS_ON, 329.0, 510.0));
-        t.timer = m.make(check(0x9e1, IDS_CONDITIONS_TRUE_FOR, 329.0, 535.0));
-        const BOTH: i32 = EE_SCREENS_SEPL_ON_CHECKED | EE_SCREENS_SEPL_ON_UNCHECKED;
-        screen_event(m.h, t.timer, EE_SCREENS_SE_TRIGGER_CONDITION_TIMER, BOTH);
-        let c = EeScreensSeplCtl::new(EE_SCREENS_SEPL_EDIT, 0x9e2, 349.0, 557.0, 60.0, 20.0)
-            .flags(EE_SCREENS_SEPL_FG)
-            .bg(YELLOW_BG)
-            .group(GROUP)
-            .extra([5, 1, 0, 0]);
-        t.duration = m.make(c);
-        t.looping = m.make(check(0x9e3, IDS_LOOPING, 329.0, 586.0));
-        let x = rect(m.h, t.looping)[2] + 5.0;
-        t.cinematic = m.make(check(0x9e8, EE_SCREENS_SETR_IDS_INCLUDE_IN_CINEMATIC, x, 586.0));
-        *index = m.index;
+        *index = m.index + 5; // keep the indices of later pages stable
         let mut p = [0usize; 3];
         let (mut i, mut f) = ([0i32; 4], [0.0f32; 4]);
         p[0] = &mut t.operator_event as *mut usize as usize;
@@ -317,7 +326,6 @@ impl Trigger {
             e[1].header,
             c[0].header,
             c[1].header,
-            self.seconds_label,
             c[0].value,
             c[1].value,
             c[0].combo,
@@ -342,11 +350,6 @@ impl Trigger {
             c[1].label,
             e[0].label,
             e[1].label,
-            self.duration,
-            self.looping,
-            self.is_on,
-            self.timer,
-            self.cinematic,
         ] {
             delete(h, x);
         }
@@ -393,18 +396,11 @@ impl Trigger {
             return;
         }
         call(h, EE_SCREENS_SETR_OP_TEXTS_FROM_SCREEN, [0; 3], [t as i32, 0, 0, 0]);
-        let v = checked(h, self.is_on) as i32;
-        trigger_set(h, t, EE_SCREENS_SETR_V_ON, v);
-        let v = if checked(h, self.timer) {
-            call(h, EE_SCREENS_SEPL_OP_EDIT_INT, [self.duration, 0, 0], [0; 4])
-        } else {
-            0
-        };
-        trigger_set(h, t, EE_SCREENS_SETR_V_DURATION, v);
-        let v = checked(h, self.looping) as i32;
-        trigger_set(h, t, EE_SCREENS_SETR_V_LOOPING, v);
-        let v = checked(h, self.cinematic) as i32;
-        trigger_set(h, t, EE_SCREENS_SETR_V_CINEMATIC, v);
+        let options = self.model.lock().trigger_options.clone();
+        trigger_set(h, t, EE_SCREENS_SETR_V_ON, options.on as i32);
+        trigger_set(h, t, EE_SCREENS_SETR_V_DURATION, if options.timer { options.seconds() } else { 0 });
+        trigger_set(h, t, EE_SCREENS_SETR_V_LOOPING, options.looping as i32);
+        trigger_set(h, t, EE_SCREENS_SETR_V_CINEMATIC, options.cinematic as i32);
         for effect in [false, true] {
             let (rows, first) = if effect {
                 (&self.effects, self.first_effect.get())
@@ -475,21 +471,8 @@ impl Trigger {
         self.load(h, selection);
     }
 
-    /// `Hide`: the flags and the timer.
-    pub fn hide<H: SeplHost + ?Sized>(&self, h: &mut H) {
-        for c in [self.timer, self.looping, self.duration, self.is_on, self.seconds_label, self.cinematic] {
-            display(h, c, false);
-        }
-    }
-
-    /// `Show`: the flags; the duration and its label while the timer is checked.
-    pub fn show<H: SeplHost + ?Sized>(&self, h: &mut H) {
-        let timer = checked(h, self.timer);
-        display(h, self.duration, timer);
-        display(h, self.seconds_label, timer);
-        for c in [self.timer, self.looping, self.is_on, self.cinematic] {
-            display(h, c, true);
-        }
+    pub fn show_options(&self, visible: bool) {
+        self.model.lock().trigger_options.visible = visible;
     }
 
     /// `Load`: the trigger `selection` into the controls: the operator events detached, its name, description,
@@ -510,15 +493,22 @@ impl Trigger {
         }
         call(h, EE_SCREENS_SETR_OP_SHOW_TEXT, [0; 3], [0; 4]);
         call(h, EE_SCREENS_SETR_OP_TEXTS_TO_SCREEN, [0; 3], [t as i32, 0, 0, 0]);
-        let v = trigger_get(h, t, EE_SCREENS_SETR_V_ON) != 0;
-        set_checked(h, self.is_on, v);
+        // Read all host values before locking. Host calls may re-enter the editor.
+        let on = trigger_get(h, t, EE_SCREENS_SETR_V_ON) != 0;
         let duration = trigger_get(h, t, EE_SCREENS_SETR_V_DURATION);
-        edit_number(h, self.duration, duration);
-        set_checked(h, self.timer, duration as u32 > 0);
-        let v = trigger_get(h, t, EE_SCREENS_SETR_V_LOOPING) != 0;
-        set_checked(h, self.looping, v);
-        let v = trigger_get(h, t, EE_SCREENS_SETR_V_CINEMATIC) != 0;
-        set_checked(h, self.cinematic, v);
+        let looping = trigger_get(h, t, EE_SCREENS_SETR_V_LOOPING) != 0;
+        let cinematic = trigger_get(h, t, EE_SCREENS_SETR_V_CINEMATIC) != 0;
+        {
+            let mut model = self.model.lock();
+            model.trigger_options = TriggerOptions {
+                on,
+                timer: duration != 0,
+                duration: duration.to_string().into(),
+                looping,
+                cinematic,
+                visible: model.trigger_options.visible,
+            };
+        }
         let conditions = trigger_get(h, t, EE_SCREENS_SETR_V_CONDITIONS) as u32;
         let effects = trigger_get(h, t, EE_SCREENS_SETR_V_EFFECTS) as u32;
         if self.first_condition.get() as u32 >= conditions.wrapping_sub(1) {
@@ -811,23 +801,22 @@ mod tests {
     fn made() -> (Rec, Trigger, u32) {
         let mut h = Rec::default();
         let mut index = 114;
-        let t = Trigger::new(&mut h, 99, &mut index);
+        let t = Trigger::new(&mut h, 99, &mut index, Default::default());
         (h, t, index)
     }
 
     #[test]
     fn the_screen_makes_its_controls_in_the_originals_order() {
         let (h, t, index) = made();
-        assert_eq!(h.made.len(), 37);
+        assert_eq!(h.made.len(), 31);
         assert_eq!(index, 114 + 37);
         let ids: Vec<u32> = h.made.iter().map(|c| c.id).collect();
-        let mut want: Vec<u32> = (0x9c4..=0x9cb).collect();
+        let mut want: Vec<u32> = (0x9c4..=0x9ca).collect();
         want.extend(0x9e4..=0x9e7);
-        want.extend(0x9cc..=0x9e3);
-        want.push(0x9e8);
+        want.extend(0x9cc..=0x9df);
         assert_eq!(ids, want);
         for (k, c) in h.made.iter().enumerate() {
-            assert_eq!(c.index, 114 + k as u32);
+            assert_eq!(c.index, 114 + k as u32 + (k >= 7) as u32);
             assert_eq!(c.groups, 1 << 9);
         }
         // the remove buttons each 2 right of the one before; the last "--------------"
@@ -847,6 +836,15 @@ mod tests {
     }
 
     #[test]
+    fn timer_preserves_the_original_edit_integer_conversion() {
+        let mut options = TriggerOptions::default();
+        for (value, seconds) in [("", 0), (" +42s", 42), ("-1", -1), ("4294967296", 0)] {
+            options.duration = value.into();
+            assert_eq!(options.seconds(), seconds);
+        }
+    }
+
+    #[test]
     fn load_shows_the_rows_and_store_writes_them_back() {
         let (mut h, t, _) = made();
         h.entries = [vec![[1, 4, 1], [0, 2, 0]], vec![[30, 7, 0]]];
@@ -857,7 +855,8 @@ mod tests {
         assert_eq!(h.sel[&t.conditions[0].operator], 0);
         assert_eq!(h.sel[&t.conditions[1].operator], u32::MAX);
         assert_eq!(h.number[&t.effects[0].value], 30);
-        assert!(h.on[&t.timer]);
+        assert!(t.model.lock().trigger_options.timer);
+        assert_eq!(t.model.lock().trigger_options.seconds(), 12);
         // a single effect: its second row hidden; the arrows hidden at the start
         assert_eq!(h.mode[&t.effects[1].combo], EE_SCREENS_SEPL_HIDDEN);
         assert_eq!(h.mode[&t.conditions[1].combo], EE_SCREENS_SEPL_SHOWN);
@@ -869,11 +868,13 @@ mod tests {
         h.sel.insert(t.conditions[1].combo, 9);
         h.on.insert(t.conditions[1].value, true);
         h.number.insert(t.effects[0].value, 45);
-        h.on.insert(t.timer, false);
+        t.model.lock().trigger_options.timer = false;
+        t.model.lock().trigger_options.cinematic = true;
         t.store(&mut h, 0);
         assert_eq!(h.entries[0][1], [1, 9, 0]);
         assert_eq!(h.entries[1][0], [45, 7, 0]);
         assert_eq!(h.values[&EE_SCREENS_SETR_V_DURATION], 0);
+        assert_eq!(h.values[&EE_SCREENS_SETR_V_CINEMATIC], 1);
         assert_eq!(h.event[&t.conditions[0].operator], 0);
         assert_eq!(h.event[&t.conditions[1].operator], 0);
     }
@@ -905,10 +906,10 @@ mod tests {
         t.destroy(&mut h);
         let mut deleted: Vec<usize> =
             h.log.iter().filter(|l| l.0 == EE_SCREENS_SEPL_OP_DELETE).map(|l| l.1[0]).collect();
-        assert_eq!(deleted.len(), 37);
+        assert_eq!(deleted.len(), 31);
         deleted.sort();
         deleted.dedup();
-        assert_eq!(deleted.len(), 37);
+        assert_eq!(deleted.len(), 31);
         assert_eq!(h.log.last().unwrap(), &(EE_SCREENS_SETR_OP_RELEASE_EVENT, [5000, 0, 0], [0; 4]));
     }
 }
