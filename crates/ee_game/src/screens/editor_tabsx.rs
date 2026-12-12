@@ -640,8 +640,13 @@ pub fn se(x: &mut Sefmx, y: &mut Sefmx, form: usize, op: u32, a: u32, b: u32) ->
                 seun_call(tab_of(x, form, TABSX_TAB_UNITS), EE_SCREENS_SEUN_RESELECT, 0, 0);
                 0
             }
-            EE_SCREENS_SE_OP_PLAYER_FILL_TECH => {
-                sepl_call(tab_of(x, form, TABSX_TAB_PLAYERS), EE_SCREENS_SEPL_FILL_TECH_LISTS);
+            EE_SCREENS_SE_OP_PLAYER_FILL_TECH | EE_SCREENS_SE_OP_PLAYER_REBUILD_TECH => {
+                let what = if op == EE_SCREENS_SE_OP_PLAYER_FILL_TECH {
+                    EE_SCREENS_SEPL_FILL_TECH_LISTS
+                } else {
+                    EE_SCREENS_SEPL_REBUILD_TECH_LISTS
+                };
+                sepl_call(tab_of(x, form, TABSX_TAB_PLAYERS), what);
                 0
             }
             EE_SCREENS_SE_OP_HOME_ROTATION => {

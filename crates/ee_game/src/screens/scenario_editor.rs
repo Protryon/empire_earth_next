@@ -49,6 +49,7 @@ pub const EE_SCREENS_SE_HOME_ROTATION: u32 = 0x2421;
 pub const EE_SCREENS_SE_OPEN_CIV_BUILDER: u32 = 0x2422;
 pub const EE_SCREENS_SE_LOAD_TRIGGERS_ONLY: u32 = 0x2423;
 pub const EE_SCREENS_SE_ELEVATION_TOOL: u32 = 0x2424;
+pub const EE_SCREENS_SE_DISPLAY_EPOCH: u32 = 0x2425;
 pub const EE_SCREENS_SE_CLEAR_ADD_LINE: u32 = 0x2426;
 pub const EE_SCREENS_SE_PLACE: u32 = 0x2427;
 pub const EE_SCREENS_SE_LOAD_SCENARIO: u32 = 0x2428;
@@ -131,6 +132,8 @@ pub const EE_SCREENS_SE_OP_LOAD_TRIGGERS: u32 = 32;
 pub const EE_SCREENS_SE_OP_RANGE: u32 = 33;
 /// (control id, value) the form's text label's number.
 pub const EE_SCREENS_SE_OP_LABEL_NUMBER: u32 = 34;
+/// The player tab's `RebuildTechLists`.
+pub const EE_SCREENS_SE_OP_PLAYER_REBUILD_TECH: u32 = 35;
 /// (flag) the place label (0x96d) and combo box (0x999) filled with area (flag) or object names, its first picked.
 pub const EE_SCREENS_SE_OP_PLACE_FILL: u32 = 36;
 /// -> the UI manager in the scenario editor.
@@ -306,6 +309,9 @@ pub fn dispatch(h: &mut dyn SeHost, event: u32) -> Option<i32> {
             h.call(EE_SCREENS_SE_OP_LOAD_TRIGGERS, 0, 0);
         }
         EE_SCREENS_SE_ELEVATION_TOOL => h.select_elevation_tool(),
+        EE_SCREENS_SE_DISPLAY_EPOCH => {
+            h.call(EE_SCREENS_SE_OP_PLAYER_REBUILD_TECH, 0, 0);
+        }
         EE_SCREENS_SE_CLEAR_ADD_LINE => {
             // the text box and its label hidden for the clear radio, shown for the add-line one
             let mode = if h.call(EE_SCREENS_SE_OP_ENTITY_ID, 0, 0) == SE_AREA_RADIO { SE_HIDDEN } else { SE_SHOWN };
