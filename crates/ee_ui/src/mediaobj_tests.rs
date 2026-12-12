@@ -36,10 +36,20 @@ unsafe fn dispatch(target: *const c_void, call: u32, a: isize, _b: isize, _f: *m
         7 => unsafe { (*recs).b.mBitmap as isize },
         // SAFETY: as above
         99 => digest(unsafe { &*recs }),
-        // SAFETY: the call numbers are the enum's (the golden's); no reference is used across the call
-        _ => unsafe {
-            bitmap_call(&raw mut (*recs).b, Some(host_current), core::mem::transmute::<u32, EeUiBitmapCall>(call), a)
-        },
+        _ => {
+            use EeUiBitmapCall::*;
+            let op = match call {
+                1 => Init,
+                2 => Release,
+                3 => CopyData,
+                4 => DrawPolygons,
+                5 => DrawText,
+                6 => SetBitmap,
+                _ => panic!("unknown bitmap replay call {call}"),
+            };
+            // SAFETY: the test owns the record and holds no reference across the call.
+            unsafe { bitmap_call(&raw mut (*recs).b, Some(host_current), op, a) }
+        }
     }
 }
 
