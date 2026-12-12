@@ -20,6 +20,8 @@ use crate::obj::EeUiOp;
 pub struct ManagerHooks {
     /// Whether a database row belongs to a form still owned by the toolkit.
     pub creates_toolkit_form: fn(id: u32) -> bool,
+    /// A form kept for world input may have model-owned controls.
+    pub creates_toolkit_control: fn(form: u32, slot: u32) -> bool,
     pub create_control_event: fn(id: u32) -> usize,
     pub create_form_event: fn(id: u32) -> usize,
     pub create_background: unsafe fn(manager: usize, table: usize) -> usize,

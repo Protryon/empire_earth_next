@@ -152,7 +152,22 @@ pub(crate) fn record_fitted_rect(index: u32, rect: [f32; 4]) {
     super::mailbox::mailbox(|m| m.hud.fitted_rects.insert(index, rect));
 }
 
-/// Record the line as the toolkit laid it out. The writer knows the form slot. A control's mIndex can differ.
+/// Resource counters (including the unused oil slot), population and epoch have fixed bounds.
+pub(crate) fn fixed_label(index: u32) -> bool {
+    use super::hud::{CTL_FOOD, CTL_POPULATION, CTL_TITLE};
+    matches!(index, CTL_FOOD..=11 | CTL_POPULATION | CTL_TITLE)
+}
+
+/// RefreshStatus compares the last rendered counter before writing. All counters start at zero.
+pub(crate) fn resource_count(index: u32) -> i32 {
+    super::mailbox::mailbox(|m| m.hud.label(index).and_then(|s| s.parse().ok()).unwrap_or_default())
+}
+
+pub(crate) fn label_changed(index: u32, text: &[u8]) -> bool {
+    super::mailbox::mailbox(|m| m.hud.label(index).unwrap_or_default().as_bytes() != text)
+}
+
+/// The writer knows the form slot. A control's mIndex can differ.
 pub(crate) fn record_label(index: u32, line: &[u8]) {
     let text = String::from_utf8_lossy(line).into_owned();
     super::mailbox::mailbox(|m| m.hud.set_label(index, text));
