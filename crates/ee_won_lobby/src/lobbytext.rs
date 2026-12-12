@@ -606,18 +606,6 @@ pub(crate) fn status_string(status: i32) -> isize {
     r
 }
 
-/// The popups' event ops (lobbypopup.rs, in the game).
-pub(crate) fn popup_op(op: crate::lobbypopup::EeWonLobbyPopupOp, a: isize) -> Option<isize> {
-    use crate::lobbypopup::EeWonLobbyPopupOp as P;
-    match op {
-        P::EventItem => Some(ev(a)?.item),
-        P::EventButton => Some(ev(a)?.button as isize),
-        // SAFETY: the game's live menu item `a` (the event's), its record (ee_won_gui records.rs)
-        P::ItemMenuId => Some(unsafe { (*ee_won_gui::records::menu_item(a)).mMenuId } as isize),
-        _ => None,
-    }
-}
-
 /// The logics' text ops (InitLogic's: logics.rs, in the game). Its texts are heap `GUIString`s.
 pub(crate) fn logic_op(op: crate::logics::EeWonLogicOp, a: isize, b: isize) -> Option<isize> {
     use crate::logics::EeWonLogicOp as L;

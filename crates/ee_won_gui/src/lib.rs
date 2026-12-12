@@ -8,17 +8,26 @@
 pub(crate) mod barobj;
 pub mod browserobj;
 pub mod btnobj;
+#[cfg(test)]
 pub(crate) mod cfgbody;
+#[cfg(test)]
 pub(crate) mod cfgcomp;
+#[cfg(test)]
 pub(crate) mod cfggame;
+#[cfg(test)]
 pub(crate) mod cfgimg;
 pub mod cfgkind;
+#[cfg(test)]
 pub mod cfgload;
+#[cfg(test)]
 pub(crate) mod cfgset;
+#[cfg(test)]
 pub(crate) mod cfgtab;
+#[cfg(test)]
 pub(crate) mod cfgtabgame;
 pub(crate) mod clipobj;
 pub mod comboobj;
+#[cfg(test)]
 pub mod compcfg;
 pub mod compkind;
 pub mod compmade;
@@ -35,6 +44,7 @@ pub mod gfxobj;
 pub(crate) mod gfxplat;
 pub mod gfxrun;
 pub(crate) mod grabobj;
+#[cfg(test)]
 pub(crate) mod guicfg;
 pub mod guiconf;
 pub mod guictl;
@@ -49,6 +59,7 @@ pub(crate) mod guilayout;
 pub(crate) mod guilist;
 pub(crate) mod guimenu;
 pub(crate) mod guimulti;
+#[cfg(test)]
 pub mod guireg;
 pub(crate) mod guiscroll;
 pub mod guisplit;
@@ -94,6 +105,7 @@ pub(crate) mod shell_mscont;
 pub(crate) mod shell_msgbox;
 pub(crate) mod shell_won;
 pub(crate) mod skinlay;
+#[cfg(test)]
 pub(crate) mod skinobj;
 pub mod soundobj;
 pub(crate) mod splitobj;

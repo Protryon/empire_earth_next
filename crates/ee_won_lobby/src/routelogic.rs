@@ -132,8 +132,10 @@ pub enum EeWonRouteLogicOp {
     SetReconnectId,
     /// `new ClientOptionsPopup` held by a `SmartPtr`, `Init(a, b, c)`, `LobbyOpenPopup(it, PopupFlag_StandardPopup,
     /// -1, -1)`.
+    #[cfg(test)]
     ClientOptions,
     /// `new FriendOptionsPopup`, `Init(a, b)`, opened as `ClientOptions`.
+    #[cfg(test)]
     FriendOptions,
 
     // ---- the model
@@ -2087,6 +2089,7 @@ impl EeWonRouteLogic {
             spec = 5;
         }
         match action {
+            #[cfg(test)]
             5 | 4 => {
                 if action == 5 {
                     let current = self.current.get();
@@ -2298,6 +2301,7 @@ impl EeWonRouteLogic {
             return;
         }
         match self.event_num(event, E_CA_ACTION) as i32 {
+            #[cfg(test)]
             18 => self.show_client_options(client, self.event_num(event, E_CA_SPEC) as i32),
             2 | 7 | 8 | 14 | 15 => {
                 let action = self.event_num(event, E_CA_ACTION) as i32;
@@ -3015,6 +3019,7 @@ impl EeWonRouteLogic {
             run.end(lg, joined, then)
         });
     }
+    #[cfg(test)]
     fn show_client_options(&self, client: isize, spec: i32) {
         let current = self.current.get();
         if current == 0 || client == 0 {

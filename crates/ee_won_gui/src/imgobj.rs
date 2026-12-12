@@ -1360,6 +1360,7 @@ pub(crate) fn ee_won_image_new_raw32(host: EeWonImageHostFn, w: i32, h: i32) -> 
 }
 
 /// `new RawImage8(w, h, NULL)`.
+#[cfg(test)]
 pub(crate) fn ee_won_image_new_raw8(host: EeWonImageHostFn, w: i32, h: i32) -> *mut EeWonImage {
     Box::into_raw(EeWonImage::new_raw8(host, w, h, None))
 }
@@ -1389,6 +1390,7 @@ pub(crate) unsafe fn ee_won_image_new_delay(
 }
 
 /// `new StretchImage((RawImage*)raw, left, top, right, bottom)`.
+#[cfg(test)]
 pub(crate) fn ee_won_image_new_stretch(
     host: EeWonImageHostFn,
     raw: isize,
@@ -1400,6 +1402,7 @@ pub(crate) fn ee_won_image_new_stretch(
     Box::into_raw(EeWonImage::new_stretch(host, raw, EeWonStretchImg::new(left, top, right, bottom)))
 }
 
+#[cfg(test)]
 pub(crate) fn ee_won_image_new_stretch_center(
     host: EeWonImageHostFn,
     stretch: isize,
@@ -1484,6 +1487,7 @@ pub unsafe fn ee_won_image_get(o: *const EeWonImage, f: EeWonImageField) -> isiz
 }
 
 /// The image's kind (the original's class).
+#[cfg(test)]
 pub(crate) fn ee_won_image_kind(o: *const EeWonImage) -> EeWonImageKind {
     obj(o).kind_id()
 }

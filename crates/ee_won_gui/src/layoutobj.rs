@@ -581,6 +581,7 @@ pub(crate) fn child_init(
 }
 
 /// `PercentLayout(target, param)`'s numbers: the target, the param's anchors, its percentages and padding.
+#[cfg(test)]
 pub(crate) fn percent_init(target: isize, anchors: [isize; 4], ints: [i32; 8]) -> EeWonLayoutInit {
     EeWonLayoutInit {
         kind: EeWonLayoutKind::Percent,
@@ -593,6 +594,7 @@ pub(crate) fn percent_init(target: isize, anchors: [isize; 4], ints: [i32; 8]) -
 
 /// `PercentLayoutParam(left, top, right, bottom, ...)`'s anchors after its `SetBorders`: a missing edge takes
 /// the opposite edge on its axis, then the last anchor given (`guilayout::percent_borders`).
+#[cfg(test)]
 pub(crate) fn percent_anchors(given: [isize; 4]) -> [isize; 4] {
     let idx = guilayout::percent_borders([given[0] != 0, given[1] != 0, given[2] != 0, given[3] != 0]);
     idx.map(|i| if i < 0 { 0 } else { given[i as usize] })
@@ -604,6 +606,7 @@ pub(crate) fn percent_anchors(given: [isize; 4]) -> [isize; 4] {
 ///
 /// # Safety
 /// `given` holds four pointers and `ints` eight integers.
+#[cfg(test)]
 pub(crate) unsafe fn ee_won_layout_init_percent(
     target: *mut c_void,
     given: *const *mut c_void,

@@ -1693,6 +1693,24 @@ fn frac_to_rect(frac: [f32; 4], viewport: Size) -> Rectangle {
     theme::scale_frac_rect(frac, viewport)
 }
 
+/// MainGame has an empty SetHelpTextPopupLocation. The help strip stays left aligned in
+/// its database row, fitted to the text by the original control's font and line height.
+fn fitted_help(
+    fonts: &FontCache,
+    def: &ControlDef,
+    text: &str,
+    size: (f32, f32),
+    designed_height: f32,
+) -> Option<[f32; 4]> {
+    let [left, top, right, bottom] = def.layout_pixels(size);
+    let rect = Rectangle { x: left, y: top, width: right - left + 1.0, height: bottom - top + 1.0 };
+    let font = fonts.control(def.font?, rect, def.border_width, size.1 + 1.0, designed_height)?;
+    let height = font.line_height() as f32;
+    let top = top + (bottom - top - height) * 0.5;
+    let right = left + ee_base::plat_ui::label_fit::TEXT_LABEL_MARGIN + font.measure(text) as f32;
+    Some([left, top.round(), right, (top + height).round()])
+}
+
 fn rgba_color(c: [u8; 4]) -> Color {
     Color::from_rgba8(c[0], c[1], c[2], c[3] as f32 / 255.0)
 }
@@ -1782,6 +1800,16 @@ impl HudScreen {
         }
     }
 
+    fn control_rect(&self, def: &ControlDef, ctl: &LiveControl, viewport: Size) -> Rectangle {
+        if ctl.index == CTL_HELP_INFO && !ctl.text.is_empty() && viewport.width > 1.0 && viewport.height > 1.0 {
+            let size = (viewport.width - 1.0, viewport.height - 1.0);
+            if let Some(px) = fitted_help(&self.fonts, def, &ctl.text, size, self.assets.designed_height) {
+                return frac_to_rect(normalize_rect(px, size.0, size.1, ctl.rect_frac), viewport);
+            }
+        }
+        frac_to_rect(ctl.rect_frac, viewport)
+    }
+
     /// Logical screen rectangles currently occupied by opaque/interactive HUD panels at `viewport`.
     /// Points outside these rectangles pass straight through to the 3D game world.
     pub fn hit_rects(&self, viewport: Size) -> Vec<Rectangle> {
@@ -1798,7 +1826,7 @@ impl HudScreen {
             if !def.blocks_world_clicks {
                 continue;
             }
-            let r = frac_to_rect(ctl.rect_frac, viewport);
+            let r = self.control_rect(def, ctl, viewport);
             if r.width > 0.0 && r.height > 0.0 {
                 rects.push(r);
             }
@@ -1861,7 +1889,7 @@ impl HudScreen {
         for live_ctl in &self.snapshot.controls {
             let Some(&def_i) = self.ctl_by_index.get(&live_ctl.index) else { continue };
             let def = &self.assets.db.controls[def_i];
-            let rect = frac_to_rect(live_ctl.rect_frac, viewport);
+            let rect = self.control_rect(def, live_ctl, viewport);
             if rect.width <= 0.0 || rect.height <= 0.0 {
                 continue;
             }

@@ -12,6 +12,7 @@ use crate::chatobj;
 use crate::dlglogic::ee_won_dlglogic_new;
 use crate::hostops::rc;
 use crate::lanobj::{EeWonLanCall, LanRef};
+use crate::lobby_data::set_resource_folder;
 use crate::lobbyconf::{self, EeWonLobbyConfNum};
 use crate::lobbyevt::EeWonLobbyEvtKind;
 use crate::lobbyprv::{
@@ -29,13 +30,12 @@ use crate::routelogic::EeWonRouteLogicCall;
 use crate::routelogic::RouteLogicRef;
 use crate::stagingobj::{ee_won_staging_call, ee_won_staging_new_model, EeWonStaging, EeWonStagingCall};
 use ee_won_core::sound::SoundCall;
-use ee_won_gui::compcfg::set_resource_folder;
 use ee_won_gui::compobj::{self, EeWonCompCall};
 use ee_won_gui::gamewin;
 use ee_won_gui::guistrobj::{self, EeWonGstr};
 use ee_won_gui::listenobj::ee_won_listener_func;
 use ee_won_gui::soundobj::{ee_won_sound_call, EeWonSound};
-use ee_won_gui::wmobj::{EeWonWmCall, EeWonWmPopup};
+use ee_won_gui::wmobj::EeWonWmCall;
 use ee_won_net::authcpp::{ee_won_authctx_made_new, made_auth_core};
 use ee_won_net::authlogin::{ee_won_auth_login_set_wide, EE_WON_AUTH_LOGIN_CDKEY, EE_WON_AUTH_LOGIN_SET_COMMUNITY};
 use ee_won_net::authobj::{ee_won_authctx_kill, ee_won_authctx_login, ee_won_authctx_set_server_context};
@@ -70,6 +70,7 @@ struct GamePrv {
     promotion: Option<std::sync::Arc<crate::lanview::Promotion>>,
     browser: crate::lanview::LanBrowser,
     login_page: LoginPage,
+    profile: crate::lanview::AccountProfile,
     login_community: Vec<u16>,
     sys_tou_path: Vec<u8>,
     game_tou_path: Vec<u8>,
@@ -749,6 +750,7 @@ pub(crate) fn add_loader() -> bool {
         promotion: None,
         browser: Default::default(),
         login_page: LoginPage::default(),
+        profile: Default::default(),
         login_community: Vec::new(),
         sys_tou_path: Vec::new(),
         game_tou_path: Vec::new(),
@@ -1030,6 +1032,7 @@ pub(crate) fn ee_won_lobby_show_login_screen() {
     if let Some(p) = lock().prv.as_mut() {
         p.screen = Screen::Login;
         p.login_page = LoginPage::Announcements;
+        p.profile = Default::default();
     }
 }
 
@@ -1049,40 +1052,6 @@ pub(crate) fn ee_won_lobby_room_chat_parser(flags: i32) -> *mut c_void {
     };
     chatobj::with_parser_mut(cp as isize, |parser| parser.set_client_list(clients, flags));
     cp as *mut c_void
-}
-
-/// `LobbyOpenPopup(popup, flags, x, y)`.
-pub(crate) fn ee_won_lobby_open_popup(popup: *mut c_void, flags: i32, x: i32, y: i32) {
-    let c = lobby_container();
-    if c == 0 {
-        return;
-    }
-    let win = ee_won_lobby_root_window();
-    if !win.is_null() {
-        lobby_add_logic_listener(popup);
-        let params = EeWonWmPopup {
-            parent: 0,
-            popup: popup as isize,
-            input: 0,
-            owner: c as isize,
-            flags,
-            x,
-            y,
-            avoid: Default::default(),
-        };
-        gamewin::open_popup(c as isize, params);
-    }
-}
-
-/// `LobbyOpenRustPopup(kind, a, b, c)`.
-pub(crate) fn ee_won_lobby_open_rust_popup(k: crate::lobbypopup::EeWonLobbyPopupKind, a: isize, b: isize, c: isize) {
-    let popup = crate::lobbypopup::ee_won_lobbypopup_make(k, None);
-    rc(true, popup as isize);
-    if let Some(obj) = crate::lobbypopup::ee_won_lobbypopup_of(popup) {
-        obj.call(crate::lobbypopup::EeWonLobbyPopupCall::Init, a, b, c);
-    }
-    ee_won_lobby_open_popup(popup, 0x23e7, -1, -1); // PopupFlag_StandardPopup
-    rc(false, popup as isize);
 }
 
 /// `GetLobbyAuthContext()`.
@@ -1366,7 +1335,6 @@ pub(crate) fn host_bytes(op: isize, field: i32, idx: isize) -> Vec<u8> {
     out
 }
 
-#[cfg(test)]
 unsafe extern "C" fn wide_u32_sink(ctx: *mut c_void, chars: *const c_void, count: usize) {
     if !ctx.is_null() && !chars.is_null() && count > 0 {
         // SAFETY: `ctx` is `&mut Vec<u32>`, `chars` has `count` `u16` units (width 2)
@@ -1376,7 +1344,6 @@ unsafe extern "C" fn wide_u32_sink(ctx: *mut c_void, chars: *const c_void, count
     }
 }
 
-#[cfg(test)]
 fn auth_login_units(auth: isize, which: i32) -> Vec<u32> {
     let core = made_auth_core(auth as *const c_void);
     let mut out = Vec::<u32>::new();
@@ -1393,6 +1360,32 @@ fn auth_login_units(auth: isize, which: i32) -> Vec<u32> {
         }
     }
     out
+}
+
+pub(crate) fn account_profile() -> crate::lanview::AccountProfile {
+    lock().prv.as_ref().map(|p| p.profile.clone()).unwrap_or_default()
+}
+
+pub(crate) fn receive_account_profile(email: String, newsletter: bool) {
+    if let Some(p) = lock().prv.as_mut() {
+        p.profile.revision = p.profile.revision.wrapping_add(1);
+        p.profile.email = email;
+        p.profile.newsletter = newsletter;
+        p.profile.password_error = false;
+    }
+}
+
+/// UpdateAccountCtrl checked the current password before either request. Keep the
+/// authenticated value local to the session and out of the screen snapshot.
+pub(crate) fn allow_profile_request(entered: &str) -> bool {
+    let auth = lock().prv.as_ref().map_or(0, |p| p.auth_context);
+    let valid = auth != 0
+        && !entered.is_empty()
+        && entered.encode_utf16().map(u32::from).eq(auth_login_units(auth as isize, 2));
+    if let Some(p) = lock().prv.as_mut() {
+        p.profile.password_error = !valid;
+    }
+    valid
 }
 
 /// Remaining `LobbyCtrlHost` ops answered in Rust (`ctlgame.rs::ctl_op` delegates here).

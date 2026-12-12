@@ -1537,6 +1537,7 @@ pub(crate) fn ct_layout_call(ct: isize, call: EeWonLayoutMgrCall, a: isize, b: i
 }
 
 /// `Container::Relayout`.
+#[cfg(test)]
 pub(crate) fn ct_relayout(ct: isize) {
     if let Some(ct) = by_id(ct) {
         ct.relayout();

@@ -150,6 +150,15 @@ impl won_internet::WonInternetHost for LiveWonInternetHost {
         }
     }
 
+    fn settings(&mut self) -> won_internet::options::Settings {
+        use ee_won_lobby::lanview;
+        won_internet::options::Settings {
+            common: lanview::lobby_options(),
+            internet: lanview::internet_option_flags().map(|(_, v)| v),
+            account: lanview::account_profile(),
+        }
+    }
+
     fn prefers_quick_play(&mut self) -> bool {
         ee_won_lobby::lanview::internet_prefers_quick_play()
     }
@@ -395,6 +404,7 @@ pub(in super::super) fn dispatch_won_internet_action(action: won_internet::Actio
                 won_internet::RootTab::DirectConnect => lanview::open_lan_tab(LanTab::DirectConnect),
             }
         }
+        won_internet::Action::Settings(change) => change.apply(),
         won_internet::Action::OpenOptions => {
             ee_won_lobby::lanview::open_lan_tab(ee_won_lobby::lanview::LanTab::Options)
         }

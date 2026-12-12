@@ -123,10 +123,22 @@ pub(crate) fn unit_palette(shell: usize) -> crate::screens::editor_unit::UnitPal
     read_editor(shell, |form| form.model.lock().unit_palette).unwrap_or_default()
 }
 
+pub(crate) fn unit_filters(shell: usize) -> crate::screens::editor_unit::UnitFilters {
+    read_editor(shell, |form| form.model.lock().unit_filters).unwrap_or_default()
+}
+
+pub(crate) fn select_unit_filter(shell: usize, filter: crate::screens::editor_unit::UnitFilter) {
+    change_unit_list(shell, |model| filter.select(&mut model.unit_filters));
+}
+
 pub(crate) fn select_unit_palette(shell: usize, palette: crate::screens::editor_unit::UnitPalette) {
+    change_unit_list(shell, |model| model.unit_palette = palette);
+}
+
+fn change_unit_list(shell: usize, change: impl FnOnce(&mut EditorModel)) {
     use crate::screens::editor_calls::{segr_tab, seun_call, EE_SCREENS_SEUN_REFRESH};
     let group = read_editor(shell, |form| {
-        form.model.lock().unit_palette = palette;
+        change(&mut form.model.lock());
         form.get(EE_SCREENS_SEFM_GROUP + 3)
     });
     // Refresh can trigger selection and placement callbacks. Release both locks first.

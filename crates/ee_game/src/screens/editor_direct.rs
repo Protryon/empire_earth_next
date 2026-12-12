@@ -546,8 +546,7 @@ pub fn se_set_text(entity: Cpp, text: &[u8]) {
 
 // ---------------------------------------------------------------------------------------- the shared maker's host
 
-/// `SeplText`: a control's text by kind (`EE_SCREENS_SEPL_TEXT_*`): none, the string `string`, the number, "%s %ld",
-/// "%ld %s", or `max(1, number >> 8)` copies of the byte `number & 0xff` (cut at a NUL).
+/// Construct a resource string, a number or both in display order.
 pub fn sepl_text(kind: u32, string_id: u32, number: i32) -> Vec<u8> {
     use crate::screens::editor_players::*;
     let s = || string(string_id as i32);
@@ -556,14 +555,6 @@ pub fn sepl_text(kind: u32, string_id: u32, number: i32) -> Vec<u8> {
         EE_SCREENS_SEPL_TEXT_NUMBER => number.to_string().into_bytes(),
         EE_SCREENS_SEPL_TEXT_STRING_NUMBER => [s(), b" ".to_vec(), number.to_string().into_bytes()].concat(),
         EE_SCREENS_SEPL_TEXT_NUMBER_STRING => [number.to_string().into_bytes(), b" ".to_vec(), s()].concat(),
-        EE_SCREENS_SEPL_TEXT_CHAR => {
-            let byte = (number & 0xff) as u8;
-            if byte == 0 {
-                Vec::new()
-            } else {
-                vec![byte; (number >> 8).max(1) as usize]
-            }
-        }
         _ => Vec::new(),
     }
 }
@@ -852,16 +843,12 @@ fn form_group_enable(form: Cpp, group: i32, on: bool) {
 
 // ------------------------------------------------------------------------------------------- the unit tab's host
 
-/// The unit tab's host ops on its lists and events answered in Rust (`ee_screenscpp_seun`,
+/// The unit tab's host ops on its lists answered in Rust (`ee_screenscpp_seun`,
 /// `Scenario Editor/EESEUnit.cpp`; p0 the list or the control). `None`: the C++ host's.
 pub fn seun(op: u32, p: [usize; 3], i: &[i32; 4]) -> Option<i32> {
     use crate::screens::editor_unit::*;
     let c = p[0] as Cpp;
     Some(match op {
-        EE_SCREENS_SEUN_OP_SET_EVENT => {
-            direct::control_call(c, EeUiControlCall::SetTrigger, i[0] as u32 as isize, p[1] as isize);
-            0
-        }
         EE_SCREENS_SEUN_OP_LIST_SELECTION => match direct::list_op(c, EeUiOp::ListSelection, 0, 0, 0) {
             Some((0, f)) => f[0].to_bits() as i32,
             _ => -1,

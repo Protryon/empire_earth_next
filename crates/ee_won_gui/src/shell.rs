@@ -508,6 +508,7 @@ pub fn ee_won_shell_new_game(k: EeWonShellKind, a: isize, b: isize, c: isize) ->
 }
 
 /// The game's shell host (None in a driver's world).
+#[cfg(test)]
 pub(crate) fn game_host() -> EeWonShellHostFn {
     crate::compobj::is_real_game().then_some(ee_won_shell_game_host as _)
 }
@@ -526,6 +527,7 @@ pub struct Sh {
 
 impl Sh {
     /// A view over no widget (the skin's: skinobj.rs), its calls the host's with no shell.
+    #[cfg(test)]
     pub(crate) fn detached(host: EeWonShellHostFn) -> Sh {
         Sh { comp: 0, me: 0, host }
     }
@@ -1221,11 +1223,13 @@ pub(crate) fn ee_won_shell_virtual(s: Handle<EeWonShell>, v: EeWonShellVirt, a: 
 }
 
 /// One of the kind's own methods.
+#[cfg(test)]
 pub(crate) fn ee_won_shell_op(s: Handle<EeWonShell>, op: EeWonShellOp, a: isize, b: isize) -> isize {
     s.get().map_or(0, |s| s.op(op, a, b))
 }
 
 /// The shell's kind (None for a shell that is gone).
+#[cfg(test)]
 pub(crate) fn ee_won_shell_kind(s: Handle<EeWonShell>) -> Option<EeWonShellKind> {
     s.get().map(|s| s.kind())
 }
@@ -1233,6 +1237,7 @@ pub(crate) fn ee_won_shell_kind(s: Handle<EeWonShell>) -> Option<EeWonShellKind>
 /// `SafeConfigGetComponent` of a WON skin class by its name: whether a shell of `kind` (`None`: not a shell) is the
 /// class `name` or one derived from it (a scroll thumb is a simple button, a list control a scroll container; the
 /// popup and dialog backs are frame components). An unknown name fits nothing.
+#[cfg(test)]
 pub(crate) fn skin_part_fits(kind: Option<EeWonShellKind>, name: &[u8]) -> bool {
     use EeWonShellKind as K;
     let Some(kind) = kind else { return false };
@@ -1250,6 +1255,7 @@ pub(crate) fn skin_part_fits(kind: Option<EeWonShellKind>, name: &[u8]) -> bool 
 }
 
 /// [`skin_part_fits`] for the shell `s` (none: the component is not a shell) and the class `name`.
+#[cfg(test)]
 pub(crate) fn ee_won_shell_skin_part(s: Handle<EeWonShell>, name: &CStr) -> bool {
     skin_part_fits(ee_won_shell_kind(s), name.to_bytes())
 }

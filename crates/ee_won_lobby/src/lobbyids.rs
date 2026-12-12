@@ -19,6 +19,7 @@ pub const LobbyEvent_AnnounceFriend: i32 = 100003;
 /// T1 RTTI AnnounceClientLocationEvent: its ctor passes 100004 to LobbyEvent
 pub const LobbyEvent_AnnounceClientLocation: i32 = 100004;
 /// T1 RTTI ClientActionEvent: its ctor passes 100005 to LobbyEvent
+#[cfg(test)]
 pub const LobbyEvent_ClientAction: i32 = 100005;
 /// T1 RTTI ClientChangedEvent: its ctor passes 100006 to LobbyChangeEvent
 pub const LobbyEvent_ClientChanged: i32 = 100006;
@@ -34,10 +35,12 @@ pub const LobbyEvent_CreateAccount: i32 = 100010;
 #[cfg(test)]
 pub const LobbyEvent_CreateRoom: i32 = 100011;
 /// T1 RTTI FriendActionEvent: its ctor passes 100015 to LobbyEvent
+#[cfg(test)]
 pub const LobbyEvent_FriendAction: i32 = 100015;
 /// T1 RTTI FriendChangedEvent: its ctor passes 100016 to LobbyChangeEvent
 pub const LobbyEvent_FriendChanged: i32 = 100016;
 /// T1 RTTI GameActionEvent: its ctor passes 100017 to LobbyEvent
+#[cfg(test)]
 pub const LobbyEvent_GameAction: i32 = 100017;
 /// T1 RTTI GetLostPasswordEvent: its ctor passes 100018 to LobbyEvent
 pub const LobbyEvent_GetLostPassword: i32 = 100018;
@@ -102,7 +105,6 @@ pub const LobbyEvent_SetRoomSpecFlags: i32 = 100054;
 /// T1 RTTI SyncGameListEvent: its ctor passes 100057 to LobbyEvent
 pub const LobbyEvent_SyncGameList: i32 = 100057;
 /// T1 RTTI UpdateAccountEvent: its ctor passes 100060 to LobbyEvent
-#[cfg(test)]
 pub const LobbyEvent_UpdateAccount: i32 = 100060;
 /// T1 RTTI EELobbySyncOptionEvent: its ctor passes 100062 to LobbyEvent
 pub const LobbyEvent_EELobbySyncOption: i32 = 100062;

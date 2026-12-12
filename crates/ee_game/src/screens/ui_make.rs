@@ -1368,6 +1368,7 @@ pub(crate) fn um_new_main_game(manager: usize, data: usize) -> usize {
         call.name.free();
         call.chat.free();
         ee_ui_form_set_kind(&rust, EeUiFormKind::MainGame);
+        rust.set_help_sink(crate::iced_ui::hud_model::record_help);
     }
     form as usize
 }
