@@ -108,7 +108,7 @@ pub fn base_of(c: Cpp, base: K, slot: S, a: isize, b: isize, f: &[f32; 4]) -> is
 ///
 /// # Safety
 /// `r` a live control's record of kind `k` (or a subclass's).
-unsafe fn toolkit(k: K, r: *mut EeUiControlFields, slot: S, a: isize, v: &mut [f32; 4]) -> Option<isize> {
+unsafe fn toolkit(k: K, r: *mut EeUiControlFields, slot: S, _a: isize, v: &mut [f32; 4]) -> Option<isize> {
     let f = v.as_mut_ptr();
     // SAFETY (every arm): the kind's Rust object of this live control
     unsafe {
@@ -118,7 +118,7 @@ unsafe fn toolkit(k: K, r: *mut EeUiControlFields, slot: S, a: isize, v: &mut [f
                 S::GetTabable => 1,
                 S::SetLocation => ee_ui_control_call(r, C::SetLocation, 0, 0, f),
                 #[cfg(test)]
-                S::GetHelpString => ee_ui_control_call(r, C::HelpString, a, 0, f),
+                S::GetHelpString => ee_ui_control_call(r, C::HelpString, _a, 0, f),
                 S::CopyData => ee_ui_control_call(r, C::CopyData, 0, 0, f),
                 _ => 0,
             }),
