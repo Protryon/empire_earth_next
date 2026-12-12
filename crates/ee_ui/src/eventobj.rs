@@ -1,17 +1,15 @@
-//! `UIEvent` whole in Rust (R6 ui round 21): the base of every triggered event. Its member is [`EeUiEventFields`], the
-//! C++ class's private base (the inline constructor and `GetIsInitialized` read it in place); `Initialize` and
-//! `Uninitialize` (round 7's count, `event.rs`) run over it, calling the virtual `InitializeEvent`/`UninitializeEvent`
-//! through the C++ object (the game's events override them); `CreateControlEvents` and `CreateFormEvents` (round 7's
-//! loop over the events file) call out to the file and the owners. The virtual `ProcessEvent` stays the subclasses'.
-//!
-//! Every call out is an [`EeUiOp`] on the host `UIEvent::HostOp` (`UIManager.cpp`): on the record (630, 631) or on the
-//! file (the UI database file's ops shared with the background table, 597..600, and the owners' 632, 633).
+//! Explicitly registered events, shared by hotkeys and controls. Only the historical replay
+//! loads control and form events from database records.
 
 use core::any::Any;
-use core::ffi::{c_int, c_void};
+#[cfg(test)]
+use core::ffi::c_int;
+use core::ffi::c_void;
 use std::sync::Arc;
 
-use crate::event::{self, DbEvent, EventCountHost, EventsHost};
+use crate::event::{self, EventCountHost};
+#[cfg(test)]
+use crate::event::{DbEvent, EventsHost};
 use crate::obj::{EeUiHostFn, EeUiOp as Op, Host};
 
 /// `UIEvent`'s member (`include/lle/UIEvent.h`), the C++ class's private base.
@@ -191,12 +189,14 @@ impl EventCountHost for Count {
 
 /// An events file and its owners: `kind` 0 the control tables (`CreateControlEvents`), 1 the manager's forms
 /// (`CreateFormEvents`).
+#[cfg(test)]
 struct Events {
     host: Host,
     kind: c_int,
     manager: *mut c_void,
 }
 
+#[cfg(test)]
 impl EventsHost for Events {
     fn open(&mut self) {
         self.host.op(Op::BgtFileOpen, 0, 0, 0, 0);
@@ -239,6 +239,7 @@ pub(crate) unsafe fn ee_ui_event_call(rec: *mut EeUiEventFields, host: EeUiHostF
 ///
 /// # Safety
 /// `file` is the C++ caller's live file; the host answers the file's and owners' ops.
+#[cfg(test)]
 pub(crate) unsafe fn ee_ui_event_create(file: *mut c_void, host: EeUiHostFn, kind: c_int, manager: *mut c_void) -> i32 {
     event::create_events(&mut Events { host: Host::new(file, host), kind, manager })
 }

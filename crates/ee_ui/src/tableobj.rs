@@ -248,6 +248,7 @@ pub enum EeUiTableSet {
     SetRectangle = 42,
     ChangeFont = 43,
     /// `SetTriggerEvent(c, event d)`.
+    #[cfg(test)]
     SetTrigger = 44,
 }
 
@@ -260,12 +261,14 @@ pub enum EeUiTableCall {
     /// `CreateControl(manager a)` -> the control.
     CreateControl = 1,
     /// `CreateControlEvent(form a)`.
+    #[cfg(test)]
     CreateControlEvent = 2,
     /// `RelayoutControl(control a, manager b)`.
     RelayoutControl = 3,
     /// `SetupFont(manager a, f, b != 0)`.
     SetupFont = 4,
     /// `AddEvent({a, b})`.
+    #[cfg(test)]
     AddEvent = 5,
 }
 
@@ -291,6 +294,7 @@ struct State {
     data: EeUiControlsTableData,
     names: [Vec<u8>; 5],
     /// `mEventData`: (event id, event type).
+    #[cfg(test)]
     events: Vec<(u32, u32)>,
 }
 
@@ -327,7 +331,7 @@ fn color_buf(c: UiColor) -> [f32; 4] {
 
 impl EeUiControlsTable {
     /// A table from its parts (the names NUL-terminated).
-    fn make(host: Host, t: ct::Table, names: [Vec<u8>; 5], events: Vec<(u32, u32)>) -> TableRef {
+    fn make(host: Host, t: ct::Table, names: [Vec<u8>; 5]) -> TableRef {
         let data = EeUiControlsTableData {
             fields: t.fields,
             layout: t.layout,
@@ -341,7 +345,15 @@ impl EeUiControlsTable {
             font: core::ptr::null_mut(),
             names: [core::ptr::null(); 5],
         };
-        let b = Arc::new(EeUiControlsTable { s: Mutex::new(State { host, data, names, events }) });
+        let b = Arc::new(EeUiControlsTable {
+            s: Mutex::new(State {
+                host,
+                data,
+                names,
+                #[cfg(test)]
+                events: Vec::new(),
+            }),
+        });
         b.with(|s| {
             for i in 0..5 {
                 s.data.names[i] = s.names[i].as_ptr() as *const c_char;
@@ -366,7 +378,7 @@ impl EeUiControlsTable {
             pressed_rect: zero,
             focused_rect: zero,
         };
-        Self::make(host, t, core::array::from_fn(|_| vec![0]), Vec::new())
+        Self::make(host, t, core::array::from_fn(|_| vec![0]))
     }
 
     /// The record constructor.
@@ -378,7 +390,7 @@ impl EeUiControlsTable {
             name(&r.button_down_sound),
             name(&r.button_up_sound),
         ];
-        Self::make(host, ct::from_record(r), names, Vec::new())
+        Self::make(host, ct::from_record(r), names)
     }
 
     /// The state, for a closure that makes no call out.
@@ -485,6 +497,7 @@ impl EeUiControlsTable {
     }
 
     /// `CreateControlEvent`: the record's events on the form's control, each made by the form's manager.
+    #[cfg(test)]
     fn create_control_event(&self, form: isize) {
         let ctl = self.op(Op::TblFormControl, form, self.fields().form_index as isize, 0, 0);
         let mut i = 0;
@@ -556,6 +569,7 @@ impl EeUiControlsTable {
     pub unsafe fn call(&self, call: EeUiTableCall, a: isize, b: isize, f: *mut f32) -> isize {
         match call {
             EeUiTableCall::CreateControl => self.create_control(a),
+            #[cfg(test)]
             EeUiTableCall::CreateControlEvent => {
                 self.create_control_event(a);
                 0
@@ -570,6 +584,7 @@ impl EeUiControlsTable {
                 self.setup_font(a, r, b != 0);
                 0
             }
+            #[cfg(test)]
             EeUiTableCall::AddEvent => {
                 self.with(|s| s.events.push((a as u32, b as u32)));
                 0
@@ -621,8 +636,8 @@ impl TablesHost for Array<'_> {
     }
 }
 
-/// Read every controls record, leaving empty slots for model-owned controls. Control events
-/// refer to the original database row numbers, so live entries must retain their indices.
+/// Read the controls table in file order. The main form stores each retained entry
+/// by its table index for layout and control creation.
 pub(crate) fn create(file: isize, m: isize, host: EeUiHostFn, creates_control: fn(u32, u32) -> bool) -> i32 {
     let h = Host::new(core::ptr::null_mut(), host);
     h.op(Op::TblFileOpen, file, 0, 0, 0);
@@ -693,7 +708,7 @@ fn add_control_like(m: isize, l: &EeUiTableLike) -> i32 {
         pressed_rect: data.pressed_rect,
         focused_rect: data.focused_rect,
     };
-    let tbl = EeUiControlsTable::wrap(EeUiControlsTable::make(host, t, names, Vec::new()));
+    let tbl = EeUiControlsTable::wrap(EeUiControlsTable::make(host, t, names));
     let index = {
         let mut t = tables();
         t.push(Some(tbl.clone()));

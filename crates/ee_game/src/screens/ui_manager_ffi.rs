@@ -64,9 +64,6 @@ pub unsafe fn ee_screens_ui_manager_new(rec: *mut EeScreensUiManagerFields) {
             },
             creates_toolkit_control: crate::iced_ui::creates_toolkit_control,
             create_control: create_ctl,
-            create_control_event: |id| {
-                crate::screens::ui_manager_calls::game_event(&mut crate::screens::game_cpp::Ffi, id)
-            },
             db_find_file,
         });
     }

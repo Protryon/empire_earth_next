@@ -562,9 +562,6 @@ pub(crate) fn sbt_set_object(button: usize, index: u32) {
 pub(crate) fn end_cinematic_event_new() -> usize {
     crate::screens::cpp_direct::screen_event_new(crate::screens::cpp_events::EE_SCREENS_EV_END_CINEMATIC)
 }
-pub(crate) fn um_new_load_unit() -> usize {
-    crate::screens::cpp_direct::screen_event_new(crate::screens::cpp_events::EE_SCREENS_EV_LOAD_UNIT)
-}
 /// `ee_units_player_rest(gWorld.mPlayers[player], EE_UNITS_PLAYER_REST_REGISTER, 0, herds, 0)`.
 fn player_register(player: u32, herds: i64) {
     use ee_sim::units::player_rest as pr;

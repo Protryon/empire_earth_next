@@ -109,24 +109,9 @@ fn other_ops_are_the_cpp_hosts() {
 }
 
 #[test]
-fn event_host_counts_owners_and_adds() {
+fn database_loads_hud_and_hotkeys_without_widget_events() {
     let mut fake = Fake::default();
-    fake.out("file_read_count", 12).answer("file_read_count", &[0]);
-    let mut f = [0.0f32; 4];
-    assert_eq!(event_call(&mut fake, &HostArgs::new(0x10, Op::BgtFileCount, [0; 4], &mut f)), Some(0));
-    assert_eq!(f[0].to_bits(), 12);
-    event_call(&mut fake, &HostArgs::new(0x10, Op::EvOwner, [0, 4, 0, 0], &mut f));
-    assert_eq!(event_call(&mut fake, &HostArgs::new(0x10, Op::EvOwner, [1, 4, 0x20, 0], &mut f)), None);
-    event_call(&mut fake, &HostArgs::new(0x10, Op::EvAdd, [0, 0x30, 7, 2], &mut f));
-    assert_eq!(event_call(&mut fake, &HostArgs::new(0x10, Op::EvAdd, [1, 0x30, 7, 2], &mut f)), None);
-    assert_eq!(fake.calls(), "file_read_count(16, out)\ntable_get(4)\ntable_add_event(48, 7, 2)");
-    assert_eq!(event_call(&mut fake, &HostArgs::new(0x10, Op::EvInitialize, [0; 4], &mut f)), None);
-}
-
-#[test]
-fn database_loads_five_tables_in_order() {
-    let mut fake = Fake::default();
-    for _ in 0..5 {
+    for _ in 0..4 {
         fake.out("db_find", 0x60);
     }
     load_database(&mut fake, 1, 2, 3);
@@ -136,7 +121,6 @@ fn database_loads_five_tables_in_order() {
         "db_find(2, 3, \"DB\\\\dbuifonts.dat\", out)\ndb_fonts(96, 1)\nfile_delete(96)\n\
          db_find(2, 3, \"DB\\\\dbuiforms.dat\", out)\ndb_hud(96, 1)\nfile_delete(96)\n\
          db_find(2, 3, \"DB\\\\dbuicontrols.dat\", out)\ndb_controls(96, 1)\nfile_delete(96)\n\
-         db_find(2, 3, \"DB\\\\dbuicontrolevents.dat\", out)\ndb_control_events(96)\nfile_delete(96)\n\
          db_find(2, 3, \"DB\\\\dbuihotkey.dat\", out)\ndb_hot_keys(96)\nfile_delete(96)"
     );
 }

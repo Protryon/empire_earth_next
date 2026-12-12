@@ -1722,6 +1722,7 @@ impl LifeHost for Life<'_> {
     fn table_string_id(&self, t: Handle) -> u32 {
         self.ctl(Op::FormTableStringId, t) as u32
     }
+    #[cfg(test)]
     fn table_create_event(&mut self, t: Handle) {
         self.ctl(Op::FormTableCreateEvent, t);
     }

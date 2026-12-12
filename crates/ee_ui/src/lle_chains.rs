@@ -215,10 +215,7 @@ ops! {
     tbl_form_exclusive => |o, a, b, f| bl(form_call(p(a), F::UseExclusiveCoords, 0, 0));
     /// `TF->GetDesignedHeight()`.
     tbl_form_designed_height => |o, a, b, f| ul(form_call(p(a), F::DesignedHeight, 0, 0));
-    /// `TF->GetManager()->CreateControlEvent(TF, b)`.
-    tbl_event_new => |o, a, b, f| (crate::lle_hosts::hooks().create_control_event)(b as u32) as isize;
-    /// `TF->GetControl(b)`.
-    tbl_form_control => |o, a, b, f| form_call(p(a), F::Control, ul(b), 0);
+
     // ---- the form's (o the form, a the control, group or background)
     /// `a->GetDisplayMode()`.
     form_ctl_display_mode => |o, a, b, f| ctl(p(a), |r| r.mDisplayMode) as isize;
@@ -638,8 +635,6 @@ ops! {
     form_table_string_id => |o, a, b, f| table(p(a), |t| t.fields.string_table_id) as isize;
     /// `a->CreateControl(theForm->GetManager())`.
     form_table_create_control => |o, a, b, f| table_call(p(a), crate::tableobj::EeUiTableCall::CreateControl, mgr(o) as isize, 0);
-    /// `a->CreateControlEvent(theForm)`.
-    form_table_create_event => |o, a, b, f| table_call(p(a), crate::tableobj::EeUiTableCall::CreateControlEvent, o as isize, 0) * 0;
     /// `a->RelayoutControl(b, theForm->GetManager())`.
     form_table_relayout => |o, a, b, f| table_call(p(a), crate::tableobj::EeUiTableCall::RelayoutControl, b, mgr(o) as isize) * 0;
     // the form's hot key ops (o the form, a the hot key)
@@ -731,15 +726,6 @@ pub(crate) fn table_string_begin(t: usize) -> i32 {
 pub(crate) fn table_string_end(t: usize) -> i32 {
     table(t as Cpp, |t| t.fields.string_table_end) as i32
 }
-/// `UIControlsTable::GetUIControlsTable(index)`.
-pub(crate) fn table_get(index: u32) -> usize {
-    table_at(index as isize) as usize
-}
-/// `table->AddEvent(id, kind)`.
-pub(crate) fn table_add_event(t: usize, id: u32, kind: u32) {
-    table_call(t as Cpp, crate::tableobj::EeUiTableCall::AddEvent, id as isize, kind as isize);
-}
-
 // ---- the UI database's loaders and the shared tables' statics (each a static C++ member of one Rust call: the
 // manager's LoadDatabase and RemoveDatabase, the controls table's fonts)
 
@@ -775,21 +761,6 @@ pub(crate) unsafe fn db_controls(file: usize, m: usize) {
         Some(crate::lle_table::ee_ui_table_host),
         crate::lle_hosts::hooks().creates_toolkit_control,
     );
-}
-/// `UIEvent::CreateControlEvents(*file)`.
-///
-/// # Safety
-/// As [`db_fonts`].
-pub(crate) unsafe fn db_control_events(file: usize) {
-    // SAFETY: the contract
-    unsafe {
-        crate::eventobj::ee_ui_event_create(
-            file as *mut c_void,
-            Some(crate::lle_manager::ee_ui_event_host),
-            0,
-            core::ptr::null_mut(),
-        )
-    };
 }
 /// `UIHotKey::CreateHotKeys(*file)`.
 ///
@@ -911,12 +882,6 @@ setters! {
     tbl_set_always_dirty => |a, c, d, f| ctl(p(a), |r| r.mAlwaysDirty = c != 0);
     /// `SetRectangle(rect f)` (by the kind: a text label's own).
     tbl_set_set_rectangle => |a, c, d, f| virt_set_rect(p(a), f);
-    /// `SetTriggerEvent(c, d)`.
-    tbl_set_set_trigger => |a, c, d, f| ctl_call2(p(a), C::SetTrigger, ul(c), d);
-}
-
-fn ctl_call2(c: Cpp, call: C, a: isize, b: isize) -> isize {
-    direct::control_call(c, call, a, b)
 }
 
 ops! {

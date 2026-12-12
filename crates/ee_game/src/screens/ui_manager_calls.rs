@@ -1,19 +1,13 @@
 //! The game's UI manager's host cases and members over one-statement C++ shims (UI lane round 8; the shims are
 //! `ee_screenscpp_um_*`, `ct_*`, `bt_*` in `User Interface Thread/EEUIManager.cpp`): the host ops of
-//! `ui_manager.rs` that were more than one call (`EEUIManager::HostOp`), the control event factory
-//! (`EECreateGameEvent`) and the members `CreateScenarioEditor`,
-//! `DeleteScenarioEditor` and `CreateUserDefinedControl`.
+//! `ui_manager.rs` plus the scenario editor lifecycle and remaining world input controls.
 
-use crate::screens::factories::EE_SCREENS_CPP_LOAD_UNIT;
 use crate::screens::game_cpp::Cpp;
 use crate::screens::ui_ids::EEFormID;
 use crate::screens::ui_manager::*;
 
 /// Only gameplay loads its world input layout from the forms file.
 pub(crate) const EE_SCREENS_UMC_FORM_MAIN_GAME: u32 = EEFormID::kFormMainGame as u32;
-/// `kControlEventWNSCancel` (the retired WON statistics form's cancel).
-#[cfg(test)]
-pub const EE_SCREENS_UMC_WNS_CANCEL: u32 = 106;
 /// The game's control types (`kDbControl*`, `CreateUserDefinedControl`'s cases).
 pub const EE_SCREENS_UMC_STATUS_BUTTON: u32 = 0x3e8;
 pub const EE_SCREENS_UMC_MINI_MAP: u32 = 0x3e9;
@@ -103,15 +97,6 @@ pub(crate) fn call(c: &mut impl Cpp, call: usize, op: u32, a: i64, cc: i64) -> O
         _ => return None,
     }
     Some(0)
-}
-
-/// Only the main game still allocates toolkit control events.
-pub(crate) fn game_event(c: &mut impl Cpp, id: u32) -> usize {
-    match crate::screens::factories::toolkit_control_event_for(id) {
-        0 => 0,
-        EE_SCREENS_CPP_LOAD_UNIT => c.um_new_load_unit(),
-        code => c.screen_event_new(code),
-    }
 }
 
 /// `EEUIManager::CreateScenarioEditor`: the editor form on first use.

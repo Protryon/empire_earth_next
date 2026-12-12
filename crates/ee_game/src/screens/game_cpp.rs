@@ -936,7 +936,6 @@ shims! {
     fn game_screen_active() -> bool = uit_direct::game_screen_active;
     fn um_editor_form(manager: usize) -> usize = obj_direct::um_editor_form;
     fn um_main_game_form(manager: usize) -> usize = obj_direct::um_main_game_form;
-    fn um_new_load_unit() -> usize = ui14a_direct::um_new_load_unit;
     fn um_new_editor(manager: usize) = ui_make::um_new_editor;
     fn um_delete_editor(manager: usize) = ui_make::um_delete_editor;
     fn um_clear_editor(manager: usize) = uit_direct::um_clear_editor;

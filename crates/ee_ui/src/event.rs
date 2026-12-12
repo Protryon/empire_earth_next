@@ -1,17 +1,13 @@
-//! `UIEvent` (`User Interface/UIEvent.cpp`): the UI database's event records and `CreateControlEvents`'/
-//! `CreateFormEvents`' loop over them ([`create_events`]: a negative event id or an owner that does not exist skips a
-//! record, a failed read keeps the previous record's bytes, the result is the last read's), and the event's
-//! initialisation count ([`initialize`], [`uninitialize`]).
-//!
-//! The owners (a control table by index, a form by id) and their event lists stay C++ ([`EventsHost`]); the
-//! event's `InitializeEvent`/`UninitializeEvent` are virtual and are called back.
+//! Initialization counts for explicit events. The original event-file reader is confined to the replay.
 
+#[cfg(test)]
 use core::ffi::c_void;
 
 /// `kErrorOK`.
 const ERROR_OK: i32 = 0;
 
 /// One record of the control and form events database files (`UIDbDataEvents`, 116 bytes on every target).
+#[cfg(test)]
 #[repr(C)]
 #[derive(Clone, Copy)]
 pub struct DbEvent {
@@ -22,8 +18,10 @@ pub struct DbEvent {
     pub event_type: u32,
 }
 
+#[cfg(test)]
 const _: () = assert!(core::mem::size_of::<DbEvent>() == 116);
 
+#[cfg(test)]
 impl DbEvent {
     /// A record of zero bytes (the C++'s was uninitialised until the first read).
     pub fn zeroed() -> DbEvent {
@@ -33,6 +31,7 @@ impl DbEvent {
 }
 
 /// The C++ side of an events file: the file, the owners and their `AddEvent`.
+#[cfg(test)]
 pub trait EventsHost {
     /// `inFile.Open(kFileAccessRead)`.
     fn open(&mut self);
@@ -50,6 +49,7 @@ pub trait EventsHost {
 }
 
 /// `UIEvent::CreateControlEvents` and `CreateFormEvents`.
+#[cfg(test)]
 pub(crate) fn create_events(h: &mut impl EventsHost) -> i32 {
     let mut count: u32 = 0;
     h.open();

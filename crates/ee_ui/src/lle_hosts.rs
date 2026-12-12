@@ -28,7 +28,6 @@ pub struct ManagerHooks {
     pub hud: HudFactory,
     /// A form kept for world input may have model-owned controls.
     pub creates_toolkit_control: fn(form: u32, slot: u32) -> bool,
-    pub create_control_event: fn(id: u32) -> usize,
     pub create_control: unsafe fn(manager: usize, table: usize) -> usize,
     /// `EEDbFindFile(path, name, out)`: the db table's text form served as a memory file (ee_game gamecpp
     /// db_text.rs; `name` NUL-terminated, `out` the file pointer written).
@@ -453,12 +452,6 @@ pub unsafe fn ee_ui_control_virt(control: *mut c_void, which: u32, f: *const f32
     }
 }
 
-/// The events' `InitializeEvent` and `UninitializeEvent`, which no event overrides: kErrorOK.
-#[cfg(not(test))]
-fn event_virt_ok(_o: *mut c_void, _a: isize, _b: isize, _c: isize, _d: isize, _f: &mut [f32]) -> isize {
-    0
-}
-
 /// Only event ownership and dispatch still belong to the legacy forms.
 #[cfg(not(test))]
 #[derive(Debug)]
@@ -657,15 +650,14 @@ type ChainOp = fn(*mut c_void, isize, isize, isize, isize, &mut [f32]) -> isize;
 
 /// Index by the original setter tags so gaps left by retired controls are ignored.
 #[cfg(not(test))]
-const SET: [Option<ChainOp>; crate::tableobj::EeUiTableSet::SetTrigger as usize + 1] = {
+const SET: [Option<ChainOp>; crate::tableobj::EeUiTableSet::ChangeFont as usize + 1] = {
     use crate::tableobj::EeUiTableSet as Set;
-    let mut table: [Option<ChainOp>; Set::SetTrigger as usize + 1] = [None; Set::SetTrigger as usize + 1];
+    let mut table: [Option<ChainOp>; Set::ChangeFont as usize + 1] = [None; Set::ChangeFont as usize + 1];
     table[Set::BgColor as usize] = Some(chains::part_set_bg_color);
     table[Set::BgOpacity as usize] = Some(chains::part_set_bg_opacity);
     table[Set::AlwaysDirty as usize] = Some(chains::tbl_set_always_dirty);
     table[Set::SetRectangle as usize] = Some(chains::tbl_set_set_rectangle);
     table[Set::ChangeFont as usize] = Some(chains::table_change_font);
-    table[Set::SetTrigger as usize] = Some(chains::tbl_set_set_trigger);
     table
 };
 

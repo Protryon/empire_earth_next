@@ -420,12 +420,10 @@ shims! {
     fn edit_form_mouse_y(edit: usize) -> f32 = crate::lle_hosts::chains::control_mouse_y;
     fn table_string_begin(t: usize) -> i32 = crate::lle_hosts::chains::table_string_begin;
     fn table_string_end(t: usize) -> i32 = crate::lle_hosts::chains::table_string_end;
-    fn table_get(index: u32) -> usize = crate::lle_hosts::chains::table_get;
-    fn table_add_event(table: usize, id: u32, kind: u32) = crate::lle_hosts::chains::table_add_event;
+
     fn db_fonts(file: usize, m: usize) -> i32 = crate::lle_hosts::chains::db_fonts;
     fn db_hud(file: usize, m: usize) -> i32 = crate::lle_hosts::chains::db_hud;
     fn db_controls(file: usize, m: usize) = crate::lle_hosts::chains::db_controls;
-    fn db_control_events(file: usize) = crate::lle_hosts::chains::db_control_events;
     fn db_hot_keys(file: usize) = crate::lle_hosts::chains::db_hot_keys;
     fn db_remove_controls() = crate::lle_hosts::chains::db_remove_controls;
     fn db_remove_fonts() = crate::lle_hosts::chains::db_remove_fonts;
