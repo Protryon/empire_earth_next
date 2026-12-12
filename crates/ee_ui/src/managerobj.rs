@@ -106,6 +106,7 @@ impl EeUiManager {
             });
             i += 1;
         }
+        #[cfg(test)]
         self.op(Op::MgrHotKeysDelete, 0, 0, 0, 0);
         self.with(|s| {
             s.forms.clear();

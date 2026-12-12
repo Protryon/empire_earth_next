@@ -250,8 +250,8 @@ pub(crate) fn mouse_input_lock_leave() {
 
 // ---- the main group's hot keys (a UIHotKey registered by the input layer)
 
+use crate::screens::hotkeyobj::hotkey;
 use ee_base::input::hotkey::{HotKey, HotKeyEvent};
-use ee_base::input::hotkeyobj::hotkey;
 
 pub(crate) fn mg_hot_key_always_fire(key: usize) {
     if let Some(k) = hotkey(HotKey(key)) {
@@ -265,7 +265,7 @@ pub(crate) fn mg_hot_key_shift(key: usize) {
     }
 }
 pub(crate) fn mg_hot_key_delete(key: usize) {
-    ee_base::input::hotkeyobj::EeUiHotKey::destroy(HotKey(key));
+    crate::screens::hotkeyobj::EeUiHotKey::destroy(HotKey(key));
 }
 pub(crate) fn mg_hot_key_pressed_event(key: usize, event: usize) {
     if let Some(k) = hotkey(HotKey(key)) {

@@ -43,11 +43,9 @@ impl Groups {
 #[cfg(not(test))]
 pub(crate) mod live {
     use super::*;
+    use crate::screens::hotkeyobj::{hotkey as lookup, EeUiHotKey};
     use crate::screens::{editor_form::EditorForm, obj_direct, ui14a_direct::Shortcuts};
-    use ee_base::input::{
-        hotkey::{HotKeyEvent, HotKeyGroups},
-        hotkeyobj::{hotkey as lookup, EeUiHotKey},
-    };
+    use ee_base::input::hotkey::{HotKeyEvent, HotKeyGroups};
     use ee_ui::direct::{self, Cpp};
 
     /// Take only a short borrow for each lookup. Firing an event can change
@@ -81,10 +79,8 @@ pub(crate) mod live {
                 Self::Hud(form) => form.expose_provenance(),
                 Self::Editor(editor) => editor.shell(),
             };
-            let key = crate::screens::game_event::shortcuts::new();
+            let key = crate::screens::game_event::shortcuts::bind(target, hotkey::ScanCode(scan));
             let h = lookup(key).expect("freshly registered hot key");
-            h.set_form(target);
-            h.set_key(scan);
             for (slot, modifier) in modifiers.into_iter().enumerate() {
                 if modifier < hotkey::KEY_NONE {
                     h.set_modifier(modifier, slot);
