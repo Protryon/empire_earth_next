@@ -1,17 +1,10 @@
-//! A multi-line edit box with its scroll bar, kept by a screen model rather than a form (`UIEditBox` with
-//! `kEditBoxMultiLine`, its `UIScrollBar` and that bar's `UISlider`): the box's lines as it wraps its text
-//! ([`crate::plat_ui::edit`]'s `SetText`), which of them show, and its bar's thumb ([`crate::plat_ui::slider`] over the bar's layout,
-//! [`crate::plat_ui::scrollbar::layout`]), all from the box's text and its bar's value. A model keeps only those two; this
-//! module derives the rest whenever it is asked, as the box held it.
-//!
-//! The box is the steady one, after its first frame: the constructor leaves the text area's right edge at the bar's
-//! left (`mRectangle.right - kScrollBarWidth`), and the first `CheckScrollBar` (each frame's `CopyData`) moves it in by
-//! the border, where it stays. Its width wraps the text.
+//! Wrapped text and scrollbar geometry for multiline descriptions in screen models.
+//! The first layout reserves space for the scrollbar and the border, even while all lines fit.
 
-use crate::plat_ui::edit::{Edit, EditFields, EditHost, EditState, SCROLL_BAR_WIDTH};
+use crate::plat_core::utf8;
+use crate::plat_ui::label_fit::SCROLL_BAR_WIDTH;
 use crate::plat_ui::rect::{UiPoint, UiRect};
 use crate::plat_ui::slider::{SliderFields, SliderHost};
-use crate::plat_ui::text::Platform;
 
 /// The box as its form row made it: its rectangle (on the form, whole pixels), its border and its font's height
 /// (`GEFont::GetHeight`).
@@ -63,7 +56,7 @@ impl TextBoxGeometry {
     pub fn visible(&self) -> u32 {
         let (r, b) = (self.rect, self.border as f32);
         let height = (r.bottom - b) - (r.top + b);
-        if self.font_height <= 0 {
+        if self.font_height <= 0 || height <= 0.0 {
             return 0;
         }
         crate::plat_ui::rect::um_floor(height / self.font_height as f32) as u32
@@ -84,31 +77,35 @@ impl TextBoxGeometry {
     }
 }
 
-/// The text's lines as the box wraps them (`SetText`), each with its terminator and line end as the box keeps them.
-fn wrap(geometry: &TextBoxGeometry, text: &[u8], measure: &mut dyn FnMut(&[u8]) -> f32) -> Vec<Vec<u8>> {
-    let area = geometry.text_area();
-    let state = EditState {
-        f: EditFields { char_scroll: 1, max_chars: 0, visible_line_count: geometry.visible(), ..EditFields::default() },
-        text: area,
-        rect: geometry.rect,
-        border: geometry.border,
-    };
-    let mut host =
-        PureEdit { s: state, lines: vec![crate::plat_ui::text::empty()], measure, font_height: geometry.font_height };
-    let mut edit = Edit::new(&Platform, &mut host);
-    edit.set_text(&crate::plat_ui::text::from_bytes(text));
-    edit.finish();
-    host.lines
-}
-
-/// A line as the box draws it: its text before the terminator, without its line end.
-fn shown(line: &[u8]) -> Vec<u8> {
-    let end = line.iter().position(|&c| c == 0).unwrap_or(line.len());
-    let mut text = line[..end].to_vec();
-    if text.last() == Some(&b'\n') {
-        text.pop();
+/// Wrap at the last space that fit. A space that overflows starts the next line, and
+/// an oversized first glyph owns a line so even a collapsed box always advances.
+fn wrap(width: f32, text: &[u8], measure: &mut dyn FnMut(&[u8]) -> f32) -> Vec<Vec<u8>> {
+    let text = text.split(|&b| b == 0).next().unwrap_or_default();
+    let mut lines = Vec::new();
+    for mut rest in text.split(|&b| b == b'\n') {
+        loop {
+            let mut used = 0.0;
+            let mut last_space = 0;
+            let mut end = rest.len();
+            for (at, cp, len) in utf8::chars(rest) {
+                let next = at + len;
+                used += measure(&rest[at..next]);
+                if used > width && at != 0 {
+                    end = if last_space != 0 && !utf8::is_space(cp) { last_space } else { at };
+                    break;
+                }
+                if utf8::is_space(cp) {
+                    last_space = next;
+                }
+            }
+            lines.push(rest[..end].to_vec());
+            if end == rest.len() {
+                break;
+            }
+            rest = &rest[end..];
+        }
     }
-    text
+    lines
 }
 
 /// The bar's rectangle (where it stands while the lines overflow).
@@ -118,7 +115,7 @@ pub fn bar_rect(geometry: &TextBoxGeometry) -> UiRect {
 
 /// What the box with text `text` and bar value `top` shows; `measure` is the box's font's width of a text.
 pub fn view(geometry: &TextBoxGeometry, text: &[u8], top: u32, measure: &mut dyn FnMut(&[u8]) -> f32) -> TextBoxView {
-    let lines: Vec<Vec<u8>> = wrap(geometry, text, measure).iter().map(|l| shown(l)).collect();
+    let lines = wrap(geometry.text_area().width(), text, measure);
     let visible = geometry.visible();
     let range = (lines.len() as u32).saturating_sub(visible);
     // Clamp before the slider converts the position to its signed coordinate.
@@ -192,77 +189,6 @@ impl SliderHost for PureSlider {
         let (w, h) = (self.rect.width(), self.rect.height());
         self.rect = UiRect::new(at.x, at.y, at.x + w, at.y + h);
     }
-}
-
-/// The box's text model with no control around it: its lines, its members and its font's widths. Its bar stays at
-/// the top while the text is set (`SetText` puts the caret at the start).
-struct PureEdit<'a> {
-    s: EditState,
-    lines: Vec<Vec<u8>>,
-    measure: &'a mut dyn FnMut(&[u8]) -> f32,
-    font_height: i32,
-}
-
-impl EditHost for PureEdit<'_> {
-    fn load(&self) -> EditState {
-        self.s
-    }
-    fn store(&mut self, s: &EditState) {
-        self.s = *s;
-    }
-    fn line_count(&self) -> usize {
-        self.lines.len()
-    }
-    fn line(&self, i: usize) -> Vec<u8> {
-        self.lines.get(i).cloned().unwrap_or_else(crate::plat_ui::text::empty)
-    }
-    fn set_line(&mut self, i: usize, text: &[u8]) {
-        if let Some(line) = self.lines.get_mut(i) {
-            *line = text.to_vec();
-        }
-    }
-    fn insert_line(&mut self, i: usize, text: &[u8]) {
-        self.lines.insert(i.min(self.lines.len()), text.to_vec());
-    }
-    fn erase_line(&mut self, i: usize) {
-        if i < self.lines.len() {
-            self.lines.remove(i);
-        }
-    }
-    fn keep_first_line(&mut self) {
-        self.lines.truncate(1);
-    }
-    fn text_width(&mut self, text: &[u8]) -> f32 {
-        let end = text.iter().position(|&c| c == 0).unwrap_or(text.len());
-        (self.measure)(&text[..end])
-    }
-    fn font_height(&self) -> i32 {
-        self.font_height
-    }
-    fn has_scroll_bar(&self) -> bool {
-        true
-    }
-    fn scroll_value(&self) -> i32 {
-        0
-    }
-    fn scroll_max(&self) -> i32 {
-        0
-    }
-    fn set_scroll_value(&mut self, _: u32) {}
-    fn set_scroll_range(&mut self, _: u32, _: u32) {}
-    fn scroll_set_location(&mut self, _: UiPoint) {}
-    fn set_dirty(&mut self) {}
-    fn set_rectangle(&mut self, r: &UiRect) {
-        self.s.rect = *r;
-    }
-    fn base_set_rectangle(&mut self, r: &UiRect) {
-        self.s.rect = *r;
-    }
-    fn base_set_location(&mut self, at: UiPoint) {
-        let (w, h) = (self.s.rect.width(), self.s.rect.height());
-        self.s.rect = UiRect::new(at.x, at.y, at.x + w, at.y + h);
-    }
-    fn fire(&mut self, _: u32) {}
 }
 
 #[cfg(test)]

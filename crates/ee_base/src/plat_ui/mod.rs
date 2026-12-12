@@ -4,7 +4,6 @@
 
 pub mod blank_glyphs;
 pub mod control;
-pub mod edit;
 pub mod event;
 pub mod font;
 pub mod frame;

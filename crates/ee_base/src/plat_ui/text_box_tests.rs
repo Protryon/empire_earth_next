@@ -89,3 +89,48 @@ fn resizing_a_multilingual_description_wraps_at_complete_characters_and_resets_t
     assert!(wide.bar.is_none());
     assert_eq!(wide.top, 0);
 }
+
+#[test]
+fn oversized_code_points_advance_even_when_the_text_area_collapses() {
+    let mut g = description();
+    let text = "A春é\n🍵\n";
+    for width in [-1.0, 0.0, 4.0, 8.0] {
+        g.rect.right = g.rect.left + 2.0 * g.border as f32 + SCROLL_BAR_WIDTH + width;
+        assert_eq!(lines(&view(&g, text.as_bytes(), 0, &mut eight)), ["A", "春", "é", "🍵", ""]);
+    }
+    g.rect.bottom = g.rect.top;
+    assert_eq!(g.visible(), 0);
+}
+
+#[test]
+fn wrapping_preserves_overflow_spaces_and_stops_at_the_buffer_terminator() {
+    let mut g = description();
+    g.rect.right = g.rect.left + 2.0 * g.border as f32 + SCROLL_BAR_WIDTH + 4.0 * 8.0;
+    let v = view(&g, b"a bb c\ncc\td\n\nend\0ignored", 0, &mut eight);
+    assert_eq!(lines(&v), ["a bb", " c", "cc\td", "", "end"]);
+    assert_eq!(lines(&view(&g, b"", 0, &mut eight)), [""]);
+}
+
+/// All multiline SetText results from the original UIEditBox C++ trace, with the recorded
+/// text widths and fake font. Line terminators are excluded as they are when displayed.
+#[test]
+fn recorded_multiline_descriptions_match_the_original_wraps() {
+    type Case = (f32, &'static [u8], &'static [&'static [u8]]);
+    let cases: &[Case] = &[
+        (49.0, b"1C\t8 bb BbAg ", &[b"1C\t8 bb", b" BbAg "]),
+        (49.0, b" 5c5i2f.cjj547C", &[b" ", b"5c5i2f.c", b"jj547C"]),
+        (113.0, b"\t190ecA\n", &[b"\t190ecA", b""]),
+        (51.0, b"bf23 f0 h 1391d", &[b"bf23 f0 ", b"h 1391d"]),
+        (43.0, b"536", &[b"536"]),
+        (118.0, b"2c\n\xe99.507", &[b"2c", b"\xe99.507"]),
+        (104.0, b"505c\ti\xe98", &[b"505c\ti\xe98"]),
+        (132.0, b"7bjh298BbA4i\tA4 \n h", &[b"7bjh298BbA4i\tA4 ", b" h"]),
+        (58.0, b"g124\xe9f12g15ajc", &[b"g124\xe9f12g", b"15ajc"]),
+        (67.0, b".A22je\t b idd0j7c ", &[b".A22je\t b ", b"idd0j7c "]),
+        (43.0, b"jgA32", &[b"jgA32"]),
+    ];
+    for &(width, input, expected) in cases {
+        let mut measure = |ch: &[u8]| ch.iter().map(|&b| 4.0 + (b % 5) as f32).sum();
+        assert_eq!(wrap(width, input, &mut measure), expected, "{input:?}");
+    }
+}
