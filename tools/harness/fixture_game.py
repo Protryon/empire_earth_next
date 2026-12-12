@@ -649,7 +649,10 @@ def campaign_editor(g, results, form):
         while True:
             g.check_alive()
             st = g.state()
-            if st['form'] == MESSAGE_BOX:
+            # Save shows a buttonless Please Wait dialog until the posted save
+            # completes. Only interactive messages need a click.
+            if (st['form'] == MESSAGE_BOX and st.get('iced_top_form') == MESSAGE_BOX
+                    and any(w['key'] == 'ok' for w in st['iced'].values())):
                 press(g, None, MESSAGE_BOX, 'ok', (CAMPAIGN_EDITOR,), 'campaign editor message closed', 30)
                 boxes.append(what)
                 g.note(f'UI campaign editor: a message box answered OK ({what})')
