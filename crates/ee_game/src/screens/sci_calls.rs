@@ -97,22 +97,12 @@ pub(crate) fn has_media<C: Cpp + ?Sized>(c: &mut C, m: usize) -> bool {
 /// `SetBlinking`: the main game's briefing button blinking or not, the large briefing alert shown while it blinks.
 pub(crate) fn set_blinking<C: Cpp + ?Sized>(c: &mut C, blinking: bool) {
     let form = c.sci_main_form();
-    let button = c.sci_main_control(form, EE_SCREENS_MF_CTL_BRIEFING as u32);
-    let other = c.sci_main_control(form, EE_SCREENS_MF_CTL_BRIEFING_ALERT as u32);
     c.sci_set_info_blinking(form, blinking);
-    if button == 0 {
-        return;
+    if form != 0 {
+        c.hud_blink(EE_SCREENS_MF_CTL_BRIEFING as u32, blinking);
+        c.hud_visible(EE_SCREENS_MF_CTL_BRIEFING_ALERT as u32, blinking);
+        c.hud_blink(EE_SCREENS_MF_CTL_BRIEFING_ALERT as u32, blinking);
     }
-    c.sci_button_blinking(button, blinking);
-    if other == 0 {
-        return;
-    }
-    if blinking {
-        c.sci_button_shown(other);
-    } else {
-        c.sci_button_hidden(other);
-    }
-    c.sci_button_blinking(other, blinking);
 }
 
 #[cfg(not(test))]
@@ -221,15 +211,15 @@ sci_manager()"
     #[test]
     fn the_briefing_blinks_with_its_alert() {
         let mut f = Fake::default();
-        f.answer("sci_main_form", &[0x60]).answer("sci_main_control", &[0x61, 0x62]);
+        f.answer("sci_main_form", &[0x60]);
         set_blinking(&mut f, true);
         assert!(f.calls().ends_with(
-            "sci_set_info_blinking(96, true)\nsci_button_blinking(97, true)\nsci_button_shown(98)\nsci_button_blinking(98, true)"
+            "sci_set_info_blinking(96, true)\nhud_blink(109, true)\nhud_visible(235, true)\nhud_blink(235, true)"
         ));
         let mut f = Fake::default();
-        f.answer("sci_main_control", &[0x61, 0x62]);
+        f.answer("sci_main_form", &[0x60]);
         set_blinking(&mut f, false);
-        assert!(f.calls().contains("sci_button_hidden(98)"));
+        assert!(f.calls().ends_with("hud_blink(109, false)\nhud_visible(235, false)\nhud_blink(235, false)"));
         let mut f = Fake::default();
         set_blinking(&mut f, false);
         assert!(f.calls().ends_with("sci_set_info_blinking(0, false)"));

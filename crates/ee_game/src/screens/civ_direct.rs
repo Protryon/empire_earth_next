@@ -52,11 +52,6 @@ fn text(t: EeScreensShimText) -> &'static [u8] {
 
 // ---- EECivilizationBuilder.cpp's builder host (civ_host.rs)
 
-/// `gUIManager->GetFormByID(id)`.
-pub(crate) fn cbh_form(id: u32) -> usize {
-    direct::form_by_id(manager(), id as u32) as usize
-}
-
 /// `gUIManager->GetCurrentForm()`.
 pub(crate) fn cbh_current_form() -> usize {
     direct::manager_call(manager(), EeUiManagerCall::CurrentForm, 0, 0, 0) as usize
@@ -67,11 +62,6 @@ pub(crate) fn cbh_current_form() -> usize {
 pub(crate) fn current_form_is_main_game() -> bool {
     direct::form(ui(cbh_current_form()))
         .is_some_and(|form| ee_ui::formobj::ee_ui_form_kind(&form) == ee_ui::formobj::EeUiFormKind::MainGame)
-}
-
-/// `kFormMainGame`.
-pub(crate) fn cbh_main_game_form_id() -> u32 {
-    crate::screens::ui_ids::EEFormID::kFormMainGame as u32
 }
 
 // ---- the builder's list box (EECBUIListBox: a UILBString, its lines and selection the Rust list's; civ_host.rs's
