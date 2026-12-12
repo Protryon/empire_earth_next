@@ -172,6 +172,24 @@ fn run(golden: &str) -> usize {
 }
 
 #[test]
+fn model_owned_control_rows_leave_slots_without_allocating() {
+    // The zero-initialized record is a valid control (ID 0) on form 0.
+    fn host(_: *mut c_void, op: Op, _: isize, _: isize, _: isize, _: isize, _: *mut f32) -> isize {
+        match op {
+            Op::TblFileReadCount => 2_isize << 32,
+            Op::TblFileOpen | Op::TblFileClose | Op::TblFileRead => 0,
+            _ => panic!("unexpected operation on a skipped control: {op:?}"),
+        }
+    }
+    let _serial = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
+    tables().clear();
+    assert_eq!(create(0, MANAGER, Some(host), |id| id != 0), 0);
+    assert_eq!(tables().len(), 2);
+    assert!(tables().iter().all(Option::is_none));
+    delete_all();
+}
+
+#[test]
 fn replays_the_tables_golden() {
     let checked = run(GOLDEN);
     assert!(checked > 3_000, "{checked} lines checked");
