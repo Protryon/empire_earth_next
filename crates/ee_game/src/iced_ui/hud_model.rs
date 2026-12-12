@@ -37,7 +37,7 @@ pub(crate) struct HudModel {
     /// Line zero by form slot. A missing entry uses the database initial value. An empty line is an explicit clear.
     labels: BTreeMap<u32, String>,
     help_due: Option<u64>,
-    pub(crate) label_colors: BTreeMap<u32, [f32; 3]>,
+    pub(crate) player_colors: BTreeMap<u32, [f32; 3]>,
     pub(crate) covering_rects: Vec<[f32; 4]>,
     /// Bar help changes independently of the selection's icons and persists until the next write.
     pub(crate) help_ids: BTreeMap<u32, u32>,
@@ -160,8 +160,12 @@ pub(crate) fn record_help(text: &[u8], delay_ms: u32) {
 }
 
 #[cfg(not(test))]
-pub(crate) fn record_label_color(index: u32, rgb: [f32; 3]) {
-    super::mailbox::mailbox(|m| m.hud.label_colors.insert(index, rgb));
+pub(crate) fn record_player_color(index: u32, rgb: [f32; 3]) {
+    super::mailbox::mailbox(|m| m.hud.player_colors.insert(index, rgb));
+}
+
+pub(crate) fn owns_control(index: u32) -> bool {
+    fixed_label(index) || super::hud::fits_text(index) || super::hud::is_lag_icon(index)
 }
 
 /// Resource counters, population, epoch and status labels have fixed bounds.

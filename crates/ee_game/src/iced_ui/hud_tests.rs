@@ -194,7 +194,7 @@ impl HudHost for FakeHudHost {
         self.labels.get(&control).cloned().unwrap_or_default()
     }
 
-    fn label_color(&self, control: u32) -> Option<[f32; 3]> {
+    fn player_color(&self, control: u32) -> Option<[f32; 3]> {
         (control == 14).then_some([0.2, 0.3, 0.4])
     }
 
@@ -1254,7 +1254,7 @@ fn fitted_hud_labels_match_the_game_at_1024_by_640() {
     let mut host = FakeHudHost::idle();
     host.visible_ctls.extend([14, 15]);
     let snapshot = Snapshot::read_with_db(&mut host, &db);
-    let color = |i| snapshot.controls.iter().find(|c| c.index == i).unwrap().label_color;
+    let color = |i| snapshot.controls.iter().find(|c| c.index == i).unwrap().player_color;
     assert_eq!(color(14), Some([0.2, 0.3, 0.4]));
     assert_eq!(color(15), None);
     // The original form's final label bounds for an idle citizen, a command and cancel.
@@ -1280,4 +1280,24 @@ fn cancel_mode_binds_both_button_releases_in_iced() {
         let actions: Vec<_> = sim.into_messages().filter_map(|m| screen.update(m)).collect();
         assert_eq!(actions, [Action::MainGameEvent(EE_SCREENS_MG_CANCEL_UI_MODE)]);
     }
+}
+
+#[test]
+fn lag_indicators_take_each_players_colour_and_reuse_their_texture() {
+    let assets = Assets::synthetic();
+    let source = image::Handle::from_rgba(1, 1, vec![255, 192, 128, 177]);
+    let make = |slot, rgb| assets.network_icon(slot, source.clone(), rgb);
+    let blue = make(252, [0.0, 0.5, 1.0]);
+    let image::Handle::Rgba { pixels, .. } = &blue else { panic!("missing lag sprite") };
+    assert_eq!(pixels.as_ref(), &[0u8, 96, 128, 177]);
+    assert_eq!(make(252, [0.0, 0.5, 1.0]).id(), blue.id());
+    assert_ne!(make(245, [1.0, 0.0, 0.0]).id(), blue.id());
+    assert_ne!(make(252, [1.0, 0.0, 0.0]).id(), blue.id());
+    assert_eq!(assets.button_cache.lock().unwrap().network.len(), 2);
+    for i in 245..=252 {
+        assert!(is_lag_icon(i));
+        assert!(!crate::iced_ui::creates_toolkit_control(FORM_MAIN_GAME, i));
+    }
+    assert!(!is_lag_icon(244));
+    assert!(!is_lag_icon(253));
 }

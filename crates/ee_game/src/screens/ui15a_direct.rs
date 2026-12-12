@@ -2275,7 +2275,7 @@ pub(crate) fn mf_population_limit() -> i64 {
 }
 
 pub(crate) fn mf_label_player_color(_call: usize, control: i64, player: i64) {
-    crate::iced_ui::hud_model::record_label_color(control as u32, crate::gamecpp::pcolor(player as usize));
+    crate::iced_ui::hud_model::record_player_color(control as u32, crate::gamecpp::pcolor(player as usize));
 }
 
 /// Formats `sprintf(out, fmt, name, time)` for wonder victory countdown (`%s`, `%u`/`%lu`/`%d`/`%ld`, `%%`).
@@ -2335,31 +2335,10 @@ pub(crate) fn mf_text_time(call: usize) {
     }
 }
 
-pub(crate) fn mf_lag_color(call: usize, control: i64, player: i64) {
-    let ctl = direct::control(fc(call).o.mForm, control as u32);
-    let fields = direct::with_fields(ctl, |f| f.mKindRecord).unwrap_or(core::ptr::null_mut())
-        as *const ee_ui::mediaobj::EeUiBitmapFields;
-    if fields.is_null() {
-        return;
-    }
+pub(crate) fn mf_lag_color(_call: usize, control: i64, player: i64) {
     let pl = r::world_player(r::g_world(), player as usize);
-    let col = crate::gamecpp::pcolor(pl);
-    // SAFETY: live `UIBitmap` and `GEBitmap` (`mRust` at offset 0)
-    unsafe {
-        let bmp = (*fields).mBitmap;
-        if !bmp.is_null() {
-            let bmp_rust = cppobj::counted::<ee_render::ge::bmpobj::EeGeBitmap>(bmp as usize);
-            let cp = col.as_ptr().cast::<c_void>();
-            ee_render::ge::bmpobj::ee_ge_bmp_quad(
-                bmp_rust,
-                ee_render::ge::bmpobj::EeGeBmpQuadCall::SetColors,
-                cp,
-                cp,
-                cp,
-                cp,
-            );
-        }
-    }
+    let rgb = if pl == 0 { [1.0; 3] } else { crate::gamecpp::pcolor(pl) };
+    crate::iced_ui::hud_model::record_player_color(control as u32, rgb);
 }
 
 pub(crate) fn mf_has_instructions() -> bool {

@@ -484,8 +484,7 @@ pub(crate) fn creates_toolkit_form(id: u32) -> bool {
 
 /// Keep the world input form while omitting HUD controls already owned by its model.
 pub(crate) fn creates_toolkit_control(form: u32, slot: u32) -> bool {
-    creates_toolkit_form(form)
-        && !(form == hud::FORM_MAIN_GAME && (hud_model::fixed_label(slot) || hud::fits_text(slot)))
+    creates_toolkit_form(form) && !(form == hud::FORM_MAIN_GAME && hud_model::owns_control(slot))
 }
 
 /// The screens' push of form `form` (`EE_SCREENS_OP_PUSH`): a model-backed screen goes on the screen stack, over the

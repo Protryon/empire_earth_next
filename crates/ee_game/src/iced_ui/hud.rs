@@ -1135,8 +1135,8 @@ pub trait HudHost {
     fn string(&mut self, id: u32) -> String;
     /// Current text of label control `control` (by `mFormIndex` on form 11).
     fn label_text(&mut self, control: u32) -> String;
-    /// Team colour on a wonder countdown. Other text uses the database colour.
-    fn label_color(&self, _control: u32) -> Option<[f32; 3]> {
+    /// Player colour for a wonder countdown or the corresponding network lag indicator.
+    fn player_color(&self, _control: u32) -> Option<[f32; 3]> {
         None
     }
     /// Whether control `control` is currently shown (`mDisplayMode != 0`).
@@ -1190,7 +1190,7 @@ pub struct LiveControl {
     /// Normalized `[x0, y0, x1, y1]` in `[0..1]` form coordinates.
     pub rect_frac: [f32; 4],
     pub text: String,
-    pub label_color: Option<[f32; 3]>,
+    pub player_color: Option<[f32; 3]>,
     pub disabled: bool,
     pub queue_count: i32,
     pub button_icon_id: Option<i32>,
@@ -1326,7 +1326,7 @@ impl Snapshot {
                 index: ctl.index,
                 rect_frac,
                 text,
-                label_color: host.label_color(ctl.index),
+                player_color: host.player_color(ctl.index),
                 disabled,
                 queue_count,
                 button_icon_id,
@@ -1376,6 +1376,8 @@ pub struct ButtonIconSpec {
 struct ButtonIconCache {
     textures: HashMap<String, Option<Rgba>>,
     handles: HashMap<i32, Option<image::Handle>>,
+    /// One current colour per static network icon, so changing a team frees its old texture.
+    network: HashMap<u32, ([u8; 3], image::Handle)>,
 }
 
 fn load_button_specs(root: &Path) -> Result<HashMap<i32, ButtonIconSpec>, String> {
@@ -1435,6 +1437,25 @@ pub struct Assets {
 }
 
 impl Assets {
+    /// Multiply the database sprite's RGB by the player's colour and retain its alpha.
+    fn network_icon(&self, slot: u32, source: image::Handle, rgb: [f32; 3]) -> image::Handle {
+        let image::Handle::Rgba { width, height, pixels, .. } = &source else { return source };
+        let tint = rgb.map(|v| (v.clamp(0.0, 1.0) * 255.0).round() as u8);
+        let mut cache = self.button_cache.lock().unwrap_or_else(|e| e.into_inner());
+        if let Some((_, handle)) = cache.network.get(&slot).filter(|(color, _)| *color == tint) {
+            return handle.clone();
+        }
+        let mut rgba = pixels.to_vec();
+        for pixel in rgba.chunks_exact_mut(4) {
+            for (channel, multiplier) in pixel.iter_mut().zip(tint) {
+                *channel = ((u16::from(*channel) * u16::from(multiplier) + 127) / 255) as u8;
+            }
+        }
+        let handle = image::Handle::from_rgba(*width, *height, rgba);
+        cache.network.insert(slot, (tint, handle.clone()));
+        handle
+    }
+
     /// Resolves a `dbbuttons.csv` row ID to a cached `image::Handle` (lazy-cutting on first access).
     pub fn button_icon(&self, id: i32) -> Option<image::Handle> {
         let mut cache = self.button_cache.lock().unwrap_or_else(|e| e.into_inner());
@@ -1712,6 +1733,12 @@ fn frac_to_rect(frac: [f32; 4], viewport: Size) -> Rectangle {
     theme::scale_frac_rect(frac, viewport)
 }
 
+/// RefreshStatus visits player 1 through 8 in descending slot order.
+pub(crate) fn is_lag_icon(slot: u32) -> bool {
+    let first = crate::screens::main_form::EE_SCREENS_MF_CTL_LAG_LAST as u32;
+    (first..first + 8).contains(&slot)
+}
+
 /// Form 11's help, countdowns, result and clock use the database's mFitRectToText.
 pub(crate) fn fits_text(index: u32) -> bool {
     matches!(index, CTL_HELP_INFO..=23 | CTL_GAME_CLOCK)
@@ -1935,7 +1962,7 @@ impl HudScreen {
                 .control_px(ctl_font, rect, def.border_width, viewport.height, self.assets.designed_height)
                 .unwrap_or(ctl_font.px) as f32;
             let text_color = live_ctl
-                .label_color
+                .player_color
                 .map(|[r, g, b]| Color::from_rgb(r, g, b))
                 .unwrap_or_else(|| rgba_color(def.text_color));
 
@@ -2067,6 +2094,12 @@ impl HudScreen {
                     let sprite =
                         from_button.or_else(|| def.normal.as_ref().and_then(|c| self.assets.sprites.get(c)).cloned());
                     if let Some(h) = sprite {
+                        let h = match live_ctl.player_color {
+                            Some(rgb) if is_lag_icon(live_ctl.index) => {
+                                self.assets.network_icon(live_ctl.index, h, rgb)
+                            }
+                            _ => h,
+                        };
                         let mut widget = TiledSprite::single(h);
                         if is_button_icon {
                             widget = widget.filter_method(image::FilterMethod::Nearest);
