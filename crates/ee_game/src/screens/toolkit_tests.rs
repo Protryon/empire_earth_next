@@ -37,7 +37,7 @@ fn retired_settings_operations_stay_out_of_the_toolkit() {
 }
 
 #[test]
-fn debug_sound_reads_its_slider_directly() {
+fn debug_sound_has_no_toolkit_slider_or_label_operations() {
     for o in [0x2bb, 0x128] {
         assert_eq!(op(null_mut(), null_mut(), o, 0, 0, 0), None, "{o:#x}");
     }

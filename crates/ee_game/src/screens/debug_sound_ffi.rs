@@ -1,27 +1,38 @@
-//! The debug sound panel's host over the C++ calls (`debug_sound.rs`; `UI Events/EEScreens.cpp`).
+//! Game-side host for the model-backed debug sound panel.
 
-use crate::screens::debug_sound::{DebugSoundHost, EE_SCREENS_GAME_DSU_SOUND, EE_SCREENS_GAME_DSU_VOLUME};
+use crate::iced_ui::{debug_sound::Message, with_nav_model, FORM_DEBUG_SOUND};
+use crate::screens::debug_sound::{self, DebugSoundHost, EE_SCREENS_GAME_DSU_SOUND, EE_SCREENS_GAME_DSU_VOLUME};
 use crate::screens::menus_ffi::Form;
 
-/// One of the panel's events and its result; `None` for another form's.
-pub(crate) fn dispatch(host: &mut Form, event: u32) -> Option<i32> {
-    crate::screens::debug_sound::dispatch(host, event)
+pub(crate) fn run(message: Message) {
+    let Some((event, range)) = message.event() else { return };
+    dispatch(&mut Form::model(), event, range);
 }
 
-impl DebugSoundHost for Form {
+/// A queued button event has no slider. A drag carries its own range so later drags cannot overwrite it.
+pub(crate) fn dispatch(form: &mut Form, event: u32, range: Option<i32>) -> Option<i32> {
+    debug_sound::dispatch(&mut Host { form, range }, event)
+}
+
+struct Host<'a> {
+    form: &'a mut Form,
+    range: Option<i32>,
+}
+
+impl DebugSoundHost for Host<'_> {
     fn select_sound(&mut self, kind: u32) -> bool {
-        self.op(EE_SCREENS_GAME_DSU_SOUND, kind, 0, 0, 0) == 2
+        self.form.op(EE_SCREENS_GAME_DSU_SOUND, kind, 0, 0, 0) == 2
     }
     fn slider_value(&mut self) -> Option<i32> {
-        ee_ui::direct::slider_call(self.1, ee_ui::sliderobj::EeUiSliderCall::CurrentRangeValue, 0, 0).map(|v| v as i32)
+        self.range
     }
     fn set_volume(&mut self, volume: f32) {
-        self.op(EE_SCREENS_GAME_DSU_VOLUME, volume.to_bits(), 0, 0, 0);
+        self.form.op(EE_SCREENS_GAME_DSU_VOLUME, volume.to_bits(), 0, 0, 0);
     }
     fn show_value(&mut self, id: u32, value: i32) {
-        crate::screens::scr_direct::set_debug_sound_value(id, value);
+        with_nav_model(FORM_DEBUG_SOUND, |m| m.sound_values.set(id, value));
     }
     fn close(&mut self) {
-        self.op(crate::screens::menus::EE_SCREENS_OP_POP, 0, 0, 0, 0);
+        self.form.op(crate::screens::menus::EE_SCREENS_OP_POP, 0, 0, 0, 0);
     }
 }

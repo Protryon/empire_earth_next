@@ -8,6 +8,7 @@ from unittest.mock import Mock, patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import fixture_game as fg
+import posix_game
 
 
 def state(form, *keys, command=0):
@@ -72,11 +73,41 @@ class FixtureRoutes(unittest.TestCase):
         self.assertEqual(fg.combo_open_view('iced 2 map_size'), 'combo_closed')
         self.assertEqual(fg.combo_open_view('iced 2 map_size\niced 4 combo_popup'), 'combo_open')
 
+    def test_posix_captures_use_probed_buttons_and_only_click_the_world_by_position(self):
+        main = state(fg.MAIN, 'single_player', 'game_settings', command=7)
+        main['iced'][1]['rect'] = (100, 150, 200, 100)
+        settings = state(fg.SETTINGS, 'ok', command=7)
+        single = state(fg.SINGLE, 'random_map', command=7)
+        lobby = state(fg.LOBBY, 'start_game', command=7)
+        hud = state(fg.GAME, command=7)
+        hud['telemetry'] = {'ticks': 1, 'map': True}
+        g = game(main, main, settings, settings, main, main, single, single, lobby, lobby, hud, hud)
+        g.state.return_value = {'telemetry': {'ticks': 0}}
+        g.raw.return_value = 'window 800 600'
+        with patch.object(fg.time, 'sleep'), patch.object(posix_game, 'pointer', return_value={}) as pointer:
+            result = posix_game.ui_captures(g, None, {'captures': {}})
+        self.assertEqual(result['result'], 'PASS')
+        self.assertEqual([c.args[0] for c in g.command.call_args_list],
+                         ['iclick 12 1', 'iclick 5 0', 'iclick 12 0', 'iclick 6 0', 'iclick 26 0'])
+        pointer.assert_any_call(g, fg.MAIN, 0.25, 1 / 3)
+        clicks = [c.args for c in pointer.call_args_list if c.args[-1] == 'lclick']
+        self.assertEqual(clicks, [(g, fg.GAME, 0.44, 0.47, 'lclick')])
+
     def test_disabled_hud_keeps_screen_event(self):
         g = game(state(fg.GAME), state(fg.PAUSE, command=7), verdict='screen-event')
         a = SimpleNamespace(config=['ui_iced.hud=false'])
         fg.press_hud(g, a, {}, 'hud_options', fg.EV['mg_options'], (fg.PAUSE,), 'pause')
         g.command.assert_called_once_with(f'screenevent {fg.GAME} {fg.EV["mg_options"]}')
+
+    def test_terrain_tab_receives_click_under_elevation_help_label(self):
+        form = fg.EDITOR_FORMS[0]
+        st = state(form, command=7)
+        st['iced'] = {11: dict(key='se_tab_terrain', rect=(88, 735, 32, 32)),
+                      24: dict(key='editor_help_label', rect=(60, 737, 58, 15))}
+        g = game(st, st)
+        fg.pclick(g, form, 103, 750, 'terrain', settle=0)
+        self.assertEqual([c.args[0] for c in g.command.call_args_list],
+                         [f'pointer {form} 103 750 0', f'iclick {form} 11'])
 
 
 if __name__ == '__main__':

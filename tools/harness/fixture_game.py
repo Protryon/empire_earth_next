@@ -704,19 +704,23 @@ def pclick(g, form, x, y, what, settle=1.5):
     first, so where the screen draws a widget under the point (its probed rectangle; the smallest of those there)
     the click is that widget's (iclick); elsewhere, or with no iced screen, it is the toolkit's hit test (lclick: the
     fixture's input reaches the toolkit only, under any iced screen)."""
-    under = sorted((w['rect'][2] * w['rect'][3], i, w['key']) for i, w in g.state()['iced'].items()
-                   if w['rect'][0] <= x < w['rect'][0] + w['rect'][2] and w['rect'][1] <= y < w['rect'][1] + w['rect'][3])
+    # Hovering can replace or remove the help label, changing the probe indices. Resolve the target
+    # from the state after moving the pointer. The help label is transparent to a real click.
+    seq = g.command(f'pointer {form} {int(x)} {int(y)} 0')
+    st = g.wait(lambda s: s['command'] >= seq and s['form'] == form, what, 30)
+    under = []
+    for i, w in st['iced'].items():
+        if w['key'] == 'editor_help_label':
+            continue
+        left, top, width, height = w['rect']
+        if left <= x < left + width and top <= y < top + height:
+            under.append((width * height, i, w['key']))
     if not under:
         lclick(g, form, x, y, what, settle)
         return
-    _, index, key = under[0]
-    # the game's pointer to the point first, as the person's hand puts it there (the captures show it)
-    seq = g.command(f'pointer {form} {int(x)} {int(y)} 0')
+    _, index, key = min(under)
+    seq = fixture_driver._command(g, f'iclick {form} {index}', ('iced-clicked',), f'{what} ({key})', 30)
     g.wait(lambda s: s['command'] >= seq, what, 30)
-    seq = g.command(f'iclick {form} {index}')
-    g.wait(lambda s: s['command'] >= seq, what, 30)
-    if g.verdict(seq) not in (None, 'iced-clicked'):
-        raise RuntimeError(f'{what}: the fixture says {g.verdict(seq)!r} for iclick {key}')
     time.sleep(settle)
     g.note(f'UI {what}: iclick {key} at {int(x)},{int(y)}')
 
@@ -1161,7 +1165,7 @@ ICED_SWITCHES = ('hud', 'editor_subscreens', 'editor_triggers')
 # toolkit form, so iced always draws them, whatever their switch says.
 MODEL_BACKED = ('scenario_editor', 'main_menu', 'game_tools', 'single_player', 'campaign', 'custom_campaign', 'campaign_scenario',
                 'scenario_intro', 'civ_choice', 'civ_builder', 'random_map', 'settings', 'chat_log', 'pause_menu',
-                'chat_input', 'diplomacy', 'campaign_editor', 'load_save', 'scenario_picker', 'save_game', 'splash', 'post_game',
+                'chat_input', 'debug_sound', 'diplomacy', 'campaign_editor', 'load_save', 'scenario_picker', 'save_game', 'splash', 'post_game',
                 'modal_dialog', 'lan_lobby', 'won_internet', 'won_dialogs', 'won_staging')
 
 
@@ -1244,19 +1248,19 @@ def iced_listing(g, form, wanted, settle=60.0, keys=None):
 def widget(g, form, key, what):
     """Wait for a named button on the expected form, including after a screen transition."""
     listing = iced_listing(g, form, True, keys=(key,))
-    keys = sorted({w['key'] for w in listing.values()})
     for i, w in listing.items():
         if w['key'] == key:
-            return i, keys
+            return i, listing
+    keys = sorted({w['key'] for w in listing.values()})
     raise RuntimeError(f'{what}: no iced widget {key!r} on form {form}: {keys}')
 
 
 def click_widget(g, coverage, form, key, what, timeout=60):
-    i, keys = widget(g, form, key, what)
+    i, listing = widget(g, form, key, what)
     seq = fixture_driver._command(g, f'iclick {form} {i}', ('iced-clicked',), what, timeout)
     if coverage is not None:
         seen = coverage.setdefault(str(form), dict(switch=ICED_SWITCH[form], iced=True, keys=[], clicked=[]))
-        seen['keys'] = sorted(set(seen['keys']) | set(keys))
+        seen['keys'] = sorted(set(seen['keys']) | {w['key'] for w in listing.values()})
         seen['clicked'].append(key)
     return seq
 

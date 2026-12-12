@@ -35,6 +35,7 @@ pub(super) enum OpenedTexts {
     CampaignScenario(Box<campaign_scenario::Snapshot>),
     CivChoice(civ_choice::Snapshot),
     ChatInput(chat_input::Snapshot),
+    DebugSound(Box<super::debug_sound::Texts>),
     Splash(splash::Snapshot),
     EditorSubscreens(Box<editor_subscreens::Snapshot>),
     CampaignEditor(Box<campaign_editor::Snapshot>),
@@ -72,6 +73,7 @@ impl OpenedTexts {
             OpenedTexts::CampaignScenario(_) => ScreenId::CampaignScenario,
             OpenedTexts::CivChoice(_) => ScreenId::CivChoice,
             OpenedTexts::ChatInput(_) => ScreenId::ChatInput,
+            OpenedTexts::DebugSound(_) => ScreenId::DebugSound,
             OpenedTexts::Splash(_) => ScreenId::Splash,
             OpenedTexts::EditorSubscreens(_) => ScreenId::EditorSubscreens,
             OpenedTexts::CampaignEditor(_) => ScreenId::CampaignEditor,
@@ -108,6 +110,7 @@ pub(super) enum ScreenMessage {
     CampaignScenario(campaign_scenario::Message),
     CivChoice(civ_choice::Message),
     ChatInput(chat_input::Message),
+    DebugSound(super::debug_sound::Message),
     Splash(splash::Message),
     EditorSubscreens(editor_subscreens::Message),
     CampaignEditor(campaign_editor::Message),
@@ -395,6 +398,7 @@ impl Mailbox {
             | OpenedTexts::Settings(_)
             | OpenedTexts::Campaign(_)
             | OpenedTexts::PauseMenu(_)
+            | OpenedTexts::DebugSound(_)
             | OpenedTexts::ChatLog(_)
             | OpenedTexts::PostGame(_)
             | OpenedTexts::GameTools(_)

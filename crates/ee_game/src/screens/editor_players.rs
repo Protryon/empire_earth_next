@@ -51,8 +51,6 @@ pub const EE_SCREENS_SEPL_LIST_COMBO: u32 = 17;
 pub const EE_SCREENS_SEPL_UNIT_LIST: u32 = 18;
 /// `UIButton` with a text (extra: the border): its opacity, text in the font, text colour.
 pub const EE_SCREENS_SEPL_BUTTON: u32 = 19;
-/// `UIButton` with the manager's scroll bar arrows (extra: 0 left, 1 right).
-pub const EE_SCREENS_SEPL_ARROW: u32 = 20;
 
 /// A combo box's first lines: none, the epochs' titles.
 pub const EE_SCREENS_SEPL_LINES_NONE: i32 = 0;
@@ -139,12 +137,6 @@ impl EeScreensSeplCtl {
             list_height: 400,
             max_chars: 0,
         }
-    }
-    /// A combo box's list `height` high, its text up to `chars` characters.
-    pub(crate) fn list(mut self, height: i32, chars: i32) -> Self {
-        self.list_height = height;
-        self.max_chars = chars;
-        self
     }
     pub(crate) fn font(mut self, f: u32) -> Self {
         self.font = f;

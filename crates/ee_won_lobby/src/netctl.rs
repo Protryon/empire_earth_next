@@ -173,6 +173,7 @@ impl EeWonLobbyCtl {
                 self.find_range(config, first, 1, local);
                 self.op(Op::SubscribeBroadcast, 1, 0, 0);
             }
+            #[cfg(test)]
             Kind::LoginScreen => {
                 self.find_range(config, first, 6, local);
                 self.op(Op::ScreenShow, self.m(LS_PANEL), self.m(LS_MOTD), 0);
@@ -1353,6 +1354,7 @@ impl EeWonLobbyCtl {
                     self.op(Op::BaseEvent, event, 0, 0);
                 }
             }
+            #[cfg(test)]
             Kind::LoginScreen => {
                 if kind == Ev::ButtonPressed {
                     match self.op(Op::ControlId, component, 0, 0) as i32 {
@@ -1485,6 +1487,7 @@ pub(crate) const LS_MOTD: usize = 1;
 pub(crate) const LS_CREATE: usize = 2;
 pub(crate) const LS_LOST_USER: usize = 3;
 pub(crate) const LS_LOST_PASSWORD: usize = 4;
+#[cfg(test)]
 pub(crate) const LS_HELP: usize = 5;
 
 /// The number of members each small kind holds.
@@ -1495,7 +1498,9 @@ pub(crate) fn net_member_count(kind: Kind) -> usize {
         Kind::Room | Kind::InitFailed => 3,
         Kind::Friends | Kind::Login => 4,
         Kind::Users => 5,
-        Kind::QuickPlay | Kind::LoginScreen => 6,
+        Kind::QuickPlay => 6,
+        #[cfg(test)]
+        Kind::LoginScreen => 6,
         Kind::CreateAccount => 14,
         Kind::UpdateAccount => 13,
         Kind::LostPassword | Kind::LostUserName => 2,

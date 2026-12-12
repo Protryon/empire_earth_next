@@ -11,7 +11,9 @@
 //!
 //! Pure-Rust, 0-`unsafe` state machine over [`WonInternetHost`], wired in `iced_ui/mod.rs`.
 
+mod quick_play;
 use ee_iced::{Element, ProbeWrap, UiRenderer};
+pub use ee_won_lobby::lanview::QuickPlaySkill;
 use iced_core::{alignment, Border, Color, Font, Length, Size};
 use iced_widget::{button, column, container, image, row, scrollable, text, text_input, Space, Stack};
 
@@ -37,8 +39,16 @@ pub const MAX_PROBED_PLAYERS: usize = 16;
 /// `resource.name`).
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Texts {
+    pub password_help: String,
+    pub username_help: String,
+    pub retrieve_password: String,
+    pub retrieve_username: String,
     /// `LobbyGlobal.QuickPlay`, `.Lobby`, `.Game`, `.Lan`, `.DirectConnect`: the mode tabs
     pub quick_play: String,
+    pub welcome: String,
+    pub user_welcome: String,
+    pub select_skill: String,
+    pub play_now: String,
     pub lobby: String,
     pub game: String,
     pub lan: String,
@@ -189,6 +199,10 @@ impl Texts {
         let get = |r: &str, n: &str| lookup(r, n).unwrap_or_else(|| format!("{r}.{n}"));
         Texts {
             quick_play: get("LobbyGlobal", "QuickPlay"),
+            welcome: get("InternetQuickPlay", "Welcome"),
+            user_welcome: get("InternetQuickPlay", "UserWelcome"),
+            select_skill: get("InternetQuickPlay", "SelectSkill"),
+            play_now: get("InternetQuickPlay", "PlayNow"),
             lobby: get("LobbyGlobal", "Lobby"),
             game: get("LobbyGlobal", "Game"),
             lan: get("LobbyGlobal", "Lan"),
@@ -212,6 +226,10 @@ impl Texts {
             retry: get("InitFailedCtrl", "Retry"),
             getting_started_desc: get("GettingStartedCtrl", "DescText"),
             lost_password: get("GettingStartedCtrl", "LostPassword"),
+            password_help: get("LostPasswordCtrl", "DescText"),
+            username_help: get("LostUserNameCtrl", "DescText"),
+            retrieve_password: get("LostPasswordCtrl", "RetrievePassword"),
+            retrieve_username: get("LostUserNameCtrl", "RetrieveUsername"),
             lost_username: get("GettingStartedCtrl", "LostUsername"),
             help: get("LobbyGlobal", "Help"),
             announcements: get("MOTDCtrl", "Title"),
@@ -549,6 +567,7 @@ pub enum WonSubView {
     Root,
     #[default]
     Login,
+    AccountHelp(AccountHelp),
     CreateAccount,
     TermsOfUse,
     Credits,
@@ -875,6 +894,9 @@ pub trait WonInternetHost {
     fn server_news(&mut self) -> String;
     fn username(&mut self) -> String;
     fn is_logged_in(&mut self) -> bool;
+    fn prefers_quick_play(&mut self) -> bool {
+        false
+    }
     fn is_moderator(&mut self) -> bool;
     fn tou_text(&mut self) -> String;
     fn credits(&mut self) -> Vec<ee_won_lobby::lanview::CreditLine>;
@@ -898,6 +920,7 @@ pub trait WonInternetHost {
 pub struct WonInternetSnapshot {
     pub texts: Texts,
     pub active_tab: RootTab,
+    pub quick_play_selected: bool,
     pub sub_view: WonSubView,
     pub host_sub_view: Option<WonSubView>,
     pub routing_prompt: Option<(u64, ee_won_lobby::lanview::InternetPrompt)>,
@@ -928,6 +951,7 @@ impl Default for WonInternetSnapshot {
     fn default() -> Self {
         WonInternetSnapshot {
             texts: Texts::default(),
+            quick_play_selected: false,
             active_tab: RootTab::Internet,
             sub_view: WonSubView::Login,
             host_sub_view: None,
@@ -967,6 +991,7 @@ impl WonInternetSnapshot {
         let host_sub_view = host.active_sub_view();
         WonInternetSnapshot {
             texts: host.texts(),
+            quick_play_selected: is_logged_in && host.prefers_quick_play(),
             active_tab: RootTab::Internet,
             sub_view: host_sub_view.unwrap_or(if is_logged_in { WonSubView::InternetLobby } else { WonSubView::Login }),
             host_sub_view,
@@ -1016,12 +1041,20 @@ impl WonInternetSnapshot {
     }
 }
 
+use ee_won_lobby::lanview::AccountHelp;
+
 /// Messages produced by WON Internet widgets.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Message {
+    OpenQuickPlay,
+    SelectSkill(QuickPlaySkill),
+    PlayNow,
     // Root navigation shell
     SelectRootTab(RootTab),
     OpenRootOverview,
+    OpenAccountHelp(AccountHelp),
+    HelpInputChanged(AccountHelp, String),
+    SubmitHelp(AccountHelp),
     OpenOptions,
     OpenCredits,
     CloseCredits,
@@ -1085,6 +1118,9 @@ pub enum Message {
 /// Actions dispatched from the graphics thread back to the UI thread / `ee_won_lobby`.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum WonInternetAction {
+    OpenAccountHelp(AccountHelp),
+    RequestHelp(AccountHelp, String),
+    QuickPlay(QuickPlaySkill),
     SelectRootTab(RootTab),
     OpenOptions,
     OpenCreateAccount,
@@ -1139,6 +1175,8 @@ pub struct WonRootScreen {
     assets: Assets,
     snapshot: WonInternetSnapshot,
     login_form: LoginForm,
+    help_input: String,
+    quick_play_skill: QuickPlaySkill,
     create_account_form: CreateAccountForm,
     create_room_form: CreateRoomForm,
     admin_form: AdminActionForm,
@@ -1264,6 +1302,8 @@ impl WonRootScreen {
             assets,
             snapshot,
             login_form,
+            help_input: String::new(),
+            quick_play_skill: QuickPlaySkill::default(),
             create_account_form: CreateAccountForm::default(),
             create_room_form: CreateRoomForm::default(),
             admin_form: AdminActionForm::default(),
@@ -1278,8 +1318,10 @@ impl WonRootScreen {
 
     /// Replaces the snapshot on (re)open.
     pub fn set_snapshot(&mut self, snapshot: WonInternetSnapshot) {
+        self.help_input.clear();
         self.login_form.username = snapshot.username.clone();
         self.login_form.error = None;
+        self.quick_play_skill = QuickPlaySkill::default();
         self.snapshot = snapshot;
         self.lobby_modal = LobbyModal::None;
         self.apply_routing_prompt();
@@ -1292,6 +1334,14 @@ impl WonRootScreen {
             snapshot.sub_view = sv;
         } else {
             snapshot.sub_view = self.snapshot.sub_view;
+        }
+        if snapshot.sub_view != self.snapshot.sub_view {
+            self.help_input.clear();
+        }
+        if snapshot.is_logged_in && self.snapshot.is_logged_in {
+            snapshot.quick_play_selected = self.snapshot.quick_play_selected;
+        } else {
+            self.quick_play_skill = QuickPlaySkill::default();
         }
         snapshot.active_tab = self.snapshot.active_tab;
         snapshot.game_filter = self.snapshot.game_filter;
@@ -1401,7 +1451,25 @@ impl WonRootScreen {
     /// Processes a widget [`Message`], mutating local UI state and returning any [`WonInternetAction`]s.
     pub fn update(&mut self, msg: Message) -> Vec<WonInternetAction> {
         match msg {
+            Message::OpenQuickPlay => {
+                if self.snapshot.sub_view == WonSubView::InternetLobby
+                    && self.snapshot.is_logged_in
+                    && self.lobby_modal == LobbyModal::None
+                {
+                    self.snapshot.quick_play_selected = true;
+                }
+                Vec::new()
+            }
+            Message::SelectSkill(skill) => {
+                if self.quick_play_active() {
+                    self.quick_play_skill = skill;
+                }
+                Vec::new()
+            }
+            Message::PlayNow if self.quick_play_active() => vec![WonInternetAction::QuickPlay(self.quick_play_skill)],
+            Message::PlayNow => Vec::new(),
             Message::SelectRootTab(tab) => {
+                self.snapshot.quick_play_selected = false;
                 self.snapshot.active_tab = tab;
                 if tab == RootTab::Internet {
                     self.snapshot.sub_view =
@@ -1412,8 +1480,32 @@ impl WonRootScreen {
                 vec![WonInternetAction::SelectRootTab(tab)]
             }
             Message::OpenRootOverview => {
-                self.snapshot.sub_view = WonSubView::Root;
+                self.help_input.clear();
+                self.snapshot.sub_view = WonSubView::Login;
+                vec![WonInternetAction::SelectRootTab(RootTab::Internet)]
+            }
+            Message::OpenAccountHelp(kind) => {
+                if self.snapshot.is_logged_in || self.snapshot.connection_status == ConnectionStatus::Disconnected {
+                    return Vec::new();
+                }
+                self.help_input.clear();
+                self.snapshot.sub_view = WonSubView::AccountHelp(kind);
+                vec![WonInternetAction::OpenAccountHelp(kind)]
+            }
+            Message::HelpInputChanged(kind, input) => {
+                if self.snapshot.sub_view == WonSubView::AccountHelp(kind) {
+                    self.help_input = input;
+                }
                 Vec::new()
+            }
+            Message::SubmitHelp(kind) => {
+                if self.snapshot.sub_view != WonSubView::AccountHelp(kind)
+                    || self.snapshot.connection_status == ConnectionStatus::Disconnected
+                    || !kind.valid(&self.help_input)
+                {
+                    return Vec::new();
+                }
+                vec![WonInternetAction::RequestHelp(kind, std::mem::take(&mut self.help_input))]
             }
             Message::OpenOptions => vec![WonInternetAction::OpenOptions],
             Message::OpenCredits => {
@@ -1794,7 +1886,11 @@ impl WonRootScreen {
 
         if matches!(
             self.snapshot.sub_view,
-            WonSubView::Login | WonSubView::CreateAccount | WonSubView::TermsOfUse | WonSubView::Credits
+            WonSubView::Login
+                | WonSubView::AccountHelp(_)
+                | WonSubView::CreateAccount
+                | WonSubView::TermsOfUse
+                | WonSubView::Credits
         ) {
             let mut layers: Vec<Element<'_, Message, R>> = vec![iced_widget::image(won.main_bg.clone())
                 .width(Length::Fill)
@@ -1803,6 +1899,7 @@ impl WonRootScreen {
                 .into()];
             match self.snapshot.sub_view {
                 WonSubView::Login => self.login_view().push_login_layers(&mut layers, size, sx, sy, true),
+                WonSubView::AccountHelp(kind) => self.login_view().push_help_layers(&mut layers, size, sx, sy, kind),
                 WonSubView::CreateAccount => self.login_view().push_create_account_layers(&mut layers, size, sx, sy),
                 WonSubView::TermsOfUse => self.login_view().push_tou_layers(&mut layers, size, sx, sy),
                 WonSubView::Credits => self.login_view().push_credits_layers(&mut layers, size, sx, sy),
@@ -1814,21 +1911,33 @@ impl WonRootScreen {
         let t = &self.snapshot.texts;
         let mut content_layers: Vec<Element<'_, Message, R>> = Vec::new();
         if self.snapshot.sub_view == WonSubView::InternetLobby {
-            self.lobby_view().push_lobby_layers(&mut content_layers, size, sx, sy);
+            let quick = self.quick_play_active();
+            if quick {
+                self.push_quick_play(&mut content_layers, size, sx, sy);
+            } else {
+                self.lobby_view().push_lobby_layers(&mut content_layers, size, sx, sy);
+            }
             return skin::won_internet_chrome_tabs(
                 won,
                 size,
                 [&t.quick_play, &t.lobby, &t.game, &t.news, &t.options, &t.help],
-                [None, Some("won_tab_internet"), None, None, Some("won_nav_options"), Some("won_nav_credits")],
                 [
+                    Some("won_tab_quick_play"),
+                    Some("won_tab_internet"),
                     None,
+                    None,
+                    Some("won_nav_options"),
+                    Some("won_nav_credits"),
+                ],
+                [
+                    Some(Message::OpenQuickPlay),
                     Some(Message::SelectRootTab(RootTab::Internet)),
                     None,
                     None,
                     Some(Message::OpenOptions),
                     Some(Message::OpenCredits),
                 ],
-                1,
+                usize::from(!quick),
                 false,
                 t.logout.as_str(),
                 "won_lobby_logout",
@@ -1848,6 +1957,7 @@ impl WonRootScreen {
             }
             WonSubView::InternetLobby
             | WonSubView::Login
+            | WonSubView::AccountHelp(_)
             | WonSubView::CreateAccount
             | WonSubView::TermsOfUse
             | WonSubView::Credits => (0, t.back.as_str(), "won_bottom_back", Some(Message::BackToMainMenu)),
@@ -2227,8 +2337,13 @@ impl<'a> WonLoginView<'a> {
             ),
         ));
 
-        let lost_pw_btn: Element<'a, Message, R> =
-            self.screen.option_button(t.lost_password.as_str(), sx, sy).translucent(true).disabled(init_failed).into();
+        let lost_pw_btn: Element<'a, Message, R> = self
+            .screen
+            .option_button(t.lost_password.as_str(), sx, sy)
+            .translucent(true)
+            .disabled(init_failed)
+            .on_press(Message::OpenAccountHelp(AccountHelp::Password))
+            .into();
         layers.push(place_design(
             ly.btn_lost_password,
             size,
@@ -2239,8 +2354,13 @@ impl<'a> WonLoginView<'a> {
             self.screen.option_button(t.help.as_str(), sx, sy).translucent(true).on_press(Message::OpenTou).into();
         layers.push(place_design(ly.btn_help, size, maybe_probe("won_login_tou", t.help.clone(), help_btn)));
 
-        let lost_user_btn: Element<'a, Message, R> =
-            self.screen.option_button(t.lost_username.as_str(), sx, sy).translucent(true).disabled(init_failed).into();
+        let lost_user_btn: Element<'a, Message, R> = self
+            .screen
+            .option_button(t.lost_username.as_str(), sx, sy)
+            .translucent(true)
+            .disabled(init_failed)
+            .on_press(Message::OpenAccountHelp(AccountHelp::Username))
+            .into();
         layers.push(place_design(
             ly.btn_lost_username,
             size,
@@ -2313,6 +2433,65 @@ impl<'a> WonLoginView<'a> {
         let back_el: Element<'a, Message, R> =
             if probed { ProbeWrap::new("won_bottom_back", t.back.clone(), back_btn).into() } else { back_btn };
         layers.push(place_design(ly.btn_back, size, back_el));
+    }
+
+    fn push_help_layers<R: UiRenderer + 'static>(
+        &self,
+        layers: &mut Vec<Element<'a, Message, R>>,
+        size: Size,
+        sx: f32,
+        sy: f32,
+        kind: AccountHelp,
+    ) {
+        let s = self.screen;
+        let t = &s.snapshot.texts;
+        let ly = &s.assets.won.layout.login;
+        let (title, desc, field, submit) = match kind {
+            AccountHelp::Username => (&t.lost_username, &t.username_help, &t.email, &t.retrieve_username),
+            AccountHelp::Password => (&t.lost_password, &t.password_help, &t.username, &t.retrieve_password),
+        };
+        self.push_login_top_left_and_options(layers, size, sx, sy, true);
+        layers.push(place_design(ly.right_panel, size, SunkenFrame3D { thickness: 1.0, fill: Some(LOGIN_PANEL_BG) }));
+        layers.push(place_design(
+            [527., 199., 862., 218.],
+            size,
+            s.label(title, LobbyFontId::Title, sy, LOGIN_TITLE_COLOR),
+        ));
+        layers.push(place_design(
+            [542., 236., 847., 355.],
+            size,
+            s.paragraph(desc, LobbyFontId::Default, sy, Color::WHITE, 305. * sx, false),
+        ));
+        layers.push(place_design(
+            [542., 365., 847., 390.],
+            size,
+            s.label(field, LobbyFontId::Default, sy, Color::WHITE),
+        ));
+        let input = text_input("", &s.help_input)
+            .on_input(move |v| Message::HelpInputChanged(kind, v))
+            .on_submit(Message::SubmitHelp(kind))
+            .size(s.assets.fonts.get(LobbyFontId::Default).px(sy) as f32)
+            .font(theme::sans(iced_core::font::Weight::Normal))
+            .padding([2.0 * sy, 5.0 * sx])
+            .style(transparent_input_style);
+        let rect = [542., 392., 847., 419.];
+        layers.push(place_design(rect, size, SunkenFrame3D { thickness: 2.0, fill: Some(Color::BLACK) }));
+        layers.push(place_design(
+            [544., 394., 845., 417.],
+            size,
+            ProbeWrap::new("won_account_help_input", String::new(), input),
+        ));
+        let button = s
+            .option_button(submit.as_str(), sx, sy)
+            .translucent(true)
+            .disabled(!kind.valid(&s.help_input) || s.snapshot.connection_status == ConnectionStatus::Disconnected)
+            .on_press(Message::SubmitHelp(kind));
+        layers.push(place_design(
+            [567., 445., 822., 475.],
+            size,
+            ProbeWrap::new("won_account_help_submit", submit.clone(), button),
+        ));
+        self.push_login_status_bar(layers, size, sx, sy, true);
     }
 
     fn push_create_account_layers<R: UiRenderer + 'static>(

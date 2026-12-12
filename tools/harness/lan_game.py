@@ -31,7 +31,6 @@ import fixture_game
 from ai_game import GAME
 from fixture_driver import MAIN
 
-MULTIPLAYER = 1              # main menu: 'MultiPlayer' (EEUIEMSEMultiPlayer -> EEStartExternalLobby)
 GAME_SCREEN = 30             # the form EELobbyShowGameScreen pushes when the lobby game starts
 # TEST ONLY (test profile, ctlgame.rs adapter_list): one more adapter after this machine's, the same on both ends
 FAKE_ADAPTER = 'Fixture Adapter,10.11.12.13'
@@ -575,7 +574,7 @@ def open_lan_screen(g, visit_internet=False):
     """Main menu -> MultiPlayer -> the lobby -> Other Multiplayer (the LAN screen)."""
     g.wait(lambda s: s['form'] == MAIN, 'the main menu', 180)
     g.note('MAIN MENU reached')
-    seq = g.command(f'click {MAIN} {MULTIPLAYER}')
+    seq = fixture_game.click_widget(g, None, MAIN, 'multiplayer', 'the MultiPlayer click')
     g.wait(lambda s: s['command'] >= seq, 'the MultiPlayer click', 30)
     g.wait_lobby(lambda s: s['lobby'] is not None and s['lobby']['shown'] == 1, 'the lobby shown', 120)
     g.note('LOBBY shown')

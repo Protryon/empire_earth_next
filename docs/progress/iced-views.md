@@ -2,10 +2,10 @@
 
 Source of truth: [`docs/progress/iced-views.json`](iced-views.json). Verified by `python3 -I tools/iced_view_coverage.py --check`.
 
-- **Total reachable iced views**: 102
+- **Total reachable iced views**: 103
 - **Covered by live parity milestone**: 99
-- **Explicitly excluded (with reason)**: 3
-- **Backed by snapshot golden**: 101/102
+- **Explicitly excluded (with reason)**: 4
+- **Backed by snapshot golden**: 102/103
 - **`dbuiforms.csv` forms audited**: 38/38
 
 ## Reachable Views
@@ -46,6 +46,7 @@ Source of truth: [`docs/progress/iced-views.json`](iced-views.json). Verified by
 | `chat_input_player` | `chat_input` | 18 | In-Game Chat Input Popup (Player) | `iced:chat-input` | `chat_input_player` | `chat_input_tests::pixels_player_and_observer_modes` |  |
 | `chat_input_observer` | `chat_input` | 18 | In-Game Chat Input Popup (Observer) | `iced:chat-input-observer` | `chat_input_observer` | `chat_input_tests::pixels_player_and_observer_modes` |  |
 | `chat_log_dialog` | `chat_log` | 29 | In-Game Chat Log Dialog | `iced:chat-log` | `chat_log_populated` | `chat_log_tests::pixels_populated_and_empty` |  |
+| `debug_sound_panel` | `debug_sound` | 22 | Developer Sound Panel | — | `debug_sound_panel` | `debug_sound_tests::pixels_and_layout_of_adjusted_sounds` | The retail UI has no opener for this developer panel. |
 | `diplomacy_dialog` | `diplomacy` | 27 | In-Game Diplomacy & Tribute Dialog | `iced:diplomacy` | `diplomacy_active` | `diplomacy_tests::pixels_active_and_cleared_tributes` |  |
 | `civ_choice_dialog` | `civ_choice` | 35 | Predefined Civilization Choice Screen | `iced:civ-choice` | `civ_choice_default` | `civ_choice_tests::pixels_default_and_with_cancel_loading` |  |
 | `civ_builder_main` | `civ_builder` | 7 | CivBuilder Main Form | `iced:civ-builder` | `civ_builder_main` | `civ_builder_tests::snapshot_main_plain` |  |
@@ -87,11 +88,12 @@ Source of truth: [`docs/progress/iced-views.json`](iced-views.json). Verified by
 | `won_internet_tou` | `won_internet` | 31 | WON Internet — Terms of Use Screen | `won:host-internet-tou` | `won_internet_tou_1024x768` | `won_internet_tests::pixels_login_and_internet_lobby_800x600_and_1024x768` |  |
 | `won_internet_credits` | `won_internet` | 31 | WON Internet — Credits Screen | `won:host-internet-credits` | `won_internet_credits_1024x768` | `won_internet_tests::pixels_login_and_internet_lobby_800x600_and_1024x768` |  |
 | `won_internet_lobby` | `won_internet` | 32 | WON Internet — Lobby & Rooms Screen | `won:host-internet-lobby` | `won_internet_lobby_1024x768` | `won_internet_tests::pixels_login_and_internet_lobby_800x600_and_1024x768` |  |
-| `lan_lobby_browser_host` | `lan_lobby` | 30 | LAN Lobby Browser (Empty / Host View) | `won:host-lan-screen` (+ `won:joiner-lan-screen`) | `lan_lobby_browser` | `lan_lobby_tests::pixels_of_the_browser_the_forms_and_the_game_room` |  |
+| `lan_lobby_browser_host` | `lan_lobby` | 30 | LAN Lobby Browser (Empty / Host View) | `won:host-lan-screen` (+ `won:joiner-lan-screen`) | `lan_lobby_browser` | `lan_lobby_tests::pixels_of_the_browser_and_forms` |  |
 | `lan_lobby_browser_listed` | `lan_lobby` | 30 | LAN Lobby Browser (Joiner View With Hosted Game) | `won:joiner-lan-list` | `lan_lobby_browser` | `lan_lobby_tests::the_browser_widgets_send_their_messages` |  |
-| `lan_lobby_create_modal` | `lan_lobby` | 30 | LAN Lobby — Create Game Modal | `won:host-create-dialog` | `lan_lobby_create_modal` | `lan_lobby_tests::pixels_of_the_browser_the_forms_and_the_game_room` |  |
-| `lan_lobby_password_prompt` | `lan_lobby` | 30 | LAN Lobby — Password Prompt Modal | `won:joiner-lan-password` | `lan_lobby_password` | `lan_lobby_tests::pixels_of_the_browser_the_forms_and_the_game_room` |  |
+| `lan_lobby_create_modal` | `lan_lobby` | 30 | LAN Lobby — Create Game Modal | `won:host-create-dialog` | `lan_lobby_create_modal` | `lan_lobby_tests::pixels_of_the_browser_and_forms` |  |
+| `lan_lobby_password_prompt` | `lan_lobby` | 30 | LAN Lobby — Password Prompt Modal | `won:joiner-lan-password` | `lan_lobby_password` | `lan_lobby_tests::pixels_of_the_browser_and_forms` |  |
 | `won_direct_connect_tab` | `lan_lobby` | 30 | WON LAN Screen — Direct Connect Tab | `won:host-direct-connect` | `lan_lobby_direct_connect` | `lan_lobby_tests::the_browser_widgets_send_their_messages` |  |
+| `won_dialog_create_game` | `won_dialogs` | — | WON Internet Host Game dialog | — | `won_dialog_create_game` | `won_dialogs_tests::pixels_message_boxes_and_prompts_golden_hashes` | The frozen WON run has no Internet Host Game capture. Its host-create-dialog shows the LAN browser's name and password form, which submits a preset and bypasses the staging dialog in stagingobj::host_certified. The original renderer for the Internet access and skill controls has been removed, so forcing the current dialog cannot produce the matching original frame for a parity comparison. |
 | `won_dialog_direct_connect` | `won_dialogs` | — | WON Dialog — Direct Connect (Name / Address) | `won:host-dialog-direct-connect` | `won_dialog_direct_connect` | `won_dialogs_tests::simulator_direct_connect_and_probes` |  |
 | `lan_lobby_options_tab` | `lan_lobby` | 30 | WON LAN Screen — Options Tab (Common & Network Options) | `won:host-lobby-options` | `lan_lobby_options` | `lan_lobby_tests::pixels_of_options_tab` |  |
 | `won_dialog_lobby_help` | `won_dialogs` | — | WON Dialog — Lobby Help | `won:host-lobby-help` | — | `won_dialogs_tests::simulator_status_confirm_and_error_and_probes` | Help tab opens lobby help / status surface; verified via won_dialogs status/confirm probes |
@@ -123,7 +125,6 @@ Source of truth: [`docs/progress/iced-views.json`](iced-views.json). Verified by
 | 10 | `choose_campaign_screen` | Superseded by play_campaign_form (Form 8) in retail flow |
 | 14 | `campaign_screen` | Superseded by play_campaign_form (Form 8) / campaign_scenario_select_form (Form 33) |
 | 21 | `won_net_stat_screen` | Unreachable legacy EE1 pre-Sierra-WON-GUI form: StatsOpen/StatsCancel live in ee_won_lobby::wonfront (unreachable in AoC; gWonNet is always null per wonnet.rs) and zero callers in the binary push Form 21 |
-| 22 | `ds_debug_sound_screen` | Developer DirectSound debug dialog; unreachable in retail UI |
 | 37 | `update_sierra_account_form` | Unreachable legacy EE1 pre-Sierra-WON-GUI form: only pushed by ar_click_update_account() in ee_won_lobby::wonfront (line 916) which requires ArOpenScreen and non-null gWonNet, never constructed in AoC (wonnet.rs; set!(gWonNet) only writes null_mut()) |
 | 38 | `select_server_form` | Unreachable legacy EE1 pre-Sierra-WON-GUI form: only pushed by ui_calls::open_select_server() (line 123) on UI message 0x441 (ui_thread.rs:480), which nothing in the binary posts, requires Form 30 visible, and reads gWonNet->mServers (always null in AoC) |
 | 39 | `demo_outro_form` | Retail demo-only outro screen; unreachable in full game |

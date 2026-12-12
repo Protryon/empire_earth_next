@@ -261,13 +261,6 @@ pub(crate) fn label_delete_array(label: usize) {
     direct::label_call(ui(label), EeUiLabelCall::DeleteArray, 0, 0);
 }
 
-/// Update the matching volume label if the sound panel has one.
-pub(crate) fn set_debug_sound_value(id: u32, value: i32) {
-    let form = form_by_id(EEFormID::kFormDebugSound as u32);
-    let label = direct::form_call(form, EeUiFormCall::ControlById, id as isize, 0) as UiCpp;
-    crate::screens::hud_direct::label_set_long(label, value);
-}
-
 // ---- buttons
 
 /// `static_cast<UIButton*>(form->GetControl(control))->GetGEText()->GetFont()`.

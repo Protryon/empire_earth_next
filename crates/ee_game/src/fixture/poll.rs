@@ -277,11 +277,11 @@ impl Target {
     }
 }
 
-/// The POSIX settings driver also uses the original `select` spelling.
+/// Translate fixture values into typed actions for the visible model.
 fn model_action(op: &str, value: u64) -> Option<crate::iced_ui::FixtureAct> {
     use crate::iced_ui::FixtureAct;
     match op {
-        "mselect" | "select" => Some(FixtureAct::Pick(u32::try_from(value).ok()?)),
+        "mselect" => Some(FixtureAct::Pick(u32::try_from(value).ok()?)),
         "mcheck" => Some(FixtureAct::Check(value != 0)),
         "mclick" => Some(FixtureAct::Click),
         "mrange" => Some(FixtureAct::Range(value as i32)),
@@ -638,16 +638,7 @@ fn execute(dir: &str, target: Target, last: &mut u64) -> bool {
     result != "rejected"
         && matches!(
             op,
-            "click"
-                | "screenevent"
-                | "iclick"
-                | "itype"
-                | "select"
-                | "mselect"
-                | "mcheck"
-                | "mclick"
-                | "mrange"
-                | "medit"
+            "click" | "screenevent" | "iclick" | "itype" | "mselect" | "mcheck" | "mclick" | "mrange" | "medit"
         )
         && !crate::iced_ui::lobby_covered()
 }
@@ -669,15 +660,13 @@ mod tests {
 
     #[test]
     fn fixture_values_go_to_the_model() {
-        for op in ["select", "mselect"] {
-            assert!(matches!(model_action(op, 4), Some(FixtureAct::Pick(4))));
-            assert!(model_action(op, u64::MAX).is_none());
-        }
+        assert!(matches!(model_action("mselect", 4), Some(FixtureAct::Pick(4))));
+        assert!(model_action("mselect", u64::MAX).is_none());
         assert!(matches!(model_action("medit", 4242), Some(FixtureAct::Number(4242))));
         assert!(matches!(model_action("mcheck", 1), Some(FixtureAct::Check(true))));
         assert!(matches!(model_action("mrange", 30), Some(FixtureAct::Range(30))));
         assert!(matches!(model_action("mclick", 0), Some(FixtureAct::Click)));
-        for op in ["clickevent", "check", "editnum"] {
+        for op in ["clickevent", "check", "editnum", "select"] {
             assert!(model_action(op, 0).is_none());
         }
     }

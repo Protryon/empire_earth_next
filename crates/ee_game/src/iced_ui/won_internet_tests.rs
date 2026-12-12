@@ -240,6 +240,7 @@ fn sample_chat() -> Vec<WonChatEntry> {
 fn sample_login_snapshot() -> WonInternetSnapshot {
     WonInternetSnapshot {
         texts: english(),
+        quick_play_selected: false,
         active_tab: RootTab::Internet,
         sub_view: WonSubView::Login,
         host_sub_view: None,
@@ -748,7 +749,7 @@ fn the_screen_source_has_no_literal_user_facing_text() {
     // id in a lookup
     let source = include_str!("won_internet.rs");
     let code = &source[..source.find("#[cfg(test)]\n#[path").expect("the tests' module")];
-    for (n, line) in code.lines().enumerate() {
+    for (n, line) in code.lines().chain(include_str!("won_internet/quick_play.rs").lines()).enumerate() {
         let line = line.trim();
         if line.starts_with("//") {
             continue;
@@ -1271,4 +1272,82 @@ fn routing_prompts_survive_delayed_snapshots_without_reopening_after_cancel() {
     lobby.is_moderator = false;
     screen.refresh_snapshot(lobby);
     assert_eq!(screen.lobby_modal(), &LobbyModal::None);
+}
+
+#[test]
+fn login_help_forms_route_only_valid_input_for_the_visible_panel() {
+    theme::load_test_fonts();
+    let mut s = WonRootScreen::new(Assets::synthetic(), sample_login_snapshot());
+    for (key, kind, value) in [
+        ("won_login_lost_username", AccountHelp::Username, "a@example.org"),
+        ("won_login_lost_password", AccountHelp::Password, "Example"),
+    ] {
+        let open = Message::OpenAccountHelp(kind);
+        assert_eq!(click_key(&s, SIZE_1024, key), [open.clone()]);
+        assert_eq!(s.update(open), [WonInternetAction::OpenAccountHelp(kind)]);
+        assert!(click_key(&s, SIZE_1024, "won_account_help_submit").is_empty());
+        s.update(Message::HelpInputChanged(kind, "a".into()));
+        assert!(s.update(Message::SubmitHelp(kind)).is_empty());
+        s.update(Message::HelpInputChanged(kind, value.into()));
+        assert_eq!(click_key(&s, SIZE_1024, "won_account_help_submit"), [Message::SubmitHelp(kind)]);
+        assert_eq!(s.update(Message::SubmitHelp(kind)), [WonInternetAction::RequestHelp(kind, value.into())]);
+        assert!(s.update(Message::SubmitHelp(kind)).is_empty());
+        assert_eq!(s.update(Message::OpenRootOverview), [WonInternetAction::SelectRootTab(RootTab::Internet)]);
+        assert_eq!(s.sub_view(), WonSubView::Login);
+        s.update(Message::HelpInputChanged(kind, value.into()));
+        assert!(s.update(Message::SubmitHelp(kind)).is_empty());
+    }
+}
+
+#[test]
+fn quick_play_tab_keeps_the_selected_skill_through_live_refresh() {
+    theme::load_test_fonts();
+    for size in [SIZE_800, SIZE_1024] {
+        let mut s = WonRootScreen::new(Assets::synthetic(), sample_lobby_snapshot(false));
+        let click = |s: &mut WonRootScreen, key: &str| {
+            let messages = click_key(s, size, key);
+            assert_eq!(messages.len(), 1, "{key}");
+            s.update(messages.into_iter().next().unwrap())
+        };
+        assert!(s.update(Message::PlayNow).is_empty());
+        assert!(click(&mut s, "won_tab_quick_play").is_empty());
+        assert_eq!(click(&mut s, "won_quick_play_now"), vec![Action::QuickPlay(QuickPlaySkill::Novice)]);
+        for (key, skill) in [
+            ("won_quick_advanced", QuickPlaySkill::Advanced),
+            ("won_quick_expert", QuickPlaySkill::Expert),
+            ("won_quick_novice", QuickPlaySkill::Novice),
+            ("won_quick_intermediate", QuickPlaySkill::Intermediate),
+        ] {
+            assert!(click(&mut s, key).is_empty());
+            s.refresh_snapshot(sample_lobby_snapshot(false));
+            assert_eq!(click(&mut s, "won_quick_play_now"), vec![Action::QuickPlay(skill)]);
+        }
+        assert_eq!(click(&mut s, "won_tab_internet"), vec![Action::SelectRootTab(RootTab::Internet)]);
+        assert!(s.update(Message::PlayNow).is_empty());
+        s.update(Message::Logout);
+        s.update(Message::OpenQuickPlay);
+        assert!(s.update(Message::PlayNow).is_empty());
+    }
+}
+
+#[test]
+fn quick_play_preference_keyboard_and_pixels() {
+    theme::load_test_fonts();
+    let mut snapshot = sample_lobby_snapshot(false);
+    snapshot.quick_play_selected = true;
+    let mut s = WonRootScreen::new(Assets::synthetic(), snapshot.clone());
+    assert!(s.quick_play_active());
+    crate::iced_ui::golden::assert_layout_at_800x600_and_1920x1080("Quick Play", |size| s.view(size));
+    let mut ui = simulator_at(&s, SIZE_800);
+    ui.tap_key(iced_core::keyboard::key::Named::Enter);
+    assert_eq!(ui.into_messages().collect::<Vec<_>>(), vec![Message::PlayNow]);
+    check(&mut simulator_at(&s, SIZE_800), "won_internet_quick_play_800x600");
+    s.update(Message::SelectSkill(QuickPlaySkill::Expert));
+    check(&mut simulator_at(&s, SIZE_1024), "won_internet_quick_play_expert_1024x768");
+    s.update(Message::SelectRootTab(RootTab::Internet));
+    s.refresh_snapshot(snapshot);
+    assert!(!s.quick_play_active());
+    s.update(Message::OpenCreateRoomModal);
+    s.update(Message::OpenQuickPlay);
+    assert!(s.update(Message::PlayNow).is_empty());
 }

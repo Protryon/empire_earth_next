@@ -6,7 +6,7 @@
 //! UI thread only. An action may leave a dialog on the stack until a later pass of the game pump.
 
 mod account;
-pub use account::{submit_account, AccountRequest};
+pub use account::{submit_account, AccountHelp, AccountRequest};
 
 use crate::eegame::{EeGameRef, EeWonEeGameCall as G};
 use crate::lanobj::LanChatLine;
@@ -621,6 +621,38 @@ pub struct InternetRoom {
     pub users: u16,
     pub capacity: u16,
     pub password: bool,
+}
+
+/// Game types used by QuickPlayCtrl and the routing server.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[repr(i32)]
+pub enum QuickPlaySkill {
+    #[default]
+    Novice = 1,
+    Intermediate = 2,
+    Advanced = 3,
+    Expert = 4,
+}
+
+pub fn internet_quick_play(skill: QuickPlaySkill) {
+    if let Some(route) = internet_route() {
+        route.play_skill(skill);
+    }
+}
+
+/// The persisted tab is the translated caption, as on the LAN screen.
+pub fn internet_prefers_quick_play() -> bool {
+    let selected = prefs_text(crate::prefsobj::EeWonPrefsText::TabSelect);
+    !selected.is_empty() && selected == crate::lobbystrings::text("LobbyGlobal", "QuickPlay")
+}
+
+pub fn internet_user_name() -> String {
+    use crate::persistobj::{self, EeWonPersistCall};
+    let user = persistobj::game_num(EeWonPersistCall::CurrentUser, 0, 0);
+    let t = persistobj::user_text(user, 0);
+    let name = text(t);
+    crate::lobbytext::release(t);
+    name
 }
 
 fn internet_route() -> Option<crate::routelogic::RouteLogicRef> {
