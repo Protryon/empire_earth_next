@@ -909,7 +909,7 @@ pub(crate) unsafe fn db_controls(file: usize, m: usize) {
         file as isize,
         m as isize,
         Some(crate::lle_table::ee_ui_table_host),
-        crate::lle_hosts::hooks().creates_toolkit_form,
+        crate::lle_hosts::hooks().creates_toolkit_control,
     );
 }
 /// `UIEvent::CreateControlEvents(*file)`.

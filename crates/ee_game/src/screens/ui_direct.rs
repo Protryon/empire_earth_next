@@ -97,9 +97,8 @@ pub(crate) fn ui_message(op: u32, a: i64) -> Option<i64> {
                 Some(tree.with_fields(|f| f.mEpochNameID) as i64)
             });
             if let Some(id) = id {
-                crate::screens::hud_direct::set_main_label(
-                    ui_objects::main_game_form(),
-                    EE_SCREENS_MF_CTL_TITLE,
+                crate::iced_ui::hud_model::record_label(
+                    EE_SCREENS_MF_CTL_TITLE as u32,
                     resource_string(id).unwrap_or(b""),
                 );
             }

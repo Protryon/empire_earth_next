@@ -124,7 +124,11 @@ pub(crate) fn is_hud_control(ctl: Cpp) -> bool {
 }
 
 /// A main form label written by its form slot (resources, clock, title and messages).
-pub(crate) fn set_main_label(form: Cpp, index: i64, text: &[u8]) {
+fn set_main_label(form: Cpp, index: i64, text: &[u8]) {
+    if crate::iced_ui::hud_model::fixed_label(index as u32) {
+        crate::iced_ui::hud_model::record_label(index as u32, text);
+        return;
+    }
     let label = ctl(form, index);
     if !label.is_null() {
         label_set_text(label, text);
@@ -287,12 +291,12 @@ pub(crate) unsafe fn main_form(
             1
         }
         // ---- the labels
-        EE_SCREENS_MF_OP_LABEL_INT => atoi(&label_text(ctl(form, a))) as i64,
+        EE_SCREENS_MF_OP_LABEL_INT => crate::iced_ui::hud_model::resource_count(a as u32) as i64,
         EE_SCREENS_MF_OP_LABEL_SET_LONG => {
             set_main_label(form, a, (b as i32).to_string().as_bytes());
             0
         }
-        EE_SCREENS_MF_OP_LABEL_DIFFERS => differs(&label_text(ctl(form, a)), &text()) as i64,
+        EE_SCREENS_MF_OP_LABEL_DIFFERS => crate::iced_ui::hud_model::label_changed(a as u32, &text()) as i64,
         EE_SCREENS_MF_OP_LABEL_SET_TEXT => {
             set_main_label(form, a, &text());
             0

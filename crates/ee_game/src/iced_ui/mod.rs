@@ -471,6 +471,11 @@ pub(crate) fn creates_toolkit_form(id: u32) -> bool {
     nav::model_backed(id).is_none()
 }
 
+/// Keep the world input form while omitting HUD controls already owned by its model.
+pub(crate) fn creates_toolkit_control(form: u32, slot: u32) -> bool {
+    creates_toolkit_form(form) && !(form == hud::FORM_MAIN_GAME && hud_model::fixed_label(slot))
+}
+
 /// The screens' push of form `form` (`EE_SCREENS_OP_PUSH`): a model-backed screen goes on the screen stack, over the
 /// toolkit's forms -> true (the toolkit pushes nothing); false for a toolkit form.
 pub(crate) fn nav_push(form: u32) -> bool {
