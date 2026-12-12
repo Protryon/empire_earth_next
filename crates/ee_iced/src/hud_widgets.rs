@@ -189,6 +189,7 @@ pub struct SpriteButton<'a, M> {
     text_shadow: Option<f32>,
     align_x: text::Alignment,
     disabled: bool,
+    allow_cancel: bool,
     width: Length,
     height: Length,
     on_press: Option<M>,
@@ -216,6 +217,7 @@ impl<'a, M: Clone> SpriteButton<'a, M> {
             text_shadow: None,
             align_x: text::Alignment::Center,
             disabled: false,
+            allow_cancel: false,
             width: Length::Fill,
             height: Length::Fill,
             on_press: None,
@@ -286,6 +288,12 @@ impl<'a, M: Clone> SpriteButton<'a, M> {
 
     pub fn align_x(mut self, align_x: text::Alignment) -> Self {
         self.align_x = align_x;
+        self
+    }
+
+    /// A queued item can still be cancelled when buying another is disabled.
+    pub fn allow_cancel(mut self, allow: bool) -> Self {
+        self.allow_cancel = allow;
         self
     }
 
@@ -372,10 +380,12 @@ impl<M: Clone, R: crate::UiRenderer> Widget<M, iced_core::Theme, R> for SpriteBu
         }
         if self.disabled {
             state.pressed = false;
-            state.right_pressed = false;
-            return;
+            if !self.allow_cancel {
+                state.right_pressed = false;
+                return;
+            }
         }
-        let interactive = self.on_press.is_some() || self.on_click.is_some();
+        let interactive = !self.disabled && (self.on_press.is_some() || self.on_click.is_some());
         match event {
             Event::Mouse(mouse::Event::ButtonPressed(mouse::Button::Left)) if over && interactive => {
                 state.pressed = true;
@@ -427,7 +437,10 @@ impl<M: Clone, R: crate::UiRenderer> Widget<M, iced_core::Theme, R> for SpriteBu
         _viewport: &Rectangle,
         _renderer: &R,
     ) -> mouse::Interaction {
-        if !self.disabled && (self.on_press.is_some() || self.on_click.is_some()) && cursor.is_over(layout.bounds()) {
+        if (!self.disabled || self.allow_cancel)
+            && (self.on_press.is_some() || self.on_click.is_some())
+            && cursor.is_over(layout.bounds())
+        {
             mouse::Interaction::Pointer
         } else {
             mouse::Interaction::None

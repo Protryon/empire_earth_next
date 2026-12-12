@@ -1854,6 +1854,7 @@ impl HudScreen {
                         .pressed(pressed)
                         .backdrop(backdrop)
                         .disabled(live_ctl.disabled)
+                        .allow_cancel(live_ctl.queue_count > 0)
                         .on_click(move |click| Message::ControlClicked(ctl_index, click))
                         .on_hover(move |over| {
                             Message::HoverHelp(if over && !help.is_empty() { Some(help.clone()) } else { None })
