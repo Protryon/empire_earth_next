@@ -858,10 +858,8 @@ impl EeUiForm {
                 let r = form_state::tool_tip_shadow(&self.ctl_rect(popup));
                 let rh = self.op(Op::RhombusCreate, 0, 0);
                 self.op(Op::FormRhombusLabelColor, rh, popup);
-                crate::geometry::rhombus_set_opacity(rh, SHADOW_OPACITY, || {
-                    self.host.op_f(Op::RhombusSetOpacity, rh, 0, 0, 0, &mut [SHADOW_OPACITY, 0.0, 0.0, 0.0])
-                });
-                crate::geometry::rhombus_set_rect(rh, r, || self.op_rect(Op::RhombusSetRect, rh, r));
+                self.host.op_f(Op::RhombusSetOpacity, rh, 0, 0, 0, &mut [SHADOW_OPACITY, 0.0, 0.0, 0.0]);
+                self.op_rect(Op::RhombusSetRect, rh, r);
                 self.op(Op::FormRhombusDraw, rh, 0);
                 self.op(Op::RhombusDelete, rh, 0);
             }

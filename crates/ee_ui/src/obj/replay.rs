@@ -6,10 +6,8 @@
 //! - `new ...` / `free`: the object made or freed (the class's test reads them);
 //! - `call C a b f0 f1 f2 f3`: an inward call by the driver (`C` the class's call number, floats as hex bits),
 //!   answered by `ret r f0 f1 f2 f3` after the calls out it made;
-//! - `op O a b c d f0 f1 f2 f3`: a call out that is not pure (a string op's bytes as their FNV-1a hash: `StringNew`,
-//!   `TextSetBytes`, `FormMusicStart`, `MgrSoundLoad`; `MgrTranslatedKey`'s
-//!   character as its byte), which the
-//!   next lines answer: `set` lines, `do` lines
+//! - `op O a b c d f0 f1 f2 f3`: a call out that is not pure. `FormMusicStart` and `MgrSoundLoad` carry the
+//!   string's FNV-1a hash and `MgrTranslatedKey` carries the character byte. The answers are `set` and `do` lines
 //!   (an inward call the world made meanwhile, like `call`, answered by `ret`), then `= r f0 f1 f2 f3`;
 //! - `set O a r f0 f1 f2 f3`: the world's answer to the pure op `O` on `a` from now on (`EeUiOp::is_pure`); a pure op
 //!   is answered from these and is not traced.
@@ -37,13 +35,7 @@ pub struct Replay<'a> {
     pub checked: Cell<usize>,
     /// The first failure inside a call out.
     failed: RefCell<Option<String>>,
-    /// Rewrites a pure op's answer (`(replay, op, a, the world's answer)`): a test's own objects for an answer that
-    /// names one (the radio button's `RadioOf`).
-    pure_hook: Option<PureHook>,
 }
-
-/// A replay's rewrite of a pure op's answer.
-pub type PureHook = fn(&Replay, EeUiOp, isize, isize) -> isize;
 
 pub(crate) fn hex4(f: &[f32; 4]) -> String {
     format!("{:08x} {:08x} {:08x} {:08x}", f[0].to_bits(), f[1].to_bits(), f[2].to_bits(), f[3].to_bits())
@@ -71,59 +63,8 @@ pub unsafe fn fnv(p: isize) -> isize {
     h as isize
 }
 
-/// A `mem` line's bytes written at `p`.
-///
-/// # Safety
-/// `p` points at as many writable bytes as the line has.
-unsafe fn write_mem(p: *mut u8, hex: &str) {
-    let b = hex.as_bytes();
-    let (mut i, mut at) = (0, 0usize);
-    while i < b.len() {
-        if b[i] == b'.' {
-            let end = i + 1 + b[i + 1..].iter().position(|&c| c == b'.').expect("a zero run's end");
-            let n: usize = hex[i + 1..end].parse().expect("a zero run");
-            for k in 0..n {
-                // SAFETY: the contract
-                unsafe { *p.add(at + k) = 0 };
-            }
-            at += n;
-            i = end + 1;
-        } else {
-            // SAFETY: the contract
-            unsafe { *p.add(at) = u8::from_str_radix(&hex[i..i + 2], 16).expect("a hex byte") };
-            at += 1;
-            i += 2;
-        }
-    }
-}
-
 fn int(w: &str) -> isize {
     w.parse().expect("integer")
-}
-
-std::thread_local! {
-    /// The replay [`Replay::run`] is running on this thread (for [`host_current`]).
-    static CURRENT: Cell<*const c_void> = const { Cell::new(core::ptr::null()) };
-}
-
-/// The host for objects whose host object is their C++ object, not the replay (round 18's controls tables): it
-/// answers from the replay running on this thread.
-///
-/// # Safety
-/// Called inside [`Replay::run`] on its thread, with `f` four live floats.
-pub(crate) unsafe fn host_current(
-    _obj: *mut c_void,
-    op: EeUiOp,
-    a: isize,
-    b: isize,
-    c: isize,
-    d: isize,
-    f: *mut f32,
-) -> isize {
-    let r = CURRENT.with(|c| c.get());
-    assert!(!r.is_null(), "no replay running on this thread");
-    // SAFETY: set by run for its duration
-    unsafe { host(r as *mut c_void, op, a, b, c, d, f) }
 }
 
 unsafe fn host(obj: *mut c_void, op: EeUiOp, a: isize, b: isize, c: isize, d: isize, f: *mut f32) -> isize {
@@ -156,19 +97,7 @@ impl<'a> Replay<'a> {
             dispatch,
             checked: Cell::new(0),
             failed: RefCell::new(None),
-            pure_hook: None,
         }
-    }
-
-    /// The replay with a rewrite of the pure ops' answers.
-    pub fn with_pure_hook(mut self, hook: PureHook) -> Self {
-        self.pure_hook = Some(hook);
-        self
-    }
-
-    /// The world's current answer to the pure op `op` on `a` (a `set` line's), if it gave one.
-    pub fn model_value(&self, op: u32, a: isize) -> Option<isize> {
-        self.model.borrow().get(&(op, a)).map(|v| v.0)
     }
 
     /// The host function and object to give a Rust object made in this replay.
@@ -206,10 +135,7 @@ impl<'a> Replay<'a> {
                 got.unwrap_or_else(|| panic!("golden line {}: no world value for op {op:?} {a}", self.pos.get()));
             // SAFETY: the contract
             unsafe { write_buf(f, out) };
-            return match self.pure_hook {
-                Some(h) => h(self, op, a, r),
-                None => r,
-            };
+            return r;
         }
         // SAFETY: the contract
         let inb = unsafe { read_buf(f) };
@@ -217,29 +143,13 @@ impl<'a> Replay<'a> {
         // SAFETY: those ops pass NUL-terminated bytes
         let (ta, tb) = unsafe {
             match op {
-                EeUiOp::StringNew | EeUiOp::FormMusicStart | EeUiOp::MgrSoundLoad => (fnv(a), b),
+                EeUiOp::FormMusicStart | EeUiOp::MgrSoundLoad => (fnv(a), b),
                 // the manager's translated key: its one character (R6 ui round 17)
                 EeUiOp::MgrTranslatedKey => (a, *(b as *const u8) as isize),
-                EeUiOp::TextSetBytes => (a, fnv(b)),
                 _ => (a, b),
             }
         };
-        // the controls table's (R6 ui round 18): TblWrap's Rust table and TblFileRead's buffer as 0, TblMake's record
-        // as its digest, the sound setters' names as their hash
-        let (ta, tb) = match op {
-            EeUiOp::TblWrap => (0, tb),
-            EeUiOp::TblFileRead => (ta, 0),
-            // SAFETY: TblMake passes its record
-            EeUiOp::TblMake => {
-                (crate::tableobj::make_digest(unsafe { &*(a as *const crate::control_make::EeUiTableMake) }), tb)
-            }
-            _ => (ta, tb),
-        };
-        // SAFETY: those setters pass NUL-terminated bytes
-        let c = if op == EeUiOp::TblSet && (b == 2 || b == 3) { unsafe { fnv(c) } } else { c };
-        let tc = c;
-        let tb = if op == EeUiOp::BgtFileRead { 0 } else { tb };
-        self.expect(&format!("op {} {ta} {tb} {tc} {d} {}", op as u32, hex4(&inb)));
+        self.expect(&format!("op {} {ta} {tb} {c} {d} {}", op as u32, hex4(&inb)));
         loop {
             let l = self.next();
             let w: Vec<&str> = l.split(' ').collect();
@@ -247,9 +157,6 @@ impl<'a> Replay<'a> {
                 "set" => self.set(&w),
                 // SAFETY: the contract
                 "do" => unsafe { self.call(&w) },
-                // the bytes the op wrote at b (round 18's TblFileRead): hex, a run of zeros as .N.
-                // SAFETY: the op's b is a buffer that long
-                "mem" => unsafe { write_mem(b as *mut u8, w[1]) },
                 "=" => {
                     let out = floats(&w[2..]);
                     // SAFETY: the contract
@@ -283,7 +190,6 @@ impl<'a> Replay<'a> {
 
     /// Runs the whole golden: `other` handles the class's own lines (`new`, `free`) and says whether it did.
     pub fn run(&self, mut other: impl FnMut(&Self, &[&str]) -> bool) {
-        CURRENT.with(|c| c.set(self as *const Replay as *const c_void));
         while let Some(l) = self.peek() {
             self.next();
             let w: Vec<&str> = l.split(' ').collect();
@@ -303,11 +209,5 @@ impl<'a> Replay<'a> {
         if let Some(m) = self.failed.borrow_mut().take() {
             panic!("{m}");
         }
-    }
-
-    /// An `op` line the class's own lines expect next (the constructor's and destructor's calls out run through
-    /// `on_op` already; this is for tests that read a line themselves).
-    pub fn take(&self) -> &'a str {
-        self.next()
     }
 }

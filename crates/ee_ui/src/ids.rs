@@ -1,8 +1,7 @@
 //! The toolkit's enumerations (UI lane round 13): once C++ enums in the toolkit's headers (`UIBackgroundType`,
 //! `UIButtonState`, `UILayoutType`, `UITiling`, `UICheckState`, `UIControlTriggerID`, `UIControlType`, `UIDisplayMode`, `UIDbControlType`, `UIFormEventType`),
 //! now Rust's. cbindgen emits each as an unscoped C++ `enum X : uint32_t` with the same names and values
-//! (`cbindgen:enum-class=false`), so the C++ that names them is unchanged; the Rust tables that listed the values
-//! (`tableobj.rs`, `controls_table.rs`, `formobj.rs`) read them from here.
+//! (`cbindgen:enum-class=false`), so the C++ that names them is unchanged.
 
 /// UI database background type (UIBackgroundTable::mBackgroundType): CreateBackgrounds creates the class named here; others go to CreateUserDefinedBackground
 /// (the C++ `enum UIBackgroundType`, UIBackgroundTable.h)

@@ -49,15 +49,6 @@ pub(crate) fn handler<C: Cpp + ?Sized>(c: &mut C, control: usize, location: usiz
     }
 }
 
-/// The manager's bitmap index (`EeUiManagerCall::Bitmap`) of a whole object's `EeUiOp::ManagerBitmap` `a`: the scroll
-/// bar's eight, the check box's six, the radio button's four.
-const OBJ_MANAGER_BITMAPS: [u32; 18] = [2, 8, 3, 9, 6, 4, 7, 5, 11, 13, 12, 14, 15, 16, 17, 19, 18, 20];
-
-/// `EeUiOp::ManagerBitmap`'s `a` as the manager's bitmap index.
-pub(crate) fn ee_ui_obj_manager_bitmap(a: isize) -> u32 {
-    OBJ_MANAGER_BITMAPS[a as usize]
-}
-
 mod tests {
     use super::*;
     use crate::lle_cpp::Fake;
@@ -69,7 +60,7 @@ mod tests {
         for b in 0..4 {
             assert_eq!(control_call(&mut fake, &HostArgs::new(1, Op::FormEventCall, [6, b, 0, 0], f)), Some(0));
         }
-        assert_eq!(control_call(&mut fake, &HostArgs::new(1, Op::CtlHide, [0; 4], f)), None);
+        assert_eq!(control_call(&mut fake, &HostArgs::new(1, Op::BitmapRelease, [0; 4], f)), None);
         assert_eq!(
             fake.calls(),
             "event_uninitialize(6)\nevent_dereference(6)\nevent_reference(6)\nevent_initialize(6)"
@@ -101,12 +92,5 @@ mod tests {
              control_mouse_left_up(9)\ncontrol_mouse_left_down(9)\ncontrol_mouse_right_up(9)\n\
              control_mouse_right_down(9)\ncontrol_mouse_move(9, 10)"
         );
-    }
-
-    #[test]
-    fn manager_bitmaps_map_to_the_managers_indices() {
-        assert_eq!(ee_ui_obj_manager_bitmap(0), 2);
-        assert_eq!(ee_ui_obj_manager_bitmap(7), 5);
-        assert_eq!(ee_ui_obj_manager_bitmap(17), 20);
     }
 }

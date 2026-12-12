@@ -10,50 +10,16 @@
 // only those.
 #![cfg_attr(not(windows), allow(clippy::unnecessary_cast, clippy::useless_conversion))]
 
-#[cfg(test)]
-pub(crate) mod button;
-#[cfg(test)]
-pub(crate) mod button_variants;
-#[cfg(test)]
-pub mod buttonobj;
-#[cfg(test)]
-pub mod checkobj;
-#[cfg(test)]
-mod control_make;
-#[cfg(test)]
-pub mod controlobj;
-#[cfg(test)]
-pub(crate) mod controls_table;
-#[cfg(test)]
-pub mod ctlslots;
 pub mod direct;
 #[cfg(test)]
 pub(crate) mod draw;
 #[cfg(test)]
-pub(crate) mod entity_group;
-#[cfg(test)]
-mod event;
-#[cfg(test)]
-mod eventobj;
-#[cfg(test)]
-pub(crate) mod font;
-#[cfg(test)]
-pub mod fonttableobj;
-#[cfg(test)]
 pub(crate) mod form;
 pub(crate) mod form_state;
 pub mod formobj;
-#[cfg(test)]
-mod geometry;
-#[cfg(test)]
-pub mod groupobj;
-#[cfg(test)]
-pub(crate) mod replay_file;
 pub(crate) use ee_base::input::hotkey;
 pub(crate) use ee_base::input::hotkeyobj;
 pub mod ids;
-#[cfg(test)]
-use ee_base::plat_ui::text;
 use ee_base::plat_ui::{layout, rect};
 #[cfg(test)]
 pub mod lle_control;
@@ -69,11 +35,5 @@ pub(crate) mod manager;
 pub(crate) mod manager_media;
 pub mod managerobj;
 #[cfg(test)]
-mod mediaobj;
-#[cfg(test)]
 pub(crate) mod mouse;
 pub mod obj;
-#[cfg(test)]
-mod tableobj;
-#[cfg(test)]
-pub(crate) mod variantobj;

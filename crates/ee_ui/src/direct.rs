@@ -1,31 +1,14 @@
-//! The direct path from the game's Rust to the toolkit's objects (R6 game screens B, round 2).
+//! Registry for the game's UI forms and manager.
 //!
-//! Every toolkit class the game's screens call is a C++ shell over a Rust object (`mRust`, or the record its base
-//! is). The screens' Rust (`ee_screens`) holds only the C++ pointers the toolkit hands out (a form, a control, a
-//! group, a background), and used to make one C++ hop per call (`EEScreens.cpp`'s host cases) for the C++ forwarder
-//! to reach the Rust object again. This module closes the loop: each Rust object's constructor records its C++
-//! object here ([`put`], the destructor [`forget`]s it), so a Rust caller turns a C++ pointer into the Rust object
-//! and makes the same inward call the C++ forwarder makes (`ee_ui_*_call` with the same arguments).
-//!
-//! The virtuals a game class may override (`SetDisplayMode`, `SetDirty`, `ReleaseCapturedMouse`, `SetBgOpacity`,
-//! `TabbedTo`) still go through the C++ object: [`control_virtual`] is an op on the control record's host
-//! (`UIControl::HostOp`), which makes the virtual call, so an override runs.
-//!
-//! Lookups hold the registry's lock only for the lookup: no lock is held across a call into an object (the calls
-//! out re-enter, and may make or destroy controls).
+//! Constructors register a typed handle with [`put_ref`] and destructors remove it with [`forget_cpp`].
+//! Lookups release the registry lock before calling an object so callbacks can re-enter the registry.
 
 use core::any::Any;
 use core::ffi::c_void;
 use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex};
 
-#[cfg(test)]
-use crate::buttonobj::{EeUiButton, EeUiButtonCall};
-#[cfg(test)]
-use crate::controlobj::{ee_ui_control_call, EeUiControlCall, EeUiControlFields};
 use crate::formobj::{ee_ui_form_call, EeUiFormCall, FormRef};
-#[cfg(test)]
-use crate::groupobj::{EeUiEntityGroup, EeUiEntityGroupCall};
 use crate::managerobj::{ee_ui_manager_call, EeUiManagerCall, ManagerRef};
 #[cfg(test)]
 use crate::obj::EeUiOp;
@@ -37,34 +20,12 @@ pub enum Kind {
     Form,
     /// `UIManager`'s [`EeUiManager`].
     Manager,
-    /// `UIEntityGroup`'s [`EeUiEntityGroup`].
-    #[cfg(test)]
-    Group,
-    /// `UIControl`'s base record ([`EeUiControlFields`]).
-    #[cfg(test)]
-    Control,
-    #[cfg(test)]
-    /// `UIButton`'s [`EeUiButton`] (and its subclasses': check box, radio button, blinking button...).
-    Button,
-    /// `UIControlsTable`'s [`EeUiControlsTable`](crate::tableobj::EeUiControlsTable).
-    #[cfg(test)]
-    Table,
     /// `UIHotKey`'s [`EeUiHotKey`](crate::hotkeyobj::EeUiHotKey).
     HotKey,
 }
 
 /// The C++ pointer of a toolkit object (`UIForm*`, `UIControl*`, ...).
 pub type Cpp = *mut c_void;
-
-/// Typed registry entry for a live `EeUiControlFields` record.
-#[cfg(test)]
-struct ControlRecord {
-    fields: usize,
-    // Editor labels can be styled before their controls join the form. Keep that
-    // state for the lifetime of the registered control, including child labels.
-    #[cfg(test)]
-    transparent_text: Mutex<Option<[f32; 3]>>,
-}
 
 struct Registry {
     /// (C++ object, kind) -> typed shared Rust object (`Arc<T>`).
@@ -77,24 +38,6 @@ static REGISTRY: Mutex<Registry> = Mutex::new(Registry { refs: BTreeMap::new(), 
 
 fn registry() -> std::sync::MutexGuard<'static, Registry> {
     REGISTRY.lock().unwrap_or_else(|e| e.into_inner())
-}
-
-/// Registers a control's base record in [`direct`](self).
-#[cfg(test)]
-pub(crate) fn put_control(cpp: *const c_void, rec: *mut EeUiControlFields) {
-    if !cpp.is_null() && !rec.is_null() {
-        put_ref(
-            Kind::Control,
-            cpp,
-            Arc::new(ControlRecord { fields: rec as usize, transparent_text: Mutex::new(None) }),
-        );
-    }
-}
-
-/// Removes a control's base record from [`direct`](self).
-#[cfg(test)]
-pub(crate) fn forget_control(cpp: *const c_void) {
-    forget_cpp(Kind::Control, cpp);
 }
 
 /// Records that the C++ object `cpp` has the typed Rust object `obj` of `kind`.
@@ -137,17 +80,7 @@ pub fn get_ref<T: Any + Send + Sync + 'static>(kind: Kind, cpp: *const c_void) -
     found
 }
 
-/// Looks up the typed Rust object of `kind` for `cpp` without logging a lookup check line.
-#[cfg(test)]
-pub(crate) fn peek_ref<T: Any + Send + Sync + 'static>(kind: Kind, cpp: *const c_void) -> Option<Arc<T>> {
-    if cpp.is_null() {
-        return None;
-    }
-    registry().refs.get(&(cpp as usize, kind)).cloned().and_then(|o| o.downcast::<T>().ok())
-}
-
-/// Whether the C++ object `cpp` has a Rust object of `kind` (no lookup check line: a dispatch by kind asks it of
-/// every control).
+/// Whether the object is registered for this kind.
 pub fn is(kind: Kind, cpp: *const c_void) -> bool {
     if cpp.is_null() {
         return false;
@@ -275,96 +208,6 @@ pub fn hotkey(key: Cpp) -> Option<crate::hotkeyobj::HotKeyRef> {
         check(Kind::HotKey, key, found.is_some());
     }
     found
-}
-
-/// The control's record, or NULL.
-#[cfg(test)]
-pub(crate) fn fields(control: Cpp) -> *mut EeUiControlFields {
-    get_ref::<ControlRecord>(Kind::Control, control)
-        .map_or(core::ptr::null_mut(), |r| r.fields as *mut EeUiControlFields)
-}
-
-/// Set the foreground of text with a transparent background on a live control.
-#[cfg(test)]
-fn set_transparent_text_color(control: Cpp, color: [f32; 3]) {
-    if let Some(record) = peek_ref::<ControlRecord>(Kind::Control, control) {
-        *record.transparent_text.lock().unwrap_or_else(|e| e.into_inner()) = Some(color);
-    }
-}
-
-/// The explicit transparent text style, if the control has one.
-#[cfg(test)]
-fn transparent_text_color(control: Cpp) -> Option<[f32; 3]> {
-    let record = peek_ref::<ControlRecord>(Kind::Control, control)?;
-    let color = *record.transparent_text.lock().unwrap_or_else(|e| e.into_inner());
-    color
-}
-
-/// One of `UIControl`'s base methods on `control`.
-#[cfg(test)]
-pub(crate) fn control_call(control: Cpp, call: EeUiControlCall, a: isize, b: isize) -> isize {
-    control_call_f(control, call, a, b, &mut buf())
-}
-
-/// One of `UIControl`'s base methods on `control`, with the float buffer `f`.
-#[cfg(test)]
-pub(crate) fn control_call_f(control: Cpp, call: EeUiControlCall, a: isize, b: isize, f: &mut [f32; 4]) -> isize {
-    let r = fields(control);
-    if r.is_null() {
-        return 0;
-    }
-    // SAFETY: a live control record
-    unsafe { ee_ui_control_call(r, call, a, b, f.as_mut_ptr()) }
-}
-
-/// An op on the control's C++ object through its record's host (`UIControl::HostOp`): the virtuals (`SetDirty`,
-/// `SetDisplayMode`, `ReleaseMouse`, `SetBgOpacity`, `CtlTabbedTo`) and the event references (`FormEventCall`).
-#[cfg(test)]
-fn control_virtual(control: Cpp, op: EeUiOp, a: isize, b: isize, f: &mut [f32; 4]) -> isize {
-    let r = fields(control);
-    if r.is_null() {
-        return 0;
-    }
-    // SAFETY: a live control record; the host is read before the call (it may re-enter)
-    let (host, cpp) = unsafe { ((*r).mHost, (*r).mCpp) };
-    match host {
-        // SAFETY: the record's host and its object
-        Some(h) => unsafe { h(cpp, op, a, b, 0, 0, f.as_mut_ptr()) },
-        None => 0,
-    }
-}
-
-/// A field of the control's record (`GetId()`, `GetIndex()`...), read afresh.
-#[cfg(test)]
-pub(crate) fn with_fields<R>(control: Cpp, read: impl FnOnce(&mut EeUiControlFields) -> R) -> Option<R> {
-    let r = fields(control);
-    if r.is_null() {
-        return None;
-    }
-    // SAFETY: a live control record; no call out while the reference lives
-    Some(read(unsafe { &mut *r }))
-}
-
-#[cfg(test)]
-/// One of `UIButton`'s (or a subclass's) methods with the float buffer `f`; `None` when `control` is not a button.
-pub fn button_call_f(control: Cpp, call: EeUiButtonCall, a: isize, b: isize, f: &mut [f32; 4]) -> Option<isize> {
-    let o = get_ref::<EeUiButton>(Kind::Button, control)?;
-    Some(o.call_f(call, a, b, f))
-}
-
-/// One of `UIEntityGroup`'s methods on the group `group`.
-#[cfg(test)]
-pub fn group_call(group: Cpp, call: EeUiEntityGroupCall, a: isize) -> isize {
-    get_ref::<EeUiEntityGroup>(Kind::Group, group).map_or(0, |g| g.call(call, a))
-}
-
-// ---- the kind tests (the C++ `dynamic_cast`s of a control the toolkit made; LLE/UI round 5): each answered by the
-// control's Rust record, without a lookup check line (a test asks it of controls of every kind)
-
-/// The Rust button of `control` when it is a `UIRadioButton` (its record a radio button's), else `None`.
-#[cfg(test)]
-pub fn radio(control: Cpp) -> Option<crate::buttonobj::ButtonRef> {
-    peek_ref::<EeUiButton>(Kind::Button, control).filter(|b| b.is_radio())
 }
 
 /// `UITextLabel::SetText(long)`'s text: `PlatIToA(value, 10)` (the sign, then the decimal digits).
