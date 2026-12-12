@@ -850,19 +850,7 @@ pub(crate) fn seupx(op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [f32; 4]) 
             }
             EE_SCREENS_SEUPX_NEW_ATTRIBUTE => {
                 let r = ee_ui::rect::UiRect::new(f[0], f[1], f[2], f[3]);
-                return Some(out(
-                    i,
-                    crate::screens::ui_make::make_attribute(
-                        get!(gFontTahoma10) as usize,
-                        p[1],
-                        r,
-                        i[1] as u32,
-                        i[0] as u32,
-                        [0.0, 0.0, 0.0],
-                        true,
-                        0,
-                    ),
-                ));
+                return Some(out(i, crate::screens::ui_make::make_attribute(p[1], r, i[1] as u32, i[0] as u32)));
             }
             EE_SCREENS_SEUPX_PORTRAIT_RIGHT => f[0] = rect(p[0]).right,
             EE_SCREENS_SEUPX_PORTRAIT_TOP => f[0] = rect(p[0]).top,

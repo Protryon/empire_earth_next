@@ -885,7 +885,6 @@ shims! {
     fn unit_stats_button(unit: usize) -> usize = uit_direct::unit_stats_button;
     fn shell_slot(control: usize, slot: u32) -> usize = uit_direct::shell_slot;
     fn shell_clear_slot(control: usize, slot: u32) = uit_direct::shell_clear_slot;
-    fn text_delete(text: usize) = obj_direct::text_delete;
     fn control_width(control: usize) -> f32 = obj_direct::control_width;
     fn control_height(control: usize) -> f32 = obj_direct::control_height;
     fn shim_tile_clear() = uit_pick::shim_tile_clear;
@@ -956,7 +955,6 @@ shims! {
     fn ct_new_status_button(manager: usize, table: usize) -> usize = ui_make::ct_new_status_button;
     fn ct_new_select_units(manager: usize, table: usize, form: usize) -> usize = ui_make::ct_new_select_units;
     fn ct_new_command_units(manager: usize, table: usize, form: usize) -> usize = ui_make::ct_new_command_units;
-    fn um_bitmap_dereference(bitmap: usize) = obj_direct::ref_release;
     // EEUIFMGStatusBox.cpp's (status_box_calls.rs)
     fn sb_upgrade_queued(call: usize, ctl: i64) -> i64 = uit_direct::sb_upgrade_queued;
     fn sb_control_set_dirty(call: usize, ctl: i64) = obj_direct::sb_control_set_dirty;
@@ -1068,7 +1066,6 @@ shims! {
     fn sbt_can_produce_quiet(rec: usize) -> bool = ui14a_direct::sbt_can_produce_quiet;
     fn sbt_button_up(rec: usize) = ctl_slots::sbt_button_up;
     fn sbt_mouse_inside(rec: usize) -> bool = tk_direct::sbt_mouse_inside;
-    fn sbt_count_text(rec: usize, text: EeScreensShimText) = obj_direct::sbt_count_text;
     fn sbt_in_fanatic_set(unit: i64) -> bool = ui14a_direct::sbt_in_fanatic_set;
     fn sbt_text_string(rec: usize, id: i64) = ui14a_direct::sbt_text_string;
     fn sbt_button_object_of(rec: usize) -> usize = ui14a_direct::sbt_button_object_of;
@@ -1081,8 +1078,6 @@ shims! {
     fn sbt_trade_price(resource: i64, buy: bool) -> i64 = ui14a_direct::sbt_trade_price;
     fn sbt_has_object(rec: usize) -> bool = uit_direct::sbt_has_object;
     fn sbt_set_draw_icon(rec: usize, draw: bool) = uit_direct::sbt_set_draw_icon;
-    fn sbt_object_pressed_icon(rec: usize) = ui15a_direct::sbt_object_pressed_icon;
-    fn sbt_object_face_icon(rec: usize) = ui15a_direct::sbt_object_face_icon;
     fn sbt_main_group_l1c(value: i64) = ui14a_direct::sbt_main_group_l1c;
     fn sbt_main_group_reset() = ui14a_direct::sbt_main_group_reset;
     fn sbt_object(button: usize) -> usize = uit_direct::sbt_object;
@@ -1097,31 +1092,10 @@ shims! {
     fn sbt_set_technology(button: usize, technology: i64) = uit_direct::sbt_set_technology;
     fn sbt_set_unit_type(button: usize, kind: u32) = uit_direct::sbt_set_unit_type;
     fn sbt_set_unit_id(button: usize, id: u32) = uit_direct::sbt_set_unit_id;
-    fn sbt_icon_dereference(button: usize) = obj_direct::sbt_icon_dereference;
-    fn sbt_queue_delete(button: usize) = obj_direct::sbt_queue_delete;
-    fn sbt_dither_dereference(button: usize) = obj_direct::sbt_dither_dereference;
     fn sbt_pressed(button: usize) -> bool = obj_direct::sbt_pressed;
     fn sbt_up(button: usize) = ctl_slots::sbt_up;
-    fn sbt_icon_at(button: usize, x: f32, y: f32) = obj_direct::sbt_icon_at;
-    fn sbt_queue_at(button: usize, x: f32, y: f32) = obj_direct::sbt_queue_at;
     fn sbt_base_set_location(button: usize, x: f32, y: f32) = obj_direct::sbt_base_set_location;
-    fn sbt_normal_bitmap(button: usize, manager: usize, table: usize) -> usize = ui15a_direct::sbt_normal_bitmap;
-    fn sbt_pressed_bitmap(button: usize, manager: usize, table: usize) -> usize = ui15a_direct::sbt_pressed_bitmap;
-    fn sbt_set_pressed_bitmap(button: usize, bitmap: usize) = obj_direct::sbt_set_pressed_bitmap;
-    fn sbt_set_normal_bitmap(button: usize, bitmap: usize) = obj_direct::sbt_set_normal_bitmap;
     fn sbt_set_f13x(button: usize, value: f32) = uit_direct::sbt_set_f13x;
-    fn sbt_icon_new(button: usize) = obj_direct::sbt_icon_new;
-    fn sbt_left(button: usize) -> f32 = obj_direct::sbt_left;
-    fn sbt_top(button: usize) -> f32 = obj_direct::sbt_top;
-    fn sbt_queue_new(button: usize, table: usize) = obj_direct::sbt_queue_new;
-    fn sbt_queue_verify(button: usize) = ui15a_direct::sbt_queue_verify;
-    fn sbt_queue_setup(button: usize, table: usize) = ui15a_direct::sbt_queue_setup;
-    fn sbt_load_dither(manager: usize) -> usize = ui15a_direct::sbt_load_dither;
-    fn sbt_dither_new(button: usize) = obj_direct::sbt_dither_new;
-    fn sbt_dither_texture(button: usize, texture: usize, manager: usize) = obj_direct::sbt_dither_texture;
-    fn sbt_texture_width(texture: usize) -> f32 = obj_direct::sbt_texture_width;
-    fn sbt_texture_height(texture: usize) -> f32 = obj_direct::sbt_texture_height;
-    fn sbt_dither_stretch(button: usize, rectangle: usize, width: f32, height: f32, manager: usize) = obj_direct::sbt_dither_stretch;
     // EEUIFMGMainGroup.cpp's (main_group_calls.rs)
     fn mg_owner(group: usize) -> usize = ui15a_direct::mg_owner;
     fn mg_main_form() -> usize = obj_direct::mg_main_form;
@@ -2119,7 +2093,6 @@ shims! {
     fn pt_progress(unit: usize) -> f32 = ui14a_direct::pt_progress;
     fn pt_total_cost(unit: usize) -> i64 = ui15a_direct::pt_total_cost;
     fn pt_points_max() -> i64 = uit_lobby::pt_points_max;
-    fn pt_text(p: usize, text: EeScreensShimText) = obj_direct::pt_text;
     fn pt_update_help(p: usize) = uit_direct::pt_update_help;
     fn pt_contains(p: usize, left: f32, top: f32, right: f32, bottom: f32) -> bool = obj_direct::pt_contains;
     fn pt_unit_building(p: usize) -> bool = ui15a_direct::pt_unit_building;
@@ -2138,15 +2111,7 @@ shims! {
     fn pt_new_bitmap(p: usize) = obj_direct::pt_new_bitmap;
     fn pt_bitmap_location(p: usize, x: f32, y: f32) = obj_direct::pt_bitmap_location;
     fn pt_bar_width(p: usize, bar: usize, width: f32) = uit_direct::pt_bar_width;
-    fn pt_new_text(p: usize, height: f32) = obj_direct::pt_new_text;
-    fn pt_text_align_right(p: usize) = obj_direct::pt_text_align_right;
-    fn pt_text_transparent(p: usize) = obj_direct::pt_text_transparent;
-    fn pt_text_color(p: usize) = obj_direct::pt_text_color;
-    fn pt_text_location(p: usize, x: f32, y: f32) = obj_direct::pt_text_location;
-    fn pt_delete_text(p: usize) = obj_direct::pt_delete_text;
     fn pt_bitmap_release(p: usize) = obj_direct::pt_bitmap_release;
-    fn pt_draw_text_base(p: usize) = obj_direct::pt_draw_text_base;
-    fn pt_draw_level(p: usize) -> i32 = obj_direct::pt_draw_level;
     // EEUICCommandUnits.cpp's (command_units_ops.rs)
     fn cu_screen() -> u32 = cu_direct::cu_screen;
     fn cu_save_ambient_color() = cu_direct::cu_save_ambient_color;
@@ -2598,18 +2563,7 @@ shims! {
     fn disp_current_refresh(screen: u32) -> u64 = es_direct::disp_current_refresh;
     fn disp_current_bits(screen: u32) -> u64 = es_direct::disp_current_bits;
     fn disp_game_size(percent: u32, windowed: bool, width: EeScreensShimULongOut, height: EeScreensShimULongOut) = ui15a_direct::disp_game_size;
-    // the attribute button's and the status button's bodies (hud_more.rs, UI lane round 13)
-    fn att_new_text(attr: usize, font: usize) -> usize = obj_direct::att_new_text;
-    fn att_text_transparent(attr: usize) = obj_direct::att_text_transparent;
-    fn att_text_fg(attr: usize, color: usize) = obj_direct::att_text_fg;
-    fn att_left(attr: usize) -> f32 = obj_direct::att_left;
-    fn att_top(attr: usize) -> f32 = obj_direct::att_top;
-    fn att_border(attr: usize) -> u32 = obj_direct::att_border;
-    fn att_text_set_location(attr: usize, x: f32, y: f32) = obj_direct::att_text_set_location;
-    fn att_base_copy_data(attr: usize) -> i64 = obj_direct::att_base_copy_data;
-    fn att_queued(attr: usize) -> i64 = uit_direct::att_queued;
-    fn att_level_text(attr: usize, text: EeScreensShimText) = obj_direct::att_level_text;
-    fn att_set_show(attr: usize, show: bool) = uit_direct::att_set_show;
+    // the status button's bodies (hud_more.rs, UI lane round 13)
     fn sbm_is_command(button: usize) -> bool = uit_direct::sbm_is_command;
     fn sbm_capture_mouse(button: usize) = tk_direct::sbm_capture_mouse;
     fn sbm_base_button_down(button: usize) = tk_direct::sbm_base_button_down;

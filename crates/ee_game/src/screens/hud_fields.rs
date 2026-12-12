@@ -75,11 +75,10 @@ pub struct EeScreensSciFormFields {
     pub mSound: *mut c_void,
 }
 
-/// `EEUICPortrait`'s members (ee/EEUICPortrait.h): the level's `GEText*`, the face's `GEBitmap*`,
+/// `EEUICPortrait`'s members (ee/EEUICPortrait.h): the face's `GEBitmap*`,
 /// the unit class's `EEButtonObject*` (loaded while shown), the level, the bars, the level shown and the unit's id.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct EeScreensPortraitFields {
-    pub mText: *mut c_void,
     pub mPortrait: *mut c_void,
     pub mButton: *mut c_void,
     pub mLevel: u32,
@@ -92,23 +91,10 @@ pub struct EeScreensPortraitFields {
     pub mUnitID: u32,
 }
 
-/// `EEUIFMGAttribute`'s members (ee/EEUIFMGAttribute.h): the level's `GEText*`, the level shown.
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub struct EeScreensAttributeFields {
-    pub mLevelText: *mut c_void,
-    /// `mL128 > 0` as of the last CopyData
-    pub mShowLevel: bool,
-}
-
-/// `EEUIFMGStatusButton`'s C++ objects (ee/EEUIFMGStatusButton.h): the `EEButtonObject*`, the dither and icon
-/// `GEBitmap*`s, the queue count's `GEText*`.
+/// The command object is retained while the button is bound.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct EeScreensStatusButtonObjects {
     pub mButtonObject: *mut c_void,
-    /// textures\Dither over a disabled button
-    pub mDither: *mut c_void,
-    pub mIcon: *mut c_void,
-    pub mBuildQueue: *mut c_void,
 }
 
 /// The box selection's and the right-drag command's C++ objects (ee/EEUICSelectUnits.h, EEUICCommandUnits.h):

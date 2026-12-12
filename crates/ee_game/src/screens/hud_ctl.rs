@@ -81,7 +81,6 @@ pub const EE_SCREENS_RC_MINI_MAP: u32 = 6;
 /// The toolkit virtuals a kind answers (`EEUIRustControl`'s overrides; bit n of [`rc_mask`]).
 pub const EE_SCREENS_RCV_COPY_DATA: u32 = 0;
 pub const EE_SCREENS_RCV_DRAW_POLYGONS: u32 = 1;
-pub const EE_SCREENS_RCV_DRAW_TEXT: u32 = 2;
 pub const EE_SCREENS_RCV_HELP_STRING: u32 = 3;
 pub const EE_SCREENS_RCV_GET_TABABLE: u32 = 4;
 pub const EE_SCREENS_RCV_MOUSE_L_DOWN: u32 = 5;
@@ -107,7 +106,6 @@ pub const fn rc_mask(kind: u32) -> u32 {
     match kind {
         EE_SCREENS_RC_PORTRAIT => bits(&[
             EE_SCREENS_RCV_DRAW_POLYGONS,
-            EE_SCREENS_RCV_DRAW_TEXT,
             EE_SCREENS_RCV_HELP_STRING,
             EE_SCREENS_RCV_MOUSE_L_DOWN,
             EE_SCREENS_RCV_MOUSE_MOVE,

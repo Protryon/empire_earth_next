@@ -204,11 +204,11 @@ pub fn ee_screens_upgrade_bar_mouse(call: *mut c_void, which: u32) -> i64 {
 /// the kind's mask has) on the button `button` of kind `kind`; `call` (an `EEUIBUpgradeCall`) and `bar` (an
 /// `EE_SCREENS_UP_BAR_*`) for the status bar's mouse; its result.
 pub(crate) fn ee_screens_upk_virtual(button: usize, kind: u32, which: u32, call: *mut c_void, bar: u32) -> i64 {
-    use crate::screens::hud_more_ffi as att;
+    use crate::screens::hud_bodies_ffi as upgrade_button;
     use crate::screens::status_bar_calls::ffi as sba;
     use crate::screens::upgrade::*;
     match (kind, which) {
-        (EE_SCREENS_UPK_ATTRIBUTE, EE_SCREENS_UPV_COPY_DATA) => att::ee_screens_att_copy_data(button),
+        (EE_SCREENS_UPK_ATTRIBUTE, EE_SCREENS_UPV_COPY_DATA) => upgrade_button::ee_screens_upb_copy_data(button),
         (EE_SCREENS_UPK_STATUS_BAR, EE_SCREENS_UPV_COPY_DATA) => sba::ee_screens_sba_copy_data(button),
         (EE_SCREENS_UPK_STATUS_BAR, EE_SCREENS_UPV_MOUSE) => ee_screens_upgrade_bar_mouse(call, bar),
         // the attribute button's tab slots and keyboard: nothing, 0
