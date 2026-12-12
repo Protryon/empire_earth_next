@@ -199,18 +199,7 @@ fn yellow_colours_the_control_text_by_its_array() {
 }
 
 #[test]
-fn font_530_takes_the_edit_box_else_the_combo() {
-    let (_, fake) = with(&[], |x| {
-        seet(
-            x,
-            false,
-            EE_SCREENS_SEET_OP_FONT_530,
-            [9, 0, 0],
-            &mut [EE_SCREENS_SEET_A_EDIT2 as i32, 0, 1, 0],
-            &mut [0.0; 4],
-        )
-    });
-    assert_eq!(fake.ops(), [EE_SCREENS_TRGX_R_SLOT, EE_SCREENS_SEETX_EDIT_FONT_530]);
+fn font_530_takes_the_combo() {
     let (_, fake) = with(&[], |x| {
         seet(
             x,
@@ -222,19 +211,6 @@ fn font_530_takes_the_edit_box_else_the_combo() {
         )
     });
     assert_eq!(fake.ops(), [EE_SCREENS_TRGX_R_SLOT, EE_SCREENS_SEETX_COMBO_FONT_530]);
-    // an edit array whose slot is empty: the combo path on no combo (as the C++'s NULL)
-    let (_, fake) = with(&[(EE_SCREENS_TRGX_R_SLOT, 0)], |x| {
-        seet(
-            x,
-            false,
-            EE_SCREENS_SEET_OP_FONT_530,
-            [9, 0, 0],
-            &mut [EE_SCREENS_SEET_A_TEXT as i32, 0, 0, 0],
-            &mut [0.0; 4],
-        )
-    });
-    assert_eq!(fake.ops(), [EE_SCREENS_TRGX_R_SLOT, EE_SCREENS_SEETX_COMBO_FONT_530]);
-    assert_eq!(fake.seen[1].p0, 0);
 }
 
 #[test]

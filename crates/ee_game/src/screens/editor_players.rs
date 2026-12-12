@@ -14,8 +14,6 @@ use options::GameOptions;
 
 /// `UITextLabel`.
 pub const EE_SCREENS_SEPL_LABEL: u32 = 1;
-/// `UIEditBox` (extra: max characters, numeric).
-pub const EE_SCREENS_SEPL_EDIT: u32 = 2;
 /// `UIComboBox` (extra: the lines (`EE_SCREENS_SEPL_LINES_*`), the first selection or -1).
 pub const EE_SCREENS_SEPL_COMBO: u32 = 3;
 /// `UICheckBox`.
@@ -107,10 +105,6 @@ impl EeScreensSeplCtl {
             max_chars: 0,
         }
     }
-    pub(crate) fn font(mut self, f: u32) -> Self {
-        self.font = f;
-        self
-    }
     pub(crate) fn flags(mut self, f: u32) -> Self {
         self.flags |= f;
         self
@@ -194,8 +188,6 @@ pub const EE_SCREENS_SEPL_OP_MINIMAP_RECOLOR: u32 = 56;
 pub const EE_SCREENS_SEPL_OP_LIST_CLEAR: u32 = 60;
 /// -> the combo box p0's line count.
 pub const EE_SCREENS_SEPL_OP_LINE_COUNT: u32 = 61;
-/// -> the edit box p0's first line as `atoi` reads it.
-pub const EE_SCREENS_SEPL_OP_EDIT_ATOI: u32 = 62;
 /// The label p0's text set to a text (i0 as `EE_SCREENS_SEPL_TEXT_*`, i1 the string, i2 the number).
 pub const EE_SCREENS_SEPL_OP_LABEL_TEXT: u32 = 64;
 /// Player i0's engine choice i1 applied to its computer player (resolved from the seed and the slot when random;

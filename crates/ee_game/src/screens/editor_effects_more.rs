@@ -77,26 +77,23 @@ fn media<H: SeplHost + ?Sized>(c: &mut Fx<H>, k: u32, slot: u32) {
     match (k, slot) {
         // play sound (`EESETSETMediaPlayGraphic`): the file name (`mTextEditBox`)
         (0, EE_SCREENS_SEET_STORE) => {
-            let name = c.get_text(TEXT, 0);
+            let name = c.edit_text(EffectText::Line);
             c.set_effect_text(EE_SCREENS_SEET_S_FILE_NAME, &name);
         }
         (0, EE_SCREENS_SEET_HIDE) => {
             c.hide(LABEL, 2);
-            c.hide(TEXT, 0);
+            c.hide_text(EffectText::Line);
         }
         (0, EE_SCREENS_SEET_LOAD) => {
             let name = c.effect_text(EE_SCREENS_SEET_S_FILE_NAME);
-            c.text(TEXT, 0, &name);
+            c.set_edit_text(EffectText::Line, &name);
         }
         (0, EE_SCREENS_SEET_SHOW) => {
             let text = file_name_text(c);
             c.set_rect(LABEL, 2, 220.0, 641.0, 250.0, 20.0);
             c.text(LABEL, 2, &text);
             c.show(LABEL, 2);
-            c.width(TEXT, 0, 0xfa);
-            c.text(TEXT, 0, b"");
-            c.locate(TEXT, 0, 220.0, 666.0);
-            c.show(TEXT, 0);
+            c.show_text(EffectText::Line, 220.0, 666.0, 250);
         }
         // change text: the text object (`mEffectComboBoxes[1]`), clear or add a line (`mRadioButtons[0..2]`), the line
         (1, EE_SCREENS_SEET_STORE) => {
@@ -106,7 +103,7 @@ fn media<H: SeplHost + ?Sized>(c: &mut Fx<H>, k: u32, slot: u32) {
             let clear = c.checked(RADIO, 0);
             c.e().mIsClearText = clear;
             if !clear {
-                let text = c.get_text(TEXT, 0);
+                let text = c.edit_text(EffectText::Line);
                 c.set_effect_text(EE_SCREENS_SEET_S_DESCRIPTION, &text);
             }
         }
@@ -116,7 +113,7 @@ fn media<H: SeplHost + ?Sized>(c: &mut Fx<H>, k: u32, slot: u32) {
             c.hide(RADIO, 0);
             c.hide(RADIO, 1);
             c.hide(LABEL, 3);
-            c.hide(TEXT, 0);
+            c.hide_text(EffectText::Line);
             c.event_null(RADIO, 0, T_CHECKED);
             c.event_null(RADIO, 1, T_CHECKED);
         }
@@ -125,11 +122,11 @@ fn media<H: SeplHost + ?Sized>(c: &mut Fx<H>, k: u32, slot: u32) {
             c.select_silent(ECOMBO, 1, object as u32);
             if clear {
                 c.check(0);
-                c.hide(TEXT, 0);
+                c.hide_text(EffectText::Line);
             } else {
                 c.check(1);
                 let text = c.effect_text(EE_SCREENS_SEET_S_DESCRIPTION);
-                c.text(TEXT, 0, &text);
+                c.set_edit_text(EffectText::Line, &text);
             }
         }
         (1, EE_SCREENS_SEET_SHOW) => {
@@ -156,10 +153,7 @@ fn media<H: SeplHost + ?Sized>(c: &mut Fx<H>, k: u32, slot: u32) {
             let (x, y) = (c.left(ECOMBO, 1), c.bottom(ECOMBO, 1) + 5.0);
             label(c, 3, IDS_DESCRIPTION_76A8, x, y, 150.0, 20.0);
             let x = c.left(RADIO, 0);
-            c.width(TEXT, 0, 0xfa);
-            c.text(TEXT, 0, b"");
-            c.locate(TEXT, 0, x, y);
-            c.show(TEXT, 0);
+            c.show_text(EffectText::Line, x, y, 250);
         }
         // send dialogue (`EESETSETMediaSendDialog`)
         (2, EE_SCREENS_SEET_STORE) => {
@@ -170,9 +164,9 @@ fn media<H: SeplHost + ?Sized>(c: &mut Fx<H>, k: u32, slot: u32) {
             c.e().mMessagePlayer = p as u32;
             let d = c.amount().value();
             c.e().mDuration = d as u32;
-            let message = c.get_all_text(EDIT2, 1);
+            let message = c.edit_text(EffectText::Dialogue);
             c.set_effect_text(EE_SCREENS_SEET_S_MESSAGE, &message);
-            let file = c.get_text(TEXT, 0);
+            let file = c.edit_text(EffectText::Line);
             c.set_effect_text(EE_SCREENS_SEET_S_FILE_NAME, &file);
             let v = c.slider(0);
             c.e().mIntValue1 = v.wrapping_sub(1) as i32;
@@ -183,8 +177,8 @@ fn media<H: SeplHost + ?Sized>(c: &mut Fx<H>, k: u32, slot: u32) {
             c.hide(LABEL, 3);
             c.hide_amount();
             c.hide(LABEL, 4);
-            c.hide(EDIT2, 1);
-            c.hide(TEXT, 0);
+            c.hide_text(EffectText::Dialogue);
+            c.hide_text(EffectText::Line);
             c.hide(LABEL, 5);
             c.hide(LABEL, 6);
             c.hide(SCEN, 1);
@@ -198,10 +192,10 @@ fn media<H: SeplHost + ?Sized>(c: &mut Fx<H>, k: u32, slot: u32) {
             c.set_player_silent(0, p as u32);
             c.set_amount(d as i32);
             let message = c.effect_text(EE_SCREENS_SEET_S_MESSAGE);
-            c.text(EDIT2, 1, &message);
+            c.set_edit_text(EffectText::Dialogue, &message);
             c.select_silent(SCEN, 1, o as u32);
             let file = c.effect_text(EE_SCREENS_SEET_S_FILE_NAME);
-            c.text(TEXT, 0, &file);
+            c.set_edit_text(EffectText::Line, &file);
             c.set_slider_if(0, v.wrapping_add(1) as i32);
             show_camera_scroll_speed(c);
         }
@@ -216,16 +210,11 @@ fn media<H: SeplHost + ?Sized>(c: &mut Fx<H>, k: u32, slot: u32) {
             c.text(LABEL, 5, &text);
             c.show(LABEL, 5);
             let y = c.bottom(LABEL, 5) + 2.0;
-            c.width(TEXT, 0, 0xaf);
-            c.text(TEXT, 0, b"");
-            c.locate(TEXT, 0, 220.0, y);
-            c.show(TEXT, 0);
+            c.show_text(EffectText::Line, 220.0, y, 175);
             let x = c.right(PLAYER, 0) + 10.0;
             label(c, 4, IDS_MESSAGE, x, 616.0, 225.0, 20.0);
             let y = c.bottom(LABEL, 4) + 3.0;
-            c.locate(EDIT2, 1, x, y);
-            c.text(EDIT2, 1, b"");
-            c.show(EDIT2, 1);
+            c.show_text(EffectText::Dialogue, x, y, 225);
             let x = c.right(LABEL, 4) + 5.0;
             label(c, 7, IDS_CAMERA_SCROLL_SPEED, x, 616.0, 160.0, 20.0);
             let (x, y) = (c.left(LABEL, 7), c.bottom(LABEL, 7) + 1.0);
@@ -268,7 +257,7 @@ fn media<H: SeplHost + ?Sized>(c: &mut Fx<H>, k: u32, slot: u32) {
             c.e().mMessagePlayer = p as u32;
             let d = c.amount().value();
             c.e().mDuration = d as u32;
-            let message = c.get_all_text(EDIT2, 0);
+            let message = c.edit_text(EffectText::Message);
             c.set_effect_text(EE_SCREENS_SEET_S_MESSAGE, &message);
         }
         (3, EE_SCREENS_SEET_HIDE) => {
@@ -277,14 +266,14 @@ fn media<H: SeplHost + ?Sized>(c: &mut Fx<H>, k: u32, slot: u32) {
             c.hide(LABEL, 3);
             c.hide_amount();
             c.hide(LABEL, 4);
-            c.hide(EDIT2, 0);
+            c.hide_text(EffectText::Message);
         }
         (3, EE_SCREENS_SEET_LOAD) => {
             let (p, d) = (c.e().mMessagePlayer, c.e().mDuration);
             c.set_player_silent(0, p as u32);
             c.set_amount(d as i32);
             let message = c.effect_text(EE_SCREENS_SEET_S_MESSAGE);
-            c.text(EDIT2, 0, &message);
+            c.set_edit_text(EffectText::Message, &message);
         }
         (3, EE_SCREENS_SEET_SHOW) => {
             label(c, 2, IDS_SE_PLAYER, 220.0, 616.0, 175.0, 20.0);
@@ -300,9 +289,7 @@ fn media<H: SeplHost + ?Sized>(c: &mut Fx<H>, k: u32, slot: u32) {
             let x = c.right(PLAYER, 0) + 10.0;
             label(c, 4, IDS_MESSAGE, x, 616.0, 250.0, 20.0);
             let y = c.bottom(LABEL, 4) + 3.0;
-            c.text(EDIT2, 0, b"");
-            c.locate(EDIT2, 0, x, y);
-            c.show(EDIT2, 0);
+            c.show_text(EffectText::Message, x, y, 250);
         }
         _ => {}
     }

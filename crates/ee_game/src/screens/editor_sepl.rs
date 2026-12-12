@@ -201,12 +201,11 @@ pub fn compose(x: &mut Sepx, op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [
 /// `SeplFont(i0)->GetHeight()`.
 pub const EE_SCREENS_SEPX_FONT_HEIGHT: u32 = 120;
 /// The controls by kind (their handle answered), each with the record's font, text, numbers and the rectangle f:
-/// a label, an edit box, a combo box, a check box, a slider, the unit
+/// a label, a combo box, a check box, a slider, the unit
 /// types radio, the tech list, a radio, the
 /// trigger screens' combo boxes (a shell of kind i0, the scenario's with its
 /// arguments, the plain one), a text button, the unit lists (plain, effect, object, the unit tab's).
 pub const EE_SCREENS_SEPX_MAKE_LABEL: u32 = 121;
-pub const EE_SCREENS_SEPX_MAKE_EDIT: u32 = 122;
 pub const EE_SCREENS_SEPX_MAKE_COMBO: u32 = 123;
 pub const EE_SCREENS_SEPX_MAKE_CHECK: u32 = 126;
 pub const EE_SCREENS_SEPX_MAKE_SLIDER: u32 = 127;
@@ -217,8 +216,8 @@ pub const EE_SCREENS_SEPX_MAKE_PLAIN_COMBO: u32 = 141;
 pub const EE_SCREENS_SEPX_MAKE_BUTTON: u32 = 142;
 pub const EE_SCREENS_SEPX_MAKE_LIST_EFFECT: u32 = 145;
 /// The made control p2: `SetAlignment(i0)`, `SetBgOpacity(f0)`, its text label's `SetBgOpacity(f0)` (a radio),
-/// `SeplColor(its GEText, i0)` by class (a label, an edit box, a combo box, a list, a button, a check box's, a
-/// radio's, a tri-state's label), the edit box's `SetText(the record's text)`, a combo box's `SetTextBoxBgOpacity(f0)`,
+/// `SeplColor(its GEText, i0)` by class (a label, a combo box, a list, a button, a check box's, a
+/// radio's, a tri-state's label), a combo box's `SetTextBoxBgOpacity(f0)`,
 /// `SetListBoxSelectedBgColor(blue)`, `SetCurrentSelection(i0)`, `SetListBoxAlwaysDirty(true)`, a slider's
 /// `SetPageSize(i0)`, `SetRange(i0, i1)`, `SetCurrentRangeValue(i0)`, a list's `SetScrollBarBgOpacity(f0)`, its selected
 /// background blue, a button's `SetText(the record's text, its font)`, `SetDisplayMode(hidden)`, the form's
@@ -227,13 +226,11 @@ pub const EE_SCREENS_SEPX_ALIGN: u32 = 150;
 pub const EE_SCREENS_SEPX_BG: u32 = 151;
 pub const EE_SCREENS_SEPX_RADIO_LABEL_BG: u32 = 152;
 pub const EE_SCREENS_SEPX_COLOR_LABEL: u32 = 153;
-pub const EE_SCREENS_SEPX_COLOR_EDIT: u32 = 154;
 pub const EE_SCREENS_SEPX_COLOR_COMBO: u32 = 155;
 pub const EE_SCREENS_SEPX_COLOR_LIST: u32 = 156;
 pub const EE_SCREENS_SEPX_COLOR_BUTTON: u32 = 157;
 pub const EE_SCREENS_SEPX_COLOR_CHECK: u32 = 158;
 pub const EE_SCREENS_SEPX_COLOR_RADIO: u32 = 159;
-pub const EE_SCREENS_SEPX_EDIT_TEXT: u32 = 161;
 pub const EE_SCREENS_SEPX_COMBO_TEXT_BG: u32 = 162;
 pub const EE_SCREENS_SEPX_COMBO_SELECT_BLUE: u32 = 163;
 pub const EE_SCREENS_SEPX_COMBO_SELECT: u32 = 164;
@@ -299,19 +296,6 @@ unsafe fn make(x: &mut Sepx, p: [usize; 3]) -> i32 {
             }
             if colored {
                 set(x, h, EE_SCREENS_SEPX_COLOR_LABEL, [flags, 0, 0, 0], 0.0);
-            }
-            h
-        }
-        EE_SCREENS_SEPL_EDIT => {
-            let h = made(x, EE_SCREENS_SEPX_MAKE_EDIT, rect, [0; 4]);
-            if c.bg >= 0.0 {
-                set(x, h, EE_SCREENS_SEPX_BG, [0; 4], c.bg);
-            }
-            if c.text != EE_SCREENS_SEPL_TEXT_NONE {
-                set(x, h, EE_SCREENS_SEPX_EDIT_TEXT, [0; 4], 0.0);
-            }
-            if colored {
-                set(x, h, EE_SCREENS_SEPX_COLOR_EDIT, [flags, 0, 0, 0], 0.0);
             }
             h
         }

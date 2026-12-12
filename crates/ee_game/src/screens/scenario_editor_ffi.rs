@@ -7,6 +7,13 @@ use crate::screens::scenario_editor::SeHost;
 struct Editor<'a>(&'a mut Form);
 
 impl SeHost for Editor<'_> {
+    fn show_effect_line(&mut self, visible: bool) {
+        use crate::screens::editor_tscreen::EffectText;
+        crate::screens::editor_form_ffi::update_model(self.0 .0 as usize, |m| {
+            m.trigger_draft.effect_text[EffectText::Line as usize].visible = visible;
+        });
+    }
+
     fn select_elevation_tool(&mut self) {
         let id = self.call(crate::screens::scenario_editor::EE_SCREENS_SE_OP_ENTITY_ID, 0, 0);
         if let Some(tool) = crate::screens::editor_elevation::ElevationTool::from_radio(id) {

@@ -43,8 +43,7 @@ pub const EE_SCREENS_SEETX_LIST_GETEXT: u32 = 6;
 /// The GEText p0's `SetFgColor(the editor's yellow)`, `SetIsTransparent(true)`.
 pub const EE_SCREENS_SEETX_YELLOW: u32 = 7;
 pub const EE_SCREENS_SEETX_TRANSPARENT: u32 = 8;
-/// The edit box's, the combo box's, the combo box's list's GEText `SetFont(gU531930)`.
-pub const EE_SCREENS_SEETX_EDIT_FONT_530: u32 = 9;
+/// The combo box’s GEText `SetFont(gU531930)`.
 pub const EE_SCREENS_SEETX_COMBO_FONT_530: u32 = 10;
 /// The kept names i0 (0: the NAMES op's, 1: the sequences'): cleared, `GetNames(i1)` into them, their count, name
 /// i1 (a text), p0's `AppendStringArray` of them.
@@ -579,14 +578,8 @@ pub fn seet(x: &mut Trgx, condition: bool, op: u32, p: [usize; 3], i: &mut [i32;
             0
         }
         EE_SCREENS_SEET_OP_FONT_530 => {
-            let ua = a as u32;
-            let edit = if matches!(ua, EE_SCREENS_SEET_A_EDIT2 | EE_SCREENS_SEET_A_TEXT) { at(x, ua, k) } else { 0 };
-            if edit != 0 {
-                st(x, EE_SCREENS_SEETX_EDIT_FONT_530, [edit, 0, 0], [0; 4]);
-            } else {
-                let combo = combo_at(x, p[0], condition, ua, k);
-                st(x, EE_SCREENS_SEETX_COMBO_FONT_530, [combo, 0, 0], [0; 4]);
-            }
+            let combo = combo_at(x, p[0], condition, a as u32, k);
+            st(x, EE_SCREENS_SEETX_COMBO_FONT_530, [combo, 0, 0], [0; 4]);
             0
         }
         EE_SCREENS_SEET_OP_FILL_NAMES => {

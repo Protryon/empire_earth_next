@@ -217,6 +217,10 @@ pub trait SeHost {
         elevation_tool(self);
     }
 
+    fn show_effect_line(&mut self, visible: bool) {
+        self.call(EE_SCREENS_SE_OP_SHOW, SE_TEXT_EDIT_BOX, visible as u32);
+    }
+
     fn call(&mut self, op: u32, a: u32, b: u32) -> u32;
     /// A text (`EE_SCREENS_SE_TEXT_*`).
     #[cfg(test)]
@@ -339,7 +343,7 @@ pub fn dispatch(h: &mut dyn SeHost, event: u32) -> Option<i32> {
         EE_SCREENS_SE_CLEAR_ADD_LINE => {
             // the text box and its label hidden for the clear radio, shown for the add-line one
             let mode = if h.call(EE_SCREENS_SE_OP_ENTITY_ID, 0, 0) == SE_AREA_RADIO { SE_HIDDEN } else { SE_SHOWN };
-            h.call(EE_SCREENS_SE_OP_SHOW, SE_TEXT_EDIT_BOX, mode);
+            h.show_effect_line(mode == SE_SHOWN);
             h.call(EE_SCREENS_SE_OP_SHOW, SE_PLACE_LABEL, mode);
         }
         EE_SCREENS_SE_PLACE => {

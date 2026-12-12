@@ -114,10 +114,6 @@ pub(crate) fn sepx(op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [f32; 4]) -
         }
         EE_SCREENS_SEPX_PENDING_CLEAR => PENDING.with(|l| l.borrow_mut().clear()),
         EE_SCREENS_SEPX_PENDING_PUSH => PENDING.with(|l| l.borrow_mut().push(text_in())),
-        EE_SCREENS_SEPX_EDIT_TEXT => {
-            let t = TEXT.with(|t| t.borrow().clone());
-            crate::screens::editor_direct::edit_set_text(p[2] as Cpp, &t);
-        }
         EE_SCREENS_SEPX_BUTTON_TEXT => {
             // SAFETY: the maker's live record p0
             let c = unsafe { *(p[0] as *const EeScreensSeplCtl) };
@@ -165,9 +161,6 @@ fn set(op: u32, p: [usize; 3], i: &[i32; 4], f: &[f32; 4]) -> Option<i32> {
         EE_SCREENS_SEPX_BG => bg(h),
         EE_SCREENS_SEPX_RADIO_LABEL_BG => bg(label()),
         EE_SCREENS_SEPX_COLOR_LABEL => sepl_color(label_text(h), i[0]),
-        EE_SCREENS_SEPX_COLOR_EDIT => {
-            sepl_color(direct::edit_call(h, ee_ui::editobj::EeUiEditCall::Text, 0, 0).unwrap_or(0), i[0])
-        }
         EE_SCREENS_SEPX_COLOR_COMBO => sepl_color(direct::combo_ge_text(h) as isize, i[0]),
         EE_SCREENS_SEPX_COLOR_BUTTON => sepl_color(direct::button_call(h, B::Text, 0, 0).unwrap_or(0), i[0]),
         EE_SCREENS_SEPX_COLOR_CHECK | EE_SCREENS_SEPX_COLOR_RADIO => sepl_color(label_text(label()), i[0]),
@@ -238,11 +231,6 @@ fn make(op: u32, p: [usize; 3], i: &[i32; 4], f: &[f32; 4]) -> Option<usize> {
             let mut m = m(c.extra[0] as u32);
             m.style = 0;
             toolkit(K::TextLabel, &m, Some(&text))
-        }
-        EE_SCREENS_SEPX_MAKE_EDIT => {
-            let mut m = m(2);
-            (m.max_chars, m.flag_a, m.flag_b, m.flag_c) = (c.extra[0] as i32, c.extra[1] != 0, c.extra[2] != 0, false);
-            toolkit(K::EditBox, &m, None)
         }
         EE_SCREENS_SEPX_MAKE_COMBO => shell(EE_SCREENS_SHELL_COMBO, 0, &[], &combo(2, 400, 0), b"", &[]),
         EE_SCREENS_SEPX_MAKE_CHECK => toolkit(K::CheckBox, &m(0), Some(&text)),

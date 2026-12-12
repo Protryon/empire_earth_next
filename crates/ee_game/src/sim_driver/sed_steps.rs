@@ -836,11 +836,12 @@ pub fn step(w: &[String]) -> Step {
             }
         }),
         "ectl" => Box::new(|_: &mut Vec<String>| {
-            // ectl edit|edit2|text|edit48 INDEX TEXT | player|scen|ecombo INDEX LINE: an effect control's text typed
+            // ectl edit|edit2|text INDEX TEXT | player|scen|ecombo INDEX LINE: an effect control's text typed
             // ('_' a space) or its line set (the player picker's player, a scenario or effect combo box's line;
             // no event: the next Store reads them)
             let t = x::effect_controls();
             let i = l(2) as usize;
+            #[cfg(not(test))]
             let text = spaced(w.get(3));
             match w1 {
                 "edit" =>
@@ -853,14 +854,22 @@ pub fn step(w: &[String]) -> Step {
                         });
                     }
                 }
-                "edit2" | "text" | "edit48" => {
-                    let b = match w1 {
-                        "edit2" => t.edits2[i],
-                        "text" => t.text_edit,
-                        _ => t.edit48,
-                    };
-                    hs(O::EditSetText, b, &text);
+                "edit2" | "text" => {
+                    #[cfg(not(test))]
+                    {
+                        use crate::screens::editor_tscreen::EffectText;
+                        let field = match (w1, i) {
+                            ("edit2", 0) => EffectText::Message,
+                            ("edit2", 1) => EffectText::Dialogue,
+                            ("text", _) => EffectText::Line,
+                            _ => return,
+                        };
+                        crate::screens::editor_form_ffi::update_model(x::editor(), |m| {
+                            m.trigger_draft.effect_text[field as usize].text = field.edit(&text).as_bytes().into();
+                        });
+                    }
                 }
+                "edit48" => {} // The unused fourth editor had no store operation.
                 "player" => {
                     x::shell_op(t.players[i], EE_SCREENS_SKOP_SET_SELECTED_PLAYER, l(3) as u32 as i64, 0);
                 }
@@ -877,6 +886,7 @@ pub fn step(w: &[String]) -> Step {
             // space) or its line set (no event: the next Store reads them)
             #[cfg(not(test))]
             let i = l(2) as usize;
+            #[cfg(not(test))]
             #[cfg(not(test))]
             let text = spaced(w.get(3));
             match w1 {
@@ -1472,6 +1482,18 @@ pub fn step(w: &[String]) -> Step {
             if let Some(field) = x::player_row_id(w1).and_then(crate::screens::editor_players::PlayerResource::by_id) {
                 crate::screens::editor_form_ffi::update_model(x::editor(), |m| {
                     field.edit(&mut m.player_resources, text)
+                });
+                return;
+            }
+            #[cfg(not(test))]
+            if let Some(field) = crate::screens::editor_tscreen::EffectText::from_id(match w1 {
+                "%203" => 0x97e,
+                "%204" => 0x97f,
+                "%205" => 0x983,
+                _ => strtoul_0(w1),
+            }) {
+                crate::screens::editor_form_ffi::update_model(x::editor(), |m| {
+                    m.trigger_draft.effect_text[field as usize].text = field.edit(text).as_bytes().into();
                 });
                 return;
             }

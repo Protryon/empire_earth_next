@@ -127,7 +127,6 @@ pub fn needs_prestep(op: u32) -> bool {
         EE_SCREENS_SEPX_MAKE_LABEL
             | EE_SCREENS_SEPX_MAKE_CHECK
             | EE_SCREENS_SEPX_MAKE_RADIO
-            | EE_SCREENS_SEPX_EDIT_TEXT
             | EE_SCREENS_SEPX_BUTTON_TEXT
             | EE_SCREENS_SEPX_MAKE_SHELL_COMBO
             | EE_SCREENS_SEPX_MAKE_SCENARIO_COMBO

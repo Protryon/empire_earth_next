@@ -970,9 +970,6 @@ fn read_detail_controls(form: Cpp, sub: editor_triggers::TriggerSubScreen) -> Ve
             for id in [0x992, 0x993, 0x994, 0x997, 0x998, 0x999, 0x99a, 0x99b, 0x99c, 0x99d, 0x99e, 0x99f, 0x9a0] {
                 push(id, K::Combo, false);
             }
-            for id in [0x97e, 0x97f, 0x983, 0x9ab] {
-                push(id, K::Edit, false);
-            }
             for id in 0x988..=0x98d {
                 push(id, K::Radio, false);
             }
@@ -1045,6 +1042,11 @@ pub(crate) fn dispatch_editor_triggers_action(form: Cpp, action: editor_triggers
                 if let Some(field) = m.trigger_draft.effect_checks.get_mut(index) {
                     field.checked = value;
                 }
+            });
+        }
+        editor_triggers::Action::SetEffectText(field, text) => {
+            crate::screens::editor_form_ffi::update_model(form as usize, |m| {
+                m.trigger_draft.effect_text[field as usize].text = text.as_bytes().into()
             });
         }
         editor_triggers::Action::SetEffectAmount(text) => {

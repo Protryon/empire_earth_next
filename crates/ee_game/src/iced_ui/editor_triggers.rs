@@ -48,6 +48,7 @@ use crate::screens::editor_trigger::{
     EE_SCREENS_SETR_SECOND_CONDITION_OPERATOR, EE_SCREENS_SETR_SECOND_EFFECT_OPERATOR,
 };
 use crate::screens::editor_tscreen::ConditionPlayer;
+use crate::screens::editor_tscreen::EffectText;
 use crate::screens::scenario_editor::{
     EE_SCREENS_SE_ALPHA_SORT, EE_SCREENS_SE_CENTER_CAMERA_ON_AREA, EE_SCREENS_SE_CHANGE_EFFECT_ACTION,
     EE_SCREENS_SE_CLEAR_ADD_LINE, EE_SCREENS_SE_DEC_PRIORITY, EE_SCREENS_SE_DELETE_ENTRY,
@@ -106,7 +107,6 @@ pub const CTL_CONDITION_SCEN_COMBO: u32 = 0x936;
 pub const CTL_CONDITION_HOUR_SLIDER: u32 = 0x942;
 pub const CTL_EFFECT_TYPE_COMBO: u32 = 0x961;
 pub const CTL_EFFECT_NUM_EDIT: u32 = 0x979;
-pub const CTL_EFFECT_TEXT_EDIT: u32 = 0x983;
 pub const CTL_EFFECT_AREA_RADIO: u32 = 0x988;
 pub const CTL_EFFECT_OBJECT_RADIO: u32 = 0x989;
 pub const CTL_EFFECT_PLAYER_COMBO: u32 = 0x992;
@@ -1000,6 +1000,22 @@ impl Snapshot {
                     thumb: None,
                 });
             }
+            for field in EffectText::ALL {
+                let edit = &draft.effect_text[field as usize];
+                if edit.visible {
+                    detail_controls.push(DetailControl {
+                        id: field.id(),
+                        kind: DetailControlKind::Edit,
+                        rect: edit.rect.map(|v| v as f32),
+                        text: String::from_utf8_lossy(&edit.text).into_owned(),
+                        checked: false,
+                        centered: false,
+                        lines: Vec::new(),
+                        selected: None,
+                        thumb: None,
+                    });
+                }
+            }
         }
         let effect_props = read_effect_props(host, effect_type, &draft);
 
@@ -1701,7 +1717,14 @@ fn read_effect_props(
             PropertyRow {
                 id: 1,
                 label: tr(host, IDS_MESSAGE),
-                value: PropertyValue::Text(host.label_text(CTL_EFFECT_TEXT_EDIT)),
+                value: PropertyValue::Text(
+                    draft
+                        .effect_text
+                        .iter()
+                        .find(|field| field.visible)
+                        .map(|field| String::from_utf8_lossy(&field.text).into_owned())
+                        .unwrap_or_default(),
+                ),
             },
             PropertyRow {
                 id: 2,
@@ -1849,6 +1872,7 @@ pub enum Action {
     SetObjectNumber(ObjectNumber, String),
     SetConditionChat(String),
     SetConditionNumber(usize, String),
+    SetEffectText(EffectText, String),
     SetEffectAmount(String),
     SetEffectCheck(usize, bool),
     CompareConditionPlayer(bool),
@@ -2407,6 +2431,10 @@ impl EditorTriggersScreen {
                     }
                     _ => match self.snapshot.detail_controls.iter_mut().find(|d| d.id == control) {
                         Some(dc) if dc.kind == DetailControlKind::Edit => {
+                            if let Some(field) = EffectText::from_id(control) {
+                                dc.text = field.edit(&text).to_owned();
+                                return vec![Action::SetEffectText(field, dc.text.clone())];
+                            }
                             if control == CTL_EFFECT_NUM_EDIT {
                                 dc.text = crate::screens::editor_tscreen::TriggerDraft::number_text(&text);
                                 return vec![Action::SetEffectAmount(dc.text.clone())];
@@ -3164,6 +3192,9 @@ impl EditorTriggersScreen {
                         },
                     );
                     let key = match control {
+                        0x97e => Some("et_effect_message"),
+                        0x97f => Some("et_effect_dialogue"),
+                        0x983 => Some("et_effect_text"),
                         CTL_CONDITION_CHAT_EDIT => Some("et_condition_chat_edit"),
                         CTL_CONDITION_NUM_EDIT => Some("et_condition_number"),
                         CTL_CONDITION_NUM_EDIT_1 => Some("et_condition_max"),

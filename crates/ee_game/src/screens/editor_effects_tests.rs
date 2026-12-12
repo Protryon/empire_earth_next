@@ -64,7 +64,7 @@ impl SeplHost for Mock {
                 }
                 0
             }
-            EE_SCREENS_SEET_OP_GET_TEXT | EE_SCREENS_SEET_OP_GET_ALL_TEXT => {
+            EE_SCREENS_SEET_OP_GET_TEXT => {
                 let t = self.texts.get(&key).cloned().unwrap_or_default();
                 write(p[2], i[3], &t)
             }
@@ -320,4 +320,31 @@ fn ambient_weather_uses_the_draft_through_store_hide_and_load() {
     m.model.lock().trigger_draft.effect_checks[0].checked = false;
     run(&mut m, &mut e, |c| types.call(c, 5, EE_SCREENS_SEET_LOAD));
     assert!(m.model.lock().trigger_draft.effect_checks[0].checked);
+}
+
+#[test]
+fn media_dialogue_and_message_keep_independent_multiline_drafts() {
+    let (mut m, mut e) = (Mock::default(), EeScenarioEffectFields { mMediaAction: 2, ..Default::default() });
+    let media = crate::screens::editor_effects_more::MediaTypes::default();
+    m.effect_texts.insert(EE_SCREENS_SEET_S_MESSAGE, b"first\nsecond".to_vec());
+    m.effect_texts.insert(EE_SCREENS_SEET_S_FILE_NAME, b"voice.wav".to_vec());
+    run(&mut m, &mut e, |c| {
+        media.call(c, EE_SCREENS_SEET_LOAD);
+        assert_eq!(&*c.edit_text(EffectText::Dialogue), b"first\nsecond");
+        assert_eq!(&*c.edit_text(EffectText::Line), b"voice.wav");
+        c.set_edit_text(EffectText::Dialogue, b"one\ntwo\nthree");
+        media.call(c, EE_SCREENS_SEET_STORE);
+    });
+    assert_eq!(m.effect_texts[&EE_SCREENS_SEET_S_MESSAGE], b"one\ntwo\nthree");
+    assert_eq!(m.effect_texts[&EE_SCREENS_SEET_S_FILE_NAME], b"voice.wav");
+    assert!(m.model.lock().trigger_draft.effect_text.iter().all(|field| !field.visible));
+    e.mMediaAction = 3;
+    run(&mut m, &mut e, |c| {
+        media.call(c, EE_SCREENS_SEET_LOAD);
+        assert_eq!(&*c.edit_text(EffectText::Message), b"one\ntwo\nthree");
+        c.set_edit_text(EffectText::Message, b"chat");
+        assert_eq!(&*c.edit_text(EffectText::Dialogue), b"one\ntwo\nthree");
+        media.call(c, EE_SCREENS_SEET_STORE);
+    });
+    assert_eq!(m.effect_texts[&EE_SCREENS_SEET_S_MESSAGE], b"chat");
 }
