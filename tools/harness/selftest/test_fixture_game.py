@@ -3,7 +3,6 @@
 import sys
 import unittest
 from pathlib import Path
-from types import SimpleNamespace
 from unittest.mock import Mock, patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
@@ -37,10 +36,9 @@ class FixtureRoutes(unittest.TestCase):
         g = game(state(form, command=7), state(form, command=7))
         g.state.return_value = dict(state(form, 'et_chk_hide_ui'), window=(1280, 960))
         g.pointer_at = (900, 420)
-        with patch.object(fg, 'iced_switches', return_value={'editor_triggers'}), \
-                patch.object(fg, 'iced_listing', return_value={4: dict(key='et_chk_hide_ui')}), \
+        with patch.object(fg, 'iced_listing', return_value={4: dict(key='et_chk_hide_ui')}), \
                 patch.object(fg, 'editor_step', return_value=['hidden=1']), patch.object(fg.time, 'sleep'):
-            fg.editor_toggle_hide_ui(g, None, {}, form, 'editor-hidden-ui on')
+            fg.editor_toggle_hide_ui(g, {}, form, 'editor-hidden-ui on')
         self.assertEqual([c.args[0] for c in g.command.call_args_list], [f'iclick {form} 4', f'pointer {form} 640 480 0'])
 
     def test_main_menu_uses_key_after_stale_listing(self):
@@ -78,8 +76,16 @@ class FixtureRoutes(unittest.TestCase):
         self.assertNotEqual(fg.modal_dialog_view(raw + 'iced 1 no\n'), 'modal_dialog:question')
         self.assertEqual(fg.modal_dialog_view(raw + 'iced 1 no\niced 2 ok\n'), 'modal_dialog:question')
 
-    def test_map_popup_needs_an_iced_probe_but_editor_can_use_toolkit(self):
-        self.assertEqual(fg.editor_combo_view('comboopen 2'), 'combo_open')
+    def test_observer_summary_requires_chat_input_and_no_recipient_probes(self):
+        raw = 'chat_input observer 1 radios 0\n'
+        self.assertEqual(fg.chat_input_view(raw), 'none')
+        self.assertEqual(fg.chat_input_view(raw + 'iced 0 chat_input'), 'chat_input:observer')
+        self.assertNotEqual(fg.chat_input_view(raw + 'iced 0 chat_input\niced 1 ally'), 'chat_input:observer')
+
+    def test_map_and_editor_popups_require_live_probes(self):
+        self.assertEqual(fg.editor_combo_view('comboopen 2'), 'none')
+        self.assertEqual(fg.editor_combo_view('iced 1 esub_players_end_epoch'), 'combo_closed')
+        self.assertEqual(fg.editor_combo_view('iced 1 esub_players_end_epoch\niced 4 combo_popup'), 'combo_open')
         self.assertEqual(fg.combo_open_view('comboopen 2'), 'none')
         self.assertEqual(fg.combo_open_view('iced 2 map_size'), 'combo_closed')
         self.assertEqual(fg.combo_open_view('iced 2 map_size\niced 4 combo_popup'), 'combo_open')
@@ -104,9 +110,38 @@ class FixtureRoutes(unittest.TestCase):
         clicks = [c.args for c in pointer.call_args_list if c.args[-1] == 'lclick']
         self.assertEqual(clicks, [(g, fg.GAME, 0.44, 0.47, 'lclick')])
 
-    def test_stale_hud_flag_still_uses_iced_buttons(self):
-        a = SimpleNamespace(config=['ui_iced.hud=false'])
-        self.assertIn('hud', fg.iced_switches(a))
+    def test_editor_tab_records_the_visible_subscreen_button(self):
+        form = fg.EDITOR_FORMS[0]
+        g = game(state(form, 'esub_tab_map'), dict(state(form, command=7), editor_tab=0))
+        g.pointer_at = None
+        coverage = {}
+        with patch.object(fg.time, 'sleep'):
+            fg.editor_tab(g, coverage, form, 0, ('se_tab_map', 'esub_tab_map'), 'Map')
+        g.command.assert_called_once_with(f'iclick {form} 0')
+        self.assertEqual(coverage['editor']['clicked'], ['esub_tab_map'])
+
+    def test_missing_editor_actions_never_fall_back_to_scripted_events(self):
+        form = fg.EDITOR_FORMS[0]
+        with patch.object(fg, 'iced_listing', return_value={}), patch.object(fg, 'editor_step') as step:
+            for action, args in ((fg.editor_tab, (2, ('se_tab_terrain',))),
+                                 (fg.editor_trigger_sub, (3, 'et_tab_objects')),
+                                 (fg.editor_trigger_new_entry, ()),
+                                 (fg.editor_players_page, (1, 'esub_players_diplomacy')),
+                                 (fg.editor_toggle_hide_ui, ())):
+                g = game()
+                with self.subTest(action=action.__name__), self.assertRaisesRegex(RuntimeError, 'no iced widget'):
+                    action(g, {}, form, *args, 'missing')
+                g.command.assert_not_called()
+            step.assert_not_called()
+
+    def test_editor_click_missing_a_widget_does_not_hit_the_world(self):
+        form = fg.EDITOR_FORMS[0]
+        g = game(state(form, command=7))
+        with self.assertRaisesRegex(RuntimeError, 'no editor widget'):
+            fg.pclick(g, form, 22, 35, 'empty')
+        g.command.assert_called_once_with(f'pointer {form} 22 35 0')
+
+    def test_hud_uses_iced_buttons(self):
         g = game(state(fg.GAME, 'hud_options'), state(fg.PAUSE, command=7))
         fg.press(g, {}, fg.GAME, 'hud_options', (fg.PAUSE,), 'pause')
         g.command.assert_called_once_with(f'iclick {fg.GAME} 0')

@@ -32,6 +32,8 @@ pub(crate) struct NavEntry {
     // A question can refer to this push without keeping the screen alive.
     instance: Arc<()>,
     pub(super) modal: Option<Box<Modal>>,
+    /// The lobby's return action arrived while this match summary was still up.
+    pub(super) resume_lobby: bool,
     pub(crate) screen: ScreenId,
     pub(crate) under: Vec<u32>,
     pub(crate) model: Model,
@@ -713,11 +715,27 @@ impl Nav {
         self.prune(toolkit);
         self.entries.push(NavEntry {
             instance: Arc::new(()),
+            resume_lobby: false,
             modal,
             screen,
             under: toolkit.to_vec(),
             model: Model::default(),
         });
+    }
+
+    /// Keep the pending return on this particular summary. A dialog covering it
+    /// must not release the lobby, and pruning it must not affect a future match.
+    pub(super) fn defer_lobby_return(&mut self, toolkit: &[u32]) -> bool {
+        if toolkit.last() != Some(&super::FORM_LAN_LOBBY) {
+            return false;
+        }
+        let Some(summary) =
+            self.entries.iter_mut().rev().find(|e| e.screen == ScreenId::PostGame && e.under == toolkit)
+        else {
+            return false;
+        };
+        summary.resume_lobby = true;
+        true
     }
 
     /// The screens up over `toolkit`, bottom first (none while a toolkit form covers them).

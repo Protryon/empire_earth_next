@@ -69,6 +69,9 @@ fn nth_control_with_id(form: Cpp, id: u32, n: usize) -> Cpp {
 
 #[cfg(not(test))]
 fn read_control_text(form: Cpp, id: u32) -> String {
+    if id == crate::screens::editor_form::HELP_ID {
+        return crate::screens::editor_form_ffi::editor_snapshot().help.text;
+    }
     if id == crate::screens::editor_form::STATUS_ID {
         return crate::screens::editor_form_ffi::editor_snapshot().status.text;
     }
@@ -162,17 +165,41 @@ fn read_slider_value(form: Cpp, id: u32) -> Option<i32> {
     direct::slider_call(ctl, ee_ui::sliderobj::EeUiSliderCall::CurrentRangeValue, 0, 0).map(|v| v as i32)
 }
 
-/// The editor form's help label (0x10), while the form shows it: its rectangle and text.
+/// Fit once when a hover matures. The popup stays at that position until the hover changes.
 #[cfg(not(test))]
 fn read_help_popup(form: Cpp) -> Option<editor_subscreens::help::HelpPopup> {
-    let ctl = control_by_id(form, scenario_editor::CTL_HELP_LABEL);
-    if ctl.is_null() || !direct::with_fields(ctl, |f| f.mDisplayMode == 1).unwrap_or(false) {
-        return None;
+    use crate::iced_ui::toolkit_text::{ControlFont, ToolkitFont};
+    use crate::screens::editor_form_ffi;
+    use ee_base::plat_ui::label_fit::{location_rects, TEXT_LABEL_MARGIN};
+    use ee_ui::UiRect;
+
+    let now = ee_base::plat_core::time::PlatTimeMilliseconds64();
+    let mut active = None;
+    editor_form_ffi::update_model(form as usize, |state| {
+        if state.help.ready(now) {
+            active = Some(state.help.clone());
+        }
+    });
+    let mut help = active?;
+    if !help.visible {
+        let font = ControlFont::global(crate::gamecpp::startup::FONT_U531934);
+        let font = ToolkitFont::new(font.face, font.px, font.bold)?;
+        let (_, text_rect) = location_rects(UiRect::new(0.0, 0.0, 399.0, 399.0), 0, false);
+        let lines = font.wrap(&help.text, text_rect.width());
+        let width = lines.iter().map(|line| font.measure(line)).max()? + TEXT_LABEL_MARGIN as i32;
+        let height = font.line_height() * lines.len() as i32;
+        let at = direct::form(form)?.tooltip_origin(UiRect::new(0.0, 0.0, width as f32, height as f32))?;
+        let (x, y) = (at.x as i32, at.y as i32);
+        editor_form_ffi::update_model(form as usize, |state| {
+            if state.help == help {
+                help.rect = [x, y, x + width, y + height];
+                help.lines = lines;
+                help.visible = true;
+                state.help = help.clone();
+            }
+        });
     }
-    let rect =
-        direct::with_fields(ctl, |f| [f.mRectangle.left, f.mRectangle.top, f.mRectangle.right, f.mRectangle.bottom])?;
-    let rect = rect.map(|v| v.round() as i32);
-    editor_subscreens::help::HelpPopup::new(rect, read_control_text(form, scenario_editor::CTL_HELP_LABEL))
+    help.visible.then(|| editor_subscreens::help::HelpPopup::new(help.rect, help.text))?
 }
 
 /// The address answered by a toolkit call as the control it names (null for 0).
@@ -413,8 +440,26 @@ pub(crate) fn read_scenario_editor_snapshot(form: Cpp) -> scenario_editor::Snaps
 }
 
 #[cfg(not(test))]
+fn dispatch_editor_minimap(input: scenario_editor::EditorMinimapInput) {
+    use crate::screens::editor_form::MINIMAP_BORDER;
+    use crate::screens::mini_map_calls::{hud_target, HudTarget};
+    if crate::gamecpp::globals::get!(gMiniMap).is_null() {
+        return;
+    }
+    match hud_target(&mut crate::screens::game_cpp::Ffi, input.event, input.size_fraction, MINIMAP_BORDER) {
+        Some(HudTarget::Queued(action)) => crate::screens::actions_ffi::post_minimap(action),
+        Some(HudTarget::Flare { x, y }) => {
+            crate::screens::ui14a_direct::mm_send_flare(x, y);
+            crate::screens::uit_direct::mm_pointer_clear();
+        }
+        None => {}
+    }
+}
+
+#[cfg(not(test))]
 pub(crate) fn dispatch_scenario_editor_action(form: Cpp, action: scenario_editor::Action) {
     match action {
+        scenario_editor::Action::Minimap(input) => dispatch_editor_minimap(input),
         scenario_editor::Action::SelectUnitFilter(filter) => {
             crate::screens::editor_form_ffi::select_unit_filter(form as usize, filter);
         }
@@ -528,10 +573,20 @@ impl editor_subscreens::EditorSubscreensHost for LiveScenarioEditorHost {
     }
 
     fn list_lines(&mut self, control: u32) -> Vec<String> {
+        if control == editor_subscreens::CTL_PLAYERS_MAX_COMBO {
+            let players = <Self as scenario_editor::ScenarioEditorHost>::string(
+                self,
+                crate::screens::editor_players::EE_SCREENS_SEPL_IDS_SE_PLAYERS,
+            );
+            return crate::screens::editor_form_ffi::player_counts(self.0 as usize).labels(&players);
+        }
         <Self as scenario_editor::ScenarioEditorHost>::list_lines(self, control)
     }
 
     fn list_selection(&mut self, control: u32) -> Option<usize> {
+        if control == editor_subscreens::CTL_PLAYERS_MAX_COMBO {
+            return crate::screens::editor_form_ffi::player_counts(self.0 as usize).selection();
+        }
         <Self as scenario_editor::ScenarioEditorHost>::list_selection(self, control)
     }
 
@@ -633,6 +688,9 @@ pub(crate) fn read_editor_subscreens_snapshot(form: Cpp) -> editor_subscreens::S
 #[cfg(not(test))]
 pub(crate) fn dispatch_editor_subscreens_action(form: Cpp, action: editor_subscreens::Action) {
     match action {
+        editor_subscreens::Action::MoveTechnology(arrow) => {
+            crate::screens::ui15a_direct::move_technology(form as usize, arrow);
+        }
         editor_subscreens::Action::SelectTechFilter(filter) => {
             crate::screens::editor_form_ffi::select_tech_filter(form as usize, filter);
         }
@@ -655,11 +713,6 @@ pub(crate) fn dispatch_editor_subscreens_action(form: Cpp, action: editor_subscr
                 let ctl = control_by_id(form, control);
                 if !ctl.is_null() {
                     let mut f = [0.0f32; 4];
-                    if (editor_subscreens::CTL_TECH_SELECT_BASE..editor_subscreens::CTL_TECH_SELECT_BASE + 2)
-                        .contains(&control)
-                    {
-                        direct::control_virtual(ctl, ee_ui::obj::EeUiOp::ButtonDown, 0, 0, &mut f);
-                    }
                     // a button's (a check box's, a shell button's) virtual ButtonUp, as a click ends in: the record's
                     // ButtonUp op does not reach a check box's toggle
                     if direct::control_is(ctl, ee_ui::controlobj::EeUiControlKind::Button) {
@@ -687,6 +740,9 @@ pub(crate) fn dispatch_editor_subscreens_action(form: Cpp, action: editor_subscr
             }
         }
         editor_subscreens::Action::CommitComboLine { control, line } => {
+            if control == editor_subscreens::CTL_PLAYERS_MAX_COMBO {
+                return crate::screens::ui15a_direct::choose_player_count(line as usize);
+            }
             let ctl = control_by_id(form, control);
             if !ctl.is_null() {
                 direct::combo_call(ctl, ee_ui::comboobj::EeUiComboCall::CommitLine, line as isize, 0);
@@ -914,7 +970,7 @@ fn read_detail_controls(form: Cpp, sub: editor_triggers::TriggerSubScreen) -> Ve
         Sub::Triggers => {}
         Sub::Objects => {
             push(0x836, K::List, false);
-            for id in [0x841, 0x842, 0x843, 0x847, 0x84f, 0x853, 0x854, 0x859] {
+            for id in [0x842, 0x843, 0x847, 0x854, 0x859] {
                 push(id, K::Combo, false);
             }
         }
@@ -935,6 +991,7 @@ pub(crate) fn read_editor_triggers_snapshot(form: Cpp) -> editor_triggers::Snaps
 #[cfg(not(test))]
 pub(crate) fn dispatch_editor_triggers_action(form: Cpp, action: editor_triggers::Action) {
     match action {
+        editor_triggers::Action::Minimap(input) => dispatch_editor_minimap(input),
         editor_triggers::Action::EditClause(edit) => crate::screens::editor_form_ffi::edit_clause(edit),
         editor_triggers::Action::JumpToEntry(kind, selection) => {
             crate::screens::editor_trigx_ffi::ee_screens_trgx_trigger_jump(kind, selection)
@@ -959,6 +1016,9 @@ pub(crate) fn dispatch_editor_triggers_action(form: Cpp, action: editor_triggers
         }
         editor_triggers::Action::CycleObjectFilter(filter) => {
             crate::screens::editor_tabsx::cycle_object_filter(form as usize, filter)
+        }
+        editor_triggers::Action::SetObjectPlayer(role, line) => {
+            crate::screens::editor_tabsx::select_object_player(form as usize, role, line)
         }
         editor_triggers::Action::SetObjectChoice(choice, line) => {
             crate::screens::editor_form_ffi::update_model(form as usize, |m| choice.select(&mut m.object_fields, line))

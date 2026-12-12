@@ -197,13 +197,6 @@ fn prestep_sets_the_text_and_the_lines() {
     r.run(|x| prestep(x, EE_SCREENS_SEPX_MAKE_LABEL, &c));
     let none = resource_string(EE_SCREENS_SEPX_IDS_NONE).unwrap();
     assert_eq!(r.texts, [(EE_SCREENS_SEPX_SET_TEXT, [none, b" 7"].concat())]);
-    // the max player combo: the counts 2..16
-    let mut r = Rec::default();
-    let c = ctl(EE_SCREENS_SEPL_TEXT_NUMBER, 0, 0, 0);
-    r.run(|x| prestep(x, EE_SCREENS_SEPX_MAKE_MAX_PLAYER, &c));
-    assert_eq!(r.names()[0], EE_SCREENS_SEPX_LINES_CLEAR);
-    assert_eq!(r.texts.len(), 15);
-    assert_eq!((r.texts[0].1.as_slice(), r.texts[14].1.as_slice()), (&b"2"[..], &b"16"[..]));
     // the families and the shown sets
     let mut r = Rec::default();
     r.answer(EE_SCREENS_SEPX_SETS_COUNT, &[2]);

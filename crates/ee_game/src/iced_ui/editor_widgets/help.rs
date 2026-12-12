@@ -1,9 +1,8 @@
-//! The scenario editor's help label (`EEUIFScenarioEditor`'s control 0x10, `editor_sefmx`'s help label): a white
+//! The scenario editor's help label (logical control 0x10): a white
 //! label fitted to the hovered control's help string in `gU531934`, black text, shown by the form's tool tips after
 //! the pointer rests 600 ms on a control with help (`UIForm::UpdateHelpText`) at the popup location
 //! (`form_state::help_popup_location`: 32 pixels below the pointer, kept inside the form), with the tool tip's
-//! shadow (`kToolTipShadowOpacity` black, 3 pixels right and down). The toolkit form decides when and where; iced
-//! draws the label as the form left it.
+//! shadow (`kToolTipShadowOpacity` black, 3 pixels right and down). The editor model owns the delay and fitted rectangle.
 
 use ee_iced::{Element, ProbeWrap, UiRenderer};
 use iced_core::{Background, Color, Length, Rectangle};

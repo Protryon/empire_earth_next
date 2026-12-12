@@ -666,3 +666,89 @@ fn quick_play_selected_skill_routes_without_a_control_event() {
         lg.release_all();
     }
 }
+
+#[test]
+fn friends_snapshot_preserves_account_ids_and_hides_anonymous_locations() {
+    use crate::lanview::FriendStatus;
+    use crate::modelobj::{made_new_friend_held, release};
+    let first = made_new_friend_held("Sam".into(), 70001);
+    let second = made_new_friend_held("Sam".into(), 70002);
+    for friend in [first, second] {
+        crate::modelobj::set_text(friend, crate::modelobj::ModelText::FriendLocation, "Rome".into());
+    }
+    let lg = with_script(Box::new(move |op, v| match op {
+        Op::FriendCount => 3,
+        Op::FriendAt => [first, 0, second][v[0] as usize],
+        Op::FriendNum if v[1] == F_USER_ID => {
+            if v[0] == first {
+                70001
+            } else {
+                70002
+            }
+        }
+        Op::FriendNum if v[1] == F_FLAGS => 1,
+        Op::FriendNum if v[1] == F_ANONYMOUS => isize::from(v[0] == second),
+        Op::FriendAddressValid => 1,
+        _ => 0,
+    }));
+    let rows = lg.friends();
+    release(first);
+    release(second);
+    assert_eq!(rows[0].location, "Rome");
+    assert!(rows[1].location.is_empty());
+    assert_eq!(rows.len(), 2);
+    assert_eq!((rows[0].user_id, rows[0].name.as_str(), rows[0].status), (70001, "Sam", FriendStatus::InChat));
+    assert_eq!((rows[1].user_id, rows[1].name.as_str(), rows[1].status), (70002, "Sam", FriendStatus::Offline));
+}
+
+#[test]
+fn friend_menu_rechecks_membership_connection_and_location() {
+    use crate::lanview::InternetFriendAction as Action;
+    let lg = with_script(Box::new(|op, v| match op {
+        Op::ServerNum if v[1] == S_CONNECTION => 44,
+        Op::FindFriend if v[0] == 70001 || v[0] == 70002 => 12,
+        Op::FriendNum if v[1] == F_USER_ID => 70001,
+        Op::FriendNum if v[1] == F_ANONYMOUS => 1,
+        Op::FriendNum if v[1] == F_FLAGS => 1,
+        Op::FriendAddressValid => 1,
+        Op::ServerFindByWonId => 8,
+        _ => 0,
+    }));
+    lg.selected_friend_action(Action::Remove(70001));
+    lg.current.set(1);
+    lg.pending.set(4);
+    lg.selected_friend_action(Action::Remove(70001));
+    lg.pending.set(0);
+    for id in [0, 70002, 70003] {
+        lg.selected_friend_action(Action::Remove(id));
+    }
+    lg.selected_friend_action(Action::JoinRoom(70001));
+    assert!(made(Op::FriendServer).is_empty());
+    assert!(made(Op::RemoveFriend).is_empty());
+    lg.selected_friend_action(Action::Remove(70001));
+    assert_eq!(made(Op::RemoveFriend), [[70001, 0, 0, 0, 0]]);
+    assert_eq!(made(Op::ClientDo), [[8, 3, 0, 0, 0]]);
+    lg.release_all();
+}
+
+#[test]
+fn locate_friend_checks_only_other_servers() {
+    use crate::lanview::InternetFriendAction as Action;
+    let lg = with_script(Box::new(|op, v| match op {
+        Op::ServerNum if v[1] == S_CONNECTION => 44,
+        Op::FindFriend if v[0] == 70001 => 12,
+        Op::FriendNum if v[1] == F_USER_ID => 70001,
+        Op::Now => 1234,
+        Op::ListNum => 2,
+        Op::ListAddressIs => isize::from(v[0] == 0),
+        Op::UdpManager => 7,
+        Op::StatusOpNew => 42,
+        _ => 0,
+    }));
+    lg.current.set(1);
+    lg.selected_friend_action(Action::Locate(70001));
+    assert_eq!(made(Op::StatusOpNew), [[1, 7, 0, 0, 0]]);
+    assert_eq!(made(Op::StatusOpAddId), [[42, 70001, 0, 0, 0]]);
+    assert_eq!(made(Op::StatusOpRun).len(), 1);
+    lg.release_all();
+}

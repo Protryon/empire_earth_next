@@ -339,3 +339,20 @@ fn upgrade_costs_follow_bindings_and_do_not_leak_to_a_new_selection() {
     model.write_box(FORM_MAIN_GAME, 1, BoxWrite::Cost("stale".into()));
     assert_eq!(model.label(CTL_STAT_FIRST + 1), Some("1"));
 }
+
+#[test]
+fn choosing_a_behavior_or_formation_updates_only_the_selected_commands_sprites() {
+    let mut model = HudModel::default();
+    model.copy_command_sprites(78, 228);
+    model.copy_command_sprites(86, 236);
+    model.copy_command_sprites(78, 233);
+    model.copy_command_sprites(86, 243);
+    model.copy_command_sprites(78, 234);
+    model.copy_command_sprites(110, 232);
+    assert_eq!(model.command_sprite(78), Some(233));
+    assert_eq!(model.command_sprite(86), Some(243));
+    assert_eq!(model.command_sprite(110), None);
+    model.clear_commands();
+    assert_eq!(model.command_sprite(78), None);
+    assert_eq!(model.command_sprite(86), None);
+}

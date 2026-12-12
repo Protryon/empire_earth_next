@@ -6,6 +6,8 @@ named iced widgets and checks the lobby model's state through the in-process fix
 
   python -I tools/harness/lan_game.py [--exe EXE] [--data TREE] [--out DIR] [--play-seconds 60] [--timeout 900] [--slot K]
 
+With --return-via-summary, the joiner exits through the pause menu and the post-game summary.
+Both the summary and the resumed LAN lobby must draw before the run passes.
 With --internet-smoke, one client opens both account help panels and selects a Quick Play
 skill in the simulated Internet lobby. No request is submitted and no LAN game is started.
 
@@ -503,6 +505,30 @@ def launch_holds(host, joiner, a, launch, summary):
     fixture_game.press(host, {}, PAUSE, 'return_to_game', (GAME,), 'the pause menu closed')
 
 
+def return_via_summary(g):
+    """A game form swap can expose form 30 before the model-backed summary is drawn.
+    Require the rendered summary, then click Exit and check the lobby resumes."""
+    fg = fixture_game
+    fg.press(g, None, GAME, 'hud_options', (PAUSE,), 'pause menu to leave the LAN match')
+    fg.press(g, None, PAUSE, 'exit_game', (fg.MESSAGE_BOX,), 'confirm exit')
+    st = fg.press(g, None, fg.MESSAGE_BOX, 'ok', (fg.POST_GAME,), 'LAN post-game summary', 120)
+    if GAME_SCREEN not in st['stack']:
+        raise RuntimeError(f'[{g.label}] missing lobby return form under the summary: {st["stack"]}')
+    wait_iced_drawn(g, 'PostGame', 'the post-game summary drawn')
+    g.iced_widget('exit', 'the summary Exit button')
+    if g.capture('lan-summary') is None:
+        raise RuntimeError(f'[{g.label}] missing post-game summary frame')
+    seq = fg.click_widget(g, None, fg.POST_GAME, 'exit', 'return to LAN lobby')
+    g.wait(lambda s: s['command'] >= seq and fg.POST_GAME not in s['stack'] and GAME_SCREEN not in s['stack'],
+           'summary and game form closed', 120)
+    g.wait_lobby(lambda s: s['open'] and s['lobby'] is not None and s['lobby']['shown'] == 1 and
+                 s['won_subview'] == 'lan' and s['lobby']['game'] == 0, 'LAN lobby resumed', 120)
+    wait_iced_drawn(g, 'LanLobby', 'the resumed LAN lobby drawn')
+    g.iced_widget('lan_tab_lan', 'the LAN tab after the game')
+    if g.capture('lan-return') is None:
+        raise RuntimeError(f'[{g.label}] missing resumed lobby frame')
+
+
 def capture_internet_screens(g):
     """From LoginScreen, exercise Login, Create Account, TOU, Credits, Internet Lobby, and Add Friend."""
     # 1. Simulate online init complete -> LoginCtrl enabled on LoginScreen
@@ -769,6 +795,16 @@ def internet_smoke(g):
     expert = g.capture('internet-quick-play-expert')
     if novice is None or expert is None or expert == novice:
         raise RuntimeError('Quick Play did not draw distinct skill selections')
+    previous = expert
+    for tab in ('news', 'help'):
+        g.iclick('won_tab_' + tab, f'Internet {tab} tab')
+        g.iced_widget('won_browser_find_input', f'{tab} search')
+        g.iclick('won_browser_refresh', f'{tab} refresh')
+        fixture_game.wait_iced_synced(g, f'{tab} document drawn')
+        pixels = g.capture('internet-' + tab)
+        if pixels is None or pixels == previous:
+            raise RuntimeError(f'missing or unchanged document for {tab}')
+        previous = pixels
     g.iclick('won_tab_internet', 'return to Lobby')
     g.iced_widget('won_chat_input', 'lobby chat restored')
 
@@ -875,6 +911,9 @@ def exercise(a):
                     raise RuntimeError(f'[{g.label}] no physics tick during the play')
                 if not summary['final'][g.label].get('multiplayer'):
                     raise RuntimeError(f'[{g.label}] the communications are not a multiplayer session')
+            if getattr(a, 'return_via_summary', False):
+                return_via_summary(joiner)
+                summary['return_via_summary'] = True
             summary['result'] = 'PASS'
     except Exception as e:
         summary['error'] = str(e)
@@ -927,6 +966,8 @@ def main():
                     help='with --lobby-only: then start the game with both ends\' load held (the loading screens '
                          'captured at the same frame), halt both at a fixed tick and capture the host\'s pause menu '
                          '(iced_compare --exercise won: splash-mp, pause-menu-mp); seeds both ends')
+    ap.add_argument('--return-via-summary', action='store_true',
+                    help='after play the joiner exits via the summary and verifies that the LAN lobby resumes')
     ap.add_argument('--discovery-timeout', type=float, default=120, help='seconds for the LAN list to show the game')
     ap.add_argument('--game-name', help='the hosted game (default lantest, lantest<K> in slot K: a game of another '
                     'slot fails the name check at the join)')
@@ -940,6 +981,8 @@ def main():
     a.no_render = False
     a.render_key_ms = 1000
     a.exe = a.exe.resolve()
+    if a.return_via_summary and (a.lobby_only or a.internet_smoke):
+        ap.error('--return-via-summary requires a played LAN match')
     if a.launch_holds and not a.lobby_only:
         ap.error('--launch-holds needs --lobby-only')
     if not a.exe.exists():

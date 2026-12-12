@@ -302,6 +302,7 @@ pub fn active_tab() -> LanTab {
 pub(crate) struct LanBrowser {
     selected: std::cell::Cell<LanTab>,
     help: std::cell::RefCell<Option<String>>,
+    documents: std::cell::RefCell<Option<std::sync::Arc<InternetDocuments>>>,
 }
 
 impl LanBrowser {
@@ -750,6 +751,44 @@ pub fn internet_join_room(id: RoomId, name: &str) {
     let group = modelobj::call(current, MC::ServerGroup, group_id as isize, 0, 0);
     if chat_room(id, group).is_some_and(|room| room.id == id && room.name == name) {
         route.join_selected_room(current, group_id);
+    }
+}
+
+/// Account-wide friend status. Anonymous accounts expose no location.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum FriendStatus {
+    Offline,
+    Locating,
+    Online,
+    InChat,
+    InGame,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct InternetFriend {
+    pub user_id: u32,
+    pub name: String,
+    pub status: FriendStatus,
+    pub location: String,
+}
+
+/// Friend identities persist across servers. Client IDs only identify a connection.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum InternetFriendAction {
+    Add,
+    Refresh,
+    Locate(u32),
+    Remove(u32),
+    JoinRoom(u32),
+}
+
+pub fn internet_friends() -> Vec<InternetFriend> {
+    internet_route().map_or_else(Vec::new, |route| route.friends())
+}
+
+pub fn internet_friend_action(action: InternetFriendAction) {
+    if let Some(route) = internet_route() {
+        route.selected_friend_action(action);
     }
 }
 
@@ -1439,27 +1478,80 @@ pub fn restore_defaults() {
 /// LanScreen.cfg declares the browser's local document independently of the
 /// language resources. Only its HomeLocation is needed by the model.
 fn home_location(config: &str) -> &str {
-    config
-        .lines()
-        .find_map(|line| {
-            let (key, value) = line.trim().split_once(':')?;
-            if !key.trim().eq_ignore_ascii_case("HomeLocation") {
-                return None;
-            }
-            let value = value.trim();
-            if let Some(quoted) = value.strip_prefix('"') {
-                return quoted.split_once('"').map(|(s, _)| s);
-            }
-            value.split_whitespace().next()
-        })
-        .unwrap_or("help/HelpRoot.html")
+    location_from(config.lines()).unwrap_or("help/HelpRoot.html")
+}
+
+fn location_from<'a>(mut lines: impl Iterator<Item = &'a str>) -> Option<&'a str> {
+    lines.find_map(|line| {
+        let (key, value) = line.trim().split_once(':')?;
+        if !key.trim().eq_ignore_ascii_case("HomeLocation") {
+            return None;
+        }
+        let value = value.trim();
+        if let Some(quoted) = value.strip_prefix('"') {
+            return quoted.split_once('"').map(|(s, _)| s);
+        }
+        value.split_whitespace().next()
+    })
+}
+
+/// Both browser tabs in InternetScreen.cfg share the LAN Help document reader.
+/// The server bulletin shown at login is a separate resource.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct InternetDocuments {
+    pub news: HelpBrowserState,
+    pub help: HelpBrowserState,
+}
+
+fn tab_home<'a>(config: &'a str, tab: &str) -> Option<&'a str> {
+    let mut lines = config.lines();
+    lines.find(|line| {
+        let mut words = line.split_whitespace();
+        words.next() == Some("GameBrowserCtrl") && words.next() == Some(tab)
+    })?;
+    location_from(lines.take_while(|line| !line.trim_start().starts_with('}')))
+}
+
+fn read_documents() -> InternetDocuments {
+    let config = read_local(crate::lobby_data::resource_file(b"InternetScreen.cfg"))
+        .map(|b| crate::lobbystrings::decode(&b))
+        .unwrap_or_default();
+    let load = |location: &str| {
+        let address = location
+            .strip_prefix('@')
+            .and_then(|name| crate::lobbystrings::strings().get("LobbyGlobal", name))
+            .unwrap_or(location);
+        HelpBrowserState { text: document(address), ..Default::default() }
+    };
+    InternetDocuments {
+        news: load(tab_home(&config, "NewsTab").unwrap_or("@CommunityURL")),
+        help: load(tab_home(&config, "HelpTab").unwrap_or("help/HelpRoot.html")),
+    }
+}
+
+/// Share decoded pages between UI snapshots until Home or Refresh.
+pub fn internet_documents() -> std::sync::Arc<InternetDocuments> {
+    crate::gameprv::with_lan(|browser| {
+        browser.documents.borrow_mut().get_or_insert_with(|| std::sync::Arc::new(read_documents())).clone()
+    })
+}
+
+pub fn reload_internet_documents() {
+    crate::gameprv::with_lan(|browser| {
+        browser.documents.borrow_mut().take();
+    });
 }
 
 fn help_page() -> String {
+    let cfg = read_local(crate::lobby_data::resource_file(b"LanScreen.cfg"))
+        .map(|b| crate::lobbystrings::decode(&b))
+        .unwrap_or_default();
+    document(home_location(&cfg))
+}
+
+fn document(location: &str) -> String {
     use crate::lobby_data::resource_file;
     use ee_won_net::httpget::{url_kind, EE_WON_URL_FTP, EE_WON_URL_HTTP};
-    let cfg = read_local(resource_file(b"LanScreen.cfg")).map(|b| crate::lobbystrings::decode(&b)).unwrap_or_default();
-    let location = home_location(&cfg);
     if matches!(url_kind(location.as_bytes()), EE_WON_URL_HTTP | EE_WON_URL_FTP) {
         return format!("{location}\n\n(a web page: the lobby shows no web pages)");
     }
@@ -1980,6 +2072,25 @@ mod tests {
         let games = vec![running, open.clone()];
         assert_eq!(visible_games(games.clone(), true), games);
         assert_eq!(visible_games(games, false), [open]);
+    }
+
+    #[test]
+    fn internet_browser_resolves_home_within_each_tab_only() {
+        let config = r#"//         GameBrowserCtrl HelpTab
+        GameBrowserCtrl NewsTab
+        {
+            HomeLocation: @CommunityURL
+        }
+        GameBrowserCtrl HelpTab
+        {
+            HomeLocation: "https://example.invalid/Help" // default HelpRoot.html
+        }"#;
+        assert_eq!(tab_home(config, "NewsTab"), Some("@CommunityURL"));
+        assert_eq!(tab_home(config, "HelpTab"), Some("https://example.invalid/Help"));
+        assert_eq!(tab_home(config, "OtherTab"), None);
+        let page = document("https://example.invalid/Help");
+        assert!(page.starts_with("https://example.invalid/Help"));
+        assert!(page.contains("the lobby shows no web pages"));
     }
 
     #[test]

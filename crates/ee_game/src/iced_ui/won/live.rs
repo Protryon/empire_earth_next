@@ -154,6 +154,9 @@ impl won_internet::WonInternetHost for LiveWonInternetHost {
         }
     }
 
+    fn documents(&mut self) -> std::sync::Arc<ee_won_lobby::lanview::InternetDocuments> {
+        ee_won_lobby::lanview::internet_documents()
+    }
     fn settings(&mut self) -> won_internet::options::Settings {
         use ee_won_lobby::lanview;
         won_internet::options::Settings {
@@ -219,6 +222,10 @@ impl won_internet::WonInternetHost for LiveWonInternetHost {
                 has_password: g.password,
             })
             .collect()
+    }
+
+    fn friends(&mut self) -> Vec<ee_won_lobby::lanview::InternetFriend> {
+        ee_won_lobby::lanview::internet_friends()
     }
 
     fn players(&mut self) -> Vec<won_internet::WonPlayerRow> {
@@ -408,6 +415,7 @@ pub(in super::super) fn dispatch_won_internet_action(action: won_internet::Actio
                 won_internet::RootTab::DirectConnect => lanview::open_lan_tab(LanTab::DirectConnect),
             }
         }
+        won_internet::Action::ReloadDocuments => ee_won_lobby::lanview::reload_internet_documents(),
         won_internet::Action::Settings(change) => change.apply(),
         won_internet::Action::OpenOptions => {
             ee_won_lobby::lanview::open_lan_tab(ee_won_lobby::lanview::LanTab::Options)
@@ -450,6 +458,7 @@ pub(in super::super) fn dispatch_won_internet_action(action: won_internet::Actio
         won_internet::Action::JoinRoom { room_id, room_name } => {
             ee_won_lobby::lanview::internet_join_room(room_id, &room_name)
         }
+        won_internet::Action::Friend(action) => ee_won_lobby::lanview::internet_friend_action(action),
         won_internet::Action::AddFriend { player_id, player_name } => ee_won_lobby::lanview::internet_player_action(
             ee_won_lobby::lanview::ClientId(player_id),
             &player_name,

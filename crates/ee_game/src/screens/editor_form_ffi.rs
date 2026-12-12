@@ -133,6 +133,10 @@ pub(crate) fn set_trigger_text(description: bool, bytes: &[u8]) {
     });
 }
 
+pub(crate) fn player_counts(shell: usize) -> crate::screens::editor_players::PlayerCounts {
+    read_editor(shell, |form| form.model.lock().player_counts).unwrap_or_default()
+}
+
 pub(crate) fn tech_filter(shell: usize) -> crate::screens::editor_players::TechFilter {
     read_editor(shell, |form| form.model.lock().tech_filter).unwrap_or_default()
 }
@@ -207,6 +211,11 @@ pub(crate) fn quick_file(save: bool) {
     if owner != 0 {
         crate::screens::editor_whole_ffi::quick_file(owner, save);
     }
+}
+
+pub(crate) fn record_help(bytes: &[u8], delay_ms: u32) {
+    let now = ee_base::plat_core::time::PlatTimeMilliseconds64();
+    update_model(crate::screens::ui_objects::editor_form() as usize, |model| model.help.hover(bytes, delay_ms, now));
 }
 
 pub(crate) fn set_load_text(bytes: &[u8]) {

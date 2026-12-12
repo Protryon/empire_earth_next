@@ -1092,6 +1092,39 @@ pub fn form_digest(first: u32, last: u32, group: i32, out: &mut Vec<String>) {
     while i <= last && i < count {
         i += 1;
         let i = i - 1;
+        if i == crate::screens::editor_form::MINIMAP_INDEX {
+            if group <= 0 {
+                use crate::screens::editor_form::{MINIMAP_BORDER, MINIMAP_ID, MINIMAP_RECT};
+                let rect = rect_text(MINIMAP_RECT);
+                let mode = u8::from(snapshot.minimap_visible);
+                out.push(format!("  c{i} EEUIMiniMap id=0x{MINIMAP_ID:x} ix={i} g={toolbar_group} r={rect} m={mode} bg=0,0,0,0 b={MINIMAP_BORDER} h=0"));
+            }
+            continue;
+        }
+        if let Some(arrow) = snapshot.player_headings.tech_arrow_at(i) {
+            if group < 0 || group == 5 {
+                let y = 240 + arrow as u32 * 31;
+                out.push(format!(
+                    "  c{i} EESEBSelect id=0x{:x} ix={i} g={} r=500,{y},539,{} m=1 bg=1,0,0,0 b=3 h=0 fg=1,1,1 tr=1 fh=16 '{}'",
+                    0x156 + arrow as u32, player_groups[1], y+24, arrow.caption()
+                ));
+            }
+            continue;
+        }
+        if snapshot.player_headings.is_max_players(i) {
+            if group < 0 || group == 4 {
+                let counts = snapshot.player_counts;
+                let labels =
+                    counts.labels(&editor_string(crate::screens::editor_players::EE_SCREENS_SEPL_IDS_SE_PLAYERS));
+                let selected = counts.selection().map_or_else(|| "none".to_owned(), |i| i.to_string());
+                let visible = labels.iter().take(6).cloned().collect::<Vec<_>>().join("'|'");
+                out.push(format!(
+                    "  c{i} EESECBMaxPlayer id=0x15c ix={i} g={} r=5,47,129,66 m=1 bg=0,0,0,0 b=0 h=0 tb=1 fg=0.996078,0.968627,0.12549 tr=1 fh=16 '' lines=1 '{}' n={} sel={selected} '{visible}'",
+                    player_groups[0], labels[counts.selection().unwrap_or(0)], labels.len()
+                ));
+            }
+            continue;
+        }
         if snapshot.player_headings.is_set_all(i) {
             if group < 0 || group == 4 {
                 out.push(format!(
@@ -1129,6 +1162,20 @@ pub fn form_digest(first: u32, last: u32, group: i32, out: &mut Vec<String>) {
                     "  c{i} UITextLabel id=0x{:x} ix={i} g={groups} r={left},{top},{right},{bottom} m={} bg=0.4,0,0,0 b=0 h=0 fg=0.996078,0.968627,0.12549 tr=1 fh={} '' lines=1 '{}'",
                     heading.id, u8::from(heading.shown), heading.font_height, editor_string(heading.string)
                 ));
+            }
+            continue;
+        }
+        if i == crate::screens::editor_form::HELP_INDEX {
+            if group <= 0 {
+                let help = &snapshot.help;
+                let rect = rect_text(help.rect.map(|v| v as f32));
+                let mode = u8::from(help.visible);
+                let lines = help.lines.len();
+                let mut label = format!("  c{i} UITextLabel id=0x10 ix={i} g={toolbar_group} r={rect} m={mode} bg=1,1,1,1 b=0 h=0 fg=0,0,0 tr=1 fh=14 '' lines={lines}");
+                for (k, text) in help.lines.iter().take(4).enumerate() {
+                    label += &format!("{}'{text}'", if k == 0 { " " } else { "|" });
+                }
+                out.push(label);
             }
             continue;
         }
@@ -1483,8 +1530,8 @@ pub fn form_state(out: &mut Vec<String>) {
     let mut line = format!(
         "{} mini={} help={} load={} hl={} view={} panel={} edges={}",
         form_header(&state, &units),
-        x::display_mode(s(EE_SCREENS_SEFM_MINI_MAP)),
-        x::display_mode(s(EE_SCREENS_SEFM_HELP_LABEL)),
+        u8::from(state.minimap_visible),
+        u8::from(state.help.visible),
         u8::from(state.status.visible),
         u8::from(state.brush.shown),
         rect_text(state.saved_view),

@@ -46,6 +46,7 @@ pub(crate) struct HudModel {
     groups: BTreeMap<u32, bool>,
     backgrounds: BTreeMap<u32, bool>,
     commands: BTreeMap<u32, CommandFace>,
+    command_sprites: BTreeMap<u32, u32>,
     targets: BTreeMap<u32, CommandTarget>,
     command_refusals: BTreeMap<u32, u32>,
     /// Occupancy as of the latest refresh, hotkey or HUD click.
@@ -165,7 +166,16 @@ pub(crate) fn record_player_color(index: u32, rgb: [f32; 3]) {
 }
 
 pub(crate) fn owns_control(index: u32) -> bool {
-    fixed_label(index) || super::hud::fits_text(index) || super::hud::is_lag_icon(index)
+    fixed_label(index)
+        || super::hud::fits_text(index)
+        || super::hud::is_lag_icon(index)
+        || super::hud::model_button(index)
+}
+
+/// Command generation is suppressed while targeting. The cancel button starts hidden.
+#[cfg(not(test))]
+pub(crate) fn cancel_hidden() -> bool {
+    super::mailbox::mailbox(|m| !m.hud.shown.get(&super::hud::CTL_CANCEL_UI_MODE).copied().unwrap_or(false))
 }
 
 /// Resource counters, population, epoch and status labels have fixed bounds.
@@ -217,6 +227,11 @@ pub(crate) fn record_command(state: HudStatusButtonState) {
     super::mailbox::mailbox(|m| m.hud.set_command(state));
 }
 
+/// Applied both while building a command card and on choosing a new behavior or formation.
+pub(crate) fn copy_command_sprites(slot: u32, source: u32) {
+    super::mailbox::mailbox(|m| m.hud.copy_command_sprites(slot, source));
+}
+
 /// ShowCommands releases the old buttons before binding the selection's commands.
 pub(crate) fn clear_commands() {
     super::mailbox::mailbox(|m| m.hud.clear_commands());
@@ -262,8 +277,22 @@ impl HudModel {
         self.backgrounds.get(&bg.id).copied().unwrap_or(bg.default_visible)
     }
 
+    fn copy_command_sprites(&mut self, slot: u32, source: u32) {
+        use super::hud::{command_sprite_source, CTL_ACTION_COUNT, CTL_ACTION_FIRST};
+        if (CTL_ACTION_FIRST..CTL_ACTION_FIRST + CTL_ACTION_COUNT as u32).contains(&slot)
+            && command_sprite_source(source)
+        {
+            self.command_sprites.insert(slot, source);
+        }
+    }
+
+    pub(crate) fn command_sprite(&self, slot: u32) -> Option<u32> {
+        self.command_sprites.get(&slot).copied()
+    }
+
     fn clear_commands(&mut self) {
         self.commands.clear();
+        self.command_sprites.clear();
         self.targets.clear();
     }
 

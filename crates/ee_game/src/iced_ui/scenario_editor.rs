@@ -16,6 +16,7 @@
 pub(crate) mod map;
 pub(crate) mod terrain_scroll;
 
+use crate::screens::editor_form::MINIMAP_SIZE;
 use ee_iced::{
     toggle_tree_node, EditorWidgetSkin, Element, FlatButton, FlatButtonSkin, HudMinimap, PaletteItem, ProbeWrap,
     PropertyChange, PropertyGrid, PropertyRow, PropertyValue, Rgba, TreeNode, TreeView, UiRenderer,
@@ -152,7 +153,7 @@ const PLAYER_COMBO_AT: [f32; 3] = [0.0, 72.0, 140.0];
 // leaving y = 0..606 completely transparent for the 3D world).
 pub const RECT_BOTTOM_PANEL: [f32; 4] = [0.0, 606.0 / 768.0, 1.0, 1.0];
 pub const RECT_UNIT_LEFT_PANEL: [f32; 4] = [0.0, 0.0, 224.0 / 1024.0, 606.0 / 768.0];
-pub const RECT_MINIMAP: [f32; 4] = [(1024.0 - 169.84) / 1024.0, (768.0 - 169.84) / 768.0, 1.0, 1.0];
+pub const RECT_MINIMAP: [f32; 4] = [(1024.0 - MINIMAP_SIZE) / 1024.0, (768.0 - MINIMAP_SIZE) / 768.0, 1.0, 1.0];
 pub const RECT_HIDE_UI_CHECKBOX: [f32; 4] = [849.0 / 1024.0, 718.0 / 768.0, 869.0 / 1024.0, 738.0 / 768.0];
 
 /// Number of brush size presets (`editor_brush.rs`, ids 2..=6).
@@ -626,7 +627,7 @@ impl Snapshot {
         let selected_tree_node =
             host.list_selection(CTL_TRIGGER_ENTRY_LIST).filter(|&i| i < trigger_tree.len()).map(|i| i as u32 + 1);
 
-        let minimap = host.minimap(169.84, 169.84);
+        let minimap = host.minimap(MINIMAP_SIZE, MINIMAP_SIZE);
 
         Self {
             active_tab,
@@ -922,21 +923,36 @@ pub fn editor_x_scale(sx: f32, sy: f32) -> f32 {
     sx.min(sy)
 }
 
+/// The editor minimap keeps its design width on wide windows. Pass its actual
+/// fraction of the window along with each event so the camera uses the same bounds.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct EditorMinimapInput {
+    pub event: ee_iced::MinimapEvent,
+    pub size_fraction: (f32, f32),
+}
+
 /// Renders the bottom-right editor minimap (`854.16..1024, 598.16..768`) using the live [`HudMinimap`] widget
 /// (zero-readback GPU texture + camera viewport trapezoid under wgpu, or CPU pixel fallback).
 pub fn view_editor_minimap<'a, M: 'a, R: UiRenderer + 'static>(
     size: Size,
     minimap: &MinimapSnapshot,
+    on_event: impl Fn(EditorMinimapInput) -> M + 'a,
 ) -> Element<'a, M, R> {
     let rect = editor_rect(RECT_MINIMAP, size);
     let handle = minimap.source.to_handle();
-    let mut mm = HudMinimap::new(handle, minimap.camera_lines, minimap.show_camera_lines);
+    use crate::screens::editor_form::MINIMAP_BORDER;
+    let mut mm = HudMinimap::new(handle, minimap.camera_lines, minimap.show_camera_lines).on_event(move |mut event| {
+        // HudMinimap reports points inside the bevel. The shared minimap transform
+        // expects coordinates relative to the outer rectangle, including the border.
+        let outer = |v: f32, span: f32| (MINIMAP_BORDER + v * (span - 2.0 * MINIMAP_BORDER)) / span;
+        event.u = outer(event.u, rect.width);
+        event.v = outer(event.v, rect.height);
+        on_event(EditorMinimapInput { event, size_fraction: (rect.width / size.width, rect.height / size.height) })
+    });
     if let Some((view, revision)) = minimap.source.gpu_view() {
         mm = mm.gpu_texture(view.clone(), revision);
     }
-    // `editor_sefmx_direct.rs` creates the editor `EEUIMiniMap` with `border = 3` (`make_mini_map(..., 8, 3)`),
-    // which draws a 3 px sunken bevel frame and insets the map + camera trapezoid by 3 px on every side.
-    place_rect(rect, theme::bevel_frame(mm.into(), 3.0, true))
+    place_rect(rect, theme::bevel_frame(mm.into(), MINIMAP_BORDER, true))
 }
 
 /// GPU/CPU visual assets for [`ScenarioEditorScreen`].
@@ -953,8 +969,9 @@ impl Assets {
 }
 
 /// Actions dispatched from [`ScenarioEditorScreen::update`] to the UI thread (pure safe Rust, never `with_world_mut`).
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq)]
 pub enum Action {
+    Minimap(EditorMinimapInput),
     /// Dispatch a scenario editor screen event through `screens::scenario_editor_ffi::dispatch`.
     ScenarioEvent(u32),
     SelectElevationTool(ElevationTool),
@@ -1004,8 +1021,9 @@ pub enum Action {
 }
 
 /// Messages produced by the Scenario Editor widgets.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq)]
 pub enum Message {
+    Minimap(EditorMinimapInput),
     SelectTab(EditorTab),
     Toolbar(ToolbarAction),
     ToggleHideUi,
@@ -1470,6 +1488,7 @@ impl ScenarioEditorScreen {
             Message::SliderDrag { control, x, y } => vec![Action::SliderDragTo { control, x, y }],
             Message::SliderRelease { control, x, y } => vec![Action::SliderReleaseAt { control, x, y }],
             Message::ListScroll(call) => vec![Action::ListScroll(call)],
+            Message::Minimap(input) => vec![Action::Minimap(input)],
             Message::PointerMoved { x, y } => vec![Action::PointerAt { x, y }],
             Message::Rotate { back } => {
                 let step = if back { -1 } else { 1 };
@@ -1547,7 +1566,7 @@ impl ScenarioEditorScreen {
         ));
 
         // 4. Bottom-right minimap (`854.16..1024, 598.16..768`) + Hide-UI corner checkbox (only when visible)
-        layers.push(view_editor_minimap::<Message, R>(size, self.active_minimap()));
+        layers.push(view_editor_minimap::<Message, R>(size, self.active_minimap(), Message::Minimap));
         if self.snapshot.hide_ui_visible {
             layers.push(hide_ui_layer);
         }

@@ -80,15 +80,15 @@ fn the_player_list_maps_lines_and_players() {
     // the world, any human, then 4 players
     k.flags.set(0x1 | 0x2 | 0x80);
     k.count.set(4);
-    assert_eq!(k.player_of(0), 0); // the world
-    assert_eq!(k.player_of(1), 1); // any human
-    assert_eq!(k.player_of(2), 7); // player 1 (players start at 7)
-    assert_eq!(k.player_of(5), 10);
-    assert_eq!(k.player_of(u32::MAX), 0);
-    assert_eq!(k.line_of(0), 0);
-    assert_eq!(k.line_of(1), 1);
-    assert_eq!(k.line_of(7), 2);
-    assert_eq!(k.line_of(10), 5);
+    assert_eq!(k.choices().player_of(0), 0); // the world
+    assert_eq!(k.choices().player_of(1), 1); // any human
+    assert_eq!(k.choices().player_of(2), 7); // player 1 (players start at 7)
+    assert_eq!(k.choices().player_of(5), 10);
+    assert_eq!(k.choices().player_of(u32::MAX), 0);
+    assert_eq!(k.choices().line_of(0), 0);
+    assert_eq!(k.choices().line_of(1), 1);
+    assert_eq!(k.choices().line_of(7), 2);
+    assert_eq!(k.choices().line_of(10), 5);
     // the fill: the flagged strings, then the numbered players
     let h = Rec::new(&[]);
     k.fill(&ctx(&h));

@@ -1149,6 +1149,9 @@ pub trait HudHost {
     fn status_bar_detail(&mut self, _control: u32) -> Option<StatusBarDetail> {
         None
     }
+    fn command_sprite(&self, _control: u32) -> Option<u32> {
+        None
+    }
     fn command_face(&mut self, _control: u32) -> CommandFace {
         CommandFace::default()
     }
@@ -1184,7 +1187,7 @@ pub struct LiveBackground {
 }
 
 /// Live state of one visible form 11 control.
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, Default, PartialEq)]
 pub struct LiveControl {
     pub index: u32,
     /// Normalized `[x0, y0, x1, y1]` in `[0..1]` form coordinates.
@@ -1194,6 +1197,8 @@ pub struct LiveControl {
     pub disabled: bool,
     pub queue_count: i32,
     pub button_icon_id: Option<i32>,
+    /// Behavior/formation button owning the normal and pressed sprites, even with its menu hidden.
+    pub sprite_source: Option<u32>,
     pub attr_icons: (Option<usize>, Option<usize>),
     pub status: Option<(i32, i32)>,
     pub status_detail: Option<StatusBarDetail>,
@@ -1330,6 +1335,7 @@ impl Snapshot {
                 disabled,
                 queue_count,
                 button_icon_id,
+                sprite_source: host.command_sprite(ctl.index),
                 attr_icons,
                 status,
                 status_detail,
@@ -1446,7 +1452,7 @@ impl Assets {
             return handle.clone();
         }
         let mut rgba = pixels.to_vec();
-        for pixel in rgba.chunks_exact_mut(4) {
+        for pixel in rgba.as_chunks_mut::<4>().0 {
             for (channel, multiplier) in pixel.iter_mut().zip(tint) {
                 *channel = ((u16::from(*channel) * u16::from(multiplier) + 127) / 255) as u8;
             }
@@ -1718,6 +1724,10 @@ pub struct HudScreen {
     /// Optional GPU-composited minimap override from Renderer R3.8 (`Renderer::minimap()`), cached by revision.
     gpu_minimap: Option<(u64, MinimapSnapshot)>,
     hover_help: String,
+    /// The pointer can leave a panel for the world without sending iced a mouse event.
+    last_pointer: Option<Point>,
+    button_hover: Option<(u32, u64)>,
+    button_help: Option<LiveControl>,
     bg_by_id: HashMap<u32, usize>,
     ctl_by_index: HashMap<u32, usize>,
     /// The toolkit's fonts, for the sizes `SetupFont` gives the controls' fonts (`toolkit_text`).
@@ -1731,6 +1741,25 @@ pub fn is_point_in_rects(point: Point, rects: &[Rectangle]) -> bool {
 
 fn frac_to_rect(frac: [f32; 4], viewport: Size) -> Rectangle {
     theme::scale_frac_rect(frac, viewport)
+}
+
+/// The behavior and formation menus supply both faces of the corresponding command button.
+pub(crate) fn command_sprite_source(slot: u32) -> bool {
+    matches!(
+        slot,
+        CTL_BEHAVIOR_STAND_GROUND
+            | CTL_BEHAVIOR_AGGRESSIVE
+            | CTL_BEHAVIOR_SCOUT
+            | CTL_BEHAVIOR_GUARD
+            | CTL_FORMATION_FIRST..=CTL_FORMATION_LAST
+    )
+}
+
+/// Buttons whose actions, help and visibility no longer need a toolkit widget.
+pub(crate) fn model_button(slot: u32) -> bool {
+    command_sprite_source(slot)
+        || matches!(slot, CTL_DIPLOMACY..=CTL_CHAT | CTL_IDLE_CITIZEN..=CTL_RALLY_ATOMIC
+        | CTL_HIDDEN_UNITS | CTL_MINIMAP_FLARE | CTL_CANCEL_UI_MODE | CTL_PREV_MESSAGES)
 }
 
 /// RefreshStatus visits player 1 through 8 in descending slot order.
@@ -1789,6 +1818,9 @@ impl HudScreen {
             snapshot,
             gpu_minimap: None,
             hover_help: String::new(),
+            last_pointer: None,
+            button_hover: None,
+            button_help: None,
             bg_by_id,
             ctl_by_index,
             fonts: FontCache::default(),
@@ -1831,6 +1863,56 @@ impl HudScreen {
 
     pub fn assets(&self) -> &Assets {
         &self.assets
+    }
+
+    /// Hit-test at draw time, including after a stationary pointer's control disappears.
+    /// Form 11's zero help delay is clamped to one millisecond by UpdateHelpText.
+    pub(super) fn set_pointer(&mut self, point: Point, active: bool, size: Size, now: u64) {
+        // Reactivating the HUD does not synthesize a mouse move over the old button.
+        let moved = self.last_pointer.replace(point) != Some(point);
+        if !moved && self.button_hover.is_none() {
+            return;
+        }
+        let hovered = active.then_some(point).and_then(|point| {
+            self.snapshot.controls.iter().rev().find(|ctl| {
+                model_button(ctl.index) && !ctl.help.is_empty() && frac_to_rect(ctl.rect_frac, size).contains(point)
+            })
+        });
+        let Some(ctl) = hovered else {
+            self.button_hover = None;
+            self.button_help = None;
+            return;
+        };
+        if self.button_hover.map(|(slot, _)| slot) != Some(ctl.index) {
+            self.button_hover = moved.then_some((ctl.index, now));
+            self.button_help = None;
+            return;
+        }
+        if self.button_hover.is_some_and(|(_, start)| now > start)
+            && self.button_help.as_ref().is_none_or(|label| label.text != ctl.help)
+        {
+            self.button_help = self.ctl_by_index.get(&CTL_HELP_INFO).map(|&i| LiveControl {
+                index: CTL_HELP_INFO,
+                rect_frac: self.assets.db.controls[i].rect_frac,
+                text: ctl.help.clone(),
+                ..Default::default()
+            });
+        }
+    }
+
+    fn button_sprites<'a>(&'a self, ctl: &LiveControl, def: &'a ControlDef) -> &'a ControlDef {
+        ctl.sprite_source
+            .and_then(|source| self.ctl_by_index.get(&source))
+            .map(|&i| &self.assets.db.controls[i])
+            .unwrap_or(def)
+    }
+
+    fn controls(&self) -> impl Iterator<Item = &LiveControl> {
+        self.snapshot
+            .controls
+            .iter()
+            .filter(|ctl| ctl.index != CTL_HELP_INFO || self.button_hover.is_none())
+            .chain(self.button_help.iter())
     }
 
     pub fn hover_help(&self) -> &str {
@@ -1880,7 +1962,7 @@ impl HudScreen {
                 rects.push(r);
             }
         }
-        for ctl in &self.snapshot.controls {
+        for ctl in self.controls() {
             let Some(&def_i) = self.ctl_by_index.get(&ctl.index) else { continue };
             let def = &self.assets.db.controls[def_i];
             if !def.blocks_world_clicks {
@@ -1946,7 +2028,7 @@ impl HudScreen {
         let text_clips: Vec<Rectangle> =
             self.snapshot.text_clip_rects.iter().map(|&r| frac_to_rect(r, viewport)).collect();
         let controls_start = items.len();
-        for live_ctl in &self.snapshot.controls {
+        for live_ctl in self.controls() {
             let Some(&def_i) = self.ctl_by_index.get(&live_ctl.index) else { continue };
             let def = &self.assets.db.controls[def_i];
             let rect = self.control_rect(def, live_ctl, viewport);
@@ -1999,14 +2081,15 @@ impl HudScreen {
                     }
                 }
                 ControlRole::Button => {
+                    let faces = self.button_sprites(live_ctl, def);
                     let (normal, pressed) = if let Some(norm_idx) = live_ctl.attr_icons.0 {
                         let n = self.assets.status_icons.get(&norm_idx).cloned();
                         let p = live_ctl.attr_icons.1.and_then(|i| self.assets.status_icons.get(&i)).cloned();
                         (n, p)
                     } else {
                         (
-                            def.normal.as_ref().and_then(|c| self.assets.sprites.get(c)).cloned(),
-                            def.pressed.as_ref().and_then(|c| self.assets.sprites.get(c)).cloned(),
+                            faces.normal.as_ref().and_then(|c| self.assets.sprites.get(c)).cloned(),
+                            faces.pressed.as_ref().and_then(|c| self.assets.sprites.get(c)).cloned(),
                         )
                     };
                     let underlay = live_ctl.button_icon_id.and_then(|id| self.assets.button_icon(id));
@@ -2143,7 +2226,7 @@ impl HudScreen {
                 ControlRole::Label => {
                     // Hover help strip (`12`) displays `self.hover_help` when hovering a HUD button.
                     let content = if live_ctl.index == CTL_HELP_INFO {
-                        if !self.hover_help.is_empty() {
+                        if self.button_hover.is_none() && !self.hover_help.is_empty() {
                             self.hover_help.as_str()
                         } else {
                             live_ctl.text.as_str()

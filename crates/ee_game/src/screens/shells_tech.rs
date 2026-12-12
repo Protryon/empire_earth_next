@@ -48,6 +48,8 @@ pub const EE_SCREENS_SH_LIST_START_LINE: u32 = 0x55;
 pub const EE_SCREENS_SH_LIST_SELECT_SCROLL: u32 = 0x56;
 /// The form's control of id `a`: `GetIsChecked()` (a check box or radio button).
 pub const EE_SCREENS_SH_FORM_CHECKED: u32 = 0x57;
+/// Refill both technology lists after applying a change to the player tree.
+pub const EE_SCREENS_SH_FILL_TECH_LISTS: u32 = 0x27;
 /// The form's control of id `a` (its address).
 pub const EE_SCREENS_SH_FORM_CONTROL: u32 = 0x58;
 /// The kind's op `b >> 32` with the argument `b & 0xffffffff` on the shell control `a` (answered in Rust).
@@ -209,7 +211,7 @@ impl TechList {
                 tech = i64::from(t);
             }
         }
-        c.call(crate::screens::shells_editor::EE_SCREENS_SH_FILL_TECH_LISTS, 0, 0);
+        c.call(EE_SCREENS_SH_FILL_TECH_LISTS, 0, 0);
         let index_of = |list: &[i32], t: i64| list.iter().position(|&x| i64::from(x) == t).unwrap_or(list.len()) as i64;
         let mine = if tech < NONE { index_of(&self.techs(), tech) } else { 0 };
         c.call(EE_SCREENS_SH_LIST_SELECT_SCROLL, mine, 0);

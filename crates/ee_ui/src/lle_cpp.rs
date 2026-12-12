@@ -470,9 +470,6 @@ shims! {
     fn list_selection(list: usize, selection: EeUiShimULongOut) -> i32 = crate::lle_hosts::chains::list_selection;
     fn list_set_scroll_bg_opacity(list: usize, opacity: f32) = crate::lle_hosts::chains::list_set_scroll_bg_opacity;
     fn list_set_scroll_bg_color(list: usize, red: f32, green: f32, blue: f32) = crate::lle_hosts::chains::list_set_scroll_bg_color;
-    fn radio_set_down_unchecked(control: usize, bitmap: usize) = crate::lle_hosts::chains::radio_set_down_unchecked;
-    fn radio_set_down_checked(control: usize, bitmap: usize) = crate::lle_hosts::chains::radio_set_down_checked;
-    fn radio_set_up_checked(control: usize, bitmap: usize) = crate::lle_hosts::chains::radio_set_up_checked;
     fn label_text(label: usize) -> usize = crate::lle_hosts::chains::label_text;
     fn edit_text(edit: usize) -> usize = crate::lle_hosts::chains::edit_text;
     // UIControl's virtuals that only toolkit classes overrode, by the control's kind (LLE/UI round 3)

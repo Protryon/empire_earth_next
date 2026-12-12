@@ -1283,6 +1283,36 @@
       ]
     },
     {
+      "id": "won_internet_news",
+      "screen": "won_internet",
+      "form_id": 32,
+      "view": "WON Internet — News",
+      "fixture_reach": "lan_game.py --internet-smoke, Internet lobby → News (host-internet-news)",
+      "milestone": null,
+      "exercise": null,
+      "golden": "won_internet_news_1024x768",
+      "simulator_test": "won_internet_tests::news_and_help_route_and_search_independently",
+      "exclusion_reason": "The frozen original Internet lobby capture shows Lobby & Rooms. No original Internet News tab was captured before the legacy renderer was removed.",
+      "code": [
+        "won_browser_page:News"
+      ]
+    },
+    {
+      "id": "won_internet_help",
+      "screen": "won_internet",
+      "form_id": 32,
+      "view": "WON Internet — Help",
+      "fixture_reach": "lan_game.py --internet-smoke, Internet lobby → Help (host-internet-help)",
+      "milestone": null,
+      "exercise": null,
+      "golden": "won_internet_help_1024x768",
+      "simulator_test": "won_internet_tests::news_and_help_route_and_search_independently",
+      "exclusion_reason": "The frozen original Internet lobby capture shows Lobby & Rooms. No original Internet Help tab was captured before the legacy renderer was removed.",
+      "code": [
+        "won_browser_page:Help"
+      ]
+    },
+    {
       "id": "lan_lobby_browser_host",
       "screen": "lan_lobby",
       "form_id": 30,

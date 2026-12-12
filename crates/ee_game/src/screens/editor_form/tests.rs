@@ -167,9 +167,7 @@ impl SeplHost for Rec {
                 out(0x200 + self.next);
                 return 0;
             }
-            EE_SCREENS_SEFM_OP_MINI_MAP
-            | EE_SCREENS_SEFM_OP_PLAYER_COMBO
-            | EE_SCREENS_SEFM_OP_LABEL
+            EE_SCREENS_SEFM_OP_PLAYER_COMBO
             | EE_SCREENS_SEFM_OP_QUICK_ACTION
             | EE_SCREENS_SEFM_OP_SCREEN_EVENT
             | EE_SCREENS_SEFM_OP_SEE_EVENT
@@ -216,10 +214,9 @@ fn build_makes_the_controls_in_order() {
     let mut h = Rec::default();
     form.build(&mut h);
     let log = h.log.join("\n");
-    assert!(log.contains("801 [0, 0, 0, 0]"), "{log}");
+    assert!(!form.snapshot().minimap_visible);
     assert!(log.contains("802 [1, 0, 0, 0]"));
-    assert_eq!(h.log.iter().filter(|line| line.starts_with("803 ")).count(), 1);
-    assert!(log.contains("803 [1, 3, 0, 0]"));
+    assert!(!log.contains("803 ["));
     assert_eq!(form.snapshot().brush_start, Some(4));
     assert!(!h.log.iter().any(|entry| entry.starts_with("805 ")));
     assert!(log.contains("806 0 at 12") && log.contains("806 6 at 30"));
@@ -254,17 +251,17 @@ fn select_tab_switches_groups() {
         form.set(EE_SCREENS_SEFM_GROUP + g, 0x300 + g as usize);
     }
     form.model().brush.shown = true;
-    form.set(EE_SCREENS_SEFM_MINI_MAP, 0x401);
+    form.model().minimap_visible = true;
     form.set(EE_SCREENS_SEFM_ENTITY_GROUP, 1);
     form.set(EE_SCREENS_SEFM_ENTITY_GROUP_ENABLED, 1);
     let mut h = Rec::default();
     form.select_tab(&mut h, 4, 5);
+    assert!(!form.snapshot().minimap_visible);
     assert!(!form.snapshot().brush.shown);
     assert_eq!(
         h.log,
         [
             "822 0x0,0x0,0x0 [1, 0, 0, 0] [0.0, 0.0, 0.0, 0.0]",
-            "4 0x401,0x0,0x0 [0, 0, 0, 0] [0.0, 0.0, 0.0, 0.0]",
             "823 0x0,0x0,0x0 [0, 0, 0, 0] [0.0, 0.0, 0.0, 0.0]",
             "821 0x300,0x0,0x0 [1, 0, 0, 0] [0.0, 0.0, 0.0, 0.0]",
             "810 0x0,0x50,0x0 [1, 0, 0, 0] [0.0, 0.0, 0.0, 0.0]",
@@ -277,6 +274,7 @@ fn select_tab_switches_groups() {
     h.log.clear();
     form.set(EE_SCREENS_SEFM_SWITCHING, 1);
     form.select_tab(&mut h, 3, 2);
+    assert!(form.snapshot().minimap_visible);
     assert_eq!(h.log[0], "822 0x0,0x0,0x0 [0, 0, 0, 0] [0.0, 0.0, 0.0, 0.0]");
     assert!(form.snapshot().brush.shown);
     assert!(!h.log.iter().any(|l| l.starts_with("821 0x305")), "switching: the old group not left");

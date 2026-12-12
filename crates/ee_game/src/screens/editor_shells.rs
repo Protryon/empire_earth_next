@@ -22,7 +22,6 @@ use crate::screens::editor_seplx::{
     EE_SCREENS_SEPX_SET_TEXT,
 };
 use crate::screens::shells::*;
-use crate::screens::shells_editor::*;
 use crate::screens::shells_tech::EE_SCREENS_SK_TECH_LIST;
 
 /// The toolkit controls `ee_screenscpp_shell_new` makes beside the shells (whose bases are `EEUIShell::Base`).
@@ -259,14 +258,9 @@ fn make(op: u32, p: [usize; 3], i: &[i32; 4], f: &[f32; 4]) -> Option<usize> {
         }
         EE_SCREENS_SEPX_MAKE_COMBO => shell(EE_SCREENS_SHELL_COMBO, 0, &[], &combo(2, 400, 0), b"", &[]),
         EE_SCREENS_SEPX_MAKE_COMBO_EPOCHS => shell(EE_SCREENS_SHELL_COMBO, 0, &[], &combo(2, 400, 0), b"", &lines()),
-        EE_SCREENS_SEPX_MAKE_MAX_PLAYER => {
-            let h = (crate::screens::editor_hosts::font_height(font as *mut c_void) as u32) << 4;
-            shell(COMBO, EE_SCREENS_SK_MAX_PLAYER, &[], &combo(2, h as i32, 0), b"", &lines())
-        }
         EE_SCREENS_SEPX_MAKE_CHECK => toolkit(K::CheckBox, &m(0), Some(&text)),
         EE_SCREENS_SEPX_MAKE_SLIDER => toolkit(K::Slider, &m(2), None),
         EE_SCREENS_SEPX_MAKE_TECH_LIST => shell(LIST, EE_SCREENS_SK_TECH_LIST, &[], &m(3), b"", &[]),
-        EE_SCREENS_SEPX_MAKE_SELECT => shell(BUTTON, EE_SCREENS_SK_SELECT, &[font as i64], &m(3), b"", &[]),
         EE_SCREENS_SEPX_MAKE_COLOR => shell(BUTTON, EE_SCREENS_SK_COLOR, &[c.extra[0] as i64], &m(3), b"", &[]),
         EE_SCREENS_SEPX_MAKE_RADIO => {
             let mut m = m(0);
@@ -305,11 +299,6 @@ pub(crate) fn sefmx(op: u32, p: [usize; 3], i: &mut [i32; 4], _f: &mut [f32; 4])
             let mut m = args(0x149, form, i[0] as u32, 2, sized(0.0, 0.0, 140.0, 20.0));
             (m.font, m.style, m.list_height) = (font!(gU531938) as isize, 1, 400);
             shell(EE_SCREENS_SHELL_COMBO, 0, &[], &m, b"", &[])
-        }
-        EE_SCREENS_SEFMX_NEW_HELP_LABEL => {
-            let mut m = args(0x10, form, i[0] as u32, 0, sized(0.0, 0.0, 400.0, 400.0));
-            (m.font, m.style) = (font!(gU531934) as isize, 1);
-            toolkit(K::TextLabel, &m, Some(b""))
         }
         _ if op == seelx(EE_SCREENS_SEELX_NEW_PAINT) => {
             let a = [p[2] as i64];

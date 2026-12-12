@@ -88,7 +88,7 @@ pub unsafe fn ee_screens_sepl_call(screen: *const EeScreensSePlayers, what: u32,
         EE_SCREENS_SEPL_ENTER => p.enter(h),
         EE_SCREENS_SEPL_STORE => p.store(h),
         EE_SCREENS_SEPL_REFRESH => p.refresh(h),
-        EE_SCREENS_SEPL_SET_PLAYER_COUNT => p.set_player_count(h, a),
+        EE_SCREENS_SEPL_SET_PLAYER_COUNT => p.choose_count(h, a),
         EE_SCREENS_SEPL_SELECT_PAGE => {
             if let Some(&page) = crate::screens::editor_players::PlayerPage::ALL.get(a as usize) {
                 p.select_page(h, page);
@@ -97,7 +97,7 @@ pub unsafe fn ee_screens_sepl_call(screen: *const EeScreensSePlayers, what: u32,
         EE_SCREENS_SEPL_FILL_TECH_LISTS => p.fill_tech_lists(h),
         EE_SCREENS_SEPL_REBUILD_TECH_LISTS => p.rebuild_tech_lists(h),
         EE_SCREENS_SEPL_COPY_FIRST_TO_ALL => p.copy_first_to_all(h),
-        EE_SCREENS_SEPL_PLAYER_COUNT => return p.player_count(h),
+        EE_SCREENS_SEPL_PLAYER_COUNT => return p.player_count(),
         EE_SCREENS_SEPL_MARK_CHANGED => p.mark_changed(a, b != 0),
         _ => {}
     }

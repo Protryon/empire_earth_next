@@ -240,6 +240,7 @@ fn sample_chat() -> Vec<WonChatEntry> {
 fn sample_login_snapshot() -> WonInternetSnapshot {
     WonInternetSnapshot {
         texts: english(),
+        documents: Default::default(),
         quick_play_selected: false,
         settings: Default::default(),
         active_tab: RootTab::Internet,
@@ -261,6 +262,7 @@ fn sample_login_snapshot() -> WonInternetSnapshot {
         game_filter: GameFilter::All,
         players: sample_players(),
         selected_player: Some(1),
+        friends: Vec::new(),
         bad_users: sample_bad_users(),
         chat: sample_chat(),
         chat_filter: None,
@@ -759,7 +761,13 @@ fn the_screen_source_has_no_literal_user_facing_text() {
     // id in a lookup
     let source = include_str!("won_internet.rs");
     let code = &source[..source.find("#[cfg(test)]\n#[path").expect("the tests' module")];
-    for (n, line) in code.lines().chain(include_str!("won_internet/quick_play.rs").lines()).enumerate() {
+    for (n, line) in code
+        .lines()
+        .chain(include_str!("won_internet/quick_play.rs").lines())
+        .chain(include_str!("won_internet/documents.rs").lines())
+        .chain(include_str!("won/browser.rs").lines())
+        .enumerate()
+    {
         let line = line.trim();
         if line.starts_with("//") {
             continue;
@@ -1433,4 +1441,167 @@ fn default_options_tab_is_applied_once_per_session() {
     screen.refresh_snapshot(sample_login_snapshot());
     screen.refresh_snapshot(lobby);
     assert!(screen.options_active());
+}
+
+#[test]
+fn news_and_help_route_and_search_independently() {
+    theme::load_test_fonts();
+    let mut snap = sample_lobby_snapshot(false);
+    let docs = Arc::make_mut(&mut snap.documents);
+    docs.news.text = "Community news\n\nNew maps\nClassic Maps".into();
+    docs.help.text = "Help\n\nWelcome to the multiplayer lobby.".into();
+    let mut s = WonRootScreen::new(Assets::synthetic(), snap.clone());
+    let click = |s: &mut WonRootScreen, key: &str| {
+        let messages = click_key(s, SIZE_1024, key);
+        assert_eq!(messages.len(), 1, "{key}");
+        s.update(messages.into_iter().next().unwrap())
+    };
+    click(&mut s, "won_tab_quick_play");
+    click(&mut s, "won_tab_news");
+    assert_eq!(s.active_page(), Some(Page::News));
+    assert!(!s.quick_play_active());
+    check(&mut simulator_at(&s, SIZE_1024), "won_internet_news_1024x768");
+    crate::iced_ui::golden::assert_layout_at_800x600_and_1920x1080("News", |size| s.view(size));
+    s.update(Message::Browse(browser::Event::FindChanged("maps".into())));
+    click(&mut s, "won_browser_find_next");
+    s.refresh_snapshot(snap.clone());
+    simulator_at(&s, SIZE_1024).find("1 / 2  New maps").unwrap();
+    click(&mut s, "won_browser_find_prev");
+    simulator_at(&s, SIZE_1024).find("2 / 2  Classic Maps").unwrap();
+    click(&mut s, "won_browser_case");
+    click(&mut s, "won_browser_find_next");
+    simulator_at(&s, SIZE_1024).find("1 / 1  New maps").unwrap();
+    assert_eq!(click(&mut s, "won_browser_refresh"), vec![Action::ReloadDocuments]);
+    click(&mut s, "won_nav_options");
+    assert!(s.options_active());
+    click(&mut s, "won_tab_help");
+    assert!(!s.options_active());
+    assert_eq!(s.active_page(), Some(Page::Help));
+    check(&mut simulator_at(&s, SIZE_1024), "won_internet_help_1024x768");
+    crate::iced_ui::golden::assert_layout_at_800x600_and_1920x1080("Help", |size| s.view(size));
+    assert_eq!(click(&mut s, "won_browser_home"), vec![Action::ReloadDocuments]);
+    assert_eq!(click(&mut s, "won_tab_internet"), vec![Action::SelectRootTab(RootTab::Internet)]);
+    assert_eq!(s.active_page(), None);
+}
+
+#[test]
+fn browser_preference_is_applied_once_per_authenticated_session() {
+    let mut snap = sample_lobby_snapshot(false);
+    snap.settings.common.default_tab = snap.texts.news.clone();
+    let mut s = WonRootScreen::new(Assets::synthetic(), snap.clone());
+    assert_eq!(s.active_page(), Some(Page::News));
+    s.update(Message::OpenQuickPlay);
+    s.refresh_snapshot(snap.clone());
+    assert_eq!(s.active_page(), None);
+    assert!(s.quick_play_active());
+    snap.settings.common.default_tab = snap.texts.help.clone();
+    snap.username = "New player".into();
+    s.refresh_snapshot(snap.clone());
+    assert_eq!(s.active_page(), Some(Page::Help));
+    assert!(!s.quick_play_active());
+    s.update(Message::SelectRootTab(RootTab::Internet));
+    s.update(Message::OpenCreateRoomModal);
+    s.update(Message::OpenBrowser(Page::Help));
+    assert!(s.update(Message::Browse(browser::Event::Home)).is_empty());
+    s.set_snapshot(sample_login_snapshot());
+    s.update(Message::OpenBrowser(Page::News));
+    assert_eq!(s.active_page(), None);
+    assert!(s.update(Message::Browse(browser::Event::Refresh)).is_empty());
+}
+
+fn friends_screen(main_tab: bool) -> WonRootScreen {
+    use ee_won_lobby::lanview::FriendStatus;
+    let mut snapshot = sample_lobby_snapshot(true);
+    if main_tab {
+        snapshot.rooms.clear();
+        snapshot.selected_room = None;
+    }
+    snapshot.friends = vec![
+        InternetFriend { user_id: 70_001, name: "Dido".into(), status: FriendStatus::InChat, location: "Rome".into() },
+        InternetFriend {
+            user_id: 70_002,
+            name: "Augustus".into(),
+            status: FriendStatus::Offline,
+            location: String::new(),
+        },
+    ];
+    WonRootScreen::new(Assets::synthetic(), snapshot)
+}
+
+#[test]
+fn friends_menu_tracks_account_across_refresh_and_rejects_stale_actions() {
+    use friends::Edit::*;
+    use InternetFriendAction as Act;
+    let mut screen = friends_screen(false);
+    let run = |cmd| Message::Friends(Run(cmd));
+    assert!(screen.update(run(Act::Add)).is_empty());
+    screen.update(Message::Friends(Show(true)));
+    screen.update(Message::Friends(Menu(70_001)));
+    let mut next = screen.snapshot().clone();
+    next.friends.reverse();
+    screen.refresh_snapshot(next.clone());
+    assert_eq!(screen.update(run(Act::JoinRoom(70_001))), vec![Action::Friend(Act::JoinRoom(70_001))]);
+    screen.update(Message::Friends(Select(70_002)));
+    assert!(screen.update(run(Act::Remove(70_001))).is_empty());
+    assert!(screen.update(run(Act::JoinRoom(70_002))).is_empty());
+    next.friends.clear();
+    screen.refresh_snapshot(next);
+    assert!(screen.update(run(Act::Remove(70_002))).is_empty());
+    assert_eq!(screen.update(run(Act::Add)), vec![Action::Friend(Act::Add)]);
+    screen.update(Message::Logout);
+    assert!(screen.update(run(Act::Refresh)).is_empty());
+}
+
+#[test]
+fn friends_controls_and_context_menu_in_both_lobby_layouts() {
+    use friends::Edit::*;
+    use iced_core::{mouse, Event};
+    use InternetFriendAction as Act;
+    theme::load_test_fonts();
+    for (main, size) in [(false, SIZE_1024), (true, SIZE_800)] {
+        let mut s = friends_screen(main);
+        let click = |s: &mut WonRootScreen, key, edit| {
+            let messages = click_key(s, size, key);
+            assert_eq!(messages, [Message::Friends(edit)], "{main} {key}");
+            s.update(messages[0].clone())
+        };
+        click(&mut s, "won_friends_tab", Show(true));
+        assert!(click_key(&s, size, "won_friend_remove").is_empty());
+        assert_eq!(click(&mut s, "won_friend_add", Run(Act::Add)), [Action::Friend(Act::Add)]);
+        let mut ui = simulator_at(&s, size);
+        ui.click("Dido").unwrap();
+        let msg: Vec<_> = ui.into_messages().collect();
+        assert_eq!(msg, [Message::Friends(Select(70_001))]);
+        s.update(msg[0].clone());
+        assert_eq!(click(&mut s, "won_friend_locate", Run(Act::Locate(70_001))), [Action::Friend(Act::Locate(70_001))]);
+        let mut ui = simulator_at(&s, size);
+        ui.click("Dido").unwrap();
+        ui.simulate([Event::Mouse(mouse::Event::ButtonPressed(mouse::Button::Right))]);
+        let messages: Vec<_> = ui.into_messages().collect();
+        assert_eq!(messages.last(), Some(&Message::Friends(Menu(70_001))));
+        s.update(messages.last().unwrap().clone());
+        let mut ui = simulator_at(&s, size);
+        ui.find("Dido is chatting on Rome.").expect("location");
+        ui.find("Remove From Friends").expect("localized menu");
+        ui.find("Refresh List").expect("localized menu");
+        drop(ui);
+        assert_eq!(
+            click(&mut s, "won_friend_join", Run(Act::JoinRoom(70_001))),
+            [Action::Friend(Act::JoinRoom(70_001))]
+        );
+        click(&mut s, "won_users_tab", Show(false));
+        assert_eq!(click_key(&s, size, "won_player_whisper"), [Message::PrepareWhisperSelected]);
+    }
+}
+
+#[test]
+fn friends_menu_layout_and_long_location_fit_sidebar() {
+    theme::load_test_fonts();
+    let mut s = friends_screen(false);
+    s.snapshot.friends[0].location = "A remote lobby server with a long name".repeat(4);
+    s.update(Message::Friends(friends::Edit::Show(true)));
+    s.update(Message::Friends(friends::Edit::Select(70_001)));
+    crate::iced_ui::golden::assert_layout_at_800x600_and_1920x1080("Friends", |size| s.view(size));
+    s.update(Message::Friends(friends::Edit::Menu(70_001)));
+    crate::iced_ui::golden::assert_layout_at_800x600_and_1920x1080("Friend options", |size| s.view(size));
 }

@@ -150,17 +150,7 @@ pub(crate) fn screens(op: u32, a: u32, b: u32) -> Option<u32> {
             crate::iced_ui::hud_model::record_group(9, false);
             crate::iced_ui::hud_model::record_background(0x97, false);
         }
-        EE_SCREENS_GAME_MG_COPY_BITMAPS => {
-            // the button a takes the button b's normal and pressed bitmaps
-            let (to, from) = (direct::control(main(), a as u32), direct::control(main(), b as u32));
-            for (get, set) in [
-                (EeUiButtonCall::NormalBitmap, EeUiButtonCall::SetNormalBitmap),
-                (EeUiButtonCall::PressedBitmap, EeUiButtonCall::SetPressedBitmap),
-            ] {
-                let bitmap = direct::button_call(from, get, 0, 0).unwrap_or(0);
-                direct::button_call(to, set, bitmap, 0);
-            }
-        }
+        EE_SCREENS_GAME_MG_COPY_BITMAPS => crate::iced_ui::hud_model::copy_command_sprites(a, b),
         EE_SCREENS_GAME_GO_OPTIONS_BLINK_OFF => {
             let button = direct::control(main(), MAIN_GAME_OPTIONS);
             direct::button_call(button, EeUiButtonCall::BlinkSetIsBlinking, 0, 0);

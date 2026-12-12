@@ -105,6 +105,19 @@ fn object_number(word: &str) -> Option<crate::screens::editor_object::ObjectNumb
     }
 }
 
+fn object_player(word: &str) -> Option<crate::screens::editor_object::ObjectPlayer> {
+    use crate::screens::editor_object::ObjectPlayer;
+    match word.strip_prefix('%').map(strtoul_0) {
+        Some(236) => Some(ObjectPlayer::Owner),
+        Some(259) => Some(ObjectPlayer::VisibleBy),
+        Some(263) => Some(ObjectPlayer::SelectedBy),
+        Some(_) => None,
+        // Owner, family and class shared an ID. A lookup by ID still selects class.
+        None if strtoul_0(word) == 0x841 => None,
+        None => ObjectPlayer::from_id(strtoul_0(word)),
+    }
+}
+
 fn object_choice(word: &str) -> Option<crate::screens::editor_object::ObjectChoice> {
     use crate::screens::editor_object::ObjectChoice;
     match word.strip_prefix('%').map(strtoul_0) {
@@ -836,6 +849,9 @@ pub fn step(w: &[String]) -> Step {
             }
             #[cfg(not(test))]
             if c == "combo" {
+                if let Some(role) = object_player(w1) {
+                    return crate::screens::editor_tabsx::select_object_player(x::editor(), role, l(2) as u32);
+                }
                 if let Some(choice) = object_choice(w1) {
                     return crate::screens::editor_form_ffi::update_model(x::editor(), |m| {
                         choice.select(&mut m.object_fields, l(2) as u32)
@@ -914,7 +930,22 @@ pub fn step(w: &[String]) -> Step {
             // controls ID...: editor controls' display modes (and a label's first line)
             let headings = x::editor_snapshot().player_headings;
             for word in &w[1..] {
-                if x::set_all_players(word) || x::player_page(word).is_some() || x::tech_filter(word).is_some() {
+                use crate::screens::editor_form::{
+                    HELP_ID, HELP_INDEX, MINIMAP_ID, MINIMAP_INDEX, STATUS_ID, STATUS_INDEX,
+                };
+                if word
+                    .strip_prefix('%')
+                    .map_or_else(|| strtoul_0(word) == MINIMAP_ID, |i| strtoul_0(i) == MINIMAP_INDEX)
+                {
+                    out.push(format!("  {word} mode={}", u8::from(x::editor_snapshot().minimap_visible)));
+                    continue;
+                }
+                if x::tech_arrow(word).is_some()
+                    || x::max_players(word)
+                    || x::set_all_players(word)
+                    || x::player_page(word).is_some()
+                    || x::tech_filter(word).is_some()
+                {
                     out.push(format!("  {word} mode=1"));
                     continue;
                 }
@@ -930,7 +961,11 @@ pub fn step(w: &[String]) -> Step {
                     ));
                     continue;
                 }
-                use crate::screens::editor_form::{STATUS_ID, STATUS_INDEX};
+                if word.strip_prefix('%').map_or_else(|| strtoul_0(word) == HELP_ID, |i| strtoul_0(i) == HELP_INDEX) {
+                    let help = x::editor_snapshot().help;
+                    out.push(format!("  {word} mode={} '{}'", u8::from(help.visible), help.text));
+                    continue;
+                }
                 if word.strip_prefix('%').map_or_else(|| strtoul_0(word) == STATUS_ID, |i| strtoul_0(i) == STATUS_INDEX)
                 {
                     let status = x::editor_snapshot().status;
@@ -1145,6 +1180,13 @@ pub fn step(w: &[String]) -> Step {
             if let Some(filter) = x::tech_filter(w1) {
                 return x::select_tech_filter(filter);
             }
+            if let Some(arrow) = x::tech_arrow(w1) {
+                // The script sends only ButtonUp. Single transfers start on ButtonDown.
+                if !arrow.single() {
+                    x::move_technology(arrow);
+                }
+                return;
+            }
             if x::set_all_players(w1) {
                 return x::copy_first_player_to_all();
             }
@@ -1167,8 +1209,15 @@ pub fn step(w: &[String]) -> Step {
             h(O::ButtonUp, x::editor_control(w1), &[]);
         }),
         "changesel" => Box::new(|_: &mut Vec<String>| {
+            if x::max_players(w1) {
+                return x::choose_player_count(l(2) as usize);
+            }
             if let Some(row) = x::map_row(w1) {
                 return x::pick_map(row.id, l(2) as usize);
+            }
+            #[cfg(not(test))]
+            if let Some(role) = object_player(w1) {
+                return crate::screens::editor_tabsx::select_object_player(x::editor(), role, l(2) as u32);
             }
             #[cfg(not(test))]
             if let Some(choice) = object_choice(w1) {
@@ -1435,6 +1484,10 @@ mod tests {
         assert_eq!(object_choice("0x849"), None);
         assert_eq!(object_choice("%251"), object_choice("0x84b"));
         assert_eq!(object_choice("%249"), None);
+        assert_eq!(object_player("%236"), Some(crate::screens::editor_object::ObjectPlayer::Owner));
+        assert_eq!(object_player("%259"), object_player("0x84f"));
+        assert_eq!(object_player("%263"), object_player("0x853"));
+        assert_eq!(object_player("0x841"), None);
         assert_eq!(object_choice("%261"), object_choice("0x851"));
         assert_eq!(object_filter("%250"), Some(crate::screens::editor_object::ObjectFilter::Attribute));
         assert_eq!(object_filter("0x84a"), object_filter("%250"));

@@ -30,7 +30,7 @@ pub(super) fn dispatch_actions(sender: (ScreenId, Cpp)) {
     let dropped = run_batch(
         actions,
         sender,
-        || crate::gamecpp::with_world_read_lock(iced_stack).0.last().copied(),
+        || crate::gamecpp::with_world_read_lock(iced_stack).last().copied(),
         |action| {
             if let ScreenAction::PlaySound(path) = action {
                 mailbox(|m| {

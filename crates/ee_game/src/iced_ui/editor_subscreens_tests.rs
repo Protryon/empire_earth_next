@@ -376,8 +376,22 @@ fn players_areas_instructions_groups_tech_dispatch_correctly() {
         screen.update(Message::SelectDisabledTech(0)),
         vec![Action::SelectListLine { control: CTL_TECH_DISABLED_LIST, line: 0 }]
     );
-    assert_eq!(screen.update(Message::TechMoveArrow(0)), vec![Action::TriggerControl(CTL_TECH_SELECT_BASE)]);
-    assert_eq!(screen.update(Message::TechMoveArrow(3)), vec![Action::TriggerControl(CTL_TECH_SELECT_BASE + 3)]);
+    assert_eq!(
+        screen.update(Message::HoldTechnology(TechArrow::Right)),
+        vec![Action::MoveTechnology(TechArrow::Right)]
+    );
+    assert_eq!(screen.repeat_tech_move(100), None);
+    assert_eq!(screen.repeat_tech_move(599), None);
+    assert_eq!(screen.repeat_tech_move(600), Some(Message::MoveTechnology(TechArrow::Right)));
+    assert_eq!(screen.repeat_tech_move(799), None);
+    assert_eq!(screen.repeat_tech_move(800), Some(Message::MoveTechnology(TechArrow::Right)));
+    screen.update(Message::ReleaseTechnology(TechArrow::Right));
+    assert_eq!(screen.repeat_tech_move(1200), None);
+    assert_eq!(
+        screen.update(Message::MoveTechnology(TechArrow::AllLeft)),
+        vec![Action::MoveTechnology(TechArrow::AllLeft)]
+    );
+    assert_eq!(screen.repeat_tech_move(2000), None);
     assert_eq!(screen.update(Message::ToggleDisplayEpochs), vec![Action::TriggerControl(CTL_TECH_DISPLAY_EPOCH)]);
     assert!(screen.snapshot().tech_display_epochs);
     assert_eq!(screen.update(Message::OpenCivBuilder), vec![Action::ScenarioEvent(EE_SCREENS_SE_OPEN_CIV_BUILDER)]);
@@ -1049,6 +1063,26 @@ fn simulator_clicks_checks_the_slider_set_all_and_the_colour() {
             Message::CycleColor { control: PLAYER2 + ROW_COLOR, back: true },
         ]
     );
+}
+
+#[test]
+fn simulator_transfers_one_or_all_in_both_directions() {
+    theme::load_test_fonts();
+    let mut screen = live_players_screen(3);
+    assert_eq!(screen.snapshot().active_subscreen, SubscreenKind::Tech);
+    for (k, arrow) in TechArrow::ALL.into_iter().enumerate() {
+        let mut ui: Simulator<'_, Message, Theme, Cpu> =
+            Simulator::with_size(Settings::default(), SIZE, screen.view::<Cpu>(SIZE));
+        click_at(&mut ui, iced_core::Point::new(520.0, 252.0 + k as f32 * 31.0));
+        let messages: Vec<_> = ui.into_messages().collect();
+        let actions: Vec<_> = messages
+            .into_iter()
+            .flat_map(|message| screen.update(message))
+            .filter(|a| matches!(a, Action::MoveTechnology(_)))
+            .collect();
+        assert_eq!(actions, vec![Action::MoveTechnology(arrow)]);
+        assert_eq!(screen.held_arrow, None);
+    }
 }
 
 #[test]
