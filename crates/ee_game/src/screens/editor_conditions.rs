@@ -18,15 +18,11 @@ use core::cell::RefCell;
 use ee_sim::scenario::fields::EeScenarioConditionFields;
 
 use crate::screens::editor_effects::*;
-use crate::screens::editor_events::EE_SCREENS_SEE_CHECK_DISPLAY;
 use crate::screens::editor_form::SharedEditorModel;
 use crate::screens::editor_players::SeplHost;
 
 /// One call's context over a condition.
 pub type Cx<'a, H> = Fx<'a, H, EeScenarioConditionFields>;
-
-/// `kControlTriggerUnchecked`, `EnterPressed`.
-const T_UNCHECKED: i32 = 0x3ea;
 
 /// The condition types (`kSMCondition*`): always true, player attribute, player technology, trigger attribute,
 /// player diplomacy, game attribute, chat message.
@@ -35,7 +31,7 @@ const PLAYER_ATTRIBUTE: u32 = 2;
 const PLAYER_TECHNOLOGY: u32 = 3;
 const TRIGGER_ATTRIBUTE: u32 = 4;
 const PLAYER_DIPLOMACY: u32 = 5;
-const GAME_ATTRIBUTE: u32 = 6;
+pub(crate) const GAME_ATTRIBUTE: u32 = 6;
 const CHAT_MESSAGE: u32 = 7;
 
 /// The shared condition draft and the technologies listed on first display.
@@ -63,7 +59,7 @@ impl ConditionTypes {
             ALWAYS_TRUE => {} // The editor model hides the built-in entry controls.
             PLAYER_ATTRIBUTE => self.player_attribute(c, slot),
             PLAYER_TECHNOLOGY => self.player_technology(c, slot),
-            TRIGGER_ATTRIBUTE => trigger_attribute(c, slot),
+            TRIGGER_ATTRIBUTE => trigger_attribute(c, &self.model, slot),
             PLAYER_DIPLOMACY => diplomacy(c, slot),
             GAME_ATTRIBUTE => game(c, &self.model, slot),
             CHAT_MESSAGE => chat(c, &self.model, slot),
@@ -325,32 +321,26 @@ fn diplomacy<H: SeplHost + ?Sized>(c: &mut Cx<H>, slot: u32) {
     }
 }
 
-/// A check box of the game condition at (x, y), 200 wide: its text, shown, its checked and unchecked event showing
-/// or hiding `controls` with it, yellow.
-fn game_check<H: SeplHost + ?Sized>(c: &mut Cx<H>, k: u32, id: u32, x: f32, y: f32, controls: &[(u32, u32)]) {
-    c.locate(CHECK, k, x, y);
-    c.width(CHECK, k, 200);
-    c.text_font(CHECK, k, id, FONT_534);
-    c.show(CHECK, k);
-    let ev = c.see_event(EE_SCREENS_SEE_CHECK_DISPLAY);
-    c.event_set(CHECK, k, T_CHECKED, ev);
-    c.event_set(CHECK, k, T_UNCHECKED, ev);
-    for &(a, i) in controls {
-        c.event_push(ev, a, i);
-    }
-    c.release(ev);
-    c.yellow(CHECK, k);
+/// The remaining native fields follow the same check states as the elapsed time inputs.
+pub(crate) fn show_game_fields<H: SeplHost + ?Sized>(c: &mut Cx<H>, model: &SharedEditorModel) {
+    let [difficulty, elapsed, hour] = model.lock().trigger_draft.condition_checks;
+    c.display(COMBO, 0, difficulty);
+    c.display(LABEL, 1, elapsed);
+    c.display(LABEL, 2, elapsed);
+    c.display(SLIDER, 0, hour);
+    c.display(LABEL, 3, hour);
 }
 
 /// `EESETSCTGame`: the difficulty, an elapsed time window and the hour.
 fn game<H: SeplHost + ?Sized>(c: &mut Cx<H>, model: &SharedEditorModel, slot: u32) {
     match slot {
         EE_SCREENS_SEET_STORE => {
-            c.e().mUsesDifficulty = c.checked(CHECK, 0);
+            let [difficulty, elapsed, hour] = model.lock().trigger_draft.condition_checks;
+            c.e().mUsesDifficulty = difficulty;
             if let Some(s) = c.selection(COMBO, 0) {
                 c.e().mDifficulty = s as u32;
             }
-            c.e().mUsesElapsedTime = c.checked(CHECK, 1);
+            c.e().mUsesElapsedTime = elapsed;
             {
                 let model = model.lock();
                 c.e().mMinTime = model.trigger_draft.number(0);
@@ -360,55 +350,45 @@ fn game<H: SeplHost + ?Sized>(c: &mut Cx<H>, model: &SharedEditorModel, slot: u3
             if c.e().mMinTime > c.e().mMaxTime {
                 c.e().mMaxTime = c.e().mMinTime;
             }
-            c.e().mUsesHour = c.checked(CHECK, 2);
+            c.e().mUsesHour = hour;
             c.e().mHour = c.slider(0) as u32;
         }
         EE_SCREENS_SEET_HIDE => {
-            for (a, k) in [(LABEL, 0), (CHECK, 0), (COMBO, 0), (CHECK, 1), (LABEL, 1), (LABEL, 2)] {
+            for (a, k) in [(LABEL, 0), (COMBO, 0), (LABEL, 1), (LABEL, 2)] {
                 c.hide(a, k);
             }
             c.align(LABEL, 2, AL_LEFT);
             c.align(LABEL, 1, AL_LEFT);
-            c.hide(CHECK, 2);
             c.hide(SLIDER, 0);
             c.event_null(SLIDER, 0, T_RANGE);
             c.hide(LABEL, 3);
-            for k in [2, 0, 1] {
-                c.event_null(CHECK, k, T_CHECKED);
-                c.event_null(CHECK, k, T_UNCHECKED);
-            }
         }
         EE_SCREENS_SEET_LOAD => {
             let e = *c.e();
-            c.set_checked(0, e.mUsesDifficulty);
             c.select(COMBO, 0, e.mDifficulty as u32);
-            c.set_checked(1, e.mUsesElapsedTime);
             {
                 let mut model = model.lock();
+                model.trigger_draft.condition_checks = [e.mUsesDifficulty, e.mUsesElapsedTime, e.mUsesHour];
                 model.trigger_draft.set_number(0, &e.mMinTime.to_string());
                 model.trigger_draft.set_number(1, &e.mMaxTime.to_string());
             }
-            c.set_checked(2, e.mUsesHour);
             c.set_slider(0, e.mHour as i32);
+            show_game_fields(c, model);
         }
         EE_SCREENS_SEET_SHOW => {
             label(c, 0, IDS_GAME_CONDITION_DETAILS, 4.0, 616.0, 300.0, 20.0);
             let x = c.left(LABEL, 0) + 10.0;
             let y = c.bottom(LABEL, 0) + 10.0;
-            game_check(c, 0, IDS_DIFFICULTY_LEVEL_AT, x, y, &[(COMBO, 0)]);
-            let y = c.bottom(CHECK, 0) + 3.0;
+            // The check boxes occupy 200 by 20 pixels, with inclusive bounds.
+            let y = y + 19.0 + 3.0;
             c.clear(COMBO, 0);
             c.append_ids(COMBO, 0, IDS_TRIGGER_EASY, IDS_TRIGGER_HARD);
             c.width(COMBO, 0, 200);
             c.locate(COMBO, 0, x, y);
             c.show(COMBO, 0);
 
-            let x = c.right(COMBO, 0) + 10.0;
-            let y = c.top(CHECK, 0);
-            game_check(c, 1, IDS_ELAPSED_TIME_IS, x, y, &[(LABEL, 1), (LABEL, 2)]);
-
-            let x = c.left(CHECK, 1) + 40.0;
-            let y = c.bottom(CHECK, 1) + 3.0;
+            let elapsed_x = c.right(COMBO, 0) + 10.0;
+            let x = elapsed_x + 40.0;
             c.set_rect(LABEL, 1, x, y, 60.0, 20.0);
             c.text_id(LABEL, 1, IDS_TRIGGER_EDITOR_MIN);
             c.align(LABEL, 1, AL_CENTER);
@@ -420,12 +400,7 @@ fn game<H: SeplHost + ?Sized>(c: &mut Cx<H>, model: &SharedEditorModel, slot: u3
             c.align(LABEL, 2, AL_CENTER);
             c.show(LABEL, 2);
             model.lock().trigger_draft.condition_numbers = ["0".into(), "0".into()];
-            let x = c.right(CHECK, 1) + 10.0;
-            let y = c.top(CHECK, 0);
-            game_check(c, 2, IDS_HOUR_IS_AT_LEAST, x, y, &[(SLIDER, 0), (LABEL, 3)]);
-
-            let x = c.left(CHECK, 2) + 60.0;
-            let y = c.bottom(CHECK, 2) + 3.0;
+            let x = elapsed_x + 199.0 + 10.0 + 60.0;
             c.range(0, 0, 0x17);
             c.locate(SLIDER, 0, x, y);
             c.page_size(0, 1);
@@ -438,25 +413,24 @@ fn game<H: SeplHost + ?Sized>(c: &mut Cx<H>, model: &SharedEditorModel, slot: u3
             let v = c.slider(0);
             c.number(LABEL, 3, v);
             c.align(LABEL, 3, AL_CENTER);
-            c.show(LABEL, 3);
+            show_game_fields(c, model);
         }
         _ => {}
     }
 }
 
 /// `EESETSCTTriggerAttribute`: a trigger is on or has fired.
-fn trigger_attribute<H: SeplHost + ?Sized>(c: &mut Cx<H>, slot: u32) {
+fn trigger_attribute<H: SeplHost + ?Sized>(c: &mut Cx<H>, model: &SharedEditorModel, slot: u32) {
     match slot {
         EE_SCREENS_SEET_STORE => {
             if let Some(s) = c.selection(SCEN, 0) {
                 c.e().mTrigger = s as u32;
             }
-            c.e().mIsTriggerOn = c.checked(CHECK, 0);
-            c.e().mHasTriggerFired = c.checked(CHECK, 1);
+            let [on, fired, _] = model.lock().trigger_draft.condition_checks;
+            c.e().mIsTriggerOn = on;
+            c.e().mHasTriggerFired = fired;
         }
         EE_SCREENS_SEET_HIDE => {
-            c.hide(CHECK, 1);
-            c.hide(CHECK, 0);
             c.hide(SCEN, 0);
             c.hide(LABEL, 0);
             c.hide(LABEL, 1);
@@ -464,8 +438,7 @@ fn trigger_attribute<H: SeplHost + ?Sized>(c: &mut Cx<H>, slot: u32) {
         EE_SCREENS_SEET_LOAD => {
             let e = *c.e();
             c.select(SCEN, 0, e.mTrigger as u32);
-            c.set_checked(0, e.mIsTriggerOn);
-            c.set_checked(1, e.mHasTriggerFired);
+            model.lock().trigger_draft.condition_checks[..2].copy_from_slice(&[e.mIsTriggerOn, e.mHasTriggerFired]);
         }
         EE_SCREENS_SEET_SHOW => {
             label(c, 0, IDS_TRIGGER_CONDITION_ATTRIBUTES, 4.0, 616.0, 300.0, 20.0);
@@ -476,16 +449,6 @@ fn trigger_attribute<H: SeplHost + ?Sized>(c: &mut Cx<H>, slot: u32) {
             c.width(SCEN, 0, 0x122);
             c.show(SCEN, 0);
             c.scen_mode(0, MODE_TRIGGER);
-            let x = c.right(SCEN, 0) + 10.0;
-            let mut y = 666.0;
-            for (k, id) in [(0, IDS_IS_ON), (1, IDS_HAS_FIRED)] {
-                c.locate(CHECK, k, x, y);
-                c.width(CHECK, k, 100);
-                c.text_font(CHECK, k, id, FONT_534);
-                c.show(CHECK, k);
-                c.yellow(CHECK, k);
-                y = c.bottom(CHECK, k) + 10.0;
-            }
         }
         _ => {}
     }
@@ -544,9 +507,43 @@ mod tests {
     }
 
     #[test]
+    fn game_and_trigger_checks_reload_independently() {
+        let types = ConditionTypes::default();
+        let mut f = EeScenarioConditionFields {
+            mUsesDifficulty: true,
+            mUsesHour: true,
+            mHasTriggerFired: true,
+            ..Default::default()
+        };
+        let h = run(GAME_ATTRIBUTE, EE_SCREENS_SEET_LOAD, &mut f, &types);
+        let shown = h
+            .ops
+            .iter()
+            .filter(|(op, _)| *op == EE_SCREENS_SEET_OP_DISPLAY)
+            .map(|(_, i)| (i[0], i[1], i[2]))
+            .collect::<Vec<_>>();
+        assert_eq!(
+            shown,
+            [
+                (COMBO as i32, 0, 1),
+                (LABEL as i32, 1, 0),
+                (LABEL as i32, 2, 0),
+                (SLIDER as i32, 0, 1),
+                (LABEL as i32, 3, 1)
+            ]
+        );
+        run(TRIGGER_ATTRIBUTE, EE_SCREENS_SEET_LOAD, &mut f, &types);
+        assert_eq!(types.model.lock().trigger_draft.condition_checks, [false, true, true]);
+        f.mHasTriggerFired = false;
+        run(TRIGGER_ATTRIBUTE, EE_SCREENS_SEET_STORE, &mut f, &types);
+        assert!(!f.mIsTriggerOn && f.mHasTriggerFired);
+    }
+
+    #[test]
     fn game_store_raises_the_maximum_and_reads_the_hour() {
         let mut f = EeScenarioConditionFields::default();
         let types = ConditionTypes::default();
+        types.model.lock().trigger_draft.condition_checks = [true; 3];
         types.model.lock().trigger_draft.condition_numbers = ["7".into(), "3".into()];
         run(GAME_ATTRIBUTE, EE_SCREENS_SEET_STORE, &mut f, &types);
         assert!(f.mUsesDifficulty && f.mUsesElapsedTime && f.mUsesHour);

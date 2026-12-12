@@ -808,6 +808,30 @@ impl Snapshot {
             id => ConditionType::from_combo_index((id - 2) as usize),
         };
         if active_sub == TriggerSubScreen::Conditions && has_sel {
+            let checks: &[(u32, f32, f32, f32)] = match condition_type {
+                ConditionType::TriggerAttribute => {
+                    &[(IDS_IS_ON, 314.0, 666.0, 100.0), (IDS_HAS_FIRED, 314.0, 695.0, 100.0)]
+                }
+                ConditionType::GameAttribute => &[
+                    (IDS_DIFFICULTY_LEVEL_AT, 14.0, 646.0, 200.0),
+                    (IDS_ELAPSED_TIME_IS, 224.0, 646.0, 200.0),
+                    (IDS_HOUR_AT_LEAST, 433.0, 646.0, 200.0),
+                ],
+                _ => &[],
+            };
+            for (index, &(label, x, y, width)) in checks.iter().enumerate() {
+                detail_controls.push(DetailControl {
+                    id: CTL_CONDITION_CHECK_0 + index as u32,
+                    kind: DetailControlKind::Check,
+                    rect: [x, y, x + width - 1.0, y + 19.0],
+                    text: tr(host, label),
+                    checked: draft.condition_checks[index],
+                    centered: false,
+                    lines: Vec::new(),
+                    selected: None,
+                    thumb: None,
+                });
+            }
             if condition_type == ConditionType::PlayerAttribute {
                 for (id, label, y, checked) in [
                     (CTL_CONDITION_USE_AMOUNT, IDS_USE_AMOUNT, 646.0, !draft.compare_player_attribute),
@@ -848,7 +872,7 @@ impl Snapshot {
                 ConditionType::PlayerAttribute if !draft.compare_player_attribute => {
                     field(CTL_CONDITION_NUM_EDIT, [506.0, 646.0, 565.0, 665.0], draft.condition_numbers[0].to_string());
                 }
-                ConditionType::GameAttribute if host.is_checked(CTL_CONDITION_CHECK_1) => {
+                ConditionType::GameAttribute if draft.condition_checks[1] => {
                     field(CTL_CONDITION_NUM_EDIT, [264.0, 691.0, 323.0, 710.0], draft.condition_numbers[0].to_string());
                     field(
                         CTL_CONDITION_NUM_EDIT_1,
@@ -1451,15 +1475,11 @@ fn read_condition_props(
         ],
         ConditionType::TriggerAttribute => vec![
             read_combo_row(host, (1, IDS_TARGET_TRIGGER, CTL_CONDITION_SCEN_COMBO)),
-            PropertyRow {
-                id: 2,
-                label: ctl_or_str(host, CTL_CONDITION_CHECK_0, IDS_IS_ON),
-                value: PropertyValue::Toggle(host.is_checked(CTL_CONDITION_CHECK_0)),
-            },
+            PropertyRow { id: 2, label: tr(host, IDS_IS_ON), value: PropertyValue::Toggle(draft.condition_checks[0]) },
             PropertyRow {
                 id: 3,
-                label: ctl_or_str(host, CTL_CONDITION_CHECK_1, IDS_HAS_FIRED),
-                value: PropertyValue::Toggle(host.is_checked(CTL_CONDITION_CHECK_1)),
+                label: tr(host, IDS_HAS_FIRED),
+                value: PropertyValue::Toggle(draft.condition_checks[1]),
             },
         ],
         ConditionType::PlayerDiplomacy => vec![
@@ -1474,14 +1494,14 @@ fn read_condition_props(
             vec![
                 PropertyRow {
                     id: 1,
-                    label: ctl_or_str(host, CTL_CONDITION_CHECK_0, IDS_DIFFICULTY_LEVEL_AT),
-                    value: PropertyValue::Toggle(host.is_checked(CTL_CONDITION_CHECK_0)),
+                    label: tr(host, IDS_DIFFICULTY_LEVEL_AT),
+                    value: PropertyValue::Toggle(draft.condition_checks[0]),
                 },
                 read_combo_row(host, (2, IDS_DIFFICULTY_LEVEL_AT, CTL_CONDITION_COMBO_0)),
                 PropertyRow {
                     id: 3,
-                    label: ctl_or_str(host, CTL_CONDITION_CHECK_1, IDS_ELAPSED_TIME_IS),
-                    value: PropertyValue::Toggle(host.is_checked(CTL_CONDITION_CHECK_1)),
+                    label: tr(host, IDS_ELAPSED_TIME_IS),
+                    value: PropertyValue::Toggle(draft.condition_checks[1]),
                 },
                 PropertyRow {
                     id: 4,
@@ -1495,8 +1515,8 @@ fn read_condition_props(
                 },
                 PropertyRow {
                     id: 6,
-                    label: ctl_or_str(host, CTL_CONDITION_CHECK_2, IDS_HOUR_AT_LEAST),
-                    value: PropertyValue::Toggle(host.is_checked(CTL_CONDITION_CHECK_2)),
+                    label: tr(host, IDS_HOUR_AT_LEAST),
+                    value: PropertyValue::Toggle(draft.condition_checks[2]),
                 },
                 PropertyRow {
                     id: 7,
@@ -1722,6 +1742,7 @@ pub enum Action {
     SetConditionChat(String),
     SetConditionNumber(usize, String),
     CompareConditionPlayer(bool),
+    SetConditionCheck(usize, bool),
     SetObjectFlag(ObjectFlag, bool),
     SetObjectChoice(ObjectChoice, u32),
     SetObjectPlayer(ObjectPlayer, u32),
@@ -2186,6 +2207,13 @@ impl EditorTriggersScreen {
             }
             Message::ClickDetailControl(control) => {
                 self.open_combo = None;
+                if (CTL_CONDITION_CHECK_0..=CTL_CONDITION_CHECK_2).contains(&control) {
+                    if let Some(c) = self.snapshot.detail_controls.iter_mut().find(|c| c.id == control) {
+                        c.checked = !c.checked;
+                        return vec![Action::SetConditionCheck((control - CTL_CONDITION_CHECK_0) as usize, c.checked)];
+                    }
+                    return Vec::new();
+                }
                 if matches!(control, CTL_CONDITION_USE_AMOUNT | CTL_CONDITION_USE_ATTR) {
                     return vec![Action::CompareConditionPlayer(control == CTL_CONDITION_USE_ATTR)];
                 }
@@ -2339,6 +2367,20 @@ impl EditorTriggersScreen {
             }
             (TriggerSubScreen::Triggers, PropertyChange::Number(5, value)) => {
                 vec![Action::SetTriggerDuration(value.to_string())]
+            }
+            (TriggerSubScreen::Conditions, PropertyChange::Toggle(id, checked))
+                if matches!(
+                    self.snapshot.condition_type,
+                    ConditionType::TriggerAttribute | ConditionType::GameAttribute
+                ) =>
+            {
+                let index = match (self.snapshot.condition_type, *id) {
+                    (ConditionType::TriggerAttribute, 2) | (ConditionType::GameAttribute, 1) => 0,
+                    (_, 3) => 1,
+                    (ConditionType::GameAttribute, 6) => 2,
+                    _ => return Vec::new(),
+                };
+                vec![Action::SetConditionCheck(index, *checked)]
             }
             (TriggerSubScreen::Conditions, PropertyChange::Toggle(4, use_amount))
                 if self.snapshot.condition_type == ConditionType::PlayerAttribute =>
@@ -3057,6 +3099,9 @@ impl EditorTriggersScreen {
                         0x84e => Some("et_obj_visible"),
                         0x850 => Some("et_obj_state"),
                         0x852 => Some("et_obj_selected"),
+                        CTL_CONDITION_CHECK_0 => Some("et_condition_difficulty_or_on"),
+                        CTL_CONDITION_CHECK_1 => Some("et_condition_elapsed_or_fired"),
+                        CTL_CONDITION_CHECK_2 => Some("et_condition_hour"),
                         CTL_CONDITION_USE_AMOUNT => Some("et_condition_amount"),
                         CTL_CONDITION_USE_ATTR => Some("et_condition_attribute"),
                         CTL_OBJECT_UNITS_RADIO => Some("et_obj_mode_map"),

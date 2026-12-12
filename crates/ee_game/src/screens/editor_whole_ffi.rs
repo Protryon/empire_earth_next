@@ -291,13 +291,6 @@ pub unsafe fn ee_screens_see_slider(
     }
 }
 
-/// A control the check box event shows and hides (`EESEECheckDisplay::mControls.push_back`).
-pub fn ee_screens_see_push_control(event: &SeeEventRef, control: *mut c_void) {
-    if let Some(e) = event.lock().unwrap_or_else(|e| e.into_inner()).as_mut() {
-        e.push_control(control as usize);
-    }
-}
-
 /// The object/area event's label, scenario combo box and area control (`EESEEUseObjectArea`'s constructor).
 pub fn ee_screens_see_object_area(event: &SeeEventRef, label: *mut c_void, combo: *mut c_void, area: *mut c_void) {
     if let Some(e) = event.lock().unwrap_or_else(|e| e.into_inner()).as_mut() {

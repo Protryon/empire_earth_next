@@ -78,6 +78,7 @@ fn op<H: TriggerHost + ?Sized>(h: &mut H, op: u32, p: [usize; 3], ints: [i32; 4]
 #[derive(Default, Clone, Debug, PartialEq, Eq)]
 pub struct TriggerDraft {
     pub chat: std::sync::Arc<[u8]>,
+    pub condition_checks: [bool; 3],
     pub compare_player_attribute: bool,
     pub condition_numbers: [std::sync::Arc<str>; 2],
     pub name: std::sync::Arc<[u8]>,

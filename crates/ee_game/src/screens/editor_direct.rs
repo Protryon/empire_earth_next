@@ -57,16 +57,15 @@ const EFFECT: [Member; 13] = [
 pub const EE_SCREENS_SEET_EFFECT_SLOTS: usize = 46;
 
 /// Remaining condition controls, in the same order as the replay's CondControls.
-const CONDITION: [Member; 6] = [
+const CONDITION: [Member; 5] = [
     (EE_SCREENS_SEET_A_LABEL, 0, 5),
     (EE_SCREENS_SEET_A_COMBO, 5, 3),
     (EE_SCREENS_SEET_A_SCEN, 8, 4),
-    (EE_SCREENS_SEET_A_CHECK, 12, 3),
-    (EE_SCREENS_SEET_A_PLAYER, 15, 2),
-    (EE_SCREENS_SEET_A_SLIDER, 17, 0),
+    (EE_SCREENS_SEET_A_PLAYER, 12, 2),
+    (EE_SCREENS_SEET_A_SLIDER, 14, 0),
 ];
 /// The condition record's size in pointers.
-pub const EE_SCREENS_SEET_CONDITION_SLOTS: usize = 18;
+pub const EE_SCREENS_SEET_CONDITION_SLOTS: usize = 15;
 
 /// The slot number of the member `a`, `k` (`None`: the record has no such member, or the index is past its array).
 pub fn slot_index(condition: bool, a: u32, k: u32) -> Option<usize> {
@@ -789,10 +788,6 @@ pub fn see(op: u32, p: [usize; 3], i: &[i32; 4]) -> Option<i32> {
         }
         EE_SCREENS_SEE_OP_RANGE => {
             direct::slider_call(c, EeUiSliderCall::CurrentRangeValue, 0, 0).unwrap_or(0) as i32 as i32
-        }
-        EE_SCREENS_SEE_OP_SET_DISPLAY => {
-            direct::control_virtual(c, EeUiOp::SetDisplayMode, i[0] as u32 as isize, 0, &mut [0.0; 4]);
-            0
         }
         EE_SCREENS_SEE_OP_SET_SELECTION => {
             direct::combo_call(c, EeUiComboCall::SetCurrentSelection, i[0] as u32 as isize, 0);
