@@ -225,8 +225,6 @@ impl<'a> Replay<'a> {
                 // the manager's translated key: its one character (R6 ui round 17)
                 EeUiOp::MgrTranslatedKey => (a, *(b as *const u8) as isize),
                 EeUiOp::TextSetBytes => (a, fnv(b)),
-                // a combo box's inserted line (R6 ui round 15)
-                EeUiOp::ComboAct if a == 1 => (a, fnv(b)),
                 EeUiOp::ClipboardSet | EeUiOp::TranslatedKey => {
                     let bytes = core::ffi::CStr::from_ptr(a as *const core::ffi::c_char).to_bytes_with_nul();
                     *self.last_bytes.borrow_mut() = bytes.to_vec();
@@ -248,9 +246,7 @@ impl<'a> Replay<'a> {
         };
         // SAFETY: those setters pass NUL-terminated bytes
         let c = if op == EeUiOp::TblSet && (b == 2 || b == 3) { unsafe { fnv(c) } } else { c };
-        // a combo box's typed key (R6 ui round 15)
-        // SAFETY: that action passes NUL-terminated bytes
-        let tc = if op == EeUiOp::ComboAct && a == 13 { unsafe { fnv(c) } } else { c };
+        let tc = c;
         let tb = if op == EeUiOp::BgtFileRead { 0 } else { tb };
         self.expect(&format!("op {} {ta} {tb} {tc} {d} {}", op as u32, hex4(&inb)));
         loop {

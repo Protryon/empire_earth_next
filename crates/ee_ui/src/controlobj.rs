@@ -96,7 +96,6 @@ pub enum EeUiControlKind {
     CheckBox,
     RadioButton,
     TriStateCheckBox,
-    ComboBox,
     // 7 was UIFileComboBox.
     EditBox = 8,
     TextLabel,
@@ -129,10 +128,9 @@ impl EeUiControlKind {
         use EeUiControlKind as K;
         Some(match self {
             K::Plain => return None,
-            K::Button | K::ComboBox | K::EditBox | K::TextLabel | K::Slider | K::StatusBar => K::Plain,
+            K::Button | K::EditBox | K::TextLabel | K::Slider | K::StatusBar => K::Plain,
             K::ScrollBar | K::ListBox | K::RustControl => K::Plain,
             K::BlinkingButton | K::CheckBox | K::RadioButton | K::TriStateCheckBox | K::Upgrade => K::Button,
-            K::ShellCombo => K::ComboBox,
             K::TLScrolling => K::TextLabel,
             K::LBString => K::ListBox,
             K::ShellList => K::LBString,
@@ -164,7 +162,6 @@ impl EeUiControlKind {
             K::CheckBox => "UICheckBox",
             K::RadioButton => "UIRadioButton",
             K::TriStateCheckBox => "UITriStateCheckBox",
-            K::ComboBox | K::ShellCombo => "UIComboBox",
             K::EditBox => "UIEditBox",
             K::TextLabel => "UITextLabel",
             K::TLScrolling => "UITLScrolling",

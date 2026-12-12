@@ -416,12 +416,6 @@ pub enum EeUiOp {
     /// `*rhombus a = *rhombus b`.
     RhombusAssign = 196,
 
-    // ---- UIComboBox (R6 ui round 15): its questions and actions, numbered as the record FFI's host calls were
-    /// *Pure*: the combo box's question `a >> 24` (`comboobj::EeUiComboQuery`) with its argument `a & 0xffffff`.
-    ComboQuery = 197,
-    /// The combo box's action `a` (`comboobj::EeUiComboAct`) with `b`, `c`, `d`.
-    ComboAct = 198,
-
     // ---- UIForm (R6 ui round 16): its controls, groups, backgrounds, hot keys, events and the manager by address
     /// *Pure*: control `a`'s virtual `GetType()`.
     FormCtlType = 200,
@@ -1018,7 +1012,6 @@ impl EeUiOp {
                 | FormMouseLocation
                 | TextFgColor
                 | ListNumLines
-                | ComboQuery
                 | FormCtlType
                 | FormCtlEntityType
                 | FormCtlDisplayMode

@@ -8,7 +8,6 @@
 use std::sync::OnceLock;
 
 use crate::buttonobj::{ee_ui_button_call, EeUiButton, EeUiButtonCall as B};
-use crate::comboobj::{ee_ui_combo_call, EeUiCombo, EeUiComboCall as Cb};
 use crate::controlobj::{
     ee_ui_control_call, ee_ui_control_kind_virt, EeUiControlCall as C, EeUiControlFields, EeUiControlKind as K,
     EeUiControlSlot, EeUiControlSlot as S,
@@ -169,23 +168,6 @@ unsafe fn toolkit(k: K, r: *mut EeUiControlFields, slot: S, a: isize, b: isize, 
                 };
                 Some(ee_ui_button_call(&o, call, 0, 0, f))
             }
-            K::ComboBox => {
-                let o = direct::get_ref::<EeUiCombo>(Kind::Combo, cpp)?;
-                let (call, a, b) = match slot {
-                    S::CopyData => (Cb::CopyData, 0, 0),
-                    S::SetLocation => (Cb::SetLocation, 0, 0),
-                    S::UpdateKeyboard => (Cb::UpdateKeyboard, 0, 0),
-                    S::UpdateTranslatedKey => (Cb::UpdateTranslatedKey, a, b),
-                    S::MouseLButtonDown => (Cb::MouseLButtonDown, 0, 0),
-                    S::MouseLButtonUp => (Cb::MouseLButtonUp, 0, 0),
-                    S::MouseMove => (Cb::MouseMove, 0, 0),
-                    S::TabbedTo => (Cb::Tabbed, 1, 0),
-                    S::TabbedFrom => (Cb::Tabbed, 0, 0),
-                    S::MouseRButtonDown | S::MouseRButtonUp => return zero(),
-                    _ => return None,
-                };
-                Some(ee_ui_combo_call(&o, call, a, b, f))
-            }
             K::EditBox => {
                 let o = direct::get_ref::<EeUiEdit>(Kind::Edit, cpp)?;
                 let (call, a, b) = match slot {
@@ -345,17 +327,12 @@ pub fn drop_kinds(r: &mut EeUiControlFields) {
 /// As [`drop_kinds`].
 #[cfg(not(test))]
 fn toolkit_drop(k: K, cpp: Cpp) {
-    use crate::{buttonobj as bo, comboobj as co, editobj as eo, labelobj as lo};
+    use crate::{buttonobj as bo, editobj as eo, labelobj as lo};
     use crate::{listobj as li, scrollbarobj as so, sliderobj as sl, statusobj as st};
     match k {
         K::Button => {
             if let Some(b) = direct::get_ref::<bo::EeUiButton>(Kind::Button, cpp) {
                 bo::ee_ui_button_free(&b);
-            }
-        }
-        K::ComboBox => {
-            if let Some(c) = direct::get_ref::<co::EeUiCombo>(Kind::Combo, cpp) {
-                co::ee_ui_combo_free(&c);
             }
         }
         K::EditBox => {

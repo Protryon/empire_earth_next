@@ -18,7 +18,6 @@ use ee_render::ge::cppobj::{counted, owned, wstr_text, CppUWideString};
 use ee_render::ge::smallobj::{ee_ge_font_value, EeGeFontValue};
 
 use crate::buttonobj::{ee_ui_button_new, EeUiButton};
-use crate::comboobj::EeUiCombo;
 use crate::controlobj::EeUiControlKind;
 use crate::direct;
 use crate::editobj::{ee_ui_edit_flags, ee_ui_edit_new, EeUiEdit};
@@ -31,7 +30,6 @@ use crate::listobj::{
     ee_ui_list_call, ee_ui_list_control_kind, ee_ui_list_new, ee_ui_list_new_text, ee_ui_list_set_kind, EeUiLineOps,
     EeUiListCall, EeUiListKind, ListRef,
 };
-use crate::lle_combo::ee_ui_combo_construct;
 use crate::lle_control::{delete_control_rust, ee_ui_control_construct, free_box, RustControlHead};
 use crate::lle_edit::ee_ui_edit_host;
 use crate::lle_hosts::{
@@ -44,7 +42,7 @@ use crate::sliderobj::{ee_ui_slider_new, EeUiSlider};
 use crate::statusobj::{ee_ui_status_bar_new, EeUiStatusBar};
 
 /// `UIControl` + typed shared `Arc<T>` (`UIButton`, `UISlider`, `UIScrollBar`, `UITextLabel`,
-/// `UIStatusBar`, `UIEditBox`, `UIComboBox`, and their zero-member subclasses).
+/// `UIStatusBar`, `UIEditBox`, and their zero-member subclasses).
 #[repr(C)]
 struct RustControlObj<T> {
     head: RustControlHead,
@@ -305,33 +303,6 @@ pub unsafe fn make_control(m: &EeUiTableMake) -> *mut c_void {
                     Box::into_raw(Box::new(RustControlObj::<EeUiButton> { head: core::mem::zeroed(), rust: None }));
                 init_button_in_place::<RustControlObj<EeUiButton>>(
                     ctl, m.id, normal, focused, pressed, rect, form, m.index, m.border,
-                );
-                ctl.cast()
-            }
-            K::ComboBox => {
-                let ctl =
-                    Box::into_raw(Box::new(RustControlObj::<EeUiCombo> { head: core::mem::zeroed(), rust: None }));
-                init_head::<RustControlObj<EeUiCombo>>(
-                    ctl.cast(),
-                    addr_of_mut!((*ctl).head),
-                    UIControlType::kControlTypeComboBox,
-                    m.id,
-                    rect,
-                    form,
-                    m.index,
-                    0,
-                    0,
-                );
-                (*ctl).head.fields.mControlKind = EeUiControlKind::ComboBox;
-                (*ctl).rust = ee_ui_combo_construct(
-                    ctl.cast(),
-                    m.style as u32,
-                    m.strings as *const c_void,
-                    font,
-                    &rect,
-                    m.list_height as u32,
-                    m.max_chars as u32,
-                    m.border,
                 );
                 ctl.cast()
             }

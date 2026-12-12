@@ -127,95 +127,6 @@ fn base_key(_o: *mut c_void, a: isize, _b: isize, _c: isize, _d: isize, _f: &mut
     k.test(if a < 2 { HotKeyEvent::JustPressed } else { HotKeyEvent::JustUnpressed }) as isize
 }
 
-/// The combo box's `ComboQuery` (`a`: the query in the top 8 bits, its argument below) and `ComboAct` (`a` the
-/// action, `b`, `c`, `d`, `f` its arguments): one shim each; 0 for one that has none.
-#[cfg(not(test))]
-fn combo_query(o: *mut c_void, a: isize, b: isize, c: isize, d: isize, f: &mut [f32]) -> isize {
-    combo_shim(combo_query_shim(a >> 24), o, a & 0xff_ffff, b, c, d, f)
-}
-
-/// See [`combo_query`].
-#[cfg(not(test))]
-fn combo_act(o: *mut c_void, a: isize, b: isize, c: isize, d: isize, f: &mut [f32]) -> isize {
-    use crate::comboobj::EeUiComboAct as A;
-    let shim = match a {
-        x if x == A::ListChangeSelection as isize => X(chains::combo_a_list_change_selection),
-        x if x == A::ListInsertLine as isize => X(chains::combo_a_list_insert_line),
-        x if x == A::ListDeleteLine as isize => X(chains::combo_a_list_delete_line),
-        x if x == A::ListDeleteAll as isize => X(chains::combo_a_list_delete_all),
-        x if x == A::ListChangeWidth as isize => X(chains::combo_a_list_change_width),
-        x if x == A::PartMouseDown as isize => X(chains::combo_a_part_mouse_down),
-        x if x == A::PartMouseUp as isize => X(chains::combo_a_part_mouse_up),
-        x if x == A::PartMouseMove as isize => X(chains::combo_a_part_mouse_move),
-        x if x == A::ListWheel as isize => X(chains::combo_a_list_wheel),
-        x if x == A::PartUpdateKeyboard as isize => X(chains::combo_a_part_update_keyboard),
-        x if x == A::PartTranslatedKey as isize => X(chains::combo_a_part_translated_key),
-        x if x == A::PartSetRectangle as isize => X(chains::combo_a_part_set_rectangle),
-        x if x == A::PartSetLocation as isize => X(chains::combo_a_part_set_location),
-        x if x == A::PartCopyData as isize => X(chains::combo_a_part_copy_data),
-        x if x == A::BaseCopyData as isize => X(chains::combo_a_base_copy_data),
-        x if x == A::SetPopup as isize => X(chains::combo_a_set_popup),
-        x if x == A::SetDirty as isize => X(chains::combo_a_set_dirty),
-        x if x == A::SetRectangle as isize => X(chains::obj_virt_set_rectangle),
-        x if x == A::BaseSetRectangle as isize => X(chains::combo_a_base_set_rectangle),
-        x if x == A::BaseSetLocation as isize => X(chains::combo_a_base_set_location),
-        x if x == A::SetAlwaysDirty as isize => X(chains::combo_a_set_always_dirty),
-        x if x == A::Fire as isize => X(chains::combo_a_fire),
-        x if x == A::CaptureMouse as isize => X(chains::combo_a_capture_mouse),
-        x if x == A::CaptureKeyboard as isize => X(chains::combo_a_capture_keyboard),
-        x if x == A::ReleaseMouse as isize => X(chains::combo_a_release_mouse),
-        x if x == A::ReleaseKeyboard as isize => X(chains::ctl_release_keyboard),
-        x if x == A::OpenList as isize => X(chains::combo_a_open_list),
-        x if x == A::CloseList as isize => X(chains::combo_a_close_list),
-        x if x == A::AddString as isize => X(chains::combo_a_add_string),
-        x if x == A::ChangeSelection as isize => X(chains::combo_a_change_selection),
-        _ => None,
-    };
-    combo_shim(shim, o, a, b, c, d, f)
-}
-
-/// The shim of a combo box query.
-#[cfg(not(test))]
-fn combo_query_shim(q: isize) -> Option<ComboShim> {
-    use crate::comboobj::EeUiComboQuery as Q;
-    match q {
-        x if x == Q::RectOf as isize => X(chains::combo_q_rect_of),
-        x if x == Q::LineCount as isize => X(chains::combo_q_line_count),
-        x if x == Q::Line as isize => X(chains::combo_q_line),
-        x if x == Q::LineHeight as isize => X(chains::combo_q_line_height),
-        x if x == Q::ListBorder as isize => X(chains::combo_q_list_border),
-        x if x == Q::ListScrollBarCaptured as isize => X(chains::combo_q_list_scroll_bar_captured),
-        x if x == Q::WindowHeight as isize => X(crate::lle_cpp::gecalls::combo_q_window_height),
-        x if x == Q::EditText as isize => X(chains::combo_q_edit_text),
-        x if x == Q::TabbingOn as isize => X(chains::combo_q_tabbing_on),
-        x if x == Q::HasMouseCapture as isize => X(chains::combo_q_has_mouse_capture),
-        _ => None,
-    }
-}
-
-/// A combo box shim: a Rust op.
-#[cfg(not(test))]
-#[derive(Clone, Copy)]
-enum ComboShim {
-    /// A Rust op of [`chains`].
-    X(fn(*mut c_void, isize, isize, isize, isize, &mut [f32]) -> isize),
-}
-
-#[cfg(not(test))]
-#[allow(non_snake_case)]
-fn X(f: fn(*mut c_void, isize, isize, isize, isize, &mut [f32]) -> isize) -> Option<ComboShim> {
-    Some(ComboShim::X(f))
-}
-
-/// Calls the shim (0 for none or a void one).
-#[cfg(not(test))]
-fn combo_shim(s: Option<ComboShim>, o: *mut c_void, a: isize, b: isize, c: isize, d: isize, f: &mut [f32]) -> isize {
-    match s {
-        Some(ComboShim::X(x)) => x(o, a, b, c, d, f),
-        None => 0,
-    }
-}
-
 /// The manager's form calls (`b`: managerobj.rs F_OPEN .. F_DELETE) -> the call's result (0 for the void ones).
 #[cfg(not(test))]
 fn mgr_form_call(o: *mut c_void, a: isize, b: isize, c: isize, d: isize, f: &mut [f32]) -> isize {
@@ -885,7 +796,7 @@ pub(crate) use fields::{
     set_right_down as control_set_right_down,
 };
 
-/// The toolkit's own controls made of a control's parts (LLE/UI round 5): the combo box's drop button, text box and
+/// Controls used to build other controls, including the
 /// list, the scroll bars of an edit box, a list and a label, the scroll bar's slider and arrows, the button's label.
 /// Each was a C++ `new` of a toolkit class with its owner's id, form and index; each is now the controls table's
 /// maker of the class ([`crate::direct::make`]) over the same arguments.
@@ -926,55 +837,6 @@ pub(crate) mod makers {
     /// `UIObjHost::Rect(f)`: the floats bottom, left, right, top.
     fn host_rect(f: &[f32]) -> UiRect {
         UiRect::new(f[1], f[3], f[2], f[0])
-    }
-
-    /// The drop button still handles events. Iced draws its arrow and press state.
-    pub(crate) fn combo_new_drop(combo: usize, l: f32, t: f32, r: f32, b: f32) -> usize {
-        let m = part(combo as *mut c_void, K::Button, UiRect::new(l, t, r, b), 0);
-        direct::make(&m) as usize
-    }
-
-    /// `new UITextLabel(UWideString(""), font, combo's id, rect, form, 0, index, border)`: the combo box's text.
-    pub(crate) fn combo_new_label(combo: usize, font: usize, l: f32, t: f32, r: f32, b: f32, border: u32) -> usize {
-        let mut m = part(combo as *mut c_void, K::TextLabel, UiRect::new(l, t, r, b), border);
-        m.font = font as isize;
-        m.chars = c"".as_ptr();
-        direct::make(&m) as usize
-    }
-
-    /// `new UIEditBox(combo's id, font, max_chars, false, rect, form, index, border, false, false)`.
-    #[allow(clippy::too_many_arguments)]
-    pub(crate) fn combo_new_edit(
-        combo: usize,
-        font: usize,
-        max_chars: u32,
-        l: f32,
-        t: f32,
-        r: f32,
-        b: f32,
-        border: u32,
-    ) -> usize {
-        let mut m = part(combo as *mut c_void, K::EditBox, UiRect::new(l, t, r, b), border);
-        m.font = font as isize;
-        m.max_chars = max_chars as i32;
-        direct::make(&m) as usize
-    }
-
-    /// `new UILBString(combo's id, *data, font, true, rect, form, index, border)`: the drop-down list.
-    #[allow(clippy::too_many_arguments)]
-    pub(crate) fn combo_new_list(
-        combo: usize,
-        data: usize,
-        font: usize,
-        l: f32,
-        t: f32,
-        r: f32,
-        b: f32,
-        border: u32,
-    ) -> usize {
-        let mut m = part(combo as *mut c_void, K::ListBox, UiRect::new(l, t, r, b), border);
-        (m.strings, m.font, m.flag_a) = (data as isize, font as isize, true);
-        direct::make(&m) as usize
     }
 
     /// The edit box's scroll bar at (x, y).

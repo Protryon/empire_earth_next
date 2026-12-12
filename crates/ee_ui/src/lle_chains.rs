@@ -161,12 +161,6 @@ ops! {
     list_process_home => |o, a, b, f| direct::list_call(o, crate::listobj::EeUiListCall::ProcessHome, 0, 0).unwrap_or(0) * 0;
     /// `l->ProcessEnd()` (o the list box).
     list_process_end => |o, a, b, f| direct::list_call(o, crate::listobj::EeUiListCall::ProcessEnd, 0, 0).unwrap_or(0) * 0;
-    /// `CB->OpenListBox()` (o the combo box).
-    combo_a_open_list => |o, a, b, f| direct::combo_call(o, crate::comboobj::EeUiComboCall::OpenListBox, 0, 0).unwrap_or(0) * 0;
-    /// `CB->CloseListBox()` (o the combo box).
-    combo_a_close_list => |o, a, b, f| direct::combo_call(o, crate::comboobj::EeUiComboCall::CloseListBox, 0, 0).unwrap_or(0) * 0;
-    /// `CB->ReleaseCapturedMouse()` (o the combo box).
-    combo_a_release_mouse => |o, a, b, f| ctl_call(o, C::ReleaseMouse, 0) * 0;
     // ---- every whole object's (o the control)
     /// `ctl->UIControl::CopyData()`.
     obj_base_copy_data => |o, a, b, f| ctl_call(o, C::CopyData, 0) as i32 as isize;
@@ -278,21 +272,6 @@ ops! {
     base_release_keyboard => |o, a, b, f| ctl_call(o, C::ReleaseKeyboard, 0) * 0;
     /// `e->GetForm()->GetManager()->UpdateTranslatedKey(a, 1)`.
     edit_translated_key => |o, a, b, f| mgr_call(mgr(form_of(o)), M::UpdateTranslatedKey, a, 1, 0) * 0;
-    // ---- the combo box's (o the combo box)
-    /// `CB->GetForm()->GetTabbingOn()`.
-    combo_q_tabbing_on => |o, a, b, f| bl(form_call(form_of(o), F::TabbingOn, 0, 0));
-    /// `CB->GetHasMouseCapture()`.
-    combo_q_has_mouse_capture => |o, a, b, f| bl(ctl_call(o, C::HasMouseCapture, 0));
-    /// `CB->GetForm()->SetPopup(b ? CB : NULL)`.
-    combo_a_set_popup => |o, a, b, f| form_call(form_of(o), F::SetPopup, if b != 0 { o as isize } else { 0 }, 0) * 0;
-    /// `CB->SetAlwaysDirty(b != 0)`.
-    combo_a_set_always_dirty => |o, a, b, f| { ctl(o, |r| r.mAlwaysDirty = b != 0); 0 };
-    /// `CB->FireTriggerEvent(b)`.
-    combo_a_fire => |o, a, b, f| ctl_call(o, C::FireTrigger, ul(b)) * 0;
-    /// `CB->CaptureMouse()`.
-    combo_a_capture_mouse => |o, a, b, f| ctl_call(o, C::CaptureMouse, 0) * 0;
-    /// `CB->CaptureKeyboard()`.
-    combo_a_capture_keyboard => |o, a, b, f| ctl_call(o, C::CaptureKeyboard, 0) * 0;
 }
 
 /// The form `form`'s call `call` with the rectangle or point `f` (the manager's AddDirtyRectangle,
@@ -360,12 +339,9 @@ fn hot_key<R: Default>(k: Cpp, g: impl FnOnce(&crate::hotkeyobj::EeUiHotKey) -> 
 // ---- UIControl's virtuals that only toolkit classes overrode (LLE/UI round 3): the override of the control's kind
 // (direct.rs finds each Rust object by the C++ pointer), else UIControl's body
 
-/// `c->SetBgOpacity(v[0])` (`color` false) or `c->SetBgColor(v[0..3])`: nothing for a combo box, the scroll bar's,
+/// `c->SetBgOpacity(v[0])` (`color` false) or `c->SetBgColor(v[0..3])`: the scroll bar's,
 /// else UIControl's.
 pub(crate) fn virt_bg(c: Cpp, color: bool, mut v: [f32; 4]) {
-    if direct::is(Kind::Combo, c) {
-        return;
-    }
     if direct::is(Kind::ScrollBar, c) {
         if let Some(o) = direct::get_ref::<crate::scrollbarobj::EeUiScrollBar>(Kind::ScrollBar, c) {
             let call = if color { B::SetBgColor } else { B::SetBgOpacity };
@@ -381,12 +357,6 @@ pub(crate) fn virt_release_keyboard(c: Cpp) {
         direct::edit_call(c, crate::editobj::EeUiEditCall::ReleaseKeyboard, 0, 0);
     } else {
         ctl_call(c, C::ReleaseKeyboard, 0);
-    }
-}
-/// `c->HideControl()`: the combo box's, else nothing.
-fn virt_hide(c: Cpp) {
-    if direct::is(Kind::Combo, c) {
-        direct::combo_call(c, crate::comboobj::EeUiComboCall::HideControl, 0, 0);
     }
 }
 /// `c->GetIMEEnabled()`: the edit box's, else false.
@@ -477,12 +447,10 @@ pub(crate) fn control_set_bg_opacity(c: usize, opacity: f32) {
 pub(crate) fn control_set_bg_color(c: usize, red: f32, green: f32, blue: f32) {
     virt_bg(c as Cpp, true, [red, green, blue, 0.0]);
 }
-/// `c->MouseWheelTurned(delta)`: the combo box's, list box's or label's, else kErrorFailed.
+/// `c->MouseWheelTurned(delta)`: the list box's or label's, else kErrorFailed.
 fn virt_wheel(c: Cpp, delta: isize) -> isize {
     let d = delta as i32 as isize;
-    let r = if direct::is(Kind::Combo, c) {
-        direct::combo_call(c, crate::comboobj::EeUiComboCall::MouseWheelTurned, d, 0)
-    } else if direct::is(Kind::List, c) {
+    let r = if direct::is(Kind::List, c) {
         direct::list_call(c, crate::listobj::EeUiListCall::MouseWheelTurned, d, 0)
     } else if direct::is(Kind::Label, c) {
         direct::label_call(c, crate::labelobj::EeUiLabelCall::MouseWheelTurned, d, 0)
@@ -506,15 +474,13 @@ ops! {
     /// `a->ReleaseCapturedKeyboard()` (the form's control).
     form_ctl_release_keyboard => |o, a, b, f| { virt_release_keyboard(p(a)); 0 };
     /// `ctl->HideControl()`.
-    ctl_hide => |o, a, b, f| { virt_hide(o); 0 };
+    ctl_hide => |o, a, b, f| 0;
     /// `a->HideControl()` (the form's or group's control).
-    part_hide => |o, a, b, f| { virt_hide(p(a)); 0 };
+    part_hide => |o, a, b, f| 0;
     /// `a->GetIMEEnabled()` (the form's or manager's control).
     part_ime_enabled => |o, a, b, f| virt_ime_enabled(p(a));
     /// `a->MouseWheelTurned(b)` (the form's control).
     part_wheel_turned => |o, a, b, f| virt_wheel(p(a), b);
-    /// `CB->GetList()->MouseWheelTurned(b)` (o the combo box).
-    combo_a_list_wheel => |o, a, b, f| virt_wheel(direct::combo_list(o), b);
 }
 
 // ---- the scroll bars (a `UIScrollBar*`) and sliders (a `UISlider*`) the controls own
@@ -623,40 +589,7 @@ ops! {
     mgr_hot_keys_delete => |o, a, b, f| { crate::hotkeyobj::delete_all(); 0 };
 }
 
-// ---- the combo box's parts (`PartOf(i)`: the Rust combo box's part `i`, a C++ control)
-
-/// `combo->PartOf(i)`.
-fn part_of(combo: Cpp, i: isize) -> Cpp {
-    direct::combo_call(combo, crate::comboobj::EeUiComboCall::Part, i as core::ffi::c_int as isize, 0).unwrap_or(0)
-        as Cpp
-}
-
-ops! {
-    /// `f = CB->PartOf(a)->GetRectangle()`.
-    combo_q_rect_of => |o, a, b, f| { ctl(part_of(o, a), |r| put_rect(f, &r.mRectangle)); 0 };
-    /// `CB->PartOf(3)->GetText(0)` (the edit box's first line).
-    combo_q_edit_text => |o, a, b, f| direct::edit_call(part_of(o, 3), crate::editobj::EeUiEditCall::Line, 0, 0).unwrap_or(0);
-    /// `CB->UIControl::CopyData()`.
-    combo_a_base_copy_data => |o, a, b, f| ctl_call(o, C::CopyData, 0) as i32 as isize;
-    /// `CB->UIControl::SetRectangle(rect f)`.
-    combo_a_base_set_rectangle => |o, a, b, f| ctl_f(o, C::SetRectangle, f) * 0;
-    /// `CB->UIControl::SetLocation(point f)`.
-    combo_a_base_set_location => |o, a, b, f| direct::control_call_f(o, C::SetLocation, 0, 0, &mut [f[0], f[1], 0.0, 0.0]) * 0;
-}
-
-/// `combo->PartOf(part)` (lle_combo.rs).
-pub(crate) fn combo_part(combo: usize, part: u32) -> usize {
-    part_of(combo as Cpp, part as isize) as usize
-}
-/// `combo->UIControl::SetRectangle(GERectangle(text_box's top left, drop's bottom right))`.
-pub(crate) fn combo_base_set_rect(combo: usize, text_box: usize, drop: usize) {
-    let t = ctl(text_box as Cpp, |r| r.mRectangle);
-    let d = ctl(drop as Cpp, |r| r.mRectangle);
-    let r = UiRect::new(t.left, t.top, d.right, d.bottom);
-    direct::control_call_f(combo as Cpp, C::SetRectangle, 0, 0, &mut [r.bottom, r.left, r.right, r.top]);
-}
-
-// ---- the controls' own non-virtual members (the controls table's setters, the combo box's list, the radio
+// ---- the controls' own non-virtual members (the controls table's setters, the radio
 // button's bitmaps): each the inward call of its C++ forwarder, on the Rust object direct.rs finds
 
 /// One of `UIButton`'s (or a subclass's) methods with the floats `v`.
@@ -683,7 +616,6 @@ fn label(c: Cpp, call: crate::labelobj::EeUiLabelCall, a: isize, b: isize, mut v
     unsafe { crate::labelobj::ee_ui_label_call(&o, call, a, b, v.as_mut_ptr()) }
 }
 use crate::buttonobj::EeUiButtonCall as Bt;
-use crate::comboobj::EeUiComboCall as Cb;
 use crate::labelobj::EeUiLabelCall as Lb;
 use crate::listobj::EeUiListCall as Ls;
 
@@ -692,25 +624,8 @@ ops! {
     form_ctl_checked => |o, a, b, f| bl(button(p(a), Bt::RadioIsChecked, 0, 0, [0.0; 4]));
     /// `static_cast<UITextLabel*>(a)->GetFitRectToText()`.
     form_label_fit => |o, a, b, f| bl(label(p(a), Lb::FitRectToText, 0, 0, [0.0; 4]));
-    /// `CB->GetList()->GetLineHeight()`.
-    combo_q_line_height => |o, a, b, f| ul(list(part_of(o, 2), Ls::LineHeight, 0, 0, [0.0; 4]));
-    /// `CB->GetList()->GetBorderThickness()`.
-    combo_q_list_border => |o, a, b, f| ctl(part_of(o, 2), |r| r.mBorderThickness) as isize;
-    /// `CB->GetList()->GetScrollBarCaptured()`.
-    combo_q_list_scroll_bar_captured => |o, a, b, f| bl(list(part_of(o, 2), Ls::ScrollBarCaptured, 0, 0, [0.0; 4]));
-    /// `CB->GetList()->ChangeWidth(b)`.
-    combo_a_list_change_width => |o, a, b, f| list(part_of(o, 2), Ls::ChangeWidth, ul(b), 0, [0.0; 4]) * 0;
-
 }
 
-// ---- the list members the combo box and the controls table reached through C++ shims (LLE/UI
-// round 11): each the Rust list's own body, on the list direct.rs finds
-
-/// `l`'s Rust list, `g` run on it (`R::default()` for a control that is not a list box).
-fn on_list<R: Default>(l: Cpp, g: impl FnOnce(&crate::listobj::EeUiList) -> R) -> R {
-    direct::list(l).map_or_else(R::default, |list| g(&list))
-}
-/// The combo box's list ops (`o` the C++ control, `a`..`d` the shim's numbers).
 macro_rules! list_ops {
     ($( $(#[$m:meta])* $name:ident => |$o:ident, $a:ident, $b:ident, $c:ident| $e:expr; )*) => {$(
         $(#[$m])*
@@ -720,22 +635,6 @@ macro_rules! list_ops {
             unsafe { $e }
         }
     )*};
-}
-
-list_ops! {
-    /// `CB->GetList()->GetLineCount()`.
-    combo_q_line_count => |o, a, b, c| on_list(part_of(o, 2), |l| l.line_count() as isize);
-    /// `CB->GetList()->GetData(a)`'s text.
-    combo_q_line => |o, a, b, c| on_list(part_of(o, 2), |l| l.line_text(a as u32 as usize) as isize);
-    /// `CB->GetList()->ChangeSelectionIndex(b, c & 1, c & 2)`.
-    combo_a_list_change_selection => |o, a, b, c| { on_list(part_of(o, 2), |l| l.change_selection_flags(b as u32, c)); 0 };
-    /// `CB->GetList()->InsertLine(UWideString(b), c)`.
-    combo_a_list_insert_line => |o, a, b, c| { on_list(part_of(o, 2), |l| l.insert_text(b as *const _, c as u32 as usize, false)); 0 };
-    /// `CB->GetList()->DeleteLine(b)`.
-    combo_a_list_delete_line => |o, a, b, c| { on_list(part_of(o, 2), |l| l.delete_line_virt(b as u32)); 0 };
-    /// `CB->GetList()->DeleteAllEntries()`.
-    combo_a_list_delete_all => |o, a, b, c| { on_list(part_of(o, 2), |l| l.delete_all()); 0 };
-
 }
 
 list_ops! {
@@ -750,10 +649,6 @@ list_ops! {
     };
 }
 
-/// `list->GetScrollBar()` (lle_combo.rs).
-pub(crate) fn list_scroll_bar(l: usize) -> usize {
-    list(l as Cpp, Ls::ScrollBar, 0, 0, [0.0; 4]) as usize
-}
 /// `list->GetCurrentSelection(*selection)`.
 ///
 /// # Safety
@@ -809,23 +704,10 @@ ops! {
     ctl_form_ctl_set_dirty => |o, a, b, f| { virt_set_dirty(p(a), b != 0); 0 };
     /// `((UIControl*)a)->SetDirty(true)` (a group's control).
     group_set_dirty => |o, a, b, f| { virt_set_dirty(p(a), true); 0 };
-    /// `CB->SetDirty(true)`.
-    combo_a_set_dirty => |o, a, b, f| { virt_set_dirty(o, true); 0 };
     /// `o->SetRectangle(rect f)`.
     obj_virt_set_rectangle => |o, a, b, f| { virt_set_rect(o, f); 0 };
     /// `((UIControl*)a)->SetRectangle(rect f)`.
     obj_part_set_rectangle => |o, a, b, f| { virt_set_rect(p(a), f); 0 };
-    /// `CB->PartOf(b)->SetRectangle(rect f)`.
-    combo_a_part_set_rectangle => |o, a, b, f| { virt_set_rect(part_of(o, b), f); 0 };
-    /// `CB->AddString()`.
-    combo_a_add_string => |o, a, b, f| direct::combo_call(o, Cb::AddString, 0, 0).unwrap_or(0) as i32 as isize;
-    /// `CB->ChangeSelection()`: the kind's, else the combo box's.
-    combo_a_change_selection => |o, a, b, f| {
-        if !kind_virt(o, Ks::ChangeSelection, 0) {
-            direct::combo_call(o, Cb::ChangeSelection, 0, 0);
-        }
-        0
-    };
     /// Edit boxes now all use the toolkit's Enter behavior.
     edit_virt_process_enter_key => |o, a, b, f| {
         direct::edit_call(o, crate::editobj::EeUiEditCall::ProcessEnterKey, 0, 0);
@@ -910,71 +792,6 @@ ops! {
     part_mouse_move => |o, a, b, f| vp(p(a), Vs::MouseMove, f);
     /// `((UIButton*)a)->ButtonDown()`.
     part_button_down => |o, a, b, f| { vl(p(a), Vs::ButtonDown); 0 };
-    /// `CB->PartOf(b)->MouseLButtonDown()`.
-    combo_a_part_mouse_down => |o, a, b, f| vl(part_of(o, b), Vs::MouseLButtonDown);
-    /// `CB->PartOf(b)->MouseLButtonUp()`.
-    combo_a_part_mouse_up => |o, a, b, f| vl(part_of(o, b), Vs::MouseLButtonUp);
-    /// `CB->PartOf(b)->MouseMove(point f)`.
-    combo_a_part_mouse_move => |o, a, b, f| vp(part_of(o, b), Vs::MouseMove, f);
-    /// `CB->PartOf(b)->UpdateKeyboard()`.
-    combo_a_part_update_keyboard => |o, a, b, f| vl(part_of(o, b), Vs::UpdateKeyboard);
-    /// `CB->PartOf(b)->SetLocation(point f)`.
-    combo_a_part_set_location => |o, a, b, f| { slot_of(part_of(o, b), Vs::SetLocation, 0, 0, &f4(f)); 0 };
-    /// `CB->PartOf(b)->CopyData()`.
-    combo_a_part_copy_data => |o, a, b, f| vl(part_of(o, b), Vs::CopyData);
-}
-
-/// `CB->PartOf(b)->UpdateTranslatedKey(c, d)`.
-///
-/// # Safety
-/// The host contract.
-pub(crate) fn combo_a_part_translated_key(
-    o: *mut c_void,
-    _a: isize,
-    b: isize,
-    c: isize,
-    d: isize,
-    _f: &mut [f32],
-) -> isize {
-    slot_of(part_of(o, b), Vs::UpdateTranslatedKey, c, d as i16 as isize, &NO_F) as i32 as isize
-}
-
-// ---- the combo box constructor's list, label and edit box calls (lle_combo.rs; LLE/UI round 11: once
-// User Interface.cpp shims)
-
-/// `label->SetText(list->GetData(line), true)`.
-pub(crate) fn label_set_text_line(label_c: usize, list_c: usize, line: u32) {
-    let t = on_list(list_c as Cpp, |l| l.line_text(line as usize) as isize);
-    label(label_c as Cpp, Lb::SetText, t, 1, [0.0; 4]);
-}
-/// `edit->SetText(list->GetData(line))`.
-pub(crate) fn edit_set_text_line(edit: usize, list_c: usize, line: u32) {
-    let t = on_list(list_c as Cpp, |l| l.line_text(line as usize) as isize);
-    direct::edit_call(edit as Cpp, crate::editobj::EeUiEditCall::SetText, t, 0);
-}
-/// `label->SetText("", true)`.
-pub(crate) fn label_clear_text(label_c: usize) {
-    label(label_c as Cpp, Lb::SetText, c"".as_ptr() as isize, 1, [0.0; 4]);
-}
-/// `edit->SetText("")`.
-pub(crate) fn edit_clear_text(edit: usize) {
-    direct::edit_call(edit as Cpp, crate::editobj::EeUiEditCall::SetText, c"".as_ptr() as isize, 0);
-}
-/// `label->DeleteLine(0)`.
-pub(crate) fn label_delete_first_line(label_c: usize) {
-    label(label_c as Cpp, Lb::DeleteLine, 0, 0, [0.0; 4]);
-}
-/// `edit->DeleteText()`.
-pub(crate) fn edit_delete_text(edit: usize) {
-    direct::edit_call(edit as Cpp, crate::editobj::EeUiEditCall::Clear, 0, 0);
-}
-/// `list->GetLineCount()`.
-pub(crate) fn list_line_count(list_c: usize) -> u32 {
-    on_list(list_c as Cpp, |l| l.line_count() as u32)
-}
-/// `list->ChangeSelectionIndex(index, fire, scroll_to)`.
-pub(crate) fn list_change_selection(list_c: usize, index: u32, fire: bool, scroll_to: bool) {
-    on_list(list_c as Cpp, |l| l.change_selection_flags(index, fire as isize | (scroll_to as isize) << 1));
 }
 
 // ---- the counted objects (LLE/UI round 12: UReferenceCounter's members are Rust's, ee_base util refcount.rs)
