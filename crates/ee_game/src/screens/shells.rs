@@ -95,8 +95,6 @@ pub const EE_SCREENS_SK_EFFECT_COMBO: u32 = 5;
 pub const EE_SCREENS_SK_SCENARIO_COMBO: u32 = 6;
 /// `EESETSUICBPlayer` (a combo box).
 pub const EE_SCREENS_SK_PLAYER_COMBO: u32 = 9;
-/// `EEUIFMGErrorLog` (a string list box).
-pub const EE_SCREENS_SK_ERROR_LOG: u32 = 10;
 
 // ---- the kinds' ops (`EEUIShell::Op`: a deleted class's own methods)
 
@@ -123,12 +121,6 @@ pub const EE_SCREENS_SH_FORM_BASE: u32 = 0x200;
 pub const EE_SCREENS_SH_FORM_SELF: u32 = 0xff;
 /// `SetBgColor(GEColor(f[0], f[1], f[2]))`.
 pub const EE_SCREENS_SH_BG_COLOR: u32 = 2;
-/// The text (`a` 0: the control's `GetGEText()`, 1: its label's) coloured `f[0..3]` and transparent.
-pub const EE_SCREENS_SH_TEXT_FG: u32 = 4;
-/// A list box's `GetSelectedBackground()->SetColor(f[0..3])`.
-pub const EE_SCREENS_SH_SELECTED_COLOR: u32 = 5;
-/// A list box's `GetSelectedBackground()->SetOpacity(f[0])`.
-pub const EE_SCREENS_SH_SELECTED_OPACITY: u32 = 6;
 /// A combo box's `GetSelectionIndex()`.
 pub const EE_SCREENS_SH_SELECTION_INDEX: u32 = 8;
 /// A combo box's `SetCurrentSelection(a)`.
@@ -139,8 +131,6 @@ pub const EE_SCREENS_SH_DELETE_ALL: u32 = 10;
 pub const EE_SCREENS_SH_APPEND_STRING: u32 = 11;
 /// A combo box's lines "resource string a" printed with 1..=b (`sprintf`), appended.
 pub const EE_SCREENS_SH_APPEND_NUMBERED: u32 = 12;
-/// A list box's `GetScrollBarCaptured()`.
-pub const EE_SCREENS_SH_SCROLL_CAPTURED: u32 = 13;
 /// A button's text focused colour `f[0..3]` (`SetFocusedTextColor`).
 pub const EE_SCREENS_SH_FOCUSED_TEXT_COLOR: u32 = 0x94;
 /// `gUserInterface->CloseForm(a)`.
@@ -259,7 +249,6 @@ pub fn make_kind(kind: u32, args: &[i64]) -> Option<Box<dyn Kind>> {
             Box::new(ScenarioCombo { screen: arg(args, 0) as i32, mode: Cell::new(arg(args, 1) as u32) })
         }
         EE_SCREENS_SK_PLAYER_COMBO => Box::new(PlayerCombo { flags: Cell::new(0), count: Cell::new(0) }),
-        EE_SCREENS_SK_ERROR_LOG => Box::new(ErrorLog),
         _ => return crate::screens::shells_unit::make(kind, args),
     })
 }
@@ -485,30 +474,6 @@ impl Kind for PlayerCombo {
             }
             _ => 0,
         }
-    }
-}
-
-/// `EEUIFMGErrorLog`: the in-game form's error log (no selection highlight; a click keeps no mouse capture unless the
-/// scroll bar holds it).
-struct ErrorLog;
-
-impl Kind for ErrorLog {
-    fn name(&self) -> &'static CStr {
-        c"EEUIFMGErrorLog"
-    }
-    fn overrides(&self) -> u64 {
-        bit(EE_SCREENS_SV_MOUSE_L_DOWN)
-    }
-    fn init(&self, c: &Ctx) {
-        c.call_f(EE_SCREENS_SH_TEXT_FG, 0, [1.0, 1.0, 1.0, 0.0]);
-        c.call_f(EE_SCREENS_SH_SELECTED_OPACITY, 0, [0.0; 4]);
-    }
-    fn virt(&self, c: &Ctx, v: u32, a: i64, b: i64, f: &mut [f32; 4]) -> i64 {
-        let r = c.base(v, a, b, f);
-        if v == EE_SCREENS_SV_MOUSE_L_DOWN && c.call(EE_SCREENS_SH_SCROLL_CAPTURED, 0, 0) == 0 {
-            c.call(EE_SCREENS_SH_RELEASE_MOUSE, 0, 0);
-        }
-        r
     }
 }
 

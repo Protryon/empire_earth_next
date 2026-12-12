@@ -1257,7 +1257,6 @@ pub const EE_SCREENS_MF_DO_MOUSE: u32 = 16;
 
 /// The title label (`kMainGameTitle`), the error log, the information's scrolling text, the icon bar.
 pub const EE_SCREENS_MF_CTL_TITLE: i64 = 25;
-pub const EE_SCREENS_MF_CTL_ERROR_LOG: i64 = 27;
 pub const EE_SCREENS_MF_CTL_DIALOG_MESSAGE: i64 = 211;
 /// The saved-group buttons (0xd4..=0xdd).
 pub const EE_SCREENS_MF_CTL_SAVED_GROUP1: i64 = 0xd4;

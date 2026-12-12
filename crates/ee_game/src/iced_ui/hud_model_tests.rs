@@ -442,3 +442,14 @@ fn unit_panel_blocks_world_clicks_only_inside_visible_inclusive_edges() {
     assert!(!model.unit_info_contains(&db, size, 169.0, 942.0));
     assert!(!model.unit_info_contains(&db, size, 0.0, 720.0));
 }
+
+#[test]
+fn hidden_error_log_keeps_only_the_latest_diagnostic_without_a_control() {
+    use crate::iced_ui::hud::{CTL_ERROR_LOG, FORM_MAIN_GAME};
+    assert!(!crate::iced_ui::creates_toolkit_control(FORM_MAIN_GAME, CTL_ERROR_LOG));
+    let mut model = HudModel::default();
+    model.set_label(CTL_ERROR_LOG, "failed".into());
+    model.set_label(CTL_ERROR_LOG, "checksum mismatch".into());
+    assert_eq!(model.label(CTL_ERROR_LOG), Some("checksum mismatch"));
+    assert_eq!(HudModel::default().label(CTL_ERROR_LOG), None);
+}

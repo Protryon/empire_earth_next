@@ -135,7 +135,6 @@ fn rect_of(control: Cpp) -> [f32; 4] {
 
 /// `kMainGameErrorLog`, `kMainGameDialogMessage` (ee/EEUIManager.h; the portrait is
 /// `EE_SCREENS_MF_CTL_DIALOG_PORTRAIT`).
-const MF_CTL_ERROR_LOG: i64 = 27;
 const MF_CTL_DIALOG_MESSAGE: i64 = 211;
 
 /// The main game form's transient call record. The form is first, followed by the picked
@@ -240,10 +239,6 @@ pub(crate) unsafe fn main_form(
         }
         EE_SCREENS_MF_OP_STATUS_TEXT => {
             crate::iced_ui::hud_model::record_label(EE_SCREENS_MF_CTL_TITLE as u32, &text());
-            0
-        }
-        EE_SCREENS_MF_OP_LOG_APPEND => {
-            direct::list_op(ctl(form, MF_CTL_ERROR_LOG), EeUiOp::ListAppendText, c"".as_ptr() as isize, 0, 0);
             0
         }
         // ---- the dialog message's scrolling text and portrait

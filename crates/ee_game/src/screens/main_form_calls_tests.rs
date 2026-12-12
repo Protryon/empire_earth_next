@@ -210,7 +210,6 @@ fn the_mouse_modes_round_9() {
         EE_SCREENS_MF_OP_MD_SET_ENTITY_GROUP,
         EE_SCREENS_MF_OP_MD_GATE_CLEAR,
         EE_SCREENS_MF_OP_POLL,
-        EE_SCREENS_MF_OP_LOG_LINE,
         EE_SCREENS_MF_OP_SCROLL,
         EE_SCREENS_MF_OP_POPULATION,
         EE_SCREENS_MF_OP_LAG_COLOR,
@@ -224,4 +223,18 @@ fn the_mouse_modes_round_9() {
         assert!(run(&mut f, op, 1, 2).0.is_some(), "{op}");
         assert!(!f.log.is_empty(), "{op}");
     }
+}
+
+#[test]
+fn hidden_error_log_no_longer_dispatches_to_the_form() {
+    let mut fake = Fake::default();
+    for op in [
+        EE_SCREENS_MF_OP_CREATE_ERROR_LOCK,
+        EE_SCREENS_MF_OP_ERROR_LOCK,
+        EE_SCREENS_MF_OP_LOG_APPEND,
+        EE_SCREENS_MF_OP_LOG_LINE,
+    ] {
+        assert_eq!(run(&mut fake, op, 1, 0).0, Some(0));
+    }
+    assert!(fake.log.is_empty());
 }

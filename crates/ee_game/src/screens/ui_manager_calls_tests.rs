@@ -162,6 +162,7 @@ fn retired_database_factories_have_no_toolkit_owners() {
         EE_SCREENS_UMC_MAIN_GAME_STATUS_BAR,
         EE_SCREENS_UMC_PORTRAIT,
         EE_SCREENS_UMC_ATTRIBUTE,
+        EE_SCREENS_UMC_ERROR_LOG,
         EE_SCREENS_UMC_CHAT_LINE,
     ];
     for control in db.controls() {
@@ -210,6 +211,7 @@ fn the_user_defined_controls() {
         EE_SCREENS_UMC_MAIN_GAME_STATUS_BAR,
         EE_SCREENS_UMC_PORTRAIT,
         EE_SCREENS_UMC_ATTRIBUTE,
+        EE_SCREENS_UMC_ERROR_LOG,
         EE_SCREENS_UMC_CHAT_LINE,
     ] {
         let mut f = Fake::default();

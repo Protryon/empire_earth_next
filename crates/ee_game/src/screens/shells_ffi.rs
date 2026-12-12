@@ -21,15 +21,8 @@ impl ShellHost for CppHost {
             // (`c_ulong` is `u32` on Windows, `u64` on LP64)
             #[allow(clippy::unnecessary_cast)]
             EE_SCREENS_SH_ID => ee_ui::direct::with_fields(ctl, |r| i64::from(r.mId as u32)).unwrap_or(0),
-            op @ (crate::screens::shells::EE_SCREENS_SH_SCROLL_CAPTURED
-            | crate::screens::shells_unit::EE_SCREENS_SH_LIST_DELETE_ALL
+            op @ (crate::screens::shells_unit::EE_SCREENS_SH_LIST_DELETE_ALL
             | crate::screens::shells_unit::EE_SCREENS_SH_LIST_LINE_COUNT) => list_member(ctl, op),
-            // a string list's selected background (a rhombus: its Rust object): its colour f[0..3] or opacity f[0]
-            op @ (crate::screens::shells::EE_SCREENS_SH_SELECTED_COLOR
-            | crate::screens::shells::EE_SCREENS_SH_SELECTED_OPACITY) => {
-                selected_background(ctl, op == crate::screens::shells::EE_SCREENS_SH_SELECTED_COLOR, f);
-                0
-            }
             // the form's control of an id
             crate::screens::shells_unit::EE_SCREENS_SH_FORM_CONTROL => form_control(ctl, a) as i64,
             crate::screens::shells_unit::EE_SCREENS_SH_KIND_OP => {
@@ -43,27 +36,6 @@ impl ShellHost for CppHost {
     }
 }
 
-/// `((UILBString*)ctl)->GetSelectedBackground()->SetColor(GEColor(f))` (`color`) or `->SetOpacity(f[0])`.
-fn selected_background(ctl: Cpp, color: bool, f: &[f32; 4]) {
-    use ee_render::ge::prim::{ee_ge_prim_set_opacities, ee_ge_prim_vertices4, EeGePrim};
-    let rhombus = ee_ui::direct::list_call(ctl, ee_ui::listobj::EeUiListCall::SelectedBackground, 0, 0).unwrap_or(0);
-    if rhombus == 0 {
-        return;
-    }
-    // SAFETY: a live GERhombus (its one member, its Rust object)
-    let p = unsafe { *(rhombus as *const *mut EeGePrim) };
-    let rgb = [f[0], f[1], f[2]];
-    let c = rgb.as_ptr().cast::<c_void>();
-    // SAFETY: the live rhombus; the colour three floats (GEColor)
-    unsafe {
-        if color {
-            ee_ge_prim_vertices4(p, ee_render::ge::bmpobj::EeGeBmpOp::VertexSetColor, c, c, c, c);
-        } else {
-            ee_ge_prim_set_opacities(p, 4, f[0], f[0], f[0], f[0]);
-        }
-    }
-}
-
 /// `ctl->GetForm()->GetControlById(id)`.
 fn form_control(ctl: Cpp, id: i64) -> Cpp {
     let form = ee_ui::direct::with_fields(ctl, |r| r.mForm).unwrap_or(core::ptr::null_mut());
@@ -73,14 +45,10 @@ fn form_control(ctl: Cpp, id: i64) -> Cpp {
     ee_ui::direct::form_call(form, ee_ui::formobj::EeUiFormCall::ControlById, id as u32 as isize, 0) as Cpp
 }
 
-/// Cargo and unit lists retain only clearing, line count and mouse capture.
+/// Cargo and unit lists retain only clearing and line count.
 fn list_member(ctl: Cpp, op: u32) -> i64 {
     use ee_ui::obj::EeUiOp as O;
     let operation = match op {
-        crate::screens::shells::EE_SCREENS_SH_SCROLL_CAPTURED => {
-            return ee_ui::direct::list_call(ctl, ee_ui::listobj::EeUiListCall::ScrollBarCaptured, 0, 0).unwrap_or(0)
-                as i64
-        }
         crate::screens::shells_unit::EE_SCREENS_SH_LIST_DELETE_ALL => O::ListDeleteAll,
         _ => O::ListLineCount,
     };

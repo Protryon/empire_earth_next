@@ -27,7 +27,3 @@ pub fn ee_screens_mff_load(info: usize, button: usize, major: u32, minor: u32, f
 pub fn ee_screens_mff_save(info: bool, button: bool, file: usize) -> i64 {
     b::main_save(&mut Ffi, info, button, file)
 }
-
-pub fn ee_screens_mff_set_error(form: usize, index: u32, text: usize) {
-    b::main_set_error(&mut Ffi, form, index, text)
-}

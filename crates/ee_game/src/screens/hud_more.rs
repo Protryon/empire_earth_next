@@ -86,14 +86,6 @@ pub(crate) fn main_save<C: Cpp + ?Sized>(c: &mut C, info: bool, button: bool, fi
     result
 }
 
-/// `EEUIFMainGame::SetErrorString(text, index)`: the error line stored under the strings' lock, marked changed.
-pub(crate) fn main_set_error<C: Cpp + ?Sized>(c: &mut C, form: usize, index: u32, text: usize) {
-    c.mff_error_enter(form);
-    c.mff_error_set(form, index, text);
-    c.mff_strings_changed(form);
-    c.mff_error_leave(form);
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -150,15 +142,5 @@ mod tests {
         assert_eq!(main_save(&mut fake, true, false, 9), 3);
         assert_eq!(main_save(&mut fake, true, false, 9), 0);
         assert_eq!(fake.calls(), "mff_write_bool(9, true)\nmff_write_bool(9, true)\nmff_write_bool(9, false)");
-    }
-
-    #[test]
-    fn the_error_string_is_set_under_the_lock() {
-        let mut fake = Fake::default();
-        main_set_error(&mut fake, 4, 7, 8);
-        assert_eq!(
-            fake.calls(),
-            "mff_error_enter(4)\nmff_error_set(4, 7, 8)\nmff_strings_changed(4)\nmff_error_leave(4)"
-        );
     }
 }

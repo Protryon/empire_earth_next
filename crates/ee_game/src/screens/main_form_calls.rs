@@ -170,14 +170,12 @@ pub(crate) fn call<C: Cpp + ?Sized>(
             0
         }
         // ---- the form's (main_form.rs)
-        EE_SCREENS_MF_OP_ERROR_LOCK => {
-            if a != 0 {
-                c.mf_error_lock_enter(rec);
-            } else {
-                c.mf_error_lock_leave(rec);
-            }
-            0
-        }
+        // The HUD model owns the sole diagnostic line under the mailbox lock. Preserve the original
+        // construction, open and copy traces without a critical section or an invisible list.
+        EE_SCREENS_MF_OP_ERROR_LOCK
+        | EE_SCREENS_MF_OP_CREATE_ERROR_LOCK
+        | EE_SCREENS_MF_OP_LOG_LINE
+        | EE_SCREENS_MF_OP_LOG_APPEND => 0,
         // the current panel group's call: the main group's object (0; its Select is empty), else a Rust kind's
         // (Refresh and Select; Reset empty, WantsRefresh false)
         EE_SCREENS_MF_OP_GROUP => {
@@ -478,10 +476,6 @@ pub(crate) fn call<C: Cpp + ?Sized>(
                 _ => 0,
             }
         }
-        EE_SCREENS_MF_OP_LOG_LINE => {
-            c.mf_log_line(rec, a);
-            0
-        }
         EE_SCREENS_MF_OP_POLL => c.mf_poll(rec),
         EE_SCREENS_MF_OP_SCROLL => {
             c.mf_scroll(rec);
@@ -561,10 +555,6 @@ pub(crate) fn call<C: Cpp + ?Sized>(
         }
         EE_SCREENS_MF_OP_HIDE_MESSAGES => {
             c.mf_hide_messages(rec);
-            0
-        }
-        EE_SCREENS_MF_OP_CREATE_ERROR_LOCK => {
-            c.mf_create_error_lock(rec);
             0
         }
         EE_SCREENS_MF_OP_CREATE_GROUP => {

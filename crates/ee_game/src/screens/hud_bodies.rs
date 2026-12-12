@@ -16,7 +16,7 @@ pub(crate) fn main_create_group<C: Cpp + ?Sized>(c: &mut C, form: usize, index: 
     }
 }
 
-/// `~EEUIFMainGame`: the form's actions released, the grab scroll let go, the error section destroyed, the six
+/// `~EEUIFMainGame`: the form's actions released, the grab scroll let go, the six
 /// panel groups, the poll and the unit hack deleted.
 pub(crate) fn main_destroy<C: Cpp + ?Sized>(c: &mut C, form: usize) {
     c.mfb_grab_scroll_dereference(form);
@@ -25,7 +25,6 @@ pub(crate) fn main_destroy<C: Cpp + ?Sized>(c: &mut C, form: usize) {
     c.mfb_scroll_dereference(form);
     c.mfb_mouse_click_dereference(form);
     c.mfb_lasso_dereference(form);
-    c.mfb_destroy_error_section(form);
     c.mfb_group_delete(form);
     c.mfb_poll_delete(form);
     c.mfb_build_dereference(form);

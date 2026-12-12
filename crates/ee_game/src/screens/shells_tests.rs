@@ -39,7 +39,6 @@ fn every_kind_is_made_with_its_class_name() {
         (EE_SCREENS_SK_EFFECT_COMBO, "EESETSEComboBox"),
         (EE_SCREENS_SK_SCENARIO_COMBO, "EESETSEScenarioComboBox"),
         (EE_SCREENS_SK_PLAYER_COMBO, "EESETSUICBPlayer"),
-        (EE_SCREENS_SK_ERROR_LOG, "EEUIFMGErrorLog"),
     ];
     for (k, n) in names {
         assert_eq!(make_kind(k, &[]).unwrap().name().to_str().unwrap(), n);
@@ -103,18 +102,6 @@ fn the_scenario_combo_refreshes_its_screen_and_jumps() {
         &mut f,
     );
     assert_eq!(h.ops(), vec![(BASE + EE_SCREENS_SV_CHANGE_SELECTION, 0, 0)]);
-}
-
-#[test]
-fn the_error_log_releases_the_mouse_unless_the_scroll_bar_holds_it() {
-    let mut f = [0.0; 4];
-    let h = Rec::new(&[(BASE + EE_SCREENS_SV_MOUSE_L_DOWN, 7)]);
-    let k = make_kind(EE_SCREENS_SK_ERROR_LOG, &[]).unwrap();
-    assert_eq!(k.virt(&ctx(&h), EE_SCREENS_SV_MOUSE_L_DOWN, 0, 0, &mut f), 7);
-    assert_eq!(h.ops().last(), Some(&(EE_SCREENS_SH_RELEASE_MOUSE, 0, 0)));
-    let h = Rec::new(&[(EE_SCREENS_SH_SCROLL_CAPTURED, 1)]);
-    k.virt(&ctx(&h), EE_SCREENS_SV_MOUSE_L_DOWN, 0, 0, &mut f);
-    assert_eq!(h.ops().last(), Some(&(EE_SCREENS_SH_SCROLL_CAPTURED, 0, 0)));
 }
 
 #[test]

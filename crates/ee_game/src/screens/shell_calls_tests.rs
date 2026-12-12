@@ -17,11 +17,7 @@ fn not_here() {
 }
 
 #[test]
-fn the_toolkit_shells() {
-    let mut f = Fake::default();
-    run(&mut f, EE_SCREENS_SH_TEXT_FG, 1, 0, [0.5, 0.25, 1.0, 0.0]);
-    assert_eq!(f.calls(), "shell_text_fg(128, 1, 0.5, 0.25, 1.0)\nshell_text_transparent(128, 1)");
-}
+fn the_toolkit_shells() {}
 
 #[test]
 fn the_icon_bar() {
