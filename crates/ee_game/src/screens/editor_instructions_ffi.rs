@@ -1,6 +1,7 @@
 //! Synchronize the editor's Instructions draft with scenario media and localization actions.
 use super::editor_form::{SharedEditorModel, EE_SCREENS_SEFM_GROUP_ENTER, EE_SCREENS_SEFM_GROUP_LOAD};
 use super::editor_instructions::{Instructions, LOCALIZATION};
+pub(crate) use super::editor_selt_ffi::{export_localization, import_localization};
 use super::startup_files::{directory, file_names, native};
 use ee_sim::scenario::store::{with_manager, with_manager_mut};
 
@@ -99,8 +100,4 @@ pub(crate) fn submit(form: usize, id: u32) {
     if !text.is_empty() {
         super::editor_form_ffi::update_model(form, |m| m.instructions_mut().edit(id, text));
     }
-}
-
-pub(crate) fn localization_event(form: ee_ui::direct::Cpp, import: bool) {
-    super::editor_selt_ffi::ee_screens_seia_event(form.cast(), import);
 }

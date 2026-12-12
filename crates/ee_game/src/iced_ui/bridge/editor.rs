@@ -633,16 +633,10 @@ pub(crate) fn dispatch_editor_subscreens_action(action: editor_subscreens::Actio
             });
         }
         editor_subscreens::Action::TriggerControl(editor_subscreens::CTL_INSTR_IMPORT) => {
-            crate::screens::editor_instructions_ffi::localization_event(
-                crate::screens::ui_objects::editor_form(),
-                true,
-            );
+            crate::screens::editor_instructions_ffi::import_localization(form);
         }
         editor_subscreens::Action::TriggerControl(editor_subscreens::CTL_INSTR_EXPORT) => {
-            crate::screens::editor_instructions_ffi::localization_event(
-                crate::screens::ui_objects::editor_form(),
-                false,
-            );
+            crate::screens::editor_instructions_ffi::export_localization(form);
         }
         editor_subscreens::Action::TriggerControl(control) => {
             if let Some(check) = crate::screens::editor_players::PlayerCheck::by_id(control) {

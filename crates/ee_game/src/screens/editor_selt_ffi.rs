@@ -361,8 +361,10 @@ pub fn ee_screens_seia_answer(p: *mut c_void, import_text: bool) {
     }
 }
 
-/// Run the editor model’s selected localization action.
-pub fn ee_screens_seia_event(form: *mut c_void, import_text: bool) -> i32 {
-    (if import_text { import_event(&mut host(), form as usize) } else { export_event(&mut host(), form as usize) })
-        as i32
+pub(crate) fn import_localization(form: usize) {
+    import_event(&mut host(), form);
+}
+
+pub(crate) fn export_localization(form: usize) {
+    export_event(&mut host(), form);
 }
