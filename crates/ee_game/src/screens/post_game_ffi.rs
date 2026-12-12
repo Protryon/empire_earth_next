@@ -1,7 +1,5 @@
 //! The post-game summary's host over the C++ calls (`post_game.rs`; `UI Events/EEScreens.cpp`).
 
-use core::ffi::c_int;
-
 use crate::screens::menus_ffi::Form;
 use crate::screens::post_game::{EeScreensPgsHistory, EeScreensPgsRecord, PostGameHost};
 
@@ -63,21 +61,4 @@ fn record(index: u32) -> EeScreensPgsRecord {
         crate::screens::sgvw::record(g, &format!("PR {index} {out:?}"));
     }
     out
-}
-
-/// The colours of the statistics' records (toolkit.rs's combined graph).
-pub(crate) fn record_colours() -> Vec<[f32; 3]> {
-    (0..history().records).map(|i| record(i).colour).collect()
-}
-
-/// The summary's line graph's value format (`EEUIPGSLineGraph::FormatXValues` for `axis` 0, the game's time,
-/// `FormatYValues` for 1) into `out` (`capacity` bytes); its length in bytes (ee_ui graphobj.rs's format).
-pub unsafe extern "C" fn ee_screens_pgs_format(axis: c_int, value: f32, out: *mut u8, capacity: usize) -> usize {
-    let text = if axis == 0 {
-        crate::screens::post_game::format_x(value, crate::gamecpp::records::g_physics_saved().mGameTime as u32)
-    } else {
-        crate::screens::post_game::format_y(value)
-    };
-    core::ptr::copy_nonoverlapping(text.as_ptr(), out, text.len().min(capacity));
-    text.len().min(capacity)
 }

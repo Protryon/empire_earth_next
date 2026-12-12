@@ -29,6 +29,7 @@ pub const EE_SCREENS_UMC_CHAT_LINE: u32 = 0x3f2;
 pub const EE_SCREENS_UMC_WON_STAT_BOX: u32 = 0x3f5;
 pub const EE_SCREENS_UMC_UNIT_ICON_BAR: u32 = 0x3f6;
 pub const EE_SCREENS_UMC_SAVED_GROUP: u32 = 0x3f7;
+#[cfg(test)]
 pub const EE_SCREENS_UMC_PGS_LINE_GRAPH: u32 = 0x3f8;
 pub const EE_SCREENS_UMC_PING: u32 = 0x3f9;
 pub const EE_SCREENS_UMC_WON_ROOMS_BOX: u32 = 0x3fa;
@@ -232,12 +233,6 @@ pub(crate) fn create_control(c: &mut impl Cpp, m: usize, t: usize) -> usize {
             c.um_button_control(button)
         }
         EE_SCREENS_UMC_UNIT_ICON_BAR => crate::screens::shell_factories::icon_bar(c, t, form),
-        EE_SCREENS_UMC_PGS_LINE_GRAPH => {
-            let graph = c.ct_new_pgs_graph(t, form);
-            c.ct_graph_font(graph, t);
-            c.ct_graph_font_color(graph, t);
-            graph
-        }
         EE_SCREENS_UMC_PING => c.ct_new_ping(t, form),
         _ => 0,
     };
