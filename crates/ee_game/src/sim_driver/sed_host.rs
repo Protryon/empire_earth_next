@@ -501,6 +501,17 @@ mod screens_sys {
             crate::screens::civ_whole_ffi::ee_screens_cb_last_file(ptr, out.len())
         })
     }
+    pub(crate) fn terrain_tab() -> Option<std::sync::Arc<crate::screens::editor_terrain::TerrainTab>> {
+        fwd!(crate::screens::editor_terrain_ffi::active_tab())
+    }
+    pub(crate) fn pick_terrain(row: u32, colour: bool) {
+        let _ = (row, colour);
+        fwd!(crate::screens::editor_terrain_ffi::pick_terrain(row, colour))
+    }
+    pub(crate) fn terrain_mode(mode: crate::screens::editor_terrain::TerrainPaintMode) {
+        let _ = mode;
+        fwd!(crate::screens::editor_form_ffi::update_model(super::editor(), |m| m.terrain.mode = mode))
+    }
     pub(crate) fn edit_map(id: u32, value: String) {
         let _ = &(id, &value);
         fwd!(crate::screens::editor_form_ffi::update_model(super::editor(), |m| m.map_mut().edit(id, value)))
@@ -1068,6 +1079,15 @@ pub fn control_by_id(id: i64) -> usize {
     h(O::ControlById, editor(), &[id]) as usize
 }
 
+pub(crate) fn terrain_row(word: &str) -> Option<crate::screens::editor_terrain::TerrainRow> {
+    use crate::screens::editor_terrain::TerrainRow;
+    use ee_render::gx::cformat::strtoul_0;
+    let first = editor_snapshot().terrain_start?;
+    match word.strip_prefix('%') {
+        Some(n) => TerrainRow::at(first, strtoul_0(n)),
+        None => TerrainRow::from_id(strtoul_0(word)),
+    }
+}
 pub(crate) fn map_row(word: &str) -> Option<crate::screens::editor_map::MapRow> {
     use crate::screens::editor_map::MapRow;
     use ee_render::gx::cformat::strtoul_0;

@@ -337,6 +337,9 @@ impl scenario_editor::ScenarioEditorHost for LiveScenarioEditorHost {
         crate::screens::editor_terrain_ffi::active_tab().map(|tab| tab.entries.clone()).unwrap_or_default()
     }
 
+    fn terrain_preview(&mut self) -> Option<iced_core::image::Handle> {
+        crate::screens::editor_form_ffi::editor_snapshot().terrain_preview.map(|preview| preview.image)
+    }
     fn terrain_color_ramps(&mut self) -> Vec<Vec<[f32; 3]>> {
         crate::screens::editor_terrain_ffi::active_tab().map(|tab| tab.ramps.clone()).unwrap_or_default()
     }

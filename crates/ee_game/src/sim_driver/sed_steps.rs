@@ -700,6 +700,9 @@ pub fn step(w: &[String]) -> Step {
             // selection-changed event processed, a slider moved and its range-changed event processed, a radio
             // checked (it fires unless it was checked)
             use crate::screens::editor_elevation::ElevationRow;
+            if let ("radio", Some(crate::screens::editor_terrain::TerrainRow::Radio(mode))) = (c, x::terrain_row(w1)) {
+                return x::terrain_mode(mode);
+            }
             if let Some(row) = x::map_row(w1) {
                 if c == "combo" {
                     return x::pick_map(row.id, l(2) as usize);
@@ -738,6 +741,16 @@ pub fn step(w: &[String]) -> Step {
         "controls" => Box::new(|out: &mut Vec<String>| {
             // controls ID...: editor controls' display modes (and a label's first line)
             for word in &w[1..] {
+                if let Some(row) = x::terrain_row(word) {
+                    use crate::screens::editor_terrain::TerrainRow;
+                    let mut line =
+                        format!("  {word} mode={}", u8::from(row.visible(x::editor_snapshot().terrain.mode)));
+                    if matches!(row, TerrainRow::TypeLabel | TerrainRow::ColourLabel) {
+                        line += &format!(" '{}'", row.text(d::editor_string));
+                    }
+                    out.push(line);
+                    continue;
+                }
                 if let Some(row) = x::map_row(word) {
                     let m = x::editor_snapshot();
                     let mut line = format!("  {word} mode={}", u8::from(row.visible(&m.map, m.map_mode)));
@@ -1015,11 +1028,13 @@ pub fn step(w: &[String]) -> Step {
         "trigreport" => Box::new(|out: &mut Vec<String>| d::trigger_report(w1 == "setup", out)),
         "terrainstate" => Box::new(|out: &mut Vec<String>| d::terrain_digest(out)),
         "terrainpick" | "terraincolor" => Box::new(|_: &mut Vec<String>| {
-            // terrainpick|terraincolor LINE: a list's line clicked (its event fires)
-            if c == "terrainpick" {
-                h(O::TerrainTypePick, x::control_by_id(0xcc), &[l(1) as u32 as i64]);
-            } else {
-                h(O::TerrainColorPick, x::control_by_id(0xcf), &[l(1) as u32 as i64]);
+            // Scripted list clicks clamp to the last available row.
+            if let Some(tab) = x::terrain_tab() {
+                let colour = c == "terraincolor";
+                let n = if colour { tab.ramps.len() } else { tab.entries.len() };
+                if n > 0 {
+                    x::pick_terrain((l(1) as u32).min(n as u32 - 1), colour);
+                }
             }
         }),
         "terrainpaint" => Box::new(|out: &mut Vec<String>| {

@@ -159,7 +159,6 @@ pub fn ee_screens_segr_call(g: *const EeScreensSeGroup, slot: i32, x: f32, y: f3
         return;
     }
     let obj = group.obj.lock().unwrap_or_else(|e| e.into_inner()).clone();
-    let null = core::ptr::null_mut();
     match (group.tab, obj) {
         (TAB_MAP, TabObj::Map(t)) => refresh_files(&t),
         (TAB_ELEVATION, TabObj::Elevation(t)) => {
@@ -174,7 +173,7 @@ pub fn ee_screens_segr_call(g: *const EeScreensSeGroup, slot: i32, x: f32, y: f3
                 EE_SCREENS_SEFM_GROUP_ENTER => EE_SCREENS_SETN_ENTER,
                 _ => EE_SCREENS_SETN_MOUSE_MOVE,
             };
-            ee_screens_setn_call(&t, what, null, x, y);
+            ee_screens_setn_call(&t, what, x, y);
         }
         (TAB_UNITS, TabObj::Raw(raw)) if raw != 0 => {
             let what = match slot {
