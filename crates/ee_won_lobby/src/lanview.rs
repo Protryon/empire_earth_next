@@ -2258,7 +2258,10 @@ mod tests {
         assert!(clients().is_empty());
         assert!(slots().is_empty());
         assert_eq!(options(), None);
-        assert!(!join(GameKey([10, 0, 0, 1, 0x82, 0x35]), ""));
+        let key = GameKey([10, 0, 0, 1, 0x82, 0x35]);
+        for target in [server::Server::Lan(key), server::Server::Direct(key), server::Server::Internet(1)] {
+            assert!(!join(target, "Missing", ""));
+        }
         assert!(!send_chat("hi", false));
         assert!(!on_login_screen());
         assert!(!internet_init_failed());
