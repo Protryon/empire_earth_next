@@ -54,7 +54,7 @@ pub(super) fn details(game: isize, options: Option<GameOptions>) -> Details {
     }
 }
 
-fn find(server: Server) -> Option<isize> {
+pub(super) fn find(server: Server) -> Option<isize> {
     match server {
         Server::Lan(key) | Server::Direct(key) => {
             let lan = crate::gameprv::lan_logic()?;
