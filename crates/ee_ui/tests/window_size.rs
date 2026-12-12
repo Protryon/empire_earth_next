@@ -11,8 +11,8 @@ fn reopening_a_world_form_reads_the_new_client_size() {
     let (mut manager_token, mut form_token) = (0u8, 0u8);
     let manager_id = std::ptr::from_mut(&mut manager_token).cast();
     let form_id = std::ptr::from_mut(&mut form_token).cast();
-    let manager = ee_ui_manager_new(manager_id, None, 2, || SIZE.get());
-    let form = ee_ui_form_new(form_id, None, 0, 0, manager_id, 11, false);
+    let manager = ee_ui_manager_new(manager_id, None, || SIZE.get());
+    let form = ee_ui_form_new(form_id, None, manager_id, 11, false);
     for (width, height) in [(800, 600), (1280, 960)] {
         SIZE.set((width, height));
         direct::form_call(form_id, EeUiFormCall::Open, 0, 0);

@@ -78,6 +78,33 @@ mod tests {
     }
 
     #[test]
+    fn queued_event_outlives_its_form_binding_and_releases_once() {
+        use ee_ui::direct;
+        use ee_ui::formobj::{ee_ui_form_free, ee_ui_form_new, EeUiFormCall};
+        use ee_ui::lle_hosts::dispatch;
+        use ee_ui::obj::{EeUiOp, Host};
+        use std::sync::atomic::Ordering;
+
+        let mut form_token = 0u8;
+        let form_id = core::ptr::from_mut(&mut form_token).cast();
+        let manager = Host::new(core::ptr::null_mut(), Some(dispatch::<true>));
+        let form = ee_ui_form_new(form_id, Some(dispatch::<false>), core::ptr::null_mut(), 11, false);
+        let probe = Probe::default();
+        let dropped = Arc::clone(&probe.0);
+        let event = event_new(3, 42, probe).expose_provenance();
+        direct::form_call(form_id, EeUiFormCall::SetEvent, 0, event as isize);
+        crate::screens::obj_direct::ref_release(event);
+        assert!(!dropped.load(Ordering::SeqCst));
+
+        // Enqueuing acquires a reference independent of the form's original binding.
+        manager.op(EeUiOp::FormEventCall, event as isize, 2, 0, 0);
+        ee_ui_form_free(&form);
+        assert!(!dropped.load(Ordering::SeqCst));
+        manager.op(EeUiOp::FormEventCall, event as isize, 1, 0, 0);
+        assert!(dropped.load(Ordering::SeqCst));
+    }
+
+    #[test]
     fn callback_survives_release_of_the_last_control_reference() {
         let probe = Probe::default();
         let dropped = Arc::clone(&probe.0);

@@ -73,6 +73,7 @@ pub enum EeUiManagerCall {
     /// `GetStackedForm(a)`.
     #[cfg(test)]
     StackedForm = 23,
+    #[cfg(test)]
     NumberOfSurfaces = 24,
     #[cfg(test)]
     Rasterizer = 25,
@@ -302,6 +303,7 @@ struct State {
     music_instance: isize,
     #[cfg(test)]
     music_volume: f32,
+    #[cfg(test)]
     surfaces: u32,
     #[cfg(test)]
     screen: u32,
@@ -350,6 +352,7 @@ pub(crate) struct Config {
     pub(crate) rasterizer: isize,
     #[cfg(test)]
     pub sound: isize,
+    #[cfg(test)]
     pub surfaces: u32,
     #[cfg(test)]
     pub depth: u32,
@@ -397,6 +400,7 @@ impl EeUiManager {
             music_instance: 0,
             #[cfg(test)]
             music_volume: 1.0,
+            #[cfg(test)]
             surfaces: c.surfaces,
             #[cfg(test)]
             screen: c.screen,
@@ -843,6 +847,7 @@ impl EeUiManager {
             C::UiLock => return self.with(|s| s.lock),
             #[cfg(test)]
             C::StackedForm => return self.with(|s| at(&s.stack, a as usize)),
+            #[cfg(test)]
             C::NumberOfSurfaces => return self.with(|s| s.surfaces as isize),
             #[cfg(test)]
             C::Rasterizer => return self.with(|s| s.rasterizer),
@@ -1208,10 +1213,9 @@ impl ImeHost for Media<'_> {
 pub fn ee_ui_manager_new(
     manager: *mut c_void,
     host: crate::obj::EeUiHostFn,
-    surfaces: u32,
     window_size: fn() -> (u32, u32),
 ) -> ManagerRef {
-    let c = Config { surfaces, window_size };
+    let c = Config { window_size };
     crate::direct::made_ref(
         crate::direct::Kind::Manager,
         manager,
