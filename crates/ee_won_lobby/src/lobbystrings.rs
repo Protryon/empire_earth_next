@@ -28,13 +28,16 @@ impl LobbyStrings {
         let mut lines = source.lines();
         while let Some(raw_line) = lines.next() {
             let line = raw_line.trim();
-            if let Some(rest) = line.strip_prefix("Resource ") {
-                resource = rest.split_whitespace().next().unwrap_or("").to_owned();
+            if let Some((tag, rest)) = line.split_once(char::is_whitespace) {
+                if tag.eq_ignore_ascii_case("Resource") {
+                    resource = rest.split_whitespace().next().unwrap_or("").to_owned();
+                    continue;
+                }
+            }
+            let Some((tag, entry)) = line.split_once(':') else { continue };
+            if !tag.eq_ignore_ascii_case("CodeString") && !tag.eq_ignore_ascii_case("String") {
                 continue;
             }
-            let Some(entry) = line.strip_prefix("CodeString:").or_else(|| line.strip_prefix("String:")) else {
-                continue;
-            };
             let entry = entry.trim_start();
             let Some(name_end) = entry.find(char::is_whitespace) else { continue };
             let (name, value) = entry.split_at(name_end);
@@ -76,7 +79,7 @@ impl LobbyStrings {
 
 /// The text of a quoted value (`"..."`, `\"` and `\\` escaped) and the slice after its closing quote;
 /// None without one.
-fn quoted_rest(value: &str) -> Option<(String, &str)> {
+pub(crate) fn quoted_rest(value: &str) -> Option<(String, &str)> {
     let rest = value.strip_prefix('"')?;
     let mut chars = rest.char_indices();
     let mut out = String::new();

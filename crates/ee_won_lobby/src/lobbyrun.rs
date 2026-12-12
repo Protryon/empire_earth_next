@@ -28,14 +28,16 @@ pub enum EeWonRunOp {
     /// `gLobbyData.get() != NULL`.
     HasData = 5,
     /// `GetLobbyWindow()`.
+    #[cfg(test)]
     LobbyWindow,
     /// `((WindowManager*)a)->MessageLoop()`.
     #[cfg(test)]
     MessageLoop,
     /// `((WindowManager*)a)->ExitMessageLoop()`.
+    #[cfg(test)]
     ExitMessageLoop = 8,
     /// `LobbyBroadcastLobbyEvent(a, true)`.
-    BroadcastLobbyEvent,
+    BroadcastLobbyEvent = 9,
     /// `LOBBY_SOUND(LobbyGlobal_LobbyMusic_Sound)->Stop()`.
     MusicStop,
     /// `LOBBY_SOUND(LobbyGlobal_SierraLogon_Sound)->Stop()`.
@@ -130,10 +132,15 @@ fn call(call: EeWonRunCall, a: isize, op: &dyn Fn(Op, isize) -> isize) -> isize 
             let mode = get(F::RunMode);
             op(Op::BroadcastLobbyEvent, EVENT_LOBBY_EXIT);
             if mode != 0 {
-                let manager = on(Op::LobbyWindow);
-                if manager != 0 {
-                    op(Op::ExitMessageLoop, manager);
+                #[cfg(test)]
+                if !ee_won_core::game::is_game() {
+                    let manager = on(Op::LobbyWindow);
+                    if manager != 0 {
+                        op(Op::ExitMessageLoop, manager);
+                    }
+                    return 0;
                 }
+                exit();
             }
             0
         }
@@ -181,23 +188,8 @@ fn game_run_op(o: Op, a: isize) -> Option<isize> {
     match o {
         Op::PingsToDo => logic_call(Logic::Ping, LC::PingNumToDo, 0, 0, 0).map(|r| r as i32 as isize),
         Op::KillPings => logic_call(Logic::Ping, LC::PingKill, 0, 0, 0).map(|_| 0),
-        _ => game_window_op(o).or_else(|| crate::gameprv::run_op(o, a)),
+        _ => crate::gameprv::run_op(o, a),
     }
-}
-
-/// The live lobby dispatch loop, driven by the game pump.
-fn game_window_op(o: Op) -> Option<isize> {
-    if !ee_won_core::game::is_game() {
-        return None;
-    }
-    Some(match o {
-        Op::LobbyWindow => ee_won_gui::gamewin::ee_won_wm_default() as isize,
-        Op::ExitMessageLoop => {
-            exit();
-            0
-        }
-        _ => return None,
-    })
 }
 
 /// One of the lobby's run functions over the host `host`.
@@ -210,9 +202,9 @@ pub(crate) fn ee_won_lobbyrun_call(host: EeWonRunHostFn, run: EeWonRunCall, a: i
     call(run, a, &op)
 }
 
-// The lobby owns its run and its continuation. The platform adapter still handles window input.
+// Exit takes effect after the current callback. The continuation can start a new run.
 struct Run {
-    queue: ee_won_gui::wmobj::Dispatch,
+    exiting: bool,
     ended: Box<dyn FnOnce(i32) + Send>,
 }
 
@@ -228,47 +220,57 @@ pub fn driving() -> bool {
 }
 
 pub(crate) fn begin(ended: Box<dyn FnOnce(i32) + Send>) -> Result<(), Box<dyn FnOnce(i32) + Send>> {
-    use ee_won_gui::gamewin::{ee_won_wm_default, made};
-    if driving() {
+    let mut slot = active();
+    if slot.is_some() {
         return Err(ended);
     }
-    let wm = made::wm_obj(ee_won_wm_default() as isize);
-    let Some(queue) = wm.and_then(|wm| wm.begin_dispatch()) else { return Err(ended) };
-    *active() = Some(Run { queue, ended });
+    *slot = Some(Run { exiting: false, ended });
     Ok(())
 }
 
 pub(crate) fn running() -> bool {
-    active().as_ref().is_some_and(|r| r.queue.result().is_none())
+    active().as_ref().is_some_and(|run| !run.exiting)
 }
 
 pub(crate) fn exit() {
-    if let Some(run) = active().as_ref() {
-        run.queue.exit();
+    if let Some(run) = active().as_mut() {
+        run.exiting = true;
     }
 }
 
-/// Dispatch one pass of the game's pump. The screen stack has already handled its own input.
-pub fn dispatch(
-    event: Option<(&ee_base::plat_ui::event::PlatInputEvent, &ee_base::plat_ui::event::PlatTextData)>,
-    covered: bool,
-) {
-    use ee_won_gui::gamewin::{ee_won_wm_default, made};
-    let event = event.map(|(input, text)| ee_won_gui::platwm::EeWonPlatEvent::of_input(input, text));
+/// Observe input before iced handles it, including input consumed by a prompt.
+pub fn observe_input(event: &ee_base::plat_ui::event::PlatInputEvent, modifiers: u32) {
+    use crate::lobbyqueue::{observe_input, Interaction};
+    use ee_base::plat_ui::event::*;
+    match event.event_type {
+        PLAT_EVENT_QUIT | PLAT_EVENT_CLOSE => exit(),
+        PLAT_EVENT_KEY_DOWN | PLAT_EVENT_KEY_UP => observe_input(Interaction::Key(modifiers)),
+        PLAT_EVENT_FOCUS_LOST => observe_input(Interaction::FocusLost),
+        PLAT_EVENT_MOUSE_MOVE
+        | PLAT_EVENT_MOUSE_DOWN
+        | PLAT_EVENT_MOUSE_UP
+        | PLAT_EVENT_MOUSE_WHEEL
+        | PLAT_EVENT_TEXT
+        | PLAT_EVENT_TEXT_EDITING => observe_input(Interaction::PointerOrText),
+        _ => {}
+    }
+}
+
+/// The game pump calls this after routing platform events to the active screen.
+pub fn dispatch() {
     crate::lobbyqueue::pump();
-    made::dispatch(ee_won_wm_default() as isize, event, covered);
     finish_pass();
 }
 
 fn finish_pass() {
-    let (run, result) = {
+    let run = {
         let mut slot = active();
-        let Some(result) = slot.as_ref().and_then(|r| r.queue.result()) else { return };
-        (slot.take().unwrap(), result)
+        if !slot.as_ref().is_some_and(|run| run.exiting) {
+            return;
+        }
+        slot.take().unwrap()
     };
-    // Release the old manager and the lock first. The continuation may begin another run.
-    drop(run.queue);
-    (run.ended)(result);
+    (run.ended)(0);
 }
 
 /// Startup failed before a lobby singleton or resource-backed controls were available.
@@ -304,7 +306,7 @@ pub fn begin_game_run(then: Box<dyn FnOnce(isize) + Send>) {
         then(if has_data { get(F::LobbyStatus) as i32 as isize } else { 0 });
     });
     if let Err(ended) = begin(ended) {
-        // no lobby window (MessageLoop's -1): the run over at once, as LobbyRun after its loop
+        // A nested run would replace the existing continuation.
         ended(-1);
     }
 }
@@ -323,11 +325,8 @@ mod tests {
     fn startup_error_keeps_the_run_alive_until_dismissed() {
         use crate::lanview::{active_dialog, end_dialog, LobbyDialogKind};
         let _turn = crate::lobbyprv::tests::LOBBY.lock().unwrap_or_else(|e| e.into_inner());
-        let wm = ee_won_gui::wmobj::WmRef::new(std::ptr::null_mut(), None);
-        wm.add_window(1);
         let (tx, rx) = std::sync::mpsc::channel();
-        *active() =
-            Some(Run { queue: wm.begin_dispatch().unwrap(), ended: Box::new(move |result| tx.send(result).unwrap()) });
+        assert!(begin(Box::new(move |result| tx.send(result).unwrap())).is_ok());
         show_startup_error("Could not load the lobby".into());
         finish_pass();
         assert!(driving());
@@ -340,34 +339,32 @@ mod tests {
         finish_pass();
         assert_eq!(rx.try_recv(), Ok(0));
         assert!(!driving());
-        wm.release_all();
     }
 
     #[test]
-    fn the_lobby_releases_the_queue_before_running_its_continuation() {
+    fn the_lobby_releases_the_run_before_starting_the_launch_wait() {
         let _turn = crate::lobbyprv::tests::LOBBY.lock().unwrap_or_else(|e| e.into_inner());
-        let wm = ee_won_gui::wmobj::WmRef::new(std::ptr::null_mut(), None);
-        wm.add_window(1);
-        let queue = wm.begin_dispatch().unwrap();
-        let next = wm.clone();
         let (tx, rx) = std::sync::mpsc::channel();
-        *active() = Some(Run {
-            queue,
-            ended: Box::new(move |result| {
-                assert!(!driving());
-                assert!(next.begin_dispatch().is_some());
-                tx.send(result).unwrap();
-            }),
-        });
+        assert!(begin(Box::new(move |_| {
+            assert!(!driving());
+            assert!(begin(Box::new(move |result| tx.send(result).unwrap())).is_ok());
+        }))
+        .is_ok());
+        assert!(begin(Box::new(|_| panic!())).is_err());
         finish_pass();
-        assert!(driving());
-        assert!(rx.try_recv().is_err());
+        assert!(running());
         exit();
         assert!(driving());
+        assert!(!running());
+        finish_pass();
+        assert!(running());
+        assert!(rx.try_recv().is_err());
+        let mut close = ee_base::plat_ui::event::PlatInputEvent::zeroed();
+        close.event_type = ee_base::plat_ui::event::PLAT_EVENT_CLOSE;
+        observe_input(&close, 0);
         finish_pass();
         assert!(!driving());
         assert_eq!(rx.try_recv(), Ok(0));
-        wm.release_all();
     }
 
     fn run(c: EeWonRunCall, a: isize, answer: &dyn Fn(Op) -> isize) -> (isize, Vec<String>) {

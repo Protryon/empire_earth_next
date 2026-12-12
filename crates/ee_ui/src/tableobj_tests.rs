@@ -184,7 +184,7 @@ fn model_owned_control_rows_leave_slots_without_allocating() {
     }
     let _serial = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
     tables().clear();
-    assert_eq!(create(0, MANAGER, Some(host), |id| id != 0), 0);
+    assert_eq!(create(0, MANAGER, Some(host), |form, slot| (form, slot) != (0, 0)), 0);
     assert_eq!(tables().len(), 2);
     assert!(tables().iter().all(Option::is_none));
     delete_all();

@@ -509,6 +509,19 @@ mod screens_sys {
         let _ = (tool, value);
         fwd!(crate::screens::editor_form_ffi::update_model(super::editor(), |m| m.elevation.set_position(tool, value)))
     }
+    pub(crate) fn select_object_mode(mode: crate::screens::editor_object::ObjectMode) {
+        let _ = mode;
+        fwd!(crate::screens::scenario_editor_ffi::select_object_mode(super::editor(), mode))
+    }
+    // The script can check a palette radio and fire its refresh event in separate steps.
+    pub(crate) fn check_palette(palette: crate::screens::editor_unit::UnitPalette) {
+        let _ = palette;
+        fwd!(crate::screens::editor_form_ffi::update_model(super::editor(), |m| m.unit_palette = palette))
+    }
+    pub(crate) fn fire_palette() {
+        fwd!(crate::screens::editor_form_ffi::select_unit_palette(super::editor(), editor_snapshot().unit_palette))
+    }
+
     pub(crate) fn select_brush(size: u32) {
         let _ = size;
         fwd!(crate::screens::editor_form_ffi::update_brush(|brush| brush.size = size))
@@ -1047,6 +1060,16 @@ pub fn player_tab() -> usize {
 /// An editor control by its id.
 pub fn control_by_id(id: i64) -> usize {
     h(O::ControlById, editor(), &[id]) as usize
+}
+
+pub(crate) fn unit_palette(word: &str) -> Option<crate::screens::editor_unit::UnitPalette> {
+    use crate::screens::editor_unit::UnitPalette;
+    use ee_render::gx::cformat::strtoul_0;
+    let first = editor_snapshot().unit_start?;
+    match word.strip_prefix('%') {
+        Some(n) => UnitPalette::at(first, strtoul_0(n)),
+        None => UnitPalette::from_id(strtoul_0(word)),
+    }
 }
 
 pub(crate) fn terrain_row(word: &str) -> Option<crate::screens::editor_terrain::TerrainRow> {

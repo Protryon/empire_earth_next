@@ -7,10 +7,18 @@ use std::thread::{self, ThreadId};
 
 type Work = Box<dyn FnOnce() + Send>;
 
+pub(crate) enum Interaction {
+    Key(u32),
+    PointerOrText,
+    FocusLost,
+}
+
 struct Session {
     token: Arc<()>,
     owner: ThreadId,
     last_tick: u32,
+    last_input: u32,
+    modifiers: u32,
     pending: VecDeque<Work>,
 }
 
@@ -26,6 +34,8 @@ impl Queue {
             token: Arc::new(()),
             owner: thread::current().id(),
             last_tick: now,
+            last_input: now,
+            modifiers: 0,
             pending: VecDeque::new(),
         });
         // Releasing a held network operation can itself call back into the queue.
@@ -50,6 +60,20 @@ impl Queue {
         } else {
             session.pending.push_back(call);
         }
+    }
+
+    fn observe_input(&self, input: Interaction, now: u32) {
+        let mut slot = self.lock();
+        let Some(session) = slot.as_mut() else { return };
+        match input {
+            Interaction::Key(modifiers) => session.modifiers = modifiers,
+            Interaction::FocusLost => {
+                session.modifiers = 0;
+                return;
+            }
+            Interaction::PointerOrText => {}
+        }
+        session.last_input = now;
     }
 
     fn post(&self, call: Work) {
@@ -110,6 +134,26 @@ pub(crate) fn post(call: Work) {
     UI.post(call);
 }
 
+pub(crate) fn observe_input(input: Interaction) {
+    UI.observe_input(input, tick());
+}
+
+pub(crate) fn last_input() -> u32 {
+    UI.lock().as_ref().map_or(0, |s| s.last_input)
+}
+
+// AccountLogic expects the WON layout (shift, alt, control). The platform swaps the last two.
+fn won_modifiers(modifiers: u32) -> i32 {
+    use ee_base::plat_ui::keys::{PLAT_MOD_ALT, PLAT_MOD_CONTROL, PLAT_MOD_SHIFT};
+    i32::from(modifiers & PLAT_MOD_SHIFT != 0)
+        | (i32::from(modifiers & PLAT_MOD_ALT != 0) << 1)
+        | (i32::from(modifiers & PLAT_MOD_CONTROL != 0) << 2)
+}
+
+pub(crate) fn key_mod() -> i32 {
+    UI.lock().as_ref().map_or(0, |s| won_modifiers(s.modifiers))
+}
+
 pub(crate) fn pump() {
     UI.pump(tick(), crate::gameprv::dispatch_timer, crate::lobbyrun::running);
 }
@@ -117,6 +161,21 @@ pub(crate) fn pump() {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn interaction_resets_idle_time_and_focus_loss_clears_held_modifiers() {
+        let q = Queue(Mutex::new(None));
+        q.open(1);
+        assert_eq!(won_modifiers(ee_base::plat_ui::keys::PLAT_MOD_CONTROL), 4);
+        q.observe_input(Interaction::Key(7), 10);
+        q.observe_input(Interaction::PointerOrText, 20);
+        assert_eq!(q.lock().as_ref().unwrap().modifiers, 7);
+        q.observe_input(Interaction::FocusLost, 40);
+        let slot = q.lock();
+        let session = slot.as_ref().unwrap();
+        assert_eq!(session.modifiers, 0);
+        assert_eq!(session.last_input, 20);
+    }
 
     #[test]
     fn immediate_on_ui_and_fifo_from_workers_with_deferred_status() {

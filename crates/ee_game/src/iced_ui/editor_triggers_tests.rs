@@ -21,6 +21,7 @@ struct FakeTriggersHost {
     sliders: BTreeMap<u32, i32>,
     visible: BTreeSet<u32>,
     checked: BTreeSet<u32>,
+    object_mode: Option<ObjectMode>,
     options: TriggerOptions,
     rows: TriggerRows,
     statement: Option<TriggerStatement>,
@@ -166,6 +167,9 @@ impl EditorTriggersHost for FakeTriggersHost {
         self.selections.get(&control).copied()
     }
 
+    fn object_mode(&mut self) -> Option<ObjectMode> {
+        self.object_mode
+    }
     fn is_visible(&mut self, control: u32) -> bool {
         self.visible.contains(&control)
     }
@@ -234,7 +238,7 @@ fn snapshot_reads_host_and_detects_active_sub_screen() {
     for (ctl, expected) in [
         (CTL_CONDITION_TYPE_COMBO, TriggerSubScreen::Conditions),
         (CTL_EFFECT_TYPE_COMBO, TriggerSubScreen::Effects),
-        (CTL_OBJECT_UNITS_RADIO, TriggerSubScreen::Objects),
+        (CTL_OBJECT_UNIT_LIST, TriggerSubScreen::Objects),
     ] {
         let mut h = FakeTriggersHost::with_strings();
         h.visible.insert(ctl);
@@ -492,7 +496,7 @@ fn update_dispatches_condition_effect_object_and_area_events() {
     );
     assert_eq!(
         screen.update(Message::SetObjectSelectOnMap(false)),
-        vec![Action::ScenarioControlEvent { control: CTL_OBJECT_SPEC_RADIO, event: EE_SCREENS_SE_OBJECT_DETAIL }]
+        vec![Action::SetObjectMode(ObjectMode::Specification)]
     );
     assert_eq!(
         screen.update(Message::PropertyChanged(PropertyChange::Toggle(4, true))),
@@ -1028,4 +1032,25 @@ fn statement_edits_use_the_visible_operators_and_targets() {
         vec![Action::EditClause(ClauseEdit::Delay(0, "8".into()))]
     );
     assert_eq!(screen.update(Message::JumpToEntry(1, 2)), vec![Action::JumpToEntry(1, 2)]);
+}
+
+#[test]
+fn object_mode_radios_follow_selection_and_share_the_model_action() {
+    let mut host = FakeTriggersHost::sample();
+    host.active_sub = Some(3);
+    host.object_mode = Some(ObjectMode::Specification);
+    let snap = Snapshot::read(&mut host);
+    let radios = &snap.detail_controls;
+    assert_eq!(radios[0].rect, [329.0, 504.0, 528.0, 523.0]);
+    assert_eq!(radios[1].text, "Object Specification");
+    assert!(!radios[0].checked && radios[1].checked);
+    let mut screen = EditorTriggersScreen::new(synthetic_assets(), snap);
+    assert_eq!(
+        screen.update(Message::ClickDetailControl(CTL_OBJECT_UNITS_RADIO)),
+        vec![Action::SetObjectMode(ObjectMode::Map)]
+    );
+    assert!(screen.snapshot.detail_controls[0].checked);
+    assert!(!screen.snapshot.detail_controls[1].checked);
+    host.entries.selected = None;
+    assert!(Snapshot::read(&mut host).detail_controls.is_empty());
 }

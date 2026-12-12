@@ -890,9 +890,18 @@ fn simulator_drags_the_elevation_slider_and_clicks_the_units_tab() {
             Message::PressControl(CTL_UNIT_PLAYERS_RADIO),
             Message::ToggleCombo(CTL_PLAYER_COMBO),
             Message::PressControl(CTL_UNIT_EPOCH_RADIO),
-            Message::PressControl(CTL_UNIT_TYPE_FIRST + 2),
+            Message::SelectUnitPalette(UnitPalette::Naval),
         ]
     );
+}
+
+#[test]
+fn unit_palette_messages_change_the_active_icon_and_request_a_refresh() {
+    let mut screen = map_screen(false);
+    for palette in UnitPalette::ALL {
+        assert_eq!(screen.update(Message::SelectUnitPalette(palette)), vec![Action::SelectUnitPalette(palette)]);
+        assert_eq!(screen.snapshot.unit_type_mode, palette);
+    }
 }
 
 #[test]

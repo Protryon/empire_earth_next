@@ -281,3 +281,18 @@ fn editor_box_changes_cannot_replace_the_main_games_selection_or_visibility() {
     model.write_box(11, 0, BoxWrite::Reset);
     assert_eq!(model.box_visuals, BoxVisuals::default());
 }
+
+#[test]
+fn skip_only_fixed_hud_labels_on_the_world_input_form() {
+    use crate::iced_ui::creates_toolkit_control;
+    use crate::iced_ui::hud::*;
+    for slot in (CTL_FOOD..=11).chain([CTL_POPULATION, CTL_TITLE]) {
+        assert!(fixed_label(slot));
+        assert!(!creates_toolkit_control(FORM_MAIN_GAME, slot));
+        assert!(creates_toolkit_control(9999, slot));
+    }
+    for slot in [CTL_CIV_BUILDER, CTL_HELP_INFO, CTL_MINIMAP, CTL_SELECT_UNITS, CTL_COMMAND_UNITS] {
+        assert!(creates_toolkit_control(FORM_MAIN_GAME, slot));
+    }
+    assert!(!creates_toolkit_control(crate::iced_ui::FORM_SETTINGS, CTL_COMMAND_UNITS));
+}

@@ -448,7 +448,11 @@ fn find_text(h: &mut dyn SeHost) {
 /// selection (the manager's form's and the event's form's, the same form) and the object's unit list.
 fn object_detail(h: &mut dyn SeHost) {
     let id = h.call(EE_SCREENS_SE_OP_ENTITY_ID, 0, 0);
-    h.call(EE_SCREENS_SE_OP_OBJECT_SET_MAP, (id == SE_OBJECT_UNITS_RADIO) as u32, 0);
+    set_object_mode(h, id == SE_OBJECT_UNITS_RADIO);
+}
+
+pub(crate) fn set_object_mode(h: &mut dyn SeHost, on_map: bool) {
+    h.call(EE_SCREENS_SE_OP_OBJECT_SET_MAP, on_map as u32, 0);
     h.call(EE_SCREENS_SE_OP_OBJECT_REFRESH, 0, 0);
     if h.call(EE_SCREENS_SE_OP_OBJECT_IS_MAP, 0, 0) == 0 {
         h.call(EE_SCREENS_SE_OP_MANAGER_CLEAR_SELECTION, 0, 0);

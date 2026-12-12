@@ -7,12 +7,7 @@
 //! The C++ locals the statements shared (the resource table, the player colour, the saved game's length, the
 //! address list) are the host's statics, set and cleared by ops where the local was made and went out of scope.
 
-use std::sync::atomic::{AtomicUsize, Ordering};
-
 use crate::eeglue::{EeWonEeGlueField as F, EeWonEeGlueOp as Op};
-
-/// Held `ResourceConfigTable*` (`RcBoxed`) while `ResInit`..`ResDone` runs in the game.
-static RES_TABLE: AtomicUsize = AtomicUsize::new(0);
 
 /// The calls out: the host's op with its six arguments.
 pub type Out<'a> = &'a dyn Fn(Op, isize, isize, isize, isize, isize, isize) -> isize;
@@ -66,41 +61,6 @@ fn game_one(op: Op, a: isize, b: isize) -> Option<isize> {
         }
         Op::GlueLobbyShutdown => {
             crate::gameprv::ee_won_lobby_shutdown();
-            0
-        }
-        Op::ResInit => {
-            let tbl = ee_won_gui::compcfg::ee_won_cc_table_made();
-            crate::hostops::rc(true, tbl as isize);
-            let old = RES_TABLE.swap(tbl as usize, Ordering::AcqRel);
-            if old != 0 {
-                crate::hostops::rc(false, old as isize);
-            }
-            // SAFETY: tbl is a live RcBoxed resource table
-            unsafe { ee_won_net::rckind::boxed_data(tbl) as isize }
-        }
-        Op::ResAddMusic => {
-            let tbl = RES_TABLE.load(Ordering::Acquire) as *mut std::ffi::c_void;
-            // SAFETY: tbl is the live resource table; static C strings
-            unsafe {
-                ee_won_gui::compcfg::ee_won_cc_table_add_sound(
-                    tbl,
-                    c"LobbyGlobal".as_ptr(),
-                    c"LobbyMusic".as_ptr(),
-                    crate::eesound::ee_won_eesound_music(),
-                );
-            }
-            0
-        }
-        Op::ResAddLoader => {
-            let tbl = RES_TABLE.load(Ordering::Acquire) as *mut std::ffi::c_void;
-            crate::gameprv::add_loader(tbl);
-            0
-        }
-        Op::ResDone => {
-            let old = RES_TABLE.swap(0, Ordering::AcqRel);
-            if old != 0 {
-                crate::hostops::rc(false, old as isize);
-            }
             0
         }
         _ => return None,
@@ -239,6 +199,10 @@ pub(crate) fn game_op(op: Op, v: [isize; 6], out: Out) -> Option<isize> {
             crate::eesound::install_decoder();
             0
         }
+        Op::AddResources if is_game() => {
+            crate::gameprv::add_loader();
+            0
+        }
         Op::AddResources => {
             for op in [
                 Op::ResInit,
@@ -251,13 +215,7 @@ pub(crate) fn game_op(op: Op, v: [isize; 6], out: Out) -> Option<isize> {
                 Op::ResAddLoader,
                 Op::ResDone,
             ] {
-                // the allocators Rust adds in the game (lobbyalloc.rs, R6 WON round 54)
-                if op == Op::ResInit {
-                    // (in the game the table's Rust object: its loader registered here, R6 WON round 54)
-                    crate::eeresource::game_init(o(op, 0, 0));
-                } else if !crate::lobbyalloc::glue(op) {
-                    o(op, 0, 0);
-                }
+                o(op, 0, 0);
             }
             0
         }

@@ -32,6 +32,7 @@ use crate::screens::editor_ids::{
     EE_SCREENS_SE_TRIGGER_SCREEN_TRIGGER, EE_SCREENS_SE_TRIGGER_TAB_AREA, EE_SCREENS_SE_TRIGGER_TAB_CONDITION,
     EE_SCREENS_SE_TRIGGER_TAB_EFFECT, EE_SCREENS_SE_TRIGGER_TAB_OBJECT, EE_SCREENS_SE_TRIGGER_TAB_TRIGGER,
 };
+use crate::screens::editor_object::ObjectMode;
 use crate::screens::editor_trigger::{
     ClauseEdit, StatementAction, TriggerFlag, TriggerOptions, TriggerRows, TriggerStatement,
 };
@@ -46,8 +47,7 @@ use crate::screens::scenario_editor::{
     EE_SCREENS_SE_CHANGE_EFFECT_ACTION, EE_SCREENS_SE_CHANGE_EFFECT_TYPE, EE_SCREENS_SE_CLEAR_ADD_LINE,
     EE_SCREENS_SE_CONDITION_PLAYER_RESOURCE, EE_SCREENS_SE_DEC_PRIORITY, EE_SCREENS_SE_DELETE_ENTRY,
     EE_SCREENS_SE_DUPLICATE_ENTRY, EE_SCREENS_SE_INC_PRIORITY, EE_SCREENS_SE_NEW_ENTRY, EE_SCREENS_SE_OBJECT_CHECK,
-    EE_SCREENS_SE_OBJECT_DETAIL, EE_SCREENS_SE_OBJECT_UNIT_SELECT, EE_SCREENS_SE_PLACE, EE_SCREENS_SE_SELECT_NAME,
-    EE_SCREENS_SE_SHOW_DEBUG_IDS,
+    EE_SCREENS_SE_OBJECT_UNIT_SELECT, EE_SCREENS_SE_PLACE, EE_SCREENS_SE_SELECT_NAME, EE_SCREENS_SE_SHOW_DEBUG_IDS,
 };
 
 // Toolkit control IDs on `EESETriggerScreen` and its five sub-screens (`editor_tscreen.rs`, `editor_trigger.rs`,
@@ -556,6 +556,9 @@ pub trait EditorTriggersHost {
     fn trigger_statement(&mut self) -> Option<TriggerStatement> {
         None
     }
+    fn object_mode(&mut self) -> Option<ObjectMode> {
+        None
+    }
     fn trigger_options(&mut self) -> TriggerOptions {
         TriggerOptions::default()
     }
@@ -718,10 +721,7 @@ impl Snapshot {
                 .unwrap_or_else(|| tr(host, IDS_TRIGGER_EFFECT_TYPE_FIRST + i as u32))
         });
         let object_details_label = tr(host, IDS_OBJECT_DETAILS);
-        let object_mode_labels = [
-            ctl_or_str(host, CTL_OBJECT_UNITS_RADIO, IDS_SELECT_ON_MAP),
-            ctl_or_str(host, CTL_OBJECT_SPEC_RADIO, IDS_OBJECT_SPEC),
-        ];
+        let object_mode_labels = [tr(host, IDS_SELECT_ON_MAP), tr(host, IDS_OBJECT_SPEC)];
         let area_title_label = tr(host, IDS_SELECT_AREA_TYPE);
         let area_mode_labels =
             [IDS_SELECT_RECT_AREA, IDS_SELECT_CONTINENT_TILE, IDS_SELECT_TOWN_TILE].map(|id| tr(host, id));
@@ -761,6 +761,26 @@ impl Snapshot {
         let options = host.trigger_options();
         if active_sub == TriggerSubScreen::Triggers && options.visible {
             append_trigger_options(host, &options, &mut detail_controls);
+        }
+        let object_mode = host.object_mode();
+        let object_select_on_map = object_mode.unwrap_or_default() == ObjectMode::Map;
+        if active_sub == TriggerSubScreen::Objects && has_sel && object_mode.is_some() {
+            for (id, i, y) in [(CTL_OBJECT_UNITS_RADIO, 0, 504.0), (CTL_OBJECT_SPEC_RADIO, 1, 524.0)] {
+                detail_controls.insert(
+                    i,
+                    DetailControl {
+                        id,
+                        kind: DetailControlKind::Radio,
+                        rect: [329.0, y, 528.0, y + 19.0],
+                        text: object_mode_labels[i].clone(),
+                        checked: object_select_on_map == (i == 0),
+                        centered: false,
+                        lines: Vec::new(),
+                        selected: None,
+                        thumb: None,
+                    },
+                );
+            }
         }
         if active_sub == TriggerSubScreen::Objects && !detail_controls.is_empty() {
             // `editor_object.rs` shares control ID `0x849` between `near_mode` (visible "Los" combo) and
@@ -830,7 +850,6 @@ impl Snapshot {
             host.list_selection(CTL_EFFECT_ACTION_COMBO).filter(|&i| i < action_palette.len()).map(|i| i as u32);
         let effect_props = read_effect_props(host, effect_type);
 
-        let object_select_on_map = host.is_checked(CTL_OBJECT_UNITS_RADIO) || !host.is_checked(CTL_OBJECT_SPEC_RADIO);
         let object_props = read_object_props(host);
         let selected_map_units = host.list_lines(CTL_OBJECT_UNIT_LIST);
 
@@ -920,7 +939,7 @@ fn detect_active_sub(host: &mut impl EditorTriggersHost) -> TriggerSubScreen {
         TriggerSubScreen::Conditions
     } else if host.is_visible(CTL_EFFECT_TYPE_COMBO) {
         TriggerSubScreen::Effects
-    } else if host.is_visible(CTL_OBJECT_UNITS_RADIO) {
+    } else if host.is_visible(CTL_OBJECT_UNIT_LIST) || host.is_visible(CTL_OBJECT_OWNER_COMBO) {
         TriggerSubScreen::Objects
     } else {
         TriggerSubScreen::Triggers
@@ -1464,6 +1483,7 @@ pub enum Action {
     SetTriggerDuration(String),
     ChooseEntry(u32),
     ShowTab(TriggerSubScreen),
+    SetObjectMode(ObjectMode),
     SetAreaMode(AreaMode),
     /// Dispatch a scenario editor screen event with a null entity (`scenario_editor_ffi::dispatch`).
     ScenarioEvent(u32),
@@ -1864,8 +1884,14 @@ impl EditorTriggersScreen {
             }
             Message::SetObjectSelectOnMap(on_map) => {
                 self.snapshot.object_select_on_map = on_map;
-                let control = if on_map { CTL_OBJECT_UNITS_RADIO } else { CTL_OBJECT_SPEC_RADIO };
-                vec![Action::ScenarioControlEvent { control, event: EE_SCREENS_SE_OBJECT_DETAIL }]
+                for control in &mut self.snapshot.detail_controls {
+                    match control.id {
+                        CTL_OBJECT_UNITS_RADIO => control.checked = on_map,
+                        CTL_OBJECT_SPEC_RADIO => control.checked = !on_map,
+                        _ => {}
+                    }
+                }
+                vec![Action::SetObjectMode(if on_map { ObjectMode::Map } else { ObjectMode::Specification })]
             }
             Message::SelectMapUnit(idx) => {
                 vec![Action::SelectListLine {
@@ -1901,6 +1927,9 @@ impl EditorTriggersScreen {
             }
             Message::ClickDetailControl(control) => {
                 self.open_combo = None;
+                if matches!(control, CTL_OBJECT_UNITS_RADIO | CTL_OBJECT_SPEC_RADIO) {
+                    return self.update(Message::SetObjectSelectOnMap(control == CTL_OBJECT_UNITS_RADIO));
+                }
                 if let Some(slot) = CTL_TRIGGER_COND_NOT.iter().position(|&id| id == control) {
                     if let Some(dc) = self.snapshot.detail_controls.iter_mut().find(|d| d.id == control) {
                         dc.checked = !dc.checked;

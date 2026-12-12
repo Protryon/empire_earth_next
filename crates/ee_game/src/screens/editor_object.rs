@@ -6,16 +6,13 @@
 //! through the shared control ops (`ee_screenscpp_sepl`, below 100) and its own (`ee_screenscpp_seob`, from 100:
 //! the scenario object, the editor's selection, the unit classes and actions).
 //!
-//! A host call can come back into the object (the mode radios' events refresh it, a load's radio check updates its
-//! selection): it is only used through `&self`, its few changing values are `Cell`s and `RefCell`s that are never
-//! borrowed across a host call.
+//! The shared model owns the mode. Selection callbacks may re-enter the screen, so release any model lock
+//! or borrow of the selected unit IDs before calling the host.
 
-use core::cell::{Cell, RefCell};
-
+use crate::screens::editor_form::SharedEditorModel;
 use crate::screens::editor_players::*;
-use crate::screens::scenario_editor::{
-    EE_SCREENS_SE_OBJECT_CHECK, EE_SCREENS_SE_OBJECT_DETAIL, EE_SCREENS_SE_OBJECT_UNIT_SELECT,
-};
+use crate::screens::scenario_editor::{EE_SCREENS_SE_OBJECT_CHECK, EE_SCREENS_SE_OBJECT_UNIT_SELECT};
+use core::cell::RefCell;
 
 // ---- the object screen's host ops (`ee_screenscpp_seob`)
 
@@ -143,7 +140,6 @@ pub const EE_SCREENS_SEOB_IDS_TRIGGER_EDITOR_USE_OBJECT: u32 = 30375;
 pub const EE_SCREENS_SEOB_IDS_TRIGGER_PROXIMITY_FIRST: u32 = 29001;
 pub const EE_SCREENS_SEOB_IDS_TRIGGER_ATTRIBUTE_FIRST: u32 = 29100;
 
-const IDS_OBJECT_SPECIFICATION: u32 = EE_SCREENS_SEOB_IDS_SELECT_ON_MAP + 1;
 const IDS_OWNER: u32 = EE_SCREENS_SEOB_IDS_SELECT_ON_MAP + 2;
 const IDS_CLASS: u32 = EE_SCREENS_SEOB_IDS_SELECT_ON_MAP + 3;
 const IDS_MIN: u32 = EE_SCREENS_SEOB_IDS_SELECT_ON_MAP + 5;
@@ -197,6 +193,13 @@ pub const EE_SCREENS_SEPL_ON_SELECTION: i32 = 4;
 pub const EE_SCREENS_SEPL_ON_BUTTON_UP: i32 = 8;
 pub const EE_SCREENS_SEPL_ON_ENTER: i32 = 16;
 
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum ObjectMode {
+    #[default]
+    Map,
+    Specification,
+}
+
 /// The object screen (`EESETSObject`).
 #[derive(Debug, Default)]
 pub struct Object {
@@ -204,8 +207,7 @@ pub struct Object {
     pub mouse_click: usize,
     pub lasso: usize,
     pub select_units: usize,
-    pub units_radio: usize,
-    pub type_radio: usize,
+    model: SharedEditorModel,
     pub min_label: usize,
     pub min_edit: usize,
     pub max_label: usize,
@@ -246,7 +248,6 @@ pub struct Object {
     pub unit_ids: RefCell<Vec<u32>>,
     /// the class combo box's classes (0 first), built on the first `Activate`
     pub unit_types: RefCell<Vec<u32>>,
-    pub select_on_map: Cell<bool>,
 }
 
 /// A yellow label of the object screen: the screen's font at its height, unless `h` is given.
@@ -302,10 +303,6 @@ fn set_tri<H: SeplHost + ?Sized>(h: &mut H, control: usize, state: i32) {
     call(h, EE_SCREENS_SEPL_OP_SET_TRI_STATE, [control, 0, 0], [state, 0, 0, 0]);
 }
 
-fn radio_checked<H: SeplHost + ?Sized>(h: &mut H, control: usize) -> bool {
-    call(h, EE_SCREENS_SEPL_OP_RADIO_IS_CHECKED, [control, 0, 0], [0; 4]) != 0
-}
-
 fn line_count<H: SeplHost + ?Sized>(h: &mut H, combo: usize) -> u32 {
     call(h, EE_SCREENS_SEPL_OP_LINE_COUNT, [combo, 0, 0], [0; 4]) as u32
 }
@@ -356,25 +353,18 @@ impl Object {
     /// `EESETSObject`'s constructor on the form: the selection tool, then the controls (group 10) from the control
     /// index `*index` (advanced), in the original's order; the specification mode first (`SetDetailMode(true)`:
     /// units picked on the map).
-    pub fn new<H: SeplHost + ?Sized>(h: &mut H, form: usize, index: &mut u32) -> Object {
-        let mut o = Object { form, ..Default::default() };
+    pub(crate) fn new<H: SeplHost + ?Sized>(
+        h: &mut H,
+        form: usize,
+        index: &mut u32,
+        model: SharedEditorModel,
+    ) -> Object {
+        let mut o = Object { form, model, ..Default::default() };
         let mut tools = [0usize; 3];
         call(h, EE_SCREENS_SEOB_OP_SELECT_UNITS, [tools.as_mut_ptr() as usize, 0, form], [*index as i32, 0, 0, 0]);
         [o.mouse_click, o.lasso, o.select_units] = tools;
-        let mut m = Maker { h, form, index: *index + 1 };
-        let radio = |id, string, y, on| {
-            EeScreensSeplCtl::new(EE_SCREENS_SEPL_RADIO, id, 329.0, y, 200.0, 20.0)
-                .string(string)
-                .flags(EE_SCREENS_SEPL_FG)
-                .bg(YELLOW_BG)
-                .group(GROUP)
-                .extra([on as i32, 0, 0, 0])
-        };
-        o.units_radio = m.make(radio(0x834, EE_SCREENS_SEOB_IDS_SELECT_ON_MAP, 504.0, true));
-        screen_event(m.h, o.units_radio, EE_SCREENS_SE_OBJECT_DETAIL, EE_SCREENS_SEPL_ON_CHECKED);
-        let y = rect(m.h, o.units_radio)[3] + 1.0;
-        o.type_radio = m.make(radio(0x835, IDS_OBJECT_SPECIFICATION, y, false));
-        screen_event(m.h, o.type_radio, EE_SCREENS_SE_OBJECT_DETAIL, EE_SCREENS_SEPL_ON_CHECKED);
+        // The selection tool is followed by two logical mode controls in the original index sequence.
+        let mut m = Maker { h, form, index: *index + 3 };
         // the counts: a label, its box two pixels below (the screen font's height + 6)
         let count_edit = |id, x, y| {
             EeScreensSeplCtl::new(EE_SCREENS_SEPL_OBJ_EDIT, id, x, y, 50.0, 6.0)
@@ -389,7 +379,7 @@ impl Object {
         o.max_label = m.make(label(0x83a, IDS_MAX, 429.0, 566.0, 75.0));
         let y = rect(m.h, o.max_label)[3] + 2.0;
         o.max_edit = m.make(count_edit(0x838, 441.0, y));
-        let y = rect(m.h, o.type_radio)[3] + 2.0;
+        let y = 545.0; // two pixels below the specification radio
         let c = EeScreensSeplCtl::new(EE_SCREENS_SEPL_CHECK, 0x844, 379.0, y, 100.0, 20.0)
             .string(IDS_DYNAMIC)
             .flags(EE_SCREENS_SEPL_FG)
@@ -498,8 +488,7 @@ impl Object {
         screen_event(m.h, o.selected_by_check, EE_SCREENS_SE_OBJECT_CHECK, BOTH);
         o.player_cc = m.make(combo(P, 0x853, 508.0, 688.0, 150.0, NO, 2, true));
         *index = m.index;
-        // SetDetailMode(true)
-        o.select_on_map.set(true);
+        o.set_mode(ObjectMode::Map);
         o.refresh(m.h);
         o
     }
@@ -509,7 +498,6 @@ impl Object {
         for c in [
             self.near_object,
             self.parent_combo,
-            self.type_radio,
             self.max_edit,
             self.max_label,
             self.min_edit,
@@ -541,7 +529,6 @@ impl Object {
             self.attribute_max_label,
             self.near_mode,
             self.select_units,
-            self.units_radio,
             self.percent_label,
             self.percent,
         ] {
@@ -571,7 +558,7 @@ impl Object {
 
     /// `Refresh`: the unit list in the pick-on-map mode, else the specification column.
     pub fn refresh<H: SeplHost + ?Sized>(&self, h: &mut H) {
-        let map = self.select_on_map.get();
+        let map = self.is_select_on_map();
         for c in self.specification() {
             display(h, c, !map);
         }
@@ -579,18 +566,14 @@ impl Object {
         display(h, self.unit_list_label, map);
     }
 
-    /// `Show`: the mode radios, then the mode's controls.
+    /// `Show`: the current mode's controls.
     pub fn show<H: SeplHost + ?Sized>(&self, h: &mut H) {
-        display(h, self.units_radio, true);
-        display(h, self.type_radio, true);
         self.refresh(h);
     }
 
-    /// `Hide`: the mode radios, the counts, the specification column and the unit list.
+    /// `Hide`: the counts, the specification column and the unit list.
     pub fn hide<H: SeplHost + ?Sized>(&self, h: &mut H) {
         for c in [
-            self.units_radio,
-            self.type_radio,
             self.min_edit,
             self.max_edit,
             self.min_label,
@@ -688,7 +671,7 @@ impl Object {
     pub fn store<H: SeplHost + ?Sized>(&self, h: &mut H, selection: u32) {
         let e = selection.wrapping_add(1);
         call(h, EE_SCREENS_SEOB_OP_OBJ_NAME_FROM_SCREEN, [0; 3], [e as i32, 0, 0, 0]);
-        let v = radio_checked(h, self.units_radio) as i32;
+        let v = self.is_select_on_map() as i32;
         obj_set(h, e, EE_SCREENS_SEOB_F_SELECT_ON_MAP, v);
         let ids = self.unit_ids.borrow().clone();
         call(h, EE_SCREENS_SEOB_OP_OBJ_SET_UNITS, [ids.as_ptr() as usize, 0, 0], [e as i32, ids.len() as i32, 0, 0]);
@@ -778,16 +761,22 @@ impl Object {
 
     /// `Load`: the object lists, then the controls from the scenario object of the entry `selection` (a value past
     /// its list selects the first line), the picked units selected in the editor, the name regenerated.
-    pub fn load<H: SeplHost + ?Sized>(&self, h: &mut H, selection: u32) {
+    pub fn load<H: SeplHost + ?Sized>(&self, h: &mut H, selection: u32, mode_changed: impl FnOnce(ObjectMode)) {
         let e = selection.wrapping_add(1);
         call(h, EE_SCREENS_SEPL_OP_COMBO_CLEAR, [self.near_object, 0, 0], [0; 4]);
         call(h, EE_SCREENS_SEPL_OP_COMBO_CLEAR, [self.parent_combo, 0, 0], [0; 4]);
         let p = [self.near_object, self.parent_combo, 0];
         call(h, EE_SCREENS_SEOB_OP_APPEND_NAMES, p, [EE_SCREENS_SEOB_NAMES_OBJECTS, 0, 0, 0]);
         call(h, EE_SCREENS_SEOB_OP_NAME_TO_EDIT, [0; 3], [e as i32, 0, 0, 0]);
-        let radio =
-            if obj_get(h, e, EE_SCREENS_SEOB_F_SELECT_ON_MAP) != 0 { self.units_radio } else { self.type_radio };
-        call(h, EE_SCREENS_SEPL_OP_RADIO_CHECK, [radio, 0, 0], [0; 4]);
+        let mode = if obj_get(h, e, EE_SCREENS_SEOB_F_SELECT_ON_MAP) != 0 {
+            ObjectMode::Map
+        } else {
+            ObjectMode::Specification
+        };
+        // A radio change used to synchronously clear the old selection and update the generated name.
+        if self.model.lock().object_mode != mode {
+            mode_changed(mode);
+        }
         call(h, EE_SCREENS_SEOB_OP_CLEAR_SELECTION, [self.area_check, 0, 0], [0; 4]);
         self.unit_ids.borrow_mut().clear();
         call(h, EE_SCREENS_SEOB_OP_SELECT_OBJECT_UNITS, [self.area_check, 0, 0], [e as i32, 0, 0, 0]);
@@ -863,7 +852,7 @@ impl Object {
     /// for more), else from its parent ("#:" and its name), its class, its family or its owner's units, "*" when
     /// dynamic.
     pub fn update_selection<H: SeplHost + ?Sized>(&self, h: &mut H, selection: u32) {
-        let map = radio_checked(h, self.units_radio);
+        let map = self.is_select_on_map();
         if map {
             let n = call(h, EE_SCREENS_SEOB_OP_UNIT_LIST_FILL, [self.unit_list, self.form, 0], [0; 4]).max(0) as u32;
             let mut ids = Vec::with_capacity(n as usize);
@@ -881,7 +870,7 @@ impl Object {
             return;
         }
         let mut type_name: Vec<u8>;
-        if radio_checked(h, self.units_radio) {
+        if self.is_select_on_map() {
             let count = call(h, EE_SCREENS_SEOB_OP_SELECTED_COUNT, [self.form, 0, 0], [0; 4]) as u32;
             if count > 0 {
                 type_name = text(h, EE_SCREENS_SEOB_TEXT_UNIT_CLASS, 0, self.form).unwrap_or_default();
@@ -926,15 +915,18 @@ impl Object {
         call(h, EE_SCREENS_SEOB_OP_OBJ_SET_NAME, [name.as_ptr() as usize, 0, 0], [e as i32, name.len() as i32, 0, 0]);
     }
 
-    /// `GetIsSelectOnMap`: the pick-on-map radio checked.
-    pub fn is_select_on_map<H: SeplHost + ?Sized>(&self, h: &mut H) -> bool {
-        radio_checked(h, self.units_radio)
+    pub fn is_select_on_map(&self) -> bool {
+        self.model.lock().object_mode == ObjectMode::Map
+    }
+
+    pub fn set_mode(&self, mode: ObjectMode) {
+        self.model.lock().object_mode = mode;
     }
 
     /// `MouseMove`: a press in the game view starts a selection while units are picked on the map.
     pub fn mouse_move<H: SeplHost + ?Sized>(&self, h: &mut H, x: f32, y: f32) {
         let (mut i, mut f) = ([0i32; 4], [x, y, 0.0, 0.0]);
-        if h.op(EE_SCREENS_SEOB_OP_VIEW_PRESS, [0; 3], &mut i, &mut f) != 0 && radio_checked(h, self.units_radio) {
+        if h.op(EE_SCREENS_SEOB_OP_VIEW_PRESS, [0; 3], &mut i, &mut f) != 0 && self.is_select_on_map() {
             let (mut i, mut f) = ([0i32; 4], [x, y, 0.0, 0.0]);
             h.op(EE_SCREENS_SEOB_OP_START_SELECTION, [self.select_units, 0, 0], &mut i, &mut f);
         }
@@ -1021,15 +1013,7 @@ mod tests {
                     self.on.insert(p[0], i[0] != 0);
                     0
                 }
-                EE_SCREENS_SEPL_OP_RADIO_CHECK => {
-                    let (u, t) = (1, 2); // the two mode radios
-                    self.on.insert(u, p[0] == u);
-                    self.on.insert(t, p[0] == t);
-                    0
-                }
-                EE_SCREENS_SEPL_OP_CHECKED | EE_SCREENS_SEPL_OP_RADIO_IS_CHECKED => {
-                    *self.on.get(&p[0]).unwrap_or(&false) as i32
-                }
+                EE_SCREENS_SEPL_OP_CHECKED => *self.on.get(&p[0]).unwrap_or(&false) as i32,
                 EE_SCREENS_SEPL_OP_TRI_STATE => *self.state.get(&p[0]).unwrap_or(&0),
                 EE_SCREENS_SEPL_OP_SET_TRI_STATE => {
                     self.state.insert(p[0], i[0]);
@@ -1093,30 +1077,25 @@ mod tests {
     fn made() -> (Rec, Object, u32) {
         let mut h = Rec::default();
         let mut index = 227;
-        let o = Object::new(&mut h, 99, &mut index);
+        let o = Object::new(&mut h, 99, &mut index, SharedEditorModel::default());
         (h, o, index)
     }
 
     #[test]
     fn the_screen_makes_its_controls_in_the_originals_order() {
         let (h, o, index) = made();
-        // the selection tool at 227, then 36 controls
-        assert_eq!(h.made.len(), 36);
+        // the selection tool at 227, then two model controls and 34 toolkit controls
+        assert_eq!(h.made.len(), 34);
         assert_eq!(index, 227 + 37);
         for (k, c) in h.made.iter().enumerate() {
-            assert_eq!(c.index, 228 + k as u32);
+            assert_eq!(c.index, 230 + k as u32);
             assert_eq!(c.groups, 1 << 10);
         }
         let ids: Vec<u32> = h.made.iter().map(|c| c.id).collect();
-        assert_eq!(&ids[..6], &[0x834, 0x835, 0x839, 0x837, 0x83a, 0x838]);
-        assert_eq!(ids[35], 0x853);
-        assert_eq!(h.log[0].0, EE_SCREENS_SEPL_OP_SCREEN_EVENT);
-        // the two mode radios; the units picked on the map first
-        assert_eq!(h.made[0].extra[0], 1);
-        assert_eq!(h.made[1].extra[0], 0);
-        // the type radio one below the units radio, the dynamic box two below it
-        assert_eq!(h.made[1].y, 504.0 + 20.0);
-        assert_eq!(h.made[6].y, 524.0 + 20.0 + 1.0);
+        assert_eq!(&ids[..4], &[0x839, 0x837, 0x83a, 0x838]);
+        assert_eq!(ids[33], 0x853);
+        assert!(o.is_select_on_map());
+        assert_eq!(h.made[4].y, 545.0);
         // the family combo: the unit sets 1 and 3 listed
         assert_eq!(o.unit_sets, vec![1, 3]);
         // the unit list down to the max count's box (583 + 22 - 1)
@@ -1135,7 +1114,7 @@ mod tests {
     #[test]
     fn refresh_shows_one_mode_and_check_changed_its_filter() {
         let (mut h, o, _) = made();
-        o.select_on_map.set(false);
+        o.set_mode(ObjectMode::Specification);
         o.refresh(&mut h);
         for c in o.specification() {
             assert_eq!(h.mode[&c], EE_SCREENS_SEPL_SHOWN);
@@ -1149,7 +1128,7 @@ mod tests {
         o.check_changed(&mut h, EE_SCREENS_SEOB_SELECTED_BY_CHECK, 1);
         assert_eq!(h.mode[&o.player_cc], EE_SCREENS_SEPL_SHOWN);
         o.hide(&mut h);
-        assert_eq!(h.mode[&o.units_radio], EE_SCREENS_SEPL_HIDDEN);
+        assert_eq!(h.mode[&o.player], EE_SCREENS_SEPL_HIDDEN);
     }
 
     #[test]
@@ -1223,17 +1202,17 @@ mod tests {
         h.fields.insert((2, EE_SCREENS_SEOB_F_PARENT), 2);
         h.fields.insert((2, EE_SCREENS_SEOB_F_NEAR_OBJECT), 1);
         h.fields.insert((2, EE_SCREENS_SEOB_F_HAS_STATE_CHECK), 2);
-        o.load(&mut h, 1);
+        o.load(&mut h, 1, |mode| o.set_mode(mode));
         assert_eq!(h.sel[&o.group_combo], EE_SCREENS_SEOB_FAMILIES + 1);
         assert_eq!(h.sel[&o.type_combo], 3);
         assert_eq!(h.sel[&o.area_combo], 0);
         assert_eq!(h.sel[&o.parent_combo], 2);
         assert_eq!(h.sel.get(&o.near_object), None);
         assert_eq!(h.state[&o.has_state_check], 2);
-        assert!(h.on[&o.type_radio]);
+        assert!(!o.is_select_on_map());
         // an unknown set: any family
         h.fields.insert((2, EE_SCREENS_SEOB_F_FAMILY), 2 + EE_SCREENS_SEOB_FAMILIES as i32);
-        o.load(&mut h, 1);
+        o.load(&mut h, 1, |_| panic!("unchanged mode must preserve selection"));
         assert_eq!(h.sel[&o.group_combo], 0);
     }
 
@@ -1242,7 +1221,7 @@ mod tests {
         let (mut h, o, _) = made();
         h.names.insert(1, b"<x>".to_vec());
         h.names.insert(2, b"Mine".to_vec());
-        h.on.insert(o.units_radio, true);
+        o.set_mode(ObjectMode::Map);
         h.selected = vec![(1234, b"Citizen".to_vec()), (7, b"Clubman".to_vec())];
         o.update_selection(&mut h, 0);
         assert_eq!(h.names[&1], b"<Citizen234+>");
@@ -1251,7 +1230,7 @@ mod tests {
         o.update_selection(&mut h, 0);
         assert_eq!(h.names[&1], format!("<S{}>", EE_SCREENS_SEOB_IDS_NONE).into_bytes());
         // the specification: the parent, else the class, the family, the owner's units; dynamic
-        h.on.insert(o.units_radio, false);
+        o.set_mode(ObjectMode::Specification);
         h.on.insert(o.dynamic, true);
         h.sel.insert(o.parent_combo, 2);
         o.update_selection(&mut h, 0);
@@ -1282,11 +1261,11 @@ mod tests {
         h.log.clear();
         o.destroy(&mut h);
         let deleted: Vec<usize> = h.log.iter().filter(|l| l.0 == EE_SCREENS_SEPL_OP_DELETE).map(|l| l.1[0]).collect();
-        assert_eq!(deleted.len(), 37);
+        assert_eq!(deleted.len(), 35);
         let mut sorted = deleted.clone();
         sorted.sort();
         sorted.dedup();
-        assert_eq!(sorted.len(), 37);
+        assert_eq!(sorted.len(), 35);
         assert_eq!(h.log.last().unwrap().0, EE_SCREENS_SEOB_OP_RELEASE);
     }
 }

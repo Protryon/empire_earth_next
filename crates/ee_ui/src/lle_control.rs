@@ -82,7 +82,6 @@ pub(crate) fn ee_ui_obj_manager_bitmap(a: isize) -> u32 {
     OBJ_MANAGER_BITMAPS[a as usize]
 }
 
-
 /// UIControl's constructor: its two background rhombi made (UIControl.cpp's shims), the record's state
 /// ([`crate::controlobj::ee_ui_control_init`] over [`ee_ui_control_host`]) with the border type, the shared keys looked up.
 ///
