@@ -212,7 +212,7 @@ pub(crate) unsafe fn main_form(
         }
         EE_SCREENS_MF_OP_HOT_KEY_GROUP => {
             #[cfg(not(test))]
-            super::hud_shortcuts::live::enable(form, a as usize, b != 0);
+            super::ui14a_direct::Shortcuts(form.cast()).enable(a as usize, b != 0);
             0
         }
         EE_SCREENS_MF_OP_FORCE_UI_UPDATE => {
@@ -245,7 +245,7 @@ pub(crate) unsafe fn main_form(
         }
         EE_SCREENS_MF_OP_BASE if a == EE_SCREENS_MF_BASE_UPDATE_KEYBOARD => {
             #[cfg(not(test))]
-            super::hud_shortcuts::live::Owner::Hud(form).dispatch();
+            super::hud_shortcuts::live::Owner::Hud(super::ui14a_direct::Shortcuts(form.cast())).dispatch();
             0
         }
         EE_SCREENS_MF_OP_BASE => {

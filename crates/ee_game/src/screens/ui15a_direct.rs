@@ -1802,7 +1802,7 @@ pub(crate) fn mg_owner(group: usize) -> *mut c_void {
 }
 
 pub(crate) fn mg_remove_hot_keys(group: usize) {
-    super::hud_shortcuts::live::clear(mg_head(group).m_owner, 2);
+    super::ui14a_direct::Shortcuts(mg_head(group).m_owner.cast()).clear(2);
 }
 
 pub(crate) fn mg_complex_rally(complex: usize) -> bool {
@@ -1823,7 +1823,7 @@ pub(crate) fn mg_research_queued(complex: usize, node: usize) -> bool {
 }
 
 pub(crate) fn mg_add_hot_key(group: usize, key: usize) {
-    super::hud_shortcuts::live::copy_command(mg_head(group).m_owner, HotKey(key));
+    super::ui14a_direct::Shortcuts(mg_head(group).m_owner.cast()).copy_command(HotKey(key));
 }
 
 pub(crate) fn mg_saved_groups_reset() {
