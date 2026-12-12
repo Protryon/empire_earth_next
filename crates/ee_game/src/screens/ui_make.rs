@@ -40,30 +40,15 @@ use ui_sys::{
     ee_ui_manager_start,
 };
 
-use crate::screens::command_units::{EeScreensCommandUnitsFields, EE_SCREENS_CU_DO_INIT};
-use crate::screens::command_units_calls::ffi::ee_screens_cu_construct;
 use crate::screens::editor_shells::{
     COMBO as SH_COMBO, CONTROL as SH_CONTROL, EE_SCREENS_SHELL_COMBO, LIST as SH_LIST,
 };
-use crate::screens::hud_ctl::{ee_screens_rc_control_kind, EE_SCREENS_RC_COMMAND_UNITS, EE_SCREENS_RC_NONE};
-use crate::screens::hud_ctl_ffi::ee_screens_command_units;
-use crate::screens::hud_fields::{
-    EeScreensCommandUnitsObjects, EeScreensSelectUnitsObjects, EeScreensStatusBarFields, EeScreensUpgradeFields,
-};
-use crate::screens::select_units::EeScreensSelectUnitsFields;
+use crate::screens::hud_fields::{EeScreensStatusBarFields, EeScreensUpgradeFields};
 use crate::screens::shells::EeScreensShell;
 use crate::screens::shells_ffi::ee_screens_shell_make;
 use crate::screens::uit_direct::Rec;
 
 // ---- Layouts ----
-
-/// `EEUICCommandUnits`: `EEUIRustControl` (`RustControlHead`) + `EeScreensCommandUnitsFields` + `EeScreensCommandUnitsObjects`.
-#[repr(C)]
-pub(crate) struct RustCommandUnits {
-    pub head: RustControlHead,
-    pub fields: EeScreensCommandUnitsFields,
-    pub objects: EeScreensCommandUnitsObjects,
-}
 
 /// `EEUIBUpgrade` head: `UIButton` (`RustControlHead` + `EeUiButton*`) + `EeScreensUpgradeFields`.
 #[repr(C)]
@@ -107,14 +92,6 @@ pub(crate) struct RustShellList {
 pub(crate) struct RustShellControl {
     pub head: RustControlHead,
     pub shell: RustShellData,
-}
-
-/// `EEUICSelectUnits`: `EEUIRustControl` + `EeScreensSelectUnitsFields` + `EeScreensSelectUnitsObjects`.
-#[repr(C)]
-pub(crate) struct RustSelectUnits {
-    pub head: RustControlHead,
-    pub fields: EeScreensSelectUnitsFields,
-    pub objects: EeScreensSelectUnitsObjects,
 }
 
 /// `EEUIShellForm`: `UIForm` + `EEUIShell`.
@@ -170,9 +147,7 @@ pub(crate) fn rec_offset(kind: Rec) -> isize {
         Rec::MainForm => offset_of!(RustMainGameForm, fields) as isize,
         Rec::MainFormObjects => offset_of!(RustMainGameForm, objects) as isize,
         Rec::Action => offset_of!(RustEeActionHead, fields) as isize,
-        Rec::CommandUnits => offset_of!(RustCommandUnits, objects) as isize,
         Rec::UserInterface | Rec::ButtonObject | Rec::SelectedGroup => 0,
-        Rec::SelectUnits => offset_of!(RustSelectUnits, objects) as isize,
         Rec::ClassName => ee_sim::world::UnitClass::NAME_REC_OFFSET as isize,
     }
 }
@@ -192,7 +167,6 @@ unsafe fn init_rust_control<T>(
     form: *mut c_void,
     index: u32,
     border: u32,
-    rc_kind: u32,
     kind_record: *mut c_void,
 ) {
     let rf = rect_floats(rect);
@@ -211,37 +185,12 @@ unsafe fn init_rust_control<T>(
             0,
         );
         head.fields.mRustFree = Some(free_box::<T>);
-        head.fields.mControlKind = ee_screens_rc_control_kind(rc_kind);
+        head.fields.mControlKind = EeUiControlKind::RustControl;
         head.fields.mKindRecord = kind_record;
     }
 }
 
 // ---- Controls ----
-
-/// `new EEUICCommandUnits(form, id, index, listener)`.
-pub(crate) fn make_command_units(form: usize, id: u32, index: u32, listener: usize) -> usize {
-    // SAFETY: zeroed storage initialized immediately below
-    unsafe {
-        let vp = crate::screens::obj_direct::view_rect();
-        let rect = UiRect::new(vp.left, vp.top, vp.left + 1.0, vp.top + 1.0);
-        let ctl = Box::into_raw(Box::new(core::mem::zeroed::<RustCommandUnits>()));
-        init_rust_control::<RustCommandUnits>(
-            ctl.cast(),
-            &mut *addr_of_mut!((*ctl).head),
-            id as u32,
-            rect,
-            form as *mut c_void,
-            index as u32,
-            0,
-            EE_SCREENS_RC_COMMAND_UNITS,
-            addr_of_mut!((*ctl).fields).cast(),
-        );
-        ee_screens_command_units(addr_of_mut!((*ctl).fields), ctl.cast(), EE_SCREENS_CU_DO_INIT, 0.0, 0.0);
-        (*ctl).head.fields.mDisplayMode = 0; // kDisplayModeHidden
-        ee_screens_cu_construct(ctl as usize, listener);
-        ctl as usize
-    }
-}
 
 // ---- Rust-allocated EEUIShell* control makers (replaces ee_screenscpp_shell_new & EEUIShell.h control classes) ----
 
@@ -347,7 +296,6 @@ pub(crate) unsafe fn make_shell(
                     form,
                     m.index,
                     m.border,
-                    EE_SCREENS_RC_NONE,
                     ptr::null_mut(),
                 );
                 finish_shell(addr_of_mut!((*ctl).head), addr_of_mut!((*ctl).shell), base, kind, args);

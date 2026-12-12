@@ -201,9 +201,9 @@ pub(crate) fn mf_chat_top(rec: usize, value: i64) {
 pub(crate) fn mf_hide_messages(rec: usize) {
     main_form_ffi::member_of(form(rec), crate::screens::main_form::EE_SCREENS_MF_DO_HIDE_MESSAGES, 0);
 }
-pub(crate) fn mf_update_cursor(rec: usize) {
+pub(crate) fn mf_update_cursor(_rec: usize) {
     // SAFETY: the call's live form
-    unsafe { crate::screens::cursor_ffi::ee_screens_update_cursor_kind(form(rec)) }
+    unsafe { crate::screens::cursor_ffi::ee_screens_update_cursor_kind() }
 }
 pub(crate) fn mf_create_group(rec: usize, index: i64) {
     crate::screens::hud_bodies_ffi::ee_screens_mfb_create_group(form(rec) as usize, index as u32 as u32)
@@ -1059,7 +1059,6 @@ pub(crate) fn mm_tile_exists(x: i64, y: i64) -> bool {
 // ---- the actions' members (`EEARust`'s: each a Rust export on the action's record)
 
 use crate::screens::game_actions_ffi as gaf;
-use crate::screens::hud_fields::EeScreensSelectUnitsObjects as SuO;
 use ee_base::math::types::{Ge2DPoint, GeRectangle};
 
 /// The main game form's build action (`gUIManager->GetMainGameForm()->mBuild`).
@@ -1089,10 +1088,6 @@ pub(crate) fn mf_scroll(rec: usize) {
     crate::rts::ge_direct::mouse_position(crate::gamecpp::globals::get!(gMouse) as usize, &mut p);
     // SAFETY: the form's live scroll action
     unsafe { gaf::ee_screens_ga_scroll_update(ga(objects(form(rec)).mScroll), p.x, p.y) };
-}
-/// The selection control's handlers (`mClick`, `mLasso`).
-fn su<'a>(ctl: usize) -> &'a SuO {
-    with_rec!(ctl, SelectUnits, SuO, |r| r)
 }
 /// The trigger editor owns both actions for the lifetime of its object page.
 pub(super) struct SelectionActions {
@@ -1131,10 +1126,6 @@ impl SelectionActions {
     }
 }
 
-/// `mClick->Execute(x, y, true, 1, false, 0.0f, false)`.
-pub(crate) fn su_click_execute(ctl: usize, x: f32, y: f32) {
-    click_execute(ga(su(ctl).mClick), x, y);
-}
 fn click_execute(click: &mut GaF, x: f32, y: f32) {
     // SAFETY: the selection tool owns the live click action.
     unsafe { gaf::ee_screens_ga_click_execute(click, x, y, true, 1, false, 0.0, false) }
@@ -1256,25 +1247,12 @@ pub(crate) fn select_world(action: usize, rect: Option<GeRectangle>, mode: u32) 
         select_at_mouse(action, mode)
     }
 }
-pub(crate) fn su_click(ctl: usize, mode: u32) {
-    select_at_mouse(ga(su(ctl).mClick), mode)
-}
 fn select_at_mouse(click: &mut GaF, mode: u32) {
     gaf::ee_screens_ga_select_at_mouse(click, mode)
-}
-/// `mLasso->SelectInRectangle(GERectangle(left, top, right, bottom), mode)`.
-pub(crate) fn su_lasso_in_rect(ctl: usize, left: f32, top: f32, right: f32, bottom: f32, _mode: i64) {
-    let rect = GeRectangle { bottom, left, right, top };
-    deselect_in_rect(ga(su(ctl).mLasso), rect);
 }
 fn deselect_in_rect(lasso: &mut GaF, rect: GeRectangle) {
     // SAFETY: the selection tool's live lasso action and a rectangle valid for this call.
     unsafe { gaf::ee_screens_ga_select_in_rectangle(lasso, core::ptr::from_ref(&rect).cast()) }
-}
-/// The lasso's `SelectUnits` of every type in the rectangle.
-pub(crate) fn su_lasso_box(ctl: usize, left: f32, top: f32, right: f32, bottom: f32, mode: i64) {
-    let rect = GeRectangle { bottom, left, right, top };
-    select_in_rect(ga(su(ctl).mLasso), rect, mode as i32)
 }
 fn select_in_rect(lasso: &mut GaF, rect: GeRectangle, mode: i32) {
     // SAFETY: the selection tool's live lasso action and a rectangle valid for this call.

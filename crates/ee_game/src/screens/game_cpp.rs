@@ -188,10 +188,10 @@ impl Fake {
     }
 }
 
-// Only the original dialog call-trace tests need these methods. No live host dispatches
+// Only the original call-trace tests need these methods. No live host dispatches
 // the toolkit's layout, control creation or button calls any more.
 #[cfg(test)]
-macro_rules! recorded_dialog_calls {
+macro_rules! recorded_calls {
     ($(fn $name:ident($($arg:ident: $ty:ty),*) $(-> $ret:ty)?;)*) => {
         impl Fake {
             $(pub(super) fn $name(&mut self, $($arg: $ty),*) $(-> $ret)? {
@@ -204,7 +204,35 @@ macro_rules! recorded_dialog_calls {
 }
 
 #[cfg(test)]
-recorded_dialog_calls! {
+recorded_calls! {
+    fn cu_set_listener(cu: usize, listener: usize);
+    fn cu_listener_reference(cu: usize);
+    fn cu_always_dirty(cu: usize);
+    fn cu_model_new(cu: usize);
+    fn cu_model_reference(cu: usize);
+    fn cu_load_texture() -> u64;
+    fn cu_set_texture(cu: usize, texture: u64);
+    fn cu_listener_dereference(cu: usize);
+    fn cu_model_dereference(cu: usize);
+    fn cu_texture_dereference(cu: usize);
+    fn su_pick() -> usize;
+    fn su_lasso_type(ctl: usize, unit: usize, mode: i64);
+    fn su_unit_release(unit: usize);
+    fn su_lasso_box(ctl: usize, left: f32, top: f32, right: f32, bottom: f32, mode: i64);
+    fn su_click(ctl: usize, mode: u32);
+    fn su_point_at(ctl: usize);
+    fn su_lasso_in_rect(ctl: usize, left: f32, top: f32, right: f32, bottom: f32, mode: i64);
+    fn su_click_execute(ctl: usize, x: f32, y: f32);
+    fn su_left_down(ctl: usize) -> i64;
+    fn cu_model_scale(ctl: usize, v: f32);
+    fn cu_model_draw(ctl: usize, screen: u32);
+    fn cu_bounds_reset();
+    fn cu_group_bounds();
+    fn cu_bounds_center();
+    fn cu_center_x() -> f32;
+    fn cu_center_y() -> f32;
+    fn cu_execute(ctl: usize, x: f32, y: f32, hit: bool, modifiers: u64, facing: bool, angle: f32, dragged: bool);
+
     fn dlg_text_load(ids: u32);
     fn dlg_button_set_text(button: usize);
     fn dlg_rect_side(side: u32) -> f32;
@@ -1213,16 +1241,6 @@ shims! {
     fn sba_icon_copy_data(bar: usize) -> i64 = tk_direct::sba_icon_copy_data;
     fn sba_value_copy_data(bar: usize, which: u32) -> i64 = obj_direct::sba_value_copy_data;
     // EEUICCommandUnits.cpp's (command_units_calls.rs)
-    fn cu_set_listener(cu: usize, listener: usize) = uit_direct::cu_set_listener;
-    fn cu_listener_reference(cu: usize) = obj_direct::cu_listener_reference;
-    fn cu_always_dirty(cu: usize) = uit_sound::cu_always_dirty;
-    fn cu_model_new(cu: usize) = ui15a_direct::cu_model_new;
-    fn cu_model_reference(cu: usize) = obj_direct::cu_model_reference;
-    fn cu_load_texture() -> u64 = obj_direct::cu_load_texture;
-    fn cu_set_texture(cu: usize, texture: u64) = uit_direct::cu_set_texture;
-    fn cu_listener_dereference(cu: usize) = obj_direct::cu_listener_dereference;
-    fn cu_model_dereference(cu: usize) = obj_direct::cu_model_dereference;
-    fn cu_texture_dereference(cu: usize) = obj_direct::cu_texture_dereference;
     // EEScreens.cpp's lobby (lobby_calls.rs)
     fn lobby_header() -> usize = es_direct::lobby_header;
     fn lobby_header_options(header: usize) -> usize = ui15a_direct::lobby_header_options;
@@ -1717,15 +1735,6 @@ shims! {
     fn upx_bar_base_l_up(call: usize) -> i64 = ctl_slots::upx_bar_base_l_up;
     fn upx_bar_base_r_down(call: usize) -> i64 = ctl_slots::upx_bar_base_r_down;
     // the select control's ops (select_units_ops.rs; EEUICSelectUnits::RustOp until UI lane round 16)
-    fn su_pick() -> usize = tk_direct::su_pick;
-    fn su_lasso_type(ctl: usize, unit: usize, mode: i64) = ui15a_direct::su_lasso_type;
-    fn su_unit_release(unit: usize) = obj_direct::su_unit_release;
-    fn su_lasso_box(ctl: usize, left: f32, top: f32, right: f32, bottom: f32, mode: i64) = ui14a_direct::su_lasso_box;
-    fn su_click(ctl: usize, mode: u32) = ui14a_direct::su_click;
-    fn su_point_at(ctl: usize) = ui15a_direct::su_point_at;
-    fn su_lasso_in_rect(ctl: usize, left: f32, top: f32, right: f32, bottom: f32, mode: i64) = ui14a_direct::su_lasso_in_rect;
-    fn su_click_execute(ctl: usize, x: f32, y: f32) = ui14a_direct::su_click_execute;
-    fn su_left_down(ctl: usize) -> i64 = ctl_slots::su_left_down;
     fn uh_class_count() -> i32 = ui14a_direct::uh_class_count;
     fn uh_class_category(index: i32) -> i32 = uit_direct::uh_class_category;
     fn uh_class_type(index: i32) -> i32 = uit_direct::uh_class_type;
@@ -1735,8 +1744,7 @@ shims! {
     fn uh_send_load(unit_type: i32) = ui14a_direct::uh_send_load;
     fn uh_in_view(x: f32, y: f32) -> bool = obj_direct::uh_in_view;
     // EEUIFMainGame.cpp's cursor (cursor_calls.rs)
-    fn cur_mouse_over(ctx: usize) -> usize = ui15a_direct::cur_mouse_over;
-    fn cur_command_units(ctx: usize) -> usize = obj_direct::cur_command_units;
+    fn cursor_on_map() -> bool = crate::iced_ui::cursor_on_map;
     fn cur_pick(ctx: usize, flags: u32) = tk_direct::cur_pick;
     fn cur_has_target(ctx: usize) -> bool = uit_direct::cur_has_target;
     fn cur_t_on_tile(ctx: usize) -> bool = uit_direct::cur_t_on_tile;
@@ -1905,8 +1913,6 @@ shims! {
     fn cu_transform_yaw(yaw: f32) = cu_direct::cu_transform_yaw;
     fn cu_transform_position(x: f32, y: f32, z: f32) = cu_direct::cu_transform_position;
     fn cu_camera_zoom() -> f32 = uit_direct::cu_camera_zoom;
-    fn cu_model_scale(ctl: usize, v: f32) = cu_direct::cu_model_scale;
-    fn cu_model_draw(ctl: usize, screen: u32) = cu_direct::cu_model_draw;
     fn cu_half_width() -> f32 = cu_direct::cu_half_width;
     fn cu_x_center() -> f32 = cu_direct::cu_x_center;
     fn cu_y_center() -> f32 = cu_direct::cu_y_center;
@@ -1924,12 +1930,6 @@ shims! {
     fn cu_target_z() -> f32 = cu_direct::cu_target_z;
     fn cu_point_set(x: f32, y: f32, z: f32) = cu_direct::cu_point_set;
     fn cu_point_at(x: f32, y: f32) -> bool = cu_direct::cu_point_at;
-    fn cu_bounds_reset() = cu_direct::cu_bounds_reset;
-    fn cu_group_bounds() = cu_direct::cu_group_bounds;
-    fn cu_bounds_center() = cu_direct::cu_bounds_center;
-    fn cu_center_x() -> f32 = cu_direct::cu_center_x;
-    fn cu_center_y() -> f32 = cu_direct::cu_center_y;
-    fn cu_execute(ctl: usize, x: f32, y: f32, hit: bool, modifiers: u64, facing: bool, angle: f32, dragged: bool) = cu_direct::cu_execute;
     // EEUIShell.cpp's icon bar (icon_bar_ops.rs)
     fn ib_class_transport(unit: usize) -> bool = ui14a_direct::ib_class_transport;
     fn ib_class_air_base(unit: usize) -> bool = ui14a_direct::ib_class_air_base;

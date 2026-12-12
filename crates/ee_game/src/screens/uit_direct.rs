@@ -89,14 +89,11 @@ pub(crate) enum Rec {
     MainForm = 9,
     MainFormObjects = 10,
     Action = 11,
-    CommandUnits = 12,
     UserInterface = 13,
     ButtonObject = 14,
     SelectedGroup = 16,
     // 17: a ghost unit's record (ghosts are the world's, read by id since the simids lane)
     // 18: the scenario intro's manager (Rust-made since LLE/UI round 13: form_managers.rs)
-    /// `EEUICSelectUnits`' handlers
-    SelectUnits = 20,
     /// `EEUnitClass::mName`
     ClassName = 21,
     // 22: an upgrade's name (the upgrade's own text, read by id since the simids lane)
@@ -219,7 +216,6 @@ fn form_call(rec: usize) -> *mut FormCall {
 // record), the mini map's action's, the right-drag command's, the user interface's, the status box call's
 
 use crate::screens::game_actions::EeScreensGaFields as GaF;
-use crate::screens::hud_fields::EeScreensCommandUnitsObjects as CuO;
 use crate::screens::main_form_fields::{EeScreensMainFormFields as MfF, EeScreensMainFormObjects as MfO};
 use crate::screens::ui_objects::EeScreensUserInterfaceFields as UiF;
 
@@ -244,12 +240,6 @@ pub(crate) fn mf_build_tech(rec: usize) -> i64 {
 }
 pub(crate) fn quick_save_set_load(action: usize) {
     with_rec!(action, Action, GaF, |r| r.mIsLoad = true)
-}
-pub(crate) fn cu_set_listener(cu: usize, listener: usize) {
-    with_rec!(cu, CommandUnits, CuO, |r| r.mListener = ui(listener))
-}
-pub(crate) fn cu_set_texture(cu: usize, texture: u64) {
-    with_rec!(cu, CommandUnits, CuO, |r| r.mTexture = texture)
 }
 pub(crate) fn uim_icon_bar_posted_clear(ui: usize) {
     with_rec!(ui, UserInterface, UiF, |r| r.mIconBarUpdatePosted = false)

@@ -57,27 +57,6 @@ pub struct EeScreensSciFormFields {
     pub mSound: *mut c_void,
 }
 
-/// The box selection's and the right-drag command's C++ objects (ee/EEUICSelectUnits.h, EEUICCommandUnits.h):
-/// the `EEAMouseClick*` (the click; the command's listener), the `EEALasso*`, the arrow's `GEModel*` and
-/// `GETexture*`.
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub struct EeScreensSelectUnitsObjects {
-    pub mClick: *mut c_void,
-    pub mLasso: *mut c_void,
-}
-
-/// The right-drag command's: its listener, the arrow's model and texture.
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub struct EeScreensCommandUnitsObjects {
-    pub mListener: *mut c_void,
-    /// the arrow's model, built in Rust: its id (`BuiltModelId::to_raw`; 0 none, as the zeroed record has it)
-    pub mModel: u64,
-    /// the arrow's texture, the renderer's: its id (`AnimatedTextureId::to_raw`; 0 none, as the zeroed record has it)
-    pub mTexture: u64,
-    /// The editor's rotation action (`EESEARust*`; NULL in the game), dereferenced by the kind's destructor.
-    pub mRotateAction: *mut c_void,
-}
-
 /// The improvement button's call record's pointers (the C++ `EEUIBUpgradeCall` derives from it; its held text and
 /// reason follow): the `EEUIBUpgrade*`, the out text (a `UWideString*`: the tooltip, the refusal's reason, the new
 /// cost), the mouse location (a `const GE2DPoint*`).

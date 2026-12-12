@@ -1942,6 +1942,12 @@ fn order_fixture_only_targets_the_viewport_of_the_active_drawn_hud() {
     assert_eq!(hud_mouseover(&m, point), Some(79));
     let world = Point::new(310.0, 310.0);
     assert_eq!(hud_mouseover(&m, world), Some(-1));
+    assert!(map_cursor(&m, world));
+    assert!(!map_cursor(&m, point));
+    m.hud.command_drag.begin(Default::default(), Default::default(), true);
+    assert!(map_cursor(&m, point));
+    m.hud.command_drag.cancel();
+    assert!(!map_cursor(&m, point));
     m.hud_mouse_captured = true;
     assert_eq!(hud_mouseover(&m, world), None);
     m.hud_mouse_captured = false;

@@ -1,9 +1,4 @@
-//! The command units control's host calls answered in Rust (LLE/UI round 12): `EEUICCommandUnits`' one-statement
-//! shims of `EEUserInterface.cpp` (the facing arrow's draw over the 3D scene's draw state, the ground point under the
-//! mouse, the unit or tile under a point, the selected group's centre, the click's `Execute`; the arrow model is
-//! built in Rust, `ui15a_direct::cu_model_new`). The C++ kept the computation's values between the calls in scratch slots; they are [`State`] here, the
-//! UI thread's alone. The logic over [`Cpp`](crate::screens::game_cpp::Cpp) and its tests are unchanged.
-
+//! Right-drag projection, target picking and facing arrow rendering.
 // (`c_ulong` is `u32` on Windows and `u64` on LP64: the casts between it and the calls' numbers stay)
 #![allow(clippy::unnecessary_cast)]
 #![cfg_attr(test, allow(dead_code))]
@@ -11,15 +6,14 @@
 use core::ffi::c_void;
 use std::sync::Mutex;
 
-use crate::screens::{command_units, command_units_ops, game_cpp::Ffi, obj_direct};
+use crate::screens::{command_units_ops, game_cpp::Ffi, obj_direct};
 use ee_base::math::types::{Ge2DPoint, Ge3DLine, Ge3DPoint, GeRectangle, GeTransformation, GeVector};
 use ee_render::geval::viewport::GeViewport;
 use ee_render::gfx::raster::EeGfxModel;
 use ee_render::renderer::textures::AnimatedTextureId;
 
 use crate::gamecpp::rast::{self, COMPARE_LESS, Z_BUFFER_TEST_ONLY};
-use crate::screens::hud_fields::EeScreensCommandUnitsObjects as CuO;
-use crate::screens::uit_direct::{with_rec, Rec};
+use crate::screens::uit_direct::Rec;
 
 /// The values the arrow's draw and the point computations keep between calls (the C++ scratch slots).
 struct State {
@@ -143,16 +137,6 @@ pub(crate) fn cu_transform_position(x: f32, y: f32, z: f32) {
         s.transform.m[2][3] = z;
     })
 }
-pub(crate) fn cu_model_scale(_ctl: usize, v: f32) {
-    state(|s| s.model_scale = v)
-}
-pub(crate) fn cu_model_draw(ctl: usize, _screen: u32) {
-    let (m, tex) = (crate::screens::obj_direct::arrow_model(ctl), with_rec!(ctl, CommandUnits, CuO, |r| r.mTexture));
-    let tex =
-        ee_render::gfx::raster::EeGfxTexture::loaded(ee_render::renderer::textures::AnimatedTextureId::from_raw(tex));
-    draw_model(m, tex);
-}
-
 fn draw_model(m: EeGfxModel, tex: ee_render::gfx::raster::EeGfxTexture) {
     let (t, scale) = state(|s| (s.transform, s.model_scale));
     let ortho = cu_ortho();
@@ -269,22 +253,6 @@ pub(crate) fn cu_center_y() -> f32 {
 
 // ---- the click and the arrow model
 
-/// `static_cast<EEAMouseClick*>(CU(ctl)->mListener)->Execute(...)`.
-#[allow(clippy::too_many_arguments)]
-pub(crate) fn cu_execute(
-    ctl: usize,
-    x: f32,
-    y: f32,
-    hit: bool,
-    modifiers: u64,
-    facing: bool,
-    angle: f32,
-    dragged: bool,
-) {
-    let listener = with_rec!(ctl, CommandUnits, CuO, |r| r.mListener as usize);
-    execute(listener, hit.then_some(Ge2DPoint { x, y }), modifiers as u32, facing.then_some(angle), dragged);
-}
-
 pub(crate) fn execute(listener: usize, point: Option<Ge2DPoint>, modifiers: u32, angle: Option<f32>, dragged: bool) {
     let hit = point.is_some();
     let Ge2DPoint { x, y } = point.unwrap_or_default();
@@ -332,12 +300,12 @@ impl Drop for Arrow {
 
 pub(crate) fn point_at(at: Ge2DPoint) -> Option<Ge3DPoint> {
     let mut f = [at.x, at.y, 0., 0., 0.];
-    let hit = command_units_ops::op(&mut Ffi, 0, command_units::EE_SCREENS_CU_POINT_AT, 0, 0, &mut f);
-    (hit == Some(1)).then_some(Ge3DPoint { x: f[2], y: f[3], z: f[4] })
+    let hit = command_units_ops::point_at(&mut Ffi, &mut f);
+    hit.then_some(Ge3DPoint { x: f[2], y: f[3], z: f[4] })
 }
 
 pub(crate) fn ground(at: Ge2DPoint, height: f32) -> Ge3DPoint {
     let mut f = [at.x, at.y, height];
-    command_units_ops::op(&mut Ffi, 0, command_units::EE_SCREENS_CU_GROUND, 0, 0, &mut f);
+    command_units_ops::ground(&mut Ffi, &mut f);
     Ge3DPoint { x: f[0], y: f[1], z: f[2] }
 }

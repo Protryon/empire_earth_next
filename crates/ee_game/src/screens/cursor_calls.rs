@@ -16,10 +16,7 @@ use crate::screens::game_cpp::{Cpp, EeScreensShimF32Out as F32Out};
 /// The host's moved op; `None` for the C++ host's.
 pub(crate) fn call<C: Cpp + ?Sized>(c: &mut C, ctx: usize, op: u32, a: u32, b: u32, f: &mut [f32; 3]) -> Option<i32> {
     Some(match op {
-        EE_SCREENS_CURSOR_OP_MOUSE_OK => {
-            let over = c.cur_mouse_over(ctx);
-            (over == 0 || over == c.cur_command_units(ctx)) as i32
-        }
+        EE_SCREENS_CURSOR_OP_MOUSE_OK => c.cursor_on_map() as i32,
         EE_SCREENS_CURSOR_OP_PICK => {
             c.cur_pick(ctx, a);
             c.cur_has_target(ctx) as i32
@@ -75,7 +72,7 @@ mod tests {
     #[test]
     fn mouse_pick_and_disabled() {
         let mut fake = Fake::default();
-        fake.answer("cur_mouse_over", &[0, 5, 5]).answer("cur_command_units", &[5, 6]).answer("cur_has_target", &[1]);
+        fake.answer("cursor_on_map", &[1, 1, 0]).answer("cur_has_target", &[1]);
         fake.answer("cur_t_on_tile", &[1]).answer("cur_t_disabled", &[1]);
         let mut f = [0.0; 3];
         assert_eq!(call(&mut fake, 1, EE_SCREENS_CURSOR_OP_MOUSE_OK, 0, 0, &mut f), Some(1));
@@ -85,7 +82,7 @@ mod tests {
         assert_eq!(call(&mut fake, 1, EE_SCREENS_CURSOR_OP_T_DISABLED, 0, 0, &mut f), Some(1));
         assert_eq!(
             fake.calls(),
-            "cur_mouse_over(1)\ncur_mouse_over(1)\ncur_command_units(1)\ncur_mouse_over(1)\ncur_command_units(1)\n\
+            "cursor_on_map()\ncursor_on_map()\ncursor_on_map()\n\
              cur_pick(1, 3)\ncur_has_target(1)\ncur_t_on_tile(1)\ncur_t_disabled(1)\ncur_t_protected(1)"
         );
     }

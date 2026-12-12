@@ -1,8 +1,6 @@
-//! `EEUICCommandUnits::RustOp` whole in Rust over one-statement shims (UI lane round 11): the facing arrow's draw
-//! (the rasterizer's state saved, set for the arrow and put back), the ground point under the mouse at a height,
-//! the unit or tile under a point, the selected group's centre, and the click action's `Execute`. The editor's
-//! `EESEUICCommandUnits` keeps its own ops (the rotation, the pick, the deletion) in its C++ `RustOp`.
+//! Screen projection, picking and rendering for the command gesture.
 
+#[cfg(test)]
 use crate::screens::command_units::*;
 use crate::screens::game_cpp::Cpp;
 
@@ -37,45 +35,47 @@ pub(crate) fn draw_arrow<C: Cpp + ?Sized>(c: &mut C, f: &[f32], submit: impl FnO
     c.cu_set_lighting(lighting, screen);
 }
 
+pub(crate) fn ground(c: &mut impl Cpp, f: &mut [f32]) {
+    let scale = 1.0f32 / c.cu_half_width();
+    let x = (f[0] - c.cu_x_center()) * scale;
+    let y = -((f[1] - c.cu_y_center()) * scale);
+    c.cu_near(x, y, 0.0);
+    c.cu_far(x, y, 1.0);
+    if !c.cu_ortho() {
+        c.cu_denorm_persp_near();
+        c.cu_denorm_persp_far();
+    } else {
+        c.cu_denorm_ortho_near();
+        c.cu_denorm_ortho_far();
+    }
+    c.cu_line_define();
+    c.cu_line_solve(f[2]);
+    f[0] = c.cu_target_x();
+    f[1] = c.cu_target_y();
+    f[2] = c.cu_target_z();
+}
+pub(crate) fn point_at(c: &mut impl Cpp, f: &mut [f32]) -> bool {
+    c.cu_point_set(f[2], f[3], f[4]);
+    let hit = c.cu_point_at(f[0], f[1]);
+    f[2] = c.cu_target_x();
+    f[3] = c.cu_target_y();
+    f[4] = c.cu_target_z();
+
+    hit
+}
+
+#[cfg(test)]
 /// The command control's op `op` on `ctl` (its `EEUIRustControl*`) with the op's floats `f`; `None` for another
 /// host's.
-pub(crate) fn op<C: Cpp + ?Sized>(c: &mut C, ctl: usize, op: u32, a: i64, b: i64, f: &mut [f32]) -> Option<i64> {
+fn op(c: &mut crate::screens::game_cpp::Fake, ctl: usize, op: u32, a: i64, b: i64, f: &mut [f32]) -> Option<i64> {
     match op {
         // f: the yaw, then the position
         EE_SCREENS_CU_DRAW_ARROW => draw_arrow(c, f, |c, screen, scale| {
             c.cu_model_scale(ctl, scale);
             c.cu_model_draw(ctl, screen);
         }),
-        // the mouse's line from the front to the rear clipping plane, solved at the press's height (f: x, y, the
-        // height; the point back in f[0..3])
-        EE_SCREENS_CU_GROUND => {
-            let scale = 1.0f32 / c.cu_half_width();
-            let x = (f[0] - c.cu_x_center()) * scale;
-            let y = -((f[1] - c.cu_y_center()) * scale);
-            c.cu_near(x, y, 0.0);
-            c.cu_far(x, y, 1.0);
-            if !c.cu_ortho() {
-                c.cu_denorm_persp_near();
-                c.cu_denorm_persp_far();
-            } else {
-                c.cu_denorm_ortho_near();
-                c.cu_denorm_ortho_far();
-            }
-            c.cu_line_define();
-            c.cu_line_solve(f[2]);
-            f[0] = c.cu_target_x();
-            f[1] = c.cu_target_y();
-            f[2] = c.cu_target_z();
-        }
-        // f: the screen point, then the point in and out (f[2..5])
-        EE_SCREENS_CU_POINT_AT => {
-            c.cu_point_set(f[2], f[3], f[4]);
-            let hit = c.cu_point_at(f[0], f[1]);
-            f[2] = c.cu_target_x();
-            f[3] = c.cu_target_y();
-            f[4] = c.cu_target_z();
-            return Some(hit as i64);
-        }
+        EE_SCREENS_CU_GROUND => ground(c, f),
+        EE_SCREENS_CU_POINT_AT => return Some(point_at(c, f) as i64),
         EE_SCREENS_CU_GROUP_CENTER => {
             c.cu_bounds_reset();
             c.cu_group_bounds();
