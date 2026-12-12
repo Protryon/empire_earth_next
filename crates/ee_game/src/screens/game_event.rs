@@ -78,6 +78,36 @@ mod tests {
     }
 
     #[test]
+    fn form_replacement_and_queued_shutdown_respect_event_ownership() {
+        use core::ptr::{from_mut, null_mut};
+        use ee_ui::{
+            direct::{form_call, manager_call},
+            formobj::{ee_ui_form_free, ee_ui_form_new, EeUiFormCall},
+            managerobj::{ee_ui_manager_free, ee_ui_manager_new, EeUiManagerCall},
+        };
+        use std::sync::atomic::Ordering::SeqCst;
+
+        let (mut owner, mut window) = (0u8, 0u8);
+        let manager = from_mut(&mut owner).cast();
+        let form = from_mut(&mut window).cast();
+        let queue = ee_ui_manager_new(manager, None, null_mut(), 0, 0);
+        let screen = ee_ui_form_new(form, None, 0, 0, manager, 7, false);
+        let probe = Probe::default();
+        let dropped = Arc::clone(&probe.0);
+        let event = event_new(3, 42, probe) as isize;
+        form_call(form, EeUiFormCall::SetEvent, 0, event);
+        crate::screens::obj_direct::ref_release(event as usize);
+        assert!(!dropped.load(SeqCst));
+        form_call(form, EeUiFormCall::SetEvent, 0, event);
+        assert!(!dropped.load(SeqCst));
+        manager_call(manager, EeUiManagerCall::AddEventToTrigger, event, form as isize, 0);
+        ee_ui_form_free(&screen);
+        assert!(!dropped.load(SeqCst));
+        ee_ui_manager_free(&queue);
+        assert!(dropped.load(SeqCst));
+    }
+
+    #[test]
     fn callback_survives_release_of_the_last_control_reference() {
         let probe = Probe::default();
         let dropped = Arc::clone(&probe.0);

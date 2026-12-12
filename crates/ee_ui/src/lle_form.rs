@@ -4,19 +4,21 @@
 // the logic is the game's hosts (absent from the crate's own tests)
 #![cfg_attr(test, allow(dead_code))]
 
+#[cfg(test)]
 use crate::lle_cpp::{Cpp, HostArgs};
 #[cfg(test)]
 use crate::lle_manager::new_lock;
+#[cfg(test)]
 use crate::obj::EeUiOp as Op;
 
 /// `kErrorOK`.
 #[cfg(test)]
 const ERROR_OK: i32 = 0;
 
+#[cfg(test)]
 /// The form's host's moved cases (`UIForm::HostOp`); `None` for the C++ host's.
 pub(crate) fn form_call<C: Cpp + ?Sized>(c: &mut C, h: &HostArgs) -> Option<isize> {
     Some(match h.op {
-        #[cfg(test)]
         Op::FormHotKeySetEvent => {
             let (key, event) = (h.pa(), h.c as usize);
             match h.b {
@@ -27,7 +29,6 @@ pub(crate) fn form_call<C: Cpp + ?Sized>(c: &mut C, h: &HostArgs) -> Option<isiz
             }
             0
         }
-        #[cfg(test)]
         Op::FormKeysFetch => {
             c.form_fetch_tab_key();
             c.form_fetch_shift_key();
@@ -35,18 +36,13 @@ pub(crate) fn form_call<C: Cpp + ?Sized>(c: &mut C, h: &HostArgs) -> Option<isiz
         }
         Op::FormEventCall => {
             match h.b {
-                #[cfg(test)]
                 0 => c.event_uninitialize(h.pa()),
                 1 => c.event_dereference(h.pa()),
                 2 => c.event_reference(h.pa()),
-                #[cfg(test)]
                 _ => c.event_initialize(h.pa()),
-                #[cfg(not(test))]
-                _ => {}
             }
             0
         }
-        #[cfg(test)]
         Op::FormMouseAsk => {
             let entity = h.pa();
             (match h.b {
@@ -56,13 +52,12 @@ pub(crate) fn form_call<C: Cpp + ?Sized>(c: &mut C, h: &HostArgs) -> Option<isiz
                 _ => c.entity_just_double_pressed(entity),
             }) as isize
         }
-        #[cfg(test)]
         Op::FormLockNew => new_lock(c, 1743) as isize,
         _ => return None,
     })
 }
 
-/// The form's host: [`form_call`], then `UIForm::HostOp`.
+/// Forward the remaining window operations to the form table.
 ///
 /// # Safety
 /// The C++ class's host contract: `obj` its live object, `f` the live floats its op reads and writes.
@@ -77,7 +72,7 @@ pub unsafe fn ee_ui_form_host(
     f: *mut f32,
 ) -> isize {
     // SAFETY: the host contract, the arguments as given
-    unsafe { crate::lle_cpp::host(form_call, &[crate::lle_hosts::form], obj, op, a, b, c, d, f) }
+    unsafe { crate::lle_hosts::chain_raw(&[crate::lle_hosts::form], obj, op, a, b, c, d, f) }
 }
 
 /// Make the gameplay form available for hotkey binding.

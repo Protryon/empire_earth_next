@@ -490,6 +490,12 @@ impl EeUiManager {
             i += 1;
         }
         self.op(Op::MgrHotKeysDelete, 0, 0, 0, 0);
+        // Shutdown can leave events targeting a form that has just closed.
+        // Drop their retained references without invoking the callbacks.
+        #[cfg(not(test))]
+        for (event, _, _) in self.with(|s| core::mem::take(&mut s.events)) {
+            crate::lle_hosts::chains::ref_release(event);
+        }
         self.with(|s| {
             s.forms.clear();
             s.visible.clear();
@@ -764,6 +770,14 @@ impl EeUiManager {
         match call {
             C::AddDirtyRectangle => manager::add_dirty_rectangle(&mut Stack(self), buf_rect(&fl), a as Form),
             C::AddEventToTrigger => {
+                #[cfg(not(test))]
+                {
+                    if a == 0 {
+                        return 0;
+                    }
+                    crate::lle_hosts::chains::ref_reference(a as usize);
+                }
+                #[cfg(test)]
                 self.op(Op::FormEventCall, a, 2, 0, 0);
                 self.with(|s| s.events.push_back((a as usize, b as usize, c as usize)));
             }
@@ -1005,6 +1019,9 @@ impl EventHost for Events<'_> {
     }
     fn process(&mut self, t: Trigger) {
         self.0.op(Op::MgrEventProcess, t.event as isize, t.form as isize, t.entity as isize, 0);
+        #[cfg(not(test))]
+        crate::lle_hosts::chains::ref_release(t.event as usize);
+        #[cfg(test)]
         self.0.op(Op::FormEventCall, t.event as isize, 1, 0, 0);
     }
     fn push_back(&mut self, t: Trigger) {

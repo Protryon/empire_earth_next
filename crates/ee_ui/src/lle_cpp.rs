@@ -188,6 +188,8 @@ macro_rules! shims {
 
 shims! {
     replay:
+    fn event_dereference(event: usize);
+    fn event_reference(event: usize);
     fn key_copy(key: usize);
     fn form_translated_key(form: usize, repeat: i32) -> i32;
     fn control_translated_key(control: usize, key: usize, repeat: i32) -> i32;
@@ -239,8 +241,6 @@ shims! {
     fn window_width(w: usize) -> u32 = gecalls::window_width;
     fn window_height(w: usize) -> u32 = gecalls::window_height;
     // the counted objects' Reference and Dereference (LLE/UI round 12: ee_base util refcount.rs)
-    fn event_reference(event: usize) = crate::lle_hosts::chains::ref_reference;
-    fn event_dereference(event: usize) = crate::lle_hosts::chains::ref_release;
 }
 
 /// The `rust:` part's calls on the Graphics Engine's and the files' objects (UI round 14).

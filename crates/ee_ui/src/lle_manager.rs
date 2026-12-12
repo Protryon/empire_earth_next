@@ -55,6 +55,7 @@ pub(crate) fn manager_call<C: Cpp + ?Sized>(c: &mut C, h: &HostArgs) -> Option<i
             c.key_copy(h.pb());
             c.form_translated_key(h.pa(), h.c as i32) as isize
         }
+        #[cfg(test)]
         Op::FormEventCall => {
             if h.b == 1 {
                 c.event_dereference(h.pa());
