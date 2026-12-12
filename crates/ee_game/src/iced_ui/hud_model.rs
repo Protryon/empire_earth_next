@@ -137,7 +137,7 @@ pub(crate) fn record_portrait(ctl: ee_ui::direct::Cpp) {
     super::mailbox::mailbox(|m| m.hud.portrait = portrait);
 }
 
-/// CopyData has computed all three fields and can publish them together.
+/// Publish at object assignment and again when CopyData updates the icon, dither and count.
 #[cfg(not(test))]
 pub(crate) fn record_command(state: HudStatusButtonState) {
     super::mailbox::mailbox(|m| m.hud.set_command(state));
@@ -213,7 +213,7 @@ impl HudModel {
     }
 
     /// The status box can change an icon or colour independently of a value write.
-    pub(crate) fn bar_visuals(&self, control: u32, detail: &mut StatusBarDetail) {
+    fn bar_visuals(&self, control: u32, detail: &mut StatusBarDetail) {
         detail.icon_index = self.box_visuals.bar_icons.get(&control).copied();
         detail.color_code = self.box_visuals.bar_colors.get(&control).copied().unwrap_or(DEFAULT_BAR_COLOR);
     }

@@ -441,7 +441,7 @@ use crate::screens::game_actions::{
     EeScreensGaFields as GaF, EE_SCREENS_GA_BUILD, EE_SCREENS_GA_CALAMITY, EE_SCREENS_GA_LASSO, EE_SCREENS_GA_MINI_MAP,
     EE_SCREENS_GA_MOUSE_CLICK, EE_SCREENS_GA_SCROLL,
 };
-use crate::screens::hud_fields::{EeScreensMiniMapFields as MmF, EeScreensStatusButtonObjects as SboF};
+use crate::screens::hud_fields::EeScreensMiniMapFields as MmF;
 
 fn action_new(kind: u32) -> *mut c_void {
     // SAFETY: allocates Rust-owned `EEARust(kind)`
@@ -554,7 +554,7 @@ pub(crate) fn sbt_button_object_of(rec: usize) -> usize {
     button_at(call_button(rec).mButton)
 }
 pub(crate) fn sbt_set_object(button: usize, index: u32) {
-    with_rec!(button, StatusButtonObjects, SboF, |r| r.mButtonObject = button_at(index as u32) as *mut c_void)
+    crate::screens::uit_direct::set_status_object(button, button_at(index) as *mut c_void)
 }
 pub(crate) fn button_cell_u(b: usize) -> f32 {
     button(b).members.mCellU
@@ -992,7 +992,7 @@ fn tree_node(tree: usize, technology: i64) -> ee_sim::ids::TechNodeId {
 }
 pub(crate) fn sbt_set_node_object(button: usize, technology: i64) {
     let object = tt::button(tree_node(current_tree(), technology)) as *mut c_void;
-    with_rec!(button, StatusButtonObjects, SboF, |r| r.mButtonObject = object)
+    crate::screens::uit_direct::set_status_object(button, object)
 }
 /// `mBuildGate.mWallType = the node's first unit class`.
 pub(crate) fn mf_gate_wall_type_from_node(rec: usize) {

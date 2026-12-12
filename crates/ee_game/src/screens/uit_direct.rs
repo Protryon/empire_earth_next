@@ -356,6 +356,15 @@ pub(crate) fn hud_portrait_progress(ctl: Cpp, width: f32) -> (Option<f32>, Optio
     .unwrap_or((show_first.then_some(0.0), show_second.then_some(0.0)))
 }
 
+/// ShowCommands can expose the new selection before CopyData has refreshed the icon and dither.
+/// Publish the existing drawing flags against the newly assigned object for that first frame.
+pub(crate) fn set_status_object(button: usize, object: Cpp) {
+    let ctl = ui(button);
+    with_rec_ptr!(ctl, StatusButtonObjects, SboF, |r| r.mButtonObject = object);
+    #[cfg(not(test))]
+    crate::iced_ui::hud_model::record_command(hud_status_button_state(ctl));
+}
+
 /// Reads an `EEUIFMGStatusButton` control's icon ID, availability, and queue count.
 pub(crate) fn hud_status_button_state(ctl: Cpp) -> HudStatusButtonState {
     let (hud_slot, draw_icon, available, show_count, count) =

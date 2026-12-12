@@ -115,32 +115,12 @@ impl hud::HudHost for LiveHudHost {
     }
 
     fn status_bar_detail(&mut self, control: u32) -> Option<hud::StatusBarDetail> {
-        if let Some(detail) = mailbox(|m| m.hud.bar(control)) {
-            return Some(detail);
-        }
-        // A visible bar before its first write (including when returning to a previously covered HUD).
-        let ctl = direct::control(self.0, control);
-        if ctl.is_null() || !direct::with_fields(ctl, |f| f.mDisplayMode != 0).unwrap_or(false) {
-            return None;
-        }
-        let mut detail = read_bar(ctl);
-        mailbox(|m| m.hud.bar_visuals(control, &mut detail));
-        Some(detail)
+        // Fill sets the range and current value before showing any bar, including garrisons.
+        mailbox(|m| m.hud.bar(control))
     }
 
     fn command_face(&mut self, control: u32) -> hud::CommandFace {
-        if super::super::hud_model::command_slot(hud::FORM_MAIN_GAME, control).is_none() {
-            return hud::CommandFace::default();
-        }
-        if let Some(face) = mailbox(|m| m.hud.command(control)) {
-            return face;
-        }
-        // A new selection can be visible before CopyData has run on its commands.
-        let ctl = direct::control(self.0, control);
-        if ctl.is_null() {
-            return hud::CommandFace::default();
-        }
-        crate::screens::uit_direct::hud_status_button_state(ctl).into()
+        mailbox(|m| m.hud.command(control).unwrap_or_default())
     }
 
     fn attr_icon_indices(&mut self, control: u32) -> (Option<usize>, Option<usize>) {

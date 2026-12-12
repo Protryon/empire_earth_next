@@ -127,6 +127,9 @@ fn command_copy_updates_the_icon_dither_and_visible_count_together() {
         show_count: true,
         count: 4,
     };
+    // Assignment publishes before CopyData, then the count and availability can change.
+    model.set_command(HudStatusButtonState { available: true, count: 0, ..state() });
+    assert_eq!(model.command(111), Some(CommandFace { icon_id: Some(7), ..Default::default() }));
     model.set_command(state());
     let mut expected = CommandFace { icon_id: Some(7), disabled: true, queue_count: 4 };
     assert_eq!(model.command(111), Some(expected));
@@ -140,8 +143,9 @@ fn command_copy_updates_the_icon_dither_and_visible_count_together() {
     assert_eq!(model.command(112), None);
     model.set_command(HudStatusButtonState { draw_icon: false, icon_id: None, show_count: false, ..state() });
     assert_eq!(model.command(111), Some(CommandFace::default()));
+    model.clear_commands();
     model.set_command(HudStatusButtonState { hud_slot: None, ..state() });
-    assert_eq!(model.command(111), Some(CommandFace::default()));
+    assert_eq!(model.command(111), None);
 }
 
 #[test]
