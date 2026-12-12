@@ -126,7 +126,14 @@ fn obsolete_won_forms_are_skipped_but_the_lobby_return_form_is_live() {
     let mut f = Fake::default();
     f.answer("um_form_data_id", &[30]).answer("um_base_create_form", &[42]);
     assert_eq!(create_form(&mut f, 1, 2), 42);
-    assert!(crate::iced_ui::creates_toolkit_control(30, 29));
+    let db = crate::iced_ui::ui_db::UiDb::repo();
+    let slots: Vec<_> = db
+        .controls_of(30)
+        .filter(|c| crate::iced_ui::creates_toolkit_control(30, c.form_index))
+        .map(|c| c.form_index)
+        .collect();
+    assert_eq!(slots, [29]);
+    assert_eq!(db.control("mps_message_of_the_day_text_label").unwrap().form_index, 29);
 }
 
 #[test]
@@ -148,6 +155,15 @@ fn retired_database_factories_have_no_toolkit_owners() {
 
     let db = crate::iced_ui::ui_db::UiDb::repo();
     let retired = [
+        T::kDbControlCheckBox as u32,
+        T::kDbControlRadioButton as u32,
+        T::kDbControlRadioTab as u32,
+        T::kDbControlNumberMultiLineEditBox as u32,
+        T::kDbControlNumberEditBox as u32,
+        T::kDbControlMultiLineEditBox as u32,
+        T::kDbControlEditBox as u32,
+        T::kDbControlListBox as u32,
+        T::kDbControlAutoSelectListBox as u32,
         T::kDbControlFileComboBox as u32,
         T::kDbControlFileListBox as u32,
         T::kDbControlStatusBar as u32,
@@ -163,7 +179,10 @@ fn retired_database_factories_have_no_toolkit_owners() {
     ];
     for control in db.controls() {
         if retired.contains(&control.control_type) {
-            assert!(!crate::iced_ui::creates_toolkit_form(control.form), "toolkit still needs {control:?}");
+            assert!(
+                !crate::iced_ui::creates_toolkit_control(control.form, control.form_index),
+                "toolkit still needs {control:?}"
+            );
         }
     }
 }

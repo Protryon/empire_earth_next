@@ -228,9 +228,10 @@ pub enum EeWonEeGlueOp {
     /// `gNetworkAdapter = a`.
     SetNetworkAdapter,
     /// `((UIForm*)a)->GetControl(b)->SetDisplayMode(0)`.
+    #[cfg(test)]
     FormHide,
     /// `EEIsLobbyOpen()` (0 or 1).
-    IsLobbyOpen,
+    IsLobbyOpen = 70,
     /// `EELobbyIsShown()` (0 or 1).
     IsShown,
     /// `EELobbyPostReturnFromGame()`.
@@ -913,6 +914,7 @@ const DETAIL_GAPS: [isize; 4] = [10, 50, 10, 50];
 #[cfg(test)]
 const DETAIL_COLORS: [isize; 4] = [0x8000000f, 0x8000000e, 0x8000000f, 0x8000000e];
 /// The game room form's controls hidden once a game is done.
+#[cfg(test)]
 const GAME_FORM_HIDDEN: [isize; 18] = [11, 5, 3, 4, 6, 16, 23, 26, 10, 9, 13, 22, 2, 1, 20, 27, 0, 7];
 
 impl EeWonEeGlue {
@@ -1579,10 +1581,12 @@ impl EeWonEeGlue {
         self.op1(Op::SetNetworkAdapter, index);
     }
 
-    /// EELobbyGameDoneEvent::ProcessEvent: the game form's controls hidden; the second time, back to the lobby.
-    fn game_done(&self, form: isize, count: *mut i32) {
+    /// The second open of the gameplay return form posts the lobby action.
+    fn game_done(&self, _form: isize, count: *mut i32) {
+        // The original multiplayer menu controls exist only in the historical replay.
+        #[cfg(test)]
         for id in GAME_FORM_HIDDEN {
-            self.op2(Op::FormHide, form, id);
+            self.op2(Op::FormHide, _form, id);
         }
         // SAFETY: the event's count (the call's contract)
         let c = unsafe {

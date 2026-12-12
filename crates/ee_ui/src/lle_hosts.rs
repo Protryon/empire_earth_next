@@ -720,78 +720,37 @@ fn bg_table_file_count(o: *mut c_void, _a: isize, _b: isize, _c: isize, _d: isiz
 
 // ---- the controls table's constructors, setters and texts (UI round 16: UIControlsTableHost's switches)
 
-/// A table setter: a Rust op of [`chains`] (LLE/UI round 2 pass 2; the C++ shims Rust since LLE/UI round 11).
-#[cfg(not(test))]
-#[derive(Clone, Copy)]
-enum SetFn {
-    R(fn(*mut c_void, isize, isize, isize, isize, &mut [f32]) -> isize),
-}
-
-/// `TblSet`'s setters by [`Set`] (`None`: Rust's, [`table_set`] and [`table_call`]).
-#[cfg(not(test))]
-const SET: [Option<SetFn>; 45] = [
-    Some(SetFn::R(chains::tbl_set_button_text)),
-    Some(SetFn::R(chains::tbl_set_button_focused_color)),
-    Some(SetFn::R(chains::tbl_set_button_down_sound)),
-    Some(SetFn::R(chains::tbl_set_button_up_sound)),
-    None,
-    Some(SetFn::R(chains::tbl_set_check_set_checked)),
-    Some(SetFn::R(chains::tbl_set_combo_focused_rect)),
-    Some(SetFn::R(chains::tbl_set_combo_selected_bg)),
-    Some(SetFn::R(chains::tbl_set_combo_selection)),
-    Some(SetFn::R(chains::tbl_set_combo_text_box_opacity)),
-    Some(SetFn::R(chains::tbl_set_combo_text_box_color)),
-    Some(SetFn::R(chains::tbl_set_combo_list_always_dirty)),
-    Some(SetFn::R(chains::tbl_set_edit_number)),
-    Some(SetFn::R(chains::tbl_set_edit_text)),
-    Some(SetFn::R(chains::tbl_set_edit_selected_bg)),
-    Some(SetFn::R(chains::tbl_set_list_focused_rect)),
-    Some(SetFn::R(chains::tbl_set_list_selected_bg)),
-    Some(SetFn::R(chains::tbl_set_list_scroll_opacity)),
-    Some(SetFn::R(chains::tbl_set_list_selection)),
-    None,
-    None, // 20 and 21 were the graph font and colour.
-    None,
-    Some(SetFn::R(chains::tbl_set_radio_up_unchecked)),
-    None,
-    None, // 24 through 28 were the database scroll bar and slider setters.
-    None,
-    None,
-    None,
-    None,
-    None, // 29 through 34 were the database status bar setters.
-    None,
-    None,
-    None,
-    None,
-    None,
-    Some(SetFn::R(chains::tbl_set_label_number)),
-    Some(SetFn::R(chains::tbl_set_label_align)),
-    Some(SetFn::R(chains::tbl_set_label_scroll_opacity)),
-    Some(SetFn::R(chains::tbl_set_label_fit)),
-    Some(SetFn::R(chains::part_set_bg_color)),
-    Some(SetFn::R(chains::part_set_bg_opacity)),
-    Some(SetFn::R(chains::tbl_set_always_dirty)),
-    Some(SetFn::R(chains::tbl_set_set_rectangle)),
-    Some(SetFn::R(chains::table_change_font)),
-    Some(SetFn::R(chains::tbl_set_set_trigger)),
-];
-
 /// A chain op: the object, four numbers, the float buffer.
 #[cfg(not(test))]
 type ChainOp = fn(*mut c_void, isize, isize, isize, isize, &mut [f32]) -> isize;
 
-/// `SetupText`'s texts by class (tableobj.rs `TEXT_*`).
+/// Index by the original setter tags so gaps left by retired controls are ignored.
 #[cfg(not(test))]
-const TEXT: [ChainOp; 7] = [
-    chains::tbl_text_button,
-    chains::tbl_text_check,
-    chains::tbl_text_combo,
-    chains::tbl_text_edit,
-    chains::tbl_text_list,
-    chains::tbl_text_check,
-    chains::tbl_text_label,
-];
+const SET: [Option<ChainOp>; crate::tableobj::EeUiTableSet::SetTrigger as usize + 1] = {
+    use crate::tableobj::EeUiTableSet as Set;
+    let mut table: [Option<ChainOp>; Set::SetTrigger as usize + 1] = [None; Set::SetTrigger as usize + 1];
+    table[Set::ButtonText as usize] = Some(chains::tbl_set_button_text);
+    table[Set::ButtonFocusedColor as usize] = Some(chains::tbl_set_button_focused_color);
+    table[Set::ButtonDownSound as usize] = Some(chains::tbl_set_button_down_sound);
+    table[Set::ButtonUpSound as usize] = Some(chains::tbl_set_button_up_sound);
+    table[Set::ComboFocusedRect as usize] = Some(chains::tbl_set_combo_focused_rect);
+    table[Set::ComboSelectedBg as usize] = Some(chains::tbl_set_combo_selected_bg);
+    table[Set::ComboSelection as usize] = Some(chains::tbl_set_combo_selection);
+    table[Set::ComboTextBoxOpacity as usize] = Some(chains::tbl_set_combo_text_box_opacity);
+    table[Set::ComboTextBoxColor as usize] = Some(chains::tbl_set_combo_text_box_color);
+    table[Set::ComboListAlwaysDirty as usize] = Some(chains::tbl_set_combo_list_always_dirty);
+    table[Set::LabelNumber as usize] = Some(chains::tbl_set_label_number);
+    table[Set::LabelAlign as usize] = Some(chains::tbl_set_label_align);
+    table[Set::LabelScrollOpacity as usize] = Some(chains::tbl_set_label_scroll_opacity);
+    table[Set::LabelFit as usize] = Some(chains::tbl_set_label_fit);
+    table[Set::BgColor as usize] = Some(chains::part_set_bg_color);
+    table[Set::BgOpacity as usize] = Some(chains::part_set_bg_opacity);
+    table[Set::AlwaysDirty as usize] = Some(chains::tbl_set_always_dirty);
+    table[Set::SetRectangle as usize] = Some(chains::tbl_set_set_rectangle);
+    table[Set::ChangeFont as usize] = Some(chains::table_change_font);
+    table[Set::SetTrigger as usize] = Some(chains::tbl_set_set_trigger);
+    table
+};
 
 /// `TblMake`: the constructor of the record at `a`'s kind -> the control.
 #[cfg(not(test))]
@@ -829,10 +788,16 @@ pub(crate) fn table_make(_o: *mut c_void, a: isize, _b: isize, _c: isize, _d: is
 fn table_set(o: *mut c_void, a: isize, b: isize, c: isize, d: isize, f: &mut [f32]) -> isize {
     use crate::tableobj::EeUiTableSet as Set;
     if b == Set::SetupText as isize {
-        let text = TEXT[c as usize](o, a, b, c, d, f);
+        let get: ChainOp = match c {
+            crate::tableobj::TEXT_BUTTON => chains::tbl_text_button,
+            crate::tableobj::TEXT_COMBO => chains::tbl_text_combo,
+            crate::tableobj::TEXT_LABEL => chains::tbl_text_label,
+            _ => return 0,
+        };
+        let text = get(o, a, b, c, d, f);
         // SAFETY: the table and the control's text
         unsafe { ee_ui_table_setup_text(o, text as *mut c_void) };
-    } else if let Some(Some(SetFn::R(s))) = SET.get(b as usize) {
+    } else if let Some(Some(s)) = SET.get(b as usize) {
         s(o, a, b, c, d, f);
     }
     0
@@ -1043,8 +1008,8 @@ mod own {
         font_has_bitmap => |a, b, f| !ge::ee_ge_font_bitmap(ee_render::ge::cppobj::counted(a as usize)).is_null() as isize;
         /// `GEBitmap::Make()`.
         bitmap_new => |a, b, f| ee_render::ge::cppobj::made::ee_ge_bitmap_make() as isize;
-        /// The controls table's string's `GetLength()` (a `UWideString*`).
-        tbl_string_length => |a, b, f| ee_base::ustring::ee_uwstring_length(ee_render::ge::cppobj::wstr(a as usize)) as isize;
+        /// A wide string's length.
+        string_length => |a, b, f| ee_base::ustring::ee_uwstring_length(ee_render::ge::cppobj::wstr(a as usize)) as isize;
         /// `delete (UWideString*)a` (the controls table's string: lle_cpp.rs `string_new`).
         tbl_string_delete => |a, b, f| { ee_render::ge::cppobj::owned::wstr_delete(a as usize); 0 };
     }

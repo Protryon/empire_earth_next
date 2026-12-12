@@ -724,6 +724,7 @@ pub enum EeUiOp {
     /// *Pure*: whether font `a` has its `GetFontBitmap()`.
     TblFontHasBitmap = 467,
     /// *Pure*: string `a`'s `GetLength()`.
+    #[cfg(test)]
     TblStringLength = 468,
     /// File `a`'s `Open(kFileAccessRead)`.
     TblFileOpen = 470,
@@ -1045,6 +1046,7 @@ pub enum EeUiOp {
 
 impl EeUiOp {
     /// Whether the op only reads (the goldens answer those from the world's state).
+    #[cfg(test)]
     pub fn is_pure(self) -> bool {
         use EeUiOp::*;
         matches!(
