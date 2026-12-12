@@ -56,10 +56,14 @@ fn form_slots_keep_independent_lines_and_explicit_clears() {
 
 #[test]
 fn status_box_name_slots_translate_only_for_the_main_form() {
-    use crate::screens::status_box::{EE_SCREENS_BOX_CTL_CIV, EE_SCREENS_BOX_CTL_NAME, EE_SCREENS_BOX_CTL_PORTRAIT};
+    use crate::screens::status_box::{
+        EE_SCREENS_BOX_CTL_ARMOR_TITLE, EE_SCREENS_BOX_CTL_CIV, EE_SCREENS_BOX_CTL_NAME, EE_SCREENS_BOX_CTL_PORTRAIT,
+    };
 
     assert_eq!(box_label_index(11, EE_SCREENS_BOX_CTL_NAME), Some(43));
     assert_eq!(box_label_index(11, EE_SCREENS_BOX_CTL_CIV), Some(100));
+    assert_eq!(box_label_index(11, EE_SCREENS_BOX_CTL_ARMOR_TITLE), Some(41));
+    assert_eq!(box_label_index(22, EE_SCREENS_BOX_CTL_ARMOR_TITLE), None);
     assert_eq!(box_label_index(11, EE_SCREENS_BOX_CTL_PORTRAIT), None);
     assert_eq!(box_label_index(22, EE_SCREENS_BOX_CTL_NAME), None);
 }
@@ -295,7 +299,7 @@ fn editor_box_changes_cannot_replace_the_main_games_selection_or_visibility() {
 fn skip_model_owned_hud_labels_on_the_world_input_form() {
     use crate::iced_ui::creates_toolkit_control;
     use crate::iced_ui::hud::*;
-    for slot in (CTL_FOOD..=11).chain([CTL_POPULATION, CTL_TITLE]) {
+    for slot in (CTL_FOOD..=11).chain([CTL_POPULATION, CTL_TITLE, CTL_UNIT_NAME, CTL_CIV_NAME, 41]) {
         assert!(fixed_label(slot));
         assert!(!creates_toolkit_control(FORM_MAIN_GAME, slot));
         assert!(creates_toolkit_control(9999, slot));

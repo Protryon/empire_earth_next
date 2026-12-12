@@ -136,16 +136,17 @@ pub(crate) fn record_box(form: u32, slot: i64, write: BoxWrite) {
 /// The colour code a bar has before the status box set one (green).
 const DEFAULT_BAR_COLOR: u8 = 3;
 
-/// The status box is shared with the editor. Translate only form 11's name slots (main_group::open).
+/// The editor owns its separate status box labels. Form 11 has both unit and civilization names.
 pub(crate) fn box_label_index(form_id: u32, slot: i64) -> Option<u32> {
-    use super::hud::{CTL_CIV_NAME, CTL_UNIT_NAME, FORM_MAIN_GAME};
-    use crate::screens::status_box::{EE_SCREENS_BOX_CTL_CIV, EE_SCREENS_BOX_CTL_NAME};
-
-    match (form_id, slot) {
-        (FORM_MAIN_GAME, EE_SCREENS_BOX_CTL_NAME) => Some(CTL_UNIT_NAME),
-        (FORM_MAIN_GAME, EE_SCREENS_BOX_CTL_CIV) => Some(CTL_CIV_NAME),
-        _ => None,
+    if form_id != super::hud::FORM_MAIN_GAME {
+        return None;
     }
+    box_index(slot).filter(|&index| status_label(index))
+}
+
+pub(crate) fn status_label(index: u32) -> bool {
+    use super::hud::{CTL_CIV_NAME, CTL_UNIT_NAME};
+    matches!(index, 41 | CTL_UNIT_NAME | CTL_CIV_NAME)
 }
 
 /// New hover starts the database delay. Changes to an already-hovered control keep its deadline.
@@ -159,10 +160,10 @@ pub(crate) fn record_label_color(index: u32, rgb: [f32; 3]) {
     super::mailbox::mailbox(|m| m.hud.label_colors.insert(index, rgb));
 }
 
-/// Resource counters (including the unused oil slot), population and epoch have fixed bounds.
+/// Resource counters, population, epoch and status labels have fixed bounds.
 pub(crate) fn fixed_label(index: u32) -> bool {
     use super::hud::{CTL_FOOD, CTL_POPULATION, CTL_TITLE};
-    matches!(index, CTL_FOOD..=11 | CTL_POPULATION | CTL_TITLE)
+    matches!(index, CTL_FOOD..=11 | CTL_POPULATION | CTL_TITLE) || status_label(index)
 }
 
 /// RefreshStatus compares the last rendered counter before writing. All counters start at zero.
