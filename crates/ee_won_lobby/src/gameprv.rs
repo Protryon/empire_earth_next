@@ -52,6 +52,7 @@ struct GamePrv {
     login_enabled: bool,
     init_detail: String,
     motd: String,
+    return_after_game: bool,
     init_error: usize,
     // 0: Account, 1: Dialog, 2: Init, 3: Routing, 4: Staging, 5: Lan, 6: Ping
     logics: [usize; 7],
@@ -206,6 +207,18 @@ pub fn set_message_of_the_day(game: &str, system: &str) {
 
 pub fn message_of_the_day() -> String {
     lock().prv.as_ref().map(|p| p.motd.clone()).unwrap_or_default()
+}
+
+/// Only a connected launch suspends a lobby for the duration of a game.
+pub(crate) fn expect_game_return() {
+    if let Some(session) = lock().prv.as_mut() {
+        session.return_after_game = true;
+    }
+}
+
+/// HUD close consumes the return once. Closing the lobby drops the request with its session.
+pub fn take_game_return() -> bool {
+    lock().prv.as_mut().is_some_and(|session| std::mem::take(&mut session.return_after_game))
 }
 
 pub(crate) fn logic_shell(idx: usize) -> usize {
@@ -727,6 +740,7 @@ pub(crate) fn add_loader() -> bool {
         login_enabled: false,
         init_detail: String::new(),
         motd: String::new(),
+        return_after_game: false,
         init_error: gstr_empty_held(),
         logics: [0; 7],
         logic_mgr: ee_won_logicmgr_new(None),

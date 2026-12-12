@@ -36,7 +36,7 @@ import fixture_game
 from ai_game import GAME
 from fixture_driver import MAIN
 
-GAME_SCREEN = 30             # the form EELobbyShowGameScreen pushes when the lobby game starts
+LEGACY_GAME_FORM = 30        # the retired lobby return form must stay off the stack
 # TEST ONLY (test profile, ctlgame.rs adapter_list): one more adapter after this machine's, the same on both ends
 FAKE_ADAPTER = 'Fixture Adapter,10.11.12.13'
 # the saved games the host's file dialog lists (the stage's Data/Saved Games: data\Saved Games\*.ees)
@@ -506,20 +506,19 @@ def launch_holds(host, joiner, a, launch, summary):
 
 
 def return_via_summary(g):
-    """A game form swap can expose form 30 before the model-backed summary is drawn.
-    Require the rendered summary, then click Exit and check the lobby resumes."""
+    """Require the rendered summary, then click Exit and check the lobby resumes."""
     fg = fixture_game
     fg.press(g, None, GAME, 'hud_options', (PAUSE,), 'pause menu to leave the LAN match')
     fg.press(g, None, PAUSE, 'exit_game', (fg.MESSAGE_BOX,), 'confirm exit')
     st = fg.press(g, None, fg.MESSAGE_BOX, 'ok', (fg.POST_GAME,), 'LAN post-game summary', 120)
-    if GAME_SCREEN not in st['stack']:
-        raise RuntimeError(f'[{g.label}] missing lobby return form under the summary: {st["stack"]}')
+    if GAME in st['stack'] or LEGACY_GAME_FORM in st['stack']:
+        raise RuntimeError(f'[{g.label}] unexpected game form under the summary: {st["stack"]}')
     wait_iced_drawn(g, 'PostGame', 'the post-game summary drawn')
     g.iced_widget('exit', 'the summary Exit button')
     if g.capture('lan-summary') is None:
         raise RuntimeError(f'[{g.label}] missing post-game summary frame')
     seq = fg.click_widget(g, None, fg.POST_GAME, 'exit', 'return to LAN lobby')
-    g.wait(lambda s: s['command'] >= seq and fg.POST_GAME not in s['stack'] and GAME_SCREEN not in s['stack'],
+    g.wait(lambda s: s['command'] >= seq and fg.POST_GAME not in s['stack'] and GAME not in s['stack'],
            'summary and game form closed', 120)
     g.wait_lobby(lambda s: s['open'] and s['lobby'] is not None and s['lobby']['shown'] == 1 and
                  s['won_subview'] == 'lan' and s['lobby']['game'] == 0, 'LAN lobby resumed', 120)
@@ -899,10 +898,11 @@ def exercise(a):
         else:
             host.iclick('ws_launch', 'Start Game')
             for g in ends:
-                # the lobby's snapshot stops with its loop: the game screen (form 30, EELobbyShowGameScreen) is pushed
-                # before the lobby hides, then the game's own form once it runs
-                g.wait(lambda s: GAME_SCREEN in s['stack'] or s['form'] == GAME, 'the game screen (the lobby leaving)', 180)
-                g.note(f'GAME screen; forms {g.state()["stack"]}')
+                # The lobby loop stops updating its snapshot when the game takes over.
+                st = g.wait(lambda s: s['form'] in (SPLASH, GAME), 'loading or running the LAN game', 180)
+                if LEGACY_GAME_FORM in st['stack']:
+                    raise RuntimeError(f'[{g.label}] obsolete lobby return form during launch: {st["stack"]}')
+                g.note(f'GAME launch; forms {st["stack"]}')
             tel = {}
             for g in ends:
                 tel[g.label] = fixture_driver.wait_running(g, timeout=240)

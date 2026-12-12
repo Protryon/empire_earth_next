@@ -235,9 +235,10 @@ pub enum EeWonEeGlueOp {
     /// `EELobbyIsShown()` (0 or 1).
     IsShown,
     /// `EELobbyPostReturnFromGame()`.
+    #[cfg(test)]
     PostReturnFromGame,
     /// The UI manager's copy lock and the world's write lock released (`EELobbyActionLocksReleased`).
-    LocksRelease,
+    LocksRelease = 73,
     /// ... and taken back.
     LocksRetake,
     /// `LobbyRun()`.
@@ -245,9 +246,10 @@ pub enum EeWonEeGlueOp {
     /// `EELobbyPostAction(EELobbyStartHostedGame)`.
     PostStartHostedGame,
     /// `EELobbyShowGameScreen()`.
+    #[cfg(test)]
     ShowGameScreen,
     /// `LobbySuspend()`.
-    LobbySuspend,
+    LobbySuspend = 78,
     /// `EELobbyHide()`.
     Hide,
     /// `EELobbyJoinGame()`.
@@ -259,13 +261,16 @@ pub enum EeWonEeGlueOp {
     /// `EELobbyShow(true)`.
     Show,
     /// `gUIManager->GetFormByID(30)`.
+    #[cfg(test)]
     GameForm,
     /// `gUIManager->GetCurrentForm()`.
+    #[cfg(test)]
     CurrentForm,
     /// `gUIManager->Pop()`.
+    #[cfg(test)]
     PopForm,
     /// `LobbyResume()`.
-    LobbyResume,
+    LobbyResume = 87,
     /// `LobbyMessageBox(RoutingLogic_GameDissolvedTitle_String, RoutingLogic_GameDissolvedDetails_String)`.
     BoxDissolved,
     // R6 WONLobby round 29: the statements of the lobby window's functions (eewindow.rs)
@@ -405,14 +410,6 @@ pub enum EeWonEeGlueOp {
     HasUiManager = 356,
     /// `gUIManager->SetMusicVolume(gGamePreferences.GetSettings().GetMusicVolume())`.
     MusicVolumeRestore,
-    /// `new EELobbyGameDoneEvent`.
-    GameDoneEventNew,
-    /// `gUIManager->GetFormByID(30)->SetFormOpenEvent((EELobbyGameDoneEvent*)a)`.
-    GameFormSetOpenEvent,
-    /// `((EELobbyGameDoneEvent*)a)->Dereference()`.
-    EventDereference,
-    /// `gUIManager->Push(gUIManager->GetFormByID(30))`.
-    PushGameForm,
     // R6 WONLobby round 30: the statements of the network game functions (eegamefn.rs)
     /// `sEELobbyHostMe = EEGameOptionsPlayer()` (EELobbyHostGame's player).
     HostMeNew = 400,
@@ -780,9 +777,10 @@ pub enum EeWonEeGlueCall {
     /// `EELobbySyncNetworkAdapter()`.
     SyncNetworkAdapter,
     /// `EELobbyGameDoneEvent::ProcessEvent((UIForm*)a)` with its count at the `int32_t*` `b`.
+    #[cfg(test)]
     GameDone,
     /// `EELobbyRunLoop()`.
-    RunLoop,
+    RunLoop = 28,
     /// `EELobbyReturnFromGame()`.
     ReturnFromGame,
     /// `EESetQuitFlag()`.
@@ -799,10 +797,8 @@ pub enum EeWonEeGlueCall {
     Hide,
     /// `EELobbyClose()`.
     Close,
-    /// `EELobbyShowGameScreen()`.
-    ShowGameScreen,
     /// `EELobbyHostGame()` (R6 WONLobby round 30: eegamefn.rs; 0 or 1).
-    HostGame,
+    HostGame = 38,
     /// `EELobbyJoinGame()`.
     JoinGame,
     /// `EELobbyStartHostedGame()`.
@@ -1582,9 +1578,9 @@ impl EeWonEeGlue {
     }
 
     /// The second open of the gameplay return form posts the lobby action.
+    #[cfg(test)]
     fn game_done(&self, _form: isize, count: *mut i32) {
         // The original multiplayer menu controls exist only in the historical replay.
-        #[cfg(test)]
         for id in GAME_FORM_HIDDEN {
             self.op2(Op::FormHide, _form, id);
         }
@@ -1693,7 +1689,7 @@ impl EeWonEeGlue {
             if hosted {
                 GLUE.op1(Op::PostStartHostedGame, 0);
             }
-            GLUE.op1(Op::ShowGameScreen, 0);
+            crate::gameprv::expect_game_return();
             GLUE.op1(Op::LobbySuspend, 0);
             GLUE.op1(Op::Hide, 0);
             GLUE.run_over(finished);
@@ -1713,9 +1709,12 @@ impl EeWonEeGlue {
             return;
         }
         self.op1(Op::Show, 0);
-        let form = self.op1(Op::GameForm, 0);
-        if self.op1(Op::CurrentForm, 0) == form {
-            self.op1(Op::PopForm, 0);
+        #[cfg(test)]
+        {
+            let form = self.op1(Op::GameForm, 0);
+            if self.op1(Op::CurrentForm, 0) == form {
+                self.op1(Op::PopForm, 0);
+            }
         }
         self.op1(Op::LobbyResume, 0);
         if self.game_done.load(Ordering::Relaxed) {
@@ -1851,6 +1850,7 @@ impl EeWonEeGlue {
             }
             C::FillGameOptions => self.fill_game_options(a),
             C::SyncNetworkAdapter => self.sync_network_adapter(),
+            #[cfg(test)]
             C::GameDone => self.game_done(a, b as *mut i32),
             C::RunLoop => self.run_loop(),
             C::ReturnFromGame => self.return_from_game(),
@@ -1880,7 +1880,6 @@ impl EeWonEeGlue {
             C::Show => self.window_show(),
             C::Hide => self.window_hide(),
             C::Close => self.window_close(),
-            C::ShowGameScreen => self.window_show_game_screen(),
             C::HostGame => return self.host_game() as isize,
             C::JoinGame => self.join_game(),
             C::StartHostedGame => self.start_hosted_game(),

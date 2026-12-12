@@ -1,5 +1,5 @@
 //! The EE lobby's window in the game (R6 WONLobby round 29): EELobbyGlueHost.cpp's EELobbyOpen, EELobbyShow,
-//! EELobbyHide, EELobbyClose and EELobbyShowGameScreen, their decisions and arithmetic here, each C++ statement one
+//! EELobbyHide and EELobbyClose, their decisions and arithmetic here, each C++ statement one
 //! of the glue host's ops (`EeWonEeGlueOp` from `SetOpen` on). The lobby's open and shown flags stay the C++
 //! globals the renderer reads under the lobby lock; the back buffer's size at the last show (`sEELobbyWidth`,
 //! `sEELobbyHeight`) is this module's. won_eewindow_test runs the deleted functions against these over one stand-in
@@ -198,17 +198,6 @@ impl EeWonEeGlue {
         if self.op1(Op::HasUiManager, 0) != 0 {
             self.op1(Op::MusicVolumeRestore, 0);
         }
-    }
-
-    /// EELobbyShowGameScreen: the game form (30) pushed, hooked to return to the lobby once the game is done.
-    pub(crate) fn window_show_game_screen(&self) {
-        if self.op1(Op::HasUiManager, 0) == 0 {
-            return;
-        }
-        let event = self.op1(Op::GameDoneEventNew, 0);
-        self.op1(Op::GameFormSetOpenEvent, event);
-        self.op1(Op::EventDereference, event);
-        self.op1(Op::PushGameForm, 0);
     }
 }
 

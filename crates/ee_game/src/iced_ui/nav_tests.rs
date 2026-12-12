@@ -317,28 +317,26 @@ fn a_form_pushed_over_the_screen_covers_it_until_it_closes() {
 #[test]
 fn lobby_return_waits_for_this_match_summary_even_under_a_dialog() {
     let mut nav = Nav::default();
-    let lobby = [super::super::FORM_LAN_LOBBY];
-    assert!(!nav.defer_lobby_return(&lobby));
-    nav.push(ScreenId::PostGame, &lobby);
-    nav.push(ScreenId::ModalDialog, &lobby);
-    assert!(nav.defer_lobby_return(&lobby));
-    assert!(!nav.pop_entry(&lobby).unwrap().resume_lobby);
-    assert!(nav.pop_entry(&lobby).unwrap().resume_lobby);
-    assert!(!nav.defer_lobby_return(&lobby));
-    nav.push(ScreenId::PostGame, &[]);
     assert!(!nav.defer_lobby_return(&[]));
+    nav.push(ScreenId::PostGame, &[]);
+    nav.push(ScreenId::ModalDialog, &[]);
+    assert!(nav.defer_lobby_return(&[]));
+    assert!(!nav.pop_entry(&[]).unwrap().resume_lobby);
+    assert!(nav.pop_entry(&[]).unwrap().resume_lobby);
+    assert!(!nav.defer_lobby_return(&[]));
+    nav.push(ScreenId::PostGame, &[]);
     assert!(!nav.pop_entry(&[]).unwrap().resume_lobby);
 }
 
 #[test]
 fn abandoned_lobby_summary_cannot_release_a_later_match() {
     let mut nav = Nav::default();
-    let lobby = [super::super::FORM_LAN_LOBBY];
-    nav.push(ScreenId::PostGame, &lobby);
-    assert!(nav.defer_lobby_return(&lobby));
+    nav.push(ScreenId::PostGame, &[MAIN]);
+    assert!(!nav.defer_lobby_return(&[]));
+    assert!(nav.defer_lobby_return(&[MAIN]));
     nav.prune(&[]);
-    nav.push(ScreenId::PostGame, &lobby);
-    assert!(!nav.pop_entry(&lobby).unwrap().resume_lobby);
+    nav.push(ScreenId::PostGame, &[]);
+    assert!(!nav.pop_entry(&[]).unwrap().resume_lobby);
 }
 
 #[test]
