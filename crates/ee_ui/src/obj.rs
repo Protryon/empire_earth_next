@@ -584,6 +584,7 @@ pub enum EeUiOp {
     #[cfg(test)]
     FormHotKeySetAlways = 273,
     /// Event `a`'s `b`: 0 `Uninitialize()`, 1 `Dereference()`, 2 `Reference()`, 3 `Initialize()`.
+    #[cfg(test)]
     FormEventCall = 274,
     /// Event `a`'s `ProcessEvent(this, NULL)` -> its result.
     FormEventProcess = 275,
