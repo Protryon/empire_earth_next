@@ -289,6 +289,9 @@ pub trait LanLobbyHost {
         LanTab::Lan
     }
     fn player_name(&mut self) -> String;
+    fn pending_pings(&mut self) -> usize {
+        0
+    }
     fn games(&mut self) -> Vec<LanGameRow>;
     fn direct_games(&mut self) -> Vec<LanGameRow> {
         Vec::new()
@@ -308,6 +311,7 @@ pub struct Snapshot {
     pub active_tab: LanTab,
     pub texts: Texts,
     pub player_name: String,
+    pub pending_pings: usize,
     pub games: Vec<LanGameRow>,
     pub direct_games: Vec<LanGameRow>,
     pub selected_game: Option<GameKey>,
@@ -327,6 +331,7 @@ impl Snapshot {
             selected_game: None,
             server_lists: Default::default(),
             games: host.games(),
+            pending_pings: host.pending_pings(),
             direct_games: host.direct_games(),
             options: host.lobby_options(),
             help: host.help_state(),
@@ -370,6 +375,7 @@ pub enum Message {
     AddDirectConnect,
     RemoveDirectConnect,
     RefreshGames,
+    StopRefresh,
     ServerList(server_list::Edit),
     GameInfo(info::Event),
     JoinSelectedGame,
@@ -413,6 +419,7 @@ pub enum Action {
     RemoveDirectConnect(GameKey),
     SetPlayerName(String),
     RefreshGames,
+    StopRefresh,
     JoinGame { key: GameKey, password: String },
     HostGame { name: String, password: String },
     SetOptionFlag { flag: LobbyOptionFlag, value: bool },
@@ -619,6 +626,7 @@ impl LanLobbyScreen {
                 let Some(game) = self.snapshot.selected() else { return Vec::new() };
                 vec![Action::RemoveDirectConnect(game.key)]
             }
+            Message::StopRefresh => vec![Action::StopRefresh],
             Message::RefreshGames => vec![Action::RefreshGames],
             Message::JoinSelectedGame => {
                 let Some(game) = self.snapshot.selected().filter(|g| g.joinable) else { return Vec::new() };
@@ -837,10 +845,13 @@ impl LanLobbyScreen {
         layers.push(place_in_tab_bg(lan.list_body, tab_bg, size, self.view_games_list(sx, sy, is_direct)));
 
         // Bottom-left summary (`Games: 0 (0)`)
-        let count = self.snapshot.visible_games().len().to_string();
-        let summary = ee_won_lobby::lobbystrings::fill(
+        let pending = self.snapshot.pending_pings;
+        let (refresh, summary) = t.server_labels.status(
+            pending,
+            &t.refresh_list,
             &t.list_summary,
-            &[&count, &self.snapshot.active_games().len().to_string()],
+            self.snapshot.visible_games().len(),
+            &self.snapshot.active_games().len().to_string(),
         );
         layers.push(place_in_tab_bg(
             lan.list_summary,
@@ -915,13 +926,16 @@ impl LanLobbyScreen {
             ProbeWrap::new("lan_host", t.host_game.clone(), host_btn),
         ));
 
-        let refresh_btn: Element<'_, Message, R> =
-            self.option_button(t.refresh_list.clone(), sx, sy).translucent(true).on_press(Message::RefreshGames).into();
+        let refresh_btn: Element<'_, Message, R> = self
+            .option_button(refresh.to_owned(), sx, sy)
+            .translucent(true)
+            .on_press(if pending == 0 { Message::RefreshGames } else { Message::StopRefresh })
+            .into();
         layers.push(place_in_tab_bg(
             lan.btn_refresh,
             tab_bg,
             size,
-            ProbeWrap::new("lan_refresh", t.refresh_list.clone(), refresh_btn),
+            ProbeWrap::new("lan_refresh", refresh.to_owned(), refresh_btn),
         ));
     }
 

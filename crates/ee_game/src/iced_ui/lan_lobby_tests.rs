@@ -842,3 +842,22 @@ fn lan_filter_menu_saves_and_removes_the_typed_value() {
     }
     assert_eq!(s.snapshot.visible_games().len(), 3);
 }
+
+#[test]
+fn stopping_refresh_preserves_the_lan_and_direct_lists() {
+    theme::load_test_fonts();
+    for mut data in [browser(), direct_connect()] {
+        data.pending_pings = 7;
+        let mut screen = LanLobbyScreen::new(Assets::synthetic(), data.clone());
+        let mut ui = simulator(&screen);
+        ui.find("Pinging: 7 left").expect("all outstanding requests, including hidden games");
+        ui.click("Stop Refresh").unwrap();
+        assert_eq!(ui.into_messages().collect::<Vec<_>>(), [Message::StopRefresh]);
+        data.pending_pings = 0;
+        screen.refresh_snapshot(data);
+        assert_eq!(screen.update(Message::StopRefresh), [Action::StopRefresh]);
+        let mut ui = simulator(&screen);
+        ui.click("Refresh List").unwrap();
+        assert_eq!(ui.into_messages().collect::<Vec<_>>(), [Message::RefreshGames]);
+    }
+}

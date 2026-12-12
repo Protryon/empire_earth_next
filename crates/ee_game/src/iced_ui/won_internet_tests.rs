@@ -273,6 +273,7 @@ fn sample_login_snapshot() -> WonInternetSnapshot {
         current_room: Some(sample_rooms()[0].id),
         selected_room: Some(0),
         games: sample_games(),
+        pending_pings: 0,
         selected_game: Some(0),
         game_filter: GameFilter::All,
         server_list: Default::default(),
@@ -2171,4 +2172,23 @@ fn splitter_drags_reflow_the_game_rows_chat_and_player_list_and_stop_on_release(
     assert_eq!(s.split.x, -549);
     drag(&mut s, Point::new(480.0, 345.0), Point::new(480.0, 730.0));
     assert_eq!(s.split.y, 177);
+}
+
+#[test]
+fn both_internet_layouts_stop_pending_pings_instead_of_restarting_refresh() {
+    theme::load_test_fonts();
+    for compact in [false, true] {
+        let mut data = sample_lobby_snapshot(false);
+        if compact {
+            data.rooms.clear();
+        }
+        data.pending_pings = 5;
+        let mut screen = WonRootScreen::new(Assets::synthetic(), data.clone());
+        simulator_at(&screen, SIZE_1024).find("Pinging: 5 left").expect("pending ping count");
+        assert_eq!(click_key(&screen, SIZE_1024, "won_game_refresh"), [Message::StopRefresh]);
+        data.pending_pings = 0;
+        screen.refresh_snapshot(data);
+        assert_eq!(screen.update(Message::StopRefresh), [WonInternetAction::StopRefresh]);
+        assert_eq!(click_key(&screen, SIZE_1024, "won_game_refresh"), [Message::RefreshGames]);
+    }
 }
