@@ -756,7 +756,6 @@ version = "0.1.0"
 dependencies = [
  "ee_audio",
  "ee_base",
- "ee_render",
 ]
 
 [[package]]

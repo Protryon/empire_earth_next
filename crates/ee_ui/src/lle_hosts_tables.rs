@@ -1,6 +1,5 @@
-// The tables (lle_hosts.rs; UI lane round 14): per class, its ops' C++ shims.
+// Operations reached through the live dispatcher in lle_hosts.rs.
 tables! {
-    /// the manager's calls out (a the form, event, bitmap, texture, lock or sound instance)
     manager {
         MgrFormRect => x chains::mgr_form_rect,
         MgrFormId => x chains::mgr_form_id,
@@ -10,13 +9,9 @@ tables! {
         MgrMouseShouldUpdate => x input::mouse_should_update,
         MgrHotKeyPoll => x polls::hot_key,
         MgrHotKeysDelete => x chains::mgr_hot_keys_delete,
-        BitmapRelease => x chains::ref_release_a,
     }
-    /// the form's calls out (a the control, group, background, hot key, event, table or other object)
     form {
         FormManagerProcessEvents => x chains::form_manager_process_events,
         FormNow => x own::now,
-        RhombusCreate => x ge::rhombus_create,
-        RhombusDelete => x ge::rhombus_delete,
     }
 }

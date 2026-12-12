@@ -1,9 +1,6 @@
-//! The Low-Level Engine's UI toolkit (`src/Low-Level Engine/User Interface`), moving to Rust behind the C++ UI*
-//! classes (docs/RUST_PLAN.md R6, a faithful port). The C++ classes keep their members, vtables and exported names
-//! (the harness hooks some of them); their bodies forward to the algorithms here (`UITrampolines.cpp`).
+//! Forms, event bindings, and manager state for gameplay and the scenario editor.
 //!
-//! Text is UTF-8 bytes (`&[u8]`; decision D6, `text.rs`). Each module's behaviour is pinned by golden values
-//! that a scratch driver printed from the real C++ unit (the module's tests say how).
+//! Test-only modules replay historical form and manager traces against the shared state machines.
 
 // `c_long`/`c_ulong` are `i32`/`u32` on Windows and `i64`/`u64` on Linux and macOS: a cast or `from` that one data
 // model needs is to the same type on the other. The Windows gate keeps both lints; off Windows they would flag

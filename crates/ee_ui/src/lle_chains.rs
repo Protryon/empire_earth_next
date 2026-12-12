@@ -103,6 +103,4 @@ pub(crate) fn ref_release(object: usize) {
 }
 ops! {
     mgr_hot_keys_delete => |o, a, b, f| { crate::hotkeyobj::delete_all(); 0 };
-    ref_release_a => |o, a, b, f| { ref_release(a as usize); 0 };
-
 }

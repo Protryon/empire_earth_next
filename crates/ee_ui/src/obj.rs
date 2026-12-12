@@ -63,6 +63,7 @@ impl<T> SyncCell<T> {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum EeUiOp {
     /// Bitmap `a`'s `Dereference()`.
+    #[cfg(test)]
     BitmapRelease = 24,
     /// Scale the bitmap used by a replayed manager.
     #[cfg(test)]
@@ -122,8 +123,10 @@ pub enum EeUiOp {
     PartCopiedDrawRect = 164,
 
     /// `new GERhombus` -> the rhombus.
+    #[cfg(test)]
     RhombusCreate = 186,
     /// `delete` rhombus `a`.
+    #[cfg(test)]
     RhombusDelete = 187,
 
     // ---- UIForm (R6 ui round 16): its controls, groups, backgrounds, hot keys, events and the manager by address
