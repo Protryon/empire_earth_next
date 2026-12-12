@@ -5,7 +5,7 @@
 //! forwarders (`UIEditBox.cpp` today) and `ee_rust.lib`, printed the same file.
 
 use super::*;
-use crate::text::{Platform, SingleByte};
+use crate::plat_ui::text::{Platform, SingleByte};
 
 const GOLDEN: &str = include_str!("../golden_edit.txt");
 
@@ -319,7 +319,7 @@ fn replays_the_cpp_golden() {
                 "select" => {
                     out.push(line.into());
                     let (a, b, c, d) = (arg(2), arg(3), arg(4), arg(5));
-                    f.run(|e| e.select(a, b, c, d));
+                    f.run(|e| e.select(Position::new(c, a), Position::new(d, b)));
                 }
                 "caret" => {
                     out.push(line.into());
@@ -344,7 +344,7 @@ fn replays_the_cpp_golden() {
                     let (sel, all) = f.run(|e| {
                         let last = e.h.line_count() as u32 - 1;
                         let len = char_len(&SingleByte, &e.h.line(last as usize)) as u32;
-                        (e.selected_text().unwrap_or_else(empty), e.text(0, last, 0, len))
+                        (e.selected_text().unwrap_or_else(empty), e.text(Position::default(), Position::new(last, len)))
                     });
                     out.push(format!("op getsel = {}", esc(&sel)));
                     out.push(format!("  all = {}", esc(&all)));
@@ -416,7 +416,7 @@ fn a_multi_line_box_wraps_at_the_last_space() {
     f.run(|e| e.type_key(b"x\0", 1));
     f.run(|e| e.set_text(b"aaaa bbbb cccc dddd\0"));
     assert_eq!(f.lines, [b"aaaa bbbb \0".to_vec(), b"cccc dddd\0".to_vec()]);
-    let text = f.run(|e| e.text(0, 1, 0, 9));
+    let text = f.run(|e| e.text(Position::default(), Position::new(1, 9)));
     assert_eq!(text, b"aaaa bbbb cccc dddd\0");
 }
 
@@ -438,7 +438,7 @@ fn typing_repeats_and_selection_replaces() {
     f.run(|e| e.type_key(b"y\0", 0));
     f.run(|e| e.type_key(b"y\0", -2));
     assert_eq!((f.lines[0].as_slice(), f.s.f.caret_index), (&b"zzz\0"[..], 3));
-    f.run(|e| e.select(1, 2, 0, 0));
+    f.run(|e| e.select(Position::new(0, 1), Position::new(0, 2)));
     assert!(f.s.f.is_text_selected);
     assert_eq!(f.run(|e| e.selected_text()), Some(b"z\0".to_vec()));
     f.run(|e| e.type_key(b"q\0", 1));
@@ -465,7 +465,7 @@ fn utf8_characters_are_typed_stepped_and_deleted_whole() {
     assert_eq!(f.s.f.caret_index, 1);
     f.run_utf8(|e| e.type_key("😀\0".as_bytes(), 1));
     assert_eq!(f.lines[0], "é😀€\0".as_bytes());
-    f.run_utf8(|e| e.select(3, 1, 0, 0));
+    f.run_utf8(|e| e.select(Position::new(0, 3), Position::new(0, 1)));
     assert_eq!(f.run_utf8(|e| e.selected_text()), Some("😀€\0".as_bytes().to_vec()));
     f.run_utf8(|e| e.type_key(b"x\0", 1));
     assert_eq!((f.lines[0].as_slice(), f.s.f.caret_index), ("éx\0".as_bytes(), 2));
@@ -492,6 +492,6 @@ fn a_multi_line_box_wraps_utf8_text_at_its_spaces() {
     let joined: Vec<u8> = f.lines.iter().flat_map(|l| l[..l.len() - 1].to_vec()).collect();
     assert_eq!(joined, all.as_bytes());
     let last = f.lines.len() as u32 - 1;
-    let text = f.run_utf8(|e| e.text(0, last, 0, 99));
+    let text = f.run_utf8(|e| e.text(Position::default(), Position::new(last, 99)));
     assert_eq!(text, format!("{all}\0").as_bytes());
 }

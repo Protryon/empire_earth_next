@@ -16,12 +16,10 @@
 //! state lines that follow from it, changed; those were re-recorded from the driver over the fixed forwarders (the
 //! other 48 boxes are the original's lines). The last two tests reproduce the hazards (they failed before the fix).
 
-use core::ffi::c_short;
-
 use super::*;
-use crate::edit::{EditFields, EditState, SCROLL_BAR_WIDTH};
-use crate::rect::{um_floor, UiRect};
-use crate::text::{char_len, prefix, Platform};
+use crate::plat_ui::edit::{EditFields, EditState, SCROLL_BAR_WIDTH};
+use crate::plat_ui::rect::{um_floor, UiRect};
+use crate::plat_ui::text::{char_len, prefix, Platform};
 
 const GOLDEN: &str = include_str!("../golden_keys.txt");
 
@@ -296,7 +294,7 @@ impl EditHost for Fake {
         let mut width = 0.0f32;
         let mut at = 0;
         while at < n {
-            let (c, l) = ee_base::plat_core::utf8::decode(&text[at..n]);
+            let (c, l) = crate::plat_core::utf8::decode(&text[at..n]);
             let advance = (3 + (c.wrapping_mul(7)) % 9) as f32;
             width += advance * (self.font_height / 8 + 1) as f32;
             at += l.max(1);
@@ -520,7 +518,7 @@ fn replays_the_cpp_golden() {
             "type" => {
                 r.out.push(line.to_string());
                 let key = unhex(t[2]);
-                let rep: c_short = t[3].parse().unwrap();
+                let rep: i16 = t[3].parse().unwrap();
                 f.run(|e| e.type_key(&key, rep));
                 f.typed();
             }

@@ -9,9 +9,9 @@
 //!
 //! The UI thread applies edits to the navigation model and dispatches events through the campaign editor host.
 
+use ee_base::plat_ui::rect::{UiPoint, UiRect};
+use ee_base::plat_ui::text_box::{self, BarInput, TextBoxGeometry};
 use ee_iced::{ButtonSkin, Element, FlatButton, FlatButtonSkin, ProbeWrap, SkinnedButton, SkinnedCombo, UiRenderer};
-use ee_ui::rect::{UiPoint, UiRect};
-use ee_ui::text_box::{self, BarInput, TextBoxGeometry};
 use iced_core::{Background, Border, Color, ContentFit, Length, Rectangle, Size};
 use iced_widget::{button, column, container, image, row, scrollable, text_input, Space, Stack};
 
