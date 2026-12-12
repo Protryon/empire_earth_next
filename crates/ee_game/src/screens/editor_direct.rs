@@ -826,7 +826,6 @@ pub unsafe fn seob(op: u32, p: [usize; 3], i: &mut [i32; 4]) -> Option<i32> {
 /// `Scenario Editor/EESETriggerScreen.cpp`; p0 the list or a control), and the trigger screen's event slot
 /// (`ee_screenscpp_setr`, `EESETSTrigger.cpp`). `None`: the C++ host's.
 pub fn sets(op: u32, p: [usize; 3], i: &[i32; 4]) -> Option<i32> {
-    use crate::screens::editor_trigger::EE_SCREENS_SETR_OP_SET_EVENT;
     use crate::screens::editor_tscreen::*;
     let c = p[0] as Cpp;
     Some(match op {
@@ -837,11 +836,6 @@ pub fn sets(op: u32, p: [usize; 3], i: &[i32; 4]) -> Option<i32> {
         .unwrap_or(0),
         EE_SCREENS_SETS_OP_GROUP => {
             form_group_enable(c, i[0], i[1] != 0);
-            0
-        }
-        EE_SCREENS_SETR_OP_SET_EVENT => {
-            // (`kControlTriggerSelectionChanged`)
-            direct::control_call(c, EeUiControlCall::SetTrigger, 0x3eb, p[1] as isize);
             0
         }
         _ => return None,

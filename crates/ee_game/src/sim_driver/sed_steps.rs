@@ -532,7 +532,15 @@ pub fn step(w: &[String]) -> Step {
         "check" => Box::new(|_: &mut Vec<String>| {
             #[cfg(not(test))]
             {
-                use crate::screens::editor_trigger::TriggerFlag;
+                use crate::screens::editor_trigger::{ClauseEdit, TriggerFlag};
+                if let Some(slot) = match (w1, strtoul_0(w1)) {
+                    ("%126", _) | (_, 0x9cc) => Some(0),
+                    ("%127", _) | (_, 0x9cd) => Some(1),
+                    _ => None,
+                } {
+                    crate::screens::editor_form_ffi::edit_clause(ClauseEdit::Negate(slot, l(2) != 0));
+                    return;
+                }
                 // Legacy scripts use either the logical form index or the scenario control ID.
                 let flag = match (w1, strtoul_0(w1)) {
                     ("%146", _) | (_, 0x9e0) => Some(TriggerFlag::On),
@@ -895,6 +903,18 @@ pub fn step(w: &[String]) -> Step {
             let w2 = w.get(2).map_or("", |s| s.as_str());
             let text = if w2 == "-" { "" } else { w2 };
             #[cfg(not(test))]
+            if let Some(slot) = match (w1, strtoul_0(w1)) {
+                ("%132", _) | (_, 0x9d2) => Some(0),
+                ("%133", _) | (_, 0x9d3) => Some(1),
+                _ => None,
+            } {
+                crate::screens::editor_form_ffi::edit_clause(crate::screens::editor_trigger::ClauseEdit::Delay(
+                    slot,
+                    text.into(),
+                ));
+                return;
+            }
+            #[cfg(not(test))]
             if w1 == "%148" || strtoul_0(w1) == 0x9e2 {
                 crate::screens::editor_form_ffi::change_trigger_options(|options| options.duration = text.into());
                 return;
@@ -910,7 +930,23 @@ pub fn step(w: &[String]) -> Step {
             h(O::ButtonUp, x::editor_control(w1), &[]);
         }),
         "changesel" => Box::new(|_: &mut Vec<String>| {
-            // changesel ID LINE: a combo box's line chosen (its ChangeSelection)
+            // changesel ID LINE: the original script called SetCurrentSelection and then
+            // ChangeSelection. Both fire the operator event, which may have advanced the rows.
+            #[cfg(not(test))]
+            {
+                let id = match w1.strip_prefix('%').map(strtoul_0) {
+                    Some(index @ 128..=137) => 0x9ce + index - 128,
+                    _ => strtoul_0(w1),
+                };
+                if matches!(id, 0x9ce..=0x9d1|0x9d4..=0x9d7) {
+                    let edit = crate::screens::editor_trigger::ClauseEdit::Select(id, l(2) as u32);
+                    crate::screens::editor_form_ffi::edit_clause(edit.clone());
+                    if matches!(id, 0x9d0 | 0x9d1 | 0x9d6 | 0x9d7) {
+                        crate::screens::editor_form_ffi::edit_clause(edit);
+                    }
+                    return;
+                }
+            }
             let b = x::editor_control(w1);
             h(O::ComboSetSelection, b, &[l(2) as u32 as i64]);
             h(O::ComboChange, b, &[]);

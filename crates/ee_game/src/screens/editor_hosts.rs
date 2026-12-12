@@ -12,7 +12,6 @@ use ee_base::math::types::{Ge2DPoint, Ge3DLine, Ge3DPoint, GeRectangle};
 use ee_base::ustring::EeUWideStringObj;
 use ee_sim::scenario::entry::{ee_scenario_en_list_names, EeScenarioNames};
 use ee_ui::buttonobj::EeUiButtonCall;
-use ee_ui::comboobj::EeUiComboCall;
 use ee_ui::controlobj::EeUiControlCall;
 use ee_ui::direct::{self, Cpp};
 use ee_ui::formobj::EeUiFormCall;
@@ -24,10 +23,8 @@ use crate::screens::editor_effects::*;
 use crate::screens::editor_form::*;
 use crate::screens::editor_ids::*;
 use crate::screens::editor_object::*;
-use crate::screens::editor_trigger::*;
 use crate::screens::editor_trigx::*;
 use crate::screens::game_cpp::{Cpp as _, Ffi};
-use crate::screens::hud_direct::label_set_text;
 
 /// cbindgen:ignore
 mod sys {
@@ -143,11 +140,6 @@ fn trigger_tab() -> usize {
     tab(EE_SCREENS_SE_EDITOR_TAB_TRIGGERS)
 }
 
-/// `UIComboBox::GetTextLabel()` (the combo box's part 4).
-fn combo_label(c: Cpp) -> Cpp {
-    direct::combo_call(c, EeUiComboCall::Part, 4, 0).unwrap_or(0) as Cpp
-}
-
 /// A button's `SetText(text, font)` (`kind` the button's, check box's or radio button's call).
 fn button_text(c: Cpp, kind: EeUiButtonCall, text: &[u8], font: *mut c_void) {
     let mut s = EeUWideStringObj::from_bytes(text);
@@ -163,22 +155,11 @@ fn see_wrap(event: Option<crate::screens::editor_whole_ffi::SeeEventRef>) -> usi
 
 // ---------------------------------------------------------------------------------------- the trigger screen
 
-/// The trigger screen's statements (`EE_SCREENS_SETRX_*`, its ops from 200).
-pub(crate) fn setrx(op: u32, p: [usize; 3], i: &mut [i32; 4], _f: &mut [f32; 4]) -> i32 {
-    let c = p[0] as Cpp;
-    // SAFETY: (every arm) the statement's contract: live controls, p0 an out word or a name list where named
-    unsafe {
-        match op {
-            EE_SCREENS_SETR_OP_NEW_EVENT => {
-                found(p[0], Ffi.screen_event_new(crate::screens::scenario_editor::EE_SCREENS_SE_TRIGGER_OPERATOR));
-            }
-            EE_SCREENS_SETR_OP_RELEASE_EVENT => Ffi.event_dereference(p[0]),
-            EE_SCREENS_SETRX_TRIGGER_TAB => {
-                found(p[2], trigger_tab());
-            }
-            EE_SCREENS_SETRX_COMBO_LABEL_TEXT => label_set_text(combo_label(c), &bytes(p[1], i[0])),
-            _ => {}
-        }
+/// Resolve the tab when jumping to a condition or effect from a row.
+pub(crate) fn setrx(op: u32, p: [usize; 3], _i: &mut [i32; 4], _f: &mut [f32; 4]) -> i32 {
+    if op == EE_SCREENS_SETRX_TRIGGER_TAB {
+        // SAFETY: The jump statement supplies a live result word.
+        unsafe { found(p[2], trigger_tab()) };
     }
     0
 }
