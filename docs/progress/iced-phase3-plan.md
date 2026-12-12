@@ -2125,3 +2125,24 @@ Decided by the owner on 2026-12-10 (recorded by `p3-0`). They override the secti
   step 1557 preserved all 11,049 retained lines of the pre-deletion Linux
   recording. Only 3,478 control rows and one continuation disappeared.
   The frozen comparisons and simulation checks are still running.
+
+- Linux checkpoint `c9575c50f` removes the native list, combo, edit, label,
+  status bar, slider, scrollbar and editor shell implementations. Iced now
+  reads trigger captions and load status from the editor model. Terrain
+  and elevation strokes go to the active editor tab. The WON staging room
+  shows chat history, lets the host pick a user and routes Observe through
+  the lobby slot model. The legacy Windows presentation bridge no longer
+  has exports in the Rust binary. The Rust fixture runs in process.
+  Both release builds linked. The Rust gate passed (7,401 passed, 8 ignored),
+  including workspace Clippy and formatting. Unsafe and extern checks passed.
+  Linux tour passed, AI reached PT 10409 and LAN reached PT 2693 on both
+  machines. Editor replay through step 1557 retained 9,358 lines unchanged.
+  The raw diff against the pre-deletion Linux run contains 5,169 retired
+  control rows and one continuation. The simulation and frozen checks
+  for this build are running.
+  For the prior checkpoint the simulation matched all 106 comparable
+  digests and three effect digests (four cases without a reference). The
+  frozen tour passed 8/8, iced 55/70, WON 32/33. The latter difference was
+  the Linux interface list in the adapter picker. The iced differences
+  were eleven editor views, Game Tools and three Scenario Intro views.
+  Investigation continues without changing the reference frames or limits.
