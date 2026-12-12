@@ -26,7 +26,7 @@ pub mod ctlslots;
 pub mod cutoff;
 pub mod direct;
 pub(crate) mod draw;
-pub mod draw2d;
+mod geometry;
 pub(crate) use ee_base::plat_ui::edit;
 pub(crate) mod edit_draw;
 pub(crate) use ee_base::plat_ui::edit_keys;

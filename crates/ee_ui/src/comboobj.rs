@@ -378,7 +378,7 @@ impl ComboHost for Bridge<'_> {
         self.act(EeUiComboAct::CopyListColours, 0, 0);
     }
     fn set_focus_rect(&mut self, r: UiRect) {
-        crate::draw2d::rhombus_set_rect(self.0.rhombus, r, || {
+        crate::geometry::rhombus_set_rect(self.0.rhombus, r, || {
             self.0.host.op_rect(Op::RhombusSetRect, self.0.rhombus, 0, r)
         });
     }
@@ -469,7 +469,7 @@ impl EeUiCombo {
     ) -> Self {
         let rhombus = host.op(Op::RhombusCreate, 0, 0, 0, 0);
         let mut c = [color[0], color[1], color[2], 0.0];
-        crate::draw2d::rhombus_set_color(rhombus, color, || host.op_f(Op::RhombusSetColor, rhombus, 0, 0, 0, &mut c));
+        crate::geometry::rhombus_set_color(rhombus, color, || host.op_f(Op::RhombusSetColor, rhombus, 0, 0, 0, &mut c));
         let f = ComboFields {
             text_box: (if label != 0 { label } else { edit }) as usize,
             text_box_type,
@@ -628,7 +628,7 @@ impl EeUiCombo {
             }
             C::SetSelectedColor => {
                 let mut c = [fin[0], fin[1], fin[2], 0.0];
-                crate::draw2d::rhombus_set_color(self.rhombus, [fin[0], fin[1], fin[2]], || {
+                crate::geometry::rhombus_set_color(self.rhombus, [fin[0], fin[1], fin[2]], || {
                     self.host.op_f(Op::RhombusSetColor, self.rhombus, 0, 0, 0, &mut c)
                 });
                 // SAFETY: the contract

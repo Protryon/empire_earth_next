@@ -1,6 +1,5 @@
-//! The toolkit's control border as it draws it (`UIControl::DrawBorder`: `ee_ui::draw::border_line`, the lines of
-//! `draw2d`'s border): for each side in turn (top, bottom, left, right) and each of its `thickness` lines, a line of
-//! the side's colour. The sides overlap at the corners, so the later sides win there: a sunken box's top-right and
+//! Control borders follow the original UIControl::DrawBorder order. Each side draws its own colour, from the top
+//! through the bottom, left, then right. Later sides overlap earlier ones. A sunken box's top-right and
 //! bottom-left corners are cut on the diagonal (measured on the editor's closed combo box at 1024 x 768: the top
 //! rows dark to x 773 and 772 of a box ending at 774, the bottom-left column dark at y 148 for one pixel), which a
 //! frame of four bars does not draw.
