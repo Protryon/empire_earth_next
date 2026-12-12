@@ -351,37 +351,59 @@ fn saved_names_select_without_submitting_and_outside_click_only_dismisses() {
     assert_eq!(s.login_form().username, "Bob");
     s.update(Message::LoginPasswordChanged("draft".into()));
     s.update(Message::ToggleRememberPassword);
-    assert_eq!(click_key(&s, SIZE_1024, "won_login_names"), [Message::OpenLoginNames]);
-    s.update(Message::OpenLoginNames);
+    assert_eq!(click_key(&s, SIZE_1024, "won_login_names"), [Message::OpenLoginNames(NameField::Login)]);
+    s.update(Message::OpenLoginNames(NameField::Login));
     assert_eq!(click_key(&s, SIZE_1024, "won_login_overview"), [Message::DismissLoginNames]);
     s.update(Message::DismissLoginNames);
     assert_eq!(s.login_form().password, "draft");
     assert!(s.login_form().remember_password);
 
-    s.update(Message::OpenLoginNames);
+    s.update(Message::OpenLoginNames(NameField::Login));
     s.refresh_snapshot(snapshot.clone());
     crate::iced_ui::golden::assert_layout_at_800x600_and_1920x1080("Login names", |size| s.view(size));
-    let choose = Message::ChooseLoginName("Anna".into());
+    let choose = Message::ChooseLoginName(NameField::Login, "Anna".into());
     assert_eq!(click_key(&s, SIZE_800, "won_login_name_0"), [choose.clone()]);
     assert!(s.update(choose).is_empty());
-    assert!(!s.login_names_open);
+    assert!(s.login_names_open.is_none());
     s.refresh_snapshot(snapshot.clone());
     assert_eq!(s.login_form(), &LoginForm { username: "Anna".into(), ..Default::default() });
 
-    s.update(Message::OpenLoginNames);
+    s.update(Message::OpenLoginNames(NameField::Login));
     snapshot.login_names.names.pop();
     s.refresh_snapshot(snapshot);
-    s.update(Message::ChooseLoginName("Charlie".into()));
+    s.update(Message::ChooseLoginName(NameField::Login, "Charlie".into()));
     assert_eq!(s.login_form().username, "Anna");
-    s.update(Message::OpenLoginNames);
+    s.update(Message::OpenLoginNames(NameField::Login));
     receive_terms(&mut s);
-    s.update(Message::ChooseLoginName("Bob".into()));
-    assert!(!s.login_names_open);
+    s.update(Message::ChooseLoginName(NameField::Login, "Bob".into()));
+    assert!(s.login_names_open.is_none());
     assert_eq!(s.login_form().username, "Anna");
 
     s.set_snapshot(sample_login_snapshot());
-    s.update(Message::OpenLoginNames);
-    assert!(!s.login_names_open);
+    s.update(Message::OpenLoginNames(NameField::Login));
+    assert!(s.login_names_open.is_none());
+}
+
+#[test]
+fn password_help_name_picker_keeps_the_login_draft_and_never_submits() {
+    let mut snapshot = sample_login_snapshot();
+    snapshot.login_names.names = vec!["Anna".into(), "Bob".into()];
+    let mut s = WonRootScreen::new(Assets::synthetic(), snapshot);
+    let draft = s.login_form().clone();
+    s.update(Message::OpenAccountHelp(AccountHelp::Password));
+    let open = Message::OpenLoginNames(NameField::Recovery);
+    assert_eq!(click_key(&s, SIZE_1024, "won_recovery_names"), [open.clone()]);
+    assert!(s.update(open.clone()).is_empty());
+    let choose = Message::ChooseLoginName(NameField::Recovery, "Bob".into());
+    assert_eq!(click_key(&s, SIZE_1024, "won_login_name_1"), [choose.clone()]);
+    assert!(s.update(choose.clone()).is_empty());
+    assert_eq!(s.help_input, "Bob");
+    assert_eq!(s.login_form(), &draft);
+    s.update(Message::OpenAccountHelp(AccountHelp::Username));
+    s.update(open);
+    assert!(s.login_names_open.is_none());
+    s.update(choose);
+    assert!(s.help_input.is_empty());
 }
 
 #[test]

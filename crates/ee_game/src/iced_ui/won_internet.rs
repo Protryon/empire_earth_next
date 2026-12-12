@@ -29,6 +29,7 @@ use ee_won_lobby::lanview::{InternetFriend, InternetFriendAction};
 use iced_core::{alignment, Border, Color, Font, Length, Size};
 use iced_widget::{button, column, container, image, row, scrollable, text, text_input, Space, Stack};
 use std::sync::Arc;
+pub use usernames::NameField;
 
 use super::theme::{self, DESIGN};
 use super::toolkit_text::FontCache;
@@ -1209,9 +1210,9 @@ pub enum Message {
     BackToMainMenu,
     EnterInternetMode,
     // Login view
-    OpenLoginNames,
+    OpenLoginNames(NameField),
     DismissLoginNames,
-    ChooseLoginName(String),
+    ChooseLoginName(NameField, String),
     LoginUsernameChanged(String),
     LoginPasswordChanged(String),
     ToggleRememberPassword,
@@ -1342,7 +1343,7 @@ pub struct WonRootScreen {
     assets: Assets,
     snapshot: WonInternetSnapshot,
     login_form: LoginForm,
-    login_names_open: bool,
+    login_names_open: Option<NameField>,
     help_input: String,
     quick_play_skill: QuickPlaySkill,
     reader: documents::Reader,
@@ -1479,7 +1480,7 @@ impl WonRootScreen {
             options: options::Form::for_session(&snapshot),
             snapshot,
             login_form,
-            login_names_open: false,
+            login_names_open: None,
             help_input: String::new(),
             quick_play_skill: QuickPlaySkill::default(),
             create_account_form: CreateAccountForm::default(),
@@ -1505,7 +1506,7 @@ impl WonRootScreen {
         self.user_menu = None;
         self.help_input.clear();
         self.login_form = LoginForm::for_session(&snapshot);
-        self.login_names_open = false;
+        self.login_names_open = None;
         self.quick_play_skill = QuickPlaySkill::default();
         self.reader = documents::Reader::for_session(&snapshot);
         self.options = options::Form::for_session(&snapshot);
@@ -1528,7 +1529,7 @@ impl WonRootScreen {
             || snapshot.connection_status == ConnectionStatus::Disconnected
             || snapshot.login_names.names.is_empty()
         {
-            self.login_names_open = false;
+            self.login_names_open = None;
         }
         if snapshot.sub_view != self.snapshot.sub_view {
             self.credits_started = std::time::Instant::now();
@@ -1682,24 +1683,29 @@ impl WonRootScreen {
         if !matches!(msg, Message::GameInfo(_)) {
             self.game_menu.close();
         }
-        let was_open = std::mem::take(&mut self.login_names_open);
+        let open = self.login_names_open.take();
         match msg {
-            Message::OpenLoginNames => {
-                self.login_names_open = self.can_pick_login_name();
+            Message::OpenLoginNames(field) => {
+                self.login_names_open = self.can_pick_login_name(field).then_some(field);
                 Vec::new()
             }
             Message::DismissLoginNames => Vec::new(),
-            Message::ChooseLoginName(name) => {
-                if was_open
-                    && self.can_pick_login_name()
+            Message::ChooseLoginName(field, name) => {
+                if open == Some(field)
+                    && self.can_pick_login_name(field)
                     && self.snapshot.login_names.names.contains(&name)
-                    && name != self.login_form.username
                 {
-                    self.login_form = LoginForm { username: name, ..Default::default() };
+                    match field {
+                        NameField::Recovery => self.help_input = name,
+                        NameField::Login if name != self.login_form.username => {
+                            self.login_form = LoginForm { username: name, ..Default::default() };
+                        }
+                        NameField::Login => {}
+                    }
                 }
                 Vec::new()
             }
-            Message::SubmitLogin if was_open => Vec::new(),
+            Message::SubmitLogin | Message::SubmitHelp(_) if open.is_some() => Vec::new(),
             Message::Settings(edit) => self.edit_options(edit),
             Message::OpenBrowser(page) => {
                 self.open_document(page);
@@ -2248,8 +2254,8 @@ impl WonRootScreen {
                 WonSubView::Credits => self.login_view().push_credits_layers(&mut layers, size, sx, sy),
                 WonSubView::Root | WonSubView::InternetLobby => {}
             }
-            if self.login_names_open && self.can_pick_login_name() {
-                self.push_login_names(&mut layers, size, sx, sy);
+            if let Some(field) = self.login_names_open.filter(|&f| self.can_pick_login_name(f)) {
+                self.push_login_names(&mut layers, size, sx, sy, field);
             }
             return Stack::with_children(layers).width(Length::Fill).height(Length::Fill).into();
         }
@@ -2653,18 +2659,7 @@ impl<'a> WonLoginView<'a> {
                 SunkenFrame3D { thickness: 2.0, fill: Some(Color::BLACK) },
             ));
             layers.push(place_design([252.0, 228.0, 461.0, 247.0], size, user_probed));
-            let arrow = image(won.combo_button.baked_18x21[0].clone())
-                .width(Length::Fill)
-                .height(Length::Fill)
-                .filter_method(iced_core::image::FilterMethod::Nearest)
-                .content_fit(iced_core::ContentFit::Fill);
-            let arrow = if s.can_pick_login_name() {
-                let open =
-                    button(arrow).padding(0).style(|_, _| button::Style::default()).on_press(Message::OpenLoginNames);
-                maybe_probe("won_login_names", t.username.clone(), open.into())
-            } else {
-                arrow.into()
-            };
+            let arrow = s.login_names_arrow(NameField::Login);
             layers.push(place_design([463.0, 227.0, 481.0, 248.0], size, arrow));
             layers.push(place_design(
                 [167.0, 259.0, 248.0, 281.0],
@@ -2860,13 +2855,18 @@ impl<'a> WonLoginView<'a> {
             .font(theme::sans(iced_core::font::Weight::Normal))
             .padding([2.0 * sy, 5.0 * sx])
             .style(transparent_input_style);
-        let rect = [542., 392., 847., 419.];
+        let picker = kind == AccountHelp::Password && s.can_pick_login_name(NameField::Recovery);
+        let end = if picker { 829. } else { 847. };
+        let rect = [542., 392., end, 419.];
         layers.push(place_design(rect, size, SunkenFrame3D { thickness: 2.0, fill: Some(Color::BLACK) }));
         layers.push(place_design(
-            [544., 394., 845., 417.],
+            [544., 394., end - 2., 417.],
             size,
             ProbeWrap::new("won_account_help_input", String::new(), input),
         ));
+        if picker {
+            layers.push(place_design([829., 395., 847., 416.], size, s.login_names_arrow(NameField::Recovery)));
+        }
         let button = s
             .option_button(submit.as_str(), sx, sy)
             .translucent(true)
