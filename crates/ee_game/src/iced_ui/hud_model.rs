@@ -11,6 +11,7 @@
 use std::collections::BTreeMap;
 
 use super::hud::{CommandFace, PortraitFace, StatusBarDetail, UnitIconBarSnapshot};
+use crate::screens::status_button::CommandTarget;
 use crate::screens::uit_direct::HudStatusButtonState;
 
 /// The status box's bars, icons and colours, cleared on a selection change.
@@ -34,6 +35,8 @@ pub(crate) struct HudModel {
     /// Line zero by form slot. A missing entry still belongs to the toolkit. An empty line is an explicit clear.
     labels: BTreeMap<u32, String>,
     commands: BTreeMap<u32, CommandFace>,
+    targets: BTreeMap<u32, CommandTarget>,
+    command_refusals: BTreeMap<u32, u32>,
     /// Occupancy as of the latest refresh, hotkey or HUD click.
     pub(crate) saved_groups: [bool; super::hud::CTL_CONTROL_GROUP_COUNT],
     pub(crate) portrait: PortraitFace,
@@ -142,7 +145,12 @@ pub(crate) fn record_command(state: HudStatusButtonState) {
 
 /// ShowCommands releases the old buttons before binding the selection's commands.
 pub(crate) fn clear_commands() {
-    super::mailbox::mailbox(|m| m.hud.commands.clear());
+    super::mailbox::mailbox(|m| m.hud.clear_commands());
+}
+
+/// Bind on ShowCommands, before the first CopyData. A copied icon alone cannot identify its action.
+pub(crate) fn bind_command(slot: u32, target: CommandTarget) {
+    super::mailbox::mailbox(|m| m.hud.bind_command(slot, target));
 }
 
 /// The main group can change a shown count between CopyData calls.
@@ -151,6 +159,25 @@ pub(crate) fn record_queue_count(slot: u32, count: i32) {
 }
 
 impl HudModel {
+    fn clear_commands(&mut self) {
+        self.commands.clear();
+        self.targets.clear();
+    }
+
+    fn bind_command(&mut self, slot: u32, target: CommandTarget) {
+        if let Some(slot) = command_slot(super::hud::FORM_MAIN_GAME, slot) {
+            self.targets.insert(slot, target);
+        }
+    }
+
+    pub(crate) fn command_input(&self, slot: u32) -> Option<(CommandTarget, u32)> {
+        Some((*self.targets.get(&slot)?, self.command_refusals.get(&slot).copied().unwrap_or_default()))
+    }
+
+    pub(crate) fn command_refused(&mut self, slot: u32, time: u32) {
+        self.command_refusals.insert(slot, time);
+    }
+
     fn set_command(&mut self, state: HudStatusButtonState) {
         if let Some(slot) = state.hud_slot {
             self.commands.insert(slot, state.into());
