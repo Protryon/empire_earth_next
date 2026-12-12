@@ -1111,7 +1111,6 @@ const STAGE_OP_TEXTURE: u32 = 1;
 const STAGE_OP_MODULATE: u32 = 2;
 const MIP_FILTER_POINT: u32 = 1;
 const ADDRESSING_CLAMP: u32 = 0;
-const ADDRESSING_WRAP: u32 = 2;
 
 fn texture(t: usize) -> *mut EeGeTexture {
     // SAFETY: a GETexture* or NULL (the C++ asserts the layout)
@@ -1142,9 +1141,6 @@ pub(crate) fn texture_mag_filter(t: usize, mode: u32) {
 pub(crate) fn texture_mip_point(t: usize) {
     stage(t, Stage::MipFilterMode, MIP_FILTER_POINT);
 }
-pub(crate) fn texture_wrap(t: usize) {
-    stage(t, Stage::TextureAddressingMode, ADDRESSING_WRAP);
-}
 pub(crate) fn texture_clamp(t: usize) {
     stage(t, Stage::TextureAddressingMode, ADDRESSING_CLAMP);
 }
@@ -1174,9 +1170,6 @@ pub(crate) fn texture_size(t: usize, height: bool) -> u32 {
 }
 pub(crate) fn mm_texture_width(t: usize) -> u32 {
     texture_size(t, false) as u32
-}
-pub(crate) fn mm_texture_height(t: usize) -> u32 {
-    texture_size(t, true) as u32
 }
 pub(crate) fn sbt_texture_width(t: usize) -> f32 {
     texture_size(t, false) as f32
@@ -1266,19 +1259,6 @@ pub(crate) fn ref_reference(object: usize) {
 pub(crate) fn ref_release(object: usize) {
     // SAFETY: a live counted object the caller holds a reference to
     unsafe { cppobj::release(object) }
-}
-/// `EEScratch<T*>(slot)->Dereference()` (the message box's cell and image surfaces).
-fn scratch_release(slot: EeScreensScratch) {
-    ref_release(scratch::<usize>(slot))
-}
-/// The mini map's bitmap `i` (map, world, flare) released.
-pub(crate) fn mm_bitmap_dereference(i: u32) {
-    const SLOTS: [EeScreensScratch; 3] = [
-        EeScreensScratch::kScratchMapBitmap,
-        EeScreensScratch::kScratchWorldBitmap,
-        EeScreensScratch::kScratchFlareBitmap,
-    ];
-    scratch_release(SLOTS[i as usize])
 }
 /// The status box icon's bitmap released.
 pub(crate) fn sb_bitmap_dereference(icon: i64) {
@@ -1603,30 +1583,6 @@ mod round13 {
     }
     pub(crate) fn um_parent_set(left: f32, top: f32, right: f32, bottom: f32) {
         *scratch_mut::<GeRectangle>(EeScreensScratch::kScratchUMParent) = GeRectangle { left, top, right, bottom };
-    }
-    /// `GETextureDescription{1, 0, gTexturePixelDepth, 0, false, false, true, true}`.
-    fn plain_texture_description() -> ee_render::ge::texobj::EeGeTextureDescription {
-        // SAFETY: the reference global's settings member
-        let depth = unsafe { *(crate::gamecpp::global_objects::gTexturePixelDepth.0 as *const u32) };
-        ee_render::ge::texobj::EeGeTextureDescription {
-            surface_volatility: 1,
-            pixel_depth: depth,
-            has_alpha: true,
-            create_mipmaps: true,
-            ..Default::default()
-        }
-    }
-    fn with_texture_description_slot<R>(
-        slot: EeScreensScratch,
-        f: impl FnOnce(&mut ee_render::ge::texobj::EeGeTextureDescription) -> R,
-    ) -> R {
-        f(scratch_mut(slot))
-    }
-    pub(crate) fn mm_set_description() {
-        with_texture_description_slot(EeScreensScratch::kScratchMMDescription, |d| *d = plain_texture_description());
-    }
-    pub(crate) fn mm_description() -> usize {
-        with_texture_description_slot(EeScreensScratch::kScratchMMDescription, |d| d as *mut _ as usize)
     }
 
     // ---- the keys, the settings, the window and the tables' plain reads (LLE/UI round 13)

@@ -1054,9 +1054,21 @@ pub struct MinimapSnapshot {
     /// Four line segments `[x0, y0, x1, y1]` in normalized `[0..1]` minimap coordinates.
     pub camera_lines: [[f32; 4]; 4],
     pub show_camera_lines: bool,
+    /// The current ping is independent of the cached terrain and units texture.
+    pub flare: Option<ee_iced::hud_widgets::MinimapFlare>,
 }
 
 impl MinimapSnapshot {
+    /// GPU textures arrive on a separate channel. Keep the previous image and camera
+    /// while still advancing or clearing the UI ping on every editor update.
+    pub(super) fn refresh(&mut self, next: Self) {
+        if next.source.to_handle().is_some() || next.source.gpu_view().is_some() {
+            *self = next;
+        } else {
+            self.flare = next.flare;
+        }
+    }
+
     /// Builds a zero-readback minimap snapshot directly from `Renderer::minimap()`'s persistent `wgpu::TextureView`.
     /// When `gpu_composited_lines` is `true`, the GPU shader already drew the camera trapezoid into the texture, so
     /// CPU line drawing is disabled to avoid double-drawing.
@@ -1070,6 +1082,7 @@ impl MinimapSnapshot {
             source: MinimapSource::GpuView { view: Arc::new(view), revision },
             camera_lines,
             show_camera_lines: !gpu_composited_lines,
+            flare: None,
         }
     }
 
@@ -1088,6 +1101,7 @@ impl MinimapSnapshot {
             source: MinimapSource::GpuTexture(image::Handle::from_rgba(width, height, rgba)),
             camera_lines,
             show_camera_lines: !gpu_composited_lines,
+            flare: None,
         }
     }
 }
@@ -2128,6 +2142,7 @@ impl HudScreen {
                     let active_mm = self.active_minimap();
                     let handle = active_mm.source.to_handle();
                     let mut mm = HudMinimap::new(handle, active_mm.camera_lines, active_mm.show_camera_lines)
+                        .flare(self.snapshot.minimap.flare.clone())
                         .on_event(Message::Minimap);
                     if let Some((view, revision)) = active_mm.source.gpu_view() {
                         mm = mm.gpu_texture(view.clone(), revision);

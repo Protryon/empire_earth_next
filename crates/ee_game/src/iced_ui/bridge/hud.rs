@@ -127,21 +127,19 @@ impl hud::HudHost for LiveHudHost<'_> {
 
 #[cfg(not(test))]
 pub(super) fn live_minimap((fw, fh): (f32, f32), rect_w: f32, rect_h: f32) -> hud::MinimapSnapshot {
+    let (w, h) = (fw.round().max(1.0) as u32, fh.round().max(1.0) as u32);
+    let flare = super::super::minimap_flare::current(w, h, rect_w, rect_h);
     // When the wgpu renderer is active, the graphics thread feeds the zero-readback GPU minimap view once per
     // frame (`rts::frame::poll_gpu_minimap`), so skip redundant CPU compositing on the UI thread.
     if crate::rts::frame::is_wgpu_engine() {
-        return hud::MinimapSnapshot::default();
+        return hud::MinimapSnapshot { flare, ..Default::default() };
     }
-    match crate::screens::mm_direct::minimap_snapshot(
-        fw.round().max(1.0) as u32,
-        fh.round().max(1.0) as u32,
-        rect_w,
-        rect_h,
-    ) {
+    match crate::screens::mm_direct::minimap_snapshot(w, h, rect_w, rect_h) {
         Some((width, height, pixels, camera_lines)) => hud::MinimapSnapshot {
             source: hud::MinimapSource::CpuPixels { width, height, pixels },
             camera_lines,
             show_camera_lines: true,
+            flare,
         },
         None => hud::MinimapSnapshot::default(),
     }
