@@ -42,7 +42,8 @@ pub struct EeScreensSeTrigger(Trigger);
 /// `index` points at the form's next control index.
 pub unsafe fn ee_screens_setr_new(form: *mut c_void, index: *mut u32) -> *mut EeScreensSeTrigger {
     let mut next = unsafe { *index };
-    let t = Trigger::new(&mut Host, form as usize, &mut next);
+    let model = crate::screens::editor_form_ffi::building_model(form as usize);
+    let t = Trigger::new(&mut Host, form as usize, &mut next, model);
     unsafe { *index = next };
     Box::into_raw(Box::new(EeScreensSeTrigger(t)))
 }
@@ -75,8 +76,8 @@ pub unsafe fn ee_screens_setr_call(screen: *const EeScreensSeTrigger, what: u32,
         EE_SCREENS_SETR_ACTIVATE => t.activate(h),
         EE_SCREENS_SETR_STORE => t.store(h, selection),
         EE_SCREENS_SETR_LOAD => t.load(h, selection),
-        EE_SCREENS_SETR_HIDE => t.hide(h),
-        EE_SCREENS_SETR_SHOW => t.show(h),
+        EE_SCREENS_SETR_HIDE => t.show_options(false),
+        EE_SCREENS_SETR_SHOW => t.show_options(true),
         EE_SCREENS_SETR_CHANGE_OPERATOR => t.change_operator(h, selection, a),
         EE_SCREENS_SETR_REMOVE_ENTRY => t.remove_entry(h, selection, a),
         EE_SCREENS_SETR_STEP => t.step(h, selection, a),

@@ -528,6 +528,23 @@ pub fn step(w: &[String]) -> Step {
         // the UI while checked: EESEEHideUI posts the check state as EESEEChangeViewport's flag, which calls
         // SetGameView(view, flag == false), so checked -> GetIsUIHidden() false (the original's 0x5af4c1, 0x5af55a)
         "check" => Box::new(|_: &mut Vec<String>| {
+            #[cfg(not(test))]
+            {
+                use crate::screens::editor_trigger::TriggerFlag;
+                // Legacy scripts use either the logical form index or the scenario control ID.
+                let flag = match (w1, strtoul_0(w1)) {
+                    ("%146", _) | (_, 0x9e0) => Some(TriggerFlag::On),
+                    ("%147", _) | (_, 0x9e1) => Some(TriggerFlag::Timer),
+                    ("%149", _) | (_, 0x9e3) => Some(TriggerFlag::Looping),
+                    ("%150", _) | (_, 0x9e8) => Some(TriggerFlag::Cinematic),
+                    _ => None,
+                };
+                if let Some(flag) = flag {
+                    let checked = l(2) != 0;
+                    crate::screens::editor_form_ffi::change_trigger_options(|options| *options.flag(flag) = checked);
+                    return;
+                }
+            }
             h(O::CheckSetChecked, x::editor_control(w1), &[(l(2) != 0) as i64]);
         }),
         "view" => Box::new(|out: &mut Vec<String>| {
@@ -891,6 +908,11 @@ pub fn step(w: &[String]) -> Step {
             // edit ID TEXT: an editor edit box's text set ("-" for none)
             let w2 = w.get(2).map_or("", |s| s.as_str());
             let text = if w2 == "-" { "" } else { w2 };
+            #[cfg(not(test))]
+            if w1 == "%148" || strtoul_0(w1) == 0x9e2 {
+                crate::screens::editor_form_ffi::change_trigger_options(|options| options.duration = text.into());
+                return;
+            }
             #[cfg(not(test))]
             if matches!(strtoul_0(w1), 0x7db | 0x963) {
                 crate::screens::editor_form_ffi::set_trigger_text(strtoul_0(w1) == 0x963, text.as_bytes());
