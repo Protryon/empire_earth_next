@@ -361,8 +361,7 @@ pub fn ee_screens_seia_answer(p: *mut c_void, import_text: bool) {
     }
 }
 
-/// The buttons' events' `ProcessEvent(form)` (the `EESEERust` kinds `EE_SCREENS_SEE_TEXT_*`): the export (`import`
-/// false) or the import.
+/// Run the editor model’s selected localization action.
 pub fn ee_screens_seia_event(form: *mut c_void, import_text: bool) -> i32 {
     (if import_text { import_event(&mut host(), form as usize) } else { export_event(&mut host(), form as usize) })
         as i32

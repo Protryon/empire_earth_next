@@ -6,7 +6,6 @@
 
 use core::ffi::c_void;
 
-use ee_base::ustring::{ee_uwstring_assign, EeUWideStringObj};
 use ee_ui::comboobj::EeUiComboCall;
 use ee_ui::controlobj::EeUiControlCall;
 use ee_ui::direct::{self, Cpp};
@@ -102,19 +101,6 @@ unsafe fn record(op: u32, p: [usize; 3]) -> Option<i32> {
             EE_SCREENS_SEETX_GRAPHIC_NAME => graphic().mNameStringId as i32,
             _ => return None,
         })
-    }
-}
-
-/// `s = UWideString(text)`: the text up to a NUL made a string, then assigned (`operator=(const UWideString&)`).
-///
-/// # Safety
-/// `s` is a live string.
-pub(crate) unsafe fn wide_set(s: &mut EeUWideStringObj, text: &[u8]) {
-    let mut t = EeUWideStringObj::from_bytes(text);
-    // SAFETY: both live; the temporary freed once
-    unsafe {
-        ee_uwstring_assign(s.rec, t.rec);
-        t.free();
     }
 }
 

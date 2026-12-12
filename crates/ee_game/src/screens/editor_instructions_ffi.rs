@@ -103,3 +103,23 @@ pub(crate) fn submit(form: usize, id: u32) {
 pub(crate) fn localization_event(form: ee_ui::direct::Cpp, import: bool) {
     super::editor_selt_ffi::ee_screens_seia_event(form.cast(), import);
 }
+
+/// Hover delays start once on entering either button, even with repeated mouse motion.
+pub(crate) fn hover(form: usize, x: i32, y: i32) {
+    let mut changed = None;
+    super::editor_form_ffi::update_model(form, |m| {
+        let hit = if m.current_tab == super::editor_groups::TAB_INSTRUCTIONS as usize {
+            super::editor_instructions::help_at(x, y)
+        } else {
+            None
+        };
+        if m.instructions_hover != hit {
+            m.instructions_hover = hit;
+            changed = Some(hit);
+        }
+    });
+    if let Some(hit) = changed {
+        let text = hit.and_then(super::hud_direct::resource_string).unwrap_or_default();
+        super::editor_form_ffi::record_help(text, 600);
+    }
+}

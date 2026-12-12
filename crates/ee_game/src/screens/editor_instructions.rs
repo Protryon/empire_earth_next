@@ -85,9 +85,24 @@ impl Instructions {
     }
 }
 
+pub(crate) fn help_at(x: i32, y: i32) -> Option<i64> {
+    match (x, y) {
+        (20..170, 494..514) => Some(11001),
+        (20..170, 516..536) => Some(11002),
+        _ => None,
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn localized_action_help_respects_the_gap_between_buttons() {
+        assert_eq!(help_at(40, 510), Some(11001));
+        assert_eq!(help_at(40, 515), None);
+        assert_eq!(help_at(40, 520), Some(11002));
+    }
 
     #[test]
     fn media_refresh_preserves_missing_and_mixed_case_references() {

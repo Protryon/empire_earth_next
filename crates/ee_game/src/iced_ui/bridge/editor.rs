@@ -860,6 +860,7 @@ pub(crate) fn dispatch_editor_subscreens_action(form: Cpp, action: editor_subscr
         editor_subscreens::Action::PointerAt { x, y } => {
             pointer_at(form, x, y);
             crate::screens::editor_form_ffi::hover_diplomacy(form as usize, x, y);
+            crate::screens::editor_instructions_ffi::hover(form as usize, x, y);
         }
         editor_subscreens::Action::ToggleDiplomacy(control) => {
             crate::screens::editor_form_ffi::toggle_diplomacy(form as usize, control);
