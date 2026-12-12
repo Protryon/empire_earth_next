@@ -64,7 +64,25 @@ const MESSAGE_ADD_AND_REMOVE_UNITS: i64 = 0x50;
 const MESSAGE_ALWAYS_ADD_UNIT_TO_SELECTED_GROUP: i64 = 0x76;
 // the trigger tab's members (editor_tscreen_ffi.rs EE_SCREENS_SETS_*)
 const SETS_ALPHA_SORT: u32 = 1;
+const SETS_SELECT_ENTRY: u32 = 2;
 const SETS_CHOOSE_ENTRY: u32 = 30;
+
+/// The former trigger tab radios occupied logical indices 98..=102.
+fn trigger_radio(word: &str) -> Option<u32> {
+    use crate::screens::editor_tscreen::EE_SCREENS_SETS_TAB_FIRST;
+    let page = match word.strip_prefix('%') {
+        Some(index) => strtoul_0(index).checked_sub(98)?,
+        None => strtoul_0(word).checked_sub(EE_SCREENS_SETS_TAB_FIRST)?,
+    };
+    (page < 5).then_some(page)
+}
+
+/// Scripted list selection clamps the requested index before calling SelectEntry, even
+/// when that leaves the selection unchanged. A stale iced click is handled separately.
+fn scripted_trigger_row(requested: u32, count: usize) -> Option<u32> {
+    Some(requested.min(count.checked_sub(1)? as u32))
+}
+
 const SETS_DEC_PRIORITY: u32 = 5;
 const SETS_DELETE_ENTRY: u32 = 6;
 const SETS_DUPLICATE_ENTRY: u32 = 7;
@@ -697,6 +715,17 @@ pub fn step(w: &[String]) -> Step {
         "effectstate" => Box::new(|out: &mut Vec<String>| d::effect_state(out)),
         "ui" => Box::new(|out: &mut Vec<String>| d::controls_digest(w1 == "c", out)),
         "combo" | "slider" | "radio" => Box::new(|_: &mut Vec<String>| {
+            if c == "radio" {
+                if let Some(page) = trigger_radio(w1) {
+                    if x::editor_snapshot().trigger_screen != Some(page as usize) {
+                        x::trigger_call(
+                            SETS_SHOW_TAB,
+                            crate::screens::editor_tscreen::EE_SCREENS_SETS_TAB_FIRST + page,
+                        );
+                    }
+                    return;
+                }
+            }
             // The retired area combo now selects the model mode directly, just as the iced dropdown does.
             if c == "combo" && strtoul_0(w1) == 0x898 {
                 let mode = l(2) as u32;
@@ -917,7 +946,13 @@ pub fn step(w: &[String]) -> Step {
         "tscreen" => Box::new(|_: &mut Vec<String>| {
             // tscreen select N|new|dup|delete|up|down|sort|name: the trigger tab's list buttons
             match w1 {
-                "select" => x::trigger_call(SETS_CHOOSE_ENTRY, l(2) as u32),
+                "select" => {
+                    let count = x::editor_snapshot().trigger_entries.names.len();
+                    match scripted_trigger_row(l(2) as u32, count) {
+                        Some(row) => x::trigger_call(SETS_CHOOSE_ENTRY, row),
+                        None => x::trigger_call(SETS_SELECT_ENTRY, 0),
+                    }
+                }
                 "new" => x::trigger_call(SETS_NEW_ENTRY, 0),
                 "dup" => x::trigger_call(SETS_DUPLICATE_ENTRY, 0),
                 "delete" => x::trigger_call(SETS_DELETE_ENTRY, 0),
@@ -1098,6 +1133,21 @@ pub fn g_text(v: f32) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn scripted_trigger_page_and_list_selection_match_the_retired_controls() {
+        for page in 0..5 {
+            assert_eq!(trigger_radio(&format!("%{}", 98 + page)), Some(page));
+            assert_eq!(trigger_radio(&format!("{:#x}", 0x7d0 + page)), Some(page));
+        }
+        for word in ["%97", "%103", "0x7cf", "0x7d5"] {
+            assert_eq!(trigger_radio(word), None);
+        }
+        assert_eq!(scripted_trigger_row(9, 1), Some(0));
+        assert_eq!(scripted_trigger_row(9, 3), Some(2));
+        assert_eq!(scripted_trigger_row(1, 3), Some(1));
+        assert_eq!(scripted_trigger_row(0, 0), None);
+    }
 
     #[test]
     fn sscanf_two_longs() {
