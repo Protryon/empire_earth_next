@@ -16,7 +16,7 @@
 use core::ffi::{c_char, c_void};
 use core::ptr::{addr_of, addr_of_mut, read_volatile, write_volatile};
 
-use crate::rts::{EeCxxGeRasterizer, EeCxxGeSurface, EeCxxRtsMouse, EeCxxTsEvent, EeCxxTsThread, EeCxxUiManager};
+use crate::rts::{EeCxxGeRasterizer, EeCxxGeSurface, EeCxxRtsMouse, EeCxxTsEvent, EeCxxTsThread};
 
 /// The graphics thread object's members (`ee/EEGraphics.h`: RTSGraphics' then EEGraphics' own), in the class's order:
 /// the class's only base.
@@ -57,7 +57,6 @@ pub struct EeRtsGraphicsFields {
     /// the screen's secondary surface
     pub mSurface: *mut EeCxxGeSurface,
     pub mU38: *mut EeCxxGeSurface,
-    pub mUIManager: *mut EeCxxUiManager,
     /// Reserved legacy frame pointer. No surface is allocated.
     pub mLobbyFrame: *mut EeCxxGeSurface,
     /// the render objects' kinds in draw order ([`super::render_objects`]; were a `std::vector<RTSRenderObject*>`,
@@ -80,8 +79,6 @@ ee_base::cpp_shims! {
     fn set_u38(graphics: usize, surface: usize) = rust::set_u38;
     fn mouse(graphics: usize) -> usize = rust::mouse;
     fn set_mouse(graphics: usize, mouse: usize) = rust::set_mouse;
-    fn ui_manager(graphics: usize) -> usize = rust::ui_manager;
-    fn set_ui_manager(graphics: usize, manager: usize) = rust::set_ui_manager;
     fn thread_name() -> *const c_char = crate::rts::ge_direct::graphics_thread_name;
     fn handle_message(graphics: usize, message: u32, first: usize, second: usize) = rust::game_handle_message;
     fn render(graphics: usize, draw_mouse: bool, show_scene: bool) = rust::render;
@@ -221,12 +218,6 @@ mod rust {
     pub fn set_mouse(graphics: usize, mouse: usize) {
         g(graphics).mMouse = core::ptr::with_exposed_provenance_mut(mouse);
     }
-    pub fn ui_manager(graphics: usize) -> usize {
-        g(graphics).mUIManager as usize
-    }
-    pub fn set_ui_manager(graphics: usize, manager: usize) {
-        g(graphics).mUIManager = core::ptr::with_exposed_provenance_mut(manager);
-    }
 }
 
 const OK: i32 = 0;
@@ -273,7 +264,6 @@ pub fn construct<C: GraphicsCpp, P: GraphicsPlat>(
     rasterizer: usize,
     screen: u32,
     mouse: usize,
-    ui_manager: usize,
     full_screen: bool,
     priority: i32,
 ) {
@@ -291,7 +281,6 @@ pub fn construct<C: GraphicsCpp, P: GraphicsPlat>(
     let surface = c.raster_secondary(rasterizer, screen);
     c.set_surface_field(graphics, surface);
     c.set_mouse(graphics, mouse);
-    c.set_ui_manager(graphics, ui_manager);
     f.mScreen = screen;
     f.mL50 = 0;
     f.mB54 = false;
@@ -439,10 +428,9 @@ pub fn handle_message<C: GraphicsCpp>(c: &mut C, graphics: usize, message: u32, 
             c.set_rasterizer(graphics, first);
             f.mScreen = second as u32;
         }
-        0x409 => c.set_ui_manager(graphics, first),
         0x408 => {
             f.mB54 = on;
-            if !f.mB54 && c.ui_manager(graphics) != 0 {
+            if !f.mB54 {
                 c.ui_redraw_all();
             }
         }
@@ -695,11 +683,10 @@ pub fn construct_direct(
     rasterizer: usize,
     screen: u32,
     mouse: usize,
-    ui_manager: usize,
     full_screen: bool,
     priority: i32,
 ) {
-    construct(&mut Ffi, &mut Plat, graphics, rasterizer, screen, mouse, ui_manager, full_screen, priority);
+    construct(&mut Ffi, &mut Plat, graphics, rasterizer, screen, mouse, full_screen, priority);
     crate::gamecpp::render_to::ee_gamecpp_gfx_construct(graphics as *mut c_void);
 }
 
@@ -811,7 +798,6 @@ mod tests {
             mMouse: core::ptr::null_mut(),
             mSurface: core::ptr::null_mut(),
             mU38: core::ptr::null_mut(),
-            mUIManager: core::ptr::null_mut(),
             mLobbyFrame: core::ptr::null_mut(),
             mRenderObjects: [0; 16],
             mRenderObjectCount: 0,
@@ -860,10 +846,10 @@ mod tests {
     fn messages_set_the_flags_and_call_the_rasterizer() {
         let mut f = record();
         let mut c = fake(&mut f);
-        c.answer("ui_manager", &[0x60]);
         handle_message(&mut c, 1, 0x403, 0, 0);
         handle_message(&mut c, 1, 0x40e, 7, 0);
         handle_message(&mut c, 1, 0x407, 0x71, 5);
+        handle_message(&mut c, 1, 0x408, 1, 0);
         handle_message(&mut c, 1, 0x408, 0, 0);
         handle_message(&mut c, 1, 0x401, 0, 0);
         assert!(!f.mIsPaused);
@@ -873,7 +859,7 @@ mod tests {
         let calls = c.calls();
         assert!(calls.contains("raster_overdraw(112, true, 2)"));
         assert!(calls.contains("set_rasterizer(1, 113)"));
-        assert!(calls.contains("ui_redraw_all()"));
+        assert_eq!(calls.matches("ui_redraw_all()").count(), 1);
     }
 
     #[test]

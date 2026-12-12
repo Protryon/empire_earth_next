@@ -905,7 +905,13 @@ pub(crate) fn upx_update_help(call: usize, _a: i64, _b: i64) {
     direct::form_call(button_form(up_button(call)), F::UpdateHelpString, 0, 0);
 }
 pub(crate) fn up_help_label(call: usize) -> usize {
-    direct::form_call(button_form(up_button(call)), F::HelpTextLabel, 0, 0) as usize
+    let form = button_form(up_button(call));
+    if direct::form_call(form, F::FormId, 0, 0) as u32 == crate::iced_ui::hud::FORM_MAIN_GAME {
+        // Upgrade::mouse_move refreshes the already-hovered improvement's text.
+        crate::iced_ui::hud_model::record_help(up_call(call).text.bytes(), 0);
+        return 0;
+    }
+    direct::form_call(form, F::HelpTextLabel, 0, 0) as usize
 }
 /// `GetState() == kButtonStatePressed`.
 pub(crate) fn upx_pressed(call: usize, _a: i64, _b: i64) -> i64 {

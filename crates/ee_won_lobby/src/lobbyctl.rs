@@ -1264,9 +1264,6 @@ pub enum EeWonLobbyCtlOp {
     LinkSetNext,
     /// `((ChatLink*)a)->mPrevious = (ChatLink*)b`.
     LinkSetPrevious,
-    /// `ComponentConfigMissing(slot a's name, its file, its line)` (it throws: the game's `Find` of a Rust-made
-    /// type, answered in Rust since R6 WON round 54).
-    ReportMissing,
 }
 
 /// The resource row of a control string (LobbyCtrlHost.cpp's `CtlString` as it was).
@@ -1855,9 +1852,6 @@ impl EeWonLobbyCtl {
 
     pub(crate) fn op(&self, op: Op, a: isize, b: isize, c: isize) -> isize {
         if self.model.get() {
-            if let Some(r) = self.game_find(op, a, b) {
-                return r;
-            }
             if let Some(r) = crate::modelobj::ctl_op(op, a, b, c) {
                 return r;
             }
@@ -1896,85 +1890,6 @@ impl EeWonLobbyCtl {
             }
         }
         self.host_op(op, a, b, c)
-    }
-
-    /// The game's `Find` and `FindOptional` of config `config`'s slot `slot` (the C++ host's until R6 WON round 54):
-    /// the child config's component, a Rust-made type checked by its class, the colour button by its colour object;
-    /// the server list by its control, a `Container` by its Rust container, a `ScreenContainer` as the one
-    /// C++-made component class left (R6 WON round 55); a missing one reported and NULL.
-    fn game_find(&self, op: Op, config: isize, slot: isize) -> Option<isize> {
-        use ee_won_gui::compmade::{ee_won_comp_made_is, EeWonMadeClass as M};
-        use EeWonLobbyCtlType as T;
-        let real = ee_won_core::game::is_game();
-        if real && (op == Op::ReportMissing || op == Op::ReportInvalidType) {
-            // (the slot is the op's first argument)
-            let s = SLOTS.get(usize::try_from(config).ok()?)?;
-            // SAFETY (both): the table's names are static C string literals
-            let (name, file) = unsafe { (std::ffi::CStr::from_ptr(s.name), std::ffi::CStr::from_ptr(s.file)) };
-            if op == Op::ReportMissing {
-                ee_won_gui::compcfg::raise_missing(name.to_bytes(), file, s.line);
-            } else {
-                ee_won_gui::compcfg::raise_missing(&[b"Invalid type for ", name.to_bytes()].concat(), file, 89);
-            }
-            return Some(0);
-        }
-        if op != Op::Find && op != Op::FindOptional {
-            return None;
-        }
-        let s = SLOTS.get(usize::try_from(slot).ok()?)?;
-        // SAFETY: the table's names are static C string literals
-        let name = unsafe { std::ffi::CStr::from_ptr(s.name) }.to_bytes();
-        let child = || ee_won_gui::compcfg::game_child_component(config, name);
-        if op == Op::FindOptional {
-            let found = child();
-            return Some(if s.ty == T::Component || ee_won_comp_made_is(found, M::Button) {
-                found as isize
-            } else {
-                0
-            });
-        }
-        let class = match s.ty {
-            T::Button => M::Button,
-            T::Label => M::Label,
-            T::Combo => M::ComboBox,
-            T::Input => M::InputBox,
-            T::Browser => M::Browser,
-            T::MultiList => M::MultiListArea,
-            T::Image => M::Image,
-            T::TextArea => M::TextArea,
-            T::TreeArea => M::TreeArea,
-            T::ListArea => M::ListArea,
-            T::ColorButton => {
-                let found = child();
-                if crate::eecolor::ee_won_eecolor_of(found, crate::eecolor::EeWonEeColorKind::Button).is_some() {
-                    return Some(found as isize);
-                }
-                self.op(Op::ReportMissing, slot, 0, 0);
-                return Some(0);
-            }
-            T::Container | T::Component | T::ScreenContainer | T::ServerListCtrl if !real => return None,
-            T::Container | T::Component | T::ScreenContainer | T::ServerListCtrl => {
-                let found = child();
-                let fits = !found.is_null()
-                    && match s.ty {
-                        T::Component => true,
-                        T::Container => ee_won_gui::compmem::get(found as isize).ct != 0,
-                        T::ScreenContainer => ee_won_comp_made_is(found, M::ScreenContainer),
-                        _ => ee_won_lobbyctl_of(found, Kind::ServerList as u32).is_some(),
-                    };
-                if !fits {
-                    self.op(Op::ReportMissing, slot, 0, 0);
-                    return Some(0);
-                }
-                return Some(found as isize);
-            }
-        };
-        let found = child();
-        if ee_won_comp_made_is(found, class) {
-            return Some(found as isize);
-        }
-        self.op(Op::ReportMissing, slot, 0, 0);
-        Some(0)
     }
 
     /// The game's small ops (LobbyCtrlHost's statements until R6 WON round 55): a screen container's screen shown,
@@ -3283,12 +3198,6 @@ fn models() -> std::sync::MutexGuard<'static, BTreeMap<usize, Weak<EeWonLobbyCtl
 pub(crate) fn of_ctl(ctl: isize) -> Option<LobbyCtlRef> {
     let weak = models().get(&(ctl as usize))?.clone();
     weak.upgrade().map(LobbyCtlRef)
-}
-
-/// The Rust control of the lobby control `c` when it is of the kind numbered `kind` (`u32::MAX`: any), `None` otherwise.
-pub(crate) fn ee_won_lobbyctl_of(c: *const c_void, kind: u32) -> Option<LobbyCtlRef> {
-    let ctl = ee_won_gui::compmade::sub_of_arc::<EeWonLobbyCtl>(c as isize)?;
-    (kind == u32::MAX || ctl.kind as u32 == kind).then_some(LobbyCtlRef(ctl))
 }
 
 #[cfg(test)]

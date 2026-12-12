@@ -35,8 +35,6 @@ pub const EE_SCREENS_SEPL_DIPLOMACY: u32 = 13;
 pub const EE_SCREENS_SEPL_RADIO: u32 = 14;
 /// `UITriStateCheckBox`.
 pub const EE_SCREENS_SEPL_TRISTATE: u32 = 15;
-/// `EESETSAEditBox` (the object screen's counts; extra: max characters, numeric).
-pub const EE_SCREENS_SEPL_OBJ_EDIT: u32 = 16;
 /// A combo box of the trigger screens (extra: the class, the lines, the border, always dirty): its text box's
 /// opacity, always dirty, the text colour, the selected line's colour, its opacity, in that order.
 pub const EE_SCREENS_SEPL_LIST_COMBO: u32 = 17;

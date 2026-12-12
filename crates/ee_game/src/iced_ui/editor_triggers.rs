@@ -32,7 +32,7 @@ use crate::screens::editor_ids::{
     EE_SCREENS_SE_TRIGGER_SCREEN_TRIGGER, EE_SCREENS_SE_TRIGGER_TAB_AREA, EE_SCREENS_SE_TRIGGER_TAB_CONDITION,
     EE_SCREENS_SE_TRIGGER_TAB_EFFECT, EE_SCREENS_SE_TRIGGER_TAB_OBJECT, EE_SCREENS_SE_TRIGGER_TAB_TRIGGER,
 };
-use crate::screens::editor_object::ObjectMode;
+use crate::screens::editor_object::{ObjectFields, ObjectFlag, ObjectMode, ObjectNumber};
 use crate::screens::editor_trigger::{
     ClauseEdit, StatementAction, TriggerFlag, TriggerOptions, TriggerRows, TriggerStatement,
 };
@@ -563,6 +563,9 @@ pub trait EditorTriggersHost {
     fn trigger_statement(&mut self) -> Option<TriggerStatement> {
         None
     }
+    fn object_fields(&mut self) -> ObjectFields {
+        Default::default()
+    }
     fn object_mode(&mut self) -> Option<ObjectMode> {
         None
     }
@@ -769,6 +772,7 @@ impl Snapshot {
         if active_sub == TriggerSubScreen::Triggers && options.visible {
             append_trigger_options(host, &options, &mut detail_controls);
         }
+        let object_fields = host.object_fields();
         let object_mode = host.object_mode();
         let object_select_on_map = object_mode.unwrap_or_default() == ObjectMode::Map;
         if active_sub == TriggerSubScreen::Objects && has_sel && object_mode.is_some() {
@@ -790,6 +794,9 @@ impl Snapshot {
             }
         }
         if active_sub == TriggerSubScreen::Objects && has_sel {
+            if object_mode.is_some() {
+                append_object_fields(host, &mut detail_controls, object_select_on_map, &object_fields);
+            }
             append_object_labels(host, &mut detail_controls);
         }
 
@@ -819,7 +826,7 @@ impl Snapshot {
             host.list_selection(CTL_EFFECT_ACTION_COMBO).filter(|&i| i < action_palette.len()).map(|i| i as u32);
         let effect_props = read_effect_props(host, effect_type);
 
-        let object_props = read_object_props(host);
+        let object_props = read_object_props(host, &object_fields);
         let selected_map_units = host.list_lines(CTL_OBJECT_UNIT_LIST);
 
         let area_props = read_area_props(area.rectangle, area.point, area.flags());
@@ -909,8 +916,6 @@ pub(crate) fn object_control_binding(id: u32) -> Option<(u32, usize)> {
         CTL_OBJECT_CLASS => (0x841, 2),
         CTL_OBJECT_NEAR_MODE => (0x849, 0),
         CTL_OBJECT_NEAR_OBJECT => (0x849, 1),
-        CTL_OBJECT_ATTR_CHECK => (0x84a, 0),
-        CTL_OBJECT_ATTR_MIN => (0x84a, 1),
         _ => return None,
     })
 }
@@ -922,6 +927,57 @@ fn object_combo_key(id: u32) -> Option<&'static str> {
         CTL_OBJECT_CLASS => Some("et_obj_class"),
         CTL_OBJECT_PARENT => Some("et_obj_parent"),
         _ => None,
+    }
+}
+
+fn object_number(id: u32) -> Option<ObjectNumber> {
+    match id {
+        CTL_OBJECT_MIN_EDIT => Some(ObjectNumber::Minimum),
+        0x838 => Some(ObjectNumber::Maximum),
+        CTL_OBJECT_ATTR_MIN => Some(ObjectNumber::AttributeMin),
+        CTL_OBJECT_ATTR_MAX => Some(ObjectNumber::AttributeMax),
+        _ => None,
+    }
+}
+
+fn append_object_fields(
+    host: &mut impl EditorTriggersHost,
+    controls: &mut Vec<DetailControl>,
+    on_map: bool,
+    fields: &ObjectFields,
+) {
+    use DetailControlKind as K;
+    let has_attr = controls.iter().any(|c| c.id == 0x84b && c.kind == K::Combo);
+    let font = controls.iter().find(|c| c.id == CTL_OBJECT_OWNER_COMBO).map_or(16.0, |c| c.rect[1] - 458.0);
+    let mut add = |id, kind, rect, text, checked| {
+        controls.push(DetailControl {
+            id,
+            kind,
+            rect,
+            text,
+            checked,
+            centered: false,
+            lines: Vec::new(),
+            selected: None,
+            thumb: None,
+        })
+    };
+    if !on_map {
+        add(
+            0x844,
+            K::Check,
+            [379.0, 545.0, 478.0, 564.0],
+            tr(host, crate::screens::editor_object::IDS_DYNAMIC),
+            fields.dynamic,
+        );
+        let y = 567.0 + font;
+        add(CTL_OBJECT_MIN_EDIT, K::Edit, [341.0, y, 390.0, y + font + 5.0], fields.counts.min.to_string(), false);
+        add(0x838, K::Edit, [441.0, y, 490.0, y + font + 5.0], fields.counts.max.to_string(), false);
+    }
+    if has_attr {
+        add(CTL_OBJECT_ATTR_MIN, K::Edit, [243.0, 708.0, 287.0, 727.0], fields.attributes.min.to_string(), false);
+        add(CTL_OBJECT_ATTR_MAX, K::Edit, [293.0, 708.0, 337.0, 727.0], fields.attributes.max.to_string(), false);
+        add(0x857, K::Check, [343.0, 708.0, 362.0, 727.0], String::new(), fields.percent);
     }
 }
 
@@ -1426,14 +1482,14 @@ fn read_effect_props(host: &mut impl EditorTriggersHost, ty: EffectType) -> Vec<
     }
 }
 
-fn read_object_props(host: &mut impl EditorTriggersHost) -> Vec<PropertyRow> {
+fn read_object_props(host: &mut impl EditorTriggersHost, fields: &ObjectFields) -> Vec<PropertyRow> {
     vec![
         read_combo_row(host, (1, IDS_OWNER, CTL_OBJECT_OWNER_COMBO)),
         PropertyRow {
             id: 3,
             label: tr(host, IDS_MIN),
             value: PropertyValue::Number {
-                value: read_number_edit(host, CTL_OBJECT_MIN_EDIT),
+                value: fields.counts.min.parse().unwrap_or_default(),
                 min: 0,
                 max: 500,
                 step: 1,
@@ -1519,6 +1575,9 @@ pub enum Action {
     ChooseEntry(u32),
     ShowTab(TriggerSubScreen),
     SetObjectMode(ObjectMode),
+    SetObjectNumber(ObjectNumber, String),
+    SetObjectFlag(ObjectFlag, bool),
+    CommitObjectCounts,
     SetAreaMode(AreaMode),
     /// Dispatch a scenario editor screen event with a null entity (`scenario_editor_ffi::dispatch`).
     ScenarioEvent(u32),
@@ -1599,6 +1658,7 @@ pub enum Message {
     ActionFilter(String),
     // Object sub-dialog
     SetObjectSelectOnMap(bool),
+    CommitObjectCounts,
     SelectMapUnit(usize),
     // Area sub-dialog
     SetAreaMode(AreaMode),
@@ -1922,6 +1982,7 @@ impl EditorTriggersScreen {
                 self.action_filter = q;
                 Vec::new()
             }
+            Message::CommitObjectCounts => vec![Action::CommitObjectCounts],
             Message::SetObjectSelectOnMap(on_map) => {
                 self.snapshot.object_select_on_map = on_map;
                 for control in &mut self.snapshot.detail_controls {
@@ -1970,6 +2031,14 @@ impl EditorTriggersScreen {
             }
             Message::ClickDetailControl(control) => {
                 self.open_combo = None;
+                if matches!(control, 0x844 | 0x857) {
+                    if let Some(c) = self.snapshot.detail_controls.iter_mut().find(|c| c.id == control) {
+                        c.checked = !c.checked;
+                        let flag = if control == 0x844 { ObjectFlag::Dynamic } else { ObjectFlag::Percent };
+                        return vec![Action::SetObjectFlag(flag, c.checked)];
+                    }
+                    return Vec::new();
+                }
                 if matches!(control, CTL_OBJECT_UNITS_RADIO | CTL_OBJECT_SPEC_RADIO) {
                     return self.update(Message::SetObjectSelectOnMap(control == CTL_OBJECT_UNITS_RADIO));
                 }
@@ -2008,6 +2077,10 @@ impl EditorTriggersScreen {
                     }
                     _ => match self.snapshot.detail_controls.iter_mut().find(|d| d.id == control) {
                         Some(dc) if dc.kind == DetailControlKind::Edit => {
+                            if let Some(field) = object_number(control) {
+                                dc.text = crate::screens::editor_object::numeric_edit(&text).to_string();
+                                return vec![Action::SetObjectNumber(field, dc.text.clone())];
+                            }
                             dc.text = text.clone();
                             if let Some(slot) = CTL_TRIGGER_EFF_DELAY.iter().position(|&id| id == control) {
                                 return vec![Action::EditClause(ClauseEdit::Delay(slot, text))];
@@ -2681,7 +2754,7 @@ impl EditorTriggersScreen {
                         text_sz,
                         h * sy,
                         move |text| Message::EditText { control, text },
-                        None,
+                        matches!(control, CTL_OBJECT_MIN_EDIT | 0x838).then_some(Message::CommitObjectCounts),
                     )
                 }
                 DetailControlKind::Combo => {

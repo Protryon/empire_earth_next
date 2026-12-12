@@ -222,8 +222,17 @@ fn hud_layout_matches_the_game_tables_and_preserves_individual_visibility_across
     assert_eq!(ctl(69).layout_pixels(size), [6.0, 532.0, 54.0, 565.0]);
     assert!(model.visible(ctl(0)));
     assert!(!model.visible(ctl(CTL_HELP_INFO)));
-    model.shown.insert(CTL_HELP_INFO, true);
-    assert!(model.visible(ctl(CTL_HELP_INFO)));
+    model.set_help(b"command", 100, 10);
+    assert!(!model.help_visible(109));
+    model.set_help(b"changed price", 0, 60);
+    assert_eq!(model.label(CTL_HELP_INFO), Some("changed price"));
+    assert!(model.help_visible(110));
+    model.set_help(b"idle", 1, 120);
+    assert!(!model.help_visible(120));
+    assert!(model.help_visible(121));
+    model.set_help(b"", 0, 130);
+    assert!(!model.visible(ctl(CTL_HELP_INFO)));
+    assert_eq!(model.label(CTL_HELP_INFO), None);
     assert!(!model.visible(ctl(78)));
     assert!(!model.visible(ctl(228)));
     model.shown.insert(78, true);
@@ -283,7 +292,7 @@ fn editor_box_changes_cannot_replace_the_main_games_selection_or_visibility() {
 }
 
 #[test]
-fn skip_only_fixed_hud_labels_on_the_world_input_form() {
+fn skip_model_owned_hud_labels_on_the_world_input_form() {
     use crate::iced_ui::creates_toolkit_control;
     use crate::iced_ui::hud::*;
     for slot in (CTL_FOOD..=11).chain([CTL_POPULATION, CTL_TITLE]) {
@@ -291,7 +300,11 @@ fn skip_only_fixed_hud_labels_on_the_world_input_form() {
         assert!(!creates_toolkit_control(FORM_MAIN_GAME, slot));
         assert!(creates_toolkit_control(9999, slot));
     }
-    for slot in [CTL_CIV_BUILDER, CTL_HELP_INFO, CTL_MINIMAP, CTL_SELECT_UNITS, CTL_COMMAND_UNITS] {
+    for slot in (CTL_HELP_INFO..=23).chain([CTL_GAME_CLOCK]) {
+        assert!(fits_text(slot));
+        assert!(!creates_toolkit_control(FORM_MAIN_GAME, slot));
+    }
+    for slot in [CTL_CIV_BUILDER, CTL_MINIMAP, CTL_SELECT_UNITS, CTL_COMMAND_UNITS] {
         assert!(creates_toolkit_control(FORM_MAIN_GAME, slot));
     }
     assert!(!creates_toolkit_control(crate::iced_ui::FORM_SETTINGS, CTL_COMMAND_UNITS));

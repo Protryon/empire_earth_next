@@ -155,7 +155,7 @@ fn members_and_texts() {
 }
 
 #[test]
-fn the_dialogs_and_popups_own_calls() {
+fn the_dialogs_own_calls() {
     use ee_won_gui::ctobj::ContainerRef;
     use ee_won_gui::dialogobj::DlgRef;
     let (c1, c2, child, child2) = (block(), block(), block(), block());
@@ -173,14 +173,13 @@ fn the_dialogs_and_popups_own_calls() {
         assert_eq!(t1, take());
         assert_eq!(dlg_op(w1 as isize, DOp::IsDragging, 0, 0, 0), Some(v));
     }
-    // the dialog's AddChild and the popup's: its container's
+    // the dialog delegates AddChild to its container
     assert_eq!(dlg_op(w1 as isize, DOp::AddChild, ch, 0, 0), Some(0));
     let t1 = take();
     ct2.call(EeWonCtCall::AddChild, ch2, 0, 0);
     let t2 = take();
     assert_eq!(t1.len(), t2.len());
     assert_eq!(m::parent(ch), w1 as isize);
-    assert_eq!(popup_op(w1 as isize, POp::Width, ch, 0), Some(m::width(ch) as isize));
     // no dialog object: the C++ host answers
     assert!(dlg_op(ch, DOp::AddChild, w1 as isize, 0, 0).is_none());
     drop(d1);

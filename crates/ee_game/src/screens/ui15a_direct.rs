@@ -1027,14 +1027,13 @@ pub(crate) fn shell_case(c: usize, op: u32, a: i64, b: i64, f: &mut [f32; 4]) ->
         use crate::screens::editor_ids::EE_SCREENS_SE_TRIGGER_SCREEN_OBJECT;
         use crate::screens::editor_object::EE_SCREENS_SEOB_UPDATE_SELECTION;
         use crate::screens::editor_players_ffi::{EE_SCREENS_SEPL_FILL_TECH_LISTS, EE_SCREENS_SEPL_SET_PLAYER_COUNT};
-        use crate::screens::editor_tscreen::{EE_SCREENS_SETS_SCREEN_REFRESH, EE_SCREENS_SETS_SCREEN_STORE};
+        use crate::screens::editor_tscreen::EE_SCREENS_SETS_SCREEN_REFRESH;
         use crate::screens::editor_tscreen_ffi::EE_SCREENS_SETS_REFRESH_SCREEN;
         use crate::screens::editor_unit_ffi::EE_SCREENS_SEUN_SELECT;
         use crate::screens::shells::EE_SCREENS_SH_CLOSE_FORM;
         use crate::screens::shells::{
-            EE_SCREENS_SH_BG_PLAYER_COLOR, EE_SCREENS_SH_OBJECT_STORE, EE_SCREENS_SH_OBJECT_UPDATE_SELECTION,
-            EE_SCREENS_SH_SELECTION_INDEX, EE_SCREENS_SH_TRIGGER_JUMP, EE_SCREENS_SH_TRIGGER_REFRESH,
-            EE_SCREENS_SH_TRIGGER_REFRESH_SCREEN,
+            EE_SCREENS_SH_BG_PLAYER_COLOR, EE_SCREENS_SH_OBJECT_UPDATE_SELECTION, EE_SCREENS_SH_SELECTION_INDEX,
+            EE_SCREENS_SH_TRIGGER_JUMP, EE_SCREENS_SH_TRIGGER_REFRESH, EE_SCREENS_SH_TRIGGER_REFRESH_SCREEN,
         };
         use crate::screens::shells_editor::{EE_SCREENS_SH_FILL_TECH_LISTS, EE_SCREENS_SH_SET_PLAYER_COUNT};
         use crate::screens::shells_paint::{
@@ -1163,19 +1162,6 @@ pub(crate) fn shell_case(c: usize, op: u32, a: i64, b: i64, f: &mut [f32; 4]) ->
                 }
                 0
             }
-            EE_SCREENS_SH_OBJECT_STORE => {
-                // SAFETY: live trigger tab
-                {
-                    crate::screens::editor_tscreen_ffi::ee_screens_sets_sub_call(
-                        se_trigger_tab(),
-                        EE_SCREENS_SE_TRIGGER_SCREEN_OBJECT as u32,
-                        EE_SCREENS_SETS_SCREEN_STORE,
-                        0.0,
-                        0.0,
-                    );
-                }
-                0
-            }
             _ => return None,
         })
     }
@@ -1246,7 +1232,6 @@ fn shell_text(control: usize, which: u32) -> *mut ee_render::ge::smallobj::EeGeT
         }
         K::ShellCombo => direct::combo_ge_text(c) as usize,
         K::ShellList => direct::list(c).map_or(0, |list| list.text(0)),
-        K::ShellEdit => direct::edit_call(c, ee_ui::editobj::EeUiEditCall::Text, 0, 0).unwrap_or(0) as usize,
         _ => 0,
     };
     if ge_text_cpp == 0 {
@@ -2289,21 +2274,8 @@ pub(crate) fn mf_population_limit() -> i64 {
     ) as i32 as i64
 }
 
-pub(crate) fn mf_label_player_color(call: usize, control: i64, player: i64) {
-    let ctl = direct::control(fc(call).o.mForm, control as u32);
-    let txt_cpp = direct::label_call(ctl, ee_ui::labelobj::EeUiLabelCall::Text, 0, 0).unwrap_or(0) as usize;
-    if txt_cpp == 0 {
-        return;
-    }
-    let col = crate::gamecpp::pcolor(player as usize);
-    // SAFETY: live `GEText` (sole member `*mut EeGeText`)
-    unsafe {
-        let t = *(txt_cpp as *const *mut ee_render::ge::smallobj::EeGeText);
-        let c = ee_render::ge::smallobj::ee_ge_text_color(t, true);
-        *c = col[0];
-        *c.add(1) = col[1];
-        *c.add(2) = col[2];
-    }
+pub(crate) fn mf_label_player_color(_call: usize, control: i64, player: i64) {
+    crate::iced_ui::hud_model::record_label_color(control as u32, crate::gamecpp::pcolor(player as usize));
 }
 
 /// Formats `sprintf(out, fmt, name, time)` for wonder victory countdown (`%s`, `%u`/`%lu`/`%d`/`%ld`, `%%`).
@@ -3492,36 +3464,6 @@ pub(crate) fn verify_rasterizer_deactivated(result: i32) {
 pub(crate) fn rasterizer_select(index: i32) {
     let r = ee_render::ge::rastobj::ee_ge_rast_list(3, core::ptr::null_mut(), index as usize);
     crate::gamecpp::globals::set!(gRasterizer, r);
-}
-
-fn edit_text_0(edit: usize) -> *const c_char {
-    direct::edit_call(edit as Cpp, ee_ui::editobj::EeUiEditCall::Line, 0, 0).unwrap_or(0) as *const c_char
-}
-
-/// `gGamePreferences.mSettings.mWonNetPassword = UString(edit->GetText(0))`.
-pub(crate) fn won_password_from_edit(edit: usize) {
-    let text = edit_text_0(edit);
-    // SAFETY: live gGamePreferences.mSettings.mWonNetPassword and edit text
-    unsafe {
-        let base = core::ptr::addr_of!(crate::gamecpp::global_objects::gGamePreferences) as usize;
-        let rec =
-            *((base + crate::gamecpp::global_objects::SET_WON_NET_PASSWORD) as *const *mut ee_base::ustring::EeUString);
-        ee_base::ustring::ee_ustring_assign_text(rec, text);
-    }
-}
-
-/// `gMultiplayerString = UString(edit->GetText(0))`.
-pub(crate) fn multiplayer_string_from_edit(edit: usize) {
-    let text = edit_text_0(edit);
-    // SAFETY: live gMultiplayerString (lazily initialized on first write) and edit text
-    unsafe {
-        let slot = core::ptr::addr_of!(crate::gamecpp::global_objects::gMultiplayerString)
-            as *mut *mut ee_base::ustring::EeUString;
-        if (*slot).is_null() {
-            *slot = ee_base::ustring::ee_ustring_new_text(c"".as_ptr());
-        }
-        ee_base::ustring::ee_ustring_assign_text(*slot, text);
-    }
 }
 
 /// `gContinentManager.Clear(gWorld.mMap)`.

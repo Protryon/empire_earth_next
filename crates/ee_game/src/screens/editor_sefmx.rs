@@ -94,24 +94,9 @@ pub const EE_SCREENS_SEFMX_FONT_SMALL: u32 = 58;
 pub const EE_SCREENS_SEFMX_FONT_LARGE: u32 = 59;
 pub const EE_SCREENS_SEFMX_NEW_UNIT_PARTS: u32 = 60;
 pub const EE_SCREENS_SEFMX_NEW_TAB_GROUP: u32 = 61;
-/// A main button (`new EEUIShellRadio(EE_SCREENS_SK_MAIN_BUTTON, {flag, the button texture, tab, the four cells'
-/// bits at p0}, ... the `EeScreensSefmButton` p2)`); the form's button texture (a handle), the screen
-/// (`form->GetManager()->GetScreen()`); the bitmap p0's `ComputeStretchedCoordsAndScale(dest, dest, source, i0)` of
-/// the eight floats at p2 (dest, source); a bitmap button (`new UIButton(i0, p0, NULL, p2, GERectangle(f0, f1, f2,
-/// f3), form, i1, 0)`); the bitmap p0's `Dereference()`.
-pub const EE_SCREENS_SEFMX_NEW_MAIN_RADIO: u32 = 62;
-pub const EE_SCREENS_SEFMX_FORM_BUTTON_TEXTURE: u32 = 63;
-pub const EE_SCREENS_SEFMX_FORM_SCREEN: u32 = 64;
-pub const EE_SCREENS_SEFMX_BITMAP_STRETCH: u32 = 65;
-pub const EE_SCREENS_SEFMX_NEW_BUTTON: u32 = 66;
 pub const EE_SCREENS_SEFMX_BITMAP_RELEASE: u32 = 67;
 /// `new EESEAQuickSaveLoad(gScenarioExtension)`.
 pub const EE_SCREENS_SEFMX_NEW_QUICK_ACTION: u32 = 68;
-/// The hide-UI check box (`new UICheckBox(kScenarioEditorHideUICheckBox, "", gU531934, 20 x 20 at (849, 718), form,
-/// i0, 0, false)`), its `SetStringTableID(IDS_HIDE_UI)`, the check box p0's `SetChecked(true)`.
-pub const EE_SCREENS_SEFMX_NEW_HIDE_UI: u32 = 69;
-pub const EE_SCREENS_SEFMX_HIDE_UI_HELP: u32 = 70;
-pub const EE_SCREENS_SEFMX_CHECK_SET: u32 = 71;
 /// The form's `SetMouseWheelMoveEvent(p0)`, `SetMouseMiddleButtonPressedEvent(p0)`, `...UnpressedEvent(p0)`.
 pub const EE_SCREENS_SEFMX_FORM_WHEEL_EVENT: u32 = 72;
 pub const EE_SCREENS_SEFMX_FORM_MIDDLE_PRESSED: u32 = 73;
@@ -130,9 +115,6 @@ pub const EE_SCREENS_SEFMX_FORM_ADD_HOT_KEY_KEYS: u32 = 82;
 /// `EECreateGrabScroll(1)`, `EEReleaseGrabScroll(1)`.
 pub const EE_SCREENS_SEFMX_GRAB_SCROLL: u32 = 83;
 pub const EE_SCREENS_SEFMX_RELEASE_GRAB_SCROLL: u32 = 84;
-/// `EEUIShell::Op(p0, EE_SCREENS_SKOP_CHECK_DIRECT)`; the radio p0's `Check()`.
-pub const EE_SCREENS_SEFMX_CHECK_DIRECT: u32 = 85;
-pub const EE_SCREENS_SEFMX_RADIO_CHECK: u32 = 86;
 /// p0's `Dereference()` as a texture, an action, the edge scroll.
 pub const EE_SCREENS_SEFMX_DEREF_TEXTURE: u32 = 87;
 pub const EE_SCREENS_SEFMX_DEREF_ACTION: u32 = 88;
@@ -308,9 +290,7 @@ pub const EE_SCREENS_SEFMX_MUSIC_TEXT: u32 = 2005;
 const SEFMX_ALIGN_LEFT: i32 = 0;
 const SEFMX_ALIGN_RIGHT: i32 = 2;
 const SEFMX_TRIGGER_SELECTION: i32 = 0x3eb;
-const SEFMX_TRIGGER_BUTTON_UP: i32 = 0x3f0;
-const SEFMX_TRIGGER_CHECKED: i32 = 0x3e9;
-const SEFMX_TRIGGER_UNCHECKED: i32 = 0x3ea;
+
 const SEFMX_SE_NEW_PLAYER: i32 = crate::screens::scenario_editor::EE_SCREENS_SE_NEW_PLAYER as i32;
 const SEFMX_ERROR_OK: i32 = 0;
 /// `kEditorTabUnits`; `SEFMX_IDS_UNDO`, `SEFMX_IDS_REDO`.
@@ -534,28 +514,8 @@ pub unsafe fn compose(x: &mut Sefmx, op: u32, p: [usize; 3], i: &mut [i32; 4], f
             put(out, 0, mk(x, EE_SCREENS_SEFMX_NEW_TAB_GROUP, [parts, form, p2], [ii[0], 0, 0, 0], none));
             0
         },
-        EE_SCREENS_SEFM_OP_BUTTON => unsafe { button(x, out, form, &*(p2 as *const EeScreensSefmButton)) },
         EE_SCREENS_SEFM_OP_QUICK_ACTION => unsafe {
             put(out, 0, mk(x, EE_SCREENS_SEFMX_NEW_QUICK_ACTION, [0; 3], [0; 4], none));
-            0
-        },
-        EE_SCREENS_SEFM_OP_HIDE_UI => unsafe {
-            let t = mk(x, EE_SCREENS_SEFMX_NEW_HIDE_UI, [0, form, 0], [ii[0], 0, 0, 0], none);
-            on(x, EE_SCREENS_SEFMX_HIDE_UI_HELP, t, form);
-            on(x, EE_SCREENS_SEFMX_CHECK_SET, t, form);
-            let e = mk(
-                x,
-                EE_SCREENS_SEFMX_SEE_EVENT,
-                [0; 3],
-                [crate::screens::editor_events::EE_SCREENS_SEE_HIDE_UI as i32, 0, 0, 0],
-                none,
-            );
-            st(x, EE_SCREENS_SEFMX_SET_TRIGGER, [t, form, e], [SEFMX_TRIGGER_CHECKED, 0, 0, 0], none);
-            st(x, EE_SCREENS_SEFMX_SET_TRIGGER, [t, form, e], [SEFMX_TRIGGER_UNCHECKED, 0, 0, 0], none);
-            on(x, EE_SCREENS_SEFMX_EVENT_RELEASE, e, form);
-            st(x, EE_SCREENS_SEFMX_ADD_CONTROL, [t, form, 0], [0; 4], none);
-            on(x, EE_SCREENS_SEFMX_HIDE, t, form);
-            put(out, 0, t);
             0
         },
         EE_SCREENS_SEFM_OP_SCREEN_EVENT => unsafe {
@@ -602,11 +562,6 @@ pub unsafe fn compose(x: &mut Sefmx, op: u32, p: [usize; 3], i: &mut [i32; 4], f
             0
         },
         EE_SCREENS_SEFM_OP_RELEASE_GRAB_SCROLL => on(x, EE_SCREENS_SEFMX_RELEASE_GRAB_SCROLL, 0, 0),
-        EE_SCREENS_SEFM_OP_TAB_CHECK => {
-            let k = if ii[0] != 0 { EE_SCREENS_SEFMX_CHECK_DIRECT } else { EE_SCREENS_SEFMX_RADIO_CHECK };
-            on(x, k, out, form);
-            0
-        }
         EE_SCREENS_SEFM_OP_DEREFERENCE => {
             const KINDS: [u32; 5] = [
                 EE_SCREENS_SEFMX_EVENT_RELEASE,
@@ -900,49 +855,6 @@ fn exists(x: &mut Sefmx, l: u32, k: i32) -> bool {
         return (k as u32) < on(x, EE_SCREENS_SEFMX_SM_COUNT, 0, 0) as u32;
     }
     st(x, EE_SCREENS_SEFMX_SM_EXISTS + l, [0; 3], [0, k, 0, 0], [0.0; 4]) != 0
-}
-
-/// `EE_SCREENS_SEFM_OP_BUTTON`: a main button (kind 0, a radio over the button texture's cells) or a bitmap button
-/// with its button-up event.
-fn button(x: &mut Sefmx, out: usize, form: usize, b: &EeScreensSefmButton) -> i32 {
-    let none = [0.0f32; 4];
-    let p2 = b as *const EeScreensSefmButton as usize;
-    let t = if b.kind == 0 {
-        let bits = [b.normal[0].to_bits(), b.normal[1].to_bits(), b.pressed[0].to_bits(), b.pressed[1].to_bits()];
-        let t = mk(x, EE_SCREENS_SEFMX_NEW_MAIN_RADIO, [bits.as_ptr() as usize, form, p2], [0; 4], none);
-        st(x, EE_SCREENS_SEFMX_STRING_ID, [t, form, 0], [b.help as i32, 0, 0, 0], none);
-        st(x, EE_SCREENS_SEFMX_ADD_CONTROL, [t, form, 0], [0; 4], none);
-        t
-    } else {
-        let screen = on(x, EE_SCREENS_SEFMX_FORM_SCREEN, 0, form);
-        let normal = mk(x, EE_SCREENS_SEFMX_NEW_BITMAP, [0; 3], [0; 4], none);
-        let pressed = mk(x, EE_SCREENS_SEFMX_NEW_BITMAP, [0; 3], [0; 4], none);
-        let texture = mk(x, EE_SCREENS_SEFMX_FORM_BUTTON_TEXTURE, [0, form, 0], [0; 4], none);
-        st(x, EE_SCREENS_SEFMX_BITMAP_TEXTURE, [normal, form, texture], [screen, 0, 0, 0], none);
-        let texture = mk(x, EE_SCREENS_SEFMX_FORM_BUTTON_TEXTURE, [0, form, 0], [0; 4], none);
-        st(x, EE_SCREENS_SEFMX_BITMAP_TEXTURE, [pressed, form, texture], [screen, 0, 0, 0], none);
-        for (bitmap, cell) in [(normal, b.normal), (pressed, b.pressed)] {
-            let r = [b.dest[0], b.dest[1], b.dest[2], b.dest[3], cell[0], cell[1], cell[0] + 32.0, cell[1] + 32.0];
-            st(x, EE_SCREENS_SEFMX_BITMAP_STRETCH, [bitmap, form, r.as_ptr() as usize], [screen, 0, 0, 0], none);
-        }
-        let t =
-            mk(x, EE_SCREENS_SEFMX_NEW_BUTTON, [normal, form, pressed], [b.id as i32, b.index as i32, 0, 0], b.rect);
-        st(x, EE_SCREENS_SEFMX_STRING_ID, [t, form, 0], [b.help as i32, 0, 0, 0], none);
-        st(x, EE_SCREENS_SEFMX_ADD_CONTROL, [t, form, 0], [0; 4], none);
-        let e = if b.object != 0 {
-            mk(x, EE_SCREENS_SEFMX_SEE_EVENT, [0, 0, b.object], [b.event as i32, 0, 0, 0], none)
-        } else {
-            mk(x, EE_SCREENS_SEFMX_SCREEN_EVENT, [0; 3], [b.event as i32, 0, 0, 0], none)
-        };
-        st(x, EE_SCREENS_SEFMX_SET_TRIGGER, [t, form, e], [SEFMX_TRIGGER_BUTTON_UP, 0, 0, 0], none);
-        on(x, EE_SCREENS_SEFMX_EVENT_RELEASE, e, form);
-        on(x, EE_SCREENS_SEFMX_BITMAP_RELEASE, normal, form);
-        on(x, EE_SCREENS_SEFMX_BITMAP_RELEASE, pressed, form);
-        t
-    };
-    // SAFETY: the op's out word
-    unsafe { put(out, 0, t) };
-    0
 }
 
 // ---- the C ABI

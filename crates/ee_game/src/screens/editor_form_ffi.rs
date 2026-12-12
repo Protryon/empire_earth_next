@@ -14,6 +14,20 @@ use crate::screens::editor_sefmx::{
 
 struct Host;
 
+impl EditorFormHost for Host {
+    fn post_initial_tab(&mut self, tab: &EditorTab) -> bool {
+        if !crate::screens::uit_globals::sh_has_user_interface() {
+            return false;
+        }
+        crate::screens::ui14a_direct::sh_post_select_tab(tab.flag as u8, tab.group as i32);
+        true
+    }
+
+    fn quick_file(&mut self, save: bool) {
+        quick_file(save);
+    }
+}
+
 impl SeplHost for Host {
     fn op(&mut self, op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [f32; 4]) -> i32 {
         let p = p.map(|x| x as *mut c_void);
@@ -178,11 +192,30 @@ pub(crate) fn editor_handle(slot: u32) -> usize {
     read_editor(crate::screens::ui_objects::editor_form() as usize, |form| form.get(slot)).unwrap_or_default()
 }
 
-pub(crate) fn tab_button(index: u32) -> usize {
-    if index as usize >= EDITOR_TABS.len() {
-        return 0;
+pub(crate) fn select_tab(index: u32) {
+    if let Some(tab) = EDITOR_TABS.get(index as usize) {
+        crate::screens::ui15a_direct::sh_select_tab(0, tab.flag as u8, index as i32);
     }
-    editor_handle(EE_SCREENS_SEFM_TAB_BUTTON + index)
+}
+
+/// The UI bridge and the scripted editor issue the same commands without looking up a button.
+pub(crate) fn quick_file(save: bool) {
+    let shell = crate::screens::ui_objects::editor_form() as usize;
+    let Some(owner) = read_editor(shell, |form| form.quick_action.load(core::sync::atomic::Ordering::Relaxed)) else {
+        return;
+    };
+    if owner != 0 {
+        crate::screens::editor_whole_ffi::quick_file(owner, save);
+    }
+}
+
+pub(crate) fn show_panels(show: bool) {
+    let shell = crate::screens::ui_objects::editor_form() as usize;
+    let mut next = None;
+    update_model(shell, |model| next = model.viewport.request(!show));
+    if let Some(rect) = next {
+        crate::screens::editor_whole_ffi::post_viewport(rect, show);
+    }
 }
 
 /// `gUIManager->GetScenarioEditorForm()->GetSelectUnits()` (the unit tab's selection box; NULL without an editor).

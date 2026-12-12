@@ -35,29 +35,27 @@ fn is_game() -> bool {
 /// The one-call cases answered on the game's Rust objects (R6 WON lobby/net round 44; EELobbyGlueHost.cpp's): a
 /// lobby game's reads, a game list row's game, the paint's colour and font height, a combo box's clear.
 fn game_one(op: Op, a: isize, b: isize) -> Option<isize> {
+    let _ = b;
+    #[cfg(test)]
     use ee_won_gui::gfxobj::EeWonGfxCall as G;
     Some(match op {
         Op::GameRust => crate::modelobj::shell_ee(a),
         Op::GameIsHost => crate::modelobj::game_is_host(a) as isize,
         #[cfg(test)]
         Op::ItemGame => crate::rows::ctl_op(crate::lobbyctl::EeWonLobbyCtlOp::RowGame, a, 0, 0).unwrap_or(isize::MIN),
+        #[cfg(test)]
         Op::SetColor => {
             crate::widgets::gcall(a, G::SetColor, b as i32, 0, 0, 0, 0);
             0
         }
+        #[cfg(test)]
         Op::FontHeight => crate::widgets::graphics_font_height(a),
+        #[cfg(test)]
         Op::ComboClear => crate::widgets::combo_clear(a)?,
         Op::SetProductName => {
             const PROD: [u16; 5] = [b'E' as u16, b'E' as u16, b'A' as u16, b'O' as u16, b'C' as u16];
             crate::gameprv::init_auth(&PROD, None);
             0
-        }
-        Op::ScreenHold => {
-            let ct = crate::gameprv::ee_won_lobby_root();
-            if !ct.is_null() {
-                crate::hostops::rc(true, ct as isize);
-            }
-            ct as isize
         }
         Op::GlueLobbyShutdown => {
             crate::gameprv::ee_won_lobby_shutdown();
@@ -116,6 +114,7 @@ pub(crate) fn game_op(op: Op, v: [isize; 6], out: Out) -> Option<isize> {
     }
     let r = match op {
         // `GUIString aText = GlueText(b, c); return g->mFont->GetStringWidth(aText, 0, aText.length());`
+        #[cfg(test)]
         Op::TextWidth => {
             let t = text_held(b, c, out);
             let w = o(Op::GfxTextWidthHeld, a, t);
@@ -130,6 +129,7 @@ pub(crate) fn game_op(op: Op, v: [isize; 6], out: Out) -> Option<isize> {
             text_held(a, b, out)
         }
         // `((Graphics*)a)->DrawString(GlueText(b, c), d, e)`
+        #[cfg(test)]
         Op::DrawText => {
             if !is_game() {
                 return None;
@@ -381,10 +381,6 @@ fn player_set(f: isize) -> Option<Op> {
 /// The game host layer's lobby calls (ee_game won_host.rs, R6 WON lobby and network round 45: EELobbyGlueHost.cpp's
 /// cases on the lobby's Rust objects).
 pub mod game {
-    /// `g->GetFont()->GetStringWidth(GUIString(data), 0, data->mLength)` on the game's Graphics `g`.
-    pub fn text_width(g: isize, data: isize) -> isize {
-        crate::widgets::graphics_string_width(g, &data as *const isize as isize)
-    }
 
     /// A new text of the UTF-8 bytes (`GUIString(StringToWString(std::string(bytes), -1))`), one reference.
     pub fn held_utf8(bytes: &[u8]) -> isize {
@@ -396,12 +392,6 @@ pub mod game {
     pub fn new_utf8(bytes: &[u8]) -> isize {
         let units: Vec<u32> = String::from_utf8_lossy(bytes).chars().map(|c| c as u32).collect();
         ee_won_gui::guistrobj::gstr_from_units(&units) as isize
-    }
-
-    /// `((ComboBox*)combo)->AddString(text)` (`text` a live text; None for another component).
-    pub fn combo_add(combo: isize, text: isize) -> Option<isize> {
-        let c = crate::widgets::combo(combo)?;
-        Some(c.call(ee_won_gui::comboobj::EeWonComboCall::AddString, &text as *const isize as isize, -1, 0))
     }
 
     /// `LobbyMessageBox(title, text)` of two `GUIString`s' addresses (the glue's static texts; nothing without the

@@ -94,6 +94,26 @@ fn object_radio(word: &str) -> Option<crate::screens::editor_object::ObjectMode>
     }
 }
 
+fn object_number(word: &str) -> Option<crate::screens::editor_object::ObjectNumber> {
+    use crate::screens::editor_object::ObjectNumber;
+    match (word, strtoul_0(word)) {
+        ("%231", _) | (_, 0x837) => Some(ObjectNumber::Minimum),
+        ("%233", _) | (_, 0x838) => Some(ObjectNumber::Maximum),
+        ("%253", _) | (_, 0x84a) => Some(ObjectNumber::AttributeMin),
+        ("%255", _) | (_, 0x84c) => Some(ObjectNumber::AttributeMax),
+        _ => None,
+    }
+}
+
+fn object_flag(word: &str) -> Option<crate::screens::editor_object::ObjectFlag> {
+    use crate::screens::editor_object::ObjectFlag;
+    match (word, strtoul_0(word)) {
+        ("%234", _) | (_, 0x844) => Some(ObjectFlag::Dynamic),
+        ("%257", _) | (_, 0x857) => Some(ObjectFlag::Percent),
+        _ => None,
+    }
+}
+
 /// Scripted list selection clamps the requested index before calling SelectEntry, even
 /// when that leaves the selection unchanged. A stale iced click is handled separately.
 fn scripted_trigger_row(requested: u32, count: usize) -> Option<u32> {
@@ -329,7 +349,8 @@ pub fn step(w: &[String]) -> Step {
     let w1 = w.get(1).map_or("", |s| s.as_str());
     let code: Code = match c {
         "tab" => Box::new(|_: &mut Vec<String>| {
-            x::shell_op(x::slot(19 + l(1) as u32), crate::screens::shells_editor::EE_SCREENS_SKOP_CHECK_DIRECT, 0, 0);
+            #[cfg(not(test))]
+            crate::screens::editor_form_ffi::select_tab(l(1) as u32);
         }),
         "blank" => Box::new(|_: &mut Vec<String>| {
             #[cfg(not(test))]
@@ -563,6 +584,16 @@ pub fn step(w: &[String]) -> Step {
             #[cfg(not(test))]
             {
                 use crate::screens::editor_trigger::{ClauseEdit, TriggerFlag};
+                if x::toolbar_row(w1) == Some(crate::screens::editor_form::ToolbarRow::HideUi) {
+                    crate::screens::editor_form_ffi::show_panels(l(2) != 0);
+                    return;
+                }
+                if let Some(flag) = object_flag(w1) {
+                    crate::screens::editor_form_ffi::update_model(x::editor(), |m| {
+                        flag.set(&mut m.object_fields, l(2) != 0)
+                    });
+                    return;
+                }
                 if let Some(slot) = match (w1, strtoul_0(w1)) {
                     ("%126", _) | (_, 0x9cc) => Some(0),
                     ("%127", _) | (_, 0x9cd) => Some(1),
@@ -592,9 +623,8 @@ pub fn step(w: &[String]) -> Step {
             out.push(format!("  view {} hidden={}", rect_text(r), (x::slot(52) != 0) as i32));
         }),
         "click" => Box::new(|_: &mut Vec<String>| {
-            // click quicksave
-            let button = x::slot(31); // kSlotQuickSaveButton
-            x::process_event(x::trigger_event(button, x::TRIGGER_BUTTON_UP), button);
+            #[cfg(not(test))]
+            crate::screens::editor_form_ffi::quick_file(true);
         }),
         "editorsave" => Box::new(|out: &mut Vec<String>| {
             // the editor's own quick save file (EEQuickSave + the scenario extension)
@@ -755,6 +785,13 @@ pub fn step(w: &[String]) -> Step {
         "ui" => Box::new(|out: &mut Vec<String>| d::controls_digest(w1 == "c", out)),
         "combo" | "slider" | "radio" => Box::new(|_: &mut Vec<String>| {
             if c == "radio" {
+                #[cfg(not(test))]
+                if let Some(crate::screens::editor_form::ToolbarRow::Tab(tab)) = x::toolbar_row(w1) {
+                    if x::editor_snapshot().current_tab != tab {
+                        crate::screens::editor_form_ffi::select_tab(tab as u32);
+                    }
+                    return;
+                }
                 if let Some(mode) = object_radio(w1) {
                     x::select_object_mode(mode);
                     return;
@@ -855,6 +892,10 @@ pub fn step(w: &[String]) -> Step {
                         u8::from(heading.shown),
                         d::editor_string(heading.string)
                     ));
+                    continue;
+                }
+                if let Some(row) = x::toolbar_row(word) {
+                    out.push(format!("  {word} mode={}", u8::from(row.visible(&x::editor_snapshot()))));
                     continue;
                 }
                 if let Some(row) = x::terrain_row(word) {
@@ -1025,6 +1066,11 @@ pub fn step(w: &[String]) -> Step {
             let w2 = w.get(2).map_or("", |s| s.as_str());
             let text = if w2 == "-" { "" } else { w2 };
             #[cfg(not(test))]
+            if let Some(field) = object_number(w1) {
+                crate::screens::editor_form_ffi::update_model(x::editor(), |m| field.edit(&mut m.object_fields, text));
+                return;
+            }
+            #[cfg(not(test))]
             if let Some(slot) = match (w1, strtoul_0(w1)) {
                 ("%132", _) | (_, 0x9d2) => Some(0),
                 ("%133", _) | (_, 0x9d3) => Some(1),
@@ -1098,6 +1144,17 @@ pub fn step(w: &[String]) -> Step {
             h(O::ComboChange, b, &[]);
         }),
         "enter" => Box::new(|_: &mut Vec<String>| {
+            #[cfg(not(test))]
+            if matches!(
+                object_number(w1),
+                Some(
+                    crate::screens::editor_object::ObjectNumber::Minimum
+                        | crate::screens::editor_object::ObjectNumber::Maximum
+                )
+            ) {
+                crate::screens::editor_tabsx::commit_object_counts(x::editor());
+                return;
+            }
             if strtoul_0(w1) == 0x7db {
                 x::trigger_call(SETS_SELECT_NAME, 0);
             } else {
@@ -1318,6 +1375,8 @@ mod tests {
         assert_eq!(object_radio("0x835"), Some(ObjectMode::Specification));
         assert_eq!(object_radio("228"), None);
         assert_eq!(object_radio("%230"), None);
+        assert_eq!(object_number("%253"), object_number("0x84a"));
+        assert_eq!(object_flag("%234"), Some(crate::screens::editor_object::ObjectFlag::Dynamic));
     }
 
     #[test]

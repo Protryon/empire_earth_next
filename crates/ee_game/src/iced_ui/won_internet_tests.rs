@@ -241,6 +241,7 @@ fn sample_login_snapshot() -> WonInternetSnapshot {
     WonInternetSnapshot {
         texts: english(),
         quick_play_selected: false,
+        settings: Default::default(),
         active_tab: RootTab::Internet,
         sub_view: WonSubView::Login,
         host_sub_view: None,
@@ -472,6 +473,15 @@ fn room_creation_validation_and_selection() {
 fn game_list_filtering_and_join_gating() {
     let mut s = WonRootScreen::new(Assets::synthetic(), sample_lobby_snapshot(false));
     assert_eq!(s.snapshot().filtered_games().len(), 3);
+    let mut refreshed = s.snapshot().clone();
+    s.snapshot.selected_game = refreshed.games.iter().position(|g| g.status == GameStatus::InProgress);
+    assert!(s.snapshot.selected_game.is_some());
+    refreshed.settings.common.show_games_in_progress = false;
+    s.refresh_snapshot(refreshed.clone());
+    assert_eq!(s.snapshot().filtered_games().len(), 2);
+    assert_eq!(s.snapshot.selected_game, None);
+    refreshed.settings.common.show_games_in_progress = true;
+    s.refresh_snapshot(refreshed);
 
     // Filter Open only -> only game 201 remains
     s.update(Message::SetGameFilter(GameFilter::OpenOnly));
@@ -1285,6 +1295,7 @@ fn login_help_forms_route_only_valid_input_for_the_visible_panel() {
         let open = Message::OpenAccountHelp(kind);
         assert_eq!(click_key(&s, SIZE_1024, key), std::slice::from_ref(&open));
         assert_eq!(s.update(open), [WonInternetAction::OpenAccountHelp(kind)]);
+        check(&mut simulator_at(&s, SIZE_1024), &format!("{key}_1024x768"));
         assert!(click_key(&s, SIZE_1024, "won_account_help_submit").is_empty());
         s.update(Message::HelpInputChanged(kind, "a".into()));
         assert!(s.update(Message::SubmitHelp(kind)).is_empty());
@@ -1350,4 +1361,76 @@ fn quick_play_preference_keyboard_and_pixels() {
     s.update(Message::OpenCreateRoomModal);
     s.update(Message::OpenQuickPlay);
     assert!(s.update(Message::PlayNow).is_empty());
+}
+
+#[test]
+fn internet_settings_keep_the_active_session_and_reset_filters() {
+    use ee_won_lobby::lanview::InternetOptionFlag;
+    use options::{Change, Edit};
+    for size in [SIZE_1024, SIZE_800] {
+        let mut screen = WonRootScreen::new(Assets::synthetic(), sample_lobby_snapshot(false));
+        screen.update(Message::SetGameFilter(GameFilter::OpenOnly));
+        assert!(screen.update(Message::OpenOptions).is_empty());
+        assert!(screen.options_active());
+        let toggle = Edit::Change(Change::Internet(InternetOptionFlag::AutoAfk, true));
+        assert_eq!(click_key(&screen, size, "won_opt_afk"), [Message::Settings(toggle.clone())]);
+        assert_eq!(
+            screen.update(Message::Settings(toggle)),
+            [WonInternetAction::Settings(Change::Internet(InternetOptionFlag::AutoAfk, true))]
+        );
+        let reset = Edit::Change(Change::ResetFilters);
+        assert_eq!(click_key(&screen, size, "won_opt_reset"), [Message::Settings(reset.clone())]);
+        assert_eq!(screen.update(Message::Settings(reset)), [WonInternetAction::Settings(Change::ResetFilters)]);
+        assert_eq!(screen.snapshot.game_filter, GameFilter::All);
+        screen.update(Message::OpenQuickPlay);
+        assert!(!screen.options_active());
+        assert!(screen.update(Message::Settings(Edit::Query)).is_empty());
+    }
+}
+
+#[test]
+fn profile_form_preserves_edits_and_only_applies_fresh_replies() {
+    use options::{Change, Edit};
+    let mut screen = WonRootScreen::new(Assets::synthetic(), sample_lobby_snapshot(false));
+    screen.update(Message::OpenOptions);
+    assert!(screen.update(Message::Settings(Edit::Query)).is_empty());
+    screen.update(Message::Settings(Edit::Field(0, "sample".into())));
+    screen.update(Message::Settings(Edit::Field(1, "abcd".into())));
+    assert!(screen.update(Message::Settings(Edit::Update)).is_empty());
+    assert!(matches!(
+        screen.update(Message::Settings(Edit::Query)).as_slice(),
+        [WonInternetAction::Settings(Change::Profile(_, None))]
+    ));
+    let mut snap = sample_lobby_snapshot(false);
+    snap.settings.account.revision = 1;
+    snap.settings.account.email = "a@b.c".into();
+    screen.refresh_snapshot(snap.clone());
+    screen.update(Message::Settings(Edit::Field(2, "abcd".into())));
+    screen.update(Message::Settings(Edit::Field(3, "bad".into())));
+    screen.refresh_snapshot(snap.clone());
+    assert!(screen.update(Message::Settings(Edit::Update)).is_empty());
+    snap.settings.account.revision = 2;
+    screen.refresh_snapshot(snap);
+    assert_eq!(click_key(&screen, SIZE_1024, "won_profile_update"), [Message::Settings(Edit::Update)]);
+    let actions = screen.update(Message::Settings(Edit::Update));
+    assert!(
+        matches!(actions.as_slice(),[WonInternetAction::Settings(Change::Profile(_,Some(update)))] if update.email=="a@b.c")
+    );
+    assert!(!format!("{actions:?}").contains("sample"));
+    screen.refresh_snapshot(sample_login_snapshot());
+    assert!(!screen.options_active());
+}
+
+#[test]
+fn default_options_tab_is_applied_once_per_session() {
+    let mut lobby = sample_lobby_snapshot(false);
+    lobby.settings.common.default_tab = lobby.texts.options.clone();
+    let mut screen = WonRootScreen::new(Assets::synthetic(), lobby.clone());
+    assert!(screen.options_active());
+    screen.update(Message::SelectRootTab(RootTab::Internet));
+    screen.refresh_snapshot(lobby.clone());
+    assert!(!screen.options_active());
+    screen.refresh_snapshot(sample_login_snapshot());
+    screen.refresh_snapshot(lobby);
+    assert!(screen.options_active());
 }

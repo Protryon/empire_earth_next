@@ -3,7 +3,7 @@
 //!
 //! It holds the status box's bars, icons and colours, the selected units' icon bar and the main form's dynamic labels.
 //! The command buttons publish their icon, dither and queue count together. The portrait publishes its icon and
-//! both progress bars. The form publishes its fitted help strip after updating the tooltip.
+//! both progress bars. Hover changes publish the help strip text and its delay.
 //!
 //! The model belongs to the UI thread's screen state (the mailbox), like the other screens' models, and is dropped
 //! when the HUD closes.
@@ -34,7 +34,8 @@ pub(crate) struct BoxVisuals {
 pub(crate) struct HudModel {
     /// Line zero by form slot. A missing entry uses the database initial value. An empty line is an explicit clear.
     labels: BTreeMap<u32, String>,
-    pub(crate) fitted_rects: BTreeMap<u32, [f32; 4]>,
+    help_due: Option<u64>,
+    pub(crate) label_colors: BTreeMap<u32, [f32; 3]>,
     pub(crate) covering_rects: Vec<[f32; 4]>,
     /// Bar help changes independently of the selection's icons and persists until the next write.
     pub(crate) help_ids: BTreeMap<u32, u32>,
@@ -147,9 +148,15 @@ pub(crate) fn box_label_index(form_id: u32, slot: i64) -> Option<u32> {
     }
 }
 
-/// Help, countdowns and the clock are laid out to the width of their current text.
-pub(crate) fn record_fitted_rect(index: u32, rect: [f32; 4]) {
-    super::mailbox::mailbox(|m| m.hud.fitted_rects.insert(index, rect));
+/// New hover starts the database delay. Changes to an already-hovered control keep its deadline.
+#[cfg(not(test))]
+pub(crate) fn record_help(text: &[u8], delay_ms: u32) {
+    super::mailbox::mailbox(|m| m.hud.set_help(text, delay_ms, ee_base::plat_core::time::PlatTimeMilliseconds64()));
+}
+
+#[cfg(not(test))]
+pub(crate) fn record_label_color(index: u32, rgb: [f32; 3]) {
+    super::mailbox::mailbox(|m| m.hud.label_colors.insert(index, rgb));
 }
 
 /// Resource counters (including the unused oil slot), population and epoch have fixed bounds.
@@ -217,7 +224,27 @@ pub(crate) fn record_queue_count(slot: u32, count: i32) {
 }
 
 impl HudModel {
+    fn set_help(&mut self, text: &[u8], delay_ms: u32, now: u64) {
+        let index = super::hud::CTL_HELP_INFO;
+        if text.is_empty() {
+            self.help_due = None;
+            self.labels.remove(&index);
+            return;
+        }
+        if delay_ms != 0 || self.help_due.is_none() {
+            self.help_due = Some(now.saturating_add(delay_ms.into()));
+        }
+        self.set_label(index, String::from_utf8_lossy(text).into_owned());
+    }
+
+    fn help_visible(&self, now: u64) -> bool {
+        self.help_due.is_some_and(|due| now >= due)
+    }
+
     pub(crate) fn visible(&self, ctl: &super::hud::ControlDef) -> bool {
+        if ctl.index == super::hud::CTL_HELP_INFO {
+            return self.help_visible(ee_base::plat_core::time::PlatTimeMilliseconds64());
+        }
         self.shown.get(&ctl.index).copied().unwrap_or(ctl.default_visible)
             && self.groups.get(&ctl.group).copied().unwrap_or(!matches!(ctl.group, 2 | 8 | 9))
     }

@@ -48,7 +48,7 @@ pub enum EeWonLogicOp {
     Exit,
     /// `GetLobbyAuthContext()`.
     AuthContext,
-    /// `GetLobbyRoot()`.
+    /// Whether the lobby session is available (the root handle in host replays).
     Root,
     /// `LobbyBroadcastEvent(new LoginInitStatusEvent(LOBBY_STRING(a), desc, d & 1, d >> 8), true)`; the
     /// description is `*(GUIString*)b`, or `LOBBY_STRING(c)` when `b` is NULL and `c >= 0`, else empty.
@@ -200,7 +200,7 @@ pub enum EeWonLogicOp {
     LoadTOUTimes,
     /// `LobbyBindUDPPort()`.
     BindUdp,
-    /// the login screen's three controls enabled (`b`) or not on root `a`.
+    /// Store login readiness (`b`) on the current session.
     EnableLogin,
     /// `LobbyGetLobbyMusic()`.
     LobbyMusic,
@@ -214,7 +214,7 @@ pub enum EeWonLogicOp {
     RoomDirEmpty,
     /// `LobbyResetRoomDirServers()`.
     ResetRoomDir,
-    /// the image of `RustServerOp* a` decoded and broadcast with `mCrossPromotion`.
+    /// Publish the downloaded image of `RustServerOp* a` with its promotion link.
     PromotionImage,
     /// `mCrossPromotion` = `b` bytes at `a`.
     SetPromotionLink,
@@ -388,12 +388,8 @@ pub enum EeWonLogicOp {
     RememberHostAddress,
     /// `LobbyGetDirServers()->RemoveAllAddresses()`.
     DirServersRemoveAll,
-    /// the picture at the HTTP get op `a`'s local path decoded, held (NULL: none).
-    PromotionDecode = 253,
-    /// `LobbyBroadcastEvent(SetCrossPromotionEvent(a, mCrossPromotion), true)`.
-    PromotionBroadcast,
     /// `RustServerOp::NewHttpGet(std::string(a, b))`, held.
-    HttpGetNew,
+    HttpGetNew = 255,
     /// the HTTP get op `a`'s cache: the global cache in the WON directory.
     HttpGetSetCache,
     /// the HTTP get op `a`'s completion: `CrossPromotionImageCompletion`.

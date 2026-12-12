@@ -2,7 +2,7 @@
 //!
 //! The toolkit's C++ calls a control's virtuals (`MouseLButtonUp`, `ButtonUp`, `ChangeSelection`, ...); a game class
 //! was a C++ subclass for its overrides. Now one C++ shell per toolkit base (`ee/EEUIShell.h`: `EEUIShellButton`,
-//! `EEUIShellRadio`, `EEUIShellCheck`, `EEUIShellCombo`, `EEUIShellList`, `EEUIShellEdit`, `EEUIShellSlider`) holds a
+//! `EEUIShellRadio`, `EEUIShellCheck`, `EEUIShellCombo`, `EEUIShellList`, `EEUIShellSlider`) holds a
 //! [`Shell`]: the kind (`EE_SCREENS_SK_*`, one per deleted class) with its state and its overrides. A shell's virtual
 //! asks the kind when the kind's mask ([`Kind::overrides`]) has its bit (`EE_SCREENS_SV_*`), else runs the base's;
 //! the kind calls the base's back (`EE_SCREENS_SH_BASE + v`). Everything else the kind needs from C++ (the toolkit's
@@ -66,8 +66,6 @@ pub const EE_SCREENS_SV_CHANGE_SELECTION: u32 = 20;
 pub const EE_SCREENS_SV_CHANGE_SELECTION_INDEX: u32 = 21;
 /// A slider's `ChangeRange(a)`.
 pub const EE_SCREENS_SV_CHANGE_RANGE: u32 = 22;
-/// An edit box's `ProcessEnterKey()`.
-pub const EE_SCREENS_SV_PROCESS_ENTER: u32 = 23;
 /// A form's (`EEUIShellForm`): `Activate()`, `Deactivate()`, `DrawBackground(f[0..4])`, `RelayoutForm(f[0..4])`,
 /// `SetHelpTextPopupLocation()`, `UpdateMouse()`, `UpdateTranslatedKey((const char*)a, b)`, `Close()`, `Open()`,
 /// `SetRectangle(f[0..4])` (and the common `CopyData`, `DrawPolygons`, `DrawTextA`, `UpdateKeyboard`); rectangles as
@@ -103,8 +101,6 @@ pub const EE_SCREENS_SK_OBJECT_COMBO: u32 = 8;
 pub const EE_SCREENS_SK_PLAYER_COMBO: u32 = 9;
 /// `EEUIFMGErrorLog` (a string list box).
 pub const EE_SCREENS_SK_ERROR_LOG: u32 = 10;
-/// `EESETSAEditBox` (an edit box).
-pub const EE_SCREENS_SK_OBJECT_EDIT: u32 = 12;
 /// `EESETSOUnitList` (a string list box).
 pub const EE_SCREENS_SK_UNIT_LIST: u32 = 13;
 
@@ -180,8 +176,6 @@ pub const EE_SCREENS_SH_TRIGGER_REFRESH_SCREEN: u32 = 0x41;
 pub const EE_SCREENS_SH_TRIGGER_JUMP: u32 = 0x42;
 /// The object screen's `UpdateSelection()`.
 pub const EE_SCREENS_SH_OBJECT_UPDATE_SELECTION: u32 = 0x43;
-/// The object screen's `Store()`.
-pub const EE_SCREENS_SH_OBJECT_STORE: u32 = 0x44;
 /// `kControlTriggerSelectionChanged` (lle/UIControl.h).
 const TRIGGER_SELECTION_CHANGED: i64 = 0x3eb;
 /// `kSETriggerScreenCondition`, `kSETriggerScreenEffect`, `kSETriggerScreenArea` (editor_ids.rs).
@@ -288,7 +282,6 @@ pub fn make_kind(kind: u32, args: &[i64]) -> Option<Box<dyn Kind>> {
         EE_SCREENS_SK_OBJECT_COMBO => Box::new(ObjectCombo),
         EE_SCREENS_SK_PLAYER_COMBO => Box::new(PlayerCombo { flags: Cell::new(0), count: Cell::new(0) }),
         EE_SCREENS_SK_ERROR_LOG => Box::new(ErrorLog),
-        EE_SCREENS_SK_OBJECT_EDIT => Box::new(ObjectEdit),
         EE_SCREENS_SK_UNIT_LIST => Box::new(UnitList),
         _ => return crate::screens::shells_editor::make(kind, args),
     })
@@ -584,26 +577,6 @@ impl Kind for ErrorLog {
         let r = c.base(v, a, b, f);
         if v == EE_SCREENS_SV_MOUSE_L_DOWN && c.call(EE_SCREENS_SH_SCROLL_CAPTURED, 0, 0) == 0 {
             c.call(EE_SCREENS_SH_RELEASE_MOUSE, 0, 0);
-        }
-        r
-    }
-}
-
-/// `EESETSAEditBox`: the object page's count box; Enter stores the page and updates its name.
-struct ObjectEdit;
-
-impl Kind for ObjectEdit {
-    fn name(&self) -> &'static CStr {
-        c"EESETSAEditBox"
-    }
-    fn overrides(&self) -> u64 {
-        bit(EE_SCREENS_SV_PROCESS_ENTER)
-    }
-    fn virt(&self, c: &Ctx, v: u32, a: i64, b: i64, f: &mut [f32; 4]) -> i64 {
-        let r = c.base(v, a, b, f);
-        if v == EE_SCREENS_SV_PROCESS_ENTER {
-            c.call(EE_SCREENS_SH_OBJECT_STORE, 0, 0);
-            c.call(EE_SCREENS_SH_OBJECT_UPDATE_SELECTION, 0, 0);
         }
         r
     }

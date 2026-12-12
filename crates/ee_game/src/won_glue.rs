@@ -130,7 +130,6 @@ fn set(op: Op, a: isize, out: Out) -> Option<isize> {
         }
         Op::StartPlayerType => return Some(START_TYPE.load(Ordering::Relaxed) as isize),
         // SAFETY: gGamePreferences' settings, alive for the process
-        Op::FullScreen => return Some(crate::gamecpp::records::settings().mFullScreen as isize),
         Op::MouseSetPointer => mouse_set_pointer(a),
         _ => return None,
     }
@@ -209,17 +208,6 @@ pub(crate) fn new_rust_simple_action(class: u8, payload: usize) -> usize {
     })) as usize
 }
 
-/// `WonPackShiftHost`: answers `EeWonImageHost::PackShift` in the game.
-#[cfg(not(test))]
-extern "C" fn pack_shift_host(op: ee_won_gui::imgobj::EeWonImageHost, _: isize, _: isize, _: isize, _: isize) -> isize {
-    match op {
-        ee_won_gui::imgobj::EeWonImageHost::PackShift if !ee_won_gui::gamewin::ee_won_wm_default().is_null() => {
-            ee_render::ge::manager_ffi::ee_ge_texpack_logical_shift() as isize
-        }
-        _ => 0,
-    }
-}
-
 /// `WonGuiRef`: `AddRef`/`Release` on a `RefCount*`.
 #[cfg(not(test))]
 unsafe extern "C" fn won_gui_ref(p: *mut c_void, hold: i32) {
@@ -261,7 +249,7 @@ const WON_CORE_HOOKS: ee_won_net::cppcore::EeWonCoreHooks = ee_won_net::cppcore:
     new_http_conn: Some(ee_won_net::rustref::ee_won_rustref_new_conn),
 };
 
-/// Ensures WON lobby glue & front host are registered once (pure Rust; replaces `EEWonFrontHost.inl` static init).
+/// Ensures WON lobby glue is registered once (pure Rust; replaces `EEWonFrontHost.inl` static init).
 #[cfg_attr(test, allow(dead_code))]
 pub(crate) fn init_won_glue() {
     static ONCE: std::sync::Once = std::sync::Once::new();
@@ -278,10 +266,7 @@ pub fn ee_app_won_glue_init() {
         // SAFETY: `&WON_CORE_HOOKS` is `'static`
         unsafe {
             ee_won_net::netmade::ee_won_netmade_bind(&WON_CORE_HOOKS);
-            ee_won_lobby::wonfront::ee_won_front_set_host(Some(crate::won_front::front_host));
             ee_won_lobby::resource::init_rust_slots();
-            ee_won_gui::gamewin::ee_won_wm_set_image_host(pack_shift_host);
-            ee_won_gui::gfxrun::ee_won_graphics_register(None, ee_won_gui::records::EE_WON_SCHEME_COLORS_AT);
             ee_won_gui::compobj::register_game();
             ee_won_gui::gamewin::ee_won_gui_ref_register(Some(won_gui_ref));
         }
@@ -405,10 +390,6 @@ pub mod entry {
         glue(GL::PostAction, open as *const () as isize);
     }
 }
-
-/// `gEELobbyRootWindow`: the lobby's root window manager (a Rust-made WindowManager, one reference held).
-#[cfg(not(test))]
-static ROOT: AtomicUsize = AtomicUsize::new(0);
 
 /// `gEELobbyWindowManager`: the lobby's WONAPI core (`WONAPICoreEx`'s Rust object; no C++ object since R6 WON
 /// round 53).
@@ -765,45 +746,6 @@ static SAVE_LENGTH: AtomicUsize = AtomicUsize::new(0);
 const SAVE_HEADER_OPTIONS_AT: usize =
     std::mem::size_of::<crate::gamecpp::persist_parts::EeGameSaveHeaderFields>().next_multiple_of(8);
 
-/// `gEELobbyPlatformWindow` (EELobbyGlueHost.cpp's `SmartPtr<Window>` until R6 WON round 52): the lobby's window,
-/// one reference held.
-#[cfg(not(test))]
-static LOBBY_WINDOW: AtomicUsize = AtomicUsize::new(0);
-
-/// The lobby window's statements on its Rust parts (gamewin.rs): its platform window's
-/// `Create(WONRectangle(0, 0, 100, 100))`, its style, `Show(a)`, `InvalidateRoot()`, and its root's
-/// `Fn2F6140(a, 3, root, 0, 0, 0, 0, 0)` and `AddChild(a)` (the lobby screen).
-#[cfg(not(test))]
-fn lobby_window(op: Op, a: isize) -> isize {
-    use ee_won_gui::platwin::EeWonPlatWinCall as P;
-    use ee_won_gui::winobj::{EeWonWinCall as W, EeWonWinField};
-    let Some(w) = ee_won_gui::gamewin::parts(LOBBY_WINDOW.load(Ordering::Acquire) as isize) else { return 0 };
-    let plat = |c: P, x: isize| {
-        if let Some(pw) = &w.plat {
-            pw.call(c, x, 0, 0, 0);
-        }
-    };
-    let win = |c: W, x: isize, y: isize| w.win.call(c, x, y);
-    match op {
-        Op::WindowCreate => plat(P::Create, [0i32, 0, 100, 100].as_ptr() as isize),
-        Op::WindowSetStyle => {
-            win(W::SetField, EeWonWinField::Style as isize, a);
-        }
-        Op::WindowShow => {
-            win(W::Show, (a != 0) as isize, 0);
-        }
-        Op::WindowInvalidateRoot => {
-            win(W::InvalidateRoot, 0, 0);
-        }
-        Op::RootLayoutScreen => ee_won_gui::layoutobj::add_same_size(w.root, a),
-        _ => {
-            let ct = ee_won_gui::compmem::get(w.root).ct;
-            ee_won_gui::ctobj::ct_call(ct, ee_won_gui::ctobj::EeWonCtCall::AddChild, a, 0, 0);
-        }
-    }
-    0
-}
-
 /// EELobbyGlueHost.cpp's cases on the game's files, strings, messages, players and communications (R6 WON round 52):
 /// EELobbyRunSierraUpdate's file and message (the file an `FSFileSpec` of the game's, the message the UTF-8 text a
 /// Box holds), a WONFile's name and size, the player and map type names, the network object's delete and the client.
@@ -966,24 +908,6 @@ fn lobby_host(op: Op, a: isize, b: isize) -> Option<isize> {
             Op::SaveChecksum => ({ (*crate::gamecpp::persist_parts::hdr(save(a).header)).mChecksum }) as isize,
             // the original copied the header's options into the saved game's own; the glue reads them before the free
             Op::SaveOptions => (save(a).header + SAVE_HEADER_OPTIONS_AT) as isize,
-            // the lobby's window (its statements in ee_won_lobby eewindow.rs)
-            Op::WindowNew | Op::WindowClear => {
-                let new =
-                    if op == Op::WindowNew { ee_won_gui::gamewin::ee_won_win_made_new() } else { std::ptr::null_mut() };
-                // SAFETY: the new window (or none) and the old one's reference
-                ee_won_net::rc::add(new);
-                let old = LOBBY_WINDOW.swap(new as usize, Ordering::AcqRel);
-                // SAFETY: the reference LOBBY_WINDOW held
-                ee_won_net::rc::release(old as *mut c_void);
-                0
-            }
-            Op::WindowExists => (LOBBY_WINDOW.load(Ordering::Acquire) != 0) as isize,
-            Op::WindowSetStyle
-            | Op::WindowCreate
-            | Op::WindowShow
-            | Op::WindowInvalidateRoot
-            | Op::RootLayoutScreen
-            | Op::RootAddScreen => lobby_window(op, a),
             // the host's and the joiner's connection requests (EELobbyHostGame's, EELobbyJoinGame's)
             Op::HostRequest => {
                 let me = gobj::opt_player_name(lobby_host_me() as usize);
@@ -1106,14 +1030,6 @@ fn host(op: Op, a: isize, b: isize, c: isize) -> Option<isize> {
                 crate::gamecpp::with_world_read_lock(ee_sim::rmap::object::ee_rmap_generator_count) as isize
             }
             Op::MapTypeTextHeld => map_name(a),
-            Op::ComboAddMapType => {
-                let t = map_name(b);
-                let r = lobby_game::combo_add(a, t);
-                lobby_game::release(t);
-                r?;
-                0
-            }
-            Op::GfxTextWidthHeld => lobby_game::text_width(a, b),
             // the lobby's run functions (lobbyrun.rs over WONLobbyPrv.cpp's host; LobbyRun itself is driven from the
             // game's pump: eeglue's `drive_run`)
             Op::LobbySuspend => {
@@ -1182,10 +1098,12 @@ fn host(op: Op, a: isize, b: isize, c: isize) -> Option<isize> {
             }
             Op::IsLobbyOpen => LOBBY_OPEN.load(Ordering::Acquire) as isize,
             Op::IsShown => LOBBY_SHOWN.load(Ordering::Acquire) as isize,
-            // the game form's open event once a game is done (wonfront.rs's event, EELobbyGameDoneEvent's call)
-            Op::GameDoneEventNew => ee_won_lobby::wonfront::lobby_game_done_event(),
+            // Each match owns a fresh counter. The second open of form 30 returns to the lobby.
+            Op::GameDoneEventNew => {
+                ee_ui::eventobj::event_new(ee_ui::eventobj::EeUiEventKind::LobbyGameDone, 0, 0, 0) as isize
+            }
             Op::EventDereference => {
-                ee_won_lobby::wonfront::event_deref(a);
+                crate::screens::obj_direct::ref_release(a as usize);
                 0
             }
             // the lobby's boxes
@@ -1264,39 +1182,6 @@ fn host(op: Op, a: isize, b: isize, c: isize) -> Option<isize> {
                 crate::screens::es_direct::guaranteed_local(
                     crate::gamecpp::mrecord::new_record(id, &values) as *mut c_void
                 );
-                0
-            }
-            // the lobby's root window manager (`gEELobbyRootWindow`, a Rust-made WindowManager held here; its ops
-            // EELobbyGlueHost.cpp's until R6 WON round 54)
-            Op::RootNew => {
-                let m = ee_won_gui::gamewin::new_manager();
-                // SAFETY: the new manager, held until RootClear
-                ee_won_net::rc::add(m as *mut c_void);
-                ROOT.store(m as usize, Ordering::Release);
-                0
-            }
-            Op::RootClear => {
-                let m = ROOT.swap(0, Ordering::AcqRel);
-                if m != 0 {
-                    // SAFETY: RootNew's reference
-                    ee_won_net::rc::release(m as *mut c_void);
-                }
-                0
-            }
-            Op::RootNoPopupWindows | Op::RootAddJpg | Op::RootAddPng | Op::RootCloseAll => {
-                use ee_won_gui::gamewin::made;
-                let m = ROOT.load(Ordering::Acquire) as isize;
-                match op {
-                    Op::RootNoPopupWindows => made::set_popups_in_own_window(m, false),
-                    Op::RootAddJpg | Op::RootAddPng => made::add_decoder(m, op == Op::RootAddJpg),
-                    _ => made::close_all(m),
-                }
-                0
-            }
-            Op::RootSetSurfaceSize => {
-                if let Some(m) = ee_won_gui::gamewin::made::plat(ROOT.load(Ordering::Acquire) as isize) {
-                    m.call(ee_won_gui::platwm::EeWonPlatWmCall::SetSurfaceSize, 1024, 768);
-                }
                 0
             }
             Op::SetNetworkAdapter => {

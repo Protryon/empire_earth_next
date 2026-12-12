@@ -37,12 +37,14 @@ pub enum EeWonLobbyPrvOp {
     /// `p->mInitError.append(GUIString(sPrvParser->GetAbortReason()))`.
     ErrorParseReason,
     /// `sPrvComponentConfig = new ContainerConfig`.
+    #[cfg(test)]
     ComponentConfigNew,
     /// `p->mLobbyContainer = new LobbyContainer`.
+    #[cfg(test)]
     LobbyContainerNew,
     /// `ComponentConfig::SetResourceFolder(WONAPICore::GetDefaultFileDirectory() + PrvText(a))` (the config's resource
     /// directory: `a` its bytes and length).
-    SetResourceFolder,
+    SetResourceFolder = 11,
     /// `sPrvParser->AddDefine(PrvText(a), PrvText(a + 2 words), false)` (a config define: its name's and value's
     /// bytes and lengths).
     DefineAdd,
@@ -754,8 +756,11 @@ fn init(input: isize, init_func: isize, op: &dyn Fn(Op, isize) -> isize) -> isiz
     }
     let conf = crate::lobbyconf::current();
     set(EeWonLobbyPrvField::LobbyPort, conf.map_or(0, |c| c.lobby_port) as i64);
-    on(Op::ComponentConfigNew);
-    on(Op::LobbyContainerNew);
+    #[cfg(test)]
+    {
+        on(Op::ComponentConfigNew);
+        on(Op::LobbyContainerNew);
+    }
     let text = |t: &[u8]| [t.as_ptr() as usize, t.len()];
     let resource_directory = conf.map(|c| c.resource_directory.clone()).unwrap_or_default();
     op(Op::SetResourceFolder, text(&resource_directory).as_ptr() as isize);

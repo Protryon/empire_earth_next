@@ -12,8 +12,8 @@ use crate::chatobj;
 use crate::dlglogic::ee_won_dlglogic_new;
 use crate::hostops::rc;
 use crate::lanobj::{EeWonLanCall, LanRef};
+use crate::lobby_data::set_resource_folder;
 use crate::lobbyconf::{self, EeWonLobbyConfNum};
-use crate::lobbyevt::EeWonLobbyEvtKind;
 use crate::lobbyprv::{
     self, ee_won_lobbyprv_call, ee_won_lobbyprv_drop, ee_won_lobbyprv_get, ee_won_lobbyprv_set, EeWonLobbyPrvCall,
     EeWonLobbyPrvField, EeWonLobbyPrvOp, EE_WON_LOBBY_THROWN,
@@ -29,13 +29,8 @@ use crate::routelogic::EeWonRouteLogicCall;
 use crate::routelogic::RouteLogicRef;
 use crate::stagingobj::{ee_won_staging_call, ee_won_staging_new_model, EeWonStaging, EeWonStagingCall};
 use ee_won_core::sound::SoundCall;
-use ee_won_gui::compcfg::set_resource_folder;
-use ee_won_gui::compobj::{self, EeWonCompCall};
-use ee_won_gui::gamewin;
+use ee_won_gui::compobj;
 use ee_won_gui::guistrobj::{self, EeWonGstr};
-use ee_won_gui::listenobj::ee_won_listener_func;
-use ee_won_gui::soundobj::{ee_won_sound_call, EeWonSound};
-use ee_won_gui::wmobj::{EeWonWmCall, EeWonWmPopup};
 use ee_won_net::authcpp::{ee_won_authctx_made_new, made_auth_core};
 use ee_won_net::authlogin::{ee_won_auth_login_set_wide, EE_WON_AUTH_LOGIN_CDKEY, EE_WON_AUTH_LOGIN_SET_COMMUNITY};
 use ee_won_net::authobj::{ee_won_authctx_kill, ee_won_authctx_login, ee_won_authctx_set_server_context};
@@ -56,7 +51,8 @@ use ee_won_net::udpmgr::{ee_won_udpmanager_bind_lobby, ee_won_udpmanager_close, 
 struct GamePrv {
     persistent_data: usize,
     config: usize,
-    lobby_container: usize,
+    login_enabled: bool,
+    init_detail: String,
     init_error: usize,
     // 0: Account, 1: Dialog, 2: Init, 3: Routing, 4: Staging, 5: Lan, 6: Ping
     logics: [usize; 7],
@@ -67,8 +63,10 @@ struct GamePrv {
     auth_context: usize,
     cd_key: usize,
     screen: Screen,
+    promotion: Option<std::sync::Arc<crate::lanview::Promotion>>,
     browser: crate::lanview::LanBrowser,
     login_page: LoginPage,
+    profile: crate::lanview::AccountProfile,
     login_community: Vec<u16>,
     sys_tou_path: Vec<u8>,
     game_tou_path: Vec<u8>,
@@ -147,7 +145,6 @@ fn drop_prv(mut p: Box<GamePrv>) {
         rc_drop_val(l);
     }
     rc_drop_val(p.init_error);
-    rc_drop_val(p.lobby_container);
     rc_drop_val(p.config);
     rc_drop_val(p.persistent_data);
 }
@@ -158,13 +155,39 @@ pub(crate) fn has_prv() -> bool {
     lock().prv.is_some()
 }
 
+pub(crate) fn set_promotion(promotion: Option<crate::lanview::Promotion>) {
+    if let Some(session) = lock().prv.as_mut() {
+        session.promotion = promotion.map(std::sync::Arc::new);
+    }
+}
+
+pub(crate) fn promotion() -> Option<std::sync::Arc<crate::lanview::Promotion>> {
+    lock().prv.as_ref()?.promotion.clone()
+}
+
 pub(crate) fn game_persist() -> Option<persistobj::PersistRef> {
     let pd = lock().prv.as_ref().map_or(0, |p| p.persistent_data);
     persistobj::made_persist(pd as *const c_void)
 }
 
-pub(crate) fn lobby_container() -> usize {
-    lock().prv.as_ref().map_or(0, |p| p.lobby_container)
+pub(crate) fn set_login_enabled(enabled: bool) {
+    if let Some(session) = lock().prv.as_mut() {
+        session.login_enabled = enabled;
+    }
+}
+
+pub fn login_enabled() -> bool {
+    lock().prv.as_ref().is_some_and(|p| p.login_enabled)
+}
+
+pub(crate) fn set_init_detail(detail: String) {
+    if let Some(session) = lock().prv.as_mut() {
+        session.init_detail = detail;
+    }
+}
+
+pub fn init_detail() -> String {
+    lock().prv.as_ref().map(|p| p.init_detail.clone()).unwrap_or_default()
 }
 
 pub(crate) fn logic_shell(idx: usize) -> usize {
@@ -358,13 +381,6 @@ fn game_prv_host(prv_ptr: *mut c_void, op: EeWonLobbyPrvOp, a: isize) -> isize {
             unsafe { crate::lobbytext::append_text(&mut slot, add as isize) };
             p.init_error = slot as usize;
             rc_drop_val(add);
-            0
-        }
-        O::LobbyContainerNew => {
-            let c =
-                ee_won_gui::compmade::ee_won_comp_made_new(ee_won_gui::compmade::EeWonMadeClass::Container, 0) as usize;
-            let old = rc_assign(&mut p.lobby_container, c);
-            rc_drop_val(old);
             0
         }
         O::SetResourceFolder => {
@@ -675,43 +691,7 @@ pub(crate) fn dispatch_timer() {
     }
 }
 
-unsafe extern "C" fn lobby_logic_event_hook(event: *mut c_void) {
-    let mgr = lock().prv.as_ref().map_or(0, |p| p.logic_mgr);
-    if mgr != 0 && !event.is_null() {
-        // SAFETY: `event` is a live `ComponentEvent*`
-        let kind = compobj::event_rec(event as isize).map_or(0, |r| unsafe { (*r).kind });
-        ee_won_logicmgr_call(mgr, EeWonLogicMgrCall::HandleComponentEvent, event as isize, kind as isize);
-    }
-}
-
-pub(crate) fn lobby_add_logic_listener(comp: *mut c_void) {
-    if !comp.is_null() {
-        let listener = ee_won_listener_func(Some(lobby_logic_event_hook));
-        crate::widgets::kcall(comp as isize, EeWonCompCall::AddListener, listener as isize, 0);
-    }
-}
-
-fn lobby_install_event_hooks() {
-    let container = lobby_container();
-    if container == 0 {
-        return;
-    }
-    lobby_add_logic_listener(container as *mut c_void);
-}
-
-fn lobby_remove_event_hooks() {
-    let container = lobby_container();
-    if container == 0 {
-        return;
-    }
-    crate::widgets::kcall(container as isize, EeWonCompCall::AddListener, 0, 0);
-    let wm = gamewin::ee_won_wm_default() as isize;
-    if wm != 0 {
-        gamewin::made::call(wm, EeWonWmCall::ClearSubscriptions, 0, 0);
-    }
-}
-
-/// Create the lobby session and load the installed language and audio.
+/// Create and initialize the lobby session.
 pub(crate) fn add_loader() -> bool {
     crate::lanview::reset_credits();
     let old_prv = {
@@ -726,7 +706,8 @@ pub(crate) fn add_loader() -> bool {
     let mut prv = Box::new(GamePrv {
         persistent_data: 0,
         config: 0,
-        lobby_container: 0,
+        login_enabled: false,
+        init_detail: String::new(),
         init_error: gstr_empty_held(),
         logics: [0; 7],
         logic_mgr: ee_won_logicmgr_new(None),
@@ -735,8 +716,10 @@ pub(crate) fn add_loader() -> bool {
         auth_context: 0,
         cd_key: unsafe { ee_won_cdkey_obj_new(null(), 0) } as usize,
         screen: Screen::Login,
+        promotion: None,
         browser: Default::default(),
         login_page: LoginPage::default(),
+        profile: Default::default(),
         login_community: Vec::new(),
         sys_tou_path: Vec::new(),
         game_tou_path: Vec::new(),
@@ -752,10 +735,6 @@ pub(crate) fn add_loader() -> bool {
     ee_won_lobbyprv_call(raw, Some(game_prv_host), EeWonLobbyPrvCall::Construct, 0, 0);
     let ok = ee_won_lobbyprv_call(raw, Some(game_prv_host), EeWonLobbyPrvCall::Init, 0, 0);
     if ok == 0 || ok == EE_WON_LOBBY_THROWN {
-        let wm = gamewin::ee_won_wm_default() as isize;
-        if wm != 0 {
-            gamewin::made::call(wm, EeWonWmCall::ClearSubscriptions, 0, 0);
-        }
         let dropped = {
             let mut g = lock();
             let err = g.prv.as_ref().map_or(0, |p| p.init_error);
@@ -768,7 +747,6 @@ pub(crate) fn add_loader() -> bool {
         }
         return false;
     }
-    lobby_install_event_hooks();
     true
 }
 
@@ -789,7 +767,6 @@ pub(crate) fn ee_won_lobby_shutdown() {
         ee_won_staging_call(staging_rust as *mut EeWonStaging, EeWonStagingCall::Logout, null_mut(), null_mut(), 0, 0);
     }
     ee_won_lobbyprv_call(raw, Some(game_prv_host), EeWonLobbyPrvCall::Destroy, 0, 0);
-    lobby_remove_event_hooks();
     crate::eesound::res_sound(EeWonLobbyRes::LobbyGlobal_LobbyMusic_Sound, SoundCall::Stop, 0);
     resource::clear_all();
     let dropped = lock().prv.take();
@@ -840,71 +817,20 @@ pub(crate) fn ee_won_lobby_set_network_adapter(address: i32) {
     }
     if changed {
         ee_won_lobby_bind_udp_port();
-        ee_won_lobby_broadcast_lobby_event(100050, true);
     }
 }
 
-/// `LobbyBroadcastEvent(event, sendNow)`.
-pub(crate) fn ee_won_lobby_broadcast_event(event: *mut c_void, send_now: bool) {
-    let c = lobby_container();
-    if c != 0 {
-        crate::widgets::kcall(c as isize, EeWonCompCall::FireBroadcast, event as isize, isize::from(send_now));
-    }
-}
-
-/// `LobbyBroadcastLobbyEvent(type, broadcast)`.
-pub(crate) fn ee_won_lobby_broadcast_lobby_event(ty: i32, broadcast: bool) {
-    let c = lobby_container();
-    if c == 0 {
-        return;
-    }
-    let ev = compobj::new_comp_event(0, ty, 0);
-    rc(true, ev);
-    crate::widgets::kcall(c as isize, EeWonCompCall::FireBroadcast, ev, isize::from(broadcast));
-    rc(false, ev);
-}
-
-/// `LobbySendEventTo(event, target)`.
-pub(crate) fn ee_won_lobby_send_event_to(event: *mut c_void, target: *mut c_void) {
-    if event.is_null() {
-        return;
-    }
-    rc(true, event as isize);
-    let c = lobby_container();
-    if c != 0 && !target.is_null() {
-        if let Some(rec) = compobj::event_rec(event as isize) {
-            // SAFETY: live event record
-            unsafe {
-                if (*rec).comp == 0 {
-                    (*rec).comp = c as isize;
-                }
-                (*rec).broadcast = 1;
-            }
-        }
-        crate::widgets::kcall(target as isize, EeWonCompCall::HandleEvent, event as isize, 0);
-    }
-    rc(false, event as isize);
-}
-
-/// `LobbyDispatchEvent(event)`.
-#[allow(clippy::not_unsafe_ptr_arg_deref)]
+/// A logic command is delivered directly. The caller supplies a newly allocated event.
 pub(crate) fn ee_won_lobby_dispatch_event(event: *mut c_void) {
     if event.is_null() {
         return;
     }
     rc(true, event as isize);
-    let c = lobby_container();
-    if c != 0 {
-        if let Some(rec) = compobj::event_rec(event as isize) {
-            // SAFETY: live event record
-            unsafe {
-                if (*rec).comp == 0 {
-                    (*rec).comp = c as isize;
-                }
-            }
-        }
-        // SAFETY: `event` is live
-        unsafe { lobby_logic_event_hook(event) };
+    let mgr = lock().prv.as_ref().map_or(0, |p| p.logic_mgr);
+    if mgr != 0 {
+        // SAFETY: the event remains held through dispatch.
+        let kind = compobj::event_rec(event as isize).map_or(0, |r| unsafe { (*r).kind });
+        ee_won_logicmgr_call(mgr, EeWonLogicMgrCall::HandleComponentEvent, event as isize, kind as isize);
     }
     rc(false, event as isize);
 }
@@ -987,18 +913,6 @@ pub fn ee_won_lobby_game_screen_type() -> i32 {
     current_screen().map_or(0, |screen| screen.game_type(crate::lanview::active_tab()))
 }
 
-pub fn ee_won_lobby_root_window() -> *mut c_void {
-    let c = lobby_container();
-    if c == 0 {
-        return null_mut();
-    }
-    crate::widgets::kcall(c as isize, EeWonCompCall::RootWindow, 0, 0) as *mut c_void
-}
-
-pub(crate) fn ee_won_lobby_root() -> *mut c_void {
-    lobby_container() as *mut c_void
-}
-
 pub(crate) fn ee_won_lobby_show_internet_screen() {
     if let Some(p) = lock().prv.as_mut() {
         p.screen = Screen::Internet;
@@ -1018,6 +932,7 @@ pub(crate) fn ee_won_lobby_show_login_screen() {
     if let Some(p) = lock().prv.as_mut() {
         p.screen = Screen::Login;
         p.login_page = LoginPage::Announcements;
+        p.profile = Default::default();
     }
 }
 
@@ -1037,40 +952,6 @@ pub(crate) fn ee_won_lobby_room_chat_parser(flags: i32) -> *mut c_void {
     };
     chatobj::with_parser_mut(cp as isize, |parser| parser.set_client_list(clients, flags));
     cp as *mut c_void
-}
-
-/// `LobbyOpenPopup(popup, flags, x, y)`.
-pub(crate) fn ee_won_lobby_open_popup(popup: *mut c_void, flags: i32, x: i32, y: i32) {
-    let c = lobby_container();
-    if c == 0 {
-        return;
-    }
-    let win = ee_won_lobby_root_window();
-    if !win.is_null() {
-        lobby_add_logic_listener(popup);
-        let params = EeWonWmPopup {
-            parent: 0,
-            popup: popup as isize,
-            input: 0,
-            owner: c as isize,
-            flags,
-            x,
-            y,
-            avoid: Default::default(),
-        };
-        gamewin::open_popup(c as isize, params);
-    }
-}
-
-/// `LobbyOpenRustPopup(kind, a, b, c)`.
-pub(crate) fn ee_won_lobby_open_rust_popup(k: crate::lobbypopup::EeWonLobbyPopupKind, a: isize, b: isize, c: isize) {
-    let popup = crate::lobbypopup::ee_won_lobbypopup_make(k, None);
-    rc(true, popup as isize);
-    if let Some(obj) = crate::lobbypopup::ee_won_lobbypopup_of(popup) {
-        obj.call(crate::lobbypopup::EeWonLobbyPopupCall::Init, a, b, c);
-    }
-    ee_won_lobby_open_popup(popup, 0x23e7, -1, -1); // PopupFlag_StandardPopup
-    rc(false, popup as isize);
 }
 
 /// `GetLobbyAuthContext()`.
@@ -1101,10 +982,9 @@ pub(crate) fn ee_won_lobby_is_cdkey_valid() -> bool {
 }
 
 /// `LobbyPlaySound(sound)`.
-pub(crate) fn ee_won_lobby_play_sound(sound: *mut c_void) {
-    if has_prv() && ee_won_lobbyprv_get(EeWonLobbyPrvField::Suspended) == 0 && !sound.is_null() {
-        // SAFETY: `sound` is a live `EeWonSound*`
-        unsafe { ee_won_sound_call(sound as *mut EeWonSound, SoundCall::Play, 0) };
+pub(crate) fn ee_won_lobby_play_sound(row: usize) {
+    if has_prv() && ee_won_lobbyprv_get(EeWonLobbyPrvField::Suspended) == 0 {
+        resource::sound_call(row, SoundCall::Play, 0);
     }
 }
 
@@ -1152,8 +1032,8 @@ pub(crate) fn ee_won_lobby_staging_bytes(data: *const c_void, len: usize, client
     );
 }
 
-/// `LobbySetClientIgnored(client, ignored, roomSpec)`.
-pub(crate) fn ee_won_lobby_set_client_ignored(client: *mut c_void, ignored: bool, room_spec: u32) {
+/// Update the client model and saved ignore list.
+pub(crate) fn ee_won_lobby_set_client_ignored(client: *mut c_void, ignored: bool) {
     if !has_prv() || client.is_null() {
         return;
     }
@@ -1163,9 +1043,6 @@ pub(crate) fn ee_won_lobby_set_client_ignored(client: *mut c_void, ignored: bool
     modelobj::set(client as isize, EeWonModelField::ClientIgnored, isize::from(ignored));
     let name = modelobj::text(client as isize, modelobj::ModelText::ClientName);
     persistobj::lobby_call_text1(EeWonPersistCall::SetIgnored, name.units(), i64::from(ignored));
-    let ev =
-        crate::ctlgame::new_event(100031, EeWonLobbyEvtKind::ClientChanged, &[client as isize, room_spec as isize, 2]);
-    ee_won_lobby_broadcast_event(ev as *mut c_void, true);
 }
 
 /// Copies `mSysTOUPath` (`which == 0`) or `mGameTOUPath` (`which == 1`) into `out` (returns length).
@@ -1196,17 +1073,13 @@ pub(crate) fn ee_won_lobby_my_player() -> *mut c_void {
     crate::netdisp::ee_won_netdisp_call(None, crate::netdisp::EeWonNetDispCall::MyPlayer, 0, 0) as *mut c_void
 }
 
-pub(crate) fn run_op(op: crate::lobbyrun::EeWonRunOp, a: isize) -> Option<isize> {
+pub(crate) fn run_op(op: crate::lobbyrun::EeWonRunOp, _a: isize) -> Option<isize> {
     use crate::lobbyrun::EeWonRunOp as O;
     if !compobj::is_real_game() {
         return None;
     }
     Some(match op {
         O::HasData => isize::from(has_prv()),
-        O::BroadcastLobbyEvent => {
-            ee_won_lobby_broadcast_lobby_event(a as i32, true);
-            0
-        }
         O::NetSuspend => {
             crate::netdisp::ee_won_netdisp_call(None, crate::netdisp::EeWonNetDispCall::Suspend, 0, 0);
             0
@@ -1354,7 +1227,6 @@ pub(crate) fn host_bytes(op: isize, field: i32, idx: isize) -> Vec<u8> {
     out
 }
 
-#[cfg(test)]
 unsafe extern "C" fn wide_u32_sink(ctx: *mut c_void, chars: *const c_void, count: usize) {
     if !ctx.is_null() && !chars.is_null() && count > 0 {
         // SAFETY: `ctx` is `&mut Vec<u32>`, `chars` has `count` `u16` units (width 2)
@@ -1364,7 +1236,6 @@ unsafe extern "C" fn wide_u32_sink(ctx: *mut c_void, chars: *const c_void, count
     }
 }
 
-#[cfg(test)]
 fn auth_login_units(auth: isize, which: i32) -> Vec<u32> {
     let core = made_auth_core(auth as *const c_void);
     let mut out = Vec::<u32>::new();
@@ -1383,6 +1254,32 @@ fn auth_login_units(auth: isize, which: i32) -> Vec<u32> {
     out
 }
 
+pub(crate) fn account_profile() -> crate::lanview::AccountProfile {
+    lock().prv.as_ref().map(|p| p.profile.clone()).unwrap_or_default()
+}
+
+pub(crate) fn receive_account_profile(email: String, newsletter: bool) {
+    if let Some(p) = lock().prv.as_mut() {
+        p.profile.revision = p.profile.revision.wrapping_add(1);
+        p.profile.email = email;
+        p.profile.newsletter = newsletter;
+        p.profile.password_error = false;
+    }
+}
+
+/// UpdateAccountCtrl checked the current password before either request. Keep the
+/// authenticated value local to the session and out of the screen snapshot.
+pub(crate) fn allow_profile_request(entered: &str) -> bool {
+    let auth = lock().prv.as_ref().map_or(0, |p| p.auth_context);
+    let valid = auth != 0
+        && !entered.is_empty()
+        && entered.encode_utf16().map(u32::from).eq(auth_login_units(auth as isize, 2));
+    if let Some(p) = lock().prv.as_mut() {
+        p.profile.password_error = !valid;
+    }
+    valid
+}
+
 /// Remaining `LobbyCtrlHost` ops answered in Rust (`ctlgame.rs::ctl_op` delegates here).
 #[cfg(test)]
 pub(crate) fn ctl_op(op: crate::lobbyctl::EeWonLobbyCtlOp, a: isize, b: isize) -> Option<isize> {
@@ -1391,20 +1288,7 @@ pub(crate) fn ctl_op(op: crate::lobbyctl::EeWonLobbyCtlOp, a: isize, b: isize) -
         return None;
     }
     Some(match op {
-        O::BroadcastWhisper => {
-            let name = crate::lobbytext::GuiText::new(&modelobj::text(a, modelobj::ModelText::ClientName));
-            let ev = crate::ctlgame::new_event(
-                crate::lobbyids::LobbyEvent_SetChatInput,
-                EeWonLobbyEvtKind::SetChatInput,
-                &[2, name.data(), b as i32 as isize, 0],
-            );
-            ee_won_lobby_broadcast_event(ev as *mut c_void, true);
-            0
-        }
-        O::BroadcastLobbyEvent => {
-            ee_won_lobby_broadcast_lobby_event(a as i32, b != 0);
-            0
-        }
+        O::BroadcastWhisper | O::BroadcastLobbyEvent => 0,
         O::ResetNetworkAdapter => {
             let addr = persistobj::lobby_call_num(EeWonPersistCall::NetworkAdapter, 0, 0) as i32;
             ee_won_lobby_set_network_adapter(addr);
@@ -1505,7 +1389,7 @@ pub(crate) fn dlglogic_op(op: crate::dlglogic::EeWonDlgLogicOp) -> Option<isize>
             isize::from(r != 0)
         }
         O::PlayErrorSound => {
-            ee_won_lobby_play_sound(resource::sound(EeWonLobbyRes::LobbyGlobal_Error_Sound as usize) as *mut c_void);
+            ee_won_lobby_play_sound(EeWonLobbyRes::LobbyGlobal_Error_Sound as usize);
             0
         }
         _ => return None,

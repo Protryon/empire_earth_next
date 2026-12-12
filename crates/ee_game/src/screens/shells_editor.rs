@@ -1,8 +1,5 @@
-//! The scenario editor's control kinds over the generic shells (`shells.rs`): the player tab's select buttons,
-//! page tabs, unit-type radios and max-players combo, the editor's main tab buttons, the map tab's buttons, the
-//! terrain tab's paint types. Each kind is a deleted C++ class, step for step.
+//! Scenario editor shell controls for the technology move buttons and maximum player combo.
 
-use core::cell::Cell;
 use core::ffi::CStr;
 use std::sync::Mutex;
 
@@ -12,13 +9,6 @@ use crate::screens::shells::*;
 pub const EE_SCREENS_SK_SELECT: u32 = 0x21;
 /// `EESECBMaxPlayer` (a combo box).
 pub const EE_SCREENS_SK_MAX_PLAYER: u32 = 0x24;
-/// `EEUIFSEMainButton` (a radio button; args: the flag, the texture, the tab, the normal and pressed cells' x, y
-/// as `f32` bits).
-pub const EE_SCREENS_SK_MAIN_BUTTON: u32 = 0x28;
-
-/// `EEUIFSEMainButton::CheckDirect()`.
-pub const EE_SCREENS_SKOP_CHECK_DIRECT: u32 = 0x20;
-
 /// A button's `SetText(UWideString(a: NUL-terminated bytes), (GEFont*)b)` (`UIButton::SetText`, a radio button's too).
 pub const EE_SCREENS_SH_BUTTON_TEXT_BYTES: u32 = 0x20;
 /// The form's string list box of id `a`: `GetLineCount()`.
@@ -73,14 +63,6 @@ pub(crate) fn make(kind: u32, args: &[i64]) -> Option<Box<dyn Kind>> {
     Some(match kind {
         EE_SCREENS_SK_SELECT => Box::new(Select { font: a(0) }),
         EE_SCREENS_SK_MAX_PLAYER => Box::new(MaxPlayer),
-        EE_SCREENS_SK_MAIN_BUTTON => Box::new(MainButton {
-            flag: a(0) as u8,
-            texture: a(1),
-            tab: a(2) as i32,
-            cells: [a(3), a(4), a(5), a(6)].map(|b| f32::from_bits(b as u32)),
-            normal: Cell::new(0),
-            pressed: Cell::new(0),
-        }),
         _ => return crate::screens::shells_tech::make(kind, args),
     })
 }
@@ -230,81 +212,6 @@ impl Kind for MaxPlayer {
     }
 }
 
-/// `EEUIFSEMainButton`: the editor's main tab buttons (32x32 cells of the button texture: the normal and the
-/// pressed one; a checked button shows the pressed cell both ways).
-struct MainButton {
-    flag: u8,
-    texture: i64,
-    tab: i32,
-    /// The normal cell's x, y, the pressed cell's.
-    cells: [f32; 4],
-    /// `mNormalBitmap2`, `mPressedBitmap2`.
-    normal: Cell<i64>,
-    pressed: Cell<i64>,
-}
-
-impl MainButton {
-    /// One 32x32 cell of the texture as a new bitmap.
-    fn cell(&self, c: &Ctx, size: [f32; 2], x: f32, y: f32) -> i64 {
-        let b = c.call(EE_SCREENS_SH_NEW_BITMAP, self.texture, 0);
-        let (left, top) = (x / size[0], y / size[1]);
-        let (right, bottom) = ((x + 32.0) / size[0], (y + 32.0) / size[1]);
-        c.call_f(EE_SCREENS_SH_BITMAP_COORDS, b, [left, top, right, bottom]);
-        c.call_f(EE_SCREENS_SH_BITMAP_SCALE, b, [32.0 / size[0], 32.0 / size[1], 0.0, 0.0]);
-        b
-    }
-    fn show(&self, c: &Ctx, normal: i64) {
-        c.call(EE_SCREENS_SH_SET_PRESSED, self.pressed.get(), 0);
-        c.call(EE_SCREENS_SH_SET_NORMAL, normal, 0);
-    }
-    fn tab(&self) -> i64 {
-        (i64::from(self.flag) << 32) | i64::from(self.tab as u32)
-    }
-}
-
-impl Kind for MainButton {
-    fn name(&self) -> &'static CStr {
-        c"EEUIFSEMainButton"
-    }
-    fn overrides(&self) -> u64 {
-        1 << EE_SCREENS_SV_CHECK | 1 << EE_SCREENS_SV_UNCHECK
-    }
-    fn init(&self, c: &Ctx) {
-        let mut f = [0.0f32; 4];
-        c.host.call(c.ctl, EE_SCREENS_SH_TEXTURE_SIZE, self.texture, 0, &mut f);
-        let size = [f[0], f[1]];
-        self.normal.set(self.cell(c, size, self.cells[0], self.cells[1]));
-        self.pressed.set(self.cell(c, size, self.cells[2], self.cells[3]));
-        c.call(EE_SCREENS_SH_SET_NORMAL, self.normal.get(), 0);
-        c.call(EE_SCREENS_SH_SET_PRESSED, self.pressed.get(), 0);
-        c.call_f(EE_SCREENS_SH_BITMAP_OFFSET, 0, [0.0; 4]);
-    }
-    fn free(&self, c: &Ctx) {
-        c.call(EE_SCREENS_SH_BITMAP_RELEASE, self.normal.get(), 0);
-        c.call(EE_SCREENS_SH_BITMAP_RELEASE, self.pressed.get(), 0);
-    }
-    fn virt(&self, c: &Ctx, v: u32, a: i64, b: i64, f: &mut [f32; 4]) -> i64 {
-        let r = c.base(v, a, b, f);
-        match v {
-            EE_SCREENS_SV_CHECK => {
-                c.call(EE_SCREENS_SH_SELECT_TAB, 0, self.tab());
-                self.show(c, self.pressed.get());
-            }
-            EE_SCREENS_SV_UNCHECK => self.show(c, self.normal.get()),
-            _ => {}
-        }
-        r
-    }
-    fn op(&self, c: &Ctx, op: u32, _a: i64, _b: i64, _f: &mut [f32; 4]) -> i64 {
-        if op == EE_SCREENS_SKOP_CHECK_DIRECT {
-            c.base0(EE_SCREENS_SV_CHECK);
-            c.call(EE_SCREENS_SH_SELECT_TAB, 1, self.tab());
-            self.show(c, self.pressed.get());
-        }
-        0
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -349,18 +256,6 @@ mod tests {
         let h = rec(0x156, &[(EE_SCREENS_SH_LIST_SELECTION, 7)]);
         Select { font: 0 }.select(&Ctx { ctl: core::ptr::null_mut(), host: &h });
         assert_eq!(h.calls.borrow().last(), Some(&(EE_SCREENS_SH_TECH_TREE_MOVE, 7 | 7 << 32, 1 | 1 << 32)));
-    }
-
-    #[test]
-    fn the_main_button_cuts_its_cells_and_swaps_them() {
-        let h = rec(1, &[(EE_SCREENS_SH_NEW_BITMAP, 77)]);
-        let c = Ctx { ctl: core::ptr::null_mut(), host: &h };
-        let k = make(EE_SCREENS_SK_MAIN_BUTTON, &[2, 5, 3, 0, 0, 0, 0]).unwrap();
-        k.init(&c);
-        k.virt(&c, EE_SCREENS_SV_CHECK, 0, 0, &mut [0.0; 4]);
-        let calls = h.calls.borrow();
-        assert!(calls.contains(&(EE_SCREENS_SH_SELECT_TAB, 0, 2 << 32 | 3)));
-        assert_eq!(calls.last(), Some(&(EE_SCREENS_SH_SET_NORMAL, 77, 0)));
     }
 
     #[test]

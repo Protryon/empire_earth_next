@@ -545,6 +545,7 @@ impl LanOwned {
                 self.direct_add();
                 0
             }
+            #[cfg(test)]
             Op::LanShowClientOptions => h.op(Op::LanClientOptions, a, self.my_client.get() as *mut c_void, c, 0),
             _ => return None,
         })

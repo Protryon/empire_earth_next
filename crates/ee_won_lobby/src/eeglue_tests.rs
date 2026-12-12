@@ -365,6 +365,22 @@ extern "C" fn log_host(op: EeWonEeGlueOp, a: isize, b: isize, _c: isize, _d: isi
 }
 
 #[test]
+fn the_second_open_of_each_game_form_posts_one_return() {
+    let glue = EeWonEeGlue::new();
+    glue.host.store(log_host as *const () as usize, Ordering::Relaxed);
+    for _ in 0..2 {
+        let mut count = 0_i32;
+        for open in 1..=3 {
+            LOG.with(|l| l.borrow_mut().clear());
+            glue.game_done(30, &mut count);
+            assert_eq!(count, open);
+            let returns = LOG.with(|l| l.borrow().iter().filter(|x| x.0 == EeWonEeGlueOp::PostReturnFromGame).count());
+            assert_eq!(returns, usize::from(open == 2));
+        }
+    }
+}
+
+#[test]
 fn leaving_the_lobby_shuts_it_down_and_the_loop_runs_once() {
     let _l = testgame::lock();
     LOG.with(|l| l.borrow_mut().clear());

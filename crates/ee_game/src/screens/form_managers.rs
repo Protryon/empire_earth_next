@@ -1,8 +1,4 @@
-//! The forms' managers (`UIFormManager`'s kinds, lle/UIFormManager.h; LLE/UI round 13): the scenario intro's
-//! (`EEUISCIFormManager`, [`EeScreensSciForm`]) and the campaign selection's ([`EeScreensCampaignForm`]) are Rust-made
-//! whole, the game room's is ee_won_lobby wonfront.rs's,
-//! the post-game summary's ee_ui's (its kind word alone). A form deletes its manager by the kind word in the
-//! original's vtable slot ([`ee_screens_form_manager_delete`], ee_ui lle_chains.rs `form_manager_delete`).
+//! Campaign and scenario introduction managers owned by the screens runtime.
 #![cfg_attr(test, allow(dead_code))]
 
 use core::ffi::c_void;
@@ -283,19 +279,4 @@ pub(crate) fn sci_delete_file(m: usize) {
 #[cfg(not(test))]
 pub(crate) fn sci_delete_sound(m: usize) {
     crate::screens::fs_direct::spec_delete(sci_fields(m).mSound as usize)
-}
-
-/// The form's manager `m` deleted by its kind (ee_ui lle_chains.rs `form_manager_delete`'s, for every kind but the
-/// post-game summary's; the campaign scenario selection's and the scenario intro's are no form's: [`CampaignManager`],
-/// [`SciManager`]).
-///
-/// # Safety
-/// `m` is a live form manager the form owned, not used again.
-#[cfg(not(test))]
-pub unsafe fn ee_screens_form_manager_delete(m: usize) {
-    // SAFETY: the kind word at 0 (every manager's)
-    if unsafe { *(m as *const usize) } == ee_won_lobby::wonfront::GAMES_MANAGER_KIND {
-        // SAFETY: the contract (the kind names the maker)
-        unsafe { ee_won_lobby::wonfront::ee_won_front_games_manager_free(m as *mut c_void) }
-    }
 }

@@ -13,9 +13,15 @@
 
 #[cfg(test)]
 use ee_won_gui::btnobj::{EeWonBtnCall, EeWonBtnField, EeWonButton};
+#[cfg(test)]
 use ee_won_gui::comboobj::{EeWonComboBox, EeWonComboCall};
+#[cfg(test)]
 use ee_won_gui::compmem as m;
-use ee_won_gui::compobj::{host, Comp, EeWonCompCall as K};
+#[cfg(test)]
+use ee_won_gui::compobj::Comp;
+#[cfg(test)]
+use ee_won_gui::compobj::{host, EeWonCompCall as K};
+#[cfg(test)]
 use ee_won_gui::ctobj::{EeWonContainer, EeWonCtCall};
 #[cfg(test)]
 use ee_won_gui::dialogobj::EeWonDlgField;
@@ -25,6 +31,7 @@ use ee_won_gui::dialogobj::{EeWonDialog, EeWonDlgCall};
 use ee_won_gui::guihost::EeWonGuiField;
 #[cfg(test)]
 use ee_won_gui::inputobj::EeWonInput;
+#[cfg(test)]
 use ee_won_gui::listobj::{EeWonList, EeWonListCall as L};
 #[cfg(test)]
 use ee_won_gui::multiobj::{EeWonMulti, EeWonMultiCall};
@@ -39,7 +46,6 @@ use ee_won_gui::treeobj::{EeWonTNode, EeWonTNodeCall, EeWonTree, EeWonTreeCall};
 use crate::lobbyctl::EeWonLobbyCtlOp as COp;
 #[cfg(test)]
 use crate::lobbydlg::EeWonLobbyDlgOp as DOp;
-use crate::lobbypopup::EeWonLobbyPopupOp as POp;
 
 #[cfg(test)]
 pub(crate) fn input(a: isize) -> Option<std::sync::Arc<EeWonInput>> {
@@ -49,6 +55,7 @@ pub(crate) fn input(a: isize) -> Option<std::sync::Arc<EeWonInput>> {
 pub(crate) fn button(a: isize) -> Option<std::sync::Arc<EeWonButton>> {
     lookup(a)
 }
+#[cfg(test)]
 pub(crate) fn combo(a: isize) -> Option<std::sync::Arc<EeWonComboBox>> {
     ee_won_gui::registry::lookup_arc(a)
 }
@@ -58,6 +65,7 @@ pub(crate) fn combo_insert(combo_box: isize, item: isize, pos: isize) -> Option<
     combo(combo_box)?.call(EeWonComboCall::InsertItem, item, pos, 0);
     Some(())
 }
+#[cfg(test)]
 pub(crate) fn list(a: isize) -> Option<std::sync::Arc<EeWonList>> {
     ee_won_gui::registry::lookup_arc(a)
 }
@@ -81,25 +89,30 @@ fn node(a: isize) -> Option<std::sync::Arc<EeWonTNode>> {
 pub(crate) fn dialog_obj(a: isize) -> Option<std::sync::Arc<EeWonDialog>> {
     ee_won_gui::registry::lookup_arc(a)
 }
+#[cfg(test)]
 pub(crate) fn container(a: isize) -> Option<std::sync::Arc<EeWonContainer>> {
     ee_won_gui::registry::lookup_arc(a)
 }
 
 /// A void call's answer (the call made, 0).
+#[cfg(test)]
 pub(crate) fn zero(_: isize) -> isize {
     0
 }
 
 /// Component's non-virtual call `k` on `c` (the C++ inline `KCall`).
+#[cfg(test)]
 pub(crate) fn comp(c: isize, k: K, x: isize, y: isize) -> isize {
     Comp::new(host()).call(c, k, x, y, 0)
 }
 
 /// Component's former virtual `k` on `c` (R6 WON GUI round 45: the C++ inline `KCall` into `ee_won_comp_call`,
 /// which runs the object's layers).
+#[cfg(test)]
 pub(crate) fn kcall(c: isize, k: K, x: isize, y: isize) -> isize {
     kcall3(c, k, x, y, 0)
 }
+#[cfg(test)]
 pub(crate) fn kcall3(c: isize, k: K, x: isize, y: isize, z: isize) -> isize {
     // SAFETY: the caller holds the live component; the game's component host answers its calls out
     unsafe { ee_won_gui::compobj::ee_won_comp_call(c as *mut std::ffi::c_void, host(), k, x, y, z) }
@@ -146,6 +159,7 @@ pub(crate) fn label_set(label: isize, data: isize, invalidate: bool) -> Option<i
 
 /// Where a C++ `ListArea` keeps its font (`mFont`, a `SmartPtr<Font>`) and its selection colour (`mSelColor`, an
 /// `EeWonSelColor`); a MultiListArea's are the same (LobbyNetCtrlHost.cpp asserts them).
+#[cfg(test)]
 pub(crate) const LIST_FONT_AT: usize = 144;
 #[cfg(test)]
 const LIST_SEL_AT: usize = 152;
@@ -159,17 +173,20 @@ pub(crate) const ITEM_IMAGE_AT: usize = 56;
 pub(crate) const COMBO_LIST_AT: usize = 96;
 
 /// The pointer member at `at` bytes into the live C++ object `obj` (a `SmartPtr`'s `get()`).
+#[cfg(test)]
 pub(crate) fn member(obj: isize, at: usize) -> isize {
     // SAFETY: the caller's live object, a pointer-sized member at `at`
     unsafe { *((obj as usize + at) as *const isize) }
 }
 
 /// `((Font*)font)->GetHeight()` (its platform font's height).
+#[cfg(test)]
 fn font_height(font: isize) -> isize {
     ee_won_gui::platfont::made_plat_font(font).map_or(0, |f| f.metric(0) as isize)
 }
 
 /// `((ListArea*)list)->mFont->GetHeight()` (the glue's details height; the list's font set).
+#[cfg(test)]
 pub(crate) fn list_font_height(list: isize) -> isize {
     font_height(member(list, LIST_FONT_AT))
 }
@@ -209,6 +226,7 @@ fn gfx_text_width(g: isize, data: isize) -> isize {
 }
 
 /// `g->GetFont()->GetStringWidth(*(const GUIString*)s)` on the game's Graphics.
+#[cfg(test)]
 pub(crate) fn graphics_string_width(g: isize, s: isize) -> isize {
     // SAFETY: the game's Graphics (its record first) and its live font (the original dereferenced it too)
     let font = unsafe { (*(g as *const ee_won_gui::gfxrun::EeWonGraphics)).font };
@@ -216,6 +234,7 @@ pub(crate) fn graphics_string_width(g: isize, s: isize) -> isize {
 }
 
 /// `font->GetStringWidth(*(const GUIString*)s)` (`s` a GUIString, one text pointer).
+#[cfg(test)]
 pub(crate) fn font_string_width(font: Option<&ee_won_gui::platfont::PlatFontRef>, s: isize) -> isize {
     let Some(font) = font else { return 0 };
     let data = crate::lobbytext::of(s);
@@ -231,6 +250,7 @@ pub(crate) fn font_string_width(font: Option<&ee_won_gui::platfont::PlatFontRef>
 }
 
 /// `((Graphics*)g)->GetFont()->GetHeight()` on the game's Graphics (its record's font).
+#[cfg(test)]
 pub(crate) fn graphics_font_height(g: isize) -> isize {
     // SAFETY: the game's Graphics (its record first) and its live font (the original dereferenced it too)
     let font = unsafe { (*(g as *const ee_won_gui::gfxrun::EeWonGraphics)).font };
@@ -238,6 +258,7 @@ pub(crate) fn graphics_font_height(g: isize) -> isize {
 }
 
 /// `((ComboBox*)combo)->Clear(true)` on the combo box's Rust object (None for another component).
+#[cfg(test)]
 pub(crate) fn combo_clear(combo_box: isize) -> Option<isize> {
     Some(zero(combo(combo_box)?.call(EeWonComboCall::Clear, 1, 0, 0)))
 }
@@ -255,6 +276,7 @@ pub(crate) fn labelobj(a: isize) -> Option<std::sync::Arc<ee_won_gui::labelobj::
 
 /// A Graphics call on the game's Graphics `g` (its record first), as the C++ inline `GCall` made it.
 #[allow(clippy::too_many_arguments)]
+#[cfg(test)]
 pub(crate) fn gcall(
     g: isize,
     call: ee_won_gui::gfxobj::EeWonGfxCall,
@@ -305,6 +327,7 @@ pub(crate) fn text_units(data: isize) -> Vec<u32> {
 }
 
 /// `ListArea`'s non-virtual forwards, shared by the dialog and control hosts: the list call and its arguments.
+#[cfg(test)]
 pub(crate) fn list_call(a: isize, call: L, x: isize, y: isize) -> Option<isize> {
     Some(list(a)?.call(call, x, y, 0))
 }
@@ -594,21 +617,6 @@ pub(crate) fn ctl_op(ctl: isize, op: COp, a: isize, b: isize, c: isize) -> Optio
             (node(a)?.call(None, EeWonTNodeCall::ContainsPoint, b as i32 as isize, (b >> 32) as i32 as isize, 0) != 0)
                 as isize,
         ),
-        _ => None,
-    }
-}
-
-/// The options popups' widget ops (lobbypopup.rs's game mode; `popup` the C++ popup); `None`: not one, or no object.
-pub(crate) fn popup_op(popup: isize, op: POp, a: isize, b: isize) -> Option<isize> {
-    match op {
-        // `aPopup->AddChild(a)`, `aPopup->Container::HandleComponentEvent(e)` (Component's), `aPopup->SetSize(a, b)`
-        POp::AddChild => Some(zero(container(popup)?.call(EeWonCtCall::AddChild, a, 0, 0))),
-        POp::BaseEvent => Some(zero(comp(popup, K::HandleEvent, a, 0))),
-        POp::SetSize => Some(zero(comp(popup, K::SetSize, a as i32 as isize, b as i32 as isize))),
-        POp::Width => Some(m::width(a) as isize),
-        POp::Height => Some(m::height(a) as isize),
-        // `aMenu->Clear(false)`: ListArea's
-        POp::MenuClear => list_call(a, L::Clear, 0, 0).map(|_| 0),
         _ => None,
     }
 }

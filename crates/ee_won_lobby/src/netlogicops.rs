@@ -384,14 +384,6 @@ pub(crate) fn logic_op(op: Op, a: isize, b: isize, c: isize, d: isize, out: Out)
             }
             0
         }
-        Op::PromotionImage => {
-            let image = on(Op::PromotionDecode, a);
-            on(Op::PromotionBroadcast, image);
-            if image != 0 {
-                on(Op::Release, image);
-            }
-            0
-        }
         Op::FetchPromotionImage => {
             let op = out(Op::HttpGetNew, a, b, 0, 0);
             on(Op::HttpGetSetCache, op);

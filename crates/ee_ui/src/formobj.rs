@@ -84,6 +84,7 @@ pub enum EeUiFormCall {
     ReserveControlIndex = 18,
     AddDrawControl = 19,
     /// `AddEvent({id a, type b})`.
+    #[cfg(test)]
     AddEvent = 20,
     /// `AddHotKey(*(const UIHotKey*)a, group b)`.
     AddHotKey = 21,
@@ -128,7 +129,9 @@ pub enum EeUiFormCall {
     /// One of the seventeen event setters: event index `a` (`EV_*`), the event `b`.
     SetEvent = 46,
     /// The private `SetFormEvent(type a, event b)`.
+    #[cfg(test)]
     SetFormEvent = 47,
+    #[cfg(test)]
     SetFormManager = 48,
     SetHelpTextLabel = 49,
     SetHelpTextTimeDelay = 50,
@@ -167,6 +170,7 @@ pub enum EeUiFormCall {
     /// The event of index `a`.
     Event = 77,
     FormId = 78,
+    #[cfg(test)]
     FormManager = 79,
     HelpTextLabel = 80,
     HowLongOpen = 81,
@@ -246,6 +250,7 @@ const _: () = assert!(core::mem::size_of::<DbForm>() == 268);
 /// The form's members.
 struct State {
     draw_shadow: bool,
+    #[cfg(test)]
     event_data: Vec<(u32, u32)>,
     hot_keys: Vec<Vec<isize>>,
     hot_key_list: Vec<isize>,
@@ -254,6 +259,7 @@ struct State {
     dirty: VecDeque<DirtyRect>,
     copies: Vec<UiRect>,
     clips: Vec<UiRect>,
+    #[cfg(test)]
     form_manager: isize,
     layout: Layout,
     copied_popup_rect: UiRect,
@@ -271,6 +277,7 @@ struct State {
     copied_popup: isize,
     mouse_over: isize,
     help_label: isize,
+    help_sink: Option<fn(&[u8], u32)>,
     events: [isize; EVENTS],
     wheel_event: isize,
     help_poll: isize,
@@ -392,6 +399,7 @@ impl EeUiForm {
     fn blank(manager: isize) -> State {
         State {
             draw_shadow: false,
+            #[cfg(test)]
             event_data: Vec::new(),
             hot_keys: Vec::new(),
             hot_key_list: Vec::new(),
@@ -400,6 +408,7 @@ impl EeUiForm {
             dirty: VecDeque::new(),
             copies: Vec::new(),
             clips: Vec::new(),
+            #[cfg(test)]
             form_manager: 0,
             layout: Layout::default(),
             copied_popup_rect: UiRect::default(),
@@ -416,6 +425,7 @@ impl EeUiForm {
             copied_popup: 0,
             mouse_over: 0,
             help_label: 0,
+            help_sink: None,
             events: [0; EVENTS],
             wheel_event: 0,
             help_poll: 0,
@@ -604,9 +614,12 @@ impl EeUiForm {
         if poll != 0 {
             self.op(Op::PollDelete, poll, 0);
         }
-        let fm = self.with(|s| s.form_manager);
-        if fm != 0 {
-            self.op(Op::FormManagerDelete, fm, 0);
+        #[cfg(test)]
+        {
+            let fm = self.with(|s| s.form_manager);
+            if fm != 0 {
+                self.op(Op::FormManagerDelete, fm, 0);
+            }
         }
         let lock = self.with(|s| s.lock);
         self.op(Op::FormLockDelete, lock, 0);
@@ -630,6 +643,7 @@ impl EeUiForm {
     }
 
     /// The private `SetFormEvent(type, event)`: types 0..12 set that event; others are ignored.
+    #[cfg(test)]
     fn set_form_event(&self, kind: u32, e: isize) {
         if kind <= EV_WHEEL as u32 {
             self.set_event(kind as usize, e);
@@ -678,6 +692,9 @@ impl EeUiForm {
             self.with(|s| s.keyboard = 0);
         }
         self.with(|s| s.mouse_over = 0);
+        if let Some(sink) = self.with(|s| s.help_sink) {
+            sink(&[], 0);
+        }
     }
 
     /// The form's current rectangle in screen pixels.
@@ -1276,6 +1293,24 @@ impl EeUiForm {
         self.fire(EV_KEYBOARD);
     }
 
+    /// Route hover text to the form owner's model. It owns presentation and the delay timer.
+    pub fn set_help_sink(&self, sink: fn(&[u8], u32)) {
+        self.with(|s| s.help_sink = Some(sink));
+    }
+
+    #[cfg(not(test))]
+    fn publish_help(&self, restart: bool) -> bool {
+        let (Some(sink), over, delay) = self.with(|s| (s.help_sink, s.mouse_over, s.help_delay)) else {
+            return false;
+        };
+        if over != 0 && self.op(Op::FormHelpGet, over, 0) != 0 {
+            crate::lle_cpp::gecalls::publish_help(sink, if restart { delay } else { 0 });
+        } else {
+            sink(&[], 0);
+        }
+        true
+    }
+
     pub fn set_mouse_over_control(&self, c: isize) {
         let old = self.with(|s| s.mouse_over);
         if old != 0 {
@@ -1285,6 +1320,10 @@ impl EeUiForm {
         let now = self.with(|s| s.mouse_over);
         if now != 0 {
             self.op(Op::FormCtlFireTrigger, now, TRIGGER_MOUSE_OVER);
+        }
+        #[cfg(not(test))]
+        if self.publish_help(true) {
+            return;
         }
         let label = self.with(|s| s.help_label);
         if label == 0 {
@@ -1307,6 +1346,10 @@ impl EeUiForm {
     }
 
     pub fn update_help_string(&self) {
+        #[cfg(not(test))]
+        if self.publish_help(false) {
+            return;
+        }
         let (label, over) = self.with(|s| (s.help_label, s.mouse_over));
         if label == 0 || over == 0 {
             return;
@@ -1430,6 +1473,7 @@ impl EeUiForm {
                     *d = c;
                 }
             }),
+            #[cfg(test)]
             C::AddEvent => self.with(|s| s.event_data.push((a as u32, b as u32))),
             C::AddHotKey => self.add_hot_key(a, b as u32),
             C::AddHotKeyEvents => self.with(|s| {
@@ -1479,7 +1523,9 @@ impl EeUiForm {
                     self.set_event(a as usize, b);
                 }
             }
+            #[cfg(test)]
             C::SetFormEvent => self.set_form_event(a as u32, b),
+            #[cfg(test)]
             C::SetFormManager => {
                 let old = self.with(|s| s.form_manager);
                 if old != 0 {
@@ -1557,6 +1603,7 @@ impl EeUiForm {
             }
             C::Event => return self.with(|s| s.events.get(a as usize).copied().unwrap_or(0)),
             C::FormId => return self.with(|s| s.form_id) as isize,
+            #[cfg(test)]
             C::FormManager => return self.with(|s| s.form_manager),
             C::HelpTextLabel => return self.with(|s| s.help_label),
             C::HowLongOpen => {
@@ -1803,15 +1850,19 @@ impl LifeHost for Life<'_> {
             self.ctl(Op::DeletePart, c);
         }
     }
+    #[cfg(test)]
     fn event_data_count(&self) -> usize {
         self.0.with(|s| s.event_data.len())
     }
+    #[cfg(test)]
     fn event_data(&self, i: usize) -> (u32, u32) {
         self.0.with(|s| s.event_data[i])
     }
+    #[cfg(test)]
     fn create_form_event(&mut self, id: u32) -> Handle {
         self.0.op(Op::FormCreateFormEvent, id as isize, 0) as Handle
     }
+    #[cfg(test)]
     fn set_form_event(&mut self, kind: u32, e: Handle) {
         self.0.set_form_event(kind, e as isize);
         self.0.op(Op::FormEventCall, e as isize, 1);

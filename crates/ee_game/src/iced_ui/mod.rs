@@ -474,16 +474,17 @@ fn toolkit_stack() -> Vec<u32> {
     Vec::new()
 }
 
-/// Model-backed screens have no toolkit form. The obsolete Choose Campaign
-/// layout (10) has no events or opener. Campaign selection uses forms 8 and 33.
+/// Model-backed screens have no toolkit form. Obsolete layouts include Choose Campaign
+/// (10) and the original WON stats, rooms, games, account and server selection forms.
+/// The live lobby still uses form 30 to resume after a match.
 pub(crate) fn creates_toolkit_form(id: u32) -> bool {
-    const LEGACY_CHOOSE_CAMPAIGN: u32 = 10;
-    id != LEGACY_CHOOSE_CAMPAIGN && nav::model_backed(id).is_none()
+    !matches!(id, 10 | 21 | 31 | 32 | 36..=38) && nav::model_backed(id).is_none()
 }
 
 /// Keep the world input form while omitting HUD controls already owned by its model.
 pub(crate) fn creates_toolkit_control(form: u32, slot: u32) -> bool {
-    creates_toolkit_form(form) && !(form == hud::FORM_MAIN_GAME && hud_model::fixed_label(slot))
+    creates_toolkit_form(form)
+        && !(form == hud::FORM_MAIN_GAME && (hud_model::fixed_label(slot) || hud::fits_text(slot)))
 }
 
 /// The screens' push of form `form` (`EE_SCREENS_OP_PUSH`): a model-backed screen goes on the screen stack, over the

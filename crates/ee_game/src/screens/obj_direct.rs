@@ -1218,9 +1218,6 @@ pub(crate) fn sb_bar_range(call: usize, c: i64, value: i64) {
 fn check_checked(c: usize) -> bool {
     direct::button_call(ui(c), B::CheckIsChecked, 0, 0).unwrap_or(0) != 0
 }
-pub(crate) fn check_box_checked(c: usize) -> bool {
-    check_checked(c)
-}
 pub(crate) fn sh_check_checked(c: usize) -> bool {
     check_checked(c)
 }

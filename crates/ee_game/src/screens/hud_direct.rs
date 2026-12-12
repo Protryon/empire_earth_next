@@ -123,22 +123,6 @@ pub(crate) fn is_hud_control(ctl: Cpp) -> bool {
     })
 }
 
-/// A main form label written by its form slot (resources, clock, title and messages).
-fn set_main_label(form: Cpp, index: i64, text: &[u8]) {
-    if crate::iced_ui::hud_model::fixed_label(index as u32) {
-        crate::iced_ui::hud_model::record_label(index as u32, text);
-        return;
-    }
-    let label = ctl(form, index);
-    if !label.is_null() {
-        label_set_text(label, text);
-        crate::iced_ui::hud_model::record_label(index as u32, &label_text(label));
-        if matches!(index as u32, 13..=23 | crate::iced_ui::hud::CTL_GAME_CLOCK) {
-            crate::iced_ui::hud_model::record_fitted_rect(index as u32, rect_of(label));
-        }
-    }
-}
-
 /// The form's control `index`.
 fn ctl(form: Cpp, index: i64) -> Cpp {
     direct::control(form, index as u32)
@@ -293,16 +277,16 @@ pub(crate) unsafe fn main_form(
         // ---- the labels
         EE_SCREENS_MF_OP_LABEL_INT => crate::iced_ui::hud_model::resource_count(a as u32) as i64,
         EE_SCREENS_MF_OP_LABEL_SET_LONG => {
-            set_main_label(form, a, (b as i32).to_string().as_bytes());
+            crate::iced_ui::hud_model::record_label(a as u32, (b as i32).to_string().as_bytes());
             0
         }
         EE_SCREENS_MF_OP_LABEL_DIFFERS => crate::iced_ui::hud_model::label_changed(a as u32, &text()) as i64,
         EE_SCREENS_MF_OP_LABEL_SET_TEXT => {
-            set_main_label(form, a, &text());
+            crate::iced_ui::hud_model::record_label(a as u32, &text());
             0
         }
         EE_SCREENS_MF_OP_STATUS_TEXT => {
-            set_main_label(form, EE_SCREENS_MF_CTL_TITLE, &text());
+            crate::iced_ui::hud_model::record_label(EE_SCREENS_MF_CTL_TITLE as u32, &text());
             0
         }
         EE_SCREENS_MF_OP_LOG_APPEND => {
@@ -373,20 +357,7 @@ pub(crate) unsafe fn main_form(
         EE_SCREENS_MF_OP_FORM_VISIBLE => {
             (direct::manager_call(manager(form), EeUiManagerCall::IsFormVisible, form as isize, 0, 0) != 0) as i64
         }
-        EE_SCREENS_MF_OP_BASE_COPY_DATA => {
-            let result = direct::form_call(form, EeUiFormCall::CopyData, 0, 0) as i32 as i64;
-            // The form updates the delayed help popup independently of the hovered control.
-            // Copy its final line and fitted bounds together after the form has run CopyData.
-            let index = crate::iced_ui::hud::CTL_HELP_INFO;
-            let help = direct::control(form, index);
-            let shown = direct::with_fields(help, |f| f.mDisplayMode == 1).unwrap_or(false);
-            crate::iced_ui::hud_model::record_visible(index, shown);
-            if shown {
-                crate::iced_ui::hud_model::record_label(index, &label_text(help));
-                crate::iced_ui::hud_model::record_fitted_rect(index, rect_of(help));
-            }
-            result
-        }
+        EE_SCREENS_MF_OP_BASE_COPY_DATA => direct::form_call(form, EeUiFormCall::CopyData, 0, 0) as i32 as i64,
         op if op >= crate::screens::status_button::EE_SCREENS_MF_OP_SB => {
             // SAFETY: the contract
             let (button, out) = unsafe { ((*call).o.mButton, (*call).o.mOut as *mut CppWide) };

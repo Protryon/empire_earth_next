@@ -194,6 +194,10 @@ impl HudHost for FakeHudHost {
         self.labels.get(&control).cloned().unwrap_or_default()
     }
 
+    fn label_color(&self, control: u32) -> Option<[f32; 3]> {
+        (control == 14).then_some([0.2, 0.3, 0.4])
+    }
+
     fn is_visible(&mut self, control: &ControlDef) -> bool {
         self.visible_ctls.contains(&control.index)
     }
@@ -684,6 +688,7 @@ fn simulator_unit_icon_bar_clicks_reach_toolkit_action() {
         group: 0,
         default_visible: false,
         help_id: 0,
+        fit_text: false,
         blocks_world_clicks: true,
     });
     let mut assets = Assets::synthetic();
@@ -1229,5 +1234,31 @@ fn unaffordable_production_allows_shift_right_cancel_only_when_queued() {
         } else {
             assert_eq!(actions, [Action::Command { control: CTL_ACTION_FIRST, right_button: true, shift: true }]);
         }
+    }
+}
+
+#[test]
+fn fitted_hud_labels_match_the_game_at_1024_by_640() {
+    theme::load_test_fonts();
+    let mut db = Form11Db::parse_bytes(
+        include_bytes!(concat!(env!("CARGO_MANIFEST_DIR"), "/../../data/db/dbuiback.csv")),
+        include_bytes!(concat!(env!("CARGO_MANIFEST_DIR"), "/../../data/db/dbuicontrols.csv")),
+    )
+    .unwrap();
+    db.resolve_fonts(&UiDb::repo());
+    let help = db.controls.iter().find(|c| c.index == CTL_HELP_INFO).unwrap();
+    let fonts = FontCache::default();
+    let clock = db.controls.iter().find(|c| c.index == CTL_GAME_CLOCK).unwrap();
+    assert!(help.fit_text && clock.fit_text);
+    assert_eq!(fitted_label(&fonts, clock, "0", (1023.0, 639.0), 1200.0), Some([830.0, 1.0, 843.0, 15.0]));
+    let mut host = FakeHudHost::idle();
+    host.visible_ctls.extend([14, 15]);
+    let snapshot = Snapshot::read_with_db(&mut host, &db);
+    let color = |i| snapshot.controls.iter().find(|c| c.index == i).unwrap().label_color;
+    assert_eq!(color(14), Some([0.2, 0.3, 0.4]));
+    assert_eq!(color(15), None);
+    // The original form's final label bounds for an idle citizen, a command and cancel.
+    for (text, right) in [("Idle Citizen (Tab)", 105.0), ("Populate (G)", 79.0), ("Cancel Action", 87.0)] {
+        assert_eq!(fitted_label(&fonts, help, text, (1023.0, 639.0), 1200.0), Some([0.0, 624.0, right, 639.0]));
     }
 }

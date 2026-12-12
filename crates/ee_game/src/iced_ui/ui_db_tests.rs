@@ -77,3 +77,16 @@ fn a_missing_or_broken_table_fails_with_its_name() {
     let missing = std::env::temp_dir().join("ee_ui_db_missing_dir");
     assert!(UiDb::load_dir(&missing).is_err());
 }
+
+#[test]
+fn no_remaining_toolkit_form_uses_a_database_lifecycle_event() {
+    let table = spec::table("dbuiformevents");
+    let bytes = Content::new(Box::new(repo_text)).compile(table).map_err(failure).unwrap();
+    for rec in records(table, &bytes).unwrap() {
+        let event = field(table, rec, "mEventID").unwrap() as i32;
+        if event >= 0 {
+            let form = field(table, rec, "mOwnerID").unwrap();
+            assert!(!crate::iced_ui::creates_toolkit_form(form), "form {form} event {event}");
+        }
+    }
+}
