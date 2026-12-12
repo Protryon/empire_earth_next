@@ -1004,8 +1004,6 @@ pub fn sed_direct(op: EeSimDriverSed, p: usize, a: &[i64; 6], f: &[f32; 4], s: O
                 ee_ui::ctlslots::slot_of(ptr(p), ee_ui::controlobj::EeUiControlSlot::ButtonUp, 0, 0, &[0.0; 4]);
                 0
             }
-            #[cfg(not(test))]
-            O::ListCopyData => ee_ui::ctlslots::slot_long(ptr(p), ee_ui::controlobj::EeUiControlSlot::CopyData) as i64,
             O::EditSetText => {
                 let mut buf = s.unwrap_or(&[]).to_vec();
                 buf.push(0);
@@ -1395,7 +1393,6 @@ pub fn sed_direct(op: EeSimDriverSed, p: usize, a: &[i64; 6], f: &[f32; 4], s: O
                     rec::rts(unit).mUnitID as i64
                 }
             }
-            O::ListGeText => ee_ui::direct::list_text(ptr(p)) as i64,
             O::EditEnter => {
                 ee_ui::direct::edit_call(ptr(p), ee_ui::editobj::EeUiEditCall::ProcessEnterKey, 0, 0);
                 0
@@ -1690,18 +1687,6 @@ pub fn sed_direct_text(op: EeSimDriverSed, p: usize, a: i64, s: Option<&str>) ->
 
     Some(unsafe {
         match op {
-            O::ListData => {
-                let Some(list) = ee_ui::direct::list(ptr(p)) else {
-                    return Some(Vec::new());
-                };
-                // SAFETY: list is a live UILBString's EeUiList; line is a live UWideString* or null
-                let line = list.line(a as u32 as usize) as *const ee_base::ustring::EeUWideStringObj;
-                if line.is_null() {
-                    Vec::new()
-                } else {
-                    (*line).bytes().to_vec()
-                }
-            }
             O::SaveTextName => {
                 let bytes = s.unwrap_or("").as_bytes();
                 let mut buf = bytes.to_vec();
@@ -1945,7 +1930,6 @@ mod tests {
             EeSimDriverSed::GhostUnitType,
             EeSimDriverSed::FormRust,
             EeSimDriverSed::SelectedUnitId,
-            EeSimDriverSed::ListGeText,
             EeSimDriverSed::UnitBuildWall,
             EeSimDriverSed::UnitBuildGate,
             EeSimDriverSed::MemLoad,
@@ -1954,7 +1938,6 @@ mod tests {
             assert_eq!(sed_direct(op, 0, &zeros, &fzeros, None), Some(0), "sed_direct({op:?})");
         }
         for op in [
-            EeSimDriverSed::ListData,
             EeSimDriverSed::PlayerName,
             EeSimDriverSed::PlayerCivilizationFile,
             EeSimDriverSed::SmMediaSection,

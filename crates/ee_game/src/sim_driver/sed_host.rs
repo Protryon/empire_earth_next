@@ -40,18 +40,11 @@ pub enum EeSimDriverSed {
     ControlStringTableId,
     ProcessEvent,
     IsButton = Self::ProcessEvent as u32 + 3,
-    IsList = Self::IsButton as u32 + 2,
-    IsEdit,
+    IsEdit = Self::IsButton as u32 + 3,
     IsTextLabel = Self::IsEdit as u32 + 2,
     ButtonGeText = Self::IsTextLabel as u32 + 8,
     ButtonUp,
-    ListLineCount = Self::ButtonUp as u32 + 8,
-    ListData,
-    ListSelection,
-    ListChangeSelection,
-    ListCopyData,
-    ListGeText,
-    EditGeText,
+    EditGeText = Self::ButtonUp as u32 + 14,
     EditLineCount,
     EditText,
     EditSetText,
@@ -607,26 +600,9 @@ fn direct(op: O, p: usize, a: &[i64; 6], f: &[f32; 4], s: Option<&[u8]>) -> Opti
         O::ControlRect => field(|r| std::ptr::addr_of!(r.mRectangle) as i64),
         // the kind tests (dynamic_cast, by the control's Rust object)
         O::IsButton => i64::from(ui::is(ui::Kind::Button, cpp)),
-        O::IsList => i64::from(ui::control_is(cpp, ee_ui::controlobj::EeUiControlKind::LBString)),
         O::IsEdit => i64::from(ui::is(ui::Kind::Edit, cpp)),
         O::IsTextLabel => i64::from(ui::is(ui::Kind::Label, cpp)),
         O::ButtonGeText => button(B::Text, 0),
-        O::ListSelection => {
-            // SAFETY: live list and caller's out number.
-            unsafe {
-                if let Some(l) = ui::list(cpp) {
-                    ee_ui::listobj::ee_ui_list_current_selection(&l, a[0] as *mut u32) as i64
-                } else {
-                    0xd
-                }
-            }
-        }
-        O::ListLineCount => ui::list_op(cpp, ee_ui::obj::EeUiOp::ListLineCount, 0, 0, 0).map_or(0, |r| r.0) as i64,
-        O::ListChangeSelection => {
-            let (i, fire, scroll) = (a[0] as u32 as isize, (a[1] != 0) as isize, (a[2] != 0) as isize);
-            ui::list_op(cpp, ee_ui::obj::EeUiOp::ListChangeSelection, i, fire, scroll);
-            0
-        }
         O::EditGeText => ui::edit_call(cpp, ee_ui::editobj::EeUiEditCall::Text, 0, 0).unwrap_or(0) as i64,
         O::EditLineCount => {
             ui::edit_call(cpp, ee_ui::editobj::EeUiEditCall::LineCount, 0, 0).unwrap_or(0) as u32 as i64
@@ -916,12 +892,6 @@ pub fn hdf(op: O, p: usize, a: &[i64], f: &[f32]) -> f64 {
 /// The C++'s `Num`: an unsigned long printed as a long.
 pub fn num(v: u32) -> String {
     (v as i32).to_string()
-}
-
-/// A `GetCurrentSelection(out) == kErrorOK` query: the selection, or None.
-pub fn sel(op: O, p: usize) -> Option<u32> {
-    let mut v: u32 = 0;
-    (h(op, p, &[&mut v as *mut u32 as i64]) == 0).then_some(v)
 }
 
 /// A GERectangle's sides at `addr` (left, top, right, bottom; its layout is bottom, left, right, top).
@@ -1216,11 +1186,6 @@ pub fn shell_op(control: usize, op: u32, a: i64, b: i64) -> i64 {
 /// A control's display mode.
 pub fn display_mode(control: usize) -> u32 {
     h(O::DisplayMode, control, &[]) as u32
-}
-
-/// A string list's line count.
-pub fn line_count(list: usize) -> u32 {
-    h(O::ListLineCount, list, &[]) as u32
 }
 
 /// A control's trigger event (0: none).

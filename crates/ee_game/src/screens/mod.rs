@@ -402,7 +402,7 @@ pub mod shells;
 pub mod shells_dialog;
 #[cfg(not(test))]
 pub(crate) mod shells_ffi;
-// the game's list box kinds' overrides (ee_ui listobj.rs EeUiListKind; LLE/UI round 9)
+// Control and form overrides for the remaining native screens.
 /// UIControl's once-virtual members' game kinds (LLE/UI round 11).
 #[cfg(not(test))]
 pub(crate) mod ctl_slots;

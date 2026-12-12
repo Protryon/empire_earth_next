@@ -25,7 +25,6 @@ use crate::editobj::{ee_ui_edit_call, EeUiEdit, EeUiEditCall};
 use crate::formobj::{ee_ui_form_call, EeUiFormCall, FormRef};
 use crate::groupobj::{EeUiEntityGroup, EeUiEntityGroupCall};
 use crate::labelobj::{ee_ui_label_call, EeUiLabel, EeUiLabelCall};
-use crate::listobj::{ee_ui_list_call, EeUiList, EeUiListCall};
 use crate::managerobj::{ee_ui_manager_call, EeUiManagerCall, ManagerRef};
 use crate::obj::EeUiOp;
 use crate::sliderobj::{EeUiSlider, EeUiSliderCall};
@@ -49,8 +48,6 @@ pub enum Kind {
     Edit,
     /// `UISlider`'s [`EeUiSlider`].
     Slider,
-    /// `UIListBox<T>`'s [`EeUiList`] (every instantiation; its lines too, UI round 15).
-    List,
     /// `UIScrollBar`'s [`EeUiScrollBar`](crate::scrollbarobj::EeUiScrollBar).
     ScrollBar,
     /// `UIControlsTable`'s [`EeUiControlsTable`](crate::tableobj::EeUiControlsTable).
@@ -98,16 +95,6 @@ pub(crate) fn put_control(cpp: *const c_void, rec: *mut EeUiControlFields) {
 /// Removes a control's base record from [`direct`](self).
 pub(crate) fn forget_control(cpp: *const c_void) {
     forget_cpp(Kind::Control, cpp);
-}
-
-/// The list box `control`'s Rust list (`None` for another control).
-pub fn list(control: Cpp) -> Option<crate::listobj::ListRef> {
-    get_ref::<EeUiList>(Kind::List, control)
-}
-
-/// A string list's owned `GEText*`.
-pub fn list_text(control: Cpp) -> usize {
-    list(control).map_or(0, |o| o.text())
 }
 
 /// Records that the C++ object `cpp` has the typed Rust object `obj` of `kind`.
@@ -452,37 +439,6 @@ pub fn group_call(group: Cpp, call: EeUiEntityGroupCall, a: isize) -> isize {
     get_ref::<EeUiEntityGroup>(Kind::Group, group).map_or(0, |g| g.call(call, a))
 }
 
-/// One of `UIListBox`'s methods on the list `control`; `None` when `control` is not a list box.
-pub fn list_call(control: Cpp, call: EeUiListCall, a: isize, b: isize) -> Option<isize> {
-    let o = list(control)?;
-    let mut f = buf();
-    // SAFETY: a live list box
-    Some(unsafe { ee_ui_list_call(&o, call, a, b, f.as_mut_ptr()) })
-}
-
-/// An op on the list `control`: the lines' count, text and selection answered by the Rust list, the virtuals
-/// through its per-type host (`UIListBoxRust<T>::Op`); the result and the float buffer; `None` when `control` is
-/// not a list box.
-pub fn list_op(control: Cpp, op: EeUiOp, a: isize, b: isize, c: isize) -> Option<(isize, [f32; 4])> {
-    let o = list(control)?;
-    let mut f = buf();
-    let r = o.direct_op(op, a, b, c, &mut f);
-    Some((r, f))
-}
-
-/// The class of the list box `control` (`None` for another control).
-pub fn list_kind(control: Cpp) -> Option<crate::listobj::EeUiListKind> {
-    list(control).map(|o| o.kind())
-}
-
-/// The list `control`'s line `index` (`GetData(index)` of a `UIListBox<UWideString>`), `None` past the end or for
-/// another control.
-pub fn list_line(control: Cpp, index: isize) -> Option<Vec<u8>> {
-    let (p, _) = list_op(control, EeUiOp::ListLineText, index, 0, 0)?;
-    // SAFETY: the line's NUL-terminated bytes (or NULL)
-    (p != 0).then(|| unsafe { c_bytes(p as *const c_void) })
-}
-
 /// Make an editor or composite control directly from its constructor arguments.
 pub fn make(args: &crate::control_make::EeUiTableMake) -> Cpp {
     #[cfg(not(test))]
@@ -527,11 +483,6 @@ pub fn hot_key_copy(form: usize, source: crate::hotkey::HotKey) -> crate::hotkey
 #[cfg(test)]
 pub fn radio(control: Cpp) -> Option<crate::buttonobj::ButtonRef> {
     peek_ref::<EeUiButton>(Kind::Button, control).filter(|b| b.is_radio())
-}
-
-/// `dynamic_cast<UIListBox<UWideString>*>(control) != NULL`: a list box whose lines are `UWideString`s.
-pub fn is_string_list(control: Cpp) -> bool {
-    peek_ref::<EeUiList>(Kind::List, control).is_some_and(|o| o.is_wide())
 }
 
 /// `UITextLabel::SetText(long)`'s text: `PlatIToA(value, 10)` (the sign, then the decimal digits).

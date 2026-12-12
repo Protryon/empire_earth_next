@@ -26,6 +26,7 @@ pub enum EeUiTableKind {
     EditBox = 8,
     #[cfg(test)]
     FileListBox = 9,
+    #[cfg(test)]
     ListBox = 11,
     #[cfg(test)]
     RadioButton = 12,

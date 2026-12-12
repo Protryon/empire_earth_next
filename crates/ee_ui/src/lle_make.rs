@@ -10,12 +10,9 @@
 #![cfg(not(test))]
 
 use core::ffi::{c_char, c_void};
-use core::mem::size_of;
-use core::ptr::{self, addr_of_mut};
+use core::ptr::addr_of_mut;
 
-use ee_base::ustring::{ee_uwstring_new_copy, ee_uwstring_new_text, ee_uwstring_text};
-use ee_render::ge::cppobj::{counted, owned, wstr_text, CppUWideString};
-use ee_render::ge::smallobj::{ee_ge_font_value, EeGeFontValue};
+use ee_render::ge::cppobj::wstr_text;
 
 use crate::buttonobj::{ee_ui_button_new, EeUiButton};
 use crate::controlobj::EeUiControlKind;
@@ -26,15 +23,9 @@ use crate::control_make::{EeUiTableKind as K, EeUiTableMake};
 use crate::hotkeyobj::EeUiHotKey;
 use crate::ids::UIControlType;
 use crate::labelobj::{ee_ui_label_call, ee_ui_label_new, EeUiLabel, EeUiLabelCall};
-use crate::listobj::{
-    ee_ui_list_call, ee_ui_list_control_kind, ee_ui_list_new, ee_ui_list_new_text, ee_ui_list_set_kind, EeUiLineOps,
-    EeUiListCall, EeUiListKind, ListRef,
-};
 use crate::lle_control::{delete_control_rust, ee_ui_control_construct, free_box, RustControlHead};
 use crate::lle_edit::ee_ui_edit_host;
-use crate::lle_hosts::{
-    ee_ui_button_host, ee_ui_label_host, ee_ui_list_host, ee_ui_scroll_bar_host, ee_ui_slider_host,
-};
+use crate::lle_hosts::{ee_ui_button_host, ee_ui_label_host, ee_ui_scroll_bar_host, ee_ui_slider_host};
 use crate::rect::{UiPoint, UiRect};
 use crate::scrollbarobj::{ee_ui_scroll_bar_layout, ee_ui_scroll_bar_new, EeUiScrollBar};
 use crate::sliderobj::{ee_ui_slider_new, EeUiSlider};
@@ -46,83 +37,6 @@ struct RustControlObj<T> {
     head: RustControlHead,
     rust: Option<std::sync::Arc<T>>,
 }
-
-#[repr(C)]
-pub struct RustLBString {
-    pub head: RustControlHead,
-    pub rust: Option<ListRef>,
-}
-
-/// MSVC `std::vector<UWideString>` 3-pointer layout (verified by `static_assert`).
-#[repr(C)]
-pub struct CppWideVec {
-    pub begin: *const CppUWideString,
-    pub end: *const CppUWideString,
-    pub cap: *const CppUWideString,
-}
-
-impl CppWideVec {
-    pub const EMPTY: Self = Self { begin: ptr::null(), end: ptr::null(), cap: ptr::null() };
-
-    /// Constructs a non-owning `CppWideVec` view over a contiguous slice of `CppUWideString`.
-    ///
-    /// # Safety
-    /// `ptr` must point to `len` valid `CppUWideString` elements (or be null when `len == 0`).
-    pub unsafe fn from_raw(ptr: *const c_void, len: usize) -> Self {
-        if len == 0 || ptr.is_null() {
-            Self::EMPTY
-        } else {
-            let begin = ptr as *const CppUWideString;
-            // SAFETY: the contract
-            let end = unsafe { begin.add(len) };
-            Self { begin, end, cap: end }
-        }
-    }
-
-    unsafe fn slice_parts(p: *const c_void) -> (*const c_void, usize) {
-        if p.is_null() {
-            return (ptr::null(), 0);
-        }
-        // SAFETY: `p` is a live `std::vector<UWideString>` (3 pointers)
-        let v = unsafe { &*(p as *const Self) };
-        if v.begin.is_null() {
-            (ptr::null(), 0)
-        } else {
-            let count = (v.end as usize - v.begin as usize) / size_of::<CppUWideString>();
-            (v.begin.cast(), count)
-        }
-    }
-}
-
-// ---- UWideString line ops (mirrors C++ UILineOps<UWideString>) ----
-
-unsafe extern "C" fn wline_clone(line: *const c_void) -> *mut c_void {
-    // SAFETY: `line` is a live `UWideString`
-    let rec = unsafe { ee_uwstring_new_copy((*(line as *const CppUWideString)).rec) };
-    Box::into_raw(Box::new(CppUWideString { rec })).cast()
-}
-
-unsafe extern "C" fn wline_free(line: *mut c_void) {
-    if !line.is_null() {
-        // SAFETY: `line` was allocated by `wline_clone`/`wline_from_text`
-        unsafe { owned::wstr_delete(line as usize) };
-    }
-}
-
-unsafe extern "C" fn wline_text(line: *const c_void) -> *const c_char {
-    // SAFETY: `line` is a live `UWideString`
-    unsafe { ee_uwstring_text((*(line as *const CppUWideString)).rec) }
-}
-
-unsafe extern "C" fn wline_from_text(text: *const c_char) -> *mut c_void {
-    // SAFETY: `text` is a NUL-terminated C string
-    let rec = unsafe { ee_uwstring_new_text(text) };
-    Box::into_raw(Box::new(CppUWideString { rec })).cast()
-}
-
-/// `EeUiLineOps` for `UWideString` lines (identical semantics to `UILineOps<UWideString>::kOps`).
-pub static WSTRING_LINE_OPS: EeUiLineOps =
-    EeUiLineOps { clone: wline_clone, free: wline_free, text: wline_text, from_text: wline_from_text, wide: true };
 
 // ---- Helpers ----
 
@@ -229,57 +143,6 @@ unsafe fn init_label_in_place<T>(
     }
 }
 
-/// A string list box control set up in place.
-///
-/// # Safety
-/// `ctl` is freshly allocated; `form` and `font` are live.
-#[allow(clippy::too_many_arguments)]
-pub unsafe fn init_lbstring_in_place<T>(
-    ctl: *mut RustLBString,
-    id: u32,
-    strings_vec: *const c_void,
-    font: *mut c_void,
-    auto_select: bool,
-    rect: UiRect,
-    form: *mut c_void,
-    index: u32,
-    border: u32,
-    kind: EeUiListKind,
-) {
-    // SAFETY: `ctl` is freshly allocated; `font` is a live `GEFont*`
-    unsafe {
-        init_head::<T>(
-            ctl.cast(),
-            addr_of_mut!((*ctl).head),
-            UIControlType::kControlTypeListBox,
-            id,
-            rect,
-            form,
-            index,
-            border,
-            0,
-        );
-        let (data_ptr, count) = CppWideVec::slice_parts(strings_vec);
-        let line_height = (ee_ge_font_value(counted(font as usize), EeGeFontValue::Height) + 1) as u32;
-        let rust = ee_ui_list_new(
-            ctl.cast(),
-            Some(ee_ui_list_host),
-            &WSTRING_LINE_OPS,
-            data_ptr,
-            count,
-            size_of::<CppUWideString>(),
-            line_height,
-            auto_select,
-            border,
-        );
-        ptr::write(addr_of_mut!((*ctl).rust), Some(rust.clone()));
-        (*ctl).head.fields.mControlKind = ee_ui_list_control_kind(kind);
-        ee_ui_list_call(&rust, EeUiListCall::CheckScrollBar, 0, 0, ptr::null_mut());
-        ee_ui_list_set_kind(&rust, kind);
-        ee_ui_list_new_text(&rust, font);
-    }
-}
-
 // ---- Public makers ----
 
 /// Construct the editor or composite control described by `m`.
@@ -326,22 +189,6 @@ pub unsafe fn make_control(m: &EeUiTableMake) -> *mut c_void {
                     m.border,
                 ));
                 (*ctl).head.fields.mControlKind = EeUiControlKind::EditBox;
-                ctl.cast()
-            }
-            K::ListBox => {
-                let ctl = Box::into_raw(Box::new(core::mem::zeroed::<RustLBString>()));
-                init_lbstring_in_place::<RustLBString>(
-                    ctl,
-                    m.id,
-                    m.strings as *const c_void,
-                    font,
-                    m.flag_a,
-                    rect,
-                    form,
-                    m.index,
-                    m.border,
-                    EeUiListKind::String,
-                );
                 ctl.cast()
             }
             K::ScrollBar => {

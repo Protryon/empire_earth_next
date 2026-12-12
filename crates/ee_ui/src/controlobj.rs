@@ -100,9 +100,6 @@ pub enum EeUiControlKind {
     Slider,
     ScrollBar = 14,
     // 15 was UIBitmap.
-    /// `UIListBox<T>` (its own kinds: listobj.rs `EeUiListKind`).
-    ListBox = 16,
-    LBString,
     // 18 was UIFileListBox.
     /// The game's: `EEUIRustControl` and its subclasses.
     RustControl = 19,
@@ -121,9 +118,8 @@ impl EeUiControlKind {
             K::Plain => return None,
             K::BlinkingButton | K::Upgrade => K::Button,
             K::Button | K::EditBox | K::TextLabel | K::Slider => K::Plain,
-            K::ScrollBar | K::ListBox | K::RustControl => K::Plain,
+            K::ScrollBar | K::RustControl => K::Plain,
             K::TLScrolling => K::TextLabel,
-            K::LBString => K::ListBox,
             K::ShellControl => K::RustControl,
             K::Attribute => K::Upgrade,
         })
@@ -154,8 +150,6 @@ impl EeUiControlKind {
             K::TLScrolling => "UITLScrolling",
             K::Slider => "UISlider",
             K::ScrollBar => "UIScrollBar",
-            K::ListBox => "UIListBox<class UWideString>",
-            K::LBString => "UILBString",
             K::RustControl | K::ShellControl => "EEUIRustControl",
             K::Upgrade => "EEUIBUpgrade",
             K::Attribute => "EEUIFMGAttribute",
