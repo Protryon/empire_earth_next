@@ -25,6 +25,7 @@ struct Snapshot {
     native: Option<Native>,
     fullscreen: bool,
     fixed: bool,
+    restore_x11_topmost: bool,
 }
 
 static WINDOW: PlatWindow = PlatWindow(Mutex::new(None));
@@ -163,7 +164,13 @@ fn create(
     if crate::plat_core::sim::sim_display_size().is_some() {
         // EE-SIM opens a hidden client for layout. It has no desktop, event loop
         // or graphics surface, and its display scale is always one.
-        *snapshot() = Some(Snapshot { size: size.to_physical(1.0), native: None, fullscreen, fixed: false });
+        *snapshot() = Some(Snapshot {
+            size: size.to_physical(1.0),
+            native: None,
+            fullscreen,
+            fixed: false,
+            restore_x11_topmost: false,
+        });
         return token();
     }
     let created = on_main(move |el, state| {
@@ -184,8 +191,15 @@ fn create(
         }
         #[cfg(windows)]
         super::native::attach(&window);
-        *snapshot() =
-            Some(Snapshot { size: window.inner_size(), native: Native::read(&window), fullscreen, fixed: false });
+        let native = Native::read(&window);
+        *snapshot() = Some(Snapshot {
+            size: window.inner_size(),
+            native,
+            fullscreen,
+            fixed: false,
+            restore_x11_topmost: flags & PLAT_WINDOW_TOPMOST != 0
+                && native.is_some_and(|handle| handle.kind == PLAT_NATIVE_X11),
+        });
         state.window = Some(window);
         true
     });
@@ -229,7 +243,14 @@ fn with_window<R: Send + 'static>(f: impl FnOnce(&Window) -> R + Send + 'static)
 }
 
 pub fn PlatWindowShow(_window: *mut PlatWindow, show: c_int) {
-    with_window(move |window| window.set_visible(show != 0));
+    with_window(move |window| {
+        window.set_visible(show != 0);
+        // X11 window managers may forget the above hint on unmap. An initially
+        // hidden window also needs the hint after its first map.
+        if show != 0 && snapshot().as_ref().is_some_and(|info| info.restore_x11_topmost) {
+            window.set_window_level(WindowLevel::AlwaysOnTop);
+        }
+    });
 }
 
 pub fn PlatWindowSetFullscreen(_window: *mut PlatWindow, fullscreen: c_int) -> c_int {
