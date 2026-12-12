@@ -14,7 +14,6 @@
 
 use core::ffi::{c_char, c_void};
 
-use ee_base::plat_core::string::PlatMbsCmp;
 use ee_base::ustring::ee_uwstring_assign_text;
 use ee_ui::direct::{self, Cpp};
 use ee_ui::formobj::EeUiFormCall;

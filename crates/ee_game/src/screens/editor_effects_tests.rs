@@ -106,7 +106,13 @@ fn trigger_store_keeps_fields_without_a_selection() {
         c.select_target(0, 4);
     });
     run(&mut m, &mut e, |c| types.call(c, 3, EE_SCREENS_SEET_STORE));
-    assert_eq!((e.mTrigger, e.mTriggerState), (4, 2));
+    // The mock has four entries, so line four is invalid and neither field should change.
+    assert_eq!((e.mTrigger, e.mTriggerState), (7, 2));
+    run(&mut m, &mut e, |c| {
+        c.select_target(0, 3);
+        types.call(c, 3, EE_SCREENS_SEET_STORE);
+    });
+    assert_eq!((e.mTrigger, e.mTriggerState), (3, 2));
 }
 
 #[test]
