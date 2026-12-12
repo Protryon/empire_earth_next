@@ -31,6 +31,7 @@ pub enum EeUiTableKind {
     ListBox = 11,
     #[cfg(test)]
     RadioButton = 12,
+    #[cfg(test)]
     ScrollBar = 13,
     #[cfg(test)]
     ScrollingLabel = 14,

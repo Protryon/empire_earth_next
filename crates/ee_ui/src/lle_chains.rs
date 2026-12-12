@@ -310,17 +310,9 @@ fn hot_key<R: Default>(k: Cpp, g: impl FnOnce(&crate::hotkeyobj::EeUiHotKey) -> 
 // ---- UIControl's virtuals that only toolkit classes overrode (LLE/UI round 3): the override of the control's kind
 // (direct.rs finds each Rust object by the C++ pointer), else UIControl's body
 
-/// `c->SetBgOpacity(v[0])` (`color` false) or `c->SetBgColor(v[0..3])`: the scroll bar's,
-/// else UIControl's.
-pub(crate) fn virt_bg(c: Cpp, color: bool, mut v: [f32; 4]) {
-    if direct::is(Kind::ScrollBar, c) {
-        if let Some(o) = direct::get_ref::<crate::scrollbarobj::EeUiScrollBar>(Kind::ScrollBar, c) {
-            let call = if color { B::SetBgColor } else { B::SetBgOpacity };
-            crate::scrollbarobj::ee_ui_scroll_bar_call_f(&o, call, 0, 0, &v);
-        }
-        return;
-    }
-    direct::control_call_f(c, if color { C::SetBgColor } else { C::SetBgOpacity }, 0, 0, &mut v);
+/// Set a control's background opacity or color.
+pub(crate) fn virt_bg(c: Cpp, color: bool, v: [f32; 4]) {
+    direct::control_set_bg(c, color, v);
 }
 pub(crate) fn virt_release_keyboard(c: Cpp) {
     ctl_call(c, C::ReleaseKeyboard, 0);
@@ -349,21 +341,6 @@ ops! {
     part_wheel_turned => |o, a, b, f| 9; // kErrorFailed: native controls never consume the wheel.
 }
 
-// ---- the scroll bars (a `UIScrollBar*`) and sliders (a `UISlider*`) the controls own
-
-use crate::scrollbarobj::EeUiScrollBarCall as B;
-use crate::sliderobj::EeUiSliderCall as S;
-
-fn bar_call(bar: Cpp, call: B, a: isize, b: isize) -> isize {
-    let Some(o) = direct::get_ref::<crate::scrollbarobj::EeUiScrollBar>(Kind::ScrollBar, bar) else {
-        return 0;
-    };
-    let v = [0.0f32; 4];
-    crate::scrollbarobj::ee_ui_scroll_bar_call_f(&o, call, a, b, &v)
-}
-fn slider(s: Cpp, call: S, a: isize, b: isize) -> isize {
-    direct::slider_call(s, call, a, b).unwrap_or(0)
-}
 /// `(long)` of a number answer.
 fn lg(x: isize) -> isize {
     x as i32 as isize
@@ -389,40 +366,8 @@ ops! {
     form_hot_key_set_always => |o, a, b, f| { hot_key(p(a), |k| k.set_always_fire(b != 0)); 0 };
     /// `static_cast<UIHotKey*>(a)->SetEnabled(b != 0)` (a group's hot key).
     group_set_enabled => |o, a, b, f| { hot_key(p(a), |k| k.set_enabled(b != 0)); 0 };
-    // a control's scroll bar (a the bar)
-    /// `a->SetRange(0, b)`.
-    bar_set_range => |o, a, b, f| bar_call(p(a), B::SetRange, 0, ul(b)) * 0;
-    /// `a->SetPageSize(b)`.
-    bar_set_page_size => |o, a, b, f| bar_call(p(a), B::SetPageSize, ul(b), 0) * 0;
-    /// `a->GetSlider()->GetCurrentRangeValue()`.
-    bar_value => |o, a, b, f| lg(slider(bar_call(p(a), B::Slider, 0, 0) as Cpp, S::CurrentRangeValue, 0, 0));
-    /// `a->SetCurrentRangeValue(b)`.
-    bar_set_value => |o, a, b, f| bar_call(p(a), B::SetCurrentRangeValue, ul(b), 0) * 0;
-    /// `a->IncrementBy(b)`.
-    bar_increment_by => |o, a, b, f| bar_call(p(a), B::IncrementBy, lg(b), 0) * 0;
-    // a scroll bar's slider (a the slider)
-    /// `a->GetSliderStyle()`.
-    bar_slider_style => |o, a, b, f| ul(slider(p(a), S::Style, 0, 0));
-    /// `a->GetCurrentRangeValue()`.
-    bar_slider_value => |o, a, b, f| lg(slider(p(a), S::CurrentRangeValue, 0, 0));
-    /// `a->SetCurrentRangeValue(b)`.
-    bar_slider_set_value => |o, a, b, f| slider(p(a), S::SetCurrentRangeValue, lg(b), 0) * 0;
-    /// `a->DecrementByPageSize()`.
-    bar_slider_decrement_page => |o, a, b, f| slider(p(a), S::DecrementByPageSize, 0, 0) * 0;
-    /// `a->IncrementByPageSize()`.
-    bar_slider_increment_page => |o, a, b, f| slider(p(a), S::IncrementByPageSize, 0, 0) * 0;
-    /// `a->SetPageSize(b)`.
-    bar_slider_set_page_size => |o, a, b, f| slider(p(a), S::SetPageSize, ul(b), 0) * 0;
 }
 
-/// `a->SetRange(b, c)` (a slider).
-///
-/// # Safety
-/// The host contract.
-pub(crate) fn bar_slider_set_range(_o: *mut c_void, a: isize, b: isize, c: isize, _d: isize, _f: &mut [f32]) -> isize {
-    slider(p(a), S::SetRange, ul(b), ul(c));
-    0
-}
 /// `a->SetModifier(b, (unsigned char)c)` (a hot key).
 pub(crate) fn form_hot_key_set_modifier(
     _o: *mut c_void,
@@ -569,8 +514,6 @@ ops! {
     part_mouse_up => |o, a, b, f| vl(p(a), Vs::MouseLButtonUp);
     /// `((UIControl*)a)->MouseMove(point f)`.
     part_mouse_move => |o, a, b, f| vp(p(a), Vs::MouseMove, f);
-    /// `((UIButton*)a)->ButtonDown()`.
-    part_button_down => |o, a, b, f| { vl(p(a), Vs::ButtonDown); 0 };
 }
 
 // ---- the counted objects (LLE/UI round 12: UReferenceCounter's members are Rust's, ee_base util refcount.rs)

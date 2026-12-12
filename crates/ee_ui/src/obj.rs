@@ -143,10 +143,6 @@ pub enum EeUiOp {
     /// 4 right normal, 5 left normal, 6 right pressed, 7 left pressed), the check box's (8 off, 9 on, 10 down off,
     /// 11 down on, 12 not, 13 down not) and the radio button's (14 off, 15 on, 16 down off, 17 down on).
     ManagerBitmap = 40,
-    /// `new UISlider(GetId(), f, style a, form, GetIndex(), border b)` -> the slider.
-    CreateSlider = 41,
-    /// `new UIScrollButton(GetId(), normal a, pressed b, (f[0], f[1]), form, slider c, decrement d, GetIndex())`.
-    CreateButton = 42,
     /// `delete` part `a`.
     DeletePart = 43,
     /// Part `a`'s virtual `CopyData()` -> its result.
@@ -165,26 +161,14 @@ pub enum EeUiOp {
     PartMouseUp = 49,
     /// The slider `a`'s virtual `MouseMove(f[0], f[1])` -> its result.
     PartMouseMove = 50,
-    /// The arrow button `a`'s virtual `ButtonDown()`.
-    PartButtonDown = 51,
     /// Part `a`'s virtual `SetLocation(f[0], f[1])`.
     PartSetLocation = 52,
     /// Part `a`'s virtual `SetRectangle(f)`.
     PartSetRectangle = 53,
-    /// *Pure*: the slider `a`'s `GetSliderStyle()`.
-    SliderStyle = 54,
     /// *Pure*: the slider `a`'s `GetCurrentRangeValue()`.
     SliderValue = 55,
     /// The slider `a`'s `SetCurrentRangeValue(b)`.
     SliderSetValue = 56,
-    /// The slider `a`'s `DecrementByPageSize()`.
-    SliderDecrementPage = 57,
-    /// The slider `a`'s `IncrementByPageSize()`.
-    SliderIncrementPage = 58,
-    /// The slider `a`'s `SetPageSize(b)`.
-    SliderSetPageSize = 59,
-    /// The slider `a`'s `SetRange(b, c)`.
-    SliderSetRange = 60,
     /// Part `a`'s virtual `SetBgColor(f[0..3])`.
     PartSetBgColor = 61,
     /// Part `a`'s virtual `SetBgOpacity(f[0])`.
@@ -936,7 +920,6 @@ impl EeUiOp {
                 | BorderOpacity
                 | BitmapTextureWidth
                 | PartRect
-                | SliderStyle
                 | SliderValue
                 | RhombusRect
                 | TextLength

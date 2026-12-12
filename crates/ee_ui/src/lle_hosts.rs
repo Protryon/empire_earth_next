@@ -238,7 +238,6 @@ macro_rules! hosts {
 hosts! {
     ee_ui_button_host => [base, media, part, button];
     ee_ui_slider_host => [base, media, slider];
-    ee_ui_scroll_bar_host => [base, part, scroll_bar];
     ee_ui_group_host => [group];
 }
 
@@ -651,65 +650,12 @@ pub(crate) use fields::{
     set_right_down as control_set_right_down,
 };
 
-/// Input controls built from parts, including scroll bars, arrow buttons and sliders.
-/// Each was a C++ `new` of a toolkit class with its owner's id, form and index; each is now the controls table's
-/// maker of the class ([`crate::direct::make`]) over the same arguments.
 #[cfg(not(test))]
 pub(crate) mod makers {
     use core::ffi::c_void;
-
-    use crate::control_make::{EeUiTableKind as K, EeUiTableMake as Make};
-    use crate::direct::{self, Cpp};
-    use crate::rect::UiRect;
-
-    /// The arguments for a part of `owner` (its id, form and index; `border`), of `kind` in `rect`.
-    fn part(owner: *mut c_void, kind: K, rect: UiRect, border: u32) -> Make {
-        let (id, form, index) =
-            direct::with_fields(owner, |r| (r.mId, r.mForm, r.mIndex)).unwrap_or((0, core::ptr::null_mut(), 0));
-        Make::of(kind, id, form, index, border, rect)
-    }
-
-    /// `owner`'s border thickness.
-    fn border(owner: *mut c_void) -> u32 {
-        direct::with_fields(owner, |r| r.mBorderThickness).unwrap_or(0)
-    }
-
     /// `delete control` (a `UIControl*`).
     pub(crate) fn control_delete(control: *mut c_void) {
         let null = core::ptr::null_mut();
         crate::lle_make::delete_part(null, control as isize, 0, 0, 0, &mut []);
-    }
-
-    /// `new UIScrollBar(owner's id, GE2DPoint(x, y), length, 1, owner's form, index, border)`.
-    fn scroll_bar(owner: *mut c_void, x: f32, y: f32, length: f32) -> Cpp {
-        let mut m = part(owner, K::ScrollBar, UiRect::new(x, y, 0.0, 0.0), border(owner));
-        m.length = length;
-        m.style = 1;
-        direct::make(&m)
-    }
-
-    /// `UIObjHost::Rect(f)`: the floats bottom, left, right, top.
-    fn host_rect(f: &[f32]) -> UiRect {
-        UiRect::new(f[1], f[3], f[2], f[0])
-    }
-
-    /// `CreateScrollBar` of a list box or a label (`o`): at (f[0], f[1]), f[2] long.
-    pub(crate) fn create_scroll_bar(o: *mut c_void, _: isize, _: isize, _: isize, _: isize, f: &mut [f32]) -> isize {
-        scroll_bar(o, f[0], f[1], f[2]) as isize
-    }
-
-    /// Make the scroll bar slider with its orientation and border.
-    pub(crate) fn bar_create_slider(o: *mut c_void, a: isize, b: isize, _: isize, _: isize, f: &mut [f32]) -> isize {
-        let mut m = part(o, K::Slider, host_rect(f), b as u32);
-        m.style = a as i32;
-        direct::make(&m) as isize
-    }
-
-    /// The scroll bar `o`'s 19 x 19 arrow at (f[0], f[1]): `new UIButton(id, a, NULL, b, rect, form, index, 0)`.
-    pub(crate) fn bar_create_button(o: *mut c_void, a: isize, b: isize, _: isize, _: isize, f: &mut [f32]) -> isize {
-        let (x, y) = (f[0], f[1]);
-        let mut m = part(o, K::Button, UiRect::new(x, y, x + 19.0, y + 19.0), 0);
-        (m.normal, m.pressed) = (a, b);
-        direct::make(&m) as isize
     }
 }

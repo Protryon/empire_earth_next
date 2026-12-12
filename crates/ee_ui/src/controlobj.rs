@@ -92,7 +92,6 @@ pub enum EeUiControlKind {
     Button,
     // Keep class numbers stable after removing controls 2..=10.
     Slider = 11,
-    ScrollBar = 14,
     // 15 was UIBitmap.
     // 18 was UIFileListBox.
     /// The game's: `EEUIRustControl` and its subclasses.
@@ -110,7 +109,7 @@ impl EeUiControlKind {
             K::Plain => return None,
             K::Upgrade => K::Button,
             K::Button | K::Slider => K::Plain,
-            K::ScrollBar | K::RustControl => K::Plain,
+            K::RustControl => K::Plain,
             K::Attribute => K::Upgrade,
         })
     }
@@ -135,7 +134,6 @@ impl EeUiControlKind {
             K::Plain => "UIControl",
             K::Button => "UIButton",
             K::Slider => "UISlider",
-            K::ScrollBar => "UIScrollBar",
             K::RustControl => "EEUIRustControl",
             K::Upgrade => "EEUIBUpgrade",
             K::Attribute => "EEUIFMGAttribute",

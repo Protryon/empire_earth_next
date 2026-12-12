@@ -211,19 +211,6 @@ tables! {
         CtlVirtMouseDown => x chains::obj_mouse_down,
         CtlBgRhombusOpacity => x fields::bg_rhombus_opacity,
     }
-    /// the scroll bar's own ops (its slider and buttons)
-    scroll_bar {
-        CreateSlider => x makers::bar_create_slider,
-        CreateButton => x makers::bar_create_button,
-        PartButtonDown => x chains::part_button_down,
-        SliderStyle => x chains::bar_slider_style,
-        SliderValue => x chains::bar_slider_value,
-        SliderSetValue => x chains::bar_slider_set_value,
-        SliderDecrementPage => x chains::bar_slider_decrement_page,
-        SliderIncrementPage => x chains::bar_slider_increment_page,
-        SliderSetPageSize => x chains::bar_slider_set_page_size,
-        SliderSetRange => x chains::bar_slider_set_range,
-    }
     /// the slider's own ops
     slider {
         SliderChangeRange => x chains::slider_change_range,

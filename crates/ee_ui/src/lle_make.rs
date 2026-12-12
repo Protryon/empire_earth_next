@@ -20,12 +20,11 @@ use crate::control_make::{EeUiTableKind as K, EeUiTableMake};
 use crate::hotkeyobj::EeUiHotKey;
 use crate::ids::UIControlType;
 use crate::lle_control::{delete_control_rust, ee_ui_control_construct, free_box, RustControlHead};
-use crate::lle_hosts::{ee_ui_button_host, ee_ui_scroll_bar_host, ee_ui_slider_host};
-use crate::rect::{UiPoint, UiRect};
-use crate::scrollbarobj::{ee_ui_scroll_bar_layout, ee_ui_scroll_bar_new, EeUiScrollBar};
+use crate::lle_hosts::{ee_ui_button_host, ee_ui_slider_host};
+use crate::rect::UiRect;
 use crate::sliderobj::{ee_ui_slider_new, EeUiSlider};
 
-/// `UIControl` + typed shared `Arc<T>` (`UIButton`, `UISlider`, `UIScrollBar`,
+/// `UIControl` + typed shared `Arc<T>` (`UIButton`, `UISlider`,
 /// and their zero-member subclasses).
 #[repr(C)]
 struct RustControlObj<T> {
@@ -125,33 +124,6 @@ pub unsafe fn make_control(m: &EeUiTableMake) -> *mut c_void {
                 init_button_in_place::<RustControlObj<EeUiButton>>(
                     ctl, m.id, normal, focused, pressed, rect, form, m.index, m.border,
                 );
-                ctl.cast()
-            }
-            K::ScrollBar => {
-                let ctl =
-                    Box::into_raw(Box::new(RustControlObj::<EeUiScrollBar> { head: core::mem::zeroed(), rust: None }));
-                let tl = rect.top_left();
-                let layout = ee_ui_scroll_bar_layout(UiPoint { x: tl.x, y: tl.y }, m.length, m.style as u32);
-                init_head::<RustControlObj<EeUiScrollBar>>(
-                    ctl.cast(),
-                    addr_of_mut!((*ctl).head),
-                    UIControlType::kControlTypeScrollBar,
-                    m.id,
-                    layout.rect,
-                    form,
-                    m.index,
-                    0,
-                    0,
-                );
-                let mut f = [tl.x, tl.y, m.length, 0.0];
-                (*ctl).rust = Some(ee_ui_scroll_bar_new(
-                    ctl.cast(),
-                    Some(ee_ui_scroll_bar_host),
-                    f.as_mut_ptr(),
-                    m.style as u32,
-                    m.border,
-                ));
-                (*ctl).head.fields.mControlKind = EeUiControlKind::ScrollBar;
                 ctl.cast()
             }
             K::Slider => {

@@ -42,8 +42,6 @@ pub enum Kind {
     Button,
     /// `UISlider`'s [`EeUiSlider`].
     Slider,
-    /// `UIScrollBar`'s [`EeUiScrollBar`](crate::scrollbarobj::EeUiScrollBar).
-    ScrollBar,
     /// `UIControlsTable`'s [`EeUiControlsTable`](crate::tableobj::EeUiControlsTable).
     #[cfg(test)]
     Table,
@@ -377,31 +375,10 @@ pub fn button_call_f(control: Cpp, call: EeUiButtonCall, a: isize, b: isize, f: 
     Some(o.call_f(call, a, b, f))
 }
 
-/// `control->SetBgOpacity(v[0])` (`color` false) or `SetBgColor(GEColor(v[0], v[1], v[2]))`: the override of the
-/// control's kind, else UIControl's (the C++ inline's `ee_ui_control_virt`; only toolkit classes override them).
+/// Set a control's background opacity or color.
 pub fn control_set_bg(control: Cpp, color: bool, mut v: [f32; 4]) {
-    use crate::scrollbarobj::{ee_ui_scroll_bar_call_f, EeUiScrollBar, EeUiScrollBarCall as B};
-    if is(Kind::ScrollBar, control) {
-        if let Some(bar) = get_ref::<EeUiScrollBar>(Kind::ScrollBar, control) {
-            let call = if color { B::SetBgColor } else { B::SetBgOpacity };
-            ee_ui_scroll_bar_call_f(&bar, call, 0, 0, &v);
-        }
-        return;
-    }
     let call = if color { EeUiControlCall::SetBgColor } else { EeUiControlCall::SetBgOpacity };
     control_call_f(control, call, 0, 0, &mut v);
-}
-
-/// One of `UIScrollBar`'s methods with the float buffer `f`; `None` when `control` is not a scroll bar.
-pub fn scroll_bar_call_f(
-    control: Cpp,
-    call: crate::scrollbarobj::EeUiScrollBarCall,
-    a: isize,
-    b: isize,
-    f: &[f32; 4],
-) -> Option<isize> {
-    let bar = get_ref::<crate::scrollbarobj::EeUiScrollBar>(Kind::ScrollBar, control)?;
-    Some(crate::scrollbarobj::ee_ui_scroll_bar_call_f(&bar, call, a, b, f))
 }
 
 /// One of `UIEntityGroup`'s methods on the group `group`.

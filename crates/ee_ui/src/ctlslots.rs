@@ -13,7 +13,6 @@ use crate::controlobj::{
     EeUiControlSlot as S,
 };
 use crate::direct::{self, Cpp, Kind};
-use crate::scrollbarobj::{ee_ui_scroll_bar_call, EeUiScrollBar, EeUiScrollBarCall as Sb};
 use crate::sliderobj::{ee_ui_slider_call, EeUiSlider, EeUiSliderCall as Sl};
 
 /// A game kind's override of a slot (exactly that kind's: its base kinds are asked after it): `(kind, the control's
@@ -163,24 +162,6 @@ unsafe fn toolkit(k: K, r: *mut EeUiControlFields, slot: S, a: isize, b: isize, 
                 };
                 Some(ee_ui_slider_call(&o, call, 0, 0, f))
             }
-            K::ScrollBar => {
-                let o = direct::get_ref::<EeUiScrollBar>(Kind::ScrollBar, cpp)?;
-                let call = match slot {
-                    S::CopyData => Sb::CopyData,
-                    S::SetLocation => Sb::SetLocation,
-                    S::MouseLButtonDown => Sb::MouseLButtonDown,
-                    S::MouseLButtonUp => Sb::MouseLButtonUp,
-                    S::MouseMove => Sb::MouseMove,
-                    S::GetTabable
-                    | S::UpdateKeyboard
-                    | S::MouseRButtonDown
-                    | S::MouseRButtonUp
-                    | S::TabbedTo
-                    | S::TabbedFrom => return zero(),
-                    _ => return None,
-                };
-                Some(ee_ui_scroll_bar_call(&o, call, 0, 0, f))
-            }
             _ => None,
         }
     }
@@ -207,7 +188,7 @@ pub fn drop_kinds(r: &mut EeUiControlFields) {
 #[cfg(not(test))]
 fn toolkit_drop(k: K, cpp: Cpp) {
     use crate::buttonobj as bo;
-    use crate::{scrollbarobj as so, sliderobj as sl};
+    use crate::sliderobj as sl;
     match k {
         K::Button => {
             if let Some(b) = direct::get_ref::<bo::EeUiButton>(Kind::Button, cpp) {
@@ -217,11 +198,6 @@ fn toolkit_drop(k: K, cpp: Cpp) {
         K::Slider => {
             if let Some(s) = direct::get_ref::<sl::EeUiSlider>(Kind::Slider, cpp) {
                 sl::ee_ui_slider_free(&s);
-            }
-        }
-        K::ScrollBar => {
-            if let Some(s) = direct::get_ref::<so::EeUiScrollBar>(Kind::ScrollBar, cpp) {
-                so::ee_ui_scroll_bar_free(&s);
             }
         }
         _ => {}
