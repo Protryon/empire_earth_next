@@ -159,3 +159,48 @@ fn a_form_without_a_host_answers_its_getters() {
         assert_eq!(f.call(EeUiFormCall::AvailableIndex, 0, 0, core::ptr::null_mut()), -1);
     }
 }
+
+// The historical form trace includes calls into a native help label. Keep its
+// event ordering in the replay host while the game publishes help to Iced.
+impl EeUiForm {
+    pub(super) fn publish_help(&self, restart: bool) {
+        if restart {
+            let label = self.with(|s| s.help_label);
+            if label == 0 {
+                return;
+            }
+            let poll = self.with(|s| s.help_poll);
+            self.op(Op::PollStop, poll, 0);
+            if self.with(|s| s.use_tool_tips && s.popup == s.help_label) {
+                self.set_popup(0);
+            }
+            let label = self.with(|s| s.help_label);
+            self.op(Op::FormCtlSetDisplayMode, label, HIDDEN as isize);
+            let over = self.with(|s| s.mouse_over);
+            if over != 0 && self.op(Op::FormHelpGet, over, 0) != 0 {
+                let poll = self.with(|s| s.help_poll);
+                self.op(Op::PollStart, poll, 0);
+                let label = self.with(|s| s.help_label);
+                self.op(Op::FormHelpSetText, label, 0);
+            }
+            return;
+        }
+        let (label, over) = self.with(|s| (s.help_label, s.mouse_over));
+        if label == 0 || over == 0 {
+            return;
+        }
+        self.op(Op::FormHelpGet, over, 0);
+        let fitted_tip =
+            self.with(|s| s.use_tool_tips && s.popup == s.help_label) && self.op(Op::FormLabelFit, label, 0) != 0;
+        if fitted_tip {
+            self.op(Op::FormCtlSetDisplayMode, label, HIDDEN as isize);
+            self.set_popup(0);
+            let label = self.with(|s| s.help_label);
+            self.op(Op::FormHelpSetText, label, 0);
+            self.update_help_text(true);
+        } else {
+            let label = self.with(|s| s.help_label);
+            self.op(Op::FormHelpSetText, label, 0);
+        }
+    }
+}

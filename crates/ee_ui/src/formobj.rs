@@ -1182,12 +1182,10 @@ impl EeUiForm {
         if now != 0 {
             self.op(Op::FormCtlFireTrigger, now, TRIGGER_MOUSE_OVER);
         }
-        #[cfg(not(test))]
         self.publish_help(true);
     }
 
     pub fn update_help_string(&self) {
-        #[cfg(not(test))]
         self.publish_help(false);
     }
 
