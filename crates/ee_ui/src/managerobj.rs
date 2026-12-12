@@ -1202,11 +1202,6 @@ pub unsafe fn ee_ui_manager_call(
     unsafe { manager.call(call, a, b, c, f) }
 }
 
-/// `UIManager::GetMouseWheelScrollAmount`'s step from the wheel's normalized value.
-pub fn ee_ui_manager_wheel_scroll_amount(value: i32) -> i32 {
-    manager::wheel_scroll_amount(value)
-}
-
 #[cfg(test)]
 #[path = "managerobj_tests.rs"]
 mod tests;

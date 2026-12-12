@@ -2012,6 +2012,30 @@ fn room_picker_waits_for_confirmed_membership_and_rechecks_reordered_rows() {
 }
 
 #[test]
+fn room_picker_requests_groups_only_for_a_valid_server_and_preserves_membership() {
+    let mut snapshot = sample_lobby_snapshot(false);
+    let current = snapshot.current_room;
+    let id = ee_won_lobby::lanview::RoomId { address: 42, port: 10, group: None };
+    let name = String::from("Remote");
+    snapshot.rooms.push(WonRoomRow { id, name: name.clone(), ..Default::default() });
+    let mut screen = WonRootScreen::new(Assets::synthetic(), snapshot);
+    let pick = Message::PickRoom(id, name.clone());
+    assert!(screen.update(pick.clone()).is_empty());
+    screen.update(Message::ChangeRoom);
+    assert!(screen.update(Message::PickRoom(id, "Stale".into())).is_empty());
+    assert_eq!(screen.update(pick), [Action::PreviewServer { id, name }]);
+    let mut updated = screen.snapshot.clone();
+    let room_id = ee_won_lobby::lanview::RoomId { group: Some(1), ..id };
+    let room_name = String::from("Remote chat");
+    updated.rooms.push(WonRoomRow { id: room_id, name: room_name.clone(), ..Default::default() });
+    screen.refresh_snapshot(updated);
+    assert_eq!(screen.snapshot.current_room, current);
+    assert!(screen.update(Message::PickRoom(room_id, room_name.clone())).is_empty());
+    assert_eq!(screen.update(Message::JoinPickedRoom), [Action::JoinRoom { room_id, room_name }]);
+    assert_eq!(screen.snapshot.current_room, current);
+}
+
+#[test]
 fn compact_change_room_opens_the_picker_and_dismisses_without_reopening() {
     theme::load_test_fonts();
     let mut empty = sample_lobby_snapshot(false);

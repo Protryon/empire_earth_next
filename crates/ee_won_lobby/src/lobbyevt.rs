@@ -124,10 +124,13 @@ pub enum EeWonLobbyEvtKind {
 pub enum EeWonLobbyEvtField {
     #[cfg(test)]
     ChangeKind = 0,
+    #[cfg(test)]
     Client = 1,
+    #[cfg(test)]
     Accepted = 2,
     #[cfg(test)]
     Kind = 3,
+    #[cfg(test)]
     Value = 4,
     #[cfg(test)]
     Severity = 5,
@@ -141,15 +144,19 @@ pub enum EeWonLobbyEvtField {
     RoomId = 9,
     #[cfg(test)]
     Handled = 10,
+    #[cfg(test)]
     Friend = 11,
     #[cfg(test)]
     Location = 12,
+    #[cfg(test)]
     Action = 13,
     Game = 14,
     Flag = 15,
     #[cfg(test)]
     Op = 16,
+    #[cfg(test)]
     RoomSpec = 17,
+    #[cfg(test)]
     RoomName = 18,
     #[cfg(test)]
     ModerationKind = 19,
@@ -194,13 +201,16 @@ pub enum EeWonLobbyEvtField {
     Forced = 41,
     #[cfg(test)]
     Command = 42,
+    #[cfg(test)]
     Address = 43,
+    #[cfg(test)]
     GroupId = 44,
     Month = 45,
     Day = 46,
     Year = 47,
     #[cfg(test)]
     Games = 48,
+    #[cfg(test)]
     GameType = 49,
     #[cfg(test)]
     Image = 50,
@@ -650,6 +660,7 @@ pub(crate) fn lobby_op(op: crate::lobbyhost::EeWonLobbyOp, a: isize) -> Option<i
 }
 
 /// RoutingLogic's `EventNum(e, n)` (routelogic.rs; RoutingLogic.cpp's switch): the member numbered `n`, 1..12.
+#[cfg(test)]
 pub(crate) fn route_event_num(e: isize, n: isize) -> Option<isize> {
     const FIELDS: [F; 12] = [
         F::Client,   // AcceptClientEvent

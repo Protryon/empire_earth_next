@@ -534,8 +534,11 @@ const NOTICES: [(isize, isize); 20] = [
     (50, 19),
     (49, 20),
 ];
+#[cfg(test)]
 const LOBBY_EVENT_CREATE_ROOM: isize = 100011;
+#[cfg(test)]
 const LOBBY_EVENT_JOIN_ROOM: isize = 100028;
+#[cfg(test)]
 const LOBBY_EVENT_QUERY_SERVER_GROUPS: isize = 100042;
 
 /// RoutingLogic's moved op `op` with its arguments `g` (`a`..`e`), answered here (`None`: the host's). `out` is the
@@ -575,6 +578,7 @@ pub(crate) fn route_op(op: ROp, g: [isize; 5], out: ROut) -> Option<isize> {
             out(ROp::BufFree, &[buffer]);
             0
         }
+        #[cfg(test)]
         ROp::EventServer => match out(ROp::EventType, &[a]) {
             LOBBY_EVENT_CREATE_ROOM | LOBBY_EVENT_JOIN_ROOM | LOBBY_EVENT_QUERY_SERVER_GROUPS => {
                 out(ROp::EventFindServer, &[a])
@@ -650,6 +654,7 @@ pub(crate) fn route_op(op: ROp, g: [isize; 5], out: ROut) -> Option<isize> {
             out(ROp::Release, &[op]);
             0
         }
+        #[cfg(test)]
         ROp::EventNum => {
             if b == 13 {
                 out(ROp::EventComponent, &[a])

@@ -80,8 +80,8 @@ DIRECT_OR_REPLAY = {
         RunWithStatus BroadcastLobby YesNo DialogDo DialogReset DialogText
         EvClientChanged EvGroupChanged EvFriendChanged EvAnnounceFriend EvAnnounceClient
         EvGameChanged EvLeftRoom EvSyncGameList
-        EvJoinedRoom EvServerChanged EvSetChatInput EvModeratedGroup EvModeratedServer
-        UserIdLookup DirOpRun EventType EventComponent
+        EvJoinedRoom EvServerChanged EvModeratedGroup EvModeratedServer
+        UserIdLookup DirOpRun
         BufNew GameWriteSummary ConnCreateGameObject
     """,  # Model dialogs, async lookups, list notifications and ConnAdvertise via summary_bytes.
     "EeWonLobbyOp": """

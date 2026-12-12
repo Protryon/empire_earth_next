@@ -134,12 +134,7 @@ pub(crate) fn hot_key_event(c: &mut impl Cpp, button: usize, pressed: bool) {
         c.mg_saved_groups_reset();
     } else if fire {
         #[cfg(not(test))]
-        crate::iced_ui::hud_model::dispatch_command(
-            crate::screens::ui_objects::main_game_form(),
-            button as u32,
-            false,
-            c.sbt_shift(),
-        );
+        crate::iced_ui::hud_model::dispatch_command(button as u32, false, c.sbt_shift());
     }
 }
 

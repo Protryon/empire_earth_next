@@ -369,11 +369,49 @@ fn selected_player_actions_use_the_connected_server_and_skip_local_or_missing_cl
 }
 
 #[test]
+fn server_preview_skips_connected_busy_and_recent_servers() {
+    let lg = with_script(Box::new(|op, v| match op {
+        Op::Now => 100,
+        Op::ServerNum => match (v[0], v[1]) {
+            (1, S_CONNECTED) | (2, S_QUERYING) => 1,
+            (3, S_LAST_PING) => 71,
+            (4, S_LAST_PING) => 70,
+            _ => 0,
+        },
+        _ => 0,
+    }));
+    for server in 0..=4 {
+        lg.query_server_groups(server);
+    }
+    assert_eq!(made(Op::GroupQueryRun), [[4, 0, 0, 0, 0]]);
+    assert_eq!(made(Op::ServerDo), [[4, 4, 0, 0, 0], [4, 5, 1, 0, 0], [4, 6, 100, 0, 0]]);
+}
+
+#[test]
+fn late_server_preview_cannot_replace_joined_or_joining_groups() {
+    let lg = with_script(Box::new(|op, v| match op {
+        Op::LobbyServerList => 1,
+        Op::ServerListFind => v[1],
+        _ => 0,
+    }));
+    lg.current.set(11);
+    lg.pending.set(12);
+    for op in 11..=13 {
+        lg.query_server_groups_done(op, true);
+    }
+    assert_eq!(made(Op::SyncGroupsOfQuery), [[13, 13, 0, 0, 0]]);
+    assert_eq!(made(Op::ServerDo), [[11, 5, 0, 0, 0], [12, 5, 0, 0, 0], [13, 5, 0, 0, 0]]);
+    lg.current.set(0);
+    lg.pending.set(0);
+}
+
+#[test]
 fn pending_room_change_cannot_be_replaced_by_another_row_click() {
     let lg = with_script(Box::new(|_, _| panic!("second join reached the host")));
     lg.pending.set(8);
     lg.join_selected_room(8, 45);
     lg.join_server_room(12);
+    lg.query_server_groups(12);
     lg.refresh_rooms();
     assert_eq!(lg.pending.get(), 8);
     lg.pending.set(0);

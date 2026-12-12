@@ -365,6 +365,7 @@ pub fn form_by_id(h: &impl StackHost, id: u32) -> Option<Form> {
 }
 
 /// `GetMouseWheelScrollAmount`: -1 rolled forward, 1 rolled back, 0 still.
+#[cfg(test)]
 pub(crate) fn wheel_scroll_amount(value: i32) -> i32 {
     match value {
         0 => 0,

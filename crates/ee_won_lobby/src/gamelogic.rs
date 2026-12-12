@@ -48,7 +48,7 @@ use ee_won_net::hostop::ee_won_hostop_num;
 use ee_won_net::httpdoc::EE_WON_HTTPDOC_DOCUMENT;
 use ee_won_net::httpget::EE_WON_HTTPGET_LOCAL_PATH;
 use ee_won_net::ipobj::{
-    ee_won_ipaddr_assign, ee_won_ipaddr_compare, ee_won_ipaddr_free, ee_won_ipaddr_new, ee_won_ipaddr_set_host_order,
+    ee_won_ipaddr_assign, ee_won_ipaddr_free, ee_won_ipaddr_new, ee_won_ipaddr_set_host_order,
     ee_won_ipaddr_set_local_host, ee_won_ipaddr_set_remember_host, ee_won_ipaddr_six, EeWonIpAddr,
 };
 use ee_won_net::netmade::{
@@ -674,11 +674,13 @@ pub(crate) fn game_routing_host(
             modelbuf::game_writer_free(a);
             0
         }
+        #[cfg(test)]
         O::EventFindServer => {
             let sl = ee_won_logicshell_made_slot(obj, K_ROUTING_SERVER_LIST) as isize;
             let addr = ev_field(a, EF::Address);
             modelobj::shell_call(sl, EeWonModelCall::ServerListFind, addr, 0, 0)
         }
+        #[cfg(test)]
         O::EventAddressIs => {
             // SAFETY: `b` is a live `LobbyServer`, `ev_field` is a live `EeWonIpAddr*`
             let sa = modelobj::shell_get(b, EeWonModelField::ServerAddress) as *const EeWonIpAddr;
@@ -687,9 +689,10 @@ pub(crate) fn game_routing_host(
                 0
             } else {
                 // SAFETY: both addresses are live
-                isize::from(unsafe { ee_won_ipaddr_compare(sa, ea) } == 0)
+                isize::from(unsafe { ee_won_net::ipobj::ee_won_ipaddr_compare(sa, ea) } == 0)
             }
         }
+        #[cfg(test)]
         O::GameNameIsEvent => {
             let gn = modelobj::text(a, MT::GameName);
             let en = lobbytext::units(ev_field(b, EF::RoomName));

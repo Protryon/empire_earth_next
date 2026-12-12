@@ -2,9 +2,6 @@
 //! HUD and its dialogs: `run_in_game_action`, lane P3-3).
 
 #[cfg(not(test))]
-use core::ffi::c_void;
-
-#[cfg(not(test))]
 use super::super::actions::InGameAction;
 #[cfg(not(test))]
 use super::super::mailbox::mailbox;
@@ -176,14 +173,16 @@ pub(crate) fn read_hud_snapshot() -> hud::Snapshot {
 }
 
 #[cfg(not(test))]
-pub(crate) fn dispatch_hud_action(form: *mut c_void, action: hud::Action) {
+pub(crate) fn dispatch_hud_action(action: hud::Action) {
     match action {
         hud::Action::MainGameEvent(event) => {
             use crate::screens::main_game::{EE_SCREENS_MG_CANCEL_UI_MODE, EE_SCREENS_MG_FLARE};
             use crate::screens::menus_ffi::Form;
             // Targeting still needs the world input form for mouse modes and placement previews.
             let mut host = match event {
-                EE_SCREENS_MG_CANCEL_UI_MODE | EE_SCREENS_MG_FLARE => Form(form, std::ptr::null_mut()),
+                EE_SCREENS_MG_CANCEL_UI_MODE | EE_SCREENS_MG_FLARE => {
+                    Form(crate::screens::ui_objects::main_game_form(), std::ptr::null_mut())
+                }
                 _ => Form::model(),
             };
             crate::screens::main_game_ffi::dispatch(&mut host, event);
@@ -193,7 +192,7 @@ pub(crate) fn dispatch_hud_action(form: *mut c_void, action: hud::Action) {
             crate::screens::main_game_options_ffi::dispatch(&mut host, event);
         }
         hud::Action::Command { control, right_button, shift } => {
-            super::super::hud_model::dispatch_command(form, control, right_button, shift);
+            super::super::hud_model::dispatch_command(control, right_button, shift);
         }
         hud::Action::SelectIdle { unit, shift } => {
             let mut host = crate::screens::menus_ffi::Form::model();
@@ -232,7 +231,7 @@ pub(crate) fn dispatch_hud_action(form: *mut c_void, action: hud::Action) {
                 HudTarget::Flare { x, y } => {
                     crate::screens::ui14a_direct::mm_send_flare(x, y);
                     crate::screens::uit_direct::mm_pointer_clear();
-                    crate::screens::main_form_ffi::set_ui_state_of(form, 0);
+                    crate::screens::main_form_ffi::set_ui_state_of(crate::screens::ui_objects::main_game_form(), 0);
                 }
             }
         }
@@ -259,9 +258,9 @@ pub(crate) fn dispatch_hud_action(form: *mut c_void, action: hud::Action) {
     }
 }
 
-/// One in-game action on `form` (the UI's lock held).
+/// Execute one in-game action under the frame and world locks.
 #[cfg(not(test))]
-pub(super) fn run_in_game_action(form: *mut c_void, action: InGameAction) {
+pub(super) fn run_in_game_action(action: InGameAction) {
     match action {
         InGameAction::PauseMenuEvent(event) => {
             let mut host = crate::screens::menus_ffi::Form::model();
@@ -271,7 +270,7 @@ pub(super) fn run_in_game_action(form: *mut c_void, action: InGameAction) {
             let mut host = crate::screens::menus_ffi::Form::model();
             crate::screens::chat_ffi::dispatch(&mut host, event);
         }
-        InGameAction::Hud(act) => dispatch_hud_action(form, act),
+        InGameAction::Hud(act) => dispatch_hud_action(act),
         InGameAction::Diplomacy(act) => match act {
             // the box set on the screen's model, which fires the event its open hung on the check or uncheck
             diplomacy::Action::ToggleCheckbox { control, checked } => {

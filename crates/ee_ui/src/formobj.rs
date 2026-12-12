@@ -18,8 +18,10 @@ use crate::form::{self, FormHost, HitHost};
 use crate::form_state::{self, intersects, FormEvent, Handle, LifeHost, HIDDEN, SHOWN};
 #[cfg(test)]
 use crate::form_state::{DirtyRect, Lists};
+#[cfg(test)]
 use crate::hotkey::{self, HotKey, KeyboardHost};
 use crate::layout::Layout;
+#[cfg(test)]
 use crate::mouse::{self, Control, EntityQuery, FormMouseEvent, FormMouseHost, MouseEntity};
 use crate::obj::{buf_rect, read_buf, write_buf, EeUiHostFn, EeUiOp as Op, Host};
 use crate::rect::{UiPoint, UiRect};
@@ -31,6 +33,7 @@ const TRIGGER_MOUSE_OUT: isize = 0x3f3;
 #[cfg(test)]
 const SHADOW_OPACITY: f32 = 0.4;
 /// `kKeyNone`: a modifier code at or above it is no modifier.
+#[cfg(test)]
 const KEY_NONE: u32 = 0x7fff;
 
 /// The form's events (the setters' index): 0..12 are `UIFormEventType`'s numbers (the database's form events).
@@ -65,7 +68,9 @@ pub enum EeUiFormCall {
     /// The virtual `SetHelpTextPopupLocation()`'s base body.
     #[cfg(test)]
     SetHelpTextPopupLocation = 10,
+    #[cfg(test)]
     UpdateKeyboard = 11,
+    #[cfg(test)]
     UpdateMouse = 12,
     /// The virtual `SetRectangle(f)`'s base body.
     SetRectangle = 13,
@@ -84,13 +89,17 @@ pub enum EeUiFormCall {
     #[cfg(test)]
     AddEvent = 20,
     /// `AddHotKey(*(const UIHotKey*)a, group b)`.
+    #[cfg(test)]
     AddHotKey = 21,
     /// The built hot key's just-pressed (`a`) and pressed (`b`) events, before `AddHotKeyBuild`.
+    #[cfg(test)]
     AddHotKeyEvents = 22,
     /// Its just-unpressed (`a`) and double-pressed (`b`) events.
+    #[cfg(test)]
     AddHotKeyEvents2 = 23,
     /// `AddHotKey(key, m1, m2, m3, the four events, group, always)`: the key and modifiers 16 bits each in `a` (low to
     /// high, each at most 0xffff), the group in `b`'s low 32 bits, always-fire above.
+    #[cfg(test)]
     AddHotKeyBuild = 24,
     #[cfg(test)]
     ClearAllClipRectangles = 25,
@@ -111,6 +120,7 @@ pub enum EeUiFormCall {
     #[cfg(test)]
     LockDraw = 37,
     RedrawIntersectControls = 38,
+    #[cfg(test)]
     RemoveAllHotKeys = 39,
     #[cfg(test)]
     RemoveAllHotKeysForAGroup = 40,
@@ -221,6 +231,7 @@ struct State {
     draw_shadow: bool,
     #[cfg(test)]
     event_data: Vec<(u32, u32)>,
+    #[cfg(test)]
     hot_keys: Vec<Vec<isize>>,
     #[cfg(test)]
     hot_key_list: Vec<isize>,
@@ -279,8 +290,10 @@ struct State {
     use_gdi: bool,
     exclusive: bool,
     /// `AddHotKey`'s four events between `AddHotKeyEvents` and `AddHotKeyBuild`.
+    #[cfg(test)]
     pending_events: [isize; 4],
     /// The mouse pass's six input entities.
+    #[cfg(test)]
     mouse_entities: [isize; 6],
 }
 
@@ -374,6 +387,7 @@ impl EeUiForm {
             draw_shadow: false,
             #[cfg(test)]
             event_data: Vec::new(),
+            #[cfg(test)]
             hot_keys: Vec::new(),
             #[cfg(test)]
             hot_key_list: Vec::new(),
@@ -430,7 +444,9 @@ impl EeUiForm {
             tabbing_on: false,
             use_gdi: false,
             exclusive: false,
+            #[cfg(test)]
             pending_events: [0; 4],
+            #[cfg(test)]
             mouse_entities: [0; 6],
         }
     }
@@ -503,7 +519,7 @@ impl EeUiForm {
 
     // ---- construction and destruction
 
-    /// Initialize the input keys, control slots and groups.
+    /// Initialize the form and its layout groups.
     fn init(&self) {
         #[cfg(test)]
         {
@@ -511,6 +527,7 @@ impl EeUiForm {
             self.with(|s| s.wheel_event = wheel);
             self.set_event(EV_WHEEL, wheel);
         }
+        #[cfg(test)]
         if self.op(Op::FormKeysReady, 0, 0) == 0 {
             self.op(Op::FormKeysFetch, 0, 0);
         }
@@ -573,6 +590,7 @@ impl EeUiForm {
             let wheel = self.with(|s| s.wheel_event);
             self.op(Op::FormEventCall, wheel, 1);
         }
+        #[cfg(test)]
         self.remove_all_hot_keys();
         let groups = self.with(|s| s.group_count);
         let mut i = groups - 1;
@@ -735,7 +753,13 @@ impl EeUiForm {
             S::Activate => C::Activate,
             S::Deactivate => C::Deactivate,
             S::RelayoutForm => C::RelayoutForm,
+            // Gameplay and the editor dispatch their own inputs. The plain
+            // layout form has no keyboard or pointer handlers.
+            #[cfg(not(test))]
+            S::UpdateKeyboard | S::UpdateMouse => return 0,
+            #[cfg(test)]
             S::UpdateKeyboard => C::UpdateKeyboard,
+            #[cfg(test)]
             S::UpdateMouse => C::UpdateMouse,
             S::UpdateTranslatedKey => {
                 #[cfg(not(test))]
@@ -971,9 +995,12 @@ impl EeUiForm {
             s.control_count = n as i32;
         });
     }
+}
 
-    // ---- hot keys
-
+/// The census replay still checks the original event ordering and ownership.
+/// Live binding groups belong to the game and scenario editor.
+#[cfg(test)]
+impl EeUiForm {
     /// The hot keys ordered: more keys first, always-fire keys last (a stable sort over `UIHotKeySorter`'s order).
     fn sort_keys(&self, keys: &mut [isize]) {
         let rank: Vec<(bool, u32)> = keys
@@ -1006,17 +1033,13 @@ impl EeUiForm {
         self.sort_keys(&mut keys);
         self.with(|s| s.hot_keys[group as usize] = keys);
 
-        // The census replay also records a second sort over the historical
-        // all-groups list. Runtime dispatch reads only the per-group lists.
-        #[cfg(test)]
-        {
-            let mut list = self.with(|s| {
-                s.hot_key_list.push(k);
-                s.hot_key_list.clone()
-            });
-            self.sort_keys(&mut list);
-            self.with(|s| s.hot_key_list = list);
-        }
+        // Also sort the historical all-groups list to match the recorded reads.
+        let mut list = self.with(|s| {
+            s.hot_key_list.push(k);
+            s.hot_key_list.clone()
+        });
+        self.sort_keys(&mut list);
+        self.with(|s| s.hot_key_list = list);
     }
 
     fn add_hot_key_build(&self, packed: isize, group: u32, always: bool) {
@@ -1042,7 +1065,6 @@ impl EeUiForm {
     }
 
     /// Every occurrence of `k` out of the form's list.
-    #[cfg(test)]
     fn unlist_hot_key(&self, k: isize) {
         self.with(|s| s.hot_key_list.retain(|&x| x != k));
     }
@@ -1061,12 +1083,10 @@ impl EeUiForm {
         }
         self.with(|s| {
             s.hot_keys.clear();
-            #[cfg(test)]
             s.hot_key_list.clear();
         });
     }
 
-    #[cfg(test)]
     fn remove_all_hot_keys_for_group(&self, group: u32) {
         let g = group as usize;
         if g >= self.with(|s| s.hot_keys.len()) {
@@ -1080,7 +1100,6 @@ impl EeUiForm {
         self.with(|s| s.hot_keys[g].clear());
     }
 
-    #[cfg(test)]
     fn remove_hot_key_keys(&self, packed: isize, group: u32) {
         let code = |n: u32| ((packed as u64 >> n) & 0xffff) as isize;
         let key = self.op(Op::FormKeyEntity, code(0), 0);
@@ -1110,7 +1129,6 @@ impl EeUiForm {
         }
     }
 
-    #[cfg(test)]
     fn remove_hot_key_at(&self, index: u32, group: u32) {
         let k = self.with(|s| {
             let keys = s.hot_keys.get_mut(group as usize)?;
@@ -1125,14 +1143,15 @@ impl EeUiForm {
         self.op(Op::FormHotKeyDelete, k, 0);
     }
 
-    #[cfg(test)]
     fn set_hot_key_group_enabled(&self, group: u32, enabled: bool) {
         let keys = self.with(|s| s.hot_keys.get(group as usize).cloned().unwrap_or_default());
         for k in keys {
             self.op(Op::FormHotKeySetEnabled, k, enabled as isize);
         }
     }
+}
 
+impl EeUiForm {
     // ---- focus, popup and help text
 
     pub fn set_tabbing(&self, tabbing: bool) {
@@ -1289,7 +1308,9 @@ impl EeUiForm {
             C::RelayoutForm => self.relayout(rect),
             #[cfg(test)]
             C::SetHelpTextPopupLocation => self.set_help_text_popup_location(),
+            #[cfg(test)]
             C::UpdateKeyboard => return hotkey::update_keyboard(&mut Life(self)) as isize,
+            #[cfg(test)]
             C::UpdateMouse => return mouse::form_update_mouse(&mut Life(self)) as isize,
             C::SetRectangle => self.with(|s| s.rect = rect),
             #[cfg(test)]
@@ -1308,15 +1329,19 @@ impl EeUiForm {
             }),
             #[cfg(test)]
             C::AddEvent => self.with(|s| s.event_data.push((a as u32, b as u32))),
+            #[cfg(test)]
             C::AddHotKey => self.add_hot_key(a, b as u32),
+            #[cfg(test)]
             C::AddHotKeyEvents => self.with(|s| {
                 s.pending_events[0] = a;
                 s.pending_events[1] = b;
             }),
+            #[cfg(test)]
             C::AddHotKeyEvents2 => self.with(|s| {
                 s.pending_events[2] = a;
                 s.pending_events[3] = b;
             }),
+            #[cfg(test)]
             C::AddHotKeyBuild => self.add_hot_key_build(a, b as u32, (b as u64 >> 32) != 0),
             #[cfg(test)]
             C::ClearAllClipRectangles => self.with(|s| s.clips.clear()),
@@ -1338,6 +1363,7 @@ impl EeUiForm {
                 self.op(if a != 0 { Op::FormLockEnter } else { Op::FormLockLeave }, lock, 0);
             }
             C::RedrawIntersectControls => form_state::redraw_intersect_controls(&mut Life(self), rect),
+            #[cfg(test)]
             C::RemoveAllHotKeys => self.remove_all_hot_keys(),
             #[cfg(test)]
             C::RemoveAllHotKeysForAGroup => self.remove_all_hot_keys_for_group(a as u32),
@@ -1806,6 +1832,7 @@ impl HitHost for Life<'_> {
     }
 }
 
+#[cfg(test)]
 impl hotkey::HotKeyGroups for Life<'_> {
     fn groups(&self) -> usize {
         self.0.with(|s| s.hot_keys.len())
@@ -1824,6 +1851,7 @@ impl hotkey::HotKeyGroups for Life<'_> {
     }
 }
 
+#[cfg(test)]
 impl KeyboardHost for Life<'_> {
     fn captured(&self) -> bool {
         self.0.with(|s| s.keyboard) != 0
@@ -1867,6 +1895,7 @@ impl KeyboardHost for Life<'_> {
     }
 }
 
+#[cfg(test)]
 impl FormMouseHost for Life<'_> {
     fn captured(&self) -> Option<Control> {
         let c = self.0.with(|s| s.mouse_captured);
@@ -1908,6 +1937,7 @@ impl FormMouseHost for Life<'_> {
 }
 
 /// The mouse pass's event as the setters' index.
+#[cfg(test)]
 fn mouse_event(ev: FormMouseEvent) -> usize {
     match ev {
         FormMouseEvent::Move => EV_MOVE,

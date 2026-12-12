@@ -62,31 +62,6 @@ ops! {
     form_window_height => |o, a, b, c, d, f| window_size(form_mgr(o as usize), true);
 }
 
-// ---- the hot keys' events (typed shims)
-
-use crate::hotkey::HotKeyEvent;
-
-fn hot_key_set(key: usize, which: HotKeyEvent, event: usize) {
-    if let Some(k) = direct::hotkey(key as Cpp) {
-        k.set_event(which, event);
-    }
-}
-/// `key->SetJustPressedEvent(event)`.
-pub(crate) fn hot_key_set_just_pressed(key: usize, event: usize) {
-    hot_key_set(key, HotKeyEvent::JustPressed, event)
-}
-/// `key->SetPressedEvent(event)`.
-pub(crate) fn hot_key_set_pressed(key: usize, event: usize) {
-    hot_key_set(key, HotKeyEvent::Pressed, event)
-}
-/// `key->SetJustUnpressedEvent(event)`.
-pub(crate) fn hot_key_set_just_unpressed(key: usize, event: usize) {
-    hot_key_set(key, HotKeyEvent::JustUnpressed, event)
-}
-/// `key->SetDoublePressedEvent(event)`.
-pub(crate) fn hot_key_set_double_pressed(key: usize, event: usize) {
-    hot_key_set(key, HotKeyEvent::DoublePressed, event)
-}
 ops! {
     /// `((UIEntity*)a)->GetType() == kControlTypeButton` (the entity's type is its first member).
     group_is_button => |o, a, b, c, d, f| (*(a as *const u32) == crate::ids::UIControlType::kControlTypeButton as u32) as isize;

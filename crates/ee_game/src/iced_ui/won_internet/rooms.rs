@@ -51,6 +51,9 @@ impl WonRootScreen {
             Message::RefreshRooms => vec![Action::RefreshRooms],
             Message::PickRoom(id, name) => {
                 self.snapshot.selected_room = self.snapshot.rooms.iter().position(|r| r.id == id && r.name == name);
+                if id.group.is_none() && self.snapshot.selected_room.is_some() {
+                    return vec![Action::PreviewServer { id, name }];
+                }
                 Vec::new()
             }
             Message::JoinPickedRoom => self.join_selected_room(),

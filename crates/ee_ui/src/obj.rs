@@ -433,8 +433,10 @@ pub enum EeUiOp {
     /// *Pure*: group `a`'s `GetEntityCount()`.
     FormGroupCount = 211,
     /// *Pure*: hot key `a`'s `GetAlwaysFire()`.
+    #[cfg(test)]
     FormHotKeyAlways = 216,
     /// *Pure*: hot key `a`'s `GetKeyCount()`.
+    #[cfg(test)]
     FormHotKeyKeys = 217,
     /// *Pure*: the manager's `GetNumberOfSurfaces()`.
     FormSurfaces = 218,
@@ -470,8 +472,10 @@ pub enum EeUiOp {
     #[cfg(test)]
     FormLabelFit = 229,
     /// *Pure*: `UIManager::GetMouseWheel() != NULL`.
+    #[cfg(test)]
     FormMouseWheel = 230,
     /// *Pure*: `UIForm::sTabKey != NULL`.
+    #[cfg(test)]
     FormKeysReady = 231,
     /// *Pure*: `gISKeyboard->GetEntity(a)`.
     #[cfg(test)]
@@ -513,10 +517,13 @@ pub enum EeUiOp {
     /// Control `a`'s virtual `TabbedTo()`.
     FormCtlTabbedTo = 250,
     /// Control `a`'s virtual `UpdateKeyboard()` -> its result.
+    #[cfg(test)]
     FormCtlUpdateKeyboard = 251,
     /// Control `a`'s `UpdateMouse((f[0], f[1]))` -> its result.
+    #[cfg(test)]
     FormCtlUpdateMouse = 252,
     /// Control `a`'s virtual `MouseWheelTurned(b)` -> its result.
+    #[cfg(test)]
     FormCtlWheelTurned = 253,
     /// Control `a`'s `FireTriggerEvent(b)`.
     FormCtlFireTrigger = 254,
@@ -531,21 +538,28 @@ pub enum EeUiOp {
     #[cfg(test)]
     FormHelpSetText = 258,
     /// `new UIHotKey(this, *hot key a)` -> the copy.
+    #[cfg(test)]
     FormHotKeyCopy = 266,
     /// `delete` hot key `a`.
+    #[cfg(test)]
     FormHotKeyDelete = 267,
     /// Hot key `a`'s `mEnabled = b != 0`.
     #[cfg(test)]
     FormHotKeySetEnabled = 268,
     /// Hot key `a`'s virtual `FireEvents()` -> whether one fired.
+    #[cfg(test)]
     FormHotKeyFire = 269,
     /// `new UIHotKey` for `AddHotKey`: `mForm = this`, `GetEntity(a, mKey)`, `CalculateKeyCount()` -> it.
+    #[cfg(test)]
     FormHotKeyTemp = 270,
     /// Hot key `a`'s `SetModifier(b, slot c)`.
+    #[cfg(test)]
     FormHotKeySetModifier = 271,
     /// Hot key `a`'s event `b` (0 just pressed, 1 pressed, 2 just unpressed, 3 double pressed) set to `c`.
+    #[cfg(test)]
     FormHotKeySetEvent = 272,
     /// Hot key `a`'s `mAlwaysFire = b != 0`.
+    #[cfg(test)]
     FormHotKeySetAlways = 273,
     /// Event `a`'s `b`: 0 `Uninitialize()`, 1 `Dereference()`, 2 `Reference()`, 3 `Initialize()`.
     FormEventCall = 274,
@@ -592,16 +606,22 @@ pub enum EeUiOp {
     #[cfg(test)]
     FormLockLeave = 289,
     /// `gISKeyboard->GetEntity(kKeyTab, sTabKey)`, then `kKeyShift`'s into `sShiftKey`.
+    #[cfg(test)]
     FormKeysFetch = 290,
     /// `sTabKey->JustPressed()`.
+    #[cfg(test)]
     FormTabJustPressed = 291,
     /// `sShiftKey->GetValue()`.
+    #[cfg(test)]
     FormShiftValue = 292,
     /// `UIManager::GetMouseWheelScrollAmount()`.
+    #[cfg(test)]
     FormWheelAmount = 293,
     /// `gISMouse->GetEntity(a)` -> the entity.
+    #[cfg(test)]
     FormMouseEntity = 294,
     /// Mouse entity `a`'s query `b` (`mouse::EntityQuery`).
+    #[cfg(test)]
     FormMouseAsk = 295,
     /// The once-virtual `SetHelpTextPopupLocation()` (the goldens' test host only since LLE/UI round 10: the game
     /// dispatches by kind, formobj.rs EeUiForm::virt).
