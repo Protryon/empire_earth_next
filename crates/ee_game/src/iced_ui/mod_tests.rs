@@ -1132,21 +1132,6 @@ fn every_iced_screen_string_id_resolves_in_real_string_table() {
         }
     }
 
-    impl crate::screens::save_load::SaveLoadHost for RealStringHost {
-        fn call(&mut self, _op: u32, _a: u32, _b: u32, _c: u32) -> u32 {
-            0
-        }
-        fn text(&mut self, _which: u32, _arg: u32) -> Vec<u8> {
-            Vec::new()
-        }
-        fn put_text(&mut self, _which: u32, _arg: u32, _text: &[u8]) -> u32 {
-            0
-        }
-        fn string(&mut self, id: u32) -> Vec<u8> {
-            self.resolve(id).into_bytes()
-        }
-    }
-
     impl crate::screens::lobby_form::LobbyHost for RealStringHost {
         fn call(&mut self, _form: u32, op: u32, a: u32, _b: u32, _c: u32, _d: u32) -> u32 {
             if op == crate::screens::lobby_form::EE_SCREENS_GAME_LE_RULE
@@ -1355,10 +1340,14 @@ fn every_iced_screen_string_id_resolves_in_real_string_table() {
     let _ = random_map::Snapshot::read(&mut host);
     let _ = settings::Texts::read(&mut host, false);
     let _ = settings::Texts::read(&mut host, true);
-    let _ = save_game::Snapshot::read(&mut host);
-    let _ = file_picker::Snapshot::read(&mut host, file_picker::FilePickerKind::LoadGame);
-    let _ = file_picker::Snapshot::read(&mut host, file_picker::FilePickerKind::InGameLoad);
-    let _ = file_picker::Snapshot::read(&mut host, file_picker::FilePickerKind::Scenario);
+    let _ = save_game::Snapshot::localized(false, |id| host.resolve(id));
+    for kind in [
+        file_picker::FilePickerKind::LoadGame,
+        file_picker::FilePickerKind::InGameLoad,
+        file_picker::FilePickerKind::Scenario,
+    ] {
+        let _ = file_picker::Snapshot::localized(kind, |id| host.resolve(id));
+    }
     let _ = splash::Snapshot::read(&mut host);
 
     // 26-29. WON / LAN screens (LobbyStrings key lookups: lan_lobby, won_internet, won_staging, won_dialogs)

@@ -187,8 +187,8 @@ fn the_list_ops_reach_the_list_s_lines() {
     LIST_OPS.with(|l| l.borrow_mut().clear());
     assert_eq!(direct::list_line(cpp, 1), Some(b"second".to_vec()));
     assert_eq!(direct::list_line(cpp, 2), None);
-    assert_eq!(list_selection(cpp), Some((0, 0)));
-    list_select(cpp, 4, true, false);
+    assert_eq!(direct::list_op(cpp, O::ListSelection, 0, 0, 0).map(|(r, f)| (r, f[0].to_bits())), Some((0, 0)));
+    list_op(cpp, O::ListChangeSelection, 4, 1, 0);
     list_op(cpp, O::ListAppendText, c"third".as_ptr() as isize, 0, 0);
     // (the once-virtual members are the Rust list's since LLE/UI round 9: no op reaches the host)
     let seen: Vec<(u32, isize, isize, isize)> = LIST_OPS.with(|l| l.borrow().clone());
@@ -196,7 +196,7 @@ fn the_list_ops_reach_the_list_s_lines() {
     assert_eq!(direct::list_line(cpp, 2), Some(b"third".to_vec()));
     // not a list: nothing
     assert_eq!(direct::list_line(p(0x6800), 0), None);
-    assert_eq!(list_selection(p(0x6800)), None);
+    assert_eq!(direct::list_op(p(0x6800), O::ListSelection, 0, 0, 0), None);
     ee_ui::listobj::ee_ui_list_free(&list);
-    assert_eq!(list_selection(cpp), None);
+    assert_eq!(direct::list_op(cpp, O::ListSelection, 0, 0, 0), None);
 }

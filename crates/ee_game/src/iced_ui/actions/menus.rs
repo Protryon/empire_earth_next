@@ -45,6 +45,7 @@ impl MenuAction {
             MenuAction::Event(_)
                 | MenuAction::Settings(settings::Action::Event(_))
                 | MenuAction::SaveLoadEvent(_)
+                | MenuAction::ListSelect { form: save_game::FORM_SAVE_GAME, .. }
                 | MenuAction::Press(_)
                 | MenuAction::ScenarioIntroEvent(_)
                 | MenuAction::CustomCampaign(custom_campaign::Action::Event(_))

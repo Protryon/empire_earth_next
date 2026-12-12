@@ -400,6 +400,7 @@ fn a_file_list_is_its_models() {
     assert_eq!((m.list_lines(4), m.list_selection_checked(4)), (vec![b"c".to_vec()], Some(0)));
     m.list_delete(4, 0);
     assert_eq!((m.list_count(4), m.list_selection_checked(4)), (0, Some(0)));
+    assert_eq!(m.file_list(4), (Vec::new(), None));
     m.list_delete(4, 3);
     assert_eq!(m.list_count(4), 0);
 }

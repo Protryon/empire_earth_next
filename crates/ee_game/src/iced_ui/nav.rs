@@ -316,6 +316,14 @@ impl Model {
         self.lists.contains_key(&control)
     }
 
+    /// File names and the selected row for a single snapshot, without packing row numbers into a form op.
+    pub(crate) fn file_list(&self, control: u32) -> (Vec<String>, Option<usize>) {
+        let Some(list) = self.lists.get(&control) else { return Default::default() };
+        let files = list.lines.iter().map(|line| String::from_utf8_lossy(line).into_owned()).collect();
+        let selected = list.selection.map(|row| row as usize).filter(|&row| row < list.lines.len());
+        (files, selected)
+    }
+
     /// The lines of list `control`.
     pub(crate) fn list_lines(&self, control: u32) -> Vec<Vec<u8>> {
         self.lists.get(&control).map(|l| l.lines.clone()).unwrap_or_default()

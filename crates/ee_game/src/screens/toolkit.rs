@@ -34,7 +34,6 @@ use crate::screens::camera::{
     EE_SCREENS_CAM_GRAB_EDITOR, EE_SCREENS_CAM_GRAB_MAIN, EE_SCREENS_OP_CAM_GRAB_BEGIN, EE_SCREENS_OP_CAM_GRAB_END,
 };
 use crate::screens::chat::*;
-use crate::screens::custom_campaign::*;
 use crate::screens::debug_sound::EE_SCREENS_OP_DSU_SLIDER;
 use crate::screens::diplomacy::{EE_SCREENS_OP_DS_BG, EE_SCREENS_OP_DS_DISABLE};
 use crate::screens::lobby_form::*;
@@ -43,9 +42,7 @@ use crate::screens::main_game_options::{
 };
 use crate::screens::menus::*;
 use crate::screens::post_game::*;
-use crate::screens::save_load::{
-    EE_SCREENS_OP_CURRENT_FORM_IS, EE_SCREENS_OP_FORM_LIST_SELECTED, EE_SCREENS_OP_SWAP_FORM, EE_SCREENS_TEXT_FORM_EDIT,
-};
+use crate::screens::save_load::{EE_SCREENS_OP_CURRENT_FORM_IS, EE_SCREENS_OP_SWAP_FORM};
 use crate::screens::scenario_screens::{
     EE_SCREENS_OP_ADD_TRIGGER, EE_SCREENS_OP_LABEL_CLEAR, EE_SCREENS_OP_LABEL_LINE_COUNT,
     EE_SCREENS_OP_LABEL_START_LINE, EE_SCREENS_OP_REMOVE_BACKGROUND, EE_SCREENS_OP_TAB_STOP,
@@ -230,21 +227,8 @@ fn event_group(form: Cpp, op: u32, a: u32, b: u32, c: u32, d: u32) -> Option<u32
 
 // ---- the list boxes' and combo boxes' lines (the list's per-type host: `UIListBoxRust<T>::Op`)
 
-/// `kErrorOK`.
-const ERROR_OK: isize = 0;
-
 fn list_op(list: Cpp, op: EeUiOp, a: isize, b: isize, c: isize) -> isize {
     direct::list_op(list, op, a, b, c).map_or(0, |r| r.0)
-}
-
-/// `GetCurrentSelection`: its result and the selection (`None` for a control that is not a list box).
-fn list_selection(list: Cpp) -> Option<(isize, u32)> {
-    direct::list_op(list, EeUiOp::ListSelection, 0, 0, 0).map(|(r, f)| (r, f[0].to_bits()))
-}
-
-/// The virtual `ChangeSelectionIndex(index, fire, scroll)`.
-fn list_select(list: Cpp, index: u32, fire: bool, scroll: bool) {
-    list_op(list, EeUiOp::ListChangeSelection, index as isize, fire as isize, scroll as isize);
 }
 
 /// A combo box's `AppendLine`: the box dirtied, the line appended to its list, an open list reopened.
@@ -313,45 +297,11 @@ fn control_ops(form: Cpp, op: u32, a: u32, b: u32, c: u32, d: u32) -> Option<u32
     Some(r)
 }
 
-/// The list and combo ops.
-fn list_ops(form: Cpp, op: u32, a: u32, b: u32, c: u32) -> Option<u32> {
-    let r = match op {
-        EE_SCREENS_OP_LIST_CLEAR => {
-            list_op(ctl(form, a), EeUiOp::ListDeleteAll, 0, 0, 0);
-            0
-        }
-        EE_SCREENS_OP_FORM_LIST_CLEAR => {
-            list_op(ctl(form_by_id(form, a), b), EeUiOp::ListDeleteAll, 0, 0, 0);
-            0
-        }
-        EE_SCREENS_OP_FORM_LIST_COUNT => list_op(ctl(form_by_id(form, a), b), EeUiOp::ListLineCount, 0, 0, 0) as u32,
-        EE_SCREENS_OP_FORM_LIST_SELECT => {
-            list_select(ctl(form_by_id(form, a), b), c, true, false);
-            0
-        }
-        EE_SCREENS_OP_FORM_LIST_SELECTION => list_selection(ctl(form_by_id(form, a), b)).map_or(0, |s| s.1),
-        EE_SCREENS_OP_FORM_LIST_SELECTED => {
-            let target = if a != 0 { form_by_id(form, a - 1) } else { form };
-            match list_selection(ctl(target, b)) {
-                Some((ERROR_OK, s)) => s,
-                _ => 0xffff_ffff,
-            }
-        }
-        _ => return None,
-    };
-    Some(r)
-}
-
-/// A list box's line by the host's numbering.
 fn list_text(form: Cpp, which: u32, arg: u32) -> Option<Vec<u8>> {
-    let (list, line) = match which {
-        EE_SCREENS_TEXT_LIST_DATA => (ctl(form, arg >> 16), arg & 0xffff),
-        EE_SCREENS_TEXT_FORM_LIST_DATA => {
-            (ctl(form_by_id(core::ptr::null_mut(), arg >> 24), (arg >> 16) & 0xff), arg & 0xffff)
-        }
-        _ => return None,
-    };
-    Some(direct::list_line(list, line as isize).unwrap_or_default())
+    if which != EE_SCREENS_TEXT_LIST_DATA {
+        return None;
+    }
+    Some(direct::list_line(ctl(form, arg >> 16), (arg & 0xffff) as isize).unwrap_or_default())
 }
 
 fn mgr(form: Cpp) -> Cpp {
@@ -392,13 +342,14 @@ pub(crate) fn op(form: *mut c_void, entity: *mut c_void, op: u32, a: u32, b: u32
     if let Some(r) = event_group(form, op, a, b, c, d) {
         return Some(r);
     }
-    if let Some(r) = list_ops(form, op, a, b, c) {
-        return Some(r);
-    }
     if let Some(r) = control_ops(form, op, a, b, c, d) {
         return Some(r);
     }
     let r = match op {
+        EE_SCREENS_OP_LIST_CLEAR => {
+            list_op(ctl(form, a), EeUiOp::ListDeleteAll, 0, 0, 0);
+            0
+        }
         // ---- the manager's
         // ---- (a model-backed screen has no form: it is pushed on, popped from and found on the screen stack,
         // iced_ui::nav)
@@ -571,10 +522,6 @@ pub(crate) fn put_text(form: *mut c_void, which: u32, arg: u32, text: &[u8]) -> 
         EE_SCREENS_TEXT_EDIT => {
             direct::edit_call(ctl(form, arg), EeUiEditCall::SetText, p, 0);
         }
-        EE_SCREENS_TEXT_FORM_EDIT => {
-            let target = form_by_id(core::ptr::null_mut(), arg >> 16);
-            direct::edit_call(direct::control(target, (arg & 0xffff) as u32), EeUiEditCall::SetText, p, 0);
-        }
         EE_SCREENS_TEXT_LABEL => {
             direct::label_call(ctl(form, arg), EeUiLabelCall::SetText, p, 1);
         }
@@ -587,10 +534,6 @@ pub(crate) fn put_text(form: *mut c_void, which: u32, arg: u32, text: &[u8]) -> 
         }
         EE_SCREENS_TEXT_COMBO_INSERT => {
             direct::combo_call(ctl(form, arg >> 16), EeUiComboCall::InsertLine, p, (arg & 0xffff) as isize);
-        }
-        EE_SCREENS_TEXT_FORM_LIST_APPEND => {
-            let target = form_by_id(core::ptr::null_mut(), arg >> 16);
-            list_op(ctl(target, arg & 0xffff), EeUiOp::ListAppendText, p, 0, 0);
         }
         _ => return None,
     }
