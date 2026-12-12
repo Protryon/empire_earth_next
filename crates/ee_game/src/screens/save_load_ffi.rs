@@ -64,38 +64,23 @@ pub(crate) fn lines_of(names: Vec<Vec<u8>>, extension: &[u8]) -> Vec<Vec<u8>> {
     lines
 }
 
-/// The delete question of the file list of the model-backed screen whose event asks it (`DisplayQuestion`): its Yes
-/// deletes the selected file ([`delete_selected_file`]; a screen has one file list).
-pub(crate) fn ask_delete(text: &[u8]) {
-    let manager = ee_ui::direct::manager_of(core::ptr::null_mut());
-    crate::gamecpp::server_direct::error_display(
-        manager,
+/// Ask even if nothing is selected, as before. Only Yes on a valid selection carries a deletion.
+pub(crate) fn ask_delete(form: u32, control: u32, text: &[u8]) {
+    use crate::screens::dialog::request::{Answer, Request};
+    let yes = crate::iced_ui::delete_question(form, control).map(Answer::Delete);
+    crate::screens::dialog_inputs_ffi::show(
+        ee_ui::direct::manager_of(core::ptr::null_mut()),
         crate::screens::dialog::EE_SCREENS_DIALOG_QUESTION,
-        text,
-        core::ptr::null_mut(),
-        Some(delete_answered),
-        None,
+        Request::new(text.to_vec(), [yes, None]),
         false,
     );
 }
 
-/// The delete question's Yes.
-extern "C" fn delete_answered(_data: *mut core::ffi::c_void) {
-    delete_selected_file();
-}
-
-/// `UIFileListBox::DeleteSelectedFile` on the file list of the model-backed screen whose question it was (the screen
-/// pushed last): the selected line's file (the line and the list's extension, in its folder) deleted and its line
-/// removed; nothing without a selection or when the file is not deleted.
-fn delete_selected_file() {
-    let Some(form) = crate::iced_ui::nav_event_form() else { return };
-    let Some((control, line, file)) = crate::iced_ui::with_nav_model(form, |m| m.selected_file()).flatten() else {
-        return;
-    };
-    let path = [startup_directory(), &file].concat();
-    if crate::screens::startup_files::native(&path).is_some_and(|p| std::fs::remove_file(p).is_ok()) {
-        crate::iced_ui::with_nav_model(form, |m| m.list_delete(control, line));
-    }
+pub(crate) fn delete_answered(target: crate::iced_ui::nav::DeleteFile) {
+    crate::iced_ui::confirm_delete(target, |file| {
+        let path = [startup_directory(), file].concat();
+        crate::screens::startup_files::native(&path).is_some_and(|p| std::fs::remove_file(p).is_ok())
+    });
 }
 
 impl SaveLoadHost for Form {

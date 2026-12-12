@@ -3,8 +3,9 @@
 //! edit box) and, when it opens, where its controls go for that kind, scaled from a 1024x768 design. Over a host
 //! ([`DialogHost`]) whose calls are each one toolkit call on the box's controls (`ee_screenscpp_dialog`,
 //! `User Interface Thread/EEUIFError.cpp`), and the box's construction ([`construct`]: its controls' order, sizes,
-//! colours and layout); the C++ keeps the form, the `new` of each control, the buttons' drawing and the posted
-//! callback on close.
+//! colours and layout). Each shell owns a [`request::Request`] until close and posts the selected answer.
+
+pub(crate) mod request;
 
 /// The kinds (and the modes `Open` lays out): OK (shown or not), Yes/No, Yes/No/Cancel, a text or password with
 /// OK, Cancel only.

@@ -14,6 +14,7 @@
 //! events' push and pop, [`crate::iced_ui::nav_push`]) and read by its pump and the fixture's poll.
 
 use std::collections::{BTreeMap, BTreeSet};
+use std::sync::{Arc, Weak};
 
 use super::{
     ScreenId, FORM_CAMPAIGN, FORM_CAMPAIGN_EDITOR, FORM_CAMPAIGN_SCENARIO, FORM_CHAT_INPUT, FORM_CHAT_LOG,
@@ -27,6 +28,8 @@ use super::{
 /// model.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct NavEntry {
+    // A question can refer to this push without keeping the screen alive.
+    instance: Arc<()>,
     pub(crate) screen: ScreenId,
     pub(crate) under: Vec<u32>,
     pub(crate) model: Model,
@@ -230,16 +233,6 @@ impl Model {
     pub(crate) fn fill_files(&mut self, control: u32, lines: Vec<Vec<u8>>, source: FileSource) {
         self.lists.insert(control, ListModel { lines, selection: None });
         self.files.insert(control, source);
-    }
-
-    /// The selected line of the screen's file list: its control, its line and its file (the folder, the line and the
-    /// extension), if it has one.
-    pub(crate) fn selected_file(&self) -> Option<(u32, u32, Vec<u8>)> {
-        self.files.iter().find_map(|(&control, source)| {
-            let line = self.list_selection_checked(control)?;
-            let name = self.lists.get(&control)?.lines.get(line as usize)?;
-            Some((control, line, [&source.directory[..], name, &source.extension].concat()))
-        })
     }
 
     /// The first line of list `control` equal to `line` (`FindString`).
@@ -569,6 +562,22 @@ impl ScreenRequest {
     }
 }
 
+/// The subject of one delete question. The same form can be pushed twice, and the list can be
+/// re-sorted or selected again before the UI thread receives the answer.
+#[derive(Debug)]
+pub(crate) struct DeleteFile {
+    instance: Weak<()>,
+    control: u32,
+    source: FileSource,
+    name: Vec<u8>,
+}
+
+impl DeleteFile {
+    pub(crate) fn path(&self) -> Vec<u8> {
+        [&self.source.directory[..], &self.name, &self.source.extension].concat()
+    }
+}
+
 /// The model-backed screens up or covered, in push order, and the open events set on their forms.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub(crate) struct Nav {
@@ -670,7 +679,12 @@ impl Nav {
     /// `screen` pushed over the toolkit's stack `toolkit` (and over the screens up on it).
     pub(crate) fn push(&mut self, screen: ScreenId, toolkit: &[u32]) {
         self.prune(toolkit);
-        self.entries.push(NavEntry { screen, under: toolkit.to_vec(), model: Model::default() });
+        self.entries.push(NavEntry {
+            instance: Arc::new(()),
+            screen,
+            under: toolkit.to_vec(),
+            model: Model::default(),
+        });
     }
 
     /// The screens up over `toolkit`, bottom first (none while a toolkit form covers them).
@@ -722,6 +736,33 @@ impl Nav {
     /// controls' events).
     pub(crate) fn last_form(&self) -> Option<u32> {
         self.entries.last().and_then(|e| e.screen.toolkit_form())
+    }
+
+    /// Capture only the named list of the screen whose event is asking the question.
+    pub(crate) fn delete_question(&self, form: u32, control: u32) -> Option<DeleteFile> {
+        let entry = self.entries.iter().rev().find(|e| e.screen.toolkit_form() == Some(form))?;
+        let model = &entry.model;
+        let source = model.files.get(&control)?.clone();
+        let line = model.list_selection_checked(control)?;
+        let name = model.lists.get(&control)?.lines.get(line as usize)?.clone();
+        Some(DeleteFile { instance: Arc::downgrade(&entry.instance), control, source, name })
+    }
+
+    /// Check the original list before touching disk. Find the row again after a successful deletion.
+    pub(crate) fn delete_row(&mut self, target: &DeleteFile) -> Option<(&mut Model, u32)> {
+        let instance = target.instance.upgrade()?;
+        let model = &mut self.entries.iter_mut().find(|e| Arc::ptr_eq(&e.instance, &instance))?.model;
+        if model.files.get(&target.control) != Some(&target.source) {
+            return None;
+        }
+        let line = model.list_find(target.control, &target.name)?;
+        Some((model, line))
+    }
+
+    pub(crate) fn file_deleted(&mut self, target: DeleteFile) {
+        if let Some((model, line)) = self.delete_row(&target) {
+            model.list_delete(target.control, line);
+        }
     }
 
     /// The model of the screen of form `form` pushed last (the logic names its form's controls by the form's id).

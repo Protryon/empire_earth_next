@@ -1227,10 +1227,6 @@ pub(crate) fn upb_label_dirty_rect(button: usize, label: usize) {
         &mut v,
     );
 }
-/// The label's `SetAlignment(alignment)`.
-pub(crate) fn dlg_message_align(label: usize, alignment: u32) {
-    direct::label_call(ui(label), L::SetAlignment, alignment as u32 as isize, 0);
-}
 /// `SBBAR(call, ctl)->mBar->SetRange(0, (unsigned long)(long)value)`.
 pub(crate) fn sb_bar_range(call: usize, c: i64, value: i64) {
     let bar = sba_bar(crate::screens::uit_direct::box_control(call, c));
@@ -1289,10 +1285,6 @@ pub(crate) fn sci_button_blinking(button: usize, blinking: bool) {
 /// `static_cast<UIControl*>(button)` (UIControl is UIButton's only base: the same pointer).
 pub(crate) fn um_button_control(button: usize) -> usize {
     button
-}
-/// The edit box's `GetText(0)` (its line's characters).
-pub(crate) fn dlg_edit_text(edit: usize) -> usize {
-    direct::edit_call(ui(edit), ee_ui::editobj::EeUiEditCall::Line, 0, 0).unwrap_or(0) as usize
 }
 /// `EEShimOutC(out, (const char*)static_cast<UILBString*>(control)->GetData(index))`.
 pub(crate) fn sh_list_data(c: usize, index: i64, o: crate::screens::game_cpp::EeScreensShimOut) {

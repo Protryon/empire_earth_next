@@ -120,22 +120,22 @@ pub(crate) fn sbt_game_clock() -> f32 {
     unsafe { (*r).mGameClock }
 }
 
-/// A message box's callback data (`EEUIFErrorCallbackData`, ee/EEUIManager.h): the callback and its form.
-struct ErrorCallbackData {
-    callback: Option<unsafe extern "C" fn(form: *mut c_void)>,
-    data: *mut c_void,
-}
+use crate::screens::dialog::request::Answer;
+
 pub(crate) fn uim_error_has_callback(data: usize) -> bool {
-    // SAFETY: the live callback data
-    unsafe { (*(data as *const ErrorCallbackData)).callback.is_some() }
+    // SAFETY: the live boxed answer from the dialog shell.
+    unsafe { (*(data as *const Option<Answer>)).is_some() }
 }
-/// `data->mCallback(data->mData)`.
+
 pub(crate) fn uim_error_callback(data: usize) {
-    // SAFETY: the live callback data; the callback takes its form
+    // SAFETY: the close message exclusively owns this box. The original callers supply their
+    // callback's argument. A password prompt supplies the owned line until its callback returns.
     unsafe {
-        let d = &*(data as *const ErrorCallbackData);
-        if let Some(f) = d.callback {
-            f(d.data)
+        match (*(data as *mut Option<Answer>)).take() {
+            Some(Answer::Call(callback, argument)) => callback(argument),
+            Some(Answer::Edit(callback, mut text)) => callback(text.as_mut_ptr().cast()),
+            Some(Answer::Delete(target)) => crate::screens::save_load_ffi::delete_answered(target),
+            None => {}
         }
     }
 }

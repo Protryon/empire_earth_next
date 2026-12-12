@@ -47722,3 +47722,13 @@ The text and label items own their bytes through replay. Passing a borrowed slic
 the temporary allocation and the unbounded C string read. Preserve the old first-NUL boundary on replay because
 a Rust string or byte vector can contain a zero followed by padding. The table can point directly at the bar
 and placement-line recorders when it keeps the draw list's slot, optional values and line slice intact.
+
+## P3-1 modal answers and delete confirmation (2026-12-12)
+
+A form id can identify multiple stacked boxes or a reopened save screen. Keep the callback routes on each
+box and send only the pressed answer through 0x417. All Display callers passed a null close target, including
+Cancel in slot 3. Posting 0x419 with that target pops one box and leaves the underlying question intact.
+
+Capture the save screen instance, list control, source and filename when asking. On Yes, check that the
+original list still contains the file before touching disk. Release the mailbox for I/O and look up the row
+again by name after success. The selected row and even the top screen can change before the answer runs.

@@ -1841,3 +1841,14 @@ Decided by the owner on 2026-12-10 (recorded by `p3-0`). They override the secti
     `build/rust_oracle/p3-linux-before` and `build/rust_oracle/p3-linux-integrated`.
   - For the full game tests on this checkout, run `python3 -I tools/fetch_posix.py fonts-cjk` as well.
     The font audit reads toolchain/fonts-cjk. The regular media download alone left that directory absent.
+
+- 2026-12-12, P3-1 step 8 (p3-modal-linux, partial). Each dialog now owns its message and callback routes.
+  The close post takes the chosen answer once, including owned password bytes or the exact delete target.
+  The toolkit still supplies the form, controls and layout. Moving those to the model remains open.
+  - 88 focused tests passed and the unsafe ratchet passed against 0a5c1fa0b. Linux debug test_profile at
+    1024x768 passed the four forced dialog modes. Against frozen B at tolerance 8 each capture differed by
+    2558 pixels confined to x 0 through 139, outside the dialogs. This was a focused comparison.
+  - With two scratch saves, Cancel on a second box popped only that box and restored the delete question.
+    No kept both files. Yes on a fresh question removed only selected B and left row A. The debug build
+    again logged a thread-local access panic during shutdown after the checks. Release and Windows gates
+    remain open.

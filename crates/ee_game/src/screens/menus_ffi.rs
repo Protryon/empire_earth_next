@@ -578,7 +578,7 @@ impl Form {
             match which {
                 EE_SCREENS_TEXT_LABEL => return control_call(form, arg, ControlCall::SetLabel(text)).value(),
                 EE_SCREENS_TEXT_QUESTION_DELETE => {
-                    crate::screens::save_load_ffi::ask_delete(text);
+                    crate::screens::save_load_ffi::ask_delete(form, arg, text);
                     return 0;
                 }
                 _ => {}

@@ -51,8 +51,8 @@ mod imp {
     };
     use ee_won_net::ipobj::ee_won_ipaddr_free;
 
+    use crate::gamecpp::server_direct::error_display;
     use crate::screens::dialog::{EE_SCREENS_DIALOG_MESSAGE, EE_SCREENS_DIALOG_PASSWORD};
-    use crate::screens::dialog_inputs_ffi::ee_screens_dialog_show;
     use crate::screens::hud_direct;
     use crate::screens::single_player_ffi::ee_screens_valid_name;
 
@@ -140,7 +140,7 @@ mod imp {
         0
     }
 
-    unsafe extern "C" fn on_game_password(password: *const c_char) {
+    unsafe extern "C" fn on_game_password(password: *mut c_void) {
         ee_won_front_call(EeWonFrontCall::AgOnGamePassword, null_mut(), password as isize);
     }
 
@@ -385,41 +385,19 @@ mod imp {
                 0
             }
             Op::DisplayMessage => {
-                let mut w = EeUWideStringObj::from_bytes(&c_bytes(a));
-                // SAFETY: live manager and temporary string
-                {
-                    ee_screens_dialog_show(
-                        manager(),
-                        EE_SCREENS_DIALOG_MESSAGE,
-                        core::ptr::from_ref(&w).cast::<c_void>(),
-                        1,
-                        null_mut(),
-                        null(),
-                        null(),
-                        null_mut(),
-                        true,
-                    );
-                    w.free();
-                }
+                error_display(manager(), EE_SCREENS_DIALOG_MESSAGE, &c_bytes(a), null_mut(), None, None, true);
                 0
             }
             Op::DisplayPasswordPrompt => {
-                let mut w = EeUWideStringObj::from_bytes(&c_bytes(a));
-                // SAFETY: live manager and temporary string
-                {
-                    ee_screens_dialog_show(
-                        manager(),
-                        EE_SCREENS_DIALOG_PASSWORD,
-                        core::ptr::from_ref(&w).cast::<c_void>(),
-                        1,
-                        null_mut(),
-                        on_game_password as *const c_void,
-                        null(),
-                        null_mut(),
-                        true,
-                    );
-                    w.free();
-                }
+                error_display(
+                    manager(),
+                    EE_SCREENS_DIALOG_PASSWORD,
+                    &c_bytes(a),
+                    null_mut(),
+                    Some(on_game_password),
+                    None,
+                    true,
+                );
                 0
             }
             Op::ResString => sink_bytes(hud_direct::resource_string(a as i32 as i64).unwrap_or(b""), c),
