@@ -78,6 +78,7 @@ pub const EE_SCREENS_SEEX_POST_EVENT: u32 = 3;
 pub const EE_SCREENS_SEEX_NEW_QUICK_SAVE: u32 = 4;
 
 const TABSX_IDS_SAVE_SCENARIO_BEFORE_EXITING: i32 = 10014;
+#[cfg(not(test))]
 const TABSX_SCREEN_TRIGGER: u32 = 0;
 #[cfg(not(test))]
 const TABSX_SCREEN_CONDITION: u32 = 1;
@@ -442,7 +443,7 @@ pub(crate) fn select_area_mode(form: usize, mode: crate::screens::editor_area::A
 }
 
 /// Compose operations on the live editor form.
-pub fn se(x: &mut Sefmx, y: &mut Sefmx, form: usize, op: u32, a: u32, b: u32) -> Option<u32> {
+pub fn se(x: &mut Sefmx, y: &mut Sefmx, form: usize, op: u32, a: u32) -> Option<u32> {
     use crate::screens::editor_calls::*;
     use crate::screens::editor_form::*;
     use crate::screens::scenario_editor::*;
@@ -453,7 +454,6 @@ pub fn se(x: &mut Sefmx, y: &mut Sefmx, form: usize, op: u32, a: u32, b: u32) ->
         match op {
             EE_SCREENS_SE_OP_TAB => {
                 let what = match a {
-                    EE_SCREENS_SE_TAB_SHOW => EE_SCREENS_SETS_SHOW_TAB,
                     EE_SCREENS_SE_TAB_SELECT_ENTRY => EE_SCREENS_SETS_SELECT_ENTRY,
                     EE_SCREENS_SE_TAB_NEW_ENTRY => EE_SCREENS_SETS_NEW_ENTRY,
                     EE_SCREENS_SE_TAB_DUPLICATE_ENTRY => EE_SCREENS_SETS_DUPLICATE_ENTRY,
@@ -463,8 +463,7 @@ pub fn se(x: &mut Sefmx, y: &mut Sefmx, form: usize, op: u32, a: u32, b: u32) ->
                     EE_SCREENS_SE_TAB_ALPHA_SORT => EE_SCREENS_SETS_ALPHA_SORT,
                     _ => EE_SCREENS_SETS_SELECT_NAME,
                 };
-                let arg = if a == EE_SCREENS_SE_TAB_SHOW { b } else { 0 };
-                sets_call(triggers(x), what, arg);
+                sets_call(triggers(x), what, 0);
                 0
             }
             EE_SCREENS_SE_OP_TOGGLE_DEBUG_IDS => {
@@ -524,18 +523,6 @@ pub fn se(x: &mut Sefmx, y: &mut Sefmx, form: usize, op: u32, a: u32, b: u32) ->
             }
             EE_SCREENS_SE_OP_EFFECT_ACTION => {
                 sub(x, TABSX_SCREEN_EFFECT, crate::screens::editor_subscreens::EE_SCREENS_SESC_CHANGE_ACTION, 0, 0);
-                0
-            }
-            EE_SCREENS_SE_OP_TRIGGER_OPERATOR => {
-                sub(x, TABSX_SCREEN_TRIGGER, crate::screens::editor_trigger::EE_SCREENS_SETR_CHANGE_OPERATOR, a, 0);
-                0
-            }
-            EE_SCREENS_SE_OP_TRIGGER_STEP => {
-                sub(x, TABSX_SCREEN_TRIGGER, crate::screens::editor_trigger::EE_SCREENS_SETR_STEP, a.min(3), 0);
-                0
-            }
-            EE_SCREENS_SE_OP_TRIGGER_REMOVE => {
-                sub(x, TABSX_SCREEN_TRIGGER, crate::screens::editor_trigger::EE_SCREENS_SETR_REMOVE_ENTRY, a, 0);
                 0
             }
             EE_SCREENS_SE_OP_UNIT_RESELECT => {

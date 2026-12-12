@@ -289,9 +289,11 @@ pub(crate) fn dispatch_scenario_editor_action(form: Cpp, action: scenario_editor
         scenario_editor::Action::SelectElevationTool(tool) => {
             crate::screens::editor_form_ffi::update_model(form as usize, |m| m.elevation.select(tool));
         }
+        scenario_editor::Action::ShowTriggerTab(page) => {
+            crate::screens::editor_tabsx::show_trigger_tab(form as usize, page.tab_control_id());
+        }
         scenario_editor::Action::ScenarioEvent(event) => {
-            let mut host = crate::screens::menus_ffi::Form(form, std::ptr::null_mut());
-            crate::screens::scenario_editor_ffi::dispatch(&mut host, event);
+            crate::screens::scenario_editor_ffi::dispatch(form as usize, event);
         }
         scenario_editor::Action::ChooseEntry(row) => {
             crate::screens::editor_tabsx::choose_trigger_entry(form as usize, row)
@@ -616,9 +618,11 @@ pub(crate) fn dispatch_editor_subscreens_action(form: Cpp, action: editor_subscr
         editor_subscreens::Action::SetAreaMode(mode) => {
             crate::screens::editor_tabsx::select_area_mode(form as usize, mode);
         }
+        editor_subscreens::Action::ShowTriggerTab(page) => {
+            crate::screens::editor_tabsx::show_trigger_tab(form as usize, page.tab_control_id());
+        }
         editor_subscreens::Action::ScenarioEvent(event) => {
-            let mut host = crate::screens::menus_ffi::Form(form, std::ptr::null_mut());
-            crate::screens::scenario_editor_ffi::dispatch(&mut host, event);
+            crate::screens::scenario_editor_ffi::dispatch(form as usize, event);
         }
         editor_subscreens::Action::TriggerControl(control) if editor_subscreens::CTL_OPT_CHECKS.contains(&control) => {
             crate::screens::editor_form_ffi::update_model(form as usize, |model| {
@@ -921,8 +925,7 @@ pub(crate) fn dispatch_editor_triggers_action(form: Cpp, action: editor_triggers
             crate::screens::editor_tabsx::select_area_mode(form as usize, mode);
         }
         editor_triggers::Action::ScenarioEvent(event) => {
-            let mut host = crate::screens::menus_ffi::Form(form, std::ptr::null_mut());
-            crate::screens::scenario_editor_ffi::dispatch(&mut host, event);
+            crate::screens::scenario_editor_ffi::dispatch(form as usize, event);
         }
         editor_triggers::Action::ChooseEffectRadio(index) => {
             crate::screens::editor_tabsx::choose_effect_radio(form as usize, index);
@@ -958,26 +961,15 @@ pub(crate) fn dispatch_editor_triggers_action(form: Cpp, action: editor_triggers
                 crate::screens::editor_form_ffi::update_effect_slider(form as usize, index as usize, |s| s.page(x, y));
             }
         }
-        editor_triggers::Action::SetEditText { control, text, commit_event } => {
-            use crate::screens::menus::MenuHost;
-            let ctl = if matches!(control, editor_triggers::CTL_NAME_EDIT | editor_triggers::CTL_TEXT_EDIT) {
-                crate::screens::editor_form_ffi::set_trigger_text(
-                    control == editor_triggers::CTL_TEXT_EDIT,
-                    text.as_bytes(),
-                );
-                std::ptr::null_mut()
-            } else {
-                let ctl = direct::form_control_by_id(form, control);
-                if let Some(idx) = direct::with_fields(ctl, |f| f.mIndex) {
-                    let mut host = crate::screens::menus_ffi::Form(form, std::ptr::null_mut());
-                    host.set_edit_text(idx, text.as_bytes());
-                }
-                ctl
-            };
-            if let Some(ev) = commit_event {
-                let mut ev_host = crate::screens::menus_ffi::Form(form, ctl);
-                crate::screens::scenario_editor_ffi::dispatch(&mut ev_host, ev);
-            }
+        editor_triggers::Action::SetTriggerName(text) => {
+            crate::screens::editor_form_ffi::set_trigger_text(false, text.as_bytes());
+            crate::screens::scenario_editor_ffi::dispatch(
+                form as usize,
+                crate::screens::scenario_editor::EE_SCREENS_SE_SELECT_NAME,
+            );
+        }
+        editor_triggers::Action::SetTriggerDescription(text) => {
+            crate::screens::editor_form_ffi::set_trigger_text(true, text.as_bytes());
         }
     }
 }

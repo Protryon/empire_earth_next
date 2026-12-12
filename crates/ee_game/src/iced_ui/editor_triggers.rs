@@ -1997,20 +1997,13 @@ pub enum Action {
     CycleObjectFilter(ObjectFilter),
     CommitObjectCounts,
     SetAreaMode(AreaMode),
-    /// Dispatch a scenario editor screen event with a null entity (`scenario_editor_ffi::dispatch`).
     ScenarioEvent(u32),
-    /// Dispatch a scenario editor screen event with `control` as the event's entity (`EE_SCREENS_SE_OP_ENTITY_ID`).
     ChooseEffectRadio(usize),
     SetObjectCategory(ObjectCategory, usize),
     SetEffectTarget(usize, usize),
-    /// Trigger a toolkit control's `ButtonUp` on the live `EEUIFScenarioEditor` form.
     TriggerControl(u32),
-    /// Write text into an edit box and optionally fire a commit event (e.g. `EE_SCREENS_SE_SELECT_NAME`).
-    SetEditText {
-        control: u32,
-        text: String,
-        commit_event: Option<u32>,
-    },
+    SetTriggerName(String),
+    SetTriggerDescription(String),
     MoveMilitaryObject {
         side: usize,
         line: usize,
@@ -2567,54 +2560,52 @@ impl EditorTriggersScreen {
                 *top = (*top).clamp((row + 1).saturating_sub(visible.max(1)), row);
                 Vec::new()
             }
-            Message::EditText { control, text } => {
-                let commit_event = match control {
-                    CTL_NAME_EDIT => {
-                        self.snapshot.entry_name = text.clone();
-                        Some(EE_SCREENS_SE_SELECT_NAME)
-                    }
-                    CTL_TEXT_EDIT => {
-                        self.snapshot.entry_description = text.clone();
-                        None
-                    }
-                    _ => match self.snapshot.detail_controls.iter_mut().find(|d| d.id == control) {
-                        Some(dc) if dc.kind == DetailControlKind::Edit => {
-                            if let Some(field) = EffectText::from_id(control) {
-                                dc.text = field.edit(&text).to_owned();
-                                return vec![Action::SetEffectText(field, dc.text.clone())];
-                            }
-                            if control == CTL_EFFECT_NUM_EDIT {
-                                dc.text = crate::screens::editor_tscreen::TriggerDraft::number_text(&text);
-                                return vec![Action::SetEffectAmount(dc.text.clone())];
-                            }
-                            if matches!(control, CTL_CONDITION_NUM_EDIT | CTL_CONDITION_NUM_EDIT_1) {
-                                let index = (control - CTL_CONDITION_NUM_EDIT) as usize;
-                                dc.text = crate::screens::editor_tscreen::TriggerDraft::number_text(&text);
-                                return vec![Action::SetConditionNumber(index, dc.text.clone())];
-                            }
-                            if control == CTL_CONDITION_CHAT_EDIT {
-                                let line = crate::screens::editor_tscreen::TriggerDraft::chat_line(text.as_bytes());
-                                dc.text = String::from_utf8_lossy(line).into_owned();
-                                return vec![Action::SetConditionChat(dc.text.clone())];
-                            }
-                            if let Some(field) = object_number(control) {
-                                dc.text = crate::screens::editor_object::numeric_edit(&text).to_string();
-                                return vec![Action::SetObjectNumber(field, dc.text.clone())];
-                            }
-                            dc.text = text.clone();
-                            if let Some(slot) = CTL_TRIGGER_EFF_DELAY.iter().position(|&id| id == control) {
-                                return vec![Action::EditClause(ClauseEdit::Delay(slot, text))];
-                            }
-                            if control == CTL_TRIGGER_DURATION {
-                                return vec![Action::SetTriggerDuration(text)];
-                            }
-                            None
+            Message::EditText { control, text } => match control {
+                CTL_NAME_EDIT => {
+                    self.snapshot.entry_name = text.clone();
+                    vec![Action::SetTriggerName(text)]
+                }
+                CTL_TEXT_EDIT => {
+                    self.snapshot.entry_description = text.clone();
+                    vec![Action::SetTriggerDescription(text)]
+                }
+                _ => match self.snapshot.detail_controls.iter_mut().find(|d| d.id == control) {
+                    Some(dc) if dc.kind == DetailControlKind::Edit => {
+                        if let Some(field) = EffectText::from_id(control) {
+                            dc.text = field.edit(&text).to_owned();
+                            return vec![Action::SetEffectText(field, dc.text.clone())];
                         }
-                        _ => return Vec::new(),
-                    },
-                };
-                vec![Action::SetEditText { control, text, commit_event }]
-            }
+                        if control == CTL_EFFECT_NUM_EDIT {
+                            dc.text = crate::screens::editor_tscreen::TriggerDraft::number_text(&text);
+                            return vec![Action::SetEffectAmount(dc.text.clone())];
+                        }
+                        if matches!(control, CTL_CONDITION_NUM_EDIT | CTL_CONDITION_NUM_EDIT_1) {
+                            let index = (control - CTL_CONDITION_NUM_EDIT) as usize;
+                            dc.text = crate::screens::editor_tscreen::TriggerDraft::number_text(&text);
+                            return vec![Action::SetConditionNumber(index, dc.text.clone())];
+                        }
+                        if control == CTL_CONDITION_CHAT_EDIT {
+                            let line = crate::screens::editor_tscreen::TriggerDraft::chat_line(text.as_bytes());
+                            dc.text = String::from_utf8_lossy(line).into_owned();
+                            return vec![Action::SetConditionChat(dc.text.clone())];
+                        }
+                        if let Some(field) = object_number(control) {
+                            dc.text = crate::screens::editor_object::numeric_edit(&text).to_string();
+                            return vec![Action::SetObjectNumber(field, dc.text.clone())];
+                        }
+                        if let Some(slot) = CTL_TRIGGER_EFF_DELAY.iter().position(|&id| id == control) {
+                            dc.text = text.clone();
+                            return vec![Action::EditClause(ClauseEdit::Delay(slot, text))];
+                        }
+                        if control == CTL_TRIGGER_DURATION {
+                            dc.text = text.clone();
+                            return vec![Action::SetTriggerDuration(text)];
+                        }
+                        Vec::new()
+                    }
+                    _ => Vec::new(),
+                },
+            },
             Message::Toolbar(act) => match scenario_editor::toolbar_call(act) {
                 scenario_editor::ToolbarCall::Event(ev) => vec![Action::ScenarioEvent(ev)],
                 scenario_editor::ToolbarCall::Control(c) => vec![Action::TriggerControl(c)],
@@ -2663,15 +2654,11 @@ impl EditorTriggersScreen {
         match (self.snapshot.active_sub, &change) {
             (TriggerSubScreen::Triggers, PropertyChange::Text(1, text)) => {
                 self.snapshot.entry_name = text.clone();
-                vec![Action::SetEditText {
-                    control: CTL_NAME_EDIT,
-                    text: text.clone(),
-                    commit_event: Some(EE_SCREENS_SE_SELECT_NAME),
-                }]
+                vec![Action::SetTriggerName(text.clone())]
             }
             (TriggerSubScreen::Triggers, PropertyChange::Text(2, text)) => {
                 self.snapshot.entry_description = text.clone();
-                vec![Action::SetEditText { control: CTL_TEXT_EDIT, text: text.clone(), commit_event: None }]
+                vec![Action::SetTriggerDescription(text.clone())]
             }
             (TriggerSubScreen::Triggers, PropertyChange::Toggle(id, value)) => {
                 let flag = match id {
