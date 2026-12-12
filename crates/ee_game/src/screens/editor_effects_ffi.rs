@@ -46,8 +46,8 @@ fn fx(
 }
 
 /// The effect types' events (`EESEERust`, made by `EE_SCREENS_SEET_EV_OBJECTS` with these types and the controls):
-/// 0 the military group's object moved in (`a` 1) or out (`a` 0) of the group (`b`: the list's line), 1 the
-/// dialogue's camera scroll speed shown, 2 the AI attribute's ranges shown (`b`: the attribute combo box's line).
+/// 0 the military group's object moved in (`a` 1) or out (`a` 0) of the group (`b`: the list's line),
+/// 2 the AI attribute's ranges shown (`b`: the attribute combo box's line).
 ///
 /// # Safety
 /// `types` are an effect screen's types (`ee_screens_sefx_new`; or NULL); `controls` are its controls.
@@ -66,7 +66,6 @@ pub unsafe fn ee_screens_seet_event(
     let mut c = fx(&mut h, t.model.clone(), types, controls);
     match what {
         0 => t.ai.move_object(&mut c, a != 0, b),
-        1 => crate::screens::editor_effects_more::show_camera_scroll_speed(&mut c),
         2 => t.ai.show_ranges(&mut c, b),
         _ => {}
     }

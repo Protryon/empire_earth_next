@@ -201,14 +201,10 @@ pub fn compose(x: &mut Sepx, op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [
 /// `SeplFont(i0)->GetHeight()`.
 pub const EE_SCREENS_SEPX_FONT_HEIGHT: u32 = 120;
 /// The controls by kind (their handle answered), each with the record's font, text, numbers and the rectangle f:
-/// a label, a combo box, a check box, a slider, the unit
-/// types radio, the tech list, a radio, the
-/// trigger screens' combo boxes (a shell of kind i0, the scenario's with its
-/// arguments, the plain one), a text button, the unit lists (plain, effect, object, the unit tab's).
+/// a label, combo boxes, a check box, a radio, a text button and the effect list.
 pub const EE_SCREENS_SEPX_MAKE_LABEL: u32 = 121;
 pub const EE_SCREENS_SEPX_MAKE_COMBO: u32 = 123;
 pub const EE_SCREENS_SEPX_MAKE_CHECK: u32 = 126;
-pub const EE_SCREENS_SEPX_MAKE_SLIDER: u32 = 127;
 pub const EE_SCREENS_SEPX_MAKE_RADIO: u32 = 135;
 pub const EE_SCREENS_SEPX_MAKE_SHELL_COMBO: u32 = 138;
 pub const EE_SCREENS_SEPX_MAKE_SCENARIO_COMBO: u32 = 140;
@@ -218,8 +214,8 @@ pub const EE_SCREENS_SEPX_MAKE_LIST_EFFECT: u32 = 145;
 /// The made control p2: `SetAlignment(i0)`, `SetBgOpacity(f0)`, its text label's `SetBgOpacity(f0)` (a radio),
 /// `SeplColor(its GEText, i0)` by class (a label, a combo box, a list, a button, a check box's, a
 /// radio's, a tri-state's label), a combo box's `SetTextBoxBgOpacity(f0)`,
-/// `SetListBoxSelectedBgColor(blue)`, `SetCurrentSelection(i0)`, `SetListBoxAlwaysDirty(true)`, a slider's
-/// `SetPageSize(i0)`, `SetRange(i0, i1)`, `SetCurrentRangeValue(i0)`, a list's `SetScrollBarBgOpacity(f0)`, its selected
+/// `SetListBoxSelectedBgColor(blue)`, `SetCurrentSelection(i0)`, `SetListBoxAlwaysDirty(true)`, a list's
+/// `SetScrollBarBgOpacity(f0)`, its selected
 /// background blue, a button's `SetText(the record's text, its font)`, `SetDisplayMode(hidden)`, the form's
 /// `AddControl(it, i0)`.
 pub const EE_SCREENS_SEPX_ALIGN: u32 = 150;
@@ -235,9 +231,6 @@ pub const EE_SCREENS_SEPX_COMBO_TEXT_BG: u32 = 162;
 pub const EE_SCREENS_SEPX_COMBO_SELECT_BLUE: u32 = 163;
 pub const EE_SCREENS_SEPX_COMBO_SELECT: u32 = 164;
 pub const EE_SCREENS_SEPX_COMBO_ALWAYS_DIRTY: u32 = 165;
-pub const EE_SCREENS_SEPX_SLIDER_PAGE: u32 = 166;
-pub const EE_SCREENS_SEPX_SLIDER_RANGE: u32 = 167;
-pub const EE_SCREENS_SEPX_SLIDER_VALUE: u32 = 168;
 pub const EE_SCREENS_SEPX_LIST_SCROLL_BG: u32 = 169;
 pub const EE_SCREENS_SEPX_LIST_SELECT_BLUE: u32 = 170;
 pub const EE_SCREENS_SEPX_BUTTON_TEXT: u32 = 171;
@@ -251,9 +244,7 @@ pub const EE_SCREENS_SEPX_ADD_CONTROL: u32 = 173;
 /// p1 points to a live record, p0 to the out pointer.
 unsafe fn make(x: &mut Sepx, p: [usize; 3]) -> i32 {
     use crate::screens::editor_area::{EE_SCREENS_SEPL_FG_RED, EE_SCREENS_SEPL_NO_SELECT_COLOR};
-    use crate::screens::editor_controls::{
-        EE_SCREENS_SEPL_COMBO_EFFECT, EE_SCREENS_SEPL_LIST_EFFECT, EE_SCREENS_SEPL_NO_RANGE,
-    };
+    use crate::screens::editor_controls::{EE_SCREENS_SEPL_COMBO_EFFECT, EE_SCREENS_SEPL_LIST_EFFECT};
     use crate::screens::editor_elevation::EE_SCREENS_SEPL_LABEL_BG;
     use crate::screens::editor_map::EE_SCREENS_SEPL_FG_WHITE;
     use crate::screens::editor_object::EE_SCREENS_SEPL_COMBO_SCENARIO;
@@ -323,29 +314,6 @@ unsafe fn make(x: &mut Sepx, p: [usize; 3]) -> i32 {
             }
             if fg {
                 set(x, h, EE_SCREENS_SEPX_COLOR_CHECK, [yellow, 0, 0, 0], 0.0);
-            }
-            h
-        }
-        EE_SCREENS_SEPL_SLIDER => {
-            let h = made(x, EE_SCREENS_SEPX_MAKE_SLIDER, rect, [0; 4]);
-            if c.bg >= 0.0 {
-                set(x, h, EE_SCREENS_SEPX_BG, [0; 4], c.bg);
-            }
-            let page = |x: &mut Sepx| set(x, h, EE_SCREENS_SEPX_SLIDER_PAGE, [c.extra[2], 0, 0, 0], 0.0);
-            let range = |x: &mut Sepx| set(x, h, EE_SCREENS_SEPX_SLIDER_RANGE, [c.extra[0], c.extra[1], 0, 0], 0.0);
-            if c.flags & EE_SCREENS_SEPL_NO_RANGE != 0 {
-                if c.extra[2] != 0 {
-                    page(x);
-                }
-            } else if c.flags & EE_SCREENS_SEPL_RANGE_FIRST != 0 {
-                range(x);
-                page(x);
-            } else {
-                page(x);
-                range(x);
-            }
-            if c.extra[3] != i32::MIN && c.flags & EE_SCREENS_SEPL_NO_RANGE == 0 {
-                set(x, h, EE_SCREENS_SEPX_SLIDER_VALUE, [c.extra[3], 0, 0, 0], 0.0);
             }
             h
         }

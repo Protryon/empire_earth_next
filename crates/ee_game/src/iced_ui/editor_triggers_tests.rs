@@ -1461,3 +1461,20 @@ fn simulator_edits_media_message_lines_and_reveals_the_last_row() {
     assert_eq!(actions.last(), Some(&Action::SetEffectText(EffectText::Dialogue, expected)));
     assert!(screen.effect_top > 0);
 }
+
+#[test]
+fn only_visible_effect_sliders_supply_their_model_thumb() {
+    let mut host = FakeTriggersHost::sample();
+    host.active_sub = Some(2);
+    let slider = &mut host.draft.effect_sliders[0];
+    slider.resize(634.0, 637.0, 110.0, 20.0);
+    slider.range(0, 11);
+    slider.track.set(11);
+    slider.visible = true;
+    let snapshot = Snapshot::read(&mut host);
+    let detail = snapshot.detail_controls.iter().find(|d| d.id == 0x9a6).unwrap();
+    assert_eq!(detail.rect, [634.0, 637.0, 744.0, 657.0]);
+    assert_eq!(detail.thumb, Some([725, 637, 745, 657]));
+    host.draft.effect_sliders[0].visible = false;
+    assert!(Snapshot::read(&mut host).detail_controls.iter().all(|d| d.id != 0x9a6));
+}

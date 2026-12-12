@@ -263,25 +263,6 @@ pub unsafe fn ee_screens_see_viewport(event: &SeeEventRef, rectangle: *const f32
     }
 }
 
-/// The slider event's label, NUL-terminated format, scale and offset (`EESEESliderChange`'s constructor).
-///
-/// # Safety
-/// `format` is NUL-terminated (or NULL).
-pub unsafe fn ee_screens_see_slider(
-    event: &SeeEventRef,
-    label: *mut c_void,
-    format: *const core::ffi::c_char,
-    scale: f32,
-    offset: f32,
-) {
-    if !format.is_null() {
-        let format = unsafe { core::ffi::CStr::from_ptr(format) }.to_bytes();
-        if let Some(e) = event.lock().unwrap_or_else(|e| e.into_inner()).as_mut() {
-            e.set_slider(label as usize, format, scale, offset);
-        }
-    }
-}
-
 /// The object/area event's label, scenario combo box and area control (`EESEEUseObjectArea`'s constructor).
 pub fn ee_screens_see_object_area(event: &SeeEventRef, label: *mut c_void, combo: *mut c_void, area: *mut c_void) {
     if let Some(e) = event.lock().unwrap_or_else(|e| e.into_inner()).as_mut() {
@@ -290,26 +271,11 @@ pub fn ee_screens_see_object_area(event: &SeeEventRef, label: *mut c_void, combo
 }
 
 /// The effect editors' events' objects (`EESETSETCAMGModifyObject`: the type and its two lists;
-/// `EESETSETMSDCameraScrollChange`, `EESETSETSAAAttributeChange`: the type and the effect's controls, `c` NULL).
+/// `EESETSETSAAAttributeChange`: the type and the effect's controls, `c` NULL).
 pub fn ee_screens_see_objects(event: &SeeEventRef, a: *mut c_void, b: *mut c_void, c: *mut c_void) {
     if let Some(e) = event.lock().unwrap_or_else(|e| e.into_inner()).as_mut() {
         e.set_objects(a as usize, b as usize, c as usize);
     }
-}
-
-/// A slider event made with its label, format, scale and offset.
-///
-/// # Safety
-/// `format` is NUL-terminated (or NULL).
-pub unsafe fn ee_screens_see_new_slider(
-    label: *mut c_void,
-    format: *const core::ffi::c_char,
-    scale: f32,
-    offset: f32,
-) -> Option<SeeEventRef> {
-    let event = ee_screens_see_new(crate::screens::editor_events::EE_SCREENS_SEE_SLIDER_CHANGE, core::ptr::null_mut())?;
-    unsafe { ee_screens_see_slider(&event, label, format, scale, offset) };
-    Some(event)
 }
 
 /// An `EESEEUseObjectArea` made with its label, combo box and area control (`EESEENewUseObjectArea`).

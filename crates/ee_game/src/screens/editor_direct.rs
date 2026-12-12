@@ -13,7 +13,6 @@ use ee_ui::comboobj::EeUiComboCall;
 use ee_ui::controlobj::EeUiControlCall;
 use ee_ui::direct::{self, Cpp};
 use ee_ui::obj::EeUiOp;
-use ee_ui::sliderobj::EeUiSliderCall;
 
 use crate::screens::editor_controls::EE_SCREENS_SEET_OP_SLOT;
 use crate::screens::editor_effects::*;
@@ -23,14 +22,13 @@ use crate::screens::hud_direct::{atoi, label_set_long, label_set_text, label_tex
 type Member = (u32, usize, usize);
 
 /// Effect fields still backed by editor controls.
-const EFFECT: [Member; 7] = [
+const EFFECT: [Member; 6] = [
     (EE_SCREENS_SEET_A_LABEL, 0, 13),
     (EE_SCREENS_SEET_A_COMBO, 13, 4),
     (EE_SCREENS_SEET_A_ECOMBO, 17, 2),
     (EE_SCREENS_SEET_A_SCEN, 19, 4),
     (EE_SCREENS_SEET_A_RADIO, 23, 6),
-    (EE_SCREENS_SEET_A_SLIDER, 29, 4),
-    (EE_SCREENS_SEET_A_LIST, 33, 2),
+    (EE_SCREENS_SEET_A_LIST, 29, 2),
 ];
 
 /// The slot number of the member `a`, `k` (`None`: the record has no such member, or the index is past its array).
@@ -330,39 +328,8 @@ pub unsafe fn seet(condition: bool, op: u32, p: [usize; 3], i: &mut [i32; 4], f:
             direct::control_call(at(), EeUiControlCall::SetTrigger, i[2] as u32 as isize, p[1] as isize);
             0
         }
-        EE_SCREENS_SEET_OP_FIRE_RANGE => {
-            // (`kControlTriggerRangeChanged`; SAFETY: the record, its sliders' array)
-            let s = unsafe { ee_screens_seet_slot(p[0] as *mut c_void, condition, EE_SCREENS_SEET_A_SLIDER, k) };
-            direct::control_call(s, EeUiControlCall::FireTrigger, 0x3e8, 0);
-            0
-        }
         EE_SCREENS_SEET_OP_CHECKED => {
             (direct::button_call(at(), EeUiButtonCall::RadioIsChecked, 0, 0).unwrap_or(0) != 0) as i32
-        }
-        EE_SCREENS_SEET_OP_SLIDER
-        | EE_SCREENS_SEET_OP_SET_SLIDER
-        | EE_SCREENS_SEET_OP_RANGE
-        | EE_SCREENS_SEET_OP_PAGE_SIZE => {
-            // SAFETY: the record (the effect sliders' array)
-            let s = unsafe { ee_screens_seet_slot(p[0] as *mut c_void, condition, EE_SCREENS_SEET_A_SLIDER, k) };
-            match op {
-                EE_SCREENS_SEET_OP_SLIDER => {
-                    direct::slider_call(s, EeUiSliderCall::CurrentRangeValue, 0, 0).unwrap_or(0) as i32 as i32
-                }
-                EE_SCREENS_SEET_OP_SET_SLIDER => {
-                    direct::slider_call(s, EeUiSliderCall::SetCurrentRangeValue, i[2] as i32 as isize, 0);
-                    0
-                }
-                EE_SCREENS_SEET_OP_RANGE => {
-                    let (lo, hi) = (i[2] as u32 as isize, i[3] as u32 as isize);
-                    direct::slider_call(s, EeUiSliderCall::SetRange, lo, hi);
-                    0
-                }
-                _ => {
-                    direct::slider_call(s, EeUiSliderCall::SetPageSize, i[2] as u32 as isize, 0);
-                    0
-                }
-            }
         }
         EE_SCREENS_SEET_OP_STRING => {
             // SAFETY: p2 holds i1 bytes
@@ -558,9 +525,6 @@ pub fn see(op: u32, p: [usize; 3], i: &[i32; 4]) -> Option<i32> {
     Some(match op {
         EE_SCREENS_SEE_OP_CHECKED => {
             (direct::button_call(c, EeUiButtonCall::CheckIsChecked, 0, 0).unwrap_or(0) != 0) as i32
-        }
-        EE_SCREENS_SEE_OP_RANGE => {
-            direct::slider_call(c, EeUiSliderCall::CurrentRangeValue, 0, 0).unwrap_or(0) as i32 as i32
         }
         EE_SCREENS_SEE_OP_SET_SELECTION => {
             direct::combo_call(c, EeUiComboCall::SetCurrentSelection, i[0] as u32 as isize, 0);

@@ -83,9 +83,6 @@ pub const EE_SCREENS_SEEX_EVENT_RUST: u32 = 2;
 pub const EE_SCREENS_SEEX_POST_EVENT: u32 = 3;
 /// `new EESEARust(kSEAQuickSave, p0)` (an action).
 pub const EE_SCREENS_SEEX_NEW_QUICK_SAVE: u32 = 4;
-/// `sprintf(gSefxText, p1, (double)f0)`; the label p0's `SetText(gSefxText)`.
-pub const EE_SCREENS_SEEX_PRINT: u32 = 5;
-pub const EE_SCREENS_SEEX_LABEL_TEXT: u32 = 6;
 /// `FillScenarioComboBox(p0, p1, i0 != 0)`; `FillAreaObjectComboBox(the form p0's label i0, its combo box i1, i2 !=
 /// 0)`.
 pub const EE_SCREENS_SEEX_FILL_SCENARIO: u32 = 7;
@@ -623,19 +620,10 @@ pub fn see(x: &mut Sefmx, y: &mut Sefmx, op: u32, p: [usize; 3], i: &[i32; 4], f
                 on(x, EE_SCREENS_SEFMX_DEREF_ACTION, action, 0);
                 0
             }
-            EE_SCREENS_SEE_OP_SLIDER_TEXT => {
-                st(y, EE_SCREENS_SEEX_PRINT, [0, q, 0], [0; 4], *f);
-                on(y, EE_SCREENS_SEEX_LABEL_TEXT, c, 0);
-                0
-            }
             EE_SCREENS_SEE_OP_FILL_SCENARIO => st(y, EE_SCREENS_SEEX_FILL_SCENARIO, [c, q, 0], ii, none),
             EE_SCREENS_SEE_OP_CAMG_ADD | EE_SCREENS_SEE_OP_CAMG_REMOVE => {
                 let add = (op == EE_SCREENS_SEE_OP_CAMG_ADD) as u32;
                 seet_event(c, q, 0, add, ii[0] as u32);
-                0
-            }
-            EE_SCREENS_SEE_OP_MSD_SHOW => {
-                seet_event(c, q, 1, 0, 0);
                 0
             }
             EE_SCREENS_SEE_OP_SAA_SHOW => {
@@ -798,22 +786,15 @@ pub fn sex(op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [f32; 4]) -> i32 {
         _ => cpp(EE_SCREENS_SEFMX_SEX + op, p, i, f),
     }
 }
-/// The slider label between the print and label statements.
-#[cfg(not(test))]
-static SEEX_TEXTS: std::sync::Mutex<Vec<u8>> = std::sync::Mutex::new(Vec::new());
-
 /// The form events' statements (once EEUIFSETRBPaintType.cpp's `ee_screenscpp_seex`), all in Rust: the reference and
-/// the post through the UI's exports, the events and actions made by their C++ shells' makers, the slider's text
-/// printed in Rust (`c_float_text`) and the place fills.
+/// the post through the UI exports, new actions and place fills.
 #[cfg(not(test))]
-pub fn seex(op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [f32; 4]) -> i32 {
-    use crate::screens::hud_direct::label_set_text;
+pub fn seex(op: u32, p: [usize; 3], i: &mut [i32; 4], _f: &mut [f32; 4]) -> i32 {
     use ee_ui::direct;
     let out = |i: &mut [i32; 4], v: usize| {
         (i[0], i[1]) = (v as u32 as i32, (v as u64 >> 32) as u32 as i32);
         0
     };
-    let texts = || SEEX_TEXTS.lock().unwrap_or_else(|e| e.into_inner());
     let by_id = |id: i32| {
         direct::form_call(p[0] as direct::Cpp, ee_ui::formobj::EeUiFormCall::ControlById, id as u32 as isize, 0)
     };
@@ -849,16 +830,6 @@ pub fn seex(op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [f32; 4]) -> i32 {
                     i,
                     sys::ee_screenscpp_sea_new(EE_SCREENS_SEW_QUICK_SAVE, p[0] as *mut c_void, args.as_ptr()) as usize,
                 )
-            }
-            EE_SCREENS_SEEX_PRINT => {
-                let format = core::ffi::CStr::from_ptr(p[1] as *const core::ffi::c_char).to_bytes();
-                *texts() = c_float_text(format, f[0] as f64);
-                0
-            }
-            EE_SCREENS_SEEX_LABEL_TEXT => {
-                let t = texts().clone();
-                label_set_text(p[0] as direct::Cpp, &t);
-                0
             }
             EE_SCREENS_SEEX_FILL_SCENARIO => {
                 super::editor_trigx_ffi::ee_screens_trgx_fill_scenario(

@@ -274,6 +274,8 @@ pub struct EffectField {
     pub visible: bool,
 }
 
+pub(crate) mod sliders;
+
 /// The shared trigger entry editors. Keep source bytes intact when an unmodified entry is stored again.
 #[derive(Default, Clone, Debug, PartialEq, Eq)]
 pub struct TriggerDraft {
@@ -281,6 +283,8 @@ pub struct TriggerDraft {
     pub effect_amount: EffectAmount,
     pub effect_text: [EffectField; 3],
     pub(crate) effect_help: EffectHelp,
+    pub(crate) effect_sliders: [sliders::EffectSlider; sliders::COUNT],
+    pub(crate) effect_slider_start: Option<u32>,
     pub chat: std::sync::Arc<[u8]>,
     pub effect_players: [EffectPlayer; 2],
     pub condition_players: ConditionPlayers,

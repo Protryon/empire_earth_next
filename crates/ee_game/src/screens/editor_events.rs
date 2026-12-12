@@ -3,11 +3,10 @@
 //! change), the viewport change (`EESEEChangeViewport`: the editor's game view set, its UI shown or hidden, all
 //! redrawn), the toolbar's quick load and quick save (`EESEEQuickLoad`, `EESEEQuickSave`: the editor's shared quick
 //! save/load action, referenced while the event lives, shown loaded or saved through a quick save action); and the
-//! trigger screens' controls' events (`EESEESliderChange`: the slider's value times a scale plus an offset printed
-//! into a label through the host's `sprintf` of the event's format; `EESEEUseObjectArea`: a scenario combo box refilled with the areas or the objects as the area
+//! trigger controls (`EESEEUseObjectArea` refills a scenario combo box with the areas or the objects as the area
 //! radio or another was checked, its first line picked); and the effect editors' own events
 //! (`EESETSETCAMGModifyObject`: an object moved into or out of a military group by the list clicked;
-//! `EESETSETMSDCameraScrollChange`: the dialogue's camera scroll speed shown; `EESETSETSAAAttributeChange`: the AI
+//! `EESETSETSAAAttributeChange`: the AI
 //! attribute's ranges shown; `EESEEUseAreaObject`, `EESEEMoveAreaObject`, `EESEEFaceAreaObject`: the form's location
 //! combo box refilled with the areas or the objects by the radio checked); and the editor tabs' own (`EEUIFSEEMapType`:
 //! the elevation boxes shown while an elevation file is picked).
@@ -22,14 +21,10 @@ pub const EE_SCREENS_SEE_CHANGE_VIEWPORT: u32 = 2;
 pub const EE_SCREENS_SEE_QUICK_LOAD: u32 = 3;
 /// `EESEEQuickSave` (object: the quick save/load action).
 pub const EE_SCREENS_SEE_QUICK_SAVE: u32 = 4;
-/// `EESEESliderChange` (its label, format, scale and offset: `ee_screens_see_slider`).
-pub const EE_SCREENS_SEE_SLIDER_CHANGE: u32 = 5;
 /// `EESEEUseObjectArea` (its label, combo box and area control: `ee_screens_see_object_area`).
 pub const EE_SCREENS_SEE_USE_OBJECT_AREA: u32 = 7;
 /// `EESETSETCAMGModifyObject` (the effect types `EeScreensSeEffects`, the effect controls: `ee_screens_see_objects`).
 pub const EE_SCREENS_SEE_CAMG_MODIFY_OBJECT: u32 = 8;
-/// `EESETSETMSDCameraScrollChange` (the effect types, the effect's controls: `ee_screens_see_objects`).
-pub const EE_SCREENS_SEE_MSD_CAMERA_SCROLL: u32 = 9;
 /// `EESETSETSAAAttributeChange` (the effect types, the effect's controls: `ee_screens_see_objects`).
 pub const EE_SCREENS_SEE_SAA_ATTRIBUTE: u32 = 10;
 /// `EESEEUseAreaObject` and `EESEEMoveAreaObject` (one body: ICF folded them): the label 0x96d, the combo box 0x99e,
@@ -70,11 +65,6 @@ pub const EE_SCREENS_SEE_OP_REDRAW_ALL: u32 = 7;
 pub const EE_SCREENS_SEE_OP_SHOW_LOADED: u32 = 8;
 /// A quick save action of the quick save/load action p posted.
 pub const EE_SCREENS_SEE_OP_QUICK_SAVE: u32 = 9;
-/// -> the slider p's current value (`GetCurrentRangeValue`).
-pub const EE_SCREENS_SEE_OP_RANGE: u32 = 10;
-/// The label p's text set to the value f0 printed by the NUL-terminated format q (`sprintf` into a `UWideString`,
-/// the float passed as a double as through the original's `...`).
-pub const EE_SCREENS_SEE_OP_SLIDER_TEXT: u32 = 11;
 /// The scenario combo box p refilled with the areas (i0 != 0) or the objects, the label q titled
 /// (`FillScenarioComboBox`).
 pub const EE_SCREENS_SEE_OP_FILL_SCENARIO: u32 = 13;
@@ -88,8 +78,6 @@ pub const EE_SCREENS_SEE_OP_LIST_SELECTION: u32 = 16;
 /// (`ee_screens_seet_event`).
 pub const EE_SCREENS_SEE_OP_CAMG_ADD: u32 = 17;
 pub const EE_SCREENS_SEE_OP_CAMG_REMOVE: u32 = 18;
-/// The effect types p's dialogue `ShowCameraScrollSpeed` over the effect controls q.
-pub const EE_SCREENS_SEE_OP_MSD_SHOW: u32 = 19;
 /// -> the combo box p's selection, -1 for none.
 pub const EE_SCREENS_SEE_OP_COMBO_SELECTION: u32 = 20;
 /// The effect types p's AI attribute `ShowAttributeRanges(i0)` over the effect controls q.
@@ -149,13 +137,6 @@ pub enum SeeKind {
     QuickSave {
         owner: usize,
     },
-    /// `format`: the bytes of the original's `UWideString` format and a NUL
-    SliderChange {
-        label: usize,
-        format: Vec<u8>,
-        scale: f32,
-        offset: f32,
-    },
     /// `area`: the control whose check means areas (compared with the event's entity)
     UseObjectArea {
         label: usize,
@@ -167,11 +148,6 @@ pub enum SeeKind {
         ty: usize,
         first: usize,
         second: usize,
-    },
-    /// `ty`: the effect types (`EeScreensSeEffects`); `controls`: the effect's `EESETSEffectControls`
-    MsdCameraScroll {
-        ty: usize,
-        controls: usize,
     },
     /// `ty`: the effect types (`EeScreensSeEffects`); `controls`: the effect's `EESETSEffectControls`
     SaaAttribute {
@@ -206,12 +182,8 @@ impl SeeKind {
             #[cfg(test)]
             EE_SCREENS_SEE_HIDE_UI => SeeKind::HideUi { unchecked: [0.0; 4], checked: [0.0; 4] },
             EE_SCREENS_SEE_CHANGE_VIEWPORT => SeeKind::ChangeViewport { rectangle: [0.0; 4], hidden: false },
-            EE_SCREENS_SEE_SLIDER_CHANGE => {
-                SeeKind::SliderChange { label: 0, format: vec![0], scale: 0.0, offset: 0.0 }
-            }
             EE_SCREENS_SEE_USE_OBJECT_AREA => SeeKind::UseObjectArea { label: 0, combo: 0, area: 0 },
             EE_SCREENS_SEE_CAMG_MODIFY_OBJECT => SeeKind::CamgModifyObject { ty: 0, first: 0, second: 0 },
-            EE_SCREENS_SEE_MSD_CAMERA_SCROLL => SeeKind::MsdCameraScroll { ty: 0, controls: 0 },
             EE_SCREENS_SEE_SAA_ATTRIBUTE => SeeKind::SaaAttribute { ty: 0, controls: 0 },
             EE_SCREENS_SEE_USE_AREA_OBJECT => SeeKind::AreaObject { label_id: 0x96d, combo_id: 0x99e, area_id: 0x988 },
             EE_SCREENS_SEE_FACE_AREA_OBJECT => SeeKind::AreaObject { label_id: 0x96e, combo_id: 0x99f, area_id: 0x98a },
@@ -248,16 +220,6 @@ impl SeeKind {
         }
     }
 
-    /// The slider event's label, format (up to a NUL), scale and offset (the original's constructor).
-    pub fn set_slider(&mut self, to_label: usize, to_format: &[u8], to_scale: f32, to_offset: f32) {
-        if let SeeKind::SliderChange { label, format, scale, offset } = self {
-            *label = to_label;
-            *format = to_format.iter().copied().take_while(|&b| b != 0).chain(core::iter::once(0)).collect();
-            *scale = to_scale;
-            *offset = to_offset;
-        }
-    }
-
     /// The object/area event's label, combo box and area control (the original's constructor).
     pub fn set_object_area(&mut self, to_label: usize, to_combo: usize, to_area: usize) {
         if let SeeKind::UseObjectArea { label, combo, area } = self {
@@ -276,7 +238,7 @@ impl SeeKind {
                 *first = b;
                 *second = c;
             }
-            SeeKind::MsdCameraScroll { ty, controls } | SeeKind::SaaAttribute { ty, controls } => {
+            SeeKind::SaaAttribute { ty, controls } => {
                 *ty = a;
                 *controls = b;
             }
@@ -324,13 +286,6 @@ impl SeeKind {
                 call(h, EE_SCREENS_SEE_OP_QUICK_SAVE, *owner, [0; 2], [0.0; 4]);
                 0
             }
-            SeeKind::SliderChange { label, format, scale, offset } => {
-                // the original's `long * float + float`: the value made a float, one product, one sum (no FMA)
-                let value = call(h, EE_SCREENS_SEE_OP_RANGE, entity, [0; 2], [0.0; 4]) as f32 * *scale + *offset;
-                let text = format.as_ptr() as usize;
-                call2(h, EE_SCREENS_SEE_OP_SLIDER_TEXT, *label, text, [0; 2], [value, 0.0, 0.0, 0.0]);
-                0
-            }
             SeeKind::UseObjectArea { label, combo, area } => {
                 let areas = i32::from(entity == *area);
                 call2(h, EE_SCREENS_SEE_OP_FILL_SCENARIO, *combo, *label, [areas, 0], [0.0; 4]);
@@ -350,10 +305,6 @@ impl SeeKind {
                     EE_SCREENS_SEE_OP_CAMG_REMOVE
                 };
                 call3(h, op, [*ty, *first, *second], [selection, 0, 0, 0], [0.0; 4]);
-                0
-            }
-            SeeKind::MsdCameraScroll { ty, controls } => {
-                call2(h, EE_SCREENS_SEE_OP_MSD_SHOW, *ty, *controls, [0; 2], [0.0; 4]);
                 0
             }
             SeeKind::SaaAttribute { ty, controls } => {
@@ -406,7 +357,6 @@ mod tests {
         log: Vec<String>,
         checked: bool,
         editor: bool,
-        range: i32,
         id: i32,
         selection: i32,
     }
@@ -427,13 +377,6 @@ mod tests {
                     return 0;
                 }
                 EE_SCREENS_SEE_OP_CHECKED => return i32::from(self.checked),
-                EE_SCREENS_SEE_OP_RANGE => return self.range,
-                EE_SCREENS_SEE_OP_SLIDER_TEXT => {
-                    // the format the host prints with: up to its NUL
-                    let format = unsafe { core::ffi::CStr::from_ptr(q as *const core::ffi::c_char) };
-                    self.log.push(format!("text p{p} {:?} {}", format.to_str().unwrap(), f[0]));
-                    return 0;
-                }
                 EE_SCREENS_SEE_OP_FILL_SCENARIO => {
                     self.log.push(format!("fill p{p} q{q} {}", i[0]));
                     return 0;
@@ -451,7 +394,7 @@ mod tests {
     }
 
     fn rec() -> Rec {
-        Rec { log: Vec::new(), checked: false, editor: true, range: 0, id: 0, selection: 0 }
+        Rec { log: Vec::new(), checked: false, editor: true, id: 0, selection: 0 }
     }
 
     #[test]
@@ -501,24 +444,6 @@ mod tests {
     }
 
     #[test]
-    fn slider_prints_value_times_scale_plus_offset() {
-        let mut h = rec();
-        let mut e = SeeKind::new(&mut h, EE_SCREENS_SEE_SLIDER_CHANGE, 0).unwrap();
-        e.set_slider(0x30, b"%#2.1f", 0.1, 0.1);
-        h.range = 17;
-        assert_eq!(e.process(&mut h, 2), 0);
-        // 17.0f * 0.1f + 0.1f in f32, as the original
-        let want = 17.0f32 * 0.1f32 + 0.1f32;
-        assert_eq!(h.log, [format!("text p48 \"%#2.1f\" {want}")]);
-        assert_eq!(want.to_bits(), 0x3fe6_6667);
-        // a format with its NUL keeps one NUL
-        e.set_slider(0x30, b"%2.0f\0", 1.0, 0.0);
-        if let SeeKind::SliderChange { format, .. } = &e {
-            assert_eq!(format, b"%2.0f\0");
-        }
-    }
-
-    #[test]
     fn object_area_refills_with_areas_from_the_area_control() {
         let mut h = rec();
         let mut e = SeeKind::new(&mut h, EE_SCREENS_SEE_USE_OBJECT_AREA, 0).unwrap();
@@ -556,16 +481,13 @@ mod tests {
     }
 
     #[test]
-    fn scroll_speed_and_attribute_ranges_shown_by_their_type() {
+    fn attribute_ranges_shown_by_their_type() {
         let mut h = rec();
-        let mut m = SeeKind::new(&mut h, EE_SCREENS_SEE_MSD_CAMERA_SCROLL, 0).unwrap();
-        m.set_objects(0x10, 0x20, 0);
         let mut a = SeeKind::new(&mut h, EE_SCREENS_SEE_SAA_ATTRIBUTE, 0).unwrap();
         a.set_objects(0x40, 0x20, 0);
         h.selection = 60;
-        m.process(&mut h, 5);
         a.process(&mut h, 5);
-        assert_eq!(h.log, ["19 p16 [0, 0] [0.0, 0.0, 0.0, 0.0]", "21 p64 [60, 0] [0.0, 0.0, 0.0, 0.0]"]);
+        assert_eq!(h.log, ["21 p64 [60, 0] [0.0, 0.0, 0.0, 0.0]"]);
     }
 
     #[test]

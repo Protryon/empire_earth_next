@@ -30,7 +30,6 @@ pub(crate) const RADIO: u32 = 1;
 pub(crate) const CHECK: u32 = 2;
 pub(crate) const COMBO: u32 = 3;
 pub(crate) const LIST: u32 = 4;
-pub(crate) const SLIDER: u32 = 6;
 pub(crate) const CONTROL: u32 = 7;
 
 /// The arguments every control takes (`GERectangle(left, top, right, bottom)`), the rest zero.
@@ -148,7 +147,6 @@ fn set(op: u32, p: [usize; 3], i: &[i32; 4], f: &[f32; 4]) -> Option<i32> {
     use ee_ui::buttonobj::EeUiButtonCall as B;
     use ee_ui::comboobj::EeUiComboCall as C;
     use ee_ui::labelobj::EeUiLabelCall as L;
-    use ee_ui::sliderobj::EeUiSliderCall as S;
     let h = p[2] as Cpp;
     let bg = |c: Cpp| direct::control_set_bg(c, false, [f[0], 0.0, 0.0, 0.0]);
     // the label of a check box, radio button or tri-state check box (`GetTextLabel()`)
@@ -170,15 +168,6 @@ fn set(op: u32, p: [usize; 3], i: &[i32; 4], f: &[f32; 4]) -> Option<i32> {
         }
         EE_SCREENS_SEPX_COMBO_ALWAYS_DIRTY => {
             direct::combo_call(h, C::SetListBoxAlwaysDirty, 1, 0);
-        }
-        EE_SCREENS_SEPX_SLIDER_PAGE => {
-            direct::slider_call(h, S::SetPageSize, i[0] as u32 as isize, 0);
-        }
-        EE_SCREENS_SEPX_SLIDER_RANGE => {
-            direct::slider_call(h, S::SetRange, i[0] as u32 as isize, i[1] as u32 as isize);
-        }
-        EE_SCREENS_SEPX_SLIDER_VALUE => {
-            direct::slider_call(h, S::SetCurrentRangeValue, i[0] as i32 as isize, 0);
         }
         EE_SCREENS_SEPX_LIST_SCROLL_BG => {
             if let Some(l) = direct::list(h) {
@@ -234,7 +223,6 @@ fn make(op: u32, p: [usize; 3], i: &[i32; 4], f: &[f32; 4]) -> Option<usize> {
         }
         EE_SCREENS_SEPX_MAKE_COMBO => shell(EE_SCREENS_SHELL_COMBO, 0, &[], &combo(2, 400, 0), b"", &[]),
         EE_SCREENS_SEPX_MAKE_CHECK => toolkit(K::CheckBox, &m(0), Some(&text)),
-        EE_SCREENS_SEPX_MAKE_SLIDER => toolkit(K::Slider, &m(2), None),
         EE_SCREENS_SEPX_MAKE_RADIO => {
             let mut m = m(0);
             m.flag_b = c.extra[0] != 0;

@@ -2,7 +2,7 @@
 //!
 //! The toolkit's C++ calls a control's virtuals (`MouseLButtonUp`, `ButtonUp`, `ChangeSelection`, ...); a game class
 //! was a C++ subclass for its overrides. Now one C++ shell per toolkit base (`ee/EEUIShell.h`: `EEUIShellButton`,
-//! `EEUIShellRadio`, `EEUIShellCheck`, `EEUIShellCombo`, `EEUIShellList`, `EEUIShellSlider`) holds a
+//! `EEUIShellRadio`, `EEUIShellCheck`, `EEUIShellCombo`, `EEUIShellList`) holds a
 //! [`Shell`]: the kind (`EE_SCREENS_SK_*`, one per deleted class) with its state and its overrides. A shell's virtual
 //! asks the kind when the kind's mask ([`Kind::overrides`]) has its bit (`EE_SCREENS_SV_*`), else runs the base's;
 //! the kind calls the base's back (`EE_SCREENS_SH_BASE + v`). Everything else the kind needs from C++ (the toolkit's

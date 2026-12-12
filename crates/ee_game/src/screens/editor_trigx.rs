@@ -55,17 +55,13 @@ pub const EE_SCREENS_SEETX_COMBO_APPEND_NAMES: u32 = 16;
 /// The list box's `SetBgOpacity(f0)`, `SetScrollBarBgOpacity(f0)`.
 pub const EE_SCREENS_SEETX_LIST_BG_OPACITY: u32 = 17;
 pub const EE_SCREENS_SEETX_LIST_SCROLL_OPACITY: u32 = 18;
-/// The events (made): `EECreateScreenEvent(i0)`, `new EESEERust(i0)`, `new UIESliderChange(label p0, f0, i0)`,
-/// `EESEENewSliderChange(p0, i0 ? "%#2.1f" : "%2.0f", f0, f1)`, `EESEENewUseObjectArea(p0, combo p1, the radio
+/// The events (made): `EECreateScreenEvent(i0)`, `new EESEERust(i0)`,
+/// `EESEENewUseObjectArea(p0, combo p1, the radio
 /// i0 | i1 << 32)`, `EESEENewObjects(i0, types p1, controls p0)`.
 pub const EE_SCREENS_SEETX_EV_SCREEN: u32 = 19;
 pub const EE_SCREENS_SEETX_EV_SEE: u32 = 20;
-pub const EE_SCREENS_SEETX_EV_SLIDER: u32 = 21;
-pub const EE_SCREENS_SEETX_EV_SLIDER_FORMAT: u32 = 22;
 pub const EE_SCREENS_SEETX_EV_USE_OBJECT_AREA: u32 = 23;
 pub const EE_SCREENS_SEETX_EV_OBJECTS: u32 = 24;
-/// The slider event p1's `AddString(f0, the text p0)`.
-pub const EE_SCREENS_SEETX_EVENT_ADD_STRING: u32 = 25;
 /// `sprintf(the kept text, the format p0 (i0 bytes), (unsigned long)i1)`; `sprintf(the kept text, the C format p0,
 /// (double)f0)`; the kept text.
 pub const EE_SCREENS_SEETX_FORMAT_NUMBER: u32 = 26;
@@ -604,15 +600,6 @@ pub fn seet(x: &mut Trgx, condition: bool, op: u32, p: [usize; 3], i: &mut [i32;
             let event = match a {
                 EE_SCREENS_SEET_EV_SCREEN => find(x, EE_SCREENS_SEETX_EV_SCREEN, 0, 0, [k, 0, 0, 0]),
                 EE_SCREENS_SEET_EV_SEE => find(x, EE_SCREENS_SEETX_EV_SEE, 0, 0, [k, 0, 0, 0]),
-                EE_SCREENS_SEET_EV_SLIDER => {
-                    let label = at(x, EE_SCREENS_SEET_A_LABEL, k);
-                    find_f(x, EE_SCREENS_SEETX_EV_SLIDER, label, 0, [i[2], 0, 0, 0], *f)
-                }
-                EE_SCREENS_SEET_EV_SLIDER_FORMAT => {
-                    let label = at(x, EE_SCREENS_SEET_A_LABEL, k);
-                    let format: &[u8] = if i[2] != 0 { b"%#2.1f\0" } else { b"%2.0f\0" };
-                    find_f(x, EE_SCREENS_SEETX_EV_SLIDER_FORMAT, label, format.as_ptr() as usize, [i[2], 0, 0, 0], *f)
-                }
                 EE_SCREENS_SEET_EV_USE_OBJECT_AREA => {
                     let label = at(x, EE_SCREENS_SEET_A_LABEL, k);
                     let combo = at(x, EE_SCREENS_SEET_A_SCEN, i[2]);
@@ -630,16 +617,6 @@ pub fn seet(x: &mut Trgx, condition: bool, op: u32, p: [usize; 3], i: &mut [i32;
             };
             // SAFETY: p2 is the out word (the op's contract)
             unsafe { *(p[2] as *mut usize) = event };
-            0
-        }
-        EE_SCREENS_SEET_OP_EVENT_STRING => {
-            let t = if i[3] != 0 {
-                string_new(x, i[2])
-            } else {
-                // SAFETY: p2 holds i2 bytes (the op's contract)
-                unsafe { bytes(p[2], i[2]) }
-            };
-            stf(x, EE_SCREENS_SEETX_EVENT_ADD_STRING, [t.as_ptr() as usize, p[1], 0], [t.len() as i32, 0, 0, 0], *f);
             0
         }
         EE_SCREENS_SEET_OP_FORMAT_NUMBER => {

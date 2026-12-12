@@ -21,6 +21,7 @@ use core::cell::{Cell, RefCell};
 use ee_sim::scenario::fields::EeScenarioEffectFields;
 
 use crate::screens::editor_players::SeplHost;
+pub(crate) use crate::screens::editor_tscreen::sliders::Role as SliderRole;
 
 // ---- the control arrays (`EESETSEffectControls`' members)
 
@@ -96,13 +97,6 @@ pub const EE_SCREENS_SEET_OP_CHECK: u32 = 26;
 pub const EE_SCREENS_SEET_OP_TEXT_FONT: u32 = 27;
 /// The check box's, radio button's (its text label's) or list box's text yellow and transparent.
 pub const EE_SCREENS_SEET_OP_YELLOW: u32 = 28;
-/// -> the slider's value / set to i2 / its range set to i2..i3 / its page size to i2 / its range-changed event
-/// fired.
-pub const EE_SCREENS_SEET_OP_SLIDER: u32 = 29;
-pub const EE_SCREENS_SEET_OP_SET_SLIDER: u32 = 30;
-pub const EE_SCREENS_SEET_OP_RANGE: u32 = 31;
-pub const EE_SCREENS_SEET_OP_PAGE_SIZE: u32 = 32;
-pub const EE_SCREENS_SEET_OP_FIRE_RANGE: u32 = 33;
 /// The combo box's text font set to `gU531930`.
 pub const EE_SCREENS_SEET_OP_FONT_530: u32 = 35;
 /// The scenario combo box's kind set to i2 (`mMode`, `kSETriggerScreen*`).
@@ -123,12 +117,8 @@ pub const EE_SCREENS_SEET_OP_LIST_INSERT: u32 = 46;
 pub const EE_SCREENS_SEET_OP_LIST_DELETE: u32 = 47;
 /// The form's control of id i2 given the display mode i3.
 pub const EE_SCREENS_SEET_OP_FORM_DISPLAY: u32 = 48;
-/// The slider's range event (a `UIESliderChange`) given the modifier f0.
-pub const EE_SCREENS_SEET_OP_SLIDER_MODIFIER: u32 = 49;
 /// An event made (its handle into p2's first word): i0 the kind (`EE_SCREENS_SEET_EV_*`), i1..i3 its arguments.
 pub const EE_SCREENS_SEET_OP_EVENT_NEW: u32 = 50;
-/// The slider event p1 given the value f0's text: the string i2 (i3 = 1) or the i2 bytes at p2.
-pub const EE_SCREENS_SEET_OP_EVENT_STRING: u32 = 51;
 /// The event p1 released.
 pub const EE_SCREENS_SEET_OP_EVENT_RELEASE: u32 = 52;
 /// The string i2 / the string i2 as a `sprintf` format of the number i3 / the NUL-terminated format p1 of the
@@ -196,14 +186,11 @@ pub const EE_SCREENS_SEET_TS_HIDE_TEXT: i32 = 0;
 pub const EE_SCREENS_SEET_TS_SHOW_ALPHA_SORT: i32 = 1;
 pub const EE_SCREENS_SEET_TS_SHOW_TEXT: i32 = 2;
 
-/// The events (`EE_SCREENS_SEET_OP_EVENT_NEW`): a screen event (`EECreateScreenEvent(i1)`), an `EESEERust(i1)`, a
-/// `UIESliderChange(label i1, modifier f0, offset i2)`, an `EESEENewSliderChange(label i1, format i2: 0 "%2.0f",
-/// 1 "%#2.1f", f0, f1)`, an `EESEENewUseObjectArea(label i1, scenario combo box i2, radio i3)`, an
+/// The events (`EE_SCREENS_SEET_OP_EVENT_NEW`): a screen event (`EECreateScreenEvent(i1)`), an `EESEERust(i1)`,
+/// an `EESEENewUseObjectArea(label i1, scenario combo box i2, radio i3)`, an
 /// `EESEENewObjects(i1, p1 the effect types, the controls)`.
 pub const EE_SCREENS_SEET_EV_SCREEN: i32 = 1;
 pub const EE_SCREENS_SEET_EV_SEE: i32 = 2;
-pub const EE_SCREENS_SEET_EV_SLIDER: i32 = 3;
-pub const EE_SCREENS_SEET_EV_SLIDER_FORMAT: i32 = 4;
 pub const EE_SCREENS_SEET_EV_USE_OBJECT_AREA: i32 = 5;
 pub const EE_SCREENS_SEET_EV_OBJECTS: i32 = 6;
 
@@ -252,7 +239,6 @@ pub(crate) const SLIDER: u32 = EE_SCREENS_SEET_A_SLIDER;
 pub(crate) const LIST: u32 = EE_SCREENS_SEET_A_LIST;
 
 /// `kControlTriggerRangeChanged`, `Checked`, `SelectionChanged`, `ButtonUp`.
-pub(crate) const T_RANGE: i32 = 0x3e8;
 pub(crate) const T_CHECKED: i32 = 0x3e9;
 pub(crate) const T_SELECTION: i32 = 0x3eb;
 pub(crate) const T_BUTTON_UP: i32 = 0x3f0;
@@ -280,8 +266,8 @@ pub(crate) const CONTROL_8: i32 = 8;
 
 /// The screen events (`EE_SCREENS_SE_*`) and the editor events (`kSEE*`) the types make.
 pub(crate) use crate::screens::editor_events::{
-    EE_SCREENS_SEE_CAMG_MODIFY_OBJECT, EE_SCREENS_SEE_FACE_AREA_OBJECT, EE_SCREENS_SEE_MSD_CAMERA_SCROLL,
-    EE_SCREENS_SEE_SAA_ATTRIBUTE, EE_SCREENS_SEE_USE_AREA_OBJECT,
+    EE_SCREENS_SEE_CAMG_MODIFY_OBJECT, EE_SCREENS_SEE_FACE_AREA_OBJECT, EE_SCREENS_SEE_SAA_ATTRIBUTE,
+    EE_SCREENS_SEE_USE_AREA_OBJECT,
 };
 pub(crate) use crate::screens::scenario_editor::{
     EE_SCREENS_SE_CHANGE_EFFECT_ACTION, EE_SCREENS_SE_CLEAR_ADD_LINE, EE_SCREENS_SE_PLACE,
@@ -386,6 +372,10 @@ impl<H: SeplHost + ?Sized, F> Fx<'_, H, F> {
     // -- any control
 
     pub(crate) fn display(&mut self, a: u32, k: u32, shown: bool) {
+        if a == SLIDER {
+            self.model.lock().trigger_draft.effect_sliders[k as usize].visible = shown;
+            return;
+        }
         self.op(EE_SCREENS_SEET_OP_DISPLAY, a, k, shown as i32, 0);
     }
     pub(crate) fn show(&mut self, a: u32, k: u32) {
@@ -395,6 +385,9 @@ impl<H: SeplHost + ?Sized, F> Fx<'_, H, F> {
         self.display(a, k, false);
     }
     pub(crate) fn rect(&mut self, a: u32, k: u32) -> [f32; 4] {
+        if a == SLIDER {
+            return self.model.lock().trigger_draft.effect_sliders[k as usize].track.rect.map(|v| v as f32);
+        }
         self.call(EE_SCREENS_SEET_OP_RECT, [self.effect, 0], [a as i32, k as i32, 0, 0], [0.0; 4]).2
     }
     pub(crate) fn left(&mut self, a: u32, k: u32) -> f32 {
@@ -411,9 +404,17 @@ impl<H: SeplHost + ?Sized, F> Fx<'_, H, F> {
     }
     /// `SetRectangle(GERectangle(location, GE2DPoint(x + w, y + h)))`.
     pub(crate) fn set_rect(&mut self, a: u32, k: u32, x: f32, y: f32, w: f32, h: f32) {
+        if a == SLIDER {
+            self.model.lock().trigger_draft.effect_sliders[k as usize].resize(x, y, w, h);
+            return;
+        }
         self.opf(EE_SCREENS_SEET_OP_SET_RECT, a, k, [x, y, x + w, y + h]);
     }
     pub(crate) fn locate(&mut self, a: u32, k: u32, x: f32, y: f32) {
+        if a == SLIDER {
+            self.model.lock().trigger_draft.effect_sliders[k as usize].locate(x, y);
+            return;
+        }
         self.opf(EE_SCREENS_SEET_OP_LOCATION, a, k, [x, y, 0.0, 0.0]);
     }
     pub(crate) fn align(&mut self, a: u32, k: u32, align: i32) {
@@ -538,27 +539,33 @@ impl<H: SeplHost + ?Sized, F> Fx<'_, H, F> {
     pub(crate) fn yellow(&mut self, a: u32, k: u32) {
         self.op(EE_SCREENS_SEET_OP_YELLOW, a, k, 0, 0);
     }
-    pub(crate) fn slider(&mut self, k: u32) -> i32 {
-        self.op(EE_SCREENS_SEET_OP_SLIDER, SLIDER, k, 0, 0)
+    pub(crate) fn slider(&self, k: u32) -> i32 {
+        self.model.lock().trigger_draft.effect_sliders[k as usize].track.value
     }
-    pub(crate) fn set_slider(&mut self, k: u32, v: i32) {
-        self.op(EE_SCREENS_SEET_OP_SET_SLIDER, SLIDER, k, v, 0);
-    }
-    /// The slider moved to `v` only when it differs.
-    pub(crate) fn set_slider_if(&mut self, k: u32, v: i32) {
-        if self.slider(k) != v {
-            self.set_slider(k, v);
+    pub(crate) fn set_slider(&mut self, k: u32, value: i32) {
+        let previous = self.slider(k);
+        self.model.lock().trigger_draft.effect_sliders[k as usize].track.set(value);
+        if self.slider(k) != previous {
+            self.fire_range(k);
         }
     }
     pub(crate) fn range(&mut self, k: u32, lo: i32, hi: i32) {
-        self.op(EE_SCREENS_SEET_OP_RANGE, SLIDER, k, lo, hi);
+        let previous = self.slider(k);
+        self.model.lock().trigger_draft.effect_sliders[k as usize].range(lo, hi);
+        if previous != self.slider(k) {
+            self.fire_range(k);
+        }
     }
-    pub(crate) fn page_size(&mut self, k: u32, n: i32) {
-        self.op(EE_SCREENS_SEET_OP_PAGE_SIZE, SLIDER, k, n, 0);
+    pub(crate) fn set_role(&self, k: u32, role: SliderRole) {
+        self.model.lock().trigger_draft.effect_sliders[k as usize].role = role;
     }
     pub(crate) fn fire_range(&mut self, k: u32) {
-        self.op(EE_SCREENS_SEET_OP_FIRE_RANGE, SLIDER, k, 0, 0);
+        let slider = self.model.lock().trigger_draft.effect_sliders[k as usize];
+        if let Some((label, text)) = slider.caption(|id| self.string(id)) {
+            self.text(LABEL, label, &text);
+        }
     }
+
     pub(crate) fn font_530(&mut self, a: u32, k: u32) {
         self.op(EE_SCREENS_SEET_OP_FONT_530, a, k, 0, 0);
     }
@@ -617,10 +624,6 @@ impl<H: SeplHost + ?Sized, F> Fx<'_, H, F> {
     pub(crate) fn form_display(&mut self, id: i32, shown: bool) {
         self.op(EE_SCREENS_SEET_OP_FORM_DISPLAY, 0, 0, id, shown as i32);
     }
-    pub(crate) fn slider_modifier(&mut self, k: u32, m: f32) {
-        self.opf(EE_SCREENS_SEET_OP_SLIDER_MODIFIER, SLIDER, k, [m, 0.0, 0.0, 0.0]);
-    }
-
     // -- events
 
     /// An event of the kind `EE_SCREENS_SEET_EV_*` (one reference, released by `release`).
@@ -639,21 +642,6 @@ impl<H: SeplHost + ?Sized, F> Fx<'_, H, F> {
     }
     pub(crate) fn see_event(&mut self, kind: u32) -> usize {
         self.event_new(EE_SCREENS_SEET_EV_SEE, [kind as i32, 0, 0], [0.0; 2], 0)
-    }
-    /// `UIESliderChange(mLabels[label], modifier, offset)`.
-    pub(crate) fn slider_event(&mut self, label: u32, modifier: f32, offset: i32) -> usize {
-        self.event_new(EE_SCREENS_SEET_EV_SLIDER, [label as i32, offset, 0], [modifier, 0.0], 0)
-    }
-    pub(crate) fn event_string_id(&mut self, event: usize, value: f32, id: u32) {
-        self.call(EE_SCREENS_SEET_OP_EVENT_STRING, [event, 0], [0, 0, id as i32, 1], [value, 0.0, 0.0, 0.0]);
-    }
-    pub(crate) fn event_string(&mut self, event: usize, value: f32, text: &[u8]) {
-        self.call(
-            EE_SCREENS_SEET_OP_EVENT_STRING,
-            [event, text.as_ptr() as usize],
-            [0, 0, text.len() as i32, 0],
-            [value, 0.0, 0.0, 0.0],
-        );
     }
     pub(crate) fn release(&mut self, event: usize) {
         self.call(EE_SCREENS_SEET_OP_EVENT_RELEASE, [event, 0], [0; 4], [0.0; 4]);

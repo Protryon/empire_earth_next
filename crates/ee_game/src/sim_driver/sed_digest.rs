@@ -661,28 +661,21 @@ fn control_text(name: &str, index: usize, control: usize) -> String {
 
 /// The condition's or effect's controls (display modes, labels, combos, sliders).
 pub fn controls_digest(condition: bool, out: &mut Vec<String>) {
-    let (labels, sliders, radios, combos, scenario, lists) = if condition {
-        (Vec::new(), Vec::new(), Vec::new(), Vec::new(), Vec::new(), vec![])
+    let (labels, radios, combos, scenario, lists) = if condition {
+        (Vec::new(), Vec::new(), Vec::new(), Vec::new(), vec![])
     } else {
         let t = x::effect_controls();
-        (
-            t.labels.to_vec(),
-            t.sliders.to_vec(),
-            t.radios.to_vec(),
-            t.combos.to_vec(),
-            t.scenario.to_vec(),
-            t.lists.to_vec(),
-        )
+        (t.labels.to_vec(), t.radios.to_vec(), t.combos.to_vec(), t.scenario.to_vec(), t.lists.to_vec())
     };
     out.push(if condition { "  condition controls" } else { "  effect controls" }.into());
     for (i, &l) in labels.iter().enumerate() {
         let first = if h(O::LabelLineCount, l, &[]) > 0 { ht(O::LabelText, l, 0) } else { String::new() };
         out.push(format!("{} '{first}'", control_text("label", i, l)));
     }
-    for (i, &s) in sliders.iter().enumerate() {
-        out.push(format!("{} value={}", control_text("slider", i, s), h(O::SliderValue, s, &[]) as i32));
-    }
     if !condition {
+        for (i, slider) in x::editor_snapshot().trigger_draft.effect_sliders.iter().enumerate() {
+            out.push(format!("  slider{i} mode={} value={}", u8::from(slider.visible), slider.track.value));
+        }
         for (i, field) in x::editor_snapshot().trigger_draft.effect_checks.iter().enumerate() {
             out.push(format!(
                 "  check{i} mode={} checked={}",
@@ -1169,6 +1162,7 @@ pub fn form_digest(first: u32, last: u32, group: i32, out: &mut Vec<String>) {
     use crate::screens::editor_terrain::TerrainRow;
     let mut player_groups = [String::new(), String::new(), String::new()];
     let mut toolbar_group = String::new();
+    let mut effect_group = String::new();
     let mut unit_group = String::new();
     let mut terrain_group = String::new();
     let mut map_group = String::new();
@@ -1180,6 +1174,9 @@ pub fn form_digest(first: u32, last: u32, group: i32, out: &mut Vec<String>) {
             continue;
         }
         let enabled = group_enabled(&snapshot, gi, gr);
+        if gi == 13 {
+            effect_group = format!("{gi}{}", if enabled { "" } else { "d" });
+        }
         if gi == 8 {
             player_groups[2] = format!("{gi}{}", if enabled { "" } else { "d" });
         }
@@ -1233,6 +1230,21 @@ pub fn form_digest(first: u32, last: u32, group: i32, out: &mut Vec<String>) {
                     "  c{i} EEUICSelectUnits id=0x{id:x} ix={i} g={toolbar_group} r={bounds} m={} bg=0,0,0,0 b=0 h=0",
                     u8::from(selection.active())
                 ));
+            }
+            continue;
+        }
+        if let Some(index) = snapshot
+            .trigger_draft
+            .effect_slider_start
+            .and_then(|start| i.checked_sub(start))
+            .filter(|&offset| (offset as usize) < crate::screens::editor_tscreen::sliders::COUNT)
+        {
+            if group < 0 || group == 13 {
+                let id = crate::screens::editor_tscreen::sliders::FIRST + index;
+                let slider = snapshot.trigger_draft.effect_sliders[index as usize];
+                let [l, t, r, b] = slider.track.rect;
+                let help = snapshot.trigger_draft.effect_help.string_id(id).unwrap_or(0);
+                out.push(format!("  c{i} UISlider id={id:#x} ix={i} g={effect_group} r={l},{t},{r},{b} m={} bg=0.4,0,0,0 b=2 h={help} v={} max={}{}",u8::from(slider.visible),slider.track.value,slider.track.max,slider.event_name()));
             }
             continue;
         }

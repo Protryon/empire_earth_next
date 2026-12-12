@@ -986,6 +986,21 @@ impl Snapshot {
             });
         }
         if active_sub == TriggerSubScreen::Effects && has_sel {
+            for (index, slider) in draft.effect_sliders.iter().enumerate() {
+                if slider.visible {
+                    detail_controls.push(DetailControl {
+                        id: crate::screens::editor_tscreen::sliders::FIRST + index as u32,
+                        kind: DetailControlKind::Slider,
+                        rect: slider.track.rect.map(|n| n as f32),
+                        text: String::new(),
+                        checked: false,
+                        centered: false,
+                        lines: Vec::new(),
+                        selected: None,
+                        thumb: Some(slider.track.thumb()),
+                    });
+                }
+            }
             for (index, field) in draft.effect_checks.iter().enumerate() {
                 let Some(rect) = field.bounds else { continue };
                 detail_controls.push(DetailControl {

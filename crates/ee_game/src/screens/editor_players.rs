@@ -18,8 +18,6 @@ pub const EE_SCREENS_SEPL_LABEL: u32 = 1;
 pub const EE_SCREENS_SEPL_COMBO: u32 = 3;
 /// `UICheckBox`.
 pub const EE_SCREENS_SEPL_CHECK: u32 = 5;
-/// `UISlider` (extra: the range's low and high, the page size, the value).
-pub const EE_SCREENS_SEPL_SLIDER: u32 = 6;
 /// `UIRadioButton` (extra: checked).
 pub const EE_SCREENS_SEPL_RADIO: u32 = 14;
 /// A combo box of the trigger screens (extra: the class, the lines, the border, always dirty): its text box's
@@ -47,8 +45,6 @@ pub const EE_SCREENS_SEPL_FONT_538: u32 = 3;
 /// the height the font's (`h` added).
 pub const EE_SCREENS_SEPL_FG: u32 = 1;
 pub const EE_SCREENS_SEPL_FONT_HEIGHT: u32 = 4;
-/// A slider's range set before its page size (else the page size first); its value set unless `i32::MIN`.
-pub const EE_SCREENS_SEPL_RANGE_FIRST: u32 = 8;
 
 /// No alignment set; no opacity set.
 pub const EE_SCREENS_SEPL_NONE: i32 = -1;

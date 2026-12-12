@@ -24,7 +24,6 @@ const FINDS: &[u32] = &[
     EE_SCREENS_SEETX_LIST_GETEXT,
     EE_SCREENS_SEETX_EV_SCREEN,
     EE_SCREENS_SEETX_EV_SEE,
-    EE_SCREENS_SEETX_EV_SLIDER,
     EE_SCREENS_SEETX_EV_USE_OBJECT_AREA,
     EE_SCREENS_SEETX_OBJECT,
     EE_SCREENS_SEETX_TRIGGER,
@@ -89,9 +88,6 @@ impl Fake {
             let base = if p[1] != 0 { p[1] } else { p[0] };
             // SAFETY: the statement's text (i0 bytes)
             unsafe { core::slice::from_raw_parts(base as *const u8, i[0].max(0) as usize) }.to_vec()
-        } else if op == EE_SCREENS_SEETX_EVENT_ADD_STRING {
-            // SAFETY: as above (p0's)
-            unsafe { core::slice::from_raw_parts(p[0] as *const u8, i[0].max(0) as usize) }.to_vec()
         } else {
             Vec::new()
         };

@@ -790,7 +790,7 @@ pub fn step(w: &[String]) -> Step {
             // ctl c|e check|slide|radio INDEX [VALUE]: a condition (c) or effect (e) control
             let i = l(3) as usize;
             let w2 = w.get(2).map_or("", |s| s.as_str());
-            let (slider, radio) = if w1 == "c" {
+            let radio = if w1 == "c" {
                 match w2 {
                     "check" => {
                         #[cfg(not(test))]
@@ -822,15 +822,15 @@ pub fn step(w: &[String]) -> Step {
                         });
                         return;
                     }
-                    "slide" => (t.sliders[i], 0),
-                    _ => (0, t.radios[i]),
+                    "slide" => {
+                        #[cfg(not(test))]
+                        crate::screens::editor_form_ffi::update_effect_slider(x::editor(), i, |s| s.set(l(4) as i32));
+                        return;
+                    }
+                    _ => t.radios[i],
                 }
             };
-            if slider != 0 {
-                // a person's drag: the value set, then the range-changed event the slider fires
-                h(O::SliderSetValue, slider, &[l(4) as i64]);
-                fire(slider, x::TRIGGER_RANGE_CHANGED);
-            } else if radio != 0 {
+            if radio != 0 {
                 h(O::RadioCheck, radio, &[]); // fires the checked event unless it was checked
             }
         }),
@@ -1004,6 +1004,18 @@ pub fn step(w: &[String]) -> Step {
             }
             #[cfg(not(test))]
             if c == "slider" {
+                use crate::screens::editor_tscreen::sliders::{COUNT, FIRST};
+                let effect_index = if let Some(raw) = w1.strip_prefix('%') {
+                    let start = x::editor_snapshot().trigger_draft.effect_slider_start;
+                    start.and_then(|start| strtoul_0(raw).checked_sub(start))
+                } else {
+                    strtoul_0(w1).checked_sub(FIRST)
+                };
+                if let Some(index) = effect_index.filter(|&i| i < COUNT as u32) {
+                    return crate::screens::editor_form_ffi::update_effect_slider(x::editor(), index as usize, |s| {
+                        s.set(l(2) as i32)
+                    });
+                }
                 if let Some(id) = x::game_option(w1).or_else(|| {
                     x::player_row_id(w1).filter(|&id| crate::screens::editor_players::citizens_row(id).is_some())
                 }) {

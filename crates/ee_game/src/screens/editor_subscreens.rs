@@ -328,6 +328,8 @@ impl EffectScreen {
         model: SharedEditorModel,
     ) -> EffectScreen {
         let controls = at::<H, ()>(h, model.clone(), 0, None, 0).controls_new(form, index);
+        // The original effect form starts its four sliders after 40 logical rows.
+        model.lock().trigger_draft.effect_slider_start = Some(*index + 40);
         make_controls(s, h, controls, form, index, &effect_controls());
         // Preserve the form slots of the now model-owned title and selector.
         *index += 2;

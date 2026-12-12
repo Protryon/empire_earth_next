@@ -164,16 +164,6 @@ fn pointer_at(form: Cpp, x: i32, y: i32) {
     }
 }
 
-/// The slider's thumb rectangle (left, top, right, bottom), if `id` is a slider.
-#[cfg(not(test))]
-fn read_slider_thumb(form: Cpp, id: u32) -> Option<[i32; 4]> {
-    let ctl = direct::form_control_by_id(form, id);
-    let mut f = [0.0f32; 4];
-    direct::slider_call_f(ctl, ee_ui::sliderobj::EeUiSliderCall::ThumbRectangle, 0, 0, &mut f)?;
-    // the rectangle's floats: bottom, left, right, top
-    Some([f[1] as i32, f[3] as i32, f[2] as i32, f[0] as i32])
-}
-
 #[cfg(not(test))]
 pub(crate) struct LiveScenarioEditorHost(pub(crate) Cpp);
 
@@ -939,7 +929,7 @@ fn read_control(
         K::Check | K::Radio => (read_control_text(form, id), Vec::new(), None, read_is_checked(form, id)),
         _ => (read_control_text(form, id), Vec::new(), None, false),
     };
-    let thumb = if kind == K::Slider { read_slider_thumb(form, id) } else { None };
+    let thumb = None;
     Some(DetailControl { id, kind, rect, text, checked, centered, lines, selected, thumb })
 }
 
@@ -962,9 +952,6 @@ fn read_detail_controls(form: Cpp, sub: editor_triggers::TriggerSubScreen) -> Ve
                 push(id, K::Radio, false);
             }
 
-            for id in 0x9a6..=0x9a9 {
-                push(id, K::Slider, false);
-            }
             for id in 0x9bf..=0x9c0 {
                 push(id, K::List, false);
             }
@@ -1131,20 +1118,15 @@ pub(crate) fn dispatch_editor_triggers_action(form: Cpp, action: editor_triggers
         editor_triggers::Action::SliderReleaseAt { control: editor_triggers::CTL_CONDITION_HOUR_SLIDER, x, y } => {
             crate::screens::editor_tabsx::update_condition_hour(form as usize, |hour| hour.page(x, y))
         }
-        editor_triggers::Action::SliderDragTo { control, x, y } => {
-            let mut f = [x as f32, y as f32, 0.0, 0.0];
-            direct::slider_call_f(
-                direct::form_control_by_id(form, control),
-                ee_ui::sliderobj::EeUiSliderCall::DragTo,
-                0,
-                0,
-                &mut f,
-            );
+        editor_triggers::Action::SliderDragTo { control, x, .. } => {
+            if let Some(index) = control.checked_sub(crate::screens::editor_tscreen::sliders::FIRST) {
+                crate::screens::editor_form_ffi::update_effect_slider(form as usize, index as usize, |s| s.drag(x));
+            }
         }
         editor_triggers::Action::SliderReleaseAt { control, x, y } => {
-            let mut f = [x as f32, y as f32, 0.0, 0.0];
-            let call = ee_ui::sliderobj::EeUiSliderCall::ButtonUpAt;
-            direct::slider_call_f(direct::form_control_by_id(form, control), call, 0, 0, &mut f);
+            if let Some(index) = control.checked_sub(crate::screens::editor_tscreen::sliders::FIRST) {
+                crate::screens::editor_form_ffi::update_effect_slider(form as usize, index as usize, |s| s.page(x, y));
+            }
         }
         editor_triggers::Action::SetEditText { control, text, commit_event } => {
             use crate::screens::menus::MenuHost;

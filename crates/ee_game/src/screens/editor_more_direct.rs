@@ -9,11 +9,9 @@ use std::sync::Mutex;
 use ee_base::math::types::{Ge2DPoint, GeRectangle};
 use ee_base::time::EeTimePoll;
 use ee_base::ustring::EeUWideStringObj;
-use ee_ui::controlobj::EeUiControlCall;
 use ee_ui::direct::{self, Cpp};
 
 use ee_ui::listobj::{EeUiListCall, EeUiListSlot};
-use ee_ui::slider_change::slider_change_event_new;
 
 use crate::screens::mouse_modes::{EeScreensBuildGateFields, EeScreensBuildWallFields, EeScreensSeUnitParts};
 
@@ -132,14 +130,6 @@ pub(crate) fn seet(condition: bool, op: u32, p: [usize; 3], i: &mut [i32; 4], f:
                         core::ptr::null_mut(),
                     )
                 };
-            }
-        }
-        EE_SCREENS_SEET_OP_SLIDER_MODIFIER => {
-            // the slider's range event's change (`GetTriggerEvent(kControlTriggerRangeChanged)->SliderChange()`)
-            let e = direct::control_call(at(EE_SCREENS_SEET_A_SLIDER, k), EeUiControlCall::TriggerEvent, 0x3e8, 0);
-            // SAFETY: the live event
-            if let Some(sc) = unsafe { ee_ui::slider_change::from_ui_event(e as *mut c_void) } {
-                sc.set_modifier(f[0]);
             }
         }
         EE_SCREENS_SEET_OP_GRAPHIC_COUNT => {
@@ -264,9 +254,6 @@ pub(crate) fn seetx(op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [f32; 4]) 
     let behavior = |k: i32| ee_data::tables::cp_behavior(k as usize);
     match op {
         EE_SCREENS_SEETX_LIST_GETEXT => out(direct::list_text(p[0] as Cpp)),
-        EE_SCREENS_SEETX_EV_SLIDER => {
-            out(slider_change_event_new(ptr::<c_void>(p[0] as usize), f[0], i[0] as i32) as usize);
-        }
         EE_SCREENS_SEETX_FORMAT_NUMBER => {
             // SAFETY: p1 holds i0 bytes of format string
             let mut fmt = unsafe { wide(p[1], i[0]) };
@@ -300,17 +287,6 @@ pub(crate) fn seetx(op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [f32; 4]) 
             return Some(unsafe { write_bytes(p[2], i[3], &text) });
         }
         EE_SCREENS_SEETX_COMBO_FONT_530 => font(direct::combo_ge_text(p[0] as Cpp) as usize),
-        EE_SCREENS_SEETX_EVENT_ADD_STRING => {
-            // SAFETY: p1 the live slider change event; p0 the text's i0 bytes
-            unsafe {
-                if let Some(sc) = ee_ui::slider_change::from_ui_event(ptr::<c_void>(p[1] as usize)) {
-                    let mut text = wide(p[0], i[0]);
-                    let bytes = core::ffi::CStr::from_ptr(text.bytes().as_ptr().cast::<c_char>()).to_bytes();
-                    sc.add(f[0], bytes);
-                    text.free();
-                }
-            }
-        }
         EE_SCREENS_SEETX_GRAPHIC => out(ee_render::gfx::geffect_table::ee_gfx_geffect_get(i[0] as u32 as u32) as usize),
         EE_SCREENS_SEETX_UNIT_TYPE_CLASS => {
             out(crate::gamecpp::records::uc_at(ee_sim::units::uc_rest::ee_units_unit_type_at(i[0] as u32) as usize)

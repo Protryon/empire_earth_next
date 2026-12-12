@@ -197,7 +197,7 @@ fn media<H: SeplHost + ?Sized>(c: &mut Fx<H>, k: u32, slot: u32) {
             c.select_silent(SCEN, 1, o as u32);
             let file = c.effect_text(EE_SCREENS_SEET_S_FILE_NAME);
             c.set_edit_text(EffectText::Line, &file);
-            c.set_slider_if(0, v.wrapping_add(1) as i32);
+            c.set_slider(0, v.wrapping_add(1) as i32);
             show_camera_scroll_speed(c);
         }
         (2, EE_SCREENS_SEET_SHOW) => {
@@ -221,14 +221,7 @@ fn media<H: SeplHost + ?Sized>(c: &mut Fx<H>, k: u32, slot: u32) {
             let (x, y) = (c.left(LABEL, 7), c.bottom(LABEL, 7) + 1.0);
             c.set_rect(SLIDER, 0, x, y, 110.0, 20.0);
             c.show(SLIDER, 0);
-            let ev = c.event_new(
-                EE_SCREENS_SEET_EV_OBJECTS,
-                [EE_SCREENS_SEE_MSD_CAMERA_SCROLL as i32, 0, 0],
-                [0.0; 2],
-                c.me,
-            );
-            c.event_set(SLIDER, 0, T_RANGE, ev);
-            c.release(ev);
+            c.set_role(0, SliderRole::Dialogue);
             c.range(0, 0, 0xb);
             c.set_slider(0, 0);
             let x2 = c.right(SLIDER, 0) + 1.0;
@@ -383,7 +376,7 @@ fn hour_slider<H: SeplHost + ?Sized>(c: &mut Fx<H>, speed: bool, slot: u32) {
             c.align(LABEL, 2, AL_LEFT);
             c.hide(LABEL, 2);
             c.hide(SLIDER, 0);
-            c.event_null(SLIDER, 0, T_RANGE);
+            c.set_role(0, SliderRole::None);
             c.align(LABEL, 3, AL_LEFT);
             c.hide(LABEL, 3);
         }
@@ -393,7 +386,7 @@ fn hour_slider<H: SeplHost + ?Sized>(c: &mut Fx<H>, speed: bool, slot: u32) {
                 let text = c.format_float(b"%#2.1f\0", (hour as f32 + 1.0) * 0.1);
                 c.text(LABEL, 3, &text);
             }
-            c.set_slider_if(0, hour as i32);
+            c.set_slider(0, hour as i32);
         }
         EE_SCREENS_SEET_SHOW => {
             c.set_rect(LABEL, 2, 220.0, 641.0, 100.0, 20.0);
@@ -403,12 +396,8 @@ fn hour_slider<H: SeplHost + ?Sized>(c: &mut Fx<H>, speed: bool, slot: u32) {
             let y = c.bottom(LABEL, 2) + 5.0;
             c.range(0, 0, if speed { 0x1d } else { 0x17 });
             c.locate(SLIDER, 0, 220.0, y);
-            c.page_size(0, 1);
             c.show(SLIDER, 0);
-            let (format, scale, offset) = if speed { (1, 0.1, 0.1) } else { (0, 1.0, 0.0) };
-            let ev = c.event_new(EE_SCREENS_SEET_EV_SLIDER_FORMAT, [3, format, 0], [scale, offset], 0);
-            c.event_set(SLIDER, 0, T_RANGE, ev);
-            c.release(ev);
+            c.set_role(0, if speed { SliderRole::Speed } else { SliderRole::Hour });
             let (x, y) = (c.left(SLIDER, 0) + 40.0, c.bottom(SLIDER, 0) + 5.0);
             c.set_rect(LABEL, 3, x, y, if speed { 40.0 } else { 20.0 }, 20.0);
             let v = c.slider(0);
@@ -845,7 +834,7 @@ impl AiTypes {
                     c.hide(SLIDER, k);
                 }
                 for k in 0..3 {
-                    c.event_null(SLIDER, k, T_RANGE);
+                    c.set_role(k, SliderRole::None);
                 }
                 c.model.lock().trigger_draft.effect_help = EffectHelp::default();
                 c.event_null(COMBO, 1, T_SELECTION);
@@ -859,16 +848,16 @@ impl AiTypes {
                 // the original reads past an empty list: nothing more then
                 let Some(b) = self.attributes.borrow().get(at).copied() else { return };
                 self.show_ranges(c, at as u32);
-                c.set_slider_if(0, e.mIntValue1 as i32);
+                c.set_slider(0, e.mIntValue1 as i32);
                 c.number(LABEL, 6, e.mIntValue1 as i32);
-                c.set_slider_if(1, e.mIntValue2 as i32);
+                c.set_slider(1, e.mIntValue2 as i32);
                 c.number(LABEL, 9, e.mIntValue2 as i32);
                 let mut scale = c.behavior(b as u32, EE_SCREENS_SEET_B_FLOAT_SCALE);
                 if scale == 0 {
                     scale = 1;
                 }
                 let v = (e.mFloatValue * scale as f32 + 0.0001f32) as i32;
-                c.set_slider_if(2, v);
+                c.set_slider(2, v);
                 let text = c.format_float(b"%g\0", e.mFloatValue);
                 c.text(LABEL, 12, &text);
                 let ev = c.event_new(
@@ -914,9 +903,7 @@ impl AiTypes {
                     let y = c.bottom(LABEL, title) + 1.0;
                     c.set_rect(SLIDER, k, x, y, 125.0, 20.0);
                     c.show(SLIDER, k);
-                    let ev = c.slider_event(value, 1.0, 0);
-                    c.event_set(SLIDER, k, T_RANGE, ev);
-                    c.release(ev);
+                    c.set_role(k, SliderRole::Attribute { label: value, scale: 1 });
                     let x2 = c.right(SLIDER, k) + 1.0;
                     c.set_rect(LABEL, value, x2, y, 49.0, 20.0);
                     c.show(LABEL, value);
@@ -959,8 +946,8 @@ impl AiTypes {
                 }
                 c.range(k, lo, hi);
                 c.set_slider(k, lo);
+                c.set_role(k, SliderRole::Attribute { label: value, scale });
                 let scale = scale as f32;
-                c.slider_modifier(k, 1.0 / scale);
                 let v = c.slider(k);
                 let text = c.format_float(b"%g\0", v as f32 / scale);
                 c.text(LABEL, value, &text);

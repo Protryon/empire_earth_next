@@ -124,6 +124,31 @@ pub(crate) fn update_model(shell: usize, edit: impl FnOnce(&mut EditorModel)) {
     read_editor(shell, |form| edit(&mut form.model.lock()));
 }
 
+/// Write the visible caption after releasing the editor lock. The remaining effect labels
+/// are still form-owned and are also read by the effect Store callbacks.
+pub(crate) fn update_effect_slider(
+    shell: usize,
+    index: usize,
+    edit: impl FnOnce(&mut crate::screens::editor_players::options::PlayerSlider),
+) {
+    let mut changed = None;
+    update_model(shell, |model| {
+        if let Some(slider) = model.trigger_draft.effect_sliders.get_mut(index) {
+            edit(&mut slider.track);
+            changed = Some(*slider);
+        }
+    });
+    let Some((label, text)) = changed.and_then(|slider| {
+        slider.caption(|id| crate::screens::hud_direct::resource_string(i64::from(id)).unwrap_or_default().to_vec())
+    }) else {
+        return;
+    };
+    let ctl = ee_ui::direct::form_control_by_id(shell as ee_ui::direct::Cpp, 0x96a + label);
+    if !ctl.is_null() {
+        crate::screens::hud_direct::label_set_text(ctl, &text);
+    }
+}
+
 pub(crate) fn edit_clause(edit: crate::screens::editor_trigger::ClauseEdit) {
     let form = crate::screens::ui_objects::editor_form() as usize;
     let mut action = None;

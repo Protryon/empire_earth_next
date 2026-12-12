@@ -154,13 +154,6 @@ fn the_editor_events() {
 
 #[test]
 fn the_form_events() {
-    use crate::screens::editor_events::*;
-    let (_, log) = run(
-        |_, _, _| 0,
-        |x, y| see(x, y, EE_SCREENS_SEE_OP_SLIDER_TEXT, [0x60, 0x61, 0], &[0; 4], &[2.5, 0.0, 0.0, 0.0]),
-    );
-    assert_eq!(ops(&log), vec![('y', EE_SCREENS_SEEX_PRINT), ('y', EE_SCREENS_SEEX_LABEL_TEXT)]);
-    assert_eq!((log[0].2[1], log[0].4[0], log[1].2[0]), (0x61, 2.5, 0x60));
     let (r, _) = run(|_, _, _| 0, |x, y| see(x, y, u32::MAX, [0; 3], &[0; 4], &[0.0; 4]));
     assert_eq!(r, None);
 }

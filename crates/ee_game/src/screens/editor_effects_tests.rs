@@ -17,7 +17,6 @@ struct Mock {
     rects: HashMap<(i32, i32), [f32; 4]>,
     selections: HashMap<(i32, i32), i32>,
     checked: HashMap<(i32, i32), bool>,
-    sliders: HashMap<i32, i32>,
     texts: HashMap<(i32, i32), Vec<u8>>,
     effect_texts: HashMap<i32, Vec<u8>>,
     events: HashMap<(i32, i32, i32), usize>,
@@ -75,11 +74,6 @@ impl SeplHost for Mock {
             }
             EE_SCREENS_SEET_OP_LINE_COUNT => 3,
             EE_SCREENS_SEET_OP_CHECKED => *self.checked.get(&key).unwrap_or(&false) as i32,
-            EE_SCREENS_SEET_OP_SLIDER => *self.sliders.get(&i[1]).unwrap_or(&0),
-            EE_SCREENS_SEET_OP_SET_SLIDER => {
-                self.sliders.insert(i[1], i[2]);
-                0
-            }
             EE_SCREENS_SEET_OP_EVENT_NEW => {
                 self.next_event += 1;
                 unsafe { *(p[2] as *mut usize) = self.next_event };
@@ -251,10 +245,10 @@ fn attribute_ranges_hide_an_empty_range_and_scale_the_float() {
     // the second slider's range is empty: its four controls hidden
     let hidden: Vec<_> =
         ops(&m, EE_SCREENS_SEET_OP_DISPLAY).iter().filter(|i| i[2] == 0).map(|i| (i[0], i[1])).collect();
-    assert_eq!(hidden, vec![(LABEL as i32, 7), (LABEL as i32, 9), (SLIDER as i32, 1), (LABEL as i32, 8)]);
+    assert_eq!(hidden, vec![(LABEL as i32, 7), (LABEL as i32, 9), (LABEL as i32, 8)]);
+    assert!(!m.model.lock().trigger_draft.effect_sliders[1].visible);
     // a scale of 0 reads as 1
-    let modifier = m.log.iter().find(|x| x.0 == EE_SCREENS_SEET_OP_SLIDER_MODIFIER);
-    assert!(modifier.is_some());
+    assert_eq!(m.model.lock().trigger_draft.effect_sliders[2].role, SliderRole::Attribute { label: 12, scale: 1 });
     let help = m.model.lock().trigger_draft.effect_help;
     assert_eq!(help.hit(10, 692), Some(0x96e));
     assert_eq!(help.hit(135, 713), Some(0x9a6));

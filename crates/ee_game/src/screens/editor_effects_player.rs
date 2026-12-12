@@ -449,8 +449,8 @@ fn camera<H: SeplHost + ?Sized>(c: &mut Fx<H>, slot: u32) {
             c.hide(RADIO, 2);
             c.hide(SLIDER, 0);
             c.hide(SLIDER, 1);
-            c.event_null(SLIDER, 0, T_RANGE);
-            c.event_null(SLIDER, 1, T_RANGE);
+            c.set_role(0, SliderRole::None);
+            c.set_role(1, SliderRole::None);
             for k in [7, 9, 8, 10] {
                 c.hide(LABEL, k);
             }
@@ -469,9 +469,9 @@ fn camera<H: SeplHost + ?Sized>(c: &mut Fx<H>, slot: u32) {
             load_area_object(c, 2, 4, 2, e.mUsesTargetArea, (e.mTargetArea as u32, e.mTargetObject as u32));
             c.set_checked(1, e.mIsAttack);
             c.set_checked(0, e.mUsesFavorites);
-            c.set_slider_if(0, e.mIntValue1 as i32);
+            c.set_slider(0, e.mIntValue1 as i32);
             c.fire_range(0);
-            c.set_slider_if(1, e.mIntValue2 as i32);
+            c.set_slider(1, e.mIntValue2 as i32);
             c.fire_range(1);
             area_object_event(c, 0, EE_SCREENS_SEE_USE_AREA_OBJECT);
             area_object_event(c, 2, EE_SCREENS_SEE_FACE_AREA_OBJECT);
@@ -515,21 +515,8 @@ fn camera<H: SeplHost + ?Sized>(c: &mut Fx<H>, slot: u32) {
             let y = c.bottom(LABEL, 8) + 1.0;
             c.set_rect(SLIDER, 1, x, y, 210.0, 20.0);
             c.range(1, 0, 0x65);
-            c.page_size(1, 1);
             c.show(SLIDER, 1);
-            let ev = c.slider_event(10, 1.0, -51);
-            for (v, s) in [
-                (-51.0, &b"Current"[..]),
-                (-50.0, b"HighPitch"),
-                (-1.0, b"LowPitch"),
-                (0.0, b"None"),
-                (1.0, b"Close In"),
-                (50.0, b"UpFarBack"),
-            ] {
-                c.event_string(ev, v, s);
-            }
-            c.event_set(SLIDER, 1, T_RANGE, ev);
-            c.release(ev);
+            c.set_role(1, SliderRole::Zoom);
             let v = c.slider(1);
             c.number(LABEL, 10, v.wrapping_sub(10));
             label(c, 7, IDS_SCROLL_SPEED, x, 641.0, 140.0, 20.0);
@@ -539,14 +526,8 @@ fn camera<H: SeplHost + ?Sized>(c: &mut Fx<H>, slot: u32) {
             let y = c.bottom(LABEL, 7) + 1.0;
             c.set_rect(SLIDER, 0, x, y, 210.0, 20.0);
             c.range(0, 0, 100);
-            c.page_size(0, 1);
             c.show(SLIDER, 0);
-            let ev = c.slider_event(9, 1.0, 0);
-            c.event_string_id(ev, 0.0, IDS_SNAP);
-            c.event_string_id(ev, 1.0, IDS_INGAME_FAST);
-            c.event_string_id(ev, 100.0, IDS_INGAME_SLOW);
-            c.event_set(SLIDER, 0, T_RANGE, ev);
-            c.release(ev);
+            c.set_role(0, SliderRole::Scroll);
             let v = c.slider(0);
             c.number(LABEL, 9, v);
             c.form_display(CONTROL_8, false);

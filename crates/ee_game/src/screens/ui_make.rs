@@ -24,7 +24,6 @@ use ee_ui::lle_control::{free_box, RustControlHead};
 use ee_ui::lle_make::{init_head, init_lbstring_in_place, manager_bitmap, CppWideVec, RustLBString};
 use ee_ui::managerobj::{ee_ui_manager_new, ManagerRef};
 use ee_ui::rect::UiRect;
-use ee_ui::sliderobj::{ee_ui_slider_new, EeUiSlider};
 use ee_ui::tableobj::{ee_ui_controls_table_data, EeUiTableKind, EeUiTableMake};
 
 /// cbindgen:ignore
@@ -35,21 +34,21 @@ mod ui_sys {
     pub(crate) use ee_ui::lle_combo::ee_ui_combo_construct;
     pub(crate) use ee_ui::lle_control::ee_ui_control_construct;
     pub(crate) use ee_ui::lle_form::ee_ui_form_host;
-    pub(crate) use ee_ui::lle_hosts::{ee_ui_button_host, ee_ui_slider_host};
+    pub(crate) use ee_ui::lle_hosts::ee_ui_button_host;
     pub(crate) use ee_ui::lle_manager::ee_ui_manager_destroy;
     pub(crate) use ee_ui::lle_manager::ee_ui_manager_host;
     pub(crate) use ee_ui::lle_manager::ee_ui_manager_start;
 }
 use ui_sys::{
     ee_ui_button_host, ee_ui_combo_construct, ee_ui_control_construct, ee_ui_form_host, ee_ui_manager_destroy,
-    ee_ui_manager_host, ee_ui_manager_start, ee_ui_slider_host,
+    ee_ui_manager_host, ee_ui_manager_start,
 };
 
 use crate::screens::command_units::{EeScreensCommandUnitsFields, EE_SCREENS_CU_DO_INIT};
 use crate::screens::command_units_calls::ffi::ee_screens_cu_construct;
 use crate::screens::editor_shells::{
     BUTTON as SH_BUTTON, CHECK as SH_CHECK, COMBO as SH_COMBO, CONTROL as SH_CONTROL, EE_SCREENS_SHELL_COMBO,
-    LIST as SH_LIST, RADIO as SH_RADIO, SLIDER as SH_SLIDER,
+    LIST as SH_LIST, RADIO as SH_RADIO,
 };
 use crate::screens::editor_whole::EE_SCREENS_SEW_ROTATE;
 use crate::screens::hud_ctl::{
@@ -97,7 +96,7 @@ pub(crate) struct RustShellData {
     pub over: u64,
 }
 
-/// `EEUIShellSlider` (and other shell controls holding a typed `Arc<T>`).
+/// Shell controls holding a typed `Arc<T>`.
 #[repr(C)]
 pub(crate) struct RustShellObj<T> {
     pub head: RustControlHead,
@@ -351,7 +350,6 @@ fn shell_control_kind(base: u32) -> EeUiControlKind {
         SH_CHECK => EeUiControlKind::ShellCheck,
         SH_COMBO => EeUiControlKind::ShellCombo,
         SH_LIST => EeUiControlKind::ShellList,
-        SH_SLIDER => EeUiControlKind::ShellSlider,
         _ => EeUiControlKind::ShellControl,
     }
 }
@@ -545,28 +543,6 @@ pub(crate) unsafe fn make_shell(
                     EeUiListKind::ShellList,
                 );
                 finish_shell(addr_of_mut!((*ctl).base.head), addr_of_mut!((*ctl).shell), base, kind, args);
-                ctl.cast()
-            }
-            SH_SLIDER => {
-                let ctl = Box::into_raw(Box::new(RustShellObj::<EeUiSlider> {
-                    head: core::mem::zeroed(),
-                    rust: None,
-                    shell: core::mem::zeroed(),
-                }));
-                init_head::<RustShellObj<EeUiSlider>>(
-                    ctl.cast(),
-                    addr_of_mut!((*ctl).head),
-                    UIControlType::kControlTypeSlider,
-                    m.id,
-                    rect,
-                    form,
-                    m.index,
-                    m.border,
-                    0,
-                );
-                (*ctl).head.fields.mControlKind = EeUiControlKind::Slider;
-                (*ctl).rust = Some(ee_ui_slider_new(ctl.cast(), Some(ee_ui_slider_host), m.style as u32));
-                finish_shell(addr_of_mut!((*ctl).head), addr_of_mut!((*ctl).shell), base, kind, args);
                 ctl.cast()
             }
             SH_CONTROL => {

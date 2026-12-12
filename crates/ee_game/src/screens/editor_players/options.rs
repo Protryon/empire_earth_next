@@ -18,7 +18,7 @@ pub struct GameOptions {
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct PlayerSlider {
     pub value: i32,
-    min: i32,
+    pub(crate) min: i32,
     pub max: i32,
     left: i32,
     pub rect: [i32; 4],
@@ -31,7 +31,7 @@ impl PlayerSlider {
         right + 1 - left - (bottom - top)
     }
 
-    fn new(rect: [i32; 4], [min, max, value]: [i32; 3]) -> Self {
+    pub(crate) fn new(rect: [i32; 4], [min, max, value]: [i32; 3]) -> Self {
         let mut slider = Self { min, max: max.max(min), value: min, left: rect[0], rect };
         slider.set(value);
         slider

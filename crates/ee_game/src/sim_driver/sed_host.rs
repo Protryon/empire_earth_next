@@ -1297,7 +1297,7 @@ pub struct EffControls {
     pub effect_combos: [usize; 2],
     pub scenario: [usize; 4],
     pub radios: [usize; 6],
-    pub sliders: [usize; 4],
+
     pub lists: [usize; 2],
 }
 

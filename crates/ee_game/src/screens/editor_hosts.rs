@@ -401,15 +401,6 @@ pub(crate) fn seetx(op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [f32; 4]) 
                 let e = crate::screens::editor_whole_ffi::ee_screens_see_new(i[0] as u32, core::ptr::null_mut());
                 found(p[2], see_wrap(e));
             }
-            EE_SCREENS_SEETX_EV_SLIDER_FORMAT => {
-                let e = crate::screens::editor_whole_ffi::ee_screens_see_new_slider(
-                    p[0] as *mut c_void,
-                    p[1] as *const core::ffi::c_char,
-                    f[0],
-                    f[1],
-                );
-                found(p[2], see_wrap(e));
-            }
             EE_SCREENS_SEETX_EV_USE_OBJECT_AREA => {
                 let area = (i[0] as u32 as u64 | (i[1] as u32 as u64) << 32) as usize;
                 let e = crate::screens::editor_whole_ffi::ee_screens_see_new_object_area(
