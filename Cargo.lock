@@ -663,7 +663,6 @@ dependencies = [
  "ee_render",
  "ee_sim",
  "ee_ui",
- "ee_won_gui",
  "ee_won_lobby",
  "ee_won_net",
  "iced_core",

@@ -208,18 +208,6 @@ pub(crate) fn new_rust_simple_action(class: u8, payload: usize) -> usize {
     })) as usize
 }
 
-/// `WonGuiRef`: `AddRef`/`Release` on a `RefCount*`.
-#[cfg(not(test))]
-unsafe extern "C" fn won_gui_ref(p: *mut c_void, hold: i32) {
-    ee_won_net::rc::hold(p, hold != 0);
-}
-
-/// `RefCountFree`: frees a Rust-made `RefCount` whose last reference went (was `ee/EEWonNet.h`).
-#[cfg(not(test))]
-unsafe extern "C" fn won_rc_free(object: *mut c_void) {
-    ee_won_gui::guistrobj::ee_won_gstr_free(object.cast());
-}
-
 /// `WonHooks::Core()`: the game's WON network core table (was `ee/wonapi/WONRouting.h`).
 #[cfg(not(test))]
 const WON_CORE_HOOKS: ee_won_net::cppcore::EeWonCoreHooks = ee_won_net::cppcore::EeWonCoreHooks {
@@ -262,13 +250,11 @@ pub(crate) fn init_won_glue() {
 pub fn ee_app_won_glue_init() {
     #[cfg(not(test))]
     {
-        ee_won_net::rc::ee_won_rc_set_free(Some(won_rc_free));
+        ee_won_lobby::init_runtime();
         // SAFETY: `&WON_CORE_HOOKS` is `'static`
         unsafe {
             ee_won_net::netmade::ee_won_netmade_bind(&WON_CORE_HOOKS);
             ee_won_lobby::resource::init_rust_slots();
-            ee_won_gui::compobj::register_game();
-            ee_won_gui::gamewin::ee_won_gui_ref_register(Some(won_gui_ref));
         }
         ee_won_lobby::gluesplit::set_field_layer(field);
         ee_won_lobby::eesound::ee_won_eesound_register(Some(sound_host));
