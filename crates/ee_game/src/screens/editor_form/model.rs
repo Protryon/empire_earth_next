@@ -39,6 +39,7 @@ pub(crate) struct EditorModel {
     pub display_epochs: bool,
     pub tech_filter: crate::screens::editor_players::TechFilter,
     pub player_page: crate::screens::editor_players::PlayerPage,
+    pub player_identities: [crate::screens::editor_players::PlayerIdentity; 17],
     pub player_resources: [crate::screens::editor_players::RowResources; 17],
     pub player_checks: [crate::screens::editor_players::RowChecks; 17],
     pub player_selector: crate::screens::editor_players::PlayerSelector,

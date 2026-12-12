@@ -414,17 +414,6 @@ pub(crate) fn sepl(op: u32, p: [usize; 3], i: &mut [i32; 4]) -> Option<i32> {
             i[2] as i32,
         ),
         EE_SCREENS_SEPL_OP_MINIMAP_RECOLOR => crate::gamecpp::minimap::ee_gamecpp_minimap_recolor(get!(gMiniMap)),
-        EE_SCREENS_SEPL_OP_NAME_TO_EDIT | EE_SCREENS_SEPL_OP_NAME_FROM_EDIT => {
-            // `gWorld.mPlayers[i0]->mName` to the edit box p0, from its line 0
-            let player = crate::gamecpp::records::g_player(i[0] as usize);
-            // SAFETY: the live player's names record; its name a live string
-            let name = unsafe { &mut (*ee_sim::units::player_objects::names_of(player as u64)).mName };
-            if op == EE_SCREENS_SEPL_OP_NAME_TO_EDIT {
-                crate::screens::editor_direct::edit_set_text(c, &name.bytes_vec());
-            } else {
-                name.assign_bytes(&crate::screens::editor_direct::edit_line(c));
-            }
-        }
         _ => return None,
     }
     Some(0)

@@ -994,6 +994,23 @@ pub fn step(w: &[String]) -> Step {
             let editor = x::editor_snapshot();
             let headings = editor.player_headings;
             for word in &w[1..] {
+                use crate::screens::editor_players::PlayerIdentity;
+                let row_id = x::player_row_id(word);
+                let title = if word.starts_with('%') {
+                    row_id.and_then(PlayerIdentity::title_row)
+                } else {
+                    (row_id == Some(0x13d)).then_some(16)
+                };
+                if let Some(player) = title {
+                    let identity = &editor.player_identities[player];
+                    let title = PlayerIdentity::title(player, d::editor_string);
+                    out.push(format!("  {word} mode={} '{title}'", u8::from(identity.title_shown)));
+                    continue;
+                }
+                if let Some(player) = row_id.and_then(PlayerIdentity::name_row) {
+                    out.push(format!("  {word} mode={}", u8::from(editor.player_identities[player].name_shown)));
+                    continue;
+                }
                 use crate::screens::editor_form::{
                     HELP_ID, HELP_INDEX, MINIMAP_ID, MINIMAP_INDEX, STATUS_ID, STATUS_INDEX,
                 };
@@ -1254,6 +1271,15 @@ pub fn step(w: &[String]) -> Step {
             // edit ID TEXT: an editor edit box's text set ("-" for none)
             let w2 = w.get(2).map_or("", |s| s.as_str());
             let text = if w2 == "-" { "" } else { w2 };
+            #[cfg(not(test))]
+            if let Some(player) =
+                x::player_row_id(w1).and_then(crate::screens::editor_players::PlayerIdentity::name_row)
+            {
+                crate::screens::editor_form_ffi::update_model(x::editor(), |m| {
+                    m.player_identities[player].edit(text.as_bytes())
+                });
+                return;
+            }
             #[cfg(not(test))]
             if let Some(field) = x::player_row_id(w1).and_then(crate::screens::editor_players::PlayerResource::by_id) {
                 crate::screens::editor_form_ffi::update_model(x::editor(), |m| {

@@ -177,7 +177,6 @@ pub const EE_SCREENS_SEPL_OP_COMBO_SELECTION: u32 = 10;
 pub const EE_SCREENS_SEPL_OP_SET_SELECTION: u32 = 12;
 /// The edit box p0's text set to the number i0 ("%lu") / to the edit box p1's first line / -> its first line as
 /// an integer (`GetTextAsInt`).
-pub const EE_SCREENS_SEPL_OP_EDIT_COPY: u32 = 14;
 /// -> the slider p0's value / its value set to i0.
 pub const EE_SCREENS_SEPL_OP_SLIDER: u32 = 16;
 pub const EE_SCREENS_SEPL_OP_SET_SLIDER: u32 = 17;
@@ -470,6 +469,12 @@ pub trait SeplHost {
     /// The two hosts that change the active player notify the unit and technology tabs.
     fn player_changed(&mut self) {}
 
+    fn player_name(&mut self, _player: u32) -> Vec<u8> {
+        Vec::new()
+    }
+
+    fn set_player_name(&mut self, _player: u32, _name: &[u8]) {}
+
     fn diplomacy_name(&mut self, _player: u32) -> String {
         String::new()
     }
@@ -644,15 +649,51 @@ impl PlayerResource {
     }
 }
 
+/// The title is localized independently from the editable name saved with the scenario.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub(crate) struct PlayerIdentity {
+    pub title_shown: bool,
+    pub name_shown: bool,
+    name: std::sync::Arc<[u8]>,
+}
+
+impl PlayerIdentity {
+    pub(crate) fn name_row(id: u32) -> Option<usize> {
+        let offset = id.checked_sub(427)?;
+        (offset < 16 * 24 && offset.is_multiple_of(24)).then_some(1 + (offset / 24) as usize)
+    }
+
+    /// Each title occupies its own logical slot but shares the ID 0x13d. The last title wins by ID.
+    pub(crate) fn title_row(logical_id: u32) -> Option<usize> {
+        let offset = logical_id.checked_sub(418)?;
+        (offset < 16 * 24 && offset.is_multiple_of(24)).then_some(1 + (offset / 24) as usize)
+    }
+
+    pub(crate) fn title(player: usize, mut string: impl FnMut(u32) -> String) -> String {
+        if player == 1 {
+            string(EE_SCREENS_SEPL_IDS_SE_HUMAN)
+        } else {
+            format!("{} {player}", string(EE_SCREENS_SEPL_IDS_SE_PLAYER))
+        }
+    }
+
+    pub(crate) fn text(&self) -> std::borrow::Cow<'_, str> {
+        String::from_utf8_lossy(&self.name)
+    }
+
+    pub(crate) fn edit(&mut self, name: &[u8]) {
+        let n = ee_ui::text::offset(&ee_ui::text::Platform, name, 50);
+        self.name = name[..n].into();
+    }
+}
+
 /// A player row (`EESEPlayerRow`): row 0 edits all players (no title, name, colour, CPU-only or shared LOS).
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct Row {
     player: usize,
-    pub title: usize,
     pub start_epoch: usize,
     pub end_epoch: usize,
     pub color: usize,
-    pub name: usize,
     pub control: usize,
     /// the computer player's AI (Classic, Random, the manifest's AIs; none on the all-players row)
     pub engine: usize,
@@ -1071,15 +1112,9 @@ fn make_row<H: SeplHost + ?Sized>(m: &mut Maker<'_, H>, id: &mut u32, y: f32, pl
         m.make(c.group(4))
     };
     if !global {
-        // the title keeps the id 0x13d; the row's ids still advance
-        let c = EeScreensSeplCtl::new(EE_SCREENS_SEPL_LABEL, 0x13d, 5.0, y, 100.0, 24.0);
-        let c = if player != 1 {
-            c.text(EE_SCREENS_SEPL_TEXT_STRING_NUMBER, EE_SCREENS_SEPL_IDS_SE_PLAYER, player as i32)
-        } else {
-            c.string(EE_SCREENS_SEPL_IDS_SE_HUMAN)
-        };
-        row.title = m.make(c.flags(EE_SCREENS_SEPL_FG).align(EE_SCREENS_SEPL_ALIGN_LEFT).bg(YELLOW_BG).group(4));
+        // The shared title ID still reserves a logical row position.
         *id += 1;
+        m.index += 1;
     }
     // Model-backed resource caps retain the original five IDs and form positions.
     *id += 5;
@@ -1097,11 +1132,9 @@ fn make_row<H: SeplHost + ?Sized>(m: &mut Maker<'_, H>, id: &mut u32, y: f32, pl
     event(m.h, row.start_epoch, t, e, row.end_epoch);
     row.control = next(m, id, combo(325.0, EE_SCREENS_SEPL_LINES_NONE, -1));
     if !global {
-        let c = EeScreensSeplCtl::new(EE_SCREENS_SEPL_EDIT, 0, 145.0, y, 175.0, 20.0)
-            .flags(EE_SCREENS_SEPL_FG)
-            .bg(0.5)
-            .extra([50, 0, 0, 0]);
-        row.name = next(m, id, c);
+        // Name edit.
+        *id += 1;
+        m.index += 1;
         let c = EeScreensSeplCtl::new(EE_SCREENS_SEPL_COLOR, 0, 110.0, y, 0.0, 0.0).extra([player as i32, 0, 0, 0]);
         row.color = next(m, id, c);
         // CPU only and Shared LOS are model-backed.
@@ -1129,10 +1162,6 @@ fn append<H: SeplHost + ?Sized>(h: &mut H, combo: usize, text: u32, string: u32,
     call(h, EE_SCREENS_SEPL_OP_COMBO_APPEND, [combo, 0, 0], [text as i32, string as i32, number, 0]);
 }
 
-fn edit_copy<H: SeplHost + ?Sized>(h: &mut H, to: usize, from: usize) {
-    call(h, EE_SCREENS_SEPL_OP_EDIT_COPY, [to, from, 0], [0; 4]);
-}
-
 fn color<H: SeplHost + ?Sized>(h: &mut H, button: usize) -> i32 {
     call(h, EE_SCREENS_SEPL_OP_COLOR, [button, 0, 0], [0; 4])
 }
@@ -1158,12 +1187,14 @@ impl Row {
         {
             let mut state = model.lock();
             state.player_resources[self.player].shown = false;
+            state.player_identities[self.player].title_shown = false;
+            state.player_identities[self.player].name_shown = false;
             let flags = &mut state.player_checks[self.player];
             flags.show_cpu = false;
             flags.show_los = false;
             flags.show_ai = false;
         }
-        let optional = [self.title, self.start_epoch, self.end_epoch, self.color, self.control, self.name];
+        let optional = [self.start_epoch, self.end_epoch, self.color, self.control];
         for c in optional.into_iter().chain([self.engine]) {
             if c != 0 {
                 display(h, c, false);
@@ -1180,6 +1211,12 @@ impl Row {
         let player = self.player as u32;
         let exists = player > 0 && player_exists(h, player);
         self.hide(h, model);
+        if player > 0 {
+            let identity = &mut model.lock().player_identities[self.player];
+            identity.title_shown =
+                matches!(page, EE_SCREENS_SEPL_PAGE1 | EE_SCREENS_SEPL_PAGE2 | EE_SCREENS_SEPL_AI_SETTINGS);
+            identity.name_shown = page == EE_SCREENS_SEPL_PAGE2;
+        }
         let maybe = |h: &mut H, c: usize| {
             if c != 0 {
                 display(h, c, true);
@@ -1187,17 +1224,14 @@ impl Row {
         };
         match page {
             EE_SCREENS_SEPL_PAGE1 => {
-                maybe(h, self.title);
                 display(h, self.start_epoch, true);
                 display(h, self.end_epoch, true);
                 maybe(h, self.color);
                 model.lock().player_resources[self.player].shown = true;
             }
             EE_SCREENS_SEPL_PAGE2 => {
-                maybe(h, self.title);
                 maybe(h, self.color);
                 display(h, self.control, true);
-                maybe(h, self.name);
                 if !exists {
                     return;
                 }
@@ -1209,7 +1243,6 @@ impl Row {
                 maybe(h, self.engine);
             }
             EE_SCREENS_SEPL_AI_SETTINGS => {
-                maybe(h, self.title);
                 maybe(h, self.color);
                 if exists && !is_computer(h, player) {
                     return;
@@ -1242,9 +1275,6 @@ impl Row {
         if from_control != NONE && is_shown(h, self.control) {
             set_selection(h, self.control, from_control);
         }
-        if from.name != 0 && self.name != 0 {
-            edit_copy(h, self.name, from.name);
-        }
         if from.engine != 0 && self.engine != 0 && is_shown(h, self.engine) {
             let engine = selection(h, from.engine);
             if engine != NONE {
@@ -1253,6 +1283,9 @@ impl Row {
         }
         {
             let mut state = model.lock();
+            if self.player != 0 && from.player != 0 {
+                state.player_identities[self.player].name = state.player_identities[from.player].name.clone();
+            }
             if state.player_resources[self.player].shown {
                 state.player_resources[self.player].caps = state.player_resources[from.player].caps.clone();
             }
@@ -1298,7 +1331,8 @@ impl Row {
         call(h, EE_SCREENS_SEPL_OP_FILL_EPOCHS, [self.end_epoch, 0, 0], [start, 0, 0, 0]);
         let end = player_get(h, player, EE_SCREENS_SEPL_PV_END_EPOCH, 0);
         set_selection(h, self.end_epoch, if start > end { 0 } else { end.wrapping_sub(start) as u32 });
-        call(h, EE_SCREENS_SEPL_OP_NAME_TO_EDIT, [self.name, 0, 0], [player as i32, 0, 0, 0]);
+        let name = h.player_name(player);
+        model.lock().player_identities[self.player].edit(&name);
         call(h, EE_SCREENS_SEPL_OP_CIV_SELECT, [self.control, 0, 0], [player as i32, 0, 0, 0]);
         if self.engine != 0 {
             let count = crate::cp_engine::ee_cp_engine_choice_count() as u32;
@@ -1585,7 +1619,8 @@ impl Players {
         if row.engine != 0 {
             player_set(h, player, EE_SCREENS_SEPL_PV_OPTIONS_ENGINE, 0, engine as i32);
         }
-        call(h, EE_SCREENS_SEPL_OP_NAME_FROM_EDIT, [row.name, 0, 0], [player as i32, 0, 0, 0]);
+        let name = self.model.lock().player_identities[row.player].name.clone();
+        h.set_player_name(player, &name);
         let los = i32::from(flags.shared_los);
         player_set(h, player, EE_SCREENS_SEPL_PV_SHARED_LOS, 0, los);
         let changed = call(h, EE_SCREENS_SEPL_OP_CIV_APPLY, [row.control, 0, 0], [player as i32, 0, 0, 0]) != 0;
@@ -1692,17 +1727,8 @@ impl Players {
             delete(h, c);
         }
         for row in &self.rows {
-            for c in [
-                row.title,
-                row.start_epoch,
-                row.end_epoch,
-                row.name,
-                row.color,
-                row.control,
-                row.engine,
-                row.slider,
-                row.slider_label,
-            ] {
+            for c in [row.start_epoch, row.end_epoch, row.color, row.control, row.engine, row.slider, row.slider_label]
+            {
                 delete(h, c);
             }
         }
@@ -1741,9 +1767,18 @@ mod tests {
         players: u32,
         computer: bool,
         current_epoch: i32,
+        names: std::collections::HashMap<u32, Vec<u8>>,
     }
 
     impl SeplHost for Rec {
+        fn player_name(&mut self, player: u32) -> Vec<u8> {
+            self.names.get(&player).cloned().unwrap_or_default()
+        }
+
+        fn set_player_name(&mut self, player: u32, name: &[u8]) {
+            self.names.insert(player, name.to_vec());
+        }
+
         fn diplomacy_name(&mut self, player: u32) -> String {
             format!("Player {player}")
         }
@@ -1826,13 +1861,16 @@ mod tests {
         let player_controls = 1 + 1 + 18 + 16 * 24 + 5;
         let count = 25 + player_controls + 4 + 4 + 2 + 4 + 1 + 45 + 120 + 2 + 6 + 2 + 5;
         let checks = 8 + 16 * 10;
-        assert_eq!(h.made.len(), count - 225 - checks - 17 * 5);
+        assert_eq!(h.made.len(), count - 225 - checks - 17 * 5 - 16 * 2);
         assert_eq!(index, 270 + count as u32);
         let headings = p.model.lock().player_headings;
         let slots: Vec<_> = (270..index)
             .filter(|&slot| {
                 if let Some(id) = headings.player_row_id(slot) {
-                    return PlayerCheck::by_id(id).is_none() && PlayerResource::by_id(id).is_none();
+                    return PlayerCheck::by_id(id).is_none()
+                        && PlayerResource::by_id(id).is_none()
+                        && PlayerIdentity::title_row(id).is_none()
+                        && PlayerIdentity::name_row(id).is_none();
                 }
                 let offset = (slot - 270) as usize;
                 offset == 25 + player_controls + 8 || offset == 25 + player_controls + 13
@@ -1842,8 +1880,8 @@ mod tests {
         // the rows' ids from 400: row 0 takes 18, the others 24 (the title keeps 0x13d but takes an id)
         assert_eq!(PlayerResource::by_id(400).unwrap().row, 0);
         assert_eq!(PlayerResource::by_id(419).unwrap().row, 1);
-        assert_eq!(h.made[p.rows[1].title - 1].id, 0x13d);
-        assert_eq!(h.made[p.rows[1].name - 1].id, 427);
+        assert_eq!(PlayerIdentity::title_row(418), Some(1));
+        assert_eq!(PlayerIdentity::name_row(427), Some(1));
         assert_eq!(PlayerResource::by_id(443).unwrap().row, 2);
         assert_eq!(h.made[p.rows[16].slider_label - 1].id, 418 + 16 * 24 - 1);
         // the game page's ids from 1200: 15 columns, 15 rows with names, then the grid
@@ -1998,6 +2036,30 @@ mod tests {
         h.computer = false;
         p.rows[9].show(&mut h, EE_SCREENS_SEPL_AI_SETTINGS, &p.model);
         assert!(p.model.lock().player_checks[9].show_ai);
+    }
+
+    #[test]
+    fn player_names_survive_page_changes_and_set_all_without_replacing_row_titles() {
+        let (mut h, tab, _) = made();
+        let row = tab.rows[2];
+        h.names.insert(2, vec![b'A', 0x81]);
+        row.load(&mut h, &tab.model);
+        row.show(&mut h, EE_SCREENS_SEPL_PAGE2, &tab.model);
+        {
+            let state = tab.model.lock();
+            let identity = &state.player_identities[2];
+            assert!(identity.title_shown && identity.name_shown);
+            assert_eq!(&*identity.name, &[b'A', 0x81]);
+        }
+        tab.model.lock().player_identities[2].edit("é".repeat(51).as_bytes());
+        row.show(&mut h, EE_SCREENS_SEPL_PAGE1, &tab.model);
+        tab.copy_first_to_all(&mut h);
+        tab.apply_row(&mut h, 2);
+        assert_eq!(h.names[&2], "é".repeat(50).as_bytes());
+        let state = tab.model.lock();
+        assert!(state.player_identities[2].title_shown && !state.player_identities[2].name_shown);
+        assert_eq!(PlayerIdentity::title(2, |_| "Player".into()), "Player 2");
+        assert_eq!(PlayerIdentity::name_row(427 + 16 * 24), None);
     }
 
     #[test]
