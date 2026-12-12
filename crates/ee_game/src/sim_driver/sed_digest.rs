@@ -663,15 +663,7 @@ fn control_text(name: &str, index: usize, control: usize) -> String {
 pub fn controls_digest(condition: bool, out: &mut Vec<String>) {
     let (labels, sliders, checks, radios, combos, scenario, lists) = if condition {
         let t = x::condition_controls();
-        (
-            t.labels.to_vec(),
-            vec![t.slider],
-            t.checks.to_vec(),
-            Vec::new(),
-            t.combos.to_vec(),
-            t.scenario.to_vec(),
-            vec![],
-        )
+        (t.labels.to_vec(), vec![t.slider], Vec::new(), Vec::new(), t.combos.to_vec(), t.scenario.to_vec(), vec![])
     } else {
         let t = x::effect_controls();
         (
@@ -696,7 +688,13 @@ pub fn controls_digest(condition: bool, out: &mut Vec<String>) {
         out.push(format!("{} checked={}", control_text("check", i, c), h(O::CheckIsChecked, c, &[])));
     }
     if condition {
-        let mode = u8::from(x::editor_snapshot().trigger_types.condition == 2);
+        let model = x::editor_snapshot();
+        let ty = model.trigger_types.condition;
+        for (i, checked) in model.trigger_draft.condition_checks.iter().enumerate() {
+            let mode = u8::from(ty == 6 || (ty == 4 && i < 2));
+            out.push(format!("  check{i} mode={mode} checked={}", u8::from(*checked)));
+        }
+        let mode = u8::from(ty == 2);
         for i in 0..2 {
             out.push(format!("  radio{i} mode={mode}"));
         }

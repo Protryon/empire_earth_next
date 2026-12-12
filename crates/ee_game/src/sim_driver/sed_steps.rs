@@ -665,6 +665,14 @@ pub fn step(w: &[String]) -> Step {
                     crate::screens::editor_form_ffi::show_panels(l(2) != 0);
                     return;
                 }
+                if let Some(index) = match (w1, strtoul_0(w1)) {
+                    ("%166", _) | (_, 0x924) => Some(0),
+                    ("%167", _) | (_, 0x925) => Some(1),
+                    ("%168", _) | (_, 0x926) => Some(2),
+                    _ => None,
+                } {
+                    return crate::screens::editor_tabsx::set_condition_check(x::editor(), index, l(2) != 0);
+                }
                 if let Some(flag) = object_flag(w1) {
                     crate::screens::editor_form_ffi::update_model(x::editor(), |m| {
                         flag.set(&mut m.object_fields, l(2) != 0)
@@ -748,7 +756,11 @@ pub fn step(w: &[String]) -> Step {
             let (check, slider, radio) = if w1 == "c" {
                 let t = x::condition_controls();
                 match w2 {
-                    "check" => (t.checks[i], 0, 0),
+                    "check" => {
+                        #[cfg(not(test))]
+                        crate::screens::editor_tabsx::set_condition_check(x::editor(), i, l(4) != 0);
+                        return;
+                    }
                     "slide" => (0, t.slider, 0),
                     _ => {
                         #[cfg(not(test))]

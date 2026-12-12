@@ -1321,13 +1321,12 @@ pub fn process_event(event: usize, control: usize) {
     h(O::ProcessEvent, event, &[control as i64]);
 }
 
-/// The trigger tab's condition screen's controls (EESETSConditionControls: 18 pointers).
+/// The trigger tab's condition screen's controls (EESETSConditionControls: 15 pointers).
 #[repr(C)]
 pub struct CondControls {
     pub labels: [usize; 5],
     pub combos: [usize; 3],
     pub scenario: [usize; 4],
-    pub checks: [usize; 3],
     pub players: [usize; 2],
     pub slider: usize,
 }
@@ -1511,7 +1510,7 @@ mod tests {
 
     #[test]
     fn layouts() {
-        assert_eq!(std::mem::size_of::<CondControls>(), 18 * std::mem::size_of::<usize>());
+        assert_eq!(std::mem::size_of::<CondControls>(), 15 * std::mem::size_of::<usize>());
         assert_eq!(std::mem::size_of::<EffControls>(), 46 * std::mem::size_of::<usize>());
         let r = [4.0f32, 1.0, 3.0, 2.0]; // bottom, left, right, top
         assert_eq!(rect(r.as_ptr() as usize), [1.0, 2.0, 3.0, 4.0]);

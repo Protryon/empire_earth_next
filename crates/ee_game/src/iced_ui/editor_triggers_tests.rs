@@ -264,7 +264,13 @@ fn the_amount_and_elapsed_time_controls_follow_the_selected_condition() {
     assert!(details.iter().any(|d| d.id == CTL_CONDITION_USE_AMOUNT && !d.checked));
     assert!(!Snapshot::read(&mut h).detail_controls.iter().any(|d| d.id == CTL_CONDITION_NUM_EDIT));
     h.trigger_types.condition = 6;
-    h.checked.insert(CTL_CONDITION_CHECK_1);
+    let mut game = EditorTriggersScreen::new(synthetic_assets(), Snapshot::read(&mut h));
+    assert_eq!(
+        game.update(Message::ClickDetailControl(CTL_CONDITION_CHECK_1)),
+        vec![Action::SetConditionCheck(1, true)]
+    );
+    assert!(!game.snapshot.detail_controls.iter().any(|d| d.id == CTL_CONDITION_NUM_EDIT));
+    h.draft.condition_checks[1] = true;
     let mut screen = EditorTriggersScreen::new(synthetic_assets(), Snapshot::read(&mut h));
     assert_eq!(
         screen.update(Message::EditText { control: CTL_CONDITION_NUM_EDIT_1, text: "1234567".into() }),
@@ -392,7 +398,7 @@ fn snapshot_reads_live_area_coords_hour_slider_status_and_string_table_labels() 
     let mut g = FakeTriggersHost::with_strings();
     g.active_sub = Some(1);
     g.trigger_types.condition = 6; // GameAttribute
-    g.checked.insert(CTL_CONDITION_CHECK_2);
+    g.draft.condition_checks[2] = true;
     g.draft.condition_numbers = ["60".into(), "300".into()];
     g.sliders.insert(CTL_CONDITION_HOUR_SLIDER, 14);
     g.strings.insert(30399, "Stunde mindestens".into());

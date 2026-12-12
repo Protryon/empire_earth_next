@@ -519,6 +519,19 @@ pub(crate) fn compare_condition_player(form: usize, compare: bool) {
     }
 }
 
+#[cfg(not(test))]
+pub(crate) fn set_condition_check(form: usize, index: usize, checked: bool) {
+    use crate::screens::editor_subscreens::EE_SCREENS_SESC_GAME_CHECK;
+    if index >= 3 {
+        return;
+    }
+    crate::screens::editor_form_ffi::update_model(form, |m| m.trigger_draft.condition_checks[index] = checked);
+    let tab = tab_of(&mut crate::screens::editor_sefmx::cpp, form, TABSX_TAB_TRIGGERS);
+    if tab != 0 {
+        calls::sets_sub_op(tab, TABSX_SCREEN_CONDITION, EE_SCREENS_SESC_GAME_CHECK, 0, 0);
+    }
+}
+
 /// Publish the requested scenario type before any hide/show callback re-enters the editor.
 #[cfg(not(test))]
 pub(crate) fn select_trigger_type(form: usize, choice: crate::screens::editor_subscreens::TypeChoice) {

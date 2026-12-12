@@ -174,9 +174,6 @@ pub const EE_SCREENS_SEET_OP_UNIT_NAME: u32 = 75;
 pub const EE_SCREENS_SEET_OP_TECHS: u32 = 76;
 pub const EE_SCREENS_SEET_OP_TECH: u32 = 77;
 pub const EE_SCREENS_SEET_OP_TECH_LINE: u32 = 78;
-/// The control's trigger event p1 (an `EESEERust` check display event) given the control to show or hide
-/// (`EESEEPushControl`).
-pub const EE_SCREENS_SEET_OP_EVENT_PUSH: u32 = 80;
 /// The technology i2's name (the unit class's for a unit-making node, "" for none) into p2 (capacity i1).
 pub const EE_SCREENS_SEET_OP_TECH_NAME: u32 = 82;
 /// The screen's controls (`EESETSConditionControls` / `EESETSEffectControls`) made on the form p1 from the control
@@ -534,10 +531,6 @@ impl<H: SeplHost + ?Sized, F> Fx<'_, H, F> {
     /// The combo box's text and list box fonts set to `gU531930`.
     pub(crate) fn font_530_both(&mut self, a: u32, k: u32) {
         self.op(EE_SCREENS_SEET_OP_FONT_530, a, k, 1, 0);
-    }
-    /// The check display event `event` given the control (a, k) to show or hide with its check box.
-    pub(crate) fn event_push(&mut self, event: usize, a: u32, k: u32) {
-        self.call(EE_SCREENS_SEET_OP_EVENT_PUSH, [event, 0], [a as i32, k as i32, 0, 0], [0.0; 4]);
     }
     pub(crate) fn player(&mut self, k: u32) -> u32 {
         self.op(EE_SCREENS_SEET_OP_PLAYER, PLAYER, k, 0, 0) as u32
