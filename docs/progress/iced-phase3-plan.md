@@ -2155,3 +2155,15 @@ Decided by the owner on 2026-12-10 (recorded by `p3-0`). They override the secti
   replay retained 9,358 lines. Frozen tour passed 8/8, iced 56/70, WON 32/33.
   Differences remain in 11 editor views, three Scenario Intro pages and the
   platform adapter list. No frozen references or tolerances changed.
+
+- Linux integration 93c0bf942 removes the ee_ui crate and the remaining
+  WON dialog and event adapters. Game code owns HUD and editor navigation,
+  input, frame locking and hotkeys. Both release builds linked. Rust gate
+  passed (7,282 passed, 8 ignored), including Clippy and formatting.
+  The gameplay tour, AI (PT 10827) and LAN (2660/2667) passed. Editor
+  output matched all 9,358 retained lines from the preceding Linux checkpoint.
+  The repository's older editor baseline still includes retired diagnostics.
+  All 106 comparable simulation and three effects digests matched. Four
+  simulation cases lack references. The frozen tour passed. The remaining
+  frozen comparisons are pending. The unsafe ratchet passed at 4,649 total
+  occurrences, with 98 C ABI definitions classified (5 foreign, 93 Rust-only).
