@@ -988,10 +988,7 @@ pub(crate) unsafe fn db_hot_keys(file: usize) {
             Ffi.file_close(self.0)
         }
     }
-    crate::hotkeyobj::create_all(
-        &mut File(file, crate::hotkey_db::DbHotKey::zeroed()),
-        crate::lle_hosts::ee_ui_hotkey_host,
-    );
+    crate::hotkeyobj::create_all(&mut File(file, crate::hotkey_db::DbHotKey::zeroed()), &crate::lle_hosts::FormEvents);
 }
 /// `UIControlsTable::DeleteAll()`.
 pub(crate) fn db_remove_controls() {

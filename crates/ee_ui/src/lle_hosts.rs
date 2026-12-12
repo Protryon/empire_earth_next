@@ -562,67 +562,27 @@ fn event_virt_ok(_o: *mut c_void, _a: isize, _b: isize, _c: isize, _d: isize, _f
     0
 }
 
-/// Connect a shortcut to the live keyboard and the form's event targets.
+/// Only event ownership and dispatch still belong to the legacy forms.
 #[cfg(not(test))]
-pub(crate) fn ee_ui_hotkey_host(o: crate::hotkey::HotKey, op: crate::hotkeyobj::HotKeyOp, a: isize, b: isize) -> isize {
-    use crate::hotkeyobj::HotKeyOp::*;
-    let call = match op {
-        HkValue => input::entity_value,
-        HkDoublePressed => input::entity_double_pressed,
-        HkJustPressed => input::entity_just_pressed,
-        HkJustUnpressed => input::entity_just_unpressed,
-        HkKeyboardState => input::keyboard_modifiers,
-        HkModifierState => input::modifier_of,
-        HkKeyIndex => input::entity_index,
-        HkProcess => chains::hk_process,
-        HkEntity => hotkey_entity,
-        HkEntityResult => hotkey_entity_result,
-        HkEventCall => hotkey_event_call,
-    };
-    call(core::ptr::without_provenance_mut(o.0), a, b, 0, 0, &mut [0.0; 4])
-}
+#[derive(Debug)]
+pub(crate) struct FormEvents;
 
-/// The hot keys' `HkEntity`: the keyboard's entity of key `a` (`a` itself when there is none, the original's
-/// unset local).
 #[cfg(not(test))]
-fn hotkey_entity(_o: *mut c_void, a: isize, _b: isize, _c: isize, _d: isize, _f: &mut [f32]) -> isize {
-    let mut e = a as *mut c_void;
-    // SAFETY: e is the shim's in-out entity
-    unsafe { hotkey_get_entity(a, &mut e) };
-    e as isize
-}
-
-/// The hot keys' `HkEntityResult`: the keyboard's lookup of key `a`'s entity, its result.
-#[cfg(not(test))]
-fn hotkey_entity_result(_o: *mut c_void, a: isize, _b: isize, _c: isize, _d: isize, _f: &mut [f32]) -> isize {
-    let mut e = a as *mut c_void;
-    // SAFETY: e is the shim's in-out entity
-    unsafe { hotkey_get_entity(a, &mut e) }
-}
-
-/// The hot keys' `HkEventCall`: event `a`'s 0 `Uninitialize`, 1 `Dereference`, 2 `Reference`, else `Initialize`.
-#[cfg(not(test))]
-fn hotkey_event_call(_o: *mut c_void, a: isize, b: isize, _c: isize, _d: isize, _f: &mut [f32]) -> isize {
-    use crate::lle_cpp::Cpp;
-    let mut cpp = crate::lle_cpp::Ffi;
-    let e = a as usize;
-    match b {
-        0 => cpp.event_uninitialize(e),
-        1 => cpp.event_dereference(e),
-        2 => cpp.event_reference(e),
-        _ => cpp.event_initialize(e),
+impl crate::hotkeyobj::HotKeyHost for FormEvents {
+    fn event_call(&self, _: crate::hotkey::HotKey, event: crate::hotkey::Event, call: crate::hotkey::EventCall) {
+        use crate::hotkey::EventCall;
+        use crate::lle_cpp::Cpp;
+        let mut cpp = crate::lle_cpp::Ffi;
+        match call {
+            EventCall::Uninitialize => cpp.event_uninitialize(event),
+            EventCall::Dereference => cpp.event_dereference(event),
+            EventCall::Reference => cpp.event_reference(event),
+            EventCall::Initialize => cpp.event_initialize(event),
+        }
     }
-    0
-}
-
-/// The keyboard's entity of a key into `entity` (UIHotKey.cpp), the lookup's result.
-///
-/// # Safety
-/// `entity` a live pointer.
-#[cfg(not(test))]
-unsafe fn hotkey_get_entity(key: isize, entity: *mut *mut c_void) -> isize {
-    // SAFETY: the contract
-    unsafe { input::keyboard_entity(key as u32, entity) as isize }
+    fn process(&self, key: crate::hotkey::HotKey, event: crate::hotkey::Event) {
+        chains::hk_process(core::ptr::without_provenance_mut(key.0), event as isize, 0, 0, 0, &mut []);
+    }
 }
 
 /// The GE objects a toolkit object owns by address (`GERhombus`, `GELine`, `GEText`), made and freed here (LLE/UI
@@ -759,7 +719,7 @@ pub mod ge_game {
 pub(crate) mod input {
     use core::ffi::c_void;
 
-    use ee_base::input::ffi::{self as i, EeInputEntity};
+    use ee_base::input::ffi as i;
     use ee_base::input::system::{system_keyboard, system_mouse};
 
     /// `gISKeyboard->GetEntity(key, *out)`.
@@ -778,38 +738,19 @@ pub(crate) mod input {
         // SAFETY: the contract
         unsafe { i::ee_input_mouse_entity(system_mouse(), button, out.cast()) }
     }
-    fn e(a: isize) -> *const EeInputEntity {
-        a as *const EeInputEntity
-    }
     macro_rules! ops {
-        ($( $(#[$m:meta])* $name:ident => |$a:ident| $x:expr; )*) => {$(
+        ($( $(#[$m:meta])* $name:ident => $x:expr; )*) => {$(
             $(#[$m])*
-            #[allow(unused_unsafe, unused_variables)]
-            pub(crate) fn $name(_o: *mut c_void, $a: isize, _b: isize, _c: isize, _d: isize, _f: &mut [f32]) -> isize {
-                // SAFETY: the host contract
-                unsafe { $x }
+            pub(crate) fn $name(_: *mut c_void, _: isize, _: isize, _: isize, _: isize, _: &mut [f32]) -> isize {
+                $x
             }
         )*};
     }
     ops! {
-        /// `a->GetValue()`.
-        entity_value => |a| i::ee_input_entity_value(e(a)) as isize;
-        /// `a->JustDoublePressed()`.
-        entity_double_pressed => |a| i::ee_input_entity_just_double_pressed(e(a)) as isize;
-        /// `a->JustPressed()`.
-        entity_just_pressed => |a| i::ee_input_entity_just_pressed(e(a)) as isize;
-        /// `a->JustUnpressed()`.
-        entity_just_unpressed => |a| i::ee_input_entity_just_unpressed(e(a)) as isize;
-        /// `a->GetIndex()`.
-        entity_index => |a| i::ee_input_entity_index(e(a)) as isize;
-        /// `gISKeyboard->GetModifierState()`.
-        keyboard_modifiers => |a| i::ee_input_keyboard_modifiers(system_keyboard()) as isize;
-        /// `ISKeyboard::ComputeModifierState(a)`.
-        modifier_of => |a| i::ee_input_modifier_state(a as u32) as isize;
         /// `gISKeyboard->GetShouldUpdate()`.
-        keyboard_should_update => |a| i::ee_input_keyboard_should_update(system_keyboard()) as isize;
+        keyboard_should_update => i::ee_input_keyboard_should_update(system_keyboard()) as isize;
         /// `gISMouse->GetShouldUpdate()`.
-        mouse_should_update => |a| i::ee_input_mouse_should_update(system_mouse()) as isize;
+        mouse_should_update => i::ee_input_mouse_should_update(system_mouse()) as isize;
     }
 }
 
