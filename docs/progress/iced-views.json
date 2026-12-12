@@ -1170,8 +1170,7 @@
       "fixture_reach": "lan_game.py --internet-smoke, login screen → Lost Username (host-internet-lost-username)",
       "milestone": null,
       "exercise": null,
-      "golden": null,
-      "golden_exclusion_reason": "The shared help form uses the Lost Username action and email validation. Its test checks empty, invalid and valid input plus the resulting request.",
+      "golden": "won_login_lost_username_1024x768",
       "simulator_test": "won_internet_tests::login_help_forms_route_only_valid_input_for_the_visible_panel",
       "exclusion_reason": "The frozen original login capture shows the sign-in form. No original Lost Username panel was captured before the legacy renderer was removed.",
       "code": [
@@ -1186,8 +1185,7 @@
       "fixture_reach": "lan_game.py --internet-smoke, login screen → Lost Password (host-internet-lost-password)",
       "milestone": null,
       "exercise": null,
-      "golden": null,
-      "golden_exclusion_reason": "The shared help form uses the Lost Password action and username validation. Its test checks empty, invalid and valid input plus the resulting request.",
+      "golden": "won_login_lost_password_1024x768",
       "simulator_test": "won_internet_tests::login_help_forms_route_only_valid_input_for_the_visible_panel",
       "exclusion_reason": "The frozen original login capture shows the sign-in form. No original Lost Password panel was captured before the legacy renderer was removed.",
       "code": [
@@ -1534,8 +1532,7 @@
       "fixture_reach": "Start the lobby without its configuration. The fallback dialog must work before lobby assets load.",
       "milestone": null,
       "exercise": null,
-      "golden": null,
-      "golden_exclusion_reason": "Startup fails before normal lobby assets load. The fallback test checks the title, failure details and dismissal without loading any lobby assets.",
+      "golden": "won_dialog_startup_error_800x600",
       "simulator_test": "won_dialogs_tests::initialization_error_is_dismissible_even_without_lobby_assets",
       "exclusion_reason": "The fallback renders before the lobby initializes. The original lobby fixture requires successful initialization and captures only in-lobby errors.",
       "code": [

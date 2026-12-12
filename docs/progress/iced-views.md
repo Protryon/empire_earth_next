@@ -5,7 +5,7 @@ Source of truth: [`docs/progress/iced-views.json`](iced-views.json). Verified by
 - **Total reachable iced views**: 109
 - **Covered by live parity milestone**: 99
 - **Explicitly excluded (with reason)**: 10
-- **Backed by snapshot golden**: 105/109
+- **Backed by snapshot golden**: 108/109
 - **`dbuiforms.csv` forms audited**: 38/38
 
 ## Reachable Views
@@ -84,8 +84,8 @@ Source of truth: [`docs/progress/iced-views.json`](iced-views.json). Verified by
 | `editor_hidden_ui` | `editor_triggers` | — | Scenario Editor — Hide UI State | `iced:editor-hidden-ui` | `scenario_editor_hidden_ui` | `scenario_editor_tests::golden_snapshots_for_editor_tabs_and_hidden_ui` |  |
 | `won_internet_root` | `won_internet` | 31 | WON Root / Multiplayer Entry Screen (Init Failed: no WON server reachable) | `won:host-lobby-open` (+ `won:joiner-lobby-open`) | `won_internet_root_1024x768` | `won_internet_tests::pixels_login_and_internet_lobby_800x600_and_1024x768` |  |
 | `won_internet_login` | `won_internet` | 31 | WON Internet — Login Screen | `won:host-internet-login` | `won_internet_login_1024x768` | `won_internet_tests::pixels_login_and_internet_lobby_800x600_and_1024x768` |  |
-| `won_internet_lost_username` | `won_internet` | 31 | WON Internet — Lost Username | — | — | `won_internet_tests::login_help_forms_route_only_valid_input_for_the_visible_panel` | The frozen original login capture shows the sign-in form. No original Lost Username panel was captured before the legacy renderer was removed. |
-| `won_internet_lost_password` | `won_internet` | 31 | WON Internet — Lost Password | — | — | `won_internet_tests::login_help_forms_route_only_valid_input_for_the_visible_panel` | The frozen original login capture shows the sign-in form. No original Lost Password panel was captured before the legacy renderer was removed. |
+| `won_internet_lost_username` | `won_internet` | 31 | WON Internet — Lost Username | — | `won_login_lost_username_1024x768` | `won_internet_tests::login_help_forms_route_only_valid_input_for_the_visible_panel` | The frozen original login capture shows the sign-in form. No original Lost Username panel was captured before the legacy renderer was removed. |
+| `won_internet_lost_password` | `won_internet` | 31 | WON Internet — Lost Password | — | `won_login_lost_password_1024x768` | `won_internet_tests::login_help_forms_route_only_valid_input_for_the_visible_panel` | The frozen original login capture shows the sign-in form. No original Lost Password panel was captured before the legacy renderer was removed. |
 | `won_internet_create_account` | `won_internet` | 36 | WON Internet — Create Account Screen | `won:host-internet-create-account` | `won_internet_create_account_1024x768` | `won_internet_tests::pixels_login_and_internet_lobby_800x600_and_1024x768` |  |
 | `won_internet_tou` | `won_internet` | 31 | WON Internet — Terms of Use Screen | `won:host-internet-tou` | `won_internet_tou_1024x768` | `won_internet_tests::pixels_login_and_internet_lobby_800x600_and_1024x768` |  |
 | `won_internet_credits` | `won_internet` | 31 | WON Internet — Credits Screen | `won:host-internet-credits` | `won_internet_credits_1024x768` | `won_internet_tests::pixels_login_and_internet_lobby_800x600_and_1024x768` |  |
@@ -107,7 +107,7 @@ Source of truth: [`docs/progress/iced-views.json`](iced-views.json). Verified by
 | `won_dialog_lan_port` | `won_dialogs` | — | WON Dialog — LAN Port Prompt | `won:host-dialog-lan-port` | `won_dialog_lan_port` | `won_dialogs_tests::pixels_message_boxes_and_prompts_golden_hashes` |  |
 | `won_dialog_adapter_select` | `won_dialogs` | — | WON Dialog — Choose Network Adapter | `won:host-dialog-adapter` | `won_dialog_choose_adapter` | `won_dialogs_tests::simulator_choose_network_adapter_and_probes` |  |
 | `won_dialog_password_friend` | `won_dialogs` | — | WON Dialog — Password / Add Friend Prompts | `won:host-dialog-add-friend` | `won_dialog_add_friend` | `won_dialogs_tests::simulator_password_and_add_friend_and_probes` |  |
-| `won_dialog_startup_error` | `won_dialogs` | — | WON Dialog — Lobby Initialization Error | — | — | `won_dialogs_tests::initialization_error_is_dismissible_even_without_lobby_assets` | The fallback renders before the lobby initializes. The original lobby fixture requires successful initialization and captures only in-lobby errors. |
+| `won_dialog_startup_error` | `won_dialogs` | — | WON Dialog — Lobby Initialization Error | — | `won_dialog_startup_error_800x600` | `won_dialogs_tests::initialization_error_is_dismissible_even_without_lobby_assets` | The fallback renders before the lobby initializes. The original lobby fixture requires successful initialization and captures only in-lobby errors. |
 | `won_dialog_error` | `won_dialogs` | — | WON Dialog — Error / Message Box (OK) | `won:joiner-dialog-error` | `won_dialog_error` | `won_dialogs_tests::pixels_message_boxes_and_prompts_golden_hashes` |  |
 | `won_dialog_confirm` | `won_dialogs` | — | WON Dialog — Confirm (Yes / No) | `won:host-dialog-confirm` | `won_dialog_confirm` | `won_dialogs_tests::pixels_message_boxes_and_prompts_golden_hashes` |  |
 | `won_staging_host_options` | `won_staging` | — | WON Staging — Host Game Options | `won:host-staging-host` | `won_staging_host_1024x768` | `won_staging_tests::pixels_host_and_client_at_800x600_and_1024x768` |  |
