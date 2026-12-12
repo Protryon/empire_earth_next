@@ -1,7 +1,6 @@
 //! The iced screens (docs/progress/iced-migration-plan.md): which form iced shows, its events and its frame.
 //!
-//! - Model-backed screens always use iced. For forms still shared with the toolkit, `ee_ui::iced_forms`
-//!   suppresses drawing the same controls twice.
+//! All screens are drawn by iced. The remaining world forms route input and own simulation state.
 //! - The UI thread ([`pump_begin`], [`offer`], from `gamecpp::window_pump`): sets the active form, reads the screen's
 //!   texts when it opens, takes the mouse buttons and the wheel while a screen is up (the pointer's moves still go
 //!   to the game: the pointer is the game's), and runs the screen events the screen sent, under the UI's lock as
@@ -69,6 +68,7 @@ pub(crate) use mailbox::{clear_hud_icon_bar_snapshot, set_hud_icon_bar_snapshot}
 pub use runtime::draw_frame;
 pub(crate) use runtime::release_graphics_runtime;
 
+#[cfg(test)]
 use std::collections::BTreeSet;
 
 use ee_base::plat_ui::event::{PlatKeyData, PlatMouseData, PlatTextData};
@@ -1093,54 +1093,47 @@ fn pump_pass() {
     if let Some(copied) = mailbox(|m| m.clipboard_out.take()) {
         ee_base::plat_sdl::exports::set_clipboard_text(&copied);
     }
-    let (stack, toolkit_drawn, ids, top_form, was, opened, modal_changed) =
-        crate::gamecpp::with_world_read_lock(|| {
-            let (stack, toolkit_drawn) = iced_stack();
-            // all forms at once, to their final state (the graphics thread reads them while the toolkit draws)
-            let ids: Vec<ScreenId> = stack.iter().map(|&(screen, _)| screen).collect();
-            // (the editor's sub-dialogs only while up: on the editing tabs the editor's form is the main shell's or the
-            // toolkit's)
-            let drawn = ALL_SCREENS.into_iter().filter(|s| *s != ScreenId::EditorSubscreens || ids.contains(s));
-            ee_ui::iced_forms::replace(iced_drawn_forms(drawn, &toolkit_drawn));
-            // (a toolkit form pushed or popped since: whether the toolkit's top is covered)
-            sync_top_covered();
-            // the fixture's iclick / itype name the screen's form: a lobby screen stands in for the lobby's own window (its
-            // stack entry carries the toolkit's form under the lobby), so it names its own
-            let top_form = stack.last().map_or(0, |&(screen, form)| {
-                if won::is_lobby_screen(screen) {
-                    screen.toolkit_form().unwrap_or(lan_lobby::FORM_LAN_LOBBY)
-                } else if screen.is_model_backed() {
-                    screen.toolkit_form().unwrap_or(0)
-                } else {
-                    form_id_of(form)
-                }
-            });
-            // The stack already contains each visible form above the HUD in draw order. Only
-            // toolkit forms have a clipping rectangle. Model-backed dialogs supply a null form.
-            if let Some(hud) = ids.iter().position(|&id| id == ScreenId::Hud) {
-                let covers = stack[hud + 1..]
-                    .iter()
-                    .filter_map(|&(_, form)| direct::form_rect(form))
-                    .map(|r| [r.left, r.top, r.right, r.bottom])
-                    .collect();
-                mailbox(|m| m.hud.covering_rects = covers);
+    let (stack, ids, top_form, was, opened, modal_changed) = crate::gamecpp::with_world_read_lock(|| {
+        let stack = iced_stack();
+        let ids: Vec<ScreenId> = stack.iter().map(|&(screen, _)| screen).collect();
+        sync_top_covered();
+        // the fixture's iclick / itype name the screen's form: a lobby screen stands in for the lobby's own window (its
+        // stack entry carries the toolkit's form under the lobby), so it names its own
+        let top_form = stack.last().map_or(0, |&(screen, form)| {
+            if won::is_lobby_screen(screen) {
+                screen.toolkit_form().unwrap_or(lan_lobby::FORM_LAN_LOBBY)
+            } else if screen.is_model_backed() {
+                screen.toolkit_form().unwrap_or(0)
+            } else {
+                form_id_of(form)
             }
-            let (was, modal_changed) = mailbox(|m| (m.stack.clone(), std::mem::take(&mut m.modal_changed)));
-            let mut opened = Vec::new();
-            for &(screen, form) in &stack {
-                if was.contains(&screen) && !(modal_changed && screen == ScreenId::ModalDialog) {
-                    bridge::menus::poll_screen(screen, form);
-                } else {
-                    opened.push(bridge::menus::read_opened(screen, form));
-                }
-            }
-            (stack, toolkit_drawn, ids, top_form, was, opened, modal_changed)
         });
+        // The stack already contains each visible form above the HUD in draw order. Only
+        // toolkit forms have a clipping rectangle. Model-backed dialogs supply a null form.
+        if let Some(hud) = ids.iter().position(|&id| id == ScreenId::Hud) {
+            let covers = stack[hud + 1..]
+                .iter()
+                .filter_map(|&(_, form)| direct::form_rect(form))
+                .map(|r| [r.left, r.top, r.right, r.bottom])
+                .collect();
+            mailbox(|m| m.hud.covering_rects = covers);
+        }
+        let (was, modal_changed) = mailbox(|m| (m.stack.clone(), std::mem::take(&mut m.modal_changed)));
+        let mut opened = Vec::new();
+        for &(screen, form) in &stack {
+            if was.contains(&screen) && !(modal_changed && screen == ScreenId::ModalDialog) {
+                bridge::menus::poll_screen(screen, form);
+            } else {
+                opened.push(bridge::menus::read_opened(screen, form));
+            }
+        }
+        (stack, ids, top_form, was, opened, modal_changed)
+    });
     let top_changed = was.last() != ids.last() || (modal_changed && ids.last() == Some(&ScreenId::ModalDialog));
     if ids != was {
         // the UI thread's half of a screen change (the graphics thread logs its layers as it draws them): a screen
         // that never shows has this line and not the other
-        debug_out(&format!("iced: stack {ids:?} published (the toolkit draws {toolkit_drawn:?})\n"));
+        debug_out(&format!("iced: stack {ids:?} published\n"));
     }
     if let Some(&top) = ids.last().filter(|s| top_changed && s.is_model_backed()) {
         // uncovered (a toolkit form over it closed): its form's activation, the row's music
@@ -1175,12 +1168,6 @@ fn pump_pass() {
     bridge::dispatch_actions(sender);
 }
 
-/// The toolkit forms iced draws: those of the `enabled` screens (see [`ScreenId::toolkit_form`]), but not the ones the
-/// toolkit must draw (`toolkit_drawn`: under a toolkit form).
-fn iced_drawn_forms(enabled: impl IntoIterator<Item = ScreenId>, toolkit_drawn: &[u32]) -> BTreeSet<u32> {
-    enabled.into_iter().filter_map(ScreenId::toolkit_form).filter(|id| !toolkit_drawn.contains(id)).collect()
-}
-
 /// The toolkit id of `form` (0 for none).
 #[cfg(not(test))]
 fn form_id_of(form: Cpp) -> u32 {
@@ -1190,19 +1177,16 @@ fn form_id_of(form: Cpp) -> u32 {
     direct::form_call(form, EeUiFormCall::FormId, 0, 0) as u32
 }
 
-/// The iced screens up, bottom first, each with its toolkit form: the lobbies (not toolkit forms) alone, else the
-/// run of visible forms at the top of the toolkit's stack whose screens iced draws. An iced form under a toolkit
-/// form is drawn by the toolkit (iced draws after the toolkit, so it cannot draw under it): their ids come second.
+/// Visible layers, bottom first. Lobby layers replace the underlying world forms.
 #[cfg(not(test))]
-fn iced_stack() -> (Vec<(ScreenId, Cpp)>, Vec<u32>) {
+fn iced_stack() -> Vec<(ScreenId, Cpp)> {
     if let Some(lobby) = won::lobby_screens() {
-        // the WON lobby is up: its iced screens (base + optional WonDialogs), or none (its own windows)
         let (top, _) = top_form();
-        return (lobby.into_iter().map(|screen| (screen, top)).collect(), Vec::new());
+        return lobby.into_iter().map(|screen| (screen, top)).collect();
     }
     let manager = ui_manager();
     if manager.is_null() {
-        return (Vec::new(), Vec::new());
+        return Vec::new();
     }
     let count = direct::manager_call(manager, EeUiManagerCall::FormCount, 0, 0, 0).max(0) as usize;
     let visible: Vec<(u32, Cpp, usize)> = (0..count)
@@ -1212,9 +1196,9 @@ fn iced_stack() -> (Vec<(ScreenId, Cpp)>, Vec<u32>) {
             shown.then(|| (direct::form_call(form, EeUiFormCall::FormId, 0, 0) as u32, form, i))
         })
         .collect();
-    let split = split_stack(&visible, |&(id, form, _)| screen_for(id, form));
+    let layers = visible_layers(&visible, |&(id, form, _)| screen_for(id, form));
     let toolkit_iced: Vec<(ScreenId, Cpp, usize)> =
-        split.iced.into_iter().map(|(screen, (_, form, index))| (screen, form, index)).collect();
+        layers.into_iter().map(|(screen, (_, form, index))| (screen, form, index)).collect();
     // the model-backed screens drawn, each under the toolkit's forms stacked over it: no toolkit form (a null one;
     // their hosts reach the manager without it)
     let toolkit = toolkit_stack();
@@ -1222,8 +1206,7 @@ fn iced_stack() -> (Vec<(ScreenId, Cpp)>, Vec<u32>) {
         m.nav.prune(&toolkit);
         m.nav.drawn(&toolkit)
     });
-    let iced = nav::merge(&toolkit_iced, &drawn, std::ptr::null_mut());
-    (iced, split.toolkit_drawn.into_iter().map(|(id, _, _)| id).collect())
+    nav::merge(&toolkit_iced, &drawn, std::ptr::null_mut())
 }
 
 /// The iced screen of the visible toolkit form `id` (`form`), if iced draws it: the scenario editor's form is one
@@ -1250,36 +1233,17 @@ const fn editor_screen(triggers_tab: bool, sub_dialog_tab: bool) -> ScreenId {
     }
 }
 
-/// The visible toolkit forms split: the iced layers and the forms the toolkit draws although their screens are iced.
-struct StackSplit<T> {
-    /// the iced screens, bottom first, with their forms
-    iced: Vec<(ScreenId, T)>,
-    /// forms under a toolkit form
-    toolkit_drawn: Vec<T>,
-}
-
-/// Splits `visible` (the toolkit's visible forms, bottom first) by `screen_of` (a form's iced screen, if any): the
-/// iced layers are the run of forms at the top that have one (a screen whose layer is already up, the civilization
-/// builder's dialogs over its main form, is one layer: the top-most form names it); the forms with an iced screen
-/// under a form without one are the toolkit's to draw.
-fn split_stack<T: Copy>(visible: &[T], screen_of: impl Fn(&T) -> Option<ScreenId>) -> StackSplit<T> {
-    let mut iced: Vec<(ScreenId, T)> = Vec::new();
-    let mut toolkit_drawn = Vec::new();
-    let mut under_toolkit = false;
+/// Resolve the visible top segment. Dialogs sharing a layer use the uppermost form.
+fn visible_layers<T: Copy>(visible: &[T], screen_of: impl Fn(&T) -> Option<ScreenId>) -> Vec<(ScreenId, T)> {
+    let mut layers: Vec<(ScreenId, T)> = Vec::new();
     for form in visible.iter().rev() {
-        match screen_of(form) {
-            None => under_toolkit = true,
-            Some(_) if under_toolkit => toolkit_drawn.push(*form),
-            Some(screen) => {
-                if !iced.iter().any(|(s, _)| s.layer() == screen.layer()) {
-                    iced.push((screen, *form));
-                }
-            }
+        let Some(screen) = screen_of(form) else { break };
+        if !layers.iter().any(|(s, _)| s.layer() == screen.layer()) {
+            layers.push((screen, *form));
         }
     }
-    iced.reverse();
-    toolkit_drawn.reverse();
-    StackSplit { iced, toolkit_drawn }
+    layers.reverse();
+    layers
 }
 
 /// Whether the top screen takes a mouse `event` (the game then does not see it). A screen over the whole of the
