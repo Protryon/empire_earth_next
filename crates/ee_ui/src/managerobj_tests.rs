@@ -17,6 +17,7 @@ const KEYS: [&[u8]; 4] = [b"a\0", b"Z\0", b"\xc3\0", b"1\0"];
 /// event. Only the replay needs these handles. The game now uses typed event hooks.
 struct RecordedManager {
     manager: EeUiManager,
+    string_table: isize,
     // Font handles exist only in the recorded sequences. Game fonts are owned by graphics startup.
     fonts: std::cell::RefCell<Vec<isize>>,
     callbacks: [std::cell::RefCell<Vec<isize>>; 2],
@@ -49,7 +50,6 @@ fn recorded_call(id: u32) -> EeUiManagerCall {
         Rasterizer,
         Screen,
         SoundManager,
-        StringTable,
         TextureBitDepth,
         VisibleFormCount,
         IsFormOnStack,
@@ -77,7 +77,6 @@ fn recorded_call(id: u32) -> EeUiManagerCall {
         ResetClippedForms,
         ChangeRasterizer,
         ForceUiUpdate,
-        Init,
         UiLock,
     ];
     CALLS.iter().copied().find(|call| *call as u32 == id).unwrap_or_else(|| panic!("unknown manager call {id}"))
@@ -87,6 +86,11 @@ unsafe fn dispatch(target: *const c_void, call: u32, a: isize, b: isize, f: *mut
     // SAFETY: run keeps the boxed replay target alive for the whole sequence.
     let target = unsafe { &*target.cast::<RecordedManager>() };
     match call {
+        28 => return target.string_table,
+        60 => {
+            target.manager.init();
+            return 0;
+        }
         20 => return at(&target.fonts.borrow(), a as usize),
         44 => {
             if let Some(font) = target.fonts.borrow_mut().get_mut(a as usize) {
@@ -152,11 +156,11 @@ fn run(golden: &str) -> usize {
                 sound: n(2) as isize,
                 surfaces: n(3) as u32,
                 depth: n(4) as u32,
-                string_table: n(5) as isize,
                 screen: n(6) as u32,
             };
             let b = Box::new(RecordedManager {
                 manager: EeUiManager::new(Host::new(obj, f), c),
+                string_table: n(5) as isize,
                 fonts: Default::default(),
                 callbacks: Default::default(),
             });
@@ -199,7 +203,7 @@ fn a_changed_lock_fails() {
 
 #[test]
 fn a_manager_without_a_host_answers_its_getters() {
-    let c = Config { rasterizer: 5, sound: 0, surfaces: 2, depth: 16, string_table: 9, screen: 1 };
+    let c = Config { rasterizer: 5, sound: 0, surfaces: 2, depth: 16, screen: 1 };
     let m = EeUiManager::new(Host::new(core::ptr::null_mut(), None), c);
     // SAFETY: no float buffer and no pointer argument
     unsafe {
@@ -268,7 +272,7 @@ unsafe fn mouse_pass_host(
 #[test]
 fn a_covered_top_form_loses_the_mouse_pass() {
     let mut passes: u32 = 0;
-    let c = Config { rasterizer: 0, sound: 0, surfaces: 1, depth: 16, string_table: 0, screen: 0 };
+    let c = Config { rasterizer: 0, sound: 0, surfaces: 1, depth: 16, screen: 0 };
     let m = EeUiManager::new(Host::new(&mut passes as *mut u32 as *mut c_void, Some(mouse_pass_host)), c);
     let mut f = [10.0f32, 20.0, 0.0, 0.0];
     // SAFETY: four live floats; no pointer argument
@@ -296,7 +300,7 @@ fn redraw_dirties_all_visible_forms_before_copying_any() {
         }
         0
     }
-    let c = Config { rasterizer: 0, sound: 0, surfaces: 1, depth: 16, string_table: 0, screen: 0 };
+    let c = Config { rasterizer: 0, sound: 0, surfaces: 1, depth: 16, screen: 0 };
     let m = EeUiManager::new(Host::new(core::ptr::null_mut(), Some(record)), c);
     m.copy_frame(|| panic!("a frame without forms must not access the rasterizer"));
     m.with(|s| {
@@ -340,7 +344,7 @@ fn shortcuts_only_consume_uncaptured_keyboard_input() {
             _ => 0,
         }
     }
-    let c = Config { rasterizer: 0, sound: 0, surfaces: 1, depth: 16, string_table: 0, screen: 0 };
+    let c = Config { rasterizer: 0, sound: 0, surfaces: 1, depth: 16, screen: 0 };
     let m = EeUiManager::new(Host::new(core::ptr::null_mut(), Some(record)), c);
     m.update_input(0.0, 0.0, || panic!("no active form"));
     m.with(|s| {

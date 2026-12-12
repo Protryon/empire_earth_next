@@ -14,7 +14,7 @@ use ee_ui::formobj::{
     EeUiFormKind, EeUiFormSlot, FormRef,
 };
 use ee_ui::lle_control::RustControlHead;
-use ee_ui::managerobj::{ee_ui_manager_new, ManagerRef};
+use ee_ui::managerobj::{ee_ui_manager_free, ee_ui_manager_new, ManagerRef};
 
 /// cbindgen:ignore
 #[allow(improper_ctypes)]
@@ -23,11 +23,10 @@ mod ui_sys {
     // the toolkit's game-side hosts and makers (ee_ui lle_*.rs)
 
     pub(crate) use ee_ui::lle_form::ee_ui_form_host;
-    pub(crate) use ee_ui::lle_manager::ee_ui_manager_destroy;
     pub(crate) use ee_ui::lle_manager::ee_ui_manager_host;
-    pub(crate) use ee_ui::lle_manager::ee_ui_manager_start;
 }
-use ui_sys::{ee_ui_form_host, ee_ui_manager_destroy, ee_ui_manager_host, ee_ui_manager_start};
+use ee_ui::lle_control::RustControlHead;
+use ee_ui::managerobj::{ee_ui_manager_free, ee_ui_manager_new, ManagerRef};
 
 use crate::screens::hud_fields::EeScreensUpgradeFields;
 use crate::screens::uit_direct::Rec;
@@ -242,14 +241,13 @@ pub(crate) fn um_delete_editor(manager: usize) {
 pub(crate) unsafe fn ui_manager_new(rast: *mut c_void, surfaces: u32, screen: u32) -> *mut c_void {
     // SAFETY: zeroed fields are initialized by `ee_screens_ui_manager_new`
     let mgr = Box::into_raw(Box::new(unsafe { RustUiManager { fields: core::mem::zeroed(), rust: None } }));
-    // SAFETY: globals (`gSoundManager`, `gTexturePixelDepth`, `gResource`) and `rast` are live
+    // SAFETY: globals (`gSoundManager`, `gTexturePixelDepth`) and `rast` are live
     unsafe {
         let sound = crate::gamecpp::globals::get!(gSoundManager);
         let depth = *(crate::gamecpp::global_objects::gTexturePixelDepth.0 as *const u32);
-        let res = crate::gamecpp::globals::get!(gResource);
-        let rust = ee_ui_manager_new(mgr.cast(), Some(ee_ui_manager_host), rast, sound, surfaces, depth, res, screen);
+        let rust = ee_ui_manager_new(mgr.cast(), Some(ee_ui_manager_host), rast, sound, surfaces, depth, screen);
         (*mgr).rust = Some(rust.clone());
-        ee_ui_manager_start(&rust);
+        rust.init();
         crate::screens::ui_manager_ffi::ee_screens_ui_manager_new(addr_of_mut!((*mgr).fields));
     }
     mgr.cast()
@@ -270,7 +268,7 @@ pub(crate) unsafe fn ui_manager_delete(mgr: *mut c_void) {
         crate::screens::ui_objects::ee_screens_ui_manager_fields_drop(&mut *addr_of_mut!((*m).fields));
         if let Some(rust) = (*m).rust.take() {
             ee_audio::sound::menu_music::release(crate::gamecpp::globals::get!(gSoundManager) as usize);
-            ee_ui_manager_destroy(&rust);
+            ee_ui_manager_free(&rust);
         }
         drop(Box::from_raw(m));
     }

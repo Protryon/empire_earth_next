@@ -130,24 +130,6 @@ pub unsafe fn ee_ui_manager_host(
     unsafe { crate::lle_cpp::host(manager_call, &[crate::lle_hosts::manager], obj, op, a, b, c, d, f) }
 }
 
-/// The constructor's body after the Rust manager is made: `Init` (its ops read the manager through the C++
-/// forwarders, so `mRust` must be set).
-///
-/// # Safety
-/// `manager` is the live manager `ee_ui_manager_new` made.
-#[cfg(not(test))]
-pub unsafe fn ee_ui_manager_start(manager: &crate::managerobj::EeUiManager) {
-    use crate::managerobj::{ee_ui_manager_call, EeUiManagerCall};
-    // SAFETY: the contract
-    unsafe { ee_ui_manager_call(manager, EeUiManagerCall::Init, 0, 0, 0, core::ptr::null_mut()) };
-}
-
-/// Release and unregister the manager.
-#[cfg(not(test))]
-pub fn ee_ui_manager_destroy(manager: &crate::managerobj::EeUiManager) {
-    crate::managerobj::ee_ui_manager_free(manager);
-}
-
 #[cfg(test)]
 #[path = "lle_manager_tests.rs"]
 mod tests;

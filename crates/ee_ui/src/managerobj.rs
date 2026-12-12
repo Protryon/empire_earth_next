@@ -1,16 +1,5 @@
-//! `UIManager` as a whole Rust object (R6 ui round 17): every member of the manager (the event factories, the form
-//! stack, the forms, the visible and copied forms, the queued events, the rasterizer, sound
-//! manager and string table, the UI texture and the 21 control bitmaps cut from it, the IME candidate window, the draw
-//! lock, the counts and flags) and every method of `UIManager.cpp` and the header's but the database's
-//! (`LoadDatabase`, `CreateBackgrounds`, `RemoveDatabase`: the tables' statics, C++) and the mouse buttons' statics.
-//!
-//! The C++ `UIManager` stays the type the game holds and `EEUIManager` derives from: its methods are one-line
-//! forwarders to [`ee_ui_manager_call`], its constructor and destructor make and free this object, and every call out
-//! is an [`EeUiOp`] through its host (`UIManager::HostOp`, UIManager.cpp). The forms, events, bitmaps, texture,
-//! locks and the candidate window stay C++ objects held by address.
-//!
-//! The algorithms are rounds 4 and 9's: the form stack, the dirty and clip rectangles and the event queue
-//! (`manager.rs`), the IME (`manager_media.rs`); this object is their host.
+//! UI manager state for the form stack, input events, IME and shared graphics.
+//! The game initializes the manager before installing the HUD and keyboard bindings.
 //!
 //! The game and manager share the recursive frame lock while processing UI events and copying
 //! frame data. Only the original C++ replay uses a separate draw pass and draw lock.
@@ -73,7 +62,6 @@ pub enum EeUiManagerCall {
     Rasterizer = 25,
     Screen = 26,
     SoundManager = 27,
-    StringTable = 28,
     TextureBitDepth = 29,
     VisibleFormCount = 30,
     IsFormOnStack = 31,
@@ -123,9 +111,6 @@ pub enum EeUiManagerCall {
     ChangeRasterizer = 58,
     #[cfg(test)]
     ForceUiUpdate = 59,
-    /// The constructor's work after `ee_ui_manager_new` (the C++ constructor's, once `mRust` is set: the host's ops
-    /// read the manager through its forwarders).
-    Init = 60,
     /// The original manager-owned section in the replay.
     #[cfg(test)]
     UiLock = 61,
@@ -267,7 +252,6 @@ struct State {
     sound: isize,
     texture: isize,
     bitmaps: [isize; BITMAPS],
-    string_table: isize,
     candidate: isize,
     #[cfg(test)]
     music_id: i32,
@@ -314,7 +298,6 @@ pub(crate) struct Config {
     pub sound: isize,
     pub surfaces: u32,
     pub depth: u32,
-    pub string_table: isize,
     pub screen: u32,
 }
 
@@ -327,7 +310,7 @@ impl EeUiManager {
         m
     }
 
-    /// The members before the constructor's work ([`EeUiManagerCall::Init`]).
+    /// The manager state before graphics startup.
     pub(crate) fn blank(host: Host, c: Config) -> Self {
         let s = State {
             #[cfg(test)]
@@ -346,7 +329,6 @@ impl EeUiManager {
             sound: c.sound,
             texture: 0,
             bitmaps: [0; BITMAPS],
-            string_table: c.string_table,
             candidate: 0,
             #[cfg(test)]
             music_id: -1,
@@ -411,7 +393,8 @@ impl EeUiManager {
         self.with(|s| s.stack.last().copied().unwrap_or(0))
     }
 
-    fn init(&self) {
+    /// Initialize the shared graphics once the game has registered this manager.
+    pub fn init(&self) {
         #[cfg(test)]
         {
             let lock = self.op(Op::MgrLockNew, 81, 0, 0, 0);
@@ -438,7 +421,7 @@ impl EeUiManager {
     }
 
     /// The destructor's work, before the object is freed: the draw lock, texture and bitmaps
-    /// released, the forms and hot keys deleted, the candidate window deleted (the C++ then deletes the database).
+    /// released, the forms and hot keys deleted and the candidate window deleted.
     fn release(&self) {
         #[cfg(test)]
         manager_media::remove_and_stop_sound_instance(&mut Media { m: self, args: 0 });
@@ -749,7 +732,6 @@ impl EeUiManager {
             C::Rasterizer => return self.with(|s| s.rasterizer),
             C::Screen => return self.with(|s| s.screen as isize),
             C::SoundManager => return self.with(|s| s.sound),
-            C::StringTable => return self.with(|s| s.string_table),
             C::TextureBitDepth => return self.with(|s| s.depth as isize),
             C::VisibleFormCount => return self.with(|s| s.visible.len() as isize),
             C::IsFormOnStack => return self.with(|s| s.stack.contains(&a)) as isize,
@@ -810,7 +792,6 @@ impl EeUiManager {
             C::ChangeRasterizer => self.change_rasterizer(core::ptr::with_exposed_provenance_mut(a as usize)),
             #[cfg(test)]
             C::ForceUiUpdate => self.request_input_update(),
-            C::Init => self.init(),
         }
         // SAFETY: the contract
         unsafe { write_buf(f, fl) };
@@ -1088,9 +1069,7 @@ impl ImeHost for Media<'_> {
 
 // ---- the C ABI
 
-/// A new Rust manager for the C++ `manager`: `UIManager(rasterizer, sound, surfaces, depth, string table, screen)`'s
-/// members; the C++ constructor then sets `mRust` and calls [`EeUiManagerCall::Init`].
-#[allow(clippy::too_many_arguments)]
+/// Register the manager before its host can call back into the game.
 pub fn ee_ui_manager_new(
     manager: *mut c_void,
     host: EeUiHostFn,
@@ -1098,17 +1077,9 @@ pub fn ee_ui_manager_new(
     sound: *mut c_void,
     surfaces: u32,
     depth: u32,
-    string_table: *mut c_void,
     screen: u32,
 ) -> ManagerRef {
-    let c = Config {
-        rasterizer: rasterizer as isize,
-        sound: sound as isize,
-        surfaces,
-        depth,
-        string_table: string_table as isize,
-        screen,
-    };
+    let c = Config { rasterizer: rasterizer as isize, sound: sound as isize, surfaces, depth, screen };
     crate::direct::made_ref(
         crate::direct::Kind::Manager,
         manager,
@@ -1116,7 +1087,7 @@ pub fn ee_ui_manager_new(
     )
 }
 
-/// The destructor's work (the C++ then deletes the database tables); the manager unregistered.
+/// Release the manager's resources and unregister it.
 pub fn ee_ui_manager_free(manager: &EeUiManager) {
     manager.release();
     crate::direct::forget_cpp(crate::direct::Kind::Manager, manager.host.obj as *const core::ffi::c_void);
