@@ -1249,8 +1249,7 @@ def iced_check_tick(pt, due, per_ct):
 
 
 # Only these shared screens still have a toolkit fallback. Keep in sync with app/settings.rs.
-ICED_SWITCHES = ('hud', 'scenario_editor', 'editor_subscreens', 'editor_triggers',
-                 'lan_lobby', 'won_internet', 'won_dialogs', 'won_staging')
+ICED_SWITCHES = ('hud', 'scenario_editor', 'editor_subscreens', 'editor_triggers')
 
 
 # The model-backed screens (docs/progress/iced-phase3-plan.md, "The pattern"; crates/ee_game/src/iced_ui/nav.rs): no
@@ -1258,7 +1257,7 @@ ICED_SWITCHES = ('hud', 'scenario_editor', 'editor_subscreens', 'editor_triggers
 MODEL_BACKED = ('main_menu', 'game_tools', 'single_player', 'campaign', 'custom_campaign', 'campaign_scenario',
                 'scenario_intro', 'civ_choice', 'civ_builder', 'random_map', 'settings', 'chat_log', 'pause_menu',
                 'chat_input', 'diplomacy', 'campaign_editor', 'load_save', 'scenario_picker', 'save_game', 'splash', 'post_game',
-                'modal_dialog')
+                'modal_dialog', 'lan_lobby', 'won_internet', 'won_dialogs', 'won_staging')
 # The model-backed game tools' buttons the editor exercises click (its screen events' iced keys).
 SCREEN_CLICK_KEYS = {(EDITORS, EDITORS_SCENARIO_EDITOR): 'scenario_editor',
                      (EDITORS, CAMPAIGN_EDITOR_OPEN): 'campaign_editor'}
