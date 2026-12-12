@@ -5,7 +5,7 @@
 
 use crate::screens::game_cpp::{Cpp, EeScreensShimLongOut as OutL, EeScreensShimULongOut as OutUL};
 use crate::screens::main_form::*;
-use crate::screens::main_game::{EE_SCREENS_MG_CANCEL_UI_MODE, EE_SCREENS_MG_PAUSE};
+use crate::screens::main_game::EE_SCREENS_MG_PAUSE;
 use crate::screens::mouse_modes::*;
 use crate::screens::panel_groups::{EE_SCREENS_GROUP_REFRESH, EE_SCREENS_GROUP_SELECT};
 use crate::screens::shells_icon_bar::EE_SCREENS_SKOP_IB_UPDATE;
@@ -404,13 +404,8 @@ pub(crate) fn call<C: Cpp + ?Sized>(
             }
             0
         }
-        EE_SCREENS_MF_OP_CANCEL_EVENT => {
-            let event = c.screen_event_new(EE_SCREENS_MG_CANCEL_UI_MODE);
-            c.mf_cancel_button_up(rec, event);
-            c.mf_cancel_right_button_up(rec, event);
-            c.event_dereference(event);
-            0
-        }
+        // Both releases are bound by the HUD's action_for_control_click.
+        EE_SCREENS_MF_OP_CANCEL_EVENT => 0,
         EE_SCREENS_MF_OP_BLINKING => {
             if a == 0 {
                 c.civ_builder_button_blinking(b != 0);

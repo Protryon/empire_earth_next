@@ -1278,20 +1278,6 @@ use crate::screens::ui_ids::EEMainGameControl as Mg;
 pub(crate) fn mf_control(rec: usize, control: u32) -> usize {
     direct::control(ui(crate::screens::uit_direct::call_form(rec)), control as u32) as usize
 }
-/// The cancel control's `SetTriggerEvent(trigger, event)` (UIControl's non-virtual forwarder).
-fn cancel_trigger(rec: usize, trigger: u32, event: usize) {
-    let c = direct::control(ui(crate::screens::uit_direct::call_form(rec)), Mg::kMainGameCancelUIMode as u32);
-    direct::control_call(c, C::SetTrigger, trigger as isize, event as isize);
-}
-/// `kControlTriggerButtonUp`, `kControlTriggerRightButtonUp` (ui ids.h).
-const TRIGGER_BUTTON_UP: u32 = 1008;
-const TRIGGER_RIGHT_BUTTON_UP: u32 = 1014;
-pub(crate) fn mf_cancel_button_up(rec: usize, event: usize) {
-    cancel_trigger(rec, TRIGGER_BUTTON_UP, event);
-}
-pub(crate) fn mf_cancel_right_button_up(rec: usize, event: usize) {
-    cancel_trigger(rec, TRIGGER_RIGHT_BUTTON_UP, event);
-}
 /// `CR(ctx)->mForm->GetControl(kMainGameCommandUnits)`.
 pub(crate) fn cur_command_units(ctx: usize) -> usize {
     // SAFETY: the shim's contract: a live cursor read

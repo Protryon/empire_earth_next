@@ -887,8 +887,6 @@ shims! {
     fn server_unpause(server: usize) = ui14a_direct::server_unpause;
     fn graphics() -> usize = gfx_direct::graphics;
     fn gfx_clear_render_objects() = gfx_direct::clear_render_objects;
-    fn mf_cancel_button_up(rec: usize, event: usize) = obj_direct::mf_cancel_button_up;
-    fn mf_cancel_right_button_up(rec: usize, event: usize) = obj_direct::mf_cancel_right_button_up;
     fn mf_main_group_open(rec: usize) = ui14a_direct::mf_main_group_open;
     fn mf_main_group_clear_l20(rec: usize) = ui14a_direct::mf_main_group_clear_l20;
     fn post_graphics_all() = gfx_direct::post_graphics_all;

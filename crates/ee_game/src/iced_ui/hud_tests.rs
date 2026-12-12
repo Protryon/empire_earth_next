@@ -1262,3 +1262,22 @@ fn fitted_hud_labels_match_the_game_at_1024_by_640() {
         assert_eq!(fitted_label(&fonts, help, text, (1023.0, 639.0), 1200.0), Some([0.0, 624.0, right, 639.0]));
     }
 }
+
+#[test]
+fn cancel_mode_binds_both_button_releases_in_iced() {
+    let mut host = FakeHudHost::with_unit_selected();
+    let mut screen = HudScreen::new(Assets::synthetic(), Snapshot::read(&mut host));
+    let probes = collect_probes(&screen, DESIGN);
+    let pos = probes.iter().find(|p| p.key == "hud_cancel_mode").unwrap().bounds.center();
+    for button in [mouse::Button::Left, mouse::Button::Right] {
+        let mut sim = sim_of(&screen, DESIGN);
+        sim.point_at(pos);
+        sim.simulate([
+            Event::Mouse(mouse::Event::CursorMoved { position: pos }),
+            Event::Mouse(mouse::Event::ButtonPressed(button)),
+            Event::Mouse(mouse::Event::ButtonReleased(button)),
+        ]);
+        let actions: Vec<_> = sim.into_messages().filter_map(|m| screen.update(m)).collect();
+        assert_eq!(actions, [Action::MainGameEvent(EE_SCREENS_MG_CANCEL_UI_MODE)]);
+    }
+}

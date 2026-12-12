@@ -1645,7 +1645,7 @@ pub fn action_for_control(control: u32) -> Option<Action> {
     action_for_control_click(control, ButtonClick::default())
 }
 
-/// Commands, improvements and saved groups handle both buttons. Other form 11 events
+/// Commands, improvements, saved groups and cancel handle both buttons. Other form 11 events
 /// bind only to a left release. A right click on them must not trigger their left action.
 pub fn action_for_control_click(control: u32, click: ButtonClick) -> Option<Action> {
     if let Some(control) = super::hud_model::command_slot(FORM_MAIN_GAME, control) {
@@ -1656,6 +1656,10 @@ pub fn action_for_control_click(control: u32, click: ButtonClick) -> Option<Acti
     }
     if (CTL_UPGRADE_FIRST..CTL_UPGRADE_FIRST + CTL_UPGRADE_COUNT as u32).contains(&control) {
         return Some(Action::Upgrade { control, right_button: click.right_button });
+    }
+    if control == CTL_CANCEL_UI_MODE {
+        // The original main form explicitly bound both releases when it opened.
+        return Some(Action::MainGameEvent(EE_SCREENS_MG_CANCEL_UI_MODE));
     }
     if click.right_button {
         return None;
@@ -1682,7 +1686,6 @@ pub fn action_for_control_click(control: u32, click: ButtonClick) -> Option<Acti
         CTL_CHAT => Action::MainGameEvent(EE_SCREENS_MG_DISPLAY_CHAT),
         CTL_HIDDEN_UNITS => Action::MainGameEvent(EE_SCREENS_MG_TOGGLE_HIDDEN),
         CTL_MINIMAP_FLARE => Action::MainGameEvent(EE_SCREENS_MG_FLARE),
-        CTL_CANCEL_UI_MODE => Action::MainGameEvent(EE_SCREENS_MG_CANCEL_UI_MODE),
         _ => return None,
     })
 }
