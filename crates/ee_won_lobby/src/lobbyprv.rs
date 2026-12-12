@@ -789,9 +789,11 @@ pub(crate) mod tests {
     /// the plain members are one process-wide state: the tests that make a lobby take turns
     pub(crate) static LOBBY: std::sync::Mutex<()> = std::sync::Mutex::new(());
 
-    /// No lobby (a test that needs none, holding [`LOBBY`]): the lobbies other tests made and left are gone
-    /// (`destroy_auth_and_the_constructor`'s, prv 1, stays; lobbyrun.rs's tests then saw its run mode, set by their
-    /// own run loop test, in whichever order the tests ran: WON lobby/net 45)
+    /// Construct and clear the shared state while holding LOBBY.
+    pub(crate) fn make_lobby() {
+        run(EeWonLobbyPrvCall::Construct, 0, 0, &|_| 0);
+    }
+
     pub(crate) fn no_lobby() {
         *super::vals() = None;
     }

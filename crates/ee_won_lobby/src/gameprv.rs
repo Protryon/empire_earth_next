@@ -1058,11 +1058,10 @@ pub(crate) fn ee_won_lobby_reset_room_dir() {
 
 /// `LobbyExit(status)` C++ entry.
 pub(crate) fn ee_won_lobby_exit(status: i32) {
-    // SAFETY: `lobbyrun.rs` answers all ops in Rust in the game
-    crate::lobbyrun::ee_won_lobbyrun_call(None, crate::lobbyrun::EeWonRunCall::Exit, status as isize);
+    crate::lobbyrun::exit_with_status(status);
 }
 
-pub(crate) fn run_op(op: crate::lobbyrun::EeWonRunOp, _a: isize) -> Option<isize> {
+pub(crate) fn run_op(op: crate::lobbyrun::EeWonRunOp) -> Option<isize> {
     use crate::lobbyrun::EeWonRunOp as O;
     if !is_real_game() {
         return None;

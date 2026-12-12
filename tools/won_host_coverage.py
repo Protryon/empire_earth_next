@@ -97,7 +97,6 @@ DIRECT_OR_REPLAY = {
     """,  # Async account flows, typed documents, model prompts and the ping op's own timer and send.
     "EeWonEeGameOp": "ClientName SyncPlayer SyncOption TeamChanged LobbyEvent",  # Staging reads model fields.
     "EeWonEeXferOp": "WaitForWrite Send TimeLeft",  # SocketBody owns the socket and timeout.
-    "EeWonRunOp": "BroadcastLobbyEvent",  # Exit and ping notifications for legacy listeners.
 }
 
 
