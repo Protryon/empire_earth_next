@@ -1,4 +1,4 @@
-//! Live toolkit bridge adapters split by domain, each with its domain's executor (`actions/` holds the actions):
+//! Live screen adapters split by domain, each with its domain's executor (`actions/` holds the actions):
 //! `menus` (the front end, P3-1), `setup` (P3-2), `hud` (in game, P3-3), `post_game` (P3-4),
 //! `editor` and `campaign_editor` (P3-5); the lobby's run in `won` (P3-6). [`run_action`] hands each action to its
 //! domain.
@@ -11,7 +11,7 @@ pub(super) mod post_game;
 pub(super) mod setup;
 
 #[cfg(not(test))]
-use ee_ui::direct::Cpp;
+use core::ffi::c_void;
 
 #[cfg(not(test))]
 use super::actions::{EditorAction, LobbyAction};
@@ -24,7 +24,7 @@ use super::{debug_out, iced_stack, won, ScreenId};
 /// its own events: under the UI's lock, on the sender's form. An action that changes the top screen (it closed the
 /// form, opened another) ends the batch: the actions after it were meant for a form that may be gone.
 #[cfg(not(test))]
-pub(super) fn dispatch_actions(sender: (ScreenId, Cpp)) {
+pub(super) fn dispatch_actions(sender: (ScreenId, *mut c_void)) {
     let actions = mailbox(|m| std::mem::take(&mut m.outbox));
     let (_, form) = sender;
     let dropped = run_batch(
@@ -64,7 +64,7 @@ pub(super) fn dispatch_actions(sender: (ScreenId, Cpp)) {
 /// One screen action on `form` (the UI's lock held), by its domain's executor. `form` is the sender's: null for a
 /// model-backed screen (no toolkit form), whose hosts reach the manager without one.
 #[cfg(not(test))]
-fn run_action(form: Cpp, action: ScreenAction) {
+fn run_action(form: *mut c_void, action: ScreenAction) {
     match action {
         ScreenAction::Menu(act) => menus::run_menu_action(act),
         ScreenAction::Setup(act) => setup::run_setup_action(act),
