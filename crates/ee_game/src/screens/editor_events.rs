@@ -52,8 +52,10 @@ pub const EE_SCREENS_SEE_START_EPOCH: u32 = 15;
 /// `EESEEGameUnitLimit` (its label, modifier and offset: `ee_screens_see_slider` with the format "%g").
 pub const EE_SCREENS_SEE_UNIT_LIMIT: u32 = 16;
 /// `EEUIETerrainTypeChange` (object: the terrain tab's group, `EeScreensSeGroup`): the tab's type change.
+#[cfg(test)]
 pub const EE_SCREENS_SEE_TERRAIN_TYPE: u32 = 4000;
 /// `EEUIETerrainColorChange` (object: the terrain tab's group): the tab's colour change.
+#[cfg(test)]
 pub const EE_SCREENS_SEE_TERRAIN_COLOR: u32 = 4001;
 
 /// The game page's per-player count label (`kSERBUnitTypesPerPlayerCountLabel`).
@@ -131,6 +133,7 @@ pub const EE_SCREENS_SEE_OP_LABEL_NUMBER: u32 = 29;
 pub const EE_SCREENS_SEEX_HAS_EDITOR: u32 = 4000;
 /// The terrain tab of the group p told of its list q's change i0 (`EE_SCREENS_SETN_TYPE_CHANGE` or
 /// `EE_SCREENS_SETN_COLOR_CHANGE`; `ee_screens_setn_call`, Rust).
+#[cfg(test)]
 pub const EE_SCREENS_SEE_OP_TERRAIN_CHANGE: u32 = 4000;
 
 /// The form, the controls and the actions.
@@ -229,6 +232,7 @@ pub enum SeeKind {
         area_id: u32,
     },
     /// the terrain tab's list change: `group` the tab's group, `what` its `EE_SCREENS_SETN_*_CHANGE`
+    #[cfg(test)]
     TerrainChange {
         group: usize,
         what: u32,
@@ -264,10 +268,12 @@ impl SeeKind {
             EE_SCREENS_SEE_SORT_UNIT_LIST => SeeKind::SortUnitList,
             EE_SCREENS_SEE_START_EPOCH => SeeKind::StartEpoch { end_combo: object },
             EE_SCREENS_SEE_UNIT_LIMIT => SeeKind::UnitLimit { label: 0, format: vec![0], scale: 0.0, offset: 0.0 },
+            #[cfg(test)]
             EE_SCREENS_SEE_TERRAIN_TYPE => SeeKind::TerrainChange {
                 group: object,
                 what: crate::screens::editor_terrain::EE_SCREENS_SETN_TYPE_CHANGE,
             },
+            #[cfg(test)]
             EE_SCREENS_SEE_TERRAIN_COLOR => SeeKind::TerrainChange {
                 group: object,
                 what: crate::screens::editor_terrain::EE_SCREENS_SETN_COLOR_CHANGE,
@@ -478,6 +484,7 @@ impl SeeKind {
                 );
                 0
             }
+            #[cfg(test)]
             SeeKind::TerrainChange { group, what } => {
                 call2(h, EE_SCREENS_SEE_OP_TERRAIN_CHANGE, *group, entity, [*what as i32, 0], [0.0; 4]);
                 0

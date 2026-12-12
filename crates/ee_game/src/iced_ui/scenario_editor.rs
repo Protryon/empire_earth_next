@@ -1946,7 +1946,7 @@ impl ScenarioEditorScreen {
                     .into(),
                 ));
 
-                // Terrain Color list (`editor_terrain.rs` & `editor_setnx.rs::color_draw`: header x=455, y=621,
+                // Terrain Color list (header x=455, y=621,
                 // w=120, h=11; list y=636, h=85; discrete vertical color swatches drawn FIRST, then `0.4` dark
                 // overlay `C_BASE_DRAW` drawn ON TOP, then selection frame; 2px sunken bevel + scrollbar)
                 layers.push(place(
@@ -2585,7 +2585,7 @@ impl ScenarioEditorScreen {
             let icon = if active { radio_on } else { radio_off };
             let bounds = scaled(BrushRow::Preset(idx as u32));
             let r_rect = Rectangle { x: 0.0, y: 0.0, ..bounds };
-            // `editor_setnx.rs`: brush radios set `0.4` dark background on the full 100x20 control (behind the icon too).
+            // Brush radios set `0.4` dark background on the full 100x20 control (behind the icon too).
             let bg_row = container(
                 row![
                     image::Image::new(icon.clone())

@@ -897,64 +897,18 @@ pub(crate) fn see_on(kind: u32, object: usize) -> usize {
     sys::ee_screenscpp_see_wrap(e) as usize
 }
 
-/// The radio button's label (`GetTextLabel()`).
-fn radio_label(radio: Cpp) -> Cpp {
-    direct::button_call(radio, B::TextLabel, 0, 0).unwrap_or(0) as Cpp
-}
-
 /// The terrain tab's host ops and statements answered in Rust (were `ee_screenscpp_setnx` cases: p0 the control or
 /// the made object's out slot, p1 the form, the object or a control, p2 a second one); None for the C++ host's.
 pub(crate) fn setnx(op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [f32; 4]) -> Option<i32> {
-    use crate::screens::editor_events::{EE_SCREENS_SEE_TERRAIN_COLOR, EE_SCREENS_SEE_TERRAIN_TYPE};
     use crate::screens::editor_setnx::*;
     use crate::screens::editor_terrain::*;
     // SAFETY: p0 the statement's out slot where named
     let slot = |v: usize| unsafe { *(ptr::<usize>(p[0])) = v };
-    let o = p[1] as Cpp;
-    let selection_changed = ee_ui::ids::UIControlTriggerID::kControlTriggerSelectionChanged as isize;
-    let add = |control: usize, group: isize| {
-        direct::form_call(p[1] as Cpp, EeUiFormCall::AddControl, control as isize, group);
-    };
     unsafe {
         match op {
-            // ---- the host ops (p0 the control)
-            EE_SCREENS_SETN_OP_ADD => add(p[0], i[0] as u32 as isize),
-            EE_SCREENS_SETN_OP_FIRE => {
-                direct::control_call(p[0] as Cpp, EeUiControlCall::FireTrigger, selection_changed, 0);
+            EE_SCREENS_SETNX_ADD_CONTROL => {
+                direct::form_call(p[1] as Cpp, EeUiFormCall::AddControl, p[2] as isize, 3);
             }
-            EE_SCREENS_SETN_OP_DIRTY => set_dirty(p[0] as Cpp),
-            // ---- the statements
-            EE_SCREENS_SETNX_FONT_HEIGHT => {
-                return Some(crate::screens::editor_hosts::font_height(get!(gSeplScreenFont)) as i32);
-            }
-            EE_SCREENS_SETNX_LABEL_BG => direct::control_set_bg(radio_label(o), false, [0.4, 0.0, 0.0, 0.0]),
-            EE_SCREENS_SETNX_LABEL_TRANSPARENT => {
-                let t = direct::label_call(radio_label(o), L::Text, 0, 0).unwrap_or(0) as usize;
-                // SAFETY: the label's live text
-                ee_render::ge::smallobj::ee_ge_text_set_transparent(ge_text(t), true)
-            }
-            EE_SCREENS_SETNX_LABEL_YELLOW => {
-                text_fg(direct::label_call(radio_label(o), L::Text, 0, 0).unwrap_or(0) as usize, [f[0], f[1], f[2]])
-            }
-            EE_SCREENS_SETNX_RADIO_CONTROL
-            | EE_SCREENS_SETNX_TYPE_CONTROL
-            | EE_SCREENS_SETNX_COLOR_CONTROL
-            | EE_SCREENS_SETNX_UIBITMAP_CONTROL => slot(p[1]),
-            EE_SCREENS_SETNX_TYPE_EVENT => slot(see_on(EE_SCREENS_SEE_TERRAIN_TYPE, p[1])),
-            EE_SCREENS_SETNX_COLOR_EVENT => slot(see_on(EE_SCREENS_SEE_TERRAIN_COLOR, p[1])),
-            EE_SCREENS_SETNX_TYPE_TRIGGER | EE_SCREENS_SETNX_COLOR_TRIGGER => {
-                direct::control_call(o, EeUiControlCall::SetTrigger, selection_changed, p[2] as isize);
-            }
-            EE_SCREENS_SETNX_EVENT_RELEASE => Ffi.event_dereference(p[1]),
-            EE_SCREENS_SETNX_TYPE_BG | EE_SCREENS_SETNX_COLOR_BG => {
-                direct::control_set_bg(o, false, [0.4, 0.0, 0.0, 0.0])
-            }
-            EE_SCREENS_SETNX_TYPE_ADD
-            | EE_SCREENS_SETNX_COLOR_ADD
-            | EE_SCREENS_SETNX_ADD_CONTROL
-            | EE_SCREENS_SETNX_UIBITMAP_ADD => add(p[2], 3),
-            EE_SCREENS_SETNX_LOAD_PREVIEWS => crate::gamecpp::db_media::ee_gamecpp_db_terrain_previews(true),
-            EE_SCREENS_SETNX_RELEASE_PREVIEWS => crate::gamecpp::db_media::ee_gamecpp_db_terrain_previews(false),
             EE_SCREENS_SETNX_PAINT_CENTERED => {
                 use crate::screens::shells_paint::EE_SCREENS_SKOP_PAINT_SET_CENTERED;
                 shell_op(p[1], EE_SCREENS_SKOP_PAINT_SET_CENTERED, (i[0] != 0) as i64);
@@ -964,20 +918,6 @@ pub(crate) fn setnx(op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [f32; 4]) 
             EE_SCREENS_SETNX_TEXT => {
                 // the text's bytes (NUL-terminated; they live until the next string)
                 slot(SETNX_TEXT.lock().unwrap_or_else(|e| e.into_inner()).as_ptr() as usize)
-            }
-            EE_SCREENS_SETNX_RADIO_ON_HEIGHT => {
-                use crate::screens::editor_shells::{bitmap_size, manager_bitmap};
-                f[0] = bitmap_size(manager_bitmap(p[1], RADIO_ON)).1;
-            }
-            EE_SCREENS_SETNX_NEW_RADIO => {
-                // the paint type's and the brush group's: i kind, id, index, checked; the kind's arguments at p2
-                // SAFETY: p2 the kind's arguments (`EESEArgs`: their count, then each)
-                let a = {
-                    let n = *(cptr::<i64>(p[2])) as usize;
-                    core::slice::from_raw_parts((cptr::<i64>(p[2])).add(1), n).to_vec()
-                };
-                let ints = [i[1], i[2], i[3]];
-                slot(shell_radio(i[0] as u32, &a, ints, p[1], *f, &text_of(&SETNX_TEXT)));
             }
             // ---- the terrain types and terrains (ee_data's tables)
             EE_SCREENS_SETN_OP_TYPE_TABLE | EE_SCREENS_SETNX_TT_GET => slot(terrain_type(i[0]) as usize),
@@ -995,17 +935,7 @@ pub(crate) fn setnx(op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [f32; 4]) 
                 // SAFETY: a loaded terrain's record
                 return Some((!t.is_null() && { (*t).mIsInEditor }) as i32);
             }
-            EE_SCREENS_SETNX_TYPE_FIRST_COLOR | EE_SCREENS_SETNX_TYPE_LAST_COLOR => {
-                // SAFETY: p1 the composer's array of the in-editor types' records, entry i0
-                let t = { &**(p[1] as *const *const ee_data::tables::EeDataTerrainTypeFields).add(i[0] as usize) };
-                return Some(if op == EE_SCREENS_SETNX_TYPE_FIRST_COLOR { t.mFirstColor } else { t.mLastColor } as i32);
-            }
-            // ---- the bitmaps and textures
-            EE_SCREENS_SETNX_NEW_BITMAP => slot(Ffi.bitmap_new()),
-            EE_SCREENS_SETNX_BITMAP_RELEASE => Ffi.bitmap_dereference(p[1]),
-            EE_SCREENS_SETNX_TEXTURE_WIDTH => return Some(crate::screens::obj_direct::texture_size(p[1], false) as i32),
-            EE_SCREENS_SETNX_TEXTURE_HEIGHT => return Some(crate::screens::obj_direct::texture_size(p[1], true) as i32),
-            _ => return crate::screens::editor_setlb_direct::answer(op, p, i, f),
+            _ => return crate::screens::editor_sorted::setnx(op, p, i, f),
         }
     }
     Some(0)
@@ -1243,9 +1173,6 @@ pub(crate) fn seupx(op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [f32; 4]) 
 static SEFX_TEXT: Mutex<Vec<u8>> = Mutex::new(Vec::new());
 /// `sSetnxText`.
 static SETNX_TEXT: Mutex<Vec<u8>> = Mutex::new(Vec::new());
-/// The manager's radio-on bitmap (`GetRadioOn()`, `EeUiManagerCall::Bitmap` 19).
-const RADIO_ON: isize = 19;
-
 /// The text, NUL-terminated (an empty one before its first string).
 fn text_of(text: &Mutex<Vec<u8>>) -> Vec<u8> {
     let t = text.lock().unwrap_or_else(|e| e.into_inner()).clone();
@@ -1274,16 +1201,6 @@ fn button_text(button: usize, text: &[u8], font: usize) {
     direct::button_call(button as Cpp, ee_ui::buttonobj::EeUiButtonCall::SetText, t, font as isize);
     // SAFETY: the temporary, freed once (the button copied it)
     unsafe { s.free() };
-}
-
-/// `new EEUIShellRadio(kind, a, id, text, gSeplScreenFont, GERectangle(r), form, index, 0, false, checked, false)`
-/// (`ints`: id, index, checked; `text` NUL-terminated).
-fn shell_radio(kind: u32, a: &[i64], ints: [i32; 3], form: usize, r: [f32; 4], text: &[u8]) -> usize {
-    use crate::screens::editor_shells::{args, shell, RADIO};
-    let mut m = args(ints[0] as u32, form, ints[1] as u32, 0, r);
-    m.font = get!(gSeplScreenFont) as isize;
-    (m.flag_a, m.flag_b, m.flag_c) = (false, ints[2] != 0, false);
-    shell(RADIO, kind, a, &m, &text[..text.len().saturating_sub(1)], &[])
 }
 
 /// `gSefxText`'s bytes (NUL-terminated; they live until its next string): the editor's exit question
