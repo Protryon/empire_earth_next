@@ -56,16 +56,6 @@ pub(crate) fn rhombus_set_opacity(rhombus: isize, o: f32, op: impl FnOnce() -> i
     }
 }
 
-/// `RhombusRect`: `GetRectangle()`.
-pub(crate) fn rhombus_rect(rhombus: isize, op: impl FnOnce() -> UiRect) -> UiRect {
-    if live(rhombus) {
-        // SAFETY: as rhombus_set_rect
-        unsafe { *prim::ee_ge_prim_rectangle(plain(rhombus as usize)) }
-    } else {
-        op()
-    }
-}
-
 /// `RhombusAssign` / `RhombusCopy`: `*target = *source`.
 pub(crate) fn rhombus_assign(target: isize, source: isize, op: impl FnOnce() -> isize) {
     if live(target) && source != 0 {
@@ -150,7 +140,6 @@ mod tests {
     #[test]
     fn replay_geometry_uses_host_values_for_synthetic_handles() {
         let r = UiRect { left: 2.0, top: 4.0, right: 9.0, bottom: 13.0 };
-        assert_eq!(rhombus_rect(5, || r), r);
         let mut updates = 0;
         let mut record = || {
             updates += 1;

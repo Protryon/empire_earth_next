@@ -1,5 +1,5 @@
 //! `ee_screenscpp_ui_message`'s cases whole in Rust over one-statement shims (UI lane round 11; the C++ host,
-//! `User Interface Thread/EEUserInterface.cpp`, is gone): the graphics' pause and resume, the status bar, the
+//! `User Interface Thread/EEUserInterface.cpp`, is gone): the graphics' pause and resume, the
 //! resizes, the screen capture's wait, the error box's callbacks, the chat entries, the information, the icon bar's
 //! update, the rasterizer change, the posted events, the editor's tab, the saved groups, the server choice and the
 //! message of the day. `ui_thread_ffi.rs`' host answers the other ops before these.
@@ -24,12 +24,11 @@ fn main_form<C: Cpp + ?Sized>(c: &mut C) -> usize {
 }
 
 /// The message host's op `op` on the UI object `ui` (an `EEUserInterface*`); 0 for an op that is none of these.
-pub(crate) fn ui_message<C: Cpp + ?Sized>(c: &mut C, ui: usize, op: u32, a: i64, b: i64, cc: i64) -> i64 {
+pub(crate) fn ui_message<C: Cpp + ?Sized>(c: &mut C, ui: usize, op: u32, a: i64, b: i64, _cc: i64) -> i64 {
     let p = a as usize;
     match op {
         EE_SCREENS_UI_OP_PAUSE => c.uim_pause(ui),
         EE_SCREENS_UI_OP_RESUME => c.uim_resume(ui),
-        EE_SCREENS_UI_OP_STATUS_VALUE => c.uim_status_value(p, b as u64, cc),
         EE_SCREENS_UI_OP_RESIZE_GAME => c.uim_resize_game(ui),
         EE_SCREENS_UI_OP_RESIZE_MENU => c.uim_resize_menu(ui),
         EE_SCREENS_UI_OP_SCREEN_ACTIVE => c.uim_screen_active(),

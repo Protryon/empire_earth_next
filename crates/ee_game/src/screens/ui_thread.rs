@@ -48,7 +48,8 @@ pub const EE_SCREENS_UI_OP_ON_STACK: u32 = 14;
 pub const EE_SCREENS_UI_OP_VISIBLE: u32 = 15;
 /// `gUIManager->RedrawAll()`.
 pub const EE_SCREENS_UI_OP_REDRAW: u32 = 16;
-/// Form a's control b (a `UIStatusBar`): `SetCurrentRangeValue(c)`.
+/// Operation 17 in the original loading-screen trace, now translated to a screen ID.
+#[cfg(test)]
 pub const EE_SCREENS_UI_OP_STATUS_VALUE: u32 = 17;
 /// `this->ResizeGameScreen(gGameWindowWidth, gGameWindowHeight, true, true)`.
 pub const EE_SCREENS_UI_OP_RESIZE_GAME: u32 = 18;

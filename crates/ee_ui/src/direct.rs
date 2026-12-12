@@ -29,7 +29,6 @@ use crate::listobj::{ee_ui_list_call, EeUiList, EeUiListCall};
 use crate::managerobj::{ee_ui_manager_call, EeUiManagerCall, ManagerRef};
 use crate::obj::EeUiOp;
 use crate::sliderobj::{EeUiSlider, EeUiSliderCall};
-use crate::statusobj::{EeUiStatusBar, EeUiStatusBarCall};
 
 /// What a registered Rust object is.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
@@ -52,8 +51,6 @@ pub enum Kind {
     Slider,
     /// `UIListBox<T>`'s [`EeUiList`] (every instantiation; its lines too, UI round 15).
     List,
-    /// `UIStatusBar`'s [`EeUiStatusBar`].
-    StatusBar,
     /// `UIScrollBar`'s [`EeUiScrollBar`](crate::scrollbarobj::EeUiScrollBar).
     ScrollBar,
     /// `UIControlsTable`'s [`EeUiControlsTable`](crate::tableobj::EeUiControlsTable).
@@ -435,17 +432,6 @@ pub fn label_call_f(control: Cpp, call: EeUiLabelCall, a: isize, b: isize, f: &m
     let o = get_ref::<EeUiLabel>(Kind::Label, control)?;
     // SAFETY: a live label
     Some(unsafe { ee_ui_label_call(&o, call, a, b, f.as_mut_ptr()) })
-}
-
-/// One of `UIStatusBar`'s methods with the float buffer `f`; `None` when `control` is not a status bar.
-pub fn status_call(control: Cpp, call: EeUiStatusBarCall, a: isize, b: isize, f: &mut [f32; 4]) -> Option<isize> {
-    let o = get_ref::<EeUiStatusBar>(Kind::StatusBar, control)?;
-    Some(crate::statusobj::ee_ui_status_bar_call_f(&o, call, a, b, f))
-}
-
-/// The status bar `control`'s bar colour (`SetStatusBarColor`'s); `None` when `control` is not a status bar.
-pub fn status_bar_color(control: Cpp) -> Option<[f32; 3]> {
-    get_ref::<EeUiStatusBar>(Kind::StatusBar, control).map(|o| o.bar_color())
 }
 
 /// One of `UIEditBox`'s methods; `None` when `control` is not an edit box.

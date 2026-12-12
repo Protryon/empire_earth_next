@@ -18,7 +18,6 @@ use crate::labelobj::{ee_ui_label_call, EeUiLabel, EeUiLabelCall as L};
 use crate::listobj::{ee_ui_list_call, EeUiListCall as Li, EeUiListSlot as Lv};
 use crate::scrollbarobj::{ee_ui_scroll_bar_call, EeUiScrollBar, EeUiScrollBarCall as Sb};
 use crate::sliderobj::{ee_ui_slider_call, EeUiSlider, EeUiSliderCall as Sl};
-use crate::statusobj::{ee_ui_status_bar_call, EeUiStatusBar, EeUiStatusBarCall as St};
 
 /// A game kind's override of a slot (exactly that kind's: its base kinds are asked after it): `(kind, the control's
 /// record, slot, a, b, the four floats)` -> its result, `None` when the kind does not override the slot.
@@ -212,24 +211,6 @@ unsafe fn toolkit(k: K, r: *mut EeUiControlFields, slot: S, a: isize, b: isize, 
                 };
                 Some(ee_ui_slider_call(&o, call, 0, 0, f))
             }
-            K::StatusBar => {
-                let o = direct::get_ref::<EeUiStatusBar>(Kind::StatusBar, cpp)?;
-                let call = match slot {
-                    S::CopyData => St::CopyData,
-                    S::SetLocation => St::SetLocation,
-                    S::GetTabable
-                    | S::UpdateKeyboard
-                    | S::MouseLButtonDown
-                    | S::MouseLButtonUp
-                    | S::MouseMove
-                    | S::MouseRButtonDown
-                    | S::MouseRButtonUp
-                    | S::TabbedTo
-                    | S::TabbedFrom => return zero(),
-                    _ => return None,
-                };
-                Some(ee_ui_status_bar_call(&o, call, 0, 0, f))
-            }
             K::ScrollBar => {
                 let o = direct::get_ref::<EeUiScrollBar>(Kind::ScrollBar, cpp)?;
                 let call = match slot {
@@ -312,7 +293,7 @@ pub fn drop_kinds(r: &mut EeUiControlFields) {
 #[cfg(not(test))]
 fn toolkit_drop(k: K, cpp: Cpp) {
     use crate::{buttonobj as bo, editobj as eo, labelobj as lo};
-    use crate::{listobj as li, scrollbarobj as so, sliderobj as sl, statusobj as st};
+    use crate::{listobj as li, scrollbarobj as so, sliderobj as sl};
     match k {
         K::Button => {
             if let Some(b) = direct::get_ref::<bo::EeUiButton>(Kind::Button, cpp) {
@@ -332,11 +313,6 @@ fn toolkit_drop(k: K, cpp: Cpp) {
         K::Slider => {
             if let Some(s) = direct::get_ref::<sl::EeUiSlider>(Kind::Slider, cpp) {
                 sl::ee_ui_slider_free(&s);
-            }
-        }
-        K::StatusBar => {
-            if let Some(s) = direct::get_ref::<st::EeUiStatusBar>(Kind::StatusBar, cpp) {
-                st::ee_ui_status_bar_free(&s);
             }
         }
         K::ScrollBar => {

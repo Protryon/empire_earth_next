@@ -35,7 +35,7 @@ use ui_sys::{
     ee_ui_control_construct, ee_ui_form_host, ee_ui_manager_destroy, ee_ui_manager_host, ee_ui_manager_start,
 };
 
-use crate::screens::hud_fields::{EeScreensStatusBarFields, EeScreensUpgradeFields};
+use crate::screens::hud_fields::EeScreensUpgradeFields;
 use crate::screens::shells::EeScreensShell;
 use crate::screens::shells_ffi::ee_screens_shell_make;
 use crate::screens::uit_direct::Rec;
@@ -48,13 +48,6 @@ pub(crate) struct RustUpgradeHead {
     pub head: RustControlHead,
     pub rust: Option<ee_ui::buttonobj::ButtonRef>,
     pub upgrade: EeScreensUpgradeFields,
-}
-
-/// `EEUIFMGStatusBar`: `EEUIBUpgrade` + `EeScreensStatusBarFields`.
-#[repr(C)]
-pub(crate) struct RustStatusBar {
-    pub base: RustUpgradeHead,
-    pub status_bar: EeScreensStatusBarFields,
 }
 
 /// `EEUIShell` base subobject (`mState`, `mOver`).
@@ -119,7 +112,6 @@ struct RustEeActionHead {
 pub(crate) fn rec_offset(kind: Rec) -> isize {
     match kind {
         Rec::Upgrade => offset_of!(RustUpgradeHead, upgrade) as isize,
-        Rec::StatusBar => offset_of!(RustStatusBar, status_bar) as isize,
         Rec::UiManager => offset_of!(RustUiManager, fields) as isize,
         Rec::MainForm => offset_of!(RustMainGameForm, fields) as isize,
         Rec::MainFormObjects => offset_of!(RustMainGameForm, objects) as isize,

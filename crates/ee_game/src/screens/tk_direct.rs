@@ -20,7 +20,7 @@ use ee_ui::direct::{self, Cpp};
 
 use crate::screens::game_cpp::EeScreensShimText;
 use crate::screens::hud_direct::{differs, label_set_text, label_text, wide_bytes, BoxCallHead, CppWide, FormCallHead};
-use crate::screens::hud_fields::{EeScreensStatusBarFields as SbaF, EeScreensUpgradeCallObjects};
+use crate::screens::hud_fields::EeScreensUpgradeCallObjects;
 use crate::screens::scratch::EeScreensScratch as S;
 use crate::screens::uit_direct::with_rec;
 
@@ -52,12 +52,6 @@ fn slot(c: usize, which: Slot) -> i64 {
 }
 pub(crate) fn upb_label_copy_data(label: usize) -> i64 {
     slot(label, Slot::CopyData)
-}
-fn sba_icon(bar: usize) -> usize {
-    with_rec!(bar, StatusBar, SbaF, |r| r.mIcon) as usize
-}
-pub(crate) fn sba_icon_copy_data(bar: usize) -> i64 {
-    slot(sba_icon(bar), Slot::CopyData)
 }
 
 // ---- the status box's value labels (the call record's held text)
@@ -516,14 +510,6 @@ pub(crate) fn upx_border_thickness(call: usize, a: i64, _b: i64) {
 }
 pub(crate) fn up_border_opacity(call: usize, opacity: f32) {
     direct::with_fields(up_button(call), |r| r.mBorderOpacity = opacity);
-}
-pub(crate) fn up_has_capture(call: usize) -> bool {
-    direct::control_call(up_button(call), C::HasMouseCapture, 0, 0) != 0
-}
-/// The status bar's icon's `SetLocation(GE2DPoint(x, y))`.
-pub(crate) fn up_icon_set_location(call: usize, x: f32, y: f32) {
-    let icon = with_rec!(up_button(call) as usize, StatusBar, SbaF, |r| r.mIcon) as Cpp;
-    ee_ui::ctlslots::slot_point(icon, Slot::SetLocation, x, y);
 }
 /// `UIButton::ButtonDown()` (the base's body), `UIButton::MouseOver()`, `UIButton::TabbedFrom()`.
 pub(crate) fn upb_base_button_down(b: usize) {

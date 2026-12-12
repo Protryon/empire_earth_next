@@ -80,7 +80,6 @@ pub(crate) fn manager_form(form: u32) -> usize {
 #[repr(u32)]
 pub(crate) enum Rec {
     Upgrade = 3,
-    StatusBar = 5,
     UiManager = 8,
     MainForm = 9,
     MainFormObjects = 10,
@@ -133,7 +132,7 @@ macro_rules! with_rec {
 }
 pub(crate) use with_rec;
 
-use crate::screens::hud_fields::{EeScreensStatusBarFields as SbaF, EeScreensUpgradeFields as UpF};
+use crate::screens::hud_fields::EeScreensUpgradeFields as UpF;
 use crate::screens::ui_objects::EeScreensUiManagerFields as UmF;
 
 /// A cancellation must target a living unit on the map.
@@ -149,7 +148,7 @@ pub(crate) fn um_clear_editor(manager: usize) {
 }
 
 // ---- the improvement button's members, through its call record (`UPB(call)`), its pointer (`UPBB(button)`) or
-// the status box's control (`SBX(call, ctl)`); the status bar's (an improvement button: its first base)
+// the status box's control (`SBX(call, ctl)`)
 
 use crate::screens::hud_fields::{EeScreensStatusBoxCallObjects as BoxCall, EeScreensUpgradeCallObjects as UpCall};
 
@@ -187,16 +186,6 @@ pub(crate) fn up_disabled(call: usize) -> bool {
 }
 pub(crate) fn up_set_disabled(call: usize, value: bool) {
     with_rec!(up_button(call), Upgrade, UpF, |r| r.mDisabled = value)
-}
-pub(crate) fn up_bar_enabled(call: usize) -> bool {
-    with_rec!(up_button(call), StatusBar, SbaF, |r| r.mEnabled)
-}
-pub(crate) fn up_bar_pressed(call: usize) -> bool {
-    with_rec!(up_button(call), StatusBar, SbaF, |r| r.mPressed)
-}
-/// The upgrade op's `mPressed = a != 0` (`b` unread).
-pub(crate) fn upx_bar_set_pressed(call: usize, a: i64, _b: i64) {
-    with_rec!(up_button(call), StatusBar, SbaF, |r| r.mPressed = a != 0)
 }
 
 // ---- the status button's members (through the form call record's button, `SBRB(rec)`, or its pointer)

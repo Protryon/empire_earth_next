@@ -31,9 +31,7 @@ impl EeUiList {
         if f.copied_has_selection {
             result = self.op(Op::RhombusDraw, self.copied_selected, 0);
             if f.copied_has_focus {
-                let r = crate::geometry::rhombus_rect(self.copied_selected, || {
-                    self.host.get_rect(Op::RhombusRect, self.copied_selected)
-                });
+                let r = self.host.get_rect(Op::RhombusRect, self.copied_selected);
                 for (s, e) in draw::list_focus_lines(&r) {
                     let mut p = [s.x, s.y, e.x, e.y];
                     crate::geometry::line_set_points(line, p, || {

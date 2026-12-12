@@ -87,16 +87,6 @@ pub(crate) fn op<C: Cpp + ?Sized>(c: &mut C, call: usize, op: u32, a: i64, b: i6
             c.upx_border_thickness(call, a, b);
             0
         }
-        EE_SCREENS_UP_OP_BAR_SET_PRESSED => {
-            c.upx_bar_set_pressed(call, a, b);
-            0
-        }
-        // the status bar's base presses: a 0 the left press, 1 the left release, else the button's right press
-        EE_SCREENS_UP_OP_BAR_BASE => match a {
-            0 => c.upx_bar_base_l_down(call),
-            1 => c.upx_bar_base_l_up(call),
-            _ => c.upx_bar_base_r_down(call),
-        },
         _ => return None,
     })
 }

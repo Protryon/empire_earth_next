@@ -19,18 +19,15 @@
 #![allow(clippy::unnecessary_cast)]
 #![cfg_attr(test, allow(dead_code))]
 
-use ee_base::math::types::{Ge2DPoint, GeRectangle};
+use ee_base::math::types::GeRectangle;
 use ee_render::ge::cppobj;
 use ee_render::ge::smallobj::{ee_ge_win_os, ee_ge_win_size, EeGeWin};
 use ee_ui::buttonobj::EeUiButtonCall as B;
 use ee_ui::controlobj::{EeUiControlCall as C, EeUiControlFields};
 use ee_ui::direct::{self, Cpp};
 use ee_ui::formobj::EeUiFormCall as F;
-use ee_ui::labelobj::EeUiLabelCall as L;
 use ee_ui::rect::UiRect;
-use ee_ui::statusobj::EeUiStatusBarCall as S;
 
-use crate::screens::hud_fields::EeScreensStatusBarFields as SbaF;
 use crate::screens::scratch::{ee_screens_scratch, EeScreensScratch};
 use crate::screens::uit_direct::with_rec;
 
@@ -137,34 +134,6 @@ pub(crate) fn game_window_os(w: usize) -> usize {
     unsafe { ee_ge_win_os(p) as usize }
 }
 
-// ---- the status bar's (`SBA(bar)`, an EEUIFMGStatusBar: an improvement button with its record)
-
-macro_rules! sba {
-    ($bar:expr, |$r:ident| $e:expr) => {
-        with_rec!($bar, StatusBar, SbaF, |$r| $e)
-    };
-}
-
-/// `SBA(bar)->*kSBAValues[which]`: `mValue`, `mValue2`.
-fn sba_value(bar: usize, which: u32) -> usize {
-    sba!(bar, |r| if which == 0 { r.mValue } else { r.mValue2 }) as usize
-}
-fn sba_bar(bar: usize) -> usize {
-    sba!(bar, |r| r.mBar) as usize
-}
-
-/// `EEUIBUpgrade::CopyData()` (its Rust body).
-#[cfg(not(test))]
-pub(crate) fn sba_base_copy_data(bar: usize) -> i64 {
-    crate::screens::hud_bodies_ffi::ee_screens_upb_copy_data(bar) as i32 as i64
-}
-pub(crate) fn sba_bar_copy_data(bar: usize) -> i64 {
-    long(direct::status_call(ui(sba_bar(bar)), S::CopyData, 0, 0, &mut [0.0; 4]))
-}
-pub(crate) fn sba_value_copy_data(bar: usize, which: u32) -> i64 {
-    long(direct::label_call(ui(sba_value(bar, which)), L::CopyData, 0, 0))
-}
-
 // ---- more of a control's record and forwarders
 
 /// `UIControl::SetDirty(dirty)`, the base's (a qualified call).
@@ -177,12 +146,6 @@ fn virtual_dirty(c: usize) {
     direct::control_virtual(ui(c), ee_ui::obj::EeUiOp::SetDirty, 1, 0, &mut [0.0; 4]);
 }
 
-/// `((UIForm*)form)->GetControl(control)` as a status bar: `SetCurrentRangeValue(value)` (a `long`).
-pub(crate) fn uim_status_value(form: usize, control: u64, value: i64) {
-    let c = direct::control(ui(form), control as u32);
-    direct::status_call(c, S::SetCurrentRangeValue, value as i32 as isize, 0, &mut [0.0; 4]);
-}
-
 // ---- the mini map's (`MM(map)`, an EEUIMiniMap: a Rust control)
 
 // ---- the improvement button's (`UPB(call)` / `UPX_BUTTON`: the call record's button; `UPBB(button)`)
@@ -193,17 +156,6 @@ use crate::screens::uit_direct::up_button;
 pub(crate) fn upx_contains(call: usize, _a: i64, _b: i64) -> i64 {
     let b = up_button(call);
     contains(&rect(b), mouse(b)) as i64
-}
-/// `GetRectangle().Contains(GetForm()->GetMouseLocation())`.
-pub(crate) fn up_inside_form_mouse(call: usize) -> bool {
-    let b = up_button(call);
-    contains(&rect(b), mouse(b))
-}
-/// `GetRectangle().Contains(*UPC(call).mLocation)`.
-pub(crate) fn up_inside_location(call: usize) -> bool {
-    // SAFETY: the shim's contract: a live EEUIBUpgradeCall whose location is a live GE2DPoint
-    let p = unsafe { *((*(call as *const UpCall)).mLocation as *const Ge2DPoint) };
-    contains(&rect(up_button(call)), (p.x, p.y))
 }
 /// `UPX_BUTTON->SetDirty(true)`: EEUIBUpgrade's override (its Rust body).
 #[cfg(not(test))]
@@ -224,16 +176,6 @@ pub(crate) fn upb_base_copy_data(button: usize) -> i64 {
 /// The cost label's virtual `SetDirty(true)`.
 pub(crate) fn upb_label_set_dirty(label: usize) {
     virtual_dirty(label);
-}
-/// The status bar's icon (a UIBitmap).
-fn up_icon(call: usize) -> usize {
-    sba!(up_button(call), |r| r.mIcon) as usize
-}
-pub(crate) fn up_icon_left(call: usize) -> f32 {
-    rect(up_icon(call)).left
-}
-pub(crate) fn up_icon_top(call: usize) -> f32 {
-    rect(up_icon(call)).top
 }
 
 // ---- the main game form's (`R(rec)->mForm`)
@@ -275,8 +217,6 @@ pub(crate) fn cu_load_texture() -> u64 {
     };
     crate::gamecpp::ro_models::load_animated("textures\\Unit Facing Arrow", &load).map_or(0, |t| t.to_raw())
 }
-
-use crate::screens::hud_fields::EeScreensUpgradeCallObjects as UpCall;
 
 // ---- gViewport (a Rust record in Rust's storage: global_objects.rs)
 
@@ -364,7 +304,7 @@ pub(crate) fn sh_has_capture(c: usize) -> bool {
 pub(crate) fn sf_set_always_dirty(c: usize, on: bool) {
     ctl(c, (), |r| r.mAlwaysDirty = on);
 }
-// ---- more toolkit forwarders (labels, status bars, check boxes, radio buttons, lists, sliders, edit boxes)
+// ---- more toolkit forwarders (labels, lists and sliders)
 
 /// `GetForm()->GetManager()->AddDirtyRectangle(label->GetRectangle(), GetForm())`.
 pub(crate) fn upb_label_dirty_rect(button: usize, label: usize) {
@@ -543,7 +483,7 @@ mod round13 {
     }
     /// The same for `gMouse->mPosition`.
     pub(crate) fn cur_in_view() -> bool {
-        let mut p = Ge2DPoint { x: 0.0, y: 0.0 };
+        let mut p = ee_base::math::types::Ge2DPoint { x: 0.0, y: 0.0 };
         crate::rts::ge_direct::mouse_position(crate::gamecpp::globals::get!(gMouse) as usize, &mut p);
         rasterizer_view_contains(p.x, p.y)
     }
