@@ -111,6 +111,7 @@ pub(crate) fn manager_call<C: Cpp + ?Sized>(c: &mut C, h: &HostArgs) -> Option<i
 }
 
 /// `TSScheduler::CreateCriticalSection`, verified at `line`: the lock (the forms' and the manager's).
+#[cfg(test)]
 pub(crate) fn new_lock<C: Cpp + ?Sized>(c: &mut C, line: u32) -> usize {
     let mut lock = 0usize;
     if !c.lock_create(PtrOut::of(&mut lock)) {

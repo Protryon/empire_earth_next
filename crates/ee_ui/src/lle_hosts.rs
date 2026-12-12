@@ -775,7 +775,6 @@ mod own {
 
     use ee_base::input::hotkey::HotKeyEvent;
     use ee_base::math::types::Ge2DPoint;
-    use ee_base::ts::{self, EeTsSection};
     use ee_render::ge::smallobj::{self as ge, EeGeText};
 
     use ee_base::input::bindings::{key, UiKey};
@@ -791,9 +790,6 @@ mod own {
         )*};
     }
 
-    fn section(a: isize) -> *mut EeTsSection {
-        a as *mut EeTsSection
-    }
     /// A C++ `GEText*`'s text.
     ///
     /// # Safety
@@ -819,12 +815,6 @@ mod own {
     }
 
     ops! {
-        /// `TSScheduler::DestroyCriticalSection(a)` (the form's and the manager's locks).
-        lock_delete => |a, b, f| { ts::ee_ts_section_free(section(a)); 0 };
-        /// `a->Enter()`.
-        lock_enter => |a, b, f| { ts::ee_ts_section_enter(section(a)); 0 };
-        /// `a->Leave()`.
-        lock_leave => |a, b, f| { ts::ee_ts_section_leave(section(a)); 0 };
         /// `TMGetTime()`.
         now => |a, b, f| ee_base::time::ee_time_get() as isize;
         /// The form's keys looked up (`UIControl::Key(Tab) != NULL`).

@@ -559,12 +559,16 @@ pub enum EeUiOp {
     #[cfg(test)]
     FormManagerDelete = 285,
     /// `TSScheduler::CreateCriticalSection` -> the lock.
+    #[cfg(test)]
     FormLockNew = 286,
     /// `TSScheduler::DestroyCriticalSection(a)`.
+    #[cfg(test)]
     FormLockDelete = 287,
     /// Lock `a`'s `Enter()`.
+    #[cfg(test)]
     FormLockEnter = 288,
     /// Lock `a`'s `Leave()`.
+    #[cfg(test)]
     FormLockLeave = 289,
     /// `gISKeyboard->GetEntity(kKeyTab, sTabKey)`, then `kKeyShift`'s into `sShiftKey`.
     FormKeysFetch = 290,

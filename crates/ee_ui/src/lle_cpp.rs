@@ -1,17 +1,7 @@
-//! The one-statement C++ shims the toolkit's moved host cases call (UI lane round 10: "calling C++ from Rust is
-//! fine"). Each shim is an `extern "C"` function of ONE statement in the toolkit's own C++ file (`ee_uicpp_*`, in
-//! `src/Low-Level Engine/User Interface`): a call on a C++ object (a form's virtuals, a bitmap, a texture, the
-//! rasterizer, the sound manager, the database files), no logic. The logic that called them is Rust's (the `lle_*`
-//! modules), generic over [`Cpp`] so that its tests run on [`Fake`], which logs every call.
-//!
-//! The moved logic plugs into a host before the C++ one: the C++ class hands Rust the host `ee_ui_*_host` (a Rust
-//! `extern "C"` function, absent from a test binary), which answers the moved ops and passes the others to the C++
-//! host (`ee_uicpp_*_host`, one statement). The goldens build their objects over their own hosts, so they do not
-//! see it.
-//!
-//! [`shims!`] makes, from one list, the trait, the FFI implementation ([`Ffi`], absent from a test binary) and the
-//! fake (the same macro as ee_game's `screens/game_cpp.rs`). A shim's arguments are plain numbers, pointers
-//! (`usize`), [`EeUiShimText`] (bytes handed in) and the out numbers (`EeUiShim*Out`).
+//! The toolkit host operations share a `Cpp` trait for production and replay.
+//! The `rust:` entries call Rust functions in production. The `replay:` entries
+//! keep retired calls available to the recording fake for the original traces.
+//! Both kinds accept scalar values, addresses, text and output buffers.
 
 // the logic is the game's hosts (absent from the crate's own tests)
 #![cfg_attr(test, allow(dead_code))]
@@ -238,33 +228,18 @@ pub(crate) unsafe fn host(
 pub(crate) struct Ffi;
 
 macro_rules! shims {
-    ($( fn $name:ident ( $($arg:ident : $ty:ty),* ) $(-> $ret:ty)? = $sym:ident ; )*
+    (replay: $( fn $name:ident ( $($arg:ident : $ty:ty),* ) $(-> $ret:ty)? ; )*
      rust: $( fn $rname:ident ( $($rarg:ident : $rty:ty),* ) $(-> $rret:ty)? = $rsym:path ; )*) => {
-        /// The C++ shims (one statement each), and the calls that were one but are Rust's own now (`rust:`, the
-        /// Rust objects of other crates the shim called: [`own`]); the fake logs both alike.
+        /// The fake logs replay-only operations and the live Rust calls alike.
         #[allow(clippy::too_many_arguments)]
         #[cfg_attr(test, allow(dead_code))]
         pub(crate) trait Cpp {
-            $( fn $name(&mut self, $($arg: $ty),*) $(-> $ret)?; )*
+            $( #[cfg(test)] fn $name(&mut self, $($arg: $ty),*) $(-> $ret)?; )*
             $( fn $rname(&mut self, $($rarg: $rty),*) $(-> $rret)?; )*
         }
 
         #[cfg(not(test))]
-        mod sys {
-            #[allow(unused_imports)]
-            use super::*;
-            extern "C" {
-                $( pub fn $sym($($arg: $ty),*) $(-> $ret)?; )*
-            }
-        }
-
-        #[cfg(not(test))]
         impl Cpp for Ffi {
-            $( fn $name(&mut self, $($arg: $ty),*) $(-> $ret)? {
-                // SAFETY: the shim's own contract: the pointers the moved logic hands it are the C++ host's live
-                // objects, as the C++ case had them
-                unsafe { sys::$sym($($arg),*) }
-            } )*
             $( #[allow(unused_unsafe)]
             fn $rname(&mut self, $($rarg: $rty),*) $(-> $rret)? {
                 // SAFETY: as the shims': the moved logic's pointers are the live objects the C++ shim had
@@ -291,6 +266,8 @@ macro_rules! shims {
 }
 
 shims! {
+    replay:
+    fn lock_create(lock: EeUiShimPtrOut) -> bool;
     rust:
     // UIControlsTable.cpp's strings (UI round 16: lle_make.rs)
     fn strings_clear(strings: usize) = crate::lle_make::strings_clear;
@@ -399,8 +376,6 @@ shims! {
     fn control_right_down(control: usize) -> bool = crate::lle_hosts::control_right_down;
     fn control_set_left_down(control: usize, down: bool) = crate::lle_hosts::control_set_left_down;
     fn control_set_right_down(control: usize, down: bool) = crate::lle_hosts::control_set_right_down;
-    // the manager's UI lock (TSScheduler::CreateCriticalSection: ee_base's section)
-    fn lock_create(lock: EeUiShimPtrOut) -> bool = own::lock_create;
     // the forms', managers' and controls' chains of forwarders (LLE/UI round 2 pass 2: lle_chains.rs)
     fn mgr_screen(m: usize) -> u32 = crate::lle_hosts::chains::mgr_screen;
     // UIControl's IME virtuals: the edit box's override, else the base's (LLE/UI round 3 pass 2)
@@ -520,16 +495,6 @@ pub(crate) mod own {
 
     pub(super) fn keyboard_entity(key: u32) -> usize {
         EntityHandle::keyboard(ScanCode(key)).0
-    }
-
-    /// `TSScheduler::CreateCriticalSection(*lock)`: a new section (always made).
-    ///
-    /// # Safety
-    /// `lock` is a live out pointer.
-    pub(super) unsafe fn lock_create(lock: super::EeUiShimPtrOut) -> bool {
-        // SAFETY: the contract
-        unsafe { *lock.0 = ee_base::ts::ee_ts_section_new() as usize };
-        true
     }
 
     /// A C++ `GEText*`'s text (the class's one member).

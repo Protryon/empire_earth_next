@@ -6,6 +6,7 @@
 
 use crate::formobj::DbForm;
 use crate::lle_cpp::{Cpp, EeUiShimU8Out as U8Out, EeUiShimULongOut as ULongOut, HostArgs};
+#[cfg(test)]
 use crate::lle_manager::new_lock;
 use crate::obj::EeUiOp as Op;
 
@@ -56,6 +57,7 @@ pub(crate) fn form_call<C: Cpp + ?Sized>(c: &mut C, h: &HostArgs) -> Option<isiz
                 _ => c.entity_just_double_pressed(entity),
             }) as isize
         }
+        #[cfg(test)]
         Op::FormLockNew => new_lock(c, 1743) as isize,
         _ => return None,
     })

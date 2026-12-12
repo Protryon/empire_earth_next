@@ -1,24 +1,9 @@
-//! `UIForm` as a whole Rust object (R6 ui round 16): every member of the form (its controls, groups, backgrounds,
-//! hot keys, database records, events, the dirty-rectangle lists, the captures, the popup, the help text, the
-//! layout and the counts) and every method of `UIForm.cpp` and the header's.
+//! Form controls, groups, events, hot keys, input, layout and popup state.
 //!
-//! The C++ `UIForm` stays the type the manager and the game's forms hold and derive from: its methods are one-line
-//! forwarders to [`ee_ui_form_call`], its constructors and destructor make and free this object, and every call out
-//! is an [`EeUiOp`] through its host (`UIForm::HostOp`, UIForm.cpp). The controls, groups, backgrounds, hot keys and
-//! events stay C++ objects held by address; their virtuals (a control's `CopyData`, `TabbedTo`, `UpdateKeyboard`, a
-//! background's `DrawBackground`, a hot key's `FireEvents`, an event's `ProcessEvent`) run through ops. The form's own
-//! virtuals that a game form overrides and that the form calls itself (`SetHelpTextPopupLocation`,
-//! `DrawBackground(rect)`) go through the C++ object (`FormVirtHelpLocation`, `FormVirtDrawBackground`).
-//!
-//! The algorithms are rounds 1-9's: the focus walk and hit test (`form.rs`), the dirty rectangles and the open,
-//! close, copy and popup sequences (`form_state.rs`), the mouse pass (`mouse.rs`), the keyboard pass (`hotkey.rs`),
-//! and the clipped text.
-//!
-//! **Threads.** The UI thread (the mouse and keyboard passes, the setters) and the graphics thread (`CopyData`, the
-//! draws) both reach the form, as they reached the C++ members, with no lock but the draw-background lock the
-//! original had. The state is one `UnsafeCell` reached only inside [`EeUiForm::with`] closures that make no call out,
-//! so a re-entrant call on the same thread never meets a live borrow, and no borrow flag can be raced into a panic
-//! (a `RefCell` would): two threads meet only as the original's two threads met its members.
+//! Iced renders the live form. Only the replay tests maintain the original
+//! background lock, clipped rectangles, draw lists and copied popup.
+//! Access to form state goes through [`EeUiForm::with`]. Its mutex must be
+//! released before host calls that can re-enter the form.
 
 use core::ffi::{c_char, c_void};
 #[cfg(test)]
@@ -116,6 +101,7 @@ pub enum EeUiFormCall {
     /// `GetToolTipShadowRectangle(f) -> f`.
     ToolTipShadow = 35,
     /// `LockDrawBackground` (`a` 1) / `UnlockDrawBackground` (0).
+    #[cfg(test)]
     LockDraw = 37,
     RedrawIntersectControls = 38,
     RemoveAllHotKeys = 39,
@@ -287,6 +273,7 @@ struct State {
     events: [isize; EVENTS],
     wheel_event: isize,
     help_poll: isize,
+    #[cfg(test)]
     lock: isize,
     control_count: i32,
     group_count: i32,
@@ -435,6 +422,7 @@ impl EeUiForm {
             events: [0; EVENTS],
             wheel_event: 0,
             help_poll: 0,
+            #[cfg(test)]
             lock: 0,
             control_count: 0,
             group_count: 0,
@@ -526,7 +514,7 @@ impl EeUiForm {
     // ---- construction and destruction
 
     /// `Init`: no events or captures, the wheel-scroll event, the input keys, the help-text poll, the control slots,
-    /// the groups and the draw-background lock.
+    /// and the control groups.
     fn init(&self) {
         let wheel = self.op(Op::FormWheelEventNew, 0, 0);
         self.with(|s| s.wheel_event = wheel);
@@ -558,12 +546,14 @@ impl EeUiForm {
             self.with(|s| s.groups[i as usize] = g);
             i -= 1;
         }
-        let lock = self.op(Op::FormLockNew, 0, 0);
-        self.with(|s| s.lock = lock);
+        #[cfg(test)]
+        {
+            let lock = self.op(Op::FormLockNew, 0, 0);
+            self.with(|s| s.lock = lock);
+        }
     }
 
-    /// The destructor: the events released, the hot keys, groups, backgrounds and database controls deleted, the poll,
-    /// the form manager and the lock.
+    /// Release events, hot keys, groups, database controls and the help poll.
     pub fn release(&self) {
         for ev in [
             EV_CLOSE,
@@ -623,9 +613,9 @@ impl EeUiForm {
             if fm != 0 {
                 self.op(Op::FormManagerDelete, fm, 0);
             }
+            let lock = self.with(|s| s.lock);
+            self.op(Op::FormLockDelete, lock, 0);
         }
-        let lock = self.with(|s| s.lock);
-        self.op(Op::FormLockDelete, lock, 0);
     }
 
     // ---- events
@@ -1408,6 +1398,7 @@ impl EeUiForm {
                 // SAFETY: the contract
                 unsafe { write_buf(f, rect_buf(form_state::tool_tip_shadow(&rect))) };
             }
+            #[cfg(test)]
             C::LockDraw => {
                 let lock = self.with(|s| s.lock);
                 self.op(if a != 0 { Op::FormLockEnter } else { Op::FormLockLeave }, lock, 0);

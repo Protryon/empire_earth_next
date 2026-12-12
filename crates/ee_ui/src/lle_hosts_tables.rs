@@ -89,8 +89,6 @@ tables! {
         MgrHotKeysDelete => x chains::mgr_hot_keys_delete,
         MgrTextureRelease => x chains::texture_release_a,
         BitmapRelease => x chains::ref_release_a,
-        FormLockEnter => x own::lock_enter,
-        FormLockLeave => x own::lock_leave,
     }
     /// the entity groups' calls out (Disable/Enable on an entity)
     group {
@@ -176,9 +174,6 @@ tables! {
         FormManagerProcessEvents => x chains::form_manager_process_events,
         FormManagerAddDirty => x chains::form_manager_add_dirty,
         FormNow => x own::now,
-        FormLockDelete => x own::lock_delete,
-        FormLockEnter => x own::lock_enter,
-        FormLockLeave => x own::lock_leave,
         PollCreate => x polls::create,
         PollDelete => x polls::delete,
         PollRunning => x polls::running,
