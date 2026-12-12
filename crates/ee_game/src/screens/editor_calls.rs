@@ -17,8 +17,7 @@ mod real {
     };
 
     pub use editor_players_ffi::{
-        EE_SCREENS_SEPL_FILL_TECH_LISTS, EE_SCREENS_SEPL_PLAYER_COUNT, EE_SCREENS_SEPL_REBUILD_TECH_LISTS,
-        EE_SCREENS_SEPL_REFRESH,
+        EE_SCREENS_SEPL_FILL_TECH_LISTS, EE_SCREENS_SEPL_REBUILD_TECH_LISTS, EE_SCREENS_SEPL_REFRESH,
     };
     pub use editor_tscreen_ffi::{
         EE_SCREENS_SETS_ALPHA_SORT, EE_SCREENS_SETS_DEC_PRIORITY, EE_SCREENS_SETS_DELETE_ENTRY,
@@ -79,7 +78,6 @@ mod real {
     pub(crate) const EE_SCREENS_SEPL_REFRESH: u32 = 5;
     pub(crate) const EE_SCREENS_SEPL_FILL_TECH_LISTS: u32 = 8;
     pub(crate) const EE_SCREENS_SEPL_REBUILD_TECH_LISTS: u32 = 9;
-    pub(crate) const EE_SCREENS_SEPL_PLAYER_COUNT: u32 = 11;
     pub(crate) const EE_SCREENS_SETS_ALPHA_SORT: u32 = 1;
     pub(crate) const EE_SCREENS_SETS_SELECT_ENTRY: u32 = 2;
     pub(crate) const EE_SCREENS_SETS_DEC_PRIORITY: u32 = 5;

@@ -1030,16 +1030,14 @@ fn se_trigger_tab() -> *const crate::screens::editor_tscreen_ffi::EeScreensSeTri
 pub(crate) fn shell_case(c: usize, op: u32, a: i64, b: i64, f: &mut [f32; 4]) -> Option<i64> {
     unsafe {
         use crate::screens::editor_form_ffi;
-        use crate::screens::editor_ids::EE_SCREENS_SE_TRIGGER_SCREEN_OBJECT;
-        use crate::screens::editor_object::EE_SCREENS_SEOB_UPDATE_SELECTION;
         use crate::screens::editor_players_ffi::EE_SCREENS_SEPL_FILL_TECH_LISTS;
         use crate::screens::editor_tscreen::EE_SCREENS_SETS_SCREEN_REFRESH;
         use crate::screens::editor_tscreen_ffi::EE_SCREENS_SETS_REFRESH_SCREEN;
         use crate::screens::editor_unit_ffi::EE_SCREENS_SEUN_SELECT;
         use crate::screens::shells::EE_SCREENS_SH_CLOSE_FORM;
         use crate::screens::shells::{
-            EE_SCREENS_SH_BG_PLAYER_COLOR, EE_SCREENS_SH_OBJECT_UPDATE_SELECTION, EE_SCREENS_SH_SELECTION_INDEX,
-            EE_SCREENS_SH_TRIGGER_JUMP, EE_SCREENS_SH_TRIGGER_REFRESH, EE_SCREENS_SH_TRIGGER_REFRESH_SCREEN,
+            EE_SCREENS_SH_BG_PLAYER_COLOR, EE_SCREENS_SH_SELECTION_INDEX, EE_SCREENS_SH_TRIGGER_JUMP,
+            EE_SCREENS_SH_TRIGGER_REFRESH, EE_SCREENS_SH_TRIGGER_REFRESH_SCREEN,
         };
         use crate::screens::shells_paint::{
             EE_SCREENS_SH_ACTION_POST, EE_SCREENS_SH_BRUSH_GROUP_SIZE, EE_SCREENS_SH_BRUSH_HIGHLIGHT,
@@ -1149,19 +1147,6 @@ pub(crate) fn shell_case(c: usize, op: u32, a: i64, b: i64, f: &mut [f32; 4]) ->
             }
             EE_SCREENS_SH_TRIGGER_JUMP => {
                 crate::screens::editor_trigx_ffi::ee_screens_trgx_trigger_jump(a as u32, b as u32);
-                0
-            }
-            EE_SCREENS_SH_OBJECT_UPDATE_SELECTION => {
-                // SAFETY: live trigger tab
-                {
-                    crate::screens::editor_tscreen_ffi::ee_screens_sets_sub_op(
-                        se_trigger_tab(),
-                        EE_SCREENS_SE_TRIGGER_SCREEN_OBJECT as u32,
-                        EE_SCREENS_SEOB_UPDATE_SELECTION,
-                        0,
-                        0,
-                    );
-                }
                 0
             }
             _ => return None,
@@ -1300,17 +1285,8 @@ pub(crate) fn shim_map_tile_height() -> f32 {
     tile_height(ptr_slot(S::kScratchShimMapTile))
 }
 
-pub(crate) fn sh_editor_player(selection: EeScreensShimULongOut) {
-    // SAFETY: live editor form's player combo box
-    unsafe {
-        let combo_cpp = crate::screens::editor_form_ffi::ee_screens_sefm_get(
-            se_rust(),
-            crate::screens::editor_form::EE_SCREENS_SEFM_PLAYER_COMBO,
-        ) as Cpp;
-        if direct::is(direct::Kind::Combo, combo_cpp) {
-            direct::combo_current_selection(combo_cpp, selection.0);
-        }
-    }
+pub(crate) fn sh_editor_player() -> u32 {
+    crate::screens::editor_form_ffi::player_selector(crate::screens::ui_objects::editor_form() as usize).index() as u32
 }
 
 /// Resolve the live list on every repeat so the previous transfer can change its selection.
@@ -1322,9 +1298,7 @@ pub(crate) fn move_technology(form: usize, arrow: crate::screens::editor_players
     let (status, index) = list.current_selection();
     let selected = if status == 0 { index as i32 } else { -1 };
     let Some([first, last]) = arrow.range(count as i32, selected) else { return };
-    let mut player = 0;
-    sh_editor_player(EeScreensShimULongOut::of(&mut player));
-    let player = player as i32;
+    let player = sh_editor_player() as i32;
     if (0..16).contains(&player) {
         sea_new_and_release(
             crate::screens::editor_whole::EE_SCREENS_SEW_TECH_TREE,

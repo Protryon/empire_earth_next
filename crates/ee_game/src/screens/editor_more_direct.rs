@@ -47,21 +47,6 @@ fn is_land_building(class: usize) -> bool {
     }
 }
 
-/// Unit set `index` is one the editor shows (`GetSet(index) != NULL && GetSet(index)->ShowInEditor() == true`).
-fn set_shown(index: i32) -> bool {
-    ee_sim::app::unit_sets::set_shown(index as u32 as usize)
-}
-
-/// The object screen's unit sets (were `ee_screenscpp_seobx` cases); None for another statement.
-pub(crate) fn seobx(op: u32, i: &[i32; 4]) -> Option<i32> {
-    use crate::screens::editor_object::{EE_SCREENS_SEOB_OP_UNIT_SET_COUNT, EE_SCREENS_SEOB_OP_UNIT_SET_SHOWN};
-    match op {
-        EE_SCREENS_SEOB_OP_UNIT_SET_COUNT => Some(ee_sim::app::unit_sets::ee_unit_sets_count() as u32 as i32),
-        EE_SCREENS_SEOB_OP_UNIT_SET_SHOWN => Some(set_shown(i[0]) as i32),
-        _ => None,
-    }
-}
-
 use crate::gamecpp::db_media::EeGameTerrain;
 use crate::gamecpp::globals::get;
 
@@ -542,14 +527,6 @@ pub(crate) fn sepx(op: u32, p: [usize; 3], i: &mut [i32; 4]) -> Option<i32> {
             EE_SCREENS_SEPX_TT_LAND_BUILDING => {
                 return Some(is_land_building(crate::gamecpp::records::uc_at(i[0] as usize) as usize) as i32)
             }
-            EE_SCREENS_SEPX_SET_SHOWN => return Some(set_shown(i[0]) as i32),
-            EE_SCREENS_SEPX_SET_NAME => {
-                // the set's name into the caller's buffer (p1, i3 bytes): its whole length (`EESEWrite`)
-                let name = ee_sim::app::unit_sets::set_name(i[0] as u32 as usize).unwrap_or_default();
-                let name = name.strip_suffix(&[0]).unwrap_or(&name);
-                return Some(write_bytes(p[1], i[3], name));
-            }
-            EE_SCREENS_SEPX_SETS_COUNT => return Some(ee_sim::app::unit_sets::ee_unit_sets_count() as u32 as i32),
             _ => return None,
         }
     }
@@ -683,7 +660,6 @@ pub(crate) fn sefmx(op: u32, p: [usize; 3], i: &mut [i32; 4], f: &[f32; 4]) -> O
             EE_SCREENS_SEFMX_POST_404 => post(p[0], 0x404, 0, 0),
             EE_SCREENS_SEFMX_POST_405 => post(p[0], 0x405, 0, 0),
             EE_SCREENS_SEFMX_THREAD_POST => post(p[0], i[0] as u32 as u32, p[2], 0),
-            EE_SCREENS_SEFMX_COMBO_SELECTED_BG => combo_selected_bg(p[0], [f[0], f[1], f[2]]),
             _ => return None,
         }
     }
@@ -871,7 +847,7 @@ pub(crate) fn seunx(op: u32, p: [usize; 3], i: &[i32; 4], f: &[f32; 4]) -> Optio
             }
             EE_SCREENS_SEUNX_PANEL_DIRTY => {
                 let tab = &*(cptr::<EeScreensSeUnitParts>(p[1] as usize));
-                let form = direct::with_fields(p[2] as Cpp, |r| r.mForm).unwrap_or(core::ptr::null_mut());
+                let form = p[2] as Cpp;
                 let mgr = form_manager(form as usize);
                 let r = tab.mPanelRectangle;
                 let mut buf = [r.bottom, r.left, r.right, r.top];

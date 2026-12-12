@@ -45,11 +45,6 @@ fn out(i: &mut [i32; 4], v: usize) -> i32 {
     0
 }
 
-/// A control's record member set in place (`SetAlwaysDirty`, `SetStringTableID`: inline stores in the C++).
-fn fields(c: Cpp, set: impl FnOnce(&mut ee_ui::controlobj::EeUiControlFields)) {
-    direct::with_fields(c, set);
-}
-
 /// The text `GEText*` p0's Rust text.
 pub(crate) fn ge_text(text: usize) -> *mut ee_render::ge::smallobj::EeGeText {
     // SAFETY: a live GEText (its head's Rust text)
@@ -107,14 +102,6 @@ pub(crate) fn answer(op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [f32; 4])
                 let hidden = ee_ui::ids::UIDisplayMode::kDisplayModeHidden as isize;
                 direct::control_call(c, EeUiControlCall::SetDisplayMode, hidden, 0);
             }
-            EE_SCREENS_SEFMX_COMBO_TEXTBOX_OPACITY => {
-                // `PartOf(0)->SetBgOpacity(f0)`
-                let part = direct::combo_call(c, ee_ui::comboobj::EeUiComboCall::Part, 0, 0).unwrap_or(0) as Cpp;
-                direct::control_set_bg(part, false, [f[0], 0.0, 0.0, 0.0]);
-            }
-            EE_SCREENS_SEFMX_COMBO_GETEXT => {
-                return Some(out(i, direct::combo_ge_text(c) as usize));
-            }
             EE_SCREENS_SEFMX_LABEL_GETEXT => {
                 return Some(out(i, direct::label_call(c, L::Text, 0, 0).unwrap_or(0) as usize));
             }
@@ -122,11 +109,6 @@ pub(crate) fn answer(op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [f32; 4])
             // SAFETY: the live text
             EE_SCREENS_SEFMX_TEXT_TRANSPARENT => {
                 ee_render::ge::smallobj::ee_ge_text_set_transparent(ge_text(p[0]), true)
-            }
-            EE_SCREENS_SEFMX_BG_OPACITY => direct::control_set_bg(c, false, [f[0], 0.0, 0.0, 0.0]),
-            EE_SCREENS_SEFMX_STRING_ID => fields(c, |r| r.mStringTableID = i[0] as u32),
-            EE_SCREENS_SEFMX_SET_TRIGGER => {
-                direct::control_call(c, EeUiControlCall::SetTrigger, i[0] as u32 as isize, p[2] as isize);
             }
             EE_SCREENS_SEFMX_LABEL_ALIGN => {
                 direct::label_call(c, L::SetAlignment, i[0] as u32 as isize, 0);
@@ -503,7 +485,6 @@ fn objects(op: u32, p: [usize; 3], i: &mut [i32; 4], f: &[f32; 4]) -> Option<i32
                         i[0] as u32,
                         ptr::<c_void>(p[1]),
                         slot(EE_SCREENS_SEFM_EDGE_SCROLL),
-                        slot(EE_SCREENS_SEFM_PLAYER_COMBO),
                         ptr::<c_void>(p[0]),
                         ptr::<u32>(p[2]),
                     )

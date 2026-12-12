@@ -51,6 +51,7 @@ struct GamePrv {
     config: usize,
     login_enabled: bool,
     init_detail: String,
+    motd: String,
     init_error: usize,
     // 0: Account, 1: Dialog, 2: Init, 3: Routing, 4: Staging, 5: Lan, 6: Ping
     logics: [usize; 7],
@@ -187,6 +188,24 @@ pub(crate) fn set_init_detail(detail: String) {
 
 pub fn init_detail() -> String {
     lock().prv.as_ref().map(|p| p.init_detail.clone()).unwrap_or_default()
+}
+
+fn announcement(game: &str, system: &str) -> String {
+    match (game, system) {
+        ("", text) | (text, "") => text.to_owned(),
+        _ => format!("{game}\n{system}"),
+    }
+}
+
+/// Replace this session's announcement. Late messages after lobby shutdown are discarded.
+pub fn set_message_of_the_day(game: &str, system: &str) {
+    if let Some(session) = lock().prv.as_mut() {
+        session.motd = announcement(game, system);
+    }
+}
+
+pub fn message_of_the_day() -> String {
+    lock().prv.as_ref().map(|p| p.motd.clone()).unwrap_or_default()
 }
 
 pub(crate) fn logic_shell(idx: usize) -> usize {
@@ -707,6 +726,7 @@ pub(crate) fn add_loader() -> bool {
         config: 0,
         login_enabled: false,
         init_detail: String::new(),
+        motd: String::new(),
         init_error: gstr_empty_held(),
         logics: [0; 7],
         logic_mgr: ee_won_logicmgr_new(None),

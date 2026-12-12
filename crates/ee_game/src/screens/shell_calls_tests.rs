@@ -145,11 +145,11 @@ fn the_rest_of_the_shells_round_9() {
     assert_eq!(run(&mut f, EE_SCREENS_SH_LIST_CURRENT, 1, 0, [0.0; 4]).0, Some(0));
     // the tech tree of the editor's player: its selection + 1
     let mut f = Fake::default();
-    f.out("sh_editor_player", 2).answer("sh_player_tree", &[0x90]).answer("sh_tree_data_id", &[44]);
+    f.answer("sh_editor_player", &[2]).answer("sh_player_tree", &[0x90]).answer("sh_tree_data_id", &[44]);
     run(&mut f, EE_SCREENS_SH_TECH_DEPENDS, (5i64 << 32) | 6, 1, [0.0; 4]);
     assert_eq!(
         f.calls(),
-        "sh_editor_player(out)\nsh_player_tree(2)\nsh_tree_data_id(144, 5)\nsh_tree_depends(144, 6, 44)"
+        "sh_editor_player()\nsh_player_tree(2)\nsh_tree_data_id(144, 5)\nsh_tree_depends(144, 6, 44)"
     );
     // the rotation: the turning ghosts only, inside the lock
     let mut f = Fake::default();

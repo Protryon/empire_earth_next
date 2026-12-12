@@ -105,6 +105,16 @@ fn object_number(word: &str) -> Option<crate::screens::editor_object::ObjectNumb
     }
 }
 
+fn object_category(word: &str) -> Option<crate::screens::editor_object::ObjectCategory> {
+    use crate::screens::editor_object::ObjectCategory;
+    match word.strip_prefix('%').map(strtoul_0) {
+        Some(238) => Some(ObjectCategory::Family),
+        Some(240) => Some(ObjectCategory::Class),
+        None if strtoul_0(word) == 0x841 => Some(ObjectCategory::Class),
+        _ => None,
+    }
+}
+
 fn object_reference(word: &str) -> Option<crate::screens::editor_object::ObjectReference> {
     use crate::screens::editor_object::ObjectReference;
     match word.strip_prefix('%').map(strtoul_0) {
@@ -840,6 +850,9 @@ pub fn step(w: &[String]) -> Step {
         "effectstate" => Box::new(|out: &mut Vec<String>| d::effect_state(out)),
         "ui" => Box::new(|out: &mut Vec<String>| d::controls_digest(w1 == "c", out)),
         "combo" | "slider" | "radio" => Box::new(|_: &mut Vec<String>| {
+            if c == "combo" && x::player_selector(w1) {
+                return x::choose_player(l(2) as usize);
+            }
             if c == "radio" {
                 #[cfg(not(test))]
                 if let Some(crate::screens::editor_form::ToolbarRow::Tab(tab)) = x::toolbar_row(w1) {
@@ -864,6 +877,9 @@ pub fn step(w: &[String]) -> Step {
             }
             #[cfg(not(test))]
             if c == "combo" {
+                if let Some(category) = object_category(w1) {
+                    return crate::screens::editor_tabsx::select_object_category(x::editor(), category, l(2) as usize);
+                }
                 if let Some(reference) = object_reference(w1) {
                     return crate::screens::editor_tabsx::select_object_reference(x::editor(), reference, l(2) as u32);
                 }
@@ -956,6 +972,10 @@ pub fn step(w: &[String]) -> Step {
                     .map_or_else(|| strtoul_0(word) == MINIMAP_ID, |i| strtoul_0(i) == MINIMAP_INDEX)
                 {
                     out.push(format!("  {word} mode={}", u8::from(x::editor_snapshot().minimap_visible)));
+                    continue;
+                }
+                if x::player_selector(word) {
+                    out.push(format!("  {word} mode={}", u8::from(x::editor_snapshot().player_selector.visible)));
                     continue;
                 }
                 if x::tech_arrow(word).is_some()
@@ -1228,11 +1248,18 @@ pub fn step(w: &[String]) -> Step {
             h(O::ButtonUp, x::editor_control(w1), &[]);
         }),
         "changesel" => Box::new(|_: &mut Vec<String>| {
+            if x::player_selector(w1) {
+                return x::choose_player(l(2) as usize);
+            }
             if x::max_players(w1) {
                 return x::choose_player_count(l(2) as usize);
             }
             if let Some(row) = x::map_row(w1) {
                 return x::pick_map(row.id, l(2) as usize);
+            }
+            #[cfg(not(test))]
+            if let Some(category) = object_category(w1) {
+                return crate::screens::editor_tabsx::select_object_category(x::editor(), category, l(2) as usize);
             }
             #[cfg(not(test))]
             if let Some(reference) = object_reference(w1) {
@@ -1514,6 +1541,8 @@ mod tests {
         assert_eq!(object_player("%259"), object_player("0x84f"));
         assert_eq!(object_player("%263"), object_player("0x853"));
         assert_eq!(object_player("0x841"), None);
+        assert_eq!(object_category("%238"), Some(crate::screens::editor_object::ObjectCategory::Family));
+        assert_eq!(object_category("%240"), object_category("0x841"));
         assert_eq!(object_choice("%261"), object_choice("0x851"));
         assert_eq!(object_filter("%250"), Some(crate::screens::editor_object::ObjectFilter::Attribute));
         assert_eq!(object_filter("0x84a"), object_filter("%250"));

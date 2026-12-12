@@ -44,22 +44,9 @@ pub const EE_SCREENS_SEFMX_NEW_FULL_BACKGROUND: u32 = 23;
 /// The form's `AddControl(p0, i0)`; p0's `SetDisplayMode(kDisplayModeHidden)`.
 pub const EE_SCREENS_SEFMX_ADD_CONTROL: u32 = 25;
 pub const EE_SCREENS_SEFMX_HIDE: u32 = 26;
-/// The player combo box (`new UIComboBox(0x149, 1, no lines, gU531938, 140 x 20 at (0, 0), 400, form, i0, 0, 2)`);
-/// the combo box p0's `SetTextBoxBgOpacity(f0)`, `SetListBoxSelectedBgColor(GEColor(f0, f1, f2))`.
-pub const EE_SCREENS_SEFMX_NEW_PLAYER_COMBO: u32 = 27;
-pub const EE_SCREENS_SEFMX_COMBO_TEXTBOX_OPACITY: u32 = 28;
-pub const EE_SCREENS_SEFMX_COMBO_SELECTED_BG: u32 = 29;
-/// The `GEText` of the combo box or label p0 (a handle); the text p0's `SetFgColor(GEColor(f0, f1,
-/// f2))`, `SetIsTransparent(true)`.
-pub const EE_SCREENS_SEFMX_COMBO_GETEXT: u32 = 30;
 pub const EE_SCREENS_SEFMX_LABEL_GETEXT: u32 = 31;
 pub const EE_SCREENS_SEFMX_TEXT_FG: u32 = 33;
 pub const EE_SCREENS_SEFMX_TEXT_TRANSPARENT: u32 = 34;
-/// p0's `SetBgOpacity(f0)`, `SetStringTableID(i0)`,
-/// `SetTriggerEvent(i0, p2)`.
-pub const EE_SCREENS_SEFMX_BG_OPACITY: u32 = 35;
-pub const EE_SCREENS_SEFMX_STRING_ID: u32 = 38;
-pub const EE_SCREENS_SEFMX_SET_TRIGGER: u32 = 39;
 /// `EECreateScreenEvent(i0)`; `new EESEERust(i0, p2)`; the event p0's `Dereference()`.
 pub const EE_SCREENS_SEFMX_SCREEN_EVENT: u32 = 41;
 pub const EE_SCREENS_SEFMX_SEE_EVENT: u32 = 42;
@@ -68,7 +55,7 @@ pub const EE_SCREENS_SEFMX_LABEL_ALIGN: u32 = 46;
 /// Fetch the localized resource string for the following action.
 pub const EE_SCREENS_SEFMX_STRING: u32 = 56;
 /// `gSeplScreenFont = gU531930`, `= gU531938`; `new EESEUnit(form)`; the tab group (`ee_screens_segr_new(i0, form,
-/// its edge scroll and player combo box, the unit tab's parts p0, the index p2)`).
+/// its edge scroll, the unit tab's parts p0, the index p2)`).
 pub const EE_SCREENS_SEFMX_FONT_SMALL: u32 = 58;
 pub const EE_SCREENS_SEFMX_FONT_LARGE: u32 = 59;
 pub const EE_SCREENS_SEFMX_NEW_UNIT_PARTS: u32 = 60;
@@ -264,16 +251,9 @@ pub const EE_SCREENS_SEFMX_SET_RECTANGLE: u32 = 2003;
 pub const EE_SCREENS_SEFMX_CIVILIZATION_POINTS: u32 = 2004;
 pub const EE_SCREENS_SEFMX_MUSIC_TEXT: u32 = 2005;
 
-/// `kTextAlignLeft`, `kTextAlignRight`; `kControlTriggerSelectionChanged`, `kControlTriggerButtonUp`,
-/// `kControlTriggerChecked`, `kControlTriggerUnchecked`; `EE_SCREENS_SE_NEW_PLAYER`; `kErrorOK`.
-const SEFMX_TRIGGER_SELECTION: i32 = 0x3eb;
-
-const SEFMX_SE_NEW_PLAYER: i32 = crate::screens::scenario_editor::EE_SCREENS_SE_NEW_PLAYER as i32;
 const SEFMX_ERROR_OK: i32 = 0;
 /// `kEditorTabUnits`.
 const SEFMX_TAB_UNITS: i32 = 3;
-/// The form's text yellow (`kSefmYellow`), white (`GEColor()`), black.
-const SEFMX_YELLOW: [f32; 3] = [0.996_078_43, 0.968_627_45, 0.125_490_2];
 /// The editor camera's offset turn (yaw, pitch: the C++'s 0.7853981852531433f, -0.6108652353286743f).
 const SEFMX_EDITOR_YAW: f32 = core::f32::consts::FRAC_PI_4;
 const SEFMX_EDITOR_PITCH: f32 = -0.610_865_24;
@@ -304,16 +284,6 @@ fn mk(x: &mut Sefmx, op: u32, p: [usize; 3], a: [i32; 4], f: [f32; 4]) -> usize 
     let (mut a, mut f) = (a, f);
     x(op, p, &mut a, &mut f);
     (a[0] as u32 as usize) | ((a[1] as u32 as usize) << 32)
-}
-
-fn rgb(c: [f32; 3]) -> [f32; 4] {
-    [c[0], c[1], c[2], 0.0]
-}
-
-/// The text `t`'s colour and transparency (the C++'s `SefmColor`: the colour first).
-fn color(x: &mut Sefmx, t: usize, c: [f32; 3]) {
-    st(x, EE_SCREENS_SEFMX_TEXT_FG, [t, 0, 0], [0; 4], rgb(c));
-    on(x, EE_SCREENS_SEFMX_TEXT_TRANSPARENT, t, 0);
 }
 
 /// The out word `k` of the op's out array p0.
@@ -415,21 +385,6 @@ pub unsafe fn compose(x: &mut Sefmx, op: u32, p: [usize; 3], i: &mut [i32; 4], f
             st(x, EE_SCREENS_SEFMX_BITMAP_TEXTURE, [panel, form, t], [index, 0, 0, 0], none);
             put(out, 3, panel);
             put(out, 4, mk(x, EE_SCREENS_SEFMX_NEW_FULL_BACKGROUND, [0, form, 0], [0; 4], none));
-            0
-        },
-        EE_SCREENS_SEFM_OP_PLAYER_COMBO => unsafe {
-            let t = mk(x, EE_SCREENS_SEFMX_NEW_PLAYER_COMBO, [0, form, 0], [ii[0], 0, 0, 0], none);
-            st(x, EE_SCREENS_SEFMX_COMBO_TEXTBOX_OPACITY, [t, form, 0], [0; 4], [0.4, 0.0, 0.0, 0.0]);
-            let g = mk(x, EE_SCREENS_SEFMX_COMBO_GETEXT, [t, form, 0], [0; 4], none);
-            color(x, g, SEFMX_YELLOW);
-            st(x, EE_SCREENS_SEFMX_COMBO_SELECTED_BG, [t, form, 0], [0; 4], [0.0, 0.0, 1.0, 0.0]);
-            st(x, EE_SCREENS_SEFMX_BG_OPACITY, [t, form, 0], [0; 4], [1.0, 0.0, 0.0, 0.0]);
-            st(x, EE_SCREENS_SEFMX_ADD_CONTROL, [t, form, 0], [0; 4], none);
-            on(x, EE_SCREENS_SEFMX_HIDE, t, form);
-            let e = mk(x, EE_SCREENS_SEFMX_SCREEN_EVENT, [0; 3], [SEFMX_SE_NEW_PLAYER, 0, 0, 0], none);
-            st(x, EE_SCREENS_SEFMX_SET_TRIGGER, [t, form, e], [SEFMX_TRIGGER_SELECTION, 0, 0, 0], none);
-            *(p2 as *mut usize) = e;
-            put(out, 0, t);
             0
         },
         EE_SCREENS_SEFM_OP_TAB_GROUP => unsafe {
@@ -661,9 +616,6 @@ pub unsafe fn compose(x: &mut Sefmx, op: u32, p: [usize; 3], i: &mut [i32; 4], f
             (pressed as i32) | ((down as i32) << 1)
         }
         EE_SCREENS_SEFM_OP_GRID => st(x, EE_SCREENS_SEFMX_GRID, [0; 3], [ii[0], 0, 0, 0], none),
-        EE_SCREENS_SEFM_OP_PLAYER_COUNT => {
-            calls::sepl_call(calls::segr_tab(out), calls::EE_SCREENS_SEPL_PLAYER_COUNT) as i32
-        }
         EE_SCREENS_SEFM_OP_MOUSE => {
             f[0] = fl(x, EE_SCREENS_SEFMX_MOUSE_X, form);
             f[1] = fl(x, EE_SCREENS_SEFMX_MOUSE_Y, form);

@@ -662,9 +662,7 @@ shims! {
     fn menu_height() -> u32 = ui14a_direct::menu_height;
     fn manager_lock_for_copy() = uit_direct::manager_lock_for_copy;
     fn manager_unlock_for_copy() = uit_direct::manager_unlock_for_copy;
-    fn manager_form_visible(form: u32) -> bool = uit_direct::manager_form_visible;
     fn control_set_display_mode(control: usize, mode: u32) = obj_direct::control_set_display_mode;
-    fn label_append_wide(label: usize, text: usize) = tk_direct::label_append_wide;
     fn civ_choice_push() = crate::screens::civ_choice_ffi::push;
     fn manager_form(form: u32) -> usize = uit_direct::manager_form;
     fn keyboard_refresh() = input_direct::keyboard_refresh;
@@ -2017,7 +2015,7 @@ shims! {
     fn sh_combo_append_text(control: usize) = tk_direct::sh_combo_append_text;
     fn sh_numbered_format(id: i64) = str_direct::sh_numbered_format;
     fn sh_numbered_print(number: u32) = str_direct::sh_numbered_print;
-    fn sh_editor_player(selection: EeScreensShimULongOut) = ui15a_direct::sh_editor_player;
+    fn sh_editor_player() -> u32 = ui15a_direct::sh_editor_player;
     fn sh_list_current(control: usize, selection: EeScreensShimULongOut) -> i64 = obj_direct::sh_list_current;
     fn sh_tech_filter(control: usize) -> i32 = ui15a_direct::sh_tech_filter;
     fn sh_display_epochs(control: usize) -> bool = ui15a_direct::sh_display_epochs;
@@ -2132,14 +2130,6 @@ shims! {
     fn uh_class_enabled(index: i32) -> bool = uit_direct::uh_class_enabled;
     fn uh_class_placeable(index: i32) -> bool = uit_direct::uh_class_placeable;
     fn uh_class_name(index: i32, name: EeScreensShimOut) = ui15a_direct::uh_class_name;
-    fn uh_combo_append(form: usize, line: EeScreensShimText) = tk_direct::uh_combo_append;
-    fn uh_combo_trigger(form: usize) -> usize = tk_direct::uh_combo_trigger;
-    fn uh_combo_set_trigger(form: usize, event: usize) = tk_direct::uh_combo_set_trigger;
-    fn uh_combo_select_first(form: usize) = tk_direct::uh_combo_select_first;
-    fn event_reference(event: usize) = obj_direct::ref_reference;
-    fn uh_combo_selection(form: usize, selection: EeScreensShimULongOut) = tk_direct::uh_combo_selection;
-    fn uh_object_list_selection(form: usize, selection: EeScreensShimULongOut) -> i32 = obj_direct::uh_object_list_selection;
-    fn uh_player_list_selection(form: usize, selection: EeScreensShimULongOut) -> i32 = obj_direct::uh_player_list_selection;
     fn uh_control_value() -> i32 = input_direct::uh_control_value;
     fn uh_send_place(unit_type: i32, x: f32, y: f32, flag: i32) = ui14a_direct::uh_send_place;
     fn uh_point(x: f32, y: f32) -> bool = ui15a_direct::uh_point;
@@ -2193,7 +2183,6 @@ shims! {
     fn uh_class_count() -> i32 = ui14a_direct::uh_class_count;
     fn uh_class_category(index: i32) -> i32 = uit_direct::uh_class_category;
     fn uh_class_type(index: i32) -> i32 = uit_direct::uh_class_type;
-    fn uh_combo_clear(form: usize) = tk_direct::uh_combo_clear;
     fn uh_tile(x: f32, y: f32) -> bool = ui14a_direct::uh_tile;
     fn uh_player_skipped(player: i32) -> bool = uit_world::uh_player_skipped;
     fn uh_local_player() -> i32 = ui14a_direct::uh_local_player;
@@ -2604,7 +2593,7 @@ shims! {
     fn uim_post_event(event: usize) = es_direct::post_event;
     fn uim_select_tab(tab: u8, b: i64) = ui15a_direct::uim_select_tab;
     fn uim_saved_group(main: usize, control: u64) = ui15a_direct::uim_saved_group;
-    fn uim_motd(ui: usize, a: usize, b: usize) = ui14a_direct::uim_motd;
+    fn uim_motd(ui: usize, a: usize, b: usize) = str_direct::uim_motd;
     fn uim_delete_wstring(text: usize) = ui_make::uim_delete_wstring;
     // EEUserInterface.cpp's game host (ui_game_calls.rs)
     fn ug_screen_active(active: bool) = uit_direct::ug_screen_active;

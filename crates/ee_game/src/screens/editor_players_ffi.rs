@@ -9,6 +9,10 @@ use crate::screens::editor_players::{Players, SeplHost};
 struct Host;
 
 impl SeplHost for Host {
+    fn player_changed(&mut self) {
+        crate::screens::editor_form_ffi::player_changed();
+    }
+
     fn op(&mut self, op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [f32; 4]) -> i32 {
         let p = p.map(|x| x as *mut c_void);
         unsafe {
@@ -38,20 +42,15 @@ pub const EE_SCREENS_SEPL_PLAYER_COUNT: u32 = 11;
 pub const EE_SCREENS_SEPL_MARK_CHANGED: u32 = 12;
 
 /// `EESEPlayerScreen`'s constructor: every control made on `form` from the control index `*index` (advanced);
-/// `player_selection` is the editor's player combo box. Freed by `ee_screens_sepl_free`.
+/// Freed by `ee_screens_sepl_free`.
 ///
 /// # Safety
 /// `index` points at the form's next control index.
-pub unsafe fn ee_screens_sepl_new(
-    form: *mut c_void,
-    player_selection: *mut c_void,
-    index: *mut u32,
-) -> *mut EeScreensSePlayers {
+pub unsafe fn ee_screens_sepl_new(form: *mut c_void, index: *mut u32) -> *mut EeScreensSePlayers {
     let mut next = unsafe { *index };
     let players = Players::new(
         &mut Host,
         form as usize,
-        player_selection as usize,
         &mut next,
         crate::screens::editor_form_ffi::building_model(form as usize),
     );
@@ -104,7 +103,7 @@ pub unsafe fn ee_screens_sepl_call(screen: *const EeScreensSePlayers, what: u32,
     0
 }
 
-/// A player row's control (`EE_SCREENS_SEPL_ROW_*`), or the player combo box for row `u32::MAX`; NULL for none.
+/// A player row's control (`EE_SCREENS_SEPL_ROW_*`); NULL for none.
 ///
 /// # Safety
 /// `screen` comes from `ee_screens_sepl_new` (or is NULL).
@@ -113,6 +112,6 @@ pub unsafe fn ee_screens_sepl_control(screen: *const EeScreensSePlayers, row: u3
         return core::ptr::null_mut();
     }
     let p = unsafe { &(*screen).0 };
-    let c = if row == u32::MAX { p.player_selection } else { p.row_control(row, which) };
+    let c = p.row_control(row, which);
     c as *mut c_void
 }

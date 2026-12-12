@@ -54,21 +54,6 @@ fn changes_the_rasterizer() {
 }
 
 #[test]
-fn the_motd() {
-    let mut f = Fake::default();
-    f.answer("manager_form_visible", &[1]).answer("manager_form_control", &[9]);
-    show_message_of_the_day(&mut f, 100, 200);
-    assert_eq!(
-        f.calls(),
-        "manager_lock_for_copy()\nmanager_form_visible(30)\nmanager_form_control(30, 29)\ncontrol_set_display_mode(9, 1)\n\
-         label_delete_array(9)\nlabel_append_wide(9, 100)\nlabel_append_wide(9, 200)\nmanager_unlock_for_copy()"
-    );
-    let mut f = Fake::default();
-    show_message_of_the_day(&mut f, 100, 200);
-    assert_eq!(f.calls(), "manager_lock_for_copy()\nmanager_form_visible(30)\nmanager_unlock_for_copy()");
-}
-
-#[test]
 fn updates_the_interface() {
     let mut f = Fake::default();
     update_interface(&mut f);

@@ -295,11 +295,6 @@ pub(crate) fn sefmx(op: u32, p: [usize; 3], i: &mut [i32; 4], _f: &mut [f32; 4])
     let form = p[1];
     let seelx = |k: u32| EE_SCREENS_SEFMX_SEELX + k;
     let c = match op {
-        EE_SCREENS_SEFMX_NEW_PLAYER_COMBO => {
-            let mut m = args(0x149, form, i[0] as u32, 2, sized(0.0, 0.0, 140.0, 20.0));
-            (m.font, m.style, m.list_height) = (font!(gU531938) as isize, 1, 400);
-            shell(EE_SCREENS_SHELL_COMBO, 0, &[], &m, b"", &[])
-        }
         _ if op == seelx(EE_SCREENS_SEELX_NEW_PAINT) => {
             let a = [p[2] as i64];
             let w = crate::screens::editor_form::editor_width();

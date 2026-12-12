@@ -44,9 +44,6 @@ fn dispatch_toolbar(control: u32) -> bool {
 
 #[cfg(not(test))]
 fn control_by_id(form: Cpp, id: u32) -> Cpp {
-    if let Some((original, n)) = editor_triggers::object_control_binding(id) {
-        return nth_control_with_id(form, original, n);
-    }
     // the Instructions tab's hints and history boxes share an id: the hints box is the first of it, the history box
     // (named by its own constant) the second; `GetControlByID` finds the last
     match id {
@@ -125,6 +122,9 @@ fn read_list_lines(form: Cpp, id: u32) -> Vec<String> {
 
 #[cfg(not(test))]
 fn read_list_selection(form: Cpp, id: u32) -> Option<usize> {
+    if id == scenario_editor::CTL_PLAYER_COMBO {
+        return crate::screens::editor_form_ffi::player_selector(form as usize).selected;
+    }
     let ctl = control_by_id(form, id);
     if ctl.is_null() {
         return None;
@@ -149,6 +149,9 @@ fn read_is_checked(form: Cpp, id: u32) -> bool {
 
 #[cfg(not(test))]
 fn read_is_visible(form: Cpp, id: u32) -> bool {
+    if id == scenario_editor::CTL_PLAYER_COMBO {
+        return crate::screens::editor_form_ffi::player_selector(form as usize).visible;
+    }
     let ctl = control_by_id(form, id);
     if ctl.is_null() {
         return false;
@@ -316,6 +319,9 @@ impl scenario_editor::ScenarioEditorHost for LiveScenarioEditorHost {
     }
 
     fn list_lines(&mut self, control: u32) -> Vec<String> {
+        if control == scenario_editor::CTL_PLAYER_COMBO {
+            return crate::screens::editor_form_ffi::player_selector(self.0 as usize).labels(|id| self.string(id));
+        }
         read_list_lines(self.0, control)
     }
 
@@ -516,6 +522,9 @@ pub(crate) fn dispatch_scenario_editor_action(form: Cpp, action: scenario_editor
             }
         }
         scenario_editor::Action::CommitComboLine { control, line } => {
+            if control == scenario_editor::CTL_PLAYER_COMBO {
+                return crate::screens::editor_form_ffi::choose_player(line);
+            }
             if scenario_editor::MAP_TAB_CONTROLS.contains(&(control, editor_triggers::DetailControlKind::Combo)) {
                 crate::screens::editor_form_ffi::update_model(form as usize, |m| m.map_mut().pick(control, line));
                 return;
@@ -552,12 +561,10 @@ pub(crate) fn dispatch_scenario_editor_action(form: Cpp, action: scenario_editor
             crate::screens::editor_form_ffi::update_model(form as usize, |m| m.elevation.page(control, y));
         }
         scenario_editor::Action::SelectPlayer(idx) => {
-            let ctl = control_by_id(form, scenario_editor::CTL_PLAYER_COMBO);
-            if !ctl.is_null() {
-                let combo_l = direct::combo_list(ctl);
-                let list_ctl = if combo_l.is_null() { ctl } else { combo_l };
-                direct::list_call(list_ctl, ee_ui::listobj::EeUiListCall::ChangeSelectionIndex, idx as isize, 0);
-            }
+            // This action is followed by the editor's new-player event.
+            crate::screens::editor_form_ffi::update_model(form as usize, |state| {
+                state.player_selector.select(idx);
+            });
         }
     }
 }
@@ -739,14 +746,15 @@ pub(crate) fn dispatch_editor_subscreens_action(form: Cpp, action: editor_subscr
             }
         }
         editor_subscreens::Action::SelectPlayer(idx) => {
-            let ctl = control_by_id(form, editor_subscreens::CTL_PLAYER_COMBO);
-            if !ctl.is_null() {
-                let combo_l = direct::combo_list(ctl);
-                let list_ctl = if combo_l.is_null() { ctl } else { combo_l };
-                direct::list_call(list_ctl, ee_ui::listobj::EeUiListCall::ChangeSelectionIndex, idx as isize, 0);
-            }
+            // This action is followed by the editor's new-player event.
+            crate::screens::editor_form_ffi::update_model(form as usize, |state| {
+                state.player_selector.select(idx);
+            });
         }
         editor_subscreens::Action::CommitComboLine { control, line } => {
+            if control == scenario_editor::CTL_PLAYER_COMBO {
+                return crate::screens::editor_form_ffi::choose_player(line);
+            }
             if control == editor_subscreens::CTL_PLAYERS_MAX_COMBO {
                 return crate::screens::ui15a_direct::choose_player_count(line as usize);
             }
@@ -977,9 +985,6 @@ fn read_detail_controls(form: Cpp, sub: editor_triggers::TriggerSubScreen) -> Ve
         Sub::Triggers => {}
         Sub::Objects => {
             push(0x836, K::List, false);
-            for id in [0x842, 0x843] {
-                push(id, K::Combo, false);
-            }
         }
         Sub::Areas => {}
     }
@@ -1054,11 +1059,8 @@ pub(crate) fn dispatch_editor_triggers_action(form: Cpp, action: editor_triggers
             let mut host = crate::screens::menus_ffi::Form(form, entity);
             crate::screens::scenario_editor_ffi::dispatch(&mut host, event);
         }
-        editor_triggers::Action::CommitObjectCombo { control, line } => {
-            let ctl = control_by_id(form, control);
-            if !ctl.is_null() {
-                direct::combo_call(ctl, ee_ui::comboobj::EeUiComboCall::CommitLine, line as isize, 0);
-            }
+        editor_triggers::Action::SetObjectCategory(category, line) => {
+            crate::screens::editor_tabsx::select_object_category(form as usize, category, line)
         }
         editor_triggers::Action::SelectListLine { control, line, event } => {
             let ctl = control_by_id(form, control);

@@ -1125,35 +1125,11 @@ pub(crate) fn form_exclusive_coords(form: usize) -> bool {
 }
 // ---- the combo boxes' drop-down lists (`GetListBox()`: the combo box's UILBString)
 
-/// `list->GetCurrentSelection(*selection)` of the combo box `combo`'s list.
-fn combo_selection(combo: Cpp, selection: crate::screens::game_cpp::EeScreensShimULongOut) -> i32 {
-    let Some(l) = direct::list(direct::combo_list(combo)) else {
-        return 0;
-    };
-    // SAFETY: a live list box; the out number of the call
-    unsafe { ee_ui::listobj::ee_ui_list_current_selection(&l, selection.0) as i32 }
-}
-/// The main game form's control `index` (`static_cast<EEUIFMainGame*>(form)->GetControl(index)`).
-fn main_control(form: usize, index: u32) -> Cpp {
-    direct::control(ui(form), index)
-}
-/// `UH_OBJECTS(form)->GetListBox()->GetCurrentSelection(*selection)`.
-pub(crate) fn uh_object_list_selection(form: usize, selection: crate::screens::game_cpp::EeScreensShimULongOut) -> i32 {
-    combo_selection(main_control(form, MAIN_GAME_TEMP_OBJECT_LIST), selection)
-}
-/// `GetControl(kMainGameTempPlayerList)` as a combo box: its list's selection.
-pub(crate) fn uh_player_list_selection(form: usize, selection: crate::screens::game_cpp::EeScreensShimULongOut) -> i32 {
-    combo_selection(main_control(form, MAIN_GAME_TEMP_PLAYER_LIST), selection)
-}
 /// The combo box's `GetListBox()->GetLineCount()`.
 pub(crate) fn shell_combo_line_count(c: usize) -> u32 {
     let list = direct::combo_list(ui(c));
     direct::list_op(list, ee_ui::obj::EeUiOp::ListLineCount, 0, 0, 0).map_or(0, |(n, _)| n) as u32 as u32
 }
-
-/// `kMainGameTempObjectList`, `kMainGameTempPlayerList` (ui_ids.rs).
-const MAIN_GAME_TEMP_OBJECT_LIST: u32 = crate::screens::ui_ids::EEMainGameControl::kMainGameTempObjectList as u32;
-const MAIN_GAME_TEMP_PLAYER_LIST: u32 = crate::screens::ui_ids::EEMainGameControl::kMainGameTempPlayerList as u32;
 
 // ---- more toolkit forwarders (labels, status bars, check boxes, radio buttons, lists, sliders, edit boxes)
 
