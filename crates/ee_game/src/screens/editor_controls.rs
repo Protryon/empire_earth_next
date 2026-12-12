@@ -3,11 +3,9 @@
 
 use crate::screens::editor_effects::{
     EE_SCREENS_SEET_A_COMBO, EE_SCREENS_SEET_A_ECOMBO, EE_SCREENS_SEET_A_LABEL, EE_SCREENS_SEET_A_LIST,
-    EE_SCREENS_SEET_A_PLAYER, EE_SCREENS_SEET_A_RADIO, EE_SCREENS_SEET_A_SCEN, EE_SCREENS_SEET_A_SLIDER,
+    EE_SCREENS_SEET_A_RADIO, EE_SCREENS_SEET_A_SCEN, EE_SCREENS_SEET_A_SLIDER,
 };
-use crate::screens::editor_object::{
-    EE_SCREENS_SEPL_COMBO_PLAIN, EE_SCREENS_SEPL_COMBO_PLAYER, EE_SCREENS_SEPL_COMBO_SCENARIO,
-};
+use crate::screens::editor_object::{EE_SCREENS_SEPL_COMBO_PLAIN, EE_SCREENS_SEPL_COMBO_SCENARIO};
 use crate::screens::editor_players::{
     display, EeScreensSeplCtl, Maker, SeplHost, EE_SCREENS_SEPL_FG, EE_SCREENS_SEPL_LABEL, EE_SCREENS_SEPL_LIST_COMBO,
     EE_SCREENS_SEPL_OP_DELETE, EE_SCREENS_SEPL_RADIO, EE_SCREENS_SEPL_SLIDER, EE_SCREENS_SEPL_UNIT_LIST,
@@ -88,7 +86,7 @@ fn slider(id: u32, page: i32, group: u32) -> EeScreensSeplCtl {
 }
 
 /// `EESETSEffectControls`' constructor as a table, in its order: 13 labels, 4 combo boxes, 2 effect
-/// combo boxes, 4 scenario combo boxes (modes 0, 3, 3, 4), 6 radio buttons (an index skipped after each pair), 4 sliders (page size 1), 3 player pickers, 2
+/// combo boxes, 4 scenario combo boxes (modes 0, 3, 3, 4), 6 radio buttons (an index skipped after each pair), 4 sliders (page size 1), 2
 /// lists (group 13).
 pub fn effect_controls() -> Vec<ControlSlot> {
     let g = GROUP_EFFECT;
@@ -106,9 +104,7 @@ pub fn effect_controls() -> Vec<ControlSlot> {
         (0..6).map(|k| ControlSlot { skip: k & 1, ..slot(EE_SCREENS_SEET_A_RADIO, k, radio(0x988 + k, 125.0, g)) }),
     );
     t.extend((0..4).map(|k| slot(EE_SCREENS_SEET_A_SLIDER, k, slider(0x9a6 + k, 1, g))));
-    t.extend(
-        (0..3).map(|k| slot(EE_SCREENS_SEET_A_PLAYER, k, combo(EE_SCREENS_SEPL_COMBO_PLAYER, 0x992 + k, 175.0, g))),
-    );
+    t.last_mut().unwrap().skip = 3; // Player pickers formerly occupied indices 220..222.
     t.extend((0..2).map(|k| {
         let c = EeScreensSeplCtl::new(EE_SCREENS_SEPL_UNIT_LIST, 0x9bf + k, 0.0, 0.0, 150.0, 150.0)
             .bg(BG)
@@ -121,13 +117,12 @@ pub fn effect_controls() -> Vec<ControlSlot> {
 }
 
 /// `EESETSEffectControls`' destructor's order: (array, count).
-pub const EFFECT_DELETE_ORDER: [(u32, u32); 8] = [
+pub const EFFECT_DELETE_ORDER: [(u32, u32); 7] = [
     (EE_SCREENS_SEET_A_LABEL, 13),
     (EE_SCREENS_SEET_A_COMBO, 4),
     (EE_SCREENS_SEET_A_ECOMBO, 2),
     (EE_SCREENS_SEET_A_SCEN, 4),
     (EE_SCREENS_SEET_A_RADIO, 6),
-    (EE_SCREENS_SEET_A_PLAYER, 3),
     (EE_SCREENS_SEET_A_SLIDER, 4),
     (EE_SCREENS_SEET_A_LIST, 2),
 ];
@@ -190,7 +185,7 @@ mod tests {
     #[test]
     fn effect_table_skips_an_index_after_each_radio_pair() {
         let t = effect_controls();
-        assert_eq!(t.len(), 13 + 4 + 2 + 4 + 6 + 4 + 3 + 2);
+        assert_eq!(t.len(), 13 + 4 + 2 + 4 + 6 + 4 + 2);
         let skips: Vec<u32> = t.iter().filter(|s| s.skip == 1).map(|s| s.c.id).collect();
         assert_eq!(skips, vec![0x989, 0x98b, 0x98d]);
         let scen: Vec<u32> = t.iter().filter(|s| s.a == EE_SCREENS_SEET_A_SCEN).map(|s| s.c.string).collect();
@@ -229,7 +224,7 @@ mod tests {
         let (mut s, mut h) = (Rec::default(), Rec::default());
         let mut index = 40;
         make_controls(&mut s, &mut h, 77, 5, &mut index, &effect_controls());
-        assert_eq!(index, 40 + 38 + 8 + 3);
+        assert_eq!(index, 40 + 35 + 8 + 3 + 3);
         // each control stored into its slot, then hidden
         assert_eq!(h.ops[0], (EE_SCREENS_SEET_OP_SLOT, [77, 0, 1], [EE_SCREENS_SEET_A_LABEL as i32, 0, 1, 0]));
         assert_eq!(s.ops[1].0, crate::screens::editor_players::EE_SCREENS_SEPL_OP_SET_DISPLAY);

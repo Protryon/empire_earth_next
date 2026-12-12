@@ -454,10 +454,6 @@ pub(crate) fn sbt_string_clear() {
 pub(crate) fn sbt_string_load(id: i64) {
     get_string(id as i32, scratch(S::kScratchSBTString));
 }
-/// `gResource->GetString((unsigned long)id, EEScratch<UWideString>(kScratchShFormat))`.
-pub(crate) fn sh_numbered_format(id: i64) {
-    get_string(id as u32 as i32, scratch(S::kScratchShFormat));
-}
 
 // ---- EECivilizationBuilder.cpp's
 
@@ -832,10 +828,6 @@ pub(crate) fn pt_help_print() {
     // SAFETY: the slot holds the help string's address (a live UWideString)
     let help = unsafe { (**help_slot()).rec };
     print_into(help, scratch(S::kScratchPTFormat), &[PrintArg::Text(&name)]);
-}
-/// `sprintf(EEScratch<UWideString>(kScratchShText), EEScratch<UWideString>(kScratchShFormat), (unsigned long)number)`.
-pub(crate) fn sh_numbered_print(number: u32) {
-    print_into(scratch(S::kScratchShText), scratch(S::kScratchShFormat), &[PrintArg::Number(number as u64)]);
 }
 /// `sprintf(EEScratch<UWideString>(kScratchTextOut), EEScratch<UWideString>(kScratchTextFormat), (size_t)a, (size_t)b)`.
 pub(crate) fn tt_cs_progress_print(a: u32, b: u32) {

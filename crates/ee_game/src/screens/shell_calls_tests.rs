@@ -64,9 +64,6 @@ fn the_paint_areas() {
 
 #[test]
 fn the_rest_of_the_shells_round_9() {
-    let mut f = Fake::default();
-    run(&mut f, EE_SCREENS_SH_APPEND_NUMBERED, 7, 2, [0.0; 4]);
-    assert!(f.calls().ends_with("sh_numbered_print(2)\nsh_combo_append_text(128)"));
     // the rotation: the turning ghosts only, inside the lock
     let mut f = Fake::default();
     f.answer("sh_ghost_count", &[2, 2]).answer("sh_ghost_turns", &[0, 1]);

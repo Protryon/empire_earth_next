@@ -139,7 +139,6 @@ pub const EE_SCREENS_SEOB_SELECT_UNITS: u32 = 0x855;
 
 /// The trigger screens' combo box classes (`EE_SCREENS_SEPL_LIST_COMBO`'s extra[0]).
 pub const EE_SCREENS_SEPL_COMBO_PLAIN: i32 = 0;
-pub const EE_SCREENS_SEPL_COMBO_PLAYER: i32 = 2;
 pub const EE_SCREENS_SEPL_COMBO_SCENARIO: i32 = 3;
 pub const EE_SCREENS_SEPL_COMBO_LINES_NONE: i32 = 0;
 

@@ -45,7 +45,6 @@ pub(crate) use crate::screens::editor_tscreen::EffectText;
 pub const EE_SCREENS_SEET_A_RADIO: u32 = 8;
 pub const EE_SCREENS_SEET_A_SLIDER: u32 = 9;
 /// `mPlayers` (`EESETSUICBPlayer`).
-pub const EE_SCREENS_SEET_A_PLAYER: u32 = 10;
 /// `mListBoxes` (`UILBString`).
 pub const EE_SCREENS_SEET_A_LIST: u32 = 11;
 

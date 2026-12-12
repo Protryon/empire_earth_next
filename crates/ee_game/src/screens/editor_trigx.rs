@@ -843,10 +843,7 @@ fn slot(x: &mut Trgx, controls: usize, condition: bool, a: u32, k: i32) -> usize
 
 /// `SeetC::Combo`: the control of array `a` when it holds combo boxes, else none.
 fn combo_at(x: &mut Trgx, controls: usize, condition: bool, a: u32, k: i32) -> usize {
-    if matches!(
-        a,
-        EE_SCREENS_SEET_A_COMBO | EE_SCREENS_SEET_A_ECOMBO | EE_SCREENS_SEET_A_SCEN | EE_SCREENS_SEET_A_PLAYER
-    ) {
+    if matches!(a, EE_SCREENS_SEET_A_COMBO | EE_SCREENS_SEET_A_ECOMBO | EE_SCREENS_SEET_A_SCEN) {
         slot(x, controls, condition, a, k)
     } else {
         0

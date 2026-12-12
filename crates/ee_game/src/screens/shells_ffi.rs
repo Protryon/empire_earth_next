@@ -48,9 +48,9 @@ fn cpp_shell(ctl: Cpp, op: u32, a: i64, b: i64, f: &mut [f32; 4]) -> i64 {
     } else if let Some(r) = crate::screens::obj_direct::shell_op(ctl as usize, op, a, b, f) {
         // a toolkit control's, a bitmap's or the game window's (LLE/UI round 13)
         r
-    } else if let Some(r) = crate::screens::tk_direct::shell_case(ctl as usize, op, a, b, f) {
-        // a combo box's, a slider's, a label's, a button's, the mouse's, a sound's (LLE/UI round 13, fork U2)
-        r
+    } else if op == crate::screens::shells_paint::EE_SCREENS_SH_MOUSE_BOUNDS {
+        crate::screens::tk_direct::mouse_set_bounds(f[0], f[1], f[2], f[3]);
+        0
     } else {
         // the remaining shell host cases answered in Rust (UI round 15, fork A; PAINT_NEW in round 23)
         crate::screens::ui15a_direct::shell_case(ctl as usize, op, a, b, f).unwrap_or_default()

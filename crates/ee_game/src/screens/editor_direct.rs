@@ -23,15 +23,14 @@ use crate::screens::hud_direct::{atoi, label_set_long, label_set_text, label_tex
 type Member = (u32, usize, usize);
 
 /// Effect fields still backed by editor controls.
-const EFFECT: [Member; 8] = [
+const EFFECT: [Member; 7] = [
     (EE_SCREENS_SEET_A_LABEL, 0, 13),
     (EE_SCREENS_SEET_A_COMBO, 13, 4),
     (EE_SCREENS_SEET_A_ECOMBO, 17, 2),
     (EE_SCREENS_SEET_A_SCEN, 19, 4),
-    (EE_SCREENS_SEET_A_PLAYER, 23, 3),
-    (EE_SCREENS_SEET_A_RADIO, 26, 6),
-    (EE_SCREENS_SEET_A_SLIDER, 32, 4),
-    (EE_SCREENS_SEET_A_LIST, 36, 2),
+    (EE_SCREENS_SEET_A_RADIO, 23, 6),
+    (EE_SCREENS_SEET_A_SLIDER, 29, 4),
+    (EE_SCREENS_SEET_A_LIST, 33, 2),
 ];
 
 /// The slot number of the member `a`, `k` (`None`: the record has no such member, or the index is past its array).
@@ -125,7 +124,7 @@ fn string(id: i32) -> Vec<u8> {
 
 /// Whether the array `a` holds combo boxes (`SeetCombo`'s arrays: the effect's own, the scenario and player ones).
 fn is_combo(a: u32) -> bool {
-    matches!(a, EE_SCREENS_SEET_A_COMBO | EE_SCREENS_SEET_A_ECOMBO | EE_SCREENS_SEET_A_SCEN | EE_SCREENS_SEET_A_PLAYER)
+    matches!(a, EE_SCREENS_SEET_A_COMBO | EE_SCREENS_SEET_A_ECOMBO | EE_SCREENS_SEET_A_SCEN)
 }
 
 /// The combo box's text label's line 0 (`GetTextLabel()->GetText(0)`).
