@@ -39,16 +39,10 @@ pub enum EeSimDriverSed {
     ControlStringTableId,
     ProcessEvent,
     IsButton = Self::ProcessEvent as u32 + 3,
-    IsEdit = Self::IsButton as u32 + 3,
-    IsTextLabel = Self::IsEdit as u32 + 2,
+    IsTextLabel = Self::IsButton as u32 + 5,
     ButtonGeText = Self::IsTextLabel as u32 + 8,
     ButtonUp,
-    EditGeText = Self::ButtonUp as u32 + 14,
-    EditLineCount,
-    EditText,
-    EditSetText,
-    EditEnter = Self::EditSetText as u32 + 2,
-    LabelGeText = Self::EditEnter as u32 + 4,
+    LabelGeText = Self::ButtonUp as u32 + 23,
     LabelLineCount,
     LabelText,
     TextFgColor,
@@ -604,13 +598,8 @@ fn direct(op: O, p: usize, a: &[i64; 6], f: &[f32; 4], s: Option<&[u8]>) -> Opti
         O::ControlRect => field(|r| std::ptr::addr_of!(r.mRectangle) as i64),
         // the kind tests (dynamic_cast, by the control's Rust object)
         O::IsButton => i64::from(ui::is(ui::Kind::Button, cpp)),
-        O::IsEdit => i64::from(ui::is(ui::Kind::Edit, cpp)),
         O::IsTextLabel => i64::from(ui::is(ui::Kind::Label, cpp)),
         O::ButtonGeText => button(B::Text, 0),
-        O::EditGeText => ui::edit_call(cpp, ee_ui::editobj::EeUiEditCall::Text, 0, 0).unwrap_or(0) as i64,
-        O::EditLineCount => {
-            ui::edit_call(cpp, ee_ui::editobj::EeUiEditCall::LineCount, 0, 0).unwrap_or(0) as u32 as i64
-        }
         O::LabelGeText => ui::label_call(cpp, ee_ui::labelobj::EeUiLabelCall::Text, 0, 0).unwrap_or(0) as i64,
         O::LabelLineCount => {
             ui::label_call(cpp, ee_ui::labelobj::EeUiLabelCall::LineCount, 0, 0).unwrap_or(0) as u32 as i64

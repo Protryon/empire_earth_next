@@ -1004,12 +1004,6 @@ pub fn sed_direct(op: EeSimDriverSed, p: usize, a: &[i64; 6], f: &[f32; 4], s: O
                 ee_ui::ctlslots::slot_of(ptr(p), ee_ui::controlobj::EeUiControlSlot::ButtonUp, 0, 0, &[0.0; 4]);
                 0
             }
-            O::EditSetText => {
-                let mut buf = s.unwrap_or(&[]).to_vec();
-                buf.push(0);
-                ee_ui::direct::edit_call(ptr(p), ee_ui::editobj::EeUiEditCall::SetText, buf.as_ptr() as isize, 0);
-                0
-            }
             O::EdgeScrollEdges => {
                 if p == 0 {
                     0
@@ -1383,10 +1377,6 @@ pub fn sed_direct(op: EeSimDriverSed, p: usize, a: &[i64; 6], f: &[f32; 4], s: O
                     rec::rts(unit).mUnitID as i64
                 }
             }
-            O::EditEnter => {
-                ee_ui::direct::edit_call(ptr(p), ee_ui::editobj::EeUiEditCall::ProcessEnterKey, 0, 0);
-                0
-            }
             O::LoadThreadPostDone => {
                 if p == 0 {
                     return Some(0);
@@ -1756,16 +1746,6 @@ pub fn sed_direct_text(op: EeSimDriverSed, p: usize, a: i64, s: Option<&str>) ->
                     let vol = (*ee_base::ustring::ee_ustring_startup_path(false)).bytes();
                     let dir = (*ee_base::ustring::ee_ustring_startup_path(true)).bytes();
                     [vol, dir].concat()
-                }
-            }
-            O::EditText => {
-                let ptr = ee_ui::direct::edit_call(ptr(p), ee_ui::editobj::EeUiEditCall::Line, a as u32 as isize, 0)
-                    .unwrap_or(0) as *const std::ffi::c_char;
-                if ptr.is_null() {
-                    Vec::new()
-                } else {
-                    // SAFETY: live C string returned by UIEditBox::GetText
-                    { std::ffi::CStr::from_ptr(ptr) }.to_bytes().to_vec()
                 }
             }
             O::LabelText => {

@@ -57,18 +57,13 @@ fn keyboard_passes_answer_ok_without_a_control_but_the_open() {
     assert_eq!(pass_to_keyboard(&mut fake, 1, 0, 2, 0, 0), 0);
     assert_eq!(pass_to_keyboard(&mut fake, 1, 3, 0, 0, 0), 9);
     let mut fake = Fake::default();
-    fake.answer("form_keyboard_captured", &[5, 5, 5, 5, 5]).answer("control_ime_change", &[4]);
-    pass_to_keyboard(&mut fake, 1, 0, 2, 0, 0);
-    assert_eq!(pass_to_keyboard(&mut fake, 1, 1, 2, 3, 6), 4);
-    pass_to_keyboard(&mut fake, 1, 2, 0, 0, 0);
-    pass_to_keyboard(&mut fake, 1, 3, 0, 0, 0);
+    fake.answer("form_keyboard_captured", &[5, 5, 5, 5, 5]);
+    assert_eq!(pass_to_keyboard(&mut fake, 1, 0, 2, 0, 0), ERROR_OK);
+    for which in 1..=3 {
+        assert_eq!(pass_to_keyboard(&mut fake, 1, which, 2, 3, 6), ERROR_FAILED);
+    }
     pass_to_keyboard(&mut fake, 1, 4, 8, 0, 2);
-    assert_eq!(
-        fake.calls(),
-        "form_keyboard_captured(1)\ncontrol_ime_result(5, 2)\nform_keyboard_captured(1)\ncontrol_ime_change(5, 2, 3, 6)\n\
-         form_keyboard_captured(1)\ncontrol_ime_close(5)\nform_keyboard_captured(1)\ncontrol_ime_open(5)\n\
-         form_keyboard_captured(1)\ncontrol_translated_key(5, 8, 2)"
-    );
+    assert!(fake.calls().ends_with("form_keyboard_captured(1)\ncontrol_translated_key(5, 8, 2)"));
 }
 
 #[test]

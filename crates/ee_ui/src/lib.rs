@@ -25,13 +25,6 @@ pub mod cutoff;
 pub mod direct;
 #[cfg(test)]
 pub(crate) mod draw;
-mod geometry;
-#[cfg(test)]
-pub(crate) mod replay_file;
-pub(crate) use ee_base::plat_ui::edit;
-pub(crate) mod edit_draw;
-pub(crate) use ee_base::plat_ui::edit_keys;
-pub mod editobj;
 pub(crate) mod entity_group;
 pub(crate) mod event;
 pub mod eventobj;
@@ -42,7 +35,10 @@ pub mod fonttableobj;
 pub(crate) mod form;
 pub(crate) mod form_state;
 pub mod formobj;
+mod geometry;
 pub mod groupobj;
+#[cfg(test)]
+pub(crate) mod replay_file;
 pub(crate) use ee_base::input::hotkey;
 pub(crate) use ee_base::input::hotkeyobj;
 pub mod ids;
@@ -51,7 +47,6 @@ pub mod labelobj;
 pub(crate) use ee_base::plat_ui::layout;
 pub mod lle_control;
 pub mod lle_cpp;
-pub mod lle_edit;
 pub mod lle_form;
 pub mod lle_hosts;
 #[cfg(not(test))]

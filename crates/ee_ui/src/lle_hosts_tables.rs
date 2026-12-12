@@ -18,37 +18,6 @@ tables! {
         SliderValue => x chains::button_slider_value,
         SliderSetValue => x chains::button_slider_set_value,
     }
-    /// the edit box's own ops (its virtuals, the keys, the polls, the scroll bar, the clipboard)
-    edit {
-        ButtonDown => x chains::obj_button_down,
-        PollCreate => x polls::create,
-        PollDelete => x polls::delete,
-        PollRunning => x polls::running,
-        PollPoll => x polls::poll,
-        PollStart => x polls::start,
-        PollStop => x polls::stop,
-        TextSetBytes => x own::text_set_bytes,
-        TextFontHeight => x own::text_font_height,
-        BarSetRange => x chains::bar_set_range,
-        BarSetPageSize => x chains::bar_set_page_size,
-        BarValue => x chains::bar_value,
-        BarSetValue => x chains::bar_set_value,
-        BarMax => x chains::bar_max,
-        VirtSetRectangle => x chains::obj_virt_set_rectangle,
-        EditKey => x ui_key,
-        VirtProcessEnterKey => x chains::edit_virt_process_enter_key,
-        ClipboardSet => x own::clipboard_set,
-        ClipboardGet => x clipboard_get,
-        TranslatedKey => x chains::edit_translated_key,
-        TextInputCancel => x crate::lle_cpp::gecalls::edit_text_input_cancel,
-        BaseReleaseKeyboard => x chains::base_release_keyboard,
-        BaseMouseDoublePressed => x chains::base_mouse_double_pressed,
-        LineDelete => x ge::line_delete,
-        RhombusCreate => x ge::rhombus_create,
-        RhombusDelete => x ge::rhombus_delete,
-        TextSetBgColor => x own::text_set_bg_color,
-        TextSetTransparent => x own::text_set_transparent,
-    }
     /// the manager's calls out (a the form, event, bitmap, texture, lock or sound instance)
     manager {
         MgrFormRect => x chains::mgr_form_rect,

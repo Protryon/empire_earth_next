@@ -21,7 +21,6 @@ use std::sync::{Arc, Mutex};
 
 use crate::buttonobj::{EeUiButton, EeUiButtonCall};
 use crate::controlobj::{ee_ui_control_call, EeUiControlCall, EeUiControlFields};
-use crate::editobj::{ee_ui_edit_call, EeUiEdit, EeUiEditCall};
 use crate::formobj::{ee_ui_form_call, EeUiFormCall, FormRef};
 use crate::groupobj::{EeUiEntityGroup, EeUiEntityGroupCall};
 use crate::labelobj::{ee_ui_label_call, EeUiLabel, EeUiLabelCall};
@@ -44,8 +43,6 @@ pub enum Kind {
     Button,
     /// `UITextLabel`'s [`EeUiLabel`].
     Label,
-    /// `UIEditBox`'s [`EeUiEdit`].
-    Edit,
     /// `UISlider`'s [`EeUiSlider`].
     Slider,
     /// `UIScrollBar`'s [`EeUiScrollBar`](crate::scrollbarobj::EeUiScrollBar).
@@ -419,19 +416,6 @@ pub fn label_call_f(control: Cpp, call: EeUiLabelCall, a: isize, b: isize, f: &m
     let o = get_ref::<EeUiLabel>(Kind::Label, control)?;
     // SAFETY: a live label
     Some(unsafe { ee_ui_label_call(&o, call, a, b, f.as_mut_ptr()) })
-}
-
-/// One of `UIEditBox`'s methods; `None` when `control` is not an edit box.
-pub fn edit_call(control: Cpp, call: EeUiEditCall, a: isize, b: isize) -> Option<isize> {
-    let o = get_ref::<EeUiEdit>(Kind::Edit, control)?;
-    let mut f = buf();
-    // SAFETY: a live edit box
-    Some(unsafe { ee_ui_edit_call(&o, call, a, b, 0, 0, f.as_mut_ptr()) })
-}
-
-/// The edit box `control`'s lines as it wrapped them (`mLines`), `None` for another control.
-pub fn edit_lines(control: Cpp) -> Option<Vec<Vec<u8>>> {
-    get_ref::<EeUiEdit>(Kind::Edit, control).map(|o| o.line_texts())
 }
 
 /// One of `UIEntityGroup`'s methods on the group `group`.

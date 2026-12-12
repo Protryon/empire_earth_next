@@ -18,7 +18,6 @@ use std::sync::Mutex;
 
 use ee_ui::controlobj::EeUiControlCall;
 use ee_ui::direct::{self, Cpp};
-use ee_ui::editobj::EeUiEditCall;
 use ee_ui::formobj::EeUiFormCall;
 use ee_ui::groupobj::EeUiEntityGroupCall;
 use ee_ui::labelobj::EeUiLabelCall;
@@ -337,28 +336,12 @@ pub(crate) fn op(form: *mut c_void, entity: *mut c_void, op: u32, a: u32, b: u32
     Some(r)
 }
 
-/// A text of the screens (`EE_SCREENS_TEXT_*`) when it is a toolkit read: `Some(text)`; `None` for the host's.
-pub(crate) fn text(form: *mut c_void, which: u32, arg: u32) -> Option<Vec<u8>> {
-    direct::check_op("text", which);
-    match which {
-        EE_SCREENS_TEXT_EDIT => {
-            let p = direct::edit_call(ctl(form, arg), EeUiEditCall::Line, 0, 0).unwrap_or(0) as *const c_void;
-            // SAFETY: the edit box's NUL-terminated first line
-            Some(unsafe { direct::c_bytes(p) })
-        }
-        _ => None,
-    }
-}
-
 /// A text into the screens (`EE_SCREENS_TEXT_*`) when it is a toolkit write: `Some(result)`; `None` for the host's.
 pub(crate) fn put_text(form: *mut c_void, which: u32, arg: u32, text: &[u8]) -> Option<u32> {
     direct::check_op("put", which);
     let t = direct::c_text(text);
     let p = t.as_ptr() as isize;
     match which {
-        EE_SCREENS_TEXT_EDIT => {
-            direct::edit_call(ctl(form, arg), EeUiEditCall::SetText, p, 0);
-        }
         EE_SCREENS_TEXT_LABEL => {
             direct::label_call(ctl(form, arg), EeUiLabelCall::SetText, p, 1);
         }

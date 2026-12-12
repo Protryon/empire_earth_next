@@ -72,7 +72,7 @@ fn unknown_controls_answer_as_missing_ones() {
     assert_eq!(op(f, null_mut(), EE_SCREENS_OP_CURRENT_FORM_IS, crate::iced_ui::FORM_MAIN_GAME, 0, 0), Some(1));
     // A model-backed screen never has a toolkit handle. An empty manager must not make it current.
     assert_eq!(op(f, null_mut(), EE_SCREENS_OP_CURRENT_FORM_IS, crate::iced_ui::FORM_PAUSE_MENU, 0, 0), Some(0));
-    assert_eq!(text(f, EE_SCREENS_TEXT_EDIT, 2), Some(Vec::new()));
+    assert_eq!(put_text(f, EE_SCREENS_TEXT_EDIT, 2, b"new"), None);
     assert_eq!(put_text(f, EE_SCREENS_TEXT_LABEL, 2, b"x"), Some(0));
 }
 

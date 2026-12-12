@@ -100,7 +100,7 @@ pub(crate) fn pass_to_keyboard<C: Cpp + ?Sized>(
     form: usize,
     which: u32,
     a: usize,
-    b: usize,
+    _b: usize,
     cursor: u32,
 ) -> i32 {
     let control = c.form_keyboard_captured(form);
@@ -108,13 +108,9 @@ pub(crate) fn pass_to_keyboard<C: Cpp + ?Sized>(
         return if which == 3 { ERROR_FAILED } else { ERROR_OK };
     }
     match which {
-        0 => {
-            c.control_ime_result(control, a);
-            ERROR_OK
-        }
-        1 => c.control_ime_change(control, a, b, cursor),
-        2 => c.control_ime_close(control),
-        3 => c.control_ime_open(control),
+        // Remaining toolkit controls support translated keys only.
+        0 => ERROR_OK,
+        1..=3 => ERROR_FAILED,
         _ => c.control_translated_key(control, a, cursor as i32),
     }
 }

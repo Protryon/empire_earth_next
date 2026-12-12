@@ -316,13 +316,9 @@ shims! {
     fn entity_just_double_pressed(entity: usize) -> bool = own::entity_just_double_pressed;
     fn mouse_l_button() -> usize = own::mouse_l_button;
     fn mouse_r_button() -> usize = own::mouse_r_button;
-    fn text_fg_red(text: usize) -> f32 = own::text_fg_red;
-    fn text_fg_green(text: usize) -> f32 = own::text_fg_green;
-    fn text_fg_blue(text: usize) -> f32 = own::text_fg_blue;
     // the keyboard's entities into the key slots
     fn form_fetch_tab_key() = ee_base::input::bindings::fetch_tab_key;
     fn form_fetch_shift_key() = ee_base::input::bindings::fetch_shift_key;
-    fn keyboard_entity(key: u32) -> usize = own::keyboard_entity;
     // the controls' button-down members (their records', lle_hosts.rs fields)
     fn control_left_down(control: usize) -> bool = crate::lle_hosts::control_left_down;
     fn control_right_down(control: usize) -> bool = crate::lle_hosts::control_right_down;
@@ -330,22 +326,11 @@ shims! {
     fn control_set_right_down(control: usize, down: bool) = crate::lle_hosts::control_set_right_down;
     // the forms', managers' and controls' chains of forwarders (LLE/UI round 2 pass 2: lle_chains.rs)
     fn mgr_screen(m: usize) -> u32 = crate::lle_hosts::chains::mgr_screen;
-    // UIControl's IME virtuals: the edit box's override, else the base's (LLE/UI round 3 pass 2)
-    fn control_ime_result(control: usize, text: usize) = crate::lle_hosts::chains::control_ime_result;
-    fn control_ime_change(control: usize, text: usize, attributes: usize, cursor: u32) -> i32 = crate::lle_hosts::chains::control_ime_change;
     fn mgr_ui_depth(m: usize) -> u32 = crate::lle_hosts::chains::mgr_ui_depth;
     fn form_keyboard_captured(form: usize) -> usize = crate::lle_hosts::chains::form_keyboard_captured;
-    fn edit_form_mouse_x(edit: usize) -> f32 = crate::lle_hosts::chains::control_mouse_x;
-    fn edit_form_mouse_y(edit: usize) -> f32 = crate::lle_hosts::chains::control_mouse_y;
 
     // UIControl's virtuals that only toolkit classes overrode, by the control's kind (LLE/UI round 3)
-    fn control_ime_close(control: usize) -> i32 = crate::lle_hosts::chains::control_ime_close;
-    // the edit box's lines (GELine: lle_hosts.rs ge)
-    fn line_new_black() -> usize = crate::lle_hosts::ge::line_new_black;
-    fn line_new() -> usize = crate::lle_hosts::ge::line_new;
-    fn control_ime_open(control: usize) -> i32 = crate::lle_hosts::chains::control_ime_open;
     // the toolkit's parts made by the controls table's makers (LLE/UI round 5: lle_hosts.rs makers)
-    fn edit_scroll_bar_new(edit: usize, x: f32, y: f32, length: f32) -> usize = crate::lle_hosts::makers::edit_scroll_bar_new;
 }
 
 /// The `rust:` part's calls on the Graphics Engine's and the files' objects (UI round 14).
@@ -359,8 +344,7 @@ pub mod gecalls;
 pub(crate) mod own {
 
     use ee_base::input::bindings::{key, EntityHandle, UiKey};
-    use ee_base::input::hotkey::{HotKeyEvent, ScanCode};
-    use ee_render::ge::smallobj::{self as ge, EeGeText};
+    use ee_base::input::hotkey::HotKeyEvent;
 
     /// `UResourceFile::Assign`: `*string = text`.
     unsafe extern "C" fn assign_text(target: *mut core::ffi::c_void, text: *const core::ffi::c_char) {
@@ -398,41 +382,5 @@ pub(crate) mod own {
     }
     pub(super) fn mouse_r_button() -> usize {
         key(UiKey::RightMouse)
-    }
-    pub(super) fn keyboard_entity(key: u32) -> usize {
-        EntityHandle::keyboard(ScanCode(key)).0
-    }
-
-    /// A C++ `GEText*`'s text (the class's one member).
-    ///
-    /// # Safety
-    /// `text` is a live `GEText`.
-    unsafe fn text(text: usize) -> *mut EeGeText {
-        // SAFETY: the contract
-        unsafe { *(text as *const *mut EeGeText) }
-    }
-    /// # Safety
-    /// `t` is a live `GEText`.
-    unsafe fn fg(t: usize, i: usize) -> f32 {
-        // SAFETY: the contract; the colour's three floats
-        unsafe { *ge::ee_ge_text_color(text(t), true).add(i) }
-    }
-    /// # Safety
-    /// `t` is a live `GEText`.
-    pub(super) unsafe fn text_fg_red(t: usize) -> f32 {
-        // SAFETY: the contract
-        unsafe { fg(t, 0) }
-    }
-    /// # Safety
-    /// `t` is a live `GEText`.
-    pub(super) unsafe fn text_fg_green(t: usize) -> f32 {
-        // SAFETY: the contract
-        unsafe { fg(t, 1) }
-    }
-    /// # Safety
-    /// `t` is a live `GEText`.
-    pub(super) unsafe fn text_fg_blue(t: usize) -> f32 {
-        // SAFETY: the contract
-        unsafe { fg(t, 2) }
     }
 }
