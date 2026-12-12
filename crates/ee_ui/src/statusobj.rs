@@ -220,7 +220,7 @@ impl EeUiStatusBar {
         let mut r = self.host.op(Op::BaseDrawPolygons, 0, 0, 0, 0);
         if self.rect(COPY).width() > 0.0 {
             let p = self.rh.copy;
-            r = draw2d::rhombus(p, || self.host.op(Op::RhombusDraw, p, 0, 0, 0));
+            r = self.host.op(Op::RhombusDraw, p, 0, 0, 0);
         }
         r
     }

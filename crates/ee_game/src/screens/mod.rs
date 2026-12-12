@@ -281,9 +281,8 @@ pub mod editor_whole;
 pub(crate) mod editor_whole_ffi;
 pub(crate) mod editor_world;
 pub mod factories;
-pub mod frame;
-#[cfg(not(test))]
-mod frame_ffi;
+#[cfg(test)]
+mod frame;
 pub mod game_actions;
 #[cfg(test)]
 mod game_actions_cpp_consts_tests;
@@ -421,7 +420,6 @@ pub mod shells_files;
 pub mod shells_icon_bar;
 pub mod shells_paint;
 pub mod shells_saved;
-pub mod shells_seditor;
 pub mod shells_tech;
 pub mod shells_unit;
 pub mod single_player;

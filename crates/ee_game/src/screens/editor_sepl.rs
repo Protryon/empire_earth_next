@@ -283,7 +283,7 @@ pub fn compose(x: &mut Sepx, op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [
 pub const EE_SCREENS_SEPX_FONT_HEIGHT: u32 = 120;
 /// The controls by kind (their handle answered), each with the record's font, text, numbers and the rectangle f:
 /// a label, an edit box, a combo box (with the epochs' titles), the max player combo, a check box, a slider, the unit
-/// types radio, the tech list, the select, tab, set players, colour and diplomacy buttons, a radio, the
+/// types radio, the tech list, colour button, a radio, the
 /// trigger screens' combo boxes (a shell of kind i0, the scenario's with its
 /// arguments, the plain one), a text button, the unit lists (plain, effect, object, the unit tab's).
 pub const EE_SCREENS_SEPX_MAKE_LABEL: u32 = 121;
@@ -294,7 +294,6 @@ pub const EE_SCREENS_SEPX_MAKE_CHECK: u32 = 126;
 pub const EE_SCREENS_SEPX_MAKE_SLIDER: u32 = 127;
 pub const EE_SCREENS_SEPX_MAKE_TECH_LIST: u32 = 129;
 pub const EE_SCREENS_SEPX_MAKE_COLOR: u32 = 133;
-pub const EE_SCREENS_SEPX_MAKE_DIPLOMACY: u32 = 134;
 pub const EE_SCREENS_SEPX_MAKE_RADIO: u32 = 135;
 pub const EE_SCREENS_SEPX_MAKE_SHELL_COMBO: u32 = 138;
 pub const EE_SCREENS_SEPX_MAKE_SCENARIO_COMBO: u32 = 140;
@@ -360,7 +359,7 @@ unsafe fn make(x: &mut Sepx, p: [usize; 3]) -> i32 {
     }
     // GERectangle(location, w, h): right = left + (w - 1), bottom = top + (h - 1)
     let sized = |w: f32, h: f32| [c.x, c.y, c.x + (w - 1.0), c.y + (h - 1.0)];
-    let rect = if c.flags & EE_SCREENS_SEPL_LTRB != 0 { [c.x, c.y, c.w, c.h] } else { sized(c.w, height) };
+    let rect = sized(c.w, height);
     let whole = |v: f32| (v as u32) as f32;
     let fg = c.flags & EE_SCREENS_SEPL_FG != 0;
     let colored = c.flags & (EE_SCREENS_SEPL_FG | EE_SCREENS_SEPL_FG_WHITE | EE_SCREENS_SEPL_FG_RED) != 0;
@@ -481,7 +480,6 @@ unsafe fn make(x: &mut Sepx, p: [usize; 3]) -> i32 {
             h
         }
         EE_SCREENS_SEPL_COLOR => made(x, EE_SCREENS_SEPX_MAKE_COLOR, sized(25.0, 25.0), [0; 4]),
-        EE_SCREENS_SEPL_DIPLOMACY => made(x, EE_SCREENS_SEPX_MAKE_DIPLOMACY, sized(23.0, 23.0), [0; 4]),
         EE_SCREENS_SEPL_LIST_COMBO => {
             let shell = match c.extra[0] {
                 EE_SCREENS_SEPL_COMBO_PLAYER => {

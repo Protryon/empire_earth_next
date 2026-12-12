@@ -462,26 +462,6 @@ pub mod made {
         b.cast()
     }
 
-    unsafe extern "C" fn font_bitmap_free(object: *mut c_void) {
-        let b = Box::from_raw(object.cast::<CppCounted>());
-        crate::ge::fbobj::ee_ge_fb_destroy(b.rust.cast());
-    }
-
-    unsafe fn noop_fb_host(_: *mut c_void, _: crate::ge::fbobj::EeGeFbOp, _: *mut c_void, _: isize, _: isize) -> isize {
-        0
-    }
-
-    /// `new GEFontBitmap(rasterizer, font, screen)`.
-    ///
-    /// # Safety
-    /// `rasterizer` and `font` are live C++ objects.
-    pub unsafe fn font_bitmap_make(rasterizer: *mut c_void, font: *mut c_void, screen: u32) -> *mut c_void {
-        let kind = ee_ref_kind(EeRefKind::GeFontBitmapRust, font_bitmap_free);
-        let b = Box::into_raw(Box::new(CppCounted { kind, count: 1, rust: core::ptr::null_mut() }));
-        (*b).rust = crate::ge::fbobj::ee_ge_fb_new(noop_fb_host, b.cast(), rasterizer, font, screen).cast();
-        b.cast()
-    }
-
     unsafe extern "C" fn texture_free(object: *mut c_void) {
         let b = Box::from_raw(object.cast::<CppCounted>());
         crate::ge::texobj_tex::EeGeTexture::destroy(b.rust.cast());

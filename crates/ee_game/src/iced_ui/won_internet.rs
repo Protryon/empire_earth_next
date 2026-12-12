@@ -15,6 +15,7 @@ mod credits;
 pub mod friends;
 pub mod options;
 mod quick_play;
+mod rooms;
 pub mod users;
 
 mod documents;
@@ -31,6 +32,7 @@ use std::sync::Arc;
 use super::theme::{self, DESIGN};
 use super::toolkit_text::FontCache;
 use super::won::fonts::{LobbyFontId, LobbyFonts};
+use super::won::server_details::{self as info, Choice, Server};
 use super::won::server_list::{self, Column};
 use super::won::skin::{
     self, place_design, place_in_tab_bg, EtchedSeparator, NineSlicePanel, SunkenFrame3D, WonButton, WonCheck,
@@ -137,6 +139,7 @@ pub struct Texts {
     /// `.RoomName`
     pub rooms_title: String,
     pub change_room: String,
+    pub join_room: String,
     pub create_room: String,
     pub create_room_title: String,
     pub room_name: String,
@@ -145,6 +148,7 @@ pub struct Texts {
     /// `ServerListCtrl.ListSummary` ("Games: <s1> (<s2>)"), `.NoFilter`, `.OpenFilter`
     pub list_summary: String,
     pub server_labels: server_list::Labels,
+    pub game_info: info::Labels,
     pub no_filter: String,
     pub open_filter: String,
     /// `ServerListCtrl.IconName`, `.GameName`, `.StartingEpoch`, `.MapType`, `.Players`, `.SkillName`,
@@ -283,11 +287,13 @@ impl Texts {
             default_name: get("LobbyOptions", "DefaultName"),
             rooms_title: get("RoomDialog", "Title"),
             change_room: get("MainInternetTab", "ChangeRoom"),
+            join_room: get("RoomCtrl", "JoinRoom"),
             create_room: get("LobbyGlobal", "CreateRoom"),
             create_room_title: get("CreateRoomDialog", "Title"),
             room_name: get("CreateRoomDialog", "RoomName"),
             password_protect: get("LobbyGlobal", "PasswordProtect"),
             server_labels: server_list::Labels::read(get),
+            game_info: info::Labels::read(get),
             list_summary: get("ServerListCtrl", "ListSummary"),
             no_filter: get("ServerListCtrl", "NoFilter"),
             open_filter: get("ServerListCtrl", "OpenFilter"),
@@ -611,6 +617,7 @@ pub enum WonSubView {
 pub enum LobbyModal {
     #[default]
     None,
+    ChooseRoom,
     CreateRoom,
     AdminAction {
         target_id: u16,
@@ -701,6 +708,7 @@ pub struct WonRoomRow {
 /// One hosted game in the Internet Lobby game list table.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct WonGameRow {
+    pub details: info::Details,
     pub starting_epoch: String,
     pub map_type: String,
     pub id: u32,
@@ -716,7 +724,10 @@ pub struct WonGameRow {
 }
 
 impl WonGameRow {
-    fn ping_label(&self) -> String {
+    fn ping_label(&self, labels: &info::Labels) -> String {
+        if self.details.pinging {
+            return labels.pinging.clone();
+        }
         self.ping_ms.map(|ms| ms.to_string()).unwrap_or_default()
     }
 
@@ -899,6 +910,8 @@ pub fn validate_create_account(form: &CreateAccountForm) -> Result<(), FormError
 
 /// The whisper commands of a `ChatCommandLogic.Whisper` text ("w, whisper, t, tell"): the names, without the `/`.
 pub fn whisper_commands(list: &str) -> impl Iterator<Item = &str> {
+    // ChatCommandParser uses its built-in short name when no aliases are configured.
+    let list = if list.trim_matches(|c: char| c == ',' || c.is_whitespace()).is_empty() { "w" } else { list };
     list.split(',').map(str::trim).filter(|c| !c.is_empty())
 }
 
@@ -909,19 +922,35 @@ pub fn parse_chat_input(raw: &str, whisper: &str) -> Option<ParsedChat> {
     if trimmed.is_empty() {
         return None;
     }
-    let command = trimmed.strip_prefix('/').and_then(|rest| rest.split_once(char::is_whitespace));
-    if let Some((_, rest)) = command.filter(|(name, _)| whisper_commands(whisper).any(|c| c.eq_ignore_ascii_case(name)))
-    {
-        let rest = rest.trim();
-        let mut parts = rest.splitn(2, char::is_whitespace);
-        let target = parts.next()?.trim();
-        let msg = parts.next()?.trim();
-        if target.is_empty() || msg.is_empty() {
-            return None;
-        }
-        return Some(ParsedChat::Whisper { target: target.to_owned(), text: msg.to_owned() });
+    let Some(command) = trimmed.strip_prefix('/') else { return Some(ParsedChat::Room(trimmed.to_owned())) };
+    let (name, rest) = command.split_once(char::is_whitespace).unwrap_or((command, ""));
+    if !whisper_commands(whisper).any(|c| c.eq_ignore_ascii_case(name)) {
+        return Some(ParsedChat::Room(trimmed.to_owned()));
     }
-    Some(ParsedChat::Room(trimmed.to_owned()))
+    // GetToken accepts a quoted player name. Never reinterpret an incomplete
+    // whisper as a broadcast or silently shorten its recipient to one word.
+    let rest = rest.trim_start();
+    let (target, msg) = if let Some(mut rest) = rest.strip_prefix('"') {
+        let mut target = String::new();
+        loop {
+            let (part, tail) = rest.split_once('"')?;
+            target.push_str(part);
+            if let Some(after_quote) = tail.strip_prefix('"') {
+                target.push('"');
+                rest = after_quote;
+            } else {
+                break (target, tail.strip_prefix(char::is_whitespace)?);
+            }
+        }
+    } else {
+        let (target, msg) = rest.split_once(char::is_whitespace)?;
+        (target.to_owned(), msg)
+    };
+    let msg = msg.trim();
+    if target.trim().is_empty() || msg.is_empty() {
+        return None;
+    }
+    Some(ParsedChat::Whisper { target, text: msg.to_owned() })
 }
 
 /// Host abstraction for reading WON Internet state without live sockets or `unsafe`.
@@ -949,6 +978,9 @@ pub trait WonInternetHost {
     fn tou_text(&mut self) -> String;
     fn credits(&mut self) -> Vec<ee_won_lobby::lanview::CreditLine>;
     fn rooms(&mut self) -> Vec<WonRoomRow>;
+    fn current_room(&mut self) -> Option<ee_won_lobby::lanview::RoomId> {
+        None
+    }
     fn games(&mut self) -> Vec<WonGameRow>;
     fn players(&mut self) -> Vec<WonPlayerRow>;
     fn friends(&mut self) -> Vec<InternetFriend> {
@@ -987,6 +1019,7 @@ pub struct WonInternetSnapshot {
     pub tou_text: String,
     pub credits: Vec<ee_won_lobby::lanview::CreditLine>,
     pub rooms: Vec<WonRoomRow>,
+    pub current_room: Option<ee_won_lobby::lanview::RoomId>,
     pub selected_room: Option<usize>,
     pub games: Vec<WonGameRow>,
     pub selected_game: Option<usize>,
@@ -1024,6 +1057,7 @@ impl Default for WonInternetSnapshot {
             tou_text: String::new(),
             credits: Vec::new(),
             rooms: Vec::new(),
+            current_room: None,
             selected_room: None,
             games: Vec::new(),
             selected_game: None,
@@ -1046,7 +1080,8 @@ impl WonInternetSnapshot {
         let rooms = host.rooms();
         let games = host.games();
         let players = host.players();
-        let selected_room = (!rooms.is_empty()).then_some(0);
+        let current_room = if is_logged_in { host.current_room() } else { None };
+        let selected_room = current_room.and_then(|id| rooms.iter().position(|r| r.id == id));
         let selected_game = (!games.is_empty()).then_some(0);
         let selected_player = (!players.is_empty()).then_some(0);
         let host_sub_view = host.active_sub_view();
@@ -1069,6 +1104,7 @@ impl WonInternetSnapshot {
             tou_text: host.tou_text(),
             credits: host.credits(),
             rooms,
+            current_room,
             selected_room,
             games,
             selected_game,
@@ -1158,6 +1194,10 @@ pub enum Message {
     SubmitCreateAccount,
     CancelCreateAccount,
     // Internet Lobby: rooms
+    ChangeRoom,
+    RefreshRooms,
+    PickRoom(ee_won_lobby::lanview::RoomId, String),
+    JoinPickedRoom,
     SelectRoom(usize),
     OpenCreateRoomModal,
     CreateRoomNameChanged(String),
@@ -1169,6 +1209,7 @@ pub enum Message {
     SetGameFilter(GameFilter),
     SelectGame(usize),
     ServerList(server_list::Edit),
+    GameInfo(info::Event),
     JoinSelectedGame,
     HostGame,
     RefreshGames,
@@ -1196,6 +1237,7 @@ pub enum Message {
 /// Actions dispatched from the graphics thread back to the UI thread / `ee_won_lobby`.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum WonInternetAction {
+    Inspect(info::Target, info::Request),
     OpenAccountHelp(AccountHelp),
     RequestHelp(AccountHelp, String),
     ReloadDocuments,
@@ -1213,6 +1255,7 @@ pub enum WonInternetAction {
     AcceptTou,
     DeclineTou,
     CloseCredits,
+    RefreshRooms,
     JoinRoom { room_id: ee_won_lobby::lanview::RoomId, room_name: String },
     CreateRoom { name: String, password: Option<String> },
     JoinGame { game_id: u32, game_name: String },
@@ -1254,6 +1297,7 @@ impl Assets {
 
 /// Interactive state of the WON Internet Root, Login, and Lobby screens on the graphics thread.
 pub struct WonRootScreen {
+    game_menu: info::Menu,
     assets: Assets,
     snapshot: WonInternetSnapshot,
     login_form: LoginForm,
@@ -1385,6 +1429,7 @@ impl WonRootScreen {
     pub fn new(assets: Assets, snapshot: WonInternetSnapshot) -> Self {
         let login_form = LoginForm { username: snapshot.username.clone(), ..LoginForm::default() };
         let mut screen = WonRootScreen {
+            game_menu: Default::default(),
             fonts: FontCache::default(),
             assets,
             reader: documents::Reader::for_session(&snapshot),
@@ -1419,6 +1464,7 @@ impl WonRootScreen {
         self.quick_play_skill = QuickPlaySkill::default();
         self.reader = documents::Reader::for_session(&snapshot);
         self.options = options::Form::for_session(&snapshot);
+        self.game_menu.close();
         self.snapshot = snapshot;
         self.lobby_modal = LobbyModal::None;
         self.apply_routing_prompt();
@@ -1456,10 +1502,19 @@ impl WonRootScreen {
         } else {
             self.quick_play_skill = QuickPlaySkill::default();
         }
+        self.game_menu.retain(|target| {
+            snapshot.is_logged_in
+                && snapshot.username == self.snapshot.username
+                && snapshot.games.iter().any(|g| {
+                    Server::Internet(g.id) == target.server && g.name == target.name && snapshot.game_visible(g)
+                })
+        });
         snapshot.active_tab = self.snapshot.active_tab;
         snapshot.game_filter = self.snapshot.game_filter;
         snapshot.chat_filter = self.snapshot.chat_filter;
-        if !self.snapshot.rooms.is_empty() {
+        if self.snapshot.current_room != snapshot.current_room {
+            snapshot.selected_room = snapshot.current_room_index();
+        } else if !self.snapshot.rooms.is_empty() {
             snapshot.selected_room = self
                 .snapshot
                 .selected_room
@@ -1506,6 +1561,7 @@ impl WonRootScreen {
             return;
         };
         match prompt {
+            InternetPrompt::ChooseRoom => self.open_room_picker(),
             InternetPrompt::CreateRoom => {
                 self.create_room_form = CreateRoomForm::default();
                 self.lobby_modal = LobbyModal::CreateRoom;
@@ -1571,6 +1627,9 @@ impl WonRootScreen {
 
     /// Processes a widget [`Message`], mutating local UI state and returning any [`WonInternetAction`]s.
     pub fn update(&mut self, msg: Message) -> Vec<WonInternetAction> {
+        if !matches!(msg, Message::GameInfo(_)) {
+            self.game_menu.close();
+        }
         match msg {
             Message::Settings(edit) => self.edit_options(edit),
             Message::OpenBrowser(page) => {
@@ -1797,6 +1856,9 @@ impl WonRootScreen {
                 self.snapshot.sub_view = WonSubView::Login;
                 vec![WonInternetAction::SelectRootTab(RootTab::Internet)]
             }
+            Message::ChangeRoom | Message::RefreshRooms | Message::PickRoom(..) | Message::JoinPickedRoom => {
+                self.edit_rooms(msg)
+            }
             Message::SelectRoom(idx) => {
                 let Some(room) = self.snapshot.rooms.get(idx) else { return Vec::new() };
                 self.snapshot.selected_room = Some(idx);
@@ -1846,6 +1908,9 @@ impl WonRootScreen {
                 }
             }
             Message::CancelLobbyModal => {
+                if self.lobby_modal == LobbyModal::ChooseRoom {
+                    self.snapshot.selected_room = self.snapshot.current_room_index();
+                }
                 self.lobby_modal = LobbyModal::None;
                 Vec::new()
             }
@@ -1861,6 +1926,33 @@ impl WonRootScreen {
                     self.snapshot.selected_game = visible.first().map(|(i, _)| *i);
                 }
                 Vec::new()
+            }
+            Message::GameInfo(event) => {
+                if !self.snapshot.is_logged_in
+                    || self.snapshot.sub_view != WonSubView::InternetLobby
+                    || self.active_page().is_some()
+                    || self.quick_play_active()
+                    || self.options_active()
+                    || self.lobby_modal != LobbyModal::None
+                {
+                    return vec![];
+                }
+                let Some((i, game)) = self.snapshot.games.iter().enumerate().find(|(_, g)| {
+                    Server::Internet(g.id) == event.0.server && g.name == event.0.name && self.snapshot.game_visible(g)
+                }) else {
+                    return vec![];
+                };
+                if !self.game_menu.accept(&event, &game.details, game.is_joinable()) {
+                    return vec![];
+                }
+                match event.1 {
+                    Choice::Join => {
+                        self.snapshot.selected_game = Some(i);
+                        self.update(Message::JoinSelectedGame)
+                    }
+                    Choice::Request(request) => vec![WonInternetAction::Inspect(event.0, request)],
+                    _ => vec![],
+                }
             }
             Message::ServerList(edit) => {
                 self.snapshot.server_list.edit(edit);
@@ -1909,7 +2001,11 @@ impl WonRootScreen {
                     if !p.is_local {
                         let command =
                             whisper_commands(&self.snapshot.texts.whisper_commands).next().unwrap_or_default();
-                        self.chat_input = format!("/{command} {} ", p.name);
+                        self.chat_input = if p.name.contains(char::is_whitespace) || p.name.contains('"') {
+                            format!("/{command} \"{}\" ", p.name.replace('"', "\"\""))
+                        } else {
+                            format!("/{command} {} ", p.name)
+                        };
                     }
                 }
                 Vec::new()
@@ -3072,14 +3168,14 @@ impl<'a> WonInternetLobbyView<'a> {
 
         // 3. Middle horizontal splitter bar
         layers.push(place_in_tab_bg(ly.splitter_bar, tab_bg, size, SunkenFrame3D { thickness: 1.0, fill: None }));
-        let active_room = s
-            .snapshot
-            .selected_room
-            .and_then(|i| s.snapshot.rooms.get(i))
-            .map(|r| r.name.as_str())
-            .unwrap_or(s.snapshot.texts.disconnected.as_str());
+        let active_room = s.current_room_label();
+        let change = self.screen.label(&s.snapshot.texts.change_room, LobbyFontId::Bold, sy, Color::WHITE);
         let splitter_row = row![
-            self.screen.label(&s.snapshot.texts.change_room, LobbyFontId::Bold, sy, Color::WHITE),
+            ProbeWrap::new(
+                "won_change_room",
+                s.snapshot.texts.change_room.clone(),
+                iced_widget::mouse_area(change).on_press(Message::ChangeRoom)
+            ),
             Space::new().width(8.0 * sx),
             self.screen.label(active_room, LobbyFontId::Default, sy, Color::WHITE),
             Space::new().width(Length::Fill),
@@ -3136,6 +3232,7 @@ impl<'a> WonInternetLobbyView<'a> {
     ) {
         match &self.screen.lobby_modal {
             LobbyModal::None => {}
+            LobbyModal::ChooseRoom => self.push_room_picker(layers, size, sx, sy),
             LobbyModal::CreateRoom => self.push_create_room_modal(layers, size, sx, sy),
             LobbyModal::AdminAction { target_name, .. } => {
                 self.push_admin_action_modal(layers, size, sx, sy, target_name);
@@ -3185,6 +3282,17 @@ impl<'a> WonInternetLobbyView<'a> {
         let mut rows_col = column![].spacing(2.0 * sy).width(Length::Fill);
         for (vis_idx, (orig_idx, game)) in visible.iter().enumerate() {
             let selected = s.snapshot.selected_game == Some(*orig_idx);
+            let info = info::Row {
+                target: info::Target { server: Server::Internet(game.id), name: game.name.clone() },
+                joinable: game.is_joinable(),
+                details: &game.details,
+                map: &game.map_type,
+                labels: &t.game_info,
+                menu: &s.game_menu,
+                skin: won,
+                scale: [sx, sy],
+                message: Message::GameInfo,
+            };
             let name_lbl = if game.has_password { format!("* {}", game.name) } else { game.name.clone() };
             // Match the LAN browser's narrow Skill column with the lobby's own 16px icons.
             let skill: Element<'a, Message, R> = match game.skill_level {
@@ -3196,7 +3304,22 @@ impl<'a> WonInternetLobbyView<'a> {
                 _ => Space::new().into(),
             };
             let r = row![
-                Space::new().width(Length::Fixed(lan.col_icon_w * sx)),
+                info.toggle(
+                    container(
+                        image(if game.details.show {
+                            won.game_open_icon.clone()
+                        } else {
+                            won.game_closed_icon.clone()
+                        })
+                        .width(16. * sx)
+                        .height(16. * sy)
+                        .content_fit(iced_core::ContentFit::Contain)
+                    )
+                    .width(Length::Fixed(lan.col_icon_w * sx))
+                    .align_x(alignment::Horizontal::Center)
+                    .into(),
+                    vis_idx == 0
+                ),
                 container(skill).align_x(alignment::Horizontal::Center).width(Length::Fixed(lan.col_skill_w * sx)),
                 container(self.screen.label(
                     &name_lbl,
@@ -3215,7 +3338,7 @@ impl<'a> WonInternetLobbyView<'a> {
                 container(self.screen.label(&game.players_label(), LobbyFontId::Default, sy, Color::WHITE))
                     .width(Length::Fixed(lan.col_players_w * sx))
                     .clip(true),
-                container(self.screen.label(&game.ping_label(), LobbyFontId::Default, sy, MUTED_TEXT))
+                container(self.screen.label(&game.ping_label(&t.game_info), LobbyFontId::Default, sy, MUTED_TEXT))
                     .width(Length::Fixed(lan.col_ping_w * sx))
                     .clip(true),
             ]
@@ -3232,7 +3355,7 @@ impl<'a> WonInternetLobbyView<'a> {
             } else {
                 btn
             };
-            rows_col = rows_col.push(item);
+            rows_col = rows_col.push(info.wrap(vis_idx == 0, item));
         }
         layers.push(place_in_tab_bg(
             [11.0, 156.0, 1013.0, 328.0],
@@ -3296,15 +3419,20 @@ impl<'a> WonInternetLobbyView<'a> {
             .option_button(t.change_room.as_str(), sx, sy)
             .translucent(true)
             .single_line(true)
-            .on_press(Message::OpenCreateRoomModal)
+            .on_press(Message::ChangeRoom)
             .into();
-        layers.push(place_in_tab_bg([14.0, 388.0, 138.0, 403.0], tab_bg, size, change_room_btn));
+        layers.push(place_in_tab_bg(
+            [14.0, 388.0, 138.0, 403.0],
+            tab_bg,
+            size,
+            ProbeWrap::new("won_change_room", t.change_room.clone(), change_room_btn),
+        ));
         layers.push(place_in_tab_bg(
             [144.0, 387.0, 975.0, 403.0],
             tab_bg,
             size,
             // the room label (RoomLabelCtrl.cfg: BoldFont)
-            s.lobby_text(&t.disconnected, LobbyFontId::Bold, sy, Color::WHITE),
+            s.lobby_text(s.current_room_label(), LobbyFontId::Bold, sy, Color::WHITE),
         ));
         let arrow_box = |glyph: &'static str| -> Element<'a, Message, R> {
             container(self.screen.label(glyph, LobbyFontId::Bold, sy, Color::from_rgb8(200, 200, 200)))
@@ -3651,6 +3779,17 @@ impl<'a> WonInternetLobbyView<'a> {
         let mut rows_col = column![].spacing(2.0 * sy).width(Length::Fill);
         for (vis_idx, (orig_idx, game)) in visible.into_iter().enumerate() {
             let selected = s.snapshot.selected_game == Some(orig_idx);
+            let info = info::Row {
+                target: info::Target { server: Server::Internet(game.id), name: game.name.clone() },
+                joinable: game.is_joinable(),
+                details: &game.details,
+                map: &game.map_type,
+                labels: &t.game_info,
+                menu: &s.game_menu,
+                skin: won,
+                scale: [sx, sy],
+                message: Message::GameInfo,
+            };
             let name_lbl = if game.has_password { format!("* {}", game.name) } else { game.name.clone() };
             let r = row![
                 container(self.screen.label(
@@ -3677,7 +3816,7 @@ impl<'a> WonInternetLobbyView<'a> {
                 ))
                 .width(Length::FillPortion(3))
                 .clip(true),
-                container(self.screen.label(&game.ping_label(), LobbyFontId::Default, sy, MUTED_TEXT))
+                container(self.screen.label(&game.ping_label(&t.game_info), LobbyFontId::Default, sy, MUTED_TEXT))
                     .width(Length::FillPortion(1))
                     .clip(true),
             ]
@@ -3695,7 +3834,7 @@ impl<'a> WonInternetLobbyView<'a> {
             } else {
                 btn
             };
-            rows_col = rows_col.push(item);
+            rows_col = rows_col.push(info.wrap(vis_idx == 0, item));
         }
 
         let can_join =

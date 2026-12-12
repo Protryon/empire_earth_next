@@ -10,7 +10,6 @@ use core::ffi::c_void;
 
 use ee_base::fs::cppfile::{ee_fs_file_close, ee_fs_file_open, ee_fs_file_read, ee_fs_read_ulong};
 use ee_base::fs::spec::EeFsSpec;
-use ee_render::dx7::rastobj::EeDx7Rasterizer;
 use ee_render::ge::bmpobj::{
     ee_ge_bmp_getf, ee_ge_bmp_quad, ee_ge_bmp_set_texture, ee_ge_bmp_set_values, ee_ge_bmp_stretch, ee_ge_bmp_texture,
     EeGeBitmap, EeGeBmpFloat, EeGeBmpQuadCall,
@@ -353,14 +352,6 @@ ops! {
     form_ctl_entity_type => |o, a, b, c, d, f| *(a as *const u32) as isize;
     /// `theForm->GetManager()->GetStringTable()->GetString(b, *(UWideString*)a)` (o the control).
     ctl_help_string => |o, a, b, c, d, f| { super::own::mgr_string(0, b as u32 as u32, a as usize); 0 };
-    /// `ctl->GetRasterizer()->Draw(ctl->CopiedBgRhombus(), ctl->GetScreenIndex())`.
-    ctl_draw_copied_bg => |o, a, b, c, d, f| {
-        let m = ctl_mgr(o as usize);
-        let dx7 = *((mgr_call(m, M::Rasterizer) as *const *mut EeDx7Rasterizer).add(1));
-        let rhombus = direct::with_fields(o, |r: &mut EeUiControlFields| r.mCopiedBgRhombus as usize).unwrap_or(0);
-        ee_render::dx7::draw_ffi::ee_dx7r_draw_rhombus(dx7, screen(m), rhombus as _);
-        0
-    };
     /// `PlatTextInputCancel(e->GetRasterizer()->GetWindow(e->GetScreenIndex())->GetOSRepresentation())`.
     edit_text_input_cancel => |o, a, b, c, d, f| {
         let window = (*rast_screen(ctl_mgr(o as usize))).window as usize;
@@ -806,12 +797,6 @@ ops! {
         let form = direct::with_fields(o, |r| r.mForm).unwrap_or(core::ptr::null_mut());
         let mut rect = [f[0], f[1], f[2], f[3]];
         direct::form_call_f(form, F::DrawClippedText, direct::list_text(o, 1) as isize, o as isize, &mut rect)
-    };
-    /// `new GEFontBitmap(TM->GetRasterizer(), (GEFont*)a, TM->GetScreen())`.
-    tbl_font_bitmap_new => |o, a, b, c, d, f| {
-        let rast = mgr_call(d as usize, M::Rasterizer) as *mut c_void;
-        ee_render::ge::cppobj::made::font_bitmap_make(rast, a as *mut c_void, screen(d as usize));
-        0
     };
     /// `new GEFont(*(const UString*)a, d, b, c)` + `Reference()`.
     font_create_ref => |o, a, b, c, d, f| {

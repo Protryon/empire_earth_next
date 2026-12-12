@@ -1,7 +1,4 @@
-//! `EEUIShell.cpp`'s factory and draw bodies in Rust over one-statement shims (UI lane round 12): the selected-units
-//! icon bar's and the chat line's controls as the user-defined control factory makes them (the shells' slots: the
-//! icon bitmap, the frame, the button sounds; the line's four texts), and the tech list's blue bars
-//! (`EESEUITechListBox::DrawPolygons`' `DrawBars`).
+//! The icon bar and chat line factories.
 
 use crate::screens::game_cpp::{Cpp, EeScreensShimF32Out};
 use crate::screens::main_form::{EE_SCREENS_MF_SOUND_BUTTON1, EE_SCREENS_MF_SOUND_BUTTON2};
@@ -54,25 +51,6 @@ pub(crate) fn chat_line<C: Cpp + ?Sized>(c: &mut C, table: usize, form: usize) -
     line
 }
 
-/// `EEUIShellList::DrawBars(lines)`: a blue bar across the list's text at each line -> the last draw's result.
-pub(crate) fn draw_bars<C: Cpp + ?Sized>(c: &mut C, list: usize, lines: &[u32]) -> i64 {
-    let rhombus = c.bars_rhombus_new();
-    c.bars_rhombus_color(rhombus, 0.0, 0.0, 1.0);
-    let mut r = [0.0f32; 4]; // bottom, left, right, top (UIObjHost::PutRect's)
-    c.bars_copy_text_rect(list, EeScreensShimF32Out(r.as_mut_ptr()));
-    let (left, right, first) = (r[1], r[2], r[3]);
-    let mut result = 0;
-    for &line in lines {
-        let height = c.bars_line_height(list) as u32;
-        let top = first + line.wrapping_mul(height) as f32;
-        let height = c.bars_line_height(list) as u32;
-        c.bars_rhombus_rect(rhombus, left, top, right, top + height as f32);
-        result = c.bars_draw(list, rhombus);
-    }
-    c.bars_rhombus_free(rhombus);
-    result
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -102,18 +80,5 @@ mod tests {
         let calls = fake.calls();
         assert!(calls.contains("sf_bold_font(5)\nsf_text_new(6)\nsf_table_setup_text(1, 40)\nsf_text_at_top_left(40, 10)\nsf_slot_set(10, 0, 40)"));
         assert!(calls.contains("sf_text_new(5)\nsf_table_setup_text(1, 43)\nsf_slot_set(10, 3, 43)\nsf_slots(10)\nsf_shell_op(10, 132, 99, 0, out)"));
-    }
-
-    #[test]
-    fn the_bars_follow_the_lines() {
-        let mut fake = Fake::default();
-        fake.answer("bars_rhombus_new", &[50])
-            .answer("bars_line_height", &[12, 12, 12, 12])
-            .answer("bars_draw", &[0, 3]);
-        assert_eq!(draw_bars(&mut fake, 1, &[0, 2]), 3);
-        assert!(fake.calls().contains("bars_rhombus_rect(50, 0.0, 24.0, 0.0, 36.0)"));
-        let mut fake = Fake::default();
-        assert_eq!(draw_bars(&mut fake, 1, &[]), 0);
-        assert!(fake.calls().ends_with("bars_rhombus_free(0)"));
     }
 }

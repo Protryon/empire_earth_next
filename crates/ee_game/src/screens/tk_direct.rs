@@ -470,12 +470,6 @@ pub(crate) fn mb_texture_rectangle(b: usize, right: f32, bottom: f32) {
     // SAFETY: the live background's record
     unsafe { (*bg(b)).mTextureRectangle = ee_ui::rect::UiRect { left: 0.0, top: 0.0, right, bottom } };
 }
-/// The generic background's `GetBitmap()` (its toolkit record's).
-pub(crate) fn gb_bitmap(b: usize) -> usize {
-    // SAFETY: the live background's record (its first base's)
-    unsafe { (*bg(b)).mBitmap as usize }
-}
-
 // ---- the platform: the C runtime's locale, the FPU, the game window, the mixer's mute, the IME; the mouse's lock
 
 /// The C runtime's `LC_ALL`, `LC_CTYPE`, `LC_NUMERIC`.
@@ -600,65 +594,6 @@ pub(crate) fn ime_composition(t: EeScreensShimText, attributes: EeScreensShimTex
     }
 }
 
-// ---- the tech lists' bars (a GERhombus, Rust-made: its C++ object was its Rust primitive's pointer alone), the mini
-// map's lines
-
-use ee_render::ge::prim::EeGePrim;
-
-fn rhombus(r: usize) -> *mut EeGePrim {
-    // SAFETY: a rhombus of bars_rhombus_new (its one word)
-    unsafe { *(r as *const *mut EeGePrim) }
-}
-/// `new GERhombus`.
-pub(crate) fn bars_rhombus_new() -> usize {
-    // SAFETY: the game's vertex host; the box is the rhombus until bars_rhombus_free
-    let p = unsafe {
-        ee_render::ge::game_hosts::ee_ge_game_prim_new(
-            core::ptr::null_mut(),
-            ee_render::ge::prim::EeGePrimKind::Rhombus,
-        )
-    };
-    Box::into_raw(Box::new(p)) as usize
-}
-/// `delete rhombus`.
-pub(crate) fn bars_rhombus_free(r: usize) {
-    // SAFETY: a rhombus of bars_rhombus_new, not used again
-    unsafe { ee_render::ge::prim::ee_ge_prim_destroy(*Box::from_raw(r as *mut *mut EeGePrim)) };
-}
-/// `SetColor(GEColor(red, green, blue))`: the four vertices'.
-pub(crate) fn bars_rhombus_color(r: usize, red: f32, green: f32, blue: f32) {
-    let c = [red, green, blue];
-    let p = &c as *const [f32; 3] as *const c_void;
-    // SAFETY: a live rhombus; four colours
-    unsafe {
-        ee_render::ge::prim::ee_ge_prim_vertices4(
-            rhombus(r),
-            ee_render::ge::bmpobj::EeGeBmpOp::VertexSetColor,
-            p,
-            p,
-            p,
-            p,
-        )
-    };
-}
-pub(crate) fn bars_rhombus_rect(r: usize, left: f32, top: f32, right: f32, bottom: f32) {
-    let g = ee_base::math::types::GeRectangle { left, top, right, bottom };
-    // SAFETY: a live rhombus; the rectangle for the call
-    unsafe { ee_render::ge::prim::ee_ge_prim_place(rhombus(r), &g, 0.0) };
-}
-/// `control->GetRasterizer()->Draw(rhombus, control->GetScreenIndex())`.
-pub(crate) fn bars_draw(control: usize, r: usize) -> i64 {
-    let rasterizer = crate::screens::obj_direct::sh_rasterizer(control);
-    let screen = crate::screens::obj_direct::sh_screen_index(control);
-    // SAFETY: the control's live rasterizer; a live rhombus (its C++ object's layout)
-    unsafe {
-        ee_render::dx7::draw_ffi::ee_dx7r_draw_rhombus(
-            crate::rts::ge_direct::dx7r(rasterizer),
-            screen,
-            r as *mut c_void,
-        ) as i64
-    }
-}
 /// The mini map's line `line` drawn (`GetRasterizer()->Draw(mLines[line], 1, gScreenIndex)`).
 pub(crate) fn mm_draw_line(map: usize, line: u32) -> i64 {
     let l = with_rec!(map, MiniMap, crate::screens::hud_fields::EeScreensMiniMapFields, |r| r.mLines[line as usize]);
@@ -742,12 +677,6 @@ pub(crate) fn dlg_font16_height() -> f32 {
     // SAFETY: the live font
     unsafe { ee_render::ge::smallobj::ee_ge_font_value(f, ee_render::ge::smallobj::EeGeFontValue::Height) as f32 }
 }
-/// The font has its font bitmap.
-pub(crate) fn sba_font_has_bitmap(f: usize) -> bool {
-    // SAFETY: the live font
-    !unsafe { ee_render::ge::smallobj::ee_ge_font_bitmap(font(f)) }.is_null()
-}
-
 // ---- the main game form's (its call record's form), the upgrade and status buttons' and the main group's toolkit
 // calls
 

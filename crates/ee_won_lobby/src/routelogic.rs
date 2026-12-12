@@ -3748,9 +3748,18 @@ impl EeWonRouteLogic {
         }
         self.h(Op::BroadcastLobby, &[100053]);
     }
-    // The server picker now lives in the Internet sidebar. Keep the historical
-    // callback boundary for reentrant C++ traces, which inject unrelated events here.
+    /// An explicit refresh from an open room picker must not reopen it if the
+    /// user cancels before the directory answers.
+    pub(crate) fn refresh_rooms(&self) {
+        if self.pending.get() == 0 {
+            self.refresh_server_list(|_| {});
+        }
+    }
+
     fn room_list_ready(&self) {
+        if self.model {
+            self.set_prompt(Some(crate::lanview::InternetPrompt::ChooseRoom));
+        }
         #[cfg(test)]
         if !self.model {
             self.dialog_do(6);

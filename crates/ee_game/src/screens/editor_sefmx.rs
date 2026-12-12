@@ -17,10 +17,6 @@ use crate::screens::editor_calls as calls;
 use crate::screens::editor_form::*;
 
 // ---- the statements
-/// `gRasterizer->GetTextureManager(form->GetManager()->GetScreen())->LoadTexture("textures\\SE Buttons", the
-/// screen's description)` -> the texture; p0's `Reference()`.
-pub const EE_SCREENS_SEFMX_BUTTON_TEXTURE: u32 = 0;
-pub const EE_SCREENS_SEFMX_TEXTURE_REFERENCE: u32 = 1;
 /// `new EEAScroll`, `new TMPoll(500, 0, false)`, p0's `Start()`.
 pub const EE_SCREENS_SEFMX_NEW_SCROLL: u32 = 2;
 pub const EE_SCREENS_SEFMX_NEW_POLL: u32 = 3;
@@ -81,8 +77,7 @@ pub const EE_SCREENS_SEFMX_FORM_ADD_HOT_KEY_KEYS: u32 = 82;
 /// `EECreateGrabScroll(1)`, `EEReleaseGrabScroll(1)`.
 pub const EE_SCREENS_SEFMX_GRAB_SCROLL: u32 = 83;
 pub const EE_SCREENS_SEFMX_RELEASE_GRAB_SCROLL: u32 = 84;
-/// p0's `Dereference()` as a texture, an action, the edge scroll.
-pub const EE_SCREENS_SEFMX_DEREF_TEXTURE: u32 = 87;
+/// Release an action or the edge scroll.
 pub const EE_SCREENS_SEFMX_DEREF_ACTION: u32 = 88;
 pub const EE_SCREENS_SEFMX_DEREF_SCROLL: u32 = 89;
 /// `delete` p0 as a control, a tab group (`ee_screens_segr_free`'s unit tab parts deleted), the poll or the full background.
@@ -361,13 +356,10 @@ pub unsafe fn compose(x: &mut Sefmx, op: u32, p: [usize; 3], i: &mut [i32; 4], f
     let none = [0.0f32; 4];
     match op {
         EE_SCREENS_SEFM_OP_BASICS => unsafe {
-            let t = mk(x, EE_SCREENS_SEFMX_BUTTON_TEXTURE, [0, form, 0], [0; 4], none);
-            on(x, EE_SCREENS_SEFMX_TEXTURE_REFERENCE, t, form);
-            put(out, 0, t);
-            put(out, 1, mk(x, EE_SCREENS_SEFMX_NEW_SCROLL, [0; 3], [0; 4], none));
+            put(out, 0, mk(x, EE_SCREENS_SEFMX_NEW_SCROLL, [0; 3], [0; 4], none));
             let poll = mk(x, EE_SCREENS_SEFMX_NEW_POLL, [0; 3], [0; 4], none);
             on(x, EE_SCREENS_SEFMX_POLL_START, poll, form);
-            put(out, 2, poll);
+            put(out, 1, poll);
             let mut screen = 0;
             let count = st(x, EE_SCREENS_SEFMX_SCREEN_COUNT, [0; 3], [0; 4], none) as u32;
             for k in 0..count {
@@ -383,8 +375,8 @@ pub unsafe fn compose(x: &mut Sefmx, op: u32, p: [usize; 3], i: &mut [i32; 4], f
             let panel = mk(x, EE_SCREENS_SEFMX_NEW_BITMAP, [0; 3], [0; 4], none);
             let index = st(x, EE_SCREENS_SEFMX_SCREEN_INDEX, [0; 3], [0; 4], none);
             st(x, EE_SCREENS_SEFMX_BITMAP_TEXTURE, [panel, form, t], [index, 0, 0, 0], none);
-            put(out, 3, panel);
-            put(out, 4, mk(x, EE_SCREENS_SEFMX_NEW_FULL_BACKGROUND, [0, form, 0], [0; 4], none));
+            put(out, 2, panel);
+            put(out, 3, mk(x, EE_SCREENS_SEFMX_NEW_FULL_BACKGROUND, [0, form, 0], [0; 4], none));
             0
         },
         EE_SCREENS_SEFM_OP_TAB_GROUP => unsafe {
@@ -447,9 +439,8 @@ pub unsafe fn compose(x: &mut Sefmx, op: u32, p: [usize; 3], i: &mut [i32; 4], f
         },
         EE_SCREENS_SEFM_OP_RELEASE_GRAB_SCROLL => on(x, EE_SCREENS_SEFMX_RELEASE_GRAB_SCROLL, 0, 0),
         EE_SCREENS_SEFM_OP_DEREFERENCE => {
-            const KINDS: [u32; 5] = [
+            const KINDS: [u32; 4] = [
                 EE_SCREENS_SEFMX_EVENT_RELEASE,
-                EE_SCREENS_SEFMX_DEREF_TEXTURE,
                 EE_SCREENS_SEFMX_BITMAP_RELEASE,
                 EE_SCREENS_SEFMX_DEREF_ACTION,
                 EE_SCREENS_SEFMX_DEREF_SCROLL,

@@ -151,11 +151,6 @@ pub(crate) fn form_add_hot_key(form: usize, key: usize) {
     direct::form_call(ui(form), EeUiFormCall::AddHotKey, key as isize, 0);
 }
 
-/// `form->GetManager()->GetScreen()`.
-pub(crate) fn form_screen(form: usize) -> u32 {
-    direct::manager_call(direct::manager_of(ui(form)), EeUiManagerCall::Screen, 0, 0, 0) as u32
-}
-
 /// `form->GetRectangle().Contains(form->GetMouseLocation())` (edges included).
 pub(crate) fn sc_ch_mouse_inside(form: usize) -> bool {
     let r = direct::form_call(ui(form), EeUiFormCall::Rectangle, 0, 0) as *const ee_ui::rect::UiRect;

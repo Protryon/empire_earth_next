@@ -13,7 +13,6 @@
 
 use ee_ui::direct::{self, Cpp};
 use ee_ui::formobj::EeUiFormCall as F;
-use ee_ui::managerobj::EeUiManagerCall as M;
 
 fn ui(p: usize) -> Cpp {
     core::ptr::with_exposed_provenance_mut(p)
@@ -22,10 +21,6 @@ fn ui(p: usize) -> Cpp {
 /// The game's manager (`gUIManager`).
 fn manager() -> Cpp {
     direct::manager_of(core::ptr::null_mut())
-}
-
-fn mgr(m: Cpp, call: M, a: isize) -> isize {
-    direct::manager_call(m, call, a, 0, 0)
 }
 
 /// `gUIManager->GetFormByID(id)`.
@@ -58,14 +53,6 @@ fn form_mouse(form: Cpp) -> (f32, f32) {
 
 // ---- the generic background's (ee_screens backgrounds_calls.rs)
 
-/// `GetForm()->GetManager()->GetRasterizer()`.
-pub(crate) fn gb_rasterizer(bg: usize) -> usize {
-    mgr(direct::manager_of(bg_form(bg)), M::Rasterizer, 0) as usize
-}
-/// `GetForm()->GetManager()->GetScreen()`.
-pub(crate) fn gb_screen(bg: usize) -> u32 {
-    mgr(direct::manager_of(bg_form(bg)), M::Screen, 0) as u32 as u32
-}
 /// `(float)GetForm()->GetDesignedWidth()`.
 pub(crate) fn gb_designed_width(bg: usize) -> f32 {
     direct::form_call(bg_form(bg), F::DesignedWidth, 0, 0) as u32 as f32
@@ -212,9 +199,6 @@ pub(crate) fn gb_set_scale_x(bg: usize, scale: f32) {
 pub(crate) fn gb_set_scale_y(bg: usize, scale: f32) {
     with_rec!(bg, Background, BgF, |r| r.mScaleY = scale)
 }
-pub(crate) fn gb_opacity(bg: usize) -> f32 {
-    with_rec!(bg, Background, BgF, |r| r.mOpacity)
-}
 
 pub(crate) fn pt_level(p: usize) -> u64 {
     with_rec!(p, Portrait, PtF, |r| r.mLevel as u64)
@@ -290,27 +274,16 @@ pub(crate) fn hud_portrait_icon_id(ctl: Cpp) -> Option<i32> {
 }
 
 /// Reads the live training/research (`mShowFirstBar`) and improvement (`mShowSecondBar`) progress fractions
-/// (`0.0..=1.0`) from an `EEUICPortrait` control and its `hud_draw` bar shapes.
+/// (`0.0..=1.0`) from the latest widths stored on the portrait.
 pub(crate) fn hud_portrait_progress(ctl: Cpp, width: f32) -> (Option<f32>, Option<f32>) {
-    let (show_first, show_second) = with_rec_ptr!(ctl, Portrait, PtF, |r| (r.mShowFirstBar, r.mShowSecondBar));
-    if !show_first && !show_second {
-        return (None, None);
-    }
-    let width = width.max(1.0);
-    crate::screens::hud_draw::with(ctl, |draws| {
-        let frac = |idx: usize| -> f32 {
-            draws
-                .shapes
-                .get(idx)
-                .map(|s| {
-                    let r = s.rectangle();
-                    ((r.right - r.left) / width).clamp(0.0, 1.0)
-                })
-                .unwrap_or(0.0)
-        };
-        (show_first.then(|| frac(0)), show_second.then(|| frac(1)))
+    with_rec_ptr!(ctl, Portrait, PtF, |r| {
+        let fraction = |w: f32| (w / width.max(1.0)).clamp(0.0, 1.0);
+        (r.mShowFirstBar.then(|| fraction(r.mBarWidths[0])), r.mShowSecondBar.then(|| fraction(r.mBarWidths[1])))
     })
-    .unwrap_or((show_first.then_some(0.0), show_second.then_some(0.0)))
+}
+
+pub(crate) fn pt_bar_width(p: usize, bar: usize, width: f32) {
+    with_rec!(p, Portrait, PtF, |r| r.mBarWidths[bar] = width);
 }
 
 /// ShowCommands can expose the new selection before CopyData has refreshed the icon and dither.
@@ -333,24 +306,6 @@ pub(crate) fn hud_status_button_state(ctl: Cpp) -> HudStatusButtonState {
         None
     };
     HudStatusButtonState { hud_slot, icon_id, draw_icon, available, show_count, count }
-}
-
-/// Reads an editor diplomacy shell button's current stance (`EE_SCREENS_SKOP_DIPLOMACY_STATE`).
-#[cfg(not(test))]
-pub(crate) fn editor_diplomacy_state(ctl: Cpp) -> i64 {
-    if ctl.is_null() {
-        return 0;
-    }
-    // SAFETY: `ctl` is a live scenario-editor diplomacy `UIControl*`
-    unsafe {
-        crate::screens::shells_ffi::ee_screens_shell_op_at(
-            ctl,
-            crate::screens::shells_seditor::EE_SCREENS_SKOP_DIPLOMACY_STATE,
-            0,
-            0,
-            core::ptr::null_mut(),
-        )
-    }
 }
 
 /// Reads an editor player-color shell button's current color index (`EE_SCREENS_SKOP_COLOR`).
@@ -1444,12 +1399,8 @@ pub(crate) fn gb_set_color(bg: usize, color: usize) {
     let c = unsafe { *ui(color).cast::<[f32; 3]>() };
     with_rec!(bg, Background, BgF, |r| r.mColor = c)
 }
-/// `&mColor`.
-pub(crate) fn gb_color(bg: usize) -> usize {
-    with_rec!(bg, Background, BgF, |r| r.mColor.as_mut_ptr() as usize)
-}
 
-// ---- the status box's icons (hud_fields.rs' `ee_screens_icon_bitmap`), the portrait's draw setup (hud_draw.rs),
+// ---- the status box's icons (hud_fields.rs' `ee_screens_icon_bitmap`),
 // the cursor's target's targetability (ee_sim's): Rust's own functions, called directly (LLE/UI round 4, fork D)
 
 use crate::screens::hud_fields::ee_screens_icon_bitmap;
@@ -1474,13 +1425,6 @@ pub(crate) fn sb_bitmap(icon: i64) -> usize {
 pub(crate) fn sb_bitmap_clear(icon: i64) {
     // SAFETY: as above
     unsafe { (*ee_screens_icon_bitmap(icon)).mBitmap = core::ptr::null_mut() }
-}
-/// `ee_screens_portrait_draw_init(p, p->mPortrait, rect)`.
-#[cfg(not(test))]
-pub(crate) fn pt_draw_init(p: usize, rect: crate::screens::game_cpp::EeScreensShimF32Out) {
-    let bitmap = with_rec!(p, Portrait, PtF, |r| r.mPortrait);
-    // SAFETY: the shim's contract: a live portrait, its bitmap, the rectangle's four floats
-    unsafe { crate::screens::hud_draw::ee_screens_portrait_draw_init(ui(p), bitmap, rect.0) }
 }
 /// `ee_units_uu_targetable(0, CR(ctx)->mTarget->mUnitClass, 0)` (false without a target).
 pub(crate) fn cur_t_targetable(ctx: usize) -> bool {

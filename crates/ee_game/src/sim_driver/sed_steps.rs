@@ -962,7 +962,8 @@ pub fn step(w: &[String]) -> Step {
         }),
         "controls" => Box::new(|out: &mut Vec<String>| {
             // controls ID...: editor controls' display modes (and a label's first line)
-            let headings = x::editor_snapshot().player_headings;
+            let editor = x::editor_snapshot();
+            let headings = editor.player_headings;
             for word in &w[1..] {
                 use crate::screens::editor_form::{
                     HELP_ID, HELP_INDEX, MINIMAP_ID, MINIMAP_INDEX, STATUS_ID, STATUS_INDEX,
@@ -976,6 +977,23 @@ pub fn step(w: &[String]) -> Step {
                 }
                 if x::player_selector(word) {
                     out.push(format!("  {word} mode={}", u8::from(x::editor_snapshot().player_selector.visible)));
+                    continue;
+                }
+                let label_id = match word.strip_prefix('%') {
+                    Some(slot) => editor.diplomacy.label_at(strtoul_0(slot)),
+                    None => Some(strtoul_0(word)),
+                };
+                if let Some((label, shown, _)) =
+                    label_id.and_then(|id| editor.diplomacy.label(id, editor.player_counts.count()))
+                {
+                    out.push(format!("  {word} mode={} '{label}'", u8::from(shown)));
+                    continue;
+                }
+                if let Some(control) = x::diplomacy_control(word) {
+                    let count = x::editor_snapshot().player_counts.count();
+                    let shown = crate::screens::editor_players::DiplomacyGrid::position(control)
+                        .is_some_and(|(_, col)| col <= count);
+                    out.push(format!("  {word} mode={}", u8::from(shown)));
                     continue;
                 }
                 if x::tech_arrow(word).is_some()
@@ -1218,6 +1236,9 @@ pub fn step(w: &[String]) -> Step {
         "buttonup" => Box::new(|_: &mut Vec<String>| {
             if let Some(filter) = x::tech_filter(w1) {
                 return x::select_tech_filter(filter);
+            }
+            if let Some(control) = x::diplomacy_control(w1) {
+                return x::toggle_diplomacy(control);
             }
             if let Some(arrow) = x::tech_arrow(w1) {
                 // The script sends only ButtonUp. Single transfers start on ButtonDown.

@@ -1,9 +1,7 @@
 //! The game's two background classes' C++ bodies in Rust over one-statement C++ shims (UI lane round 8; the shims
-//! are `ee_screenscpp_gb_*` and `_mb_*` in `User Interface Thread/EEUIBGenericBackground.cpp`): the framed
-//! background's constructor body, its frame host (`frame.rs`' fill and pieces) and `Open`; the campaign map
+//! are `ee_screenscpp_gb_*` and `_mb_*` in `User Interface Thread/EEUIBGenericBackground.cpp`): the framed background's constructor and `Open`; the campaign map
 //! background's `LoadBackground` (the image cut into 256 x 256 textures). `bg` is the background.
 
-use crate::screens::frame::{EeScreensFramePiece, EE_SCREENS_FRAME_KEEP};
 use crate::screens::game_cpp::Cpp;
 
 /// The framed background's constructor body (`color` its `GEColor*`).
@@ -13,52 +11,6 @@ pub(crate) fn construct(c: &mut impl Cpp, bg: usize, opacity: f32, flags: u32, c
     c.gb_set_color(bg, color);
     c.gb_set_scale_x(bg, sx);
     c.gb_set_scale_y(bg, sy);
-}
-
-/// The frame host's fill: the tinted panel over `inner` (left, top, right, bottom); the draw's result.
-pub(crate) fn fill(c: &mut impl Cpp, bg: usize, inner: [f32; 4]) -> i32 {
-    let (rasterizer, screen) = (c.gb_rasterizer(bg), c.gb_screen(bg));
-    let rect = ee_base::math::types::GeRectangle { left: inner[0], top: inner[1], right: inner[2], bottom: inner[3] };
-    let (color, opacity) = (c.gb_color(bg), c.gb_opacity(bg));
-    #[cfg(not(test))]
-    {
-        // SAFETY: the background's live rasterizer and colour (three f32s)
-        unsafe {
-            ee_render::ge::list2d::ee_ge_draw2d_fill(
-                rasterizer as *mut _,
-                screen as _,
-                &rect,
-                color as *const f32,
-                opacity,
-            )
-        }
-    }
-    #[cfg(test)]
-    {
-        let _ = (rasterizer, screen, rect, color, opacity);
-        0
-    }
-}
-
-/// The frame host's piece: the bitmap stretched from the piece's rectangle onto its visible part with the cell,
-/// its texture coordinates reordered (the scales swapped after a quarter turn), placed and drawn.
-pub(crate) fn piece(c: &mut impl Cpp, bg: usize, p: &EeScreensFramePiece) {
-    let bitmap = c.gb_bitmap(bg);
-    let screen = c.gb_screen(bg);
-    let (t, d) = (p.texture, p.destination);
-    c.gb_stretch(bitmap, t[0], t[1], t[2], t[3], d[0], d[1], d[2], d[3], p.cell, screen);
-    for (i, &order) in p.orders.iter().enumerate() {
-        if order == EE_SCREENS_FRAME_KEEP {
-            continue;
-        }
-        c.gb_coordinates_load(bitmap);
-        c.gb_coordinates_set(bitmap, order & 3, order >> 2 & 3, order >> 4 & 3, order >> 6 & 3);
-        if i == 0 && p.swap_scale {
-            c.gb_swap_scale(bitmap);
-        }
-    }
-    c.gb_bitmap_at(bitmap, p.location[0], p.location[1]);
-    c.gb_draw(bg, bitmap, screen);
 }
 
 /// `EEUIBGenericBackground::Open`: the base's open, the frame scaled to the window against the form's designed size.
@@ -161,7 +113,6 @@ fn cut_cells(c: &mut impl Cpp, bg: usize, screen: usize) -> i64 {
 
 #[cfg(not(test))]
 pub(crate) mod ffi {
-    use crate::screens::frame::EeScreensFramePiece;
     use crate::screens::game_cpp::Ffi;
 
     /// `EEUIBGenericBackground`'s constructor's body (`color` the `GEColor*`).
@@ -176,17 +127,7 @@ pub(crate) mod ffi {
     pub fn ee_screens_mb_load(bg: usize) -> i64 {
         super::load_map(&mut Ffi, bg)
     }
-    /// The frame host's fill (frame_ffi.rs).
-    pub(crate) fn fill(bg: usize, inner: [f32; 4]) -> i32 {
-        super::fill(&mut Ffi, bg, inner)
-    }
-    /// The frame host's piece (frame_ffi.rs).
-    pub(crate) fn piece(bg: usize, p: &EeScreensFramePiece) {
-        super::piece(&mut Ffi, bg, p)
-    }
 }
-#[cfg(not(test))]
-pub(crate) use ffi::{fill as frame_fill, piece as frame_piece};
 
 #[cfg(test)]
 #[path = "backgrounds_calls_tests.rs"]

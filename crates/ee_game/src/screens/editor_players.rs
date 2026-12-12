@@ -20,8 +20,6 @@ pub const EE_SCREENS_SEPL_SLIDER: u32 = 6;
 pub const EE_SCREENS_SEPL_TECH_LIST: u32 = 8;
 /// `EEUIBColor` (extra: the player).
 pub const EE_SCREENS_SEPL_COLOR: u32 = 12;
-/// `EESEUIBDiplomacy`.
-pub const EE_SCREENS_SEPL_DIPLOMACY: u32 = 13;
 /// `UIRadioButton` (extra: checked).
 pub const EE_SCREENS_SEPL_RADIO: u32 = 14;
 /// A combo box of the trigger screens (extra: the class, the lines, the border, always dirty): its text box's
@@ -37,7 +35,7 @@ pub const EE_SCREENS_SEPL_LINES_NONE: i32 = 0;
 pub const EE_SCREENS_SEPL_LINES_EPOCHS: i32 = 1;
 
 /// The texts (`EeScreensSeplCtl::text`): none (""), a resource string, the number printed ("%ld"), the resource
-/// string then the number ("%s %ld"), the number then the resource string ("%ld %s").
+/// string then the number ("%s %ld").
 pub const EE_SCREENS_SEPL_TEXT_NONE: u32 = 0;
 pub const EE_SCREENS_SEPL_TEXT_STRING: u32 = 1;
 pub const EE_SCREENS_SEPL_TEXT_NUMBER: u32 = 2;
@@ -45,17 +43,15 @@ pub const EE_SCREENS_SEPL_TEXT_STRING_NUMBER: u32 = 3;
 /// An engine choice's text (Classic, Random, or the AI's manifest name): `string` is the choice.
 pub const EE_SCREENS_SEPL_TEXT_ENGINE: u32 = 6;
 
-/// The fonts: the screen's, `gU531930`, `gU531934`, `gU531938`, `gFontArial18`.
+/// The screen font and its small, medium and large variants.
 pub const EE_SCREENS_SEPL_FONT_SCREEN: u32 = 0;
 pub const EE_SCREENS_SEPL_FONT_530: u32 = 1;
 pub const EE_SCREENS_SEPL_FONT_534: u32 = 2;
 pub const EE_SCREENS_SEPL_FONT_538: u32 = 3;
-pub const EE_SCREENS_SEPL_FONT_ARIAL18: u32 = 4;
 
-/// `EeScreensSeplCtl::flags`: the text yellow and transparent; the rectangle given as left, top, right, bottom;
+/// `EeScreensSeplCtl::flags`: the text yellow and transparent;
 /// the height the font's (`h` added).
 pub const EE_SCREENS_SEPL_FG: u32 = 1;
-pub const EE_SCREENS_SEPL_LTRB: u32 = 2;
 pub const EE_SCREENS_SEPL_FONT_HEIGHT: u32 = 4;
 /// A slider's range set before its page size (else the page size first); its value set unless `i32::MIN`.
 pub const EE_SCREENS_SEPL_RANGE_FIRST: u32 = 8;
@@ -194,12 +190,6 @@ pub const EE_SCREENS_SEPL_OP_SET_COLOR: u32 = 20;
 pub const EE_SCREENS_SEPL_OP_GROUP: u32 = 21;
 /// The trigger event i0 of the control p0 set: i1 the event (`EE_SCREENS_SEPL_EVENT_*`) over the control p1.
 pub const EE_SCREENS_SEPL_OP_EVENT: u32 = 25;
-/// The diplomacy buttons' bitmaps cut from the editor p0's texture / released.
-pub const EE_SCREENS_SEPL_OP_LOAD_BITMAPS: u32 = 26;
-pub const EE_SCREENS_SEPL_OP_RELEASE_BITMAPS: u32 = 27;
-/// The diplomacy button p0's state -> / set to i0 with its bitmaps (`UpdateBitmaps`).
-pub const EE_SCREENS_SEPL_OP_DIPLOMACY: u32 = 28;
-pub const EE_SCREENS_SEPL_OP_SET_DIPLOMACY: u32 = 29;
 /// The game options' rules: -> f-less i0 minimum, i1 maximum, i2 default of the unit limit.
 pub const EE_SCREENS_SEPL_OP_UNIT_LIMIT_RULES: u32 = 30;
 /// -> `gWorld.GetNumPlayers()` / whether player i0 exists / `gMaxPlayers`.
@@ -230,10 +220,11 @@ pub const EE_SCREENS_SEPL_OP_CIV_SELECT: u32 = 42;
 pub const EE_SCREENS_SEPL_OP_CIV_APPLY: u32 = 43;
 /// The combo box p0 emptied and given the epochs' titles from i0 on.
 pub const EE_SCREENS_SEPL_OP_FILL_EPOCHS: u32 = 44;
-/// The edit box p0's text set to player i0's name / player i0's name set from it / the label p0's text set to it.
+/// The edit box p0's text set to player i0's name / player i0's name set from it.
 pub const EE_SCREENS_SEPL_OP_NAME_TO_EDIT: u32 = 45;
 pub const EE_SCREENS_SEPL_OP_NAME_FROM_EDIT: u32 = 46;
-pub const EE_SCREENS_SEPL_OP_NAME_TO_LABEL: u32 = 47;
+/// Trace identifier for reading a player name into the diplomacy grid.
+pub const EE_SCREENS_SEPL_OP_DIPLOMACY_NAME: u32 = 47;
 /// Player i0's tech tree's epoch range reset to i1..i2 (`ResetEpochRange`).
 pub const EE_SCREENS_SEPL_OP_EPOCH_RANGE: u32 = 48;
 /// Player i0's colour set from the colour button p0 -> whether it differed.
@@ -482,6 +473,10 @@ pub trait SeplHost {
     /// The two hosts that change the active player notify the unit and technology tabs.
     fn player_changed(&mut self) {}
 
+    fn diplomacy_name(&mut self, _player: u32) -> String {
+        String::new()
+    }
+
     fn op(&mut self, op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [f32; 4]) -> i32;
 }
 
@@ -551,14 +546,109 @@ pub struct Row {
     pub slider_label: usize,
 }
 
+/// One shared stance per unordered pair. A cell stays blank until loaded or clicked.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(crate) struct PairStance {
+    pub allies: bool,
+    pub drawn: bool,
+}
+
+impl PairStance {
+    pub(crate) fn help(self) -> i32 {
+        use crate::screens::editor_seplx::*;
+        if self.allies {
+            EE_SCREENS_SEPX_IDS_PLAYERS_CURRENTLY_ALLIES
+        } else {
+            EE_SCREENS_SEPX_IDS_PLAYERS_CURRENTLY_ENEMIES
+        }
+    }
+}
+
+pub(crate) const DIPLOMACY_FIRST: u32 = 1245;
+const PAIRS: usize = 120;
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct DiplomacyGrid {
+    pub(crate) first_slot: Option<u32>,
+    pub(crate) names: std::sync::Arc<[String; 15]>,
+    pairs: [PairStance; PAIRS],
+    pub(crate) hovered: Option<u32>,
+}
+
+impl Default for DiplomacyGrid {
+    fn default() -> Self {
+        Self { first_slot: None, names: Default::default(), pairs: [PairStance::default(); PAIRS], hovered: None }
+    }
+}
+
+impl DiplomacyGrid {
+    pub(crate) fn label_at(&self, slot: u32) -> Option<u32> {
+        let index = slot.checked_sub(self.first_slot?.checked_sub(45)?)?;
+        (index < 45).then(|| 1200 + index)
+    }
+
+    pub(crate) fn label(&self, id: u32, count: u32) -> Option<(String, bool, [u32; 4])> {
+        match id {
+            1200..=1214 => {
+                let column = id - 1200;
+                let x = 299 + 25 * column;
+                Some(((column + 2).to_string(), column + 1 < count, [x, 100, x + 22, 122]))
+            }
+            1215..=1244 => {
+                let row = (id - 1215) / 2;
+                let y = 125 + 25 * row;
+                let shown = row + 1 < count;
+                Some(if id % 2 == 1 {
+                    ((row + 1).to_string(), shown, [249, y, 271, y + 22])
+                } else {
+                    (self.names[row as usize].clone(), shown, [7, y, 131, y + 22])
+                })
+            }
+            _ => None,
+        }
+    }
+
+    #[cfg(test)]
+    pub(crate) fn hide_sprites_for_test(&mut self) {
+        for pair in &mut self.pairs {
+            pair.drawn = false;
+        }
+    }
+
+    pub(crate) fn control_at(&self, slot: u32) -> Option<u32> {
+        let index = slot.checked_sub(self.first_slot?)?;
+        (index < PAIRS as u32).then(|| DIPLOMACY_FIRST + index)
+    }
+
+    pub(crate) fn stance(&self, control: u32) -> Option<PairStance> {
+        self.pairs.get(control.checked_sub(DIPLOMACY_FIRST)? as usize).copied()
+    }
+
+    pub(crate) fn toggle(&mut self, control: u32) -> Option<PairStance> {
+        let pair = self.pairs.get_mut(control.checked_sub(DIPLOMACY_FIRST)? as usize)?;
+        pair.allies = !pair.allies;
+        pair.drawn = true;
+        Some(*pair)
+    }
+
+    pub(crate) fn position(control: u32) -> Option<(u32, u32)> {
+        let k = control.checked_sub(DIPLOMACY_FIRST)?;
+        let row = (1..16).find(|&r| k < pair_index(r + 1))?;
+        Some((row, row + 1 + k - pair_index(row)))
+    }
+
+    pub(crate) fn hit(x: i32, y: i32, count: u32) -> Option<u32> {
+        let x = (x as u32).checked_sub(274)?;
+        let y = (y as u32).checked_sub(125)?;
+        let (row, col) = (1 + y / 25, 1 + x / 25);
+        (x % 25 < 23 && y % 25 < 23 && row < col && col <= count.min(16))
+            .then(|| DIPLOMACY_FIRST + pair_index(row) + col - row - 1)
+    }
+}
+
 /// The game options page (`EESEGamePage`).
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct GamePage {
-    pub title: usize,
-    pub player_title: usize,
-    pub player_names: [usize; 15],
-    pub column_labels: [usize; 15],
-    pub row_labels: [usize; 15],
     pub unit_limit_label: usize,
     pub unit_limit_count: usize,
     pub per_player_label: usize,
@@ -569,7 +659,6 @@ pub struct GamePage {
     pub wonders: usize,
     /// victory, teams locked, cheat codes, unit improvements, carbon
     pub checks: [usize; 5],
-    pub diplomacy: Vec<usize>,
 }
 
 /// The player tab (`EESEPlayerScreen`).
@@ -690,6 +779,7 @@ impl<H: SeplHost + ?Sized> Maker<'_, H> {
 pub(crate) struct PlayerHeadings {
     players: Option<u32>,
     tech: Option<u32>,
+    game: Option<u32>,
     page: u32,
 }
 
@@ -737,6 +827,14 @@ impl PlayerHeadings {
     }
 
     pub(crate) fn at(self, slot: u32) -> Option<PlayerHeading> {
+        if let Some(offset @ 0..=1) = self.game.and_then(|first| slot.checked_sub(first)) {
+            let (id, string, rect) = if offset == 0 {
+                (0x17a, EE_SCREENS_SEPL_IDS_MUTUAL_DIPLOMACY_SETTINGS, [7, 50, 561, 74])
+            } else {
+                (0x17b, EE_SCREENS_SEPL_IDS_GAME_OPTIONS, [600, 50, 774, 74])
+            };
+            return Some(PlayerHeading { id, string, rect, group: 8, shown: true, font_height: 20 });
+        }
         let (id, string, x, y, width, group, shown) = match slot.checked_sub(self.players?)? {
             0 => (0x12e, EE_SCREENS_SEPL_IDS_LOBBY_RESOURCES, 145, 25, 290, 4, self.page == EE_SCREENS_SEPL_PAGE1),
             1 => (0x15b, EE_SCREENS_SEPL_IDS_MAX_PLAYERS, 5, 25, 125, 4, true),
@@ -784,6 +882,7 @@ impl PlayerHeadings {
         let tech = self.tech?;
         (first..first + Self::PLAYERS)
             .chain(tech..tech + Self::TECH)
+            .chain(self.game.into_iter().flat_map(|i| i..i + 2))
             .filter_map(|slot| self.at(slot))
             .find(|h| h.id == id)
     }
@@ -806,10 +905,9 @@ impl Players {
     ) -> Players {
         let mut m = Maker { h, form, index: *index };
         let mut p = Players { model, ..Default::default() };
-        p.game.diplomacy = vec![0; 120];
         p.make_player_controls(&mut m);
         p.make_tech_controls(&mut m);
-        p.make_game_page(&mut m, 1200);
+        p.make_game_page(&mut m);
         *index = m.index;
         p
     }
@@ -844,61 +942,19 @@ impl Players {
         m.index += 1; // Display Epochs
     }
 
-    fn make_game_page<H: SeplHost + ?Sized>(&mut self, m: &mut Maker<'_, H>, mut id: u32) {
-        const C: i32 = EE_SCREENS_SEPL_ALIGN_CENTER;
-        const L: i32 = EE_SCREENS_SEPL_ALIGN_LEFT;
+    fn make_game_page<H: SeplHost + ?Sized>(&mut self, m: &mut Maker<'_, H>) {
         const S: u32 = EE_SCREENS_SEPL_TEXT_STRING;
         const N: u32 = EE_SCREENS_SEPL_TEXT_NUMBER;
         let g = &mut self.game;
-        // the grid's labels: columns 2..16, rows 1..15 each with its player's name
-        let grid = |id: u32, text: u32, number: i32, r: [f32; 4], align: i32| {
-            EeScreensSeplCtl::new(EE_SCREENS_SEPL_LABEL, id, r[0], r[1], r[2], r[3])
-                .font(EE_SCREENS_SEPL_FONT_538)
-                .text(text, 0, number)
-                .flags(EE_SCREENS_SEPL_FG | EE_SCREENS_SEPL_LTRB)
-                .align(align)
-                .bg(YELLOW_BG)
-                .group(8)
-        };
-        for c in 0..15u32 {
-            let x = (c + 1) as f32 * 25.0 + 274.0;
-            g.column_labels[c as usize] = m.make(grid(id, N, c as i32 + 2, [x, 100.0, x + 22.0, 122.0], C));
-            id += 1;
+        m.index += 45; // 15 column numbers, 15 row numbers and 15 names
+        {
+            let mut model = self.model.lock();
+            model.diplomacy.first_slot = Some(m.index);
+            model.player_headings.game = Some(m.index + PAIRS as u32);
         }
-        for i in 0..15u32 {
-            let y = i as f32 * 25.0 + 125.0;
-            g.row_labels[i as usize] = m.make(grid(id, N, i as i32 + 1, [249.0, y, 271.0, y + 22.0], C));
-            id += 1;
-            let none = EE_SCREENS_SEPL_TEXT_NONE;
-            g.player_names[i as usize] = m.make(grid(id, none, 0, [7.0, y, 131.0, y + 22.0], L));
-            id += 1;
-        }
-        call(m.h, EE_SCREENS_SEPL_OP_LOAD_BITMAPS, [m.form, 0, 0], [0; 4]);
-        for player in 1..=16u32 {
-            let mut index = pair_index(player);
-            let end = index.wrapping_sub(player).wrapping_add(16);
-            let mut x = player as f32 * 25.0 + 274.0;
-            let y = (player - 1) as f32 * 25.0 + 125.0;
-            while index < end {
-                let c = EeScreensSeplCtl::new(EE_SCREENS_SEPL_DIPLOMACY, id, x, y, 23.0, 23.0).group(8);
-                g.diplomacy[index as usize] = m.make(c);
-                x += 25.0;
-                id += 1;
-                index += 1;
-            }
-        }
-        let title = |id: u32, string: u32, x: f32, w: f32| {
-            EeScreensSeplCtl::new(EE_SCREENS_SEPL_LABEL, id, x, 50.0, w, 25.0)
-                .font(EE_SCREENS_SEPL_FONT_ARIAL18)
-                .string(string)
-                .flags(EE_SCREENS_SEPL_FG)
-                .align(C)
-                .bg(YELLOW_BG)
-                .group(8)
-        };
-        g.title = m.make(title(0x17a, EE_SCREENS_SEPL_IDS_MUTUAL_DIPLOMACY_SETTINGS, 7.0, 555.0));
-        g.player_title = m.make(title(0x17b, EE_SCREENS_SEPL_IDS_GAME_OPTIONS, 600.0, 175.0));
-        // the options column in gU531934: labels at its height, sliders 125 x 20 with their counts
+        m.index += PAIRS as u32 + 2; // diplomacy pairs and the two column titles
+
+        // Game options use the medium font and 125 x 20 sliders.
         let label = |id: u32, text: u32, string: u32, x: f32, y: f32, w: f32| {
             EeScreensSeplCtl::new(EE_SCREENS_SEPL_LABEL, id, x, y, w, 0.0)
                 .font(EE_SCREENS_SEPL_FONT_534)
@@ -1217,47 +1273,34 @@ impl Row {
 }
 
 impl GamePage {
-    /// `SetPlayerCount`: the grid's labels and buttons for `count` players, the per-player unit limit.
+    /// Recompute the displayed unit limit per player after the count changes.
     pub fn set_player_count<H: SeplHost + ?Sized>(&self, h: &mut H, count: u32) {
-        for i in 0..15u32 {
-            display(h, self.column_labels[i as usize], i + 1 < count);
-            let row = i < count.wrapping_sub(1);
-            display(h, self.row_labels[i as usize], row);
-            display(h, self.player_names[i as usize], row);
-        }
-        for j in 2..=16u32 {
-            let i = pair_index(j - 1);
-            for k in j..=16u32 {
-                let index = i.wrapping_sub(j).wrapping_add(k) as usize;
-                display(h, self.diplomacy[index], k <= count);
-            }
-        }
         // (unsigned long)GetCurrentRangeValue() / count (the original divided by zero for none)
         let per = (slider(h, self.unit_limit) as u32).checked_div(count).unwrap_or(0);
         label_number(h, self.per_player_count, per as i32, true);
     }
 
     /// `Load`: the players' names and pairs' stances (enemies if either side is), the options.
-    pub fn load<H: SeplHost + ?Sized>(&self, h: &mut H) {
-        let n = num_players(h);
+    fn load<H: SeplHost + ?Sized>(&self, h: &mut H, model: &crate::screens::editor_form::SharedEditorModel) {
+        let n = num_players(h).min(17);
+        let mut pairs = [PairStance::default(); PAIRS];
+        let mut names = core::array::from_fn(|_| String::new());
         for i in 1..n {
             let start = pair_index(i);
-            if i < n - 1 && i <= 15 {
-                call(
-                    h,
-                    EE_SCREENS_SEPL_OP_NAME_TO_LABEL,
-                    [self.player_names[i as usize - 1], 0, 0],
-                    [i as i32, 0, 0, 0],
-                );
+            if i + 1 < n {
+                names[i as usize - 1] = h.diplomacy_name(i);
             }
             for j in i + 1..n {
                 let index = start.wrapping_add(j).wrapping_sub(i).wrapping_sub(1) as usize;
                 let a = call(h, EE_SCREENS_SEPL_OP_ENEMY, [0; 3], [i as i32, j as i32, 0, 0]);
                 let b = call(h, EE_SCREENS_SEPL_OP_ENEMY, [0; 3], [j as i32, i as i32, 0, 0]);
-                if let Some(&button) = self.diplomacy.get(index) {
-                    call(h, EE_SCREENS_SEPL_OP_SET_DIPLOMACY, [button, 0, 0], [a.max(b), 0, 0, 0]);
-                }
+                pairs[index] = PairStance { allies: a == 0 && b == 0, drawn: true };
             }
+        }
+        {
+            let mut model = model.lock();
+            model.diplomacy.pairs = pairs;
+            model.diplomacy.names = std::sync::Arc::new(names);
         }
         let v = world_get(h, EE_SCREENS_SEPL_WORLD_POPULATION);
         set_slider(h, self.unit_limit, v);
@@ -1280,7 +1323,7 @@ impl GamePage {
 
     /// `Save`: each existing pair's stance both ways; with a player 0, the options to the world (most also to its
     /// game options).
-    pub fn save<H: SeplHost + ?Sized>(&self, h: &mut H) {
+    fn save<H: SeplHost + ?Sized>(&self, h: &mut H, grid: DiplomacyGrid) {
         for i in 1..=16u32 {
             if !player_exists(h, i) {
                 continue;
@@ -1290,8 +1333,7 @@ impl GamePage {
                 if !player_exists(h, j) {
                     continue;
                 }
-                let state =
-                    call(h, EE_SCREENS_SEPL_OP_DIPLOMACY, [self.diplomacy[(start + j - i - 1) as usize], 0, 0], [0; 4]);
+                let state = i32::from(!grid.pairs[(start + j - i - 1) as usize].allies);
                 call(h, EE_SCREENS_SEPL_OP_SET_STANCE, [0; 3], [i as i32, j as i32, state, 0]);
                 call(h, EE_SCREENS_SEPL_OP_SET_STANCE, [0; 3], [j as i32, i as i32, state, 0]);
             }
@@ -1323,15 +1365,6 @@ impl GamePage {
 
     /// The destructor's deletes, in its order.
     fn destroy<H: SeplHost + ?Sized>(&self, h: &mut H) {
-        for i in 0..15 {
-            delete(h, self.column_labels[i]);
-            delete(h, self.row_labels[i]);
-            delete(h, self.player_names[i]);
-        }
-        for &b in &self.diplomacy {
-            delete(h, b);
-        }
-        call(h, EE_SCREENS_SEPL_OP_RELEASE_BITMAPS, [0; 3], [0; 4]);
         let rest = [
             self.unit_limit_label,
             self.unit_limit_count,
@@ -1345,8 +1378,6 @@ impl GamePage {
             self.checks[1],
             self.checks[2],
             self.checks[3],
-            self.player_title,
-            self.title,
             self.checks[4],
         ];
         for c in rest {
@@ -1407,7 +1438,7 @@ impl Players {
         for i in 0..n.min(17) {
             self.rows[i as usize].load(h, i);
         }
-        self.game.load(h);
+        self.game.load(h, &self.model);
     }
 
     /// Reenter on the resources page, even when the previous visit ended on another page.
@@ -1565,7 +1596,8 @@ impl Players {
                 self.apply_row(h, i);
             }
         }
-        self.game.save(h);
+        let grid = self.model.lock().diplomacy.clone();
+        self.game.save(h, grid);
         call(h, EE_SCREENS_SEPL_OP_MINIMAP_RECOLOR, [0; 3], [0; 4]);
     }
 
@@ -1682,6 +1714,10 @@ mod tests {
     }
 
     impl SeplHost for Rec {
+        fn diplomacy_name(&mut self, player: u32) -> String {
+            format!("Player {player}")
+        }
+
         fn op(&mut self, op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [f32; 4]) -> i32 {
             match op {
                 EE_SCREENS_SEPL_OP_MAKE => {
@@ -1718,6 +1754,8 @@ mod tests {
                 EE_SCREENS_SEPL_OP_SLIDER => *self.value.get(&p[0]).unwrap_or(&0),
                 EE_SCREENS_SEPL_OP_NUM_PLAYERS => self.players as i32,
                 EE_SCREENS_SEPL_OP_PLAYER_EXISTS => ((i[0] as u32) < self.players) as i32,
+                // Asymmetric on purpose, player 2 considers player 1 an enemy.
+                EE_SCREENS_SEPL_OP_ENEMY => i32::from(i[0] == 2 && i[1] == 1),
                 EE_SCREENS_SEPL_OP_IS_COMPUTER => self.computer as i32,
                 EE_SCREENS_SEPL_OP_PLAYER_GET if i[1] == EE_SCREENS_SEPL_PV_CURRENT_EPOCH => self.current_epoch,
                 EE_SCREENS_SEPL_OP_MAX_PLAYERS => 4,
@@ -1753,7 +1791,7 @@ mod tests {
         // sliders, 5 boxes
         let player_controls = 1 + 1 + 18 + 16 * 24 + 5;
         let count = 25 + player_controls + 4 + 4 + 2 + 4 + 1 + 45 + 120 + 2 + 6 + 2 + 5;
-        assert_eq!(h.made.len(), count - 45);
+        assert_eq!(h.made.len(), count - 212);
         assert_eq!(index, 270 + count as u32);
         for (k, c) in h.made.iter().enumerate() {
             let reserved = if k < player_controls - 7 {
@@ -1763,7 +1801,7 @@ mod tests {
             } else if k == player_controls - 6 {
                 44
             } else {
-                45
+                212
             };
             assert_eq!(c.index, 270 + reserved + k as u32);
         }
@@ -1775,15 +1813,19 @@ mod tests {
         assert_eq!(h.made[p.rows[2].values[0] - 1].id, 443);
         assert_eq!(h.made[p.rows[16].slider_label - 1].id, 418 + 16 * 24 - 1);
         // the game page's ids from 1200: 15 columns, 15 rows with names, then the grid
-        assert_eq!(h.made[p.game.column_labels[0] - 1].id, 1200);
-        assert_eq!(h.made[p.game.player_names[14] - 1].id, 1244);
-        assert_eq!(h.made[p.game.diplomacy[0] - 1].id, 1245);
-        assert_eq!(h.made[p.game.diplomacy[15] - 1].id, 1260);
-        assert_eq!(h.made[p.game.diplomacy[119] - 1].id, 1364);
-        let b = &h.made[p.game.diplomacy[15] - 1];
-        assert_eq!((b.x, b.y), (2.0 * 25.0 + 274.0, 25.0 + 125.0));
+        let grid = p.model.lock().diplomacy.clone();
+        let first = grid.first_slot.unwrap();
+        assert_eq!(grid.label_at(first - 45), Some(1200));
+        assert_eq!(grid.label_at(first - 1), Some(1244));
+        assert_eq!(grid.label_at(first), None);
+        assert_eq!(grid.control_at(first), Some(1245));
+        assert_eq!(grid.control_at(first + 15), Some(1260));
+        assert_eq!(grid.control_at(first + 119), Some(1364));
+        assert_eq!(grid.control_at(first + 120), None);
         // Build/Repair's header is the one in gU531930
         let headings = p.model.lock().player_headings;
+        assert_eq!(headings.by_id(0x17a).unwrap().font_height, 20);
+        assert_eq!(headings.at(first + 121).unwrap().id, 0x17b);
         assert_eq!(headings.at(270 + 19).unwrap().font_height, 11);
         assert_eq!(headings.by_id(0x145).unwrap(), headings.at(270 + 25 + player_controls as u32).unwrap());
         assert!(headings.at(270 + 25).is_none());
@@ -2004,16 +2046,46 @@ mod tests {
         h.value.insert(p.game.unit_limit, 1000);
         h.log.clear();
         p.game.set_player_count(&mut h, 3);
-        assert_eq!(h.mode[&p.game.column_labels[1]], EE_SCREENS_SEPL_SHOWN);
-        assert_eq!(h.mode[&p.game.column_labels[2]], EE_SCREENS_SEPL_HIDDEN);
-        assert_eq!(h.mode[&p.game.row_labels[1]], EE_SCREENS_SEPL_SHOWN);
-        assert_eq!(h.mode[&p.game.row_labels[2]], EE_SCREENS_SEPL_HIDDEN);
+        p.game.load(&mut h, &p.model);
+        let grid = p.model.lock().diplomacy.clone();
+        assert_eq!(grid.label(1201, 3), Some(("3".into(), true, [324, 100, 346, 122])));
+        assert_eq!(grid.label(1218, 3), Some(("Player 2".into(), true, [7, 150, 131, 172])));
+        assert!(!grid.label(1202, 3).unwrap().1);
+        assert!(!grid.label(1219, 3).unwrap().1);
+        assert_eq!(grid.stance(1245), Some(PairStance { allies: false, drawn: true }));
+        assert_eq!(grid.stance(1246), Some(PairStance { allies: true, drawn: true }));
         // (1, 2), (1, 3), (2, 3) shown; (1, 4), (2, 4), (3, 4) hidden
         for (k, shown) in [(0, true), (1, true), (2, false), (15, true), (16, false), (29, false)] {
-            assert_eq!(h.mode[&p.game.diplomacy[k]] == EE_SCREENS_SEPL_SHOWN, shown, "button {k}");
+            let (row, col) = DiplomacyGrid::position(DIPLOMACY_FIRST + k).unwrap();
+            let hit = DiplomacyGrid::hit(274 + (col as i32 - 1) * 25, 125 + (row as i32 - 1) * 25, 3);
+            assert_eq!(hit.is_some(), shown, "button {k}");
         }
         let per = h.log.iter().find(|e| e.0 == EE_SCREENS_SEPL_OP_LABEL_NUMBER).unwrap().2;
         assert_eq!(per, [333, 1, 0, 0]);
+    }
+
+    #[test]
+    fn diplomacy_pairs_toggle_save_both_ways_and_skip_gaps() {
+        let (mut h, tab, _) = made();
+        let mut grid = tab.model.lock().diplomacy.clone();
+        assert!(!grid.stance(1245).unwrap().drawn);
+        assert_eq!(grid.toggle(1245).unwrap().help(), 8600);
+        assert_eq!(grid.toggle(1245).unwrap().help(), 8601);
+        assert!(grid.stance(1245).unwrap().drawn);
+        assert!(grid.toggle(1365).is_none());
+        assert_eq!(DiplomacyGrid::hit(322, 125, 16), None);
+        assert_eq!(DiplomacyGrid::hit(299, 148, 16), None);
+        assert_eq!(DiplomacyGrid::hit(299, 150, 16), None);
+        for id in 1245..=1364 {
+            let (row, col) = DiplomacyGrid::position(id).unwrap();
+            assert_eq!(DiplomacyGrid::hit(274 + (col as i32 - 1) * 25, 125 + (row as i32 - 1) * 25, 16), Some(id));
+        }
+        grid.toggle(1260);
+        tab.game.save(&mut h, grid);
+        let pairs: Vec<_> = h.log.iter().filter(|e| e.0 == EE_SCREENS_SEPL_OP_SET_STANCE).map(|e| e.2).collect();
+        assert_eq!(pairs.len(), 12);
+        assert!(pairs.contains(&[2, 3, 0, 0]) && pairs.contains(&[3, 2, 0, 0]));
+        assert!(pairs.contains(&[1, 2, 1, 0]) && pairs.contains(&[2, 1, 1, 0]));
     }
 
     #[test]
@@ -2023,7 +2095,7 @@ mod tests {
         p.destroy(&mut h);
         let mut deleted: Vec<usize> =
             h.log.iter().filter(|e| e.0 == EE_SCREENS_SEPL_OP_DELETE).map(|e| e.1[0]).collect();
-        assert_eq!(deleted[0], p.game.column_labels[0]);
+        assert_eq!(deleted[0], p.game.unit_limit_label);
         let n = deleted.len();
         deleted.sort_unstable();
         deleted.dedup();

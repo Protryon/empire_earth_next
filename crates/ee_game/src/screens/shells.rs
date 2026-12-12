@@ -153,8 +153,6 @@ pub const EE_SCREENS_SH_APPEND_NUMBERED: u32 = 12;
 pub const EE_SCREENS_SH_SCROLL_CAPTURED: u32 = 13;
 /// A button's text focused colour `f[0..3]` (`SetFocusedTextColor`).
 pub const EE_SCREENS_SH_FOCUSED_TEXT_COLOR: u32 = 0x94;
-/// Fill the copied draw rectangle at opacity `f[3]`.
-pub const EE_SCREENS_SH_FILL: u32 = 0x95;
 /// `gUserInterface->CloseForm(a)`.
 pub const EE_SCREENS_SH_CLOSE_FORM: u32 = 0x96;
 
