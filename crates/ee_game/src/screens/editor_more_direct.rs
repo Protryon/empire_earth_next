@@ -15,7 +15,6 @@ use ee_ui::controlobj::EeUiControlCall;
 use ee_ui::direct::{self, Cpp};
 
 use ee_ui::listobj::{EeUiListCall, EeUiListSlot};
-use ee_ui::rect::UiRect;
 use ee_ui::slider_change::slider_change_event_new;
 
 use crate::screens::mouse_modes::{EeScreensBuildGateFields, EeScreensBuildWallFields};
@@ -703,29 +702,6 @@ pub(crate) fn seunx(op: u32, p: [usize; 3], i: &[i32; 4], f: &[f32; 4]) -> Optio
                 );
                 *(ptr::<i32>(p[1] as usize)) = pt[0];
                 *(ptr::<i32>(p[2] as usize)) = pt[1];
-            }
-            EE_SCREENS_SEUNX_PANEL_AND => {
-                let tab = &*(cptr::<EeScreensSeUnitParts>(p[1] as usize));
-                let other = &*(cptr::<GeRectangle>(p[2] as usize));
-                if let Some(hit) = tab.mPanelRectangle.and(other) {
-                    *(ptr::<GeRectangle>(p[0] as usize)) = hit;
-                    return Some(1);
-                }
-                return Some(0);
-            }
-            EE_SCREENS_SEUNX_DRAW_PANEL => {
-                let tab = &*(cptr::<EeScreensSeUnitParts>(p[1] as usize));
-                if let Some(form_rust) = direct::form(tab.mForm) {
-                    let clip = *(cptr::<GeRectangle>(p[0] as usize));
-                    let to_ui = |r: GeRectangle| UiRect { bottom: r.bottom, left: r.left, right: r.right, top: r.top };
-                    ee_ui::formobj::ee_ui_form_draw_tiles(
-                        &form_rust,
-                        ptr::<c_void>(p[2] as usize),
-                        to_ui(clip),
-                        UiRect { bottom: 255.0, left: 0.0, right: 255.0, top: 0.0 },
-                        to_ui(tab.mPanelRectangle),
-                    );
-                }
             }
             EE_SCREENS_SEUNX_PANEL_LEFT => (*(ptr::<EeScreensSeUnitParts>(p[1] as usize))).mPanelRectangle.left = f[0],
             EE_SCREENS_SEUNX_PANEL_TOP => (*(ptr::<EeScreensSeUnitParts>(p[1] as usize))).mPanelRectangle.top = f[0],

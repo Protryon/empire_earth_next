@@ -412,7 +412,6 @@ shims! {
     // UIControl's IME virtuals: the edit box's override, else the base's (LLE/UI round 3 pass 2)
     fn control_ime_result(control: usize, text: usize) = crate::lle_hosts::chains::control_ime_result;
     fn control_ime_change(control: usize, text: usize, attributes: usize, cursor: u32) -> i32 = crate::lle_hosts::chains::control_ime_change;
-    fn form_screen(form: usize) -> u32 = crate::lle_hosts::chains::form_screen;
     fn mgr_ui_depth(m: usize) -> u32 = crate::lle_hosts::chains::mgr_ui_depth;
     fn mgr_add_form(m: usize, form: usize) = crate::lle_hosts::chains::mgr_add_form;
     fn form_keyboard_captured(form: usize) -> usize = crate::lle_hosts::chains::form_keyboard_captured;

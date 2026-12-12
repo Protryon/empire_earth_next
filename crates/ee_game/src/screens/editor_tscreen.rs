@@ -19,7 +19,6 @@ pub const EE_SCREENS_SETS_OP_SET_SELECTION: u32 = 406;
 /// checked, the tab's group 14 enabled by id).
 pub const EE_SCREENS_SETS_OP_VIEW: u32 = 408;
 /// The shell p0's panel background drawn where it overlaps the rectangle p1, unless the editor's UI is hidden.
-pub const EE_SCREENS_SETS_OP_DRAW: u32 = 409;
 /// -> the scenario's show debug ids flag.
 pub const EE_SCREENS_SETS_OP_DEBUG_IDS: u32 = 410;
 /// The UI manager redrawn.
@@ -324,11 +323,6 @@ impl TriggerTab {
         let line = if s < count { s } else { count.wrapping_sub(1) };
         self.select_line(line);
         self.show_selection(h);
-    }
-
-    /// `Draw`: the panel's background behind the tab (the rectangle `area`).
-    pub fn draw<H: TriggerHost + ?Sized>(&self, h: &mut H, area: usize) {
-        op(h, EE_SCREENS_SETS_OP_DRAW, [self.shell, area, 0], [0; 4], [0.0; 4]);
     }
 
     /// `DuplicateEntry`: the selected entry copied, the copy at the end selected.

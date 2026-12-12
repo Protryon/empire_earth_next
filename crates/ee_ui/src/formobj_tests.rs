@@ -19,7 +19,7 @@ fn fnv(bytes: &[u8]) -> isize {
 }
 
 unsafe fn dispatch(target: *const c_void, call: u32, a: isize, b: isize, f: *mut f32) -> isize {
-    assert!(matches!(call, 1..=13 | 15..=30 | 32..=35 | 37..=40 | 42..=59 | 61..=95));
+    assert!(matches!(call, 1..=13 | 15..=25 | 29..=30 | 32..=35 | 37..=40 | 42..=59 | 61..=95));
     // SAFETY: the ranges above cover only the remaining EeUiFormCall discriminants.
     let call: EeUiFormCall = unsafe { core::mem::transmute(call) };
     // SetMusicFileName's bytes travel as their hash
@@ -62,7 +62,7 @@ fn run(golden: &str) -> usize {
     while let Some(line) = lines.next() {
         let mut words = line.split_whitespace();
         match (words.next(), words.next()) {
-            (Some("call"), Some("8" | "14" | "31" | "36" | "41" | "60")) => {
+            (Some("call"), Some("8" | "14" | "26" | "27" | "28" | "31" | "36" | "41" | "60")) => {
                 lines.find(|l| l.starts_with("ret ")).expect("background reply");
             }
             (Some("op"), Some("259" | "260" | "261" | "262" | "263" | "264" | "265")) => {

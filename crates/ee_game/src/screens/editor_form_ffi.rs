@@ -413,7 +413,7 @@ pub(crate) fn update_brush(edit: impl FnOnce(&mut EditorBrush)) {
 /// form kind host): its Rust object's; `None` for the slots it does not override (UIForm's run). `f` a rectangle in
 /// `UIF4`'s order.
 #[cfg(not(test))]
-pub(crate) fn editor_slot(form: *mut c_void, slot: ee_ui::formobj::EeUiFormSlot, f: *mut f32) -> Option<isize> {
+pub(crate) fn editor_slot(form: *mut c_void, slot: ee_ui::formobj::EeUiFormSlot, _f: *mut f32) -> Option<isize> {
     use ee_ui::formobj::EeUiFormSlot as S;
     let o = editors().get(&(form as usize)).copied()? as *mut EeScreensSeForm;
     let call = |what: u32, r: *const f32| {
@@ -425,11 +425,6 @@ pub(crate) fn editor_slot(form: *mut c_void, slot: ee_ui::formobj::EeUiFormSlot,
         S::Open => {
             call(EE_SCREENS_SEFM_OPEN, core::ptr::null());
             0
-        }
-        S::DrawBackground => {
-            // SAFETY: ee_ui_form_virtual's four floats (bottom, left, right, top)
-            let r = unsafe { [*f.add(1), *f.add(3), *f.add(2), *f] };
-            call(EE_SCREENS_SEFM_DRAW_BACKGROUND, r.as_ptr())
         }
         S::Close => {
             // SAFETY: the live editor form
@@ -505,7 +500,7 @@ pub unsafe fn ee_screens_sefm_selected(form: *const EeScreensSeForm, index: isiz
 
 /// One of the form's members (`EE_SCREENS_SEFM_BUILD` ...): `a` its number (a flag, the tab's control group | its
 /// tab << 8), `p` its object (a unit, a load event), `r` its rectangle (four floats or
-/// NULL). Returns the member's result (`DrawBackground`'s, the trigger-only save's) or whether the form's own
+/// NULL). Returns the member's result (the trigger-only save's) or whether the form's own
 /// `UpdateKeyboard` / `UpdateMouse` runs.
 ///
 /// # Safety
@@ -537,7 +532,6 @@ pub unsafe fn ee_screens_sefm_call(
         EE_SCREENS_SEFM_POST_SHOW_LOADED => f.post_suspended(h, EE_SCREENS_SEFM_POST_40C, p),
         EE_SCREENS_SEFM_OPEN => f.open(h),
         EE_SCREENS_SEFM_COPY_DATA => f.copy_data(h),
-        EE_SCREENS_SEFM_DRAW_BACKGROUND => return f.draw_background(h, rect),
         EE_SCREENS_SEFM_UPDATE_KEYBOARD => return i32::from(f.update_keyboard(h)),
         EE_SCREENS_SEFM_UPDATE_MOUSE => return i32::from(f.update_mouse(h)),
         EE_SCREENS_SEFM_SELECT_UNIT => f.select_unit(h, p),

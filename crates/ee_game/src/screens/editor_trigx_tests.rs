@@ -810,19 +810,6 @@ fn the_views_leave_and_enter() {
     assert_eq!(fake.seen[2].i[0], 14);
 }
 
-#[test]
-fn the_panel_draws_only_when_shown_and_met() {
-    let (_, fake) = with(&[(EE_SCREENS_SETSX_WAS_UI_HIDDEN, 1)], |x| {
-        sets(x, EE_SCREENS_SETS_OP_DRAW, [0, 5, 0], &mut [0; 4], &mut [0.0; 4])
-    });
-    assert_eq!(fake.ops(), [EE_SCREENS_SETSX_WAS_UI_HIDDEN]);
-    let (_, fake) = with(&[(EE_SCREENS_SETSX_CLIP_PANEL, 1)], |x| {
-        sets(x, EE_SCREENS_SETS_OP_DRAW, [0, 5, 0], &mut [0; 4], &mut [0.0; 4])
-    });
-    assert_eq!(fake.ops(), [EE_SCREENS_SETSX_WAS_UI_HIDDEN, EE_SCREENS_SETSX_CLIP_PANEL, EE_SCREENS_SETSX_DRAW_PANEL]);
-    assert_eq!(fake.seen[1].p0, 5);
-}
-
 // ---- the area screen
 
 #[test]

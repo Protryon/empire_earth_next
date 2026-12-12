@@ -463,8 +463,6 @@ pub enum EeUiOp {
     FormMouseWheel = 230,
     /// *Pure*: `UIForm::sTabKey != NULL`.
     FormKeysReady = 231,
-    /// *Pure*: bitmap `a`'s texture on the manager's screen: `(float)GetWidth()`, `(float)GetHeight()` -> `f[0]`, `f[1]`.
-    FormBitmapTexSize = 232,
     /// *Pure*: `gISKeyboard->GetEntity(a)`.
     FormKeyEntity = 233,
     /// *Pure*: hot key `a`'s `mKey`.
@@ -582,10 +580,6 @@ pub enum EeUiOp {
     FormVirtHelpLocation = 296,
     /// The once-virtual `DrawBackground(f)` -> its result (likewise).
     FormVirtDrawBackground = 297,
-    /// Bitmap `a`'s `SetTextureCoordinates`: top-left `(f[0], f[1])`, top-right `(f[2], f[1])`, bottom-left `(f[0], f[3])`, bottom-right `(f[2], f[3])`.
-    FormBitmapSetTexCoords = 298,
-    /// The rasterizer's `Draw(bitmap a, the manager's screen)` -> its result.
-    FormBitmapDraw = 299,
     /// The rasterizer's `Draw(text a, f, the manager's drawing surface)` -> its result.
     FormTextDraw = 300,
     /// The rasterizer's `Draw(rhombus a, the manager's screen)` -> its result.
@@ -987,7 +981,6 @@ impl EeUiOp {
                 | FormLabelFit
                 | FormMouseWheel
                 | FormKeysReady
-                | FormBitmapTexSize
                 | FormKeyEntity
                 | FormHotKeyKey
                 | FormHotKeyMod0

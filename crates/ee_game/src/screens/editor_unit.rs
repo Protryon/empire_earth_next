@@ -64,7 +64,6 @@ pub const EE_SCREENS_SEUN_OP_PLACE_UNIT: u32 = 323;
 /// The upgrade panel p0 shows the unit p1 (NULL: none).
 pub const EE_SCREENS_SEUN_OP_SHOW_UNIT: u32 = 324;
 /// The background p1 drawn on the form where the shell p0's panel rectangle overlaps the rectangle p2.
-pub const EE_SCREENS_SEUN_OP_DRAW: u32 = 325;
 /// The shell p1's panel rectangle set to (0, 0)-(224, 605) and added to the dirty rectangles of the manager of the
 /// editor form p0.
 pub const EE_SCREENS_SEUN_OP_DIRTY: u32 = 328;
@@ -595,11 +594,6 @@ impl UnitTab {
     /// `ShowUnitStatus`: the upgrade panel shows the unit (0: none).
     pub fn show_unit_status<H: SeplHost + ?Sized>(&self, h: &mut H, unit: usize) {
         op(h, EE_SCREENS_SEUN_OP_SHOW_UNIT, [self.upgrade_panel, unit, 0], [0; 4], [0.0; 4]);
-    }
-
-    /// `Draw`: the panel's background where the panel overlaps the rectangle `area` (a `GERectangle`).
-    pub fn draw<H: SeplHost + ?Sized>(&self, h: &mut H, area: usize) {
-        op(h, EE_SCREENS_SEUN_OP_DRAW, [self.shell, self.background, area], [0; 4], [0.0; 4]);
     }
 
     pub fn get_layer(&self) -> i32 {

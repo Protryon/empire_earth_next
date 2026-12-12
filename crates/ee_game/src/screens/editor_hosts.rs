@@ -365,9 +365,6 @@ pub(crate) fn setsx(op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [f32; 4]) 
             let current = direct::manager_call(m, ee_ui::managerobj::EeUiManagerCall::CurrentForm, 0, 0, 0);
             direct::form_call(current as Cpp, EeUiFormCall::SetAllControlsDirty, 0, 0);
         }
-        EE_SCREENS_SETSX_WAS_UI_HIDDEN => {
-            return (calls::sefm_get(editor(), EE_SCREENS_SEFM_WAS_UI_HIDDEN) != 0) as i32;
-        }
         _ => return crate::screens::editor_shells::setsx(op, p, i, f).unwrap_or(0),
     }
     0
