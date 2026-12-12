@@ -31,6 +31,22 @@ def game(*states, verdict='iced-clicked'):
 
 
 class FixtureRoutes(unittest.TestCase):
+    def test_scenario_cancel_waits_out_delayed_pause_and_checks_server_progress(self):
+        def hud(ct, paused, server_pt):
+            return dict(state(fg.GAME), telemetry=dict(ct=ct, paused=paused, server_pt=server_pt))
+
+        picker = dict(state(fg.SCENARIO_LOAD), stack=[fg.SCENARIO_LOAD])
+        g = game(picker, hud(81, 0, 240), hud(91, 0, 300))
+        before = dict(world_players=3, ticks=52, map=1)
+        after = dict(before, ticks=290, paused=0)
+        with patch.object(fg, 'press'), patch.object(fg.fixture_driver, 'wait_running', side_effect=[before, after]):
+            result = fg.pause_scenario(g)
+        resumed = g.wait.call_args.args[0]
+        self.assertFalse(resumed(hud(84, 0, 262)))  # transient unpause before the picker pause arrives
+        self.assertFalse(resumed(hud(89, 1, 265)))  # client is consuming already granted ticks
+        self.assertFalse(resumed(hud(90, 0, 240)))  # server has not advanced
+        self.assertEqual(result['resumed_server_pt'], 300)
+
     def test_blank_map_waits_for_terrain_and_rejects_permanent_clear(self):
         g = Mock()
         g.out = MagicMock()
