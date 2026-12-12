@@ -38,6 +38,7 @@ use crate::rect::{UiPoint, UiRect};
 const TRIGGER_MOUSE_OVER: isize = 0x3f2;
 const TRIGGER_MOUSE_OUT: isize = 0x3f3;
 /// `kToolTipShadowOpacity`.
+#[cfg(test)]
 const SHADOW_OPACITY: f32 = 0.4;
 /// `kKeyNone`: a modifier code at or above it is no modifier.
 const KEY_NONE: u32 = 0x7fff;
@@ -779,29 +780,25 @@ impl EeUiForm {
         }
     }
 
+    // The model owns drawing. Release any copied frame data until the copy pass is retired.
+    #[cfg(not(test))]
     pub fn draw_polygons(&self) -> isize {
-        if crate::iced_forms::drawn_by_iced(self.with(|s| s.form_id)) {
-            // iced draws this form (docs/progress/iced-migration-plan.md): its copies go unused
-            let lock = self.with(|s| s.lock);
-            self.op(Op::FormLockEnter, lock, 0);
-            self.with(|s| s.copies.clear());
-            self.op(Op::FormLockLeave, lock, 0);
-            return 0;
-        }
+        // iced draws this form (docs/progress/iced-migration-plan.md): its copies go unused
+        let lock = self.with(|s| s.lock);
+        self.op(Op::FormLockEnter, lock, 0);
+        self.with(|s| s.copies.clear());
+        self.op(Op::FormLockLeave, lock, 0);
+        0
+    }
+
+    #[cfg(test)]
+    pub fn draw_polygons(&self) -> isize {
         let mut result = 0;
         let lock = self.with(|s| s.lock);
         self.op(Op::FormLockEnter, lock, 0);
         let mut i = 0;
         while let Some(r) = self.with(|s| s.copies.get(i).copied()) {
-            // (the goldens' test host keeps the op: its drivers' forms answered the virtual themselves)
-            #[cfg(test)]
             self.op_rect(Op::FormVirtDrawBackground, 0, r);
-            #[cfg(not(test))]
-            {
-                let mut f = rect_buf(r);
-                // SAFETY: four live floats
-                unsafe { self.virt(EeUiFormSlot::DrawBackground, 0, 0, f.as_mut_ptr()) };
-            }
             i += 1;
         }
         self.with(|s| s.copies.clear());
@@ -832,18 +829,22 @@ impl EeUiForm {
         result
     }
 
+    // The model owns drawing. Release any copied frame data until the copy pass is retired.
+    #[cfg(not(test))]
     pub fn draw_text(&self) -> isize {
-        if crate::iced_forms::drawn_by_iced(self.with(|s| s.form_id)) {
-            // iced draws this form: what the frame copied is spent as if drawn
-            self.with(|s| {
-                s.draws.iter_mut().for_each(|d| *d = 0);
-                if s.copied_popup != 0 {
-                    s.popup_draw_count = s.popup_draw_count.wrapping_sub(1);
-                    s.copied_popup = 0;
-                }
-            });
-            return 0;
-        }
+        // iced draws this form: what the frame copied is spent as if drawn
+        self.with(|s| {
+            s.draws.iter_mut().for_each(|d| *d = 0);
+            if s.copied_popup != 0 {
+                s.popup_draw_count = s.popup_draw_count.wrapping_sub(1);
+                s.copied_popup = 0;
+            }
+        });
+        0
+    }
+
+    #[cfg(test)]
+    pub fn draw_text(&self) -> isize {
         let mut result = 0;
         let count = self.with(|s| s.control_count);
         let draw_all = |result: &mut isize| {
@@ -1650,7 +1651,7 @@ struct TextOut<'a> {
 
 impl TextDraw for TextOut<'_> {
     fn draw(&mut self, r: UiRect) -> i32 {
-        crate::draw2d::text(self.text, r, || self.f.op_rect(Op::FormTextDraw, self.text, r))
+        self.f.op_rect(Op::FormTextDraw, self.text, r)
     }
 }
 

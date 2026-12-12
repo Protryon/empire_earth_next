@@ -50,7 +50,6 @@ pub mod graphobj;
 pub mod groupobj;
 pub(crate) use ee_base::input::hotkey;
 pub(crate) use ee_base::input::hotkeyobj;
-pub mod iced_forms;
 pub mod ids;
 pub(crate) use ee_base::plat_ui::label_fit;
 pub mod labelobj;
