@@ -1,12 +1,4 @@
-//! The civilization builder's host calls Rust answers itself (player/tech lane, round 3): the calls of
-//! [`Cpp`](crate::screens::game_cpp::Cpp) marked `=> path` in game_cpp.rs. Each was a one-statement C++ shim of
-//! `Civilization Builder/*.cpp` over an object whose state is Rust's: the toolkit's forms, edit boxes, labels and
-//! list boxes (the same inward calls their C++ forwarders make: `ee_ui::direct`). The generic logic over `Cpp`
-//! (civ_host.rs and the rest) and its tests on the recording fake are unchanged; only the FFI implementation of
-//! these calls is.
-//!
-//! As the C++ did, a NULL object answers 0 (the toolkit's direct calls answer 0 for an unknown object, where the C++
-//! would have crashed).
+//! Civilization builder actions backed by the world form, player and technology records.
 
 // (`c_ulong` is `u32` on Windows and `u64` on LP64: the casts between it and the calls' `u32` stay)
 #![allow(clippy::unnecessary_cast)]
@@ -14,7 +6,6 @@
 use core::ffi::c_void;
 
 use crate::screens::uit_globals::sound_manager;
-use ee_ui::direct::Cpp as UiCpp;
 
 use ee_audio::sound::managerobj::{ee_sound_manager_load, ee_sound_manager_play, ee_sound_manager_unload};
 use ee_base::math::types::Ge2DPoint;
@@ -31,10 +22,6 @@ use ee_sim::world::{ClassView, NodeView, PlayerView, StatsView, UnitView, WorldR
 use crate::app::game_options::EeAppOptionsFields;
 use crate::civilization::EeGameCivFields;
 use crate::screens::game_cpp::{Cpp as _, EeScreensShimText, Ffi};
-
-fn ui(p: usize) -> UiCpp {
-    p as UiCpp
-}
 
 /// A text handed in (the bytes of the call).
 fn text(t: EeScreensShimText) -> &'static [u8] {
@@ -54,7 +41,8 @@ pub(crate) fn cbh_current_form() -> usize {
 
 /// The physics thread blinks the options button only in the main game.
 pub(crate) fn current_form_is_main_game() -> bool {
-    super::world_form::get(ui(cbh_current_form())).is_some_and(|form| form.id() == crate::iced_ui::FORM_MAIN_GAME)
+    super::world_form::get(super::world_stack::current_form_ptr())
+        .is_some_and(|form| form.id() == crate::iced_ui::FORM_MAIN_GAME)
 }
 
 // ---- the builder's list box (EECBUIListBox: a UILBString, its lines and selection the Rust list's; civ_host.rs's

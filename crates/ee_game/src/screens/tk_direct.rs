@@ -8,8 +8,6 @@
 
 use core::ffi::c_void;
 
-use ee_ui::direct::Cpp;
-
 use crate::screens::game_cpp::EeScreensShimText;
 use crate::screens::hud_direct::{wide_bytes, BoxCallHead, FormCallHead};
 use crate::screens::scratch::EeScreensScratch as S;
@@ -278,9 +276,9 @@ pub(crate) fn mg_hot_key_unpressed_event(key: usize, event: usize) {
     }
 }
 
-fn rec_form(rec: usize) -> Cpp {
+fn rec_form(rec: usize) -> *mut c_void {
     // SAFETY: the host's live call record
-    unsafe { (*(rec as *const FormCallHead)).o.mForm as Cpp }
+    unsafe { (*(rec as *const FormCallHead)).o.mForm }
 }
 /// A `GEFont*`'s Rust font.
 fn font(f: usize) -> *const ee_render::ge::smallobj::EeGeFont {
