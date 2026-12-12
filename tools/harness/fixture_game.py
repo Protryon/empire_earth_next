@@ -485,6 +485,20 @@ def iced_layers_settle(g, form, screen, what, timeout=30):
         time.sleep(0.3)
 
 
+def pause_scenario(g):
+    """A single-player pause menu opens the scenario picker and Cancel resumes the same game."""
+    before = fixture_driver.wait_running(g)
+    press(g, None, GAME, 'hud_options', (PAUSE,), 'pause for Play Scenario')
+    press(g, None, PAUSE, 'play_scenario', (SCENARIO_LOAD,), 'in-game scenario picker')
+    picker = g.wait(lambda s: s.get('iced_top_form') == SCENARIO_LOAD, 'iced scenario picker', 30)
+    press(g, None, SCENARIO_LOAD, 'cancel', (GAME,), 'back to gameplay from scenario picker')
+    g.wait(lambda s: s.get('iced_top_form') == GAME, 'HUD after scenario picker', 30)
+    after = fixture_driver.wait_running(g, before['world_players'])
+    if after['ticks'] <= before['ticks'] or after['map'] != before['map']:
+        raise RuntimeError('scenario picker did not resume the original world')
+    return dict(picker_stack=picker['stack'], before=before['ticks'], after=after['ticks'])
+
+
 def tour(g, a, summary):
     results = summary['milestones']
     if a.exercise == 'tour':
@@ -528,6 +542,8 @@ def tour(g, a, summary):
     fixture_driver._command(g, f'freeze {GAME} 0 0', ('frozen',), 'unfreeze after gameplay')
     fixture_driver._command(g, f'halt {GAME} 0 0', ('halted',), 'unhalt after gameplay')
     g.note('GAME LAUNCHED: world rendered; physics ticks advancing')
+    if a.pause_scenario:
+        summary['pause_scenario'] = pause_scenario(g)
     if a.play_seconds:
         played = fixture_driver.play(g, a, ai_game=False)
         summary['play'] = {k: v for k, v in played.items() if k != 'samples'}
@@ -2348,6 +2364,8 @@ def main():
     ap.add_argument('--timeout', type=float, default=1800, help='wall seconds the whole run may take')
     ap.add_argument('--config', action='append', default=[], help='block.key=VALUE in the fresh config.yaml')
     ap.add_argument('--play-seconds', type=float, default=None, help='wall seconds of play after the start')
+    ap.add_argument('--pause-scenario', action='store_true',
+                    help='tour/random-game: open Play Scenario from the pause menu and cancel back to gameplay')
     ap.add_argument('--input-check', action='store_true', help='tour/random-game with --play-seconds: F3 twice')
     ap.add_argument('--view-check', action='store_true',
                     help='TEST ONLY, tour/random-game with --play-seconds: the read view in-game forms (SGVW)')
@@ -2403,6 +2421,8 @@ def main():
     unknown = [n for n in a.cast if n not in fixture_driver.CALAMITIES]
     if unknown:
         ap.error(f'--cast: unknown calamities {unknown} (known: {", ".join(fixture_driver.CALAMITIES)})')
+    if a.pause_scenario and a.exercise not in ('tour', 'random-game'):
+        ap.error('--pause-scenario needs --exercise tour or random-game')
     if a.input_check and not a.play_seconds:
         ap.error('--input-check needs --play-seconds')
     if a.exercise in ('tour', 'random-game') and a.play_seconds is None:
