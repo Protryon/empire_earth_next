@@ -1524,7 +1524,11 @@ pub enum Action {
     OptionsEvent(u32),
     /// Invoke the action or research slot with the modifiers captured by the HUD.
     Command { control: u32, right_button: bool, shift: bool },
-    /// The remaining controls (groups, improvements, etc.) still have dedicated toolkit handlers.
+    /// Select the next idle citizen using the same event as the Tab hot key.
+    IdleCitizen { shift: bool },
+    /// Group number in the saved-group table (0..10), with the HUD's captured modifiers.
+    SavedGroup { group: u32, click: ButtonClick },
+    /// The remaining controls (improvements, etc.) still have dedicated toolkit handlers.
     TriggerControl { control: u32, right_button: bool },
     /// Forward a minimap left-click/drag (camera jump / flare) or right-click (minimap order) to `EEUIMiniMap`.
     Minimap(MinimapEvent),
@@ -1541,6 +1545,7 @@ pub fn action_for_control(control: u32) -> Action {
 pub fn action_for_control_click(control: u32, click: ButtonClick) -> Action {
     if !click.right_button {
         match control {
+            CTL_IDLE_CITIZEN => return Action::IdleCitizen { shift: click.shift },
             CTL_OPTIONS => return Action::MainGameEvent(EE_SCREENS_MG_DISPLAY_OPTIONS),
             CTL_DIPLOMACY => return Action::MainGameEvent(EE_SCREENS_MG_DISPLAY_DIPLOMACY),
             CTL_CIV_BUILDER => return Action::MainGameEvent(EE_SCREENS_MG_DISPLAY_CIV_BUILDER),
@@ -1556,6 +1561,9 @@ pub fn action_for_control_click(control: u32, click: ButtonClick) -> Action {
     }
     if let Some(control) = super::hud_model::command_slot(FORM_MAIN_GAME, control) {
         return Action::Command { control, right_button: click.right_button, shift: click.shift };
+    }
+    if (CTL_CONTROL_GROUP_FIRST..CTL_CONTROL_GROUP_FIRST + CTL_CONTROL_GROUP_COUNT as u32).contains(&control) {
+        return Action::SavedGroup { group: control - CTL_CONTROL_GROUP_FIRST, click };
     }
     Action::TriggerControl { control, right_button: click.right_button }
 }
