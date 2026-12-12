@@ -66,7 +66,6 @@ impl FakeHudHost {
             CTL_POPULATION,
             CTL_TITLE,
             CTL_MINIMAP,
-            CTL_HELP_INFO,
             CTL_IDLE_CITIZEN,
             CTL_HIDDEN_UNITS,
             CTL_MINIMAP_FLARE,
@@ -368,10 +367,6 @@ fn update_dispatches_all_controls_and_matches_toolkit_event_table() {
             "control {ctl}"
         );
     }
-    assert_eq!(screen.update(Message::HoverHelp(Some("Diplomacy".to_owned()))), None);
-    assert_eq!(screen.hover_help(), "Diplomacy");
-    assert_eq!(screen.update(Message::HoverHelp(None)), None);
-    assert_eq!(screen.hover_help(), "");
 }
 
 #[test]
@@ -487,23 +482,26 @@ fn simulator_clicks_command_card_cancel_and_control_groups() {
 }
 
 #[test]
-fn simulator_hover_emits_help_tooltip() {
+fn simulator_hover_renders_and_clears_the_help_strip() {
+    theme::load_test_fonts();
     let mut host = FakeHudHost::idle();
     let mut screen = HudScreen::new(Assets::synthetic(), Snapshot::read(&mut host));
-    let size = DESIGN;
-
-    let probed = collect_probes(&screen, size);
-    let dipl = probed.iter().find(|p| p.key == "hud_diplomacy").unwrap();
-    let p = dipl.bounds.center();
-    let mut sim = sim_of(&screen, size);
+    let p = collect_probes(&screen, DESIGN).into_iter().find(|p| p.key == "hud_diplomacy").unwrap().bounds.center();
+    let initial = render_screen_rgba(&screen);
+    let mut sim = sim_of(&screen, DESIGN);
     sim.point_at(p);
-    sim.simulate([iced_core::Event::Mouse(iced_core::mouse::Event::CursorMoved { position: p })]);
-    let msgs: Vec<_> = sim.into_messages().collect();
-    assert!(msgs.contains(&Message::HoverHelp(Some("Diplomacy".to_owned()))), "got {msgs:?}");
-    for m in msgs {
-        let _ = screen.update(m);
-    }
-    assert_eq!(screen.hover_help(), "Diplomacy");
+    sim.simulate([Event::Mouse(mouse::Event::CursorMoved { position: p })]);
+    assert!(sim.into_messages().next().is_none(), "hover should not dispatch a command");
+    screen.set_pointer(p, true, DESIGN, 10);
+    assert!(render_screen_rgba(&screen) == initial);
+    screen.set_pointer(p, true, DESIGN, 11);
+    assert_eq!(screen.button_help.as_ref().unwrap().text, "Diplomacy");
+    let hovered = render_screen_rgba(&screen);
+    let bottom = initial.len() - DESIGN.width as usize * 4 * 16;
+    assert!(hovered[bottom..] != initial[bottom..]);
+    screen.set_pointer(Point::new(400.0, 300.0), true, DESIGN, 12);
+    assert!(screen.button_help.is_none());
+    assert!(render_screen_rgba(&screen) == initial);
 }
 
 // =====================================================================================================================
@@ -1102,8 +1100,11 @@ fn portrait_halves_dispatch_and_update_help_independently() {
 }
 
 fn render_hud_rgba(assets: Assets, snap: Snapshot) -> Vec<u8> {
+    render_screen_rgba(&HudScreen::new(assets, snap))
+}
+
+fn render_screen_rgba(screen: &HudScreen) -> Vec<u8> {
     use iced_core::renderer::Headless;
-    let screen = HudScreen::new(assets, snap);
     let mut renderer = iced_tiny_skia::Renderer::new(iced_core::Font::DEFAULT, iced_core::Pixels(16.0));
     let mut elem = screen.view::<iced_tiny_skia::Renderer>(DESIGN);
     let mut tree = iced_core::widget::Tree::new(&elem);
@@ -1450,8 +1451,6 @@ fn model_buttons_show_fitted_help_only_after_rest_and_drop_it_on_cover_or_remova
         assert!(!crate::iced_ui::creates_toolkit_control(FORM_MAIN_GAME, slot));
     }
     let mut host = FakeHudHost::idle();
-    // The database row only supplies the help strip layout.
-    host.visible_ctls.remove(&CTL_HELP_INFO);
     let mut screen = HudScreen::new(Assets::synthetic(), Snapshot::read(&mut host));
     let point = collect_probes(&screen, DESIGN).into_iter().find(|p| p.key == "hud_diplomacy").unwrap().bounds.center();
     let help = |s: &HudScreen| s.controls().find(|ctl| ctl.index == CTL_HELP_INFO).map(|ctl| ctl.text.clone());
@@ -1460,13 +1459,12 @@ fn model_buttons_show_fitted_help_only_after_rest_and_drop_it_on_cover_or_remova
     screen.set_pointer(point, true, DESIGN, 2);
     assert_eq!(help(&screen).as_deref(), Some("Diplomacy"));
     // Hover changes restart the delay. Snapshot changes refresh text in place.
-    let update = |s: &mut HudScreen, text: &str| {
-        s.snapshot.controls.iter_mut().find(|ctl| ctl.index == CTL_DIPLOMACY).unwrap().help = text.to_owned();
-    };
-    update(&mut screen, "changed price");
+    host.improvement_help.insert(CTL_DIPLOMACY, "changed price".into());
+    screen.set_snapshot(Snapshot::read(&mut host));
     screen.set_pointer(point, true, DESIGN, 2);
     assert_eq!(help(&screen).as_deref(), Some("changed price"));
-    update(&mut screen, "Diplomacy");
+    host.improvement_help.remove(&CTL_DIPLOMACY);
+    screen.set_snapshot(Snapshot::read(&mut host));
     screen.set_pointer(point, false, DESIGN, 3);
     assert!(screen.button_help.is_none());
     screen.set_pointer(point, true, DESIGN, 4);

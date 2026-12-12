@@ -1758,8 +1758,6 @@ pub enum Message {
     PortraitClicked {
         top: bool,
     },
-    /// Hover changed on a control (`Some(help)` while hovered, `None` on leave).
-    HoverHelp(Option<String>),
     /// Left/right click or left-drag on the minimap (`CTL_MINIMAP`, normalized `[0..1]` coords).
     Minimap(MinimapEvent),
     /// Left/right click on a unit slot in the selected-units icon bar (`CTL_UNIT_ICON_BAR`).
@@ -1851,7 +1849,6 @@ pub struct HudScreen {
     snapshot: Snapshot,
     /// Optional GPU-composited minimap override from Renderer R3.8 (`Renderer::minimap()`), cached by revision.
     gpu_minimap: Option<(u64, MinimapSnapshot)>,
-    hover_help: String,
     /// The pointer can leave a panel for the world without sending iced a mouse event.
     now_ms: u64,
     last_pointer: Option<Point>,
@@ -1962,7 +1959,6 @@ impl HudScreen {
             assets,
             snapshot,
             gpu_minimap: None,
-            hover_help: String::new(),
             now_ms: 0,
             last_pointer: None,
             button_hover: None,
@@ -2012,7 +2008,7 @@ impl HudScreen {
     }
 
     /// Hit-test at draw time, including after a stationary pointer's control disappears.
-    /// Form 11's zero help delay is clamped to one millisecond by UpdateHelpText.
+    /// Show Form 11 help after one millisecond at rest, matching its minimum delay.
     pub(super) fn set_pointer(&mut self, point: Point, active: bool, size: Size, now: u64) {
         self.now_ms = now;
         // Reactivating the HUD does not synthesize a mouse move over the old button.
@@ -2073,15 +2069,7 @@ impl HudScreen {
     }
 
     fn controls(&self) -> impl Iterator<Item = &LiveControl> {
-        self.snapshot
-            .controls
-            .iter()
-            .filter(|ctl| ctl.index != CTL_HELP_INFO || self.button_hover.is_none())
-            .chain(self.button_help.iter())
-    }
-
-    pub fn hover_help(&self) -> &str {
-        &self.hover_help
+        self.snapshot.controls.iter().chain(self.button_help.iter())
     }
 
     /// Replaces the live snapshot read from form 11 on the UI thread.
@@ -2092,10 +2080,6 @@ impl HudScreen {
     /// Handles a HUD message and returns any game action to dispatch on the UI thread.
     pub fn update(&mut self, message: Message) -> Option<Action> {
         match message {
-            Message::HoverHelp(help) => {
-                self.hover_help = help.unwrap_or_default();
-                None
-            }
             Message::PortraitClicked { top } => Some(Action::CancelPortrait { top }),
             Message::ControlClicked(index, click) => action_for_control_click(index, click),
             Message::Minimap(event) => {
@@ -2277,7 +2261,6 @@ impl HudScreen {
                         )
                     };
                     let underlay = live_ctl.button_icon_id.and_then(|id| self.assets.button_icon(id));
-                    let help = live_ctl.help.clone();
                     let key = probe_key_for_control(live_ctl.index);
                     let backdrop = if live_ctl.attr_icons.0.is_some() { None } else { def.backdrop.map(rgba_color) };
                     let ctl_index = live_ctl.index;
@@ -2290,10 +2273,7 @@ impl HudScreen {
                         .backdrop(backdrop)
                         .disabled(live_ctl.disabled)
                         .allow_cancel(live_ctl.queue_count > 0)
-                        .on_click(move |click| Message::ControlClicked(ctl_index, click))
-                        .on_hover(move |over| {
-                            Message::HoverHelp(if over && !help.is_empty() { Some(help.clone()) } else { None })
-                        });
+                        .on_click(move |click| Message::ControlClicked(ctl_index, click));
                     if live_ctl.queue_count > 0 {
                         btn = btn.count_label(format!("{}", live_ctl.queue_count), font, text_size);
                     }
@@ -2493,16 +2473,7 @@ impl HudScreen {
                         }
                         continue;
                     }
-                    // Hover help strip (`12`) displays `self.hover_help` when hovering a HUD button.
-                    let content = if live_ctl.index == CTL_HELP_INFO {
-                        if self.button_hover.is_none() && !self.hover_help.is_empty() {
-                            self.hover_help.as_str()
-                        } else {
-                            live_ctl.text.as_str()
-                        }
-                    } else {
-                        live_ctl.text.as_str()
-                    };
+                    let content = live_ctl.text.as_str();
                     if content.is_empty() {
                         continue;
                     }

@@ -197,7 +197,6 @@ pub struct SpriteButton<'a, M> {
     height: Length,
     on_press: Option<M>,
     on_click: Option<Box<dyn Fn(ButtonClick) -> M + 'a>>,
-    on_hover: Option<Box<dyn Fn(bool) -> M + 'a>>,
 }
 
 impl<'a, M: Clone> SpriteButton<'a, M> {
@@ -226,7 +225,6 @@ impl<'a, M: Clone> SpriteButton<'a, M> {
             height: Length::Fill,
             on_press: None,
             on_click: None,
-            on_hover: None,
         }
     }
 
@@ -332,11 +330,6 @@ impl<'a, M: Clone> SpriteButton<'a, M> {
         self.on_click = Some(Box::new(click));
         self
     }
-
-    pub fn on_hover(mut self, hover: impl Fn(bool) -> M + 'a) -> Self {
-        self.on_hover = Some(Box::new(hover));
-        self
-    }
 }
 
 impl<M: Clone, R: crate::UiRenderer> Widget<M, iced_core::Theme, R> for SpriteButton<'_, M> {
@@ -382,12 +375,7 @@ impl<M: Clone, R: crate::UiRenderer> Widget<M, iced_core::Theme, R> for SpriteBu
             state.modifiers = *mods;
         }
         let over = cursor.is_over(layout.bounds());
-        if over != state.hovered {
-            state.hovered = over;
-            if let Some(hover) = &self.on_hover {
-                shell.publish(hover(over));
-            }
-        }
+        state.hovered = over;
         if self.disabled {
             state.pressed = false;
             if !self.allow_cancel {
