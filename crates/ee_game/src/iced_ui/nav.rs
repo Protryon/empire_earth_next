@@ -10,9 +10,11 @@
 //! - once they are no longer the bottom of the toolkit's stack (a form under the screen closed), the screen is
 //!   **gone**.
 //!
-//! The stack keeps no toolkit pointer: only form ids. It is the mailbox's, written by the UI thread (the screen
+//! The stack identifies toolkit forms only by id. A modal owns a request with opaque callback data
+//! for the UI thread. The stack is the mailbox's, written by the UI thread (the screen
 //! events' push and pop, [`crate::iced_ui::nav_push`]) and read by its pump and the fixture's poll.
 
+use crate::screens::dialog::model::Model as Modal;
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::{Arc, Weak};
 
@@ -26,10 +28,10 @@ use super::{
 
 /// One model-backed screen on the stack: the screen, the toolkit's form ids under it when it was pushed, and its
 /// model.
-#[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct NavEntry {
     // A question can refer to this push without keeping the screen alive.
     instance: Arc<()>,
+    pub(super) modal: Option<Box<Modal>>,
     pub(crate) screen: ScreenId,
     pub(crate) under: Vec<u32>,
     pub(crate) model: Model,
@@ -545,8 +547,9 @@ impl Model {
 /// `SwitchToForm` or `OpenForm` of a model-backed screen, which has no form for the UI thread's message to carry: the
 /// request waits on the screen stack's queue ([`crate::iced_ui::request_screen`]) and the UI thread's message
 /// (`EE_SCREENS_UI_MSG_SCREEN_REQUEST`) takes it, in order.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum ScreenRequest {
+    /// Display carries the callbacks and the complete state of this single prompt.
+    Modal(Box<Modal>),
     /// pushed over the top screen (`SwitchToForm`: the UI thread's 0x414)
     SwitchTo(ScreenId),
     /// swapped in for the top screen (`OpenForm`: the UI thread's 0x40d)
@@ -555,8 +558,9 @@ pub(crate) enum ScreenRequest {
 
 impl ScreenRequest {
     /// The screen's form id (the screens' push and swap name it so).
-    pub(crate) fn form(self) -> Option<u32> {
+    pub(crate) fn form(&self) -> Option<u32> {
         match self {
+            ScreenRequest::Modal(_) => Some(FORM_MODAL_DIALOG),
             ScreenRequest::SwitchTo(s) | ScreenRequest::Open(s) => s.toolkit_form(),
         }
     }
@@ -579,7 +583,7 @@ impl DeleteFile {
 }
 
 /// The model-backed screens up or covered, in push order, and the open events set on their forms.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
+#[derive(Default)]
 pub(crate) struct Nav {
     entries: Vec<NavEntry>,
     /// the events set to run when a model-backed form opens (`SetEvent(kFormOpen, ..)` by its opener: the lobby's on
@@ -591,6 +595,7 @@ pub(crate) struct Nav {
 /// here.
 pub(crate) const fn model_backed(form: u32) -> Option<ScreenId> {
     match form {
+        FORM_MODAL_DIALOG => Some(ScreenId::ModalDialog),
         FORM_MAIN_MENU => Some(ScreenId::MainMenu),
         FORM_GAME_TOOLS => Some(ScreenId::GameTools),
         FORM_SINGLE_PLAYER => Some(ScreenId::SinglePlayer),
@@ -680,9 +685,14 @@ impl Nav {
 
     /// `screen` pushed over the toolkit's stack `toolkit` (and over the screens up on it).
     pub(crate) fn push(&mut self, screen: ScreenId, toolkit: &[u32]) {
+        self.push_entry(screen, toolkit, None);
+    }
+
+    pub(super) fn push_entry(&mut self, screen: ScreenId, toolkit: &[u32], modal: Option<Box<Modal>>) {
         self.prune(toolkit);
         self.entries.push(NavEntry {
             instance: Arc::new(()),
+            modal,
             screen,
             under: toolkit.to_vec(),
             model: Model::default(),
@@ -705,7 +715,16 @@ impl Nav {
             .iter()
             .rev()
             .filter(|e| toolkit.starts_with(&e.under) && toolkit[e.under.len()..].iter().all(|&f| !covers(f)));
+        // Modal boxes occupy the same rectangle. The stack keeps every request, while
+        // the graphics thread draws only the foremost modal above the underlying screen.
+        let mut modal_visible = false;
         for e in live {
+            if e.screen == ScreenId::ModalDialog {
+                if modal_visible {
+                    continue;
+                }
+                modal_visible = true;
+            }
             drawn.push((e.screen, e.under.len()));
             if e.screen.toolkit_form().is_none_or(covers) {
                 break;
@@ -779,10 +798,28 @@ impl Nav {
 
     /// A pop: the top screen of all closes when it is a model-backed one (its screen); else `None`, and the toolkit
     /// pops its own top form.
+    #[cfg(test)]
     pub(crate) fn pop(&mut self, toolkit: &[u32]) -> Option<ScreenId> {
+        self.pop_entry(toolkit).map(|e| e.screen)
+    }
+
+    pub(super) fn pop_entry(&mut self, toolkit: &[u32]) -> Option<NavEntry> {
         self.prune(toolkit);
         let at = self.entries.iter().rposition(|e| e.under == toolkit)?;
-        Some(self.entries.remove(at).screen)
+        Some(self.entries.remove(at))
+    }
+
+    pub(super) fn modal(&self) -> Option<&Modal> {
+        self.entries.iter().rev().find_map(|entry| entry.modal.as_deref())
+    }
+
+    /// An action can only be answered by the topmost box, never a covered one.
+    pub(super) fn modal_action(&mut self, toolkit: &[u32], action: super::modal_dialog::Action) -> bool {
+        self.entries
+            .last_mut()
+            .filter(|e| e.under == toolkit)
+            .and_then(|entry| entry.modal.as_deref_mut())
+            .is_some_and(|model| model.apply(action))
     }
 
     /// The whole stack as form ids, bottom first: the toolkit's forms with each model-backed screen's form id at the

@@ -1,13 +1,16 @@
 //! The request lives with one dialog. Only the chosen answer crosses the UI thread's close queue.
 
 use core::ffi::c_void;
+use core::sync::atomic::AtomicPtr;
 
 use super::{DLG_CALLBACK_EDIT_TEXT, DLG_CALLBACK_FIRST, DLG_CALLBACK_SECOND};
 use crate::gamecpp::server_direct::Callback;
 use crate::iced_ui::nav::DeleteFile;
 
 pub(crate) enum Answer {
-    Call(Callback, *mut c_void),
+    // The request may cross from the game thread to the UI thread. Keep the opaque argument
+    // intact until the receiving UI thread consumes it. Only that callback may dereference it.
+    Call(Callback, AtomicPtr<c_void>),
     Edit(Callback, Vec<u8>),
     Delete(DeleteFile),
 }
@@ -62,7 +65,7 @@ mod tests {
     fn request(data: &mut [u8; 2]) -> Request {
         Request::new(
             b"test".to_vec(),
-            data.each_mut().map(|v| Some(Answer::Call(callback, core::ptr::from_mut(v).cast()))),
+            data.each_mut().map(|v| Some(Answer::Call(callback, AtomicPtr::new(core::ptr::from_mut(v).cast())))),
         )
     }
 
@@ -75,9 +78,9 @@ mod tests {
         show(&mut one, EE_SCREENS_DIALOG_QUESTION, 1, false);
         show(&mut two, EE_SCREENS_DIALOG_YES_NO_CANCEL, 1, false);
         let Some(Answer::Call(_, data)) = two.finish(Some(2), || unreachable!()) else { panic!() };
-        assert_eq!(data, core::ptr::from_mut(&mut b[1]).cast());
+        assert_eq!(data.into_inner(), core::ptr::from_mut(&mut b[1]).cast());
         let Some(Answer::Call(_, data)) = one.finish(Some(1), || unreachable!()) else { panic!() };
-        assert_eq!(data, core::ptr::from_mut(&mut a[0]).cast());
+        assert_eq!(data.into_inner(), core::ptr::from_mut(&mut a[0]).cast());
         for (kind, pressed, fires) in [
             (EE_SCREENS_DIALOG_YES_NO_CANCEL, Some(3), false),
             (EE_SCREENS_DIALOG_QUESTION, None, false),

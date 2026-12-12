@@ -1,4 +1,4 @@
-//! Generic modal dialog (`EEUIFError`, `screens/dialog.rs` / `screens/shells_dialog.rs`) in iced.
+//! Generic modal dialog (`EEUIFError`, `screens/dialog.rs` / `screens/dialog/model.rs`) in iced.
 //!
 //! Renders all five `EEUIFError` modes (`Message`, `Question`, `YesNoCancel`, `Password`, `Cancel`) over the active
 //! game or menu screen using the toolkit's exact gold-framed parchment panel (`EEGenericBack_Gold`, fill
@@ -7,7 +7,7 @@
 //! edit box for text/password prompts.
 //!
 //! The UI thread builds a snapshot and the callback routes from the same Display plan.
-//! Actions return to that dialog's model. The shell still participates in the manager's form stack.
+//! Actions return to that dialog's model. Each push owns its own edit text and answer.
 
 use ee_iced::{Element, FlatButton, FlatButtonSkin, PanelSkin, PlacedGlyph, ProbeWrap, SkinnedPanel, UiRenderer};
 use iced_core::{Border, Color, Length, Rectangle, Size};
@@ -17,7 +17,7 @@ use super::theme::{self, DESIGN};
 use super::toolkit_text::{Align, ControlFont, FontCache, FontScale, TextLayout};
 use super::ui_db::UiDb;
 
-/// Synthetic toolkit form ID assigned to `EEUIFError` shell forms (`screens/dialog_inputs_ffi.rs`).
+/// Synthetic form ID shared by modal entries on the navigation stack.
 /// Distinct from `dbuiforms.csv` IDs (`0..40`) and `FORM_SCENARIO_EDITOR` (`u32::MAX`).
 pub const FORM_MODAL_DIALOG: u32 = u32::MAX - 1;
 
@@ -120,7 +120,7 @@ impl TextAlign {
     }
 }
 
-/// Read-only view of a Display plan or the legacy form controls.
+/// Read-only view of a Display plan.
 pub trait ModalDialogHost {
     /// Returns the message label text (control 0).
     fn label_text(&mut self) -> String;

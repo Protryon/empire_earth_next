@@ -1,5 +1,4 @@
-//! A modal's controls live with the request. The shell only participates in the UI manager's
-//! switch, close and destruction sequence. The iced view supplies the entire layout.
+//! Each navigation entry owns a box's controls and request. The iced view supplies its layout.
 
 use crate::iced_ui::modal_dialog::{Action, DialogMode, ModalDialogHost, Snapshot, CTL_EDIT};
 use crate::screens::dialog::{
@@ -56,7 +55,7 @@ impl<F> ModalDialogHost for Plan<'_, F> {
 
 pub(crate) struct Model {
     request: Request,
-    snapshot: Snapshot,
+    pub(crate) snapshot: Snapshot,
     visible: [bool; 3],
     pressed: Option<usize>,
 }
@@ -91,7 +90,7 @@ impl Model {
     }
 
     /// Only one press can enqueue a close. Ignore input while that close is pending.
-    pub(super) fn apply(&mut self, action: Action) -> bool {
+    pub(crate) fn apply(&mut self, action: Action) -> bool {
         if self.pressed.is_some() {
             return false;
         }
@@ -108,39 +107,8 @@ impl Model {
         }
     }
 
-    pub(super) fn finish(self) -> Option<Answer> {
+    pub(crate) fn finish(self) -> Option<Answer> {
         self.request.finish(self.pressed, || self.snapshot.edit_text.into_bytes())
-    }
-}
-
-#[cfg(not(test))]
-pub(crate) struct Modal(pub(crate) core::cell::RefCell<Option<Model>>);
-
-#[cfg(not(test))]
-impl super::Kind for Modal {
-    fn name(&self) -> &'static core::ffi::CStr {
-        c"EEUIFError"
-    }
-
-    fn overrides(&self) -> u64 {
-        (1 << super::EE_SCREENS_SV_OPEN) | (1 << super::EE_SCREENS_SV_CLOSE)
-    }
-
-    fn virt(&self, c: &super::Ctx, v: u32, a: i64, b: i64, f: &mut [f32; 4]) -> i64 {
-        if v == super::EE_SCREENS_SV_CLOSE && super::closing_top(c.ctl) {
-            if let Some(model) = self.0.take() {
-                super::post_answer(c.ctl, model.finish());
-            }
-        }
-        c.form_base(v, a, b, f)
-    }
-
-    fn modal_snapshot(&self) -> Option<Snapshot> {
-        self.0.borrow().as_ref().map(|m| m.snapshot.clone())
-    }
-
-    fn modal_action(&self, action: Action) -> bool {
-        self.0.borrow_mut().as_mut().is_some_and(|m| m.apply(action))
     }
 }
 

@@ -407,6 +407,7 @@ pub(crate) mod shell_factories;
 // the generic C++ shells' kinds (UI cluster round 3: the game's control classes whose C++ classes are gone)
 pub mod shells;
 pub mod shells_chat;
+#[cfg(test)]
 pub mod shells_dialog;
 pub mod shells_editor;
 #[cfg(not(test))]
@@ -465,6 +466,7 @@ pub(crate) mod cpp_direct;
 #[cfg(not(test))]
 pub(crate) mod cu_direct;
 pub(crate) mod cursor_calls;
+#[cfg(test)]
 pub(crate) mod dialog_calls;
 #[cfg(not(test))]
 pub(crate) mod es_direct;
@@ -534,8 +536,6 @@ pub(crate) mod ui_message_calls;
 pub mod ui_objects;
 #[cfg(not(test))]
 pub(crate) mod ui_objects_ffi;
-#[cfg(not(test))]
-pub(crate) mod uit_dialog;
 pub(crate) mod uit_direct;
 #[cfg(not(test))]
 pub(crate) mod uit_globals;
