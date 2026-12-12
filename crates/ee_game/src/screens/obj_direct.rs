@@ -569,10 +569,6 @@ fn display_mode(c: usize, mode: u32) {
     direct::control_call(ui(c), C::SetDisplayMode, mode as isize, 0);
 }
 
-/// `kDisplayModeHidden`, `kDisplayModeShown` (ui ids.h).
-const DISPLAY_HIDDEN: u32 = 0;
-const DISPLAY_SHOWN: u32 = 1;
-
 /// `kButtonStatePressed` (ui ids.h).
 const BUTTON_PRESSED: u32 = 2;
 
@@ -586,12 +582,6 @@ pub(crate) fn control_height(c: usize) -> f32 {
 }
 pub(crate) fn control_set_display_mode(c: usize, mode: u32) {
     display_mode(c, mode as u32);
-}
-pub(crate) fn sci_button_shown(button: usize) {
-    display_mode(button, DISPLAY_SHOWN);
-}
-pub(crate) fn sci_button_hidden(button: usize) {
-    display_mode(button, DISPLAY_HIDDEN);
 }
 /// `SetBgOpacity(GetBgOpacity())`.
 pub(crate) fn control_refresh_opacity(c: usize) {
@@ -1248,10 +1238,6 @@ pub(crate) fn sh_form_list_selection(
 ) -> i64 {
     let list = direct::form_call(form(c), F::ControlById, id as u32 as isize, 0) as Cpp;
     list_current(list, selection) as i64
-}
-/// `UIBlinkingButton::SetIsBlinking(blinking)`.
-pub(crate) fn sci_button_blinking(button: usize, blinking: bool) {
-    direct::button_call(ui(button), B::BlinkSetIsBlinking, blinking as isize, 0);
 }
 /// `static_cast<UIControl*>(button)` (UIControl is UIButton's only base: the same pointer).
 pub(crate) fn um_button_control(button: usize) -> usize {

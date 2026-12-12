@@ -62,6 +62,10 @@ impl hud::HudHost for LiveHudHost<'_> {
         self.model.bar(control)
     }
 
+    fn blink_start(&self, control: u32) -> Option<u64> {
+        self.model.blinking.get(&control).copied()
+    }
+
     fn command_sprite(&self, control: u32) -> Option<u32> {
         self.model.command_sprite(control)
     }

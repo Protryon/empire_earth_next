@@ -118,21 +118,15 @@ pub(crate) fn ui_message(op: u32, a: i64) -> Option<i64> {
     Some(0)
 }
 
-/// `kMainGameIngameOptions` (ee/EEUIManager.h): the main game form's options button.
-const MAIN_GAME_OPTIONS: u32 = 3;
-
-/// `((UIBlinkingButton*)gUIManager->GetMainGameForm()->GetControl(kMainGameIngameOptions))->SetIsBlinking(true)` (the
-/// physics' options blink).
+/// Physics requests attention on the options button.
 pub(crate) fn options_button_blink() {
-    let button = direct::control(ui_objects::main_game_form(), MAIN_GAME_OPTIONS);
-    direct::button_call(button, ee_ui::buttonobj::EeUiButtonCall::BlinkSetIsBlinking, 1, 0);
+    crate::iced_ui::hud_model::record_blink(crate::iced_ui::hud::CTL_OPTIONS, true);
 }
 
 /// The screens' ops (`EEScreens.cpp`'s `ee_screenscpp_call`) on the main game form's toolkit objects and record.
 pub(crate) fn screens(op: u32, a: u32, b: u32) -> Option<u32> {
     use crate::screens::main_game::*;
     use crate::screens::main_game_options::EE_SCREENS_GAME_GO_OPTIONS_BLINK_OFF;
-    use ee_ui::buttonobj::EeUiButtonCall;
     let main = ui_objects::main_game_form;
     match op {
         EE_SCREENS_GAME_MG_REFRESH_GROUP => {
@@ -153,8 +147,7 @@ pub(crate) fn screens(op: u32, a: u32, b: u32) -> Option<u32> {
         }
         EE_SCREENS_GAME_MG_COPY_BITMAPS => crate::iced_ui::hud_model::copy_command_sprites(a, b),
         EE_SCREENS_GAME_GO_OPTIONS_BLINK_OFF => {
-            let button = direct::control(main(), MAIN_GAME_OPTIONS);
-            direct::button_call(button, EeUiButtonCall::BlinkSetIsBlinking, 0, 0);
+            crate::iced_ui::hud_model::record_blink(crate::iced_ui::hud::CTL_OPTIONS, false);
         }
         _ => return None,
     }

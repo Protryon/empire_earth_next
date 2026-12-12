@@ -1352,3 +1352,25 @@ fn action_buttons_can_use_both_sprites_of_a_hidden_menu_item() {
         assert_ne!(faces.pressed, action.pressed);
     }
 }
+
+#[test]
+fn blink_rates_and_face_opacity_follow_the_hud_table() {
+    let mut assets = Assets::synthetic();
+    assets.db = Form11Db::parse_bytes(
+        include_bytes!(concat!(env!("CARGO_MANIFEST_DIR"), "/../../data/db/dbuiback.csv")),
+        include_bytes!(concat!(env!("CARGO_MANIFEST_DIR"), "/../../data/db/dbuicontrols.csv")),
+    )
+    .unwrap();
+    let mut screen = HudScreen::new(assets, Snapshot::default());
+    for (index, rate) in [(3, 250), (5, 500), (109, 500), (234, 500), (235, 500)] {
+        assert!(!crate::iced_ui::creates_toolkit_control(FORM_MAIN_GAME, index));
+        assert_eq!(screen.assets.db.blink_rates.get(&index), Some(&rate));
+        let mut ctl = LiveControl { index, blink_start: Some(100), ..Default::default() };
+        for (offset, expected) in [(0, 0.0), (rate / 2, 0.707107), (rate, 1.0), (rate * 2, 0.0)] {
+            screen.now_ms = 100 + offset;
+            assert!((screen.button_opacity(&ctl) - expected).abs() < 1e-5);
+        }
+        ctl.blink_start = None;
+        assert_eq!(screen.button_opacity(&ctl), 1.0);
+    }
+}

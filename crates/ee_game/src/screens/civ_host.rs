@@ -16,16 +16,12 @@ fn c_str(text: &[u8]) -> &[u8] {
 }
 
 /// The main game form's civilization builder button (0) or the large builder alert (else) (`EECBMainButton`).
-fn main_button<C: Cpp + ?Sized>(c: &mut C, which: i64) -> usize {
-    if which != 0 {
-        return c.cbh_main_alert_button();
-    }
-    let id = c.cbh_main_game_form_id();
-    let form = c.cbh_form(id);
-    if form == 0 {
-        0
+fn main_button(which: i64) -> u32 {
+    use crate::iced_ui::hud::{CTL_CIV_BUILDER, CTL_LARGE_CIV_BUILDER_ALERT};
+    if which == 0 {
+        CTL_CIV_BUILDER
     } else {
-        c.cbh_main_builder_button(form)
+        CTL_LARGE_CIV_BUILDER_ALERT
     }
 }
 
@@ -206,18 +202,13 @@ pub(crate) fn op<C: Cpp + ?Sized>(
             c.cbh_set_blink_flag(a != 0);
             0
         }
-        EE_SCREENS_CBW_MAIN_BUTTON => (main_button(c, a) != 0) as i64,
+        EE_SCREENS_CBW_MAIN_BUTTON => (c.sci_main_form() != 0) as i64,
         EE_SCREENS_CBW_MAIN_BLINK => {
-            let button = main_button(c, a);
-            c.cbh_button_blink(button, b != 0);
+            c.hud_blink(main_button(a), b != 0);
             0
         }
         EE_SCREENS_CBW_MAIN_DISPLAY => {
-            let button = main_button(c, a);
-            c.control_set_display_mode(button, (b != 0) as u32);
-            use crate::iced_ui::hud::{CTL_CIV_BUILDER, CTL_LARGE_CIV_BUILDER_ALERT};
-            let index = if a == 0 { CTL_CIV_BUILDER } else { CTL_LARGE_CIV_BUILDER_ALERT };
-            crate::iced_ui::hud_model::record_visible(index, b != 0);
+            c.hud_visible(main_button(a), b != 0);
             0
         }
         EE_SCREENS_CBW_F_DIRECTORY => {
@@ -347,17 +338,12 @@ mod tests {
     #[test]
     fn the_main_buttons_the_builder_on_its_form_and_the_alert() {
         let mut fake = Fake::default();
-        fake.answer("cbh_main_game_form_id", &[1]).answer("cbh_form", &[10]);
-        fake.answer("cbh_main_builder_button", &[11]);
+        fake.answer("sci_main_form", &[10]);
+        assert_eq!(run(&mut fake, EE_SCREENS_CBW_MAIN_BUTTON, 0, 0, 0, 0, b"").0, 1);
         run(&mut fake, EE_SCREENS_CBW_MAIN_BLINK, 0, 0, 1, 0, b"");
-        assert_eq!(
-            fake.calls(),
-            "cbh_main_game_form_id()\ncbh_form(1)\ncbh_main_builder_button(10)\ncbh_button_blink(11, true)"
-        );
-        let mut fake = Fake::default();
-        fake.answer("cbh_main_alert_button", &[12]);
         run(&mut fake, EE_SCREENS_CBW_MAIN_DISPLAY, 0, 1, 0, 0, b"");
-        assert_eq!(fake.calls(), "cbh_main_alert_button()\ncontrol_set_display_mode(12, 0)");
+        run(&mut fake, EE_SCREENS_CBW_MAIN_BLINK, 0, 1, 0, 0, b"");
+        assert_eq!(fake.calls(), "sci_main_form()\nhud_blink(5, true)\nhud_visible(234, false)\nhud_blink(234, false)");
     }
 
     #[test]
