@@ -20,6 +20,7 @@ use ee_won_gui::guistrobj::{
     gstr_release, EeWonGstr, EeWonGstrOp as GOp, EeWonGstrRead as GRead,
 };
 
+#[cfg(test)]
 use crate::lobbyctl::EeWonLobbyCtlOp as Op;
 use crate::resource::EeWonLobbyRes as R;
 use ee_won_core::sound::SoundCall as SC;
@@ -27,6 +28,7 @@ use ee_won_core::text::WonText;
 
 // `offsetof(TextListItem, mText)` (LobbyNetCtrlHost.cpp asserts it): the item's text pointer (its colour is its
 // record): ee_won_gui records.rs's, one per platform.
+#[cfg(test)]
 use ee_won_gui::records::EE_WON_TEXT_ITEM_TEXT_AT;
 /// `offsetof(ChatCommandParser, mParser)` (LobbyNetCtrlHost.cpp asserts it): the parser's Rust object.
 pub const EE_WON_CHAT_PARSER_AT: usize = 16;
@@ -141,11 +143,14 @@ impl Drop for GuiText {
 
 /// A model text member as a control's text argument: in the game the model's value made a text (given back on
 /// drop); in a driver's world the host's own text (its `MGet`, borrowed).
+#[cfg(test)]
 pub(crate) enum TextArg {
     Borrowed(isize),
     Made(GuiText),
 }
 
+#[cfg(test)]
+#[cfg(test)]
 impl TextArg {
     /// The model's text member `t` of `obj` made a text.
     pub(crate) fn model(obj: isize, t: crate::modelobj::ModelText) -> Self {
@@ -188,6 +193,7 @@ pub(crate) unsafe fn append_text(slot: *mut *mut EeWonGstr, text: isize) {
 ///
 /// # Safety
 /// As [`append`].
+#[cfg(test)]
 unsafe fn append_unit(slot: *mut *mut EeWonGstr, ch: i32) {
     // SAFETY: the contract
     unsafe { ee_won_gstr_edit(GOp::AppendUnit, slot, std::ptr::null(), ch, 0, 0) };
@@ -236,6 +242,7 @@ impl Slot {
 ///
 /// # Safety
 /// `slot` is a `GUIString` (NULL or a held text).
+#[cfg(test)]
 pub(crate) unsafe fn assign(slot: *mut *mut EeWonGstr, p: isize) {
     let new = t(p);
     // SAFETY: the contract
@@ -341,6 +348,7 @@ pub(crate) fn logicmgr_op(op: crate::logicmgr::EeWonLogicMgrOp, a: isize) -> Opt
 
 // ---- the list items (TextListItem's text and colour, ListItem's members: read in place)
 
+#[cfg(test)]
 fn item_text(item: isize) -> *mut *mut EeWonGstr {
     (item as usize + EE_WON_TEXT_ITEM_TEXT_AT) as *mut *mut EeWonGstr
 }
@@ -353,12 +361,18 @@ fn item_rec(item: isize) -> &'static mut ee_won_gui::records::EeWonListItemRec {
 // ---- the C++ statics of the compound cases
 
 /// ChatAddFormatted's strings and the array of their `GUIString*`s (`sEELobbyFmtStrings`, `sEELobbyFmtText`).
+#[cfg(test)]
 static FMT: [Slot; 2] = [Slot::new(), Slot::new()];
+#[cfg(test)]
 struct FmtTexts([*const *mut EeWonGstr; 2]);
 // SAFETY: two pointers to the statics above, never written
+#[cfg(test)]
+#[cfg(test)]
 unsafe impl Sync for FmtTexts {}
+#[cfg(test)]
 static FMT_TEXTS: FmtTexts = FmtTexts([FMT[0].0.as_ptr().cast_const(), FMT[1].0.as_ptr().cast_const()]);
 /// EeColumn's text (`sEELobbyColumnText`).
+#[cfg(test)]
 static COLUMN: Slot = Slot::new();
 /// `LOBBY_SOUND(row)->call(a)` (R6 WON GUI round 41: the sounds are soundobj.rs's).
 fn snd(row: crate::resource::EeWonLobbyRes, call: ee_won_core::sound::SoundCall, a: isize) -> isize {
@@ -366,6 +380,7 @@ fn snd(row: crate::resource::EeWonLobbyRes, call: ee_won_core::sound::SoundCall,
 }
 
 /// The controls' text and event ops (lobbyctl.rs and rows.rs, in the game; `None`: the host's).
+#[cfg(test)]
 pub(crate) fn ctl_op(op: Op, a: isize, b: isize, c: isize) -> Option<isize> {
     if !is_game() {
         return None;
@@ -725,24 +740,19 @@ pub(crate) fn route_op(op: crate::routelogic::EeWonRouteLogicOp, a: isize, b: is
     Some(r)
 }
 
-/// `offsetof(ComboBox, mEdit)`, the combo box's input box (`SmartPtr<InputBox>`).
-static COMBO_EDIT_AT: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
-
-pub fn register_combo_edit(combo_edit: usize) {
-    COMBO_EDIT_AT.store(combo_edit, std::sync::atomic::Ordering::Release);
-}
-
 /// A combo box's `mEdit.get()` (0 outside the game).
+#[cfg(test)]
 pub(crate) fn combo_edit(combo: isize) -> isize {
-    let at = COMBO_EDIT_AT.load(std::sync::atomic::Ordering::Acquire);
-    if at == 0 || combo == 0 {
+    let at = ee_won_gui::records::EE_WON_COMBO_PARTS_AT;
+    if !is_game() || combo == 0 {
         return 0;
     }
-    // SAFETY: a live ComboBox: its input box pointer at the registered offset
+    // SAFETY: a live ComboBox: its input box pointer at its recorded offset
     of(combo + at as isize)
 }
 
 /// An input box's `GetText()` (its Rust box's real text; the empty text for NULL or outside the game).
+#[cfg(test)]
 fn input_text(input: isize) -> isize {
     if input == 0 {
         return ee_won_gstr_empty() as isize;
