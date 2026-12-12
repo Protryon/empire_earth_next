@@ -61,7 +61,6 @@ pub fn slot_long(c: Cpp, slot: S) -> isize {
     slot_of(c, slot, 0, 0, &NO_F) as i32 as isize
 }
 
-
 // ---- the toolkit's own callers (lle_cpp.rs; once UIControl.cpp's one-statement shims)
 #[cfg_attr(test, allow(dead_code))]
 pub(crate) mod cpp {

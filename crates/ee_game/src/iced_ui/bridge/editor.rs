@@ -52,13 +52,14 @@ fn editor_size() -> (f32, f32) {
 
 /// Fit once when a hover matures. The popup stays at that position until the hover changes.
 #[cfg(not(test))]
-fn read_help_popup(form: usize) -> Option<editor_subscreens::help::HelpPopup> {
+fn read_help_popup() -> Option<editor_subscreens::help::HelpPopup> {
     use crate::iced_ui::toolkit_text::{ControlFont, ToolkitFont};
     use crate::screens::editor_form_ffi;
     use ee_base::plat_ui::label_fit::{help_popup_location, location_rects, TEXT_LABEL_MARGIN};
     use ee_base::plat_ui::rect::{UiPoint, UiRect};
 
     let now = ee_base::plat_core::time::PlatTimeMilliseconds64();
+    let form = editor_key();
     let mut active = None;
     editor_form_ffi::update_model(form, |state| {
         if state.help.ready(now) {
@@ -94,10 +95,10 @@ fn read_help_popup(form: usize) -> Option<editor_subscreens::help::HelpPopup> {
 
 /// A model transition starts the timer once per target, even when neighbouring controls share help text.
 #[cfg(not(test))]
-fn pointer_at(form: usize, x: i32, y: i32) {
+fn pointer_at(x: i32, y: i32) {
     use crate::screens::editor_form_ffi;
     let mut changed = None;
-    editor_form_ffi::update_model(form, |state| changed = state.move_pointer(x, y));
+    editor_form_ffi::update_model(editor_key(), |state| changed = state.move_pointer(x, y));
     if let Some(target) = changed {
         let text = target.and_then(crate::screens::hud_direct::resource_string).unwrap_or_default();
         editor_form_ffi::record_help(text, 600);
@@ -239,7 +240,7 @@ impl scenario_editor::ScenarioEditorHost for LiveScenarioEditorHost {
     }
 
     fn help_popup(&mut self) -> Option<editor_subscreens::help::HelpPopup> {
-        read_help_popup(self.0)
+        read_help_popup()
     }
 
     fn list_scroll(&mut self, control: u32) -> Option<editor_subscreens::scroll::ListScroll> {
@@ -375,7 +376,7 @@ pub(crate) fn dispatch_scenario_editor_action(action: scenario_editor::Action) {
                 });
             }
         }
-        scenario_editor::Action::PointerAt { x, y } => pointer_at(form, x, y),
+        scenario_editor::Action::PointerAt { x, y } => pointer_at(x, y),
         scenario_editor::Action::RotateStep(step) => {
             crate::screens::editor_unit_ffi::rotate(form, crate::screens::editor_unit::RotationInput::Step(step));
         }
@@ -533,7 +534,7 @@ impl editor_subscreens::EditorSubscreensHost for LiveScenarioEditorHost {
     }
 
     fn help_popup(&mut self) -> Option<editor_subscreens::help::HelpPopup> {
-        read_help_popup(self.0)
+        read_help_popup()
     }
 
     fn tech_marks(&mut self, control: u32) -> Vec<usize> {
@@ -735,7 +736,7 @@ pub(crate) fn dispatch_editor_subscreens_action(action: editor_subscreens::Actio
         editor_subscreens::Action::ListScroll(call) => crate::screens::editor_form_ffi::update_model(form, |state| {
             editor_subscreens::tech_scroll::scroll(&mut state.tech_lists, call)
         }),
-        editor_subscreens::Action::PointerAt { x, y } => pointer_at(form, x, y),
+        editor_subscreens::Action::PointerAt { x, y } => pointer_at(x, y),
         editor_subscreens::Action::ToggleDiplomacy(control) => {
             crate::screens::editor_form_ffi::toggle_diplomacy(form, control);
         }
@@ -746,7 +747,7 @@ pub(crate) fn dispatch_editor_subscreens_action(action: editor_subscreens::Actio
 }
 
 #[cfg(not(test))]
-struct LiveEditorTriggersHost(usize, crate::screens::editor_form::EditorModel);
+struct LiveEditorTriggersHost(crate::screens::editor_form::EditorModel);
 
 #[cfg(not(test))]
 impl editor_triggers::EditorTriggersHost for LiveEditorTriggersHost {
@@ -757,51 +758,51 @@ impl editor_triggers::EditorTriggersHost for LiveEditorTriggersHost {
     }
 
     fn load_status(&mut self) -> String {
-        self.1.status.text.clone()
+        self.0.status.text.clone()
     }
 
     fn trigger_draft(&mut self) -> crate::screens::editor_tscreen::TriggerDraft {
-        self.1.trigger_draft.clone()
+        self.0.trigger_draft.clone()
     }
     fn trigger_rows(&mut self) -> crate::screens::editor_trigger::TriggerRows {
-        self.1.trigger_rows.clone()
+        self.0.trigger_rows.clone()
     }
     fn trigger_statement(&mut self) -> Option<crate::screens::editor_trigger::TriggerStatement> {
-        self.1.trigger_statement
+        self.0.trigger_statement
     }
     fn trigger_types(&mut self) -> crate::screens::editor_subscreens::TriggerTypes {
-        self.1.trigger_types
+        self.0.trigger_types
     }
     fn object_fields(&mut self) -> crate::screens::editor_object::ObjectFields {
-        self.1.object_fields.clone()
+        self.0.object_fields.clone()
     }
     fn object_mode(&mut self) -> Option<crate::screens::editor_object::ObjectMode> {
-        Some(self.1.object_mode)
+        Some(self.0.object_mode)
     }
     fn trigger_options(&mut self) -> crate::screens::editor_trigger::TriggerOptions {
-        self.1.trigger_options.clone()
+        self.0.trigger_options.clone()
     }
     fn trigger_entries(&mut self) -> crate::screens::editor_tscreen::TriggerEntries {
-        self.1.trigger_entries.clone()
+        self.0.trigger_entries.clone()
     }
     fn area_state(&mut self) -> crate::screens::editor_area::TriggerArea {
-        self.1.trigger_area
+        self.0.trigger_area
     }
 
     fn toolbar(&mut self) -> crate::screens::editor_tscreen::TriggerToolbar {
-        self.1.trigger_toolbar
+        self.0.trigger_toolbar
     }
 
     fn ui_hidden(&mut self) -> bool {
-        self.1.ui_hidden
+        self.0.ui_hidden
     }
 
     fn help_popup(&mut self) -> Option<editor_subscreens::help::HelpPopup> {
-        read_help_popup(self.0)
+        read_help_popup()
     }
 
     fn active_sub_index(&mut self) -> Option<usize> {
-        self.1.trigger_screen
+        self.0.trigger_screen
     }
 
     fn minimap(&mut self, rect_w: f32, rect_h: f32) -> hud::MinimapSnapshot {
@@ -811,10 +812,7 @@ impl editor_triggers::EditorTriggersHost for LiveEditorTriggersHost {
 
 #[cfg(not(test))]
 pub(crate) fn read_editor_triggers_snapshot() -> editor_triggers::Snapshot {
-    editor_triggers::Snapshot::read(&mut LiveEditorTriggersHost(
-        editor_key(),
-        crate::screens::editor_form_ffi::editor_snapshot(),
-    ))
+    editor_triggers::Snapshot::read(&mut LiveEditorTriggersHost(crate::screens::editor_form_ffi::editor_snapshot()))
 }
 
 #[cfg(not(test))]
@@ -931,7 +929,7 @@ pub(crate) fn dispatch_editor_triggers_action(action: editor_triggers::Action) {
         editor_triggers::Action::TriggerControl(control) => {
             dispatch_toolbar(control);
         }
-        editor_triggers::Action::PointerAt { x, y } => pointer_at(form, x, y),
+        editor_triggers::Action::PointerAt { x, y } => pointer_at(x, y),
         editor_triggers::Action::MoveMilitaryObject { side, line } => {
             crate::screens::editor_form_ffi::update_model(form, |model| {
                 model.trigger_draft.military.move_line(side, line)
