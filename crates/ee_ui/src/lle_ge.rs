@@ -595,6 +595,11 @@ pub(crate) fn form_help_clear() {
     });
 }
 
+/// Deliver the current virtual GetHelpString result before the UI thread reuses it.
+pub(crate) fn publish_help(sink: fn(&[u8], u32), delay_ms: u32) {
+    with_tl_wstr(&HELP_STRING, |s| sink(s.bytes(), delay_ms));
+}
+
 pub(crate) fn control_help_string(control: usize) -> bool {
     // the virtual call (`CTL(control)->GetHelpString(sUIFormHelpString)`), not `UIControl`'s base body
     with_tl_wstr(&HELP_STRING, |s| crate::ctlslots::help_string(control as Cpp, s as *mut _ as isize))

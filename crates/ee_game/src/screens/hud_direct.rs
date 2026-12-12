@@ -373,20 +373,7 @@ pub(crate) unsafe fn main_form(
         EE_SCREENS_MF_OP_FORM_VISIBLE => {
             (direct::manager_call(manager(form), EeUiManagerCall::IsFormVisible, form as isize, 0, 0) != 0) as i64
         }
-        EE_SCREENS_MF_OP_BASE_COPY_DATA => {
-            let result = direct::form_call(form, EeUiFormCall::CopyData, 0, 0) as i32 as i64;
-            // The form updates the delayed help popup independently of the hovered control.
-            // Copy its final line and fitted bounds together after the form has run CopyData.
-            let index = crate::iced_ui::hud::CTL_HELP_INFO;
-            let help = direct::control(form, index);
-            let shown = direct::with_fields(help, |f| f.mDisplayMode == 1).unwrap_or(false);
-            crate::iced_ui::hud_model::record_visible(index, shown);
-            if shown {
-                crate::iced_ui::hud_model::record_label(index, &label_text(help));
-                crate::iced_ui::hud_model::record_fitted_rect(index, rect_of(help));
-            }
-            result
-        }
+        EE_SCREENS_MF_OP_BASE_COPY_DATA => direct::form_call(form, EeUiFormCall::CopyData, 0, 0) as i32 as i64,
         op if op >= crate::screens::status_button::EE_SCREENS_MF_OP_SB => {
             // SAFETY: the contract
             let (button, out) = unsafe { ((*call).o.mButton, (*call).o.mOut as *mut CppWide) };
