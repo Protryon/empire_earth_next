@@ -370,9 +370,7 @@ pub(crate) fn sefmx(op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [f32; 4]) 
     use crate::screens::editor_form::EeScreensSefmButton;
     use crate::screens::editor_ids::*;
     use crate::screens::editor_sefmx::*;
-    use crate::screens::editor_tabsx::{
-        EE_SCREENS_SEELX_NEW_ELEVATION_SLIDER, EE_SCREENS_SEELX_NEW_PAINT, EE_SCREENS_SEELX_NEW_STRENGTH_SLIDER,
-    };
+    use crate::screens::editor_tabsx::EE_SCREENS_SEELX_NEW_PAINT;
     use crate::screens::shells_paint::EE_SCREENS_SK_PAINT_ELEVATION;
     use crate::screens::shells_seditor::EE_SCREENS_SK_ACTION_BUTTON;
     let form = p[1];
@@ -428,18 +426,6 @@ pub(crate) fn sefmx(op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [f32; 4]) 
             let r = sized(0.0, 0.0, w, 606.0);
             let m = args(EE_SCREENS_SE_ELEVATION_PAINT as u32, form, i[0] as u32, 0, r);
             shell(CONTROL, EE_SCREENS_SK_PAINT_ELEVATION, &a, &m, b"", &[])
-        }
-        _ if op == seelx(EE_SCREENS_SEELX_NEW_ELEVATION_SLIDER) => {
-            let r = sized(f[0], f[1], 20.0, f[2] as u32 as f32);
-            let mut m = args(EE_SCREENS_SE_ELEVATION_ELEVATION_SLIDER as u32, form, i[0] as u32, 2, r);
-            m.style = 1;
-            shell(SLIDER, EE_SCREENS_SK_ELEVATION_SLIDER, &[], &m, b"", &[])
-        }
-        _ if op == seelx(EE_SCREENS_SEELX_NEW_STRENGTH_SLIDER) => {
-            let r = sized(f[0], f[1], 20.0, f[2]);
-            let mut m = args(EE_SCREENS_SE_ELEVATION_STRENGTH_SLIDER as u32, form, i[0] as u32, 2, r);
-            m.style = 1;
-            toolkit(K::Slider, &m, None)
         }
         _ => return None,
     };

@@ -4,11 +4,16 @@ use core::cell::RefCell;
 /// A host answering through a closure (op, a, b, floats) and recording the ops, the words and the areas painted.
 struct Host<F: Fn(u32, i64, i64, &mut [f32; 4]) -> i64> {
     answer: F,
+    elevation: crate::screens::editor_elevation::ElevationState,
     ops: RefCell<Vec<(u32, i64, i64)>>,
     areas: RefCell<Vec<[i32; 4]>>,
 }
 
 impl<F: Fn(u32, i64, i64, &mut [f32; 4]) -> i64> ShellHost for Host<F> {
+    fn elevation_paint(&self) -> (ElevationTool, i8) {
+        self.elevation.paint()
+    }
+
     fn call(&self, _ctl: Cpp, op: u32, a: i64, b: i64, f: &mut [f32; 4]) -> i64 {
         self.ops.borrow_mut().push((op, a, b));
         if op == EE_SCREENS_SH_PAINT_AREA {
@@ -20,7 +25,7 @@ impl<F: Fn(u32, i64, i64, &mut [f32; 4]) -> i64> ShellHost for Host<F> {
 }
 
 fn host<F: Fn(u32, i64, i64, &mut [f32; 4]) -> i64>(answer: F) -> Host<F> {
-    Host { answer, ops: RefCell::new(Vec::new()), areas: RefCell::new(Vec::new()) }
+    Host { answer, elevation: Default::default(), ops: RefCell::new(Vec::new()), areas: RefCell::new(Vec::new()) }
 }
 
 fn ctx<F: Fn(u32, i64, i64, &mut [f32; 4]) -> i64>(h: &Host<F>) -> Ctx<'_> {
@@ -114,14 +119,12 @@ fn a_centred_press_paints_the_brush_square_and_a_drag_paints_the_path() {
 
 #[test]
 fn the_elevation_level_comes_from_the_sliders() {
-    // raise checked: max - value - 0x18; else the strength slider's (max - value) - 6
-    for (raise, slider, want) in [(true, (64i64, 30i64), 10i64), (false, (12, 3), 3)] {
-        let h = host(move |op, a, _b, _f| match op {
-            EE_SCREENS_SH_FORM_CHECKED => i64::from(raise && a == RAISE_BUTTON),
-            EE_SCREENS_SH_SLIDER_OF => slider.0 << 32 | slider.1,
-            EE_SCREENS_SH_PAINT_NEW => ACTION,
-            _ => 0,
-        });
+    for (tool, position, want) in
+        [(ElevationTool::Hills, 30, 10), (ElevationTool::Cliffs, 7, 3), (ElevationTool::Cliffs, 16, -6)]
+    {
+        let mut h = host(|op, _, _, _| if op == EE_SCREENS_SH_PAINT_NEW { ACTION } else { 0 });
+        h.elevation.select(tool);
+        h.elevation.set_position(tool, position);
         let k = make(EE_SCREENS_SK_PAINT_ELEVATION, &[0]).unwrap();
         let mut f = [0.0; 4];
         assert_eq!(k.op(&ctx(&h), EE_SCREENS_SKOP_PAINT_CREATE, 0, 0, &mut f), ACTION);
@@ -144,7 +147,6 @@ fn a_right_drag_raises_the_grabbed_square_to_the_height_under_the_mouse() {
         }
         EE_SCREENS_SH_BRUSH_GROUP_SIZE => 1,
         EE_SCREENS_SH_MOUSE_BUTTONS => RIGHT_DOWN | HAS_CAPTURE,
-        EE_SCREENS_SH_FORM_CHECKED => i64::from(a == RAISE_BUTTON),
         EE_SCREENS_SH_SCREEN_LINE => {
             // SAFETY: the kind's six floats
             unsafe { *(a as *mut [f32; 6]) = [5.0, 6.0, 1.0, 0.0, 0.0, -1.0] };

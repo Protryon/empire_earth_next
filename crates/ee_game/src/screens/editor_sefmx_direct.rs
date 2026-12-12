@@ -23,7 +23,7 @@ use crate::gamecpp::globals::{get, set};
 use crate::screens::actions;
 use crate::screens::editor_form::*;
 use crate::screens::editor_sefmx::*;
-use crate::screens::editor_tabsx::{EE_SCREENS_SEELX_FONT_HEIGHT, EE_SCREENS_SEELX_MOUSE_X, EE_SCREENS_SEELX_MOUSE_Y};
+use crate::screens::editor_tabsx::{EE_SCREENS_SEELX_MOUSE_X, EE_SCREENS_SEELX_MOUSE_Y};
 use crate::screens::game_cpp::{Cpp as _, Ffi};
 
 #[inline]
@@ -246,9 +246,6 @@ pub(crate) fn answer(op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [f32; 4])
             EE_SCREENS_SEFMX_FONT_LARGE => {
                 let font = get!(gU531938);
                 set!(gSeplScreenFont, font)
-            }
-            _ if op == seelx(EE_SCREENS_SEELX_FONT_HEIGHT) => {
-                return Some(crate::screens::editor_hosts::font_height(get!(gSeplScreenFont)) as i32);
             }
             EE_SCREENS_SEFMX_SCREEN_INDEX => return Some(crate::gamecpp::records::settings().mScreenID as u32 as i32),
             EE_SCREENS_SEFMX_FREE_CAMERA => set!(gFreeCamera, i[0] != 0),

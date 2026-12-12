@@ -173,6 +173,7 @@ pub const RECT_HIDE_UI_CHECKBOX: [f32; 4] = [849.0 / 1024.0, 718.0 / 768.0, 869.
 /// Number of brush size presets (`editor_brush.rs`, ids 2..=6).
 pub const BRUSH_SIZE_COUNT: usize = BrushRow::PRESETS as usize;
 
+use crate::screens::editor_elevation::ElevationRow;
 pub use crate::screens::editor_elevation::ElevationTool;
 
 impl ElevationTool {
@@ -2051,8 +2052,8 @@ impl ScenarioEditorScreen {
                     let label = self.snapshot.elevation_tool_labels[i].as_str();
                     let active = self.snapshot.elevation_tool == tool;
                     let icon = if active { radio_on } else { radio_off };
-                    let y = 616.0 + i as f32 * 20.0;
-                    let rect = Rectangle { x: 0.0, y: 0.0, width: 140.0 * sx, height: 20.0 * sy };
+                    let [x, y, w, h] = ElevationRow::Radio(tool).bounds();
+                    let rect = Rectangle { x: 0.0, y: 0.0, width: w * sx, height: h * sy };
                     let bg_row = row![
                         image::Image::new(icon.clone())
                             .width(Length::Fixed(20.0 * sx))
@@ -2109,13 +2110,7 @@ impl ScenarioEditorScreen {
                             ..button::Style::default()
                         })
                         .on_press(Message::SelectElevationTool(tool));
-                    layers.push(place(
-                        130.0,
-                        y,
-                        140.0,
-                        20.0,
-                        ProbeWrap::new(tool.probe_key(), label.to_string(), btn).into(),
-                    ));
+                    layers.push(place(x, y, w, h, ProbeWrap::new(tool.probe_key(), label.to_string(), btn).into()));
                 }
 
                 // Terrain & Elevation headers (`editor_elevation.rs:141-145`: x=280, y=616/628, w=60, h=11)
@@ -2141,25 +2136,20 @@ impl ScenarioEditorScreen {
                         .into()
                 };
                 let tool = self.snapshot.elevation_tool;
-                if tool != ElevationTool::CliffPaths {
+                if ElevationRow::Value.visible(tool) {
                     let slider_id = tool.slider();
-                    layers.push(place(
-                        280.0,
-                        616.0,
-                        60.0,
-                        11.0,
-                        make_elev_hdr(self.snapshot.elevation_title.as_str(), 60.0, 11.0),
-                    ));
-                    layers.push(place(
-                        280.0,
-                        627.0,
-                        60.0,
-                        11.0,
-                        make_elev_hdr(self.snapshot.strength_title.as_str(), 60.0, 11.0),
-                    ));
+                    for (row, caption) in [
+                        (ElevationRow::Terrain, self.snapshot.elevation_title.as_str()),
+                        (ElevationRow::Elevation, self.snapshot.strength_title.as_str()),
+                    ] {
+                        let [x, y, w, h] = row.bounds();
+                        layers.push(place(x, y, w, h, make_elev_hdr(caption, w, h)));
+                    }
 
-                    // Vertical Elevation slider (`editor_elevation.rs:147-168`: x=297, y=640, w=20, h=80; 0..64, default 40)
-                    let slider_h = 80.0f32;
+                    // The inset track begins inside the two-pixel bevel.
+                    let [slider_x, outer_y, slider_w, outer_h] = ElevationRow::Slider(tool).bounds();
+                    let slider_y = outer_y + 2.0;
+                    let slider_h = outer_h - 3.0;
                     let track = container(Space::new().width(Length::Fill).height(Length::Fill))
                         .width(Length::Fill)
                         .height(Length::Fill)
@@ -2174,11 +2164,11 @@ impl ScenarioEditorScreen {
                     let thumb =
                         self.snapshot.elevation_slider_thumb.map(|[_, t, _, b]| (t as f32, b as f32)).unwrap_or_else(
                             || {
-                                let at = 640.0 + (frac * (slider_h - 20.0)).round();
+                                let at = slider_y + (frac * (slider_h - 20.0)).round();
                                 (at, at + 19.0)
                             },
                         );
-                    let thumb_y = (thumb.0 - 640.0) * sy;
+                    let thumb_y = (thumb.0 - slider_y) * sy;
                     let input = EditorSliderInput::new(
                         "se_elevation_slider",
                         self.snapshot.elevation_slider_value.to_string(),
@@ -2204,16 +2194,10 @@ impl ScenarioEditorScreen {
                     ])
                     .width(Length::Fill)
                     .height(Length::Fill);
-                    layers.push(place(297.0, 640.0, 20.0, slider_h, slider_el.into()));
+                    layers.push(place(slider_x, slider_y, slider_w, slider_h, slider_el.into()));
 
-                    // Strength value label (`editor_elevation.rs:145`: x=297, y=721, w=20, h=11)
-                    layers.push(place(
-                        297.0,
-                        721.0,
-                        20.0,
-                        11.0,
-                        make_elev_hdr(self.snapshot.strength_value_text.as_str(), 20.0, 11.0),
-                    ));
+                    let [x, y, w, h] = ElevationRow::Value.bounds();
+                    layers.push(place(x, y, w, h, make_elev_hdr(self.snapshot.strength_value_text.as_str(), w, h)));
                 }
             }
             EditorTab::Units | EditorTab::Groups => {

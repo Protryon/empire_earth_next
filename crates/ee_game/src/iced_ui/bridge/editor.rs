@@ -272,14 +272,10 @@ impl scenario_editor::ScenarioEditorHost for LiveScenarioEditorHost {
     }
 
     fn label_text(&mut self, control: u32) -> String {
-        match control {
-            scenario_editor::CTL_ELEV_TITLE => self.string(20018),
-            scenario_editor::CTL_ELEV_STRENGTH_TITLE => self.string(20019),
-            scenario_editor::CTL_ELEV_STRENGTH_LABEL => {
-                crate::screens::editor_form_ffi::editor_snapshot().elevation.label().to_string()
-            }
-            _ => read_control_text(self.0, control),
+        if let Some(row) = crate::screens::editor_elevation::ElevationRow::from_id(control) {
+            return row.text(crate::screens::editor_form_ffi::editor_snapshot().elevation, |id| self.string(id));
         }
+        read_control_text(self.0, control)
     }
 
     fn list_lines(&mut self, control: u32) -> Vec<String> {
@@ -399,7 +395,7 @@ pub(crate) fn read_scenario_editor_snapshot(form: Cpp) -> scenario_editor::Snaps
 pub(crate) fn dispatch_scenario_editor_action(form: Cpp, action: scenario_editor::Action) {
     match action {
         scenario_editor::Action::SelectElevationTool(tool) => {
-            crate::screens::editor_form_ffi::update_model(form as usize, |m| m.elevation.tool = tool);
+            crate::screens::editor_form_ffi::update_model(form as usize, |m| m.elevation.select(tool));
         }
         scenario_editor::Action::ScenarioEvent(event) => {
             let mut host = crate::screens::menus_ffi::Form(form, std::ptr::null_mut());

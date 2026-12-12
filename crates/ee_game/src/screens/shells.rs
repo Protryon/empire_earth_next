@@ -107,8 +107,6 @@ pub const EE_SCREENS_SK_OBJECT_COMBO: u32 = 8;
 pub const EE_SCREENS_SK_PLAYER_COMBO: u32 = 9;
 /// `EEUIFMGErrorLog` (a string list box).
 pub const EE_SCREENS_SK_ERROR_LOG: u32 = 10;
-/// `EEUIFSEESElevation` (a slider).
-pub const EE_SCREENS_SK_ELEVATION_SLIDER: u32 = 11;
 /// `EESETSAEditBox` (an edit box).
 pub const EE_SCREENS_SK_OBJECT_EDIT: u32 = 12;
 /// `EESETSOUnitList` (a string list box).
@@ -171,12 +169,6 @@ pub const EE_SCREENS_SH_SCROLL_CAPTURED: u32 = 13;
 pub const EE_SCREENS_SH_RELEASE_MOUSE: u32 = 14;
 /// `FireTriggerEvent(a)`.
 pub const EE_SCREENS_SH_FIRE: u32 = 15;
-/// A slider's `GetCurrentRangeValue()`.
-pub const EE_SCREENS_SH_SLIDER_VALUE: u32 = 16;
-/// A slider's `GetMaxRange()`.
-pub const EE_SCREENS_SH_SLIDER_MAX: u32 = 17;
-/// The form's label of id `a`: `SetText((long)b)`.
-pub const EE_SCREENS_SH_LABEL_NUMBER: u32 = 18;
 /// `GetId()`.
 pub const EE_SCREENS_SH_ID: u32 = 19;
 /// The trigger screen's sub-screen `a`: `RefreshControls()`.
@@ -197,11 +189,17 @@ const TRIGGER_SELECTION_CHANGED: i64 = 0x3eb;
 const SCREEN_CONDITION: i64 = 1;
 const SCREEN_EFFECT: i64 = 2;
 const SCREEN_AREA: i64 = 4;
-/// `kSEElevationStrengthLabel` (editor_ids.rs).
-const ELEVATION_STRENGTH_LABEL: i64 = 0x9f;
 
 /// The shells' calls out: one op of `ee_screenscpp_shell` on the control `ctl`.
 pub trait ShellHost {
+    /// The active sculpting tool and its signed paint level, read together.
+    #[cfg(not(test))]
+    fn elevation_paint(&self) -> (crate::screens::editor_elevation::ElevationTool, i8);
+    #[cfg(test)]
+    fn elevation_paint(&self) -> (crate::screens::editor_elevation::ElevationTool, i8) {
+        unreachable!("only the elevation canvas reads the sculpting tool")
+    }
+
     fn call(&self, ctl: Cpp, op: u32, a: i64, b: i64, f: &mut [f32; 4]) -> i64;
 }
 
@@ -299,7 +297,6 @@ pub fn make_kind(kind: u32, args: &[i64]) -> Option<Box<dyn Kind>> {
         EE_SCREENS_SK_OBJECT_COMBO => Box::new(ObjectCombo),
         EE_SCREENS_SK_PLAYER_COMBO => Box::new(PlayerCombo { flags: Cell::new(0), count: Cell::new(0) }),
         EE_SCREENS_SK_ERROR_LOG => Box::new(ErrorLog),
-        EE_SCREENS_SK_ELEVATION_SLIDER => Box::new(ElevationSlider),
         EE_SCREENS_SK_OBJECT_EDIT => Box::new(ObjectEdit),
         EE_SCREENS_SK_UNIT_LIST => Box::new(UnitList),
         _ => return crate::screens::shells_editor::make(kind, args),
@@ -648,27 +645,6 @@ impl Kind for ErrorLog {
             c.call(EE_SCREENS_SH_RELEASE_MOUSE, 0, 0);
         }
         r
-    }
-}
-
-/// `EEUIFSEESElevation`: the elevation tab's slider; a move shows the level (max - value - 24, as a `char`) in the
-/// strength label first.
-struct ElevationSlider;
-
-impl Kind for ElevationSlider {
-    fn name(&self) -> &'static CStr {
-        c"EEUIFSEESElevation"
-    }
-    fn overrides(&self) -> u64 {
-        bit(EE_SCREENS_SV_CHANGE_RANGE)
-    }
-    fn virt(&self, c: &Ctx, v: u32, a: i64, b: i64, f: &mut [f32; 4]) -> i64 {
-        if v == EE_SCREENS_SV_CHANGE_RANGE && c.call(EE_SCREENS_SH_SLIDER_VALUE, 0, 0) as u32 != a as u32 {
-            let max = c.call(EE_SCREENS_SH_SLIDER_MAX, 0, 0) as i32;
-            let level = max.wrapping_sub(a as i32).wrapping_sub(24) as i8;
-            c.call(EE_SCREENS_SH_LABEL_NUMBER, ELEVATION_STRENGTH_LABEL, i64::from(level));
-        }
-        c.base(v, a, b, f)
     }
 }
 

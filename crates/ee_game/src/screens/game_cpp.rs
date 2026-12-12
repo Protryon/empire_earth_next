@@ -2105,8 +2105,6 @@ shims! {
     fn sh_left_down(control: usize) -> bool = obj_direct::sh_left_down;
     fn sh_has_capture(control: usize) -> bool = obj_direct::sh_has_capture;
     fn sh_paint_area(paint: usize, left: i32, top: i32, right: i32, bottom: i32) -> i64 = ui14a_direct::sh_paint_area;
-    fn sh_slider_max(control: usize, id: i64) -> i64 = obj_direct::sh_slider_max;
-    fn sh_slider_current(control: usize, id: i64) -> u32 = obj_direct::sh_slider_current;
     fn sh_rasterizer(control: usize) -> usize = obj_direct::sh_rasterizer;
     fn sh_screen_index(control: usize) -> u32 = obj_direct::sh_screen_index;
     fn sh_copied_draw_rectangle(control: usize) -> usize = obj_direct::sh_copied_draw_rectangle;

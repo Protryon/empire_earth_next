@@ -1267,17 +1267,6 @@ pub(crate) fn sh_form_list_selection(
     let list = direct::form_call(form(c), F::ControlById, id as u32 as isize, 0) as Cpp;
     list_current(list, selection) as i64
 }
-/// `GetForm()->GetControlById(id)` as a slider.
-fn form_slider(c: usize, id: i64, call: ee_ui::sliderobj::EeUiSliderCall) -> i32 {
-    let s = direct::form_call(form(c), F::ControlById, id as u32 as isize, 0) as Cpp;
-    direct::slider_call(s, call, 0, 0).unwrap_or(0) as i32
-}
-pub(crate) fn sh_slider_max(c: usize, id: i64) -> i64 {
-    form_slider(c, id, ee_ui::sliderobj::EeUiSliderCall::MaxRange) as i64
-}
-pub(crate) fn sh_slider_current(c: usize, id: i64) -> u32 {
-    form_slider(c, id, ee_ui::sliderobj::EeUiSliderCall::CurrentRangeValue) as u32
-}
 /// `UIBlinkingButton::SetIsBlinking(blinking)`.
 pub(crate) fn sci_button_blinking(button: usize, blinking: bool) {
     direct::button_call(ui(button), B::BlinkSetIsBlinking, blinking as isize, 0);

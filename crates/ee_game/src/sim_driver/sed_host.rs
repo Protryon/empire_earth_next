@@ -503,7 +503,11 @@ mod screens_sys {
     }
     pub(crate) fn select_elevation_tool(tool: crate::screens::editor_elevation::ElevationTool) {
         let _ = tool;
-        fwd!(crate::screens::editor_form_ffi::update_model(super::editor(), |m| m.elevation.tool = tool))
+        fwd!(crate::screens::editor_form_ffi::update_model(super::editor(), |m| m.elevation.select(tool)))
+    }
+    pub(crate) fn set_elevation(tool: crate::screens::editor_elevation::ElevationTool, value: i32) {
+        let _ = (tool, value);
+        fwd!(crate::screens::editor_form_ffi::update_model(super::editor(), |m| m.elevation.set_position(tool, value)))
     }
     pub(crate) fn select_brush(size: u32) {
         let _ = size;
@@ -1043,6 +1047,16 @@ pub fn player_tab() -> usize {
 /// An editor control by its id.
 pub fn control_by_id(id: i64) -> usize {
     h(O::ControlById, editor(), &[id]) as usize
+}
+
+pub(crate) fn elevation_row(word: &str) -> Option<crate::screens::editor_elevation::ElevationRow> {
+    use crate::screens::editor_elevation::ElevationRow;
+    use ee_render::gx::cformat::strtoul_0;
+    let first = editor_snapshot().elevation_start?;
+    match word.strip_prefix('%') {
+        Some(n) => ElevationRow::at(first, strtoul_0(n)),
+        None => ElevationRow::from_id(strtoul_0(word)),
+    }
 }
 
 /// Resolve script references to the logical brush rows without a toolkit handle.
