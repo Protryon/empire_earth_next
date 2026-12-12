@@ -39,6 +39,7 @@ pub(crate) fn form_call<C: Cpp + ?Sized>(c: &mut C, h: &HostArgs) -> Option<isiz
             }
             0
         }
+        #[cfg(test)]
         Op::FormMouseAsk => {
             let entity = h.pa();
             (match h.b {

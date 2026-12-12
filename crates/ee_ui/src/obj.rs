@@ -470,6 +470,7 @@ pub enum EeUiOp {
     #[cfg(test)]
     FormLabelFit = 229,
     /// *Pure*: `UIManager::GetMouseWheel() != NULL`.
+    #[cfg(test)]
     FormMouseWheel = 230,
     /// *Pure*: `UIForm::sTabKey != NULL`.
     FormKeysReady = 231,
@@ -513,10 +514,13 @@ pub enum EeUiOp {
     /// Control `a`'s virtual `TabbedTo()`.
     FormCtlTabbedTo = 250,
     /// Control `a`'s virtual `UpdateKeyboard()` -> its result.
+    #[cfg(test)]
     FormCtlUpdateKeyboard = 251,
     /// Control `a`'s `UpdateMouse((f[0], f[1]))` -> its result.
+    #[cfg(test)]
     FormCtlUpdateMouse = 252,
     /// Control `a`'s virtual `MouseWheelTurned(b)` -> its result.
+    #[cfg(test)]
     FormCtlWheelTurned = 253,
     /// Control `a`'s `FireTriggerEvent(b)`.
     FormCtlFireTrigger = 254,
@@ -538,6 +542,7 @@ pub enum EeUiOp {
     #[cfg(test)]
     FormHotKeySetEnabled = 268,
     /// Hot key `a`'s virtual `FireEvents()` -> whether one fired.
+    #[cfg(test)]
     FormHotKeyFire = 269,
     /// `new UIHotKey` for `AddHotKey`: `mForm = this`, `GetEntity(a, mKey)`, `CalculateKeyCount()` -> it.
     FormHotKeyTemp = 270,
@@ -594,14 +599,19 @@ pub enum EeUiOp {
     /// `gISKeyboard->GetEntity(kKeyTab, sTabKey)`, then `kKeyShift`'s into `sShiftKey`.
     FormKeysFetch = 290,
     /// `sTabKey->JustPressed()`.
+    #[cfg(test)]
     FormTabJustPressed = 291,
     /// `sShiftKey->GetValue()`.
+    #[cfg(test)]
     FormShiftValue = 292,
     /// `UIManager::GetMouseWheelScrollAmount()`.
+    #[cfg(test)]
     FormWheelAmount = 293,
     /// `gISMouse->GetEntity(a)` -> the entity.
+    #[cfg(test)]
     FormMouseEntity = 294,
     /// Mouse entity `a`'s query `b` (`mouse::EntityQuery`).
+    #[cfg(test)]
     FormMouseAsk = 295,
     /// The once-virtual `SetHelpTextPopupLocation()` (the goldens' test host only since LLE/UI round 10: the game
     /// dispatches by kind, formobj.rs EeUiForm::virt).

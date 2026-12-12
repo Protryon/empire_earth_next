@@ -18,8 +18,11 @@ use crate::form::{self, FormHost, HitHost};
 use crate::form_state::{self, intersects, FormEvent, Handle, LifeHost, HIDDEN, SHOWN};
 #[cfg(test)]
 use crate::form_state::{DirtyRect, Lists};
-use crate::hotkey::{self, HotKey, KeyboardHost};
+use crate::hotkey;
+#[cfg(test)]
+use crate::hotkey::{HotKey, KeyboardHost};
 use crate::layout::Layout;
+#[cfg(test)]
 use crate::mouse::{self, Control, EntityQuery, FormMouseEvent, FormMouseHost, MouseEntity};
 use crate::obj::{buf_rect, read_buf, write_buf, EeUiHostFn, EeUiOp as Op, Host};
 use crate::rect::{UiPoint, UiRect};
@@ -65,7 +68,9 @@ pub enum EeUiFormCall {
     /// The virtual `SetHelpTextPopupLocation()`'s base body.
     #[cfg(test)]
     SetHelpTextPopupLocation = 10,
+    #[cfg(test)]
     UpdateKeyboard = 11,
+    #[cfg(test)]
     UpdateMouse = 12,
     /// The virtual `SetRectangle(f)`'s base body.
     SetRectangle = 13,
@@ -281,6 +286,7 @@ struct State {
     /// `AddHotKey`'s four events between `AddHotKeyEvents` and `AddHotKeyBuild`.
     pending_events: [isize; 4],
     /// The mouse pass's six input entities.
+    #[cfg(test)]
     mouse_entities: [isize; 6],
 }
 
@@ -431,6 +437,7 @@ impl EeUiForm {
             use_gdi: false,
             exclusive: false,
             pending_events: [0; 4],
+            #[cfg(test)]
             mouse_entities: [0; 6],
         }
     }
@@ -735,7 +742,13 @@ impl EeUiForm {
             S::Activate => C::Activate,
             S::Deactivate => C::Deactivate,
             S::RelayoutForm => C::RelayoutForm,
+            // Gameplay and the editor dispatch their own inputs. The plain
+            // layout form has no keyboard or pointer handlers.
+            #[cfg(not(test))]
+            S::UpdateKeyboard | S::UpdateMouse => return 0,
+            #[cfg(test)]
             S::UpdateKeyboard => C::UpdateKeyboard,
+            #[cfg(test)]
             S::UpdateMouse => C::UpdateMouse,
             S::UpdateTranslatedKey => {
                 #[cfg(not(test))]
@@ -1289,7 +1302,9 @@ impl EeUiForm {
             C::RelayoutForm => self.relayout(rect),
             #[cfg(test)]
             C::SetHelpTextPopupLocation => self.set_help_text_popup_location(),
+            #[cfg(test)]
             C::UpdateKeyboard => return hotkey::update_keyboard(&mut Life(self)) as isize,
+            #[cfg(test)]
             C::UpdateMouse => return mouse::form_update_mouse(&mut Life(self)) as isize,
             C::SetRectangle => self.with(|s| s.rect = rect),
             #[cfg(test)]
@@ -1806,6 +1821,7 @@ impl HitHost for Life<'_> {
     }
 }
 
+#[cfg(test)]
 impl hotkey::HotKeyGroups for Life<'_> {
     fn groups(&self) -> usize {
         self.0.with(|s| s.hot_keys.len())
@@ -1824,6 +1840,7 @@ impl hotkey::HotKeyGroups for Life<'_> {
     }
 }
 
+#[cfg(test)]
 impl KeyboardHost for Life<'_> {
     fn captured(&self) -> bool {
         self.0.with(|s| s.keyboard) != 0
@@ -1867,6 +1884,7 @@ impl KeyboardHost for Life<'_> {
     }
 }
 
+#[cfg(test)]
 impl FormMouseHost for Life<'_> {
     fn captured(&self) -> Option<Control> {
         let c = self.0.with(|s| s.mouse_captured);
@@ -1908,6 +1926,7 @@ impl FormMouseHost for Life<'_> {
 }
 
 /// The mouse pass's event as the setters' index.
+#[cfg(test)]
 fn mouse_event(ev: FormMouseEvent) -> usize {
     match ev {
         FormMouseEvent::Move => EV_MOVE,

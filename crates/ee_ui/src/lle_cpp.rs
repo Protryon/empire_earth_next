@@ -187,6 +187,18 @@ macro_rules! shims {
 
 shims! {
     replay:
+    fn control_mouse_left_double(control: usize) -> i32;
+    fn control_mouse_left_up(control: usize) -> i32;
+    fn control_mouse_left_down(control: usize) -> i32;
+    fn control_mouse_right_up(control: usize) -> i32;
+    fn control_mouse_right_down(control: usize) -> i32;
+    fn control_mouse_move(control: usize, location: usize) -> i32;
+    fn entity_value(entity: usize) -> u32;
+    fn entity_just_pressed(entity: usize) -> bool;
+    fn entity_just_unpressed(entity: usize) -> bool;
+    fn entity_just_double_pressed(entity: usize) -> bool;
+    fn mouse_l_button() -> usize;
+    fn mouse_r_button() -> usize;
     fn es_verify(line: u32, expression: &'static str);
     fn mgr_rasterizer_screen(m: usize);
     fn mgr_texture_manager(m: usize) -> usize;
@@ -226,27 +238,9 @@ shims! {
     fn event_dereference(event: usize) = crate::lle_hosts::chains::ref_release;
     // UIControl's once-virtual members by the kind (LLE/UI round 11: ctlslots.rs)
     fn control_translated_key(control: usize, key: usize, repeat: i32) -> i32 = crate::ctlslots::cpp::translated_key;
-    fn control_mouse_left_double(control: usize) -> i32 = crate::ctlslots::cpp::mouse_left_double;
-    fn control_mouse_left_up(control: usize) -> i32 = crate::ctlslots::cpp::mouse_left_up;
-    fn control_mouse_left_down(control: usize) -> i32 = crate::ctlslots::cpp::mouse_left_down;
-    fn control_mouse_right_up(control: usize) -> i32 = crate::ctlslots::cpp::mouse_right_up;
-    fn control_mouse_right_down(control: usize) -> i32 = crate::ctlslots::cpp::mouse_right_down;
-    fn control_mouse_move(control: usize, location: usize) -> i32 = crate::ctlslots::cpp::mouse_move;
-    // the controls table's string and its language text (LLE/UI round 5 fork D: a Rust-made handle)
-    fn entity_value(entity: usize) -> u32 = own::entity_value;
-    fn entity_just_pressed(entity: usize) -> bool = own::entity_just_pressed;
-    fn entity_just_unpressed(entity: usize) -> bool = own::entity_just_unpressed;
-    fn entity_just_double_pressed(entity: usize) -> bool = own::entity_just_double_pressed;
-    fn mouse_l_button() -> usize = own::mouse_l_button;
-    fn mouse_r_button() -> usize = own::mouse_r_button;
     // the keyboard's entities into the key slots
     fn form_fetch_tab_key() = ee_base::input::bindings::fetch_tab_key;
     fn form_fetch_shift_key() = ee_base::input::bindings::fetch_shift_key;
-    // the controls' button-down members (their records', lle_hosts.rs fields)
-    fn control_left_down(control: usize) -> bool = crate::lle_hosts::control_left_down;
-    fn control_right_down(control: usize) -> bool = crate::lle_hosts::control_right_down;
-    fn control_set_left_down(control: usize, down: bool) = crate::lle_hosts::control_set_left_down;
-    fn control_set_right_down(control: usize, down: bool) = crate::lle_hosts::control_set_right_down;
     // the forms', managers' and controls' chains of forwarders (LLE/UI round 2 pass 2: lle_chains.rs)
     fn form_keyboard_captured(form: usize) -> usize = crate::lle_hosts::chains::form_keyboard_captured;
 
@@ -258,33 +252,3 @@ shims! {
 #[cfg(not(test))]
 #[path = "lle_ge.rs"]
 pub mod gecalls;
-
-/// The calls of `shims!`'s `rust:` part: what their C++ shims called, Rust's own (the input entities are ee_base's
-/// records, a `GEText`'s only member is ee_render's text, the key slots are [`ee_base::input::bindings`]'s).
-#[cfg(not(test))]
-pub(crate) mod own {
-
-    use ee_base::input::bindings::{key, EntityHandle, UiKey};
-    use ee_base::input::hotkey::HotKeyEvent;
-
-    pub(super) fn entity_value(e: usize) -> u32 {
-        EntityHandle(e).value() as u32
-    }
-    pub(super) fn entity_just_pressed(e: usize) -> bool {
-        EntityHandle(e).test(HotKeyEvent::JustPressed)
-    }
-    pub(super) fn entity_just_unpressed(e: usize) -> bool {
-        EntityHandle(e).test(HotKeyEvent::JustUnpressed)
-    }
-    pub(super) fn entity_just_double_pressed(e: usize) -> bool {
-        EntityHandle(e).test(HotKeyEvent::DoublePressed)
-    }
-
-    // the shared keys' slots (`UIControl::Key`)
-    pub(super) fn mouse_l_button() -> usize {
-        key(UiKey::LeftMouse)
-    }
-    pub(super) fn mouse_r_button() -> usize {
-        key(UiKey::RightMouse)
-    }
-}

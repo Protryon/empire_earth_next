@@ -47,6 +47,7 @@ pub mod ids;
 #[cfg(test)]
 use ee_base::plat_ui::text;
 use ee_base::plat_ui::{layout, rect};
+#[cfg(test)]
 pub mod lle_control;
 pub mod lle_cpp;
 pub mod lle_form;
@@ -58,13 +59,10 @@ pub(crate) mod manager_media;
 pub mod managerobj;
 #[cfg(test)]
 mod mediaobj;
+#[cfg(test)]
 pub(crate) mod mouse;
 pub mod obj;
 #[cfg(test)]
 mod tableobj;
 #[cfg(test)]
 pub(crate) mod variantobj;
-
-// imports the C++ controls' and form's mouse calls (UIControl.cpp, UIForm.cpp), absent from a test binary
-#[cfg(not(test))]
-pub mod mouse_ffi;

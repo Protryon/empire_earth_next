@@ -61,10 +61,6 @@ pub fn slot_long(c: Cpp, slot: S) -> isize {
     slot_of(c, slot, 0, 0, &NO_F) as i32 as isize
 }
 
-/// [`slot_of`] with a point (the mouse move, the location), as the C++ member's `long`.
-pub fn slot_point(c: Cpp, slot: S, x: f32, y: f32) -> isize {
-    slot_of(c, slot, 0, 0, &[x, y, 0.0, 0.0]) as i32 as isize
-}
 
 // ---- the toolkit's own callers (lle_cpp.rs; once UIControl.cpp's one-statement shims)
 #[cfg_attr(test, allow(dead_code))]
@@ -73,33 +69,6 @@ pub(crate) mod cpp {
 
     fn c(control: usize) -> Cpp {
         control as Cpp
-    }
-    /// `CTL(control)->MouseLButtonDoublePressed()`.
-    pub(crate) fn mouse_left_double(control: usize) -> i32 {
-        slot_long(c(control), S::MouseLButtonDoublePressed) as i32
-    }
-    /// `CTL(control)->MouseLButtonUp()`.
-    pub(crate) fn mouse_left_up(control: usize) -> i32 {
-        slot_long(c(control), S::MouseLButtonUp) as i32
-    }
-    /// `CTL(control)->MouseLButtonDown()`.
-    pub(crate) fn mouse_left_down(control: usize) -> i32 {
-        slot_long(c(control), S::MouseLButtonDown) as i32
-    }
-    /// `CTL(control)->MouseRButtonUp()`.
-    pub(crate) fn mouse_right_up(control: usize) -> i32 {
-        slot_long(c(control), S::MouseRButtonUp) as i32
-    }
-    /// `CTL(control)->MouseRButtonDown()`.
-    pub(crate) fn mouse_right_down(control: usize) -> i32 {
-        slot_long(c(control), S::MouseRButtonDown) as i32
-    }
-    /// `CTL(control)->MouseMove(*(GE2DPoint*)location)`.
-    pub(crate) fn mouse_move(control: usize, location: usize) -> i32 {
-        let p = location as *const f32;
-        // SAFETY: the caller's live point (two floats)
-        let (x, y) = unsafe { (*p, *p.add(1)) };
-        slot_point(c(control), S::MouseMove, x, y) as i32
     }
     /// `CTL(control)->UpdateTranslatedKey(key, repeat)`.
     pub(crate) fn translated_key(control: usize, key: usize, repeat: i32) -> i32 {

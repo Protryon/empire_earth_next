@@ -155,12 +155,6 @@ fn form_hot_key_temp(o: *mut c_void, a: isize, _b: isize, _c: isize, _d: isize, 
         as isize
 }
 
-/// The mouse's input entity for button `a` (NULL when it has none).
-#[cfg(not(test))]
-fn form_mouse_entity(_o: *mut c_void, a: isize, _b: isize, _c: isize, _d: isize, _f: &mut [f32]) -> isize {
-    ee_base::input::bindings::EntityHandle::mouse(a as u32).0 as isize
-}
-
 macro_rules! hosts {
     ($( $(#[$m:meta])* $name:ident => [$($t:expr),*]; )*) => {$(
         $(#[$m])*
@@ -360,8 +354,6 @@ mod polls {
 mod own {
     use core::ffi::c_void;
 
-    use ee_base::input::hotkey::HotKeyEvent;
-
     use ee_base::input::bindings::{key, UiKey};
 
     macro_rules! ops {
@@ -380,63 +372,5 @@ mod own {
         now => |a, b, f| ee_base::time::ee_time_get() as isize;
         /// The form's keys looked up (`UIControl::Key(Tab) != NULL`).
         keys_ready => |a, b, f| (key(UiKey::Tab) != 0) as isize;
-        /// Tab just pressed.
-        tab_just_pressed => |a, b, f| UiKey::Tab.test(HotKeyEvent::JustPressed) as isize;
-        /// Shift's value.
-        shift_value => |a, b, f| UiKey::Shift.value() as isize;
-        /// The wheel looked up (`UIManager::GetMouseWheel() != NULL`).
-        mouse_wheel => |a, b, f| (key(UiKey::MouseWheel) != 0) as isize;
-        /// The wheel's scroll step: -1 rolled forward, 1 back, 0 still.
-        wheel_amount => |a, b, f| crate::managerobj::ee_ui_manager_wheel_scroll_amount(
-            UiKey::MouseWheel.normalized_value()) as isize;
     }
 }
-
-/// The ops that read or write a control's own members (LLE/UI round 2): the members are the record
-/// [`EeUiControlFields`](crate::controlobj::EeUiControlFields) (`UIControl`'s base), which [`crate::direct`] finds by
-/// the C++ control, so Rust reads them in place (as the one-statement shims did through the C++ object).
-#[cfg(not(test))]
-mod fields {
-    use core::ffi::c_void;
-
-    use crate::controlobj::EeUiControlFields;
-    use crate::direct;
-
-    /// The record of the control `o`, NULL when it has none.
-    fn rec(o: *const c_void) -> *mut EeUiControlFields {
-        direct::fields(o as *mut c_void)
-    }
-
-    /// `get` of the control `o`'s record (0 when it has none).
-    pub(super) fn get(o: *const c_void, get: impl FnOnce(&EeUiControlFields) -> isize) -> isize {
-        // SAFETY: a live record (the registry forgets it in the destructor)
-        unsafe { rec(o).as_ref() }.map_or(0, get)
-    }
-
-    /// `set` on the control `o`'s record.
-    pub(super) fn set(o: *const c_void, set: impl FnOnce(&mut EeUiControlFields)) {
-        // SAFETY: as get
-        if let Some(r) = unsafe { rec(o).as_mut() } {
-            set(r)
-        }
-    }
-
-    /// The control's left button down (`mLeftButtonDown`: the mouse dispatch's).
-    pub(crate) fn left_down(control: usize) -> bool {
-        get(control as *const c_void, |r| r.mLeftButtonDown as isize) != 0
-    }
-    pub(crate) fn right_down(control: usize) -> bool {
-        get(control as *const c_void, |r| r.mRightButtonDown as isize) != 0
-    }
-    pub(crate) fn set_left_down(control: usize, down: bool) {
-        set(control as *const c_void, |r| r.mLeftButtonDown = down)
-    }
-    pub(crate) fn set_right_down(control: usize, down: bool) {
-        set(control as *const c_void, |r| r.mRightButtonDown = down)
-    }
-}
-#[cfg(not(test))]
-pub(crate) use fields::{
-    left_down as control_left_down, right_down as control_right_down, set_left_down as control_set_left_down,
-    set_right_down as control_set_right_down,
-};

@@ -87,8 +87,6 @@ ops! {
     // ---- the virtuals no class overrides (LLE/UI round 3): the one body, Rust's
     /// `a->ReleaseCapturedMouse()` (the form's control).
     form_ctl_release_mouse => |o, a, b, f| ctl_call(p(a), C::ReleaseMouse, 0) * 0;
-    /// `a->FireEvents()` (the form's hot key).
-    form_hot_key_fire => |o, a, b, f| hot_key(p(a), |k| k.fire_events()) as isize;
 
     // ---- the form's (o the form, a the control, group or background)
     /// `a->GetDisplayMode()`.
@@ -103,11 +101,6 @@ ops! {
     form_part_rect => |o, a, b, f| { ctl(p(a), |r| put_rect(f, &r.mRectangle)); 0 };
     /// `a->FireTriggerEvent(b)`.
     form_ctl_fire_trigger => |o, a, b, f| ctl_call(p(a), C::FireTrigger, ul(b)) * 0;
-    /// `a->UpdateMouse(theForm->GetMouseLocation())` (ee_ui mouse.rs).
-    form_ctl_update_mouse => |o, a, b, f| {
-        let at = form_call(o, F::MouseLocation, 0, 0) as *const c_void;
-        crate::mouse_ffi::ee_ui_control_update_mouse(p(a), at) as isize
-    };
     /// `a->GetIsEnabled()` (a group).
     form_group_enabled => |o, a, b, f| bl(direct::group_call(p(a), G::IsEnabled, 0));
     /// `a->GetEntityCount()`.
@@ -203,8 +196,6 @@ ops! {
     form_ctl_release_keyboard => |o, a, b, f| { virt_release_keyboard(p(a)); 0 };
     /// `a->HideControl()` (the form's or group's control).
     part_hide => |o, a, b, f| 0;
-    /// `a->MouseWheelTurned(b)` (the form's control).
-    part_wheel_turned => |o, a, b, f| 9; // kErrorFailed: native controls never consume the wheel.
 }
 
 ops! {
@@ -294,8 +285,6 @@ ops! {
     part_tabbed_from => |o, a, b, f| { vl(p(a), Vs::TabbedFrom); 0 };
     /// `((UIControl*)a)->TabbedTo()`.
     part_tabbed_to => |o, a, b, f| { vl(p(a), Vs::TabbedTo); 0 };
-    /// `((UIControl*)a)->UpdateKeyboard()`.
-    part_update_keyboard => |o, a, b, f| vl(p(a), Vs::UpdateKeyboard);
 }
 
 // ---- the counted objects (LLE/UI round 12: UReferenceCounter's members are Rust's, ee_base util refcount.rs)
