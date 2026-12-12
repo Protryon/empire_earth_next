@@ -265,6 +265,9 @@ struct State {
     stop_music: bool,
     start_music: bool,
     force_update: bool,
+    /// The top form is covered by a screen that is not the toolkit's (an iced screen over it: `ee_game`'s screen
+    /// stack). The covered form loses the mouse pass, as it did under a toolkit form pushed over it.
+    top_covered: bool,
 }
 
 /// Typed reference to a live Rust `UIManager`.
@@ -335,6 +338,7 @@ impl EeUiManager {
             stop_music: false,
             start_music: false,
             force_update: false,
+            top_covered: false,
         };
         EeUiManager { host, s: Mutex::new(s) }
     }
@@ -540,6 +544,7 @@ impl EeUiManager {
         self.enter(false);
         let top = self.top();
         if top != 0
+            && !self.with(|s| s.top_covered)
             && (self.op(Op::MgrMouseShouldUpdate, 0, 0, 0, 0) != 0
                 || self.op(Op::MgrFormMouse, top, 0, 0, 0) != 0
                 || self.with(|s| s.force_update))
@@ -576,6 +581,12 @@ impl EeUiManager {
 
     fn bitmap(&self, i: isize) -> isize {
         self.with(|s| if (0..BITMAPS as isize).contains(&i) { s.bitmaps[i as usize] } else { 0 })
+    }
+
+    /// Whether a screen that is not the toolkit's covers the top form (`ee_game`'s screen stack): its mouse pass is
+    /// skipped while it is ([`Self::update_mouse`]), as under a toolkit form pushed over it.
+    pub fn set_top_covered(&self, covered: bool) {
+        self.with(|s| s.top_covered = covered);
     }
 
     pub(crate) fn current_form_ptr(&self) -> crate::direct::Cpp {
