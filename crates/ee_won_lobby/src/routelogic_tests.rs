@@ -327,3 +327,39 @@ fn replays_the_connection_requests() {
     }
     assert!(n > 60, "{n} lines");
 }
+
+#[test]
+fn selected_player_actions_use_the_connected_server_and_skip_local_or_missing_clients() {
+    use crate::lanview::InternetPlayerAction::{AddFriend, Ignore};
+    let lg = with_script(Box::new(|op, v| match op {
+        Op::ServerNum if v[1] == S_CONNECTION => 44,
+        Op::ServerNum if v[1] == S_MY_CLIENT => 7,
+        Op::ClientNum if v[1] == C_WON_ID => 101,
+        Op::ClientNum if v[1] == C_FRIEND => isize::from(v[0] == 9),
+        _ => 0,
+    }));
+    lg.selected_player_action(8, Ignore(true));
+    lg.current.set(1);
+    for c in [0, 7] {
+        lg.selected_player_action(c, Ignore(true));
+        lg.selected_player_action(c, AddFriend);
+    }
+    lg.selected_player_action(9, AddFriend);
+    assert!(made(Op::SetIgnored).is_empty());
+    assert!(made(Op::AddFriendOfClient).is_empty());
+    lg.selected_player_action(8, Ignore(true));
+    lg.selected_player_action(8, Ignore(false));
+    lg.selected_player_action(8, AddFriend);
+    assert_eq!(made(Op::SetIgnored), [[8, 1, 0, 0, 0], [8, 0, 0, 0, 0]]);
+    assert_eq!(made(Op::AddFriendOfClient), [[8, 0, 0, 0, 0]]);
+    lg.current.set(0);
+}
+
+#[test]
+fn pending_room_change_cannot_be_replaced_by_another_row_click() {
+    let lg = with_script(Box::new(|_, _| panic!("second join reached the host")));
+    lg.pending.set(8);
+    lg.join_selected_room(8, 45);
+    assert_eq!(lg.pending.get(), 8);
+    lg.pending.set(0);
+}

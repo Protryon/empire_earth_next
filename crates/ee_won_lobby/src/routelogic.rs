@@ -2160,6 +2160,37 @@ impl EeWonRouteLogic {
             }
         });
     }
+    fn add_client_friend(&self, client: isize) {
+        if self.won_id(client) == 0 || self.cb(client, C_FRIEND) || !self.can_add_friend() {
+            return;
+        }
+        self.h(Op::ClientDo, &[client, 3, 1]);
+        self.ev_client(client, 4, 2);
+        let f = self.h(Op::AddFriendOfClient, &[client]);
+        if f == 0 {
+            return;
+        }
+        let here = self.h(Op::ServerFindByWonId, &[self.current.get(), self.won_id(client) as isize]);
+        if here != 0 {
+            self.fdo(f, 3, self.current.get(), 0);
+            self.fdo(f, 2, here, 0);
+        }
+        self.ev_friend(f, 0);
+    }
+
+    /// Actions from a selected row, after the UI thread resolves the current client.
+    pub(crate) fn selected_player_action(&self, client: isize, action: crate::lanview::InternetPlayerAction) {
+        if client == 0 || self.connection() == 0 || self.my_client() == client {
+            return;
+        }
+        match action {
+            crate::lanview::InternetPlayerAction::AddFriend => self.add_client_friend(client),
+            crate::lanview::InternetPlayerAction::Ignore(value) => {
+                self.h(Op::SetIgnored, &[client, isize::from(value)]);
+            }
+        }
+    }
+
     fn client_action(&self, event: isize) {
         let current = self.current.get();
         if current == 0 {
@@ -2182,23 +2213,7 @@ impl EeWonRouteLogic {
                 let action = self.event_num(event, E_CA_ACTION) as i32;
                 self.do_admin_action(action, self.event_num(event, E_CA_SPEC) as i32, client)
             }
-            1 => {
-                if self.won_id(client) == 0 || self.cb(client, C_FRIEND) || !self.can_add_friend() {
-                    return;
-                }
-                self.h(Op::ClientDo, &[client, 3, 1]);
-                self.ev_client(client, 4, 2);
-                let f = self.h(Op::AddFriendOfClient, &[client]);
-                if f == 0 {
-                    return;
-                }
-                let here = self.h(Op::ServerFindByWonId, &[self.current.get(), self.won_id(client) as isize]);
-                if here != 0 {
-                    self.fdo(f, 3, self.current.get(), 0);
-                    self.fdo(f, 2, here, 0);
-                }
-                self.ev_friend(f, 0);
-            }
+            1 => self.add_client_friend(client),
             9 => {
                 if !self.cb(client, C_FRIEND) {
                     return;
@@ -2537,7 +2552,14 @@ impl EeWonRouteLogic {
         if id == 0xffff {
             id = 0;
         }
-        self.join_chat_room(server, id as u16, |lg, joined| {
+        self.join_selected_room(server, id as u16);
+    }
+
+    pub(crate) fn join_selected_room(&self, server: isize, id: u16) {
+        if self.pending.get() != 0 {
+            return;
+        }
+        self.join_chat_room(server, id, |lg, joined| {
             if joined && lg.h(Op::DialogNum, &[3]) != 0 {
                 lg.h(Op::RoomDialogEnd, &[]);
             }

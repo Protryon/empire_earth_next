@@ -255,3 +255,44 @@ fn the_game_player_keeps_its_slot_and_has_no_teammate_without_a_slot_game() {
     assert!(get_ee_player_slot(m(plain)).is_none());
     assert!(get_ee_player_slot(0).is_none());
 }
+
+#[test]
+fn internet_rows_read_routing_flags_and_exclude_game_groups() {
+    use crate::{lanview, model};
+    use EeWonModelField as Field;
+    let group = held(EeWonModelKind::Group);
+    set(group, Field::GroupId, 73);
+    set(group, Field::GroupNumClients, 2);
+    set(group, Field::GroupMaxClients, 8);
+    model(group).set_text(ModelText::GroupName, WonText::from("Lobby"));
+    assert_eq!(lanview::chat_room(group), None);
+    set(group, Field::GroupFlags, (model::GROUP_CHAT | model::GROUP_PASSWORD) as isize);
+    assert_eq!(
+        lanview::chat_room(group),
+        Some(lanview::InternetRoom { id: 73, name: "Lobby".into(), users: 2, capacity: 8, password: true })
+    );
+    let client = held(EeWonModelKind::Client);
+    set(client, Field::ClientId, 6);
+    model(client).set_text(ModelText::ClientName, WonText::from("Alice"));
+    set(client, Field::ClientFlags, model::CLIENT_MODERATOR as isize);
+    set(client, Field::ClientIsFriend, 1);
+    set(client, Field::ClientIgnored, 1);
+    set(client, Field::ClientGameMemberFlags, model::MEMBER_MUTED.into());
+    assert_eq!(
+        lanview::internet_player(client, 0),
+        lanview::InternetPlayer {
+            id: lanview::ClientId(6),
+            name: "Alice".into(),
+            is_me: false,
+            friend: true,
+            moderator: true,
+            ignored: true,
+            muted: false
+        }
+    );
+    set(client, Field::ClientChatMemberFlags, model::MEMBER_MUTED.into());
+    let row = lanview::internet_player(client, client);
+    assert!(row.is_me && row.muted);
+    host(EeWonModelOp::Release, group, 0, 0);
+    host(EeWonModelOp::Release, client, 0, 0);
+}

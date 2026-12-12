@@ -1089,7 +1089,7 @@ pub enum WonInternetAction {
     RefreshGames,
     SendRoomChat(String),
     SendWhisper { target: String, text: String },
-    AddFriend(String),
+    AddFriend { player_id: u16, player_name: String },
     ToggleIgnore { player_id: u16, player_name: String, ignored: bool },
     AdminAction { kind: AdminActionKind, target_id: u16, target_name: String, duration_mins: u32, comment: String },
     RemoveBadUser(String),
@@ -1277,20 +1277,26 @@ impl WonRootScreen {
         snapshot.active_tab = self.snapshot.active_tab;
         snapshot.game_filter = self.snapshot.game_filter;
         snapshot.chat_filter = self.snapshot.chat_filter;
-        if let Some(prev) = self.snapshot.selected_room {
-            if prev < snapshot.rooms.len() {
-                snapshot.selected_room = Some(prev);
-            }
+        if !self.snapshot.rooms.is_empty() {
+            snapshot.selected_room = self
+                .snapshot
+                .selected_room
+                .and_then(|i| self.snapshot.rooms.get(i))
+                .and_then(|old| snapshot.rooms.iter().position(|row| row.id == old.id && row.name == old.name));
         }
-        if let Some(prev) = self.snapshot.selected_game {
-            if prev < snapshot.games.len() {
-                snapshot.selected_game = Some(prev);
-            }
+        if !self.snapshot.games.is_empty() {
+            snapshot.selected_game = self
+                .snapshot
+                .selected_game
+                .and_then(|i| self.snapshot.games.get(i))
+                .and_then(|old| snapshot.games.iter().position(|row| row.id == old.id && row.name == old.name));
         }
-        if let Some(prev) = self.snapshot.selected_player {
-            if prev < snapshot.players.len() {
-                snapshot.selected_player = Some(prev);
-            }
+        if !self.snapshot.players.is_empty() {
+            snapshot.selected_player = self
+                .snapshot
+                .selected_player
+                .and_then(|i| self.snapshot.players.get(i))
+                .and_then(|old| snapshot.players.iter().position(|row| row.id == old.id && row.name == old.name));
         }
         self.snapshot = snapshot;
     }
@@ -1605,7 +1611,7 @@ impl WonRootScreen {
                     return Vec::new();
                 }
                 p.is_friend = true;
-                vec![WonInternetAction::AddFriend(p.name.clone())]
+                vec![WonInternetAction::AddFriend { player_id: p.id, player_name: p.name.clone() }]
             }
             Message::ToggleIgnoreSelected => {
                 let Some(idx) = self.snapshot.selected_player else { return Vec::new() };
