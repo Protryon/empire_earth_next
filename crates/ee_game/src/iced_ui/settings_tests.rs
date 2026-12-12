@@ -243,12 +243,11 @@ impl SettingsHost for FakeSettingsHost {
     fn put_settings(&mut self, _: &EeScreensSettingsRecord) {
         self.mutations += 1;
     }
-    fn text(&mut self, which: u32, _: u32) -> Vec<u8> {
-        if which == EE_SCREENS_TEXT_OUTPUT_DEVICES {
-            b"Headphones\0Speakers\0".to_vec()
-        } else {
-            Vec::new()
-        }
+    fn output_devices(&mut self) -> Vec<Vec<u8>> {
+        vec![b"Headphones".to_vec(), b"Speakers".to_vec()]
+    }
+    fn text(&mut self, _: u32, _: u32) -> Vec<u8> {
+        panic!("the settings view must use the form's device order without querying the system again")
     }
     fn put_text(&mut self, _: u32, _: u32, _: &[u8]) {
         self.mutations += 1;
@@ -351,6 +350,7 @@ fn texts_read_populates_strings_and_initial_state_without_mutating_host() {
     assert_eq!(t.cancel, "S7004");
     assert_eq!(t.restore_defaults, "S30268");
     assert_eq!(t.output_devices, vec!["S33148", "Headphones", "Speakers"]);
+    assert_eq!(t.output_devices[t.initial.output_device], "Headphones");
     assert_eq!(t.initial.window_mode, 1);
     assert_eq!(t.initial.quality, 4);
     assert_eq!(t.initial.music_volume, 65);

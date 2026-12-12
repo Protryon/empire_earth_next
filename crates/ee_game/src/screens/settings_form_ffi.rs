@@ -238,6 +238,10 @@ impl SettingsHost for Form {
         // only the settings form had it: the model's
         crate::iced_ui::with_settings(|m| m.control(control).append(text));
     }
+    fn output_devices(&mut self) -> Vec<Vec<u8>> {
+        // port_show_audio fills the combo once. A later system query can have a different device order.
+        SETTINGS.lock().unwrap_or_else(|e| e.into_inner()).output_devices.clone()
+    }
     fn combo_data(&mut self, control: u32, line: u32) -> Vec<u8> {
         if let Some(text) = model(self, |m| m.control(control).lines.get(line as usize).cloned().unwrap_or_default()) {
             return text;

@@ -16,7 +16,7 @@ use crate::screens::settings_form::{
     SettingsHost, EE_SCREENS_GAME_NOT_KOREAN, EE_SCREENS_GS_ADVANCED_CHANGED, EE_SCREENS_GS_AUDIO_TAB,
     EE_SCREENS_GS_CANCEL, EE_SCREENS_GS_INTERFACE_TAB, EE_SCREENS_GS_IN_GAME_OK, EE_SCREENS_GS_MUSIC_QUALITY,
     EE_SCREENS_GS_MUSIC_VOLUME, EE_SCREENS_GS_OUT_OF_GAME_OK, EE_SCREENS_GS_PORT_QUALITY,
-    EE_SCREENS_GS_RESTORE_DEFAULT, EE_SCREENS_GS_TEST_SOUND, EE_SCREENS_GS_VIDEO_TAB, EE_SCREENS_TEXT_OUTPUT_DEVICES,
+    EE_SCREENS_GS_RESTORE_DEFAULT, EE_SCREENS_GS_TEST_SOUND, EE_SCREENS_GS_VIDEO_TAB,
 };
 
 // Toolkit control indices on form 5 (`dbuicontrols.csv` and `screens::ui_manager::PORT_CONTROLS`).
@@ -346,20 +346,6 @@ fn read_range(host: &mut impl SettingsHost, first: u32, last: u32) -> Vec<String
     (first..=last).map(|id| read_str(host, id)).collect()
 }
 
-fn split_nul(bytes: &[u8]) -> Vec<String> {
-    let mut out = Vec::new();
-    let mut start = 0;
-    for (i, &b) in bytes.iter().enumerate() {
-        if b == 0 {
-            if i > start {
-                out.push(String::from_utf8_lossy(&bytes[start..i]).into_owned());
-            }
-            start = i + 1;
-        }
-    }
-    out
-}
-
 fn combo_sel(host: &mut impl SettingsHost, ctl: u32, max_len: usize) -> usize {
     let (rc, sel) = host.combo_selection(ctl);
     if rc == 0 && (sel as usize) < max_len {
@@ -373,7 +359,7 @@ impl Texts {
     /// Reads all localized strings and current control values from `host` (called on the UI thread when form 5 opens).
     pub fn read(host: &mut impl SettingsHost, in_game: bool) -> Texts {
         let mut output_devices = vec![read_str(host, 33148)];
-        output_devices.extend(split_nul(&host.text(EE_SCREENS_TEXT_OUTPUT_DEVICES, 0)));
+        output_devices.extend(host.output_devices().iter().map(|name| String::from_utf8_lossy(name).into_owned()));
 
         let model_detail = if host.radio(CTL_MODEL_RADIOS[2]) {
             DetailLevel::Low
