@@ -904,12 +904,6 @@ pub enum EeUiOp {
     ListProcessEnd = 903,
     /// The virtual `AppendLine(*line a)` (a line the Rust made from text: the direct path's `ListAppendText`).
     ListAppendLine = 904,
-    /// The string list's drawn text at `(f[0], f[1])` (`mCopiedText->SetLocation`).
-    StringListTextAt = 905,
-    /// The string list's drawn text set to the drawn copy's line `a`.
-    StringListTextLine = 906,
-    /// `GetForm()->DrawClippedText(rect f, mCopiedText, this)` -> its result.
-    StringListDrawClipped = 907,
     /// The string list's `*mCopiedText = *mText` (`UILBString::CopyData`'s first statement).
     StringListCopyText = 908,
 }

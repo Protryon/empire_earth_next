@@ -14,6 +14,47 @@ use crate::obj::replay::Replay;
 
 const GOLDEN: &str = include_str!("golden_listobj.txt");
 
+impl EeUiList {
+    fn draw_polygons(&self) -> isize {
+        // the focus rectangle's line (a GELine local of the original's DrawPolygons, made in its colour first)
+        let line = self.op(Op::LineCreate, 1, 0);
+        let mut c = color_buf(self.copied_focused_color.get());
+        crate::geometry::line_set_color(line, [c[0], c[1], c[2]], || {
+            self.host.op_f(Op::LineSetColor, line, 0, 0, 0, &mut c)
+        });
+        let mut result = self.op(Op::BaseDrawPolygons, 0, 0);
+        let f = self.fields();
+        if f.copied_scroll_bar_visible {
+            result = self.op(Op::PartDrawPolygons, self.bar.get(), 0);
+        }
+        if f.copied_has_selection {
+            result = self.op(Op::RhombusDraw, self.copied_selected, 0);
+            if f.copied_has_focus {
+                let r = crate::geometry::rhombus_rect(self.copied_selected, || {
+                    self.host.get_rect(Op::RhombusRect, self.copied_selected)
+                });
+                for (s, e) in draw::list_focus_lines(&r) {
+                    let mut p = [s.x, s.y, e.x, e.y];
+                    crate::geometry::line_set_points(line, p, || {
+                        self.host.op_f(Op::LineSetPoints, line, 0, 0, 0, &mut p)
+                    });
+                    result = self.op(Op::LineDraw, line, 0);
+                }
+            }
+        }
+        self.op(Op::LineDelete, line, 0);
+        result
+    }
+
+    fn draw_scroll_bar_text(&self) -> isize {
+        if self.fields().copied_scroll_bar_visible {
+            self.op(Op::PartDrawText, self.bar.get(), 0)
+        } else {
+            0
+        }
+    }
+}
+
 unsafe fn dispatch(target: *const c_void, call: u32, a: isize, b: isize, f: *mut f32) -> isize {
     use EeUiListCall as C;
     // SAFETY: the replay owns the target and supplies four live floats for this call.

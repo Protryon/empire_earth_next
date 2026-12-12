@@ -586,19 +586,6 @@ ops! {
         ee_render::ge::smallobj::ee_ge_text_assign(plain(direct::list_text(o, 1)), plain(direct::list_text(o, 0)));
         0
     };
-    /// `LBS->mCopiedText->SetLocation(GE2DPoint(f[0], f[1]))`.
-    lbs_text_at => |o, a, b, c, d, f| {
-        let loc = ee_render::ge::smallobj::ee_ge_text_location(plain(direct::list_text(o, 1)));
-        (*loc).x = f[0];
-        (*loc).y = f[1];
-        0
-    };
-    /// `LBS->mCopiedText->SetText(LBS->mCopyLineArray[a])`.
-    lbs_text_line => |o, a, b, c, d, f| {
-        let line = direct::list_copy_line(o, a as usize);
-        ee_render::ge::smallobj::ee_ge_text_set_text(plain(direct::list_text(o, 1)), line as *const c_void);
-        0
-    };
     /// `new GEFont(*(const UString*)a, d, b, c)` + `Reference()`.
     font_create_ref => |o, a, b, c, d, f| {
         let font = ee_render::ge::cppobj::made::font_make(a as *const c_void, d as u32, b as u32, c as u32);

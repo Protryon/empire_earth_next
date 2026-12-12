@@ -151,10 +151,6 @@ impl EeUiListKind {
 pub enum EeUiListSlot {
     /// `CopyData()`.
     CopyData = 0,
-    /// `DrawPolygons()`.
-    DrawPolygons = 1,
-    /// `DrawTextA()`.
-    DrawText = 2,
     /// `UpdateTranslatedKey(a the key's bytes, b the repeat)`.
     TranslatedKey = 3,
     /// `GetTabable()`.
@@ -637,25 +633,6 @@ impl EeUiList {
         }
     }
 
-    /// `UILBString::DrawTextA`: the scroll bar's text and the base's draw, then each drawn line in its row (one pixel
-    /// wider than the text rectangle) clipped by the form.
-    fn string_draw(&self) -> isize {
-        self.draw_scroll_bar_text();
-        self.op(Op::DrawCountDecrement, 0, 0);
-        let ctr = self.copy_text.get();
-        let line_height = self.fields().line_height;
-        let mut result = 0;
-        let mut i: u32 = 0;
-        while i < self.fields().draw_line_count {
-            let row = draw::string_list_row(&ctr, i, line_height);
-            self.host.op_point(Op::StringListTextAt, 0, UiPoint { x: row.left, y: row.top });
-            self.op(Op::StringListTextLine, i as isize, 0);
-            result = self.host.op_rect(Op::StringListDrawClipped, 0, 0, row);
-            i += 1;
-        }
-        result
-    }
-
     /// `UILBString::UpdateTranslatedKey`: the next line starting with the key's letter selected and scrolled to
     /// (`find_key.rs`); kErrorNotFound when none does.
     fn string_key(&self, key: &[u8]) -> isize {
@@ -699,13 +676,6 @@ impl EeUiList {
                     self.op(Op::StringListCopyText, 0, 0);
                 }
                 self.copy_data()
-            }
-            S::DrawPolygons => self.draw_polygons(),
-            S::DrawText if string => self.string_draw(),
-            S::DrawText => {
-                self.draw_scroll_bar_text();
-                self.op(Op::DrawCountDecrement, 0, 0);
-                0
             }
             S::TranslatedKey if string => {
                 // SAFETY: NUL-terminated bytes or NULL (the slot's contract)
@@ -766,16 +736,6 @@ impl EeUiList {
 
     /// The destructor's part after `mData.clear()`: the rest of `DeleteAllEntries`, then the scroll bar, the polls
     /// and the rhombi deleted in the original's order.
-    /// A string list's owned `GEText*` (`0`: `mText`, `1`: `mCopiedText`).
-    pub fn text_at(&self, index: usize) -> usize {
-        self.texts.borrow().get(index).copied().unwrap_or(0)
-    }
-
-    /// A string list's `mCopyLineArray[index]` (`UWideString*`).
-    pub fn copy_line_at(&self, index: usize) -> usize {
-        self.copy.borrow().get(index).copied().unwrap_or(0)
-    }
-
     fn release(&self) {
         self.list(|l| l.cleared());
         let bar = self.bar.get();
@@ -839,45 +799,6 @@ impl EeUiList {
             }
         }
         result
-    }
-
-    fn draw_polygons(&self) -> isize {
-        // the focus rectangle's line (a GELine local of the original's DrawPolygons, made in its colour first)
-        let line = self.op(Op::LineCreate, 1, 0);
-        let mut c = color_buf(self.copied_focused_color.get());
-        crate::geometry::line_set_color(line, [c[0], c[1], c[2]], || {
-            self.host.op_f(Op::LineSetColor, line, 0, 0, 0, &mut c)
-        });
-        let mut result = self.op(Op::BaseDrawPolygons, 0, 0);
-        let f = self.fields();
-        if f.copied_scroll_bar_visible {
-            result = self.op(Op::PartDrawPolygons, self.bar.get(), 0);
-        }
-        if f.copied_has_selection {
-            result = self.op(Op::RhombusDraw, self.copied_selected, 0);
-            if f.copied_has_focus {
-                let r = crate::geometry::rhombus_rect(self.copied_selected, || {
-                    self.host.get_rect(Op::RhombusRect, self.copied_selected)
-                });
-                for (s, e) in draw::list_focus_lines(&r) {
-                    let mut p = [s.x, s.y, e.x, e.y];
-                    crate::geometry::line_set_points(line, p, || {
-                        self.host.op_f(Op::LineSetPoints, line, 0, 0, 0, &mut p)
-                    });
-                    result = self.op(Op::LineDraw, line, 0);
-                }
-            }
-        }
-        self.op(Op::LineDelete, line, 0);
-        result
-    }
-
-    fn draw_scroll_bar_text(&self) -> isize {
-        if self.fields().copied_scroll_bar_visible {
-            self.op(Op::PartDrawText, self.bar.get(), 0)
-        } else {
-            0
-        }
     }
 
     fn update_keyboard(&self) -> isize {

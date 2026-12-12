@@ -255,6 +255,7 @@ pub fn list_selection(
 
 /// `UIListBox::DrawPolygons`: the focus rectangle around the selection, four lines in the C++'s order (top, left,
 /// bottom, right; each keeps the previous line's other end).
+#[cfg(test)]
 pub(crate) fn list_focus_lines(r: &UiRect) -> [(UiPoint, UiPoint); 4] {
     let p = |x: f32, y: f32| UiPoint { x, y };
     let (tl, tr, bl, br) = (p(r.left, r.top), p(r.right, r.top), p(r.left, r.bottom), p(r.right, r.bottom));
@@ -263,6 +264,7 @@ pub(crate) fn list_focus_lines(r: &UiRect) -> [(UiPoint, UiPoint); 4] {
 
 /// `UILBString::DrawTextA`: row `i`'s rectangle (one pixel wider than the copied text rectangle `ctr`; the row's
 /// pixel offset an unsigned 32-bit product, as the C++'s).
+#[cfg(test)]
 pub(crate) fn string_list_row(ctr: &UiRect, i: u32, line_height: u32) -> UiRect {
     let top = i.wrapping_mul(line_height) as f32 + ctr.top;
     UiRect { left: ctr.left, right: ctr.right + 1.0, top, bottom: line_height as f32 + top }

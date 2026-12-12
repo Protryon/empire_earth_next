@@ -223,13 +223,11 @@ tables! {
         RhombusDelete => x ge::rhombus_delete,
         DrawCountDecrement => x chains::combo_draw_count_decrement,
     }
-    /// the list boxes' ops that do not depend on T (the polls, the rhombi, the line, the scroll bar, the keys)
+    /// the list boxes' ops that do not depend on T (the polls, the rhombi, the scroll bar, the keys)
     list {
         EditKey => x ui_key,
         ListProcessHome => x chains::list_process_home,
         ListProcessEnd => x chains::list_process_end,
-        StringListTextAt => x crate::lle_cpp::gecalls::lbs_text_at,
-        StringListTextLine => x crate::lle_cpp::gecalls::lbs_text_line,
         StringListCopyText => x crate::lle_cpp::gecalls::lbs_copy_text,
         PollCreate => x polls::create,
         PollDelete => x polls::delete,
@@ -239,9 +237,6 @@ tables! {
         PollStop => x polls::stop,
         RhombusCreate => x ge::rhombus_create,
         RhombusDelete => x ge::rhombus_delete,
-        LineCreate => x ge::line_create,
-        LineDelete => x ge::line_delete,
-        DrawCountDecrement => x chains::obj_base_draw_text,
         SetBgRectangle => x chains::set_bg_rectangle,
         BaseMouseDoublePressed => x chains::base_mouse_double_pressed,
         CreateScrollBar => x makers::create_scroll_bar,

@@ -103,12 +103,7 @@ pub fn list(control: Cpp) -> Option<crate::listobj::ListRef> {
 
 /// A string list's owned `GEText*` (`0`: `mText`, `1`: `mCopiedText`).
 pub fn list_text(control: Cpp, index: usize) -> usize {
-    list(control).map_or(0, |o| o.text_at(index))
-}
-
-/// A string list's `mCopyLineArray[index]` (`UWideString*`).
-pub fn list_copy_line(control: Cpp, index: usize) -> usize {
-    list(control).map_or(0, |o| o.copy_line_at(index))
+    list(control).map_or(0, |o| o.text(index))
 }
 
 /// Records that the C++ object `cpp` has the typed Rust object `obj` of `kind`.

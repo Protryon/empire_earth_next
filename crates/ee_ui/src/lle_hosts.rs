@@ -573,8 +573,6 @@ pub mod ge {
         rhombus_create => |a| rhombus_new() as isize;
         /// `delete` of a rhombus `a`.
         rhombus_delete => |a| { prim_delete(a as usize); 0 };
-        /// `new GELine(origin, origin, black, black, 1.0f)`.
-        line_create => |a| line_new_black() as isize;
         /// `delete` of a line `a`.
         line_delete => |a| { prim_delete(a as usize); 0 };
         /// `new GEText(font a)`.
