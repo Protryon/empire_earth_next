@@ -718,7 +718,6 @@ shims! {
     fn manager_lock_for_copy() = uit_direct::manager_lock_for_copy;
     fn manager_unlock_for_copy() = uit_direct::manager_unlock_for_copy;
     fn civ_choice_push() = crate::screens::civ_choice_ffi::push;
-    fn manager_form(form: u32) -> usize = uit_direct::manager_form;
     fn keyboard_refresh() = input_direct::keyboard_refresh;
     fn mouse_input_lock_enter() = tk_direct::mouse_input_lock_enter;
     fn mouse_refresh() = input_direct::mouse_refresh;
@@ -980,7 +979,6 @@ shims! {
     fn lobby_player_set_ready(slot: u32, value: bool) = uit_lobby::lobby_player_set_ready;
     fn comms_start_loading() = es_direct::send_scenario_start_loading;
     fn loading_saved_game() -> bool = uit_direct::loading_saved_game;
-    fn form_manager(form: usize) -> usize = uit_direct::form_manager;
     fn game_screen_active() -> bool = uit_direct::game_screen_active;
     fn um_editor_form(manager: usize) -> usize = obj_direct::um_editor_form;
     fn um_main_game_form(manager: usize) -> usize = obj_direct::um_main_game_form;
@@ -1455,7 +1453,6 @@ shims! {
     fn tp_le_boot_question(text: EeScreensShimText) = scr_direct::tp_le_boot_question;
     fn tp_ui_manager() -> usize = es_direct::tp_ui_manager;
     fn tp_go_question(yes: u32, text: EeScreensShimText) = scr_direct::tp_go_question;
-    fn tp_csel_form() = scr_direct::tp_csel_form;
     fn tp_pgs_campaign_get() = es_direct::tp_pgs_campaign_get;
     fn tp_pgs_file_name(text: EeScreensShimText) = str_direct::tp_pgs_file_name;
     fn tp_pgs_error_clear() = str_direct::tp_pgs_error_clear;
