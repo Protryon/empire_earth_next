@@ -245,3 +245,39 @@ fn status_box_visibility_uses_the_form_slots() {
     }
     assert_eq!(box_index(26), None);
 }
+
+#[test]
+fn editor_box_changes_cannot_replace_the_main_games_selection_or_visibility() {
+    let mut model = HudModel::default();
+    let writes = || {
+        [
+            (0, BoxWrite::Improvement(5)),
+            (0, BoxWrite::Icon { pressed: false, cell: 10 }),
+            (0, BoxWrite::Icon { pressed: true, cell: 11 }),
+            (18, BoxWrite::Bar(BarWrite::Range(50))),
+            (18, BoxWrite::Bar(BarWrite::Value(44))),
+            (18, BoxWrite::BarIcon(24)),
+            (18, BoxWrite::BarColor(2)),
+            (19, BoxWrite::Help(700)),
+            (20, BoxWrite::Visible(true)),
+        ]
+    };
+    for (slot, write) in writes() {
+        model.write_box(24, slot, write);
+    }
+    assert_eq!(model, HudModel::default());
+    for (slot, write) in writes() {
+        model.write_box(11, slot, write);
+    }
+    assert_eq!(model.attr_icons(69), (Some(10), Some(11)));
+    assert_eq!(model.improvement(69).unwrap().attribute, 5);
+    let bar = model.bar(30).unwrap();
+    assert_eq!((bar.cur, bar.max, bar.icon_index, bar.color_code), (44, 50, Some(24), 2));
+    assert_eq!(model.help_ids.get(&31), Some(&700));
+    assert_eq!(model.shown.get(&42), Some(&true));
+    let before = model.clone();
+    model.write_box(24, 0, BoxWrite::Reset);
+    assert_eq!(model, before);
+    model.write_box(11, 0, BoxWrite::Reset);
+    assert_eq!(model.box_visuals, BoxVisuals::default());
+}

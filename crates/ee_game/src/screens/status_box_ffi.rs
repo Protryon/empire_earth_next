@@ -7,54 +7,69 @@ use core::ffi::c_void;
 use crate::screens::hud::EeScreensHudUnit;
 use crate::screens::status_box::{self, BoxHost};
 
-struct Host(*mut c_void);
-
-impl Host {
-    fn hud_slot(&self, slot: i64) -> bool {
-        let ctl = crate::screens::uit_direct::box_control_ptr(self.0, slot);
-        crate::screens::hud_direct::is_hud_control(ctl)
-    }
+struct Host {
+    call: *mut c_void,
+    form: Option<u32>,
 }
 
 impl BoxHost for Host {
     fn op(&mut self, op: u32, a: i64, b: i64, c: i64) -> i64 {
-        // SAFETY: the host's live call record (its head asserted in EEUIFMGStatusBox.cpp)
-        if let Some(r) = unsafe { crate::screens::hud_direct::status_box(self.0.cast(), op, a, b, c) } {
-            return r;
-        }
-        // the rest: Rust over the C++ shims (status_box_calls.rs)
-        let call = self.0 as usize;
-        let result = crate::screens::status_box_calls::call(&mut crate::screens::game_cpp::Ffi, call, op, a, b, c);
-        use crate::iced_ui::hud_model::{record_bar, record_improvement, BarWrite};
+        use crate::iced_ui::hud_model::{record_box, BarWrite, BoxWrite};
         use status_box::*;
-        if op == EE_SCREENS_BOX_OP_SET_ATTRIBUTE && (0..EE_SCREENS_BOX_CTL_LABEL).contains(&a) && self.hud_slot(a) {
-            record_improvement(a, b as i32);
+        let call = self.call as usize;
+        // SAFETY: the host's live call record (its head asserted in EEUIFMGStatusBox.cpp)
+        let result =
+            unsafe { crate::screens::hud_direct::status_box(self.call.cast(), op, a, b, c) }.unwrap_or_else(|| {
+                crate::screens::status_box_calls::call(&mut crate::screens::game_cpp::Ffi, call, op, a, b, c)
+            });
+        // A box belongs either to the main form or to the editor. Resolve the owner once per
+        // operation, including all nested refreshes, without looking up individual controls.
+        let form = *self.form.get_or_insert_with(|| {
+            let owner = crate::screens::uit_direct::status_box_form(self.call);
+            ee_ui::direct::form_call(owner, ee_ui::formobj::EeUiFormCall::FormId, 0, 0) as u32
+        });
+        if form != crate::iced_ui::hud::FORM_MAIN_GAME {
+            return result;
         }
         // Fill clears the previous selection's bars. Refresh skips SetValue when the old line
         // happens to be identical, so the held line is already final on an equal comparison.
         let write = if op == EE_SCREENS_BOX_OP_VALUE_DIFFERS && result == 0 { EE_SCREENS_BOX_OP_SET_VALUE } else { op };
-        if let Some(index) = crate::screens::status_box_calls::written_bar(write, a) {
-            if self.hud_slot(a) {
-                let update = match write {
-                    EE_SCREENS_BOX_OP_BAR_RANGE => BarWrite::Range(b as i32),
-                    EE_SCREENS_BOX_OP_BAR_VALUE => BarWrite::Value(b as i32),
-                    EE_SCREENS_BOX_OP_BAR_ENABLED => BarWrite::Enabled(b != 0),
-                    EE_SCREENS_BOX_OP_SET_VALUE => {
-                        let bytes = crate::screens::tk_direct::box_text(call);
-                        BarWrite::Line { top: b != 0, text: String::from_utf8_lossy(&bytes).into_owned() }
-                    }
-                    _ => unreachable!(),
-                };
-                record_bar(index, update);
+        let update = match write {
+            EE_SCREENS_BOX_OP_NAME | EE_SCREENS_BOX_OP_PORTRAIT if a == 0 => BoxWrite::Reset,
+            EE_SCREENS_BOX_OP_SET_MODE => BoxWrite::Visible(b == 1),
+            EE_SCREENS_BOX_OP_SET_ATTRIBUTE if (0..EE_SCREENS_BOX_CTL_LABEL).contains(&a) => {
+                BoxWrite::Improvement(b as i32)
             }
-        }
+            EE_SCREENS_BOX_OP_SET_BITMAP if (0..9).contains(&a) && (0..50).contains(&c) => {
+                BoxWrite::Icon { pressed: b != 0, cell: c as usize }
+            }
+            EE_SCREENS_BOX_OP_BAR_ICON if (0..50).contains(&b) => BoxWrite::BarIcon(b as usize),
+            EE_SCREENS_BOX_OP_BAR_COLOR => BoxWrite::BarColor(if matches!(b, 1 | 2) { b as u8 } else { 3 }),
+            EE_SCREENS_BOX_OP_STRING_ID => BoxWrite::Help(b as u32),
+            EE_SCREENS_BOX_OP_BACKGROUND => {
+                crate::iced_ui::hud_model::record_background(a as u32, b != 0);
+                return result;
+            }
+            _ if crate::screens::status_box_calls::written_bar(write, a).is_some() => BoxWrite::Bar(match write {
+                EE_SCREENS_BOX_OP_BAR_RANGE => BarWrite::Range(b as i32),
+                EE_SCREENS_BOX_OP_BAR_VALUE => BarWrite::Value(b as i32),
+                EE_SCREENS_BOX_OP_BAR_ENABLED => BarWrite::Enabled(b != 0),
+                EE_SCREENS_BOX_OP_SET_VALUE => {
+                    let bytes = crate::screens::tk_direct::box_text(call);
+                    BarWrite::Line { top: b != 0, text: String::from_utf8_lossy(&bytes).into_owned() }
+                }
+                _ => unreachable!(),
+            }),
+            _ => return result,
+        };
+        record_box(form, a, update);
         result
     }
     fn view(&mut self, fill: bool) -> EeScreensHudUnit {
         // the host's live call record: its unit, and its box's third and fourth bars (uit_direct.rs)
         let (unit, two_bars) = (
-            crate::screens::uit_direct::status_box_unit(self.0),
-            crate::screens::uit_direct::status_box_two_bars(self.0),
+            crate::screens::uit_direct::status_box_unit(self.call),
+            crate::screens::uit_direct::status_box_two_bars(self.call),
         );
         crate::screens::hud_views::status_box_view(unit, two_bars, fill)
     }
@@ -62,25 +77,25 @@ impl BoxHost for Host {
 
 /// `EEUIFMGStatusBox::Fill` (`unit`: the call's unit is set).
 pub fn ee_screens_status_box_fill(call: *mut c_void, unit: bool) {
-    status_box::fill(&mut Host(call), unit);
+    status_box::fill(&mut Host { call, form: None }, unit);
 }
 
 /// `EEUIFMGStatusBox::Refresh`.
 pub fn ee_screens_status_box_refresh(call: *mut c_void) {
-    status_box::refresh(&mut Host(call));
+    status_box::refresh(&mut Host { call, form: None });
 }
 
 /// `EEUIFMGStatusBox::UpdateQueuedCounts`.
 pub fn ee_screens_status_box_update_queued(call: *mut c_void) {
-    status_box::update_queued_counts(&mut Host(call));
+    status_box::update_queued_counts(&mut Host { call, form: None });
 }
 
 /// `EEUIFMGStatusBox::HideBackgrounds`.
 pub fn ee_screens_status_box_hide_backgrounds(call: *mut c_void) {
-    status_box::hide_backgrounds(&mut Host(call));
+    status_box::hide_backgrounds(&mut Host { call, form: None });
 }
 
 /// `EEUIFMGStatusBox::LoadIcons`.
 pub fn ee_screens_status_box_load_icons(call: *mut c_void) {
-    status_box::load_icons(&mut Host(call));
+    status_box::load_icons(&mut Host { call, form: None });
 }
