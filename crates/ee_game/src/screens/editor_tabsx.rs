@@ -990,16 +990,6 @@ pub fn seelx(op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [f32; 4]) -> i32 
     use ee_ui::direct;
     use ee_ui::sliderobj::EeUiSliderCall as S;
     let slider = |call: S, a: isize| direct::slider_call(p[0] as direct::Cpp, call, a, 0).unwrap_or(0);
-    let brushes = |x: &mut Sefmx| {
-        let form = form_rust(x, p[0]);
-        // SAFETY: the editor form's Rust object
-        unsafe {
-            crate::screens::editor_form_ffi::ee_screens_sefm_get(
-                form as *const crate::screens::editor_form_ffi::EeScreensSeForm,
-                crate::screens::editor_form::EE_SCREENS_SEFM_BRUSH_GROUP,
-            ) as *mut crate::screens::editor_seplx::EeScreensSeBrushGroup
-        }
-    };
     let pick = || *SEELX_PICK.lock().unwrap_or_else(|e| e.into_inner());
     match op {
         EE_SCREENS_SEELX_SLIDER_RANGE => {
@@ -1035,15 +1025,11 @@ pub fn seelx(op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [f32; 4]) -> i32 
             (f[0] >= l && f[0] <= r && f[1] >= t && f[1] <= b) as i32
         }
         EE_SCREENS_SEELX_HIGHLIGHT_SHOWN => {
-            let g = brushes(&mut cpp);
-            // SAFETY: the form's live brush group (its record)
-            unsafe { (*g).show(i[0] != 0) };
+            crate::screens::editor_form_ffi::update_model(p[0], |m| m.brush.shown = i[0] != 0);
             0
         }
         EE_SCREENS_SEELX_SET_HIGHLIGHT => {
-            let g = brushes(&mut cpp);
-            // SAFETY: as above
-            unsafe { crate::screens::editor_seplx::ee_screens_sebr_group_highlight(g, f[0], f[1], i[0] != 0) };
+            crate::screens::editor_form_ffi::update_model(p[0], |m| m.brush.highlight(f[0], f[1], i[0] != 0));
             0
         }
         EE_SCREENS_SEELX_POINT => {

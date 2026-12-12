@@ -93,7 +93,7 @@ const fn bit(v: u32) -> u64 {
 pub const EE_SCREENS_SK_COLOR: u32 = 1;
 /// `EESEPSSetPlayers` (a button; args: the font).
 pub const EE_SCREENS_SK_SET_PLAYERS: u32 = 2;
-/// `EEUIFSERBBrush` (a radio button; args: the brush group, the brush size).
+/// `EEUIFSERBBrush` (a radio button; args: unused, the brush size).
 pub const EE_SCREENS_SK_BRUSH: u32 = 3;
 /// `EESETSCComboBox` (a combo box).
 pub const EE_SCREENS_SK_CONDITION_COMBO: u32 = 4;
@@ -195,7 +195,7 @@ pub const EE_SCREENS_SH_OBJECT_UPDATE_SELECTION: u32 = 0x43;
 pub const EE_SCREENS_SH_OBJECT_STORE: u32 = 0x44;
 /// The player tab's `CopyFirstPlayerToAll()`.
 pub const EE_SCREENS_SH_COPY_FIRST_TO_ALL: u32 = 0x45;
-/// The brush group `a`'s `mBrushSize = b`.
+/// Set the editor brush size to `b`.
 pub const EE_SCREENS_SH_BRUSH_SIZE: u32 = 0x46;
 
 /// `kControlTriggerSelectionChanged` (lle/UIControl.h).
@@ -293,7 +293,7 @@ pub fn make_kind(kind: u32, args: &[i64]) -> Option<Box<dyn Kind>> {
     Some(match kind {
         EE_SCREENS_SK_COLOR => Box::new(Color { color: Cell::new(arg(args, 0) as i32) }),
         EE_SCREENS_SK_SET_PLAYERS => Box::new(SetPlayers { font: arg(args, 0) }),
-        EE_SCREENS_SK_BRUSH => Box::new(Brush { group: arg(args, 0), size: arg(args, 1) as i32 }),
+        EE_SCREENS_SK_BRUSH => Box::new(Brush { size: arg(args, 1) as i32 }),
         EE_SCREENS_SK_CONDITION_COMBO => {
             Box::new(RefreshCombo { name: c"EESETSCComboBox", screen: SCREEN_CONDITION, refresh_screen: false })
         }
@@ -405,7 +405,6 @@ impl Kind for SetPlayers {
 
 /// `EEUIFSERBBrush`: a brush size radio button of the paint tabs' brush group.
 struct Brush {
-    group: i64,
     /// `mBrushSize`.
     size: i32,
 }
@@ -422,7 +421,7 @@ impl Kind for Brush {
     }
     fn virt(&self, c: &Ctx, v: u32, a: i64, b: i64, f: &mut [f32; 4]) -> i64 {
         if v == EE_SCREENS_SV_CHECK {
-            c.call(EE_SCREENS_SH_BRUSH_SIZE, self.group, i64::from(self.size));
+            c.call(EE_SCREENS_SH_BRUSH_SIZE, 0, i64::from(self.size));
         }
         c.base(v, a, b, f)
     }

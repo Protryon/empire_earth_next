@@ -179,11 +179,9 @@ pub(crate) unsafe fn more(op: u32, p: usize, q: usize, i: *mut i32) -> Option<is
         }
         EE_SCREENS_SEAX_PAINT_AREA => {
             // `SetPaintArea(GERectangle(i0, i1, i2, i3))`: the brush group's highlight (left, top, right, bottom)
-            let g = calls::sefm_get(editor(), EE_SCREENS_SEFM_BRUSH_GROUP)
-                as *mut crate::screens::editor_seplx::EeScreensSeBrushGroup;
             let v = |k: usize| n(k) as i32 as f32;
-            // SAFETY: the editor's live brush group
-            unsafe { (*g).set_area([v(0), v(1), v(2), v(3)]) };
+            let rect = [v(0), v(1), v(2), v(3)];
+            crate::screens::editor_form_ffi::update_brush(|brush| brush.rect = rect);
             0
         }
         // ---- the locks

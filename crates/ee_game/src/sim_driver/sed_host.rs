@@ -108,8 +108,7 @@ pub enum EeSimDriverSed {
     BrushHighlight,
     BrushCentered,
     BrushSize,
-    BrushSetHighlight,
-    EdgeScrollEdges,
+    EdgeScrollEdges = Self::BrushSize as u32 + 2,
     LoadThreadPostDone,
     LoadThreadWaitDone,
     LoadThreadClearDone,
@@ -502,6 +501,10 @@ mod screens_sys {
             crate::screens::civ_whole_ffi::ee_screens_cb_last_file(ptr, out.len())
         })
     }
+    pub(crate) fn brush_highlight(at: [f32; 2], centered: bool) {
+        let _ = (at, centered);
+        fwd!(crate::screens::editor_form_ffi::update_brush(|brush| brush.highlight(at[0], at[1], centered)))
+    }
     pub(crate) fn editor_snapshot() -> crate::screens::editor_form::EditorModel {
         fwd!(crate::screens::editor_form_ffi::editor_snapshot())
     }
@@ -679,12 +682,6 @@ fn direct(op: O, p: usize, a: &[i64; 6], f: &[f32; 4], s: Option<&[u8]>) -> Opti
         O::GhostAt => ee_sim::app::ghosts::at(a[0] as usize).map_or(0, |g| g.to_raw() as i64),
         O::GhostFillSquare => {
             sys::ee_units_ghost_body(GHOST_DO_FILL_SQUARE, (cpp as usize as u64, 0), None);
-            0
-        }
-        #[cfg(not(test))]
-        O::BrushSetHighlight => {
-            // SAFETY: the editor's live brush group (its Rust record)
-            unsafe { crate::screens::editor_seplx::ee_screens_sebr_group_highlight(cpp.cast(), f[0], f[1], a[0] != 0) };
             0
         }
         // the scenario manager's lists and texts (ee_sim scenario entry.rs)
@@ -1033,11 +1030,6 @@ pub fn unit_tab() -> usize {
 }
 pub fn player_tab() -> usize {
     tab(5)
-}
-
-/// The brush group (kSlotBrushGroup).
-pub fn brush_group() -> usize {
-    slot(9)
 }
 
 /// An editor control by its id.

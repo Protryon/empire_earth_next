@@ -255,19 +255,19 @@ fn select_tab_switches_groups() {
     for g in 0..7 {
         form.set(EE_SCREENS_SEFM_GROUP + g, 0x300 + g as usize);
     }
-    form.set(EE_SCREENS_SEFM_BRUSH_GROUP, 0x400);
+    form.model().brush.shown = true;
     form.set(EE_SCREENS_SEFM_MINI_MAP, 0x401);
     form.set(EE_SCREENS_SEFM_ENTITY_GROUP, 1);
     form.set(EE_SCREENS_SEFM_ENTITY_GROUP_ENABLED, 1);
     let mut h = Rec::default();
     form.select_tab(&mut h, 4, 5);
+    assert!(!form.snapshot().brush.shown);
     assert_eq!(
         h.log,
         [
             "822 0x0,0x0,0x0 [1, 0, 0, 0] [0.0, 0.0, 0.0, 0.0]",
             "4 0x401,0x0,0x0 [0, 0, 0, 0] [0.0, 0.0, 0.0, 0.0]",
             "823 0x0,0x0,0x0 [0, 0, 0, 0] [0.0, 0.0, 0.0, 0.0]",
-            "824 0x400,0x0,0x0 [0, 0, 0, 0] [0.0, 0.0, 0.0, 0.0]",
             "821 0x300,0x0,0x0 [1, 0, 0, 0] [0.0, 0.0, 0.0, 0.0]",
             "810 0x0,0x50,0x0 [1, 0, 0, 0] [0.0, 0.0, 0.0, 0.0]",
             "810 0x0,0x50,0x0 [4, 1, 0, 0] [0.0, 0.0, 0.0, 0.0]",
@@ -280,8 +280,8 @@ fn select_tab_switches_groups() {
     form.set(EE_SCREENS_SEFM_SWITCHING, 1);
     form.select_tab(&mut h, 3, 2);
     assert_eq!(h.log[0], "822 0x0,0x0,0x0 [0, 0, 0, 0] [0.0, 0.0, 0.0, 0.0]");
+    assert!(form.snapshot().brush.shown);
     assert!(!h.log.iter().any(|l| l.starts_with("821 0x305")), "switching: the old group not left");
-    assert_eq!(h.log.last().unwrap(), "824 0x400,0x0,0x0 [1, 0, 0, 0] [0.0, 0.0, 0.0, 0.0]");
 }
 
 /// The selection: carriers counted (the cargo panel shown with the first, hidden with the last), the status of the

@@ -15,9 +15,9 @@ use crate::screens::shells::*;
 use crate::screens::shells_tech::EE_SCREENS_SH_FORM_CHECKED;
 use crate::screens::shells_unit::EE_SCREENS_SH_ALWAYS_DIRTY;
 
-/// `EEUIFSEPaintElevation` (a control; args: the scroll action, the brush group).
+/// `EEUIFSEPaintElevation` (a control; args: the scroll action, unused).
 pub const EE_SCREENS_SK_PAINT_ELEVATION: u32 = 0x60;
-/// `EEUIFSETerrainPaint` (a control; args: the scroll action, the brush group, the terrain tab).
+/// `EEUIFSETerrainPaint` (a control; args: the scroll action, unused, the terrain tab).
 pub const EE_SCREENS_SK_TERRAIN_PAINT: u32 = 0x61;
 
 /// `mIsCentered` / `SetIsCentered(a)`.
@@ -62,7 +62,7 @@ pub const EE_SCREENS_SH_ACTION_POST: u32 = 0x8d;
 pub const EE_SCREENS_SH_ACTION_RELEASE: u32 = 0x8e;
 /// The editor's brush group's `SetHighlight(f[0], f[1], a)`.
 pub const EE_SCREENS_SH_BRUSH_HIGHLIGHT: u32 = 0x8f;
-/// -> the brush group `a`'s `mBrushSize`.
+/// -> the editor brush size.
 pub const EE_SCREENS_SH_BRUSH_GROUP_SIZE: u32 = 0x90;
 /// -> whether the Space key is held (`GetEntity`'s result 0 and its value above 0).
 pub const EE_SCREENS_SH_SPACE: u32 = 0x91;
@@ -100,7 +100,6 @@ fn floor_char(v: f32) -> i8 {
 pub(crate) fn make(kind: u32, args: &[i64]) -> Option<Box<dyn Kind>> {
     let arg = |i: usize| args.get(i).copied().unwrap_or(0);
     let paint = |centered| Paint {
-        brushes: arg(1),
         scroll: arg(0),
         radius: Cell::new(0),
         pac: Cell::new(0),
@@ -153,8 +152,7 @@ const HAS_CAPTURE: i64 = 4;
 
 /// `EEUIFSEPaint`'s members and its non-virtual body.
 struct Paint {
-    /// `mBrushes`, `mScroll` (C++ objects).
-    brushes: i64,
+    /// The edge scroll action.
     scroll: i64,
     /// `mBrushRadius`.
     radius: Cell<i32>,
@@ -209,7 +207,7 @@ impl Paint {
         let (tile, x, y) = self.tile_of(c, found != 0, p[0], p[1]);
         // (the original paints a NULL action: the terrain tab without a type; none here)
         if tile && action != 0 {
-            let r = c.call(EE_SCREENS_SH_BRUSH_GROUP_SIZE, self.brushes, 0) as u32 as i32;
+            let r = c.call(EE_SCREENS_SH_BRUSH_GROUP_SIZE, 0, 0) as u32 as i32;
             self.radius.set(r);
             if Self::area(c, action, x, y, r) {
                 c.call(EE_SCREENS_SH_ACTION_POST, action, 0);
@@ -407,7 +405,7 @@ impl Elevation {
         let height = p[3];
         self.level.set(floor_char(height * RAISE_SCALE + 0.00001));
         self.plane.set(Ge3DPlane { point: Ge3DPoint::new(p[0], p[1], height), normal: GeVector::new(1.0, -1.0, 0.0) });
-        self.brush.set(c.call(EE_SCREENS_SH_BRUSH_GROUP_SIZE, self.paint.brushes, 0) as u32 as i32);
+        self.brush.set(c.call(EE_SCREENS_SH_BRUSH_GROUP_SIZE, 0, 0) as u32 as i32);
         0
     }
     fn r_up(&self, c: &Ctx) -> i64 {
