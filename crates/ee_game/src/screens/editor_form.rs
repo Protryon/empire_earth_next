@@ -69,30 +69,17 @@ pub(crate) use model::{EditorBrush, EditorModel, SharedEditorModel};
 
 // ---- the form's members (`ee_screens_sefm_call`)
 
-pub const EE_SCREENS_SEFM_BUILD: u32 = 1;
-pub const EE_SCREENS_SEFM_LEAVE_TAB: u32 = 3;
-pub const EE_SCREENS_SEFM_ENTER_FULL_VIEW: u32 = 4;
-pub const EE_SCREENS_SEFM_LEAVE_FULL_VIEW: u32 = 5;
 pub const EE_SCREENS_SEFM_EXIT_EDITOR: u32 = 6;
 pub const EE_SCREENS_SEFM_STORE_GROUP: u32 = 7;
 pub const EE_SCREENS_SEFM_RESUME_GROUP: u32 = 8;
 pub const EE_SCREENS_SEFM_POST_LOAD_EVENT: u32 = 9;
 pub const EE_SCREENS_SEFM_POST_SHOW_LOADED: u32 = 10;
-pub const EE_SCREENS_SEFM_OPEN: u32 = 11;
-pub const EE_SCREENS_SEFM_COPY_DATA: u32 = 12;
-pub const EE_SCREENS_SEFM_UPDATE_KEYBOARD: u32 = 14;
-pub const EE_SCREENS_SEFM_UPDATE_MOUSE: u32 = 15;
 pub const EE_SCREENS_SEFM_SELECT_UNIT: u32 = 16;
 pub const EE_SCREENS_SEFM_DESELECT_UNIT: u32 = 17;
 pub const EE_SCREENS_SEFM_DESELECT_FIRST: u32 = 18;
 pub const EE_SCREENS_SEFM_CLEAR_SELECTION: u32 = 19;
 pub const EE_SCREENS_SEFM_SET_GAME_VIEW: u32 = 20;
 pub const EE_SCREENS_SEFM_SAVE_TRIGGERS: u32 = 22;
-/// The C++ members whole: `CopyData` (the form's, then `UIForm::CopyData`'s answer), `UpdateKeyboard` and
-/// `UpdateMouse` (the form's, then `UIForm`'s when the form lets it run, else 0).
-pub const EE_SCREENS_SEFM_COPY_DATA_WHOLE: u32 = 2000;
-pub const EE_SCREENS_SEFM_UPDATE_KEYBOARD_WHOLE: u32 = 2001;
-pub const EE_SCREENS_SEFM_UPDATE_MOUSE_WHOLE: u32 = 2002;
 /// `<NONE>`, the music file name the constructor gives the form.
 pub const EE_SCREENS_SEFM_IDS_SE_MAP_NONE: u32 = 20009;
 
@@ -432,7 +419,7 @@ impl EditorForm {
         }
     }
 
-    /// The C++ `EEUIFScenarioEditor`.
+    /// The form registered with the editor shortcut owner.
     pub fn shell(&self) -> usize {
         self.shell
     }
@@ -1285,15 +1272,6 @@ pub fn construct(x: &mut crate::screens::editor_sepl::Sepx, shell: usize, make: 
     x(EE_SCREENS_SEFMX_MUSIC_TEXT, [0, shell, 0], &mut [0; 4], &mut [0.0; 4]);
 }
 
-/// A C++ member whole (`EE_SCREENS_SEFM_COPY_DATA_WHOLE` ..): the form's part `own` (whether `UIForm`'s runs, for
-/// the input), then the base's statement `base` on the form.
-pub fn whole(x: &mut crate::screens::editor_sepl::Sepx, shell: usize, own: bool, base: u32) -> i32 {
-    if !own {
-        return 0;
-    }
-    x(base, [0, shell, 0], &mut [0; 4], &mut [0.0; 4])
-}
-
 #[cfg(test)]
 mod tests;
 
@@ -1325,17 +1303,5 @@ mod construct_tests {
         );
         assert_eq!(log[0].2, [0.0, 0.0, 1023.0, 767.0]);
         assert_eq!(log[2].1[0], EE_SCREENS_SEFM_IDS_SE_MAP_NONE as i32);
-    }
-
-    #[test]
-    fn a_whole_member_runs_the_base_only_when_the_form_lets_it() {
-        let mut ran = Vec::new();
-        let mut x = |op: u32, _: [usize; 3], _: &mut [i32; 4], _: &mut [f32; 4]| {
-            ran.push(op);
-            7
-        };
-        assert_eq!(whole(&mut x, 1, false, EE_SCREENS_SEFMX_BASE_UPDATE_MOUSE), 0);
-        assert_eq!(whole(&mut x, 1, true, EE_SCREENS_SEFMX_BASE_UPDATE_KEYBOARD), 7);
-        assert_eq!(ran, [EE_SCREENS_SEFMX_BASE_UPDATE_KEYBOARD]);
     }
 }

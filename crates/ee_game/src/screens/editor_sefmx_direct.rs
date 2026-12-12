@@ -49,6 +49,16 @@ fn form_base(form: Cpp, slot: ee_ui::formobj::EeUiFormSlot) -> i32 {
     (unsafe { ee_ui::formobj::ee_ui_form_base(&o, slot, 0, 0, core::ptr::null_mut()) }) as i32 as i32
 }
 
+/// Update the world texture before the base form copies frame data. Iced
+/// samples the minimap image and camera outline when drawing the next frame.
+pub(crate) fn copy_data(form: Cpp) -> i32 {
+    let map = get!(gMiniMap);
+    if !map.is_null() {
+        crate::gamecpp::minimap::ee_gamecpp_minimap_update_world_texture(map);
+    }
+    form_base(form, ee_ui::formobj::EeUiFormSlot::CopyData)
+}
+
 /// The form's statements answered in Rust: p0 the statement's object, p1 the form, p2 a second object (as
 /// `ee_screenscpp_sefmx` takes them); None for the C++ host's.
 pub(crate) fn answer(op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [f32; 4]) -> Option<i32> {
@@ -60,15 +70,6 @@ pub(crate) fn answer(op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [f32; 4])
         }
         EE_SCREENS_SEFMX_FORM_CLOSE => {
             form_base(form, ee_ui::formobj::EeUiFormSlot::Close);
-        }
-        EE_SCREENS_SEFMX_BASE_COPY_DATA => {
-            // This world-layer transfer used to run in the minimap control's CopyData.
-            // The camera lines and map image are sampled by the iced renderer.
-            let map = get!(gMiniMap);
-            if !map.is_null() {
-                crate::gamecpp::minimap::ee_gamecpp_minimap_update_world_texture(map);
-            }
-            return Some(form_base(form, ee_ui::formobj::EeUiFormSlot::CopyData));
         }
         EE_SCREENS_SEFMX_FORM_RUST => {
             return Some(out(i, crate::screens::editor_form_ffi::editor_rust() as usize));

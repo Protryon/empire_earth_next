@@ -8,7 +8,6 @@ use core::ffi::c_void;
 
 use crate::screens::editor_form::*;
 use crate::screens::editor_players::SeplHost;
-use crate::screens::editor_sefmx::{cpp, EE_SCREENS_SEFMX_BASE_COPY_DATA};
 
 struct Host;
 
@@ -77,21 +76,13 @@ pub(crate) fn editor_rust() -> *const EeScreensSeForm {
     EDITOR.load(core::sync::atomic::Ordering::Acquire)
 }
 
-/// The form's object over the C++ `EEUIFScenarioEditor` `shell`, empty until `EE_SCREENS_SEFM_BUILD` (the shell
-/// stores it first: the build's controls call back into it). Freed by `ee_screens_sefm_free`.
-pub fn ee_screens_sefm_new(shell: *mut c_void) -> *mut EeScreensSeForm {
-    Box::into_raw(Box::new(EeScreensSeForm(EditorForm::new(shell as usize))))
-}
-
-/// `EEUIFScenarioEditor`'s constructor after `UIForm`'s (`shell` the C++ form): its rectangle (0, 0, 1023, 767),
-/// the form's object made into `*out` (the build's controls call back into it), built, the civilization builder's
-/// points, the music file name `<NONE>`.
+/// Allocate the editor before registering and building its tabs.
 ///
 /// # Safety
 /// `out` is the shell's `mRust`.
 pub unsafe fn ee_screens_sefm_construct(shell: *mut c_void, out: *mut *mut EeScreensSeForm) {
     construct(&mut crate::screens::editor_sefmx::cpp, shell as usize, || {
-        let form = ee_screens_sefm_new(shell);
+        let form = Box::into_raw(Box::new(EeScreensSeForm(EditorForm::new(shell as usize))));
         unsafe { *out = form };
         EDITOR.store(form, core::sync::atomic::Ordering::Release);
         editors().insert(shell as usize, form as usize);
@@ -448,44 +439,44 @@ pub(crate) fn update_brush(edit: impl FnOnce(&mut EditorBrush)) {
     update_model(crate::screens::ui_objects::editor_form() as usize, |model| edit(&mut model.brush));
 }
 
-/// The scenario editor form's (`EEUIFScenarioEditor`) members by slot (LLE/UI round 11: once EEUserInterface.cpp's
-/// form kind host): its Rust object's; `None` for the slots it does not override (UIForm's run). `f` a rectangle in
-/// `UIF4`'s order.
-#[cfg(not(test))]
-pub(crate) fn editor_slot(form: *mut c_void, slot: ee_ui::formobj::EeUiFormSlot, _f: *mut f32) -> Option<isize> {
+/// Dispatch editor lifecycle and input directly. Return None for base form hooks.
+/// Leave the registry unlocked because updates can reenter through tab callbacks.
+pub(crate) fn editor_slot(form: *mut c_void, slot: ee_ui::formobj::EeUiFormSlot) -> Option<isize> {
     use ee_ui::formobj::EeUiFormSlot as S;
-    let o = editors().get(&(form as usize)).copied()? as *mut EeScreensSeForm;
-    let call = |what: u32, r: *const f32| {
-        // SAFETY: the live form's object
-        unsafe { ee_screens_sefm_call(o, what, 0, core::ptr::null_mut(), r) as i32 as isize }
-    };
-    Some(match slot {
-        S::UpdateKeyboard => call(EE_SCREENS_SEFM_UPDATE_KEYBOARD_WHOLE, core::ptr::null()),
-        S::Open => {
-            call(EE_SCREENS_SEFM_OPEN, core::ptr::null());
-            0
+    let key = form as usize;
+    if slot == S::Destroy {
+        let object = editors().remove(&key)?;
+        // SAFETY: removal transfers sole ownership of the registered form to this call.
+        unsafe { ee_screens_sefm_free(object as *mut EeScreensSeForm) };
+        return Some(0);
+    }
+    let object = editors().get(&key).copied()?;
+    // SAFETY: lifecycle and input hooks run synchronously on the owning UI thread.
+    let editor = unsafe { &(*(object as *const EeScreensSeForm)).0 };
+    match slot {
+        S::Open => editor.open(&mut Host),
+        S::Close => super::editor_sefmx::close(&mut super::editor_sefmx::cpp, key),
+        S::CopyData => {
+            editor.copy_data(&mut Host);
+            return Some(super::editor_sefmx_direct::copy_data(form) as isize);
         }
-        S::Close => {
-            // SAFETY: the live editor form
-            unsafe { crate::screens::editor_sefmx::ee_screens_sefm_close(form) };
-            0
+        S::UpdateKeyboard if editor.update_keyboard(&mut Host) => {
+            super::hud_shortcuts::live::Owner::Editor(editor).dispatch();
         }
-        S::CopyData => call(EE_SCREENS_SEFM_COPY_DATA_WHOLE, core::ptr::null()),
-        S::UpdateMouse => call(EE_SCREENS_SEFM_UPDATE_MOUSE_WHOLE, core::ptr::null()),
-        S::Destroy => {
-            editors().remove(&(form as usize));
-            // SAFETY: made by the constructor, freed once (the form's destructor body)
-            unsafe { ee_screens_sefm_free(o) };
-            0
+        S::UpdateMouse if editor.update_mouse(&mut Host) => {
+            super::camera_ffi::pointer(super::camera::View::Editor);
         }
+        // The tab consumed the input or editor updates are suspended.
+        S::UpdateKeyboard | S::UpdateMouse => {}
         _ => return None,
-    })
+    }
+    Some(0)
 }
 
 /// The destructor: the events released and the controls deleted (the original's order), the object freed.
 ///
 /// # Safety
-/// `form` comes from `ee_screens_sefm_new` (or is NULL) and is not used again.
+/// `form` was registered by `ee_screens_sefm_construct` (or is NULL) and is not used again.
 pub unsafe fn ee_screens_sefm_free(form: *mut EeScreensSeForm) {
     if form.is_null() {
         return;
@@ -507,7 +498,7 @@ pub unsafe fn ee_screens_sefm_free(form: *mut EeScreensSeForm) {
 /// The form's slot `slot` (`EE_SCREENS_SEFM_*`: a control, an event, a flag, the current tab ...); 0 for none.
 ///
 /// # Safety
-/// `form` comes from `ee_screens_sefm_new` (or is NULL).
+/// `form` was registered by `ee_screens_sefm_construct` (or is NULL).
 pub unsafe fn ee_screens_sefm_get(form: *const EeScreensSeForm, slot: u32) -> usize {
     if form.is_null() {
         return 0;
@@ -518,7 +509,7 @@ pub unsafe fn ee_screens_sefm_get(form: *const EeScreensSeForm, slot: u32) -> us
 /// The form's slot `slot` set to `value`.
 ///
 /// # Safety
-/// `form` comes from `ee_screens_sefm_new` (or is NULL).
+/// `form` was registered by `ee_screens_sefm_construct` (or is NULL).
 pub unsafe fn ee_screens_sefm_set(form: *const EeScreensSeForm, slot: u32, value: usize) {
     if !form.is_null() {
         unsafe { (*form).0.set(slot, value) };
@@ -528,7 +519,7 @@ pub unsafe fn ee_screens_sefm_set(form: *const EeScreensSeForm, slot: u32, value
 /// The selection's size (`index` = -1) or its unit `index`'s id (`EEUnitHandle`'s 0xffffffff past the end).
 ///
 /// # Safety
-/// `form` comes from `ee_screens_sefm_new` (or is NULL).
+/// `form` was registered by `ee_screens_sefm_construct` (or is NULL).
 pub unsafe fn ee_screens_sefm_selected(form: *const EeScreensSeForm, index: isize) -> u32 {
     if form.is_null() {
         return if index < 0 { 0 } else { u32::MAX };
@@ -542,11 +533,10 @@ pub unsafe fn ee_screens_sefm_selected(form: *const EeScreensSeForm, index: isiz
 }
 
 /// Dispatch one editor form operation with its flag, object and optional four-float rectangle.
-/// Returns the member's result (the trigger-only save's) or whether the form's own
-/// `UpdateKeyboard` / `UpdateMouse` runs.
+/// Return the save result for the trigger report or zero for other operations.
 ///
 /// # Safety
-/// `form` comes from `ee_screens_sefm_new` (or is NULL); `r` is NULL or points at four floats.
+/// `form` was registered by `ee_screens_sefm_construct` (or is NULL); `r` is NULL or points at four floats.
 pub unsafe fn ee_screens_sefm_call(
     form: *const EeScreensSeForm,
     what: u32,
@@ -562,35 +552,17 @@ pub unsafe fn ee_screens_sefm_call(
     let h = &mut Host;
     let p = p as usize;
     match what {
-        EE_SCREENS_SEFM_BUILD => f.build(h),
-        EE_SCREENS_SEFM_LEAVE_TAB => f.leave_tab(h),
-        EE_SCREENS_SEFM_ENTER_FULL_VIEW => f.enter_full_view(h),
-        EE_SCREENS_SEFM_LEAVE_FULL_VIEW => f.leave_full_view(h),
         EE_SCREENS_SEFM_EXIT_EDITOR => f.exit_editor(h, a != 0),
         EE_SCREENS_SEFM_STORE_GROUP => f.store_group(h),
         EE_SCREENS_SEFM_RESUME_GROUP => f.resume_group(h),
         EE_SCREENS_SEFM_POST_LOAD_EVENT => f.post_suspended(h, EE_SCREENS_SEFM_POST_40B, p),
         EE_SCREENS_SEFM_POST_SHOW_LOADED => f.post_suspended(h, EE_SCREENS_SEFM_POST_40C, p),
-        EE_SCREENS_SEFM_OPEN => f.open(h),
-        EE_SCREENS_SEFM_COPY_DATA => f.copy_data(h),
-        EE_SCREENS_SEFM_UPDATE_KEYBOARD => return i32::from(f.update_keyboard(h)),
-        EE_SCREENS_SEFM_UPDATE_MOUSE => return i32::from(f.update_mouse(h)),
         EE_SCREENS_SEFM_SELECT_UNIT => f.select_unit(h, p),
         EE_SCREENS_SEFM_DESELECT_UNIT => f.deselect_unit(h, p),
         EE_SCREENS_SEFM_DESELECT_FIRST => f.deselect_first(h),
         EE_SCREENS_SEFM_CLEAR_SELECTION => f.clear_selection(h),
         EE_SCREENS_SEFM_SET_GAME_VIEW => f.set_game_view(h, rect, a != 0),
         EE_SCREENS_SEFM_SAVE_TRIGGERS => return save_triggers(),
-        EE_SCREENS_SEFM_COPY_DATA_WHOLE => {
-            f.copy_data(h);
-            return whole(&mut cpp, f.shell(), true, EE_SCREENS_SEFMX_BASE_COPY_DATA);
-        }
-        EE_SCREENS_SEFM_UPDATE_KEYBOARD_WHOLE if f.update_keyboard(h) => {
-            super::hud_shortcuts::live::Owner::Editor(f).dispatch();
-        }
-        EE_SCREENS_SEFM_UPDATE_MOUSE_WHOLE if f.update_mouse(h) => {
-            super::camera_ffi::pointer(super::camera::View::Editor);
-        }
         _ => {}
     }
     0

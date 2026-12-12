@@ -265,6 +265,26 @@ fn build_makes_the_controls_in_order() {
 /// `SelectTab`: the full view entered for the player tab, the old group left and its controls disabled, the new
 /// group enabled, entered and loaded; the brush highlight for the terrain tab.
 #[test]
+fn copying_editor_data_updates_the_page_before_scrolling_outside_full_view() {
+    let form = EditorForm::new(0x50);
+    let mut host = Rec::default();
+    form.model().ui_hidden = true;
+    form.set(EE_SCREENS_SEFM_GROUP, 0x300);
+    form.set(EE_SCREENS_SEFM_EDGE_SCROLL, 0x44);
+    form.copy_data(&mut host);
+    assert!(form.snapshot().was_ui_hidden);
+    assert_eq!(host.log.len(), 3);
+    assert!(host.log[0].starts_with("840 "));
+    assert!(host.log[1].starts_with("821 0x300"));
+    assert!(host.log[2].starts_with("842 0x44"));
+    form.model().current_tab = 5;
+    host.log.clear();
+    form.copy_data(&mut host);
+    assert_eq!(host.log.len(), 2);
+    assert!(host.log[1].starts_with("821 "));
+}
+
+#[test]
 fn unknown_tab_leaves_the_active_page_and_host_untouched() {
     let form = EditorForm::new(0x50);
     let mut host = Rec::default();

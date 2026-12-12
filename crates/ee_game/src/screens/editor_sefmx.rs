@@ -212,14 +212,7 @@ pub const EE_SCREENS_SEFMX_SM_LOAD: u32 = 210;
 pub const EE_SCREENS_SEFMX_TEXT_OPEN: u32 = 211;
 pub const EE_SCREENS_SEFMX_TEXT_WRITE: u32 = 212;
 pub const EE_SCREENS_SEFMX_TEXT_CLOSE: u32 = 213;
-/// The form p1's `UIForm::CopyData()`, `UIForm::UpdateKeyboard()`, `UIForm::UpdateMouse()` (their answers); its
-/// `SetRectangle((f0, f1, f2, f3))`; its civilization's `SetPointsAndMax(the world table's builder points)`; its
-/// `SetMusicFileName(the host's text)` (the constructor's, `ee_screens_sefm_construct`).
-pub const EE_SCREENS_SEFMX_BASE_COPY_DATA: u32 = 2000;
-#[cfg(test)]
-pub const EE_SCREENS_SEFMX_BASE_UPDATE_KEYBOARD: u32 = 2001;
-#[cfg(test)]
-pub const EE_SCREENS_SEFMX_BASE_UPDATE_MOUSE: u32 = 2002;
+/// Set the initial editor bounds, civilization points and music.
 pub const EE_SCREENS_SEFMX_SET_RECTANGLE: u32 = 2003;
 pub const EE_SCREENS_SEFMX_CIVILIZATION_POINTS: u32 = 2004;
 pub const EE_SCREENS_SEFMX_MUSIC_TEXT: u32 = 2005;
@@ -839,14 +832,6 @@ pub fn cpp(op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [f32; 4]) -> i32 {
     }
     let _ = (op, p, i, f);
     0
-}
-
-/// `EEUIFScenarioEditor::Close` (the C++ member forwards here with the form).
-///
-/// # Safety
-/// `form` is the live editor form.
-pub unsafe fn ee_screens_sefm_close(form: *mut c_void) {
-    close(&mut cpp, form as usize);
 }
 
 #[cfg(test)]

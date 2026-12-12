@@ -7,7 +7,7 @@ pub(crate) fn form_virt(
     slot: ee_ui::formobj::EeUiFormSlot,
     _a: isize,
     _b: isize,
-    f: *mut f32,
+    _f: *mut f32,
 ) -> Option<isize> {
     use ee_ui::formobj::EeUiFormKind as K;
     match kind {
@@ -17,7 +17,7 @@ pub(crate) fn form_virt(
             if slot == ee_ui::formobj::EeUiFormSlot::Activate {
                 play_form_music(ee_ui::direct::form(form));
             }
-            crate::screens::editor_form_ffi::editor_slot(form, slot, f)
+            crate::screens::editor_form_ffi::editor_slot(form, slot)
         }
 
         K::Plain => None,
