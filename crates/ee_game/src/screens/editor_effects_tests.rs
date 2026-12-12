@@ -18,7 +18,6 @@ struct Mock {
     selections: HashMap<(i32, i32), i32>,
     checked: HashMap<(i32, i32), bool>,
     sliders: HashMap<i32, i32>,
-    players: HashMap<i32, i32>,
     texts: HashMap<(i32, i32), Vec<u8>>,
     effect_texts: HashMap<i32, Vec<u8>>,
     events: HashMap<(i32, i32, i32), usize>,
@@ -79,11 +78,6 @@ impl SeplHost for Mock {
             EE_SCREENS_SEET_OP_SLIDER => *self.sliders.get(&i[1]).unwrap_or(&0),
             EE_SCREENS_SEET_OP_SET_SLIDER => {
                 self.sliders.insert(i[1], i[2]);
-                0
-            }
-            EE_SCREENS_SEET_OP_PLAYER => *self.players.get(&i[1]).unwrap_or(&0),
-            EE_SCREENS_SEET_OP_SET_PLAYER => {
-                self.players.insert(i[1], i[2]);
                 0
             }
             EE_SCREENS_SEET_OP_EVENT_NEW => {
@@ -177,9 +171,16 @@ fn player_diplomacy_names_both_players_and_the_stance() {
     let (mut m, mut e) = (Mock::default(), EeScenarioEffectFields::default());
     let types = run(&mut m, &mut e, EffectTypes::new);
     m.effect_texts.insert(EE_SCREENS_SEET_S_NAME, b"<Effect1>".to_vec());
-    m.players.insert(0, 2);
-    m.players.insert(1, 8);
     m.texts.insert((ECOMBO as i32, 1), b"Allied".to_vec());
+    run(&mut m, &mut e, |c| {
+        for picker in &mut c.model.lock().trigger_draft.effect_players {
+            picker.count = 2;
+        }
+        c.player_flags(0, 0xde);
+        c.player_flags(1, 0x99);
+        c.set_player(0, 2);
+        c.set_player(1, 8);
+    });
     types.player.family.current.set(3);
     run(&mut m, &mut e, |c| types.call(c, 2, EE_SCREENS_SEET_UPDATE_NAME));
     let first = IDS_TRIGGER_PLAYER_EFFECT_FIRST + 3;

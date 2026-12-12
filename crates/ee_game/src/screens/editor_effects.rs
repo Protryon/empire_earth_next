@@ -106,10 +106,6 @@ pub const EE_SCREENS_SEET_OP_PAGE_SIZE: u32 = 32;
 pub const EE_SCREENS_SEET_OP_FIRE_RANGE: u32 = 33;
 /// The combo box's text font set to `gU531930`.
 pub const EE_SCREENS_SEET_OP_FONT_530: u32 = 35;
-/// -> the player picker's player / set to i2 / its flags set to i2 (`SetFlags`: refilled).
-pub const EE_SCREENS_SEET_OP_PLAYER: u32 = 36;
-pub const EE_SCREENS_SEET_OP_SET_PLAYER: u32 = 37;
-pub const EE_SCREENS_SEET_OP_PLAYER_FLAGS: u32 = 39;
 /// The scenario combo box's kind set to i2 (`mMode`, `kSETriggerScreen*`).
 pub const EE_SCREENS_SEET_OP_SCEN_MODE: u32 = 40;
 /// The combo box given the scenario's names of the kind i2 (`EE_SCENARIO_NAMES_*`) line by line (i3 = 0) or as one
@@ -193,9 +189,8 @@ pub const EE_SCREENS_SEET_OP_TSCREEN: u32 = 88;
 /// The trigger tab's description box's whole text into p2 (capacity i1) / set to the i2 bytes at p2.
 pub const EE_SCREENS_SEET_OP_TEXT_BOX: u32 = 89;
 pub const EE_SCREENS_SEET_OP_SET_TEXT_BOX: u32 = 90;
-/// -> the player tab's player count / the player picker's (the index) player count set to i2.
+/// The player count from the player tab.
 pub const EE_SCREENS_SEET_OP_PLAYER_COUNT: u32 = 91;
-pub const EE_SCREENS_SEET_OP_SET_PLAYER_COUNT: u32 = 92;
 /// The trigger tab's description box (and alphabetical sort) hidden, its alphabetical sort shown, its description
 /// box shown (`EE_SCREENS_SEET_OP_TSCREEN`).
 pub const EE_SCREENS_SEET_TS_HIDE_TEXT: i32 = 0;
@@ -255,7 +250,6 @@ pub(crate) const SCEN: u32 = EE_SCREENS_SEET_A_SCEN;
 
 pub(crate) const RADIO: u32 = EE_SCREENS_SEET_A_RADIO;
 pub(crate) const SLIDER: u32 = EE_SCREENS_SEET_A_SLIDER;
-pub(crate) const PLAYER: u32 = EE_SCREENS_SEET_A_PLAYER;
 pub(crate) const LIST: u32 = EE_SCREENS_SEET_A_LIST;
 
 /// `kControlTriggerRangeChanged`, `Checked`, `SelectionChanged`, `ButtonUp`.
@@ -569,20 +563,25 @@ impl<H: SeplHost + ?Sized, F> Fx<'_, H, F> {
     pub(crate) fn font_530(&mut self, a: u32, k: u32) {
         self.op(EE_SCREENS_SEET_OP_FONT_530, a, k, 0, 0);
     }
-    pub(crate) fn player(&mut self, k: u32) -> u32 {
-        self.op(EE_SCREENS_SEET_OP_PLAYER, PLAYER, k, 0, 0) as u32
+    pub(crate) fn player(&self, k: usize) -> u32 {
+        self.model.lock().trigger_draft.effect_players[k].player()
     }
-    pub(crate) fn set_player(&mut self, k: u32, p: u32) {
-        self.op(EE_SCREENS_SEET_OP_SET_PLAYER, PLAYER, k, p as i32, 0);
+    pub(crate) fn set_player(&self, k: usize, p: u32) {
+        self.model.lock().trigger_draft.effect_players[k].set_player(p);
     }
-    /// The player set with the picker's selection-changed event held off.
-    pub(crate) fn set_player_silent(&mut self, k: u32, p: u32) {
-        let held = self.event_hold(PLAYER, k, T_SELECTION);
-        self.set_player(k, p);
-        self.event_restore(PLAYER, k, T_SELECTION, held);
+    pub(crate) fn player_flags(&self, k: usize, flags: u32) {
+        let picker = &mut self.model.lock().trigger_draft.effect_players[k];
+        picker.flags = flags;
+        picker.line = None;
     }
-    pub(crate) fn player_flags(&mut self, k: u32, flags: i32) {
-        self.op(EE_SCREENS_SEET_OP_PLAYER_FLAGS, PLAYER, k, flags, 0);
+    pub(crate) fn locate_player(&self, k: usize, x: f32, y: f32) {
+        self.model.lock().trigger_draft.effect_players[k].origin = [x as i32, y as i32];
+    }
+    pub(crate) fn display_player(&self, k: usize, visible: bool) {
+        self.model.lock().trigger_draft.effect_players[k].visible = visible;
+    }
+    pub(crate) fn player_rect(&self, k: usize) -> [f32; 4] {
+        self.model.lock().trigger_draft.effect_players[k].rect()
     }
     pub(crate) fn scen_mode(&mut self, k: u32, mode: i32) {
         self.op(EE_SCREENS_SEET_OP_SCEN_MODE, SCEN, k, mode, 0);
@@ -815,9 +814,6 @@ impl<H: SeplHost + ?Sized, F> Fx<'_, H, F> {
     }
     pub(crate) fn player_count(&mut self) -> i32 {
         self.op(EE_SCREENS_SEET_OP_PLAYER_COUNT, 0, 0, 0, 0)
-    }
-    pub(crate) fn set_player_count(&mut self, k: u32, n: i32) {
-        self.op(EE_SCREENS_SEET_OP_SET_PLAYER_COUNT, PLAYER, k, n, 0);
     }
 }
 

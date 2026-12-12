@@ -352,20 +352,20 @@ fn owner<H: SeplHost + ?Sized>(c: &mut Fx<H>, slot: u32) {
             c.hide(LABEL, 3);
             c.align(LABEL, 3, AL_LEFT);
             c.hide(LABEL, 4);
-            c.hide(PLAYER, 0);
+            c.display_player(0, false);
         }
         EE_SCREENS_SEET_LOAD => {
             let p = c.e().mNewOwner;
-            c.set_player_silent(0, p as u32);
+            c.set_player(0, p as u32);
         }
         EE_SCREENS_SEET_SHOW => {
             to_label(c, 3);
             let x = c.right(LABEL, 3) + 5.0;
             label(c, 4, IDS_TRIGGER_EDITOR_OWNER, x, 641.0, 175.0, 20.0);
             let y = c.bottom(LABEL, 4) + 5.0;
-            c.locate(PLAYER, 0, x, y);
+            c.locate_player(0, x, y);
             c.player_flags(0, 0xe7);
-            c.show(PLAYER, 0);
+            c.display_player(0, true);
         }
         _ => {}
     }

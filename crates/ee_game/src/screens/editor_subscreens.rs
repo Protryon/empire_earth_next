@@ -400,8 +400,8 @@ impl EffectScreen {
                 {
                     let mut c = self.fx(h, None, me);
                     let n = c.player_count();
-                    for p in 0..3 {
-                        c.set_player_count(p, n);
+                    for picker in &mut c.model.lock().trigger_draft.effect_players {
+                        picker.count = n as u32;
                     }
                 }
                 self.type_call(h, me, EE_SCREENS_SEET_SHOW, None);
@@ -638,6 +638,5 @@ mod tests {
         screen.call(&mut h, EE_SCREENS_SESC_ACTIVATE, 0);
         assert_eq!(screen.ty.get(), C_PLAYER_ATTRIBUTE);
         assert!(h.ops.iter().any(|o| o.0 == EE_SCREENS_SEET_OP_PLAYER_COUNT));
-        assert!(!h.ops.iter().any(|o| o.0 == EE_SCREENS_SEET_OP_SET_PLAYER_COUNT));
     }
 }

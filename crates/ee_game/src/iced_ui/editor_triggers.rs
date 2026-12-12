@@ -47,8 +47,8 @@ use crate::screens::editor_trigger::{
     EE_SCREENS_SETR_REMOVE_SECOND_CONDITION, EE_SCREENS_SETR_REMOVE_SECOND_EFFECT,
     EE_SCREENS_SETR_SECOND_CONDITION_OPERATOR, EE_SCREENS_SETR_SECOND_EFFECT_OPERATOR,
 };
-use crate::screens::editor_tscreen::ConditionPlayer;
 use crate::screens::editor_tscreen::EffectText;
+use crate::screens::editor_tscreen::TriggerPlayer;
 use crate::screens::scenario_editor::{
     EE_SCREENS_SE_ALPHA_SORT, EE_SCREENS_SE_CENTER_CAMERA_ON_AREA, EE_SCREENS_SE_CHANGE_EFFECT_ACTION,
     EE_SCREENS_SE_CLEAR_ADD_LINE, EE_SCREENS_SE_DEC_PRIORITY, EE_SCREENS_SE_DELETE_ENTRY,
@@ -1016,6 +1016,21 @@ impl Snapshot {
                     });
                 }
             }
+            for (index, picker) in draft.effect_players.iter().enumerate().filter(|(_, picker)| picker.visible) {
+                let selected = picker.line.map(|v| v as usize);
+                let lines = player_labels(host, picker.list());
+                detail_controls.push(DetailControl {
+                    id: CTL_EFFECT_PLAYER_COMBO + index as u32,
+                    kind: DetailControlKind::Combo,
+                    rect: picker.rect(),
+                    text: selected.and_then(|i| lines.get(i)).cloned().unwrap_or_default(),
+                    checked: false,
+                    centered: false,
+                    lines,
+                    selected,
+                    thumb: None,
+                });
+            }
         }
         let effect_props = read_effect_props(host, effect_type, &draft);
 
@@ -1685,6 +1700,15 @@ fn read_effect_props(
 ) -> Vec<PropertyRow> {
     let amount = draft.effect_amount.value();
     let first = draft.effect_checks[0];
+    let player = draft.effect_players[0];
+    let player_row = |host: &mut _| PropertyRow {
+        id: 1,
+        label: tr(host, IDS_SE_PLAYER),
+        value: PropertyValue::Cycle {
+            options: player_labels(host, player.list()),
+            selected: player.line.unwrap_or_default() as usize,
+        },
+    };
     match ty {
         EffectType::Object => vec![
             read_combo_row(host, (1, IDS_TAB_OBJECT, CTL_EFFECT_SCEN_COMBO)),
@@ -1705,7 +1729,7 @@ fn read_effect_props(
             },
         ],
         EffectType::Player => vec![
-            read_combo_row(host, (1, IDS_SE_PLAYER, CTL_EFFECT_PLAYER_COMBO)),
+            player_row(host),
             read_combo_row(host, (2, IDS_ATTRIBUTE, CTL_EFFECT_COMBO_1)),
             PropertyRow {
                 id: 3,
@@ -1738,7 +1762,7 @@ fn read_effect_props(
             },
         ],
         EffectType::Game => vec![
-            read_combo_row(host, (1, IDS_SE_PLAYER, CTL_EFFECT_PLAYER_COMBO)),
+            player_row(host),
             read_combo_row(host, (2, IDS_WEATHER, CTL_EFFECT_COMBO_1)),
             PropertyRow {
                 id: 3,
@@ -1747,7 +1771,7 @@ fn read_effect_props(
             },
         ],
         EffectType::Ai => vec![
-            read_combo_row(host, (1, IDS_SE_PLAYER, CTL_EFFECT_PLAYER_COMBO)),
+            player_row(host),
             PropertyRow {
                 id: 2,
                 label: tr(host, first.label.unwrap_or(IDS_AI_TOGGLE)),
@@ -1878,7 +1902,8 @@ pub enum Action {
     CompareConditionPlayer(bool),
     SetConditionCheck(usize, bool),
     SetConditionTrigger(usize),
-    SetConditionPlayer(ConditionPlayer, u32),
+    SetEffectPlayer(TriggerPlayer, u32),
+    SetConditionPlayer(TriggerPlayer, u32),
     SetConditionChoice(usize, usize),
     SetObjectFlag(ObjectFlag, bool),
     SetObjectChoice(ObjectChoice, u32),
@@ -2317,12 +2342,17 @@ impl EditorTriggersScreen {
                         dc.text = txt.clone();
                     }
                 }
+                if (CTL_EFFECT_PLAYER_COMBO..=CTL_EFFECT_PLAYER_COMBO + 1).contains(&control) {
+                    let role =
+                        if control == CTL_EFFECT_PLAYER_COMBO { TriggerPlayer::Primary } else { TriggerPlayer::Other };
+                    return vec![Action::SetEffectPlayer(role, line as u32)];
+                }
                 if matches!(control, CTL_CONDITION_PLAYER_COMBO | CTL_CONDITION_PLAYER2_COMBO) {
                     return vec![Action::SetConditionPlayer(
                         if control == CTL_CONDITION_PLAYER_COMBO {
-                            ConditionPlayer::Primary
+                            TriggerPlayer::Primary
                         } else {
-                            ConditionPlayer::Other
+                            TriggerPlayer::Other
                         },
                         line as u32,
                     )];
@@ -2534,6 +2564,11 @@ impl EditorTriggersScreen {
             (TriggerSubScreen::Triggers, PropertyChange::Number(5, value)) => {
                 vec![Action::SetTriggerDuration(value.to_string())]
             }
+            (TriggerSubScreen::Effects, PropertyChange::Cycle(1, line))
+                if matches!(self.snapshot.effect_type, EffectType::Player | EffectType::Ai | EffectType::Game) =>
+            {
+                vec![Action::SetEffectPlayer(TriggerPlayer::Primary, *line as u32)]
+            }
             (TriggerSubScreen::Conditions, PropertyChange::Cycle(1, index))
                 if self.snapshot.condition_type == ConditionType::TriggerAttribute =>
             {
@@ -2546,9 +2581,9 @@ impl EditorTriggersScreen {
                         | ConditionType::PlayerTechnology
                         | ConditionType::PlayerDiplomacy,
                         1,
-                    ) => return vec![Action::SetConditionPlayer(ConditionPlayer::Primary, *line as u32)],
+                    ) => return vec![Action::SetConditionPlayer(TriggerPlayer::Primary, *line as u32)],
                     (ConditionType::PlayerDiplomacy, 2) => {
-                        return vec![Action::SetConditionPlayer(ConditionPlayer::Other, *line as u32)]
+                        return vec![Action::SetConditionPlayer(TriggerPlayer::Other, *line as u32)]
                     }
                     (
                         ConditionType::PlayerAttribute | ConditionType::PlayerTechnology | ConditionType::GameAttribute,

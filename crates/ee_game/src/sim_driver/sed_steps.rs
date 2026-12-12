@@ -24,7 +24,6 @@ use crate::screens::editor_form::{
 use crate::screens::editor_tscreen::EE_SCREENS_SETS_SCREEN_REFRESH;
 use crate::screens::hud_ctl::EeScreensPoint;
 use crate::screens::mouse_modes::{EeScreensBuildGateFields, EeScreensBuildWallFields};
-use crate::screens::shells::EE_SCREENS_SKOP_SET_SELECTED_PLAYER;
 
 // the editor's long-lived actions (the tabs keep one of each and post it again)
 static ROTATE: AtomicUsize = AtomicUsize::new(0);
@@ -871,7 +870,12 @@ pub fn step(w: &[String]) -> Step {
                 }
                 "edit48" => {} // The unused fourth editor had no store operation.
                 "player" => {
-                    x::shell_op(t.players[i], EE_SCREENS_SKOP_SET_SELECTED_PLAYER, l(3) as u32 as i64, 0);
+                    #[cfg(not(test))]
+                    crate::screens::editor_form_ffi::update_model(x::editor(), |m| {
+                        if let Some(picker) = m.trigger_draft.effect_players.get_mut(i) {
+                            picker.set_player(l(3) as u32);
+                        }
+                    });
                 }
                 "scen" => {
                     h(O::ComboSetSelection, t.scenario[i], &[l(3) as u32 as i64]);
@@ -1049,10 +1053,10 @@ pub fn step(w: &[String]) -> Step {
             }
             #[cfg(not(test))]
             if c == "combo" {
-                use crate::screens::editor_tscreen::ConditionPlayer;
+                use crate::screens::editor_tscreen::TriggerPlayer;
                 if let Some(role) = match (w1, strtoul_0(w1)) {
-                    ("%171", _) | (_, 0x92e) => Some(ConditionPlayer::Primary),
-                    ("%172", _) | (_, 0x92f) => Some(ConditionPlayer::Other),
+                    ("%171", _) | (_, 0x92e) => Some(TriggerPlayer::Primary),
+                    ("%172", _) | (_, 0x92f) => Some(TriggerPlayer::Other),
                     _ => None,
                 } {
                     return crate::screens::editor_tabsx::select_condition_player(x::editor(), role, l(2) as u32);

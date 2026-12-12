@@ -174,7 +174,7 @@ fn media<H: SeplHost + ?Sized>(c: &mut Fx<H>, k: u32, slot: u32) {
         }
         (2, EE_SCREENS_SEET_HIDE) => {
             c.hide(LABEL, 2);
-            c.hide(PLAYER, 0);
+            c.display_player(0, false);
             c.hide(LABEL, 3);
             c.hide_amount();
             c.hide(LABEL, 4);
@@ -190,7 +190,7 @@ fn media<H: SeplHost + ?Sized>(c: &mut Fx<H>, k: u32, slot: u32) {
         }
         (2, EE_SCREENS_SEET_LOAD) => {
             let (p, d, o, v) = (c.e().mMessagePlayer, c.e().mDuration, c.e().mObject, c.e().mIntValue1);
-            c.set_player_silent(0, p as u32);
+            c.set_player(0, p as u32);
             c.set_amount(d as i32);
             let message = c.effect_text(EE_SCREENS_SEET_S_MESSAGE);
             c.set_edit_text(EffectText::Dialogue, &message);
@@ -203,16 +203,16 @@ fn media<H: SeplHost + ?Sized>(c: &mut Fx<H>, k: u32, slot: u32) {
         (2, EE_SCREENS_SEET_SHOW) => {
             label(c, 2, IDS_SE_PLAYER, 220.0, 616.0, 175.0, 20.0);
             let y = c.bottom(LABEL, 2) + 3.0;
-            c.locate(PLAYER, 0, 220.0, y);
+            c.locate_player(0, 220.0, y);
             c.player_flags(0, 0x8a);
-            c.show(PLAYER, 0);
+            c.display_player(0, true);
             let text = file_name_text(c);
             c.set_rect(LABEL, 5, 220.0, 690.0, 175.0, 20.0);
             c.text(LABEL, 5, &text);
             c.show(LABEL, 5);
             let y = c.bottom(LABEL, 5) + 2.0;
             c.show_text(EffectText::Line, 220.0, y, 175);
-            let x = c.right(PLAYER, 0) + 10.0;
+            let x = c.player_rect(0)[2] + 10.0;
             label(c, 4, IDS_MESSAGE, x, 616.0, 225.0, 20.0);
             let y = c.bottom(LABEL, 4) + 3.0;
             c.show_text(EffectText::Dialogue, x, y, 225);
@@ -263,7 +263,7 @@ fn media<H: SeplHost + ?Sized>(c: &mut Fx<H>, k: u32, slot: u32) {
         }
         (3, EE_SCREENS_SEET_HIDE) => {
             c.hide(LABEL, 2);
-            c.hide(PLAYER, 0);
+            c.display_player(0, false);
             c.hide(LABEL, 3);
             c.hide_amount();
             c.hide(LABEL, 4);
@@ -271,7 +271,7 @@ fn media<H: SeplHost + ?Sized>(c: &mut Fx<H>, k: u32, slot: u32) {
         }
         (3, EE_SCREENS_SEET_LOAD) => {
             let (p, d) = (c.e().mMessagePlayer, c.e().mDuration);
-            c.set_player_silent(0, p as u32);
+            c.set_player(0, p as u32);
             c.set_amount(d as i32);
             let message = c.effect_text(EE_SCREENS_SEET_S_MESSAGE);
             c.set_edit_text(EffectText::Message, &message);
@@ -279,15 +279,15 @@ fn media<H: SeplHost + ?Sized>(c: &mut Fx<H>, k: u32, slot: u32) {
         (3, EE_SCREENS_SEET_SHOW) => {
             label(c, 2, IDS_SE_PLAYER, 220.0, 616.0, 175.0, 20.0);
             let y = c.bottom(LABEL, 2) + 3.0;
-            c.locate(PLAYER, 0, 220.0, y);
+            c.locate_player(0, 220.0, y);
             c.player_flags(0, 0x8a);
-            c.show(PLAYER, 0);
-            let y = c.bottom(PLAYER, 0) + 5.0;
+            c.display_player(0, true);
+            let y = c.player_rect(0)[3] + 5.0;
             label(c, 3, IDS_DURATION_IN_SECONDS, 220.0, y, 175.0, 20.0);
             let y = c.bottom(LABEL, 3) + 3.0;
             c.set_amount(0);
             c.show_amount(220.0, y);
-            let x = c.right(PLAYER, 0) + 10.0;
+            let x = c.player_rect(0)[2] + 10.0;
             label(c, 4, IDS_MESSAGE, x, 616.0, 250.0, 20.0);
             let y = c.bottom(LABEL, 4) + 3.0;
             c.show_text(EffectText::Message, x, y, 250);
@@ -632,24 +632,23 @@ impl AiTypes {
                 c.hide(LABEL, 0);
                 c.hide(LABEL, 1);
                 c.hide(COMBO, 0);
-                c.hide(PLAYER, 0);
-                c.hide(PLAYER, 2);
+                c.display_player(0, false);
                 c.hide(LABEL, 2);
                 self.sub(c, cur(), EE_SCREENS_SEET_HIDE);
             }
             EE_SCREENS_SEET_LOAD => {
                 let (action, p) = (c.e().mAIAction, c.e().mPlayer);
                 load_action(c, &self.family, action as u32);
-                c.set_player_silent(0, p as u32);
+                c.set_player(0, p as u32);
                 self.sub(c, cur(), EE_SCREENS_SEET_SHOW);
                 self.sub(c, cur(), EE_SCREENS_SEET_LOAD);
             }
             EE_SCREENS_SEET_SHOW => {
                 show_actions(c, IDS_AI_EFFECT, 206.0, IDS_TRIGGER_AI_EFFECT_FIRST, IDS_SET_FAVORITE_UNITS);
                 label(c, 2, IDS_SE_PLAYER, 220.0, 641.0, 175.0, 20.0);
-                c.locate(PLAYER, 0, 220.0, 666.0);
+                c.locate_player(0, 220.0, 666.0);
                 c.player_flags(0, 0x94);
-                c.show(PLAYER, 0);
+                c.display_player(0, true);
             }
             EE_SCREENS_SEET_UPDATE_NAME => rename_by_action(c, cur().wrapping_add(IDS_TRIGGER_AI_EFFECT_FIRST)),
             _ => {}
@@ -1022,7 +1021,7 @@ impl AiTypes {
                     };
                     list.borrow_mut().push(ty);
                 }
-                let y = c.bottom(PLAYER, 0) + 5.0;
+                let y = c.player_rect(0)[3] + 5.0;
                 label(c, 3, IDS_FAVORITE_AIR, 10.0, y, 200.0, 20.0);
                 let x = c.right(LABEL, 3) + 10.0;
                 label(c, 4, IDS_FAVORITE_LAND, x, y, 200.0, 20.0);
@@ -1101,11 +1100,11 @@ fn military_target<H: SeplHost + ?Sized>(c: &mut Fx<H>, slot: u32) {
             radio(c, 4, IDS_SE_ATTACK, x, 641.0);
             let y = c.bottom(RADIO, 4) + 1.0;
             radio(c, 5, IDS_SE_DEFEND, x, y);
-            let y = c.bottom(PLAYER, 0) + 5.0;
+            let y = c.player_rect(0)[3] + 5.0;
             radio(c, 2, IDS_USE_AREA, 270.0, y);
             let y = c.bottom(RADIO, 2) + 1.0;
             radio(c, 3, IDS_TRIGGER_EDITOR_USE_OBJECT_76AF, 270.0, y);
-            let y = c.bottom(PLAYER, 0) + 5.0;
+            let y = c.player_rect(0)[3] + 5.0;
             c.set_rect(LABEL, 3, 405.0, y, 175.0, 20.0);
             c.text(LABEL, 3, b"----");
             c.show(LABEL, 3);

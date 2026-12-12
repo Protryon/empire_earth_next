@@ -54,7 +54,7 @@ impl PlayerTypes {
                 c.hide(LABEL, 0);
                 c.hide(LABEL, 1);
                 c.hide(LABEL, 2);
-                c.hide(PLAYER, 0);
+                c.display_player(0, false);
                 c.hide(COMBO, 0);
                 self.sub(c, cur(), EE_SCREENS_SEET_HIDE);
             }
@@ -69,9 +69,9 @@ impl PlayerTypes {
             EE_SCREENS_SEET_SHOW => {
                 show_actions(c, IDS_PLAYER_EFFECT, 210.0, IDS_TRIGGER_PLAYER_EFFECT_FIRST, IDS_MINI_MAP_FLARE);
                 label(c, 2, IDS_SE_PLAYER, 220.0, 641.0, 175.0, 20.0);
-                c.locate(PLAYER, 0, 220.0, 666.0);
+                c.locate_player(0, 220.0, 666.0);
                 c.player_flags(0, 0x80);
-                c.show(PLAYER, 0);
+                c.display_player(0, true);
             }
             EE_SCREENS_SEET_UPDATE_NAME => self.update_name(c),
             _ => {}
@@ -126,7 +126,7 @@ impl PlayerTypes {
             0..=11 => match slot {
                 EE_SCREENS_SEET_LOAD => {
                     let p = c.e().mPlayer;
-                    c.set_player_silent(0, p as u32);
+                    c.set_player(0, p as u32);
                 }
                 EE_SCREENS_SEET_SHOW => c.player_flags(0, 0xde),
                 _ => {}
@@ -156,7 +156,7 @@ impl PlayerTypes {
             }
             EE_SCREENS_SEET_LOAD => {
                 let p = c.e().mPlayer;
-                c.set_player_silent(0, p as u32);
+                c.set_player(0, p as u32);
                 let held = c.event_hold(ECOMBO, 1, T_SELECTION);
                 let t = c.e().mTechnology;
                 let found = self.technologies.borrow().iter().position(|&x| x == t as i32);
@@ -203,7 +203,7 @@ fn civ_points<H: SeplHost + ?Sized>(c: &mut Fx<H>, slot: u32) {
         }
         EE_SCREENS_SEET_LOAD => {
             let (p, n) = (c.e().mPlayer, c.e().mCivPoints);
-            c.set_player_silent(0, p as u32);
+            c.set_player(0, p as u32);
             c.set_amount(n as i32);
         }
         EE_SCREENS_SEET_SHOW => {
@@ -230,14 +230,14 @@ fn diplomacy<H: SeplHost + ?Sized>(c: &mut Fx<H>, slot: u32) {
         EE_SCREENS_SEET_HIDE => {
             c.hide(LABEL, 3);
             c.hide(LABEL, 4);
-            c.hide(PLAYER, 1);
+            c.display_player(1, false);
             c.hide(LABEL, 5);
             c.hide(ECOMBO, 1);
         }
         EE_SCREENS_SEET_LOAD => {
             let (p, other, stance) = (c.e().mPlayer, c.e().mDiplomacyPlayer, c.e().mDiplomacy);
-            c.set_player_silent(0, p as u32);
-            c.set_player_silent(1, other as u32);
+            c.set_player(0, p as u32);
+            c.set_player(1, other as u32);
             c.select_silent(ECOMBO, 1, stance as u32);
         }
         EE_SCREENS_SEET_SHOW => {
@@ -247,10 +247,10 @@ fn diplomacy<H: SeplHost + ?Sized>(c: &mut Fx<H>, slot: u32) {
             c.show(LABEL, 3);
             let x = c.right(LABEL, 3) + 10.0;
             label(c, 4, IDS_SE_PLAYER, x, 641.0, 175.0, 20.0);
-            c.locate(PLAYER, 1, x, 666.0);
+            c.locate_player(1, x, 666.0);
             c.player_flags(1, 0x99);
-            c.show(PLAYER, 1);
-            let y = c.bottom(PLAYER, 1) + 5.0;
+            c.display_player(1, true);
+            let y = c.player_rect(1)[3] + 5.0;
             label(c, 5, IDS_TRIGGER_EDITOR_DIPLOMACY, x, y, 100.0, 20.0);
             let y = c.bottom(LABEL, 5) + 3.0;
             c.locate(ECOMBO, 1, x, y);
@@ -290,7 +290,7 @@ fn attribute<H: SeplHost + ?Sized>(c: &mut Fx<H>, slot: u32) {
         }
         EE_SCREENS_SEET_LOAD => {
             let p = c.e().mPlayer;
-            c.set_player_silent(0, p as u32);
+            c.set_player(0, p as u32);
             let held = c.event_hold(ECOMBO, 1, T_SELECTION);
             let a = c.e().mPlayerAttribute;
             if c.selection(ECOMBO, 1) != Some(a as u32) {
@@ -395,7 +395,7 @@ fn dashes<H: SeplHost + ?Sized>(c: &mut Fx<H>, k: u32, x: f32, y: f32) {
 fn player_below<H: SeplHost + ?Sized>(c: &mut Fx<H>, x: f32, label_y: f32, picker_y: f32) {
     c.player_flags(0, 0x88);
     c.locate(LABEL, 2, x, label_y);
-    c.locate(PLAYER, 0, x, picker_y);
+    c.locate_player(0, x, picker_y);
     c.player_flags(0, 0x88);
 }
 
@@ -459,11 +459,11 @@ fn camera<H: SeplHost + ?Sized>(c: &mut Fx<H>, slot: u32) {
                 c.event_null(RADIO, k, T_CHECKED);
             }
             c.locate(LABEL, 2, 220.0, 641.0);
-            c.locate(PLAYER, 0, 220.0, 666.0);
+            c.locate_player(0, 220.0, 666.0);
         }
         EE_SCREENS_SEET_LOAD => {
             let p = c.e().mPlayer;
-            c.set_player_silent(0, p as u32);
+            c.set_player(0, p as u32);
             let e = *c.e();
             load_area_object(c, 0, 3, 1, e.mUsesLocationArea, (e.mLocationArea as u32, e.mLocationObject as u32));
             load_area_object(c, 2, 4, 2, e.mUsesTargetArea, (e.mTargetArea as u32, e.mTargetObject as u32));
@@ -582,7 +582,7 @@ fn flare<H: SeplHost + ?Sized>(c: &mut Fx<H>, slot: u32) {
         }
         EE_SCREENS_SEET_LOAD => {
             let p = c.e().mPlayer;
-            c.set_player_silent(0, p as u32);
+            c.set_player(0, p as u32);
             let e = *c.e();
             load_area_object(c, 0, 3, 1, e.mUsesLocationArea, (e.mLocationArea as u32, e.mLocationObject as u32));
             area_object_event(c, 0, EE_SCREENS_SEE_USE_AREA_OBJECT);
