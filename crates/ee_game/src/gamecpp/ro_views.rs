@@ -33,8 +33,9 @@ use super::rast::{
     frame_viewport, rast, scene, view_rectangle, world_render_terrain_mut, world_terrain, BLEND_INV_SRC_ALPHA,
     BLEND_SRC_ALPHA, COMPARE_LESS_EQUAL, CULL_NONE, Z_BUFFER_DISABLED, Z_BUFFER_TEST_ONLY,
 };
-use super::render_object::ee_gamecpp_ro_lighting;
-use super::ro_units::{lists_view, raster, RU_UNIT_PANEL_ACTIVE};
+use super::render_object::apply_lighting;
+use super::ro_raster::ee_gamecpp_ro_raster as raster;
+use super::ro_units::{lists_view, RU_UNIT_PANEL_ACTIVE};
 use super::P;
 
 /// The panel corners of the UI's z-buffer clears (.rdata 0x441c00..: the unit panel's right, the panels' top, the
@@ -179,8 +180,8 @@ pub fn ee_gamecpp_wa_render_scene() {
         s.culling = CULL_NONE;
         alpha_ref
     });
-    ee_gamecpp_ro_lighting(EeGfxLighting::Off as u32);
-    ee_gamecpp_ro_lighting(EeGfxLighting::SceneFog as u32);
+    apply_lighting(EeGfxLighting::Off);
+    apply_lighting(EeGfxLighting::SceneFog);
     let render = snapshot().render();
     if let Some(render) = render {
         draw_water(render);

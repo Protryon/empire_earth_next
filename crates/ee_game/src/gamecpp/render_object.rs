@@ -31,7 +31,7 @@ use ee_render::gfx::walk::EeGfxDrawnHost;
 use ee_render::renderer::textures::AnimatedTextureId;
 
 use ee_render::geval::values::ee_ge_viewport_copy;
-use ee_render::geval::viewport_ffi::{ee_ge_viewport_set_camera, ee_ge_viewport_set_depth_range};
+use ee_render::geval::viewport_ffi::ee_ge_viewport_set_camera;
 
 use super::music_io::EeGamecppMusicMembers;
 use super::rast::{game_viewport, rast, rear_clipping, world_render_terrain, world_render_terrain_mut, world_terrain};
@@ -671,25 +671,6 @@ pub fn ee_gamecpp_ro_queue_effects(_ro: *mut c_void) {
 
 // ---------------------------------------------------------------------------------------------- the lighting
 
-/// The lighting set-ups (SetSceneFog, SetLightingOff, SetTerrainLighting, the raster table's): ee_gfx lighting.rs's
-/// rasterizer calls over the environment, applied in order.
-pub fn ee_gamecpp_ro_lighting(kind: u32) {
-    let kind = match kind {
-        0 => EeGfxLighting::SceneFog,
-        1 => EeGfxLighting::FogOff,
-        2 => EeGfxLighting::Off,
-        3 => EeGfxLighting::Prelit,
-        4 => EeGfxLighting::Cloud,
-        5 => EeGfxLighting::White,
-        6 => EeGfxLighting::Terrain,
-        7 => EeGfxLighting::MapObject,
-        8 => EeGfxLighting::Unit,
-        9 => EeGfxLighting::RestoreUnit,
-        _ => EeGfxLighting::DimUnit,
-    };
-    apply_lighting(kind);
-}
-
 /// The lighting's reads: the fog colour (gU4E9220), the sun's direction (gU4E9210) and the fade's light level.
 fn light_reads() -> ([f32; 3], GeVector, f32) {
     let fog = *super::gfxops_direct::fog_color_mut();
@@ -749,7 +730,7 @@ pub(super) fn lighting_inputs() -> EeGfxLightingInputs {
 }
 
 /// The lighting set-up `kind` applied to the 3D scene's draw state and lights.
-fn apply_lighting(kind: EeGfxLighting) {
+pub(super) fn apply_lighting(kind: EeGfxLighting) {
     use super::rast::scene;
     let ops = lighting(kind, &lighting_inputs());
     for op in ops.as_slice() {
@@ -772,29 +753,6 @@ fn apply_lighting(kind: EeGfxLighting) {
             EeGfxRasterOpKind::UpdateLight => super::gfxops_direct::rast_light(true),
         };
     }
-}
-
-// ---------------------------------------------------------------------------------------------- the raster table
-
-/// The raster table's depth_range: the main viewport's depth range, then the viewport set on the rasterizer.
-pub fn ee_gamecpp_ro_depth_range(near_z: f32, far_z: f32) {
-    let viewport = super::rast::frame_viewport_mut();
-    ee_ge_viewport_set_depth_range(viewport, near_z, far_z);
-    rast().set_viewport(viewport);
-    super::rast::scene_viewport(viewport);
-}
-
-/// The raster table's draw_text (EEE3DGoal::DrawPass3, 0xf13db): centred transparent Tahoma 10 at a point, clipped
-/// to the viewport.
-pub fn ee_gamecpp_ro_draw_text(x: f32, y: f32, text: &[u8], red: f32, green: f32, blue: f32) {
-    let rect = super::rast::scene(|s| s.view_rectangle);
-    super::ro_models::record_label(text, x, y, [red, green, blue], 3, &[rect]);
-}
-
-/// The raster table's screen_line (EEE3DMarchingLine::DrawPass4, 0xf3c68): a GELine between two screen points, its
-/// opacity per vertex.
-pub fn ee_gamecpp_ro_screen_line(x0: f32, y0: f32, x1: f32, y1: f32, opacity0: f32, opacity1: f32) -> i32 {
-    super::gfxops_direct::draw_screen_line(x0, y0, x1, y1, opacity0, opacity1)
 }
 
 /// EEPostGraphicsAll (`all`) / EEResetGraphicsValues: the game's render objects posted to the graphics thread, the
@@ -1051,7 +1009,7 @@ fn fill_frame(info: &FrameInfo) -> EeGfxFillFrame {
 /// A unit's opacity this frame (EERenderObject::GetUnitOpacity, the C++'s); whether it is drawn translucent.
 fn unit_opacity(unit: P, opacity: *mut f32) -> bool {
     let show_hidden = with_env(|e| e.show_hidden_units);
-    super::ro_raster::unit_opacity(unit, show_hidden, opacity)
+    super::ro_units::unit_opacity(unit, show_hidden, opacity)
 }
 
 /// A render map's insert: the units' (`objects` false) or the map objects' map `k` (0..2) by texture.
