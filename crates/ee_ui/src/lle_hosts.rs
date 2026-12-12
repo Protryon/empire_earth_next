@@ -1,12 +1,4 @@
-//! The toolkit's C++ hosts as Rust tables (UI lane round 14): each Rust object calls out through a host
-//! (`EeUiHostFn`: the object, the op, four numbers and the float buffer); the host is a chain of tables, each of
-//! which names, per op, the one-statement C++ shim of the op's case (`EE_UI_CASE` / `EE_UI_VOID` in
-//! `lle/UIShims.h`, `ee_uicpp_*` in `src/Low-Level Engine/User Interface`). The C++ op switches (`UIControl::HostOp`,
-//! `UIObjHost::Base`, ...) are gone; a multi-call case is a Rust function over the shims.
-//!
-//! A table answers `None` for an op that is not its; the host answers 0 when no table of its chain has the op (what
-//! the C++ switches' `default` did). The chain's order is the C++ hosts' (`UIObjHost::Base`, then `Media`, then
-//! `Part`, then the class's own cases).
+//! Live operations shared by the gameplay and editor forms and their manager.
 
 #![cfg_attr(test, allow(dead_code, unused_macros, unused_imports))]
 
@@ -14,37 +6,20 @@ use core::ffi::c_void;
 
 use crate::obj::EeUiOp;
 
-/// A table: the op's answer, `None` when the op is not the table's.
-pub(crate) type Table = fn(*mut c_void, EeUiOp, isize, isize, isize, isize, &mut [f32]) -> Option<isize>;
-
-/// The answer of the first table of `tables` that has `op` (0 when none has it).
-#[allow(clippy::too_many_arguments)]
-pub(crate) fn chain(
-    tables: &[Table],
-    o: *mut c_void,
-    op: EeUiOp,
-    a: isize,
-    b: isize,
-    c: isize,
-    d: isize,
-    f: &mut [f32],
-) -> isize {
-    for t in tables {
-        if let Some(r) = t(o, op, a, b, c, d, f) {
-            return r;
-        }
-    }
-    0
+/// Register the gameplay form before binding its shortcuts.
+#[cfg(not(test))]
+pub fn attach_hud(manager: usize, form: usize) {
+    chains::mgr_add_form(manager, form);
 }
 
-/// FFI entry into [`chain`]: turns a raw float pointer into a slice once at the boundary.
+/// Dispatch one operation from the game. Only the manager and form tables remain.
 ///
 /// # Safety
-/// The host contract: `o` the live object of the tables' class, `f` NULL or the op's live floats.
-#[allow(clippy::too_many_arguments)]
-pub(crate) unsafe fn chain_raw(
-    tables: &[Table],
-    o: *mut c_void,
+/// The caller supplies the live object for the selected table and the operation's live
+/// arguments. A non-null float buffer must contain four writable elements.
+#[cfg(not(test))]
+pub unsafe fn dispatch<const MANAGER: bool>(
+    obj: *mut c_void,
     op: EeUiOp,
     a: isize,
     b: isize,
@@ -52,9 +27,20 @@ pub(crate) unsafe fn chain_raw(
     d: isize,
     f: *mut f32,
 ) -> isize {
-    // SAFETY: the host contract
+    if op == EeUiOp::FormEventCall {
+        // The manager retains queued events and a form retains its bindings.
+        // Form-only initialize and uninitialize markers carry no live operation.
+        if b == 1 {
+            chains::ref_release(a as usize);
+        } else if MANAGER || b == 2 {
+            chains::ref_reference(a as usize);
+        }
+        return 0;
+    }
+    // SAFETY: the host supplies four writable floats or no buffer.
     let buf = if f.is_null() { &mut [][..] } else { unsafe { core::slice::from_raw_parts_mut(f, 4) } };
-    chain(tables, o, op, a, b, c, d, buf)
+    let table = if MANAGER { manager } else { form };
+    table(obj, op, a, b, c, d, buf).unwrap_or_default()
 }
 
 /// Tables of shims: `name { Op => r shim, Op => v shim, Op => x rust_fn, }`; `r` answers the shim's number, `v`
@@ -92,7 +78,7 @@ include!("lle_hosts_tables.rs");
 
 /// The manager's form calls (`b`: managerobj.rs F_OPEN .. F_DELETE) -> the call's result (0 for the void ones).
 #[cfg(not(test))]
-fn mgr_form_call(o: *mut c_void, a: isize, b: isize, c: isize, d: isize, f: &mut [f32]) -> isize {
+fn mgr_form_call(_o: *mut c_void, a: isize, b: isize, _c: isize, _d: isize, _f: &mut [f32]) -> isize {
     use crate::formobj::EeUiFormSlot as S;
     // the form a's once-virtual members by its kind (formobj.rs EeUiForm::virt), its clears, its delete (C++)
     let slot = match b {
@@ -100,7 +86,6 @@ fn mgr_form_call(o: *mut c_void, a: isize, b: isize, c: isize, d: isize, f: &mut
         1 => S::Close,
         2 => S::Activate,
         3 => S::Deactivate,
-        5 => return chains::mgr_form_all_dirty(o, a, b, c, d, f),
         6 => S::CopyData,
         9 => S::UpdateKeyboard,
         10 => S::UpdateMouse,
@@ -120,14 +105,12 @@ fn mgr_form_call(o: *mut c_void, a: isize, b: isize, c: isize, d: isize, f: &mut
     }
 }
 
-/// The manager's form calls with a rectangle or a point in `f` (`b`: managerobj.rs R_ADD_DIRTY .. R_MOUSE_LOCATION).
+/// The manager's form calls with a rectangle or a point in `f` (`b`: managerobj.rs R_RELAYOUT or R_MOUSE_LOCATION).
 #[cfg(not(test))]
 fn mgr_form_rect_call(_o: *mut c_void, a: isize, b: isize, _c: isize, _d: isize, f: &mut [f32]) -> isize {
     use crate::formobj::EeUiFormCall as F;
     // the form a's non-virtual calls (chains.rs), its virtual RelayoutForm a shim
     let call = match b {
-        0 => F::AddDirtyRectangle,
-        1 => F::RedrawIntersectControls,
         3 => {
             let ptr = if f.is_empty() { core::ptr::null_mut() } else { f.as_mut_ptr() };
             // SAFETY: the host contract: `a` a live form, `f` its rectangle
@@ -142,108 +125,11 @@ fn mgr_form_rect_call(_o: *mut c_void, a: isize, b: isize, _c: isize, _d: isize,
             };
             return 0;
         }
-        _ => F::UpdateMouseLocation,
+        4 => F::UpdateMouseLocation,
+        _ => return 0,
     };
     chains::form_floats(a, call, f);
     0
-}
-
-/// `UIControl::SetBgOpacity`, `SetBgColor` and `ReleaseCapturedKeyboard` for their C++ callers (only toolkit classes
-/// overrode them; LLE/UI round 3): `which` 0 the opacity `f[0]`, 1 the colour `f[0..3]`, 2 the keyboard's release.
-/// The override of the control's kind (lle_chains.rs `virt_bg`, `virt_release_keyboard`), else UIControl's.
-///
-/// # Safety
-/// `control` a live control, `f` four floats.
-#[cfg(not(test))]
-pub unsafe fn ee_ui_control_virt(control: *mut c_void, which: u32, f: *const f32) {
-    // SAFETY: the contract
-    let v = unsafe { [*f, *f.add(1), *f.add(2), *f.add(3)] };
-    match which {
-        0 => chains::virt_bg(control, false, v),
-        1 => chains::virt_bg(control, true, v),
-        _ => chains::virt_release_keyboard(control),
-    }
-}
-
-/// The GE objects a toolkit object owns by address (`GERhombus`, `GELine`, `GEText`), made and freed here (LLE/UI
-/// round 3: their C++ shims were `new` and `delete`): a C++-layout shell of one pointer, the Rust object (the C++
-/// classes' only member, `URust`), so the C++ that draws them or calls their members reads them as its classes. Each
-/// is freed by the op that pairs with its maker, never by a C++ `delete`.
-#[cfg(not(test))]
-pub mod ge {
-    use core::ffi::c_void;
-
-    use ee_render::ge::game_hosts::{ee_ge_game_prim_new, ee_ge_game_text_new};
-    use ee_render::ge::prim::{ee_ge_prim_destroy, EeGePrim, EeGePrimKind};
-    use ee_render::ge::smallobj::{ee_ge_text_destroy, EeGeText};
-
-    #[repr(C)]
-    struct Shell<T> {
-        rust: *mut T,
-    }
-
-    /// A new shell whose object `new` makes for the shell's address (the C++ constructor's `this`).
-    fn make<T>(new: impl FnOnce(*mut c_void) -> *mut T) -> isize {
-        let s = Box::into_raw(Box::new(Shell::<T> { rust: core::ptr::null_mut() }));
-        // SAFETY: the new shell
-        unsafe { (*s).rust = new(s.cast()) };
-        s as isize
-    }
-    /// The shell `p` freed after `destroy` of its object (nothing for NULL, as `delete`).
-    ///
-    /// # Safety
-    /// `p` is NULL or a shell [`make`] made of `T`, not used again.
-    unsafe fn free<T>(p: isize, destroy: unsafe fn(*mut T)) {
-        if p != 0 {
-            // SAFETY: the contract
-            unsafe { destroy(Box::from_raw(p as *mut Shell<T>).rust) }
-        }
-    }
-    /// `new GERhombus`.
-    pub fn rhombus_new() -> usize {
-        // SAFETY: the game's vertex host; the shell lives until rhombus_delete
-        make(|o| unsafe { ee_ge_game_prim_new(o, EeGePrimKind::Rhombus) }) as usize
-    }
-    /// `delete` of a rhombus.
-    ///
-    /// # Safety
-    /// As [`free`]'s.
-    pub unsafe fn prim_delete(p: usize) {
-        // SAFETY: the contract
-        unsafe { free::<EeGePrim>(p as isize, ee_ge_prim_destroy) }
-    }
-    /// `new GEText(font)`.
-    ///
-    /// # Safety
-    /// `font` is a live font (or NULL).
-    pub unsafe fn text_new(font: *mut c_void) -> usize {
-        // SAFETY: the game's text host; the shell lives until text_free
-        make(|o| unsafe { ee_ge_game_text_new(o, font) }) as usize
-    }
-    /// `delete` of a text.
-    ///
-    /// # Safety
-    /// As [`free`]'s.
-    pub unsafe fn text_free(p: usize) {
-        // SAFETY: the contract
-        unsafe { free::<EeGeText>(p as isize, ee_ge_text_destroy) }
-    }
-    macro_rules! ops {
-        ($( $(#[$m:meta])* $name:ident => |$a:ident| $x:expr; )*) => {$(
-            $(#[$m])*
-            #[allow(unused_unsafe, unused_variables)]
-            pub(crate) fn $name(_o: *mut c_void, $a: isize, _b: isize, _c: isize, _d: isize, _f: &mut [f32]) -> isize {
-                // SAFETY: the host contract
-                unsafe { $x }
-            }
-        )*};
-    }
-    ops! {
-        /// `new GERhombus`.
-        rhombus_create => |a| rhombus_new() as isize;
-        /// `delete` of a rhombus `a`.
-        rhombus_delete => |a| { prim_delete(a as usize); 0 };
-    }
 }
 
 /// The input system's devices and entities (ee_base's: `gISKeyboard`, `gISMouse`, `ISEntity`), which the toolkit's

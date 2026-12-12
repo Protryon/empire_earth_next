@@ -316,10 +316,6 @@ impl Rast {
     pub(crate) fn can_modulate_alpha(self) -> bool {
         self.dx7_mut().card_flags(self.screen).0
     }
-    /// `GetDirtyRectangleSupport` (the card flags' second).
-    pub(crate) fn dirty_rectangle_support(self) -> bool {
-        self.dx7_mut().card_flags(self.screen).1
-    }
     /// `SetViewport(viewport)`.
     pub(crate) fn set_viewport(self, viewport: *const GeViewport) {
         self.dx7_mut().set_viewport(viewport_ref(viewport), self.screen);

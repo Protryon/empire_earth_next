@@ -1,4 +1,4 @@
-//! UI manager state for the form stack, input events and shared graphics.
+//! UI manager state for the form stack, input events and layout.
 //! The game initializes the manager before installing the HUD and keyboard bindings.
 //!
 //! The game and manager share the recursive frame lock while processing UI events and copying
@@ -13,7 +13,9 @@ use crate::manager::{self, EventHost, Form, StackHost, Trigger};
 use crate::manager_media::{self, ImeCall, ImeHost};
 #[cfg(test)]
 use crate::manager_media::{Instance, MusicHost};
-use crate::obj::{buf_rect, read_buf, rect_buf, write_buf, EeUiHostFn, EeUiOp as Op, Host};
+#[cfg(test)]
+use crate::obj::buf_rect;
+use crate::obj::{read_buf, rect_buf, write_buf, EeUiOp as Op, Host};
 use crate::rect::{UiPoint, UiRect};
 
 /// The inward calls (the C++ shim's methods). Rectangles and points travel in `f`.
@@ -21,6 +23,7 @@ use crate::rect::{UiPoint, UiRect};
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum EeUiManagerCall {
     /// `AddDirtyRectangle(f, form a)`.
+    #[cfg(test)]
     AddDirtyRectangle = 1,
     /// `AddEventToTrigger(event a, form b, entity c)`.
     AddEventToTrigger = 2,
@@ -70,8 +73,11 @@ pub enum EeUiManagerCall {
     /// `GetStackedForm(a)`.
     #[cfg(test)]
     StackedForm = 23,
+    #[cfg(test)]
     NumberOfSurfaces = 24,
+    #[cfg(test)]
     Rasterizer = 25,
+    #[cfg(test)]
     Screen = 26,
     #[cfg(test)]
     SoundManager = 27,
@@ -235,6 +241,7 @@ const F_ACTIVATE: isize = 2;
 const F_DEACTIVATE: isize = 3;
 #[cfg(test)]
 const F_CLEAR_CLIPS: isize = 4;
+#[cfg(test)]
 const F_ALL_DIRTY: isize = 5;
 const F_COPY: isize = 6;
 #[cfg(test)]
@@ -245,7 +252,9 @@ const F_UPDATE_KEYBOARD: isize = 9;
 const F_UPDATE_MOUSE: isize = 10;
 const F_DELETE: isize = 11;
 // MgrFormRectCall's
+#[cfg(test)]
 const R_ADD_DIRTY: isize = 0;
+#[cfg(test)]
 const R_REDRAW: isize = 1;
 #[cfg(test)]
 const R_ADD_CLIP: isize = 2;
@@ -278,6 +287,7 @@ struct State {
     /// The track's lower-cased name (bytes, no NUL).
     #[cfg(test)]
     music_name: Vec<u8>,
+    #[cfg(test)]
     rasterizer: isize,
     #[cfg(test)]
     sound: isize,
@@ -293,7 +303,9 @@ struct State {
     music_instance: isize,
     #[cfg(test)]
     music_volume: f32,
+    #[cfg(test)]
     surfaces: u32,
+    #[cfg(test)]
     screen: u32,
     #[cfg(test)]
     depth: u32,
@@ -317,6 +329,8 @@ pub type ManagerRef = Arc<EeUiManager>;
 /// The Rust UIManager.
 pub struct EeUiManager {
     host: Host,
+    #[cfg(not(test))]
+    window_size: fn() -> (u32, u32),
     s: Mutex<State>,
 }
 
@@ -332,12 +346,17 @@ fn bits2(a: f32, b: f32) -> isize {
 /// The constructor's arguments.
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct Config {
+    #[cfg(not(test))]
+    window_size: fn() -> (u32, u32),
+    #[cfg(test)]
     pub(crate) rasterizer: isize,
     #[cfg(test)]
     pub sound: isize,
+    #[cfg(test)]
     pub surfaces: u32,
     #[cfg(test)]
     pub depth: u32,
+    #[cfg(test)]
     pub screen: u32,
 }
 
@@ -365,6 +384,7 @@ impl EeUiManager {
             copied: Vec::new(),
             #[cfg(test)]
             music_name: Vec::new(),
+            #[cfg(test)]
             rasterizer: c.rasterizer,
             #[cfg(test)]
             sound: c.sound,
@@ -380,7 +400,9 @@ impl EeUiManager {
             music_instance: 0,
             #[cfg(test)]
             music_volume: 1.0,
+            #[cfg(test)]
             surfaces: c.surfaces,
+            #[cfg(test)]
             screen: c.screen,
             #[cfg(test)]
             depth: c.depth,
@@ -395,7 +417,12 @@ impl EeUiManager {
             force_update: false,
             top_covered: false,
         };
-        EeUiManager { host, s: Mutex::new(s) }
+        EeUiManager {
+            host,
+            #[cfg(not(test))]
+            window_size: c.window_size,
+            s: Mutex::new(s),
+        }
     }
 
     /// The state, for a closure that makes no call out.
@@ -510,19 +537,14 @@ impl EeUiManager {
         self.leave();
     }
 
-    /// Copy the visible forms once per frame. Only the toolkit uses dirty rectangles, so
-    /// avoid consulting the rasterizer when there is no active form.
-    pub fn copy_frame(&self, needs_full_redraw: impl FnOnce() -> bool) {
-        let redraw = ee_base::plat_ui::frame::take_redraw() || (self.top() != 0 && needs_full_redraw());
-        self.copy_data(redraw);
+    /// Copy every visible form on each frame. Iced renders the whole overlay,
+    /// so neither anti-aliasing nor rasterizer damage tracking affects this pass.
+    pub fn copy_frame(&self) {
+        ee_base::plat_ui::frame::take_redraw();
+        self.copy_data();
     }
 
-    fn copy_data(&self, redraw: bool) -> isize {
-        // The frame already owns either the copy and world read locks or the exclusive world lock.
-        // Invalidate the visible controls here so background work never walks the UI stack.
-        if redraw {
-            manager::redraw_all(&mut Stack(self));
-        }
+    fn copy_data(&self) -> isize {
         let mut result = 0;
         #[cfg(test)]
         self.with(|s| s.copied.clear());
@@ -604,11 +626,13 @@ impl EeUiManager {
         let mut result = 0;
         self.enter();
         let top = self.top();
-        if top != 0
-            && (self.op(Op::MgrKeyboardShouldUpdate, 0, 0, 0, 0) != 0
-                || self.op(Op::MgrFormKeyboard, top, 0, 0, 0) != 0
-                || self.with(|s| s.force_update))
-        {
+        let should_update = top != 0 && {
+            let changed = self.op(Op::MgrKeyboardShouldUpdate, 0, 0, 0, 0) != 0;
+            #[cfg(test)]
+            let changed = changed || self.op(Op::MgrFormKeyboard, top, 0, 0, 0) != 0;
+            changed || self.with(|s| s.force_update)
+        };
+        if should_update {
             self.op(Op::MgrHotKeyPoll, 0, 0, 0, 0);
             result = self.op(Op::MgrFormCall, top, F_UPDATE_KEYBOARD, 0, 0);
         }
@@ -622,12 +646,13 @@ impl EeUiManager {
         let mut result = 0;
         self.enter();
         let top = self.top();
-        if top != 0
-            && !self.with(|s| s.top_covered)
-            && (self.op(Op::MgrMouseShouldUpdate, 0, 0, 0, 0) != 0
-                || self.op(Op::MgrFormMouse, top, 0, 0, 0) != 0
-                || self.with(|s| s.force_update))
-        {
+        let should_update = top != 0 && !self.with(|s| s.top_covered) && {
+            let changed = self.op(Op::MgrMouseShouldUpdate, 0, 0, 0, 0) != 0;
+            #[cfg(test)]
+            let changed = changed || self.op(Op::MgrFormMouse, top, 0, 0, 0) != 0;
+            changed || self.with(|s| s.force_update)
+        };
+        if should_update {
             self.op_f(Op::MgrFormRectCall, top, R_MOUSE_LOCATION, 0, [p.x, p.y, 0.0, 0.0]);
             result = self.op(Op::MgrFormCall, top, F_UPDATE_MOUSE, 0, 0);
         }
@@ -656,20 +681,37 @@ impl EeUiManager {
     /// Even when the shortcut consumes the keyboard, the mouse and queued events still run.
     pub fn update_input(&self, x: f32, y: f32, shortcut: impl FnOnce() -> bool) {
         let top = self.top();
-        if top == 0 || self.op(Op::MgrFormKeyboard, top, 0, 0, 0) != 0 || !shortcut() {
+        let defer = top == 0;
+        #[cfg(test)]
+        let defer = defer || self.op(Op::MgrFormKeyboard, top, 0, 0, 0) != 0;
+        if defer || !shortcut() {
             self.update_keyboard();
         }
         self.update_mouse(UiPoint { x, y });
         self.finish_update();
     }
 
+    #[cfg(test)]
     pub fn change_rasterizer(&self, rasterizer: *mut c_void) {
         self.with(|s| s.rasterizer = rasterizer as isize);
     }
 
+    /// Read the client area at layout time, including after a graphics mode change.
+    pub(crate) fn window_size(&self) -> (u32, u32) {
+        #[cfg(not(test))]
+        {
+            (self.window_size)()
+        }
+        #[cfg(test)]
+        {
+            let size = self.op(Op::MgrWindowSize, 0, 0, 0, 0) as u64;
+            (size as u32, (size >> 32) as u32)
+        }
+    }
+
     pub fn relayout_all_forms(&self) {
-        let size = self.op(Op::MgrWindowSize, 0, 0, 0, 0) as u64;
-        manager::relayout_all_forms(&mut Stack(self), size as u32, (size >> 32) as u32);
+        let (width, height) = self.window_size();
+        manager::relayout_all_forms(&mut Stack(self), width, height);
     }
 
     /// The original virtual calls are only recorded by the manager replay.
@@ -754,6 +796,7 @@ impl EeUiManager {
         #[cfg(test)]
         let point = UiPoint { x: fl[0], y: fl[1] };
         match call {
+            #[cfg(test)]
             C::AddDirtyRectangle => manager::add_dirty_rectangle(&mut Stack(self), buf_rect(&fl), a as Form),
             C::AddEventToTrigger => {
                 self.op(Op::FormEventCall, a, 2, 0, 0);
@@ -776,7 +819,7 @@ impl EeUiManager {
             #[cfg(test)]
             C::CloseComposition => return self.ime(ImeCall::CloseComposition, 0),
             #[cfg(test)]
-            C::CopyData => return self.copy_data(false),
+            C::CopyData => return self.copy_data(),
             #[cfg(test)]
             C::ScaledBitmap => return self.scaled_bitmap(a, buf_rect(&fl)),
             #[cfg(test)]
@@ -804,8 +847,11 @@ impl EeUiManager {
             C::UiLock => return self.with(|s| s.lock),
             #[cfg(test)]
             C::StackedForm => return self.with(|s| at(&s.stack, a as usize)),
+            #[cfg(test)]
             C::NumberOfSurfaces => return self.with(|s| s.surfaces as isize),
+            #[cfg(test)]
             C::Rasterizer => return self.with(|s| s.rasterizer),
+            #[cfg(test)]
             C::Screen => return self.with(|s| s.screen as isize),
             #[cfg(test)]
             C::SoundManager => return self.with(|s| s.sound),
@@ -960,9 +1006,11 @@ impl StackHost for Stack<'_> {
     fn deactivate(&mut self, form: Form) {
         self.0.op(Op::MgrFormCall, form as isize, F_DEACTIVATE, 0, 0);
     }
+    #[cfg(test)]
     fn add_dirty(&mut self, form: Form, rect: UiRect) {
         self.0.op_f(Op::MgrFormRectCall, form as isize, R_ADD_DIRTY, 0, rect_buf(rect));
     }
+    #[cfg(test)]
     fn redraw_intersect(&mut self, form: Form, rect: UiRect) {
         self.0.op_f(Op::MgrFormRectCall, form as isize, R_REDRAW, 0, rect_buf(rect));
     }
@@ -977,6 +1025,7 @@ impl StackHost for Stack<'_> {
     fn relayout(&mut self, form: Form, rect: UiRect) {
         self.0.op_f(Op::MgrFormRectCall, form as isize, R_RELAYOUT, 0, rect_buf(rect));
     }
+    #[cfg(test)]
     fn set_all_dirty(&mut self, form: Form) {
         self.0.op(Op::MgrFormCall, form as isize, F_ALL_DIRTY, 0, 0);
     }
@@ -1160,22 +1209,13 @@ impl ImeHost for Media<'_> {
 // ---- the C ABI
 
 /// Register the manager before its host can call back into the game.
+#[cfg(not(test))]
 pub fn ee_ui_manager_new(
     manager: *mut c_void,
-    host: EeUiHostFn,
-    rasterizer: *mut c_void,
-    surfaces: u32,
-    screen: u32,
+    host: crate::obj::EeUiHostFn,
+    window_size: fn() -> (u32, u32),
 ) -> ManagerRef {
-    let c = Config {
-        rasterizer: rasterizer as isize,
-        #[cfg(test)]
-        sound: 0,
-        surfaces,
-        #[cfg(test)]
-        depth: 0,
-        screen,
-    };
+    let c = Config { window_size };
     crate::direct::made_ref(
         crate::direct::Kind::Manager,
         manager,

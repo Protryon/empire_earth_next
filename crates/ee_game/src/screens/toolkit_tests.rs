@@ -72,7 +72,7 @@ unsafe fn quiet(_: *mut c_void, _: ee_ui::obj::EeUiOp, _: isize, _: isize, _: is
 #[test]
 fn even_a_registered_form_leaves_keyboard_focus_to_the_model() {
     let cpp = p(0x6500);
-    let form = ee_ui_form_new(cpp, Some(quiet), 2, 1, null_mut(), 12, false);
+    let form = ee_ui_form_new(cpp, Some(quiet), null_mut(), 12, false);
     for operation in [
         EE_SCREENS_OP_CH_KEYBOARD_CAPTURED,
         EE_SCREENS_OP_CH_KEYBOARD_EVENT,

@@ -713,7 +713,6 @@ shims! {
     fn verify_rasterizer_deactivated(result: i32) = ui15a_direct::verify_rasterizer_deactivated;
     fn rasterizer_select(index: i32) = ui15a_direct::rasterizer_select;
     fn gfx_post_set_rasterizer(screen: i32) = gfx_direct::post_set_rasterizer;
-    fn manager_change_rasterizer() = input_direct::manager_change_rasterizer;
     fn menu_width() -> u32 = obj_direct::menu_width;
     fn menu_height() -> u32 = ui14a_direct::menu_height;
     fn manager_lock_for_copy() = uit_direct::manager_lock_for_copy;

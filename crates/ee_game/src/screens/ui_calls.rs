@@ -90,7 +90,6 @@ pub(crate) fn change_rasterizer<C: Cpp + ?Sized>(c: &mut C, rasterizer: i32, scr
     c.verify_rasterizer_deactivated(r);
     c.rasterizer_select(rasterizer);
     c.gfx_post_set_rasterizer(screen);
-    c.manager_change_rasterizer();
     let (w, h) = (c.menu_width(), c.menu_height());
     resize_game_screen(c, w, h, true, false);
 }

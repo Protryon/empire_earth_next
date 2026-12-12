@@ -107,9 +107,9 @@ pub(crate) fn live_manager() -> Option<ee_ui::managerobj::ManagerRef> {
 }
 
 /// Copy any remaining HUD and editor forms under the frame lock.
-pub(crate) fn copy_forms(needs_full_redraw: impl FnOnce() -> bool) {
+pub(crate) fn copy_forms() {
     if let Some(m) = live_manager() {
-        m.copy_frame(needs_full_redraw);
+        m.copy_frame();
     }
 }
 

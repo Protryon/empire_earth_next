@@ -66,8 +66,6 @@ fn read_hud(
         return Ok(Some(FormSpec {
             form_id,
             music,
-            control_count: word(offset_of!(Row, control_count)),
-            control_group_count: word(offset_of!(Row, control_group_count)),
             layout: Layout {
                 left_offset: f32::from_bits(word(offset_of!(Row, left_offset))),
                 right_offset: f32::from_bits(word(offset_of!(Row, right_offset))),
@@ -80,7 +78,6 @@ fn read_hud(
             },
             designed_width: word(offset_of!(Row, designed_width)),
             designed_height: word(offset_of!(Row, designed_height)),
-            tabbing_on: record[offset_of!(Row, tabbing_on)] != 0,
             use_tool_tips: record[offset_of!(Row, use_tool_tips)] != 0,
             use_exclusive_coords: record[offset_of!(Row, use_exclusive_coords)] != 0,
         }));
@@ -189,10 +186,9 @@ mod tests {
         let hud = from_memory(rows).unwrap().unwrap();
         assert_eq!(hud.form_id, crate::iced_ui::FORM_MAIN_GAME);
         assert_eq!(hud.music, b"none");
-        assert_eq!((hud.control_count, hud.control_group_count), (300, 11));
         assert_eq!((hud.designed_width, hud.designed_height), (1600, 1200));
         assert_eq!(hud.layout, Layout::default());
-        assert!(hud.use_tool_tips && hud.use_exclusive_coords && !hud.tabbing_on);
+        assert!(hud.use_tool_tips && hud.use_exclusive_coords);
     }
 
     #[test]
@@ -226,9 +222,8 @@ mod tests {
         assert_eq!(ids.next(), Some(11));
         assert_eq!(data.form_id, 11);
         assert_eq!(data.music, b"game");
-        assert_eq!((data.control_count, data.control_group_count), (326, 8));
         assert_eq!((data.designed_width, data.designed_height, data.layout.right_offset), (1024, 768, 12.5));
-        assert!(data.use_tool_tips && data.use_exclusive_coords && !data.tabbing_on);
+        assert!(data.use_tool_tips && data.use_exclusive_coords);
     }
 
     #[test]

@@ -7,37 +7,19 @@ fn p(v: usize) -> *mut c_void {
 
 #[test]
 fn put_find_forget() {
-    let rec1 = 0x7200usize as *mut EeUiControlFields;
-    let rec2 = 0x7300usize as *mut EeUiControlFields;
-    put_control(p(0x7100), rec1);
-    assert_eq!(fields(p(0x7100)), rec1);
-    assert!(fields(core::ptr::null_mut()).is_null());
-    let color = [0.25, 0.5, 0.75];
-    set_transparent_text_color(p(0x7100), color);
-    assert_eq!(transparent_text_color(p(0x7100)), Some(color));
-    // a later object at the same address replaces the first
-    put_control(p(0x7100), rec2);
-    assert_eq!(fields(p(0x7100)), rec2);
-    assert_eq!(transparent_text_color(p(0x7100)), None);
-    set_transparent_text_color(p(0x7100), color);
-    forget_control(p(0x7100));
-    assert!(fields(p(0x7100)).is_null());
-    assert_eq!(transparent_text_color(p(0x7100)), None);
-    // unknown objects and NULLs are no-ops
-    forget_control(p(0x7500));
-    put_control(core::ptr::null(), rec1);
-    put_control(p(0x7600), core::ptr::null_mut());
-    assert!(fields(p(0x7600)).is_null());
-}
+    let handle = p(0x7100);
+    put_ref(Kind::Form, handle, Arc::new(1u32));
+    assert_eq!(get_ref::<u32>(Kind::Form, handle).as_deref(), Some(&1));
+    // A later object at the same address replaces the first.
+    put_ref(Kind::Form, handle, Arc::new(2u32));
+    assert_eq!(get_ref::<u32>(Kind::Form, handle).as_deref(), Some(&2));
+    assert!(get_ref::<u64>(Kind::Form, handle).is_none());
+    forget_cpp(Kind::Form, handle);
+    assert!(!is(Kind::Form, handle));
 
-#[test]
-fn missing_control_has_no_display_mode_or_rectangle() {
-    let missing = core::ptr::null_mut();
-    assert_eq!(with_fields(missing, |r| r.mDisplayMode).unwrap_or_default(), 0);
-    let mut f = [9.0; 4];
-    assert_eq!(control_virtual(missing, EeUiOp::SetDirty, 1, 0, &mut f), 0);
-    assert!(with_fields(missing, |r| r.mRectangle).is_none());
-    assert_eq!(f, [9.0; 4]);
+    put_ref(Kind::Form, core::ptr::null(), Arc::new(1u32));
+    assert!(!is(Kind::Form, core::ptr::null()));
+    forget_cpp(Kind::Form, core::ptr::null());
 }
 
 #[test]
@@ -46,11 +28,6 @@ fn unknown_objects_answer_nothing() {
     assert_eq!(manager_call(x, EeUiManagerCall::Pop, 0, 0, 0), 0);
     assert_eq!(form_call(x, EeUiFormCall::FormId, 0, 0), 0);
     assert!(control(x, 3).is_null());
-    assert_eq!(control_call(x, EeUiControlCall::TriggerEvent, 0, 0), 0);
-    assert_eq!(control_virtual(x, EeUiOp::SetDirty, 1, 0, &mut [0.0; 4]), 0);
-    assert!(with_fields(x, |r| r.mId).is_none());
-    assert!(button_call_f(x, EeUiButtonCall::CheckIsChecked, 0, 0, &mut [0.0; 4]).is_none());
-    assert_eq!(group_call(x, EeUiEntityGroupCall::Enable, 0), 0);
 }
 
 unsafe fn quiet(_: *mut c_void, _: EeUiOp, _: isize, _: isize, _: isize, _: isize, _: *mut f32) -> isize {
@@ -60,7 +37,7 @@ unsafe fn quiet(_: *mut c_void, _: EeUiOp, _: isize, _: isize, _: isize, _: isiz
 #[test]
 fn a_form_is_reached_by_its_cpp_pointer() {
     let cpp = p(0x7800);
-    let form = ee_ui_form_new(cpp, Some(quiet), 4, 1, p(0x7900), 37, false);
+    let form = ee_ui_form_new(cpp, Some(quiet), p(0x7900), 37, false);
     assert!(super::form(cpp).is_some_and(|f| std::sync::Arc::ptr_eq(&f, &form)));
     assert_eq!(form_call(cpp, EeUiFormCall::FormId, 0, 0), 37);
     assert_eq!(manager_of(cpp), p(0x7900));

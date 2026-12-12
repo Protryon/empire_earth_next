@@ -1,15 +1,8 @@
-//! The toolkit's whole objects (R6 ui round 10): a control class whose state and every method live in a Rust object,
-//! the C++ class a shim of one-line forwarders, its constructor and destructor and one host function (the op
-//! switch). The pattern of ee_won's widgets (`ctobj.rs`, `guihost.rs`).
+//! Operations shared by the form and manager hosts.
 //!
-//! Every call out of a Rust object is one [`EeUiOp`] on its C++ object: `UIControl`'s members (the base class stays
-//! C++: the form, the trigger events, the background rhombus, the capture), the virtuals a subclass may override
-//! (they go through the C++ object so the override runs), and the C++ objects the class owns (bitmaps, texts,
-//! rhombi, the scroll bar's parts) named by their address. Integers travel in `a`..`d`; floats (points, rectangles,
-//! colours) in a four-float buffer `f`, read by the host for inputs and written for outputs. A rectangle is
-//! `GERectangle`'s member order (bottom, left, right, top), a point (x, y), a colour (red, green, blue).
-//!
-//! The ops marked *pure* only read; the goldens answer them from the world's state, the rest are traced call by call.
+//! Integer inputs use `a` through `d`. Points, rectangles and colors use a four-float buffer `f`.
+//! Rectangles have the original GE member order (bottom, left, right, top).
+//! Historical replay tests answer pure queries from the recorded state and check the other operations in order.
 
 use core::ffi::c_void;
 use std::sync::{Mutex, MutexGuard};
@@ -69,89 +62,19 @@ impl<T> SyncCell<T> {
 #[repr(u32)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum EeUiOp {
-    // ---- UIControl (the base class, on the object itself)
-    /// `UIControl::CopyData()` -> its result.
-    #[cfg(test)]
-    BaseCopyData = 1,
-    /// `UIControl::DrawPolygons()` -> its result.
-    #[cfg(test)]
-    BaseDrawPolygons = 2,
-    /// `UIControl::DrawTextA()` -> its result.
-    #[cfg(test)]
-    BaseDrawText = 3,
-    /// `UIControl::SetLocation(f[0], f[1])` (non-virtual).
-    #[cfg(test)]
-    BaseSetLocation = 4,
-    /// The virtual `SetDirty(a != 0)`.
-    SetDirty = 5,
-    /// *Pure*: `mRectangle` -> `f`.
-    #[cfg(test)]
-    Rect = 6,
-    /// *Pure*: `GetMouseLocation()` -> `f[0]`, `f[1]`.
-    #[cfg(test)]
-    MouseLocation = 7,
-    /// `CaptureMouse()`.
-    #[cfg(test)]
-    CaptureMouse = 8,
-    /// The virtual `ReleaseCapturedMouse()`.
-    ReleaseMouse = 9,
-    /// `FireTriggerEvent(a)`.
-    #[cfg(test)]
-    FireTrigger = 10,
-    /// *Pure*: `mBorderThickness`.
-    #[cfg(test)]
-    BorderThickness = 11,
-    /// *Pure*: `GetWidth()`.
-    #[cfg(test)]
-    Width = 12,
-    /// *Pure*: `mIndex`.
-    #[cfg(test)]
-    Index = 13,
-    /// *Pure*: `mBorderType`.
-    #[cfg(test)]
-    BorderType = 14,
-    /// `mBorderType = a`.
-    #[cfg(test)]
-    SetBorderType = 15,
-    /// *Pure*: the form's `GetTabStop()`.
-    TabStop = 16,
-    /// *Pure*: the form's `GetTabbingOn()`.
-    TabbingOn = 17,
-    /// The form's `SetTabStop(a)`.
-    #[cfg(test)]
-    SetTabStop = 18,
-    /// *Pure*: the virtual `GetTabable()`.
-    #[cfg(test)]
-    Tabable = 19,
-
-    /// The button press.
-    #[cfg(test)]
-    ButtonDown = 21,
-    /// The button release.
-    #[cfg(test)]
-    ButtonUp = 22,
     /// Bitmap `a`'s `Dereference()`.
+    #[cfg(test)]
     BitmapRelease = 24,
-    /// Bitmap `a`'s `SetLocation(f[0], f[1])`.
-    #[cfg(test)]
-    BitmapSetLocation = 25,
-    /// The rasterizer's `Draw(bitmap a, GetScreenIndex())` -> its result.
-    #[cfg(test)]
-    BitmapDraw = 26,
-    /// Scale the bitmap used for a replayed check or radio control.
+    /// Scale the bitmap used by a replayed manager.
     #[cfg(test)]
     BitmapSetScale = 28,
 
-    // ---- UIScrollBar (its parts: the slider and the two arrow buttons, by address)
-    /// *Pure*: the manager's bitmap `a`: the scroll bar's (0 down normal, 1 up normal, 2 down pressed, 3 up pressed,
-    /// 4 right normal, 5 left normal, 6 right pressed, 7 left pressed), the check box's (8 off, 9 on, 10 down off,
-    /// 11 down on, 12 not, 13 down not) and the radio button's (14 off, 15 on, 16 down off, 17 down on).
-    #[cfg(test)]
-    ManagerBitmap = 40,
+    // ---- Control parts used by the form replay.
     /// `delete` part `a`.
     #[cfg(test)]
     DeletePart = 43,
     /// Part `a`'s virtual `CopyData()` -> its result.
+    #[cfg(test)]
     PartCopyData = 44,
     /// Part `a`'s virtual `DrawPolygons()` -> its result.
     #[cfg(test)]
@@ -160,148 +83,25 @@ pub enum EeUiOp {
     #[cfg(test)]
     PartDrawText = 46,
     /// *Pure*: part `a`'s `GetRectangle()` -> `f`.
+    #[cfg(test)]
     PartRect = 47,
-    /// Part `a`'s virtual `MouseLButtonDown()` -> its result.
-    #[cfg(test)]
-    PartMouseDown = 48,
-    /// Part `a`'s virtual `MouseLButtonUp()` -> its result.
-    #[cfg(test)]
-    PartMouseUp = 49,
-    /// The slider `a`'s virtual `MouseMove(f[0], f[1])` -> its result.
-    #[cfg(test)]
-    PartMouseMove = 50,
     /// Part `a`'s virtual `SetLocation(f[0], f[1])`.
     #[cfg(test)]
     PartSetLocation = 52,
-    /// Part `a`'s virtual `SetRectangle(f)`.
-    #[cfg(test)]
-    PartSetRectangle = 53,
-    /// *Pure*: the slider `a`'s `GetCurrentRangeValue()`.
-    #[cfg(test)]
-    SliderValue = 55,
-    /// The slider `a`'s `SetCurrentRangeValue(b)`.
-    #[cfg(test)]
-    SliderSetValue = 56,
-    /// Part `a`'s virtual `SetBgColor(f[0..3])`.
-    PartSetBgColor = 61,
-    /// Part `a`'s virtual `SetBgOpacity(f[0])`.
-    #[cfg(test)]
-    PartSetBgOpacity = 62,
 
-    // ---- Shared rhombus and text operations.
-    /// *Pure*: rhombus `a`'s `GetRectangle()` -> `f`.
-    #[cfg(test)]
-    RhombusRect = 70,
+    // ---- Background rhombus operations.
     /// Rhombus `a`'s `SetRectangle(f)`.
+    #[cfg(test)]
     RhombusSetRect = 71,
-    /// The copy rhombus `= ` the bar's.
-    RhombusCopy = 72,
     /// Rhombus `a`'s `SetOpacity(f[0])`.
+    #[cfg(test)]
     RhombusSetOpacity = 73,
-    /// Rhombus `a`'s `SetColor(f[0..3])`.
-    RhombusSetColor = 74,
-    /// The rasterizer's `Draw(rhombus a, GetScreenIndex())` -> its result.
-    #[cfg(test)]
-    RhombusDraw = 75,
-    /// `new GEText(font a)` -> the text.
-    #[cfg(test)]
-    TextCreate = 76,
-    /// `delete` text `a`.
-    #[cfg(test)]
-    TextDelete = 77,
-    /// Text `a`'s `SetFont(font b)`.
-    #[cfg(test)]
-    TextSetFont = 78,
-    /// *Pure*: text `a`'s `GetText().GetLength()`.
-    #[cfg(test)]
-    TextLength = 79,
-    /// *Pure*: text `a`'s `GetTextExtent()` width and height -> `f[0]`, `f[1]`.
-    #[cfg(test)]
-    TextExtent = 80,
-    /// `*text a = *text b`.
-    #[cfg(test)]
-    TextCopy = 81,
-    /// Text `a`'s `SetText(*(const UWideString*)b)`.
-    #[cfg(test)]
-    TextSetText = 82,
-    /// Text `a`'s `SetLocation(f[0], f[1])`.
-    #[cfg(test)]
-    TextSetLocation = 83,
-    /// The form's `DrawClippedText(f, text a, this)` -> its result.
-    #[cfg(test)]
-    DrawClippedText = 84,
 
-    // ---- UIButton (its bitmaps, texts and sounds by address or id)
-    /// *Pure*: `GetHasMouseCapture()`.
-    #[cfg(test)]
-    HasMouseCapture = 90,
-    /// *Pure*: `GetRightMouseButtonDown()`.
-    #[cfg(test)]
-    RightButtonDown = 91,
-    /// *Pure*: a key's state: `a` 0 Space `JustPressed()`, 1 Enter's, 2 Space `JustUnpressed()`, 3 Enter's.
-    #[cfg(test)]
-    Key = 92,
-    /// `CaptureKeyboard()`.
-    #[cfg(test)]
-    CaptureKeyboard = 93,
-    /// The virtual `ReleaseCapturedKeyboard()`.
-    #[cfg(test)]
-    ReleaseKeyboard = 94,
-    /// The virtual `MouseOver()`.
-    #[cfg(test)]
-    ButtonMouseOver = 95,
-    /// The virtual `MouseMove(f[0], f[1])`.
-    #[cfg(test)]
-    ButtonMouseMove = 96,
-    /// Bitmap `a`'s `Reference()`.
-    #[cfg(test)]
-    BitmapReference = 97,
-    /// The sound manager's `Load(*(const UString*)a, 0, 1)` -> the sample id.
-    #[cfg(test)]
-    SoundLoad = 98,
-    /// The sound manager's `Unload(a)`.
-    #[cfg(test)]
-    SoundUnload = 99,
-    /// The sound manager's `Play(a, 1, 0, 1, false, NULL)`.
-    #[cfg(test)]
-    SoundPlay = 100,
-    /// Text `a`'s `SetFgColor(f[0..3])`.
-    #[cfg(test)]
-    TextSetFgColor = 101,
-
-    // ---- the button subclasses (R6 ui round 12): the check box's, radio button's and tri-state box's label (a part)
-    /// `new UITextLabel(*(const UWideString*)a, font b, GetId(), f, GetForm(), 0, GetIndex(), 0)` -> the label.
-    #[cfg(test)]
-    LabelCreate = 110,
-    /// The label `a`'s `SetText(*(const UWideString*)b)` (the public one: it dirties the label).
-    #[cfg(test)]
-    LabelSetText = 111,
-    /// *Pure*: `((const UWideString*)a)->GetLength()`.
-    #[cfg(test)]
-    StringLength = 112,
     /// *Pure*: bitmap `a`'s `GetXScale()`, `GetYScale()` -> `f[0]`, `f[1]`.
     #[cfg(test)]
     BitmapScale = 113,
-    /// *Pure*: `GetCopiedDrawRectangle()` -> `f`.
-    #[cfg(test)]
-    CopiedDrawRect = 114,
-    /// `UIControl::SetRectangle(f)` (non-virtual).
-    #[cfg(test)]
-    BaseSetRectangle = 115,
-    /// The virtual `Check()` (the radio button's; the editor's tabs and tool buttons override it).
-    #[cfg(test)]
-    RadioCheck = 116,
-    /// The form's control `a`'s virtual `UnCheck()` (a radio button: `RadioOf(a)` answered it).
-    #[cfg(test)]
-    RadioUnCheckAt = 117,
-    /// *Pure*: the Rust button of the form's control `a`, if it exists and is a radio button (`GetType()`), else 0.
-    #[cfg(test)]
-    RadioOf = 118,
-    /// *Pure*: the form's `GetControlCount()`.
-    #[cfg(test)]
-    ControlCount = 119,
 
-    // ---- the polls a button holds by address (the scroll arrow's delay and repeat, the blinking button's phase)
+    // ---- Help polling.
     /// `new TMPoll(a, 0, false)` -> the poll.
     PollCreate = 130,
     /// `delete` poll `a`.
@@ -314,109 +114,39 @@ pub enum EeUiOp {
     PollStart = 134,
     /// Poll `a`'s `Stop()`.
     PollStop = 135,
-    /// Poll `a`'s `GetTimeLeft()` (the clock's: traced, not pure).
-    #[cfg(test)]
-    PollTimeLeft = 136,
     /// Poll `a`'s `SetTimeDelay(b)`.
     #[cfg(test)]
     PollSetDelay = 137,
 
-    // ---- the blinking button's fade (UIControl's members, the bitmaps')
-    /// *Pure*: `GetAlwaysDirty()`.
-    #[cfg(test)]
-    AlwaysDirty = 140,
-    /// `SetAlwaysDirty(a != 0)`.
-    #[cfg(test)]
-    SetAlwaysDirty = 141,
-    /// The virtual `SetDisplayMode(a)`.
-    SetDisplayMode = 142,
-    /// *Pure*: `GetBgOpacity()` -> `f[0]`.
-    BgOpacity = 143,
-    /// *Pure*: `GetBorderOpacity()` -> `f[0]`.
-    #[cfg(test)]
-    BorderOpacity = 144,
-    /// The virtual `SetBgOpacity(f[0])`.
-    SetBgOpacity = 145,
-    /// `SetBorderOpacity(f[0])`.
-    #[cfg(test)]
-    SetBorderOpacity = 146,
-    /// Bitmap `a`'s `SetOpacity(f[0])`.
-    #[cfg(test)]
-    BitmapSetOpacity = 147,
-    /// *Pure*: bitmap `a`'s `GetTexture(GetScreenIndex())->GetWidth()`.
-    #[cfg(test)]
-    BitmapTextureWidth = 148,
-    /// Bitmap `a`'s `ComputeStretchedCoordsAndScale(f, f, source, GetScreenIndex())`: `f` the destination, the source
-    /// rectangle's bottom and left float bits in `c` (high, low), its right and top in `d`.
-    #[cfg(test)]
-    BitmapStretch = 149,
-
-    // ---- UITextLabel and UITLScrolling (R6 ui round 13): their strings, texts and scroll bar by address
-    /// `new UWideString((const char*)a)` -> the string (the goldens trace the bytes' hash, not the address).
-    #[cfg(test)]
-    StringNew = 150,
-    /// `delete` string `a`.
-    #[cfg(test)]
-    StringDelete = 151,
-    /// `*string a = *string b`.
-    #[cfg(test)]
-    StringAssign = 152,
-    /// Text `a`'s `SetText(UWideString((const char*)b))` (the goldens trace the bytes' hash).
-    #[cfg(test)]
-    TextSetBytes = 153,
-    /// *Pure*: text `a`'s `GetFont()->GetHeight()`.
-    #[cfg(test)]
-    TextFontHeight = 154,
-    /// `mDrawCount--`.
-    #[cfg(test)]
-    DrawCountDecrement = 155,
-    /// `SetBgRectangle(f)`.
-    #[cfg(test)]
-    SetBgRectangle = 156,
-    /// The form's `RedrawIntersectControls(f)`.
-    #[cfg(test)]
-    RedrawIntersect = 157,
     /// *Pure*: part `a`'s `GetCopiedDrawRectangle()` -> `f`.
     #[cfg(test)]
     PartCopiedDrawRect = 164,
-    /// Poll `a`'s `Pause()`.
-    #[cfg(test)]
-    PollPause = 165,
-    /// Poll `a`'s `Resume()`.
-    #[cfg(test)]
-    PollResume = 166,
-    /// The virtual `RecomputeDisplayRange()`.
-    #[cfg(test)]
-    VirtRecompute = 168,
-    /// The virtual `SetLocation(f[0], f[1])`.
-    VirtSetLocation = 169,
-    /// The virtual `SetRectangle(f)`.
-    #[cfg(test)]
-    VirtSetRectangle = 170,
 
     /// `new GERhombus` -> the rhombus.
+    #[cfg(test)]
     RhombusCreate = 186,
     /// `delete` rhombus `a`.
-    RhombusDelete = 187,
-
-    /// `*rhombus a = *rhombus b`.
     #[cfg(test)]
-    RhombusAssign = 196,
+    RhombusDelete = 187,
 
     // ---- UIForm (R6 ui round 16): its controls, groups, backgrounds, hot keys, events and the manager by address
     /// *Pure*: control `a`'s virtual `GetType()`.
     #[cfg(test)]
     FormCtlType = 200,
     /// *Pure*: control `a`'s `UIEntity::GetType()`.
+    #[cfg(test)]
     FormCtlEntityType = 201,
     /// *Pure*: control `a`'s `GetDisplayMode()`.
+    #[cfg(test)]
     FormCtlDisplayMode = 202,
     /// *Pure*: control `a`'s `GetIsDirty()`.
+    #[cfg(test)]
     FormCtlDirty = 203,
     /// *Pure*: control `a`'s `GetDrawCount()`.
     #[cfg(test)]
     FormCtlDrawCount = 204,
     /// *Pure*: control `a`'s `GetIndex()`.
+    #[cfg(test)]
     FormCtlIndex = 205,
     /// *Pure*: control `a`'s `GetId()`.
     #[cfg(test)]
@@ -431,8 +161,10 @@ pub enum EeUiOp {
     #[cfg(test)]
     FormCtlImeEnabled = 209,
     /// *Pure*: group `a`'s `GetIsEnabled()`.
+    #[cfg(test)]
     FormGroupEnabled = 210,
     /// *Pure*: group `a`'s `GetEntityCount()`.
+    #[cfg(test)]
     FormGroupCount = 211,
     /// *Pure*: hot key `a`'s `GetAlwaysFire()`.
     #[cfg(test)]
@@ -443,8 +175,10 @@ pub enum EeUiOp {
     /// *Pure*: the manager's `GetNumberOfSurfaces()`.
     FormSurfaces = 218,
     /// *Pure*: the manager's screen window's `GetWidth()`.
+    #[cfg(test)]
     FormWindowWidth = 219,
     /// *Pure*: the manager's screen window's `GetHeight()`.
+    #[cfg(test)]
     FormWindowHeight = 220,
     /// *Pure*: `UIControlsTable::GetUIControlsTable(a)`.
     #[cfg(test)]
@@ -495,10 +229,13 @@ pub enum EeUiOp {
     #[cfg(test)]
     FormHotKeyMod2 = 237,
     /// Group `a`'s `GetEntity(b)` as a control.
+    #[cfg(test)]
     FormGroupEntity = 240,
     /// `new UIEntityGroup` -> the group.
+    #[cfg(test)]
     FormGroupNew = 241,
     /// `delete` group `a`.
+    #[cfg(test)]
     FormGroupDelete = 242,
     /// Group `a`'s `AddEntity(control b)`.
     #[cfg(test)]
@@ -507,11 +244,13 @@ pub enum EeUiOp {
     #[cfg(test)]
     FormGroupRemove = 244,
     /// Control `a`'s virtual `SetDirty(b != 0)`.
+    #[cfg(test)]
     FormCtlSetDirty = 245,
     /// Control `a`'s virtual `SetDisplayMode(b)`.
     #[cfg(test)]
     FormCtlSetDisplayMode = 246,
     /// Control `a`'s virtual `HideControl()`.
+    #[cfg(test)]
     FormCtlHide = 247,
     /// Control `a`'s `SetStringTableID(b)`.
     #[cfg(test)]
@@ -532,10 +271,13 @@ pub enum EeUiOp {
     #[cfg(test)]
     FormCtlWheelTurned = 253,
     /// Control `a`'s `FireTriggerEvent(b)`.
+    #[cfg(test)]
     FormCtlFireTrigger = 254,
     /// Control `a`'s virtual `ReleaseCapturedMouse()`.
+    #[cfg(test)]
     FormCtlReleaseMouse = 255,
     /// Control `a`'s virtual `ReleaseCapturedKeyboard()`.
+    #[cfg(test)]
     FormCtlReleaseKeyboard = 256,
     /// Control `a`'s virtual `GetHelpString` into the host's help string (emptied first) -> its result.
     #[cfg(test)]
@@ -577,6 +319,7 @@ pub enum EeUiOp {
     /// The manager's `ProcessAllEventsForForm(this)`.
     FormManagerProcessEvents = 277,
     /// The manager's `AddDirtyRectangle(f, this)`.
+    #[cfg(test)]
     FormManagerAddDirty = 278,
     /// The manager's `StopMusic()`.
     #[cfg(test)]
@@ -657,8 +400,10 @@ pub enum EeUiOp {
     #[cfg(test)]
     MgrFormUseGdi = 402,
     /// *Pure*: form `a`'s `GetKeyboardCaptured()` -> the control.
+    #[cfg(test)]
     MgrFormKeyboard = 403,
     /// *Pure*: form `a`'s `GetMouseCaptured()` -> the control.
+    #[cfg(test)]
     MgrFormMouse = 404,
     /// *Pure*: control `a`'s virtual `GetIMEEnabled()`.
     #[cfg(test)]
@@ -671,6 +416,7 @@ pub enum EeUiOp {
     #[cfg(test)]
     MgrWindow = 408,
     /// *Pure*: that window's width | height << 32.
+    #[cfg(test)]
     MgrWindowSize = 409,
     /// *Pure*: texture `a`'s `(float)GetWidth()`, `(float)GetHeight()` -> `f[0]`, `f[1]`.
     #[cfg(test)]
@@ -763,233 +509,6 @@ pub enum EeUiOp {
     /// Sound instance `a`'s `Reference()` (`b` 0) or `Dereference()` (1).
     #[cfg(test)]
     MgrInstanceRef = 447,
-
-    // ---- UIControlsTable (R6 ui round 18, tableobj.rs): `d` is the manager where the op needs one
-    /// *Pure*: the manager's window's `GetWidth()`.
-    #[cfg(test)]
-    TblWindowWidth = 460,
-    /// *Pure*: the manager's window's `GetHeight()`.
-    #[cfg(test)]
-    TblWindowHeight = 461,
-    /// *Pure*: the manager's `GetFormByID(a)`.
-    #[cfg(test)]
-    TblFormById = 462,
-    /// *Pure*: form `a`'s `GetUseExclusiveCoords()`.
-    #[cfg(test)]
-    TblFormExclusive = 463,
-    /// *Pure*: form `a`'s `GetDesignedHeight()`.
-    #[cfg(test)]
-    TblFormDesignedHeight = 464,
-    /// *Pure*: form `a`'s `GetUseGDIForText()`.
-    #[cfg(test)]
-    TblFormGdi = 465,
-    /// *Pure*: font `a`'s `GetHeight()`.
-    #[cfg(test)]
-    TblFontHeight = 466,
-    /// *Pure*: whether font `a` has its `GetFontBitmap()`.
-    #[cfg(test)]
-    TblFontHasBitmap = 467,
-    /// *Pure*: string `a`'s `GetLength()`.
-    #[cfg(test)]
-    TblStringLength = 468,
-    /// File `a`'s `Open(kFileAccessRead)`.
-    #[cfg(test)]
-    TblFileOpen = 470,
-    /// File `a`'s `Read(count)` -> the count in the high 32 bits, the result in the low.
-    #[cfg(test)]
-    TblFileReadCount = 471,
-    /// File `a`'s `Read(b, c bytes)` -> its result (the bytes at `b`).
-    #[cfg(test)]
-    TblFileRead = 472,
-    /// File `a`'s `Close()`.
-    #[cfg(test)]
-    TblFileClose = 473,
-    /// `new UIControlsTable(the Rust table a)` -> the C++ table.
-    #[cfg(test)]
-    TblWrap = 474,
-    /// `delete` the C++ table `a` (its destructor frees the Rust table).
-    #[cfg(test)]
-    TblDelete = 475,
-    /// Form `a`'s `AddDatabaseControl({b, NULL})`.
-    #[cfg(test)]
-    TblAddDatabaseControl = 476,
-    /// Form `a`'s `ReserveControlIndex(b)`.
-    #[cfg(test)]
-    TblReserveIndex = 477,
-    /// A new `UWideString`: the string table's string `a`, empty for 0 -> the string.
-    #[cfg(test)]
-    TblStringNew = 478,
-    /// `delete` string `a`.
-    #[cfg(test)]
-    TblStringDelete = 479,
-    /// A new `std::vector<UWideString>` filled by `SetupStringArray` -> the strings.
-    #[cfg(test)]
-    TblStringsNew = 480,
-    /// `delete` strings `a`.
-    #[cfg(test)]
-    TblStringsDelete = 481,
-    /// `UIFontTable::GetFont(a)` -> the font (referenced).
-    #[cfg(test)]
-    TblFontGet = 482,
-    /// `UIFontTable::CreateClosestFont(a, b)` -> the font.
-    #[cfg(test)]
-    TblFontClosest = 483,
-    /// Font `a`'s `Dereference()`.
-    #[cfg(test)]
-    TblFontRelease = 484,
-    /// `new GEFontBitmap(the rasterizer, font a, the screen)`.
-    #[cfg(test)]
-    TblFontBitmapNew = 485,
-    /// The table's `CreateNormalBitmap` (a 0), `CreatePressedBitmap` (1) or `CreateFocusedBitmap` (2) over `f` -> the
-    /// bitmap or NULL.
-    #[cfg(test)]
-    TblBitmapNew = 486,
-    /// Bitmap `a`'s `Dereference()` (none for NULL).
-    #[cfg(test)]
-    TblBitmapRelease = 487,
-    /// A control's constructor, its arguments at `a` ([`crate::control_make::EeUiTableMake`]) -> the control.
-    #[cfg(test)]
-    TblMake = 488,
-    /// Control `a`'s setter `b` (replay only) with `c`, `d` and `f`.
-    #[cfg(test)]
-    TblSet = 489,
-    /// The manager's virtual `CreateUserDefinedControl(the table)` -> the control or NULL.
-    #[cfg(test)]
-    TblUserDefined = 490,
-    // 491: the table's CreateMovie (gone with the movies)
-    /// Form `a`'s manager's `CreateControlEvent(a, b)` -> the event or NULL.
-    #[cfg(test)]
-    TblEventNew = 492,
-    /// Event `a`'s `Dereference()`.
-    #[cfg(test)]
-    TblEventRelease = 493,
-    /// Form `a`'s `GetControl(b)`.
-    #[cfg(test)]
-    TblFormControl = 494,
-
-    // ---- UIFontTable (R6 ui round 18, fonttableobj.rs; its file ops are the controls table's TblFile*)
-    /// The manager `a`'s string table's string `b` as a new `UString` (a font's face) -> the string.
-    #[cfg(test)]
-    FontName = 500,
-    /// `delete` the face `a`.
-    #[cfg(test)]
-    FontNameDelete = 501,
-    /// Font `a`'s `CompareFont(face b, style c, quality d & 0xffffffff, size d >> 32)`.
-    #[cfg(test)]
-    FontCompare = 502,
-    /// Font `a`'s `Reference()`.
-    #[cfg(test)]
-    FontReference = 503,
-    /// `new GEFont(face a, size d, style b, quality c)`, referenced -> the font.
-    #[cfg(test)]
-    FontNew = 504,
-    /// Font `a`'s `Dereference()`.
-    #[cfg(test)]
-    FontRelease = 505,
-
-    // ---- UIControl's record (R6 ui round 19, controlobj.rs): on the control's C++ object; the rhombus ops take 0 the
-    // background, 1 its copy; the record also uses SetDirty, RhombusSetRect, RhombusCopy, RhombusSetOpacity,
-    // RhombusSetColor, VirtSetLocation, TabStop, TabbingOn, FormSurfaces, FormCtlSetDirty and FormEventCall
-    /// *Pure*: the form's `GetControl(a)`.
-    CtlFormControl = 520,
-    /// *Pure*: the form's `GetControl(a)`'s left button flag.
-    CtlSlotLeftDown = 521,
-    /// *Pure*: the form's `GetControl(a)`'s right button flag.
-    CtlSlotRightDown = 522,
-    /// *Pure*: the form's `GetEntityGroupById(a)->GetIsEnabled()`.
-    CtlGroupEnabled = 523,
-    /// *Pure*: the manager's `GetCurrentForm()`.
-    CtlCurrentForm = 524,
-    /// *Pure*: the form's `GetKeyboardCaptured()`.
-    CtlKeyboardCaptured = 525,
-    /// *Pure*: the form's `GetMouseCaptured()`.
-    CtlMouseCaptured = 526,
-    /// The form's `SetKeyboardCaptured(control a)`.
-    CtlSetKeyboardCaptured = 527,
-    /// The form's `SetMouseCaptured(control a)`.
-    CtlSetMouseCaptured = 528,
-    /// The virtual `HideControl()`.
-    CtlHide = 529,
-    /// The manager's `AddDirtyRectangle(f, the form)`.
-    CtlAddDirty = 530,
-    /// The form's `Tab()`.
-    CtlTab = 531,
-    /// The manager's `AddEventToTrigger(event a, the form, this)`.
-    CtlAddEvent = 532,
-    /// The string table's `GetString(b, *(UWideString*)a)`.
-    #[cfg(test)]
-    CtlHelpString = 533,
-    /// The virtual `TabbedTo()` (the direct path's, `direct.rs`; `ReleaseMouse`, `SetDisplayMode` and `SetBgOpacity`
-    /// are its other virtuals on the record's host).
-    CtlTabbedTo = 534,
-    /// The rasterizer's `Draw(the copied background rhombus, the screen)` (`UIControl::DrawPolygons`, UI round 16).
-    #[cfg(test)]
-    CtlDrawCopiedBg = 535,
-    /// The virtual `DrawBorder(f, a)` -> its result.
-    #[cfg(test)]
-    CtlVirtDrawBorder = 536,
-    /// The virtual `MouseLButtonDown()` -> its result.
-    CtlVirtMouseDown = 537,
-    /// *Pure*: the background rhombus's opacity (`GetOpacityPerVertex`'s last vertex) -> `f[0]`.
-    CtlBgRhombusOpacity = 538,
-
-    /// The file's `Open(kFileAccessRead)`.
-    BgtFileOpen = 597,
-    /// The file's count read -> its result, the count's bits in f[0].
-    BgtFileCount = 598,
-    /// The file's read of `c` bytes into `b` -> its result.
-    BgtFileRead = 599,
-    /// The file's `Close()`.
-    BgtFileClose = 600,
-
-    // 610..614: the movie control's calls on its movie (R6 ui round 21; gone with the movies)
-
-    // ---- the events (R6 ui round 21, eventobj.rs): on the event's record, or on the events file (with the
-    // background table's file ops, 597..600)
-    /// The event's virtual `InitializeEvent()` -> its result.
-    #[cfg(test)]
-    EvInitialize = 630,
-    /// The event's virtual `UninitializeEvent()` -> its result.
-    #[cfg(test)]
-    EvUninitialize = 631,
-    /// The owner `b` of kind `a` (0 `UIControlsTable::GetUIControlsTable(b)`, 1 manager `c`'s `GetFormByID(b)`).
-    #[cfg(test)]
-    EvOwner = 632,
-    /// Owner `b` (of kind `a`)'s `AddEvent` of the event id `c` and type `d`.
-    #[cfg(test)]
-    EvAdd = 633,
-
-    // ---- the entity groups (R6 ui round 21, groupobj.rs): on entity a
-    /// *Pure*: entity `a` is a button (`GetType() == kControlTypeButton`).
-    #[cfg(test)]
-    GrpIsButton = 640,
-    /// *Pure*: control `a`'s display mode is `kDisplayModeShown`.
-    #[cfg(test)]
-    GrpShown = 641,
-    /// *Pure*: control `a`'s form is its manager's current form.
-    #[cfg(test)]
-    GrpOnCurrentForm = 642,
-    /// The manager's `AddDirtyRectangle` of control `a`'s rectangle on its form.
-    #[cfg(test)]
-    GrpAddDirty = 643,
-    /// Control `a`'s `HideControl()`.
-    #[cfg(test)]
-    GrpHide = 644,
-    /// Control `a`'s `SetDirty(true)`.
-    #[cfg(test)]
-    GrpSetDirty = 645,
-    /// *Pure*: control `a`'s form's `GetTabbingOn()`.
-    #[cfg(test)]
-    GrpTabbing = 646,
-    /// *Pure*: control `a`'s form's tab stop is its index.
-    #[cfg(test)]
-    GrpIsTabStop = 647,
-    /// Control `a`'s form's `Tab()`.
-    #[cfg(test)]
-    GrpTab = 648,
-    /// Hot key `a`'s `SetEnabled(b != 0)`.
-    #[cfg(test)]
-    GrpSetEnabled = 649,
 }
 
 impl EeUiOp {
@@ -997,39 +516,11 @@ impl EeUiOp {
     #[cfg(test)]
     pub fn is_pure(self) -> bool {
         use EeUiOp::*;
-        #[cfg(test)]
-        if matches!(self, SliderValue | MgrFormUseGdi | MgrBlending | TblFormGdi | TblFontHasBitmap) {
-            return true;
-        }
         matches!(
             self,
-            Rect | MouseLocation
-                | BorderThickness
-                | Width
-                | Index
-                | BorderType
-                | TabStop
-                | TabbingOn
-                | Tabable
-                | HasMouseCapture
-                | RightButtonDown
-                | Key
-                | ManagerBitmap
-                | StringLength
-                | BitmapScale
-                | CopiedDrawRect
-                | RadioOf
-                | ControlCount
+            BitmapScale
                 | PollRunning
-                | AlwaysDirty
-                | BgOpacity
-                | BorderOpacity
-                | BitmapTextureWidth
                 | PartRect
-                | RhombusRect
-                | TextLength
-                | TextExtent
-                | TextFontHeight
                 | PartCopiedDrawRect
                 | FormCtlType
                 | FormCtlEntityType
@@ -1064,6 +555,8 @@ impl EeUiOp {
                 | FormHotKeyMod0
                 | FormHotKeyMod1
                 | FormHotKeyMod2
+                | MgrFormUseGdi
+                | MgrBlending
                 | MgrFormRect
                 | MgrFormId
                 | MgrFormKeyboard
@@ -1074,26 +567,6 @@ impl EeUiOp {
                 | MgrWindow
                 | MgrWindowSize
                 | MgrTextureSize
-                | TblWindowWidth
-                | TblWindowHeight
-                | TblFormById
-                | TblFormExclusive
-                | TblFormDesignedHeight
-                | TblFontHeight
-                | TblStringLength
-                | CtlFormControl
-                | CtlSlotLeftDown
-                | CtlSlotRightDown
-                | CtlGroupEnabled
-                | CtlCurrentForm
-                | CtlKeyboardCaptured
-                | CtlMouseCaptured
-                | CtlBgRhombusOpacity
-                | GrpIsButton
-                | GrpShown
-                | GrpOnCurrentForm
-                | GrpTabbing
-                | GrpIsTabStop
         )
     }
 }
@@ -1152,6 +625,7 @@ impl Host {
     }
 
     /// An op taking a rectangle.
+    #[cfg(test)]
     pub fn op_rect(&self, op: EeUiOp, a: isize, b: isize, r: UiRect) -> isize {
         let mut f = rect_buf(r);
         self.op_f(op, a, b, 0, 0, &mut f)
@@ -1169,18 +643,6 @@ impl Host {
         let mut f = [0.0f32; 4];
         self.op_f(op, a, 0, 0, 0, &mut f);
         UiPoint { x: f[0], y: f[1] }
-    }
-
-    /// `mRectangle`.
-    #[cfg(test)]
-    pub fn rect(&self) -> UiRect {
-        self.get_rect(EeUiOp::Rect, 0)
-    }
-
-    /// `GetMouseLocation()`.
-    #[cfg(test)]
-    pub fn mouse(&self) -> UiPoint {
-        self.get_point(EeUiOp::MouseLocation, 0)
     }
 }
 

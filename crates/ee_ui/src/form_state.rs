@@ -8,11 +8,13 @@
 //! handles. A host call may come back into the form (a control's `SetDisplayMode` dirties the manager, which dirties
 //! this form), so nothing is cached across one: each field is read where the C++ read it.
 
+#[cfg(test)]
 use core::ffi::c_void;
 
 use crate::rect::UiRect;
 
 /// A C++ object the form holds (a control, a controls-table record, an event): opaque, NULL for none.
+#[cfg(test)]
 pub type Handle = *mut c_void;
 
 /// `UIDirtyRectangle`: a rectangle and the surfaces it still has to be redrawn on.
@@ -24,9 +26,12 @@ pub struct DirtyRect {
 }
 
 /// `kDisplayModeHidden` / `kDisplayModeShown`.
+#[cfg(test)]
 pub const HIDDEN: u32 = 0;
+#[cfg(test)]
 pub const SHOWN: u32 = 1;
 /// `UIEntity::GetType` of a control (`kControlTypeButton`: every `UIControl` is entity type 1).
+#[cfg(test)]
 pub const ENTITY_CONTROL: u32 = 1;
 /// `kDbControlHelpTextLabel`, `kDbControlMultiLineHelpTextLabel`.
 #[cfg(test)]
@@ -46,6 +51,7 @@ pub(crate) fn contains_rect(outer: &UiRect, inner: &UiRect) -> bool {
 }
 
 /// `GERectangle::Intersects`: the edges may touch.
+#[cfg(test)]
 pub fn intersects(a: &UiRect, b: &UiRect) -> bool {
     a.left <= b.right && a.right >= b.left && a.top <= b.bottom && a.bottom >= b.top
 }
@@ -204,6 +210,7 @@ pub trait LifeHost {
     #[cfg(test)]
     fn surfaces(&self) -> u32;
     /// `mRectangle`.
+    #[cfg(test)]
     fn rect(&self) -> UiRect;
     /// `mLayout.CalculateRectangle(screen, mRectangle, false)`.
     fn layout(&mut self, screen: UiRect);
@@ -219,6 +226,7 @@ pub trait LifeHost {
     /// The event's `ProcessEvent(this, NULL)` when the form has one -> its result.
     fn process_event(&mut self, which: FormEvent) -> Option<i32>;
     /// `mManager->AddDirtyRectangle(r, this)`.
+    #[cfg(test)]
     fn manager_add_dirty(&mut self, r: UiRect);
     /// `mManager->ProcessAllEventsForForm(this)`.
     fn manager_process_events(&mut self);
@@ -230,20 +238,28 @@ pub trait LifeHost {
     fn reset_tabbing(&mut self);
 
     /// `mControlCount`.
+    #[cfg(test)]
     fn control_count(&self) -> i32;
     /// `mControls[i]`.
+    #[cfg(test)]
     fn control(&self, i: i32) -> Handle;
     /// `mDrawControls[i] = c`.
     #[cfg(test)]
     fn set_draw_control(&mut self, i: i32, c: Handle);
     /// `mControlGroupCount`.
+    #[cfg(test)]
     fn group_count(&self) -> i32;
+    #[cfg(test)]
     fn group_enabled(&self, g: i32) -> bool;
+    #[cfg(test)]
     fn entity_count(&self, g: i32) -> u32;
     /// `mEntityGroups[g]->GetEntity(j)`.
+    #[cfg(test)]
     fn entity(&self, g: i32, j: u32) -> Handle;
 
+    #[cfg(test)]
     fn popup(&self) -> Handle;
+    #[cfg(test)]
     fn set_popup_field(&mut self, c: Handle);
     #[cfg(test)]
     fn set_copied_popup(&mut self, c: Handle);
@@ -308,24 +324,32 @@ pub trait LifeHost {
     /// The control's `UIEntity::GetType()`, `GetDisplayMode()`, `GetIsDirty()`, `GetRectangle()`, `GetDrawCount()`,
     /// `GetIndex()`; its virtual `CopyData()`, `SetDirty(d)`, `SetDisplayMode(m)`, `HideControl()` and
     /// `SetStringTableID(id)`.
+    #[cfg(test)]
     fn ctl_entity_type(&self, c: Handle) -> u32;
+    #[cfg(test)]
     fn ctl_mode(&self, c: Handle) -> u32;
+    #[cfg(test)]
     fn ctl_dirty(&self, c: Handle) -> bool;
+    #[cfg(test)]
     fn ctl_rect(&self, c: Handle) -> UiRect;
     #[cfg(test)]
     fn ctl_draw_count(&self, c: Handle) -> u32;
     #[cfg(test)]
     fn ctl_index(&self, c: Handle) -> u32;
+    #[cfg(test)]
     fn ctl_copy_data(&mut self, c: Handle) -> i32;
+    #[cfg(test)]
     fn ctl_set_dirty(&mut self, c: Handle, dirty: bool);
     #[cfg(test)]
     fn ctl_set_display_mode(&mut self, c: Handle, mode: u32);
+    #[cfg(test)]
     fn ctl_hide(&mut self, c: Handle);
     #[cfg(test)]
     fn ctl_set_string_id(&mut self, c: Handle, id: u32);
 }
 
 /// `SetAllControlsDirty`: every control slot's `SetDirty(true)`, last first.
+#[cfg(test)]
 pub(crate) fn set_all_controls_dirty(h: &mut impl LifeHost) {
     let mut i = h.control_count() - 1;
     while i >= 0 {
@@ -338,24 +362,32 @@ pub(crate) fn set_all_controls_dirty(h: &mut impl LifeHost) {
 }
 
 /// `RedrawIntersectControls`: dirties every control of an enabled group that is not hidden and overlaps `r`.
+#[cfg(test)]
 pub(crate) fn redraw_intersect_controls(h: &mut impl LifeHost, r: UiRect) {
-    let mut g = h.group_count() - 1;
-    while g >= 0 {
-        if h.group_enabled(g) {
-            let mut j = h.entity_count(g) as i32 - 1;
-            while j >= 0 {
-                let e = h.entity(g, j as u32);
-                if h.ctl_entity_type(e) == ENTITY_CONTROL && h.ctl_mode(e) != HIDDEN && intersects(&h.ctl_rect(e), &r) {
-                    h.ctl_set_dirty(e, true);
+    #[cfg(test)]
+    {
+        let mut g = h.group_count() - 1;
+        while g >= 0 {
+            if h.group_enabled(g) {
+                let mut j = h.entity_count(g) as i32 - 1;
+                while j >= 0 {
+                    let e = h.entity(g, j as u32);
+                    if h.ctl_entity_type(e) == ENTITY_CONTROL
+                        && h.ctl_mode(e) != HIDDEN
+                        && intersects(&h.ctl_rect(e), &r)
+                    {
+                        h.ctl_set_dirty(e, true);
+                    }
+                    j -= 1;
                 }
-                j -= 1;
             }
+            g -= 1;
         }
-        g -= 1;
     }
 }
 
 /// `SetPopup`: the old popup hidden and what it (and a tool tip's shadow) covered redrawn; the new one dirtied.
+#[cfg(test)]
 pub(crate) fn set_popup(h: &mut impl LifeHost, control: Handle) {
     if !h.popup().is_null() {
         let r = h.ctl_rect(h.popup());
@@ -399,46 +431,52 @@ pub fn copy_data(h: &mut impl LifeHost) -> i32 {
         let v = if v < 1.0 { v } else { 1.0 }; // min(v, 1.0f)
         let v = if v > 0.0 { v } else { 0.0 }; // max(.., 0.0f)
         h.set_fade_opacity(v);
-        set_all_controls_dirty(h);
-        let r = h.rect();
-        h.manager_add_dirty(r);
+        #[cfg(test)]
+        {
+            set_all_controls_dirty(h);
+            let r = h.rect();
+            h.manager_add_dirty(r);
+        }
     } else {
         h.set_fade_opacity(1.0);
     }
-    let mut g = h.group_count() - 1;
-    while g >= 0 {
-        if h.group_enabled(g) {
-            let mut j = h.entity_count(g) as i32 - 1;
-            while j >= 0 {
-                let c = h.entity(g, j as u32);
-                j -= 1;
-                if h.ctl_mode(c) != SHOWN {
-                    continue;
-                }
-                if h.ctl_dirty(c) {
-                    let r = h.ctl_rect(c);
-                    h.manager_add_dirty(r);
-                    #[cfg(test)]
-                    {
-                        let popup = h.popup();
-                        if !popup.is_null() && (c == popup || intersects(&h.ctl_rect(c), &h.ctl_rect(popup))) {
-                            let pr = h.ctl_rect(popup);
-                            h.set_copied_popup_rect(pr);
-                            let n = h.surfaces();
-                            h.set_popup_draw_count(n);
-                        }
+    #[cfg(test)]
+    {
+        let mut g = h.group_count() - 1;
+        while g >= 0 {
+            if h.group_enabled(g) {
+                let mut j = h.entity_count(g) as i32 - 1;
+                while j >= 0 {
+                    let c = h.entity(g, j as u32);
+                    j -= 1;
+                    if h.ctl_mode(c) != SHOWN {
+                        continue;
                     }
-                    result = h.ctl_copy_data(c);
-                }
-                #[cfg(test)]
-                if h.ctl_draw_count(c) > 0 && c != h.popup() {
-                    let i = h.ctl_index(c) as i32;
-                    let control = h.control(i);
-                    h.set_draw_control(i, control);
+                    if h.ctl_dirty(c) {
+                        let r = h.ctl_rect(c);
+                        h.manager_add_dirty(r);
+                        #[cfg(test)]
+                        {
+                            let popup = h.popup();
+                            if !popup.is_null() && (c == popup || intersects(&h.ctl_rect(c), &h.ctl_rect(popup))) {
+                                let pr = h.ctl_rect(popup);
+                                h.set_copied_popup_rect(pr);
+                                let n = h.surfaces();
+                                h.set_popup_draw_count(n);
+                            }
+                        }
+                        result = h.ctl_copy_data(c);
+                    }
+                    #[cfg(test)]
+                    if h.ctl_draw_count(c) > 0 && c != h.popup() {
+                        let i = h.ctl_index(c) as i32;
+                        let control = h.control(i);
+                        h.set_draw_control(i, control);
+                    }
                 }
             }
+            g -= 1;
         }
-        g -= 1;
     }
     #[cfg(test)]
     if !h.popup().is_null() && h.popup_draw_count() > 0 {
@@ -512,12 +550,14 @@ pub fn open(h: &mut impl LifeHost) {
     h.process_event(FormEvent::Open);
     let t = h.now();
     h.set_open_time(t);
+    #[cfg(test)]
     set_all_controls_dirty(h);
 }
 
 /// Notify the form and flush pending events before the caller tears down the form.
 pub fn close(h: &mut impl LifeHost) {
     h.process_event(FormEvent::Close);
+    #[cfg(test)]
     set_all_controls_dirty(h);
     #[cfg(test)]
     {

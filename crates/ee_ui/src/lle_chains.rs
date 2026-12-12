@@ -9,10 +9,8 @@
 
 use core::ffi::c_void;
 
-use crate::controlobj::{EeUiControlCall as C, EeUiControlFields};
 use crate::direct::{self, Cpp};
 use crate::formobj::EeUiFormCall as F;
-use crate::groupobj::EeUiEntityGroupCall as G;
 use crate::managerobj::EeUiManagerCall as M;
 use crate::rect::UiRect;
 
@@ -35,10 +33,6 @@ fn p(x: isize) -> Cpp {
 fn ul(x: isize) -> isize {
     x as u32 as isize
 }
-/// A `bool` answer.
-fn bl(x: isize) -> isize {
-    (x != 0) as isize
-}
 /// The floats `f[0..4]` (a rectangle in GERectangle's order, a point, a colour), copied for the call as the C++
 /// forwarder's `UIF4` was.
 fn f4(f: &[f32]) -> [f32; 4] {
@@ -52,10 +46,6 @@ fn put_rect(f: &mut [f32], r: &UiRect) {
     put(f, &[r.bottom, r.left, r.right, r.top]);
 }
 
-/// The record of the control `c`, read by `g` (0 for an unknown control).
-fn ctl<R: Default>(c: Cpp, g: impl FnOnce(&mut EeUiControlFields) -> R) -> R {
-    direct::with_fields(c, g).unwrap_or_default()
-}
 /// The form's manager (`GetManager()`).
 fn mgr(form: Cpp) -> Cpp {
     form_call(form, F::Manager, 0, 0) as Cpp
@@ -66,13 +56,6 @@ fn form_call(form: Cpp, call: F, a: isize, b: isize) -> isize {
 fn mgr_call(m: Cpp, call: M, a: isize, b: isize, c: isize) -> isize {
     direct::manager_call(m, call, a, b, c)
 }
-fn mgr_f(m: Cpp, call: M, a: isize, f: &[f32]) -> isize {
-    let mut v = f4(f);
-    direct::manager_call_f(m, call, a, 0, 0, &mut v)
-}
-fn ctl_call(c: Cpp, call: C, a: isize) -> isize {
-    direct::control_call(c, call, a, 0)
-}
 /// `f[0..4] = form->GetRectangle()`.
 fn form_rect(form: Cpp, f: &mut [f32]) {
     if let Some(o) = direct::form(form) {
@@ -80,48 +63,16 @@ fn form_rect(form: Cpp, f: &mut [f32]) {
     }
 }
 ops! {
-    // ---- the virtuals no class overrides (LLE/UI round 3): the one body, Rust's
-    /// `a->ReleaseCapturedMouse()` (the form's control).
-    form_ctl_release_mouse => |o, a, b, f| ctl_call(p(a), C::ReleaseMouse, 0) * 0;
-
-    // ---- the form's (o the form, a the control, group or background)
-    /// `a->GetDisplayMode()`.
-    form_ctl_display_mode => |o, a, b, f| ctl(p(a), |r| r.mDisplayMode) as isize;
-    /// `a->GetIsDirty()`.
-    form_ctl_dirty => |o, a, b, f| ctl(p(a), |r| r.mIsDirty) as isize;
-    /// `a->GetIndex()`.
-    form_ctl_index => |o, a, b, f| ctl(p(a), |r| r.mIndex) as isize;
-    /// `f = a->GetRectangle()`.
-    form_part_rect => |o, a, b, f| { ctl(p(a), |r| put_rect(f, &r.mRectangle)); 0 };
-    /// `a->FireTriggerEvent(b)`.
-    form_ctl_fire_trigger => |o, a, b, f| ctl_call(p(a), C::FireTrigger, ul(b)) * 0;
-    /// `a->GetIsEnabled()` (a group).
-    form_group_enabled => |o, a, b, f| bl(direct::group_call(p(a), G::IsEnabled, 0));
-    /// `a->GetEntityCount()`.
-    form_group_count => |o, a, b, f| ul(direct::group_call(p(a), G::Count, 0));
-    /// `a->GetEntity(b)`.
-    form_group_entity => |o, a, b, f| direct::group_call(p(a), G::Entity, ul(b));
     /// `theForm->GetManager()->ProcessAllEventsForForm(theForm)`.
     form_manager_process_events => |o, a, b, f| mgr_call(mgr(o), M::ProcessAllEventsForForm, o as isize, 0, 0) * 0;
-    /// `theForm->GetManager()->AddDirtyRectangle(rect f, theForm)`.
-    form_manager_add_dirty => |o, a, b, f| mgr_f(mgr(o), M::AddDirtyRectangle, o as isize, f) * 0;
     // ---- the manager's (o the manager, a the form or control)
     /// `f = a->GetRectangle()` (a form).
     mgr_form_rect => |o, a, b, f| { form_rect(p(a), f); 0 };
     /// `a->GetFormID()`.
     mgr_form_id => |o, a, b, f| ul(form_call(p(a), F::FormId, 0, 0));
-    /// `a->GetKeyboardCaptured()`.
-    mgr_form_keyboard => |o, a, b, f| form_call(p(a), F::KeyboardCaptured, 0, 0);
-    /// `a->GetMouseCaptured()`.
-    mgr_form_mouse => |o, a, b, f| form_call(p(a), F::MouseCaptured, 0, 0);
-    /// `f = a->GetRectangle()` (a control).
-    mgr_part_rect => |o, a, b, f| { ctl(p(a), |r| put_rect(f, &r.mRectangle)); 0 };
-    /// `a->SetAllControlsDirty()`.
-    mgr_form_all_dirty => |o, a, b, f| form_call(p(a), F::SetAllControlsDirty, 0, 0) * 0;
 }
 
-/// The form `form`'s call `call` with the rectangle or point `f` (the manager's AddDirtyRectangle,
-/// RedrawIntersectControls, AddClipRectangle, UpdateMouseLocation on a form).
+/// Forward pointer coordinates for a form update.
 pub(crate) fn form_floats(form: isize, call: F, f: &[f32]) {
     let mut v = f4(f);
     if call == F::UpdateMouseLocation {
@@ -137,60 +88,6 @@ pub(crate) fn form_floats(form: isize, call: F, f: &[f32]) {
 pub(crate) fn mgr_add_form(m: usize, form: usize) {
     mgr_call(m as Cpp, M::AppendForm, form as isize, 0, 0);
 }
-/// `form->GetEntityGroup(0)->Enable()`.
-pub(crate) fn form_enable_group0(form: usize) {
-    direct::group_call(form_call(form as Cpp, F::EntityGroup, 0, 0) as Cpp, G::Enable, 0);
-}
-
-// ---- UIControl's virtuals that only toolkit classes overrode (LLE/UI round 3): the override of the control's kind
-// (direct.rs finds each Rust object by the C++ pointer), else UIControl's body
-
-/// Set a control's background opacity or color.
-pub(crate) fn virt_bg(c: Cpp, color: bool, v: [f32; 4]) {
-    direct::control_set_bg(c, color, v);
-}
-pub(crate) fn virt_release_keyboard(c: Cpp) {
-    ctl_call(c, C::ReleaseKeyboard, 0);
-}
-
-ops! {
-    /// `a->ReleaseCapturedKeyboard()` (the form's control).
-    form_ctl_release_keyboard => |o, a, b, f| { virt_release_keyboard(p(a)); 0 };
-    /// `a->HideControl()` (the form's or group's control).
-    part_hide => |o, a, b, f| 0;
-}
-
-ops! {
-    mgr_hot_keys_delete => |o, a, b, f| { crate::hotkeyobj::delete_all(); 0 };
-}
-
-// ---- the once-virtual members a control's kind answers (LLE/UI round 10: UIControl's family keeps its vtable, but
-// these members ask the kind, controlobj.rs `EeUiControlKind`): the C++ shims that only called them are gone
-
-pub(crate) fn virt_set_dirty(c: Cpp, dirty: bool) {
-    ctl_call(c, C::SetDirty, dirty as isize);
-}
-
-ops! {
-    /// `((UIControl*)a)->SetDirty(b)`.
-    ctl_form_ctl_set_dirty => |o, a, b, f| { virt_set_dirty(p(a), b != 0); 0 };
-}
-
-// ---- UIControl's once-virtual members by the kind (LLE/UI round 11: ctlslots.rs): the C++ shims that only made
-// the virtual call are gone
-
-use crate::controlobj::EeUiControlSlot as Vs;
-use crate::ctlslots::slot_long;
-
-/// `c->X()` as the C++ member's `long`.
-fn vl(c: Cpp, s: Vs) -> isize {
-    slot_long(c, s)
-}
-
-ops! {
-    /// `((UIControl*)a)->CopyData()`.
-    part_copy_data => |o, a, b, f| vl(p(a), Vs::CopyData);
-}
 
 // ---- the counted objects (LLE/UI round 12: UReferenceCounter's members are Rust's, ee_base util refcount.rs)
 
@@ -205,7 +102,5 @@ pub(crate) fn ref_release(object: usize) {
     unsafe { ee_base::util::refcount::release(object as *mut c_void) }
 }
 ops! {
-    /// `((UReferenceCounter*)a)->Dereference()`.
-    ref_release_a => |o, a, b, f| { ref_release(a as usize); 0 };
-
+    mgr_hot_keys_delete => |o, a, b, f| { crate::hotkeyobj::delete_all(); 0 };
 }
