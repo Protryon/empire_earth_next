@@ -624,35 +624,8 @@ pub(crate) fn dlg_op(_dialog: isize, op: DOp, a: isize, b: isize, c: isize) -> O
     if !is_real_game() {
         return None;
     }
-    let ee = |s: isize| -> isize {
-        use crate::lobbydlg::EeWonLobbyDlgString as S;
-        if s == S::AbortLaunch as isize {
-            ee_string(c"gEELobbyConnectDialog_AbortLaunch")
-        } else if s == S::LeaveGame as isize {
-            ee_string(c"gEELobbyConnectDialog_LeaveGame")
-        } else {
-            0
-        }
-    };
     Some(match op {
-        DOp::LabelSetString => w::label_set(a, ee(b), true)?,
-        DOp::ButtonSetString => w::button_set(a, w::text_or_empty(ee(b)))?,
         DOp::LocalHost => ee_won_net::ipobj::ee_won_ipaddr_local_host() as isize,
-        // SAFETY (the glue's call): its contract, the file's name
-        DOp::LoadSavedGame => {
-            (unsafe { crate::eeglue::ee_won_eeglue_call(crate::eeglue::EeWonEeGlueCall::LoadSavedGame, a, 0, 0) } != 0)
-                as isize
-        }
-        // the connect dialog's rows: the ready or the failed ping image
-        DOp::ConnectItemSetImage => {
-            let r = if b == 0 { R::GameUserListCtrl_Ready_Image } else { R::ServerListCtrl_PingFailed_Image };
-            assign_ref(a, w::ITEM_IMAGE_AT, crate::resource::image(r as usize));
-            0
-        }
-        DOp::ConnectItemNotReady => {
-            (w::member(a, w::ITEM_IMAGE_AT) != crate::resource::image(R::GameUserListCtrl_Ready_Image as usize))
-                as isize
-        }
         // ChooseNetworkAdapterDialog's adapters (WONLobbyPrv.cpp's LobbyDialogHost until R6 WON round 54): the list
         // with details (a Rust list for the dialog's fill), its size, an adapter's handle and its name's length, its
         // row, its name, address and the default and unknown names in the newest row, the list freed
@@ -705,22 +678,6 @@ pub(crate) fn dlg_op(_dialog: isize, op: DOp, a: isize, b: isize, c: isize) -> O
             unsafe {
                 ee_won_gui::compmade::ee_won_text_area_op(v, ee_won_gui::compmade::EeWonTextAreaOp::SetOffsets, 0, 0, 0)
             };
-            0
-        }
-        // `WONFile((const char*)a).Delete(true)`
-        DOp::FileDelete => {
-            // SAFETY: the op's NUL-terminated path
-            let path = unsafe { std::ffi::CStr::from_ptr(a as *const std::ffi::c_char) }.to_bytes();
-            ee_won_net::wonfile::EeWonFile::new(path).delete(true);
-            0
-        }
-        DOp::FileListInsertName => {
-            // SAFETY: the op's name, NUL-terminated
-            let name = unsafe { std::ffi::CStr::from_ptr(b as *const std::ffi::c_char) }.to_bytes();
-            let t = narrow_held(&name[..name.len().min(c as u16 as usize)]);
-            let item = ee_won_gui::compmade::new_text_item(gs(&t));
-            lt::release(t);
-            w::list_call(a, L::InsertItem, item, -1)?;
             0
         }
         _ => return None,

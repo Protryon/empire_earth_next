@@ -17,21 +17,31 @@
 //! The pure reads the original made as one call's arguments (the create button's `create_enabled(name, shown,
 //! password)`) are made left to right here; they change nothing, so their order is not behaviour.
 
+#[cfg(test)]
 use std::collections::HashMap;
-use std::ffi::{c_char, c_void, CStr};
+#[cfg(test)]
+use std::ffi::CStr;
+use std::ffi::{c_char, c_void};
 use std::ops::Deref;
+#[cfg(test)]
 use std::sync::atomic::{AtomicUsize, Ordering};
-use std::sync::{Arc, Mutex, Weak};
+use std::sync::Arc;
+#[cfg(test)]
+use std::sync::{Mutex, Weak};
 
-use ee_won_core::handles::{StateCell, SyncCell};
+#[cfg(test)]
+use ee_won_core::handles::StateCell;
+use ee_won_core::handles::SyncCell;
 
 use crate::dialogs;
+#[cfg(test)]
 use crate::eegame::{game_call, EeWonEeGameCall as GC};
 
 /// A NUL-terminated string's bytes (none for NULL).
 ///
 /// # Safety
 /// `p` is NULL or a NUL-terminated string.
+#[cfg(test)]
 unsafe fn cstr_bytes(p: isize) -> Vec<u8> {
     if p == 0 {
         return Vec::new();
@@ -174,8 +184,10 @@ pub enum EeWonLobbyDlgString {
     /// `LobbyGlobal_Cancel_String` (round 2)
     Cancel = 9,
     /// `gEELobbyConnectDialog_AbortLaunch` (round 5)
+    #[cfg(test)]
     AbortLaunch = 10,
     /// `gEELobbyConnectDialog_LeaveGame` (round 5)
+    #[cfg(test)]
     LeaveGame = 11,
 }
 
@@ -395,59 +407,83 @@ pub enum EeWonLobbyDlgOp {
     DefaultFontStringWidth,
     // ---- round 5: EELobbyConnectDialog
     /// `((EELobbyGame*)a)->GetIsHost()` (0 or 1).
+    #[cfg(test)]
     GameIsHost,
     /// `((EELobbyGame*)a)->mRust`: the game's Rust object, which this object calls directly (round 6: the slots'
     /// states were ops through the C++ slot views).
+    #[cfg(test)]
     GameRust,
     /// `((ListArea*)a)->InsertItem(new ConnectListItem(GUIString(b), image, c & 0xff), -1)` (`b` the slot's name, a
     /// `GUIStringData`),
     /// the image `GameUserListCtrl_Ready_Image` for `c >> 8` 0, else `LobbyGlobal_Searching_Image`; 1 when that
     /// image is not the ready one.
+    #[cfg(test)]
     ConnectInsert,
     /// `LobbyDoDialog(this)`.
+    #[cfg(test)]
     DoDialog,
     /// `this->GetRootWindow()`.
+    #[cfg(test)]
     RootWindow,
     /// `((Window*)a)->EndDialog(b, this)`.
+    #[cfg(test)]
     EndDialog,
     /// `((ListArea*)a)->GetItem(b)`.
+    #[cfg(test)]
     ListGetItem,
     /// `((ConnectListItem*)a)->mSlot`.
+    #[cfg(test)]
     ConnectItemSlot,
     /// `((ConnectListItem*)a)->mImage = ` `GameUserListCtrl_Ready_Image` (`b` 0) or `ServerListCtrl_PingFailed_Image`.
+    #[cfg(test)]
     ConnectItemSetImage,
     /// `((ConnectListItem*)a)->mImage.mPtr != GameUserListCtrl_Ready_Image.mPtr` (0 or 1).
+    #[cfg(test)]
     ConnectItemNotReady,
     // ---- round 6: EELobbyFileDialog
     /// `PlatFindFirst((const char*)a, &data)` into a new find record (the find and its data); NULL when nothing
     /// was found (the record freed).
+    #[cfg(test)]
     FindFirst,
     /// `GUIString(data.mName).length()` of the find record `a`.
+    #[cfg(test)]
     FindNameLength,
     /// `GUIString theName(data.mName); theName.resize(c); ((ListArea*)a)->InsertString(theName, -1)` (`b` the
     /// find record).
+    #[cfg(test)]
     FileListInsert,
     /// `PlatFindNext(find, &data) == PLAT_FILE_OK` of the find record `a` (0 or 1).
+    #[cfg(test)]
     FindNext,
     /// `PlatFindClose(find)` and the find record freed.
+    #[cfg(test)]
     FindClose,
     /// `static_cast<TextListItem*>(a)->mText.mData->GetString()`, NUL-terminated (valid until the next op).
+    #[cfg(test)]
     ItemText,
     /// `EELobbyLoadSavedGame((const char*)a)` (0 or 1).
+    #[cfg(test)]
     LoadSavedGame,
     /// `this->GetRoot()`.
+    #[cfg(test)]
     Root,
     /// `LobbyMessageBoxYesNo(gEELobbyFileDialog_DeleteTitle, gEELobbyFileDialog_DeleteDetails, true)`.
+    #[cfg(test)]
     FileAskDelete,
     /// `WONFile theFile((const char*)a); theFile.Delete(true)`.
+    #[cfg(test)]
     FileDelete,
     /// `((ListArea*)a)->RemoveItem((ListItem*)b)`.
+    #[cfg(test)]
     ListRemove,
     /// `((ListItemClickedEvent*)a)->mDoubleClick` (0 or 1).
+    #[cfg(test)]
     EventDoubleClick,
     /// `((ListItemClickedEvent*)a)->mButton`.
+    #[cfg(test)]
     EventButton,
     /// `((ListArea*)a)->RefreshItem((ListItem*)b)`.
+    #[cfg(test)]
     ListRefresh,
     // R6 WONLobby round 17: in the game the strings are resource rows (`string_row`), the C++ switch gone
     /// `((Label*)a)->SetText(gLobbyResources[b].mString, true)`.
@@ -476,8 +512,10 @@ pub enum EeWonLobbyDlgOp {
     /// `((MultiListArea*)a)->SetString(0, 0, ChooseNetworkAdapterDialog_Default_String, NULL)`.
     AdapterSetDefaultName,
     /// `GUIString((const char*)a).length()` (a found file's name).
+    #[cfg(test)]
     NameLength,
     /// `((ListArea*)a)->InsertString(GUIString((const char*)b)` cut to `c` characters`, -1)`.
+    #[cfg(test)]
     FileListInsertName,
 }
 
@@ -779,19 +817,26 @@ const BU_BOX: usize = 2;
 const BU_SIMPLE_BOX: usize = 3;
 const AD_LIST: usize = 0;
 const CD_CREDITS: usize = 0;
+#[cfg(test)]
 const CN_LIST: usize = 0;
+#[cfg(test)]
 const CN_CANCEL: usize = 1;
+#[cfg(test)]
 const FD_LIST: usize = 0;
+#[cfg(test)]
 const FD_DELETE: usize = 1;
+#[cfg(test)]
 const FD_LOAD: usize = 2;
 /// The dialogs' OK (100001) and Cancel (100002) results.
 pub(crate) const DIALOG_OK: isize = 100001;
+#[cfg(test)]
 const DIALOG_CANCEL: isize = 100002;
 /// `HTTPDocType_TOU` (WONRouting.h): the terms of use document.
 const HTTPDOC_TYPE_TOU: isize = 1;
 
 /// One lobby dialog's Rust half.
 pub struct EeWonLobbyDlg {
+    #[cfg(test)]
     id: usize,
     dialog: usize,
     host: EeWonLobbyDlgHostFn,
@@ -816,11 +861,15 @@ pub struct EeWonLobbyDlg {
     /// CreditsDialog's `mScrollingText` (its first member: released after the controls).
     scroll_text: SyncCell<isize>,
     /// EELobbyConnectDialog's `mIsRunning` (false from its constructor).
+    #[cfg(test)]
     running: SyncCell<bool>,
     /// EELobbyConnectDialog's `mIsEnded` (unset by its constructor: false here).
+    #[cfg(test)]
     ended: SyncCell<bool>,
     /// EELobbyFileDialog's `mDirectory` and `mExtension` (`std::string`s: bytes).
+    #[cfg(test)]
     directory: StateCell<Vec<u8>>,
+    #[cfg(test)]
     extension: StateCell<Vec<u8>>,
 }
 
@@ -835,11 +884,14 @@ impl Deref for LobbyDlgRef {
     }
 }
 
+#[cfg(test)]
 static NEXT_ID: AtomicUsize = AtomicUsize::new(1);
 /// Weak back-references by unique id (for `Op::DialogRust` bridges).
+#[cfg(test)]
 static BY_ID: Mutex<Option<HashMap<usize, Weak<EeWonLobbyDlg>>>> = Mutex::new(None);
 
 /// Looks up a live `LobbyDlgRef` by its unique id (upgrading its `Weak` back-reference).
+#[cfg(test)]
 pub fn lookup(id: isize) -> Option<LobbyDlgRef> {
     if id <= 0 {
         return None;
@@ -850,8 +902,10 @@ pub fn lookup(id: isize) -> Option<LobbyDlgRef> {
 
 impl LobbyDlgRef {
     fn insert(d: EeWonLobbyDlg) -> Self {
+        #[cfg(test)]
         let id = d.id;
         let arc = Arc::new(d);
+        #[cfg(test)]
         BY_ID
             .lock()
             .unwrap_or_else(|e| e.into_inner())
@@ -895,6 +949,7 @@ impl LobbyDlgRef {
 
     /// Releases the controls (reverse member order) and removes the weak entry.
     pub fn free(&self) {
+        #[cfg(test)]
         if let Some(m) = BY_ID.lock().unwrap_or_else(|e| e.into_inner()).as_mut() {
             m.remove(&self.0.id);
         }
@@ -905,6 +960,7 @@ impl LobbyDlgRef {
 impl EeWonLobbyDlg {
     pub fn new(dialog: *mut c_void, kind: EeWonLobbyDlgKind, host: EeWonLobbyDlgHostFn) -> Self {
         Self {
+            #[cfg(test)]
             id: NEXT_ID.fetch_add(1, Ordering::Relaxed),
             dialog: dialog as usize,
             host,
@@ -919,9 +975,13 @@ impl EeWonLobbyDlg {
             need_gen_html: SyncCell::new(false),
             is_simple: SyncCell::new(false),
             scroll_text: SyncCell::new(0),
+            #[cfg(test)]
             running: SyncCell::new(false),
+            #[cfg(test)]
             ended: SyncCell::new(false),
+            #[cfg(test)]
             directory: StateCell::new(Vec::new()),
+            #[cfg(test)]
             extension: StateCell::new(Vec::new()),
         }
     }
@@ -1164,6 +1224,7 @@ impl EeWonLobbyDlg {
             EeWonLobbyDlgKind::AdminAction if text_changed && component == self.ctl(AA_EXPLANATION) => {
                 self.check_input()
             }
+            #[cfg(test)]
             EeWonLobbyDlgKind::File => self.file_event(event, kind, component),
             _ => {
                 self.op(Op::BaseEvent, event, 0, 0);
@@ -1421,7 +1482,9 @@ impl EeWonLobbyDlg {
                     4 => self.start_tick.get() as isize,
                     5 => self.need_gen_html.get() as isize,
                     6 => self.is_simple.get() as isize,
+                    #[cfg(test)]
                     7 => self.running.get() as isize,
+                    #[cfg(test)]
                     8 => self.ended.get() as isize,
                     _ => 0,
                 }
@@ -1485,21 +1548,27 @@ impl EeWonLobbyDlg {
                 self.op(Op::ScrollReset, self.scroll_text.get(), 0, 0);
             }
             C::AddLine => self.credits_add_line(a, b, c as u32),
+            #[cfg(not(test))]
+            C::ConnectRun | C::ConnectEnd | C::ConnectSetConnected | C::FileListFiles => return 0,
+            #[cfg(test)]
             C::ConnectRun => {
                 if self.kind == EeWonLobbyDlgKind::Connect {
                     return self.connect_run(a) as isize;
                 }
             }
+            #[cfg(test)]
             C::ConnectEnd => {
                 if self.kind == EeWonLobbyDlgKind::Connect {
                     self.connect_end(a != 0)
                 }
             }
+            #[cfg(test)]
             C::ConnectSetConnected => {
                 if self.kind == EeWonLobbyDlgKind::Connect {
                     self.connect_set_connected(a as u8, b != 0)
                 }
             }
+            #[cfg(test)]
             C::FileListFiles => {
                 if self.kind == EeWonLobbyDlgKind::File {
                     // SAFETY: the caller's two NUL-terminated strings (the contract)
@@ -1510,7 +1579,11 @@ impl EeWonLobbyDlg {
         }
         0
     }
+}
 
+// Only the golden traces exercise the original control messages for both dialogs.
+#[cfg(test)]
+impl EeWonLobbyDlg {
     // ---- EELobbyFileDialog
 
     /// ListFiles: the directory's files with the extension, listed without it (the directory ends in a separator).
@@ -1576,22 +1649,7 @@ impl EeWonLobbyDlg {
         }
     }
 
-    /// Delete's press: after a yes, the selected file and its entry removed (true); a no leaves both (false).
-    /// Delete's press: its question, then the selected file removed on a yes. In the game the question is asked
-    /// (P3-6 step 2) and the press counts as handled; a driver's world answers `FileAskDelete` at once (a no: not
-    /// handled, the press goes to the dialog).
     fn delete_selected_file(&self) -> bool {
-        if ee_won_net::cppnet::bound() {
-            let id = self.id as isize;
-            crate::gameprv::ask_file_delete(Box::new(move |yes| {
-                if yes {
-                    if let Some(dialog) = lookup(id) {
-                        dialog.delete_file_now();
-                    }
-                }
-            }));
-            return true;
-        }
         if self.op(Op::FileAskDelete, 0, 0, 0) != DIALOG_OK {
             return false;
         }
@@ -1718,7 +1776,9 @@ impl EeWonLobbyDlg {
             self.op(Op::Release, changed, 0, 0);
         }
     }
+}
 
+impl EeWonLobbyDlg {
     /// An op on the dialog itself.
     fn me(&self, op: Op, b: isize, c: isize) -> isize {
         self.op(op, self.dialog as isize, b, c)
