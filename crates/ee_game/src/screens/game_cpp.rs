@@ -221,7 +221,6 @@ recorded_calls! {
     fn up_text_cost(call: usize, node: usize, unit: usize, factor: f32);
     fn up_sound(which: u32);
     fn up_help_label(call: usize) -> usize;
-    fn up_help_label_set(label: usize, call: usize);
     fn up_bg_opacity(call: usize, opacity: f32);
     fn up_border_opacity(call: usize, opacity: f32);
     fn upx_allowed(call: usize, a: i64, b: i64) -> i64;
@@ -249,8 +248,6 @@ recorded_calls! {
     fn upx_help_text(call: usize, a: i64, b: i64);
     fn upx_contains(call: usize, a: i64, b: i64) -> i64;
     fn upx_release_mouse(call: usize, a: i64, b: i64);
-    fn upx_cost_differs(call: usize, a: i64, b: i64) -> i64;
-    fn upx_cost_set(call: usize, a: i64, b: i64);
     fn upx_dirty(call: usize, a: i64, b: i64);
     fn upx_border_thickness(call: usize, a: i64, b: i64);
     fn upb_disabled(button: usize) -> bool;

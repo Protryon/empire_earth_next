@@ -71,6 +71,7 @@ impl<T> SyncCell<T> {
 pub enum EeUiOp {
     // ---- UIControl (the base class, on the object itself)
     /// `UIControl::CopyData()` -> its result.
+    #[cfg(test)]
     BaseCopyData = 1,
     /// `UIControl::DrawPolygons()` -> its result.
     #[cfg(test)]
@@ -79,41 +80,55 @@ pub enum EeUiOp {
     #[cfg(test)]
     BaseDrawText = 3,
     /// `UIControl::SetLocation(f[0], f[1])` (non-virtual).
+    #[cfg(test)]
     BaseSetLocation = 4,
     /// The virtual `SetDirty(a != 0)`.
     SetDirty = 5,
     /// *Pure*: `mRectangle` -> `f`.
+    #[cfg(test)]
     Rect = 6,
     /// *Pure*: `GetMouseLocation()` -> `f[0]`, `f[1]`.
+    #[cfg(test)]
     MouseLocation = 7,
     /// `CaptureMouse()`.
+    #[cfg(test)]
     CaptureMouse = 8,
     /// The virtual `ReleaseCapturedMouse()`.
     ReleaseMouse = 9,
     /// `FireTriggerEvent(a)`.
+    #[cfg(test)]
     FireTrigger = 10,
     /// *Pure*: `mBorderThickness`.
+    #[cfg(test)]
     BorderThickness = 11,
     /// *Pure*: `GetWidth()`.
+    #[cfg(test)]
     Width = 12,
     /// *Pure*: `mIndex`.
+    #[cfg(test)]
     Index = 13,
     /// *Pure*: `mBorderType`.
+    #[cfg(test)]
     BorderType = 14,
     /// `mBorderType = a`.
+    #[cfg(test)]
     SetBorderType = 15,
     /// *Pure*: the form's `GetTabStop()`.
     TabStop = 16,
     /// *Pure*: the form's `GetTabbingOn()`.
     TabbingOn = 17,
     /// The form's `SetTabStop(a)`.
+    #[cfg(test)]
     SetTabStop = 18,
     /// *Pure*: the virtual `GetTabable()`.
+    #[cfg(test)]
     Tabable = 19,
 
     /// The button press.
+    #[cfg(test)]
     ButtonDown = 21,
     /// The button release.
+    #[cfg(test)]
     ButtonUp = 22,
     /// Bitmap `a`'s `Dereference()`.
     BitmapRelease = 24,
@@ -146,14 +161,18 @@ pub enum EeUiOp {
     /// *Pure*: part `a`'s `GetRectangle()` -> `f`.
     PartRect = 47,
     /// Part `a`'s virtual `MouseLButtonDown()` -> its result.
+    #[cfg(test)]
     PartMouseDown = 48,
     /// Part `a`'s virtual `MouseLButtonUp()` -> its result.
+    #[cfg(test)]
     PartMouseUp = 49,
     /// The slider `a`'s virtual `MouseMove(f[0], f[1])` -> its result.
+    #[cfg(test)]
     PartMouseMove = 50,
     /// Part `a`'s virtual `SetLocation(f[0], f[1])`.
     PartSetLocation = 52,
     /// Part `a`'s virtual `SetRectangle(f)`.
+    #[cfg(test)]
     PartSetRectangle = 53,
     /// *Pure*: the slider `a`'s `GetCurrentRangeValue()`.
     #[cfg(test)]
@@ -164,10 +183,12 @@ pub enum EeUiOp {
     /// Part `a`'s virtual `SetBgColor(f[0..3])`.
     PartSetBgColor = 61,
     /// Part `a`'s virtual `SetBgOpacity(f[0])`.
+    #[cfg(test)]
     PartSetBgOpacity = 62,
 
     // ---- Shared rhombus and text operations.
     /// *Pure*: rhombus `a`'s `GetRectangle()` -> `f`.
+    #[cfg(test)]
     RhombusRect = 70,
     /// Rhombus `a`'s `SetRectangle(f)`.
     RhombusSetRect = 71,
@@ -181,20 +202,28 @@ pub enum EeUiOp {
     #[cfg(test)]
     RhombusDraw = 75,
     /// `new GEText(font a)` -> the text.
+    #[cfg(test)]
     TextCreate = 76,
     /// `delete` text `a`.
+    #[cfg(test)]
     TextDelete = 77,
     /// Text `a`'s `SetFont(font b)`.
+    #[cfg(test)]
     TextSetFont = 78,
     /// *Pure*: text `a`'s `GetText().GetLength()`.
+    #[cfg(test)]
     TextLength = 79,
     /// *Pure*: text `a`'s `GetTextExtent()` width and height -> `f[0]`, `f[1]`.
+    #[cfg(test)]
     TextExtent = 80,
     /// `*text a = *text b`.
+    #[cfg(test)]
     TextCopy = 81,
     /// Text `a`'s `SetText(*(const UWideString*)b)`.
+    #[cfg(test)]
     TextSetText = 82,
     /// Text `a`'s `SetLocation(f[0], f[1])`.
+    #[cfg(test)]
     TextSetLocation = 83,
     /// The form's `DrawClippedText(f, text a, this)` -> its result.
     #[cfg(test)]
@@ -202,28 +231,40 @@ pub enum EeUiOp {
 
     // ---- UIButton (its bitmaps, texts and sounds by address or id)
     /// *Pure*: `GetHasMouseCapture()`.
+    #[cfg(test)]
     HasMouseCapture = 90,
     /// *Pure*: `GetRightMouseButtonDown()`.
+    #[cfg(test)]
     RightButtonDown = 91,
     /// *Pure*: a key's state: `a` 0 Space `JustPressed()`, 1 Enter's, 2 Space `JustUnpressed()`, 3 Enter's.
+    #[cfg(test)]
     Key = 92,
     /// `CaptureKeyboard()`.
+    #[cfg(test)]
     CaptureKeyboard = 93,
     /// The virtual `ReleaseCapturedKeyboard()`.
+    #[cfg(test)]
     ReleaseKeyboard = 94,
     /// The virtual `MouseOver()`.
+    #[cfg(test)]
     ButtonMouseOver = 95,
     /// The virtual `MouseMove(f[0], f[1])`.
+    #[cfg(test)]
     ButtonMouseMove = 96,
     /// Bitmap `a`'s `Reference()`.
+    #[cfg(test)]
     BitmapReference = 97,
     /// The sound manager's `Load(*(const UString*)a, 0, 1)` -> the sample id.
+    #[cfg(test)]
     SoundLoad = 98,
     /// The sound manager's `Unload(a)`.
+    #[cfg(test)]
     SoundUnload = 99,
     /// The sound manager's `Play(a, 1, 0, 1, false, NULL)`.
+    #[cfg(test)]
     SoundPlay = 100,
     /// Text `a`'s `SetFgColor(f[0..3])`.
+    #[cfg(test)]
     TextSetFgColor = 101,
 
     // ---- the button subclasses (R6 ui round 12): the check box's, radio button's and tri-state box's label (a part)
@@ -234,13 +275,16 @@ pub enum EeUiOp {
     #[cfg(test)]
     LabelSetText = 111,
     /// *Pure*: `((const UWideString*)a)->GetLength()`.
+    #[cfg(test)]
     StringLength = 112,
     /// *Pure*: bitmap `a`'s `GetXScale()`, `GetYScale()` -> `f[0]`, `f[1]`.
+    #[cfg(test)]
     BitmapScale = 113,
     /// *Pure*: `GetCopiedDrawRectangle()` -> `f`.
     #[cfg(test)]
     CopiedDrawRect = 114,
     /// `UIControl::SetRectangle(f)` (non-virtual).
+    #[cfg(test)]
     BaseSetRectangle = 115,
     /// The virtual `Check()` (the radio button's; the editor's tabs and tool buttons override it).
     #[cfg(test)]
@@ -252,6 +296,7 @@ pub enum EeUiOp {
     #[cfg(test)]
     RadioOf = 118,
     /// *Pure*: the form's `GetControlCount()`.
+    #[cfg(test)]
     ControlCount = 119,
 
     // ---- the polls a button holds by address (the scroll arrow's delay and repeat, the blinking button's phase)
@@ -275,8 +320,10 @@ pub enum EeUiOp {
 
     // ---- the blinking button's fade (UIControl's members, the bitmaps')
     /// *Pure*: `GetAlwaysDirty()`.
+    #[cfg(test)]
     AlwaysDirty = 140,
     /// `SetAlwaysDirty(a != 0)`.
+    #[cfg(test)]
     SetAlwaysDirty = 141,
     /// The virtual `SetDisplayMode(a)`.
     SetDisplayMode = 142,
@@ -303,35 +350,45 @@ pub enum EeUiOp {
 
     // ---- UITextLabel and UITLScrolling (R6 ui round 13): their strings, texts and scroll bar by address
     /// `new UWideString((const char*)a)` -> the string (the goldens trace the bytes' hash, not the address).
+    #[cfg(test)]
     StringNew = 150,
     /// `delete` string `a`.
+    #[cfg(test)]
     StringDelete = 151,
     /// `*string a = *string b`.
     #[cfg(test)]
     StringAssign = 152,
     /// Text `a`'s `SetText(UWideString((const char*)b))` (the goldens trace the bytes' hash).
+    #[cfg(test)]
     TextSetBytes = 153,
     /// *Pure*: text `a`'s `GetFont()->GetHeight()`.
+    #[cfg(test)]
     TextFontHeight = 154,
     /// `mDrawCount--`.
     #[cfg(test)]
     DrawCountDecrement = 155,
     /// `SetBgRectangle(f)`.
+    #[cfg(test)]
     SetBgRectangle = 156,
     /// The form's `RedrawIntersectControls(f)`.
+    #[cfg(test)]
     RedrawIntersect = 157,
     /// *Pure*: part `a`'s `GetCopiedDrawRectangle()` -> `f`.
     #[cfg(test)]
     PartCopiedDrawRect = 164,
     /// Poll `a`'s `Pause()`.
+    #[cfg(test)]
     PollPause = 165,
     /// Poll `a`'s `Resume()`.
+    #[cfg(test)]
     PollResume = 166,
     /// The virtual `RecomputeDisplayRange()`.
+    #[cfg(test)]
     VirtRecompute = 168,
     /// The virtual `SetLocation(f[0], f[1])`.
     VirtSetLocation = 169,
     /// The virtual `SetRectangle(f)`.
+    #[cfg(test)]
     VirtSetRectangle = 170,
 
     /// `new GERhombus` -> the rhombus.
@@ -340,6 +397,7 @@ pub enum EeUiOp {
     RhombusDelete = 187,
 
     /// `*rhombus a = *rhombus b`.
+    #[cfg(test)]
     RhombusAssign = 196,
 
     // ---- UIForm (R6 ui round 16): its controls, groups, backgrounds, hot keys, events and the manager by address
@@ -1064,11 +1122,13 @@ impl Host {
     }
 
     /// `mRectangle`.
+    #[cfg(test)]
     pub fn rect(&self) -> UiRect {
         self.get_rect(EeUiOp::Rect, 0)
     }
 
     /// `GetMouseLocation()`.
+    #[cfg(test)]
     pub fn mouse(&self) -> UiPoint {
         self.get_point(EeUiOp::MouseLocation, 0)
     }

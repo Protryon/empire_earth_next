@@ -146,12 +146,6 @@ pub enum EeUiControlSlot {
     MouseRButtonDown = 10,
     /// `MouseRButtonUp()`.
     MouseRButtonUp = 11,
-    /// `MouseOver()` (the buttons').
-    MouseOver = 12,
-    /// `ButtonDown()`.
-    ButtonDown = 13,
-    /// `ButtonUp()`.
-    ButtonUp = 14,
     /// `TabbedTo()`.
     TabbedTo = 15,
     /// `TabbedFrom()`.
