@@ -416,23 +416,6 @@ pub(crate) fn dlg_begin(dialog: isize, on_end: ee_won_gui::wmobj::DialogEnd) {
     }
 }
 
-/// `gLobbyData->mDialogLogic->Call(RunOpWithStatus, op, &title, &details, mode, timeout)` with the resource rows'
-/// strings (None: the host's).
-pub(crate) fn run_with_status(op: isize, title: isize, details: isize, mode: isize, timeout: isize) -> Option<isize> {
-    let p = logic(Logic::Dialog)?;
-    let (t, d) = (crate::resource::string_slot(title as usize), crate::resource::string_slot(details as usize));
-    crate::dlglogic::ee_won_dlglogic_call(
-        p.cast(),
-        crate::dlglogic::EeWonDlgLogicCall::RunOpWithStatus,
-        op,
-        t,
-        d,
-        mode,
-        timeout,
-    );
-    Some(0)
-}
-
 /// `LobbyPersist()` for `persistobj.rs`: the game's `EeWonPersist*` (NULL without a lobby).
 pub(crate) fn game_persist() -> Option<crate::persistobj::PersistRef> {
     crate::gameprv::game_persist()

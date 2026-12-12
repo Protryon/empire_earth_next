@@ -852,47 +852,6 @@ fn dlg_call(d: isize, call: crate::lobbydlg::EeWonLobbyDlgCall, a: isize, b: isi
     Some(dlg.call(call, a, b, c))
 }
 
-/// DialogLogic's dialog texts (dlglogic.rs, in the game): the status dialog's texts and status, the OK/Cancel
-/// dialog's texts and buttons.
-pub(crate) fn dlglogic_op(
-    op: crate::dlglogic::EeWonDlgLogicOp,
-    a: isize,
-    b: isize,
-    c: isize,
-    d: isize,
-) -> Option<isize> {
-    use crate::dlglogic::EeWonDlgLogicOp as L;
-    use crate::lobbydlg::EeWonLobbyDlgCall as C;
-    use crate::resource::EeWonLobbyRes as Res;
-    match op {
-        L::StatusSetText => dlg_call(a, C::SetText, b, c, isize::from(d != 0)).map(|_| 0),
-        // `((LobbyRustDialog*)a)->LCall(SetStartTick, WONTickCount())`
-        L::StatusSetStartTick => dlg_call(a, C::SetStartTick, ee_won_net::ops::tick() as isize, 0, 0).map(|_| 0),
-        // `GUIString aStatus = GetWONStatusString(b); a->SetStatus(aStatus, false)`
-        L::StatusSetStatus => {
-            if LOGIC_DIALOGS_AT.load(std::sync::atomic::Ordering::Acquire) == 0 || a == 0 || !is_game() {
-                return None;
-            }
-            let status = status_string(b as i32);
-            let slot = status;
-            dlg_call(a, C::SetStatus, &slot as *const isize as isize, 0, 0);
-            release(status);
-            Some(0)
-        }
-        // `const GUIString* aButtons[2] = {&(Yes or OK), &(No or Cancel)}; a->SetText(b, c, aButtons)`
-        L::OkCancelSetText => {
-            let (first, second) = if d != 0 {
-                (Res::LobbyGlobal_Yes_String, Res::LobbyGlobal_No_String)
-            } else {
-                (Res::LobbyGlobal_OK_String, Res::LobbyGlobal_Cancel_String)
-            };
-            let buttons = [crate::resource::string_slot(first as usize), crate::resource::string_slot(second as usize)];
-            dlg_call(a, C::SetText, b, c, buttons.as_ptr() as isize).map(|_| 0)
-        }
-        _ => None,
-    }
-}
-
 /// The EE game's text comparison (eegame.rs, in the game).
 pub(crate) fn eegame_op(op: crate::eegame::EeWonEeGameOp, a: isize, b: isize) -> Option<isize> {
     use crate::eegame::EeWonEeGameOp as G;

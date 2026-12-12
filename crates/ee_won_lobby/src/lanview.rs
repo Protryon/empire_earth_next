@@ -1527,13 +1527,6 @@ pub(crate) fn cancel_input_dialogs() {
     }
 }
 
-/// Pushes the active modal dialog for the duration of a `lobbyops.rs` dialog call, its title and details the lobby's
-/// resource strings `title_row` and `details_row` (`resource::string_slot`'s rows: the slot is a `GUIString`, not its
-/// data, so the texts are read by row).
-pub(crate) fn push_dialog_rows(kind: LobbyDialogKind, title_row: usize, details_row: usize) -> DialogGuard {
-    push_toolkit(LobbyDialog::from_rows(kind, title_row, details_row), None)
-}
-
 impl LobbyDialog {
     pub(crate) fn from_rows(kind: LobbyDialogKind, title_row: usize, details_row: usize) -> Self {
         let read = |row: usize| crate::resource::text(row).into_iter().filter_map(char::from_u32).collect::<String>();
