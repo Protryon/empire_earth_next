@@ -88,17 +88,12 @@ pub(crate) fn rec_offset(kind: Rec) -> isize {
 ///
 /// cbindgen:ignore
 pub fn ee_screenscpp_event_new(code: u32) -> *mut c_void {
-    if code == 0 {
-        ptr::null_mut()
-    } else {
-        ee_ui::eventobj::event_new(ee_ui::eventobj::EeUiEventKind::Screen, code as usize, 0, 0)
-    }
+    crate::screens::cpp_events::screen_event(code, 0, 0)
 }
 
 pub(crate) fn mg_hot_key_event_new(button: usize, pressed: bool) -> usize {
-    ee_ui::eventobj::event_new(
-        ee_ui::eventobj::EeUiEventKind::Screen,
-        crate::screens::cpp_events::EE_SCREENS_EV_HOT_KEY as usize,
+    crate::screens::cpp_events::screen_event(
+        crate::screens::cpp_events::EE_SCREENS_EV_HOT_KEY,
         button,
         usize::from(pressed),
     ) as usize
