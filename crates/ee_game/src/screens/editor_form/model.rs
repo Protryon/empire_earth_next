@@ -59,6 +59,7 @@ pub(crate) struct EditorModel {
     pub terrain_preview: Option<crate::screens::editor_terrain::Preview>,
     pub terrain: crate::screens::editor_terrain::TerrainSelection,
     pub map_start: Option<u32>,
+    pub instructions: std::sync::Arc<crate::screens::editor_instructions::Instructions>,
     pub map: std::sync::Arc<crate::screens::editor_map::MapDraft>,
     pub map_elevation: Option<crate::screens::editor_map::MapElevation>,
     pub map_mode: crate::screens::editor_map::MapMode,
@@ -136,6 +137,10 @@ impl EditorViewport {
 }
 
 impl EditorModel {
+    pub(crate) fn instructions_mut(&mut self) -> &mut crate::screens::editor_instructions::Instructions {
+        std::sync::Arc::make_mut(&mut self.instructions)
+    }
+
     pub(crate) fn map_mut(&mut self) -> &mut crate::screens::editor_map::MapDraft {
         std::sync::Arc::make_mut(&mut self.map)
     }

@@ -44,10 +44,6 @@ const FINDS: &[u32] = &[
     EE_SCREENS_SETRX_TRIGGER_TAB,
     EE_SCREENS_SEARX_AREA,
     EE_SCREENS_SEARX_TILE_AT,
-    EE_SCREENS_SEINX_NEW_PATH,
-    EE_SCREENS_SEINX_NEW_FILE_COMBO,
-    EE_SCREENS_SEINX_COMBO_GETEXT,
-    EE_SCREENS_SEINX_NEW_IMPORT,
 ];
 
 /// The statements that read a text into p2's buffer: answered "t<op>".
@@ -910,55 +906,4 @@ fn the_paint_begins_with_the_view_less_one() {
     });
     assert_eq!(fake.of(EE_SCREENS_SEARX_SET_EDGES)[0].f, [10.0, 20.0, 1033.0, 466.0]);
     assert_eq!(fake.ops()[1], EE_SCREENS_SEARX_BOUNDS_VIEW);
-}
-
-// ---- the instructions tab
-
-#[test]
-fn the_instructions_load_selects_the_movie_twice() {
-    let controls = [10usize, 11, 12, 13, 14, 15, 16, 17];
-    let (_, fake) = with(&[(EE_SCREENS_SEINX_FILE_SELECT, 1), (EE_SCREENS_SEINX_TEXT_LENGTH, 0)], |x| {
-        sein(x, EE_SCREENS_SEIN_OP_LOAD, [controls.as_ptr() as usize, 0, 0], &mut [0; 4], &mut [0.0; 4])
-    });
-    let selects: Vec<usize> = fake.of(EE_SCREENS_SEINX_FILE_SELECT).iter().map(|s| s.p0).collect();
-    assert_eq!(selects, [10, 11, 11, 12]);
-    assert_eq!(fake.of(EE_SCREENS_SEINX_LABEL_TEXT).len(), 0, "empty texts");
-    let edits: Vec<(usize, i32)> = fake.of(EE_SCREENS_SEINX_EDIT_MEDIA).iter().map(|s| (s.p0, s.i[0])).collect();
-    assert_eq!(edits, [(13, 3), (14, 4), (15, 5), (16, 6)]);
-    assert_eq!(fake.of(EE_SCREENS_SEINX_EDIT_EMPTY)[0].p0, 17);
-    let (_, fake) = with(&[(EE_SCREENS_SEINX_TEXT_LENGTH, 9), (EE_SCREENS_SEINX_FILE_OPEN, 1)], |x| {
-        sein(x, EE_SCREENS_SEIN_OP_LOAD, [controls.as_ptr() as usize, 0, 0], &mut [0; 4], &mut [0.0; 4])
-    });
-    let ops = fake.ops();
-    assert_eq!(
-        ops[ops.len() - 7..],
-        [
-            EE_SCREENS_SEINX_FILE_VOLUME,
-            EE_SCREENS_SEINX_FILE_DIRECTORY,
-            EE_SCREENS_SEINX_FILE_NAME,
-            EE_SCREENS_SEINX_FILE_OPEN,
-            EE_SCREENS_SEINX_NAME_STEM,
-            EE_SCREENS_SEINX_EDIT_STEM,
-            EE_SCREENS_SEINX_FILE_CLOSE,
-        ]
-    );
-}
-
-#[test]
-fn the_instructions_store_and_paths() {
-    let controls = [10usize, 11, 12, 13, 14, 15, 16, 17];
-    let (_, fake) = with(&[], |x| {
-        sein(x, EE_SCREENS_SEIN_OP_STORE, [controls.as_ptr() as usize, 0, 0], &mut [0; 4], &mut [0.0; 4])
-    });
-    let ops = fake.ops();
-    assert_eq!(ops[..3], [EE_SCREENS_SEINX_SET_MEDIA_LABEL; 3]);
-    assert_eq!(ops[3..5], [EE_SCREENS_SEINX_EDIT_ALL_TEXT, EE_SCREENS_SEINX_SET_MEDIA]);
-    assert_eq!(fake.seen[10].i[0], EE_SCREENS_SEINX_M_HISTORY);
-    let mut paths = [0usize; 3];
-    let (_, fake) = with(&[(EE_SCREENS_SEINX_IS_DIRECTORY, 0)], |x| {
-        sein(x, EE_SCREENS_SEIN_OP_PATHS, [paths.as_mut_ptr() as usize, 0, 0], &mut [0; 4], &mut [0.0; 4])
-    });
-    assert_eq!(paths, [handle(EE_SCREENS_SEINX_NEW_PATH); 3]);
-    assert_eq!(fake.of(EE_SCREENS_SEINX_CREATE_DIRECTORY).len(), 3);
-    assert_eq!(fake.of(EE_SCREENS_SEINX_DIR_RESET).len(), 3);
 }

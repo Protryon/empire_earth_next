@@ -4,9 +4,6 @@
 use core::ffi::c_void;
 use core::ptr::null_mut;
 
-use ee_ui::direct::{self, Cpp};
-use ee_ui::formobj::EeUiFormCall;
-
 use crate::screens::editor_selt::*;
 
 /// `kFPPrecision53` (`_PC_53`).
@@ -80,8 +77,8 @@ fn statement(op: u32, p: [usize; 3], a: [i64; 4]) -> i64 {
             0
         }
         EE_SCREENS_SELTX_R_EDIT_TEXT => {
-            let edit = direct::form_call(p[0] as Cpp, EeUiFormCall::ControlById, a[0] as u32 as isize, 0);
-            let text = crate::screens::editor_direct::edit_line(edit as Cpp);
+            let draft = super::editor_instructions_ffi::draft(p[0]);
+            let text = &draft.localization;
             let n = text.len().min(a[3].max(0) as usize);
             // SAFETY: p2 holds a3 bytes (the statement's contract)
             unsafe { core::ptr::copy_nonoverlapping(text.as_ptr(), p[2] as *mut u8, n) };

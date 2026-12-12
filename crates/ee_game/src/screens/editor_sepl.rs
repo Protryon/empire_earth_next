@@ -37,11 +37,9 @@ pub const EE_SCREENS_SEPX_APPLY_ENGINE: u32 = 55;
 pub const EE_SCREENS_SEPX_AI_GET: u32 = 60;
 pub const EE_SCREENS_SEPX_AI_SET: u32 = 70;
 /// The events (their handle answered): `new EESEERust(kSEEStartEpoch, p1)`, `new UIESliderChange(p1, 1, 0)`,
-/// `EECreateScreenEvent(i0)`;
 /// p0's `SetTriggerEvent(i0, p1)`; p1's `Dereference()`.
 pub const EE_SCREENS_SEPX_EVENT_START_EPOCH: u32 = 80;
 pub const EE_SCREENS_SEPX_EVENT_SLIDER: u32 = 81;
-pub const EE_SCREENS_SEPX_EVENT_SCREEN: u32 = 84;
 pub const EE_SCREENS_SEPX_SET_TRIGGER: u32 = 85;
 pub const EE_SCREENS_SEPX_EVENT_RELEASE: u32 = 86;
 /// `new EESEAChangeWorldPlayerCount(i0)`, `gUserInterface->PostAction(p0)`, its `Dereference()`.
@@ -83,7 +81,6 @@ const TT_HEROES: i32 = 2;
 const TT_TECHNOLOGIES: i32 = 3;
 /// `kAIKindHero`
 const AI_KIND_HERO: i32 = 0x1b;
-const TRIGGER_ENTER: i32 = 0x3f1;
 
 /// One statement: `x(op, p, i, f)` with p the three handles; the answer, i and f as the C++ leaves them.
 pub type Sepx<'a> = dyn FnMut(u32, [usize; 3], &mut [i32; 4], &mut [f32; 4]) -> i32 + 'a;
@@ -155,12 +152,6 @@ pub fn compose(x: &mut Sepx, op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [
             };
             let event = mk(x, make, p, ii);
             st(x, EE_SCREENS_SEPX_SET_TRIGGER, [p[0], event, 0], [i[0], 0, 0, 0]);
-            st(x, EE_SCREENS_SEPX_EVENT_RELEASE, [0, event, 0], [0; 4]);
-            0
-        }
-        EE_SCREENS_SEPL_OP_ENTER_EVENT => {
-            let event = mk(x, EE_SCREENS_SEPX_EVENT_SCREEN, p, ii);
-            st(x, EE_SCREENS_SEPX_SET_TRIGGER, [p[0], event, 0], [TRIGGER_ENTER, 0, 0, 0]);
             st(x, EE_SCREENS_SEPX_EVENT_RELEASE, [0, event, 0], [0; 4]);
             0
         }
