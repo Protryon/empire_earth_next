@@ -903,6 +903,8 @@ pub fn validate_create_account(form: &CreateAccountForm) -> Result<(), FormError
 
 /// The whisper commands of a `ChatCommandLogic.Whisper` text ("w, whisper, t, tell"): the names, without the `/`.
 pub fn whisper_commands(list: &str) -> impl Iterator<Item = &str> {
+    // ChatCommandParser uses its built-in short name when no aliases are configured.
+    let list = if list.trim_matches(|c: char| c == ',' || c.is_whitespace()).is_empty() { "w" } else { list };
     list.split(',').map(str::trim).filter(|c| !c.is_empty())
 }
 
@@ -913,19 +915,35 @@ pub fn parse_chat_input(raw: &str, whisper: &str) -> Option<ParsedChat> {
     if trimmed.is_empty() {
         return None;
     }
-    let command = trimmed.strip_prefix('/').and_then(|rest| rest.split_once(char::is_whitespace));
-    if let Some((_, rest)) = command.filter(|(name, _)| whisper_commands(whisper).any(|c| c.eq_ignore_ascii_case(name)))
-    {
-        let rest = rest.trim();
-        let mut parts = rest.splitn(2, char::is_whitespace);
-        let target = parts.next()?.trim();
-        let msg = parts.next()?.trim();
-        if target.is_empty() || msg.is_empty() {
-            return None;
-        }
-        return Some(ParsedChat::Whisper { target: target.to_owned(), text: msg.to_owned() });
+    let Some(command) = trimmed.strip_prefix('/') else { return Some(ParsedChat::Room(trimmed.to_owned())) };
+    let (name, rest) = command.split_once(char::is_whitespace).unwrap_or((command, ""));
+    if !whisper_commands(whisper).any(|c| c.eq_ignore_ascii_case(name)) {
+        return Some(ParsedChat::Room(trimmed.to_owned()));
     }
-    Some(ParsedChat::Room(trimmed.to_owned()))
+    // GetToken accepts a quoted player name. Never reinterpret an incomplete
+    // whisper as a broadcast or silently shorten its recipient to one word.
+    let rest = rest.trim_start();
+    let (target, msg) = if let Some(mut rest) = rest.strip_prefix('"') {
+        let mut target = String::new();
+        loop {
+            let (part, tail) = rest.split_once('"')?;
+            target.push_str(part);
+            if let Some(after_quote) = tail.strip_prefix('"') {
+                target.push('"');
+                rest = after_quote;
+            } else {
+                break (target, tail.strip_prefix(char::is_whitespace)?);
+            }
+        }
+    } else {
+        let (target, msg) = rest.split_once(char::is_whitespace)?;
+        (target.to_owned(), msg)
+    };
+    let msg = msg.trim();
+    if target.trim().is_empty() || msg.is_empty() {
+        return None;
+    }
+    Some(ParsedChat::Whisper { target, text: msg.to_owned() })
 }
 
 /// Host abstraction for reading WON Internet state without live sockets or `unsafe`.
@@ -1934,7 +1952,11 @@ impl WonRootScreen {
                     if !p.is_local {
                         let command =
                             whisper_commands(&self.snapshot.texts.whisper_commands).next().unwrap_or_default();
-                        self.chat_input = format!("/{command} {} ", p.name);
+                        self.chat_input = if p.name.contains(char::is_whitespace) || p.name.contains('"') {
+                            format!("/{command} \"{}\" ", p.name.replace('"', "\"\""))
+                        } else {
+                            format!("/{command} {} ", p.name)
+                        };
                     }
                 }
                 Vec::new()

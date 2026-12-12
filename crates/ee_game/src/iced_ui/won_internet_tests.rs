@@ -565,6 +565,31 @@ fn game_list_filtering_and_join_gating() {
 }
 
 #[test]
+fn whisper_preserves_the_full_selected_name_and_rejects_incomplete_commands() {
+    let mut snapshot = sample_lobby_snapshot(false);
+    snapshot.players[1].name = r#"Jules "Le Grand""#.into();
+    snapshot.texts.whisper_commands = "dire, d".into();
+    let mut s = WonRootScreen::new(Assets::synthetic(), snapshot);
+    s.update(Message::SelectPlayer(1));
+    s.update(Message::PrepareWhisperSelected);
+    assert_eq!(s.chat_input(), r#"/dire "Jules ""Le Grand""" "#);
+    s.update(Message::ChatInputChanged(format!("{}hello", s.chat_input())));
+    assert_eq!(
+        s.update(Message::SendChat),
+        [WonInternetAction::SendWhisper { target: r#"Jules "Le Grand""#.into(), text: "hello".into() }]
+    );
+    for line in ["/d", "/dire name", r#"/D "Jules César"hi"#, r#"/d "Jules César hi"#, r#"/d "" hi"#] {
+        s.update(Message::ChatInputChanged(line.into()));
+        assert!(s.update(Message::SendChat).is_empty());
+        assert_eq!(s.chat_input(), line);
+    }
+    assert_eq!(
+        parse_chat_input(r#"/W "Jules César"   salut"#, ""),
+        Some(ParsedChat::Whisper { target: "Jules César".into(), text: "salut".into() })
+    );
+}
+
+#[test]
 fn multi_channel_chat_and_whisper_routing() {
     let whisper = english().whisper_commands;
     assert_eq!(whisper_commands(&whisper).collect::<Vec<_>>(), ["w", "whisper", "t", "tell"]);
