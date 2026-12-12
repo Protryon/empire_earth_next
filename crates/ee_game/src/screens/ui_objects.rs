@@ -106,31 +106,15 @@ pub(crate) fn live_manager() -> Option<ee_ui::managerobj::ManagerRef> {
     ee_ui::direct::manager(manager()?.cast())
 }
 
-/// The render loop holds the frame lock. Release the stack snapshot lock before
-/// calling into a form, since its copy handler may change the active screen.
+/// The render loop holds the frame lock. Release the stack lock before calling
+/// into a form, since its copy handler may change the active screen.
 pub(crate) fn copy_forms() {
+    ee_base::plat_ui::frame::take_redraw();
     #[cfg(not(test))]
-    if let Some(manager) = live_manager() {
-        ee_base::plat_ui::frame::take_redraw();
-        copy_visible(manager.stack_snapshot(), |form| {
-            super::list_kinds::form_member(form, super::world_form::Slot::CopyData);
-        });
+    for address in super::world_stack::visible_forms() {
+        let form = core::ptr::with_exposed_provenance_mut(address);
+        super::list_kinds::form_member(form, super::world_form::Slot::CopyData);
     }
-}
-
-fn copy_visible<T>(stack: impl IntoIterator<Item = (T, bool)>, mut copy: impl FnMut(T)) {
-    for (form, visible) in stack {
-        if visible {
-            copy(form);
-        }
-    }
-}
-
-#[test]
-fn frame_copy_skips_hidden_forms_and_preserves_bottom_to_top_order() {
-    let mut copied = Vec::new();
-    copy_visible([(4, true), (5, false), (6, true)], |form| copied.push(form));
-    assert_eq!(copied, [4, 6]);
 }
 
 /// The live UI object's record (`gUserInterface`).

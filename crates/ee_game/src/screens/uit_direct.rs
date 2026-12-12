@@ -30,7 +30,10 @@ fn form_by_id(id: u32) -> Cpp {
 
 /// `form->GetMouseLocation()` for the other direct modules.
 pub(crate) fn sh_form_mouse(form: Cpp) -> (f32, f32) {
-    direct::form_mouse_location(form).unwrap_or((0.0, 0.0))
+    super::world_form::get(form).map_or((0.0, 0.0), |world| {
+        let point = world.mouse_location();
+        (point.x, point.y)
+    })
 }
 
 // ---- the forms and managers
