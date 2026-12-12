@@ -130,7 +130,7 @@ pub(crate) unsafe fn drop_form(form: *mut c_void) {
 }
 
 /// Allocates an `EEUIFMainGame` (`new EEUIFMainGame(manager, *data)`).
-pub(crate) fn new_hud(_manager: usize, data: FormSpec) -> usize {
+pub(crate) fn new_hud(data: FormSpec) -> usize {
     debug_assert_eq!(data.form_id, crate::iced_ui::FORM_MAIN_GAME);
     // SAFETY: zeroed fields/objects match C++ value-initialization
     let form = Box::into_raw(Box::new(unsafe {
