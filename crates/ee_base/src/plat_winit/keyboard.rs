@@ -193,23 +193,22 @@ impl Keyboard {
     }
 }
 
-fn text_data(s: &str, selection: Option<(usize, usize)>) -> PlatTextData {
-    let mut text = [0; 64];
-    let n = s.floor_char_boundary(text.len() - 1);
-    text[..n].copy_from_slice(&s.as_bytes()[..n]);
+fn preedit_data(s: &str, selection: Option<(usize, usize)>) -> PlatTextData {
+    let (mut data, rest) = PlatTextData::take_prefix(s);
+    let n = s.len() - rest.len();
     // Winit and iced both address the preedit by UTF-8 byte offsets.
-    let (cursor, length) = selection.map_or((-1, 0), |(a, b)| {
+    (data.cursor, data.length) = selection.map_or((-1, 0), |(a, b)| {
         let first = s.floor_char_boundary(a.min(b).min(n));
         let last = s.floor_char_boundary(a.max(b).min(n));
         (first as i32, (last - first) as i32)
     });
-    PlatTextData { text, cursor, length }
+    data
 }
 
 fn preedit(text: &str, selection: Option<(usize, usize)>) -> PlatInputEvent {
     let mut event = PlatInputEvent::zeroed();
     event.event_type = PLAT_EVENT_TEXT_EDITING;
-    event.data.text = text_data(text, selection);
+    event.data.text = preedit_data(text, selection);
     event
 }
 
@@ -218,9 +217,7 @@ fn commit(out: &mut Vec<PlatInputEvent>, mut text: &str) {
     while !text.is_empty() {
         let mut event = PlatInputEvent::zeroed();
         event.event_type = PLAT_EVENT_TEXT;
-        let data = text_data(text, Some((0, 0)));
-        text = &text[text.floor_char_boundary(data.text.len() - 1)..];
-        event.data.text = data;
+        (event.data.text, text) = PlatTextData::take_prefix(text);
         out.push(event);
     }
 }
@@ -316,13 +313,13 @@ mod tests {
 
     #[test]
     fn preedit_offsets_are_bytes_and_text_never_ends_inside_a_character() {
-        let data = text_data("日本語", Some((6, 3)));
+        let data = preedit_data("日本語", Some((6, 3)));
         assert_eq!((data.cursor, data.length), (3, 3));
         let long = format!("{}語", "a".repeat(62));
-        let clipped = text_data(&long, Some((61, long.len())));
+        let clipped = preedit_data(&long, Some((61, long.len())));
         assert_eq!((clipped.cursor, clipped.length), (61, 1));
         assert_eq!(&clipped.text[62..], &[0, 0]);
-        assert_eq!(text_data("a", None).cursor, -1);
+        assert_eq!(preedit_data("a", None).cursor, -1);
         let mut keyboard = Keyboard::default();
         let commit = keyboard.event(&WindowEvent::Ime(Ime::Commit(long)));
         assert_eq!(commit.len(), 2);
