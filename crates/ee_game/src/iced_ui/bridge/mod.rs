@@ -69,7 +69,7 @@ pub(super) fn dispatch_actions(sender: (ScreenId, Cpp)) {
 #[cfg(not(test))]
 fn run_action(form: Cpp, action: ScreenAction) {
     match action {
-        ScreenAction::Menu(act) => menus::run_menu_action(form, act),
+        ScreenAction::Menu(act) => menus::run_menu_action(act),
         ScreenAction::Setup(act) => setup::run_setup_action(form, act),
         ScreenAction::InGame(act) => hud::run_in_game_action(form, act),
         ScreenAction::PostGame(act) => post_game::run_post_game_action(form, act),

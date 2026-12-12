@@ -93,7 +93,7 @@ pub(crate) fn read_opened(screen: ScreenId, form: Cpp) -> OpenedTexts {
             OpenedTexts::ScenarioEditor(Box::new(snap))
         }
         ScreenId::CustomCampaign => {
-            let snap = custom_campaign::Snapshot::read(&mut host);
+            let snap = read_custom_campaign();
             OpenedTexts::CustomCampaign(snap)
         }
         ScreenId::CampaignScenario => OpenedTexts::CampaignScenario(Box::new(read_campaign_scenario())),
@@ -202,8 +202,7 @@ pub(crate) fn poll_screen(screen: ScreenId, form: Cpp) {
             }
         });
     } else if screen == ScreenId::CustomCampaign {
-        let mut host = crate::screens::menus_ffi::Form(form, std::ptr::null_mut());
-        let snap = custom_campaign::Snapshot::read(&mut host);
+        let snap = read_custom_campaign();
         mailbox(|m| {
             if m.last_custom_campaign.as_ref() != Some(&snap) {
                 m.last_custom_campaign = Some(snap.clone());
@@ -332,13 +331,20 @@ pub(in crate::iced_ui) fn read_splash_snapshot() -> splash::Snapshot {
     super::super::with_nav_model(splash::FORM_SPLASH, splash::Snapshot::read).unwrap_or_default()
 }
 
+#[cfg(not(test))]
+fn read_custom_campaign() -> custom_campaign::Snapshot {
+    let mut snap = custom_campaign::Snapshot::localized(menu_string);
+    super::super::with_nav_model(super::super::FORM_CUSTOM_CAMPAIGN, |model| snap.read_model(model));
+    snap
+}
+
 /// The campaign scenario select screen's snapshot: the game's campaign and the screen's model (its scenario list and
 /// its map backdrop; the screen is model-backed, so its host has no form).
 #[cfg(not(test))]
 fn read_campaign_scenario() -> campaign_scenario::Snapshot {
-    let mut host = crate::screens::menus_ffi::Form(std::ptr::null_mut(), std::ptr::null_mut());
+    let mut host = crate::screens::menus_ffi::Form::model();
     let mut snap = campaign_scenario::Snapshot::read(&mut host);
-    snap.backdrop = super::super::with_nav_model(super::super::FORM_CAMPAIGN_SCENARIO, |m| m.backdrop()).flatten();
+    super::super::with_nav_model(super::super::FORM_CAMPAIGN_SCENARIO, |m| snap.read_model(m));
     snap
 }
 
@@ -362,7 +368,7 @@ pub(in crate::iced_ui) fn nav_opened(screen: ScreenId) {
         ScreenId::Campaign => run_nav_event(crate::screens::menus::EE_SCREENS_PC_OPEN),
         // its controls' triggers, the campaign list filled and its first line chosen (the dialog's model's)
         ScreenId::CustomCampaign => {
-            let mut host = crate::screens::menus_ffi::Form(std::ptr::null_mut(), std::ptr::null_mut());
+            let mut host = crate::screens::menus_ffi::Form::model();
             crate::screens::custom_campaign::dispatch(&mut host, crate::screens::custom_campaign::EE_SCREENS_CC_OPEN);
         }
         // its controls made from their rows the first time, then the open event the menus or the game set (from the
@@ -371,7 +377,7 @@ pub(in crate::iced_ui) fn nav_opened(screen: ScreenId) {
         // its lists' and difficulty box's events, the campaign's scenarios listed and the next one chosen, the
         // difficulty and the campaign's map (the screen's model's): the open event its openers set on form 33
         ScreenId::CampaignScenario => {
-            let mut host = crate::screens::menus_ffi::Form(std::ptr::null_mut(), std::ptr::null_mut());
+            let mut host = crate::screens::menus_ffi::Form::model();
             crate::screens::scenario_screens_ffi::dispatch(
                 &mut host,
                 crate::screens::scenario_screens::EE_SCREENS_CS_OPEN,
@@ -411,7 +417,7 @@ pub(in crate::iced_ui) fn nav_opened(screen: ScreenId) {
         // the map backdrop, the buttons that apply, then the sound, the briefing or the start (the screen's model's):
         // the intro form's open event (its factory's)
         ScreenId::ScenarioIntro => {
-            let mut host = crate::screens::menus_ffi::Form(std::ptr::null_mut(), std::ptr::null_mut());
+            let mut host = crate::screens::menus_ffi::Form::model();
             crate::screens::scenario_screens_ffi::dispatch(
                 &mut host,
                 crate::screens::scenario_screens::EE_SCREENS_SI_OPEN,
@@ -419,7 +425,7 @@ pub(in crate::iced_ui) fn nav_opened(screen: ScreenId) {
         }
         // the loading screen's open: its two lines, its humans' names and bars (the screen's model's)
         ScreenId::Splash => {
-            let mut host = crate::screens::menus_ffi::Form(std::ptr::null_mut(), std::ptr::null_mut());
+            let mut host = crate::screens::menus_ffi::Form::model();
             crate::screens::splash_ffi::dispatch(&mut host, crate::screens::splash::EE_SCREENS_SS_OPEN);
         }
         // the single player load screen's and the scenario load screen's opens (their fills posted)
@@ -451,29 +457,25 @@ pub(in crate::iced_ui) fn nav_opened(screen: ScreenId) {
 /// A load or save screen's event run now (no form: the event's form is the screen pushed last).
 #[cfg(not(test))]
 fn run_save_load_event(event: u32) {
-    let mut host = crate::screens::menus_ffi::Form(std::ptr::null_mut(), std::ptr::null_mut());
+    let mut host = crate::screens::menus_ffi::Form::model();
     crate::screens::save_load_ffi::dispatch(&mut host, event);
 }
 
 /// A menus' event run now (no form: the host reaches the manager without one).
 #[cfg(not(test))]
 fn run_nav_event(event: u32) {
-    let mut host = crate::screens::menus_ffi::Form(std::ptr::null_mut(), std::ptr::null_mut());
+    let mut host = crate::screens::menus_ffi::Form::model();
     crate::screens::menus::dispatch(&mut host, &crate::screens::menus_ffi::MENUS, event);
 }
 
-/// One front-end action on `form` (the UI's lock held; a null `form` for a model-backed screen: the host reaches the
-/// manager without one).
+/// Front-end actions belong to model screens and run under the UI lock.
 #[cfg(not(test))]
-pub(super) fn run_menu_action(form: Cpp, action: MenuAction) {
+pub(super) fn run_menu_action(action: MenuAction) {
     use super::super::{FORM_CAMPAIGN_SCENARIO, FORM_CUSTOM_CAMPAIGN};
     match action {
-        MenuAction::Event(event) => {
-            let mut host = crate::screens::menus_ffi::Form(form, std::ptr::null_mut());
-            crate::screens::menus::dispatch(&mut host, &crate::screens::menus_ffi::MENUS, event);
-        }
+        MenuAction::Event(event) => run_nav_event(event),
         MenuAction::MainGameEvent(event) => {
-            let mut host = crate::screens::menus_ffi::Form(form, std::ptr::null_mut());
+            let mut host = crate::screens::menus_ffi::Form::model();
             crate::screens::main_game_ffi::dispatch(&mut host, event);
         }
         MenuAction::SetEditText { control, text } => super::super::nav_set_edit_text(control, text.as_bytes()),
@@ -495,10 +497,7 @@ pub(super) fn run_menu_action(form: Cpp, action: MenuAction) {
                 }
             }
         }),
-        MenuAction::SaveLoadEvent(event) => {
-            let mut host = crate::screens::menus_ffi::Form(form, std::ptr::null_mut());
-            crate::screens::save_load_ffi::dispatch(&mut host, event);
-        }
+        MenuAction::SaveLoadEvent(event) => run_save_load_event(event),
         MenuAction::Press(control) => {
             // (a model-backed screen's button: the event its opener hung on it, else its form's)
             super::super::nav_press(control);
@@ -513,20 +512,20 @@ pub(super) fn run_menu_action(form: Cpp, action: MenuAction) {
             });
         }
         MenuAction::ScenarioIntroEvent(event) => {
-            let mut host = crate::screens::menus_ffi::Form(form, std::ptr::null_mut());
+            let mut host = crate::screens::menus_ffi::Form::model();
             crate::screens::scenario_screens_ffi::dispatch(&mut host, event);
         }
         // Selection changes return the model's trigger directly. Dispatch it before a following OK or Start,
         // outside the mailbox lock, without also queueing the same event on the UI manager.
         MenuAction::CustomCampaign(act) => {
             if let Some(event) = super::super::with_nav_model(FORM_CUSTOM_CAMPAIGN, |m| act.apply(m)).flatten() {
-                let mut host = crate::screens::menus_ffi::Form(form, std::ptr::null_mut());
+                let mut host = crate::screens::menus_ffi::Form::model();
                 crate::screens::custom_campaign::dispatch(&mut host, event);
             }
         }
         MenuAction::CampaignScenario(act) => {
             if let Some(event) = super::super::with_nav_model(FORM_CAMPAIGN_SCENARIO, |m| act.apply(m)).flatten() {
-                let mut host = crate::screens::menus_ffi::Form(form, std::ptr::null_mut());
+                let mut host = crate::screens::menus_ffi::Form::model();
                 crate::screens::scenario_screens_ffi::dispatch(&mut host, event);
             }
         }

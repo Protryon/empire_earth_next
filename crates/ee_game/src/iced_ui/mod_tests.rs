@@ -1076,28 +1076,6 @@ fn every_iced_screen_string_id_resolves_in_real_string_table() {
         }
     }
 
-    impl crate::screens::custom_campaign::CustomCampaignHost for RealStringHost {
-        fn set_trigger(&mut self, _form: u32, _control: u32, _trigger: u32, _event: u32) {}
-        fn set_open_event(&mut self, _form: u32, _event: u32) {}
-        fn set_close_event(&mut self, _form: u32, _event: u32) {}
-        fn call(&mut self, _op: u32, _a: u32, _b: u32, _c: u32) -> u32 {
-            0
-        }
-        fn text(&mut self, _which: u32, _arg: u32) -> Vec<u8> {
-            Vec::new()
-        }
-        fn put_text(&mut self, _which: u32, _arg: u32, _text: &[u8]) -> u32 {
-            0
-        }
-        fn string(&mut self, id: u32) -> Vec<u8> {
-            self.resolve(id).into_bytes()
-        }
-        fn string_checked(&mut self, id: u32) -> Option<Vec<u8>> {
-            let s = self.resolve(id);
-            (!s.is_empty()).then(|| s.into_bytes())
-        }
-    }
-
     impl crate::screens::diplomacy::DiplomacyHost for RealStringHost {
         fn call(&mut self, _op: u32, _a: u32, _b: u32, _c: u32, _d: u32) -> u32 {
             0
@@ -1317,7 +1295,7 @@ fn every_iced_screen_string_id_resolves_in_real_string_table() {
     let _ = campaign::Texts::read(&mut host, &Default::default());
     let _ = campaign_scenario::Snapshot::read(&mut host);
     let _ = scenario_intro::Snapshot::read(&mut host);
-    let _ = custom_campaign::Snapshot::read(&mut host);
+    let _ = custom_campaign::Snapshot::localized(|id| host.resolve(id));
 
     // 13-16. In-game Chat Input, Chat Log, Diplomacy, Pause Menu
     let _ = chat_input::Snapshot::read(&mut host);
