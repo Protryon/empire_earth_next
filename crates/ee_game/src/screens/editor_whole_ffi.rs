@@ -120,15 +120,6 @@ pub fn ee_screens_sew_area_corner(action: &SewActionRef, x: i32, y: i32) {
     action.with(|a| a.area_corner(&mut Host, x, y));
 }
 
-/// The trigger area's rectangle -> out[0..4] = left, top, right, bottom.
-///
-/// # Safety
-/// `out` points at four integers.
-pub unsafe fn ee_screens_sew_area(action: &SewActionRef, out: *mut i32) {
-    let r = action.with_ref(|a| a.area()).unwrap_or([0; 4]);
-    unsafe { core::slice::from_raw_parts_mut(out, 4).copy_from_slice(&r) };
-}
-
 /// `EESEAPlaceWall::Place`: a wall line queued and the action posted.
 pub fn ee_screens_sew_wall(action: &SewActionRef, x0: f32, y0: f32, x1: f32, y1: f32, player: i32, technology: i32) {
     let wall = SewWall { start: (x0, y0), end: (x1, y1), player, technology };

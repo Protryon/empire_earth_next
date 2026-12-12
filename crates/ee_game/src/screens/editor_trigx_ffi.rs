@@ -501,11 +501,6 @@ fn statement(op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [f32; 4]) -> i32 
                 );
                 0
             }
-            // the counted objects' releases (a path, an event, a paint action, a lasso: UReferenceCounter's, Rust's)
-            EE_SCREENS_SEARX_PAINT_RELEASE => {
-                crate::screens::obj_direct::ref_release(p[0]);
-                0
-            }
             _ => {
                 if let Some(r) = scenario(op, p, i, f) {
                     return r;
@@ -560,8 +555,8 @@ pub(crate) fn sets(op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [f32; 4]) -
 }
 
 /// The area screen's host.
-pub(crate) fn sear(op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [f32; 4]) -> Option<i32> {
-    trgx::sear(&mut live(), op, p, i, f)
+pub(crate) fn sear(op: u32, i: &mut [i32; 4], f: &mut [f32; 4]) -> Option<i32> {
+    trgx::sear(&mut live(), op, i, f)
 }
 
 // ---- the C ABI (the C++ that still calls these by name forwards here)

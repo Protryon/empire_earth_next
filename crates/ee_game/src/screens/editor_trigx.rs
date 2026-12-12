@@ -241,13 +241,9 @@ pub const EE_SCREENS_SEARX_Y: u32 = 537;
 pub const EE_SCREENS_SEARX_LBUTTON_DOWN: u32 = 520;
 pub const EE_SCREENS_SEARX_LBUTTON_PRESSED: u32 = 521;
 pub const EE_SCREENS_SEARX_LBUTTON_UNPRESSED: u32 = 522;
-/// `new EESEARust(kSEAPaintArea, NULL, i0, i1)` (made); `gMouse->SetBounds(the view)`, the edge scroll's edges
-/// the view less one; the bounds and edges of the window; the action p0's area (into i); its `Dereference()`.
-pub const EE_SCREENS_SEARX_NEW_PAINT: u32 = 523;
+/// Mouse and edge-scroll bounds for a map drag.
 pub const EE_SCREENS_SEARX_BOUNDS_VIEW: u32 = 524;
 pub const EE_SCREENS_SEARX_BOUNDS_WINDOW: u32 = 526;
-pub const EE_SCREENS_SEARX_PAINT_AREA: u32 = 528;
-pub const EE_SCREENS_SEARX_PAINT_RELEASE: u32 = 529;
 /// The view rectangle's sides (`gViewport.GetViewRectangle()`'s left, top, right, bottom) and the game window's
 /// width and height (as floats) into f0; the edge scroll's edges `= GERectangle(f0, f1, f2, f3)` (round 6: the
 /// edges' arithmetic, the view or the window less one, is Rust's).
@@ -1153,7 +1149,7 @@ fn sets_view(x: &mut Trgx, editor: usize, enter: bool) {
 // ------------------------------------------------------------------------------------------ the area screen's host
 
 /// The area screen's host op composed (`ee_screenscpp_sear`), or `None` for the C++ host's.
-pub fn sear(x: &mut Trgx, op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [f32; 4]) -> Option<i32> {
+pub fn sear(x: &mut Trgx, op: u32, i: &mut [i32; 4], f: &mut [f32; 4]) -> Option<i32> {
     Some(match op {
         EE_SCREENS_SEAR_OP_LIST => {
             entry_list(x, EE_SCENARIO_LIST_AREAS, i[0], i[1]);
@@ -1237,9 +1233,6 @@ pub fn sear(x: &mut Trgx, op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [f32
             down as i32 | (pressed as i32) << 1 | (unpressed as i32) << 2
         }
         EE_SCREENS_SEAR_OP_PAINT_BEGIN => {
-            let action = find(x, EE_SCREENS_SEARX_NEW_PAINT, 0, 0, [i[0], i[1], 0, 0]);
-            // SAFETY: p0 is the out word (the op's contract)
-            unsafe { *(p[0] as *mut usize) = action };
             st(x, EE_SCREENS_SEARX_BOUNDS_VIEW, [0; 3], [0; 4]);
             // the edge scroll's edges: the view less one
             let view = [
@@ -1257,10 +1250,6 @@ pub fn sear(x: &mut Trgx, op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [f32
             let right = fl(x, EE_SCREENS_SEARX_WINDOW_WIDTH) - 1.0;
             let bottom = fl(x, EE_SCREENS_SEARX_WINDOW_HEIGHT) - 1.0;
             stf(x, EE_SCREENS_SEARX_SET_EDGES, [0; 3], [0; 4], [0.0, 0.0, right, bottom]);
-            let mut a = [0; 4];
-            x(EE_SCREENS_SEARX_PAINT_AREA, [p[0], 0, 0], &mut a, &mut [0.0; 4]);
-            *f = [a[0] as f32, a[1] as f32, a[2] as f32, a[3] as f32];
-            st(x, EE_SCREENS_SEARX_PAINT_RELEASE, [p[0], 0, 0], [0; 4]);
             0
         }
         _ => return None,

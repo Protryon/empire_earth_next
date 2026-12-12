@@ -9,16 +9,8 @@ struct Host;
 
 impl SeplHost for Host {
     fn op(&mut self, op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [f32; 4]) -> i32 {
-        if op == crate::screens::editor_area::EE_SCREENS_SEAR_OP_PAINT_RELEASE {
-            // the paint action's release (UReferenceCounter's: Rust's)
-            crate::screens::obj_direct::ref_release(p[0]);
-            0
-        } else {
-            if let Some(r) = crate::screens::editor_trigx_ffi::sear(op, p, i, f) {
-                return r;
-            }
-            crate::screens::editor_hosts::searx(op, p, i, f)
-        }
+        crate::screens::editor_trigx_ffi::sear(op, i, f)
+            .unwrap_or_else(|| crate::screens::editor_hosts::searx(op, p, i, f))
     }
 }
 
@@ -35,7 +27,7 @@ pub unsafe fn ee_screens_sear_new(form: *mut c_void, index: *mut u32) -> *mut Ee
     Box::into_raw(Box::new(EeScreensSeArea(s)))
 }
 
-/// The destructor: a paint action released, the object freed.
+/// Release the area screen.
 ///
 /// # Safety
 /// `screen` comes from `ee_screens_sear_new` (or is NULL) and is not used again.
@@ -43,8 +35,7 @@ pub unsafe fn ee_screens_sear_free(screen: *mut EeScreensSeArea) {
     if screen.is_null() {
         return;
     }
-    let b = unsafe { Box::from_raw(screen) };
-    b.0.destroy(&mut Host);
+    drop(unsafe { Box::from_raw(screen) });
 }
 
 /// The slot `what` (`EE_SCREENS_SEAR_SORT` ...) with the sub-screen's selection `sel` and the argument `a`.

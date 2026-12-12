@@ -28,7 +28,6 @@ use crate::screens::game_cpp::{Cpp as _, Ffi};
 /// cbindgen:ignore
 mod sys {
 
-    pub(crate) use crate::gamecpp::editor_actions_host::sea_new as ee_screenscpp_sea_new;
     pub(crate) use crate::gamecpp::editor_actions_host::see_wrap as ee_screenscpp_see_wrap;
 }
 
@@ -162,15 +161,9 @@ pub(crate) fn setrx(op: u32, p: [usize; 3], _i: &mut [i32; 4], _f: &mut [f32; 4]
 
 /// The area screen's statements (`EE_SCREENS_SEAR_OP_*` from 600, `EE_SCREENS_SEARX_*` from 500).
 pub(crate) fn searx(op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [f32; 4]) -> i32 {
-    use crate::screens::editor_form_ffi::update_brush;
-    // SAFETY: the statement's contract: a live paint action
+    // SAFETY: tile queries and edge scrolling use the live editor and world.
     unsafe {
         match op {
-            EE_SCREENS_SEAR_OP_HIGHLIGHT => update_brush(|brush| brush.shown = i[0] != 0),
-            EE_SCREENS_SEAR_OP_PAINT_AREA => {
-                // (`GERectangle(left, top, right, bottom)`)
-                update_brush(|brush| brush.rect = *f);
-            }
             EE_SCREENS_SEAR_OP_IN_VIEW => {
                 let (x, y) = if i[0] != 0 { (Ffi.mouse_x(), Ffi.mouse_y()) } else { (f[0], f[1]) };
                 return Ffi.view_contains(x, y) as i32;
@@ -227,12 +220,6 @@ pub(crate) fn searx(op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [f32; 4]) 
             EE_SCREENS_SEARX_LBUTTON_DOWN => return Ffi.mouse_left_down() as i32,
             EE_SCREENS_SEARX_LBUTTON_PRESSED => return Ffi.mouse_left_just_pressed() as i32,
             EE_SCREENS_SEARX_LBUTTON_UNPRESSED => return Ffi.mouse_left_just_unpressed() as i32,
-            EE_SCREENS_SEARX_NEW_PAINT => {
-                use crate::screens::editor_whole::EE_SCREENS_SEW_PAINT_AREA;
-                let args = [i[0], i[1], 0, 0];
-                let a = sys::ee_screenscpp_sea_new(EE_SCREENS_SEW_PAINT_AREA, core::ptr::null_mut(), args.as_ptr());
-                found(p[2], a as usize);
-            }
             EE_SCREENS_SEARX_BOUNDS_VIEW => {
                 Ffi.mouse_set_bounds(Ffi.view_left(), Ffi.view_top(), Ffi.view_right(), Ffi.view_bottom());
             }
@@ -246,18 +233,6 @@ pub(crate) fn searx(op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [f32; 4]) 
             }
             EE_SCREENS_SEARX_WINDOW_WIDTH => f[0] = window_size(false),
             EE_SCREENS_SEARX_WINDOW_HEIGHT => f[0] = window_size(true),
-            EE_SCREENS_SEAR_OP_PAINT_CORNER => {
-                if let Some(a) = (*crate::screens::actions::ga_fields(p[0])).mAction.clone() {
-                    crate::screens::editor_whole_ffi::ee_screens_sew_area_corner(&a, i[0], i[1]);
-                }
-            }
-            EE_SCREENS_SEARX_PAINT_AREA => {
-                // (left, top, right, bottom)
-                if let Some(a) = (*crate::screens::actions::ga_fields(p[0])).mAction.clone() {
-                    crate::screens::editor_whole_ffi::ee_screens_sew_area(&a, i.as_mut_ptr());
-                }
-            }
-            EE_SCREENS_SEAR_OP_PAINT_RELEASE | EE_SCREENS_SEARX_PAINT_RELEASE => Ffi.action_dereference(p[0]),
             EE_SCREENS_SEARX_SET_EDGES => {
                 let scroll = calls::sefm_get(editor(), EE_SCREENS_SEFM_EDGE_SCROLL) as *mut ScrollAction;
                 (*scroll).edges = GeRectangle { left: f[0], top: f[1], right: f[2], bottom: f[3] };

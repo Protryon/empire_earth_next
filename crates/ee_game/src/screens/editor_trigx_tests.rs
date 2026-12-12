@@ -124,9 +124,6 @@ impl Fake {
         if op == EE_SCREENS_SEARX_RECT + 2 {
             f[0] = 7.5;
         }
-        if op == EE_SCREENS_SEARX_PAINT_AREA {
-            *i = [1, 2, 3, 4];
-        }
         answer.unwrap_or(0)
     }
 
@@ -724,7 +721,7 @@ fn the_area_loads_into_the_screen() {
     let mut f = [0.0f32; 4];
     let (r, fake) =
         with(&[(EE_SCREENS_SEARX_ANCHOR_X, 5), (EE_SCREENS_SEARX_HAS, 3), (EE_SCREENS_SEARX_SELECT_MODE, 1)], |x| {
-            sear(x, EE_SCREENS_SEAR_OP_LOAD, [9, 0, 0], &mut i, &mut f)
+            sear(x, EE_SCREENS_SEAR_OP_LOAD, &mut i, &mut f)
         });
     assert_eq!(r, Some(1));
     assert_eq!(f, [0.0, 0.0, 7.5, 0.0]);
@@ -732,15 +729,14 @@ fn the_area_loads_into_the_screen() {
     let ops = fake.ops();
     assert_eq!(ops[..3], [EE_SCREENS_SEARX_AREA, EE_SCREENS_SEETX_TRIGGER_CALL, EE_SCREENS_SEARX_NAME]);
     assert_eq!(*ops.last().unwrap(), EE_SCREENS_SEARX_SELECT_MODE);
-    let (r, fake) = with(&[(EE_SCREENS_SEARX_AREA, 0)], |x| {
-        sear(x, EE_SCREENS_SEAR_OP_LOAD, [9, 0, 0], &mut [2, 0, 0, 0], &mut [0.0; 4])
-    });
+    let (r, fake) =
+        with(&[(EE_SCREENS_SEARX_AREA, 0)], |x| sear(x, EE_SCREENS_SEAR_OP_LOAD, &mut [2, 0, 0, 0], &mut [0.0; 4]));
     assert_eq!((r, fake.ops()), (Some(0), vec![EE_SCREENS_SEARX_AREA]));
 }
 
 #[test]
 fn the_area_stores_the_mode_even_without_a_combo() {
-    let (_, fake) = with(&[], |x| sear(x, EE_SCREENS_SEAR_OP_STORE, [0; 3], &mut [2, 1, 0, 0], &mut [0.0; 4]));
+    let (_, fake) = with(&[], |x| sear(x, EE_SCREENS_SEAR_OP_STORE, &mut [2, 1, 0, 0], &mut [0.0; 4]));
     let mode = fake.of(EE_SCREENS_SEARX_SET_SELECT_MODE);
     assert_eq!(mode[0].i[0], 1);
 }
@@ -749,7 +745,7 @@ fn the_area_stores_the_mode_even_without_a_combo() {
 fn the_pick_and_the_ground_reset_their_coordinates() {
     let mut i = [1, 0, 0, 0];
     let (r, fake) = with(&[(EE_SCREENS_SEARX_PICK, 1), (EE_SCREENS_SEARX_X, 4), (EE_SCREENS_SEARX_Y, 6)], |x| {
-        sear(x, EE_SCREENS_SEAR_OP_PICK, [0; 3], &mut i, &mut [0.0; 4])
+        sear(x, EE_SCREENS_SEAR_OP_PICK, &mut i, &mut [0.0; 4])
     });
     assert_eq!((r, i[1], i[2]), (Some(1), 4, 6));
     assert_eq!(
@@ -762,19 +758,18 @@ fn the_pick_and_the_ground_reset_their_coordinates() {
             EE_SCREENS_SEARX_Y
         ]
     );
-    let (_, fake) = with(&[], |x| sear(x, EE_SCREENS_SEAR_OP_GROUND, [0; 3], &mut [0; 4], &mut [0.0; 4]));
+    let (_, fake) = with(&[], |x| sear(x, EE_SCREENS_SEAR_OP_GROUND, &mut [0; 4], &mut [0.0; 4]));
     assert_eq!(fake.of(EE_SCREENS_SEARX_SOLVE)[0].p0, handle(EE_SCREENS_SEARX_TILE_AT));
     let (r, _) = with(&[(EE_SCREENS_SEARX_LBUTTON_DOWN, 1), (EE_SCREENS_SEARX_LBUTTON_UNPRESSED, 1)], |x| {
-        sear(x, EE_SCREENS_SEAR_OP_LBUTTON, [0; 3], &mut [0; 4], &mut [0.0; 4])
+        sear(x, EE_SCREENS_SEAR_OP_LBUTTON, &mut [0; 4], &mut [0.0; 4])
     });
     assert_eq!(r, Some(5));
 }
 
 #[test]
-fn the_paint_ends_with_its_area() {
+fn ending_the_drag_restores_the_window_bounds() {
     let mut f = [0.0f32; 4];
-    let (_, fake) = with(&[], |x| sear(x, EE_SCREENS_SEAR_OP_PAINT_END, [3, 0, 0], &mut [0; 4], &mut f));
-    assert_eq!(f, [1.0, 2.0, 3.0, 4.0]);
+    let (_, fake) = with(&[], |x| sear(x, EE_SCREENS_SEAR_OP_PAINT_END, &mut [0; 4], &mut f));
     assert_eq!(
         fake.ops(),
         [
@@ -782,8 +777,6 @@ fn the_paint_ends_with_its_area() {
             EE_SCREENS_SEARX_WINDOW_WIDTH,
             EE_SCREENS_SEARX_WINDOW_HEIGHT,
             EE_SCREENS_SEARX_SET_EDGES,
-            EE_SCREENS_SEARX_PAINT_AREA,
-            EE_SCREENS_SEARX_PAINT_RELEASE
         ]
     );
     // the window less one
@@ -792,11 +785,7 @@ fn the_paint_ends_with_its_area() {
 
 #[test]
 fn the_paint_begins_with_the_view_less_one() {
-    let mut out = 0usize;
-    let (_, fake) = with(&[], |x| {
-        let p = [&mut out as *mut usize as usize, 0, 0];
-        sear(x, EE_SCREENS_SEAR_OP_PAINT_BEGIN, p, &mut [4, 5, 0, 0], &mut [0.0; 4])
-    });
+    let (_, fake) = with(&[], |x| sear(x, EE_SCREENS_SEAR_OP_PAINT_BEGIN, &mut [0; 4], &mut [0.0; 4]));
     assert_eq!(fake.of(EE_SCREENS_SEARX_SET_EDGES)[0].f, [10.0, 20.0, 1033.0, 466.0]);
-    assert_eq!(fake.ops()[1], EE_SCREENS_SEARX_BOUNDS_VIEW);
+    assert_eq!(fake.ops()[0], EE_SCREENS_SEARX_BOUNDS_VIEW);
 }
