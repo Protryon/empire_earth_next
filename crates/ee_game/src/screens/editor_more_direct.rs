@@ -11,8 +11,6 @@ use ee_base::time::EeTimePoll;
 use ee_base::ustring::EeUWideStringObj;
 use ee_ui::direct::{self, Cpp};
 
-use ee_ui::listobj::EeUiListSlot;
-
 use crate::screens::mouse_modes::{EeScreensBuildGateFields, EeScreensBuildWallFields, EeScreensSeUnitParts};
 
 /// cbindgen:ignore
@@ -54,10 +52,6 @@ unsafe fn wide(bytes: usize, length: i32) -> EeUWideStringObj {
     EeUWideStringObj::from_bytes(unsafe { core::slice::from_raw_parts(bytes as *const u8, length.max(0) as usize) })
 }
 
-fn list(control: Cpp) -> Option<ee_ui::listobj::ListRef> {
-    direct::list(control)
-}
-
 /// The effect and condition screens' shared ops (were `SeetOp` cases: p0 the controls, p1 the entry or a handle, p2 a
 /// buffer; i0 the control array, i1 its index, i2 and i3 the arguments); None for the C++ host's.
 pub(crate) fn seet(condition: bool, op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [f32; 4]) -> Option<i32> {
@@ -74,37 +68,6 @@ pub(crate) fn seet(condition: bool, op: u32, p: [usize; 3], i: &mut [i32; 4], f:
             let mut r = [f[3], f[0], f[2], f[1]];
             // SAFETY: the live control (its record first)
             unsafe { ee_ui::controlobj::ee_ui_control_set_rectangle(direct::fields(c), c, r.as_mut_ptr()) };
-        }
-        EE_SCREENS_SEET_OP_LIST_INSERT => {
-            if let Some(l) = list(at(EE_SCREENS_SEET_A_LIST, k)) {
-                // SAFETY: p2 the line's i2 bytes; the live list
-                unsafe {
-                    let mut line = wide(p[2], i[2]);
-                    ee_ui::listobj::ee_ui_list_insert(
-                        &l,
-                        core::ptr::from_ref(&line).cast(),
-                        i[3] as u32 as u32,
-                        core::ptr::null_mut(),
-                        None,
-                    );
-                    line.free();
-                }
-            }
-        }
-        EE_SCREENS_SEET_OP_LIST_DELETE => {
-            if let Some(l) = list(at(EE_SCREENS_SEET_A_LIST, k)) {
-                // SAFETY: the live list
-                unsafe {
-                    ee_ui::listobj::ee_ui_list_virtual(
-                        &l,
-                        EeUiListSlot::DeleteLine,
-                        i[2] as u32 as u32 as isize,
-                        0,
-                        0,
-                        core::ptr::null_mut(),
-                    )
-                };
-            }
         }
         EE_SCREENS_SEET_OP_GRAPHIC_COUNT => {
             return Some(ee_render::gfx::geffect_table::ee_gfx_geffect_count() as i32);
@@ -319,7 +282,6 @@ pub(crate) fn sepx(op: u32, p: [usize; 3], i: &mut [i32; 4]) -> Option<i32> {
                 let msg = if op == EE_SCREENS_SEPX_POST_406 { 0x406 } else { 0x407 };
                 crate::screens::editor_selt_direct::post_editor(msg, i[0] as isize as usize, epoch);
             }
-            EE_SCREENS_SEPX_COLOR_LIST => crate::screens::editor_seunx::set_control_color(p[2] as Cpp, i[0] as u32),
             EE_SCREENS_SEPX_CIV_NAME_ID => {
                 let c = ee_sim::tech::civ::ee_tech_civ_civilization(i[0] as u32).expect("a premade civilization");
                 return Some(c.mNameID as i32);

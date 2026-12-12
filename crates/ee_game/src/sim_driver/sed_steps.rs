@@ -791,14 +791,12 @@ pub fn step(w: &[String]) -> Step {
             crate::screens::editor_tabsx::select_effect_choice(x::editor(), (0, l(2) as usize));
         }),
         "ctl" if w.len() > 2 && (w[2] == "list" || w[2] == "combo") => Box::new(|_: &mut Vec<String>| {
-            // ctl e list|combo INDEX LINE: an effect list box's line clicked (its selection, then its button-up
-            // event) or a combo box's line picked (its selection, then its selection-changed event)
+            #[cfg(not(test))]
             if w[2] == "list" {
-                let list = x::effect_controls().lists[l(3) as usize];
-                h(O::ListChangeSelection, list, &[l(4) as u32 as i64, 0, 0]);
-                fire(list, x::TRIGGER_BUTTON_UP);
+                crate::screens::editor_form_ffi::update_model(x::editor(), |model| {
+                    model.trigger_draft.military.move_line(l(3) as usize, l(4) as usize)
+                });
             } else {
-                #[cfg(not(test))]
                 crate::screens::editor_tabsx::select_effect_choice(x::editor(), (l(3) as usize, l(4) as usize));
             }
         }),

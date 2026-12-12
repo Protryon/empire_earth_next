@@ -408,8 +408,8 @@ mod tests {
                     }
                     s.len() as i32
                 }
-                EE_SCREENS_SEET_OP_APPEND | EE_SCREENS_SEET_OP_SET_EFFECT_TEXT => {
-                    let n = if op == EE_SCREENS_SEET_OP_APPEND { i[2] } else { i[3] };
+                EE_SCREENS_SEET_OP_SET_EFFECT_TEXT => {
+                    let n = i[3];
                     // SAFETY: p2 holds n bytes
                     let b = unsafe { core::slice::from_raw_parts(p[2] as *const u8, n as usize) };
                     self.texts.push(b.to_vec());
@@ -422,7 +422,7 @@ mod tests {
 
     fn run(ty: u32, slot: u32, fields: &mut EeScenarioConditionFields, types: &ConditionTypes) -> Rec {
         let mut h = Rec::default();
-        let mut c = Cx { model: types.model.clone(), h: &mut h, controls: 1, effect: 2, fields, me: 0 };
+        let mut c = Cx { model: types.model.clone(), h: &mut h, controls: 1, effect: 2, fields };
         types.call(&mut c, ty, slot);
         h
     }

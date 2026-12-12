@@ -633,7 +633,7 @@ pub fn see(x: &mut Sefmx, y: &mut Sefmx, op: u32, p: [usize; 3], i: &[i32; 4], f
     use crate::screens::editor_calls::*;
     use crate::screens::editor_events::*;
     use crate::screens::editor_form::*;
-    let (c, q) = (p[0], p[1]);
+    let c = p[0];
     let ii = *i;
     let none = [0.0f32; 4];
     Some({
@@ -663,10 +663,6 @@ pub fn see(x: &mut Sefmx, y: &mut Sefmx, op: u32, p: [usize; 3], i: &[i32; 4], f
                 let action = mk(y, EE_SCREENS_SEEX_NEW_QUICK_SAVE, [c, 0, 0], [0; 4], none);
                 on(x, EE_SCREENS_SEFMX_POST_ACTION, action, 0);
                 on(x, EE_SCREENS_SEFMX_DEREF_ACTION, action, 0);
-                0
-            }
-            EE_SCREENS_SEE_OP_CAMG_ADD | EE_SCREENS_SEE_OP_CAMG_REMOVE => {
-                move_military_object(c, q, op == EE_SCREENS_SEE_OP_CAMG_ADD, ii[0] as u32);
                 0
             }
             _ => return None,

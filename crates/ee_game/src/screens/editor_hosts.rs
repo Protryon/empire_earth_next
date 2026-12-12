@@ -24,10 +24,7 @@ use crate::screens::editor_trigx::*;
 use crate::screens::game_cpp::{Cpp as _, Ffi};
 
 /// cbindgen:ignore
-mod sys {
-
-    pub(crate) use crate::gamecpp::editor_actions_host::see_wrap as ee_screenscpp_see_wrap;
-}
+mod sys {}
 
 /// Text-alignment notes for EE-SIM editor labels (was EEGraphics.cpp's `gSeetAlignments`, read by `sed_host.rs`).
 static SEET_ALIGNMENTS: std::sync::Mutex<Option<std::collections::HashMap<usize, u32>>> = std::sync::Mutex::new(None);
@@ -129,11 +126,6 @@ fn tab(group: i32) -> usize {
 /// The editor's trigger tab (`GetTriggerTab`).
 fn trigger_tab() -> usize {
     tab(EE_SCREENS_SE_EDITOR_TAB_TRIGGERS)
-}
-
-/// `new EESEERust(event)` of a Rust event.
-fn see_wrap(event: Option<crate::screens::editor_whole_ffi::SeeEventRef>) -> usize {
-    sys::ee_screenscpp_see_wrap(event) as usize
 }
 
 // ---------------------------------------------------------------------------------------- the trigger screen
@@ -352,15 +344,6 @@ pub(crate) fn seetx(op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [f32; 4]) 
             EE_SCREENS_SEETX_EV_SCREEN => {
                 found(p[2], Ffi.screen_event_new(i[0] as u32));
             }
-            EE_SCREENS_SEETX_EV_OBJECTS => {
-                let e = crate::screens::editor_whole_ffi::ee_screens_see_new_objects(
-                    i[0] as u32,
-                    p[1] as *mut c_void,
-                    p[0] as *mut c_void,
-                    core::ptr::null_mut(),
-                );
-                found(p[2], see_wrap(e));
-            }
             EE_SCREENS_SEETX_TRIGGER_CALL => {
                 calls::sets_call(trigger_tab(), i[0] as u32, 0);
             }
@@ -384,39 +367,20 @@ pub(crate) fn seetx(op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [f32; 4]) 
     0
 }
 
-/// The trigger tab family's statements on a label, a check box, a radio button, a text or a list p0 (were
-/// `ee_screenscpp_seetx` cases): None for the C++ host's.
+/// Trigger tab label alignment and object type queries.
 fn seetx_set(op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [f32; 4]) -> Option<i32> {
     let c = p[0] as Cpp;
-    // SAFETY: (every arm) the statement's contract: live controls and texts, p2 an out word, p1 a text of i0 bytes
-    unsafe {
-        match op {
-            EE_SCREENS_SEETX_ALIGN => {
-                direct::label_call(c, ee_ui::labelobj::EeUiLabelCall::SetAlignment, i[0] as u32 as isize, 0);
-            }
-            EE_SCREENS_SEETX_CLASS_COUNT => {
-                let t = ee_sim::world::view::WorldRead::begin();
-                return Some(ee_sim::world::view::ClassView::count(&t) as u32 as i32);
-            }
-            EE_SCREENS_SEETX_YELLOW => {
-                let target = if i[0] as u32 == EE_SCREENS_SEET_A_LIST { c } else { direct::button_text_label(c) };
-                crate::screens::editor_seunx::set_control_color(
-                    target,
-                    crate::screens::editor_players::EE_SCREENS_SEPL_FG,
-                );
-            }
-            EE_SCREENS_SEETX_LIST_BG_OPACITY => direct::control_set_bg(c, false, [f[0], 0.0, 0.0, 0.0]),
-            EE_SCREENS_SEETX_LIST_SCROLL_OPACITY => {
-                if let Some(l) = direct::list(c) {
-                    let mut v = [f[0], 0.0, 0.0, 0.0];
-                    let call = ee_ui::listobj::EeUiListCall::SetScrollBarBgOpacity;
-                    ee_ui::listobj::ee_ui_list_call(&l, call, 0, 0, v.as_mut_ptr());
-                }
-            }
-            _ => {
-                return crate::screens::editor_sorted::seetx(op, i)
-                    .or_else(|| crate::screens::editor_more_direct::seetx(op, p, i, f))
-            }
+    match op {
+        EE_SCREENS_SEETX_ALIGN => {
+            direct::label_call(c, ee_ui::labelobj::EeUiLabelCall::SetAlignment, i[0] as u32 as isize, 0);
+        }
+        EE_SCREENS_SEETX_CLASS_COUNT => {
+            let t = ee_sim::world::view::WorldRead::begin();
+            return Some(ee_sim::world::view::ClassView::count(&t) as u32 as i32);
+        }
+        _ => {
+            return crate::screens::editor_sorted::seetx(op, i)
+                .or_else(|| crate::screens::editor_more_direct::seetx(op, p, i, f))
         }
     }
     Some(0)

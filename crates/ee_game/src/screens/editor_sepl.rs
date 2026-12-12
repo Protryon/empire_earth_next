@@ -201,21 +201,18 @@ pub fn compose(x: &mut Sepx, op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [
 /// `SeplFont(i0)->GetHeight()`.
 pub const EE_SCREENS_SEPX_FONT_HEIGHT: u32 = 120;
 /// The controls by kind (their handle answered), each with the record's font, text, numbers and the rectangle f:
-/// a label, combo boxes and the effect list.
+/// A label or combo box.
 pub const EE_SCREENS_SEPX_MAKE_LABEL: u32 = 121;
 pub const EE_SCREENS_SEPX_MAKE_COMBO: u32 = 123;
 pub const EE_SCREENS_SEPX_MAKE_SCENARIO_COMBO: u32 = 140;
-pub const EE_SCREENS_SEPX_MAKE_LIST_EFFECT: u32 = 145;
 /// Text colors, alignment, background opacity, selection and registration.
 pub const EE_SCREENS_SEPX_ALIGN: u32 = 150;
 pub const EE_SCREENS_SEPX_BG: u32 = 151;
 pub const EE_SCREENS_SEPX_COLOR_LABEL: u32 = 153;
 pub const EE_SCREENS_SEPX_COLOR_COMBO: u32 = 155;
-pub const EE_SCREENS_SEPX_COLOR_LIST: u32 = 156;
 pub const EE_SCREENS_SEPX_COMBO_TEXT_BG: u32 = 162;
 pub const EE_SCREENS_SEPX_COMBO_SELECT: u32 = 164;
 pub const EE_SCREENS_SEPX_COMBO_ALWAYS_DIRTY: u32 = 165;
-pub const EE_SCREENS_SEPX_LIST_SCROLL_BG: u32 = 169;
 pub const EE_SCREENS_SEPX_ADD_CONTROL: u32 = 173;
 
 /// `SeplMake`: the record p1's control made on the form p2 and written to the out pointer p0 (0 for an unknown
@@ -226,7 +223,6 @@ pub const EE_SCREENS_SEPX_ADD_CONTROL: u32 = 173;
 /// p1 points to a live record, p0 to the out pointer.
 unsafe fn make(x: &mut Sepx, p: [usize; 3]) -> i32 {
     use crate::screens::editor_area::EE_SCREENS_SEPL_FG_RED;
-    use crate::screens::editor_controls::EE_SCREENS_SEPL_LIST_EFFECT;
     use crate::screens::editor_map::EE_SCREENS_SEPL_FG_WHITE;
     use crate::screens::editor_object::EE_SCREENS_SEPL_COMBO_SCENARIO;
     use crate::screens::shells::*;
@@ -305,22 +301,6 @@ unsafe fn make(x: &mut Sepx, p: [usize; 3]) -> i32 {
             }
             if c.bg >= 0.0 {
                 set(x, h, EE_SCREENS_SEPX_BG, [0; 4], c.bg);
-            }
-            h
-        }
-        EE_SCREENS_SEPL_UNIT_LIST => {
-            if c.extra[0] != EE_SCREENS_SEPL_LIST_EFFECT {
-                return 0;
-            }
-            let h = made(x, EE_SCREENS_SEPX_MAKE_LIST_EFFECT, rect, [0; 4]);
-            if c.bg >= 0.0 {
-                set(x, h, EE_SCREENS_SEPX_BG, [0; 4], c.bg);
-            }
-            if c.bg2 >= 0.0 {
-                set(x, h, EE_SCREENS_SEPX_LIST_SCROLL_BG, [0; 4], c.bg2);
-            }
-            if fg {
-                set(x, h, EE_SCREENS_SEPX_COLOR_LIST, [yellow, 0, 0, 0], 0.0);
             }
             h
         }

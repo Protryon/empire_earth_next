@@ -34,9 +34,6 @@ pub type Trgx<'a> = dyn FnMut(u32, [usize; 3], &mut [i32; 4], &mut [f32; 4]) -> 
 /// p0's `SetAlignment(i0)`; the test's note of it (`gSeetAlignments[p0] = i0`).
 pub const EE_SCREENS_SEETX_ALIGN: u32 = 0;
 pub const EE_SCREENS_SEETX_ALIGN_NOTE: u32 = 1;
-/// The radio button's (p0) `SetText(the text, i1 the font: EE_SCREENS_SEPL_FONT_538 or 534)`.
-/// Use transparent yellow text for the control p0 in array i0.
-pub const EE_SCREENS_SEETX_YELLOW: u32 = 7;
 /// The kept names i0 (0: the NAMES op's, 1: the sequences'): cleared, `GetNames(i1)` into them, their count, name
 /// i1 (a text), p0's `AppendStringArray` of them.
 pub const EE_SCREENS_SEETX_NAMES_CLEAR: u32 = 12;
@@ -44,14 +41,7 @@ pub const EE_SCREENS_SEETX_NAMES_GET: u32 = 13;
 pub const EE_SCREENS_SEETX_NAMES_COUNT: u32 = 14;
 pub const EE_SCREENS_SEETX_NAMES_AT: u32 = 15;
 pub const EE_SCREENS_SEETX_COMBO_APPEND_NAMES: u32 = 16;
-/// The list box's `SetBgOpacity(f0)`, `SetScrollBarBgOpacity(f0)`.
-pub const EE_SCREENS_SEETX_LIST_BG_OPACITY: u32 = 17;
-pub const EE_SCREENS_SEETX_LIST_SCROLL_OPACITY: u32 = 18;
-/// The events (made): `EECreateScreenEvent(i0)`, `new EESEERust(i0)`,
-/// `EESEENewUseObjectArea(p0, combo p1, the radio
-/// i0 | i1 << 32)`, `EESEENewObjects(i0, types p1, controls p0)`.
 pub const EE_SCREENS_SEETX_EV_SCREEN: u32 = 19;
-pub const EE_SCREENS_SEETX_EV_OBJECTS: u32 = 24;
 /// `sprintf(the kept text, the format p0 (i0 bytes), (unsigned long)i1)`; `sprintf(the kept text, the C format p0,
 /// (double)f0)`; the kept text.
 pub const EE_SCREENS_SEETX_FORMAT_NUMBER: u32 = 26;
@@ -513,23 +503,9 @@ pub fn seet(x: &mut Trgx, condition: bool, op: u32, p: [usize; 3], i: &mut [i32;
             st(x, EE_SCREENS_SEETX_ALIGN_NOTE, [label, 0, 0], [i[2], 0, 0, 0]);
             0
         }
-        EE_SCREENS_SEET_OP_YELLOW => {
-            let array = EE_SCREENS_SEET_A_LIST;
-            let c = at(x, array, k);
-            st(x, EE_SCREENS_SEETX_YELLOW, [c, 0, 0], [array as i32, 0, 0, 0]);
-            0
-        }
-        EE_SCREENS_SEET_OP_LIST_OPACITY => {
-            let list = at(x, EE_SCREENS_SEET_A_LIST, k);
-            stf(x, EE_SCREENS_SEETX_LIST_BG_OPACITY, [list, 0, 0], [0; 4], *f);
-            let list = at(x, EE_SCREENS_SEET_A_LIST, k);
-            stf(x, EE_SCREENS_SEETX_LIST_SCROLL_OPACITY, [list, 0, 0], [0; 4], *f);
-            0
-        }
         EE_SCREENS_SEET_OP_EVENT_NEW => {
             let event = match a {
                 EE_SCREENS_SEET_EV_SCREEN => find(x, EE_SCREENS_SEETX_EV_SCREEN, 0, 0, [k, 0, 0, 0]),
-                EE_SCREENS_SEET_EV_OBJECTS => find(x, EE_SCREENS_SEETX_EV_OBJECTS, p[0], p[1], [k, 0, 0, 0]),
                 _ => 0,
             };
             // SAFETY: p2 is the out word (the op's contract)

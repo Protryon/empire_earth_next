@@ -116,7 +116,7 @@ fn ctl(text: u32, string: u32, number: i32, extra1: i32) -> EeScreensSeplCtl {
 #[test]
 fn prestep_sets_the_text_and_the_lines() {
     use crate::screens::editor_sepl::*;
-    assert!(needs_prestep(EE_SCREENS_SEPX_MAKE_LABEL) && !needs_prestep(EE_SCREENS_SEPX_MAKE_LIST_EFFECT));
+    assert!(needs_prestep(EE_SCREENS_SEPX_MAKE_LABEL) && !needs_prestep(EE_SCREENS_SEPX_MAKE_COMBO));
     // a label's text: "%s %ld" of the string and the number
     let mut r = Rec::default();
     let c = ctl(EE_SCREENS_SEPL_TEXT_STRING_NUMBER, EE_SCREENS_SEPX_IDS_NONE as u32, 7, 0);

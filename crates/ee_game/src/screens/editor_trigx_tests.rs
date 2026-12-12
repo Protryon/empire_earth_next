@@ -169,19 +169,6 @@ fn align_sets_the_label_then_notes_it() {
 }
 
 #[test]
-fn yellow_colours_the_control_text_by_its_array() {
-    {
-        let (a, array) = (EE_SCREENS_SEET_A_LIST, EE_SCREENS_SEET_A_LIST);
-        let (_, fake) =
-            with(&[], |x| seet(x, true, EE_SCREENS_SEET_OP_YELLOW, [9, 0, 0], &mut [a as i32, 1, 0, 0], &mut [0.0; 4]));
-        assert_eq!(fake.ops(), [EE_SCREENS_TRGX_R_SLOT, EE_SCREENS_SEETX_YELLOW]);
-        assert_eq!(fake.seen[0].i, [1, array as i32, 1, 0]);
-        assert_eq!(fake.seen[1].p0, handle(EE_SCREENS_TRGX_R_SLOT));
-        assert_eq!(fake.seen[1].i[0], array as i32);
-    }
-}
-
-#[test]
 fn fill_area_object_fills_then_selects_the_first_silently() {
     let (_, fake) = with(&[(EE_SCREENS_SEETX_NAMES_COUNT, 1)], |x| {
         fill_area_object(x, 11, 22, true);

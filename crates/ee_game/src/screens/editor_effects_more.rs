@@ -540,8 +540,6 @@ fn ambient_weather<H: SeplHost + ?Sized>(c: &mut Fx<H>, slot: u32) {
 #[derive(Debug, Default)]
 pub struct AiTypes {
     pub family: Family,
-    pub to_add: RefCell<Vec<u32>>,
-    pub added: RefCell<Vec<u32>>,
     pub attributes: RefCell<Vec<i32>>,
     pub air: RefCell<Vec<i32>>,
     pub land: RefCell<Vec<i32>>,
@@ -610,20 +608,6 @@ impl AiTypes {
         }
     }
 
-    /// `EESETSETCreateAIMilitaryGroup::AddObject` (`add`: the "to add" list's line clicked, into the "added" list
-    /// kept sorted by object) and `RemoveObject` (back).
-    pub fn move_object<H: SeplHost + ?Sized>(&self, c: &mut Fx<H>, add: bool, line: u32) {
-        let (from_list, to_list, from, to) =
-            if add { (0, 1, &self.to_add, &self.added) } else { (1, 0, &self.added, &self.to_add) };
-        let Some(&object) = from.borrow().get(line as usize) else { return };
-        let text = c.list_data(from_list, line);
-        let at = to.borrow().iter().position(|&o| object < o).unwrap_or(to.borrow().len());
-        c.list_insert(to_list, &text, at as u32);
-        to.borrow_mut().insert(at, object);
-        c.list_delete(from_list, line);
-        from.borrow_mut().remove(line as usize);
-    }
-
     /// `EESETSETCreateAIMilitaryGroup`: attack and favourites (`mCheckBoxes[0..2]`), the target by area or object
     /// (`mRadioButtons[0..2]`, `mScenarioComboBoxes[1]`), the objects to add and added (`mListBoxes[0..2]`).
     fn military_group<H: SeplHost + ?Sized>(&self, c: &mut Fx<H>, slot: u32) {
@@ -644,7 +628,7 @@ impl AiTypes {
                 c.e().mIsAttack = attack;
                 let favorites = c.effect_check(1);
                 c.e().mUsesFavorites = favorites;
-                let added = snapshot(&self.added);
+                let added = c.model.lock().trigger_draft.military.added.clone();
                 c.set_objects(&added);
             }
             EE_SCREENS_SEET_HIDE => {
@@ -657,10 +641,7 @@ impl AiTypes {
                 c.hide(LABEL, 4);
                 c.hide(LABEL, 5);
                 c.align(LABEL, 5, AL_LEFT);
-                c.hide(LIST, 0);
-                c.hide(LIST, 1);
-                c.event_null(LIST, 0, T_BUTTON_UP);
-                c.event_null(LIST, 1, T_BUTTON_UP);
+                c.model.lock().trigger_draft.military.visible = false;
                 c.form_display(CONTROL_8, true);
             }
             EE_SCREENS_SEET_LOAD => {
@@ -671,22 +652,9 @@ impl AiTypes {
                 c.select_target(1, if area { e.mTargetArea as u32 } else { e.mTargetObject as u32 });
                 c.set_checked(0, e.mIsAttack);
                 c.set_checked(1, e.mUsesFavorites);
-                self.to_add.borrow_mut().clear();
-                self.added.borrow_mut().clear();
-                c.clear(LIST, 1);
-                c.clear(LIST, 0);
                 let added = c.objects();
-                *self.added.borrow_mut() = added.clone();
                 let names = c.names(NAMES_OBJECTS);
-                for (i, name) in names.iter().enumerate().skip(1) {
-                    let list = if added.contains(&(i as u32)) {
-                        1
-                    } else {
-                        self.to_add.borrow_mut().push(i as u32);
-                        0
-                    };
-                    c.append(LIST, list, name);
-                }
+                c.model.lock().trigger_draft.military.load(names, added);
                 c.bind_pair(0, RadioAction::Scenario);
             }
             EE_SCREENS_SEET_SHOW => {
@@ -708,25 +676,7 @@ impl AiTypes {
                 c.text_id(LABEL, 5, IDS_OBJECTS_ADDED);
                 c.align(LABEL, 5, AL_RIGHT);
                 c.show(LABEL, 5);
-                let x = c.left(LABEL, 4);
-                c.set_rect(LIST, 0, x, 641.0, 195.0, 90.0);
-                c.list_opacity(0, 0.4);
-                let ev = c.event_new(
-                    EE_SCREENS_SEET_EV_OBJECTS,
-                    [EE_SCREENS_SEE_CAMG_MODIFY_OBJECT as i32, 0, 0],
-                    [0.0; 2],
-                    c.me,
-                );
-                c.event_set(LIST, 0, T_BUTTON_UP, ev);
-                c.yellow(LIST, 0);
-                c.show(LIST, 0);
-                let x = c.right(LIST, 0) + 1.0;
-                c.set_rect(LIST, 1, x, 641.0, 195.0, 90.0);
-                c.list_opacity(1, 0.4);
-                c.event_set(LIST, 1, T_BUTTON_UP, ev);
-                c.release(ev);
-                c.yellow(LIST, 1);
-                c.show(LIST, 1);
+                c.model.lock().trigger_draft.military.visible = true;
                 c.form_display(CONTROL_8, false);
             }
             _ => {}

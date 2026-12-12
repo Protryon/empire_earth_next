@@ -18,7 +18,6 @@ use crate::screens::editor_seplx::{
 
 /// The toolkit controls `ee_screenscpp_shell_new` makes beside the shells (whose bases are `EEUIShell::Base`).
 pub const EE_SCREENS_SHELL_COMBO: u32 = 17;
-pub const EE_SCREENS_SHELL_LIST: u32 = 18;
 
 /// `EEUIShell::Base`.
 pub(crate) const COMBO: u32 = 3;
@@ -131,14 +130,6 @@ fn set(op: u32, p: [usize; 3], i: &[i32; 4], f: &[f32; 4]) -> Option<i32> {
         EE_SCREENS_SEPX_COMBO_ALWAYS_DIRTY => {
             direct::combo_call(h, C::SetListBoxAlwaysDirty, 1, 0);
         }
-        EE_SCREENS_SEPX_LIST_SCROLL_BG => {
-            if let Some(l) = direct::list(h) {
-                let mut v = [f[0], 0.0, 0.0, 0.0];
-                let call = ee_ui::listobj::EeUiListCall::SetScrollBarBgOpacity;
-                // SAFETY: the live list box
-                unsafe { ee_ui::listobj::ee_ui_list_call(&l, call, 0, 0, v.as_mut_ptr()) };
-            }
-        }
         EE_SCREENS_SEPX_ADD_CONTROL => {
             let group = i[0] as u32 as isize;
             direct::form_call(p[1] as Cpp, ee_ui::formobj::EeUiFormCall::AddControl, h as isize, group);
@@ -157,7 +148,7 @@ fn out(i: &mut [i32; 4], c: usize) -> i32 {
 
 /// The maker's controls (`EE_SCREENS_SEPX_MAKE_*`): the record p0's in the form p1 over the rectangle f.
 fn make(op: u32, p: [usize; 3], i: &[i32; 4], f: &[f32; 4]) -> Option<usize> {
-    if !(EE_SCREENS_SEPX_MAKE_LABEL..=EE_SCREENS_SEPX_MAKE_LIST_EFFECT).contains(&op) {
+    if !(EE_SCREENS_SEPX_MAKE_LABEL..=EE_SCREENS_SEPX_MAKE_BUTTON).contains(&op) {
         return None;
     }
     // SAFETY: the maker's live record p0
@@ -187,11 +178,6 @@ fn make(op: u32, p: [usize; 3], i: &[i32; 4], f: &[f32; 4]) -> Option<usize> {
         EE_SCREENS_SEPX_MAKE_SCENARIO_COMBO => {
             let a = [c.number as i64, c.string as u32 as i64];
             shell(COMBO, i[0] as u32, &a, &table(&c), &lines())
-        }
-        EE_SCREENS_SEPX_MAKE_LIST_EFFECT => {
-            let mut m = m(2);
-            m.flag_a = true;
-            shell(EE_SCREENS_SHELL_LIST, 0, &[], &m, &[])
         }
         _ => return None,
     })

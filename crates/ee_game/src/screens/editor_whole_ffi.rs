@@ -254,21 +254,6 @@ pub unsafe fn ee_screens_see_viewport(event: &SeeEventRef, rectangle: *const f32
     }
 }
 
-/// The effect editors' events' objects (`EESETSETCAMGModifyObject`: the type and its two lists;
-/// `EESETSETSAAAttributeChange`: the type and the effect's controls, `c` NULL).
-pub fn ee_screens_see_objects(event: &SeeEventRef, a: *mut c_void, b: *mut c_void, c: *mut c_void) {
-    if let Some(e) = event.lock().unwrap_or_else(|e| e.into_inner()).as_mut() {
-        e.set_objects(a as usize, b as usize, c as usize);
-    }
-}
-
-/// An effect editor's event of `kind` made with its objects (`EESEENewObjects`).
-pub fn ee_screens_see_new_objects(kind: u32, a: *mut c_void, b: *mut c_void, c: *mut c_void) -> Option<SeeEventRef> {
-    let event = ee_screens_see_new(kind, core::ptr::null_mut())?;
-    ee_screens_see_objects(&event, a, b, c);
-    Some(event)
-}
-
 /// The `EESEERust`'s destructor.
 pub fn ee_screens_see_free(event: &SeeEventRef) {
     if let Some(e) = event.lock().unwrap_or_else(|e| e.into_inner()).take() {

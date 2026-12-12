@@ -1279,7 +1279,6 @@ pub fn process_event(event: usize, control: usize) {
 #[repr(C)]
 pub struct EffControls {
     pub labels: [usize; 13],
-    pub lists: [usize; 2],
 }
 
 /// The effect screen's controls.
