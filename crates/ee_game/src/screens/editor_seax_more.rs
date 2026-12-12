@@ -67,8 +67,9 @@ pub(crate) unsafe fn more(op: u32, p: usize, q: usize, i: *mut i32) -> Option<is
         calls::sefm_call(editor(), what, a, p, core::ptr::null());
     };
     // the selection's unit `index` (`GetSelectedUnit`: the registry's unit of its id)
-    let selected =
-        |index: isize| crate::rts::units::ee_rts_unit_resolve(calls::sefm_selected(editor(), index)) as usize as isize;
+    let selected = |index: u32| {
+        crate::rts::units::ee_rts_unit_resolve(super::editor_form_ffi::selected_unit_id(index)) as usize as isize
+    };
     Some(match op {
         // ---- the actions posted (`gUserInterface->PostAction`)
         SEW_POST | SEP_POST | SEU_POST | EE_SCREENS_SEAX_POST_ACTION => {
@@ -100,10 +101,10 @@ pub(crate) unsafe fn more(op: u32, p: usize, q: usize, i: *mut i32) -> Option<is
         UNDER_MOUSE => {
             crate::screens::editor_unit_ffi::ee_screens_seun_get(unit_tab(), EE_SCREENS_SEUN_GET_UNDER_MOUSE) as isize
         }
-        SELECTED_COUNT => calls::sefm_selected(editor(), -1) as u32 as isize,
-        SELECTED => selected(q as u32 as isize),
+        SELECTED_COUNT => calls::sefm_selected_count() as isize,
+        SELECTED => selected(q as u32),
         FIRST_SELECTED => {
-            if calls::sefm_selected(editor(), -1) as u32 == 0 {
+            if calls::sefm_selected_count() == 0 {
                 0
             } else {
                 selected(0)

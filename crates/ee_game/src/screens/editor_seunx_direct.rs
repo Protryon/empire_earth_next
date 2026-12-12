@@ -50,8 +50,7 @@ fn pick_unit(x: f32, y: f32) -> usize {
 
 /// `editor->GetSelectedUnit(index)` (the registry's unit of the selection's id).
 fn selected_unit(index: i32) -> usize {
-    let editor = crate::screens::editor_form_ffi::editor_rust() as usize;
-    let id = crate::screens::editor_calls::sefm_selected(editor, index as u32 as isize);
+    let id = super::editor_form_ffi::selected_unit_id(index as u32);
     crate::rts::units::ee_rts_unit_resolve(id) as usize
 }
 

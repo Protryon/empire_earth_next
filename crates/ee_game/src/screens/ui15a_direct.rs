@@ -877,20 +877,26 @@ struct GaTail {
     edges: ee_base::math::types::GeRectangle,
 }
 
-fn ga_tail(action: usize) -> *mut GaTail {
+fn with_scroll_edges<R>(action: usize, read: impl FnOnce(&mut ee_base::math::types::GeRectangle) -> R) -> R {
     let base = rec::<crate::screens::game_actions::EeScreensGaFields>(action, Rec::Action) as usize;
-    (base + core::mem::size_of::<crate::screens::game_actions::EeScreensGaFields>()) as *mut GaTail
+    let tail = (base + core::mem::size_of::<crate::screens::game_actions::EeScreensGaFields>()) as *mut GaTail;
+    // SAFETY: the UI step keeps the scroll action alive and serializes access to its bounds.
+    unsafe { read(&mut (*tail).edges) }
+}
+
+/// Live camera bounds in editor coordinate order.
+pub(crate) fn editor_scroll_edges() -> [f32; 4] {
+    let scroll =
+        crate::screens::editor_form_ffi::editor_handle(crate::screens::editor_form::EE_SCREENS_SEFM_EDGE_SCROLL);
+    if scroll == 0 {
+        return [0.; 4];
+    }
+    with_scroll_edges(scroll, |e| [e.left, e.top, e.right, e.bottom])
 }
 
 /// `EEARust::mEdges = GERectangle(left, top, right, bottom)`.
 pub(crate) fn ga_set_edges(action: usize, left: f32, top: f32, right: f32, bottom: f32) {
-    // SAFETY: live `EEARust`
-    unsafe { (*ga_tail(action)).edges = ee_base::math::types::GeRectangle { bottom, left, right, top } };
-}
-
-/// The live scenario editor form's Rust object (`EEUIFScenarioEditor::mRust`).
-fn se_rust() -> *const crate::screens::editor_form_ffi::EeScreensSeForm {
-    crate::screens::editor_form_ffi::editor_rust()
+    with_scroll_edges(action, |edges| *edges = ee_base::math::types::GeRectangle { bottom, left, right, top });
 }
 
 pub(crate) fn copy_first_player_to_all() {
@@ -1031,13 +1037,11 @@ pub(crate) fn sh_tr_to_ghost(index: u32) {
 }
 
 pub(crate) fn sh_editor_selected_count() -> u32 {
-    // SAFETY: live editor form
-    unsafe { crate::screens::editor_form_ffi::ee_screens_sefm_selected(se_rust(), -1) }
+    super::editor_form_ffi::selected_unit_count()
 }
 
 pub(crate) fn sh_editor_selected(index: u32) -> usize {
-    // SAFETY: live editor form
-    let id = unsafe { crate::screens::editor_form_ffi::ee_screens_sefm_selected(se_rust(), index as isize) };
+    let id = super::editor_form_ffi::selected_unit_id(index);
     ee_sim::units::ffi::ee_units_resolve(id) as usize
 }
 

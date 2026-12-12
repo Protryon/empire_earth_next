@@ -57,8 +57,8 @@ mod real {
     pub fn sefm_call(form: usize, what: u32, a: i32, p: usize, r: *const f32) -> i32 {
         unsafe { editor_form_ffi::ee_screens_sefm_call(form as *const _, what, a, p as *mut c_void, r) }
     }
-    pub fn sefm_selected(form: usize, index: isize) -> u32 {
-        unsafe { editor_form_ffi::ee_screens_sefm_selected(form as *const _, index) }
+    pub fn sefm_selected_count() -> u32 {
+        editor_form_ffi::selected_unit_count()
     }
     pub fn sets_call(tab: usize, what: u32, a: u32) {
         if let Some(tab) = editor_groups_ffi::trigger_tab(tab) {
@@ -105,7 +105,7 @@ mod real {
     pub(crate) fn sefm_call(_: usize, _: u32, _: i32, _: usize, _: *const f32) -> i32 {
         0
     }
-    pub(crate) fn sefm_selected(_: usize, _: isize) -> u32 {
+    pub(crate) fn sefm_selected_count() -> u32 {
         0
     }
     pub(crate) fn sets_call(_: usize, _: u32, _: u32) {}

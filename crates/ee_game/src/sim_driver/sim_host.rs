@@ -157,8 +157,8 @@ pub fn physics() -> EeSimDriverPhysics {
 /// The scenario editor on top with a map.
 pub fn editor_up() -> bool {
     let _lock = UiLock::hold();
-    let editor = crate::screens::ui_objects::editor_form() as usize;
-    editor != 0 && gc::server_direct::current_form() == editor && !gc::records::g_rts().mMap.is_null()
+    crate::iced_ui::fixture_navigation().last() == Some(&crate::iced_ui::FORM_SCENARIO_EDITOR)
+        && !gc::records::g_rts().mMap.is_null()
 }
 
 /// The idle human as the harness's civilization pre-empt leaves it (ai_game.py: the civilization builder opened and
