@@ -1122,23 +1122,9 @@ pub unsafe fn ee_ui_list_new(
     crate::direct::made_ref(crate::direct::Kind::List, list, std::sync::Arc::new(o))
 }
 
-/// The lines of `mData` (`which` 0) or `mCopyLineArray` (1).
-pub fn ee_ui_list_lines(list: &EeUiList, which: u32) -> usize {
-    list.line_count(which)
-}
-
 /// Line `i` of `mData` (`which` 0) or `mCopyLineArray` (1): the `T` (NULL past the end).
 pub fn ee_ui_list_line(list: &EeUiList, which: u32, i: usize) -> *mut c_void {
     list.line(which, i)
-}
-
-/// `AppendLine(*line)` (the base class's).
-///
-/// # Safety
-/// `line` is a live line.
-pub unsafe fn ee_ui_list_append(list: &EeUiList, line: *const c_void) {
-    // SAFETY: the contract
-    unsafe { list.append(line) };
 }
 
 /// `AppendStringArray`: the `count` lines at `data`, `stride` bytes apart.
@@ -1163,16 +1149,6 @@ pub unsafe fn ee_ui_list_insert(
 ) {
     // SAFETY: the contract
     unsafe { list.insert(line, index as usize, sort, less) };
-}
-
-/// `DeleteLine(i)` (the base class's).
-pub fn ee_ui_list_delete_line(list: &EeUiList, i: u32) {
-    list.delete_line(i as usize);
-}
-
-/// `DeleteAllEntries()` (the base class's).
-pub fn ee_ui_list_delete_all(list: &EeUiList) {
-    list.delete_all();
 }
 
 /// `GetCurrentSelection(*out)`: the selection in `out`; OK when there are lines and a selection, else 0xd.
