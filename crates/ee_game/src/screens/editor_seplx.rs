@@ -1,13 +1,12 @@
-//! The player tab's host ops that were C++ bodies in `Scenario Editor/EESERBUnitTypes.cpp` (the scenario editor
-//! lane's round 4): the civilization combo's fill, pick and apply (`SeplCivFill`, `SeplCivSelect`, `SeplCivApply`),
-//! and the epochs' combo fill.
+//! Scenario editor world operations and shared control helpers.
 
 // (the casts of the C `unsigned long`s are no-ops on Windows and conversions on LP64)
 #![allow(clippy::unnecessary_cast)]
 
+use crate::screens::editor_players::civs::Catalog;
 use crate::screens::editor_players::*;
 use crate::screens::editor_sepl::Sepx;
-use crate::screens::hud_direct::{differs, resource_string};
+use crate::screens::hud_direct::resource_string;
 
 // ---- the statements (p0 the op's control; a text in: p1 its bytes, i2 their count; a text out: p1 a buffer of i3
 // bytes, the answer its whole length)
@@ -37,19 +36,6 @@ pub const EE_SCREENS_SEPX_SET_TEXT: u32 = 225;
 pub const EE_SCREENS_SEPX_LINES_TAKE_PENDING: u32 = 226;
 pub const EE_SCREENS_SEPX_PENDING_CLEAR: u32 = 227;
 pub const EE_SCREENS_SEPX_PENDING_PUSH: u32 = 228;
-/// The toolkit's (answered by [`direct`]; p0 the combo box or button): `DeleteAllEntries()`, `AppendLine(the text)`,
-/// `SetCurrentSelection(i0)`, `GetCurrentSelection`, the list's line count, its line i0 (out), the text label's line 0
-/// (out), its `SetText(the text)`; the control's `SetStringTableID(i0)`.
-pub const EE_SCREENS_SEPX_R_FIRST: u32 = 300;
-pub const EE_SCREENS_SEPX_R_COMBO_CLEAR: u32 = 300;
-pub const EE_SCREENS_SEPX_R_COMBO_APPEND: u32 = 301;
-pub const EE_SCREENS_SEPX_R_COMBO_SELECT: u32 = 302;
-pub const EE_SCREENS_SEPX_R_COMBO_SELECTION: u32 = 303;
-pub const EE_SCREENS_SEPX_R_COMBO_LINES: u32 = 304;
-pub const EE_SCREENS_SEPX_R_COMBO_LINE: u32 = 305;
-pub const EE_SCREENS_SEPX_R_COMBO_LABEL: u32 = 306;
-pub const EE_SCREENS_SEPX_R_COMBO_SET_LABEL: u32 = 307;
-
 /// The strings (ee/EEStringIDs.h; EESERBUnitTypes.cpp asserts them).
 pub const EE_SCREENS_SEPX_IDS_NONE: i64 = 13001;
 pub const EE_SCREENS_SEPX_IDS_UNKNOWN_CIVILIZATION: i64 = 30464;
@@ -89,86 +75,48 @@ fn get_string(id: i64, out: &mut Vec<u8>) {
     }
 }
 
-/// `SeplCivFill`: none, the built-in civilizations, the custom files, the first picked.
-pub fn civ_fill(x: &mut Sepx, combo: usize) {
+/// Resolve each civilization's label and stable file name once per tab load.
+pub(crate) fn civ_catalog(x: &mut Sepx) -> Catalog {
     let mut text = Vec::new();
-    st(x, EE_SCREENS_SEPX_R_COMBO_CLEAR, combo, [0; 4]);
     get_string(EE_SCREENS_SEPX_IDS_NONE, &mut text);
-    st_text(x, EE_SCREENS_SEPX_R_COMBO_APPEND, combo, 0, &text);
-    let mut i = 0;
-    while i < st(x, EE_SCREENS_SEPX_CIV_COUNT, 0, [0; 4]) as u32 {
-        get_string(st(x, EE_SCREENS_SEPX_CIV_NAME_ID, 0, [i as i32, 0, 0, 0]) as i64, &mut text);
-        st_text(x, EE_SCREENS_SEPX_R_COMBO_APPEND, combo, 0, &text);
-        i += 1;
+    let mut entries = vec![(String::from_utf8_lossy(&text).into_owned(), Vec::new())];
+    for i in 0..st(x, EE_SCREENS_SEPX_CIV_COUNT, 0, [0; 4]) {
+        get_string(st(x, EE_SCREENS_SEPX_CIV_NAME_ID, 0, [i, 0, 0, 0]) as i64, &mut text);
+        let file = read_text(x, EE_SCREENS_SEPX_CIV_FILE, 0, i);
+        entries.push((String::from_utf8_lossy(&text).into_owned(), file));
     }
     st(x, EE_SCREENS_SEPX_FILES_CLEAR, 0, [0; 4]);
     st(x, EE_SCREENS_SEPX_FILES_LIST, 0, [0; 4]);
     for k in 0..st(x, EE_SCREENS_SEPX_FILES_COUNT, 0, [0; 4]) {
         let name = read_text(x, EE_SCREENS_SEPX_FILE_STEM, 0, k);
-        st_text(x, EE_SCREENS_SEPX_R_COMBO_APPEND, combo, 0, &name);
+        entries.push((String::from_utf8_lossy(&name).into_owned(), name));
     }
-    st(x, EE_SCREENS_SEPX_R_COMBO_SELECT, combo, [0; 4]);
+    text.clear();
+    get_string(EE_SCREENS_SEPX_IDS_UNKNOWN_CIVILIZATION, &mut text);
+    Catalog { entries: entries.into(), unknown: String::from_utf8_lossy(&text).as_ref().into() }
 }
 
-/// `SeplCivSelect`: the player's civilization picked: none, a built-in, a custom file's line, else none titled
-/// "unknown".
-pub fn civ_select(x: &mut Sepx, combo: usize, player: i32) {
-    let file = read_text(x, EE_SCREENS_SEPX_PLAYER_CIV, 0, player);
-    if file.is_empty() {
-        st(x, EE_SCREENS_SEPX_R_COMBO_SELECT, combo, [0; 4]);
-        return;
-    }
-    let count = st(x, EE_SCREENS_SEPX_CIV_COUNT, 0, [0; 4]) as u32;
-    let mut i = 0;
-    while i < count {
-        if read_text(x, EE_SCREENS_SEPX_CIV_FILE, 0, i as i32) == file {
-            break;
-        }
-        i += 1;
-    }
-    if i != st(x, EE_SCREENS_SEPX_CIV_COUNT, 0, [0; 4]) as u32 {
-        st(x, EE_SCREENS_SEPX_R_COMBO_SELECT, combo, [(i + 1) as i32, 0, 0, 0]);
-        return;
-    }
-    let mut text = Vec::new();
-    while i < st(x, EE_SCREENS_SEPX_R_COMBO_LINES, combo, [0; 4]) as u32 {
-        text = read_text(x, EE_SCREENS_SEPX_R_COMBO_LINE, combo, i as i32);
-        if !differs(&text, &file) {
-            st(x, EE_SCREENS_SEPX_R_COMBO_SELECT, combo, [i as i32, 0, 0, 0]);
-            return;
-        }
-        i += 1;
-    }
-    st(x, EE_SCREENS_SEPX_R_COMBO_SELECT, combo, [0; 4]);
-    get_string(EE_SCREENS_SEPX_IDS_UNKNOWN_CIVILIZATION, &mut text);
-    st_text(x, EE_SCREENS_SEPX_R_COMBO_SET_LABEL, combo, 0, &text);
+pub(crate) fn civ_file(x: &mut Sepx, player: i32) -> Vec<u8> {
+    read_text(x, EE_SCREENS_SEPX_PLAYER_CIV, 0, player)
 }
 
-/// `SeplCivApply`: the chosen civilization to the player; whether it changed.
-pub fn civ_apply(x: &mut Sepx, combo: usize, player: i32) -> bool {
-    let selection = st(x, EE_SCREENS_SEPX_R_COMBO_SELECTION, combo, [0; 4]) as u32;
-    let mut text = Vec::new();
-    get_string(EE_SCREENS_SEPX_IDS_UNKNOWN_CIVILIZATION, &mut text);
-    let civilization = if selection > 0 && selection <= st(x, EE_SCREENS_SEPX_CIV_COUNT, 0, [0; 4]) as u32 {
-        read_text(x, EE_SCREENS_SEPX_CIV_FILE, 0, (selection - 1) as i32)
-    } else {
-        read_text(x, EE_SCREENS_SEPX_R_COMBO_LINE, combo, selection as i32)
+/// Apply only explicit changes. An unresolved scenario file has no replacement.
+pub(crate) fn civ_apply(x: &mut Sepx, player: i32, selected: Option<&[u8]>) -> bool {
+    let Some(file) = selected else {
+        return false;
     };
-    if selection == 0 {
-        if !read_text(x, EE_SCREENS_SEPX_PLAYER_CIV, 0, player).is_empty()
-            && differs(&read_text(x, EE_SCREENS_SEPX_R_COMBO_LABEL, combo, 0), &text)
-        {
-            st(x, EE_SCREENS_SEPX_PLAYER_CIV_CLEAR, 0, [player, 0, 0, 0]);
-            st(x, EE_SCREENS_SEPX_PLAYER_CIV_POINTS, 0, [player, 0, 0, 0]);
-            st_text(x, EE_SCREENS_SEPX_PLAYER_SET_CIV, 0, player, b"");
-            return true;
-        }
-    } else if civilization != read_text(x, EE_SCREENS_SEPX_PLAYER_CIV, 0, player) {
-        st_text(x, EE_SCREENS_SEPX_PLAYER_SET_CIV, 0, player, &civilization);
-        st(x, EE_SCREENS_SEPX_PLAYER_APPLY_CIV, 0, [player, 0, 0, 0]);
-        return true;
+    if file == civ_file(x, player) {
+        return false;
     }
-    false
+    if file.is_empty() {
+        st(x, EE_SCREENS_SEPX_PLAYER_CIV_CLEAR, 0, [player, 0, 0, 0]);
+        st(x, EE_SCREENS_SEPX_PLAYER_CIV_POINTS, 0, [player, 0, 0, 0]);
+    }
+    st_text(x, EE_SCREENS_SEPX_PLAYER_SET_CIV, 0, player, file);
+    if !file.is_empty() {
+        st(x, EE_SCREENS_SEPX_PLAYER_APPLY_CIV, 0, [player, 0, 0, 0]);
+    }
+    true
 }
 
 /// Whether the making or setting statement `op` takes the maker's text or lines ([`prestep`]).
@@ -207,62 +155,11 @@ pub fn prestep(x: &mut Sepx, op: u32, c: &EeScreensSeplCtl) {
 }
 
 /// The player tab's ops composed here, or `None` (editor_sepl.rs's fallthrough).
-pub fn compose(x: &mut Sepx, op: u32, p: [usize; 3], i: &mut [i32; 4], _f: &mut [f32; 4]) -> Option<i32> {
+pub fn compose(x: &mut Sepx, op: u32, _p: [usize; 3], i: &mut [i32; 4], _f: &mut [f32; 4]) -> Option<i32> {
     Some(match op {
-        EE_SCREENS_SEPL_OP_CIV_FILL => {
-            civ_fill(x, p[0]);
-            0
-        }
-        EE_SCREENS_SEPL_OP_CIV_SELECT => {
-            civ_select(x, p[0], i[0]);
-            0
-        }
-        EE_SCREENS_SEPL_OP_CIV_APPLY => civ_apply(x, p[0], i[0]) as i32,
         crate::screens::editor_map::EE_SCREENS_SEPL_OP_LINE_PUSH => {
             let line = crate::screens::editor_direct::sepl_text(i[0] as u32, i[1] as u32, i[2] as i32);
             st_text(x, EE_SCREENS_SEPX_PENDING_PUSH, 0, 0, &line);
-            0
-        }
-        _ => return None,
-    })
-}
-
-/// The toolkit's statements (`EE_SCREENS_SEPX_R_*`) on the controls' Rust objects; `None` for the C++'s.
-#[cfg(not(test))]
-pub fn direct(op: u32, p: [usize; 3], i: &mut [i32; 4]) -> Option<i32> {
-    use crate::screens::editor_direct::{combo_append, combo_line, combo_lines, combo_text};
-    use crate::screens::hud_direct::label_set_text;
-    use ee_ui::comboobj::EeUiComboCall;
-    use ee_ui::direct::{self as d, Cpp};
-    let c = p[0] as Cpp;
-    // SAFETY: a text in: p1 holds i2 bytes (the statement's contract)
-    let text_in = || unsafe { core::slice::from_raw_parts(p[1] as *const u8, i[2].max(0) as usize) }.to_vec();
-    let out = |text: Vec<u8>, i: &[i32; 4]| -> i32 {
-        let n = text.len().min(i[3].max(0) as usize);
-        // SAFETY: p1 holds i3 bytes (the statement's contract)
-        unsafe { core::ptr::copy_nonoverlapping(text.as_ptr(), p[1] as *mut u8, n) };
-        text.len() as i32
-    };
-    Some(match op {
-        EE_SCREENS_SEPX_R_COMBO_CLEAR => {
-            d::combo_call(c, EeUiComboCall::DeleteAllEntries, 0, 0);
-            0
-        }
-        EE_SCREENS_SEPX_R_COMBO_APPEND => {
-            combo_append(c, &text_in());
-            0
-        }
-        EE_SCREENS_SEPX_R_COMBO_SELECT => {
-            d::combo_call(c, EeUiComboCall::SetCurrentSelection, i[0] as u32 as isize, 0);
-            0
-        }
-        EE_SCREENS_SEPX_R_COMBO_SELECTION => d::combo_call(c, EeUiComboCall::Selection, 0, 0).unwrap_or(-1) as i32,
-        EE_SCREENS_SEPX_R_COMBO_LINES => combo_lines(c) as i32,
-        EE_SCREENS_SEPX_R_COMBO_LINE => out(combo_line(c, i[0] as u32 as isize), i),
-        EE_SCREENS_SEPX_R_COMBO_LABEL => out(combo_text(c), i),
-        EE_SCREENS_SEPX_R_COMBO_SET_LABEL => {
-            let label = d::combo_call(c, EeUiComboCall::Part, 4, 0).unwrap_or(0) as Cpp;
-            label_set_text(label, &text_in());
             0
         }
         _ => return None,

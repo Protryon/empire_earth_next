@@ -481,6 +481,10 @@ mod screens_sys {
         let _ = arrow;
         fwd!(crate::screens::ui15a_direct::move_technology(super::editor(), arrow))
     }
+    pub(crate) fn pick_civ(row: usize, index: u32) {
+        let _ = (row, index);
+        fwd!(crate::screens::editor_form_ffi::update_model(super::editor(), |m| m.player_civs[row].select(index)))
+    }
     pub(crate) fn pick_engine(row: usize, index: u32) {
         let _ = (row, index);
         fwd!(crate::screens::editor_form_ffi::update_model(super::editor(), |m| m.player_engines[row].select(index)))
