@@ -3499,36 +3499,6 @@ pub(crate) fn rasterizer_select(index: i32) {
     crate::gamecpp::globals::set!(gRasterizer, r);
 }
 
-fn edit_text_0(edit: usize) -> *const c_char {
-    direct::edit_call(edit as Cpp, ee_ui::editobj::EeUiEditCall::Line, 0, 0).unwrap_or(0) as *const c_char
-}
-
-/// `gGamePreferences.mSettings.mWonNetPassword = UString(edit->GetText(0))`.
-pub(crate) fn won_password_from_edit(edit: usize) {
-    let text = edit_text_0(edit);
-    // SAFETY: live gGamePreferences.mSettings.mWonNetPassword and edit text
-    unsafe {
-        let base = core::ptr::addr_of!(crate::gamecpp::global_objects::gGamePreferences) as usize;
-        let rec =
-            *((base + crate::gamecpp::global_objects::SET_WON_NET_PASSWORD) as *const *mut ee_base::ustring::EeUString);
-        ee_base::ustring::ee_ustring_assign_text(rec, text);
-    }
-}
-
-/// `gMultiplayerString = UString(edit->GetText(0))`.
-pub(crate) fn multiplayer_string_from_edit(edit: usize) {
-    let text = edit_text_0(edit);
-    // SAFETY: live gMultiplayerString (lazily initialized on first write) and edit text
-    unsafe {
-        let slot = core::ptr::addr_of!(crate::gamecpp::global_objects::gMultiplayerString)
-            as *mut *mut ee_base::ustring::EeUString;
-        if (*slot).is_null() {
-            *slot = ee_base::ustring::ee_ustring_new_text(c"".as_ptr());
-        }
-        ee_base::ustring::ee_ustring_assign_text(*slot, text);
-    }
-}
-
 /// `gContinentManager.Clear(gWorld.mMap)`.
 pub(crate) fn continents_clear() {
     crate::gamecpp::app_direct::continents_clear(r::g_rts().mMap as usize);

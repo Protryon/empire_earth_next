@@ -162,19 +162,11 @@ pub(crate) fn event_call<C: Cpp + ?Sized>(c: &mut C, h: &HostArgs) -> Option<isi
             h.set_f_bits(0, u64::from(count) as u32);
             result as isize
         }
-        Op::EvOwner => {
-            if h.a == 0 {
-                c.table_get(h.b as u32) as isize
-            } else {
-                c.mgr_form_by_id(h.c as usize, h.b as u32) as isize
-            }
-        }
-        Op::EvAdd => {
-            if h.a == 0 {
-                c.table_add_event(h.pb(), h.c as u32, h.d as u32);
-            } else {
-                c.form_add_event(h.pb(), h.c as u32, h.d as u32);
-            }
+        // Form lifecycle events are owned by the screen models. Only database
+        // control events (kind zero) still have toolkit owners.
+        Op::EvOwner if h.a == 0 => c.table_get(h.b as u32) as isize,
+        Op::EvAdd if h.a == 0 => {
+            c.table_add_event(h.pb(), h.c as u32, h.d as u32);
             0
         }
         _ => return None,
@@ -200,29 +192,21 @@ pub(crate) unsafe fn ee_ui_event_host(
 }
 
 /// The database's tables in load order: (their file, the find's two assert lines, the create's).
-const DB_TABLES: [(u32, u32, u32); 7] = [
-    (1081, 1082, 1084),
-    (1089, 1090, 1092),
-    (1097, 1098, 1100),
-    (1106, 1107, 0),
-    (1113, 1114, 0),
-    (1120, 1121, 0),
-    (1127, 1128, 0),
-];
+const DB_TABLES: [(u32, u32, u32); 6] =
+    [(1081, 1082, 1084), (1089, 1090, 1092), (1097, 1098, 1100), (1106, 1107, 0), (1113, 1114, 0), (1127, 1128, 0)];
 
 /// The UI database's table files, in load order (once lle/UIManager.h's `gDbUI*FileName` globals).
-const DB_NAMES: [&[u8]; 7] = [
+const DB_NAMES: [&[u8]; 6] = [
     b"DB\\dbuifonts.dat",
     b"DB\\dbuiforms.dat",
     b"DB\\dbuiback.dat",
     b"DB\\dbuicontrols.dat",
     b"DB\\dbuicontrolevents.dat",
-    b"DB\\dbuiformevents.dat",
     b"DB\\dbuihotkey.dat",
 ];
 
 /// `UIManager::LoadDatabase(path, directory)`: the fonts, forms, backgrounds (and their creation), controls, control
-/// and form events and hot keys, each from its table file found under the directory; every find and the first
+/// events and hot keys, each from its table file found under the directory; every find and the first
 /// three creates verified.
 pub(crate) fn load_database<C: Cpp + ?Sized>(c: &mut C, m: usize, path: usize, directory: usize) {
     for (table, &(find_line, file_line, create_line)) in DB_TABLES.iter().enumerate() {
@@ -244,10 +228,6 @@ pub(crate) fn load_database<C: Cpp + ?Sized>(c: &mut C, m: usize, path: usize, d
             }
             4 => {
                 c.db_control_events(file);
-                0
-            }
-            5 => {
-                c.db_form_events(file, m);
                 0
             }
             _ => {

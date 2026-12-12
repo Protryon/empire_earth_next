@@ -23,15 +23,11 @@ pub struct ManagerHooks {
     /// A form kept for world input may have model-owned controls.
     pub creates_toolkit_control: fn(form: u32, slot: u32) -> bool,
     pub create_control_event: fn(id: u32) -> usize,
-    pub create_form_event: fn(id: u32) -> usize,
     pub create_background: unsafe fn(manager: usize, table: usize) -> usize,
     pub create_control: unsafe fn(manager: usize, table: usize) -> usize,
     pub create_form: unsafe fn(manager: usize, data: usize) -> usize,
     pub update_keyboard: unsafe fn(manager: usize) -> isize,
     pub update_mouse: unsafe fn(manager: usize, x: f32, y: f32) -> isize,
-    /// The game's form manager `m` (not the post-game summary's) deleted by its kind (`UIForm::SetFormManager`'s and
-    /// the form's destructor's; ee_game screens form_managers.rs).
-    pub form_manager_delete: unsafe fn(m: usize),
     /// `EEDbFindFile(path, name, out)`: the db table's text form served as a memory file (ee_game gamecpp
     /// db_text.rs; `name` NUL-terminated, `out` the file pointer written).
     pub db_find_file: unsafe fn(path: *mut c_void, name: *const core::ffi::c_char, out: *mut *mut c_void) -> i32,

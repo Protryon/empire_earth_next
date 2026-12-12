@@ -663,15 +663,7 @@ shims! {
     fn manager_form_visible(form: u32) -> bool = uit_direct::manager_form_visible;
     fn control_set_display_mode(control: usize, mode: u32) = obj_direct::control_set_display_mode;
     fn label_append_wide(label: usize, text: usize) = tk_direct::label_append_wide;
-    fn select_server_event_new() -> usize = ui_make::select_server_event_new;
-    fn manager_form_set_open_event(form: u32, event: usize) = uit_direct::manager_form_set_open_event;
     fn civ_choice_push() = crate::screens::civ_choice_ffi::push;
-    fn check_box_checked(check: usize) -> bool = obj_direct::check_box_checked;
-    fn won_password_from_edit(edit: usize) = ui15a_direct::won_password_from_edit;
-    fn won_password_clear() = str_direct::won_password_clear;
-    fn multiplayer_string_from_edit(edit: usize) = ui15a_direct::multiplayer_string_from_edit;
-    fn manager_pop_to(form: u32) = uit_direct::manager_pop_to;
-    fn manager_push(form: u32) = uit_direct::manager_push;
     fn manager_form(form: u32) -> usize = uit_direct::manager_form;
     fn keyboard_refresh() = input_direct::keyboard_refresh;
     fn mouse_input_lock_enter() = tk_direct::mouse_input_lock_enter;
@@ -985,8 +977,6 @@ shims! {
     fn um_editor_form(manager: usize) -> usize = obj_direct::um_editor_form;
     fn um_main_game_form(manager: usize) -> usize = obj_direct::um_main_game_form;
     fn um_new_load_unit() -> usize = ui14a_direct::um_new_load_unit;
-    fn um_new_wns_open() -> usize = ui_make::um_new_wns_open;
-    fn um_new_wns_cancel() -> usize = ui_make::um_new_wns_cancel;
     fn um_new_editor(manager: usize) = ui_make::um_new_editor;
     fn um_delete_editor(manager: usize) = ui_make::um_delete_editor;
     fn um_clear_editor(manager: usize) = uit_direct::um_clear_editor;
@@ -1017,9 +1007,6 @@ shims! {
     fn ct_new_select_units(manager: usize, table: usize, form: usize) -> usize = ui_make::ct_new_select_units;
     fn ct_new_command_units(manager: usize, table: usize, form: usize) -> usize = ui_make::ct_new_command_units;
     fn ct_new_portrait(table: usize, form: usize) -> usize = ui_make::ct_new_portrait;
-    fn ct_new_rooms_box(table: usize, form: usize) -> usize = ui_make::ct_new_rooms_box;
-    fn ct_new_games_box(table: usize, form: usize) -> usize = ui_make::ct_new_games_box;
-    fn ct_new_stat_box(table: usize, form: usize) -> usize = ui_make::ct_new_stat_box;
     fn ct_new_saved_group(table: usize, form: usize) -> usize = ui_make::ct_new_saved_group;
     fn ct_normal_bitmap(table: usize, form: usize) -> usize = ui15a_direct::ct_normal_bitmap;
     fn ct_pressed_bitmap(table: usize, form: usize) -> usize = ui15a_direct::ct_pressed_bitmap;
@@ -2650,7 +2637,6 @@ shims! {
     fn uim_post_event(event: usize) = es_direct::post_event;
     fn uim_select_tab(tab: u8, b: i64) = ui15a_direct::uim_select_tab;
     fn uim_saved_group(main: usize, control: u64) = ui15a_direct::uim_saved_group;
-    fn uim_select_server(ui: usize) = ui14a_direct::uim_select_server;
     fn uim_motd(ui: usize, a: usize, b: usize) = ui14a_direct::uim_motd;
     fn uim_delete_wstring(text: usize) = ui_make::uim_delete_wstring;
     // EEUserInterface.cpp's game host (ui_game_calls.rs)

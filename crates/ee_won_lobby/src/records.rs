@@ -24,6 +24,7 @@ pub struct EeWonNetInfoFields {
 }
 
 /// A games box line's numbers and flags (`EEUICWNGBLine`, the original's +0x14..+0x1e, after the name).
+#[cfg(test)]
 #[repr(C)]
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct EeWonFrontGamesFields {
@@ -39,6 +40,7 @@ pub struct EeWonFrontGamesFields {
 }
 
 /// A rooms box line's counts (`EEUICWNRBLine`, the original's +0x28 and +0x2c, after the name and description).
+#[cfg(test)]
 #[repr(C)]
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct EeWonFrontRoomsFields {
@@ -50,6 +52,7 @@ pub struct EeWonFrontRoomsFields {
 
 /// A stat box line's eight dwords (`EEUICWNSBStat`, the original's +0x14..+0x30, after the text: DrawTextA prints
 /// +0x14..+0x2c with "%ld", the percentages +0x20/+0x24/+0x28 over +0x1c and the time +0x30 / +0x1c).
+#[cfg(test)]
 #[repr(C)]
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct EeWonFrontStatFields {

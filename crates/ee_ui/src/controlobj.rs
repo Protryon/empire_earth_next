@@ -127,12 +127,8 @@ pub enum EeUiControlKind {
     StatusButton,
     /// `EECBUIListBox` (a string list).
     CivList,
-    /// The WON boxes retain their original tags after retiring the terrain lists.
-    WonGamesBox = 33,
-    WonRoomsBox,
-    WonStatBox,
     /// The shells (`EEUIShell::Base` order: button, radio, check, combo, list, edit, slider, control).
-    ShellButton,
+    ShellButton = 36,
     ShellRadio,
     ShellCheck,
     ShellCombo,
@@ -155,7 +151,6 @@ impl EeUiControlKind {
             K::ShellCombo => K::ComboBox,
             K::TLScrolling => K::TextLabel,
             K::LBString => K::ListBox,
-            K::WonGamesBox | K::WonRoomsBox | K::WonStatBox => K::ListBox,
             K::CivList | K::ShellList => K::LBString,
             K::CommandUnits | K::Portrait | K::SelectUnits | K::MiniMap | K::ShellControl => K::RustControl,
             K::Attribute | K::MgStatusBar => K::Upgrade,
@@ -210,9 +205,6 @@ impl EeUiControlKind {
             K::MgStatusBar => "EEUIFMGStatusBar",
             K::StatusButton => "EEUIFMGStatusButton",
             K::CivList => "EECBUIListBox",
-            K::WonGamesBox => "EEUICWonNetGamesBox",
-            K::WonRoomsBox => "EEUICWonNetRoomsBox",
-            K::WonStatBox => "EEUICWonNetStatBox",
         }
     }
 

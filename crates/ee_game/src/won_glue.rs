@@ -261,7 +261,7 @@ const WON_CORE_HOOKS: ee_won_net::cppcore::EeWonCoreHooks = ee_won_net::cppcore:
     new_http_conn: Some(ee_won_net::rustref::ee_won_rustref_new_conn),
 };
 
-/// Ensures WON lobby glue & front host are registered once (pure Rust; replaces `EEWonFrontHost.inl` static init).
+/// Ensures WON lobby glue is registered once (pure Rust; replaces `EEWonFrontHost.inl` static init).
 #[cfg_attr(test, allow(dead_code))]
 pub(crate) fn init_won_glue() {
     static ONCE: std::sync::Once = std::sync::Once::new();
@@ -278,7 +278,6 @@ pub fn ee_app_won_glue_init() {
         // SAFETY: `&WON_CORE_HOOKS` is `'static`
         unsafe {
             ee_won_net::netmade::ee_won_netmade_bind(&WON_CORE_HOOKS);
-            ee_won_lobby::wonfront::ee_won_front_set_host(Some(crate::won_front::front_host));
             ee_won_lobby::resource::init_rust_slots();
             ee_won_gui::gamewin::ee_won_wm_set_image_host(pack_shift_host);
             ee_won_gui::gfxrun::ee_won_graphics_register(None, ee_won_gui::records::EE_WON_SCHEME_COLORS_AT);
@@ -1247,10 +1246,12 @@ fn host(op: Op, a: isize, b: isize, c: isize) -> Option<isize> {
             }
             Op::IsLobbyOpen => LOBBY_OPEN.load(Ordering::Acquire) as isize,
             Op::IsShown => LOBBY_SHOWN.load(Ordering::Acquire) as isize,
-            // the game form's open event once a game is done (wonfront.rs's event, EELobbyGameDoneEvent's call)
-            Op::GameDoneEventNew => ee_won_lobby::wonfront::lobby_game_done_event(),
+            // Each match owns a fresh counter. The second open of form 30 returns to the lobby.
+            Op::GameDoneEventNew => {
+                ee_ui::eventobj::event_new(ee_ui::eventobj::EeUiEventKind::LobbyGameDone, 0, 0, 0) as isize
+            }
             Op::EventDereference => {
-                ee_won_lobby::wonfront::event_deref(a);
+                crate::screens::obj_direct::ref_release(a as usize);
                 0
             }
             // the lobby's boxes
