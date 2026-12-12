@@ -13,7 +13,7 @@ fn trace() -> Vec<(EeWonLobbyEvtRef, isize)> {
     TRACE.with(|t| std::mem::take(&mut *t.borrow_mut()))
 }
 
-const ALL: [K; 43] = [
+const ALL: [K; 45] = [
     K::AcceptClient,
     K::Alert,
     K::AnnounceClientLocation,
@@ -57,6 +57,8 @@ const ALL: [K; 43] = [
     K::SetCrossPromotion,
     K::UpdateAccount,
     K::QueryServerGroups,
+    K::EELobbySyncPlayer,
+    K::EELobbySyncOption,
 ];
 
 #[test]
