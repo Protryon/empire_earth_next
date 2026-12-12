@@ -2448,13 +2448,6 @@ pub(crate) fn ct_layout_rectangle(table: usize, form: usize) {
 
 // ---- EEUIMiniMap.cpp's 7 shims
 
-/// `static_cast<EEAMiniMap*>(MM(map)->mAction)->mPoint = GE2DPoint(x, y)`.
-pub(crate) fn mm_action_point(map: usize, x: f32, y: f32) {
-    let action = with_rec!(map, MiniMap, crate::screens::hud_fields::EeScreensMiniMapFields, |f| f.mAction as usize);
-    // SAFETY: live EEARust action
-    unsafe { (*ga_tail(action)).point = ee_base::math::types::Ge2DPoint { x, y } };
-}
-
 /// `gMiniMapTransformation = reinterpret_cast<EEMiniMap*>(minimap)->mPixelToMap`.
 pub(crate) fn mm_set_transformation(minimap: usize) {
     // SAFETY: live EEMiniMap (`EeRtsMiniMapFields` is its base)

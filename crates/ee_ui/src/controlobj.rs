@@ -116,9 +116,8 @@ pub enum EeUiControlKind {
     CommandUnits,
     // Preserve subsequent tags after retiring the ping meter (21) and portrait (22).
     SelectUnits = 23,
-    MiniMap,
     /// The scenario editor's trigger selection box (`EEUICSelectUnits` of its own kind).
-    TriggerSelectUnits,
+    TriggerSelectUnits = 25,
     /// `EEUIBUpgrade` and its subclasses.
     Upgrade,
     Attribute,
@@ -148,7 +147,7 @@ impl EeUiControlKind {
             K::TLScrolling => K::TextLabel,
             K::LBString => K::ListBox,
             K::ShellList => K::LBString,
-            K::CommandUnits | K::SelectUnits | K::MiniMap | K::ShellControl => K::RustControl,
+            K::CommandUnits | K::SelectUnits | K::ShellControl => K::RustControl,
             K::Attribute | K::MgStatusBar => K::Upgrade,
             K::TriggerSelectUnits => K::SelectUnits,
             K::ShellRadio => K::RadioButton,
@@ -193,7 +192,6 @@ impl EeUiControlKind {
             K::RustControl | K::ShellControl => "EEUIRustControl",
             K::CommandUnits => "EEUICCommandUnits",
             K::SelectUnits | K::TriggerSelectUnits => "EEUICSelectUnits",
-            K::MiniMap => "EEUIMiniMap",
             K::Upgrade => "EEUIBUpgrade",
             K::Attribute => "EEUIFMGAttribute",
             K::MgStatusBar => "EEUIFMGStatusBar",

@@ -380,10 +380,6 @@ pub(crate) fn ib_class_family(unit: usize) -> i64 {
 pub(crate) fn mm_send_flare(x: i64, y: i64) {
     send(M::kMessageSendFlare, &[long(x), long(y)]);
 }
-pub(crate) fn mm_form_ui_state_clear(map: usize) {
-    let form = crate::screens::uit_direct::sh_control_form(map);
-    main_form_ffi::set_ui_state_of(form, 0)
-}
 /// `EENewMRecord(kMessageEndCinematic, {gWorld.mSavedGameSpeed})`.
 pub(crate) fn ev_end_cinematic() {
     send(M::kMessageEndCinematic, &[V::float(r::g_fields().mSavedGameSpeed)]);
@@ -409,10 +405,9 @@ pub(crate) fn uim_main_rust(main: usize, which: u32, a: i64) {
 
 use crate::gamecpp::db_media::EeGameButton;
 use crate::screens::game_actions::{
-    EeScreensGaFields as GaF, EE_SCREENS_GA_BUILD, EE_SCREENS_GA_CALAMITY, EE_SCREENS_GA_LASSO, EE_SCREENS_GA_MINI_MAP,
+    EeScreensGaFields as GaF, EE_SCREENS_GA_BUILD, EE_SCREENS_GA_CALAMITY, EE_SCREENS_GA_LASSO,
     EE_SCREENS_GA_MOUSE_CLICK, EE_SCREENS_GA_SCROLL,
 };
-use crate::screens::hud_fields::EeScreensMiniMapFields as MmF;
 
 fn action_new(kind: u32) -> *mut c_void {
     // SAFETY: allocates Rust-owned `EEARust(kind)`
@@ -437,9 +432,6 @@ pub(crate) fn mf_build_new(rec: usize) {
 }
 pub(crate) fn mf_calamity_new(rec: usize) {
     objects(form(rec)).mCalamity = action_new(EE_SCREENS_GA_CALAMITY)
-}
-pub(crate) fn mm_action_new(map: usize) {
-    with_rec!(map, MiniMap, MmF, |r| r.mAction = action_new(EE_SCREENS_GA_MINI_MAP))
 }
 /// `mBuild->mTechnology = value`.
 pub(crate) fn mf_set_build_tech(rec: usize, value: i64) {
@@ -701,10 +693,6 @@ pub(crate) fn ev_open_form(form: usize) -> i32 {
 /// `gUserInterface->PostSelectEditorTab(tab, page)`.
 pub(crate) fn sh_post_select_tab(tab: u8, page: i32) {
     ui_post(0x421, tab as usize, page as isize as usize);
-}
-/// `gUserInterface->PostAction(mAction)`.
-pub(crate) fn mm_post_action(map: usize) {
-    es_direct::post_action(with_rec!(map, MiniMap, MmF, |r| r.mAction) as usize)
 }
 /// `ResizeGameScreen(gGameWindowWidth, gGameWindowHeight, a, b)`.
 fn resize_game(a: bool, b: bool) {
