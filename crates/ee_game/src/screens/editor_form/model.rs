@@ -39,6 +39,7 @@ pub(crate) struct EditorModel {
     pub elevation_start: Option<u32>,
     pub elevation: crate::screens::editor_elevation::ElevationState,
     pub terrain: crate::screens::editor_terrain::TerrainSelection,
+    pub map_start: Option<u32>,
     pub map: std::sync::Arc<crate::screens::editor_map::MapDraft>,
     pub map_elevation: Option<crate::screens::editor_map::MapElevation>,
     pub map_mode: crate::screens::editor_map::MapMode,

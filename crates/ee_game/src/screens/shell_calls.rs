@@ -302,16 +302,8 @@ pub(crate) fn call<C: Cpp + ?Sized>(c: &mut C, ctl: usize, op: u32, a: i64, b: i
             s as i64
         }
         EE_SCREENS_SH_MAP_CREATE => {
-            // a: the map tab's group
             #[cfg(not(test))]
-            // SAFETY: the editor's live group (its tab is the map tab)
-            if let Some(tab) = crate::screens::editor_groups_ffi::map_tab(a as usize) {
-                crate::screens::editor_map_ffi::ee_screens_semp_call(
-                    &tab,
-                    crate::screens::editor_map::EE_SCREENS_SEMP_CREATE_MAP,
-                    0,
-                );
-            }
+            crate::screens::editor_map_ffi::create_from_model();
             0
         }
         EE_SCREENS_SH_NEW_BITMAP => {

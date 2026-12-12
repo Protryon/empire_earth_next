@@ -861,6 +861,55 @@ pub(crate) fn brush_control(
     )
 }
 
+/// Preserve the script's original form vocabulary, including the elevation selection event.
+fn map_control(
+    index: u32,
+    row: crate::screens::editor_map::MapRow,
+    group: &str,
+    m: &crate::screens::editor_form::EditorModel,
+) -> String {
+    use crate::screens::editor_map::MapKind;
+    let (text, lines, selected) = row.value(&m.map, &mut editor_string);
+    let [l, t, r, b] = row.bounds();
+    let id = row.id;
+    let visible = u8::from(row.visible(&m.map, m.map_mode));
+    let help = row.help_id();
+    let fg = colour(
+        crate::screens::editor_seunx::sepl_color(crate::screens::editor_players::EE_SCREENS_SEPL_FG)
+            .unwrap_or_default(),
+    );
+    let label = format!(" fg={fg} tr=1 fh=11 '' lines=1 '{text}'");
+    let (kind, style, details) = match row.kind {
+        MapKind::Combo => {
+            let file = id == 0x75;
+            let mut list = format!(" tb=1{label} n={} sel={}", lines.len(), selection_text(selected.map(|v| v as u32)));
+            for (k, line) in lines.iter().take(6).enumerate() {
+                list += &format!("{}'{line}'", if k == 0 { " " } else { "|" });
+            }
+            if file {
+                list += " e3=EESEERust";
+            }
+            (if file { "EEUIFileComboBox" } else { "UIComboBox" }, "0,0,0,0 b=0", list)
+        }
+        MapKind::Radio => {
+            ("UIRBMap", "0,0,0,0 b=0", format!(" k={}{label} btn fg=none", u8::from(id == m.map_mode.radio_control())))
+        }
+        MapKind::Create => ("UIBMap", "1,0,0,0 b=2", format!(" fg=1,1,1 tr=1 fh=11 '{text}'")),
+        MapKind::Label if id != 0x71 => ("UITextLabel", "0.4,0,0,0 b=0", label),
+        MapKind::Label | MapKind::Edit => {
+            let (kind, bg) = if row.kind == MapKind::Label {
+                ("UITextLabel", "0.4,0,0,0 b=2")
+            } else {
+                ("UIEditBox", "1,0,0,0 b=2")
+            };
+            (kind, bg, format!(" fg=1,1,1 tr=1 fh=11 '' lines=1 '{text}'"))
+        }
+    };
+    format!(
+        "  c{index} {kind} id={id:#x} ix={index} g={group} r={l},{t},{r},{b} m={visible} bg={style} h={help}{details}"
+    )
+}
+
 /// The form's controls: every control with an index in [first, last] or in the entity group `group` (-1: any): its
 /// class, id, groups, rectangle, display mode, background, border, help string, text colour and font height, texts,
 /// check state, selection and lines, slider value and range, and the trigger events by id.
@@ -870,6 +919,8 @@ pub fn form_digest(first: u32, last: u32, group: i32, out: &mut Vec<String>) {
     let snapshot = x::editor_snapshot();
     use crate::screens::editor_elevation::ElevationRow;
     let mut brush_groups = Vec::new();
+    use crate::screens::editor_map::MapRow;
+    let mut map_group = String::new();
     let mut elevation_group = String::new();
     let mut groups: Vec<(usize, String)> = Vec::new();
     for gi in 0..h(O::FormGroupCount, form, &[]) {
@@ -878,6 +929,9 @@ pub fn form_digest(first: u32, last: u32, group: i32, out: &mut Vec<String>) {
             continue;
         }
         let enabled = h(O::GroupIsEnabled, gr, &[]) != 0;
+        if gi as i32 == MapRow::GROUP {
+            map_group = format!("{gi}{}", if enabled { "" } else { "d" });
+        }
         if gi as i32 == ElevationRow::GROUP {
             elevation_group = format!("{gi}{}", if enabled { "" } else { "d" });
         }
@@ -902,6 +956,12 @@ pub fn form_digest(first: u32, last: u32, group: i32, out: &mut Vec<String>) {
         let c = h(O::FormControl, form, &[i as i64]) as usize;
         i += 1;
         let i = i - 1;
+        if let Some(row) = snapshot.map_start.and_then(|first| MapRow::at(first, i)) {
+            if group < 0 || group == MapRow::GROUP {
+                out.push(map_control(i, row, &map_group, &snapshot));
+            }
+            continue;
+        }
         if let Some(row) = snapshot.elevation_start.and_then(|first| ElevationRow::at(first, i)) {
             if group < 0 || group == ElevationRow::GROUP {
                 let text = row.text(snapshot.elevation, editor_string);

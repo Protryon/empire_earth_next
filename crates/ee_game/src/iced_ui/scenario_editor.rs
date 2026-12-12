@@ -1696,7 +1696,8 @@ impl ScenarioEditorScreen {
                     self.snapshot.map_create_label.as_str(),
                 )
                 .on_press(Message::PressControl(CTL_MAP_CREATE));
-                layers.push(place(25.0, 699.0, 260.0, 21.0, create_btn.into()));
+                let [l, t, r, b] = crate::screens::editor_map::MapRow::from_id(CTL_MAP_CREATE).unwrap().bounds();
+                layers.push(place(l, t, r - l + 1., b - t + 1., create_btn.into()));
             }
             EditorTab::Terrain => {
                 let text_layout = TextLayout {
