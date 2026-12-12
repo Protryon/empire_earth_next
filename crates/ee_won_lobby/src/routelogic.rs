@@ -2712,15 +2712,7 @@ impl EeWonRouteLogic {
             if team && (!self.cb(sender, C_IN_GAME) || self.cnum(sender, C_GAME_ID) as u16 != self.gid(game)) {
                 return;
             }
-            let line = crate::lanobj::LanChatLine { sender: name(sender), text, whisper: false, team };
-            let mut lines = self.game_lines.lock().unwrap_or_else(|e| e.into_inner());
-            if lines.len() >= 200 {
-                lines.pop_front();
-            }
-            lines.push_back(line);
-            return;
-        }
-        if self.chat.get() == 0 {
+            self.push_game_line(crate::lanobj::LanChatLine { sender: name(sender), text, whisper: None, team });
             return;
         }
         let channel = match (spec, flags & 4 != 0, target) {
@@ -2733,9 +2725,27 @@ impl EeWonRouteLogic {
                         user_id: self.won_id(sender),
                         name: name(sender),
                     };
-                    *self.reply_target.lock().unwrap_or_else(|e| e.into_inner()) = Some(peer);
+                    if self.game_member(sender) {
+                        self.push_game_line(crate::lanobj::LanChatLine {
+                            sender: peer.name.clone(),
+                            text: text.clone(),
+                            whisper: Some(crate::lanview::GameWhisper::Incoming(peer.clone())),
+                            team: false,
+                        });
+                    }
+                    if self.chat.get() != 0 {
+                        *self.reply_target.lock().unwrap_or_else(|e| e.into_inner()) = Some(peer);
+                    }
                     IncomingWhisper
                 } else if me == sender {
+                    if self.game_member(target) {
+                        self.push_game_line(crate::lanobj::LanChatLine {
+                            sender: name(sender),
+                            text: text.clone(),
+                            whisper: Some(crate::lanview::GameWhisper::Outgoing(name(target))),
+                            team: false,
+                        });
+                    }
                     OutgoingWhisper(name(target))
                 } else {
                     return;
@@ -2743,7 +2753,22 @@ impl EeWonRouteLogic {
             }
             _ => return,
         };
-        self.push_chat(crate::lanview::InternetChatLine { sender: name(sender), channel, text });
+        if self.chat.get() != 0 {
+            self.push_chat(crate::lanview::InternetChatLine { sender: name(sender), channel, text });
+        }
+    }
+
+    fn game_member(&self, client: isize) -> bool {
+        let game = self.game.get();
+        game != 0 && self.cb(client, C_IN_GAME) && self.cnum(client, C_GAME_ID) as u16 == self.gid(game)
+    }
+
+    fn push_game_line(&self, line: crate::lanobj::LanChatLine) {
+        let mut lines = self.game_lines.lock().unwrap_or_else(|e| e.into_inner());
+        if lines.len() >= 200 {
+            lines.pop_front();
+        }
+        lines.push_back(line);
     }
 
     pub(crate) fn reply_target(&self) -> Option<crate::lanview::WhisperTarget> {
@@ -2756,8 +2781,19 @@ impl EeWonRouteLogic {
         if self.reply_target().as_ref() != Some(target) || self.current.get() == 0 {
             return;
         }
+        self.private_line(target, text, false);
+    }
+
+    pub(crate) fn send_game_whisper(&self, target: &crate::lanview::WhisperTarget, text: &str) {
+        if self.current.get() != 0 {
+            self.private_line(target, text, true);
+        }
+    }
+
+    fn private_line(&self, target: &crate::lanview::WhisperTarget, text: &str, game: bool) {
         let client = self.h(Op::ServerClient, &[self.current.get(), target.id.0 as isize]);
         if client == 0
+            || (game && !self.game_member(client))
             || self.won_id(client) != target.user_id
             || self.cb(client, C_BLOCKED)
             || self.cb(client, C_IGNORED)
@@ -2836,7 +2872,11 @@ impl EeWonRouteLogic {
     /// Use the same single-recipient routing request as the parser's room and whisper commands.
     pub(crate) fn send_chat_line(&self, text: &str, recipient: Option<u16>) {
         let group = self.chat.get();
-        if group == 0 || self.pending.get() != 0 || text.trim().is_empty() || text.chars().count() > 256 {
+        if (group == 0 && (recipient.is_none() || self.game.get() == 0))
+            || self.pending.get() != 0
+            || text.trim().is_empty()
+            || text.chars().count() > 256
+        {
             return;
         }
         let conn = self.connection();

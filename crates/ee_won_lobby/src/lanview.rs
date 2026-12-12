@@ -182,6 +182,7 @@ pub struct LanGame {
 /// One client of the current game.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct LanClient {
+    pub user_id: u32,
     pub id: ClientId,
     pub name: String,
     pub captain: bool,
@@ -1019,6 +1020,35 @@ pub struct WhisperTarget {
     pub name: String,
 }
 
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum GameWhisper {
+    Incoming(WhisperTarget),
+    Outgoing(String),
+}
+
+pub fn game_peers() -> Vec<WhisperTarget> {
+    clients()
+        .into_iter()
+        .filter(|c| !c.is_me)
+        .map(|c| WhisperTarget { id: c.id, user_id: c.user_id, name: c.name })
+        .collect()
+}
+
+/// Recheck identity against the current game's roster at dispatch, even for
+/// a LAN player where the assigned id may be reused after a disconnect.
+pub fn send_game_whisper(target: &WhisperTarget, text: &str) {
+    if !in_staging() || text.trim().is_empty() || text.chars().count() > 256 || !game_peers().contains(target) {
+        return;
+    }
+    if on_internet_screen() {
+        if let Some(route) = internet_route() {
+            route.send_game_whisper(target, text);
+        }
+    } else if let Some(lan) = crate::gameprv::lan_logic() {
+        lan.send_whisper(&text.encode_utf16().collect::<Vec<_>>(), target.id);
+    }
+}
+
 pub fn reply_target() -> Option<WhisperTarget> {
     internet_route()?.reply_target()
 }
@@ -1227,6 +1257,7 @@ pub fn clients() -> Vec<LanClient> {
         .map(|c| {
             let ping = modelobj::call(c, MC::ClientPing, 0, 0, 0) as u16;
             LanClient {
+                user_id: modelobj::get(c, MF::ClientWonUserId) as u32,
                 id: ClientId(modelobj::get(c, MF::ClientId) as u16),
                 name: modelobj::text(c, ModelText::ClientName).to_string(),
                 captain: modelobj::get(c, MF::ClientGameCaptain) != 0,

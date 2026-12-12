@@ -207,17 +207,20 @@ fn sample_host_snapshot(with_transfer: bool, client_ready: bool) -> Snapshot {
                 text: "Pick your teams and ready up!".into(),
                 is_system: false,
                 is_team: false,
+                whisper: None,
             },
             ChatEntry {
                 sender: "Hannibal".into(),
                 text: "Downloading scenario now.".into(),
                 is_system: false,
                 is_team: false,
+                whisper: None,
             },
         ],
         status_banner: String::new(),
         active_tab: StagingTab::GameOptions,
         internet: false,
+        chat_peers: Vec::new(),
         join_requests: Vec::new(),
     }
 }
@@ -247,10 +250,12 @@ fn sample_client_snapshot(client_ready: bool, transfer: Option<FileTransferState
             text: "Ready when you are!".into(),
             is_system: false,
             is_team: false,
+            whisper: None,
         }],
         status_banner: String::new(),
         active_tab: StagingTab::GameOptions,
         internet: false,
+        chat_peers: Vec::new(),
         join_requests: Vec::new(),
     }
 }
@@ -836,8 +841,15 @@ fn team_chat_simulator_and_golden() {
             text: "Flank from the east at 3:00.".into(),
             is_system: false,
             is_team: true,
+            whisper: None,
         },
-        ChatEntry { sender: "Scipio".into(), text: "Copy, bringing cavalry.".into(), is_system: false, is_team: true },
+        ChatEntry {
+            sender: "Scipio".into(),
+            text: "Copy, bringing cavalry.".into(),
+            is_system: false,
+            is_team: true,
+            whisper: None,
+        },
     ];
     let mut s = WonStagingScreen::new(Assets::synthetic(), snap);
     assert_eq!(s.snapshot().active_tab, StagingTab::GameOptions);
@@ -961,4 +973,65 @@ fn game_and_team_recall_are_independent_and_do_not_follow_the_next_game() {
     s.update(Message::RecallChat(Recall::Older));
     s.update(Message::RecallTeamChat(Recall::Older));
     assert!(s.chat_input().is_empty() && s.team_chat_input().is_empty());
+}
+
+#[test]
+fn private_commands_from_either_staging_field_never_broadcast() {
+    use ee_won_lobby::lanview::ClientId;
+    let peer = WhisperTarget { id: ClientId(7), user_id: 45, name: "Jules César".into() };
+    let other = WhisperTarget { id: ClientId(8), user_id: 46, name: "Scipio".into() };
+    let incoming = |who: &WhisperTarget| ChatEntry {
+        sender: who.name.clone(),
+        text: "Hello".into(),
+        whisper: Some(GameWhisper::Incoming(who.clone())),
+        ..Default::default()
+    };
+    for internet in [false, true] {
+        let mut snap = sample_host_snapshot(false, true);
+        snap.internet = internet;
+        snap.chat_peers = vec![peer.clone(), other.clone()];
+        snap.chat = vec![
+            incoming(&peer),
+            ChatEntry {
+                sender: "Caesar".into(),
+                text: "Ready".into(),
+                whisper: Some(GameWhisper::Outgoing(other.name.clone())),
+                ..Default::default()
+            },
+        ];
+        snap.texts.whisper_commands = "dire,d".into();
+        snap.texts.reply_commands = "respond".into();
+        let mut s = WonStagingScreen::new(Assets::synthetic(), snap.clone());
+        let mut sim = simulator(&s, SIZE_1024);
+        sim.find("You whisper to Scipio: Ready").expect("outgoing private staging chat");
+        drop(sim);
+        for line in ["/w unknown message", "/dire someone", "/tell \"Jules César message", "/whisper", "/t"] {
+            s.update(Message::TeamChatInputChanged(line.into()));
+            assert!(s.update(Message::SendTeamChat).is_empty());
+            assert_eq!(s.team_chat_input(), line);
+        }
+        s.update(Message::TeamChatInputChanged("/tell \"Jules César\" hello".into()));
+        assert_eq!(
+            s.update(Message::SendTeamChat),
+            [Action::SendWhisper { target: peer.clone(), text: "hello".into() }]
+        );
+        s.update(Message::ChatInputChanged("/respond private".into()));
+        assert_eq!(s.update(Message::SendChat), [Action::SendWhisper { target: peer.clone(), text: "private".into() }]);
+        s.update(Message::RecallChat(Recall::Older));
+        assert_eq!(s.chat_input(), "/dire \"Jules César\" private");
+        s.update(Message::TeamChatInputChanged("/r secret".into()));
+        snap.chat.push(incoming(&other));
+        s.refresh_snapshot(snap.clone());
+        assert!(s.update(Message::SendTeamChat).is_empty());
+        assert_eq!(s.team_chat_input(), "/r secret");
+        s.update(Message::ChatInputChanged("/reply".into()));
+        assert!(s.update(Message::SendChat).is_empty());
+        assert_eq!(s.chat_input(), "/dire Scipio ");
+        snap.chat_peers.pop();
+        s.refresh_snapshot(snap);
+        s.update(Message::ChatInputChanged("/w Scipio gone".into()));
+        assert!(s.update(Message::SendChat).is_empty());
+        s.update(Message::ChatInputChanged("/r gone".into()));
+        assert!(s.update(Message::SendChat).is_empty());
+    }
 }

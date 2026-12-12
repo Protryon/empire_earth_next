@@ -327,7 +327,8 @@ fn team_chat_crosses_the_wire_from_the_sender_to_its_teammates_only() {
     }
     // the host reads it as the joiner's and sends the line to the joiner's team only: itself (shown locally) and
     // the joiner (its socket); never the opponent
-    host.handle_message(Msg::built(&wire[2..]), 0x102 as *mut c_void);
+    let sender = 0x102 as *mut c_void;
+    host.handle_message(Msg::built(&wire[2..]), sender);
     let reached = deliver(take_sent());
     assert_eq!(reached, vec![0x102], "the line goes out to the teammate's socket only");
     let shown = take_shown();
@@ -341,7 +342,7 @@ fn team_chat_crosses_the_wire_from_the_sender_to_its_teammates_only() {
     assert!(joiner.send_chat_line(&line, false));
     let request = take_sent();
     assert_eq!(request.len(), 1);
-    host.handle_message(Msg::built(&request[0].2[2..]), 0x102 as *mut c_void);
+    host.handle_message(Msg::built(&request[0].2[2..]), sender);
     let mut reached = deliver(take_sent());
     reached.sort_unstable();
     assert_eq!(reached, vec![0x102, 0x103], "a line to everyone reaches every other player's socket");
@@ -355,6 +356,21 @@ fn team_chat_crosses_the_wire_from_the_sender_to_its_teammates_only() {
             (OPPONENT, 0, "flank east".to_owned()),
         ],
         "every player shows it, none as a team line"
+    );
+
+    // 3. The host relays an opponent whisper without displaying it to the host's team.
+    joiner.send_whisper(&line, crate::lanview::ClientId(0x103));
+    let requests = take_sent();
+    assert_eq!(requests.len(), 1);
+    let wire = &requests[0].2;
+    assert!(
+        matches!(lan::read_game(wire, 2), Ok(GameMsg::ChatRequest {flags:lan::CHAT_WHISPER, target:0x103, text}) if text == line)
+    );
+    host.handle_message(Msg::built(&wire[2..]), sender);
+    assert_eq!(deliver(take_sent()), [0x103, 0x102]);
+    assert_eq!(
+        take_shown(),
+        [(OPPONENT, lan::CHAT_WHISPER, "flank east".to_owned()), (JOINER, lan::CHAT_WHISPER, "flank east".to_owned()),]
     );
 }
 

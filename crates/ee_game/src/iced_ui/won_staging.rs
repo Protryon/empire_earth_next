@@ -12,9 +12,9 @@
 //! game's option values index are `GameOptionsCtrl`'s, the map types and colours come from the game. A pure-Rust
 //! state machine over [`WonStagingHost`] with zero `unsafe`, wired in `iced_ui/mod.rs`.
 
-use super::won::chat::{with_history, ChatInput, Recall};
+use super::won::chat::{parse_chat_commands, with_history, ChatInput, ParsedChat, Recall};
 use ee_iced::{Element, ProbeWrap, UiRenderer};
-use ee_won_lobby::lanview::{InternetTab, JoinRequest, LanTab, StagingBrowser};
+use ee_won_lobby::lanview::{GameWhisper, InternetTab, JoinRequest, LanTab, StagingBrowser, WhisperTarget};
 use iced_core::{alignment, Border, Color, Font, Length, Size};
 use iced_widget::{button, column, container, scrollable, text, text_input, Space};
 
@@ -261,6 +261,10 @@ pub struct Texts {
     pub send: String,
     pub ask_to_join: String,
     pub ask_to_join_expl: String,
+    pub whisper_commands: String,
+    pub reply_commands: String,
+    pub you_whisper: String,
+    pub whispers_to_you: String,
     pub accept: String,
     pub reject: String,
     /// `ChatCtrl.EnteringRoom` (`"<c9>Entering <c8><s1>"`)
@@ -336,6 +340,10 @@ impl Texts {
             send: get("ChatCtrl", "Send"),
             ask_to_join: get("ChatCtrl", "SomeoneAsksToJoin"),
             ask_to_join_expl: get("ChatCtrl", "SomeoneAsksToJoinExpl"),
+            whisper_commands: get("ChatCommandLogic", "Whisper"),
+            reply_commands: get("ChatCommandLogic", "Reply"),
+            you_whisper: get("ChatCtrl", "YouWhisper"),
+            whispers_to_you: get("ChatCtrl", "SomeoneWhispersToYou"),
             accept: get("ChatCtrl", "Accept"),
             reject: get("ChatCtrl", "Reject"),
             entering_room: get("ChatCtrl", "EnteringRoom"),
@@ -712,6 +720,7 @@ pub struct ChatEntry {
     pub text: String,
     pub is_system: bool,
     pub is_team: bool,
+    pub whisper: Option<GameWhisper>,
 }
 
 /// Why the Host's Launch button is currently blocked, if at all.
@@ -726,6 +735,9 @@ pub enum LaunchBlockReason {
 
 /// Host abstraction for reading staging room state without live sockets or `ee_won_gui`.
 pub trait WonStagingHost {
+    fn chat_peers(&mut self) -> Vec<WhisperTarget> {
+        Vec::new()
+    }
     fn join_requests(&mut self) -> Vec<JoinRequest> {
         Vec::new()
     }
@@ -772,6 +784,7 @@ pub struct Snapshot {
     pub status_banner: String,
     pub active_tab: StagingTab,
     pub internet: bool,
+    pub chat_peers: Vec<WhisperTarget>,
     pub join_requests: Vec<JoinRequest>,
 }
 
@@ -792,6 +805,7 @@ impl Default for Snapshot {
             status_banner: String::new(),
             active_tab: StagingTab::GameOptions,
             internet: false,
+            chat_peers: Vec::new(),
             join_requests: Vec::new(),
         }
     }
@@ -803,6 +817,17 @@ fn entry(list: &[String], idx: usize) -> &str {
 }
 
 impl Snapshot {
+    fn reply_target(&self) -> Option<&WhisperTarget> {
+        self.chat
+            .iter()
+            .rev()
+            .find_map(|line| match &line.whisper {
+                Some(GameWhisper::Incoming(peer)) => Some(peer),
+                _ => None,
+            })
+            .filter(|peer| self.chat_peers.contains(peer))
+    }
+
     /// Builds a [`Snapshot`] by querying `host`.
     pub fn read(host: &mut impl WonStagingHost) -> Snapshot {
         let mut slots = host.slots();
@@ -829,6 +854,7 @@ impl Snapshot {
             status_banner: host.status_banner(),
             active_tab: host.active_tab(),
             internet: host.internet(),
+            chat_peers: host.chat_peers(),
             join_requests: host.join_requests(),
         }
     }
@@ -1033,6 +1059,7 @@ pub enum Action {
     SetFlag { name: &'static str, value: bool },
     SendChat(String),
     SendTeamChat(String),
+    SendWhisper { target: WhisperTarget, text: String },
     SelectTab(StagingTab),
     Browse(StagingBrowser),
     AnswerJoin { key: u64, accept: bool },
@@ -1127,7 +1154,58 @@ impl WonStagingScreen {
     }
 
     fn push_system_chat(&mut self, msg: impl Into<String>) {
-        self.snapshot.chat.push(ChatEntry { sender: String::new(), text: msg.into(), is_system: true, is_team: false });
+        self.snapshot.chat.push(ChatEntry {
+            sender: String::new(),
+            text: msg.into(),
+            is_system: true,
+            is_team: false,
+            whisper: None,
+        });
+    }
+
+    fn edit_chat(&mut self, value: String, team: bool) {
+        let t = &self.snapshot.texts;
+        let input = if team { &mut self.team_chat_input } else { &mut self.chat_input };
+        input.edit_message(value, &t.whisper_commands, &t.reply_commands, self.snapshot.reply_target());
+    }
+
+    fn submit_chat(&mut self, team: bool) -> Vec<Action> {
+        let t = &self.snapshot.texts;
+        let input = if team { &mut self.team_chat_input } else { &mut self.chat_input };
+        let Some(parsed) = parse_chat_commands(&input.value, &t.whisper_commands, &t.reply_commands) else {
+            return Vec::new();
+        };
+        let action = match parsed {
+            ParsedChat::Whisper { target, text } => {
+                let mut peers = self.snapshot.chat_peers.iter().filter(|peer| peer.name.eq_ignore_ascii_case(&target));
+                let (Some(peer), None) = (peers.next(), peers.next()) else { return Vec::new() };
+                input.submit();
+                Action::SendWhisper { target: peer.clone(), text }
+            }
+            ParsedChat::Reply(text) => {
+                let Some(target) = input.reply(&t.whisper_commands, self.snapshot.reply_target(), &text) else {
+                    return Vec::new();
+                };
+                Action::SendWhisper { target, text }
+            }
+            ParsedChat::Room(text) => {
+                input.submit();
+                let sender = self.snapshot.local_player_name.clone();
+                self.snapshot.chat.push(ChatEntry {
+                    sender,
+                    text: text.clone(),
+                    is_system: false,
+                    is_team: team,
+                    whisper: None,
+                });
+                if team {
+                    Action::SendTeamChat(text)
+                } else {
+                    Action::SendChat(text)
+                }
+            }
+        };
+        vec![action]
     }
 
     fn can_edit_slot(&self, slot_idx: usize) -> bool {
@@ -1404,37 +1482,19 @@ impl WonStagingScreen {
                 Vec::new()
             }
             Message::ChatInputChanged(text) => {
-                self.chat_input.edit(text);
+                self.edit_chat(text, false);
                 Vec::new()
             }
-            Message::SendChat => {
-                let trimmed = self.chat_input.value.trim().to_owned();
-                if trimmed.is_empty() {
-                    return Vec::new();
-                }
-                self.chat_input.submit();
-                let sender = self.snapshot.local_player_name.clone();
-                self.snapshot.chat.push(ChatEntry { sender, text: trimmed.clone(), is_system: false, is_team: false });
-                vec![Action::SendChat(trimmed)]
-            }
+            Message::SendChat => self.submit_chat(false),
             Message::RecallTeamChat(direction) => {
                 self.team_chat_input.recall(direction);
                 Vec::new()
             }
             Message::TeamChatInputChanged(text) => {
-                self.team_chat_input.edit(text);
+                self.edit_chat(text, true);
                 Vec::new()
             }
-            Message::SendTeamChat => {
-                let trimmed = self.team_chat_input.value.trim().to_owned();
-                if trimmed.is_empty() {
-                    return Vec::new();
-                }
-                self.team_chat_input.submit();
-                let sender = self.snapshot.local_player_name.clone();
-                self.snapshot.chat.push(ChatEntry { sender, text: trimmed.clone(), is_system: false, is_team: true });
-                vec![Action::SendTeamChat(trimmed)]
-            }
+            Message::SendTeamChat => self.submit_chat(true),
             Message::AnswerJoin { key, accept } => {
                 if !self.snapshot.internet || !self.snapshot.is_host {
                     return Vec::new();
@@ -1612,7 +1672,16 @@ impl WonStagingScreen {
             }
         }
         for entry in self.snapshot.chat.iter().filter(|e| !e.is_team) {
-            let (line_str, color) = if entry.is_system {
+            let (line_str, color) = if let Some(whisper) = &entry.whisper {
+                let (template, recipient) = match whisper {
+                    GameWhisper::Incoming(_) => (&t.whispers_to_you, ""),
+                    GameWhisper::Outgoing(name) => (&t.you_whisper, name.as_str()),
+                };
+                (
+                    ee_won_lobby::lobbystrings::chat_line(template, [&entry.sender, recipient, ""], [&entry.text, ""]),
+                    super::won_internet::ChatChannel::Whisper.color(),
+                )
+            } else if entry.is_system {
                 (format!("* {}", entry.text), SYSTEM_CHAT_COLOR)
             } else {
                 (format!("{}: {}", entry.sender, entry.text), Color::WHITE)
@@ -1831,7 +1900,16 @@ impl WonStagingScreen {
             lines = lines.push(self.won_label::<R>(&entering, LobbyFontId::Default, sy, ENTERING_CHAT_COLOR));
         }
         for entry in self.snapshot.chat.iter().filter(|e| e.is_team) {
-            let (line_str, color) = if entry.is_system {
+            let (line_str, color) = if let Some(whisper) = &entry.whisper {
+                let (template, recipient) = match whisper {
+                    GameWhisper::Incoming(_) => (&t.whispers_to_you, ""),
+                    GameWhisper::Outgoing(name) => (&t.you_whisper, name.as_str()),
+                };
+                (
+                    ee_won_lobby::lobbystrings::chat_line(template, [&entry.sender, recipient, ""], [&entry.text, ""]),
+                    super::won_internet::ChatChannel::Whisper.color(),
+                )
+            } else if entry.is_system {
                 (format!("* {}", entry.text), SYSTEM_CHAT_COLOR)
             } else {
                 (chat_text_with(&t.normal_chat_line, &entry.sender, Some(&entry.text)), Color::WHITE)

@@ -24,7 +24,8 @@ pub mod users;
 mod documents;
 mod usernames;
 use super::won::browser;
-use super::won::chat::{with_history, ChatInput, Recall};
+use super::won::chat::{parse_chat_commands, whisper_prefix, with_history, ChatInput, Recall};
+pub use super::won::chat::{parse_chat_input, whisper_commands, ParsedChat};
 pub use documents::Page;
 use ee_iced::{Element, ProbeWrap, UiRenderer};
 pub use ee_won_lobby::lanview::QuickPlaySkill;
@@ -818,14 +819,6 @@ impl Default for AdminActionForm {
     }
 }
 
-/// Result of parsing a chat input line (a whisper: `/<whisper command> <user> <msg>`).
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub enum ParsedChat {
-    Room(String),
-    Whisper { target: String, text: String },
-    Reply(String),
-}
-
 /// Matches `ee_won_lobby::dialogs::create_enabled` (`CreateRoomDialog::CheckInput`):
 /// requires a non-empty room name, and a non-empty password when password protection is enabled.
 pub fn check_name_and_password(name: &str, password_required: bool, password: &str) -> Result<(), FormError> {
@@ -913,70 +906,6 @@ pub fn validate_create_account(form: &CreateAccountForm) -> Result<(), FormError
         return Err(FormError::Birthdate);
     }
     Ok(())
-}
-
-/// The whisper commands of a `ChatCommandLogic.Whisper` text ("w, whisper, t, tell"): the names, without the `/`.
-pub fn whisper_commands(list: &str) -> impl Iterator<Item = &str> {
-    // ChatCommandParser uses its built-in short name when no aliases are configured.
-    let list = if list.trim_matches(|c: char| c == ',' || c.is_whitespace()).is_empty() { "w" } else { list };
-    list.split(',').map(str::trim).filter(|c| !c.is_empty())
-}
-
-/// Parse chat using the installed whisper commands and built-in reply aliases.
-pub fn parse_chat_input(raw: &str, whisper: &str) -> Option<ParsedChat> {
-    parse_chat_commands(raw, whisper, "")
-}
-
-fn whisper_prefix(aliases: &str, name: &str) -> String {
-    let command = whisper_commands(aliases).next().unwrap_or_default();
-    if name.contains(char::is_whitespace) || name.contains('"') {
-        format!("/{command} \"{}\" ", name.replace('"', "\"\""))
-    } else {
-        format!("/{command} {name} ")
-    }
-}
-
-fn parse_chat_commands(raw: &str, whisper: &str, reply: &str) -> Option<ParsedChat> {
-    let trimmed = raw.trim();
-    if trimmed.is_empty() {
-        return None;
-    }
-    let Some(command) = trimmed.strip_prefix('/') else { return Some(ParsedChat::Room(trimmed.to_owned())) };
-    let (name, rest) = command.split_once(char::is_whitespace).unwrap_or((command, ""));
-    if ["r", "reply"]
-        .into_iter()
-        .chain(reply.split(',').map(str::trim))
-        .any(|alias| !alias.is_empty() && alias.eq_ignore_ascii_case(name))
-    {
-        return Some(ParsedChat::Reply(rest.trim().to_owned()));
-    }
-    if !whisper_commands(whisper).any(|c| c.eq_ignore_ascii_case(name)) {
-        return Some(ParsedChat::Room(trimmed.to_owned()));
-    }
-    // GetToken accepts a quoted player name. Never reinterpret an incomplete
-    // whisper as a broadcast or silently shorten its recipient to one word.
-    let rest = rest.trim_start();
-    let (target, msg) = if let Some(mut rest) = rest.strip_prefix('"') {
-        let mut target = String::new();
-        loop {
-            let (part, tail) = rest.split_once('"')?;
-            target.push_str(part);
-            if let Some(after_quote) = tail.strip_prefix('"') {
-                target.push('"');
-                rest = after_quote;
-            } else {
-                break (target, tail.strip_prefix(char::is_whitespace)?);
-            }
-        }
-    } else {
-        let (target, msg) = rest.split_once(char::is_whitespace)?;
-        (target.to_owned(), msg)
-    };
-    let msg = msg.trim();
-    if target.trim().is_empty() || msg.is_empty() {
-        return None;
-    }
-    Some(ParsedChat::Whisper { target, text: msg.to_owned() })
 }
 
 /// Host abstraction for reading WON Internet state without live sockets or `unsafe`.
@@ -1383,7 +1312,6 @@ pub struct WonRootScreen {
     user_menu: Option<users::Target>,
     lobby_modal: LobbyModal,
     chat_input: ChatInput,
-    reply_draft: Option<WhisperTarget>,
     tou_return_view: WonSubView,
     credits_return_view: WonSubView,
     credits_started: std::time::Instant,
@@ -1519,7 +1447,6 @@ impl WonRootScreen {
             user_menu: None,
             lobby_modal: LobbyModal::None,
             chat_input: ChatInput::default(),
-            reply_draft: None,
             tou_return_view: WonSubView::Login,
             credits_return_view: WonSubView::Login,
             credits_started: std::time::Instant::now(),
@@ -1548,7 +1475,6 @@ impl WonRootScreen {
         self.open_staging_tab();
         self.apply_routing_prompt();
         self.chat_input = ChatInput::default();
-        self.reply_draft = None;
     }
 
     /// Live refresh from the UI thread: preserves open modals, chat draft, and local selections where still valid.
@@ -1577,7 +1503,6 @@ impl WonRootScreen {
             snapshot.is_logged_in && self.snapshot.is_logged_in && self.snapshot.username == snapshot.username;
         if !same_session || self.snapshot.current_room != snapshot.current_room {
             self.chat_input = ChatInput::default();
-            self.reply_draft = None;
         }
         if !same_session {
             self.reader = documents::Reader::for_session(&snapshot);
@@ -2256,18 +2181,13 @@ impl WonRootScreen {
                 Vec::new()
             }
             Message::ChatInputChanged(v) => {
-                // Bind /r when it is typed. A new incoming message must not redirect a draft.
                 let t = &self.snapshot.texts;
-                let is_reply = |text: &str| {
-                    matches!(
-                        parse_chat_commands(text, &t.whisper_commands, &t.reply_commands),
-                        Some(ParsedChat::Reply(_))
-                    )
-                };
-                if is_reply(&v) && !is_reply(&self.chat_input.value) {
-                    self.reply_draft = self.snapshot.reply_target.clone();
-                }
-                self.chat_input.edit(v);
+                self.chat_input.edit_message(
+                    v,
+                    &t.whisper_commands,
+                    &t.reply_commands,
+                    self.snapshot.reply_target.as_ref(),
+                );
                 Vec::new()
             }
             Message::SendChat => {
@@ -2284,18 +2204,10 @@ impl WonRootScreen {
                 match parsed {
                     ParsedChat::Reply(text) => {
                         let Some(target) =
-                            self.reply_draft.clone().filter(|t| self.snapshot.reply_target.as_ref() == Some(t))
+                            self.chat_input.reply(&texts.whisper_commands, self.snapshot.reply_target.as_ref(), &text)
                         else {
                             return Vec::new();
                         };
-                        let prefix = whisper_prefix(&texts.whisper_commands, &target.name);
-                        if text.is_empty() {
-                            self.chat_input.edit(prefix);
-                            return Vec::new();
-                        }
-                        // Recalling /r must not send an old private message to a different sender.
-                        self.chat_input.edit(format!("{prefix}{text}"));
-                        self.chat_input.submit();
                         self.snapshot.chat.push(WonChatEntry {
                             timestamp: String::new(),
                             sender,
@@ -2329,7 +2241,6 @@ impl WonRootScreen {
             }
             Message::Logout => {
                 self.chat_input = ChatInput::default();
-                self.reply_draft = None;
                 self.split = Split::default();
                 self.friends = friends::Panel::default();
                 self.user_menu = None;

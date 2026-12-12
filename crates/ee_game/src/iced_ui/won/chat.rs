@@ -1,5 +1,78 @@
 //! ChatCtrl.cfg gives each input its own 100 sent lines and a 256-character limit.
+use ee_won_lobby::lanview::WhisperTarget;
 use std::collections::VecDeque;
+
+/// Result of parsing a chat input line (a whisper: `/<whisper command> <user> <msg>`).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum ParsedChat {
+    Room(String),
+    Whisper { target: String, text: String },
+    Reply(String),
+}
+
+/// The whisper commands of a `ChatCommandLogic.Whisper` text ("w, whisper, t, tell"): the names, without the `/`.
+pub fn whisper_commands(list: &str) -> impl Iterator<Item = &str> {
+    // ChatCommandParser uses its built-in short name when no aliases are configured.
+    let list = if list.trim_matches(|c: char| c == ',' || c.is_whitespace()).is_empty() { "w" } else { list };
+    list.split(',').map(str::trim).filter(|c| !c.is_empty())
+}
+
+/// Parse chat using the installed whisper commands and built-in reply aliases.
+pub fn parse_chat_input(raw: &str, whisper: &str) -> Option<ParsedChat> {
+    parse_chat_commands(raw, whisper, "")
+}
+
+pub fn whisper_prefix(aliases: &str, name: &str) -> String {
+    let command = whisper_commands(aliases).next().unwrap_or_default();
+    if name.contains(char::is_whitespace) || name.contains('"') {
+        format!("/{command} \"{}\" ", name.replace('"', "\"\""))
+    } else {
+        format!("/{command} {name} ")
+    }
+}
+
+pub fn parse_chat_commands(raw: &str, whisper: &str, reply: &str) -> Option<ParsedChat> {
+    let trimmed = raw.trim();
+    if trimmed.is_empty() {
+        return None;
+    }
+    let Some(command) = trimmed.strip_prefix('/') else { return Some(ParsedChat::Room(trimmed.to_owned())) };
+    let (name, rest) = command.split_once(char::is_whitespace).unwrap_or((command, ""));
+    if ["r", "reply"]
+        .into_iter()
+        .chain(reply.split(',').map(str::trim))
+        .any(|alias| !alias.is_empty() && alias.eq_ignore_ascii_case(name))
+    {
+        return Some(ParsedChat::Reply(rest.trim().to_owned()));
+    }
+    if !whisper_commands(whisper).chain(["w", "whisper", "t", "tell"]).any(|c| c.eq_ignore_ascii_case(name)) {
+        return Some(ParsedChat::Room(trimmed.to_owned()));
+    }
+    // GetToken accepts a quoted player name. Never reinterpret an incomplete
+    // whisper as a broadcast or silently shorten its recipient to one word.
+    let rest = rest.trim_start();
+    let (target, msg) = if let Some(mut rest) = rest.strip_prefix('"') {
+        let mut target = String::new();
+        loop {
+            let (part, tail) = rest.split_once('"')?;
+            target.push_str(part);
+            if let Some(after_quote) = tail.strip_prefix('"') {
+                target.push('"');
+                rest = after_quote;
+            } else {
+                break (target, tail.strip_prefix(char::is_whitespace)?);
+            }
+        }
+    } else {
+        let (target, msg) = rest.split_once(char::is_whitespace)?;
+        (target.to_owned(), msg)
+    };
+    let msg = msg.trim();
+    if target.trim().is_empty() || msg.is_empty() {
+        return None;
+    }
+    Some(ParsedChat::Whisper { target, text: msg.to_owned() })
+}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Recall {
@@ -10,6 +83,7 @@ pub enum Recall {
 #[derive(Default)]
 pub struct ChatInput {
     pub value: String,
+    reply_draft: Option<WhisperTarget>,
     sent: VecDeque<String>,
     browsing: Option<(usize, String)>,
 }
@@ -20,7 +94,30 @@ impl ChatInput {
         self.browsing = None;
     }
 
+    /// Bind /r at the start of the edit, so incoming chat cannot redirect a draft.
+    pub fn edit_message(&mut self, value: String, whisper: &str, reply: &str, peer: Option<&WhisperTarget>) {
+        let is_reply = |value: &str| matches!(parse_chat_commands(value, whisper, reply), Some(ParsedChat::Reply(_)));
+        if is_reply(&value) && !is_reply(&self.value) {
+            self.reply_draft = peer.cloned();
+        }
+        self.edit(value);
+    }
+
+    pub fn reply(&mut self, aliases: &str, peer: Option<&WhisperTarget>, text: &str) -> Option<WhisperTarget> {
+        let target = self.reply_draft.clone().filter(|t| peer == Some(t))?;
+        let prefix = whisper_prefix(aliases, &target.name);
+        if text.is_empty() {
+            self.edit(prefix);
+            return None;
+        }
+        // Recall the explicit recipient, so history cannot follow a different whisper.
+        self.edit(format!("{prefix}{text}"));
+        self.submit();
+        Some(target)
+    }
+
     pub fn submit(&mut self) {
+        self.reply_draft = None;
         self.browsing = None;
         if self.sent.len() == 100 {
             self.sent.pop_front();

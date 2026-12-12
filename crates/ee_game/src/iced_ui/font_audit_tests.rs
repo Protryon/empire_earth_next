@@ -868,6 +868,7 @@ fn audit_every_screen(host: &mut RealAuditHost, lobby: &dyn Fn(&str, &str) -> Op
             text: "Pick your civ!".into(),
             is_system: false,
             is_team: false,
+            whisper: None,
         }],
         ..Default::default()
     };

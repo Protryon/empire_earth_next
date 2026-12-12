@@ -131,10 +131,20 @@ impl ws::WonStagingHost for LiveWonStagingHost {
         Some(ws::FileTransferState { file_name: t.file_name, file_size_bytes: 0, checksum: 0, players })
     }
 
+    fn chat_peers(&mut self) -> Vec<lanview::WhisperTarget> {
+        lanview::game_peers()
+    }
+
     fn chat_log(&mut self) -> Vec<ws::ChatEntry> {
         lanview::chat()
             .into_iter()
-            .map(|l| ws::ChatEntry { sender: l.sender, text: l.text, is_system: false, is_team: l.team })
+            .map(|l| ws::ChatEntry {
+                sender: l.sender,
+                text: l.text,
+                is_system: false,
+                is_team: l.team,
+                whisper: l.whisper,
+            })
             .collect()
     }
 
@@ -216,6 +226,7 @@ pub(in super::super) fn dispatch_won_staging_action(action: ws::Action) {
             };
             option(flag, value as usize);
         }
+        A::SendWhisper { target, text } => lanview::send_game_whisper(&target, &text),
         A::SendChat(text) => {
             lanview::send_chat(&text, false);
         }

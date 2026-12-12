@@ -1002,3 +1002,41 @@ fn replies_use_only_the_last_incoming_whisper_until_a_room_or_account_change() {
     assert_eq!(requests, [(44, 4, 0x4008)]);
     lg.release_all();
 }
+
+#[test]
+fn staging_whispers_reach_only_the_game_peer_without_a_lobby_room() {
+    use crate::lanview::{ClientId, GameWhisper, WhisperTarget};
+    let lg = with_script(Box::new(|op, v| match op {
+        Op::ServerNum if v[1] == S_CONNECTION => 44,
+        Op::ServerNum if v[1] == S_MY_CLIENT => 7,
+        Op::ClientNum if v[1] == C_ID => 0x4000 + v[0],
+        Op::ClientNum if v[1] == C_WON_ID => 50 + v[0],
+        Op::ServerClient => v[1] - 0x4000,
+        Op::GroupNum if v[1] == G_ID => v[0],
+        Op::ClientNum if v[1] == C_IN_GAME => 1,
+        Op::ClientNum if v[1] == C_GAME_ID && v[0] == 8 => 6,
+        _ => 0,
+    }));
+    lg.current.set(1);
+    lg.set_game_room(6);
+    let peer = |p: u16| WhisperTarget { id: ClientId(0x4000 + p), user_id: 50 + p as u32, name: p.to_string() };
+    let whisper = |sender, target| lg.record_chat(4, 4, sender, Some(target), "line".into(), |c| c.to_string());
+    whisper(9, 7);
+    whisper(8, 7);
+    whisper(7, 8);
+    assert!(lg.chat_lines().is_empty());
+    assert!(lg.reply_target().is_none());
+    let lines = lg.game_lines();
+    assert_eq!(lines.len(), 2);
+    assert_eq!(lines[0].whisper, Some(GameWhisper::Incoming(peer(8))));
+    assert_eq!(lines[1].whisper, Some(GameWhisper::Outgoing("8".into())));
+    lg.send_game_whisper(&peer(8), "reply");
+    lg.send_game_whisper(&peer(9), "outside game");
+    lg.send_game_whisper(&WhisperTarget { user_id: 99, ..peer(8) }, "reused id");
+    lg.set_game_room(5);
+    lg.send_game_whisper(&peer(8), "left");
+    let sent = made(Op::ConnSendChat);
+    assert_eq!(sent.len(), 1);
+    assert_eq!((sent[0][0], sent[0][2], sent[0][3]), (44, 4, 0x4008));
+    lg.release_all();
+}

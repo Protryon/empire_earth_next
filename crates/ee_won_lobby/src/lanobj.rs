@@ -130,7 +130,7 @@ pub struct EeWonLan {
 pub struct LanChatLine {
     pub sender: String,
     pub text: String,
-    pub whisper: bool,
+    pub whisper: Option<crate::lanview::GameWhisper>,
     pub team: bool,
 }
 
@@ -577,7 +577,7 @@ impl EeWonLan {
                 self.on(Op::LanWhisperReceived, sender);
             }
         }
-        self.record_chat(sender as isize, text, flags);
+        self.record_chat(sender as isize, target as isize, text, flags);
         let d = ((line_flags as isize) << 32) | text.len() as isize;
         self.op(Op::LanRecvChat, sender, target, text.as_ptr() as isize, d);
     }
@@ -736,7 +736,7 @@ impl EeWonLan {
     }
 
     /// Keeps a delivered line for an outside UI (`chat_lines`): the sender's name from its client.
-    fn record_chat(&self, sender: isize, text: &[u16], flags: u16) {
+    fn record_chat(&self, sender: isize, target: isize, text: &[u16], flags: u16) {
         // the game's object only (a scripted host's clients are not the model's)
         if self.owned.is_none() || crate::modelobj::of(sender).is_none() {
             return;
@@ -745,7 +745,24 @@ impl EeWonLan {
         let line = LanChatLine {
             sender: name.units().iter().copied().filter_map(char::from_u32).collect(),
             text: String::from_utf16_lossy(text),
-            whisper: lan::chat_route(flags) == lan::ChatRoute::Whisper,
+            whisper: if target == 0 {
+                None
+            } else {
+                use crate::lanview::{ClientId, GameWhisper, WhisperTarget};
+                use crate::modelobj::{self, EeWonModelField as MF, ModelText};
+                let me = self.my_client() as isize;
+                if sender == me {
+                    Some(GameWhisper::Outgoing(modelobj::text(target, ModelText::ClientName).to_string()))
+                } else if target == me {
+                    Some(GameWhisper::Incoming(WhisperTarget {
+                        id: ClientId(modelobj::get(sender, MF::ClientId) as u16),
+                        user_id: modelobj::get(sender, MF::ClientWonUserId) as u32,
+                        name: name.to_string(),
+                    }))
+                } else {
+                    return;
+                }
+            },
             team: flags & lan::CHAT_TEAM != 0,
         };
         let mut chat = self.chat.lock().unwrap_or_else(|e| e.into_inner());
@@ -790,6 +807,12 @@ impl EeWonLan {
         }
         self.send_chat(text, if team { lan::CHAT_TEAM } else { 0 }, 0);
         true
+    }
+
+    pub(crate) fn send_whisper(&self, text: &[u16], target: crate::lanview::ClientId) {
+        if self.is_connected() && !text.is_empty() {
+            self.send_chat(text, lan::CHAT_WHISPER, target.0);
+        }
     }
 
     /// Sends a chat request (text, flags, whisper target) to the host.
