@@ -603,26 +603,6 @@ pub fn sim_direct(op: EeSimDriverSim, p: usize, a: &[i64; 6], _f: &[f32; 4]) -> 
 
     let r = unsafe {
         match op {
-            O::EditorForm => {
-                if gc::globals::get!(gUIManager).is_null() {
-                    0
-                } else {
-                    rec::ui_manager().mScenarioEditorForm as usize as i64
-                }
-            }
-            O::ScreenEventOf => {
-                if p != 0 && rec::ui_event(p).mEventKind == ee_ui::eventobj::EeUiEventKind::Screen {
-                    p as i64
-                } else {
-                    0
-                }
-            }
-            O::ScreenEventCode => {
-                if p == 0 {
-                    return Some(0);
-                }
-                rec::ui_event(p).mEventArgs[0] as i64
-            }
             O::PhysicsRandom => {
                 let phys = gc::globals::get!(gPhysics) as *mut crate::physics::EePhysicsObject;
                 if !phys.is_null() {
@@ -919,7 +899,6 @@ pub fn sim_direct(op: EeSimDriverSim, p: usize, a: &[i64; 6], _f: &[f32; 4]) -> 
                     0
                 }
             }
-            O::FormShellOf => form_shell_of(p),
             O::DmUnitSize => core::mem::offset_of!(ee_sim::world::unit::Unit, complex) as i64,
             O::DmCxSize => {
                 (core::mem::offset_of!(ee_sim::world::unit::Unit, physical_model)
@@ -994,65 +973,6 @@ pub fn sim_direct_float(op: EeSimDriverSim, p: usize, a: &[i64; 6]) -> Option<f6
             _ => return None,
         }
     })
-}
-
-/// `EEUIShell::Of(UIForm*)`: `EEUIShell` base subobject of `EEUIShellForm` (`UIForm` is 1 pointer).
-fn form_shell_of(p: usize) -> i64 {
-    if p == 0 {
-        return 0;
-    }
-    let Some(f) = ee_ui::direct::form(ptr(p)) else {
-        return 0;
-    };
-    if ee_ui::formobj::ee_ui_form_kind(&f) == ee_ui::formobj::EeUiFormKind::Shell {
-        (p + core::mem::size_of::<usize>()) as i64
-    } else {
-        0
-    }
-}
-
-/// `EEFixtureFormTypeName`: MSVC `typeid(...).name()` for a `UIForm*`.
-fn form_type_name(p: usize) -> &'static str {
-    use ee_ui::formobj::{ee_ui_form_kind, EeUiFormKind};
-    let Some(f) = ee_ui::direct::form(ptr(p)) else {
-        return "class UIForm";
-    };
-    match ee_ui_form_kind(&f) {
-        EeUiFormKind::MainGame => "class EEUIFMainGame",
-        EeUiFormKind::ScenarioEditor => "class EEUIFScenarioEditor",
-        EeUiFormKind::Shell => "class EEUIShellForm",
-        _ => "class UIForm",
-    }
-}
-
-/// Direct Rust answers for [`EeSimDriverSim`] text cases moved out of `EETestFixture.cpp`'s `ee_simcpp_sim_text`.
-pub fn sim_direct_text(op: EeSimDriverSim, p: usize) -> Option<String> {
-    match op {
-        EeSimDriverSim::FormTypeName => Some(form_type_name(p).to_string()),
-        #[cfg(not(test))]
-        EeSimDriverSim::ShellKindName => {
-            if p == 0 {
-                return Some(String::new());
-            }
-            // SAFETY: p is a live EEUIShell* (first field mState), and ee_screens_shell_name returns a static C string
-            unsafe {
-                let state = *(p as *const *const c_void);
-                if state.is_null() {
-                    return Some(String::new());
-                }
-                let s = crate::screens::shells_ffi::ee_screens_shell_name(state.cast());
-                Some(if s.is_null() {
-                    String::new()
-                } else {
-                    std::ffi::CStr::from_ptr(s).to_string_lossy().into_owned()
-                })
-            }
-        }
-        _ => {
-            let _ = p;
-            None
-        }
-    }
 }
 
 /// Direct Rust answers for [`EeSimDriverSed`] cases moved out of `EETestFixture.cpp`'s `ee_simcpp_sed`.
@@ -1215,7 +1135,6 @@ pub fn sed_direct(op: EeSimDriverSed, p: usize, a: &[i64; 6], f: &[f32; 4], s: O
                 }
                 0
             }
-            O::UiFormShellOf => form_shell_of(p),
             O::CivListReset => {
                 ee_ui::direct::list_call(ptr(p), ee_ui::listobj::EeUiListCall::ChangeSelectionIndex, 0, 0);
                 0
@@ -1377,14 +1296,6 @@ pub fn sed_direct(op: EeSimDriverSed, p: usize, a: &[i64; 6], f: &[f32; 4], s: O
                 {
                     crate::screens::shells_ffi::ee_screens_shell_op_at(cptr(p), a[0] as u32, a[1], a[2], null_mut())
                 }
-            }
-            #[cfg(not(test))]
-            O::ShellOf => {
-                if p == 0 {
-                    return Some(0);
-                }
-                // SAFETY: p is a live UIControl*
-                crate::screens::ui_make::ee_screens_shell_of_control(ptr(p)) as usize as i64
             }
             O::ProcessEvent => {
                 if p == 0 || gc::globals::get!(gUIManager).is_null() {
@@ -2084,7 +1995,6 @@ pub fn sed_direct_text(op: EeSimDriverSed, p: usize, a: i64, s: Option<&str>) ->
                     (*ptr).bytes().to_vec()
                 }
             }
-            O::UiFormTypeName => form_type_name(p).as_bytes().to_vec(),
             _ => return None,
         }
     })
@@ -2168,8 +2078,6 @@ mod tests {
         let zeros = [0i64; 6];
         let fzeros = [0.0f32; 4];
         for op in [
-            EeSimDriverSim::EditorForm,
-            EeSimDriverSim::ScreenEventCode,
             EeSimDriverSim::MiniMapSnapshot,
             EeSimDriverSim::DmPhysLastOos,
             EeSimDriverSim::DmPhysInputs,

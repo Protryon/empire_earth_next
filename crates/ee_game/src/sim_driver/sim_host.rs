@@ -1,5 +1,5 @@
-//! TEST ONLY: EE-SIM's host reads and drives that were EESim.cpp's bodies (the C++ answers each call through
-//! [`super::sim_ops`]): the UI's controls under the UI lock (the form on top, its class, a click, the lobby's combos,
+//! TEST ONLY: EE-SIM reads and drives screen models under the frame lock
+//! (the visible screen, its name, a click, the lobby's combos,
 //! the screens' lists, the control of a screen event), the physics' clock, the editor's presence, the idle human's
 //! set-up, the save request, the platform switches, --flare and --volcano, the rules' overrides, the AI manifest's
 //! ids, a unit class's value, and the simulation capture's sweeps (the five minutes' and the end's: the combat
@@ -16,7 +16,7 @@ use crate::iced_ui::ScreenId;
 use crate::screens::ui_ids::{EELoadGameControl, EESinglePlayerLoadGameControl};
 
 use super::host::*;
-use super::sim_ops::{h, hd, hf, ht, EeSimDriverSim as O, UiLock};
+use super::sim_ops::{h, hd, hf, EeSimDriverSim as O, UiLock};
 
 /// cbindgen:ignore
 mod sys {
@@ -47,58 +47,19 @@ fn combat_flush() {
     sys::ee_combat_capture_fold_flush();
 }
 
-const TRIGGER_EVENT: i64 = 0x3f0; // kControlTriggerButtonUp
 const FORM_LOBBY: u32 = 26;
 const CAMPAIGN_SCENARIO_LIST: u32 = 2; // the campaign scenario select form's scenario list
 
-fn form_id(form: usize) -> u32 {
-    h(O::FormId, form, &[]) as u32
-}
-
-fn control_count(form: usize) -> u32 {
-    h(O::FormControlCount, form, &[]) as u32
-}
-
-fn control(form: usize, k: u32) -> usize {
-    h(O::FormControl, form, &[k as i64]) as usize
-}
-
-fn lines(list: usize) -> Vec<String> {
-    (0..h(O::ListLineCount, list, &[])).map(|k| ht(O::ListData, list, k)).collect()
-}
-
-/// The form on top's id (0: none).
+/// The visible screen, including model-backed dialogs over the game or editor.
 pub fn top_form() -> u32 {
-    if !crate::gamecpp::globals::have!(gUIManager) {
-        return 0;
-    }
     let _lock = UiLock::hold();
-    // (a model-backed screen on top of all: its form id, as when it was a toolkit form; iced_ui::nav)
-    if let Some(form) = crate::iced_ui::nav_top_form() {
-        return form;
-    }
-    let form = gc::server_direct::current_form();
-    if form != 0 {
-        form_id(form) as u32
-    } else {
-        0
-    }
+    let (_, id, model, _) = crate::iced_ui::fixture_navigation();
+    model.unwrap_or(id)
 }
 
-/// The form on top's class name (a form shell: the class its kind replaces; a message box is EEUIFError).
+/// The driver's timeout diagnostic identifies the same screen as top_form.
 pub fn top_form_class() -> String {
-    let mut class = "none".to_string();
-    if crate::gamecpp::globals::have!(gUIManager) {
-        let _lock = UiLock::hold();
-        let form = gc::server_direct::current_form();
-        let shell = if form != 0 { h(O::FormShellOf, form, &[]) as usize } else { 0 };
-        if shell != 0 {
-            class = ht(O::ShellKindName, shell, 0);
-        } else if form != 0 {
-            class = ht(O::FormTypeName, form, 0);
-        }
-    }
-    class
+    ScreenId::from_form(top_form()).map_or_else(|| "none".to_owned(), |id| format!("{id:?}"))
 }
 
 /// The control's trigger fired: 0, 1 the form is not on top or has no such control, 2 the control has no trigger.
@@ -110,73 +71,40 @@ pub fn click(form: u32, index: u32) -> i32 {
         crate::screens::lobby_form_ffi::act(index, crate::screens::lobby_model::LobbyAct::Click);
         return 0;
     }
-    // a model-backed screen's control: its event, as the form's trigger ran it
-    if let Some(clicked) = crate::iced_ui::nav_click(form, index) {
-        return if clicked { 0 } else { 2 };
+    match crate::iced_ui::nav_click(form, index) {
+        Some(true) => 0,
+        Some(false) => 2,
+        None => 1,
     }
-    let top = gc::server_direct::current_form();
-    if top == 0 || form_id(top) != form as u32 || index as u32 >= control_count(top) {
-        return 1;
-    }
-    let c = control(top, index as u32);
-    if c == 0 || h(O::ControlTriggerEvent, c, &[TRIGGER_EVENT]) == 0 {
-        return 2;
-    }
-    h(O::ControlFire, c, &[TRIGGER_EVENT]);
-    0
-}
-
-fn combo(form: usize, index: i32) -> usize {
-    if form == 0 || index < 0 || index as u32 >= control_count(form) {
-        return 0;
-    }
-    h(O::ComboOf, control(form, index as u32), &[]) as usize
 }
 
 /// The lobby combo's lines and selection; None when the control is not a combo on the lobby. The lobby's form is
 /// model-backed (`screens::lobby_model`): its combos are the model's while its screen tops the screen stack.
 pub fn combo_lines(index: i32) -> Option<(Vec<String>, i32)> {
     let _lock = UiLock::hold();
-    if crate::iced_ui::nav_top_form() == Some(FORM_LOBBY) {
-        let control = u32::try_from(index).ok()?;
-        // (a control the lobby has not filled yet: an empty combo, as the toolkit's was before its first fill)
-        return crate::iced_ui::with_lobby(|m| {
-            let c = m.control(control);
-            let lines = c.lines.iter().map(|l| String::from_utf8_lossy(l).into_owned()).collect();
-            let (ok, selection) = c.current();
-            Some((lines, if ok { selection as i32 } else { -1 }))
-        });
-    }
-    let form = gc::server_direct::current_form();
-    if form == 0 || form_id(form) != FORM_LOBBY {
+    if crate::iced_ui::nav_top_form() != Some(FORM_LOBBY) {
         return None;
     }
-    let c = combo(form, index);
-    let list = if c != 0 { h(O::ComboList, c, &[]) as usize } else { 0 };
-    if list == 0 {
-        return None;
-    }
-    let lines = lines(list);
-    let mut selection: u32 = 0xffff_ffff;
-    h(O::ComboSelection, c, &[&mut selection as *mut u32 as i64]);
-    Some((lines, selection as u32 as i32 as i32))
+    let control = u32::try_from(index).ok()?;
+    crate::iced_ui::with_lobby(|m| {
+        let c = m.control(control);
+        let lines = c.lines.iter().map(|l| String::from_utf8_lossy(l).into_owned()).collect();
+        let (ok, selection) = c.current();
+        Some((lines, if ok { selection as i32 } else { -1 }))
+    })
 }
 
-/// The lobby combo's selection set (`SetCurrentSelection`: its selection event run); false when the lobby went away.
+/// Pick a line through the same model action as the rendered lobby.
 pub fn combo_select(index: i32, line: u32) -> bool {
     let _lock = UiLock::hold();
-    // the model-backed lobby: the line picked on its model as a person picks it, its event run
-    #[cfg(not(test))]
-    if crate::iced_ui::nav_top_form() == Some(FORM_LOBBY) {
-        let Ok(control) = u32::try_from(index) else { return false };
-        crate::screens::lobby_form_ffi::act(control, crate::screens::lobby_model::LobbyAct::Pick(line));
-        return true;
-    }
-    let c = combo(gc::server_direct::current_form(), index);
-    if c == 0 {
+    let Ok(control) = u32::try_from(index) else { return false };
+    if crate::iced_ui::nav_top_form() != Some(FORM_LOBBY) {
         return false;
     }
-    h(O::ComboSetSelection, c, &[line as i64]);
+    #[cfg(not(test))]
+    crate::screens::lobby_form_ffi::act(control, crate::screens::lobby_model::LobbyAct::Pick(line));
+    #[cfg(test)]
+    let _ = (control, line);
     true
 }
 
@@ -211,25 +139,7 @@ pub fn list_select(which: i32, line: u32) -> bool {
 /// The control of the form on top whose trigger is the screen event `code` (-1: none, or another form).
 pub fn control_with_event(form: u32, code: u32) -> i32 {
     let _lock = UiLock::hold();
-    if crate::iced_ui::nav_top_form() == Some(form) {
-        return crate::iced_ui::nav_event_control(form, code).map_or(-1, |control| control as i32);
-    }
-    let top = gc::server_direct::current_form();
-    if top == 0 || form_id(top) != form as u32 {
-        return -1;
-    }
-    for k in 0..control_count(top) {
-        let c = control(top, k);
-        let event = if c != 0 {
-            h(O::ScreenEventOf, h(O::ControlTriggerEvent, c, &[TRIGGER_EVENT]) as usize, &[]) as usize
-        } else {
-            0
-        };
-        if event != 0 && h(O::ScreenEventCode, event, &[]) as u32 == code {
-            return k as i32;
-        }
-    }
-    -1
+    crate::iced_ui::nav_event_control(form, code).map_or(-1, |control| control as i32)
 }
 
 /// The physics' clock and state.
@@ -248,8 +158,8 @@ pub fn physics() -> EeSimDriverPhysics {
 /// The scenario editor on top with a map.
 pub fn editor_up() -> bool {
     let _lock = UiLock::hold();
-    let editor = h(O::EditorForm, 0, &[]);
-    editor != 0 && gc::server_direct::current_form() as i64 == editor && !gc::records::g_rts().mMap.is_null()
+    let editor = crate::screens::ui_objects::editor_form() as usize;
+    editor != 0 && gc::server_direct::current_form() == editor && !gc::records::g_rts().mMap.is_null()
 }
 
 /// The idle human as the harness's civilization pre-empt leaves it (ai_game.py: the civilization builder opened and

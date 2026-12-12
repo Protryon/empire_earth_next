@@ -2,7 +2,7 @@
 //! (`ee/EEUIShell.h`); the host is `ee_screenscpp_shell` (`User Interface Thread/EEUIShell.cpp`). The shells by
 //! control ([`with`]) for the Rust that holds a shell's control.
 
-use core::ffi::{c_char, c_void};
+use core::ffi::c_void;
 use std::collections::BTreeMap;
 use std::sync::Mutex;
 
@@ -295,15 +295,6 @@ pub unsafe fn ee_screens_shell_op(s: *const EeScreensShell, op: u32, a: i64, b: 
         unsafe { core::slice::from_raw_parts_mut(f, 4) }.copy_from_slice(&buf);
     }
     r
-}
-
-/// The deleted class's name (NUL-terminated, static).
-///
-/// # Safety
-/// `s` is NULL or a live shell.
-pub unsafe fn ee_screens_shell_name(s: *const EeScreensShell) -> *const c_char {
-    // SAFETY: the contract
-    unsafe { s.as_ref() }.map_or(c"EEUIShell".as_ptr(), |s| s.kind.name().as_ptr())
 }
 
 /// The shell's destructor.

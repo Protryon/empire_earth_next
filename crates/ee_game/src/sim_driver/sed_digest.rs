@@ -721,9 +721,9 @@ pub fn controls_digest(condition: bool, out: &mut Vec<String>) {
 
 /// A control's class: a shell's is the class its kind replaces.
 pub fn type_name(control: usize) -> String {
-    let shell = h(O::ShellOf, control, &[]) as usize;
-    if shell != 0 {
-        return super::sim_ops::ht(super::sim_ops::EeSimDriverSim::ShellKindName, shell, 0);
+    #[cfg(not(test))]
+    if let Some(name) = crate::screens::shells_ffi::with_kind(control as _, |kind, _| kind.name()) {
+        return name.to_string_lossy().into_owned();
     }
     control_class(control)
 }
