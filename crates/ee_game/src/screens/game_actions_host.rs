@@ -161,6 +161,7 @@ pub const EE_SCREENS_GAH_N_NEW_RECONNECT: u32 = EE_SCREENS_GA_OP_NET << 8 | 173;
 /// The improvement applied to the unit `p` (i1: lowered); its unit tab shown; the help string updated.
 pub const EE_SCREENS_GAH_E_APPLY_IMPROVEMENT: u32 = EE_SCREENS_GA_OP_EDITOR << 8 | 100;
 pub const EE_SCREENS_GAH_E_SHOW_UNIT: u32 = EE_SCREENS_GA_OP_EDITOR << 8 | 101;
+#[cfg(test)]
 pub const EE_SCREENS_GAH_E_HELP: u32 = EE_SCREENS_GA_OP_EDITOR << 8 | 102;
 /// Player list entry i1's civilization file applied; its start epoch posted (406).
 pub const EE_SCREENS_GAH_E_APPLY_CIV: u32 = EE_SCREENS_GA_OP_EDITOR << 8 | 103;
@@ -566,6 +567,7 @@ fn editor<C: GaCpp>(h: &mut Run<'_, C>, key: u32, field: i64, p: usize, i: &mut 
         EE_SCREENS_GA_E_APPLY_IMPROVEMENT => {
             h.k(EE_SCREENS_GAH_E_APPLY_IMPROVEMENT, p, i[1]);
             h.net_on(EE_SCREENS_GAH_E_SHOW_UNIT, p);
+            #[cfg(test)]
             h.net(EE_SCREENS_GAH_E_HELP);
             0
         }

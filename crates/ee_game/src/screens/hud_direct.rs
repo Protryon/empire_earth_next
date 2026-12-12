@@ -272,7 +272,7 @@ pub(crate) unsafe fn main_form(
         }
         #[cfg(not(test))]
         EE_SCREENS_MF_OP_BASE if a == EE_SCREENS_MF_BASE_UPDATE_MOUSE => {
-            crate::screens::camera_ffi::hud_pointer();
+            crate::screens::camera_ffi::pointer(super::camera::View::Game);
             0
         }
         EE_SCREENS_MF_OP_BASE if a == EE_SCREENS_MF_BASE_UPDATE_KEYBOARD => {
@@ -287,7 +287,11 @@ pub(crate) unsafe fn main_form(
                 crate::screens::ui14a_direct::cancel_command();
             }
             let call = match a {
-                EE_SCREENS_MF_BASE_ACTIVATE => EeUiFormCall::Activate,
+                EE_SCREENS_MF_BASE_ACTIVATE => {
+                    #[cfg(not(test))]
+                    super::list_kinds::play_form_music(direct::form(form));
+                    EeUiFormCall::Activate
+                }
                 EE_SCREENS_MF_BASE_DEACTIVATE => EeUiFormCall::Deactivate,
                 EE_SCREENS_MF_BASE_OPEN => EeUiFormCall::Open,
                 EE_SCREENS_MF_BASE_CLOSE => EeUiFormCall::Close,

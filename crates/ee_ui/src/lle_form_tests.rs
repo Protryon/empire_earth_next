@@ -6,15 +6,6 @@ fn run(fake: &mut Fake, op: Op, abcd: [isize; 4], f: &mut [f32; 4]) -> Option<is
 }
 
 #[test]
-fn help_string_is_emptied_then_asked() {
-    let mut fake = Fake::default();
-    fake.answer("control_help_string", &[1]);
-    let mut f = [0.0; 4];
-    assert_eq!(run(&mut fake, Op::FormHelpGet, [5, 0, 0, 0], &mut f), Some(1));
-    assert_eq!(fake.calls(), "form_help_clear()\ncontrol_help_string(5)");
-}
-
-#[test]
 fn hot_key_events_events_and_mouse_asks_pick_by_b() {
     let mut fake = Fake::default();
     let mut f = [0.0; 4];

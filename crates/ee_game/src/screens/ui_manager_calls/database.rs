@@ -80,7 +80,6 @@ fn read_hud(
             },
             designed_width: word(offset_of!(Row, designed_width)),
             designed_height: word(offset_of!(Row, designed_height)),
-            help_text_time_delay: word(offset_of!(Row, help_text_time_delay)),
             tabbing_on: record[offset_of!(Row, tabbing_on)] != 0,
             use_tool_tips: record[offset_of!(Row, use_tool_tips)] != 0,
             use_exclusive_coords: record[offset_of!(Row, use_exclusive_coords)] != 0,

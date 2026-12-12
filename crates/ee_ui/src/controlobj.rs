@@ -155,6 +155,7 @@ pub enum EeUiControlSlot {
     /// `SetLocation(f[0], f[1])`.
     SetLocation = 20,
     /// `GetHelpString(*(UWideString*)a)` -> bool.
+    #[cfg(test)]
     GetHelpString = 21,
     /// `CopyData()`.
     CopyData = 22,
@@ -173,6 +174,7 @@ pub enum EeUiControlCall {
     /// `GetHasMouseCapture()`.
     HasMouseCapture = 4,
     /// `UIControl::GetHelpString(*(UWideString*)a)` -> whether the control has one.
+    #[cfg(test)]
     HelpString = 5,
     /// `GetLeftMouseButtonDown()`.
     LeftButtonDown = 6,
@@ -458,6 +460,7 @@ impl Ctl {
     }
 
     /// `GetHelpString`: the string table's string into `out` when the control has one.
+    #[cfg(test)]
     pub fn help_string(&self, out: isize) -> bool {
         let id = self.get(|r| r.mStringTableID);
         if id > 0 {
@@ -591,6 +594,7 @@ impl Ctl {
             C::FireTrigger => self.fire_trigger(a as u32),
             C::HasKeyboardCapture => return self.has_keyboard_capture() as isize,
             C::HasMouseCapture => return self.has_mouse_capture() as isize,
+            #[cfg(test)]
             C::HelpString => return self.help_string(a) as isize,
             C::LeftButtonDown => return self.left_button_down() as isize,
             C::RightButtonDown => return self.right_button_down() as isize,

@@ -6,6 +6,20 @@ use super::runtime::{MailboxClipboard, Runtime, Screen};
 use super::*;
 
 #[test]
+fn load_screens_use_the_menu_theme_except_during_an_in_game_swap() {
+    use ScreenId::{InGameLoad, LoadSave, ScenarioPicker};
+    let original = row_music(ScenarioPicker);
+    assert_eq!(original, br"sounds\EEIntro.mp3");
+    assert_eq!(row_music(LoadSave), original);
+    assert_eq!(row_music(InGameLoad), b"none");
+    set_row_music(ScenarioPicker, b"");
+    let suppressed = row_music(ScenarioPicker);
+    set_row_music(ScenarioPicker, &original);
+    assert!(suppressed.is_empty());
+    assert_eq!(row_music(ScenarioPicker), original);
+}
+
+#[test]
 fn every_toolkit_form_names_its_screen_and_the_pseudo_screens_have_none() {
     // the screens that are toolkit forms of their own: the form names the screen again
     for screen in ALL_SCREENS {

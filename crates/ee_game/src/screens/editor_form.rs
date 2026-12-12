@@ -39,14 +39,12 @@ pub(crate) const HELP_INDEX: u32 = 3;
 pub(crate) const HELP_ID: u32 = 0x10;
 /// The tab groups, by group (`kEditorTab*`): 12 .. 18.
 pub const EE_SCREENS_SEFM_GROUP: u32 = 12;
-pub const EE_SCREENS_SEFM_WHEEL_ZOOM_EVENT: u32 = 35;
 pub const EE_SCREENS_SEFM_ZOOM_IN_EVENT: u32 = 36;
 pub const EE_SCREENS_SEFM_ZOOM_OUT_EVENT: u32 = 37;
 pub const EE_SCREENS_SEFM_REVOLVE_EVENT: u32 = 38;
 pub const EE_SCREENS_SEFM_ROTATE_EVENT: u32 = 39;
 pub const EE_SCREENS_SEFM_DISABLE_MOUSE_EVENT: u32 = 40;
 pub const EE_SCREENS_SEFM_ENABLE_MOUSE_EVENT: u32 = 41;
-pub const EE_SCREENS_SEFM_GRAB_SCROLL: u32 = 42;
 pub const EE_SCREENS_SEFM_LOAD_THREAD: u32 = 43;
 pub const EE_SCREENS_SEFM_CURRENT_TAB: u32 = 44;
 pub const EE_SCREENS_SEFM_ENTITY_GROUP: u32 = 45;
@@ -111,6 +109,7 @@ pub const EE_SCREENS_SEFM_OP_QUICK_ACTION: u32 = 808;
 pub const EE_SCREENS_SEFM_OP_SCREEN_EVENT: u32 = 811;
 pub const EE_SCREENS_SEFM_OP_SEE_EVENT: u32 = 812;
 /// The form's mouse wheel event (i0 = 0) or middle button's pressed and unpressed events (i0 = 1) set to p0.
+#[cfg(test)]
 pub const EE_SCREENS_SEFM_OP_MOUSE_EVENT: u32 = 813;
 /// A hot key (`UIHotKey`) on the key i0 (`KEY_*`) with the just-pressed, pressed and just-unpressed events (three
 /// words at p0) added to the form p1's group 0.
@@ -121,7 +120,9 @@ pub const EE_SCREENS_SEFM_OP_HOT_KEY: u32 = 814;
 #[cfg(test)]
 pub const EE_SCREENS_SEFM_OP_ADD_HOT_KEY: u32 = 815;
 /// The grab scroll (`EECreateGrabScroll(1)`) -> into p0 / released (`EEReleaseGrabScroll(1)`).
+#[cfg(test)]
 pub const EE_SCREENS_SEFM_OP_GRAB_SCROLL: u32 = 816;
+#[cfg(test)]
 pub const EE_SCREENS_SEFM_OP_RELEASE_GRAB_SCROLL: u32 = 817;
 /// p0 dereferenced as an event (i0 = 0), a bitmap (1), an action (2) or the edge scroll (3).
 pub const EE_SCREENS_SEFM_OP_DEREFERENCE: u32 = 819;
@@ -161,8 +162,6 @@ pub const EE_SCREENS_SEFM_OP_OPEN_FORM: u32 = 837;
 pub const EE_SCREENS_SEFM_OP_POST_EXIT: u32 = 839;
 /// Update the placement ghost at the pointer.
 pub const EE_SCREENS_SEFM_OP_PREVIEW_PLACEMENT: u32 = 840;
-/// -> whether a control holds the mouse (i0 = 0) or the keyboard (1).
-pub const EE_SCREENS_SEFM_OP_CAPTURED: u32 = 841;
 /// The edge scroll p0 updated at the mouse.
 pub const EE_SCREENS_SEFM_OP_EDGE_SCROLL: u32 = 842;
 /// -> the key i0 (`KEY_*`): 1 just pressed, 2 held (its value).
@@ -555,17 +554,13 @@ impl EditorForm {
         make(h, EE_SCREENS_SEFM_OP_SCREEN_EVENT, [0, 0], [code as i32, 0, 0, 0], [0.0; 4])
     }
 
-    /// The camera's events and hot keys, the trigger-only save and load, the grab scroll, the debug hot keys.
+    /// Camera keys, trigger-only save and load, and debug shortcuts.
     fn create_camera_keys<H: EditorFormHost + ?Sized>(&self, h: &mut H) {
         use crate::screens::camera::*;
         use crate::screens::main_game::{
             EE_SCREENS_MG_DUMP_MEDIA_EDITOR, EE_SCREENS_MG_DUMP_MEDIA_EDITOR_ALL, EE_SCREENS_MG_TOGGLE_HIDDEN,
         };
         use crate::screens::scenario_editor::{EE_SCREENS_SE_HOME_ROTATION, EE_SCREENS_SE_LOAD_TRIGGERS_ONLY};
-        let shell = self.shell;
-        let wheel = Self::screen_event(h, EE_SCREENS_CAM_WHEEL_ZOOM);
-        self.set(EE_SCREENS_SEFM_WHEEL_ZOOM_EVENT, wheel);
-        op(h, EE_SCREENS_SEFM_OP_MOUSE_EVENT, [wheel, shell, 0], [0; 4], [0.0; 4]);
         let zoom_in = Self::screen_event(h, EE_SCREENS_CAM_ZOOM_IN);
         self.set(EE_SCREENS_SEFM_ZOOM_IN_EVENT, zoom_in);
         let hot = |h: &mut H, key: i32, events: [usize; 3]| {
@@ -607,9 +602,6 @@ impl EditorForm {
         add(h, EE_SCREENS_SEFM_KEY_S, ctrl, 2, 0, save);
         let load = Self::screen_event(h, EE_SCREENS_SE_LOAD_TRIGGERS_ONLY);
         add(h, EE_SCREENS_SEFM_KEY_L, ctrl, 2, 0, load);
-        let grab = make(h, EE_SCREENS_SEFM_OP_GRAB_SCROLL, [0, 0], [0; 4], [0.0; 4]);
-        self.set(EE_SCREENS_SEFM_GRAB_SCROLL, grab);
-        op(h, EE_SCREENS_SEFM_OP_MOUSE_EVENT, [grab, shell, 0], [1, 0, 0, 0], [0.0; 4]);
         let toggle = Self::screen_event(h, EE_SCREENS_MG_TOGGLE_HIDDEN);
         add(h, EE_SCREENS_SEFM_KEY_TAB, [EE_SCREENS_SEFM_KEY_NONE; 2], 0, 0, toggle);
         let dump = Self::screen_event(h, EE_SCREENS_MG_DUMP_MEDIA_EDITOR);
@@ -645,7 +637,6 @@ impl EditorForm {
             }
         };
         for (slot, kind) in [
-            (EE_SCREENS_SEFM_WHEEL_ZOOM_EVENT, DEREF_EVENT),
             (EE_SCREENS_SEFM_REVOLVE_EVENT, DEREF_EVENT),
             (EE_SCREENS_SEFM_ROTATE_EVENT, DEREF_EVENT),
             (EE_SCREENS_SEFM_ENABLE_MOUSE_EVENT, DEREF_EVENT),
@@ -661,8 +652,6 @@ impl EditorForm {
         delete(h, self.get(EE_SCREENS_SEFM_POLL), 2);
         deref(h, self.get(EE_SCREENS_SEFM_ZOOM_IN_EVENT), DEREF_EVENT);
         deref(h, self.get(EE_SCREENS_SEFM_ZOOM_OUT_EVENT), DEREF_EVENT);
-        deref(h, self.get(EE_SCREENS_SEFM_GRAB_SCROLL), DEREF_EVENT);
-        op(h, EE_SCREENS_SEFM_OP_RELEASE_GRAB_SCROLL, [0; 3], [0; 4], [0.0; 4]);
     }
 
     // ---- the tabs
@@ -805,8 +794,7 @@ impl EditorForm {
         self.model().exit_after_save = false;
     }
 
-    /// Update the placement ghost, then the group and edge scrolling. Full view disables
-    /// scrolling, as does mouse capture outside the elevation and terrain tabs.
+    /// Keep edge scrolling active throughout a brush stroke, except in full-view tabs.
     pub fn copy_data<H: SeplHost + ?Sized>(&self, h: &mut H) {
         {
             let mut state = self.model();
@@ -814,12 +802,7 @@ impl EditorForm {
         }
         op(h, EE_SCREENS_SEFM_OP_PREVIEW_PLACEMENT, [0; 3], [0; 4], [0.0; 4]);
         self.group_call(h, EE_SCREENS_SEFM_GROUP_UPDATE, [0.0; 4]);
-        let t = self.current_tab();
-        if !t.full_view
-            && (op(h, EE_SCREENS_SEFM_OP_CAPTURED, [0, self.shell, 0], [0; 4], [0.0; 4]) == 0
-                || t.group == 1
-                || t.group == 2)
-        {
+        if !self.current_tab().full_view {
             op(h, EE_SCREENS_SEFM_OP_EDGE_SCROLL, [self.get(EE_SCREENS_SEFM_EDGE_SCROLL), 0, 0], [0; 4], [0.0; 4]);
         }
     }
@@ -835,61 +818,52 @@ impl EditorForm {
         if self.model().suspended {
             return false;
         }
-        let captured = |h: &mut H| op(h, EE_SCREENS_SEFM_OP_CAPTURED, [0, self.shell, 0], [1, 0, 0, 0], [0.0; 4]) != 0;
         let mut handled = false;
-        if !captured(h) {
-            if Self::key(h, EE_SCREENS_SEFM_KEY_SEMICOLON) & 1 != 0 {
-                h.quick_file(true);
-                handled = true;
-            }
-            if Self::key(h, EE_SCREENS_SEFM_KEY_SLASH) & 1 != 0 {
-                h.quick_file(false);
-                handled = true;
-            }
-            if Self::key(h, EE_SCREENS_SEFM_KEY_T) & 1 != 0 {
-                let shift = Self::key(h, EE_SCREENS_SEFM_KEY_SHIFT) & 2 != 0;
-                op(h, EE_SCREENS_SEFM_OP_GRID, [0; 3], [i32::from(shift), 0, 0, 0], [0.0; 4]);
-                handled = true;
-            }
-            if self.model().player_selector.visible {
-                let alt = Self::key(h, EE_SCREENS_SEFM_KEY_ALT);
-                let mut player = 0;
-                for k in 0..8 {
-                    if Self::key(h, EE_SCREENS_SEFM_KEY_1 + k) & 1 != 0 {
-                        player = k + 1;
-                    }
+        if Self::key(h, EE_SCREENS_SEFM_KEY_SEMICOLON) & 1 != 0 {
+            h.quick_file(true);
+            handled = true;
+        }
+        if Self::key(h, EE_SCREENS_SEFM_KEY_SLASH) & 1 != 0 {
+            h.quick_file(false);
+            handled = true;
+        }
+        if Self::key(h, EE_SCREENS_SEFM_KEY_T) & 1 != 0 {
+            let shift = Self::key(h, EE_SCREENS_SEFM_KEY_SHIFT) & 2 != 0;
+            op(h, EE_SCREENS_SEFM_OP_GRID, [0; 3], [i32::from(shift), 0, 0, 0], [0.0; 4]);
+            handled = true;
+        }
+        if self.model().player_selector.visible {
+            let alt = Self::key(h, EE_SCREENS_SEFM_KEY_ALT);
+            let mut player = 0;
+            for k in 0..8 {
+                if Self::key(h, EE_SCREENS_SEFM_KEY_1 + k) & 1 != 0 {
+                    player = k + 1;
                 }
-                if player > 0 {
-                    if alt & 2 != 0 {
-                        player += 8;
-                    }
-                    if self.model().player_selector.select((player - 1) as usize) {
-                        h.player_changed();
-                    }
-                    handled = true;
+            }
+            if player > 0 {
+                if alt & 2 != 0 {
+                    player += 8;
                 }
+                if self.model().player_selector.select((player - 1) as usize) {
+                    h.player_changed();
+                }
+                handled = true;
             }
         }
         if !handled {
-            if !captured(h) {
-                self.group_call(h, EE_SCREENS_SEFM_GROUP_UPDATE_KEYS, [0.0; 4]);
-            }
-            return true;
+            self.group_call(h, EE_SCREENS_SEFM_GROUP_UPDATE_KEYS, [0.0; 4]);
         }
-        false
+        !handled
     }
 
-    /// `UpdateMouse` before the form's own: the group gets the mouse unless a control holds it. Returns whether the
-    /// form's own runs (not suspended).
+    /// Deliver the current pointer to the active tab before processing camera gestures.
     pub fn update_mouse<H: SeplHost + ?Sized>(&self, h: &mut H) -> bool {
         if self.model().suspended {
             return false;
         }
-        if op(h, EE_SCREENS_SEFM_OP_CAPTURED, [0, self.shell, 0], [0; 4], [0.0; 4]) == 0 {
-            let (mut i, mut f) = ([0i32; 4], [0.0f32; 4]);
-            h.op(EE_SCREENS_SEFM_OP_MOUSE, [0, self.shell, 0], &mut i, &mut f);
-            self.group_call(h, EE_SCREENS_SEFM_GROUP_MOUSE_MOVE, f);
-        }
+        let (mut i, mut f) = ([0i32; 4], [0.0f32; 4]);
+        h.op(EE_SCREENS_SEFM_OP_MOUSE, [0, self.shell, 0], &mut i, &mut f);
+        self.group_call(h, EE_SCREENS_SEFM_GROUP_MOUSE_MOVE, f);
         true
     }
 

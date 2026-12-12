@@ -25,8 +25,6 @@ pub(crate) use crate::screens::editor_tscreen::EffectText;
 // ---- the host's ops (`ee_screenscpp_seet`: p0 reserved, p1 the effect or a handle, p2 a byte buffer or an
 // out handle; i0 the array, i1 the index, i2 and i3 the arguments; f the floats)
 
-/// The form's control of id i2 given the display mode i3.
-pub const EE_SCREENS_SEET_OP_FORM_DISPLAY: u32 = 48;
 /// The string i2 / the string i2 as a `sprintf` format of the number i3 / the NUL-terminated format p1 of the
 /// float f0 (passed as a double) into p2 (capacity i1) -> the length.
 pub const EE_SCREENS_SEET_OP_STRING: u32 = 53;
@@ -144,9 +142,6 @@ pub(crate) const MODE_AREA: i32 = 4;
 pub(crate) const NAMES_TRIGGERS: i32 = ee_sim::scenario::lists::EE_SCENARIO_NAMES_TRIGGERS as i32;
 pub(crate) const NAMES_OBJECTS: i32 = ee_sim::scenario::lists::EE_SCENARIO_NAMES_OBJECTS as i32;
 pub(crate) const NAMES_AREAS: i32 = ee_sim::scenario::lists::EE_SCENARIO_NAMES_AREAS as i32;
-
-/// The form's control the camera and dialogue types hide while shown (id 8).
-pub(crate) const CONTROL_8: i32 = 8;
 
 /// The screen events (`EE_SCREENS_SE_*`) and the editor events (`kSEE*`) the types make.
 pub(crate) use crate::screens::editor_effects_ids::*;
@@ -499,11 +494,6 @@ impl<H: SeplHost + ?Sized, F> Fx<'_, H, F> {
         field.lines = names.into();
         field.selected = None;
     }
-    pub(crate) fn form_display(&mut self, id: i32, shown: bool) {
-        self.op(EE_SCREENS_SEET_OP_FORM_DISPLAY, 0, 0, id, shown as i32);
-    }
-    // -- events
-
     // -- texts and the world
 
     pub(crate) fn string(&mut self, id: u32) -> Vec<u8> {

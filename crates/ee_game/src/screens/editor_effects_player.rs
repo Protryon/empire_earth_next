@@ -423,7 +423,6 @@ fn camera<H: SeplHost + ?Sized>(c: &mut Fx<H>, slot: u32) {
             for k in [7, 9, 8, 10] {
                 c.hide(Caption, k);
             }
-            c.form_display(CONTROL_8, true);
             c.locate(Caption, 2, 220.0, 641.0);
             c.locate_player(0, 220.0, 666.0);
         }
@@ -489,7 +488,6 @@ fn camera<H: SeplHost + ?Sized>(c: &mut Fx<H>, slot: u32) {
             c.set_role(0, SliderRole::Scroll);
             let v = c.slider(0);
             c.number(9, v);
-            c.form_display(CONTROL_8, false);
         }
         _ => {}
     }
@@ -514,7 +512,6 @@ fn flare<H: SeplHost + ?Sized>(c: &mut Fx<H>, slot: u32) {
             c.hide_target(1);
             c.hide_radio(1);
             c.hide_radio(0);
-            c.form_display(CONTROL_8, true);
         }
         EE_SCREENS_SEET_LOAD => {
             let p = c.e().mPlayer;
@@ -532,7 +529,6 @@ fn flare<H: SeplHost + ?Sized>(c: &mut Fx<H>, slot: u32) {
             let y = c.bottom(Caption, 3) + 1.0;
             c.show_target(1, [x, y], 0xaf, None);
             player_below(c, 220.0, 641.0, 666.0);
-            c.form_display(CONTROL_8, false);
         }
         _ => {}
     }

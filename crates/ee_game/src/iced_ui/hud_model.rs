@@ -3,7 +3,7 @@
 //!
 //! It holds the status box's bars, icons and colours, the selected units' icon bar and the main form's dynamic labels.
 //! The command buttons publish their icon, dither and queue count together. The portrait publishes its icon and
-//! both progress bars. Hover changes publish the help strip text and its delay.
+//! both progress bars. HudScreen handles hover help from each control's current snapshot.
 //!
 //! The model belongs to the UI thread's screen state (the mailbox), like the other screens' models, and is dropped
 //! when the HUD closes.
@@ -42,7 +42,6 @@ pub(crate) struct HudModel {
     pub(crate) selection: crate::screens::editor_object::selection::Selection,
     /// Line zero by form slot. A missing entry uses the database initial value. An empty line is an explicit clear.
     labels: BTreeMap<u32, String>,
-    help_due: Option<u64>,
     /// F11 cycles through no clock, game time and FPS.
     clock_mode: u32,
     pub(crate) blinking: BTreeMap<u32, u64>,
@@ -188,12 +187,6 @@ pub(crate) fn box_label_index(form_id: u32, slot: i64) -> Option<u32> {
 pub(crate) fn status_label(index: u32) -> bool {
     use super::hud::{CTL_ARMOR_TITLE, CTL_CIV_NAME, CTL_STAT_FIRST, CTL_UNIT_NAME};
     matches!(index, CTL_STAT_FIRST..=CTL_ARMOR_TITLE | CTL_UNIT_NAME | CTL_CIV_NAME)
-}
-
-/// New hover starts the database delay. Changes to an already-hovered control keep its deadline.
-#[cfg(not(test))]
-pub(crate) fn record_help(text: &[u8], delay_ms: u32) {
-    super::mailbox::mailbox(|m| m.hud.set_help(text, delay_ms, ee_base::plat_core::time::PlatTimeMilliseconds64()));
 }
 
 #[cfg(not(test))]
@@ -446,30 +439,14 @@ impl HudModel {
         }
     }
 
-    fn set_help(&mut self, text: &[u8], delay_ms: u32, now: u64) {
-        let index = super::hud::CTL_HELP_INFO;
-        if text.is_empty() {
-            self.help_due = None;
-            self.labels.remove(&index);
-            return;
-        }
-        if delay_ms != 0 || self.help_due.is_none() {
-            self.help_due = Some(now.saturating_add(delay_ms.into()));
-        }
-        self.set_label(index, String::from_utf8_lossy(text).into_owned());
-    }
-
-    fn help_visible(&self, now: u64) -> bool {
-        self.help_due.is_some_and(|due| now >= due)
-    }
-
     pub(crate) fn visible(&self, ctl: &super::hud::ControlDef) -> bool {
         if let Some(slot) = chat::slot(ctl.index) {
             return self.chat.lines[slot].expires > ee_base::plat_core::time::PlatTimeMilliseconds64()
                 && self.groups.get(&ctl.group).copied().unwrap_or(true);
         }
         if ctl.index == super::hud::CTL_HELP_INFO {
-            return self.help_visible(ee_base::plat_core::time::PlatTimeMilliseconds64());
+            // The hover strip is inserted by HudScreen only while resting on a button.
+            return false;
         }
         self.shown.get(&ctl.index).copied().unwrap_or(ctl.default_visible)
             && self.groups.get(&ctl.group).copied().unwrap_or(!matches!(ctl.group, 2 | 8 | 9))

@@ -133,6 +133,8 @@ pub(super) struct Mailbox {
     pub(super) modal_changed: bool,
     /// the model-backed screens' `SwitchToForm` / `OpenForm` waiting for the UI thread's message, in order
     pub(super) screen_requests: std::collections::VecDeque<nav::ScreenRequest>,
+    /// Play Scenario temporarily clears this row while replacing the in-game menu.
+    pub(super) scenario_music: Option<Vec<u8>>,
     /// the civilization builder's forms' model (the UI thread's: `with_civ_builder`)
     #[cfg_attr(test, allow(dead_code))]
     pub(super) civ_builder: crate::screens::civ_builder_model::CivBuilderForms,

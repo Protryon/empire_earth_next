@@ -1,8 +1,4 @@
-//! The trigger tab family's statement hosts in Rust (were `EEUIFScenarioEditor.cpp`'s `ee_screenscpp_setrx`,
-//! `_searx`, `_seobx`, `_sets`, `_setsx`, `_seetx`, `_seet` and `_sect` cases; scenario/RTS round 5): the toolkit's
-//! calls through `ee_ui::direct`, the editor form's slots through its Rust object, the name lists Rust-owned
-//! ([`EeScenarioNames`]), the world through the gamecpp shims. Each host answers its ops here; `None` is the C++
-//! host's (the cases still there: the C++ classes' constructors, the sorted vectors, the kept texts' formats).
+//! Trigger editor operations over the shared form, scenario name lists and world.
 #![allow(clippy::unnecessary_cast)] // c_long and c_ulong are 32 bits on Windows, 64 on LP64
 
 use core::cell::RefCell;
@@ -10,9 +6,6 @@ use core::ffi::c_void;
 
 use ee_base::math::types::{Ge2DPoint, Ge3DLine, Ge3DPoint, GeRectangle};
 use ee_sim::scenario::entry::{ee_scenario_en_list_names, EeScenarioNames};
-use ee_ui::controlobj::EeUiControlCall;
-use ee_ui::direct::{self, Cpp};
-use ee_ui::formobj::EeUiFormCall;
 
 use crate::screens::editor_area::*;
 use crate::screens::editor_calls as calls;
@@ -280,19 +273,9 @@ pub(crate) fn setsx(op: u32, f: &[f32; 4]) -> i32 {
         EE_SCREENS_SETSX_MINIMAP => return !minimap().is_null() as i32,
         EE_SCREENS_SETSX_MINIMAP_REFRESH => crate::gamecpp::minimap::refresh_view(minimap()),
         EE_SCREENS_SETSX_REDRAW_ALL => redraw_all(),
-        EE_SCREENS_SETSX_ALL_DIRTY => {
-            let m = ui_manager();
-            let current = direct::manager_current_form(m);
-            direct::form_call(current, EeUiFormCall::SetAllControlsDirty, 0, 0);
-        }
         _ => {}
     }
     0
-}
-
-/// `gUIManager`.
-fn ui_manager() -> Cpp {
-    crate::gamecpp::globals::get!(gUIManager)
 }
 
 /// `gMiniMap`.
@@ -358,12 +341,6 @@ pub(crate) fn seet(op: u32, p: [usize; 3], i: &mut [i32; 4]) -> i32 {
                 crate::gamecpp::calamity_objects::mgr(crate::gamecpp::calamity_objects::calamity_manager())
                     .mCalamityClasses
                     .len() as i32
-            }
-            EE_SCREENS_SEET_OP_FORM_DISPLAY => {
-                let form = crate::screens::ui_objects::editor_form() as Cpp;
-                let c = direct::form_call(form, EeUiFormCall::ControlById, i[2] as u32 as isize, 0) as Cpp;
-                direct::control_call(c, EeUiControlCall::SetDisplayMode, i[3] as u32 as isize, 0);
-                0
             }
             _ => crate::screens::editor_more_direct::seet(op, i).unwrap_or(0),
         }

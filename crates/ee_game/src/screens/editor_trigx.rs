@@ -160,15 +160,13 @@ pub const EE_SCREENS_SETRX_SET_EFFECT: u32 = 341;
 /// Editor form and view operations.
 pub const EE_SCREENS_SETSX_SET_GAME_VIEW: u32 = 429;
 pub const EE_SCREENS_SETSX_GAME_VIEW_RECT: u32 = 430;
-/// `gB529066 = false`, `gCameraFollowing = false`, `gB529068 = false`; `gMiniMap != NULL`, its `RefreshView()`;
-/// `gUIManager->RedrawAll()`, the current form's `SetAllControlsDirty()`.
+/// Reset camera tracking, refresh the minimap and request a frame.
 pub const EE_SCREENS_SETSX_CLEAR_529066: u32 = 434;
 pub const EE_SCREENS_SETSX_CLEAR_FOLLOWING: u32 = 435;
 pub const EE_SCREENS_SETSX_CLEAR_529068: u32 = 436;
 pub const EE_SCREENS_SETSX_MINIMAP: u32 = 437;
 pub const EE_SCREENS_SETSX_MINIMAP_REFRESH: u32 = 438;
 pub const EE_SCREENS_SETSX_REDRAW_ALL: u32 = 439;
-pub const EE_SCREENS_SETSX_ALL_DIRTY: u32 = 440;
 
 // ---------------------------------------------------------------- the statements: ee_screenscpp_searx (500..)
 /// The scenario's area i0 (found); an area p0's `GetName()`, `GetText()`, its rectangle's left, top, right, bottom
@@ -903,7 +901,6 @@ fn sets_view(x: &mut Trgx, editor: usize, enter: bool) {
         st(x, EE_SCREENS_SETSX_MINIMAP_REFRESH, [0; 3], [0; 4]);
     }
     st(x, EE_SCREENS_SETSX_REDRAW_ALL, [0; 3], [0; 4]);
-    st(x, EE_SCREENS_SETSX_ALL_DIRTY, [0; 3], [0; 4]);
 }
 
 // ------------------------------------------------------------------------------------------ the area screen's host

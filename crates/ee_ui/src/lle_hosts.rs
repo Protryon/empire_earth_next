@@ -333,8 +333,7 @@ pub(crate) mod input {
 
 // ---- the ops whose C++ shim was one call on a Rust object of another crate (LLE/UI round 2): Rust's own calls
 
-/// The toolkit's polls (`TMPoll`, whose only member is ee_base's [`EeTimePoll`]): the objects' timers (the buttons',
-/// forms', labels' and lists' `PollCreate` .. `PollSetDelay`; `a` the poll, `b` a new delay) are Rust
+/// The toolkit's polls (`TMPoll`, whose only member is ee_base's [`EeTimePoll`]): the buttons' timers are Rust
 /// records made and freed here, never seen by the C++.
 #[cfg(not(test))]
 mod polls {
@@ -393,7 +392,6 @@ mod polls {
         poll => |q, _b| t::ee_time_poll_poll(q) as isize;
         start => |q, _b| { t::ee_time_poll_start(q); 0 };
         stop => |q, _b| { t::ee_time_poll_stop(q); 0 };
-        set_delay => |q, b| { t::ee_time_poll_set_time_delay(q, b as u32); 0 };
     }
 
     /// The hot keys' pressed poll (the original's `UIHotKey::sPressedPoll`: 50 ms, running from the first update),

@@ -3620,11 +3620,14 @@ impl EditorTriggersScreen {
                                 .width(Length::Fill)
                                 .style(|_, _| button::Style { background: None, ..button::Style::default() })
                                 .on_press(Message::SelectDetailListLine { control: dc.id, line: i });
-                            if dc.id == CTL_OBJECT_UNIT_LIST {
-                                ProbeWrap::new("et_obj_unit", line.as_str(), button).into()
-                            } else {
-                                button.into()
-                            }
+                            use crate::screens::editor_tscreen::military::FIRST;
+                            let key = match dc.id {
+                                CTL_OBJECT_UNIT_LIST => "et_obj_unit",
+                                FIRST => "et_military_available",
+                                id if id == FIRST + 1 => "et_military_added",
+                                _ => return button.into(),
+                            };
+                            ProbeWrap::new(key, line.as_str(), button).into()
                         })
                         .collect();
                     let list_inner =

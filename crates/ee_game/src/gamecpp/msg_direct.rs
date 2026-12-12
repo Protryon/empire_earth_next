@@ -91,16 +91,6 @@ pub(crate) fn main_form_set_ui_state(state: i64) {
     let _ = state;
 }
 
-/// `gUIManager->GetMainGameForm()->UpdateHelpString()`.
-pub(crate) fn main_form_update_help() {
-    ee_ui::direct::form_call(
-        crate::screens::ui_objects::main_game_form(),
-        ee_ui::formobj::EeUiFormCall::UpdateHelpString,
-        0,
-        0,
-    );
-}
-
 /// `group->Reset()` (the main group's `mReset`: the record at the object's address).
 pub(crate) fn main_group_reset(group: P) {
     // SAFETY: a live EEUIFMGMainGroup, whose record is its base at its address

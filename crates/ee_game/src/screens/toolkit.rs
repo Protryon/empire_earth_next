@@ -5,6 +5,7 @@
 #![allow(clippy::unnecessary_cast)]
 
 use core::ffi::c_void;
+#[cfg(test)]
 use std::sync::Mutex;
 
 use ee_ui::direct::{self, Cpp};
@@ -12,6 +13,7 @@ use ee_ui::formobj::EeUiFormCall;
 use ee_ui::groupobj::EeUiEntityGroupCall;
 use ee_ui::managerobj::EeUiManagerCall;
 
+#[cfg(test)]
 use crate::screens::camera::{
     EE_SCREENS_CAM_GRAB_EDITOR, EE_SCREENS_CAM_GRAB_MAIN, EE_SCREENS_OP_CAM_GRAB_BEGIN, EE_SCREENS_OP_CAM_GRAB_END,
 };
@@ -28,6 +30,7 @@ const KEY_NONE: u64 = 0x7fff;
 /// indices.
 const FORM_EVENT_OPEN: isize = 0;
 const FORM_EVENT_CLOSE: isize = 1;
+#[cfg(test)]
 const FORM_EVENT_MOUSE_MOVE: isize = 11;
 const FORM_EVENT_KEYBOARD: isize = 16;
 
@@ -39,7 +42,6 @@ fn event_op(op: u32, event: Cpp, code: u32) -> Cpp {
         0 => {
             return crate::screens::cpp_events::screen_event(code, 0, 0);
         }
-        1 => crate::screens::obj_direct::ref_reference(event as usize),
         _ => crate::screens::obj_direct::ref_release(event as usize),
     }
     core::ptr::null_mut()
@@ -53,6 +55,7 @@ fn event_op(op: u32, event: Cpp, code: u32) -> Cpp {
 fn new_event(code: u32) -> Cpp {
     event_op(0, core::ptr::null_mut(), code)
 }
+#[cfg(test)]
 fn reference(event: Cpp) {
     event_op(1, event, 0);
 }
@@ -80,11 +83,12 @@ fn set_form_event(form: Cpp, index: isize, code: u32) {
 }
 
 /// The camera grabs' saved mouse move events (`sGrabSaved`: the main game form's, the editor's).
+#[cfg(test)]
 static GRAB_SAVED: Mutex<[usize; 2]> = Mutex::new([0; 2]);
 
 /// `EEReleaseGrabScroll`'s first step: the mouse move event the form's grab saved, released.
-#[cfg_attr(test, allow(dead_code))]
-pub(crate) fn release_grab(form: u32) {
+#[cfg(test)]
+fn release_grab(form: u32) {
     let saved = GRAB_SAVED.lock().unwrap_or_else(|e| e.into_inner()).get_mut(form as usize).map(core::mem::take);
     if let Some(saved) = saved.filter(|&s| s != 0) {
         dereference(saved as Cpp);
@@ -128,6 +132,7 @@ fn event_group(form: Cpp, op: u32, a: u32, b: u32, c: u32, d: u32) -> Option<u32
             add_hot_key(form, [a as u64, KEY_NONE, KEY_NONE, KEY_NONE], [event, none, none, none]);
         }
         EE_SCREENS_OP_CH_KEYBOARD_EVENT => set_form_event(form, FORM_EVENT_KEYBOARD, a),
+        #[cfg(test)]
         EE_SCREENS_OP_CAM_GRAB_BEGIN => {
             // the form's mouse move event saved; the grab its mouse move event while the button is down
             let saved = direct::form_call(form, EeUiFormCall::Event, FORM_EVENT_MOUSE_MOVE, 0) as Cpp;
@@ -143,6 +148,7 @@ fn event_group(form: Cpp, op: u32, a: u32, b: u32, c: u32, d: u32) -> Option<u32
                 if a != 0 { EE_SCREENS_CAM_GRAB_EDITOR } else { EE_SCREENS_CAM_GRAB_MAIN },
             );
         }
+        #[cfg(test)]
         EE_SCREENS_OP_CAM_GRAB_END => {
             let saved =
                 GRAB_SAVED.lock().unwrap_or_else(|e| e.into_inner()).get(a as usize).copied().unwrap_or(0) as Cpp;
@@ -184,58 +190,15 @@ pub(crate) fn op(form: *mut c_void, _entity: *mut c_void, op: u32, a: u32, b: u3
         return Some(r);
     }
     let r = match op {
-        // ---- the manager's
-        // ---- (a model-backed screen has no form: it is pushed on, popped from and found on the screen stack,
-        // iced_ui::nav)
-        EE_SCREENS_OP_PUSH => {
-            if !crate::iced_ui::nav_push(a) {
-                let m = mgr(form);
-                if let Some(m) = direct::manager(m) {
-                    m.push(m.form_by_id(a));
-                }
-            }
+        EE_SCREENS_OP_PUSH | EE_SCREENS_OP_SWAP_FORM => {
+            crate::iced_ui::navigate(mgr(form), a, op == EE_SCREENS_OP_SWAP_FORM);
             0
         }
         EE_SCREENS_OP_POP => {
-            if !crate::iced_ui::nav_pop() {
-                if let Some(m) = direct::manager(mgr(form)) {
-                    m.pop();
-                }
-            }
+            crate::iced_ui::close_top(mgr(form));
             0
         }
-        EE_SCREENS_OP_SWAP_FORM => {
-            let m = mgr(form);
-            if crate::iced_ui::nav_pop_swapped() {
-                // the top screen of all was a model-backed one: it goes, and `a` comes over the toolkit's top
-                if !crate::iced_ui::nav_push(a) {
-                    if let Some(m) = direct::manager(m) {
-                        m.push(m.form_by_id(a));
-                    }
-                }
-            } else if crate::iced_ui::creates_toolkit_form(a) {
-                if let Some(m) = direct::manager(m) {
-                    m.swap(m.form_by_id(a));
-                }
-            } else {
-                if let Some(m) = direct::manager(m) {
-                    m.pop();
-                }
-                crate::iced_ui::nav_push(a);
-            }
-            0
-        }
-        EE_SCREENS_OP_CURRENT_FORM_IS => match crate::iced_ui::nav_top_form() {
-            Some(top) => (top == a) as u32,
-            // An empty manager and a model-backed form both have null toolkit handles. Only navigation
-            // can establish that the model is current.
-            None if !crate::iced_ui::creates_toolkit_form(a) => 0,
-            None => {
-                let m = mgr(form);
-                let current = direct::manager_current_form(m);
-                (current == direct::form_by_id(m, a)) as u32
-            }
-        },
+        EE_SCREENS_OP_CURRENT_FORM_IS => crate::iced_ui::current_form_is(mgr(form), a) as u32,
         // ---- the form's
         EE_SCREENS_OP_GROUP => {
             let target = if c != 0 { form_by_id(form, c - 1) } else { form };

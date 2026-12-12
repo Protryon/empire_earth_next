@@ -36,8 +36,11 @@ pub const EE_SCREENS_SEFMX_NEW_TAB_GROUP: u32 = 61;
 /// `new EESEAQuickSaveLoad(gScenarioExtension)`.
 pub const EE_SCREENS_SEFMX_NEW_QUICK_ACTION: u32 = 68;
 /// The form's `SetMouseWheelMoveEvent(p0)`, `SetMouseMiddleButtonPressedEvent(p0)`, `...UnpressedEvent(p0)`.
+#[cfg(test)]
 pub const EE_SCREENS_SEFMX_FORM_WHEEL_EVENT: u32 = 72;
+#[cfg(test)]
 pub const EE_SCREENS_SEFMX_FORM_MIDDLE_PRESSED: u32 = 73;
+#[cfg(test)]
 pub const EE_SCREENS_SEFMX_FORM_MIDDLE_UNPRESSED: u32 = 74;
 /// `new UIHotKey`; p0's `SetKey(key i0)`, `SetJustPressedEvent(p2)`, `SetPressedEvent(p2)`,
 /// `SetJustUnpressedEvent(p2)`; the form's `AddHotKey(*p0, 0)`; `delete` p0.
@@ -59,7 +62,9 @@ pub const EE_SCREENS_SEFMX_HOT_KEY_DELETE: u32 = 81;
 #[cfg(test)]
 pub const EE_SCREENS_SEFMX_FORM_ADD_HOT_KEY_KEYS: u32 = 82;
 /// `EECreateGrabScroll(1)`, `EEReleaseGrabScroll(1)`.
+#[cfg(test)]
 pub const EE_SCREENS_SEFMX_GRAB_SCROLL: u32 = 83;
+#[cfg(test)]
 pub const EE_SCREENS_SEFMX_RELEASE_GRAB_SCROLL: u32 = 84;
 /// Release an action or the edge scroll.
 pub const EE_SCREENS_SEFMX_DEREF_ACTION: u32 = 88;
@@ -213,6 +218,7 @@ pub const EE_SCREENS_SEFMX_TEXT_CLOSE: u32 = 213;
 pub const EE_SCREENS_SEFMX_BASE_COPY_DATA: u32 = 2000;
 #[cfg(test)]
 pub const EE_SCREENS_SEFMX_BASE_UPDATE_KEYBOARD: u32 = 2001;
+#[cfg(test)]
 pub const EE_SCREENS_SEFMX_BASE_UPDATE_MOUSE: u32 = 2002;
 pub const EE_SCREENS_SEFMX_SET_RECTANGLE: u32 = 2003;
 pub const EE_SCREENS_SEFMX_CIVILIZATION_POINTS: u32 = 2004;
@@ -356,6 +362,7 @@ pub unsafe fn compose(x: &mut Sefmx, op: u32, p: [usize; 3], i: &mut [i32; 4], f
             put(out, 0, mk(x, EE_SCREENS_SEFMX_SEE_EVENT, [0, 0, p2], [ii[0], 0, 0, 0], none));
             0
         },
+        #[cfg(test)]
         EE_SCREENS_SEFM_OP_MOUSE_EVENT => {
             if ii[0] == 0 {
                 on(x, EE_SCREENS_SEFMX_FORM_WHEEL_EVENT, out, form);
@@ -389,10 +396,12 @@ pub unsafe fn compose(x: &mut Sefmx, op: u32, p: [usize; 3], i: &mut [i32; 4], f
                 none,
             )
         }
+        #[cfg(test)]
         EE_SCREENS_SEFM_OP_GRAB_SCROLL => unsafe {
             put(out, 0, mk(x, EE_SCREENS_SEFMX_GRAB_SCROLL, [0; 3], [0; 4], none));
             0
         },
+        #[cfg(test)]
         EE_SCREENS_SEFM_OP_RELEASE_GRAB_SCROLL => on(x, EE_SCREENS_SEFMX_RELEASE_GRAB_SCROLL, 0, 0),
         EE_SCREENS_SEFM_OP_DEREFERENCE => {
             const KINDS: [u32; 3] =

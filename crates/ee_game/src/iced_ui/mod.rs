@@ -459,6 +459,46 @@ pub(crate) fn creates_toolkit_control(form: u32, slot: u32) -> bool {
     form == FORM_MAIN_GAME && !hud_model::owns_control(slot)
 }
 
+/// Navigate by screen ID. A swap removes exactly one layer, even when it crosses
+/// between an iced overlay and the running game or editor.
+pub(crate) fn navigate(manager: *mut std::ffi::c_void, id: u32, swap: bool) {
+    let replace_world = swap && !nav_pop_swapped();
+    if creates_toolkit_form(id) {
+        if let Some(manager) = ee_ui::direct::manager(manager) {
+            let form = manager.form_by_id(id);
+            if replace_world {
+                manager.swap(form);
+            } else {
+                manager.push(form);
+            }
+        }
+    } else {
+        if replace_world {
+            if let Some(manager) = ee_ui::direct::manager(manager) {
+                manager.pop();
+            }
+        }
+        nav_push(id);
+    }
+}
+
+/// Close the top layer and reactivate the one below.
+pub(crate) fn close_top(manager: *mut std::ffi::c_void) {
+    if !nav_pop() {
+        if let Some(manager) = ee_ui::direct::manager(manager) {
+            manager.pop();
+        }
+    }
+}
+
+pub(crate) fn current_form_is(manager: *mut std::ffi::c_void, id: u32) -> bool {
+    if let Some(top) = nav_top_form() {
+        return top == id;
+    }
+    // Only the two world forms have handles. All other IDs are resolved by navigation.
+    creates_toolkit_form(id) && ee_ui::direct::manager_current_form(manager) == ee_ui::direct::form_by_id(manager, id)
+}
+
 /// The screens' push of form `form` (`EE_SCREENS_OP_PUSH`): a model-backed screen goes on the screen stack, over the
 /// toolkit's forms -> true (the toolkit pushes nothing); false for a toolkit form.
 pub(crate) fn nav_push(form: u32) -> bool {
@@ -780,9 +820,20 @@ fn pop_screen(activate_below: bool) -> bool {
     }
 }
 
+const INTRO_MUSIC: &[u8] = br"sounds\EEIntro.mp3";
+
+/// These forms temporarily suppress their usual track when entered from a game.
+pub(crate) fn set_row_music(screen: ScreenId, music: &[u8]) {
+    match screen {
+        ScreenId::ScenarioPicker => mailbox(|m| m.scenario_music = (music != INTRO_MUSIC).then(|| music.to_vec())),
+        ScreenId::CivBuilder => with_civ_builder(|m| m.music = music.to_vec()),
+        _ => {}
+    }
+}
+
 /// A model-backed screen's form row's music (`dbuiforms` `mMusicFile`), as `UIForm::Activate` played it: a track, or
 /// "none" to stop the music (the builder's row as the game set it: cleared while the builder opens in game).
-fn row_music(screen: ScreenId) -> Vec<u8> {
+pub(crate) fn row_music(screen: ScreenId) -> Vec<u8> {
     match screen {
         ScreenId::MainMenu
         | ScreenId::SinglePlayer
@@ -791,7 +842,9 @@ fn row_music(screen: ScreenId) -> Vec<u8> {
         | ScreenId::CustomCampaign
         | ScreenId::CampaignScenario
         | ScreenId::CampaignEditor
-        | ScreenId::RandomMap => b"sounds\\EEIntro.mp3".to_vec(),
+        | ScreenId::LoadSave
+        | ScreenId::RandomMap => INTRO_MUSIC.to_vec(),
+        ScreenId::ScenarioPicker => mailbox(|m| m.scenario_music.clone().unwrap_or_else(|| INTRO_MUSIC.to_vec())),
         // The original unbound form had an empty music name. A prompt must not
         // interrupt the track on the screen underneath.
         ScreenId::ModalDialog => Vec::new(),
@@ -1225,7 +1278,7 @@ fn iced_stack() -> Vec<(ScreenId, Cpp)> {
             visible.push((id, form, index));
         }
     }
-    let layers = visible_layers(&visible, |&(id, form, _)| screen_for(id, form));
+    let layers = visible_layers(&visible, |&(id, _, _)| screen_for(id));
     let toolkit_iced: Vec<(ScreenId, Cpp, usize)> =
         layers.into_iter().map(|(screen, (_, form, index))| (screen, form, index)).collect();
     // the model-backed screens drawn, each under the toolkit's forms stacked over it: no toolkit form (a null one;
@@ -1237,15 +1290,12 @@ fn iced_stack() -> Vec<(ScreenId, Cpp)> {
     nav::merge(&toolkit_iced, &drawn, std::ptr::null_mut())
 }
 
-/// The iced screen of the visible toolkit form `id` (`form`), if iced draws it: the scenario editor's form is one
-/// of three screens (its triggers tab, its sub-dialogs, its main shell).
+/// The active scenario editor tab selects the shell, a sub-dialog, or the trigger page.
 #[cfg(not(test))]
-fn screen_for(id: u32, form: Cpp) -> Option<ScreenId> {
+fn screen_for(id: u32) -> Option<ScreenId> {
     if id == FORM_SCENARIO_EDITOR {
-        let triggers_tab = bridge::editor::is_editor_triggers_tab_active(form);
-        let tab =
-            scenario_editor::ScenarioEditorHost::active_tab_index(&mut bridge::editor::LiveScenarioEditorHost(form));
-        return Some(editor_screen(triggers_tab, editor_subscreens::is_subscreen_tab(tab)));
+        let tab = crate::screens::editor_form_ffi::editor_snapshot().current_tab;
+        return Some(editor_screen(tab == 4, editor_subscreens::is_subscreen_tab(tab)));
     }
     ScreenId::from_form(id)
 }

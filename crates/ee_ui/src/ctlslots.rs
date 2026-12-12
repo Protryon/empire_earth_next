@@ -79,6 +79,7 @@ pub fn slot_of(c: Cpp, slot: S, a: isize, b: isize, f: &[f32; 4]) -> isize {
 
 /// `control->GetHelpString(out)`, the virtual call (`out` a live `UWideString`): the control's own kind answers
 /// first (the command buttons' costs, the upgrades' names), `UIControl`'s string table text last.
+#[cfg(test)]
 pub fn help_string(c: Cpp, out: isize) -> bool {
     slot_of(c, S::GetHelpString, out, 0, &NO_F) != 0
 }
@@ -116,6 +117,7 @@ unsafe fn toolkit(k: K, r: *mut EeUiControlFields, slot: S, a: isize, v: &mut [f
                 S::MouseLButtonDoublePressed => ee_ui_control_call(r, C::MouseDoublePressed, 0, 0, f),
                 S::GetTabable => 1,
                 S::SetLocation => ee_ui_control_call(r, C::SetLocation, 0, 0, f),
+                #[cfg(test)]
                 S::GetHelpString => ee_ui_control_call(r, C::HelpString, a, 0, f),
                 S::CopyData => ee_ui_control_call(r, C::CopyData, 0, 0, f),
                 _ => 0,

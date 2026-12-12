@@ -36,18 +36,15 @@ pub const EE_SCREENS_SV_MOUSE_MOVE: u32 = 11;
 pub const EE_SCREENS_SV_SET_DIRTY: u32 = 12;
 /// `GetTabable()`.
 pub const EE_SCREENS_SV_GET_TABABLE: u32 = 13;
-/// `GetHelpString(*a)` (a `UWideString*`).
-pub const EE_SCREENS_SV_HELP_STRING: u32 = 14;
 /// A button's `ButtonUp()`.
 pub const EE_SCREENS_SV_BUTTON_UP: u32 = 16;
 /// A form's (`EEUIShellForm`): `Activate()`, `Deactivate()`, `RelayoutForm(f[0..4])`,
-/// `SetHelpTextPopupLocation()`, `UpdateMouse()`, `UpdateTranslatedKey((const char*)a, b)`, `Close()`, `Open()`,
+/// `UpdateMouse()`, `UpdateTranslatedKey((const char*)a, b)`, `Close()`, `Open()`,
 /// `SetRectangle(f[0..4])` (and the common `CopyData` and `UpdateKeyboard`); rectangles as
 /// left, top, right, bottom.
 pub const EE_SCREENS_SV_ACTIVATE: u32 = 24;
 pub const EE_SCREENS_SV_DEACTIVATE: u32 = 25;
 pub const EE_SCREENS_SV_RELAYOUT: u32 = 27;
-pub const EE_SCREENS_SV_HELP_POPUP: u32 = 28;
 pub const EE_SCREENS_SV_UPDATE_MOUSE: u32 = 29;
 pub const EE_SCREENS_SV_TRANSLATED_KEY: u32 = 30;
 pub const EE_SCREENS_SV_CLOSE: u32 = 31;
