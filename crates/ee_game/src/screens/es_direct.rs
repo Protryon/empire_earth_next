@@ -770,11 +770,11 @@ pub fn tt_adapters_has_protocol() -> bool {
 }
 
 pub fn sc_mouse_entity_clear() {
-    clear_slot(S::kScratchScreensMouse)
+    super::ui15a_direct::SCREEN_AXIS.clear()
 }
 
 pub fn sc_mouse_entity_present() -> bool {
-    ptr_slot(S::kScratchScreensMouse) != 0
+    super::ui15a_direct::SCREEN_AXIS.is_bound()
 }
 
 pub fn sc_dsu_clear() {

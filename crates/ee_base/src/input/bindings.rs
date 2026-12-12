@@ -3,6 +3,7 @@
 
 use super::ffi;
 use super::hotkey::{HotKeyEvent, ScanCode};
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::RwLock;
 
 /// The shared UI keys (`UIControl`'s statics in the constructor's order: Space, Enter, Control, Alt, End, Home, the
@@ -82,6 +83,47 @@ impl UiKey {
 
     pub fn test(self, event: HotKeyEvent) -> bool {
         ffi::key_test(key(self), event)
+    }
+}
+
+/// A screen may select a key or mouse axis in one call and query it in later calls.
+/// Only the descriptor is cached. Values and edge transitions always read the current device.
+#[derive(Default)]
+pub struct CachedBinding(AtomicUsize);
+
+impl CachedBinding {
+    pub const fn empty() -> Self {
+        Self(AtomicUsize::new(0))
+    }
+
+    pub fn bind_key(&self, scan: ScanCode) -> i32 {
+        let (handle, result) = ffi::binding(scan);
+        self.0.store(handle, Ordering::Relaxed);
+        result
+    }
+
+    pub fn bind_mouse(&self, button: u32) {
+        self.0.store(ffi::mouse_binding(button), Ordering::Relaxed);
+    }
+
+    pub fn clear(&self) {
+        self.0.store(0, Ordering::Relaxed);
+    }
+
+    pub fn is_bound(&self) -> bool {
+        self.0.load(Ordering::Relaxed) != 0
+    }
+
+    pub fn value(&self) -> i32 {
+        ffi::key_value(self.0.load(Ordering::Relaxed))
+    }
+
+    pub fn normalized_value(&self) -> i32 {
+        ffi::normalized_value(self.0.load(Ordering::Relaxed))
+    }
+
+    pub fn test(&self, event: HotKeyEvent) -> bool {
+        ffi::key_test(self.0.load(Ordering::Relaxed), event)
     }
 }
 
