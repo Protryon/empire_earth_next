@@ -8,7 +8,6 @@ use core::mem::offset_of;
 use core::ptr::{self, addr_of_mut};
 
 use super::world_form::{self, FormSpec, Slot};
-use ee_base::ustring::{ee_uwstring_new, EeUWideStringObj};
 use ee_ui::managerobj::{ee_ui_manager_free, ee_ui_manager_new, ManagerRef};
 
 use crate::screens::uit_direct::Rec;
@@ -141,16 +140,9 @@ pub(crate) fn new_hud(_manager: usize, data: FormSpec) -> usize {
     unsafe {
         (*form).objects.mBuildWall = crate::screens::placement_ffi::ee_screens_wall_new(false);
         (*form).objects.mBuildGate = crate::screens::placement_ffi::ee_screens_gate_new(false);
-        let wide = || EeUWideStringObj { rec: ee_uwstring_new() };
-        let mut objects: crate::screens::hud_direct::EeScreensFormCallObjects = core::mem::zeroed();
-        objects.mForm = form.cast();
-        let mut call = crate::screens::hud_direct::FormCallHead { o: objects, text: wide() };
-        crate::screens::main_form_ffi::ee_screens_main_form_new(
-            addr_of_mut!(call).cast(),
-            &mut *addr_of_mut!((*form).fields),
-        );
-        call.text.free();
+        super::main_form_fields::ee_screens_main_form_fields(form.cast(), addr_of_mut!((*form).fields));
     }
+    super::main_form_ffi::construct(form.cast());
     form as usize
 }
 

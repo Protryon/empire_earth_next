@@ -84,6 +84,7 @@ fn manager(form: Cpp) -> Cpp {
 /// unit and the arguments for dialog, placement and command operations.
 #[repr(C)]
 #[allow(non_snake_case)]
+#[derive(Default)]
 pub struct EeScreensFormCallObjects {
     pub mForm: *mut c_void,
     pub mPicked: *mut c_void,
