@@ -543,7 +543,6 @@ mod polls {
         stop => |q, _b| { t::ee_time_poll_stop(q); 0 };
         pause => |q, _b| { t::ee_time_poll_pause(q); 0 };
         resume => |q, _b| { t::ee_time_poll_resume(q); 0 };
-        time_left => |q, _b| t::ee_time_poll_time_left(q) as isize;
         set_delay => |q, b| { t::ee_time_poll_set_time_delay(q, b as u32); 0 };
     }
 
@@ -709,10 +708,6 @@ mod fields {
         set_border_type => |o, a, f| { set(o, |r| r.mBorderType = a as u32); 0 };
         always_dirty => |o, a, f| get(o, |r| r.mAlwaysDirty as isize);
         set_always_dirty => |o, a, f| { set(o, |r| r.mAlwaysDirty = a != 0); 0 };
-        /// `f[0] = GetBorderOpacity()`.
-        border_opacity => |o, a, f| { f[0] = f32::from_bits(get(o, |r| r.mBorderOpacity.to_bits() as isize) as u32); 0 };
-        /// `SetBorderOpacity(f[0])`.
-        set_border_opacity => |o, a, f| { let v = f[0]; set(o, |r| r.mBorderOpacity = v); 0 };
         /// `f[0]` = the background rhombus's first opacity (LLE/UI round 13: was a C++ shim).
         bg_rhombus_opacity => |o, a, f| {
             let rhombus = get(o, |r| r.mBgRhombus as isize) as usize;

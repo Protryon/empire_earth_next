@@ -15,8 +15,6 @@ tables! {
         PollPoll => x polls::poll,
         PollStart => x polls::start,
         PollStop => x polls::stop,
-        PollTimeLeft => x polls::time_left,
-        PollSetDelay => x polls::set_delay,
         SliderValue => x chains::button_slider_value,
         SliderSetValue => x chains::button_slider_set_value,
     }
@@ -212,9 +210,7 @@ tables! {
         SetAlwaysDirty => x fields::set_always_dirty,
         SetDisplayMode => x chains::ctl_set_display_mode,
         BgOpacity => x chains::obj_bg_opacity,
-        BorderOpacity => x fields::border_opacity,
         SetBgOpacity => x chains::ctl_set_bg_opacity,
-        SetBorderOpacity => x fields::set_border_opacity,
     }
     /// the bitmaps' and texts' ops (a the object, b an argument)
     media {

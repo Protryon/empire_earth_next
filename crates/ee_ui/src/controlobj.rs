@@ -92,8 +92,7 @@ pub enum EeUiControlKind {
     #[default]
     Plain = 0,
     Button,
-    BlinkingButton,
-    // 3..=7 were check boxes, radios and combo boxes.
+    // 2..=7 were blinking buttons, check boxes, radios and combo boxes.
     EditBox = 8,
     TextLabel,
     TLScrolling,
@@ -116,7 +115,7 @@ impl EeUiControlKind {
         use EeUiControlKind as K;
         Some(match self {
             K::Plain => return None,
-            K::BlinkingButton | K::Upgrade => K::Button,
+            K::Upgrade => K::Button,
             K::Button | K::EditBox | K::TextLabel | K::Slider => K::Plain,
             K::ScrollBar | K::RustControl => K::Plain,
             K::TLScrolling => K::TextLabel,
@@ -144,7 +143,6 @@ impl EeUiControlKind {
         match self {
             K::Plain => "UIControl",
             K::Button => "UIButton",
-            K::BlinkingButton => "UIBlinkingButton",
             K::EditBox => "UIEditBox",
             K::TextLabel => "UITextLabel",
             K::TLScrolling => "UITLScrolling",

@@ -292,6 +292,7 @@ pub enum EeUiOp {
     /// Poll `a`'s `Stop()`.
     PollStop = 135,
     /// Poll `a`'s `GetTimeLeft()` (the clock's: traced, not pure).
+    #[cfg(test)]
     PollTimeLeft = 136,
     /// Poll `a`'s `SetTimeDelay(b)`.
     PollSetDelay = 137,
@@ -306,12 +307,15 @@ pub enum EeUiOp {
     /// *Pure*: `GetBgOpacity()` -> `f[0]`.
     BgOpacity = 143,
     /// *Pure*: `GetBorderOpacity()` -> `f[0]`.
+    #[cfg(test)]
     BorderOpacity = 144,
     /// The virtual `SetBgOpacity(f[0])`.
     SetBgOpacity = 145,
     /// `SetBorderOpacity(f[0])`.
+    #[cfg(test)]
     SetBorderOpacity = 146,
     /// Bitmap `a`'s `SetOpacity(f[0])`.
+    #[cfg(test)]
     BitmapSetOpacity = 147,
     /// *Pure*: bitmap `a`'s `GetTexture(GetScreenIndex())->GetWidth()`.
     BitmapTextureWidth = 148,

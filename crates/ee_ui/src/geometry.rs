@@ -124,6 +124,7 @@ pub(crate) fn bitmap_scale(bitmap: isize, op: impl FnOnce() -> crate::rect::UiPo
 }
 
 /// `BitmapSetOpacity`: `SetOpacity(o)`.
+#[cfg(test)]
 pub(crate) fn bitmap_set_opacity(bitmap: isize, o: f32, op: impl FnOnce() -> isize) {
     if live(bitmap) {
         // SAFETY: a live GEBitmap

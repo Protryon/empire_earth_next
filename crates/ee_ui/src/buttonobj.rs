@@ -260,12 +260,16 @@ pub enum EeUiButtonCall {
 
     // ---- UIBlinkingButton (variantobj.rs)
     /// The constructor's part after `UIButton`'s: the poll, the record for the blink rate `a`.
+    #[cfg(test)]
     BlinkInit = 100,
     /// `SetIsBlinking(a != 0)`.
+    #[cfg(test)]
     BlinkSetIsBlinking = 101,
     /// `GetIsBlinking()`.
+    #[cfg(test)]
     BlinkIsBlinking = 102,
     /// `CopyData()` -> its result: the fade, then `UIButton::CopyData()`.
+    #[cfg(test)]
     BlinkCopyData = 103,
 
     // ---- UIScalableButton (variantobj.rs)
@@ -318,6 +322,7 @@ pub(crate) enum Sub {
     /// `UIScrollButton` (`variantobj.rs`).
     Scroll(crate::variantobj::ScrollFields),
     /// `UIBlinkingButton` (`variantobj.rs`).
+    #[cfg(test)]
     Blink(crate::variantobj::BlinkObj),
     /// `UIScalableButton` (`variantobj.rs`).
     #[cfg(test)]

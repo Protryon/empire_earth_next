@@ -656,5 +656,16 @@ pub fn lag_status(on_main_game: bool, on_lobby: bool, player: u32, lagging: bool
     }
 }
 
+/// Form 26 now hosts single-player setup only. The historical lobby button
+/// (index 0x111) has no counterpart in LAN or Internet staging, which use
+/// separate forms. Never apply the old button index to the current game form.
+pub(crate) fn publish_lag_status(host: &mut impl crate::screens::main_game::MainGameHost, status: LagStatus) {
+    const IDS_WAITING_FOR_PLAYERS: u32 = 30606;
+    if status == LagStatus::WaitingMessage {
+        let text = host.string(IDS_WAITING_FOR_PLAYERS);
+        host.put_text(crate::screens::main_game::EE_SCREENS_TEXT_MG_CHAT_LOG, 0, &text);
+    }
+}
+
 #[cfg(test)]
 mod tests;

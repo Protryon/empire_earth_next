@@ -222,3 +222,34 @@ fn lag_status_by_form() {
     assert_eq!(lag_status(false, true, 2, false), LagStatus::BlinkButton);
     assert_eq!(lag_status(false, false, 2, true), LagStatus::Nothing);
 }
+
+#[test]
+fn only_active_game_lag_posts_the_localized_waiting_message() {
+    use crate::screens::main_game::{MainGameHost, EE_SCREENS_TEXT_MG_CHAT_LOG};
+    use crate::screens::ui_game::{lag_status, publish_lag_status};
+
+    #[derive(Default)]
+    struct Chat(Vec<Vec<u8>>);
+    impl MainGameHost for Chat {
+        fn call(&mut self, op: u32, _: u32, _: u32) -> u32 {
+            panic!("unexpected control operation {op:#x}")
+        }
+        fn string(&mut self, id: u32) -> Vec<u8> {
+            assert_eq!(id, 30606);
+            b"localized waiting text".to_vec()
+        }
+        fn put_text(&mut self, which: u32, arg: u32, text: &[u8]) {
+            assert_eq!((which, arg), (EE_SCREENS_TEXT_MG_CHAT_LOG, 0));
+            self.0.push(text.to_vec());
+        }
+    }
+    let mut chat = Chat::default();
+    for (game, setup, player, lagging) in
+        [(false, false, 2, true), (false, true, 0, true), (false, true, 2, true), (true, false, 2, false)]
+    {
+        publish_lag_status(&mut chat, lag_status(game, setup, player, lagging));
+    }
+    assert!(chat.0.is_empty());
+    publish_lag_status(&mut chat, lag_status(true, false, 2, true));
+    assert_eq!(chat.0, [b"localized waiting text".to_vec()]);
+}

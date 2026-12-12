@@ -16,6 +16,7 @@
 use core::ffi::c_void;
 
 use crate::button::{self, ScrollButtonHost};
+#[cfg(test)]
 use crate::button_variants::{self, BlinkFields};
 use crate::buttonobj::{Btn, EeUiButton, EeUiButtonCall, Sub};
 use crate::obj::EeUiOp as Op;
@@ -26,8 +27,10 @@ use crate::rect::UiRect;
 const SCROLL_DELAY_MS: isize = 500;
 const SCROLL_REPEAT_MS: isize = 100;
 /// The blinking button's poll before `SetTimeDelay(rate)`.
+#[cfg(test)]
 const BLINK_POLL_MS: isize = 250;
 /// `kDisplayModeShown`.
+#[cfg(test)]
 const DISPLAY_MODE_SHOWN: isize = 1;
 
 /// `UIScrollButton`'s members: `mDecrement`, `mSlider`, `mRepeatPoll`, `mDelayPoll`.
@@ -55,12 +58,14 @@ fn pack(a: f32, b: f32) -> isize {
 
 /// `UIBlinkingButton`'s members: its poll and round 6's record.
 #[derive(Clone, Copy, Debug)]
+#[cfg(test)]
 pub(crate) struct BlinkObj {
     pub poll: *mut c_void,
     pub f: BlinkFields,
 }
 
 impl EeUiButton {
+    #[cfg(test)]
     fn blink(&self) -> Option<BlinkObj> {
         match *self.sub.borrow() {
             Sub::Blink(b) => Some(b),
@@ -68,6 +73,7 @@ impl EeUiButton {
         }
     }
 
+    #[cfg(test)]
     fn store_blink(&self, b: &BlinkObj) {
         if let Sub::Blink(x) = &mut *self.sub.borrow_mut() {
             *x = *b;
@@ -75,6 +81,7 @@ impl EeUiButton {
     }
 
     /// `UIBlinkingButton::SetIsBlinking`: blinking keeps the button redrawn every frame (and shown).
+    #[cfg(test)]
     fn set_is_blinking(&self, blinking: bool) {
         let Some(mut b) = self.blink() else { return };
         if b.f.is_blinking == blinking {
@@ -95,11 +102,13 @@ impl EeUiButton {
     }
 
     /// One float into an op (an opacity).
+    #[cfg(test)]
     fn op_float(&self, op: Op, a: isize, x: f32) {
         self.host.op_f(op, a, 0, 0, 0, &mut [x, 0.0, 0.0, 0.0]);
     }
 
     /// `UIBlinkingButton::CopyData`: the fade's opacities set, then `UIButton::CopyData`.
+    #[cfg(test)]
     fn blink_copy_data(&self) -> isize {
         let Some(mut b) = self.blink() else { return 0 };
         let polled = self.poll_op(Op::PollPoll, b.poll) != 0;
@@ -198,6 +207,7 @@ impl EeUiButton {
                 self.poll_op(Op::PollDelete, s.repeat_poll);
                 self.poll_op(Op::PollDelete, s.delay_poll);
             }
+            #[cfg(test)]
             Sub::Blink(b) => {
                 self.poll_op(Op::PollDelete, b.poll);
             }
@@ -227,6 +237,7 @@ impl EeUiButton {
                 self.poll_op(Op::PollStop, s.delay_poll);
                 button::button_up(&mut h);
             }
+            #[cfg(test)]
             C::BlinkInit => {
                 let poll = self.op(Op::PollCreate, BLINK_POLL_MS, 0) as *mut c_void;
                 let always_dirty = self.op(Op::AlwaysDirty, 0, 0) != 0;
@@ -234,8 +245,11 @@ impl EeUiButton {
                 *self.sub.borrow_mut() = Sub::Blink(BlinkObj { poll, f });
                 self.op(Op::PollSetDelay, poll as isize, f.blink_rate as isize);
             }
+            #[cfg(test)]
             C::BlinkSetIsBlinking => self.set_is_blinking(a != 0),
+            #[cfg(test)]
             C::BlinkIsBlinking => return self.blink().is_some_and(|b| b.f.is_blinking) as isize,
+            #[cfg(test)]
             C::BlinkCopyData => return self.blink_copy_data(),
             #[cfg(test)]
             C::ScalableInit => {

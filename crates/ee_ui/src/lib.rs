@@ -11,6 +11,7 @@
 #![cfg_attr(not(windows), allow(clippy::unnecessary_cast, clippy::useless_conversion))]
 
 pub(crate) mod button;
+#[cfg(test)]
 pub(crate) mod button_variants;
 pub mod buttonobj;
 #[cfg(test)]
