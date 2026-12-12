@@ -47,14 +47,15 @@ fn objects<'a>(form: *mut c_void) -> &'a mut MfO {
 
 /// Keep all form-record access scoped to the operation. Firing a shortcut can
 /// issue a new selection and synchronously replace the command group.
-pub(super) struct Shortcuts(pub(super) ee_ui::direct::Cpp);
+#[derive(Clone, Copy)]
+pub(crate) struct Shortcuts(pub(super) *mut super::ui_make::RustMainGameForm);
 impl Shortcuts {
     pub(super) fn with<R>(&self, f: impl FnOnce(&mut super::hud_shortcuts::Groups) -> R) -> R {
-        f(objects(self.0).shortcuts.get_or_insert_with(Default::default))
+        f(objects(self.0.cast()).shortcuts.get_or_insert_with(Default::default))
     }
 
     pub(super) fn release(self) {
-        if let Some(groups) = objects(self.0).shortcuts.take() {
+        if let Some(groups) = objects(self.0.cast()).shortcuts.take() {
             super::hud_shortcuts::live::destroy(*groups);
         }
     }

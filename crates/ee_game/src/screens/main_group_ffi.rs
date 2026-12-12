@@ -26,7 +26,8 @@ impl GroupHost for Host {
             return r;
         }
         if op == main_group::EE_SCREENS_MGR_OP_REMOVE_HOT_KEYS {
-            super::hud_shortcuts::live::clear(super::ui15a_direct::mg_owner(self.0 as usize), a as usize);
+            let owner = super::ui15a_direct::mg_owner(self.0 as usize);
+            super::ui14a_direct::Shortcuts(owner.cast()).clear(a as usize);
             return 0;
         }
         if let Some(r) = crate::screens::hud_views::main_group_visibility(op, a, b) {

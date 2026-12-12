@@ -380,11 +380,11 @@ pub(crate) mod hosts {
                     ) as usize as i64;
                 }
                 EE_UNITS_PLAYER_BODY_HOT_KEY_REMOVE => {
-                    crate::screens::hud_shortcuts::live::dock(records::ui_manager().mMainGameForm, None);
+                    crate::screens::hud_shortcuts::live::dock(None);
                 }
                 EE_UNITS_PLAYER_BODY_NOT_SPACE => return !space_map() as i64,
                 EE_UNITS_PLAYER_BODY_HOT_KEY_ADD => {
-                    crate::screens::hud_shortcuts::live::dock(records::ui_manager().mMainGameForm, Some(b as i32));
+                    crate::screens::hud_shortcuts::live::dock(Some(b as i32));
                 }
                 EE_UNITS_PLAYER_BODY_CAMOUFLAGE_SET => {
                     let Some(power) = ee_sim::tech::civ::ee_tech_civ_power_record(CIV_POWER_CAMOUFLAGE) else {
