@@ -1506,18 +1506,13 @@ fn find_hardcoded_ui_literals(src: &str) -> Vec<(usize, String)> {
         if start >= bytes.len() || bytes[start] != b'"' {
             return None;
         }
-        let mut i = start + 1;
         let mut out = String::new();
-        while i < bytes.len() {
-            let b = bytes[i];
-            if b == b'\\' && i + 1 < bytes.len() {
-                out.push(bytes[i + 1] as char);
-                i += 2;
-            } else if b == b'"' {
-                return Some((out, i + 1));
-            } else {
-                out.push(b as char);
-                i += 1;
+        let mut chars = clean[start + 1..].char_indices();
+        while let Some((offset, ch)) = chars.next() {
+            match ch {
+                '\\' => out.push(chars.next()?.1),
+                '"' => return Some((out, start + offset + 2)),
+                _ => out.push(ch),
             }
         }
         None
@@ -1700,7 +1695,7 @@ fn find_hardcoded_ui_literals(src: &str) -> Vec<(usize, String)> {
     let mut bound = std::collections::HashMap::new();
     let mut k = 0;
     while k < bytes.len() {
-        let kw = ["const ", "static ", "let mut ", "let "].into_iter().find(|kw| clean[k..].starts_with(kw));
+        let kw = ["const ", "static ", "let mut ", "let "].into_iter().find(|kw| bytes[k..].starts_with(kw.as_bytes()));
         if let Some(kw) = kw.filter(|_| k == 0 || !is_ident(bytes[k - 1])) {
             let n0 = k + kw.len();
             let n1 = (n0..bytes.len()).find(|&j| !is_ident(bytes[j])).unwrap_or(bytes.len());
@@ -1749,7 +1744,7 @@ fn find_hardcoded_ui_literals(src: &str) -> Vec<(usize, String)> {
     let mut i = 0;
     while i < bytes.len() {
         for &(callee, arg_idx) in CALLS {
-            if clean[i..].starts_with(callee) {
+            if bytes[i..].starts_with(callee.as_bytes()) {
                 let boundary_before = i == 0 || !is_ident(bytes[i - 1]);
                 let is_string_lookup = callee == "text" && clean[..i].ends_with("lobbystrings::");
                 let after = i + callee.len();
@@ -1789,6 +1784,9 @@ fn find_hardcoded_ui_literals(src: &str) -> Vec<(usize, String)> {
 fn all_iced_screen_sources_have_no_hardcoded_user_facing_literals() {
     // Self-check: verify the scanner catches direct literals, flat_btn turbofish, format!, .into(), and if/else
     // captions while ignoring comments, pure symbols, and variable captions.
+    let unicode = find_hardcoded_ui_literals(r#"let input = "か"; text("Café");"#);
+    assert_eq!(unicode.len(), 1);
+    assert!(unicode[0].1.contains("Café"));
     let sample_bad = r#"
         let a = text("Hello World");
         let b = FlatButton::new(skin, "btn_save", "Save");
