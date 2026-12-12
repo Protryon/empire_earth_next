@@ -1676,7 +1676,9 @@ pub fn step(w: &[String]) -> Step {
                 return x::choose_player_count(l(2) as usize);
             }
             if let Some(row) = x::map_row(w1) {
-                return x::pick_map(row.id, l(2) as usize);
+                x::pick_map(row.id, l(2) as usize);
+                #[cfg(not(test))]
+                return;
             }
             #[cfg(not(test))]
             if let Some(category) = object_category(w1) {
