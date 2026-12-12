@@ -42,6 +42,21 @@ verify those lifetimes. The next priorities are borrowed shim text and
 output parameters, scoped option locks, and the remaining scratch records
 in `ui15a_direct.rs`.
 
+### Verification
+
+Both Linux release profiles built. The workspace gate passed 7,303 tests
+with 8 ignored, strict Clippy and formatting. The unsafe ratchet and
+strict callback classification passed. Windows Clippy passed for both
+profiles with the Lua link override. This did not run Windows binaries.
+
+The live Linux iced walkthrough passed 70 milestones across 26 forms
+with 90 clicks. This was an interaction check. The [existing frozen
+screenshot differences](winit-loop-audit.md#frozen-screenshots) were
+not reclassified. The editor test saved and reopened a campaign, and the
+editor replay matched 9,358 retained Linux lines. The gameplay tour, AI
+match and two-process LAN game passed. Seed 2 matched 106 simulation and
+three effects digests, with four additional streams lacking references.
+
 ## Winit update
 
 At `0988b9297`, the same Linux audit found **1,366 distinct locations**
