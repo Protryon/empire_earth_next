@@ -2,6 +2,7 @@
 
 use super::*;
 use crate::screens::post_game::event_for_control;
+use ee_sim::units::player_stats::EeUnitsStatPoint;
 use iced_core::{Settings, Theme};
 use iced_test::simulator::Simulator;
 
@@ -9,7 +10,9 @@ type Cpu = iced_tiny_skia::Renderer;
 
 const SIZE: Size = Size::new(1024.0, 768.0);
 
+#[derive(Default)]
 struct FakePostGameHost {
+    points: std::collections::BTreeMap<(u32, u32), Vec<EeUnitsStatPoint>>,
     history: EeScreensPgsHistory,
     records: Vec<EeScreensPgsRecord>,
     names: Vec<String>,
@@ -20,7 +23,7 @@ impl PostGameHost for FakePostGameHost {
     fn call(&mut self, op: u32, _a: u32, _b: u32, _c: u32, _d: u32) -> u32 {
         match op {
             EE_SCREENS_GAME_PGS_PAGE => self.saved_page,
-            _ => 0,
+            _ => panic!("unexpected form operation {op:#x}"),
         }
     }
 
@@ -38,6 +41,12 @@ impl PostGameHost for FakePostGameHost {
 
     fn history(&mut self) -> EeScreensPgsHistory {
         self.history
+    }
+
+    fn series(&mut self, record: u32, index: u32) -> Vec<EeUnitsStatPoint> {
+        assert!(record > 0 && record < self.history.records);
+        assert!((12..=14).contains(&index));
+        self.points.get(&(record, index)).cloned().unwrap_or_default()
     }
 
     fn record(&mut self, index: u32) -> EeScreensPgsRecord {
@@ -220,6 +229,7 @@ fn texts_read_computes_stats_and_handles_victory_and_scenario_clamp() {
         records: vec![EeScreensPgsRecord::default(), rec1],
         names: vec![String::new(), "Caesar".into()],
         saved_page: 4, // Economy -> clamped to Summary in scenario mode
+        ..Default::default()
     };
     let t = Texts::read(&mut host);
     assert!(t.victory);
@@ -233,6 +243,36 @@ fn texts_read_computes_stats_and_handles_victory_and_scenario_clamp() {
     assert_eq!(p.epoch_reached, 4);
     assert_eq!(p.society[1], 4);
     assert_eq!(p.misc[0], 50); // 250 / 500 = 50%
+}
+
+#[test]
+fn epoch_and_timeline_points_come_from_record_histories_without_a_form() {
+    let mut first = EeScreensPgsRecord::default();
+    first.values[12] = 3;
+    let mut host = FakePostGameHost {
+        history: EeScreensPgsHistory { records: 3, ..Default::default() },
+        records: vec![EeScreensPgsRecord::default(), first, EeScreensPgsRecord::default()],
+        ..Default::default()
+    };
+    let mut put = |record, index, points: &[(u32, u32)]| {
+        host.points
+            .insert((record, index), points.iter().map(|&(time, value)| EeUnitsStatPoint { time, value }).collect());
+    };
+    // Repeated epochs use the last recorded time. A missing epoch has no timestamp.
+    put(1, 12, &[(0, 0), (10, 1), (30, 1), (50, 3)]);
+    // At the tail, a duplicate time replaces the previous sample. Earlier duplicates keep their maximum.
+    put(1, 13, &[(10, 5), (10, 3), (30, 7), (10, 1)]);
+    put(1, 14, &[(0, 4), (20, 9), (30, 2)]);
+    put(2, 13, &[(5, 8)]);
+
+    let t = Texts::read(&mut host);
+    assert_eq!(t.players[0].epoch_times, [Some(0), Some(30), None, Some(50)]);
+    assert_eq!(t.players[1].epoch_times, [None; 4]);
+    let graphs = &t.timeline_graphs;
+    assert_eq!(graphs[0].title, format!("S31223 S{IDS_OVER_TIME}"));
+    assert_eq!(graphs[0].series, [vec![(0, 4), (10, 7), (20, 12), (30, 9)], vec![(5, 8)]]);
+    assert_eq!(graphs[1].series, [vec![(10, 3), (30, 7)], vec![(5, 8)]]);
+    assert_eq!(graphs[2].series, [vec![(0, 4), (20, 9), (30, 2)], vec![]]);
 }
 
 // ---- Level 2: Interaction

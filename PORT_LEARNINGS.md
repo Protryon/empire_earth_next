@@ -47722,3 +47722,13 @@ The text and label items own their bytes through replay. Passing a borrowed slic
 the temporary allocation and the unbounded C string read. Preserve the old first-NUL boundary on replay because
 a Rust string or byte vector can contain a zero followed by padding. The table can point directly at the bar
 and placement-line recorders when it keeps the draw list's slot, optional values and line slice intact.
+
+## Post-game epoch and timeline points (P3-4, 2026-12-12)
+
+The summary used to ask the toolkit graph for each coordinate. The stored population series (23) is replaced
+after the other graphs are built, so reading 23 directly from statistics would lose the timeline. Read the raw
+samples of 12 (epochs), 13 (military units) and 14 (citizens) in recording order. Use the same `ee_base` graph
+math as the form. A duplicate time at the tail replaces its previous sample even if the value falls. Pruning
+then keeps the maximum among remaining samples at each time. Combine citizens and military after pruning, with
+an empty series for every missing row so players remain aligned. The form still builds its graphs for the
+legacy event handler. The iced view now gets all four graphs from the history alone.

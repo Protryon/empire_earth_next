@@ -18,9 +18,9 @@ use super::toolkit_text::{Align, ControlFont, FontCache, TextLayout};
 use super::ui_db::{ScreenFonts, UiDb};
 use crate::screens::menus::EE_SCREENS_TEXT_STRING;
 use crate::screens::post_game::{
-    EeScreensPgsHistory, EeScreensPgsRecord, PostGameHost, EE_SCREENS_GAME_PGS_PAGE, EE_SCREENS_OP_PGS_POINT,
-    EE_SCREENS_OP_PGS_POINT_COUNT, EE_SCREENS_OP_PGS_SERIES_COUNT, EE_SCREENS_PGS_CHECKED, EE_SCREENS_PGS_EXIT,
-    EE_SCREENS_PGS_NEXT_GRAPH, EE_SCREENS_PGS_TAB, EE_SCREENS_PGS_UNCHECKED, EE_SCREENS_TEXT_PGS_NAME,
+    EeScreensPgsHistory, EeScreensPgsRecord, HistoryGraphs, PostGameHost, EE_SCREENS_GAME_PGS_PAGE,
+    EE_SCREENS_PGS_CHECKED, EE_SCREENS_PGS_EXIT, EE_SCREENS_PGS_NEXT_GRAPH, EE_SCREENS_PGS_TAB,
+    EE_SCREENS_PGS_UNCHECKED, EE_SCREENS_TEXT_PGS_NAME, TIMELINE_GRAPH_IDS,
 };
 
 /// The help banner's delay (`dbuiforms.csv` post_game_summary_screen: `mHelpTextTimeDelay` 800).
@@ -68,9 +68,6 @@ const IDS_NA: u32 = 31281;
 const IDS_EPOCH_FIRST: u32 = 31261;
 const IDS_STAT_SERIES_FIRST: u32 = 31200;
 
-/// The three Time Line graphs cycled by `Next Graph` in `screens::post_game` (`0x17` Total Population,
-/// `0x0d` Military Units, `0x0e` Citizens).
-const TIMELINE_GRAPH_IDS: [u32; 3] = [0x17, 0x0d, 0x0e];
 const TIMELINE_GRAPH_COUNT: usize = TIMELINE_GRAPH_IDS.len();
 const GRAPH_GRID_DIVISIONS: (u32, u32) = (15, 10);
 const GRAPH_TEXT_SPACING: f32 = 5.0;
@@ -300,25 +297,6 @@ fn read_str(host: &mut impl PostGameHost, id: u32) -> String {
     host.text(EE_SCREENS_TEXT_STRING, id).map(|b| String::from_utf8_lossy(&b).into_owned()).unwrap_or_default()
 }
 
-fn read_graph_series(host: &mut impl PostGameHost, graph_id: u32, player_count: u32) -> Vec<Vec<(i32, i32)>> {
-    let series_count = host.call(EE_SCREENS_OP_PGS_SERIES_COUNT, graph_id, 0, 0, 0);
-    (0..player_count)
-        .map(|s| {
-            if s >= series_count {
-                return Vec::new();
-            }
-            let n = host.call(EE_SCREENS_OP_PGS_POINT_COUNT, graph_id, s, 0, 0);
-            (0..n)
-                .map(|j| {
-                    let x = host.call(EE_SCREENS_OP_PGS_POINT, graph_id, s, j, 0) as i32;
-                    let y = host.call(EE_SCREENS_OP_PGS_POINT, graph_id, s, j, 1) as i32;
-                    (x, y)
-                })
-                .collect()
-        })
-        .collect()
-}
-
 fn format_epoch_time(ms: u32) -> String {
     let hours = ms / 3_600_000;
     let minutes = (ms % 3_600_000) / 60_000;
@@ -391,9 +369,8 @@ impl Texts {
         let epoch_labels: Vec<String> =
             (0..epoch_count).map(|i| read_str(host, IDS_EPOCH_FIRST + first_epoch + i)).collect();
 
-        let epoch_series = read_graph_series(host, 0x0c, count);
-        for (p_idx, player) in players.iter_mut().enumerate() {
-            let pts = epoch_series.get(p_idx).map(Vec::as_slice).unwrap_or(&[]);
+        let graphs = HistoryGraphs::read(host, count);
+        for (player, pts) in players.iter_mut().zip(graphs.epochs) {
             player.epoch_times = (0..epoch_count)
                 .map(|i| {
                     let target = (first_epoch + i) as i32;
@@ -403,11 +380,11 @@ impl Texts {
         }
 
         let timeline_graphs: Vec<TimelineGraph> = TIMELINE_GRAPH_IDS
-            .iter()
-            .map(|&gid| {
+            .into_iter()
+            .zip(graphs.timeline)
+            .map(|(gid, series)| {
                 let name = read_str(host, IDS_STAT_SERIES_FIRST + gid);
                 let title = if over_time.is_empty() { name } else { format!("{name} {over_time}") };
-                let series = read_graph_series(host, gid, count);
                 TimelineGraph { title, series }
             })
             .collect();

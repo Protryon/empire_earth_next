@@ -4,11 +4,14 @@
 //! the players' check boxes and Next Graph; the helpers `HideTabs`, `HideBars`, `BuildGraphs`, `AddStatusBar`,
 //! `Show*`, the reports' `ExportMessage`) over a host ([`PostGameHost`]) whose calls are each one toolkit or game call
 //! (`UI Events/EEScreens.cpp`). The statistics reach Rust as records ([`EeScreensPgsHistory`],
-//! [`EeScreensPgsRecord`]); the graphs stay the toolkit's `UGraph`s (the line graph's 31 and the form manager's
-//! totals and scores), changed through the host. The bars and stars the summary adds at run time are made by the
-//! host and remembered here (by control index and entity group) until the close event deletes them.
+//! [`EeScreensPgsRecord`]). The iced summary builds `HistoryGraphs` directly from the records' series.
+//! The form still builds its own graphs for the legacy handler. The host creates the bars and stars at run time.
+//! Their control indices and entity groups stay here until the close event deletes them.
 
 use std::sync::Mutex;
+
+use ee_base::util::graph::{EeUtilGraph, EeUtilPoint, EeUtilSeries};
+use ee_sim::units::player_stats::EeUnitsStatPoint;
 
 use crate::screens::menus::{EE_SCREENS_OP_SHOW, EE_SCREENS_TEXT_LABEL, EE_SCREENS_TEXT_STRING};
 use crate::screens::scenario_screens::EE_SCREENS_OP_REMOVE_BACKGROUND;
@@ -318,6 +321,52 @@ pub trait PostGameHost {
     fn history(&mut self) -> EeScreensPgsHistory;
     /// Record `index`.
     fn record(&mut self, index: u32) -> EeScreensPgsRecord;
+    /// Raw statistics in recording order, before the summary prunes and combines the graphs.
+    fn series(&mut self, record: u32, index: u32) -> Vec<EeUnitsStatPoint>;
+}
+
+const EPOCHS: u32 = 12;
+const MILITARY: u32 = 13;
+const CITIZENS: u32 = 14;
+const POPULATION: u32 = 23;
+pub(crate) const TIMELINE_GRAPH_IDS: [u32; 3] = [POPULATION, MILITARY, CITIZENS];
+
+/// One slot per displayed player, including players with no samples.
+type PlayerSeries = Vec<Vec<(i32, i32)>>;
+
+/// The iced summary's graph data at open. Record zero is Gaia and has no row.
+pub(crate) struct HistoryGraphs {
+    pub epochs: PlayerSeries,
+    pub timeline: [PlayerSeries; TIMELINE_GRAPH_IDS.len()],
+}
+
+impl HistoryGraphs {
+    pub fn read(host: &mut impl PostGameHost, players: u32) -> Self {
+        // Use the same integer arithmetic as BuildGraphs. add_point replaces a duplicate at the tail,
+        // then prune keeps the highest remaining value per time. Each series can be pruned just once.
+        let mut graph = |index| {
+            let mut data = EeUtilGraph::default();
+            for record in 1..=players {
+                let mut series = EeUtilSeries::default();
+                for point in host.series(record, index) {
+                    series.add_point(EeUtilPoint { x: point.time as i32, y: point.value as i32 });
+                }
+                data.add_series(&series);
+            }
+            data.prune();
+            data
+        };
+        let epochs = graph(EPOCHS);
+        let military = graph(MILITARY);
+        let citizens = graph(CITIZENS);
+        let mut population = EeUtilGraph::default();
+        citizens.combine(&military, &mut population);
+
+        let points = |g: EeUtilGraph| -> PlayerSeries {
+            (0..g.len()).map(|i| g.series(i).points().iter().map(|p| (p.x, p.y)).collect()).collect()
+        };
+        Self { epochs: points(epochs), timeline: [population, military, citizens].map(points) }
+    }
 }
 
 fn op<H: PostGameHost + ?Sized>(h: &mut H, op: u32, a: u32) -> u32 {

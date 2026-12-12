@@ -86,6 +86,9 @@ impl PostGameHost for Replay {
         self.mix(index as u64);
         self.records[&index]
     }
+    fn series(&mut self, _: u32, _: u32) -> Vec<EeUnitsStatPoint> {
+        unreachable!("the form replay reads graphs through recorded operations")
+    }
 }
 
 #[test]

@@ -1841,3 +1841,13 @@ Decided by the owner on 2026-12-10 (recorded by `p3-0`). They override the secti
     `build/rust_oracle/p3-linux-before` and `build/rust_oracle/p3-linux-integrated`.
   - For the full game tests on this checkout, run `python3 -I tools/fetch_posix.py fonts-cjk` as well.
     The font audit reads toolchain/fonts-cjk. The regular media download alone left that directory absent.
+
+- 2026-12-12, P3-4 step 1 (`p3-postgame-linux`): the iced summary reads epoch and timeline series from
+  statistics via `PostGameHost::series`. `HistoryGraphs` prunes the recorded points and combines citizens and
+  military units for population. The new two-player test rejects toolkit graph queries and covers duplicate
+  samples, empty series and missing epochs. All 16 post-game tests passed, including the event replay and seven
+  unchanged pixel snapshots. Five string and font checks, formatting, the unsafe ratchet,
+  ee_game clippy (-D warnings) and the debug game build passed on Linux.
+  - Form 25 still owns the legacy event handler, preferences, reporting and close effects. Its campaign exit
+    already posts form 33 through `request_screen`, which runs the scenario selection open handler on the stack.
+    Remove the redundant event installations when migrating the form lifecycle. Live reference checks remain.

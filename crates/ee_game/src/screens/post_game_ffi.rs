@@ -29,6 +29,16 @@ impl PostGameHost for Form {
     fn record(&mut self, index: u32) -> EeScreensPgsRecord {
         record(index)
     }
+    fn series(&mut self, record: u32, index: u32) -> Vec<ee_sim::units::player_stats::EeUnitsStatPoint> {
+        crate::gamecpp::stats_history::with(|history| {
+            history
+                .records
+                .get(record as usize)
+                .and_then(|r| r.statistics.series.get(index as usize))
+                .map(|series| series.points.clone())
+                .unwrap_or_default()
+        })
+    }
 }
 
 /// `gWorld.mStatistics` (traced: SGVW `PH`).
