@@ -6,7 +6,7 @@ use std::marker::PhantomData;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::OnceLock;
 
-use crate::ts::{EeTsSection, PlatHost};
+use ee_base::ts::{EeTsSection, PlatHost};
 
 fn section() -> &'static EeTsSection {
     // The frame boundary lives for the process, independent of the UI manager and its forms.

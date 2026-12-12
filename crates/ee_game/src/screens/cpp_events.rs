@@ -51,6 +51,14 @@ pub(crate) fn screen_event(code: u32, a: usize, b: usize) -> *mut c_void {
     event_new(3, code, ScreenEvent { code, args: [a, b] })
 }
 
+/// Dispatch a model-backed screen event without allocating a native event.
+#[cfg(not(test))]
+pub(crate) fn dispatch_nav_event(code: u32) {
+    let event = ScreenEvent { code, args: [0; 2] };
+    // SAFETY: model-backed screens handle events without a native form or control.
+    unsafe { event.process(core::ptr::null_mut(), core::ptr::null_mut()) };
+}
+
 impl Event for ScreenEvent {
     unsafe fn process(&self, form: *mut c_void, entity: *mut c_void) -> i32 {
         #[cfg(not(test))]

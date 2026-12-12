@@ -1,4 +1,4 @@
-//! Game-owned events shared by forms, keyboard bindings and queued editor actions.
+//! Game-owned events for keyboard bindings and queued editor actions.
 use core::{any::Any, ffi::c_void};
 use std::sync::Arc;
 
@@ -26,7 +26,7 @@ impl Record {
     }
 }
 
-unsafe extern "C" fn drop_rust_event(object: *mut c_void) {
+unsafe fn drop_rust_event(object: *mut c_void) {
     // SAFETY: the reference counter releases this allocation exactly once.
     unsafe { drop(Box::from_raw(object.cast::<Record>())) };
 }
@@ -38,7 +38,7 @@ pub(crate) fn event_new(kind: u32, code: u32, handler: impl Event) -> *mut c_voi
     const _: () = assert!(core::mem::offset_of!(Record, code) == 0x18);
     // SAFETY: `drop_rust_event` deletes a `Record`
     let ref_kind = unsafe {
-        ee_base::util::refcount::ee_ref_kind(ee_base::util::refcount::EeRefKind::UiEventRust, drop_rust_event)
+        ee_base::util::refcount::ee_ref_kind_rust(ee_base::util::refcount::EeRefKind::UiEventRust, drop_rust_event)
     };
     Box::into_raw(Box::new(Record { ref_kind, count: 1, reserved: [0; 2], kind, code, handler: Arc::new(handler) }))
         as *mut c_void
@@ -78,36 +78,6 @@ mod tests {
     }
 
     #[test]
-    fn form_replacement_and_queued_shutdown_respect_event_ownership() {
-        use core::ptr::from_mut;
-        use ee_ui::{
-            direct::{form_call, manager_call},
-            formobj::{ee_ui_form_free, ee_ui_form_new, EeUiFormCall},
-            managerobj::{ee_ui_manager_free, ee_ui_manager_new, EeUiManagerCall},
-        };
-        use std::sync::atomic::Ordering::SeqCst;
-
-        let (mut owner, mut window) = (0u8, 0u8);
-        let manager = from_mut(&mut owner).cast();
-        let form = from_mut(&mut window).cast();
-        let queue = ee_ui_manager_new(manager, None, || (800, 600));
-        let screen = ee_ui_form_new(form, None, manager, 7, false);
-        let probe = Probe::default();
-        let dropped = Arc::clone(&probe.0);
-        let event = event_new(3, 42, probe) as isize;
-        form_call(form, EeUiFormCall::SetEvent, 0, event);
-        crate::screens::obj_direct::ref_release(event as usize);
-        assert!(!dropped.load(SeqCst));
-        form_call(form, EeUiFormCall::SetEvent, 0, event);
-        assert!(!dropped.load(SeqCst));
-        manager_call(manager, EeUiManagerCall::AddEventToTrigger, event, form as isize, 0);
-        ee_ui_form_free(&screen);
-        assert!(!dropped.load(SeqCst));
-        ee_ui_manager_free(&queue);
-        assert!(dropped.load(SeqCst));
-    }
-
-    #[test]
     fn callback_survives_release_of_the_last_control_reference() {
         let probe = Probe::default();
         let dropped = Arc::clone(&probe.0);
@@ -126,11 +96,12 @@ mod tests {
 /// Bindings retain the events they can fire, independently of the active form.
 pub(crate) mod shortcuts {
     use crate::screens::obj_direct;
-    use core::{ffi::c_void, ptr};
-    use ee_base::input::{
-        hotkey::{Event, EventCall, HotKey},
+    use crate::screens::{
         hotkeyobj::{self, EeUiHotKey, HotKeyHost},
+        shortcut_table::{Event, EventCall},
     };
+    use core::{ffi::c_void, ptr};
+    use ee_base::input::hotkey::HotKey;
 
     #[derive(Debug)]
     struct Bindings;
@@ -153,6 +124,11 @@ pub(crate) mod shortcuts {
 
     pub(crate) fn new() -> HotKey {
         EeUiHotKey::create(&Bindings)
+    }
+
+    #[cfg(not(test))]
+    pub(crate) fn bind(form: usize, scan: ee_base::input::hotkey::ScanCode) -> HotKey {
+        EeUiHotKey::create_bound(&Bindings, form, scan)
     }
 
     pub(crate) fn copy(form: usize, source: HotKey) -> HotKey {

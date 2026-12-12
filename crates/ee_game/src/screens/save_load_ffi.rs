@@ -26,10 +26,10 @@ pub(crate) fn dispatch(host: &mut Form, event: u32) -> bool {
 /// load was made for opened, the scenario editor's before the game screen, else the main game form's.
 fn cancel_load() {
     use crate::screens::game_cpp::{Cpp, Ffi};
-    let manager = ee_ui::direct::manager_of(core::ptr::null_mut()) as usize;
     let c = &mut Ffi;
-    let back = if c.game_screen_active() { c.um_main_game_form(manager) } else { c.um_editor_form(manager) };
-    c.ev_open_form(back);
+    let back =
+        if c.game_screen_active() { super::ui_objects::main_game_form() } else { super::ui_objects::editor_form() };
+    c.ev_open_form(back as usize);
 }
 
 /// The lines of a file list filled from `source` (`UIFileListBox::CreateEntries(1)`): the files of its folder (below

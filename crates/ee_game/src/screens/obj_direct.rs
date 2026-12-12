@@ -1,15 +1,4 @@
-//! The UI thread's host calls on objects Rust already owns (LLE/UI lane, round 4 fork E): the calls of
-//! [`Cpp`](crate::screens::game_cpp::Cpp) marked `= obj_direct::name` in game_cpp.rs. Each was a one-statement C++
-//! shim of `EEUserInterface.cpp` or `EEScreens.cpp` whose statement landed on a Rust object:
-//!
-//! - form controls and fields reached through [`ee_ui::direct`]
-//! - a Graphics Engine object whose state is its Rust object (`GEText`, `GEBitmap`, `GETexture`, `GEWindow`: the
-//!   C++ object holds it, read in place by ee_render's `cppobj`), its member pointer read from the game class's
-//!   Rust record (uit_direct.rs `with_rec!`).
-//!
-//! The logic over `Cpp` and its tests on the recording fake are unchanged; only the FFI implementation of these
-//! calls is. As the toolkit's direct calls do, an unknown or NULL object answers 0 (or does nothing) where the C++
-//! would have crashed.
+//! UI input, game window and game object reads.
 
 // (`c_ulong` is `u32` on Windows and `u64` on LP64: the casts between it and the calls' numbers stay)
 #![allow(clippy::unnecessary_cast)]
@@ -18,25 +7,9 @@
 use ee_base::math::types::GeRectangle;
 use ee_render::ge::cppobj;
 use ee_render::ge::smallobj::{ee_ge_win_os, ee_ge_win_size, EeGeWin};
-use ee_ui::direct::{self, Cpp};
-use ee_ui::formobj::EeUiFormCall as F;
 
 use crate::screens::scratch::{ee_screens_scratch, EeScreensScratch};
 use crate::screens::uit_direct::with_rec;
-
-fn ui(p: usize) -> Cpp {
-    p as Cpp
-}
-
-/// The form's `GetMouseLocation()` (the Rust form's point), (0, 0) for none.
-fn form_mouse(form: Cpp) -> (f32, f32) {
-    let p = direct::form_call(form, F::MouseLocation, 0, 0) as *const f32;
-    if p.is_null() {
-        return (0.0, 0.0);
-    }
-    // SAFETY: the Rust form's GE2DPoint (two floats), live with the form
-    unsafe { (*p, *p.add(1)) }
-}
 
 // ---- the game window (`gGameWindow`, a GEWindow: its only member is its Rust object)
 
@@ -98,10 +71,10 @@ pub(crate) fn game_window_os(w: usize) -> usize {
 // ---- the main game form's (`R(rec)->mForm`)
 
 pub(crate) fn mf_mouse_x(rec: usize) -> f32 {
-    form_mouse(ui(crate::screens::uit_direct::call_form(rec))).0
+    super::uit_direct::sh_form_mouse(core::ptr::with_exposed_provenance_mut(super::uit_direct::call_form(rec))).0
 }
 pub(crate) fn mf_mouse_y(rec: usize) -> f32 {
-    form_mouse(ui(crate::screens::uit_direct::call_form(rec))).1
+    super::uit_direct::sh_form_mouse(core::ptr::with_exposed_provenance_mut(super::uit_direct::call_form(rec))).1
 }
 
 /// `gScreenIndex`.
@@ -178,16 +151,11 @@ use crate::screens::ui_objects::EeScreensUiManagerFields as UmF;
 
 /// `gUIManager->GetMainGameForm()` (NULL before the manager).
 fn main_form() -> usize {
-    // SAFETY: the registered live manager's record
-    crate::screens::ui_objects::manager().map_or(0, |m| unsafe { (*m).mMainGameForm as usize })
+    crate::screens::ui_objects::main_game_form() as usize
 }
 
 pub(crate) fn uim_main_form() -> usize {
     main_form()
-}
-/// `UMG(manager)->GetMainGameForm()`.
-pub(crate) fn um_main_game_form(manager: usize) -> usize {
-    with_rec!(manager, UiManager, UmF, |r| r.mMainGameForm) as usize
 }
 /// `UMG(manager)->GetScenarioEditorForm()`.
 pub(crate) fn um_editor_form(manager: usize) -> usize {

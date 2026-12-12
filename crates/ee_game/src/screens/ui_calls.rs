@@ -317,7 +317,6 @@ pub(crate) fn ui_game<C: Cpp + ?Sized>(c: &mut C, ui: usize, op: u32, a: i64, b:
         EE_SCREENS_UG_OP_CB_MUSIC => {
             // (the UI thread's: the menus' music kept across the builder's run)
             let mut music = BUILDER_MUSIC.lock().unwrap_or_else(|e| e.into_inner());
-            c.manager_form(FORM_CIV_BUILDER);
             if a == 0 {
                 music.clear();
                 c.form_music(FORM_CIV_BUILDER, Out::of(&mut music));

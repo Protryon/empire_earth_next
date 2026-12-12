@@ -285,3 +285,6 @@ pub fn release(manager: usize) {
         *h.state = State::default();
     });
 }
+
+#[cfg(test)]
+mod tests;

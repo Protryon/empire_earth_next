@@ -2,20 +2,6 @@ use super::*;
 use crate::screens::save_load::EE_SCREENS_OP_POST_EVENT;
 use crate::screens::{chat::*, scenario_screens::EE_SCREENS_OP_TAB_STOP, settings_form::*};
 use core::ptr::null_mut;
-use ee_ui::formobj::{ee_ui_form_free, ee_ui_form_new};
-
-thread_local! {
-    /// The events the tests' helper made and the reference changes it saw: (op, event, code).
-    pub(super) static EVENTS: core::cell::RefCell<Vec<(u32, usize, u32)>> = const { core::cell::RefCell::new(Vec::new()) };
-}
-
-/// The host's event helper in the tests: events numbered from 0x9000 by code, every op recorded.
-pub(super) fn event_op(o: u32, event: *mut c_void, code: u32) -> *mut c_void {
-    let made = if o == 0 && code != 0 { (0x9000 + code as usize) as *mut c_void } else { core::ptr::null_mut() };
-    EVENTS.with(|e| e.borrow_mut().push((o, if o == 0 { made as usize } else { event as usize }, code)));
-    made
-}
-
 fn p(v: usize) -> *mut c_void {
     v as *mut c_void
 }
@@ -65,14 +51,10 @@ fn unknown_controls_answer_as_missing_ones() {
     assert_eq!(op(f, EE_SCREENS_OP_CURRENT_FORM_IS, crate::iced_ui::FORM_PAUSE_MENU, 0), Some(0));
 }
 
-unsafe fn quiet(_: *mut c_void, _: ee_ui::obj::EeUiOp, _: isize, _: isize, _: isize, _: isize, _: *mut f32) -> isize {
-    0
-}
-
 #[test]
 fn even_a_registered_form_leaves_keyboard_focus_to_the_model() {
     let cpp = p(0x6500);
-    let form = ee_ui_form_new(cpp, Some(quiet), null_mut(), 12, false);
+    super::super::world_form::register(core::ptr::NonNull::new(cpp).unwrap(), Default::default());
     for operation in [
         EE_SCREENS_OP_CH_KEYBOARD_CAPTURED,
         EE_SCREENS_OP_CH_KEYBOARD_EVENT,
@@ -83,11 +65,7 @@ fn even_a_registered_form_leaves_keyboard_focus_to_the_model() {
         assert_eq!(op(cpp, operation, 1, 1), None, "{operation:#x}");
     }
     assert_eq!(op(cpp, EE_SCREENS_OP_CONTROL_ID, 1, 0), None);
-    ee_ui_form_free(&form);
-}
-
-fn events() -> Vec<(u32, usize, u32)> {
-    EVENTS.with(|e| core::mem::take(&mut *e.borrow_mut()))
+    super::super::world_form::get(cpp).unwrap().unregister();
 }
 
 #[test]
@@ -95,23 +73,16 @@ fn model_screen_lifecycle_does_not_install_toolkit_events() {
     use crate::iced_ui::{
         FORM_CAMPAIGN, FORM_CAMPAIGN_SCENARIO, FORM_CUSTOM_CAMPAIGN, FORM_PAUSE_MENU, FORM_SINGLE_PLAYER,
     };
-    events();
     for id in [FORM_SINGLE_PLAYER, FORM_CAMPAIGN, FORM_CUSTOM_CAMPAIGN, FORM_CAMPAIGN_SCENARIO, FORM_PAUSE_MENU] {
         for operation in [EE_SCREENS_OP_OPEN_EVENT, EE_SCREENS_OP_CLOSE_EVENT] {
             assert_eq!(op(null_mut(), operation, id, 5), Some(0));
         }
-        assert!(events().is_empty(), "unexpected toolkit events for form {id}");
     }
 }
 
 #[test]
-fn the_event_group_makes_and_releases_its_events() {
+fn control_events_belong_to_screen_models() {
     let f = p(0x6600);
-    events();
-    // an open event: made, handed to the form (none here), released
-    assert_eq!(op(f, EE_SCREENS_OP_OPEN_EVENT, crate::iced_ui::FORM_MAIN_GAME, 5), Some(0));
-    assert_eq!(events(), vec![(0, 0x9005, 5), (2, 0x9005, 0)]);
-    // Control events belong to screen models. Even a nonzero trigger must not allocate an event.
     for operation in [
         EE_SCREENS_OP_TRIGGER_HERE,
         EE_SCREENS_OP_TRIGGER,
@@ -126,18 +97,18 @@ fn the_event_group_makes_and_releases_its_events() {
         crate::screens::main_game_options::EE_SCREENS_OP_GO_STRING_ID,
     ] {
         assert_eq!(op(f, operation, 1, 2), None, "{operation:#x}");
-        assert!(events().is_empty());
     }
-    // the grab on a form with no mouse move event: none saved, the grab's made and released, nothing at its end
-    assert_eq!(op(f, EE_SCREENS_OP_CAM_GRAB_BEGIN, 1, 0), Some(0));
-    assert_eq!(
-        events(),
-        vec![
-            (0, 0x9000 + EE_SCREENS_CAM_GRAB_EDITOR as usize, EE_SCREENS_CAM_GRAB_EDITOR),
-            (2, 0x9000 + EE_SCREENS_CAM_GRAB_EDITOR as usize, 0)
-        ]
-    );
-    assert_eq!(op(f, EE_SCREENS_OP_CAM_GRAB_END, 1, 0), Some(0));
-    release_grab(1);
-    assert_eq!(events(), vec![]);
+}
+
+#[test]
+fn only_the_load_model_keeps_the_lobby_open_handler() {
+    use crate::iced_ui::{nav_open_event, FORM_IN_GAME_LOAD, FORM_MAIN_GAME, FORM_SCENARIO_EDITOR};
+    for event in [19, 27, 0] {
+        for id in [FORM_MAIN_GAME, FORM_SCENARIO_EDITOR, FORM_IN_GAME_LOAD] {
+            assert_eq!(op(null_mut(), EE_SCREENS_OP_OPEN_EVENT, id, event), Some(0));
+        }
+        assert_eq!(nav_open_event(FORM_MAIN_GAME), None);
+        assert_eq!(nav_open_event(FORM_SCENARIO_EDITOR), None);
+        assert_eq!(nav_open_event(FORM_IN_GAME_LOAD), (event != 0).then_some(event));
+    }
 }

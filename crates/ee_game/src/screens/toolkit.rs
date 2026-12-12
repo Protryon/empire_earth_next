@@ -1,169 +1,46 @@
 //! Operations on form navigation and events shared by the screens.
 //! Individual controls and their triggers are owned by the screen models.
 
-// `c_ulong` is `u32` on Windows and `u64` on LP64: the casts between it and the ops' `u32` stay
-#![allow(clippy::unnecessary_cast)]
-
-use core::ffi::c_void;
-#[cfg(test)]
-use std::sync::Mutex;
-
-use ee_ui::direct::{self, Cpp};
-use ee_ui::formobj::EeUiFormCall;
-use ee_ui::managerobj::EeUiManagerCall;
-
-#[cfg(test)]
-use crate::screens::camera::{
-    EE_SCREENS_CAM_GRAB_EDITOR, EE_SCREENS_CAM_GRAB_MAIN, EE_SCREENS_OP_CAM_GRAB_BEGIN, EE_SCREENS_OP_CAM_GRAB_END,
-};
 use crate::screens::menus::*;
 use crate::screens::save_load::{EE_SCREENS_OP_CURRENT_FORM_IS, EE_SCREENS_OP_SWAP_FORM};
-use crate::screens::scenario_screens::EE_SCREENS_OP_ADD_TRIGGER;
+use core::ffi::c_void;
 
-/// Indices for `UIForm::SetEvent` in the native forms and the mouse grab replay.
-const FORM_EVENT_OPEN: isize = 0;
-const FORM_EVENT_CLOSE: isize = 1;
-#[cfg(test)]
-const FORM_EVENT_MOUSE_MOVE: isize = 11;
-
-// ---- the screens' events (`EEScreenEvent`s: C++ objects, made and released by the host's one helper)
-
-#[cfg(not(test))]
-fn event_op(op: u32, event: Cpp, code: u32) -> Cpp {
-    match op {
-        0 => {
-            return crate::screens::cpp_events::screen_event(code, 0, 0);
-        }
-        _ => crate::screens::obj_direct::ref_release(event as usize),
-    }
-    core::ptr::null_mut()
-}
-#[cfg(test)]
-fn event_op(op: u32, event: Cpp, code: u32) -> Cpp {
-    tests::event_op(op, event, code)
-}
-
-/// `EECreateScreenEvent(code)`: a new event, NULL for code 0.
-fn new_event(code: u32) -> Cpp {
-    event_op(0, core::ptr::null_mut(), code)
-}
-#[cfg(test)]
-fn reference(event: Cpp) {
-    event_op(1, event, 0);
-}
-fn dereference(event: Cpp) {
-    event_op(2, event, 0);
-}
-
-/// A new event set as one of the form's events (`SetEvent(index, event)`), then released: the form holds it.
-fn set_form_event(form: Cpp, index: isize, code: u32) {
-    let event = new_event(code);
-    direct::form_call(form, EeUiFormCall::SetEvent, index, event as isize);
-    if !event.is_null() {
-        dereference(event);
-    }
-}
-
-/// The camera grabs' saved mouse move events (`sGrabSaved`: the main game form's, the editor's).
-#[cfg(test)]
-static GRAB_SAVED: Mutex<[usize; 2]> = Mutex::new([0; 2]);
-
-/// `EEReleaseGrabScroll`'s first step: the mouse move event the form's grab saved, released.
-#[cfg(test)]
-fn release_grab(form: u32) {
-    let saved = GRAB_SAVED.lock().unwrap_or_else(|e| e.into_inner()).get_mut(form as usize).map(core::mem::take);
-    if let Some(saved) = saved.filter(|&s| s != 0) {
-        dereference(saved as Cpp);
-    }
-}
-
-/// The event group: the ops that make an event and hand it to a form, a control, a hot key or the manager.
-fn event_group(form: Cpp, op: u32, a: u32, b: u32) -> Option<u32> {
+fn event_group(op: u32, a: u32, b: u32) -> Option<u32> {
     match op {
         // The settings form's open event belongs to its model.
         #[cfg(not(test))]
         EE_SCREENS_OP_OPEN_EVENT if a == crate::iced_ui::FORM_SETTINGS => {
             crate::screens::settings_form_ffi::set_open_event(b);
         }
-        // and the load screen's (form 4, model-backed: the lobby's load screens set its open event; the screen stack
-        // runs it at the push)
+        // The lobby selects the load handler before pushing the screen.
         EE_SCREENS_OP_OPEN_EVENT if a == crate::iced_ui::FORM_IN_GAME_LOAD => {
             crate::iced_ui::set_nav_open_event(a, b);
         }
-        // Other model-backed screens have fixed lifecycle handlers in navigation (e.g. Single Player and
-        // Campaign). There is no toolkit form to hold an event or release it at close.
-        EE_SCREENS_OP_OPEN_EVENT | EE_SCREENS_OP_CLOSE_EVENT if !crate::iced_ui::creates_toolkit_form(a) => {}
-        EE_SCREENS_OP_OPEN_EVENT | EE_SCREENS_OP_CLOSE_EVENT => {
-            let index = if op == EE_SCREENS_OP_OPEN_EVENT { FORM_EVENT_OPEN } else { FORM_EVENT_CLOSE };
-            set_form_event(form_by_id(form, a), index, b);
-        }
-        #[cfg(test)]
-        EE_SCREENS_OP_CAM_GRAB_BEGIN => {
-            // the form's mouse move event saved; the grab its mouse move event while the button is down
-            let saved = direct::form_call(form, EeUiFormCall::Event, FORM_EVENT_MOUSE_MOVE, 0) as Cpp;
-            if let Some(slot) = GRAB_SAVED.lock().unwrap_or_else(|e| e.into_inner()).get_mut(a as usize) {
-                *slot = saved as usize;
-            }
-            if !saved.is_null() {
-                reference(saved);
-            }
-            set_form_event(
-                form,
-                FORM_EVENT_MOUSE_MOVE,
-                if a != 0 { EE_SCREENS_CAM_GRAB_EDITOR } else { EE_SCREENS_CAM_GRAB_MAIN },
-            );
-        }
-        #[cfg(test)]
-        EE_SCREENS_OP_CAM_GRAB_END => {
-            let saved =
-                GRAB_SAVED.lock().unwrap_or_else(|e| e.into_inner()).get(a as usize).copied().unwrap_or(0) as Cpp;
-            direct::form_call(form, EeUiFormCall::SetEvent, FORM_EVENT_MOUSE_MOVE, saved as isize);
-            if !saved.is_null() {
-                dereference(saved);
-                if let Some(slot) = GRAB_SAVED.lock().unwrap_or_else(|e| e.into_inner()).get_mut(a as usize) {
-                    *slot = 0;
-                }
-            }
-        }
-        EE_SCREENS_OP_ADD_TRIGGER => {
-            let event = new_event(a);
-            direct::manager_call(mgr(form), EeUiManagerCall::AddEventToTrigger, event as isize, form as isize, 0);
-            if !event.is_null() {
-                dereference(event);
-            }
-        }
+        // Other screens use fixed lifecycle handlers in navigation.
+        EE_SCREENS_OP_OPEN_EVENT | EE_SCREENS_OP_CLOSE_EVENT => {}
         _ => return None,
     }
     Some(0)
 }
 
-fn mgr(form: Cpp) -> Cpp {
-    direct::manager_of(form)
-}
-
-fn form_by_id(form: Cpp, id: u32) -> Cpp {
-    direct::form_by_id(mgr(form), id as u32)
-}
-
 /// Returns `None` for operations handled outside the form toolkit.
 pub(crate) fn op(form: *mut c_void, op: u32, a: u32, b: u32) -> Option<u32> {
-    direct::check_op("op", op);
     if let Some(r) = crate::screens::hud_direct::main_game(form, op, a) {
         return Some(r);
     }
-    if let Some(r) = event_group(form, op, a, b) {
+    if let Some(r) = event_group(op, a, b) {
         return Some(r);
     }
     let r = match op {
         EE_SCREENS_OP_PUSH | EE_SCREENS_OP_SWAP_FORM => {
-            crate::iced_ui::navigate(direct::manager(mgr(form)), a, op == EE_SCREENS_OP_SWAP_FORM);
+            crate::iced_ui::navigate(a, op == EE_SCREENS_OP_SWAP_FORM);
             0
         }
         EE_SCREENS_OP_POP => {
-            crate::iced_ui::close_top(direct::manager(mgr(form)));
+            crate::iced_ui::close_top();
             0
         }
-        EE_SCREENS_OP_CURRENT_FORM_IS => crate::iced_ui::current_form_is(direct::manager(mgr(form)), a) as u32,
+        EE_SCREENS_OP_CURRENT_FORM_IS => crate::iced_ui::current_form_is(a) as u32,
         _ => return None,
     };
     Some(r)

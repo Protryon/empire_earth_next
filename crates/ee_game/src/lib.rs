@@ -49,10 +49,6 @@ use ee_audio as _;
 use ee_base as _;
 #[cfg(not(test))] // its protocol imports the TCP plug-in's C ABI (ee_net_tcp, absent from a test binary)
 use ee_net as _;
-// the UI toolkit's algorithms behind the C++ UI* classes (ee_ui); its FFI imports C++ host functions, absent from a
-// test binary
-#[cfg(not(test))]
-use ee_ui as _;
 // the random map generator's `extern "C"` API (ee_rmap/src/ffi.rs) reaches the staticlib through this dependency
 use ee_sim as _;
 // formations (ee_formations/src/ffi.rs): the geometry the formation classes call
@@ -333,11 +329,6 @@ pub fn ee_rust_init(log: fn(line: &str)) {
         },
         sound_sample_id: |sound| preload_media::sound_sample_id(sound as usize),
     });
-    // the game's form classes' overrides (ee_ui formobj.rs EeUiFormKind: screens list_kinds.rs)
-    #[cfg(not(test))]
-    ee_ui::formobj::register_form_kinds(screens::list_kinds::form_virt);
-    #[cfg(not(test))]
-    ee_ui::formobj::register_form_drop(screens::ui_make::drop_form);
     // Rust-owned global objects (was Empire Earth.cpp's EE_CONSTRUCT_GLOBAL; constructed in original link order)
     #[cfg(not(test))]
     // SAFETY: called once at startup before any game thread reads global objects
@@ -528,6 +519,7 @@ mod goal_op_tables {
 
 /// The crate ee_app before the restructure.
 pub mod app;
+mod frame;
 /// The crate ee_screens before the restructure.
 pub mod screens;
 // EE-SIM's driver (TEST ONLY): the headless simulation's options, menus, run, samples and report

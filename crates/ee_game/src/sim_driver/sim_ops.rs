@@ -323,4 +323,4 @@ pub fn hdd(op: O, p: usize, a: &[i64]) -> f64 {
     direct_float(op, p, &ai).unwrap_or(0.0)
 }
 
-pub use ee_base::plat_ui::frame::FrameGuard as UiLock;
+pub use crate::frame::FrameGuard as UiLock;

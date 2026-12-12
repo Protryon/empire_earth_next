@@ -628,6 +628,12 @@ pub fn load_icons<T: BoxHost + ?Sized>(host: &mut T) {
 mod tests {
     use super::*;
 
+    #[test]
+    fn display_modes_match_the_original_status_box() {
+        assert_eq!(BOX_HIDDEN, 0);
+        assert_eq!(BOX_SHOWN, 1);
+    }
+
     /// The golden's host: each op's answer as the driver recorded it, the view's bytes for `view`.
     struct Replay<'a> {
         ops: std::vec::IntoIter<(u32, i64, i64, i64, i64)>,

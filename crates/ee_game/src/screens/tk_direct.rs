@@ -8,8 +8,6 @@
 
 use core::ffi::c_void;
 
-use ee_ui::direct::{self, Cpp};
-
 use crate::screens::game_cpp::EeScreensShimText;
 use crate::screens::hud_direct::{wide_bytes, BoxCallHead, FormCallHead};
 use crate::screens::scratch::EeScreensScratch as S;
@@ -250,8 +248,8 @@ pub(crate) fn mouse_input_lock_leave() {
 
 // ---- the main group's hot keys (a UIHotKey registered by the input layer)
 
+use crate::screens::hotkeyobj::hotkey;
 use ee_base::input::hotkey::{HotKey, HotKeyEvent};
-use ee_base::input::hotkeyobj::hotkey;
 
 pub(crate) fn mg_hot_key_always_fire(key: usize) {
     if let Some(k) = hotkey(HotKey(key)) {
@@ -265,7 +263,7 @@ pub(crate) fn mg_hot_key_shift(key: usize) {
     }
 }
 pub(crate) fn mg_hot_key_delete(key: usize) {
-    ee_base::input::hotkeyobj::EeUiHotKey::destroy(HotKey(key));
+    crate::screens::hotkeyobj::EeUiHotKey::destroy(HotKey(key));
 }
 pub(crate) fn mg_hot_key_pressed_event(key: usize, event: usize) {
     if let Some(k) = hotkey(HotKey(key)) {
@@ -278,9 +276,9 @@ pub(crate) fn mg_hot_key_unpressed_event(key: usize, event: usize) {
     }
 }
 
-fn rec_form(rec: usize) -> Cpp {
+fn rec_form(rec: usize) -> *mut c_void {
     // SAFETY: the host's live call record
-    unsafe { (*(rec as *const FormCallHead)).o.mForm as Cpp }
+    unsafe { (*(rec as *const FormCallHead)).o.mForm }
 }
 /// A `GEFont*`'s Rust font.
 fn font(f: usize) -> *const ee_render::ge::smallobj::EeGeFont {
@@ -293,19 +291,13 @@ pub(crate) fn dlg_font16_height() -> f32 {
     // SAFETY: the live font
     unsafe { ee_render::ge::smallobj::ee_ge_font_value(f, ee_render::ge::smallobj::EeGeFontValue::Height) as f32 }
 }
-// ---- the main game form's (its call record's form), the upgrade and status buttons' and the main group's toolkit
-// calls
-
-use ee_ui::formobj::EeUiFormCall as F;
-
-fn form_call(rec: usize, call: F, a: isize, b: isize) -> isize {
-    direct::form_call(rec_form(rec), call, a, b)
-}
 pub(crate) fn mf_tooltip_shadow(rec: usize) -> bool {
-    form_call(rec, F::DrawToolTipShadow, 0, 0) != 0
+    super::world_form::get(rec_form(rec)).is_some_and(|form| form.tooltip_shadow())
 }
 pub(crate) fn mf_set_tooltip_shadow(rec: usize, value: bool) {
-    form_call(rec, F::SetDrawToolTipShadow, value as isize, 0);
+    if let Some(form) = super::world_form::get(rec_form(rec)) {
+        form.set_tooltip_shadow(value);
+    }
 }
 /// Mouse modes inspect the same panel visibility as the HUD renderer.
 pub(crate) fn md_entity_enabled(_rec: usize, group: i64) -> bool {
@@ -326,7 +318,7 @@ pub(crate) fn mf_add_hot_key(
     group: u32,
     always: bool,
 ) {
-    super::hud_shortcuts::live::bind(rec_form(rec), group, key, [m1, m2, m3], [e1, e2, e3, e4], always);
+    super::ui14a_direct::Shortcuts(rec_form(rec).cast()).bind(group, key, [m1, m2, m3], [e1, e2, e3, e4], always);
 }
 
 pub(crate) fn mg_hide(_group: usize, control: u32) {

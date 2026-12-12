@@ -1,24 +1,13 @@
-//! `UIManager`'s form stack (`User Interface/UIManager.cpp`): which forms are on the stack and which of them are
-//! visible (a form fully covered by one above it is closed; it reopens when the cover goes), the dirty rectangles a
-//! redraw of one form puts on the forms above, the clip rectangles each visible form gets from the forms above it,
-//! `Push`, `Pop`, `PopTo`, `SwapForm`, `RedrawAll`, `RelayoutAllForms`, `GetFormByID`, the queued events'
-//! dispatch and the mouse wheel's step.
-//!
-//! The forms are C++ objects seen as opaque handles ([`Form`]); the stack, the visible list and the forms list stay
-//! the manager's `std::vector`s, read and edited through [`StackHost`] a slot at a time (never cached across a host
-//! call: `Open` and `Close` may change what a form covers). The locks, the drawing, the IME, the music and the input
-//! tests stay C++.
+//! Form stack navigation and visibility. Covered forms close and reopen when uncovered.
 //!
 //! Faithful to the C++ with one guard: where the original indexed an empty list (`AddClippedForms` with no visible
 //! form, `AddToVisibleForms` with a form not on the stack) it read before the vector's start; here those steps are
 //! skipped.
 
-use core::ffi::c_void;
+use ee_base::plat_ui::rect::UiRect;
 
-use crate::rect::UiRect;
-
-/// A C++ `UIForm*`, compared by address and never dereferenced here.
-pub type Form = *mut c_void;
+/// A stable game record address.
+pub type Form = usize;
 
 /// The manager's lists and the forms' members the stack logic touches.
 pub trait StackHost {
@@ -43,14 +32,15 @@ pub trait StackHost {
     /// `mVisibleForms.pop_back()`.
     fn visible_pop(&mut self);
     /// `mForms.size()`.
+    #[cfg(test)]
     fn forms_len(&self) -> usize;
     /// `mForms[i]`.
+    #[cfg(test)]
     fn forms(&self, i: usize) -> Form;
-    /// `mCopiedForms.clear()`.
-    fn copied_clear(&mut self);
     /// `form->GetRectangle()`.
     fn rect(&self, form: Form) -> UiRect;
     /// `form->GetFormID()`.
+    #[cfg(test)]
     fn form_id(&self, form: Form) -> u32;
     /// The virtual `Open()`.
     fn open(&mut self, form: Form);
@@ -60,42 +50,14 @@ pub trait StackHost {
     fn activate(&mut self, form: Form);
     /// The virtual `Deactivate()`.
     fn deactivate(&mut self, form: Form);
-    /// `form->AddDirtyRectangle(rect)`.
-    #[cfg(test)]
-    fn add_dirty(&mut self, form: Form, rect: UiRect);
-    /// `form->RedrawIntersectControls(rect)`.
-    #[cfg(test)]
-    fn redraw_intersect(&mut self, form: Form, rect: UiRect);
-    /// `form->ClearAllClipRectangles()`.
-    #[cfg(test)]
-    fn clear_clips(&mut self, form: Form);
-    /// `form->AddClipRectangle(rect)`.
-    #[cfg(test)]
-    fn add_clip(&mut self, form: Form, rect: UiRect);
     /// The virtual `RelayoutForm(rect)`.
-    fn relayout(&mut self, form: Form, rect: UiRect);
-    /// `form->SetAllControlsDirty()`.
     #[cfg(test)]
-    fn set_all_dirty(&mut self, form: Form);
+    fn relayout(&mut self, form: Form, rect: UiRect);
 }
 
 /// `GERectangle::Contains(const GERectangle&)`: `inner` inside `outer`, edges included.
 fn contains(outer: &UiRect, inner: &UiRect) -> bool {
     inner.left >= outer.left && inner.right <= outer.right && inner.top >= outer.top && inner.bottom <= outer.bottom
-}
-
-/// `GERectangle::And(rect, out)`: the overlap, `None` when the rectangles are apart (touching edges overlap).
-#[cfg(test)]
-fn intersection(a: &UiRect, b: &UiRect) -> Option<UiRect> {
-    if a.left > b.right || a.right < b.left || a.top > b.bottom || a.bottom < b.top {
-        return None;
-    }
-    Some(UiRect {
-        left: if a.left < b.left { b.left } else { a.left },
-        right: if a.right > b.right { b.right } else { a.right },
-        top: if a.top < b.top { b.top } else { a.top },
-        bottom: if a.bottom > b.bottom { b.bottom } else { a.bottom },
-    })
 }
 
 fn stack_top(h: &impl StackHost) -> Option<Form> {
@@ -171,58 +133,19 @@ pub(crate) fn add_to_visible_forms(h: &mut impl StackHost, form: Form) -> usize 
     index
 }
 
-/// `AddDirtyRectangle(rect, form)`: on the top form directly; on any other visible form, the overlap of the
-/// rectangle with it and with every visible form above it (those redraw the controls it cuts).
-#[cfg(test)]
-pub(crate) fn add_dirty_rectangle(h: &mut impl StackHost, rect: UiRect, form: Form) {
-    if h.stack_len() == 0 {
-        return;
-    }
-    if stack_top(h) == Some(form) {
-        h.add_dirty(form, rect);
-        return;
-    }
-    let mut i = 0;
-    while i < h.visible_len() {
-        if h.visible(i) == form {
-            while i < h.visible_len() {
-                let above = h.visible(i);
-                if let Some(cut) = intersection(&h.rect(above), &rect) {
-                    h.add_dirty(above, cut);
-                    h.redraw_intersect(above, cut);
-                }
-                i += 1;
-            }
-            break;
-        }
-        i += 1;
-    }
-}
-
-/// `RemoveClippedForms(index)`: closes the first visible form above `index` that covers it (else marks the form's
-/// rectangle dirty), then every visible form below it that it covers.
+/// Close the first covering form above the index and each form it covers below.
 pub(crate) fn remove_clipped_forms(h: &mut impl StackHost, index: usize) {
     let own = h.visible(index);
     let rect = h.rect(own);
-    #[cfg(test)]
-    let mut removed = false;
     let mut i = index + 1;
     while i < h.visible_len() {
         let above = h.visible(i);
         if contains(&h.rect(above), &rect) {
             h.close(above);
             h.visible_erase(i);
-            #[cfg(test)]
-            {
-                removed = true;
-            }
             break;
         }
         i += 1;
-    }
-    #[cfg(test)]
-    if !removed {
-        add_dirty_rectangle(h, rect, own);
     }
     let mut i = index;
     while i > 0 {
@@ -235,40 +158,16 @@ pub(crate) fn remove_clipped_forms(h: &mut impl StackHost, index: usize) {
     }
 }
 
-/// `ResetClippedForms`: each visible form's clip rectangles are the rectangles of the visible forms above it.
-#[cfg(test)]
-pub(crate) fn reset_clipped_forms(h: &mut impl StackHost) {
-    let mut i = 0;
-    while i < h.visible_len() {
-        let form = h.visible(i);
-        h.clear_clips(form);
-        let mut j = i + 1;
-        while j < h.visible_len() {
-            let r = h.rect(h.visible(j));
-            h.add_clip(form, r);
-            j += 1;
-        }
-        i += 1;
-    }
-}
-
 /// `Pop`: closes the top form, shows the forms it covered again, dirties its area on the bottom visible form, and
 /// activates the form below.
 pub fn pop(h: &mut impl StackHost) {
     if let Some(form) = stack_top(h) {
-        h.copied_clear();
         h.deactivate(form);
         h.close(form);
         // the C++ indexed the visible list's last slot without checking it has one
         if h.visible_len() > 0 {
             let last = h.visible_len() - 1;
             add_clipped_forms(h, last);
-            #[cfg(test)]
-            {
-                let bottom = h.visible(0);
-                let rect = h.rect(form);
-                add_dirty_rectangle(h, rect, bottom);
-            }
         }
         h.stack_pop();
         h.visible_pop();
@@ -276,8 +175,6 @@ pub fn pop(h: &mut impl StackHost) {
             h.activate(below);
         }
     }
-    #[cfg(test)]
-    reset_clipped_forms(h);
 }
 
 /// `PopTo(form)`: pops until the form is on top, when it is on the stack.
@@ -294,7 +191,6 @@ pub fn push(h: &mut impl StackHost, form: Form) {
     if on_stack(h, form) {
         return;
     }
-    h.copied_clear();
     if let Some(top) = stack_top(h) {
         h.deactivate(top);
     }
@@ -304,12 +200,6 @@ pub fn push(h: &mut impl StackHost, form: Form) {
     h.activate(form);
     let last = h.visible_len() - 1;
     remove_clipped_forms(h, last);
-    #[cfg(test)]
-    {
-        let rect = h.rect(form);
-        add_dirty_rectangle(h, rect, form);
-        reset_clipped_forms(h);
-    }
 }
 
 /// `SwapForm(form)`: replaces the top form with another (unless already stacked), showing again what the old one
@@ -318,7 +208,6 @@ pub fn swap_form(h: &mut impl StackHost, form: Form) {
     if on_stack(h, form) {
         return;
     }
-    h.copied_clear();
     if let Some(old) = stack_top(h) {
         h.deactivate(old);
         h.close(old);
@@ -328,12 +217,6 @@ pub fn swap_form(h: &mut impl StackHost, form: Form) {
         let top_visible = h.visible(last);
         if !contains(&h.rect(form), &h.rect(top_visible)) {
             add_clipped_forms(h, last);
-            #[cfg(test)]
-            {
-                let bottom = h.visible(0);
-                let rect = h.rect(old);
-                add_dirty_rectangle(h, rect, bottom);
-            }
         }
         h.stack_pop();
         h.visible_pop();
@@ -345,29 +228,10 @@ pub fn swap_form(h: &mut impl StackHost, form: Form) {
     h.visible_push(form);
     let last = h.visible_len() - 1;
     remove_clipped_forms(h, last);
-    #[cfg(test)]
-    {
-        let rect = h.rect(form);
-        add_dirty_rectangle(h, rect, form);
-        reset_clipped_forms(h);
-    }
 }
 
-/// `RedrawAll`: every visible form and all its controls dirty.
+/// Lay out every stacked form using inclusive window bounds.
 #[cfg(test)]
-pub fn redraw_all(h: &mut impl StackHost) {
-    let mut i = 0;
-    while i < h.visible_len() {
-        let form = h.visible(i);
-        let rect = h.rect(form);
-        h.add_dirty(form, rect);
-        h.set_all_dirty(form);
-        i += 1;
-    }
-}
-
-/// `RelayoutAllForms`: every stacked form laid out to the window (one pixel short on the right and bottom), then
-/// the clip rectangles rebuilt.
 pub(crate) fn relayout_all_forms(h: &mut impl StackHost, window_width: u32, window_height: u32) {
     let rect = UiRect::new(0.0, 0.0, window_width as f32 - 1.0, window_height as f32 - 1.0);
     let mut i = 0;
@@ -376,64 +240,12 @@ pub(crate) fn relayout_all_forms(h: &mut impl StackHost, window_width: u32, wind
         h.relayout(form, rect);
         i += 1;
     }
-    #[cfg(test)]
-    reset_clipped_forms(h);
 }
 
 /// `GetFormByID`: the first form with the id.
+#[cfg(test)]
 pub fn form_by_id(h: &impl StackHost, id: u32) -> Option<Form> {
     (0..h.forms_len()).map(|i| h.forms(i)).find(|&f| h.form_id(f) == id)
-}
-
-/// `GetMouseWheelScrollAmount`: -1 rolled forward, 1 rolled back, 0 still.
-#[cfg(test)]
-pub(crate) fn wheel_scroll_amount(value: i32) -> i32 {
-    match value {
-        0 => 0,
-        v if v > 0 => -1,
-        _ => 1,
-    }
-}
-
-/// One queued event (`UIEventTrigger`): the referenced event, its form and entity, C++'s.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct Trigger {
-    pub event: *mut c_void,
-    pub form: *mut c_void,
-    pub entity: *mut c_void,
-}
-
-/// The queue of events to trigger (`mEventsToTrigger`, a `std::deque`): processing an event may queue more.
-pub trait EventHost {
-    /// The front trigger, removed; `None` when the queue is empty.
-    fn take_front(&mut self) -> Option<Trigger>;
-    /// `event->ProcessEvent(form, entity)`, then `event->Dereference()`.
-    fn process(&mut self, trigger: Trigger);
-    /// `push_back(trigger)` (the other forms' events, kept in order).
-    fn push_back(&mut self, trigger: Trigger);
-}
-
-/// `UpdateUI`'s event loop: every queued event processed in order, those queued meanwhile included.
-pub(crate) fn process_all_events(h: &mut impl EventHost) {
-    while let Some(t) = h.take_front() {
-        h.process(t);
-    }
-}
-
-/// `ProcessAllEventsForForm(form)`: the form's queued events processed in order (those queued meanwhile
-/// included); the other forms' stay queued, in order, after them.
-pub(crate) fn process_all_events_for_form(h: &mut impl EventHost, form: *mut c_void) {
-    let mut others = Vec::new();
-    while let Some(t) = h.take_front() {
-        if t.form != form {
-            others.push(t);
-        } else {
-            h.process(t);
-        }
-    }
-    for t in others {
-        h.push_back(t);
-    }
 }
 
 #[cfg(test)]

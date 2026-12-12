@@ -10,7 +10,6 @@ use std::sync::atomic::{AtomicBool, Ordering};
 
 use crate::screens::uit_globals::sound_manager;
 use ee_audio::sound::managerobj as sound;
-use ee_ui::direct;
 
 use crate::screens::main_form::*;
 use crate::screens::ui_objects;
@@ -73,7 +72,6 @@ const SPLASH_LOAD_LABEL: u32 = 3;
 pub(crate) fn ui_message(op: u32, a: i64) -> Option<i64> {
     use crate::screens::hud_direct::resource_string;
     use crate::screens::ui_thread::*;
-    let m = direct::manager_of(core::ptr::null_mut());
     match op {
         EE_SCREENS_UI_OP_SHOW_EPOCH_NAME => {
             // ShowEpochName (0x2769da): the local player's epoch name in the main game form's title label
@@ -93,8 +91,8 @@ pub(crate) fn ui_message(op: u32, a: i64) -> Option<i64> {
         EE_SCREENS_UI_OP_LOADING_TEXT => {
             // ShowLoadingText (0x279fbc): the string on the splash form's load label while it is the current form (the
             // loading screen is model-backed: the top screen of all, its label its model's)
-            let _frame = ee_base::plat_ui::frame::FrameGuard::hold();
-            if !m.is_null() && crate::iced_ui::nav_top_form() == Some(FORM_SPLASH) {
+            let _frame = crate::frame::FrameGuard::hold();
+            if super::ui_objects::manager().is_some() && crate::iced_ui::nav_top_form() == Some(FORM_SPLASH) {
                 let text = resource_string(a).unwrap_or(b"");
                 crate::iced_ui::with_nav_model(FORM_SPLASH, |model| model.set_label(SPLASH_LOAD_LABEL, text));
             }

@@ -132,7 +132,7 @@ fn the_builder_music_and_choice() {
     ui_game(&mut f, 1, EE_SCREENS_UG_OP_CB_MUSIC, 2, 0);
     assert_eq!(
         f.calls(),
-        "manager_form(7)\nform_music(7, out)\nmanager_form(7)\nform_set_music(7, \"\")\nmanager_form(7)\n\
+        "form_music(7, out)\nform_set_music(7, \"\")\n\
          form_set_music(7, \"menu.mp3\")"
     );
     let mut f = Fake::default();

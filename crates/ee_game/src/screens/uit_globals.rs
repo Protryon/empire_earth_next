@@ -53,7 +53,8 @@ pub(crate) fn pt_node_build_time(node: usize) -> i64 {
     crate::tech_tree::objects::ee_gamecpp_tech_obj_build_time(crate::tech_tree::objects::live(node)) as i64
 }
 pub(crate) fn sbt_node_hot_key(node: usize) -> usize {
-    crate::tech_tree::host::ee_gamecpp_tech_node_hot_key(crate::tech_tree::objects::live(node)) as usize
+    use crate::tech_tree::objects::{live, nd};
+    super::hotkeyobj::database_key(nd(live(node)).mHotKey).0
 }
 /// `ee_gamecpp_order_at_cursor(&GE2DPoint(x, y), NULL)`.
 pub(crate) fn md_order_at_none(x: f32, y: f32) {

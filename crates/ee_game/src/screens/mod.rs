@@ -193,6 +193,8 @@ pub mod editor_conditions;
 mod editor_cpp_consts_tests;
 pub(crate) mod form_managers;
 pub(crate) mod game_event;
+pub(crate) mod world_form;
+pub(crate) mod world_stack;
 // the game UI's numbers against the C++ headers' (once its static_asserts)
 mod editor_direct;
 pub mod editor_effects;
@@ -306,8 +308,10 @@ mod game_view_ffi;
 pub mod hot_keys;
 #[cfg(not(test))]
 mod hot_keys_ffi;
+pub(crate) mod hotkeyobj;
 pub mod hud;
 pub mod hud_ctl;
+mod shortcut_table;
 
 pub(crate) mod hud_direct;
 pub(crate) mod hud_shortcuts;
@@ -396,11 +400,7 @@ pub(crate) mod hud_bodies_ffi;
 pub(crate) mod hud_more;
 #[cfg(not(test))]
 pub(crate) mod hud_more_ffi;
-#[cfg(not(test))]
-pub mod list_kinds;
 pub(crate) mod shell_calls;
-#[cfg(test)]
-mod shell_form_slots;
 #[cfg(test)]
 pub mod shells;
 // Historical dialog host retained by its replay tests.
@@ -418,7 +418,7 @@ mod status_box_ffi;
 pub mod status_button;
 #[cfg(not(test))]
 mod status_button_ffi;
-// the screens' toolkit ops on the toolkit's Rust objects (ee_ui direct.rs), before menus_ffi's C++ hop
+
 #[cfg(not(test))]
 pub(crate) mod ae_direct;
 pub(crate) mod area_effect_capture;

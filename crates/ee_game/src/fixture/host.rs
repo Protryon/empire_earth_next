@@ -306,7 +306,7 @@ pub fn with_write_lock<T>(f: impl FnOnce() -> T) -> Option<T> {
 
 /// The UI's copy lock taken for the closure's time.
 pub fn with_ui_lock<T>(f: impl FnOnce() -> T) -> T {
-    let _frame = ee_base::plat_ui::frame::FrameGuard::hold();
+    let _frame = crate::frame::FrameGuard::hold();
     f()
 }
 
@@ -375,9 +375,7 @@ pub fn mouse_set(x: f32, y: f32) -> Option<(f32, f32)> {
 }
 
 pub fn ui_update() {
-    if let Some(manager) = crate::screens::ui_objects::live_manager() {
-        manager.request_input_update();
-    }
+    crate::screens::world_stack::request_input_update();
 }
 
 pub fn sleep_ms(ms: u64) {

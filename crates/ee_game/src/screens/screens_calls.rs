@@ -239,13 +239,13 @@ pub(crate) fn call<C: Cpp + ?Sized>(c: &mut C, form: usize, op: u32, a: u32, b: 
             c.sc_send_start_loading(a as u8, b as i32);
             0
         }
-        _ => return root(c, form, op, a, b),
+        _ => return root(c, op, a, b),
     })
 }
 
 /// The original `ee_screenscpp_call`'s own cases (the toolkit's and the game's calls on the event's form; a posted
 /// event runs with no form: the game's manager), `None` for an op that is not here.
-fn root<C: Cpp + ?Sized>(c: &mut C, form: usize, op: u32, a: u32, b: u32) -> Option<u32> {
+fn root<C: Cpp + ?Sized>(c: &mut C, op: u32, a: u32, b: u32) -> Option<u32> {
     let float = f32::from_bits;
     Some(match op {
         EE_SCREENS_OP_RESIZE_MENU => {
@@ -311,7 +311,7 @@ fn root<C: Cpp + ?Sized>(c: &mut C, form: usize, op: u32, a: u32, b: u32) -> Opt
             0
         }
         EE_SCREENS_GAME_DELETE_EDITOR | EE_SCREENS_GAME_CREATE_EDITOR | EE_SCREENS_GAME_START_EDITOR => {
-            let manager = if form != 0 { c.form_manager(form) } else { c.tp_ui_manager() };
+            let manager = c.tp_ui_manager();
             match op {
                 EE_SCREENS_GAME_DELETE_EDITOR => c.rc_delete_editor(manager),
                 EE_SCREENS_GAME_CREATE_EDITOR => c.rc_create_editor(manager),
@@ -531,12 +531,12 @@ mod tests {
     }
 
     #[test]
-    fn the_roots_cases_are_one_call_each_and_the_editors_take_the_forms_manager() {
+    fn editor_actions_use_the_registered_manager_for_both_form_and_posted_events() {
         let mut f = Fake::default();
-        f.answer("form_manager", &[0x30]).answer("tp_ui_manager", &[0x40]);
+        f.answer("tp_ui_manager", &[0x40, 0x40]);
         call(&mut f, 0x10, EE_SCREENS_GAME_CREATE_EDITOR, 0, 0, 0, 0);
         call(&mut f, 0, EE_SCREENS_GAME_START_EDITOR, 0, 0, 0, 0);
-        assert_eq!(f.calls(), "form_manager(16)\nrc_create_editor(48)\ntp_ui_manager()\nrc_start_editor(64)");
+        assert_eq!(f.calls(), "tp_ui_manager()\nrc_create_editor(64)\ntp_ui_manager()\nrc_start_editor(64)");
         let mut f = Fake::default();
         f.answer("rc_display_rasterizers", &[2, 2]).answer("rc_display_screens", &[3]);
         assert_eq!(run(&mut f, EE_SCREENS_GAME_SCREEN_COUNT, 1, 0, 0), Some(3));

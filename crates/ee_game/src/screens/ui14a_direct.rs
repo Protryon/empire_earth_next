@@ -47,14 +47,15 @@ fn objects<'a>(form: *mut c_void) -> &'a mut MfO {
 
 /// Keep all form-record access scoped to the operation. Firing a shortcut can
 /// issue a new selection and synchronously replace the command group.
-pub(super) struct Shortcuts(pub(super) ee_ui::direct::Cpp);
+#[derive(Clone, Copy)]
+pub(crate) struct Shortcuts(pub(super) *mut super::ui_make::RustMainGameForm);
 impl Shortcuts {
     pub(super) fn with<R>(&self, f: impl FnOnce(&mut super::hud_shortcuts::Groups) -> R) -> R {
-        f(objects(self.0).shortcuts.get_or_insert_with(Default::default))
+        f(objects(self.0.cast()).shortcuts.get_or_insert_with(Default::default))
     }
 
     pub(super) fn release(self) {
-        if let Some(groups) = objects(self.0).shortcuts.take() {
+        if let Some(groups) = objects(self.0.cast()).shortcuts.take() {
             super::hud_shortcuts::live::destroy(*groups);
         }
     }
@@ -513,18 +514,18 @@ fn button<'a>(b: usize) -> &'a EeGameButton {
     // SAFETY: a live button object
     unsafe { &*(b as *const EeGameButton) }
 }
-/// `ee_gamecpp_db_hot_key(button->mHotKeyIndex)` (a `UIHotKey*`).
-fn hot_key_of(b: usize) -> usize {
-    crate::gamecpp::db_media::ee_gamecpp_db_hot_key(button(b).fields.mHotKeyIndex) as usize
-}
 pub(crate) fn mg_button_object(index: u32) -> usize {
     button_at(index as u32)
 }
 pub(crate) fn mg_object_has_hot_key(index: u32) -> bool {
-    hot_key_of(button_at(index as u32)) != 0
+    mg_object_hot_key(index) != 0
 }
 pub(crate) fn mg_object_hot_key(index: u32) -> usize {
-    hot_key_of(button_at(index as u32))
+    let object = button_at(index);
+    if object == 0 {
+        return 0;
+    }
+    super::hotkeyobj::database_key(button(object).fields.mHotKeyIndex).0
 }
 pub(crate) fn command_icon(target: super::status_button::CommandTarget) -> Option<i32> {
     use super::status_button::CommandTarget;
@@ -743,22 +744,25 @@ pub(crate) fn uim_delete_error_data(data: usize) {
 
 // ---- the main game form's members on a call record of the form alone (`EEUIFMGFormCall(form)`)
 
-/// `f` over a new call record of `form` (its three strings empty).
+/// Each HUD action owns its temporary text and starts with no picked object.
 pub(crate) fn with_form_call<R>(form: *mut c_void, f: impl FnOnce(*mut c_void) -> R) -> R {
-    use crate::screens::hud_direct::EeScreensFormCallObjects;
-    use ee_base::ustring::{ee_uwstring_delete, ee_uwstring_new, EeUWideStringObj};
-    let wide = || EeUWideStringObj { rec: ee_uwstring_new() };
-    // SAFETY: the objects are pointers and integers (all NULL / 0 but the form)
-    let mut o: EeScreensFormCallObjects = unsafe { core::mem::zeroed() };
-    o.mForm = form;
-    let mut call = FormCallHead { o, text: wide() };
+    with_form_args(form, |_| {}, f)
+}
+
+pub(crate) fn with_form_args<R>(
+    form: *mut c_void,
+    init: impl FnOnce(&mut super::hud_direct::EeScreensFormCallObjects),
+    f: impl FnOnce(*mut c_void) -> R,
+) -> R {
+    let mut o = super::hud_direct::EeScreensFormCallObjects { mForm: form, ..Default::default() };
+    init(&mut o);
+    let mut call = FormCallHead { o, text: ee_base::ustring::EeUWideStringObj::new() };
     let result = f(core::ptr::from_mut(&mut call).cast());
-    // SAFETY: the three records made above, not used again
-    unsafe {
-        ee_uwstring_delete(call.text.rec);
-    }
+    // SAFETY: the action owns its text until the synchronous callback returns.
+    unsafe { call.text.free() };
     result
 }
+
 pub(crate) fn md_set_entity_group(rec: usize, group: i64) {
     let group = group as i32 as i64;
     with_form_call(form(rec), |call| main_form_ffi::ee_screens_main_form_entity_group(call, group))

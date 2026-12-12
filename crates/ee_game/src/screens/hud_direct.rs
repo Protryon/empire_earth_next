@@ -7,9 +7,8 @@
 
 use core::ffi::{c_char, c_void};
 
+use super::world_form;
 use ee_base::ustring::ee_uwstring_assign_text;
-use ee_ui::direct::{self, Cpp};
-use ee_ui::formobj::EeUiFormCall;
 
 use crate::screens::main_form::*;
 
@@ -28,7 +27,7 @@ pub(crate) unsafe fn wide_bytes(w: *const CppWide) -> Vec<u8> {
         return Vec::new();
     }
     // SAFETY: the contract: the buffer holds a NUL-terminated string
-    unsafe { direct::c_bytes((*(*w).rec).string as *const c_void) }
+    unsafe { (&*w).bytes().to_vec() }
 }
 
 /// `*w = text` (`UWideString::operator=(const char*)`, the text cut at its first NUL).
@@ -71,19 +70,13 @@ pub(crate) fn atoi(text: &[u8]) -> i32 {
     }
 }
 
-// ------------------------------------------------------------------------------------------------ the toolkit
-
-/// The form's manager (`GetManager()`).
-fn manager(form: Cpp) -> Cpp {
-    direct::manager_of(form)
-}
-
 // ---------------------------------------------------------------------------------------- the main game form
 
 /// The main game form's transient call record. The form is first, followed by the picked
 /// unit and the arguments for dialog, placement and command operations.
 #[repr(C)]
 #[allow(non_snake_case)]
+#[derive(Default)]
 pub struct EeScreensFormCallObjects {
     pub mForm: *mut c_void,
     pub mPicked: *mut c_void,
@@ -219,13 +212,11 @@ pub(crate) unsafe fn main_form(
         }
         EE_SCREENS_MF_OP_HOT_KEY_GROUP => {
             #[cfg(not(test))]
-            super::hud_shortcuts::live::enable(form, a as usize, b != 0);
+            super::ui14a_direct::Shortcuts(form.cast()).enable(a as usize, b != 0);
             0
         }
         EE_SCREENS_MF_OP_FORCE_UI_UPDATE => {
-            if let Some(ui) = direct::manager(manager(form)) {
-                ui.request_input_update();
-            }
+            super::world_stack::request_input_update();
             0
         }
         EE_SCREENS_MF_OP_BACKGROUND => {
@@ -233,11 +224,11 @@ pub(crate) unsafe fn main_form(
             0
         }
         EE_SCREENS_MF_OP_ALL_DIRTY | EE_SCREENS_MF_OP_REDRAW_ALL => {
-            ee_base::plat_ui::frame::request_redraw();
+            crate::frame::request_redraw();
             0
         }
-        EE_SCREENS_MF_OP_FORM_VISIBLE => direct::manager(manager(form)).is_some_and(|m| m.is_visible(form)) as i64,
-        EE_SCREENS_MF_OP_BASE_COPY_DATA => direct::form_call(form, EeUiFormCall::CopyData, 0, 0) as i32 as i64,
+        EE_SCREENS_MF_OP_FORM_VISIBLE => super::world_stack::is_visible(form) as i64,
+        EE_SCREENS_MF_OP_BASE_COPY_DATA => 0,
         #[cfg(not(test))]
         EE_SCREENS_MF_OP_BASE if a == EE_SCREENS_MF_BASE_UPDATE_MOUSE && crate::iced_ui::hud_model::world_capture() => {
             if crate::iced_ui::hud_model::world_selection().active() {
@@ -254,7 +245,7 @@ pub(crate) unsafe fn main_form(
         }
         EE_SCREENS_MF_OP_BASE if a == EE_SCREENS_MF_BASE_UPDATE_KEYBOARD => {
             #[cfg(not(test))]
-            super::hud_shortcuts::live::Owner::Hud(form).dispatch();
+            super::hud_shortcuts::live::Owner::Hud(super::ui14a_direct::Shortcuts(form.cast())).dispatch();
             0
         }
         EE_SCREENS_MF_OP_BASE => {
@@ -263,18 +254,14 @@ pub(crate) unsafe fn main_form(
                 crate::screens::ui14a_direct::cancel_selection();
                 crate::screens::ui14a_direct::cancel_command();
             }
-            let call = match a {
-                EE_SCREENS_MF_BASE_ACTIVATE => {
-                    #[cfg(not(test))]
-                    super::list_kinds::play_form_music(direct::form(form));
-                    EeUiFormCall::Activate
+            if let Some(state) = world_form::get(form) {
+                match a {
+                    EE_SCREENS_MF_BASE_ACTIVATE => state.activate(),
+                    EE_SCREENS_MF_BASE_OPEN => state.open(),
+                    EE_SCREENS_MF_BASE_CLOSE | EE_SCREENS_MF_BASE_DEACTIVATE => {}
+                    _ => return None,
                 }
-                EE_SCREENS_MF_BASE_DEACTIVATE => EeUiFormCall::Deactivate,
-                EE_SCREENS_MF_BASE_OPEN => EeUiFormCall::Open,
-                EE_SCREENS_MF_BASE_CLOSE => EeUiFormCall::Close,
-                _ => return None,
-            };
-            direct::form_call(form, call, 0, 0);
+            }
             0
         }
         _ => return None,
@@ -369,7 +356,7 @@ pub(crate) unsafe fn status_box(call: *mut BoxCallHead, op: u32, a: i64, b: i64,
 /// The main game form's events' ops of the screens' host (`EEScreensMainGameCall`, main_game.rs
 /// `EE_SCREENS_GAME_MG_*`) on the form's record (`EeScreensMainFormFields`) and its controls: `form` the event's
 /// form (the main game form).
-pub(crate) fn main_game(form: Cpp, op: u32, a: u32) -> Option<u32> {
+pub(crate) fn main_game(form: *mut c_void, op: u32, a: u32) -> Option<u32> {
     use crate::screens::main_game::*;
     let field = |f: &mut dyn FnMut(&mut crate::screens::main_form_fields::EeScreensMainFormFields) -> u32| {
         let rec = crate::screens::main_form_fields::record(form)?;

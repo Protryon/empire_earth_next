@@ -10,6 +10,7 @@
 
 use core::ffi::{c_char, c_void};
 
+use super::world_stack::Handle as Cpp;
 use ee_base::fs::archive_obj::EeFsArchiveObj;
 use ee_base::fs::cppobj::ee_fs_arch_find_file;
 use ee_base::fs::path_obj::{ee_fs_path_find_file, EeFsPath};
@@ -29,7 +30,6 @@ use ee_render::ge::texobj::EeGeTextureManager;
 use ee_render::geval::viewport::GeViewport;
 use ee_sim::units::group_obj::EeUnitsGroup;
 use ee_sim::units::player_civ::{ee_civ_upgrades_clear, EeGameCivFields};
-use ee_ui::direct::{self, Cpp};
 
 use crate::gamecpp::global_objects::{self as gobj, GameOptionsM};
 use crate::gamecpp::globals::get;
@@ -40,7 +40,7 @@ use crate::screens::form_managers::{EeScreensCampaignForm, EeScreensSciForm};
 use crate::screens::fs_direct;
 use crate::screens::game_actions::{EE_SCREENS_GA_PAUSE, EE_SCREENS_GA_PLAYER_EVENT};
 use crate::screens::game_cpp::{EeScreensShimLongOut, EeScreensShimOut, EeScreensShimText, EeScreensShimULongOut};
-use crate::screens::hud_direct::{EeScreensFormCallObjects, FormCallHead};
+use crate::screens::hud_direct::FormCallHead;
 use crate::screens::hud_fields::EeScreensManagerCallObjects;
 use crate::screens::main_form_ffi;
 use crate::screens::main_form_fields::EeScreensMainFormObjects as MfO;
@@ -732,16 +732,9 @@ pub(crate) fn sc_mg_set_ui_state(form: usize, state: i32) {
 
 /// `MGF(form)->SetEntityGroup(group)`.
 pub(crate) fn sc_mg_entity_group(form: usize, group: u32) {
-    let wide = || EeUWideStringObj { rec: ee_uwstring_new() };
-    // SAFETY: all zero pointers/numbers except `mForm`
-    let mut o: EeScreensFormCallObjects = unsafe { core::mem::zeroed() };
-    o.mForm = ptr::<c_void>(form as usize);
-    let mut call = FormCallHead { o, text: wide() };
-    main_form_ffi::ee_screens_main_form_entity_group(core::ptr::from_mut(&mut call).cast(), group as i32 as i64);
-    // SAFETY: temporary strings made above
-    unsafe {
-        ee_uwstring_delete(call.text.rec);
-    }
+    super::ui14a_direct::with_form_call(ptr(form), |call| {
+        main_form_ffi::ee_screens_main_form_entity_group(call, group as i32 as i64);
+    });
 }
 
 /// `static_cast<EEUnit*>(unit->mTileNode->mNext)`.
@@ -1392,18 +1385,6 @@ fn mf_objects<'a>(form: *mut c_void) -> &'a mut MfO {
     unsafe { &mut *rec::<MfO>(form as usize, Rec::MainFormObjects) }
 }
 
-fn with_form_call(form: *mut c_void, init: impl FnOnce(&mut EeScreensFormCallObjects), f: impl FnOnce(*mut c_void)) {
-    // SAFETY: zeroed pointer record + three fresh UWideString handles freed before return
-    unsafe {
-        let mut o: EeScreensFormCallObjects = core::mem::zeroed();
-        o.mForm = form;
-        init(&mut o);
-        let mut head = FormCallHead { o, text: EeUWideStringObj { rec: ee_uwstring_new() } };
-        f(core::ptr::from_mut(&mut head).cast());
-        ee_uwstring_delete(head.text.rec);
-    }
-}
-
 pub(crate) fn picked_seen_by_current(call: usize) -> bool {
     let picked = fc(call).o.mPicked as usize as u64;
     let player = es_direct::current_player() as u64;
@@ -1479,7 +1460,7 @@ pub(crate) fn mf_wall_update(call: usize) {
     let form = fc(call).o.mForm;
     let (x, y) = crate::screens::uit_direct::sh_form_mouse(form);
     let wall: *mut crate::screens::mouse_modes::EeScreensBuildWallFields = &mut mf_objects(form).mBuildWall;
-    with_form_call(
+    super::ui14a_direct::with_form_args(
         r::ui_manager().mMainGameForm,
         |o| o.mWall = wall.cast(),
         |c| {
@@ -1493,7 +1474,7 @@ pub(crate) fn mf_gate_update(call: usize) {
     let form = fc(call).o.mForm;
     let (x, y) = crate::screens::uit_direct::sh_form_mouse(form);
     let gate: *mut crate::screens::mouse_modes::EeScreensBuildGateFields = &mut mf_objects(form).mBuildGate;
-    with_form_call(
+    super::ui14a_direct::with_form_args(
         r::ui_manager().mMainGameForm,
         |o| o.mGate = gate.cast(),
         |c| {
@@ -1821,7 +1802,7 @@ pub(crate) fn mg_owner(group: usize) -> *mut c_void {
 }
 
 pub(crate) fn mg_remove_hot_keys(group: usize) {
-    super::hud_shortcuts::live::clear(mg_head(group).m_owner, 2);
+    super::ui14a_direct::Shortcuts(mg_head(group).m_owner.cast()).clear(2);
 }
 
 pub(crate) fn mg_complex_rally(complex: usize) -> bool {
@@ -1842,7 +1823,7 @@ pub(crate) fn mg_research_queued(complex: usize, node: usize) -> bool {
 }
 
 pub(crate) fn mg_add_hot_key(group: usize, key: usize) {
-    super::hud_shortcuts::live::copy_command(mg_head(group).m_owner, HotKey(key));
+    super::ui14a_direct::Shortcuts(mg_head(group).m_owner.cast()).copy_command(HotKey(key));
 }
 
 pub(crate) fn mg_saved_groups_reset() {
@@ -2034,7 +2015,7 @@ struct CppGeScreen {
 
 /// `reinterpret_cast<UIHotKey*>(hk)->GetHotKeyName(reinterpret_cast<EEUIFMGFormCall*>(rec)->mText)`.
 pub(crate) fn sbt_hot_key_name(rec: usize, hk: usize) {
-    let name = ee_base::input::hotkeyobj::display_name(HotKey(hk));
+    let name = crate::screens::hotkeyobj::display_name(HotKey(hk));
     // SAFETY: the form call owns the live destination text record.
     unsafe {
         let fc = rec as *mut crate::screens::hud_direct::FormCallHead;
@@ -2049,7 +2030,7 @@ pub(crate) fn um_music(_call: *mut c_void) {
 }
 
 /// Install the gameplay form before loading the hotkeys it receives.
-pub(crate) fn um_load_database(manager: usize) {
+pub(crate) fn um_load_database(_manager: usize) {
     use crate::gamecpp::db_text;
     use crate::screens::ui_manager_calls::{database, EE_SCREENS_UMC_FORM_MAIN_GAME};
     database::load(
@@ -2059,8 +2040,7 @@ pub(crate) fn um_load_database(manager: usize) {
             match table {
                 database::Table::Hud => match database::hud_layout(&mut file, EE_SCREENS_UMC_FORM_MAIN_GAME) {
                     Ok(Some(layout)) => {
-                        let hud = super::ui_make::new_hud(manager, layout);
-                        ee_ui::lle_hosts::attach_hud(manager, hud);
+                        super::ui_make::new_hud(layout);
                         0
                     }
                     Ok(None) => 0,
@@ -2119,18 +2099,9 @@ pub(crate) fn um_lobby_player_set_name(call: usize, slot: u32, name: u32) {
     }
 }
 
-/// `gUIManager->GetCurrentForm() != NULL && (GetKind() == MainGame || GetKind() == ScenarioEditor)`.
+/// Only the HUD and editor have world records.
 pub(crate) fn uh_in_game_form() -> bool {
-    let mgr = get!(gUIManager);
-    let form = direct::manager_current_form(mgr);
-    if form.is_null() {
-        return false;
-    }
-    let Some(rust) = direct::form(form) else {
-        return false;
-    };
-    let kind = ee_ui::formobj::ee_ui_form_kind(&rust);
-    matches!(kind, ee_ui::formobj::EeUiFormKind::MainGame | ee_ui::formobj::EeUiFormKind::ScenarioEditor)
+    !super::world_stack::current_form_ptr().is_null()
 }
 
 // ---- EEUIMiniMap.cpp's 7 shims
@@ -2306,7 +2277,13 @@ pub(crate) fn uim_chat_show(main: usize, entry: usize) {
     // SAFETY: the posted entry owns both optional, NUL-terminated strings during dispatch.
     let (name, text, color, time) = unsafe {
         let e = &*(entry as *const crate::screens::chat_log_ffi::EeScreensChatEntry);
-        let copy = |s: *const c_char| String::from_utf8_lossy(&direct::c_bytes(s.cast())).into_owned();
+        let copy = |s: *const c_char| {
+            if s.is_null() {
+                String::new()
+            } else {
+                core::ffi::CStr::from_ptr(s).to_string_lossy().into_owned()
+            }
+        };
         (copy(e.name), copy(e.text), e.head.colour, e.head.time)
     };
     crate::iced_ui::hud_model::chat::post(name, text, color, time);
@@ -2314,7 +2291,7 @@ pub(crate) fn uim_chat_show(main: usize, entry: usize) {
 
 /// `((EEUIFMainGame*)main)->ShowInformation(info)`.
 pub(crate) fn uim_show_information(main: usize, info: usize) {
-    with_form_call(
+    super::ui14a_direct::with_form_args(
         ptr::<c_void>(main as usize),
         |fc| fc.mMessage = cptr::<c_void>(info as usize),
         crate::screens::main_form_ffi::ee_screens_main_form_show_information,

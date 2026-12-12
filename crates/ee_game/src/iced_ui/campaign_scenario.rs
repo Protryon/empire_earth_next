@@ -488,7 +488,7 @@ impl CampaignScenarioScreen {
         } else {
             &self.snapshot.description
         };
-        // `UITextLabel` with `label_type == 1` (`ee_ui::labelobj::EeUiLabel::new`) sets
+        // `UITextLabel` with `label_type == 1` sets
         // `text_rect.left = r.left + border + 1`, `text_rect.right = r.right - SCROLL_BAR_WIDTH - 1`
         // (reserving the 20 px scrollbar strip even when no scrollbar is shown, with no right-side border
         // deduction), so `text_rect.width() = (r.right - r.left) - border - 22 = ir.width - border - 23`.
