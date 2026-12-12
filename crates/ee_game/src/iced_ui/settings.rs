@@ -1,7 +1,7 @@
 //! The game settings screen (form 5, `game_settings_screen`) in iced: the collage background, the framed silver
 //! panels (`EEGenericBack`), the three tabs (Video, Audio, Interface), and all original and port-added controls.
 //!
-//! All state changes are synced to the toolkit form's controls and dispatched through `screens::settings_form`
+//! State changes are synced to the settings model and dispatched through `screens::settings_form`
 //! (`SettingsHost`), so OK/Cancel/Reset Defaults and live audio/video changes behave identically to the toolkit form.
 
 use ee_iced::{Element, FlatButton, PanelSkin, SkinnedCombo, SkinnedPanel, SkinnedSlider, SkinnedToggle, UiRenderer};
@@ -15,8 +15,8 @@ use crate::screens::settings::{graphics_quality, quality_preset, EeScreensGraphi
 use crate::screens::settings_form::{
     SettingsHost, EE_SCREENS_GAME_NOT_KOREAN, EE_SCREENS_GS_ADVANCED_CHANGED, EE_SCREENS_GS_AUDIO_TAB,
     EE_SCREENS_GS_CANCEL, EE_SCREENS_GS_INTERFACE_TAB, EE_SCREENS_GS_IN_GAME_OK, EE_SCREENS_GS_MUSIC_QUALITY,
-    EE_SCREENS_GS_MUSIC_VOLUME, EE_SCREENS_GS_OUT_OF_GAME_OK, EE_SCREENS_GS_PORT_QUALITY,
-    EE_SCREENS_GS_RESTORE_DEFAULT, EE_SCREENS_GS_TEST_SOUND, EE_SCREENS_GS_VIDEO_TAB,
+    EE_SCREENS_GS_OUT_OF_GAME_OK, EE_SCREENS_GS_PORT_QUALITY, EE_SCREENS_GS_RESTORE_DEFAULT, EE_SCREENS_GS_TEST_SOUND,
+    EE_SCREENS_GS_VIDEO_TAB,
 };
 
 // Toolkit control indices on form 5 (`dbuicontrols.csv` and `screens::ui_manager::PORT_CONTROLS`).
@@ -158,7 +158,7 @@ pub enum Action {
     SetSoundVolume(i32),
 }
 
-/// Initial control values read from the toolkit form when it opens.
+/// Initial control values read from the settings model when it opens.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct InitialState {
     pub in_game: bool,
@@ -776,10 +776,9 @@ impl SettingsScreen {
             Message::MusicVolume(v) => {
                 let v = v.clamp(0, 100);
                 self.state.music_volume = v;
-                vec![
-                    Action::SetRange { control: CTL_MUSIC_VOLUME, value: v },
-                    Action::Event(EE_SCREENS_GS_MUSIC_VOLUME),
-                ]
+                // The model fires the volume event on a range change. A second Event would also
+                // play the menu button sound at every step of the drag.
+                vec![Action::SetRange { control: CTL_MUSIC_VOLUME, value: v }]
             }
             Message::MusicQuality(q) => {
                 self.state.music_quality = q;

@@ -310,12 +310,32 @@ fn quality_preset_and_detail_controls_stay_in_sync() {
 }
 
 #[test]
+fn music_drag_fires_one_model_event_per_change_and_no_button_click() {
+    use crate::iced_ui::actions::{menus, MenuAction, ScreenAction};
+    use crate::screens::settings_form::EE_SCREENS_GS_MUSIC_VOLUME;
+    use crate::screens::settings_model::{specs, SettingsControls};
+
+    let mut screen = screen();
+    let mut controls = SettingsControls::default();
+    controls.build(specs(&UiDb::repo(), FORM_SETTINGS, &mut |_| Vec::new()));
+    for (value, changed) in [(64, true), (63, true), (63, false)] {
+        let actions = menus::settings(&mut screen, Message::MusicVolume(value));
+        let [ScreenAction::Menu(MenuAction::Settings(Action::SetRange { control, value: range }))] = actions.as_slice()
+        else {
+            panic!("expected just a slider change, got {actions:?}");
+        };
+        assert!(!actions[0].plays_click_sound());
+        assert_eq!((*control, *range), (CTL_MUSIC_VOLUME, value));
+        controls.set_range(*control, *range);
+        assert_eq!(controls.fired.pop_front(), changed.then_some((EE_SCREENS_GS_MUSIC_VOLUME, CTL_MUSIC_VOLUME)));
+        assert!(controls.fired.is_empty());
+    }
+}
+
+#[test]
 fn audio_and_interface_updates_clamp_and_emit_actions() {
     let mut s = screen();
-    assert_eq!(
-        s.update(Message::MusicVolume(150)),
-        vec![Action::SetRange { control: CTL_MUSIC_VOLUME, value: 100 }, Action::Event(EE_SCREENS_GS_MUSIC_VOLUME)]
-    );
+    assert_eq!(s.update(Message::MusicVolume(150)), vec![Action::SetRange { control: CTL_MUSIC_VOLUME, value: 100 }]);
     assert_eq!(s.state.music_volume, 100);
 
     assert_eq!(
