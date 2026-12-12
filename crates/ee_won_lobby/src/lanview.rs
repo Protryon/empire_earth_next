@@ -1440,7 +1440,7 @@ fn push_adapter(adapters: Vec<(Vec<u8>, u32)>, local: u32) {
         ip.set_host_order(host, 0);
         rows.push(AdapterRow {
             host,
-            name: name.into_iter().map(char::from).collect(),
+            name: String::from_utf8_lossy(&name).into_owned(),
             address: ip.host_string(true).into_iter().map(char::from).collect(),
         });
     }
@@ -1731,14 +1731,28 @@ mod tests {
     }
 
     #[test]
+    fn adapter_prompt_populates_discovered_interfaces_and_the_optional_fixture() {
+        let expected = crate::ctlgame::adapter_list();
+        ask_adapter();
+        let (rows, _) = adapter_dialog().unwrap();
+        assert_eq!(rows.len(), 1 + expected.len());
+        for (row, (name, host)) in rows[1..].iter().zip(expected) {
+            assert_eq!(row.name, String::from_utf8_lossy(&name));
+            assert_eq!(row.address, std::net::Ipv4Addr::from(host).to_string());
+            assert_eq!(row.host, host);
+        }
+        end_dialog(false);
+    }
+
+    #[test]
     fn adapter_prompt_keeps_default_order_and_selection_without_a_toolkit_list() {
         let host = u32::from_be_bytes([192, 0, 2, 9]);
-        push_adapter(vec![(b"wired".to_vec(), host), (Vec::new(), host)], host);
+        push_adapter(vec![("réseau".as_bytes().to_vec(), host), (Vec::new(), host)], host);
         assert!(model_dialog_active());
         let (rows, selected) = adapter_dialog().unwrap();
         assert_eq!(selected, Some(2));
         assert_eq!(rows[0], AdapterRow { host: 0, name: String::new(), address: String::new() });
-        assert_eq!(rows[1], AdapterRow { host, name: "wired".into(), address: "192.0.2.9".into() });
+        assert_eq!(rows[1], AdapterRow { host, name: "réseau".into(), address: "192.0.2.9".into() });
         assert!(rows[2].name.is_empty());
         assert!(!activate_adapter(host + 1));
         assert!(close_adapter(Some(host)));
