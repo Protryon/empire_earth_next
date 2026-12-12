@@ -1282,13 +1282,13 @@ type ResumeInput = Box<dyn FnOnce(DialogAnswer) + Send>;
 enum DialogOwner {
     Toolkit(std::sync::Arc<()>),
     Input(ResumeInput),
+    Adapter { rows: Vec<AdapterRow>, selected: Option<usize> },
 }
 
 struct DialogEntry {
     dialog: LobbyDialog,
     owner: DialogOwner,
     lobby_dialog: Option<crate::lobbydlg::LobbyDlgRef>,
-    adapter_names: Vec<(u32, String)>,
 }
 
 thread_local! {
@@ -1310,15 +1310,7 @@ impl Drop for DialogGuard {
 
 fn push_toolkit(dialog: LobbyDialog, lobby_dialog: Option<crate::lobbydlg::LobbyDlgRef>) -> DialogGuard {
     let token = std::sync::Arc::new(());
-    let adapter_names = if dialog.kind == LobbyDialogKind::ChooseAdapter {
-        crate::ctlgame::adapter_list()
-            .into_iter()
-            .map(|(name, host)| (host, name.iter().map(|&b| b as char).collect()))
-            .collect()
-    } else {
-        Vec::new()
-    };
-    let entry = DialogEntry { dialog, owner: DialogOwner::Toolkit(token.clone()), lobby_dialog, adapter_names };
+    let entry = DialogEntry { dialog, owner: DialogOwner::Toolkit(token.clone()), lobby_dialog };
     DIALOG_STACK.with(|s| s.borrow_mut().push(entry));
     DialogGuard(token)
 }
@@ -1336,7 +1328,7 @@ pub(crate) fn push_dialog_texts(kind: LobbyDialogKind, title: String, details: S
 }
 
 /// Pushes the active modal dialog `kind` for the duration of the lobby's run of its dialog `lobby_dialog`: an
-/// external UI reads its rows from that dialog and presses its buttons ([`adapter_dialog`], [`connect_dialog`],
+/// external UI reads its rows from that dialog and presses its buttons ([`connect_dialog`],
 /// [`file_dialog`]).
 pub(crate) fn push_dialog_on(kind: LobbyDialogKind, lobby_dialog: Option<crate::lobbydlg::LobbyDlgRef>) -> DialogGuard {
     let dialog = LobbyDialog { kind, title: String::new(), details: String::new() };
@@ -1349,14 +1341,13 @@ pub(crate) fn ask_input(kind: LobbyDialogKind, then: impl FnOnce(DialogAnswer) +
         dialog: LobbyDialog { kind, title: String::new(), details: String::new() },
         owner: DialogOwner::Input(Box::new(then)),
         lobby_dialog: None,
-        adapter_names: Vec::new(),
     };
     DIALOG_STACK.with(|s| s.borrow_mut().push(entry));
 }
 
 /// The driver must route input to the model even without a window-manager modal.
 pub fn model_dialog_active() -> bool {
-    DIALOG_STACK.with(|s| s.borrow().last().is_some_and(|e| matches!(e.owner, DialogOwner::Input(_))))
+    DIALOG_STACK.with(|s| s.borrow().last().is_some_and(|e| !matches!(e.owner, DialogOwner::Toolkit(_))))
 }
 
 /// Pop before calling the continuation. A password reply may immediately ask again or start a wait.
@@ -1376,12 +1367,14 @@ pub fn answer_dialog(kind: LobbyDialogKind, answer: DialogAnswer) -> bool {
 
 /// Finish suspended joins and release their held game references before a lobby run ends.
 pub(crate) fn cancel_input_dialogs() {
-    while let Some(DialogOwner::Input(then)) = DIALOG_STACK.with(|s| {
+    while let Some(owner) = DIALOG_STACK.with(|s| {
         let mut stack = s.borrow_mut();
-        let idx = stack.iter().rposition(|entry| matches!(entry.owner, DialogOwner::Input(_)))?;
+        let idx = stack.iter().rposition(|entry| !matches!(entry.owner, DialogOwner::Toolkit(_)))?;
         Some(stack.remove(idx).owner)
     }) {
-        then(DialogAnswer::cancel());
+        if let DialogOwner::Input(then) = owner {
+            then(DialogAnswer::cancel());
+        }
     }
 }
 
@@ -1406,6 +1399,9 @@ pub fn dialog_depth() -> usize {
 
 /// Answers the top model prompt or ends the current toolkit dialog (`true` = OK/Yes, `false` = Cancel/No).
 pub fn end_dialog(accepted: bool) {
+    if close_adapter(None) {
+        return;
+    }
     if let Some(dialog) = active_dialog() {
         if answer_dialog(dialog.kind, DialogAnswer { accepted, inputs: Vec::new() }) {
             return;
@@ -1432,35 +1428,58 @@ pub struct AdapterRow {
     pub address: String,
 }
 
-/// The lobby's running adapter dialog: its rows in the list's order and the selected row (None: no adapter dialog).
-pub fn adapter_dialog() -> Option<(Vec<AdapterRow>, Option<usize>)> {
-    let dlg = top_dialog(LobbyDialogKind::ChooseAdapter)?;
-    let adapter_names = DIALOG_STACK.with(|s| s.borrow().last().map(|entry| entry.adapter_names.clone()))?;
-    let (hosts, selected) = dlg.adapter_rows();
-    let rows = hosts
-        .into_iter()
-        .map(|host| {
-            if host == 0 {
-                return AdapterRow { host, name: String::new(), address: String::new() };
-            }
-            let name = adapter_names.iter().find(|(h, _)| *h == host).map(|(_, n)| n.clone()).unwrap_or_default();
-            let mut ip = ee_won_net::ipobj::EeWonIpAddr::default();
-            ip.set_host_order(host, 0);
-            let address = ip.host_string(true).iter().map(|&b| b as char).collect();
-            AdapterRow { host, name, address }
-        })
-        .collect();
-    Some((rows, selected))
+/// Take a single snapshot of the local adapters, including the fixture adapter in the test profile.
+pub(crate) fn ask_adapter() {
+    push_adapter(crate::ctlgame::adapter_list(), ee_won_net::ipobj::ee_won_ipaddr_local_host() as u32);
 }
 
-/// The adapter dialog's Activate with adapter `host`'s row selected (the lobby then uses the selected adapter, as
-/// after its own Activate). Returns `false` without the dialog or that row.
+fn push_adapter(adapters: Vec<(Vec<u8>, u32)>, local: u32) {
+    let mut rows = vec![AdapterRow { host: 0, name: String::new(), address: String::new() }];
+    for (name, host) in adapters {
+        let mut ip = ee_won_net::ipobj::EeWonIpAddr::default();
+        ip.set_host_order(host, 0);
+        rows.push(AdapterRow {
+            host,
+            name: name.into_iter().map(char::from).collect(),
+            address: ip.host_string(true).into_iter().map(char::from).collect(),
+        });
+    }
+    // The original selected each matching row during insertion, leaving the last match selected.
+    let selected = rows.iter().rposition(|row| row.host == local);
+    let entry = DialogEntry {
+        dialog: LobbyDialog { kind: LobbyDialogKind::ChooseAdapter, title: String::new(), details: String::new() },
+        owner: DialogOwner::Adapter { rows, selected },
+        lobby_dialog: None,
+    };
+    DIALOG_STACK.with(|s| s.borrow_mut().push(entry));
+}
+
+/// The adapter prompt's rows and selected index, in discovery order after the default row.
+pub fn adapter_dialog() -> Option<(Vec<AdapterRow>, Option<usize>)> {
+    DIALOG_STACK.with(|s| match &s.borrow().last()?.owner {
+        DialogOwner::Adapter { rows, selected } => Some((rows.clone(), *selected)),
+        _ => None,
+    })
+}
+
+fn close_adapter(host: Option<u32>) -> bool {
+    DIALOG_STACK.with(|s| {
+        let mut stack = s.borrow_mut();
+        let Some(DialogOwner::Adapter { rows, .. }) = stack.last().map(|e| &e.owner) else { return false };
+        if host.is_some_and(|host| !rows.iter().any(|row| row.host == host)) {
+            return false;
+        }
+        stack.pop();
+        true
+    })
+}
+
+/// Only activate a row from the current prompt. Rebinding can broadcast lobby events, so pop it first.
 pub fn activate_adapter(host: u32) -> bool {
-    let Some(dlg) = top_dialog(LobbyDialogKind::ChooseAdapter) else { return false };
-    if !dlg.adapter_select(host) {
+    if !close_adapter(Some(host)) {
         return false;
     }
-    end_dialog(true);
+    crate::gameprv::ee_won_lobby_set_network_adapter(host as i32);
     true
 }
 
@@ -1709,6 +1728,29 @@ mod tests {
             );
         }
         assert_eq!(active_dialog(), None);
+    }
+
+    #[test]
+    fn adapter_prompt_keeps_default_order_and_selection_without_a_toolkit_list() {
+        let host = u32::from_be_bytes([192, 0, 2, 9]);
+        push_adapter(vec![(b"wired".to_vec(), host), (Vec::new(), host)], host);
+        assert!(model_dialog_active());
+        let (rows, selected) = adapter_dialog().unwrap();
+        assert_eq!(selected, Some(2));
+        assert_eq!(rows[0], AdapterRow { host: 0, name: String::new(), address: String::new() });
+        assert_eq!(rows[1], AdapterRow { host, name: "wired".into(), address: "192.0.2.9".into() });
+        assert!(rows[2].name.is_empty());
+        assert!(!activate_adapter(host + 1));
+        assert!(close_adapter(Some(host)));
+        assert!(!model_dialog_active());
+        push_adapter(Vec::new(), 0);
+        assert_eq!(adapter_dialog().unwrap().1, Some(0));
+        end_dialog(false);
+        assert_eq!(adapter_dialog(), None);
+        push_adapter(Vec::new(), host);
+        assert_eq!(adapter_dialog().unwrap().1, None);
+        cancel_input_dialogs();
+        assert_eq!(dialog_depth(), 0);
     }
 
     #[test]

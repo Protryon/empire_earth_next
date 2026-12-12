@@ -275,39 +275,28 @@ const fn row(slot: i32, kind: Dk, name: &'static CStr, file: &'static CStr, line
 }
 
 const ACCOUNT_FILE: &CStr = c"C:\\EEX\\Empire Earth\\WONAPI\\WONLobby\\AccountLogic.cpp";
-const INIT_FILE: &CStr = c"C:\\EEX\\Empire Earth\\WONAPI\\WONLobby\\InitLogic.cpp";
 const ROUTING_FILE: &CStr = c"C:\\EEX\\Empire Earth\\WONAPI\\WONLobby\\RoutingLogic.cpp";
 
 static ACCOUNT_DIALOGS: [DialogRow; 2] =
     [row(0, Dk::Credits, c"CreditsDialog", ACCOUNT_FILE, 43), row(1, Dk::Tou, c"TOUDialog", ACCOUNT_FILE, 44)];
-static INIT_DIALOGS: [DialogRow; 1] = [row(0, Dk::ChooseAdapter, c"ChooseNetworkAdapterDialog", INIT_FILE, 49)];
-static ROUTING_DIALOGS: [DialogRow; 6] = [
-    row(0, Dk::AddFriend, c"AddFriendDialog", ROUTING_FILE, 125),
+static ROUTING_DIALOGS: [DialogRow; 4] = [
     row(1, Dk::AdminAction, c"AdminActionDialog", ROUTING_FILE, 126),
     row(2, Dk::BadUser, c"BadUserDialog", ROUTING_FILE, 127),
     row(3, Dk::CreateRoom, c"CreateRoomDialog", ROUTING_FILE, 128),
-    // the slots in the members' order: the room dialog (0x84) before the password dialog (0x88)
-    row(5, Dk::Password, c"PasswordDialog", ROUTING_FILE, 129),
     row(4, Dk::Room, c"RoomDialog", ROUTING_FILE, 130),
 ];
 static STAGING_DIALOGS: [DialogRow; 1] = [row(0, Dk::CreateGame, c"CreateGameDialog", c"StagingLogic.cpp", 41)];
-static LAN_DIALOGS: [DialogRow; 4] = [
-    row(0, Dk::DirectConnect, c"DirectConnectDialog", c"LanLogic.cpp", 105),
-    row(1, Dk::LanName, c"LanNameDialog", c"LanLogic.cpp", 106),
-    row(2, Dk::LanPort, c"LanPortDialog", c"LanLogic.cpp", 107),
-    row(3, Dk::Password, c"PasswordDialog", c"LanLogic.cpp", 108),
-];
-
 /// The dialogs `kind`'s InitComponent looks up, in the original's order (DialogLogic's two are its Rust object's:
 /// dlglogic.rs `Init`).
 pub fn dialogs(kind: EeWonLogicShellKind) -> &'static [DialogRow] {
     match kind {
         EeWonLogicShellKind::Account => &ACCOUNT_DIALOGS,
-        EeWonLogicShellKind::Init => &INIT_DIALOGS,
         EeWonLogicShellKind::Routing => &ROUTING_DIALOGS,
         EeWonLogicShellKind::Staging => &STAGING_DIALOGS,
-        EeWonLogicShellKind::Lan => &LAN_DIALOGS,
-        EeWonLogicShellKind::Dialog | EeWonLogicShellKind::Ping => &[],
+        EeWonLogicShellKind::Lan
+        | EeWonLogicShellKind::Init
+        | EeWonLogicShellKind::Dialog
+        | EeWonLogicShellKind::Ping => &[],
     }
 }
 
@@ -808,25 +797,6 @@ fn ask(logic: usize, slot: i32, then: impl FnOnce(crate::lanview::DialogAnswer) 
     crate::lobbyprv::dlg_begin(cpp, Box::new(move |result| then(d.answer(result))));
 }
 
-/// InitLogic's network adapter dialog asked (`Reset`, then the dialog, which an external UI reads and presses as
-/// the lobby's own: `lanview::adapter_dialog`): on its OK the adapter it has selected set.
-pub(crate) fn ask_adapter(logic: usize) {
-    let shell = std::ptr::with_exposed_provenance_mut(logic);
-    let _ = dlg_lcall(shell, INIT_ADAPTER, crate::lobbydlg::EeWonLobbyDlgCall::Reset, 0, 0);
-    let Some((d, cpp)) = dialog(shell, INIT_ADAPTER) else { return };
-    let shown = crate::lanview::push_dialog_on(crate::lanview::LobbyDialogKind::ChooseAdapter, Some(d.clone()));
-    crate::lobbyprv::dlg_begin(
-        cpp,
-        Box::new(move |result| {
-            drop(shown);
-            if result as isize == crate::lobbydlg::DIALOG_OK {
-                let address = d.call(crate::lobbydlg::EeWonLobbyDlgCall::SelectedAddress, 0, 0, 0) as u32 as i32;
-                crate::gameprv::ee_won_lobby_set_network_adapter(address);
-            }
-        }),
-    );
-}
-
 /// AccountLogic's ShowCredits without its nested loop: the credits reset and scrolling, the dialog begun (an
 /// external UI shows it as the lobby's Credits), its scrolling stopped once it has ended.
 pub(crate) fn show_credits(logic: usize) {
@@ -902,7 +872,6 @@ const ROUTING_CREATE_ROOM: i32 = 3;
 const ROUTING_ROOM: i32 = 4;
 const ACCOUNT_CREDITS: i32 = 0;
 const ACCOUNT_TOU: i32 = 1;
-const INIT_ADAPTER: i32 = 0;
 const STAGING_CREATE_GAME: i32 = 0;
 /// The staging kind's slots (`kStagingGame`, `kStagingMyClient`, `kStagingJoinOp`: WONLobbyStaging.h).
 const STAGING_GAME: i32 = 0;
