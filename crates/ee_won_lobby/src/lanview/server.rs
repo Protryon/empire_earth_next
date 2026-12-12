@@ -90,9 +90,10 @@ fn apply(game: isize, name: &str, action: Request) {
             modelobj::set(game, MF::GameShowDetails, 0);
             return;
         }
-        Request::Show => modelobj::set(game, MF::GameShowDetails, 1),
+        // Both popup commands map to the same staging action (flow::game_action 3 and 4).
+        Request::Show | Request::Query => modelobj::set(game, MF::GameShowDetails, 1),
         Request::Ping if modelobj::get(game, MF::GameType) == crate::staging::GAME_LAN as isize => return,
-        Request::Query | Request::Ping => {}
+        Request::Ping => {}
     }
     if can_query(game) {
         modelobj::hold(game);
@@ -121,6 +122,8 @@ mod tests {
         assert_eq!(details(game, options).options, options);
         apply(game, "New", Request::Hide);
         assert!(!details(game, options).show);
+        apply(game, "New", Request::Query);
+        assert!(details(game, options).show);
         modelobj::release(game);
     }
 }
