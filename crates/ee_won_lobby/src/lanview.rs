@@ -6,6 +6,7 @@
 //! UI thread only. An action may leave a dialog on the stack until a later pass of the game pump.
 
 mod account;
+pub mod server;
 pub use crate::account_validation::is_valid_birth_date;
 pub use account::{
     account_profile, request_profile, submit_account, AccountHelp, AccountProfile, AccountRequest, ProfileUpdate,
@@ -134,7 +135,7 @@ pub struct LanGame {
     /// the game's skill level (`GameSkill`: 0 open .. 4 expert; the list draws an icon below 5)
     pub skill: u8,
     /// the row's details are shown (`GameShowDetails`: the open / closed arrow of the Icon column)
-    pub show_details: bool,
+    pub details: server::Details,
     /// the EE game's options the summary carried (the Starting Epoch and Map Type columns), None for a plain game
     pub options: Option<GameOptions>,
 }
@@ -553,6 +554,7 @@ pub fn internet_remove_restriction(key: RestrictionKey) {
 /// The routing server indexes games by group, independent of the LAN address list.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct InternetGame {
+    pub details: server::Details,
     pub options: Option<GameOptions>,
     pub id: u16,
     pub name: String,
@@ -581,8 +583,10 @@ fn internet_game(server: isize, game: isize) -> Option<InternetGame> {
         0
     };
     let count = |field| modelobj::get(game, field).clamp(0, u8::MAX as isize) as u8;
+    let options = modelobj::shell_ee_ref(game).map(|ee| read_options(&ee));
     Some(InternetGame {
-        options: modelobj::shell_ee_ref(game).map(|ee| read_options(&ee)),
+        details: server::details(game, options),
+        options,
         id,
         name: modelobj::text(game, ModelText::GameName).to_string(),
         host: if host == 0 { String::new() } else { modelobj::text(host, ModelText::ClientName).to_string() },
@@ -592,7 +596,7 @@ fn internet_game(server: isize, game: isize) -> Option<InternetGame> {
         join_allowed: modelobj::call(game, MC::GameJoinStatus, 0, 0, 0) == 0,
         in_progress: modelobj::get(game, MF::GameInProgress) != 0,
         password: modelobj::get(game, MF::GameHasPassword) != 0,
-        ping: u16::try_from(modelobj::get(game, MF::GamePing)).ok().filter(|p| *p < 0xfffe),
+        ping: u16::try_from(modelobj::get(game, MF::GamePing)).ok().filter(|p| *p < 0xfffc),
     })
 }
 
@@ -992,7 +996,8 @@ fn read_game_list(list: isize) -> Vec<LanGame> {
             let address = modelobj::game_address(g)?;
             let six = address.six();
             let raw_ping = modelobj::get(g, MF::GamePing);
-            let ping = u16::try_from(raw_ping).ok().filter(|&p| p < 0xfffe);
+            let ping = u16::try_from(raw_ping).ok().filter(|&p| p < 0xfffc);
+            let options = modelobj::shell_ee_ref(g).map(|ee| read_options(&ee));
             Some(LanGame {
                 key: GameKey(six),
                 name: modelobj::text(g, ModelText::GameName).to_string(),
@@ -1004,8 +1009,8 @@ fn read_game_list(list: isize) -> Vec<LanGame> {
                 in_progress: modelobj::get(g, MF::GameInProgress) != 0,
                 joinable: modelobj::call(g, MC::GameJoinStatus, 0, 0, 0) as i16 == 0,
                 skill: modelobj::get(g, MF::GameSkill).clamp(0, u8::MAX as isize) as u8,
-                show_details: modelobj::get(g, MF::GameShowDetails) != 0,
-                options: modelobj::shell_ee_ref(g).map(|ee| read_options(&ee)),
+                details: server::details(g, options),
+                options,
             })
         })
         .collect()

@@ -38,7 +38,7 @@ fn sample_games() -> Vec<LanGameRow> {
             in_progress: false,
             joinable: true,
             skill: 0,
-            show_details: false,
+            details: info::Details { can_query: true, ..Default::default() },
             starting_epoch: "Prehistoric Age".into(),
             map_type: "Continental".into(),
         },
@@ -53,7 +53,7 @@ fn sample_games() -> Vec<LanGameRow> {
             in_progress: false,
             joinable: true,
             skill: 2,
-            show_details: false,
+            details: info::Details { can_query: true, ..Default::default() },
             starting_epoch: "Stone Age".into(),
             map_type: "Highlands".into(),
         },
@@ -68,7 +68,7 @@ fn sample_games() -> Vec<LanGameRow> {
             in_progress: true,
             joinable: false,
             skill: 0,
-            show_details: false,
+            details: info::Details { can_query: true, ..Default::default() },
             starting_epoch: "Imperial Age".into(),
             map_type: "Scenario".into(),
         },
@@ -321,6 +321,7 @@ fn the_browser_widgets_send_their_messages() {
             "won_filter_name",
             "won_filter_players",
             "won_filter_skill",
+            "won_game_info",
             "won_sort_epoch",
             "won_sort_icon",
             "won_sort_map",
@@ -414,7 +415,13 @@ fn direct_connect() -> Snapshot {
         in_progress: false,
         joinable: true,
         skill: 1,
-        show_details: true,
+        details: info::Details {
+            show: true,
+            can_query: true,
+            options: Some(ee_won_lobby::lanview::GameOptions([0, 2, 0, 2, 2, 8, 1, 1, 1, 500, 0, 1, 0, 1, 0, 0])),
+            players: vec!["Augustus".into()],
+            ..Default::default()
+        },
         starting_epoch: "Copper Age".into(),
         map_type: "Mediterranean".into(),
     }];
@@ -754,4 +761,46 @@ fn the_column_arrow_opens_a_menu_of_localized_presets() {
         ui.into_messages().collect::<Vec<_>>(),
         [Message::ServerList(server_list::Edit::Filter(Column::Players, "Open".into()))]
     );
+}
+
+#[test]
+fn game_info_toggles_details_and_context_actions_validate_the_live_target() {
+    use iced_core::{mouse, Event as Input};
+    use info::{Event, Request, Target};
+    theme::load_test_fonts();
+    let mut s = LanLobbyScreen::new(Assets::synthetic(), browser());
+    let target = Target { server: Server::Lan(key(10)), name: "Roman Conquest".into() };
+    let mut renderer = Cpu::new(iced_core::Font::DEFAULT, iced_core::Pixels(16.));
+    let probes = ee_iced::probe::probe(s.view::<Cpu>(SIZE), SIZE, &mut renderer);
+    let point = probes.iter().find(|p| p.key == "won_game_info").unwrap().bounds.center();
+    let mut ui = simulator(&s);
+    ui.point_at(point);
+    ui.simulate(ee_iced::events::click_at(point));
+    let messages = ui.into_messages().collect::<Vec<_>>();
+    assert_eq!(messages, [Message::GameInfo(Event(target.clone(), Choice::Request(Request::Show)))]);
+    assert_eq!(s.update(messages[0].clone()), [Action::Inspect(target.clone(), Request::Show)]);
+    let mut ui = simulator(&s);
+    ui.click("Roman Conquest").unwrap();
+    ui.simulate([Input::Mouse(mouse::Event::ButtonPressed(mouse::Button::Right))]);
+    let menu = ui.into_messages().last().unwrap();
+    assert_eq!(menu, Message::GameInfo(Event(target.clone(), Choice::Menu)));
+    s.update(menu);
+    let keys = probe_keys(&s);
+    assert!(keys.contains(&"won_game_menu_query") && keys.contains(&"won_game_menu_show"));
+    assert!(!keys.contains(&"won_game_menu_ping") && !keys.contains(&"won_game_menu_remove"));
+    let mut replacement = browser();
+    replacement.games[0].name = "New game".into();
+    s.refresh_snapshot(replacement);
+    assert!(!probe_keys(&s).contains(&"won_game_menu_join"));
+    assert!(s.update(Message::GameInfo(Event(target, Choice::Join))).is_empty());
+
+    s.refresh_snapshot(direct_connect());
+    let direct = Target { server: Server::Direct(key(20)), name: "Direct Match".into() };
+    s.update(Message::GameInfo(Event(direct.clone(), Choice::Menu)));
+    let mut ui = simulator(&s);
+    for label in ["Copper Age", "Augustus", "Hide Details", "Remove Game", "Ping Game", "Query Details"] {
+        ui.find(label).unwrap();
+    }
+    drop(ui);
+    assert_eq!(s.update(Message::GameInfo(Event(direct, Choice::Remove))), [Action::RemoveDirectConnect(key(20))]);
 }
