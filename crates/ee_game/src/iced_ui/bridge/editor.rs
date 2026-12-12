@@ -610,6 +610,12 @@ impl editor_subscreens::EditorSubscreensHost for LiveScenarioEditorHost {
                 .map(|(lists, ..)| lists[side as usize].labels.to_vec())
                 .unwrap_or_default();
         }
+        if let Some(row) = crate::screens::editor_players::engine::EngineChoice::row(control) {
+            return crate::screens::editor_form_ffi::player_engine(self.0 as usize, row).labels(
+                |id| <Self as scenario_editor::ScenarioEditorHost>::string(self, id),
+                crate::cp_engine::choice_name,
+            );
+        }
         if let Some(field) = crate::screens::editor_players::epochs::EpochField::by_id(control) {
             let row = crate::screens::editor_form_ffi::player_epochs(self.0 as usize, field.row);
             return field.lines(row, |id| <Self as scenario_editor::ScenarioEditorHost>::string(self, id));
@@ -623,6 +629,9 @@ impl editor_subscreens::EditorSubscreensHost for LiveScenarioEditorHost {
         }
         if let Some(side) = crate::screens::editor_players::tech::Side::from_id(control) {
             return crate::screens::editor_form_ffi::technologies(self.0 as usize)?.0[side as usize].selected;
+        }
+        if let Some(row) = crate::screens::editor_players::engine::EngineChoice::row(control) {
+            return Some(crate::screens::editor_form_ffi::player_engine(self.0 as usize, row).index());
         }
         if let Some(field) = crate::screens::editor_players::epochs::EpochField::by_id(control) {
             let row = crate::screens::editor_form_ffi::player_epochs(self.0 as usize, field.row);
@@ -651,6 +660,9 @@ impl editor_subscreens::EditorSubscreensHost for LiveScenarioEditorHost {
         }
         if let Some(field) = crate::screens::editor_players::PlayerResource::by_id(control) {
             return crate::screens::editor_form_ffi::player_resource(self.0 as usize, field).0;
+        }
+        if let Some(row) = crate::screens::editor_players::engine::EngineChoice::row(control) {
+            return crate::screens::editor_form_ffi::player_engine(self.0 as usize, row).shown;
         }
         if let Some(field) = crate::screens::editor_players::epochs::EpochField::by_id(control) {
             return crate::screens::editor_form_ffi::player_epochs(self.0 as usize, field.row).shown;
@@ -810,6 +822,11 @@ pub(crate) fn dispatch_editor_subscreens_action(form: Cpp, action: editor_subscr
             });
         }
         editor_subscreens::Action::CommitComboLine { control, line } => {
+            if let Some(row) = crate::screens::editor_players::engine::EngineChoice::row(control) {
+                return crate::screens::editor_form_ffi::update_model(form as usize, |m| {
+                    m.player_engines[row].select(line as u32)
+                });
+            }
             if let Some(field) = crate::screens::editor_players::epochs::EpochField::by_id(control) {
                 return crate::screens::editor_form_ffi::update_model(form as usize, |m| {
                     field.select(&mut m.player_epochs, line as u32)

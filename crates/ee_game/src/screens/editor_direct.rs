@@ -566,14 +566,6 @@ pub unsafe fn sepl_direct(op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [f32
         }
         EE_SCREENS_SEPL_OP_DISPLAY => direct::with_fields(c, |r| r.mDisplayMode).unwrap_or(0) as i32,
         EE_SCREENS_SEPL_OP_MAX_PLAYERS => crate::gamecpp::records::g_fields().mMaxPlayers as i32,
-        EE_SCREENS_SEPL_OP_COMBO_CLEAR => {
-            direct::combo_call(c, EeUiComboCall::DeleteAllEntries, 0, 0);
-            0
-        }
-        EE_SCREENS_SEPL_OP_COMBO_APPEND => {
-            combo_append(c, &sepl_text(i[0] as u32, i[1] as u32, i[2] as i32));
-            0
-        }
         EE_SCREENS_SEPL_OP_COMBO_SELECTION => {
             direct::combo_call(c, EeUiComboCall::Selection, 0, 0).unwrap_or(-1) as i32
         }

@@ -874,6 +874,11 @@ pub fn step(w: &[String]) -> Step {
         "ui" => Box::new(|out: &mut Vec<String>| d::controls_digest(w1 == "c", out)),
         "combo" | "slider" | "radio" => Box::new(|_: &mut Vec<String>| {
             if c == "combo" {
+                if let Some(row) =
+                    x::player_row_id(w1).and_then(crate::screens::editor_players::engine::EngineChoice::row)
+                {
+                    return x::pick_engine(row, l(2) as u32);
+                }
                 if let Some(field) =
                     x::player_row_id(w1).and_then(crate::screens::editor_players::epochs::EpochField::by_id)
                 {
@@ -1009,6 +1014,10 @@ pub fn step(w: &[String]) -> Step {
             for word in &w[1..] {
                 use crate::screens::editor_players::PlayerIdentity;
                 let row_id = x::player_row_id(word);
+                if let Some(row) = row_id.and_then(crate::screens::editor_players::engine::EngineChoice::row) {
+                    out.push(format!("  {word} mode={}", u8::from(editor.player_engines[row].shown)));
+                    continue;
+                }
                 if let Some(field) = row_id.and_then(crate::screens::editor_players::epochs::EpochField::by_id) {
                     out.push(format!("  {word} mode={}", u8::from(editor.player_epochs[field.row].shown)));
                     continue;
@@ -1405,6 +1414,10 @@ pub fn step(w: &[String]) -> Step {
             h(O::ButtonUp, x::editor_control(w1), &[]);
         }),
         "changesel" => Box::new(|_: &mut Vec<String>| {
+            if let Some(row) = x::player_row_id(w1).and_then(crate::screens::editor_players::engine::EngineChoice::row)
+            {
+                return x::pick_engine(row, l(2) as u32);
+            }
             if let Some(field) =
                 x::player_row_id(w1).and_then(crate::screens::editor_players::epochs::EpochField::by_id)
             {

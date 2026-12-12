@@ -241,6 +241,10 @@ pub(crate) fn player_slider(shell: usize, id: u32) -> Option<crate::screens::edi
     read_editor(shell, |form| form.model.lock().player_slider(id).copied()).flatten()
 }
 
+pub(crate) fn player_engine(shell: usize, row: usize) -> crate::screens::editor_players::engine::EngineChoice {
+    read_editor(shell, |form| form.model.lock().player_engines[row]).unwrap_or_default()
+}
+
 pub(crate) fn player_epochs(shell: usize, row: usize) -> crate::screens::editor_players::epochs::EpochRange {
     read_editor(shell, |form| form.model.lock().player_epochs[row]).unwrap_or_default()
 }
