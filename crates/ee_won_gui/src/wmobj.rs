@@ -393,12 +393,16 @@ pub enum EeWonWmCall {
     CalcModality,
     /// `NotModalWindow((Window*)a)` (0 or 1).
     NotModalWindow,
-    /// `DoDialog((Window*)a, (Component*)b)` (the result).
+    /// `DoDialog((Window*)a, (Component*)b)` (the result). The nested loop: only golden_wmobj's replay runs it (P3-6
+    /// left the game none; the game begins its dialogs, [`EeWonWm::begin_dialog`]).
+    #[cfg(test)]
     DoDialog,
     /// `EndDialog(a, (Window*)b, (Component*)c)`.
     EndDialog,
     ExitMessageLoop,
-    /// `MessageLoop()` (the result).
+    /// `MessageLoop()` (the result). As `DoDialog`: golden_wmobj's replay only (the game drives its loop,
+    /// [`EeWonWm::begin_loop`]).
+    #[cfg(test)]
     MessageLoop,
     /// `AdjustPopupPosition((Window*)a, (Component*)b, c != 0, *(EeWonRect4*)d)`.
     AdjustPopupPosition,
@@ -887,7 +891,9 @@ impl EeWonWm {
     }
 
     /// `DoDialog`: the component (the window's root by default) made the modal dialog until its message loop
-    /// ends; the previous dialog restored after; the result.
+    /// ends; the previous dialog restored after; the result. Kept for golden_wmobj's replay (its `DoDialog` calls):
+    /// the game begins its dialogs ([`EeWonWm::begin_dialog`]), and no game code runs a nested loop (P3-6).
+    #[cfg(test)]
     pub fn do_dialog(&self, window: isize, component: isize) -> i32 {
         let (_, old_dialog, old_window) = self.enter_dialog(window, component);
         self.message_loop();
@@ -1050,7 +1056,9 @@ impl EeWonWm {
     }
 
     /// `MessageLoop`: the platform's events until the loop is exited; the dialog result, or -1 without windows.
-    /// The result is read before the manager's reference is given back (the last one deletes the manager).
+    /// The result is read before the manager's reference is given back (the last one deletes the manager). Kept for
+    /// golden_wmobj's replay and its test: the game drives its loop ([`EeWonWm::begin_loop`]).
+    #[cfg(test)]
     pub fn message_loop(&self) -> i32 {
         if self.lp.borrow().windows.is_empty() {
             return -1;
@@ -1574,9 +1582,11 @@ impl EeWonWm {
             C::PopupWindow => return self.popup_window(),
             C::CalcModality => self.calc_modality(),
             C::NotModalWindow => return isize::from(self.not_modal_window(a)),
+            #[cfg(test)]
             C::DoDialog => return self.do_dialog(a, b) as isize,
             C::EndDialog => self.end_dialog(a as i32, b, c),
             C::ExitMessageLoop => self.exit_message_loop(),
+            #[cfg(test)]
             C::MessageLoop => return self.message_loop() as isize,
             C::AdjustPopupPosition => {
                 // SAFETY: the C++ passes a rectangle

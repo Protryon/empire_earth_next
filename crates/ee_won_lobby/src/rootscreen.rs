@@ -244,6 +244,9 @@ pub enum EeWonRootScreenCall {
     EnteredScreen,
     /// `HandleTabCtrlTabSelected((ComponentEvent*)a)`.
     TabSelected,
+    /// `HandleTabCtrlTabSelected`'s body past its event check: the selection changed (P3-6: the tab model's
+    /// changes run it, the tab control's event no longer does).
+    TabChanged,
 }
 
 use EeWonRootScreenField as F;
@@ -447,6 +450,10 @@ impl Screen<'_> {
         if self.op(Op::EventFromTabs, event, 0, 0) == 0 {
             return;
         }
+        self.tab_changed();
+    }
+
+    fn tab_changed(&self) {
         if self.get(F::IsSwat) != 0 {
             self.on(Op::WindowGet);
             self.on(Op::WindowRectGet);
@@ -487,6 +494,7 @@ impl Screen<'_> {
             C::LeftGame => self.enter_game_tab(false),
             C::EnteredScreen => self.entered_screen(),
             C::TabSelected => self.tab_selected(a),
+            C::TabChanged => self.tab_changed(),
         }
         0
     }
@@ -500,11 +508,69 @@ fn zero(_: isize) -> isize {
     0
 }
 
+/// The screen's tabs as a model (P3-6 step 4): the selected tab, each tab's text and whether it is enabled, and the
+/// help tab's id. The screen's logic and the external UI read the tab here, not from the tab control; the rules are
+/// the tab control's (`TabBar::SetCurTab`, `SetCurTabByName`, `EnableTab`), and the control only mirrors the model.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub(crate) struct TabModel {
+    /// the selected tab's id (-1: none)
+    pub(crate) cur: i32,
+    /// each tab's text, in id order (the tab buttons' texts when the screen was made)
+    pub(crate) names: Vec<Vec<u32>>,
+    /// each tab is enabled
+    pub(crate) enabled: Vec<bool>,
+    /// the help tab's id (-1: none)
+    pub(crate) help: i32,
+}
+
+impl TabModel {
+    /// The model of a screen whose tab control has these tabs (none selected: -1).
+    pub(crate) fn of(seen: ee_won_gui::tabobj::TabsSeen, help: i32) -> TabModel {
+        TabModel { cur: seen.cur, names: seen.names, enabled: seen.enabled, help }
+    }
+
+    fn in_range(&self, id: i32) -> bool {
+        id >= 0 && (id as usize) < self.names.len()
+    }
+
+    /// `SetCurTab(id)`: whether the selection changed (an id out of range, the selected one or a disabled one
+    /// changes nothing).
+    pub(crate) fn select(&mut self, id: i32) -> bool {
+        if !self.in_range(id) || id == self.cur || !self.enabled[id as usize] {
+            return false;
+        }
+        self.cur = id;
+        true
+    }
+
+    /// `SetCurTabByName(name)`: the first tab whose text is `name` selected; whether the selection changed.
+    pub(crate) fn select_by_name(&mut self, name: &[u32]) -> bool {
+        match self.names.iter().position(|n| ee_won_core::guistring::compare(n, name) == 0) {
+            Some(id) => self.select(id as i32),
+            None => false,
+        }
+    }
+
+    /// `EnableTab(id, enabled)`: disabling the selected tab selects its neighbour first (the one before it, or the
+    /// one after the first); whether the selection changed.
+    pub(crate) fn enable(&mut self, id: i32, enabled: bool) -> bool {
+        if !self.in_range(id) {
+            return false;
+        }
+        let moved = id == self.cur && !enabled && self.select(if id > 0 { id - 1 } else { id.wrapping_add(1) });
+        self.enabled[id as usize] = enabled;
+        moved
+    }
+}
+
 /// The game's root screen (R6 WON round 55: no C++ class): a Rust-made Container's subclass object with the
-/// original's members, the scalars `fields`, the held controls (`mTabCtrl`, `mHelpTab`, `mNewsTab`) and the lower
-/// bar's six parts in `EeWonRootScreenPart` order.
+/// original's members, the scalars `fields`, the held controls (`mTabCtrl`, `mHelpTab`, `mNewsTab`), the lower
+/// bar's six parts in `EeWonRootScreenPart` order, and the tab model (P3-6).
 struct GameRoot {
+    /// the screen's own component (the Container this object is the subclass of), as its other members
+    screen: isize,
     fields: ee_won_core::handles::StateCell<EeWonRootScreenFields>,
+    tabs: ee_won_core::handles::StateCell<TabModel>,
     tab_ctrl: ee_won_core::handles::SyncCell<isize>,
     help_tab: ee_won_core::handles::SyncCell<isize>,
     news_tab: ee_won_core::handles::SyncCell<isize>,
@@ -564,12 +630,73 @@ fn reset_browser(c: isize) {
     }
 }
 
-/// One call on the game's screen `screen` (its Rust-made Container) with its members `root`: RootHost's statements
+/// The tab control's selected id (-1: none).
+fn control_tab(root: &GameRoot) -> i32 {
+    tab(root, ee_won_gui::tabobj::EeWonTabCall::GetField, ee_won_gui::tabobj::EeWonTabField::CurTabId as isize, 0)
+        as i32
+}
+
+/// The tab control's TabSelected event: a selection of the control's own (its tab clicked while the external UI is
+/// off) is taken into the model and runs the screen's handler; the control mirroring the model's selection (the
+/// same tab) runs nothing, the model's change runs it ([`tab_changed`]).
+fn toolkit_selection(root: &GameRoot) -> bool {
+    let shown = control_tab(root);
+    let mut tabs = root.tabs.borrow_mut();
+    if shown == tabs.cur {
+        return false;
+    }
+    tabs.cur = shown;
+    true
+}
+
+/// The model's tab `id` selected (`SetCurTab(id, true)`): when it changed, the control shows it and the screen's
+/// handler runs ([`tab_changed`]).
+fn select_tab(root: &GameRoot, id: i32) {
+    let changed = root.tabs.borrow_mut().select(id);
+    if changed {
+        tab_changed(root);
+    }
+}
+
+/// The model's selection changed: mirrored into the tab control (its event finds the same tab: no second run),
+/// then the screen's `HandleTabCtrlTabSelected` body, and the help tab's page shown when it is the selected one.
+fn tab_changed(root: &GameRoot) {
+    let cur = root.tabs.borrow().cur;
+    tab(root, ee_won_gui::tabobj::EeWonTabCall::SetCurTab, cur as isize, 1);
+    game_call(root, EeWonRootScreenCall::TabChanged, 0, 0);
+    show_help(root);
+}
+
+/// The help tab selected and its browser reset (the screen entered): its home page shown (GameBrowserCtrl's
+/// paint did it once the page was drawn; the model has it as the tab is shown).
+fn show_help(root: &GameRoot) {
+    let (cur, help) = {
+        let t = root.tabs.borrow();
+        (t.cur, t.help)
+    };
+    if cur >= 0 && cur == help {
+        if let Some(ctl) = crate::lobbyctl::lobbyctl_of_handle(root.help_tab.get()) {
+            ctl.show_reset_page();
+        }
+    }
+}
+
+/// The tab model taken from the screen's tab control once its InitComponent has found the control and the help tab.
+fn fill_tabs(root: &GameRoot) {
+    use ee_won_gui::tabobj::EeWonTabCtrl;
+    let Some(t) = ee_won_gui::registry::lookup_arc::<EeWonTabCtrl>(root.tab_ctrl.get()) else { return };
+    let help = root.help_tab.get();
+    let help = if help == 0 { -1 } else { t.tab_id_for_container(help) };
+    *root.tabs.borrow_mut() = TabModel::of(t.tabs_seen(), help);
+}
+
+/// One call on the game's screen (its Rust-made Container) with its members `root`: RootHost's statements
 /// (WONLobbyPrv.cpp's until R6 WON round 55).
-fn game_call(screen: *mut c_void, root: &GameRoot, call: EeWonRootScreenCall, a: isize, b: isize) -> isize {
+fn game_call(root: &GameRoot, call: EeWonRootScreenCall, a: isize, b: isize) -> isize {
     use ee_won_gui::compmade::{ee_won_comp_made_is, EeWonMadeClass as M};
     use ee_won_gui::tabobj::EeWonTabCall as T;
-    let s = screen as isize;
+    let s = root.screen;
+    let screen = s as *mut c_void;
     let part = |p: isize| root.parts[p as usize].get();
     let any = |_: *mut c_void| true;
     let container = |c: *mut c_void| m::get(c as isize).ct != 0;
@@ -593,15 +720,31 @@ fn game_call(screen: *mut c_void, root: &GameRoot, call: EeWonRootScreenCall, a:
         }
         Op::Height => m::height(s) as isize,
         Op::Relayout => crate::widgets::relayout(s).unwrap_or(0),
-        Op::TabCurId => tab(root, T::GetField, ee_won_gui::tabobj::EeWonTabField::CurTabId as isize, 0) as i32 as isize,
-        Op::TabEnable => zero(tab(root, T::EnableTab, a as i32 as isize, (b != 0) as isize)),
-        Op::TabSetCur => zero(tab(root, T::SetCurTab, a as i32 as isize, 1)),
+        // the tab model's (P3-6 step 4): read there, changed there and mirrored into the tab control
+        Op::TabCurId => root.tabs.borrow().cur as isize,
+        Op::TabEnable => {
+            let moved = root.tabs.borrow_mut().enable(a as i32, b != 0);
+            tab(root, T::EnableTab, a as i32 as isize, (b != 0) as isize);
+            if moved {
+                tab_changed(root);
+            }
+            0
+        }
+        Op::TabSetCur => {
+            select_tab(root, a as i32);
+            0
+        }
         // `SetCurTabByName(LobbyGetTabSelect(), true)`
         Op::TabSetCurByPref => {
             use crate::persistobj::{game_text_out, EeWonPersistCall as PC};
             let t = game_text_out(PC::Text, crate::prefsobj::EeWonPrefsText::TabSelect as i64, 0).unwrap_or(0);
-            tab(root, T::SetCurTabByName, &t as *const isize as isize, 1);
+            let name = crate::lobbytext::units(t);
             crate::lobbytext::release(t);
+            if root.tabs.borrow_mut().select_by_name(&name) {
+                tab_changed(root);
+            } else {
+                show_help(root);
+            }
             0
         }
         Op::TabIdOfFound => tab(root, T::GetTabIdForContainer, FOUND_TAB.load(Ordering::Relaxed), 0) as i32 as isize,
@@ -617,7 +760,7 @@ fn game_call(screen: *mut c_void, root: &GameRoot, call: EeWonRootScreenCall, a:
                 *((a as usize + ee_won_gui::compobj::EE_WON_COMP_EVENT_AT)
                     as *const ee_won_gui::compobj::EeWonCompEventRec)
             };
-            (r.comp == root.tab_ctrl.get()) as isize
+            (r.comp == root.tab_ctrl.get() && toolkit_selection(root)) as isize
         }
         Op::GameMatches => {
             (crate::modelobj::call(a, crate::modelobj::EeWonModelCall::GameMatchesRoomSpec, b as i32 as isize, 0, 0)
@@ -740,18 +883,23 @@ fn game_call(screen: *mut c_void, root: &GameRoot, call: EeWonRootScreenCall, a:
 }
 
 /// The game's screen's layer: RootScreen's InitComponent, SizeChanged and HandleComponentEvent.
-fn root_layer(me: isize, root: &GameRoot, k: K, [a, _b, _c]: [isize; 3], done: &mut bool) -> isize {
-    let me = me as *mut c_void;
+fn root_layer(_me: isize, root: &GameRoot, k: K, [a, _b, _c]: [isize; 3], done: &mut bool) -> isize {
     match k {
-        K::InitComponent => game_call(me, root, EeWonRootScreenCall::InitComponent, a, 0),
-        K::SizeChanged => game_call(me, root, EeWonRootScreenCall::SizeChanged, 0, 0),
+        K::InitComponent => {
+            let r = game_call(root, EeWonRootScreenCall::InitComponent, a, 0);
+            if root.tab_ctrl.get() != 0 {
+                fill_tabs(root);
+            }
+            r
+        }
+        K::SizeChanged => game_call(root, EeWonRootScreenCall::SizeChanged, 0, 0),
         K::HandleEvent => {
             // SAFETY: a live ComponentEvent: its record at `mEv`
             let r = unsafe {
                 *((a as usize + ee_won_gui::compobj::EE_WON_COMP_EVENT_AT)
                     as *const ee_won_gui::compobj::EeWonCompEventRec)
             };
-            game_call(me, root, EeWonRootScreenCall::Event, a, r.kind as isize)
+            game_call(root, EeWonRootScreenCall::Event, a, r.kind as isize)
         }
         _ => {
             *done = false;
@@ -777,7 +925,9 @@ fn root_sub_free(c: isize, root: Arc<GameRoot>) {
 pub(crate) fn make(lan: bool) -> isize {
     let c = ee_won_gui::compmade::ee_won_comp_made_new(ee_won_gui::compmade::EeWonMadeClass::Container, 0);
     let root = Arc::new(GameRoot {
+        screen: c as isize,
         fields: Default::default(),
+        tabs: ee_won_core::handles::StateCell::new(TabModel { cur: -1, help: -1, ..Default::default() }),
         tab_ctrl: ee_won_core::handles::SyncCell::new(0),
         help_tab: ee_won_core::handles::SyncCell::new(0),
         news_tab: ee_won_core::handles::SyncCell::new(0),
@@ -785,7 +935,7 @@ pub(crate) fn make(lan: bool) -> isize {
     });
     ee_won_gui::compmade::set_sub_arc(c as isize, Arc::clone(&root), root_sub_free);
     ee_won_gui::compkind::push_arc(c as isize, &root, root_layer);
-    game_call(c, &root, EeWonRootScreenCall::Construct, isize::from(lan), 0);
+    game_call(&root, EeWonRootScreenCall::Construct, isize::from(lan), 0);
     c as isize
 }
 
@@ -798,25 +948,25 @@ pub(crate) fn is_root(c: *mut c_void) -> bool {
 /// `OnLanTab`, `EnterGameTab(a)`, `ShowLobbyTab`.
 pub(crate) fn ee_won_rootscreen_made_call(screen: *mut c_void, call: EeWonRootScreenCall, a: isize) -> isize {
     match ee_won_gui::compmade::sub_of_arc::<GameRoot>(screen as isize) {
-        Some(root) => game_call(screen, &root, call, a, 0),
+        Some(root) => game_call(&root, call, a, 0),
         None => 0,
     }
 }
 
-/// The active tab id of a game root screen's `TabCtrl` (`None` when not a root screen or no `TabCtrl`).
+/// The selected tab id of a game root screen (its tab model; `None` when not a root screen).
 pub(crate) fn cur_tab_id(screen: isize) -> Option<i32> {
     let root = ee_won_gui::compmade::sub_of_arc::<GameRoot>(screen)?;
-    let id =
-        tab(&root, ee_won_gui::tabobj::EeWonTabCall::GetField, ee_won_gui::tabobj::EeWonTabField::CurTabId as isize, 0);
-    Some(id as i32)
+    let id = root.tabs.borrow().cur;
+    Some(id)
 }
 
-/// Switches a game root screen's `TabCtrl` to `tab_id` (`send_event = true`).
+/// A game root screen's tab `tab_id` selected as a click on it selects it (`SetCurTab(tab_id, true)` on the tab
+/// model, the control mirroring it). False when not a root screen.
 pub(crate) fn set_cur_tab(screen: isize, tab_id: i32) -> bool {
     let Some(root) = ee_won_gui::compmade::sub_of_arc::<GameRoot>(screen) else {
         return false;
     };
-    tab(&root, ee_won_gui::tabobj::EeWonTabCall::SetCurTab, tab_id as isize, 1);
+    select_tab(&root, tab_id);
     true
 }
 
@@ -990,5 +1140,59 @@ mod tests {
                 "SaveUserPrefs 0 0 0"
             ]
         );
+    }
+
+    /// The LAN screen's five tabs (LAN, Direct Connect, Game, Options, Help), the game tab disabled as InitComponent
+    /// leaves it, LAN selected.
+    fn lan_tabs() -> TabModel {
+        let names = ["LAN", "Direct Connect", "Game", "Options", "Help"];
+        TabModel::of(
+            ee_won_gui::tabobj::TabsSeen {
+                names: names.iter().map(|n| n.chars().map(u32::from).collect()).collect(),
+                enabled: vec![true, true, false, true, true],
+                cur: 0,
+            },
+            4,
+        )
+    }
+
+    #[test]
+    fn the_tab_model_selects_as_the_tab_control_does() {
+        let mut t = lan_tabs();
+        // the selected tab, a disabled one and ids out of range change nothing (the LastJoinTab of -1 included)
+        assert!(!t.select(0));
+        assert!(!t.select(2));
+        assert!(!t.select(-1));
+        assert!(!t.select(5));
+        assert_eq!(t.cur, 0);
+        assert!(t.select(4));
+        assert_eq!(t.cur, 4);
+        // by name: the TabSelect preference's text, compared exactly
+        assert!(t.select_by_name(&"Options".chars().map(u32::from).collect::<Vec<_>>()));
+        assert_eq!(t.cur, 3);
+        assert!(!t.select_by_name(&"options".chars().map(u32::from).collect::<Vec<_>>()));
+        assert!(!t.select_by_name(&[]));
+        assert_eq!(t.cur, 3);
+    }
+
+    #[test]
+    fn disabling_the_selected_tab_selects_its_neighbour_first() {
+        let mut t = lan_tabs();
+        // the game tab entered (EnterGameTab(true)): enabled, then selectable
+        assert!(!t.enable(2, true));
+        assert!(t.select(2));
+        // left (EnterGameTab(false) after its SetCurTab(LastJoinTab)): disabling the selected one moves to the tab
+        // before it
+        assert!(t.enable(2, false));
+        assert_eq!(t.cur, 1);
+        assert!(!t.enabled[2]);
+        // the first tab disabled while selected: the one after it
+        assert!(t.select(0));
+        assert!(t.enable(0, false));
+        assert_eq!(t.cur, 1);
+        // an unselected tab disabled: no move; out of range: nothing
+        assert!(!t.enable(3, false));
+        assert!(!t.enable(9, false));
+        assert_eq!(t.cur, 1);
     }
 }

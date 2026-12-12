@@ -483,8 +483,6 @@ pub enum EeWonShellHostOp {
     MsgShellOp,
     /// `((Component*)a)->RequestFocus()`.
     MsgFocus,
-    /// `((Window*)a)->RunDialog((Component*)b)`.
-    MsgRunDialog,
     /// `((Window*)a)->Close()`.
     MsgWinClose,
 }

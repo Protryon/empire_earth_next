@@ -2247,7 +2247,7 @@ fn root_obj_of(root: isize) -> Option<RootRef> {
 }
 
 /// MSMessageBox::Msg's statements on the game's window `window` (shell_msgbox.rs's host ops; R6 WON GUI round 38:
-/// GuiShell.cpp's cases went): its parent, title, style, creation, component, modal run and close, and the focus on
+/// GuiShell.cpp's cases went): its parent, title, style, creation, component and close, and the focus on
 /// the component `window`. None for a window no game binds (the drivers'), and for the box's making and kind op.
 /// (`MSMessageBoxMsg` is reached only by a config's SHOWPARSETIME: WONCfgLoad.inl's ParseTimeBox.)
 pub(crate) fn msgbox_op(op: crate::shell::EeWonShellHostOp, window: isize, b: isize, c: isize) -> Option<isize> {
@@ -2264,13 +2264,7 @@ pub(crate) fn msgbox_op(op: crate::shell::EeWonShellHostOp, window: isize, b: is
     }
     if !matches!(
         op,
-        H::MsgWinParent
-            | H::MsgWinTitle
-            | H::MsgWinStyle
-            | H::MsgWinCreate
-            | H::MsgWinAdd
-            | H::MsgRunDialog
-            | H::MsgWinClose
+        H::MsgWinParent | H::MsgWinTitle | H::MsgWinStyle | H::MsgWinCreate | H::MsgWinAdd | H::MsgWinClose
     ) {
         return None;
     }
@@ -2295,7 +2289,6 @@ pub(crate) fn msgbox_op(op: crate::shell::EeWonShellHostOp, window: isize, b: is
             z(plat(&me, P::Create, r.as_ptr() as isize, 0, 0, 0))
         }
         H::MsgWinAdd => z(win_call(&me, C::AddComponent, b)),
-        H::MsgRunDialog => wm(EeWonWmCall::DoDialog, window, b)? as i32 as isize,
         _ => z(win_call(&me, C::Close, 0)),
     })
 }
