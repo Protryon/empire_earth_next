@@ -769,13 +769,11 @@ pub(crate) fn route_op(op: crate::routelogic::EeWonRouteLogicOp, logic: isize, a
             set_parser_input(a, b);
             0
         }
-        // (the routing dialogs' slots: 0 add friend, 1 admin action, 3 create room, 5 password)
+        // (the routing dialogs' slots: 1 admin action, 3 create room)
         R::DialogText => gstring_new(match a {
             1 => dialog_input(logic, 3, 0)?,
             2 => input_text(dlg_call(logic_dialog(logic, 3), C::GetPassword, 0, 0, 0)?),
-            3 => dialog_input(logic, 5, 0)?,
             4 => dialog_input(logic, 1, 2)?,
-            5 => dialog_input(logic, 0, 0)?,
             _ => return None,
         }),
         R::TextLength => len(of(a)),

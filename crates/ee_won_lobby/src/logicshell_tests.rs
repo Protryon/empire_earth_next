@@ -226,40 +226,28 @@ fn the_completions() {
 }
 
 #[test]
-fn the_dialogs_each_init_component_looked_up() {
+fn init_only_looks_up_remaining_toolkit_dialogs() {
     let names =
         |kind| dialogs(kind).iter().map(|r| (r.slot, r.kind, r.name.to_str().unwrap(), r.line)).collect::<Vec<_>>();
     assert_eq!(names(K::Account), [(0, Dk::Credits, "CreditsDialog", 43), (1, Dk::Tou, "TOUDialog", 44)]);
-    assert_eq!(names(K::Init), [(0, Dk::ChooseAdapter, "ChooseNetworkAdapterDialog", 49)]);
-    // the lookups in the original's order; the slots in the members' order (Room 0x84 before Password 0x88)
+    assert!(dialogs(K::Init).is_empty());
+    assert!(dialogs(K::Lan).is_empty());
+    // Keep the remaining routing slots stable.
     assert_eq!(
         names(K::Routing),
         [
-            (0, Dk::AddFriend, "AddFriendDialog", 125),
             (1, Dk::AdminAction, "AdminActionDialog", 126),
             (2, Dk::BadUser, "BadUserDialog", 127),
             (3, Dk::CreateRoom, "CreateRoomDialog", 128),
-            (5, Dk::Password, "PasswordDialog", 129),
             (4, Dk::Room, "RoomDialog", 130),
         ]
     );
     assert_eq!(names(K::Staging), [(0, Dk::CreateGame, "CreateGameDialog", 41)]);
-    assert_eq!(
-        names(K::Lan),
-        [
-            (0, Dk::DirectConnect, "DirectConnectDialog", 105),
-            (1, Dk::LanName, "LanNameDialog", 106),
-            (2, Dk::LanPort, "LanPortDialog", 107),
-            (3, Dk::Password, "PasswordDialog", 108),
-        ]
-    );
     assert!(dialogs(K::Dialog).is_empty());
     // the files a missing dialog's error names
     assert!(dialogs(K::Account).iter().all(|r| r.file.to_str().unwrap().ends_with("\\WONLobby\\AccountLogic.cpp")));
-    assert!(dialogs(K::Init).iter().all(|r| r.file.to_str().unwrap().ends_with("\\WONLobby\\InitLogic.cpp")));
     assert!(dialogs(K::Routing).iter().all(|r| r.file.to_str().unwrap().ends_with("\\WONLobby\\RoutingLogic.cpp")));
     assert!(dialogs(K::Staging).iter().all(|r| r.file.to_str().unwrap() == "StagingLogic.cpp"));
-    assert!(dialogs(K::Lan).iter().all(|r| r.file.to_str().unwrap() == "LanLogic.cpp"));
     // every slot within the shell's six, none twice in a kind
     for kind in KINDS {
         let mut slots: Vec<i32> = dialogs(kind).iter().map(|r| r.slot).collect();
@@ -306,16 +294,26 @@ fn init_component_looks_the_dialogs_up_and_stops_at_a_throw() {
         ee_won_logicshell_virtual(K::Lan, None, V::InitComponent, 0x2000, 0, 0, 0, 0x1000 as *mut c_void, Some(find))
     };
     assert_eq!(got, 0);
-    assert_eq!(FOUND.with(|f| f.borrow().len()), 4);
+    assert!(FOUND.with(|f| f.borrow().is_empty()));
     // the third lookup throws: the fourth is not made and the answer is the thrown mark
     FOUND.with(|f| f.borrow_mut().clear());
-    THROW_AT.set(2);
-    // SAFETY: as above
+    THROW_AT.set(3);
+    // SAFETY: Routing InitComponent is also an answer.
     let got = unsafe {
-        ee_won_logicshell_virtual(K::Lan, None, V::InitComponent, 0x2000, 0, 0, 0, 0x1000 as *mut c_void, Some(find))
+        ee_won_logicshell_virtual(
+            K::Routing,
+            None,
+            V::InitComponent,
+            0x2000,
+            0,
+            0,
+            0,
+            0x1000 as *mut c_void,
+            Some(find),
+        )
     };
     assert_eq!(got, EE_WON_LOBBY_THROWN);
-    assert_eq!(FOUND.with(|f| f.borrow().iter().map(|x| x.0).collect::<Vec<_>>()), [0, 1, 2]);
+    assert_eq!(FOUND.with(|f| f.borrow().iter().map(|x| x.0).collect::<Vec<_>>()), [1, 2, 3]);
     // another virtual looks nothing up
     FOUND.with(|f| f.borrow_mut().clear());
     THROW_AT.set(-1);
@@ -354,7 +352,7 @@ fn the_routes_as_numbers() {
     assert_eq!(route(K::Lan, V::Resume, 1, 2, 3, 4), Route::Answer(1));
     assert_eq!(done_route(K::Routing, D::RouteNotify, 21, 7), Some((Route::Routing(Rc::Notify, 21, 7), false)));
     assert_eq!(done_route(K::Account, D::RouteNotify, 21, 7), None);
-    let r = &dialogs(K::Routing)[4];
-    assert_eq!((r.slot, r.kind, r.line), (5, Dk::Password, 129));
-    assert!(dialogs(K::Routing).get(6).is_none());
+    let r = &dialogs(K::Routing)[3];
+    assert_eq!((r.slot, r.kind, r.line), (4, Dk::Room, 130));
+    assert!(dialogs(K::Routing).get(4).is_none());
 }

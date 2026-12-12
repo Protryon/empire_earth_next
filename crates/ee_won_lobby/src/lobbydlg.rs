@@ -1655,27 +1655,6 @@ impl EeWonLobbyDlg {
         true
     }
 
-    /// ChooseNetworkAdapterDialog: the rows' adapters (their hosts, 0 the default row) in the list's order and the
-    /// selected row.
-    pub(crate) fn adapter_rows(&self) -> (Vec<u32>, Option<usize>) {
-        if self.kind != EeWonLobbyDlgKind::ChooseAdapter {
-            return (Vec::new(), None);
-        }
-        let items = self.list_items(AD_LIST);
-        let hosts = items.iter().map(|&i| self.op(Op::AdapterHost, i, 0, 0) as u32).collect();
-        let selected = self.list_selected(AD_LIST, &items);
-        (hosts, selected)
-    }
-
-    /// ChooseNetworkAdapterDialog: the row of adapter `host` selected (Activate then reads it).
-    pub(crate) fn adapter_select(&self, host: u32) -> bool {
-        let (hosts, _) = self.adapter_rows();
-        match hosts.iter().position(|&h| h == host) {
-            Some(index) => self.list_select(AD_LIST, index),
-            None => false,
-        }
-    }
-
     /// EELobbyConnectDialog: its lines' slots and images, in the list's order.
     pub(crate) fn connect_lines(&self) -> Vec<(u8, ConnectLine)> {
         if self.kind != EeWonLobbyDlgKind::Connect {

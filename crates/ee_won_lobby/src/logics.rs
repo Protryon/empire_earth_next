@@ -1549,9 +1549,9 @@ impl EeWonLogic {
             2 => {
                 self.op0(Op::ShowInternet);
             }
-            // the adapter dialog: asked in the game (its OK sets the adapter: `logicshell::ask_adapter`); a test's
+            // the adapter dialog: asked in the game (its OK sets the adapter: `lanview::ask_adapter`); a test's
             // host runs it
-            3 if ee_won_net::cppnet::bound() => crate::logicshell::ask_adapter(self.obj),
+            3 if ee_won_net::cppnet::bound() => crate::lanview::ask_adapter(),
             3 if self.op0(Op::AdapterDialog) == DIALOG_OK => {
                 self.op0(Op::SetAdapter);
             }
