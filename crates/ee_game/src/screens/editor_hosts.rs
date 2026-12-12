@@ -26,24 +26,6 @@ use crate::screens::game_cpp::{Cpp as _, Ffi};
 /// cbindgen:ignore
 mod sys {}
 
-/// Text-alignment notes for EE-SIM editor labels (was EEGraphics.cpp's `gSeetAlignments`, read by `sed_host.rs`).
-static SEET_ALIGNMENTS: std::sync::Mutex<Option<std::collections::HashMap<usize, u32>>> = std::sync::Mutex::new(None);
-
-pub(crate) fn seet_alignment_note(obj: usize, align: u32) {
-    let mut guard = SEET_ALIGNMENTS.lock().unwrap_or_else(|e| e.into_inner());
-    guard.get_or_insert_with(std::collections::HashMap::new).insert(obj, align);
-}
-
-pub(crate) fn seet_alignment_has(obj: usize) -> bool {
-    let guard = SEET_ALIGNMENTS.lock().unwrap_or_else(|e| e.into_inner());
-    guard.as_ref().is_some_and(|m| m.contains_key(&obj))
-}
-
-pub(crate) fn seet_alignment_get(obj: usize) -> u32 {
-    let guard = SEET_ALIGNMENTS.lock().unwrap_or_else(|e| e.into_inner());
-    guard.as_ref().and_then(|m| m.get(&obj).copied()).unwrap_or(0)
-}
-
 thread_local! {
     /// Names read by the active effect selector.
     static NAMES: RefCell<EeScenarioNames> = const { RefCell::new(Vec::new()) };
@@ -330,7 +312,6 @@ pub(crate) fn seetx(op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [f32; 4]) 
             EE_SCREENS_SEETX_TRIGGER_CALL => {
                 calls::sets_call(trigger_tab(), i[0] as u32, 0);
             }
-            EE_SCREENS_SEETX_ALIGN_NOTE => seet_alignment_note(p[0], i[0] as u32),
             EE_SCREENS_SEETX_CALAMITY => {
                 let mgr = crate::gamecpp::calamity_objects::calamity_manager() as *mut c_void;
                 found(p[2], crate::gamecpp::calamity_objects::ee_gamecpp_calamity_class_of(mgr, i[0] as u32) as usize);
@@ -341,27 +322,17 @@ pub(crate) fn seetx(op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [f32; 4]) 
     0
 }
 
-/// Trigger tab label alignment and object type queries.
+/// Object type counts and shared effect resources.
 fn seetx_set(op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [f32; 4]) -> Option<i32> {
-    let c = p[0] as Cpp;
-    match op {
-        EE_SCREENS_SEETX_ALIGN => {
-            direct::label_call(c, ee_ui::labelobj::EeUiLabelCall::SetAlignment, i[0] as u32 as isize, 0);
-        }
-        EE_SCREENS_SEETX_CLASS_COUNT => {
-            let t = ee_sim::world::view::WorldRead::begin();
-            return Some(ee_sim::world::view::ClassView::count(&t) as u32 as i32);
-        }
-        _ => {
-            return crate::screens::editor_sorted::seetx(op, i)
-                .or_else(|| crate::screens::editor_more_direct::seetx(op, p, i, f))
-        }
+    if op == EE_SCREENS_SEETX_CLASS_COUNT {
+        let t = ee_sim::world::view::WorldRead::begin();
+        return Some(ee_sim::world::view::ClassView::count(&t) as u32 as i32);
     }
-    Some(0)
+    crate::screens::editor_sorted::seetx(op, i).or_else(|| crate::screens::editor_more_direct::seetx(op, p, i, f))
 }
 
-/// The effect (`condition` false) or condition screen's ops left to the host (`EE_SCREENS_SEET_OP_*`).
-pub(crate) fn seet(condition: bool, op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [f32; 4]) -> i32 {
+/// Remaining shared effect and condition operations.
+pub(crate) fn seet(op: u32, p: [usize; 3], i: &mut [i32; 4]) -> i32 {
     // SAFETY: (every arm) the op's contract: p2 a buffer of i1 bytes where named
     unsafe {
         match op {
@@ -379,10 +350,6 @@ pub(crate) fn seet(condition: bool, op: u32, p: [usize; 3], i: &mut [i32; 4], f:
             EE_SCREENS_SEET_OP_NAME_BOX => {
                 write(p[2], i[1], &crate::screens::editor_form_ffi::editor_snapshot().trigger_draft.name)
             }
-            EE_SCREENS_SEET_OP_EVENT_RELEASE => {
-                Ffi.event_dereference(p[1]);
-                0
-            }
             EE_SCREENS_SEET_OP_PLAYER_COUNT => {
                 let players = tab(EE_SCREENS_SE_EDITOR_TAB_PLAYERS);
                 calls::sepl_call(players, crate::screens::editor_players_ffi::EE_SCREENS_SEPL_PLAYER_COUNT) as i32
@@ -398,7 +365,7 @@ pub(crate) fn seet(condition: bool, op: u32, p: [usize; 3], i: &mut [i32; 4], f:
                 direct::control_call(c, EeUiControlCall::SetDisplayMode, i[3] as u32 as isize, 0);
                 0
             }
-            _ => crate::screens::editor_more_direct::seet(condition, op, p, i, f).unwrap_or(0),
+            _ => crate::screens::editor_more_direct::seet(op, i).unwrap_or(0),
         }
     }
 }

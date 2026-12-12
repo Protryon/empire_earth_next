@@ -8,16 +8,13 @@ use crate::screens::editor_effects::*;
 use crate::screens::editor_effects_more::AiTypes;
 use crate::screens::editor_players::SeplHost;
 
-/// A recording host: the controls' rectangles, selections, checks, sliders and effect texts as maps; strings are
+/// A recording host: the controls' selections, checks, sliders and effect texts as maps; strings are
 /// "S<id>", a formatted number "F<id>:<n>".
 #[derive(Default)]
 struct Mock {
     model: crate::screens::editor_form::SharedEditorModel,
     log: Vec<(u32, [i32; 4], Vec<u8>)>,
-    rects: HashMap<(i32, i32), [f32; 4]>,
     effect_texts: HashMap<i32, Vec<u8>>,
-    events: HashMap<(i32, i32, i32), usize>,
-    next_event: usize,
     objects: Vec<u32>,
     behaviors: Vec<[i32; 8]>,
 }
@@ -34,42 +31,8 @@ fn bytes(p: usize, n: i32) -> Vec<u8> {
 
 impl SeplHost for Mock {
     fn op(&mut self, op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [f32; 4]) -> i32 {
-        let key = (i[0], i[1]);
         let mut text = Vec::new();
         let r = match op {
-            EE_SCREENS_SEET_OP_RECT => {
-                *f = *self.rects.get(&key).unwrap_or(&[0.0, 0.0, 100.0, 20.0]);
-                0
-            }
-            EE_SCREENS_SEET_OP_SET_RECT => {
-                self.rects.insert(key, *f);
-                text = format!("{:?}", f).into_bytes();
-                0
-            }
-            EE_SCREENS_SEET_OP_LOCATION => {
-                let r = self.rects.entry(key).or_insert([0.0, 0.0, 100.0, 20.0]);
-                let (w, h) = (r[2] - r[0], r[3] - r[1]);
-                *r = [f[0], f[1], f[0] + w, f[1] + h];
-                text = format!("{:?}", &f[..2]).into_bytes();
-                0
-            }
-            EE_SCREENS_SEET_OP_TEXT => {
-                text = bytes(p[2], i[2]);
-                0
-            }
-            EE_SCREENS_SEET_OP_EVENT_NEW => {
-                self.next_event += 1;
-                unsafe { *(p[2] as *mut usize) = self.next_event };
-                0
-            }
-            EE_SCREENS_SEET_OP_EVENT_SET => {
-                self.events.insert((i[0], i[1], i[2]), p[1]);
-                0
-            }
-            EE_SCREENS_SEET_OP_EVENT_NULL => {
-                self.events.remove(&(i[0], i[1], i[2]));
-                0
-            }
             EE_SCREENS_SEET_OP_STRING => write(p[2], i[1], format!("S{}", i[2]).as_bytes()),
             EE_SCREENS_SEET_OP_FORMAT_NUMBER => write(p[2], i[1], format!("F{}:{}", i[2], i[3]).as_bytes()),
             EE_SCREENS_SEET_OP_FORMAT_FLOAT => write(p[2], i[1], format!("{}", f[0]).as_bytes()),
@@ -116,7 +79,7 @@ impl SeplHost for Mock {
 }
 
 fn run<R>(m: &mut Mock, e: &mut EeScenarioEffectFields, f: impl FnOnce(&mut Fx<Mock>) -> R) -> R {
-    let mut c = Fx { model: m.model.clone(), h: m, controls: 1, effect: 2, fields: e as *mut _ };
+    let mut c = Fx { model: m.model.clone(), h: m, effect: 2, fields: e as *mut _ };
     f(&mut c)
 }
 
@@ -204,15 +167,15 @@ fn attribute_ranges_hide_an_empty_range_and_scale_the_float() {
     m.behaviors = vec![[1, 0, 10, 5, 5, 0, 50, 0]];
     let ai = AiTypes::default();
     *ai.attributes.borrow_mut() = vec![0];
+    for field in &mut m.model.lock().trigger_draft.effect_captions {
+        field.visible = true;
+    }
     run(&mut m, &mut e, |c| ai.show_ranges(c, 0));
-    let texts: Vec<_> =
-        m.log.iter().filter(|x| x.0 == EE_SCREENS_SEET_OP_TEXT).map(|x| (x.1[1], x.2.clone())).collect();
-    assert_eq!(texts[0], (5, b"0:10".to_vec()));
-    assert_eq!(texts[1], (11, b"0:50".to_vec()));
-    // the second slider's range is empty: its four controls hidden
-    let hidden: Vec<_> =
-        ops(&m, EE_SCREENS_SEET_OP_DISPLAY).iter().filter(|i| i[2] == 0).map(|i| (i[0], i[1])).collect();
-    assert_eq!(hidden, vec![(LABEL as i32, 7), (LABEL as i32, 9), (LABEL as i32, 8)]);
+    let captions = m.model.lock().trigger_draft.effect_captions.clone();
+    assert_eq!(&*captions[5].text, b"0:10");
+    assert_eq!(&*captions[11].text, b"0:50");
+    let hidden: Vec<_> = captions.iter().enumerate().filter_map(|(index, c)| (!c.visible).then_some(index)).collect();
+    assert_eq!(hidden, [7, 8, 9]);
     assert!(!m.model.lock().trigger_draft.effect_sliders[1].visible);
     // a scale of 0 reads as 1
     assert_eq!(m.model.lock().trigger_draft.effect_sliders[2].role, SliderRole::Attribute { label: 12, scale: 1 });
@@ -386,4 +349,26 @@ fn military_group_round_trips_object_ids_through_the_effect_host() {
     m.model.lock().trigger_draft.military = Default::default();
     run(&mut m, &mut e, |c| types.call(c, 6, EE_SCREENS_SEET_LOAD));
     assert_eq!(m.model.lock().trigger_draft.military.lines(1), ["Target 3"]);
+}
+
+#[test]
+fn effect_caption_moves_and_keeps_alignment_and_value_when_hidden() {
+    let (mut m, mut e) = (Mock::default(), EeScenarioEffectFields::default());
+    run(&mut m, &mut e, |c| {
+        label(c, 3, 20549, 100., 50., 150., 20.);
+        c.align(3, AL_RIGHT);
+        c.locate(Caption, 3, 220., 601.);
+        assert_eq!(c.rect(Caption, 3), [220., 601., 370., 621.]);
+        {
+            let draft = &c.model.lock().trigger_draft;
+            let field = &draft.effect_captions[3];
+            assert_eq!(&*field.text, b"S20549");
+            assert!(field.visible);
+            assert_eq!(field.alignment, Some(AL_RIGHT));
+        }
+        c.number(3, -423);
+        c.hide(Caption, 3);
+        assert_eq!(c.text_int(3), -423);
+        assert!(!c.model.lock().trigger_draft.effect_captions[3].visible);
+    });
 }

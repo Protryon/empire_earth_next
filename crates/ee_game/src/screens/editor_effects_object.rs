@@ -57,10 +57,10 @@ impl ObjectTypes {
                 self.sub(c, cur(), EE_SCREENS_SEET_STORE);
             }
             EE_SCREENS_SEET_HIDE => {
-                c.hide(LABEL, 0);
-                c.hide(LABEL, 1);
+                c.hide(Caption, 0);
+                c.hide(Caption, 1);
                 c.hide_choice(0);
-                c.hide(LABEL, 2);
+                c.hide(Caption, 2);
                 c.hide_target(1);
                 self.sub(c, cur(), EE_SCREENS_SEET_HIDE);
             }
@@ -139,10 +139,10 @@ impl ObjectTypes {
 
 /// "to" centred left of a column (`mLabels[k]` at (425, 641), 25 wide).
 fn to_label<H: SeplHost + ?Sized>(c: &mut Fx<H>, k: u32) {
-    c.set_rect(LABEL, k, 425.0, 641.0, 25.0, 20.0);
-    c.text_id(LABEL, k, IDS_TO);
-    c.align(LABEL, k, AL_CENTER);
-    c.show(LABEL, k);
+    c.set_rect(Caption, k, 425.0, 641.0, 25.0, 20.0);
+    c.text_id(k, IDS_TO);
+    c.align(k, AL_CENTER);
+    c.show(Caption, k);
 }
 
 /// `EESETSETObjectToObject` (the target object `mScenarioComboBoxes[2]`, the actions `mEffectComboBoxes[1]`) and
@@ -166,10 +166,10 @@ fn task<H: SeplHost + ?Sized>(c: &mut Fx<H>, actions: &RefCell<Vec<i32>>, area: 
             }
         }
         EE_SCREENS_SEET_HIDE => {
-            c.hide(LABEL, 5);
-            c.align(LABEL, 5, AL_LEFT);
-            c.hide(LABEL, 3);
-            c.hide(LABEL, 4);
+            c.hide(Caption, 5);
+            c.align(5, AL_LEFT);
+            c.hide(Caption, 3);
+            c.hide(Caption, 4);
             c.hide_target(scen);
             c.hide_choice(combo + 4);
         }
@@ -189,10 +189,10 @@ fn task<H: SeplHost + ?Sized>(c: &mut Fx<H>, actions: &RefCell<Vec<i32>>, area: 
         }
         EE_SCREENS_SEET_SHOW => {
             to_label(c, 5);
-            let x = c.right(LABEL, 5) + 5.0;
+            let x = c.right(Caption, 5) + 5.0;
             let title = if area { IDS_AREA } else { IDS_TRIGGER_SCREEN_TAB_OBJECT };
             label(c, 3, title, x, 616.0, 200.0, 20.0);
-            let y = c.bottom(LABEL, 3) + 5.0;
+            let y = c.bottom(Caption, 3) + 5.0;
             c.show_target(
                 scen,
                 [x, y],
@@ -201,7 +201,7 @@ fn task<H: SeplHost + ?Sized>(c: &mut Fx<H>, actions: &RefCell<Vec<i32>>, area: 
             );
             let y = c.target_rect(scen)[3] + 10.0;
             label(c, 4, IDS_ACTION, x, y, 200.0, 20.0);
-            let y = c.bottom(LABEL, 4) + 5.0;
+            let y = c.bottom(Caption, 4) + 5.0;
             let mut lines = Vec::new();
             actions.borrow_mut().clear();
             for id in IDS_NORMAL..=IDS_TRIGGER_GARRISON {
@@ -227,8 +227,8 @@ fn stance<H: SeplHost + ?Sized>(c: &mut Fx<H>, slot: u32) {
             }
         }
         EE_SCREENS_SEET_HIDE => {
-            c.hide(LABEL, 3);
-            c.hide(LABEL, 4);
+            c.hide(Caption, 3);
+            c.hide(Caption, 4);
             c.hide_choice(5);
         }
         EE_SCREENS_SEET_LOAD => {
@@ -237,9 +237,9 @@ fn stance<H: SeplHost + ?Sized>(c: &mut Fx<H>, slot: u32) {
         }
         EE_SCREENS_SEET_SHOW => {
             to_label(c, 3);
-            let x = c.right(LABEL, 3) + 5.0;
+            let x = c.right(Caption, 3) + 5.0;
             label(c, 4, IDS_TRIGGER_EDITOR_STANCE, x, 641.0, 200.0, 20.0);
-            let y = c.bottom(LABEL, 4) + 5.0;
+            let y = c.bottom(Caption, 4) + 5.0;
             c.show_choice_ids(5, [x, y], 200, IDS_TRIGGER_UNIT_BEHAVIOR_FIRST..=IDS_AGGRESSIVE);
         }
         _ => {}
@@ -267,7 +267,7 @@ fn attribute<H: SeplHost + ?Sized>(c: &mut Fx<H>, class: bool, slot: u32) {
         EE_SCREENS_SEET_HIDE => {
             c.hide_choice(5);
             c.hide_choice(4);
-            c.hide(LABEL, 3);
+            c.hide(Caption, 3);
             c.hide_check(0);
             c.hide_amount();
         }
@@ -317,9 +317,9 @@ fn owner<H: SeplHost + ?Sized>(c: &mut Fx<H>, slot: u32) {
             c.e().mNewOwner = p as u32;
         }
         EE_SCREENS_SEET_HIDE => {
-            c.hide(LABEL, 3);
-            c.align(LABEL, 3, AL_LEFT);
-            c.hide(LABEL, 4);
+            c.hide(Caption, 3);
+            c.align(3, AL_LEFT);
+            c.hide(Caption, 4);
             c.display_player(0, false);
         }
         EE_SCREENS_SEET_LOAD => {
@@ -328,9 +328,9 @@ fn owner<H: SeplHost + ?Sized>(c: &mut Fx<H>, slot: u32) {
         }
         EE_SCREENS_SEET_SHOW => {
             to_label(c, 3);
-            let x = c.right(LABEL, 3) + 5.0;
+            let x = c.right(Caption, 3) + 5.0;
             label(c, 4, IDS_TRIGGER_EDITOR_OWNER, x, 641.0, 175.0, 20.0);
-            let y = c.bottom(LABEL, 4) + 5.0;
+            let y = c.bottom(Caption, 4) + 5.0;
             c.locate_player(0, x, y);
             c.player_flags(0, 0xe7);
             c.display_player(0, true);
@@ -348,7 +348,7 @@ fn class_name<H: SeplHost + ?Sized>(c: &mut Fx<H>, slot: u32) {
         }
         EE_SCREENS_SEET_HIDE => {
             c.hide_text(EffectText::Line);
-            c.hide(LABEL, 3);
+            c.hide(Caption, 3);
         }
         EE_SCREENS_SEET_LOAD => {
             let name = c.effect_text(EE_SCREENS_SEET_S_NEW_NAME);
@@ -373,8 +373,8 @@ fn face_object<H: SeplHost + ?Sized>(c: &mut Fx<H>, slot: u32) {
             c.e().mUsesPercent = snap;
         }
         EE_SCREENS_SEET_HIDE => {
-            c.hide(LABEL, 3);
-            c.hide(LABEL, 4);
+            c.hide(Caption, 3);
+            c.hide(Caption, 4);
             c.hide_check(0);
             c.hide_amount();
         }

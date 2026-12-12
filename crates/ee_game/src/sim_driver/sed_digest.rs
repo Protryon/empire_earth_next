@@ -654,20 +654,15 @@ pub fn area_digest(out: &mut Vec<String>) {
     }
 }
 
-/// One control: its display mode.
-fn control_text(name: &str, index: usize, control: usize) -> String {
-    format!("  {name}{index} mode={}", x::display_mode(control))
-}
 
 /// The condition's or effect's controls (display modes, labels, combos, sliders).
 pub fn controls_digest(condition: bool, out: &mut Vec<String>) {
-    let labels = if condition { Vec::new() } else { x::effect_controls().labels.to_vec() };
     out.push(if condition { "  condition controls" } else { "  effect controls" }.into());
-    for (i, &l) in labels.iter().enumerate() {
-        let first = if h(O::LabelLineCount, l, &[]) > 0 { ht(O::LabelText, l, 0) } else { String::new() };
-        out.push(format!("{} '{first}'", control_text("label", i, l)));
-    }
     if !condition {
+        for (i, caption) in x::editor_snapshot().trigger_draft.effect_captions.iter().enumerate() {
+            let first = String::from_utf8_lossy(&caption.text);
+            out.push(format!("  label{i} mode={} '{first}'", u8::from(caption.visible)));
+        }
         for (i, slider) in x::editor_snapshot().trigger_draft.effect_sliders.iter().enumerate() {
             out.push(format!("  slider{i} mode={} value={}", u8::from(slider.visible), slider.track.value));
         }

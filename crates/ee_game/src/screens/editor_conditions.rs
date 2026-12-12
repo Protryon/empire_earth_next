@@ -386,13 +386,9 @@ mod tests {
     }
 
     impl SeplHost for Rec {
-        fn op(&mut self, op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [f32; 4]) -> i32 {
+        fn op(&mut self, op: u32, p: [usize; 3], i: &mut [i32; 4], _f: &mut [f32; 4]) -> i32 {
             self.ops.push((op, *i));
             match op {
-                EE_SCREENS_SEET_OP_RECT => {
-                    *f = [10.0, 20.0, 110.0, 40.0];
-                    0
-                }
                 EE_SCREENS_SEET_OP_TECHS => 3,
                 EE_SCREENS_SEET_OP_TECH => 100 + i[2],
                 EE_SCREENS_SEET_OP_STRING | EE_SCREENS_SEET_OP_TECH_NAME | EE_SCREENS_SEET_OP_EFFECT_TEXT => {
@@ -422,7 +418,7 @@ mod tests {
 
     fn run(ty: u32, slot: u32, fields: &mut EeScenarioConditionFields, types: &ConditionTypes) -> Rec {
         let mut h = Rec::default();
-        let mut c = Cx { model: types.model.clone(), h: &mut h, controls: 1, effect: 2, fields };
+        let mut c = Cx { model: types.model.clone(), h: &mut h, effect: 2, fields };
         types.call(&mut c, ty, slot);
         h
     }

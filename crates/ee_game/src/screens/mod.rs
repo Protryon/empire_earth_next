@@ -189,7 +189,6 @@ pub(crate) mod editor_area_ffi;
 pub mod editor_brush;
 mod editor_calls;
 pub mod editor_conditions;
-pub mod editor_controls;
 #[cfg(test)]
 mod editor_cpp_consts_tests;
 pub(crate) mod form_managers;

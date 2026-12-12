@@ -316,6 +316,7 @@ pub(crate) mod sliders;
 #[derive(Default, Clone, Debug, PartialEq, Eq)]
 pub struct TriggerDraft {
     pub(crate) military: military::MilitaryGroup,
+    pub effect_captions: [EffectCaption; 13],
     pub effect_radios: [EffectRadio; 6],
     pub effect_checks: [EffectCheck; 2],
     pub effect_amount: EffectAmount,
@@ -348,6 +349,22 @@ pub enum RadioAction {
     Place,
     Scenario,
     Camera,
+}
+
+/// Actions reuse the same captions. Hiding a caption keeps its text and alignment
+/// because Store can still read the value after the action leaves the screen.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct EffectCaption {
+    pub rect: [i32; 4],
+    pub visible: bool,
+    pub alignment: Option<i32>,
+    pub text: std::sync::Arc<[u8]>,
+}
+
+impl Default for EffectCaption {
+    fn default() -> Self {
+        Self { rect: [0, 0, 149, 19], visible: false, alignment: None, text: Default::default() }
+    }
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]

@@ -18,7 +18,6 @@ struct Seen {
 /// The statements whose p2 is an out word (a found or made object): answered with `0x1000 + op`, unless the table
 /// says 0 (none found).
 const FINDS: &[u32] = &[
-    EE_SCREENS_TRGX_R_SLOT,
     EE_SCREENS_SEETX_OBJECT,
     EE_SCREENS_SEETX_TRIGGER,
     EE_SCREENS_SEETX_CALAMITY,
@@ -158,22 +157,12 @@ fn target_names_follow_the_requested_scenario_list_and_return_its_size() {
 
 #[test]
 fn an_op_the_cpp_answers_is_not_composed() {
-    let (r, fake) = with(&[], |x| seet(x, false, EE_SCREENS_SEET_OP_SET_RECT, [1, 0, 0], &mut [0; 4], &mut [0.0; 4]));
+    let (r, fake) =
+        with(&[], |x| seet(x, false, EE_SCREENS_SEET_OP_GRAPHIC_COUNT, [1, 0, 0], &mut [0; 4], &mut [0.0; 4]));
     assert_eq!(r, None);
     assert!(fake.seen.is_empty());
     let (r, _) = with(&[], |x| seet(x, true, EE_SCREENS_SEET_OP_SET_OBJECTS, [1, 0, 0], &mut [0; 4], &mut [0.0; 4]));
     assert_eq!(r, None, "the condition host has no objects");
-}
-
-#[test]
-fn align_sets_the_label_then_notes_it() {
-    let (r, fake) =
-        with(&[], |x| seet(x, false, EE_SCREENS_SEET_OP_ALIGN, [9, 0, 0], &mut [0, 3, 2, 0], &mut [0.0; 4]));
-    assert_eq!(r, Some(0));
-    assert_eq!(fake.ops(), [EE_SCREENS_TRGX_R_SLOT, EE_SCREENS_SEETX_ALIGN, EE_SCREENS_SEETX_ALIGN_NOTE]);
-    assert_eq!(fake.seen[0].i, [0, EE_SCREENS_SEET_A_LABEL as i32, 3, 0]);
-    assert_eq!(fake.seen[1].p0, handle(EE_SCREENS_TRGX_R_SLOT));
-    assert_eq!(fake.seen[2].i[0], 2);
 }
 
 #[test]

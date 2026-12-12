@@ -111,11 +111,6 @@ pub(crate) fn label_set_text(control: Cpp, text: &[u8]) {
     direct::label_call(control, EeUiLabelCall::SetText, t.as_ptr() as isize, 1);
 }
 
-/// `UITextLabel::SetText(long)`: the value as `PlatIToA` writes it in base 10.
-pub(crate) fn label_set_long(control: Cpp, value: i32) {
-    label_set_text(control, value.to_string().as_bytes());
-}
-
 /// The form's manager (`GetManager()`).
 fn manager(form: Cpp) -> Cpp {
     direct::manager_of(form)

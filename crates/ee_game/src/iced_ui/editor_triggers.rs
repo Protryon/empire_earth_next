@@ -87,7 +87,7 @@ pub const CTL_TRIGGER_COND_NEXT: u32 = 0x9dd;
 pub const CTL_TRIGGER_EFF_PREV: u32 = 0x9de;
 pub const CTL_TRIGGER_EFF_NEXT: u32 = 0x9df;
 
-// Condition & Effect type combo boxes and parameter controls (`editor_subscreens.rs`, `editor_controls.rs`, groups 12 & 13)
+// Condition & Effect type combo boxes and parameter controls (`editor_subscreens.rs`, groups 12 & 13)
 pub const CTL_CONDITION_TYPE_COMBO: u32 = 0x8fd;
 pub const CTL_CONDITION_NUM_EDIT: u32 = 0x910;
 pub const CTL_CONDITION_NUM_EDIT_1: u32 = 0x911;
@@ -515,6 +515,7 @@ impl EntryToolbarOp {
 pub enum DetailControlKind {
     Label,
     RedLabel,
+    RightLabel,
     Edit,
     Combo,
     Check,
@@ -575,9 +576,6 @@ pub trait EditorTriggersHost {
     }
     fn area_state(&mut self) -> TriggerArea {
         TriggerArea::default()
-    }
-    fn detail_controls(&mut self, _sub: TriggerSubScreen) -> Vec<DetailControl> {
-        Vec::new()
     }
     fn active_sub_index(&mut self) -> Option<usize> {
         None
@@ -741,7 +739,7 @@ impl Snapshot {
         let entry_name = String::from_utf8_lossy(&draft.name).into_owned();
         let entry_description = String::from_utf8_lossy(&draft.description).into_owned();
         let rows = host.trigger_rows();
-        let mut detail_controls = host.detail_controls(active_sub);
+        let mut detail_controls = Vec::new();
         if active_sub == TriggerSubScreen::Triggers && has_sel {
             if let Some(statement) = host.trigger_statement() {
                 append_statement(host, &statement, &mut detail_controls);
@@ -976,6 +974,25 @@ impl Snapshot {
             });
         }
         if active_sub == TriggerSubScreen::Effects && has_sel {
+            for (index, caption) in draft.effect_captions.iter().enumerate() {
+                if caption.visible {
+                    detail_controls.push(DetailControl {
+                        id: 0x96a + index as u32,
+                        kind: if caption.alignment == Some(crate::screens::editor_effects::AL_RIGHT) {
+                            DetailControlKind::RightLabel
+                        } else {
+                            DetailControlKind::Label
+                        },
+                        rect: caption.rect.map(|v| v as f32),
+                        text: String::from_utf8_lossy(&caption.text).into_owned(),
+                        centered: caption.alignment == Some(crate::screens::editor_effects::AL_CENTER),
+                        checked: false,
+                        selected: None,
+                        lines: Vec::new(),
+                        thumb: None,
+                    });
+                }
+            }
             if draft.military.visible {
                 use crate::screens::editor_tscreen::military::{FIRST, RECTS};
                 for (index, rect) in RECTS.into_iter().enumerate() {
@@ -3338,7 +3355,7 @@ impl EditorTriggersScreen {
             let rect = Rectangle { x: x * sx, y: y * sy, width: w * sx, height: h * sy };
 
             let el: Element<'a, Message, R> = match dc.kind {
-                DetailControlKind::Label | DetailControlKind::RedLabel => {
+                DetailControlKind::Label | DetailControlKind::RedLabel | DetailControlKind::RightLabel => {
                     let color = if dc.kind == DetailControlKind::RedLabel { red } else { gold };
                     let mut c = container(text(dc.text.as_str()).font(font).size(text_sz).color(color))
                         .width(Length::Fill)
@@ -3352,6 +3369,9 @@ impl EditorTriggersScreen {
                     if dc.centered {
                         c = c.align_x(alignment::Horizontal::Center);
                     } else {
+                        if dc.kind == DetailControlKind::RightLabel {
+                            c = c.align_x(alignment::Horizontal::Right);
+                        }
                         c = c.padding([0.0, 3.0 * sx]);
                     }
                     c.into()

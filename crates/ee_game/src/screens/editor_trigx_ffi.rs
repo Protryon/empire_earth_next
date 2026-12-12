@@ -420,10 +420,6 @@ fn statement(op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [f32; 4]) -> i32 
                 Some(t) => out(p, i, t),
                 None => -1,
             },
-            EE_SCREENS_TRGX_R_SLOT => {
-                let s = crate::screens::editor_direct::slot(p[0], i[0] != 0, i[1] as u32, i[2] as u32);
-                found(p, if s.is_null() { 0 } else { *s })
-            }
             EE_SCREENS_TRGX_R_SETS_SUB_SELECT => {
                 let tab = p[0] as *const crate::screens::editor_tscreen_ffi::EeScreensSeTriggerTab;
                 crate::screens::editor_tscreen_ffi::ee_screens_sets_sub_select(tab, i[0] as u32, i[1]);
@@ -471,11 +467,6 @@ fn live() -> impl FnMut(u32, [usize; 3], &mut [i32; 4], &mut [f32; 4]) -> i32 {
 
 /// The effect (`condition` false) or condition screen's generic host.
 pub(crate) fn seet(condition: bool, op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [f32; 4]) -> Option<i32> {
-    if op == crate::screens::editor_effects::EE_SCREENS_SEET_OP_EVENT_RELEASE {
-        // the event's release (UReferenceCounter's: Rust's)
-        crate::screens::obj_direct::ref_release(p[1]);
-        return Some(0);
-    }
     trgx::seet(&mut live(), condition, op, p, i, f)
 }
 
@@ -541,6 +532,6 @@ mod record_tests {
         );
         ee_sim::scenario::store::remove_cond_entry(w);
         ee_sim::scenario::store::remove_eff_entry(e);
-        assert_eq!(record(EE_SCREENS_SEETX_ALIGN, [c, 0, 0]), None);
+        assert_eq!(record(u32::MAX, [c, 0, 0]), None);
     }
 }

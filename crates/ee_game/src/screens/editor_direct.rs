@@ -1,85 +1,17 @@
-//! Operations shared by the editor's condition and effect pages. Only effects own a native
-//! control table. The condition page still uses the common host to access scenario data
-//! and localized text.
+//! Shared scenario data and localized text for the editor’s condition and effect pages.
 
 // (the casts of the C `unsigned long`s are no-ops on Windows and conversions on LP64)
 #![allow(clippy::unnecessary_cast)]
 #![cfg_attr(test, allow(dead_code))]
 
+#[cfg(not(test))]
 use core::ffi::c_void;
 
-use ee_ui::controlobj::EeUiControlCall;
 use ee_ui::direct::{self, Cpp};
 use ee_ui::obj::EeUiOp;
 
-use crate::screens::editor_controls::EE_SCREENS_SEET_OP_SLOT;
 use crate::screens::editor_effects::*;
-use crate::screens::hud_direct::{atoi, label_set_long, label_set_text, label_text, resource_string};
-
-/// Member array, first slot, length.
-type Member = (u32, usize, usize);
-
-/// Effect fields still backed by editor controls.
-const EFFECT: [Member; 1] = [(EE_SCREENS_SEET_A_LABEL, 0, 13)];
-
-/// The slot number of the member `a`, `k` (`None`: the record has no such member, or the index is past its array).
-pub fn slot_index(condition: bool, a: u32, k: u32) -> Option<usize> {
-    if condition {
-        return None;
-    }
-    let table = &EFFECT;
-    let &(_, first, len) = table.iter().find(|m| m.0 == a)?;
-    ((k as usize) < len).then_some(first + k as usize)
-}
-
-/// The address of the member `a`, `k` of the record `controls` (NULL: none).
-///
-/// # Safety
-/// `controls` is NULL or a record from [`controls_new`] of the same kind.
-pub unsafe fn slot(controls: usize, condition: bool, a: u32, k: u32) -> *mut usize {
-    match slot_index(condition, a, k) {
-        // SAFETY: the record holds the slot (the contract; `slot_index` bounds it)
-        Some(n) if controls != 0 => unsafe { (controls as *mut usize).add(n) },
-        _ => core::ptr::null_mut(),
-    }
-}
-
-/// A new effect control record. The condition screen no longer owns native controls.
-pub fn controls_new(condition: bool) -> usize {
-    if condition {
-        return 0;
-    }
-    let n = EE_SCREENS_SEET_EFFECT_SLOTS;
-    Box::into_raw(vec![0usize; n].into_boxed_slice()) as *mut usize as usize
-}
-
-/// Frees a record of [`controls_new`] (its controls were deleted before).
-///
-/// # Safety
-/// `controls` is 0 or a record of [`controls_new`] of the same kind, not used again.
-pub unsafe fn controls_free(controls: usize, condition: bool) {
-    if condition || controls == 0 {
-        return;
-    }
-    let n = EE_SCREENS_SEET_EFFECT_SLOTS;
-    // SAFETY: the contract: the boxed slice `controls_new` leaked
-    drop(unsafe { Box::from_raw(core::ptr::slice_from_raw_parts_mut(controls as *mut usize, n)) });
-}
-
-/// The member `a`, `k` of a record (`EESETSEffect.cpp`'s remaining cases' accessor; NULL: no such member).
-///
-/// # Safety
-/// `controls` is NULL or a live record of the kind `condition` names.
-pub unsafe fn ee_screens_seet_slot(controls: *mut c_void, condition: bool, a: u32, k: u32) -> *mut c_void {
-    // SAFETY: the contract
-    let s = unsafe { slot(controls as usize, condition, a, k) };
-    if s.is_null() {
-        core::ptr::null_mut()
-    } else {
-        // SAFETY: a slot of the live record
-        unsafe { *s as *mut c_void }
-    }
-}
+use crate::screens::hud_direct::{label_set_text, resource_string};
 
 /// `SeetWrite`: the text into the buffer `out` (capacity `cap`, not terminated) -> its whole length.
 ///
@@ -94,65 +26,17 @@ unsafe fn write(out: usize, cap: i32, text: &[u8]) -> i32 {
     text.len() as i32
 }
 
-/// `SeetBytes`: the `n` bytes at `p` as the C++'s `UWideString(std::string(p, n).c_str())` passed them on.
-///
-/// # Safety
-/// `p` holds `n` bytes (or `n` is not positive).
-unsafe fn bytes(p: usize, n: i32) -> Vec<u8> {
-    if n <= 0 || p == 0 {
-        return Vec::new();
-    }
-    // SAFETY: the contract
-    unsafe { core::slice::from_raw_parts(p as *const u8, n as usize) }.to_vec()
-}
-
 /// The language string `id` (`gResource->GetString` into an empty string: empty when there is none).
 fn string(id: i32) -> Vec<u8> {
     resource_string(id as u32 as i64).unwrap_or_default().to_vec()
 }
 
-/// The toolkit ops of the generic host answered in Rust: `p` and `i`, `f` as the host takes them (p0 the controls,
-/// p1 the entry or a handle, p2 a buffer or an out word; i0 the array, i1 the index, i2 and i3 the arguments).
-/// The condition host passes no control record.
+/// Read scenario data and localized strings shared by both trigger screens.
 ///
 /// # Safety
-/// `p` are the host's arguments for `op` (a live record of the kind, the buffers the op names).
-pub unsafe fn seet(condition: bool, op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [f32; 4]) -> Option<i32> {
-    let (a, k) = (i[0] as u32, i[1] as u32);
-    // SAFETY: the contract (a live record of the kind)
-    let at = || unsafe {
-        let s = slot(p[0], condition, a, k);
-        if s.is_null() {
-            core::ptr::null_mut()
-        } else {
-            *s as Cpp
-        }
-    };
+/// For string requests p2 points to a writable buffer of the indicated length.
+pub unsafe fn seet(condition: bool, op: u32, p: [usize; 3], i: &mut [i32; 4], _f: &mut [f32; 4]) -> Option<i32> {
     Some(match op {
-        EE_SCREENS_SEET_OP_CONTROLS_NEW => {
-            // SAFETY: p2 is the out word
-            unsafe { *(p[2] as *mut usize) = controls_new(condition) };
-            0
-        }
-        EE_SCREENS_SEET_OP_CONTROLS_FREE => {
-            // SAFETY: the record, freed once
-            unsafe { controls_free(p[0], condition) };
-            0
-        }
-        EE_SCREENS_SEET_OP_SLOT => {
-            // SAFETY: the record's slot; p2 the control (set) or the out word (get)
-            unsafe {
-                let s = slot(p[0], condition, a, k);
-                if i[2] != 0 {
-                    if !s.is_null() {
-                        *s = p[2];
-                    }
-                } else {
-                    *(p[2] as *mut usize) = if s.is_null() { 0 } else { *s };
-                }
-            }
-            0
-        }
         // class i2's name string (`gUnitClassTable[i2]`'s record)
         EE_SCREENS_SEET_OP_UNIT_NAME => {
             let c = crate::gamecpp::records::uc_at(i[2] as usize);
@@ -166,46 +50,6 @@ pub unsafe fn seet(condition: bool, op: u32, p: [usize; 3], i: &mut [i32; 4], f:
         EE_SCREENS_SEET_OP_OBJECT if !condition => ee_sim::ids::ScenarioElementId::from_raw(p[1] as u64)
             .and_then(|id| ee_sim::scenario::store::with_effect(id, |e| e.mObjects.items[i[2] as usize] as i32))
             .unwrap_or(0),
-        EE_SCREENS_SEET_OP_DISPLAY => {
-            direct::control_virtual(at(), EeUiOp::SetDisplayMode, i[2] as u32 as isize, 0, &mut [0.0; 4]);
-            0
-        }
-        EE_SCREENS_SEET_OP_RECT => {
-            let r = direct::with_fields(at(), |r| {
-                [r.mRectangle.left, r.mRectangle.top, r.mRectangle.right, r.mRectangle.bottom]
-            })
-            .unwrap_or([0.0; 4]);
-            *f = r;
-            0
-        }
-        EE_SCREENS_SEET_OP_LOCATION => {
-            let mut g = [f[0], f[1], 0.0, 0.0];
-            direct::control_virtual(at(), EeUiOp::VirtSetLocation, 0, 0, &mut g);
-            0
-        }
-        EE_SCREENS_SEET_OP_TEXT_STRING | EE_SCREENS_SEET_OP_TEXT => {
-            let text = if op == EE_SCREENS_SEET_OP_TEXT_STRING {
-                string(i[2])
-            } else {
-                // SAFETY: p2 holds i2 bytes
-                unsafe { bytes(p[2], i[2]) }
-            };
-            label_set_text(at(), &text);
-            0
-        }
-        EE_SCREENS_SEET_OP_NUMBER => {
-            label_set_long(at(), i[2]);
-            0
-        }
-        EE_SCREENS_SEET_OP_TEXT_INT => atoi(&label_text(at())),
-        EE_SCREENS_SEET_OP_EVENT_NULL => {
-            direct::control_call(at(), EeUiControlCall::SetTrigger, i[2] as u32 as isize, 0);
-            0
-        }
-        EE_SCREENS_SEET_OP_EVENT_SET => {
-            direct::control_call(at(), EeUiControlCall::SetTrigger, i[2] as u32 as isize, p[1] as isize);
-            0
-        }
         EE_SCREENS_SEET_OP_STRING => {
             // SAFETY: p2 holds i1 bytes
             unsafe { write(p[2], i[1], &string(i[2])) }
