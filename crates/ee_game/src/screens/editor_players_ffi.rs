@@ -48,7 +48,13 @@ pub unsafe fn ee_screens_sepl_new(
     index: *mut u32,
 ) -> *mut EeScreensSePlayers {
     let mut next = unsafe { *index };
-    let players = Players::new(&mut Host, form as usize, player_selection as usize, &mut next);
+    let players = Players::new(
+        &mut Host,
+        form as usize,
+        player_selection as usize,
+        &mut next,
+        crate::screens::editor_form_ffi::building_model(form as usize),
+    );
     unsafe { *index = next };
     Box::into_raw(Box::new(EeScreensSePlayers(players)))
 }

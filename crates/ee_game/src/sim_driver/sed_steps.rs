@@ -833,7 +833,20 @@ pub fn step(w: &[String]) -> Step {
         }),
         "controls" => Box::new(|out: &mut Vec<String>| {
             // controls ID...: editor controls' display modes (and a label's first line)
+            let headings = x::editor_snapshot().player_headings;
             for word in &w[1..] {
+                let heading = match word.strip_prefix('%') {
+                    Some(slot) => headings.at(strtoul_0(slot)),
+                    None => headings.by_id(strtoul_0(word)),
+                };
+                if let Some(heading) = heading {
+                    out.push(format!(
+                        "  {word} mode={} '{}'",
+                        u8::from(heading.shown),
+                        d::editor_string(heading.string)
+                    ));
+                    continue;
+                }
                 if let Some(row) = x::terrain_row(word) {
                     use crate::screens::editor_terrain::TerrainRow;
                     let mut line =

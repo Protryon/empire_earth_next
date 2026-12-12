@@ -988,6 +988,7 @@ pub fn form_digest(first: u32, last: u32, group: i32, out: &mut Vec<String>) {
     let mut brush_groups = Vec::new();
     use crate::screens::editor_map::MapRow;
     use crate::screens::editor_terrain::TerrainRow;
+    let mut player_groups = [String::new(), String::new()];
     let mut unit_group = String::new();
     let mut terrain_group = String::new();
     let mut map_group = String::new();
@@ -999,6 +1000,9 @@ pub fn form_digest(first: u32, last: u32, group: i32, out: &mut Vec<String>) {
             continue;
         }
         let enabled = h(O::GroupIsEnabled, gr, &[]) != 0;
+        if matches!(gi, 4 | 5) {
+            player_groups[gi as usize - 4] = format!("{gi}{}", if enabled { "" } else { "d" });
+        }
         if gi as u32 == crate::screens::editor_unit::GROUP {
             unit_group = format!("{gi}{}", if enabled { "" } else { "d" });
         }
@@ -1032,6 +1036,17 @@ pub fn form_digest(first: u32, last: u32, group: i32, out: &mut Vec<String>) {
         let c = h(O::FormControl, form, &[i as i64]) as usize;
         i += 1;
         let i = i - 1;
+        if let Some(heading) = snapshot.player_headings.at(i) {
+            if group < 0 || group == heading.group {
+                let [left, top, right, bottom] = heading.rect;
+                let groups = &player_groups[heading.group as usize - 4];
+                out.push(format!(
+                    "  c{i} UITextLabel id=0x{:x} ix={i} g={groups} r={left},{top},{right},{bottom} m={} bg=0.4,0,0,0 b=0 h=0 fg=0.996078,0.968627,0.12549 tr=1 fh={} '' lines=1 '{}'",
+                    heading.id, u8::from(heading.shown), heading.font_height, editor_string(heading.string)
+                ));
+            }
+            continue;
+        }
         if let Some(row) = unit_control(i, &unit_group, &snapshot) {
             if group < 0 || group as u32 == crate::screens::editor_unit::GROUP {
                 out.push(row);
