@@ -119,9 +119,6 @@ pub const EE_SCREENS_SEX_NEW_SAVE_ACTION: u32 = 7;
 pub const EE_SCREENS_SEX_NEW_TEST_ACTION: u32 = 8;
 /// `gUIManager->DisplayYesNoCancel(gSefxText, 1, NULL, the save and exit answers)`.
 pub const EE_SCREENS_SEX_ASK_EXIT: u32 = 9;
-/// The tri-state check box p0's `GetId()`, `GetCheckState()`.
-pub const EE_SCREENS_SEX_CHECK_ID: u32 = 10;
-pub const EE_SCREENS_SEX_CHECK_STATE: u32 = 11;
 
 // ---- the form events' statements (`ee_screenscpp_seex`; p0 the object, p1 a second)
 /// p0's `Reference()` as an action; `new EESEERust(kSEEChangeViewport)` (an event), its `mEvent`;
@@ -475,6 +472,20 @@ pub(crate) fn statement_action(form: usize, action: crate::screens::editor_trigg
     }
 }
 
+#[cfg(not(test))]
+pub(crate) fn cycle_object_filter(form: usize, filter: crate::screens::editor_object::ObjectFilter) {
+    let tab = tab_of(&mut crate::screens::editor_sefmx::cpp, form, TABSX_TAB_TRIGGERS);
+    if tab != 0 {
+        calls::sets_sub_op(
+            tab,
+            TABSX_SCREEN_OBJECT,
+            crate::screens::editor_object::EE_SCREENS_SEOB_CYCLE_FILTER,
+            filter.id(),
+            0,
+        );
+    }
+}
+
 /// Enter on either object count commits the entry before recalculating its automatic name.
 #[cfg(not(test))]
 pub(crate) fn commit_object_counts(form: usize) {
@@ -501,11 +512,8 @@ pub(crate) fn select_area_mode(form: usize, mode: crate::screens::editor_area::A
     }
 }
 
-/// The editor's event op composed (`form` the editor, `entity` the event's control); `None` for the C++'s.
-///
-/// # Safety
-/// `form` is the live editor form, `entity` the event's control.
-pub fn se(x: &mut Sefmx, y: &mut Sefmx, form: usize, entity: usize, op: u32, a: u32, b: u32) -> Option<u32> {
+/// Compose operations on the live editor form.
+pub fn se(x: &mut Sefmx, y: &mut Sefmx, form: usize, op: u32, a: u32, b: u32) -> Option<u32> {
     use crate::screens::editor_calls::*;
     use crate::screens::editor_form::*;
     use crate::screens::scenario_editor::*;
@@ -567,12 +575,6 @@ pub fn se(x: &mut Sefmx, y: &mut Sefmx, form: usize, entity: usize, op: u32, a: 
             }
             EE_SCREENS_SE_OP_OBJECT_UPDATE_SELECTION => {
                 sub(x, TABSX_SCREEN_OBJECT, crate::screens::editor_object::EE_SCREENS_SEOB_UPDATE_SELECTION, 0, 0);
-                0
-            }
-            EE_SCREENS_SE_OP_OBJECT_CHECK_CHANGED => {
-                let id = on(y, EE_SCREENS_SEX_CHECK_ID, entity, 0) as u32;
-                let state = on(y, EE_SCREENS_SEX_CHECK_STATE, entity, 0) as u32;
-                sub(x, TABSX_SCREEN_OBJECT, crate::screens::editor_object::EE_SCREENS_SEOB_CHECK_CHANGED, id, state);
                 0
             }
             EE_SCREENS_SE_OP_SELECTED_UNIT_COUNT => sefm_selected(form_rust(x, form), -1),
@@ -899,7 +901,6 @@ pub fn seelx(op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [f32; 4]) -> i32 
 /// toolkit's Rust objects; the actions made in C++ and the exit question are the form host's (`EE_SCREENS_SEFMX_SEX`
 /// plus the op).
 pub fn sex(op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [f32; 4]) -> i32 {
-    use ee_ui::buttonobj::EeUiButtonCall;
     use ee_ui::comboobj::EeUiComboCall;
     use ee_ui::direct;
     let by_id = |id: u32| {
@@ -929,10 +930,6 @@ pub fn sex(op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [f32; 4]) -> i32 {
         EE_SCREENS_SEX_PLACE_FIRST => {
             direct::combo_call(by_id(0x999), EeUiComboCall::SetCurrentSelection, 0, 0);
             0
-        }
-        EE_SCREENS_SEX_CHECK_ID => direct::with_fields(p[0] as direct::Cpp, |r| r.mId).unwrap_or(0) as i32,
-        EE_SCREENS_SEX_CHECK_STATE => {
-            direct::button_call(p[0] as direct::Cpp, EeUiButtonCall::TriCheckState, 0, 0).unwrap_or(0) as i32
         }
         _ => cpp(EE_SCREENS_SEFMX_SEX + op, p, i, f),
     }

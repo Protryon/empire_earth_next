@@ -636,11 +636,6 @@ pub unsafe fn sepl_direct(op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [f32
             direct::control_virtual(c, EeUiOp::VirtSetLocation, 0, 0, &mut g);
             0
         }
-        EE_SCREENS_SEPL_OP_TRI_STATE => direct::button_call(c, EeUiButtonCall::TriCheckState, 0, 0).unwrap_or(0) as i32,
-        EE_SCREENS_SEPL_OP_SET_TRI_STATE => {
-            direct::button_call(c, EeUiButtonCall::TriSetCheckState, i[0] as u32 as isize, 0);
-            0
-        }
         EE_SCREENS_SEPL_OP_LIST_CLEAR => {
             direct::list_op(c, EeUiOp::ListDeleteAll, 0, 0, 0);
             0

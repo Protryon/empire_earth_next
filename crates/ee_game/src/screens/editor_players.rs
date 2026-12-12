@@ -33,8 +33,6 @@ pub const EE_SCREENS_SEPL_COLOR: u32 = 12;
 pub const EE_SCREENS_SEPL_DIPLOMACY: u32 = 13;
 /// `UIRadioButton` (extra: checked).
 pub const EE_SCREENS_SEPL_RADIO: u32 = 14;
-/// `UITriStateCheckBox`.
-pub const EE_SCREENS_SEPL_TRISTATE: u32 = 15;
 /// A combo box of the trigger screens (extra: the class, the lines, the border, always dirty): its text box's
 /// opacity, always dirty, the text colour, the selected line's colour, its opacity, in that order.
 pub const EE_SCREENS_SEPL_LIST_COMBO: u32 = 17;
@@ -266,9 +264,6 @@ pub const EE_SCREENS_SEPL_OP_LOAD_THREAD: u32 = 54;
 /// The mini-map redrawn (if any) / recoloured.
 pub const EE_SCREENS_SEPL_OP_MINIMAP_REDRAW: u32 = 55;
 pub const EE_SCREENS_SEPL_OP_MINIMAP_RECOLOR: u32 = 56;
-/// The tri-state check box p0's state -> / set to i0.
-pub const EE_SCREENS_SEPL_OP_TRI_STATE: u32 = 57;
-pub const EE_SCREENS_SEPL_OP_SET_TRI_STATE: u32 = 58;
 /// The list box p0 emptied.
 pub const EE_SCREENS_SEPL_OP_LIST_CLEAR: u32 = 60;
 /// -> the combo box p0's line count.

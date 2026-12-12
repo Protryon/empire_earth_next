@@ -26,7 +26,6 @@ use crate::screens::shells_editor::*;
 use crate::screens::shells_tech::EE_SCREENS_SK_TECH_LIST;
 
 /// The toolkit controls `ee_screenscpp_shell_new` makes beside the shells (whose bases are `EEUIShell::Base`).
-pub const EE_SCREENS_SHELL_TRISTATE: u32 = 16;
 pub const EE_SCREENS_SHELL_COMBO: u32 = 17;
 pub const EE_SCREENS_SHELL_LIST: u32 = 18;
 
@@ -182,9 +181,7 @@ fn set(op: u32, p: [usize; 3], i: &[i32; 4], f: &[f32; 4]) -> Option<i32> {
         }
         EE_SCREENS_SEPX_COLOR_COMBO => sepl_color(direct::combo_ge_text(h) as isize, i[0]),
         EE_SCREENS_SEPX_COLOR_BUTTON => sepl_color(direct::button_call(h, B::Text, 0, 0).unwrap_or(0), i[0]),
-        EE_SCREENS_SEPX_COLOR_CHECK | EE_SCREENS_SEPX_COLOR_RADIO | EE_SCREENS_SEPX_COLOR_TRISTATE => {
-            sepl_color(label_text(label()), i[0])
-        }
+        EE_SCREENS_SEPX_COLOR_CHECK | EE_SCREENS_SEPX_COLOR_RADIO => sepl_color(label_text(label()), i[0]),
         EE_SCREENS_SEPX_COMBO_TEXT_BG => bg(direct::combo_call(h, C::Part, 0, 0).unwrap_or(0) as Cpp),
         EE_SCREENS_SEPX_COMBO_SELECT => {
             direct::combo_call(h, C::SetCurrentSelection, i[0] as u32 as isize, 0);
@@ -276,7 +273,6 @@ fn make(op: u32, p: [usize; 3], i: &[i32; 4], f: &[f32; 4]) -> Option<usize> {
             m.flag_b = c.extra[0] != 0;
             toolkit(K::RadioButton, &m, Some(&text))
         }
-        EE_SCREENS_SEPX_MAKE_TRISTATE => shell(EE_SCREENS_SHELL_TRISTATE, 0, &[], &m(0), &text, &[]),
         EE_SCREENS_SEPX_MAKE_SHELL_COMBO => shell(COMBO, i[0] as u32, &[], &table(&c), b"", &lines()),
         EE_SCREENS_SEPX_MAKE_SCENARIO_COMBO => {
             let a = [c.number as i64, c.string as u32 as i64];

@@ -139,18 +139,6 @@ pub mod lle_make {
     ) {
         unreachable!()
     }
-    #[allow(clippy::too_many_arguments)]
-    pub unsafe fn make_tristate(
-        _: u32,
-        _: *const c_void,
-        _: *mut c_void,
-        _: UiRect,
-        _: *mut c_void,
-        _: u32,
-        _: u32,
-    ) -> *mut c_void {
-        unreachable!()
-    }
     pub unsafe fn make_control(_: &EeUiTableMake) -> *mut c_void {
         unreachable!()
     }
