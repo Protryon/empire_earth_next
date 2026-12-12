@@ -2116,3 +2116,12 @@ Decided by the owner on 2026-12-10 (recorded by `p3-0`). They override the secti
   Diplomacy passed. Instructions gained a stale tooltip. All 12 differences
   were editor frames. The password-protected WON comparison timed out at game
   creation before capture. The new tour passed 8/8. The rest is in progress.
+
+- Linux checkpoint `3250e4728` moves more editor radio groups, lists, sliders
+  and Units drag actions to their models. It restores cursor hover after
+  temporary overlays and adds private lobby commands. Rust gate passed
+  (7,457 passed, 8 ignored), as did strict extern classification, tour,
+  AI through PT 10400 and LAN through PT 2673/2675. Editor replay through
+  step 1557 preserved all 11,049 retained lines of the pre-deletion Linux
+  recording. Only 3,478 control rows and one continuation disappeared.
+  The frozen comparisons and simulation checks are still running.
