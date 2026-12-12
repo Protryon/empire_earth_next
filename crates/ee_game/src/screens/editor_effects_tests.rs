@@ -293,8 +293,9 @@ fn the_action_combo_takes_the_familys_event_on_load() {
 fn civilization_points_round_trip_through_the_effect_draft() {
     let (mut m, mut e) = (Mock::default(), EeScenarioEffectFields::default());
     let types = run(&mut m, &mut e, EffectTypes::new);
-    types.player.family.current.set(6);
+    e.mPlayerAction = 6;
     run(&mut m, &mut e, |c| types.call(c, 2, EE_SCREENS_SEET_SHOW));
+    run(&mut m, &mut e, |c| types.call(c, 2, EE_SCREENS_SEET_LOAD));
     m.model.lock().trigger_draft.effect_amount.text = "300".into();
     run(&mut m, &mut e, |c| types.call(c, 2, EE_SCREENS_SEET_STORE));
     assert_eq!(e.mCivPoints, 300);
