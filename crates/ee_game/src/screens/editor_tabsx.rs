@@ -571,17 +571,6 @@ pub fn se(x: &mut Sefmx, y: &mut Sefmx, form: usize, op: u32, a: u32, b: u32) ->
                 load_triggers(x);
                 0
             }
-            EE_SCREENS_SE_OP_PLACE_FILL => {
-                use crate::screens::editor_subscreens::{EE_SCREENS_SESC_PLACE_AREA, EE_SCREENS_SESC_PLACE_OBJECT};
-                sub(
-                    x,
-                    TABSX_SCREEN_EFFECT,
-                    if a != 0 { EE_SCREENS_SESC_PLACE_AREA } else { EE_SCREENS_SESC_PLACE_OBJECT },
-                    0,
-                    0,
-                );
-                0
-            }
             EE_SCREENS_SE_OP_POST_LOAD_EVENT => {
                 let e = mk(x, EE_SCREENS_SEFMX_SCREEN_EVENT, [0; 3], [a as i32, 0, 0, 0], none);
                 sefm_call(form_rust(x, form), EE_SCREENS_SEFM_POST_LOAD_EVENT, 0, e, core::ptr::null());

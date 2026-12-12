@@ -54,7 +54,6 @@ pub const EE_SCREENS_SE_OPEN_CIV_BUILDER: u32 = 0x2422;
 pub const EE_SCREENS_SE_LOAD_TRIGGERS_ONLY: u32 = 0x2423;
 pub const EE_SCREENS_SE_ELEVATION_TOOL: u32 = 0x2424;
 pub const EE_SCREENS_SE_DISPLAY_EPOCH: u32 = 0x2425;
-pub const EE_SCREENS_SE_PLACE: u32 = 0x2427;
 pub const EE_SCREENS_SE_LOAD_SCENARIO: u32 = 0x2428;
 pub const EE_SCREENS_SE_SAVE_SCENARIO: u32 = 0x2429;
 pub const EE_SCREENS_SE_TEST_SCENARIO: u32 = 0x242a;
@@ -142,8 +141,6 @@ pub const EE_SCREENS_SE_OP_RANGE: u32 = 33;
 pub const EE_SCREENS_SE_OP_LABEL_NUMBER: u32 = 34;
 /// The player tab's `RebuildTechLists`.
 pub const EE_SCREENS_SE_OP_PLAYER_REBUILD_TECH: u32 = 35;
-/// (flag) the place label (0x96d) and combo box (0x999) filled with area (flag) or object names, its first picked.
-pub const EE_SCREENS_SE_OP_PLACE_FILL: u32 = 36;
 /// -> the UI manager in the scenario editor.
 pub const EE_SCREENS_SE_OP_IN_EDITOR: u32 = 37;
 /// (screen event code) the editor's `PostLoadEvent` of that screen event.
@@ -202,7 +199,6 @@ const SE_ELEVATION_SLIDER: u32 = 0x9d;
 const SE_ELEVATION_STRENGTH_LABEL: u32 = 0x9f;
 const SE_ELEVATION_LEVEL: u32 = 0xa0;
 const SE_ELEVATION_STRENGTH_SLIDER: u32 = 0xa2;
-const SE_AREA_RADIO: u32 = 0x988;
 const SE_HIDDEN: u32 = 0;
 const SE_SHOWN: u32 = 1;
 
@@ -332,10 +328,6 @@ pub fn dispatch(h: &mut dyn SeHost, event: u32) -> Option<i32> {
         EE_SCREENS_SE_ELEVATION_TOOL => h.select_elevation_tool(),
         EE_SCREENS_SE_DISPLAY_EPOCH => {
             h.call(EE_SCREENS_SE_OP_PLAYER_REBUILD_TECH, 0, 0);
-        }
-        EE_SCREENS_SE_PLACE => {
-            let areas = h.call(EE_SCREENS_SE_OP_ENTITY_ID, 0, 0) == SE_AREA_RADIO;
-            h.call(EE_SCREENS_SE_OP_PLACE_FILL, areas as u32, 0);
         }
         EE_SCREENS_SE_LOAD_SCENARIO => {
             let screen = if h.call(EE_SCREENS_SE_OP_IN_EDITOR, 0, 0) != 0 {

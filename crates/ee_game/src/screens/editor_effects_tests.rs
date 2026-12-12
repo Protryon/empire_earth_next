@@ -381,3 +381,21 @@ fn effect_pairs_refill_the_matching_selector_only_on_a_change() {
     );
     assert!(m.model.lock().trigger_draft.effect_radios[0].checked);
 }
+
+/// Replay the legacy form's two radio events through the current model and
+/// return the display state or area/object flag that the control supplied.
+pub(super) fn replay_effect_radio(action: RadioAction, first: bool) -> bool {
+    let (mut m, mut e) = (Mock::default(), EeScenarioEffectFields::default());
+    run(&mut m, &mut e, |c| {
+        for k in 0..2 {
+            radio(c, k, IDS_USE_AREA, 220.0, 641.0);
+        }
+        c.bind_pair(0, action);
+        c.choose_radio(usize::from(!first));
+    });
+    match action {
+        RadioAction::Message => m.model.lock().trigger_draft.effect_text[EffectText::Line as usize].visible,
+        RadioAction::Place => ops(&m, EE_SCREENS_SEET_OP_NAMES)[0][2] == NAMES_AREAS,
+        _ => unreachable!(),
+    }
+}
