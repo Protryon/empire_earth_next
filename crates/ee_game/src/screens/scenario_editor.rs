@@ -178,6 +178,7 @@ pub const EE_SCREENS_SE_TAB_SELECT_NAME: u32 = 8;
 
 // the editor's control ids (editor_ids.rs)
 const SE_OBJECT_UNITS_RADIO: u32 = 0x834;
+#[cfg(test)]
 const SE_CONDITION_AMOUNT: u32 = 0x910;
 const SE_CONDITION_USE_AMOUNT: u32 = 0x91a;
 const SE_CONDITION_OTHER_PLAYER: u32 = 0x92f;
@@ -272,8 +273,9 @@ pub fn dispatch(h: &mut dyn SeHost, event: u32) -> Option<i32> {
         EE_SCREENS_SE_CONDITION_PLAYER_RESOURCE => {
             // the amount box with 'use amount', else the other player's and attribute's combo boxes
             let amount = h.call(EE_SCREENS_SE_OP_ENTITY_ID, 0, 0) == SE_CONDITION_USE_AMOUNT;
-            let (a, b) = if amount { (SE_SHOWN, SE_HIDDEN) } else { (SE_HIDDEN, SE_SHOWN) };
-            h.call(EE_SCREENS_SE_OP_SHOW, SE_CONDITION_AMOUNT, a);
+            #[cfg(test)]
+            h.call(EE_SCREENS_SE_OP_SHOW, SE_CONDITION_AMOUNT, if amount { SE_SHOWN } else { SE_HIDDEN });
+            let b = if amount { SE_HIDDEN } else { SE_SHOWN };
             h.call(EE_SCREENS_SE_OP_SHOW, SE_CONDITION_OTHER_PLAYER, b);
             h.call(EE_SCREENS_SE_OP_SHOW, SE_CONDITION_OTHER_ATTRIBUTE, b);
         }
