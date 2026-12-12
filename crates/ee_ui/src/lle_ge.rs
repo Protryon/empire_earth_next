@@ -332,29 +332,28 @@ ops! {
 
 // ---- the hot keys' events, the event makers' callbacks (typed shims)
 
-fn hot_key_set(key: usize, which: isize, event: usize) {
-    crate::lle_hosts::chains::hot_key_call(
-        key as Cpp,
-        crate::hotkeyobj::EeUiHotKeyCall::SetEvent,
-        which,
-        event as isize,
-    );
+use crate::hotkey::HotKeyEvent;
+
+fn hot_key_set(key: usize, which: HotKeyEvent, event: usize) {
+    if let Some(k) = direct::hotkey(key as Cpp) {
+        k.set_event(which, event);
+    }
 }
 /// `key->SetJustPressedEvent(event)`.
 pub(crate) fn hot_key_set_just_pressed(key: usize, event: usize) {
-    hot_key_set(key, 1, event)
+    hot_key_set(key, HotKeyEvent::JustPressed, event)
 }
 /// `key->SetPressedEvent(event)`.
 pub(crate) fn hot_key_set_pressed(key: usize, event: usize) {
-    hot_key_set(key, 2, event)
+    hot_key_set(key, HotKeyEvent::Pressed, event)
 }
 /// `key->SetJustUnpressedEvent(event)`.
 pub(crate) fn hot_key_set_just_unpressed(key: usize, event: usize) {
-    hot_key_set(key, 3, event)
+    hot_key_set(key, HotKeyEvent::JustUnpressed, event)
 }
 /// `key->SetDoublePressedEvent(event)`.
 pub(crate) fn hot_key_set_double_pressed(key: usize, event: usize) {
-    hot_key_set(key, 0, event)
+    hot_key_set(key, HotKeyEvent::DoublePressed, event)
 }
 /// `((UIEvent* (*)(UIManager*, unsigned long))callback)(m, id)`.
 ///

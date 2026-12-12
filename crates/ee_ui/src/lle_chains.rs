@@ -231,7 +231,7 @@ ops! {
     /// `a->RelayoutBackground()` (the form's background).
     form_bg_relayout => |o, a, b, f| direct::background_call(p(a), crate::bgobj::EeUiBgCall::Relayout, 0, 0) * 0;
     /// `a->FireEvents()` (the form's hot key).
-    form_hot_key_fire => |o, a, b, f| bl(hot_key_call(p(a), crate::hotkeyobj::EeUiHotKeyCall::FireEvents, 0, 0));
+    form_hot_key_fire => |o, a, b, f| hot_key(p(a), |k| k.fire_events()) as isize;
     /// `this->DrawStrectchedBackground(rect f, rect f + 4)` (o the record).
     bg_stretched => |o, a, b, f| crate::bgobj::ee_ui_bg_call(o as *mut EeUiBackgroundFields, crate::bgobj::EeUiBgCall::BitmapStretched, 0, 0, f.as_mut_ptr()) as i32 as isize;
     /// `l->CheckScrollBar()` (o the label).
@@ -553,10 +553,6 @@ fn table_at(index: isize) -> isize {
 fn hot_key<R: Default>(k: Cpp, g: impl FnOnce(&crate::hotkeyobj::EeUiHotKey) -> R) -> R {
     direct::hotkey(k).map_or_else(R::default, |hk| g(&hk))
 }
-/// One of the hot key `k`'s methods.
-pub(crate) fn hot_key_call(k: Cpp, call: crate::hotkeyobj::EeUiHotKeyCall, a: isize, b: isize) -> isize {
-    direct::hotkey_call(k, call, a, b)
-}
 
 // ---- UIControl's virtuals that only toolkit classes overrode (LLE/UI round 3): the override of the control's kind
 // (direct.rs finds each Rust object by the C++ pointer), else UIControl's body
@@ -795,7 +791,7 @@ ops! {
     /// `a->mAlwaysFire = b != 0`.
     form_hot_key_set_always => |o, a, b, f| { hot_key(p(a), |k| k.set_always_fire(b != 0)); 0 };
     /// `a->SetKey(b)`.
-    form_hot_key_set_key => |o, a, b, f| hot_key_call(p(a), crate::hotkeyobj::EeUiHotKeyCall::SetKey, ul(b), 0) * 0;
+    form_hot_key_set_key => |o, a, b, f| { hot_key(p(a), |k| k.set_key(b as u32)); 0 };
     /// `static_cast<UIHotKey*>(a)->SetEnabled(b != 0)` (a group's hot key).
     group_set_enabled => |o, a, b, f| { hot_key(p(a), |k| k.set_enabled(b != 0)); 0 };
     // a control's scroll bar (a the bar)
@@ -845,7 +841,7 @@ pub(crate) fn form_hot_key_set_modifier(
     _d: isize,
     _f: &mut [f32],
 ) -> isize {
-    hot_key_call(p(a), crate::hotkeyobj::EeUiHotKeyCall::SetModifier, ul(b), c as u8 as isize);
+    hot_key(p(a), |k| k.set_modifier(b as u32, c as u8 as usize));
     0
 }
 /// `t->SetFgColor(table->GetTextForeground())` (o the table, a the text): SetupGEText's colour.
@@ -968,23 +964,8 @@ pub(crate) unsafe fn db_form_events(file: usize, m: usize) {
 /// # Safety
 /// As [`db_backgrounds`].
 pub(crate) unsafe fn db_hot_keys(file: usize) {
-    use crate::lle_cpp::{Cpp as _, EeUiShimU8Out, EeUiShimULongOut, Ffi};
-    struct File(usize);
-    impl crate::hotkeyobj::HotKeyFile for File {
-        fn open(&mut self) {
-            Ffi.file_open(self.0)
-        }
-        fn read_count(&mut self, count: &mut u32) -> i32 {
-            Ffi.file_read_count(self.0, EeUiShimULongOut::of(count))
-        }
-        fn read_record(&mut self, record: &mut crate::hotkey::HotKeyRecord) -> i32 {
-            Ffi.file_read(self.0, EeUiShimU8Out(record.as_mut_ptr()), record.len() as u32)
-        }
-        fn close(&mut self) {
-            Ffi.file_close(self.0)
-        }
-    }
-    crate::hotkeyobj::create_all(&mut File(file), &crate::lle_hosts::FormEvents);
+    let mut file = ee_base::fs::CppFile(file as Cpp);
+    crate::hotkeyobj::create_all(&mut file, &crate::lle_hosts::FormEvents);
 }
 /// `UIControlsTable::DeleteAll()`.
 pub(crate) fn db_remove_controls() {

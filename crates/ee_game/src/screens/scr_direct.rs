@@ -14,7 +14,8 @@
 
 use core::ffi::c_void;
 
-use ee_base::input::hotkeyobj::EeUiHotKeyCall;
+use ee_base::input::hotkey::{HotKey, HotKeyEvent};
+use ee_base::input::hotkeyobj::hotkey;
 use ee_render::ge::smallobj::{ee_ge_text_color, ee_ge_text_font, ee_ge_text_string, EeGeText};
 use ee_ui::bgobj::{EeUiBackgroundFields, EeUiBgCall};
 use ee_ui::buttonobj::EeUiButtonCall;
@@ -99,10 +100,6 @@ fn text_set_fg(text: isize, red: f32, green: f32, blue: f32) {
     }
 }
 
-/// One of `UIHotKey`'s methods.
-fn hot_key(key: usize, call: EeUiHotKeyCall, a: isize, b: isize) {
-    ee_base::input::hotkeyobj::hotkey_call(ee_base::input::hotkey::HotKey(key), call, a, b);
-}
 
 // ---- forms and the manager
 
@@ -333,12 +330,16 @@ pub(crate) fn cbh_button_blink(button: usize, value: bool) {
 
 /// `key->SetKey(code)`.
 pub(crate) fn hot_key_set_key(key: usize, code: u32) {
-    hot_key(key, EeUiHotKeyCall::SetKey, code as u32 as isize, 0);
+    if let Some(k) = hotkey(HotKey(key)) {
+        k.set_key(code);
+    }
 }
 
 /// `key->SetJustPressedEvent(event)`.
 pub(crate) fn hot_key_set_just_pressed(key: usize, event: usize) {
-    hot_key(key, EeUiHotKeyCall::SetEvent, 1, event as isize);
+    if let Some(k) = hotkey(HotKey(key)) {
+        k.set_event(HotKeyEvent::JustPressed, event);
+    }
 }
 
 // ---- the screens' control calls (LLE/UI round 11: once EEScreens.cpp's one-statement shims; each the same inward
