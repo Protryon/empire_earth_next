@@ -32,7 +32,7 @@ use ee_ui::statusobj::EeUiStatusBarCall;
 use crate::gamecpp::globals::get;
 use crate::screens::game_cpp::{EeScreensShimOut, EeScreensShimText, EeScreensShimULongOut};
 use crate::screens::hud_direct::{atoi, label_set_text, label_text, wide_bytes, CppWide};
-use crate::screens::ui_ids::{EEChatControl, EEChatLogControl, EEFormID, EEMainGameControl};
+use crate::screens::ui_ids::{EEChatControl, EEFormID, EEMainGameControl};
 use crate::screens::ui_objects;
 
 fn ui(p: usize) -> UiCpp {
@@ -387,12 +387,6 @@ pub(crate) fn debug_sound_label(id: u32) -> usize {
     } else {
         0
     }
-}
-
-/// `gUIManager->GetFormByID(kFormChatLog)->GetControl(kChatLogChatLogTextBox)->AppendText(text)`.
-pub(crate) fn tp_cl_append(t: EeScreensShimText) {
-    let form = form_by_id(EEFormID::kFormChatLog as u32);
-    label_append(ctl(form, EEChatLogControl::kChatLogChatLogTextBox as u32), text(t));
 }
 
 // ---- buttons

@@ -65,12 +65,6 @@ use crate::screens::splash::EE_SCREENS_OP_SS_BAR_VALUE;
 struct K;
 
 impl K {
-    /// `kTextAlignLeft`, `kTextAlignCenter` (rust/render/gestate.h).
-    const TK_ALIGN_LEFT: isize = 0;
-    const TK_ALIGN_CENTER: isize = 1;
-    /// `kFormChatLog`, `kChatLogChatLogTextBox` (ee/EEUIManager.h): the chat log's label.
-    const TK_FORM_CHAT_LOG: u32 = 29;
-    const TK_CHAT_LOG_TEXT_BOX: u32 = 1;
     /// `kPostGameLineGraph` (ee/EEUIManager.h): the summary's line graph, control 0 of its form.
     const TK_PGS_LINE_GRAPH: u32 = 0;
     /// The summary's combined graph and its two parts (`GAME_PGS_COMBINE`).
@@ -167,6 +161,10 @@ fn event_group(form: Cpp, op: u32, a: u32, b: u32, c: u32, d: u32) -> Option<u32
         EE_SCREENS_OP_OPEN_EVENT if a == crate::iced_ui::FORM_SETTINGS => {
             crate::screens::settings_form_ffi::set_open_event(b);
         }
+        // the in-game options menu's too: its one opener hangs its one open event, which its screen's push runs
+        // (`main_game_options_ffi::opened`)
+        EE_SCREENS_OP_OPEN_EVENT
+            if a == crate::iced_ui::FORM_PAUSE_MENU && b == crate::screens::main_game_options::EE_SCREENS_GO_OPEN => {}
         EE_SCREENS_OP_OPEN_EVENT | EE_SCREENS_OP_CLOSE_EVENT | EE_SCREENS_OP_TRIGGER => {
             let event = new_event(if op == EE_SCREENS_OP_TRIGGER { d } else { b });
             let target = form_by_id(form, a);
@@ -595,7 +593,7 @@ pub(crate) fn op(form: *mut c_void, entity: *mut c_void, op: u32, a: u32, b: u32
         }
         EE_SCREENS_OP_SWAP_FORM => {
             let m = mgr(form);
-            if crate::iced_ui::nav_pop() {
+            if crate::iced_ui::nav_pop_swapped() {
                 // the top screen of all was a model-backed one: it goes, and `a` comes over the toolkit's top
                 if !crate::iced_ui::nav_push(a) {
                     direct::manager_call(m, EeUiManagerCall::Push, direct::form_by_id(m, a as u32) as isize, 0, 0);
@@ -716,33 +714,9 @@ pub(crate) fn op(form: *mut c_void, entity: *mut c_void, op: u32, a: u32, b: u32
             label(ctl(form, a), EeUiLabelCall::SetStartingDisplayLine, b as isize, 0);
             0
         }
-        EE_SCREENS_OP_CL_BEGIN => {
-            let l = chat_log_label(form);
-            label(l, EeUiLabelCall::DeleteArray, 0, 0);
-            label(l, EeUiLabelCall::SetAlignment, K::TK_ALIGN_LEFT, 0);
-            0
-        }
-        EE_SCREENS_OP_CL_CENTER => {
-            label(chat_log_label(form), EeUiLabelCall::SetAlignment, K::TK_ALIGN_CENTER, 0);
-            0
-        }
-        EE_SCREENS_OP_CL_END => {
-            let l = chat_log_label(form);
-            let lines = label(l, EeUiLabelCall::LineCount, 0, 0);
-            label(l, EeUiLabelCall::SetStartingDisplayLine, lines.wrapping_sub(1) as u32 as isize, 0);
-            0
-        }
         _ => return None,
     };
     Some(r)
-}
-
-/// The chat log form's text label (`gUIManager`'s form 29, control 1: the chat log ops name the game's manager).
-fn chat_log_label(_form: Cpp) -> Cpp {
-    direct::control(
-        direct::form_by_id(direct::manager_of(core::ptr::null_mut()), K::TK_FORM_CHAT_LOG),
-        K::TK_CHAT_LOG_TEXT_BOX,
-    )
 }
 
 /// A text of the screens (`EE_SCREENS_TEXT_*`) when it is a toolkit read: `Some(text)`; `None` for the host's.
