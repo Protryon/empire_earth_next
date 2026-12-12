@@ -110,14 +110,6 @@ impl hud::HudHost for LiveHudHost {
         direct::with_fields(ctl, |f| [f.mRectangle.left, f.mRectangle.top, f.mRectangle.right, f.mRectangle.bottom])
     }
 
-    fn is_pressed(&mut self, control: u32) -> bool {
-        let ctl = direct::control(self.0, control);
-        if ctl.is_null() {
-            return false;
-        }
-        direct::with_fields(ctl, |f| f.mLeftButtonDown).unwrap_or(false)
-    }
-
     fn status_bar(&mut self, control: u32) -> Option<(i32, i32)> {
         self.status_bar_detail(control).map(|d| (d.cur, d.max))
     }

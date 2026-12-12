@@ -946,9 +946,6 @@ fn every_iced_screen_string_id_resolves_in_real_string_table() {
         fn control_rect(&mut self, _control: u32) -> Option<[f32; 4]> {
             None
         }
-        fn is_pressed(&mut self, _control: u32) -> bool {
-            false
-        }
         fn status_bar(&mut self, _control: u32) -> Option<(i32, i32)> {
             None
         }
