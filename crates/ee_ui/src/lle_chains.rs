@@ -14,7 +14,7 @@ use crate::direct::{self, Cpp};
 use crate::formobj::EeUiFormCall as F;
 use crate::groupobj::EeUiEntityGroupCall as G;
 use crate::managerobj::EeUiManagerCall as M;
-use crate::rect::{um_floor, UiRect};
+use crate::rect::UiRect;
 
 /// A host op of the chains: `o` the host's object, `a`..`d` its numbers, `f` its floats.
 macro_rules! ops {
@@ -77,26 +77,11 @@ fn mgr_f(m: Cpp, call: M, a: isize, f: &[f32]) -> isize {
 fn ctl_call(c: Cpp, call: C, a: isize) -> isize {
     direct::control_call(c, call, a, 0)
 }
-fn ctl_f(c: Cpp, call: C, f: &[f32]) -> isize {
-    let mut v = f4(f);
-    direct::control_call_f(c, call, 0, 0, &mut v)
-}
 /// `f[0..4] = form->GetRectangle()`.
 fn form_rect(form: Cpp, f: &mut [f32]) {
     if let Some(o) = direct::form(form) {
         put_rect(f, &crate::formobj::form_rect_of(&o));
     }
-}
-/// `*(GE2DPoint*)f = form->GetMouseLocation()`.
-fn form_mouse(form: Cpp, f: &mut [f32]) {
-    if let Some(o) = direct::form(form) {
-        let p = crate::formobj::form_mouse_of(&o);
-        put(f, &[p.x, p.y]);
-    }
-}
-/// `UMFloor(GetRectangle().GetWidth() + 1.0f)` of the control `c` (`GetWidth()`).
-fn ctl_width(c: Cpp) -> u32 {
-    ctl(c, |r| um_floor(r.mRectangle.width() + 1.0) as u32)
 }
 ops! {
     // ---- UIControl's record's (o the control)
@@ -138,40 +123,8 @@ ops! {
     /// `a->FireEvents()` (the form's hot key).
     form_hot_key_fire => |o, a, b, f| hot_key(p(a), |k| k.fire_events()) as isize;
     // ---- every whole object's (o the control)
-    /// `ctl->UIControl::CopyData()`.
-    obj_base_copy_data => |o, a, b, f| ctl_call(o, C::CopyData, 0) as i32 as isize;
-    /// `ctl->UIControl::SetLocation(point f)`.
-    obj_base_set_location => |o, a, b, f| direct::control_call_f(o, C::SetLocation, 0, 0, &mut [f[0], f[1], 0.0, 0.0]) * 0;
-    /// `ctl->UIControl::SetRectangle(rect f)`.
-    obj_base_set_rectangle => |o, a, b, f| ctl_f(o, C::SetRectangle, f) * 0;
-    /// `f = ctl->GetRectangle()`.
-    obj_rect => |o, a, b, f| { ctl(o, |r| put_rect(f, &r.mRectangle)); 0 };
-    /// `*(GE2DPoint*)f = ctl->GetMouseLocation()` (the form's).
-    obj_mouse_location => |o, a, b, f| { form_mouse(form_of(o), f); 0 };
-    /// `ctl->CaptureMouse()`.
-    obj_capture_mouse => |o, a, b, f| ctl_call(o, C::CaptureMouse, 0) * 0;
-    /// `ctl->CaptureKeyboard()`.
-    obj_capture_keyboard => |o, a, b, f| ctl_call(o, C::CaptureKeyboard, 0) * 0;
-    /// `ctl->FireTriggerEvent(a)`.
-    obj_fire_trigger => |o, a, b, f| ctl_call(o, C::FireTrigger, ul(a)) * 0;
-    /// `ctl->GetWidth()`.
-    obj_width => |o, a, b, f| ctl_width(o) as isize;
-    /// `ctl->GetForm()->GetTabStop()`.
-    obj_tab_stop => |o, a, b, f| ul(form_call(form_of(o), F::TabStop, 0, 0));
-    /// `ctl->GetForm()->GetTabbingOn()`.
-    obj_tabbing_on => |o, a, b, f| bl(form_call(form_of(o), F::TabbingOn, 0, 0));
-    /// `ctl->GetForm()->SetTabStop(a)`.
-    obj_set_tab_stop => |o, a, b, f| form_call(form_of(o), F::SetTabStop, ul(a), 0) * 0;
-    /// `ctl->GetHasMouseCapture()`.
-    obj_has_mouse_capture => |o, a, b, f| bl(ctl_call(o, C::HasMouseCapture, 0));
-    /// `ctl->GetRightMouseButtonDown()`.
-    obj_right_button_down => |o, a, b, f| bl(ctl_call(o, C::RightButtonDown, 0));
-    /// `ctl->GetForm()->GetControlCount()`.
-    obj_control_count => |o, a, b, f| ul(form_call(form_of(o), F::ControlCount, 0, 0));
     /// `f[0] = ctl->GetBgOpacity()`.
     obj_bg_opacity => |o, a, b, f| { let mut v = [0.0f32; 4]; direct::control_call_f(o, C::BgOpacity, 0, 0, &mut v); f[0] = v[0]; 0 };
-    /// `f = a->GetRectangle()` (a part).
-    obj_part_rect => |o, a, b, f| { ctl(p(a), |r| put_rect(f, &r.mRectangle)); 0 };
 
     // ---- the form's (o the form, a the control, group or background)
     /// `a->GetDisplayMode()`.
@@ -286,12 +239,6 @@ ops! {
     ctl_set_bg_opacity => |o, a, b, f| { virt_bg(o, false, f4(f)); 0 };
     /// `ctl->SetBgColor(f[0..3])`.
     ctl_set_bg_color => |o, a, b, f| { virt_bg(o, true, [f[0], f[1], f[2], 0.0]); 0 };
-    /// `a->SetBgOpacity(f[0])` (a part, a table's control).
-    part_set_bg_opacity => |o, a, b, f| { virt_bg(p(a), false, [f[0], 0.0, 0.0, 0.0]); 0 };
-    /// `a->SetBgColor(f[0..3])` (a part, a table's control).
-    part_set_bg_color => |o, a, b, f| { virt_bg(p(a), true, [f[0], f[1], f[2], 0.0]); 0 };
-    /// `ctl->ReleaseCapturedKeyboard()`.
-    ctl_release_keyboard => |o, a, b, f| { virt_release_keyboard(o); 0 };
     /// `a->ReleaseCapturedKeyboard()` (the form's control).
     form_ctl_release_keyboard => |o, a, b, f| { virt_release_keyboard(p(a)); 0 };
     /// `ctl->HideControl()`.
@@ -363,23 +310,6 @@ event_ops! {
 pub(crate) fn virt_set_dirty(c: Cpp, dirty: bool) {
     ctl_call(c, C::SetDirty, dirty as isize);
 }
-/// Set the rectangle of a control.
-pub(crate) fn virt_set_rect(c: Cpp, f: &mut [f32]) {
-    let r = direct::fields(c);
-    if !r.is_null() {
-        let mut v = f4(f);
-        // SAFETY: a live control's record; four floats
-        unsafe {
-            crate::controlobj::ee_ui_control_call(
-                r,
-                crate::controlobj::EeUiControlCall::SetRectangle,
-                0,
-                0,
-                v.as_mut_ptr(),
-            )
-        };
-    }
-}
 
 ops! {
     /// `ctl->SetDirty(a)`.
@@ -388,8 +318,6 @@ ops! {
     ctl_form_ctl_set_dirty => |o, a, b, f| { virt_set_dirty(p(a), b != 0); 0 };
     /// `((UIControl*)a)->SetDirty(true)` (a group's control).
     group_set_dirty => |o, a, b, f| { virt_set_dirty(p(a), true); 0 };
-    /// `((UIControl*)a)->SetRectangle(rect f)`.
-    obj_part_set_rectangle => |o, a, b, f| { virt_set_rect(p(a), f); 0 };
 }
 
 // ---- UIControl's once-virtual members by the kind (LLE/UI round 11: ctlslots.rs): the C++ shims that only made
@@ -402,25 +330,8 @@ use crate::ctlslots::{slot_long, slot_of, NO_F};
 fn vl(c: Cpp, s: Vs) -> isize {
     slot_long(c, s)
 }
-/// `c->X(point f)` as the C++ member's `long`.
-///
-/// # Safety
-/// `f` four floats.
-fn vp(c: Cpp, s: Vs, f: &[f32]) -> isize {
-    slot_of(c, s, 0, 0, &f4(f)) as i32 as isize
-}
 
 ops! {
-    /// `s->ButtonDown()`.
-    obj_button_down => |o, a, b, f| { vl(o, Vs::ButtonDown); 0 };
-    /// `s->ButtonUp()`.
-    obj_button_up => |o, a, b, f| { vl(o, Vs::ButtonUp); 0 };
-    /// `s->MouseOver()`.
-    obj_mouse_over => |o, a, b, f| { vl(o, Vs::MouseOver); 0 };
-    /// `s->MouseMove(point f)`.
-    obj_mouse_move => |o, a, b, f| { vp(o, Vs::MouseMove, f); 0 };
-    /// `ctl->GetTabable()`.
-    obj_tabable => |o, a, b, f| bl(slot_of(o, Vs::GetTabable, 0, 0, &NO_F));
     /// `ctl->SetLocation(point f)`.
     obj_set_location => |o, a, b, f| { slot_of(o, Vs::SetLocation, 0, 0, &f4(f)); 0 };
     /// `ctl->TabbedTo()`.
@@ -439,12 +350,6 @@ ops! {
     part_tabbed_to => |o, a, b, f| { vl(p(a), Vs::TabbedTo); 0 };
     /// `((UIControl*)a)->UpdateKeyboard()`.
     part_update_keyboard => |o, a, b, f| vl(p(a), Vs::UpdateKeyboard);
-    /// `((UIControl*)a)->MouseLButtonDown()`.
-    part_mouse_down => |o, a, b, f| vl(p(a), Vs::MouseLButtonDown);
-    /// `((UIControl*)a)->MouseLButtonUp()`.
-    part_mouse_up => |o, a, b, f| vl(p(a), Vs::MouseLButtonUp);
-    /// `((UIControl*)a)->MouseMove(point f)`.
-    part_mouse_move => |o, a, b, f| vp(p(a), Vs::MouseMove, f);
 }
 
 // ---- the counted objects (LLE/UI round 12: UReferenceCounter's members are Rust's, ee_base util refcount.rs)
@@ -460,8 +365,6 @@ pub(crate) fn ref_release(object: usize) {
     unsafe { ee_base::util::refcount::release(object as *mut c_void) }
 }
 ops! {
-    /// `((UReferenceCounter*)a)->Reference()`.
-    ref_reference_a => |o, a, b, f| { ref_reference(a as usize); 0 };
     /// `((UReferenceCounter*)a)->Dereference()`.
     ref_release_a => |o, a, b, f| { ref_release(a as usize); 0 };
 

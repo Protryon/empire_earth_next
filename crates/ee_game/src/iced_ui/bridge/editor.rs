@@ -936,13 +936,7 @@ pub(crate) fn dispatch_editor_triggers_action(form: Cpp, action: editor_triggers
             crate::screens::editor_tabsx::select_effect_target(form as usize, (index, line))
         }
         editor_triggers::Action::TriggerControl(control) => {
-            if dispatch_toolbar(control) {
-                return;
-            }
-            let ctl = direct::form_control_by_id(form, control);
-            if !ctl.is_null() {
-                direct::button_virtual_up(ctl);
-            }
+            dispatch_toolbar(control);
         }
         editor_triggers::Action::PointerAt { x, y } => pointer_at(form, x, y),
         editor_triggers::Action::MoveMilitaryObject { side, line } => {

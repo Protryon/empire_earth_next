@@ -3,12 +3,11 @@
 #[cfg(test)]
 use std::sync::OnceLock;
 
-use crate::buttonobj::{ee_ui_button_call, EeUiButton, EeUiButtonCall as B};
 use crate::controlobj::{
     ee_ui_control_call, EeUiControlCall as C, EeUiControlFields, EeUiControlKind as K, EeUiControlSlot,
     EeUiControlSlot as S,
 };
-use crate::direct::{self, Cpp, Kind};
+use crate::direct::{self, Cpp};
 
 /// A game kind's override of a slot (exactly that kind's: its base kinds are asked after it): `(kind, the control's
 /// record, slot, a, b, the four floats)` -> its result, `None` when the kind does not override the slot.
@@ -109,8 +108,6 @@ pub fn base_of(c: Cpp, base: K, slot: S, a: isize, b: isize, f: &[f32; 4]) -> is
 /// # Safety
 /// `r` a live control's record of kind `k` (or a subclass's).
 unsafe fn toolkit(k: K, r: *mut EeUiControlFields, slot: S, a: isize, v: &mut [f32; 4]) -> Option<isize> {
-    // SAFETY: the contract
-    let cpp = unsafe { (*r).mCpp };
     let f = v.as_mut_ptr();
     // SAFETY (every arm): the kind's Rust object of this live control
     unsafe {
@@ -123,60 +120,11 @@ unsafe fn toolkit(k: K, r: *mut EeUiControlFields, slot: S, a: isize, v: &mut [f
                 S::CopyData => ee_ui_control_call(r, C::CopyData, 0, 0, f),
                 _ => 0,
             }),
-            K::Button => {
-                let o = direct::get_ref::<EeUiButton>(Kind::Button, cpp)?;
-                let call = match slot {
-                    S::CopyData => B::VirtCopyData,
-                    S::SetLocation => B::SetLocation,
-                    S::UpdateKeyboard => B::VirtUpdateKeyboard,
-                    S::ButtonDown => B::VirtButtonDown,
-                    S::ButtonUp => B::VirtButtonUp,
-                    S::MouseLButtonDown => B::MouseLButtonDown,
-                    S::MouseLButtonUp => B::MouseLButtonUp,
-                    S::MouseMove => B::MouseMove,
-                    S::MouseOver => B::MouseOver,
-                    S::MouseRButtonDown => B::MouseRButtonDown,
-                    S::MouseRButtonUp => B::MouseRButtonUp,
-                    S::GetTabable => B::Tabable,
-                    S::TabbedTo => B::TabbedTo,
-                    S::TabbedFrom => B::TabbedFrom,
-                    _ => return None,
-                };
-                Some(ee_ui_button_call(&o, call, 0, 0, f))
-            }
             #[cfg(test)]
             K::RustControl => None,
         }
     }
 }
-
-// ---- the destructor by the kind (LLE/UI round 11: UIEntity's family has no vtable; `~UIControl` runs every class's
-// part from the most derived kind up, as the virtual destructors' chain did)
-
-/// The destructor's parts of every class of the control (its record `r`) but `UIControl`'s, the most derived first.
-pub fn drop_kinds(r: &mut EeUiControlFields) {
-    let (mut k, cpp) = (Some(r.mControlKind), r.mCpp);
-    while let Some(c) = k {
-        toolkit_drop(c, cpp);
-        k = c.base();
-    }
-}
-
-/// A toolkit class's part of the destructor: its Rust object freed.
-///
-/// # Safety
-/// As [`drop_kinds`].
-#[cfg(not(test))]
-fn toolkit_drop(k: K, cpp: Cpp) {
-    use crate::buttonobj as bo;
-    if k == K::Button {
-        if let Some(b) = direct::get_ref::<bo::EeUiButton>(Kind::Button, cpp) {
-            bo::ee_ui_button_free(&b);
-        }
-    }
-}
-#[cfg(test)]
-fn toolkit_drop(_k: K, _cpp: Cpp) {}
 
 /// A control's slot (`UIControl`'s once-virtual member) for the C++ members (`UIControl::Slot`).
 ///
