@@ -110,7 +110,6 @@ regex as `tools/port/unsafe_census.py`, so totals match `extern_c_fn` 1-to-1).
 | `ee_won_lobby/src/eegamefn.rs` | `host` | former C++ WON lobby callback / host seam |
 | `ee_won_lobby/src/eeresource.rs` | `ee_won_eeresource_destroy` | former C++ WON lobby callback / host seam |
 | `ee_won_lobby/src/eewindow.rs` | `host` | former C++ WON lobby callback / host seam |
-| `ee_won_lobby/src/gamelogic.rs` | `u16_to_u32_sink` | former C++ WON lobby callback / host seam |
 | `ee_won_lobby/src/gamelogic.rs` | `vec_u8_sink` | former C++ WON lobby callback / host seam |
 | `ee_won_lobby/src/gameprv.rs` | `vec_sink` | former C++ WON lobby callback / host seam |
 | `ee_won_lobby/src/gameprv.rs` | `wide_u32_sink` | former C++ WON lobby callback / host seam |
