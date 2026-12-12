@@ -25,8 +25,6 @@ pub const EE_SCREENS_SEUN_OP_SET_EVENT: u32 = 301;
 pub const EE_SCREENS_SEUN_OP_TYPE_BUTTON: u32 = 302;
 /// The remove cargo button: p0 -> its handle, made on the form p1 at the index i0, at x f0.
 pub const EE_SCREENS_SEUN_OP_REMOVE_CARGO: u32 = 303;
-/// The rotation button: p0 -> its handle, made on the form p1 at the index i0.
-pub const EE_SCREENS_SEUN_OP_ROTATION: u32 = 304;
 /// An action made (i0: `EE_SCREENS_SEUN_ACTION_*`) -> its handle in p0.
 pub const EE_SCREENS_SEUN_OP_ACTION: u32 = 305;
 /// The selection tool: p0 -> its handle (`EEUICSelectUnits` on the form p1 at the index i0, the click and the lasso
@@ -75,8 +73,6 @@ pub const EE_SCREENS_SEUN_OP_PLACE_UNIT: u32 = 323;
 pub const EE_SCREENS_SEUN_OP_SHOW_UNIT: u32 = 324;
 /// The background p1 drawn on the form where the shell p0's panel rectangle overlaps the rectangle p2.
 pub const EE_SCREENS_SEUN_OP_DRAW: u32 = 325;
-/// The rotation button p0's yaw -> f0.
-pub const EE_SCREENS_SEUN_OP_ANGLE: u32 = 326;
 /// -> the palette the type buttons set (`EEUIFSEBUnitType::Check`).
 pub const EE_SCREENS_SEUN_OP_TYPE_MODE: u32 = 327;
 /// The shell p1's panel rectangle set to (0, 0)-(224, 605) and added to the dirty rectangles of the manager of the
@@ -128,8 +124,6 @@ pub const EE_SCREENS_SEUN_OP_LOCK: u32 = 353;
 pub const EE_SCREENS_SEUN_OP_KEYS: u32 = 354;
 /// The current player's selection deleted (i0: the group flag, Shift).
 pub const EE_SCREENS_SEUN_OP_DELETE_SELECTION: u32 = 355;
-/// The rotation button p0's keys (`UpdateKeyboard`).
-pub const EE_SCREENS_SEUN_OP_ROTATION_KEYS: u32 = 356;
 
 /// The actions: the click, the lasso, the wall, gate and unit placements, the move.
 pub const EE_SCREENS_SEUN_ACTION_CLICK: i32 = 0;
@@ -201,9 +195,59 @@ const TYPE_BUTTONS: [(i32, [f32; 4], i32); 6] = [
     (5, [148.0, 171.0, 185.0, 171.0], 8500),
 ];
 
+/// The Units tab's rotation is shared by placement, keyboard input and the iced arrow.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(crate) struct UnitRotation {
+    index: u8,
+    held: Option<i32>,
+}
+
+#[derive(Clone, Copy, Debug)]
+pub(crate) enum RotationInput {
+    Step(i32),
+    Cancel,
+    Press(i32),
+    Release(i32),
+}
+
+impl UnitRotation {
+    pub(crate) fn index(self) -> u32 {
+        self.index.into()
+    }
+
+    pub(crate) fn yaw(self) -> f32 {
+        use core::f32::consts::{FRAC_PI_2, FRAC_PI_4, PI};
+        const ANGLES: [f32; 8] = [FRAC_PI_4, 0.0, -FRAC_PI_4, -FRAC_PI_2, -2.356_194_5, PI, 2.356_194_5, FRAC_PI_2];
+        ANGLES[self.index as usize]
+    }
+
+    /// Rotate on release, like the original arrow. Ignore releases for a key held outside the tab.
+    pub(crate) fn input(&mut self, input: RotationInput) -> Option<f32> {
+        let direction = match input {
+            RotationInput::Cancel => {
+                self.held = None;
+                return None;
+            }
+            RotationInput::Press(direction) => {
+                self.held = Some(direction);
+                return None;
+            }
+            RotationInput::Release(direction) if self.held == Some(direction) => direction,
+            RotationInput::Release(_) => return None,
+            RotationInput::Step(direction) => direction,
+        };
+        self.held = None;
+        self.index = (self.index + if direction < 0 { 7 } else { 1 }) % 8;
+        Some(self.yaw())
+    }
+}
+
 /// The unit tab (`EESEUnit`).
 #[derive(Debug, Default)]
 pub struct UnitTab {
+    /// Owning form for model updates even while the active editor changes.
+    #[cfg_attr(test, allow(dead_code))]
+    pub(crate) form: usize,
     /// the C++ shell (its build tools) and the editor's player combo box
     pub shell: usize,
     pub players: usize,
@@ -220,7 +264,6 @@ pub struct UnitTab {
     pub family_button: usize,
     pub cargo_list: usize,
     pub remove_cargo: usize,
-    pub rotation: usize,
     pub mouse_click: usize,
     pub lasso: usize,
     pub place_unit: usize,
@@ -321,10 +364,10 @@ pub fn placeable(c: i32, layer: i32) -> bool {
 
 impl UnitTab {
     /// `EESEUnit`'s constructor on the form: the sort event, the cargo title, the owner and sort radios, the six
-    /// type buttons, the class and cargo lists, the remove and rotation buttons, the actions and the selection and
+    /// type buttons, the class and cargo lists, the remove button, the actions and the selection and
     /// command tools, the background, the upgrade panel; `index` is the form's next control index (advanced).
     pub fn new<H: SeplHost + ?Sized>(h: &mut H, shell: usize, form: usize, players: usize, index: &mut u32) -> UnitTab {
-        let mut u = UnitTab { shell, players, ..UnitTab::default() };
+        let mut u = UnitTab { form, shell, players, ..UnitTab::default() };
         u.sort_event = made(h, EE_SCREENS_SEUN_OP_SORT_EVENT, 0, 0, [0; 4], [0.0; 4]);
         let ev = u.sort_event;
         let font = EE_SCREENS_SEPL_FONT_SCREEN;
@@ -378,7 +421,7 @@ impl UnitTab {
         u.remove_cargo =
             made(m.h, EE_SCREENS_SEUN_OP_REMOVE_CARGO, form, 0, [m.index as i32, 0, 0, 0], [x, 0.0, 0.0, 0.0]);
         m.index += 1;
-        u.rotation = made(m.h, EE_SCREENS_SEUN_OP_ROTATION, form, 0, [m.index as i32, 0, 0, 0], [0.0; 4]);
+        // Preserve the rotation arrow's logical index. It is drawn and managed by iced.
         m.index += 1;
         let action = |h: &mut H, kind: i32| made(h, EE_SCREENS_SEUN_OP_ACTION, 0, 0, [kind, 0, 0, 0], [0.0; 4]);
         u.mouse_click = action(m.h, EE_SCREENS_SEUN_ACTION_CLICK);
@@ -427,7 +470,6 @@ impl UnitTab {
             self.unit_list,
             self.cargo_list,
             self.remove_cargo,
-            self.rotation,
             self.select_units,
             self.command_units,
         ] {
@@ -567,13 +609,6 @@ impl UnitTab {
         } else {
             !radio_checked(h, self.players_button) as i32 + 1
         }
-    }
-
-    /// `GetRotationAngle`: the rotation button's yaw.
-    pub fn rotation_angle<H: SeplHost + ?Sized>(&self, h: &mut H) -> f32 {
-        let (mut i, mut f) = ([0i32; 4], [0.0f32; 4]);
-        h.op(EE_SCREENS_SEUN_OP_ANGLE, [self.rotation, 0, 0], &mut i, &mut f);
-        f[0]
     }
 
     /// `GetSortMode`: 0 name, 1 epoch, 2 family, 3 none checked.
@@ -775,15 +810,14 @@ impl UnitTab {
         }
     }
 
-    /// `UpdateKeys`: Delete deletes the selected units (Shift: the action's group flag); then the rotation keys.
+    /// `UpdateKeys`: Delete deletes the selected units (Shift: the action's group flag).
     pub fn update_keys<H: SeplHost + ?Sized>(&self, h: &mut H) {
-        if op(h, EE_SCREENS_SEUN_OP_SELECTED_COUNT, [0, self.rotation, 0], [0; 4], [0.0; 4]) as u32 > 0 {
+        if op(h, EE_SCREENS_SEUN_OP_SELECTED_COUNT, [0; 3], [0; 4], [0.0; 4]) as u32 > 0 {
             let keys = op(h, EE_SCREENS_SEUN_OP_KEYS, [0; 3], [0; 4], [0.0; 4]);
             if keys & 1 != 0 {
                 op(h, EE_SCREENS_SEUN_OP_DELETE_SELECTION, [0; 3], [(keys >> 1) & 1, 0, 0, 0], [0.0; 4]);
             }
         }
-        op(h, EE_SCREENS_SEUN_OP_ROTATION_KEYS, [self.rotation, 0, 0], [0; 4], [0.0; 4]);
     }
 }
 
@@ -843,7 +877,6 @@ mod tests {
                 }
                 EE_SCREENS_SEUN_OP_SORT_EVENT
                 | EE_SCREENS_SEUN_OP_REMOVE_CARGO
-                | EE_SCREENS_SEUN_OP_ROTATION
                 | EE_SCREENS_SEUN_OP_ACTION
                 | EE_SCREENS_SEUN_OP_SELECT_UNITS
                 | EE_SCREENS_SEUN_OP_COMMAND_UNITS
@@ -927,7 +960,7 @@ mod tests {
         assert_eq!(u.bitmaps[11], u.type_buttons[5] + 2);
         // the remove button right of the cargo list, rotation after it
         assert_eq!(logged(&r, EE_SCREENS_SEUN_OP_REMOVE_CARGO)[0][0], 70);
-        assert_eq!(logged(&r, EE_SCREENS_SEUN_OP_ROTATION)[0][0], 71);
+        assert_eq!(logged(&r, EE_SCREENS_SEUN_OP_SELECT_UNITS)[0][0], 72);
         // the radios: Players and Alpha checked, under each other
         assert!(r.made[2].extra[0] != 0 && r.made[5].extra[0] != 0 && r.made[6].extra[0] == 0);
         assert_eq!(r.made[2].y, 30.0 + 20.0 - 1.0 + 2.0);
@@ -936,6 +969,27 @@ mod tests {
         assert_eq!(r.mode[&u.cargo_list], EE_SCREENS_SEPL_HIDDEN);
         assert_eq!(r.mode[&u.cargo_title], EE_SCREENS_SEPL_HIDDEN);
         assert_eq!((u.layer.get(), u.sort_mode.get(), u.type_mode.get(), u.under_mouse.get()), (2, 3, 6, -1));
+    }
+
+    #[test]
+    fn unit_rotation_wraps_and_applies_each_key_on_release() {
+        use RotationInput::*;
+        let mut r = UnitRotation::default();
+        assert_eq!(r.index(), 0);
+        assert_eq!(r.yaw(), core::f32::consts::FRAC_PI_4);
+        assert_eq!(r.input(Step(-1)), Some(core::f32::consts::FRAC_PI_2));
+        assert_eq!(r.index(), 7);
+        assert_eq!(r.input(Press(-1)), None);
+        assert_eq!(r.input(Cancel), None);
+        assert_eq!(r.input(Release(-1)), None);
+        assert_eq!(r.input(Press(1)), None);
+        assert_eq!(r.input(Release(-1)), None);
+        assert_eq!(r.input(Release(1)), Some(core::f32::consts::FRAC_PI_4));
+        assert_eq!(r.input(Release(1)), None);
+        assert_eq!(r.input(Step(1)), Some(0.0));
+        assert_eq!(r.input(Press(-1)), None);
+        assert_eq!(r.input(Release(-1)), Some(core::f32::consts::FRAC_PI_4));
+        assert_eq!(r.index(), 0);
     }
 
     #[test]

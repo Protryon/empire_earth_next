@@ -820,9 +820,6 @@ pub(crate) fn seunx(op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [f32; 4]) 
                 direct::control_call(o, EeUiControlCall::SetTrigger, up, p[2] as isize);
             }
             EE_SCREENS_SEUNX_RADIO_STRING_ID => fields(o, |r| r.mStringTableID = i[0] as u32),
-            EE_SCREENS_SEUNX_ROTATION_STRING => {
-                fields(o, |r| r.mStringTableID = ee_base::string_ids::IDS_ROTATE as u32)
-            }
             EE_SCREENS_SEUNX_ADD_RADIO | EE_SCREENS_SEUNX_ADD_BUTTON => {
                 direct::form_call(o, EeUiFormCall::AddControl, p[2] as isize, i[0] as u32 as isize);
             }
@@ -871,9 +868,6 @@ pub(crate) fn seunx(op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [f32; 4]) 
             EE_SCREENS_SEUNX_ALL_DIRTY => {
                 let current = direct::manager_call(ui_manager(), EeUiManagerCall::CurrentForm, 0, 0, 0);
                 direct::form_call(current as Cpp, EeUiFormCall::SetAllControlsDirty, 0, 0);
-            }
-            EE_SCREENS_SEUNX_ROTATION_ANGLE => {
-                return Some(shell_op(p[1], EE_SCREENS_SKOP_ROTATION_ANGLE, 0) as u32 as i32);
             }
             EE_SCREENS_SEUNX_TYPE_AT => {
                 return Some(shell_op(p[1], EE_SCREENS_SKOP_UL_TYPE_AT, i[0] as u32 as i64) as i32 as i32);

@@ -356,30 +356,9 @@ fn pick_keys_mouse_and_the_rest() {
     run(&mut fake, EE_SCREENS_SEUN_OP_UPGRADE_PANEL, [&mut out as *mut usize as usize, 0x50, 0], &mut i, &mut [0.0; 4]);
     assert_eq!((i[0], out), (7, 0x100));
     let mut fake = Fake::new();
-    fake.answers.insert(EE_SCREENS_SEUNX_ROTATION_ANGLE, 1.5f32.to_bits() as i32);
-    let mut f = [0.0; 4];
-    run(&mut fake, EE_SCREENS_SEUN_OP_ANGLE, [0x60, 0, 0], &mut [0; 4], &mut f);
-    assert_eq!(f[0], 1.5);
-    let mut fake = Fake::new();
     run(&mut fake, EE_SCREENS_SEUN_OP_GAME_VIEW, [0; 3], &mut [1, 0, 0, 0], &mut [0.0; 4]);
     assert_eq!(fake.lines[0].4, [225.0, 0.0, 1024.0, 606.0]);
     assert!(!fake.ops().contains(&EE_SCREENS_SEUNX_MINIMAP_REFRESH));
-    // the rotation button: its string, added on layer 6
-    let mut fake = Fake::new();
-    let mut out = 0usize;
-    run(
-        &mut fake,
-        EE_SCREENS_SEUN_OP_ROTATION,
-        [&mut out as *mut usize as usize, 0x70, 0],
-        &mut [71, 0, 0, 0],
-        &mut [0.0; 4],
-    );
-    assert_eq!(
-        fake.ops(),
-        vec![EE_SCREENS_SEUNX_NEW_BUTTON, EE_SCREENS_SEUNX_ROTATION_STRING, EE_SCREENS_SEUNX_ADD_BUTTON]
-    );
-    assert_eq!((fake.lines[0].3, fake.lines[0].4), ([71, SEUNX_KIND_ROTATION, 0x3f5, 0], [500.0, 633.0, 549.0, 682.0]));
-    assert_eq!((fake.lines[2].1, fake.lines[2].2, fake.lines[2].3[0], out), (0x70, 0x100, 6, 0x100));
     let mut fake = Fake::new();
     assert_eq!(run(&mut fake, EE_SCREENS_SEUN_OP_SORT_EVENT, [0; 3], &mut [0; 4], &mut [0.0; 4]).0, None);
 }

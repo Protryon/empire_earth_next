@@ -119,6 +119,10 @@ pub(crate) fn set_trigger_text(description: bool, bytes: &[u8]) {
     });
 }
 
+pub(crate) fn unit_rotation(shell: usize) -> crate::screens::editor_unit::UnitRotation {
+    read_editor(shell, |form| form.model.lock().unit_rotation).unwrap_or_default()
+}
+
 pub(crate) fn editor_snapshot() -> EditorModel {
     read_editor(crate::screens::ui_objects::editor_form() as usize, EditorForm::snapshot).unwrap_or_default()
 }
