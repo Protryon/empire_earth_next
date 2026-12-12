@@ -28,12 +28,12 @@ use crate::resource::{self, EeWonLobbyRes};
 use crate::routelogic::EeWonRouteLogicCall;
 use crate::routelogic::RouteLogicRef;
 use crate::stagingobj::{ee_won_staging_call, ee_won_staging_new_model, EeWonStaging, EeWonStagingCall};
+use crate::text_handle::{self, TextHandle};
 #[cfg(not(test))]
 use ee_won_core::game::is_game as is_real_game;
 use ee_won_core::sound::SoundCall;
 #[cfg(test)]
 use ee_won_gui::compobj::is_real_game;
-use ee_won_gui::guistrobj::{self, EeWonGstr};
 use ee_won_net::authcpp::{ee_won_authctx_made_new, made_auth_core};
 use ee_won_net::authlogin::{ee_won_auth_login_set_wide, EE_WON_AUTH_LOGIN_CDKEY, EE_WON_AUTH_LOGIN_SET_COMMUNITY};
 use ee_won_net::authobj::{ee_won_authctx_kill, ee_won_authctx_login, ee_won_authctx_set_server_context};
@@ -109,14 +109,14 @@ fn rc_drop_val(v: usize) {
 }
 
 fn gstr_empty_held() -> usize {
-    let e = guistrobj::ee_won_gstr_empty() as usize;
+    let e = text_handle::ee_won_gstr_empty() as usize;
     rc(true, e as isize);
     e
 }
 
 pub(crate) fn gstr_from_ascii(s: &[u8]) -> usize {
     let units: Vec<u32> = s.iter().map(|&b| b as u32).collect();
-    guistrobj::gstr_from_units(&units) as usize
+    text_handle::gstr_from_units(&units) as usize
 }
 
 /// Drops a `GamePrv` outside `GLOBALS`'s lock (matches C++ `~WONLobbyPrv` destruction order).
@@ -310,7 +310,7 @@ fn game_prv_host(prv_ptr: *mut c_void, op: EeWonLobbyPrvOp, a: isize) -> isize {
     let default_file = b"WONLobby.cfg";
     match op {
         O::InitErrorClear => {
-            let old = rc_assign(&mut p.init_error, guistrobj::ee_won_gstr_empty() as usize);
+            let old = rc_assign(&mut p.init_error, text_handle::ee_won_gstr_empty() as usize);
             rc_drop_val(old);
             0
         }
@@ -379,8 +379,8 @@ fn game_prv_host(prv_ptr: *mut c_void, op: EeWonLobbyPrvOp, a: isize) -> isize {
                 );
             }
             let add = gstr_from_ascii(&reason);
-            let mut slot = p.init_error as *mut EeWonGstr;
-            // SAFETY: `slot` and `add` are live `EeWonGstr*`s
+            let mut slot = p.init_error as *mut TextHandle;
+            // SAFETY: `slot` and `add` are live `TextHandle*`s
             unsafe { crate::lobbytext::append_text(&mut slot, add as isize) };
             p.init_error = slot as usize;
             rc_drop_val(add);
@@ -1339,9 +1339,9 @@ pub(crate) fn ctl_op(op: crate::lobbyctl::EeWonLobbyCtlOp, a: isize, b: isize) -
         }
         O::AuthPassword => {
             let units = auth_login_units(a, 2);
-            let g = guistrobj::gstr_from_units(&units);
+            let g = text_handle::gstr_from_units(&units);
             // SAFETY: fresh text; caller expects 1 ref (Held)
-            unsafe { guistrobj::gstr_ref(g) };
+            unsafe { text_handle::gstr_ref(g) };
             g as isize
         }
         O::HttpDocIsMotd => {

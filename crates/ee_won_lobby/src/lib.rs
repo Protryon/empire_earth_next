@@ -87,6 +87,7 @@ pub mod srvlistctl;
 pub(crate) mod staging;
 pub(crate) mod stagingobj;
 pub mod statusstr;
+mod text_handle;
 pub(crate) mod widgets;
 // Historical replay of the superseded front-end controls.
 #[cfg(test)]
@@ -108,11 +109,7 @@ pub(crate) mod logicshell;
 /// Bind the lobby runtime before the first network object is created.
 /// Model dispatch needs the game marker even without component layouts.
 pub fn init_runtime() {
-    unsafe extern "C" fn free(object: *mut std::ffi::c_void) {
-        // SAFETY: the network passes the final reference of a registered object.
-        unsafe { ee_won_gui::guistrobj::ee_won_gstr_free(object.cast()) }
-    }
-    ee_won_net::rc::ee_won_rc_set_free(Some(free));
+    ee_won_net::rc::ee_won_rc_set_free(Some(text_handle::free));
     ee_won_core::game::set_game();
     ee_won_net::cfgobject::set_game_base();
 }

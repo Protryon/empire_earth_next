@@ -1,27 +1,13 @@
-//! The lobby hosts' text and event cases answered in Rust in the game (R6 WON GUI round 40): every case that only
-//! made, read, edited or released a lobby text (a `GUIString`, whose text is ee_won_gui's guistrobj.rs `EeWonGstr`
-//! since round 39) or read a WONGUI event's members (compobj.rs `EeWonCompEventRec`, read in place) is answered here
-//! before the C++ host, which lost the case. Reached from the controls' (lobbyctl.rs, rows.rs), the dialogs'
-//! (lobbydlg.rs), the popups' (lobbypopup.rs), the logics' (logics.rs) and RoutingLogic's (routelogic.rs) game
-//! dispatches, only while the WON GUI is the game's (`compobj::is_game`): the drivers' scripted worlds answer the ops
-//! as before.
-//!
-//! The texts' conventions are the hosts': a text argument is a `GUIStringData*` (NULL reads as the empty text, the
-//! hosts' `Txt`), a held text carries one reference, and a `GUIString*` is one pointer to its text (a heap
-//! `GUIString` is a `Box` of one: [`gstring_new`]). The C++ statics the compound cases shared (the text being
-//! built, the formatted text's strings, the column text, the item text's bytes) are this module's slots.
+//! Lobby text arguments are counted handles to immutable model values. A slot holds a single handle.
 
 use std::ffi::c_void;
 use std::sync::atomic::{AtomicPtr, Ordering};
 
+use crate::text_handle::{self as gs, data_units, ee_won_gstr_empty, gstr_ref, gstr_release, TextHandle};
 #[cfg(not(test))]
 use ee_won_core::game::is_game;
 #[cfg(test)]
 use ee_won_gui::compobj::{event_rec, is_game, EeWonCompEventRec};
-use ee_won_gui::guistrobj::{
-    self as gs, data_units, ee_won_gstr_edit, ee_won_gstr_empty, ee_won_gstr_new, ee_won_gstr_read, gstr_ref,
-    gstr_release, EeWonGstr, EeWonGstrOp as GOp, EeWonGstrRead as GRead,
-};
 
 #[cfg(test)]
 use crate::lobbyctl::EeWonLobbyCtlOp as Op;
@@ -39,11 +25,11 @@ pub const EE_WON_CHAT_PARSER_AT: usize = 16;
 // ---- the texts
 
 /// A text argument: NULL is the empty text.
-fn t(p: isize) -> *mut EeWonGstr {
+fn t(p: isize) -> *mut TextHandle {
     if p == 0 {
         ee_won_gstr_empty()
     } else {
-        p as *mut EeWonGstr
+        p as *mut TextHandle
     }
 }
 
@@ -59,23 +45,22 @@ pub(crate) fn len(p: isize) -> isize {
         return 0;
     }
     // SAFETY: a live text
-    unsafe { (*(p as *const EeWonGstr)).buf.length as isize }
+    unsafe { (*(p as *const TextHandle)).value.len() as isize }
 }
 
-/// One of `GUIString`'s reads of `a` against the text `b` (or the read's other argument) and `x`, `y`.
-fn read(op: GRead, a: isize, other: isize, x: i32, y: i32) -> isize {
-    // SAFETY: live texts (NULL reads as empty)
-    unsafe { ee_won_gstr_read(op, a as *const EeWonGstr, other as *const c_void, x, y) as isize }
+/// Compare two live host values using the same platform case mapping as chat.
+fn compare(a: isize, b: isize) -> isize {
+    ee_won_core::guistring::compare(&units(a), &units(b)) as isize
 }
 
 /// `a.findNoCase(b, 0)` of two texts.
 pub(crate) fn find_no_case(a: isize, b: isize) -> isize {
-    read(GRead::FindNoCase, a, b, 0, 0)
+    ee_won_core::guistring::find_no_case(&units(a), &units(b), 0, &ee_won_net::chat::CrtChat) as isize
 }
 
 /// `a.CompareNoCase(b)` of two texts.
 pub(crate) fn compare_no_case(a: isize, b: isize) -> isize {
-    read(GRead::CompareNoCase, a, b, 0, 0)
+    ee_won_core::guistring::compare_no_case(&units(a), &units(b), &ee_won_net::chat::CrtChat) as isize
 }
 
 /// Resource string `row`'s text (`gLobbyResources[row].mString`, read in place).
@@ -84,7 +69,7 @@ pub(crate) fn res(row: isize) -> isize {
 }
 
 /// `p` with one reference more.
-pub(crate) fn held(p: *mut EeWonGstr) -> isize {
+pub(crate) fn held(p: *mut TextHandle) -> isize {
     // SAFETY: a live text
     unsafe { gstr_ref(p) };
     p as isize
@@ -94,14 +79,19 @@ pub(crate) fn held(p: *mut EeWonGstr) -> isize {
 pub(crate) fn release(p: isize) {
     if p != 0 {
         // SAFETY: a held text
-        unsafe { gstr_release(p as *const EeWonGstr) };
+        unsafe { gstr_release(p as *const TextHandle) };
     }
 }
 
 /// A new text of `n` bytes of UTF-8 at `bytes` (`GUIString(const char*, n)`), no reference.
-pub(crate) fn narrow_new(bytes: isize, n: usize) -> *mut EeWonGstr {
-    // SAFETY: `n` bytes at `bytes` (the callers' contract)
-    unsafe { ee_won_gstr_new(GOp::AssignNarrow, bytes as *const c_void, n as u16 as i32, 0) }
+pub(crate) fn narrow_new(bytes: isize, n: usize) -> *mut TextHandle {
+    let n = usize::from(n as u16);
+    if bytes == 0 || n == 0 {
+        return gs::gstr_from_units(&[]);
+    }
+    // SAFETY: the caller provides n readable bytes.
+    let bytes = unsafe { std::slice::from_raw_parts(bytes as *const u8, n) };
+    gs::gstr_from_units(&ee_won_core::guistring::widen(bytes, gs::EE_WON_GSTR_WCHAR as u32))
 }
 
 /// A new text of the units, one reference.
@@ -177,17 +167,21 @@ pub(crate) fn won_text(p: isize) -> WonText {
 ///
 /// # Safety
 /// `slot` holds a live text with its reference.
-unsafe fn append(slot: *mut *mut EeWonGstr, text: isize) {
-    let other: *const EeWonGstr = t(text);
-    // SAFETY: the contract; `other` a live text
-    unsafe { ee_won_gstr_edit(GOp::Append, slot, (&other as *const *const EeWonGstr).cast(), 0, len(text) as i32, 0) };
+unsafe fn append(slot: *mut *mut TextHandle, text: isize) {
+    // SAFETY: the caller holds the slot and its reference, including for a self-append.
+    let old = unsafe { *slot } as isize;
+    let mut value = units(old);
+    value.extend(units(text));
+    // SAFETY: replace before relinquishing the old handle.
+    unsafe { *slot = held_units(&value) as *mut TextHandle };
+    release(old);
 }
 
 /// [`append`] for the lobby's other modules (errscreen.rs).
 ///
 /// # Safety
 /// As [`append`].
-pub(crate) unsafe fn append_text(slot: *mut *mut EeWonGstr, text: isize) {
+pub(crate) unsafe fn append_text(slot: *mut *mut TextHandle, text: isize) {
     // SAFETY: the contract
     unsafe { append(slot, text) }
 }
@@ -197,16 +191,19 @@ pub(crate) unsafe fn append_text(slot: *mut *mut EeWonGstr, text: isize) {
 /// # Safety
 /// As [`append`].
 #[cfg(test)]
-unsafe fn append_unit(slot: *mut *mut EeWonGstr, ch: i32) {
+unsafe fn append_unit(slot: *mut *mut TextHandle, ch: i32) {
     // SAFETY: the contract
-    unsafe { ee_won_gstr_edit(GOp::AppendUnit, slot, std::ptr::null(), ch, 0, 0) };
+    let unit = held_units(&[ch as u32]);
+    // SAFETY: the slot is live and unit has a reference.
+    unsafe { append(slot, unit) };
+    release(unit);
 }
 
 /// `slot->append(GUIString(s))` of a narrow literal.
 ///
 /// # Safety
 /// As [`append`].
-unsafe fn append_str(slot: *mut *mut EeWonGstr, s: &str) {
+unsafe fn append_str(slot: *mut *mut TextHandle, s: &str) {
     let n = held(narrow_new(s.as_ptr() as isize, s.len()));
     // SAFETY: the contract
     unsafe { append(slot, n) };
@@ -214,18 +211,18 @@ unsafe fn append_str(slot: *mut *mut EeWonGstr, s: &str) {
 }
 
 /// A `GUIString` read in place: one text pointer with its reference (a C++ static's stand-in).
-pub(crate) struct Slot(AtomicPtr<EeWonGstr>);
+pub(crate) struct Slot(AtomicPtr<TextHandle>);
 
 impl Slot {
     pub(crate) const fn new() -> Self {
         Slot(AtomicPtr::new(std::ptr::null_mut()))
     }
-    /// The current `EeWonGstr*`.
-    pub(crate) fn get(&self) -> *mut EeWonGstr {
+    /// The current `TextHandle*`.
+    pub(crate) fn get(&self) -> *mut TextHandle {
         self.0.load(Ordering::Acquire)
     }
     /// The `GUIString*`.
-    pub(crate) fn ptr(&self) -> *mut *mut EeWonGstr {
+    pub(crate) fn ptr(&self) -> *mut *mut TextHandle {
         self.0.as_ptr()
     }
     /// `slot = GUIString(p)` (NULL: the empty text).
@@ -246,7 +243,7 @@ impl Slot {
 /// # Safety
 /// `slot` is a `GUIString` (NULL or a held text).
 #[cfg(test)]
-pub(crate) unsafe fn assign(slot: *mut *mut EeWonGstr, p: isize) {
+pub(crate) unsafe fn assign(slot: *mut *mut TextHandle, p: isize) {
     let new = t(p);
     // SAFETY: the contract
     let old = unsafe { *slot };
@@ -276,7 +273,7 @@ pub(crate) fn gstring_of_units(u: &[u32]) -> isize {
 pub(crate) fn gstring_free(g: isize) {
     if g != 0 {
         // SAFETY: the contract: a Box this module made
-        let b = unsafe { Box::from_raw(g as *mut *mut EeWonGstr) };
+        let b = unsafe { Box::from_raw(g as *mut *mut TextHandle) };
         release(*b as isize);
     }
 }
@@ -345,8 +342,8 @@ pub(crate) fn logicmgr_op(op: crate::logicmgr::EeWonLogicMgrOp, a: isize) -> Opt
 // ---- the list items (TextListItem's text and colour, ListItem's members: read in place)
 
 #[cfg(test)]
-fn item_text(item: isize) -> *mut *mut EeWonGstr {
-    (item as usize + EE_WON_TEXT_ITEM_TEXT_AT) as *mut *mut EeWonGstr
+fn item_text(item: isize) -> *mut *mut TextHandle {
+    (item as usize + EE_WON_TEXT_ITEM_TEXT_AT) as *mut *mut TextHandle
 }
 
 #[cfg(test)]
@@ -361,7 +358,7 @@ fn item_rec(item: isize) -> &'static mut ee_won_gui::records::EeWonListItemRec {
 #[cfg(test)]
 static FMT: [Slot; 2] = [Slot::new(), Slot::new()];
 #[cfg(test)]
-struct FmtTexts([*const *mut EeWonGstr; 2]);
+struct FmtTexts([*const *mut TextHandle; 2]);
 // SAFETY: two pointers to the statics above, never written
 #[cfg(test)]
 #[cfg(test)]
@@ -389,14 +386,14 @@ pub(crate) fn ctl_op(op: Op, a: isize, b: isize, c: isize) -> Option<isize> {
         Op::MusicStop => snd(R::LobbyGlobal_LobbyMusic_Sound, SC::Stop, 0),
         Op::ClickSoundMute => snd(R::LobbyGlobal_ButtonClick_Sound, SC::SetMuted, a),
         Op::LogonSoundStop => snd(R::LobbyGlobal_SierraLogon_Sound, SC::Stop, 0),
-        Op::TextFind => read(GRead::Find, a, b, 0, 0),
-        Op::TextToInt => read(GRead::ToInt, a, 0, 0, 0),
-        Op::TextCompareNoCase => read(GRead::CompareNoCase, a, b, 0, 0),
-        Op::TextFindNoCase => read(GRead::FindNoCase, a, b, 0, 0),
-        Op::TextFindRes => read(GRead::FindNoCase, a, res(b), 0, 0),
+        Op::TextFind => ee_won_core::guistring::find(&units(a), &units(b), 0) as isize,
+        Op::TextToInt => ee_won_core::guistring::to_int(&units(a), 0, &ee_won_net::chat::CrtChat) as isize,
+        Op::TextCompareNoCase => compare_no_case(a, b),
+        Op::TextFindNoCase => find_no_case(a, b),
+        Op::TextFindRes => find_no_case(a, res(b)),
         Op::TextLen => len(a),
         Op::TextAt => units(a).get(b as usize).map_or(0, |&u| u as i32 as isize),
-        Op::TextEquals => isize::from(read(GRead::Compare, a, b, 0, 0) == 0),
+        Op::TextEquals => isize::from(compare(a, b) == 0),
         Op::TextAlloc => narrow_new(a, b as usize) as isize,
         // an input box's `GetText()`, a combo box's `mEdit->GetText()` (no reference added)
         Op::InputText => input_text(a),
@@ -420,7 +417,7 @@ pub(crate) fn ctl_op(op: Op, a: isize, b: isize, c: isize) -> Option<isize> {
         }
         // the held text `a` (its reference now the result's) with the text `b`, or the bytes `b` of `c`, after it
         Op::TextAppend | Op::TextAppendBytes => {
-            let mut s = a as *mut EeWonGstr;
+            let mut s = a as *mut TextHandle;
             if op == Op::TextAppend {
                 // SAFETY: `s` holds `a`'s reference
                 unsafe { append(&mut s, b) };
@@ -471,7 +468,7 @@ pub(crate) fn ctl_op(op: Op, a: isize, b: isize, c: isize) -> Option<isize> {
                     if c == 0 { cp.text(crate::chatobj::EeWonChatParserText::TargetName).to_vec() } else { Vec::new() },
                 )
             });
-            let mut s = held(ee_won_gstr_empty()) as *mut EeWonGstr;
+            let mut s = held(ee_won_gstr_empty()) as *mut TextHandle;
             // SAFETY: `s` is the built text's reference
             unsafe {
                 append_unit(&mut s, prefix);
@@ -530,11 +527,9 @@ pub(crate) fn ctl_op(op: Op, a: isize, b: isize, c: isize) -> Option<isize> {
             0
         }
         // SAFETY: two live text rows' texts
-        Op::ItemTextCompare => {
-            read(GRead::CompareNoCase, unsafe { *item_text(a) } as isize, unsafe { *item_text(b) } as isize, 0, 0)
-        }
+        Op::ItemTextCompare => compare_no_case(unsafe { *item_text(a) } as isize, unsafe { *item_text(b) } as isize),
         // SAFETY: a live text row's text
-        Op::TextItemIs => isize::from(read(GRead::Compare, unsafe { *item_text(a) } as isize, b, 0, 0) == 0),
+        Op::TextItemIs => isize::from(compare(unsafe { *item_text(a) } as isize, b) == 0),
         // SAFETY: a live text row's colour
         // SAFETY: a live text row's colour
         Op::ItemGetColor => (unsafe { (*ee_won_gui::records::text_list_item(a)).mColor }) as isize,
@@ -609,7 +604,7 @@ pub(crate) fn logic_op(op: crate::logics::EeWonLogicOp, a: isize, b: isize) -> O
     if !is_game() {
         return None;
     }
-    let slot = a as *mut *mut EeWonGstr;
+    let slot = a as *mut *mut TextHandle;
     let r = match op {
         L::TextNew => gstring_new(if a >= 0 { res(a) } else { 0 }),
         L::MusicSetLooping => snd(R::LobbyGlobal_LobbyMusic_Sound, SC::SetLooping, 1),
@@ -754,7 +749,7 @@ pub(crate) fn eegame_op(op: crate::eegame::EeWonEeGameOp, a: isize, b: isize) ->
         return None;
     }
     match op {
-        G::StringsEqual => Some(isize::from(read(GRead::Compare, a, b, 0, 0) == 0)),
+        G::StringsEqual => Some(isize::from(compare(a, b) == 0)),
         _ => None,
     }
 }

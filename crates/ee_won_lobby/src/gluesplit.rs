@@ -73,7 +73,7 @@ fn text_held(kind: isize, value: isize, out: Out) -> isize {
     if !is_game() {
         return out(Op::TextHeld, kind, value, 0, 0, 0, 0);
     }
-    let empty = || lt::held(ee_won_gui::guistrobj::ee_won_gstr_empty());
+    let empty = || lt::held(crate::text_handle::ee_won_gstr_empty());
     match kind {
         k if k == T::Resource as isize => {
             // SAFETY: the string's GUIString (one text pointer)
@@ -135,7 +135,7 @@ pub(crate) fn game_op(op: Op, v: [isize; 6], out: Out) -> Option<isize> {
                 return None;
             }
             let t = text_held(b, c, out);
-            let p = t as *const ee_won_gui::guistrobj::EeWonGstr;
+            let p = t as *const crate::text_handle::TextHandle;
             // SAFETY: the game's Graphics (its record first); the text a GUIString (one pointer) for the call
             unsafe {
                 ee_won_gui::gfxrun::ee_won_graphics_call(
@@ -148,7 +148,7 @@ pub(crate) fn game_op(op: Op, v: [isize; 6], out: Out) -> Option<isize> {
                     0,
                     0,
                     0,
-                    (&p as *const *const ee_won_gui::guistrobj::EeWonGstr).cast(),
+                    (&p as *const *const crate::text_handle::TextHandle).cast(),
                 )
             };
             crate::lobbytext::release(t);
@@ -391,7 +391,7 @@ pub mod game {
     /// A new text of the UTF-8 bytes as [`held_utf8`] makes it, with no reference yet (`NewGUIStringData`).
     pub fn new_utf8(bytes: &[u8]) -> isize {
         let units: Vec<u32> = String::from_utf8_lossy(bytes).chars().map(|c| c as u32).collect();
-        ee_won_gui::guistrobj::gstr_from_units(&units) as isize
+        crate::text_handle::gstr_from_units(&units) as isize
     }
 
     /// `LobbyMessageBox(title, text)` of two `GUIString`s' addresses (the glue's static texts; nothing without the
@@ -425,7 +425,7 @@ pub mod game {
 
     /// A text's UTF-8 bytes (`WStringToString(GUIString(data), -1)`; 0 is the empty text).
     pub fn utf8_of(data: isize) -> Vec<u8> {
-        let ws = ee_won_gui::guistrobj::EE_WON_GSTR_WCHAR as u32;
+        let ws = crate::text_handle::EE_WON_GSTR_WCHAR as u32;
         ee_won_core::guistring::narrow(&crate::lobbytext::units(data), ws)
     }
 
