@@ -265,6 +265,7 @@ pub(crate) fn hi(v: isize) -> i32 {
 }
 
 /// `sprintf(aBuf, "%d", n)` as a text's units.
+#[cfg(test)]
 fn number_units(n: i32) -> Vec<u32> {
     n.to_string().bytes().map(u32::from).collect()
 }
@@ -322,14 +323,6 @@ pub(crate) fn dlg_op(dialog: isize, op: DOp, a: isize, b: isize, c: isize) -> Op
             crate::modelobj::set_text(a, field, text);
             Some(0)
         }
-        // the labels' and buttons' texts: a number, a resource string, a text (NULL: the empty one); the label's
-        // vertical pad
-        DOp::LabelSetNumber => {
-            let t = crate::lobbytext::held_units(&number_units(b as i32));
-            let r = label_set(a, t, true);
-            crate::lobbytext::release(t);
-            r
-        }
         DOp::LabelSetRes => label_set(a, crate::lobbytext::res(b), true),
         DOp::ButtonSetRes => button_set(a, crate::lobbytext::res(b)),
         DOp::LabelSetText => label_set(a, crate::lobbytext::of(b), true),
@@ -340,18 +333,22 @@ pub(crate) fn dlg_op(dialog: isize, op: DOp, a: isize, b: isize, c: isize) -> Op
         }
         DOp::InputTextLength => Some(input(a)?.real_text().len() as isize),
         DOp::InputShownLength => Some(input(a)?.shown_len() as isize),
+        #[cfg(test)]
         DOp::InputToInt => {
             Some(ee_won_core::guistring::to_int(&input(a)?.real_text(), 0, &ee_won_net::chat::CrtChat) as isize)
         }
+        #[cfg(test)]
         DOp::InputSetNumber => {
             input(a)?.set_text(&number_units(b as i32), c != 0);
             Some(0)
         }
+        #[cfg(test)]
         DOp::InputSelectRange => {
             input(a)?.select_range(b as i32, c as i32);
             Some(0)
         }
         // Button and the component members
+        #[cfg(test)]
         DOp::ButtonIsDisabled => Some(m::is_disabled(a) as isize),
         DOp::ButtonIsChecked => {
             Some(((button(a)?.call(EeWonBtnCall::GetField, EeWonBtnField::Flags as isize, 0, 0) & 4) != 0) as isize)

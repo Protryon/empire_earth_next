@@ -63,11 +63,6 @@ pub(crate) fn comp_op(op: EeWonLobbyDlgOp, a: isize, b: isize, c: isize) -> Opti
         O::Width => m::width(a) as isize,
         O::Height => m::height(a) as isize,
         O::IsVisible => m::is_visible(a) as isize,
-        // `mInputFilter = InputBox::NumericFilter`: the Rust box's flag (R6 WON GUI round 43)
-        O::InputSetNumeric => {
-            ee_won_gui::inputobj::set_numeric(a);
-            0
-        }
         O::RequestFocus => {
             call(K::RequestFocus, 0, 0);
             0
@@ -84,31 +79,42 @@ pub(crate) fn comp_op(op: EeWonLobbyDlgOp, a: isize, b: isize, c: isize) -> Opti
 #[repr(u32)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum EeWonLobbyDlgKind {
+    #[cfg(test)]
     LanName = 0,
+    #[cfg(test)]
     Password = 1,
+    #[cfg(test)]
     AddFriend = 2,
+    #[cfg(test)]
     DirectConnect = 3,
+    #[cfg(test)]
     LanPort = 4,
     CreateRoom = 5,
     CreateGame = 6,
     AdminAction = 7,
     /// StatusDialog (round 2): DialogLogic's status box.
+    #[cfg(test)]
     Status = 8,
     /// OkCancelDialog (round 2): DialogLogic's OK/Cancel and Yes/No box.
+    #[cfg(test)]
     OkCancel = 9,
     /// RoomDialog (round 3): no control (its RoomCtrl member was never set).
     Room = 10,
     /// TOUDialog (round 3): the terms of use.
+    #[cfg(test)]
     Tou = 11,
     /// BadUserDialog (round 3): the moderators' banned and muted users.
     BadUser = 12,
     /// ChooseNetworkAdapterDialog (round 3): InitLogic's adapter choice.
+    #[cfg(test)]
     ChooseAdapter = 13,
     /// CreditsDialog (round 3): AccountLogic's credits, with the scrolling text it holds.
     Credits = 14,
     /// EELobbyConnectDialog (round 5): the players' connection wait before a launch.
+    #[cfg(test)]
     Connect = 15,
     /// EELobbyFileDialog (round 6): the game room's saved games, loaded or deleted.
+    #[cfg(test)]
     File = 16,
 }
 
@@ -123,8 +129,10 @@ pub enum EeWonLobbyDlgType {
     /// a plain `Component` (round 2)
     Component = 4,
     /// a `WONFrameComponent` (round 2)
+    #[cfg(test)]
     Frame = 5,
     /// a `BrowserComponent` (round 3)
+    #[cfg(test)]
     Browser = 6,
     /// a `MultiListArea` (round 3)
     MultiList = 7,
@@ -211,16 +219,21 @@ pub enum EeWonLobbyDlgOp {
     /// `((InputBox*)a)->mText.length()` (the shown text: a password box's stars).
     InputShownLength,
     /// `((InputBox*)a)->GetText().mData->ToInt(0)`.
+    #[cfg(test)]
     InputToInt,
     /// `((InputBox*)a)->mInputFilter = InputBox::NumericFilter` (the game: inputobj.rs set_numeric).
+    #[cfg(test)]
     InputSetNumeric,
     /// `sprintf(aBuf, "%d", b); ((InputBox*)a)->SetText(GUIString(new GUIStringData(aBuf)), c != 0)`.
+    #[cfg(test)]
     InputSetNumber,
     /// `((InputBox*)a)->SetText(GUIString(""), b != 0)`.
     InputSetEmpty,
     /// `((InputBox*)a)->SelectRange(b, c)`.
+    #[cfg(test)]
     InputSelectRange,
     /// `sprintf(aBuf, "%d", b); ((Label*)a)->SetText(GUIString(new GUIStringData(aBuf)), true)`.
+    #[cfg(test)]
     LabelSetNumber,
     /// `((Label*)a)->SetText(the string b, true)` (`EeWonLobbyDlgString`).
     LabelSetString,
@@ -230,6 +243,7 @@ pub enum EeWonLobbyDlgOp {
     /// ((Label*)a)->SetText(aTitle, true)`.
     AdminTitle,
     /// `((Button*)a)->IsDisabled()` (0 or 1).
+    #[cfg(test)]
     ButtonIsDisabled,
     /// `((Button*)a)->IsChecked()` (0 or 1).
     ButtonIsChecked,
@@ -576,13 +590,16 @@ pub enum EeWonLobbyDlgCall {
     /// `UpdatePasswordVisibility()` (CreateRoom, CreateGame).
     UpdatePasswordVisibility,
     /// LanPort: `SetPort(a)`.
+    #[cfg(test)]
     SetPort,
     /// LanPort: `SetGamePort(a)`.
+    #[cfg(test)]
     SetGamePort,
     /// LanPort: `GetPort()`.
+    #[cfg(test)]
     GetPort,
     /// CreateGame: `SetGameType(a)`.
-    SetGameType,
+    SetGameType = 10,
     /// CreateGame: `GetGame()`, the game with a reference added.
     GetGame,
     /// CreateRoom: `GetPassword()`'s input box, or NULL for the empty string.
@@ -597,19 +614,23 @@ pub enum EeWonLobbyDlgCall {
     Field,
     /// StatusDialog: `SetText(*(GUIString*)a, *(GUIString*)b, c != 0)`; OkCancelDialog: `SetText(title a, body b,
     /// ((GUIString**)c)[0], ((GUIString**)c)[1])`.
+    #[cfg(test)]
     SetText,
     /// StatusDialog: `SetStatus(*(GUIString*)a, b != 0)`.
+    #[cfg(test)]
     SetStatus,
     /// StatusDialog: `mStartTick = a`.
+    #[cfg(test)]
     SetStartTick,
     /// BadUserDialog: `SetUserList((const EeWonRouteOp*)a, b != 0)` (the routing op's bad users).
-    SetUserList,
+    SetUserList = 19,
     /// BadUserDialog: `GetIds(*(IdList*)a)`.
     GetIds,
     /// ChooseNetworkAdapterDialog: `GetSelectedAddress()`.
+    #[cfg(test)]
     SelectedAddress,
     /// CreditsDialog's constructor: `mScrollingText = (ScrollingTextComponent*)a` (held).
-    HoldScrollText,
+    HoldScrollText = 22,
     /// CreditsDialog: `StartScrolling()`.
     StartScrolling,
     /// CreditsDialog: `StopScrolling()`.
@@ -619,15 +640,19 @@ pub enum EeWonLobbyDlgCall {
     /// CreditsDialog: `AddLine(*(const GUIString*)a, (Component*)b, (unsigned long)c)`.
     AddLine,
     /// EELobbyConnectDialog: `Run((EELobbyGame*)a)` (0 or 1).
+    #[cfg(test)]
     ConnectRun,
     /// EELobbyConnectDialog: `End(a != 0)`.
+    #[cfg(test)]
     ConnectEnd,
     /// EELobbyConnectDialog: `SetConnected(a, b != 0)`.
+    #[cfg(test)]
     ConnectSetConnected,
     /// EELobbyFileDialog: `ListFiles(a, b)` (the directory and the extension, NUL-terminated).
+    #[cfg(test)]
     FileListFiles,
     /// `HandleComponentEvent(a)` with `b` the event's `mType` (evmap.rs chooses the kind), `c` its component.
-    RawEvent,
+    RawEvent = 31,
 }
 
 /// The host: `(dialog, op, a, b, c) -> result`. `dialog` is the C++ dialog the Rust object belongs to.
@@ -642,27 +667,32 @@ macro_rules! slot {
     };
 }
 
+#[cfg(test)]
 static LAN_NAME: [EeWonLobbyDlgSlot; 3] = [
     slot!(c"LanNameInput", c"LanNameDialog.cpp", 31, Input),
     slot!(c"OkButton", c"LanNameDialog.cpp", 32, Button),
     slot!(c"CancelButton", c"LanNameDialog.cpp", 33, Button),
 ];
+#[cfg(test)]
 static PASSWORD: [EeWonLobbyDlgSlot; 3] = [
     slot!(c"PasswordInput", c"PasswordDialog.cpp", 24, Input),
     slot!(c"OkButton", c"PasswordDialog.cpp", 25, Button),
     slot!(c"CancelButton", c"PasswordDialog.cpp", 26, Button),
 ];
+#[cfg(test)]
 static ADD_FRIEND: [EeWonLobbyDlgSlot; 3] = [
     slot!(c"NameInput", c"AddFriendDialog.cpp", 25, Input),
     slot!(c"OkButton", c"AddFriendDialog.cpp", 26, Button),
     slot!(c"CancelButton", c"AddFriendDialog.cpp", 27, Button),
 ];
+#[cfg(test)]
 static DIRECT_CONNECT: [EeWonLobbyDlgSlot; 4] = [
     slot!(c"NameInput", c"DirectConnectDialog.cpp", 25, Input),
     slot!(c"AddressInput", c"DirectConnectDialog.cpp", 26, Input),
     slot!(c"AddButton", c"DirectConnectDialog.cpp", 27, Button),
     slot!(c"CancelButton", c"DirectConnectDialog.cpp", 28, Button),
 ];
+#[cfg(test)]
 static LAN_PORT: [EeWonLobbyDlgSlot; 3] = [
     slot!(c"PortInput", c"LanPortDialog.cpp", 32, Input),
     slot!(c"GamePortLabel", c"LanPortDialog.cpp", 35, Label),
@@ -698,6 +728,7 @@ static ADMIN_ACTION: [EeWonLobbyDlgSlot; 10] = [
     slot!(c"ApplyToRoomRadio", c"AdminActionDialog.cpp", 112, Button),
     slot!(c"ApplyToServerRadio", c"AdminActionDialog.cpp", 113, Button),
 ];
+#[cfg(test)]
 static STATUS: [EeWonLobbyDlgSlot; 6] = [
     slot!(c"TitleLabel", c"StatusDialog.cpp", 28, Label),
     slot!(c"CloseButton", c"StatusDialog.cpp", 29, Button),
@@ -706,6 +737,7 @@ static STATUS: [EeWonLobbyDlgSlot; 6] = [
     slot!(c"DialogComponent", c"StatusDialog.cpp", 34, Component),
     slot!(c"Back", c"StatusDialog.cpp", 33, Frame),
 ];
+#[cfg(test)]
 static OK_CANCEL: [EeWonLobbyDlgSlot; 7] = [
     slot!(c"TitleLabel", c"OkCancelDialog.cpp", 26, Label),
     slot!(c"BodyLabel", c"OkCancelDialog.cpp", 28, Label),
@@ -720,6 +752,7 @@ static CREDITS: [EeWonLobbyDlgSlot; 2] = [
     slot!(c"CreditsButton", c"CreditsDialog.cpp", 271, Button),
     slot!(c"CancelButton", c"CreditsDialog.cpp", 272, Button),
 ];
+#[cfg(test)]
 static TOU: [EeWonLobbyDlgSlot; 4] = [
     slot!(c"Browser", c"TOUDialog.cpp", 30, Browser),
     slot!(c"AgreeCheck", c"TOUDialog.cpp", 31, Button),
@@ -732,14 +765,17 @@ static BAD_USER: [EeWonLobbyDlgSlot; 4] = [
     slot!(c"UserListBox", c"BadUserDialog.cpp", 159, Component),
     slot!(c"SimpleUserListBox", c"BadUserDialog.cpp", 160, Component),
 ];
+#[cfg(test)]
 static CHOOSE_ADAPTER: [EeWonLobbyDlgSlot; 2] = [
     slot!(c"AdapterList", c"ChooseNetworkAdapterDialog.cpp", 60, MultiList),
     slot!(c"ActivateButton", c"ChooseNetworkAdapterDialog.cpp", 61, Button),
 ];
+#[cfg(test)]
 static CONNECT: [EeWonLobbyDlgSlot; 2] = [
     slot!(c"ConnectList", c"EELobbyConnectDialog.cpp", 61, List),
     slot!(c"CancelButton", c"EELobbyConnectDialog.cpp", 62, Button),
 ];
+#[cfg(test)]
 static FILE: [EeWonLobbyDlgSlot; 4] = [
     slot!(c"FileList", c"EELobbyFileDialog.cpp", 37, List),
     slot!(c"DeleteButton", c"EELobbyFileDialog.cpp", 40, Button),
@@ -747,33 +783,47 @@ static FILE: [EeWonLobbyDlgSlot; 4] = [
     slot!(c"CancelButton", c"EELobbyFileDialog.cpp", 39, Button),
 ];
 /// StatusDialog looked its frame up before its body.
+#[cfg(test)]
 const STATUS_INIT_ORDER: [usize; 6] = [0, 1, 2, 3, 5, 4];
 /// OkCancelDialog looked up its title, close button, body, buttons, frame, then its body component.
+#[cfg(test)]
 const OK_CANCEL_INIT_ORDER: [usize; 7] = [0, 4, 1, 2, 3, 6, 5];
 /// AdminActionDialog looked its title up last.
 const ADMIN_INIT_ORDER: [usize; 10] = [1, 2, 3, 4, 5, 6, 7, 8, 9, 0];
 /// EELobbyFileDialog looked its list, load, cancel, then delete button up.
+#[cfg(test)]
 const FILE_INIT_ORDER: [usize; 4] = [0, 2, 3, 1];
 
 /// A kind's controls in member order (the order the `SmartPtr` members were destroyed in reverse).
 pub fn slots(kind: EeWonLobbyDlgKind) -> &'static [EeWonLobbyDlgSlot] {
     match kind {
+        #[cfg(test)]
         EeWonLobbyDlgKind::LanName => &LAN_NAME,
+        #[cfg(test)]
         EeWonLobbyDlgKind::Password => &PASSWORD,
+        #[cfg(test)]
         EeWonLobbyDlgKind::AddFriend => &ADD_FRIEND,
+        #[cfg(test)]
         EeWonLobbyDlgKind::DirectConnect => &DIRECT_CONNECT,
+        #[cfg(test)]
         EeWonLobbyDlgKind::LanPort => &LAN_PORT,
         EeWonLobbyDlgKind::CreateRoom => &CREATE_ROOM,
         EeWonLobbyDlgKind::CreateGame => &CREATE_GAME,
         EeWonLobbyDlgKind::AdminAction => &ADMIN_ACTION,
+        #[cfg(test)]
         EeWonLobbyDlgKind::Status => &STATUS,
+        #[cfg(test)]
         EeWonLobbyDlgKind::OkCancel => &OK_CANCEL,
         EeWonLobbyDlgKind::Room => &ROOM,
+        #[cfg(test)]
         EeWonLobbyDlgKind::Tou => &TOU,
         EeWonLobbyDlgKind::BadUser => &BAD_USER,
+        #[cfg(test)]
         EeWonLobbyDlgKind::ChooseAdapter => &CHOOSE_ADAPTER,
         EeWonLobbyDlgKind::Credits => &CREDITS,
+        #[cfg(test)]
         EeWonLobbyDlgKind::Connect => &CONNECT,
+        #[cfg(test)]
         EeWonLobbyDlgKind::File => &FILE,
     }
 }
@@ -789,9 +839,13 @@ use EeWonLobbyDlgOp as Op;
 
 // the controls of each kind, by member index
 const S_INPUT: usize = 0; // the first input of every kind
+#[cfg(test)]
 const LP_LABEL: usize = 1;
+#[cfg(test)]
 const LP_OK: usize = 2;
+#[cfg(test)]
 const AF_OK: usize = 1;
+#[cfg(test)]
 const DC_ADDRESS: usize = 1;
 const CR_PASSWORD: usize = 1;
 const CR_LABEL: usize = 2;
@@ -884,6 +938,7 @@ pub struct EeWonLobbyDlg {
     model: SyncCell<bool>,
     controls: [SyncCell<isize>; MAX_SLOTS],
     /// LanPortDialog's `mGamePort`.
+    #[cfg(test)]
     game_port: SyncCell<u16>,
     /// CreateGameDialog's `mGameType` (the constructor set 0).
     game_type: SyncCell<i32>,
@@ -1003,6 +1058,7 @@ impl EeWonLobbyDlg {
             kind,
             model: SyncCell::new(false),
             controls: Default::default(),
+            #[cfg(test)]
             game_port: SyncCell::new(0),
             game_type: SyncCell::new(0),
             action_type: SyncCell::new(0),
@@ -1107,8 +1163,11 @@ impl EeWonLobbyDlg {
         let table = slots(self.kind);
         let order: Vec<usize> = match self.kind {
             EeWonLobbyDlgKind::AdminAction => ADMIN_INIT_ORDER.to_vec(),
+            #[cfg(test)]
             EeWonLobbyDlgKind::Status => STATUS_INIT_ORDER.to_vec(),
+            #[cfg(test)]
             EeWonLobbyDlgKind::OkCancel => OK_CANCEL_INIT_ORDER.to_vec(),
+            #[cfg(test)]
             EeWonLobbyDlgKind::File => FILE_INIT_ORDER.to_vec(),
             _ => (0..table.len()).collect(),
         };
@@ -1118,6 +1177,7 @@ impl EeWonLobbyDlg {
             if old != 0 {
                 self.op(Op::Release, old, 0, 0);
             }
+            #[cfg(test)]
             if self.kind == EeWonLobbyDlgKind::LanPort && i == S_INPUT {
                 self.on(S_INPUT, Op::InputSetNumeric, 0, 0);
             }
@@ -1242,7 +1302,9 @@ impl EeWonLobbyDlg {
                 let checked = self.flag(TOU_AGREE, Op::ButtonIsChecked);
                 self.on(TOU_ACCEPT, Op::SetEnabled, checked as isize, 0);
             }
+            #[cfg(test)]
             EeWonLobbyDlgKind::AddFriend if text_changed => self.check_input(),
+            #[cfg(test)]
             EeWonLobbyDlgKind::LanPort if text_changed && component == self.ctl(S_INPUT) => self.check_input(),
             EeWonLobbyDlgKind::CreateRoom
                 if kind == EeWonLobbyDlgEvent::ButtonPressed as u32 && component == self.ctl(CR_CHECK) =>
@@ -1274,19 +1336,23 @@ impl EeWonLobbyDlg {
 
     fn reset(&self, a: isize, b: isize) {
         match self.kind {
+            #[cfg(test)]
             EeWonLobbyDlgKind::LanName | EeWonLobbyDlgKind::Password => {
                 self.on(S_INPUT, Op::InputClear, 0, 0);
                 self.on(S_INPUT, Op::RequestFocus, 0, 0);
             }
+            #[cfg(test)]
             EeWonLobbyDlgKind::AddFriend => {
                 self.on(S_INPUT, Op::InputClear, 1, 0);
                 self.on(S_INPUT, Op::RequestFocus, 0, 0);
             }
+            #[cfg(test)]
             EeWonLobbyDlgKind::DirectConnect => {
                 self.on(S_INPUT, Op::RequestFocus, 0, 0);
                 self.on(S_INPUT, Op::InputClear, 0, 0);
                 self.on(DC_ADDRESS, Op::InputClear, 0, 0);
             }
+            #[cfg(test)]
             EeWonLobbyDlgKind::LanPort => {
                 self.on(S_INPUT, Op::RequestFocus, 0, 0);
                 self.check_input();
@@ -1315,17 +1381,14 @@ impl EeWonLobbyDlg {
             EeWonLobbyDlgKind::AdminAction => self.admin_reset(a as i32, b),
             #[cfg(test)]
             EeWonLobbyDlgKind::Tou => self.tou_reset(),
-            #[cfg(not(test))]
-            EeWonLobbyDlgKind::Tou | EeWonLobbyDlgKind::ChooseAdapter => {}
             #[cfg(test)]
             EeWonLobbyDlgKind::ChooseAdapter => self.adapter_reset(),
+            #[cfg(test)]
             EeWonLobbyDlgKind::Status
             | EeWonLobbyDlgKind::OkCancel
-            | EeWonLobbyDlgKind::Room
-            | EeWonLobbyDlgKind::BadUser
-            | EeWonLobbyDlgKind::Credits
             | EeWonLobbyDlgKind::Connect
             | EeWonLobbyDlgKind::File => {}
+            EeWonLobbyDlgKind::Room | EeWonLobbyDlgKind::BadUser | EeWonLobbyDlgKind::Credits => {}
         }
     }
 
@@ -1370,10 +1433,12 @@ impl EeWonLobbyDlg {
 
     fn check_input(&self) {
         match self.kind {
+            #[cfg(test)]
             EeWonLobbyDlgKind::AddFriend => {
                 let len = self.on(S_INPUT, Op::InputShownLength, 0, 0) as u32;
                 self.on(AF_OK, Op::SetEnabled, dialogs::name_enabled(len) as isize, 0);
             }
+            #[cfg(test)]
             EeWonLobbyDlgKind::LanPort => {
                 let port = self.on(S_INPUT, Op::InputToInt, 0, 0) as i32;
                 if dialogs::lan_port_ok(port, self.game_port.get()) {
@@ -1501,14 +1566,17 @@ impl EeWonLobbyDlg {
             C::Slot => return if (a as usize) < MAX_SLOTS { self.ctl(a as usize) } else { 0 },
             C::CheckInput => self.check_input(),
             C::UpdatePasswordVisibility => self.update_password_visibility(),
+            #[cfg(test)]
             C::SetPort => {
                 self.on(S_INPUT, Op::InputSetNumber, a as u16 as isize, 1);
                 self.on(S_INPUT, Op::InputSelectRange, 0, -1);
             }
+            #[cfg(test)]
             C::SetGamePort => {
                 self.game_port.set(a as u16);
                 self.on(LP_LABEL, Op::LabelSetNumber, a as u16 as isize, 0);
             }
+            #[cfg(test)]
             C::GetPort => return self.on(S_INPUT, Op::InputToInt, 0, 0) as u16 as isize,
             C::SetGameType => self.set_game_type(a as i32),
             C::GetGame => return self.get_game(),
@@ -1519,6 +1587,7 @@ impl EeWonLobbyDlg {
             C::NumSeconds => return self.num_seconds() as isize,
             C::Field => {
                 return match a {
+                    #[cfg(test)]
                     0 => self.game_port.get() as isize,
                     1 => self.game_type.get() as isize,
                     2 => self.action_type.get() as isize,
@@ -1559,8 +1628,6 @@ impl EeWonLobbyDlg {
             }
             #[cfg(test)]
             C::SetStartTick => self.start_tick.set(a as u32),
-            #[cfg(not(test))]
-            C::SetStatus | C::SetStartTick | C::SetText => return 0,
             C::SetUserList => {
                 if self.kind == EeWonLobbyDlgKind::BadUser {
                     self.set_user_list(a, b != 0)
@@ -1600,8 +1667,6 @@ impl EeWonLobbyDlg {
                 self.op(Op::ScrollReset, self.scroll_text.get(), 0, 0);
             }
             C::AddLine => self.credits_add_line(a, b, c as u32),
-            #[cfg(not(test))]
-            C::SelectedAddress | C::ConnectRun | C::ConnectEnd | C::ConnectSetConnected | C::FileListFiles => return 0,
             #[cfg(test)]
             C::ConnectRun => {
                 if self.kind == EeWonLobbyDlgKind::Connect {
@@ -2033,8 +2098,10 @@ fn game_find(config: isize, slot: isize) -> isize {
         T::Label => made(M::Label),
         T::Combo => made(M::ComboBox),
         T::Component => !c.is_null(),
+        #[cfg(test)]
         T::Frame => ee_won_gui::registry::lookup::<ee_won_gui::shell::EeWonShell>(c as isize)
             .is_some_and(|s| s.kind() == ee_won_gui::shell::EeWonShellKind::WonFrameComponent),
+        #[cfg(test)]
         T::Browser => made(M::Browser),
         T::MultiList => made(M::MultiListArea),
         T::List => made(M::ListArea),
