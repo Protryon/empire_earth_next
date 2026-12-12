@@ -1,13 +1,12 @@
 //! The terrain tab's host ops that were C++ statement sequences (`ee_screenscpp_setn`, Scenario Editor/
 //! EEUIFSETerrain.cpp; the scenario editor lane's round 4): the terrain tables in the editor, a terrain's values,
-//! the paint type and brush radio buttons, the terrain type and colour lists, the paint control, the preview
+//! the paint type radio buttons, the terrain type and colour lists, the paint control, the preview
 //! bitmap, its texture and tint, the selections, the class button, the load thread's posts, the paint action;
 //! composed here of single C++ statements (`EE_SCREENS_SETNX_*`, `ee_screenscpp_setnx`) in the C++'s order.
 //! [`compose`] answers an `EE_SCREENS_SETN_OP_*` op or `None` for the C++'s.
 
 use ee_base::math::types::GeRectangle;
 
-use crate::screens::editor_brush::EE_SCREENS_SETN_OP_BRUSH;
 use crate::screens::editor_terrain::*;
 
 // ---- the statements (p0 the made object's out slot, else as named; p1, p2 the operands)
@@ -133,9 +132,7 @@ pub const EE_SCREENS_SETNX_T_BITMAP_RELEASE: u32 = 4012;
 pub const EE_SCREENS_SETNX_T_TEXT_DELETE: u32 = 4013;
 pub const EE_SCREENS_SETNX_T_COPY_TEXT_DELETE: u32 = 4014;
 
-/// The shell kinds the radios are (`EE_SCREENS_SK_PAINT_TYPE`, `EE_SCREENS_SK_BRUSH`).
 const SETNX_KIND_PAINT_TYPE: i32 = crate::screens::shells_editor::EE_SCREENS_SK_PAINT_TYPE as i32;
-const SETNX_KIND_BRUSH: i32 = crate::screens::shells::EE_SCREENS_SK_BRUSH as i32;
 /// The labels' and the type list's text colour (0x445... `SetnYellow`).
 const SETNX_YELLOW: [f32; 4] = [0.99607843, 0.96862745, 0.1254902, 0.0];
 
@@ -253,10 +250,8 @@ unsafe fn at(a: usize, k: usize) -> usize {
 }
 
 /// Radio p1's label: background 0.4, its text transparent and yellow (`SetnYellow`).
-fn label(x: &mut Setnx, radio: usize, background: bool) {
-    if background {
-        on(x, EE_SCREENS_SETNX_LABEL_BG, radio, 0, 0);
-    }
+fn label(x: &mut Setnx, radio: usize) {
+    on(x, EE_SCREENS_SETNX_LABEL_BG, radio, 0, 0);
     on(x, EE_SCREENS_SETNX_LABEL_TRANSPARENT, radio, 0, 0);
     raw(x, EE_SCREENS_SETNX_LABEL_YELLOW, [0, radio, 0], [0; 4], SETNX_YELLOW);
 }
@@ -264,14 +259,6 @@ fn label(x: &mut Setnx, radio: usize, background: bool) {
 /// `GERectangle(GE2DPoint(x, y), width, height)` as left, top, right, bottom (its constructor's sums).
 fn sized(x: f32, y: f32, width: f32, height: f32) -> [f32; 4] {
     [x, y, x + (width - 1.0), y + (height - 1.0)]
-}
-
-/// A shell radio of `kind` with `args`, id, index and checked, at `rect`, on form p1 (the host's text).
-fn radio(x: &mut Setnx, form: usize, kind: i32, args: &[i64], ints: [i32; 3], rect: [f32; 4]) -> usize {
-    let mut block = vec![args.len() as i64];
-    block.extend_from_slice(args);
-    let i = [kind, ints[0], ints[1], ints[2]];
-    mk(x, EE_SCREENS_SETNX_NEW_RADIO, form, block.as_ptr() as usize, i, rect)
 }
 
 /// The rectangle as the four floats a statement's f takes (left, top, right, bottom).
@@ -400,8 +387,16 @@ pub unsafe fn compose(x: &mut Setnx, op: u32, p: [usize; 3], i: &mut [i32; 4], f
             };
             let height = if font < on_height { on_height } else { font };
             let rect = sized(f[0], f[1], 125.0, height);
-            let radio = radio(x, p[1], SETNX_KIND_PAINT_TYPE, &[], [i[0], i[2], i32::from(i[3] != 0)], rect);
-            label(x, radio, true);
+            let args = [0i64];
+            let radio = mk(
+                x,
+                EE_SCREENS_SETNX_NEW_RADIO,
+                p[1],
+                args.as_ptr() as usize,
+                [SETNX_KIND_PAINT_TYPE, i[0], i[2], i32::from(i[3] != 0)],
+                rect,
+            );
+            label(x, radio);
             let c = mk(x, EE_SCREENS_SETNX_RADIO_CONTROL, radio, 0, [0; 4], z);
             // SAFETY: p0 the op's out slot
             unsafe { put(p[0], 0, c) };
@@ -461,10 +456,8 @@ pub unsafe fn compose(x: &mut Setnx, op: u32, p: [usize; 3], i: &mut [i32; 4], f
             0
         }
         EE_SCREENS_SETN_OP_PAINT => {
-            // SAFETY: p2 the op's three handles, the shell's arguments
-            let args = unsafe { [3, at(p[2], 0) as i64, at(p[2], 1) as i64, at(p[2], 2) as i64] };
             let rect = sized(0.0, 0.0, crate::screens::editor_form::editor_width(), 606.0);
-            let t = mk(x, EE_SCREENS_SETNX_PAINT_NEW, p[1], args.as_ptr() as usize, [i[0], 0, 0, 0], rect);
+            let t = mk(x, EE_SCREENS_SETNX_PAINT_NEW, p[1], p[2], [i[0], 0, 0, 0], rect);
             on(x, EE_SCREENS_SETNX_ADD_CONTROL, p[1], t, 0);
             // SAFETY: p0 the op's out slot
             unsafe { put(p[0], 0, t) };
@@ -546,17 +539,6 @@ pub unsafe fn compose(x: &mut Setnx, op: u32, p: [usize; 3], i: &mut [i32; 4], f
             };
             // SAFETY: p1 the op's out slot
             unsafe { put(p[1], 0, action) };
-            0
-        }
-        EE_SCREENS_SETN_OP_BRUSH => {
-            on(x, EE_SCREENS_SETNX_STRING, 0, 0, i[2]);
-            let args = [p[2] as i64, i64::from(i[0])];
-            let rect = sized(f[0], f[1], 100.0, 20.0);
-            let radio = radio(x, p[1], SETNX_KIND_BRUSH, &args, [i[1], i[3], i32::from(i[0] == 0)], rect);
-            label(x, radio, false);
-            let c = mk(x, EE_SCREENS_SETNX_RADIO_CONTROL, radio, 0, [0; 4], z);
-            // SAFETY: p0 the op's out slot
-            unsafe { put(p[0], 0, c) };
             0
         }
         _ => return None,

@@ -50,7 +50,7 @@ impl SeplHost for Rec {
 fn constructor_lays_out_the_tab() {
     let mut h = Rec::default();
     let mut index = 38;
-    let t = ElevationTab::new(&mut h, 0x50, 0x60, 0x70, &mut index);
+    let t = ElevationTab::new(&mut h, 0x50, 0x60, &mut index);
     assert_eq!(index, 47);
     let log = h.log.join("\n");
     assert!(h.log[0].starts_with("900 ix 38"), "{log}");
@@ -101,7 +101,7 @@ fn elevation_tools_keep_separate_ranges_and_hide_both_for_paths() {
 fn model_panel_only_owns_the_world_canvas() {
     let mut h = Rec::default();
     let mut index = 38;
-    let tab = ElevationTab::canvas(&mut h, 0x50, [0x60, 0], &mut index);
+    let tab = ElevationTab::canvas(&mut h, 0x50, 0x60, &mut index);
     assert_eq!(index, 39);
     tab.destroy(&mut h);
     assert_eq!(h.log.len(), 2);

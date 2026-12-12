@@ -80,11 +80,6 @@ pub const EE_SCREENS_SEFMX_LABEL_FIT: u32 = 47;
 /// The form's `SetUseToolTips(true)`, `SetHelpTextTimeDelay(i0)`.
 pub const EE_SCREENS_SEFMX_FORM_TOOL_TIPS: u32 = 48;
 pub const EE_SCREENS_SEFMX_FORM_HELP_DELAY: u32 = 49;
-/// The brush group's index (`sSefxIndex = i0`, read back), `new EEUIFSEBrushGroup(sSefxIndex, GE2DPoint(f0, f1),
-/// form, gU531930)`.
-pub const EE_SCREENS_SEFMX_INDEX_SET: u32 = 50;
-pub const EE_SCREENS_SEFMX_INDEX_GET: u32 = 51;
-pub const EE_SCREENS_SEFMX_NEW_BRUSH_GROUP: u32 = 52;
 /// `new EEARust(kEEAEditorUndo)`, `(kEEAEditorRedo)`; the action button (`new EEUIShellButton(
 /// EE_SCREENS_SK_ACTION_BUTTON, {p0}, i0, no bitmaps, 65 x 25 at (f0, f1), form, i1, 0)`).
 pub const EE_SCREENS_SEFMX_NEW_UNDO_ACTION: u32 = 53;
@@ -94,7 +89,7 @@ pub const EE_SCREENS_SEFMX_NEW_ACTION_BUTTON: u32 = 55;
 pub const EE_SCREENS_SEFMX_STRING: u32 = 56;
 pub const EE_SCREENS_SEFMX_BUTTON_TEXT: u32 = 57;
 /// `gSeplScreenFont = gU531930`, `= gU531938`; `new EESEUnit(form)`; the tab group (`ee_screens_segr_new(i0, form,
-/// its edge scroll, brush group and player combo box, the unit tab's parts p0, the index p2)`).
+/// its edge scroll and player combo box, the unit tab's parts p0, the index p2)`).
 pub const EE_SCREENS_SEFMX_FONT_SMALL: u32 = 58;
 pub const EE_SCREENS_SEFMX_FONT_LARGE: u32 = 59;
 pub const EE_SCREENS_SEFMX_NEW_UNIT_PARTS: u32 = 60;
@@ -142,12 +137,10 @@ pub const EE_SCREENS_SEFMX_RADIO_CHECK: u32 = 86;
 pub const EE_SCREENS_SEFMX_DEREF_TEXTURE: u32 = 87;
 pub const EE_SCREENS_SEFMX_DEREF_ACTION: u32 = 88;
 pub const EE_SCREENS_SEFMX_DEREF_SCROLL: u32 = 89;
-/// `delete` p0 as a control, a tab group (`ee_screens_segr_free`'s unit tab parts deleted), the poll, the brush
-/// group, the full background.
+/// `delete` p0 as a control, a tab group (`ee_screens_segr_free`'s unit tab parts deleted), the poll or the full background.
 pub const EE_SCREENS_SEFMX_DELETE_CONTROL: u32 = 90;
 pub const EE_SCREENS_SEFMX_DELETE_TAB_GROUP: u32 = 91;
 pub const EE_SCREENS_SEFMX_DELETE_POLL: u32 = 92;
-pub const EE_SCREENS_SEFMX_DELETE_BRUSH_GROUP: u32 = 93;
 pub const EE_SCREENS_SEFMX_DELETE_FULL_BACKGROUND: u32 = 94;
 /// `gGraphics->PostClearRenderObjects()`, `PostPushRenderObject(gU56534C)`, `EEPostGraphicsAll()`.
 pub const EE_SCREENS_SEFMX_CLEAR_RENDER: u32 = 95;
@@ -518,13 +511,6 @@ pub unsafe fn compose(x: &mut Sefmx, op: u32, p: [usize; 3], i: &mut [i32; 4], f
             put(out, 0, t);
             0
         },
-        EE_SCREENS_SEFM_OP_BRUSH_GROUP => unsafe {
-            let index = p2 as *mut u32;
-            st(x, EE_SCREENS_SEFMX_INDEX_SET, [0; 3], [*index as i32, 0, 0, 0], none);
-            put(out, 0, mk(x, EE_SCREENS_SEFMX_NEW_BRUSH_GROUP, [0, form, 0], [0; 4], ff));
-            *index = st(x, EE_SCREENS_SEFMX_INDEX_GET, [0; 3], [0; 4], none) as u32;
-            0
-        },
         EE_SCREENS_SEFM_OP_UNDO_REDO => unsafe {
             let redo = ii[0] != 0;
             let kind = if redo { EE_SCREENS_SEFMX_NEW_REDO_ACTION } else { EE_SCREENS_SEFMX_NEW_UNDO_ACTION };
@@ -635,11 +621,10 @@ pub unsafe fn compose(x: &mut Sefmx, op: u32, p: [usize; 3], i: &mut [i32; 4], f
             0
         }
         EE_SCREENS_SEFM_OP_DELETE => {
-            const KINDS: [u32; 5] = [
+            const KINDS: [u32; 4] = [
                 EE_SCREENS_SEFMX_DELETE_CONTROL,
                 EE_SCREENS_SEFMX_DELETE_TAB_GROUP,
                 EE_SCREENS_SEFMX_DELETE_POLL,
-                EE_SCREENS_SEFMX_DELETE_BRUSH_GROUP,
                 EE_SCREENS_SEFMX_DELETE_FULL_BACKGROUND,
             ];
             if let Some(&k) = KINDS.get(ii[0] as usize) {

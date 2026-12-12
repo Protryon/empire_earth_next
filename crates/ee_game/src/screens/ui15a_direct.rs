@@ -1114,9 +1114,9 @@ pub(crate) fn shell_case(c: usize, op: u32, a: i64, b: i64, f: &mut [f32; 4]) ->
         use crate::screens::editor_tscreen_ffi::EE_SCREENS_SETS_REFRESH_SCREEN;
         use crate::screens::editor_unit_ffi::EE_SCREENS_SEUN_SELECT;
         use crate::screens::shells::{
-            EE_SCREENS_SH_BG_PLAYER_COLOR, EE_SCREENS_SH_BRUSH_SIZE, EE_SCREENS_SH_COPY_FIRST_TO_ALL,
-            EE_SCREENS_SH_OBJECT_STORE, EE_SCREENS_SH_OBJECT_UPDATE_SELECTION, EE_SCREENS_SH_SELECTION_INDEX,
-            EE_SCREENS_SH_TRIGGER_JUMP, EE_SCREENS_SH_TRIGGER_REFRESH, EE_SCREENS_SH_TRIGGER_REFRESH_SCREEN,
+            EE_SCREENS_SH_BG_PLAYER_COLOR, EE_SCREENS_SH_COPY_FIRST_TO_ALL, EE_SCREENS_SH_OBJECT_STORE,
+            EE_SCREENS_SH_OBJECT_UPDATE_SELECTION, EE_SCREENS_SH_SELECTION_INDEX, EE_SCREENS_SH_TRIGGER_JUMP,
+            EE_SCREENS_SH_TRIGGER_REFRESH, EE_SCREENS_SH_TRIGGER_REFRESH_SCREEN,
         };
         use crate::screens::shells_dialog::EE_SCREENS_SH_CLOSE_FORM;
         use crate::screens::shells_editor::{
@@ -1281,12 +1281,6 @@ pub(crate) fn shell_case(c: usize, op: u32, a: i64, b: i64, f: &mut [f32; 4]) ->
             }
             EE_SCREENS_SH_COPY_FIRST_TO_ALL => {
                 se_player_call(EE_SCREENS_SEPL_COPY_FIRST_TO_ALL, 0, 0);
-                0
-            }
-            EE_SCREENS_SH_BRUSH_SIZE => {
-                if let Some(form) = direct::with_fields(ctl, |f| f.mForm) {
-                    editor_form_ffi::update_model(form as usize, |model| model.brush.size = b as u32);
-                }
                 0
             }
             _ => return None,

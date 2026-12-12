@@ -352,7 +352,7 @@ impl ScreenId {
             ScreenId::GameTools => s.mIcedGameTools,
             ScreenId::ScenarioIntro => s.mIcedScenarioIntro,
             ScreenId::Diplomacy => s.mIcedDiplomacy,
-            ScreenId::ScenarioEditor => s.mIcedScenarioEditor,
+            ScreenId::ScenarioEditor => true,
             ScreenId::CustomCampaign => s.mIcedCustomCampaign,
             ScreenId::CampaignScenario => s.mIcedCampaignScenario,
             ScreenId::CivChoice => s.mIcedCivChoice,

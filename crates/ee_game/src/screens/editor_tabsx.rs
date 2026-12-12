@@ -66,7 +66,7 @@ pub const EE_SCREENS_SEMPX_PROCESS_SELECTION: u32 = 27;
 pub const EE_SCREENS_SEMPX_FILE_ENTRIES: u32 = 28;
 
 // ---- the elevation tab's statements (`ee_screenscpp_seelx`; p0 the object, p1 the form)
-/// The paint area (`new EEUIShellControl(EE_SCREENS_SK_PAINT_ELEVATION, {the two words at p2}, kSEElevationPaint,
+/// The paint area (`new EEUIShellControl(EE_SCREENS_SK_PAINT_ELEVATION, {the scroll action p2}, kSEElevationPaint,
 /// 1024 x 606 at the top left, form, i0, 0)`).
 pub const EE_SCREENS_SEELX_NEW_PAINT: u32 = 0;
 /// The elevation slider (`new EEUIShellSlider(EE_SCREENS_SK_ELEVATION_SLIDER, {}, kSEElevationElevationSlider, 20 x

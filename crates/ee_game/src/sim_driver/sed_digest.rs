@@ -795,7 +795,13 @@ pub(crate) fn brush_label(row: crate::screens::editor_brush::BrushRow) -> &'stat
 }
 
 /// Serialize the iced panel in the form query's native control vocabulary.
-fn brush_control(index: u32, row: crate::screens::editor_brush::BrushRow, groups: &str, selected: u32) -> String {
+pub(crate) fn brush_control(
+    index: u32,
+    row: crate::screens::editor_brush::BrushRow,
+    groups: &str,
+    selected: u32,
+    text: &str,
+) -> String {
     use crate::screens::editor_brush::BrushRow;
     let [x, y, w, h] = row.bounds();
     let rect = rect_text([x, y, x + w - 1.0, y + h - 1.0]);
@@ -803,7 +809,7 @@ fn brush_control(index: u32, row: crate::screens::editor_brush::BrushRow, groups
         crate::screens::editor_seunx::sepl_color(crate::screens::editor_players::EE_SCREENS_SEPL_FG)
             .unwrap_or_default(),
     );
-    let label = format!(" fg={fg} tr=1 fh={} '' lines=1 '{}'", g(BrushRow::FONT_HEIGHT), brush_label(row));
+    let label = format!(" fg={fg} tr=1 fh={} '' lines=1 '{}'", g(BrushRow::FONT_HEIGHT), text);
     let (kind, details) = match row {
         BrushRow::Header => ("UITextLabel", label),
         BrushRow::Preset(size) => ("EEUIFSERBBrush", format!(" k={}{label} btn fg=none", u8::from(size == selected))),
@@ -853,7 +859,7 @@ pub fn form_digest(first: u32, last: u32, group: i32, out: &mut Vec<String>) {
         let i = i - 1;
         if let Some(row) = snapshot.brush_start.and_then(|first| BrushRow::at(first, i)) {
             if group < 0 || BrushRow::GROUPS.contains(&group) {
-                out.push(brush_control(i, row, &brush_groups.join(","), snapshot.brush.size));
+                out.push(brush_control(i, row, &brush_groups.join(","), snapshot.brush.size, brush_label(row)));
             }
             continue;
         }
