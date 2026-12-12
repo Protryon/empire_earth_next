@@ -70,7 +70,7 @@ use ee_data as _;
 // glTF -> .cem and PNG -> .sst (ee_openformats/src/ffi.rs): the open-format readers GEOpenFormatsFile.cpp calls
 use ee_render as _;
 
-// The platform layer (PlatFile, PlatThread, PlatSocket, PlatWindow on SDL3, PlatFont).
+// The platform layer (PlatFile, PlatThread, PlatSocket, PlatWindow on winit, PlatFont).
 use ee_base as _;
 
 // the WON library's leaves (ee_won/src/ffi.rs): the buffers' and text helpers, CRC-16, MD5, Blowfish, ElGamal, the auth
@@ -575,6 +575,15 @@ pub mod test_fixture;
 
 /// Run `ee-aoc` with process arguments (`argv`, including `argv[0]`).
 pub fn run_aoc(args: &[String]) -> i32 {
+    #[cfg(unix)]
+    if gamecpp::posix_main::sim_skip(&args.iter().map(String::as_bytes).collect::<Vec<_>>()) >= 0 {
+        return gamecpp::posix_main::run(args);
+    }
+    let args = args.to_owned();
+    ee_base::plat_winit::run(move || run_windowed(&args), rts::graphics::redraw_requested)
+}
+
+fn run_windowed(args: &[String]) -> i32 {
     #[cfg(windows)]
     {
         let cmd = if args.len() > 1 { args[1..].join(" ") } else { String::new() };

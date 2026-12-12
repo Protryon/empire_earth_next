@@ -249,7 +249,7 @@ pub fn pressed(which: UiKeyPress) -> bool {
         Query::Value(k) => k.value(),
         Query::Pressed(k) => i32::from(k.test(HotKeyEvent::JustPressed)),
         Query::Released(k) => i32::from(k.test(HotKeyEvent::JustUnpressed)),
-        Query::NumLockOff => i32::from(crate::plat_sdl::exports::PlatKeyIsToggled(VK_NUMLOCK) == 0),
+        Query::NumLockOff => i32::from(crate::plat_winit::exports::PlatKeyIsToggled(VK_NUMLOCK) == 0),
     })
 }
 

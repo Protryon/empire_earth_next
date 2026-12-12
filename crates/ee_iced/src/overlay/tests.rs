@@ -229,7 +229,7 @@ fn a_text_input_takes_the_focus_the_platforms_text_and_enter_and_escape_lets_go(
     frame_layers(&mut buffer, &mut session, Backdrop::Keep, &stack);
     assert!(session.text_focused(), "a click on the input focuses it");
 
-    // what the game's pump hands over: SDL's text event, then the Enter key
+    // what the game's pump hands over: the platform text event, then the Enter key
     let mut text = [0u8; 64];
     text[..2].copy_from_slice(b"Ab");
     session.push(

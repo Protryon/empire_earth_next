@@ -444,10 +444,10 @@ fn exec_host(cmd: HostCmd<'_>) -> isize {
             HostCmd::WindowOsOp(win, op) => {
                 let os = ee_render::ge::smallobj::ee_ge_win_os(ee_render::ge::cppobj::plain(win)).cast();
                 match op {
-                    0 => ee_base::plat_sdl::exports::PlatWindowShow(os, 0),
-                    1 => ee_base::plat_sdl::exports::PlatWindowRaise(os),
-                    2 => ee_base::plat_sdl::exports::PlatWindowSetFixedSize(os, 1),
-                    3 => ee_base::plat_sdl::exports::PlatTextInputStart(os, 0, 0, 0, 0),
+                    0 => ee_base::plat_winit::exports::PlatWindowShow(os, 0),
+                    1 => ee_base::plat_winit::exports::PlatWindowRaise(os),
+                    2 => ee_base::plat_winit::exports::PlatWindowSetFixedSize(os, 1),
+                    3 => ee_base::plat_winit::exports::PlatTextInputStart(os, 0, 0, 0, 0),
                     _ => {}
                 }
                 0

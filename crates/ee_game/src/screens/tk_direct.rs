@@ -176,7 +176,7 @@ const LC: (i32, i32, i32) = (6, 0, 1);
 /// cbindgen:ignore
 mod sys {
     use core::ffi::c_char;
-    pub(crate) use ee_base::plat_sdl::exports::PlatWindowMinimize;
+    pub(crate) use ee_base::plat_winit::exports::PlatWindowMinimize;
     extern "C" {
         pub fn setlocale(category: i32, locale: *const c_char) -> *mut c_char;
         // the platform's (ee_base plat exports)

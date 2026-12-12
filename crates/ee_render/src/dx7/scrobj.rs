@@ -528,13 +528,13 @@ mod ffi {
         }
         fn failed(&mut self) {
             unsafe {
-                (self.error)(plat::PlatWindowLastError());
+                (self.error)(plat::PlatWindowLastError().as_ptr());
                 ee_base::error::ee_error_record_native(PlatGetLastError() as u32);
             }
             ee_base::error::ee_error_native();
         }
         fn shown(&mut self) {
-            unsafe { plat::PlatCursorShow(0) };
+            plat::PlatCursorShow(0);
             ee_base::ts::ee_ts_dispatch_window_events();
         }
         fn new_window(&mut self, window: H, width: u32, height: u32, style: u32) -> H {

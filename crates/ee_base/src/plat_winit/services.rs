@@ -1,6 +1,6 @@
 //! Desktop services shared by the window system and the game's UI thread.
 
-use std::ffi::{c_char, CStr};
+use std::ffi::CStr;
 use std::io::Write;
 use std::sync::Mutex;
 
@@ -12,13 +12,8 @@ use super::{on_main, set_last_error};
 // Startup supplies these before the event loop and its State exist.
 static APP: Mutex<(String, u32)> = Mutex::new((String::new(), 0));
 
-/// # Safety
-/// A non-null `name` must point to a NUL-terminated string for the duration of this call.
-pub unsafe fn PlatWindowSetAppName(name: *const c_char, icon_resource: u32) {
-    // SAFETY: the caller guarantees the input's lifetime. Copy it before returning.
-    let bytes = unsafe { crate::plat_core::c_text::bytes(name) };
-    let name = String::from_utf8_lossy(bytes).into_owned();
-    *APP.lock().unwrap_or_else(|poisoned| poisoned.into_inner()) = (name, icon_resource);
+pub fn PlatWindowSetAppName(name: &str, icon_resource: u32) {
+    *APP.lock().unwrap_or_else(|poisoned| poisoned.into_inner()) = (name.to_owned(), icon_resource);
 }
 
 pub(super) fn app_name() -> String {

@@ -408,8 +408,8 @@ pub fn sim_mode() -> bool {
 
 /// `PlatWindowGetDisplaySize(NULL, outWidth, outHeight)`.
 pub fn display_size(width: ee_base::shim::ShimOut<i32>, height: ee_base::shim::ShimOut<i32>) {
-    use ee_base::plat_sdl::exports::PlatWindowGetDisplaySize;
-    // SAFETY: the caller's outs (ee_base plat_sdl's export)
+    use ee_base::plat_winit::exports::PlatWindowGetDisplaySize;
+    // SAFETY: the caller's outs (ee_base plat_winit's export)
     unsafe { PlatWindowGetDisplaySize(core::ptr::null_mut(), width.0, height.0) };
 }
 /// `gISMouse->RefreshXY()`.
