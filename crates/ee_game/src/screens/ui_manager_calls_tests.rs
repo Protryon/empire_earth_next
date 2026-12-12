@@ -170,6 +170,15 @@ fn retired_database_factories_have_no_toolkit_owners() {
 
     let db = crate::iced_ui::ui_db::UiDb::repo();
     let retired = [
+        T::kDbControlCheckBox as u32,
+        T::kDbControlRadioButton as u32,
+        T::kDbControlRadioTab as u32,
+        T::kDbControlNumberMultiLineEditBox as u32,
+        T::kDbControlNumberEditBox as u32,
+        T::kDbControlMultiLineEditBox as u32,
+        T::kDbControlEditBox as u32,
+        T::kDbControlListBox as u32,
+        T::kDbControlAutoSelectListBox as u32,
         T::kDbControlFileComboBox as u32,
         T::kDbControlFileListBox as u32,
         T::kDbControlStatusBar as u32,
@@ -185,7 +194,10 @@ fn retired_database_factories_have_no_toolkit_owners() {
     ];
     for control in db.controls() {
         if retired.contains(&control.control_type) {
-            assert!(!crate::iced_ui::creates_toolkit_form(control.form), "toolkit still needs {control:?}");
+            assert!(
+                !crate::iced_ui::creates_toolkit_control(control.form, control.form_index),
+                "toolkit still needs {control:?}"
+            );
         }
     }
 }
