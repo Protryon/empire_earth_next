@@ -829,7 +829,7 @@ pub unsafe fn effect3d<H: Effect3DHost, R: Raster>(
                     drawn_into(x, op.draws(), |l| icon(op, r, g, h, l))
                 }
                 EE_GFX_EFFECT_KIND_TRACER_BEAM => drawn_into(x, op.draws(), |l| tracer(op, r, g, h, l)),
-                EE_GFX_EFFECT_KIND_FARM => farm_effect(op, r, g, h, x),
+                EE_GFX_EFFECT_KIND_FARM => drawn_into(x, op.draws(), |l| farm_effect(op, r, g, h, l)),
                 EE_GFX_EFFECT_KIND_EARTHQUAKE => drawn_into(x, op.draws(), |l| quake(op, r, g, h, l)),
                 k if is_smoke(k) => smoke(op, r, g, h),
                 k if is_particle(k) => drawn_into(x, op.draws(), |l| particles(op, r, g, h, l)),
