@@ -868,12 +868,6 @@ pub(crate) fn rc_start_editor(manager: usize) {
 
 // ---- Batch 2: hud_ctl, shell host cases, icon bar, shell/bars/sf shims
 
-/// `gScreenIndex`.
-pub(crate) fn screen_index() -> u32 {
-    // SAFETY: live C++ global `unsigned long gScreenIndex`
-    unsafe { *(gobj::gScreenIndex.0 as *const u32) }
-}
-
 /// `UIControl::SetRectangle(GERectangle(left, top, right, bottom))`.
 pub(crate) fn control_set_rect(ctl: Cpp, left: f32, top: f32, right: f32, bottom: f32) {
     let fields = direct::fields(ctl);
@@ -1121,24 +1115,7 @@ pub(crate) fn ib_select_these(ids: usize, count: u64) -> usize {
     new_record(ee_sim::message_ids::EEMessageID::kMessageSelectTheseUnits as u8, &[v])
 }
 
-/// `button->GetTexture()` (`EeGameButton.members.mTexture`).
-pub(crate) fn button_texture(button: usize) -> usize {
-    // SAFETY: live `EEButtonObject` (`EeGameButton`)
-    unsafe { (*(button as *const crate::gamecpp::db_media::EeGameButton)).members.mTexture as usize }
-}
-
 // ---- shell / bars / sf shims
-
-pub(crate) fn button_set_face(button: usize, bitmap: usize, control: usize) {
-    let rect = direct::with_fields(control as Cpp, |r| r.mRectangle).unwrap_or_default();
-    crate::gamecpp::db_media::ee_gamecpp_db_button_bitmap(
-        ptr::<c_void>(button as usize),
-        true,
-        ptr::<c_void>(bitmap as usize),
-        core::ptr::from_ref(&rect).cast(),
-        screen_index(),
-    );
-}
 
 fn tile_height(tile: usize) -> f32 {
     // SAFETY: live `Tile`
@@ -1469,35 +1446,6 @@ pub(crate) fn cu_model_new(cu: usize) {
     with_rec!(cu, CommandUnits, crate::screens::hud_fields::EeScreensCommandUnitsObjects, |f| f.mModel = raw);
 }
 
-fn pt_unit(p: usize) -> usize {
-    let id = with_rec!(p, Portrait, crate::screens::hud_fields::EeScreensPortraitFields, |f| f.mUnitID);
-    ee_sim::units::ffi::ee_units_resolve(id) as usize
-}
-
-pub(crate) fn pt_unit_release(p: usize) {
-    // SAFETY: live portrait unit
-    ee_sim::units::cu_fwd_view::unit_dereference(pt_unit(p) as u64);
-}
-
-pub(crate) fn pt_unit_acquire(p: usize) {
-    // SAFETY: live portrait unit
-    ee_sim::units::cu_fwd_view::unit_reference(pt_unit(p) as u64);
-}
-
-pub(crate) fn pt_face_texture(p: usize) {
-    let (bmp, btn) = with_rec!(p, Portrait, crate::screens::hud_fields::EeScreensPortraitFields, |f| {
-        (f.mPortrait as usize, f.mButton as usize)
-    });
-    crate::screens::obj_direct::bitmap_set_texture(bmp, button_texture(btn), screen_index() as u32);
-}
-
-pub(crate) fn pt_face_bitmap(p: usize) {
-    let (bmp, btn) = with_rec!(p, Portrait, crate::screens::hud_fields::EeScreensPortraitFields, |f| {
-        (f.mPortrait as usize, f.mButton as usize)
-    });
-    button_set_face(btn, bmp, p);
-}
-
 pub(crate) fn pt_improvement_level(unit: usize, kind: i64) -> i64 {
     let stats = ee_sim::ids::StatsHandle::opt_raw(r::un(unit).mStats);
     // SAFETY: live unit upgrade's 16 improvement levels
@@ -1522,10 +1470,6 @@ pub(crate) fn pt_total_cost(unit: usize) -> i64 {
     unsafe { r::upgrade_ptr(stats).as_ref() }.map_or(0, |up| up.total_cost as i64)
 }
 
-pub(crate) fn pt_unit_building(p: usize) -> bool {
-    portrait_unit_building(pt_unit(p))
-}
-
 pub(crate) fn portrait_unit_building(unit: usize) -> bool {
     let uc = r::unit_class(unit);
     let cat = r::uc(uc).mCategory as usize;
@@ -1533,10 +1477,6 @@ pub(crate) fn portrait_unit_building(unit: usize) -> bool {
         && ee_sim::units::cls_dispatch::EE_UNIT_CLASS_BODIES[ee_sim::units::cls_dispatch::EE_UNITS_BODY_IS_BUILDING]
             [cat]
             == 1
-}
-
-pub(crate) fn pt_name_improvement(p: usize) {
-    portrait_improvement_name(pt_unit(p))
 }
 
 pub(crate) fn portrait_improvement_name(u: usize) {

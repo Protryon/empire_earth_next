@@ -3,7 +3,7 @@
 //! (`ee_rust_init`).
 //!
 //! - the shells (`EEUIShell`): the Rust kind's override when its mask has the slot (shells_ffi.rs);
-//! - `EEUIRustControl`'s kinds (portrait, the selection boxes, the command control, the mini map): the kind's
+//! - `EEUIRustControl`'s kinds (the selection boxes, the command control, the mini map): the kind's
 //!   override when its mask has the slot (`ee_screens_rc_virtual`); the plain Rust control's pure slots answer 0;
 //! - the improvement buttons (`EEUIBUpgrade`, the attribute button, the status bar): the subclass kinds' masked
 //!   slots, then the improvement button's own (upgrade.rs, over its call record);
@@ -27,8 +27,8 @@ pub(crate) fn slot(k: K, r: *mut EeUiControlFields, s: S, a: isize, _b: isize, f
         return shell(k, ctl, s, a, f);
     }
     match k {
-        K::RustControl | K::CommandUnits | K::Portrait | K::SelectUnits | K::TriggerSelectUnits | K::MiniMap => {
-            rust_control(k, r, ctl, s, a, x, y)
+        K::RustControl | K::CommandUnits | K::SelectUnits | K::TriggerSelectUnits | K::MiniMap => {
+            rust_control(k, r, ctl, s, x, y)
         }
         K::Upgrade | K::Attribute | K::MgStatusBar => upgrade(k, ctl, s, a, x, y),
         _ => None,
@@ -58,7 +58,6 @@ pub(crate) fn drop(k: K, r: *mut EeUiControlFields) {
             }
             crate::screens::command_units_calls::ffi::ee_screens_cu_destroy(c);
         }
-        K::Portrait => crate::screens::portrait_ffi::ee_screens_portrait_free(ctl),
         // (the trigger editor's box is a selection box: its base's part)
         K::SelectUnits => {
             // SAFETY: the live box
@@ -109,7 +108,6 @@ fn shell(k: K, ctl: *mut c_void, s: S, a: isize, f: *mut f32) -> Option<isize> {
 /// `EEUIRustControl`'s kind of the control kind (`EE_SCREENS_RC_*`).
 fn rc_kind(k: K) -> u32 {
     match k {
-        K::Portrait => EE_SCREENS_RC_PORTRAIT,
         K::SelectUnits => EE_SCREENS_RC_SELECT_UNITS,
         K::TriggerSelectUnits => EE_SCREENS_RC_TRIGGER_SELECT_UNITS,
         K::CommandUnits => EE_SCREENS_RC_COMMAND_UNITS,
@@ -119,11 +117,10 @@ fn rc_kind(k: K) -> u32 {
 }
 
 /// `EEUIRustControl`'s overrides: the kind's when its mask has the slot; the base's pure slots answer 0.
-fn rust_control(k: K, r: *mut EeUiControlFields, ctl: *mut c_void, s: S, a: isize, x: f32, y: f32) -> Option<isize> {
+fn rust_control(k: K, r: *mut EeUiControlFields, ctl: *mut c_void, s: S, x: f32, y: f32) -> Option<isize> {
     let rk = rc_kind(k);
     let which = match s {
         S::CopyData => EE_SCREENS_RCV_COPY_DATA,
-        S::GetHelpString => EE_SCREENS_RCV_HELP_STRING,
         S::GetTabable => EE_SCREENS_RCV_GET_TABABLE,
         S::MouseLButtonDown => EE_SCREENS_RCV_MOUSE_L_DOWN,
         S::MouseLButtonUp => EE_SCREENS_RCV_MOUSE_L_UP,
@@ -136,12 +133,9 @@ fn rust_control(k: K, r: *mut EeUiControlFields, ctl: *mut c_void, s: S, a: isiz
     };
     if which != u32::MAX && (rc_mask(rk) >> which) & 1 != 0 {
         // SAFETY: the live control of the kind and its record
-        let v = unsafe {
-            crate::screens::hud_ctl_ffi::ee_screens_rc_virtual(ctl, (*r).mKindRecord, rk, which, a as *mut c_void, x, y)
-        };
+        let v = unsafe { crate::screens::hud_ctl_ffi::ee_screens_rc_virtual(ctl, (*r).mKindRecord, rk, which, x, y) };
         return Some(match s {
             S::GetTabable => 0,
-            S::GetHelpString => (v != 0) as isize,
             S::SetLocation => 0,
             _ => v as i32 as isize,
         });

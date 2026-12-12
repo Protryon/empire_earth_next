@@ -1035,14 +1035,6 @@ pub(crate) fn mg_remove_cloak(unit: usize) {
 pub(crate) fn mg_add_cloak(unit: usize) {
     cloak(ee_sim::units::uu_cloak::EE_UNITS_CK_DO_ADD_CLOAK_EFFECT, unit)
 }
-/// `PT_UNIT(p)`: the portrait's unit (NULL: none or gone).
-fn portrait_unit(p: usize) -> usize {
-    let id = with_rec!(p, Portrait, crate::screens::hud_fields::EeScreensPortraitFields, |r| r.mUnitID);
-    crate::rts::units::ee_rts_unit_resolve(id) as usize
-}
-pub(crate) fn pt_unit_complex(p: usize) -> usize {
-    complex_of(portrait_unit(p))
-}
 pub(crate) fn pt_researched(unit: usize) -> i64 {
     let unit_type = r::uc(class_of(unit)).mUnitType;
     // SAFETY: the unit's live player and its queued improvements
@@ -1053,10 +1045,6 @@ pub(crate) fn pt_progress(unit: usize) -> f32 {
     // SAFETY: the unit's live player and its queued improvements
     let queued = unsafe { &(*r::pl_fields(r::unit_player(unit))).mQueued };
     ee_sim::units::player::ee_units_queued_timer(queued, r::uc(class_of(unit)).mUnitType)
-}
-/// `PT_UNIT(p)->GetPlayer()->mUnitClassUpgrades[node->mData->mUnitClass]`.
-pub(crate) fn pt_node_upgrade(p: usize, node: usize) -> usize {
-    portrait_upgrade(portrait_unit(p), node)
 }
 
 pub(crate) fn portrait_upgrade(unit: usize, node: usize) -> usize {

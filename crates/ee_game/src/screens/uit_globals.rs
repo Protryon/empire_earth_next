@@ -7,8 +7,6 @@ use core::ffi::c_void;
 
 use crate::gamecpp::globals::{get, have, set};
 use crate::screens::game_cpp::EeScreensShimULongOut;
-use crate::screens::hud_fields::EeScreensPortraitFields as PtF;
-use crate::screens::uit_direct::with_rec;
 
 // ---- the globals
 
@@ -87,13 +85,6 @@ pub(crate) fn ib_button_acquire(button: usize) {
 }
 pub(crate) fn ib_button_release(button: usize) {
     crate::gamecpp::db_media::ee_gamecpp_db_button_release(button as *mut c_void);
-}
-/// The portrait's unit class button (`PT(p)->mButton`) acquired.
-pub(crate) fn pt_button_acquire(p: usize) {
-    ib_button_acquire(with_rec!(p, Portrait, PtF, |r| r.mButton as usize))
-}
-pub(crate) fn pt_button_release(p: usize) {
-    ib_button_release(with_rec!(p, Portrait, PtF, |r| r.mButton as usize))
 }
 
 /// `gMusicManager->Start()`.

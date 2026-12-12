@@ -121,7 +121,7 @@
 //!   the C++ host.
 //! - [`icon_bar`]: the selected-units icon bar whole (its state, refill, snapshot, drawing and clicks) over the
 //!   C++ host.
-//! - [`portrait`]: the selected unit's portrait's bars, level, drawing, tooltip and click over the C++ host.
+//! - [`portrait`]: progress bars, tooltips and click handling for the selected unit.
 //! - [`hud_ctl`]: the game's controls whole on Rust records (`EEUIRustControl`'s subclasses) and their one host:
 //!   [`ping`] (the lobby's ping meter), [`chat_line`] (a chat display line), [`select_units`] (the box selection),
 //!   [`command_units`] (the right-drag command and its facing arrow).
@@ -476,7 +476,6 @@ pub(crate) mod mm_direct;
 pub(crate) mod obj_direct;
 #[cfg(not(test))]
 pub(crate) mod player_direct;
-pub(crate) mod portrait_calls;
 pub(crate) mod post_game_calls;
 pub(crate) mod sci_calls;
 #[cfg(not(test))]

@@ -67,19 +67,6 @@ pub(crate) fn scratch_handle(slot: S) -> *mut CppWide {
     }
 }
 
-/// `EEScratch<UWideString*>(kScratchPortraitHelp)`: the slot itself (a plain pointer, zeros until written).
-fn help_slot() -> *mut *mut CppWide {
-    // SAFETY: a plain slot, sized and aligned for a pointer
-    unsafe {
-        ee_screens_scratch(
-            S::kScratchPortraitHelp,
-            core::mem::size_of::<*mut CppWide>(),
-            core::mem::align_of::<*mut CppWide>(),
-            None,
-        ) as *mut *mut CppWide
-    }
-}
-
 /// The record of the C++ `UWideString` at `p` (NULL for NULL).
 pub(crate) fn wide_at(p: *const c_void) -> *mut EeUWideString {
     if p.is_null() {
@@ -403,16 +390,6 @@ pub(crate) fn upx_out_length(call: usize, _a: i64, _b: i64) -> i64 {
     let (out, _) = upx(call);
     // SAFETY: a live record
     unsafe { ee_uwstring_length(out) as i64 }
-}
-/// `EEScratch<UWideString*>(kScratchPortraitHelp) = out` (EEUICPortrait::GetHelpString's string).
-pub(crate) fn pt_help_target(out: *mut c_void) {
-    // SAFETY: the plain slot
-    unsafe { *help_slot() = out as *mut CppWide };
-}
-/// `*EEScratch<UWideString*>(kScratchPortraitHelp) = UWideString()`.
-pub(crate) fn pt_help_clear() {
-    // SAFETY: the plain slot, holding the caller's live string
-    clear(wide_at(unsafe { *help_slot() } as *const c_void));
 }
 /// `EEScratch<UWideString>(kScratchPTFormat) = UWideString()`.
 pub(crate) fn pt_strings_clear() {
@@ -825,14 +802,6 @@ pub(crate) fn portrait_help() -> String {
     String::from_utf8_lossy(&text).into_owned()
 }
 
-/// `sprintf(*EEScratch<UWideString*>(kScratchPortraitHelp), EEScratch<UWideString>(kScratchPTFormat),
-/// (const char*)EEScratch<UWideString>(kScratchPTName))`.
-pub(crate) fn pt_help_print() {
-    let name = wide_bytes(scratch(S::kScratchPTName)).to_vec();
-    // SAFETY: the slot holds the help string's address (a live UWideString)
-    let help = unsafe { (**help_slot()).rec };
-    print_into(help, scratch(S::kScratchPTFormat), &[PrintArg::Text(&name)]);
-}
 /// `sprintf(EEScratch<UWideString>(kScratchShText), EEScratch<UWideString>(kScratchShFormat), (unsigned long)number)`.
 pub(crate) fn sh_numbered_print(number: u32) {
     print_into(scratch(S::kScratchShText), scratch(S::kScratchShFormat), &[PrintArg::Number(number as u64)]);

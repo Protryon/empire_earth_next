@@ -132,8 +132,7 @@ fn su_handlers(box_: *mut c_void, f: fn(usize)) {
 
 /// `EEUIRustControl`'s overrides (LLE/UI round 8: the subclasses' virtuals, by the control's kind): the toolkit
 /// virtual `which` (`EE_SCREENS_RCV_*`, one the kind's mask has) on the control `ctl` with its record `rec` (the
-/// kind's `EeScreens*Fields`), the help string `a` (a `UWideString*`) or the location (x, y) where one is taken; its
-/// result.
+/// kind's `EeScreens*Fields`) and the location (x, y) where needed.
 ///
 /// # Safety
 /// `ctl` is the live control of kind `kind`; `rec` its record.
@@ -142,22 +141,15 @@ pub(crate) unsafe fn ee_screens_rc_virtual(
     rec: *mut c_void,
     kind: u32,
     which: u32,
-    a: *mut c_void,
     x: f32,
     y: f32,
 ) -> i64 {
     use crate::screens::hud_ctl::*;
     use crate::screens::mini_map_calls::ffi as mm;
     use crate::screens::mini_map_ffi as mmf;
-    use crate::screens::portrait_ffi as pt;
     // SAFETY: the contract (each arm the kind's member on its record and control)
     unsafe {
         match (kind, which) {
-            (EE_SCREENS_RC_PORTRAIT, EE_SCREENS_RCV_HELP_STRING) => pt::ee_screens_portrait_help(ctl, a) as i64,
-            (EE_SCREENS_RC_PORTRAIT, EE_SCREENS_RCV_MOUSE_L_DOWN | EE_SCREENS_RCV_MOUSE_R_DOWN) => {
-                pt::ee_screens_portrait_mouse_down(ctl)
-            }
-            (EE_SCREENS_RC_PORTRAIT, EE_SCREENS_RCV_MOUSE_MOVE) => pt::ee_screens_portrait_mouse_move(ctl),
             (EE_SCREENS_RC_SELECT_UNITS | EE_SCREENS_RC_TRIGGER_SELECT_UNITS, _) => {
                 let member = match which {
                     EE_SCREENS_RCV_COPY_DATA => EE_SCREENS_SU_DO_COPY_DATA,

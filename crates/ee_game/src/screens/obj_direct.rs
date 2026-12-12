@@ -20,7 +20,6 @@
 #![cfg_attr(test, allow(dead_code))]
 
 use ee_base::math::types::{Ge2DPoint, GeRectangle};
-use ee_render::ge::bmpobj::EeGeBitmap;
 use ee_render::ge::cppobj;
 use ee_render::ge::smallobj::{ee_ge_win_os, ee_ge_win_size, EeGeWin};
 use ee_ui::buttonobj::EeUiButtonCall as B;
@@ -86,13 +85,6 @@ fn long(v: Option<isize>) -> i64 {
     v.unwrap_or(0) as i32 as i64
 }
 
-// ---- GEBitmap (reference-counted: the vtable, the count, then its Rust object)
-
-fn bitmap(b: usize) -> *mut EeGeBitmap {
-    // SAFETY: a GEBitmap* or NULL (the C++ asserts the layout)
-    unsafe { cppobj::counted::<EeGeBitmap>(b) }
-}
-
 // ---- the game window (`gGameWindow`, a GEWindow: its only member is its Rust object)
 
 fn window() -> *mut EeGeWin {
@@ -152,15 +144,6 @@ pub(crate) fn game_window_os(w: usize) -> usize {
 
 // ---- the status bar's (`SBA(bar)`, an EEUIFMGStatusBar: an improvement button with its record)
 
-/// `SBAR(rect)`: a GERectangle the caller holds.
-fn ge_rect(r: usize) -> GeRectangle {
-    if r == 0 {
-        return GeRectangle { bottom: 0.0, left: 0.0, right: 0.0, top: 0.0 };
-    }
-    // SAFETY: the shim's contract: a live GERectangle (bottom, left, right, top)
-    unsafe { *(r as *const GeRectangle) }
-}
-
 macro_rules! sba {
     ($bar:expr, |$r:ident| $e:expr) => {
         with_rec!($bar, StatusBar, SbaF, |$r| $e)
@@ -185,13 +168,6 @@ pub(crate) fn sba_bar_copy_data(bar: usize) -> i64 {
 }
 pub(crate) fn sba_value_copy_data(bar: usize, which: u32) -> i64 {
     long(direct::label_call(ui(sba_value(bar, which)), L::CopyData, 0, 0))
-}
-
-// ---- the portrait's (`PT(p)`, an EEUICPortrait: a Rust control with its record)
-
-/// `GERectangle(left, top, right, bottom).Contains(GetMouseLocation())`.
-pub(crate) fn pt_contains(p: usize, left: f32, top: f32, right: f32, bottom: f32) -> bool {
-    contains(&UiRect { bottom, left, right, top }, mouse(p))
 }
 
 // ---- more of a control's record and forwarders
@@ -348,26 +324,12 @@ pub(crate) fn mf_mouse_y(rec: usize) -> f32 {
     form_mouse(ui(crate::screens::uit_direct::call_form(rec))).1
 }
 
-// ---- more of GEBitmap and GETexture
-
-/// `bitmap->SetTexture(texture, screen)`.
-fn bitmap_texture(b: usize, texture: usize, screen: u32) {
-    let p = bitmap(b);
-    if !p.is_null() {
-        // SAFETY: a live bitmap; a GETexture* or NULL
-        unsafe { ee_ge_bmp_set_texture(p, texture as *mut c_void, screen) };
-    }
-}
-
 /// `gScreenIndex`.
 fn screen_index() -> u32 {
     // SAFETY: the reference global's settings member
     unsafe { *(crate::gamecpp::global_objects::gScreenIndex.0 as *const u32) }
 }
 
-pub(crate) fn bitmap_set_texture(b: usize, texture: usize, screen: u32) {
-    bitmap_texture(b, texture, screen as u32);
-}
 /// The right-drag command's `mTexture->Dereference()`: its use of the renderer's texture given back.
 pub(crate) fn cu_texture_dereference(cu: usize) {
     let texture = with_rec!(cu, CommandUnits, CuO, |r| std::mem::take(&mut r.mTexture));
@@ -401,7 +363,6 @@ pub(crate) fn cu_load_texture() -> u64 {
 }
 
 use core::ffi::c_void;
-use ee_render::ge::bmpobj::ee_ge_bmp_set_texture;
 
 use crate::screens::hud_fields::{EeScreensCommandUnitsObjects as CuO, EeScreensUpgradeCallObjects as UpCall};
 
@@ -600,10 +561,6 @@ pub(crate) fn cu_model_dereference(cu: usize) {
         x.model_dereference(model);
         x.replay(table);
     }
-}
-/// The portrait's bitmap.
-pub(crate) fn pt_bitmap_release(p: usize) {
-    ref_release(with_rec!(p, Portrait, crate::screens::hud_fields::EeScreensPortraitFields, |r| r.mPortrait) as usize)
 }
 /// The mini map's action (an `EEAMiniMap`).
 pub(crate) fn mm_action_dereference(map: usize) {

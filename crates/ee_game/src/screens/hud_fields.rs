@@ -72,22 +72,6 @@ pub struct EeScreensSciFormFields {
     pub mSound: *mut c_void,
 }
 
-/// `EEUICPortrait`'s members (ee/EEUICPortrait.h): the face's `GEBitmap*`,
-/// the unit class's `EEButtonObject*` (loaded while shown), the level, the bars, the level shown and the unit's id.
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub struct EeScreensPortraitFields {
-    pub mPortrait: *mut c_void,
-    pub mButton: *mut c_void,
-    pub mLevel: u32,
-    pub mShowFirstBar: bool,
-    pub mShowSecondBar: bool,
-    /// Logical widths of the training and improvement bars, updated before publishing the portrait to iced.
-    pub mBarWidths: [f32; 2],
-    pub mShowLevel: bool,
-    /// the unit shown, referenced (`EEUnitHandle<EEUnit>`'s id: 0xffffffff none; resolved through the registry)
-    pub mUnitID: u32,
-}
-
 /// The box selection's and the right-drag command's C++ objects (ee/EEUICSelectUnits.h, EEUICCommandUnits.h):
 /// the `EEAMouseClick*` (the click; the command's listener), the `EEALasso*`, the arrow's `GEModel*` and
 /// `GETexture*`.

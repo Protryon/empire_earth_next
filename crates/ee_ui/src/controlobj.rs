@@ -114,9 +114,8 @@ pub enum EeUiControlKind {
     /// The game's: `EEUIRustControl` and its subclasses.
     RustControl = 19,
     CommandUnits,
-    // Preserve subsequent tags after retiring the ping meter (21).
-    Portrait = 22,
-    SelectUnits,
+    // Preserve subsequent tags after retiring the ping meter (21) and portrait (22).
+    SelectUnits = 23,
     MiniMap,
     /// The scenario editor's trigger selection box (`EEUICSelectUnits` of its own kind).
     TriggerSelectUnits,
@@ -149,7 +148,7 @@ impl EeUiControlKind {
             K::TLScrolling => K::TextLabel,
             K::LBString => K::ListBox,
             K::ShellList => K::LBString,
-            K::CommandUnits | K::Portrait | K::SelectUnits | K::MiniMap | K::ShellControl => K::RustControl,
+            K::CommandUnits | K::SelectUnits | K::MiniMap | K::ShellControl => K::RustControl,
             K::Attribute | K::MgStatusBar => K::Upgrade,
             K::TriggerSelectUnits => K::SelectUnits,
             K::ShellRadio => K::RadioButton,
@@ -193,7 +192,6 @@ impl EeUiControlKind {
             K::LBString | K::ShellList => "UILBString",
             K::RustControl | K::ShellControl => "EEUIRustControl",
             K::CommandUnits => "EEUICCommandUnits",
-            K::Portrait => "EEUICPortrait",
             K::SelectUnits | K::TriggerSelectUnits => "EEUICSelectUnits",
             K::MiniMap => "EEUIMiniMap",
             K::Upgrade => "EEUIBUpgrade",

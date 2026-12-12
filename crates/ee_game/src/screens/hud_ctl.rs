@@ -62,17 +62,15 @@ pub const EE_SCREENS_HC_ADD_DIRTY: u32 = 22;
 pub const EE_SCREENS_HC_VIEW_HAS_MOUSE: u32 = 23;
 /// -> the game window's width.
 pub const EE_SCREENS_HC_WINDOW_WIDTH: u32 = 24;
-/// A class's own ops from here (`EE_SCREENS_HC_CLASS + op` reaches its `RustOp` as `op`; the portrait's, the icon
-/// bar's).
+/// A class's own ops start here.
 pub const EE_SCREENS_HC_CLASS: u32 = 64;
 
 /// `kDisplayModeHidden`, `kDisplayModeShown`.
 /// `EEUIRustControl`'s kinds (`mKind`; LLE/UI round 8: the subclasses' overrides are `ee_screens_rc_virtual`'s
-/// match): none (the control shell's base, `EEUIShellControl`), the portrait, the selection
+/// match): none (the control shell's base, `EEUIShellControl`), the selection
 /// box, the scenario editor's trigger selection box, the command control (the editor's too: its record's `mEditor`)
 /// and the mini map.
 pub const EE_SCREENS_RC_NONE: u32 = 0;
-pub const EE_SCREENS_RC_PORTRAIT: u32 = 2;
 pub const EE_SCREENS_RC_SELECT_UNITS: u32 = 3;
 pub const EE_SCREENS_RC_TRIGGER_SELECT_UNITS: u32 = 4;
 pub const EE_SCREENS_RC_COMMAND_UNITS: u32 = 5;
@@ -81,7 +79,6 @@ pub const EE_SCREENS_RC_MINI_MAP: u32 = 6;
 /// The toolkit virtuals a kind answers (`EEUIRustControl`'s overrides; bit n of [`rc_mask`]).
 pub const EE_SCREENS_RCV_COPY_DATA: u32 = 0;
 pub const EE_SCREENS_RCV_DRAW_POLYGONS: u32 = 1;
-pub const EE_SCREENS_RCV_HELP_STRING: u32 = 3;
 pub const EE_SCREENS_RCV_GET_TABABLE: u32 = 4;
 pub const EE_SCREENS_RCV_MOUSE_L_DOWN: u32 = 5;
 pub const EE_SCREENS_RCV_MOUSE_L_UP: u32 = 6;
@@ -104,13 +101,6 @@ pub const fn rc_mask(kind: u32) -> u32 {
         m
     }
     match kind {
-        EE_SCREENS_RC_PORTRAIT => bits(&[
-            EE_SCREENS_RCV_DRAW_POLYGONS,
-            EE_SCREENS_RCV_HELP_STRING,
-            EE_SCREENS_RCV_MOUSE_L_DOWN,
-            EE_SCREENS_RCV_MOUSE_MOVE,
-            EE_SCREENS_RCV_MOUSE_R_DOWN,
-        ]),
         EE_SCREENS_RC_SELECT_UNITS | EE_SCREENS_RC_TRIGGER_SELECT_UNITS => {
             let base = bits(&[
                 EE_SCREENS_RCV_GET_TABABLE,
@@ -153,7 +143,6 @@ pub const fn rc_mask(kind: u32) -> u32 {
 pub fn ee_screens_rc_control_kind(kind: u32) -> ee_ui::controlobj::EeUiControlKind {
     use ee_ui::controlobj::EeUiControlKind as C;
     match kind {
-        EE_SCREENS_RC_PORTRAIT => C::Portrait,
         EE_SCREENS_RC_SELECT_UNITS => C::SelectUnits,
         EE_SCREENS_RC_TRIGGER_SELECT_UNITS => C::TriggerSelectUnits,
         EE_SCREENS_RC_COMMAND_UNITS => C::CommandUnits,

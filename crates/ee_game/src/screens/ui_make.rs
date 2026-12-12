@@ -58,8 +58,8 @@ use crate::screens::hud_ctl::{
 };
 use crate::screens::hud_ctl_ffi::{ee_screens_command_units, ee_screens_su_construct};
 use crate::screens::hud_fields::{
-    EeScreensCommandUnitsObjects, EeScreensMiniMapFields, EeScreensPortraitFields, EeScreensSelectUnitsObjects,
-    EeScreensShellSlots, EeScreensStatusBarFields, EeScreensUpgradeFields,
+    EeScreensCommandUnitsObjects, EeScreensMiniMapFields, EeScreensSelectUnitsObjects, EeScreensShellSlots,
+    EeScreensStatusBarFields, EeScreensUpgradeFields,
 };
 use crate::screens::mini_map_calls::ffi::ee_screens_mm_construct;
 use crate::screens::scratch::{ee_screens_scratch, EeScreensScratch as S};
@@ -70,13 +70,6 @@ use crate::screens::shells_icon_bar::EE_SCREENS_SK_ICON_BAR;
 use crate::screens::uit_direct::Rec;
 
 // ---- Layouts ----
-
-/// `EEUICPortrait`: `EEUIRustControl` (`RustControlHead`) + `EeScreensPortraitFields`.
-#[repr(C)]
-pub(crate) struct RustPortrait {
-    pub head: RustControlHead,
-    pub fields: EeScreensPortraitFields,
-}
 
 /// `EEUICCommandUnits`: `EEUIRustControl` (`RustControlHead`) + `EeScreensCommandUnitsFields` + `EeScreensCommandUnitsObjects`.
 #[repr(C)]
@@ -193,7 +186,6 @@ struct RustEeActionHead {
 /// Record offsets for game UI and sim types (replaced `ee_screenscpp_rec_offset`).
 pub(crate) fn rec_offset(kind: Rec) -> isize {
     match kind {
-        Rec::Portrait => offset_of!(RustPortrait, fields) as isize,
         Rec::MiniMap => offset_of!(RustMiniMap, fields) as isize,
         Rec::Upgrade => offset_of!(RustUpgradeHead, upgrade) as isize,
         Rec::StatusBar => offset_of!(RustStatusBar, status_bar) as isize,
@@ -397,7 +389,6 @@ pub(crate) fn ct_new_select_units(manager: usize, table: usize, form: usize) -> 
         )
     }
 }
-
 
 // ---- Rust-allocated EEUIShell* control makers (replaces ee_screenscpp_shell_new & EEUIShell.h control classes) ----
 

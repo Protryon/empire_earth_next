@@ -1,11 +1,7 @@
-//! The selected unit's portrait (`EEUICPortrait`): which progress bars it shows (the research of a building or a
-//! unit in production, the unit type's improvement), their rectangles, the improvement level it shows, its drawing
-//! (each shown bar with its red remainder), its tooltip's choice and its click (cancel the research or the
-//! improvement). Over a host ([`PortraitHost`], `ee_screenscpp_portrait` in `User Interface Thread/EEUICPortrait.cpp`)
-//! whose ops are each one read of the unit or one toolkit or message call; the C++ class keeps its bitmap, bars,
-//! text, the unit's references (`SetUnit`) and the level's drawing.
+//! Calculate the selected unit's progress bars and tooltips, and handle clicks to cancel
+//! research or improvements. The live HUD reads from the simulation through [`PortraitHost`].
+//! Replays also exercise the original unit binding and draw order.
 
-// ---- the host's ops (ee_screenscpp_portrait(call, op, a, b, f)): units and nodes are handles (0: none).
 /// -> the portrait's level | its first bar shown << 32 | its second << 33.
 pub const EE_SCREENS_PT_OP_STATE: u32 = 0;
 /// (state as [`EE_SCREENS_PT_OP_STATE`]) stores the level and the two flags.
@@ -90,8 +86,11 @@ const NO_IMPROVEMENT: i64 = 0x10;
 const TECH_NONE: i64 = 100_000;
 const BAR_FIRST: i64 = 0;
 const BAR_SECOND: i64 = 1;
+#[cfg(test)]
 const BAR_BACKGROUND: i64 = 2;
+#[cfg(test)]
 const DRAW_PORTRAIT: i64 = 0;
+#[cfg(test)]
 const DRAW_BACKGROUND: i64 = 3;
 
 /// The portrait's calls.
@@ -234,6 +233,7 @@ pub fn update<H: PortraitHost + ?Sized>(h: &mut H) {
 
 /// `SetUnit` (0x258f82): the shown unit and button released, the unit (0 none) shown: referenced, its button
 /// acquired and its face on the portrait, both bars off, redrawn and updated.
+#[cfg(test)]
 pub fn set_unit<H: PortraitHost + ?Sized>(h: &mut H, unit: i64) {
     if h.op(EE_SCREENS_PT_OP_HAS_UNIT, 0, 0, &mut []) != 0 {
         h.op(EE_SCREENS_PT_OP_RELEASE, 0, 0, &mut []);
@@ -252,6 +252,7 @@ pub fn set_unit<H: PortraitHost + ?Sized>(h: &mut H, unit: i64) {
 
 /// `DrawPolygons`: the portrait, then each shown bar with the background over the rest of its row to the copied
 /// rectangle's right; the last draw's result.
+#[cfg(test)]
 pub fn draw<H: PortraitHost + ?Sized>(h: &mut H) -> i64 {
     h.op(EE_SCREENS_PT_OP_DRAW_BASE, 0, 0, &mut []);
     let s = State::read(h);
@@ -342,42 +343,6 @@ pub fn mouse_down<H: PortraitHost + ?Sized>(h: &mut H) -> i64 {
         remove_improvement(h);
     }
     0
-}
-
-/// The op as the shared control host's (`EEUIRustControl`, `ee_screenscpp_hud_ctl`): the toolkit's calls it answers
-/// itself (dirty, the rectangles, the base's draws, the mouse's release) as its ops, the others as the class's own
-/// (`EE_SCREENS_HC_CLASS + op`, `RustOp`); with its a.
-pub fn hud_op(op: u32, a: i64) -> (u32, i64) {
-    use crate::screens::hud_ctl::{
-        EE_SCREENS_HC_CLASS, EE_SCREENS_HC_COPIED_RECT, EE_SCREENS_HC_DRAW_BASE, EE_SCREENS_HC_RECT,
-        EE_SCREENS_HC_SET_DIRTY,
-    };
-    match op {
-        EE_SCREENS_PT_OP_DIRTY => (EE_SCREENS_HC_SET_DIRTY, 1),
-        EE_SCREENS_PT_OP_RECT => (EE_SCREENS_HC_RECT, a),
-        EE_SCREENS_PT_OP_DRAW_RECT => (EE_SCREENS_HC_COPIED_RECT, a),
-        EE_SCREENS_PT_OP_DRAW_BASE => (EE_SCREENS_HC_DRAW_BASE, a),
-        _ => (EE_SCREENS_HC_CLASS + op, a),
-    }
-}
-
-#[cfg(test)]
-mod hud_op_tests {
-    use super::*;
-    use crate::screens::hud_ctl::*;
-
-    #[test]
-    fn the_shared_ops_are_the_hosts_and_the_others_the_classs() {
-        assert_eq!(hud_op(EE_SCREENS_PT_OP_DIRTY, 0), (EE_SCREENS_HC_SET_DIRTY, 1));
-        assert_eq!(hud_op(EE_SCREENS_PT_OP_RECT, 0), (EE_SCREENS_HC_RECT, 0));
-        assert_eq!(hud_op(EE_SCREENS_PT_OP_DRAW_RECT, 0), (EE_SCREENS_HC_COPIED_RECT, 0));
-        assert_eq!(hud_op(EE_SCREENS_PT_OP_DRAW_BASE, 0), (EE_SCREENS_HC_DRAW_BASE, 0));
-        let shared =
-            [EE_SCREENS_PT_OP_DIRTY, EE_SCREENS_PT_OP_RECT, EE_SCREENS_PT_OP_DRAW_RECT, EE_SCREENS_PT_OP_DRAW_BASE];
-        for op in (0..=37).filter(|op| !shared.contains(op)) {
-            assert_eq!(hud_op(op, -3), (EE_SCREENS_HC_CLASS + op, -3));
-        }
-    }
 }
 
 #[cfg(test)]

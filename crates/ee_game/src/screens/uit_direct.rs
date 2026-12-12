@@ -48,15 +48,12 @@ fn form_mouse(form: Cpp) -> (f32, f32) {
 
 // ---- a control's form
 
-/// `GetForm()->UpdateHelpString()` (the improvement button's, the portrait's).
+/// `GetForm()->UpdateHelpString()` for the improvement button.
 fn update_help(c: usize) {
     direct::form_call(ctl_form(c), F::UpdateHelpString, 0, 0);
 }
 pub(crate) fn upb_update_help(button: usize) {
     update_help(button)
-}
-pub(crate) fn pt_update_help(p: usize) {
-    update_help(p)
 }
 /// The mini map's `GetForm()->GetMouseLocation().GetX()`.
 pub(crate) fn mm_form_mouse_x(map: usize) -> f32 {
@@ -96,7 +93,6 @@ pub(crate) fn manager_form(form: u32) -> usize {
 #[derive(Clone, Copy)]
 #[repr(u32)]
 pub(crate) enum Rec {
-    Portrait = 1,
     MiniMap = 2,
     Upgrade = 3,
     StatusBar = 5,
@@ -158,38 +154,13 @@ macro_rules! with_rec {
 pub(crate) use with_rec;
 
 use crate::screens::hud_fields::{
-    EeScreensMiniMapFields as MmF, EeScreensPortraitFields as PtF, EeScreensStatusBarFields as SbaF,
-    EeScreensUpgradeFields as UpF,
+    EeScreensMiniMapFields as MmF, EeScreensStatusBarFields as SbaF, EeScreensUpgradeFields as UpF,
 };
 use crate::screens::ui_objects::EeScreensUiManagerFields as UmF;
-
-pub(crate) fn pt_level(p: usize) -> u64 {
-    with_rec!(p, Portrait, PtF, |r| r.mLevel as u64)
-}
-pub(crate) fn pt_first_bar(p: usize) -> bool {
-    with_rec!(p, Portrait, PtF, |r| r.mShowFirstBar)
-}
-pub(crate) fn pt_second_bar(p: usize) -> bool {
-    with_rec!(p, Portrait, PtF, |r| r.mShowSecondBar)
-}
-pub(crate) fn pt_set_level(p: usize, v: u64) {
-    with_rec!(p, Portrait, PtF, |r| r.mLevel = v as u32)
-}
-pub(crate) fn pt_set_first_bar(p: usize, v: bool) {
-    with_rec!(p, Portrait, PtF, |r| r.mShowFirstBar = v)
-}
-pub(crate) fn pt_set_second_bar(p: usize, v: bool) {
-    with_rec!(p, Portrait, PtF, |r| r.mShowSecondBar = v)
-}
-
 
 /// A cancellation must target a living unit on the map.
 pub(crate) fn portrait_unit_alive(unit: usize) -> bool {
     with_unit(unit, false, |u| u.hit_points() > 0 && u.has_tile_node())
-}
-
-pub(crate) fn pt_bar_width(p: usize, bar: usize, width: f32) {
-    with_rec!(p, Portrait, PtF, |r| r.mBarWidths[bar] = width);
 }
 
 pub(crate) fn um_set_in_editor(manager: usize) {
@@ -1019,41 +990,6 @@ pub(crate) fn mf_set_wall_state(rec: usize, value: i64) {
 pub(crate) fn sc_mg_clear_gate_ghosts(form: usize) {
     // SAFETY: the form's live gate placement
     with_rec!(form, MainFormObjects, MfO, |r| unsafe { placement::ee_screens_gate_clear_ghosts(&mut r.mBuildGate) })
-}
-
-// ---- the portrait's unit (its record's `mUnitID`: the unit handle's id, resolved through the unit registry)
-// (LLE/UI round 4, fork D)
-
-/// The id of no unit (`EEUnitHandle::kNone`).
-const NO_UNIT: u32 = 0xffff_ffff;
-
-/// The portrait's unit (`mUnit.Get()`: NULL for none or a unit no longer registered).
-fn pt_unit(p: usize) -> usize {
-    let id = with_rec!(p, Portrait, PtF, |r| r.mUnitID);
-    crate::rts::units::ee_rts_unit_resolve(id) as usize
-}
-pub(crate) fn pt_has_unit(p: usize) -> bool {
-    pt_unit(p) != 0
-}
-/// `mUnit = unit` (the unit's id, none for NULL).
-pub(crate) fn pt_set_unit(p: usize, unit: usize) {
-    let id = if unit == 0 { NO_UNIT } else { with_unit(unit, NO_UNIT, |u| u.id()) };
-    with_rec!(p, Portrait, PtF, |r| r.mUnitID = id)
-}
-/// `mButton = mUnit->mStats->mButton`.
-pub(crate) fn pt_button_take(p: usize) {
-    let button = unit_stats_button(pt_unit(p));
-    with_rec!(p, Portrait, PtF, |r| r.mButton = ui(button))
-}
-pub(crate) fn pt_unit_hp_positive(p: usize) -> bool {
-    with_unit(pt_unit(p), false, |u| u.hit_points() > 0)
-}
-pub(crate) fn pt_unit_on_tile(p: usize) -> bool {
-    with_unit(pt_unit(p), false, |u| u.has_tile_node())
-}
-/// `mUnit->mComplexUnit`.
-pub(crate) fn pt_unit_complex_field(p: usize) -> usize {
-    mg_unit_complex(pt_unit(p))
 }
 
 // ---- the shell control's slots (its record `EeScreensShellSlots`, from the `UIControl*` the calls hand over)
