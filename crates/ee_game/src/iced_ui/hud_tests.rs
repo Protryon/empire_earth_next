@@ -354,7 +354,7 @@ fn update_dispatches_all_controls_and_matches_toolkit_event_table() {
         (CTL_HIDDEN_UNITS, Action::MainGameEvent(EE_SCREENS_MG_TOGGLE_HIDDEN)),
         (CTL_MINIMAP_FLARE, Action::MainGameEvent(EE_SCREENS_MG_FLARE)),
         (CTL_CANCEL_UI_MODE, Action::MainGameEvent(EE_SCREENS_MG_CANCEL_UI_MODE)),
-        (CTL_IDLE_CITIZEN, Action::IdleCitizen { shift: false }),
+        (CTL_IDLE_CITIZEN, Action::SelectIdle { unit: IdleUnit::Citizen, shift: false }),
         (CTL_ACTION_FIRST, Action::Command { control: CTL_ACTION_FIRST, right_button: false, shift: false }),
         (CTL_ACTION_FIRST + 8, Action::Command { control: CTL_ACTION_FIRST + 8, right_button: false, shift: false }),
         (CTL_CONTROL_GROUP_FIRST, Action::SavedGroup { group: 0, click: ButtonClick::default() }),
@@ -857,7 +857,7 @@ fn command_click_uses_captured_shift_and_hit_test() {
     }
 
     fn dispatch_to_status_button(click: ButtonClick, host: &mut MockUnitTrainHost) {
-        let Action::Command { right_button, shift, .. } = action_for_control_click(110, click) else {
+        let Some(Action::Command { right_button, shift, .. }) = action_for_control_click(110, click) else {
             panic!("expected a research command");
         };
         status_button::dispatch_hud_click(host, right_button, shift);
@@ -1093,16 +1093,69 @@ fn saved_groups_and_idle_citizens_use_dedicated_hud_actions() {
     for group in 0..CTL_CONTROL_GROUP_COUNT as u32 {
         assert_eq!(
             action_for_control_click(CTL_CONTROL_GROUP_FIRST + group, click),
-            Action::SavedGroup { group, click }
+            Some(Action::SavedGroup { group, click })
         );
     }
-    assert_eq!(action_for_control(CTL_IDLE_CITIZEN), Action::IdleCitizen { shift: false });
     assert_eq!(
-        crate::screens::factories::idle_citizen_event(),
-        crate::screens::factories::control_event_for(138, true, false)
+        action_for_control(CTL_IDLE_CITIZEN),
+        Some(Action::SelectIdle { unit: IdleUnit::Citizen, shift: false })
     );
-    assert_eq!(
-        action_for_control_click(CTL_IDLE_CITIZEN, click),
-        Action::TriggerControl { control: CTL_IDLE_CITIZEN, right_button: true }
-    );
+    assert_eq!(IdleUnit::Citizen.event(), crate::screens::factories::control_event_for(138, true, false));
+    assert_eq!(action_for_control_click(CTL_IDLE_CITIZEN, click), None);
+}
+
+#[test]
+fn every_visible_form_11_button_up_binding_dispatches_its_database_event() {
+    let (controls, rows) = parse_eedata_csv(
+        include_bytes!(concat!(env!("CARGO_MANIFEST_DIR"), "/../../data/db/dbuicontrols.csv")),
+        "dbuicontrols.csv",
+    )
+    .unwrap();
+    let mut by_id = HashMap::new();
+    for row in &rows {
+        let get = |name| csv_col(&controls, row, name);
+        if get("mFormID") == "scott_main_game_form" {
+            let index = get("mFormIndex").parse::<u32>().unwrap();
+            if control_role_for_type(index, get("mControlType").parse().unwrap()) == Some(ControlRole::Button) {
+                assert!(action_for_control(index).is_some(), "slot {index} is missing a HUD action");
+                by_id.insert(get("id"), index);
+            }
+        }
+    }
+
+    let (events, bindings) = parse_eedata_csv(
+        include_bytes!(concat!(env!("CARGO_MANIFEST_DIR"), "/../../data/db/dbuicontrolevents.csv")),
+        "dbuicontrolevents.csv",
+    )
+    .unwrap();
+    let mut checked = 0;
+    for row in &bindings {
+        let get = |name| csv_col(&events, row, name);
+        let Some(&index) = by_id.get(get("mOwnerID")) else { continue };
+        if get("mEventType") != "1008" {
+            continue;
+        }
+        let expected = crate::screens::factories::control_event_for(get("mEventID").parse().unwrap(), true, false);
+        let action = action_for_control_click(index, ButtonClick { shift: true, ..Default::default() });
+        let event = match action.expect("bound button") {
+            Action::MainGameEvent(e) | Action::OptionsEvent(e) => e,
+            Action::SelectIdle { unit, shift: true } => unit.event(),
+            other => panic!("slot {index} did not route its button-up event: {other:?}"),
+        };
+        assert_eq!(event, expected, "slot {index}");
+        checked += 1;
+    }
+    assert_eq!(checked, 27);
+}
+
+#[test]
+fn upgrade_slots_accept_both_buttons_and_unbound_clicks_are_inert() {
+    for right_button in [false, true] {
+        let click = ButtonClick { right_button, ..Default::default() };
+        for control in CTL_UPGRADE_FIRST..CTL_UPGRADE_FIRST + CTL_UPGRADE_COUNT as u32 {
+            assert_eq!(action_for_control_click(control, click), Some(Action::Upgrade { control, right_button }));
+        }
+        assert_eq!(action_for_control_click(CTL_UPGRADE_FIRST - 1, click), None);
+        assert_eq!(action_for_control_click(u32::MAX, click), None);
+    }
 }

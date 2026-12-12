@@ -22,6 +22,10 @@ impl UpgradeHost for Call {
     }
 }
 
+pub(crate) fn hud_click(call: ee_ui::direct::Cpp, right_button: bool) {
+    upgrade::hud_click(&mut Call(call), right_button);
+}
+
 /// `EEUIBUpgrade::ButtonUp` (the call's out text is the reason's).
 pub fn ee_screens_upgrade_button_up(call: *mut c_void) {
     upgrade::button_up(&mut Call(call));
