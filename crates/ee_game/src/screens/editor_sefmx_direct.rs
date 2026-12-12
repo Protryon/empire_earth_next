@@ -14,7 +14,6 @@ use ee_base::input::hotkeyobj::hotkey;
 use ee_base::math::types::GeTransformation;
 use ee_base::time::EeTimePoll;
 
-use ee_ui::buttonobj::EeUiButtonCall as B;
 use ee_ui::controlobj::EeUiControlCall;
 use ee_ui::direct::{self, Cpp};
 use ee_ui::formobj::EeUiFormCall;
@@ -42,21 +41,6 @@ fn out(i: &mut [i32; 4], v: usize) -> i32 {
     i[0] = v as u64 as u32 as i32;
     i[1] = (v as u64 >> 32) as u32 as i32;
     0
-}
-
-/// The kind's override of the once-virtual member `slot` (`UIControl::KindVirt`): false when the toolkit class's body
-/// runs (or `c` is no control).
-fn kind_virt(c: Cpp, slot: ee_ui::controlobj::EeUiControlSlot, a: isize) -> bool {
-    let r = direct::fields(c);
-    // SAFETY: the live control's record
-    !r.is_null() && unsafe { ee_ui::controlobj::ee_ui_control_kind_virt(r, c, slot, a) }
-}
-
-/// The radio button's `Check()`: the kind's override, else UIRadioButton's.
-pub(crate) fn radio_check(c: Cpp) {
-    if !kind_virt(c, ee_ui::controlobj::EeUiControlSlot::Check, 0) {
-        direct::button_call(c, B::RadioCheck, 0, 0);
-    }
 }
 
 /// The base class's once-virtual member `slot` of the form (`UIForm::FormBase`), as the `int32_t` the statement

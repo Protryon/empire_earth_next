@@ -81,6 +81,7 @@ fn call<H: SeeHost + ?Sized>(h: &mut H, op: u32, p: usize, ints: [i32; 2], float
     call3(h, op, [p, 0, 0], [ints[0], ints[1], 0, 0], floats)
 }
 
+#[cfg(test)]
 fn call2<H: SeeHost + ?Sized>(h: &mut H, op: u32, p: usize, q: usize, ints: [i32; 2], floats: [f32; 4]) -> i32 {
     call3(h, op, [p, q, 0], [ints[0], ints[1], 0, 0], floats)
 }

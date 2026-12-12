@@ -79,8 +79,6 @@ pub const EE_SCREENS_SEEX_EVENT_RUST: u32 = 2;
 pub const EE_SCREENS_SEEX_POST_EVENT: u32 = 3;
 /// `new EESEARust(kSEAQuickSave, p0)` (an action).
 pub const EE_SCREENS_SEEX_NEW_QUICK_SAVE: u32 = 4;
-/// `FillScenarioComboBox(p0, p1, i0 != 0)`; `FillAreaObjectComboBox(the form p0's label i0, its combo box i1, i2 !=
-/// 0)`.
 
 const TABSX_IDS_SAVE_SCENARIO_BEFORE_EXITING: i32 = 10014;
 const TABSX_SCREEN_TRIGGER: u32 = 0;
@@ -805,7 +803,6 @@ pub fn sex(op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [f32; 4]) -> i32 {
 /// the post through the UI exports, new actions and place fills.
 #[cfg(not(test))]
 pub fn seex(op: u32, p: [usize; 3], i: &mut [i32; 4], _f: &mut [f32; 4]) -> i32 {
-    use ee_ui::direct;
     let out = |i: &mut [i32; 4], v: usize| {
         (i[0], i[1]) = (v as u32 as i32, (v as u64 >> 32) as u32 as i32);
         0

@@ -9,7 +9,6 @@ use core::cell::RefCell;
 use core::ffi::c_void;
 
 use ee_base::math::types::{Ge2DPoint, Ge3DLine, Ge3DPoint, GeRectangle};
-use ee_base::ustring::EeUWideStringObj;
 use ee_sim::scenario::entry::{ee_scenario_en_list_names, EeScenarioNames};
 use ee_ui::controlobj::EeUiControlCall;
 use ee_ui::direct::{self, Cpp};

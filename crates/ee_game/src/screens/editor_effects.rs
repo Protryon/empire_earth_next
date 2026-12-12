@@ -228,8 +228,6 @@ pub(crate) const AL_LEFT: i32 = 0;
 pub(crate) const AL_CENTER: i32 = 1;
 pub(crate) const AL_RIGHT: i32 = 2;
 
-/// The fonts (`EE_SCREENS_SEPL_FONT_534`, `_538`).
-
 /// The scenario combo boxes' kinds (`kSETriggerScreenTrigger`, `Object`, `Area`).
 pub(crate) const MODE_TRIGGER: i32 = 0;
 pub(crate) const MODE_OBJECT: i32 = 3;
