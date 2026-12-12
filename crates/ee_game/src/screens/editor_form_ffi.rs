@@ -317,9 +317,3 @@ pub unsafe fn ee_screens_sefm_call(
 pub(crate) fn save_triggers() -> i32 {
     EditorForm::save_triggers(&mut Host)
 }
-
-/// EE-SIM still issues control queries against these panels. The graphical iced editor
-/// only needs the two world paint areas, which remain on the game form.
-pub(crate) fn model_panels() -> bool {
-    ee_base::plat_core::sim::gPlatSimMode.get() == 0
-}

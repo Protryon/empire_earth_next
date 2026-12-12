@@ -696,6 +696,29 @@ fn texture_file(t: P, n: i32) -> String {
     String::from_utf8_lossy(&file[..end]).into_owned()
 }
 
+/// The terrain list shows the first unit button for ambient-only terrain, otherwise texture 1.
+pub(crate) fn terrain_preview_name(t: P) -> Option<String> {
+    // The shipped database uses Windows paths even on Unix. The PNG pack uses lowercase stems.
+    let stem = |name: &str| {
+        let file = name.rsplit(['\\', '/']).next()?;
+        Some(std::path::Path::new(file).file_stem()?.to_str()?.to_ascii_lowercase())
+    };
+    let terrain = terrain_obj(t);
+    if !terrain.fields.mIsAmbientsOnly || terrain.members.mUnitClassCount == 0 {
+        return stem(&texture_file(t, 1));
+    }
+    let first = *super::records::at_head_mut::<i32>(terrain.members.mUnitClasses as P, 0);
+    let class = crate::tech_tree::objects::class_at(i64::from(first));
+    if class == 0 {
+        return None;
+    }
+    let button = super::records::uc_links(class).mButton.raw();
+    if button == 0 {
+        return None;
+    }
+    stem(&String::from_utf8_lossy(button_obj(button).members.mName.bytes()))
+}
+
 fn load_texture(t: P, n: i32) -> Option<AnimatedTextureId> {
     ee_gamecpp_db_terrain_texture(t as *mut c_void, &texture_file(t, n))
 }
@@ -1293,6 +1316,8 @@ mod tests {
         assert!(m.mTextures.is_empty() && m.mPreviewTexture.is_null() && m.mUnitClasses.is_null());
         copy_name(&mut terrain_obj(t).members.mName, &EeDataName(b"grass".to_vec()));
         assert_eq!(terrain_obj(t).members.mName.bytes(), b"grass");
+        copy_name(&mut terrain_obj(t).members.mTextureName, &EeDataName(br"textures\BaseGrass_1.sst".to_vec()));
+        assert_eq!(terrain_preview_name(t).as_deref(), Some("basegrass_1_1"));
         terrain_delete(t);
     }
 

@@ -861,6 +861,36 @@ pub(crate) fn brush_control(
     )
 }
 
+fn terrain_control(
+    index: u32,
+    row: crate::screens::editor_terrain::TerrainRow,
+    group: &str,
+    mode: crate::screens::editor_terrain::TerrainPaintMode,
+) -> String {
+    use crate::screens::editor_terrain::TerrainRow;
+    let [l, t, r, b] = row.bounds();
+    let id = row.id();
+    let visible = u8::from(row.visible(mode));
+    let fg = colour(
+        crate::screens::editor_seunx::sepl_color(crate::screens::editor_players::EE_SCREENS_SEPL_FG)
+            .unwrap_or_default(),
+    );
+    let label = format!(" fg={fg} tr=1 fh=11 '' lines=1 '{}'", row.text(editor_string));
+    let (kind, style, details) = match row {
+        TerrainRow::Radio(m) => {
+            ("EEUIFSETRBPaintType", "0,0,0,0 b=0", format!(" k={}{label} btn fg=none", u8::from(m == mode)))
+        }
+        TerrainRow::TypeLabel | TerrainRow::ColourLabel => ("UITextLabel", "0.4,0,0,0 b=0", label),
+        TerrainRow::Types | TerrainRow::Colours => (
+            if row == TerrainRow::Types { "EESEUITerrainTypeLB" } else { "EESEUITerrainColorLB" },
+            "0.4,0,0,0 b=2",
+            " e3=EESEERust".into(),
+        ),
+        TerrainRow::Preview => ("UIBitmap", "0,0,0,0 b=0", String::new()),
+    };
+    format!("  c{index} {kind} id={id:#x} ix={index} g={group} r={l},{t},{r},{b} m={visible} bg={style} h=0{details}")
+}
+
 /// Preserve the script's original form vocabulary, including the elevation selection event.
 fn map_control(
     index: u32,
@@ -920,6 +950,8 @@ pub fn form_digest(first: u32, last: u32, group: i32, out: &mut Vec<String>) {
     use crate::screens::editor_elevation::ElevationRow;
     let mut brush_groups = Vec::new();
     use crate::screens::editor_map::MapRow;
+    use crate::screens::editor_terrain::TerrainRow;
+    let mut terrain_group = String::new();
     let mut map_group = String::new();
     let mut elevation_group = String::new();
     let mut groups: Vec<(usize, String)> = Vec::new();
@@ -929,6 +961,9 @@ pub fn form_digest(first: u32, last: u32, group: i32, out: &mut Vec<String>) {
             continue;
         }
         let enabled = h(O::GroupIsEnabled, gr, &[]) != 0;
+        if gi as i32 == TerrainRow::GROUP {
+            terrain_group = format!("{gi}{}", if enabled { "" } else { "d" });
+        }
         if gi as i32 == MapRow::GROUP {
             map_group = format!("{gi}{}", if enabled { "" } else { "d" });
         }
@@ -956,6 +991,12 @@ pub fn form_digest(first: u32, last: u32, group: i32, out: &mut Vec<String>) {
         let c = h(O::FormControl, form, &[i as i64]) as usize;
         i += 1;
         let i = i - 1;
+        if let Some(row) = snapshot.terrain_start.and_then(|first| TerrainRow::at(first, i)) {
+            if group < 0 || group == TerrainRow::GROUP {
+                out.push(terrain_control(i, row, &terrain_group, snapshot.terrain.mode));
+            }
+            continue;
+        }
         if let Some(row) = snapshot.map_start.and_then(|first| MapRow::at(first, i)) {
             if group < 0 || group == MapRow::GROUP {
                 out.push(map_control(i, row, &map_group, &snapshot));
@@ -1163,47 +1204,41 @@ pub fn terrain_digest(out: &mut Vec<String>) {
         s += &format!(" {}", get(EE_SCREENS_SETN_GET_COLOR_ID, k));
     }
     out.push(s);
-    let types = x::control_by_id(0xcc); // kSETerrainTerrainType
-    let n = h(O::TerrainTypeCount, types, &[]) as u32;
-    let mut s = format!("  types n={n} sel={}:", selection_text(sel(O::TerrainTypeSelection, types)));
-    for k in 0..n {
-        s += &format!(
-            " '{}'{}{}",
-            ht(O::TerrainTypeName, types, k as i64),
-            if h(O::TerrainTypeTexture, types, &[k as i64]) != 0 { "t" } else { "-" },
-            h(O::TerrainTypeColorSet, types, &[k as i64]) as i32
-        );
+    let Some(tab) = x::terrain_tab() else { return };
+    let m = x::editor_snapshot();
+    let state = m.terrain;
+    let mut s = format!("  types n={} sel={}:", tab.entries.len(), selection_text(state.kind));
+    for (k, (name, _)) in tab.entries.iter().enumerate() {
+        let texture = m.terrain_active && tab.previews.get(k).is_some_and(Option::is_some);
+        s += &format!(" '{name}'{}{}", if texture { "t" } else { "-" }, tab.sets[k]);
     }
     out.push(s);
-    let colors = x::control_by_id(0xcf); // kSETerrainTerrainColorType
-    let n = h(O::TerrainColorCount, colors, &[]) as u32;
-    let mut s = format!("  colorsets n={n} sel={}:", selection_text(sel(O::TerrainColorSelection, colors)));
-    for k in 0..n {
-        let size = h(O::TerrainColorSetSize, colors, &[k as i64]) as u64;
-        s += &format!(" {size}");
-        if size != 0 {
-            s += &format!("/{}", colour(x::color(h(O::TerrainColorSetFirst, colors, &[k as i64]) as usize)));
+    let mut s = format!("  colorsets n={} sel={}:", tab.ramps.len(), selection_text(state.colour));
+    for ramp in &tab.ramps {
+        s += &format!(" {}", ramp.len());
+        if let Some(first) = ramp.first() {
+            s += &format!("/{}", colour(*first));
         }
     }
     out.push(s);
-    let bitmap = h(O::BitmapGeBitmap, x::control_by_id(0xc9), &[]) as usize; // kSETerrainBitmap
-    let mut corners = [[0f32; 3]; 4];
-    h(O::GeBitmapCorners, bitmap, &[corners.as_mut_ptr() as i64]);
+    let corners = m.terrain_preview.as_ref().map_or([[1.; 3]; 4], |p| p.corners);
     let mut s = format!(
         "  preview texture={} corners {} {} {} {} modes",
-        if h(O::GeBitmapTexture, bitmap, &[]) != 0 { "1" } else { "0" },
+        u8::from(m.terrain_preview.is_some()),
         colour(corners[0]),
         colour(corners[1]),
         colour(corners[2]),
         colour(corners[3])
     );
-    for id in [0xcb, 0xcc, 0xce, 0xcf, 0xc9] {
-        s += &format!(" {}", x::display_mode(x::control_by_id(id)));
+    for row in
+        [TerrainRow::TypeLabel, TerrainRow::Types, TerrainRow::ColourLabel, TerrainRow::Colours, TerrainRow::Preview]
+    {
+        s += &format!(" {}", u8::from(row.visible(state.mode)));
     }
     s += &format!(
         " radios {}{}",
-        h(O::RadioIsChecked, x::control_by_id(0xc8), &[]),
-        h(O::RadioIsChecked, x::control_by_id(0xca), &[])
+        u8::from(state.mode == TerrainPaintMode::Terrain),
+        u8::from(state.mode == TerrainPaintMode::Bulldozer)
     );
     let centered =
         x::shell_op(x::control_by_id(205), crate::screens::shells_paint::EE_SCREENS_SKOP_PAINT_CENTERED, 0, 0);

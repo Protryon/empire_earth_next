@@ -9,8 +9,7 @@ use core::ffi::c_void;
 
 use crate::screens::editor_players::SeplHost;
 use crate::screens::editor_terrain::{
-    paint_type_check, TerrainTab, EE_SCREENS_SETN_COLOR_CHANGE, EE_SCREENS_SETN_ENTER, EE_SCREENS_SETN_LEAVE,
-    EE_SCREENS_SETN_MOUSE_MOVE, EE_SCREENS_SETN_TYPE_CHANGE, EE_SCREENS_SETN_UPDATE,
+    TerrainTab, EE_SCREENS_SETN_ENTER, EE_SCREENS_SETN_LEAVE, EE_SCREENS_SETN_MOUSE_MOVE, EE_SCREENS_SETN_UPDATE,
 };
 
 struct Host;
@@ -121,13 +120,12 @@ pub unsafe fn ee_screens_setn_new(
 ) -> Arc<TerrainTab> {
     let mut next = unsafe { *index };
     let model = crate::screens::editor_form_ffi::building_model(form as usize);
-    let mut t = if super::editor_form_ffi::model_panels() {
-        let mut t = TerrainTab::from_tables(&mut Host, form as usize, model);
-        t.add_canvas(&mut Host, [scroll as usize, tab as usize], &mut next);
-        t
-    } else {
-        TerrainTab::new(&mut Host, tab as usize, form as usize, scroll as usize, &mut next, model)
-    };
+    let mut t = TerrainTab::from_tables(&mut Host, form as usize, model);
+    t.mount(&mut Host, [scroll as usize, tab as usize], &mut next);
+    t.load_previews(|table| {
+        let name = crate::gamecpp::db_media::terrain_preview_name(table)?;
+        crate::iced_ui::theme::texture(&name).ok()
+    });
     t.load_palette(terrain_entry, colour_ramp);
     unsafe { *index = next };
     Arc::new(t)
@@ -160,16 +158,13 @@ pub fn ee_screens_setn_free(tab: &TerrainTab) {
     tab.destroy(&mut Host);
 }
 
-/// A member (`EE_SCREENS_SETN_UPDATE`, `_MOUSE_MOVE` at (`x`, `y`), `_ENTER`, `_LEAVE`) or a list's event
-/// (`_TYPE_CHANGE`, `_COLOR_CHANGE` of the list `list`).
-pub fn ee_screens_setn_call(tab: &TerrainTab, what: u32, list: *mut c_void, x: f32, y: f32) {
+/// The lifecycle and mouse callbacks of the game canvas.
+pub fn ee_screens_setn_call(tab: &TerrainTab, what: u32, x: f32, y: f32) {
     match what {
         EE_SCREENS_SETN_UPDATE => tab.update(&mut Host),
         EE_SCREENS_SETN_MOUSE_MOVE => tab.mouse_move(&mut Host, [x, y]),
         EE_SCREENS_SETN_ENTER => tab.enter(&mut Host),
         EE_SCREENS_SETN_LEAVE => tab.leave(&mut Host),
-        EE_SCREENS_SETN_TYPE_CHANGE => tab.type_change(&mut Host, list as usize),
-        EE_SCREENS_SETN_COLOR_CHANGE => tab.colour_change(&mut Host, list as usize),
         _ => {}
     }
 }
@@ -184,7 +179,6 @@ pub fn ee_screens_setn_check(form: *mut c_void, id: u32) {
     if let Some(mode) = crate::screens::editor_terrain::TerrainPaintMode::from_radio(id) {
         crate::screens::editor_form_ffi::update_model(form as usize, |model| model.terrain.mode = mode);
     }
-    paint_type_check(&mut Host, form as usize, id);
 }
 
 /// The gate's reads (`EE_SCREENS_SETN_GET_*`, `k` an index).
