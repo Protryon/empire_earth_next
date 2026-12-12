@@ -1031,7 +1031,6 @@ shims! {
     fn um_button_set_normal(button: usize, bitmap: usize) = obj_direct::um_button_set_normal;
     fn um_button_set_pressed(button: usize, bitmap: usize) = obj_direct::um_button_set_pressed;
     fn um_bitmap_dereference(bitmap: usize) = obj_direct::ref_release;
-    fn ct_new_ping(table: usize, form: usize) -> usize = ui_make::ct_new_ping;
     fn um_button_control(button: usize) -> usize = obj_direct::um_button_control;
     // EEUIFMGStatusBox.cpp's (status_box_calls.rs)
     fn sb_upgrade_queued(call: usize, ctl: i64) -> i64 = uit_direct::sb_upgrade_queued;

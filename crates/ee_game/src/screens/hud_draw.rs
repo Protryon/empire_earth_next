@@ -120,30 +120,6 @@ pub fn select_box(f: &[f32]) -> i64 {
 
 // ---- the classes' ops
 
-/// The ping meter's (`ping.rs`): BAR (bar, f) its rectangle set, its colour green; DRAW (bar) drawn.
-pub fn ping(control: *mut c_void, op: u32, a: i64, f: &mut [f32]) -> Option<i64> {
-    use crate::screens::ping::{EE_SCREENS_PING_BAR, EE_SCREENS_PING_DRAW};
-    match op {
-        EE_SCREENS_PING_BAR => with(control, |d| {
-            if let Some(s) = d.shapes.get_mut(a as usize) {
-                s.set_rectangle(rect(f)).set_color([0.0, 1.0, 0.0]);
-            }
-            0
-        }),
-        EE_SCREENS_PING_DRAW => {
-            let handle = with(control, |d| d.shapes.get(a as usize).map(Shape::handle))??;
-            Some(draw(Cmd::Rhombus(handle)))
-        }
-        _ => None,
-    }
-}
-
-/// The ping meter's five bars (white, opaque, empty: `GERhombus mBars[5]`), made before its constructor places them.
-pub fn ping_init(control: *mut c_void) {
-    let shapes = (0..5).filter_map(|_| Shape::rhombus()).collect();
-    put(control, Draws { shapes, bitmaps: Vec::new() });
-}
-
 /// The portrait's (`portrait.rs`, the class's own op numbers): its bars' rectangles (BAR, SET_BAR: 0 the first, 1 the
 /// second, 2 the background) and the draws (DRAW: 0 the portrait bitmap, 1 the first bar, 2 the second, 3 the
 /// background).

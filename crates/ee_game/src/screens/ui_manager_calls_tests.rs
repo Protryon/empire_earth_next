@@ -133,6 +133,22 @@ fn the_generic_background() {
 }
 
 #[test]
+fn model_backed_forms_skip_control_layout_and_background_lookup() {
+    for id in [3, 4, 25, 26] {
+        let mut f = Fake::default();
+        f.answer("ct_form_id", &[id])
+            .answer("bt_form_id", &[id])
+            .answer("bt_type", &[EE_SCREENS_UMC_BACKGROUND_GENERIC as i64]);
+        assert_eq!(create_control(&mut f, 1, 2), 0);
+        assert_eq!(create_background(&mut f, 1, 2), 0);
+        assert_eq!(f.calls(), "ct_form_id(2)\nbt_type(2)\nbt_form_id(2)");
+    }
+    let mut f = Fake::default();
+    assert_eq!(create_control(&mut f, 1, 2), 0);
+    assert_eq!(f.calls(), "ct_form_id(2)\num_form_by_id(1, 0)");
+}
+
+#[test]
 fn the_user_defined_controls() {
     let mut f = Fake::default();
     f.answer("um_form_by_id", &[6]).answer("um_window_width", &[800]).answer("um_window_height", &[600]);
@@ -147,13 +163,16 @@ fn the_user_defined_controls() {
          ct_pressed_bitmap(2, 6)\num_button_set_pressed(20, 22)\num_bitmap_dereference(22)\num_button_control(20)\n\
          um_strings_clear()"
     );
+    // Neither retired type should allocate a control even on a live toolkit form.
+    for kind in [EE_SCREENS_UMC_PGS_LINE_GRAPH, EE_SCREENS_UMC_PING] {
+        let mut f = Fake::default();
+        f.answer("um_form_by_id", &[6]).answer("form_exclusive_coords", &[1]).answer("ct_type", &[kind as i64]);
+        assert_eq!(create_control(&mut f, 1, 2), 0);
+        assert!(f.calls().contains("um_parent_set(0.0, 0.0, 0.0, 0.0)\n"));
+        assert!(f.calls().ends_with("ct_type(2)\num_strings_clear()"));
+    }
     let mut f = Fake::default();
-    // Form 25 draws its own graphs. The old line graph type no longer allocates a toolkit control.
-    f.answer("form_exclusive_coords", &[1]).answer("ct_type", &[EE_SCREENS_UMC_PGS_LINE_GRAPH as i64]);
-    assert_eq!(create_control(&mut f, 1, 2), 0);
-    assert!(f.calls().contains("um_parent_set(0.0, 0.0, 0.0, 0.0)\n"));
-    assert!(f.calls().ends_with("ct_type(2)\num_strings_clear()"));
-    let mut f = Fake::default();
+    f.answer("um_form_by_id", &[6]);
     f.answer("ct_type", &[0]);
     assert_eq!(create_control(&mut f, 1, 2), 0);
 }

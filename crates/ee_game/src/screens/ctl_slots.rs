@@ -3,7 +3,7 @@
 //! (`ee_rust_init`).
 //!
 //! - the shells (`EEUIShell`): the Rust kind's override when its mask has the slot (shells_ffi.rs);
-//! - `EEUIRustControl`'s kinds (ping, portrait, the selection boxes, the command control, the mini map): the kind's
+//! - `EEUIRustControl`'s kinds (portrait, the selection boxes, the command control, the mini map): the kind's
 //!   override when its mask has the slot (`ee_screens_rc_virtual`); the plain Rust control's pure slots answer 0;
 //! - the improvement buttons (`EEUIBUpgrade`, the attribute button, the status bar): the subclass kinds' masked
 //!   slots, then the improvement button's own (upgrade.rs, over its call record);
@@ -28,13 +28,9 @@ pub(crate) fn slot(k: K, r: *mut EeUiControlFields, s: S, a: isize, _b: isize, f
         return shell(k, ctl, s, a, f);
     }
     match k {
-        K::RustControl
-        | K::CommandUnits
-        | K::Ping
-        | K::Portrait
-        | K::SelectUnits
-        | K::TriggerSelectUnits
-        | K::MiniMap => rust_control(k, r, ctl, s, a, x, y),
+        K::RustControl | K::CommandUnits | K::Portrait | K::SelectUnits | K::TriggerSelectUnits | K::MiniMap => {
+            rust_control(k, r, ctl, s, a, x, y)
+        }
         K::Upgrade | K::Attribute | K::MgStatusBar => upgrade(k, ctl, s, a, x, y),
         K::StatusButton => status_button(r, ctl, s, a, x, y),
         _ => None,
@@ -148,7 +144,6 @@ fn shell(k: K, ctl: *mut c_void, s: S, a: isize, f: *mut f32) -> Option<isize> {
 /// `EEUIRustControl`'s kind of the control kind (`EE_SCREENS_RC_*`).
 fn rc_kind(k: K) -> u32 {
     match k {
-        K::Ping => EE_SCREENS_RC_PING,
         K::Portrait => EE_SCREENS_RC_PORTRAIT,
         K::SelectUnits => EE_SCREENS_RC_SELECT_UNITS,
         K::TriggerSelectUnits => EE_SCREENS_RC_TRIGGER_SELECT_UNITS,

@@ -88,7 +88,7 @@ pub enum UIControlTriggerID {
 #[allow(non_camel_case_types, clippy::enum_variant_names)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum UIControlType {
-    /// the game's own controls (EEUIMiniMap, EEUICPortrait, EEUICPing, ...) pass 0 (provisional name)
+    /// the game's own controls (EEUIMiniMap, EEUICPortrait, ...) pass 0 (provisional name)
     kControlTypeCustom = 0,
     /// UIButton ctor (provisional name)
     kControlTypeButton = 1,

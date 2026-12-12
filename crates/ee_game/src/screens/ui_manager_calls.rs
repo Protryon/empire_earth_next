@@ -30,6 +30,7 @@ pub const EE_SCREENS_UMC_UNIT_ICON_BAR: u32 = 0x3f6;
 pub const EE_SCREENS_UMC_SAVED_GROUP: u32 = 0x3f7;
 #[cfg(test)]
 pub const EE_SCREENS_UMC_PGS_LINE_GRAPH: u32 = 0x3f8;
+#[cfg(test)]
 pub const EE_SCREENS_UMC_PING: u32 = 0x3f9;
 pub const EE_SCREENS_UMC_WON_ROOMS_BOX: u32 = 0x3fa;
 pub const EE_SCREENS_UMC_WON_GAMES_BOX: u32 = 0x3fb;
@@ -163,6 +164,9 @@ pub(crate) fn create_background(c: &mut impl Cpp, m: usize, table: usize) -> usi
         return 0;
     }
     let id = c.bt_form_id(table);
+    if !crate::iced_ui::creates_toolkit_form(id) {
+        return 0;
+    }
     let form = c.um_form_by_id(m, id);
     if form == 0 {
         return 0;
@@ -176,7 +180,13 @@ pub(crate) fn create_background(c: &mut impl Cpp, m: usize, table: usize) -> usi
 /// out in the window, its strings set up), 0 for a type the game does not make.
 pub(crate) fn create_control(c: &mut impl Cpp, m: usize, t: usize) -> usize {
     let id = c.ct_form_id(t);
+    if !crate::iced_ui::creates_toolkit_form(id) {
+        return 0;
+    }
     let form = c.um_form_by_id(m, id);
+    if form == 0 {
+        return 0;
+    }
     let (width, height) = (c.um_window_width(m), c.um_window_height(m));
     let exclusive = if c.form_exclusive_coords(form) { 0.0f32 } else { 1.0f32 };
     c.um_parent_set(0.0, 0.0, width as f32 - exclusive, height as f32 - exclusive);
@@ -206,7 +216,6 @@ pub(crate) fn create_control(c: &mut impl Cpp, m: usize, t: usize) -> usize {
             c.um_button_control(button)
         }
         EE_SCREENS_UMC_UNIT_ICON_BAR => crate::screens::shell_factories::icon_bar(c, t, form),
-        EE_SCREENS_UMC_PING => c.ct_new_ping(t, form),
         _ => 0,
     };
     c.um_strings_clear();

@@ -7,33 +7,7 @@ use core::ffi::c_void;
 use crate::screens::chat_line::{self, EeScreensChatLineFields};
 use crate::screens::command_units::{self, EeScreensCommandUnitsFields, *};
 use crate::screens::hud_ctl::{Cpp, Rec};
-use crate::screens::ping::{self, EeScreensPingFields};
 use crate::screens::select_units::{self, EeScreensSelectUnitsFields, *};
-
-/// `EEUICPing`'s constructor part: the bars placed from the location (x, y).
-pub unsafe fn ee_screens_ping_init(rec: &mut EeScreensPingFields, ctl: *mut c_void, x: f32, y: f32) {
-    if ee_render::ge::list2d::ready() {
-        crate::screens::hud_draw::ping_init(ctl);
-    }
-    ping::init(&Rec::new(rec), &mut PingCpp(ctl), x, y)
-}
-
-/// The ping meter's host: its bars on the draw list (`hud_draw.rs`), the rest the C++'s.
-struct PingCpp(*mut c_void);
-
-impl crate::screens::hud_ctl::HudHost for PingCpp {
-    fn op(&mut self, op: u32, a: i64, b: i64, f: &mut [f32]) -> i64 {
-        if let Some(r) = crate::screens::hud_draw::ping(self.0, op, a, f) {
-            return r;
-        }
-        crate::screens::hud_ctl::HudHost::op(&mut Cpp(self.0), op, a, b, f)
-    }
-}
-
-/// `EEUICPing::DrawPolygons`.
-pub unsafe fn ee_screens_ping_draw(rec: *mut EeScreensPingFields, ctl: *mut c_void) -> i64 {
-    ping::draw(&Rec::new(rec), &mut PingCpp(ctl))
-}
 
 /// The record of the chat line `ctl` (its shell's kind's, `shells_chat.rs`); None for NULL or another control.
 pub(crate) fn chat_record(ctl: *mut c_void) -> Option<*mut EeScreensChatLineFields> {
@@ -341,7 +315,6 @@ pub(crate) unsafe fn ee_screens_rc_virtual(
     // SAFETY: the contract (each arm the kind's member on its record and control)
     unsafe {
         match (kind, which) {
-            (EE_SCREENS_RC_PING, EE_SCREENS_RCV_DRAW_POLYGONS) => ee_screens_ping_draw(rec.cast(), ctl),
             (EE_SCREENS_RC_PORTRAIT, EE_SCREENS_RCV_DRAW_POLYGONS) => pt::ee_screens_portrait_draw(ctl),
             (EE_SCREENS_RC_PORTRAIT, EE_SCREENS_RCV_DRAW_TEXT) => pt::ee_screens_portrait_draw_text(ctl),
             (EE_SCREENS_RC_PORTRAIT, EE_SCREENS_RCV_HELP_STRING) => pt::ee_screens_portrait_help(ctl, a) as i64,

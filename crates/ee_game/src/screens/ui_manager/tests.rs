@@ -97,6 +97,12 @@ fn golden_ui_manager() {
         let (body, result) = line.rsplit_once('=').unwrap();
         let mut parts = body.split('|');
         let kind = parts.next().unwrap();
+        if kind == "K" {
+            // The original constructor registered event factories before loading the database
+            // and attached the save activation event last. Both now live outside the constructor.
+            assert_eq!(parts.next(), Some("1 0 0 0"));
+            assert_eq!(parts.next_back(), Some("8 0 0 0"));
+        }
         let ops = parts
             .map(|p| {
                 let mut w = p.split(' ');
