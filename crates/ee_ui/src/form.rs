@@ -17,6 +17,7 @@ use crate::rect::{UiPoint, UiRect};
 pub const RADIO_BUTTON: u32 = 6;
 
 /// The form's control slots as the focus walk asks about them.
+#[cfg(test)]
 pub trait FormHost {
     /// `mControlCount` (signed, as the C++ compares it).
     fn count(&self) -> i32;
@@ -71,6 +72,7 @@ pub(crate) fn checked_radio_button(h: &impl FormHost, index: &mut i32) {
 
 /// One step of the walk at an existing control: a shown control of an enabled group takes the stop when tabbable
 /// (a radio run gives it to its checked button) -> whether the walk ends.
+#[cfg(test)]
 fn visit(h: &mut impl FormHost, index: &mut i32) -> bool {
     let control = *index;
     if h.shown_enabled(control) {
@@ -85,6 +87,7 @@ fn visit(h: &mut impl FormHost, index: &mut i32) -> bool {
 }
 
 /// Past a run of radio buttons forward (`do ++ while`).
+#[cfg(test)]
 fn step_forward(_h: &impl FormHost, i: &mut i32) {
     #[cfg(test)]
     if _h.kind(*i) == RADIO_BUTTON {
@@ -104,6 +107,7 @@ fn skip_forward(h: &impl FormHost, i: &mut i32) {
 }
 
 /// Past a run of radio buttons backward, never below index 0 (the C++'s `> 0`).
+#[cfg(test)]
 fn step_backward(_h: &impl FormHost, i: &mut i32) {
     #[cfg(test)]
     if _h.kind(*i) == RADIO_BUTTON {
@@ -121,6 +125,7 @@ fn skip_backward(h: &impl FormHost, i: &mut i32) {
 }
 
 /// `Tab`: the tab stop on to the next shown, enabled, tabbable control, wrapping round; nothing when tabbing is off.
+#[cfg(test)]
 pub fn tab(h: &mut impl FormHost, tabbing: bool, tab_stop: u32) {
     if !tabbing {
         return;
@@ -147,6 +152,7 @@ pub fn tab(h: &mut impl FormHost, tabbing: bool, tab_stop: u32) {
 }
 
 /// `ShiftTab`: the tab stop back to the previous shown, enabled, tabbable control, wrapping round.
+#[cfg(test)]
 pub(crate) fn shift_tab(h: &mut impl FormHost, tabbing: bool, tab_stop: u32) {
     if !tabbing {
         return;

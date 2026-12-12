@@ -14,10 +14,12 @@ use std::sync::{Arc, Mutex};
 
 #[cfg(test)]
 use crate::draw::{self, Clipping, TextDraw};
-use crate::form::{self, FormHost, HitHost};
-use crate::form_state::{self, intersects, FormEvent, Handle, LifeHost, HIDDEN, SHOWN};
 #[cfg(test)]
-use crate::form_state::{DirtyRect, Lists};
+use crate::form::FormHost;
+use crate::form::{self, HitHost};
+use crate::form_state::{self, intersects, FormEvent, Handle, LifeHost, HIDDEN};
+#[cfg(test)]
+use crate::form_state::{DirtyRect, Lists, SHOWN};
 #[cfg(test)]
 use crate::hotkey::{self, HotKey, KeyboardHost};
 use crate::layout::Layout;
@@ -113,6 +115,7 @@ pub enum EeUiFormCall {
     // Historical form replay dispatches operation 32 by number.
     #[cfg(test)]
     ControlById = 32,
+    #[cfg(test)]
     EntityGroupById = 33,
     ShouldFadeIn = 34,
     /// `GetToolTipShadowRectangle(f) -> f`.
@@ -156,12 +159,16 @@ pub enum EeUiFormCall {
     #[cfg(test)]
     SetMusicFileName = 53,
     SetPopup = 54,
+    #[cfg(test)]
     SetTabbing = 55,
     /// -> 1 when moved.
+    #[cfg(test)]
     SetTabStop = 56,
     #[cfg(test)]
     SetUseToolTips = 57,
+    #[cfg(test)]
     ShiftTab = 58,
+    #[cfg(test)]
     Tab = 59,
     #[cfg(test)]
     UpdateHelpString = 61,
@@ -208,7 +215,9 @@ pub enum EeUiFormCall {
     MusicFileName = 88,
     /// -> the address of the rectangle (`GERectangle`'s layout).
     Rectangle = 89,
+    #[cfg(test)]
     TabbingOn = 90,
+    #[cfg(test)]
     TabStop = 91,
     UseGdiForText = 92,
     DrawToolTipShadow = 93,
@@ -280,6 +289,7 @@ struct State {
     lock: isize,
     control_count: i32,
     group_count: i32,
+    #[cfg(test)]
     tab_stop: u32,
     #[cfg(test)]
     popup_draw_count: u32,
@@ -292,6 +302,7 @@ struct State {
     fade: f32,
     #[cfg(test)]
     use_tool_tips: bool,
+    #[cfg(test)]
     tabbing_on: bool,
     use_gdi: bool,
     exclusive: bool,
@@ -435,6 +446,7 @@ impl EeUiForm {
             lock: 0,
             control_count: 0,
             group_count: 0,
+            #[cfg(test)]
             tab_stop: 0,
             #[cfg(test)]
             popup_draw_count: 0,
@@ -447,6 +459,7 @@ impl EeUiForm {
             fade: 0.0,
             #[cfg(test)]
             use_tool_tips: false,
+            #[cfg(test)]
             tabbing_on: false,
             use_gdi: false,
             exclusive: false,
@@ -494,6 +507,7 @@ impl EeUiForm {
             s.use_gdi = gdi;
             s.exclusive = d.use_exclusive_coords;
         });
+        #[cfg(test)]
         f.set_tabbing(d.tabbing_on);
         f
     }
@@ -698,8 +712,11 @@ impl EeUiForm {
                 self.op(Op::FormMusicStart, music.as_ptr() as isize, 0);
             }
         }
-        let stop = self.with(|s| s.tab_stop);
-        self.set_tab_stop(stop);
+        #[cfg(test)]
+        {
+            let stop = self.with(|s| s.tab_stop);
+            self.set_tab_stop(stop);
+        }
         self.fire(EV_ACTIVATE);
     }
 
@@ -936,6 +953,7 @@ impl EeUiForm {
 
     /// `GetEntityGroupById`: the group holding the button-type entity with the id (the groups from the last); the
     /// last group looked at (group 0) when none does.
+    #[cfg(test)]
     pub fn entity_group_by_id(&self, id: u32) -> isize {
         let mut found = false;
         let mut group = 0;
@@ -1163,6 +1181,7 @@ impl EeUiForm {
 impl EeUiForm {
     // ---- focus, popup and help text
 
+    #[cfg(test)]
     pub fn set_tabbing(&self, tabbing: bool) {
         let stop = self.with(|s| {
             s.tabbing_on = tabbing;
@@ -1187,6 +1206,7 @@ impl EeUiForm {
         }
     }
 
+    #[cfg(test)]
     pub fn set_tab_stop(&self, stop: u32) -> bool {
         let cur = self.control(self.with(|s| s.tab_stop) as i32);
         if cur != 0 {
@@ -1361,6 +1381,7 @@ impl EeUiForm {
             C::AvailableIndex => return self.available_index().map_or(-1, |i| i as isize),
             #[cfg(test)]
             C::ControlById => return self.control_by_id(a as u32),
+            #[cfg(test)]
             C::EntityGroupById => return self.entity_group_by_id(a as u32),
             C::ShouldFadeIn => return 0,
             #[cfg(test)]
@@ -1429,14 +1450,18 @@ impl EeUiForm {
                 self.set_activation_music(name);
             }
             C::SetPopup => self.set_popup(a),
+            #[cfg(test)]
             C::SetTabbing => self.set_tabbing(a != 0),
+            #[cfg(test)]
             C::SetTabStop => return self.set_tab_stop(a as u32) as isize,
             #[cfg(test)]
             C::SetUseToolTips => self.with(|s| s.use_tool_tips = a != 0),
+            #[cfg(test)]
             C::ShiftTab => {
                 let (on, stop) = self.with(|s| (s.tabbing_on, s.tab_stop));
                 form::shift_tab(&mut Life(self), on, stop);
             }
+            #[cfg(test)]
             C::Tab => {
                 let (on, stop) = self.with(|s| (s.tabbing_on, s.tab_stop));
                 form::tab(&mut Life(self), on, stop);
@@ -1501,7 +1526,9 @@ impl EeUiForm {
             #[cfg(test)]
             C::MusicFileName => return self.field_addr(|s| s.music.as_ptr()),
             C::Rectangle => return self.field_addr(|s| &s.rect as *const UiRect as *const u8),
+            #[cfg(test)]
             C::TabbingOn => return self.with(|s| s.tabbing_on) as isize,
+            #[cfg(test)]
             C::TabStop => return self.with(|s| s.tab_stop) as isize,
             C::UseGdiForText => return self.with(|s| s.use_gdi) as isize,
             C::DrawToolTipShadow => return self.with(|s| s.draw_shadow) as isize,
@@ -1798,6 +1825,7 @@ impl LifeHost for Life<'_> {
     }
 }
 
+#[cfg(test)]
 impl FormHost for Life<'_> {
     fn count(&self) -> i32 {
         self.0.with(|s| s.control_count)

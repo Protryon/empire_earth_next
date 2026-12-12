@@ -419,8 +419,10 @@ pub enum EeUiOp {
     /// *Pure*: control `a`'s `GetIndex()`.
     FormCtlIndex = 205,
     /// *Pure*: control `a`'s `GetId()`.
+    #[cfg(test)]
     FormCtlId = 206,
     /// *Pure*: control `a`'s virtual `GetTabable()`.
+    #[cfg(test)]
     FormCtlTabable = 207,
     /// *Pure*: radio button `a`'s `GetIsChecked()`.
     #[cfg(test)]
@@ -515,8 +517,10 @@ pub enum EeUiOp {
     #[cfg(test)]
     FormCtlSetStringId = 248,
     /// Control `a`'s virtual `TabbedFrom()`.
+    #[cfg(test)]
     FormCtlTabbedFrom = 249,
     /// Control `a`'s virtual `TabbedTo()`.
+    #[cfg(test)]
     FormCtlTabbedTo = 250,
     /// Control `a`'s virtual `UpdateKeyboard()` -> its result.
     #[cfg(test)]

@@ -91,8 +91,6 @@ ops! {
     form_ctl_dirty => |o, a, b, f| ctl(p(a), |r| r.mIsDirty) as isize;
     /// `a->GetIndex()`.
     form_ctl_index => |o, a, b, f| ctl(p(a), |r| r.mIndex) as isize;
-    /// `a->GetId()`.
-    form_ctl_id => |o, a, b, f| ctl(p(a), |r| r.mId) as isize;
     /// `f = a->GetRectangle()`.
     form_part_rect => |o, a, b, f| { ctl(p(a), |r| put_rect(f, &r.mRectangle)); 0 };
     /// `a->FireTriggerEvent(b)`.
@@ -186,7 +184,7 @@ ops! {
 // the virtual call are gone
 
 use crate::controlobj::EeUiControlSlot as Vs;
-use crate::ctlslots::{slot_long, slot_of, NO_F};
+use crate::ctlslots::slot_long;
 
 /// `c->X()` as the C++ member's `long`.
 fn vl(c: Cpp, s: Vs) -> isize {
@@ -194,14 +192,8 @@ fn vl(c: Cpp, s: Vs) -> isize {
 }
 
 ops! {
-    /// `((UIControl*)a)->GetTabable()`.
-    part_tabable => |o, a, b, f| bl(slot_of(p(a), Vs::GetTabable, 0, 0, &NO_F));
     /// `((UIControl*)a)->CopyData()`.
     part_copy_data => |o, a, b, f| vl(p(a), Vs::CopyData);
-    /// `((UIControl*)a)->TabbedFrom()`.
-    part_tabbed_from => |o, a, b, f| { vl(p(a), Vs::TabbedFrom); 0 };
-    /// `((UIControl*)a)->TabbedTo()`.
-    part_tabbed_to => |o, a, b, f| { vl(p(a), Vs::TabbedTo); 0 };
 }
 
 // ---- the counted objects (LLE/UI round 12: UReferenceCounter's members are Rust's, ee_base util refcount.rs)
