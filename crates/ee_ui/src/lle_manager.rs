@@ -1,24 +1,27 @@
-//! `UIManager.cpp`'s C++ logic in Rust over one-statement shims (UI lane round 10): the manager's host's cases of
-//! more than one call ([`manager_call`], plugged in as `ee_ui_manager_host` before `UIManager::HostOp`), the UI
-//! texture's load and the manager lifecycle.
+//! Event, IME and window operations for the manager. Only the historical
+//! replay initializes a texture atlas for controls.
 
 // the logic is the game's hosts (absent from the crate's own tests)
 #![cfg_attr(test, allow(dead_code))]
 
 #[cfg(test)]
 use crate::lle_cpp::EeUiShimPtrOut as PtrOut;
-use crate::lle_cpp::{Cpp, EeUiShimText as Text, HostArgs};
+use crate::lle_cpp::{Cpp, HostArgs};
 use crate::obj::EeUiOp as Op;
 
 /// `kStageOpModulate`.
+#[cfg(test)]
 const STAGE_OP_MODULATE: u32 = 2;
 /// `kMipFilterPoint`.
+#[cfg(test)]
 const MIP_FILTER_POINT: u32 = 1;
 /// `kAddressingClamp`.
+#[cfg(test)]
 const ADDRESSING_CLAMP: u32 = 0;
 
 /// The UI textures' stages (`UIManager::LoadTexture`, `UIControlsTable::CreateBitmap`): modulated alpha and colour,
 /// linear min and mag filters, point MIP filter, bias -0.75, clamped.
+#[cfg(test)]
 pub(crate) fn ui_texture_stages<C: Cpp + ?Sized>(c: &mut C, texture: usize) {
     c.texture_stage_alpha(texture, STAGE_OP_MODULATE);
     c.texture_stage_color(texture, STAGE_OP_MODULATE);
@@ -30,10 +33,11 @@ pub(crate) fn ui_texture_stages<C: Cpp + ?Sized>(c: &mut C, texture: usize) {
 }
 
 /// `UIManager::LoadTexture(name)`: the texture loaded with the UI bit depth and alpha, referenced, its stages set.
-pub(crate) fn load_ui_texture<C: Cpp + ?Sized>(c: &mut C, m: usize, name: &[u8]) -> usize {
+#[cfg(test)]
+pub(crate) fn load_ui_texture<C: Cpp + ?Sized>(c: &mut C, m: usize, name: &'static str) -> usize {
     let manager = c.mgr_texture_manager(m);
     let depth = c.mgr_ui_depth(m);
-    let texture = c.texture_load_ui(manager, Text::of(name), depth, true);
+    let texture = c.texture_load_ui(manager, name, depth, true);
     c.texture_reference(texture);
     ui_texture_stages(c, texture);
     texture
@@ -74,21 +78,25 @@ pub(crate) fn manager_call<C: Cpp + ?Sized>(c: &mut C, h: &HostArgs) -> Option<i
             let width = c.window_width(window);
             pack(u64::from(width), u64::from(c.window_height(window)))
         }
+        #[cfg(test)]
         Op::MgrTextureLoad => {
             c.mgr_rasterizer_screen(m);
-            load_ui_texture(c, m, b"textures\\UIControls") as isize
+            load_ui_texture(c, m, "textures\\UIControls") as isize
         }
+        #[cfg(test)]
         Op::MgrTextureSize => {
             h.set_f(0, c.texture_width(h.pa()) as f32);
             h.set_f(1, c.texture_height(h.pa()) as f32);
             0
         }
+        #[cfg(test)]
         Op::MgrBitmapNew => {
             let bitmap = c.bitmap_new();
             let screen = c.mgr_screen(m);
             c.bitmap_set_texture(bitmap, h.pa(), screen);
             bitmap as isize
         }
+        #[cfg(test)]
         Op::MgrBitmapCoords => {
             // CreateBitmap (0x1007a438): top-left, top-right, bottom-left, bottom-right
             let [u0, v0, u1, v1] = h.f4();
@@ -107,7 +115,7 @@ pub(crate) fn manager_call<C: Cpp + ?Sized>(c: &mut C, h: &HostArgs) -> Option<i
 pub(crate) fn new_lock<C: Cpp + ?Sized>(c: &mut C, line: u32) -> usize {
     let mut lock = 0usize;
     if !c.lock_create(PtrOut::of(&mut lock)) {
-        c.es_verify(line, Text::of(b"TSScheduler::CreateCriticalSection(theLock) == keseOK"));
+        c.es_verify(line, "TSScheduler::CreateCriticalSection(theLock) == keseOK");
     }
     lock
 }

@@ -622,13 +622,3 @@ pub(crate) use fields::{
     left_down as control_left_down, right_down as control_right_down, set_left_down as control_set_left_down,
     set_right_down as control_set_right_down,
 };
-
-#[cfg(not(test))]
-pub(crate) mod makers {
-    use core::ffi::c_void;
-    /// `delete control` (a `UIControl*`).
-    pub(crate) fn control_delete(control: *mut c_void) {
-        let null = core::ptr::null_mut();
-        crate::lle_make::delete_part(null, control as isize, 0, 0, 0, &mut []);
-    }
-}

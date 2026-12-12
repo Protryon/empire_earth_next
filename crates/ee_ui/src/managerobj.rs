@@ -46,6 +46,7 @@ pub enum EeUiManagerCall {
     #[cfg(test)]
     DrawText = 15,
     /// The control bitmap `a` ([`Bitmap`]).
+    #[cfg(test)]
     Bitmap = 16,
     CandidateWindow = 17,
     #[cfg(test)]
@@ -64,6 +65,7 @@ pub enum EeUiManagerCall {
     Rasterizer = 25,
     Screen = 26,
     SoundManager = 27,
+    #[cfg(test)]
     TextureBitDepth = 29,
     VisibleFormCount = 30,
     #[cfg(test)]
@@ -127,6 +129,7 @@ pub enum EeUiManagerCall {
 /// The control bitmaps (the header's member order; [`EeUiManagerCall::Bitmap`]'s index).
 #[repr(u32)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[cfg(test)]
 pub(crate) enum Bitmap {
     AlphaSortUp = 0,
     AlphaSortDown = 1,
@@ -151,9 +154,11 @@ pub(crate) enum Bitmap {
     RadioDownOn = 20,
 }
 
+#[cfg(test)]
 const BITMAPS: usize = 21;
 
 /// The constructor's bitmaps in its order, each the texture's pixel square from (x0, y0) to (x1, y1).
+#[cfg(test)]
 const CUTS: [(Bitmap, [f32; 4]); BITMAPS] = [
     (Bitmap::DragBar, [80.0, 40.0, 100.0, 60.0]),
     (Bitmap::CheckOn, [0.0, 0.0, 20.0, 20.0]),
@@ -179,6 +184,7 @@ const CUTS: [(Bitmap, [f32; 4]); BITMAPS] = [
 ];
 
 /// The destructor's release order.
+#[cfg(test)]
 const RELEASES: [Bitmap; BITMAPS] = [
     Bitmap::SbDownNormal,
     Bitmap::SbDownPressed,
@@ -258,7 +264,9 @@ struct State {
     music_name: Vec<u8>,
     rasterizer: isize,
     sound: isize,
+    #[cfg(test)]
     texture: isize,
+    #[cfg(test)]
     bitmaps: [isize; BITMAPS],
     candidate: isize,
     #[cfg(test)]
@@ -269,6 +277,7 @@ struct State {
     music_volume: f32,
     surfaces: u32,
     screen: u32,
+    #[cfg(test)]
     depth: u32,
     candidate_open: bool,
     draw_candidate: bool,
@@ -305,6 +314,7 @@ pub(crate) struct Config {
     pub(crate) rasterizer: isize,
     pub sound: isize,
     pub surfaces: u32,
+    #[cfg(test)]
     pub depth: u32,
     pub screen: u32,
 }
@@ -335,7 +345,9 @@ impl EeUiManager {
             music_name: Vec::new(),
             rasterizer: c.rasterizer,
             sound: c.sound,
+            #[cfg(test)]
             texture: 0,
+            #[cfg(test)]
             bitmaps: [0; BITMAPS],
             candidate: 0,
             #[cfg(test)]
@@ -346,6 +358,7 @@ impl EeUiManager {
             music_volume: 1.0,
             surfaces: c.surfaces,
             screen: c.screen,
+            #[cfg(test)]
             depth: c.depth,
             candidate_open: false,
             draw_candidate: false,
@@ -401,15 +414,13 @@ impl EeUiManager {
         self.with(|s| s.stack.last().copied().unwrap_or(0))
     }
 
-    /// Initialize the shared graphics once the game has registered this manager.
-    pub fn init(&self) {
-        #[cfg(test)]
-        {
-            let lock = self.op(Op::MgrLockNew, 81, 0, 0, 0);
-            self.with(|s| s.lock = lock);
-            let draw_lock = self.op(Op::MgrLockNew, 82, 0, 0, 0);
-            self.with(|s| s.draw_lock = draw_lock);
-        }
+    /// Replay the original manager's draw locks and control atlas.
+    #[cfg(test)]
+    fn init(&self) {
+        let lock = self.op(Op::MgrLockNew, 81, 0, 0, 0);
+        self.with(|s| s.lock = lock);
+        let draw_lock = self.op(Op::MgrLockNew, 82, 0, 0, 0);
+        self.with(|s| s.draw_lock = draw_lock);
         let texture = self.op(Op::MgrTextureLoad, 0, 0, 0, 0);
         self.with(|s| s.texture = texture);
         let size = self.host.get_point(Op::MgrTextureSize, texture);
@@ -422,25 +433,23 @@ impl EeUiManager {
             // top-left v)
             self.op_f(Op::MgrBitmapCoords, bitmap, 0, 0, [u0, v0, u1, v1]);
             let (sx, sy) = (u1 - u0, v1 - v0);
-            crate::geometry::bitmap_set_scale(bitmap, sx, sy, || {
-                self.op_f(Op::BitmapSetScale, bitmap, 0, 0, [sx, sy, 0.0, 0.0])
-            });
+            self.op_f(Op::BitmapSetScale, bitmap, 0, 0, [sx, sy, 0.0, 0.0]);
         }
     }
 
-    /// The destructor's work, before the object is freed: the draw lock, texture and bitmaps
-    /// released, the forms and hot keys deleted and the candidate window deleted.
+    /// Release forms, hotkeys and the candidate window.
     fn release(&self) {
         #[cfg(test)]
         manager_media::remove_and_stop_sound_instance(&mut Media { m: self, args: 0 });
-        let (texture, bitmaps) = self.with(|s| (s.texture, s.bitmaps));
         #[cfg(test)]
-        self.op(Op::MgrLockDelete, self.with(|s| s.lock), 0, 0, 0);
-        #[cfg(test)]
-        self.op(Op::MgrLockDelete, self.with(|s| s.draw_lock), 0, 0, 0);
-        self.op(Op::MgrTextureRelease, texture, 0, 0, 0);
-        for b in RELEASES {
-            self.op(Op::BitmapRelease, bitmaps[b as usize], 0, 0, 0);
+        {
+            let (texture, bitmaps) = self.with(|s| (s.texture, s.bitmaps));
+            self.op(Op::MgrLockDelete, self.with(|s| s.lock), 0, 0, 0);
+            self.op(Op::MgrLockDelete, self.with(|s| s.draw_lock), 0, 0, 0);
+            self.op(Op::MgrTextureRelease, texture, 0, 0, 0);
+            for b in RELEASES {
+                self.op(Op::BitmapRelease, bitmaps[b as usize], 0, 0, 0);
+            }
         }
         let mut i = 0;
         while let Some(form) = self.with(|s| s.forms.get(i).copied()) {
@@ -552,11 +561,9 @@ impl EeUiManager {
     #[cfg(test)]
     fn scaled_bitmap(&self, bitmap: isize, r: UiRect) -> isize {
         let made = self.op(Op::MgrScaledBitmapNew, bitmap, 0, 0, 0);
-        let scale = crate::geometry::bitmap_scale(bitmap, || self.host.get_point(Op::BitmapScale, bitmap));
+        let scale = self.host.get_point(Op::BitmapScale, bitmap);
         let (sx, sy) = (r.width() * scale.x * 0.05, r.height() * scale.y * 0.05);
-        crate::geometry::bitmap_set_scale(made, sx, sy, || {
-            self.op_f(Op::BitmapSetScale, made, 0, 0, [sx, sy, 0.0, 0.0])
-        });
+        self.op_f(Op::BitmapSetScale, made, 0, 0, [sx, sy, 0.0, 0.0]);
         made
     }
 
@@ -651,6 +658,7 @@ impl EeUiManager {
         self.leave();
     }
 
+    #[cfg(test)]
     fn bitmap(&self, i: isize) -> isize {
         self.with(|s| if (0..BITMAPS as isize).contains(&i) { s.bitmaps[i as usize] } else { 0 })
     }
@@ -742,6 +750,7 @@ impl EeUiManager {
             C::DrawPolygons => return self.draw_polygons(),
             #[cfg(test)]
             C::DrawText => return self.draw_text(),
+            #[cfg(test)]
             C::Bitmap => return self.bitmap(a),
             C::CandidateWindow => return self.with(|s| s.candidate),
             #[cfg(test)]
@@ -759,6 +768,7 @@ impl EeUiManager {
             C::Rasterizer => return self.with(|s| s.rasterizer),
             C::Screen => return self.with(|s| s.screen as isize),
             C::SoundManager => return self.with(|s| s.sound),
+            #[cfg(test)]
             C::TextureBitDepth => return self.with(|s| s.depth as isize),
             C::VisibleFormCount => return self.with(|s| s.visible.len() as isize),
             #[cfg(test)]
@@ -1109,10 +1119,16 @@ pub fn ee_ui_manager_new(
     rasterizer: *mut c_void,
     sound: *mut c_void,
     surfaces: u32,
-    depth: u32,
     screen: u32,
 ) -> ManagerRef {
-    let c = Config { rasterizer: rasterizer as isize, sound: sound as isize, surfaces, depth, screen };
+    let c = Config {
+        rasterizer: rasterizer as isize,
+        sound: sound as isize,
+        surfaces,
+        #[cfg(test)]
+        depth: 0,
+        screen,
+    };
     crate::direct::made_ref(
         crate::direct::Kind::Manager,
         manager,
