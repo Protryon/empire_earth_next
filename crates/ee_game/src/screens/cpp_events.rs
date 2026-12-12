@@ -105,6 +105,9 @@ mod tests {
         let raw = screen_event(EE_SCREENS_EV_HOT_KEY, 10, 1);
         // SAFETY: the constructor gives us the only reference, released after the assertions.
         unsafe {
+            // Read the two diagnostic words exactly as presentation_bridge.c does.
+            assert_eq!(raw.cast::<u8>().add(0x14).cast::<u32>().read_unaligned(), 3);
+            assert_eq!(raw.cast::<u8>().add(0x18).cast::<u32>().read_unaligned(), EE_SCREENS_EV_HOT_KEY);
             let fields = &*ee_ui::eventobj::fields_of(raw);
             let event = fields.handler::<ScreenEvent>().unwrap();
             assert_eq!(event.code, EE_SCREENS_EV_HOT_KEY);
