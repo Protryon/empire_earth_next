@@ -10,65 +10,18 @@ pub(crate) use rows::TerrainRow;
 use crate::screens::editor_elevation::{EE_SCREENS_SEEL_OP_HIGHLIGHT, EE_SCREENS_SEEL_OP_MOUSE};
 use crate::screens::editor_players::{SeplHost, EE_SCREENS_SEPL_OP_DELETE};
 
-/// The in-editor tables into the buffer p0 (up to i1 entries; p0 0: none written) -> their count: i0 0 the colour
-/// types (`EETerrainTypeTable`), 1 the terrains (`EETerrainTable`, sorted by their localized names without case).
-pub const EE_SCREENS_SETN_OP_TABLES: u32 = 1000;
-/// The terrain p0 -> its first unit class (-1: none); i0 its id, i1 its colour type, i2 ambients only, i3 its unit
-/// class count; its preview texture into p1.
-pub const EE_SCREENS_SETN_OP_TERRAIN: u32 = 1001;
-/// The colour type p0 -> its id.
-pub const EE_SCREENS_SETN_OP_COLOR_TYPE: u32 = 1002;
-/// The colour type table of the id i0 (`EETerrainTypeTable::Get`) into p0.
-pub const EE_SCREENS_SETN_OP_TYPE_TABLE: u32 = 1003;
-/// A paint type radio (`EEUIFSETRBPaintType`, id i0, the string i1, the index i2, checked i3) at (f0, f1) on the
-/// form p1, its label's background at 0.4, its text yellow -> into p0 (not added).
-pub const EE_SCREENS_SETN_OP_RADIO: u32 = 1004;
-/// The type list (`EESEUITerrainTypeLB`, id 0xcc) on the form p1 at (f0, f1), f2 x 85, the index i1: the i0 terrains
-/// of p2[1] named, each with the colour set p2[2][k]; its event over the tab p2[0], its text yellow, the selection's
-/// background clear, its own at 0.4, added to group 3 -> into p0.
-pub const EE_SCREENS_SETN_OP_TYPE_LIST: u32 = 1005;
-/// The colour list (`EESEUITerrainColorLB`, id 0xcf) on the form p1 at (f0, f1), f2 x 85, the index i1: the i0 colour
-/// types of p2[1], each its colours; its event over the tab p2[0], its line i2 selected, the selection's background
-/// clear, its own at 0.4, added to group 3 -> into p0.
-pub const EE_SCREENS_SETN_OP_COLOR_LIST: u32 = 1006;
-/// The paint area (`EEUIFSETerrainPaint`, id 205, 1024 x 606 at the top left) over the scroll p2[0]
-/// and the tab p2[1] on the form p1, the index i0, added to group 3 -> into p0.
-pub const EE_SCREENS_SETN_OP_PAINT: u32 = 1007;
-/// The preview bitmap (`UIBitmap`, id 0xc9, 64 x 64, a new `GEBitmap`) on the form p1 at (f0, f1), the index i0,
-/// added to group 3 -> into p0.
-pub const EE_SCREENS_SETN_OP_BITMAP: u32 = 1008;
-/// The terrain previews loaded (i0 1) or released (0).
-pub const EE_SCREENS_SETN_OP_PREVIEWS: u32 = 1009;
-/// The control p0 added to the form p1's group i0.
-pub const EE_SCREENS_SETN_OP_ADD: u32 = 1010;
-/// -> the selected line of the type list (i0 0) or colour list (1) p0, -1: none.
-pub const EE_SCREENS_SETN_OP_SELECTION: u32 = 1011;
-/// The type list p0's line i0 given the texture p1 (the old one dereferenced, the new one referenced).
-pub const EE_SCREENS_SETN_OP_SET_TEXTURE: u32 = 1012;
-/// The unit class i0's button texture into p0 -> whether the class exists.
-pub const EE_SCREENS_SETN_OP_CLASS_BUTTON: u32 = 1013;
-/// -> whether the type list p0's line i0 has a texture.
-pub const EE_SCREENS_SETN_OP_LINE_TEXTURE: u32 = 1014;
-/// The bitmap p1 shows the type list p0's line i0's texture, stretched over the bitmap's rectangle.
-pub const EE_SCREENS_SETN_OP_SHOW_PREVIEW: u32 = 1015;
-/// The colour list p0's line i0 selected (no event).
-pub const EE_SCREENS_SETN_OP_COLOR_SELECT: u32 = 1016;
-/// The control p0's selection-changed event fired.
-pub const EE_SCREENS_SETN_OP_FIRE: u32 = 1017;
-/// The bitmap p0 marked dirty.
-pub const EE_SCREENS_SETN_OP_DIRTY: u32 = 1018;
-/// -> the colour count of the colour list p0's line i0.
-pub const EE_SCREENS_SETN_OP_COLOR_COUNT: u32 = 1019;
-/// The bitmap p1's corners: the colour list p0's line i0's colours 0, i1, i2 and i3.
-pub const EE_SCREENS_SETN_OP_TINT: u32 = 1020;
-/// The load thread of the form p0 asked to load (i0 0x408) or unload (0x409) the terrain id i1.
-pub const EE_SCREENS_SETN_OP_POST: u32 = 1021;
-/// The paint area p0's centring set to i3 (-1: kept); a new paint action of i0 (0 terrain with the terrain i1 and the
-/// colour type i2, 1 the bulldozer, -1 none) into p1.
-pub const EE_SCREENS_SETN_OP_PAINT_ACTION: u32 = 1022;
-
-/// `EE_SCREENS_SEEL_OP_HIGHLIGHT`'s i0: the terrain tab's (the map point under the mouse, centred by i1).
+/// Highlight the terrain tile at the mouse point.
 pub const EE_SCREENS_SEEL_HIGHLIGHT_POINT: i32 = 1;
+
+/// Enumerate the terrain colour types or the localized, sorted terrains.
+pub const EE_SCREENS_SETN_OP_TABLES: u32 = 1000;
+/// Terrain ID and colour type.
+pub const EE_SCREENS_SETN_OP_TERRAIN: u32 = 1001;
+pub const EE_SCREENS_SETN_OP_COLOR_TYPE: u32 = 1002;
+pub const EE_SCREENS_SETN_OP_TYPE_TABLE: u32 = 1003;
+pub const EE_SCREENS_SETN_OP_PAINT: u32 = 1007;
+pub const EE_SCREENS_SETN_OP_POST: u32 = 1021;
+pub const EE_SCREENS_SETN_OP_PAINT_ACTION: u32 = 1022;
 
 /// The tab's members (`ee_screens_setn_call`).
 pub const EE_SCREENS_SETN_UPDATE: u32 = 1;
@@ -76,7 +29,9 @@ pub const EE_SCREENS_SETN_MOUSE_MOVE: u32 = 2;
 pub const EE_SCREENS_SETN_ENTER: u32 = 3;
 pub const EE_SCREENS_SETN_LEAVE: u32 = 4;
 /// The type list's and the colour list's selection-changed events (the list at p).
+#[cfg(test)]
 pub const EE_SCREENS_SETN_TYPE_CHANGE: u32 = 5;
+#[cfg(test)]
 pub const EE_SCREENS_SETN_COLOR_CHANGE: u32 = 6;
 
 /// The gate's reads (`ee_screens_setn_get`): the selected terrain, the terrains' count and ids, the colour types'.

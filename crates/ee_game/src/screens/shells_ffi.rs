@@ -16,8 +16,6 @@ impl ShellHost for CppHost {
     }
 
     fn call(&self, ctl: Cpp, op: u32, a: i64, b: i64, f: &mut [f32; 4]) -> i64 {
-        use crate::screens::shells_editor::EE_SCREENS_SH_TERRAIN_CHECK;
-        let form = || ee_ui::direct::with_fields(ctl, |r| r.mForm).unwrap_or(core::ptr::null_mut());
         match op {
             // the Rust that answers (no C++ hop)
             // (`c_ulong` is `u32` on Windows, `u64` on LP64)
@@ -31,11 +29,6 @@ impl ShellHost for CppHost {
             crate::screens::shells_tech::EE_SCREENS_SH_TECH_DATA_ID => {
                 use crate::tech_tree::objects::{global_tree, tree_data};
                 tree_data(global_tree(), a as i32).mID as i64
-            }
-            // SAFETY: the shell's form
-            EE_SCREENS_SH_TERRAIN_CHECK => {
-                crate::screens::editor_terrain_ffi::ee_screens_setn_check(form(), a as u32);
-                0
             }
             // a string list shell's members (the Rust list's: UIListBox's)
             op @ (crate::screens::shells::EE_SCREENS_SH_SCROLL_CAPTURED
@@ -139,8 +132,6 @@ fn cpp_shell(ctl: Cpp, op: u32, a: i64, b: i64, f: &mut [f32; 4]) -> i64 {
         crate::screens::list_kinds::shell_form_self(ctl, a as u32)
     } else if op >= EE_SCREENS_SH_BASE {
         crate::screens::ctl_slots::shell_base(ctl, op - EE_SCREENS_SH_BASE, a, b, f)
-    } else if op == crate::screens::shells_unit::EE_SCREENS_SH_SELF {
-        crate::screens::ctl_slots::shell_self(ctl, a as u32)
     } else if matches!(
         op,
         crate::screens::shells_files::EE_SCREENS_SH_FILE_PATH_RELEASE

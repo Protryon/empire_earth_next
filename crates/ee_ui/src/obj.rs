@@ -352,7 +352,7 @@ pub enum EeUiOp {
     EditKey = 171,
     /// *Pure*: the scroll bar `a`'s `GetSlider()->GetMaxRange()`.
     BarMax = 172,
-    /// The virtual `ProcessEnterKey()` (the scenario editor's `EESETSAEditBox` overrides it).
+    /// The virtual `ProcessEnterKey()`.
     VirtProcessEnterKey = 173,
     /// `PlatClipboardSetText((const char*)a)` (the goldens trace the bytes' hash).
     ClipboardSet = 174,
@@ -666,7 +666,7 @@ pub enum EeUiOp {
     MgrTranslatedKey = 430,
     /// Event `a`'s `ProcessEvent(form b, entity c)`.
     MgrEventProcess = 431,
-    /// Historical manager callback invocation, only used by the golden replay.
+    /// Recorded event factories in the original manager golden.
     #[cfg(test)]
     MgrCallback = 432,
     /// `new UIIMECandidate(manager, 0.2, 0.35, font a)` -> the candidate window.
@@ -943,41 +943,59 @@ pub enum EeUiOp {
 
     // ---- the file lists (R6 ui round 21, filelistobj.rs): on the list box or combo box
     /// `DeleteAllEntries()`.
+    #[cfg(test)]
     FlDeleteAll = 650,
     /// Path `a`'s `GetDirectoryCount()`.
+    #[cfg(test)]
     FlDirCount = 651,
     /// Search `a`: path `b`'s directory `c` into its directory, then the directory's `GetFirstFile` -> its result.
+    #[cfg(test)]
     FlDirFirst = 652,
     /// Search `a`'s `GetNextFile` -> its result.
+    #[cfg(test)]
     FlNext = 653,
     /// Search `a`'s `GetFirstFile` again (the original's call after each directory; the result unused).
+    #[cfg(test)]
     FlRewind = 654,
     /// A new search (the original's `FSFileSpec` locals: the file and the directory) -> it.
+    #[cfg(test)]
     FlSearchNew = 655,
     /// `delete` search `a`.
+    #[cfg(test)]
     FlSearchDelete = 656,
     /// Search `a`'s file name's length in bytes.
+    #[cfg(test)]
     FlNameLength = 657,
     /// Search `a`'s file name copied into `b` (`c` bytes, NUL included).
+    #[cfg(test)]
     FlNameCopy = 658,
     /// `AppendLine(a)`: `a` NUL-terminated bytes.
+    #[cfg(test)]
     FlAppend = 659,
     /// `InsertLine(a, 0, UWSNoCaseAlphaSort())` (the combo box's list's): `a` NUL-terminated bytes.
+    #[cfg(test)]
     FlInsertSorted = 660,
     /// `GetCurrentSelection` -> its result, the selection's bits in `f[0]`.
+    #[cfg(test)]
     FlSelection = 661,
     /// Line `a`'s (`GetData(a)`) length in bytes.
+    #[cfg(test)]
     FlLineLength = 662,
     /// Line `a` copied into `b` (`c` bytes, NUL included).
+    #[cfg(test)]
     FlLineCopy = 663,
     /// Path `b`'s `FindFile(a)` (NUL-terminated bytes) and, when found, the file's `Delete()` (the file then
     /// deleted) -> the delete's result, else the lookup's; `f[0]`'s bits 1 when found.
+    #[cfg(test)]
     FlDeleteFile = 664,
     /// `DeleteLine(a)`.
+    #[cfg(test)]
     FlDeleteLine = 665,
     /// Path `a`'s `Reference()`.
+    #[cfg(test)]
     FlPathReference = 666,
     /// Path `a`'s `Dereference()`.
+    #[cfg(test)]
     FlPathRelease = 667,
     /// Line `a`'s `SetOpacity(f[0])`.
     #[cfg(test)]

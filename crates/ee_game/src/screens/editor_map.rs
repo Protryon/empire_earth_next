@@ -36,8 +36,6 @@ pub const EE_SCREENS_SEMP_OP_RANDOM_MAP: u32 = 512;
 /// interface's seed set to i0.
 pub const EE_SCREENS_SEMP_OP_SEED_DRAW: u32 = 513;
 pub const EE_SCREENS_SEMP_OP_SEED_SET: u32 = 514;
-/// The form p0's control i0 (`GetControlById`) -> into p1.
-pub const EE_SCREENS_SEMP_OP_CONTROL: u32 = 515;
 // the language's strings (`ee/EEStringIDs.h`; a unit test reads them)
 const IDS_MAP_WIDTH: u32 = 20013;
 const IDS_SE_MAP_MAP_HEIGHT: u32 = 20001;

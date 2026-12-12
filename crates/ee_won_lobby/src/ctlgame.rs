@@ -1,23 +1,33 @@
-//! The lobby controls', dialogs' and popups' host cases answered in Rust in the game (R6 WON lobby and network round
+//! The lobby controls' and dialogs' host cases answered in Rust in the game (R6 WON lobby and network round
 //! 45): LobbyNetCtrlHost.cpp's statements on the WONGUI widgets (each a one-line forward to the widget's Rust
 //! object), the saved settings, the resource and EE strings, the addresses and the glue, and the lobby events the
 //! controls deliver, made in Rust ([`new_event`]). Each answer is the C++ case's statements in
 //! order; an op that is not one, or not in the real game (a driver's world answers it with its own host), is `None`.
 
+#[cfg(test)]
 use ee_won_gui::comboobj::EeWonComboCall as CC;
+#[cfg(test)]
 use ee_won_gui::compobj::{is_real_game, EeWonCompCall as K};
+#[cfg(test)]
 use ee_won_gui::listobj::EeWonListCall as L;
+#[cfg(test)]
 use ee_won_net::ipobj::EeWonIpAddr;
 
+#[cfg(test)]
 use crate::lobbyctl::EeWonLobbyCtlOp as Op;
 use crate::lobbyevt::EeWonLobbyEvtKind as EK;
+#[cfg(test)]
 use crate::lobbyids::*;
-use crate::lobbypopup::EeWonLobbyPopupOp as POp;
+#[cfg(test)]
 use crate::lobbytext as lt;
+#[cfg(test)]
 use crate::persistobj::EeWonPersistCall as PC;
+#[cfg(test)]
 use crate::prefsobj::EeWonPrefsText as PT;
+#[cfg(test)]
 use crate::resource::EeWonLobbyRes as R;
-use crate::widgets::{self as w, kcall, kcall3};
+#[cfg(test)]
+use crate::widgets::{self as w, kcall};
 
 /// The game's references of a Rust-made event's objects (`AddRef`, `Release`).
 fn game_refs(op: crate::lobbyevt::EeWonLobbyEvtRef, obj: isize) {
@@ -39,17 +49,20 @@ pub(crate) fn new_event(ty: i32, kind: EK, args: &[isize]) -> isize {
 }
 
 /// A `GUIString` argument over the text `data` (one text pointer), for a widget call taking `const GUIString*`.
+#[cfg(test)]
 fn gs(data: &isize) -> isize {
     data as *const isize as isize
 }
 
 /// `ctl->DeliverEvent(e, now)` of a new event `e` (Component's former virtual, its layers').
+#[cfg(test)]
 fn deliver(ctl: isize, e: isize, now: bool) -> isize {
     kcall(ctl, K::Deliver, e, now as isize);
     0
 }
 
 /// A held text given to `f`, then released (the C++ temporary `GUIString`).
+#[cfg(test)]
 fn with_held(t: isize, f: impl FnOnce(isize) -> Option<isize>) -> Option<isize> {
     let r = f(t);
     lt::release(t);
@@ -57,17 +70,20 @@ fn with_held(t: isize, f: impl FnOnce(isize) -> Option<isize>) -> Option<isize> 
 }
 
 /// A resource string's text (`gLobbyResources[r].mString`).
+#[cfg(test)]
 fn res(r: R) -> isize {
     lt::res(r as isize)
 }
 
 /// The EE lobby string named `name` (`EE_LOBBY_STRING(name)`), its text.
+#[cfg(test)]
 fn ee_string(name: &std::ffi::CStr) -> isize {
     // SAFETY: a NUL-terminated name of the table
     lt::of(crate::eeresource::named(name) as isize)
 }
 
 /// `LobbyFormatStringN(format, texts..)`: a new held text (`format`, `texts` texts; NULL the empty one).
+#[cfg(test)]
 fn format(f: isize, texts: &[isize]) -> isize {
     let p = |t: isize| if t == 0 { ee_won_gui::guistrobj::ee_won_gstr_empty() as isize } else { t };
     let f = p(f);
@@ -108,46 +124,27 @@ fn fake_adapter(spec: &str) -> Option<(Vec<u8>, u32)> {
     Some((name.trim().as_bytes().to_vec(), u32::from(ip)))
 }
 
-/// `WONMenuAddItem(menu, GUIString(text), 0, 0, false)`: an unselectable title row of the text `t` (a text's data,
-/// NULL: empty).
-fn menu_title(menu: isize, t: isize) {
-    let t = if t == 0 { ee_won_gui::guistrobj::ee_won_gstr_empty() as isize } else { t };
-    crate::hostops::rc(true, t);
-    ee_won_gui::compmade::ee_won_popup_menu_add_item(
-        menu as *const std::ffi::c_void,
-        (&t as *const isize).cast(),
-        0,
-        0,
-        false,
-    );
-    crate::hostops::rc(false, t);
-}
-
-/// `p` with a reference the Rust gives back (NULL stays NULL: the host's `HeldOrNull`).
-fn held_or_null(p: isize) -> isize {
-    if p != 0 {
-        crate::hostops::rc(true, p);
-    }
-    p
-}
-
 /// The texts at `(const intptr_t*)c` (`n` of them).
+#[cfg(test)]
 fn texts_at(c: isize, n: usize) -> Vec<isize> {
     // SAFETY: the op's array of `n` texts
     (0..n).map(|i| unsafe { *(c as *const isize).add(i) }).collect()
 }
 
 /// A narrow text's new held `GUIString` data (`GUIString(std::string)`).
+#[cfg(test)]
 fn narrow_held(b: &[u8]) -> isize {
     lt::held(lt::narrow_new(b.as_ptr() as isize, b.len()))
 }
 
 /// The input box `input`'s text (`GetText()`: its real text's data).
+#[cfg(test)]
 fn input_text(input: isize) -> Option<isize> {
     Some(lt::of(w::input(input)?.real_text_ptr() as isize))
 }
 
 /// A text's units as a `std::wstring`'s bytes (`wchar_t` each).
+#[cfg(test)]
 fn wide_bytes(data: isize) -> Vec<u8> {
     let u = lt::units(data);
     if ee_won_gui::guistrobj::EE_WON_GSTR_WCHAR == 2 {
@@ -158,11 +155,13 @@ fn wide_bytes(data: isize) -> Vec<u8> {
 }
 
 /// `(std::string)GUIString(data)`.
+#[cfg(test)]
 fn narrow_bytes(data: isize) -> Vec<u8> {
     ee_won_core::guistring::narrow(&lt::units(data), ee_won_gui::guistrobj::EE_WON_GSTR_WCHAR as u32)
 }
 
 /// `*(SmartPtr<T>*)(obj + at) = p`: the new pointer referenced, then the old one released.
+#[cfg(test)]
 fn assign_ref(obj: isize, at: usize, p: isize) {
     let slot = (obj as usize + at) as *mut isize;
     // SAFETY: the caller's live object, a SmartPtr member at `at`
@@ -181,6 +180,7 @@ fn assign_ref(obj: isize, at: usize, p: isize) {
 }
 
 /// An address value's text (`GetHostString(true)`), a held narrow text; the value freed when `own`.
+#[cfg(test)]
 fn addr_text(a: *mut EeWonIpAddr, own: bool, with_port: bool) -> isize {
     // SAFETY: a live address
     let r = unsafe { &*a };
@@ -193,6 +193,7 @@ fn addr_text(a: *mut EeWonIpAddr, own: bool, with_port: bool) -> isize {
 }
 
 /// The browser's Rust record and its call.
+#[cfg(test)]
 fn browser(
     b: isize,
     call: ee_won_gui::browserobj::EeWonBrowserCall,
@@ -206,6 +207,7 @@ fn browser(
 }
 
 /// `((BrowserComponent*)b)->Go(text)`.
+#[cfg(test)]
 fn browser_go(b: isize, data: isize) -> isize {
     // SAFETY: a live text (or NULL: the empty one)
     let (p, n) = if data == 0 {
@@ -217,11 +219,13 @@ fn browser_go(b: isize, data: isize) -> isize {
 }
 
 /// `ComponentConfig::GetResourceFile(path)`'s bytes.
+#[cfg(test)]
 fn resource_file(path: &str) -> Vec<u8> {
-    ee_won_gui::compcfg::resource_file(path.as_bytes())
+    crate::lobby_data::resource_file(path.as_bytes())
 }
 
 /// The controls' host cases answered in Rust in the game (`ctl` the C++ control, 0 for a row's op).
+#[cfg(test)]
 pub(crate) fn ctl_op(ctl: isize, op: Op, a: isize, b: isize, c: isize) -> Option<isize> {
     if !is_real_game() {
         return None;
@@ -573,6 +577,7 @@ pub(crate) fn ctl_op(ctl: isize, op: Op, a: isize, b: isize, c: isize) -> Option
 }
 
 /// `TextArea`'s Rust area call (its registered object).
+#[cfg(test)]
 fn text_call(area: isize, call: ee_won_gui::textobj::EeWonTextCall, x: isize) -> Option<isize> {
     let t = ee_won_gui::registry::lookup::<ee_won_gui::textobj::EeWonText>(area)?;
     Some(t.call(call, x, 0, 0))
@@ -583,69 +588,6 @@ thread_local! {
     static FMT: std::cell::RefCell<([isize; 3], [isize; 3])> = const { std::cell::RefCell::new(([0; 3], [0; 3])) };
     /// The account event being filled (`sEELobbyEvent`, a `SmartPtr<LobbyEvent>`).
     static HELD_EVENT: std::cell::Cell<isize> = const { std::cell::Cell::new(0) };
-}
-
-/// The options popups' host cases answered in Rust in the game (`popup` the C++ popup).
-pub(crate) fn popup_op(popup: isize, op: POp, a: isize, b: isize, c: isize) -> Option<isize> {
-    if !is_real_game() {
-        return None;
-    }
-    Some(match op {
-        // the menu's font (a ListArea's, held out), the fonts' style changes (held out), the menu's font set
-        POp::MenuFont => held_or_null(w::member(a, w::LIST_FONT_AT)),
-        POp::PopupFontMod => held_or_null(kcall3(popup, K::FontMod, a, 1, 0)),
-        POp::MenuFontMod => held_or_null(kcall3(a, K::FontMod, b, 1, 0)),
-        POp::MenuAssignFont => {
-            assign_ref(a, w::LIST_FONT_AT, b);
-            0
-        }
-        POp::DeliverClient => deliver(popup, new_event(LobbyEvent_ClientAction, EK::ClientAction, &[a, c, b]), false),
-        POp::DeliverGame => deliver(popup, new_event(LobbyEvent_GameAction, EK::GameAction, &[a, b]), false),
-        POp::DeliverFriend => deliver(popup, new_event(LobbyEvent_FriendAction, EK::FriendAction, &[a, b, c]), false),
-        // the menu's making and rows (WONLobbyPrv.cpp's LobbyPopupHost until R6 WON round 54): a new popup menu, its
-        // font, a title row of a client's, game's or friend's name or of a number, a resource row, a separator
-        POp::MenuNew => ee_won_gui::compmade::ee_won_popup_menu_new() as isize,
-        POp::MenuSetFont => {
-            // SAFETY: the popup's live menu, a font (or NULL)
-            unsafe {
-                ee_won_gui::compmade::ee_won_list_made_set(
-                    a as *mut std::ffi::c_void,
-                    ee_won_gui::compmade::EeWonListSet::Font,
-                    b,
-                )
-            };
-            0
-        }
-        POp::MenuTitleClient | POp::MenuTitleGame | POp::MenuTitleFriend => {
-            let name = crate::modelobj::name_of(b, op == POp::MenuTitleClient, op == POp::MenuTitleGame);
-            menu_title(a, crate::lobbytext::GuiText::new(&name).data());
-            0
-        }
-        POp::MenuTitleNumber => {
-            let n = (b as i32).to_string();
-            let t = lt::narrow_new(n.as_ptr() as isize, n.len()) as isize;
-            menu_title(a, t);
-            0
-        }
-        POp::MenuAddRes => {
-            let row = crate::resource::string_slot(b as usize);
-            ee_won_gui::compmade::ee_won_popup_menu_add_item(
-                a as *const std::ffi::c_void,
-                row as *const std::ffi::c_void,
-                0,
-                c as i32,
-                true,
-            );
-            0
-        }
-        POp::MenuAddSeparator => {
-            ee_won_gui::compmade::ee_won_popup_menu_add_separator(a as *const std::ffi::c_void);
-            0
-        }
-        // `aPopup->GetRoot()->ClosePopup(aPopup)`: the manager's EndPopup
-        POp::ClosePopup => ee_won_gui::gamewin::end_popup(popup).unwrap_or(0),
-        _ => return None,
-    })
 }
 
 #[cfg(test)]

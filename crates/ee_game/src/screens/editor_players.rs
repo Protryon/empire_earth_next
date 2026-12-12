@@ -42,8 +42,6 @@ pub const EE_SCREENS_SEPL_DIPLOMACY: u32 = 13;
 pub const EE_SCREENS_SEPL_RADIO: u32 = 14;
 /// `UITriStateCheckBox`.
 pub const EE_SCREENS_SEPL_TRISTATE: u32 = 15;
-/// `EESETSAEditBox` (the object screen's counts; extra: max characters, numeric).
-pub const EE_SCREENS_SEPL_OBJ_EDIT: u32 = 16;
 /// A combo box of the trigger screens (extra: the class, the lines, the border, always dirty): its text box's
 /// opacity, always dirty, the text colour, the selected line's colour, its opacity, in that order.
 pub const EE_SCREENS_SEPL_LIST_COMBO: u32 = 17;
@@ -63,8 +61,6 @@ pub const EE_SCREENS_SEPL_TEXT_STRING: u32 = 1;
 pub const EE_SCREENS_SEPL_TEXT_NUMBER: u32 = 2;
 pub const EE_SCREENS_SEPL_TEXT_STRING_NUMBER: u32 = 3;
 pub const EE_SCREENS_SEPL_TEXT_NUMBER_STRING: u32 = 4;
-/// The character `number & 0xff`, `number >> 8` times (at least once).
-pub const EE_SCREENS_SEPL_TEXT_CHAR: u32 = 5;
 /// An engine choice's text (Classic, Random, or the AI's manifest name): `string` is the choice.
 pub const EE_SCREENS_SEPL_TEXT_ENGINE: u32 = 6;
 

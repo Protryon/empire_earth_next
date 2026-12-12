@@ -83,15 +83,6 @@ pub(crate) fn drop(k: K, r: *mut EeUiControlFields) {
         }
         K::MgStatusBar => crate::screens::status_bar_calls::ffi::ee_screens_sba_destroy(c),
         K::StatusButton => crate::screens::status_button_calls::ffi::ee_screens_sbt_destroy(c),
-        K::TerrainTypeList => {
-            // SAFETY: the live list
-            unsafe {
-                crate::screens::editor_terrain_ffi::ee_screens_setlb_call(
-                    crate::screens::editor_setnx::EE_SCREENS_SETLB_TYPE_FREE,
-                    ctl,
-                )
-            };
-        }
         K::WonGamesBox | K::WonRoomsBox | K::WonStatBox => {
             use ee_won_lobby::wonfront::{ee_won_front_call, EeWonFrontCall as W};
             let w = match k {
@@ -413,7 +404,6 @@ pub(crate) fn shell_base(ctl: *mut c_void, v: u32, a: i64, b: i64, f: &mut [f32;
         EE_SCREENS_SV_CHANGE_SELECTION_INDEX => {
             direct::list_call(ctl, ee_ui::listobj::EeUiListCall::ChangeSelectionIndex, a, b)
         }
-        EE_SCREENS_SV_PROCESS_ENTER => direct::edit_call(ctl, ee_ui::editobj::EeUiEditCall::ProcessEnterKey, 0, 0),
         EE_SCREENS_SV_CHANGE_RANGE => direct::slider_call(ctl, ee_ui::sliderobj::EeUiSliderCall::ChangeRange, a, 0),
         // the string list's ButtonUp: the trigger event (UIListBox's)
         // SAFETY: the live control's record
@@ -429,18 +419,6 @@ pub(crate) fn shell_base(ctl: *mut c_void, v: u32, a: i64, b: i64, f: &mut [f32;
         _ => None,
     };
     got.map_or(0, |x| x as i64)
-}
-
-/// A control shell's own virtual `v` (`EE_SCREENS_SH_SELF`; a kind's override runs): its keyboard, its button's
-/// press and release.
-pub(crate) fn shell_self(ctl: *mut c_void, v: u32) -> i64 {
-    let s = match v {
-        EE_SCREENS_SV_UPDATE_KEYBOARD => S::UpdateKeyboard,
-        EE_SCREENS_SV_BUTTON_DOWN => S::ButtonDown,
-        EE_SCREENS_SV_BUTTON_UP => S::ButtonUp,
-        _ => return 0,
-    };
-    ee_ui::ctlslots::slot_long(ctl, s) as i64
 }
 
 // ---- the C++ shims of qualified and virtual calls on the game's controls, answered here (LLE/UI round 11)

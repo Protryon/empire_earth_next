@@ -885,8 +885,11 @@ impl EeWonPersist {
                 0
             }
             C::CurrentUser => self.current_user() as isize,
+            #[cfg(test)]
             C::UserCount => self.users.len() as isize,
+            #[cfg(test)]
             C::UserNameAt => return self.give(self.users.units_at(a as usize).to_vec(), out),
+            #[cfg(test)]
             C::UserLastUseAt => self.users.at(a as usize).last_use as i32 as isize,
             C::FindUser => match self.users.find(&Key::Units(t1)) {
                 Some(i) => self.users.at_mut(i) as *mut EeWonPersistUser as isize,
@@ -905,7 +908,9 @@ impl EeWonPersist {
                 }
                 0
             }
+            #[cfg(test)]
             C::IgnoredCount => self.ignored.len() as isize,
+            #[cfg(test)]
             C::IgnoredAt => return self.give(self.ignored.units_at(a as usize).to_vec(), out),
             C::IsIgnored => isize::from(self.ignored.contains(&Key::Units(t1))),
             C::SetIgnored => {
@@ -975,20 +980,24 @@ impl EeWonPersist {
                 self.set_reconnect_id(&addr, b);
                 0
             }
+            #[cfg(test)]
             C::FilterCount => match self.options.get(&Key::Units(t1)) {
                 Some(s) => s.len() as isize,
                 None => 0,
             },
+            #[cfg(test)]
             C::FilterValueAt => {
                 let v = self.options.get(&Key::Units(t1)).map(|s| s.units_at(a as usize).to_vec()).unwrap_or_default();
                 return self.give(v, out);
             }
+            #[cfg(test)]
             C::AddFilterValue => {
                 let (i, _) = self.options.insert(Key::Units(t1));
                 self.options.at_mut(i).insert(Key::Units(t2));
                 self.prefs.set_flag(F::UserDirty, true);
                 0
             }
+            #[cfg(test)]
             C::RemoveFilterValue => {
                 let (i, _) = self.options.insert(Key::Units(t1));
                 if self.options.at_mut(i).erase(&Key::Units(t2)).is_some() {
@@ -1129,13 +1138,16 @@ pub enum EeWonPersistCall {
     /// `LobbyGetCurrentUser`.
     CurrentUser,
     /// `LobbyGetUserCount`.
+    #[cfg(test)]
     UserCount,
     /// `LobbyGetUserNameAt(a)`: a text.
+    #[cfg(test)]
     UserNameAt,
     /// `LobbyGetUserLastUseAt(a)`.
+    #[cfg(test)]
     UserLastUseAt,
     /// `LobbyFindUser(t1)`.
-    FindUser,
+    FindUser = 17,
     /// `LobbyAddUser(t1, t2, a)`.
     AddUser,
     /// `LobbyGetFriendCount`.
@@ -1149,11 +1161,13 @@ pub enum EeWonPersistCall {
     /// `LobbyRemoveFriend(a)`.
     RemoveFriend,
     /// `LobbyGetIgnoredNameCount`.
+    #[cfg(test)]
     IgnoredCount,
     /// `LobbyGetIgnoredNameAt(a)`: a text.
+    #[cfg(test)]
     IgnoredAt,
     /// `LobbyIsNameIgnored(t1)`.
-    IsIgnored,
+    IsIgnored = 26,
     /// `LobbySetNameIgnored(t1, a)`.
     SetIgnored,
     /// `LobbyIsCDKeyBlocked(a)`.
@@ -1185,15 +1199,19 @@ pub enum EeWonPersistCall {
     /// `LobbySetReconnectId(*(EeWonIpAddr*)a, b)`.
     SetReconnectId,
     /// `LobbyGetFilterValues(t1).size()`.
+    #[cfg(test)]
     FilterCount,
     /// `LobbyGetFilterValues(t1).ValueAt(a)`: a text.
+    #[cfg(test)]
     FilterValueAt,
     /// `LobbyAddFilterValue(t1, t2)`.
+    #[cfg(test)]
     AddFilterValue,
     /// `LobbyRemoveFilterValue(t1, t2)`.
+    #[cfg(test)]
     RemoveFilterValue,
     /// `LobbyResetFilters`.
-    ResetFilters,
+    ResetFilters = 46,
     /// `LobbyAddGameOption(t1, t2, a)`.
     AddGameOption,
 }
@@ -1407,6 +1425,7 @@ pub(crate) fn game_name_ignored(name: &WonText) -> bool {
 }
 
 /// [`ctl_op`] on the lobby's object, in the game only.
+#[cfg(test)]
 pub(crate) fn game_ctl_op(op: crate::lobbyctl::EeWonLobbyCtlOp, a: isize, b: isize) -> Option<isize> {
     if in_game() {
         ctl_op(lobby().as_ref(), op, a, b)
@@ -1446,6 +1465,7 @@ pub(crate) fn game_lobby_op(op: crate::lobbyhost::EeWonLobbyOp) -> Option<isize>
 
 /// The options popup's preference (`EeWonLobbyCtlPref`, PrefGet / PrefSet) as its flag; None for the connection
 /// speed (a number) and for no preference.
+#[cfg(test)]
 fn pref_flag(p: isize) -> Option<F> {
     use crate::lobbyctl::EeWonLobbyCtlPref as P;
     const PREFS: [P; 12] = [
@@ -1482,6 +1502,7 @@ fn pref_flag(p: isize) -> Option<F> {
 
 /// The lobby controls' ops over the saved settings (LobbyCtrlHost.cpp's and LobbyNetCtrlHost.cpp's cases), for the
 /// controls made by `ee_won_lobbyctl_new_model` in the game (once `ee_won_persist_set_lobby` ran): the answer, or `None` for an op that is not one of them.
+#[cfg(test)]
 pub(crate) fn ctl_op(
     p: Option<&PersistRef>,
     op: crate::lobbyctl::EeWonLobbyCtlOp,
@@ -1593,6 +1614,7 @@ fn text_call(p: Option<&PersistRef>, call: EeWonPersistCall, t1: isize, t2: isiz
 }
 
 /// `LobbyPCText(c, a)` as a held text.
+#[cfg(test)]
 fn text_out(p: Option<&PersistRef>, call: EeWonPersistCall, a: i64) -> isize {
     let units = call_text_vec(p, call, Vec::new(), a);
     crate::lobbytext::held_units(&units)

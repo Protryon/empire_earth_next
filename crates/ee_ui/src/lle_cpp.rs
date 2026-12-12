@@ -318,9 +318,7 @@ shims! {
     fn strings_new() -> usize = crate::lle_make::strings_new;
     fn strings_clear(strings: usize) = crate::lle_make::strings_clear;
     fn strings_resize(strings: usize, count: u32) = crate::lle_make::strings_resize;
-    fn strings_count(strings: usize) -> u32 = crate::lle_make::strings_count;
     fn mgr_string_at(m: usize, id: i32, strings: usize, index: u32) = crate::lle_make::mgr_string_at;
-    fn file_list_add_extension(control: usize, strings: usize, index: u32) = crate::lle_make::file_list_add_extension;
     // moved from User Interface.cpp to lle_ge.rs
     fn key_copy(key: usize) = gecalls::key_copy;
     fn form_translated_key(form: usize, repeat: i32) -> i32 = gecalls::form_translated_key;

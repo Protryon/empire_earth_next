@@ -1154,12 +1154,6 @@ pub enum EeWonLobbyCtlOp {
     EvListItem,
     /// `((Label*)a)->SetText(LobbyFormatString(EE_LOBBY_STRING(gEELobbyPlayerOptionsCtrl_TransferPercent), GUIString(b)))`.
     LabelSetPercentText,
-    /// `EELobbyGetFileDialog()`.
-    FileDialogGet,
-    /// `((EELobbyFileDialog*)a)->ListFiles(EELobbyFn2988E9(), ".ees")`.
-    FileDialogListSaves,
-    /// `LobbyDoDialog((EELobbyFileDialog*)a)`.
-    DoDialog,
     // ---- R6 WON round 35: the statements of LobbyNetCtrlHost.cpp's compound cases hostops.rs composes in the game
     /// `((ListItem*)a)->mHeight` (ItemGet's fields, one op each).
     ItemGetHeight = 1600,
@@ -1270,9 +1264,6 @@ pub enum EeWonLobbyCtlOp {
     LinkSetNext,
     /// `((ChatLink*)a)->mPrevious = (ChatLink*)b`.
     LinkSetPrevious,
-    /// `ComponentConfigMissing(slot a's name, its file, its line)` (it throws: the game's `Find` of a Rust-made
-    /// type, answered in Rust since R6 WON round 54).
-    ReportMissing,
 }
 
 /// The resource row of a control string (LobbyCtrlHost.cpp's `CtlString` as it was).
@@ -1674,30 +1665,7 @@ fn member_count(kind: Kind) -> usize {
     }
 }
 
-/// LobbyOptionsCtrl's `GetConnectionSpeed`: the speed value (5, 15, .., 55) of a combo box entry.
-pub(crate) fn connection_speed(selection: i32) -> i32 {
-    match selection {
-        i32::MIN..=0 => 5,
-        1 => 15,
-        2 => 25,
-        3 => 35,
-        4 => 45,
-        _ => 55,
-    }
-}
-
-/// LobbyOptionsCtrl's `GetConnectionSpeedIndex`: the combo box entry of a saved speed.
-pub(crate) fn connection_speed_index(speed: i32) -> i32 {
-    let mut i = 1;
-    while i < 6 {
-        if connection_speed(i) > speed {
-            break;
-        }
-        i += 1;
-    }
-    i - 1
-}
-
+use crate::lobby_options::{connection_speed, connection_speed_index};
 /// One control's Rust half.
 pub struct EeWonLobbyCtl {
     id: usize,
@@ -1816,19 +1784,6 @@ fn apply_check(op: &dyn Fn(Op, isize, isize, isize) -> isize, id: isize, checked
     })
 }
 
-/// Apply the model's option directly to preferences and the lobby's sound and event
-/// handlers. The LAN and Internet screens read the result in their next snapshot.
-pub(crate) fn apply_lobby_option(id: isize, checked: bool) -> bool {
-    let game_op = |op: Op, a: isize, b: isize, c: isize| {
-        if op == Op::BroadcastLobbyEvent {
-            crate::gameprv::ee_won_lobby_broadcast_lobby_event(a as i32, b != 0);
-            return 0;
-        }
-        crate::persistobj::game_ctl_op(op, a, b).or_else(|| crate::lobbytext::ctl_op(op, a, b, c)).unwrap_or(0)
-    };
-    apply_check(&game_op, id, checked as isize).is_some()
-}
-
 impl LobbyCtlRef {
     fn insert(c: EeWonLobbyCtl) -> Self {
         let id = c.id;
@@ -1845,15 +1800,6 @@ impl LobbyCtlRef {
     #[cfg(test)]
     pub fn new(ctl: *mut c_void, kind: EeWonLobbyCtlKind, host: EeWonLobbyCtlHostFn) -> Self {
         Self::insert(EeWonLobbyCtl::new(ctl, kind, host))
-    }
-
-    /// Creates a new lobby control object with the model's ops answered by its Rust objects (the game's).
-    pub fn new_model(ctl: *mut c_void, kind: EeWonLobbyCtlKind, host: EeWonLobbyCtlHostFn) -> Self {
-        let c = EeWonLobbyCtl::new(ctl, kind, host);
-        c.model.set(true);
-        let r = Self::insert(c);
-        models().insert(ctl as usize, Arc::downgrade(&r.0));
-        r
     }
 
     /// The unique non-zero id for `isize`-typed op bridges (`Op::ListOwnerCtl`).
@@ -1906,9 +1852,6 @@ impl EeWonLobbyCtl {
 
     pub(crate) fn op(&self, op: Op, a: isize, b: isize, c: isize) -> isize {
         if self.model.get() {
-            if let Some(r) = self.game_find(op, a, b) {
-                return r;
-            }
             if let Some(r) = crate::modelobj::ctl_op(op, a, b, c) {
                 return r;
             }
@@ -1947,85 +1890,6 @@ impl EeWonLobbyCtl {
             }
         }
         self.host_op(op, a, b, c)
-    }
-
-    /// The game's `Find` and `FindOptional` of config `config`'s slot `slot` (the C++ host's until R6 WON round 54):
-    /// the child config's component, a Rust-made type checked by its class, the colour button by its colour object;
-    /// the server list by its control, a `Container` by its Rust container, a `ScreenContainer` as the one
-    /// C++-made component class left (R6 WON round 55); a missing one reported and NULL.
-    fn game_find(&self, op: Op, config: isize, slot: isize) -> Option<isize> {
-        use ee_won_gui::compmade::{ee_won_comp_made_is, EeWonMadeClass as M};
-        use EeWonLobbyCtlType as T;
-        let real = ee_won_core::game::is_game();
-        if real && (op == Op::ReportMissing || op == Op::ReportInvalidType) {
-            // (the slot is the op's first argument)
-            let s = SLOTS.get(usize::try_from(config).ok()?)?;
-            // SAFETY (both): the table's names are static C string literals
-            let (name, file) = unsafe { (std::ffi::CStr::from_ptr(s.name), std::ffi::CStr::from_ptr(s.file)) };
-            if op == Op::ReportMissing {
-                ee_won_gui::compcfg::raise_missing(name.to_bytes(), file, s.line);
-            } else {
-                ee_won_gui::compcfg::raise_missing(&[b"Invalid type for ", name.to_bytes()].concat(), file, 89);
-            }
-            return Some(0);
-        }
-        if op != Op::Find && op != Op::FindOptional {
-            return None;
-        }
-        let s = SLOTS.get(usize::try_from(slot).ok()?)?;
-        // SAFETY: the table's names are static C string literals
-        let name = unsafe { std::ffi::CStr::from_ptr(s.name) }.to_bytes();
-        let child = || ee_won_gui::compcfg::game_child_component(config, name);
-        if op == Op::FindOptional {
-            let found = child();
-            return Some(if s.ty == T::Component || ee_won_comp_made_is(found, M::Button) {
-                found as isize
-            } else {
-                0
-            });
-        }
-        let class = match s.ty {
-            T::Button => M::Button,
-            T::Label => M::Label,
-            T::Combo => M::ComboBox,
-            T::Input => M::InputBox,
-            T::Browser => M::Browser,
-            T::MultiList => M::MultiListArea,
-            T::Image => M::Image,
-            T::TextArea => M::TextArea,
-            T::TreeArea => M::TreeArea,
-            T::ListArea => M::ListArea,
-            T::ColorButton => {
-                let found = child();
-                if crate::eecolor::ee_won_eecolor_of(found, crate::eecolor::EeWonEeColorKind::Button).is_some() {
-                    return Some(found as isize);
-                }
-                self.op(Op::ReportMissing, slot, 0, 0);
-                return Some(0);
-            }
-            T::Container | T::Component | T::ScreenContainer | T::ServerListCtrl if !real => return None,
-            T::Container | T::Component | T::ScreenContainer | T::ServerListCtrl => {
-                let found = child();
-                let fits = !found.is_null()
-                    && match s.ty {
-                        T::Component => true,
-                        T::Container => ee_won_gui::compmem::get(found as isize).ct != 0,
-                        T::ScreenContainer => ee_won_comp_made_is(found, M::ScreenContainer),
-                        _ => ee_won_lobbyctl_of(found, Kind::ServerList as u32).is_some(),
-                    };
-                if !fits {
-                    self.op(Op::ReportMissing, slot, 0, 0);
-                    return Some(0);
-                }
-                return Some(found as isize);
-            }
-        };
-        let found = child();
-        if ee_won_comp_made_is(found, class) {
-            return Some(found as isize);
-        }
-        self.op(Op::ReportMissing, slot, 0, 0);
-        Some(0)
     }
 
     /// The game's small ops (LobbyCtrlHost's statements until R6 WON round 55): a screen container's screen shown,
@@ -3334,71 +3198,6 @@ fn models() -> std::sync::MutexGuard<'static, BTreeMap<usize, Weak<EeWonLobbyCtl
 pub(crate) fn of_ctl(ctl: isize) -> Option<LobbyCtlRef> {
     let weak = models().get(&(ctl as usize))?.clone();
     weak.upgrade().map(LobbyCtlRef)
-}
-
-/// A Dialog-based lobby control's layer on its Rust-made Dialog or Container.
-fn dlg_ctl_layer(
-    _me: isize,
-    ctl: &EeWonLobbyCtl,
-    k: ee_won_gui::compobj::EeWonCompCall,
-    [a, _b, _c]: [isize; 3],
-    done: &mut bool,
-) -> isize {
-    use ee_won_gui::compobj::EeWonCompCall as K;
-    match k {
-        // SAFETY: a live ComponentInit: its type, then (type 2) the config after it
-        K::InitComponent => unsafe {
-            if *(a as *const i32) == 2 {
-                ctl.call(EeWonLobbyCtlCall::Init, *((a + 8) as *const isize), 0, 0);
-            }
-        },
-        K::HandleEvent => {
-            // SAFETY: a live ComponentEvent: its record at `mEv`
-            let r = unsafe {
-                *((a as usize + ee_won_gui::compobj::EE_WON_COMP_EVENT_AT)
-                    as *const ee_won_gui::compobj::EeWonCompEventRec)
-            };
-            ctl.call(EeWonLobbyCtlCall::RawEvent, a, r.kind as isize, r.comp);
-        }
-        K::Paint if matches!(ctl.kind, Kind::Browser | Kind::LoginHelp | Kind::Motd) => {
-            ctl.call(EeWonLobbyCtlCall::Paint, a, 0, 0);
-        }
-        K::TimerEvent if ctl.kind == Kind::ServerList => {
-            return ctl.call(EeWonLobbyCtlCall::Timer, a, 0, 0);
-        }
-        _ => *done = false,
-    }
-    0
-}
-
-/// The control's free at its component's end: its layer popped, then its Rust object.
-fn dlg_ctl_sub_free(c: isize, ctl: Arc<EeWonLobbyCtl>) {
-    ee_won_gui::compkind::pop_arc::<EeWonLobbyCtl>(c);
-    LobbyCtlRef(ctl).free();
-}
-
-/// `new LobbyRustCtrl(kind)` and its subclasses: a Rust-made Container with the kind's Rust control over `host`.
-pub(crate) fn ee_won_lobbyctl_make(kind: EeWonLobbyCtlKind, host: EeWonLobbyCtlHostFn) -> *mut c_void {
-    let c = ee_won_gui::compmade::ee_won_comp_made_new(ee_won_gui::compmade::EeWonMadeClass::Container, 0);
-    let p = LobbyCtlRef::new_model(c, kind, host);
-    ee_won_gui::compmade::set_sub_arc(c as isize, Arc::clone(&p.0), dlg_ctl_sub_free);
-    ee_won_gui::compkind::push_arc(c as isize, &p.0, dlg_ctl_layer);
-    c
-}
-
-/// The Rust control of the lobby control `c` when it is of the kind numbered `kind` (`u32::MAX`: any), `None` otherwise.
-pub(crate) fn ee_won_lobbyctl_of(c: *const c_void, kind: u32) -> Option<LobbyCtlRef> {
-    let ctl = ee_won_gui::compmade::sub_of_arc::<EeWonLobbyCtl>(c as isize)?;
-    (kind == u32::MAX || ctl.kind as u32 == kind).then_some(LobbyCtlRef(ctl))
-}
-
-/// `new LobbyRustDialogCtrl(kind)`: a Rust-made Dialog with the kind's Rust control over `host`.
-pub(crate) fn ee_won_lobbyctl_make_dialog(kind: EeWonLobbyCtlKind, host: EeWonLobbyCtlHostFn) -> *mut c_void {
-    let c = ee_won_gui::compmade::ee_won_comp_made_new(ee_won_gui::compmade::EeWonMadeClass::Dialog, 0);
-    let p = LobbyCtlRef::new_model(c, kind, host);
-    ee_won_gui::compmade::set_sub_arc(c as isize, Arc::clone(&p.0), dlg_ctl_sub_free);
-    ee_won_gui::compkind::push_arc(c as isize, &p.0, dlg_ctl_layer);
-    c
 }
 
 #[cfg(test)]

@@ -454,30 +454,6 @@ tables! {
         ThumbCreate => x chains::slider_thumb_create,
         DragBarScale => x crate::lle_cpp::gecalls::slider_drag_bar_scale,
     }
-    /// the file lists' search, path and file ops (a the search or the path)
-    file_shared {
-        FlSearchNew => x crate::lle_cpp::gecalls::fl_search_new,
-        FlSearchDelete => x crate::lle_cpp::gecalls::fl_search_delete,
-        FlDirCount => x crate::lle_cpp::gecalls::fl_dir_count,
-        FlDirFirst => x crate::lle_cpp::gecalls::fl_dir_first,
-        FlNext => x crate::lle_cpp::gecalls::fl_next,
-        FlRewind => x crate::lle_cpp::gecalls::fl_rewind,
-        FlNameLength => x crate::lle_cpp::gecalls::fl_name_length,
-        FlNameCopy => x crate::lle_cpp::gecalls::fl_name_copy,
-        FlDeleteFile => x file_delete,
-        FlPathReference => x chains::ref_reference_a,
-        FlPathRelease => x chains::ref_release_a,
-    }
-    /// UIFileListBox's own list methods
-    file_list {
-        FlDeleteAll => x chains::fl_list_delete_all,
-        FlAppend => x chains::fl_list_append,
-        FlInsertSorted => x chains::fl_list_insert_sorted,
-        FlSelection => x chains::fl_list_selection,
-        FlLineLength => x chains::fl_list_line_length,
-        FlLineCopy => x chains::fl_list_line_copy,
-        FlDeleteLine => x chains::fl_list_delete_line,
-    }
     /// The controls table's (UIControlsTable.cpp; lle_table.rs: the constructors, setters and texts)
     table {
         TblWindowWidth => x crate::lle_cpp::gecalls::tbl_window_width,

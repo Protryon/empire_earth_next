@@ -7,14 +7,12 @@
 //! - the shells' string list (`EEUIShellList`): `ButtonUp` and `ChangeSelectionIndex`, the kind's when its mask has
 //!   them (shells_ffi.rs);
 //! - the WON boxes (games, rooms, statistics): their snapshot and draw (ee_won_lobby wonfront.rs);
-//! - the editor's terrain lists (colour, type): their snapshot and draws (editor_setnx.rs).
 
 use core::ffi::c_void;
 
 use ee_ui::listobj::{EeUiListKind as K, EeUiListSlot as S};
 use ee_won_lobby::wonfront::{ee_won_front_call, EeWonFrontCall as W};
 
-use crate::screens::editor_setnx as setnx;
 use crate::screens::shells::{EE_SCREENS_SV_BUTTON_UP, EE_SCREENS_SV_CHANGE_SELECTION_INDEX};
 
 /// The kind's override of `slot`, `None` for the base's. (`list` is the live list box ee_ui's object was made for:
@@ -30,9 +28,6 @@ pub(crate) fn virt(
     _: &mut [f32; 4],
 ) -> Option<isize> {
     let won = |call: W| Some(ee_won_front_call(call, list, 0));
-    // SAFETY: the live list box of the kind's class (its `this`)
-    let setlb =
-        |which: u32| Some(unsafe { crate::screens::editor_terrain_ffi::ee_screens_setlb_call(which, list) } as isize);
     match (kind, slot) {
         (K::ShellList, S::ButtonUp) => {
             crate::screens::shells_ffi::virt_of(list, EE_SCREENS_SV_BUTTON_UP, 0, 0).map(|r| r as isize)
@@ -47,11 +42,6 @@ pub(crate) fn virt(
         (K::WonRooms, S::DrawText) => won(W::RoomsDrawText),
         (K::WonStat, S::CopyData) => won(W::StatCopyData),
         (K::WonStat, S::DrawText) => won(W::StatDrawText),
-        (K::TerrainColor, S::CopyData) => setlb(setnx::EE_SCREENS_SETLB_COLOR_COPY),
-        (K::TerrainColor, S::DrawPolygons) => setlb(setnx::EE_SCREENS_SETLB_COLOR_DRAW),
-        (K::TerrainType, S::CopyData) => setlb(setnx::EE_SCREENS_SETLB_TYPE_COPY),
-        (K::TerrainType, S::DrawPolygons) => setlb(setnx::EE_SCREENS_SETLB_TYPE_DRAW),
-        (K::TerrainType, S::DrawText) => setlb(setnx::EE_SCREENS_SETLB_TYPE_TEXT),
         _ => None,
     }
 }
@@ -233,7 +223,7 @@ pub(crate) fn shell_form_self(form: *mut c_void, v: u32) -> i64 {
 }
 
 /// The game's control kinds' overrides (LLE/UI round 10: `UIRadioButton::Check`/`UnCheck`, `UIComboBox::ChangeSelection`,
-/// `UISlider::ChangeRange`, `UIEditBox::ProcessEnterKey` and `UIControl::SetDirty` are plain members that ask the
+/// `UISlider::ChangeRange` and `UIControl::SetDirty` are plain members that ask the
 /// control's kind, ee_ui controlobj.rs `EeUiControlKind`): the upgrade buttons' `SetDirty`, and a shell's are its
 /// Rust kind's when its override mask has them; whether the override ran (else the toolkit class's body runs).
 #[cfg(not(test))]
@@ -258,7 +248,6 @@ pub(crate) fn control_virt(
         S::UnCheck => sh::EE_SCREENS_SV_UNCHECK,
         S::ChangeSelection => sh::EE_SCREENS_SV_CHANGE_SELECTION,
         S::ChangeRange => sh::EE_SCREENS_SV_CHANGE_RANGE,
-        S::ProcessEnterKey => sh::EE_SCREENS_SV_PROCESS_ENTER,
         S::SetDirty => sh::EE_SCREENS_SV_SET_DIRTY,
         // UIControl's once-virtual members: ctl_slots.rs
         _ => return false,

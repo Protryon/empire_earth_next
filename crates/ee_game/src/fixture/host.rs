@@ -17,11 +17,9 @@ pub enum EeFixtureOp {
     Install,
     /// the harness clock: i0/i1 its factor, i2 PlatTimeMilliseconds
     Clock,
-    /// LockUIForCopyData (i0 = 1) or UnlockUIForCopyData (i0 = 0)
-    UiLock,
     /// the form on top -> its handle (0: none); i0 its id, i1 its control count, i2 the control under the pointer
     /// (-1: none); the stacked forms' ids into the sink (the manager's first 64)
-    TopForm,
+    TopForm = 5,
     /// the window -> 1 (i0, i1 its size in the game's pixels), 0 none
     Window,
     /// control i0 of form h -> -1 none, else its kind (0 other, 1 combo, 2 check, 3 list); i1 whether it has a
@@ -338,14 +336,7 @@ pub fn with_write_lock<T>(f: impl FnOnce() -> T) -> Option<T> {
 
 /// The UI's copy lock taken for the closure's time.
 pub fn with_ui_lock<T>(f: impl FnOnce() -> T) -> T {
-    struct Guard;
-    impl Drop for Guard {
-        fn drop(&mut self) {
-            Call::new(EeFixtureOp::UiLock).i(&[0]).go();
-        }
-    }
-    Call::new(EeFixtureOp::UiLock).i(&[1]).go();
-    let _guard = Guard;
+    let _frame = ee_base::plat_ui::frame::FrameGuard::hold();
     f()
 }
 

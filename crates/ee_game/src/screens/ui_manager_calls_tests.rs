@@ -119,6 +119,19 @@ fn the_editor_form_and_forms() {
 }
 
 #[test]
+fn the_superseded_choose_campaign_record_has_no_runtime_form() {
+    let mut f = Fake::default();
+    f.answer("um_form_data_id", &[10]);
+    assert_eq!(create_form(&mut f, 1, 2), 0);
+    assert_eq!(f.calls(), "um_form_data_id(2)");
+    assert!(crate::iced_ui::nav::model_backed(10).is_none());
+    let db = crate::iced_ui::ui_db::UiDb::repo();
+    for control in db.controls_of(10) {
+        assert!(db.control_events_at(10, control.form_index).next().is_none());
+    }
+}
+
+#[test]
 fn the_generic_background() {
     let mut f = Fake::default();
     f.answer("bt_type", &[5]);
@@ -138,7 +151,12 @@ fn retired_database_factories_have_no_toolkit_owners() {
     let db = crate::iced_ui::ui_db::UiDb::repo();
     let retired = [
         T::kDbControlFileComboBox as u32,
+        T::kDbControlFileListBox as u32,
         T::kDbControlStatusBar as u32,
+        T::kDbControlHorizontalScrollBar as u32,
+        T::kDbControlVerticalScrollBar as u32,
+        T::kDbControlHorizontalSlider as u32,
+        T::kDbControlVerticalSlider as u32,
         EE_SCREENS_UMC_PING,
         EE_SCREENS_UMC_PGS_LINE_GRAPH,
     ];
@@ -150,8 +168,8 @@ fn retired_database_factories_have_no_toolkit_owners() {
 }
 
 #[test]
-fn model_backed_forms_skip_control_layout_and_background_lookup() {
-    for id in [3, 4, 25, 26] {
+fn retired_and_model_backed_forms_skip_control_layout_and_background_lookup() {
+    for id in [3, 4, 10, 25, 26] {
         let mut f = Fake::default();
         f.answer("ct_form_id", &[id])
             .answer("bt_form_id", &[id])

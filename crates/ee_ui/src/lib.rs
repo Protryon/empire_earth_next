@@ -34,7 +34,8 @@ pub mod editobj;
 pub(crate) mod entity_group;
 pub(crate) mod event;
 pub mod eventobj;
-pub mod filelistobj;
+#[cfg(test)]
+mod filelistobj;
 pub(crate) mod find_key;
 pub(crate) mod font;
 pub mod fonttableobj;

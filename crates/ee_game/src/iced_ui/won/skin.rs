@@ -339,7 +339,11 @@ fn find_won_file(rel: &str) -> Option<PathBuf> {
 fn load_won_png(rel: &str) -> Result<Rgba, String> {
     let path = find_won_file(rel).ok_or_else(|| format!("missing WON skin asset: {rel}"))?;
     let bytes = std::fs::read(&path).map_err(|e| format!("{}: {e}", path.display()))?;
-    let png = ee_base::png::png_to_texture(&[&bytes])
+    decode_png(&path, &bytes)
+}
+
+pub(super) fn decode_png(path: &Path, bytes: &[u8]) -> Result<Rgba, String> {
+    let png = ee_base::png::png_to_texture(&[bytes])
         .map_err(|e| format!("{}: {}", path.display(), String::from_utf8_lossy(&e.0)))?;
     let frame = png.frames.first().ok_or_else(|| format!("{}: no frame", path.display()))?;
     Ok(match frame.channels {
@@ -351,7 +355,11 @@ fn load_won_png(rel: &str) -> Result<Rgba, String> {
 fn load_won_jpg(rel: &str) -> Result<Rgba, String> {
     let path = find_won_file(rel).ok_or_else(|| format!("missing WON image asset: {rel}"))?;
     let bytes = std::fs::read(&path).map_err(|e| format!("{}: {e}", path.display()))?;
-    let mut input = ee_base::jpeg::SliceInput { data: &bytes, pos: 0 };
+    decode_jpg(&path, &bytes)
+}
+
+pub(super) fn decode_jpg(path: &Path, bytes: &[u8]) -> Result<Rgba, String> {
+    let mut input = ee_base::jpeg::SliceInput { data: bytes, pos: 0 };
     let (w, h, px) = ee_base::jpeg::decode_argb(&mut input)
         .map_err(|e| format!("{}: jpeg decode failed ({e:?})", path.display()))?;
     let mut pixels = Vec::with_capacity(px.len() * 4);
@@ -1920,7 +1928,7 @@ fn won_root_chrome_tabs_slice<'a, M: Clone + 'a, R: UiRenderer + 'a>(
     stack = stack.push(place_native(banner_frame_rect, SunkenFrame3D { thickness: 1.0, fill: Some(Color::BLACK) }));
     stack = stack.push(place_native(
         banner_rect,
-        iced_widget::image(skin.default_banner.clone())
+        iced_widget::image(super::banner::image(&skin.default_banner))
             .width(Length::Fill)
             .height(Length::Fill)
             .filter_method(image::FilterMethod::Nearest)

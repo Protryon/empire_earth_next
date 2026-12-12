@@ -529,17 +529,8 @@ pub(crate) unsafe fn ee_won_logicshell_made_set_text(logic: *mut c_void, data: *
     }
 }
 
-/// Returns the promotion-link buffer pointer and writes its length into `out_len`.
-///
-/// # Safety
-/// `logic` must be a live Rust-made `RustLogic`; `out_len` must be null or writable.
-pub(crate) unsafe fn ee_won_logicshell_made_text(logic: *const c_void, out_len: *mut usize) -> *const u8 {
-    let t = made_of(logic).text.borrow();
-    if !out_len.is_null() {
-        // SAFETY: caller's out pointer
-        unsafe { *out_len = t.len() };
-    }
-    t.as_ptr()
+pub(crate) fn promotion_link(logic: *const c_void) -> String {
+    String::from_utf8_lossy(&made_of(logic).text.borrow()).into_owned()
 }
 
 /// A new completion of `logic` (null unbound): `ShellCompletion(logic, done, code)` with its `mCheckTracker` set
@@ -585,19 +576,17 @@ impl Drop for HeldCpp {
     }
 }
 
-/// `LobbyCompletion<T>` (`LobbyCompletionBase` and its `LobbyCompletionEvent`, WONLobbyPrv.cpp's until R6 WON round
-/// 52): a Rust-made completion holding the C++ object `held` whose call runs `run(held, op)` on the window thread,
-/// at once there or posted as a window event holding the op (ee_won_gui gamewin.rs run_on_window_thread); no
-/// reference taken yet.
+/// Hold the operation and the target logic through delivery on this lobby's UI thread.
 pub(crate) fn lobby_completion(
     held: *mut c_void,
     run: impl Fn(*mut c_void, *mut c_void) + Send + Sync + 'static,
 ) -> *mut c_void {
+    let deliver = crate::lobbyqueue::completion_target();
     let body = std::sync::Arc::new((HeldCpp::new(held), run));
     ee_won_net::opobj::EeWonCompletion::make_with(Some(ee_won_net::opobj::ee_won_completion_new_rc), move |op| {
         let body = body.clone();
         let op = HeldCpp::new(op);
-        ee_won_gui::gamewin::run_on_window_thread(Box::new(move || {
+        deliver(Box::new(move || {
             (body.1)(body.0 .0 as *mut c_void, op.0 as *mut c_void);
             drop(op);
             drop(body);

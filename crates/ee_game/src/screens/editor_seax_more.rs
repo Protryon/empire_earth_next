@@ -38,12 +38,6 @@ fn control(id: i32) -> Cpp {
     direct::form_call(form, ee_ui::formobj::EeUiFormCall::ControlById, id as u32 as isize, 0) as Cpp
 }
 
-/// `gUIManager->LockUIForCopyData()` (`unlock` false) or `UnlockUIForCopyData()`.
-fn ui_copy_lock(unlock: bool) {
-    let manager = crate::gamecpp::globals::get!(gUIManager);
-    direct::manager_call(manager, ee_ui::managerobj::EeUiManagerCall::LockForCopy, unlock as isize, 0, 0);
-}
-
 /// The statements answered here; None for the C++ host's.
 ///
 /// # Safety
@@ -194,11 +188,11 @@ pub(crate) unsafe fn more(op: u32, p: usize, q: usize, i: *mut i32) -> Option<is
             0
         }
         EE_SCREENS_SEAX_UI_UNLOCK => {
-            ui_copy_lock(true);
+            ee_base::plat_ui::frame::leave();
             0
         }
         EE_SCREENS_SEAX_UI_LOCK => {
-            ui_copy_lock(false);
+            ee_base::plat_ui::frame::enter();
             0
         }
         // ---- the elevation file's spec

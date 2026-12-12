@@ -9,8 +9,8 @@
 //! ([`EeUiListKind`], set by its class's constructor), and its overridable members ([`EeUiListSlot`]: UIControl's
 //! slots the subclasses overrode, and UIListBox's own once-virtual `AppendStringArray`, `ChangeSelectionIndex`,
 //! `DeleteLine` and `ButtonUp`) are a match on it ([`EeUiList::virt`]): the plain and string lists' bodies here,
-//! the game's kinds (the civilization builder's list, the shells' string list, the WON boxes, the editor's
-//! terrain lists) through the bodies ee_game registers ([`register_list_kinds`]).
+//! the game's kinds (the civilization builder's list, the shells' string list, the WON boxes)
+//! through the bodies ee_game registers ([`register_list_kinds`]).
 //!
 //! The selection and scrolling algorithms are round 4's `list.rs` with their goldens; this object is their host
 //! ([`ListHost`]).
@@ -165,7 +165,7 @@ const TRIGGER_BUTTON_UP: isize = 0x3f0;
 pub enum EeUiListKind {
     /// `UIListBox<T>` itself.
     Plain = 0,
-    /// `UILBString` (and `UIFileListBox`, the combo box's list: no overrides of their own).
+    /// `UILBString` (including the combo box's list).
     String = 1,
     /// `EECBUIListBox` (a string list: the civilization builder's).
     CivBuilder = 2,
@@ -177,10 +177,6 @@ pub enum EeUiListKind {
     WonRooms = 5,
     /// `EEUICWonNetStatBox`.
     WonStat = 6,
-    /// `EESEUITerrainColorLB`.
-    TerrainColor = 7,
-    /// `EESEUITerrainTypeLB`.
-    TerrainType = 8,
 }
 
 /// The control class of a list box of the kind (`UIListBox`'s constructor sets the control's
@@ -195,8 +191,6 @@ pub fn ee_ui_list_control_kind(kind: EeUiListKind) -> crate::controlobj::EeUiCon
         EeUiListKind::WonGames => C::WonGamesBox,
         EeUiListKind::WonRooms => C::WonRoomsBox,
         EeUiListKind::WonStat => C::WonStatBox,
-        EeUiListKind::TerrainColor => C::TerrainColorList,
-        EeUiListKind::TerrainType => C::TerrainTypeList,
     }
 }
 
@@ -279,18 +273,6 @@ pub struct EeUiList {
     /// The string list's two `GEText`s (`UILBString::mText`, `mCopiedText`: GE shells it owns; LLE/UI round 11).
     #[cfg_attr(test, allow(dead_code))]
     texts: SyncCell<Vec<usize>>,
-    /// Per-instance terrain-type list state (`EESEUITerrainTypeLB`'s own members), owned by this list instance.
-    terrain_parts: std::sync::Mutex<Option<TerrainTypeParts>>,
-}
-
-/// Per-instance terrain-type list state (`EESEUITerrainTypeLB`'s `mText`, `mCopyText`, `mBitmap`,
-/// `mIsSelectionFramed`).
-#[derive(Debug)]
-pub struct TerrainTypeParts {
-    pub text: usize,
-    pub copy_text: usize,
-    pub bitmap: usize,
-    pub framed: bool,
 }
 
 /// Typed shared reference to a [`EeUiList`].
@@ -431,30 +413,7 @@ impl EeUiList {
             lines: SyncCell::new(Vec::new()),
             copy: SyncCell::new(Vec::new()),
             texts: SyncCell::new(Vec::new()),
-            terrain_parts: std::sync::Mutex::new(None),
         }
-    }
-
-    /// Stores per-instance terrain-type list state on this list box.
-    pub fn set_terrain_parts(&self, data: TerrainTypeParts) {
-        *self.terrain_parts.lock().unwrap_or_else(|e| e.into_inner()) = Some(data);
-    }
-
-    /// Reads per-instance terrain-type list state if attached.
-    pub fn with_terrain_parts<R>(&self, f: impl FnOnce(&TerrainTypeParts) -> R) -> Option<R> {
-        let g = self.terrain_parts.lock().unwrap_or_else(|e| e.into_inner());
-        g.as_ref().map(f)
-    }
-
-    /// Mutates per-instance terrain-type list state if attached.
-    pub fn with_terrain_parts_mut<R>(&self, f: impl FnOnce(&mut TerrainTypeParts) -> R) -> Option<R> {
-        let mut g = self.terrain_parts.lock().unwrap_or_else(|e| e.into_inner());
-        g.as_mut().map(f)
-    }
-
-    /// Removes and returns per-instance terrain-type list state if attached.
-    pub fn take_terrain_parts(&self) -> Option<TerrainTypeParts> {
-        self.terrain_parts.lock().unwrap_or_else(|e| e.into_inner()).take()
     }
 
     /// The lines' part of the constructor: `count` lines at `data` (`stride` bytes apart) copied into `mData`, the
@@ -1361,7 +1320,6 @@ pub unsafe fn ee_ui_list_virtual(
 /// The destructor (after `mData.clear()`): the rest of `DeleteAllEntries`, then the parts deleted; unregisters the object.
 pub fn ee_ui_list_free(list: &EeUiList) {
     list.kind.set(EeUiListKind::Plain);
-    *list.terrain_parts.lock().unwrap_or_else(|e| e.into_inner()) = None;
     list.release();
     crate::direct::forget_cpp(crate::direct::Kind::List, list.host.obj_ptr());
 }

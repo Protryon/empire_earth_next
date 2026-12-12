@@ -6,8 +6,11 @@ named iced widgets and checks the lobby model's state through the in-process fix
 
   python -I tools/harness/lan_game.py [--exe EXE] [--data TREE] [--out DIR] [--play-seconds 60] [--timeout 900] [--slot K]
 
+With --internet-smoke, one client opens both account help panels and selects a Quick Play
+skill in the simulated Internet lobby. No request is submitted and no LAN game is started.
+
 Evidence: --out (default build/lan_game/<time>[-s<K>]): host/ and joiner/ (game.log, ui/, the frames), summary.json;
-the last line printed is "RESULT PASS|FAIL lan-game ...". Exit 0 on PASS.
+the result names lan-game or internet-smoke. Exit 0 on PASS.
 Slot: --slot K (else EE_HARNESS_SLOT; tools/harness/slot.py run) holds both ends: they share the stage
 build/fixture_game/stage-s<K> and one port offset 16 * (K + 1) (the TCP protocol's 33334/33335, the LAN discovery
 broadcast 8585 and the lobby port 8888: the joiner reaches the host's game port by its own offset, and another slot's
@@ -487,7 +490,7 @@ def launch_holds(host, joiner, a, launch, summary):
             raise RuntimeError(f'[{g.label}] the halt at PT {MP_HALT_PT} landed on PT {ticks}')
         fixture_driver.dismiss(g, g.state())
     summary['halt_pt'] = MP_HALT_PT
-    fixture_game.press_hud(host, a, {}, 'hud_options', fixture_game.EV['mg_options'], (PAUSE,), 'the pause menu')
+    fixture_game.press(host, {}, fixture_game.GAME, 'hud_options', (PAUSE,), 'the pause menu')
     # the halted multiplayer game presents few frames: an iced menu takes some seconds to reach one. With the iced
     # pause menu on, wait for its widgets (its frame drawn: up to 60 s on a loaded machine); then the same wait in
     # both runs
@@ -570,8 +573,8 @@ def capture_internet_screens(g):
     time.sleep(0.5)
 
 
-def open_lan_screen(g, visit_internet=False):
-    """Main menu -> MultiPlayer -> the lobby -> Other Multiplayer (the LAN screen)."""
+def open_lobby(g):
+    """Open the lobby from the main menu."""
     g.wait(lambda s: s['form'] == MAIN, 'the main menu', 180)
     g.note('MAIN MENU reached')
     seq = fixture_game.click_widget(g, None, MAIN, 'multiplayer', 'the MultiPlayer click')
@@ -580,6 +583,11 @@ def open_lan_screen(g, visit_internet=False):
     g.note('LOBBY shown')
     time.sleep(2)
     g.capture('lobby-open')
+
+
+def open_lan_screen(g, visit_internet=False):
+    """Main menu -> MultiPlayer -> the lobby -> Other Multiplayer (the LAN screen)."""
+    open_lobby(g)
     if visit_internet:
         capture_internet_screens(g)
     g.iclick('won_tab_lan', 'Other Multiplayer', 90)
@@ -731,20 +739,61 @@ def wait_lobby_port_free(slot_num, timeout=75):
         time.sleep(2)
 
 
-def run(a):
+def internet_smoke(g):
+    """Exercise the Internet views locally. Never submit account help or start matchmaking."""
+    open_lobby(g)
+    g.woninternet(1, 'simulate login initialization')
+    # The failed-init page shares the help keys but has different widget indices.
+    g.iced_widget('won_login_username', 'initialized login panel')
+    previous = None
+    for field in ('username', 'password'):
+        g.iclick('won_login_lost_' + field, 'lost ' + field)
+        g.iced_widget('won_account_help_input', 'account help input')
+        g.iced_widget('won_account_help_submit', 'account help button')
+        fixture_game.wait_iced_synced(g, 'account help drawn')
+        pixels = g.capture('internet-lost-' + field)
+        if pixels is None or pixels == previous:
+            raise RuntimeError(f'missing or unchanged account help frame for {field}')
+        previous = pixels
+        g.iclick('won_login_overview', 'restore announcements')
+        g.wait(lambda s: not any(w['key'] == 'won_account_help_input' for w in s['iced'].values()),
+               'account help closed', 30)
+        g.iced_widget('won_login_username', 'login restored')
+    g.woninternet(5, 'simulate Internet Lobby')
+    g.iclick('won_tab_quick_play', 'Quick Play tab')
+    g.iced_widget('won_quick_play_now', 'Play Now button')
+    fixture_game.wait_iced_synced(g, 'default Quick Play skill drawn')
+    novice = g.capture('internet-quick-play-novice')
+    g.iclick('won_quick_expert', 'Expert skill')
+    fixture_game.wait_iced_synced(g, 'Quick Play drawn')
+    expert = g.capture('internet-quick-play-expert')
+    if novice is None or expert is None or expert == novice:
+        raise RuntimeError('Quick Play did not draw distinct skill selections')
+    g.iclick('won_tab_internet', 'return to Lobby')
+    g.iced_widget('won_chat_input', 'lobby chat restored')
+
+
+def exercise(a):
     out = pathlib.Path(a.out).resolve()
     out.mkdir(parents=True, exist_ok=True)
-    wait_lobby_port_free(getattr(a, 'slot', None))
+    smoke = getattr(a, 'internet_smoke', False)
+    if not smoke:
+        wait_lobby_port_free(getattr(a, 'slot', None))
     tree = fixture_game.data_tree(a)
     pins = fixture_game.stage(a, tree)
     if getattr(a, 'lobby_only', False):
         write_fixture_saves()
-    summary = dict(exercise='lan-game', exe=str(a.exe), data=str(tree), config=pins, started=time.strftime('%Y-%m-%d %H:%M:%S'),
+    summary = dict(exercise='internet-smoke' if smoke else 'lan-game', exe=str(a.exe), data=str(tree),
+                   config=pins, started=time.strftime('%Y-%m-%d %H:%M:%S'),
                    result='FAIL', game_name=a.game_name)
     ends = []
     try:
         host = End(a, out, 'host')
         ends.append(host)
+        if smoke:
+            internet_smoke(host)
+            summary['result'] = 'PASS'
+            return summary
         time.sleep(3)   # the game log's name is the start second
         joiner = End(a, out, 'joiner')
         ends.append(joiner)
@@ -842,12 +891,17 @@ def run(a):
         summary['milestones'] = sum((g.rows for g in ends), [])
         summary['gx_errors'] = {g.label: fixture_game.gx_errors(g) for g in ends}
         (out / 'summary.json').write_text(json.dumps(summary, indent=2) + '\n')
-    line = f'RESULT {summary["result"]} lan-game'
+    return summary
+
+
+def run(a):
+    summary = exercise(a)
+    line = f'RESULT {summary["result"]} {summary["exercise"]}'
     if 'final' in summary:
         line += ' PT ' + ' '.join(f'{k}={v.get("ticks")}' for k, v in summary['final'].items())
     if summary.get('error'):
         line += f' error: {summary["error"]}'
-    print(f'EVIDENCE {out}', flush=True)
+    print(f'EVIDENCE {pathlib.Path(a.out).resolve()}', flush=True)
     print(line, flush=True)
     return summary
 
@@ -862,6 +916,8 @@ def main():
     ap.add_argument('--timeout', type=float, default=1200, help='wall seconds the whole run may take')
     ap.add_argument('--config', action='append', default=[], help='block.key=VALUE in the fresh config.yaml')
     ap.add_argument('--play-seconds', type=float, default=60, help='wall seconds of play after both ends run')
+    ap.add_argument('--internet-smoke', action='store_true',
+                    help='one offline client opens both account help panels and Quick Play without submitting')
     ap.add_argument('--lobby-only', action='store_true',
                     help='stop with PASS after capturing the LAN/WON lobby and staging screens (for iced_compare --exercise won)')
     ap.add_argument('--password-join', action='store_true',
@@ -876,6 +932,8 @@ def main():
                     'slot fails the name check at the join)')
     ap.add_argument('--pt-rate', type=int, help='pin the PT rate (network.pt_rate.min = max = N)')
     a = ap.parse_args()
+    if a.internet_smoke and (a.password_join or a.launch_holds or a.lobby_only):
+        ap.error('--internet-smoke runs separately from the LAN exercises')
     a.time_factor = None
     a.seed = MP_SEED if a.launch_holds else None
     a.extra_env = {'EE_TEST_FAKE_ADAPTER': FAKE_ADAPTER}

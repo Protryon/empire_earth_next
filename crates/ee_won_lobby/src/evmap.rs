@@ -4,26 +4,36 @@
 //! (`RawEvent` calls) and the choice is here. `ee_won_lobby_event_of` is the drivers' (won_evmap_test compares it with
 //! the original switches over every type).
 
+#[cfg(test)]
 use crate::lobbyctl::EeWonLobbyCtlEvent as Ev;
+#[cfg(test)]
 use crate::lobbypopup::EeWonLobbyPopupEvent as Pv;
 use EeWonLobbyDlgEvent as Dv;
 
 // WONGUI's `WindowEventType` (ee/wonapi/WONEventTypes.h: the enum's places)
 const BUTTON_PRESSED: i32 = 15;
+#[cfg(test)]
 const TEXT_LINK_ACTIVATED: i32 = 17;
+#[cfg(test)]
 const INPUT_RETURN: i32 = 20;
 const INPUT_TEXT_CHANGED: i32 = 21;
+#[cfg(test)]
 const LIST_SEL_CHANGED: i32 = 22;
 const LIST_ITEM_CLICKED: i32 = 23;
+#[cfg(test)]
 const LIST_ITEM_UP_CLICKED: i32 = 24;
+#[cfg(test)]
 const TREE_ITEM_OPENED: i32 = 26;
 const COMBO_SEL_CHANGED: i32 = 27;
+#[cfg(test)]
 const BROWSER_STATUS_CHANGE: i32 = 31;
+#[cfg(test)]
 const BROWSER_BUTTON_CHANGE: i32 = 33;
 // the lobby's (ee/wonapi/WONLobbyEventTypes.h)
 const GOT_HTTP_DOCUMENT: i32 = 100024;
 
 /// `CtlEventOf(inType)`: the controls' event kind.
+#[cfg(test)]
 pub fn ctl_event_of(t: i32) -> Ev {
     match t {
         BUTTON_PRESSED => Ev::ButtonPressed,
@@ -107,6 +117,7 @@ pub fn dlg_event_of(t: i32) -> Dv {
 }
 
 /// `LobbyRustPopup::HandleComponentEvent`'s choice: the popups' event kind.
+#[cfg(test)]
 pub fn popup_event_of(t: i32) -> Pv {
     if t == LIST_ITEM_UP_CLICKED {
         Pv::ItemUpClicked
@@ -144,6 +155,10 @@ mod tests {
 
     #[test]
     fn every_control_kind_but_other_has_one_type() {
+        for id in (-10..=2000).chain([0x1000, 0x7fff, i32::MAX]) {
+            let _ = ctl_event_of(id);
+            let _ = popup_event_of(id);
+        }
         let mut seen = std::collections::BTreeMap::new();
         for t in (-10..200).chain(100000..100100) {
             let e = ctl_event_of(t) as u32;

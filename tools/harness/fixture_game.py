@@ -514,21 +514,16 @@ def tour(g, a, summary):
     summary['simulation'] = tel
     fixture_driver.civ_preempt(g)
     fixture_driver.dismiss(g, g.state())
-    hud_iced = 'hud' in iced_switches(a)
-    if hud_iced:
-        iced_layers_settle(g, GAME, 'Hud', 'the HUD after the civilization builder')
-    g.wait(
-        lambda s: s['form'] == GAME and (not hud_iced or s.get('iced_top_form') == GAME),
-        f'form {GAME}' + (f' (iced_top_form {GAME})' if hud_iced else '') + ' after civ preempt',
-        30,
-    )
+    iced_layers_settle(g, GAME, 'Hud', 'the HUD after the civilization builder')
+    g.wait(lambda s: s['form'] == GAME and s.get('iced_top_form') == GAME,
+           f'form {GAME} (iced_top_form {GAME}) after civ preempt', 30)
     # the pointer at one place in both runs (the settle above moves it)
     fixture_driver._command(g, f'pointer {GAME} 500 300', ('pointer-moved',), 'the pointer for gameplay')
     time.sleep(0.5)
     fixture_driver._command(g, f'freeze {GAME} 1 {ICED_FROZEN_MS}', ('frozen',), 'freeze for gameplay')
     time.sleep(1.0)
-    if hud_iced:   # the HUD drawn after the civilization builder closed (a stale frame showed its pictures)
-        wait_iced_synced(g, 'the HUD for gameplay')
+    # Wait for the HUD frame after the civilization builder closed.
+    wait_iced_synced(g, 'the HUD for gameplay')
     milestone(g, results, 'gameplay', GAME, check=True, differ='random-map-setup')
     fixture_driver._command(g, f'freeze {GAME} 0 0', ('frozen',), 'unfreeze after gameplay')
     fixture_driver._command(g, f'halt {GAME} 0 0', ('halted',), 'unhalt after gameplay')
@@ -1090,7 +1085,7 @@ PLAY_CAMPAIGN, SP_LOAD, IN_GAME_LOAD, SCENARIO_LOAD, CUSTOM_CAMPAIGN, CAMPAIGN_S
     8, 13, 4, 20, 34, 33, 35, 19, 23
 PAUSE, CHAT_LOG, CHAT_INPUT, DIPLOMACY, SAVE_GAME, POST_GAME, CIV_BUILDER, CIV_NAME, CIV_SAVE, CIV_LOAD = \
     28, 29, 18, 27, 3, 25, 7, 15, 16, 17
-EV = dict(mg_civ=0x0b08, mg_options=0x0b0b, mg_chat=0x0b09, mg_diplomacy=0x0b0a, mg_prev=0x0b26,
+EV = dict(mg_prev=0x0b26,
           go_exit_yes=0x1c13, ch_escape=0x120a, pgs_exit=0x1908, cb_show_name=0x0701)
 TOUR_HALT_GAMEPLAY_PT = 30
 ICED_HALT_HUD_PT = 30
@@ -1158,12 +1153,11 @@ def iced_check_tick(pt, due, per_ct):
 
 
 # Only these shared screens still have a toolkit fallback. Keep in sync with app/settings.rs.
-ICED_SWITCHES = ('hud', 'editor_subscreens', 'editor_triggers')
+ICED_SWITCHES = ('editor_subscreens', 'editor_triggers')
 
 
-# The model-backed screens (docs/progress/iced-phase3-plan.md, "The pattern"; crates/ee_game/src/iced_ui/nav.rs): no
-# toolkit form, so iced always draws them, whatever their switch says.
-MODEL_BACKED = ('scenario_editor', 'main_menu', 'game_tools', 'single_player', 'campaign', 'custom_campaign', 'campaign_scenario',
+# These screens always draw through iced. The HUD and editor retain world input forms.
+MODEL_BACKED = ('hud', 'scenario_editor', 'main_menu', 'game_tools', 'single_player', 'campaign', 'custom_campaign', 'campaign_scenario',
                 'scenario_intro', 'civ_choice', 'civ_builder', 'random_map', 'settings', 'chat_log', 'pause_menu',
                 'chat_input', 'debug_sound', 'diplomacy', 'campaign_editor', 'load_save', 'scenario_picker', 'save_game', 'splash', 'post_game',
                 'modal_dialog', 'lan_lobby', 'won_internet', 'won_dialogs', 'won_staging')
@@ -1271,15 +1265,6 @@ def press(g, coverage, form, key, then, what, timeout=60):
     st = g.wait(lambda s: s['command'] >= seq and s['form'] in then, what, timeout)
     g.note(f'UI {what}: form {form} iclick {key} -> form {st["form"]}')
     return st
-
-
-def press_hud(g, a, coverage, key, event, then, what, timeout=60):
-    if 'hud' in iced_switches(a):
-        return press(g, coverage, GAME, key, then, what, timeout)
-    g.wait(lambda s: s['form'] == GAME, what, timeout)
-    seq = fixture_driver._command(g, f'screenevent {GAME} {event}', ('screen-event',), what, timeout)
-    coverage.setdefault(str(GAME), dict(switch='hud', iced=False, keys=[], clicked=[]))
-    return g.wait(lambda s: s['command'] >= seq and s['form'] in then, what, timeout)
 
 
 def multiplayer_hover(rect, window):
@@ -1425,7 +1410,12 @@ def editor_toggle_hide_ui(g, a, coverage, form, what):
         if 'et_chk_hide_ui' not in keys or panels == hide:
             raise RuntimeError(f'{what}: the iced triggers screen draws {sorted(keys)} (panels expected {not hide})')
     g.note(f'UI {what}: the toolkit view {view}; the iced screen follows')
-    if match and not hide:   # the panels shown again: the pointer where the toolkit run's clicks left it, on the box
+    if hide:
+        # The world draws the pointer while the panels are hidden. Restore the window center from
+        # the original run so a previous Players hover cannot leave it over the terrain.
+        width, height = g.state().get('window') or (1024, 768)
+        editor_pointer_back(g, form, what, (width // 2, height // 2))
+    elif match:   # the panels shown again: the pointer where the toolkit run's clicks left it, on the box
         editor_pointer_back(g, form, what, (851, 728))
 
 
@@ -1764,7 +1754,7 @@ def iced_tour(g, a, summary):
     time.sleep(1.0)
     # open the Predefined Civilization Choice screen (form 35) while halted at ICED_HALT_HUD_PT, capture, then cancel
     # (which also preempts the civ timer so it does not fire later during the tour)
-    press_hud(g, a, cov, 'hud_civ_builder', EV['mg_civ'], (CIV_CHOICE,), 'civ choice')
+    press(g, cov, GAME, 'hud_civ_builder', (CIV_CHOICE,), 'civ choice')
     time.sleep(1.0)
     ms('civ-choice', CIV_CHOICE)
     press(g, cov, CIV_CHOICE, 'ok', (GAME,), 'civ choice closed')
@@ -1950,12 +1940,12 @@ def iced_tour(g, a, summary):
         raise RuntimeError(f'iced_tour: the communications tick hold at PT {ICED_EXIT_PT}: the server stands at PT '
                            f'{held_at} (none or past it)')
 
-    dialogs = (('pause-menu', 'hud_options', EV['mg_options'], PAUSE, 'return_to_game'),
-               ('chat-input', 'hud_chat', EV['mg_chat'], CHAT_INPUT, None),
-               ('diplomacy', 'hud_diplomacy', EV['mg_diplomacy'], DIPLOMACY, 'cancel'))
-    for name, key, event, form, close in dialogs:
+    dialogs = (('pause-menu', 'hud_options', PAUSE, 'return_to_game'),
+               ('chat-input', 'hud_chat', CHAT_INPUT, None),
+               ('diplomacy', 'hud_diplomacy', DIPLOMACY, 'cancel'))
+    for name, key, form, close in dialogs:
         fixture_driver.dismiss(g, g.state())
-        press_hud(g, a, cov, key, event, (form,), name)
+        press(g, cov, GAME, key, (form,), name)
         time.sleep(1)
         ms(name, form)
         if close is None:   # the chat input's cancel is its Escape (no button)
@@ -1967,7 +1957,7 @@ def iced_tour(g, a, summary):
     # a LAN game seats no observer), the same forced answer in both runs
     fixture_driver.dismiss(g, g.state())
     cmd(f'chatobserver {GAME} 0 1', ('chat-observer',))
-    press_hud(g, a, cov, 'hud_chat', EV['mg_chat'], (CHAT_INPUT,), 'chat-input-observer')
+    press(g, cov, GAME, 'hud_chat', (CHAT_INPUT,), 'chat-input-observer')
     time.sleep(1)
     ms('chat-input-observer', CHAT_INPUT, view=chat_input_view)
     seq = g.command(f'screenevent {CHAT_INPUT} {EV["ch_escape"]}')
@@ -1981,27 +1971,27 @@ def iced_tour(g, a, summary):
     time.sleep(1)
     ms('chat-log', CHAT_LOG)
     press(g, cov, CHAT_LOG, 'close', (GAME,), 'chat-log closed')
-    press_hud(g, a, cov, 'hud_options', EV['mg_options'], (PAUSE,), 'pause menu again')
+    press(g, cov, GAME, 'hud_options', (PAUSE,), 'pause menu again')
     press(g, cov, PAUSE, 'game_settings', (SETTINGS,), 'in-game settings')
     time.sleep(1)
     ms('settings-in-game', SETTINGS)
     # its Cancel goes back to the game (as the original's), so the pause menu is opened again for the save
     press(g, cov, SETTINGS, 'cancel', (GAME,), 'in-game settings closed')
-    press_hud(g, a, cov, 'hud_options', EV['mg_options'], (PAUSE,), 'pause menu for the save')
+    press(g, cov, GAME, 'hud_options', (PAUSE,), 'pause menu for the save')
     press(g, cov, PAUSE, 'save_game', (SAVE_GAME,), 'save game')
     time.sleep(1)
     ms('save-game', SAVE_GAME)
     press(g, cov, SAVE_GAME, 'cancel', (PAUSE, GAME), 'save game cancelled')
     # In-Game Load Game (Form 4) via Pause Menu -> Play Saved Game
     if g.state()['form'] != PAUSE:
-        press_hud(g, a, cov, 'hud_options', EV['mg_options'], (PAUSE,), 'pause menu for in-game load')
+        press(g, cov, GAME, 'hud_options', (PAUSE,), 'pause menu for in-game load')
     press(g, cov, PAUSE, 'play_saved_game', (IN_GAME_LOAD,), 'in-game load')
     time.sleep(1)
     ms('in-game-load', IN_GAME_LOAD)
     press(g, cov, IN_GAME_LOAD, 'cancel', (PAUSE, GAME), 'in-game load cancelled')
     # Generic modal confirmation dialog (EEUIFError Question Yes/No) via Pause Menu -> Resign -> No
     if g.state()['form'] != PAUSE:
-        press_hud(g, a, cov, 'hud_options', EV['mg_options'], (PAUSE,), 'pause menu for confirm dialog')
+        press(g, cov, GAME, 'hud_options', (PAUSE,), 'pause menu for confirm dialog')
     press(g, cov, PAUSE, 'resign', (MESSAGE_BOX,), 'confirm dialog')
     time.sleep(1)
     ms('confirm-dialog', MESSAGE_BOX, view=modal_dialog_view)
@@ -2020,7 +2010,7 @@ def iced_tour(g, a, summary):
     cmd(f'freeze {cur_form} 0 0', ('frozen',))
     cmd(f'halt {cur_form} 0 0', ('halted',))
     if cur_form != PAUSE:
-        press_hud(g, a, cov, 'hud_options', EV['mg_options'], (PAUSE,), 'pause menu for post-game')
+        press(g, cov, GAME, 'hud_options', (PAUSE,), 'pause menu for post-game')
     seq = g.command(f'screenevent {PAUSE} {EV["go_exit_yes"]}')
     g.wait(lambda s: s['command'] >= seq and s['form'] == POST_GAME, 'post-game summary', 120)
     cmd(f'commhold {POST_GAME} 0 0', ('comm-held',))
@@ -2262,8 +2252,7 @@ def scenes(g, a, summary):
                 g.note(f'SCENE game1 render stats: {game1_render_stats}')
             command(f'freeze {form} 0 0', ('frozen',))
             command(f'halt {form} 0 0', ('halted',))
-            seq = g.command(f'screenevent {GAME} {EV["mg_options"]}')
-            g.wait(lambda s: s['command'] >= seq and s['form'] == PAUSE, 'pause menu for restart', 60)
+            press(g, {}, GAME, 'hud_options', (PAUSE,), 'pause menu for restart')
             seq = g.command(f'screenevent {PAUSE} {EV["go_exit_yes"]}')
             g.wait(lambda s: s['command'] >= seq and s['form'] == POST_GAME, 'post-game summary', 120)
             seq = g.command(f'screenevent {POST_GAME} {EV["pgs_exit"]}')

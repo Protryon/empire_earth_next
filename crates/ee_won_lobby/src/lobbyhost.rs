@@ -134,6 +134,7 @@ pub enum EeWonLobbyOp {
     /// `LobbyDispatchEvent(new ChangeDirectConnectEvent(1, a))`.
     GameDirectConnect,
     /// a `GameOptionsPopup` for `a` opened as a standard popup.
+    #[cfg(test)]
     GameShowOptions,
     // ---- a client (`a` = LobbyClient*)
     ClientHasPlayer = 80,
@@ -292,8 +293,9 @@ pub enum EeWonLobbyOp {
     /// HandleChangeDirectConnect's add: the dialog and the address (its DNS check), the game and its event.
     LanDirectAdd,
     /// a ClientOptionsPopup for `a` (room spec `c`).
+    #[cfg(test)]
     LanShowClientOptions,
-    EventClientActionClient,
+    EventClientActionClient = 262,
     EventClientActionRoomSpec,
     EventClientActionAction,
     /// `LobbySetClientIgnored(a, c, d)`.
@@ -435,6 +437,7 @@ pub enum EeWonLobbyOp {
     /// the receive op `a`'s sender address copied to `*(EeWonIpAddr*)b`.
     LanRecvFromAddr,
     /// a ClientOptionsPopup for `a` (this player's client `b`, room spec `c`).
+    #[cfg(test)]
     LanClientOptions,
     // R6 WONLobby round 29: the statements of the cases lobbyops.rs answers (each the host's one statement; the
     // ones marked netops are answered over the network objects' Rust in the game)

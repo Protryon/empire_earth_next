@@ -8,16 +8,8 @@ struct Host;
 
 impl SeplHost for Host {
     fn op(&mut self, op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [f32; 4]) -> i32 {
-        let p = p.map(|x| x as *mut c_void);
-        unsafe {
-            if op >= 500 {
-                crate::screens::editor_direct::semp(op, p.as_ptr(), i.as_mut_ptr(), f.as_mut_ptr())
-            } else {
-                crate::screens::editor_world::host(op, i, f, |i, f| {
-                    crate::screens::editor_direct::sepl(op, p.as_ptr(), i, f)
-                })
-            }
-        }
+        use super::editor_tabsx::{semp, sempx};
+        semp(&mut sempx, op, i).unwrap_or_else(|| sempx(op, p, i, f))
     }
 }
 

@@ -19,55 +19,74 @@ pub(crate) fn reset() {
 }
 
 impl EeWonEeGlue {
-    /// EELobbyOpen: WONAPI core, window manager, the lobby window and the lobby screen in it; then shown and run
-    /// until it is left.
+    /// Start the network core and resources, then show and run the lobby.
     pub(crate) fn window_open(&self) {
         if self.op1(Op::IsLobbyOpen, 0) != 0 {
             return;
+        }
+        if self.game.load(Ordering::Relaxed) {
+            crate::lobbyqueue::open();
         }
         for op in [
             Op::SetOpenTrue,
             Op::CoreNew,
             Op::CoreSetPumpThread,
             Op::CoreStartup,
+            #[cfg(test)]
             Op::RootNew,
+            #[cfg(test)]
             Op::RootNoPopupWindows,
+            #[cfg(test)]
             Op::RootAddJpg,
+            #[cfg(test)]
             Op::RootAddPng,
             Op::RootSoundDecoder,
         ] {
             self.op1(op, 0);
         }
-        if self.op1(Op::SecondarySurface, 0) != 0 {
-            self.op1(Op::RootSetSurfaceSize, 0);
+        #[cfg(test)]
+        {
+            if self.op1(Op::SecondarySurface, 0) != 0 {
+                self.op1(Op::RootSetSurfaceSize, 0);
+            }
+            self.op1(Op::RootSetEventForward, 0);
+            self.op1(Op::WindowNew, 0);
+            self.op1(Op::WindowForwardKeys, 0);
+            let style = if self.op1(Op::FullScreen, 0) != 0 { 0x22 } else { 2 };
+            self.op1(Op::WindowSetStyle, style);
+            self.op1(Op::WindowCreate, 0);
         }
-        self.op1(Op::RootSetEventForward, 0);
-        self.op1(Op::WindowNew, 0);
-        self.op1(Op::WindowForwardKeys, 0);
-        let style = if self.op1(Op::FullScreen, 0) != 0 { 0x22 } else { 2 };
-        self.op1(Op::WindowSetStyle, style);
-        self.op1(Op::WindowCreate, 0);
         self.op1(Op::GlueInit, 0);
-        let screen = self.op1(Op::ScreenHold, 0);
-        // Initialization failure has no lobby container. The game pump draws a standalone error.
-        if screen != 0 {
-            self.op1(Op::RootLayoutScreen, screen);
-            self.op1(Op::RootAddScreen, screen);
-        }
+        #[cfg(test)]
+        let finished = {
+            let screen = self.op1(Op::ScreenHold, 0);
+            if screen != 0 {
+                self.op1(Op::RootLayoutScreen, screen);
+                self.op1(Op::RootAddScreen, screen);
+            }
+            Box::new(move || {
+                if screen != 0 {
+                    super::GLUE.op1(Op::Release, screen);
+                }
+            })
+        };
+        #[cfg(not(test))]
+        let finished = Box::new(|| {});
         self.op1(Op::Show, 0);
         self.op1(Op::LobbyStart, 0);
-        // (the screen's reference is the original's SmartPtr, given back when EELobbyOpen returned: when the run that
-        // it began is over)
-        self.run_loop_then(Box::new(move || {
-            if screen != 0 {
-                super::GLUE.op1(Op::Release, screen);
-            }
-        }));
+        self.run_loop_then(finished);
+    }
+
+    fn available(&self) -> bool {
+        #[cfg(test)]
+        return self.op1(Op::WindowExists, 0) != 0;
+        #[cfg(not(test))]
+        crate::lobbyqueue::is_open()
     }
 
     /// EELobbyShow: the lobby in the game's place, the cursor where it was, the game's input suspended.
     pub(crate) fn window_show(&self) {
-        if self.op1(Op::IsShown, 0) != 0 || self.op1(Op::WindowExists, 0) == 0 {
+        if self.op1(Op::IsShown, 0) != 0 || !self.available() {
             return;
         }
         let window = self.op1(Op::GameOsWindow, 0);
@@ -81,8 +100,10 @@ impl EeWonEeGlue {
         if secondary != 0 {
             WIDTH.store(self.op1(Op::SurfaceWidth, secondary), Ordering::Relaxed);
             HEIGHT.store(self.op1(Op::SurfaceHeight, secondary), Ordering::Relaxed);
+            #[cfg(test)]
             self.op1(Op::RootSetSurfaceSize, 0);
         }
+        #[cfg(test)]
         self.op1(Op::WindowShow, 1);
         self.op1(Op::LobbyLock, 0);
         self.op1(Op::SetShown, 1);
@@ -105,12 +126,13 @@ impl EeWonEeGlue {
             let y = (cursor[1] * size[1] as f32 / h as f32) as i32;
             self.op(Op::MouseWarp, window, x as isize, y as isize, 0, 0, 0);
         }
+        #[cfg(test)]
         self.op1(Op::WindowInvalidateRoot, 0);
     }
 
     /// EELobbyHide: the game's window back, its input resumed and its pointer where the system pointer is.
     pub(crate) fn window_hide(&self) {
-        if self.op1(Op::IsShown, 0) == 0 || self.op1(Op::WindowExists, 0) == 0 {
+        if self.op1(Op::IsShown, 0) == 0 || !self.available() {
             return;
         }
         let window = self.op1(Op::GameOsWindow, 0);
@@ -142,6 +164,7 @@ impl EeWonEeGlue {
             self.op1(Op::MouseSetPosition, at.as_ptr() as isize);
             self.op1(Op::MouseSetPointer, 0);
         }
+        #[cfg(test)]
         self.op1(Op::WindowShow, 0);
     }
 
@@ -153,15 +176,22 @@ impl EeWonEeGlue {
         self.op1(Op::SetOpenFalse, 0);
         self.op1(Op::Hide, 0);
         for op in [
+            #[cfg(test)]
             Op::RootCloseAll,
             Op::GlueLobbyShutdown,
             Op::CoreShutdown,
             Op::CoreDelete,
             Op::CoreClear,
+            #[cfg(test)]
             Op::WindowClear,
+            #[cfg(test)]
             Op::RootClear,
         ] {
             self.op1(op, 0);
+        }
+        if self.game.load(Ordering::Relaxed) {
+            crate::lobbyrun::exit();
+            crate::lobbyqueue::close();
         }
         // port: closing the lobby's windows shows the system pointer; the game draws its own
         self.op1(Op::CursorShow, 0);

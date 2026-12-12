@@ -32,6 +32,17 @@ def game(*states, verdict='iced-clicked'):
 
 
 class FixtureRoutes(unittest.TestCase):
+    def test_hidden_editor_restores_world_cursor_after_players_hover(self):
+        form = fg.EDITOR_FORMS[0]
+        g = game(state(form, command=7), state(form, command=7))
+        g.state.return_value = dict(state(form, 'et_chk_hide_ui'), window=(1280, 960))
+        g.pointer_at = (900, 420)
+        with patch.object(fg, 'iced_switches', return_value={'editor_triggers'}), \
+                patch.object(fg, 'iced_listing', return_value={4: dict(key='et_chk_hide_ui')}), \
+                patch.object(fg, 'editor_step', return_value=['hidden=1']), patch.object(fg.time, 'sleep'):
+            fg.editor_toggle_hide_ui(g, None, {}, form, 'editor-hidden-ui on')
+        self.assertEqual([c.args[0] for c in g.command.call_args_list], [f'iclick {form} 4', f'pointer {form} 640 480 0'])
+
     def test_main_menu_uses_key_after_stale_listing(self):
         stale = state(fg.MAIN, 'game_tools')
         stale['iced_top_form'] = fg.EDITORS
@@ -93,11 +104,12 @@ class FixtureRoutes(unittest.TestCase):
         clicks = [c.args for c in pointer.call_args_list if c.args[-1] == 'lclick']
         self.assertEqual(clicks, [(g, fg.GAME, 0.44, 0.47, 'lclick')])
 
-    def test_disabled_hud_keeps_screen_event(self):
-        g = game(state(fg.GAME), state(fg.PAUSE, command=7), verdict='screen-event')
+    def test_stale_hud_flag_still_uses_iced_buttons(self):
         a = SimpleNamespace(config=['ui_iced.hud=false'])
-        fg.press_hud(g, a, {}, 'hud_options', fg.EV['mg_options'], (fg.PAUSE,), 'pause')
-        g.command.assert_called_once_with(f'screenevent {fg.GAME} {fg.EV["mg_options"]}')
+        self.assertIn('hud', fg.iced_switches(a))
+        g = game(state(fg.GAME, 'hud_options'), state(fg.PAUSE, command=7))
+        fg.press(g, {}, fg.GAME, 'hud_options', (fg.PAUSE,), 'pause')
+        g.command.assert_called_once_with(f'iclick {fg.GAME} 0')
 
     def test_terrain_tab_receives_click_under_elevation_help_label(self):
         form = fg.EDITOR_FORMS[0]

@@ -11,7 +11,7 @@
 //! `EESETSETMSDCameraScrollChange`: the dialogue's camera scroll speed shown; `EESETSETSAAAttributeChange`: the AI
 //! attribute's ranges shown; `EESEEUseAreaObject`, `EESEEMoveAreaObject`, `EESEEFaceAreaObject`: the form's location
 //! combo box refilled with the areas or the objects by the radio checked); and the editor tabs' own (`EEUIFSEEMapType`:
-//! the elevation boxes shown while an elevation file is picked; `EEUIFSEESortUnitList`: the unit tab's list rebuilt;
+//! the elevation boxes shown while an elevation file is picked;
 //! `EESEEChangeStartEpoch`: a player row's end epochs refilled from the start epoch on, keeping the end epoch;
 //! `EESEEGameUnitLimit`: the unit limit per player and the slider's own label).
 
@@ -45,15 +45,15 @@ pub const EE_SCREENS_SEE_FACE_AREA_OBJECT: u32 = 12;
 /// `EEUIFSEEMapType` (object: the map tab, `EEUIFSEMap`).
 #[cfg(test)]
 pub const EE_SCREENS_SEE_MAP_TYPE: u32 = 13;
-/// `EEUIFSEESortUnitList`.
-pub const EE_SCREENS_SEE_SORT_UNIT_LIST: u32 = 14;
 /// `EESEEChangeStartEpoch` (object: the row's end epoch combo box).
 pub const EE_SCREENS_SEE_START_EPOCH: u32 = 15;
 /// `EESEEGameUnitLimit` (its label, modifier and offset: `ee_screens_see_slider` with the format "%g").
 pub const EE_SCREENS_SEE_UNIT_LIMIT: u32 = 16;
 /// `EEUIETerrainTypeChange` (object: the terrain tab's group, `EeScreensSeGroup`): the tab's type change.
+#[cfg(test)]
 pub const EE_SCREENS_SEE_TERRAIN_TYPE: u32 = 4000;
 /// `EEUIETerrainColorChange` (object: the terrain tab's group): the tab's colour change.
+#[cfg(test)]
 pub const EE_SCREENS_SEE_TERRAIN_COLOR: u32 = 4001;
 
 /// The game page's per-player count label (`kSERBUnitTypesPerPlayerCountLabel`).
@@ -114,8 +114,6 @@ pub const EE_SCREENS_SEE_OP_FILL_AREA_OBJECT: u32 = 22;
 /// The map tab p's elevation boxes shown (i0 != 0) or hidden (`ShowElevationControls`).
 #[cfg(test)]
 pub const EE_SCREENS_SEE_OP_MAP_ELEVATION: u32 = 23;
-/// The editor form p's unit tab's list rebuilt (`EESEUnit::RefreshUnitList`).
-pub const EE_SCREENS_SEE_OP_REFRESH_UNIT_LIST: u32 = 24;
 /// -> the epoch count (`EEEpochCount`).
 pub const EE_SCREENS_SEE_OP_EPOCH_COUNT: u32 = 25;
 /// -> the combo box p's line count.
@@ -131,6 +129,7 @@ pub const EE_SCREENS_SEE_OP_LABEL_NUMBER: u32 = 29;
 pub const EE_SCREENS_SEEX_HAS_EDITOR: u32 = 4000;
 /// The terrain tab of the group p told of its list q's change i0 (`EE_SCREENS_SETN_TYPE_CHANGE` or
 /// `EE_SCREENS_SETN_COLOR_CHANGE`; `ee_screens_setn_call`, Rust).
+#[cfg(test)]
 pub const EE_SCREENS_SEE_OP_TERRAIN_CHANGE: u32 = 4000;
 
 /// The form, the controls and the actions.
@@ -211,7 +210,6 @@ pub enum SeeKind {
     MapType {
         map: usize,
     },
-    SortUnitList,
     StartEpoch {
         end_combo: usize,
     },
@@ -230,6 +228,7 @@ pub enum SeeKind {
         area_id: u32,
     },
     /// the terrain tab's list change: `group` the tab's group, `what` its `EE_SCREENS_SETN_*_CHANGE`
+    #[cfg(test)]
     TerrainChange {
         group: usize,
         what: u32,
@@ -263,13 +262,14 @@ impl SeeKind {
             EE_SCREENS_SEE_FACE_AREA_OBJECT => SeeKind::AreaObject { label_id: 0x96e, combo_id: 0x99f, area_id: 0x98a },
             #[cfg(test)]
             EE_SCREENS_SEE_MAP_TYPE => SeeKind::MapType { map: object },
-            EE_SCREENS_SEE_SORT_UNIT_LIST => SeeKind::SortUnitList,
             EE_SCREENS_SEE_START_EPOCH => SeeKind::StartEpoch { end_combo: object },
             EE_SCREENS_SEE_UNIT_LIMIT => SeeKind::UnitLimit { label: 0, format: vec![0], scale: 0.0, offset: 0.0 },
+            #[cfg(test)]
             EE_SCREENS_SEE_TERRAIN_TYPE => SeeKind::TerrainChange {
                 group: object,
                 what: crate::screens::editor_terrain::EE_SCREENS_SETN_TYPE_CHANGE,
             },
+            #[cfg(test)]
             EE_SCREENS_SEE_TERRAIN_COLOR => SeeKind::TerrainChange {
                 group: object,
                 what: crate::screens::editor_terrain::EE_SCREENS_SETN_COLOR_CHANGE,
@@ -434,10 +434,6 @@ impl SeeKind {
                 call(h, EE_SCREENS_SEE_OP_MAP_ELEVATION, *map, [i32::from(selection > 0), 0], [0.0; 4]);
                 0
             }
-            SeeKind::SortUnitList => {
-                call(h, EE_SCREENS_SEE_OP_REFRESH_UNIT_LIST, form, [0; 2], [0.0; 4]);
-                0
-            }
             SeeKind::StartEpoch { end_combo } => {
                 let start = call(h, EE_SCREENS_SEE_OP_COMBO_SELECTION, entity, [0; 2], [0.0; 4]);
                 if start == -1 {
@@ -482,6 +478,7 @@ impl SeeKind {
                 );
                 0
             }
+            #[cfg(test)]
             SeeKind::TerrainChange { group, what } => {
                 call2(h, EE_SCREENS_SEE_OP_TERRAIN_CHANGE, *group, entity, [*what as i32, 0], [0.0; 4]);
                 0
@@ -732,10 +729,6 @@ mod tests {
         }
         let shows: Vec<&str> = h.log.iter().map(|x| &x[..9]).collect();
         assert_eq!(shows, ["23 p64 [0", "23 p64 [1", "23 p64 [1"]);
-        let s = SeeKind::new(&mut h, EE_SCREENS_SEE_SORT_UNIT_LIST, 0).unwrap();
-        h.log.clear();
-        s.process_in(&mut h, 0x50, 1);
-        assert_eq!(h.log, ["24 p80 [0, 0] [0.0, 0.0, 0.0, 0.0]"]);
     }
 
     #[test]

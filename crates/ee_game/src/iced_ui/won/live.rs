@@ -19,18 +19,20 @@ pub struct PumpedEvent<'a> {
     pub text: &'a PlatTextData,
 }
 
-/// The lobby driver's pass, from the game's pump while the lobby's window manager is driven: the iced screens
-/// pumped (the screen stack chosen, its actions run, its frame drawn by the normal frame), the pump's `event`
-/// offered to them, then the lobby's window manager over the event they did not take (`lobbyrun::dispatch`).
-pub fn drive_lobby(event: Option<PumpedEvent<'_>>) {
+/// Return true for a game-window event the main UI still needs to handle.
+pub fn drive_lobby(event: Option<PumpedEvent<'_>>) -> bool {
+    use ee_base::plat_ui::event::*;
     use ee_won_lobby::lanview::LobbyDialogKind;
+    if let Some(e) = &event {
+        lobbyrun::observe_input(e.input, e.key.modifiers);
+    }
     super::super::pump_begin();
     let dialog = ee_won_lobby::lanview::active_dialog_kind();
     let owner = match dialog {
         Some(LobbyDialogKind::TermsOfUse | LobbyDialogKind::Credits) => ScreenId::WonInternet,
         _ => ScreenId::WonDialogs,
     };
-    let rest = event
+    let forward = event
         .filter(|e| {
             if dialog.is_some() && super::dialog_input(e.input.event_type) {
                 if super::super::mailbox(|m| m.stack.last() == Some(&owner)) {
@@ -40,8 +42,24 @@ pub fn drive_lobby(event: Option<PumpedEvent<'_>>) {
             }
             !offer_lobby(e)
         })
-        .map(|e| (e.input, e.text));
-    lobbyrun::dispatch(rest, lobby_covered());
+        .is_some_and(|e| {
+            matches!(
+                e.input.event_type,
+                PLAT_EVENT_FOCUS_GAINED
+                    | PLAT_EVENT_FOCUS_LOST
+                    | PLAT_EVENT_CLOSE
+                    | PLAT_EVENT_QUIT
+                    | PLAT_EVENT_EXPOSED
+                    | PLAT_EVENT_RESIZED
+                    | PLAT_EVENT_MINIMIZED
+                    | PLAT_EVENT_RESTORED
+                    | PLAT_EVENT_KEY_DOWN
+                    | PLAT_EVENT_KEY_UP
+            )
+        });
+    lobbyrun::dispatch();
+    super::banner::update(ee_won_lobby::lanview::promotion());
+    forward
 }
 
 /// The screens iced shows while the WON lobby is up (see [`super::choose_stack`]).
@@ -129,6 +147,15 @@ impl won_internet::WonInternetHost for LiveWonInternetHost {
             ee_won_lobby::lanview::internet_user_name()
         } else {
             ee_won_lobby::gameprv::lan_player_name()
+        }
+    }
+
+    fn settings(&mut self) -> won_internet::options::Settings {
+        use ee_won_lobby::lanview;
+        won_internet::options::Settings {
+            common: lanview::lobby_options(),
+            internet: lanview::internet_option_flags().map(|(_, v)| v),
+            account: lanview::account_profile(),
         }
     }
 
@@ -377,6 +404,7 @@ pub(in super::super) fn dispatch_won_internet_action(action: won_internet::Actio
                 won_internet::RootTab::DirectConnect => lanview::open_lan_tab(LanTab::DirectConnect),
             }
         }
+        won_internet::Action::Settings(change) => change.apply(),
         won_internet::Action::OpenOptions => {
             ee_won_lobby::lanview::open_lan_tab(ee_won_lobby::lanview::LanTab::Options)
         }

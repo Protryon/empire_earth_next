@@ -97,9 +97,8 @@ pub(crate) fn ui_message(op: u32, a: i64) -> Option<i64> {
                 Some(tree.with_fields(|f| f.mEpochNameID) as i64)
             });
             if let Some(id) = id {
-                crate::screens::hud_direct::set_main_label(
-                    ui_objects::main_game_form(),
-                    EE_SCREENS_MF_CTL_TITLE,
+                crate::iced_ui::hud_model::record_label(
+                    EE_SCREENS_MF_CTL_TITLE as u32,
                     resource_string(id).unwrap_or(b""),
                 );
             }
@@ -107,12 +106,11 @@ pub(crate) fn ui_message(op: u32, a: i64) -> Option<i64> {
         EE_SCREENS_UI_OP_LOADING_TEXT => {
             // ShowLoadingText (0x279fbc): the string on the splash form's load label while it is the current form (the
             // loading screen is model-backed: the top screen of all, its label its model's)
-            direct::manager_call(m, EeUiManagerCall::LockForCopy, 0, 0, 0);
+            let _frame = ee_base::plat_ui::frame::FrameGuard::hold();
             if !m.is_null() && crate::iced_ui::nav_top_form() == Some(FORM_SPLASH) {
                 let text = resource_string(a).unwrap_or(b"");
                 crate::iced_ui::with_nav_model(FORM_SPLASH, |model| model.set_label(SPLASH_LOAD_LABEL, text));
             }
-            direct::manager_call(m, EeUiManagerCall::LockForCopy, 1, 0, 0);
         }
         _ => return None,
     }

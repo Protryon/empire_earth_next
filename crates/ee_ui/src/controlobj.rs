@@ -110,9 +110,9 @@ pub enum EeUiControlKind {
     /// `UIListBox<T>` (its own kinds: listobj.rs `EeUiListKind`).
     ListBox,
     LBString,
-    FileListBox,
+    // 18 was UIFileListBox.
     /// The game's: `EEUIRustControl` and its subclasses.
-    RustControl,
+    RustControl = 19,
     CommandUnits,
     // Preserve subsequent tags after retiring the ping meter (21).
     Portrait = 22,
@@ -127,20 +127,18 @@ pub enum EeUiControlKind {
     StatusButton,
     /// `EECBUIListBox` (a string list).
     CivList,
-    /// The editor's terrain lists and the WON boxes (`UIListBox`s).
-    TerrainColorList,
-    TerrainTypeList,
-    WonGamesBox,
+    /// The WON boxes retain their original tags after retiring the terrain lists.
+    WonGamesBox = 33,
     WonRoomsBox,
     WonStatBox,
-    /// The shells (`EEUIShell::Base` order: button, radio, check, combo, list, edit, slider, control).
+    /// The shells (`EEUIShell::Base` order: button, radio, check, combo, list, slider, control).
     ShellButton,
     ShellRadio,
     ShellCheck,
     ShellCombo,
     ShellList,
-    ShellEdit,
-    ShellSlider,
+    // Preserve the discriminants following the retired edit shell.
+    ShellSlider = Self::ShellList as u8 + 2,
     ShellControl,
 }
 
@@ -156,15 +154,14 @@ impl EeUiControlKind {
             K::StatusButton | K::ShellButton => K::Button,
             K::ShellCombo => K::ComboBox,
             K::TLScrolling => K::TextLabel,
-            K::LBString | K::TerrainColorList | K::TerrainTypeList => K::ListBox,
+            K::LBString => K::ListBox,
             K::WonGamesBox | K::WonRoomsBox | K::WonStatBox => K::ListBox,
-            K::FileListBox | K::CivList | K::ShellList => K::LBString,
+            K::CivList | K::ShellList => K::LBString,
             K::CommandUnits | K::Portrait | K::SelectUnits | K::MiniMap | K::ShellControl => K::RustControl,
             K::Attribute | K::MgStatusBar => K::Upgrade,
             K::TriggerSelectUnits => K::SelectUnits,
             K::ShellRadio => K::RadioButton,
             K::ShellCheck => K::CheckBox,
-            K::ShellEdit => K::EditBox,
             K::ShellSlider => K::Slider,
         })
     }
@@ -193,7 +190,7 @@ impl EeUiControlKind {
             K::RadioButton | K::ShellRadio => "UIRadioButton",
             K::TriStateCheckBox => "UITriStateCheckBox",
             K::ComboBox | K::ShellCombo => "UIComboBox",
-            K::EditBox | K::ShellEdit => "UIEditBox",
+            K::EditBox => "UIEditBox",
             K::TextLabel => "UITextLabel",
             K::TLScrolling => "UITLScrolling",
             K::Slider | K::ShellSlider => "UISlider",
@@ -202,7 +199,6 @@ impl EeUiControlKind {
             K::Bitmap => "UIBitmap",
             K::ListBox => "UIListBox<class UWideString>",
             K::LBString | K::ShellList => "UILBString",
-            K::FileListBox => "UIFileListBox",
             K::RustControl | K::ShellControl => "EEUIRustControl",
             K::CommandUnits => "EEUICCommandUnits",
             K::Portrait => "EEUICPortrait",
@@ -213,8 +209,6 @@ impl EeUiControlKind {
             K::MgStatusBar => "EEUIFMGStatusBar",
             K::StatusButton => "EEUIFMGStatusButton",
             K::CivList => "EECBUIListBox",
-            K::TerrainColorList => "EESEUITerrainColorLB",
-            K::TerrainTypeList => "EESEUITerrainTypeLB",
             K::WonGamesBox => "EEUICWonNetGamesBox",
             K::WonRoomsBox => "EEUICWonNetRoomsBox",
             K::WonStatBox => "EEUICWonNetStatBox",
@@ -245,8 +239,6 @@ pub enum EeUiControlSlot {
     ChangeSelection = 2,
     /// `UISlider::ChangeRange(a)`.
     ChangeRange = 3,
-    /// `UIEditBox::ProcessEnterKey()`.
-    ProcessEnterKey = 4,
     /// `UIControl::SetDirty(a)` (the upgrade buttons' and the shells').
     SetDirty = 5,
     // UIControl's once-virtual members (LLE/UI round 11; ctlslots.rs): every kind's body by the kind

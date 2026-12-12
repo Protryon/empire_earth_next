@@ -1,6 +1,5 @@
 //! The scenario editor's control kinds over the generic shells (`shells.rs`): the player tab's select buttons,
-//! page tabs, unit-type radios and max-players combo, the
-//! terrain tab's paint types. Each kind is a deleted C++ class, step for step.
+//! page tabs, unit-type radios and max-players combo. Each kind is a deleted C++ class, step for step.
 
 use core::ffi::CStr;
 use std::sync::Mutex;
@@ -15,8 +14,6 @@ pub const EE_SCREENS_SK_TAB: u32 = 0x22;
 pub const EE_SCREENS_SK_UNIT_TYPES: u32 = 0x23;
 /// `EESECBMaxPlayer` (a combo box).
 pub const EE_SCREENS_SK_MAX_PLAYER: u32 = 0x24;
-/// `EEUIFSETRBPaintType` (a radio button).
-pub const EE_SCREENS_SK_PAINT_TYPE: u32 = 0x27;
 /// A button's `SetText(UWideString(a: NUL-terminated bytes), (GEFont*)b)` (`UIButton::SetText`, a radio button's too).
 pub const EE_SCREENS_SH_BUTTON_TEXT_BYTES: u32 = 0x20;
 /// A radio button's four checked and unchecked bitmaps NULL.
@@ -37,8 +34,6 @@ pub const EE_SCREENS_SH_FILL_TECH_LISTS: u32 = 0x27;
 pub const EE_SCREENS_SH_SET_PLAYER_COUNT: u32 = 0x28;
 /// A combo box's list's `GetCurrentSelection` (the value it leaves).
 pub const EE_SCREENS_SH_LIST_OF_COMBO_SELECTION: u32 = 0x29;
-/// The terrain tab's paint type check of the shell (`ee_screens_setn_check(form, id)`; answered in Rust).
-pub const EE_SCREENS_SH_TERRAIN_CHECK: u32 = 0x2c;
 /// A new `GEBitmap` of texture `a` on the screen (`b` 0: `gScreenIndex`, 1: the form's manager's) -> the bitmap.
 pub const EE_SCREENS_SH_NEW_BITMAP: u32 = 0x2d;
 /// The bitmap `a`'s texture coordinates (left, top, right, bottom in `f`).
@@ -79,9 +74,6 @@ pub(crate) fn make(kind: u32, args: &[i64]) -> Option<Box<dyn Kind>> {
         EE_SCREENS_SK_TAB => Box::new(Tab { font: a(0) }),
         EE_SCREENS_SK_UNIT_TYPES => Box::new(UnitTypes),
         EE_SCREENS_SK_MAX_PLAYER => Box::new(MaxPlayer),
-        EE_SCREENS_SK_PAINT_TYPE => {
-            Box::new(CheckThen { name: c"EEUIFSETRBPaintType", op: EE_SCREENS_SH_TERRAIN_CHECK })
-        }
         _ => return crate::screens::shells_tech::make(kind, args),
     })
 }
@@ -283,28 +275,6 @@ impl Kind for MaxPlayer {
             c.call(EE_SCREENS_SH_SET_PLAYER_COUNT, i64::from(line.wrapping_add(2)), 0);
         }
         c.base(v, a, b, f)
-    }
-}
-
-/// `EEUIFSETRBPaintType`: a radio button whose check tells its tab (the base's check first).
-struct CheckThen {
-    name: &'static CStr,
-    op: u32,
-}
-
-impl Kind for CheckThen {
-    fn name(&self) -> &'static CStr {
-        self.name
-    }
-    fn overrides(&self) -> u64 {
-        1 << EE_SCREENS_SV_CHECK
-    }
-    fn virt(&self, c: &Ctx, v: u32, a: i64, b: i64, f: &mut [f32; 4]) -> i64 {
-        let r = c.base(v, a, b, f);
-        if v == EE_SCREENS_SV_CHECK {
-            c.call(self.op, i64::from(id_of(c)), 0);
-        }
-        r
     }
 }
 

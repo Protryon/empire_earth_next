@@ -117,13 +117,13 @@ pub(crate) fn form_manager(form: usize) -> usize {
 // ---- gUIManager's
 
 pub(crate) fn mm_redraw_all() {
-    mgr(manager(), M::RedrawAll, 0);
+    ee_base::plat_ui::frame::request_redraw();
 }
 pub(crate) fn manager_lock_for_copy() {
-    mgr(manager(), M::LockForCopy, 0);
+    ee_base::plat_ui::frame::enter();
 }
 pub(crate) fn manager_unlock_for_copy() {
-    mgr(manager(), M::LockForCopy, 1);
+    ee_base::plat_ui::frame::leave();
 }
 /// `IsFormVisible(GetFormByID(id))`.
 pub(crate) fn manager_form_visible(form: u32) -> bool {

@@ -155,11 +155,13 @@ pub enum EeWonLogicOp {
     /// event `a`'s user added, the terms' times set on it, the prefs saved, event 100052, the login fields set.
     AccountCreated,
     /// `LobbyGetRootWindow()`.
+    #[cfg(test)]
     RootWindow,
     /// `((Window*)a)->GetKeyMod()`.
+    #[cfg(test)]
     KeyMod,
     /// `((LoginEvent*)a)->mUserName`'s `wchar_t`s (its length in `*(size_t*)b`).
-    LoginName,
+    LoginName = 75,
     /// `event->mUserName = event->mUserName.substr(1)`.
     LoginStripAt,
     /// the event's user (`LobbyFindUser`) is unknown or its terms of use are older: 0 or 1.
@@ -212,7 +214,7 @@ pub enum EeWonLogicOp {
     RoomDirEmpty,
     /// `LobbyResetRoomDirServers()`.
     ResetRoomDir,
-    /// the image of `RustServerOp* a` decoded and broadcast with `mCrossPromotion`.
+    /// Publish the downloaded image of `RustServerOp* a` with its promotion link.
     PromotionImage,
     /// `mCrossPromotion` = `b` bytes at `a`.
     SetPromotionLink,
@@ -386,12 +388,8 @@ pub enum EeWonLogicOp {
     RememberHostAddress,
     /// `LobbyGetDirServers()->RemoveAllAddresses()`.
     DirServersRemoveAll,
-    /// the picture at the HTTP get op `a`'s local path decoded, held (NULL: none).
-    PromotionDecode = 253,
-    /// `LobbyBroadcastEvent(SetCrossPromotionEvent(a, mCrossPromotion), true)`.
-    PromotionBroadcast,
     /// `RustServerOp::NewHttpGet(std::string(a, b))`, held.
-    HttpGetNew,
+    HttpGetNew = 255,
     /// the HTTP get op `a`'s cache: the global cache in the WON directory.
     HttpGetSetCache,
     /// the HTTP get op `a`'s completion: `CrossPromotionImageCompletion`.
@@ -1176,11 +1174,20 @@ impl EeWonLogic {
 
     fn login(&self, event: isize) {
         let auth = self.op0(Op::AuthContext);
-        let window = self.op0(Op::RootWindow);
-        if auth == 0 || window == 0 {
+        let key_mod = crate::lobbyqueue::key_mod();
+        #[cfg(test)]
+        let key_mod = if !ee_won_core::game::is_game() {
+            let window = self.op0(Op::RootWindow);
+            if auth == 0 || window == 0 {
+                return;
+            }
+            self.op1(Op::KeyMod, window) as i32
+        } else {
+            key_mod
+        };
+        if auth == 0 {
             return;
         }
-        let key_mod = self.op1(Op::KeyMod, window) as i32;
         if key_mod & 7 == 7 {
             self.show_credits();
             return;

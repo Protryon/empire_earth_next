@@ -988,6 +988,43 @@ fn toolbar_control(
     format!("  c{index} {kind} id={id:#x} ix={index} g={group} r={x},{y},{r},{b} m={visible} bg=0,0,0,0 b=0 h={help}{details}")
 }
 
+/// Project the model-backed Units panel into the editor replay's original control format.
+fn unit_control(i: u32, group: &str, model: &crate::screens::editor_form::EditorModel) -> Option<String> {
+    use crate::screens::editor_unit::{UnitFilter, UnitPalette, EE_SCREENS_SEUN_IDS_SORT};
+    let first = model.unit_start?;
+    if let Some(filter) = UnitFilter::at(first, i) {
+        let (left, top, right) = match filter {
+            UnitFilter::World => (0, 30, 139),
+            UnitFilter::Players => (0, 51, 139),
+            UnitFilter::Sort(sort) => (145, 47 + 21 * sort as i32, 211),
+        };
+        let id = filter.id();
+        let text = editor_string(filter.string());
+        let checked = u8::from(filter.checked(model.unit_filters));
+        return Some(format!(
+            "  c{i} UIRadioButton id=0x{id:x} ix={i} g={group} r={left},{top},{right},{} m=1 bg=0.4,0,0,0 b=0 h=0 k={checked} fg=0.996078,0.968627,0.12549 tr=1 fh=16 '' lines=1 '{text}' btn fg=none e1=EESEERust",
+            top + 19
+        ));
+    }
+    if i.checked_sub(first)? == 3 {
+        let text = editor_string(EE_SCREENS_SEUN_IDS_SORT);
+        return Some(format!("  c{i} UITextLabel id=0x3ed ix={i} g={group} r=145,30,211,45 m=1 bg=0.4,0,0,0 b=0 h=0 fg=0.996078,0.968627,0.12549 tr=1 fh=16 '' lines=1 '{text}'"));
+    }
+    if i.checked_sub(first)? == 16 {
+        return Some(format!(
+            "  c{i} EEUIFSEBRotation id=0x3f5 ix={i} g={group} r=500,633,549,682 m=1 bg=0,0,0,0 b=0 h=8516 fg=none"
+        ));
+    }
+    let palette = UnitPalette::at(first, i)?;
+    let x = 35 * palette as u32;
+    let id = 0x406 + palette as u32;
+    let checked = u8::from(model.unit_palette == palette);
+    Some(format!(
+        "  c{i} EEUIFSEBUnitType id=0x{id:x} ix={i} g={group} r={x},0,{},24 m=1 bg=0,0,0,0 b=0 h={} k={checked} label=none btn fg=none e8=EESEERust",
+        x + 34, palette.help()
+    ))
+}
+
 /// The form's controls: every control with an index in [first, last] or in the entity group `group` (-1: any): its
 /// class, id, groups, rectangle, display mode, background, border, help string, text colour and font height, texts,
 /// check state, selection and lines, slider value and range, and the trigger events by id.
@@ -1000,6 +1037,7 @@ pub fn form_digest(first: u32, last: u32, group: i32, out: &mut Vec<String>) {
     use crate::screens::editor_map::MapRow;
     use crate::screens::editor_terrain::TerrainRow;
     let mut toolbar_group = String::new();
+    let mut unit_group = String::new();
     let mut terrain_group = String::new();
     let mut map_group = String::new();
     let mut elevation_group = String::new();
@@ -1012,6 +1050,9 @@ pub fn form_digest(first: u32, last: u32, group: i32, out: &mut Vec<String>) {
         let enabled = h(O::GroupIsEnabled, gr, &[]) != 0;
         if gi == 0 {
             toolbar_group = format!("{gi}{}", if enabled { "" } else { "d" });
+        }
+        if gi as u32 == crate::screens::editor_unit::GROUP {
+            unit_group = format!("{gi}{}", if enabled { "" } else { "d" });
         }
         if gi as i32 == TerrainRow::GROUP {
             terrain_group = format!("{gi}{}", if enabled { "" } else { "d" });
@@ -1051,6 +1092,12 @@ pub fn form_digest(first: u32, last: u32, group: i32, out: &mut Vec<String>) {
             continue;
         }
         let c = h(O::FormControl, form, &[i as i64]) as usize;
+        if let Some(row) = unit_control(i, &unit_group, &snapshot) {
+            if group < 0 || group as u32 == crate::screens::editor_unit::GROUP {
+                out.push(row);
+            }
+            continue;
+        }
         if let Some(row) = snapshot.terrain_start.and_then(|first| TerrainRow::at(first, i)) {
             if group < 0 || group == TerrainRow::GROUP {
                 out.push(terrain_control(i, row, &terrain_group, snapshot.terrain.mode));
@@ -1631,6 +1678,22 @@ pub fn head_of(text: &[u8], limit: usize) -> &[u8] {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn unit_controls_reflect_the_active_editor_filters() {
+        use crate::screens::editor_unit::{UnitFilter, UnitPalette};
+        let mut m = crate::screens::editor_form::EditorModel::default();
+        m.unit_start = Some(55);
+        assert!(unit_control(56, "6d", &m).unwrap().contains("g=6d r=0,30,139,49 m=1 bg=0.4,0,0,0 b=0 h=0 k=0"));
+        UnitFilter::World.select(&mut m.unit_filters);
+        UnitFilter::SORTS[1].select(&mut m.unit_filters);
+        m.unit_palette = UnitPalette::Naval;
+        for (slot, checked) in [(56, 1), (57, 0), (59, 0), (61, 1), (66, 0), (67, 1), (68, 0)] {
+            assert!(unit_control(slot, "6", &m).unwrap().contains(&format!(" k={checked} ")));
+        }
+        assert!(unit_control(65, "6", &m).is_none());
+        assert!(unit_control(71, "6", &m).unwrap().contains("EEUIFSEBRotation id=0x3f5"));
+    }
 
     #[test]
     fn chunk_lines() {

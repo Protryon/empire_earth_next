@@ -26,7 +26,7 @@ use crate::comboobj::EeUiCombo;
 use crate::controlobj::EeUiControlKind;
 use crate::direct::{self, Cpp};
 use crate::editobj::{ee_ui_edit_flags, ee_ui_edit_new, EeUiEdit};
-use crate::filelistobj::{ee_ui_file_list_call, EeUiFileList, EeUiFileListCall, FileListRef};
+
 use crate::formobj::EeUiFormCall;
 use crate::hotkeyobj::EeUiHotKey;
 use crate::ids::UIControlType;
@@ -39,8 +39,8 @@ use crate::lle_bg_edit::ee_ui_edit_host;
 use crate::lle_combo::ee_ui_combo_construct;
 use crate::lle_control::{delete_control_rust, ee_ui_control_construct, free_box, RustControlHead};
 use crate::lle_hosts::{
-    ee_ui_bitmap_host, ee_ui_button_host, ee_ui_file_list_host, ee_ui_label_host, ee_ui_list_host,
-    ee_ui_scroll_bar_host, ee_ui_slider_host, ee_ui_status_bar_host,
+    ee_ui_bitmap_host, ee_ui_button_host, ee_ui_label_host, ee_ui_list_host, ee_ui_scroll_bar_host, ee_ui_slider_host,
+    ee_ui_status_bar_host,
 };
 use crate::managerobj::EeUiManagerCall;
 use crate::mediaobj::{ee_ui_bitmap_call, EeUiBitmapCall, EeUiBitmapFields};
@@ -91,13 +91,6 @@ pub struct RustLBString {
     pub copy: RustLinesView,
     pub text: *mut c_void,
     pub copied_text: *mut c_void,
-}
-
-/// `UIFileListBox`: `UILBString` + `FileListRef`.
-#[repr(C)]
-struct RustFileListBox {
-    base: RustLBString,
-    file_list: Option<FileListRef>,
 }
 
 /// MSVC `std::vector<UWideString>` 3-pointer layout (verified by `static_assert`).
@@ -639,26 +632,6 @@ pub unsafe fn make_control(m: &EeUiTableMake) -> *mut c_void {
                 (*ctl).head.fields.mControlKind = EeUiControlKind::EditBox;
                 ctl.cast()
             }
-            K::FileListBox => {
-                let ctl = Box::into_raw(Box::new(RustFileListBox { base: core::mem::zeroed(), file_list: None }));
-                let empty = CppWideVec::EMPTY;
-                init_lbstring_in_place::<RustFileListBox>(
-                    addr_of_mut!((*ctl).base),
-                    m.id,
-                    (&empty as *const CppWideVec).cast(),
-                    font,
-                    false,
-                    rect,
-                    form,
-                    m.index,
-                    m.border,
-                    EeUiListKind::String,
-                );
-                (*ctl).base.head.fields.mControlKind = EeUiControlKind::FileListBox;
-                (*ctl).file_list =
-                    Some(EeUiFileList::new(crate::obj::Host::new(ctl.cast(), Some(ee_ui_file_list_host))).register());
-                ctl.cast()
-            }
             K::ListBox => {
                 let ctl = Box::into_raw(Box::new(core::mem::zeroed::<RustLBString>()));
                 init_lbstring_in_place::<RustLBString>(
@@ -878,22 +851,6 @@ pub(crate) fn strings_resize(strings: usize, count: u32) {
     }
 }
 
-/// Returns the number of strings in a `RustWideVec`.
-pub(crate) fn strings_count(strings: usize) -> u32 {
-    if strings == 0 {
-        return 0;
-    }
-    // SAFETY: live `RustWideVec`
-    unsafe {
-        let v = &*(strings as *const RustWideVec);
-        if v.begin.is_null() {
-            0
-        } else {
-            ((v.end as usize - v.begin as usize) / size_of::<CppUWideString>()) as u32
-        }
-    }
-}
-
 /// Loads string `id` from manager `m`'s string table into `strings[index]`.
 pub(crate) fn mgr_string_at(m: usize, id: i32, strings: usize, index: u32) {
     // SAFETY: live `RustWideVec` with `index < len`
@@ -901,19 +858,6 @@ pub(crate) fn mgr_string_at(m: usize, id: i32, strings: usize, index: u32) {
         let v = &*(strings as *const RustWideVec);
         let elem = v.begin.add(index as usize);
         crate::lle_cpp::own::mgr_string(m, id as u32, elem as usize);
-    }
-}
-
-/// `static_cast<UIFileListBox*>(control)->AddValidExtension(strings[index])`.
-pub fn file_list_add_extension(control: usize, strings: usize, index: u32) {
-    // SAFETY: live `RustWideVec` with `index < len`, live `UIFileListBox`
-    unsafe {
-        let v = &*(strings as *const RustWideVec);
-        let elem = v.begin.add(index as usize);
-        let text = ee_uwstring_text((*elem).rec);
-        if let Some(fl) = direct::get_ref::<EeUiFileList>(direct::Kind::FileList, control as Cpp) {
-            ee_ui_file_list_call(&fl, EeUiFileListCall::AddExtension, text as isize);
-        }
     }
 }
 

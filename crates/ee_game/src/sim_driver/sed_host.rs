@@ -64,8 +64,7 @@ pub enum EeSimDriverSed {
     ComboTextBoxType,
     ComboTextLabel,
     ComboChange,
-    FileComboSelect,
-    ListLineCount,
+    ListLineCount = Self::ComboChange as u32 + 2,
     ListData,
     ListSelection,
     ListChangeSelection,
@@ -88,21 +87,8 @@ pub enum EeSimDriverSed {
     TextFont,
     TextText,
     FontHeight,
-    BitmapGeBitmap,
-    GeBitmapCorners,
-    GeBitmapTexture,
-    TerrainTypeCount,
-    TerrainTypeSelection,
-    TerrainTypeName,
-    TerrainTypeTexture,
-    TerrainTypeColorSet,
-    TerrainTypePick,
-    TerrainColorCount,
-    TerrainColorSelection,
-    TerrainColorSetSize,
-    TerrainColorSetFirst,
-    TerrainColorPick,
-    AlignmentHas,
+    // The terrain palette and its bitmap are read from the model. Preserve subsequent operation IDs.
+    AlignmentHas = Self::FontHeight as u32 + 15,
     AlignmentGet,
     BrushRect,
     BrushHighlight,
@@ -523,6 +509,23 @@ mod screens_sys {
         let _ = (tool, value);
         fwd!(crate::screens::editor_form_ffi::update_model(super::editor(), |m| m.elevation.set_position(tool, value)))
     }
+    pub(crate) fn select_object_mode(mode: crate::screens::editor_object::ObjectMode) {
+        let _ = mode;
+        fwd!(crate::screens::scenario_editor_ffi::select_object_mode(super::editor(), mode))
+    }
+    pub(crate) fn select_unit_filter(filter: crate::screens::editor_unit::UnitFilter) {
+        let _ = filter;
+        fwd!(crate::screens::editor_form_ffi::select_unit_filter(super::editor(), filter))
+    }
+    // The script can check a palette radio and fire its refresh event in separate steps.
+    pub(crate) fn check_palette(palette: crate::screens::editor_unit::UnitPalette) {
+        let _ = palette;
+        fwd!(crate::screens::editor_form_ffi::update_model(super::editor(), |m| m.unit_palette = palette))
+    }
+    pub(crate) fn fire_palette() {
+        fwd!(crate::screens::editor_form_ffi::select_unit_palette(super::editor(), editor_snapshot().unit_palette))
+    }
+
     pub(crate) fn select_brush(size: u32) {
         let _ = size;
         fwd!(crate::screens::editor_form_ffi::update_brush(|brush| brush.size = size))
@@ -1073,6 +1076,26 @@ pub(crate) fn toolbar_row(word: &str) -> Option<crate::screens::editor_form::Too
             let id = strtoul_0(word);
             (0..TOOLBAR_ROWS).filter_map(|i| ToolbarRow::at(0, i)).find(|row| row.id() == id)
         }
+    }
+}
+
+pub(crate) fn unit_filter(word: &str) -> Option<crate::screens::editor_unit::UnitFilter> {
+    use crate::screens::editor_unit::UnitFilter;
+    use ee_render::gx::cformat::strtoul_0;
+    let first = editor_snapshot().unit_start?;
+    match word.strip_prefix('%') {
+        Some(n) => UnitFilter::at(first, strtoul_0(n)),
+        None => UnitFilter::from_id(strtoul_0(word)),
+    }
+}
+
+pub(crate) fn unit_palette(word: &str) -> Option<crate::screens::editor_unit::UnitPalette> {
+    use crate::screens::editor_unit::UnitPalette;
+    use ee_render::gx::cformat::strtoul_0;
+    let first = editor_snapshot().unit_start?;
+    match word.strip_prefix('%') {
+        Some(n) => UnitPalette::at(first, strtoul_0(n)),
+        None => UnitPalette::from_id(strtoul_0(word)),
     }
 }
 

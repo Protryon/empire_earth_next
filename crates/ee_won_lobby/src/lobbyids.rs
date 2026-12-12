@@ -12,12 +12,14 @@
 /// T1 RTTI AlertEvent: its ctor passes 100001 to LobbyEvent
 pub const LobbyEvent_Alert: i32 = 100001;
 /// T1 RTTI AcceptClientEvent: its ctor passes 100002 to LobbyEvent
+#[cfg(test)]
 pub const LobbyEvent_AcceptClient: i32 = 100002;
 /// T1 RTTI AnnounceFriendEvent: its ctor passes 100003 to LobbyChangeEvent
 pub const LobbyEvent_AnnounceFriend: i32 = 100003;
 /// T1 RTTI AnnounceClientLocationEvent: its ctor passes 100004 to LobbyEvent
 pub const LobbyEvent_AnnounceClientLocation: i32 = 100004;
 /// T1 RTTI ClientActionEvent: its ctor passes 100005 to LobbyEvent
+#[cfg(test)]
 pub const LobbyEvent_ClientAction: i32 = 100005;
 /// T1 RTTI ClientChangedEvent: its ctor passes 100006 to LobbyChangeEvent
 pub const LobbyEvent_ClientChanged: i32 = 100006;
@@ -30,12 +32,15 @@ pub const LobbyEvent_ChatCommandError: i32 = 100009;
 /// T1 RTTI CreateAccountEvent: its ctor passes 100010 to LobbyEvent
 pub const LobbyEvent_CreateAccount: i32 = 100010;
 /// T1 RTTI CreateRoomEvent: its ctor passes 100011 to LobbyEvent
+#[cfg(test)]
 pub const LobbyEvent_CreateRoom: i32 = 100011;
 /// T1 RTTI FriendActionEvent: its ctor passes 100015 to LobbyEvent
+#[cfg(test)]
 pub const LobbyEvent_FriendAction: i32 = 100015;
 /// T1 RTTI FriendChangedEvent: its ctor passes 100016 to LobbyChangeEvent
 pub const LobbyEvent_FriendChanged: i32 = 100016;
 /// T1 RTTI GameActionEvent: its ctor passes 100017 to LobbyEvent
+#[cfg(test)]
 pub const LobbyEvent_GameAction: i32 = 100017;
 /// T1 RTTI GetLostPasswordEvent: its ctor passes 100018 to LobbyEvent
 pub const LobbyEvent_GetLostPassword: i32 = 100018;
@@ -52,14 +57,18 @@ pub const LobbyEvent_GroupJoinAttempt: i32 = 100023;
 /// T1 RTTI GotHTTPDocumentEvent: its ctor passes 100024 to LobbyEvent
 pub const LobbyEvent_GotHTTPDocument: i32 = 100024;
 /// T1 RTTI JoinFriendsRoomEvent: its ctor passes 100026 to LobbyEvent
+#[cfg(test)]
 pub const LobbyEvent_JoinFriendsRoom: i32 = 100026;
 /// T1 RTTI JoinGameEvent: its ctor passes 100027 to LobbyEvent
+#[cfg(test)]
 pub const LobbyEvent_JoinGame: i32 = 100027;
 /// T1 RTTI JoinRoomEvent: its ctor passes 100028 to LobbyEvent
+#[cfg(test)]
 pub const LobbyEvent_JoinRoom: i32 = 100028;
 /// T1 RTTI JoinedRoomEvent: its ctor passes 100030 to LobbyEvent
 pub const LobbyEvent_JoinedRoom: i32 = 100030;
 /// T1 RTTI JumpToRoomEvent: its ctor passes 100031 to LobbyEvent
+#[cfg(test)]
 pub const LobbyEvent_JumpToRoom: i32 = 100031;
 /// T1 RTTI LeftRoomEvent: its ctor passes 100033 to LobbyEvent
 pub const LobbyEvent_LeftRoom: i32 = 100033;
@@ -68,6 +77,7 @@ pub const LobbyEvent_Login: i32 = 100035;
 /// T1 RTTI LoginInitStatusEvent: its ctor passes 100036 to LobbyEvent
 pub const LobbyEvent_LoginInitStatus: i32 = 100036;
 /// T1 RTTI PingGameEvent: its ctor passes 100037 to LobbyEvent
+#[cfg(test)]
 pub const LobbyEvent_PingGame: i32 = 100037;
 /// T1 RTTI PlayerChangedEvent: its ctor passes 100038 to LobbyChangeEvent
 pub const LobbyEvent_PlayerChanged: i32 = 100038;
@@ -76,8 +86,10 @@ pub const LobbyEvent_PlayerTeamChanged: i32 = 100039;
 /// T1 RTTI QueryAccountResultEvent: its ctor passes 100041 to LobbyEvent
 pub const LobbyEvent_QueryAccountResult: i32 = 100041;
 /// T1 RTTI QueryServerGroupsEvent: its ctor passes 100042 to LobbyEvent
+#[cfg(test)]
 pub const LobbyEvent_QueryServerGroups: i32 = 100042;
 /// T1 RTTI QuickPlayEvent: its ctor passes 100043 to LobbyEvent
+#[cfg(test)]
 pub const LobbyEvent_QuickPlay: i32 = 100043;
 /// T1 RTTI RecvChatEvent: its ctor passes 100044 to LobbyEvent
 pub const LobbyEvent_RecvChat: i32 = 100044;
@@ -85,11 +97,10 @@ pub const LobbyEvent_RecvChat: i32 = 100044;
 pub const LobbyEvent_ServerChanged: i32 = 100047;
 /// T1 RTTI SetChatInputEvent: its ctor passes 100048 to LobbyEvent
 pub const LobbyEvent_SetChatInput: i32 = 100048;
-/// T1 RTTI SetCrossPromotionEvent: its ctor passes 100049 to LobbyEvent
-pub const LobbyEvent_SetCrossPromotion: i32 = 100049;
 /// T1 RTTI SetLoginFieldsEvent: its ctor passes 100051 to LobbyEvent
 pub const LobbyEvent_SetLoginFields: i32 = 100051;
 /// T1 RTTI SetRoomSpecFlagsEvent: its ctor passes 100054 to LobbyEvent
+#[cfg(test)]
 pub const LobbyEvent_SetRoomSpecFlags: i32 = 100054;
 /// T1 RTTI SyncGameListEvent: its ctor passes 100057 to LobbyEvent
 pub const LobbyEvent_SyncGameList: i32 = 100057;
@@ -104,15 +115,19 @@ pub const LobbyEvent_EELobbySyncPlayer: i32 = 100063;
 pub const ID_ShowCreateAccount: i32 = 200001;
 pub const ID_ShowLostPassword: i32 = 200002;
 pub const ID_ShowLostUserName: i32 = 200003;
+#[cfg(test)]
 pub const ID_ShowMOTD: i32 = 200004;
+#[cfg(test)]
 pub const ID_ShowTOU: i32 = 200005;
 pub const ID_LoginScreenBack: i32 = 200006;
+#[cfg(test)]
 pub const ID_ShowLoginHelp: i32 = 200007;
 pub const ID_ShowInternetScreen: i32 = 200008;
 pub const ID_ShowLanScreen: i32 = 200009;
 pub const ID_Logout: i32 = 200010;
 pub const ID_HostGame: i32 = 200011;
 pub const ID_ChangeRoom: i32 = 200012;
+#[cfg(test)]
 pub const ID_JoinGame: i32 = 200013;
 pub const ID_LeaveGame: i32 = 200014;
 pub const ID_StartGame: i32 = 200015;
@@ -127,6 +142,7 @@ pub const ID_ChooseNetworkAdapter: i32 = 200023;
 
 /// The control numbers' names as LobbyResource_Init registers them on the resource table
 /// (`RegisterControlId(name, id)`), in its order.
+#[cfg(test)]
 pub(crate) const CONTROL_NAMES: [(&std::ffi::CStr, i32); 23] = [
     (c"ShowCreateAccount", ID_ShowCreateAccount),
     (c"ShowLostPassword", ID_ShowLostPassword),

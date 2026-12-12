@@ -492,16 +492,6 @@ pub(crate) unsafe fn bgt_make_rust(
     }
 }
 
-/// Rust-owned `UIFileSearch` (`FSFileSpec mFile; FSFileSpec mDirectory;`).
-struct RustFileSearch {
-    file: ee_base::fs::spec::TempSpec,
-    directory: ee_base::fs::spec::TempSpec,
-}
-
-fn fs_startup(directory: bool) -> *const ee_base::fs::spec::EeFsString {
-    ee_base::ustring::ee_ustring_startup_path(directory).cast()
-}
-
 thread_local! {
     /// `sUIFormHelpString`: the UI thread's shared help string.
     static HELP_STRING: core::cell::RefCell<Option<ee_base::ustring::EeUWideStringObj>> =
@@ -595,6 +585,11 @@ pub(crate) fn form_help_clear() {
     });
 }
 
+/// Deliver the current virtual GetHelpString result before the UI thread reuses it.
+pub(crate) fn publish_help(sink: fn(&[u8], u32), delay_ms: u32) {
+    with_tl_wstr(&HELP_STRING, |s| sink(s.bytes(), delay_ms));
+}
+
 pub(crate) fn control_help_string(control: usize) -> bool {
     // the virtual call (`CTL(control)->GetHelpString(sUIFormHelpString)`), not `UIControl`'s base body
     with_tl_wstr(&HELP_STRING, |s| crate::ctlslots::help_string(control as Cpp, s as *mut _ as isize))
@@ -657,18 +652,6 @@ pub(crate) fn table_bitmap_pressed(t: usize, m: usize, left: f32, top: f32, righ
 }
 pub(crate) fn table_bitmap_focused(t: usize, m: usize, left: f32, top: f32, right: f32, bottom: f32) -> usize {
     table_bitmap_kind(t, m, 2, left, top, right, bottom)
-}
-
-/// `path->FindFile(UString(name), *outFile)`.
-///
-/// # Safety
-/// `name` is a C string, `path` a live `FSPath`, `out` writable.
-pub(crate) unsafe fn fl_find_file(name: isize, path: isize, out: &mut *mut c_void) -> isize {
-    // SAFETY: the contract
-    unsafe {
-        ee_base::fs::path_obj::path_find_file_status(path as *mut c_void, name as *const core::ffi::c_char, out)
-            as isize
-    }
 }
 
 // ---- Host table ops (`lle_hosts_tables.rs` `x`) ----
@@ -738,77 +721,6 @@ ops! {
                 crate::tableobj::ee_ui_controls_table_free(&tbl);
             }
             drop(Box::from_raw(a as *mut usize));
-        }
-        0
-    };
-    /// `new UIFileSearch`.
-    fl_search_new => |o, a, b, c, d, f| {
-        let (sv, sd) = (fs_startup(false), fs_startup(true));
-        let mut s = Box::new(RustFileSearch {
-            file: ee_base::fs::spec::TempSpec::new(),
-            directory: ee_base::fs::spec::TempSpec::new(),
-        });
-        ee_base::fs::spec::ee_fs_spec_init(&mut s.file.0, sv, sd);
-        ee_base::fs::spec::ee_fs_spec_init(&mut s.directory.0, sv, sd);
-        Box::into_raw(s) as isize
-    };
-    /// `delete (UIFileSearch*)a`.
-    fl_search_delete => |o, a, b, c, d, f| {
-        if a != 0 {
-            drop(Box::from_raw(a as *mut RustFileSearch));
-        }
-        0
-    };
-    /// `((FSPath*)a)->GetDirectoryCount()`.
-    fl_dir_count => |o, a, b, c, d, f| {
-        let rust = (*(a as *const ee_render::ge::cppobj::CppCounted)).rust;
-        ee_base::fs::path_obj::ee_fs_path_count(rust.cast(), true) as isize
-    };
-    /// `path b->GetDirectory(c, search a->mDirectory); search->mDirectory.GetFirstFile(search->mFile)`.
-    fl_dir_first => |o, a, b, c, d, f| {
-        let s = &mut *(a as *mut RustFileSearch);
-        let rust = (*(b as *const ee_render::ge::cppobj::CppCounted)).rust;
-        ee_base::fs::path_obj::ee_fs_path_get(rust.cast(), true, c as u32, (&mut s.directory.0 as *mut EeFsSpec).cast());
-        ee_base::fs::spec::ee_fs_spec_first_file(
-            &mut s.directory.0,
-            c"*.*".as_ptr(),
-            &mut s.file.0,
-            fs_startup(false),
-            fs_startup(true),
-        ) as isize
-    };
-    /// `search->mDirectory.GetNextFile(search->mFile)`.
-    fl_next => |o, a, b, c, d, f| {
-        let s = &mut *(a as *mut RustFileSearch);
-        ee_base::fs::spec::ee_fs_spec_next_file(&mut s.directory.0, &mut s.file.0) as isize
-    };
-    /// `search->mDirectory.GetFirstFile(search->mFile)`.
-    fl_rewind => |o, a, b, c, d, f| {
-        let s = &mut *(a as *mut RustFileSearch);
-        ee_base::fs::spec::ee_fs_spec_first_file(
-            &mut s.directory.0,
-            c"*.*".as_ptr(),
-            &mut s.file.0,
-            fs_startup(false),
-            fs_startup(true),
-        );
-        0
-    };
-    /// `strlen(search->mFile.GetFile())`.
-    fl_name_length => |o, a, b, c, d, f| {
-        let s = &*(a as *const RustFileSearch);
-        core::ffi::CStr::from_ptr(s.file.0.file.string()).to_bytes().len() as isize
-    };
-    /// `snprintf(b, c, "%s", (const char*)search->mFile.GetFile())`.
-    fl_name_copy => |o, a, b, c, d, f| {
-        let cap = c as usize;
-        if cap > 0 {
-            let s = &*(a as *const RustFileSearch);
-            let bytes = core::ffi::CStr::from_ptr(s.file.0.file.string()).to_bytes();
-            let n = bytes.len().min(cap - 1);
-            let dst = b as *mut u8;
-            core::ptr::copy_nonoverlapping(bytes.as_ptr(), dst, n);
-            *dst.add(n) = 0;
         }
         0
     };

@@ -1022,14 +1022,14 @@ pub(crate) fn shell_case(c: usize, op: u32, a: i64, b: i64, f: &mut [f32; 4]) ->
             EE_SCREENS_SEPL_COPY_FIRST_TO_ALL, EE_SCREENS_SEPL_FILL_TECH_LISTS, EE_SCREENS_SEPL_SELECT_PAGE,
             EE_SCREENS_SEPL_SET_PLAYER_COUNT,
         };
-        use crate::screens::editor_tscreen::{EE_SCREENS_SETS_SCREEN_REFRESH, EE_SCREENS_SETS_SCREEN_STORE};
+        use crate::screens::editor_tscreen::EE_SCREENS_SETS_SCREEN_REFRESH;
         use crate::screens::editor_tscreen_ffi::EE_SCREENS_SETS_REFRESH_SCREEN;
         use crate::screens::editor_unit_ffi::EE_SCREENS_SEUN_SELECT;
         use crate::screens::shells::EE_SCREENS_SH_CLOSE_FORM;
         use crate::screens::shells::{
-            EE_SCREENS_SH_BG_PLAYER_COLOR, EE_SCREENS_SH_COPY_FIRST_TO_ALL, EE_SCREENS_SH_OBJECT_STORE,
-            EE_SCREENS_SH_OBJECT_UPDATE_SELECTION, EE_SCREENS_SH_SELECTION_INDEX, EE_SCREENS_SH_TRIGGER_JUMP,
-            EE_SCREENS_SH_TRIGGER_REFRESH, EE_SCREENS_SH_TRIGGER_REFRESH_SCREEN,
+            EE_SCREENS_SH_BG_PLAYER_COLOR, EE_SCREENS_SH_COPY_FIRST_TO_ALL, EE_SCREENS_SH_OBJECT_UPDATE_SELECTION,
+            EE_SCREENS_SH_SELECTION_INDEX, EE_SCREENS_SH_TRIGGER_JUMP, EE_SCREENS_SH_TRIGGER_REFRESH,
+            EE_SCREENS_SH_TRIGGER_REFRESH_SCREEN,
         };
         use crate::screens::shells_editor::{
             EE_SCREENS_SH_FILL_TECH_LISTS, EE_SCREENS_SH_PLAYER_PAGE, EE_SCREENS_SH_SET_PLAYER_COUNT,
@@ -1041,8 +1041,7 @@ pub(crate) fn shell_case(c: usize, op: u32, a: i64, b: i64, f: &mut [f32; 4]) ->
         };
         use crate::screens::shells_seditor::{EE_SCREENS_SH_SE_ACTION_POST, EE_SCREENS_SH_SE_DIPLOMACY};
         use crate::screens::shells_unit::{
-            EE_SCREENS_SH_DELETE_UNIT, EE_SCREENS_SH_EDITOR_TEXTURE, EE_SCREENS_SH_ENTER_KEY,
-            EE_SCREENS_SH_UNIT_SELECT_TYPE,
+            EE_SCREENS_SH_DELETE_UNIT, EE_SCREENS_SH_ENTER_KEY, EE_SCREENS_SH_UNIT_SELECT_TYPE,
         };
         let ctl = c as Cpp;
         Some(match op {
@@ -1075,15 +1074,6 @@ pub(crate) fn shell_case(c: usize, op: u32, a: i64, b: i64, f: &mut [f32; 4]) ->
             EE_SCREENS_SH_DELETE_UNIT => {
                 sea_new_and_release(crate::screens::editor_whole::EE_SCREENS_SEW_DELETE_UNIT, [a as i32, 0, 0, 0]);
                 0
-            }
-            EE_SCREENS_SH_EDITOR_TEXTURE => {
-                // SAFETY: live editor form's button texture slot
-                {
-                    crate::screens::editor_form_ffi::ee_screens_sefm_get(
-                        se_rust(),
-                        crate::screens::editor_form::EE_SCREENS_SEFM_BUTTON_TEXTURE,
-                    ) as i64
-                }
             }
             EE_SCREENS_SH_CLOSE_FORM => {
                 ui_close_form(a as Cpp);
@@ -1174,19 +1164,6 @@ pub(crate) fn shell_case(c: usize, op: u32, a: i64, b: i64, f: &mut [f32; 4]) ->
                 }
                 0
             }
-            EE_SCREENS_SH_OBJECT_STORE => {
-                // SAFETY: live trigger tab
-                {
-                    crate::screens::editor_tscreen_ffi::ee_screens_sets_sub_call(
-                        se_trigger_tab(),
-                        EE_SCREENS_SE_TRIGGER_SCREEN_OBJECT as u32,
-                        EE_SCREENS_SETS_SCREEN_STORE,
-                        0.0,
-                        0.0,
-                    );
-                }
-                0
-            }
             EE_SCREENS_SH_COPY_FIRST_TO_ALL => {
                 se_player_call(EE_SCREENS_SEPL_COPY_FIRST_TO_ALL, 0, 0);
                 0
@@ -1261,7 +1238,6 @@ fn shell_text(control: usize, which: u32) -> *mut ee_render::ge::smallobj::EeGeT
         }
         K::ShellCombo => direct::combo_ge_text(c) as usize,
         K::ShellList => direct::list(c).map_or(0, |list| list.text(0)),
-        K::ShellEdit => direct::edit_call(c, ee_ui::editobj::EeUiEditCall::Text, 0, 0).unwrap_or(0) as usize,
         _ => 0,
     };
     if ge_text_cpp == 0 {
@@ -1408,12 +1384,12 @@ pub(crate) fn sh_tr_to_ghost(index: u32) {
     ee_sim::units::obj_fields::with_ghost_mut(g.to_raw(), |o| o.transformation = t);
 }
 
-pub(crate) fn sh_editor_selected_count(_control: usize) -> u32 {
+pub(crate) fn sh_editor_selected_count() -> u32 {
     // SAFETY: live editor form
     unsafe { crate::screens::editor_form_ffi::ee_screens_sefm_selected(se_rust(), -1) }
 }
 
-pub(crate) fn sh_editor_selected(_control: usize, index: u32) -> usize {
+pub(crate) fn sh_editor_selected(index: u32) -> usize {
     // SAFETY: live editor form
     let id = unsafe { crate::screens::editor_form_ffi::ee_screens_sefm_selected(se_rust(), index as isize) };
     ee_sim::units::ffi::ee_units_resolve(id) as usize

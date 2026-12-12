@@ -546,8 +546,7 @@ pub fn se_set_text(entity: Cpp, text: &[u8]) {
 
 // ---------------------------------------------------------------------------------------- the shared maker's host
 
-/// `SeplText`: a control's text by kind (`EE_SCREENS_SEPL_TEXT_*`): none, the string `string`, the number, "%s %ld",
-/// "%ld %s", or `max(1, number >> 8)` copies of the byte `number & 0xff` (cut at a NUL).
+/// Construct a resource string, a number or both in display order.
 pub fn sepl_text(kind: u32, string_id: u32, number: i32) -> Vec<u8> {
     use crate::screens::editor_players::*;
     let s = || string(string_id as i32);
@@ -556,14 +555,6 @@ pub fn sepl_text(kind: u32, string_id: u32, number: i32) -> Vec<u8> {
         EE_SCREENS_SEPL_TEXT_NUMBER => number.to_string().into_bytes(),
         EE_SCREENS_SEPL_TEXT_STRING_NUMBER => [s(), b" ".to_vec(), number.to_string().into_bytes()].concat(),
         EE_SCREENS_SEPL_TEXT_NUMBER_STRING => [number.to_string().into_bytes(), b" ".to_vec(), s()].concat(),
-        EE_SCREENS_SEPL_TEXT_CHAR => {
-            let byte = (number & 0xff) as u8;
-            if byte == 0 {
-                Vec::new()
-            } else {
-                vec![byte; (number >> 8).max(1) as usize]
-            }
-        }
         _ => Vec::new(),
     }
 }
@@ -850,59 +841,14 @@ fn form_group_enable(form: Cpp, group: i32, on: bool) {
 
 // ---------------------------------------------------------------------------------------------- the map tab's host
 
-/// The map tab's host ops on the toolkit answered in Rust (`ee_screenscpp_semp`, `Scenario Editor/EEUIFSEMap.cpp`;
-/// the terrain tab routes its own there too). `None`: the C++ host's.
-///
-/// # Safety
-/// `p` are the host's arguments for `op` (live controls, the out words the op names).
-pub unsafe fn semp_direct(op: u32, p: [usize; 3], i: &[i32; 4], _f: &mut [f32; 4]) -> Option<i32> {
-    use crate::screens::editor_map::*;
-    let c = p[0] as Cpp;
-    Some(match op {
-        EE_SCREENS_SEMP_OP_CONTROL => {
-            let control = direct::form_call(c, ee_ui::formobj::EeUiFormCall::ControlById, i[0] as u32 as isize, 0);
-            // SAFETY: p1 is the out word
-            unsafe { *(p[1] as *mut usize) = control as usize };
-            0
-        }
-        _ => return None,
-    })
-}
-
-/// The map tab's host: an op answered in Rust ([`semp_direct`]), else the C++'s `ee_screenscpp_semp`.
-///
-/// # Safety
-/// As `ee_screenscpp_semp`: `p` points at the three handles of the op, `i` and `f` at four values each.
-#[cfg(not(test))]
-pub(crate) unsafe fn semp(op: u32, p: *const *mut c_void, i: *mut i32, f: *mut f32) -> i32 {
-    // SAFETY: the contract
-    unsafe {
-        let q = [*p as usize, *p.add(1) as usize, *p.add(2) as usize];
-        if let Some(r) = semp_direct(op, q, &*(i as *const [i32; 4]), &mut *(f as *mut [f32; 4])) {
-            return r;
-        }
-        use crate::screens::editor_tabsx as tabsx;
-        let composed = tabsx::semp(&mut tabsx::sempx, op, &mut *(i as *mut [i32; 4]));
-        if let Some(r) = composed {
-            return r;
-        }
-        // the file's statements answer the other ops (Rust's first, then the C++ host's)
-        tabsx::sempx(op, q, &mut *(i as *mut [i32; 4]), &mut *(f as *mut [f32; 4]))
-    }
-}
-
 // ------------------------------------------------------------------------------------------- the unit tab's host
 
-/// The unit tab's host ops on its lists and events answered in Rust (`ee_screenscpp_seun`,
+/// The unit tab's host ops on its lists answered in Rust (`ee_screenscpp_seun`,
 /// `Scenario Editor/EESEUnit.cpp`; p0 the list or the control). `None`: the C++ host's.
 pub fn seun(op: u32, p: [usize; 3], i: &[i32; 4]) -> Option<i32> {
     use crate::screens::editor_unit::*;
     let c = p[0] as Cpp;
     Some(match op {
-        EE_SCREENS_SEUN_OP_SET_EVENT => {
-            direct::control_call(c, EeUiControlCall::SetTrigger, i[0] as u32 as isize, p[1] as isize);
-            0
-        }
         EE_SCREENS_SEUN_OP_LIST_SELECTION => match direct::list_op(c, EeUiOp::ListSelection, 0, 0, 0) {
             Some((0, f)) => f[0].to_bits() as i32,
             _ => -1,

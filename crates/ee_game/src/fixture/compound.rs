@@ -127,10 +127,6 @@ pub(super) fn run(call: &mut EeFixtureCall, sink: &mut EeFixtureSink) -> Option<
                 c.i[2] = PlatTimeMilliseconds() as i64;
                 0
             }
-            Op::UiLock => {
-                gc::ui_manager_call(ee_ui::managerobj::EeUiManagerCall::LockForCopy, (i[0] == 0) as isize);
-                0
-            }
             Op::TopForm => {
                 let form = go(Op::FxCurrentForm, 0, &[]) as u64;
                 let over = if form != 0 { go(Op::FxFormMouseOver, form, &[]) as u64 } else { 0 };
@@ -292,7 +288,7 @@ pub(super) fn run(call: &mut EeFixtureCall, sink: &mut EeFixtureSink) -> Option<
             }
             Op::StatusButton => {
                 let mut found = 0;
-                gc::ui_manager_call(ee_ui::managerobj::EeUiManagerCall::LockForCopy, 0);
+                let _frame = ee_base::plat_ui::frame::FrameGuard::hold();
                 let form = go(Op::FxCurrentForm, 0, &[]) as u64;
                 let count = if form != 0 { sim_go(S::FormControlCount, form, &[]) } else { 0 };
                 for k in 0..count {
@@ -305,7 +301,6 @@ pub(super) fn run(call: &mut EeFixtureCall, sink: &mut EeFixtureSink) -> Option<
                     found = 1;
                     break;
                 }
-                gc::ui_manager_call(ee_ui::managerobj::EeUiManagerCall::LockForCopy, 1);
                 found
             }
             Op::WorldLock => {

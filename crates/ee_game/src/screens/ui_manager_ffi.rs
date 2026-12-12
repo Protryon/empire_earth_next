@@ -86,6 +86,7 @@ pub unsafe fn ee_screens_ui_manager_new(rec: *mut EeScreensUiManagerFields) {
         }
         ee_ui::lle_hosts::register_manager_hooks(ee_ui::lle_hosts::ManagerHooks {
             creates_toolkit_form: crate::iced_ui::creates_toolkit_form,
+            creates_toolkit_control: crate::iced_ui::creates_toolkit_control,
             create_background: create_bg,
             create_control: create_ctl,
             create_form,
