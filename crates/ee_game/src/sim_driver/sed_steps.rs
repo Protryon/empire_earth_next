@@ -1576,11 +1576,10 @@ pub fn step(w: &[String]) -> Step {
         }),
         "buttonup" => Box::new(|_: &mut Vec<String>| {
             #[cfg(not(test))]
-            if let Some(id @ (0x458 | 0x459)) = instruction_id(w1) {
-                return crate::screens::editor_instructions_ffi::localization_event(
-                    x::editor() as ee_ui::direct::Cpp,
-                    id == 0x458,
-                );
+            match instruction_id(w1) {
+                Some(0x458) => return crate::screens::editor_instructions_ffi::import_localization(x::editor()),
+                Some(0x459) => return crate::screens::editor_instructions_ffi::export_localization(x::editor()),
+                _ => {}
             }
             #[cfg(not(test))]
             match x::unit_list_control(w1) {
