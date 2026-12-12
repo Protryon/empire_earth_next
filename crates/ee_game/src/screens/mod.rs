@@ -418,6 +418,7 @@ mod status_box_ffi;
 pub mod status_button;
 #[cfg(not(test))]
 mod status_button_ffi;
+
 #[cfg(not(test))]
 pub(crate) mod ae_direct;
 pub(crate) mod area_effect_capture;
