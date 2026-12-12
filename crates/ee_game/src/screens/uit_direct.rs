@@ -1,31 +1,13 @@
-//! The UI thread's host calls Rust answers itself (LLE/UI lane, round 3): the calls of
-//! [`Cpp`](crate::screens::game_cpp::Cpp) marked `= uit_direct::name` in game_cpp.rs. Each was a one-statement C++
-//! shim of `EEUserInterface.cpp` whose statement was a chain of the toolkit's non-virtual forwarders
-//! (`GetForm()->GetManager()->GetScreen()`, `gUIManager->Push(gUIManager->GetFormByID(id))`): every link one inward
-//! call on a Rust object, which [`ee_ui::direct`] makes from the C++ pointer. The logic over `Cpp` and its tests on
-//! the recording fake are unchanged; only the FFI implementation of these calls is.
-//!
-//! As the toolkit's direct calls do, an unknown or NULL object answers 0 (the C++ would have crashed).
+//! Reads and actions on the game UI records.
 
 // (`c_ulong` is `u32` on Windows and `u64` on LP64: the casts between it and the calls' numbers stay)
 #![allow(clippy::unnecessary_cast)]
 #![cfg_attr(test, allow(dead_code))]
 
-use ee_ui::direct::{self, Cpp};
-use ee_ui::formobj::EeUiFormCall as F;
+type Cpp = *mut core::ffi::c_void;
 
 fn ui(p: usize) -> Cpp {
     core::ptr::with_exposed_provenance_mut(p)
-}
-
-/// The game's manager (`gUIManager`).
-fn manager() -> Cpp {
-    direct::manager_of(core::ptr::null_mut())
-}
-
-/// `gUIManager->GetFormByID(id)`.
-fn form_by_id(id: u32) -> Cpp {
-    direct::form_by_id(manager(), id as u32)
 }
 
 /// `form->GetMouseLocation()` for the other direct modules.
@@ -36,25 +18,14 @@ pub(crate) fn sh_form_mouse(form: Cpp) -> (f32, f32) {
     })
 }
 
-// ---- the forms and managers
-
-pub(crate) fn form_manager(form: usize) -> usize {
-    direct::form_call(ui(form), F::Manager, 0, 0) as usize
-}
-
-// ---- gUIManager's
-
 pub(crate) fn mm_redraw_all() {
-    ee_base::plat_ui::frame::request_redraw();
+    crate::frame::request_redraw();
 }
 pub(crate) fn manager_lock_for_copy() {
-    ee_base::plat_ui::frame::enter();
+    crate::frame::enter();
 }
 pub(crate) fn manager_unlock_for_copy() {
-    ee_base::plat_ui::frame::leave();
-}
-pub(crate) fn manager_form(form: u32) -> usize {
-    form_by_id(form) as usize
+    crate::frame::leave();
 }
 
 // ---- the game classes' Rust records (hud_fields.rs and the others: each class's second base, at the offset C++

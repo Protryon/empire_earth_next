@@ -1,38 +1,12 @@
-//! The screens' toolkit calls Rust answers itself (LLE/UI lane, round 3): the calls of
-//! [`Cpp`](crate::screens::game_cpp::Cpp) marked `= scr_direct::name` in game_cpp.rs. Each was a one-statement C++
-//! shim of `UI Events/EEScreens.cpp` or `Civilization Builder/EECivilizationBuilder.cpp` that is only a chain of the
-//! toolkit's non-virtual forwarders (UIForm, UIManager, UIControl, the label, button, combo box, list, file list,
-//! background, hot key and entity group members, each one inward call on the Rust object) or a read of the game
-//! UI manager's Rust record (`EEUIManager`'s `mMainGameForm`, `mInScenarioEditor`: ui_objects.rs). The Rust makes
-//! the same inward calls through `ee_ui::direct`, as civ_direct.rs does; the logic over `Cpp` and its tests on the
-//! recording fake are unchanged.
-//!
-//! An unknown or NULL object answers 0 (or nothing), where the C++ would have crashed.
+//! Screen actions and reads of the HUD, editor and game manager.
 
 // (`c_ulong` is `u32` on Windows and `u64` on LP64: the casts between it and the calls' `u32` stay)
 #![allow(clippy::unnecessary_cast)]
 
 use core::ffi::c_void;
 
-use ee_ui::direct::{self, Cpp as UiCpp};
-
 use crate::screens::game_cpp::{EeScreensShimOut, EeScreensShimText};
-use crate::screens::ui_ids::EEFormID;
 use crate::screens::ui_objects;
-
-fn ui(p: usize) -> UiCpp {
-    p as UiCpp
-}
-
-/// The game's manager (`gUIManager`).
-fn manager() -> UiCpp {
-    direct::manager_of(core::ptr::null_mut())
-}
-
-/// `gUIManager->GetFormByID(id)`.
-fn form_by_id(id: u32) -> UiCpp {
-    direct::form_by_id(manager(), id as u32)
-}
 
 /// A text handed in (the bytes of the call).
 fn text(t: EeScreensShimText) -> &'static [u8] {
@@ -49,23 +23,12 @@ fn out(o: EeScreensShimOut, bytes: &[u8]) {
     unsafe { crate::screens::game_cpp::ee_screens_shim_out(o.0, bytes.as_ptr(), bytes.len()) };
 }
 
-/// `gUIManager->GetMainGameForm()` (the game manager's Rust record; NULL before the manager is made).
-fn main_form() -> UiCpp {
-    // SAFETY: the registered live manager's record
-    ui_objects::manager().map_or(core::ptr::null_mut(), |m| unsafe { (*m).mMainGameForm })
-}
-
 // ---- forms and the manager
 
 /// The scenario intro's manager (`EEUISCIFormManager::Get()`'s: the screens' runtime owns it, the intro screen being
 /// model-backed), as the shims take it.
 pub(crate) fn sci_manager() -> usize {
     crate::iced_ui::sci_form_manager()
-}
-
-/// `gUIManager->GetFormByID(kFormCampaignScenarioSelect)` (the answer unused).
-pub(crate) fn tp_csel_form() {
-    form_by_id(EEFormID::kFormCampaignScenarioSelect as u32);
 }
 
 /// Read the model's row before suppressing the intro track for an in-game transition.
@@ -82,16 +45,17 @@ pub(crate) fn form_set_music(form: u32, t: EeScreensShimText) {
 
 /// `form->GetRectangle().Contains(form->GetMouseLocation())` (edges included).
 pub(crate) fn sc_ch_mouse_inside(form: usize) -> bool {
-    super::world_form::get(ui(form)).is_some_and(|world| world.rectangle().contains(world.mouse_location()))
+    super::world_form::get(core::ptr::with_exposed_provenance_mut(form))
+        .is_some_and(|world| world.rectangle().contains(world.mouse_location()))
 }
 
 /// Play Scenario closes the pause overlay before replacing the world with the picker.
 pub(crate) fn manager_pop() {
-    crate::iced_ui::close_top(direct::manager(manager()));
+    crate::iced_ui::close_top();
 }
 
 pub(crate) fn manager_swap(form: u32) {
-    crate::iced_ui::navigate(direct::manager(manager()), form, true);
+    crate::iced_ui::navigate(form, true);
 }
 
 /// `gUIManager->SetMusicVolume(volume)`.
@@ -103,18 +67,17 @@ pub(crate) fn rc_ui_music_volume(volume: f32) {
 
 /// `gUIManager->GetMainGameForm() != NULL`.
 pub(crate) fn gv_main_form() -> bool {
-    !main_form().is_null()
+    !ui_objects::main_game_form().is_null()
 }
 
 /// `gUIManager->GetMainGameForm()`.
 pub(crate) fn sci_main_form() -> usize {
-    main_form() as usize
+    ui_objects::main_game_form() as usize
 }
 
 /// `gUIManager->GetInScenarioEditor()`.
 pub(crate) fn civf_in_scenario_editor() -> bool {
-    // SAFETY: the registered live manager's record
-    ui_objects::manager().is_some_and(|m| unsafe { (*m).mInScenarioEditor })
+    ui_objects::in_scenario_editor()
 }
 
 /// Hide the formation controls when a new formation is selected.
@@ -227,7 +190,7 @@ pub(crate) fn tp_message_close_campaign(t: EeScreensShimText) {
 }
 
 pub(crate) fn tp_question(form: usize, t: EeScreensShimText) {
-    question(text(t), ui(form), Some(restore_default_yes), None)
+    question(text(t), core::ptr::with_exposed_provenance_mut(form), Some(restore_default_yes), None)
 }
 
 pub(crate) fn tp_message(t: EeScreensShimText, close: bool) {
@@ -267,5 +230,10 @@ pub(crate) fn tp_go_question(yes: u32, t: EeScreensShimText) {
 
 /// The campaign editor's questions on its form.
 pub(crate) fn tp_ce_question(form: usize, index: u32, t: EeScreensShimText) {
-    question(text(t), ui(form), answer(EE_SCREENS_QA_CE_YES, index), answer(EE_SCREENS_QA_CE_NO, index))
+    question(
+        text(t),
+        core::ptr::with_exposed_provenance_mut(form),
+        answer(EE_SCREENS_QA_CE_YES, index),
+        answer(EE_SCREENS_QA_CE_NO, index),
+    )
 }

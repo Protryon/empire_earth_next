@@ -10,6 +10,7 @@
 
 use core::ffi::{c_char, c_void};
 
+use super::world_stack::Handle as Cpp;
 use ee_base::fs::archive_obj::EeFsArchiveObj;
 use ee_base::fs::cppobj::ee_fs_arch_find_file;
 use ee_base::fs::path_obj::{ee_fs_path_find_file, EeFsPath};
@@ -29,7 +30,6 @@ use ee_render::ge::texobj::EeGeTextureManager;
 use ee_render::geval::viewport::GeViewport;
 use ee_sim::units::group_obj::EeUnitsGroup;
 use ee_sim::units::player_civ::{ee_civ_upgrades_clear, EeGameCivFields};
-use ee_ui::direct::{self, Cpp};
 
 use crate::gamecpp::global_objects::{self as gobj, GameOptionsM};
 use crate::gamecpp::globals::get;
@@ -2030,7 +2030,7 @@ pub(crate) fn um_music(_call: *mut c_void) {
 }
 
 /// Install the gameplay form before loading the hotkeys it receives.
-pub(crate) fn um_load_database(manager: usize) {
+pub(crate) fn um_load_database(_manager: usize) {
     use crate::gamecpp::db_text;
     use crate::screens::ui_manager_calls::{database, EE_SCREENS_UMC_FORM_MAIN_GAME};
     database::load(
@@ -2040,10 +2040,7 @@ pub(crate) fn um_load_database(manager: usize) {
             match table {
                 database::Table::Hud => match database::hud_layout(&mut file, EE_SCREENS_UMC_FORM_MAIN_GAME) {
                     Ok(Some(layout)) => {
-                        let hud = super::ui_make::new_hud(layout);
-                        if let Some(manager) = ee_ui::direct::manager(manager as *mut c_void) {
-                            manager.attach_hud(hud as *mut c_void);
-                        }
+                        super::ui_make::new_hud(layout);
                         0
                     }
                     Ok(None) => 0,
@@ -2104,7 +2101,7 @@ pub(crate) fn um_lobby_player_set_name(call: usize, slot: u32, name: u32) {
 
 /// Only the HUD and editor have world records.
 pub(crate) fn uh_in_game_form() -> bool {
-    super::world_form::get(direct::manager_current_form(get!(gUIManager))).is_some()
+    !super::world_stack::current_form_ptr().is_null()
 }
 
 // ---- EEUIMiniMap.cpp's 7 shims
@@ -2280,7 +2277,13 @@ pub(crate) fn uim_chat_show(main: usize, entry: usize) {
     // SAFETY: the posted entry owns both optional, NUL-terminated strings during dispatch.
     let (name, text, color, time) = unsafe {
         let e = &*(entry as *const crate::screens::chat_log_ffi::EeScreensChatEntry);
-        let copy = |s: *const c_char| String::from_utf8_lossy(&direct::c_bytes(s.cast())).into_owned();
+        let copy = |s: *const c_char| {
+            if s.is_null() {
+                String::new()
+            } else {
+                core::ffi::CStr::from_ptr(s).to_string_lossy().into_owned()
+            }
+        };
         (copy(e.name), copy(e.text), e.head.colour, e.head.time)
     };
     crate::iced_ui::hud_model::chat::post(name, text, color, time);

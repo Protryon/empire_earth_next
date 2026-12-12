@@ -71,9 +71,8 @@ pub(crate) use runtime::release_graphics_runtime;
 #[cfg(test)]
 use std::collections::BTreeSet;
 
+use crate::screens::{world_form::Slot, world_stack, world_stack::Handle as Cpp};
 use ee_base::plat_ui::event::{PlatKeyData, PlatMouseData, PlatTextData};
-#[cfg(not(test))]
-use ee_ui::direct::{self, Cpp};
 use iced_core::{Event, Point, Rectangle};
 use mailbox::mailbox;
 
@@ -430,17 +429,10 @@ impl ScreenSet {
     }
 }
 
-#[cfg(not(test))]
-fn ui_manager() -> Cpp {
-    crate::gamecpp::globals::get!(gUIManager)
-}
-
-/// The toolkit's stacked forms' ids, bottom first (the manager's whole stack, shown or not).
+/// All world forms in stack order, including covered ones.
 #[cfg(not(test))]
 fn toolkit_stack() -> Vec<u32> {
-    direct::manager(ui_manager()).map_or_else(Vec::new, |m| {
-        m.stack_snapshot().into_iter().filter(|(form, _)| !form.is_null()).map(|(form, _)| form_id_of(form)).collect()
-    })
+    world_stack::stack_snapshot().into_iter().map(|(form, _)| form_id_of(form)).collect()
 }
 
 #[cfg(test)]
@@ -462,50 +454,41 @@ pub(crate) fn creates_toolkit_control(form: u32, slot: u32) -> bool {
 /// A model-backed screen can be opened before it is on the stack. Only world
 /// forms depend on an allocated manager entry.
 pub(crate) fn form_available(id: u32) -> bool {
-    use ee_ui::direct;
-    nav::model_backed(id).is_some()
-        || (creates_toolkit_form(id) && !direct::form_by_id(direct::manager_of(core::ptr::null_mut()), id).is_null())
+    nav::model_backed(id).is_some() || (creates_toolkit_form(id) && !world_stack::form_by_id(id).is_null())
 }
 
 /// Navigate by screen ID. A swap removes exactly one layer, even when it crosses
 /// between an iced overlay and the running game or editor.
-pub(crate) fn navigate(manager: Option<ee_ui::managerobj::ManagerRef>, id: u32, swap: bool) {
+pub(crate) fn navigate(id: u32, swap: bool) {
     let replace_world = swap && !nav_pop_swapped();
     if creates_toolkit_form(id) {
-        if let Some(manager) = manager {
-            let form = manager.form_by_id(id);
-            if replace_world {
-                manager.swap(form);
-            } else {
-                manager.push(form);
-            }
+        let form = world_stack::form_by_id(id);
+        if replace_world {
+            world_stack::swap(form);
+        } else {
+            world_stack::push(form);
         }
     } else {
         if replace_world {
-            if let Some(manager) = manager {
-                manager.pop();
-            }
+            world_stack::pop();
         }
         nav_push(id);
     }
 }
 
 /// Close the top layer and reactivate the one below.
-pub(crate) fn close_top(manager: Option<ee_ui::managerobj::ManagerRef>) {
+pub(crate) fn close_top() {
     if !nav_pop() {
-        if let Some(manager) = manager {
-            manager.pop();
-        }
+        world_stack::pop();
     }
 }
 
-pub(crate) fn current_form_is(manager: Option<ee_ui::managerobj::ManagerRef>, id: u32) -> bool {
+pub(crate) fn current_form_is(id: u32) -> bool {
     if let Some(top) = nav_top_form() {
         return top == id;
     }
-    // Only the two world forms have handles. All other IDs are resolved by navigation.
     // World-form lookups preserve the legacy equality of two absent handles.
-    creates_toolkit_form(id) && manager.is_none_or(|m| m.current_form_ptr() == m.form_by_id(id))
+    creates_toolkit_form(id) && world_stack::current_form_ptr() == world_stack::form_by_id(id)
 }
 
 /// The screens' push of form `form` (`EE_SCREENS_OP_PUSH`): a model-backed screen goes on the screen stack, over the
@@ -524,7 +507,7 @@ fn push_screen(screen: ScreenId, modal: Option<Box<crate::screens::dialog::model
     // the toolkit's top form loses the input as it did under a pushed form (`UIManager::Push` deactivated it), when
     // it is the top of all
     if mailbox(|m| m.nav.top(&toolkit)).is_none() {
-        toolkit_top_call(ee_ui::formobj::EeUiFormSlot::Deactivate);
+        toolkit_top_call(Slot::Deactivate);
     }
     mailbox(|m| {
         if modal.is_some() {
@@ -826,7 +809,7 @@ fn pop_screen(activate_below: bool) -> bool {
             if activate_below {
                 match mailbox(|m| m.nav.top(&toolkit)) {
                     Some(below) => activate_row_music(below),
-                    None => toolkit_top_call(ee_ui::formobj::EeUiFormSlot::Activate),
+                    None => toolkit_top_call(Slot::Activate),
                 }
             }
             true
@@ -893,19 +876,15 @@ fn play_row_music(screen: ScreenId) {
 /// The virtual member `member` (`EE_SCREENS_SV_*`: the form's kind's override, else `UIForm`'s) on the toolkit's top
 /// form, if any.
 #[cfg(not(test))]
-fn toolkit_top_call(member: ee_ui::formobj::EeUiFormSlot) {
-    let manager = ui_manager();
-    if manager.is_null() {
-        return;
-    }
-    let top = direct::manager_current_form(manager);
+fn toolkit_top_call(member: Slot) {
+    let top = world_stack::current_form_ptr();
     if !top.is_null() {
         crate::screens::list_kinds::form_member(top, member);
     }
 }
 
 #[cfg(test)]
-fn toolkit_top_call(_: ee_ui::formobj::EeUiFormSlot) {}
+fn toolkit_top_call(_: Slot) {}
 
 /// The campaign scenario selection screen's manager (an `EECampaignFormManager*`), made on first use: the screens'
 /// runtime owns it until the UI manager goes ([`drop_form_managers`]; the screen is model-backed, so no form
@@ -1071,29 +1050,18 @@ pub(crate) fn nav_drawn(form: u32) -> bool {
     mailbox(|m| m.nav.drawn(&toolkit).iter().any(|(s, _)| s.toolkit_form() == Some(form)))
 }
 
-/// The manager's `SwapForm(form)` of a toolkit `form`: a model-backed top screen of all (the loading screen when the
-/// game's form comes) is swapped out, popped from the screen stack, and `form` pushed in its place, as the manager
-/// swapped its top form.
-pub(crate) fn swap_toolkit_form(form: ee_ui::direct::Cpp) {
-    let push = nav_pop_swapped();
-    if let Some(m) = ee_ui::direct::manager(ee_ui::direct::manager_of(std::ptr::null_mut())) {
-        if push {
-            m.push(form);
-        } else {
-            m.swap(form);
-        }
+/// A loading overlay gives way to a new world. With no overlay, replace the current world.
+pub(crate) fn swap_toolkit_form(form: Cpp) {
+    if nav_pop_swapped() {
+        world_stack::push(form);
+    } else {
+        world_stack::swap(form);
     }
 }
 
-/// The toolkit's top form loses the manager's mouse pass (`UIManager::UpdateMouse`) while a model-backed screen
-/// covers it, as it did under a toolkit form pushed over it: its hover effects (the HUD's help strip, the world's
-/// pointer) stay as its deactivation left them.
 #[cfg(not(test))]
 fn sync_top_covered() {
-    let covered = nav_top_form().is_some();
-    if let Some(manager) = direct::manager(ui_manager()) {
-        manager.set_top_covered(covered);
-    }
+    world_stack::set_top_covered(nav_top_form().is_some());
 }
 
 #[cfg(test)]
@@ -1151,7 +1119,7 @@ fn hud_mouseover(m: &mailbox::Mailbox, point: Point) -> Option<i64> {
 #[cfg(not(test))]
 /// The top form and its id (0 when there is none).
 fn top_form() -> (Cpp, u32) {
-    let form = direct::manager_current_form(ui_manager());
+    let form = world_stack::current_form_ptr();
     (form, form_id_of(form))
 }
 
@@ -1212,7 +1180,7 @@ fn pump_pass() {
         if let Some(hud) = ids.iter().position(|&id| id == ScreenId::Hud) {
             let covers = stack[hud + 1..]
                 .iter()
-                .filter_map(|&(_, form)| direct::form_rect(form))
+                .filter_map(|&(_, form)| crate::screens::world_form::get(form).map(|f| f.rectangle()))
                 .map(|r| [r.left, r.top, r.right, r.bottom])
                 .collect();
             mailbox(|m| m.hud.covering_rects = covers);
@@ -1261,7 +1229,7 @@ fn pump_pass() {
         m.top_form = top_form;
     });
     if redraw {
-        ee_base::plat_ui::frame::request_redraw();
+        crate::frame::request_redraw();
     }
     let Some(&sender) = stack.last() else { return };
     bridge::dispatch_actions(sender, || crate::gamecpp::with_world_read_lock(iced_stack).last().copied());
@@ -1270,7 +1238,7 @@ fn pump_pass() {
 /// The toolkit id of `form` (0 for none).
 #[cfg(not(test))]
 fn form_id_of(form: Cpp) -> u32 {
-    direct::form(form).map_or(0, |f| f.id())
+    crate::screens::world_form::get(form).map_or(0, |f| f.id())
 }
 
 /// Visible layers, bottom first. Lobby layers replace the underlying world forms.
@@ -1280,10 +1248,10 @@ fn iced_stack() -> Vec<(ScreenId, Cpp)> {
         let (top, _) = top_form();
         return lobby.into_iter().map(|screen| (screen, top)).collect();
     }
-    let Some(manager) = direct::manager(ui_manager()) else {
+    if crate::screens::ui_objects::manager().is_none() {
         return Vec::new();
-    };
-    let stack = manager.stack_snapshot();
+    }
+    let stack = world_stack::stack_snapshot();
     let mut toolkit = Vec::with_capacity(stack.len());
     let mut visible = Vec::new();
     for (index, (form, shown)) in stack.into_iter().enumerate() {
@@ -1741,7 +1709,7 @@ fn click_probe(form: u32, find: impl FnOnce(&[ee_iced::Probed]) -> Option<&ee_ic
     });
     #[cfg(not(test))]
     if ok {
-        ee_base::plat_ui::frame::request_redraw();
+        crate::frame::request_redraw();
     }
     ok
 }

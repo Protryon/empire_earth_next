@@ -489,7 +489,7 @@ fn mute(loading: bool, quiet: bool) -> i64 {
     if quiet || !super::net::present() || !crate::gamecpp::net::global().is_server() || loading != true {
         return 0;
     }
-    let _frame = ee_base::plat_ui::frame::FrameGuard::hold();
+    let _frame = crate::frame::FrameGuard::hold();
     super::msg_direct::ui_swap_to_splash();
     0
 }

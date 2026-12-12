@@ -1,8 +1,4 @@
-//! The UI thread's input and device calls answered in Rust (LLE/UI round 12): `EEUserInterface.cpp`'s one-statement
-//! shims over the mouse buttons the toolkit looked up (`UIManager::GetLMouseButton()`), the keyboard's keys
-//! (`gISKeyboard->GetEntity`), the system keyboard and mouse (`gISKeyboard`, `gISMouse`: ee_base input), the game's
-//! mouse (`gMouse`: its Rust record), the world's lock, the rasterizer and the UI manager. Each is the shim's
-//! statement; the logic over [`Cpp`](crate::screens::game_cpp::Cpp) is unchanged.
+//! Device polling and dispatch for the active world, under the game frame guard.
 
 // (`c_ulong` is `u32` on Windows and `u64` on LP64: the casts between it and the calls' numbers stay)
 #![allow(clippy::unnecessary_cast)]
@@ -120,19 +116,21 @@ pub(crate) fn mf_mouse_position(x: f32, y: f32) {
 
 pub(crate) fn manager_update_ui() {
     use super::ui_helpers::WorldInput::{Keyboard, Mouse};
+    use super::world_stack;
+    use crate::frame::FrameGuard;
     use ee_base::input::ffi::{ee_input_keyboard_should_update, ee_input_mouse_should_update};
-    use ee_base::plat_ui::{frame::FrameGuard, rect::UiPoint};
+    use ee_base::plat_ui::rect::UiPoint;
 
-    if let Some(manager) = super::ui_objects::live_manager() {
+    if super::ui_objects::manager().is_some() {
         let p = msg_direct::mouse_position();
         // A model-owned drag has no captured toolkit control. Keep sampling it even on
         // frames without a device notification so movement and release are delivered.
         if crate::iced_ui::hud_model::world_capture() {
-            manager.request_input_update();
+            world_stack::request_input_update();
         }
         // F9 may synchronously request a frame. Keep it outside the frame lock.
-        let screenshot =
-            !manager.current_form_ptr().is_null() && super::ui_helpers::screenshot_shortcut(&mut super::game_cpp::Ffi);
+        let screenshot = !world_stack::current_form_ptr().is_null()
+            && super::ui_helpers::screenshot_shortcut(&mut super::game_cpp::Ffi);
         // Keyboard callbacks can switch forms or open a dialog. Reacquire the frame
         // and read the active form again before offering the pointer.
         for pass in [Keyboard, Mouse] {
@@ -140,13 +138,13 @@ pub(crate) fn manager_update_ui() {
                 continue;
             }
             let _frame = FrameGuard::hold();
-            let form = manager.current_form_ptr();
+            let form = world_stack::current_form_ptr();
             let Some(world) = super::world_form::get(form) else { continue };
             let changed = match pass {
                 Keyboard => ee_input_keyboard_should_update(system_keyboard()),
                 Mouse => ee_input_mouse_should_update(system_mouse()),
             };
-            if !pass.due(manager.top_covered(), manager.input_requested(), changed) {
+            if !pass.due(world_stack::top_covered(), world_stack::input_requested(), changed) {
                 continue;
             }
             if pass == Mouse {
@@ -159,7 +157,7 @@ pub(crate) fn manager_update_ui() {
                 _ => {}
             }
         }
-        manager.finish_input();
+        world_stack::finish_input();
         {
             let _frame = FrameGuard::hold();
             crate::iced_ui::dispatch_nav_events(super::cpp_events::dispatch_nav_event);
