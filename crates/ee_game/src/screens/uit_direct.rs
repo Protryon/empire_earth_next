@@ -1371,10 +1371,6 @@ pub(crate) fn sf_slot_set(control: usize, slot: u32, value: usize) {
         }
     })
 }
-/// The slots' address.
-pub(crate) fn sf_slots(control: usize) -> usize {
-    with_rec!(control, ShellSlots, SlotsF, |r| r.mSlots.as_mut_ptr() as usize)
-}
 
 // ---- the generic background's tint (its record's `mColor`) (LLE/UI round 4, fork D)
 

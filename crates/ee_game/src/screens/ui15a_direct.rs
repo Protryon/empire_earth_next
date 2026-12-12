@@ -68,7 +68,6 @@ mod sys {
     pub(crate) use ee_sim::units::ucp_people::game::ee_units_ucp_can_convert;
     pub(crate) use ee_sim::units::uu_ffi::ee_units_uu_pick_wall_pieces;
     pub(crate) use ee_sim::units::uu_fill::game::ee_units_lf_can_heal;
-    pub(crate) use ee_ui::lle_hosts::ee_ui_font_table_host;
     pub(crate) use ee_ui::lle_hosts::ee_ui_table_setup_text;
     pub(crate) use ee_ui::lle_manager::ee_ui_manager_load_database;
     pub(crate) use ee_ui::lle_table::ee_ui_table_create_bitmap;
@@ -1460,26 +1459,6 @@ pub(crate) fn sf_normal_bitmap(table: usize, form: usize, left: f32, top: f32, r
     let mgr = direct::manager_of(form as Cpp) as usize;
     let rect = ee_base::math::types::GeRectangle { bottom, left, right, top };
     table_create_bitmap(table, mgr, &rect, false)
-}
-
-pub(crate) fn sf_bold_font(font: usize) -> usize {
-    use ee_render::ge::smallobj::{ee_ge_font_name, ee_ge_font_value, EeGeFont, EeGeFontValue as V};
-    // SAFETY: live `GEFont` (`UReferenceCounter` subclass; `mRust` via `cppobj::counted`)
-    unsafe {
-        let f = cppobj::counted::<EeGeFont>(font);
-        let name = ee_ge_font_name(f);
-        let style = (ee_ge_font_value(f, V::Style) as u32) | (ee_render::gestate::GEFontStyle::kFontStyleBold as u32);
-        let quality = ee_ge_font_value(f, V::Quality) as u32;
-        let size = ee_ge_font_value(f, V::Size) as u32;
-        ee_ui::fonttableobj::ee_ui_font_tables(
-            ee_ui::fonttableobj::EeUiFontsCall::FindOrCreateFont,
-            name as isize,
-            style as isize,
-            quality as isize,
-            size as isize,
-            Some(sys::ee_ui_font_table_host),
-        ) as usize
-    }
 }
 
 pub(crate) fn sf_table_setup_text(table: usize, text: usize) {
@@ -3241,31 +3220,16 @@ pub(crate) fn uim_verify(line: u32) {
 
 /// `((EEUIFMainGame*)main)->DisplayChat(colour, name, text, time, kind)`.
 pub(crate) fn uim_chat_show(main: usize, entry: usize) {
-    if direct::control(main as Cpp, crate::screens::ui_ids::EEMainGameControl::kMainGameChatLine7 as u32).is_null() {
+    if main == 0 || entry == 0 {
         return;
     }
-    // SAFETY: live EeScreensChatEntry and EEUIFMainGame
-    unsafe {
+    // SAFETY: the posted entry owns both optional, NUL-terminated strings during dispatch.
+    let (name, text, color, time) = unsafe {
         let e = &*(entry as *const crate::screens::chat_log_ffi::EeScreensChatEntry);
-        let color = e.head.colour;
-        let mut fc: crate::screens::hud_direct::FormCallHead = core::mem::zeroed();
-        fc.o.mForm = ptr::<c_void>(main as usize);
-        fc.o.mColor = color.as_ptr().cast();
-        fc.o.mFlags = e.head.time as u32;
-        fc.text = EeUWideStringObj { rec: ee_uwstring_new() };
-        fc.name = EeUWideStringObj { rec: ee_uwstring_new() };
-        fc.chat = EeUWideStringObj { rec: ee_uwstring_new() };
-        if !e.name.is_null() {
-            ee_base::ustring::ee_uwstring_assign_text(fc.name.rec, e.name);
-        }
-        if !e.text.is_null() {
-            ee_base::ustring::ee_uwstring_assign_text(fc.chat.rec, e.text);
-        }
-        crate::screens::main_form_ffi::ee_screens_main_form_chat_line(core::ptr::from_mut(&mut fc).cast());
-        ee_uwstring_delete(fc.chat.rec);
-        ee_uwstring_delete(fc.name.rec);
-        ee_uwstring_delete(fc.text.rec);
-    }
+        let copy = |s: *const c_char| String::from_utf8_lossy(&direct::c_bytes(s.cast())).into_owned();
+        (copy(e.name), copy(e.text), e.head.colour, e.head.time)
+    };
+    crate::iced_ui::hud_model::chat::post(name, text, color, time);
 }
 
 /// `((EEUIFMainGame*)main)->ShowInformation(info)`.
