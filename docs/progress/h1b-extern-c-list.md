@@ -21,13 +21,6 @@ regex as `tools/port/unsafe_census.py`, so totals match `extern_c_fn` 1-to-1).
 | `ee_sim/src/ai/lua_host.rs` | `lua_allocate` | C Lua `lua_newstate` custom allocator (`lua_Alloc`) |
 | `ee_sim/src/ai/lua_sort.rs` | `alloc` | C Lua `lua_newstate` allocator in `#[cfg(test)]` (`lua_Alloc`) |
 | `ee_sim/src/ai/units_lua.rs` | `alloc` | C Lua `lua_newstate` allocator in `#[cfg(test)]` (`lua_Alloc`) |
-| `ee_ui/src/direct.rs` | `EETestUILock` | TestPresentation.dll presentation bridge (until bridge / iced Phase 3 retires it) |
-| `ee_ui/src/direct.rs` | `EETestUIFormCount` | TestPresentation.dll presentation bridge (until bridge / iced Phase 3 retires it) |
-| `ee_ui/src/direct.rs` | `EETestUIForm` | TestPresentation.dll presentation bridge (until bridge / iced Phase 3 retires it) |
-| `ee_ui/src/direct.rs` | `EETestUIFormID` | TestPresentation.dll presentation bridge (until bridge / iced Phase 3 retires it) |
-| `ee_ui/src/direct.rs` | `EETestUIFormControlCount` | TestPresentation.dll presentation bridge (until bridge / iced Phase 3 retires it) |
-| `ee_ui/src/direct.rs` | `EETestUIFormControl` | TestPresentation.dll presentation bridge (until bridge / iced Phase 3 retires it) |
-| `ee_ui/src/direct.rs` | `EETestUIControlIs` | TestPresentation.dll presentation bridge (until bridge / iced Phase 3 retires it) |
 
 ## (b) Rust-only seams (burn down)
 
@@ -92,12 +85,7 @@ regex as `tools/port/unsafe_census.py`, so totals match `extern_c_fn` 1-to-1).
 | File | Function | Note |
 | --- | --- | --- |
 | `ee_ui/src/eventobj.rs` | `drop_rust_event` | former C++ UI callback seam (slated for iced Phase 3) |
-| `ee_ui/src/listobj.rs` | `less` | former C++ UI callback seam (slated for iced Phase 3) |
 | `ee_ui/src/lle_cpp.rs` | `assign_text` | former C++ UI callback seam (slated for iced Phase 3) |
-| `ee_ui/src/lle_make.rs` | `wline_clone` | former C++ UI callback seam (slated for iced Phase 3) |
-| `ee_ui/src/lle_make.rs` | `wline_free` | former C++ UI callback seam (slated for iced Phase 3) |
-| `ee_ui/src/lle_make.rs` | `wline_text` | former C++ UI callback seam (slated for iced Phase 3) |
-| `ee_ui/src/lle_make.rs` | `wline_from_text` | former C++ UI callback seam (slated for iced Phase 3) |
 
 #### `ee_won_lobby` (20)
 

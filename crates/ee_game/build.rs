@@ -50,13 +50,6 @@ fn windows_link_setup() {
     }
     if std::env::var_os("CARGO_FEATURE_TEST_PROFILE").is_some() {
         for sym in [
-            "EETestUILock",
-            "EETestUIFormCount",
-            "EETestUIForm",
-            "EETestUIFormID",
-            "EETestUIFormControlCount",
-            "EETestUIFormControl",
-            "EETestUIControlIs",
             "EETestCommsRefresh",
             "gEETestComms",
         ] {

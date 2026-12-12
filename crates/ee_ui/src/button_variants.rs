@@ -120,7 +120,6 @@ pub(crate) fn tri_state_set_check_state(h: &mut impl TriStateHost, state: u32) {
 }
 
 /// The label's top-left beside the box: past the border and the bitmap column.
-
 fn tri_state_label_at(rect: &UiRect, border: u32) -> UiPoint {
     UiPoint { x: (rect.left + border as f32) + SCROLL_BAR_WIDTH, y: rect.top + border as f32 }
 }

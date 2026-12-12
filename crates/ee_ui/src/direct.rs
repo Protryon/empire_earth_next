@@ -512,56 +512,6 @@ pub unsafe fn c_bytes(p: *const c_void) -> Vec<u8> {
     unsafe { core::ffi::CStr::from_ptr(p as *const core::ffi::c_char) }.to_bytes().to_vec()
 }
 
-// ---- TEST ONLY: the harness's presentation bridge (tools/harness/presentation_bridge.c) finds these by name in the
-// map (the manager's and forms' state is Rust's: managerobj.rs, formobj.rs): the UI lock it try-enters, the form
-// stack, and a form's id and controls. The toolkit's unit keeps them linked (`/include:`).
-
-/// The shared frame section that UpdateUI holds. The presentation bridge only try-enters it.
-#[no_mangle]
-pub extern "C" fn EETestUILock(manager: *mut c_void) -> *mut c_void {
-    if self::manager(manager).is_none() {
-        return core::ptr::null_mut();
-    }
-    core::ptr::from_ref(ee_base::plat_ui::frame::section()).cast_mut().cast()
-}
-/// The number of forms on the manager's stack.
-#[no_mangle]
-pub extern "C" fn EETestUIFormCount(manager: *mut c_void) -> u32 {
-    self::manager(manager).map_or(0, |m| m.form_count() as u32)
-}
-/// The stacked form `index`.
-#[no_mangle]
-pub extern "C" fn EETestUIForm(manager: *mut c_void, index: u32) -> *mut c_void {
-    self::manager(manager).map_or(core::ptr::null_mut(), |m| m.stacked_form_ptr(index as usize))
-}
-/// The form's id.
-#[no_mangle]
-pub extern "C" fn EETestUIFormID(form: *mut c_void) -> u32 {
-    self::form(form).map_or(0, |f| f.id())
-}
-/// The form's control count.
-#[no_mangle]
-pub extern "C" fn EETestUIFormControlCount(form: *mut c_void) -> u32 {
-    form_call(form, EeUiFormCall::ControlCount, 0, 0) as u32
-}
-/// The form's control `index`.
-#[no_mangle]
-pub extern "C" fn EETestUIFormControl(form: *mut c_void, index: u32) -> *mut c_void {
-    control(form, index)
-}
-/// Whether the control is exactly the class `name` (`EeUiControlKind::class_name`; the bridge compared vtables
-/// before the control family lost them, LLE/UI round 11).
-///
-/// # Safety
-/// `name` a NUL-terminated string.
-#[no_mangle]
-pub unsafe extern "C" fn EETestUIControlIs(control: *mut c_void, name: *const core::ffi::c_char) -> bool {
-    let f = fields(control);
-    // SAFETY: a live control's record (found by its C++ pointer); the contract's string
-    !f.is_null()
-        && unsafe { core::ffi::CStr::from_ptr(name) }.to_bytes() == unsafe { (*f).mControlKind }.class_name().as_bytes()
-}
-
 #[cfg(test)]
 #[path = "direct_tests.rs"]
 mod tests;

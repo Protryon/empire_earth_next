@@ -16,17 +16,8 @@ use ee_ui::formobj::{
 use ee_ui::lle_control::RustControlHead;
 use ee_ui::managerobj::{ee_ui_manager_free, ee_ui_manager_new, ManagerRef};
 
-/// cbindgen:ignore
-#[allow(improper_ctypes)]
-mod ui_sys {
-
-    // the toolkit's game-side hosts and makers (ee_ui lle_*.rs)
-
-    pub(crate) use ee_ui::lle_form::ee_ui_form_host;
-    pub(crate) use ee_ui::lle_manager::ee_ui_manager_host;
-}
-use ee_ui::lle_control::RustControlHead;
-use ee_ui::managerobj::{ee_ui_manager_free, ee_ui_manager_new, ManagerRef};
+use ee_ui::lle_form::ee_ui_form_host;
+use ee_ui::lle_manager::ee_ui_manager_host;
 
 use crate::screens::hud_fields::EeScreensUpgradeFields;
 use crate::screens::uit_direct::Rec;

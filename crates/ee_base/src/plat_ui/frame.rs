@@ -8,8 +8,7 @@ use std::sync::OnceLock;
 
 use crate::ts::{EeTsSection, PlatHost};
 
-/// The presentation harness also try-enters this section through its existing TS interface.
-pub fn section() -> &'static EeTsSection {
+fn section() -> &'static EeTsSection {
     // The frame boundary lives for the process, independent of the UI manager and its forms.
     static COPY: OnceLock<EeTsSection> = OnceLock::new();
     COPY.get_or_init(|| EeTsSection::new(&PlatHost))

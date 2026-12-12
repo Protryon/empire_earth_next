@@ -658,10 +658,6 @@ impl EeUiManager {
         core::ptr::with_exposed_provenance_mut(self.top() as usize)
     }
 
-    pub(crate) fn stacked_form_ptr(&self, index: usize) -> crate::direct::Cpp {
-        core::ptr::with_exposed_provenance_mut(self.with(|s| at(&s.stack, index)) as usize)
-    }
-
     /// Read the stack bottom first, including hidden forms so navigation keeps its indices.
     pub fn stack_snapshot(&self) -> Vec<(crate::direct::Cpp, bool)> {
         self.with(|s| {
@@ -670,10 +666,6 @@ impl EeUiManager {
                 .map(|&form| (core::ptr::with_exposed_provenance_mut(form as usize), s.visible.contains(&form)))
                 .collect()
         })
-    }
-
-    pub(crate) fn form_count(&self) -> usize {
-        self.with(|s| s.stack.len())
     }
 
     /// One inward call ([`EeUiManagerCall`]).
