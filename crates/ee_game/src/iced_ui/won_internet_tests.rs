@@ -1972,3 +1972,48 @@ fn splitter_buttons_expand_and_restore_the_active_browser_panes() {
         assert_eq!(s.chat_input(), "unfinished");
     }
 }
+
+#[test]
+fn lobby_modals_capture_background_clicks_and_cancel_on_escape() {
+    theme::load_test_fonts();
+    let mut s = WonRootScreen::new(Assets::synthetic(), sample_lobby_snapshot(true));
+    assert_eq!(click_key(&s, SIZE_800, "won_lobby_logout"), [Message::Logout]);
+    s.update(Message::SelectPlayer(1));
+    for open in
+        [Message::ChangeRoom, Message::OpenCreateRoomModal, Message::OpenAdminActionModal, Message::OpenBadUserList]
+    {
+        s.update(open);
+        assert_ne!(s.lobby_modal(), &LobbyModal::None);
+        assert!(click_key(&s, SIZE_800, "won_lobby_logout").is_empty());
+        assert!(click_key(&s, SIZE_800, "won_nav_options").is_empty());
+        let mut ui = simulator_at(&s, SIZE_800);
+        ui.tap_key(iced_core::keyboard::key::Named::Escape);
+        assert_eq!(ui.into_messages().collect::<Vec<_>>(), [Message::CancelLobbyModal]);
+        s.update(Message::CancelLobbyModal);
+        assert_eq!(s.lobby_modal(), &LobbyModal::None);
+    }
+    assert_eq!(click_key(&s, SIZE_800, "won_nav_options"), [Message::OpenOptions]);
+}
+
+#[test]
+fn create_room_drops_drafts_when_disabled_cancelled_or_signed_out() {
+    let mut snapshot = sample_lobby_snapshot(false);
+    let mut s = WonRootScreen::new(Assets::synthetic(), snapshot.clone());
+    s.update(Message::OpenCreateRoomModal);
+    s.update(Message::CreateRoomPasswordChanged("ignored".into()));
+    assert!(s.create_room_form().password.is_empty());
+    s.update(Message::CreateRoomNameChanged("draft".into()));
+    s.update(Message::ToggleCreateRoomPassword);
+    s.update(Message::CreateRoomPasswordChanged("temporary".into()));
+    s.update(Message::CancelLobbyModal);
+    assert!(s.create_room_form().password.is_empty());
+    assert!(s.update(Message::ConfirmCreateRoom).is_empty());
+    s.update(Message::OpenCreateRoomModal);
+    s.update(Message::CreateRoomNameChanged("draft".into()));
+    s.update(Message::TogglePane(LobbyPane::Chat));
+    snapshot.is_logged_in = false;
+    s.refresh_snapshot(snapshot);
+    assert_eq!(s.maximized, None);
+    assert_eq!(s.lobby_modal(), &LobbyModal::None);
+    assert!(s.create_room_form().name.is_empty());
+}

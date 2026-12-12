@@ -11,6 +11,7 @@
 //!
 //! Pure-Rust, 0-`unsafe` state machine over [`WonInternetHost`], wired in `iced_ui/mod.rs`.
 
+mod backdrop;
 mod credits;
 pub mod friends;
 pub mod options;
@@ -1466,6 +1467,8 @@ impl WonRootScreen {
     /// Replaces the snapshot on (re)open.
     pub fn set_snapshot(&mut self, snapshot: WonInternetSnapshot) {
         self.credits_started = std::time::Instant::now();
+        self.maximized = None;
+        self.create_room_form = CreateRoomForm::default();
         self.friends = friends::Panel::default();
         self.user_menu = None;
         self.help_input.clear();
@@ -1498,6 +1501,9 @@ impl WonRootScreen {
         }
         if !snapshot.is_logged_in || !self.snapshot.is_logged_in || self.snapshot.username != snapshot.username {
             self.reader = documents::Reader::for_session(&snapshot);
+            self.maximized = None;
+            self.lobby_modal = LobbyModal::None;
+            self.create_room_form = CreateRoomForm::default();
             self.friends = friends::Panel::default();
             self.user_menu = None;
             self.options = options::Form::for_session(&snapshot);
@@ -1897,11 +1903,17 @@ impl WonRootScreen {
                 Vec::new()
             }
             Message::CreateRoomPasswordChanged(v) => {
+                if self.lobby_modal != LobbyModal::CreateRoom || !self.create_room_form.password_protected {
+                    return Vec::new();
+                }
                 self.create_room_form.password = v.chars().take(24).collect();
                 self.create_room_form.error = None;
                 Vec::new()
             }
             Message::ConfirmCreateRoom => {
+                if self.lobby_modal != LobbyModal::CreateRoom {
+                    return Vec::new();
+                }
                 match check_name_and_password(
                     &self.create_room_form.name,
                     self.create_room_form.password_protected,
@@ -1913,6 +1925,7 @@ impl WonRootScreen {
                             self.create_room_form.password_protected.then(|| self.create_room_form.password.clone());
                         // Wait for the server's group list before displaying or selecting a new room.
                         self.lobby_modal = LobbyModal::None;
+                        self.create_room_form = CreateRoomForm::default();
                         vec![WonInternetAction::CreateRoom { name, password }]
                     }
                     Err(err) => {
@@ -1922,6 +1935,7 @@ impl WonRootScreen {
                 }
             }
             Message::CancelLobbyModal => {
+                self.create_room_form = CreateRoomForm::default();
                 if self.lobby_modal == LobbyModal::ChooseRoom {
                     self.snapshot.selected_room = self.snapshot.current_room_index();
                 }
@@ -3245,6 +3259,9 @@ impl<'a> WonInternetLobbyView<'a> {
         sx: f32,
         sy: f32,
     ) {
+        if self.screen.lobby_modal != LobbyModal::None {
+            layers.push(Element::new(backdrop::Backdrop));
+        }
         match &self.screen.lobby_modal {
             LobbyModal::None => {}
             LobbyModal::ChooseRoom => self.push_room_picker(layers, size, sx, sy),
@@ -4172,7 +4189,6 @@ impl<'a> WonInternetLobbyView<'a> {
         let t = &s.snapshot.texts;
         let font_norm = theme::sans(iced_core::font::Weight::Normal);
 
-        layers.push(modal_backdrop());
         layers.push(place_design(modal_rect, size, NineSlicePanel::new(won.dialog_back.clone(), sx, sy)));
 
         let close_x: Element<'a, Message, R> =
@@ -4206,8 +4222,8 @@ impl<'a> WonInternetLobbyView<'a> {
 
         let pw_in = text_input("", &f.password)
             .secure(true)
-            .on_input(Message::CreateRoomPasswordChanged)
-            .on_submit(Message::ConfirmCreateRoom)
+            .on_input_maybe(f.password_protected.then_some(Message::CreateRoomPasswordChanged))
+            .on_submit_maybe(f.password_protected.then_some(Message::ConfirmCreateRoom))
             .size((12.0 * sy).max(9.0))
             .font(font_norm)
             .padding([4.0 * sy, 6.0 * sx])
@@ -4283,7 +4299,6 @@ impl<'a> WonInternetLobbyView<'a> {
         let t = &s.snapshot.texts;
         let font_norm = theme::sans(iced_core::font::Weight::Normal);
 
-        layers.push(modal_backdrop());
         layers.push(place_design(modal_rect, size, NineSlicePanel::new(won.dialog_back.clone(), sx, sy)));
 
         let close_x: Element<'a, Message, R> =
@@ -4393,7 +4408,6 @@ impl<'a> WonInternetLobbyView<'a> {
         let won = &s.assets.won;
         let modal_rect = won.layout.internet.lobby_modal;
 
-        layers.push(modal_backdrop());
         layers.push(place_design(modal_rect, size, NineSlicePanel::new(won.dialog_back.clone(), sx, sy)));
 
         let close_x: Element<'a, Message, R> =
@@ -4472,14 +4486,6 @@ impl<'a> WonInternetLobbyView<'a> {
 
         layers.push(place_design(modal_rect, size, body));
     }
-}
-
-fn modal_backdrop<'a, R: UiRenderer + 'static>() -> Element<'a, Message, R> {
-    container(Space::new().width(Length::Fill).height(Length::Fill))
-        .width(Length::Fill)
-        .height(Length::Fill)
-        .style(|_| container::Style { background: Some(MODAL_BACKDROP.into()), ..Default::default() })
-        .into()
 }
 
 fn row_button_style(selected: bool, alt: bool) -> impl Fn(&iced_core::Theme, button::Status) -> button::Style {
