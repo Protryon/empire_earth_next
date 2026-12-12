@@ -61,11 +61,13 @@ pub enum EeWonLogicOp {
     /// `((UDPManager*)a)->SetDefaultCompletion(new LogicCompletion<PingLogic>(&PingLogic::HandleUDPRecv, obj))`.
     SetDefaultRecv,
     /// `static_cast<PingGameEvent*>(a)->mGame.get()`.
+    #[cfg(test)]
     EventGame,
     /// `static_cast<PingGameEvent*>(a)->mFlag`.
+    #[cfg(test)]
     EventFlag,
     /// `static_cast<UDPManagerRecvOp*>(a)->GetMsg()`: its data (NULL for none), its length in `*(size_t*)b`.
-    RecvMsg,
+    RecvMsg = 24,
     /// `GetMyLobbyGame()`.
     MyGame,
     /// `((LobbyGame*)a)->GetIsHost()`.
@@ -467,9 +469,10 @@ pub enum EeWonLogicCall {
     /// `InitComponent`.
     PingInit = 1,
     /// `HandleComponentEvent(a)` of type `b`.
+    #[cfg(test)]
     PingEvent,
     /// `HandleUDPRecv(a)`.
-    PingRecv,
+    PingRecv = 3,
     /// `PingGameDone(a)`.
     PingDone,
     /// `GetNumPingsToDo()`.
@@ -509,9 +512,10 @@ pub enum EeWonLogicCall {
     /// Back, show the Internet screen or choose the network adapter.
     InitControl,
     /// `HandleComponentEvent` of type `a`.
+    #[cfg(test)]
     InitEvent,
     /// the completions (`a` the op).
-    InitDns,
+    InitDns = 46,
     InitDocument,
     InitPromotionImage,
     InitDirectory,
@@ -552,6 +556,7 @@ pub(crate) const LOBBY_EVENT_CREATE_ACCOUNT: isize = 100010;
 pub(crate) const LOBBY_EVENT_LOST_PASSWORD: isize = 100018;
 pub(crate) const LOBBY_EVENT_LOST_USER_NAME: isize = 100019;
 pub(crate) const LOBBY_EVENT_LOGIN: isize = 100035;
+#[cfg(test)]
 const LOBBY_EVENT_PING_GAME: isize = 100037;
 const LOBBY_EVENT_QUERY_ACCOUNT: isize = 100040;
 pub(crate) const LOBBY_EVENT_UPDATE_ACCOUNT: isize = 100060;
@@ -772,6 +777,7 @@ impl EeWonLogic {
         }
     }
 
+    #[cfg(test)]
     fn ping_event(&self, event: isize, kind: isize) {
         if kind == LOBBY_EVENT_PING_GAME {
             let game = self.op1(Op::EventGame, event);
@@ -1541,6 +1547,30 @@ impl EeWonLogic {
         }
     }
 
+    pub(crate) fn init_warning(&self) -> Option<crate::lanview::InitWarning> {
+        use crate::lanview::InitWarning;
+        let current = flow::init_errors(self.errors.get(), self.ignored.get());
+        if !current.allow_ignore {
+            return None;
+        }
+        match current.errors {
+            1 => Some(InitWarning::NoConnection),
+            4 => Some(InitWarning::MissingAccountServer),
+            5 => Some(InitWarning::Both),
+            _ => None,
+        }
+    }
+
+    pub(crate) fn ignore_warning(&self, warning: crate::lanview::InitWarning) -> bool {
+        if self.init_warning() != Some(warning) {
+            return false;
+        }
+        self.ignored.set(self.ignored.get() | self.errors.get());
+        self.start(true);
+        true
+    }
+
+    #[cfg(test)]
     fn init_event(&self, kind: isize) {
         match flow::init_event(kind as i32) {
             2 => self.ignored.set(self.ignored.get() | self.errors.get()),
@@ -1554,6 +1584,7 @@ impl EeWonLogic {
         type C = EeWonLogicCall;
         match call {
             C::PingInit => self.ping_init(),
+            #[cfg(test)]
             C::PingEvent => self.ping_event(a, b),
             C::PingRecv => self.ping_recv(a),
             C::PingDone => self.ping_done(a),
@@ -1584,6 +1615,7 @@ impl EeWonLogic {
             }
             C::InitKillFirewall => self.kill_firewall_test(),
             C::InitControl => self.init_control(a),
+            #[cfg(test)]
             C::InitEvent => self.init_event(a),
             C::InitDns => self.dns_done(a),
             C::InitDocument => self.document_done(a),

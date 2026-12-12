@@ -291,6 +291,7 @@ pub(crate) fn document_bytes(length: usize) -> usize {
 }
 
 /// `HandleComponentEvent`: 100045 retries, 100025 ignores the current errors and retries; 0 for anything else.
+#[cfg(test)]
 pub(crate) fn init_event(kind: i32) -> i32 {
     match kind {
         100045 => 1,

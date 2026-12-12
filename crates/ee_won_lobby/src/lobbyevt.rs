@@ -150,7 +150,9 @@ pub enum EeWonLobbyEvtField {
     Location = 12,
     #[cfg(test)]
     Action = 13,
+    #[cfg(test)]
     Game = 14,
+    #[cfg(test)]
     Flag = 15,
     #[cfg(test)]
     Op = 16,

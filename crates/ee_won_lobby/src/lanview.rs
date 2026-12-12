@@ -413,6 +413,30 @@ pub fn internet_init_failed() -> bool {
         .is_some_and(|errors| errors != 0)
 }
 
+/// Startup warnings that support the original Ignore action. A mixed failure
+/// that also affects required services can only be retried.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum InitWarning {
+    NoConnection,
+    MissingAccountServer,
+    Both,
+}
+
+fn login_init() -> Option<crate::logics::LogicRef> {
+    if !on_login_screen() || crate::gameprv::init_failed() {
+        return None;
+    }
+    crate::logicshell::made_logic(crate::lobbyprv::logic(crate::lobbyprv::Logic::Init)?)
+}
+
+pub fn internet_init_warning() -> Option<InitWarning> {
+    login_init()?.init_warning()
+}
+
+pub fn internet_ignore_warning(warning: InitWarning) -> bool {
+    login_init().is_some_and(|logic| logic.ignore_warning(warning))
+}
+
 /// Retries WON online initialization (`InitLogic::Start(true)`, same as `InitFailedCtrl.RetryButton`).
 pub fn internet_retry_init() -> bool {
     if !is_open() {

@@ -1,6 +1,29 @@
 use super::*;
 use std::collections::BTreeMap;
 
+#[test]
+fn only_current_optional_init_warnings_can_be_ignored() {
+    use crate::lanview::InitWarning;
+    let init = LogicRef::new(EeWonLogicKind::Init, std::ptr::null_mut(), None);
+    for error in [0, 2, 8, 0x10, 0x20, 5 | 8] {
+        init.errors.set(error);
+        assert_eq!(init.init_warning(), None);
+        assert!(!init.ignore_warning(InitWarning::NoConnection));
+        assert_eq!(init.errors.get(), error);
+    }
+    init.errors.set(5);
+    assert_eq!(init.init_warning(), Some(InitWarning::Both));
+    init.errors.set(1);
+    assert!(!init.ignore_warning(InitWarning::MissingAccountServer));
+    assert!(init.ignore_warning(InitWarning::NoConnection));
+    assert_eq!(init.ignored.get(), 1);
+    assert_eq!(init.init_warning(), None);
+    init.errors.set(4);
+    assert!(init.ignore_warning(InitWarning::MissingAccountServer));
+    assert_eq!(init.ignored.get(), 5);
+    assert!(!init.ignore_warning(InitWarning::MissingAccountServer));
+}
+
 // ---- the ping op's reply rules, without a host (the elapsed time answers 0)
 
 fn ping_op(id: u16, flags: u8) -> *mut EeWonPingOp {

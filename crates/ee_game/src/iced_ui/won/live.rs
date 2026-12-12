@@ -127,8 +127,18 @@ impl won_internet::WonInternetHost for LiveWonInternetHost {
     fn texts(&mut self) -> won_internet::Texts {
         let mut texts =
             won_internet::Texts::read(|r, n| ee_won_lobby::lobbystrings::strings().get(r, n).map(str::to_owned));
+        if ee_won_lobby::lanview::internet_init_failed() {
+            let detail = ee_won_lobby::gameprv::init_detail();
+            if !detail.is_empty() {
+                texts.init_failed_desc = detail;
+            }
+        }
         texts.server_labels.restore_presets(ee_won_lobby::server_filter::presets());
         texts
+    }
+
+    fn init_warning(&mut self) -> Option<ee_won_lobby::lanview::InitWarning> {
+        ee_won_lobby::lanview::internet_init_warning()
     }
 
     fn connection_status(&mut self) -> won_internet::ConnectionStatus {
@@ -437,6 +447,9 @@ pub(in super::super) fn read_won_internet_snapshot() -> won_internet::Snapshot {
 pub(in super::super) fn dispatch_won_internet_action(action: won_internet::Action) {
     match action {
         won_internet::Action::BackToMainMenu => ee_won_lobby::lanview::exit_lobby(),
+        won_internet::Action::IgnoreInit(warning) => {
+            ee_won_lobby::lanview::internet_ignore_warning(warning);
+        }
         won_internet::Action::RetryInit => {
             ee_won_lobby::lanview::internet_retry_init();
         }

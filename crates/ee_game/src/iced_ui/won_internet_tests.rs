@@ -262,6 +262,7 @@ fn sample_login_snapshot() -> WonInternetSnapshot {
         sub_view: WonSubView::Login,
         host_sub_view: None,
         routing_prompt: None,
+        init_warning: None,
         connection_status: ConnectionStatus::Connected,
         motd: "Welcome to Empire Earth Online (WON.net)!".into(),
         server_news: "Season 4 Ladder is live. Report bugs on the community tracker.".into(),
@@ -1980,6 +1981,28 @@ fn user_context_menu_clicks_route_to_the_right_account_in_both_layouts() {
             &LobbyModal::AdminAction { target: users::Target { id: 2, user_id: 70002, name: "Hannibal".into() } }
         );
         assert_eq!(s.admin_form.kind, AdminActionKind::Kick);
+    }
+}
+
+#[test]
+fn optional_init_warning_offers_ignore_and_rejects_stale_clicks() {
+    use ee_won_lobby::lanview::InitWarning;
+    theme::load_test_fonts();
+    let warning = InitWarning::MissingAccountServer;
+    for size in [SIZE_800, SIZE_1024] {
+        let mut login = sample_login_snapshot();
+        login.connection_status = ConnectionStatus::Disconnected;
+        let mut screen = WonRootScreen::new(Assets::synthetic(), login.clone());
+        assert!(screen.update(Message::IgnoreInit(warning)).is_empty());
+        login.init_warning = Some(warning);
+        screen.refresh_snapshot(login);
+        assert_eq!(screen.snapshot.texts.ignore_warning, "Ignore");
+        assert_eq!(click_key(&screen, size, "won_login_retry"), [Message::RetryInit]);
+        assert_eq!(click_key(&screen, size, "won_login_ignore"), [Message::IgnoreInit(warning)]);
+        assert!(screen.update(Message::IgnoreInit(InitWarning::NoConnection)).is_empty());
+        assert_eq!(screen.update(Message::IgnoreInit(warning)), [Action::IgnoreInit(warning)]);
+        assert_eq!(screen.snapshot.connection_status, ConnectionStatus::Connecting);
+        assert!(screen.update(Message::IgnoreInit(warning)).is_empty());
     }
 }
 

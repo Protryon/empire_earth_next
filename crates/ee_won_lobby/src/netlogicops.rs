@@ -74,7 +74,9 @@ pub(crate) fn game_model_op(op: Op, a: isize, b: isize) -> Option<isize> {
             0
         }
         // the ping event's game and flag, the connection speed (PingLogicHost's cases until R6 WON round 55)
+        #[cfg(test)]
         Op::EventGame => crate::lobbyevt::shell_get(a, crate::lobbyevt::EeWonLobbyEvtField::Game),
+        #[cfg(test)]
         Op::EventFlag => crate::lobbyevt::shell_get(a, crate::lobbyevt::EeWonLobbyEvtField::Flag),
         Op::ConnectionSpeed => crate::persistobj::game_connection_speed(),
         // `GM(a)->IsPinging()`, `IsQueryingDetails()` (PingLogicHost's cases until R6 WON round 55)

@@ -103,6 +103,7 @@ pub struct Texts {
     pub init_failed_desc: String,
     pub init_failed_status: String,
     pub retry: String,
+    pub ignore_warning: String,
     /// `GettingStartedCtrl.DescText`, `.LostPassword`, `.LostUsername`, `LobbyGlobal.Help`
     pub getting_started_desc: String,
     pub lost_password: String,
@@ -261,6 +262,7 @@ impl Texts {
             init_failed_desc: get("LobbyContainer", "DNSLookupFailed"),
             init_failed_status: get("LobbyContainer", "InitFailed"),
             retry: get("InitFailedCtrl", "Retry"),
+            ignore_warning: get("InitFailedCtrl", "Ignore"),
             getting_started_desc: get("GettingStartedCtrl", "DescText"),
             lost_password: get("GettingStartedCtrl", "LostPassword"),
             password_help: get("LostPasswordCtrl", "DescText"),
@@ -922,6 +924,9 @@ pub trait WonInternetHost {
     /// The lobby's texts (UI thread).
     fn texts(&mut self) -> Texts;
     fn connection_status(&mut self) -> ConnectionStatus;
+    fn init_warning(&mut self) -> Option<ee_won_lobby::lanview::InitWarning> {
+        None
+    }
     fn motd(&mut self) -> String;
     fn server_news(&mut self) -> String;
     fn login_help(&mut self) -> Arc<str> {
@@ -984,6 +989,7 @@ pub struct WonInternetSnapshot {
     pub host_sub_view: Option<WonSubView>,
     pub routing_prompt: Option<(u64, ee_won_lobby::lanview::InternetPrompt)>,
     pub connection_status: ConnectionStatus,
+    pub init_warning: Option<ee_won_lobby::lanview::InitWarning>,
     pub motd: String,
     pub server_news: String,
     pub login_help: Arc<str>,
@@ -1026,6 +1032,7 @@ impl Default for WonInternetSnapshot {
             host_sub_view: None,
             routing_prompt: None,
             connection_status: ConnectionStatus::Disconnected,
+            init_warning: None,
             motd: String::new(),
             server_news: String::new(),
             login_help: Default::default(),
@@ -1077,6 +1084,7 @@ impl WonInternetSnapshot {
             host_sub_view,
             routing_prompt: host.routing_prompt(),
             connection_status: host.connection_status(),
+            init_warning: host.init_warning(),
             motd: host.motd(),
             server_news: host.server_news(),
             login_help: host.login_help(),
@@ -1174,6 +1182,7 @@ pub enum Message {
     SubmitLogin,
     OpenCreateAccount,
     RetryInit,
+    IgnoreInit(ee_won_lobby::lanview::InitWarning),
     // Create Account & TOU
     CreateUsernameChanged(String),
     CreatePasswordChanged(String),
@@ -1252,6 +1261,7 @@ pub enum WonInternetAction {
     OpenCredits,
     BackToMainMenu,
     RetryInit,
+    IgnoreInit(ee_won_lobby::lanview::InitWarning),
     Login { username: String, password: String, remember_password: bool },
     CreateAccount { username: String, password: String, email: String, month: u8, day: u8, year: u16, newsletter: bool },
     AcceptTou,
@@ -1839,7 +1849,19 @@ impl WonRootScreen {
                 self.snapshot.sub_view = WonSubView::CreateAccount;
                 vec![WonInternetAction::OpenCreateAccount]
             }
+            Message::IgnoreInit(warning) => {
+                if self.snapshot.sub_view != WonSubView::Login
+                    || self.snapshot.connection_status != ConnectionStatus::Disconnected
+                    || self.snapshot.init_warning != Some(warning)
+                {
+                    return Vec::new();
+                }
+                self.snapshot.init_warning = None;
+                self.snapshot.connection_status = ConnectionStatus::Connecting;
+                vec![WonInternetAction::IgnoreInit(warning)]
+            }
             Message::RetryInit => {
+                self.snapshot.init_warning = None;
                 self.snapshot.connection_status = ConnectionStatus::Connecting;
                 vec![WonInternetAction::RetryInit]
             }
@@ -2626,11 +2648,24 @@ impl<'a> WonLoginView<'a> {
                 .translucent(true)
                 .on_press(Message::RetryInit)
                 .into();
-            layers.push(place_design(
-                ly.init_retry_btn,
-                size,
-                maybe_probe("won_login_retry", t.retry.clone(), retry_btn),
-            ));
+            let [left, top, right, bottom] = ly.init_retry_btn;
+            let mut retry = ly.init_retry_btn;
+            if let Some(warning) = s.snapshot.init_warning {
+                // Keep the original centered Retry for mandatory failures.
+                let offset = (right - left + 10.0) / 2.0;
+                retry = [left - offset, top, right - offset, bottom];
+                let ignore = self
+                    .screen
+                    .option_button(&t.ignore_warning, sx, sy)
+                    .translucent(true)
+                    .on_press(Message::IgnoreInit(warning));
+                layers.push(place_design(
+                    [left + offset, top, right + offset, bottom],
+                    size,
+                    maybe_probe("won_login_ignore", t.ignore_warning.clone(), ignore.into()),
+                ));
+            }
+            layers.push(place_design(retry, size, maybe_probe("won_login_retry", t.retry.clone(), retry_btn)));
         } else {
             let user_input = text_input("", &s.login_form.username)
                 .on_input(Message::LoginUsernameChanged)
