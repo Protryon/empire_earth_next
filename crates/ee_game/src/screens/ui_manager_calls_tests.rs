@@ -141,7 +141,14 @@ fn obsolete_won_forms_are_skipped_but_the_lobby_return_form_is_live() {
     let mut f = Fake::default();
     f.answer("um_form_data_id", &[30]).answer("um_base_create_form", &[42]);
     assert_eq!(create_form(&mut f, 1, 2), 42);
-    assert!(crate::iced_ui::creates_toolkit_control(30, 29));
+    let db = crate::iced_ui::ui_db::UiDb::repo();
+    let slots: Vec<_> = db
+        .controls_of(30)
+        .filter(|c| crate::iced_ui::creates_toolkit_control(30, c.form_index))
+        .map(|c| c.form_index)
+        .collect();
+    assert_eq!(slots, [29]);
+    assert_eq!(db.control("mps_message_of_the_day_text_label").unwrap().form_index, 29);
 }
 
 #[test]

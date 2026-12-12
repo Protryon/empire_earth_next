@@ -1216,11 +1216,6 @@ fn host(op: Op, a: isize, b: isize, c: isize) -> Option<isize> {
                 direct::form_call(game_form() as direct::Cpp, ee_ui::formobj::EeUiFormCall::SetEvent, 0, a);
                 0
             }
-            Op::FormHide => {
-                let control = direct::control(w(a), b as u32);
-                direct::control_call(control, ee_ui::controlobj::EeUiControlCall::SetDisplayMode, 0, 0);
-                0
-            }
             // the communications and the user interface (their pointers)
             Op::CommExists => have!(gCommunications) as isize,
             Op::CommClear => {

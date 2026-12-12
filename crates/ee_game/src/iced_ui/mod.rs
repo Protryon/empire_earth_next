@@ -482,8 +482,12 @@ pub(crate) fn creates_toolkit_form(id: u32) -> bool {
     !matches!(id, 2 | 10 | 14 | 21 | 31 | 32 | 36..=39) && nav::model_backed(id).is_none()
 }
 
-/// Keep the world input form while omitting HUD controls already owned by its model.
+/// Keep the world input form and the lobby's return form. The lobby itself is
+/// model-backed. Only its message of the day still has a legacy label.
 pub(crate) fn creates_toolkit_control(form: u32, slot: u32) -> bool {
+    if form == FORM_LAN_LOBBY {
+        return slot == crate::screens::ui_calls::MULTIPLAYER_MESSAGE_OF_THE_DAY;
+    }
     creates_toolkit_form(form)
         && !(form == hud::FORM_MAIN_GAME && (hud_model::fixed_label(slot) || hud::fits_text(slot)))
 }
