@@ -2524,6 +2524,8 @@ impl<'a> WonLoginView<'a> {
         sy: f32,
         probed: bool,
     ) {
+        // The open list owns the input region, including the controls it covers.
+        let probed = probed && self.screen.login_names_open.is_none();
         let maybe_probe =
             |key: &'static str, label: String, inner: Element<'a, Message, R>| -> Element<'a, Message, R> {
                 if probed {
@@ -2872,11 +2874,12 @@ impl<'a> WonLoginView<'a> {
             .translucent(true)
             .disabled(!kind.valid(&s.help_input) || s.snapshot.connection_status == ConnectionStatus::Disconnected)
             .on_press(Message::SubmitHelp(kind));
-        layers.push(place_design(
-            [567., 445., 822., 475.],
-            size,
-            ProbeWrap::new("won_account_help_submit", submit.clone(), button),
-        ));
+        let submit: Element<'a, Message, R> = if s.login_names_open.is_none() {
+            ProbeWrap::new("won_account_help_submit", submit.clone(), button).into()
+        } else {
+            button.into()
+        };
+        layers.push(place_design([567., 445., 822., 475.], size, submit));
         self.push_login_status_bar(layers, size, sx, sy, true);
     }
 
