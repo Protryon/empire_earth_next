@@ -60,3 +60,12 @@ pub fn ee_screens_semp_kind(form: *mut c_void, id: u32) {
     }
     kind_check(&mut Host, form as usize, id);
 }
+
+/// Resolve the tab through its owning form. No control or registry guard survives the snapshot.
+pub(crate) fn elevation_input() -> Option<crate::screens::editor_map::MapElevation> {
+    let group = crate::screens::editor_form_ffi::editor_handle(crate::screens::editor_form::EE_SCREENS_SEFM_GROUP);
+    let tab = crate::screens::editor_groups_ffi::map_tab(group)?;
+    tab.elevation_input(&mut Host, |row| {
+        crate::screens::editor_direct::combo_line(tab.elevation_file as _, row as isize)
+    })
+}

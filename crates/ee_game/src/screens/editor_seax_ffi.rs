@@ -163,6 +163,10 @@ unsafe fn record(op: u32, p: usize, i0: impl FnOnce() -> i32) -> Option<isize> {
 pub(crate) struct Seax;
 
 impl SeaxHost for Seax {
+    fn set_file(&mut self, spec: usize, file: &[u8]) {
+        crate::screens::fs_direct::spec_set_file(spec, crate::screens::game_cpp::EeScreensShimText::of(file));
+    }
+
     fn x(&mut self, op: u32, a: &mut SeaxArgs) -> isize {
         // SAFETY: the statement's operands
         if let Some(r) = unsafe { record(op, a.p, || a.i[0]) } {

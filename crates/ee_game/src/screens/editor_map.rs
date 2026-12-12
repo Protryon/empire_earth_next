@@ -304,6 +304,16 @@ fn label_rect<H: SeplHost + ?Sized>(h: &mut H, control: usize, radio: bool) -> [
     call(h, EE_SCREENS_SEMP_OP_LABEL_RECT, [control, 0, 0], [radio as i32, 0, 0, 0], [0.0; 4]).2
 }
 
+/// One blank-map elevation import. The base name is in the game's encoding, without an extension.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct MapElevation {
+    pub file: Vec<u8>,
+    pub water_cutoff: i32,
+    pub water_depth: i32,
+    pub land_height: i32,
+    pub land_cutoff: i32,
+}
+
 /// The map tab (`EEUIFSEMap`): its controls and the editor's terrains (their ids, the default terrain box's lines).
 #[derive(Default, Clone)]
 pub struct MapTab {
@@ -537,6 +547,31 @@ impl MapTab {
         }
     }
 
+    /// Read the file choice and its four fields once at the map action boundary.
+    /// Row zero is `<NONE>`. A freshly populated file combo can also have no current row.
+    pub(crate) fn elevation_input<H: SeplHost + ?Sized>(
+        &self,
+        h: &mut H,
+        line: impl FnOnce(usize) -> Vec<u8>,
+    ) -> Option<MapElevation> {
+        let row = op(h, EE_SCREENS_SEPL_OP_COMBO_SELECTION, self.elevation_file, 0, 0);
+        if row <= 0 {
+            return None;
+        }
+        let file = line(row as usize);
+        if file.is_empty() {
+            return None;
+        }
+        let mut number = |control| op(h, EE_SCREENS_SEPL_OP_EDIT_ATOI, control, 0, 0);
+        Some(MapElevation {
+            file,
+            water_cutoff: number(self.water_cutoff),
+            water_depth: number(self.water_depth),
+            land_height: number(self.land_height),
+            land_cutoff: number(self.land_cutoff),
+        })
+    }
+
     /// `ShowElevationControls` (0x5a3dec): in the blank kind the four boxes and their labels shown or hidden (the
     /// height box and label the other way); else all hidden.
     pub fn show_elevation<H: SeplHost + ?Sized>(&self, h: &mut H, show: bool) {
@@ -652,6 +687,7 @@ mod tests {
     struct Rec {
         ops: Vec<(u32, usize, [i32; 4])>,
         next: usize,
+        values: std::collections::BTreeMap<usize, i32>,
     }
 
     impl SeplHost for Rec {
@@ -679,7 +715,7 @@ mod tests {
                 _ => {}
             }
             self.ops.push((op, p[0], *i));
-            0
+            self.values.get(&p[0]).copied().unwrap_or_default()
         }
     }
 
@@ -799,5 +835,44 @@ mod tests {
                 ]
             );
         }
+    }
+
+    #[test]
+    fn elevation_input_reads_only_the_picked_file_and_its_levels() {
+        let tab = MapTab {
+            elevation_file: 5,
+            water_cutoff: 1,
+            water_depth: 2,
+            land_height: 3,
+            land_cutoff: 4,
+            ..Default::default()
+        };
+        for selection in [-1, 0] {
+            let mut fields = Rec::default();
+            fields.values.insert(tab.elevation_file, selection);
+            assert_eq!(tab.elevation_input(&mut fields, |_| panic!("no file selected")), None);
+            assert_eq!(fields.ops, [(EE_SCREENS_SEPL_OP_COMBO_SELECTION, 5, [0; 4])]);
+        }
+        let mut fields = Rec { values: [(5, 3), (1, 12), (2, -24), (3, 35), (4, 8)].into(), ..Default::default() };
+        assert_eq!(tab.elevation_input(&mut fields, |_| Vec::new()), None);
+        assert_eq!(fields.ops, [(EE_SCREENS_SEPL_OP_COMBO_SELECTION, 5, [0; 4])]);
+        fields.ops.clear();
+        let input = tab
+            .elevation_input(&mut fields, |row| {
+                assert_eq!(row, 3);
+                b"Coast\xe9".to_vec()
+            })
+            .unwrap();
+        assert_eq!(fields.ops.iter().map(|o| o.1).collect::<Vec<_>>(), [5, 1, 2, 3, 4]);
+        assert_eq!(
+            input,
+            MapElevation {
+                file: b"Coast\xe9".to_vec(),
+                water_cutoff: 12,
+                water_depth: -24,
+                land_height: 35,
+                land_cutoff: 8
+            }
+        );
     }
 }
