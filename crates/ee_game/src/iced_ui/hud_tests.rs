@@ -1186,3 +1186,32 @@ fn upgrade_slots_accept_both_buttons_and_unbound_clicks_are_inert() {
         assert_eq!(action_for_control_click(u32::MAX, click), None);
     }
 }
+
+#[test]
+fn unaffordable_production_allows_shift_right_cancel_only_when_queued() {
+    let mut host = FakeHudHost::with_unit_selected();
+    for count in [0, 3] {
+        let mut snapshot = Snapshot::read(&mut host);
+        let button = snapshot.controls.iter_mut().find(|c| c.index == CTL_ACTION_FIRST).unwrap();
+        button.disabled = true;
+        button.queue_count = count;
+        let mut screen = HudScreen::new(Assets::synthetic(), snapshot);
+        let probes = collect_probes(&screen, DESIGN);
+        let p = probes.iter().find(|p| p.key == "hud_cmd_1").unwrap().bounds.center();
+        let mut sim = sim_of(&screen, DESIGN);
+        sim.point_at(p);
+        sim.simulate([
+            Event::Keyboard(keyboard::Event::ModifiersChanged(keyboard::Modifiers::SHIFT)),
+            Event::Mouse(mouse::Event::ButtonPressed(mouse::Button::Left)),
+            Event::Mouse(mouse::Event::ButtonReleased(mouse::Button::Left)),
+            Event::Mouse(mouse::Event::ButtonPressed(mouse::Button::Right)),
+            Event::Mouse(mouse::Event::ButtonReleased(mouse::Button::Right)),
+        ]);
+        let actions: Vec<_> = sim.into_messages().filter_map(|m| screen.update(m)).collect();
+        if count == 0 {
+            assert!(actions.is_empty());
+        } else {
+            assert_eq!(actions, [Action::Command { control: CTL_ACTION_FIRST, right_button: true, shift: true }]);
+        }
+    }
+}
