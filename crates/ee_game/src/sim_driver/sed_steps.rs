@@ -784,6 +784,7 @@ pub fn step(w: &[String]) -> Step {
         }),
         "ctl" => Box::new(|_: &mut Vec<String>| {
             // ctl c|e check|slide|radio INDEX [VALUE]: a condition (c) or effect (e) control
+            #[cfg(not(test))]
             let i = l(3) as usize;
             let w2 = w.get(2).map_or("", |s| s.as_str());
             if w1 == "c" {
@@ -791,23 +792,20 @@ pub fn step(w: &[String]) -> Step {
                     "check" => {
                         #[cfg(not(test))]
                         crate::screens::editor_tabsx::set_condition_check(x::editor(), i, l(4) != 0);
-                        return;
                     }
                     "slide" => {
                         #[cfg(not(test))]
                         crate::screens::editor_tabsx::update_condition_hour(x::editor(), |hour| hour.set(l(4) as i32));
-                        return;
                     }
-                    _ => {
+                    _ =>
+                    {
                         #[cfg(not(test))]
                         if i < 2 {
                             crate::screens::editor_tabsx::compare_condition_player(x::editor(), i == 1);
                         }
-                        return;
                     }
                 }
             } else {
-                let t = x::effect_controls();
                 match w2 {
                     "check" => {
                         #[cfg(not(test))]
@@ -816,12 +814,10 @@ pub fn step(w: &[String]) -> Step {
                                 field.checked = l(4) != 0;
                             }
                         });
-                        return;
                     }
                     "slide" => {
                         #[cfg(not(test))]
                         crate::screens::editor_form_ffi::update_effect_slider(x::editor(), i, |s| s.set(l(4) as i32));
-                        return;
                     }
                     _ => {
                         #[cfg(not(test))]
