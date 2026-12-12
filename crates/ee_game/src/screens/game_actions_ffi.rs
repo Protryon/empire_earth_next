@@ -834,10 +834,7 @@ fn direct_case(key: u32, r: *mut EeScreensGaFields, p: usize, i: &mut [i64; 8], 
                 }
                 (EE_SCREENS_GA_OP_NET, EE_SCREENS_GA_N_POP) => {
                     if !crate::iced_ui::nav_pop() {
-                        let mgr = get!(gUIManager).cast();
-                        if let Some(m) = ee_ui::direct::manager(mgr) {
-                            m.pop();
-                        }
+                        super::world_stack::pop();
                     }
                     0
                 }

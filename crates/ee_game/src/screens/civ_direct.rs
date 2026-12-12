@@ -14,7 +14,7 @@
 use core::ffi::c_void;
 
 use crate::screens::uit_globals::sound_manager;
-use ee_ui::direct::{self, Cpp as UiCpp};
+use ee_ui::direct::Cpp as UiCpp;
 
 use ee_audio::sound::managerobj::{ee_sound_manager_load, ee_sound_manager_play, ee_sound_manager_unload};
 use ee_base::math::types::Ge2DPoint;
@@ -36,11 +36,6 @@ fn ui(p: usize) -> UiCpp {
     p as UiCpp
 }
 
-/// The game's manager (`gUIManager`).
-fn manager() -> UiCpp {
-    direct::manager_of(core::ptr::null_mut())
-}
-
 /// A text handed in (the bytes of the call).
 fn text(t: EeScreensShimText) -> &'static [u8] {
     if t.len == 0 || t.ptr.is_null() {
@@ -54,7 +49,7 @@ fn text(t: EeScreensShimText) -> &'static [u8] {
 
 /// `gUIManager->GetCurrentForm()`.
 pub(crate) fn cbh_current_form() -> usize {
-    direct::manager_current_form(manager()) as usize
+    super::world_stack::current_form_ptr() as usize
 }
 
 /// The physics thread blinks the options button only in the main game.

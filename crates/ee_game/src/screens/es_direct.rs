@@ -1834,7 +1834,7 @@ pub fn tp_le_send_map_type(value: u32, text: EeScreensShimText) {
 
 /// `(UIManager*)gUIManager`.
 pub fn tp_ui_manager() -> usize {
-    ee_ui::direct::manager_of(core::ptr::null_mut()) as usize
+    super::ui_objects::manager().map_or(0, |manager| manager as usize)
 }
 
 /// The post-game summary's campaign name `EqualsIgnoreCase(name)` (`PlatMbsICmp`).
