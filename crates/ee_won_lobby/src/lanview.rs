@@ -1568,8 +1568,26 @@ fn push_adapter(adapters: Vec<(Vec<u8>, u32)>, local: u32) {
             address: ip.host_string(true).into_iter().map(char::from).collect(),
         });
     }
-    // The original selected each matching row during insertion, leaving the last match selected.
+    // Reset selected the last matching adapter during insertion. EndUpdate then sorted
+    // by the displayed name, keeping the default first and the selection on the same row.
     let selected = rows.iter().rposition(|row| row.host == local);
+    let mut ordered: Vec<_> = rows.into_iter().enumerate().collect();
+    let label = |row: &AdapterRow| {
+        if row.name.is_empty() {
+            crate::resource::text(crate::resource::EeWonLobbyRes::ChooseNetworkAdapterDialog_Unknown_String as usize)
+        } else {
+            units(&row.name)
+        }
+    };
+    ordered.sort_by(|(_, a), (_, b)| {
+        ee_won_core::items::adapter_order(a.host as i32, b.host as i32)
+            .unwrap_or_else(|| {
+                ee_won_core::guistring::compare_no_case(&label(a), &label(b), &ee_won_net::chat::CrtChat)
+            })
+            .cmp(&0)
+    });
+    let selected = ordered.iter().position(|(original, _)| Some(*original) == selected);
+    let rows = ordered.into_iter().map(|(_, row)| row).collect();
     let entry = DialogEntry {
         dialog: LobbyDialog { kind: LobbyDialogKind::ChooseAdapter, title: String::new(), details: String::new() },
         owner: DialogOwner::Adapter { rows, selected },
@@ -1577,7 +1595,7 @@ fn push_adapter(adapters: Vec<(Vec<u8>, u32)>, local: u32) {
     DIALOG_STACK.with(|s| s.borrow_mut().push(entry));
 }
 
-/// The adapter prompt's rows and selected index, in discovery order after the default row.
+/// The adapter prompt's rows and selected index, sorted by name after the default row.
 pub fn adapter_dialog() -> Option<(Vec<AdapterRow>, Option<usize>)> {
     DIALOG_STACK.with(|s| match &s.borrow().last()?.owner {
         DialogOwner::Adapter { rows, selected } => Some((rows.clone(), *selected)),
@@ -1846,11 +1864,22 @@ mod tests {
         ask_adapter();
         let (rows, _) = adapter_dialog().unwrap();
         assert_eq!(rows.len(), 1 + expected.len());
-        for (row, (name, host)) in rows[1..].iter().zip(expected) {
-            assert_eq!(row.name, String::from_utf8_lossy(&name));
-            assert_eq!(row.address, std::net::Ipv4Addr::from(host).to_string());
-            assert_eq!(row.host, host);
+        for (name, host) in expected {
+            assert!(rows[1..].iter().any(|row| row.host == host
+                && row.name == String::from_utf8_lossy(&name)
+                && row.address == std::net::Ipv4Addr::from(host).to_string()));
         }
+        end_dialog(false);
+    }
+
+    #[test]
+    fn adapter_end_update_sorts_names_without_case_and_tracks_the_selected_row() {
+        let names = ["ens3", "ens4", "ens5", "worktunnel", "docker0", "Fixture Adapter"];
+        let adapters = names.iter().enumerate().map(|(i, name)| (name.as_bytes().to_vec(), i as u32 + 1)).collect();
+        push_adapter(adapters, 5);
+        let (rows, selected) = adapter_dialog().unwrap();
+        assert_eq!(rows.iter().map(|row| row.host).collect::<Vec<_>>(), [0, 5, 1, 2, 3, 6, 4]);
+        assert_eq!(selected, Some(1));
         end_dialog(false);
     }
 
