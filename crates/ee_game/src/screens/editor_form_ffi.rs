@@ -396,7 +396,16 @@ pub(crate) fn editor_handle(slot: u32) -> usize {
 
 pub(crate) fn select_tab(index: u32) {
     if let Some(tab) = EDITOR_TABS.get(index as usize) {
-        crate::screens::ui15a_direct::sh_select_tab(0, tab.flag as u8, index as i32);
+        select_group(tab.flag, index as usize);
+    }
+}
+
+/// The UI message supplies the group flag separately from the page index.
+/// Selection can reenter the editor through the outgoing tab's save callbacks.
+pub(crate) fn select_group(flag: u32, index: usize) {
+    // SAFETY: the UI thread owns the active editor during the synchronous tab switch.
+    if let Some(form) = unsafe { editor_rust().as_ref() } {
+        form.0.select_tab(&mut Host, flag, index);
     }
 }
 
@@ -532,9 +541,8 @@ pub unsafe fn ee_screens_sefm_selected(form: *const EeScreensSeForm, index: isiz
     }
 }
 
-/// One of the form's members (`EE_SCREENS_SEFM_BUILD` ...): `a` its number (a flag, the tab's control group | its
-/// tab << 8), `p` its object (a unit, a load event), `r` its rectangle (four floats or
-/// NULL). Returns the member's result (the trigger-only save's) or whether the form's own
+/// Dispatch one editor form operation with its flag, object and optional four-float rectangle.
+/// Returns the member's result (the trigger-only save's) or whether the form's own
 /// `UpdateKeyboard` / `UpdateMouse` runs.
 ///
 /// # Safety
@@ -555,7 +563,6 @@ pub unsafe fn ee_screens_sefm_call(
     let p = p as usize;
     match what {
         EE_SCREENS_SEFM_BUILD => f.build(h),
-        EE_SCREENS_SEFM_SELECT_TAB => f.select_tab(h, (a & 0xff) as u32, (a >> 8) as usize),
         EE_SCREENS_SEFM_LEAVE_TAB => f.leave_tab(h),
         EE_SCREENS_SEFM_ENTER_FULL_VIEW => f.enter_full_view(h),
         EE_SCREENS_SEFM_LEAVE_FULL_VIEW => f.leave_full_view(h),

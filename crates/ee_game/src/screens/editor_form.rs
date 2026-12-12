@@ -70,7 +70,6 @@ pub(crate) use model::{EditorBrush, EditorModel, SharedEditorModel};
 // ---- the form's members (`ee_screens_sefm_call`)
 
 pub const EE_SCREENS_SEFM_BUILD: u32 = 1;
-pub const EE_SCREENS_SEFM_SELECT_TAB: u32 = 2;
 pub const EE_SCREENS_SEFM_LEAVE_TAB: u32 = 3;
 pub const EE_SCREENS_SEFM_ENTER_FULL_VIEW: u32 = 4;
 pub const EE_SCREENS_SEFM_LEAVE_FULL_VIEW: u32 = 5;
@@ -668,7 +667,8 @@ impl EditorForm {
     /// `SelectTab(flag, tab)`: the full view entered or left, the tab's controls enabled, its group entered and
     /// loaded, the brush highlight on for a painting tab.
     pub fn select_tab<H: SeplHost + ?Sized>(&self, h: &mut H, flag: u32, tab: usize) {
-        let (from, to) = (self.current_tab().full_view, EDITOR_TABS[tab.min(6)].full_view);
+        let Some(next) = EDITOR_TABS.get(tab) else { return };
+        let (from, to) = (self.current_tab().full_view, next.full_view);
         if from && !to {
             self.leave_full_view(h);
         } else if !from && to {
