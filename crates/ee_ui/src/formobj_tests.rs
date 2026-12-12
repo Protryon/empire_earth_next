@@ -24,7 +24,7 @@ fn replay_call(id: u32) -> Option<EeUiFormCall> {
     use EeUiFormCall::*;
     #[rustfmt::skip]
     let calls = [
-        Activate, Deactivate, Close, Open, CopyData, DrawPolygons, DrawText, RelayoutForm, SetHelpTextPopupLocation,
+        Activate, Deactivate, Close, Open, CopyData, DrawPolygons, DrawText, DrawBackground, RelayoutForm, SetHelpTextPopupLocation,
         UpdateKeyboard, UpdateMouse, SetRectangle, AddClipRectangle, AddControl, AddDatabaseControl,
         ReserveControlIndex, AddDrawControl, AddEvent, AddHotKey, AddHotKeyEvents, AddHotKeyEvents2, AddHotKeyBuild,
         ClearAllClipRectangles, DrawClippedText, AvailableIndex, ControlById, EntityGroupById, ToolTipShadow,
