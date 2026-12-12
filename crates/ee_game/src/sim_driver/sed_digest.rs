@@ -774,15 +774,19 @@ pub fn strip_class(name: String) -> String {
     name.strip_prefix("class ").map(str::to_string).unwrap_or(name)
 }
 
-fn ge_text_text(text: usize) -> String {
+fn ge_text_text(control: usize, text: usize) -> String {
     if text == 0 {
         return " fg=none".into();
     }
     let font = h(O::TextFont, text, &[]) as usize;
+    let (foreground, transparent) = match ee_ui::direct::transparent_text_color(control as ee_ui::direct::Cpp) {
+        Some(color) => (color, 1),
+        None => (x::color(h(O::TextFgColor, text, &[]) as usize), h(O::TextIsTransparent, text, &[])),
+    };
     format!(
         " fg={} tr={} fh={} '{}'",
-        colour(x::color(h(O::TextFgColor, text, &[]) as usize)),
-        h(O::TextIsTransparent, text, &[]),
+        colour(foreground),
+        transparent,
         if font != 0 { h(O::FontHeight, font, &[]) as u32 } else { 0 },
         ht(O::TextText, text, 0)
     )
@@ -793,7 +797,7 @@ fn label_text(label: usize) -> String {
         return " label=none".into();
     }
     let n = h(O::LabelLineCount, label, &[]) as u32;
-    let mut s = format!("{} lines={n}", ge_text_text(h(O::LabelGeText, label, &[]) as usize));
+    let mut s = format!("{} lines={n}", ge_text_text(label, h(O::LabelGeText, label, &[]) as usize));
     for k in 0..n.min(4) {
         s += &format!("{}'{}'", if k == 0 { " " } else { "|" }, ht(O::LabelText, label, k as i64));
     }
@@ -1641,12 +1645,12 @@ pub fn form_digest(first: u32, last: u32, group: i32, out: &mut Vec<String>) {
                 " k={}{} btn{}",
                 checked(O::RadioIsChecked),
                 label_text(h(O::RadioTextLabel, c, &[]) as usize),
-                ge_text_text(h(O::ButtonGeText, c, &[]) as usize)
+                ge_text_text(c, h(O::ButtonGeText, c, &[]) as usize)
             );
         } else if h(O::IsCheck, c, &[]) != 0 {
             line += &format!(" k={}{}", checked(O::CheckIsChecked), label_text(h(O::CheckTextLabel, c, &[]) as usize));
         } else if h(O::IsButton, c, &[]) != 0 {
-            line += &ge_text_text(h(O::ButtonGeText, c, &[]) as usize);
+            line += &ge_text_text(c, h(O::ButtonGeText, c, &[]) as usize);
         } else if h(O::IsCombo, c, &[]) != 0 {
             line += &format!(
                 " tb={}{}{}",
@@ -1655,12 +1659,12 @@ pub fn form_digest(first: u32, last: u32, group: i32, out: &mut Vec<String>) {
                 list_text(h(O::ComboList, c, &[]) as usize)
             );
         } else if h(O::IsList, c, &[]) != 0 {
-            line += &format!("{}{}", ge_text_text(h(O::ListGeText, c, &[]) as usize), list_text(c));
+            line += &format!("{}{}", ge_text_text(c, h(O::ListGeText, c, &[]) as usize), list_text(c));
         } else if h(O::IsEdit, c, &[]) != 0 {
             let n = h(O::EditLineCount, c, &[]) as u32;
             line += &format!(
                 "{} lines={n} '{}'",
-                ge_text_text(h(O::EditGeText, c, &[]) as usize),
+                ge_text_text(c, h(O::EditGeText, c, &[]) as usize),
                 if n > 0 { ht(O::EditText, c, 0) } else { String::new() }
             );
         } else if h(O::IsSlider, c, &[]) != 0 {

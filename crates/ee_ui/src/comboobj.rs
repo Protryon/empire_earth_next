@@ -713,17 +713,6 @@ pub(crate) unsafe fn ee_ui_combo_current_selection(combo: &EeUiCombo, out: *mut 
     }
 }
 
-/// `GetGEText()`: the label's text (a label combo box) or the edit box's.
-pub(crate) fn ee_ui_combo_ge_text(combo: &EeUiCombo) -> *mut c_void {
-    let part = |p: isize| unsafe { combo.call(EeUiComboCall::Part, p, 0, core::ptr::null_mut()) } as crate::direct::Cpp;
-    let label = part(4);
-    if !label.is_null() {
-        return crate::direct::label_call(label, crate::labelobj::EeUiLabelCall::Text, 0, 0).unwrap_or(0)
-            as *mut c_void;
-    }
-    crate::direct::edit_call(part(3), crate::editobj::EeUiEditCall::Text, 0, 0).unwrap_or(0) as *mut c_void
-}
-
 /// The constructor's drop button ([`combo::drop_rect`]).
 pub(crate) fn ee_ui_combo_drop_rect(control: UiRect, given: UiRect) -> UiRect {
     combo::drop_rect(&control, &given)

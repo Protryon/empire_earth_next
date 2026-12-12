@@ -36,13 +36,8 @@ pub const EE_SCREENS_SEETX_ALIGN: u32 = 0;
 pub const EE_SCREENS_SEETX_ALIGN_NOTE: u32 = 1;
 /// The radio button's (p0) `SetText(the text, i1 the font: EE_SCREENS_SEPL_FONT_538 or 534)`.
 pub const EE_SCREENS_SEETX_RADIO_TEXT: u32 = 2;
-
-/// The radio button's (their text label's) or list box's `GetGEText()`.
-pub const EE_SCREENS_SEETX_RADIO_GETEXT: u32 = 5;
-pub const EE_SCREENS_SEETX_LIST_GETEXT: u32 = 6;
-/// The GEText p0's `SetFgColor(the editor's yellow)`, `SetIsTransparent(true)`.
+/// Use transparent yellow text for the control p0 in array i0.
 pub const EE_SCREENS_SEETX_YELLOW: u32 = 7;
-pub const EE_SCREENS_SEETX_TRANSPARENT: u32 = 8;
 /// The kept names i0 (0: the NAMES op's, 1: the sequences'): cleared, `GetNames(i1)` into them, their count, name
 /// i1 (a text), p0's `AppendStringArray` of them.
 pub const EE_SCREENS_SEETX_NAMES_CLEAR: u32 = 12;
@@ -541,15 +536,12 @@ pub fn seet(x: &mut Trgx, condition: bool, op: u32, p: [usize; 3], i: &mut [i32;
             0
         }
         EE_SCREENS_SEET_OP_YELLOW => {
-            let (array, get) = if a == EE_SCREENS_SEET_A_RADIO as i32 {
-                (EE_SCREENS_SEET_A_RADIO, EE_SCREENS_SEETX_RADIO_GETEXT)
-            } else {
-                (EE_SCREENS_SEET_A_LIST, EE_SCREENS_SEETX_LIST_GETEXT)
+            let array = match a as u32 {
+                EE_SCREENS_SEET_A_RADIO => EE_SCREENS_SEET_A_RADIO,
+                _ => EE_SCREENS_SEET_A_LIST,
             };
             let c = at(x, array, k);
-            let t = find(x, get, c, 0, [0; 4]);
-            st(x, EE_SCREENS_SEETX_YELLOW, [t, 0, 0], [0; 4]);
-            st(x, EE_SCREENS_SEETX_TRANSPARENT, [t, 0, 0], [0; 4]);
+            st(x, EE_SCREENS_SEETX_YELLOW, [c, 0, 0], [array as i32, 0, 0, 0]);
             0
         }
         EE_SCREENS_SEET_OP_FILL_NAMES => {

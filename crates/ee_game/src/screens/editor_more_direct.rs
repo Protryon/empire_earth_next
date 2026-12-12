@@ -246,7 +246,6 @@ pub(crate) fn seetx(op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [f32; 4]) 
     let out = |v: usize| unsafe { *(ptr::<usize>(p[2] as usize)) = v };
     let behavior = |k: i32| ee_data::tables::cp_behavior(k as usize);
     match op {
-        EE_SCREENS_SEETX_LIST_GETEXT => out(direct::list_text(p[0] as Cpp)),
         EE_SCREENS_SEETX_FORMAT_NUMBER => {
             // SAFETY: p1 holds i0 bytes of format string
             let mut fmt = unsafe { wide(p[1], i[0]) };
@@ -346,13 +345,7 @@ pub(crate) fn sepx(op: u32, p: [usize; 3], i: &mut [i32; 4]) -> Option<i32> {
                 let msg = if op == EE_SCREENS_SEPX_POST_406 { 0x406 } else { 0x407 };
                 crate::screens::editor_selt_direct::post_editor(msg, i[0] as isize as usize, epoch);
             }
-            EE_SCREENS_SEPX_COLOR_LIST => {
-                let text = direct::list_text(p[2] as Cpp);
-                crate::screens::editor_seunx::ee_screens_sepl_color(
-                    crate::screens::editor_sefmx_direct::ge_text(text),
-                    i[0] as u32,
-                );
-            }
+            EE_SCREENS_SEPX_COLOR_LIST => crate::screens::editor_seunx::set_control_color(p[2] as Cpp, i[0] as u32),
             EE_SCREENS_SEPX_CIV_NAME_ID => {
                 let c = ee_sim::tech::civ::ee_tech_civ_civilization(i[0] as u32).expect("a premade civilization");
                 return Some(c.mNameID as i32);

@@ -20,8 +20,6 @@ struct Seen {
 const FINDS: &[u32] = &[
     EE_SCREENS_TRGX_R_SLOT,
     EE_SCREENS_TRGX_R_TRIGGER_EVENT,
-    EE_SCREENS_SEETX_RADIO_GETEXT,
-    EE_SCREENS_SEETX_LIST_GETEXT,
     EE_SCREENS_SEETX_EV_SCREEN,
     EE_SCREENS_SEETX_EV_SEE,
     EE_SCREENS_SEETX_EV_USE_OBJECT_AREA,
@@ -179,15 +177,15 @@ fn align_sets_the_label_then_notes_it() {
 
 #[test]
 fn yellow_colours_the_control_text_by_its_array() {
-    for (a, get, array) in [
-        (EE_SCREENS_SEET_A_RADIO, EE_SCREENS_SEETX_RADIO_GETEXT, EE_SCREENS_SEET_A_RADIO),
-        (EE_SCREENS_SEET_A_LABEL, EE_SCREENS_SEETX_LIST_GETEXT, EE_SCREENS_SEET_A_LIST),
-    ] {
+    for (a, array) in
+        [(EE_SCREENS_SEET_A_RADIO, EE_SCREENS_SEET_A_RADIO), (EE_SCREENS_SEET_A_LABEL, EE_SCREENS_SEET_A_LIST)]
+    {
         let (_, fake) =
             with(&[], |x| seet(x, true, EE_SCREENS_SEET_OP_YELLOW, [9, 0, 0], &mut [a as i32, 1, 0, 0], &mut [0.0; 4]));
-        assert_eq!(fake.ops(), [EE_SCREENS_TRGX_R_SLOT, get, EE_SCREENS_SEETX_YELLOW, EE_SCREENS_SEETX_TRANSPARENT]);
+        assert_eq!(fake.ops(), [EE_SCREENS_TRGX_R_SLOT, EE_SCREENS_SEETX_YELLOW]);
         assert_eq!(fake.seen[0].i, [1, array as i32, 1, 0]);
-        assert_eq!(fake.seen[2].p0, handle(get));
+        assert_eq!(fake.seen[1].p0, handle(EE_SCREENS_TRGX_R_SLOT));
+        assert_eq!(fake.seen[1].i[0], array as i32);
     }
 }
 
