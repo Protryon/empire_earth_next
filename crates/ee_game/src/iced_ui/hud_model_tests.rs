@@ -402,6 +402,24 @@ fn restarting_an_active_blink_preserves_the_poll_and_stopping_does_not_force_vis
 }
 
 #[test]
+fn fixture_orders_require_a_bound_command_and_a_visible_widget() {
+    let mut hud = HudModel::default();
+    let probes = [ee_iced::Probed {
+        key: "hud_cmd_2",
+        label: String::new(),
+        bounds: iced_core::Rectangle { x: 120.0, y: 60.0, width: 40.0, height: 30.0 },
+    }];
+    assert_eq!(hud.fixture_command_center(18, &probes), None);
+    hud.bind_command(78, CommandTarget::Button(18));
+    assert_eq!(hud.fixture_command_center(18, &probes), None);
+    hud.bind_command(79, CommandTarget::Button(18));
+    assert_eq!(hud.fixture_command_center(18, &probes), Some((140.0, 75.0)));
+    assert_eq!(hud.fixture_command_center(6, &probes), None);
+    hud.clear_commands();
+    assert_eq!(hud.fixture_command_center(18, &probes), None);
+}
+
+#[test]
 fn unit_panel_blocks_world_clicks_only_inside_visible_inclusive_edges() {
     use crate::iced_ui::hud::{Form11Db, BG_UNIT_INFO_TRANSLUCENT};
     let mut model = super::HudModel::default();

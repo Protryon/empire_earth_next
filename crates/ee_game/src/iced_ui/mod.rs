@@ -1593,11 +1593,31 @@ fn chat_input_line(model: &nav::Model) -> Option<String> {
 
 /// The fixture's `iclick <form> <n>`: a left click at the centre of the top screen's probed widget `n`.
 pub fn fixture_click(form: u32, n: usize) -> bool {
+    click_probe(form, |probes| probes.get(n))
+}
+
+/// The numeric `click` command on the HUD must hit a widget actually shown for this selection.
+pub(crate) fn fixture_hud_click(form: u32, slot: u32) -> bool {
+    let key = hud::probe_key_for_control(slot);
+    form == hud::FORM_MAIN_GAME && !key.is_empty() && click_probe(form, |probes| probes.iter().find(|p| p.key == key))
+}
+
+/// Read the action binding and its last rendered position in the same mailbox transaction.
+pub(crate) fn fixture_command_center(button: u32) -> Option<(f32, f32)> {
+    mailbox(|m| {
+        if m.stack.last() != Some(&ScreenId::Hud) || m.top_form != hud::FORM_MAIN_GAME {
+            return None;
+        }
+        m.hud.fixture_command_center(button, &m.probed)
+    })
+}
+
+fn click_probe(form: u32, find: impl FnOnce(&[ee_iced::Probed]) -> Option<&ee_iced::Probed>) -> bool {
     let ok = mailbox(|m| {
         if form == 0 || m.stack.is_empty() || m.top_form != form {
             return false;
         }
-        let Some(centre) = m.probed.get(n).map(|p| p.bounds.center()) else { return false };
+        let Some(centre) = find(&m.probed).map(|p| p.bounds.center()) else { return false };
         m.events.extend(ee_iced::events::click_at(centre).into_iter().map(|e| (e, Some(centre))));
         true
     });
