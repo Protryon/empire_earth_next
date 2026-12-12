@@ -394,6 +394,22 @@ pub trait HotKeyFile {
     fn close(&mut self);
 }
 
+impl HotKeyFile for crate::fs::CppFile {
+    fn open(&mut self) {
+        const READ: u32 = 1;
+        self.open(READ);
+    }
+    fn read_count(&mut self, count: &mut u32) -> i32 {
+        crate::fs::FsFile::read_u32(self, count)
+    }
+    fn read_record(&mut self, record: &mut hotkey::HotKeyRecord) -> i32 {
+        crate::fs::FsFile::read_bytes(self, record).0
+    }
+    fn close(&mut self) {
+        self.close();
+    }
+}
+
 struct Create<'a> {
     host: &'static dyn HotKeyHost,
     file: &'a mut dyn HotKeyFile,

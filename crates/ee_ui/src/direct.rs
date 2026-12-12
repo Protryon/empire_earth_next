@@ -337,11 +337,6 @@ pub fn hotkey(key: Cpp) -> Option<crate::hotkeyobj::HotKeyRef> {
     found
 }
 
-/// One of `UIHotKey`'s methods on `key`.
-pub fn hotkey_call(key: Cpp, call: crate::hotkeyobj::EeUiHotKeyCall, a: isize, b: isize) -> isize {
-    hotkey(key).map_or(0, |hk| hk.call(call, a, b))
-}
-
 /// The Rust `UIControlsTable` for `table`, if registered.
 pub fn table(table: Cpp) -> Option<crate::tableobj::TableRef> {
     get_ref(Kind::Table, table)
