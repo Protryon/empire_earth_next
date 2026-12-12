@@ -180,14 +180,7 @@ fn the_cursor_reads_answer_zero_without_units() {
 fn the_command_buttons_ops_need_a_registered_button() {
     use crate::screens::status_button::*;
     // no button: the C++'s (which never sees one)
-    let r = status_button(
-        core::ptr::null_mut(),
-        core::ptr::null_mut(),
-        core::ptr::null_mut(),
-        EE_SCREENS_SB_OP_COUNT,
-        0,
-        0,
-    );
+    let r = status_button(core::ptr::null_mut(), core::ptr::null_mut(), EE_SCREENS_SB_OP_COUNT, 0, 0);
     assert_eq!(r, None);
 }
 

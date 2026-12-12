@@ -1184,7 +1184,7 @@ pub struct LiveBackground {
 }
 
 /// Live state of one visible form 11 control.
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, Default, PartialEq)]
 pub struct LiveControl {
     pub index: u32,
     /// Normalized `[x0, y0, x1, y1]` in `[0..1]` form coordinates.
@@ -1718,6 +1718,10 @@ pub struct HudScreen {
     /// Optional GPU-composited minimap override from Renderer R3.8 (`Renderer::minimap()`), cached by revision.
     gpu_minimap: Option<(u64, MinimapSnapshot)>,
     hover_help: String,
+    /// The pointer can leave a panel for the world without sending iced a mouse event.
+    last_pointer: Option<Point>,
+    button_hover: Option<(u32, u64)>,
+    button_help: Option<LiveControl>,
     bg_by_id: HashMap<u32, usize>,
     ctl_by_index: HashMap<u32, usize>,
     /// The toolkit's fonts, for the sizes `SetupFont` gives the controls' fonts (`toolkit_text`).
@@ -1731,6 +1735,15 @@ pub fn is_point_in_rects(point: Point, rects: &[Rectangle]) -> bool {
 
 fn frac_to_rect(frac: [f32; 4], viewport: Size) -> Rectangle {
     theme::scale_frac_rect(frac, viewport)
+}
+
+/// Buttons whose actions, help and visibility no longer need a toolkit widget.
+pub(crate) fn model_button(slot: u32) -> bool {
+    matches!(
+        slot,
+        CTL_DIPLOMACY | 1 /* unused */ | CTL_CHAT | CTL_IDLE_CITIZEN
+            ..=CTL_RALLY_ATOMIC | CTL_HIDDEN_UNITS | CTL_MINIMAP_FLARE | CTL_CANCEL_UI_MODE | CTL_PREV_MESSAGES
+    )
 }
 
 /// RefreshStatus visits player 1 through 8 in descending slot order.
@@ -1789,6 +1802,9 @@ impl HudScreen {
             snapshot,
             gpu_minimap: None,
             hover_help: String::new(),
+            last_pointer: None,
+            button_hover: None,
+            button_help: None,
             bg_by_id,
             ctl_by_index,
             fonts: FontCache::default(),
@@ -1831,6 +1847,49 @@ impl HudScreen {
 
     pub fn assets(&self) -> &Assets {
         &self.assets
+    }
+
+    /// Hit-test at draw time, including after a stationary pointer's control disappears.
+    /// Form 11's zero help delay is clamped to one millisecond by UpdateHelpText.
+    pub(super) fn set_pointer(&mut self, point: Point, active: bool, size: Size, now: u64) {
+        // Reactivating the HUD does not synthesize a mouse move over the old button.
+        let moved = self.last_pointer.replace(point) != Some(point);
+        if !moved && self.button_hover.is_none() {
+            return;
+        }
+        let hovered = active.then_some(point).and_then(|point| {
+            self.snapshot.controls.iter().rev().find(|ctl| {
+                model_button(ctl.index) && !ctl.help.is_empty() && frac_to_rect(ctl.rect_frac, size).contains(point)
+            })
+        });
+        let Some(ctl) = hovered else {
+            self.button_hover = None;
+            self.button_help = None;
+            return;
+        };
+        if self.button_hover.map(|(slot, _)| slot) != Some(ctl.index) {
+            self.button_hover = moved.then_some((ctl.index, now));
+            self.button_help = None;
+            return;
+        }
+        if self.button_hover.is_some_and(|(_, start)| now > start)
+            && self.button_help.as_ref().is_none_or(|label| label.text != ctl.help)
+        {
+            self.button_help = self.ctl_by_index.get(&CTL_HELP_INFO).map(|&i| LiveControl {
+                index: CTL_HELP_INFO,
+                rect_frac: self.assets.db.controls[i].rect_frac,
+                text: ctl.help.clone(),
+                ..Default::default()
+            });
+        }
+    }
+
+    fn controls(&self) -> impl Iterator<Item = &LiveControl> {
+        self.snapshot
+            .controls
+            .iter()
+            .filter(|ctl| ctl.index != CTL_HELP_INFO || self.button_hover.is_none())
+            .chain(self.button_help.iter())
     }
 
     pub fn hover_help(&self) -> &str {
@@ -1880,7 +1939,7 @@ impl HudScreen {
                 rects.push(r);
             }
         }
-        for ctl in &self.snapshot.controls {
+        for ctl in self.controls() {
             let Some(&def_i) = self.ctl_by_index.get(&ctl.index) else { continue };
             let def = &self.assets.db.controls[def_i];
             if !def.blocks_world_clicks {
@@ -1946,7 +2005,7 @@ impl HudScreen {
         let text_clips: Vec<Rectangle> =
             self.snapshot.text_clip_rects.iter().map(|&r| frac_to_rect(r, viewport)).collect();
         let controls_start = items.len();
-        for live_ctl in &self.snapshot.controls {
+        for live_ctl in self.controls() {
             let Some(&def_i) = self.ctl_by_index.get(&live_ctl.index) else { continue };
             let def = &self.assets.db.controls[def_i];
             let rect = self.control_rect(def, live_ctl, viewport);
@@ -2143,7 +2202,7 @@ impl HudScreen {
                 ControlRole::Label => {
                     // Hover help strip (`12`) displays `self.hover_help` when hovering a HUD button.
                     let content = if live_ctl.index == CTL_HELP_INFO {
-                        if !self.hover_help.is_empty() {
+                        if self.button_hover.is_none() && !self.hover_help.is_empty() {
                             self.hover_help.as_str()
                         } else {
                             live_ctl.text.as_str()

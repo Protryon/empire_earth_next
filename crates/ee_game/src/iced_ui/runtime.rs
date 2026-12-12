@@ -1371,10 +1371,19 @@ pub fn draw_frame() {
             };
             // the frame's scale, handed to the screens before they lay out (no ambient state)
             let scale = target.scale();
-            for screen in layers.iter_mut() {
-                screen.set_render_scale(scale);
-            }
             logical_size = Size::new(t.logical.0 as f32, t.logical.1 as f32);
+            let top = layers.len().saturating_sub(1);
+            for (i, screen) in layers.iter_mut().enumerate() {
+                screen.set_render_scale(scale);
+                if let Screen::Hud(hud) = screen {
+                    hud.set_pointer(
+                        Point::new(pointer.x, pointer.y),
+                        i == top,
+                        logical_size,
+                        ee_base::plat_core::time::PlatTimeMilliseconds64(),
+                    );
+                }
+            }
             messages =
                 overlay.frame(&target, Point::new(pointer.x, pointer.y), bottom.backdrop(), &mut clipboard, |size| {
                     layers

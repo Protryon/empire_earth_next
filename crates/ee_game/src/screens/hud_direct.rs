@@ -361,7 +361,7 @@ pub(crate) unsafe fn main_form(
         op if op >= crate::screens::status_button::EE_SCREENS_MF_OP_SB => {
             // SAFETY: the contract
             let (button, out) = unsafe { ((*call).o.mButton, (*call).o.mOut as *mut CppWide) };
-            return status_button(form, button, out, op - crate::screens::status_button::EE_SCREENS_MF_OP_SB, a, b);
+            return status_button(button, out, op - crate::screens::status_button::EE_SCREENS_MF_OP_SB, a, b);
         }
         EE_SCREENS_MF_OP_BASE => {
             let call = match a {
@@ -389,13 +389,11 @@ pub(crate) unsafe fn main_form(
 
 /// The command button's ops of the form's host (`EEStatusButtonOp`, `EE_SCREENS_SB_OP_*`) on its record
 /// (`EeScreensStatusButtonFields`), its `UIButton` and its form's controls: `out` the help string's result.
-pub(crate) fn status_button(form: Cpp, button: Cpp, out: *mut CppWide, op: u32, a: i64, b: i64) -> Option<i64> {
+pub(crate) fn status_button(button: Cpp, out: *mut CppWide, op: u32, a: i64, b: i64) -> Option<i64> {
     use crate::screens::status_button::*;
     use ee_ui::buttonobj::EeUiButtonCall as B;
-    // The cancel button belongs to the form. A HUD action has no source button record.
+    // A targeting action can show Cancel without a source button record.
     if op == EE_SCREENS_SB_OP_SHOW_CANCEL {
-        let cancel = ctl(form, EE_SCREENS_MF_CTL_CANCEL_UI_MODE);
-        direct::control_virtual(cancel, EeUiOp::SetDisplayMode, 1, 0, &mut [0.0; 4]);
         crate::iced_ui::hud_model::record_visible(EE_SCREENS_MF_CTL_CANCEL_UI_MODE as u32, true);
         return Some(0);
     }

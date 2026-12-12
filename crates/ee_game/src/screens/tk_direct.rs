@@ -977,11 +977,15 @@ fn display_mode(c: Cpp, mode: i64) {
     direct::control_call(c, C::SetDisplayMode, mode as isize, 0);
 }
 pub(crate) fn mg_hide(group: usize, control: u32) {
-    display_mode(mg_control_of(group, control), crate::screens::hud_ctl::EE_SCREENS_HC_HIDDEN);
+    if !crate::iced_ui::hud_model::owns_control(control) {
+        display_mode(mg_control_of(group, control), crate::screens::hud_ctl::EE_SCREENS_HC_HIDDEN);
+    }
     crate::iced_ui::hud_model::record_visible(control, false);
 }
 pub(crate) fn mg_show(group: usize, control: u32) {
-    display_mode(mg_control_of(group, control), crate::screens::hud_ctl::EE_SCREENS_HC_SHOWN);
+    if !crate::iced_ui::hud_model::owns_control(control) {
+        display_mode(mg_control_of(group, control), crate::screens::hud_ctl::EE_SCREENS_HC_SHOWN);
+    }
     crate::iced_ui::hud_model::record_visible(control, true);
 }
 pub(crate) fn mg_control(group: usize, control: u32) -> usize {
@@ -991,9 +995,8 @@ pub(crate) fn mg_control(group: usize, control: u32) -> usize {
 pub(crate) fn mg_button(group: usize, control: u32) -> usize {
     mg_control(group, control)
 }
-pub(crate) fn mg_cancel_hidden(group: usize) -> bool {
-    let c = mg_control_of(group, crate::screens::ui_ids::EEMainGameControl::kMainGameCancelUIMode as u32);
-    direct::with_fields(c, |r| r.mDisplayMode as i64).unwrap_or(0) == crate::screens::hud_ctl::EE_SCREENS_HC_HIDDEN
+pub(crate) fn mg_cancel_hidden(_group: usize) -> bool {
+    crate::iced_ui::hud_model::cancel_hidden()
 }
 
 // ---- a controls table's type, the UI manager's window, a shell's mouse, a sound object's sample

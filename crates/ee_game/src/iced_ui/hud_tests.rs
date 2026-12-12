@@ -1301,3 +1301,31 @@ fn lag_indicators_take_each_players_colour_and_reuse_their_texture() {
     assert!(!is_lag_icon(244));
     assert!(!is_lag_icon(253));
 }
+
+#[test]
+fn model_buttons_show_fitted_help_only_after_rest_and_drop_it_on_cover_or_removal() {
+    for slot in [0, 1, 2, 206, 207, 208, 209, 210, 225, 227, 244, 253] {
+        assert!(!crate::iced_ui::creates_toolkit_control(FORM_MAIN_GAME, slot));
+    }
+    let mut host = FakeHudHost::idle();
+    let mut screen = HudScreen::new(Assets::synthetic(), Snapshot::read(&mut host));
+    let point = collect_probes(&screen, DESIGN).into_iter().find(|p| p.key == "hud_diplomacy").unwrap().bounds.center();
+    let help = |s: &HudScreen| s.controls().find(|ctl| ctl.index == CTL_HELP_INFO).map(|ctl| ctl.text.clone());
+    screen.set_pointer(point, true, DESIGN, 1);
+    assert_eq!(help(&screen), None);
+    screen.set_pointer(point, true, DESIGN, 2);
+    assert_eq!(help(&screen).as_deref(), Some("Diplomacy"));
+    screen.set_pointer(point, false, DESIGN, 3);
+    assert!(screen.button_help.is_none());
+    screen.set_pointer(point, true, DESIGN, 4);
+    assert_eq!(help(&screen), None);
+    screen.set_pointer(point, true, DESIGN, 5);
+    assert!(screen.button_help.is_none());
+    let point = Point::new(point.x + 1.0, point.y);
+    screen.set_pointer(point, true, DESIGN, 6);
+    screen.set_pointer(point, true, DESIGN, 7);
+    assert_eq!(help(&screen).as_deref(), Some("Diplomacy"));
+    screen.snapshot.controls.retain(|ctl| ctl.index != CTL_DIPLOMACY);
+    screen.set_pointer(point, true, DESIGN, 8);
+    assert!(screen.button_help.is_none());
+}

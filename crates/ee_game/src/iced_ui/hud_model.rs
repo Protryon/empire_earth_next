@@ -165,7 +165,16 @@ pub(crate) fn record_player_color(index: u32, rgb: [f32; 3]) {
 }
 
 pub(crate) fn owns_control(index: u32) -> bool {
-    fixed_label(index) || super::hud::fits_text(index) || super::hud::is_lag_icon(index)
+    fixed_label(index)
+        || super::hud::fits_text(index)
+        || super::hud::is_lag_icon(index)
+        || super::hud::model_button(index)
+}
+
+/// Command generation is suppressed while targeting. The cancel button starts hidden.
+#[cfg(not(test))]
+pub(crate) fn cancel_hidden() -> bool {
+    super::mailbox::mailbox(|m| !m.hud.shown.get(&super::hud::CTL_CANCEL_UI_MODE).copied().unwrap_or(false))
 }
 
 /// Resource counters, population, epoch and status labels have fixed bounds.

@@ -2683,13 +2683,8 @@ pub(crate) fn mg_unit_behavior_is(unit: usize, behavior: i64) -> bool {
     cur == ee_data::tables::ee_data_list_get(ee_data::tables::EeDataList::UnitBehaviors, behavior as usize).cast_const()
 }
 
-pub(crate) fn mg_timer_text(group: usize, control: u32, text: EeScreensShimText) {
-    let ctl = direct::control(mg_head(group).m_owner, control as u32);
-    let font = get!(gU531930) as isize;
-    let mut w = crate::screens::hud_direct::CppWide::from_bytes(shim_bytes(text));
-    direct::button_call(ctl, ee_ui::buttonobj::EeUiButtonCall::SetText, core::ptr::from_ref(&w) as isize, font);
-    // SAFETY: temporary wide string made above
-    unsafe { w.free() };
+pub(crate) fn mg_timer_text(_group: usize, control: u32, text: EeScreensShimText) {
+    crate::iced_ui::hud_model::record_label(control, shim_bytes(text));
 }
 
 pub(crate) fn mg_player_unit(id: u32) -> usize {
