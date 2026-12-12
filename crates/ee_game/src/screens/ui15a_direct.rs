@@ -1022,14 +1022,14 @@ pub(crate) fn shell_case(c: usize, op: u32, a: i64, b: i64, f: &mut [f32; 4]) ->
             EE_SCREENS_SEPL_COPY_FIRST_TO_ALL, EE_SCREENS_SEPL_FILL_TECH_LISTS, EE_SCREENS_SEPL_SELECT_PAGE,
             EE_SCREENS_SEPL_SET_PLAYER_COUNT,
         };
-        use crate::screens::editor_tscreen::{EE_SCREENS_SETS_SCREEN_REFRESH, EE_SCREENS_SETS_SCREEN_STORE};
+        use crate::screens::editor_tscreen::EE_SCREENS_SETS_SCREEN_REFRESH;
         use crate::screens::editor_tscreen_ffi::EE_SCREENS_SETS_REFRESH_SCREEN;
         use crate::screens::editor_unit_ffi::EE_SCREENS_SEUN_SELECT;
         use crate::screens::shells::EE_SCREENS_SH_CLOSE_FORM;
         use crate::screens::shells::{
-            EE_SCREENS_SH_BG_PLAYER_COLOR, EE_SCREENS_SH_COPY_FIRST_TO_ALL, EE_SCREENS_SH_OBJECT_STORE,
-            EE_SCREENS_SH_OBJECT_UPDATE_SELECTION, EE_SCREENS_SH_SELECTION_INDEX, EE_SCREENS_SH_TRIGGER_JUMP,
-            EE_SCREENS_SH_TRIGGER_REFRESH, EE_SCREENS_SH_TRIGGER_REFRESH_SCREEN,
+            EE_SCREENS_SH_BG_PLAYER_COLOR, EE_SCREENS_SH_COPY_FIRST_TO_ALL, EE_SCREENS_SH_OBJECT_UPDATE_SELECTION,
+            EE_SCREENS_SH_SELECTION_INDEX, EE_SCREENS_SH_TRIGGER_JUMP, EE_SCREENS_SH_TRIGGER_REFRESH,
+            EE_SCREENS_SH_TRIGGER_REFRESH_SCREEN,
         };
         use crate::screens::shells_editor::{
             EE_SCREENS_SH_FILL_TECH_LISTS, EE_SCREENS_SH_PLAYER_PAGE, EE_SCREENS_SH_SET_PLAYER_COUNT,
@@ -1160,19 +1160,6 @@ pub(crate) fn shell_case(c: usize, op: u32, a: i64, b: i64, f: &mut [f32; 4]) ->
                         EE_SCREENS_SEOB_UPDATE_SELECTION,
                         0,
                         0,
-                    );
-                }
-                0
-            }
-            EE_SCREENS_SH_OBJECT_STORE => {
-                // SAFETY: live trigger tab
-                {
-                    crate::screens::editor_tscreen_ffi::ee_screens_sets_sub_call(
-                        se_trigger_tab(),
-                        EE_SCREENS_SE_TRIGGER_SCREEN_OBJECT as u32,
-                        EE_SCREENS_SETS_SCREEN_STORE,
-                        0.0,
-                        0.0,
                     );
                 }
                 0

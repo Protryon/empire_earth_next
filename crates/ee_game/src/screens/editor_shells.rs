@@ -293,11 +293,6 @@ fn make(op: u32, p: [usize; 3], i: &[i32; 4], f: &[f32; 4]) -> Option<usize> {
             toolkit(K::RadioButton, &m, Some(&text))
         }
         EE_SCREENS_SEPX_MAKE_TRISTATE => shell(EE_SCREENS_SHELL_TRISTATE, 0, &[], &m(0), &text, &[]),
-        EE_SCREENS_SEPX_MAKE_OBJ_EDIT => {
-            let mut m = m(2);
-            (m.max_chars, m.flag_a) = (c.extra[0] as i32, c.extra[1] != 0);
-            shell(EDIT, EE_SCREENS_SK_OBJECT_EDIT, &[], &m, b"", &[])
-        }
         EE_SCREENS_SEPX_MAKE_SHELL_COMBO => shell(COMBO, i[0] as u32, &[], &table(&c), b"", &lines()),
         EE_SCREENS_SEPX_MAKE_SCENARIO_COMBO => {
             let a = [c.number as i64, c.string as u32 as i64];
