@@ -75,7 +75,7 @@ impl SewHost for Host {
         crate::screens::editor_actions::delete_units(&mut crate::screens::editor_actions_ffi::Selection, what);
     }
     fn elevation(&mut self) -> Option<SewElevation> {
-        editor_seax::elevation(&mut Seax)
+        editor_seax::elevation(&mut Seax, crate::screens::editor_map_ffi::elevation_input())
     }
 }
 

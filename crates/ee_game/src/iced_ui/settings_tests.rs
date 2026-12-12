@@ -243,12 +243,11 @@ impl SettingsHost for FakeSettingsHost {
     fn put_settings(&mut self, _: &EeScreensSettingsRecord) {
         self.mutations += 1;
     }
-    fn text(&mut self, which: u32, _: u32) -> Vec<u8> {
-        if which == EE_SCREENS_TEXT_OUTPUT_DEVICES {
-            b"Headphones\0Speakers\0".to_vec()
-        } else {
-            Vec::new()
-        }
+    fn output_devices(&mut self) -> Vec<Vec<u8>> {
+        vec![b"Headphones".to_vec(), b"Speakers".to_vec()]
+    }
+    fn text(&mut self, _: u32, _: u32) -> Vec<u8> {
+        panic!("the settings view must use the form's device order without querying the system again")
     }
     fn put_text(&mut self, _: u32, _: u32, _: &[u8]) {
         self.mutations += 1;
@@ -286,6 +285,37 @@ fn tab_and_button_events_match_toolkit_form() {
 }
 
 #[test]
+fn confirmed_defaults_replace_all_three_tabs_without_leaving_the_active_one() {
+    use crate::iced_ui::mailbox::{Mailbox, OpenedTexts};
+
+    let mut screen = screen();
+    let mut mailbox = Mailbox::default();
+    for (group, tab) in [(1, Tab::Video), (2, Tab::Audio), (3, Tab::Interface)] {
+        screen.update(Message::SelectTab(tab));
+        screen.update(Message::Shadows(false));
+        screen.update(Message::SoundVolume(2));
+        screen.update(Message::AutosaveMinutes(3));
+        screen.update(Message::RestoreDefaults);
+        // Until the dialog is accepted, the user's edits remain visible.
+        assert_eq!(screen.state.sound_volume, 2);
+        mailbox.settings.groups = (1..=3).map(|i| (i, i == group)).collect();
+        let texts = Texts::read(&mut FakeSettingsHost::default(), true);
+        queue_restored(&mut mailbox, texts);
+        let Some(OpenedTexts::Settings(refreshed)) = mailbox.opened.pop() else {
+            panic!("missing restored settings");
+        };
+        screen.set_texts(*refreshed);
+        assert_eq!(screen.active_tab(), tab);
+        assert!(screen.state.shadows);
+        assert_eq!(screen.state.sound_volume, 80);
+        assert_eq!(screen.state.autosave_minutes, 15);
+        assert_eq!(screen.update(Message::Ok), [Action::Event(EE_SCREENS_GS_IN_GAME_OK)]);
+    }
+    screen.set_texts(sample_texts());
+    assert_eq!(screen.active_tab(), Tab::Video);
+}
+
+#[test]
 fn quality_preset_and_detail_controls_stay_in_sync() {
     let mut s = screen();
     // Choosing Lowest preset (0) turns off shadows/clouds/ambients and sets model/effect to Low
@@ -311,12 +341,32 @@ fn quality_preset_and_detail_controls_stay_in_sync() {
 }
 
 #[test]
+fn music_drag_fires_one_model_event_per_change_and_no_button_click() {
+    use crate::iced_ui::actions::{menus, MenuAction, ScreenAction};
+    use crate::screens::settings_form::EE_SCREENS_GS_MUSIC_VOLUME;
+    use crate::screens::settings_model::{specs, SettingsControls};
+
+    let mut screen = screen();
+    let mut controls = SettingsControls::default();
+    controls.build(specs(&UiDb::repo(), FORM_SETTINGS, &mut |_| Vec::new()));
+    for (value, changed) in [(64, true), (63, true), (63, false)] {
+        let actions = menus::settings(&mut screen, Message::MusicVolume(value));
+        let [ScreenAction::Menu(MenuAction::Settings(Action::SetRange { control, value: range }))] = actions.as_slice()
+        else {
+            panic!("expected just a slider change, got {actions:?}");
+        };
+        assert!(!actions[0].plays_click_sound());
+        assert_eq!((*control, *range), (CTL_MUSIC_VOLUME, value));
+        controls.set_range(*control, *range);
+        assert_eq!(controls.fired.pop_front(), changed.then_some((EE_SCREENS_GS_MUSIC_VOLUME, CTL_MUSIC_VOLUME)));
+        assert!(controls.fired.is_empty());
+    }
+}
+
+#[test]
 fn audio_and_interface_updates_clamp_and_emit_actions() {
     let mut s = screen();
-    assert_eq!(
-        s.update(Message::MusicVolume(150)),
-        vec![Action::SetRange { control: CTL_MUSIC_VOLUME, value: 100 }, Action::Event(EE_SCREENS_GS_MUSIC_VOLUME)]
-    );
+    assert_eq!(s.update(Message::MusicVolume(150)), vec![Action::SetRange { control: CTL_MUSIC_VOLUME, value: 100 }]);
     assert_eq!(s.state.music_volume, 100);
 
     assert_eq!(
@@ -351,6 +401,7 @@ fn texts_read_populates_strings_and_initial_state_without_mutating_host() {
     assert_eq!(t.cancel, "S7004");
     assert_eq!(t.restore_defaults, "S30268");
     assert_eq!(t.output_devices, vec!["S33148", "Headphones", "Speakers"]);
+    assert_eq!(t.output_devices[t.initial.output_device], "Headphones");
     assert_eq!(t.initial.window_mode, 1);
     assert_eq!(t.initial.quality, 4);
     assert_eq!(t.initial.music_volume, 65);

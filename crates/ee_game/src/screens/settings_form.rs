@@ -241,6 +241,10 @@ pub trait SettingsHost {
     fn list_append(&mut self, control: u32, text: &[u8]);
     fn combo_data(&mut self, control: u32, line: u32) -> Vec<u8>;
     fn list_data(&mut self, control: u32, line: u32) -> Vec<u8>;
+    /// Device names in the order used by Apply, excluding the system default at line zero.
+    fn output_devices(&mut self) -> Vec<Vec<u8>> {
+        split_list(&self.text(EE_SCREENS_TEXT_OUTPUT_DEVICES, 0))
+    }
     fn release_mouse(&mut self, control: u32);
     fn show(&mut self, control: u32, mode: u32);
     fn label_number(&mut self, control: u32, value: i32);

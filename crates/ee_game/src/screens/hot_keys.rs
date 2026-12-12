@@ -129,9 +129,26 @@ fn unit_selection(event: u32) -> (i32, bool, bool, bool) {
     (event as u16 as i32, event & 1 << 16 != 0, event & 1 << 17 != 0, event & 1 << 18 != 0)
 }
 
-/// The HUD captures Shift on click. A later key release must not change an add into a replacement.
-pub(crate) fn select_idle_citizen(h: &mut impl HotKeyHost, shift: bool) {
-    select_units(h, crate::screens::factories::idle_citizen_event(), Some(shift));
+/// The two idle-unit selectors shared by the form's event factory and the HUD.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum IdleUnit {
+    Citizen,
+    Military,
+}
+
+impl IdleUnit {
+    pub(crate) fn event(self) -> u32 {
+        const TYPE_CITIZEN: i32 = 0x20;
+        match self {
+            Self::Citizen => ee_screens_hot_key_unit_selection(TYPE_CITIZEN, true, false, false),
+            Self::Military => ee_screens_hot_key_unit_selection(0, false, true, false),
+        }
+    }
+
+    /// The HUD captures Shift on click. A later key release must not change an add into a replacement.
+    pub(crate) fn select(self, h: &mut impl HotKeyHost, shift: bool) {
+        select_units(h, self.event(), Some(shift));
+    }
 }
 
 /// `EEUIEHKUnitSelection`: the hot key's units (idle citizens, idle military, town centres and capitols, or a unit

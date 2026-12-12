@@ -261,7 +261,7 @@ fn hud_idle_citizen_uses_captured_shift() {
     };
     for (shift, expected) in [(true, "  local 118 255 17"), (false, "  local 72 255 17")] {
         let mut h = World { shift: i64::from(!shift), units: vec![unit.clone()], ..World::default() };
-        select_idle_citizen(&mut h, shift);
+        IdleUnit::Citizen.select(&mut h, shift);
         assert!(h.out.iter().any(|s| s == expected));
         assert!(!h.out.iter().any(|s| s == "  keyentity 225"));
     }

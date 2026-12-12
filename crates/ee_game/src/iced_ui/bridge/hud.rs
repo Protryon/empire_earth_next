@@ -258,25 +258,17 @@ pub(crate) fn dispatch_hud_action(form: Cpp, action: hud::Action) {
             let ctl = direct::control(form, control);
             crate::screens::status_button::dispatch_live_click(form, ctl, right_button, shift);
         }
-        hud::Action::IdleCitizen { shift } => {
+        hud::Action::SelectIdle { unit, shift } => {
             let mut host = crate::screens::menus_ffi::Form(form, std::ptr::null_mut());
-            crate::screens::hot_keys::select_idle_citizen(&mut host, shift);
+            unit.select(&mut host, shift);
         }
         hud::Action::SavedGroup { group, click } => {
             let ctl = direct::control(form, hud::CTL_CONTROL_GROUP_FIRST + group);
             crate::screens::shells_ffi::with_kind(ctl, |kind, c| kind.hud_saved_group_click(c, group, click));
         }
-        hud::Action::TriggerControl { control, right_button } => {
+        hud::Action::Upgrade { control, right_button } => {
             let ctl = direct::control(form, control);
-            if !ctl.is_null() {
-                if let Some(r) = direct::with_fields(ctl, |f| {
-                    [f.mRectangle.left, f.mRectangle.top, f.mRectangle.right, f.mRectangle.bottom]
-                }) {
-                    set_form_mouse((r[0] + r[2]) * 0.5, (r[1] + r[3]) * 0.5);
-                }
-                let slot = if right_button { S::MouseRButtonUp } else { S::ButtonUp };
-                slot_of(ctl, slot, 0, 0, &NO_F);
-            }
+            crate::screens::ctl_slots::hud_upgrade_click(ctl, right_button);
         }
         hud::Action::Minimap(ev) => {
             let ctl = direct::control(form, hud::CTL_MINIMAP);

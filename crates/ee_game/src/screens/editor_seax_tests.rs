@@ -10,11 +10,12 @@ type Answer = Box<dyn FnMut(u32, &mut SeaxArgs) -> isize>;
 struct Rec {
     calls: Vec<(u32, usize, usize, [i32; 5])>,
     answer: Answer,
+    files: Vec<(usize, Vec<u8>)>,
 }
 
 impl Rec {
     fn new(answer: impl FnMut(u32, &mut SeaxArgs) -> isize + 'static) -> Self {
-        Rec { calls: Vec::new(), answer: Box::new(answer) }
+        Rec { calls: Vec::new(), answer: Box::new(answer), files: Vec::new() }
     }
     fn ops(&self) -> Vec<u32> {
         self.calls.iter().map(|c| c.0).collect()
@@ -22,6 +23,10 @@ impl Rec {
 }
 
 impl SeaxHost for Rec {
+    fn set_file(&mut self, spec: usize, file: &[u8]) {
+        self.files.push((spec, file.to_vec()));
+    }
+
     fn x(&mut self, op: u32, a: &mut SeaxArgs) -> isize {
         self.calls.push((op, a.p, a.q, [a.i[0], a.i[1], a.i[2], a.i[3], a.i[4]]));
         (self.answer)(op, a)
@@ -291,7 +296,6 @@ fn elevation_reads_the_pair_and_frees_both_specs() {
     let mut specs = 0;
     let mut last_read = 0;
     let mut h = Rec::new(move |op, a| match op {
-        EE_SCREENS_SEAX_SELECTION_GET => 4,
         EE_SCREENS_SEAX_SPEC_NEW => {
             specs += 1;
             specs
@@ -308,20 +312,19 @@ fn elevation_reads_the_pair_and_frees_both_specs() {
             0
         }
         EE_SCREENS_SEAX_READ_COUNT => last_read,
-        EE_SCREENS_SEAX_EDIT_INT => a.i[0] as isize,
         _ => 0,
     });
-    let e = elevation(&mut h).unwrap();
+    let settings = crate::screens::editor_map::MapElevation {
+        file: b"Coast\xe9".to_vec(),
+        water_cutoff: 12,
+        water_depth: -24,
+        land_height: 35,
+        land_cutoff: 8,
+    };
+    let e = elevation(&mut h, Some(settings)).unwrap();
+    assert_eq!(h.files, [(1, b"Coast\xe9.dat".to_vec()), (2, b"Coast\xe9.txt".to_vec())]);
     assert_eq!((e.width, e.height, e.data.len()), (2, 3, 6));
-    assert_eq!(
-        [e.water_cutoff, e.water_depth, e.land_height, e.land_cutoff],
-        [
-            EE_SCREENS_SE_MAP_WATER_CUTOFF,
-            EE_SCREENS_SE_MAP_WATER_DEPTH,
-            EE_SCREENS_SE_MAP_LAND_HEIGHT,
-            EE_SCREENS_SE_MAP_LAND_CUTOFF
-        ]
-    );
+    assert_eq!([e.water_cutoff, e.water_depth, e.land_height, e.land_cutoff], [12, -24, 35, 8]);
     let map_read = h.calls.iter().find(|c| c.0 == EE_SCREENS_SEAX_SPEC_READ && c.1 == 1).unwrap();
     assert_eq!(map_read.3[0], 12);
     let tail: Vec<_> = h.calls.iter().rev().take(4).map(|c| (c.0, c.1)).collect();
@@ -336,8 +339,9 @@ fn elevation_reads_the_pair_and_frees_both_specs() {
     );
     // nothing picked: nothing made
     let mut none = Rec::new(|_, _| 0);
-    assert!(elevation(&mut none).is_none());
-    assert_eq!(none.ops(), [EE_SCREENS_SEAX_ELEVATION_SELECTION, EE_SCREENS_SEAX_SELECTION_GET]);
+    assert!(elevation(&mut none, None).is_none());
+    assert!(none.ops().is_empty());
+    assert!(none.files.is_empty());
 }
 
 #[test]

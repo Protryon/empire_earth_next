@@ -10,7 +10,7 @@ use crate::screens::chat::{
 };
 use crate::screens::civ_builder::*;
 use crate::screens::diplomacy::EE_SCREENS_DS_OPEN;
-use crate::screens::hot_keys::ee_screens_hot_key_unit_selection;
+use crate::screens::hot_keys::IdleUnit;
 use crate::screens::main_game::*;
 use crate::screens::main_game_options::EE_SCREENS_GO_DISPLAY_INTRO;
 use crate::screens::menus::EE_SCREENS_MAIN_OPEN;
@@ -25,14 +25,6 @@ pub const EE_SCREENS_CPP_CANCEL_LOAD: u32 = 0x0001_0001;
 pub const EE_SCREENS_CPP_LOAD_UNIT: u32 = 0x0001_0002;
 /// WON's server select form's open event (`EEUIEWNSOpen`).
 pub const EE_SCREENS_CPP_WNS_OPEN: u32 = 0x0001_0003;
-
-/// `kUnitTypeCitizen` (the idle citizen button's selection).
-const FACTORY_UNIT_TYPE_CITIZEN: i32 = 0x20;
-
-/// Select the next idle worker, shared by the form's event table and the HUD.
-pub(crate) fn idle_citizen_event() -> u32 {
-    ee_screens_hot_key_unit_selection(FACTORY_UNIT_TYPE_CITIZEN, true, false, false)
-}
 
 /// The chat log form's (`EECreateChatLogEvent`): its Close.
 fn chat_log_event_for(id: u32) -> u32 {
@@ -77,8 +69,8 @@ fn main_game_event_for(id: u32) -> u32 {
         211 | 24 => EE_SCREENS_MG_DISPLAY_CIV_BUILDER,
         212 | 122 => EE_SCREENS_GO_DISPLAY_INTRO,
         27 => EE_SCREENS_CPP_LOAD_UNIT,
-        138 => idle_citizen_event(),
-        139 => ee_screens_hot_key_unit_selection(0, false, true, false),
+        138 => IdleUnit::Citizen.event(),
+        139 => IdleUnit::Military.event(),
         140 => EE_SCREENS_MG_RALLY_FIGHTER,
         141 => EE_SCREENS_MG_RALLY_BOMBER,
         142 => EE_SCREENS_MG_RALLY_ATOMIC,

@@ -1951,3 +1951,9 @@ Decided by the owner on 2026-12-10 (recorded by `p3-0`). They override the secti
   - Integrated Linux checks at d7fba44eb passed both release builds, the unsafe ratchet, workspace
     tests (7,702 passed, 10 ignored), Clippy, rustfmt, tour with input checks, AI game and LAN game
     through the lobby on converted data. The screenshot comparisons are separate from these checks.
+
+- 2026-12-12, integration 63903c961. HUD unit selection, saved groups and idle input, editor brush and map
+  mode, modal Back navigation, Linux fixture pointer placement and Internet room and whisper history.
+  Both Linux builds, unsafe ratchet, Rust gate (7,714 passed, 10 ignored), gameplay tour, AI and LAN passed.
+  EE-SIM editor matched all 14,528 pre-change lines. Internet delivery tested offline only. The previous
+  checkpoint's WON comparison passed 32/33. The host adapter dialog exceeded its text limit on Linux.
