@@ -86,7 +86,7 @@ pub fn pump() -> bool {
         }
         {
             let _relock = Relock(section, depth);
-            if ee_won_gui::gamewin::driving() {
+            if ee_won_lobby::lobbyrun::driving() {
                 // the WON lobby, driven from here (P3-6 step 3): this pass's event offered to the iced screens, the
                 // rest the lobby window manager's (the lobby forwards the game window's own to the user interface)
                 if sys::PlatWindowPollEvent(&mut event) == 0 {

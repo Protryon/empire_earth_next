@@ -207,11 +207,11 @@ pub(crate) fn clear_init_failed() {
 /// on the game's window manager with the failure dialog begun in it; the dialog's end exits the loop, and the loop's
 /// end runs `on_end` (at once without a manager).
 pub(crate) fn begin_failure_dialog(window: isize, on_end: ee_won_gui::wmobj::DialogEnd) {
-    if let Err(on_end) = gamewin::begin_loop(on_end) {
+    if let Err(on_end) = crate::lobbyrun::begin(on_end) {
         return on_end(0);
     }
-    if gamewin::begin_dialog(window, failure_dialog() as isize, Box::new(|_| gamewin::exit_loop())).is_err() {
-        gamewin::exit_loop();
+    if gamewin::begin_dialog(window, failure_dialog() as isize, Box::new(|_| crate::lobbyrun::exit())).is_err() {
+        crate::lobbyrun::exit();
     }
 }
 

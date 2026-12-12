@@ -381,15 +381,15 @@ pub(crate) fn dlg_call(call: crate::dlglogic::EeWonDlgLogicCall, a: isize, b: is
 /// for it, the dialog's end exits it, and `on_end` runs with the dialog's result at the loop's end, once the window
 /// manager is no longer driven for it.
 pub(crate) fn dlg_begin_driven(dialog: isize, on_end: ee_won_gui::wmobj::DialogEnd) {
-    use ee_won_gui::gamewin;
-    if gamewin::driving() {
+    use crate::lobbyrun;
+    if lobbyrun::driving() {
         return dlg_begin(dialog, on_end);
     }
     let result = std::sync::Arc::new(std::sync::Mutex::new(0));
     let read = std::sync::Arc::clone(&result);
     let loop_end: ee_won_gui::wmobj::DialogEnd =
         Box::new(move |_| on_end(*read.lock().unwrap_or_else(|e| e.into_inner())));
-    if let Err(loop_end) = gamewin::begin_loop(loop_end) {
+    if let Err(loop_end) = lobbyrun::begin(loop_end) {
         // no manager (or no window): no dialog, as `LobbyDoDialog` without a lobby
         return loop_end(-1);
     }
@@ -397,7 +397,7 @@ pub(crate) fn dlg_begin_driven(dialog: isize, on_end: ee_won_gui::wmobj::DialogE
         dialog,
         Box::new(move |r| {
             *result.lock().unwrap_or_else(|e| e.into_inner()) = r;
-            gamewin::exit_loop();
+            lobbyrun::exit();
         }),
     );
 }
