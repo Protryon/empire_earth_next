@@ -2318,12 +2318,54 @@ impl EeWonRouteLogic {
         self.ev_friend(f, 0);
     }
 
+    fn player_menu(&self, client: isize, user_id: u32, command: crate::lanview::PlayerCommand) {
+        use crate::lanview::PlayerCommand as Command;
+        if self.pending.get() != 0 || self.won_id(client) != user_id {
+            return;
+        }
+        let me = self.my_client();
+        if me == 0 {
+            return;
+        }
+        if client == me {
+            if let Command::Away(away) = command {
+                self.suppress_idle.set(away);
+                self.set_client_flags(self.connection(), AWAY, if away { AWAY } else { 0 }, 0, 0);
+            }
+            return;
+        }
+        match command {
+            Command::Away(_) => {}
+            Command::Block(value) => {
+                self.h(Op::SetBlocked, &[client, isize::from(value)]);
+            }
+            Command::Ignore(value) => {
+                self.h(Op::SetIgnored, &[client, isize::from(value)]);
+            }
+            Command::Invite(value) => {
+                if self.cnum(me, C_GAME_ID) != self.cnum(client, C_GAME_ID) {
+                    self.invite_client(client, value, 0);
+                }
+            }
+            Command::Friend(true) => self.add_client_friend(client),
+            Command::Friend(false) => {
+                if self.cb(client, C_FRIEND) {
+                    self.selected_friend_action(crate::lanview::InternetFriendAction::Remove(user_id));
+                }
+            }
+        }
+    }
+
     /// Actions from a selected row, after the UI thread resolves the current client.
     pub(crate) fn selected_player_action(&self, client: isize, action: crate::lanview::InternetPlayerAction) {
-        if client == 0 || self.connection() == 0 || self.my_client() == client {
+        if client == 0 || self.connection() == 0 {
             return;
         }
         match action {
+            crate::lanview::InternetPlayerAction::Menu { user_id, command } => {
+                self.player_menu(client, user_id, command)
+            }
+            _ if self.my_client() == client => {}
             crate::lanview::InternetPlayerAction::AddFriend => self.add_client_friend(client),
             crate::lanview::InternetPlayerAction::Moderate(input) => {
                 use crate::lanview::ModerationKind;
