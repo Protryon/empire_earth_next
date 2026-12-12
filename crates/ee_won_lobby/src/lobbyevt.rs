@@ -418,7 +418,7 @@ fn with_handle<R>(handle: usize, f: impl FnOnce(&EeWonLobbyEvt) -> R) -> Option<
     Some(f(e))
 }
 
-fn with_handle_mut<R>(handle: usize, f: impl FnOnce(&mut EeWonLobbyEvt) -> R) -> Option<R> {
+pub(crate) fn with_handle_mut<R>(handle: usize, f: impl FnOnce(&mut EeWonLobbyEvt) -> R) -> Option<R> {
     let mut g = evts();
     let e = handle.checked_sub(1).and_then(|i| g.get_mut(i)).and_then(|s| s.as_mut())?;
     Some(f(e))

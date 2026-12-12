@@ -5,6 +5,9 @@
 //!
 //! UI thread only. An action may leave a dialog on the stack until a later pass of the game pump.
 
+mod account;
+pub use account::{submit_account, AccountRequest};
+
 use crate::eegame::{EeGameRef, EeWonEeGameCall as G};
 use crate::lanobj::LanChatLine;
 use crate::modelobj::{self, EeWonModelCall as MC, EeWonModelField as MF, ModelText};
@@ -365,6 +368,20 @@ pub fn internet_show_login_screen() {
 pub fn show_lan_screen() {
     if is_open() {
         crate::gameprv::ee_won_lobby_show_lan_screen();
+    }
+}
+
+/// Select the requested tab after switching screens, which restores the last tab.
+pub fn open_lan_tab(tab: LanTab) {
+    show_lan_screen();
+    set_active_tab(tab);
+}
+
+/// The Internet root may show login or the current routing session. Only AccountLogic can sign in.
+pub fn return_to_internet() {
+    if is_open() && !on_internet_screen() {
+        crate::gameprv::ee_won_lobby_show_login_screen();
+        crate::gameprv::ee_won_lobby_show_login_page(0);
     }
 }
 

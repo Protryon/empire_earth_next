@@ -348,13 +348,39 @@ pub(in super::super) fn dispatch_won_internet_action(action: won_internet::Actio
         won_internet::Action::RefreshGames => ee_won_lobby::lanview::internet_refresh_games(),
         won_internet::Action::HostGame => ee_won_lobby::gameprv::lan_host_game(),
         won_internet::Action::Logout => ee_won_lobby::lanview::internet_logout(),
-        won_internet::Action::SelectRootTab(won_internet::RootTab::Lan) => ee_won_lobby::lanview::show_lan_screen(),
+        won_internet::Action::SelectRootTab(tab) => {
+            use ee_won_lobby::lanview::{self, LanTab};
+            match tab {
+                won_internet::RootTab::Internet => lanview::return_to_internet(),
+                won_internet::RootTab::Lan => lanview::open_lan_tab(LanTab::Lan),
+                won_internet::RootTab::DirectConnect => lanview::open_lan_tab(LanTab::DirectConnect),
+            }
+        }
+        won_internet::Action::OpenOptions => ee_won_lobby::lanview::open_lan_tab(ee_won_lobby::lanview::LanTab::Options),
         won_internet::Action::OpenCreateAccount => ee_won_lobby::lanview::open_create_account(),
         won_internet::Action::OpenTou => ee_won_lobby::lanview::open_tou(),
         won_internet::Action::OpenCredits => ee_won_lobby::lanview::open_credits(),
         won_internet::Action::AcceptTou => ee_won_lobby::lanview::end_dialog(true),
         won_internet::Action::DeclineTou | won_internet::Action::CloseCredits => {
             ee_won_lobby::lanview::end_dialog(false);
+        }
+        won_internet::Action::Login { username, password, remember_password } => {
+            ee_won_lobby::lanview::submit_account(ee_won_lobby::lanview::AccountRequest::Login {
+                username: &username,
+                password: &password,
+                remember: remember_password,
+            })
+        }
+        won_internet::Action::CreateAccount { username, password, email, month, day, year, newsletter } => {
+            ee_won_lobby::lanview::submit_account(ee_won_lobby::lanview::AccountRequest::Create {
+                username: &username,
+                password: &password,
+                email: &email,
+                month,
+                day,
+                year,
+                newsletter,
+            })
         }
         won_internet::Action::JoinGame { game_id, game_name } => {
             ee_won_lobby::lanview::internet_join_game(game_id, &game_name)
@@ -380,8 +406,6 @@ pub(in super::super) fn dispatch_won_internet_action(action: won_internet::Actio
         }
         won_internet::Action::SelectRootTab(_)
         | won_internet::Action::OpenOptions
-        | won_internet::Action::Login { .. }
-        | won_internet::Action::CreateAccount { .. }
         | won_internet::Action::CreateRoom { .. }
         | won_internet::Action::AdminAction { .. }
         | won_internet::Action::RemoveBadUser(_) => {}

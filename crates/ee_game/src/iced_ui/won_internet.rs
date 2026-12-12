@@ -675,7 +675,9 @@ impl WonGameRow {
     }
 
     pub fn is_joinable(&self) -> bool {
-        self.join_allowed && self.status == GameStatus::Open && (self.max_players == 0 || self.players < self.max_players)
+        self.join_allowed
+            && self.status == GameStatus::Open
+            && (self.max_players == 0 || self.players < self.max_players)
     }
 }
 
@@ -1091,7 +1093,7 @@ pub enum WonInternetAction {
     BackToMainMenu,
     RetryInit,
     Login { username: String, password: String, remember_password: bool },
-    CreateAccount { username: String, password: String, email: String },
+    CreateAccount { username: String, password: String, email: String, month: u8, day: u8, year: u16, newsletter: bool },
     AcceptTou,
     DeclineTou,
     CloseCredits,
@@ -1410,10 +1412,7 @@ impl WonRootScreen {
                     let password = self.login_form.password.clone();
                     let remember_password = self.login_form.remember_password;
                     self.login_form.error = None;
-                    self.snapshot.username = username.clone();
-                    self.snapshot.is_logged_in = true;
-                    self.snapshot.connection_status = ConnectionStatus::Authenticated;
-                    self.snapshot.sub_view = WonSubView::InternetLobby;
+                    // Only a successful response from AccountLogic changes the active screen.
                     vec![WonInternetAction::Login { username, password, remember_password }]
                 }
                 Err(err) => {
@@ -1496,11 +1495,17 @@ impl WonRootScreen {
                     let email = self.create_account_form.email.trim().to_owned();
                     self.create_account_form.error = None;
                     self.login_form.username = username.clone();
-                    self.snapshot.username = username.clone();
-                    self.snapshot.is_logged_in = true;
-                    self.snapshot.connection_status = ConnectionStatus::Authenticated;
-                    self.snapshot.sub_view = WonSubView::InternetLobby;
-                    vec![WonInternetAction::CreateAccount { username, password, email }]
+                    // Only a successful response from AccountLogic changes the active screen.
+                    let form = &self.create_account_form;
+                    vec![WonInternetAction::CreateAccount {
+                        username,
+                        password,
+                        email,
+                        month: form.birth_month.parse().unwrap_or_default(),
+                        day: form.birth_day.parse().unwrap_or_default(),
+                        year: form.birth_year.parse().unwrap_or_default(),
+                        newsletter: form.newsletter,
+                    }]
                 }
                 Err(err) => {
                     self.create_account_form.error = Some(err);
@@ -2824,13 +2829,8 @@ impl<'a> WonInternetLobbyView<'a> {
                 ))
                 .width(Length::Fill),
                 Space::new().width(Length::Fixed(300.0 * sx)),
-                container(self.screen.label(
-                    &game.players_label(),
-                    LobbyFontId::Default,
-                    sy,
-                    Color::WHITE
-                ))
-                .width(Length::Fixed(lan.col_players_w * sx)),
+                container(self.screen.label(&game.players_label(), LobbyFontId::Default, sy, Color::WHITE))
+                    .width(Length::Fixed(lan.col_players_w * sx)),
                 container(self.screen.label(&game.ping_label(), LobbyFontId::Default, sy, MUTED_TEXT))
                     .width(Length::Fixed(lan.col_ping_w * sx)),
             ]
@@ -3262,13 +3262,8 @@ impl<'a> WonInternetLobbyView<'a> {
                     Color::WHITE
                 ))
                 .width(Length::FillPortion(4)),
-                container(self.screen.label(
-                    &game.players_label(),
-                    LobbyFontId::Default,
-                    sy,
-                    Color::WHITE
-                ))
-                .width(Length::FillPortion(2)),
+                container(self.screen.label(&game.players_label(), LobbyFontId::Default, sy, Color::WHITE))
+                    .width(Length::FillPortion(2)),
                 container(self.screen.label(t.skill_level(game.skill_level), LobbyFontId::Default, sy, MUTED_TEXT))
                     .width(Length::FillPortion(2)),
                 container(self.screen.label(t.game_status(game.status), LobbyFontId::Bold, sy, game.status.color()))

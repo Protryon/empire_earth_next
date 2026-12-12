@@ -326,7 +326,9 @@ fn login_and_create_account_validation_and_tou_gating() {
             remember_password: true,
         }]
     );
-    assert_eq!(s.sub_view(), WonSubView::InternetLobby);
+    assert_eq!(s.sub_view(), WonSubView::Login);
+    assert!(!s.snapshot().is_logged_in);
+    s.set_snapshot(sample_lobby_snapshot(false));
     assert!(s.snapshot().is_logged_in);
 
     // Logout returns to Login
@@ -375,9 +377,14 @@ fn login_and_create_account_validation_and_tou_gating() {
             username: "Augustus".into(),
             password: "pass1234".into(),
             email: "augustus@rome.example".into(),
+            month: 9,
+            day: 23,
+            year: 1985,
+            newsletter: true,
         }]
     );
-    assert_eq!(s.sub_view(), WonSubView::InternetLobby);
+    assert_eq!(s.sub_view(), WonSubView::CreateAccount);
+    assert!(!s.snapshot().is_logged_in);
 }
 
 #[test]
