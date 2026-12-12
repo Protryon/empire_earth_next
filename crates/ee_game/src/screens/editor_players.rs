@@ -571,7 +571,7 @@ impl PlayerIdentity {
     }
 
     pub(crate) fn edit(&mut self, name: &[u8]) {
-        let n = ee_ui::text::offset(&ee_ui::text::Platform, name, 50);
+        let n = ee_base::plat_ui::text::offset(&ee_base::plat_ui::text::Platform, name, 50);
         self.name = name[..n].into();
     }
 }
