@@ -867,13 +867,6 @@ pub(crate) fn sepx(op: u32, p: [usize; 3], i: &mut [i32; 4]) -> Option<i32> {
     use crate::screens::editor_seplx::*;
     let c = p[0] as Cpp;
     match op {
-        EE_SCREENS_SEPX_EVENT_START_EPOCH => {
-            return Some(out(i, see_on(crate::screens::editor_events::EE_SCREENS_SEE_START_EPOCH, p[1])));
-        }
-        EE_SCREENS_SEPX_SET_TRIGGER => {
-            direct::control_call(c, EeUiControlCall::SetTrigger, i[0] as u32 as isize, p[1] as isize);
-        }
-        EE_SCREENS_SEPX_EVENT_RELEASE => Ffi.event_dereference(p[1]),
         EE_SCREENS_SEPX_POST_ACTION => crate::screens::actions_ffi::ee_screens_actions_post(ptr::<c_void>(p[0])),
         EE_SCREENS_SEPX_ACTION_RELEASE => Ffi.action_dereference(p[0]),
         EE_SCREENS_SEPX_MINIMAP => return Some(!get!(gMiniMap).is_null() as i32),

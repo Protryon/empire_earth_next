@@ -36,12 +36,6 @@ pub const EE_SCREENS_SEPX_SET_OPTIONS_ENGINE: u32 = 54;
 pub const EE_SCREENS_SEPX_APPLY_ENGINE: u32 = 55;
 pub const EE_SCREENS_SEPX_AI_GET: u32 = 60;
 pub const EE_SCREENS_SEPX_AI_SET: u32 = 70;
-/// The events (their handle answered): `new EESEERust(kSEEStartEpoch, p1)`, `new UIESliderChange(p1, 1, 0)`,
-/// p0's `SetTriggerEvent(i0, p1)`; p1's `Dereference()`.
-pub const EE_SCREENS_SEPX_EVENT_START_EPOCH: u32 = 80;
-pub const EE_SCREENS_SEPX_EVENT_SLIDER: u32 = 81;
-pub const EE_SCREENS_SEPX_SET_TRIGGER: u32 = 85;
-pub const EE_SCREENS_SEPX_EVENT_RELEASE: u32 = 86;
 /// `new EESEAChangeWorldPlayerCount(i0)`, `gUserInterface->PostAction(p0)`, its `Dereference()`.
 pub const EE_SCREENS_SEPX_COUNT_ACTION: u32 = 87;
 pub const EE_SCREENS_SEPX_POST_ACTION: u32 = 88;
@@ -144,17 +138,6 @@ pub fn compose(x: &mut Sepx, op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [
                 _ => 0,
             }
         }
-        EE_SCREENS_SEPL_OP_EVENT => {
-            let make = match i[1] {
-                EE_SCREENS_SEPL_EVENT_START_EPOCH => EE_SCREENS_SEPX_EVENT_START_EPOCH,
-                EE_SCREENS_SEPL_EVENT_SLIDER => EE_SCREENS_SEPX_EVENT_SLIDER,
-                _ => return None,
-            };
-            let event = mk(x, make, p, ii);
-            st(x, EE_SCREENS_SEPX_SET_TRIGGER, [p[0], event, 0], [i[0], 0, 0, 0]);
-            st(x, EE_SCREENS_SEPX_EVENT_RELEASE, [0, event, 0], [0; 4]);
-            0
-        }
         EE_SCREENS_SEPL_OP_POST_PLAYER_COUNT => {
             let action = mk(x, EE_SCREENS_SEPX_COUNT_ACTION, p, ii);
             st(x, EE_SCREENS_SEPX_POST_ACTION, [action, 0, 0], [0; 4]);
@@ -223,14 +206,13 @@ pub fn compose(x: &mut Sepx, op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [
 /// `SeplFont(i0)->GetHeight()`.
 pub const EE_SCREENS_SEPX_FONT_HEIGHT: u32 = 120;
 /// The controls by kind (their handle answered), each with the record's font, text, numbers and the rectangle f:
-/// a label, an edit box, a combo box (with the epochs' titles), the max player combo, a check box, a slider, the unit
+/// a label, an edit box, a combo box, a check box, a slider, the unit
 /// types radio, the tech list, colour button, a radio, the
 /// trigger screens' combo boxes (a shell of kind i0, the scenario's with its
 /// arguments, the plain one), a text button, the unit lists (plain, effect, object, the unit tab's).
 pub const EE_SCREENS_SEPX_MAKE_LABEL: u32 = 121;
 pub const EE_SCREENS_SEPX_MAKE_EDIT: u32 = 122;
 pub const EE_SCREENS_SEPX_MAKE_COMBO: u32 = 123;
-pub const EE_SCREENS_SEPX_MAKE_COMBO_EPOCHS: u32 = 124;
 pub const EE_SCREENS_SEPX_MAKE_CHECK: u32 = 126;
 pub const EE_SCREENS_SEPX_MAKE_SLIDER: u32 = 127;
 pub const EE_SCREENS_SEPX_MAKE_COLOR: u32 = 133;
@@ -343,12 +325,7 @@ unsafe fn make(x: &mut Sepx, p: [usize; 3]) -> i32 {
             h
         }
         EE_SCREENS_SEPL_COMBO => {
-            let op = if c.extra[0] == EE_SCREENS_SEPL_LINES_EPOCHS {
-                EE_SCREENS_SEPX_MAKE_COMBO_EPOCHS
-            } else {
-                EE_SCREENS_SEPX_MAKE_COMBO
-            };
-            let h = made(x, op, rect, [0; 4]);
+            let h = made(x, EE_SCREENS_SEPX_MAKE_COMBO, rect, [0; 4]);
             if c.bg >= 0.0 {
                 set(x, h, EE_SCREENS_SEPX_BG, [0; 4], c.bg);
             }

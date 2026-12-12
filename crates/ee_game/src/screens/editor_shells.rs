@@ -17,9 +17,8 @@ use ee_ui::tableobj::{EeUiTableKind as K, EeUiTableMake as Make};
 use crate::screens::editor_players::*;
 use crate::screens::editor_sepl::*;
 use crate::screens::editor_seplx::{
-    EE_SCREENS_SEPX_COMBO_APPEND_LINES, EE_SCREENS_SEPX_LINES_CLEAR, EE_SCREENS_SEPX_LINES_PUSH,
-    EE_SCREENS_SEPX_LINES_TAKE_PENDING, EE_SCREENS_SEPX_PENDING_CLEAR, EE_SCREENS_SEPX_PENDING_PUSH,
-    EE_SCREENS_SEPX_SET_TEXT,
+    EE_SCREENS_SEPX_LINES_CLEAR, EE_SCREENS_SEPX_LINES_TAKE_PENDING, EE_SCREENS_SEPX_PENDING_CLEAR,
+    EE_SCREENS_SEPX_PENDING_PUSH, EE_SCREENS_SEPX_SET_TEXT,
 };
 use crate::screens::shells::*;
 
@@ -112,16 +111,11 @@ pub(crate) fn sepx(op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [f32; 4]) -
     match op {
         EE_SCREENS_SEPX_SET_TEXT => TEXT.with(|t| *t.borrow_mut() = text_in()),
         EE_SCREENS_SEPX_LINES_CLEAR => LINES.with(|l| l.borrow_mut().clear()),
-        EE_SCREENS_SEPX_LINES_PUSH => LINES.with(|l| l.borrow_mut().push(text_in())),
         EE_SCREENS_SEPX_LINES_TAKE_PENDING => {
             LINES.with(|l| PENDING.with(|q| core::mem::swap(&mut *l.borrow_mut(), &mut *q.borrow_mut())))
         }
         EE_SCREENS_SEPX_PENDING_CLEAR => PENDING.with(|l| l.borrow_mut().clear()),
         EE_SCREENS_SEPX_PENDING_PUSH => PENDING.with(|l| l.borrow_mut().push(text_in())),
-        EE_SCREENS_SEPX_COMBO_APPEND_LINES => {
-            let lines = LINES.with(|l| l.borrow().clone());
-            crate::screens::editor_direct::combo_append_lines(p[0] as Cpp, &lines);
-        }
         EE_SCREENS_SEPX_EDIT_TEXT => {
             let t = TEXT.with(|t| t.borrow().clone());
             crate::screens::editor_direct::edit_set_text(p[2] as Cpp, &t);
@@ -253,7 +247,6 @@ fn make(op: u32, p: [usize; 3], i: &[i32; 4], f: &[f32; 4]) -> Option<usize> {
             toolkit(K::EditBox, &m, None)
         }
         EE_SCREENS_SEPX_MAKE_COMBO => shell(EE_SCREENS_SHELL_COMBO, 0, &[], &combo(2, 400, 0), b"", &[]),
-        EE_SCREENS_SEPX_MAKE_COMBO_EPOCHS => shell(EE_SCREENS_SHELL_COMBO, 0, &[], &combo(2, 400, 0), b"", &lines()),
         EE_SCREENS_SEPX_MAKE_CHECK => toolkit(K::CheckBox, &m(0), Some(&text)),
         EE_SCREENS_SEPX_MAKE_SLIDER => toolkit(K::Slider, &m(2), None),
         EE_SCREENS_SEPX_MAKE_COLOR => shell(BUTTON, EE_SCREENS_SK_COLOR, &[c.extra[0] as i64], &m(3), b"", &[]),

@@ -14,7 +14,7 @@ fn run(op: u32, p: [usize; 3], i: [i32; 4], answers: &[(u32, i32)]) -> (Option<i
     let mut seen = Vec::new();
     let mut x = |op: u32, p: [usize; 3], a: &mut [i32; 4], f: &mut [f32; 4]| {
         seen.push((op, p[0], *a));
-        if matches!(op, EE_SCREENS_SEPX_EVENT_START_EPOCH | EE_SCREENS_SEPX_COUNT_ACTION) {
+        if op == EE_SCREENS_SEPX_COUNT_ACTION {
             a[0] = 2;
             a[1] = 1;
         }

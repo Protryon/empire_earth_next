@@ -152,16 +152,3 @@ pub unsafe fn ee_screens_sepl_call(screen: *const EeScreensSePlayers, what: u32,
     }
     0
 }
-
-/// A player row's control (`EE_SCREENS_SEPL_ROW_*`); NULL for none.
-///
-/// # Safety
-/// `screen` comes from `ee_screens_sepl_new` (or is NULL).
-pub unsafe fn ee_screens_sepl_control(screen: *const EeScreensSePlayers, row: u32, which: u32) -> *mut c_void {
-    if screen.is_null() {
-        return core::ptr::null_mut();
-    }
-    let p = unsafe { &(*screen).0 };
-    let c = p.row_control(row, which);
-    c as *mut c_void
-}

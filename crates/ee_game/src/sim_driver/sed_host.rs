@@ -330,10 +330,6 @@ mod screens_sys {
         let _ = (tab, unit);
         fwd_unsafe!(crate::screens::editor_unit_ffi::ee_screens_seun_set_under_mouse(tab as *const _, unit))
     }
-    pub fn ee_screens_sepl_control(screen: usize, row: u32, which: u32) -> usize {
-        let _ = (screen, row, which);
-        fwd_unsafe!(crate::screens::editor_players_ffi::ee_screens_sepl_control(screen as *const _, row, which) as usize)
-    }
     pub fn ee_screens_secd_handle(screen: usize) -> usize {
         let _ = screen;
         fwd_unsafe!(crate::screens::editor_subscreens_ffi::ee_screens_secd_handle(screen as *const _) as usize)
@@ -485,6 +481,12 @@ mod screens_sys {
         let _ = arrow;
         fwd!(crate::screens::ui15a_direct::move_technology(super::editor(), arrow))
     }
+    pub(crate) fn pick_epoch(field: crate::screens::editor_players::epochs::EpochField, index: u32) {
+        let _ = (field, index);
+        fwd!(crate::screens::editor_form_ffi::update_model(super::editor(), |m| field
+            .select(&mut m.player_epochs, index)))
+    }
+
     pub(crate) fn choose_player(line: usize) {
         let _ = line;
         fwd!(crate::screens::editor_form_ffi::choose_player(line))
@@ -1027,10 +1029,6 @@ pub fn trigger_tab() -> usize {
 pub fn unit_tab() -> usize {
     tab(3)
 }
-pub fn player_tab() -> usize {
-    tab(5)
-}
-
 /// An editor control by its id.
 pub fn control_by_id(id: i64) -> usize {
     h(O::ControlById, editor(), &[id]) as usize

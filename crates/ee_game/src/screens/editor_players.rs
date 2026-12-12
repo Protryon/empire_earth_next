@@ -2,6 +2,7 @@
 //! The form model owns page navigation and player counts. Other controls use the player host.
 //! Host calls can reenter the tab, so drop model locks before invoking them.
 
+pub(crate) mod epochs;
 pub mod options;
 pub mod tech;
 use core::cell::Cell;
@@ -30,10 +31,6 @@ pub const EE_SCREENS_SEPL_LIST_COMBO: u32 = 17;
 pub const EE_SCREENS_SEPL_UNIT_LIST: u32 = 18;
 /// `UIButton` with a text (extra: the border): its opacity, text in the font, text colour.
 pub const EE_SCREENS_SEPL_BUTTON: u32 = 19;
-
-/// A combo box's first lines: none, the epochs' titles.
-pub const EE_SCREENS_SEPL_LINES_NONE: i32 = 0;
-pub const EE_SCREENS_SEPL_LINES_EPOCHS: i32 = 1;
 
 /// The texts (`EeScreensSeplCtl::text`): none (""), a resource string, the number printed ("%ld"), the resource
 /// string then the number ("%s %ld").
@@ -170,8 +167,6 @@ pub const EE_SCREENS_SEPL_OP_COLOR: u32 = 19;
 pub const EE_SCREENS_SEPL_OP_SET_COLOR: u32 = 20;
 /// The control group i0 of form p0 enabled (i1) or disabled.
 pub const EE_SCREENS_SEPL_OP_GROUP: u32 = 21;
-/// The trigger event i0 of the control p0 set: i1 the event (`EE_SCREENS_SEPL_EVENT_*`) over the control p1.
-pub const EE_SCREENS_SEPL_OP_EVENT: u32 = 25;
 /// The game options' rules: -> f-less i0 minimum, i1 maximum, i2 default of the unit limit.
 pub const EE_SCREENS_SEPL_OP_UNIT_LIMIT_RULES: u32 = 30;
 /// -> `gWorld.GetNumPlayers()` / whether player i0 exists / `gMaxPlayers`.
@@ -198,9 +193,7 @@ pub const EE_SCREENS_SEPL_OP_CIV_FILL: u32 = 41;
 pub const EE_SCREENS_SEPL_OP_CIV_SELECT: u32 = 42;
 /// Player i0's civilization from the combo box p0 -> whether it changed.
 pub const EE_SCREENS_SEPL_OP_CIV_APPLY: u32 = 43;
-/// The combo box p0 emptied and given the epochs' titles from i0 on.
-pub const EE_SCREENS_SEPL_OP_FILL_EPOCHS: u32 = 44;
-/// The edit box p0's text set to player i0's name / player i0's name set from it.
+/// Player name read and write identifiers for the editor world trace.
 pub const EE_SCREENS_SEPL_OP_NAME_TO_EDIT: u32 = 45;
 pub const EE_SCREENS_SEPL_OP_NAME_FROM_EDIT: u32 = 46;
 /// Trace identifier for reading a player name into the diplomacy grid.
@@ -233,11 +226,6 @@ pub const EE_SCREENS_SEPL_OP_LABEL_TEXT: u32 = 64;
 /// Player i0's engine choice i1 applied to its computer player (resolved from the seed and the slot when random;
 /// its old state dropped).
 pub const EE_SCREENS_SEPL_OP_APPLY_ENGINE: u32 = 65;
-
-/// The trigger events: the start epoch's (`EESEERust` start epoch over the end epoch combo box p1), a slider's
-/// label (`UIESliderChange(p1, 1, 0)`).
-pub const EE_SCREENS_SEPL_EVENT_START_EPOCH: i32 = 1;
-pub const EE_SCREENS_SEPL_EVENT_SLIDER: i32 = 2;
 
 /// Player values (`EE_SCREENS_SEPL_OP_PLAYER_GET`/`SET`).
 pub const EE_SCREENS_SEPL_PV_CAP: i32 = 1;
@@ -690,8 +678,6 @@ impl PlayerIdentity {
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct Row {
     player: usize,
-    pub start_epoch: usize,
-    pub end_epoch: usize,
     pub color: usize,
     pub control: usize,
     /// the computer player's AI (Classic, Random, the manifest's AIs; none on the all-players row)
@@ -840,10 +826,6 @@ pub(crate) fn rect<H: SeplHost + ?Sized>(h: &mut H, control: usize) -> [f32; 4] 
     let (mut i, mut f) = ([0i32; 4], [0.0f32; 4]);
     h.op(EE_SCREENS_SEPL_OP_RECT, [control, 0, 0], &mut i, &mut f);
     f
-}
-
-pub(crate) fn event<H: SeplHost + ?Sized>(h: &mut H, control: usize, trigger: i32, kind: i32, over: usize) {
-    call(h, EE_SCREENS_SEPL_OP_EVENT, [control, over, 0], [trigger, kind, 0, 0]);
 }
 
 pub(crate) fn player_get<H: SeplHost + ?Sized>(h: &mut H, player: u32, value: i32, arg: i32) -> i32 {
@@ -1048,6 +1030,7 @@ impl Players {
         {
             let mut model = self.model.lock();
             model.player_page = PlayerPage::Resources;
+            model.player_epochs[0].load(0, 14);
             for (player, row) in model.player_checks.iter_mut().enumerate() {
                 row.citizens = options::PlayerSlider::citizens(player);
             }
@@ -1103,18 +1086,16 @@ fn make_row<H: SeplHost + ?Sized>(m: &mut Maker<'_, H>, id: &mut u32, y: f32, pl
     // Model-backed resource caps retain the original five IDs and form positions.
     *id += 5;
     m.index += 5;
-    let combo = |x: f32, lines: i32, first: i32| {
+    let combo = |x: f32| {
         EeScreensSeplCtl::new(EE_SCREENS_SEPL_COMBO, 0, x, y, 175.0, 20.0)
             .flags(EE_SCREENS_SEPL_FG)
             .bg(YELLOW_BG)
             .bg2(YELLOW_BG)
-            .extra([lines, first, 0, 0])
+            .extra([0, -1, 0, 0])
     };
-    row.end_epoch = next(m, id, combo(620.0, EE_SCREENS_SEPL_LINES_EPOCHS, if global { 14 } else { 0 }));
-    row.start_epoch = next(m, id, combo(440.0, EE_SCREENS_SEPL_LINES_EPOCHS, 0));
-    let (t, e) = (EE_SCREENS_SEPL_TRIGGER_SELECTION, EE_SCREENS_SEPL_EVENT_START_EPOCH);
-    event(m.h, row.start_epoch, t, e, row.end_epoch);
-    row.control = next(m, id, combo(325.0, EE_SCREENS_SEPL_LINES_NONE, -1));
+    *id += 2;
+    m.index += 2;
+    row.control = next(m, id, combo(325.0));
     if !global {
         // Name edit.
         *id += 1;
@@ -1125,7 +1106,7 @@ fn make_row<H: SeplHost + ?Sized>(m: &mut Maker<'_, H>, id: &mut u32, y: f32, pl
         *id += 2;
         m.index += 2;
         // the computer player's AI, on the page with the civilization, the name and the CPU-only box
-        row.engine = next(m, id, combo(605.0, EE_SCREENS_SEPL_LINES_NONE, -1));
+        row.engine = next(m, id, combo(605.0));
     }
     *id += EE_SCREENS_SEPL_AI_COUNT as u32;
     m.index += EE_SCREENS_SEPL_AI_COUNT as u32;
@@ -1164,6 +1145,7 @@ impl Row {
         {
             let mut state = model.lock();
             state.player_resources[self.player].shown = false;
+            state.player_epochs[self.player].shown = false;
             state.player_identities[self.player].title_shown = false;
             state.player_identities[self.player].name_shown = false;
             let flags = &mut state.player_checks[self.player];
@@ -1171,7 +1153,7 @@ impl Row {
             flags.show_los = false;
             flags.show_ai = false;
         }
-        let optional = [self.start_epoch, self.end_epoch, self.color, self.control];
+        let optional = [self.color, self.control];
         for c in optional.into_iter().chain([self.engine]) {
             if c != 0 {
                 display(h, c, false);
@@ -1198,10 +1180,10 @@ impl Row {
         };
         match page {
             EE_SCREENS_SEPL_PAGE1 => {
-                display(h, self.start_epoch, true);
-                display(h, self.end_epoch, true);
                 maybe(h, self.color);
-                model.lock().player_resources[self.player].shown = true;
+                let mut state = model.lock();
+                state.player_resources[self.player].shown = true;
+                state.player_epochs[self.player].shown = true;
             }
             EE_SCREENS_SEPL_PAGE2 => {
                 maybe(h, self.color);
@@ -1233,15 +1215,6 @@ impl Row {
             let c = color(h, from.color);
             call(h, EE_SCREENS_SEPL_OP_SET_COLOR, [self.color, 0, 0], [c, 0, 0, 0]);
         }
-        let to_epoch = selection(h, self.start_epoch);
-        let from_epoch = selection(h, from.start_epoch);
-        if from_epoch != NONE && is_shown(h, self.start_epoch) {
-            set_selection(h, self.start_epoch, from_epoch);
-        }
-        let from_end = selection(h, from.end_epoch);
-        if from_end != NONE && is_shown(h, self.end_epoch) {
-            set_selection(h, self.end_epoch, from_end.wrapping_sub(to_epoch).wrapping_add(from_epoch));
-        }
         let from_control = selection(h, from.control);
         if from_control != NONE && is_shown(h, self.control) {
             set_selection(h, self.control, from_control);
@@ -1257,6 +1230,8 @@ impl Row {
             if self.player != 0 && from.player != 0 {
                 state.player_identities[self.player].name = state.player_identities[from.player].name.clone();
             }
+            let source_epochs = state.player_epochs[from.player];
+            state.player_epochs[self.player].copy_shown(source_epochs);
             if state.player_resources[self.player].shown {
                 state.player_resources[self.player].caps = state.player_resources[from.player].caps.clone();
             }
@@ -1295,10 +1270,8 @@ impl Row {
         let los = player_get(h, player, EE_SCREENS_SEPL_PV_SHARED_LOS, 0) != 0;
         model.lock().player_checks[self.player].shared_los = los;
         let start = player_get(h, player, EE_SCREENS_SEPL_PV_CURRENT_EPOCH, 0);
-        set_selection(h, self.start_epoch, start as u32);
-        call(h, EE_SCREENS_SEPL_OP_FILL_EPOCHS, [self.end_epoch, 0, 0], [start, 0, 0, 0]);
         let end = player_get(h, player, EE_SCREENS_SEPL_PV_END_EPOCH, 0);
-        set_selection(h, self.end_epoch, if start > end { 0 } else { end.wrapping_sub(start) as u32 });
+        model.lock().player_epochs[self.player].load(start as u32, end as u32);
         let name = h.player_name(player);
         model.lock().player_identities[self.player].edit(&name);
         call(h, EE_SCREENS_SEPL_OP_CIV_SELECT, [self.control, 0, 0], [player as i32, 0, 0, 0]);
@@ -1544,9 +1517,8 @@ impl Players {
 
     /// `EESEPlayerRow::Save`: row `player`'s epochs to its tech tree, the player marked changed if the start moved.
     fn save_row<H: SeplHost + ?Sized>(&self, h: &mut H, player: u32) {
-        let row = &self.rows[player as usize];
-        let start = selection(h, row.start_epoch);
-        let end = selection(h, row.end_epoch).wrapping_add(start);
+        let range = self.model.lock().player_epochs[player as usize];
+        let (start, end) = (range.start, range.end);
         if start != player_get(h, player, EE_SCREENS_SEPL_PV_CURRENT_EPOCH, 0) as u32 {
             self.mark_changed(player, true);
         }
@@ -1698,25 +1670,12 @@ impl Players {
     /// The destructor: every control deleted in the original's order.
     pub fn destroy<H: SeplHost + ?Sized>(&self, h: &mut H) {
         for row in &self.rows {
-            for c in [row.start_epoch, row.end_epoch, row.color, row.control, row.engine] {
+            for c in [row.color, row.control, row.engine] {
                 delete(h, c);
             }
         }
     }
-
-    /// A player row's control by `EE_SCREENS_SEPL_ROW_*` (the editor gate's epoch step); 0 for none.
-    pub fn row_control(&self, row: u32, which: u32) -> usize {
-        match (self.rows.get(row as usize), which) {
-            (Some(r), EE_SCREENS_SEPL_ROW_START_EPOCH) => r.start_epoch,
-            (Some(r), EE_SCREENS_SEPL_ROW_END_EPOCH) => r.end_epoch,
-            _ => 0,
-        }
-    }
 }
-
-/// A row's start and end epoch combo boxes (`ee_screens_sepl_row_control`).
-pub const EE_SCREENS_SEPL_ROW_START_EPOCH: u32 = 1;
-pub const EE_SCREENS_SEPL_ROW_END_EPOCH: u32 = 2;
 
 #[cfg(test)]
 mod tests {
@@ -1819,13 +1778,14 @@ mod tests {
         let player_controls = 1 + 1 + 18 + 16 * 24 + 5;
         let count = 25 + player_controls + 4 + 4 + 2 + 4 + 1 + 45 + 120 + 2 + 6 + 2 + 5;
         let checks = 8 + 16 * 10;
-        assert_eq!(h.made.len(), count - 227 - checks - 17 * 5 - 16 * 2 - 17 * 2);
+        assert_eq!(h.made.len(), count - 227 - checks - 17 * 5 - 16 * 2 - 17 * 4);
         assert_eq!(index, 270 + count as u32);
         let headings = p.model.lock().player_headings;
         let slots: Vec<_> = (270..index)
             .filter(|&slot| {
                 if let Some(id) = headings.player_row_id(slot) {
-                    return PlayerCheck::by_id(id).is_none()
+                    return epochs::EpochField::by_id(id).is_none()
+                        && PlayerCheck::by_id(id).is_none()
                         && PlayerResource::by_id(id).is_none()
                         && PlayerIdentity::title_row(id).is_none()
                         && PlayerIdentity::name_row(id).is_none()
@@ -1866,9 +1826,7 @@ mod tests {
             assert_eq!(PlayerPage::from_id(page.id()), Some(page));
         }
         assert_eq!(PlayerPage::Options.string(), 20546);
-        // the start epochs' events over their end epochs
-        let starts = h.log.iter().filter(|e| e.0 == EE_SCREENS_SEPL_OP_EVENT && e.2[1] == 1).count();
-        assert_eq!(starts, 17);
+        assert_eq!(p.model.lock().player_epochs[0].end, 14);
     }
 
     #[test]
@@ -2078,9 +2036,9 @@ mod tests {
     fn copy_from_fills_only_shown_controls_and_shifts_the_end_epoch() {
         let (mut h, p, _) = made();
         let (src, dst) = (p.rows[0], p.rows[3]);
-        h.sel.insert(src.start_epoch, 4);
-        h.sel.insert(src.end_epoch, 6);
-        h.sel.insert(dst.start_epoch, 1);
+        p.model.lock().player_epochs[0].load(4, 10);
+        p.model.lock().player_epochs[3].load(1, 8);
+        p.model.lock().player_epochs[3].shown = true;
         p.model.lock().player_checks[0].ai[1] = true;
         p.model.lock().player_checks[0].citizens.set(40);
         p.model.lock().player_resources[0].caps = ["0", "", "27", "045", "900000"].map(Into::into);
@@ -2088,8 +2046,9 @@ mod tests {
         p.model.lock().player_checks[3].show_ai = false;
         h.log.clear();
         dst.copy_from(&mut h, &src, &p.model);
-        assert_eq!(h.sel[&dst.start_epoch], 4);
-        assert_eq!(h.sel[&dst.end_epoch], 6 - 1 + 4);
+        // End index 6 in the source list starts at epoch 4. The destination's rebuilt list also starts at 4.
+        let range = p.model.lock().player_epochs[3];
+        assert_eq!((range.start, range.end, range.end_index()), (4, 10, 6));
         assert!(!p.model.lock().player_checks[3].ai[1], "hidden: not copied");
         assert_eq!(p.model.lock().player_checks[3].citizens.value, 0);
         let state = p.model.lock();
@@ -2102,8 +2061,8 @@ mod tests {
         p.mark_changed(2, false);
         p.mark_changed(5, true);
         p.mark_changed(5, false);
-        // no row's start epoch moved: none selected, the players' current epoch "none" too
-        h.current_epoch = -1;
+        // Every player starts in the same epoch as its unchanged row.
+        h.current_epoch = 0;
         h.log.clear();
         p.store(&mut h);
         let posts: Vec<[i32; 4]> =
@@ -2118,10 +2077,8 @@ mod tests {
     #[test]
     fn a_moved_start_epoch_marks_the_player_for_a_reload() {
         let (mut h, p, _) = made();
-        h.sel.insert(p.rows[1].start_epoch, 2);
-        h.sel.insert(p.rows[1].end_epoch, 3);
-        h.sel.insert(p.rows[2].start_epoch, 0);
-        h.sel.insert(p.rows[2].end_epoch, 0);
+        p.model.lock().player_epochs[1].load(2, 5);
+        p.model.lock().player_epochs[2].load(0, 0);
         h.current_epoch = 0;
         h.log.clear();
         p.save_row(&mut h, 1);
