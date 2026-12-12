@@ -57,18 +57,13 @@ pub(crate) fn begin_with_status_timed(
     timeout: u32,
     then: Box<dyn FnOnce() + Send>,
 ) {
-    let shown = crate::lanview::push_dialog_rows(
+    let Some(d) = crate::lobbyprv::dialog_logic() else { return then() };
+    let dialog = crate::lanview::LobbyDialog::from_rows(
         crate::lanview::LobbyDialogKind::StatusWait { cancelable: true },
         title as usize,
         details as usize,
     );
-    let then: Box<dyn FnOnce() + Send> = Box::new(move || {
-        drop(shown);
-        then();
-    });
-    let Some(d) = crate::lobbyprv::dialog_logic() else { return then() };
-    let (t, s) = (crate::resource::string_slot(title as usize), crate::resource::string_slot(details as usize));
-    d.begin_op_with_status(wait_op, t, s, mode, timeout as isize, then);
+    d.begin_op_with_status(wait_op, dialog, mode, timeout, then);
 }
 
 /// A message box (`MessageBox`'s, `MessageBoxRows`') with the resource rows `rows` without the nested loop: `then`
@@ -699,20 +694,18 @@ pub(crate) fn begin_run_wait_op(
     let wait = WonObj::from_addr(h.op(Op::LanTimerAlloc, null_mut(), null_mut(), 0, 0) as usize);
     let rows = crate::lobbyhost::lobby_text(text as isize);
     let (title_row, details_row) = ((rows & 0xffff) as usize, ((rows >> 16) & 0xffff) as usize);
-    let shown = crate::lanview::push_dialog_rows(
+    let dialog = crate::lanview::LobbyDialog::from_rows(
         crate::lanview::LobbyDialogKind::StatusWait { cancelable: true },
         title_row,
         details_row,
     );
     let end: Box<dyn FnOnce() + Send> = Box::new(move || {
-        drop(shown);
         let killed = h.op(Op::OpIsKilled, wait.ptr(), null_mut(), 0, 0) != 0;
         h.op(Op::RefRelease, wait.ptr(), null_mut(), 0, 0);
         then(killed);
     });
     let Some(d) = crate::lobbyprv::dialog_logic() else { return end() };
-    let (t, s) = (crate::resource::string_slot(title_row), crate::resource::string_slot(details_row));
-    d.begin_op_with_status(wait, t, s, mode, 500, end);
+    d.begin_op_with_status(wait, dialog, mode, 500, end);
 }
 
 /// `LanRefreshCertificate` in the game, its wait begun (the staging logic's step before a direct-connect game's host
