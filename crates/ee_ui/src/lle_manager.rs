@@ -129,12 +129,12 @@ pub unsafe fn ee_ui_manager_host(
 }
 
 /// The database's tables in load order: (their file, the find's two assert lines, the create's).
-const DB_TABLES: [(u32, u32, u32); 3] = [(1081, 1082, 1084), (1089, 1090, 1092), (1127, 1128, 0)];
+const DB_TABLES: [(u32, u32, u32); 2] = [(1089, 1090, 1092), (1127, 1128, 0)];
 
 /// The UI database's table files, in load order (once lle/UIManager.h's `gDbUI*FileName` globals).
-const DB_NAMES: [&[u8]; 3] = [b"DB\\dbuifonts.dat", b"DB\\dbuiforms.dat", b"DB\\dbuihotkey.dat"];
+const DB_NAMES: [&[u8]; 2] = [b"DB\\dbuiforms.dat", b"DB\\dbuihotkey.dat"];
 
-/// Load the form shell, fonts and hotkeys. The model reads the retail HUD layout directly.
+/// Load the form shell and hotkeys. The model reads the retail HUD layout directly.
 pub(crate) fn load_database<C: Cpp + ?Sized>(c: &mut C, m: usize, path: usize, directory: usize) {
     for (table, &(find_line, file_line, create_line)) in DB_TABLES.iter().enumerate() {
         let mut file = 0usize;
@@ -146,8 +146,7 @@ pub(crate) fn load_database<C: Cpp + ?Sized>(c: &mut C, m: usize, path: usize, d
             c.es_verify(file_line, Text::of(b"theDbFile != NULL"));
         }
         let created: i32 = match table {
-            0 => c.db_fonts(file, m),
-            1 => c.db_hud(file, m),
+            0 => c.db_hud(file, m),
             _ => {
                 c.db_hot_keys(file);
                 0
@@ -158,11 +157,6 @@ pub(crate) fn load_database<C: Cpp + ?Sized>(c: &mut C, m: usize, path: usize, d
         }
         c.file_delete(file);
     }
-}
-
-/// `UIManager::RemoveDatabase()`: release the shared font table.
-pub(crate) fn remove_database<C: Cpp + ?Sized>(c: &mut C) {
-    c.db_remove_fonts();
 }
 
 /// `UIManager::LoadDatabase` (the C++ member's body).
@@ -190,11 +184,10 @@ pub unsafe fn ee_ui_manager_start(manager: &crate::managerobj::EeUiManager) {
     unsafe { ee_ui_manager_call(manager, EeUiManagerCall::Init, 0, 0, 0, core::ptr::null_mut()) };
 }
 
-/// The destructor: the Rust manager released and unregistered, then the database's tables deleted.
+/// Release and unregister the manager.
 #[cfg(not(test))]
 pub fn ee_ui_manager_destroy(manager: &crate::managerobj::EeUiManager) {
     crate::managerobj::ee_ui_manager_free(manager);
-    remove_database(&mut crate::lle_cpp::Ffi);
 }
 
 #[cfg(test)]

@@ -376,10 +376,8 @@ shims! {
     fn edit_form_mouse_x(edit: usize) -> f32 = crate::lle_hosts::chains::control_mouse_x;
     fn edit_form_mouse_y(edit: usize) -> f32 = crate::lle_hosts::chains::control_mouse_y;
 
-    fn db_fonts(file: usize, m: usize) -> i32 = crate::lle_hosts::chains::db_fonts;
     fn db_hud(file: usize, m: usize) -> i32 = crate::lle_hosts::chains::db_hud;
     fn db_hot_keys(file: usize) = crate::lle_hosts::chains::db_hot_keys;
-    fn db_remove_fonts() = crate::lle_hosts::chains::db_remove_fonts;
     fn combo_part(combo: usize, part: u32) -> usize = crate::lle_hosts::chains::combo_part;
     fn combo_base_set_rect(combo: usize, text_box: usize, drop: usize) = crate::lle_hosts::chains::combo_base_set_rect;
     fn list_scroll_bar(list: usize) -> usize = crate::lle_hosts::chains::list_scroll_bar;

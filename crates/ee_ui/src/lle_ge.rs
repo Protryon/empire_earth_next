@@ -251,9 +251,6 @@ ops! {
     /// The window's size of the form `o`'s manager.
     form_window_width => |o, a, b, c, d, f| window_size(form_mgr(o as usize), false);
     form_window_height => |o, a, b, c, d, f| window_size(form_mgr(o as usize), true);
-    /// Open, read and close the controls and font tables.
-    file_open_a => |o, a, b, c, d, f| { file_open(a as usize); 0 };
-    file_close_a => |o, a, b, c, d, f| { file_close(a as usize); 0 };
 }
 
 // ---- the hot keys' events (typed shims)
@@ -330,9 +327,6 @@ thread_local! {
         const { core::cell::RefCell::new(None) };
     /// `sUIManagerKey`: the UI thread's translated key character.
     static MANAGER_KEY: core::cell::RefCell<Option<ee_base::ustring::EeUWideStringObj>> =
-        const { core::cell::RefCell::new(None) };
-    /// `sFace`: the UI thread's font face lookup string.
-    static FONT_FACE: core::cell::RefCell<Option<ee_base::ustring::EeUWideStringObj>> =
         const { core::cell::RefCell::new(None) };
 }
 
@@ -465,32 +459,6 @@ ops! {
         direct::label_call(a as Cpp, crate::labelobj::EeUiLabelCall::SetText, text as isize, 1);
         0
     };
-    /// `UIFontTable` `FontName`: string table `b` -> `new UString` copy.
-    font_name => |o, a, b, c, d, f| {
-        let copy = ee_render::ge::cppobj::owned::str_new();
-        with_tl_wstr(&FONT_FACE, |face| {
-            super::own::mgr_string(a as usize, b as u32 as u32, face as *mut _ as usize);
-            let text = ee_base::ustring::ee_uwstring_text(face.rec);
-            let len = ee_base::ustring::ee_uwstring_length(face.rec);
-            ee_base::ustring::ee_ustring_copy_text(ee_render::ge::cppobj::ustr(copy), text, 0, len, 0, true);
-        });
-        copy as isize
-    };
-    /// `delete (UString*)a`.
-    font_name_delete => |o, a, b, c, d, f| {
-        ee_render::ge::cppobj::owned::str_delete(a as usize);
-        0
-    };
-    /// `ee_ge_font_compare(((GEFont*)a)->mRust, b, c, (u32)d, (u32)(d >> 32))`.
-    font_compare => |o, a, b, c, d, f| {
-        ee_render::ge::smallobj::ee_ge_font_compare(
-            counted(a as usize),
-            b as *const c_void,
-            c as u32,
-            (d as u32) as u32,
-            ((d as u64) >> 32) as u32,
-        ) as isize
-    };
     /// `static_cast<UITextLabel*>(a)->SetText(sUIFormHelpString, true)`.
     form_help_set_text => |o, a, b, c, d, f| {
         let text = with_tl_wstr(&HELP_STRING, |s| ee_base::ustring::ee_uwstring_text(s.rec));
@@ -516,12 +484,6 @@ ops! {
     /// `new UIEvent(EeUiEventKind::WheelScroll)`.
     form_wheel_event_new => |o, a, b, c, d, f| {
         crate::eventobj::event_new(crate::eventobj::EeUiEventKind::WheelScroll, 0, 0, 0) as isize
-    };
-    /// `new GEFont(*(const UString*)a, d, b, c)` + `Reference()`.
-    font_create_ref => |o, a, b, c, d, f| {
-        let font = ee_render::ge::cppobj::made::font_make(a as *const c_void, d as u32, b as u32, c as u32);
-        crate::lle_hosts::chains::ref_reference(font as usize);
-        font as isize
     };
 
 }

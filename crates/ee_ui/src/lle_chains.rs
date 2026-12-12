@@ -605,25 +605,6 @@ pub(crate) fn form_hot_key_set_modifier(
     hot_key(p(a), |k| k.set_modifier(b as u32, c as u8 as usize));
     0
 }
-// ---- the UI database's loaders and the shared tables' statics (each a static C++ member of one Rust call: the
-// manager's LoadDatabase and RemoveDatabase, the controls table's fonts)
-
-use crate::fonttableobj::{ee_ui_font_tables, EeUiFontsCall};
-
-/// `UIFontTable::Create(*file, m)`.
-///
-/// # Safety
-/// `file` a live `FSFileSpec`, `m` the live manager.
-pub(crate) unsafe fn db_fonts(file: usize, m: usize) -> i32 {
-    ee_ui_font_tables(
-        EeUiFontsCall::Create,
-        file as isize,
-        m as isize,
-        0,
-        0,
-        Some(crate::lle_hosts::ee_ui_font_table_host),
-    ) as i32
-}
 /// Initialize the game HUD from the forms file.
 pub(crate) fn db_hud(file: usize, manager: usize) -> i32 {
     let hooks = crate::lle_hosts::hooks();
@@ -632,16 +613,11 @@ pub(crate) fn db_hud(file: usize, manager: usize) -> i32 {
 /// `UIHotKey::CreateHotKeys(*file)`.
 ///
 /// # Safety
-/// As [`db_fonts`].
+/// `file` is a live `FSFileSpec`.
 pub(crate) unsafe fn db_hot_keys(file: usize) {
     let mut file = ee_base::fs::CppFile(file as Cpp);
     crate::hotkeyobj::create_all(&mut file, &crate::lle_hosts::FormEvents);
 }
-/// `UIFontTable::DeleteAll()`.
-pub(crate) fn db_remove_fonts() {
-    ee_ui_font_tables(EeUiFontsCall::DeleteAll, 0, 0, 0, 0, Some(crate::lle_hosts::ee_ui_font_table_host));
-}
-
 ops! {
     /// `UIHotKey::DeleteHotKeys()` (the manager's).
     mgr_hot_keys_delete => |o, a, b, f| { crate::hotkeyobj::delete_all(); 0 };

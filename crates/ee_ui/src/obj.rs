@@ -758,12 +758,16 @@ pub enum EeUiOp {
     #[cfg(test)]
     TblStringLength = 468,
     /// File `a`'s `Open(kFileAccessRead)`.
+    #[cfg(test)]
     TblFileOpen = 470,
     /// File `a`'s `Read(count)` -> the count in the high 32 bits, the result in the low.
+    #[cfg(test)]
     TblFileReadCount = 471,
     /// File `a`'s `Read(b, c bytes)` -> its result (the bytes at `b`).
+    #[cfg(test)]
     TblFileRead = 472,
     /// File `a`'s `Close()`.
+    #[cfg(test)]
     TblFileClose = 473,
     /// `new UIControlsTable(the Rust table a)` -> the C++ table.
     #[cfg(test)]
@@ -830,16 +834,22 @@ pub enum EeUiOp {
 
     // ---- UIFontTable (R6 ui round 18, fonttableobj.rs; its file ops are the controls table's TblFile*)
     /// The manager `a`'s string table's string `b` as a new `UString` (a font's face) -> the string.
+    #[cfg(test)]
     FontName = 500,
     /// `delete` the face `a`.
+    #[cfg(test)]
     FontNameDelete = 501,
     /// Font `a`'s `CompareFont(face b, style c, quality d & 0xffffffff, size d >> 32)`.
+    #[cfg(test)]
     FontCompare = 502,
     /// Font `a`'s `Reference()`.
+    #[cfg(test)]
     FontReference = 503,
     /// `new GEFont(face a, size d, style b, quality c)`, referenced -> the font.
+    #[cfg(test)]
     FontNew = 504,
     /// Font `a`'s `Dereference()`.
+    #[cfg(test)]
     FontRelease = 505,
 
     // ---- UIControl's record (R6 ui round 19, controlobj.rs): on the control's C++ object; the rhombus ops take 0 the

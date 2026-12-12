@@ -98,15 +98,14 @@ fn other_ops_are_the_cpp_hosts() {
 #[test]
 fn database_loads_hud_and_hotkeys_without_widget_tables() {
     let mut fake = Fake::default();
-    for _ in 0..3 {
+    for _ in 0..2 {
         fake.out("db_find", 0x60);
     }
     load_database(&mut fake, 1, 2, 3);
     let calls = fake.calls();
     assert_eq!(
         calls,
-        "db_find(2, 3, \"DB\\\\dbuifonts.dat\", out)\ndb_fonts(96, 1)\nfile_delete(96)\n\
-         db_find(2, 3, \"DB\\\\dbuiforms.dat\", out)\ndb_hud(96, 1)\nfile_delete(96)\n\
+        "db_find(2, 3, \"DB\\\\dbuiforms.dat\", out)\ndb_hud(96, 1)\nfile_delete(96)\n\
          db_find(2, 3, \"DB\\\\dbuihotkey.dat\", out)\ndb_hot_keys(96)\nfile_delete(96)"
     );
 }
@@ -114,18 +113,11 @@ fn database_loads_hud_and_hotkeys_without_widget_tables() {
 #[test]
 fn database_failures_are_verified_at_the_original_lines() {
     let mut fake = Fake::default();
-    fake.answer("db_find", &[5]).answer("db_fonts", &[1]);
+    fake.answer("db_find", &[5]).answer("db_hud", &[1]);
     load_database(&mut fake, 1, 2, 3);
     let calls = fake.calls();
     assert!(calls.starts_with(
-        "db_find(2, 3, \"DB\\\\dbuifonts.dat\", out)\nes_verify(1081, \"theResult == keseOK\")\nes_verify(1082, \"theDbFile != NULL\")\n\
-         db_fonts(0, 1)\nes_verify(1084, \"theResult == keseOK\")\nfile_delete(0)\n"
+        "db_find(2, 3, \"DB\\\\dbuiforms.dat\", out)\nes_verify(1089, \"theResult == keseOK\")\nes_verify(1090, \"theDbFile != NULL\")\n\
+         db_hud(0, 1)\nes_verify(1092, \"theResult == keseOK\")\nfile_delete(0)\n"
     ));
-}
-
-#[test]
-fn removes_the_font_table() {
-    let mut fake = Fake::default();
-    remove_database(&mut fake);
-    assert_eq!(fake.calls(), "db_remove_fonts()");
 }

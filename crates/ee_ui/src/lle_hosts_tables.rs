@@ -56,19 +56,6 @@ tables! {
         TextSetBgColor => x own::text_set_bg_color,
         TextSetTransparent => x own::text_set_transparent,
     }
-    /// the font table's calls out (a the file, manager, name or font)
-    fonts {
-        TblFileOpen => x crate::lle_cpp::gecalls::file_open_a,
-        TblFileReadCount => x font_file_read_count,
-        TblFileRead => x font_file_read,
-        TblFileClose => x crate::lle_cpp::gecalls::file_close_a,
-        FontName => x crate::lle_cpp::gecalls::font_name,
-        FontNameDelete => x crate::lle_cpp::gecalls::font_name_delete,
-        FontCompare => x crate::lle_cpp::gecalls::font_compare,
-        FontReference => x chains::ref_reference_a,
-        FontNew => x crate::lle_cpp::gecalls::font_create_ref,
-        FontRelease => x chains::ref_release_a,
-    }
     /// the manager's calls out (a the form, event, bitmap, texture, lock or sound instance)
     manager {
         MgrFormRect => x chains::mgr_form_rect,

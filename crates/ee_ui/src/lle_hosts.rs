@@ -421,7 +421,6 @@ hosts! {
     ee_ui_list_host => [base, part, list];
     ee_ui_bitmap_host => [base, media];
     ee_ui_group_host => [group];
-    ee_ui_font_table_host => [fonts];
 }
 
 /// `UIControl::SetBgOpacity`, `SetBgColor` and `ReleaseCapturedKeyboard` for their C++ callers (only toolkit classes
@@ -611,22 +610,6 @@ pub(crate) mod input {
         /// `gISMouse->GetShouldUpdate()`.
         mouse_should_update => i::ee_input_mouse_should_update(system_mouse()) as isize;
     }
-}
-
-/// The font table's `TblFileReadCount`: the file `a`'s next count, packed with the read's result (count << 32).
-#[cfg(not(test))]
-fn font_file_read_count(_o: *mut c_void, a: isize, _b: isize, _c: isize, _d: isize, _f: &mut [f32]) -> isize {
-    use crate::lle_cpp::{Cpp, EeUiShimULongOut};
-    let mut count: u32 = 0;
-    let result = crate::lle_cpp::Ffi.file_read_count(a as usize, EeUiShimULongOut::of(&mut count));
-    ((count as u64) << 32 | result as u32 as u64) as isize
-}
-
-/// The font table's `TblFileRead`: `c` bytes of the file `a` into `b`.
-#[cfg(not(test))]
-fn font_file_read(_o: *mut c_void, a: isize, b: isize, c: isize, _d: isize, _f: &mut [f32]) -> isize {
-    use crate::lle_cpp::{Cpp, EeUiShimU8Out};
-    crate::lle_cpp::Ffi.file_read(a as usize, EeUiShimU8Out(b as *mut u8), c as u32) as isize
 }
 
 // ---- the ops whose C++ shim was one call on a Rust object of another crate (LLE/UI round 2): Rust's own calls

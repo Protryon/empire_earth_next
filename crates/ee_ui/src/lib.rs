@@ -36,7 +36,9 @@ pub(crate) mod entity_group;
 pub(crate) mod event;
 pub mod eventobj;
 pub(crate) mod find_key;
+#[cfg(test)]
 pub(crate) mod font;
+#[cfg(test)]
 pub mod fonttableobj;
 pub(crate) mod form;
 pub(crate) mod form_state;
