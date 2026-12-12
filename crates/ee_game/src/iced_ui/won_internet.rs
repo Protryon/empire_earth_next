@@ -1011,6 +1011,9 @@ pub trait WonInternetHost {
     fn current_room(&mut self) -> Option<ee_won_lobby::lanview::RoomId> {
         None
     }
+    fn pending_pings(&mut self) -> usize {
+        0
+    }
     fn games(&mut self) -> Vec<WonGameRow>;
     fn players(&mut self) -> Vec<WonPlayerRow>;
     fn friends(&mut self) -> Vec<InternetFriend> {
@@ -1052,6 +1055,7 @@ pub struct WonInternetSnapshot {
     pub rooms: Vec<WonRoomRow>,
     pub current_room: Option<ee_won_lobby::lanview::RoomId>,
     pub selected_room: Option<usize>,
+    pub pending_pings: usize,
     pub games: Vec<WonGameRow>,
     pub selected_game: Option<usize>,
     pub game_filter: GameFilter,
@@ -1092,6 +1096,7 @@ impl Default for WonInternetSnapshot {
             current_room: None,
             selected_room: None,
             games: Vec::new(),
+            pending_pings: 0,
             selected_game: None,
             game_filter: GameFilter::All,
             server_list: Default::default(),
@@ -1140,6 +1145,7 @@ impl WonInternetSnapshot {
             current_room,
             selected_room,
             games,
+            pending_pings: host.pending_pings(),
             selected_game,
             game_filter: GameFilter::All,
             server_list: Default::default(),
@@ -1258,6 +1264,7 @@ pub enum Message {
     JoinSelectedGame,
     HostGame,
     RefreshGames,
+    StopRefresh,
     // Internet Lobby: players & moderation
     Friends(friends::Edit),
     Users(users::Edit),
@@ -1307,6 +1314,7 @@ pub enum WonInternetAction {
     JoinGame { game_id: u32, game_name: String },
     HostGame,
     RefreshGames,
+    StopRefresh,
     SendRoomChat(String),
     SendWhisper { target: String, text: String },
     Friend(InternetFriendAction),
@@ -2092,6 +2100,7 @@ impl WonRootScreen {
                 vec![WonInternetAction::JoinGame { game_id: game.id, game_name: game.name.clone() }]
             }
             Message::HostGame => vec![WonInternetAction::HostGame],
+            Message::StopRefresh => vec![WonInternetAction::StopRefresh],
             Message::RefreshGames => vec![WonInternetAction::RefreshGames],
             Message::Users(edit) => self.edit_users(edit),
             Message::Friends(edit) => {
@@ -3559,8 +3568,14 @@ impl<'a> WonInternetLobbyView<'a> {
         ));
 
         // Bottom-left `Games: 0 (0)` summary + Join Game / Host Game / Refresh List buttons
-        let count = visible.len().to_string();
-        let summary = ee_won_lobby::lobbystrings::fill(&t.list_summary, &[&count, &s.snapshot.games.len().to_string()]);
+        let pending = s.snapshot.pending_pings;
+        let (refresh, summary) = t.server_labels.status(
+            pending,
+            &t.refresh_list,
+            &t.list_summary,
+            visible.len(),
+            &s.snapshot.games.len().to_string(),
+        );
         // the summary label's text (DefaultFont) 2 below the label's top, as on the LAN screen
         layers.push(place_in_tab_bg(
             [14.0, 360.0 + dy, 180.0, 378.0 + dy],
@@ -3590,11 +3605,12 @@ impl<'a> WonInternetLobbyView<'a> {
         .into();
         let refresh_btn: Element<'a, Message, R> = ProbeWrap::new(
             "won_game_refresh",
-            t.refresh_list.clone(),
-            self.screen
-                .option_button(t.refresh_list.as_str(), sx, sy)
-                .translucent(true)
-                .on_press(Message::RefreshGames),
+            refresh,
+            self.screen.option_button(refresh, sx, sy).translucent(true).on_press(if pending == 0 {
+                Message::RefreshGames
+            } else {
+                Message::StopRefresh
+            }),
         )
         .into();
         layers.push(place_in_tab_bg([545.0, 335.0 + dy, 685.0, 375.0 + dy], tab_bg, size, join_btn));
@@ -3902,7 +3918,9 @@ impl<'a> WonInternetLobbyView<'a> {
         };
         let filter_inner =
             filter_name.strip_prefix('(').and_then(|inner| inner.strip_suffix(')')).unwrap_or(filter_name);
-        let summary = ee_won_lobby::lobbystrings::fill(&t.list_summary, &[&visible.len().to_string(), filter_inner]);
+        let pending = s.snapshot.pending_pings;
+        let (refresh, summary) =
+            t.server_labels.status(pending, &t.refresh, &t.list_summary, visible.len(), filter_inner);
         let title_bar = row![
             self.screen.label(&summary, LobbyFontId::Bold, sy, LOGIN_TITLE_COLOR),
             Space::new().width(Length::Fill),
@@ -4020,8 +4038,12 @@ impl<'a> WonInternetLobbyView<'a> {
         .into();
         let refresh_btn: Element<'a, Message, R> = ProbeWrap::new(
             "won_game_refresh",
-            t.refresh.clone(),
-            self.screen.option_button(t.refresh.as_str(), sx, sy).translucent(true).on_press(Message::RefreshGames),
+            refresh,
+            self.screen.option_button(refresh, sx, sy).translucent(true).on_press(if pending == 0 {
+                Message::RefreshGames
+            } else {
+                Message::StopRefresh
+            }),
         )
         .into();
 

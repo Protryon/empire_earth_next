@@ -160,6 +160,10 @@ pub(crate) fn player_changed() {
     }
 }
 
+pub(crate) fn game_options(shell: usize) -> Option<crate::screens::editor_players::options::GameOptions> {
+    read_editor(shell, |form| form.model.lock().game_options)
+}
+
 pub(crate) fn diplomacy_grid(shell: usize) -> Option<(crate::screens::editor_players::DiplomacyGrid, usize)> {
     read_editor(shell, |form| {
         let model = form.model.lock();
@@ -215,6 +219,10 @@ pub(crate) fn player_counts(shell: usize) -> crate::screens::editor_players::Pla
 
 pub(crate) fn tech_filter(shell: usize) -> crate::screens::editor_players::TechFilter {
     read_editor(shell, |form| form.model.lock().tech_filter).unwrap_or_default()
+}
+
+pub(crate) fn player_identity(shell: usize, player: usize) -> crate::screens::editor_players::PlayerIdentity {
+    read_editor(shell, |form| form.model.lock().player_identities[player].clone()).unwrap_or_default()
 }
 
 pub(crate) fn player_resource(shell: usize, field: crate::screens::editor_players::PlayerResource) -> (bool, String) {

@@ -1,22 +1,13 @@
-//! The lobby against the real C++: a scratch driver (`build/sc7/lobby_driver.cpp`) ran the unmodified
-//! `EEUIELobbyEvents.cpp` over fake forms (the lobby's controls, the load screen's), triggers, manager, user interface
-//! thread, communications (an `EEServer`'s memory), messages, save files and headers (their outcomes from a hash of
-//! the name), rules, generators, engines and strings, the real `UWideString`: one session of 2,000 cases, each
-//! perturbing the options, the slots, the controls, the server and the forms, then firing one stored trigger event
-//! (each event kind as likely), an activate event, a lobby function the user interface thread calls, the keyboard
-//! focus event or the boot question's answer (`golden_lobby_form.txt`). The replay runs [`dispatch`] and the
-//! functions over a host that keeps the same world and prints what the driver's fakes print for each host call. The
-//! driver relinked over `EEScreens.cpp` and this crate prints the same file, and the same on seeds 2-4 at ten times
-//! the size. The multiplayer lobby's chat is gone (no game opens this form in multiplayer; PORT_LEARNINGS, p3-2c): the
-//! file lost its 56 chat and 27 chat focus cases, and its multiplayer activations the chat box's Enter trigger, the
-//! keyboard focus event and the chat box's tab stop, which only that chat used.
+//! Replay the original lobby recording with the game and model effects preserved.
+//! The 98 retired multiplayer activations exercise the shared LobbyOpen. Their button
+//! bindings are seeded once. The trace omits drawing, keyboard capture and ping timers.
+//! Slot ping values remain part of the game data checked after a player change.
 
 use std::collections::BTreeMap;
 use std::sync::Mutex;
 
 use super::*;
-use crate::screens::menus::{EE_SCREENS_TEXT_EDIT, EE_SCREENS_TEXT_STRING};
-use crate::screens::scenario_screens::EE_SCREENS_OP_TAB_STOP;
+use crate::screens::menus::EE_SCREENS_TEXT_STRING;
 
 const GOLDEN: &[u8] = include_bytes!("../golden_lobby_form.txt");
 
@@ -235,16 +226,12 @@ struct World {
     server: bool,
     client: bool,
     visible: bool,
-    captured: bool,
     stack: Vec<u32>,
     checks: BTreeMap<u32, bool>,
     check_labels: BTreeMap<u32, Option<Vec<u8>>>,
     selections: BTreeMap<u32, u32>,
     lines: BTreeMap<u32, usize>,
-    fg: BTreeMap<u32, (i32, i32, i32)>,
-    bitmaps: BTreeMap<u32, bool>,
     list: (u32, bool, Vec<Vec<u8>>),
-    edit: Vec<u8>,
     names: (Vec<u8>, Vec<u8>),
     triggers: BTreeMap<(u32, u32), u32>,
     open_event: u32,
@@ -276,14 +263,6 @@ impl World {
             400 + control
         } else {
             control
-        }
-    }
-    fn dirty(&mut self, c: u32) {
-        if (30..62).contains(&c) {
-            let (r, g, b) = self.fg.get(&c).copied().unwrap_or((0, 0, 0));
-            self.line(format!("  dirty {c} 1 fg {r} {g} {b}"));
-        } else {
-            self.line(format!("  dirty {c} 1"));
         }
     }
     fn set_trigger(&mut self, c: u32, kind: u32, event: u32) {
@@ -440,47 +419,11 @@ impl LobbyHost for World {
                 }
             }
             EE_SCREENS_OP_LE_HAS_TRIGGER => return self.triggers.contains_key(&(a, b)) as u32,
-            EE_SCREENS_OP_LE_PLAYER_COLOUR => {
-                let x = self.ctl(form, a);
-                self.line(format!("  bgcolor {x} {}", b.min(16)));
-            }
-            EE_SCREENS_OP_LE_OPACITY => self.line(format!("  opacity {a} 100")),
-            EE_SCREENS_OP_LE_BITMAP => {
-                self.bitmaps.insert(a, b != 0);
-                self.dirty(a);
-            }
-            EE_SCREENS_OP_LE_NAME_COLOUR => {
-                let colour = [(10, 0, 0), (10, 10, 0), (10, 10, 10), (0, 10, 0)][(b & 3) as usize];
-                self.fg.insert(a, colour);
-            }
-            EE_SCREENS_OP_LE_DIRTY => self.dirty(a),
-            EE_SCREENS_OP_LE_PING => {
-                let ping = f32::from_bits(b);
-                self.line(format!("  ping {a} {}", (ping * 4.0).round_ties_even() as i32));
-            }
             EE_SCREENS_OP_LE_FORM_VISIBLE => {
                 assert_eq!(a, LE_FORM_LOBBY);
                 return self.visible as u32;
             }
             EE_SCREENS_OP_CURRENT_FORM_IS => return (self.stack.last() == Some(&a)) as u32,
-            EE_SCREENS_OP_GROUP => {
-                assert_eq!(a, 1);
-                self.line(format!("  group{} 1", if b != 0 { "enable" } else { "disable" }));
-            }
-            EE_SCREENS_OP_BACKGROUND => {
-                let name = if a == 0x89 { "0x89" } else { "0xa2" };
-                self.line(format!("  visibility {name} {}", (b != 0) as i32));
-            }
-            EE_SCREENS_OP_TAB_STOP => {
-                let f = self.event_form();
-                self.line(format!("  tabstop {f} {a}"));
-            }
-            EE_SCREENS_OP_LE_KEYBOARD_EVENT => {
-                self.line(format!("  keyboardevent 26 {}", event_name(a)));
-            }
-            EE_SCREENS_OP_LE_KEYBOARD_CAPTURED => return self.captured as u32,
-            EE_SCREENS_OP_LE_BLINKING => self.line(format!("  blinking {a} 1")),
-            EE_SCREENS_OP_LE_EDIT_DELETE => self.line(format!("  deletetext {a}")),
             EE_SCREENS_OP_OPEN_EVENT => {
                 assert_eq!(a, LE_FORM_LOAD);
                 self.line(format!("  openevent 4 {}", event_name(b)));
@@ -602,10 +545,6 @@ impl LobbyHost for World {
             EE_SCREENS_TEXT_SCENARIO_EXTENSION => b".scn".to_vec(),
             EE_SCREENS_TEXT_LOAD_SAVED_NAME => self.names.0.clone(),
             EE_SCREENS_TEXT_LOAD_SCENARIO_NAME => self.names.1.clone(),
-            EE_SCREENS_TEXT_EDIT => {
-                assert_eq!(arg, LE_CHAT_BOX);
-                self.edit.clone()
-            }
             EE_SCREENS_TEXT_LIST_DATA => {
                 assert_eq!(arg >> 16, LE_LOAD_LIST);
                 self.list.2[(arg & 0xffff) as usize].clone()
@@ -766,7 +705,7 @@ fn perturb(w: &mut World, n: usize, line: &str) {
     match v[0].as_str() {
         "options" => parse_options(&v[1..], &mut w.options),
         "world" => {
-            (w.server, w.client, w.visible, w.captured) = (v[1] == "1", v[2] == "1", v[3] == "1", v[4] == "1");
+            (w.server, w.client, w.visible) = (v[1] == "1", v[2] == "1", v[3] == "1");
             w.stack = v[6..].iter().map(|x| x.parse().unwrap()).collect();
         }
         "check" => {
@@ -782,7 +721,6 @@ fn perturb(w: &mut World, n: usize, line: &str) {
             w.lines.insert(c, v[3].parse().unwrap());
         }
         "list" => w.list = (v[1].parse().unwrap(), v[2] == "1", v[3..].iter().map(|x| x.as_bytes().to_vec()).collect()),
-        "edit" => w.edit = v.get(1).map(|x| x.as_bytes().to_vec()).unwrap_or_default(),
         "names" => w.names = (v[1].as_bytes().to_vec(), v[2].as_bytes().to_vec()),
         p if p.starts_with('p') => w.players[p[1..].parse::<usize>().unwrap()] = parse_player(&v[1..]),
         other => panic!("case {n}: {other}"),
@@ -820,50 +758,9 @@ fn act(w: &mut World, n: usize, action: &[String]) {
     }
 }
 
-/// Keep the original C++ recording. The 98 retired activations still exercise the common
-/// `LobbyOpen` body. Only its surrounding group change, button wiring and multiplayer
-/// presentation are excluded. The second field in the server summary was the ping timer.
-fn recorded_session() -> String {
-    let mut session = String::with_capacity(GOLDEN.len());
-    let mut lines = std::str::from_utf8(GOLDEN).unwrap().lines();
-    while let Some(line) = lines.next() {
-        if matches!(
-            line,
-            " activate class EEUIELEActivateMultiPlayerServer" | " activate class EEUIELEActivateMultiPlayerClient"
-        ) {
-            assert_eq!(lines.next(), Some("  groupdisable 1"));
-            session.push_str(" open\n");
-            for op in lines.by_ref() {
-                if op == "  trigger 11 1008 class EEUIELECancel" {
-                    break;
-                }
-                session.push_str(op);
-                session.push('\n');
-            }
-            for op in lines.by_ref() {
-                assert!(!op.starts_with("  server ") && !op.starts_with("case "));
-                if op == "  mode 273 0" {
-                    break;
-                }
-            }
-            continue;
-        }
-        if let Some(fields) = line.strip_prefix("  server ") {
-            let (state, rest) = fields.split_once(' ').unwrap();
-            let (ping, rest) = rest.split_once(' ').unwrap();
-            assert!(matches!(ping, "0" | "1"));
-            session.push_str(&format!("  server {state} {rest}"));
-        } else {
-            session.push_str(line);
-        }
-        session.push('\n');
-    }
-    session
-}
-
 #[test]
 fn golden_lobby_form() {
-    let text = recorded_session();
+    let text = std::str::from_utf8(GOLDEN).unwrap();
     let mut cases: Vec<Vec<&str>> = Vec::new();
     for line in text.lines() {
         if line.starts_with("case ") {
@@ -903,16 +800,9 @@ fn golden_lobby_form() {
         if t != before_options {
             w.line(format!("  after {t}"));
         }
-        let bitmaps: String = (226..=248)
-            .map(|i| match w.bitmaps.get(&i) {
-                Some(true) => '1',
-                Some(false) => '0',
-                None => '-',
-            })
-            .collect();
         let ss = w.server_state;
         let line = format!(
-            "  server {} {} {} levels {} {} forms {} names '{}' '{}' bitmaps {bitmaps}",
+            "  server {} {} {} levels {} {} forms {} names '{}' '{}'",
             ss.0,
             ss.1,
             ss.2,

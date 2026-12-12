@@ -273,6 +273,7 @@ fn sample_login_snapshot() -> WonInternetSnapshot {
         current_room: Some(sample_rooms()[0].id),
         selected_room: Some(0),
         games: sample_games(),
+        pending_pings: 0,
         selected_game: Some(0),
         game_filter: GameFilter::All,
         server_list: Default::default(),
@@ -362,7 +363,7 @@ fn saved_names_select_without_submitting_and_outside_click_only_dismisses() {
     s.refresh_snapshot(snapshot.clone());
     crate::iced_ui::golden::assert_layout_at_800x600_and_1920x1080("Login names", |size| s.view(size));
     let choose = Message::ChooseLoginName(NameField::Login, "Anna".into());
-    assert_eq!(click_key(&s, SIZE_800, "won_login_name_0"), [choose.clone()]);
+    assert_eq!(click_key(&s, SIZE_800, "won_login_name_0"), std::slice::from_ref(&choose));
     assert!(s.update(choose).is_empty());
     assert!(s.login_names_open.is_none());
     s.refresh_snapshot(snapshot.clone());
@@ -392,11 +393,11 @@ fn password_help_name_picker_keeps_the_login_draft_and_never_submits() {
     let draft = s.login_form().clone();
     s.update(Message::OpenAccountHelp(AccountHelp::Password));
     let open = Message::OpenLoginNames(NameField::Recovery);
-    assert_eq!(click_key(&s, SIZE_1024, "won_recovery_names"), [open.clone()]);
+    assert_eq!(click_key(&s, SIZE_1024, "won_recovery_names"), std::slice::from_ref(&open));
     assert!(s.update(open.clone()).is_empty());
     crate::iced_ui::golden::assert_layout_at_800x600_and_1920x1080("Recovery names", |size| s.view(size));
     let choose = Message::ChooseLoginName(NameField::Recovery, "Bob".into());
-    assert_eq!(click_key(&s, SIZE_1024, "won_login_name_1"), [choose.clone()]);
+    assert_eq!(click_key(&s, SIZE_1024, "won_login_name_1"), std::slice::from_ref(&choose));
     assert!(s.update(choose.clone()).is_empty());
     assert_eq!(s.help_input, "Bob");
     assert_eq!(s.login_form(), &draft);
@@ -2214,4 +2215,23 @@ fn account_changes_cannot_resume_a_previous_chat_draft_or_selected_player() {
     s.refresh_snapshot(next);
     assert!(s.chat_input().is_empty());
     assert_eq!(s.snapshot.selected_player, None);
+}
+
+#[test]
+fn both_internet_layouts_stop_pending_pings_instead_of_restarting_refresh() {
+    theme::load_test_fonts();
+    for compact in [false, true] {
+        let mut data = sample_lobby_snapshot(false);
+        if compact {
+            data.rooms.clear();
+        }
+        data.pending_pings = 5;
+        let mut screen = WonRootScreen::new(Assets::synthetic(), data.clone());
+        simulator_at(&screen, SIZE_1024).find("Pinging: 5 left").expect("pending ping count");
+        assert_eq!(click_key(&screen, SIZE_1024, "won_game_refresh"), [Message::StopRefresh]);
+        data.pending_pings = 0;
+        screen.refresh_snapshot(data);
+        assert_eq!(screen.update(Message::StopRefresh), [WonInternetAction::StopRefresh]);
+        assert_eq!(click_key(&screen, SIZE_1024, "won_game_refresh"), [Message::RefreshGames]);
+    }
 }

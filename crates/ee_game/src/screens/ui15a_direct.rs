@@ -1487,48 +1487,6 @@ pub(crate) fn sf_table_setup_text(table: usize, text: usize) {
     unsafe { sys::ee_ui_table_setup_text(ptr::<c_void>(table as usize), ptr::<c_void>(text as usize)) };
 }
 
-// ---- Batch 1: map background image, upgrade, command units, portrait, select units, unit hack, cursor
-
-fn mb_image_attrs(kind: ee_render::gestate::GEImageFileType) -> i64 {
-    use ee_render::ge::texobj::EeGeSurfaceDescription as SurfDesc;
-    let file = ptr_slot(S::kScratchMBFile) as *mut c_void;
-    let desc = plain::<SurfDesc>(S::kScratchMBDescription);
-    let bits = plain::<u32>(S::kScratchMBBits);
-    // SAFETY: live scratch file spec, surface description, and bit-depth out slot
-    unsafe {
-        ee_render::openformats::surface_file::surf_attributes(
-            file,
-            kind as u8,
-            &mut (*desc).width,
-            &mut (*desc).height,
-            bits,
-        ) as i64
-    }
-}
-
-fn mb_image_load(kind: ee_render::gestate::GEImageFileType) -> i64 {
-    let image = ptr_slot(S::kScratchMBImage) as *mut c_void;
-    let file = ptr_slot(S::kScratchMBFile) as *mut c_void;
-    // SAFETY: live scratch GESurface* and FSFileSpec*
-    unsafe { ee_render::openformats::surface_file::surf_load(image, file, kind as u8) as i64 }
-}
-
-pub(crate) fn mb_attributes_png() -> i64 {
-    mb_image_attrs(ee_render::gestate::GEImageFileType::kImageFilePNG)
-}
-
-pub(crate) fn mb_attributes_jpg() -> i64 {
-    mb_image_attrs(ee_render::gestate::GEImageFileType::kImageFileJPG)
-}
-
-pub(crate) fn mb_load_png() -> i64 {
-    mb_image_load(ee_render::gestate::GEImageFileType::kImageFilePNG)
-}
-
-pub(crate) fn mb_load_jpg() -> i64 {
-    mb_image_load(ee_render::gestate::GEImageFileType::kImageFileJPG)
-}
-
 /// `EEUIBUpgradeCall` (ee/EEUIBUpgrade.h): pointers, then `mText`, then `mReason`.
 #[repr(C)]
 struct UpgradeCallHead {
@@ -2571,20 +2529,13 @@ pub(crate) fn mg_box_queued(group: usize, unit: usize) {
 }
 
 pub(crate) fn mg_box_bind(group: usize, slot: u32, control: u32) {
-    if crate::iced_ui::hud_model::status_label(control) {
-        return;
-    }
-    let h = mg_head(group);
-    let ctl = direct::control(h.m_owner, control as u32);
-    // SAFETY: `EEUIFMGStatusBox` derives solely from `EeScreensStatusBoxFields`
-    let b = unsafe { &mut *(h.m_status_box as *mut crate::screens::main_form_fields::EeScreensStatusBoxFields) };
-    match slot {
-        0 => b.mC8C = ctl,
-        3 => b.mC84 = ctl,
-        4 => b.mC88 = ctl,
-        6 => b.mCAC = ctl,
-        7 => b.mCA8 = ctl,
-        _ => {}
+    // Only the portrait is still bound on the main form.
+    if slot == 0 {
+        let h = mg_head(group);
+        let ctl = direct::control(h.m_owner, control);
+        // SAFETY: `EEUIFMGStatusBox` derives solely from `EeScreensStatusBoxFields`
+        let b = unsafe { &mut *(h.m_status_box as *mut crate::screens::main_form_fields::EeScreensStatusBoxFields) };
+        b.mC8C = ctl;
     }
 }
 

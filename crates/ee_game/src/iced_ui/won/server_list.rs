@@ -61,6 +61,8 @@ impl Column {
 pub struct Labels {
     presets: Presets,
     clear: String,
+    ping_summary: String,
+    stop: String,
     add_remove: String,
     add: String,
     remove: String,
@@ -71,6 +73,22 @@ pub struct Labels {
 }
 
 impl Labels {
+    pub fn status<'a>(
+        &'a self,
+        pending: usize,
+        refresh: &'a str,
+        summary: &str,
+        shown: usize,
+        total: &str,
+    ) -> (&'a str, String) {
+        use ee_won_lobby::lobbystrings::fill;
+        if pending == 0 {
+            (refresh, fill(summary, &[&shown.to_string(), total]))
+        } else {
+            (&self.stop, fill(&self.ping_summary, &[&pending.to_string()]))
+        }
+    }
+
     // An empty column is a saved choice. Only a missing column uses its defaults.
     pub fn restore_presets(&mut self, saved: Presets) {
         self.presets.extend(saved);
@@ -100,6 +118,8 @@ impl Labels {
                 (Field::Players, list(get("ServerListCtrl", "NumPlayersCombo"))),
                 (Field::Ping, list(get("ServerListCtrl", "PingCombo"))),
             ]),
+            ping_summary: get("ServerListCtrl", "ListPingSummary"),
+            stop: get("ServerListCtrl", "StopRefresh"),
             clear: get("ServerListCtrl", "NoFilter"),
             add_remove: get("ServerListCtrl", "AddRemove"),
             add: get("ServerListCtrl", "Add"),

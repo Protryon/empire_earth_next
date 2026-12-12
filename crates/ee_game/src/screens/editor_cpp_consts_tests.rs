@@ -10,10 +10,10 @@ use std::sync::OnceLock;
 
 use ee_sim::scenario::ids::*;
 
-use crate::screens::editor_events::EE_SCREENS_SEE_PER_PLAYER_LABEL_ID;
 use crate::screens::editor_form::*;
 use crate::screens::editor_ids::*;
 use crate::screens::editor_object::*;
+use crate::screens::editor_players::options::PER_PLAYER_COUNT;
 use crate::screens::editor_players::*;
 use crate::screens::editor_selt::*;
 use crate::screens::editor_seplx::*;
@@ -332,7 +332,7 @@ fn eeuifsemap_cpp_editor_map_rs_s_ids() {
 /// Once EEUIFSETRBPaintType.cpp's static_assert "ee/EESEARust.h's event kinds".
 #[test]
 fn eeuifsetrbpainttype_cpp_ee_eesearust_h_s_event_kinds() {
-    assert_eq!(EE_SCREENS_SEE_PER_PLAYER_LABEL_ID as i64, EE_SCREENS_SE_RB_UNIT_TYPES_PER_PLAYER_COUNT_LABEL as i64);
+    assert_eq!(PER_PLAYER_COUNT as i64, EE_SCREENS_SE_RB_UNIT_TYPES_PER_PLAYER_COUNT_LABEL as i64);
 }
 
 /// Once EEUIFSETerrain.cpp's static_assert "editor_terrain.rs's ids".

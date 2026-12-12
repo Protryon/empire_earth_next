@@ -185,6 +185,10 @@ pub fn probe_key_for_control(index: u32) -> &'static str {
         CTL_MINIMAP_FLARE => "hud_flare",
         CTL_CANCEL_UI_MODE => "hud_cancel_mode",
         CTL_MINIMAP => "hud_minimap",
+        CTL_HP_BAR => "hud_hp_bar",
+        CTL_MIDDLE_STATUS => "hud_middle_status",
+        CTL_SMALL_STATUS_BAR => "hud_small_status",
+        CTL_SECONDARY_BAR => "hud_secondary_bar",
         i if (CTL_ACTION_FIRST..CTL_ACTION_FIRST + CTL_ACTION_COUNT as u32).contains(&i) => {
             COMMAND_SLOT_KEYS[(i - CTL_ACTION_FIRST) as usize]
         }
@@ -1692,7 +1696,9 @@ pub fn action_for_control_click(control: u32, click: ButtonClick) -> Option<Acti
     if (CTL_CONTROL_GROUP_FIRST..CTL_CONTROL_GROUP_FIRST + CTL_CONTROL_GROUP_COUNT as u32).contains(&control) {
         return Some(Action::SavedGroup { group: control - CTL_CONTROL_GROUP_FIRST, click });
     }
-    if (CTL_UPGRADE_FIRST..CTL_UPGRADE_FIRST + CTL_UPGRADE_COUNT as u32).contains(&control) {
+    if status_bar_slot(control).is_some()
+        || (CTL_UPGRADE_FIRST..CTL_UPGRADE_FIRST + CTL_UPGRADE_COUNT as u32).contains(&control)
+    {
         return Some(Action::Upgrade { control, right_button: click.right_button });
     }
     if control == CTL_CANCEL_UI_MODE {
@@ -1767,8 +1773,15 @@ pub(crate) fn command_sprite_source(slot: u32) -> bool {
     )
 }
 
+pub(crate) fn status_bar_slot(index: u32) -> Option<usize> {
+    [CTL_HP_BAR, CTL_MIDDLE_STATUS, CTL_SMALL_STATUS_BAR, CTL_SECONDARY_BAR].iter().position(|slot| *slot == index)
+}
+
 /// Buttons whose actions, help and visibility no longer need a toolkit widget.
 pub(crate) fn model_button(slot: u32) -> bool {
+    if status_bar_slot(slot).is_some() {
+        return true;
+    }
     if (CTL_CONTROL_GROUP_FIRST..CTL_CONTROL_GROUP_FIRST + CTL_CONTROL_GROUP_COUNT as u32).contains(&slot) {
         return true;
     }
@@ -2176,6 +2189,13 @@ impl HudScreen {
                             bar = bar.clip_text_outside(text_clips.clone());
                         }
                         items.push((rect, bar.into()));
+                        // The full bar, including its icon, accepts improvement purchases and cancellations.
+                        if d.enabled {
+                            let index = live_ctl.index;
+                            let hit = SpriteButton::new(probe_key_for_control(index))
+                                .on_click(move |click| Message::ControlClicked(index, click));
+                            items.push((rect, hit.into()));
+                        }
                     } else {
                         let (cur, max) = live_ctl.status.unwrap_or((0, 0));
                         let frac = if max > 0 { (cur as f32 / max as f32).clamp(0.0, 1.0) } else { 0.0 };

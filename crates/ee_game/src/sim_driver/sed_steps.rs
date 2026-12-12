@@ -651,6 +651,13 @@ pub fn step(w: &[String]) -> Step {
                         *check.value(&mut m.player_checks) = l(2) != 0;
                     });
                 }
+                if let Some(id) = x::game_option(w1) {
+                    return crate::screens::editor_form_ffi::update_model(x::editor(), |model| {
+                        if let Some(check) = model.game_options.check(id) {
+                            *check = l(2) != 0;
+                        }
+                    });
+                }
                 if x::display_epochs(w1) {
                     return crate::screens::editor_form_ffi::set_display_epochs(x::editor(), l(2) != 0);
                 }
@@ -862,6 +869,16 @@ pub fn step(w: &[String]) -> Step {
         "effectstate" => Box::new(|out: &mut Vec<String>| d::effect_state(out)),
         "ui" => Box::new(|out: &mut Vec<String>| d::controls_digest(w1 == "c", out)),
         "combo" | "slider" | "radio" => Box::new(|_: &mut Vec<String>| {
+            #[cfg(not(test))]
+            if c == "slider" {
+                if let Some(id) = x::game_option(w1) {
+                    return crate::screens::editor_form_ffi::update_model(x::editor(), |model| {
+                        if let Some(slider) = model.game_options.slider(id) {
+                            slider.set(l(2) as i32);
+                        }
+                    });
+                }
+            }
             if c == "combo" && x::player_selector(w1) {
                 return x::choose_player(l(2) as usize);
             }
@@ -977,6 +994,23 @@ pub fn step(w: &[String]) -> Step {
             let editor = x::editor_snapshot();
             let headings = editor.player_headings;
             for word in &w[1..] {
+                use crate::screens::editor_players::PlayerIdentity;
+                let row_id = x::player_row_id(word);
+                let title = if word.starts_with('%') {
+                    row_id.and_then(PlayerIdentity::title_row)
+                } else {
+                    (row_id == Some(0x13d)).then_some(16)
+                };
+                if let Some(player) = title {
+                    let identity = &editor.player_identities[player];
+                    let title = PlayerIdentity::title(player, d::editor_string);
+                    out.push(format!("  {word} mode={} '{title}'", u8::from(identity.title_shown)));
+                    continue;
+                }
+                if let Some(player) = row_id.and_then(PlayerIdentity::name_row) {
+                    out.push(format!("  {word} mode={}", u8::from(editor.player_identities[player].name_shown)));
+                    continue;
+                }
                 use crate::screens::editor_form::{
                     HELP_ID, HELP_INDEX, MINIMAP_ID, MINIMAP_INDEX, STATUS_ID, STATUS_INDEX,
                 };
@@ -1001,6 +1035,18 @@ pub fn step(w: &[String]) -> Step {
                 }
                 if x::player_selector(word) {
                     out.push(format!("  {word} mode={}", u8::from(x::editor_snapshot().player_selector.visible)));
+                    continue;
+                }
+                if let Some(id) = x::game_option(word) {
+                    let mut line = format!("  {word} mode=1");
+                    if !crate::screens::editor_players::options::CHECKS.contains(&id) {
+                        if let Some(label) =
+                            editor.game_options.label(id, editor.player_counts.count(), d::editor_string)
+                        {
+                            line += &format!(" '{label}'");
+                        }
+                    }
+                    out.push(line);
                     continue;
                 }
                 let label_id = match word.strip_prefix('%') {
@@ -1226,6 +1272,15 @@ pub fn step(w: &[String]) -> Step {
             let w2 = w.get(2).map_or("", |s| s.as_str());
             let text = if w2 == "-" { "" } else { w2 };
             #[cfg(not(test))]
+            if let Some(player) =
+                x::player_row_id(w1).and_then(crate::screens::editor_players::PlayerIdentity::name_row)
+            {
+                crate::screens::editor_form_ffi::update_model(x::editor(), |m| {
+                    m.player_identities[player].edit(text.as_bytes())
+                });
+                return;
+            }
+            #[cfg(not(test))]
             if let Some(field) = x::player_row_id(w1).and_then(crate::screens::editor_players::PlayerResource::by_id) {
                 crate::screens::editor_form_ffi::update_model(x::editor(), |m| {
                     field.edit(&mut m.player_resources, text)
@@ -1274,6 +1329,14 @@ pub fn step(w: &[String]) -> Step {
         "buttonup" => Box::new(|_: &mut Vec<String>| {
             if let Some(filter) = x::tech_filter(w1) {
                 return x::select_tech_filter(filter);
+            }
+            #[cfg(not(test))]
+            if let Some(id) = x::game_option(w1) {
+                return crate::screens::editor_form_ffi::update_model(x::editor(), |model| {
+                    if let Some(check) = model.game_options.check(id) {
+                        *check = !*check;
+                    }
+                });
             }
             if let Some(control) = x::diplomacy_control(w1) {
                 return x::toggle_diplomacy(control);

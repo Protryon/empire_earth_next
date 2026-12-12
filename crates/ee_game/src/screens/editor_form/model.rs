@@ -34,10 +34,12 @@ impl SharedEditorModel {
 #[derive(Clone, Debug, Default, PartialEq)]
 pub(crate) struct EditorModel {
     pub brush: EditorBrush,
+    pub game_options: crate::screens::editor_players::options::GameOptions,
     pub diplomacy: crate::screens::editor_players::DiplomacyGrid,
     pub display_epochs: bool,
     pub tech_filter: crate::screens::editor_players::TechFilter,
     pub player_page: crate::screens::editor_players::PlayerPage,
+    pub player_identities: [crate::screens::editor_players::PlayerIdentity; 17],
     pub player_resources: [crate::screens::editor_players::RowResources; 17],
     pub player_checks: [crate::screens::editor_players::RowChecks; 17],
     pub player_selector: crate::screens::editor_players::PlayerSelector,

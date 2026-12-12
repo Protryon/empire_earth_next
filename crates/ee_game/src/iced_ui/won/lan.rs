@@ -48,6 +48,10 @@ impl lan_lobby::LanLobbyHost for LiveLanLobbyHost {
         lanview::player_name()
     }
 
+    fn pending_pings(&mut self) -> usize {
+        ee_won_lobby::lanview::server::pending_pings()
+    }
+
     fn games(&mut self) -> Vec<lan_lobby::LanGameRow> {
         lanview::games()
             .into_iter()
@@ -114,6 +118,7 @@ pub(in super::super) fn dispatch_lan_lobby_action(action: lan_lobby::Action) {
         A::SetPlayerName(name) => lanview::set_player_name(&name),
         A::Preset(change) => change.apply(),
         A::Inspect(target, request) => lanview::server::request(target.server, &target.name, request),
+        A::StopRefresh => ee_won_lobby::lanview::server::stop_refresh(),
         A::RefreshGames => lanview::refresh(),
         A::JoinGame { key, password } => {
             lanview::join(key, &password);

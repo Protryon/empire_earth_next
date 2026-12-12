@@ -25,6 +25,7 @@ struct FakeSubscreensHost {
     draft: crate::screens::editor_tscreen::TriggerDraft,
     entries: crate::screens::editor_tscreen::TriggerEntries,
     area_state: TriggerArea,
+    options: Option<crate::screens::editor_players::options::GameOptions>,
     thumbs: BTreeMap<u32, [i32; 4]>,
 }
 
@@ -637,6 +638,9 @@ impl EditorSubscreensHost for PlayersPageHost {
     fn diplomacy_stance(&mut self, a: usize, b: usize) -> Option<DiplomaticStance> {
         self.0.diplomacy_stance(a, b)
     }
+    fn game_options(&mut self) -> Option<crate::screens::editor_players::options::GameOptions> {
+        self.0.options
+    }
     fn slider_thumb(&mut self, control: u32) -> Option<[i32; 4]> {
         self.0.slider_thumb(control)
     }
@@ -931,8 +935,10 @@ fn live_players_host(page: usize) -> PlayersPageHost {
     h.diplomacy.insert((0, 1), DiplomaticStance::Ally);
     h.diplomacy.insert((0, 2), DiplomaticStance::Enemy);
     h.diplomacy.insert((1, 2), DiplomaticStance::Enemy);
-    h.checked.insert(CTL_OPT_CHECKS[1]);
-    h.thumbs.insert(CTL_OPT_UNIT_LIMIT, [640, 113, 659, 132]);
+    // These rules place the 500 limit at x=640 in the original fixture.
+    let mut options = crate::screens::editor_players::options::GameOptions::new(0, [100, 1160, 500, 0]);
+    options.checks[1] = true;
+    h.options = Some(options);
     PlayersPageHost(h, page)
 }
 
@@ -954,7 +960,7 @@ fn snapshot_reads_the_checks_thumbs_grid_and_history() {
     assert_eq!((grid[1].control, grid[1].col, grid[1].allies), (CTL_PLAYERS_DIPLOMACY_BASE + 1, 3, false));
     assert_eq!((grid[2].control, grid[2].row, grid[2].col), (CTL_PLAYERS_DIPLOMACY_BASE + 15, 2, 3));
     assert_eq!(grid[2].rect(), [324.0, 150.0, 23.0, 23.0]);
-    assert_eq!(s.game_options_page.unit_limit_thumb, Some([640, 113, 659, 132]));
+    assert_eq!(s.game_options_page.unit_limit_thumb, Some([640, 114, 659, 133]));
     assert!(s.game_options_page.check_values[1]);
     // the history box is the second box of the hints box's id
     let mut host = FakeSubscreensHost::sample(TAB_INSTRUCTIONS as usize);
