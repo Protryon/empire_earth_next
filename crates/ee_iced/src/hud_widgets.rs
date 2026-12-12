@@ -2182,6 +2182,35 @@ mod tests {
     }
 
     #[test]
+    fn flare_is_drawn_over_the_minimap_and_clipped_at_its_edge() {
+        use iced_core::{Font, Pixels, Theme};
+        use iced_tiny_skia::Renderer;
+        let blue = image::Handle::from_rgba(32, 32, [0u8, 0, 255, 255].repeat(32 * 32));
+        let ping = MinimapFlare {
+            image: image::Handle::from_rgba(16, 16, [255u8, 0, 0, 255].repeat(16 * 16)),
+            bounds: [0.75, 0.25, 0.5, 0.5],
+        };
+        let view: Element<'_, (), Theme, Renderer> =
+            HudMinimap::new(Some(blue), [[0.0; 4]; 4], false).width(32.0).flare(Some(ping)).into();
+        let mut renderer = Renderer::new(Font::DEFAULT, Pixels(16.0));
+        let size = Size::new(48.0, 32.0);
+        let mut ui = iced_runtime::UserInterface::build(view, size, Default::default(), &mut renderer);
+        ui.draw(&mut renderer, &Theme::Dark, &renderer::Style { text_color: Color::WHITE }, mouse::Cursor::Unavailable);
+        let mut pixels = tiny_skia::Pixmap::new(48, 32).unwrap();
+        let mut mask = tiny_skia::Mask::new(48, 32).unwrap();
+        let viewport = iced_graphics::Viewport::with_physical_size(Size::new(48, 32), 1.0);
+        renderer.draw(&mut pixels.as_mut(), &mut mask, &viewport, &[Rectangle::with_size(size)], Color::WHITE);
+        let rgb = |x| {
+            let p = pixels.pixel(x, 16).unwrap();
+            // iced_tiny_skia stores BGRA in its native window back buffer.
+            [p.blue(), p.green(), p.red()]
+        };
+        assert_eq!(rgb(21), [0, 0, 255]);
+        assert_eq!(rgb(28), [255, 0, 0]);
+        assert_eq!(rgb(36), [255, 255, 255]);
+    }
+
+    #[test]
     fn hud_minimap_emits_left_drag_and_right_events() {
         let size = Size::new(200.0, 100.0);
         let build = || -> Element<'static, MinimapEvent, iced_core::Theme, iced_tiny_skia::Renderer> {
