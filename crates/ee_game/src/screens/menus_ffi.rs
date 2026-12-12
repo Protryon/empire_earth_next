@@ -271,6 +271,10 @@ impl Form {
     }
 
     pub(crate) fn op(&mut self, op: u32, a: u32, b: u32, c: u32, d: u32) -> u32 {
+        if op == EE_SCREENS_OP_OPEN_EVENT && a == crate::screens::lobby_form::LE_FORM_LOBBY {
+            crate::screens::lobby_form_ffi::set_open_event(b);
+            return 0;
+        }
         // no form: a model-backed screen's open or event. The chat log's label ops name its form; the others are
         // the top screen's controls' and hot keys' (the in-game options menu's open)
         if self.0.is_null() {
@@ -688,7 +692,7 @@ pub unsafe fn ee_screens_event(event: u32, form: *mut c_void, entity: *mut c_voi
     if crate::screens::scenario_screens_ffi::dispatch(&mut host, event) {
         return 0;
     }
-    if crate::screens::lobby_form_ffi::dispatch(&mut host, event) {
+    if crate::screens::lobby_form_ffi::dispatch(event) {
         return 0;
     }
     if let Some(result) = crate::screens::main_game_options_ffi::dispatch(&mut host, event) {

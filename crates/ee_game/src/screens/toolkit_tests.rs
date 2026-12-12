@@ -28,6 +28,9 @@ fn the_game_ops_go_to_the_host() {
     for o in [EE_SCREENS_OP_POST_EVENT, EE_SCREENS_OP_SLIDER_LABEL, 0, 0xffff_ffff] {
         assert_eq!(op(p(0x6100), p(0x6200), o, 1, 2, 3), None, "{o:#x}");
     }
+    // The model-backed lobby checks its screen stack without consulting the toolkit.
+    let visible = crate::screens::lobby_form::EE_SCREENS_OP_LE_FORM_VISIBLE;
+    assert_eq!(op(null_mut(), null_mut(), visible, crate::iced_ui::FORM_RANDOM_MAP, 0, 0), None);
     assert_eq!(text(p(0x6100), EE_SCREENS_TEXT_STRING, 5), None);
     assert_eq!(put_text(p(0x6100), EE_SCREENS_TEXT_QUESTION, 0, b"x"), None);
 }
@@ -40,7 +43,6 @@ fn unknown_controls_answer_as_missing_ones() {
         EE_SCREENS_OP_RADIO,
         EE_SCREENS_OP_CONTROL_ID,
         EE_SCREENS_OP_LABEL_LINE_COUNT,
-        EE_SCREENS_OP_LE_FORM_VISIBLE,
         EE_SCREENS_OP_DSU_SLIDER,
         EE_SCREENS_OP_SHOW,
         EE_SCREENS_OP_PUSH,

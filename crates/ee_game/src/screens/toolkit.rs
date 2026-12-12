@@ -36,7 +36,6 @@ use crate::screens::camera::{
 use crate::screens::chat::*;
 use crate::screens::debug_sound::EE_SCREENS_OP_DSU_SLIDER;
 use crate::screens::diplomacy::{EE_SCREENS_OP_DS_BG, EE_SCREENS_OP_DS_DISABLE};
-use crate::screens::lobby_form::*;
 use crate::screens::main_game_options::{
     EE_SCREENS_OP_GO_HOT_KEY, EE_SCREENS_OP_GO_REMOVE_HOT_KEYS, EE_SCREENS_OP_GO_STRING_ID,
 };
@@ -127,12 +126,7 @@ pub(crate) fn release_grab(form: u32) {
 /// The event group: the ops that make an event and hand it to a form, a control, a hot key or the manager.
 fn event_group(form: Cpp, op: u32, a: u32, b: u32, c: u32, d: u32) -> Option<u32> {
     match op {
-        // the lobby's form is model-backed (lobby_model.rs): its open event is the model's
-        #[cfg(not(test))]
-        EE_SCREENS_OP_OPEN_EVENT if a == crate::screens::lobby_form::LE_FORM_LOBBY => {
-            crate::screens::lobby_form_ffi::set_open_event(b);
-        }
-        // the settings form's too (settings_model.rs)
+        // The settings form's open event belongs to its model.
         #[cfg(not(test))]
         EE_SCREENS_OP_OPEN_EVENT if a == crate::iced_ui::FORM_SETTINGS => {
             crate::screens::settings_form_ffi::set_open_event(b);
@@ -392,14 +386,6 @@ pub(crate) fn op(form: *mut c_void, entity: *mut c_void, op: u32, a: u32, b: u32
                 (current == direct::form_by_id(m, a as u32) as isize) as u32
             }
         },
-        EE_SCREENS_OP_LE_FORM_VISIBLE => {
-            if !crate::iced_ui::creates_toolkit_form(a) {
-                return Some((crate::iced_ui::nav_top_form() == Some(a)) as u32);
-            }
-            let m = mgr(form);
-            let target = direct::form_by_id(m, a as u32) as isize;
-            (direct::manager_call(m, EeUiManagerCall::IsFormVisible, target, 0, 0) != 0) as u32
-        }
         // ---- the form's
         EE_SCREENS_OP_GROUP => {
             let target = if c != 0 { form_by_id(form, c - 1) } else { form };
