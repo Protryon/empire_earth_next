@@ -349,15 +349,7 @@ pub struct MapTab {
 }
 
 impl MapTab {
-    /// The constructor (0x5a1be6) on `form` from the control index `*index` (advanced); `shell` is the C++
-    /// `EEUIFSEMap` (the create button's and the elevation event's).
-    pub(crate) fn new<H: SeplHost + ?Sized>(
-        h: &mut H,
-        shell: usize,
-        form: usize,
-        index: &mut u32,
-        model: SharedEditorModel,
-    ) -> MapTab {
+    pub(crate) fn from_tables<H: SeplHost + ?Sized>(h: &mut H, model: SharedEditorModel) -> Self {
         let mut t = MapTab { model, ..MapTab::default() };
         let mut names = Vec::new();
         let n = op(h, EE_SCREENS_SEMP_OP_TERRAIN_COUNT, 0, 0, 0);
@@ -368,6 +360,20 @@ impl MapTab {
                 names.push(i[2] as u32);
             }
         }
+        t.model.lock().map_mut().terrain_names = names;
+        t
+    }
+
+    /// The constructor (0x5a1be6) on `form` from the control index `*index` (advanced); `shell` is the C++
+    /// `EEUIFSEMap` (the create button's and the elevation event's).
+    pub(crate) fn new<H: SeplHost + ?Sized>(
+        h: &mut H,
+        shell: usize,
+        form: usize,
+        index: &mut u32,
+        model: SharedEditorModel,
+    ) -> MapTab {
+        let mut t = Self::from_tables(h, model);
         let mut m = Maker { h, form, index: *index };
 
         t.width_label = m.make(label(ID_WIDTH_LABEL, IDS_MAP_WIDTH, 130.0, 616.0, 75.0, 0.0));
@@ -395,10 +401,10 @@ impl MapTab {
         op(m.h, EE_SCREENS_SEMP_OP_LINES_GENERATORS, 0, 0, 0);
         let msl = rect(m.h, t.map_style_label);
         t.map_style = m.make(combo(ID_MAP_STYLE, wl[0], msl[3] + 5.0, hl[2] - wl[0]));
-        for &name in &names {
+        let draft = t.model.lock().map.clone();
+        for &name in &draft.terrain_names {
             line_push(m.h, crate::screens::editor_players::EE_SCREENS_SEPL_TEXT_STRING, name, 0);
         }
-        t.model.lock().map_mut().terrain_names = names;
         let dtl = rect(m.h, t.default_terrain_label);
         t.default_terrain = m.make(combo(ID_DEFAULT_TERRAIN, dtl[0], dtl[3] + 5.0, hl[2] - wl[0]));
 
@@ -520,7 +526,7 @@ impl MapTab {
             self.water_depth_label,
             self.elevation_file,
         ];
-        for c in order {
+        for c in order.into_iter().filter(|c| *c != 0) {
             op(h, EE_SCREENS_SEPL_OP_DELETE, c, 0, 0);
         }
     }
@@ -844,7 +850,10 @@ mod tests {
     #[test]
     fn draft_creation_uses_only_world_actions_and_keeps_the_request_stable() {
         let mut h = Rec::default();
-        let tab = MapTab::new(&mut h, 0, 0, &mut 0, SharedEditorModel::default());
+        let tab = MapTab::from_tables(&mut h, SharedEditorModel::default());
+        tab.enter(&mut h);
+        assert_eq!(tab.terrains, [100, 102]);
+        assert_eq!(h.next, 0);
         {
             let mut model = tab.model.lock();
             let draft = model.map_mut();

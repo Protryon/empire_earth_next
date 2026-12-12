@@ -44,7 +44,7 @@ impl ShellHost for CppHost {
                 i64::from(crate::screens::editor_form_ffi::editor_snapshot().elevation.tool.control_id() == a as u32)
             }
             crate::screens::shells_paint::EE_SCREENS_SH_SLIDER_OF
-                if crate::iced_ui::ScreenId::ScenarioEditor.is_enabled() =>
+                if crate::screens::editor_form_ffi::model_panels() =>
             {
                 let state = crate::screens::editor_form_ffi::editor_snapshot().elevation;
                 i64::from(state.tool.maximum()) << 32 | i64::from(state.value())

@@ -122,8 +122,13 @@ pub unsafe fn ee_screens_setn_new(
 ) -> Arc<TerrainTab> {
     let mut next = unsafe { *index };
     let model = crate::screens::editor_form_ffi::building_model(form as usize);
-    let mut t =
-        TerrainTab::new(&mut Host, tab as usize, form as usize, scroll as usize, brushes as usize, &mut next, model);
+    let mut t = if super::editor_form_ffi::model_panels() {
+        let mut t = TerrainTab::from_tables(&mut Host, form as usize, model);
+        t.add_canvas(&mut Host, [scroll as usize, brushes as usize, tab as usize], &mut next);
+        t
+    } else {
+        TerrainTab::new(&mut Host, tab as usize, form as usize, scroll as usize, brushes as usize, &mut next, model)
+    };
     t.load_palette(terrain_entry, colour_ramp);
     unsafe { *index = next };
     Arc::new(t)
