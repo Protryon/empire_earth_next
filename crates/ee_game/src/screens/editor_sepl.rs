@@ -304,7 +304,6 @@ pub const EE_SCREENS_SEPX_MAKE_COMBO_EPOCHS: u32 = 124;
 pub const EE_SCREENS_SEPX_MAKE_MAX_PLAYER: u32 = 125;
 pub const EE_SCREENS_SEPX_MAKE_CHECK: u32 = 126;
 pub const EE_SCREENS_SEPX_MAKE_SLIDER: u32 = 127;
-pub const EE_SCREENS_SEPX_MAKE_UNIT_TYPE: u32 = 128;
 pub const EE_SCREENS_SEPX_MAKE_TECH_LIST: u32 = 129;
 pub const EE_SCREENS_SEPX_MAKE_SELECT: u32 = 130;
 pub const EE_SCREENS_SEPX_MAKE_SET_PLAYERS: u32 = 132;
@@ -493,14 +492,9 @@ unsafe fn make(x: &mut Sepx, p: [usize; 3]) -> i32 {
             }
             h
         }
-        EE_SCREENS_SEPL_UNIT_TYPE | EE_SCREENS_SEPL_RADIO => {
-            let unit_type = c.kind == EE_SCREENS_SEPL_UNIT_TYPE;
-            let h = if unit_type {
-                made(x, EE_SCREENS_SEPX_MAKE_UNIT_TYPE, sized(whole(c.w), whole(c.h)), [0; 4])
-            } else {
-                made(x, EE_SCREENS_SEPX_MAKE_RADIO, rect, [0; 4])
-            };
-            if c.bg >= 0.0 && (unit_type || c.flags & EE_SCREENS_SEPL_LABEL_BG != 0) {
+        EE_SCREENS_SEPL_RADIO => {
+            let h = made(x, EE_SCREENS_SEPX_MAKE_RADIO, rect, [0; 4]);
+            if c.bg >= 0.0 && c.flags & EE_SCREENS_SEPL_LABEL_BG != 0 {
                 set(x, h, EE_SCREENS_SEPX_RADIO_LABEL_BG, [0; 4], c.bg);
             } else if c.bg >= 0.0 {
                 set(x, h, EE_SCREENS_SEPX_BG, [0; 4], c.bg);

@@ -269,11 +269,6 @@ fn make(op: u32, p: [usize; 3], i: &[i32; 4], f: &[f32; 4]) -> Option<usize> {
         }
         EE_SCREENS_SEPX_MAKE_CHECK => toolkit(K::CheckBox, &m(0), Some(&text)),
         EE_SCREENS_SEPX_MAKE_SLIDER => toolkit(K::Slider, &m(2), None),
-        EE_SCREENS_SEPX_MAKE_UNIT_TYPE => {
-            let mut m = m(0);
-            m.flag_b = c.extra[0] != 0;
-            shell(RADIO, EE_SCREENS_SK_UNIT_TYPES, &[], &m, &text, &[])
-        }
         EE_SCREENS_SEPX_MAKE_TECH_LIST => shell(LIST, EE_SCREENS_SK_TECH_LIST, &[], &m(3), b"", &[]),
         EE_SCREENS_SEPX_MAKE_SELECT => shell(BUTTON, EE_SCREENS_SK_SELECT, &[font as i64], &m(3), b"", &[]),
         EE_SCREENS_SEPX_MAKE_SET_PLAYERS => {

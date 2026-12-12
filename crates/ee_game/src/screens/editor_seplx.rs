@@ -273,7 +273,6 @@ pub fn needs_prestep(op: u32) -> bool {
         op,
         EE_SCREENS_SEPX_MAKE_LABEL
             | EE_SCREENS_SEPX_MAKE_CHECK
-            | EE_SCREENS_SEPX_MAKE_UNIT_TYPE
             | EE_SCREENS_SEPX_MAKE_RADIO
             | EE_SCREENS_SEPX_MAKE_TRISTATE
             | EE_SCREENS_SEPX_EDIT_TEXT

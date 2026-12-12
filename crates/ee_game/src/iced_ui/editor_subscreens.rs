@@ -31,12 +31,11 @@ use super::toolkit_text::{Align, ControlFont, FontCache, TextLayout};
 use crate::gamecpp::startup::{FONT_ARIAL18, FONT_U531930, FONT_U531934, FONT_U531938};
 use crate::screens::editor_groups::{TAB_INSTRUCTIONS, TAB_MAP, TAB_PLAYERS, TAB_TRIGGERS, TAB_UNITS};
 use crate::screens::editor_players::{
-    PlayerPage, EE_SCREENS_SEPL_IDS_ALL_PLAYERS, EE_SCREENS_SEPL_IDS_DISABLE_TECHNOLOGIES,
+    PlayerPage, TechFilter, EE_SCREENS_SEPL_IDS_ALL_PLAYERS, EE_SCREENS_SEPL_IDS_DISABLE_TECHNOLOGIES,
     EE_SCREENS_SEPL_IDS_DISPLAY_EPOCHS, EE_SCREENS_SEPL_IDS_ENABLE_TECHNOLOGIES, EE_SCREENS_SEPL_IDS_END_EPOCH,
     EE_SCREENS_SEPL_IDS_LOBBY_RESOURCES, EE_SCREENS_SEPL_IDS_MAX_PLAYERS, EE_SCREENS_SEPL_IDS_RESOURCE_NAME_FIRST,
     EE_SCREENS_SEPL_IDS_SE_ACTIVE, EE_SCREENS_SEPL_IDS_SE_CIVILIZATION, EE_SCREENS_SEPL_IDS_SE_HUMAN,
-    EE_SCREENS_SEPL_IDS_SE_PLAYER, EE_SCREENS_SEPL_IDS_SE_UNIT_GROUP_FIRST, EE_SCREENS_SEPL_IDS_START_EPOCH,
-    EE_SCREENS_SEPL_IDS_UNIT_TYPES,
+    EE_SCREENS_SEPL_IDS_SE_PLAYER, EE_SCREENS_SEPL_IDS_START_EPOCH, EE_SCREENS_SEPL_IDS_UNIT_TYPES,
 };
 use crate::screens::scenario_editor::{
     EE_SCREENS_SE_ALPHA_SORT, EE_SCREENS_SE_CENTER_CAMERA_ON_AREA, EE_SCREENS_SE_DEC_PRIORITY,
@@ -99,7 +98,6 @@ pub const CTL_OPT_WONDERS: u32 = 0x164;
 pub const CTL_OPT_CHECKS: [u32; 5] = [0x166, 0x167, 0x168, 0x169, 0x17c];
 /// The diplomacy grid's first button: the upper triangle's pairs from here in `pair_index` order.
 pub const CTL_PLAYERS_DIPLOMACY_BASE: u32 = 1245;
-pub const CTL_TECH_UNIT_TYPE_BASE: u32 = 0x14a;
 pub const CTL_TECH_ENABLED_LIST: u32 = 0x154;
 pub const CTL_TECH_DISABLED_LIST: u32 = 0x155;
 pub const CTL_TECH_SELECT_BASE: u32 = 0x156;
@@ -314,6 +312,9 @@ pub trait EditorSubscreensHost {
     /// The slider's thumb (the toolkit's thumb rectangle: left, top, right, bottom), if it is a slider.
     fn slider_thumb(&mut self, _control: u32) -> Option<[i32; 4]> {
         None
+    }
+    fn tech_filter(&mut self) -> TechFilter {
+        TechFilter::default()
     }
     fn players_page(&mut self) -> usize {
         0
@@ -983,10 +984,8 @@ impl Snapshot {
         let tech_unit_types_label = tr(host, EE_SCREENS_SEPL_IDS_UNIT_TYPES);
         let tech_enable_label = tr(host, EE_SCREENS_SEPL_IDS_ENABLE_TECHNOLOGIES);
         let tech_disable_label = tr(host, EE_SCREENS_SEPL_IDS_DISABLE_TECHNOLOGIES);
-        let tech_type_labels = core::array::from_fn(|i| {
-            ctl_or_str(host, CTL_TECH_UNIT_TYPE_BASE + i as u32, EE_SCREENS_SEPL_IDS_SE_UNIT_GROUP_FIRST + i as u32)
-        });
-        let tech_active_type = (0..4).find(|&i| host.is_checked(CTL_TECH_UNIT_TYPE_BASE + i as u32)).unwrap_or(0);
+        let tech_type_labels = TechFilter::ALL.map(|filter| tr(host, filter.string()));
+        let tech_active_type = host.tech_filter() as usize;
         let tech_enabled_items = host.list_lines(CTL_TECH_ENABLED_LIST);
         let tech_enabled_selection =
             host.list_selection(CTL_TECH_ENABLED_LIST).filter(|&i| i < tech_enabled_items.len());
@@ -1150,6 +1149,7 @@ pub enum Action {
     ChooseEntry(u32),
     SetAreaMode(AreaMode),
     SelectPlayerPage(PlayerPage),
+    SelectTechFilter(TechFilter),
     /// Dispatch a scenario editor screen event through `screens::scenario_editor_ffi::dispatch`.
     ScenarioEvent(u32),
     /// Trigger a toolkit control's `ButtonUp` on the live `EEUIFScenarioEditor` form.
@@ -1594,9 +1594,9 @@ impl EditorSubscreensScreen {
                 }
             }
             Message::SelectTechType(idx) => {
-                if idx < 4 {
+                if let Some(&filter) = TechFilter::ALL.get(idx) {
                     self.snapshot.tech_active_type = idx;
-                    vec![Action::TriggerControl(CTL_TECH_UNIT_TYPE_BASE + idx as u32)]
+                    vec![Action::SelectTechFilter(filter)]
                 } else {
                     Vec::new()
                 }
@@ -3165,7 +3165,7 @@ impl EditorSubscreensScreen {
             make_hdr(self.snapshot.tech_unit_types_label.as_str(), 140.0, 16.0, false),
         ));
 
-        // 4 unit-type radio buttons (`0x14a..=0x14d`, x=5, y=220 + i*25, 140x24; `EE_SCREENS_SEPL_UNIT_TYPE`)
+        // Four technology filters at x=5, y=220 + i*25.
         let type_keys = ["esub_tech_type_0", "esub_tech_type_1", "esub_tech_type_2", "esub_tech_type_3"];
         let radio_label_rect = Rectangle { x: 0.0, y: 0.0, width: (120.0 * sx).max(1.0), height: 24.0 * sy };
         for (i, key) in type_keys.into_iter().enumerate() {

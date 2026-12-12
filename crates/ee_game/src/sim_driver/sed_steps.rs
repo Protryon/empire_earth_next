@@ -787,6 +787,9 @@ pub fn step(w: &[String]) -> Step {
             // selection-changed event processed, a slider moved and its range-changed event processed, a radio
             // checked (it fires unless it was checked)
             use crate::screens::editor_elevation::ElevationRow;
+            if let ("radio", Some(filter)) = (c, x::tech_filter(w1)) {
+                return x::select_tech_filter(filter);
+            }
             if let ("radio", Some(page)) = (c, x::player_page(w1)) {
                 return x::select_player_page(page);
             }
@@ -838,7 +841,7 @@ pub fn step(w: &[String]) -> Step {
             // controls ID...: editor controls' display modes (and a label's first line)
             let headings = x::editor_snapshot().player_headings;
             for word in &w[1..] {
-                if x::player_page(word).is_some() {
+                if x::player_page(word).is_some() || x::tech_filter(word).is_some() {
                     out.push(format!("  {word} mode=1"));
                     continue;
                 }
@@ -1049,6 +1052,9 @@ pub fn step(w: &[String]) -> Step {
             hs(O::EditSetText, x::editor_control(w1), text);
         }),
         "buttonup" => Box::new(|_: &mut Vec<String>| {
+            if let Some(filter) = x::tech_filter(w1) {
+                return x::select_tech_filter(filter);
+            }
             if let Some(page) = x::player_page(w1) {
                 return x::select_player_page(page);
             }

@@ -10,8 +10,6 @@ use crate::screens::shells::*;
 
 /// `EESEBSelect` (a button; args: the font).
 pub const EE_SCREENS_SK_SELECT: u32 = 0x21;
-/// `EESERBUnitTypes` (a radio button).
-pub const EE_SCREENS_SK_UNIT_TYPES: u32 = 0x23;
 /// `EESECBMaxPlayer` (a combo box).
 pub const EE_SCREENS_SK_MAX_PLAYER: u32 = 0x24;
 /// `EEUIFSEMainButton` (a radio button; args: the flag, the texture, the tab, the normal and pressed cells' x, y
@@ -74,7 +72,6 @@ pub(crate) fn make(kind: u32, args: &[i64]) -> Option<Box<dyn Kind>> {
     let a = |i: usize| args.get(i).copied().unwrap_or(0);
     Some(match kind {
         EE_SCREENS_SK_SELECT => Box::new(Select { font: a(0) }),
-        EE_SCREENS_SK_UNIT_TYPES => Box::new(UnitTypes),
         EE_SCREENS_SK_MAX_PLAYER => Box::new(MaxPlayer),
         EE_SCREENS_SK_MAIN_BUTTON => Box::new(MainButton {
             flag: a(0) as u8,
@@ -211,25 +208,6 @@ impl Kind for Select {
             _ => {}
         }
         c.base(v, a, b, f)
-    }
-}
-
-/// `EESERBUnitTypes`: the tech tree page's unit-type radios; checking one refills the tech lists.
-struct UnitTypes;
-
-impl Kind for UnitTypes {
-    fn name(&self) -> &'static CStr {
-        c"EESERBUnitTypes"
-    }
-    fn overrides(&self) -> u64 {
-        1 << EE_SCREENS_SV_CHECK
-    }
-    fn virt(&self, c: &Ctx, v: u32, a: i64, b: i64, f: &mut [f32; 4]) -> i64 {
-        let r = c.base(v, a, b, f);
-        if v == EE_SCREENS_SV_CHECK {
-            c.call(EE_SCREENS_SH_FILL_TECH_LISTS, 0, 0);
-        }
-        r
     }
 }
 

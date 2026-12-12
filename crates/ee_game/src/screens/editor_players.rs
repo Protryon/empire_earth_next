@@ -1,5 +1,4 @@
 //! The scenario editor's player tab whole in Rust (`EESEPlayerScreen` with its player rows `EESEPlayerRow` and its
-//! game options page `EESEGamePage`, once `EESERBUnitTypes.cpp`): the controls it makes (a table per page: kind,
 //! id, text, font, place, size, alignment, opacity, control group), its pages, the rows' show, hide, copy, load,
 //! save and apply, the game page's diplomacy grid, its load and save, and the store of the edits. The controls stay
 //! C++ objects (the toolkit's and the editor's control classes); the object holds them as handles and drives them
@@ -24,8 +23,6 @@ pub const EE_SCREENS_SEPL_MAX_PLAYER: u32 = 4;
 pub const EE_SCREENS_SEPL_CHECK: u32 = 5;
 /// `UISlider` (extra: the range's low and high, the page size, the value).
 pub const EE_SCREENS_SEPL_SLIDER: u32 = 6;
-/// `EESERBUnitTypes` (extra: checked).
-pub const EE_SCREENS_SEPL_UNIT_TYPE: u32 = 7;
 /// `EESEUITechListBox`.
 pub const EE_SCREENS_SEPL_TECH_LIST: u32 = 8;
 /// `EESEBSelect`.
@@ -214,8 +211,6 @@ pub const EE_SCREENS_SEPL_OP_SET_COLOR: u32 = 20;
 pub const EE_SCREENS_SEPL_OP_GROUP: u32 = 21;
 /// The control p0 moved to (f0, f1).
 pub const EE_SCREENS_SEPL_OP_SET_LOCATION: u32 = 22;
-/// -> whether the unit type button p0 is checked.
-pub const EE_SCREENS_SEPL_OP_RADIO_CHECKED: u32 = 24;
 /// The trigger event i0 of the control p0 set: i1 the event (`EE_SCREENS_SEPL_EVENT_*`) over the control p1.
 pub const EE_SCREENS_SEPL_OP_EVENT: u32 = 25;
 /// The diplomacy buttons' bitmaps cut from the editor p0's texture / released.
@@ -278,8 +273,6 @@ pub const EE_SCREENS_SEPL_OP_MINIMAP_RECOLOR: u32 = 56;
 /// The tri-state check box p0's state -> / set to i0.
 pub const EE_SCREENS_SEPL_OP_TRI_STATE: u32 = 57;
 pub const EE_SCREENS_SEPL_OP_SET_TRI_STATE: u32 = 58;
-/// -> whether the radio button p0 is checked.
-pub const EE_SCREENS_SEPL_OP_RADIO_IS_CHECKED: u32 = 59;
 /// The list box p0 emptied.
 pub const EE_SCREENS_SEPL_OP_LIST_CLEAR: u32 = 60;
 /// -> the combo box p0's line count.
@@ -349,6 +342,29 @@ pub const EE_SCREENS_SEPL_PAGE2: u32 = 1;
 pub const EE_SCREENS_SEPL_AI_SETTINGS: u32 = 2;
 pub const EE_SCREENS_SEPL_TECH_TREE: u32 = 3;
 pub const EE_SCREENS_SEPL_OPTIONS: u32 = 4;
+
+/// Filter for both lists on the technology page.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+#[repr(i32)]
+pub enum TechFilter {
+    #[default]
+    Units,
+    Buildings,
+    Heroes,
+    Technologies,
+}
+
+impl TechFilter {
+    pub const ALL: [Self; 4] = [Self::Units, Self::Buildings, Self::Heroes, Self::Technologies];
+
+    pub(crate) fn from_id(id: u32) -> Option<Self> {
+        Self::ALL.get(id.checked_sub(0x14a)? as usize).copied()
+    }
+
+    pub(crate) fn string(self) -> u32 {
+        EE_SCREENS_SEPL_IDS_SE_UNIT_GROUP_FIRST + self as u32
+    }
+}
 
 /// The player pages in visual order, including the technology sub-screen.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
@@ -478,7 +494,6 @@ pub struct Players {
     pub rows: [Row; 17],
     pub set_players: usize,
     pub player_selection: usize,
-    pub type_buttons: [usize; 4],
     pub tech_list: usize,
     pub other_tech_list: usize,
     /// add, remove, add all, remove all
@@ -617,6 +632,11 @@ impl PlayerHeadings {
     const PLAYERS: u32 = 25;
     const TECH: u32 = 4;
 
+    pub(crate) fn tech_filter_at(self, slot: u32) -> Option<TechFilter> {
+        let index = slot.checked_sub(self.tech?)?.checked_sub(Self::TECH)?;
+        TechFilter::ALL.get(index as usize).copied()
+    }
+
     pub(crate) fn tab_at(self, slot: u32) -> Option<PlayerPage> {
         let first = self.tech?.checked_sub(PlayerPage::ALL.len() as u32)?;
         PlayerPage::ALL.get(slot.checked_sub(first)? as usize).copied()
@@ -725,18 +745,7 @@ impl Players {
 
     fn make_tech_controls<H: SeplHost + ?Sized>(&mut self, m: &mut Maker<'_, H>) {
         self.model.lock().player_headings.tech = Some(m.index);
-        m.index += PlayerHeadings::TECH;
-        let mut y = 220.0f32;
-        for i in 0..4u32 {
-            let c = EeScreensSeplCtl::new(EE_SCREENS_SEPL_UNIT_TYPE, 0x14a + i, 5.0, y, 140.0, 24.0)
-                .string(EE_SCREENS_SEPL_IDS_SE_UNIT_GROUP_FIRST + i)
-                .flags(EE_SCREENS_SEPL_FG)
-                .bg(YELLOW_BG)
-                .group(5)
-                .extra([(i == 0) as i32, 0, 0, 0]);
-            self.type_buttons[i as usize] = m.make(c);
-            y = rect(m.h, self.type_buttons[i as usize])[3] + 2.0;
-        }
+        m.index += PlayerHeadings::TECH + TechFilter::ALL.len() as u32;
         let list = |id: u32, x: f32| {
             EeScreensSeplCtl::new(EE_SCREENS_SEPL_TECH_LIST, id, x, 74.0, 250.0, 450.0)
                 .flags(EE_SCREENS_SEPL_FG)
@@ -1506,13 +1515,7 @@ impl Players {
     /// `FillTechLists`: both tech lists for the chosen player and the checked unit type (units, buildings, heroes,
     /// else technologies).
     pub fn fill_tech_lists<H: SeplHost + ?Sized>(&self, h: &mut H) {
-        let mut which = 3;
-        for k in 0..3 {
-            if call(h, EE_SCREENS_SEPL_OP_RADIO_CHECKED, [self.type_buttons[k], 0, 0], [0; 4]) != 0 {
-                which = k as i32;
-                break;
-            }
-        }
+        let which = self.model.lock().tech_filter as i32;
         let p = [self.tech_list, self.other_tech_list, self.player_selection];
         call(h, EE_SCREENS_SEPL_OP_FILL_TECHS, p, [which, 0, 0, 0]);
     }
@@ -1565,7 +1568,6 @@ impl Players {
         self.game.destroy(h);
         let mut order = vec![self.max_player];
         order.push(self.set_players);
-        order.extend(self.type_buttons);
         order.extend([self.tech_list, self.other_tech_list]);
         order.extend(self.selects);
         order.push(self.display_epoch);
@@ -1643,9 +1645,7 @@ mod tests {
                     self.on.insert(p[0], i[0] != 0);
                     0
                 }
-                EE_SCREENS_SEPL_OP_CHECKED | EE_SCREENS_SEPL_OP_RADIO_CHECKED => {
-                    *self.on.get(&p[0]).unwrap_or(&false) as i32
-                }
+                EE_SCREENS_SEPL_OP_CHECKED => *self.on.get(&p[0]).unwrap_or(&false) as i32,
                 EE_SCREENS_SEPL_OP_SET_SELECTION => {
                     self.sel.insert(p[0], i[0] as u32);
                     0
@@ -1695,10 +1695,10 @@ mod tests {
         // sliders, 5 boxes
         let player_controls = 1 + 1 + 18 + 16 * 24 + 5;
         let count = 25 + player_controls + 4 + 4 + 2 + 4 + 1 + 45 + 120 + 2 + 6 + 2 + 5;
-        assert_eq!(h.made.len(), count - 34);
+        assert_eq!(h.made.len(), count - 38);
         assert_eq!(index, 270 + count as u32);
         for (k, c) in h.made.iter().enumerate() {
-            assert_eq!(c.index, 270 + 25 + k as u32 + if k >= player_controls - 5 { 9 } else { 0 });
+            assert_eq!(c.index, 270 + 25 + k as u32 + if k >= player_controls - 5 { 13 } else { 0 });
         }
         // the rows' ids from 400: row 0 takes 18, the others 24 (the title keeps 0x13d but takes an id)
         assert_eq!(h.made[p.rows[0].values[0] - 1].id, 400);
@@ -1728,6 +1728,24 @@ mod tests {
         // the start epochs' events over their end epochs
         let starts = h.log.iter().filter(|e| e.0 == EE_SCREENS_SEPL_OP_EVENT && e.2[1] == 1).count();
         assert_eq!(starts, 17);
+    }
+
+    #[test]
+    fn technology_filters_fill_both_lists_for_the_active_player() {
+        let (mut host, tab, _) = made();
+        let first = tab.model.lock().player_headings.tech.unwrap() + PlayerHeadings::TECH;
+        for (index, filter) in TechFilter::ALL.into_iter().enumerate() {
+            assert_eq!(TechFilter::from_id(0x14a + index as u32), Some(filter));
+            assert_eq!(tab.model.lock().player_headings.tech_filter_at(first + index as u32), Some(filter));
+            tab.model.lock().tech_filter = filter;
+            host.log.clear();
+            tab.fill_tech_lists(&mut host);
+            let call = host.log.last().unwrap();
+            assert_eq!(call.0, EE_SCREENS_SEPL_OP_FILL_TECHS);
+            assert_eq!(call.1, [tab.tech_list, tab.other_tech_list, tab.player_selection]);
+            assert_eq!(call.2[0], index as i32);
+        }
+        assert_eq!(TechFilter::from_id(0x14e), None);
     }
 
     #[test]

@@ -1039,6 +1039,16 @@ pub fn form_digest(first: u32, last: u32, group: i32, out: &mut Vec<String>) {
         let c = h(O::FormControl, form, &[i as i64]) as usize;
         i += 1;
         let i = i - 1;
+        if let Some(filter) = snapshot.player_headings.tech_filter_at(i) {
+            if group < 0 || group == 5 {
+                let y = 220 + filter as u32 * 25;
+                out.push(format!(
+                    "  c{i} EESERBUnitTypes id=0x{:x} ix={i} g={} r=5,{y},144,{} m=1 bg=0,0,0,0 b=0 h=0 k={} fg=0.996078,0.968627,0.12549 tr=1 fh=16 '' lines=1 '{}' btn fg=none",
+                    0x14a + filter as u32, player_groups[1], y+23, u8::from(filter == snapshot.tech_filter), editor_string(filter.string())
+                ));
+            }
+            continue;
+        }
         if let Some(page) = snapshot.player_headings.tab_at(i) {
             if group < 0 || matches!(group, 4 | 5 | 8) {
                 let x = page as u32 * 150;

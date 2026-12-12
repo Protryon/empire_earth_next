@@ -124,7 +124,6 @@ impl FakeSubscreensHost {
         h.lists.insert(CTL_TECH_ENABLED_LIST, vec!["Clubman".into(), "Granary".into()]);
         h.selections.insert(CTL_TECH_ENABLED_LIST, 0);
         h.lists.insert(CTL_TECH_DISABLED_LIST, vec!["Catapult".into()]);
-        h.checked.insert(CTL_TECH_UNIT_TYPE_BASE);
         h.player_colors.insert(0, [0, 0, 255]);
         h.player_colors.insert(1, [255, 0, 0]);
         h
@@ -367,7 +366,7 @@ fn players_areas_instructions_groups_tech_dispatch_correctly() {
 
     // Tech subscreen (`screens/editor_players.rs:691-733`)
     screen.update(Message::SelectSubscreen(SubscreenKind::Tech));
-    assert_eq!(screen.update(Message::SelectTechType(2)), vec![Action::TriggerControl(CTL_TECH_UNIT_TYPE_BASE + 2)]);
+    assert_eq!(screen.update(Message::SelectTechType(2)), vec![Action::SelectTechFilter(TechFilter::Heroes)]);
     assert_eq!(screen.snapshot().tech_active_type, 2);
     assert_eq!(
         screen.update(Message::SelectEnabledTech(1)),

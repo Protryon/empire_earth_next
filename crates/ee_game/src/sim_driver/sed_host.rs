@@ -513,6 +513,10 @@ mod screens_sys {
         let _ = mode;
         fwd!(crate::screens::scenario_editor_ffi::select_object_mode(super::editor(), mode))
     }
+    pub(crate) fn select_tech_filter(filter: crate::screens::editor_players::TechFilter) {
+        let _ = filter;
+        fwd!(crate::screens::editor_form_ffi::select_tech_filter(super::editor(), filter))
+    }
     pub(crate) fn select_player_page(page: crate::screens::editor_players::PlayerPage) {
         let _ = page;
         fwd!(crate::screens::ui15a_direct::select_player_page(page))
@@ -1068,6 +1072,15 @@ pub fn player_tab() -> usize {
 /// An editor control by its id.
 pub fn control_by_id(id: i64) -> usize {
     h(O::ControlById, editor(), &[id]) as usize
+}
+
+pub(crate) fn tech_filter(word: &str) -> Option<crate::screens::editor_players::TechFilter> {
+    use crate::screens::editor_players::TechFilter;
+    use ee_render::gx::cformat::strtoul_0;
+    match word.strip_prefix('%') {
+        Some(n) => editor_snapshot().player_headings.tech_filter_at(strtoul_0(n)),
+        None => TechFilter::from_id(strtoul_0(word)),
+    }
 }
 
 pub(crate) fn player_page(word: &str) -> Option<crate::screens::editor_players::PlayerPage> {

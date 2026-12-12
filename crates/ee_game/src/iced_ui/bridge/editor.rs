@@ -546,6 +546,9 @@ impl editor_subscreens::EditorSubscreensHost for LiveScenarioEditorHost {
         read_list_scroll(self.0, control)
     }
 
+    fn tech_filter(&mut self) -> crate::screens::editor_players::TechFilter {
+        crate::screens::editor_form_ffi::tech_filter(self.0 as usize)
+    }
     fn players_page(&mut self) -> usize {
         crate::screens::editor_form_ffi::player_page(self.0 as usize) as usize
     }
@@ -613,6 +616,9 @@ pub(crate) fn read_editor_subscreens_snapshot(form: Cpp) -> editor_subscreens::S
 #[cfg(not(test))]
 pub(crate) fn dispatch_editor_subscreens_action(form: Cpp, action: editor_subscreens::Action) {
     match action {
+        editor_subscreens::Action::SelectTechFilter(filter) => {
+            crate::screens::editor_form_ffi::select_tech_filter(form as usize, filter);
+        }
         editor_subscreens::Action::SelectPlayerPage(page) => {
             crate::screens::ui15a_direct::select_player_page(page);
         }
