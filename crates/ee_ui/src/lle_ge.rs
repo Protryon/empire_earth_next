@@ -581,22 +581,6 @@ ops! {
     form_wheel_event_new => |o, a, b, c, d, f| {
         crate::eventobj::event_new(crate::eventobj::EeUiEventKind::WheelScroll, 0, 0, 0) as isize
     };
-    /// `((GERhombus*)a)->SetColor(((UITextLabel*)b)->GetGEText()->GetFgColor())`.
-    form_rhombus_label_color => |o, a, b, c, d, f| {
-        let text = direct::label_call(b as Cpp, crate::labelobj::EeUiLabelCall::Text, 0, 0).unwrap_or(0) as usize;
-        let color = ee_render::ge::smallobj::ee_ge_text_color(plain(text), true);
-        let c = [*color, *color.add(1), *color.add(2)];
-        let p = c.as_ptr().cast();
-        ee_render::ge::prim::ee_ge_prim_vertices4(
-            plain(a as usize),
-            ee_render::ge::bmpobj::EeGeBmpOp::VertexSetColor,
-            p,
-            p,
-            p,
-            p,
-        );
-        0
-    };
     /// `*LBS->mCopiedText = *LBS->mText`.
     lbs_copy_text => |o, a, b, c, d, f| {
         ee_render::ge::smallobj::ee_ge_text_assign(plain(direct::list_text(o, 1)), plain(direct::list_text(o, 0)));

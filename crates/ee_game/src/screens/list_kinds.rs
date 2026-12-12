@@ -11,6 +11,7 @@ use core::ffi::c_void;
 
 use ee_ui::listobj::{EeUiListKind as K, EeUiListSlot as S};
 
+use crate::screens::shell_form_slots::{shell_form_slot_of, shell_form_virtual};
 use crate::screens::shells::{EE_SCREENS_SV_BUTTON_UP, EE_SCREENS_SV_CHANGE_SELECTION_INDEX};
 
 /// The kind's override of `slot`, `None` for the base's. (`list` is the live list box ee_ui's object was made for:
@@ -67,29 +68,6 @@ fn uif4_rect(f: &[f32; 4]) -> [f32; 4] {
     [f[3], f[0], f[2], f[1]]
 }
 
-/// The shell virtual of a form slot, and whether its arguments are a rectangle (`None`: no shell virtual).
-fn shell_form_virtual(slot: ee_ui::formobj::EeUiFormSlot) -> Option<(u32, bool)> {
-    use crate::screens::shells as sh;
-    use ee_ui::formobj::EeUiFormSlot as S;
-    Some(match slot {
-        S::Activate => (sh::EE_SCREENS_SV_ACTIVATE, false),
-        S::Deactivate => (sh::EE_SCREENS_SV_DEACTIVATE, false),
-        S::DrawBackground => (sh::EE_SCREENS_SV_DRAW_BACKGROUND, true),
-        S::RelayoutForm => (sh::EE_SCREENS_SV_RELAYOUT, true),
-        S::SetHelpTextPopupLocation => (sh::EE_SCREENS_SV_HELP_POPUP, false),
-        S::UpdateKeyboard => (sh::EE_SCREENS_SV_UPDATE_KEYBOARD, false),
-        S::UpdateMouse => (sh::EE_SCREENS_SV_UPDATE_MOUSE, false),
-        S::UpdateTranslatedKey => (sh::EE_SCREENS_SV_TRANSLATED_KEY, false),
-        S::Close => (sh::EE_SCREENS_SV_CLOSE, false),
-        S::CopyData => (sh::EE_SCREENS_SV_COPY_DATA, false),
-        S::DrawPolygons => (sh::EE_SCREENS_SV_DRAW_POLYGONS, false),
-        S::DrawText => (sh::EE_SCREENS_SV_DRAW_TEXT, false),
-        S::Open => (sh::EE_SCREENS_SV_OPEN, false),
-        S::SetRectangle => (sh::EE_SCREENS_SV_SET_RECTANGLE, true),
-        S::Destroy => return None,
-    })
-}
-
 /// The members that return nothing (their results read 0).
 fn form_slot_void(slot: ee_ui::formobj::EeUiFormSlot) -> bool {
     use ee_ui::formobj::EeUiFormSlot as S;
@@ -127,17 +105,6 @@ fn shell_form_slot(
     let b = if slot == S::UpdateTranslatedKey { b as i16 as i64 } else { b as i64 };
     let r = virt_of_f(form, v, a as i64, b, &mut v4)?;
     Some(if form_slot_void(slot) { 0 } else { r as i32 as isize })
-}
-
-/// The form slot of a shell virtual (the inverse of [`shell_form_virtual`]).
-fn shell_form_slot_of(v: u32) -> Option<(ee_ui::formobj::EeUiFormSlot, bool)> {
-    use ee_ui::formobj::EeUiFormSlot as S;
-    (0..=13u32)
-        .map(|i| {
-            // SAFETY: 0..=13 are EeUiFormSlot's values below Destroy
-            unsafe { core::mem::transmute::<u32, S>(i) }
-        })
-        .find_map(|s| shell_form_virtual(s).filter(|&(x, _)| x == v).map(|(_, rect)| (s, rect)))
 }
 
 /// A shell form's base class member (`UIForm::`'s body; the kind's base call): `f` a rectangle as the shells'.

@@ -204,6 +204,9 @@ impl Lists for World {
 }
 
 impl LifeHost for World {
+    fn age_dirty_rectangles(&mut self) {
+        age_dirty_rectangles(self);
+    }
     fn surfaces(&self) -> u32 {
         self.surfaces
     }

@@ -111,7 +111,6 @@ tables! {
         FormCtlEntityType => x crate::lle_cpp::gecalls::form_ctl_entity_type,
         FormCtlDisplayMode => x chains::form_ctl_display_mode,
         FormCtlDirty => x chains::form_ctl_dirty,
-        FormCtlDrawCount => x chains::form_ctl_draw_count,
         FormCtlIndex => x chains::form_ctl_index,
         FormCtlId => x chains::form_ctl_id,
         FormCtlTabable => x chains::part_tabable,
@@ -119,8 +118,6 @@ tables! {
         FormCtlImeEnabled => x chains::part_ime_enabled,
         PartRect => x chains::form_part_rect,
         PartCopyData => x chains::part_copy_data,
-        PartDrawPolygons => x chains::part_draw_polygons,
-        PartDrawText => x chains::part_draw_text,
         PartSetLocation => x chains::part_set_location,
         DeletePart => x crate::lle_make::delete_part,
         FormCtlSetDirty => x chains::ctl_form_ctl_set_dirty,
@@ -174,7 +171,6 @@ tables! {
         FormTableStringId => x chains::form_table_string_id,
         FormTableCreateControl => x chains::form_table_create_control,
         FormTableRelayout => x chains::form_table_relayout,
-        FormSurfaces => x chains::form_surfaces,
         FormWindowWidth => x crate::lle_cpp::gecalls::form_window_width,
         FormWindowHeight => x crate::lle_cpp::gecalls::form_window_height,
         FormManagerProcessEvents => x chains::form_manager_process_events,
@@ -192,7 +188,6 @@ tables! {
         PollSetDelay => x polls::set_delay,
         RhombusCreate => x ge::rhombus_create,
         RhombusDelete => x ge::rhombus_delete,
-        FormRhombusLabelColor => x crate::lle_cpp::gecalls::form_rhombus_label_color,
     }
     /// the text label's own ops (the strings, the scroll bar, the polls, its virtuals)
     label {

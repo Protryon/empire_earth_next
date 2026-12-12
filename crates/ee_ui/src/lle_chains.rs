@@ -221,8 +221,6 @@ ops! {
     form_ctl_display_mode => |o, a, b, f| ctl(p(a), |r| r.mDisplayMode) as isize;
     /// `a->GetIsDirty()`.
     form_ctl_dirty => |o, a, b, f| ctl(p(a), |r| r.mIsDirty) as isize;
-    /// `a->GetDrawCount()`.
-    form_ctl_draw_count => |o, a, b, f| ctl(p(a), |r| r.mDrawCount) as isize;
     /// `a->GetIndex()`.
     form_ctl_index => |o, a, b, f| ctl(p(a), |r| r.mIndex) as isize;
     /// `a->GetId()`.
@@ -248,8 +246,6 @@ ops! {
     form_group_add => |o, a, b, f| direct::group_call(p(a), G::Add, b) * 0;
     /// `a->RemoveEntity(b)`.
     form_group_remove => |o, a, b, f| direct::group_call(p(a), G::Remove, b) * 0;
-    /// `theForm->GetManager()->GetNumberOfSurfaces()`.
-    form_surfaces => |o, a, b, f| ul(mgr_call(mgr(o), M::NumberOfSurfaces, 0, 0, 0));
     /// `theForm->GetManager()->ProcessAllEventsForForm(theForm)`.
     form_manager_process_events => |o, a, b, f| mgr_call(mgr(o), M::ProcessAllEventsForForm, o as isize, 0, 0) * 0;
     /// `theForm->GetManager()->AddDirtyRectangle(rect f, theForm)`.

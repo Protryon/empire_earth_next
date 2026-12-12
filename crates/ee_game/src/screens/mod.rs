@@ -414,6 +414,7 @@ pub(crate) mod shells_ffi;
 pub(crate) mod ctl_slots;
 #[cfg(not(test))]
 pub mod list_kinds;
+mod shell_form_slots;
 pub mod shells_icon_bar;
 pub mod shells_paint;
 pub mod shells_saved;

@@ -66,13 +66,12 @@ pub const EE_SCREENS_SV_CHANGE_SELECTION: u32 = 20;
 pub const EE_SCREENS_SV_CHANGE_SELECTION_INDEX: u32 = 21;
 /// A slider's `ChangeRange(a)`.
 pub const EE_SCREENS_SV_CHANGE_RANGE: u32 = 22;
-/// A form's (`EEUIShellForm`): `Activate()`, `Deactivate()`, `DrawBackground(f[0..4])`, `RelayoutForm(f[0..4])`,
+/// A form's (`EEUIShellForm`): `Activate()`, `Deactivate()`, `RelayoutForm(f[0..4])`,
 /// `SetHelpTextPopupLocation()`, `UpdateMouse()`, `UpdateTranslatedKey((const char*)a, b)`, `Close()`, `Open()`,
-/// `SetRectangle(f[0..4])` (and the common `CopyData`, `DrawPolygons`, `DrawTextA`, `UpdateKeyboard`); rectangles as
+/// `SetRectangle(f[0..4])` (and the common `CopyData` and `UpdateKeyboard`); rectangles as
 /// left, top, right, bottom.
 pub const EE_SCREENS_SV_ACTIVATE: u32 = 24;
 pub const EE_SCREENS_SV_DEACTIVATE: u32 = 25;
-pub const EE_SCREENS_SV_DRAW_BACKGROUND: u32 = 26;
 pub const EE_SCREENS_SV_RELAYOUT: u32 = 27;
 pub const EE_SCREENS_SV_HELP_POPUP: u32 = 28;
 pub const EE_SCREENS_SV_UPDATE_MOUSE: u32 = 29;

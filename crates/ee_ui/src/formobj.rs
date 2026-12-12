@@ -21,13 +21,16 @@
 //! (a `RefCell` would): two threads meet only as the original's two threads met its members.
 
 use core::ffi::{c_char, c_void};
+#[cfg(test)]
 use std::collections::VecDeque;
 use std::sync::{Arc, Mutex};
 
 #[cfg(test)]
 use crate::draw::{self, Clipping, TextDraw};
 use crate::form::{self, FormHost, HitHost};
-use crate::form_state::{self, intersects, DirtyRect, FormEvent, Handle, LifeHost, Lists, HIDDEN, SHOWN};
+use crate::form_state::{self, intersects, FormEvent, Handle, LifeHost, HIDDEN, SHOWN};
+#[cfg(test)]
+use crate::form_state::{DirtyRect, Lists};
 use crate::hotkey::{self, HotKey, KeyboardHost};
 use crate::layout::Layout;
 use crate::mouse::{self, Control, EntityQuery, FormMouseEvent, FormMouseHost, MouseEntity};
@@ -64,9 +67,12 @@ pub enum EeUiFormCall {
     Open = 4,
     /// -> its result.
     CopyData = 5,
+    #[cfg(test)]
     DrawPolygons = 6,
+    #[cfg(test)]
     DrawText = 7,
     /// The virtual `DrawBackground(f)`'s base body -> its result.
+    #[cfg(test)]
     DrawBackground = 8,
     RelayoutForm = 9,
     /// The virtual `SetHelpTextPopupLocation()`'s base body.
@@ -83,6 +89,7 @@ pub enum EeUiFormCall {
     AddDatabaseControl = 17,
     #[cfg(test)]
     ReserveControlIndex = 18,
+    #[cfg(test)]
     AddDrawControl = 19,
     /// `AddEvent({id a, type b})`.
     #[cfg(test)]
@@ -150,6 +157,7 @@ pub enum EeUiFormCall {
     UpdateHelpText = 66,
     /// `CheckedRadioButton(a)` -> the index.
     CheckedRadioButton = 67,
+    #[cfg(test)]
     AddCopyDirtyRectangle = 68,
     AddDirtyRectangle = 69,
     Control = 70,
@@ -248,13 +256,16 @@ struct State {
     hot_keys: Vec<Vec<isize>>,
     hot_key_list: Vec<isize>,
     db: Vec<(u32, isize)>,
+    #[cfg(test)]
     dirty: VecDeque<DirtyRect>,
+    #[cfg(test)]
     copies: Vec<UiRect>,
     #[cfg(test)]
     clips: Vec<UiRect>,
     #[cfg(test)]
     form_manager: isize,
     layout: Layout,
+    #[cfg(test)]
     copied_popup_rect: UiRect,
     rect: UiRect,
     /// NUL-terminated.
@@ -262,11 +273,13 @@ struct State {
     mouse: UiPoint,
     groups: Vec<isize>,
     controls: Vec<isize>,
+    #[cfg(test)]
     draws: Vec<isize>,
     manager: isize,
     keyboard: isize,
     mouse_captured: isize,
     popup: isize,
+    #[cfg(test)]
     copied_popup: isize,
     mouse_over: isize,
     help_label: isize,
@@ -278,6 +291,7 @@ struct State {
     control_count: i32,
     group_count: i32,
     tab_stop: u32,
+    #[cfg(test)]
     popup_draw_count: u32,
     form_id: u32,
     designed_width: u32,
@@ -326,8 +340,6 @@ pub enum EeUiFormKind {
 pub enum EeUiFormSlot {
     Activate = 0,
     Deactivate = 1,
-    /// `f` the rectangle (UIF4's order).
-    DrawBackground = 2,
     /// `f` the rectangle.
     RelayoutForm = 3,
     SetHelpTextPopupLocation = 4,
@@ -337,8 +349,6 @@ pub enum EeUiFormSlot {
     UpdateTranslatedKey = 7,
     Close = 8,
     CopyData = 9,
-    DrawPolygons = 10,
-    DrawText = 11,
     Open = 12,
     /// `f` the rectangle.
     SetRectangle = 13,
@@ -395,24 +405,29 @@ impl EeUiForm {
             hot_keys: Vec::new(),
             hot_key_list: Vec::new(),
             db: Vec::new(),
+            #[cfg(test)]
             dirty: VecDeque::new(),
+            #[cfg(test)]
             copies: Vec::new(),
             #[cfg(test)]
             clips: Vec::new(),
             #[cfg(test)]
             form_manager: 0,
             layout: Layout::default(),
+            #[cfg(test)]
             copied_popup_rect: UiRect::default(),
             rect: UiRect::default(),
             music: vec![0],
             mouse: UiPoint::default(),
             groups: Vec::new(),
             controls: Vec::new(),
+            #[cfg(test)]
             draws: Vec::new(),
             manager,
             keyboard: 0,
             mouse_captured: 0,
             popup: 0,
+            #[cfg(test)]
             copied_popup: 0,
             mouse_over: 0,
             help_label: 0,
@@ -424,6 +439,7 @@ impl EeUiForm {
             control_count: 0,
             group_count: 0,
             tab_stop: 0,
+            #[cfg(test)]
             popup_draw_count: 0,
             form_id: 0,
             designed_width: 0,
@@ -529,7 +545,10 @@ impl EeUiForm {
             s.help_poll = poll;
             let n = s.control_count.max(0) as usize;
             s.controls = vec![0; n];
-            s.draws = vec![0; n];
+            #[cfg(test)]
+            {
+                s.draws = vec![0; n];
+            }
             s.groups = vec![0; s.group_count.max(0) as usize];
             s.group_count
         });
@@ -719,7 +738,6 @@ impl EeUiForm {
         let call = match slot {
             S::Activate => C::Activate,
             S::Deactivate => C::Deactivate,
-            S::DrawBackground => C::DrawBackground,
             S::RelayoutForm => C::RelayoutForm,
             S::SetHelpTextPopupLocation => C::SetHelpTextPopupLocation,
             S::UpdateKeyboard => C::UpdateKeyboard,
@@ -741,8 +759,6 @@ impl EeUiForm {
             }
             S::Close => C::Close,
             S::CopyData => C::CopyData,
-            S::DrawPolygons => C::DrawPolygons,
-            S::DrawText => C::DrawText,
             S::Open => C::Open,
             S::SetRectangle => C::SetRectangle,
             S::Destroy => return 0,
@@ -751,22 +767,9 @@ impl EeUiForm {
         let r = unsafe { self.call(call, a, b, f) };
         // the void members answer 0; the long ones their result
         match slot {
-            S::DrawBackground | S::UpdateKeyboard | S::UpdateMouse | S::CopyData | S::DrawPolygons | S::DrawText => {
-                r as i32 as isize
-            }
+            S::UpdateKeyboard | S::UpdateMouse | S::CopyData => r as i32 as isize,
             _ => 0,
         }
-    }
-
-    // The model owns drawing. Release any copied frame data until the copy pass is retired.
-    #[cfg(not(test))]
-    pub fn draw_polygons(&self) -> isize {
-        // iced draws this form (docs/progress/iced-migration-plan.md): its copies go unused
-        let lock = self.with(|s| s.lock);
-        self.op(Op::FormLockEnter, lock, 0);
-        self.with(|s| s.copies.clear());
-        self.op(Op::FormLockLeave, lock, 0);
-        0
     }
 
     #[cfg(test)]
@@ -805,20 +808,6 @@ impl EeUiForm {
             result = self.op(Op::PartDrawPolygons, popup, 0);
         }
         result
-    }
-
-    // The model owns drawing. Release any copied frame data until the copy pass is retired.
-    #[cfg(not(test))]
-    pub fn draw_text(&self) -> isize {
-        // iced draws this form: what the frame copied is spent as if drawn
-        self.with(|s| {
-            s.draws.iter_mut().for_each(|d| *d = 0);
-            if s.copied_popup != 0 {
-                s.popup_draw_count = s.popup_draw_count.wrapping_sub(1);
-                s.copied_popup = 0;
-            }
-        });
-        0
     }
 
     #[cfg(test)]
@@ -1364,8 +1353,11 @@ impl EeUiForm {
             C::Close => form_state::close(&mut Life(self)),
             C::Open => form_state::open(&mut Life(self)),
             C::CopyData => return form_state::copy_data(&mut Life(self)) as isize,
+            #[cfg(test)]
             C::DrawPolygons => return self.draw_polygons(),
+            #[cfg(test)]
             C::DrawText => return self.draw_text(),
+            #[cfg(test)]
             C::DrawBackground => return 0, // Iced owns the screen background.
             C::RelayoutForm => self.relayout(rect),
             C::SetHelpTextPopupLocation => self.set_help_text_popup_location(),
@@ -1385,6 +1377,7 @@ impl EeUiForm {
             C::AddDatabaseControl => self.with(|s| s.db.push((a as u32, b))),
             #[cfg(test)]
             C::ReserveControlIndex => self.reserve_control_index(a as u32),
+            #[cfg(test)]
             C::AddDrawControl => self.with(|s| {
                 let c = at(&s.controls, a as u32 as i32);
                 if let Some(d) = s.draws.get_mut(a as u32 as usize) {
@@ -1488,14 +1481,18 @@ impl EeUiForm {
                 form::checked_radio_button(&Life(self), &mut i);
                 return i as isize;
             }
+            #[cfg(test)]
             C::AddCopyDirtyRectangle => form_state::add_copy_dirty_rectangle(&mut Life(self), rect),
             C::AddDirtyRectangle => {
                 let popup = self.with(|s| s.popup);
                 if popup != 0 && intersects(&rect, &self.ctl_rect(popup)) {
                     self.op(Op::FormCtlSetDirty, popup, 1);
                 }
-                let n = self.op(Op::FormSurfaces, 0, 0) as u32;
-                form_state::add_dirty_rectangle(&mut Life(self), rect, n);
+                #[cfg(test)]
+                {
+                    let n = self.op(Op::FormSurfaces, 0, 0) as u32;
+                    form_state::add_dirty_rectangle(&mut Life(self), rect, n);
+                }
             }
             C::Control => return self.control(a as u32 as i32),
             C::ControlCount => return self.with(|s| s.control_count) as isize,
@@ -1564,6 +1561,7 @@ impl Life<'_> {
     }
 }
 
+#[cfg(test)]
 impl Lists for Life<'_> {
     fn copy_len(&self) -> usize {
         self.0.with(|s| s.copies.len())
@@ -1589,6 +1587,11 @@ impl Lists for Life<'_> {
 }
 
 impl LifeHost for Life<'_> {
+    #[cfg(test)]
+    fn age_dirty_rectangles(&mut self) {
+        form_state::age_dirty_rectangles(self);
+    }
+    #[cfg(test)]
     fn surfaces(&self) -> u32 {
         self.0.op(Op::FormSurfaces, 0, 0) as u32
     }
@@ -1643,6 +1646,7 @@ impl LifeHost for Life<'_> {
     fn control(&self, i: i32) -> Handle {
         self.0.control(i) as Handle
     }
+    #[cfg(test)]
     fn set_draw_control(&mut self, i: i32, c: Handle) {
         self.0.with(|s| {
             if i >= 0 {
@@ -1670,15 +1674,19 @@ impl LifeHost for Life<'_> {
     fn set_popup_field(&mut self, c: Handle) {
         self.0.with(|s| s.popup = c as isize);
     }
+    #[cfg(test)]
     fn set_copied_popup(&mut self, c: Handle) {
         self.0.with(|s| s.copied_popup = c as isize);
     }
+    #[cfg(test)]
     fn set_copied_popup_rect(&mut self, r: UiRect) {
         self.0.with(|s| s.copied_popup_rect = r);
     }
+    #[cfg(test)]
     fn popup_draw_count(&self) -> u32 {
         self.0.with(|s| s.popup_draw_count)
     }
+    #[cfg(test)]
     fn set_popup_draw_count(&mut self, n: u32) {
         self.0.with(|s| s.popup_draw_count = n);
     }
@@ -1766,9 +1774,11 @@ impl LifeHost for Life<'_> {
     fn ctl_rect(&self, c: Handle) -> UiRect {
         self.0.ctl_rect(c as isize)
     }
+    #[cfg(test)]
     fn ctl_draw_count(&self, c: Handle) -> u32 {
         self.ctl(Op::FormCtlDrawCount, c) as u32
     }
+    #[cfg(test)]
     fn ctl_index(&self, c: Handle) -> u32 {
         self.ctl(Op::FormCtlIndex, c) as u32
     }

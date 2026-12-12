@@ -17,6 +17,7 @@ pub type Handle = *mut c_void;
 
 /// `UIDirtyRectangle`: a rectangle and the surfaces it still has to be redrawn on.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
+#[cfg(test)]
 pub struct DirtyRect {
     pub rect: UiRect,
     pub surface_count: u32,
@@ -36,6 +37,7 @@ pub const TOOL_TIP_SHADOW_OFFSET: f32 = 3.0;
 pub const FADE_IN_RATE: f32 = 1.0 / 700.0;
 
 /// `GERectangle::Contains(const GERectangle&)`: `inner` inside `outer`, edges included.
+#[cfg(test)]
 pub(crate) fn contains_rect(outer: &UiRect, inner: &UiRect) -> bool {
     inner.left >= outer.left && inner.right <= outer.right && inner.top >= outer.top && inner.bottom <= outer.bottom
 }
@@ -99,6 +101,7 @@ pub(crate) fn tool_tip_shadow(r: &UiRect) -> UiRect {
 }
 
 /// The form's two rectangle lists, a slot at a time.
+#[cfg(test)]
 pub trait Lists {
     /// `mCopyDirtyRectangles.size()`.
     fn copy_len(&self) -> usize;
@@ -120,6 +123,7 @@ pub trait Lists {
 /// A listed rectangle inside the new one is dropped and the new one added again; a new one inside a listed one is
 /// dropped; an overlapping one is split into the parts right of, left of, above and below the listed one (each added
 /// the same way). The first listed rectangle that touches the new one decides.
+#[cfg(test)]
 pub(crate) fn add_copy_dirty_rectangle(h: &mut impl Lists, r: UiRect) {
     let mut add = true;
     let mut i = 0;
@@ -166,6 +170,7 @@ pub(crate) fn add_copy_dirty_rectangle(h: &mut impl Lists, r: UiRect) {
 
 /// `AddDirtyRectangle` after its popup test: queues the rectangle for every surface, dropping the queued rectangles
 /// it covers; a queued rectangle that covers it with the same surface count keeps it out. The queue keeps its order.
+#[cfg(test)]
 pub(crate) fn add_dirty_rectangle(h: &mut impl Lists, r: UiRect, surfaces: u32) {
     let new = DirtyRect { rect: r, surface_count: surfaces };
     let mut add = true;
@@ -187,6 +192,7 @@ pub(crate) fn add_dirty_rectangle(h: &mut impl Lists, r: UiRect, surfaces: u32) 
 
 /// `CopyData`'s last loop: each queued rectangle goes to the background-redraw list and stays queued while it has
 /// surfaces left (the count drops by one; a count of 0 wraps and stays, as the C++'s `--` did).
+#[cfg(test)]
 pub(crate) fn age_dirty_rectangles(h: &mut impl Lists) {
     let mut k = h.dirty_len();
     while k > 0 {
@@ -209,8 +215,11 @@ pub enum FormEvent {
 }
 
 /// The form, its controls, database records and events as the sequences ask about them.
-pub trait LifeHost: Lists {
+pub trait LifeHost {
+    #[cfg(test)]
+    fn age_dirty_rectangles(&mut self);
     /// `mManager->GetNumberOfSurfaces()`.
+    #[cfg(test)]
     fn surfaces(&self) -> u32;
     /// `mRectangle`.
     fn rect(&self) -> UiRect;
@@ -241,6 +250,7 @@ pub trait LifeHost: Lists {
     /// `mControls[i]`.
     fn control(&self, i: i32) -> Handle;
     /// `mDrawControls[i] = c`.
+    #[cfg(test)]
     fn set_draw_control(&mut self, i: i32, c: Handle);
     /// `mControlGroupCount`.
     fn group_count(&self) -> i32;
@@ -251,9 +261,13 @@ pub trait LifeHost: Lists {
 
     fn popup(&self) -> Handle;
     fn set_popup_field(&mut self, c: Handle);
+    #[cfg(test)]
     fn set_copied_popup(&mut self, c: Handle);
+    #[cfg(test)]
     fn set_copied_popup_rect(&mut self, r: UiRect);
+    #[cfg(test)]
     fn popup_draw_count(&self) -> u32;
+    #[cfg(test)]
     fn set_popup_draw_count(&mut self, n: u32);
     fn help_label(&self) -> Handle;
     fn set_help_label(&mut self, c: Handle);
@@ -298,7 +312,9 @@ pub trait LifeHost: Lists {
     fn ctl_mode(&self, c: Handle) -> u32;
     fn ctl_dirty(&self, c: Handle) -> bool;
     fn ctl_rect(&self, c: Handle) -> UiRect;
+    #[cfg(test)]
     fn ctl_draw_count(&self, c: Handle) -> u32;
+    #[cfg(test)]
     fn ctl_index(&self, c: Handle) -> u32;
     fn ctl_copy_data(&mut self, c: Handle) -> i32;
     fn ctl_set_dirty(&mut self, c: Handle, dirty: bool);
@@ -399,15 +415,19 @@ pub fn copy_data(h: &mut impl LifeHost) -> i32 {
                 if h.ctl_dirty(c) {
                     let r = h.ctl_rect(c);
                     h.manager_add_dirty(r);
-                    let popup = h.popup();
-                    if !popup.is_null() && (c == popup || intersects(&h.ctl_rect(c), &h.ctl_rect(popup))) {
-                        let pr = h.ctl_rect(popup);
-                        h.set_copied_popup_rect(pr);
-                        let n = h.surfaces();
-                        h.set_popup_draw_count(n);
+                    #[cfg(test)]
+                    {
+                        let popup = h.popup();
+                        if !popup.is_null() && (c == popup || intersects(&h.ctl_rect(c), &h.ctl_rect(popup))) {
+                            let pr = h.ctl_rect(popup);
+                            h.set_copied_popup_rect(pr);
+                            let n = h.surfaces();
+                            h.set_popup_draw_count(n);
+                        }
                     }
                     result = h.ctl_copy_data(c);
                 }
+                #[cfg(test)]
                 if h.ctl_draw_count(c) > 0 && c != h.popup() {
                     let i = h.ctl_index(c) as i32;
                     let control = h.control(i);
@@ -417,11 +437,13 @@ pub fn copy_data(h: &mut impl LifeHost) -> i32 {
         }
         g -= 1;
     }
+    #[cfg(test)]
     if !h.popup().is_null() && h.popup_draw_count() > 0 {
         let popup = h.popup();
         h.set_copied_popup(popup);
     }
-    age_dirty_rectangles(h);
+    #[cfg(test)]
+    h.age_dirty_rectangles();
     if !h.help_label().is_null() && !h.mouse_over().is_null() {
         h.update_help_text(false);
     }
@@ -492,12 +514,15 @@ pub fn open(h: &mut impl LifeHost) {
 pub fn close(h: &mut impl LifeHost) {
     h.process_event(FormEvent::Close);
     set_all_controls_dirty(h);
-    let mut i = 0;
-    while i < h.control_count() {
-        h.set_draw_control(i, core::ptr::null_mut());
-        i += 1;
+    #[cfg(test)]
+    {
+        let mut i = 0;
+        while i < h.control_count() {
+            h.set_draw_control(i, core::ptr::null_mut());
+            i += 1;
+        }
+        h.set_copied_popup(core::ptr::null_mut());
     }
-    h.set_copied_popup(core::ptr::null_mut());
     h.manager_process_events();
     let mut i = 0;
     while i < h.db_count() {

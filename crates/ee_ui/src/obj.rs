@@ -416,6 +416,7 @@ pub enum EeUiOp {
     /// *Pure*: control `a`'s `GetIsDirty()`.
     FormCtlDirty = 203,
     /// *Pure*: control `a`'s `GetDrawCount()`.
+    #[cfg(test)]
     FormCtlDrawCount = 204,
     /// *Pure*: control `a`'s `GetIndex()`.
     FormCtlIndex = 205,
@@ -581,13 +582,16 @@ pub enum EeUiOp {
     /// dispatches by kind, formobj.rs EeUiForm::virt).
     FormVirtHelpLocation = 296,
     /// The once-virtual `DrawBackground(f)` -> its result (likewise).
+    #[cfg(test)]
     FormVirtDrawBackground = 297,
     /// The rasterizer's `Draw(text a, f, the manager's drawing surface)` -> its result.
     #[cfg(test)]
     FormTextDraw = 300,
     /// The rasterizer's `Draw(rhombus a, the manager's screen)` -> its result.
+    #[cfg(test)]
     FormRhombusDraw = 301,
     /// Rhombus `a`'s `SetColor(label b's GetGEText()->GetFgColor())`.
+    #[cfg(test)]
     FormRhombusLabelColor = 302,
     /// `TMGetTime()`.
     FormNow = 303,
