@@ -1056,14 +1056,6 @@ pub fn ee_ui_edit_flags(numbers_only: bool, multi_line: bool, password: bool) ->
     numbers_only as u32 | (multi_line as u32) << 1 | (password as u32) << 2
 }
 
-/// `SetText(value)`: `_itoa(value, 10)`'s decimal (of the value as an `int`).
-pub fn ee_ui_edit_set_number(edit: &EeUiEdit, value: u32) {
-    let mut t = format!("{}", value as i32).into_bytes();
-    t.push(0);
-    // SAFETY: NUL-terminated bytes
-    unsafe { edit.call(EeUiEditCall::SetText, t.as_ptr() as isize, 0, 0, 0, core::ptr::null_mut()) };
-}
-
 #[cfg(test)]
 #[path = "editobj_tests.rs"]
 mod tests;

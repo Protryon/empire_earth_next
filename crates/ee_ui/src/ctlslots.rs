@@ -1,6 +1,6 @@
 //! `UIControl`'s once-virtual members by the control's kind (LLE/UI round 11): the mouse, button, tab, keyboard,
 //! location, help, copy and draw slots that every toolkit class and the game's classes overrode. A control's kind
-//! ([`EeUiControlKind`], set by each constructor) picks the body: the walk goes from the most derived kind up its
+//! ([`EeUiControlKind`](crate::controlobj::EeUiControlKind), set by each constructor) picks the body: the walk goes from the most derived kind up its
 //! base chain; a game kind's override is ee_game's (registered at start, [`register`]), a toolkit kind's is the
 //! class's Rust body (its Rust object, found through [`crate::direct`]). The C++ members are plain calls of
 //! [`run`]; the C++ hosts that only made the virtual call are gone (their Rust callers call [`slot_of`]).
@@ -10,8 +10,8 @@ use std::sync::OnceLock;
 use crate::buttonobj::{ee_ui_button_call, EeUiButton, EeUiButtonCall as B};
 use crate::comboobj::{ee_ui_combo_call, EeUiCombo, EeUiComboCall as Cb};
 use crate::controlobj::{
-    ee_ui_control_call, ee_ui_control_kind_virt, EeUiControlCall as C, EeUiControlFields, EeUiControlKind,
-    EeUiControlKind as K, EeUiControlSlot, EeUiControlSlot as S,
+    ee_ui_control_call, ee_ui_control_kind_virt, EeUiControlCall as C, EeUiControlFields, EeUiControlKind as K,
+    EeUiControlSlot, EeUiControlSlot as S,
 };
 use crate::direct::{self, Cpp, Kind};
 use crate::editobj::{ee_ui_edit_call, EeUiEdit, EeUiEditCall as E};
@@ -465,22 +465,6 @@ pub unsafe fn ee_ui_control_slot(
 ) -> isize {
     // SAFETY: the contract
     unsafe { run(r, slot, a, b, f) }
-}
-
-/// A base class's body of a slot (a qualified call in the C++: `UIButton::MouseMove(p)`), from the kind `base`.
-///
-/// # Safety
-/// As [`ee_ui_control_slot`].
-pub unsafe fn ee_ui_control_base_slot(
-    r: *mut EeUiControlFields,
-    base: EeUiControlKind,
-    slot: EeUiControlSlot,
-    a: isize,
-    b: isize,
-    f: *const f32,
-) -> isize {
-    // SAFETY: the contract
-    unsafe { run_from(r, base, slot, a, b, f) }
 }
 
 // ---- the toolkit's own callers (lle_cpp.rs; once UIControl.cpp's and UIComboBox.cpp's one-statement shims)

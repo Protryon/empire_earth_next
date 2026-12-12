@@ -980,15 +980,6 @@ pub(crate) unsafe fn ee_ui_label_call(
     unsafe { label.call(call, a, b, f) }
 }
 
-/// `SetText(value)`: `_itoa(value, 10)`'s decimal (of the value as an `int`), replacing the text.
-pub fn ee_ui_label_set_number(label: &EeUiLabel, value: i32) {
-    #[allow(clippy::unnecessary_cast)] // c_long is 64 bits off Windows
-    let mut t = format!("{}", value as i32).into_bytes();
-    t.push(0);
-    // SAFETY: NUL-terminated bytes
-    unsafe { label.call(EeUiLabelCall::SetText, t.as_ptr() as isize, 1, core::ptr::null_mut()) };
-}
-
 #[cfg(test)]
 #[path = "labelobj_tests.rs"]
 mod tests;
