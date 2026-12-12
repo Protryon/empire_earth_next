@@ -1,4 +1,4 @@
-//! Operations on forms, groups and events shared by the screens.
+//! Operations on form navigation and events shared by the screens.
 //! Individual controls and their triggers are owned by the screen models.
 
 // `c_ulong` is `u32` on Windows and `u64` on LP64: the casts between it and the ops' `u32` stay
@@ -10,26 +10,21 @@ use std::sync::Mutex;
 
 use ee_ui::direct::{self, Cpp};
 use ee_ui::formobj::EeUiFormCall;
-use ee_ui::groupobj::EeUiEntityGroupCall;
 use ee_ui::managerobj::EeUiManagerCall;
 
 #[cfg(test)]
 use crate::screens::camera::{
     EE_SCREENS_CAM_GRAB_EDITOR, EE_SCREENS_CAM_GRAB_MAIN, EE_SCREENS_OP_CAM_GRAB_BEGIN, EE_SCREENS_OP_CAM_GRAB_END,
 };
-use crate::screens::chat::*;
 use crate::screens::menus::*;
 use crate::screens::save_load::{EE_SCREENS_OP_CURRENT_FORM_IS, EE_SCREENS_OP_SWAP_FORM};
-use crate::screens::scenario_screens::{EE_SCREENS_OP_ADD_TRIGGER, EE_SCREENS_OP_TAB_STOP};
-use crate::screens::settings_form::*;
+use crate::screens::scenario_screens::EE_SCREENS_OP_ADD_TRIGGER;
 
-/// `kUIEventFormOpen`, `kUIEventFormClose`, `kUIEventMouseMove`, the keyboard-captured event: `UIForm::SetEvent`'s
-/// indices.
+/// Indices for `UIForm::SetEvent` in the native forms and the mouse grab replay.
 const FORM_EVENT_OPEN: isize = 0;
 const FORM_EVENT_CLOSE: isize = 1;
 #[cfg(test)]
 const FORM_EVENT_MOUSE_MOVE: isize = 11;
-const FORM_EVENT_KEYBOARD: isize = 16;
 
 // ---- the screens' events (`EEScreenEvent`s: C++ objects, made and released by the host's one helper)
 
@@ -102,7 +97,6 @@ fn event_group(form: Cpp, op: u32, a: u32, b: u32) -> Option<u32> {
             let index = if op == EE_SCREENS_OP_OPEN_EVENT { FORM_EVENT_OPEN } else { FORM_EVENT_CLOSE };
             set_form_event(form_by_id(form, a), index, b);
         }
-        EE_SCREENS_OP_CH_KEYBOARD_EVENT => set_form_event(form, FORM_EVENT_KEYBOARD, a),
         #[cfg(test)]
         EE_SCREENS_OP_CAM_GRAB_BEGIN => {
             // the form's mouse move event saved; the grab its mouse move event while the button is down
@@ -152,7 +146,7 @@ fn form_by_id(form: Cpp, id: u32) -> Cpp {
 }
 
 /// Returns `None` for operations handled outside the form toolkit.
-pub(crate) fn op(form: *mut c_void, _entity: *mut c_void, op: u32, a: u32, b: u32, c: u32, _d: u32) -> Option<u32> {
+pub(crate) fn op(form: *mut c_void, op: u32, a: u32, b: u32) -> Option<u32> {
     direct::check_op("op", op);
     if let Some(r) = crate::screens::hud_direct::main_game(form, op, a) {
         return Some(r);
@@ -170,21 +164,6 @@ pub(crate) fn op(form: *mut c_void, _entity: *mut c_void, op: u32, a: u32, b: u3
             0
         }
         EE_SCREENS_OP_CURRENT_FORM_IS => crate::iced_ui::current_form_is(mgr(form), a) as u32,
-        // ---- the form's
-        EE_SCREENS_OP_GROUP => {
-            let target = if c != 0 { form_by_id(form, c - 1) } else { form };
-            let group = direct::form_call(target, EeUiFormCall::EntityGroup, a as isize, 0) as Cpp;
-            let call = if b != 0 { EeUiEntityGroupCall::Enable } else { EeUiEntityGroupCall::Disable };
-            direct::group_call(group, call, 0);
-            0
-        }
-        EE_SCREENS_OP_TAB_STOP | EE_SCREENS_OP_CH_TAB_STOP => {
-            direct::form_call(form, EeUiFormCall::SetTabStop, a as isize, 0);
-            0
-        }
-        EE_SCREENS_OP_CH_KEYBOARD_CAPTURED => {
-            (direct::form_call(form, EeUiFormCall::KeyboardCaptured, 0, 0) != 0) as u32
-        }
         _ => return None,
     };
     Some(r)
