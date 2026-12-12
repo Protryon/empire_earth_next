@@ -332,22 +332,6 @@ impl ScreenId {
         }
     }
 
-    /// Only screens with a live setting retain a toolkit fallback. A world input form
-    /// (the HUD or editor shell) does not imply a second UI implementation.
-    fn iced_setting(self) -> Option<fn(&crate::app::settings::EeAppSettingsFields) -> bool> {
-        match self {
-            ScreenId::EditorSubscreens => Some(|s| s.mIcedEditorSubscreens),
-            ScreenId::EditorTriggers => Some(|s| s.mIcedEditorTriggers),
-            _ => None,
-        }
-    }
-
-    #[cfg(not(test))]
-    pub(crate) fn is_enabled(self) -> bool {
-        let Some(enabled) = self.iced_setting() else { return true };
-        enabled(crate::gamecpp::records::settings()) && !mailbox(|m| m.failed.contains(self))
-    }
-
     /// Whether the screen covers the whole frame (a menu: nothing under it shows, so it is drawn over a cleared
     /// backdrop and a screen before it cannot show through), or lies over the game's frame (the HUD and the in-game
     /// dialogs over the world, the editors over the map, the dialogs over a toolkit form).
@@ -1116,9 +1100,7 @@ fn pump_pass() {
             let ids: Vec<ScreenId> = stack.iter().map(|&(screen, _)| screen).collect();
             // (the editor's sub-dialogs only while up: on the editing tabs the editor's form is the main shell's or the
             // toolkit's)
-            let drawn = ALL_SCREENS
-                .into_iter()
-                .filter(|s| s.is_enabled() && (*s != ScreenId::EditorSubscreens || ids.contains(s)));
+            let drawn = ALL_SCREENS.into_iter().filter(|s| *s != ScreenId::EditorSubscreens || ids.contains(s));
             ee_ui::iced_forms::replace(iced_drawn_forms(drawn, &toolkit_drawn));
             // (a toolkit form pushed or popped since: whether the toolkit's top is covered)
             sync_top_covered();
@@ -1249,15 +1231,12 @@ fn iced_stack() -> (Vec<(ScreenId, Cpp)>, Vec<u32>) {
 #[cfg(not(test))]
 fn screen_for(id: u32, form: Cpp) -> Option<ScreenId> {
     if id == FORM_SCENARIO_EDITOR {
-        let triggers_tab = ScreenId::EditorTriggers.is_enabled() && bridge::editor::is_editor_triggers_tab_active(form);
+        let triggers_tab = bridge::editor::is_editor_triggers_tab_active(form);
         let tab =
             scenario_editor::ScenarioEditorHost::active_tab_index(&mut bridge::editor::LiveScenarioEditorHost(form));
-        return Some(editor_screen(
-            triggers_tab,
-            ScreenId::EditorSubscreens.is_enabled() && editor_subscreens::is_subscreen_tab(tab),
-        ));
+        return Some(editor_screen(triggers_tab, editor_subscreens::is_subscreen_tab(tab)));
     }
-    ScreenId::from_form(id).filter(|s| s.is_enabled())
+    ScreenId::from_form(id)
 }
 
 /// Map-editing tabs leave clicks over the map to the editor shell.
