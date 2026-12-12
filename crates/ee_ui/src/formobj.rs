@@ -5,7 +5,9 @@
 //! Access to form state goes through [`EeUiForm::with`]. Its mutex must be
 //! released before host calls that can re-enter the form.
 
-use core::ffi::{c_char, c_void};
+#[cfg(test)]
+use core::ffi::c_char;
+use core::ffi::c_void;
 #[cfg(test)]
 use std::collections::VecDeque;
 use std::sync::{Arc, Mutex};
@@ -136,6 +138,7 @@ pub enum EeUiFormCall {
     /// `SetLayout`: the four types 16 bits each in `a` (left, right, top, bottom), the offsets in `f` (same order).
     SetLayout = 52,
     /// `SetMusicFileName`: `a` the name's NUL-terminated bytes.
+    #[cfg(test)]
     SetMusicFileName = 53,
     SetPopup = 54,
     SetTabbing = 55,
@@ -183,6 +186,7 @@ pub enum EeUiFormCall {
     MouseLocation = 86,
     MouseOverControl = 87,
     /// -> the address of the music file name's NUL-terminated bytes.
+    #[cfg(test)]
     MusicFileName = 88,
     /// -> the address of the rectangle (`GERectangle`'s layout).
     Rectangle = 89,
@@ -644,17 +648,24 @@ impl EeUiForm {
 
     // ---- the virtuals' base bodies
 
+    /// The game's activation handler selects music before firing the form's events.
+    pub fn activation_music(&self) -> Vec<u8> {
+        self.with(|s| s.music.strip_suffix(&[0]).unwrap_or(&s.music).to_vec())
+    }
+
+    pub fn set_activation_music(&self, bytes: &[u8]) {
+        self.with(|s| {
+            s.music.clear();
+            s.music.extend_from_slice(bytes.split(|&b| b == 0).next().unwrap_or_default());
+            s.music.push(0);
+        });
+    }
+
     pub fn activate(&self) {
+        #[cfg(test)]
         let music = self.with(|s| s.music.clone());
+        #[cfg(test)]
         if music.len() > 1 {
-            #[cfg(not(test))]
-            {
-                let manager = self.with(|s| s.manager) as crate::direct::Cpp;
-                let sound =
-                    crate::direct::manager_call(manager, crate::managerobj::EeUiManagerCall::SoundManager, 0, 0, 0);
-                ee_audio::sound::menu_music::select(sound as usize, &music[..music.len() - 1]);
-            }
-            #[cfg(test)]
             if &music[..music.len() - 1] == b"none" {
                 self.op(Op::FormMusicStop, 0, 0);
             } else {
@@ -1375,10 +1386,11 @@ impl EeUiForm {
                     bottom_type: t(48),
                 };
             }),
+            #[cfg(test)]
             C::SetMusicFileName => {
                 // SAFETY: the contract
-                let name = unsafe { core::ffi::CStr::from_ptr(a as *const c_char) }.to_bytes_with_nul().to_vec();
-                self.with(|s| s.music = name);
+                let name = unsafe { core::ffi::CStr::from_ptr(a as *const c_char) }.to_bytes();
+                self.set_activation_music(name);
             }
             C::SetPopup => self.set_popup(a),
             C::SetTabbing => self.set_tabbing(a != 0),
@@ -1447,6 +1459,7 @@ impl EeUiForm {
             C::Manager => return self.with(|s| s.manager),
             C::MouseLocation => return self.field_addr(|s| &s.mouse as *const UiPoint as *const u8),
             C::MouseOverControl => return self.with(|s| s.mouse_over),
+            #[cfg(test)]
             C::MusicFileName => return self.field_addr(|s| s.music.as_ptr()),
             C::Rectangle => return self.field_addr(|s| &s.rect as *const UiRect as *const u8),
             C::TabbingOn => return self.with(|s| s.tabbing_on) as isize,

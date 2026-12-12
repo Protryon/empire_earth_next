@@ -304,8 +304,9 @@ fn objects(op: u32, p: [usize; 3], i: &mut [i32; 4], f: &[f32; 4]) -> Option<i32
             // ---- the text (`gSefxText`)
             EE_SCREENS_SEFMX_STRING => get_string(i[0] as i64, &SEFX_TEXT),
             EE_SCREENS_SEFMX_MUSIC_TEXT => {
-                let t = text_of(&SEFX_TEXT);
-                direct::form_call(p[1] as Cpp, EeUiFormCall::SetMusicFileName, t.as_ptr() as isize, 0);
+                if let Some(form) = direct::form(p[1] as Cpp) {
+                    form.set_activation_music(&text_of(&SEFX_TEXT));
+                }
             }
             // ---- the keyboard's keys
             EE_SCREENS_SEFMX_KEY_FETCH => {

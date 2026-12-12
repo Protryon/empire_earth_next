@@ -73,6 +73,7 @@ pub enum EeUiManagerCall {
     NumberOfSurfaces = 24,
     Rasterizer = 25,
     Screen = 26,
+    #[cfg(test)]
     SoundManager = 27,
     #[cfg(test)]
     TextureBitDepth = 29,
@@ -277,6 +278,7 @@ struct State {
     #[cfg(test)]
     music_name: Vec<u8>,
     rasterizer: isize,
+    #[cfg(test)]
     sound: isize,
     #[cfg(test)]
     texture: isize,
@@ -330,6 +332,7 @@ fn bits2(a: f32, b: f32) -> isize {
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct Config {
     pub(crate) rasterizer: isize,
+    #[cfg(test)]
     pub sound: isize,
     pub surfaces: u32,
     #[cfg(test)]
@@ -362,6 +365,7 @@ impl EeUiManager {
             #[cfg(test)]
             music_name: Vec::new(),
             rasterizer: c.rasterizer,
+            #[cfg(test)]
             sound: c.sound,
             #[cfg(test)]
             texture: 0,
@@ -801,6 +805,7 @@ impl EeUiManager {
             C::NumberOfSurfaces => return self.with(|s| s.surfaces as isize),
             C::Rasterizer => return self.with(|s| s.rasterizer),
             C::Screen => return self.with(|s| s.screen as isize),
+            #[cfg(test)]
             C::SoundManager => return self.with(|s| s.sound),
             #[cfg(test)]
             C::TextureBitDepth => return self.with(|s| s.depth as isize),
@@ -1156,13 +1161,13 @@ pub fn ee_ui_manager_new(
     manager: *mut c_void,
     host: EeUiHostFn,
     rasterizer: *mut c_void,
-    sound: *mut c_void,
     surfaces: u32,
     screen: u32,
 ) -> ManagerRef {
     let c = Config {
         rasterizer: rasterizer as isize,
-        sound: sound as isize,
+        #[cfg(test)]
+        sound: 0,
         surfaces,
         #[cfg(test)]
         depth: 0,

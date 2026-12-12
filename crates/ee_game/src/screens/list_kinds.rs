@@ -12,9 +12,23 @@ pub(crate) fn form_virt(
     use ee_ui::formobj::EeUiFormKind as K;
     match kind {
         K::MainGame => main_game_slot(form, slot),
-        K::ScenarioEditor => crate::screens::editor_form_ffi::editor_slot(form, slot, f),
+        K::ScenarioEditor => {
+            #[cfg(not(test))]
+            if slot == ee_ui::formobj::EeUiFormSlot::Activate {
+                play_form_music(form);
+            }
+            crate::screens::editor_form_ffi::editor_slot(form, slot, f)
+        }
 
         K::Plain => None,
+    }
+}
+
+/// Both world forms select their row at base activation, before their form events.
+#[cfg(not(test))]
+pub(crate) fn play_form_music(form: *mut c_void) {
+    if let Some(form) = ee_ui::direct::form(form) {
+        ee_audio::sound::menu_music::select(super::uit_globals::sound_manager(), &form.activation_music());
     }
 }
 

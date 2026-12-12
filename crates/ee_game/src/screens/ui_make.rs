@@ -209,10 +209,9 @@ pub(crate) fn um_delete_editor(manager: usize) {
 pub(crate) unsafe fn ui_manager_new(rast: *mut c_void, surfaces: u32, screen: u32) -> *mut c_void {
     // SAFETY: zeroed fields are initialized by `ee_screens_ui_manager_new`
     let mgr = Box::into_raw(Box::new(unsafe { RustUiManager { fields: core::mem::zeroed(), rust: None } }));
-    // SAFETY: `gSoundManager` and `rast` are live
+    // SAFETY: the newly allocated manager and rasterizer are live.
     unsafe {
-        let sound = crate::gamecpp::globals::get!(gSoundManager);
-        let rust = ee_ui_manager_new(mgr.cast(), Some(ee_ui_manager_host), rast, sound, surfaces, screen);
+        let rust = ee_ui_manager_new(mgr.cast(), Some(ee_ui_manager_host), rast, surfaces, screen);
         (*mgr).rust = Some(rust);
         crate::screens::ui_manager_ffi::ee_screens_ui_manager_new(addr_of_mut!((*mgr).fields));
     }

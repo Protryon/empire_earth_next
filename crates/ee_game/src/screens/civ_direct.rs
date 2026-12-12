@@ -13,8 +13,8 @@
 
 use core::ffi::c_void;
 
+use crate::screens::uit_globals::sound_manager;
 use ee_ui::direct::{self, Cpp as UiCpp};
-use ee_ui::managerobj::EeUiManagerCall;
 
 use ee_audio::sound::managerobj::{ee_sound_manager_load, ee_sound_manager_play, ee_sound_manager_unload};
 use ee_base::math::types::Ge2DPoint;
@@ -665,11 +665,6 @@ pub(crate) fn cbh_multiplayer() -> bool {
 /// `gCommunications->GetIsMultiplayerSession()` (the civilization files' host).
 pub(crate) fn civf_multiplayer() -> bool {
     cbh_multiplayer()
-}
-
-/// `gSoundManager` (the UI manager's).
-fn sound_manager() -> usize {
-    direct::manager_call(manager(), EeUiManagerCall::SoundManager, 0, 0, 0) as usize
 }
 
 /// `gSoundManager->Load(name, 0, 1)`.

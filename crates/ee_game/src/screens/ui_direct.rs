@@ -8,22 +8,17 @@
 
 use std::sync::atomic::{AtomicBool, Ordering};
 
+use crate::screens::uit_globals::sound_manager;
 use ee_audio::sound::managerobj as sound;
 use ee_ui::direct;
 use ee_ui::formobj::EeUiFormCall;
 use ee_ui::groupobj::EeUiEntityGroupCall;
-use ee_ui::managerobj::EeUiManagerCall;
 
 use crate::screens::main_form::*;
 use crate::screens::ui_objects;
 
 /// `gUnitSelected` (0x56488c): a unit is selected (the main form draws the unit panels' backgrounds).
 static UNIT_SELECTED: AtomicBool = AtomicBool::new(false);
-
-/// The UI manager's sound manager (`gSoundManager`, the one the manager was made with).
-fn sound_manager() -> usize {
-    direct::manager_call(direct::manager_of(core::ptr::null_mut()), EeUiManagerCall::SoundManager, 0, 0, 0) as usize
-}
 
 /// The main game form's ops on the records, the main form's toolkit objects, the sound manager and the posts.
 pub(crate) fn main_form(op: u32, a: i64, b: i64) -> Option<i64> {

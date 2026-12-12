@@ -287,7 +287,11 @@ pub(crate) unsafe fn main_form(
                 crate::screens::ui14a_direct::cancel_command();
             }
             let call = match a {
-                EE_SCREENS_MF_BASE_ACTIVATE => EeUiFormCall::Activate,
+                EE_SCREENS_MF_BASE_ACTIVATE => {
+                    #[cfg(not(test))]
+                    super::list_kinds::play_form_music(form);
+                    EeUiFormCall::Activate
+                }
                 EE_SCREENS_MF_BASE_DEACTIVATE => EeUiFormCall::Deactivate,
                 EE_SCREENS_MF_BASE_OPEN => EeUiFormCall::Open,
                 EE_SCREENS_MF_BASE_CLOSE => EeUiFormCall::Close,
