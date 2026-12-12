@@ -16,13 +16,12 @@ use crate::screens::status_button::*;
 use crate::screens::ui_manager_calls::*;
 
 /// The headers the C++ names come from.
-const HEADERS: [&str; 7] = [
+const HEADERS: [&str; 6] = [
     "crates/ee_base/src/string_ids.rs",
     "crates/ee_sim/src/game_ids.rs",
     "crates/ee_sim/src/unit_ids.rs",
     "crates/ee_data/src/world_constants.rs",
     "crates/ee_base/src/lle_enums.rs",
-    "crates/ee_ui/src/ids.rs",
     "crates/ee_base/src/plat_ui/control.rs",
 ];
 
@@ -77,8 +76,6 @@ fn status_box_constants() {
     assert_eq!(EE_SCREENS_BOX_IMPROVEMENT_HIT_POINTS as i64, c("kImprovementHitPoints"));
     assert_eq!(EE_SCREENS_BOX_IMPROVEMENT_TRANSPORT as i64, c("kImprovementTransport"));
     assert_eq!(EE_SCREENS_BOX_IDS_GARRISON as i64, c("IDS_IMPROVEMENT_GARRISON"));
-    assert_eq!(c("kDisplayModeHidden"), 0);
-    assert_eq!(c("kDisplayModeShown"), 1);
 }
 
 /// Once EEUIFMGStatusButton.cpp's "status_button.rs's constants".

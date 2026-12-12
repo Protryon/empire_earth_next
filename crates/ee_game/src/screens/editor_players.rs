@@ -96,13 +96,6 @@ pub const EE_SCREENS_SEPL_WORLD_OPT_VICTORY: i32 = 10;
 pub const EE_SCREENS_SEPL_WORLD_OPT_TEAMS: i32 = 11;
 pub const EE_SCREENS_SEPL_WORLD_OPT_CHEATS: i32 = 12;
 
-/// `kDisplayModeShown` / `kDisplayModeHidden`.
-pub const EE_SCREENS_SEPL_SHOWN: i32 = 1;
-pub const EE_SCREENS_SEPL_HIDDEN: i32 = 0;
-/// `kTextAlignLeft` / `kTextAlignCenter`.
-pub const EE_SCREENS_SEPL_ALIGN_LEFT: i32 = 0;
-pub const EE_SCREENS_SEPL_ALIGN_CENTER: i32 = 1;
-
 /// The pages (`kPlayerScreen*`).
 pub const EE_SCREENS_SEPL_PAGE1: u32 = 0;
 pub const EE_SCREENS_SEPL_PAGE2: u32 = 1;
@@ -374,13 +367,6 @@ const IDS_TEAMS_LOCKED: u32 = EE_SCREENS_SEPL_IDS_GAME_GAME_UNIT_LIMIT + 4;
 const IDS_GAME_CHEAT_CODES: u32 = EE_SCREENS_SEPL_IDS_GAME_GAME_UNIT_LIMIT + 5;
 const IDS_UNIT_IMPROVEMENTS: u32 = EE_SCREENS_SEPL_IDS_GAME_GAME_UNIT_LIMIT + 6;
 const IDS_CPU: u32 = EE_SCREENS_SEPL_IDS_GAME_GAME_UNIT_LIMIT + 7;
-
-/// `kControlTriggerRangeChanged`, `kControlTriggerChecked`, `kControlTriggerUnchecked`,
-/// `kControlTriggerSelectionChanged`.
-pub const EE_SCREENS_SEPL_TRIGGER_RANGE: i32 = 0x3e8;
-pub const EE_SCREENS_SEPL_TRIGGER_CHECKED: i32 = 0x3e9;
-pub const EE_SCREENS_SEPL_TRIGGER_UNCHECKED: i32 = 0x3ea;
-pub const EE_SCREENS_SEPL_TRIGGER_SELECTION: i32 = 0x3eb;
 
 // ---- the object
 
