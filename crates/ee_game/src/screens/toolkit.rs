@@ -231,58 +231,15 @@ pub(crate) fn op(form: *mut c_void, entity: *mut c_void, op: u32, a: u32, b: u32
         return Some(r);
     }
     let r = match op {
-        // ---- the manager's
-        // ---- (a model-backed screen has no form: it is pushed on, popped from and found on the screen stack,
-        // iced_ui::nav)
-        EE_SCREENS_OP_PUSH => {
-            if !crate::iced_ui::nav_push(a) {
-                let m = mgr(form);
-                if let Some(m) = direct::manager(m) {
-                    m.push(m.form_by_id(a));
-                }
-            }
+        EE_SCREENS_OP_PUSH | EE_SCREENS_OP_SWAP_FORM => {
+            crate::iced_ui::navigate(mgr(form), a, op == EE_SCREENS_OP_SWAP_FORM);
             0
         }
         EE_SCREENS_OP_POP => {
-            if !crate::iced_ui::nav_pop() {
-                if let Some(m) = direct::manager(mgr(form)) {
-                    m.pop();
-                }
-            }
+            crate::iced_ui::close_top(mgr(form));
             0
         }
-        EE_SCREENS_OP_SWAP_FORM => {
-            let m = mgr(form);
-            if crate::iced_ui::nav_pop_swapped() {
-                // the top screen of all was a model-backed one: it goes, and `a` comes over the toolkit's top
-                if !crate::iced_ui::nav_push(a) {
-                    if let Some(m) = direct::manager(m) {
-                        m.push(m.form_by_id(a));
-                    }
-                }
-            } else if crate::iced_ui::creates_toolkit_form(a) {
-                if let Some(m) = direct::manager(m) {
-                    m.swap(m.form_by_id(a));
-                }
-            } else {
-                if let Some(m) = direct::manager(m) {
-                    m.pop();
-                }
-                crate::iced_ui::nav_push(a);
-            }
-            0
-        }
-        EE_SCREENS_OP_CURRENT_FORM_IS => match crate::iced_ui::nav_top_form() {
-            Some(top) => (top == a) as u32,
-            // An empty manager and a model-backed form both have null toolkit handles. Only navigation
-            // can establish that the model is current.
-            None if !crate::iced_ui::creates_toolkit_form(a) => 0,
-            None => {
-                let m = mgr(form);
-                let current = direct::manager_current_form(m);
-                (current == direct::form_by_id(m, a)) as u32
-            }
-        },
+        EE_SCREENS_OP_CURRENT_FORM_IS => crate::iced_ui::current_form_is(mgr(form), a) as u32,
         // ---- the form's
         EE_SCREENS_OP_GROUP => {
             let target = if c != 0 { form_by_id(form, c - 1) } else { form };

@@ -331,12 +331,9 @@ pub fn uh_open_form(id: u32) {
     crate::screens::ui_objects_ffi::screens(crate::screens::menus::EE_SCREENS_OP_OPEN_FORM, id, 0);
 }
 
-/// `gUIManager->GetCurrentForm() == GetFormByID(id)`: the top screen of all is form `id`'s (a model-backed one by its
-/// form id: `toolkit.rs`'s `EE_SCREENS_OP_CURRENT_FORM_IS`).
+/// Whether the specified screen is on top of both the game and menu layers.
 pub fn uh_current_form_is(id: u32) -> bool {
-    let null = core::ptr::null_mut();
-    crate::screens::toolkit::op(null, null, crate::screens::save_load::EE_SCREENS_OP_CURRENT_FORM_IS, id, 0, 0, 0)
-        == Some(1)
+    crate::iced_ui::current_form_is(ee_ui::direct::manager_of(core::ptr::null_mut()), id)
 }
 
 /// `gUserInterface->PostAction(action)`.
