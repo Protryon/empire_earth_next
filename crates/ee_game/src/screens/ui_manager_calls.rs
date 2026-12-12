@@ -42,11 +42,6 @@ pub(crate) fn call(c: &mut impl Cpp, call: usize, op: u32, a: i64, cc: i64) -> O
             let m = c.um_call_manager(call);
             c.um_load_database(m);
         }
-        EE_SCREENS_UM_OP_ADD_LIKE => {
-            let m = c.um_call_manager(call);
-            return Some(c.um_add_like(m, cc as usize));
-        }
-        EE_SCREENS_UM_OP_MOVE => return Some(c.um_move(cc as usize)),
         EE_SCREENS_UM_OP_LOBBY_LOCK => {
             if a != 0 {
                 c.lobby_options_write_lock()

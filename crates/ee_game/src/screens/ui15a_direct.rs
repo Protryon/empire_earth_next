@@ -3102,53 +3102,6 @@ pub(crate) fn um_load_database(manager: usize) {
     }
 }
 
-/// `UIControlsTable::AddControlLike(...)`.
-pub(crate) fn um_add_like(manager: usize, control: usize) -> i64 {
-    // SAFETY: live EeScreensManagerControl
-    let c = unsafe { &*(control as *const crate::screens::ui_manager::EeScreensManagerControl) };
-    let like = ee_ui::tableobj::EeUiTableLike {
-        template_id: c.template_id as i32,
-        id: c.id as i32,
-        form_index: c.form_index as i32,
-        group: c.group as u32,
-        left: c.left,
-        right: c.right,
-        top: c.top,
-        bottom: c.bottom,
-        string_table_begin: c.string_begin as i32,
-        string_table_end: c.string_end as i32,
-        help_string_id: c.help as u32,
-    };
-    // SAFETY: static UIControlsTable dispatcher
-    unsafe {
-        ee_ui::tableobj::ee_ui_controls_tables(
-            ee_ui::tableobj::EeUiTablesCall::AddControlLike,
-            manager as isize,
-            (core::ptr::from_ref(&like)) as isize,
-            None,
-            core::ptr::null_mut(),
-        ) as i32 as i64
-    }
-}
-
-/// `UIControlsTable::MoveControlsHorizontally(...)`.
-pub(crate) fn um_move(moves: usize) -> i64 {
-    // SAFETY: live EeScreensManagerMove
-    let m = unsafe { &*(moves as *const crate::screens::ui_manager::EeScreensManagerMove) };
-    let packed = (m.first as u32 as u64) | ((m.last as u32 as u64) << 32);
-    let mut f = [m.left_delta, m.right_delta, 0.0, 0.0];
-    // SAFETY: static UIControlsTable dispatcher
-    unsafe {
-        ee_ui::tableobj::ee_ui_controls_tables(
-            ee_ui::tableobj::EeUiTablesCall::MoveControlsHorizontally,
-            m.form as i32 as isize,
-            packed as isize,
-            None,
-            f.as_mut_ptr(),
-        ) as i32 as i64
-    }
-}
-
 /// `gResource->GetString(IDS_SE_HUMAN, UMCALL(call).mNames[0])`.
 pub(crate) fn um_name_human(call: usize) {
     if let Some(s) = crate::screens::hud_direct::resource_string(20552) {

@@ -503,7 +503,6 @@ tables! {
         TblFileClose => x crate::lle_cpp::gecalls::file_close_a,
         TblWrap => x crate::lle_cpp::gecalls::tbl_wrap,
         TblDelete => x crate::lle_cpp::gecalls::tbl_delete,
-        TblReserveIndex => x chains::tbl_reserve_index,
         TblStringDelete => x own::tbl_string_delete,
         TblStringsDelete => x crate::lle_make::tbl_strings_delete,
         TblFontGet => x chains::tbl_font_get,
