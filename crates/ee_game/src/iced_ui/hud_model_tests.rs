@@ -372,3 +372,18 @@ fn restarting_an_active_blink_preserves_the_poll_and_stopping_does_not_force_vis
     assert_eq!(model.shown.get(&234), Some(&false));
     assert_eq!(model.blinking.get(&234), None);
 }
+
+#[test]
+fn unit_panel_blocks_world_clicks_only_inside_visible_inclusive_edges() {
+    use crate::iced_ui::hud::{Form11Db, BG_UNIT_INFO_TRANSLUCENT};
+    let mut model = super::HudModel::default();
+    let db = Form11Db::builtin();
+    let size = (999.0, 999.0);
+    assert!(!model.unit_info_contains(&db, size, 0.0, 721.0));
+    model.backgrounds.insert(BG_UNIT_INFO_TRANSLUCENT, true);
+    assert!(model.unit_info_contains(&db, size, 0.0, 721.0));
+    assert!(model.unit_info_contains(&db, size, 169.0, 941.0));
+    assert!(!model.unit_info_contains(&db, size, 170.0, 941.0));
+    assert!(!model.unit_info_contains(&db, size, 169.0, 942.0));
+    assert!(!model.unit_info_contains(&db, size, 0.0, 720.0));
+}

@@ -17,7 +17,7 @@ use core::ffi::c_void;
 use ee_base::input::hotkey::{HotKey, HotKeyEvent};
 use ee_base::input::hotkeyobj::hotkey;
 use ee_render::ge::smallobj::{ee_ge_text_font, EeGeText};
-use ee_ui::bgobj::{EeUiBackgroundFields, EeUiBgCall};
+use ee_ui::bgobj::EeUiBackgroundFields;
 use ee_ui::buttonobj::EeUiButtonCall;
 use ee_ui::controlobj::EeUiControlCall;
 use ee_ui::direct::{self, Cpp as UiCpp};
@@ -203,10 +203,9 @@ pub(crate) fn main_form_group_disable(group: u32) {
     direct::group_call(g as UiCpp, EeUiEntityGroupCall::Disable, 0);
 }
 
-/// `gUIManager->GetMainGameForm()->GetBackgroundByID(id)->SetVisibility(visible)`.
+/// Update the formation panel in the HUD model.
 pub(crate) fn main_form_background_visible(id: u32, visible: bool) {
-    let b = direct::form_call(main_form(), EeUiFormCall::BackgroundById, id as u32 as isize, 0);
-    direct::background_call(b as UiCpp, EeUiBgCall::SetVisibility, visible as isize, 0);
+    crate::iced_ui::hud_model::record_background(id, visible);
 }
 
 // ---- controls

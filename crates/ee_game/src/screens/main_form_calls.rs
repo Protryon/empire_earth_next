@@ -636,10 +636,6 @@ pub(crate) fn call<C: Cpp + ?Sized>(
             c.mf_text_epoch_title(rec);
             0
         }
-        EE_SCREENS_MF_OP_UNIT_INFO_BACKGROUND => {
-            c.mf_unit_info_background(rec);
-            0
-        }
         EE_SCREENS_MF_OP_MEDIA_OLD => {
             c.mf_media_old_load(rec);
             c.mf_has_media_old(rec) as i64
@@ -649,10 +645,6 @@ pub(crate) fn call<C: Cpp + ?Sized>(
         EE_SCREENS_MF_OP_MEDIA => {
             c.mf_media_get(rec, a);
             c.mf_has_media(rec) as i64
-        }
-        EE_SCREENS_MF_OP_BG_TEXTURE => {
-            c.mf_bg_texture(rec, a, b);
-            0
         }
         EE_SCREENS_MF_OP_POST_SHOW_DIALOG => {
             c.sc_mg_show_dialog();

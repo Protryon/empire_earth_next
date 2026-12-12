@@ -133,19 +133,6 @@ fn won_forms_are_skipped_including_the_game_return_form() {
 }
 
 #[test]
-fn the_generic_background() {
-    let mut f = Fake::default();
-    f.answer("bt_type", &[5]);
-    assert_eq!(create_background(&mut f, 1, 2), 0);
-    let mut f = Fake::default();
-    f.answer("bt_type", &[EE_SCREENS_UMC_BACKGROUND_GENERIC as i64; 2]).answer("um_form_by_id", &[0, 6]);
-    f.answer("bt_attribute1", &[1]).answer("bt_attribute3", &[1]).answer("um_new_generic_background", &[11]);
-    assert_eq!(create_background(&mut f, 1, 2), 0);
-    assert_eq!(create_background(&mut f, 1, 2), 11);
-    assert_eq!(f.log.last().unwrap(), "um_new_generic_background(1, 2, 6, 5)");
-}
-
-#[test]
 fn retired_database_factories_have_no_toolkit_owners() {
     use ee_base::plat_ui::control::UIDbControlType as T;
 
@@ -185,15 +172,12 @@ fn retired_database_factories_have_no_toolkit_owners() {
 }
 
 #[test]
-fn retired_and_model_backed_forms_skip_control_layout_and_background_lookup() {
+fn retired_and_model_backed_forms_skip_control_layout() {
     for id in [2, 3, 4, 10, 14, 25, 26, 39] {
         let mut f = Fake::default();
-        f.answer("ct_form_id", &[id])
-            .answer("bt_form_id", &[id])
-            .answer("bt_type", &[EE_SCREENS_UMC_BACKGROUND_GENERIC as i64]);
+        f.answer("ct_form_id", &[id]);
         assert_eq!(create_control(&mut f, 1, 2), 0);
-        assert_eq!(create_background(&mut f, 1, 2), 0);
-        assert_eq!(f.calls(), "ct_form_id(2)\nbt_type(2)\nbt_form_id(2)");
+        assert_eq!(f.calls(), "ct_form_id(2)");
     }
     let mut f = Fake::default();
     assert_eq!(create_control(&mut f, 1, 2), 0);

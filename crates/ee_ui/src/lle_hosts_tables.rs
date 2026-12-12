@@ -18,20 +18,6 @@ tables! {
         BgFormRect => x chains::bg_form_rect,
         BgFormFade => x chains::bg_form_fade,
     }
-    /// the background table's calls out (the file, an entry's new and delete, the manager)
-    bg_table {
-        BgtFileOpen => x crate::lle_cpp::gecalls::file_open_o,
-        BgtFileCount => x bg_table_file_count,
-        BgtFileRead => x crate::lle_cpp::gecalls::file_read_o,
-        BgtFileClose => x crate::lle_cpp::gecalls::file_close_o,
-        BgtNew => x crate::lle_cpp::gecalls::bgt_new,
-        BgtDelete => x crate::lle_cpp::gecalls::bgt_delete,
-        BgtForm => x chains::bgt_form,
-        BgtTextureDepth => x chains::bgt_texture_depth,
-        BgtEntryAlpha => x chains::bgt_entry_alpha,
-        BgtEntryFormId => x chains::bgt_entry_form_id,
-        BgtMake => x bgt_make,
-    }
     /// the button's own ops (its virtuals, the sounds, the label, the radio group, the polls, the stretch)
     button {
         ButtonDown => x chains::obj_button_down,

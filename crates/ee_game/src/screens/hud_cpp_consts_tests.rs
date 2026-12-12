@@ -105,7 +105,6 @@ fn status_button_constants() {
 #[test]
 fn ui_manager_ids() {
     assert_eq!(EE_SCREENS_UMC_WNS_CANCEL as i64, 106);
-    assert_eq!(EE_SCREENS_UMC_BACKGROUND_GENERIC as i64, c("kBackgroundGeneric"));
     for (rust, cpp) in [
         (EE_SCREENS_UMC_STATUS_BUTTON, "kDbControlStatusButton"),
         (EE_SCREENS_UMC_MINI_MAP, "kDbControlMiniMap"),
