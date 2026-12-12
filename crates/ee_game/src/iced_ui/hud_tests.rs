@@ -832,6 +832,11 @@ fn form11_db_fails_loudly_on_missing_or_corrupt_csv_tables() {
 
 #[test]
 fn hovered_improvements_replace_static_help_and_restore_it_after_the_pointer_moves() {
+    let db = Form11Db::parse_bytes(
+        include_bytes!(concat!(env!("CARGO_MANIFEST_DIR"), "/../../data/db/dbuiback.csv")),
+        include_bytes!(concat!(env!("CARGO_MANIFEST_DIR"), "/../../data/db/dbuicontrols.csv")),
+    )
+    .unwrap();
     let mut host = FakeHudHost::with_unit_selected();
     for index in [CTL_HP_BAR, CTL_UPGRADE_FIRST] {
         assert!(!crate::iced_ui::creates_toolkit_control(FORM_MAIN_GAME, index));
@@ -839,7 +844,7 @@ fn hovered_improvements_replace_static_help_and_restore_it_after_the_pointer_mov
         host.help_ids.insert(index, IDS_HELP_CHAT);
         host.improvement_help.insert(index, "+ 25".into());
         let help = |host: &mut FakeHudHost| {
-            Snapshot::read(host).controls.into_iter().find(|ctl| ctl.index == index).unwrap().help
+            Snapshot::read_with_db(host, &db).controls.into_iter().find(|ctl| ctl.index == index).unwrap().help
         };
         assert_eq!(help(&mut host), "+ 25");
         host.improvement_help.remove(&index);
