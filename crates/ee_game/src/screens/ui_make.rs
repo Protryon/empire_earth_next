@@ -780,6 +780,8 @@ pub(crate) fn ct_new_status_button(manager: usize, table: usize) -> usize {
             )),
         );
         (*ctl).head.fields.mControlKind = EeUiControlKind::StatusButton;
+        (*ctl).fields.hud_slot =
+            crate::iced_ui::hud_model::command_slot(d.fields.form_id as u32, d.fields.form_index as u32);
         ee_screens_status_button_fields(ctl as *mut c_void, addr_of_mut!((*ctl).fields));
         ee_screens_sbt_construct(ctl as usize, manager, &rect as *const UiRect as usize, table);
         ctl as usize

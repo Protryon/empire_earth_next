@@ -136,53 +136,27 @@ impl hud::HudHost for LiveHudHost {
         Some(detail)
     }
 
-    fn button_icon_id(&mut self, control: u32) -> Option<i32> {
-        let ctl = direct::control(self.0, control);
+    fn portrait_icon_id(&mut self) -> Option<i32> {
+        let ctl = direct::control(self.0, hud::CTL_PORTRAIT);
         if ctl.is_null() {
             return None;
         }
-        if control == hud::CTL_PORTRAIT {
-            return crate::screens::uit_direct::hud_portrait_icon_id(ctl);
-        }
-        let is_cmd = (hud::CTL_ACTION_FIRST..hud::CTL_ACTION_FIRST + hud::CTL_ACTION_COUNT as u32).contains(&control)
-            || (110..=205).contains(&control);
-        if is_cmd {
-            return crate::screens::uit_direct::hud_status_button_state(ctl).icon_id;
-        }
-        None
+        crate::screens::uit_direct::hud_portrait_icon_id(ctl)
     }
 
-    fn button_disabled(&mut self, control: u32) -> bool {
+    fn command_face(&mut self, control: u32) -> hud::CommandFace {
+        if super::super::hud_model::command_slot(hud::FORM_MAIN_GAME, control).is_none() {
+            return hud::CommandFace::default();
+        }
+        if let Some(face) = mailbox(|m| m.hud.command(control)) {
+            return face;
+        }
+        // A new selection can be visible before CopyData has run on its commands.
         let ctl = direct::control(self.0, control);
         if ctl.is_null() {
-            return false;
+            return hud::CommandFace::default();
         }
-        let is_cmd = (hud::CTL_ACTION_FIRST..hud::CTL_ACTION_FIRST + hud::CTL_ACTION_COUNT as u32).contains(&control)
-            || (110..=205).contains(&control);
-        if is_cmd {
-            let st = crate::screens::uit_direct::hud_status_button_state(ctl);
-            return st.draw_icon && !st.available;
-        }
-        false
-    }
-
-    fn button_queue_count(&mut self, control: u32) -> i32 {
-        let ctl = direct::control(self.0, control);
-        if ctl.is_null() {
-            return 0;
-        }
-        let is_cmd = (hud::CTL_ACTION_FIRST..hud::CTL_ACTION_FIRST + hud::CTL_ACTION_COUNT as u32).contains(&control)
-            || (110..=205).contains(&control);
-        if is_cmd {
-            let st = crate::screens::uit_direct::hud_status_button_state(ctl);
-            if st.show_count {
-                st.count
-            } else {
-                0
-            }
-        } else {
-            0
-        }
+        crate::screens::uit_direct::hud_status_button_state(ctl).into()
     }
 
     fn attr_icon_indices(&mut self, control: u32) -> (Option<usize>, Option<usize>) {

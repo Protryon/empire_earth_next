@@ -144,6 +144,7 @@ pub(crate) fn hot_key_event(c: &mut impl Cpp, button: usize, pressed: bool) {
 pub(crate) fn show_commands(c: &mut impl Cpp, group: usize, unit: usize, mut member: impl FnMut(u32, usize, i64)) {
     let complex = if unit != 0 { c.mg_unit_complex(unit) } else { 0 };
     c.mg_remove_hot_keys(group);
+    crate::iced_ui::hud_model::clear_commands();
     for control in (0x6e..0xce).chain(0x4e..0x57) {
         c.mg_hide(group, control);
         let button = c.mg_button(group, control);

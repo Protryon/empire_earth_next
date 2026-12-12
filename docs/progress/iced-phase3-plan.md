@@ -1853,3 +1853,17 @@ Decided by the owner on 2026-12-10 (recorded by `p3-0`). They override the secti
     recorded 180 triangle draws per 60 scenes in play and 360 with the capitol selected. A separate diagnostic
     build compared the model with the toolkit on 128 reads each of bars 30 and 31, all equal. The probes were
     removed before the final run. Bars 50 and 51 have unit coverage only. Windows and frozen-reference gates remain.
+
+- 2026-12-12, `p3-hud-bars-linux` (P3-3 step 5, command icons, dither and queue counts)
+  - Each command button retains its form slot from the table. CopyData publishes the face and the main group
+    updates displayed counts between copies. ShowCommands discards the old selection's faces. The toolkit covers
+    the interval before the first copy. The portrait remains on the toolkit.
+  - Linux test_profile dev build, 103 focused tests, changed-file rustfmt and unsafe ratchet passed. The local
+    Xvfb seed 2 fixture selected the capitol, clicked Citizen four times and captured a queue of three on
+    d6f154410 and on this change. The three command buttons (1024x640, x 180..312 and y 535..584) matched
+    pixel for pixel in the building and queue captures. Full frames at different ticks differed in 1221 and 264
+    pixels at tolerance 8. A separate diagnostic build compared 3300 faces across slots 78, 111 and 112 with
+    zero mismatches or misses, covering queue counts 0 through 3 and disabled icons. The probe was removed.
+  - The fixture reports PASS before the existing wgpu LockTrace thread-local destruction panic at shutdown.
+    Both baseline and changed debug builds logged that panic, including the earlier status bar runs.
+    Frozen references and Windows gates remain open.

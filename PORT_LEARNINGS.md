@@ -47730,3 +47730,12 @@ the icons. Fill sets range and value before showing a bar. Refresh can rewrite e
 SetRange resets the current value. Record the resulting value and both lines after each write, even on a
 hidden bar. Clear the records with the status box when the selection changes. A bar that reappears before
 its first write can still be read from its existing control.
+
+## HUD command buttons (P3-3, 2026-12-12)
+
+The command button gets a form slot from its control table at creation. Retain that slot for CopyData,
+which otherwise receives only the button. CopyData computes the dither, icon and count visibility and can
+publish them together. The main group independently resets and accumulates the counts for research slots
+110 through 205. Mirror changes to an already displayed count between CopyData calls and clear the faces
+when ShowCommands releases the old selection. On the capitol the Citizen click at the second grid position
+affected research slot 111. The grid position alone cannot identify the writer.

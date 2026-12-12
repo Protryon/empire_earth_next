@@ -303,6 +303,7 @@ pub(crate) struct HudStatusBarRefs {
 
 /// Typed snapshot of an `EEUIFMGStatusButton` control's icon, availability, and queue count.
 pub(crate) struct HudStatusButtonState {
+    pub hud_slot: Option<u32>,
     pub icon_id: Option<i32>,
     pub draw_icon: bool,
     pub available: bool,
@@ -352,15 +353,15 @@ pub(crate) fn hud_portrait_progress(ctl: Cpp, rect: [f32; 4]) -> (Option<f32>, O
 
 /// Reads an `EEUIFMGStatusButton` control's icon ID, availability, and queue count.
 pub(crate) fn hud_status_button_state(ctl: Cpp) -> HudStatusButtonState {
-    let (draw_icon, available, show_count, count) =
-        with_rec_ptr!(ctl, StatusButton, SbbF, |r| (r.mDrawIcon, r.mAvailable, r.mShowCount, r.mCount));
+    let (hud_slot, draw_icon, available, show_count, count) =
+        with_rec_ptr!(ctl, StatusButton, SbbF, |r| (r.hud_slot, r.mDrawIcon, r.mAvailable, r.mShowCount, r.mCount));
     let icon_id = if draw_icon {
         let btn = with_rec_ptr!(ctl, StatusButtonObjects, SboF, |r| r.mButtonObject);
         (!btn.is_null()).then(|| with_rec_ptr!(btn, ButtonObject, ButtonF, |r| r.mID))
     } else {
         None
     };
-    HudStatusButtonState { icon_id, draw_icon, available, show_count, count }
+    HudStatusButtonState { hud_slot, icon_id, draw_icon, available, show_count, count }
 }
 
 /// Reads an editor diplomacy shell button's current stance (`EE_SCREENS_SKOP_DIPLOMACY_STATE`).

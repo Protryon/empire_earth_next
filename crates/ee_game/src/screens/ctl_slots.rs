@@ -340,7 +340,11 @@ fn status_button(r: *mut EeUiControlFields, ctl: *mut c_void, s: S, a: isize, x:
             member(EE_SCREENS_SB_DO_UP, core::ptr::null_mut());
             0
         }
-        S::CopyData => member(EE_SCREENS_SB_DO_COPY_DATA, core::ptr::null_mut()),
+        S::CopyData => {
+            let result = member(EE_SCREENS_SB_DO_COPY_DATA, core::ptr::null_mut());
+            crate::iced_ui::hud_model::record_command(crate::screens::uit_direct::hud_status_button_state(ctl));
+            result
+        }
         S::GetHelpString => (member(EE_SCREENS_SB_DO_HELP, a as *mut c_void) != 0) as isize,
         S::MouseRButtonUp => member(EE_SCREENS_SB_DO_RIGHT_UP, core::ptr::null_mut()),
         S::DrawPolygons => sbt::ee_screens_sbt_draw_polygons(btn) as i32 as isize,

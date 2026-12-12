@@ -1005,6 +1005,14 @@ impl MinimapSnapshot {
     }
 }
 
+/// The visible face of one action or research button on the main form.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct CommandFace {
+    pub icon_id: Option<i32>,
+    pub disabled: bool,
+    pub queue_count: i32,
+}
+
 /// Detailed live state of a toolkit `EEUIFMGStatusBar` (`30, 31, 50, 51`).
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct StatusBarDetail {
@@ -1063,17 +1071,11 @@ pub trait HudHost {
     fn status_bar_detail(&mut self, _control: u32) -> Option<StatusBarDetail> {
         None
     }
-    /// Dynamic `dbbuttons.csv` row ID for portrait (`42`) or command buttons (`78..=86`, `110..=205`).
-    fn button_icon_id(&mut self, _control: u32) -> Option<i32> {
+    fn portrait_icon_id(&mut self) -> Option<i32> {
         None
     }
-    /// Whether a command/attribute button is currently disabled (draws dither overlay).
-    fn button_disabled(&mut self, _control: u32) -> bool {
-        false
-    }
-    /// Build queue count displayed on a command button (`0` = hidden).
-    fn button_queue_count(&mut self, _control: u32) -> i32 {
-        0
+    fn command_face(&mut self, _control: u32) -> CommandFace {
+        CommandFace::default()
     }
     /// Dynamic `(normal, pressed)` unit-improvement icon indices (`0..50`) for attribute/upgrade buttons (`69..=77`).
     fn attr_icon_indices(&mut self, _control: u32) -> (Option<usize>, Option<usize>) {
@@ -1193,11 +1195,10 @@ impl Snapshot {
                 _ => String::new(),
             };
             let pressed = ctl.role == ControlRole::Button && host.is_pressed(ctl.index);
-            let disabled = ctl.role == ControlRole::Button && host.button_disabled(ctl.index);
-            let queue_count = if ctl.role == ControlRole::Button { host.button_queue_count(ctl.index) } else { 0 };
-            let button_icon_id = match ctl.role {
-                ControlRole::Button | ControlRole::Portrait => host.button_icon_id(ctl.index),
-                _ => None,
+            let CommandFace { icon_id: button_icon_id, disabled, queue_count } = match ctl.role {
+                ControlRole::Button => host.command_face(ctl.index),
+                ControlRole::Portrait => CommandFace { icon_id: host.portrait_icon_id(), ..Default::default() },
+                _ => CommandFace::default(),
             };
             let attr_icons = if ctl.role == ControlRole::Button
                 && (CTL_UPGRADE_FIRST..CTL_UPGRADE_FIRST + CTL_UPGRADE_COUNT as u32).contains(&ctl.index)
