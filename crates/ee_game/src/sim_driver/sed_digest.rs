@@ -1132,6 +1132,20 @@ pub fn form_digest(first: u32, last: u32, group: i32, out: &mut Vec<String>) {
             }
             continue;
         }
+        if i == crate::screens::editor_form::HELP_INDEX {
+            if group <= 0 {
+                let help = &snapshot.help;
+                let rect = rect_text(help.rect.map(|v| v as f32));
+                let mode = u8::from(help.visible);
+                let lines = help.lines.len();
+                let mut label = format!("  c{i} UITextLabel id=0x10 ix={i} g={toolbar_group} r={rect} m={mode} bg=1,1,1,1 b=0 h=0 fg=0,0,0 tr=1 fh=14 '' lines={lines}");
+                for (k, text) in help.lines.iter().take(4).enumerate() {
+                    label += &format!("{}'{text}'", if k == 0 { " " } else { "|" });
+                }
+                out.push(label);
+            }
+            continue;
+        }
         // The status content and fitted bounds are load-thread timing dependent in a full form dump.
         if i == crate::screens::editor_form::STATUS_INDEX {
             if group <= 0 {
@@ -1484,7 +1498,7 @@ pub fn form_state(out: &mut Vec<String>) {
         "{} mini={} help={} load={} hl={} view={} panel={} edges={}",
         form_header(&state, &units),
         x::display_mode(s(EE_SCREENS_SEFM_MINI_MAP)),
-        x::display_mode(s(EE_SCREENS_SEFM_HELP_LABEL)),
+        u8::from(state.help.visible),
         u8::from(state.status.visible),
         u8::from(state.brush.shown),
         rect_text(state.saved_view),

@@ -69,6 +69,9 @@ fn nth_control_with_id(form: Cpp, id: u32, n: usize) -> Cpp {
 
 #[cfg(not(test))]
 fn read_control_text(form: Cpp, id: u32) -> String {
+    if id == crate::screens::editor_form::HELP_ID {
+        return crate::screens::editor_form_ffi::editor_snapshot().help.text;
+    }
     if id == crate::screens::editor_form::STATUS_ID {
         return crate::screens::editor_form_ffi::editor_snapshot().status.text;
     }
@@ -162,17 +165,41 @@ fn read_slider_value(form: Cpp, id: u32) -> Option<i32> {
     direct::slider_call(ctl, ee_ui::sliderobj::EeUiSliderCall::CurrentRangeValue, 0, 0).map(|v| v as i32)
 }
 
-/// The editor form's help label (0x10), while the form shows it: its rectangle and text.
+/// Fit once when a hover matures. The popup stays at that position until the hover changes.
 #[cfg(not(test))]
 fn read_help_popup(form: Cpp) -> Option<editor_subscreens::help::HelpPopup> {
-    let ctl = control_by_id(form, scenario_editor::CTL_HELP_LABEL);
-    if ctl.is_null() || !direct::with_fields(ctl, |f| f.mDisplayMode == 1).unwrap_or(false) {
-        return None;
+    use crate::iced_ui::toolkit_text::{ControlFont, ToolkitFont};
+    use crate::screens::editor_form_ffi;
+    use ee_base::plat_ui::label_fit::{location_rects, TEXT_LABEL_MARGIN};
+    use ee_ui::UiRect;
+
+    let now = ee_base::plat_core::time::PlatTimeMilliseconds64();
+    let mut active = None;
+    editor_form_ffi::update_model(form as usize, |state| {
+        if state.help.ready(now) {
+            active = Some(state.help.clone());
+        }
+    });
+    let mut help = active?;
+    if !help.visible {
+        let font = ControlFont::global(crate::gamecpp::startup::FONT_U531934);
+        let font = ToolkitFont::new(font.face, font.px, font.bold)?;
+        let (_, text_rect) = location_rects(UiRect::new(0.0, 0.0, 399.0, 399.0), 0, false);
+        let lines = font.wrap(&help.text, text_rect.width());
+        let width = lines.iter().map(|line| font.measure(line)).max()? + TEXT_LABEL_MARGIN as i32;
+        let height = font.line_height() * lines.len() as i32;
+        let at = direct::form(form)?.tooltip_origin(UiRect::new(0.0, 0.0, width as f32, height as f32))?;
+        let (x, y) = (at.x as i32, at.y as i32);
+        editor_form_ffi::update_model(form as usize, |state| {
+            if state.help == help {
+                help.rect = [x, y, x + width, y + height];
+                help.lines = lines;
+                help.visible = true;
+                state.help = help.clone();
+            }
+        });
     }
-    let rect =
-        direct::with_fields(ctl, |f| [f.mRectangle.left, f.mRectangle.top, f.mRectangle.right, f.mRectangle.bottom])?;
-    let rect = rect.map(|v| v.round() as i32);
-    editor_subscreens::help::HelpPopup::new(rect, read_control_text(form, scenario_editor::CTL_HELP_LABEL))
+    help.visible.then(|| editor_subscreens::help::HelpPopup::new(help.rect, help.text))?
 }
 
 /// The address answered by a toolkit call as the control it names (null for 0).

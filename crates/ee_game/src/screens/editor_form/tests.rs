@@ -169,7 +169,6 @@ impl SeplHost for Rec {
             }
             EE_SCREENS_SEFM_OP_MINI_MAP
             | EE_SCREENS_SEFM_OP_PLAYER_COMBO
-            | EE_SCREENS_SEFM_OP_LABEL
             | EE_SCREENS_SEFM_OP_QUICK_ACTION
             | EE_SCREENS_SEFM_OP_SCREEN_EVENT
             | EE_SCREENS_SEFM_OP_SEE_EVENT
@@ -218,8 +217,7 @@ fn build_makes_the_controls_in_order() {
     let log = h.log.join("\n");
     assert!(log.contains("801 [0, 0, 0, 0]"), "{log}");
     assert!(log.contains("802 [1, 0, 0, 0]"));
-    assert_eq!(h.log.iter().filter(|line| line.starts_with("803 ")).count(), 1);
-    assert!(log.contains("803 [1, 3, 0, 0]"));
+    assert!(!log.contains("803 ["));
     assert_eq!(form.snapshot().brush_start, Some(4));
     assert!(!h.log.iter().any(|entry| entry.starts_with("805 ")));
     assert!(log.contains("806 0 at 12") && log.contains("806 6 at 30"));

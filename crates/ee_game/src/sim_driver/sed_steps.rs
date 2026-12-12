@@ -930,7 +930,12 @@ pub fn step(w: &[String]) -> Step {
                     ));
                     continue;
                 }
-                use crate::screens::editor_form::{STATUS_ID, STATUS_INDEX};
+                use crate::screens::editor_form::{HELP_ID, HELP_INDEX, STATUS_ID, STATUS_INDEX};
+                if word.strip_prefix('%').map_or_else(|| strtoul_0(word) == HELP_ID, |i| strtoul_0(i) == HELP_INDEX) {
+                    let help = x::editor_snapshot().help;
+                    out.push(format!("  {word} mode={} '{}'", u8::from(help.visible), help.text));
+                    continue;
+                }
                 if word.strip_prefix('%').map_or_else(|| strtoul_0(word) == STATUS_ID, |i| strtoul_0(i) == STATUS_INDEX)
                 {
                     let status = x::editor_snapshot().status;

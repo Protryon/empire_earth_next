@@ -57,11 +57,9 @@ pub const EE_SCREENS_SEFMX_COMBO_GETEXT: u32 = 30;
 pub const EE_SCREENS_SEFMX_LABEL_GETEXT: u32 = 31;
 pub const EE_SCREENS_SEFMX_TEXT_FG: u32 = 33;
 pub const EE_SCREENS_SEFMX_TEXT_TRANSPARENT: u32 = 34;
-/// p0's `SetBgOpacity(f0)`, `SetBgColor(GEColor(f0, f1, f2))`, `SetAlwaysDirty(true)`, `SetStringTableID(i0)`,
+/// p0's `SetBgOpacity(f0)`, `SetStringTableID(i0)`,
 /// `SetTriggerEvent(i0, p2)`, `SetDirty(true)`.
 pub const EE_SCREENS_SEFMX_BG_OPACITY: u32 = 35;
-pub const EE_SCREENS_SEFMX_BG_COLOR: u32 = 36;
-pub const EE_SCREENS_SEFMX_ALWAYS_DIRTY: u32 = 37;
 pub const EE_SCREENS_SEFMX_STRING_ID: u32 = 38;
 pub const EE_SCREENS_SEFMX_SET_TRIGGER: u32 = 39;
 pub const EE_SCREENS_SEFMX_SET_DIRTY: u32 = 40;
@@ -69,13 +67,7 @@ pub const EE_SCREENS_SEFMX_SET_DIRTY: u32 = 40;
 pub const EE_SCREENS_SEFMX_SCREEN_EVENT: u32 = 41;
 pub const EE_SCREENS_SEFMX_SEE_EVENT: u32 = 42;
 pub const EE_SCREENS_SEFMX_EVENT_RELEASE: u32 = 43;
-/// The editor's help label, its alignment and fit-to-text flag.
-pub const EE_SCREENS_SEFMX_NEW_HELP_LABEL: u32 = 45;
 pub const EE_SCREENS_SEFMX_LABEL_ALIGN: u32 = 46;
-pub const EE_SCREENS_SEFMX_LABEL_FIT: u32 = 47;
-/// The form's `SetUseToolTips(true)`, `SetHelpTextTimeDelay(i0)`.
-pub const EE_SCREENS_SEFMX_FORM_TOOL_TIPS: u32 = 48;
-pub const EE_SCREENS_SEFMX_FORM_HELP_DELAY: u32 = 49;
 /// Fetch the localized resource string for the following action.
 pub const EE_SCREENS_SEFMX_STRING: u32 = 56;
 /// `gSeplScreenFont = gU531930`, `= gU531938`; `new EESEUnit(form)`; the tab group (`ee_screens_segr_new(i0, form,
@@ -277,7 +269,6 @@ pub const EE_SCREENS_SEFMX_MUSIC_TEXT: u32 = 2005;
 
 /// `kTextAlignLeft`, `kTextAlignRight`; `kControlTriggerSelectionChanged`, `kControlTriggerButtonUp`,
 /// `kControlTriggerChecked`, `kControlTriggerUnchecked`; `EE_SCREENS_SE_NEW_PLAYER`; `kErrorOK`.
-const SEFMX_ALIGN_LEFT: i32 = 0;
 const SEFMX_TRIGGER_SELECTION: i32 = 0x3eb;
 
 const SEFMX_SE_NEW_PLAYER: i32 = crate::screens::scenario_editor::EE_SCREENS_SE_NEW_PLAYER as i32;
@@ -286,8 +277,6 @@ const SEFMX_ERROR_OK: i32 = 0;
 const SEFMX_TAB_UNITS: i32 = 3;
 /// The form's text yellow (`kSefmYellow`), white (`GEColor()`), black.
 const SEFMX_YELLOW: [f32; 3] = [0.996_078_43, 0.968_627_45, 0.125_490_2];
-const SEFMX_WHITE: [f32; 3] = [1.0, 1.0, 1.0];
-const SEFMX_BLACK: [f32; 3] = [0.0, 0.0, 0.0];
 /// The editor camera's offset turn (yaw, pitch: the C++'s 0.7853981852531433f, -0.6108652353286743f).
 const SEFMX_EDITOR_YAW: f32 = core::f32::consts::FRAC_PI_4;
 const SEFMX_EDITOR_PITCH: f32 = -0.610_865_24;
@@ -450,22 +439,6 @@ pub unsafe fn compose(x: &mut Sefmx, op: u32, p: [usize; 3], i: &mut [i32; 4], f
             let e = mk(x, EE_SCREENS_SEFMX_SCREEN_EVENT, [0; 3], [SEFMX_SE_NEW_PLAYER, 0, 0, 0], none);
             st(x, EE_SCREENS_SEFMX_SET_TRIGGER, [t, form, e], [SEFMX_TRIGGER_SELECTION, 0, 0, 0], none);
             *(p2 as *mut usize) = e;
-            put(out, 0, t);
-            0
-        },
-        EE_SCREENS_SEFM_OP_LABEL => unsafe {
-            let t = mk(x, EE_SCREENS_SEFMX_NEW_HELP_LABEL, [0, form, 0], [ii[1], 0, 0, 0], none);
-            st(x, EE_SCREENS_SEFMX_LABEL_ALIGN, [t, form, 0], [SEFMX_ALIGN_LEFT, 0, 0, 0], none);
-            st(x, EE_SCREENS_SEFMX_BG_OPACITY, [t, form, 0], [0; 4], [1.0, 0.0, 0.0, 0.0]);
-            st(x, EE_SCREENS_SEFMX_BG_COLOR, [t, form, 0], [0; 4], rgb(SEFMX_WHITE));
-            on(x, EE_SCREENS_SEFMX_FORM_TOOL_TIPS, 0, form);
-            st(x, EE_SCREENS_SEFMX_FORM_HELP_DELAY, [0, form, 0], [600, 0, 0, 0], none);
-            let g = mk(x, EE_SCREENS_SEFMX_LABEL_GETEXT, [t, form, 0], [0; 4], none);
-            color(x, g, SEFMX_BLACK);
-            st(x, EE_SCREENS_SEFMX_ADD_CONTROL, [t, form, 0], [0; 4], none);
-            on(x, EE_SCREENS_SEFMX_HIDE, t, form);
-            on(x, EE_SCREENS_SEFMX_ALWAYS_DIRTY, t, form);
-            on(x, EE_SCREENS_SEFMX_LABEL_FIT, t, form);
             put(out, 0, t);
             0
         },

@@ -135,8 +135,6 @@ pub(crate) fn answer(op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [f32; 4])
                 ee_render::ge::smallobj::ee_ge_text_set_transparent(ge_text(p[0]), true)
             }
             EE_SCREENS_SEFMX_BG_OPACITY => direct::control_set_bg(c, false, [f[0], 0.0, 0.0, 0.0]),
-            EE_SCREENS_SEFMX_BG_COLOR => direct::control_set_bg(c, true, [f[0], f[1], f[2], 0.0]),
-            EE_SCREENS_SEFMX_ALWAYS_DIRTY => fields(c, |r| r.mAlwaysDirty = true),
             EE_SCREENS_SEFMX_STRING_ID => fields(c, |r| r.mStringTableID = i[0] as u32),
             EE_SCREENS_SEFMX_SET_TRIGGER => {
                 direct::control_call(c, EeUiControlCall::SetTrigger, i[0] as u32 as isize, p[2] as isize);
@@ -144,9 +142,6 @@ pub(crate) fn answer(op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [f32; 4])
             EE_SCREENS_SEFMX_SET_DIRTY => set_dirty(c),
             EE_SCREENS_SEFMX_LABEL_ALIGN => {
                 direct::label_call(c, L::SetAlignment, i[0] as u32 as isize, 0);
-            }
-            EE_SCREENS_SEFMX_LABEL_FIT => {
-                direct::label_call(c, L::SetFitRectToText, 1, 0);
             }
             EE_SCREENS_SEFMX_FORM_OPEN => {
                 form_base(form, ee_ui::formobj::EeUiFormSlot::Open);
@@ -179,12 +174,6 @@ pub(crate) fn answer(op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [f32; 4])
             EE_SCREENS_SEFMX_SCREEN_EVENT => return Some(out(i, Ffi.screen_event_new(i[0] as u32))),
             EE_SCREENS_SEFMX_EVENT_RELEASE => Ffi.event_dereference(p[0]),
             // ---- the form
-            EE_SCREENS_SEFMX_FORM_TOOL_TIPS => {
-                direct::form_call(form, EeUiFormCall::SetUseToolTips, 1, 0);
-            }
-            EE_SCREENS_SEFMX_FORM_HELP_DELAY => {
-                direct::form_call(form, EeUiFormCall::SetHelpTextTimeDelay, i[0] as u32 as isize, 0);
-            }
             // `SetMouseWheelMoveEvent`, `SetMouseMiddleButtonPressedEvent`, `...UnpressedEvent`: the form's events 12, 5, 6
             EE_SCREENS_SEFMX_FORM_WHEEL_EVENT => {
                 direct::form_call(form, EeUiFormCall::SetEvent, 12, p[0] as isize);
