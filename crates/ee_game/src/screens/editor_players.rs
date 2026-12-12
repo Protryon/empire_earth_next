@@ -165,9 +165,6 @@ pub const EE_SCREENS_SEPL_OP_RECT: u32 = 3;
 /// The control p0's display mode set to i0 / -> its display mode.
 pub const EE_SCREENS_SEPL_OP_SET_DISPLAY: u32 = 4;
 pub const EE_SCREENS_SEPL_OP_DISPLAY: u32 = 5;
-/// The check box p0 checked (i0) / -> whether it is.
-pub const EE_SCREENS_SEPL_OP_SET_CHECKED: u32 = 6;
-pub const EE_SCREENS_SEPL_OP_CHECKED: u32 = 7;
 /// The combo box p0 emptied / given a line (text i0, string i1, number i2 as `EE_SCREENS_SEPL_TEXT_*`).
 pub const EE_SCREENS_SEPL_OP_COMBO_CLEAR: u32 = 8;
 pub const EE_SCREENS_SEPL_OP_COMBO_APPEND: u32 = 9;
@@ -825,14 +822,6 @@ pub(crate) fn display<H: SeplHost + ?Sized>(h: &mut H, control: usize, shown: bo
 
 pub(crate) fn is_shown<H: SeplHost + ?Sized>(h: &mut H, control: usize) -> bool {
     call(h, EE_SCREENS_SEPL_OP_DISPLAY, [control, 0, 0], [0; 4]) == EE_SCREENS_SEPL_SHOWN
-}
-
-pub(crate) fn checked<H: SeplHost + ?Sized>(h: &mut H, control: usize) -> bool {
-    call(h, EE_SCREENS_SEPL_OP_CHECKED, [control, 0, 0], [0; 4]) != 0
-}
-
-pub(crate) fn set_checked<H: SeplHost + ?Sized>(h: &mut H, control: usize, on: bool) {
-    call(h, EE_SCREENS_SEPL_OP_SET_CHECKED, [control, 0, 0], [on as i32, 0, 0, 0]);
 }
 
 /// A combo box's selection (`GetCurrentSelection`), u32::MAX for none.
@@ -1760,7 +1749,6 @@ mod tests {
     struct Rec {
         made: Vec<EeScreensSeplCtl>,
         mode: HashMap<usize, i32>,
-        on: HashMap<usize, bool>,
         sel: HashMap<usize, u32>,
         value: HashMap<usize, i32>,
         log: Vec<(u32, [usize; 3], [i32; 4])>,
@@ -1806,11 +1794,6 @@ mod tests {
                     0
                 }
                 EE_SCREENS_SEPL_OP_DISPLAY => *self.mode.get(&p[0]).unwrap_or(&1),
-                EE_SCREENS_SEPL_OP_SET_CHECKED => {
-                    self.on.insert(p[0], i[0] != 0);
-                    0
-                }
-                EE_SCREENS_SEPL_OP_CHECKED => *self.on.get(&p[0]).unwrap_or(&false) as i32,
                 EE_SCREENS_SEPL_OP_SET_SELECTION => {
                     self.sel.insert(p[0], i[0] as u32);
                     0
