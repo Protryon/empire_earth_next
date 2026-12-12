@@ -21,6 +21,7 @@ pub(crate) mod controls_table;
 pub mod ctlslots;
 pub mod cutoff;
 pub mod direct;
+#[cfg(test)]
 pub(crate) mod draw;
 mod geometry;
 #[cfg(test)]
@@ -153,8 +154,6 @@ pub use ee_base::plat_ui::wrap;
 // imports the C++ controls' and form's mouse calls (UIControl.cpp, UIForm.cpp), absent from a test binary
 #[cfg(not(test))]
 pub mod mouse_ffi;
-// imports the C++ scrolling label's members, timers and lines (UITLScrolling.cpp), absent from a test binary
-// imports the C++ text measuring (UITextLabel.cpp)
 
 pub use layout::{Edge, Layout};
 pub use rect::{float_to_long, UiPoint, UiRect};

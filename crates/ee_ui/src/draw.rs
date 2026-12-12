@@ -8,14 +8,12 @@
 //! The original clipping algorithm is retained only for control and form replays.
 //! Iced paints the live controls and clips their text in the widget tree.
 
-#[cfg(test)]
 use crate::form_state::intersects;
 use crate::rect::{UiPoint, UiRect};
 
 /// One line of `UIControl::DrawBorder`: from `start` to `end` in the light colour (`UIControl::sLightBorder`) or the
 /// dark one (`sDarkBorder`).
 #[derive(Clone, Copy, Debug, PartialEq)]
-#[cfg(test)]
 pub struct BorderLine {
     pub start: UiPoint,
     pub end: UiPoint,
@@ -25,7 +23,6 @@ pub struct BorderLine {
 /// `DrawBorder`'s line `i` (0 .. thickness) of side `side`: 0 the top rows, 1 the bottom rows, 2 the left columns,
 /// 3 the right columns, drawn in that order. The top and left take the top-left colour (dark for border type 0,
 /// light for any other type), the bottom and right the other.
-#[cfg(test)]
 pub(crate) fn border_line(r: &UiRect, side: u32, i: u32, border_type: u32) -> BorderLine {
     let fi = i as f32;
     let top_left_light = border_type != 0;
@@ -49,14 +46,12 @@ pub(crate) fn border_line(r: &UiRect, side: u32, i: u32, border_type: u32) -> Bo
 }
 
 /// The text draws of `UIForm::DrawClippedText`: `Draw(text, rectangle, drawing surface)` -> its result.
-#[cfg(test)]
 pub trait TextDraw {
     fn draw(&mut self, r: UiRect) -> i32;
 }
 
 /// What the form clips a text draw against, as `DrawClippedText` tests it in order.
 #[derive(Clone, Debug, PartialEq)]
-#[cfg(test)]
 pub enum Clipping {
     /// The form's clip rectangles (at least one).
     Rectangles(Vec<UiRect>),
@@ -68,7 +63,6 @@ pub enum Clipping {
 }
 
 /// `RemoveIntersectingRectangle(other, out)` appending to `out` (`existing` = its size before the call).
-#[cfg(test)]
 fn remove_intersecting(r: &UiRect, other: &UiRect, out: &mut Vec<UiRect>) {
     let g = |x: &UiRect| ee_base::math::types::GeRectangle::new(x.left, x.top, x.right, x.bottom);
     let existing = out.len();
@@ -76,7 +70,6 @@ fn remove_intersecting(r: &UiRect, other: &UiRect, out: &mut Vec<UiRect>) {
 }
 
 /// The pieces of `r` drawn while `around` covers part of it, stopping at the first draw that fails.
-#[cfg(test)]
 fn draw_pieces(h: &mut impl TextDraw, pieces: &[UiRect]) -> i32 {
     let mut result = 0;
     for p in pieces {
@@ -91,7 +84,6 @@ fn draw_pieces(h: &mut impl TextDraw, pieces: &[UiRect]) -> i32 {
 /// `UIForm::DrawClippedText(r, text, control)`: the text drawn into `r` whole, or into the pieces of `r` outside
 /// the rectangles that cover it (none when they cover it all). The whole draw's result is returned as it is; a
 /// pieced draw stops at its first failing piece.
-#[cfg(test)]
 pub(crate) fn draw_clipped_text(h: &mut impl TextDraw, r: UiRect, clipping: &Clipping) -> i32 {
     let mut pieces = Vec::new();
     match clipping {
@@ -184,7 +176,6 @@ pub(crate) fn label_line_range(scroll_value: Option<i32>, shown: u32, lines: u32
 /// rectangle `ctr` and moves left by half the scroll bar's copied width when the label has one; the right
 /// alignment ends at the control's right edge.
 #[allow(clippy::too_many_arguments)]
-#[cfg(test)]
 pub(crate) fn label_line(
     alignment: u32,
     fit: bool,
@@ -225,7 +216,6 @@ pub(crate) fn label_line(
 
 /// `UIListBox::CopyData`: the lines copied (`first .. end`) and drawn (`mDrawLineCount`): the scroll bar's window of
 /// `shown` lines from its value, or every line.
-#[cfg(test)]
 pub(crate) fn list_line_range(scroll_value: Option<i32>, shown: u32, lines: u32) -> (u32, u32, u32) {
     match scroll_value {
         Some(v) => {
@@ -238,7 +228,6 @@ pub(crate) fn list_line_range(scroll_value: Option<i32>, shown: u32, lines: u32)
 
 /// `UIListBox::CopyData`: the selected line's rectangle when it is among the copied lines `first .. end`, across the
 /// text rectangle `tr`, `line_height` high less one.
-#[cfg(test)]
 pub fn list_selection(
     lines: u32,
     has_selection: bool,
@@ -258,7 +247,6 @@ pub fn list_selection(
 
 /// `UIListBox::DrawPolygons`: the focus rectangle around the selection, four lines in the C++'s order (top, left,
 /// bottom, right; each keeps the previous line's other end).
-#[cfg(test)]
 pub(crate) fn list_focus_lines(r: &UiRect) -> [(UiPoint, UiPoint); 4] {
     let p = |x: f32, y: f32| UiPoint { x, y };
     let (tl, tr, bl, br) = (p(r.left, r.top), p(r.right, r.top), p(r.left, r.bottom), p(r.right, r.bottom));
@@ -267,7 +255,6 @@ pub(crate) fn list_focus_lines(r: &UiRect) -> [(UiPoint, UiPoint); 4] {
 
 /// `UILBString::DrawTextA`: row `i`'s rectangle (one pixel wider than the copied text rectangle `ctr`; the row's
 /// pixel offset an unsigned 32-bit product, as the C++'s).
-#[cfg(test)]
 pub(crate) fn string_list_row(ctr: &UiRect, i: u32, line_height: u32) -> UiRect {
     let top = i.wrapping_mul(line_height) as f32 + ctr.top;
     UiRect { left: ctr.left, right: ctr.right + 1.0, top, bottom: line_height as f32 + top }
@@ -276,7 +263,6 @@ pub(crate) fn string_list_row(ctr: &UiRect, i: u32, line_height: u32) -> UiRect 
 /// The scaled bitmap of `UICheckBox::DrawPolygons` (`border` = the border thickness: the box's inner height) and
 /// `UIRadioButton::DrawPolygons` (`border` = `None`: its whole height): `scale * (height * 0.05)`, a box of 20
 /// pixels being the bitmap's own size.
-#[cfg(test)]
 pub(crate) fn box_bitmap_scale(x_scale: f32, y_scale: f32, height: f32, border: Option<u32>) -> (f32, f32) {
     match border {
         Some(b) => {
@@ -287,5 +273,4 @@ pub(crate) fn box_bitmap_scale(x_scale: f32, y_scale: f32, height: f32, border: 
     }
 }
 
-#[cfg(test)]
 mod tests;

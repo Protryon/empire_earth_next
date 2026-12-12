@@ -186,7 +186,6 @@ tables! {
     label {
         StringNew => x crate::lle_cpp::gecalls::label_string_new,
         StringDelete => x crate::lle_cpp::gecalls::label_string_delete,
-        StringAssign => x crate::lle_cpp::gecalls::label_string_assign,
         TextSetBytes => x own::text_set_bytes,
         TextFontHeight => x own::text_font_height,
         SetBgRectangle => x chains::set_bg_rectangle,

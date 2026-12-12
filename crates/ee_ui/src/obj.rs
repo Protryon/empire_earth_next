@@ -321,6 +321,7 @@ pub enum EeUiOp {
     /// `delete` string `a`.
     StringDelete = 151,
     /// `*string a = *string b`.
+    #[cfg(test)]
     StringAssign = 152,
     /// Text `a`'s `SetText(UWideString((const char*)b))` (the goldens trace the bytes' hash).
     TextSetBytes = 153,

@@ -328,11 +328,6 @@ ops! {
     label_string_new => |o, a, b, c, d, f| ee_render::ge::cppobj::owned::wstr_new_text(a as *const core::ffi::c_char) as isize;
     /// `delete (UWideString*)a`.
     label_string_delete => |o, a, b, c, d, f| { ee_render::ge::cppobj::owned::wstr_delete(a as usize); 0 };
-    /// `*(UWideString*)a = *(const UWideString*)b`.
-    label_string_assign => |o, a, b, c, d, f| {
-        ee_base::ustring::ee_uwstring_assign(ee_render::ge::cppobj::wstr(a as usize), ee_render::ge::cppobj::wstr(b as usize));
-        0
-    };
 }
 
 // ---- Batch A: remaining toolkit C++ shims moved to Rust (User Interface.cpp) ----

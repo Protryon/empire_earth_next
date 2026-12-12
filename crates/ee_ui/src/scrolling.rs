@@ -39,10 +39,13 @@ pub enum PollCall {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ScrollField {
     StartingLine = 0,
+    #[cfg(test)]
     DrawStartingLine = 1,
     EndOffset = 2,
+    #[cfg(test)]
     DrawLineCount = 3,
     PixelStartingOffset = 4,
+    #[cfg(test)]
     DrawPixelOffset = 5,
     Scrolling = 6,
 }
@@ -65,8 +68,11 @@ pub trait ScrollHost {
     /// `CopyData`'s C++ steps (the C++ copies the label's text into the draw text first): the draw lines resized
     /// to `n` when they differ; `mDrawRectangle = GetTextRectangle()`; `mDrawLines[i] = GetText(line)`;
     /// `UIControl::CopyData()`.
+    #[cfg(test)]
     fn resize_draw_lines(&mut self, n: usize);
+    #[cfg(test)]
     fn copy_draw_rect(&mut self);
+    #[cfg(test)]
     fn copy_line(&mut self, i: usize, line: usize);
     fn control_copy_data(&mut self) -> i32;
     /// `FireTriggerEvent(kControlTriggerScrollingFinished)`, `SetDirty(true)`.
@@ -90,11 +96,15 @@ pub fn copy_data(h: &mut impl ScrollHost) -> i32 {
     use ScrollPoll as P;
     let height = h.font_height();
     let line_height = height as f32;
-    let r = h.rect();
-    let border = h.border();
-    let lines = um_floor((r.height() - (2 * border) as f32) / line_height).wrapping_add(2);
-    h.resize_draw_lines(lines as u32 as usize);
-    h.copy_draw_rect();
+    #[cfg(test)]
+    {
+        let r = h.rect();
+        let border = h.border();
+        let lines = um_floor((r.height() - (2 * border) as f32) / line_height).wrapping_add(2);
+        h.resize_draw_lines(lines as u32 as usize);
+        h.copy_draw_rect();
+    }
+
     let mut offset = h.get(F::PixelStartingOffset) as i32;
     if running(h, P::Scroll) {
         offset = offset.wrapping_sub(h.poll(P::Scroll, PollCall::Poll, 0) as i32);
@@ -114,7 +124,9 @@ pub fn copy_data(h: &mut impl ScrollHost) -> i32 {
     let starting = h.get(F::StartingLine);
     if (starting as usize) < h.line_count() {
         let offset = h.get(F::PixelStartingOffset);
+        #[cfg(test)]
         h.set(F::DrawPixelOffset, offset);
+        #[cfg(test)]
         h.set(F::DrawStartingLine, starting);
         let mut i: u32 = 0;
         let r = h.rect();
@@ -124,10 +136,12 @@ pub fn copy_data(h: &mut impl ScrollHost) -> i32 {
             if starting.wrapping_add(i) as usize >= h.line_count() {
                 break;
             }
+            #[cfg(test)]
             h.copy_line(i as usize, starting.wrapping_add(i) as usize);
             i += 1;
             y = y.wrapping_add(height);
         }
+        #[cfg(test)]
         h.set(F::DrawLineCount, i);
         if running(h, P::Scroll) && starting.wrapping_add(i) as usize >= h.line_count() {
             let r = h.rect();

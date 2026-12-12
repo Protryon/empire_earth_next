@@ -1,28 +1,12 @@
-//! `UITextLabel` and `UITLScrolling` as one whole Rust object (R6 ui round 13): the label's state (its lines, the
-//! display copies, the rectangles, the scroll bar's colours, the flags) and every method of `UITextLabel.cpp` and
-//! the header's; a scrolling label's own state ([`Scroll`]) and methods (`UITLScrolling.cpp`) when its constructor's
-//! init call made it one.
-//!
-//! The C++ classes stay the types the forms, combo boxes, check boxes and game screens hold: their methods are
-//! one-line forwarders to [`ee_ui_label_call`], the constructor makes this object and the destructor frees it.
-//! Every call out is an [`EeUiOp`] through the host: `UIControl`'s members, the label's own virtuals (so a subclass's
-//! override runs: `CheckScrollBar`, `RecomputeDisplayRange`, `SetLocation`, `SetRectangle`), the scroll bar (a part
-//! held by address), the two or three `GEText`s, the polls.
-//!
-//! **The lines.** Each line is a C++ `UWideString` the host made (`StringNew` from the line's bytes) and this object
-//! holds by address beside a copy of its bytes: `GetText(i)` still answers a `const UWideString&`, and the re-wrap
-//! of `RecomputeDisplayRange` reads the copies instead of the strings. The display copies (`mDisplayLines`) and a
-//! scrolling label's draw lines are strings held by address too (assigned with `StringAssign`).
-//!
-//! The geometry (`label_fit.rs`), the wrapping (`wrap.rs`), the draw places (`draw.rs`) and the scroll
-//! (`scrolling.rs`) are the earlier rounds' algorithms with their goldens; this object is their host.
+//! Text labels own the strings used by callers and the bytes needed for wrapping.
+//! Layout updates, scroll bars and timed scrolling still run during control updates.
+//! The legacy drawing replay alone needs a second set of strings and text objects.
 
 use core::ffi::{c_char, c_void, CStr};
 use std::sync::OnceLock;
 
 #[cfg(test)]
-use crate::draw::label_line;
-use crate::draw::{label_line_range, label_one_line_location};
+use crate::draw::{label_line, label_line_range, label_one_line_location};
 use crate::label_fit::{self, LabelHost, SCROLL_BAR_WIDTH};
 use crate::obj::SyncCell;
 use crate::obj::{read_buf, EeUiHostFn, EeUiOp as Op, Host};
@@ -91,6 +75,7 @@ pub enum EeUiLabelCall {
     /// `GetTextRectangle()`: the address of the rectangle (a `GERectangle`).
     TextRectangle = 27,
     /// `GetCopiedTextRectangle()`: its address.
+    #[cfg(test)]
     CopiedTextRectangle = 28,
     /// `GetScrollBarRectangle()`: its address.
     ScrollBarRectangle = 29,
@@ -140,18 +125,24 @@ struct Line {
 /// A scrolling label's own state (`UITLScrolling`'s members).
 pub struct Scroll {
     /// `mDrawLines`: the visible lines as of the last `CopyData` (strings by address).
+    #[cfg(test)]
     draw_lines: SyncCell<Vec<isize>>,
     /// `mDrawRectangle`.
+    #[cfg(test)]
     draw_rect: SyncCell<UiRect>,
     /// `mDrawText`.
+    #[cfg(test)]
     draw_text: SyncCell<isize>,
     /// `mScrollPoll`, `mStartPoll`, `mEndPoll`.
     polls: [isize; 3],
     starting_line: SyncCell<u32>,
+    #[cfg(test)]
     draw_starting_line: SyncCell<u32>,
     end_offset: SyncCell<u32>,
+    #[cfg(test)]
     draw_line_count: SyncCell<u32>,
     pixel_starting_offset: SyncCell<i32>,
+    #[cfg(test)]
     draw_pixel_offset: SyncCell<u32>,
     scrolling: SyncCell<bool>,
 }
@@ -162,22 +153,27 @@ pub struct EeUiLabel {
     /// `mLines`.
     lines: SyncCell<Vec<Line>>,
     /// `mDisplayLines` (`new UWideString[n]`): the lines `CopyData` hands to `DrawTextA`.
+    #[cfg(test)]
     display: SyncCell<Vec<isize>>,
     original: SyncCell<UiRect>,
     scroll_bar_rect: SyncCell<UiRect>,
     text_rect: SyncCell<UiRect>,
+    #[cfg(test)]
     copied_text_rect: SyncCell<UiRect>,
     bg_color: SyncCell<[f32; 3]>,
     bg_opacity: SyncCell<f32>,
+    #[cfg(test)]
     copied_text: SyncCell<isize>,
     text: SyncCell<isize>,
     scroll_bar: SyncCell<isize>,
     displayed: SyncCell<u32>,
+    #[cfg(test)]
     last_display_line: SyncCell<i32>,
     label_type: u32,
     alignment: SyncCell<u32>,
     fit: SyncCell<bool>,
     removed: SyncCell<bool>,
+    #[cfg(test)]
     draw_scroll_bar: SyncCell<bool>,
     recompute_pending: SyncCell<bool>,
     /// A scrolling label's part (set by [`EeUiLabelCall::ScrollInit`]).
@@ -208,44 +204,50 @@ fn rows(height: f32, border: u32, font_height: i32) -> u32 {
 
 impl EeUiLabel {
     /// The constructor's part after `UIControl`'s (`ctor` the rectangle given, `border` its thickness): the
-    /// rectangles, the two texts, the visible rows and the display copies. The text is set by the first inward call
+    /// rectangles, the measurement text and the visible rows. The text is set by the first inward call
     /// ([`EeUiLabelCall::Init`]) once the C++ object holds this one.
     pub fn new(host: Host, ctor: UiRect, font: isize, label_type: u32, border: u32) -> Self {
         let r = host.rect();
         let b = border as f32;
         let mut text_rect = UiRect::new(r.left + b + 1.0, r.top + b + 1.0, r.right - b - 1.0, r.bottom - b - 1.0);
         let text = host.op(Op::TextCreate, font, 0, 0, 0);
+        #[cfg(test)]
         let copied = host.op(Op::TextCreate, font, 0, 0, 0);
         let border_now = host.op(Op::BorderThickness, 0, 0, 0, 0) as u32;
         let displayed = rows(ctor.height(), border_now, host.op(Op::TextFontHeight, text, 0, 0, 0) as i32);
         let mut scroll_bar_rect = UiRect::default();
-        let n = if label_type == 1 {
+        if label_type == 1 {
             text_rect.right = r.right - SCROLL_BAR_WIDTH - 1.0;
             scroll_bar_rect = UiRect::new(r.right - SCROLL_BAR_WIDTH + 1.0, r.top, r.right, r.bottom);
-            displayed
-        } else {
-            1
-        };
-        let display = (0..n).map(|_| host.op(Op::StringNew, c"".as_ptr() as isize, 0, 0, 0)).collect();
+        }
+        #[cfg(test)]
+        let display = (0..if label_type == 1 { displayed } else { 1 })
+            .map(|_| host.op(Op::StringNew, c"".as_ptr() as isize, 0, 0, 0))
+            .collect();
         EeUiLabel {
             host,
             lines: SyncCell::new(Vec::new()),
+            #[cfg(test)]
             display: SyncCell::new(display),
             original: SyncCell::new(r),
             scroll_bar_rect: SyncCell::new(scroll_bar_rect),
             text_rect: SyncCell::new(text_rect),
+            #[cfg(test)]
             copied_text_rect: SyncCell::new(UiRect::default()),
             bg_color: SyncCell::new([0.0; 3]),
             bg_opacity: SyncCell::new(0.0),
+            #[cfg(test)]
             copied_text: SyncCell::new(copied),
             text: SyncCell::new(text),
             scroll_bar: SyncCell::new(0),
             displayed: SyncCell::new(displayed),
+            #[cfg(test)]
             last_display_line: SyncCell::new(0),
             label_type,
             alignment: SyncCell::new(0),
             fit: SyncCell::new(false),
             removed: SyncCell::new(false),
+            #[cfg(test)]
             draw_scroll_bar: SyncCell::new(false),
             recompute_pending: SyncCell::new(false),
             scroll: OnceLock::new(),
@@ -303,12 +305,15 @@ impl EeUiLabel {
             for p in s.polls {
                 self.op(Op::PollDelete, p, 0);
             }
-            if s.draw_text.get() != 0 {
-                self.op(Op::TextDelete, s.draw_text.get(), 0);
-            }
-            let lines = core::mem::take(&mut *s.draw_lines.borrow_mut());
-            for l in lines {
-                self.op(Op::StringDelete, l, 0);
+            #[cfg(test)]
+            {
+                if s.draw_text.get() != 0 {
+                    self.op(Op::TextDelete, s.draw_text.get(), 0);
+                }
+                let lines = core::mem::take(&mut *s.draw_lines.borrow_mut());
+                for l in lines {
+                    self.op(Op::StringDelete, l, 0);
+                }
             }
         }
         let lines = core::mem::take(&mut *self.lines.borrow_mut());
@@ -319,10 +324,13 @@ impl EeUiLabel {
             self.op(Op::DeletePart, self.scroll_bar.get(), 0);
         }
         self.op(Op::TextDelete, self.text.get(), 0);
-        self.op(Op::TextDelete, self.copied_text.get(), 0);
-        let display = core::mem::take(&mut *self.display.borrow_mut());
-        for s in display {
-            self.op(Op::StringDelete, s, 0);
+        #[cfg(test)]
+        {
+            self.op(Op::TextDelete, self.copied_text.get(), 0);
+            let display = core::mem::take(&mut *self.display.borrow_mut());
+            for s in display {
+                self.op(Op::StringDelete, s, 0);
+            }
         }
     }
 
@@ -391,6 +399,7 @@ impl EeUiLabel {
         if self.text.get() == 0 {
             return;
         }
+        #[cfg(test)]
         self.op(Op::TextSetFont, self.copied_text.get(), font);
         self.op(Op::TextSetFont, self.text.get(), font);
         label_fit::compute_rect(&mut Fit(self));
@@ -405,24 +414,29 @@ impl EeUiLabel {
 
     fn copy_data(&self) -> isize {
         if let Some(s) = self.scroll.get() {
+            #[cfg(test)]
             self.op(Op::TextCopy, s.draw_text.get(), self.text.get());
             return scrolling::copy_data(&mut Scrolling(self, s)) as isize;
         }
-        let copied = self.copied_text.get();
-        self.op(Op::TextCopy, copied, self.text.get());
-        self.copied_text_rect.set(self.text_rect.get());
-        if self.label_type == 0 {
-            match self.line(0) {
-                Some(s) => self.op(Op::TextSetText, copied, s),
-                None => {
-                    self.text_set_bytes(copied, b"");
-                    0
-                }
-            };
-            let (w, h) = self.extent(copied);
-            let at = label_one_line_location(self.alignment.get(), self.fit.get(), &self.text_rect.get(), w, h);
-            self.host.op_point(Op::TextSetLocation, copied, at);
-        } else {
+        #[cfg(test)]
+        {
+            let copied = self.copied_text.get();
+            self.op(Op::TextCopy, copied, self.text.get());
+            self.copied_text_rect.set(self.text_rect.get());
+            if self.label_type == 0 {
+                match self.line(0) {
+                    Some(s) => self.op(Op::TextSetText, copied, s),
+                    None => {
+                        self.text_set_bytes(copied, b"");
+                        0
+                    }
+                };
+                let (w, h) = self.extent(copied);
+                let at = label_one_line_location(self.alignment.get(), self.fit.get(), &self.text_rect.get(), w, h);
+                self.host.op_point(Op::TextSetLocation, copied, at);
+            }
+        }
+        if self.label_type != 0 {
             if self.removed.get() {
                 self.op(Op::DeletePart, self.scroll_bar.get(), 0);
                 self.removed.set(false);
@@ -432,23 +446,31 @@ impl EeUiLabel {
                 self.op(Op::VirtRecompute, 0, 0);
             }
             let bar = self.scroll_bar.get();
-            let value = (bar != 0).then(|| self.bar_value());
-            let lines = self.lines.borrow().len() as u32;
-            let range = label_line_range(value, self.displayed.get(), lines);
-            self.last_display_line.set(range.last);
-            self.draw_scroll_bar.set(bar != 0);
+            #[cfg(test)]
+            let range = {
+                let value = (bar != 0).then(|| self.bar_value());
+                let lines = self.lines.borrow().len() as u32;
+                let range = label_line_range(value, self.displayed.get(), lines);
+                self.last_display_line.set(range.last);
+                self.draw_scroll_bar.set(bar != 0);
+                range
+            };
+
             if bar != 0 {
                 self.op(Op::PartCopyData, bar, 0);
             }
-            let mut i = range.first;
-            let mut j = 0usize;
-            while i < range.end {
-                let (Some(dst), Some(src)) = (self.display.borrow().get(j).copied(), self.line(i as usize)) else {
-                    break;
-                };
-                self.op(Op::StringAssign, dst, src);
-                i += 1;
-                j += 1;
+            #[cfg(test)]
+            {
+                let mut i = range.first;
+                let mut j = 0usize;
+                while i < range.end {
+                    let (Some(dst), Some(src)) = (self.display.borrow().get(j).copied(), self.line(i as usize)) else {
+                        break;
+                    };
+                    self.op(Op::StringAssign, dst, src);
+                    i += 1;
+                    j += 1;
+                }
             }
         }
         self.op(Op::BaseCopyData, 0, 0)
@@ -555,12 +577,16 @@ impl EeUiLabel {
         let border = self.op(Op::BorderThickness, 0, 0) as u32;
         let displayed = rows(r.height(), border, self.font_height(self.text.get()));
         self.displayed.set(displayed);
-        let old = core::mem::take(&mut *self.display.borrow_mut());
-        for s in old {
-            self.op(Op::StringDelete, s, 0);
+        #[cfg(test)]
+        {
+            let old = core::mem::take(&mut *self.display.borrow_mut());
+            for s in old {
+                self.op(Op::StringDelete, s, 0);
+            }
+            let display: Vec<isize> = (0..displayed).map(|_| self.string_new(b"")).collect();
+            *self.display.borrow_mut() = display;
         }
-        let display: Vec<isize> = (0..displayed).map(|_| self.string_new(b"")).collect();
-        *self.display.borrow_mut() = display;
+
         let mut text = Vec::new();
         for l in self.lines.borrow().iter() {
             text.extend_from_slice(&l.bytes);
@@ -572,8 +598,11 @@ impl EeUiLabel {
         let at = self.host.rect().top_left();
         self.host.op_point(Op::VirtSetLocation, 0, at);
         self.virt_check_scroll_bar();
-        self.op(Op::TextCopy, self.copied_text.get(), self.text.get());
-        self.copied_text_rect.set(self.text_rect.get());
+        #[cfg(test)]
+        {
+            self.op(Op::TextCopy, self.copied_text.get(), self.text.get());
+            self.copied_text_rect.set(self.text_rect.get());
+        }
     }
 
     fn set_location(&self, at: UiPoint) {
@@ -600,21 +629,28 @@ impl EeUiLabel {
 
     // ---- UITLScrolling.cpp
 
-    fn scroll_init(&self, font: isize) {
+    fn scroll_init(&self, _font: isize) {
         let polls = [0; 3].map(|_| self.op(Op::PollCreate, 1000, 0));
-        let draw_text = self.op(Op::TextCreate, font, 0);
+        #[cfg(test)]
+        let draw_text = self.op(Op::TextCreate, _font, 0);
         let r = self.host.rect();
         let b = self.op(Op::BorderThickness, 0, 0) as u32 as f32;
         let s = Scroll {
+            #[cfg(test)]
             draw_lines: SyncCell::new(Vec::new()),
+            #[cfg(test)]
             draw_rect: SyncCell::new(UiRect::default()),
+            #[cfg(test)]
             draw_text: SyncCell::new(draw_text),
             polls,
             starting_line: SyncCell::new(0),
+            #[cfg(test)]
             draw_starting_line: SyncCell::new(0),
             end_offset: SyncCell::new(0),
+            #[cfg(test)]
             draw_line_count: SyncCell::new(0),
             pixel_starting_offset: SyncCell::new(um_floor(r.top + b + 1.0)),
+            #[cfg(test)]
             draw_pixel_offset: SyncCell::new(0),
             scrolling: SyncCell::new(false),
         };
@@ -688,6 +724,7 @@ impl EeUiLabel {
             C::ScrollBarExists => return (self.scroll_bar.get() != 0) as isize,
             C::Line => return self.line(a as u32 as usize).unwrap_or(0),
             C::TextRectangle => return self.text_rect.as_ptr() as isize,
+            #[cfg(test)]
             C::CopiedTextRectangle => return self.copied_text_rect.as_ptr() as isize,
             C::ScrollBarRectangle => return self.scroll_bar_rect.as_ptr() as isize,
             C::SetAlignment => self.alignment.set(a as u32),
@@ -866,10 +903,13 @@ impl ScrollHost for Scrolling<'_> {
         let s = self.1;
         match f {
             ScrollField::StartingLine => s.starting_line.get(),
+            #[cfg(test)]
             ScrollField::DrawStartingLine => s.draw_starting_line.get(),
             ScrollField::EndOffset => s.end_offset.get(),
+            #[cfg(test)]
             ScrollField::DrawLineCount => s.draw_line_count.get(),
             ScrollField::PixelStartingOffset => s.pixel_starting_offset.get() as u32,
+            #[cfg(test)]
             ScrollField::DrawPixelOffset => s.draw_pixel_offset.get(),
             ScrollField::Scrolling => s.scrolling.get() as u32,
         }
@@ -878,10 +918,13 @@ impl ScrollHost for Scrolling<'_> {
         let s = self.1;
         match f {
             ScrollField::StartingLine => s.starting_line.set(v),
+            #[cfg(test)]
             ScrollField::DrawStartingLine => s.draw_starting_line.set(v),
             ScrollField::EndOffset => s.end_offset.set(v),
+            #[cfg(test)]
             ScrollField::DrawLineCount => s.draw_line_count.set(v),
             ScrollField::PixelStartingOffset => s.pixel_starting_offset.set(v as i32),
+            #[cfg(test)]
             ScrollField::DrawPixelOffset => s.draw_pixel_offset.set(v),
             ScrollField::Scrolling => s.scrolling.set(v != 0),
         }
@@ -909,6 +952,7 @@ impl ScrollHost for Scrolling<'_> {
     fn displayed(&self) -> u32 {
         self.0.displayed.get()
     }
+    #[cfg(test)]
     fn resize_draw_lines(&mut self, n: usize) {
         let len = self.1.draw_lines.borrow().len();
         if len < n {
@@ -923,9 +967,11 @@ impl ScrollHost for Scrolling<'_> {
             }
         }
     }
+    #[cfg(test)]
     fn copy_draw_rect(&mut self) {
         self.1.draw_rect.set(self.0.text_rect.get());
     }
+    #[cfg(test)]
     fn copy_line(&mut self, i: usize, line: usize) {
         let dst = self.1.draw_lines.borrow().get(i).copied();
         if let (Some(dst), Some(src)) = (dst, self.0.line(line)) {
