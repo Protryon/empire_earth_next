@@ -1374,7 +1374,7 @@ const DIALOG_CANCEL: i32 = 100_002;
 type ResumeInput = Box<dyn FnOnce(DialogAnswer) + Send>;
 
 enum DialogOwner {
-    Toolkit(std::sync::Arc<()>),
+    Connect(connect::Wait),
     Input { wait: Option<ee_won_net::rc::WonObj>, then: ResumeInput },
     Adapter { rows: Vec<AdapterRow>, selected: Option<usize> },
     Files(files::SavedGames),
@@ -1383,44 +1383,10 @@ enum DialogOwner {
 struct DialogEntry {
     dialog: LobbyDialog,
     owner: DialogOwner,
-    lobby_dialog: Option<crate::lobbydlg::LobbyDlgRef>,
 }
 
 thread_local! {
     static DIALOG_STACK: std::cell::RefCell<Vec<DialogEntry>> = const { std::cell::RefCell::new(Vec::new()) };
-}
-
-/// A toolkit dialog may finish while another prompt covers it. Remove only its own entry.
-pub(crate) struct DialogGuard(std::sync::Arc<()>);
-
-impl Drop for DialogGuard {
-    fn drop(&mut self) {
-        DIALOG_STACK.with(|s| {
-            s.borrow_mut().retain(
-                |entry| !matches!(&entry.owner, DialogOwner::Toolkit(token) if std::sync::Arc::ptr_eq(token, &self.0)),
-            );
-        });
-    }
-}
-
-fn push_toolkit(dialog: LobbyDialog, lobby_dialog: Option<crate::lobbydlg::LobbyDlgRef>) -> DialogGuard {
-    let token = std::sync::Arc::new(());
-    let entry = DialogEntry { dialog, owner: DialogOwner::Toolkit(token.clone()), lobby_dialog };
-    DIALOG_STACK.with(|s| s.borrow_mut().push(entry));
-    DialogGuard(token)
-}
-
-#[cfg(test)]
-fn push_dialog(kind: LobbyDialogKind, title_ptr: isize, details_ptr: isize) -> DialogGuard {
-    let dialog = LobbyDialog { kind, title: text(title_ptr), details: text(details_ptr) };
-    push_toolkit(dialog, None)
-}
-
-/// Pushes the active modal dialog `kind` for the duration of the lobby's run of its dialog `lobby_dialog`: an
-/// external UI reads its rows from that dialog and presses its buttons ([`connect_dialog`]).
-pub(crate) fn push_dialog_on(kind: LobbyDialogKind, lobby_dialog: Option<crate::lobbydlg::LobbyDlgRef>) -> DialogGuard {
-    let dialog = LobbyDialog { kind, title: String::new(), details: String::new() };
-    push_toolkit(dialog, lobby_dialog)
 }
 
 /// Ask for an input without constructing a toolkit dialog or entering the window manager.
@@ -1429,18 +1395,13 @@ pub(crate) fn ask_input(kind: LobbyDialogKind, then: impl FnOnce(DialogAnswer) +
 }
 
 pub(crate) fn ask_prompt(dialog: LobbyDialog, then: impl FnOnce(DialogAnswer) + Send + 'static) {
-    let entry =
-        DialogEntry { dialog, owner: DialogOwner::Input { wait: None, then: Box::new(then) }, lobby_dialog: None };
+    let entry = DialogEntry { dialog, owner: DialogOwner::Input { wait: None, then: Box::new(then) } };
     DIALOG_STACK.with(|s| s.borrow_mut().push(entry));
 }
 
 /// Register before starting the operation because it can finish during RunOp.
 pub(crate) fn ask_status(dialog: LobbyDialog, wait: ee_won_net::rc::WonObj, then: impl FnOnce() + Send + 'static) {
-    let entry = DialogEntry {
-        dialog,
-        owner: DialogOwner::Input { wait: Some(wait), then: Box::new(move |_| then()) },
-        lobby_dialog: None,
-    };
+    let entry = DialogEntry { dialog, owner: DialogOwner::Input { wait: Some(wait), then: Box::new(move |_| then()) } };
     DIALOG_STACK.with(|s| s.borrow_mut().push(entry));
 }
 
@@ -1500,7 +1461,7 @@ pub(crate) fn ask_terms(paths: [Vec<u8>; 2], then: impl FnOnce(bool) + Send + 's
 
 /// The driver must route input to the model even without a window-manager modal.
 pub fn model_dialog_active() -> bool {
-    DIALOG_STACK.with(|s| s.borrow().last().is_some_and(|e| !matches!(e.owner, DialogOwner::Toolkit(_))))
+    active_dialog_kind().is_some()
 }
 
 /// Pop before calling the continuation. A password reply may immediately ask again or start a wait.
@@ -1520,11 +1481,7 @@ pub fn answer_dialog(kind: LobbyDialogKind, answer: DialogAnswer) -> bool {
 
 /// Finish suspended joins and release their held game references before a lobby run ends.
 pub(crate) fn cancel_input_dialogs() {
-    while let Some(owner) = DIALOG_STACK.with(|s| {
-        let mut stack = s.borrow_mut();
-        let idx = stack.iter().rposition(|entry| !matches!(entry.owner, DialogOwner::Toolkit(_)))?;
-        Some(stack.remove(idx).owner)
-    }) {
+    while let Some(owner) = DIALOG_STACK.with(|s| s.borrow_mut().pop().map(|e| e.owner)) {
         match owner {
             DialogOwner::Input { then, .. } => then(DialogAnswer::cancel()),
             DialogOwner::Files(files) => (files.then)(false),
@@ -1568,6 +1525,9 @@ pub fn dialog_depth() -> usize {
 
 /// Answers the top model prompt or ends the current toolkit dialog (`true` = OK/Yes, `false` = Cancel/No).
 pub fn end_dialog(accepted: bool) {
+    if active_dialog_kind() == Some(LobbyDialogKind::ConnectWait) {
+        return connect::cancel();
+    }
     if close_adapter(None) || files::close(false) {
         return;
     }
@@ -1581,11 +1541,6 @@ pub fn end_dialog(accepted: bool) {
         let result = if accepted { DIALOG_OK } else { DIALOG_CANCEL };
         wm.call(ee_won_gui::wmobj::EeWonWmCall::EndDialog, result as isize, 0, 0, 0);
     }
-}
-
-/// The toolkit dialog when it is on top and matches the requested kind.
-fn top_dialog(kind: LobbyDialogKind) -> Option<crate::lobbydlg::LobbyDlgRef> {
-    DIALOG_STACK.with(|s| s.borrow().last().filter(|e| e.dialog.kind == kind)?.lobby_dialog.clone())
 }
 
 /// One row of the lobby's adapter dialog: its adapter (0 the default row), the adapter's name (empty: the lobby's
@@ -1618,7 +1573,6 @@ fn push_adapter(adapters: Vec<(Vec<u8>, u32)>, local: u32) {
     let entry = DialogEntry {
         dialog: LobbyDialog { kind: LobbyDialogKind::ChooseAdapter, title: String::new(), details: String::new() },
         owner: DialogOwner::Adapter { rows, selected },
-        lobby_dialog: None,
     };
     DIALOG_STACK.with(|s| s.borrow_mut().push(entry));
 }
@@ -1652,32 +1606,9 @@ pub fn activate_adapter(host: u32) -> bool {
     true
 }
 
-/// A line of the lobby's connect dialog.
-pub use crate::lobbydlg::ConnectLine;
-
-/// One line of the lobby's connect dialog: the slot's player and its image.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct ConnectRow {
-    pub slot: u8,
-    pub name: String,
-    pub line: ConnectLine,
-}
-
-/// The lobby's running connect dialog: whether this player hosts the game (its button Abort Launch, else Leave
-/// Game) and its lines (None: no connect dialog).
-pub fn connect_dialog() -> Option<(bool, Vec<ConnectRow>)> {
-    let dlg = top_dialog(LobbyDialogKind::ConnectWait)?;
-    let names = slots();
-    let rows = dlg
-        .connect_lines()
-        .into_iter()
-        .map(|(slot, line)| {
-            let name = names.get(slot as usize).map(|s| s.name.clone()).unwrap_or_default();
-            ConnectRow { slot, name, line }
-        })
-        .collect();
-    Some((is_captain(), rows))
-}
+#[path = "lanview_connect.rs"]
+pub(crate) mod connect;
+pub use connect::{connect_dialog, ConnectLine, ConnectRow};
 
 #[path = "lanview_files.rs"]
 mod files;
@@ -1861,25 +1792,27 @@ mod tests {
     }
 
     #[test]
-    fn dialog_stack_pushes_and_pops_with_raii() {
+    fn answering_a_prompt_reveals_the_previous_one() {
         assert_eq!(active_dialog(), None);
         {
-            let _g1 = push_dialog(LobbyDialogKind::MessageBox, 0, 0);
+            ask_input(LobbyDialogKind::MessageBox, |_| {});
             assert_eq!(
                 active_dialog(),
                 Some(LobbyDialog { kind: LobbyDialogKind::MessageBox, title: String::new(), details: String::new() })
             );
             {
-                let _g2 = push_dialog(LobbyDialogKind::YesNo, 0, 0);
+                ask_input(LobbyDialogKind::YesNo, |_| {});
                 assert_eq!(
                     active_dialog(),
                     Some(LobbyDialog { kind: LobbyDialogKind::YesNo, title: String::new(), details: String::new() })
                 );
+                end_dialog(true);
             }
             assert_eq!(
                 active_dialog(),
                 Some(LobbyDialog { kind: LobbyDialogKind::MessageBox, title: String::new(), details: String::new() })
             );
+            end_dialog(true);
         }
         assert_eq!(active_dialog(), None);
     }
@@ -1892,13 +1825,6 @@ mod tests {
         assert!(!activate_adapter(0));
         assert!(!load_saved_game(Some(0)));
         assert!(!delete_saved_game(None));
-        {
-            // a kind pushed without a lobby dialog under it has no rows
-            let _g = push_dialog_on(LobbyDialogKind::LobbyFile, None);
-            assert_eq!(active_dialog().map(|d| d.kind), Some(LobbyDialogKind::LobbyFile));
-            assert_eq!(file_dialog(), None);
-            assert_eq!(connect_dialog(), None);
-        }
         {
             ask_prompt(
                 LobbyDialog { kind: LobbyDialogKind::YesNo, title: "Delete File?".into(), details: "Sure?".into() },
@@ -1972,10 +1898,19 @@ mod tests {
 
     #[test]
     fn direct_connect_preserves_both_fields_even_if_an_underlying_wait_ends() {
-        let wait = push_dialog(LobbyDialogKind::StatusWait { cancelable: false }, 0, 0);
+        let wait = ee_won_net::rc::WonObj::from_addr(0x4000);
+        ask_status(
+            LobbyDialog {
+                kind: LobbyDialogKind::StatusWait { cancelable: false },
+                title: String::new(),
+                details: String::new(),
+            },
+            wait,
+            || {},
+        );
         let (tx, rx) = std::sync::mpsc::channel();
         ask_input(LobbyDialogKind::DirectConnect, move |answer| tx.send(answer).unwrap());
-        drop(wait);
+        assert!(finish_status(wait, None));
         assert_eq!(dialog_depth(), 1);
         assert!(!submit_lan_name("wrong-dialog"));
         assert!(submit_direct_connect("loopback", "127.0.0.1:33350"));
@@ -1984,16 +1919,15 @@ mod tests {
     }
 
     #[test]
-    fn shutdown_cancels_pending_prompts_without_removing_toolkit_entries() {
+    fn shutdown_cancels_covered_prompts() {
         let (tx, rx) = std::sync::mpsc::channel();
         ask_input(LobbyDialogKind::Password, move |answer| tx.send(answer).unwrap());
-        let _guard = push_dialog(LobbyDialogKind::MessageBox, 0, 0);
-        assert!(!model_dialog_active());
+        ask_input(LobbyDialogKind::MessageBox, |_| {});
+        assert!(model_dialog_active());
         assert!(!submit_password("covered"));
         cancel_input_dialogs();
         assert_eq!(rx.try_recv().unwrap(), DialogAnswer::cancel());
-        assert_eq!(dialog_depth(), 1);
-        assert_eq!(active_dialog().unwrap().kind, LobbyDialogKind::MessageBox);
+        assert_eq!(dialog_depth(), 0);
     }
 
     #[test]
