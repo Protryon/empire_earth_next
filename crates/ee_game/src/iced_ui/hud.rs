@@ -324,6 +324,7 @@ pub struct ControlDef {
     pub default_visible: bool,
     /// Initial hover-help string from the form's database row.
     pub help_id: u32,
+    pub fit_text: bool,
     pub blocks_world_clicks: bool,
 }
 
@@ -555,6 +556,7 @@ impl Form11Db {
                 // The form installs its help label hidden, even when the row is visible.
                 default_visible: index != CTL_HELP_INFO && csv_col(&ch, row, "mIsVisible") == "1",
                 help_id: csv_col(&ch, row, "mStringTableID").parse().unwrap_or(0),
+                fit_text: csv_col(&ch, row, "mFitRectToText") == "1",
                 blocks_world_clicks: blocks_world_clicks(index, role),
             });
         }
@@ -764,6 +766,7 @@ impl Form11Db {
             group: 0,
             default_visible: false,
             help_id: 0,
+            fit_text: false,
             blocks_world_clicks: true,
         };
         let lbl = |index, rect_frac, align, backdrop, blocks| ControlDef {
@@ -780,6 +783,7 @@ impl Form11Db {
             group: 0,
             default_visible: false,
             help_id: 0,
+            fit_text: false,
             blocks_world_clicks: blocks,
         };
 
@@ -811,6 +815,7 @@ impl Form11Db {
                 group: 0,
                 default_visible: false,
                 help_id: 0,
+                fit_text: false,
                 blocks_world_clicks: true,
             },
             ControlDef {
@@ -827,6 +832,7 @@ impl Form11Db {
                 group: 0,
                 default_visible: false,
                 help_id: 0,
+                fit_text: false,
                 blocks_world_clicks: true,
             },
             ControlDef {
@@ -843,6 +849,7 @@ impl Form11Db {
                 group: 0,
                 default_visible: false,
                 help_id: 0,
+                fit_text: false,
                 blocks_world_clicks: true,
             },
             lbl(CTL_UNIT_NAME, [0.0, 0.7508, 0.16, 0.7733], TextAlign::Left, None, true),
@@ -860,6 +867,7 @@ impl Form11Db {
                 group: 0,
                 default_visible: false,
                 help_id: 0,
+                fit_text: false,
                 blocks_world_clicks: true,
             },
             lbl(CTL_CIV_NAME, [0.0, 0.725, 0.16, 0.748], TextAlign::Center, None, true),
@@ -931,6 +939,7 @@ impl Form11Db {
                 group: 0,
                 default_visible: false,
                 help_id: 0,
+                fit_text: false,
                 blocks_world_clicks: true,
             });
         }
@@ -1125,6 +1134,10 @@ pub trait HudHost {
     fn string(&mut self, id: u32) -> String;
     /// Current text of label control `control` (by `mFormIndex` on form 11).
     fn label_text(&mut self, control: u32) -> String;
+    /// Team colour on a wonder countdown. Other text uses the database colour.
+    fn label_color(&self, _control: u32) -> Option<[f32; 3]> {
+        None
+    }
     /// Whether control `control` is currently shown (`mDisplayMode != 0`).
     fn is_visible(&mut self, control: &ControlDef) -> bool;
     /// Live `[left, top, right, bottom]` rectangle of control `control` in form pixels, if present.
@@ -1176,6 +1189,7 @@ pub struct LiveControl {
     /// Normalized `[x0, y0, x1, y1]` in `[0..1]` form coordinates.
     pub rect_frac: [f32; 4],
     pub text: String,
+    pub label_color: Option<[f32; 3]>,
     pub disabled: bool,
     pub queue_count: i32,
     pub button_icon_id: Option<i32>,
@@ -1311,6 +1325,7 @@ impl Snapshot {
                 index: ctl.index,
                 rect_frac,
                 text,
+                label_color: host.label_color(ctl.index),
                 disabled,
                 queue_count,
                 button_icon_id,
@@ -1693,9 +1708,14 @@ fn frac_to_rect(frac: [f32; 4], viewport: Size) -> Rectangle {
     theme::scale_frac_rect(frac, viewport)
 }
 
-/// MainGame has an empty SetHelpTextPopupLocation. The help strip stays left aligned in
-/// its database row, fitted to the text by the original control's font and line height.
-fn fitted_help(
+/// Form 11's help, countdowns, result and clock use the database's mFitRectToText.
+pub(crate) fn fits_text(index: u32) -> bool {
+    matches!(index, CTL_HELP_INFO..=23 | CTL_GAME_CLOCK)
+}
+
+/// Size the font from the original row and then fit the text, as label_fit::compute_rect does.
+/// MainGame's SetHelpTextPopupLocation leaves the help strip on its database row.
+fn fitted_label(
     fonts: &FontCache,
     def: &ControlDef,
     text: &str,
@@ -1703,12 +1723,20 @@ fn fitted_help(
     designed_height: f32,
 ) -> Option<[f32; 4]> {
     let [left, top, right, bottom] = def.layout_pixels(size);
-    let rect = Rectangle { x: left, y: top, width: right - left + 1.0, height: bottom - top + 1.0 };
+    // Form 11 uses exclusive coordinates. SetupFont adds a pixel back to the
+    // lower and right edges (controls_table::font_rect) before computing the size.
+    let rect = Rectangle { x: left, y: top, width: right - left + 2.0, height: bottom - top + 2.0 };
     let font = fonts.control(def.font?, rect, def.border_width, size.1 + 1.0, designed_height)?;
     let height = font.line_height() as f32;
     let top = top + (bottom - top - height) * 0.5;
-    let right = left + ee_base::plat_ui::label_fit::TEXT_LABEL_MARGIN + font.measure(text) as f32;
-    Some([left, top.round(), right, (top + height).round()])
+    let width = font.measure(text) as f32;
+    let left = match def.align {
+        TextAlign::Left => left,
+        TextAlign::Center => left + (right - left - width) * 0.5,
+        TextAlign::Right => right - width,
+    };
+    let right = left + ee_base::plat_ui::label_fit::TEXT_LABEL_MARGIN + width;
+    Some([left.round(), top.round(), right.round(), (top + height).round()])
 }
 
 fn rgba_color(c: [u8; 4]) -> Color {
@@ -1801,9 +1829,10 @@ impl HudScreen {
     }
 
     fn control_rect(&self, def: &ControlDef, ctl: &LiveControl, viewport: Size) -> Rectangle {
-        if ctl.index == CTL_HELP_INFO && !ctl.text.is_empty() && viewport.width > 1.0 && viewport.height > 1.0 {
+        if def.fit_text && fits_text(ctl.index) && !ctl.text.is_empty() && viewport.width > 1.0 && viewport.height > 1.0
+        {
             let size = (viewport.width - 1.0, viewport.height - 1.0);
-            if let Some(px) = fitted_help(&self.fonts, def, &ctl.text, size, self.assets.designed_height) {
+            if let Some(px) = fitted_label(&self.fonts, def, &ctl.text, size, self.assets.designed_height) {
                 return frac_to_rect(normalize_rect(px, size.0, size.1, ctl.rect_frac), viewport);
             }
         }
@@ -1901,7 +1930,10 @@ impl HudScreen {
                 .fonts
                 .control_px(ctl_font, rect, def.border_width, viewport.height, self.assets.designed_height)
                 .unwrap_or(ctl_font.px) as f32;
-            let text_color = rgba_color(def.text_color);
+            let text_color = live_ctl
+                .label_color
+                .map(|[r, g, b]| Color::from_rgb(r, g, b))
+                .unwrap_or_else(|| rgba_color(def.text_color));
 
             match def.role {
                 ControlRole::MiniMap => {

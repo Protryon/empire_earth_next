@@ -35,7 +35,7 @@ pub(crate) struct HudModel {
     /// Line zero by form slot. A missing entry uses the database initial value. An empty line is an explicit clear.
     labels: BTreeMap<u32, String>,
     help_due: Option<u64>,
-    pub(crate) fitted_rects: BTreeMap<u32, [f32; 4]>,
+    pub(crate) label_colors: BTreeMap<u32, [f32; 3]>,
     pub(crate) covering_rects: Vec<[f32; 4]>,
     /// Bar help changes independently of the selection's icons and persists until the next write.
     pub(crate) help_ids: BTreeMap<u32, u32>,
@@ -154,9 +154,9 @@ pub(crate) fn record_help(text: &[u8], delay_ms: u32) {
     super::mailbox::mailbox(|m| m.hud.set_help(text, delay_ms, ee_base::plat_core::time::PlatTimeMilliseconds64()));
 }
 
-/// Countdowns and the clock are laid out to the width of their current text.
-pub(crate) fn record_fitted_rect(index: u32, rect: [f32; 4]) {
-    super::mailbox::mailbox(|m| m.hud.fitted_rects.insert(index, rect));
+#[cfg(not(test))]
+pub(crate) fn record_label_color(index: u32, rgb: [f32; 3]) {
+    super::mailbox::mailbox(|m| m.hud.label_colors.insert(index, rgb));
 }
 
 /// Resource counters (including the unused oil slot), population and epoch have fixed bounds.
