@@ -24,9 +24,6 @@ pub const EE_SCREENS_SEFMX_POLL_START: u32 = 4;
 /// The form's `AddControl(p0, i0)`; p0's `SetDisplayMode(kDisplayModeHidden)`.
 pub const EE_SCREENS_SEFMX_ADD_CONTROL: u32 = 25;
 pub const EE_SCREENS_SEFMX_HIDE: u32 = 26;
-pub const EE_SCREENS_SEFMX_LABEL_GETEXT: u32 = 31;
-pub const EE_SCREENS_SEFMX_TEXT_FG: u32 = 33;
-pub const EE_SCREENS_SEFMX_TEXT_TRANSPARENT: u32 = 34;
 /// `EECreateScreenEvent(i0)`; `new EESEERust(i0, p2)`; the event p0's `Dereference()`.
 pub const EE_SCREENS_SEFMX_SCREEN_EVENT: u32 = 41;
 pub const EE_SCREENS_SEFMX_SEE_EVENT: u32 = 42;
