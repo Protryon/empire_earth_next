@@ -933,3 +933,27 @@ fn joining_a_saved_address_uses_the_selected_direct_connect_row() {
     assert!(screen.snapshot().selected().is_none());
     assert!(screen.update(Message::JoinSelectedGame).is_empty());
 }
+
+#[test]
+fn browsing_a_joined_lan_game_enables_return_and_blocks_replacement() {
+    theme::load_test_fonts();
+    let mut snapshot = browser();
+    snapshot.in_staging = true;
+    snapshot.selected_game = Some(snapshot.games[0].key);
+    let mut s = LanLobbyScreen::new(Assets::synthetic(), snapshot);
+    let mut ui = simulator(&s);
+    ui.click("Game").unwrap();
+    assert_eq!(ui.into_messages().collect::<Vec<_>>(), [Message::SelectTab(LanTab::Game)]);
+    for msg in [
+        Message::JoinSelectedGame,
+        Message::OpenCreateModal,
+        Message::ConfirmCreateGame,
+        Message::PlayerNameChanged("Other".into()),
+    ] {
+        assert!(s.update(msg).is_empty());
+    }
+    assert_eq!(s.snapshot().mode, ViewMode::Browser);
+    assert_eq!(s.update(Message::SelectTab(LanTab::Game)), [Action::SelectTab(LanTab::Game)]);
+    s.refresh_snapshot(browser());
+    assert!(s.update(Message::SelectTab(LanTab::Game)).is_empty());
+}

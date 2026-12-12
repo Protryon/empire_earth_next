@@ -217,6 +217,7 @@ fn sample_host_snapshot(with_transfer: bool, client_ready: bool) -> Snapshot {
         ],
         status_banner: String::new(),
         active_tab: StagingTab::GameOptions,
+        internet: false,
     }
 }
 
@@ -248,6 +249,7 @@ fn sample_client_snapshot(client_ready: bool, transfer: Option<FileTransferState
         }],
         status_banner: String::new(),
         active_tab: StagingTab::GameOptions,
+        internet: false,
     }
 }
 
@@ -867,4 +869,38 @@ fn team_chat_simulator_and_golden() {
     ))
     .expect("host default golden");
     assert_ne!(team_chat_hash, host_default_hash, "team chat snapshot must differ from default host snapshot");
+}
+
+#[test]
+fn switching_top_tabs_keeps_the_current_room_and_never_crosses_networks() {
+    theme::load_test_fonts();
+    for (key, page) in [
+        ("ws_lan", StagingBrowser::Lan(LanTab::Lan)),
+        ("ws_direct", StagingBrowser::Lan(LanTab::DirectConnect)),
+        ("ws_options", StagingBrowser::Lan(LanTab::Options)),
+        ("ws_help", StagingBrowser::Lan(LanTab::Help)),
+        ("ws_quick_play", StagingBrowser::Internet(InternetTab::QuickPlay)),
+        ("ws_lobby", StagingBrowser::Internet(InternetTab::Lobby)),
+        ("ws_news", StagingBrowser::Internet(InternetTab::News)),
+        ("ws_options", StagingBrowser::Internet(InternetTab::Options)),
+        ("ws_help", StagingBrowser::Internet(InternetTab::Help)),
+    ] {
+        let mut snap = sample_host_snapshot(false, true);
+        snap.internet = matches!(page, StagingBrowser::Internet(_));
+        let mut screen = WonStagingScreen::new(Assets::synthetic(), snap.clone());
+        for size in [SIZE_800, SIZE_1024] {
+            let mut renderer = Cpu::new(iced_core::Font::DEFAULT, iced_core::Pixels(16.0));
+            let probes = ee_iced::probe::probe(screen.view::<Cpu>(size), size, &mut renderer);
+            let center = probes.iter().find(|p| p.key == key).unwrap().bounds.center();
+            let mut ui = simulator(&screen, size);
+            ui.point_at(center);
+            ui.simulate(ee_iced::events::click_at(center));
+            assert_eq!(ui.into_messages().collect::<Vec<_>>(), [Message::Browse(page)], "{key} {size:?}");
+        }
+        assert_eq!(screen.update(Message::Browse(page)), [Action::Browse(page)]);
+        assert_eq!(screen.snapshot(), &snap);
+        let wrong =
+            if snap.internet { StagingBrowser::Lan(LanTab::Lan) } else { StagingBrowser::Internet(InternetTab::Lobby) };
+        assert!(screen.update(Message::Browse(wrong)).is_empty());
+    }
 }

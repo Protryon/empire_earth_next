@@ -1687,37 +1687,6 @@ pub fn place_in_tab_bg<'a, M: 'a, R: UiRenderer + 'a>(
     place_native([rx0.round(), ry0.round(), rx1.round(), ry1.round()], content)
 }
 
-/// Shared WON Lobby `RootScreen` + `LanScreen` chrome (`MainBackgroundTile`, `Logo.jpg`, 5 top tabs,
-/// `bkg_fleet.jpg`, `TabBorder`, `LowerDivider`, `SierraLogo`, `DefaultBanner`, `Logout` button).
-///
-/// Uses native-pixel edge-anchored layout matching `RootScreen.cfg` / `LanScreen.cfg`.
-#[allow(clippy::too_many_arguments)]
-pub fn won_root_chrome<'a, M: Clone + 'a, R: UiRenderer + 'a>(
-    skin: &WonSkinAssets,
-    size: Size,
-    tab_labels: [&str; 5],
-    active_tab: usize,
-    game_tab_enabled: bool,
-    logout_label: &str,
-    logout_probe_key: &'static str,
-    on_logout: Option<M>,
-    content_layers: Vec<Element<'a, M, R>>,
-) -> Element<'a, M, R> {
-    won_root_chrome_tabs(
-        skin,
-        size,
-        tab_labels,
-        [None, None, None, None, None],
-        [None, None, None, None, None],
-        active_tab,
-        game_tab_enabled,
-        logout_label,
-        logout_probe_key,
-        on_logout,
-        content_layers,
-    )
-}
-
 /// Renders the 6-tab `InternetScreen` chrome (`Quick Play`, `Lobby`, `Game`, `Community`, `Options`, `Help`).
 #[allow(clippy::too_many_arguments)]
 pub fn won_internet_chrome_tabs<'a, M: Clone + 'a, R: UiRenderer + 'a>(
@@ -1750,7 +1719,7 @@ pub fn won_internet_chrome_tabs<'a, M: Clone + 'a, R: UiRenderer + 'a>(
     )
 }
 
-/// Variant of [`won_root_chrome`] that also wires optional probe keys and click handlers for each of the 5 top tabs.
+/// LAN chrome with optional probe keys and click handlers for each of the five top tabs.
 #[allow(clippy::too_many_arguments)]
 pub fn won_root_chrome_tabs<'a, M: Clone + 'a, R: UiRenderer + 'a>(
     skin: &WonSkinAssets,

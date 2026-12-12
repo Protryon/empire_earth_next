@@ -288,6 +288,9 @@ impl LanGameRow {
 
 /// What the screen reads from the lobby (UI thread).
 pub trait LanLobbyHost {
+    fn in_staging(&mut self) -> bool {
+        false
+    }
     fn texts(&mut self) -> Texts;
     fn active_tab(&mut self) -> LanTab {
         LanTab::Lan
@@ -313,6 +316,7 @@ pub trait LanLobbyHost {
 pub struct Snapshot {
     pub mode: ViewMode,
     pub active_tab: LanTab,
+    pub in_staging: bool,
     pub texts: Texts,
     pub player_name: String,
     pub pending_pings: usize,
@@ -329,6 +333,7 @@ impl Snapshot {
         Snapshot {
             mode: ViewMode::Browser,
             active_tab: host.active_tab(),
+            in_staging: host.in_staging(),
             texts: host.texts(),
             player_name: host.player_name(),
             // The first snapshot has no selection. Later ones keep a clicked row in `refresh_snapshot`.
@@ -577,9 +582,18 @@ impl LanLobbyScreen {
             self.game_menu.close();
         }
         match msg {
+            Message::OpenCreateModal
+            | Message::ConfirmCreateGame
+            | Message::JoinSelectedGame
+            | Message::ConfirmJoin
+            | Message::PlayerNameChanged(_)
+                if self.snapshot.in_staging =>
+            {
+                Vec::new()
+            }
             Message::SelectTab(tab) => {
                 if tab == LanTab::Game {
-                    return Vec::new();
+                    return self.snapshot.in_staging.then_some(Action::SelectTab(tab)).into_iter().collect();
                 }
                 if self.snapshot.active_tab != tab {
                     self.snapshot.selected_game = None;
@@ -605,7 +619,7 @@ impl LanLobbyScreen {
                 }) else {
                     return vec![];
                 };
-                if !self.game_menu.accept(&event, &game.details, game.joinable) {
+                if !self.game_menu.accept(&event, &game.details, !self.snapshot.in_staging && game.joinable) {
                     return vec![];
                 }
                 match event.1 {
@@ -810,12 +824,12 @@ impl LanLobbyScreen {
             [
                 Some(Message::SelectTab(LanTab::Lan)),
                 Some(Message::SelectTab(LanTab::DirectConnect)),
-                None,
+                self.snapshot.in_staging.then_some(Message::SelectTab(LanTab::Game)),
                 Some(Message::SelectTab(LanTab::Options)),
                 Some(Message::SelectTab(LanTab::Help)),
             ],
             self.snapshot.active_tab.index(),
-            false,
+            self.snapshot.in_staging,
             &t.logout,
             "lan_back",
             Some(Message::Back),
@@ -909,7 +923,7 @@ impl LanLobbyScreen {
         } else {
             // Subtle inline LAN player name field (keeps `lan_player_name` probe & live input working)
             let name_input = text_input("", &self.snapshot.player_name)
-                .on_input(Message::PlayerNameChanged)
+                .on_input_maybe((!self.snapshot.in_staging).then_some(Message::PlayerNameChanged))
                 .size((11.0 * sy).max(8.0))
                 .font(normal())
                 .padding([2.0 * sy, 5.0 * sx])
@@ -923,7 +937,7 @@ impl LanLobbyScreen {
         }
 
         // Bottom-right three `OptionButtons.png` buttons: Join Game, Host Game, Refresh List
-        let joinable = self.snapshot.selected().is_some_and(|g| g.joinable);
+        let joinable = !self.snapshot.in_staging && self.snapshot.selected().is_some_and(|g| g.joinable);
         let join_btn: Element<'_, Message, R> = self
             .option_button(t.join_game.clone(), sx, sy)
             .translucent(true)
@@ -937,8 +951,12 @@ impl LanLobbyScreen {
             ProbeWrap::new("lan_join", t.join_game.clone(), join_btn),
         ));
 
-        let host_btn: Element<'_, Message, R> =
-            self.option_button(t.host_game.clone(), sx, sy).translucent(true).on_press(Message::OpenCreateModal).into();
+        let host_btn: Element<'_, Message, R> = self
+            .option_button(t.host_game.clone(), sx, sy)
+            .translucent(true)
+            .disabled(self.snapshot.in_staging)
+            .on_press_maybe((!self.snapshot.in_staging).then_some(Message::OpenCreateModal))
+            .into();
         layers.push(place_in_tab_bg(
             lan.btn_host,
             tab_bg,
@@ -1355,7 +1373,7 @@ impl LanLobbyScreen {
             };
             let info = info::Row {
                 target: game.target(self.snapshot.active_tab),
-                joinable: game.joinable,
+                joinable: !self.snapshot.in_staging && game.joinable,
                 details: &game.details,
                 map: &game.map_type,
                 labels: &self.snapshot.texts.game_info,

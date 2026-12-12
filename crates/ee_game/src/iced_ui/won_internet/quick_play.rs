@@ -60,7 +60,8 @@ impl WonRootScreen {
         let play = WonButton::new(won.option_button.clone(), &t.play_now, large.px(sy) as f32, sx, sy)
             .lobby_font(&self.fonts, large, sy, 180. * sx)
             .default_button(true)
-            .on_press(Message::PlayNow);
+            .disabled(self.snapshot.staging_tab.is_some())
+            .on_press_maybe(self.snapshot.staging_tab.is_none().then_some(Message::PlayNow));
         let play = ee_iced::KeyShortcuts::new(play).on_key(iced_core::keyboard::key::Named::Enter, Message::PlayNow);
         place([416., 494., 608., 544.], ProbeWrap::new("won_quick_play_now", t.play_now.clone(), play).into());
     }
