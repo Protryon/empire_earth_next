@@ -183,13 +183,7 @@ pub(crate) fn ui_game(ui: *mut c_void, op: u32, a: i64, b: i64, c: i64) -> Optio
         EE_SCREENS_UG_OP_SWAP_MAIN | EE_SCREENS_UG_OP_SWAP_EDITOR => {
             let form =
                 if op == EE_SCREENS_UG_OP_SWAP_MAIN { ui_objects::main_game_form() } else { ui_objects::editor_form() };
-            direct::manager_call(
-                direct::manager_of(core::ptr::null_mut()),
-                EeUiManagerCall::SwapForm,
-                form as isize,
-                0,
-                0,
-            );
+            crate::iced_ui::swap_toolkit_form(form);
             0
         }
         _ => return None,

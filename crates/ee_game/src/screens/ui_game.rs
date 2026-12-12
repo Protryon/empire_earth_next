@@ -399,6 +399,9 @@ pub const EE_SCREENS_UG_OP_CIV_EDIT: u32 = 89;
 pub const EE_SCREENS_UG_OP_CIV_CREATE: u32 = 90;
 /// The computer players' AI from the world's game options' engine choices (a scenario's or the editor's seats).
 pub const EE_SCREENS_UG_OP_APPLY_ENGINES: u32 = 91;
+/// The screens' `Push` / `SwapForm` of form a by its id (the loading screen: a model-backed screen, no form).
+pub const EE_SCREENS_UG_OP_PUSH_ID: u32 = 92;
+pub const EE_SCREENS_UG_OP_SWAP_ID: u32 = 93;
 
 /// The forms (`kFormSplash`, `kFormPostGameSummary`).
 pub const EE_SCREENS_UG_FORM_SPLASH: i64 = 23;
@@ -440,6 +443,18 @@ fn stop_physics(h: &mut impl UiHost) {
 /// asked; then back to the main game form and the form swapped in (the post-game summary of a one-record game only
 /// popped), or one form popped.
 pub fn leave_map(h: &mut impl UiHost, form: i64, resize: bool) {
+    leave_map_to(h, (form != 0).then_some(Back::Form(form)), resize);
+}
+
+/// Where [`leave_map_to`] goes back to: a form (a `UIForm*`), or the loading screen (by its id: a model-backed screen
+/// has no form).
+enum Back {
+    Form(i64),
+    Splash,
+}
+
+/// [`leave_map`] back to `back` (`None`: one form popped).
+fn leave_map_to(h: &mut impl UiHost, back: Option<Back>, resize: bool) {
     op(h, EE_SCREENS_UG_OP_RELEASE_SCENE, 0);
     for queue in 0..3 {
         op(h, EE_SCREENS_UG_OP_ACTIONS_CLEAR, queue);
@@ -454,16 +469,23 @@ pub fn leave_map(h: &mut impl UiHost, form: i64, resize: bool) {
     if resize {
         h.op(EE_SCREENS_UG_OP_RESIZE_MENU, 1, 0, 0);
     }
-    if form != 0 {
+    if let Some(back) = back {
         while op(h, EE_SCREENS_UG_OP_NOT_MAIN, 0) != 0 {
             op(h, EE_SCREENS_UG_OP_POP, 0);
         }
-        if form == op(h, EE_SCREENS_UG_OP_FORM, EE_SCREENS_UG_FORM_POST_GAME_SUMMARY)
-            && op(h, EE_SCREENS_UG_OP_ONE_RECORD, 0) != 0
-        {
-            op(h, EE_SCREENS_UG_OP_POP, 0);
-        } else {
-            op(h, EE_SCREENS_UG_OP_SWAP, form);
+        match back {
+            Back::Splash => {
+                op(h, EE_SCREENS_UG_OP_SWAP_ID, EE_SCREENS_UG_FORM_SPLASH);
+            }
+            Back::Form(form) => {
+                if form == op(h, EE_SCREENS_UG_OP_FORM, EE_SCREENS_UG_FORM_POST_GAME_SUMMARY)
+                    && op(h, EE_SCREENS_UG_OP_ONE_RECORD, 0) != 0
+                {
+                    op(h, EE_SCREENS_UG_OP_POP, 0);
+                } else {
+                    op(h, EE_SCREENS_UG_OP_SWAP, form);
+                }
+            }
         }
     } else {
         op(h, EE_SCREENS_UG_OP_POP, 0);
@@ -544,8 +566,7 @@ pub fn enter_scenario_editor(h: &mut impl UiHost, load: bool) {
 pub fn start_loading_from_editor(h: &mut impl UiHost) {
     op(h, EE_SCREENS_UG_OP_GRAPHICS, 1);
     h.op(EE_SCREENS_UG_OP_RESIZE_MENU, 1, 1, 0);
-    let splash = op(h, EE_SCREENS_UG_OP_FORM, EE_SCREENS_UG_FORM_SPLASH);
-    op(h, EE_SCREENS_UG_OP_PUSH, splash);
+    op(h, EE_SCREENS_UG_OP_PUSH_ID, EE_SCREENS_UG_FORM_SPLASH);
     op(h, EE_SCREENS_UG_OP_WORLD_LOCK, 1);
     op(h, EE_SCREENS_UG_OP_SCREEN_INACTIVE, 0);
     op(h, EE_SCREENS_UG_OP_WORLD_LOCK, 0);
@@ -559,8 +580,7 @@ pub fn restart_game(h: &mut impl UiHost) {
     op(h, EE_SCREENS_UG_OP_GRAPHICS, 1);
     stop_physics(h);
     op(h, EE_SCREENS_UG_OP_NEW_SERVER, 0);
-    let splash = op(h, EE_SCREENS_UG_OP_FORM, EE_SCREENS_UG_FORM_SPLASH);
-    leave_map(h, splash, false);
+    leave_map_to(h, Some(Back::Splash), false);
     op(h, EE_SCREENS_UG_OP_SCREEN_ACTIVE, 0);
     op(h, EE_SCREENS_UG_OP_SERVER_LOAD, 0);
     h.op(EE_SCREENS_UG_OP_POST_LOAD, 1, 0, 0);

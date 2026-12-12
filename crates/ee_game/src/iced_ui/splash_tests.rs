@@ -251,3 +251,16 @@ fn fixture_line_names_the_bars_and_the_rows() {
     assert!(line.contains(&format!(" players {} ", multiplayer_snapshot().players.len())), "{line}");
     assert!(!line.trim_end().split(" rows ").nth(1).unwrap().contains(' '), "{line}");
 }
+
+/// The model's defaults are form 23's rows: the bars' range, the controls shown before the open shows others.
+#[test]
+fn the_models_defaults_are_the_forms_rows() {
+    let db = UiDb::repo();
+    for control in [CTL_LOAD_STATUS, CTL_PLAYER_BAR_BASE, CTL_PLAYER_BAR_BASE + 15] {
+        assert_eq!(db.control_at(FORM_SPLASH, control).unwrap().range[1], BAR_RANGE, "{control}");
+    }
+    for control in 0..52 {
+        let row = db.control_at(FORM_SPLASH, control).unwrap();
+        assert_eq!(shown_by_default(control), row.visible, "{control}");
+    }
+}

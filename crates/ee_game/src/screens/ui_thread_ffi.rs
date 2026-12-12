@@ -14,6 +14,9 @@ struct MessageHost(*mut c_void);
 
 impl UiHost for MessageHost {
     fn op(&mut self, op: u32, a: i64, b: i64, c: i64) -> i64 {
+        if let Ok(by_id) = crate::screens::hud_views::ById::try_from((op, [a, b, c])) {
+            return crate::screens::hud_views::ui_message_by_id(by_id);
+        }
         if let Some(r) = crate::screens::ui_objects_ffi::ui_message(self.0, op, a, b, c) {
             return r;
         }

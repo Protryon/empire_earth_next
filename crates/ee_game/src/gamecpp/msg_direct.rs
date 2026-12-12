@@ -64,13 +64,7 @@ pub(crate) fn ui_show_load_save_error() {
 
 /// `gUIManager->SwapForm(form)`.
 fn swap_form(form: *mut c_void) {
-    ee_ui::direct::manager_call(
-        get!(gUIManager) as *mut c_void,
-        ee_ui::managerobj::EeUiManagerCall::SwapForm,
-        form as isize,
-        0,
-        0,
-    );
+    crate::iced_ui::swap_toolkit_form(form);
 }
 
 /// `gUIManager->SwapForm(gUIManager->GetMainGameForm())`.

@@ -19,7 +19,7 @@ use super::{
     ScreenId, FORM_CAMPAIGN, FORM_CAMPAIGN_SCENARIO, FORM_CIV_BUILDER, FORM_CIV_CHOICE, FORM_CIV_LOAD, FORM_CIV_NAME,
     FORM_CIV_SAVE, FORM_CUSTOM_CAMPAIGN, FORM_GAME_TOOLS, FORM_IN_GAME_LOAD, FORM_MAIN_MENU, FORM_MODAL_DIALOG,
     FORM_RANDOM_MAP, FORM_SAVE_GAME, FORM_SCENARIO_INTRO, FORM_SCENARIO_LOAD, FORM_SETTINGS, FORM_SINGLE_PLAYER,
-    FORM_SP_LOAD,
+    FORM_SPLASH, FORM_SP_LOAD,
 };
 
 /// One model-backed screen on the stack: the screen, the toolkit's form ids under it when it was pushed, and its
@@ -56,7 +56,18 @@ pub(crate) struct Model {
     backdrop: Option<Backdrop>,
     files: BTreeMap<u32, FileSource>,
     triggers: BTreeMap<(u32, u32), u32>,
+    bars: BTreeMap<u32, Bar>,
 }
+
+/// A status bar (`UIStatusBar`): its value and the colour set on it (none: its table row's).
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub(crate) struct Bar {
+    pub(crate) value: i32,
+    pub(crate) colour: Option<[f32; 3]>,
+}
+
+// (a colour is a set value, never NaN)
+impl Eq for Bar {}
 
 /// An event hung on a control's trigger (`SetTriggerEvent`): the trigger (`kControlTriggerButtonUp`, ...) and its
 /// screen event.
@@ -182,6 +193,21 @@ impl Model {
         }
     }
 
+    /// Status bar `control`'s `SetCurrentRangeValue(value)`.
+    pub(crate) fn set_bar_value(&mut self, control: u32, value: i32) {
+        self.bars.entry(control).or_default().value = value;
+    }
+
+    /// Status bar `control`'s `SetStatusBarColor(colour)`.
+    pub(crate) fn set_bar_colour(&mut self, control: u32, colour: [f32; 3]) {
+        self.bars.entry(control).or_default().colour = Some(colour);
+    }
+
+    /// Status bar `control` (at 0, its row's colour, until set).
+    pub(crate) fn bar(&self, control: u32) -> Bar {
+        self.bars.get(&control).copied().unwrap_or_default()
+    }
+
     /// `SetTriggerEvent(trigger, event)` on a button or a list of the screen (by its opener: the lobby's load screen on
     /// form 4's Load, Cancel and list).
     pub(crate) fn set_trigger(&mut self, control: u32, hung: Hung) {
@@ -254,7 +280,6 @@ impl Model {
     }
 
     /// Whether control `control` was shown or hidden (`None`: never set, as its form row designed it).
-    #[cfg(test)]
     pub(crate) fn shown(&self, control: u32) -> Option<bool> {
         self.shown.get(&control).copied()
     }
@@ -384,6 +409,7 @@ pub(crate) const fn model_backed(form: u32) -> Option<ScreenId> {
         FORM_IN_GAME_LOAD => Some(ScreenId::InGameLoad),
         FORM_SCENARIO_LOAD => Some(ScreenId::ScenarioPicker),
         FORM_SAVE_GAME => Some(ScreenId::SaveGame),
+        FORM_SPLASH => Some(ScreenId::Splash),
         _ => None,
     }
 }

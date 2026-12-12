@@ -23,6 +23,14 @@ pub const CTL_LOAD_LABEL: u32 = 3;
 pub const CTL_PLAYER_NAME_BASE: u32 = 4;
 pub const CTL_PLAYER_BAR_BASE: u32 = 20;
 pub const MAX_PLAYERS: usize = 16;
+/// The status bars' range (`dbuicontrols` `mEndRange`: 0..100 for the load bar and every player's).
+pub const BAR_RANGE: i32 = 100;
+
+/// Whether control `control` is shown before its open shows it (`dbuicontrols` `mIsVisible`: the load bar and its
+/// label; the registration lines, the names, the players' bars and the boot buttons hidden).
+pub fn shown_by_default(control: u32) -> bool {
+    matches!(control, CTL_LOAD_STATUS | CTL_LOAD_LABEL)
+}
 
 /// Fractional rectangles from `dbuiback.csv` and `dbuicontrols.csv`.
 const RECT_REGISTERED_TO: [f32; 4] = [0.01953125, 0.026041666, 0.65, 0.065104164];

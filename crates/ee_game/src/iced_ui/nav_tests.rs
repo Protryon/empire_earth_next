@@ -427,3 +427,18 @@ fn an_openers_triggers_and_open_event_are_kept() {
     assert_eq!(nav.open_event(FORM_IN_GAME_LOAD), None);
     assert_eq!(Nav::default().last_form(), None);
 }
+
+#[test]
+fn the_loading_screen_is_model_backed_and_its_bars_are_its_models() {
+    assert_eq!(model_backed(FORM_SPLASH), Some(ScreenId::Splash));
+    assert!(covers(FORM_SPLASH));
+    let mut m = Model::default();
+    assert_eq!(m.bar(20), Bar::default(), "at 0, its row's colour");
+    m.set_bar_value(20, 40);
+    m.set_bar_colour(20, [1.0, 0.5, 0.0]);
+    m.set_bar_value(2, 75);
+    assert_eq!(m.bar(20), Bar { value: 40, colour: Some([1.0, 0.5, 0.0]) });
+    assert_eq!(m.bar(2), Bar { value: 75, colour: None });
+    m.set_display_mode(4, 1);
+    assert_eq!((m.shown(4), m.shown(5)), (Some(true), None));
+}

@@ -428,7 +428,7 @@ pub mod single_player;
 pub(crate) mod single_player_ffi;
 pub mod splash;
 #[cfg(not(test))]
-mod splash_ffi;
+pub(crate) mod splash_ffi;
 pub mod status_box;
 #[cfg(not(test))]
 mod status_box_ffi;

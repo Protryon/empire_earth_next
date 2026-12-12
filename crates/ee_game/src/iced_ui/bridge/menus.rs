@@ -95,7 +95,7 @@ pub(crate) fn read_opened(screen: ScreenId, form: Cpp) -> OpenedTexts {
         }
         ScreenId::ChatInput => OpenedTexts::ChatInput(chat_input::Snapshot::read(&mut host)),
         ScreenId::Splash => {
-            let snap = read_splash_snapshot(form);
+            let snap = read_splash_snapshot();
             OpenedTexts::Splash(snap)
         }
         ScreenId::EditorSubscreens => {
@@ -223,7 +223,7 @@ pub(crate) fn poll_screen(screen: ScreenId, form: Cpp) {
             }
         });
     } else if screen == ScreenId::Splash {
-        let snap = read_splash_snapshot(form);
+        let snap = read_splash_snapshot();
         mailbox(|m| {
             if m.last_splash.as_ref() != Some(&snap) {
                 m.last_splash = Some(snap.clone());
@@ -305,53 +305,42 @@ pub(crate) fn control_shown(form: Cpp, control: u32) -> bool {
     !ctl.is_null() && direct::with_fields(ctl, |f| f.mDisplayMode == 1).unwrap_or(false)
 }
 
+/// The loading screen's model (form 23 is model-backed: its labels and bars are its screen's model's, written by its
+/// open and the load progress).
 #[cfg(not(test))]
-struct LiveSplashHost(Cpp);
+struct ModelSplashHost;
 
 #[cfg(not(test))]
-impl splash::SplashUiHost for LiveSplashHost {
-    fn label_text(&mut self, control: u32) -> String {
-        let ctl = direct::control(self.0, control);
-        if ctl.is_null() {
-            return String::new();
-        }
-        String::from_utf8_lossy(&crate::screens::hud_direct::label_text(ctl)).into_owned()
-    }
-
-    fn is_visible(&mut self, control: u32) -> bool {
-        let ctl = direct::control(self.0, control);
-        if ctl.is_null() {
-            return false;
-        }
-        direct::with_fields(ctl, |f| f.mDisplayMode == 1).unwrap_or(false)
-    }
-
-    fn status_bar(&mut self, control: u32) -> (i32, i32) {
-        let ctl = direct::control(self.0, control);
-        if ctl.is_null() {
-            return (0, 100);
-        }
-        let mut f = [0.0f32; 4];
-        let cur = direct::status_call(ctl, ee_ui::statusobj::EeUiStatusBarCall::CurrentRangeValue, 0, 0, &mut f)
-            .unwrap_or(0) as i32;
-        let max =
-            direct::status_call(ctl, ee_ui::statusobj::EeUiStatusBarCall::MaxRange, 0, 0, &mut f).unwrap_or(100) as i32;
-        (cur, max)
-    }
-
-    fn bar_color(&mut self, control: u32) -> [u8; 3] {
-        let ctl = direct::control(self.0, control);
-        if ctl.is_null() {
-            return [0; 3];
-        }
-        let c = ee_ui::direct::status_bar_color(ctl).unwrap_or([0.0; 3]);
-        c.map(|v| (v.clamp(0.0, 1.0) * 255.0).round() as u8)
+impl ModelSplashHost {
+    fn model<R: Default>(&self, f: impl FnOnce(&super::super::nav::Model) -> R) -> R {
+        super::super::with_nav_model(splash::FORM_SPLASH, |m| f(m)).unwrap_or_default()
     }
 }
 
 #[cfg(not(test))]
-pub(in crate::iced_ui) fn read_splash_snapshot(form: Cpp) -> splash::Snapshot {
-    splash::Snapshot::read(&mut LiveSplashHost(form))
+impl splash::SplashUiHost for ModelSplashHost {
+    fn label_text(&mut self, control: u32) -> String {
+        String::from_utf8_lossy(&self.model(|m| m.label(control))).into_owned()
+    }
+
+    fn is_visible(&mut self, control: u32) -> bool {
+        self.model(|m| m.shown(control)).unwrap_or_else(|| splash::shown_by_default(control))
+    }
+
+    fn status_bar(&mut self, control: u32) -> (i32, i32) {
+        (self.model(|m| m.bar(control).value), splash::BAR_RANGE)
+    }
+
+    fn bar_color(&mut self, control: u32) -> [u8; 3] {
+        let colour = self.model(|m| m.bar(control).colour).unwrap_or_default();
+        colour.map(|v| (v.clamp(0.0, 1.0) * 255.0).round() as u8)
+    }
+}
+
+/// The loading screen's snapshot, from its model.
+#[cfg(not(test))]
+pub(in crate::iced_ui) fn read_splash_snapshot() -> splash::Snapshot {
+    splash::Snapshot::read(&mut ModelSplashHost)
 }
 
 /// The campaign scenario select screen's snapshot: the game's campaign and the screen's model (its scenario list and
@@ -407,6 +396,11 @@ pub(in crate::iced_ui) fn nav_opened(screen: ScreenId) {
                 &mut host,
                 crate::screens::scenario_screens::EE_SCREENS_SI_OPEN,
             );
+        }
+        // the loading screen's open: its two lines, its humans' names and bars (the screen's model's)
+        ScreenId::Splash => {
+            let mut host = crate::screens::menus_ffi::Form(std::ptr::null_mut(), std::ptr::null_mut());
+            crate::screens::splash_ffi::dispatch(&mut host, crate::screens::splash::EE_SCREENS_SS_OPEN);
         }
         // the single player load screen's and the scenario load screen's opens (their fills posted)
         ScreenId::LoadSave => run_save_load_event(crate::screens::save_load::EE_SCREENS_SPL_OPEN),

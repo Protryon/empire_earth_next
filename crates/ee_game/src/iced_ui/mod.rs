@@ -923,6 +923,23 @@ pub(crate) fn nav_top_form() -> Option<u32> {
     mailbox(|m| m.nav.top(&toolkit)).and_then(ScreenId::toolkit_form)
 }
 
+/// Whether the model-backed screen of form `form` is drawn (`IsFormVisible`: up, or under a form that does not cover
+/// it).
+#[cfg_attr(test, allow(dead_code))]
+pub(crate) fn nav_drawn(form: u32) -> bool {
+    let toolkit = toolkit_stack();
+    mailbox(|m| m.nav.drawn(&toolkit).iter().any(|(s, _)| s.toolkit_form() == Some(form)))
+}
+
+/// The manager's `SwapForm(form)` of a toolkit `form`: a model-backed top screen of all (the loading screen when the
+/// game's form comes) is swapped out, popped from the screen stack, and `form` pushed in its place, as the manager
+/// swapped its top form.
+pub(crate) fn swap_toolkit_form(form: ee_ui::direct::Cpp) {
+    use ee_ui::managerobj::EeUiManagerCall as Call;
+    let call = if nav_pop() { Call::Push } else { Call::SwapForm };
+    ee_ui::direct::manager_call(ee_ui::direct::manager_of(std::ptr::null_mut()), call, form as isize, 0, 0);
+}
+
 /// The fixture's `stack` line: the toolkit's stacked form ids (`toolkit`) with each model-backed screen's form id
 /// where it was pushed.
 pub(crate) fn fixture_stack(toolkit: &[u32]) -> Vec<u32> {
@@ -1459,11 +1476,11 @@ pub fn fixture_modal_dialog_mode(form: ee_ui::direct::Cpp) -> modal_dialog::Dial
     bridge::dialogs::read_modal_dialog_snapshot(form).mode
 }
 
-/// The toolkit's loading screen `form` (`FORM_SPLASH`), read from its controls as the iced screen reads it: the
-/// fixture's `splash` line ([`splash::fixture_line`]).
+/// The loading screen (`FORM_SPLASH`, model-backed), read from its model as the iced screen reads it: the fixture's
+/// `splash` line ([`splash::fixture_line`]).
 #[cfg(not(test))]
-pub fn fixture_splash_line(form: ee_ui::direct::Cpp) -> String {
-    splash::fixture_line(&bridge::menus::read_splash_snapshot(form))
+pub fn fixture_splash_line() -> String {
+    splash::fixture_line(&bridge::menus::read_splash_snapshot())
 }
 
 /// The toolkit's chat input `form` (`chat_input::FORM_CHAT_INPUT`): the fixture's `chat_input observer <0|1> radios
