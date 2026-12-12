@@ -1812,3 +1812,16 @@ Decided by the owner on 2026-12-10 (recorded by `p3-0`). They override the secti
     the model. Initial values and labels still owned by the toolkit, including the help strip, remain live reads.
   - Linux checks passed for the 75 HUD tests, changed files' rustfmt and unsafe ratchet against origin/rust.
     Live parity, frame measurements and Windows gates remain open.
+- 2026-12-12, P3-1 step 7 (p3-splash-linux, 6d06c28b0). Integrated 9ad04604a with 564ec8e31. Form 23 is
+  model-backed. Its open uses the existing top-screen display route. The host's non-quiet load swaps by form id,
+  and swapping to the main game form removes the loading screen without activating the screen below.
+  - Linux debug test profile under Xvfb, seed 2, 1024 x 768, with `ui_iced.splash=false`. The fixture held
+    `loadstart 1 1` on stack [12, 6, 23] with load 0/100 and zero players. The capture differed from frozen A by
+    1.2895% at tolerance 8 (10,141 pixels), and from frozen B by zero pixels even at tolerance 0. Releasing the
+    hold reached [12, 6, 11] with a gameplay frame and 55 ticks. Evidence in the lane's `build/live-splash/`.
+  - The fixture met its assertions, but after the driver stopped the game the debug log recorded a thread-local
+    AccessError in wgpu's LockTrace during destruction of the iced runtime. Clean shutdown remains unverified.
+  - Passed 13 splash tests and 36 navigation, UI thread, UI members and screen census tests (one overlap),
+    the unsafe ratchet, formatting on touched Rust files, the fixture part of the in-process selftest run
+    independently on Linux, and a switch check. Still pending are live multiplayer rows, the full frozen
+    reference gate, other lane gates and the Windows harness selftest.
