@@ -65,6 +65,7 @@ const HANDLE_SLOTS: usize = EE_SCREENS_SEFM_CURRENT_TAB as usize;
 
 mod hover;
 mod model;
+pub(crate) mod registry;
 pub(crate) use model::{EditorBrush, EditorModel, SharedEditorModel};
 
 // ---- the form's members (`ee_screens_sefm_call`)
