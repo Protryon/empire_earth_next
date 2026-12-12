@@ -243,10 +243,13 @@ fn control_without_alt_swallows_typed_text() {
 fn ime_commit_is_not_replayed_as_shortcuts_and_following_typing_still_works() {
     let state = EventState::new();
     state.started.store(true, Relaxed);
-    let mut log = Log(Vec::new(), vec![1; 12]);
+    // Each event sees a hidden lobby. Preedit and commit also see a live UI and manager.
+    let mut log = Log(Vec::new(), vec![0, 1, 1, 0, 1, 1, 0]);
     let event = |kind, text| WindowEvent { kind, virtual_key: 0, text };
     handle_event(&mut log, &state, &event(SCREENS_UI_EVENT_TEXT_EDITING, b"a"), plat_utf8_length);
+    assert!(state.composing.load(Relaxed));
     handle_event(&mut log, &state, &event(SCREENS_UI_EVENT_TEXT, "あ".as_bytes()), plat_utf8_length);
+    assert!(!state.composing.load(Relaxed));
     assert!(!log.0.iter().any(|op| op.0 == EE_SCREENS_UI_EV_TRANSLATED_KEY));
     handle_event(&mut log, &state, &event(SCREENS_UI_EVENT_TEXT, "é".as_bytes()), plat_utf8_length);
     assert_eq!(log.0.iter().filter(|op| op.0 == EE_SCREENS_UI_EV_TRANSLATED_KEY).count(), 1);
