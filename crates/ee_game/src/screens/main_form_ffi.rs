@@ -111,13 +111,13 @@ pub(crate) fn op(call: *mut c_void, op: u32, a: i64, b: i64, io: &mut EeScreensM
 }
 
 /// The world stack has already registered the HUD when these callbacks run.
-pub(crate) fn lifecycle(form: *mut c_void, slot: super::world_form::Slot) -> isize {
+pub(crate) fn lifecycle(world: &super::world_form::WorldForm, slot: super::world_form::Slot) -> isize {
     use super::world_form::Slot;
     if slot == Slot::Destroy {
-        super::hud_bodies_ffi::ee_screens_mfb_destroy(form as usize);
+        super::hud_bodies_ffi::ee_screens_mfb_destroy(world.address());
         return 0;
     }
-    with_form_call(form, |call| {
+    with_form_call(core::ptr::with_exposed_provenance_mut(world.address()), |call| {
         let mut host = Host(call);
         match slot {
             Slot::Activate => main_form::activate(&mut host),
@@ -171,8 +171,9 @@ pub(crate) fn member_of(form: *mut c_void, which: u32, a: i64) -> i64 {
     with_form_call(form, |call| main_form::member(&mut Host(call), which, a))
 }
 
-pub(crate) fn update_input(form: *mut c_void, pass: super::ui_helpers::WorldInput) {
+pub(crate) fn update_input(world: &super::world_form::WorldForm, pass: super::ui_helpers::WorldInput) {
     use super::ui_helpers::WorldInput;
+    let form = core::ptr::with_exposed_provenance_mut(world.address());
     with_form_call(form, |call| match pass {
         WorldInput::Keyboard => {
             let mode = super::main_form_fields::record(form).map_or(0, |r| {

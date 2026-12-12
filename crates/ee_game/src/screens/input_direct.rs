@@ -150,10 +150,9 @@ pub(crate) fn manager_update_ui() {
             if pass == Mouse {
                 world.update_mouse_location(UiPoint { x: p.x, y: p.y });
             }
-            match (world.id(), pass) {
-                (crate::iced_ui::FORM_MAIN_GAME, pass) => super::main_form_ffi::update_input(form, pass),
-                (crate::iced_ui::FORM_SCENARIO_EDITOR, Keyboard) => super::editor_form_ffi::update_keyboard(form),
-                (crate::iced_ui::FORM_SCENARIO_EDITOR, Mouse) => super::editor_form_ffi::update_mouse(form),
+            match world.id() {
+                crate::iced_ui::FORM_MAIN_GAME => super::main_form_ffi::update_input(&world, pass),
+                crate::iced_ui::FORM_SCENARIO_EDITOR => super::editor_form_ffi::update_input(&world, pass),
                 _ => {}
             }
         }
