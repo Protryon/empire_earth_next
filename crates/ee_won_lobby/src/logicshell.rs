@@ -282,14 +282,13 @@ static ROUTING_DIALOGS: [DialogRow; 4] = [
     row(3, Dk::CreateRoom, c"CreateRoomDialog", ROUTING_FILE, 128),
     row(4, Dk::Room, c"RoomDialog", ROUTING_FILE, 130),
 ];
-static STAGING_DIALOGS: [DialogRow; 1] = [row(0, Dk::CreateGame, c"CreateGameDialog", c"StagingLogic.cpp", 41)];
 /// The dialogs `kind`'s InitComponent looks up, in the original's order (DialogLogic's two are its Rust object's:
 /// dlglogic.rs `Init`).
 pub fn dialogs(kind: EeWonLogicShellKind) -> &'static [DialogRow] {
     match kind {
         EeWonLogicShellKind::Routing => &ROUTING_DIALOGS,
-        EeWonLogicShellKind::Staging => &STAGING_DIALOGS,
-        EeWonLogicShellKind::Account
+        EeWonLogicShellKind::Staging
+        | EeWonLogicShellKind::Account
         | EeWonLogicShellKind::Lan
         | EeWonLogicShellKind::Init
         | EeWonLogicShellKind::Dialog
@@ -814,26 +813,11 @@ pub(crate) fn ask_route_dialog(
     ask(logic, slot, then);
 }
 
-/// StagingLogic's create game dialog asked for the game type `game_type` (`SetGameType`, `Reset`, then the dialog; no
-/// external UI shows it: the LAN screen hosts with its own form): its answer as [`crate::lobbydlg`]'s.
-pub(crate) fn ask_create_game(
-    logic: usize,
-    game_type: i32,
-    then: impl FnOnce(crate::lanview::DialogAnswer) + Send + 'static,
-) {
-    let shell = std::ptr::with_exposed_provenance_mut(logic);
-    use crate::lobbydlg::EeWonLobbyDlgCall as LD;
-    let _ = dlg_lcall(shell, STAGING_CREATE_GAME, LD::SetGameType, game_type as isize, 0);
-    let _ = dlg_lcall(shell, STAGING_CREATE_GAME, LD::Reset, 0, 0);
-    ask(logic, STAGING_CREATE_GAME, then);
-}
-
 /// The dialog slots (WONLobbyLogic.h's, WONLobbyLan.h's and WONLobbyStaging.h's enums).
 const ROUTING_ADMIN_ACTION: i32 = 1;
 const ROUTING_BAD_USER: i32 = 2;
 const ROUTING_CREATE_ROOM: i32 = 3;
 const ROUTING_ROOM: i32 = 4;
-const STAGING_CREATE_GAME: i32 = 0;
 /// The staging kind's slots (`kStagingGame`, `kStagingMyClient`, `kStagingJoinOp`: WONLobbyStaging.h).
 const STAGING_GAME: i32 = 0;
 const STAGING_MY_CLIENT: i32 = 1;
@@ -1325,14 +1309,16 @@ pub(crate) fn lobby_op(
     b: *mut c_void,
     c: isize,
 ) -> Option<isize> {
-    use crate::lobbydlg::EeWonLobbyDlgCall as LD;
     use crate::lobbyhost::EeWonLobbyOp as L;
     if !is_made(logic) {
         return None;
     }
     match op {
         // the staging logic's create game dialog
-        L::StCreateDialogResetAll => dlg_lcall(logic, STAGING_CREATE_GAME, LD::Reset, 1, 0).map(|_| 0),
+        L::StCreateDialogResetAll => {
+            crate::lanview::create::reset();
+            Some(0)
+        }
         // `((AsyncOp*)a)->IsKilled()`
         L::OpIsKilled => Some(net::op_killed(a) as isize),
         // the staging logic's slots: its game, its own client and the join op (WONLobbyPrv.cpp's cases on mSlot

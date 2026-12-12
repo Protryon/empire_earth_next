@@ -321,6 +321,10 @@ impl won_dialogs::WonDialogsHost for LiveWonDialogsHost {
                 let (names, selected) = ee_won_lobby::lanview::file_dialog()?;
                 won_dialogs::WonDialog::LobbyFile(won_dialogs::LobbyFileDialog::from_lobby(names, selected))
             }
+            ee_won_lobby::lanview::LobbyDialogKind::CreateGame { internet } => won_dialogs::WonDialog::CreateGame {
+                internet,
+                form: ee_won_lobby::lanview::create_game_defaults(internet),
+            },
             // Direct Connect -> Add: both inputs start empty, as the dialog's Reset leaves them
             ee_won_lobby::lanview::LobbyDialogKind::DirectConnect => {
                 won_dialogs::WonDialog::DirectConnect(won_dialogs::DirectConnectDialog::new())
@@ -462,6 +466,9 @@ pub(in super::super) fn dispatch_won_dialogs_action(action: won_dialogs::Action)
         }
         won_dialogs::Action::DeleteSavedGame { index } => {
             ee_won_lobby::lanview::delete_saved_game(index);
+        }
+        won_dialogs::Action::CreateGame(form) => {
+            ee_won_lobby::lanview::submit_create_game(form);
         }
         // the Direct Connect dialog's Add: its name and address into the lobby's dialog, which adds the game
         won_dialogs::Action::DirectConnect { name, address } => {

@@ -1313,11 +1313,16 @@ pub enum LobbyDialogKind {
     /// `Op::YesNo` (Yes/No confirmation dialog).
     YesNo,
     /// `Op::RunOpWithStatusMode | Op::RunOpWithStatusRows` (async operation status wait).
-    StatusWait { cancelable: bool },
+    StatusWait {
+        cancelable: bool,
+    },
     /// `TOUDialog` (`AccountLogic::ShowTOU`).
     TermsOfUse,
     /// `CreditsDialog` (`AccountLogic::ShowCredits`).
     Credits,
+    CreateGame {
+        internet: bool,
+    },
     /// `AddFriendDialog` (`RoutingLogic`).
     AddFriend,
     /// `PasswordDialog` (`RoutingLogic` / `LanLogic`).
@@ -1392,6 +1397,7 @@ type ResumeInput = Box<dyn FnOnce(DialogAnswer) + Send>;
 
 enum DialogOwner {
     Connect(connect::Wait),
+    CreateGame(Box<dyn FnOnce(CreateGame) + Send>),
     Input { wait: Option<ee_won_net::rc::WonObj>, then: ResumeInput },
     Adapter { rows: Vec<AdapterRow>, selected: Option<usize> },
     Files(files::SavedGames),
@@ -1545,7 +1551,7 @@ pub fn end_dialog(accepted: bool) {
     if active_dialog_kind() == Some(LobbyDialogKind::ConnectWait) {
         return connect::cancel();
     }
-    if close_adapter(None) || files::close(false) {
+    if create::cancel() || close_adapter(None) || files::close(false) {
         return;
     }
     if let Some(kind) = active_dialog_kind() {
@@ -1640,6 +1646,10 @@ pub fn activate_adapter(host: u32) -> bool {
     crate::gameprv::ee_won_lobby_set_network_adapter(host as i32);
     true
 }
+
+#[path = "lanview_create.rs"]
+pub(crate) mod create;
+pub use create::{create_game_defaults, submit_create_game, CreateGame, GameAccess};
 
 #[path = "lanview_connect.rs"]
 pub(crate) mod connect;

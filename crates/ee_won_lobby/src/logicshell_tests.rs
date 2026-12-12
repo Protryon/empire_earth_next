@@ -242,11 +242,10 @@ fn init_only_looks_up_remaining_toolkit_dialogs() {
             (4, Dk::Room, "RoomDialog", 130),
         ]
     );
-    assert_eq!(names(K::Staging), [(0, Dk::CreateGame, "CreateGameDialog", 41)]);
+    assert!(names(K::Staging).is_empty());
     assert!(dialogs(K::Dialog).is_empty());
     // the files a missing dialog's error names
     assert!(dialogs(K::Routing).iter().all(|r| r.file.to_str().unwrap().ends_with("\\WONLobby\\RoutingLogic.cpp")));
-    assert!(dialogs(K::Staging).iter().all(|r| r.file.to_str().unwrap() == "StagingLogic.cpp"));
     // every slot within the shell's six, none twice in a kind
     for kind in KINDS {
         let mut slots: Vec<i32> = dialogs(kind).iter().map(|r| r.slot).collect();
