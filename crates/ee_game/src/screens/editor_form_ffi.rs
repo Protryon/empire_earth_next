@@ -75,11 +75,31 @@ fn editors() -> std::sync::MutexGuard<'static, std::collections::BTreeMap<usize,
     EDITORS.lock().unwrap_or_else(|e| e.into_inner())
 }
 
-/// The Rust object of the manager's editor form (`gUIManager->GetScenarioEditorForm()->mRust`; NULL without one).
-#[cfg(not(test))]
-fn manager_editor() -> *const EeScreensSeForm {
+/// Copy data under the registry lock so destruction cannot race the read.
+/// The reader must not call the host or reenter the registry.
+fn read_editor<T: Default>(read: impl FnOnce(&EditorForm) -> T) -> T {
     let form = crate::screens::ui_objects::editor_form();
-    editors().get(&(form as usize)).copied().unwrap_or(0) as *const EeScreensSeForm
+    let registry = editors();
+    let Some(&object) = registry.get(&(form as usize)) else {
+        return T::default();
+    };
+    // SAFETY: construct registers the live form before build. Destroy removes it before freeing it.
+    read(unsafe { &(*(object as *const EeScreensSeForm)).0 })
+}
+
+pub(crate) fn editor_snapshot() -> EditorModel {
+    read_editor(EditorForm::snapshot)
+}
+
+pub(crate) fn editor_handle(slot: u32) -> usize {
+    read_editor(|form| form.get(slot))
+}
+
+pub(crate) fn tab_button(index: u32) -> usize {
+    if index as usize >= EDITOR_TABS.len() {
+        return 0;
+    }
+    editor_handle(EE_SCREENS_SEFM_TAB_BUTTON + index)
 }
 
 /// `gUIManager->GetScenarioEditorForm()->GetSelectUnits()` (the unit tab's selection box; NULL without an editor).
@@ -88,7 +108,7 @@ pub(crate) fn manager_editor_select_units() -> usize {
     use crate::screens::editor_form::EE_SCREENS_SEFM_GROUP;
     // SAFETY: the live form's object (or NULL), its unit tab group's tab (or NULL)
     unsafe {
-        let group = ee_screens_sefm_get(manager_editor(), EE_SCREENS_SEFM_GROUP + 3); // kEditorTabUnits
+        let group = editor_handle(EE_SCREENS_SEFM_GROUP + 3); // kEditorTabUnits
         if group == 0 {
             return 0;
         }
@@ -103,10 +123,7 @@ pub(crate) fn manager_editor_select_units() -> usize {
 /// `gUIManager->GetScenarioEditorForm()->GetBrushGroup()` (NULL without an editor).
 #[cfg(not(test))]
 pub(crate) fn manager_editor_brush_group() -> *const crate::screens::editor_seplx::EeScreensSeBrushGroup {
-    // SAFETY: the live form's object (or NULL)
-    unsafe {
-        ee_screens_sefm_get(manager_editor(), crate::screens::editor_form::EE_SCREENS_SEFM_BRUSH_GROUP) as *const _
-    }
+    editor_handle(EE_SCREENS_SEFM_BRUSH_GROUP) as *const _
 }
 
 /// The scenario editor form's (`EEUIFScenarioEditor`) members by slot (LLE/UI round 11: once EEUserInterface.cpp's
